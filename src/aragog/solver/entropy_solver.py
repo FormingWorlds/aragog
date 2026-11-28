@@ -188,6 +188,31 @@ class CMBLedgerMissError(CMBClosureError):
     """A call misses the CMB ledger check by more than 10 times the solver bound."""
 
 
+class _RepeatRefused(Exception):
+    """The repeat of a refused call stopped early or failed the keep rule."""
+
+
+# The repeat runs for a call at an rtol of at least 100 times _LEDGER_REPEAT_RTOL; below that
+# a solver error and a closure error shrink alike at the repeat (see _repeat_keeps).
+_LEDGER_REPEAT_MAX_RHO = 0.01
+_REPEAT_FAULTS = (CMBClosureError, AcceptedStateRangeError, _RepeatRefused)
+_LID_DIAGNOSTICS = ('_lid_handover_time', '_lid_y', '_lid_active', '_lid_last')
+
+
+def _repeat_keeps(r_ref, b_ref, r_rep, b_rep, rho) -> bool:
+    """Whether the run keeps the repeat of a call refused for its CMB ledger miss.
+
+    ``r_ref``, ``b_ref`` are the miss and bound of the refused attempt, ``r_rep``, ``b_rep``
+    those of the repeat, ``rho`` the ratio of the repeat rtol to the refused one. The repeat
+    must miss by at most 10 times both bounds, so the check passes it at the refused bound too,
+    and by at most ``rho**0.25`` of the refused miss. At BDF order q a solver error shrinks
+    by ``rho**(q/(q+1))``, at least ``rho**0.5``, while a closure error keeps its size: the
+    threshold lies halfway between the 2 on a log scale. A NaN term fails.
+    """
+    m = abs(r_rep)
+    return bool(m <= 10.0 * b_ref and m <= 10.0 * b_rep and m <= rho**0.25 * abs(r_ref))
+
+
 def _eos_domain_of(eos):
     """The table domain of ``eos``; None for no EOS or an EOS class without one."""
     return eos.domain if hasattr(type(eos), 'domain') else None
@@ -5604,20 +5629,24 @@ class EntropySolver:
     def solve(self, _floor_discard: str | None = None, _start: object = _CALL_START) -> None:
         """Run the BDF time integration of one call (see ``_solve_call``).
 
-        A call that the CMB ledger check refuses (``CMBLedgerMissError``) at an rtol above
-        ``_LEDGER_REPEAT_RTOL`` is solved once more from its start at that rtol, and the run
-        keeps the repeat when it passes: ``cmb_ledger['repeat_of']`` holds the refused terms,
-        and the solution has ``cmb_ledger_repeat`` True. ``_cmb_ledger_repeats`` counts the
-        repeats and the failed ones. A repeat that fails in any way (also with
-        ``AcceptedStateRangeError`` or a failed integrator status) raises ``CMBLedgerMissError``
-        chained to its error, so a caller sees the error the refused call gave. The solver is
-        then at the call start, with the rtol, ``stop_early`` and tolerances of the refused
-        attempt, and ``cmb_ledger`` holds the refused terms with the repeat's under ``'repeat'``.
+        A call that the CMB ledger check refuses (``CMBLedgerMissError``) at an rtol of at
+        least 100 times ``_LEDGER_REPEAT_RTOL`` is solved once more from its start at that rtol,
+        and the run keeps the repeat when its check ran and ``_repeat_keeps`` passes it:
+        ``cmb_ledger`` then holds the repeat's terms and ``'repeat_of'`` the refused ones, and
+        the solution has ``cmb_ledger_repeat`` True. ``_cmb_ledger_repeats`` counts the repeats
+        and the failed ones. A floor-discard solve inside a call never repeats. A repeat that is
+        not kept, stops early, or raises ``CMBClosureError`` or ``AcceptedStateRangeError``
+        raises ``CMBLedgerMissError`` chained to its cause, the error the refused call gave; any
+        other error of the repeat propagates as it is. The solver is then at the call start, with
+        the rtol, ``stop_early``, tolerances, ledger counts and lid state of the refused attempt,
+        and ``cmb_ledger`` holds the refused terms with the repeat's (or None) under
+        ``'repeat'``.
 
         Raises
         ------
         CMBLedgerMissError
-            When the call misses the ledger at or below the repeat rtol, or its repeat fails.
+            When the call misses the ledger at an rtol below 100 times the repeat rtol, or its
+            repeat is not kept.
         RuntimeError
             When the refused attempt changed the start state, so no repeat can run.
         """
@@ -5628,7 +5657,10 @@ class EntropySolver:
             self._solve_call(_floor_discard, start)
         except CMBLedgerMissError as miss:
             rtol = float(self.parameters.solver.rtol)
-            if not rtol > _LEDGER_REPEAT_RTOL:
+            if (
+                _floor_discard is not None
+                or _LEDGER_REPEAT_RTOL / rtol > _LEDGER_REPEAT_MAX_RHO
+            ):
                 raise
             self._repeat_call(miss, rtol, _floor_discard, start, s0, counts)
             return
@@ -5649,9 +5681,8 @@ class EntropySolver:
         refused = {**(self.cmb_ledger or {}), 'rtol': rtol}
         held = (
             dict(self._cmb_ledger_counts),
-            self.stop_early,
-            self._call_tol,
-            self._lid_call_tol,
+            (self.stop_early, self._call_tol, self._lid_call_tol),
+            [getattr(self, name, None) for name in _LID_DIAGNOSTICS],
         )
         self._cmb_ledger_counts.update(counts)
         self._cmb_ledger_repeats['repeated'] += 1
@@ -5659,27 +5690,42 @@ class EntropySolver:
         try:
             self._solve_call(floor_discard, start)
             if self.stop_early:
-                raise RuntimeError(f'stopped: {getattr(self._solution, "message", "")}')
-        except Exception as err:
+                raise _RepeatRefused(f'stopped: {getattr(self._solution, "message", "")}')
+            ledger = self.cmb_ledger
+            checked = ledger is not None and not ledger.get('excluded')
+            r_rep, b_rep = (ledger['r'], ledger['bound']) if checked else (math.nan, math.nan)
+            rho = _LEDGER_REPEAT_RTOL / rtol
+            if not _repeat_keeps(
+                refused.get('r', math.nan), refused.get('bound', math.nan), r_rep, b_rep, rho
+            ):
+                raise _RepeatRefused(
+                    f'the keep rule: miss {r_rep:.6g} against 10x the bounds '
+                    f'{refused.get("bound", math.nan):.6g} and {b_rep:.6g} and {rho**0.25:.3g} '
+                    'of the refused miss'
+                )
+        except BaseException as err:
             self._cmb_ledger_repeats['failed'] += 1
             self._solution, self.cmb_ledger = start, {**refused, 'repeat': self.cmb_ledger}
             self._cmb_ledger_counts.update(held[0])
-            self.stop_early, self._call_tol, self._lid_call_tol = held[1:]
-            outcome = f'failed ({type(err).__name__}: {err})'
+            self.stop_early, self._call_tol, self._lid_call_tol = held[1]
+            for name, value in zip(_LID_DIAGNOSTICS, held[2]):
+                setattr(self, name, value)
+            wrapped = isinstance(err, _REPEAT_FAULTS)
+            outcome = f'failed ({err if isinstance(err, _RepeatRefused) else repr(err)})'
             self._log_repeat(refused, outcome)
+            if not wrapped:
+                raise
             raise CMBLedgerMissError(
                 f'{miss}; the repeat at rtol {_LEDGER_REPEAT_RTOL:g} {outcome}'
             ) from err
         finally:
             self.parameters.solver.rtol = rtol
-        ledger = self.cmb_ledger
-        if ledger is None or ledger.get('excluded'):
-            outcome = 'passed (check skipped)'
-        else:
-            outcome = f'passed (miss {ledger["r"]:.6g}, bound {ledger["bound"]:.6g})'
-        self.cmb_ledger = {**(ledger or {}), 'repeat_of': refused}
+        self.cmb_ledger = {**self.cmb_ledger, 'repeat_of': refused}
         self._solution.cmb_ledger_repeat = True
-        self._log_repeat(refused, outcome)
+        ledger = self.cmb_ledger
+        self._log_repeat(
+            refused, f'passed (miss {ledger["r"]:.6g}, bound {ledger["bound"]:.6g})'
+        )
 
     def _log_repeat(self, refused: dict, outcome: str) -> None:
         """Log one line for a repeat of a refused call: the refused terms and the outcome."""
