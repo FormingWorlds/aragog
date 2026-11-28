@@ -20,4 +20,8 @@ The solver checks the CMB closure of each `energy_balance`, `gradient` and `core
 - A `RuntimeError` is raised in place of the repeat when the refused attempt changed the start state.
 - `EntropySolver.cmb_ledger` is a dict with the terms of the last checked call: `r` and `bound` (J in `energy_balance` and `gradient`, K in `core_module`), `rel` (dimensionless) and `excluded` (true when the check was skipped). After a kept repeat it also holds `repeat_of`, the terms and the `rtol` of the refused solve, and the solution has `cmb_ledger_repeat` set to `True`. After a failed repeat it holds the refused terms with their `rtol`, and the terms of the repeat under `repeat`. It is `None` after a call that the check does not cover.
 
+`aragog.solver.energy_stream` evaluates the per-call energy integrals and the node checks over every accepted CVODE step in chunks of 2048 nodes while the solve runs. A node is passed on once CVODE has returned the output time after it, so the memory of a call grows with the steps of one output interval (at most `max_steps`), not with its step count.
+
 ::: aragog.solver
+
+::: aragog.solver.energy_stream
