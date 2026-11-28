@@ -423,16 +423,23 @@ def test_a_repeat_whose_check_is_skipped_is_kept_and_logged(caplog):
 
 
 @pytest.mark.unit
-def test_a_changed_start_state_stops_the_repeat():
-    """The repeat refuses to run when the state vector changed during the refused attempt."""
+@pytest.mark.parametrize('changed', ['state', 'solution'])
+def test_a_changed_start_state_stops_the_repeat(changed):
+    """The repeat refuses to run when the refused attempt changed the state vector or left
+    another solution than the one held at the call start."""
     from aragog.solver.entropy_solver import EntropySolver
 
     stub, _ = _stub_solver(RTOL, ['miss', 'pass'])
     body = stub._solve_call
 
     def moves_the_start(*args):
-        stub._S0 = stub._S0 + 1.0
-        body(*args)
+        if changed == 'state':
+            stub._S0 = stub._S0 + 1.0
+        try:
+            body(*args)
+        finally:
+            if changed == 'solution':
+                stub._solution = SimpleNamespace(tag='stale')
 
     stub._solve_call = moves_the_start
     with pytest.raises(RuntimeError, match='start state'):
