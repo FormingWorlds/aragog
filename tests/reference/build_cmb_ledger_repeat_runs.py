@@ -12,11 +12,13 @@ energy_balance core) at the PROTEUS default rtol of 1e-8, each from a start with
 
     check = es.EntropySolver._check_cmb_ledger
 
-    def hook(self, t_pts, y_arr, p_cmb, q, d_top=None):
+    def hook(self, *args, **kw):
         try:
-            return check(self, t_pts, y_arr, p_cmb, q, d_top=d_top)
+            return check(self, *args, **kw)
         finally:
-            print('VRUN ledger t1=%r terms=%r' % (float(t_pts[-1]), self.cmb_ledger))
+            led = kw.get('ledger')
+            t1 = float(led.t1) if led is not None else float(args[0][-1])
+            print('VRUN ledger t1=%r terms=%r' % (t1, self.cmb_ledger))
 
     es.EntropySolver._check_cmb_ledger = hook
 

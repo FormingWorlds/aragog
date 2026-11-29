@@ -1,6 +1,6 @@
 """The repeat of a refused CMB ledger call in stored coupled PROTEUS runs.
 
-A check of stored runs; it runs no aragog code (the repeat in the solver is tested in
+A check of stored runs; it runs no solve (the repeat in the solver is tested in
 ``tests/test_cmb_ledger_repeat.py``). The 4 runs are the PROTEUS layer-trapping tutorial
 (``trap_mode = "none"``, 1 Earth mass, energy_balance core) at rtol 1e-8, each from a start
 changed at round-off level, to the tutorial end. The base run is the first start on the code
@@ -25,20 +25,8 @@ pytestmark = [pytest.mark.unit]
 DATA = Path(__file__).parent / 'validation' / 'data' / 'cmb_ledger_repeat_runs.json'
 N_RUNS = 4
 T_END = 3.32e6  # [yr] the runs end when the mantle solidifies, near 3.33 Myr
-# The numbers that docs/Validation/core.md (section 19) quotes, with the rounding it uses.
-PAGE = {
-    'refused calls': '13',
-    'refused calls per run': '2 to 4',
-    'refused miss over B': '10.5 to 15.5',
-    'repeat miss over B': '0.0087 to 0.56',
-    'calls per run': '847 or 848',
-    'kept calls between B and 10 B': '69 to 101',
-    'kept share [%]': '8.1 to 11.9',
-    'repeat share of the steps [%]': '0.15 to 0.45',
-    'refused share of the steps [%]': '0.13 to 0.18',
-    'base run stop [Myr]': '0.51',
-    'base run refused calls': '3',
-}
+PAGE = Path(__file__).parents[1] / 'docs' / 'Validation' / 'core.md'
+SECTION = '## 19. The repeat of a call that the ledger refuses'
 
 
 @pytest.fixture(scope='module')
@@ -71,11 +59,18 @@ def test_the_stored_runs_name_their_commits_and_starts(stored):
 
 @pytest.mark.physics_invariant
 def test_every_refused_call_passes_on_its_repeat_and_no_run_stops(stored, validation_plot):
-    """Every repeat at rtol 1e-10 misses by at most the bound B; every run reaches its end with no
-    failed repeat and no kept call above 10 B, while the base run stops on refused calls."""
+    """Every repeat at rtol 1e-10 misses by at most the bound B and passes the keep rule of the
+    solver; every run reaches its end with no failed repeat and no kept call above 10 B, while
+    the base run stops on refused calls."""
+    from aragog.solver.entropy_solver import _repeat_keeps
+
     rows, runs = stored['rows'], stored['runs']
     repeat = np.array([abs(r['r_repeat']) / r['bound_repeat'] for r in rows])
     assert rows and np.all(repeat <= 1.0)
+    rho = 1.0e-10 / 1.0e-8  # the runs ran at rtol 1e-8
+    assert all(
+        _repeat_keeps(r['r'], r['bound'], r['r_repeat'], r['bound_repeat'], rho) for r in rows
+    )
     for name, run in runs.items():
         assert run['t_end'] > T_END and run['status'] == 'Completed (solidified)', (name, run)
         assert run['repeats_failed'] == run['refusals_without_repeat'] == 0, (name, run)
@@ -93,36 +88,60 @@ def _span(values, fmt):
     return f'{fmt(min(values))} to {fmt(max(values))}'
 
 
+def _tex(x):
+    """``x`` as the page writes a power of 10 with one digit, ``$5 \\times 10^{-7}$``."""
+    m, e = f'{x:.0e}'.split('e')
+    return f'${m} \\times 10^{{{int(e)}}}$'
+
+
 def test_the_numbers_on_the_page_match_the_stored_runs(stored):
-    """Every number of section 19 of the core validation page, from the stored file."""
+    """Every number of section 19 of the core validation page is in the page and follows from
+    the stored file: each sentence fragment below is built from the file and must be in the
+    section."""
+    text = PAGE.read_text()
+    start = text.index(SECTION)
+    ends = [k for k in (text.find('\n## ', start + 1), text.find('\n[^cite', start)) if k > 0]
+    section = text[start : min(ends)]
     rows, runs = stored['rows'], stored['runs']
     (base,) = stored['base_runs'].values()
     v = list(runs.values())
+    starts = [p['delta_T_super'] for k, p in stored['provenance']['runs'].items() if k in runs]
     per_run = [sum(r['run'] == k for r in rows) for k in runs]
-    calls = sorted({x['calls'] for x in v})
-    kept = [x['kept_1_to_10_B'] for x in v]
-    found = {
-        'refused calls': str(len(rows)),
-        'refused calls per run': _span(per_run, str),
-        'refused miss over B': _span([abs(r['r']) / r['bound'] for r in rows], '{:.1f}'.format),
-        'repeat miss over B': _span(
-            [abs(r['r_repeat']) / r['bound_repeat'] for r in rows], '{:.2g}'.format
+    refused = [abs(r['r']) / r['bound'] for r in rows]
+    repeat = [abs(r['r_repeat']) / r['bound_repeat'] for r in rows]
+    t_end = {round(x['t_end'] / 1e6, 2) for x in v}
+    assert len(t_end) == 1
+    fragments = [
+        f'It reads {len(runs)} stored coupled PROTEUS runs',
+        f'by at most {_tex(max(starts) - min(starts))} K',
+        f'near {t_end.pop():.2f} Myr',
+        f'hold {len(rows)} refused calls, {_span(per_run, str)} per run',
+        f'they miss by {_span(refused, "{:.1f}".format)} $B$',
+        f'their repeats at `rtol = 1e-10` by {_span(repeat, "{:.2g}".format)} $B$',
+        f'stops at {base["t_end"] / 1e6:.2f} Myr after {base["refusals_without_repeat"]} refused',
+        'The repeats take {} % of the solver steps of a run'.format(
+            _span([100 * x['steps_repeat'] / x['steps'] for x in v], '{:.2f}'.format).replace(
+                ' to', ' % to'
+            )
         ),
-        'calls per run': ' or '.join(map(str, calls)),
-        'kept calls between B and 10 B': _span(kept, str),
-        'kept share [%]': _span(
-            [100 * x['kept_1_to_10_B'] / x['calls'] for x in v], '{:.1f}'.format
+        'the refused attempts {} %'.format(
+            _span([100 * x['steps_refused'] / x['steps'] for x in v], '{:.2f}'.format).replace(
+                ' to', ' % to'
+            )
         ),
-        'repeat share of the steps [%]': _span(
-            [100 * x['steps_repeat'] / x['steps'] for x in v], '{:.2f}'.format
+        'In each run {} of the {} calls'.format(
+            _span([x['kept_1_to_10_B'] for x in v], str),
+            ' or '.join(map(str, sorted({x['calls'] for x in v}))),
         ),
-        'refused share of the steps [%]': _span(
-            [100 * x['steps_refused'] / x['steps'] for x in v], '{:.2f}'.format
+        '({} %)'.format(
+            _span([100 * x['kept_1_to_10_B'] / x['calls'] for x in v], '{:.1f}'.format).replace(
+                ' to', ' % to'
+            )
         ),
-        'base run stop [Myr]': f'{base["t_end"] / 1e6:.2f}',
-        'base run refused calls': str(base['refusals_without_repeat']),
-    }
-    assert found == PAGE
+        f'largest found {max(repeat):.2g} $B$',
+    ]
+    missing = [f for f in fragments if f not in section]
+    assert not missing, missing
 
 
 def _figure(rows):

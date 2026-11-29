@@ -84,11 +84,11 @@ The command of a case is `pytest <test>`; the young-layer case, the surface-boun
 
 `tests/test_surface_lid_v5_rows.py::test_stored_rows_keep_their_values_with_the_lid` compares all 36 benchmark rows with and without the lid ([Surface lid](surface_lid.md#the-lid-on-the-stagnant-lid-benchmarks)).
 
-`tests/test_cmb_ledger_repeat_runs.py::test_every_refused_call_passes_on_its_repeat_and_no_run_stops` reads 4 stored coupled PROTEUS runs whose calls the CMB ledger check refuses at `rtol = 1e-8`: every repeat at `rtol = 1e-10` misses by at most the bound $B$, and every run reaches its end, while the run of the same first start without the repeat stops ([Core](core.md#19-the-repeat-of-a-call-that-the-ledger-refuses)). `pytest tests/test_cmb_ledger_repeat_runs.py --validation-plots` writes its plot pair.
-
 `tests/test_surface_lid_base_cap.py::test_lid_base_cap_on_the_mesh_and_the_floor` is a sensitivity study with no reference: it reads stored runs of the lid base at the melt temperature on 100, 200 and 400 nodes and with floors of 1e2, 1e3 and 1e4 J/kg.
 
 At 3e5 yr the step from 200 to 400 nodes stays below 1.2 (1.024), at 4e5 yr both mesh steps lie above 1.4, and the floors agree within 4e-2 up to 3e5 yr ([Surface lid](surface_lid.md#the-lid-base-at-the-melt-temperature-mesh-and-floor)). `pytest tests/test_surface_lid_base_cap.py tests/test_surface_lid_v5_rows.py tests/test_surface_lid_v8.py -m "not slow" --validation-plots` writes their plot pairs.
+
+`tests/test_cmb_ledger_repeat_runs.py::test_every_refused_call_passes_on_its_repeat_and_no_run_stops` reads 4 stored coupled PROTEUS runs whose calls the CMB ledger check refuses at `rtol = 1e-8`: every repeat at `rtol = 1e-10` misses by at most the bound $B$, and every run reaches its end, while the run of the same first start without the repeat stops ([Core](core.md#19-the-repeat-of-a-call-that-the-ledger-refuses)). `pytest tests/test_cmb_ledger_repeat_runs.py --validation-plots` writes its plot pair.
 
 ## Plots written by the tests
 
