@@ -3,8 +3,8 @@
 The 15-node solver of ``tests/test_cmb_closure_ledger.py`` runs one Radau call from a mush
 profile. A closure with ``c_p/T`` of the blend in place of the slope misses the ledger by about
 40 B at rtol 1e-8 and 22 B at rtol 1e-10; the exact closure stays at about 0.2 B and 0.02 B.
-The repeat is kept only when its miss is within 10 times both bounds and at most
-``rho**(1/6)`` of the refused miss (``rho`` the ratio of the 2 rtol values).
+The repeat is kept only when its check ran and its miss is within 10 times the bound of the
+refused attempt and 10 times its own.
 """
 
 from __future__ import annotations
@@ -133,11 +133,7 @@ def test_a_closure_error_is_not_kept_by_the_repeat(monkeypatch, scale, blend):
     """A closure 3 % off, or blended 30 % or 45 % toward the blend ``c_p``, is refused at
     rtol 1e-8. Its miss hardly falls at 1e-10, while the bound of the repeat grows, so a repeat
     judged against its own bound alone would be kept; the keep rule refuses it."""
-    from aragog.solver.entropy_solver import (
-        _LEDGER_REPEAT_EXPONENT,
-        CMBLedgerMissError,
-        EntropySolver,
-    )
+    from aragog.solver.entropy_solver import CMBLedgerMissError, EntropySolver
 
     solver = _call()
     exact = EntropySolver._cmb_closure_cp
@@ -150,7 +146,8 @@ def test_a_closure_error_is_not_kept_by_the_repeat(monkeypatch, scale, blend):
         solver.solve()
     ledger = solver.cmb_ledger
     assert abs(ledger['r']) > 10.0 * ledger['bound']
-    assert abs(ledger['repeat']['r']) > 0.01**_LEDGER_REPEAT_EXPONENT * abs(ledger['r'])
+    # the repeat keeps the miss, so the bound of the refused attempt refuses it again
+    assert abs(ledger['repeat']['r']) > 10.0 * ledger['bound']
     assert solver._cmb_ledger_repeats == {'repeated': 1, 'failed': 1}
 
 
@@ -382,9 +379,9 @@ def _stub_solver(rtol, outcomes):
     'same' (checked, with the miss of the refused attempt), 'skip' (check skipped), 'stop'
     (failed status), 'closure' (a slope fault), 'range' (a state outside the tables), 'error'
     (a ValueError), 'interrupt' (a KeyboardInterrupt) or 'nested' (a floor-discard solve inside
-    the call); 'wide' is a refusal at (30, 2) and 'r15', 'r12', 'r8' checked repeats at
-    (15, 2), (12, 2), (8, 2), which only the ratio test of the keep rule decides. Each attempt
-    leaves its own lid state."""
+    the call), 'early' (a slope fault before its ledger is set); 'wide' is a refusal at (30, 2)
+    and 'r15', 'r25', 'r15b1', 'r25b3' checked repeats at (15, 2), (25, 2), (15, 1), (25, 3).
+    Each attempt leaves its own lid state."""
     from aragog.solver.entropy_solver import (
         AcceptedStateRangeError,
         CMBClosureError,
@@ -414,14 +411,17 @@ def _stub_solver(rtol, outcomes):
         'same': (1.0, 1.0),
         'skip': (1.0, 1.0),
         'r15': (15.0, 2.0),
-        'r12': (12.0, 2.0),
-        'r8': (8.0, 2.0),
+        'r25': (25.0, 2.0),
+        'r15b1': (15.0, 1.0),
+        'r25b3': (25.0, 3.0),
     }
 
     def body(_floor_discard=None, _start=None):
         kind = outcomes[len(stub.seen)]
         k = len(stub.seen)
         stub.seen.append((stub.parameters.solver.rtol, _start, _floor_discard))
+        if kind == 'early':
+            raise CMBClosureError('early probe')
         stub.stop_early = kind == 'stop'
         stub._call_tol = stub._lid_call_tol = (0.0, stub.parameters.solver.rtol)
         lid = (float(k), np.array([k, 1.0]), bool(k % 2), SimpleNamespace(k=k))
@@ -508,45 +508,32 @@ def test_the_repeat_restores_the_rtol_and_counts_each_call_once(rtol, first, sec
 @pytest.mark.unit
 @settings(max_examples=500, deadline=None)
 @given(
-    r_ref=st.floats(-1.0e30, 1.0e30, allow_nan=False),
     b_ref=st.floats(1.0e-30, 1.0e30),
-    r_rep=st.floats(-1.0e30, 1.0e30, allow_nan=False),
+    r_rep=st.floats(-1.0e31, 1.0e31, allow_nan=False),
     b_rep=st.floats(1.0e-30, 1.0e30),
-    rtol=st.floats(1.0e-8, 1.0e-6),
 )
-def test_the_keep_rule_never_keeps_what_the_refused_bound_refuses(
-    r_ref, b_ref, r_rep, b_rep, rtol
-):
-    """A kept repeat misses by at most 10 times both bounds and by at most rho**(1/6) of the
-    refused miss; a miss as large as the refused one, or a NaN miss, is never kept."""
-    from aragog.solver.entropy_solver import _LEDGER_REPEAT_EXPONENT, _repeat_keeps
+def test_the_keep_rule_is_the_check_at_both_bounds(b_ref, r_rep, b_rep):
+    """A repeat is kept exactly when it misses by at most 10 times both bounds; a NaN miss or
+    bound is never kept."""
+    from aragog.solver.entropy_solver import _repeat_keeps
 
-    rho = 1.0e-10 / rtol
-    if _repeat_keeps(r_ref, b_ref, r_rep, b_rep, rho):
-        assert abs(r_rep) <= 10.0 * min(b_ref, b_rep)
-        assert abs(r_rep) <= rho**_LEDGER_REPEAT_EXPONENT * abs(r_ref)
-    if r_ref != 0.0:
-        assert not _repeat_keeps(r_ref, b_ref, r_ref, b_rep, rho)
-    assert not _repeat_keeps(r_ref, b_ref, float('nan'), b_rep, rho)
-    assert not _repeat_keeps(r_ref, b_ref, r_rep, float('nan'), rho)
+    assert _repeat_keeps(b_ref, r_rep, b_rep) == (abs(r_rep) <= 10.0 * min(b_ref, b_rep))
+    assert not _repeat_keeps(b_ref, float('nan'), b_rep)
+    assert not _repeat_keeps(b_ref, r_rep, float('nan'))
+    assert not _repeat_keeps(float('nan'), r_rep, b_rep)
 
 
 @pytest.mark.unit
 @pytest.mark.parametrize(
-    ('rtol', 'second', 'kept'),
-    [
-        (1.0e-8, 'r15', False),
-        (1.0e-8, 'r12', True),
-        (1.0e-7, 'r12', False),
-        (1.0e-7, 'r8', True),
-    ],
+    ('second', 'kept'), [('r15', True), ('r25', False), ('r15b1', False), ('r25b3', False)]
 )
-def test_the_ratio_test_of_the_keep_rule_decides_by_the_rtol_ratio(rtol, second, kept):
-    """A call refused at (30, 2) whose repeat passes both bounds: the repeat is kept when its
-    miss is at most rho**(1/6) of 30, that is 13.9 at rtol 1e-8 and 9.5 at 1e-7."""
+def test_the_keep_rule_takes_the_smaller_of_the_2_bounds(second, kept):
+    """A call refused at (30, 2): a repeat at (15, 2) is kept; (25, 2) misses by more than 10
+    times both bounds, (15, 1) by more than 10 times its own and (25, 3) by more than 10 times
+    the refused one, so these 3 raise."""
     from aragog.solver.entropy_solver import CMBLedgerMissError, EntropySolver
 
-    stub, start = _stub_solver(rtol, ['wide', second])
+    stub, start = _stub_solver(RTOL, ['wide', second])
     if kept:
         EntropySolver.solve(stub)
         assert stub._solution.cmb_ledger_repeat is True
@@ -555,6 +542,18 @@ def test_the_ratio_test_of_the_keep_rule_decides_by_the_rtol_ratio(rtol, second,
             EntropySolver.solve(stub)
         assert stub._solution is start
     assert stub._cmb_ledger_repeats == {'repeated': 1, 'failed': int(not kept)}
+
+
+@pytest.mark.unit
+def test_a_repeat_that_fails_before_its_check_records_no_repeat_terms():
+    """A repeat that fails before it sets its ledger leaves None under 'repeat', not the
+    refused terms."""
+    from aragog.solver.entropy_solver import CMBLedgerMissError, EntropySolver
+
+    stub, _ = _stub_solver(RTOL, ['miss', 'early'])
+    with pytest.raises(CMBLedgerMissError, match='early probe'):
+        EntropySolver.solve(stub)
+    assert stub.cmb_ledger['r'] == 1.0 and stub.cmb_ledger['repeat'] is None
 
 
 @pytest.mark.unit
@@ -582,6 +581,11 @@ def test_an_interrupt_in_the_repeat_restores_the_call_start_and_is_not_a_failed_
     assert stub._solution is start and stub.parameters.solver.rtol == RTOL
     assert stub._cmb_ledger_repeats == {'repeated': 1, 'failed': 0}
     assert stub.cmb_ledger['rtol'] == RTOL and stub.cmb_ledger['repeat'] is None
+    assert stub._cmb_ledger_counts['missed'] == 1 and stub.stop_early is False
+    assert stub._call_tol == stub._lid_call_tol == (0.0, RTOL)
+    left = stub.lid_left[0]
+    assert stub._lid_handover_time == left[0] and stub._lid_y is left[1]
+    assert stub._lid_active is left[2] and stub._lid_last is left[3]
 
 
 @pytest.mark.unit

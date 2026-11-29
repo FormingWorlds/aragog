@@ -67,10 +67,7 @@ def test_every_refused_call_passes_on_its_repeat_and_no_run_stops(stored, valida
     rows, runs = stored['rows'], stored['runs']
     repeat = np.array([abs(r['r_repeat']) / r['bound_repeat'] for r in rows])
     assert rows and np.all(repeat <= 1.0)
-    rho = 1.0e-10 / 1.0e-8  # the runs ran at rtol 1e-8
-    assert all(
-        _repeat_keeps(r['r'], r['bound'], r['r_repeat'], r['bound_repeat'], rho) for r in rows
-    )
+    assert all(_repeat_keeps(r['bound'], r['r_repeat'], r['bound_repeat']) for r in rows)
     for name, run in runs.items():
         assert run['t_end'] > T_END and run['status'] == 'Completed (solidified)', (name, run)
         assert run['repeats_failed'] == run['refusals_without_repeat'] == 0, (name, run)
