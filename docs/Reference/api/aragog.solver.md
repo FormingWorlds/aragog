@@ -17,7 +17,7 @@ The solver checks the CMB closure of each `energy_balance`, `gradient` and `core
 - `aragog.solver.entropy_solver.CMBClosureError`, a `RuntimeError`, is raised when the node slope $(\partial T/\partial S)_P$ is not finite and positive.
 - Its subclass `CMBLedgerMissError` is raised for a ledger miss above 10 times its bound in 2 cases: `solver.rtol` is below $10^{-8}$ (no repeat), or the one repeat of the call from its start at `rtol = 1e-10` is not kept.
     - The run keeps the repeat only when its check ran and did not skip the call, and its miss is at most 10 times the bounds of both attempts ([what happens after a miss](../../Explanations/core_bc.md#what-happens-after-a-miss)).
-    - A repeat that stops early, or raises `CMBClosureError` or `AcceptedStateRangeError`, is not kept; any other error of the repeat propagates as it is.
+    - A repeat that stops early, or raises `CMBClosureError`, `CMBEddyFluxError` or `AcceptedStateRangeError`, is not kept; any other error of the repeat propagates as it is.
     - Each repeat that ends logs one warning line with the refused miss and its outcome. An interrupt (`KeyboardInterrupt`) in the repeat logs no line and is not counted as a failed repeat.
 - After either error, and after any other error of the repeat, the solver puts back the solution it held at the start of the call. After a repeat that is not kept it also puts back the `rtol`, the tolerances, `stop_early`, the ledger counts and the lid state of the refused attempt.
 - A `RuntimeError` is raised in place of the repeat when the refused attempt changed the start state.

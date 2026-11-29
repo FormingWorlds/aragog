@@ -200,7 +200,7 @@ class _RepeatRefused(Exception):
 # The repeat runs for a call at an rtol of at least 100 times _LEDGER_REPEAT_RTOL: the default
 # 1e-8 and the retry ladder values above it.
 _LEDGER_REPEAT_MAX_RHO = 0.01
-_REPEAT_FAULTS = (CMBClosureError, AcceptedStateRangeError, _RepeatRefused)
+_REPEAT_FAULTS = (*_CMB_FAULTS, AcceptedStateRangeError, _RepeatRefused)
 _LID_DIAGNOSTICS = ('_lid_handover_time', '_lid_y', '_lid_active', '_lid_last')
 
 
@@ -5641,12 +5641,13 @@ class EntropySolver:
         ``'repeat_of'`` the refused ones, and the solution has ``cmb_ledger_repeat`` True.
         ``_cmb_ledger_repeats`` counts the repeats started and the failed ones (an interrupt is
         not a failed one). A floor-discard solve inside a call never repeats. A repeat that is
-        not kept, stops early, or raises ``CMBClosureError`` or ``AcceptedStateRangeError``
-        raises ``CMBLedgerMissError``; its ``__cause__`` and ``__context__`` are the error of
-        the repeat, whose ``__context__`` is the refusal. Any other error of the repeat
-        propagates as it is. The solver is then at the call start, with the rtol,
-        ``stop_early``, tolerances, ledger counts and lid state of the refused attempt, and
-        ``cmb_ledger`` holds the refused terms with the repeat's (or None) under ``'repeat'``.
+        not kept, stops early, or raises ``CMBClosureError``, ``CMBEddyFluxError`` or
+        ``AcceptedStateRangeError`` raises ``CMBLedgerMissError``; its ``__cause__`` and
+        ``__context__`` are the error of the repeat, whose ``__context__`` is the refusal. Any
+        other error of the repeat propagates as it is. The solver is then at the call start,
+        with the rtol, ``stop_early``, tolerances, ledger counts and lid state of the refused
+        attempt, and ``cmb_ledger`` holds the refused terms with the repeat's (or None) under
+        ``'repeat'``.
 
         Raises
         ------

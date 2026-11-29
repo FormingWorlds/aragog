@@ -367,7 +367,7 @@ What does the solver do with a call that misses its bound? That depends on the s
 
 ### The error after a refused call
 
-What does a caller see when the solver refuses a call? The solver raises a `CMBLedgerMissError` in 2 cases: a miss above $10\,B$ with no repeat, and a repeat that is not kept. A repeat is not kept when it misses the test above, stops early, or raises a `CMBClosureError` or an `AcceptedStateRangeError`. Any other error of the repeat propagates as it is. `CMBLedgerMissError` is a kind of `CMBClosureError` (a `RuntimeError`, from `aragog.solver.entropy_solver`).
+What does a caller see when the solver refuses a call? The solver raises a `CMBLedgerMissError` in 2 cases: a miss above $10\,B$ with no repeat, and a repeat that is not kept. A repeat is not kept when it misses the test above, stops early, or raises a `CMBClosureError`, a `CMBEddyFluxError` or an `AcceptedStateRangeError`. Any other error of the repeat propagates as it is. `CMBLedgerMissError` is a kind of `CMBClosureError` (a `RuntimeError`, from `aragog.solver.entropy_solver`).
 
 After any of these errors the solver drops the refused call and puts back the solution it held at the start of the call (none before the first call). A caller that goes on starts from that solution and takes the CMB gradient from it. A coupled PROTEUS run also puts the solver back to the call start in its own code. It skips the interior step without a retry, and the third failed step in a row stops the run. `EntropySolver.cmb_ledger` holds the terms of the last call ([API reference](../Reference/api/aragog.solver.md) for its keys, also after a repeat).
 
