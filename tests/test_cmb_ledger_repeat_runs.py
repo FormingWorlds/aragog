@@ -83,9 +83,9 @@ def test_every_refused_call_passes_on_its_repeat_and_no_run_stops(stored, valida
     validation_plot(lambda: _figure(rows), 'core_cmb_ledger_repeat')
 
 
-def _span(values, fmt):
-    """``'<min> to <max>'`` of ``values`` in the format of the page."""
-    return f'{fmt(min(values))} to {fmt(max(values))}'
+def _span(values, fmt, unit=''):
+    """``'<min><unit> to <max>'`` of ``values`` in the format of the page."""
+    return f'{fmt(min(values))}{unit} to {fmt(max(values))}'
 
 
 def _tex(x):
@@ -113,30 +113,24 @@ def test_the_numbers_on_the_page_match_the_stored_runs(stored):
     assert len(t_end) == 1
     fragments = [
         f'It reads {len(runs)} stored coupled PROTEUS runs',
-        f'by at most {_tex(max(starts) - min(starts))} K',
+        f'by about {_tex(max(starts) - min(starts))} K',
         f'near {t_end.pop():.2f} Myr',
         f'hold {len(rows)} refused calls, {_span(per_run, str)} per run',
         f'they miss by {_span(refused, "{:.1f}".format)} $B$',
         f'their repeats at `rtol = 1e-10` by {_span(repeat, "{:.2g}".format)} $B$',
         f'stops at {base["t_end"] / 1e6:.2f} Myr after {base["refusals_without_repeat"]} refused',
         'The repeats take {} % of the solver steps of a run'.format(
-            _span([100 * x['steps_repeat'] / x['steps'] for x in v], '{:.2f}'.format).replace(
-                ' to', ' % to'
-            )
+            _span([100 * x['steps_repeat'] / x['steps'] for x in v], '{:.2f}'.format, ' %')
         ),
         'the refused attempts {} %'.format(
-            _span([100 * x['steps_refused'] / x['steps'] for x in v], '{:.2f}'.format).replace(
-                ' to', ' % to'
-            )
+            _span([100 * x['steps_refused'] / x['steps'] for x in v], '{:.2f}'.format, ' %')
         ),
         'In each run {} of the {} calls'.format(
             _span([x['kept_1_to_10_B'] for x in v], str),
             ' or '.join(map(str, sorted({x['calls'] for x in v}))),
         ),
         '({} %)'.format(
-            _span([100 * x['kept_1_to_10_B'] / x['calls'] for x in v], '{:.1f}'.format).replace(
-                ' to', ' % to'
-            )
+            _span([100 * x['kept_1_to_10_B'] / x['calls'] for x in v], '{:.1f}'.format, ' %')
         ),
         f'largest found {max(repeat):.2g} $B$',
     ]

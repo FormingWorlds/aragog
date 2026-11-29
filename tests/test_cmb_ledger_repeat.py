@@ -4,7 +4,7 @@ The 15-node solver of ``tests/test_cmb_closure_ledger.py`` runs one Radau call f
 profile. A closure with ``c_p/T`` of the blend in place of the slope misses the ledger by about
 40 B at rtol 1e-8 and 22 B at rtol 1e-10; the exact closure stays at about 0.2 B and 0.02 B.
 The repeat is kept only when its miss is within 10 times both bounds and at most
-``rho**0.25`` of the refused miss (``rho`` the ratio of the 2 rtol values).
+``rho**(1/6)`` of the refused miss (``rho`` the ratio of the 2 rtol values).
 """
 
 from __future__ import annotations
@@ -133,7 +133,11 @@ def test_a_closure_error_is_not_kept_by_the_repeat(monkeypatch, scale, blend):
     """A closure 3 % off, or blended 30 % or 45 % toward the blend ``c_p``, is refused at
     rtol 1e-8. Its miss hardly falls at 1e-10, while the bound of the repeat grows, so a repeat
     judged against its own bound alone would be kept; the keep rule refuses it."""
-    from aragog.solver.entropy_solver import CMBLedgerMissError, EntropySolver
+    from aragog.solver.entropy_solver import (
+        _LEDGER_REPEAT_EXPONENT,
+        CMBLedgerMissError,
+        EntropySolver,
+    )
 
     solver = _call()
     exact = EntropySolver._cmb_closure_cp
@@ -146,7 +150,7 @@ def test_a_closure_error_is_not_kept_by_the_repeat(monkeypatch, scale, blend):
         solver.solve()
     ledger = solver.cmb_ledger
     assert abs(ledger['r']) > 10.0 * ledger['bound']
-    assert abs(ledger['repeat']['r']) > 0.316 * abs(ledger['r'])
+    assert abs(ledger['repeat']['r']) > 0.01**_LEDGER_REPEAT_EXPONENT * abs(ledger['r'])
     assert solver._cmb_ledger_repeats == {'repeated': 1, 'failed': 1}
 
 
@@ -377,8 +381,10 @@ def _stub_solver(rtol, outcomes):
     that acts by ``outcomes``, one per attempt: 'pass' (a small miss), 'miss' (refused),
     'same' (checked, with the miss of the refused attempt), 'skip' (check skipped), 'stop'
     (failed status), 'closure' (a slope fault), 'range' (a state outside the tables), 'error'
-    (a ValueError) or 'nested' (a floor-discard solve inside the call). Each attempt leaves its
-    own lid state."""
+    (a ValueError), 'interrupt' (a KeyboardInterrupt) or 'nested' (a floor-discard solve inside
+    the call); 'wide' is a refusal at (30, 2) and 'r15', 'r12', 'r8' checked repeats at
+    (15, 2), (12, 2), (8, 2), which only the ratio test of the keep rule decides. Each attempt
+    leaves its own lid state."""
     from aragog.solver.entropy_solver import (
         AcceptedStateRangeError,
         CMBClosureError,
@@ -401,7 +407,16 @@ def _stub_solver(rtol, outcomes):
         seen=[],
         lid_left=[],
     )
-    terms = {'pass': (0.001, 1.0), 'miss': (1.0, 0.01), 'same': (1.0, 1.0), 'skip': (1.0, 1.0)}
+    terms = {
+        'pass': (0.001, 1.0),
+        'miss': (1.0, 0.01),
+        'wide': (30.0, 2.0),
+        'same': (1.0, 1.0),
+        'skip': (1.0, 1.0),
+        'r15': (15.0, 2.0),
+        'r12': (12.0, 2.0),
+        'r8': (8.0, 2.0),
+    }
 
     def body(_floor_discard=None, _start=None):
         kind = outcomes[len(stub.seen)]
@@ -419,7 +434,7 @@ def _stub_solver(rtol, outcomes):
         )
         if kind == 'nested':
             EntropySolver.solve(stub, _floor_discard='probe floor', _start=_start)
-        if kind == 'miss':
+        if kind in ('miss', 'wide'):
             stub._cmb_ledger_counts['missed'] += 1
             stub._solution = _start
             raise CMBLedgerMissError('CMB closure fault in the probe call')
@@ -427,6 +442,7 @@ def _stub_solver(rtol, outcomes):
             'closure': CMBClosureError,
             'range': AcceptedStateRangeError,
             'error': ValueError,
+            'interrupt': KeyboardInterrupt,
         }
         if kind in errors:
             raise errors[kind]('probe')
@@ -501,18 +517,71 @@ def test_the_repeat_restores_the_rtol_and_counts_each_call_once(rtol, first, sec
 def test_the_keep_rule_never_keeps_what_the_refused_bound_refuses(
     r_ref, b_ref, r_rep, b_rep, rtol
 ):
-    """A kept repeat misses by at most 10 times both bounds and by at most rho**0.25 of the
+    """A kept repeat misses by at most 10 times both bounds and by at most rho**(1/6) of the
     refused miss; a miss as large as the refused one, or a NaN miss, is never kept."""
-    from aragog.solver.entropy_solver import _repeat_keeps
+    from aragog.solver.entropy_solver import _LEDGER_REPEAT_EXPONENT, _repeat_keeps
 
     rho = 1.0e-10 / rtol
     if _repeat_keeps(r_ref, b_ref, r_rep, b_rep, rho):
         assert abs(r_rep) <= 10.0 * min(b_ref, b_rep)
-        assert abs(r_rep) <= rho**0.25 * abs(r_ref)
+        assert abs(r_rep) <= rho**_LEDGER_REPEAT_EXPONENT * abs(r_ref)
     if r_ref != 0.0:
         assert not _repeat_keeps(r_ref, b_ref, r_ref, b_rep, rho)
     assert not _repeat_keeps(r_ref, b_ref, float('nan'), b_rep, rho)
     assert not _repeat_keeps(r_ref, b_ref, r_rep, float('nan'), rho)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ('rtol', 'second', 'kept'),
+    [
+        (1.0e-8, 'r15', False),
+        (1.0e-8, 'r12', True),
+        (1.0e-7, 'r12', False),
+        (1.0e-7, 'r8', True),
+    ],
+)
+def test_the_ratio_test_of_the_keep_rule_decides_by_the_rtol_ratio(rtol, second, kept):
+    """A call refused at (30, 2) whose repeat passes both bounds: the repeat is kept when its
+    miss is at most rho**(1/6) of 30, that is 13.9 at rtol 1e-8 and 9.5 at 1e-7."""
+    from aragog.solver.entropy_solver import CMBLedgerMissError, EntropySolver
+
+    stub, start = _stub_solver(rtol, ['wide', second])
+    if kept:
+        EntropySolver.solve(stub)
+        assert stub._solution.cmb_ledger_repeat is True
+    else:
+        with pytest.raises(CMBLedgerMissError, match='keep rule'):
+            EntropySolver.solve(stub)
+        assert stub._solution is start
+    assert stub._cmb_ledger_repeats == {'repeated': 1, 'failed': int(not kept)}
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('rtol', [0.0, float('nan')])
+def test_a_zero_or_nan_rtol_raises_the_miss_without_a_repeat(rtol):
+    """An rtol of 0 or NaN gives no repeat; the call raises its ledger miss as it is."""
+    from aragog.solver.entropy_solver import CMBLedgerMissError, EntropySolver
+
+    stub, start = _stub_solver(rtol, ['miss', 'pass'])
+    with pytest.raises(CMBLedgerMissError) as info:
+        EntropySolver.solve(stub)
+    assert info.value.__cause__ is None and len(stub.seen) == 1
+    assert stub._cmb_ledger_repeats == {'repeated': 0, 'failed': 0}
+
+
+@pytest.mark.unit
+def test_an_interrupt_in_the_repeat_restores_the_call_start_and_is_not_a_failed_repeat():
+    """A KeyboardInterrupt in the repeat propagates as it is, with the solver at the call
+    start, and does not count as a failed repeat."""
+    from aragog.solver.entropy_solver import EntropySolver
+
+    stub, start = _stub_solver(RTOL, ['miss', 'interrupt'])
+    with pytest.raises(KeyboardInterrupt):
+        EntropySolver.solve(stub)
+    assert stub._solution is start and stub.parameters.solver.rtol == RTOL
+    assert stub._cmb_ledger_repeats == {'repeated': 1, 'failed': 0}
+    assert stub.cmb_ledger['rtol'] == RTOL and stub.cmb_ledger['repeat'] is None
 
 
 @pytest.mark.unit
