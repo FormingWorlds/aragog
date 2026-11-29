@@ -5637,11 +5637,11 @@ class EntropySolver:
         ``_cmb_ledger_repeats`` counts the repeats started and the failed ones (an interrupt is
         not a failed one). A floor-discard solve inside a call never repeats. A repeat that is
         not kept, stops early, or raises ``CMBClosureError`` or ``AcceptedStateRangeError``
-        raises ``CMBLedgerMissError``; its ``__cause__`` is the error of the repeat and its
-        ``__context__`` the refusal. Any other error of the repeat propagates as it is. The
-        solver is then at the call start, with the rtol, ``stop_early``, tolerances, ledger
-        counts and lid state of the refused attempt, and ``cmb_ledger`` holds the refused terms
-        with the repeat's (or None) under ``'repeat'``.
+        raises ``CMBLedgerMissError``; its ``__cause__`` and ``__context__`` are the error of
+        the repeat, whose ``__context__`` is the refusal. Any other error of the repeat
+        propagates as it is. The solver is then at the call start, with the rtol,
+        ``stop_early``, tolerances, ledger counts and lid state of the refused attempt, and
+        ``cmb_ledger`` holds the refused terms with the repeat's (or None) under ``'repeat'``.
 
         Raises
         ------
@@ -6891,13 +6891,15 @@ class EntropySolver:
         tabulated blend, and ``E_trap`` the trapezoid error of ``q`` (every-other-node
         estimate). A state with ``s_tab <= 1e-6 s`` (a padded, clamped or reversed table
         cell) leaves the call out of the check, with one warning. A miss warns once per call; a
-        miss above 10 B raises ``CMBLedgerMissError``. ``self.cmb_ledger`` holds the call's terms
-        (None when the call is not checked). B is a worst case: at rtol 1e-8 a 2-yr core_module
+        miss above 10 B raises ``CMBLedgerMissError``. ``self.cmb_ledger`` holds the call's
+        terms (None when the call is not checked). B is a worst case for the error of the CMB
+        node itself, not for the effect of the other states: at rtol 1e-8 a 2-yr core_module
         call (CVODE) with c_p/T in place of the slope misses by 0.0033 K against B = 1.2 K, for
-        a core-top change of 0.032 K; a closure error shows only where its miss is large against B.
-        B sums the error test of each step on the node only, so it does not bound how the errors
-        of the other states change the CMB heat: at rtol 1e-8 an energy_balance call in the mush can
-        miss by more than 10 B with the closure right, and pass from the same start at 1e-10.
+        a core-top change of 0.032 K; a closure error shows only where its miss is large against
+        B. B sums the error test of each step on the node only, so it does not bound how the
+        errors of the other states change the CMB heat: at rtol 1e-8 an energy_balance call in
+        the mush can miss by more than 10 B with the closure right, and pass from the same start
+        at 1e-10.
 
         The solve passes the ``CMBLedger`` it filled while CVODE stepped as ``ledger``;
         without it the check runs on the nodes ``t_pts``, ``y_arr`` with ``p_cmb`` or ``d_top``.

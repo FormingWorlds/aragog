@@ -92,9 +92,10 @@ def _tex(x):
 
 
 def test_the_numbers_on_the_page_match_the_stored_runs(stored):
-    """Every number of section 19 of the core validation page is in the page and follows from
-    the stored file: each sentence fragment below is built from the file and must be in the
-    section."""
+    """Every number of the stored runs in section 19 of the core validation page is in the page
+    and follows from the stored file: each sentence fragment below is built from the file and
+    must be in the section; every stored repeat also passes the ratio test of the commit of the
+    runs."""
     text = PAGE.read_text()
     start = text.index(SECTION)
     ends = [k for k in (text.find('\n## ', start + 1), text.find('\n[^cite', start)) if k > 0]
@@ -106,11 +107,17 @@ def test_the_numbers_on_the_page_match_the_stored_runs(stored):
     per_run = [sum(r['run'] == k for r in rows) for k in runs]
     refused = [abs(r['r']) / r['bound'] for r in rows]
     repeat = [abs(r['r_repeat']) / r['bound_repeat'] for r in rows]
+    shrink = max(abs(r['r_repeat']) / abs(r['r']) for r in rows)
+    old_rule = (1.0e-10 / 1.0e-8) ** 0.25  # the extra ratio test of the commit of the runs
+    assert shrink <= old_rule
     t_end = {round(x['t_end'] / 1e6, 2) for x in v}
     assert len(t_end) == 1
     fragments = [
         f'It reads {len(runs)} stored coupled PROTEUS runs',
+        f'`delta_T_super` ({min(starts):.0f} K)',
         f'by about {_tex(max(starts) - min(starts))} K',
+        f'$(10^{{-10}}/10^{{-8}})^{{1/4}} \\approx {old_rule:.2f}$ of the refused miss',
+        f'its miss is at most {shrink:.2g} of the refused miss',
         f'near {t_end.pop():.2f} Myr',
         f'hold {len(rows)} refused calls, {_span(per_run, str)} per run',
         f'they miss by {_span(refused, "{:.1f}".format)} $B$',

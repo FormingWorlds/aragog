@@ -373,7 +373,7 @@ After any of these errors the solver drops the refused call and puts back the so
 
 ### What the ledger check detects
 
-$B$ is a worst case, so the check sees a closure error only where it is large against the error weight of the node. At `rtol = atol = 1e-8`, with $c_p/T$ in place of the slope, and with the node at a melt coordinate (0 at the solidus, 1 at the liquidus) of 0.9 or 0.3:
+$B$ is a worst case for the error of the CMB node itself, not for the effect of the other states on the CMB heat ([what happens after a miss](#what-happens-after-a-miss)). So the check sees a closure error only where it is large against the error weight of the node. At `rtol = atol = 1e-8`, with $c_p/T$ in place of the slope, and with the node at a melt coordinate (0 at the solidus, 1 at the liquidus) of 0.9 or 0.3:
 
 - a 2-yr `core_module` call (CVODE, node at 0.9) misses by 0.0033 K, against a bound of 1.2 K for a core-top change of 0.032 K;
 - a 20-yr `energy_balance` call (CVODE) misses by 0.16 $B$ with the node at 0.3, and raises with the node at 0.9;

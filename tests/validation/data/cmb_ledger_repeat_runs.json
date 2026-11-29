@@ -39,7 +39,7 @@
    }
   },
   "builder": "tests/reference/build_cmb_ledger_repeat_runs.py",
-  "note": "The 4 runs use aragog 90f303ef326123ae08166fff780159c5baeb4fae of this branch (keep rule); the base run uses main 9b99ef8307a5230da99eba19db745002e3e27835, without the repeat."
+  "note": "The 4 runs use aragog 90f303ef326123ae08166fff780159c5baeb4fae of this branch, whose keep rule also asks the repeat to miss by at most (1e-10/1e-8)**0.25 of the refused miss; every stored repeat passes that rule and the current one. the base run uses main 9b99ef8307a5230da99eba19db745002e3e27835, without the repeat."
  },
  "runs": {
   "R3_A": {

@@ -359,7 +359,9 @@ def test_a_repeat_that_fails_another_way(monkeypatch, kind):
     else:
         with pytest.raises(es.CMBLedgerMissError, match='repeat at rtol 1e-10') as info:
             solver.solve()
-        assert info.value.__cause__ is not None
+        err = info.value.__cause__
+        assert err is not None and info.value.__context__ is err
+        assert isinstance(err.__context__, es.CMBLedgerMissError), repr(err.__context__)
     assert solver.get_current_dSdr_cmb() == accepted
     assert solver.parameters.solver.rtol == RTOL
     assert solver._call_tol[1] == solver._lid_call_tol[1] == RTOL
