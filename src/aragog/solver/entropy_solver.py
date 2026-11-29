@@ -192,32 +192,25 @@ class _RepeatRefused(Exception):
     """The repeat of a refused call stopped early or failed the keep rule."""
 
 
-# The repeat runs for a call at an rtol of at least 100 times _LEDGER_REPEAT_RTOL; below that
-# a solver error and a closure error shrink alike at the repeat (see _repeat_keeps).
+# The repeat runs for a call at an rtol of at least 100 times _LEDGER_REPEAT_RTOL: the default
+# 1e-8 and the retry ladder values above it.
 _LEDGER_REPEAT_MAX_RHO = 0.01
-# A kept repeat misses by at most rho**_LEDGER_REPEAT_EXPONENT of the refused miss.
-_LEDGER_REPEAT_EXPONENT = 1.0 / 6.0
 _REPEAT_FAULTS = (CMBClosureError, AcceptedStateRangeError, _RepeatRefused)
 _LID_DIAGNOSTICS = ('_lid_handover_time', '_lid_y', '_lid_active', '_lid_last')
 
 
-def _repeat_keeps(r_ref, b_ref, r_rep, b_rep, rho) -> bool:
-    """Whether the run keeps the repeat of a call refused for its CMB ledger miss.
+def _repeat_keeps(b_ref, r_rep, b_rep) -> bool:
+    """Whether the run keeps the checked repeat of a call refused for its CMB ledger miss.
 
-    ``r_ref``, ``b_ref`` are the miss and bound of the refused attempt, ``r_rep``, ``b_rep``
-    those of the repeat, ``rho`` the ratio of the repeat rtol to the refused one. The repeat
-    must miss by at most 10 times both bounds, so the check passes it at the refused bound too,
-    and by at most ``rho**(1/6)`` of the refused miss. At BDF order q the integration error
-    shrinks by ``rho**(q/(q+1))`` and the error of the trapezoid sum of the CMB heat by
-    ``rho**(2/(q+1))``, at worst ``rho**(1/3)`` (q = 5), while a closure error keeps its size:
-    the threshold lies halfway between ``rho**(1/3)`` and 1 on a log scale. A NaN term fails.
+    ``b_ref`` is the bound of the refused attempt, ``r_rep``, ``b_rep`` the miss and bound of
+    the repeat. The repeat must miss by at most 10 times both bounds: the check then passes it
+    at the refused bound too, which a larger bound of the repeat (more steps, the same atol)
+    must not loosen. A closure error keeps its size at the repeat, so a call refused for one
+    is refused again; one below 10 times the bound is kept with a warning, as on a first
+    attempt. A NaN term fails.
     """
     m = abs(r_rep)
-    return bool(
-        m <= 10.0 * b_ref
-        and m <= 10.0 * b_rep
-        and m <= rho**_LEDGER_REPEAT_EXPONENT * abs(r_ref)
-    )
+    return bool(m <= 10.0 * b_ref and m <= 10.0 * b_rep)
 
 
 def _eos_domain_of(eos):
@@ -5638,16 +5631,17 @@ class EntropySolver:
 
         A call that the CMB ledger check refuses (``CMBLedgerMissError``) at an rtol of at
         least 100 times ``_LEDGER_REPEAT_RTOL`` is solved once more from its start at that rtol,
-        and the run keeps the repeat when its check ran and ``_repeat_keeps`` passes it:
-        ``cmb_ledger`` then holds the repeat's terms and ``'repeat_of'`` the refused ones, and
-        the solution has ``cmb_ledger_repeat`` True. ``_cmb_ledger_repeats`` counts the repeats
-        and the failed ones. A floor-discard solve inside a call never repeats. A repeat that is
+        and the run keeps the repeat when its check ran, did not skip the call, and
+        ``_repeat_keeps`` passes it: ``cmb_ledger`` then holds the repeat's terms and
+        ``'repeat_of'`` the refused ones, and the solution has ``cmb_ledger_repeat`` True.
+        ``_cmb_ledger_repeats`` counts the repeats started and the failed ones (an interrupt is
+        not a failed one). A floor-discard solve inside a call never repeats. A repeat that is
         not kept, stops early, or raises ``CMBClosureError`` or ``AcceptedStateRangeError``
-        raises ``CMBLedgerMissError`` chained to its cause, the error the refused call gave; any
-        other error of the repeat propagates as it is. The solver is then at the call start, with
-        the rtol, ``stop_early``, tolerances, ledger counts and lid state of the refused attempt,
-        and ``cmb_ledger`` holds the refused terms with the repeat's (or None) under
-        ``'repeat'``.
+        raises ``CMBLedgerMissError``; its ``__cause__`` is the error of the repeat and its
+        ``__context__`` the refusal. Any other error of the repeat propagates as it is. The
+        solver is then at the call start, with the rtol, ``stop_early``, tolerances, ledger
+        counts and lid state of the refused attempt, and ``cmb_ledger`` holds the refused terms
+        with the repeat's (or None) under ``'repeat'``.
 
         Raises
         ------
@@ -5701,12 +5695,11 @@ class EntropySolver:
             ledger = self.cmb_ledger
             checked = ledger is not None and not ledger.get('excluded')
             r_rep, b_rep = (ledger['r'], ledger['bound']) if checked else (math.nan, math.nan)
-            r_ref, b_ref = refused.get('r', math.nan), refused.get('bound', math.nan)
-            rho = _LEDGER_REPEAT_RTOL / rtol
-            if not _repeat_keeps(r_ref, b_ref, r_rep, b_rep, rho):
+            b_ref = refused.get('bound', math.nan)
+            if not _repeat_keeps(b_ref, r_rep, b_rep):
+                reason = 'its check did not run' if not checked else f'miss {r_rep:.6g}'
                 raise _RepeatRefused(
-                    f'the keep rule: miss {r_rep:.6g} against 10x the bounds {b_ref:.6g} and '
-                    f'{b_rep:.6g} and {rho**_LEDGER_REPEAT_EXPONENT:.3g} of the refused miss'
+                    f'the keep rule: {reason} against 10x the bounds {b_ref:.6g} and {b_rep:.6g}'
                 )
         except BaseException as err:
             self._solution, self.cmb_ledger = start, {**refused, 'repeat': self.cmb_ledger}
