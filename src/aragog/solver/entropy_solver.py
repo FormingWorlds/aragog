@@ -181,6 +181,36 @@ _LID_E_DENSITY_SCALE = 3.6e6
 _LID_TABLE_COUNTS = (2048, 512, 2048)
 LID_TABLE_KNOTS = _LID_TABLE_COUNTS[0] + 1
 _CALL_START = object()  # solve() reads the call-start solution itself
+_LEDGER_REPEAT_RTOL = 1.0e-10  # rtol of the one repeat of a call that the CMB ledger refuses
+
+
+class CMBLedgerMissError(CMBClosureError):
+    """A call misses the CMB ledger check by more than 10 times the solver bound."""
+
+
+class _RepeatRefused(Exception):
+    """The repeat of a refused call stopped early or failed the keep rule."""
+
+
+# The repeat runs for a call at an rtol of at least 100 times _LEDGER_REPEAT_RTOL: the default
+# 1e-8 and the retry ladder values above it.
+_LEDGER_REPEAT_MAX_RHO = 0.01
+_REPEAT_FAULTS = (CMBClosureError, AcceptedStateRangeError, _RepeatRefused)
+_LID_DIAGNOSTICS = ('_lid_handover_time', '_lid_y', '_lid_active', '_lid_last')
+
+
+def _repeat_keeps(b_ref, r_rep, b_rep) -> bool:
+    """Whether the run keeps the checked repeat of a call refused for its CMB ledger miss.
+
+    ``b_ref`` is the bound of the refused attempt, ``r_rep``, ``b_rep`` the miss and bound of
+    the repeat. The repeat must miss by at most 10 times both bounds: the check then passes it
+    at the refused bound too, which a larger bound of the repeat (more steps, the same atol)
+    must not loosen. A closure error keeps its size at the repeat, so a call refused for one
+    is refused again; one below 10 times the bound is kept with a warning, as on a first
+    attempt. A NaN term fails.
+    """
+    m = abs(r_rep)
+    return bool(m <= 10.0 * b_ref and m <= 10.0 * b_rep)
 
 
 def _eos_domain_of(eos):
@@ -1721,6 +1751,7 @@ class EntropySolver:
         self._jax_cvode_factory = None
         self._cmb_node_phase = None
         self._cmb_ledger_counts = {'missed': 0, 'excluded': 0}
+        self._cmb_ledger_repeats = {'repeated': 0, 'failed': 0}
         self.cmb_ledger = None
         # Output points CVODE returns per macro-step solve; a root ends the call early.
         self._cvode_output_points = self.parameters.solver.cvode_output_points
@@ -5596,7 +5627,119 @@ class EntropySolver:
             logger.log(level, message)
 
     def solve(self, _floor_discard: str | None = None, _start: object = _CALL_START) -> None:
-        """Run the BDF time integration.
+        """Run the BDF time integration of one call (see ``_solve_call``).
+
+        A call that the CMB ledger check refuses (``CMBLedgerMissError``) at an rtol of at
+        least 100 times ``_LEDGER_REPEAT_RTOL`` is solved once more from its start at that rtol,
+        and the run keeps the repeat when its check ran, did not skip the call, and
+        ``_repeat_keeps`` passes it: ``cmb_ledger`` then holds the repeat's terms and
+        ``'repeat_of'`` the refused ones, and the solution has ``cmb_ledger_repeat`` True.
+        ``_cmb_ledger_repeats`` counts the repeats started and the failed ones (an interrupt is
+        not a failed one). A floor-discard solve inside a call never repeats. A repeat that is
+        not kept, stops early, or raises ``CMBClosureError`` or ``AcceptedStateRangeError``
+        raises ``CMBLedgerMissError``; its ``__cause__`` and ``__context__`` are the error of
+        the repeat, whose ``__context__`` is the refusal. Any other error of the repeat
+        propagates as it is. The solver is then at the call start, with the rtol,
+        ``stop_early``, tolerances, ledger counts and lid state of the refused attempt, and
+        ``cmb_ledger`` holds the refused terms with the repeat's (or None) under ``'repeat'``.
+
+        Raises
+        ------
+        CMBLedgerMissError
+            When the call misses the ledger at an rtol below 100 times the repeat rtol, or its
+            repeat is not kept.
+        RuntimeError
+            When the refused attempt changed the start state, so no repeat can run.
+        """
+        start = getattr(self, '_solution', None) if _start is _CALL_START else _start
+        s0 = np.copy(getattr(self, '_S0', None))
+        counts = dict(self._cmb_ledger_counts)
+        try:
+            self._solve_call(_floor_discard, start)
+        except CMBLedgerMissError as miss:
+            rtol = float(self.parameters.solver.rtol)
+            # no division: a zero or NaN rtol re-raises the miss
+            repeat_min = _LEDGER_REPEAT_RTOL / _LEDGER_REPEAT_MAX_RHO
+            if _floor_discard is not None or not rtol >= repeat_min:
+                raise
+            self._repeat_call(miss, rtol, start, s0, counts)
+            return
+        if self._solution is not None:
+            self._solution.cmb_ledger_repeat = False
+
+    def _repeat_call(self, miss, rtol, start, s0, counts) -> None:
+        """Solve a call that the CMB ledger refused once more at ``_LEDGER_REPEAT_RTOL``.
+
+        ``miss`` is the refusal at ``rtol``; ``start`` and ``s0`` are the solution and the state
+        vector at the call start, ``counts`` the ledger counts before the call. The call counts
+        once in ``_cmb_ledger_counts``: as the repeat when it passes, else as the refusal.
+        """
+        if not np.array_equal(getattr(self, '_S0', None), s0) or self._solution is not start:
+            raise RuntimeError(
+                'CMB ledger repeat: the refused call changed its start state; no repeat'
+            ) from miss
+        refused = {**(self.cmb_ledger or {}), 'rtol': rtol}
+        held = (
+            dict(self._cmb_ledger_counts),
+            (self.stop_early, self._call_tol, self._lid_call_tol),
+            [getattr(self, name, None) for name in _LID_DIAGNOSTICS],
+        )
+        self._cmb_ledger_counts.update(counts)
+        self._cmb_ledger_repeats['repeated'] += 1
+        self.parameters.solver.rtol = _LEDGER_REPEAT_RTOL
+        self.cmb_ledger = None  # the repeat's own terms, or None when its check does not run
+        try:
+            self._solve_call(None, start)
+            if self.stop_early:
+                raise _RepeatRefused(f'stopped: {getattr(self._solution, "message", "")}')
+            ledger = self.cmb_ledger
+            checked = ledger is not None and not ledger.get('excluded')
+            r_rep, b_rep = (ledger['r'], ledger['bound']) if checked else (math.nan, math.nan)
+            b_ref = refused.get('bound', math.nan)
+            if not _repeat_keeps(b_ref, r_rep, b_rep):
+                reason = 'its check did not run' if not checked else f'miss {r_rep:.6g}'
+                raise _RepeatRefused(
+                    f'the keep rule: {reason} against 10x the bounds {b_ref:.6g} and {b_rep:.6g}'
+                )
+        except BaseException as err:
+            self._solution, self.cmb_ledger = start, {**refused, 'repeat': self.cmb_ledger}
+            self._cmb_ledger_counts.update(held[0])
+            self.stop_early, self._call_tol, self._lid_call_tol = held[1]
+            for name, value in zip(_LID_DIAGNOSTICS, held[2]):
+                setattr(self, name, value)
+            if not isinstance(err, Exception):
+                raise  # an interrupt: the state is restored, not counted as a failed repeat
+            self._cmb_ledger_repeats['failed'] += 1
+            outcome = f'failed ({err if isinstance(err, _RepeatRefused) else repr(err)})'
+            self._log_repeat(refused, outcome)
+            if not isinstance(err, _REPEAT_FAULTS):
+                raise
+            raise CMBLedgerMissError(
+                f'{miss}; the repeat at rtol {_LEDGER_REPEAT_RTOL:g} {outcome}'
+            ) from err
+        finally:
+            self.parameters.solver.rtol = rtol
+        self.cmb_ledger = {**self.cmb_ledger, 'repeat_of': refused}
+        self._solution.cmb_ledger_repeat = True
+        self._log_repeat(refused, f'passed (miss {r_rep:.6g}, bound {b_rep:.6g})')
+
+    def _log_repeat(self, refused: dict, outcome: str) -> None:
+        """Log one line for a repeat of a refused call: the refused terms and the outcome."""
+        logger.warning(
+            'EntropySolver: CMB ledger miss %.6g above 10x the bound %.6g at rtol %.3g in the '
+            'call to t = %.6e yr; the repeat at rtol %.3g %s; %d repeat(s), %d failed',
+            refused.get('r', math.nan),
+            refused.get('bound', math.nan),
+            refused['rtol'],
+            float(self.parameters.solver.end_time),
+            _LEDGER_REPEAT_RTOL,
+            outcome,
+            self._cmb_ledger_repeats['repeated'],
+            self._cmb_ledger_repeats['failed'],
+        )
+
+    def _solve_call(self, _floor_discard: str | None, last_accepted: object) -> None:
+        """Run the BDF time integration of one call.
 
         A successful solve also stores the per-call energy integrals on the result as
         ``energy_integrals`` (see ``_compute_step_energy_integrals``); a failed one stores
@@ -5606,10 +5749,9 @@ class EntropySolver:
         warning: a call whose floor root returns a state below the EOS table, or stops at the
         call start, is solved again this way, so it returns its start state; a lid trigger
         already passed at the call start still merges, so that state then holds the merged lid.
-        ``_start`` (internal) is the solution held at the call start, passed on to that solve.
+        ``last_accepted`` is the solution held at the call start, passed on to that solve.
         """
         wall_start = time.perf_counter()
-        last_accepted = getattr(self, '_solution', None) if _start is _CALL_START else _start
         self._eos_domain_prepare()
         self.cmb_ledger = None
         s0 = getattr(self, '_S0', None)
@@ -6749,10 +6891,15 @@ class EntropySolver:
         tabulated blend, and ``E_trap`` the trapezoid error of ``q`` (every-other-node
         estimate). A state with ``s_tab <= 1e-6 s`` (a padded, clamped or reversed table
         cell) leaves the call out of the check, with one warning. A miss warns once per call; a
-        miss above 10 B raises ``CMBClosureError``. ``self.cmb_ledger`` holds the call's terms
-        (None when the call is not checked). B is a worst case: at rtol 1e-8 a 2-yr core_module
+        miss above 10 B raises ``CMBLedgerMissError``. ``self.cmb_ledger`` holds the call's
+        terms (None when the call is not checked). B is a worst case for the error of the CMB
+        node itself, not for the effect of the other states: at rtol 1e-8 a 2-yr core_module
         call (CVODE) with c_p/T in place of the slope misses by 0.0033 K against B = 1.2 K, for
-        a core-top change of 0.032 K; a closure error shows only where its miss is large against B.
+        a core-top change of 0.032 K; a closure error shows only where its miss is large against
+        B. B sums the error test of each step on the node only, so it does not bound how the
+        errors of the other states change the CMB heat: at rtol 1e-8 an energy_balance call in
+        the mush can miss by more than 10 B with the closure right, and pass from the same start
+        at 1e-10.
 
         The solve passes the ``CMBLedger`` it filled while CVODE stepped as ``ledger``;
         without it the check runs on the nodes ``t_pts``, ``y_arr`` with ``p_cmb`` or ``d_top``.
@@ -6760,7 +6907,9 @@ class EntropySolver:
         Raises
         ------
         CMBClosureError
-            On a node slope that is not finite and positive, or a miss above 10 B.
+            On a node slope that is not finite and positive.
+        CMBLedgerMissError
+            On a miss above 10 B.
         """
         if ledger is None:
             ledger = CMBLedger(self, core=d_top is not None)

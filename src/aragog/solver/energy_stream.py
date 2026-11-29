@@ -435,7 +435,7 @@ class CMBLedger:
 
     def finish(self, q: float) -> None:
         """Check the call with its CMB heat ``q`` [J] (energy_balance and gradient)."""
-        from aragog.solver.entropy_solver import CMBClosureError
+        from aragog.solver.entropy_solver import CMBLedgerMissError
 
         s = self.s
         s.cmb_ledger = None
@@ -473,7 +473,7 @@ class CMBLedger:
             return
         counts['missed'] += int(abs(r) > bound)
         if abs(r) > 10.0 * bound:
-            raise CMBClosureError(
+            raise CMBLedgerMissError(
                 f'CMB closure fault in the call to t = {self.t1:.6e} yr: ledger miss {r:.6g} '
                 f'is above 10x the solver bound {bound:.6g} ({"K" if self.core else "J"})'
             )

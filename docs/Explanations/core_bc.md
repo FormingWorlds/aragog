@@ -357,11 +357,23 @@ $$
 
 ### What happens after a miss
 
-A miss above $B$ logs a warning and is counted; a miss above $10\,B$ is counted and raises a `CMBClosureError` (a `RuntimeError`, from `aragog.solver.entropy_solver`). The solver then drops the refused call and puts back the solution it held at the start of the call (none before the first call), from which a caller that goes on takes the CMB gradient. A coupled PROTEUS run sets the solver back to the state at the call start itself and skips the interior step without a retry; the third failed step in a row stops the run. A call through a table cell where $T$ does not rise with $S$ is skipped with a warning. `EntropySolver.cmb_ledger` holds the terms of the last call: `r` and `bound` (J, or K in `core_module`), `rel` ($\epsilon_\text{tab}$) and `excluded` (the skip flag). It is `None` after a call that the check does not cover.
+What does the solver do with a call that misses its bound? That depends on the size of the miss and on `solver.rtol`:
+
+- A miss above $B$ logs a warning and is counted. The run keeps the call.
+- The solver refuses a call whose miss is above $10\,B$. At an `rtol` of $10^{-8}$ or above, it solves the call once more from its start at `rtol = 1e-10` and then sets `rtol` back. At an `rtol` below $10^{-8}$, such as $10^{-9}$, there is no repeat.
+- The run keeps the repeat only when its check ran and did not skip the call, and its miss $r'$ is at most $10\,B$ and at most $10\,B'$, with $B$ the bound of the refused call and $B'$ the bound of the repeat.
+
+**Why repeat a refused call?** The bound $B$ adds up the error test of each step on the CMB node only. It does not count how the errors of the other states change the CMB heat. So with the CMB node in the mush, a call at `rtol = 1e-8` can miss by more than $10\,B$ while the closure is right. That solver error shrinks at the tighter tolerance of the repeat. A closure error keeps its size, so a call refused for one is refused again. A closure error below $10\,B$ under a larger solver error is kept with a warning, as it is on a call that is not repeated. The repeat does not tighten `atol` and takes more steps, so $B'$ can be larger than $B$; the test at $B$ keeps the repeat from passing a miss that the refused call's own bound refuses ([the repeat of a refused call](../Validation/core.md#19-the-repeat-of-a-call-that-the-ledger-refuses)).
+
+### The error after a refused call
+
+What does a caller see when the solver refuses a call? The solver raises a `CMBLedgerMissError` in 2 cases: a miss above $10\,B$ with no repeat, and a repeat that is not kept. A repeat is not kept when it misses the test above, stops early, or raises a `CMBClosureError` or an `AcceptedStateRangeError`. Any other error of the repeat propagates as it is. `CMBLedgerMissError` is a kind of `CMBClosureError` (a `RuntimeError`, from `aragog.solver.entropy_solver`).
+
+After any of these errors the solver drops the refused call and puts back the solution it held at the start of the call (none before the first call). A caller that goes on starts from that solution and takes the CMB gradient from it. A coupled PROTEUS run also puts the solver back to the call start in its own code. It skips the interior step without a retry, and the third failed step in a row stops the run. `EntropySolver.cmb_ledger` holds the terms of the last call ([API reference](../Reference/api/aragog.solver.md) for its keys, also after a repeat).
 
 ### What the ledger check detects
 
-$B$ is a worst case, so the check sees a closure error only where it is large against the error weight of the node. At `rtol = atol = 1e-8`, with $c_p/T$ in place of the slope, and with the node at a melt coordinate (0 at the solidus, 1 at the liquidus) of 0.9 or 0.3:
+$B$ is a worst case for the error of the CMB node itself, not for the effect of the other states on the CMB heat ([what happens after a miss](#what-happens-after-a-miss)). So the check sees a closure error only where it is large against the error weight of the node. At `rtol = atol = 1e-8`, with $c_p/T$ in place of the slope, and with the node at a melt coordinate (0 at the solidus, 1 at the liquidus) of 0.9 or 0.3:
 
 - a 2-yr `core_module` call (CVODE, node at 0.9) misses by 0.0033 K, against a bound of 1.2 K for a core-top change of 0.032 K;
 - a 20-yr `energy_balance` call (CVODE) misses by 0.16 $B$ with the node at 0.3, and raises with the node at 0.9;
