@@ -379,7 +379,8 @@ def _stub_solver(rtol, outcomes):
     'same' (checked, with the miss of the refused attempt), 'skip' (check skipped), 'stop'
     (failed status), 'closure' (a slope fault), 'range' (a state outside the tables), 'error'
     (a ValueError), 'interrupt' (a KeyboardInterrupt) or 'nested' (a floor-discard solve inside
-    the call), 'early' (a slope fault before its ledger is set); 'wide' is a refusal at (30, 2)
+    the call), 'early' (a slope fault before its ledger is set), 'skip_small' (check skipped,
+    with a miss within both bounds); 'wide' is a refusal at (30, 2)
     and 'r15', 'r25', 'r15b1', 'r25b3' checked repeats at (15, 2), (25, 2), (15, 1), (25, 3).
     Each attempt leaves its own lid state."""
     from aragog.solver.entropy_solver import (
@@ -410,6 +411,7 @@ def _stub_solver(rtol, outcomes):
         'wide': (30.0, 2.0),
         'same': (1.0, 1.0),
         'skip': (1.0, 1.0),
+        'skip_small': (0.001, 1.0),
         'r15': (15.0, 2.0),
         'r25': (25.0, 2.0),
         'r15b1': (15.0, 1.0),
@@ -429,9 +431,8 @@ def _stub_solver(rtol, outcomes):
             setattr(stub, name, value)
         stub.lid_left.append(lid)
         r, b = terms.get(kind, (None, None))
-        stub.cmb_ledger = (
-            None if r is None else {'r': r, 'bound': b, 'excluded': kind == 'skip'}
-        )
+        excluded = kind in ('skip', 'skip_small')
+        stub.cmb_ledger = None if r is None else {'r': r, 'bound': b, 'excluded': excluded}
         if kind == 'nested':
             EntropySolver.solve(stub, _floor_discard='probe floor', _start=_start)
         if kind in ('miss', 'wide'):
@@ -521,6 +522,36 @@ def test_the_keep_rule_is_the_check_at_both_bounds(b_ref, r_rep, b_rep):
     assert not _repeat_keeps(b_ref, float('nan'), b_rep)
     assert not _repeat_keeps(b_ref, r_rep, float('nan'))
     assert not _repeat_keeps(float('nan'), r_rep, b_rep)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ('b_ref', 'r_rep', 'b_rep', 'kept'),
+    [
+        (2.0, 20.0, 3.0, True),
+        (3.0, -20.0, 2.0, True),
+        (2.0, 21.0, 3.0, False),
+        (3.0, 21.0, 2.0, False),
+    ],
+)
+def test_the_keep_rule_at_the_edge_of_each_bound(b_ref, r_rep, b_rep, kept):
+    """A miss of exactly 10 times the smaller bound is kept; one 5 % above it is not, at
+    either bound."""
+    from aragog.solver.entropy_solver import _repeat_keeps
+
+    assert _repeat_keeps(b_ref, r_rep, b_rep) is kept
+
+
+@pytest.mark.unit
+def test_a_skipped_check_of_the_repeat_is_not_kept_whatever_its_miss():
+    """A repeat whose check skipped the call is not kept even when its miss is within both
+    bounds: the skipped check gives no miss to judge."""
+    from aragog.solver.entropy_solver import CMBLedgerMissError, EntropySolver
+
+    stub, start = _stub_solver(RTOL, ['miss', 'skip_small'])
+    with pytest.raises(CMBLedgerMissError, match='its check did not run'):
+        EntropySolver.solve(stub)
+    assert stub._solution is start and stub._cmb_ledger_repeats == {'repeated': 1, 'failed': 1}
 
 
 @pytest.mark.unit
