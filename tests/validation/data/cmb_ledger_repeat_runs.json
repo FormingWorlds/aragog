@@ -1,0 +1,211 @@
+{
+ "provenance": {
+  "config": "PROTEUS input/tutorials/tutorial_layer_trapping.toml of https://github.com/FormingWorlds/PROTEUS/pull/1090 with trap_mode = \"none\", aragog rtol 1e-8, each run with its own delta_T_super",
+  "runs": {
+   "R3_A": {
+    "aragog": "90f303ef326123ae08166fff780159c5baeb4fae",
+    "proteus": "f2c438c38c21335393b0924a1c3c6d52d26500d9",
+    "zalmoxis": "af9f16c21aed5f21f734aae2f1393d47ecca9476",
+    "delta_T_super": 500.0,
+    "log_sha256": "add667a940342c262255a5aba3470d436a253a278995296d9ed35b2d7bbad28c"
+   },
+   "R3_p4_A": {
+    "aragog": "90f303ef326123ae08166fff780159c5baeb4fae",
+    "proteus": "f2c438c38c21335393b0924a1c3c6d52d26500d9",
+    "zalmoxis": "af9f16c21aed5f21f734aae2f1393d47ecca9476",
+    "delta_T_super": 500.00000020000004,
+    "log_sha256": "82bba517da430f2b288f2e5a571197bcdc097f54ffcbe541c8e9dd47947eff4d"
+   },
+   "R3_p9_A": {
+    "aragog": "90f303ef326123ae08166fff780159c5baeb4fae",
+    "proteus": "f2c438c38c21335393b0924a1c3c6d52d26500d9",
+    "zalmoxis": "af9f16c21aed5f21f734aae2f1393d47ecca9476",
+    "delta_T_super": 500.00000045,
+    "log_sha256": "ceafe04b60a9366219726343ba6eff69c4bab43380040442ceeefdb1d3dab5aa"
+   },
+   "R3_p10_A": {
+    "aragog": "90f303ef326123ae08166fff780159c5baeb4fae",
+    "proteus": "f2c438c38c21335393b0924a1c3c6d52d26500d9",
+    "zalmoxis": "af9f16c21aed5f21f734aae2f1393d47ecca9476",
+    "delta_T_super": 500.00000050000006,
+    "log_sha256": "49394d0b17d13ec299de92d826e69d8830ac7f235094b83783b4384f875e443c"
+   },
+   "M2_A": {
+    "aragog": "9b99ef8307a5230da99eba19db745002e3e27835",
+    "proteus": "f2c438c38c21335393b0924a1c3c6d52d26500d9",
+    "zalmoxis": "af9f16c21aed5f21f734aae2f1393d47ecca9476",
+    "delta_T_super": 500.0,
+    "log_sha256": "36953dc8c723293cb08926e5d671fe5d6b0b890a02b1e51ad0956ea68f1e9ae6"
+   }
+  },
+  "builder": "tests/reference/build_cmb_ledger_repeat_runs.py",
+  "note": "The 4 runs use aragog 90f303ef326123ae08166fff780159c5baeb4fae of this branch, whose keep rule also asks the repeat to miss by at most (1e-10/1e-8)**0.25 of the refused miss; every stored repeat passes that rule and the current one. the base run uses main 9b99ef8307a5230da99eba19db745002e3e27835, without the repeat."
+ },
+ "runs": {
+  "R3_A": {
+   "t_end": 3331501.1667906838,
+   "status": "Completed (solidified)",
+   "calls": 847,
+   "repeats_passed": 4,
+   "repeats_failed": 0,
+   "refusals_without_repeat": 0,
+   "kept_1_to_10_B": 69,
+   "kept_above_10_B": 0,
+   "steps": 220067,
+   "steps_refused": 285,
+   "steps_repeat": 700
+  },
+  "R3_p4_A": {
+   "t_end": 3329945.9667906836,
+   "status": "Completed (solidified)",
+   "calls": 848,
+   "repeats_passed": 2,
+   "repeats_failed": 0,
+   "refusals_without_repeat": 0,
+   "kept_1_to_10_B": 83,
+   "kept_above_10_B": 0,
+   "steps": 187384,
+   "steps_refused": 238,
+   "steps_repeat": 479
+  },
+  "R3_p9_A": {
+   "t_end": 3332985.9667906836,
+   "status": "Completed (solidified)",
+   "calls": 848,
+   "repeats_passed": 3,
+   "repeats_failed": 0,
+   "refusals_without_repeat": 0,
+   "kept_1_to_10_B": 101,
+   "kept_above_10_B": 0,
+   "steps": 186938,
+   "steps_refused": 273,
+   "steps_repeat": 288
+  },
+  "R3_p10_A": {
+   "t_end": 3332985.9667906836,
+   "status": "Completed (solidified)",
+   "calls": 848,
+   "repeats_passed": 4,
+   "repeats_failed": 0,
+   "refusals_without_repeat": 0,
+   "kept_1_to_10_B": 93,
+   "kept_above_10_B": 0,
+   "steps": 168959,
+   "steps_refused": 308,
+   "steps_repeat": 752
+  }
+ },
+ "base_runs": {
+  "M2_A": {
+   "t_end": 507296.3667906836,
+   "status": "Error (generic case, or configuration issue)",
+   "refusals_without_repeat": 3
+  }
+ },
+ "rows": [
+  {
+   "run": "R3_A",
+   "t": 499296.3667906836,
+   "r": -2.8887234882527496e+26,
+   "bound": 2.5270810479545403e+25,
+   "r_repeat": -3.078677823584321e+24,
+   "bound_repeat": 5.473389490507971e+24
+  },
+  {
+   "run": "R3_A",
+   "t": 503296.3667906836,
+   "r": -2.251626306474692e+26,
+   "bound": 2.060464544744727e+25,
+   "r_repeat": 2.2207678172401533e+24,
+   "bound_repeat": 5.987759092245034e+24
+  },
+  {
+   "run": "R3_A",
+   "t": 730496.3667906837,
+   "r": -2.7394829978528745e+26,
+   "bound": 1.9079460759800264e+25,
+   "r_repeat": 3.111933545855479e+22,
+   "bound_repeat": 3.5890660394636633e+24
+  },
+  {
+   "run": "R3_A",
+   "t": 746496.3667906837,
+   "r": -3.432071275799025e+26,
+   "bound": 2.7933303681934994e+25,
+   "r_repeat": -4.2182392086961745e+23,
+   "bound_repeat": 1.0352255912949383e+25
+  },
+  {
+   "run": "R3_p4_A",
+   "t": 171296.3667906836,
+   "r": 6.487523826278433e+26,
+   "bound": 4.5450671143814015e+25,
+   "r_repeat": -3.3091522630050626e+24,
+   "bound_repeat": 1.0890802705646064e+25
+  },
+  {
+   "run": "R3_p4_A",
+   "t": 499296.3667906836,
+   "r": -2.831155111392741e+26,
+   "bound": 1.830140200900531e+25,
+   "r_repeat": 1.6618726482145735e+24,
+   "bound_repeat": 5.439935316343053e+24
+  },
+  {
+   "run": "R3_p9_A",
+   "t": 23210.84384201943,
+   "r": -2.101348604972861e+27,
+   "bound": 1.6355316833689987e+26,
+   "r_repeat": -4.615568444406909e+25,
+   "bound_repeat": 2.6431783273130318e+26
+  },
+  {
+   "run": "R3_p9_A",
+   "t": 395296.3667906836,
+   "r": 2.2473010171574464e+26,
+   "bound": 1.8754594872058518e+25,
+   "r_repeat": 1.4160084480943304e+24,
+   "bound_repeat": 4.123631380177774e+24
+  },
+  {
+   "run": "R3_p9_A",
+   "t": 491296.3667906836,
+   "r": -2.4284084527374223e+26,
+   "bound": 1.8459233458903993e+25,
+   "r_repeat": -1.3251482927246384e+24,
+   "bound_repeat": 4.4411543394921735e+24
+  },
+  {
+   "run": "R3_p10_A",
+   "t": 211296.3667906836,
+   "r": 3.807157225293631e+26,
+   "bound": 3.179204446762624e+25,
+   "r_repeat": -3.780406050175566e+23,
+   "bound_repeat": 9.599176249534524e+24
+  },
+  {
+   "run": "R3_p10_A",
+   "t": 499296.3667906836,
+   "r": -2.0853135153528067e+26,
+   "bound": 1.8631715398154403e+25,
+   "r_repeat": -1.8261891854551738e+24,
+   "bound_repeat": 5.659462732000674e+24
+  },
+  {
+   "run": "R3_p10_A",
+   "t": 721056.3667906837,
+   "r": -1.744869443813355e+26,
+   "bound": 1.6558378531649063e+25,
+   "r_repeat": -3.1099797079259826e+23,
+   "bound_repeat": 3.69899707803065e+24
+  },
+  {
+   "run": "R3_p10_A",
+   "t": 745056.3667906837,
+   "r": -2.724744960804016e+26,
+   "bound": 2.3661372052322784e+25,
+   "r_repeat": -4.714326513039974e+23,
+   "bound_repeat": 7.870796846217605e+24
+  }
+ ]
+}
