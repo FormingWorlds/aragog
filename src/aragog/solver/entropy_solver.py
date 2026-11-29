@@ -195,6 +195,8 @@ class _RepeatRefused(Exception):
 # The repeat runs for a call at an rtol of at least 100 times _LEDGER_REPEAT_RTOL; below that
 # a solver error and a closure error shrink alike at the repeat (see _repeat_keeps).
 _LEDGER_REPEAT_MAX_RHO = 0.01
+# A kept repeat misses by at most rho**_LEDGER_REPEAT_EXPONENT of the refused miss.
+_LEDGER_REPEAT_EXPONENT = 1.0 / 6.0
 _REPEAT_FAULTS = (CMBClosureError, AcceptedStateRangeError, _RepeatRefused)
 _LID_DIAGNOSTICS = ('_lid_handover_time', '_lid_y', '_lid_active', '_lid_last')
 
@@ -205,12 +207,17 @@ def _repeat_keeps(r_ref, b_ref, r_rep, b_rep, rho) -> bool:
     ``r_ref``, ``b_ref`` are the miss and bound of the refused attempt, ``r_rep``, ``b_rep``
     those of the repeat, ``rho`` the ratio of the repeat rtol to the refused one. The repeat
     must miss by at most 10 times both bounds, so the check passes it at the refused bound too,
-    and by at most ``rho**0.25`` of the refused miss. At BDF order q a solver error shrinks
-    by ``rho**(q/(q+1))``, at least ``rho**0.5``, while a closure error keeps its size: the
-    threshold lies halfway between the 2 on a log scale. A NaN term fails.
+    and by at most ``rho**(1/6)`` of the refused miss. At BDF order q the integration error
+    shrinks by ``rho**(q/(q+1))`` and the error of the trapezoid sum of the CMB heat by
+    ``rho**(2/(q+1))``, at worst ``rho**(1/3)`` (q = 5), while a closure error keeps its size:
+    the threshold lies halfway between ``rho**(1/3)`` and 1 on a log scale. A NaN term fails.
     """
     m = abs(r_rep)
-    return bool(m <= 10.0 * b_ref and m <= 10.0 * b_rep and m <= rho**0.25 * abs(r_ref))
+    return bool(
+        m <= 10.0 * b_ref
+        and m <= 10.0 * b_rep
+        and m <= rho**_LEDGER_REPEAT_EXPONENT * abs(r_ref)
+    )
 
 
 def _eos_domain_of(eos):
@@ -5657,17 +5664,16 @@ class EntropySolver:
             self._solve_call(_floor_discard, start)
         except CMBLedgerMissError as miss:
             rtol = float(self.parameters.solver.rtol)
-            if (
-                _floor_discard is not None
-                or _LEDGER_REPEAT_RTOL / rtol > _LEDGER_REPEAT_MAX_RHO
-            ):
+            # no division: a zero or NaN rtol re-raises the miss
+            repeat_min = _LEDGER_REPEAT_RTOL / _LEDGER_REPEAT_MAX_RHO
+            if _floor_discard is not None or not rtol >= repeat_min:
                 raise
-            self._repeat_call(miss, rtol, _floor_discard, start, s0, counts)
+            self._repeat_call(miss, rtol, start, s0, counts)
             return
         if self._solution is not None:
             self._solution.cmb_ledger_repeat = False
 
-    def _repeat_call(self, miss, rtol, floor_discard, start, s0, counts) -> None:
+    def _repeat_call(self, miss, rtol, start, s0, counts) -> None:
         """Solve a call that the CMB ledger refused once more at ``_LEDGER_REPEAT_RTOL``.
 
         ``miss`` is the refusal at ``rtol``; ``start`` and ``s0`` are the solution and the state
@@ -5687,33 +5693,33 @@ class EntropySolver:
         self._cmb_ledger_counts.update(counts)
         self._cmb_ledger_repeats['repeated'] += 1
         self.parameters.solver.rtol = _LEDGER_REPEAT_RTOL
+        self.cmb_ledger = None  # the repeat's own terms, or None when its check does not run
         try:
-            self._solve_call(floor_discard, start)
+            self._solve_call(None, start)
             if self.stop_early:
                 raise _RepeatRefused(f'stopped: {getattr(self._solution, "message", "")}')
             ledger = self.cmb_ledger
             checked = ledger is not None and not ledger.get('excluded')
             r_rep, b_rep = (ledger['r'], ledger['bound']) if checked else (math.nan, math.nan)
+            r_ref, b_ref = refused.get('r', math.nan), refused.get('bound', math.nan)
             rho = _LEDGER_REPEAT_RTOL / rtol
-            if not _repeat_keeps(
-                refused.get('r', math.nan), refused.get('bound', math.nan), r_rep, b_rep, rho
-            ):
+            if not _repeat_keeps(r_ref, b_ref, r_rep, b_rep, rho):
                 raise _RepeatRefused(
-                    f'the keep rule: miss {r_rep:.6g} against 10x the bounds '
-                    f'{refused.get("bound", math.nan):.6g} and {b_rep:.6g} and {rho**0.25:.3g} '
-                    'of the refused miss'
+                    f'the keep rule: miss {r_rep:.6g} against 10x the bounds {b_ref:.6g} and '
+                    f'{b_rep:.6g} and {rho**_LEDGER_REPEAT_EXPONENT:.3g} of the refused miss'
                 )
         except BaseException as err:
-            self._cmb_ledger_repeats['failed'] += 1
             self._solution, self.cmb_ledger = start, {**refused, 'repeat': self.cmb_ledger}
             self._cmb_ledger_counts.update(held[0])
             self.stop_early, self._call_tol, self._lid_call_tol = held[1]
             for name, value in zip(_LID_DIAGNOSTICS, held[2]):
                 setattr(self, name, value)
-            wrapped = isinstance(err, _REPEAT_FAULTS)
+            if not isinstance(err, Exception):
+                raise  # an interrupt: the state is restored, not counted as a failed repeat
+            self._cmb_ledger_repeats['failed'] += 1
             outcome = f'failed ({err if isinstance(err, _RepeatRefused) else repr(err)})'
             self._log_repeat(refused, outcome)
-            if not wrapped:
+            if not isinstance(err, _REPEAT_FAULTS):
                 raise
             raise CMBLedgerMissError(
                 f'{miss}; the repeat at rtol {_LEDGER_REPEAT_RTOL:g} {outcome}'
@@ -5722,10 +5728,7 @@ class EntropySolver:
             self.parameters.solver.rtol = rtol
         self.cmb_ledger = {**self.cmb_ledger, 'repeat_of': refused}
         self._solution.cmb_ledger_repeat = True
-        ledger = self.cmb_ledger
-        self._log_repeat(
-            refused, f'passed (miss {ledger["r"]:.6g}, bound {ledger["bound"]:.6g})'
-        )
+        self._log_repeat(refused, f'passed (miss {r_rep:.6g}, bound {b_rep:.6g})')
 
     def _log_repeat(self, refused: dict, outcome: str) -> None:
         """Log one line for a repeat of a refused call: the refused terms and the outcome."""

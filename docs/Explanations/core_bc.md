@@ -357,16 +357,19 @@ $$
 
 ### What happens after a miss
 
-The response depends on the size of the miss and on `solver.rtol`:
+What does the solver do with a call that misses its bound? That depends on the size of the miss and on `solver.rtol`:
 
 - A miss above $B$ logs a warning and is counted. The run keeps the call.
-- A miss above $10\,B$ refuses the call. At an `rtol` of $10^{-8}$ or above, the solver solves the call once more from its start at `rtol = 1e-10` and then sets `rtol` back.
-- The run keeps the repeat only when its check ran and its miss $r'$ passes 2 tests: $|r'| \le 10\,B$ for the bound of the refused call and for its own, and $|r'| \le \rho^{1/4} |r|$, with $r$ the refused miss and $\rho = 10^{-10}/$`rtol` (0.32 of $r$ at `rtol = 1e-8`).
-- A miss above $10\,B$ at an `rtol` below $10^{-8}$ (also $10^{-9}$), or a repeat that is not kept, raises a `CMBLedgerMissError`. Any other error of the repeat propagates as it is.
+- A miss above $10\,B$ refuses the call. At an `rtol` of $10^{-8}$ or above, the solver solves the call once more from its start at `rtol = 1e-10` and then sets `rtol` back. At an `rtol` below $10^{-8}$, such as $10^{-9}$, there is no repeat.
+- The run keeps the repeat only when its check ran and did not skip the call, and its miss $r'$ passes 2 tests:
+    1. $|r'| \le 10\,B$ and $|r'| \le 10\,B'$, with $B$ the bound of the refused call and $B'$ the bound of the repeat;
+    2. $|r'| \le \rho^{1/6} |r|$, with $r$ the refused miss and $\rho = 10^{-10}/$`rtol` the ratio of the 2 tolerances ($\rho^{1/6} = 0.46$ at `rtol = 1e-8`).
 
-Why these tests? $B$ sums the error test of each step on the node only, not how the errors of the other states change the CMB heat. So with the CMB node in the mush, a call at `rtol = 1e-8` can miss by more than $10\,B$ with the closure right. That solver error shrinks at the repeat, by at least $\rho^{1/2}$ (for the first-order BDF method), while a closure error keeps its size. The repeat does not tighten `atol`, so its $B$ can be larger than the refused one; the first test keeps it from passing a miss that the refused bound refuses ([the repeat of a refused call](../Validation/core.md#19-the-repeat-of-a-call-that-the-ledger-refuses)).
+Why these tests? $B$ sums the error test of each step on the node only, not how the errors of the other states change the CMB heat. So with the CMB node in the mush, a call at `rtol = 1e-8` can miss by more than $10\,B$ with the closure right. At the repeat such a solver error shrinks: at BDF order $q$ the integration error by $\rho^{q/(q+1)}$ and the error of the trapezoid sum of the CMB heat by $\rho^{2/(q+1)}$, at worst by $\rho^{1/3}$ (order 5). A closure error keeps its size. On a log scale $\rho^{1/6}$ lies halfway between $\rho^{1/3}$ and 1, so test 2 separates the 2 cases. The repeat does not tighten `atol`, so $B'$ can be larger than $B$; test 1 keeps the repeat from passing a miss that $B$ refuses ([the repeat of a refused call](../Validation/core.md#19-the-repeat-of-a-call-that-the-ledger-refuses)).
 
-`CMBLedgerMissError` is a kind of `CMBClosureError` (a `RuntimeError`, from `aragog.solver.entropy_solver`). After the error the solver drops the refused call and puts back the solution it held at the start of the call (none before the first call), from which a caller that goes on takes the CMB gradient. A coupled PROTEUS run skips the interior step; the third failed step in a row stops the run. `EntropySolver.cmb_ledger` holds the terms of the last call ([API reference](../Reference/api/aragog.solver.md) for its keys, also after a repeat).
+### The error after a refused call
+
+A miss above $10\,B$ without a repeat, or a repeat that is not kept, raises a `CMBLedgerMissError`. A repeat that stops early, or that raises a `CMBClosureError` or an `AcceptedStateRangeError`, is not kept; any other error of the repeat propagates as it is. `CMBLedgerMissError` is a kind of `CMBClosureError` (a `RuntimeError`, from `aragog.solver.entropy_solver`). After the error the solver drops the refused call and puts back the solution it held at the start of the call (none before the first call), from which a caller that goes on takes the CMB gradient. A coupled PROTEUS run sets the solver back to the state at the call start itself and skips the interior step without a retry; the third failed step in a row stops the run. `EntropySolver.cmb_ledger` holds the terms of the last call ([API reference](../Reference/api/aragog.solver.md) for its keys, also after a repeat).
 
 ### What the ledger check detects
 
