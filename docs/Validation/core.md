@@ -792,7 +792,7 @@ The alloy curve with no light elements, pure iron, grows from the centre on the 
 
 The x axis is the onset temperature minus the CMB temperature in K, on a log scale. The y axis is the outer-core mass fraction. Solid lines are states of bottom-up growth; crosses are states that the guard refuses as another regime. The dotted line is the bound of 0.9; every state below it is refused while S is present.
 
-For 1 wt% S the states within 0.7 K of the onset and those between 4.6 and 5.2 K below it are not bottom-up growth. The step of the line comes from the second interval. There the adiabat crosses the liquidus 3 times, between 1987 and 2150 km from the centre. The pressure is 275 GPa at 1995 km, and at this pressure the slope of the liquidus falls from 8.1 to 7.1 K/GPa. This is the pressure where the Fe-S eutectic table ends its read of the measured curve and runs straight to its anchor at 330 GPa ([core alloy liquidus](../Explanations/core_alloy_liquidus.md)).
+For 1 wt% S the states within 0.7 K of the onset and those between 4.6 and 5.2 K below it are not bottom-up growth. The step of the line comes from the second interval. There the adiabat crosses the liquidus 3 times, between 1987 and 2150 km from the centre. The pressure is 275 GPa at 1995 km. At this pressure the slope of the liquidus rises from 7.1 K/GPa below it to 8.2 K/GPa above it. This is the pressure where the Fe-S eutectic table ends its read of the measured curve and runs straight to its anchor at 330 GPa ([core alloy liquidus](../Explanations/core_alloy_liquidus.md)).
 
 ??? info "Test details"
     - Reference: the budget's definitions of $T_\text{onset}$, $T_\text{freeze}$ and the superheat, evaluated with `AlloyLiquidus` directly; no outside reference.
