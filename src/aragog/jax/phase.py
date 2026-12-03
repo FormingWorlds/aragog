@@ -148,12 +148,9 @@ class PhaseParams(eqx.Module):
     # CMB drain and is only useful for regression tests.
     bottom_up_grav_sep: float
 
-    # Phase-boundary smoothing selection for Jgrav (the mixing flux carries none).
-    # phase_smoothing_tanh: 1.0 -> use SPIDER's two-branch tanh
-    # (_spider_get_smoothing); 0.0 -> use cubic Hermite 16*g^2*(1-g)^2.
-    # phase_smoothing_width: tanh transition width in gphi units
-    # (ignored when phase_smoothing_tanh == 0.0). SPIDER's
-    # ``matprop_smooth_width`` defaults to 0.01.
+    # Jgrav smoothing (the mixing flux has none): phase_smoothing_tanh 1.0 is the SPIDER tanh
+    # of width phase_smoothing_width in gphi (SPIDER default 0.01), 0.0 the cubic Hermite
+    # 16 g^2 (1 - g)^2, which ignores the width.
     phase_smoothing_tanh: float
     phase_smoothing_width: float
 

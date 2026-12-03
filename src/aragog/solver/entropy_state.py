@@ -306,14 +306,9 @@ class EntropyState:
         check_convective_threshold(convective_threshold)
         self._convective_threshold = float(convective_threshold)
         self._bottom_up_grav_sep = bool(bottom_up_grav_sep)
-        # Phase-boundary smoothing method for Jgrav (the mixing flux carries none).
-        # 'tanh' (default): SPIDER's get_smoothing(matprop_smooth_width=0.01, gphi).
-        #   Two-branch tanh, smth=1.0 across [0.05, 0.95]. Production setting;
-        #   matches SPIDER once material properties agree to <0.01%.
-        # 'cubic_hermite': 16*gphi^2*(1-gphi)^2. Intermediate-phi damping
-        #   (smth=0.32 at gphi=0.83). Fallback for cases where residual EOS
-        #   mismatch would otherwise cause a CMB drain; not a production
-        #   setting.
+        # Jgrav smoothing (the mixing flux has none): 'tanh' (default) is SPIDER's get_smoothing
+        # of width matprop_smooth_width (0.01 when unset); 'cubic_hermite' is
+        # 16 gphi^2 (1 - gphi)^2, a fallback that damps Jgrav in the mush (0.32 at gphi = 0.83).
         if phase_smoothing not in ('cubic_hermite', 'tanh'):
             raise ValueError(
                 f"phase_smoothing must be 'cubic_hermite' or 'tanh', got {phase_smoothing!r}"
@@ -996,40 +991,15 @@ class EntropyState:
             v_rel = np.asarray(self.phase_basic.relative_velocity()).ravel()
             jgrav = rho * phi_b * (1.0 - phi_b) * v_rel
 
-            # SPIDER-analogue phase-boundary smoothing.
-            #
-            # Purpose: at the first crystallisation step the raw mass
-            # flux rho * phi * (1-phi) * v_rel can drain the CMB
-            # cell's entropy off the PALEOS P-S table in one coupling
-            # step, because the Stokes-regime permeability at
-            # grain_size = 0.1 m gives v_rel of several m/s and
-            # phi * (1-phi) ~ 5e-3 at phi = 0.995 is not enough
-            # damping on its own.
-            #
-            # SPIDER avoids this via
-            # `smth = get_smoothing(matprop_smooth_width, gphi)` where
-            # gphi is the UN-truncated two-phase fraction
-            #     gphi = (S - S_sol(P)) / (S_liq(P) - S_sol(P))
-            # at the STAGGERED cell immediately BELOW the interface
-            # (JGRAV_BOTTOM_UP, SPIDER/energy.c:523-533). gphi exceeds
-            # 1 for pure liquid and goes negative for pure solid, so
-            # `smth` drops cleanly to 0 on both sides, killing Jgrav
-            # at any interface whose lower neighbour is in a pure
-            # phase. Aragog's bookkeeping phi is clamped to [0,1] by
-            # the EOS lookup so we recompute gphi here from the
-            # staggered-cell entropy against the solidus/liquidus
-            # entropies.
-            #
-            # Phase-boundary smoothing of Jgrav only: SPIDER's tanh (get_smoothing, width 0.01)
-            # or the cubic Hermite 16 gphi^2 (1 - gphi)^2, which damps Jgrav in the mush.
+            # SPIDER JGRAV_BOTTOM_UP (energy.c:523-533): the weight of the unclipped gphi of the cell
+            # below each face stops Jgrav where that cell is pure melt or solid, so the first crystals
+            # cannot drain the CMB cell off the EOS table in one coupling step.
             if self._bottom_up_grav_sep:
                 gphi_stag = (self._entropy_staggered - self._S_sol_stag) / self._dS_phase_stag
 
                 if self._phase_smoothing == 'tanh':
-                    # SPIDER tanh-smoothing width. Defaults to 0.01 (SPIDER
-                    # ``matprop_smooth_width`` convention); pulls from the
-                    # phase evaluator when configured non-zero so a single
-                    # config setting drives both the EOS and the Jgrav smoothing.
+                    # Width from matprop_smooth_width of the evaluator (0.01 when 0), so one
+                    # setting drives both the property blend and the Jgrav smoothing.
                     smw = (
                         float(getattr(self.phase_basic, '_matprop_smooth_width', 0.0)) or 1.0e-2
                     )
