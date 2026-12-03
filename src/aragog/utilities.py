@@ -207,7 +207,7 @@ def mixing_melt_fraction(gphi: FloatOrArray, xp: Any = np) -> Any:
     float or ndarray
         Melt fraction in ``[-MIX_CLIP_EPS**2 / 4, 1]``, non-decreasing in ``gphi`` [-]; far
         below the solidus the smooth clip tends to ``-MIX_CLIP_EPS**2 / 4``. NaN for a NaN
-        or infinite ``gphi``.
+        or infinite ``gphi``, and for ``|gphi|`` above about 1e154, where ``gphi**2`` overflows.
     """
     eps2 = MIX_CLIP_EPS * MIX_CLIP_EPS
     lo = 0.5 * (gphi + xp.sqrt(gphi * gphi + eps2))

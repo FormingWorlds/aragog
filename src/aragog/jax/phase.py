@@ -1322,12 +1322,9 @@ def compute_fluxes(
     heat_flux = heat_flux + mass_flux * phase_basic.latent_heat
 
     # Mixing heat flux, Bower et al. (2018) Eq. 9 with T_fus (mirrors numpy entropy_state):
-    # Jmix = -kappa_c rho T_fus dS_fus dphi/dr, dphi/dr from the cell fractions.
-    S_sol_basic = eos.solidus_entropy(mesh.P_basic)
-    dS_phase_basic = jnp.maximum(eos.liquidus_entropy(mesh.P_basic) - S_sol_basic, 1.0)
-    T_fus_basic = phase_basic.latent_heat / dS_phase_basic
+    # Jmix = -kappa_c rho L dphi/dr with L = T_fus dS_fus, dphi/dr from the cell fractions.
     dphidr = mesh.d_dr_matrix @ mixing_melt_fraction(gphi_stag, xp=jnp)
-    jmix_heat = -kappa_c * rho * T_fus_basic * dS_phase_basic * dphidr
+    jmix_heat = -kappa_c * rho * phase_basic.latent_heat * dphidr
     # Zero at CMB and surface (no mass/heat transfer across those boundaries)
     jmix_heat = jmix_heat.at[0].set(0.0)
     jmix_heat = jmix_heat.at[-1].set(0.0)
