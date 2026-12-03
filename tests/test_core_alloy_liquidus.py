@@ -980,6 +980,7 @@ def test_each_eutectic_joins_its_330_gpa_end_value_without_a_slope_step(validati
         ([[0.0, 100.0], [1.0, 0.0], [2.0, -1.0]], 'read slope 100 times the secant'),
         ([[0.0, 1.0], [1.0, 0.0], [2.0, 0.0]], 'flat end with a falling read slope'),
         ([[0.0, 5.000001], [1.0, 1.0], [2.0, 0.0]], 'read slope just above 4 times the secant'),
+        ([[0.0, 0.0], [1.0, 1e-200], [2.0, 0.0]], 'opposite slopes whose product underflows'),
         ([[0.0, 1.0], [1.0, np.nan], [2.0, 0.5]], 'a missing value'),
         ([[0.0, 1.0], [1.0, 0.9], [1.0, 0.5]], 'a repeated pressure'),
         ([[0.0, 3.0], [2.0, 2.0], [1.0, 2.5]], 'a falling pressure'),
@@ -989,8 +990,9 @@ def test_each_eutectic_joins_its_330_gpa_end_value_without_a_slope_step(validati
 def test_a_join_that_cannot_be_monotone_is_refused(rows, why):
     """Fritsch & Carlson (1980, p. 240, Lemmas 1 and 2): a join whose end slopes leave the
     monotone region, or whose last rows are not 3 rising pressures with finite slopes, is
-    refused; joins at alpha = 4 and 3.9 are accepted."""
-    with pytest.raises(ValueError, match='not monotone'):
+    refused with the reason; joins at alpha = 4 and 3.9 are accepted."""
+    bad_rows = why.startswith(('a ', 'only'))
+    with pytest.raises(ValueError, match='3 rising pressures' if bad_rows else 'not monotone'):
         alloy._end_join(np.array(rows))
     x, y, d = alloy._end_join(np.array([[0.0, 3.0], [1.0, 2.0], [3.0, 1.5]]))
     np.testing.assert_array_equal(d, [-1.0, -0.25])
