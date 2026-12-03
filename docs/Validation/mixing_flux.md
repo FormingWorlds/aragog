@@ -51,7 +51,7 @@ Each case below says why the check exists, what it tests, how we know the right 
 ![Relative error of the mixing flux against the number of cells for the cell melt fractions, a gradient shifted by one cell and the bracket form](../assets/validation/mixing_mush_order.svg#only-light){ width="80%" }
 ![Relative error of the mixing flux against the number of cells for the cell melt fractions, a gradient shifted by one cell and the bracket form](../assets/validation/mixing_mush_order_dark.svg#only-dark){ width="80%" }
 
-**How to read the plot.** Both axes are logarithmic. The x axis is the number of cells; the y axis is the largest error of $J_\mathrm{mix}$, divided by the largest exact flux. Circles are the code, squares the gradient shifted by one cell, triangles the bracket form. The thin lines show slopes of 2 and 1. A pass is circles on the slope-2 line.
+**How to read the plot.** Both axes are logarithmic. The x axis is the number of cells; the y axis is the largest error of $J_\mathrm{mix}$, divided by the largest exact flux. Circles are the code, squares the gradient shifted by one cell (shifted gradient), triangles the bracket form. The thin lines show slopes of 2 and 1. A pass is circles on the slope-2 line.
 
 ??? info "Test details"
     - Reference: the exact flux $-\kappa_c\,\rho\,T_\mathrm{fus}\,\Delta S_\mathrm{fus}\,\mathrm{d}g/\mathrm{d}r$ of the prescribed profile.
