@@ -181,19 +181,21 @@ def combine_properties(weight: Any, property1: Any, property2: Any) -> Any:
 
 
 MIX_CLIP_EPS = 1.0e-3  # bandwidth of the smooth clip of gphi to [0, 1] [-]
-MIX_TAIL_START = 0.01  # gphi - 1 where the cut of the upper clip tail starts [-]
-MIX_TAIL_END = 0.02  # gphi - 1 from which the mixing melt fraction is exactly 1 [-]
+MIX_TAIL_START = (
+    0.01  # distance beyond a phase boundary where the cut of a clip tail starts [-]
+)
+MIX_TAIL_END = 0.02  # distance from which the mixing melt fraction is exactly 1 or 0 [-]
 
 
 def mixing_melt_fraction(gphi: FloatOrArray, xp: Any = np) -> Any:
     """Cell melt fraction of the mixing flux.
 
     The lever-rule coordinate is clipped to [0, 1] with the sqrt smooth clip of bandwidth
-    ``MIX_CLIP_EPS``. Above the liquidus the clip keeps a tail ``1 - phi ~ eps^2 / (4 d)``
-    with ``d = gphi - 1``; between ``d = MIX_TAIL_START`` and ``MIX_TAIL_END`` it is blended
-    to exactly 1 with the cubic smoothstep, so the fraction and its slope are continuous and
-    2 pure-melt cells beyond ``MIX_TAIL_END`` have no mixing flux between them. Below
-    ``MIX_TAIL_START`` the result is the smooth clip unchanged.
+    ``MIX_CLIP_EPS``, which keeps a tail of about ``eps^2 / (4 d)`` at a distance ``d`` beyond
+    either phase boundary. Between ``d = MIX_TAIL_START`` and ``MIX_TAIL_END`` the cubic
+    smoothstep blends the tail to exactly 1 above the liquidus and to exactly 0 below the
+    solidus, with a continuous value and slope, so 2 pure-melt or 2 pure-solid cells have no
+    mixing flux between them. Between the 2 joins the result is the smooth clip unchanged.
 
     Parameters
     ----------
@@ -205,12 +207,14 @@ def mixing_melt_fraction(gphi: FloatOrArray, xp: Any = np) -> Any:
     Returns
     -------
     float or ndarray
-        Melt fraction in ``[-MIX_CLIP_EPS**2 / 4, 1]``, non-decreasing in ``gphi`` [-]; far
-        below the solidus the smooth clip tends to ``-MIX_CLIP_EPS**2 / 4``. NaN for a NaN
-        or infinite ``gphi``, and for ``|gphi|`` above about 1e154, where ``gphi**2`` overflows.
+        Melt fraction in ``[0, 1]``, non-decreasing in ``gphi`` [-]. NaN for a NaN or infinite
+        ``gphi``, and for ``|gphi|`` above about 1e154, where ``gphi**2`` overflows.
     """
     eps2 = MIX_CLIP_EPS * MIX_CLIP_EPS
     lo = 0.5 * (gphi + xp.sqrt(gphi * gphi + eps2))
     phi = 0.5 * (lo + 1.0 - xp.sqrt((1.0 - lo) * (1.0 - lo) + eps2))
-    x = xp.clip((gphi - 1.0 - MIX_TAIL_START) / (MIX_TAIL_END - MIX_TAIL_START), 0.0, 1.0)
-    return xp.where(x <= 0.0, phi, 1.0 - (1.0 - x * x * (3.0 - 2.0 * x)) * (1.0 - phi))
+    width = MIX_TAIL_END - MIX_TAIL_START
+    x = xp.clip((gphi - 1.0 - MIX_TAIL_START) / width, 0.0, 1.0)
+    y = xp.clip((-gphi - MIX_TAIL_START) / width, 0.0, 1.0)
+    melt = 1.0 - (1.0 - x * x * (3.0 - 2.0 * x)) * (1.0 - phi)
+    return xp.where(x > 0.0, melt, (1.0 - y * y * (3.0 - 2.0 * y)) * phi)

@@ -59,10 +59,10 @@ def test_between_the_joins_the_fraction_is_the_sqrt_clip_bit_for_bit():
 @pytest.mark.physics_invariant
 def test_below_the_solid_join_the_fraction_is_exactly_zero_where_the_clip_is_not():
     """From gphi = -0.02 down the fraction is exactly 0; the sqrt clip there keeps a tail of
-    about eps^2 / (4 |gphi|) that changes with gphi, and turns negative far below the solidus."""
+    about eps^2 / (4 |gphi|) - eps^2 / 4 that changes with gphi, and turns negative far below the solidus."""
     d = np.array([D2, 0.03, 0.1, 1.0, 10.0, 1.0e3])
     assert np.all(mixing_melt_fraction(-d) == 0.0)
-    np.testing.assert_allclose(_sqrt_clip(-d[:3]), EPS**2 / (4 * d[:3]), rtol=0.1)
+    np.testing.assert_allclose(_sqrt_clip(-d[:3]), EPS**2 / (4 * d[:3]) - EPS**2 / 4, rtol=0.02)
     assert np.all(_sqrt_clip(-d[:3]) > 0.0) and _sqrt_clip(-10.0) < 0.0
 
 
