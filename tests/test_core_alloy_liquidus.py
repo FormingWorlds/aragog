@@ -480,9 +480,9 @@ def test_beyond_the_fade_the_eutectic_temperature_is_homologous_and_flagged():
 @pytest.mark.parametrize('w_c', [0.005, 0.01, 0.02, 0.03])
 def test_the_carbon_unit_switch_adds_no_slope_dip(w_c, monkeypatch):
     """Across the 230 to 280 GPa blend of the Fe3C and Fe7C3 units the liquidus slope falls under
-    1.2 K/GPa below its lower edge value (1.07 K/GPa at most, at 2 wt% C, where the 281 GPa edge
-    lies on the Fe-C composition join; edge slopes 2.0 to 9.3 K/GPa), so the blend sets no false
-    snow margin; a 10 GPa blend dips over 3 K/GPa."""
+    1.2 K/GPa below its lower edge value (1.08 K/GPa at most, 1.07 on this grid, at 2 wt% C,
+    where the 281 GPa edge lies on the Fe-C composition join; edge slopes 2.0 to 9.3 K/GPa), so
+    the blend sets no false snow margin; a 10 GPa blend dips over 3 K/GPa."""
 
     def dip(liq):
         g = np.asarray(liq.gradient(np.linspace(230e9, 280e9, 101))) * 1e9
@@ -624,7 +624,7 @@ def test_near_the_eutectic_the_liquidus_falls_where_the_read_curve_falls(
     inside = ~liq.status(p)['past_eutectic']
     g = np.asarray(liq.gradient(p)) * 1e9
     falling = p[inside & (g <= 0.0)] / 1e9
-    assert g[inside].min() == pytest.approx(slope_min, abs=0.01)
+    assert g[inside].min() == pytest.approx(slope_min, abs=1e-3)
     assert (falling[0], falling[-1]) == pytest.approx((p_from, p_to), abs=0.2)
     assert np.all(g[inside & ((p < (p_from - 1.0) * 1e9) | (p > (p_to + 1.0) * 1e9))] > 0.0)
 
@@ -920,6 +920,8 @@ def test_each_eutectic_joins_its_330_gpa_end_value_without_a_slope_step(validati
         tab = alloy._table(table)
         x0, x1 = tab[-2, 0], tab[-1, 0]
         assert (x0, x1) == (node, 330.0)
+        flag = AlloyLiquidus({el: 0.01}).status(np.array([x0, 330.0, 330.5]) * 1e9)
+        assert flag['extrapolated'].tolist() == [False, False, True]
         w_slope = jax.grad(lambda q, el=el: eutectic(el, q * 1e9)[1])
         read_slope = (tab[-2, 1] - tab[-3, 1]) / (x0 - tab[-3, 0])
         secant = (tab[-1, 1] - tab[-2, 1]) / (x1 - x0)
@@ -986,15 +988,15 @@ def test_each_eutectic_joins_its_330_gpa_end_value_without_a_slope_step(validati
 )
 def test_a_join_that_cannot_be_monotone_is_refused(rows, why):
     """Fritsch & Carlson (1980, p. 240, Lemmas 1 and 2): a join whose end slopes leave the
-    monotone region is refused at load, and the shipped tables load."""
+    monotone region, or whose last rows are not 3 rising pressures with finite slopes, is
+    refused; joins at alpha = 4 and 3.9 are accepted."""
     with pytest.raises(ValueError, match='not monotone'):
         alloy._end_join(np.array(rows))
     x, y, d = alloy._end_join(np.array([[0.0, 3.0], [1.0, 2.0], [3.0, 1.5]]))
     np.testing.assert_array_equal(d, [-1.0, -0.25])
     np.testing.assert_array_equal((x, y), ([1.0, 3.0], [2.0, 1.5]))
-    assert alloy._end_join(np.array([[0.0, 4.9], [1.0, 1.0], [2.0, 0.0]]))[2][
-        0
-    ] == pytest.approx(-3.9)
+    d = alloy._end_join(np.array([[0.0, 4.9], [1.0, 1.0], [2.0, 0.0]]))[2]
+    assert d[0] == pytest.approx(-3.9)
 
 
 def test_a_shipped_table_with_a_bad_join_fails_at_load(monkeypatch):
@@ -1036,6 +1038,7 @@ def _hermite_slope_signs(x, y, d):
 )
 @example(w=[1.0, 0.5, 0.0], gaps=[1.0, 1.0])
 @example(w=[0.0, -2.0, -2.5], gaps=[1.0, 1.0])
+@example(w=[1.0, 1.0, 0.5], gaps=[1.0, 1.0])
 def test_an_accepted_join_is_monotone_and_a_refused_one_is_not(w, gaps):
     """Over random last rows, the load check agrees with the slope of the cubic itself: an accepted
     join never runs against its secant, and a refused one does at an end or at its extremum."""

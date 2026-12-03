@@ -88,15 +88,17 @@ def _end_join(table: np.ndarray):
     Raises
     ------
     ValueError
-        If a slope is not finite or the cubic is not monotone. With the secant as end slope
-        (``beta = 1``), Eq. 3 and Lemmas 1 and 2 of Fritsch & Carlson (1980, pp. 239 and 240) hold
-        if and only if ``0 <= alpha <= 4`` for ``alpha = d0 / secant``, since
-        ``phi(alpha, 1) = (4 - alpha) / 3``; a flat secant needs a flat read slope.
+        If the last 3 pressures do not rise, a slope is not finite or the cubic is not
+        monotone. With the secant as end slope (``beta = 1``), Eq. 3 and Lemmas 1 and 2 of
+        Fritsch & Carlson (1980, pp. 239 and 240) hold if and only if ``0 <= alpha <= 4`` for
+        ``alpha = d0 / secant``, since ``phi(alpha, 1) = (4 - alpha) / 3``; a flat secant needs
+        a flat read slope.
     """
     x, y = table[-3:, 0], table[-3:, 1]
-    with np.errstate(divide='ignore', invalid='ignore'):
+    with np.errstate(all='ignore'):
         d = np.diff(y) / np.diff(x)
-    if not (np.isfinite(d).all() and d[0] * d[1] >= 0.0 and abs(d[0]) <= 4.0 * abs(d[1])):
+    ordered = len(x) == 3 and np.all(np.diff(x) > 0.0) and np.isfinite(d).all()
+    if not (ordered and np.sign(d[0]) * np.sign(d[1]) >= 0 and abs(d[0]) <= 4.0 * abs(d[1])):
         raise ValueError(
             f'the join of the rows {table[-3:].tolist()} is not monotone (Fritsch & Carlson 1980)'
         )
