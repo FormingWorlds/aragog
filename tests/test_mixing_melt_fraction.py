@@ -81,9 +81,10 @@ def test_above_the_join_the_fraction_is_exactly_one_where_the_clip_is_not():
 @pytest.mark.parametrize('x', [-D2, -D1, 1.0 + D1, 1.0 + D2])
 def test_the_join_is_c1_and_a_linear_join_is_not(x):
     """At both ends of the join the value and the slope are continuous: the one-sided slopes
-    differ by O(h), so the gap falls 100 x from h = 1e-5 to 1e-7. A linear join of the same
-    ends keeps a slope jump of the size of the clip slope there (1.2e-3 to 2.5e-3)."""
-    f = lambda g: mixing_melt_fraction(np.array([g]))[0]  # noqa: E731
+    differ by O(h), so the gap falls more than 30 x (100 x measured) from h = 1e-5 to 1e-7. A
+    linear join of the same ends keeps a slope jump equal to the clip tail over the join width
+    (1.2e-3 to 2.5e-3)."""
+    f = mixing_melt_fraction
     gaps = []
     for h in (1.0e-5, 1.0e-7):
         left, right = _slopes(f, x, h)
@@ -164,7 +165,7 @@ def test_the_jax_fraction_and_its_derivative_match_numpy():
     jax.config.update('jax_enable_x64', True)
     g = np.linspace(-0.1, 1.1, 2401)
     phi_jax = np.asarray(mixing_melt_fraction(jnp.asarray(g), xp=jnp))
-    # XLA can fuse a multiply and an add (FMA), so the 2 paths agree to round-off only.
+    # Under jit or on another CPU, XLA can fuse a multiply and an add (FMA): round-off only.
     np.testing.assert_allclose(phi_jax, mixing_melt_fraction(g), rtol=1e-14, atol=1e-20)
     assert np.all(phi_jax[g >= 1.0 + D2] == 1.0) and np.all(phi_jax[g <= -D2] == 0.0)
     dfdg = jax.vmap(jax.grad(lambda x: mixing_melt_fraction(x, xp=jnp)))

@@ -76,7 +76,7 @@ where $\kappa_h^\mathrm{floor}(\phi)$ is modulated by melt fraction and gated to
 
 | Key | Meaning |
 |-----|---------|
-| `eddy_diffusivity_thermal` | Multiplier on the raw $\kappa_h$ before the floor is applied. Negative values pin $\kappa_h$ to the absolute value (SPIDER convention) |
+| `eddy_diffusivity_thermal` | Factor on the mixing-length $\kappa_h$, before the floor. A negative value sets $\kappa_h$ to its magnitude on every node (the SPIDER convention). |
 | `eddy_diffusivity_chemical` | Factor on the mixing-length $\kappa_h$, before the floor and before `eddy_diffusivity_thermal`, that gives $\kappa_c$ on every node. A negative value sets $\kappa_c$ to its magnitude on every node. |
 
 ### Eddy diffusivity at the CMB node

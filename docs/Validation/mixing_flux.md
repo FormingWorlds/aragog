@@ -53,7 +53,7 @@ Each case below says why the check exists, what it tests, how we know the right 
 
 **How to read the plot.** Both axes are logarithmic. The x axis is the number of cells; the y axis is the largest error of $J_\mathrm{mix}$, divided by the largest exact flux. Circles are the code, squares the gradient shifted by one cell (shifted gradient), triangles the bracket form. The thin lines show slopes of 2 and 1. A pass is circles on the slope-2 line.
 
-**Known limit.** The error stops falling near $3 \times 10^{-6}$ on finer meshes, because the smooth clip makes the slope of $\phi$ smaller than that of $g$ by $\epsilon^2/4 \cdot (1/g^2 + 1/(1-g)^2)$, with $\epsilon = 10^{-3}$: $2.0 \times 10^{-6}$ to $4.4 \times 10^{-6}$ in this mush.
+**Known limit.** The test compares with the exact flux of $g$, but the code uses $\phi$, and the smooth clip makes $\mathrm{d}\phi/\mathrm{d}g$ smaller than 1 by about $(\epsilon^2/4)\,(1/g^2 + 1/(1-g)^2)$, with $\epsilon = 10^{-3}$ the clip width (`MIX_CLIP_EPS`). Where the flux is largest ($g = 0.5$) that is $2.0 \times 10^{-6}$, and it does not get smaller with the cells. So beyond the plotted 160 cells the error falls more slowly: it is $5.2 \times 10^{-6}$ at 320 cells and $3.0 \times 10^{-6}$ at 640.
 
 ??? info "Test details"
     - Reference: the exact flux $-\kappa_c\,\rho\,T_\mathrm{fus}\,\Delta S_\mathrm{fus}\,\mathrm{d}g/\mathrm{d}r$ of the prescribed profile.
@@ -64,7 +64,7 @@ Each case below says why the check exists, what it tests, how we know the right 
 
 ## No mixing flux between cells of pure melt
 
-**Why this check exists.** A clip that stays slightly below 1 in the melt gives a small $\partial\phi/\partial r$ between melt cells. That flux has no physical cause: pure melt has no crystals to mix. The same holds below the solidus, where pure solid has no melt to mix.
+**Why this check exists.** A clip that stays slightly below 1 in the melt gives a small $\partial\phi/\partial r$ between melt cells. That flux has no physical cause: pure melt has no crystals to mix.
 
 **What it tests.** A melt column of 39 cells with $g$ from 1.5 at the base to 1.005 at the top. Every face between 2 cells with $g \ge 1.02$ must have $J_\mathrm{mix}$ exactly 0. Only the faces next to the top cells, below $g = 1.02$, can have a flux.
 
@@ -83,6 +83,6 @@ Each case below says why the check exists, what it tests, how we know the right 
     - Discrimination: the bracket form gives more than 1 W m⁻² on one of these faces (measured 15.1 W m⁻²); the test asserts that at least one face carries more than 1 W m⁻².
     - Test id: `tests/test_mixing_face_flux_validation.py::test_pure_melt_faces_carry_no_mixing_flux_down_to_the_cut`
     - Command: `pytest tests/test_mixing_face_flux_validation.py -k pure_melt` (add `--validation-plots` to write the plot pair)
-    - Related unit test (no plot): the cell melt fraction is exactly 0 for $g \le -0.02$, and `tests/test_mixing_face_flux_smoke.py::test_pure_solid_cells_exchange_no_mixing_flux` checks that a column of pure solid has $J_\mathrm{mix}$ exactly 0 at every face, with a fixed and with the mixing-length $\kappa_c$.
+    - Related smoke test (no plot): the cell melt fraction is exactly 0 for $g \le -0.02$, and `tests/test_mixing_face_flux_smoke.py::test_pure_solid_cells_exchange_no_mixing_flux` checks that a column of pure solid has $J_\mathrm{mix}$ exactly 0 at every face, with a fixed and with the mixing-length $\kappa_c$.
 
 [^cite-bower2018]: D. J. Bower, P. Sanan, A. S. Wolf, *[Numerical solution of a non-linear conservation law applicable to the interior dynamics of partially molten planets](https://doi.org/10.1016/j.pepi.2017.11.004)*, Physics of the Earth and Planetary Interiors, 274, 49-62, 2018. [SciX](https://scixplorer.org/abs/2018PEPI..274...49B/abstract).

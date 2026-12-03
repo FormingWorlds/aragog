@@ -62,7 +62,9 @@ class EnergyConfig:
     radionuclides : bool
     tidal : bool
     eddy_diffusivity_chemical : float
-        Ratio kappa_c / kappa_h for chemical eddy diffusivity.
+        Factor on the mixing-length kappa_h, before the floor and before
+        ``eddy_diffusivity_thermal``, that gives kappa_c on every node. A
+        negative value sets kappa_c to its magnitude on every node.
     eddy_diffusivity_thermal : float
         Multiplier on the raw thermal eddy diffusivity $\kappa_h$
         before the floor is applied. The SPIDER convention also
