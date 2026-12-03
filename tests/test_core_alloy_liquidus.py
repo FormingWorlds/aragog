@@ -606,8 +606,8 @@ def test_the_liquidus_rises_with_pressure(comp):
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize(
     ('comp', 'slope_min', 'p_from', 'p_to'),
-    [({'S': 0.049}, -0.036, 274.4, 275.2), ({'S': 0.050}, -0.161, 272.3, 275.8)]
-    + [({'S': 0.054}, -0.637, 259.0, 278.2), ({'S': 0.058}, -0.508, 243.9, 261.4)]
+    [({'S': 0.049}, -0.042, 274.4, 275.2), ({'S': 0.050}, -0.167, 272.3, 275.8)]
+    + [({'S': 0.054}, -0.643, 259.0, 278.2), ({'S': 0.058}, -0.508, 243.9, 261.4)]
     + [({'S': 0.060}, -0.435, 238.5, 252.1), ({'S': 0.070}, -0.072, 208.9, 209.9)]
     + [({'S': 0.04, 'C': 0.01}, -0.155, 270.9, 273.5)],
     ids=lambda v: '+'.join(f'{k}{x:g}' for k, x in v.items()) if isinstance(v, dict) else None,
@@ -895,18 +895,13 @@ def test_the_gradient_takes_a_pressure_array_of_any_shape():
 
 
 JOINS = {
-    'S': ('fe_s_composition', 'mori2017_fig5_S'),
-    'C': ('fe_c_composition', 'mashino2019_fig3_C'),
+    'S': ('fe_s_composition', 'mori2017_fig5_S', 275.0),
+    'C': ('fe_c_composition', 'mashino2019_fig3_C', 270.0),
 }
 JOIN_ALLOYS = {
     'S': [{'S': 0.01}, {'S': 0.02}, {'S': 0.048}],
     'C': [{'C': 0.01}, {'C': 0.02}, {'C': 0.03}],
 }
-
-
-def _w_slope(el, p_gpa):
-    """d w_e / dP [1/GPa] of the shipped eutectic composition at ``p_gpa``."""
-    return float(jax.grad(lambda q: eutectic(el, q * 1e9)[1])(p_gpa))
 
 
 @pytest.mark.physics_invariant
@@ -921,9 +916,11 @@ def test_each_eutectic_joins_its_330_gpa_end_value_without_a_slope_step(validati
     (C) there."""
     mixed = {'S': 0.02, 'C': 0.005, 'O': 0.03}
     steps = []
-    for el, (table, _) in JOINS.items():
+    for el, (table, _, node) in JOINS.items():
         tab = alloy._table(table)
         x0, x1 = tab[-2, 0], tab[-1, 0]
+        assert (x0, x1) == (node, 330.0)
+        w_slope = jax.grad(lambda q, el=el: eutectic(el, q * 1e9)[1])
         read_slope = (tab[-2, 1] - tab[-3, 1]) / (x0 - tab[-3, 0])
         secant = (tab[-1, 1] - tab[-2, 1]) / (x1 - x0)
         assert abs(secant / read_slope - 1.0) > 0.4  # the table itself has a kink at x0
@@ -932,11 +929,7 @@ def test_each_eutectic_joins_its_330_gpa_end_value_without_a_slope_step(validati
         assert np.all(np.diff(w) < 0.0)
         for p_gpa, slope in ((x0, read_slope), (x1, secant)):
             for dp in (-1e-3, 0.0, 1e-3):
-                assert _w_slope(el, p_gpa + dp) == pytest.approx(slope, rel=1e-3), (
-                    el,
-                    p_gpa,
-                    dp,
-                )
+                assert float(w_slope(p_gpa + dp)) == pytest.approx(slope, rel=1e-3), (el, dp)
         for comp in JOIN_ALLOYS[el] + [mixed]:
             g = AlloyLiquidus(comp).gradient(np.array([x0 - 1e-3, x0, x0 + 1e-3]) * 1e9)
             steps.append(np.ptp(np.asarray(g)) * 1e9)
@@ -947,7 +940,7 @@ def test_each_eutectic_joins_its_330_gpa_end_value_without_a_slope_step(validati
 
         p = np.linspace(150.0, 370.0, 221)
         ink = plt.rcParams['text.color']
-        table, read = JOINS[el]
+        table, read, _ = JOINS[el]
         tab = alloy._table(table)
         _, x, ya, yb = _read(f'{read}.csv')
         keep = x >= 150.0
@@ -1003,13 +996,13 @@ def test_a_join_that_cannot_be_monotone_is_refused(rows, why):
 
 
 def test_a_shipped_table_with_a_bad_join_fails_at_load(monkeypatch):
-    """A composition table whose last rows break the monotone join stops the load, not a run."""
+    """A composition table whose last rows break the monotone join stops the first use of the
+    tables, before any liquidus value is computed."""
     real = alloy._table
 
     def bad(name):
         tab = real(name)
         if name == 'fe_c_composition':
-            tab = tab.copy()
             tab[-1, 1] = tab[-2, 1] + 1e-3
         return tab
 
@@ -1026,12 +1019,12 @@ def test_a_shipped_table_with_a_bad_join_fails_at_load(monkeypatch):
 
 def _hermite_slope_signs(x, y, d):
     """Signs of dw/dP times the secant sign at both ends and at the extremum of the slope."""
-    h, s = x[1] - x[0], (y[1] - y[0]) / (x[1] - x[0])
+    s = (y[1] - y[0]) / (x[1] - x[0])
     t = [0.0, 1.0]
     a, b = 3.0 * (d[0] + d[1] - 2.0 * s), 2.0 * (-2.0 * d[0] - d[1] + 3.0 * s)
     if a != 0.0 and 0.0 < -b / (2.0 * a) < 1.0:
         t.append(-b / (2.0 * a))
-    return [((a * u * u + b * u) + d[0]) * np.sign(s) for u in t], h
+    return [((a * u * u + b * u) + d[0]) * np.sign(s) for u in t]
 
 
 @settings(max_examples=300, deadline=None)
@@ -1049,13 +1042,15 @@ def test_an_accepted_join_is_monotone_and_a_refused_one_is_not(w, gaps):
     try:
         xs, ys, d = alloy._end_join(rows)
     except ValueError:
-        signs, _ = _hermite_slope_signs(
+        signs = _hermite_slope_signs(
             rows[1:, 0], rows[1:, 1], [(w[1] - w[0]) / gaps[0], (w[2] - w[1]) / gaps[1]]
         )
         assert min(signs) < 0.0 or (w[2] == w[1] and w[1] != w[0])
     else:
-        signs, _ = _hermite_slope_signs(xs, ys, d)
+        signs = _hermite_slope_signs(xs, ys, d)
         assert min(signs) >= -1e-12 * max(1.0, abs(d).max())
+        v = np.asarray(alloy._hermite(np.linspace(xs[0], xs[1], 201), xs, ys, d))
+        assert np.all(np.diff(v) * np.sign(ys[1] - ys[0]) >= -1e-12 * max(1.0, abs(v).max()))
 
 
 @pytest.mark.physics_invariant

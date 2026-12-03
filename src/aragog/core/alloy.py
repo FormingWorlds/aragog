@@ -68,7 +68,6 @@ S_UNIT_BLEND_GPA = (18.0, 26.0)
 C_UNIT_SWITCH_PA = 255.0e9
 C_UNIT_BLEND_HALF_WIDTH_PA = 25.0e9
 HOMOLOGOUS_FADE_GPA = 40.0
-JOINED = ('S', 'C')
 # Simon fits of the eutectic temperature, T_ref [K], P_ref [GPa], a [GPa], c.
 _SIMON = {'S': (1348.0, 21.0, 36.5, 2.07), 'C': (1513.0, 5.0, 8.4, 4.1)}
 
@@ -89,19 +88,19 @@ def _end_join(table: np.ndarray):
     Raises
     ------
     ValueError
-        If the cubic is not monotone. With the secant as end slope (``beta = 1``), Eq. 3 and Lemmas
-        1 and 2 of Fritsch & Carlson (1980, pp. 239 and 240) hold if and only if ``0 <= alpha <= 4``
-        for ``alpha = d0 / secant``, since ``phi(alpha, 1) = (4 - alpha) / 3``; a flat secant needs
-        a flat read slope.
+        If a slope is not finite or the cubic is not monotone. With the secant as end slope
+        (``beta = 1``), Eq. 3 and Lemmas 1 and 2 of Fritsch & Carlson (1980, pp. 239 and 240) hold
+        if and only if ``0 <= alpha <= 4`` for ``alpha = d0 / secant``, since
+        ``phi(alpha, 1) = (4 - alpha) / 3``; a flat secant needs a flat read slope.
     """
-    x, y = table[-2:, 0], table[-2:, 1]
-    d0 = (table[-2, 1] - table[-3, 1]) / (table[-2, 0] - table[-3, 0])
-    secant = (y[1] - y[0]) / (x[1] - x[0])
-    if d0 * secant < 0.0 or abs(d0) > 4.0 * abs(secant):
+    x, y = table[-3:, 0], table[-3:, 1]
+    with np.errstate(divide='ignore', invalid='ignore'):
+        d = np.diff(y) / np.diff(x)
+    if not (np.isfinite(d).all() and d[0] * d[1] >= 0.0 and abs(d[0]) <= 4.0 * abs(d[1])):
         raise ValueError(
             f'the join of the rows {table[-3:].tolist()} is not monotone (Fritsch & Carlson 1980)'
         )
-    return x, y, np.array([d0, secant])
+    return x[1:], y[1:], d
 
 
 @functools.cache
@@ -123,7 +122,7 @@ def _data() -> dict:
         'O': (max(comp['O'][0, 0], t_o[0, 0]), min(comp['O'][-1, 0], t_o[-1, 0])),
     }
     joins = {}
-    for el in JOINED:
+    for el in low:
         try:
             joins[el] = _end_join(comp[el])
         except ValueError as err:
