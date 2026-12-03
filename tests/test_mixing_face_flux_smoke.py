@@ -1,0 +1,114 @@
+"""Mixing heat flux at the faces of the real EOS tables: Bower et al. (2018) Eq. 9 with the
+melt-fraction gradient taken from the cell melt fractions.
+
+Module under test: ``aragog.solver.entropy_state`` (mixing block) and ``aragog.jax.phase``
+(``compute_fluxes``). Physics context: ../docs/Explanations/heat_transport.md.
+"""
+
+from __future__ import annotations
+
+import numpy as np
+import pytest
+
+from tests.conftest import EOS_DIR, entropy_eos_copy, needs_eos
+from tests.test_entropy_bc5_jax_parity_smoke import _bc5_solver, _jax_rhs
+from tests.test_entropy_solver_core_module_smoke import _build
+
+pytestmark = [pytest.mark.smoke, needs_eos, pytest.mark.timeout(300)]
+
+EPS, D1, D2 = 1.0e-3, 0.01, 0.02
+KAPPA_C = 1.0  # fixed chemical eddy diffusivity [m^2/s] (eddy_diffusivity_chemical = -1)
+
+
+def _cell_fraction(g):
+    """Reference cell melt fraction: sqrt clip with bandwidth EPS, blended to 1 by the cubic
+    smoothstep between gphi = 1 + D1 and 1 + D2."""
+    lo = 0.5 * (g + np.sqrt(g * g + EPS * EPS))
+    phi = 0.5 * (lo + 1.0 - np.sqrt((1.0 - lo) ** 2 + EPS * EPS))
+    x = np.clip((g - 1.0 - D1) / (D2 - D1), 0.0, 1.0)
+    return np.where(x <= 0.0, phi, 1.0 - (1.0 - x * x * (3.0 - 2.0 * x)) * (1.0 - phi))
+
+
+def _solver(mixing=True, n_nodes=20):
+    """A table solver with mixing on and a fixed chemical eddy diffusivity."""
+    s = _build('quasi_steady', entropy_eos_copy(EOS_DIR), n_nodes=n_nodes)
+    s.parameters.energy.mixing = mixing
+    s.parameters.energy.eddy_diffusivity_chemical = -KAPPA_C
+    s.initialize()
+    return s
+
+
+def _profile(s, g):
+    """Cell entropies at the lever-rule fractions g of the solver's own phase boundaries."""
+    eos = s.state.phase_staggered._eos
+    p = np.asarray(s.state.phase_staggered.pressure, dtype=float).ravel()
+    s_sol = np.asarray(eos.solidus_entropy(p)).ravel()
+    s_liq = np.asarray(eos.liquidus_entropy(p)).ravel()
+    return s_sol + np.asarray(g) * (s_liq - s_sol)
+
+
+@pytest.mark.physics_invariant
+def test_pure_melt_cells_exchange_no_mixing_flux():
+    """Cells all at least 0.03 above the liquidus in gphi, with a nonzero entropy gradient
+    at every face, give a mixing flux of exactly 0 at every face, and the right-hand side
+    equals that of the same state with mixing off, bit for bit."""
+    on, off = _solver(True), _solver(False)
+    y = _profile(on, np.linspace(1.6, 1.03, on._n_stag))
+    assert np.all(np.diff(y) != 0.0)
+    f_on = np.asarray(on.dSdt(0.0, y)).ravel()
+    jmix = np.asarray(on.state._jmix_heat).ravel()
+    assert np.all(jmix == 0.0), jmix
+    np.testing.assert_array_equal(f_on, np.asarray(off.dSdt(0.0, y)).ravel())
+
+
+@pytest.mark.physics_invariant
+def test_the_face_above_a_mush_carries_eq9_with_the_cell_fractions():
+    """A liquid layer (gphi = 2) over a mush (gphi = 0.5): only the face between them carries
+    a mixing flux, Jmix = -kappa_c rho T_fus dS_fus (1 - phi_d) / dr with phi_d the cell
+    fraction below and dr the solver's own face spacing. A face fraction of the liquid side
+    (gphi 1.25 at the face) would give no flux there."""
+    s = _solver()
+    n = s._n_stag
+    k = n // 2  # basic node between staggered k - 1 (mush) and k (liquid)
+    g = np.where(np.arange(n) < k, 0.5, 2.0)
+    s.dSdt(0.0, _profile(s, g))
+    st = s.state
+    jmix = np.asarray(st._jmix_heat).ravel()
+    mesh = st._evaluator.mesh
+    xi = np.asarray(mesh.staggered.mass_radii).ravel()
+    dxidr = np.asarray(mesh.dxidr).ravel()
+    rho = np.asarray(st._rho_basic_diag).ravel()
+    expect = (
+        -KAPPA_C
+        * rho[k]
+        * st._T_fus_basic[k]
+        * st._dS_phase_basic[k]
+        * (1.0 - _cell_fraction(0.5))
+        / (xi[k] - xi[k - 1])
+        * dxidr[k]
+    )
+    assert expect < -1.0e3
+    assert jmix[k] == pytest.approx(expect, rel=1e-12)
+    others = np.delete(jmix, k)
+    assert np.all(others == 0.0), others
+
+
+@pytest.mark.physics_invariant
+def test_the_jax_mixing_flux_is_zero_in_pure_melt_and_matches_numpy_in_a_mush():
+    """On the JAX path a pure-melt profile gives the same right-hand side with mixing on and
+    off, bit for bit; on a profile that crosses the liquidus the 2 paths agree."""
+    s = _bc5_solver('quasi_steady', t_surf=1445.0)
+    s.parameters.energy.mixing = True
+    s.parameters.energy.eddy_diffusivity_chemical = -KAPPA_C
+    s.initialize()
+    y = _profile(s, np.linspace(1.6, 1.03, s._n_stag))
+    f_on = _jax_rhs(s, y)
+    s.parameters.energy.mixing = False
+    s.initialize()
+    np.testing.assert_array_equal(f_on, _jax_rhs(s, y))
+    s.parameters.energy.mixing = True
+    s.initialize()
+    y = _profile(s, np.linspace(0.3, 1.5, s._n_stag))
+    f_np = np.asarray(s.dSdt(0.0, y)).ravel()
+    assert np.any(np.asarray(s.state._jmix_heat) != 0.0)
+    np.testing.assert_allclose(_jax_rhs(s, y), f_np, rtol=1e-10)
