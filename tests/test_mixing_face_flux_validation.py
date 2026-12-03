@@ -7,7 +7,7 @@ dS/dr - [phi dS_liq/dP + (1 - phi) dS_sol/dP] dP/dr times the tanh smoothing of 
 evaluated in the test on the same state.
 
 Module under test: ``aragog.solver.entropy_state`` (mixing block). Physics context:
-../docs/Explanations/heat_transport.md, ../docs/Validation/mixing_flux.md.
+../docs/Explanations/two_phase_flow.md, ../docs/Validation/mixing_flux.md.
 """
 
 from __future__ import annotations

@@ -1,0 +1,87 @@
+# Mixing flux
+
+## What this page checks
+
+This page checks the chemical mixing flux: the latent heat that convection moves when it mixes parcels with different melt fractions in a mush ([Chemical mixing of melt fraction](../Explanations/two_phase_flow.md#chemical-mixing-of-melt-fraction)).
+Validation here means that we run the code on a state where we know the right answer and check that the code gives that answer.
+If this part were wrong, the flux could switch on and off at the top of a freezing mush, or heat could flow between cells of pure melt.
+The magma ocean would then freeze at the wrong rate, and the surface temperature of a PROTEUS run would change in steps.
+Each case below says why the check exists, what it tests, how we know the right answer and why it matters; then it shows a plot and the test details.
+
+## Symbols and terms
+
+- $g = (S - S_\mathrm{sol})/(S_\mathrm{liq} - S_\mathrm{sol})$ is the position of the entropy $S$ of a cell between the solidus entropy $S_\mathrm{sol}$ and the liquidus entropy $S_\mathrm{liq}$ at its pressure. $g < 0$ is solid, $0 \le g \le 1$ is mush, $g > 1$ is melt.
+- $\phi$ is the cell melt fraction that the mixing flux uses: $g$ smoothly clipped to $[0, 1]$, and exactly 1 for $g \ge 1.02$.
+- $J_\mathrm{mix}$ is the mixing heat flux at a face between 2 cells, in W m$^{-2}$; negative is downward.
+- The bracket form is the SPIDER form of the same flux, which takes $\phi$ at the face and multiplies the flux by a tanh weight of the face value of $g$. Each test computes it on the same state, as the case to compare with.
+- All cases use the SPIDER test tables with a fixed chemical eddy diffusivity $\kappa_c = 1$ m$^2$ s$^{-1}$, so that the flux depends on the melt fractions only.
+
+## No step in the flux while the cell above a mush melts out
+
+**Why this check exists.** If the flux at the top face of a mush depended on a switch at the face, it would jump while the cell above is still melt. A run would then freeze the mush one cell at a time, with a step in the heat flow at each cell.
+
+**What it tests.** The lower half of a 19-cell column is mush at $g = 0.5$ and the cells above the middle are melt at $g = 2$. The cell just above the mush cools from $g = 2$ to $g = 0.8$ in 600 steps. At each step the test takes $J_\mathrm{mix}$ at the face below that cell. The flux must change by at most 2000 W m$^{-2}$ per step, and by at most 400 W m$^{-2}$ per step while the cell is still melt ($g \ge 1.02$).
+
+**How we know the right answer.** Eq. 9 of Bower et al. (2018)[^cite-bower2018] gives a flux that follows the melt fraction of the cells, and that fraction changes smoothly with $g$. So the face flux must change smoothly too. The bracket form on the same states shows what a face switch does.
+
+**Why it matters.** The face between the top mush cell and the melt above it sets how fast the top of a freezing magma ocean loses latent heat.
+
+![Mixing flux at the face above a mush against g of the cell above it, for the cell melt fractions and the bracket form](../assets/validation/mixing_front_face_crossing.svg#only-light){ width="80%" }
+![Mixing flux at the face above a mush against g of the cell above it, for the cell melt fractions and the bracket form](../assets/validation/mixing_front_face_crossing_dark.svg#only-dark){ width="80%" }
+
+**How to read the plot.** The x axis is $g$ of the cell above the mush; it falls to the right, as the cell cools. The y axis is $J_\mathrm{mix}$ at the face below that cell, in units of $10^5$ W m$^{-2}$. The solid line is the code; the dashed line is the bracket form. The vertical line marks $g = 1$. A pass is a solid line without steps: the bracket form is 0 at first and falls to $-8.9 \times 10^5$ W m$^{-2}$ between $g = 1.64$ and $1.46$.
+
+??? info "Test details"
+    - Reference: continuity of Bower et al. (2018) Eq. 9 with the cell melt fractions; the bracket form on the same states for comparison.
+    - Tolerance: largest step 2000 W m⁻² (measured 1938, in the mush); largest step while the cell is melt 400 W m⁻² (measured 197); flux between −5 × 10⁵ and −2.5 × 10⁵ W m⁻² (measured −4.90 × 10⁵ to −3.01 × 10⁵).
+    - Discrimination: the bracket form is 0 at $g = 2$ and reaches −8.86 × 10⁵ W m⁻²; its largest step while the cell is melt is 4.56 × 10⁴ W m⁻², 231 times the step of the code; the test asserts more than 50 times.
+    - Test id: `tests/test_mixing_face_flux_validation.py::test_the_front_face_flux_has_no_step_while_the_cell_above_melts_out`
+    - Command: `pytest tests/test_mixing_face_flux_validation.py -k front_face` (add `--validation-plots` to write the plot pair)
+
+## Second-order accuracy inside a mush
+
+**Why this check exists.** A wrong stencil for $\partial\phi/\partial r$, for example a gradient taken one cell off the face, still gives a flux of the right size. It only shows as a slower fall of the error when the cells get smaller.
+
+**What it tests.** A mush column with $g = 0.5 + 0.25 \sin(\pi x)$, with $x$ the fraction of the way from the core-mantle boundary to the surface, on 20, 40, 80 and 160 cells. The test takes the largest error of $J_\mathrm{mix}$ over the interior faces, divided by the largest exact flux. The error must fall by more than 3.4 times each time the number of cells doubles, and be below $2 \times 10^{-5}$ at 160 cells.
+
+**How we know the right answer.** For a known $g(r)$ the exact flux is $-\kappa_c\,\rho\,T_\mathrm{fus}\,\Delta S_\mathrm{fus}\,\mathrm{d}g/\mathrm{d}r$ at each face, with $\mathrm{d}g/\mathrm{d}r$ from the sine. A central difference has an error that falls 4 times for each doubling (second order). The same flux from a gradient shifted by one cell falls 2 times (first order), so the test tells the 2 apart.
+
+**Why it matters.** Inside a mush, the mixing flux moves latent heat at every depth. A first-order error would change the freezing rate with the number of cells.
+
+![Relative error of the mixing flux against the number of cells for the cell melt fractions, a gradient shifted by one cell and the bracket form](../assets/validation/mixing_mush_order.svg#only-light){ width="80%" }
+![Relative error of the mixing flux against the number of cells for the cell melt fractions, a gradient shifted by one cell and the bracket form](../assets/validation/mixing_mush_order_dark.svg#only-dark){ width="80%" }
+
+**How to read the plot.** Both axes are logarithmic. The x axis is the number of cells; the y axis is the largest error of $J_\mathrm{mix}$, divided by the largest exact flux. Circles are the code, squares the gradient shifted by one cell, triangles the bracket form. The thin lines show slopes of 2 and 1. A pass is circles on the slope-2 line.
+
+??? info "Test details"
+    - Reference: the exact flux $-\kappa_c\,\rho\,T_\mathrm{fus}\,\Delta S_\mathrm{fus}\,\mathrm{d}g/\mathrm{d}r$ of the prescribed profile.
+    - Tolerance: error ratio above 3.4 per doubling (measured 4.28, 4.05, 3.69); error at 160 cells below 2 × 10⁻⁵ (measured 1.50 × 10⁻⁵).
+    - Discrimination: the shifted gradient has ratios between 1.7 and 2.3 (measured 2.14, 2.07, 2.03); the bracket form has an error more than 10 times that of the code at each mesh (measured 0.18 at 20 cells to 0.057 at 160).
+    - Test id: `tests/test_mixing_face_flux_validation.py::test_the_mush_flux_converges_at_second_order_to_the_exact_gradient`
+    - Command: `pytest tests/test_mixing_face_flux_validation.py -k second_order` (add `--validation-plots` to write the plot pair)
+
+**Known limit.** The error stops falling near $3 \times 10^{-6}$ on finer meshes, because the clipped $\phi$ differs from $g$ by a small amount near the solidus and the liquidus.
+
+## No mixing flux between cells of pure melt
+
+**Why this check exists.** A clip that stays slightly below 1 in the melt gives a small $\partial\phi/\partial r$ between melt cells. That flux has no physical cause: pure melt has no crystals to mix.
+
+**What it tests.** A melt column of 39 cells with $g$ from 1.5 at the base to 1.005 at the top. Every face between 2 cells with $g \ge 1.02$ must have $J_\mathrm{mix}$ exactly 0. Only the faces next to the top cells, below $g = 1.02$, can have a flux.
+
+**How we know the right answer.** The cell melt fraction is exactly 1 for $g \ge 1.02$, so the difference between 2 such cells is exactly 0.
+
+**Why it matters.** A deep magma ocean is pure melt for most of its early life. A flux there would move heat that the energy equation does not have.
+
+![Magnitude of the mixing flux at each face against g at the face, for the cell melt fractions and the bracket form](../assets/validation/mixing_pure_melt.svg#only-light){ width="80%" }
+![Magnitude of the mixing flux at each face against g at the face, for the cell melt fractions and the bracket form](../assets/validation/mixing_pure_melt_dark.svg#only-dark){ width="80%" }
+
+**How to read the plot.** The x axis is $g$ at the face, the mean of the 2 cells. The y axis is $|J_\mathrm{mix}| + 10^{-3}$ W m$^{-2}$, on a logarithmic scale; the added $10^{-3}$ lets an exact 0 show on the plot. The dots are the code; the dashed line is the bracket form. The vertical line marks $g = 1.02$. A pass is dots on the bottom line at every face right of the 2 top faces.
+
+??? info "Test details"
+    - Reference: $\phi = 1$ exactly for $g \ge 1.02$ (exact identity of the code).
+    - Tolerance: exactly 0 on all 36 faces between cells with $g \ge 1.02$ (measured 0).
+    - Discrimination: the bracket form gives more than 1 W m⁻² on one of these faces (measured 15.1 W m⁻²); the test asserts that at least one face carries more than 1 W m⁻².
+    - Test id: `tests/test_mixing_face_flux_validation.py::test_pure_melt_faces_carry_no_mixing_flux_down_to_the_cut`
+    - Command: `pytest tests/test_mixing_face_flux_validation.py -k pure_melt` (add `--validation-plots` to write the plot pair)
+
+[^cite-bower2018]: D. J. Bower, P. Sanan, A. S. Wolf, *[Numerical solution of a non-linear conservation law applicable to the interior dynamics of partially molten planets](https://doi.org/10.1016/j.pepi.2017.11.004)*, Physics of the Earth and Planetary Interiors, 274, 49-62, 2018. [SciX](https://scixplorer.org/abs/2018PEPI..274...49B/abstract).

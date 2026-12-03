@@ -2,7 +2,7 @@
 phase boundaries, cut to exactly 1 in the pure melt with a C1 join.
 
 Module under test: ``aragog.utilities.mixing_melt_fraction``. Physics context:
-../docs/Explanations/heat_transport.md.
+../docs/Explanations/two_phase_flow.md.
 """
 
 from __future__ import annotations

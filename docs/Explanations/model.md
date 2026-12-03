@@ -113,16 +113,13 @@ with $L(P)$ the EOS-tabulated, pressure-dependent latent heat of fusion. When `b
 
 ### Chemical mixing of melt fraction
 
-The chemical mixing flux follows the SPIDER-parity bracket form:
+The chemical mixing flux is Eq. 9 of Bower et al. (2018), with the fusion temperature $T_\mathrm{fus}$ and the chemical eddy diffusivity $\kappa_c$:
 
 $$
-F_\mathrm{mix} = -\kappa_c\,\rho\,T_\mathrm{fus}\left[
-\frac{\partial S}{\partial r}
-- \left(\phi\,\frac{\partial S_\mathrm{liq}}{\partial P} + (1-\phi)\,\frac{\partial S_\mathrm{sol}}{\partial P}\right)\frac{\partial P}{\partial r}
-\right]\mathrm{smth}(\phi),
+F_\mathrm{mix} = -\kappa_c\,\rho\,T_\mathrm{fus}\,\Delta S_\mathrm{fus}\,\frac{\partial\phi}{\partial r},
 $$
 
-where $\kappa_c$ is the chemical eddy diffusivity and $T_\mathrm{fus}$ is the local fusion temperature. The bracketed expression is the entropy-gradient excess relative to the linear interpolation between the solidus and liquidus entropy gradients along the local pressure profile. Outside the mushy band $\mathrm{smth}(\phi)$ vanishes and so does the flux.
+with $\partial\phi/\partial r$ at a face from the melt fractions of the 2 cells next to it; 2 cells of pure melt exchange no mixing heat. See [Chemical mixing of melt fraction](two_phase_flow.md#chemical-mixing-of-melt-fraction).
 
 ## Internal heating
 
@@ -185,7 +182,7 @@ Pressure $P(r)$ is treated as time-invariant. Two options are provided:
 
 - Staggered finite-volume mesh on $N+1$ basic nodes and $N$ staggered nodes.
 - The entropy gradient at basic nodes is the SPIDER-parity centred difference of staggered $S$ in uniform $\xi$-space, then chain-ruled through $d\xi/dr$. Boundary values copy from the nearest interior node; in the `energy_balance` and `core_module` modes the CMB boundary value is overridden by the state-vector entry.
-- A configurable phase-boundary smoothing function gates the gravitational-separation and chemical-mixing fluxes outside the mushy band. The default is `phase_smoothing = "tanh"` (SPIDER-parity, two-branch tanh of width `matprop_smooth_width`); `phase_smoothing = "cubic_hermite"` is available as an alternative.
+- A configurable phase-boundary smoothing function switches off the gravitational-separation flux outside the mushy band. The default is `phase_smoothing = "tanh"` (SPIDER-parity, two-branch tanh of width `matprop_smooth_width`); `phase_smoothing = "cubic_hermite"` is available as an alternative.
 
 ### Time integration
 
@@ -213,7 +210,7 @@ Aragog is intended as a fast 1-D mantle thermal evolution model. The core simpli
 - Local thermal equilibrium between solid and melt (single entropy field).
 - Time-invariant pressure and gravity profiles (set at construction; not co-evolved).
 - Parameterised convection via mixing-length eddy diffusion of entropy, not explicit momentum equations.
-- Mixed-phase physics through a smooth-clipped melt fraction $\phi(P, S)$, EOS-derived latent heat $L(P)$, and SPIDER-parity smoothing of the segregation and mixing fluxes.
+- Mixed-phase physics through a smooth-clipped melt fraction $\phi(P, S)$, EOS-derived latent heat $L(P)$, and SPIDER-parity smoothing of the segregation flux, and a mixing flux from the gradient of the cell melt fractions.
 
 ## Symbols and units
 

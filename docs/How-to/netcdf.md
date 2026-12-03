@@ -70,7 +70,7 @@ Variables are named verbatim after the `SolverOutput` field names, with their un
 | `jcond_b` | `jcond_b` | W m⁻² | Conductive flux |
 | `jconv_b` | `jconv_b` | W m⁻² | Convective (MLT) flux |
 | `jgrav_b` | `jgrav_b` | W m⁻² | Gravitational-separation flux |
-| `jmix_b` | `jmix_b` | W m⁻² | SPIDER-parity phase-mixing flux |
+| `jmix_b` | `jmix_b` | W m⁻² | Phase-mixing flux |
 | `dSdr_b` | `dSdr_b` | J kg⁻¹ K⁻¹ m⁻¹ | Radial entropy gradient |
 | `phi_basic` | `phi_basic` | -- | Melt fraction at basic nodes |
 | `T_basic` | `T_basic` | K | Temperature at basic nodes |

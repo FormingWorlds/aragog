@@ -105,26 +105,46 @@ with $L(P)$ the EOS-tabulated, pressure-dependent latent heat of fusion.
 
 ### Chemical mixing of melt fraction
 
-Convective parcels carry melt fraction across the rheological transition.
-When parcels with different $\phi$ mix into different ambient $\phi$, latent heat is released or absorbed as the local lever rule is restored.
-Bower et al. (2018) Eq. 9 writes this as a Fick's-law flux on the melt fraction itself, $F_\mathrm{mix} = -\rho T \Delta S_\mathrm{fus}\,\kappa_h\,\partial\phi/\partial r$.
-Aragog uses the SPIDER-parity bracket form, which vanishes at the solidus and liquidus by construction (no $\partial\phi/\partial r$ singularity at phase boundaries) and reduces to the Bower (2018) Eq. 9 form in the strict mushy interior.
-The bracket form makes the smoothness of the RHS explicit at the cost of a more complex algebraic form:
+How much latent heat does convection move when it mixes melt-rich and melt-poor parcels in a mush?
+
+Convection moves parcels with their melt fraction $\phi$. A parcel that arrives where $\phi$ is different melts or freezes, and takes up or gives off latent heat. Aragog treats this as a diffusion of $\phi$ down its gradient, Eq. 9 of Bower et al. (2018):
 
 $$
-F_\mathrm{mix} = -\kappa_c\,\rho\,T_\mathrm{fus}\left[
-\frac{\partial S}{\partial r}
-- \left(\phi\,\tfrac{\partial S_\mathrm{liq}}{\partial P} + (1-\phi)\,\tfrac{\partial S_\mathrm{sol}}{\partial P}\right)\frac{\partial P}{\partial r}
-\right]\mathrm{smth}(\phi).
+F_\mathrm{mix} = -\kappa_c\,\rho\,T_\mathrm{fus}\,\Delta S_\mathrm{fus}\,\frac{\partial \phi}{\partial r}.
 $$
 
-The bracketed expression is the entropy-gradient excess relative to the linear (lever-rule) interpolation between the solidus and liquidus entropy gradients at the local pressure.
-Outside the mushy band $\mathrm{smth}(\phi)$ vanishes and so does the flux.
-The chemical eddy diffusivity $\kappa_c$ is the same MLT diffusivity as $\kappa_h$ scaled by the configurable `eddy_diffusivity_chemical`.
+- $\kappa_c$ is the chemical eddy diffusivity (m$^2$ s$^{-1}$): the mixing-length $\kappa_h$ scaled by `eddy_diffusivity_chemical`, or the magnitude of that setting where it is negative.
+- $\rho$ is the density (kg m$^{-3}$) and $\Delta S_\mathrm{fus} = S_\mathrm{liq} - S_\mathrm{sol}$ the entropy of fusion (J kg$^{-1}$ K$^{-1}$) at the local pressure.
+- $T_\mathrm{fus} = L/\Delta S_\mathrm{fus}$ is the fusion temperature (K), with $L$ the latent heat of the EOS. So $\rho\,T_\mathrm{fus}\,\Delta S_\mathrm{fus} = \rho L$, the latent heat per volume.
+
+Bower et al. (2018) Eq. 9 has the temperature $T$ and $\kappa_h$ in place of $T_\mathrm{fus}$ and $\kappa_c$. The flux is zero where $\phi$ does not change with radius, and it is zero at the CMB and the surface face.
+
+#### The flux at a face
+
+At each face between 2 cells, $\partial\phi/\partial r$ is the difference of the melt fractions of the 2 cells over their distance, the same stencil as $\partial S/\partial r$. The melt fraction of a cell is a function of $g = (S - S_\mathrm{sol})/\Delta S_\mathrm{fus}$, `aragog.utilities.mixing_melt_fraction`:
+
+- $g \le 1.01$: $g$ smoothly clipped to $[0, 1]$, with a clip width of $10^{-3}$ (`MIX_CLIP_EPS`);
+- $1.01 < g < 1.02$: a cubic join from the clipped value to 1, with a continuous value and slope at both ends (`MIX_TAIL_START`, `MIX_TAIL_END`);
+- $g \ge 1.02$: exactly 1.
+
+So 2 cells of pure melt ($g \ge 1.02$) exchange no mixing heat. The smooth clip alone stays below 1 by about $2.5 \times 10^{-7}/(g - 1)$, which would give a small flux between melt cells.
+
+#### Why the flux uses the cell melt fractions
+
+In the continuum, Eq. 9 is the same as the bracket form of SPIDER, because $\partial\phi/\partial r = [\partial S/\partial r - (\phi\,\partial S_\mathrm{liq}/\partial r + (1-\phi)\,\partial S_\mathrm{sol}/\partial r)]/\Delta S_\mathrm{fus}$. The bracket form takes $\phi$ at the face and multiplies the flux by the phase-boundary weight $\mathrm{smth}$ of the face. At the face between the top mush cell ($g = 0.5$) and the melt cell above it, that weight switches the flux on as the face value of $g$ falls to 1, while the cell above is still melt. On the SPIDER test tables the flux at that face goes from 0 to $-8.9 \times 10^5$ W m$^{-2}$ while $g$ of the cell above falls from 1.64 to 1.46. With the cell melt fractions the same face has a flux between $-3.0 \times 10^5$ and $-4.9 \times 10^5$ W m$^{-2}$ that changes smoothly while the cell above cools from $g = 2$ to 0.8.
+
+#### Limits
+
+- The cell melt fraction lies in $[-2.5 \times 10^{-7}, 1]$ and never falls when $g$ grows. Far below the solidus it is slightly negative, a property of the smooth clip.
+- A NaN or infinite $g$ gives NaN, so a broken phase-boundary lookup shows in the flux.
+- The second derivative of the cell melt fraction jumps at $g = 1.01$ and $g = 1.02$.
+- `phase_smoothing` does not act on $F_\mathrm{mix}$; it acts on the gravitational-separation flux only.
+
+**Where this is checked.** [Mixing flux](../Validation/mixing_flux.md).
 
 ### Phase-boundary smoothing
 
-The smoothing function $\mathrm{smth}(\phi)$ is what keeps the two two-phase fluxes ($F_\mathrm{grav}$ and $F_\mathrm{mix}$) differentiable at the solidus and liquidus.
+The smoothing function $\mathrm{smth}(\phi)$ keeps the gravitational-separation flux $F_\mathrm{grav}$ differentiable at the solidus and liquidus. It does not act on $F_\mathrm{mix}$.
 Aragog supports two forms:
 
 | `phase_smoothing` | Formula |

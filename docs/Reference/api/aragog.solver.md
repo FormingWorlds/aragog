@@ -33,7 +33,16 @@ The solver also checks the eddy diffusivity rule of the CMB basic node ([Eddy di
 - On a failure it raises `aragog.solver.entropy_state.CMBEddyFluxError`, a `RuntimeError`, which names the part that fails, (i) to (iv).
 - `EntropyState.cmb_eddy_diffusivity_inputs` holds the 2 inputs of the last update: the mixing-length eddy diffusivity of node 1 before the floor and the floor of node 0, both in m$^2$ s$^{-1}$.
 
+The mixing flux of `EntropyState` and of the JAX right-hand side takes the melt fraction of each cell from `aragog.utilities.mixing_melt_fraction` ([Chemical mixing of melt fraction](../../Explanations/two_phase_flow.md#chemical-mixing-of-melt-fraction)). Three constants of `aragog.utilities` set its form, in the lever-rule coordinate $g = (S - S_\mathrm{sol})/(S_\mathrm{liq} - S_\mathrm{sol})$:
+
+- `MIX_CLIP_EPS` = $10^{-3}$: the width of the smooth clip of $g$ to $[0, 1]$.
+- `MIX_TAIL_START` = 0.01 and `MIX_TAIL_END` = 0.02: the cubic join to exactly 1 runs from $g = 1.01$ to $g = 1.02$; the value and the slope are continuous at both ends, the second derivative is not.
+
+The result lies in $[-2.5 \times 10^{-7}, 1]$ and never falls when $g$ grows; it is exactly 1 for $g \ge 1.02$, and NaN for a NaN or infinite $g$. `phase_smoothing` does not act on the mixing flux.
+
 ::: aragog.solver
+
+::: aragog.utilities.mixing_melt_fraction
 
 ::: aragog.solver.entropy_state.check_cmb_convective_flux
 

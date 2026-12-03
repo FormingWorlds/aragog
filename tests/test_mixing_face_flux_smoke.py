@@ -2,7 +2,7 @@
 melt-fraction gradient taken from the cell melt fractions.
 
 Module under test: ``aragog.solver.entropy_state`` (mixing block) and ``aragog.jax.phase``
-(``compute_fluxes``). Physics context: ../docs/Explanations/heat_transport.md.
+(``compute_fluxes``). Physics context: ../docs/Explanations/two_phase_flow.md.
 """
 
 from __future__ import annotations

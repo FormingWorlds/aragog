@@ -43,6 +43,7 @@ nav:
       - Closing the core energy at the CMB: Tutorials/cmb_closure.md
       - The CMB law by phase: Tutorials/cmb_law_by_phase.md
       - The eddy diffusivity at the CMB node: Tutorials/cmb_eddy_diffusivity.md
+      - The mixing flux at a melting front: Tutorials/mixing_flux.md
 
   - Explanations:
       - Overview:
@@ -81,6 +82,7 @@ nav:
       - Surface boundary: Validation/surface.md
       - Surface lid: Validation/surface_lid.md
       - Phase transitions: Validation/phase_transitions.md
+      - Mixing flux: Validation/mixing_flux.md
       - Numerics: Validation/numerics.md
       - Mesh refinement: Validation/mesh_refinement.md
       - CMB eddy flux: Validation/cmb_eddy_flux.md

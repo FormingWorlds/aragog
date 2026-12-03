@@ -32,7 +32,7 @@ The mantle is integrated as a stiff initial-value problem with SUNDIALS CVODE (d
 - **Stiff implicit time integration**: SUNDIALS CVODE via `scikits.odes` is the default (`solver_method = "cvode"`), the same modified-Newton, cached-Jacobian solver SPIDER uses; scipy `Radau` and `BDF` are available as fall-backs (`solver_method = "radau"` / `"bdf"`). A phase-aware `max_step` reduction caps the step size near solidus and liquidus crossings.
 - **Multiple core boundary conditions**: ``quasi_steady`` (heat-capacity-weighted flux partition, state vector length $N$), ``energy_balance`` (SPIDER-parity ODE evolution of the CMB entropy gradient, length $N+1$), ``gradient`` (entropy gradient as the primary state field, length $N+2$), a ``bower2018`` mode for parity testing, and a ``core_module`` mode that evolves the core with inner-core growth (length $N+2$).
 - **Single phase evaluator backed by P-S tables**: `EntropyPhaseEvaluator` wraps the loaded `EntropyEOS` and reproduces SPIDER's ``EOSEval_Composite_TwoPhase`` blending rules between solid, mixed, and liquid regimes via cubic-Hermite or tanh smoothing across the phase boundaries.
-- **Configurable heat transport**: conduction, convection (MLT with smooth viscous/inviscid blend at $Re_\mathrm{crit} = 9/8$), gravitational separation of melt, chemical mixing flux (SPIDER bracket form), radiogenic heating, and tidal heating. Each is independently switchable.
+- **Configurable heat transport**: conduction, convection (MLT with smooth viscous/inviscid blend at $Re_\mathrm{crit} = 9/8$), gravitational separation of melt, chemical mixing flux (Bower et al. (2018)[^cite-bower2018] Eq. 9 on the cell melt fractions), radiogenic heating, and tidal heating. Each is independently switchable.
 - **JAX-accelerated path**: optional analytic Jacobian for CVODE, built by tracing the pure-functional `compute_fluxes` in `aragog.jax.phase` with `jax.jacrev`. Removes the $O(N)$ finite-difference RHS evaluations per Jacobian build.
 - **TOML configuration**: attrs-validated TOML config files. The INI (`.cfg`) format is also accepted; TOML is recommended for new work.
 - **Programmatic output via `SolverOutput`**: a dataclass returned by `EntropySolver.get_state()` carries the staggered-node profiles ($S$, $T$, $\phi$, $\rho$, $\eta$), basic-node fluxes ($F_\mathrm{cond}$, $F_\mathrm{conv}$, $F_\mathrm{grav}$, $F_\mathrm{mix}$, $\partial S/\partial r$), scalar diagnostics ($T_\mathrm{magma}$, $T_\mathrm{core}$, $\Phi_\mathrm{global}$, $E_\mathrm{th}$, $C_p^\mathrm{eff}$, $F_\mathrm{heat}^\mathrm{total}$), and the integration status flag used by the PROTEUS retry ladder.
@@ -82,8 +82,8 @@ The mantle is integrated as a stiff initial-value problem with SUNDIALS CVODE (d
 
 If you use Aragog in published work, please cite the original numerical method paper and, where applicable, the PALEOS multiphase EOS framework that supplies the production-run $(P, S)$ tables:
 
-- [Bower et al. (2018)](https://scixplorer.org/abs/2018PEPI..274...49B/abstract). *Numerical solution of a non-linear conservation law applicable to the interior dynamics of partially molten planets*. **Physics of the Earth and Planetary Interiors**, 274, 49 to 62.
-- [Attia et al. (2026)](https://scixplorer.org/abs/2026arXiv260503741A/abstract). *PALEOS: Multiphase Equations of State and Mass-Radius Relations for Exoplanet Interiors* (submitted to A&A; arXiv:2605.03741).
+- the numerical method: Bower et al. (2018);
+- the PALEOS equations of state: Attia et al. (2026)[^cite-attia2026].
 
 ## Code availability
 
@@ -96,3 +96,6 @@ If you are running into problems, please do not hesitate to raise an [Issue](htt
 ## License
 
 Apache License 2.0. See [the included license](https://github.com/FormingWorlds/aragog/blob/main/LICENSE).
+
+[^cite-bower2018]: D. J. Bower, P. Sanan, A. S. Wolf, *[Numerical solution of a non-linear conservation law applicable to the interior dynamics of partially molten planets](https://doi.org/10.1016/j.pepi.2017.11.004)*, Physics of the Earth and Planetary Interiors, 274, 49-62, 2018. [SciX](https://scixplorer.org/abs/2018PEPI..274...49B/abstract).
+[^cite-attia2026]: M. Attia, T. Lichtenberg, E. Jungová, M. Sastre, *[PALEOS: Multiphase equations of state and mass-radius relations for exoplanet interiors](https://doi.org/10.1051/0004-6361/202660790)*, Astronomy & Astrophysics, 713, A225, 2026. [arXiv:2605.03741](https://arxiv.org/abs/2605.03741).
