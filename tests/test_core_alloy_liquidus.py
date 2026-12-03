@@ -891,3 +891,181 @@ def test_the_gradient_takes_a_pressure_array_of_any_shape():
     flat = np.asarray(liq.gradient(p))
     np.testing.assert_allclose(np.asarray(liq.gradient(p.reshape(2, 3))), flat.reshape(2, 3))
     assert np.shape(liq.gradient(50e9)) == ()
+
+
+JOINS = {
+    'S': ('fe_s_composition', 'mori2017_fig5_S'),
+    'C': ('fe_c_composition', 'mashino2019_fig3_C'),
+}
+JOIN_ALLOYS = {
+    'S': [{'S': 0.01}, {'S': 0.02}, {'S': 0.048}],
+    'C': [{'C': 0.01}, {'C': 0.02}, {'C': 0.03}],
+}
+
+
+def _w_slope(el, p_gpa):
+    """d w_e / dP [1/GPa] of the shipped eutectic composition at ``p_gpa``."""
+    return float(jax.grad(lambda q: eutectic(el, q * 1e9)[1])(p_gpa))
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.reference_pinned
+def test_each_eutectic_joins_its_330_gpa_end_value_without_a_slope_step(validation_plot):
+    """The Fe-S and Fe-C eutectic compositions follow the read curves of Mori et al. (2017, Fig.
+    5) to 275 GPa and Mashino et al. (2019, Fig. 3) to 270 GPa, then join the 330 GPa rows (5 wt%
+    S, Hirose et al. 2021, p. 649; 3.35 wt% C, Mashino et al. 2019, Fig. 8) by a cubic with the
+    slope of the read curve at its start and of the straight segment at 330 GPa. Both ends are the
+    table, the composition falls strictly between them, and the liquidus slope steps by under 0.2
+    K/GPa at the start; the straight segment steps it by 1.0 to 3.4 K/GPa (S) and 0.4 to 1.0 K/GPa
+    (C) there."""
+    mixed = {'S': 0.02, 'C': 0.005, 'O': 0.03}
+    steps = []
+    for el, (table, _) in JOINS.items():
+        tab = alloy._table(table)
+        x0, x1 = tab[-2, 0], tab[-1, 0]
+        read_slope = (tab[-2, 1] - tab[-3, 1]) / (x0 - tab[-3, 0])
+        secant = (tab[-1, 1] - tab[-2, 1]) / (x1 - x0)
+        assert abs(secant / read_slope - 1.0) > 0.4  # the table itself has a kink at x0
+        w = np.asarray(eutectic(el, np.linspace(x0, x1, 1101) * 1e9)[1])
+        np.testing.assert_allclose(w[[0, -1]], tab[-2:, 1], rtol=1e-12)
+        assert np.all(np.diff(w) < 0.0)
+        for p_gpa, slope in ((x0, read_slope), (x1, secant)):
+            left, right = _w_slope(el, p_gpa - 1e-3), _w_slope(el, p_gpa + 1e-3)
+            assert (left, right) == (
+                pytest.approx(slope, rel=1e-3),
+                pytest.approx(slope, rel=1e-3),
+            )
+        for comp in JOIN_ALLOYS[el] + [mixed]:
+            g = np.asarray(AlloyLiquidus(comp).gradient(np.array([x0 - 1e-3, x0 + 1e-3]) * 1e9))
+            steps.append(abs(g[1] - g[0]) * 1e9)
+    assert max(steps) < 0.2
+
+    def figure():
+        import matplotlib.pyplot as plt
+
+        p = np.linspace(150.0, 370.0, 881)
+        ink = plt.rcParams['text.color']
+        fig, axes = plt.subplots(2, 2, figsize=(9.0, 6.0))
+        for row, (el, (table, read)) in zip(axes, JOINS.items()):
+            tab = alloy._table(table)
+            _, x, ya, yb = _read(f'{read}.csv')
+            keep = x >= 150.0
+            ax = row[0]
+            ax.plot(x[keep], ya[keep], lw=5, alpha=0.3, label='read A')
+            ax.plot(x[keep], yb[keep], 'x', ms=4, label='read B')
+            node = tab[:, 0] >= 150.0
+            ax.plot(
+                tab[node, 0],
+                100.0 * tab[node, 1],
+                'o',
+                ms=3,
+                color=ink,
+                alpha=0.6,
+                label='table',
+            )
+            ax.plot(p, 100.0 * np.asarray(eutectic(el, p * 1e9)[1]), label='Aragog')
+            ax.plot(tab[-2:, 0], 100.0 * tab[-2:, 1], '--', lw=1.0, label='straight segment')
+            ax.set(ylabel=f'Eutectic {el} [wt%]')
+            ax = row[1]
+            for comp in JOIN_ALLOYS[el][::2]:
+                g = np.asarray(AlloyLiquidus(comp).gradient(p * 1e9)) * 1e9
+                ax.plot(p, g, label=f'{100.0 * comp[el]:g} wt% {el}')
+            ax.set(ylabel='dT/dP [K/GPa]')
+            for ax in row:
+                ax.axvline(tab[-2, 0], color=ink, lw=0.6, alpha=0.4)
+                opaque_legend(ax, loc='upper left', bbox_to_anchor=(1.02, 1.0))
+        for ax in axes[1]:
+            ax.set(xlabel='Pressure [GPa]')
+        fig.tight_layout()
+        assert_legend_clear(fig)
+        return fig
+
+    validation_plot(figure, 'core_alloy_liquidus_eutectic_join')
+
+
+@pytest.mark.parametrize(
+    ('rows', 'why'),
+    [
+        ([[0.0, 1.0], [1.0, 2.0], [2.0, 1.5]], 'read slope against the secant'),
+        ([[0.0, 100.0], [1.0, 0.0], [2.0, -1.0]], 'read slope 100 times the secant'),
+        ([[0.0, 1.0], [1.0, 0.0], [2.0, 0.0]], 'flat end with a falling read slope'),
+    ],
+)
+def test_a_join_that_cannot_be_monotone_is_refused(rows, why):
+    """Fritsch & Carlson (1980, p. 240, Lemmas 1 and 2): a join whose end slopes leave the
+    monotone region is refused at load, and the shipped tables load."""
+    with pytest.raises(ValueError, match='not monotone'):
+        alloy._end_join(np.array(rows))
+    x, y, d = alloy._end_join(np.array([[0.0, 3.0], [1.0, 2.0], [3.0, 1.5]]))
+    np.testing.assert_array_equal(d, [-1.0, -0.25])
+    np.testing.assert_array_equal((x, y), ([1.0, 3.0], [2.0, 1.5]))
+
+
+def test_a_shipped_table_with_a_bad_join_fails_at_load(monkeypatch):
+    """A composition table whose last rows break the monotone join stops the load, not a run."""
+    real = alloy._table
+
+    def bad(name):
+        tab = real(name)
+        if name == 'fe_c_composition':
+            tab = tab.copy()
+            tab[-1, 1] = tab[-2, 1] + 1e-3
+        return tab
+
+    alloy._data.cache_clear()
+    monkeypatch.setattr(alloy, '_table', bad)
+    try:
+        with pytest.raises(ValueError, match='Fe-C'):
+            alloy._data()
+    finally:
+        monkeypatch.undo()
+        alloy._data.cache_clear()
+    assert alloy._data()['range']['C'] == (0.0, 330.0)
+
+
+def _hermite_slope_signs(x, y, d):
+    """Signs of dw/dP times the secant sign at both ends and at the extremum of the slope."""
+    h, s = x[1] - x[0], (y[1] - y[0]) / (x[1] - x[0])
+    t = [0.0, 1.0]
+    a, b = 3.0 * (d[0] + d[1] - 2.0 * s), 2.0 * (-2.0 * d[0] - d[1] + 3.0 * s)
+    if a != 0.0 and 0.0 < -b / (2.0 * a) < 1.0:
+        t.append(-b / (2.0 * a))
+    return [((a * u * u + b * u) + d[0]) * np.sign(s) for u in t], h
+
+
+@settings(max_examples=300, deadline=None)
+@given(
+    w=st.lists(st.floats(-5.0, 5.0, allow_nan=False), min_size=3, max_size=3),
+    gaps=st.lists(st.floats(0.1, 10.0), min_size=2, max_size=2),
+)
+@example(w=[1.0, 0.5, 0.0], gaps=[1.0, 1.0])
+@example(w=[0.0, -2.0, -2.5], gaps=[1.0, 1.0])
+def test_an_accepted_join_is_monotone_and_a_refused_one_is_not(w, gaps):
+    """Over random last rows, the load check agrees with the slope of the cubic itself: an accepted
+    join never runs against its secant, and a refused one does at an end or at its extremum."""
+    x = np.cumsum([0.0, *gaps])
+    rows = np.c_[x, w]
+    try:
+        xs, ys, d = alloy._end_join(rows)
+    except ValueError:
+        signs, _ = _hermite_slope_signs(
+            rows[1:, 0], rows[1:, 1], [(w[1] - w[0]) / gaps[0], (w[2] - w[1]) / gaps[1]]
+        )
+        assert min(signs) < 0.0 or (w[2] == w[1] and w[1] != w[0])
+    else:
+        signs, _ = _hermite_slope_signs(xs, ys, d)
+        assert min(signs) >= -1e-12 * max(1.0, abs(d).max())
+
+
+@pytest.mark.physics_invariant
+@settings(max_examples=60, deadline=None)
+@given(el=st.sampled_from(['S', 'C']), z=st.floats(0.0, 1.0), w=st.floats(1e-6, 0.06))
+def test_inside_a_join_the_eutectic_and_the_liquidus_stay_bounded(el, z, w):
+    """Between the end of a read curve and 330 GPa the eutectic composition lies between its end
+    values and the liquidus is finite and at most the pure-iron curve."""
+    tab = alloy._table(JOINS[el][0])
+    p = (tab[-2, 0] + z * (tab[-1, 0] - tab[-2, 0])) * 1e9
+    w_e = float(eutectic(el, p)[1])
+    assert tab[-1, 1] * (1.0 - 1e-12) <= w_e <= tab[-2, 1] * (1.0 + 1e-12)
+    t = float(AlloyLiquidus({el: w}).t_melt(p))
+    assert np.isfinite(t) and 0.0 < t <= float(T_FE(p)) * (1.0 + 1e-12)
