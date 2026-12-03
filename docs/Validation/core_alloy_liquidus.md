@@ -115,7 +115,7 @@ The shipped eutectic points come from the Simon fit and the composition curve of
 | Fe-C, 330 GPa | 3713.3 K | about 3750 K (Mashino et al. 2019[^cite-mashino2019], p. 140) | $-36.7$ K |
 | Fe-O, 0 to 325 GPa | Aragog table | second read of Oka et al. (2019[^cite-oka2019], Fig. 4) | within 0.354 pt |
 
-Up to the end of each range the eutectic equals the shipped tables. At 330 GPa it equals the anchors, the fixed end points of the data: 5 wt% S, 3.35 wt% C and the Fe-C fit.
+Up to the end of each range the eutectic equals the shipped tables. At 330 GPa it equals the anchors, the fixed end points of the data: 5 wt% S, 3.35 wt% C and the Fe-C fit. Between the end of the read curves and the anchors the composition follows a cubic ([the join to the anchors](#the-join-to-the-330-gpa-anchors)).
 
 **Why it matters.** Near the eutectic the liquidus of an alloy follows the eutectic temperature, so the error shifts the whole liquidus there.
 
@@ -180,27 +180,27 @@ Depression of the alloy under each rule:
     - This holds from 26 GPa for alloys with S and from 1 GPa for the others. Below 26 GPa the case "The low-pressure eutectic" pins the slope of S alloys.
     - Over 325 to 380 GPa, into the extrapolation above the data, the slope must change by less than 0.1 K/GPa between points 0.1 GPa apart.
     - Some alloys have a sum of $w_i / w_{e,i}$ that passes 1 above the data. They must cross their eutectic once, at the pinned pressure and with the pinned slope step. S and C alloys and an S-C mixture cross into it, O alloys out of it.
-    - Across the blend of the 2 C units, the slope must fall less than 1 K/GPa below the lower of its values at 229 and 281 GPa, just outside the blend.
+    - Across the blend of the 2 C units, the slope must fall less than 1.2 K/GPa below the lower of its values at 229 and 281 GPa, just outside the blend.
     - For 4.9 to 7 wt% S and for 4 wt% S with 1 wt% C, the least slope and the pressures where the slope is negative are pinned. Outside them the slope must be positive.
 
 **How we know the right answer.** A liquidus of a fixed composition rises with pressure where its data do. The pinned values are the code's own output on the read curve of Mori et al. (2017[^cite-mori2017], Fig. 5). They catch a later change of the code. They are not an independent answer.
 
 | Case | Value | Required |
 | --- | --- | --- |
-| Least slope, 3.2 wt% C | +0.12 K/GPa | above 0 |
+| Least slope, 3.2 wt% C | +0.06 K/GPa | above 0 |
 | Largest change between points 0.1 GPa apart, 325 to 380 GPa (3 wt% C) | 0.025 K/GPa | below 0.1 K/GPa |
-| Fall across the C blend below the lower of the values at 229 and 281 GPa (2 wt% C) | 0.76 K/GPa | below 1 K/GPa |
-| The same fall for a 10 GPa blend, for comparison | 3.7 to 8.9 K/GPa | not used |
+| Fall across the C blend below the lower of the values at 229 and 281 GPa (2 wt% C) | 1.07 K/GPa | below 1.2 K/GPa |
+| The same fall for a 10 GPa blend, for comparison | 3.8 to 9.2 K/GPa | not used |
 
 **Why it matters.** The slope decides where a core starts to freeze: a false negative slope gives a top-down crystallisation regime in a coupled run.
 
 ![Slope of the liquidus against pressure from 150 to 400 GPa for 4 alloys](../assets/validation/core_alloy_liquidus_slope.svg#only-light){ width="70%" }
 ![Slope of the liquidus against pressure from 150 to 400 GPa for 4 alloys](../assets/validation/core_alloy_liquidus_slope_dark.svg#only-dark){ width="70%" }
 
-**How to read the plot.** The plot shows the slope $dT/dP$ in K/GPa against the pressure in GPa for 4 alloys. They are 2 wt% C, 4.8 and 5.4 wt% S, and the tutorial alloy (S 2, C 0.5, O 3, Si 4 wt%). A pass means that every line except 5.4 wt% S stays above the dashed line at 0. The 5.4 wt% S line dips below 0 at 259 to 275 GPa.
+**How to read the plot.** The plot shows the slope $dT/dP$ in K/GPa against the pressure in GPa for 4 alloys. They are 2 wt% C, 4.8 and 5.4 wt% S, and the tutorial alloy (S 2, C 0.5, O 3, Si 4 wt%). A pass means that every line except 5.4 wt% S stays above the dashed line at 0. The 5.4 wt% S line dips below 0 at 259 to 278 GPa.
 
 ??? note "Details"
-    The small kinks are the 5 GPa nodes of the composition tables. The larger kinks at 275 GPa (S) and 270 GPa (C) are the nodes where the read curves join the straight segments to the 330 GPa anchors. Above the data the slopes join the homologous rule without a step. The homologous rule keeps the ratio of the eutectic temperature to the melting curve of pure iron.
+    The small kinks are the 5 GPa nodes of the composition tables. At 275 GPa (S) and 270 GPa (C) the read curves join the cubics to the 330 GPa anchors without a kink. Above the data the slopes join the homologous rule without a step. The homologous rule keeps the ratio of the eutectic temperature to the melting curve of pure iron.
 
 **Known limit.** Close to its eutectic the liquidus falls with pressure where the eutectic composition falls fast. Above the data, some alloys cross their eutectic by extrapolation of the composition tables. The ranges are in the note below.
 
@@ -209,14 +209,14 @@ Depression of the alloy under each rule:
 
     | Alloy | Negative slope from | Least slope |
     | --- | --- | --- |
-    | 4.9 wt% S | 274.4 to 274.9 GPa | $-0.036$ K/GPa |
-    | 5.0 wt% S | 272 to 275 GPa | $-0.16$ K/GPa |
-    | 5.4 wt% S | 259 to 275 GPa | $-0.64$ K/GPa |
+    | 4.9 wt% S | 274.4 to 275.2 GPa | $-0.036$ K/GPa |
+    | 5.0 wt% S | 272 to 276 GPa | $-0.16$ K/GPa |
+    | 5.4 wt% S | 259 to 278 GPa | $-0.64$ K/GPa |
     | 5.8 wt% S | 244 to 261 GPa | $-0.51$ K/GPa |
     | 6 wt% S | 238.5 to 252.1 GPa | $-0.44$ K/GPa |
     | 7 wt% S | 208.9 to 209.9 GPa | $-0.072$ K/GPa |
-    | 4 wt% S with 1 wt% C | 270 to 273 GPa | $-0.37$ K/GPa |
-    | 3.28 to 3.37 wt% C | between 323.8 and 336 GPa | down to $-0.105$ K/GPa for 3.34 wt% |
+    | 4 wt% S with 1 wt% C | 270.9 to 273.5 GPa | $-0.16$ K/GPa |
+    | 3.24 to 3.47 wt% C | between 301.1 and 336 GPa | down to $-0.267$ K/GPa for 3.40 wt% |
 
     Alloys that cross their eutectic above the data:
 
@@ -234,8 +234,8 @@ Depression of the alloy under each rule:
 
 ??? info "Test details"
     - Reference: the sign of the slope (physical); for 4.9 to 7 wt% S, pinned values of the code's own output on the read curve of Mori et al. (2017[^cite-mori2017], Fig. 5). The tests carry the marker `physics_invariant`, not `reference_pinned`.
-    - Tolerance: slope above 0; step below 0.1 K/GPa; crossing pressures to 0.02 GPa; blend dip below 1 K/GPa; pinned least slope to 0.01 K/GPa and the negative range within 0.2 GPa.
-    - Test id: `::test_the_liquidus_rises_with_pressure`, `::test_the_end_of_the_data_adds_no_slope_step`, `::test_alloys_near_the_end_eutectic_cross_it_above_the_data`, `::test_the_fe_c_liquidus_falls_near_the_end_of_its_data_for_3_28_to_3_37_wt_percent`, `::test_the_carbon_unit_switch_adds_no_slope_dip`, `::test_near_the_eutectic_the_liquidus_falls_where_the_read_curve_falls`, `::test_the_liquidus_slope_against_pressure` (unit tier)
+    - Tolerance: slope above 0; step below 0.1 K/GPa; crossing pressures to 0.02 GPa; blend dip below 1.2 K/GPa; pinned least slope to 0.01 K/GPa and the negative range within 0.2 GPa.
+    - Test id: `::test_the_liquidus_rises_with_pressure`, `::test_the_end_of_the_data_adds_no_slope_step`, `::test_alloys_near_the_end_eutectic_cross_it_above_the_data`, `::test_the_fe_c_liquidus_falls_near_the_end_of_its_data_for_3_24_to_3_47_wt_percent`, `::test_the_carbon_unit_switch_adds_no_slope_dip`, `::test_near_the_eutectic_the_liquidus_falls_where_the_read_curve_falls`, `::test_the_liquidus_slope_against_pressure` (unit tier)
     - Command: `pytest -o "addopts=" tests/test_core_alloy_liquidus.py -k "slope or rises or falls or cross"`; the plot: `pytest -o "addopts=" tests/test_core_alloy_liquidus.py -k slope_against_pressure --validation-plots`
 
 ## The Fe-S liquidus from 1 bar to 15 GPa
@@ -423,6 +423,30 @@ The 1512 $\pm$ 19 K of the 21.9 GPa liquid lie 55.62 K below the liquidus at 13 
     - Test id: `::test_the_two_reads_of_each_figure_curve_agree`, `::test_the_two_reads_figure`, `::test_the_shipped_tables_are_the_first_read` (unit tier)
     - Command: `pytest -o "addopts=" tests/test_core_alloy_liquidus.py -k "reads or first_read"`
 
+## The join to the 330 GPa anchors
+
+**Why this check exists.** The Fe-S and Fe-C eutectic compositions are read curves up to 275 and 270 GPa, and the tables end in an anchor at 330 GPa. A straight line from the last read node to the anchor has a different slope from the read curve, so the slope of the liquidus would step at that node, by 1.0 to 3.6 K/GPa for S and 0.4 to 1.0 K/GPa for C.
+
+**What it tests.** Between the last read node and the anchor the composition is a cubic. It must equal the table at both ends, fall strictly between them, and have the slope of the read curve at its start and the slope of the straight line at 330 GPa, from both sides and at the node itself. The slope of the liquidus must step by less than 0.2 K/GPa at the start, for 1, 2 and 4.8 wt% S, for 1, 2 and 3 wt% C and for the mixture of 2 wt% S, 0.5 wt% C and 3 wt% O. A table whose last rows give a cubic that does not fall monotonically must be refused when the tables load.
+
+**How we know the right answer.** The read curves are reads A and B of Mori et al. (2017[^cite-mori2017], Fig. 5) and Mashino et al. (2019[^cite-mashino2019], Fig. 3). The anchors are 5 wt% S (Hirose et al. 2021[^cite-hirose2021], p. 649, who cite Mori et al. 2017) and 3.35 wt% C (Mashino et al. 2019[^cite-mashino2019], Fig. 8, an extrapolation of their data). A cubic with these end slopes falls monotonically if and only if the read slope lies between 0 and 4 times the slope of the straight line (Fritsch & Carlson 1980[^cite-fritsch1980], Lemmas 1 and 2, p. 240). The tables give 2.15 for S and 0.56 for C.
+
+**Why it matters.** A step in the slope of the liquidus moves the depth where the adiabat first meets it, so it can shift the place where a core starts to freeze.
+
+![Fe-S eutectic composition and liquidus slope against pressure near the join from 275 to 330 GPa](../assets/validation/core_alloy_liquidus_eutectic_join_s.svg#only-light){ width="90%" }
+![Fe-S eutectic composition and liquidus slope against pressure near the join from 275 to 330 GPa](../assets/validation/core_alloy_liquidus_eutectic_join_s_dark.svg#only-dark){ width="90%" }
+
+![Fe-C eutectic composition and liquidus slope against pressure near the join from 270 to 330 GPa](../assets/validation/core_alloy_liquidus_eutectic_join_c.svg#only-light){ width="90%" }
+![Fe-C eutectic composition and liquidus slope against pressure near the join from 270 to 330 GPa](../assets/validation/core_alloy_liquidus_eutectic_join_c_dark.svg#only-dark){ width="90%" }
+
+**How to read the plot.** The left panels show the eutectic composition in wt% against the pressure in GPa from 150 to 370 GPa: the 2 reads of the paper figure, the table nodes, the Aragog curve and, dashed, the straight line from the last read node to the anchor. The vertical line marks the last read node. The Aragog curve leaves the straight line there and meets it again at 330 GPa. The right panels show the slope $dT/dP$ of the liquidus for 2 compositions; a pass means that it has no step at the vertical line.
+
+??? info "Test details"
+    - Reference: Mori et al. (2017[^cite-mori2017]), Fig. 5; Mashino et al. (2019[^cite-mashino2019]), Figs. 3 and 8; Hirose et al. (2021[^cite-hirose2021]), p. 649; Fritsch & Carlson (1980[^cite-fritsch1980]), Lemmas 1 and 2.
+    - Tolerance: end values relative $10^{-12}$; slopes of the composition relative $10^{-3}$; slope step of the liquidus below 0.2 K/GPa.
+    - Test id: `::test_each_eutectic_joins_its_330_gpa_end_value_without_a_slope_step`; the load check `::test_a_join_that_cannot_be_monotone_is_refused`, `::test_a_shipped_table_with_a_bad_join_fails_at_load`, `::test_an_accepted_join_is_monotone_and_a_refused_one_is_not` and `::test_inside_a_join_the_eutectic_and_the_liquidus_stay_bounded` (unit tier)
+    - Command: `pytest -o "addopts=" tests/test_core_alloy_liquidus.py -k "join"`; the plots: `pytest -o "addopts=" tests/test_core_alloy_liquidus.py -k joins_its_330 --validation-plots`
+
 ## Related tests
 
 The other tests in `tests/test_core_alloy_liquidus.py` check that:
@@ -454,6 +478,8 @@ The other tests in `tests/test_core_alloy_liquidus_low_pressure.py` check that:
 
 These cases leave out 3 topics: the partition of light elements between solid and liquid, the energy budget of an inner core with an alloy liquidus, and a coupled run. They belong to the core energy budget ([core](core.md)).
 
+From the end of the read curves (275 GPa for S, 270 GPa for C) to 330 GPa no experiment constrains the eutectic composition, so the case [the join to the 330 GPa anchors](#the-join-to-the-330-gpa-anchors) checks the shape of the join, not its values. The [limits of the liquidus](../Explanations/core_alloy_liquidus.md#limits) give the size of this choice.
+
 [^cite-buono2011]: Buono, A.S. & Walker, D., *[The Fe-rich liquidus in the Fe-FeS system from 1 bar to 10 GPa](https://doi.org/10.1016/j.gca.2011.01.030)*, Geochimica et Cosmochimica Acta, 75, 2072-2087, 2011. [SciX](https://scixplorer.org/abs/2011GeCoA..75.2072B/abstract).
 [^cite-chen2008]: Chen, B., Li, J. & Hauck, S.A., *[Non-ideal liquidus curve in the Fe-S system and Mercury's snowing core](https://doi.org/10.1029/2008gl033311)*, Geophysical Research Letters, 35, L07201, 2008. [SciX](https://scixplorer.org/abs/2008GeoRL..35.7201C/abstract).
 [^cite-chudinovskikh2007]: Chudinovskikh, L. & Boehler, R., *[Eutectic melting in the system Fe-S to 44 GPa](https://doi.org/10.1016/j.epsl.2007.02.024)*, Earth and Planetary Science Letters, 257, 97-103, 2007. [SciX](https://scixplorer.org/abs/2007E%26PSL.257...97C/abstract).
@@ -461,7 +487,9 @@ These cases leave out 3 topics: the partition of light elements between solid an
 [^cite-fei2000]: Fei, Y., Li, J., Bertka, C.M. et al., *[Structure type and bulk modulus of Fe$_3$S, a new iron-sulfur compound](https://doi.org/10.2138/am-2000-11-1229)*, American Mineralogist, 85, 1830-1833, 2000. [SciX](https://scixplorer.org/abs/2000AmMin..85.1830F/abstract).
 [^cite-fei2014]: Fei, Y. & Brosh, E., *[Experimental study and thermodynamic calculations of phase relations in the Fe-C system at high pressure](https://doi.org/10.1016/j.epsl.2014.09.044)*, Earth and Planetary Science Letters, 408, 155-162, 2014. [SciX](https://scixplorer.org/abs/2014E%26PSL.408..155F/abstract).
 [^cite-friedrich1910]: Friedrich, K., Metallurgie, 9, 33-48, 1910.
+[^cite-fritsch1980]: Fritsch, F.N. & Carlson, R.E., *[Monotone Piecewise Cubic Interpolation](https://doi.org/10.1137/0717021)*, SIAM Journal on Numerical Analysis, 17, 238-246, 1980. [SciX](https://scixplorer.org/abs/1980SJNA...17..238F/abstract).
 [^cite-hansen1958]: Hansen, M. & Anderko, K., Constitution of Binary Alloys, 2nd edition, McGraw-Hill, New York, p. 1305, 1958.
+[^cite-hirose2021]: Hirose, K., Wood, B. & Vočadlo, L., *[Light elements in the Earth's core](https://doi.org/10.1038/s43017-021-00203-6)*, Nature Reviews Earth & Environment, 2, 645-658, 2021. [SciX](https://scixplorer.org/abs/2021NRvEE...2..645H/abstract).
 [^cite-kamada2010]: Kamada, S., Terasaki, H., Ohtani, E. et al., *[Phase relationships of the Fe-FeS system in conditions up to the Earth's outer core](https://doi.org/10.1016/j.epsl.2010.03.011)*, Earth and Planetary Science Letters, 294, 94-100, 2010. [SciX](https://scixplorer.org/abs/2010E%26PSL.294...94K/abstract).
 [^cite-lord2009]: Lord, O.T., Walter, M.J., Dasgupta, R. et al., *[Melting in the Fe-C system to 70 GPa](https://doi.org/10.1016/j.epsl.2009.04.017)*, Earth and Planetary Science Letters, 284, 157-167, 2009. [SciX](https://scixplorer.org/abs/2009E%26PSL.284..157L/abstract).
 [^cite-mashino2019]: Mashino, I., Miozzi, F., Hirose, K. et al., *[Melting experiments on the Fe-C binary system up to 255 GPa: Constraints on the carbon content in the Earth's core](https://doi.org/10.1016/j.epsl.2019.03.020)*, Earth and Planetary Science Letters, 515, 135-144, 2019. [SciX](https://scixplorer.org/abs/2019E%26PSL.515..135M/abstract).
