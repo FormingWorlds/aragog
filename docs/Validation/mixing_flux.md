@@ -53,7 +53,7 @@ Each case below says why the check exists, what it tests, how we know the right 
 
 **How to read the plot.** Both axes are logarithmic. The x axis is the number of cells; the y axis is the largest error of $J_\mathrm{mix}$, divided by the largest exact flux. Circles are the code, squares the gradient shifted by one cell (shifted gradient), triangles the bracket form. The thin lines show slopes of 2 and 1. A pass is circles on the slope-2 line.
 
-**Known limit.** The error stops falling near $3 \times 10^{-6}$ on finer meshes, because the clipped $\phi$ differs from $g$ by a small amount near the solidus and the liquidus.
+**Known limit.** The error stops falling near $3 \times 10^{-6}$ on finer meshes, because the smooth clip makes the slope of $\phi$ smaller than that of $g$ by $\epsilon^2/4 \cdot (1/g^2 + 1/(1-g)^2)$, with $\epsilon = 10^{-3}$: $2.0 \times 10^{-6}$ to $4.4 \times 10^{-6}$ in this mush.
 
 ??? info "Test details"
     - Reference: the exact flux $-\kappa_c\,\rho\,T_\mathrm{fus}\,\Delta S_\mathrm{fus}\,\mathrm{d}g/\mathrm{d}r$ of the prescribed profile.
@@ -68,7 +68,7 @@ Each case below says why the check exists, what it tests, how we know the right 
 
 **What it tests.** A melt column of 39 cells with $g$ from 1.5 at the base to 1.005 at the top. Every face between 2 cells with $g \ge 1.02$ must have $J_\mathrm{mix}$ exactly 0. Only the faces next to the top cells, below $g = 1.02$, can have a flux.
 
-**How we know the right answer.** The cell melt fraction is exactly 1 for $g \ge 1.02$, so the difference between 2 such cells is exactly 0. On the solid side it is exactly 0 for $g \le -0.02$; `tests/test_mixing_face_flux_smoke.py::test_pure_solid_cells_exchange_no_mixing_flux` checks that a column of pure solid has $J_\mathrm{mix}$ exactly 0 at every face, with a fixed and with the mixing-length $\kappa_c$.
+**How we know the right answer.** The cell melt fraction is exactly 1 for $g \ge 1.02$, so the difference between 2 such cells is exactly 0.
 
 **Why it matters.** A deep magma ocean is pure melt for most of its early life. A flux there would move heat that the energy equation does not have.
 
@@ -83,5 +83,6 @@ Each case below says why the check exists, what it tests, how we know the right 
     - Discrimination: the bracket form gives more than 1 W m⁻² on one of these faces (measured 15.1 W m⁻²); the test asserts that at least one face carries more than 1 W m⁻².
     - Test id: `tests/test_mixing_face_flux_validation.py::test_pure_melt_faces_carry_no_mixing_flux_down_to_the_cut`
     - Command: `pytest tests/test_mixing_face_flux_validation.py -k pure_melt` (add `--validation-plots` to write the plot pair)
+    - Related unit test (no plot): the cell melt fraction is exactly 0 for $g \le -0.02$, and `tests/test_mixing_face_flux_smoke.py::test_pure_solid_cells_exchange_no_mixing_flux` checks that a column of pure solid has $J_\mathrm{mix}$ exactly 0 at every face, with a fixed and with the mixing-length $\kappa_c$.
 
 [^cite-bower2018]: D. J. Bower, P. Sanan, A. S. Wolf, *[Numerical solution of a non-linear conservation law applicable to the interior dynamics of partially molten planets](https://doi.org/10.1016/j.pepi.2017.11.004)*, Physics of the Earth and Planetary Interiors, 274, 49-62, 2018. [SciX](https://scixplorer.org/abs/2018PEPI..274...49B/abstract).

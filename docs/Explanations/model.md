@@ -119,7 +119,7 @@ $$
 F_\mathrm{mix} = -\kappa_c\,\rho\,T_\mathrm{fus}\,\Delta S_\mathrm{fus}\,\frac{\partial\phi}{\partial r},
 $$
 
-with $\partial\phi/\partial r$ at a face from the melt fractions of the 2 cells next to it; 2 cells of pure melt exchange no mixing heat. See [Chemical mixing of melt fraction](two_phase_flow.md#chemical-mixing-of-melt-fraction).
+with $\partial\phi/\partial r$ at a face from the melt fractions of the 2 cells next to it; 2 cells of pure melt, or 2 cells of pure solid, exchange no mixing heat. See [Chemical mixing of melt fraction](two_phase_flow.md#chemical-mixing-of-melt-fraction).
 
 ## Internal heating
 
@@ -210,7 +210,7 @@ Aragog is intended as a fast 1-D mantle thermal evolution model. The core simpli
 - Local thermal equilibrium between solid and melt (single entropy field).
 - Time-invariant pressure and gravity profiles (set at construction; not co-evolved).
 - Parameterised convection via mixing-length eddy diffusion of entropy, not explicit momentum equations.
-- Mixed-phase physics through a smooth-clipped melt fraction $\phi(P, S)$ and the EOS-derived latent heat $L(P)$. The segregation flux has SPIDER-parity smoothing; the mixing flux uses the gradient of the cell melt fractions.
+- Mixed-phase physics through a smooth-clipped melt fraction $\phi(P, S)$ and the EOS-derived latent heat $L(P)$. The gravitational-separation flux has the phase-boundary smoothing of SPIDER; the mixing flux uses the gradient of the cell melt fractions.
 
 ## Symbols and units
 

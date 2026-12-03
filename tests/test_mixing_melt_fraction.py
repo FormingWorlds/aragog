@@ -50,16 +50,16 @@ def test_between_the_joins_the_fraction_is_the_sqrt_clip_bit_for_bit():
     unchanged; just above 1 + 0.01 it is larger than the clip, just below -0.01 smaller."""
     g = np.concatenate([np.linspace(-D1, 1.0 + D1, 4001), [-D1, 1.0 + D1]])
     np.testing.assert_array_equal(mixing_melt_fraction(g), _sqrt_clip(g))
-    assert mixing_melt_fraction(np.array([1.0 + D1 + 1.0e-3]))[0] > _sqrt_clip(
-        1.0 + D1 + 1.0e-3
-    )
-    assert 0.0 < mixing_melt_fraction(np.array([-D1 - 1.0e-3]))[0] < _sqrt_clip(-D1 - 1.0e-3)
+    g_hi, g_lo = 1.0 + D1 + 1.0e-3, -D1 - 1.0e-3
+    assert mixing_melt_fraction(g_hi) > _sqrt_clip(g_hi)
+    assert 0.0 < mixing_melt_fraction(g_lo) < _sqrt_clip(g_lo)
 
 
 @pytest.mark.physics_invariant
 def test_below_the_solid_join_the_fraction_is_exactly_zero_where_the_clip_is_not():
     """From gphi = -0.02 down the fraction is exactly 0; the sqrt clip there keeps a tail of
-    about eps^2 / (4 |gphi|) - eps^2 / 4 that changes with gphi, and turns negative far below the solidus."""
+    about eps^2 / (4 |gphi|) - eps^2 / 4 that changes with gphi, and turns negative far below
+    the solidus."""
     d = np.array([D2, 0.03, 0.1, 1.0, 10.0, 1.0e3])
     assert np.all(mixing_melt_fraction(-d) == 0.0)
     np.testing.assert_allclose(_sqrt_clip(-d[:3]), EPS**2 / (4 * d[:3]) - EPS**2 / 4, rtol=0.02)
@@ -82,7 +82,7 @@ def test_above_the_join_the_fraction_is_exactly_one_where_the_clip_is_not():
 def test_the_join_is_c1_and_a_linear_join_is_not(x):
     """At both ends of the join the value and the slope are continuous: the one-sided slopes
     differ by O(h), so the gap falls 100 x from h = 1e-5 to 1e-7. A linear join of the same
-    ends keeps a slope jump of the size of the clip slope there (2.5e-3 at 1 + 0.01)."""
+    ends keeps a slope jump of the size of the clip slope there (1.2e-3 to 2.5e-3)."""
     f = lambda g: mixing_melt_fraction(np.array([g]))[0]  # noqa: E731
     gaps = []
     for h in (1.0e-5, 1.0e-7):
@@ -100,7 +100,7 @@ def test_the_join_is_c1_and_a_linear_join_is_not(x):
         )
 
     left, right = _slopes(lambda g: float(linear(g)), x, 1.0e-7)
-    assert abs(right - left) > 1.0e-3
+    assert abs(right - left) > 5.0e-4
 
 
 @pytest.mark.physics_invariant
@@ -135,11 +135,11 @@ def test_every_pure_solid_value_gives_exactly_zero(g):
 
 
 @pytest.mark.physics_invariant
-@pytest.mark.parametrize('g', [np.nan, np.inf, -np.inf])
+@pytest.mark.parametrize('g', [np.nan, np.inf, -np.inf, 1.0e160, -1.0e160])
 def test_a_non_finite_gphi_gives_nan_not_a_fraction(g):
-    """A NaN or infinite gphi gives NaN, so a broken phase-boundary lookup shows in the flux
-    instead of passing as pure melt or pure solid."""
-    with np.errstate(invalid='ignore'):
+    """A NaN or infinite gphi, or one whose square overflows, gives NaN, so a broken
+    phase-boundary lookup shows in the flux instead of passing as pure melt or pure solid."""
+    with np.errstate(invalid='ignore', over='ignore'):
         out = mixing_melt_fraction(np.array([g, 0.5]))
     assert np.isnan(out[0])
     assert out[1] == pytest.approx(0.5, abs=1e-6)
@@ -157,14 +157,14 @@ def test_a_scalar_and_an_integer_array_are_accepted():
 @pytest.mark.physics_invariant
 def test_the_jax_fraction_and_its_derivative_match_numpy():
     """The JAX evaluation equals the NumPy one to round-off on a grid through both joins (exactly
-    1 from 1 + 0.02 up), and its
-    derivative equals a central difference: 0 above 1 + 0.02 and below -0.02, and the sqrt-clip slope
-    (1 - d / sqrt(d^2 + eps^2)) / 2 just below 1 + 0.01."""
+    1 from 1 + 0.02 up), and its derivative equals a central difference: 0 above 1 + 0.02 and
+    below -0.02, and the sqrt-clip slope (1 - d / sqrt(d^2 + eps^2)) / 2 just below 1 + 0.01."""
     jax = pytest.importorskip('jax')
     jnp = jax.numpy
     jax.config.update('jax_enable_x64', True)
     g = np.linspace(-0.1, 1.1, 2401)
     phi_jax = np.asarray(mixing_melt_fraction(jnp.asarray(g), xp=jnp))
+    # XLA can fuse a multiply and an add (FMA), so the 2 paths agree to round-off only.
     np.testing.assert_allclose(phi_jax, mixing_melt_fraction(g), rtol=1e-14, atol=1e-20)
     assert np.all(phi_jax[g >= 1.0 + D2] == 1.0) and np.all(phi_jax[g <= -D2] == 0.0)
     dfdg = jax.vmap(jax.grad(lambda x: mixing_melt_fraction(x, xp=jnp)))

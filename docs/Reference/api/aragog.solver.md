@@ -38,7 +38,7 @@ The mixing flux of `EntropyState` and of the JAX right-hand side takes the melt 
 - `MIX_CLIP_EPS` = $10^{-3}$: the width of the smooth clip of $g$ to $[0, 1]$.
 - `MIX_TAIL_START` = 0.01 and `MIX_TAIL_END` = 0.02: the cubic join to exactly 1 runs from $g = 1.01$ to $g = 1.02$, and the cubic join to exactly 0 from $g = -0.01$ to $g = -0.02$; the value and the slope are continuous at the ends of each join, the second derivative is not.
 
-The result lies in $[0, 1]$ and never falls when $g$ grows; it is exactly 0 for $g \le -0.02$ and exactly 1 for $g \ge 1.02$, and NaN for a NaN or infinite $g$. `phase_smoothing` does not act on the mixing flux.
+The result lies in $[0, 1]$ and never falls when $g$ grows; it is exactly 0 for $g \le -0.02$ and exactly 1 for $g \ge 1.02$, and NaN for a NaN or infinite $g$, and for $|g|$ above about $10^{154}$, where $g^2$ overflows. `phase_smoothing` does not act on the mixing flux.
 
 ::: aragog.solver
 

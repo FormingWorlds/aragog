@@ -126,7 +126,8 @@ def test_the_face_above_a_mush_carries_eq9_with_the_cell_fractions():
 @pytest.mark.physics_invariant
 def test_the_jax_mixing_flux_is_zero_in_pure_melt_and_matches_numpy_in_a_mush():
     """On the JAX path a pure-melt and a pure-solid profile give the same right-hand side with
-    mixing on and off, bit for bit; on a profile that crosses the liquidus the 2 paths agree."""
+    mixing on and off, bit for bit; on profiles that cross the liquidus, the solidus and the
+    solid join the 2 paths agree."""
     s = _bc5_solver('quasi_steady', t_surf=1445.0)
     s.parameters.energy.eddy_diffusivity_chemical = -KAPPA_C
     for y in (_profile(s, np.linspace(1.6, 1.03, s._n_stag)), _solid_profile(s)):
@@ -138,10 +139,11 @@ def test_the_jax_mixing_flux_is_zero_in_pure_melt_and_matches_numpy_in_a_mush():
         np.testing.assert_array_equal(f_on, _jax_rhs(s, y))
     s.parameters.energy.mixing = True
     s.initialize()
-    y = _profile(s, np.linspace(0.3, 1.5, s._n_stag))
-    f_np = np.asarray(s.dSdt(0.0, y)).ravel()
-    assert np.any(np.asarray(s.state._jmix_heat) != 0.0)
-    np.testing.assert_allclose(_jax_rhs(s, y), f_np, rtol=1e-10)
+    for lo, hi in ((0.3, 1.5), (-0.5, 0.5), (-0.03, 0.2)):
+        y = _profile(s, np.linspace(lo, hi, s._n_stag))
+        f_np = np.asarray(s.dSdt(0.0, y)).ravel()
+        assert np.any(np.asarray(s.state._jmix_heat) != 0.0)
+        np.testing.assert_allclose(_jax_rhs(s, y), f_np, rtol=1e-10)
 
 
 def _smoothing_solver(mode, grav):
@@ -168,6 +170,7 @@ def test_the_phase_smoothing_does_not_act_on_the_mixing_flux():
         jgrav.append(np.asarray(s.state._jgrav_heat).copy())
         s = _smoothing_solver(mode, False)
         f_np = np.asarray(s.dSdt(0.0, y)).ravel()
+        assert np.all(np.asarray(s.state._jgrav_heat) == 0.0)
         np.testing.assert_allclose(_jax_rhs(s, y), f_np, rtol=1e-10)
     assert np.any(jmix[0] != 0.0) and np.any(jgrav[0] != jgrav[1])
     np.testing.assert_array_equal(jmix[0], jmix[1])

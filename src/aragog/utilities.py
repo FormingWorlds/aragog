@@ -181,9 +181,7 @@ def combine_properties(weight: Any, property1: Any, property2: Any) -> Any:
 
 
 MIX_CLIP_EPS = 1.0e-3  # bandwidth of the smooth clip of gphi to [0, 1] [-]
-MIX_TAIL_START = (
-    0.01  # distance beyond a phase boundary where the cut of a clip tail starts [-]
-)
+MIX_TAIL_START = 0.01  # distance beyond a phase boundary where a clip tail cut starts [-]
 MIX_TAIL_END = 0.02  # distance from which the mixing melt fraction is exactly 1 or 0 [-]
 
 
