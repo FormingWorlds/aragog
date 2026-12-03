@@ -63,6 +63,13 @@ def test_pure_melt_cells_exchange_no_mixing_flux():
     np.testing.assert_array_equal(f_on, np.asarray(off.dSdt(0.0, y)).ravel())
 
 
+def _solid_profile(s):
+    """Cell entropies at least 0.03 below the solidus in gphi, falling upward by 5 J/kg/K per
+    cell."""
+    n = s._n_stag
+    return _profile(s, np.full(n, -0.03)).min() - 5.0 * np.arange(n)
+
+
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('kappa_c_setting', [-KAPPA_C, 1.0])
 def test_pure_solid_cells_exchange_no_mixing_flux(kappa_c_setting):
@@ -74,8 +81,7 @@ def test_pure_solid_cells_exchange_no_mixing_flux(kappa_c_setting):
     for s in (on, off):
         s.parameters.energy.eddy_diffusivity_chemical = kappa_c_setting
         s.initialize()
-    s_sol, s_03 = _profile(on, np.zeros(on._n_stag)), _profile(on, np.full(on._n_stag, -0.03))
-    y = s_03.min() - 5.0 * np.arange(on._n_stag)
+    s_sol, y = _profile(on, np.zeros(on._n_stag)), _solid_profile(on)
     g = (y - s_sol) / (_profile(on, np.ones(on._n_stag)) - s_sol)
     assert np.all(g <= -0.03) and np.all(g > -1.0)
     f_on = np.asarray(on.dSdt(0.0, y)).ravel()
@@ -119,17 +125,17 @@ def test_the_face_above_a_mush_carries_eq9_with_the_cell_fractions():
 
 @pytest.mark.physics_invariant
 def test_the_jax_mixing_flux_is_zero_in_pure_melt_and_matches_numpy_in_a_mush():
-    """On the JAX path a pure-melt profile gives the same right-hand side with mixing on and
-    off, bit for bit; on a profile that crosses the liquidus the 2 paths agree."""
+    """On the JAX path a pure-melt and a pure-solid profile give the same right-hand side with
+    mixing on and off, bit for bit; on a profile that crosses the liquidus the 2 paths agree."""
     s = _bc5_solver('quasi_steady', t_surf=1445.0)
-    s.parameters.energy.mixing = True
     s.parameters.energy.eddy_diffusivity_chemical = -KAPPA_C
-    s.initialize()
-    y = _profile(s, np.linspace(1.6, 1.03, s._n_stag))
-    f_on = _jax_rhs(s, y)
-    s.parameters.energy.mixing = False
-    s.initialize()
-    np.testing.assert_array_equal(f_on, _jax_rhs(s, y))
+    for y in (_profile(s, np.linspace(1.6, 1.03, s._n_stag)), _solid_profile(s)):
+        s.parameters.energy.mixing = True
+        s.initialize()
+        f_on = _jax_rhs(s, y)
+        s.parameters.energy.mixing = False
+        s.initialize()
+        np.testing.assert_array_equal(f_on, _jax_rhs(s, y))
     s.parameters.energy.mixing = True
     s.initialize()
     y = _profile(s, np.linspace(0.3, 1.5, s._n_stag))
