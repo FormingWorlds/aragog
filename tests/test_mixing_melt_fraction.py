@@ -1,5 +1,6 @@
 """Cell melt fraction of the mixing flux: the smooth clip of the lever-rule fraction near the
-phase boundaries, cut to exactly 1 in the pure melt with a C1 join.
+phase boundaries, cut to exactly 1 in the pure melt and to exactly 0 in the pure solid with
+C1 joins.
 
 Module under test: ``aragog.utilities.mixing_melt_fraction``. Physics context:
 ../docs/Explanations/two_phase_flow.md.
@@ -44,13 +45,25 @@ def test_the_constants_are_the_documented_values():
 
 
 @pytest.mark.physics_invariant
-def test_below_the_join_the_fraction_is_the_sqrt_clip_bit_for_bit():
-    """On the solidus side, in the mush and up to gphi = 1 + 0.01 the fraction is the sqrt
-    clip unchanged; just above 1 + 0.01 it is already larger than the clip."""
-    g = np.concatenate([np.linspace(-2.0, 1.0 + D1, 4001), [1.0 + D1]])
+def test_between_the_joins_the_fraction_is_the_sqrt_clip_bit_for_bit():
+    """From gphi = -0.01 through the mush up to 1 + 0.01 the fraction is the sqrt clip
+    unchanged; just above 1 + 0.01 it is larger than the clip, just below -0.01 smaller."""
+    g = np.concatenate([np.linspace(-D1, 1.0 + D1, 4001), [-D1, 1.0 + D1]])
     np.testing.assert_array_equal(mixing_melt_fraction(g), _sqrt_clip(g))
-    g_in = 1.0 + D1 + 1.0e-3
-    assert mixing_melt_fraction(np.array([g_in]))[0] > _sqrt_clip(g_in)
+    assert mixing_melt_fraction(np.array([1.0 + D1 + 1.0e-3]))[0] > _sqrt_clip(
+        1.0 + D1 + 1.0e-3
+    )
+    assert 0.0 < mixing_melt_fraction(np.array([-D1 - 1.0e-3]))[0] < _sqrt_clip(-D1 - 1.0e-3)
+
+
+@pytest.mark.physics_invariant
+def test_below_the_solid_join_the_fraction_is_exactly_zero_where_the_clip_is_not():
+    """From gphi = -0.02 down the fraction is exactly 0; the sqrt clip there keeps a tail of
+    about eps^2 / (4 |gphi|) that changes with gphi, and turns negative far below the solidus."""
+    d = np.array([D2, 0.03, 0.1, 1.0, 10.0, 1.0e3])
+    assert np.all(mixing_melt_fraction(-d) == 0.0)
+    np.testing.assert_allclose(_sqrt_clip(-d[:3]), EPS**2 / (4 * d[:3]), rtol=0.1)
+    assert np.all(_sqrt_clip(-d[:3]) > 0.0) and _sqrt_clip(-10.0) < 0.0
 
 
 @pytest.mark.physics_invariant
@@ -65,7 +78,7 @@ def test_above_the_join_the_fraction_is_exactly_one_where_the_clip_is_not():
 
 
 @pytest.mark.physics_invariant
-@pytest.mark.parametrize('x', [1.0 + D1, 1.0 + D2])
+@pytest.mark.parametrize('x', [-D2, -D1, 1.0 + D1, 1.0 + D2])
 def test_the_join_is_c1_and_a_linear_join_is_not(x):
     """At both ends of the join the value and the slope are continuous: the one-sided slopes
     differ by O(h), so the gap falls 100 x from h = 1e-5 to 1e-7. A linear join of the same
@@ -81,7 +94,10 @@ def test_the_join_is_c1_and_a_linear_join_is_not(x):
 
     def linear(g):
         t = np.clip((g - 1.0 - D1) / (D2 - D1), 0.0, 1.0)
-        return np.where(t <= 0.0, _sqrt_clip(g), 1.0 - (1.0 - t) * (1.0 - _sqrt_clip(g)))
+        u = np.clip((-g - D1) / (D2 - D1), 0.0, 1.0)
+        return np.where(
+            t > 0.0, 1.0 - (1.0 - t) * (1.0 - _sqrt_clip(g)), (1.0 - u) * _sqrt_clip(g)
+        )
 
     left, right = _slopes(lambda g: float(linear(g)), x, 1.0e-7)
     assert abs(right - left) > 1.0e-3
@@ -94,11 +110,9 @@ def test_the_join_is_c1_and_a_linear_join_is_not(x):
     st.floats(min_value=0.0, max_value=5.0, allow_nan=False),
 )
 def test_the_fraction_is_bounded_and_monotone(g, step):
-    """For any gphi the fraction lies in [-eps^2 / 4, 1] and never falls when gphi grows; far
-    below the solidus the upper smooth clip pulls it to -eps^2 / 4 = -2.5e-7."""
+    """For any gphi the fraction lies in [0, 1] and never falls when gphi grows."""
     a, b = mixing_melt_fraction(np.array([g, g + step]))
-    lo = -(EPS**2) / 4 * (1 + 1e-9)
-    assert lo <= a <= 1.0 and lo <= b <= 1.0
+    assert 0.0 <= a <= 1.0 and 0.0 <= b <= 1.0
     assert b >= a - 1e-15
 
 
@@ -109,6 +123,15 @@ def test_every_pure_melt_value_gives_exactly_one(g):
     """Any gphi at or above 1 + 0.02 gives a fraction of exactly 1, so 2 such cells give no
     mixing flux between them."""
     assert mixing_melt_fraction(np.array([g]))[0] == 1.0
+
+
+@pytest.mark.physics_invariant
+@settings(max_examples=200, deadline=None)
+@given(st.floats(min_value=-1.0e12, max_value=-D2, allow_nan=False))
+def test_every_pure_solid_value_gives_exactly_zero(g):
+    """Any gphi at or below -0.02 gives a fraction of exactly 0, so 2 such cells give no
+    mixing flux between them."""
+    assert mixing_melt_fraction(np.array([g]))[0] == 0.0
 
 
 @pytest.mark.physics_invariant
@@ -133,21 +156,22 @@ def test_a_scalar_and_an_integer_array_are_accepted():
 
 @pytest.mark.physics_invariant
 def test_the_jax_fraction_and_its_derivative_match_numpy():
-    """The JAX evaluation equals the NumPy one on a grid through both joins, and its
-    derivative equals a central difference: 0 above 1 + 0.02 and the sqrt-clip slope
+    """The JAX evaluation equals the NumPy one to round-off on a grid through both joins (exactly
+    1 from 1 + 0.02 up), and its
+    derivative equals a central difference: 0 above 1 + 0.02 and below -0.02, and the sqrt-clip slope
     (1 - d / sqrt(d^2 + eps^2)) / 2 just below 1 + 0.01."""
     jax = pytest.importorskip('jax')
     jnp = jax.numpy
     jax.config.update('jax_enable_x64', True)
     g = np.linspace(-0.1, 1.1, 2401)
-    np.testing.assert_array_equal(
-        np.asarray(mixing_melt_fraction(jnp.asarray(g), xp=jnp)), mixing_melt_fraction(g)
-    )
+    phi_jax = np.asarray(mixing_melt_fraction(jnp.asarray(g), xp=jnp))
+    np.testing.assert_allclose(phi_jax, mixing_melt_fraction(g), rtol=1e-14, atol=1e-20)
+    assert np.all(phi_jax[g >= 1.0 + D2] == 1.0) and np.all(phi_jax[g <= -D2] == 0.0)
     dfdg = jax.vmap(jax.grad(lambda x: mixing_melt_fraction(x, xp=jnp)))
-    pts = np.array([0.5, 1.0 + 0.005, 1.0 + 0.015, 1.0 + 0.03])
+    pts = np.array([0.5, 1.0 + 0.005, 1.0 + 0.015, 1.0 + 0.03, -0.015, -0.03])
     h = 1e-7
     fd = (mixing_melt_fraction(pts + h) - mixing_melt_fraction(pts - h)) / (2 * h)
     ad = np.asarray(dfdg(jnp.asarray(pts)))
     np.testing.assert_allclose(ad, fd, rtol=1e-5, atol=1e-10)
-    assert ad[-1] == 0.0
+    assert ad[3] == 0.0 and ad[5] == 0.0
     assert ad[1] == pytest.approx(0.5 * (1 - 0.005 / np.hypot(0.005, EPS)), rel=1e-3)

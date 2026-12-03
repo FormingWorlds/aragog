@@ -21,12 +21,14 @@ KAPPA_C = 1.0  # fixed chemical eddy diffusivity [m^2/s] (eddy_diffusivity_chemi
 
 
 def _cell_fraction(g):
-    """Reference cell melt fraction: sqrt clip with bandwidth EPS, blended to 1 by the cubic
-    smoothstep between gphi = 1 + D1 and 1 + D2."""
+    """Reference cell melt fraction: sqrt clip with bandwidth EPS, blended by the cubic
+    smoothstep to 1 between gphi = 1 + D1 and 1 + D2 and to 0 between -D1 and -D2."""
     lo = 0.5 * (g + np.sqrt(g * g + EPS * EPS))
     phi = 0.5 * (lo + 1.0 - np.sqrt((1.0 - lo) ** 2 + EPS * EPS))
     x = np.clip((g - 1.0 - D1) / (D2 - D1), 0.0, 1.0)
-    return np.where(x <= 0.0, phi, 1.0 - (1.0 - x * x * (3.0 - 2.0 * x)) * (1.0 - phi))
+    y = np.clip((-g - D1) / (D2 - D1), 0.0, 1.0)
+    melt = 1.0 - (1.0 - x * x * (3.0 - 2.0 * x)) * (1.0 - phi)
+    return np.where(x > 0.0, melt, (1.0 - y * y * (3.0 - 2.0 * y)) * phi)
 
 
 def _solver(mixing=True, n_nodes=20):
@@ -56,6 +58,28 @@ def test_pure_melt_cells_exchange_no_mixing_flux():
     y = _profile(on, np.linspace(1.6, 1.03, on._n_stag))
     assert np.all(np.diff(y) != 0.0)
     f_on = np.asarray(on.dSdt(0.0, y)).ravel()
+    jmix = np.asarray(on.state._jmix_heat).ravel()
+    assert np.all(jmix == 0.0), jmix
+    np.testing.assert_array_equal(f_on, np.asarray(off.dSdt(0.0, y)).ravel())
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('kappa_c_setting', [-KAPPA_C, 1.0])
+def test_pure_solid_cells_exchange_no_mixing_flux(kappa_c_setting):
+    """Cells all at least 0.03 below the solidus in gphi, with entropy falling upward by 5
+    J/kg/K per cell (so the mixing-length kappa_c is not 0), give a mixing flux of exactly 0 at
+    every face, with a fixed and with the mixing-length kappa_c, and the right-hand side equals
+    that of the same state with mixing off, bit for bit."""
+    on, off = _solver(True), _solver(False)
+    for s in (on, off):
+        s.parameters.energy.eddy_diffusivity_chemical = kappa_c_setting
+        s.initialize()
+    s_sol, s_03 = _profile(on, np.zeros(on._n_stag)), _profile(on, np.full(on._n_stag, -0.03))
+    y = s_03.min() - 5.0 * np.arange(on._n_stag)
+    g = (y - s_sol) / (_profile(on, np.ones(on._n_stag)) - s_sol)
+    assert np.all(g <= -0.03) and np.all(g > -1.0)
+    f_on = np.asarray(on.dSdt(0.0, y)).ravel()
+    assert np.all(np.asarray(on.state._kappac)[1:-1] > 0.0)
     jmix = np.asarray(on.state._jmix_heat).ravel()
     assert np.all(jmix == 0.0), jmix
     np.testing.assert_array_equal(f_on, np.asarray(off.dSdt(0.0, y)).ravel())
@@ -112,3 +136,32 @@ def test_the_jax_mixing_flux_is_zero_in_pure_melt_and_matches_numpy_in_a_mush():
     f_np = np.asarray(s.dSdt(0.0, y)).ravel()
     assert np.any(np.asarray(s.state._jmix_heat) != 0.0)
     np.testing.assert_allclose(_jax_rhs(s, y), f_np, rtol=1e-10)
+
+
+def _smoothing_solver(mode, grav):
+    """The BC 5 table solver with mixing on, the given phase smoothing and separation flag."""
+    s = _bc5_solver('quasi_steady', t_surf=1445.0)
+    e = s.parameters.energy
+    e.mixing, e.eddy_diffusivity_chemical = True, -KAPPA_C
+    e.phase_smoothing, e.gravitational_separation = mode, grav
+    s.initialize()
+    return s
+
+
+@pytest.mark.physics_invariant
+def test_the_phase_smoothing_does_not_act_on_the_mixing_flux():
+    """On a profile across the liquidus the mixing flux is the same, bit for bit, with the tanh
+    and the cubic Hermite phase smoothing, while the smoothed separation flux differs; with
+    separation off the JAX path agrees with numpy under both."""
+    jmix, jgrav = [], []
+    for mode in ('tanh', 'cubic_hermite'):
+        s = _smoothing_solver(mode, True)
+        y = _profile(s, np.linspace(0.3, 1.5, s._n_stag))
+        s.dSdt(0.0, y)
+        jmix.append(np.asarray(s.state._jmix_heat).copy())
+        jgrav.append(np.asarray(s.state._jgrav_heat).copy())
+        s = _smoothing_solver(mode, False)
+        f_np = np.asarray(s.dSdt(0.0, y)).ravel()
+        np.testing.assert_allclose(_jax_rhs(s, y), f_np, rtol=1e-10)
+    assert np.any(jmix[0] != 0.0) and np.any(jgrav[0] != jgrav[1])
+    np.testing.assert_array_equal(jmix[0], jmix[1])

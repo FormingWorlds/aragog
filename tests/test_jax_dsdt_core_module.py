@@ -165,7 +165,7 @@ def _build_jax_pieces(solver):
         eddy_diff_thermal=float(en.eddy_diffusivity_thermal),
         eddy_diff_chemical=float(en.eddy_diffusivity_chemical),
         kappah_floor=float(en.kappah_floor),
-        phase_smoothing=str(getattr(pm, 'phase_smoothing', 'tanh')),
+        phase_smoothing=str(en.phase_smoothing),
         phase_smoothing_width=float(pm.phase_transition_width),
         rheology=ps.rheology,
     )
