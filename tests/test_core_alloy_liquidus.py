@@ -480,9 +480,9 @@ def test_beyond_the_fade_the_eutectic_temperature_is_homologous_and_flagged():
 @pytest.mark.parametrize('w_c', [0.005, 0.01, 0.02, 0.03])
 def test_the_carbon_unit_switch_adds_no_slope_dip(w_c, monkeypatch):
     """Across the 230 to 280 GPa blend of the Fe3C and Fe7C3 units the liquidus slope falls under
-    1.2 K/GPa below its lower edge value (1.08 K/GPa at most, 1.07 on this grid, at 2 wt% C,
-    where the 281 GPa edge lies on the Fe-C composition join; edge slopes 2.0 to 9.3 K/GPa), so
-    the blend sets no false snow margin; a 10 GPa blend dips over 3 K/GPa."""
+    1.2 K/GPa below its lower edge value (1.10 K/GPa at most, near 1.8 wt% C; at 2 wt% C 1.08,
+    1.07 on this grid; the 281 GPa edge lies on the Fe-C composition join; edge slopes 2.0 to
+    9.3 K/GPa), so the blend sets no false snow margin; a 10 GPa blend dips over 3 K/GPa."""
 
     def dip(liq):
         g = np.asarray(liq.gradient(np.linspace(230e9, 280e9, 101))) * 1e9

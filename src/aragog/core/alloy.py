@@ -97,8 +97,11 @@ def _end_join(table: np.ndarray):
     x, y = table[-3:, 0], table[-3:, 1]
     with np.errstate(all='ignore'):
         d = np.diff(y) / np.diff(x)
-    ordered = len(x) == 3 and np.all(np.diff(x) > 0.0) and np.isfinite(d).all()
-    if not (ordered and np.sign(d[0]) * np.sign(d[1]) >= 0 and abs(d[0]) <= 4.0 * abs(d[1])):
+    if not (len(x) == 3 and np.all(np.diff(x) > 0.0) and np.isfinite(d).all()):
+        raise ValueError(
+            f'the last rows {table[-3:].tolist()} are not 3 rising pressures with finite values'
+        )
+    if not (np.sign(d[0]) * np.sign(d[1]) >= 0 and abs(d[0]) <= 4.0 * abs(d[1])):
         raise ValueError(
             f'the join of the rows {table[-3:].tolist()} is not monotone (Fritsch & Carlson 1980)'
         )

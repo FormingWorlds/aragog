@@ -60,7 +60,7 @@ Where the unit changes, Aragog blends the liquidus temperatures of the two units
 **Carbon.** The 2 C units give liquidus temperatures that differ by up to 55 K at 255 GPa. Aragog joins them with a $C^2$ smootherstep over 230 to 280 GPa, so the liquidus has no step.
 
 ??? note "Details"
-    Across the blend, the slope of the liquidus falls by at most 1.08 K/GPa (at 2 wt% C) below the lower of its values at 229 and 281 GPa. These 2 pressures lie just outside the blend (230 to 280 GPa). At 281 GPa the eutectic composition already follows the cubic to the 330 GPa anchor ([high pressure](#high-pressure)). At these 2 pressures the slopes are 2.0 to 9.3 K/GPa for 0.5 to 3 wt% C.
+    Across the blend, the slope of the liquidus falls by at most 1.10 K/GPa (near 1.8 wt% C; 1.08 K/GPa at 2 wt% C) below the lower of its values at 229 and 281 GPa. These 2 pressures lie just outside the blend (230 to 280 GPa). At 281 GPa the eutectic composition already follows the cubic to the 330 GPa anchor ([high pressure](#high-pressure)). At these 2 pressures the slopes are 2.0 to 9.3 K/GPa for 0.5 to 3 wt% C.
 
 **Sulfur.** The sulfide that coexists with iron at the Fe-S eutectic is FeS up to 14 GPa. Above it the sulfide is Fe$_3$S$_2$ (Fei et al. 1997[^cite-fei1997]). Fe$_3$S forms between 18 and 21 GPa (Fei et al. 2000[^cite-fei2000]).
 
