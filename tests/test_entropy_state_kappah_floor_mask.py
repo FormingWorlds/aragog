@@ -607,9 +607,13 @@ def test_numpy_threshold_is_strict_at_D():
 def test_numpy_band_has_no_mixing_length_flux():
     """Without the floor, no node with 0 <= dS/dr < D has an eddy diffusivity, a
     convective flux or a mixing flux on the numpy path, while the mixing flux of the
-    mush just below 0 is large and downward."""
+    mush just below 0 is large and downward. The melt fraction rises by 0.01 from the
+    base to the top, so every face has a melt-fraction gradient."""
     x = [-1.0e-300, 0.0, 1.0e-31, 5.0e-7, np.nextafter(_D, 0.0)]
-    state, _, _ = _update_with_gradients(x, 4, mixing=True, kappah_floor=0.0)
+    mesh = _build_state(entropy_eos_copy(EOS_DIR), kappah_floor=0.0)[1]
+    r = np.asarray(mesh.staggered.radii).ravel()
+    phi = _PHI_MUSH + 0.01 * (r - r.mean()) / (r.max() - r.min())
+    state, _, _ = _update_with_gradients(x, 4, phi=phi, mixing=True, kappah_floor=0.0)
     # 0 and +1e-31 keep the numpy drive of x ~ 0 (below 1e-18 m^2/s here); the rest is exactly 0.
     assert np.all(state.eddy_diffusivity[5:9] < 1.0e-12) and np.all(
         state._kappac[5:9] < 1.0e-12
@@ -617,7 +621,7 @@ def test_numpy_band_has_no_mixing_length_flux():
     assert np.all(state.eddy_diffusivity[7:9] == 0.0) and np.all(state.jconv[7:9] == 0.0)
     assert state.eddy_diffusivity[3] > 1.0e3
     jmix = np.asarray(state._jmix_heat)
-    assert jmix[4] < -1.0e7 and np.all(np.abs(jmix[5:9]) < 1.0e-6)
+    assert jmix[4] < -1.0e7 and jmix[9] < -1.0e7 and np.all(np.abs(jmix[5:9]) < 1.0e-6)
 
 
 @needs_eos
