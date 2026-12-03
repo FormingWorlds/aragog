@@ -88,12 +88,16 @@ def _liquidus_figure(budget, ref):
     t_cmb = budget.t_onset
     read = np.asarray(p.adiabat(r, t_cmb)) - np.asarray(budget.superheat(r, t_cmb))
     fig, ax = plt.subplots(figsize=(6.4, 4.2))
-    ax.plot(pressure, np.asarray(IronMeltingCurve.t_melt_pure(p.pressure(r))), label='pure Fe')
+    pure = np.asarray(IronMeltingCurve.t_melt_pure(p.pressure(r)))
+    ax.plot(pressure, pure, label='pure Fe')
     ax.plot(pressure, np.asarray(ref.t_melt(p.pressure(r))), label='AlloyLiquidus')
     ax.plot(pressure[::3], read[::3], 'o', ms=4, label='read by the budget')
-    ax.plot(pressure, np.asarray(p.adiabat(r, t_cmb)), '--', label='adiabat at the onset')
+    adiabat = np.asarray(p.adiabat(r, t_cmb))
+    ax.plot(pressure, adiabat, '--', label='adiabat at the onset')
+    # Headroom above the lines keeps the legend clear of the data.
+    ax.set_ylim(top=pure.max() + 0.5 * (pure.max() - adiabat.min()))
     ax.set(xlabel='Pressure [GPa]', ylabel='Temperature [K]')
-    ax.legend(loc='lower right')
+    ax.legend(loc='upper left')
     fig.tight_layout()
     return fig
 

@@ -785,12 +785,14 @@ Other tests of the same file check that a negative, non-finite, boolean or quote
 - With 2 wt% S alone, the onset is 19.0 K above the freeze-out, but the outer core holds at most 0.044 of the core mass in any state of bottom-up growth. The core is almost solid within 0.5 K of the onset.
 - With 1 wt% S alone, the window is 254 K, and the outer core holds at most 0.82 of the core mass in bottom-up growth. The guard refuses an outer core below 0.9 of the core mass while S, C or O is present, so it refuses each of these states.
 
-Pure iron on the same profile grows from the centre between 4712 K and 4192 K. An outer core that gets richer in light elements as the inner core grows lowers the liquidus at the inner-core boundary and slows the growth; the budget does not model this enrichment.
+The alloy curve with no light elements, pure iron, grows from the centre on the same profile, between a CMB temperature of 4712 K and 4192 K. An outer core that gets richer in light elements as the inner core grows lowers the liquidus at the inner-core boundary and slows the growth; the budget does not model this enrichment.
 
 ![Outer-core mass fraction against the temperature below the onset for 1 and 2 wt% S at fixed composition](../assets/validation/core_alloy_selector_growth.svg#only-light){ width="80%" }
 ![Outer-core mass fraction against the temperature below the onset for 1 and 2 wt% S at fixed composition](../assets/validation/core_alloy_selector_growth_dark.svg#only-dark){ width="80%" }
 
 The x axis is the onset temperature minus the CMB temperature in K, on a log scale. The y axis is the outer-core mass fraction. Lines with points are states of bottom-up growth; crosses are states that the guard refuses as another regime. The dotted line is the bound of 0.9; every state below it is refused while S is present.
+
+For 1 wt% S the states within 0.7 K of the onset and those between 4.6 and 5.2 K below it are not bottom-up growth. The step of the line comes from the second interval. There the adiabat crosses the liquidus 3 times, between 1987 and 2150 km from the centre. The pressure is 275 GPa at 1995 km, and at this pressure the slope of the liquidus falls from 8.1 to 7.1 K/GPa. This is the pressure where the Fe-S eutectic table ends its read of the measured curve and runs straight to its anchor at 330 GPa ([core alloy liquidus](../Explanations/core_alloy_liquidus.md)).
 
 ??? info "Test details"
     - Reference: the budget's definitions of $T_\text{onset}$, $T_\text{freeze}$ and the superheat, evaluated with `AlloyLiquidus` directly; no outside reference.
