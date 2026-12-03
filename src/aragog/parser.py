@@ -311,7 +311,7 @@ class _EnergyParameters:
     # reproduces the pre-fix CMB drain at first crystallisation and is
     # only useful for regression tests.
     bottom_up_grav_sep: bool = True
-    # Phase-boundary smoothing for Jgrav and Jmix: 'cubic_hermite' or 'tanh'.
+    # Phase-boundary smoothing of Jgrav: 'cubic_hermite' or 'tanh'.
     # 'tanh' is the SPIDER-parity two-branch tanh of width matprop_smooth_width
     # (default 0.01); it passes full-strength fluxes across the mushy zone and
     # is the production setting. 'cubic_hermite' applies the

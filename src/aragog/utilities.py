@@ -178,3 +178,39 @@ def combine_properties(weight: Any, property1: Any, property2: Any) -> Any:
     out = weight * property1 + (1.0 - weight) * property2
 
     return out
+
+
+MIX_CLIP_EPS = 1.0e-3  # bandwidth of the smooth clip of gphi to [0, 1] [-]
+MIX_TAIL_START = 0.01  # gphi - 1 where the cut of the upper clip tail starts [-]
+MIX_TAIL_END = 0.02  # gphi - 1 from which the mixing melt fraction is exactly 1 [-]
+
+
+def mixing_melt_fraction(gphi: FloatOrArray, xp: Any = np) -> Any:
+    """Cell melt fraction of the mixing flux.
+
+    The lever-rule coordinate is clipped to [0, 1] with the sqrt smooth clip of bandwidth
+    ``MIX_CLIP_EPS``. Above the liquidus the clip keeps a tail ``1 - phi ~ eps^2 / (4 d)``
+    with ``d = gphi - 1``; between ``d = MIX_TAIL_START`` and ``MIX_TAIL_END`` it is blended
+    to exactly 1 with the cubic smoothstep, so the fraction and its slope are continuous and
+    2 pure-melt cells beyond ``MIX_TAIL_END`` have no mixing flux between them. Below
+    ``MIX_TAIL_START`` the result is the smooth clip unchanged.
+
+    Parameters
+    ----------
+    gphi : float or ndarray
+        Lever-rule coordinate ``(S - S_sol) / (S_liq - S_sol)``, not clipped [-].
+    xp : module, default numpy
+        Array backend (``numpy`` or ``jax.numpy``).
+
+    Returns
+    -------
+    float or ndarray
+        Melt fraction in ``[-MIX_CLIP_EPS**2 / 4, 1]``, non-decreasing in ``gphi`` [-]; far
+        below the solidus the smooth clip tends to ``-MIX_CLIP_EPS**2 / 4``. NaN for a NaN
+        or infinite ``gphi``.
+    """
+    eps2 = MIX_CLIP_EPS * MIX_CLIP_EPS
+    lo = 0.5 * (gphi + xp.sqrt(gphi * gphi + eps2))
+    phi = 0.5 * (lo + 1.0 - xp.sqrt((1.0 - lo) * (1.0 - lo) + eps2))
+    x = xp.clip((gphi - 1.0 - MIX_TAIL_START) / (MIX_TAIL_END - MIX_TAIL_START), 0.0, 1.0)
+    return xp.where(x <= 0.0, phi, 1.0 - (1.0 - x * x * (3.0 - 2.0 * x)) * (1.0 - phi))

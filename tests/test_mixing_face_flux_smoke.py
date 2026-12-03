@@ -64,7 +64,7 @@ def test_pure_melt_cells_exchange_no_mixing_flux():
 @pytest.mark.physics_invariant
 def test_the_face_above_a_mush_carries_eq9_with_the_cell_fractions():
     """A liquid layer (gphi = 2) over a mush (gphi = 0.5): only the face between them carries
-    a mixing flux, Jmix = -kappa_c rho T_fus dS_fus (1 - phi_d) / dr with phi_d the cell
+    a mixing flux (the liquid faces exactly 0, the mush faces 0 to the round-off of gphi), Jmix = -kappa_c rho T_fus dS_fus (1 - phi_d) / dr with phi_d the cell
     fraction below and dr the solver's own face spacing. A face fraction of the liquid side
     (gphi 1.25 at the face) would give no flux there."""
     s = _solver()
@@ -89,8 +89,8 @@ def test_the_face_above_a_mush_carries_eq9_with_the_cell_fractions():
     )
     assert expect < -1.0e3
     assert jmix[k] == pytest.approx(expect, rel=1e-12)
-    others = np.delete(jmix, k)
-    assert np.all(others == 0.0), others
+    assert np.all(jmix[k + 1 :] == 0.0), jmix[k + 1 :]
+    assert np.all(np.abs(jmix[:k]) < 1e-12 * abs(expect)), jmix[:k]
 
 
 @pytest.mark.physics_invariant

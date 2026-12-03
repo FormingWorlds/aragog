@@ -23,7 +23,12 @@ from aragog.config.phases import (
     _viscous_mixing_length_factor_core,
 )
 from aragog.eos.entropy_phase import EntropyPhaseEvaluator
-from aragog.utilities import FloatOrArray, tanh_weight, zero_anchored_weight
+from aragog.utilities import (
+    FloatOrArray,
+    mixing_melt_fraction,
+    tanh_weight,
+    zero_anchored_weight,
+)
 
 if TYPE_CHECKING:
     from aragog.solver.evaluator import Evaluator
@@ -301,7 +306,7 @@ class EntropyState:
         check_convective_threshold(convective_threshold)
         self._convective_threshold = float(convective_threshold)
         self._bottom_up_grav_sep = bool(bottom_up_grav_sep)
-        # Phase-boundary smoothing method for Jgrav and Jmix.
+        # Phase-boundary smoothing method for Jgrav (the mixing flux carries none).
         # 'tanh' (default): SPIDER's get_smoothing(matprop_smooth_width=0.01, gphi).
         #   Two-branch tanh, smth=1.0 across [0.05, 0.95]. Production setting;
         #   matches SPIDER once material properties agree to <0.01%.
@@ -378,18 +383,11 @@ class EntropyState:
         self._pb_cache_hits: int = 0
         self._pb_cache_misses: int = 0
 
-        # Phase-boundary cache at basic nodes for the mixing-flux
-        # computation (``_jmix_spider_heat`` in update()). Like the
-        # staggered cache, these are mesh-fixed: the basic-node
-        # pressure profile doesn't change within a solve.
-        # Cached: S_sol/S_liq, their P-derivatives, dP/dr, and
-        # T_fus = ½(T_sol + T_liq).
+        # Mesh-fixed phase-boundary cache at basic nodes: S_sol, S_liq, dS_fus, dP/dr, T_fus.
         self._P_basic_cached_id: int = -1
         self._S_sol_basic: npt.NDArray = np.zeros(n_basic)
         self._S_liq_basic: npt.NDArray = np.zeros(n_basic)
         self._dS_phase_basic: npt.NDArray = np.ones(n_basic)
-        self._dS_sol_dP_basic: npt.NDArray = np.zeros(n_basic)
-        self._dS_liq_dP_basic: npt.NDArray = np.zeros(n_basic)
         self._dP_dr_basic: npt.NDArray = np.zeros(n_basic)
         self._T_fus_basic: npt.NDArray = np.zeros(n_basic)
 
@@ -454,16 +452,11 @@ class EntropyState:
     def _ensure_basic_phase_boundary_cache(self) -> None:
         """Populate or refresh the cached phase-boundary data at basic nodes.
 
-        Caches S_sol, S_liq, their P-derivatives, the mesh dP/dr, and
-        the phase-boundary mean temperature T_fus = ½(T_sol + T_liq),
-        all at basic nodes. These quantities depend only on the mesh
-        pressure profile, which is mesh-fixed for the lifetime of the
-        solve, so the cache is a cheap no-op after the first call.
-
-        Used by the SPIDER-parity mixing-flux formula (``Jmix_spider_heat``
-        in update()) which computes Jmix via the bracket expression
-        ``dS/dr − [φ dS_liq/dP + (1−φ) dS_sol/dP] dP/dr`` from
-        ``energy.c::GetMixingHeatFlux`` lines 307-314.
+        Caches S_sol, S_liq, their difference dS_fus, the mesh dP/dr and the
+        phase-boundary mean temperature T_fus = ½(T_sol + T_liq), all at basic nodes. These
+        depend only on the mesh pressure profile, which is fixed for the lifetime of the
+        solve, so the cache is a cheap no-op after the first call. The mixing flux reads
+        dS_fus and T_fus; the adiabatic gradient reads dP/dr.
         """
         if getattr(self.phase_basic, '_const_properties', False):
             return  # no phase boundaries in const_properties mode
@@ -489,8 +482,6 @@ class EntropyState:
             )
             self._dS_phase_basic_floor_warned = True
         self._dS_phase_basic = np.where(below_floor, 1.0, dS_raw_basic)
-        self._dS_sol_dP_basic = np.asarray(eos.solidus_entropy_dP(P_basic)).ravel()
-        self._dS_liq_dP_basic = np.asarray(eos.liquidus_entropy_dP(P_basic)).ravel()
         # Mesh pressure gradient at basic nodes (P decreases outward,
         # so dP/dr < 0 in the mantle).
         r_basic = np.asarray(self._evaluator.mesh.basic.radii).ravel()
@@ -714,23 +705,10 @@ class EntropyState:
         if self._surface_temperature_bc is not None:
             self._match_surface_gradient()
 
-        # Melt-fraction gradient for gravitational separation and mixing.
-        #
-        # Clamped lever-rule melt fraction:
-        #     phi = clip((S - S_sol) / (S_liq - S_sol), 0, 1)
-        # Per-cell clipping gives dphi/dr = 0 in pure-phase cells
-        # (no phase separation in pure liquid or solid), with a
-        # well-defined gradient at the crystallisation front.
-        #
-        # Evaluated from cached EOS lookups (S_sol, S_liq) rather than
-        # self.phase_staggered.melt_fraction() to avoid IEEE roundoff
-        # noise that destabilises the BDF Jacobian. Cached arrays are
-        # byte-identical throughout the solve.
+        # Cell melt fraction of the mixing flux, from the cached phase boundaries rather than
+        # phase_staggered.melt_fraction(), whose round-off noise unsettles the Jacobian.
         self._ensure_phase_boundary_cache()
-        gphi = (S - self._S_sol_stag) / self._dS_phase_stag
-        _smooth_clip(gphi, 0.0, 1.0, eps=1.0e-3)
-        # phi_smoothclipped is computed but unused: the mixing flux
-        # evaluates directly from dSdr and dP/dr (see below).
+        self._phi_mix_stag = mixing_melt_fraction((S - self._S_sol_stag) / self._dS_phase_stag)
 
         # ── MLT from entropy gradient ────────────────────────────────
         # The drive below acts only where dS/dr < 0; the floor applies while dS/dr < D
@@ -1042,23 +1020,8 @@ class EntropyState:
             # staggered-cell entropy against the solidus/liquidus
             # entropies.
             #
-            # Phase-boundary smoothing for gravitational separation.
-            # Uses the same cubic Hermite ``16*gphi^2*(1-gphi)^2`` as
-            # the Jmix term below. Both Jgrav and Jmix MUST use the
-            # same smoothing function so their relative balance is
-            # internally consistent.
-            #
-            # SPIDER uses a tanh (get_smoothing, width=0.01) for both,
-            # which gives smth=1.0 across most of [0.05, 0.95]. This
-            # works in SPIDER because all material properties match
-            # exactly, producing a precise Jtot cancellation. In Aragog,
-            # residual EOS interpolation differences create a small Jtot
-            # imbalance that the full-strength tanh amplifies into a
-            # CMB cell drain. The cubic Hermite provides intermediate-
-            # phi damping (smth=0.32 at gphi=0.83 vs tanh=1.0) that
-            # gives Aragog the margin it needs. Once all audit items
-            # (1.1, 1.2) are resolved and material properties match
-            # SPIDER to 0.01%, the smoothing can be switched to tanh.
+            # Phase-boundary smoothing of Jgrav only: SPIDER's tanh (get_smoothing, width 0.01)
+            # or the cubic Hermite 16 gphi^2 (1 - gphi)^2, which damps Jgrav in the mush.
             if self._bottom_up_grav_sep:
                 gphi_stag = (self._entropy_staggered - self._S_sol_stag) / self._dS_phase_stag
 
@@ -1066,7 +1029,7 @@ class EntropyState:
                     # SPIDER tanh-smoothing width. Defaults to 0.01 (SPIDER
                     # ``matprop_smooth_width`` convention); pulls from the
                     # phase evaluator when configured non-zero so a single
-                    # config knob drives both EOS and Jgrav/Jmix smoothing.
+                    # config setting drives both the EOS and the Jgrav smoothing.
                     smw = (
                         float(getattr(self.phase_basic, '_matprop_smooth_width', 0.0)) or 1.0e-2
                     )
@@ -1092,45 +1055,19 @@ class EntropyState:
         self._heat_flux += self._jgrav_heat
 
         if self._mixing:
-            # Mixing flux from phase-change-driven chemical diffusion.
-            # Computed directly as a heat flux (not via mass_flux * L):
-            #     Jmix_heat = -kappac * rho * T_fus * bracket * smth
-            # where the bracket is the effective chemical potential gradient:
-            #     bracket = dS/dr - [phi*dS_liq/dP + (1-phi)*dS_sol/dP] * dP/dr
-            # and smth (tanh or cubic Hermite) zeroes the flux outside the
-            # mushy band (0 <= gphi <= 1). The bracket is computed directly
-            # from gradients rather than from dphi/dr, keeping the RHS
-            # smooth in pure-phase regions.
+            # Bower et al. (2018) Eq. 9 with T_fus: Jmix = -kappa_c rho T_fus dS_fus dphi/dr, with
+            # dphi/dr from the cell fractions on the dS/dr stencil: continuous in S.
             self._ensure_basic_phase_boundary_cache()
-            phi_basic_clipped = np.asarray(self.phase_basic.melt_fraction()).ravel()
-            bracket = (
-                self._dSdr
-                - (
-                    phi_basic_clipped * self._dS_liq_dP_basic
-                    + (1.0 - phi_basic_clipped) * self._dS_sol_dP_basic
-                )
-                * self._dP_dr_basic
-            )
-            # Smoothing: same method as Jgrav (controlled by
-            # self._phase_smoothing) for internal consistency.
-            gphi_basic = (self._entropy_basic - self._S_sol_basic) / self._dS_phase_basic
-            if self._phase_smoothing == 'tanh':
-                # Same matprop_smooth_width as the Jgrav site above; one
-                # config knob drives both inline smoothings to keep them
-                # consistent across the mass-flux assembly.
-                smw = float(getattr(self.phase_basic, '_matprop_smooth_width', 0.0)) or 1.0e-2
-                smth_basic_mix = _spider_get_smoothing(gphi_basic, smooth_width=smw)
-            else:
-                gphi_basic_clip = _smooth_clip(gphi_basic, 0.0, 1.0, eps=1.0e-3)
-                smth_basic_mix = 16.0 * gphi_basic_clip**2 * (1.0 - gphi_basic_clip) ** 2
-            jmix_spider_heat = (
-                -self._kappac * rho * self._T_fus_basic * bracket * smth_basic_mix
-            )
+            xi_s = np.asarray(mesh.staggered.mass_radii).ravel()
+            dphidr = np.zeros_like(self._dSdr)
+            dphidr[1:-1] = np.diff(self._phi_mix_stag) / np.diff(xi_s)
+            dphidr *= np.asarray(mesh.dxidr).ravel()
+            jmix = -self._kappac * rho * self._T_fus_basic * self._dS_phase_basic * dphidr
             # Zero at the actual boundaries (no mass transfer across
             # CMB or surface)
-            jmix_spider_heat[0] = 0.0
-            jmix_spider_heat[-1] = 0.0
-            self._jmix_heat = jmix_spider_heat
+            jmix[0] = 0.0
+            jmix[-1] = 0.0
+            self._jmix_heat = jmix
             self._heat_flux += self._jmix_heat
 
         # Snapshot basic-node EOS quantities for diagnostics. rho, T,

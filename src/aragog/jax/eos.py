@@ -314,9 +314,8 @@ class _PhaseBoundary1D(eqx.Module):
     """A 1D phase boundary curve S(P) as a JAX-compatible pytree.
 
     Uses jnp.interp (linear, with end-value clamping). Also precomputes
-    dS/dP via finite differences (np.gradient) so the SPIDER-parity
-    bracket Jmix formula can evaluate dS_sol/dP and dS_liq/dP at basic
-    nodes without rebuilding an interp1d each call. Mirrors the numpy
+    dS/dP via finite differences (np.gradient), so dS_sol/dP and dS_liq/dP
+    evaluate without rebuilding an interp1d each call. Mirrors the numpy
     ``_load_spider_phase_boundary`` dinterp path (entropy.py:279-296).
     """
 
@@ -488,12 +487,8 @@ class EntropyEOS_JAX(eqx.Module):
         return self._liquidus(P)
 
     def solidus_entropy_dP(self, P: jax.Array) -> jax.Array:
-        """dS_sol/dP at the given pressure(s), in J/(kg·K·Pa).
-
-        Needed by the SPIDER-parity bracket Jmix in
-        ``aragog.jax.phase.compute_fluxes``. Mirrors numpy
-        ``EntropyEOS.solidus_entropy_dP`` (entropy.py:377-388).
-        """
+        """dS_sol/dP at the given pressure(s), in J/(kg·K·Pa); mirrors numpy
+        ``EntropyEOS.solidus_entropy_dP``."""
         return self._solidus.dSdP(P)
 
     def liquidus_entropy_dP(self, P: jax.Array) -> jax.Array:
