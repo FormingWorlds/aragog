@@ -54,7 +54,7 @@ def _expected(params):
 
 
 @pytest.mark.physics_invariant
-def test_the_alloy_budget_reads_the_liquidus_of_the_bulk_composition():
+def test_the_alloy_budget_reads_the_liquidus_of_the_bulk_composition(validation_plot):
     """V-C1: onset, freeze-out and superheat equal those of AlloyLiquidus at the bulk
     composition, to 1e-12 relative (1e-8 K on the superheat, a difference of two values near
     4000 K)."""
@@ -73,6 +73,56 @@ def test_the_alloy_budget_reads_the_liquidus_of_the_bulk_composition():
         np.testing.assert_allclose(
             np.asarray(budget.superheat(r, t_cmb)), want, rtol=1e-12, atol=1e-8
         )
+    validation_plot(lambda: _liquidus_figure(budget, ref), 'core_alloy_selector_liquidus')
+
+
+def _liquidus_figure(budget, ref):
+    """The melting temperature the budget reads against AlloyLiquidus and pure iron."""
+    import matplotlib.pyplot as plt
+
+    from aragog.core.melting import IronMeltingCurve
+
+    p = budget.profiles
+    r = np.linspace(0.0, R_CMB, 25)
+    pressure = np.asarray(p.pressure(r)) / 1e9
+    t_cmb = budget.t_onset
+    read = np.asarray(p.adiabat(r, t_cmb)) - np.asarray(budget.superheat(r, t_cmb))
+    fig, ax = plt.subplots(figsize=(6.4, 4.2))
+    ax.plot(pressure, np.asarray(IronMeltingCurve.t_melt_pure(p.pressure(r))), label='pure Fe')
+    ax.plot(pressure, np.asarray(ref.t_melt(p.pressure(r))), label='AlloyLiquidus')
+    ax.plot(pressure[::3], read[::3], 'o', ms=4, label='read by the budget')
+    ax.plot(pressure, np.asarray(p.adiabat(r, t_cmb)), '--', label='adiabat at the onset')
+    ax.set(xlabel='Pressure [GPa]', ylabel='Temperature [K]')
+    ax.legend(loc='lower right')
+    fig.tight_layout()
+    return fig
+
+
+def _growth_figure():
+    """The outer-core mass fraction below the onset for S-bearing alloys of fixed composition;
+    a state outside bottom-up growth, which the guard refuses, is drawn as a cross."""
+    import matplotlib.pyplot as plt
+
+    from aragog.core.regime import REGIME_BOTTOM_UP, crystallization_regime
+
+    below = np.geomspace(1e-2, 300.0, 40)
+    fig, ax = plt.subplots(figsize=(6.4, 4.2))
+    for w_s in (0.01, 0.02):
+        b, err = _build({'melting_curve': 'alloy', 'w_S': w_s})
+        assert err is None, err
+        t = b.t_onset - below
+        keep = t > b.t_freeze
+        x, outer = below[keep], np.array([_outer_fraction(b, v) for v in t[keep]])
+        up = np.array([int(crystallization_regime(b, v)) == REGIME_BOTTOM_UP for v in t[keep]])
+        (line,) = ax.plot(x[up], outer[up], '.-', ms=4, label=f'{100 * w_s:g} wt% S')
+        if (~up).any():
+            ax.plot(x[~up], outer[~up], 'x', color=line.get_color(), label='not bottom-up')
+    ax.axhline(0.9, color=plt.rcParams['text.color'], ls=':', label='bound 0.9')
+    ax.set(xscale='log', xlabel='Onset minus CMB temperature [K]')
+    ax.set(ylabel='Outer-core mass fraction')
+    ax.legend(loc='center left')
+    fig.tight_layout()
+    return fig
 
 
 @pytest.mark.parametrize('extra', [{'alpha_c': 1.0}, {'c_light': 0.05}])
@@ -155,7 +205,7 @@ def _outer_fraction(budget, t_cmb):
 
 
 @pytest.mark.physics_invariant
-def test_an_alloy_with_a_depressing_element_keeps_the_outer_core_bound():
+def test_an_alloy_with_a_depressing_element_keeps_the_outer_core_bound(validation_plot):
     """With S in the alloy the outer core keeps the bulk composition, so an inner core above a
     tenth of the core mass is refused; a fully liquid state passes. An alloy of Si alone does
     not depress the melting point, and the same outer-core fraction passes."""
@@ -170,3 +220,4 @@ def test_an_alloy_with_a_depressing_element_keeps_the_outer_core_bound():
     assert err is None, err
     t_half = brentq(lambda t: _outer_fraction(plain, t) - 0.5, plain.t_freeze, plain.t_onset)
     assert _raised(lambda: refuse_unmodelled_regime(plain, [t_half])) is None
+    validation_plot(_growth_figure, 'core_alloy_selector_growth')

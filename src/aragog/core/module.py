@@ -22,6 +22,7 @@ import jax
 import jax.numpy as jnp
 import numpy as _np
 
+from aragog.core.alloy import ELEMENTS, AlloyLiquidus
 from aragog.core.boundary_layer import RA_CRIT_CMB_DEFAULT, check_ra_crit
 from aragog.core.budget import CoreEnergyBudget
 from aragog.core.entropy import CoreEntropyBudget
@@ -68,6 +69,8 @@ _PROFILE_KEYS = frozenset(
 _CURVE_KEYS = {
     'iron': frozenset({'light_element_fraction', 'depression'}),
     'quadratic': frozenset({'t_m0', 't_m1', 't_m2'}),
+    # bulk mass fractions of the light elements, constant
+    'alloy': frozenset(f'w_{el}' for el in ELEMENTS),
 }
 _BUDGET_KEYS = frozenset(
     {
@@ -102,6 +105,7 @@ CORE_MODULE_KEYS = (
     _PROFILE_KEYS
     | _CURVE_KEYS['iron']
     | _CURVE_KEYS['quadratic']
+    | _CURVE_KEYS['alloy']
     | _BUDGET_KEYS
     | set(_LAYER_KEYS)
     | {'melting_curve'}
@@ -112,7 +116,8 @@ CORE_MODULE_KEYS = (
 
 def _check_budget_params(params: dict) -> str:
     """Refuse an unrecognised key, an unknown melting-curve selector, a quadratic curve without
-    its three coefficients and a ``fit_profile`` that is not a boolean; return the selector."""
+    its three coefficients, an alloy curve with a nonzero ``alpha_c`` or ``c_light`` and a
+    ``fit_profile`` that is not a boolean; return the selector."""
     unknown = set(params) - CORE_MODULE_KEYS
     if unknown:
         raise ValueError(f'unrecognised core_module_params keys: {sorted(unknown)}')
@@ -122,6 +127,11 @@ def _check_budget_params(params: dict) -> str:
     missing = sorted(k for k in _CURVE_KEYS['quadratic'] if params.get(k) is None)
     if curve_kind == 'quadratic' and missing:
         raise ValueError(f"melting_curve = 'quadratic' needs {missing}")
+    if curve_kind == 'alloy' and any(params.get(k) for k in ('alpha_c', 'c_light')):
+        raise ValueError(
+            "melting_curve = 'alloy' carries the light elements in w_S to w_N; alpha_c and "
+            'c_light must be 0 (one gravitational model)'
+        )
     if params.get('fit_profile') not in (None, True, False):
         raise ValueError(f'fit_profile must be true or false, got {params["fit_profile"]!r}')
     _check_tabulated_params(params)
@@ -262,7 +272,9 @@ def build_core_module_budget(
     ``p_cmb``, ``alpha``, ``c_p``, ``pressure_mode``, ``adiabat_mode``, ``m_core``,
     ``p_cen``, ``fit_profile``), the melting-curve selector
     ``melting_curve`` (``'iron'`` with ``light_element_fraction`` and
-    ``depression``, or ``'quadratic'`` with ``t_m0``/``t_m1``/``t_m2``),
+    ``depression``, ``'quadratic'`` with ``t_m0``/``t_m1``/``t_m2``, or ``'alloy'``
+    with the bulk mass fractions ``w_S``, ``w_C``, ``w_O``, ``w_Si``, ``w_H``, ``w_N``, an
+    unset one zero, for an :class:`AlloyLiquidus`),
     and the budget parameters (``ds_fusion``, ``icn_width``,
     ``latent_heat``, ``alpha_c``, ``c_light``, ``capacity_mode``,
     ``legacy_rho_core``, ``legacy_tfac``, ``stratification``,
@@ -288,7 +300,8 @@ def build_core_module_budget(
     ValueError
         From the underlying constructors on any invalid value, or here on
         an unknown melting-curve selector, an unrecognised key, a quadratic
-        curve without its three coefficients, a ``fit_profile`` that is not a
+        curve without its three coefficients, an alloy curve with an invalid mass
+        fraction or with a nonzero ``alpha_c`` or ``c_light``, a ``fit_profile`` that is not a
         boolean, one of ``m_core`` and ``p_cen`` given alone, or
         ``fit_profile = True`` without either.
     """
@@ -324,9 +337,13 @@ def build_core_module_budget(
     else:
         profiles = GaussianCoreProfiles(**profile_kwargs)
 
-    curve_kwargs = {k: params[k] for k in _CURVE_KEYS[curve_kind] if k in params}
-    curve_class = {'iron': IronMeltingCurve, 'quadratic': QuadraticMeltingCurve}[curve_kind]
-    curve = curve_class(**curve_kwargs)
+    if curve_kind == 'alloy':
+        w = {k[2:]: params[k] for k in _CURVE_KEYS['alloy'] if params.get(k) is not None}
+        curve = AlloyLiquidus(w)
+    else:
+        curve_kwargs = {k: params[k] for k in _CURVE_KEYS[curve_kind] if k in params}
+        curve_class = {'iron': IronMeltingCurve, 'quadratic': QuadraticMeltingCurve}[curve_kind]
+        curve = curve_class(**curve_kwargs)
 
     budget_kwargs = {k: params[k] for k in _BUDGET_KEYS if k in params}
     layer = {v: params[k] for k, v in _LAYER_KEYS.items() if params.get(k) is not None}

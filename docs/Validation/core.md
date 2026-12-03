@@ -2,7 +2,7 @@
 
 ## What this page checks
 
-This page checks how Aragog models the core and the heat that crosses the core-mantle boundary (CMB). Sections 1 to 15 cover the `core_module` boundary condition ([core_bc.md](../Explanations/core_bc.md)) and the `aragog.core` model behind it: the core structure, its energy budget, the CMB heat flux, inner-core growth, the dynamo and a stable layer. Sections 16 to 18 check that the `energy_balance`, `gradient` and `core_module` closures make the CMB node follow the core, and section 19 checks the repeat of a call that the ledger check refuses. Validation here means that we run the code on a case where another source gives the answer (an analytic result, a published table, a second code or a stored coupled run) and compare. If these parts were wrong, the core temperature, the CMB heat flow and the start of core freezing of a PROTEUS run would be wrong. Section 9, sections 15 to 19 and the core ledger closure of section 11 use the fixed lead-ins of each case and a collapsed box with the reference, the tolerance, the test id and the command. Section 14 gives its reference, tolerance, discrimination, test id and command in a list under its plot. The other sections state the physics a check tests, the reference and where it comes from, the value aragog gives, a figure and what it shows, the limits of the check where it has any, and the tests that pin it.
+This page checks how Aragog models the core and the heat that crosses the core-mantle boundary (CMB). Sections 1 to 15 cover the `core_module` boundary condition ([core_bc.md](../Explanations/core_bc.md)) and the `aragog.core` model behind it: the core structure, its energy budget, the CMB heat flux, inner-core growth, the dynamo and a stable layer. Sections 16 to 18 check that the `energy_balance`, `gradient` and `core_module` closures make the CMB node follow the core, section 19 checks the repeat of a call that the ledger check refuses, and section 20 checks that the core budget reads the liquidus of an iron alloy with light elements. Validation here means that we run the code on a case where another source gives the answer (an analytic result, a published table, a second code or a stored coupled run) and compare. If these parts were wrong, the core temperature, the CMB heat flow and the start of core freezing of a PROTEUS run would be wrong. Section 9, sections 15 to 20 and the core ledger closure of section 11 use the fixed lead-ins of each case and a collapsed box with the reference, the tolerance, the test id and the command. Section 14 gives its reference, tolerance, discrimination, test id and command in a list under its plot. The other sections state the physics a check tests, the reference and where it comes from, the value aragog gives, a figure and what it shows, the limits of the check where it has any, and the tests that pin it.
 
 A check shows that the code solves the stated equations to the stated accuracy; whether the equations describe a real core is a separate question, which the literature comparisons in sections 5 to 8 and the limits stated with each check address.
 
@@ -757,6 +757,46 @@ This case has no plot: it checks single states, with an identity of the code and
     - Tolerance: every repeat at most $B$ (largest found 0.56 $B$) and within the keep rule; 0 stopped runs, 0 failed repeats and 0 kept calls above $10\,B$; the base run stops; each number on this section equals the stored file.
     - Test id: `tests/test_cmb_ledger_repeat_runs.py::test_every_refused_call_passes_on_its_repeat_and_no_run_stops`, `::test_the_numbers_on_the_page_match_the_stored_runs`, `::test_the_stored_runs_name_their_commits_and_starts`; the repeat in the solver: `tests/test_cmb_ledger_repeat.py`.
     - Command: `pytest tests/test_cmb_ledger_repeat_runs.py` (add `--validation-plots` to write the plot pair)
+
+## 20. The alloy melting curve in the core budget
+
+**Why this check exists.** With `melting_curve = "alloy"` the core budget takes its melting curve from `AlloyLiquidus`, the liquidus of iron with light elements ([core alloy liquidus](../Explanations/core_alloy_liquidus.md)). If the builder passed a wrong composition, for example a dropped key or a mass fraction given to the wrong element, the onset of inner-core growth and the freeze-out temperature would be wrong. The test fails then, and also when the budget reads another curve than the alloy liquidus. An error inside `AlloyLiquidus` itself moves both sides of the comparison and is not caught here; [its own validation](core_alloy_liquidus.md) checks it against the source papers.
+
+**What it tests.** The test builds the budget of a Gaussian Earth core: central density 12500 kg m$^{-3}$, length scale 7200 km, CMB radius 3480 km and CMB pressure 136 GPa, so the centre is at 356.8 GPa. The core holds 2 wt% S, 4 wt% Si, 1 wt% O, 0.5 wt% C, 0.2 wt% H and 0.1 wt% N, given as `w_S` to `w_N`. Three values of the budget are compared with the same values computed from `AlloyLiquidus` at that composition:
+
+- the onset temperature $T_\text{onset}$, the CMB temperature at which the adiabat meets the liquidus at the centre;
+- the freeze-out temperature $T_\text{freeze}$, the liquidus at the CMB pressure;
+- the superheat, the adiabat minus the liquidus, at 33 radii for CMB temperatures of 3600 K and 4200 K.
+
+Other tests of the same file check that a negative, non-finite, boolean or quoted mass fraction is refused, that fractions summing to 1 are refused, and that a nonzero `alpha_c` or `c_light` is refused with `"alloy"`, since the alloy keys already carry the light elements.
+
+**How we know the right answer.** The budget defines the 3 values from the melting curve alone: $T_\text{onset} = T_m(P_\text{cen}) / (T_\text{cen}/T_\text{cmb})$ along the adiabat, $T_\text{freeze} = T_m(P_\text{cmb})$, and the superheat $T_a(r) - T_m(P(r))$. The right answer is the same formula with `AlloyLiquidus` called directly, so the 2 sides must agree to round-off.
+
+**Why it matters.** The onset and freeze-out temperatures decide when the inner core starts to grow and when the core is solid. Between them the budget books the latent heat of the inner core, which changes how fast the core cools.
+
+![Melting temperature against pressure for pure iron and the alloy, the values the budget reads, and the adiabat at the onset](../assets/validation/core_alloy_selector_liquidus.svg#only-light){ width="80%" }
+![Melting temperature against pressure for pure iron and the alloy, the values the budget reads, and the adiabat at the onset](../assets/validation/core_alloy_selector_liquidus_dark.svg#only-dark){ width="80%" }
+
+**How to read the plot.** The x axis is the pressure in the core in GPa, from the CMB on the left to the centre on the right. The y axis is the temperature in K. The upper line is pure iron, the lower solid line is `AlloyLiquidus`, and the points are the melting temperature that the budget reads. The dashed line is the adiabat at the onset temperature. A pass puts every point on the alloy line.
+
+**Known limit.** The outer core keeps the bulk composition as the inner core grows, so the liquidus at the inner-core boundary does not fall. On this profile that limits the alloy curve to a fully liquid core:
+
+- For the composition above, $T_\text{onset}$ is 3592 K and $T_\text{freeze}$ is 3732 K. The CMB then freezes before the centre, and the guard refuses every state with solid.
+- With 2 wt% S alone, the onset is 19.0 K above the freeze-out, but the outer core holds at most 0.044 of the core mass in any state of bottom-up growth. The core is almost solid within 0.5 K of the onset.
+- With 1 wt% S alone, the window is 254 K, and the outer core holds at most 0.82 of the core mass in bottom-up growth. The guard refuses an outer core below 0.9 of the core mass while S, C or O is present, so it refuses each of these states.
+
+Pure iron on the same profile grows from the centre between 4712 K and 4192 K. An outer core that gets richer in light elements as the inner core grows lowers the liquidus at the inner-core boundary and slows the growth; the budget does not model this enrichment.
+
+![Outer-core mass fraction against the temperature below the onset for 1 and 2 wt% S at fixed composition](../assets/validation/core_alloy_selector_growth.svg#only-light){ width="80%" }
+![Outer-core mass fraction against the temperature below the onset for 1 and 2 wt% S at fixed composition](../assets/validation/core_alloy_selector_growth_dark.svg#only-dark){ width="80%" }
+
+The x axis is the onset temperature minus the CMB temperature in K, on a log scale. The y axis is the outer-core mass fraction. Lines with points are states of bottom-up growth; crosses are states that the guard refuses as another regime. The dotted line is the bound of 0.9; every state below it is refused while S is present.
+
+??? info "Test details"
+    - Reference: the budget's definitions of $T_\text{onset}$, $T_\text{freeze}$ and the superheat, evaluated with `AlloyLiquidus` directly; no outside reference.
+    - Tolerance: $10^{-12}$ relative on $T_\text{onset}$ and $T_\text{freeze}$; $10^{-12}$ relative plus $10^{-8}$ K on the superheat.
+    - Test id: `tests/test_core_alloy_selector.py::test_the_alloy_budget_reads_the_liquidus_of_the_bulk_composition`; the refusals and the bound: `tests/test_core_alloy_selector.py`.
+    - Command: `pytest tests/test_core_alloy_selector.py` (add `--validation-plots` to write the plot pairs)
 
 [^cite-anzellini2013]: Anzellini, S., Dewaele, A., Mezouar, M. et al., *[Melting of Iron at Earth's Inner Core Boundary Based on Fast X-ray Diffraction](https://doi.org/10.1126/science.1233514)*, Science, 340, 464-466, 2013. [SciX](https://scixplorer.org/abs/2013Sci...340..464A/abstract).
 [^cite-bower2018]: D. J. Bower, P. Sanan, A. S. Wolf, *[Numerical solution of a non-linear conservation law applicable to the interior dynamics of partially molten planets](https://doi.org/10.1016/j.pepi.2017.11.004)*, Physics of the Earth and Planetary Interiors, 274, 49-62, 2018. [SciX](https://scixplorer.org/abs/2018PEPI..274...49B/abstract).

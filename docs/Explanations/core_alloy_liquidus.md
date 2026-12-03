@@ -19,7 +19,7 @@ Last, it takes the eutectic point of each binary from published data. The eutect
 
 S, C and O lower the melting point of iron. Si, H and N are treated as if they do not lower it. `AlloyLiquidus` has the `t_melt(pressure)` interface of the other melting curves of the core module ([core boundary conditions](core_bc.md)).
 
-The `core_module` configuration selects the `iron` or `quadratic` curve. `AlloyLiquidus` is used through the Python API ([tutorial](../Tutorials/core_alloy_liquidus.md)).
+The `core_module` configuration selects it with `melting_curve = "alloy"` and the bulk mass fractions `w_S` to `w_N` ([parameters](core_bc.md#parameters), [tutorial](../Tutorials/core_alloy_liquidus.md)).
 
 ## One binary
 
@@ -266,7 +266,7 @@ What does `AlloyLiquidus` do outside its valid inputs? It refuses an invalid com
 - Below 5 GPa the Fe-C eutectic has 2 data points, 1 bar and 5 GPa, so the cubic between them is a choice. Lord et al. (2009[^cite-lord2009], p. 158) give 1420 K at 1 bar, 3.85 K above the value used.
 
     ??? note "Details"
-        Nakajima et al. (2009[^cite-nakajima2009], p. 207) give the 1 bar point as the eutectic between iron and graphite of Bens & Elliott (1961, cited there). Lord et al. (2009[^cite-lord2009], p. 158) place it there too, "possibly metastable". The form keeps Fe$_3$C units there.
+        Nakajima et al. (2009[^cite-nakajima2009], p. 207) give the 1 bar point as the eutectic between iron and graphite of Bens & Elliott (1961, cited there). Lord et al. (2009[^cite-lord2009], p. 158) place it there too, "possibly metastable". The form keeps Fe$_3$C units there. <!-- docs-check: ignore -->
 
 - Ternary data (Hirose et al. 2021[^cite-hirose2021]) are not used to check the harmonic rule.
 - The harmonic rule has no ternary eutectic, so a mixture on its eutectic boundary does not melt below the lowest binary eutectic. On a grid of 5151 boundary mixtures of S, C and O the least liquidus is the lowest binary eutectic itself, at the pure binary: 2672 K (S) at 135 GPa and 3713 K (C) at 330 GPa.
@@ -274,7 +274,7 @@ What does `AlloyLiquidus` do outside its valid inputs? It refuses an invalid com
 - The `extrapolated` flag starts at the end of the tables, 330 GPa for S and C and 325 GPa for O. This is above the highest pressure of each set of experiments: 254 GPa for Fe-S (Mori et al. 2017[^cite-mori2017], p. 135), 255 GPa for Fe-C (Mashino et al. 2019[^cite-mashino2019], p. 135) and 204 GPa for Fe-O (Oka et al. 2019[^cite-oka2019], p. 1603). Above those pressures the eutectic comes from the fits, the read curves and the 330 GPa anchors.
 - The blend of the 2 C units has no data behind it. At 255 GPa it lowers the slope of the liquidus by 1.5, 2.0 and 1.3 K/GPa (20 to 42 %) below the mean slope of the 2 unit forms, for 1, 2 and 3 wt% C.
 - Aragog has no liquidus data for H and N, and they do not enter the liquidus.
-- `AlloyLiquidus` is not a melting curve of the core energy budget. The budget takes `iron` or `quadratic`, and its outer-core enrichment guard reads the light-element fraction of those curves.
+- In the core energy budget the outer core keeps the bulk composition as the inner core grows. While S, C or O is present, the budget refuses a state whose inner core holds more than a tenth of the core mass ([validation](../Validation/core.md#20-the-alloy-melting-curve-in-the-core-budget)).
 - The solid takes up no light element in this liquidus. Solid-liquid partitioning belongs to the core energy budget.
 - The slope `AlloyLiquidus.gradient` sets whether a core freezes from the centre. Where the liquidus is shallower than the adiabat, iron freezes first at the top ([crystallisation regimes](core_bc.md)). A liquidus that rises with pressure can still be shallower: at 330 GPa the liquidus of the alloys tested rises by 2.0 to 5.5 K/GPa, against 7.2 K/GPa for the adiabat.
 

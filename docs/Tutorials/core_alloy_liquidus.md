@@ -2,7 +2,7 @@
 
 This tutorial computes the liquidus of an iron alloy with light elements at core pressures, with `aragog.core.AlloyLiquidus`. You need an installed aragog and nothing else: the code needs no EOS tables.
 
-The liquidus is the temperature at which a melt of a given composition starts to freeze. The steps show the eutectic points of the 3 binaries that lower the melting point, the liquidus of a mixed alloy and its slope. They also show the flags that mark extrapolated pressures and compositions past the eutectic. [The core alloy liquidus](../Explanations/core_alloy_liquidus.md) explains the model, and [its validation](../Validation/core_alloy_liquidus.md) shows the checks against the source papers.
+The liquidus is the temperature at which a melt of a given composition starts to freeze. The steps show the eutectic points of the 3 binaries that lower the melting point, the liquidus of a mixed alloy and its slope. They also show the flags that mark extrapolated pressures and compositions past the eutectic. The last steps use the alloy in the core module and list what a new binary needs. [The core alloy liquidus](../Explanations/core_alloy_liquidus.md) explains the model, and [its validation](../Validation/core_alloy_liquidus.md) shows the checks against the source papers.
 
 ## 1. The eutectic points
 
@@ -108,7 +108,27 @@ The Fe-S eutectic falls from 1 bar to 14 GPa, and the liquidus of 8 wt% S falls 
 !!! warning "The steep slope at 22 GPa has no data behind it"
     At 22 GPa the liquidus is steep because the change of S units adds to its slope. No data supports this slope. The [validation](../Validation/core_alloy_liquidus.md) states how far the liquidus is from the measured points below 15 GPa.
 
-## 5. Adding a binary
+## 5. The alloy in the core module
+
+This step builds the core budget of the `core_module` boundary condition with the alloy liquidus, and compares it with the default iron curve. `melting_curve = "alloy"` takes the bulk mass fractions `w_S`, `w_C`, `w_O`, `w_Si`, `w_H` and `w_N` of the core; an unset one is 0. In a configuration file they go under `[boundary_conditions.core_module_params]`.
+
+```python
+from aragog.core import build_core_module_budget
+
+for params in ({'melting_curve': 'iron'}, {'melting_curve': 'alloy', 'w_S': 0.01, 'w_Si': 0.04}):
+    budget = build_core_module_budget(params, r_cmb=3480e3, p_cmb_fallback=136e9)
+    curve = type(budget.melting_curve).__name__
+    print(f'{curve}: onset {budget.t_onset:.0f} K, freeze-out {budget.t_freeze:.0f} K')
+```
+
+```text
+IronMeltingCurve: onset 4715 K, freeze-out 4192 K
+AlloyLiquidus: onset 4334 K, freeze-out 4068 K
+```
+
+The onset is the CMB temperature at which the inner core starts to grow at the centre, and the freeze-out is the CMB temperature at which the whole core is solid. With 1 wt% S the inner core starts to grow 381 K colder than with the iron curve. The outer core keeps the bulk composition as the inner core grows, so the module refuses a state whose inner core holds more than a tenth of the core mass while S, C or O is present. [The validation](../Validation/core.md#20-the-alloy-melting-curve-in-the-core-budget) shows what this means for the growth of the inner core.
+
+## 6. Adding a binary
 
 This step lists what a new light element that lowers the melting point needs. It needs 4 parts in `aragog/core/alloy.py` and its data folder `aragog/core/eutectics/`:
 

@@ -17,7 +17,9 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
+from aragog.core.alloy import DEPRESSING, AlloyLiquidus
 from aragog.core.budget import CoreEnergyBudget
+from aragog.core.melting import IronMeltingCurve, QuadraticMeltingCurve
 
 jax.config.update('jax_enable_x64', True)
 
@@ -79,7 +81,8 @@ def refuse_unmodelled_regime(budget: CoreEnergyBudget, t_cmb) -> None:
     freeze-out, so every regime other than fully liquid and bottom-up is refused, and so is a
     fully frozen core whose CMB freezes before its centre. The light-element fraction of the
     outer core is fixed, not enriched as the inner core grows, so with a gravitational term or
-    a light-element depression of the melting curve an inner core holding more than
+    a light-element depression of the melting curve (an iron curve with a light-element
+    fraction, an alloy with S, C or O) an inner core holding more than
     ``1 - M_OC_FRACTION_MIN`` of the core mass is refused too. A legacy-mode budget books no
     inner core, so it refuses no state.
 
@@ -96,11 +99,21 @@ def refuse_unmodelled_regime(budget: CoreEnergyBudget, t_cmb) -> None:
     ValueError
         At the first state in a refused regime, naming the regime and its temperature, or
         when the coldest state of the call leaves an outer-core mass fraction below the
-        bound, naming that fraction and temperature, or, for a tabulated profile, at a
-        temperature outside its tabulated isentropes.
+        bound, naming that fraction and temperature, for a tabulated profile at a
+        temperature outside its tabulated isentropes, or for a melting curve of a class it
+        does not know.
     """
     if budget.capacity_mode == 'legacy':  # no inner core, latent or gravitational heat
         return
+    curve = budget.melting_curve
+    if isinstance(curve, IronMeltingCurve):
+        depressed = curve.light_element_fraction * curve.depression > 0.0
+    elif isinstance(curve, AlloyLiquidus):
+        depressed = any(curve.composition[el] > 0.0 for el in DEPRESSING)
+    elif isinstance(curve, QuadraticMeltingCurve):
+        depressed = False  # its depression is folded into t_m0
+    else:
+        raise ValueError(f'core_module: unknown melting curve class {type(curve).__name__}')
     t_cmb = np.atleast_1d(np.asarray(t_cmb, dtype=float))
     if budget.tabulated:
         budget.profiles.check_t_cmb(t_cmb)
@@ -116,11 +129,7 @@ def refuse_unmodelled_regime(budget: CoreEnergyBudget, t_cmb) -> None:
             f'{t_cmb[i]:.1f} K; only bottom-up growth is modelled, and the budget books no '
             'latent or gravitational heat in this regime'
         )
-    curve = budget.melting_curve
-    depressed = getattr(curve, 'light_element_fraction', 0.0) * getattr(
-        curve, 'depression', 0.0
-    )
-    if budget.alpha_c * budget.c_light > 0.0 or depressed > 0.0:
+    if budget.alpha_c * budget.c_light > 0.0 or depressed:
         p, coldest = budget.profiles, float(np.min(t_cmb))  # the inner core is largest there
         inner = float(p.enclosed_mass(budget.r_icb(coldest)))
         outer = 1.0 - inner / float(p.enclosed_mass(p.r_cmb))
