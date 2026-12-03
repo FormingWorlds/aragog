@@ -480,15 +480,16 @@ def test_beyond_the_fade_the_eutectic_temperature_is_homologous_and_flagged():
 @pytest.mark.parametrize('w_c', [0.005, 0.01, 0.02, 0.03])
 def test_the_carbon_unit_switch_adds_no_slope_dip(w_c, monkeypatch):
     """Across the 230 to 280 GPa blend of the Fe3C and Fe7C3 units the liquidus slope falls under
-    1 K/GPa below its lower edge value (0.76 K/GPa at most, at 2 wt% C, against edge slopes of 1.6
-    to 9.3 K/GPa), so the blend sets no false snow margin; a 10 GPa blend dips 3.7 to 8.9 K/GPa."""
+    1.2 K/GPa below its lower edge value (1.07 K/GPa at most, at 2 wt% C, where the 281 GPa edge
+    lies on the Fe-C composition join; edge slopes 2.0 to 9.3 K/GPa), so the blend sets no false
+    snow margin; a 10 GPa blend dips over 3 K/GPa."""
 
     def dip(liq):
         g = np.asarray(liq.gradient(np.linspace(230e9, 280e9, 101))) * 1e9
         edges = np.asarray(liq.gradient(np.array([229e9, 281e9]))) * 1e9
         return edges.min() - g.min()
 
-    assert dip(AlloyLiquidus({'C': w_c})) < 1.0
+    assert dip(AlloyLiquidus({'C': w_c})) < 1.2
     monkeypatch.setattr(alloy, 'C_UNIT_BLEND_HALF_WIDTH_PA', 5.0e9)
     if w_c in (0.01, 0.02):
         assert dip(AlloyLiquidus({'C': w_c})) > 3.0
@@ -605,10 +606,10 @@ def test_the_liquidus_rises_with_pressure(comp):
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize(
     ('comp', 'slope_min', 'p_from', 'p_to'),
-    [({'S': 0.049}, -0.036, 274.4, 274.9), ({'S': 0.050}, -0.161, 272.3, 274.9)]
-    + [({'S': 0.054}, -0.637, 259.0, 274.9), ({'S': 0.058}, -0.508, 243.9, 261.4)]
+    [({'S': 0.049}, -0.036, 274.4, 275.2), ({'S': 0.050}, -0.161, 272.3, 275.8)]
+    + [({'S': 0.054}, -0.637, 259.0, 278.2), ({'S': 0.058}, -0.508, 243.9, 261.4)]
     + [({'S': 0.060}, -0.435, 238.5, 252.1), ({'S': 0.070}, -0.072, 208.9, 209.9)]
-    + [({'S': 0.04, 'C': 0.01}, -0.372, 270.0, 273.4)],
+    + [({'S': 0.04, 'C': 0.01}, -0.155, 270.9, 273.5)],
     ids=lambda v: '+'.join(f'{k}{x:g}' for k, x in v.items()) if isinstance(v, dict) else None,
 )
 def test_near_the_eutectic_the_liquidus_falls_where_the_read_curve_falls(
@@ -858,20 +859,20 @@ def test_alloys_near_the_end_eutectic_cross_it_above_the_data(comp, p_cross, ste
 @pytest.mark.parametrize(
     ('w_c', 'slope_min', 'p_from', 'p_to'),
     [
-        (0.0327, None, None, None),
-        (0.0328, -0.0112, 331.45, 334.19),
-        (0.0330, -0.0430, 329.64, 335.34),
-        (0.0334, -0.1051, 326.29, 332.54),
-        (0.0337, -0.0213, 323.80, 324.91),
-        (0.0338, None, None, None),
+        (0.0323, None, None, None),
+        (0.0324, -0.0069, 318.33, 323.29),
+        (0.0330, -0.1083, 310.64, 335.34),
+        (0.0340, -0.2668, 304.35, 318.11),
+        (0.0347, -0.0530, 301.10, 302.50),
+        (0.0348, None, None, None),
     ],
 )
-def test_the_fe_c_liquidus_falls_near_the_end_of_its_data_for_3_28_to_3_37_wt_percent(
+def test_the_fe_c_liquidus_falls_near_the_end_of_its_data_for_3_24_to_3_47_wt_percent(
     w_c, slope_min, p_from, p_to
 ):
-    """Inside the eutectic, the liquidus of 3.28 to 3.37 wt% C falls with pressure between 323.8
-    and 336 GPa, where the continued Fe-C table falls (least slope -0.105 K/GPa at 3.34 wt%);
-    3.27 and 3.38 wt% C do not fall."""
+    """Inside the eutectic, the liquidus of 3.24 to 3.47 wt% C falls with pressure between 301.1
+    and 336 GPa, where the Fe-C composition join falls faster than its secant (least slope -0.267
+    K/GPa at 3.40 wt%); 3.23 and 3.48 wt% C do not fall."""
     p = np.arange(300.0, 380.0, 0.01) * 1e9
     liq = AlloyLiquidus({'C': w_c})
     inside = ~liq.status(p)['past_eutectic']
@@ -930,57 +931,51 @@ def test_each_eutectic_joins_its_330_gpa_end_value_without_a_slope_step(validati
         np.testing.assert_allclose(w[[0, -1]], tab[-2:, 1], rtol=1e-12)
         assert np.all(np.diff(w) < 0.0)
         for p_gpa, slope in ((x0, read_slope), (x1, secant)):
-            left, right = _w_slope(el, p_gpa - 1e-3), _w_slope(el, p_gpa + 1e-3)
-            assert (left, right) == (
-                pytest.approx(slope, rel=1e-3),
-                pytest.approx(slope, rel=1e-3),
-            )
+            for dp in (-1e-3, 0.0, 1e-3):
+                assert _w_slope(el, p_gpa + dp) == pytest.approx(slope, rel=1e-3), (
+                    el,
+                    p_gpa,
+                    dp,
+                )
         for comp in JOIN_ALLOYS[el] + [mixed]:
-            g = np.asarray(AlloyLiquidus(comp).gradient(np.array([x0 - 1e-3, x0 + 1e-3]) * 1e9))
-            steps.append(abs(g[1] - g[0]) * 1e9)
+            g = AlloyLiquidus(comp).gradient(np.array([x0 - 1e-3, x0, x0 + 1e-3]) * 1e9)
+            steps.append(np.ptp(np.asarray(g)) * 1e9)
     assert max(steps) < 0.2
 
-    def figure():
+    def figure(el):
         import matplotlib.pyplot as plt
 
-        p = np.linspace(150.0, 370.0, 881)
+        p = np.linspace(150.0, 370.0, 221)
         ink = plt.rcParams['text.color']
-        fig, axes = plt.subplots(2, 2, figsize=(9.0, 6.0))
-        for row, (el, (table, read)) in zip(axes, JOINS.items()):
-            tab = alloy._table(table)
-            _, x, ya, yb = _read(f'{read}.csv')
-            keep = x >= 150.0
-            ax = row[0]
-            ax.plot(x[keep], ya[keep], lw=5, alpha=0.3, label='read A')
-            ax.plot(x[keep], yb[keep], 'x', ms=4, label='read B')
-            node = tab[:, 0] >= 150.0
-            ax.plot(
-                tab[node, 0],
-                100.0 * tab[node, 1],
-                'o',
-                ms=3,
-                color=ink,
-                alpha=0.6,
-                label='table',
-            )
-            ax.plot(p, 100.0 * np.asarray(eutectic(el, p * 1e9)[1]), label='Aragog')
-            ax.plot(tab[-2:, 0], 100.0 * tab[-2:, 1], '--', lw=1.0, label='straight segment')
-            ax.set(ylabel=f'Eutectic {el} [wt%]')
-            ax = row[1]
-            for comp in JOIN_ALLOYS[el][::2]:
-                g = np.asarray(AlloyLiquidus(comp).gradient(p * 1e9)) * 1e9
-                ax.plot(p, g, label=f'{100.0 * comp[el]:g} wt% {el}')
-            ax.set(ylabel='dT/dP [K/GPa]')
-            for ax in row:
-                ax.axvline(tab[-2, 0], color=ink, lw=0.6, alpha=0.4)
-                opaque_legend(ax, loc='upper left', bbox_to_anchor=(1.02, 1.0))
-        for ax in axes[1]:
-            ax.set(xlabel='Pressure [GPa]')
+        table, read = JOINS[el]
+        tab = alloy._table(table)
+        _, x, ya, yb = _read(f'{read}.csv')
+        keep = x >= 150.0
+        fig, (ax, bx) = plt.subplots(1, 2, figsize=(9.0, 3.2))
+        ax.plot(x[keep], ya[keep], lw=5, alpha=0.3, label='read A')
+        ax.plot(x[keep], yb[keep], 'x', ms=4, label='read B')
+        node = tab[:, 0] >= 150.0
+        ax.plot(
+            tab[node, 0], 100.0 * tab[node, 1], 'o', ms=3, color=ink, alpha=0.6, label='table'
+        )
+        ax.plot(p, 100.0 * np.asarray(eutectic(el, p * 1e9)[1]), label='Aragog')
+        ax.plot(tab[-2:, 0], 100.0 * tab[-2:, 1], '--', lw=1.0, label='straight segment')
+        ax.set(xlabel='Pressure [GPa]', ylabel=f'Eutectic {el} [wt%]')
+        for comp in JOIN_ALLOYS[el][::2]:
+            g = np.asarray(AlloyLiquidus(comp).gradient(p * 1e9)) * 1e9
+            bx.plot(p, g, label=f'{100.0 * comp[el]:g} wt% {el}')
+        bx.set(xlabel='Pressure [GPa]', ylabel='dT/dP [K/GPa]')
+        for a in (ax, bx):
+            a.axvline(tab[-2, 0], color=ink, lw=0.6, alpha=0.4)
+            opaque_legend(a, loc='upper left', bbox_to_anchor=(1.02, 1.0))
         fig.tight_layout()
         assert_legend_clear(fig)
         return fig
 
-    validation_plot(figure, 'core_alloy_liquidus_eutectic_join')
+    for el in JOINS:
+        validation_plot(
+            lambda el=el: figure(el), f'core_alloy_liquidus_eutectic_join_{el.lower()}'
+        )
 
 
 @pytest.mark.parametrize(
