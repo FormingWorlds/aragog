@@ -4,21 +4,21 @@
 
 This page checks the chemical mixing flux: the latent heat that convection moves when it mixes parcels with different melt fractions in a mush ([Chemical mixing of melt fraction](../Explanations/two_phase_flow.md#chemical-mixing-of-melt-fraction)).
 Validation here means that we run the code on a state where we know the right answer and check that the code gives that answer.
-If this part were wrong, the flux could switch on and off at the top of a freezing mush, or heat could flow between cells of pure melt.
-The magma ocean would then freeze at the wrong rate, and the surface temperature of a PROTEUS run would change in steps.
+If this part were wrong, the flux could switch on and off at the top of a freezing mush, or heat could flow between cells of pure melt or of pure solid.
+The magma ocean would then freeze at the wrong rate, and the surface temperature of a PROTEUS run could change in steps.
 Each case below says why the check exists, what it tests, how we know the right answer and why it matters; then it shows a plot and the test details.
 
 ## Symbols and terms
 
 - $g = (S - S_\mathrm{sol})/(S_\mathrm{liq} - S_\mathrm{sol})$ is the position of the entropy $S$ of a cell between the solidus entropy $S_\mathrm{sol}$ and the liquidus entropy $S_\mathrm{liq}$ at its pressure. $g < 0$ is solid, $0 \le g \le 1$ is mush, $g > 1$ is melt.
-- $\phi$ is the cell melt fraction that the mixing flux uses: $g$ smoothly clipped to $[0, 1]$, and exactly 1 for $g \ge 1.02$.
+- $\phi$ is the cell melt fraction that the mixing flux uses: $g$ smoothly clipped to $[0, 1]$, exactly 0 for $g \le -0.02$ and exactly 1 for $g \ge 1.02$.
 - $J_\mathrm{mix}$ is the mixing heat flux at a face between 2 cells, in W m$^{-2}$; negative is downward.
 - The bracket form is the SPIDER form of the same flux, which takes $\phi$ at the face and multiplies the flux by a tanh weight of the face value of $g$. Each test computes it on the same state, as the case to compare with.
 - All cases use the SPIDER test tables with a fixed chemical eddy diffusivity $\kappa_c = 1$ m$^2$ s$^{-1}$, so that the flux depends on the melt fractions only.
 
 ## No step in the flux while the cell above a mush melts out
 
-**Why this check exists.** If the flux at the top face of a mush depended on a switch at the face, it would jump while the cell above is still melt. A run would then freeze the mush one cell at a time, with a step in the heat flow at each cell.
+**Why this check exists.** If the flux at the top face of a mush depended on a switch at the face, it would jump while the cell above is still melt. A run could then freeze the mush one cell at a time, with a step in the heat flow at each cell.
 
 **What it tests.** The lower half of a 19-cell column is mush at $g = 0.5$ and the cells above the middle are melt at $g = 2$. The cell just above the mush cools from $g = 2$ to $g = 0.8$ in 600 steps. At each step the test takes $J_\mathrm{mix}$ at the face below that cell. The flux must change by at most 2000 W m$^{-2}$ per step, and by at most 400 W m$^{-2}$ per step while the cell is still melt ($g \ge 1.02$).
 
@@ -29,7 +29,7 @@ Each case below says why the check exists, what it tests, how we know the right 
 ![Mixing flux at the face above a mush against g of the cell above it, for the cell melt fractions and the bracket form](../assets/validation/mixing_front_face_crossing.svg#only-light){ width="80%" }
 ![Mixing flux at the face above a mush against g of the cell above it, for the cell melt fractions and the bracket form](../assets/validation/mixing_front_face_crossing_dark.svg#only-dark){ width="80%" }
 
-**How to read the plot.** The x axis is $g$ of the cell above the mush; it falls to the right, as the cell cools. The y axis is $J_\mathrm{mix}$ at the face below that cell, in units of $10^5$ W m$^{-2}$. The solid line is the code; the dashed line is the bracket form. The vertical line marks $g = 1$. A pass is a solid line without steps: the bracket form is 0 at first and falls to $-8.9 \times 10^5$ W m$^{-2}$ between $g = 1.64$ and $1.46$.
+**How to read the plot.** The x axis is $g$ of the cell above the mush; it falls to the right, as the cell cools. The y axis is $J_\mathrm{mix}$ at the face below that cell, in units of $10^5$ W m$^{-2}$. The solid line is the code; the dashed line is the bracket form. The vertical line marks $g = 1$. The dashed line is 0 at first and falls to $-8.9 \times 10^5$ W m$^{-2}$ between $g = 1.64$ and $1.46$: that is the step a switch at the face makes. A pass is a solid line without steps.
 
 ??? info "Test details"
     - Reference: continuity of Bower et al. (2018) Eq. 9 with the cell melt fractions; the bracket form on the same states for comparison.
@@ -53,6 +53,8 @@ Each case below says why the check exists, what it tests, how we know the right 
 
 **How to read the plot.** Both axes are logarithmic. The x axis is the number of cells; the y axis is the largest error of $J_\mathrm{mix}$, divided by the largest exact flux. Circles are the code, squares the gradient shifted by one cell (shifted gradient), triangles the bracket form. The thin lines show slopes of 2 and 1. A pass is circles on the slope-2 line.
 
+**Known limit.** The error stops falling near $3 \times 10^{-6}$ on finer meshes, because the clipped $\phi$ differs from $g$ by a small amount near the solidus and the liquidus.
+
 ??? info "Test details"
     - Reference: the exact flux $-\kappa_c\,\rho\,T_\mathrm{fus}\,\Delta S_\mathrm{fus}\,\mathrm{d}g/\mathrm{d}r$ of the prescribed profile.
     - Tolerance: error ratio above 3.4 per doubling (measured 4.28, 4.05, 3.69); error at 160 cells below 2 × 10⁻⁵ (measured 1.50 × 10⁻⁵).
@@ -60,15 +62,13 @@ Each case below says why the check exists, what it tests, how we know the right 
     - Test id: `tests/test_mixing_face_flux_validation.py::test_the_mush_flux_converges_at_second_order_to_the_exact_gradient`
     - Command: `pytest tests/test_mixing_face_flux_validation.py -k second_order` (add `--validation-plots` to write the plot pair)
 
-**Known limit.** The error stops falling near $3 \times 10^{-6}$ on finer meshes, because the clipped $\phi$ differs from $g$ by a small amount near the solidus and the liquidus.
-
 ## No mixing flux between cells of pure melt
 
-**Why this check exists.** A clip that stays slightly below 1 in the melt gives a small $\partial\phi/\partial r$ between melt cells. That flux has no physical cause: pure melt has no crystals to mix.
+**Why this check exists.** A clip that stays slightly below 1 in the melt gives a small $\partial\phi/\partial r$ between melt cells. That flux has no physical cause: pure melt has no crystals to mix. The same holds below the solidus, where pure solid has no melt to mix.
 
 **What it tests.** A melt column of 39 cells with $g$ from 1.5 at the base to 1.005 at the top. Every face between 2 cells with $g \ge 1.02$ must have $J_\mathrm{mix}$ exactly 0. Only the faces next to the top cells, below $g = 1.02$, can have a flux.
 
-**How we know the right answer.** The cell melt fraction is exactly 1 for $g \ge 1.02$, so the difference between 2 such cells is exactly 0.
+**How we know the right answer.** The cell melt fraction is exactly 1 for $g \ge 1.02$, so the difference between 2 such cells is exactly 0. On the solid side it is exactly 0 for $g \le -0.02$; `tests/test_mixing_face_flux_smoke.py::test_pure_solid_cells_exchange_no_mixing_flux` checks that a column of pure solid has $J_\mathrm{mix}$ exactly 0 at every face, with a fixed and with the mixing-length $\kappa_c$.
 
 **Why it matters.** A deep magma ocean is pure melt for most of its early life. A flux there would move heat that the energy equation does not have.
 

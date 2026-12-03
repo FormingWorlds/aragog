@@ -1,10 +1,10 @@
 # The mixing flux at a melting front
 
-In this tutorial you compute the chemical mixing flux at the top of a mush, while the cell above it cools from pure melt into the mush. You see that the cell melt fraction of the flux is exactly 1 in pure melt, and that the flux at the top face of the mush changes smoothly.
+In this tutorial you compute the chemical mixing flux at the top of a mush, while the cell above it cools from pure melt into the mush. You see that the melt fraction that the flux uses is exactly 1 in pure melt and exactly 0 in pure solid, and that the flux at the top face of the mush changes smoothly.
 
 ## What you will learn
 
-- How the cell melt fraction `mixing_melt_fraction` behaves near the liquidus.
+- How the cell melt fraction `mixing_melt_fraction` behaves near the solidus and the liquidus.
 - How to set the entropy of each cell from its position between the solidus and the liquidus.
 - How to read the mixing flux at each face from the solver state.
 
@@ -13,36 +13,37 @@ In this tutorial you compute the chemical mixing flux at the top of a mush, whil
 - Aragog installed (see [Installation](../How-to/installation.md)).
 - The SPIDER P-S test tables, with `ARAGOG_TEST_EOS_DIR` set to their folder (see [Build tests](../How-to/build_tests.md)).
 
-## 1. The cell melt fraction near the liquidus
+## 1. The cell melt fraction near the phase boundaries
 
-The mixing flux uses the melt fraction of each cell as a function of $g = (S - S_\mathrm{sol})/(S_\mathrm{liq} - S_\mathrm{sol})$: 0 at the solidus, 1 at the liquidus. We print how far it is below 1.
+The mixing flux uses the melt fraction of each cell as a function of $g = (S - S_\mathrm{sol})/(S_\mathrm{liq} - S_\mathrm{sol})$: 0 at the solidus, 1 at the liquidus. We print the fraction and how far it is below 1.
 
 ```python
 import numpy as np
 
 from aragog.utilities import mixing_melt_fraction
 
-g = np.array([0.5, 1.005, 1.01, 1.015, 1.02, 1.5])
+g = np.array([-0.03, -0.015, -0.005, 0.5, 1.005, 1.015, 1.03])
 for gi, phi in zip(g, mixing_melt_fraction(g)):
-    print(f'g = {gi:5.3f}: 1 - phi = {1.0 - phi:.2e}')
+    print(f'g = {gi:6.3f}: phi = {phi:.2e}, 1 - phi = {1.0 - phi:.2e}')
 ```
 
 The output is
 
 ```text
-g = 0.500: 1 - phi = 5.00e-01
-g = 1.005: 1 - phi = 4.95e-05
-g = 1.010: 1 - phi = 2.49e-05
-g = 1.015: 1 - phi = 8.32e-06
-g = 1.020: 1 - phi = 0.00e+00
-g = 1.500: 1 - phi = 0.00e+00
+g = -0.030: phi = 0.00e+00, 1 - phi = 1.00e+00
+g = -0.015: phi = 8.20e-06, 1 - phi = 1.00e+00
+g = -0.005: phi = 4.93e-05, 1 - phi = 1.00e+00
+g =  0.500: phi = 5.00e-01, 1 - phi = 5.00e-01
+g =  1.005: phi = 1.00e+00, 1 - phi = 4.95e-05
+g =  1.015: phi = 1.00e+00, 1 - phi = 8.32e-06
+g =  1.030: phi = 1.00e+00, 1 - phi = 0.00e+00
 ```
 
-Just above the liquidus the smooth clip keeps the fraction a little below 1. Between $g = 1.01$ and $1.02$ a cubic join takes it to exactly 1. So 2 cells of pure melt have the same fraction, and no mixing heat flows between them.
+Just above the liquidus the smooth clip keeps the fraction a little below 1, and just below the solidus a little above 0. Between $g = 1.01$ and $1.02$ a cubic join takes it to exactly 1, and between $g = -0.01$ and $-0.02$ to exactly 0. So 2 cells of pure melt, or 2 cells of pure solid, have the same fraction, and no mixing heat flows between them.
 
 ## 2. Write a configuration with mixing on
 
-The configuration has 20 nodes, mixing on, and a fixed chemical eddy diffusivity of 1 m$^2$ s$^{-1}$ (a negative `eddy_diffusivity_chemical` sets its magnitude on every node). So the flux depends on the melt fractions only.
+The configuration has 20 nodes, so 19 cells, mixing on, and a fixed chemical eddy diffusivity of 1 m$^2$ s$^{-1}$ (a negative `eddy_diffusivity_chemical` sets its magnitude on every node). So the flux depends on the melt fractions only.
 
 ```python
 from pathlib import Path
@@ -152,7 +153,7 @@ g of cell 9 = 1.02: J_mix at face 9 = -9.020e+05 W/m^2, largest |J_mix| above it
 g of cell 9 = 0.90: J_mix at face 9 = -7.287e+05 W/m^2, largest |J_mix| above it = 9.9e+04 W/m^2
 ```
 
-The flux at face 9 is downward. From $g = 2$ to $g = 1.02$ the difference of the 2 cell melt fractions stays 0.5; the flux grows by 10.5 % because the density at the face rises from 4061 to 4489 kg m$^{-3}$ as cell 9 cools. The faces above carry no flux while cell 9 is melt. At $g = 0.9$ cell 9 is mush, and the face above it now has a flux too.
+The flux at face 9 is downward. From $g = 2$ to $g = 1.02$ the difference of the 2 cell melt fractions stays 0.5; the flux grows by 10.5 % because the density at the face rises from 4061 to 4489 kg m$^{-3}$ as cell 9 cools. The faces above carry no flux while cell 9 is melt. At $g = 0.9$ cell 9 is mush, and the face above it now has a flux too. These values differ from those of the [Validation page](../Validation/mixing_flux.md), which builds its own mesh in the test code.
 
 ## Where next
 

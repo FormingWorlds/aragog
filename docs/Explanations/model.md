@@ -210,7 +210,7 @@ Aragog is intended as a fast 1-D mantle thermal evolution model. The core simpli
 - Local thermal equilibrium between solid and melt (single entropy field).
 - Time-invariant pressure and gravity profiles (set at construction; not co-evolved).
 - Parameterised convection via mixing-length eddy diffusion of entropy, not explicit momentum equations.
-- Mixed-phase physics through a smooth-clipped melt fraction $\phi(P, S)$, EOS-derived latent heat $L(P)$, and SPIDER-parity smoothing of the segregation flux, and a mixing flux from the gradient of the cell melt fractions.
+- Mixed-phase physics through a smooth-clipped melt fraction $\phi(P, S)$ and the EOS-derived latent heat $L(P)$. The segregation flux has SPIDER-parity smoothing; the mixing flux uses the gradient of the cell melt fractions.
 
 ## Symbols and units
 
@@ -234,6 +234,8 @@ Aragog is intended as a fast 1-D mantle thermal evolution model. The core simpli
 | $\phi$ | -- | Melt mass fraction |
 | $S_\mathrm{sol}(P)$, $S_\mathrm{liq}(P)$ | J/kg/K | Solidus and liquidus entropies |
 | $L(P)$ | J/kg | Pressure-dependent latent heat of fusion |
+| $\Delta S_\mathrm{fus}$ | J/kg/K | Entropy of fusion, $S_\mathrm{liq} - S_\mathrm{sol}$ |
+| $T_\mathrm{fus}$ | K | Fusion temperature, $L/\Delta S_\mathrm{fus}$ |
 | $\kappa_h$, $\kappa_c$ | m²/s | Thermal and chemical eddy diffusivities |
 | $l$ | m | Mixing length |
 | $\eta$, $\eta_m$ | Pa·s | Dynamic viscosity (mixture, melt) |
