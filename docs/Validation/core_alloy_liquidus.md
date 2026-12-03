@@ -115,7 +115,7 @@ The shipped eutectic points come from the Simon fit and the composition curve of
 | Fe-C, 330 GPa | 3713.3 K | about 3750 K (Mashino et al. 2019[^cite-mashino2019], p. 140) | $-36.7$ K |
 | Fe-O, 0 to 325 GPa | Aragog table | second read of Oka et al. (2019[^cite-oka2019], Fig. 4) | within 0.354 pt |
 
-Up to the end of each range the eutectic equals the shipped tables. At 330 GPa it equals the anchors, the fixed end values at 330 GPa: 5 wt% S, 3.35 wt% C and the Fe-C fit. Between the end of the read curves and the anchors the composition follows a cubic ([the join to the anchors](#the-join-to-the-330-gpa-anchors)).
+Up to the end of each range the eutectic equals the shipped tables. At 330 GPa it equals the anchors: 5 wt% S and 3.35 wt% C for the composition, and the Fe-C fit for the temperature. Between the end of the read curves and the anchors the composition follows a cubic ([the join to the anchors](#the-join-to-the-330-gpa-anchors)).
 
 **Why it matters.** Near the eutectic the liquidus of an alloy follows the eutectic temperature, so the error shifts the whole liquidus there.
 
@@ -189,7 +189,7 @@ Depression of the alloy under each rule:
 | --- | --- | --- |
 | Least slope, 3.2 wt% C | +0.06 K/GPa | above 0 |
 | Largest change between points 0.1 GPa apart, 325 to 380 GPa (3 wt% C) | 0.025 K/GPa | below 0.1 K/GPa |
-| Fall across the C blend below the lower of the values at 229 and 281 GPa (2 wt% C) | 1.07 K/GPa | below 1.2 K/GPa |
+| Fall across the C blend below the lower of the values at 229 and 281 GPa (2 wt% C) | 1.08 K/GPa (1.07 on the 0.5 GPa grid of the test) | below 1.2 K/GPa |
 | The same fall for a 10 GPa blend, for comparison | 3.8 to 9.2 K/GPa | no requirement (shown for comparison) |
 
 **Why it matters.** The slope decides where a core starts to freeze: a false negative slope gives a top-down crystallisation regime in a coupled run.
@@ -436,7 +436,9 @@ The 1512 $\pm$ 19 K of the 21.9 GPa liquid lie 55.62 K below the liquidus at 13 
 
 **How we know the right answer.** The read curves are reads A and B of Mori et al. (2017[^cite-mori2017], Fig. 5) and Mashino et al. (2019[^cite-mashino2019], Fig. 3). The anchors are 5 wt% S (Hirose et al. 2021[^cite-hirose2021], p. 649, who cite Mori et al. 2017) and 3.35 wt% C (Mashino et al. 2019[^cite-mashino2019], Fig. 8, an extrapolation of their data). A cubic with these end slopes falls monotonically if and only if the read slope lies between 0 and 4 times the slope of the straight line (Fritsch & Carlson 1980[^cite-fritsch1980], Lemmas 1 and 2, p. 240). The tables give 2.15 for S and 0.56 for C.
 
-**Why it matters.** A step in the slope of the liquidus moves the depth where the adiabat first meets it, so it can shift the place where a core starts to freeze. The cubic has a cost for C: near 310 GPa it falls up to 15 % faster than the straight line, so more C alloys have a liquidus that falls with pressure there ([the slope of the liquidus](#the-slope-of-the-liquidus)).
+**Why it matters.** A step in the slope of the liquidus moves the depth where the adiabat first meets it, so it can shift the place where a core starts to freeze.
+
+The cubic has a cost for C. Near 310 GPa it falls up to 15 % faster than the straight line, so more C alloys have a liquidus that falls with pressure there ([the slope of the liquidus](#the-slope-of-the-liquidus)).
 
 ![Fe-S eutectic composition and liquidus slope against pressure near the join from 275 to 330 GPa](../assets/validation/core_alloy_liquidus_eutectic_join_s.svg#only-light){ width="90%" }
 ![Fe-S eutectic composition and liquidus slope against pressure near the join from 275 to 330 GPa](../assets/validation/core_alloy_liquidus_eutectic_join_s_dark.svg#only-dark){ width="90%" }
@@ -484,8 +486,6 @@ The other tests in `tests/test_core_alloy_liquidus_low_pressure.py` check that:
 ## Limits
 
 These cases leave out 3 topics: the partition of light elements between solid and liquid, the energy budget of an inner core with an alloy liquidus, and a coupled run. They belong to the core energy budget ([core](core.md)).
-
-The case [the join to the 330 GPa anchors](#the-join-to-the-330-gpa-anchors) checks the shape of the join between the read curves and 330 GPa, not its values.
 
 [^cite-buono2011]: Buono, A.S. & Walker, D., *[The Fe-rich liquidus in the Fe-FeS system from 1 bar to 10 GPa](https://doi.org/10.1016/j.gca.2011.01.030)*, Geochimica et Cosmochimica Acta, 75, 2072-2087, 2011. [SciX](https://scixplorer.org/abs/2011GeCoA..75.2072B/abstract).
 [^cite-chen2008]: Chen, B., Li, J. & Hauck, S.A., *[Non-ideal liquidus curve in the Fe-S system and Mercury's snowing core](https://doi.org/10.1029/2008gl033311)*, Geophysical Research Letters, 35, L07201, 2008. [SciX](https://scixplorer.org/abs/2008GeoRL..35.7201C/abstract).
