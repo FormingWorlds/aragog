@@ -126,7 +126,7 @@ IronMeltingCurve: onset 4715 K, freeze-out 4192 K
 AlloyLiquidus: onset 4334 K, freeze-out 4068 K
 ```
 
-The onset is the CMB temperature at which the inner core starts to grow at the centre, and the freeze-out is the CMB temperature at which the whole core is solid. With 1 wt% S the inner core starts to grow 381 K colder than with the iron curve. The outer core keeps the bulk composition as the inner core grows, so the module refuses a state whose inner core holds more than a tenth of the core mass while S, C or O is present. [The validation](../Validation/core.md#20-the-alloy-melting-curve-in-the-core-budget) shows what this means for the growth of the inner core.
+The onset is the CMB temperature at which the inner core starts to grow at the centre, and the freeze-out is the CMB temperature at which the whole core is solid. With this alloy the inner core starts to grow 381 K colder than with the iron curve. The outer core keeps the bulk composition as the inner core grows, so the module refuses a state whose inner core holds more than a tenth of the core mass while S, C or O is present. [The validation](../Validation/core.md#20-the-alloy-melting-curve-in-the-core-budget) shows what this means for the growth of the inner core.
 
 ## 6. Adding a binary
 
