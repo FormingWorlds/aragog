@@ -980,6 +980,8 @@ def test_each_eutectic_joins_its_330_gpa_end_value_without_a_slope_step(validati
         ([[0.0, 5.000001], [1.0, 1.0], [2.0, 0.0]], 'read slope just above 4 times the secant'),
         ([[0.0, 1.0], [1.0, np.nan], [2.0, 0.5]], 'a missing value'),
         ([[0.0, 1.0], [1.0, 0.9], [1.0, 0.5]], 'a repeated pressure'),
+        ([[0.0, 3.0], [2.0, 2.0], [1.0, 2.5]], 'a falling pressure'),
+        ([[0.0, 3.0], [1.0, 2.0]], 'only 2 rows'),
     ],
 )
 def test_a_join_that_cannot_be_monotone_is_refused(rows, why):
