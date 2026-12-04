@@ -180,3 +180,28 @@ def test_the_phase_smoothing_does_not_act_on_the_mixing_flux():
         np.testing.assert_allclose(_jax_rhs(s, y), f_np, rtol=1e-10)
     assert np.any(jmix[0] != 0.0) and np.any(jgrav[0] != jgrav[1])
     np.testing.assert_array_equal(jmix[0], jmix[1])
+
+
+@pytest.mark.physics_invariant
+def test_the_jax_mixing_flux_is_zero_at_both_ends_and_off_when_mixing_is_off():
+    """On a JAX mush profile the mixing flux is zero at the CMB and the surface face and nonzero
+    inside; with mixing off the heat flux is the mixing-on flux less the mixing flux."""
+    jnp = pytest.importorskip('jax.numpy')
+    eqx = pytest.importorskip('equinox')
+    from aragog.jax.phase import compute_fluxes
+    from tests.test_entropy_bc5_jax_parity_smoke import _jax_rhs_and_args
+
+    s = _bc5_solver('quasi_steady', t_surf=1445.0)
+    s.parameters.energy.mixing, s.parameters.energy.eddy_diffusivity_chemical = True, -KAPPA_C
+    s.initialize()
+    eos, params, mesh = _jax_rhs_and_args(s)[1][:3]
+    y = jnp.asarray(_profile(s, np.linspace(0.2, 0.8, s._n_stag)))
+    out = [
+        compute_fluxes(y, 0.0, eos, eqx.tree_at(lambda p: p.mixing, params, m), mesh, 0.0 * y)
+        for m in (True, False)
+    ]
+    jmix = np.asarray(out[0].jmix_heat)
+    assert jmix[0] == 0.0 and jmix[-1] == 0.0
+    assert np.all(jmix[1:-1] < 0.0), jmix
+    hf_on, hf_off = (np.asarray(o.heat_flux) for o in out)
+    np.testing.assert_allclose(hf_on - hf_off, jmix, rtol=0.0, atol=1e-13 * np.abs(hf_on).max())
