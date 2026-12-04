@@ -211,8 +211,8 @@ def _spider_get_smoothing(
 ) -> npt.NDArray:
     """Verbatim port of SPIDER's ``get_smoothing`` (``util.c:245-270``).
 
-    Two-branch tanh smoother used for the phase-boundary smoothing
-    factor in SPIDER's mixing-flux computation. For ``gphi > 0.5``
+    Two-branch tanh smoother of the phase-boundary smoothing factor of the gravitational
+    separation flux (SPIDER applies it to its mixing flux too). For ``gphi > 0.5``
     the curve ramps down toward zero near ``gphi = 1``; for
     ``gphi <= 0.5`` it ramps up toward one near ``gphi = 0``. The
     branches join continuously at ``gphi = 0.5`` (with a derivative
@@ -448,7 +448,8 @@ class EntropyState:
         """Populate or refresh the cached phase-boundary data at basic nodes.
 
         Caches S_sol, S_liq, their difference dS_fus, the mesh dP/dr and the
-        phase-boundary mean temperature T_fus = ½(T_sol + T_liq), all at basic nodes. These
+        phase-boundary temperature T_fus = L / dS_fus from the EOS latent heat L, all at basic
+        nodes; L and dS_fus share the 1 J/kg/K floor, so T_fus is ½(T_sol + T_liq). These
         depend only on the mesh pressure profile, which is fixed for the lifetime of the
         solve, so the cache is a cheap no-op after the first call. The mixing flux reads
         dS_fus and T_fus; the adiabatic gradient reads dP/dr.
@@ -460,7 +461,7 @@ class EntropyState:
             return
         P_basic = np.asarray(pressure_obj).ravel()
         eos = self.phase_basic._eos
-        # Phase-boundary entropies and their P-derivatives
+        # Phase-boundary entropies at the basic nodes
         self._S_sol_basic = np.asarray(eos.solidus_entropy(P_basic)).ravel()
         self._S_liq_basic = np.asarray(eos.liquidus_entropy(P_basic)).ravel()
         dS_raw_basic = self._S_liq_basic - self._S_sol_basic
