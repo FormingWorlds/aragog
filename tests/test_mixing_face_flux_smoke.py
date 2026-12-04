@@ -10,25 +10,14 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
+from aragog.utilities import MIX_TAIL_END, MIX_TAIL_START, mixing_melt_fraction
 from tests.conftest import EOS_DIR, entropy_eos_copy, needs_eos
 from tests.test_entropy_bc5_jax_parity_smoke import _bc5_solver, _jax_rhs
 from tests.test_entropy_solver_core_module_smoke import _build
 
 pytestmark = [pytest.mark.smoke, needs_eos, pytest.mark.timeout(300)]
 
-EPS, D1, D2 = 1.0e-3, 0.01, 0.02
 KAPPA_C = 1.0  # fixed chemical eddy diffusivity [m^2/s] (eddy_diffusivity_chemical = -1)
-
-
-def _cell_fraction(g):
-    """Reference cell melt fraction: sqrt clip with bandwidth EPS, blended by the cubic
-    smoothstep to 1 between gphi = 1 + D1 and 1 + D2 and to 0 between -D1 and -D2."""
-    lo = 0.5 * (g + np.sqrt(g * g + EPS * EPS))
-    phi = 0.5 * (lo + 1.0 - np.sqrt((1.0 - lo) ** 2 + EPS * EPS))
-    x = np.clip((g - 1.0 - D1) / (D2 - D1), 0.0, 1.0)
-    y = np.clip((-g - D1) / (D2 - D1), 0.0, 1.0)
-    melt = 1.0 - (1.0 - x * x * (3.0 - 2.0 * x)) * (1.0 - phi)
-    return np.where(x > 0.0, melt, (1.0 - y * y * (3.0 - 2.0 * y)) * phi)
 
 
 def _solver(mixing=True, n_nodes=20):
@@ -113,7 +102,7 @@ def test_the_face_above_a_mush_carries_eq9_with_the_cell_fractions():
         * rho[k]
         * st._T_fus_basic[k]
         * st._dS_phase_basic[k]
-        * (1.0 - _cell_fraction(0.5))
+        * (1.0 - mixing_melt_fraction(0.5))
         / (xi[k] - xi[k - 1])
         * dxidr[k]
     )
@@ -143,8 +132,8 @@ def test_the_jax_mixing_flux_is_zero_in_pure_melt_and_matches_numpy_in_a_mush():
         np.linspace(lo, hi, s._n_stag)
         for lo, hi in ((0.3, 1.5), (-0.035, 0.045), (0.975, 1.055))
     ]
-    assert any(np.any((g > -D2) & (g < -D1)) for g in g_all)
-    assert any(np.any((g > 1.0 + D1) & (g < 1.0 + D2)) for g in g_all)
+    assert any(np.any((g > -MIX_TAIL_END) & (g < -MIX_TAIL_START)) for g in g_all)
+    assert any(np.any((g > 1.0 + MIX_TAIL_START) & (g < 1.0 + MIX_TAIL_END)) for g in g_all)
     for g in g_all:
         y = _profile(s, g)
         f_np = np.asarray(s.dSdt(0.0, y)).ravel()
