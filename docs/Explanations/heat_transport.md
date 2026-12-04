@@ -178,7 +178,7 @@ $$
 F_\mathrm{mix} = -\kappa_c\,\rho\,T_\mathrm{fus}\,\Delta S_\mathrm{fus}\,\frac{\partial \phi}{\partial r},
 $$
 
-with $\kappa_c$ the chemical eddy diffusivity, $\rho$ the density, $\Delta S_\mathrm{fus}$ the entropy difference between liquidus and solidus, $T_\mathrm{fus} = L/\Delta S_\mathrm{fus}$ the fusion temperature (so $T_\mathrm{fus}\,\Delta S_\mathrm{fus}$ is the latent heat $L$ of the EOS) and $\partial\phi/\partial r$ at a face from the melt fractions of the 2 cells next to it. The other symbols, the cell melt fraction and the reason for the cell form are in [Chemical mixing of melt fraction](two_phase_flow.md#chemical-mixing-of-melt-fraction).
+with $\partial\phi/\partial r$ at a face from the melt fractions of the 2 cells next to it. Here $\kappa_c$ is the chemical eddy diffusivity (m$^2$ s$^{-1}$) and $\rho$ the density (kg m$^{-3}$). $\Delta S_\mathrm{fus}$ is the entropy of fusion (J kg$^{-1}$ K$^{-1}$). $T_\mathrm{fus}$ is the fusion temperature (K), the mean of the solidus and liquidus temperatures, so $T_\mathrm{fus}\,\Delta S_\mathrm{fus}$ is the latent heat $L$ of the EOS. The other symbols, the cell melt fraction and the reason for the cell form are in [Chemical mixing of melt fraction](two_phase_flow.md#chemical-mixing-of-melt-fraction).
 
 **Where this is checked.** [Mixing flux](../Validation/mixing_flux.md); worked example in the [tutorial](../Tutorials/mixing_flux.md).
 
