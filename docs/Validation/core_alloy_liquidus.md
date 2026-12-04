@@ -234,7 +234,7 @@ Depression of the alloy under each rule:
 
 ??? info "Test details"
     - Reference: the sign of the slope (physical); for 4.9 to 7 wt% S, pinned values of the code's own output on the read curve of Mori et al. (2017[^cite-mori2017], Fig. 5). The tests carry the marker `physics_invariant`, not `reference_pinned`.
-    - Tolerance: slope above 0; step below 0.1 K/GPa; crossing pressures to 0.02 GPa; blend dip below 1.2 K/GPa; pinned least slope to 0.01 K/GPa and the negative range within 0.2 GPa.
+    - Tolerance: slope above 0; step below 0.1 K/GPa; crossing pressures to 0.02 GPa and the slope step at a crossing to 0.1 K/GPa; blend dip below 1.2 K/GPa; pinned least slope to 0.001 K/GPa; the ends of the negative range to 0.2 GPa for 4.9 to 7 wt% S and for 4 wt% S with 1 wt% C, and to 0.02 GPa for 3.24 to 3.47 wt% C.
     - Test id: `::test_the_liquidus_rises_with_pressure`, `::test_the_end_of_the_data_adds_no_slope_step`, `::test_alloys_near_the_end_eutectic_cross_it_above_the_data`, `::test_the_fe_c_liquidus_falls_near_the_end_of_its_data_for_3_24_to_3_47_wt_percent`, `::test_the_carbon_unit_switch_adds_no_slope_dip`, `::test_near_the_eutectic_the_liquidus_falls_where_the_read_curve_falls`, `::test_the_liquidus_slope_against_pressure` (unit tier)
     - Command: `pytest -o "addopts=" tests/test_core_alloy_liquidus.py -k "slope or rises or falls or cross"`; the plot: `pytest -o "addopts=" tests/test_core_alloy_liquidus.py -k slope_against_pressure --validation-plots`
 
