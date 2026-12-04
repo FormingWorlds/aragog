@@ -57,7 +57,7 @@ Each case below says why the check exists, what it tests, how we know the right 
 
 **How to read the plot.** Both axes are logarithmic. The x axis is the number of nodes; the y axis is the largest error of $J_\mathrm{mix}$, divided by the largest exact flux. Circles are the code, squares the gradient shifted by one cell (shifted gradient), triangles the bracket form. The thin lines show slopes of 2 and 1. A pass is circles on the slope-2 line.
 
-**Known limit.** Beyond the plotted 160 nodes, the error falls 4.02 times from 160 to 320 nodes, as second order predicts (4.03). From 320 to 640 nodes it falls only 3.09 times, against 4.01 predicted ($1.05 \times 10^{-6}$ at 640). So a second error shows only on the finest mesh; its cause is not checked, and no test runs these meshes.
+**Known limit.** Beyond the plotted 160 nodes, the error falls 4.02 times from 160 to 320 nodes, as second order predicts (4.03). From 320 to 640 nodes it falls only 3.09 times, against 4.01 predicted, which is outside the 3.8 to 4.5 band of the test. The relative error at 640 nodes is $1.05 \times 10^{-6}$. So a second error shows only on the finest mesh; its cause is not checked, and no test runs these meshes.
 
 ??? info "Test details"
     - Reference: the exact flux $-\kappa_c\,\rho\,T_\mathrm{fus}\,\Delta S_\mathrm{fus}\,\phi'(g)\,\mathrm{d}g/\mathrm{d}r$ of the prescribed profile.
@@ -123,19 +123,20 @@ Each case below says why the check exists, what it tests, how we know the right 
 
 The cases above do not check how fast the solver runs.
 In some EOS tables the liquidus entropy falls as the pressure grows.
-Under such a liquidus the solve slows down when the cells of a molten column come near the liquidus.
 The PALEOS MgSiO$_3$ tables, the [default tables](../Explanations/spider_comparison.md#default-thermodynamic-tables) of Aragog, have such a liquidus above 164.8 GPa.
+In one run with these tables the solve slowed down when the cells of a molten column came near the liquidus; whether the fall of the liquidus causes this is open.
 
-The numbers come from one PROTEUS run of a planet of 3 Earth masses from a molten start (core-mantle boundary at 296 GPa, 80 nodes):
+The numbers come from one PROTEUS run of a planet of 3 Earth masses from a molten start (core-mantle boundary at 296 GPa, 80 nodes).
+PROTEUS calls Aragog once per coupling step, and each call integrates the mantle over that step.
 
-- With the PALEOS liquidus, the Aragog call from 3134 to 3269 yr takes 3 432 429 internal steps of CVODE, the time integrator.
+- With the cell melt fractions of this page and the PALEOS liquidus, the call from 3134 to 3269 yr takes 3 432 429 internal steps of CVODE, the time integrator.
 - With a liquidus that does not fall, the call at the same time takes 44 steps. This liquidus is constant at 9923.5 J kg$^{-1}$ K$^{-1}$ above 124.7 GPa, and it also differs from the PALEOS liquidus at lower pressures (by $-30$ to $+125$ J kg$^{-1}$ K$^{-1}$), so the comparison does not isolate the fall.
-- With the bracket form and the PALEOS liquidus, CVODE reaches its step limit at 2497 yr. Aragog then repeats the call with more steps and a looser tolerance, and the first repeat reaches the limit too. So the bracket form does not avoid the slow-down.
+- With the bracket form and the PALEOS liquidus, CVODE reaches its step limit earlier, at 2497 yr. The [retry ladder](../Explanations/proteus_coupling.md#3-retry-ladder) of PROTEUS then repeats the call with more steps and a looser tolerance; the first repeat reaches the limit too, and the second had not ended when the run was stopped. So the bracket form also stalls in this run, at a time when the state differs from that of the other 2 calls.
 
 No test checks these numbers; the cause is open ([aragog#133](https://github.com/FormingWorlds/aragog/issues/133)).
 
 ??? info "Run details"
-    - Config: `planet.mass_tot` = 3, `interior_struct.zalmoxis.mantle_eos` = `"PALEOS-2phase:MgSiO3"`, `interior_energetics.num_levels` = 80, `interior_energetics.rtol` = $10^{-8}$, `interior_energetics.atol` = $10^{-10}$, `eddy_diffusivity_thermal` = 1, `eddy_diffusivity_chemical` = 1.
-    - Steps: the sum of `nst` over the CVODE solves of the call in the PROTEUS log. A step limit is the CVODE error `CV_TOO_MUCH_WORK`; the repeat uses `max_steps` 200 000 and `rtol` $2 \times 10^{-8}$.
+    - Config: `planet.mass_tot` = 3, `interior_struct.zalmoxis.mantle_eos` = `"PALEOS-2phase:MgSiO3"`, `interior_energetics.num_levels` = 80, `interior_energetics.rtol` = $10^{-8}$, `interior_energetics.aragog.atol_temperature_equivalent` = $10^{-8}$, `interior_energetics.eddy_diffusivity_thermal` = 1, `interior_energetics.eddy_diffusivity_chemical` = 1.
+    - Steps: the sum of `nst` over the CVODE solves of the call in the PROTEUS log. A step limit is the CVODE error `CV_TOO_MUCH_WORK`; the first repeat of the PROTEUS ladder uses `max_steps` 200 000 and `rtol` $2 \times 10^{-8}$.
 
 [^cite-bower2018]: D. J. Bower, P. Sanan, A. S. Wolf, *[Numerical solution of a non-linear conservation law applicable to the interior dynamics of partially molten planets](https://doi.org/10.1016/j.pepi.2017.11.004)*, Physics of the Earth and Planetary Interiors, 274, 49-62, 2018. [SciX](https://scixplorer.org/abs/2018PEPI..274...49B/abstract).
