@@ -306,7 +306,7 @@ class _EnergyParameters:
     # off, Jgrav drains the CMB cell at first crystallisation (regression tests only).
     bottom_up_grav_sep: bool = True
     # Jgrav smoothing: 'tanh' (default), the SPIDER tanh of width matprop_smooth_width (0.01
-    # unset); 'cubic_hermite', the 16 phi^2 (1 - phi)^2 weight that damps Jgrav in the mush.
+    # unset); 'cubic_hermite', the 16 gphi^2 (1 - gphi)^2 weight that damps Jgrav in the mush.
     phase_smoothing: str = 'tanh'
     # ODE solver method: 'cvode' (SUNDIALS CVODE via scikits.odes,
     # default; same solver SPIDER uses, recommended for production

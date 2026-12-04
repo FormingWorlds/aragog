@@ -214,7 +214,7 @@ def mixing_melt_fraction(gphi: FloatOrArray, xp: Any = np) -> Any:
 
     The lever-rule coordinate is clipped to [0, 1] with the sqrt smooth clip of bandwidth
     ``MIX_CLIP_EPS``, which keeps a small tail beyond each phase boundary (``smooth_clip``
-    gives its size). At a distance from ``MIX_TAIL_START`` to ``MIX_TAIL_END`` beyond a
+    gives its size). Between the distances ``MIX_TAIL_START`` and ``MIX_TAIL_END`` beyond a
     boundary the cubic smoothstep blends the tail to exactly 1 above the liquidus and to exactly
     0 below the solidus, with a continuous value and slope, so 2 pure-melt or 2 pure-solid cells
     have no mixing flux between them. Between the 2 joins the result is the smooth clip unchanged.

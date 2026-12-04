@@ -240,8 +240,9 @@ def test_the_jax_jacobian_through_both_joins_matches_a_finite_difference_of_nump
         fds.append(fd)
     mix, mix_fd = jac[0] - jac[1], fds[0] - fds[1]
     scale = np.abs(mix_fd).max(axis=0)
-    cols = np.flatnonzero(scale > 1e-3 * scale.max())
-    assert {1, 6} <= set(cols), cols
+    cols = np.flatnonzero(scale > 1e-4 * scale.max())
+    joins = np.flatnonzero((np.abs(g + 0.015) < 0.005) | (np.abs(g - 1.015) < 0.005))
+    assert joins.size == 2 and set(joins) <= set(cols), (joins, cols)
     for c in cols:
         np.testing.assert_allclose(mix[:, c], mix_fd[:, c], rtol=0, atol=1e-5 * scale[c])
 
