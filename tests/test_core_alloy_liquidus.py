@@ -480,17 +480,24 @@ def test_beyond_the_fade_the_eutectic_temperature_is_homologous_and_flagged():
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('w_c', [0.005, 0.01, 0.02, 0.03])
 def test_the_carbon_unit_switch_adds_no_slope_dip(w_c, monkeypatch):
-    """Across the 230 to 280 GPa blend of the Fe3C and Fe7C3 units the liquidus slope falls under
-    1.2 K/GPa below its lower edge value (1.10 K/GPa at most, near 1.8 wt% C; at 2 wt% C 1.08,
-    1.07 on this grid; the 281 GPa edge lies on the Fe-C composition join; edge slopes 2.0 to
-    9.3 K/GPa), so the blend sets no false snow margin; a 10 GPa blend dips over 3 K/GPa."""
+    """Across the 230 to 280 GPa blend of the Fe3C and Fe7C3 units the liquidus slope stays
+    positive (1.67 K/GPa at least, at 3 wt% C). With the Fe-C join above 270 GPa held at the
+    straight line, so that the dip is the blend's own, it falls under 1.0 K/GPa below its lower
+    edge value (0.79 K/GPa at most, near 1.8 wt% C), so the blend sets no false snow margin; a
+    22 GPa blend dips 1.03 K/GPa at 2 wt% C and a 10 GPa blend over 3 K/GPa."""
 
     def dip(liq):
         g = np.asarray(liq.gradient(np.linspace(230e9, 280e9, 101))) * 1e9
         edges = np.asarray(liq.gradient(np.array([229e9, 281e9]))) * 1e9
         return edges.min() - g.min()
 
-    assert dip(AlloyLiquidus({'C': w_c})) < 1.2
+    assert (
+        np.asarray(AlloyLiquidus({'C': w_c}).gradient(np.linspace(230e9, 280e9, 101))).min()
+        > 0.0
+    )
+    x, y, d = alloy._data()['joins']['C']
+    monkeypatch.setitem(alloy._data()['joins'], 'C', (x, y, np.array([d[1], d[1]])))
+    assert dip(AlloyLiquidus({'C': w_c})) < 1.0
     monkeypatch.setattr(alloy, 'C_UNIT_BLEND_HALF_WIDTH_PA', 5.0e9)
     if w_c in (0.01, 0.02):
         assert dip(AlloyLiquidus({'C': w_c})) > 3.0
