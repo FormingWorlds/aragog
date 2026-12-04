@@ -914,16 +914,27 @@ JOIN_ALLOYS = {
 
 @pytest.mark.physics_invariant
 @pytest.mark.reference_pinned
-def test_each_eutectic_joins_its_330_gpa_end_value_without_a_slope_step(validation_plot):
+def test_each_eutectic_joins_its_330_gpa_end_value_without_a_slope_step(
+    validation_plot, monkeypatch
+):
     """The Fe-S and Fe-C eutectic compositions follow the read curves of Mori et al. (2017, Fig.
     5) to 275 GPa and Mashino et al. (2019, Fig. 3) to 270 GPa, then join the 330 GPa rows (5 wt%
     S, Hirose et al. 2021, p. 649; 3.35 wt% C, Mashino et al. 2019, Fig. 8) by a cubic with the
     slope of the read curve at its start and of the straight segment at 330 GPa. Both ends are the
-    table, the composition falls strictly between them, and the liquidus slope steps by under 0.2
-    K/GPa at the start; the straight segment steps it by 1.0 to 3.4 K/GPa (S) and 0.4 to 1.0 K/GPa
-    (C) there."""
+    table, the composition falls strictly between them, and the liquidus slope steps at the start
+    by under 0.01 K/GPa (0.05 with O, whose table has nodes at 270 and 275 GPa); the straight
+    segment steps it there by 1.0 to 3.4 K/GPa (S), 0.4 to 1.0 K/GPa (C) and 0.18 K/GPa or more
+    (the alloy with O)."""
     mixed = {'S': 0.02, 'C': 0.005, 'O': 0.03}
-    steps = []
+
+    def steps():
+        out = []
+        for el, (_, _, x0) in JOINS.items():
+            for comp in JOIN_ALLOYS[el] + [mixed]:
+                g = AlloyLiquidus(comp).gradient(np.array([x0 - 1e-3, x0, x0 + 1e-3]) * 1e9)
+                out.append((np.ptp(np.asarray(g)) * 1e9, 0.05 if 'O' in comp else 0.01))
+        return out
+
     for el, (table, _, node) in JOINS.items():
         tab = alloy._table(table)
         x0, x1 = tab[-2, 0], tab[-1, 0]
@@ -940,10 +951,11 @@ def test_each_eutectic_joins_its_330_gpa_end_value_without_a_slope_step(validati
         for p_gpa, slope in ((x0, read_slope), (x1, secant)):
             for dp in (-1e-3, 0.0, 1e-3):
                 assert float(w_slope(p_gpa + dp)) == pytest.approx(slope, rel=1e-3), (el, dp)
-        for comp in JOIN_ALLOYS[el] + [mixed]:
-            g = AlloyLiquidus(comp).gradient(np.array([x0 - 1e-3, x0, x0 + 1e-3]) * 1e9)
-            steps.append(np.ptp(np.asarray(g)) * 1e9)
-    assert max(steps) < 0.2
+    assert all(step < bound for step, bound in steps())
+    with monkeypatch.context() as m:
+        for el, (x, y, d) in alloy._data()['joins'].items():
+            m.setitem(alloy._data()['joins'], el, (x, y, np.array([d[1], d[1]])))
+        assert all(step > bound for step, bound in steps())
 
     def figure(el):
         import matplotlib.pyplot as plt

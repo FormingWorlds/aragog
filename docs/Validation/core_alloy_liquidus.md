@@ -431,7 +431,7 @@ The 1512 $\pm$ 19 K of the 21.9 GPa liquid lie 55.62 K below the liquidus at 13 
 
 - the cubic equals the table at both ends and falls strictly between them;
 - its slope is the slope of the read curve at the start, and the slope of the straight line from the last read node to the anchor at 330 GPa, from both sides and at the node itself;
-- the slope of the liquidus steps by less than 0.2 K/GPa at the start, for 1, 2 and 4.8 wt% S, for 1, 2 and 3 wt% C and for the mixture of 2 wt% S, 0.5 wt% C and 3 wt% O;
+- the slope of the liquidus steps by less than 0.01 K/GPa at the start, for 1, 2 and 4.8 wt% S and for 1, 2 and 3 wt% C, and by less than 0.05 K/GPa for the mixture of 2 wt% S, 0.5 wt% C and 3 wt% O, whose O table has nodes at 270 and 275 GPa; with the straight line in place of the cubic every one of these steps lies above its bound;
 - at the first use of the tables, a composition table is refused, with the element named in the error, when its last rows:
     - are not 3 rows with rising pressures and finite slopes: fewer than 3 rows, a repeated or falling pressure, or a missing value (error "not 3 rising pressures with finite values");
     - give a cubic that is not monotone: a read slope against the sign of the straight line to the anchor, or more than 4 times its slope (error "not monotone").
@@ -454,7 +454,7 @@ The cubic has a cost for C. Near 310 GPa it falls up to 15 % faster than the str
 
 ??? info "Test details"
     - Reference: Mori et al. (2017[^cite-mori2017]), Fig. 5; Mashino et al. (2019[^cite-mashino2019]), Figs. 3 and 8; Hirose et al. (2021[^cite-hirose2021]), p. 649; Fritsch & Carlson (1980[^cite-fritsch1980]), Lemmas 1 and 2.
-    - Tolerance: end values relative $10^{-12}$; slopes of the composition relative $10^{-3}$; slope step of the liquidus below 0.2 K/GPa.
+    - Tolerance: end values relative $10^{-12}$; slopes of the composition relative $10^{-3}$; slope step of the liquidus below 0.01 K/GPa (0.05 K/GPa with O), and above that bound with the straight line.
     - Test id: `::test_each_eutectic_joins_its_330_gpa_end_value_without_a_slope_step`; the load check `::test_a_join_that_cannot_be_monotone_is_refused`, `::test_a_shipped_table_with_a_bad_join_fails_at_load`, `::test_an_accepted_join_is_monotone_and_a_refused_one_is_not` and `::test_inside_a_join_the_eutectic_and_the_liquidus_stay_bounded` (unit tier)
     - Command: `pytest -o "addopts=" tests/test_core_alloy_liquidus.py -k "join"`; the plots: `pytest -o "addopts=" tests/test_core_alloy_liquidus.py -k joins_its_330 --validation-plots`
 
