@@ -456,6 +456,8 @@ The test also replaces the cubic by the straight line. Then every one of these s
 
 **How we know the right answer.** The read curves are reads A and B of Mori et al. (2017[^cite-mori2017], Fig. 5) and Mashino et al. (2019[^cite-mashino2019], Fig. 3). The anchors are 5 wt% S (Hirose et al. 2021[^cite-hirose2021], p. 649, who cite Mori et al. (2017)[^cite-mori2017]) and 3.35 wt% C (Mashino et al. 2019[^cite-mashino2019], Fig. 8, an extrapolation of their data). A cubic with these end slopes falls monotonically if and only if the read slope lies between 0 and 4 times the slope of the straight line (Fritsch & Carlson 1980[^cite-fritsch1980], Lemmas 1 and 2, p. 240). The ratio is 2.15 for S and 0.56 for C.
 
+Mashino et al. (2019[^cite-mashino2019], p. 140) give about 3 wt% C for the eutectic at 330 GPa in their text. With that value the eutectic composition falls 4 times faster from 270 to 330 GPa than at the end of their curve. The liquidus of 2 to 3 wt% C then falls with pressure there (down to $-4.6$ K/GPa for 3 wt% C). The end of their 330 GPa liquidus curve in Fig. 8, 3.35 wt%, keeps the slope positive and is used.
+
 **Why it matters.** A step in the slope of the liquidus moves the depth where the adiabat first meets it, so it can shift the place where a core starts to freeze.
 
 ![Fe-S eutectic composition and liquidus slope against pressure near the join from 275 to 330 GPa](../assets/validation/core_alloy_liquidus_eutectic_join_s.svg#only-light){ width="90%" }

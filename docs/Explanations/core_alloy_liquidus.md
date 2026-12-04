@@ -163,9 +163,7 @@ Between the last read node (275 GPa for S, 270 GPa for C) and the anchor the com
 The code treats the pressures from the last read node to 330 GPa as inside the tables. There the eutectic comes from the table, and `AlloyLiquidus.status` does not flag them as `extrapolated`. No experiment covers these pressures, though ([limits](#limits)).
 
 ??? note "Details"
-    The cubic falls monotonically from one node to the other. With the slope of the straight line at its end, the conditions of Fritsch & Carlson (1980[^cite-fritsch1980], Lemmas 1 and 2, p. 240) hold when the read slope lies between 0 and 4 times the slope of the straight line. The ratio of the read slope to the slope of the straight line is 2.15 for S and 0.56 for C. Aragog refuses a table outside this range when it loads the table (in `_end_join`). The S cubic lies up to 0.089 wt% below the straight line, at 293 GPa; the C cubic lies up to 0.015 wt% above it, at 290 GPa.
-
-    Mashino et al. (2019[^cite-mashino2019], p. 140) give about 3 wt% C for the eutectic at 330 GPa in their text. With that value the eutectic composition falls 4 times faster from 270 to 330 GPa than at the end of their curve. The liquidus of 2 to 3 wt% C then falls with pressure there (down to $-4.6$ K/GPa for 3 wt% C). The end of their 330 GPa liquidus curve in Fig. 8, 3.35 wt%, keeps the slope positive and is used.
+    The cubic falls monotonically when the read slope lies between 0 and 4 times the slope of the straight line (Fritsch & Carlson 1980[^cite-fritsch1980], Lemmas 1 and 2, p. 240); Aragog refuses a table outside this range when it loads the table (in `_end_join`). The S cubic lies up to 0.089 wt% below the straight line, at 293 GPa; the C cubic lies up to 0.015 wt% above it, at 290 GPa. Why the C anchor is 3.35 wt% is in [the join to the 330 GPa anchors](../Validation/core_alloy_liquidus.md#the-join-to-the-330-gpa-anchors).
 
 **Where this is checked.** [The join to the 330 GPa anchors](../Validation/core_alloy_liquidus.md#the-join-to-the-330-gpa-anchors) and [eutectic temperatures](../Validation/core_alloy_liquidus.md#eutectic-temperatures).
 
