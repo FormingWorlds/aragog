@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import math
 import re
+from fractions import Fraction
 from pathlib import Path
 
 import jax
@@ -1025,14 +1026,17 @@ def test_a_shipped_table_with_a_bad_join_fails_at_load(monkeypatch):
     assert alloy._data()['range']['C'] == (0.0, 330.0)
 
 
-def _hermite_slope_signs(x, y, d):
-    """Signs of dw/dP times the secant sign at both ends and at the extremum of the slope."""
-    s = (y[1] - y[0]) / (x[1] - x[0])
-    t = [0.0, 1.0]
-    a, b = 3.0 * (d[0] + d[1] - 2.0 * s), 2.0 * (-2.0 * d[0] - d[1] + 3.0 * s)
-    if a != 0.0 and 0.0 < -b / (2.0 * a) < 1.0:
-        t.append(-b / (2.0 * a))
-    return [((a * u * u + b * u) + d[0]) * np.sign(s) for u in t]
+def _least_slope(x, y, d):
+    """Least of dw/dP along the secant over the cubic, in exact rational arithmetic, divided by
+    the largest of |d0|, |d1| and |secant|; below zero the cubic turns back."""
+    x0, x1, y0, y1, d0, d1 = (Fraction(v) for v in (*x, *y, *d))
+    s = (y1 - y0) / (x1 - x0)
+    if s == 0:
+        return Fraction(0) if d0 == d1 == 0 else Fraction(-1)
+    a, b = 3 * (d0 + d1 - 2 * s), 2 * (3 * s - 2 * d0 - d1)
+    t = [Fraction(0), Fraction(1)] + ([-b / (2 * a)] if a and 0 < -b / (2 * a) < 1 else [])
+    least = min(((a * u + b) * u + d0) * (1 if s > 0 else -1) for u in t)
+    return least / max(abs(d0), abs(d1), abs(s))
 
 
 @settings(max_examples=300, deadline=None)
@@ -1046,20 +1050,26 @@ def _hermite_slope_signs(x, y, d):
 @example(w=[1.0, 0.0, 5e-324], gaps=[1.0, 2.0])
 @example(w=[4.000000000000001, 0.0, -1.0], gaps=[1.0, 1.0])
 @example(w=[4.000000000000002, 0.0, -1.0], gaps=[1.0, 1.0])
+@example(w=[4.00000001, 0.0, -1.0], gaps=[1.0, 1.0])
 def test_an_accepted_join_is_monotone_and_a_refused_one_is_not(w, gaps):
-    """Over random last rows, the load check agrees with the slope of the cubic itself: an accepted
-    join never runs against its secant, and a refused one does at an end or at its extremum."""
+    """Over random last rows, the load check agrees with the exact slope of the cubic: an accepted
+    join never runs against its secant, and a refused one does at an end or at its extremum,
+    or lies within round-off of that boundary when the floating-point slopes are not exact."""
     x = np.cumsum([0.0, *gaps])
     rows = np.c_[x, w]
+    exact = [
+        (Fraction(w[i + 1]) - Fraction(w[i])) / (Fraction(x[i + 1]) - Fraction(x[i]))
+        for i in (0, 1)
+    ]
     try:
         xs, ys, d = alloy._end_join(rows)
     except ValueError:
-        d = [(w[1] - w[0]) / gaps[0], (w[2] - w[1]) / gaps[1]]
-        signs = _hermite_slope_signs(rows[1:, 0], rows[1:, 1], d)
-        assert min(signs) < 0.0 or (d[1] == 0.0 and d[0] != 0.0)
+        least = _least_slope(x[1:], w[1:], exact)
+        rounded = any(Fraction(float(v)) != e for v, e in zip(np.diff(w) / np.diff(x), exact))
+        assert least < 0 or (rounded and least < 1e-12)
     else:
-        signs = _hermite_slope_signs(xs, ys, d)
-        assert min(signs) >= -1e-12 * max(1.0, abs(d).max())
+        np.testing.assert_array_equal((xs, ys), (x[1:], w[1:]))
+        assert _least_slope(xs, ys, d) >= -1e-12
         v = np.asarray(alloy._hermite(np.linspace(xs[0], xs[1], 201), xs, ys, d))
         assert np.all(np.diff(v) * np.sign(ys[1] - ys[0]) >= -1e-12 * max(1.0, abs(v).max()))
 
