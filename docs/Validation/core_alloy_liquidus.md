@@ -432,7 +432,9 @@ The 1512 $\pm$ 19 K of the 21.9 GPa liquid lie 55.62 K below the liquidus at 13 
 - the cubic equals the table at both ends and falls strictly between them;
 - its slope is the slope of the read curve at the start, and the slope of the straight line from the last read node to the anchor at 330 GPa, from both sides and at the node itself;
 - the slope of the liquidus steps by less than 0.2 K/GPa at the start, for 1, 2 and 4.8 wt% S, for 1, 2 and 3 wt% C and for the mixture of 2 wt% S, 0.5 wt% C and 3 wt% O;
-- a table whose last rows give a cubic that does not fall monotonically, or a slope that is not finite, is refused at the first use of the tables.
+- at the first use of the tables, a composition table is refused, with the element named in the error, when its last rows:
+    - are not 3 rows with rising pressures and finite slopes: fewer than 3 rows, a repeated or falling pressure, or a missing value (error "not 3 rising pressures with finite values");
+    - give a cubic that is not monotone: a read slope against the sign of the straight line to the anchor, or more than 4 times its slope (error "not monotone").
 
 **How we know the right answer.** The read curves are reads A and B of Mori et al. (2017[^cite-mori2017], Fig. 5) and Mashino et al. (2019[^cite-mashino2019], Fig. 3). The anchors are 5 wt% S (Hirose et al. 2021[^cite-hirose2021], p. 649, who cite Mori et al. 2017) and 3.35 wt% C (Mashino et al. 2019[^cite-mashino2019], Fig. 8, an extrapolation of their data). A cubic with these end slopes falls monotonically if and only if the read slope lies between 0 and 4 times the slope of the straight line (Fritsch & Carlson 1980[^cite-fritsch1980], Lemmas 1 and 2, p. 240). The tables give 2.15 for S and 0.56 for C.
 
