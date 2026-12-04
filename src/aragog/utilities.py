@@ -180,7 +180,7 @@ def combine_properties(weight: Any, property1: Any, property2: Any) -> Any:
     return out
 
 
-MIX_CLIP_EPS = 1.0e-3  # smooth-clip bandwidth of gphi, also the cubic_hermite Jgrav clip [-]
+MIX_CLIP_EPS = 1.0e-3  # smooth-clip width of gphi; also the numpy cubic_hermite Jgrav clip [-]
 MIX_TAIL_START = 0.01  # distance beyond a phase boundary where a clip tail cut starts [-]
 MIX_TAIL_END = 0.02  # distance from which the mixing melt fraction is exactly 1 or 0 [-]
 

@@ -55,8 +55,9 @@ def test_the_front_face_flux_has_no_step_while_the_cell_above_melts_out(validati
     """While the cell above a mush cools from gphi 2 into the mush (gphi 0.8), the mixing flux at
     the face below it is J = -U (phi_k - phi_d) with U = kappa_c rho L (dxi/dr) / dxi. Since
     |phi'| <= 1, each step obeys |dJ| <= U dg + |J| |d rho| / rho; while that cell is melt
-    (gphi >= 1.02) phi_k is exactly 1 and only rho moves J. The bracket form switches the same
-    face from 0 to about -9e5 W/m^2 while the cell is still melt, with steps above that bound."""
+    (gphi >= 1.02) phi_k is exactly 1 and only rho moves J. The tanh weight of the bracket form
+    turns the same face from 0 to about -9e5 W/m^2 while the cell is still melt, with steps
+    above that bound."""
     g_cell = np.linspace(2.0, 0.8, 601)
     new, old, rho, unit = _front_sweep(g_cell)
     melt = g_cell[1:] >= 1.02

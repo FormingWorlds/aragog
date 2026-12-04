@@ -86,9 +86,10 @@ def _production_sweep(n_steps):
 def test_production_kappa_c_front_has_no_flux_in_pure_melt_and_no_step(validation_plot):
     """With the mixing-length kappa_c on a near-adiabatic column (dS/dr = -1e-6 J/kg/K/m)
     swept through the liquidus, every face between 2 cells at gphi 1.02 or more carries
-    exactly 0, where the bracket form keeps its tanh tail. The largest step of the flux
-    falls 10 times when the sweep step falls 10 times (8 to 12), as for a flux continuous in
-    the entropy; a hard switch at face gphi = 1 keeps its step at every sweep step."""
+    exactly 0, where the bracket form keeps its tanh tail; this check separates the bracket
+    form. The largest step of the flux falls 10 times when the sweep step falls 10 times (8 to
+    12), as for a flux continuous in the entropy, which the bracket form also is; a hard switch
+    at face gphi = 1 keeps its step at every sweep step, and the step ratio separates it."""
     sweeps = {n: _production_sweep(n) for n in (20, 200, 2000)}
     fine = sweeps[2000]
     assert np.all(fine['kappac'][:, 1:-1] > 0.0)
