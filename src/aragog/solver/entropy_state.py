@@ -286,9 +286,8 @@ class EntropyState:
         check_convective_threshold(convective_threshold)
         self._convective_threshold = float(convective_threshold)
         self._bottom_up_grav_sep = bool(bottom_up_grav_sep)
-        # Jgrav smoothing (the mixing flux has none): 'tanh' (default) is SPIDER's get_smoothing
-        # of width matprop_smooth_width (0.01 when unset); 'cubic_hermite' is
-        # 16 gphi^2 (1 - gphi)^2, a fallback that damps Jgrav in the mush (0.32 at gphi = 0.83).
+        # Jgrav smoothing (none on Jmix): 'tanh' (default) is SPIDER's get_smoothing of width
+        # matprop_smooth_width; 'cubic_hermite' is 16 gphi^2 (1 - gphi)^2 (0.32 at gphi = 0.83).
         if phase_smoothing not in ('cubic_hermite', 'tanh'):
             raise ValueError(
                 f"phase_smoothing must be 'cubic_hermite' or 'tanh', got {phase_smoothing!r}"
@@ -971,8 +970,7 @@ class EntropyState:
             jgrav = rho * phi_b * (1.0 - phi_b) * v_rel
 
             # SPIDER JGRAV_BOTTOM_UP (energy.c:523-533): the weight of the unclipped gphi of the cell
-            # below each face stops Jgrav where that cell is pure melt or solid, so the first crystals
-            # cannot drain the CMB cell off the EOS table in one coupling step.
+            # below each face stops Jgrav where that cell is pure melt or solid (no CMB drain).
             if self._bottom_up_grav_sep:
                 gphi_stag = (self._entropy_staggered - self._S_sol_stag) / self._dS_phase_stag
 

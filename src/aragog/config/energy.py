@@ -94,8 +94,8 @@ class EnergyConfig:
         SPIDER-analogue bottom-up gate for the gravitational
         mass-flux: only allow melt/solid separation across an
         interface when the staggered cell below is non-pure. Default
-        True; with it off, J_grav drains the CMB cell off the EOS table
-        at first crystallisation, so only regression tests turn it off.
+        True; with it off, J_grav drains the CMB cell at first
+        crystallisation, so only regression tests turn it off.
     phase_smoothing : str
         Phase-boundary smoothing of J_grav (the mixing flux has none):
         ``'tanh'`` (SPIDER parity, production default) or

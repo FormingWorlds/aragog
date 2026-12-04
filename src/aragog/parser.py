@@ -302,13 +302,11 @@ class _EnergyParameters:
     # the dS/dr < 0 switch. See EnergyConfig.convective_threshold.
     convective_threshold: float = CONVECTIVE_THRESHOLD_DEFAULT
 
-    # SPIDER bottom-up gate (energy.c:523): Jgrav crosses a face only where the cell below is mush,
-    # through the phase_smoothing weight of its unclipped gphi. With it off, Jgrav drains the CMB
-    # cell at first crystallisation; only regression tests turn it off.
+    # SPIDER bottom-up gate (energy.c:523): Jgrav crosses a face only where the cell below is mush;
+    # off, Jgrav drains the CMB cell at first crystallisation (regression tests only).
     bottom_up_grav_sep: bool = True
-    # Phase-boundary smoothing of Jgrav: 'tanh' (default) is the SPIDER two-branch tanh of width
-    # matprop_smooth_width (0.01 when unset); 'cubic_hermite' is the 16 phi^2 (1 - phi)^2 weight,
-    # a fallback that damps Jgrav in the mush.
+    # Jgrav smoothing: 'tanh' (default), the SPIDER tanh of width matprop_smooth_width (0.01
+    # unset); 'cubic_hermite', the 16 phi^2 (1 - phi)^2 weight that damps Jgrav in the mush.
     phase_smoothing: str = 'tanh'
     # ODE solver method: 'cvode' (SUNDIALS CVODE via scikits.odes,
     # default; same solver SPIDER uses, recommended for production
