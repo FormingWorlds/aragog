@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import importlib.util
 import math
 import re
 from fractions import Fraction
@@ -1110,3 +1111,41 @@ def test_inside_a_join_the_eutectic_and_the_liquidus_stay_bounded(el, z, w):
     assert tab[-1, 1] * (1.0 - 1e-12) <= w_e <= tab[-2, 1] * (1.0 + 1e-12)
     t = float(AlloyLiquidus({el: w}).t_melt(p))
     assert np.isfinite(t) and 0.0 < t <= float(T_FE(p)) * (1.0 + 1e-12)
+
+
+@pytest.mark.physics_invariant
+def test_the_shell_first_script_prints_the_numbers_of_the_limits_page(capsys):
+    """tools/core_alloy_shell_first.py prints each number of the Limits example on the
+    Explanations page (core module defaults, 1 wt% S), and leaves the fade width and the joins
+    as it found them."""
+    root = Path(__file__).parents[1]
+    spec = importlib.util.spec_from_file_location(
+        'shell_first', root / 'tools' / 'core_alloy_shell_first.py'
+    )
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    joins = {el: tuple(np.copy(v) for v in j) for el, j in alloy._data()['joins'].items()}
+    mod.main()
+    out = capsys.readouterr().out
+    page = (root / 'docs' / 'Explanations' / 'core_alloy_liquidus.md').read_text()
+    assert alloy.HOMOLOGOUS_FADE_GPA == 40.0
+    for el, j in alloy._data()['joins'].items():
+        np.testing.assert_array_equal(np.concatenate(j), np.concatenate(joins[el]))
+    for printed, shown in [
+        ('centre pressure 357.6 GPa', '357.6 GPa at the centre'),
+        ('T_c 4319.7 K', '4319.7 K'),
+        ('324.1 GPa, r 1254 km, +4.99 K', 'a radius of 1254 km'),
+        ('up to 13.6 K', '13.6 K above'),
+        ('from 0.00 to 0.85 K, 4.87 to 5.94 K', 'last 3 crossings at 0.85 K'),
+        ('5.0 K below T_c: crossings at [289.1 271.7 265.5]', '289.1, 271.7 and 265.5 GPa'),
+        ('(350.7, 0.86)', 'From 0 to 0.86 K'),
+        ('(268.6, 4.86)', 'appears 4.86 K below'),
+        ('(280.7, 5.95)', 'vanishes 5.95 K below'),
+        ('5.94 K below T_c: crossings at [281.4', 'jumps from 281 to 259 GPa'),
+        ('5.96 K below T_c: crossings at [259.]', 'between 5.94 and 5.96 K'),
+        ('liquidus 7.14 to 7.58 K/GPa, adiabat 7.32 to 7.37', '(7.32 to 7.37 K/GPa)'),
+        ('contact at 324 GPa -4.72 K', 'only 4.7 K below'),
+        ('first contact 312.6 GPa, r 1458 km', '313 GPa (1458 km)'),
+    ]:
+        assert printed in out, printed
+        assert shown in page, shown
