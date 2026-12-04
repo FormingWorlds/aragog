@@ -185,6 +185,29 @@ MIX_TAIL_START = 0.01  # distance beyond a phase boundary where a clip tail cut 
 MIX_TAIL_END = 0.02  # distance from which the mixing melt fraction is exactly 1 or 0 [-]
 
 
+def smooth_clip(x: FloatOrArray, eps: float = MIX_CLIP_EPS, xp: Any = np) -> Any:
+    """Smooth clip of ``x`` to [0, 1]: 2 sqrt smooth-max steps of bandwidth ``eps``.
+
+    Parameters
+    ----------
+    x : float or ndarray
+        Value to clip, in the same units as ``eps``.
+    eps : float, default ``MIX_CLIP_EPS``
+        Bandwidth; the result deviates from the hard clip by at most ``eps / 2``.
+    xp : module, default numpy
+        Array backend (``numpy`` or ``jax.numpy``).
+
+    Returns
+    -------
+    float or ndarray
+        Smoothly clipped value, within about ``eps^2 / (4 d)`` of 0 or 1 at a distance ``d``
+        outside [0, 1].
+    """
+    eps2 = eps * eps
+    lo = 0.5 * (x + xp.sqrt(x * x + eps2))
+    return 0.5 * (lo + 1.0 - xp.sqrt((1.0 - lo) * (1.0 - lo) + eps2))
+
+
 def mixing_melt_fraction(gphi: FloatOrArray, xp: Any = np) -> Any:
     """Cell melt fraction of the mixing flux.
 
@@ -208,9 +231,7 @@ def mixing_melt_fraction(gphi: FloatOrArray, xp: Any = np) -> Any:
         Melt fraction in ``[0, 1]``, non-decreasing in ``gphi`` [-]. NaN for a NaN or infinite
         ``gphi``, and for ``|gphi|`` above about 1e154, where ``gphi**2`` overflows.
     """
-    eps2 = MIX_CLIP_EPS * MIX_CLIP_EPS
-    lo = 0.5 * (gphi + xp.sqrt(gphi * gphi + eps2))
-    phi = 0.5 * (lo + 1.0 - xp.sqrt((1.0 - lo) * (1.0 - lo) + eps2))
+    phi = smooth_clip(gphi, xp=xp)
     width = MIX_TAIL_END - MIX_TAIL_START
     x = xp.clip((gphi - 1.0 - MIX_TAIL_START) / width, 0.0, 1.0)
     y = xp.clip((-gphi - MIX_TAIL_START) / width, 0.0, 1.0)

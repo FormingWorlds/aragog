@@ -26,6 +26,7 @@ from aragog.eos.entropy_phase import EntropyPhaseEvaluator
 from aragog.utilities import (
     FloatOrArray,
     mixing_melt_fraction,
+    smooth_clip,
     tanh_weight,
     zero_anchored_weight,
 )
@@ -182,27 +183,6 @@ def check_cmb_convective_flux(
         f'CMB invariant {part}: J={j:.6e} W/m2, dS/dr[0]={g:.6e}, '
         f'kh_mlt[1]={kh_mlt_1:.6e}, floor[0]={kh_floor_0:.6e}'
     )
-
-
-def _smooth_clip(
-    x: npt.NDArray,
-    lo: float = 0.0,
-    hi: float = 1.0,
-    eps: float = 1.0e-3,
-) -> npt.NDArray:
-    """Smooth approximation of ``np.clip(x, lo, hi)``.
-
-    Built from two ``smooth_max`` operations. Bandwidth eps is in the
-    same units as x; for gphi (dimensionless [0,1]) eps = 1e-3 makes
-    the smoothing imperceptible except within ~0.1 % of the boundaries.
-    """
-    # smooth_max(a, b) = 0.5 * (a + b + sqrt((a-b)^2 + eps^2))
-    # First clip at the lower bound:
-    x_lo = x - lo
-    x_above_lo = 0.5 * (x + lo + np.sqrt(x_lo * x_lo + eps * eps))
-    # Then clip at the upper bound:
-    hi_u = hi - x_above_lo
-    return 0.5 * (x_above_lo + hi - np.sqrt(hi_u * hi_u + eps * eps))
 
 
 def _spider_get_smoothing(
@@ -1006,7 +986,7 @@ class EntropyState:
                     )
                     smth_stag = _spider_get_smoothing(gphi_stag, smooth_width=smw)
                 else:
-                    gphi_clip = _smooth_clip(gphi_stag, 0.0, 1.0, eps=1.0e-3)
+                    gphi_clip = smooth_clip(gphi_stag)
                     smth_stag = 16.0 * gphi_clip**2 * (1.0 - gphi_clip) ** 2
 
                 # Bottom-up: basic node i (interface between staggered
