@@ -155,7 +155,7 @@ Aragog supports two forms:
 | `"tanh"` (default, SPIDER parity) | Two-branch $\mathrm{get\_smoothing}$ with width `matprop_smooth_width = 0.01`; $\mathrm{smth} \approx 1$ in the mushy interior except for tanh skirts of width $\sim 0.01$ in $g\phi$ at $g\phi = 0$ and $g\phi = 1$ |
 | `"cubic_hermite"` | $\mathrm{smth}(g\phi) = 16\,g\phi^2(1-g\phi)^2$ for $g\phi \in [0, 1]$; intermediate-$\phi$ damping, slightly more conservative for residual EOS mismatch |
 
-Without smoothing, the raw $\rho\phi(1-\phi)\,v_\mathrm{rel}$ flux drains the CMB cell off the EOS table edge in a single coupling step at first crystallisation; with smoothing, the flux ramps continuously and the JAX Jacobian remains finite across the transition.
+Without smoothing, the raw $\rho\phi(1-\phi)\,v_\mathrm{rel}$ flux drains the CMB cell off the EOS table edge in a single coupling step at first crystallisation; with smoothing, the flux ramps continuously and the JAX Jacobian remains finite across the transition. `TestJgravSmoothing` in `tests/test_entropy_pytest.py` checks both forms, with the mixing flux on, from a CMB cell 10 J kg$^{-1}$ K$^{-1}$ below its liquidus: after 500 yr the CMB cell stays on the table with either form, and leaves it without smoothing.
 
 ## Why this matters: where one-phase models lose physics
 

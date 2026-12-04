@@ -302,14 +302,9 @@ class _EnergyParameters:
     # the dS/dr < 0 switch. See EnergyConfig.convective_threshold.
     convective_threshold: float = CONVECTIVE_THRESHOLD_DEFAULT
 
-    # SPIDER-analogue bottom-up gate for the gravitational-separation mass
-    # flux. Only allows melt/solid separation across an interface when the
-    # staggered cell immediately below contains non-pure liquid/solid. This
-    # is enforced via a cubic Hermite smoothing of the un-truncated
-    # two-phase fraction at the cell below; see
-    # EntropyState.update() and SPIDER/energy.c:523. Turning this off
-    # reproduces the pre-fix CMB drain at first crystallisation and is
-    # only useful for regression tests.
+    # SPIDER bottom-up gate (energy.c:523): Jgrav crosses a face only where the cell below is mush,
+    # through the phase_smoothing weight of its unclipped gphi. With it off, Jgrav drains the CMB
+    # cell at first crystallisation; only regression tests turn it off.
     bottom_up_grav_sep: bool = True
     # Phase-boundary smoothing of Jgrav: 'tanh' (default) is the SPIDER two-branch tanh of width
     # matprop_smooth_width (0.01 when unset); 'cubic_hermite' is the 16 phi^2 (1 - phi)^2 weight,
