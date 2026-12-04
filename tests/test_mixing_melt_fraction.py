@@ -121,10 +121,13 @@ def test_the_fraction_is_bounded_and_monotone(g, step):
 @pytest.mark.physics_invariant
 def test_the_fraction_is_bounded_and_monotone_on_a_dense_grid_through_both_joins():
     """On 2 200 001 points over [-0.05, 1.05], about 20 000 in each cubic join, the fraction
-    spans exactly [0, 1] and never falls when gphi grows."""
-    phi = mixing_melt_fraction(np.linspace(-0.05, 1.05, 2_200_001))
+    spans exactly [0, 1], never falls when gphi grows and has a slope of at most 1, which the
+    step bound of the front-face validation case needs."""
+    g = np.linspace(-0.05, 1.05, 2_200_001)
+    phi = mixing_melt_fraction(g)
     assert phi.min() == 0.0 and phi.max() == 1.0
     assert np.all(np.diff(phi) >= 0.0)
+    assert np.max(np.diff(phi) / np.diff(g)) <= 1.0
 
 
 @pytest.mark.physics_invariant

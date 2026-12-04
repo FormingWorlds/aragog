@@ -217,15 +217,16 @@ def test_the_phase_smoothing_does_not_act_on_the_mixing_flux():
 @pytest.mark.physics_invariant
 def test_the_jax_jacobian_through_both_joins_matches_a_finite_difference_of_numpy():
     """With cells in both cubic joins, in the mush and in pure melt and solid, jax.jacrev of the
-    right-hand side equals a central difference of the numpy one, with mixing on and off; the
-    mixing flux changes the column of a mush cell by more than 1 %."""
+    right-hand side equals a central difference of the numpy one, with mixing on and off. With
+    kappa_c = 1e5 m^2/s the mixing part (on minus off) of each column that carries it, the 2
+    join cells included, matches its finite difference to 1e-5 of the column."""
     jax = pytest.importorskip('jax')
     from tests.test_entropy_bc5_jax_parity_smoke import _jax_rhs_and_args
 
     g = np.array([-0.03, -0.015, 0.2, 0.5, 0.8, 1.005, 1.015, 1.03, 1.3])
-    jac = []
+    jac, fds = [], []
     for mixing in (True, False):
-        s = _parity_solver(mixing=mixing)
+        s = _parity_solver(mixing=mixing, eddy_chem=-1.0e5)
         y = _profile(s, g)
         fn, args = _jax_rhs_and_args(s)
         jac.append(np.asarray(jax.jacrev(lambda v: fn(0.0, v, args))(jax.numpy.asarray(y))))
@@ -236,7 +237,13 @@ def test_the_jax_jacobian_through_both_joins_matches_a_finite_difference_of_nump
             up[i], dn[i] = y[i] + h, y[i] - h
             fd[:, i] = (np.ravel(s.dSdt(0.0, up)) - np.ravel(s.dSdt(0.0, dn))) / (2 * h)
         np.testing.assert_allclose(jac[-1], fd, rtol=0, atol=1e-6 * np.abs(fd).max())
-    assert np.abs(jac[0][:, 3] - jac[1][:, 3]).max() > 0.01 * np.abs(jac[1][:, 3]).max()
+        fds.append(fd)
+    mix, mix_fd = jac[0] - jac[1], fds[0] - fds[1]
+    scale = np.abs(mix_fd).max(axis=0)
+    cols = np.flatnonzero(scale > 1e-3 * scale.max())
+    assert {1, 6} <= set(cols), cols
+    for c in cols:
+        np.testing.assert_allclose(mix[:, c], mix_fd[:, c], rtol=0, atol=1e-5 * scale[c])
 
 
 @pytest.mark.physics_invariant
