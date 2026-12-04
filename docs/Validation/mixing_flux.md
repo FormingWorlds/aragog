@@ -20,7 +20,7 @@ Each case below says why the check exists, what it tests, how we know the right 
 
 **Why this check exists.** If the flux at the top face of a mush depended on a switch at the face, it would jump while the cell above is still melt. A run could then freeze the mush one cell at a time, with a step in the heat flow at each cell.
 
-**What it tests.** The lower half of a 19-cell column is mush at $g = 0.5$ and the cells above the middle are melt at $g = 2$. The cell just above the mush cools from $g = 2$ to $g = 0.8$ in 600 steps. At each step the test takes $J_\mathrm{mix}$ at the face below that cell. The flux must change by at most 2000 W m$^{-2}$ per step, and by at most 400 W m$^{-2}$ per step while the cell is still melt ($g \ge 1.02$).
+**What it tests.** The lower half of a 19-cell column is mush at $g = 0.5$ and the cells above the middle are melt at $g = 2$. The cell just above the mush cools from $g = 2$ to $g = 0.8$ in 600 steps. At each step the test takes $J_\mathrm{mix}$ at the face below that cell. Eq. 9 gives $J_\mathrm{mix} = -U\,(\phi_\mathrm{above} - \phi_\mathrm{below})$ there, with $U = \kappa_c\,\rho\,L\,(\mathrm{d}\xi/\mathrm{d}r)/\Delta\xi$, $L$ the latent heat and $\Delta\xi$ the spacing of the 2 cell centres in mass coordinate. The cell melt fraction changes by at most the change of $g$, so each step of the flux must stay below $U\,\Delta g + |J_\mathrm{mix}|\,|\Delta\rho|/\rho$. While the cell is still melt ($g \ge 1.02$) its melt fraction is exactly 1, and only the density term may change the flux.
 
 **How we know the right answer.** Eq. 9 of Bower et al. (2018)[^cite-bower2018] gives a flux that follows the melt fraction of the cells, and that fraction changes smoothly with $g$. So the face flux must change smoothly too. The bracket form on the same states shows what a face switch does.
 
@@ -33,8 +33,8 @@ Each case below says why the check exists, what it tests, how we know the right 
 
 ??? info "Test details"
     - Reference: continuity of Bower et al. (2018) Eq. 9 with the cell melt fractions; the bracket form on the same states for comparison.
-    - Tolerance: largest step 2000 W m⁻² (measured 1938, in the mush); largest step while the cell is melt 400 W m⁻² (measured 197); flux between −5 × 10⁵ and −2.5 × 10⁵ W m⁻² (measured −4.90 × 10⁵ to −3.01 × 10⁵).
-    - Discrimination: the bracket form is 0 at $g = 2$ and reaches −8.86 × 10⁵ W m⁻²; its largest step while the cell is melt is 4.56 × 10⁴ W m⁻², 231 times the step of the code; the test asserts more than 50 times.
+    - Tolerance: every step below $U\,\Delta g + |J_\mathrm{mix}|\,|\Delta\rho|/\rho$ plus $10^{-9}\,|J_\mathrm{mix}|$ for rounding (largest ratio of a step to the bound 0.937, at $g = 0.8$; largest step 1938 W m⁻²; $U$ from 8.38 × 10⁵ to 1.00 × 10⁶ W m⁻²); while the cell is melt, every step below the density term alone (largest step 197 W m⁻², equal to the density term to 2 × 10⁻¹⁰ W m⁻²); $J_\mathrm{mix}/U$ between −0.501 and −0.299, the melt fractions of the 2 end states (measured −0.500 to −0.300).
+    - Discrimination: the bracket form is 0 at $g = 2$ and reaches −8.86 × 10⁵ W m⁻²; its largest step while the cell is melt is 4.56 × 10⁴ W m⁻², 24 times the bound; the test asserts more than 10 times.
     - Test id: `tests/test_mixing_face_flux_validation.py::test_the_front_face_flux_has_no_step_while_the_cell_above_melts_out`
     - Command: `pytest tests/test_mixing_face_flux_validation.py -k front_face` (add `--validation-plots` to write the plot pair)
 
@@ -42,9 +42,9 @@ Each case below says why the check exists, what it tests, how we know the right 
 
 **Why this check exists.** A wrong stencil for $\partial\phi/\partial r$, for example a gradient taken one cell off the face, still gives a flux of the right size. It only shows as a slower fall of the error when the cells get smaller.
 
-**What it tests.** A mush column with $g = 0.5 + 0.25 \sin(\pi x)$, with $x$ the fraction of the way from the core-mantle boundary to the surface, on 20, 40, 80 and 160 cells. The test takes the largest error of $J_\mathrm{mix}$ over the interior faces, divided by the largest exact flux. The error must fall by more than 3.4 times each time the number of cells doubles, and be below $2 \times 10^{-5}$ at 160 cells.
+**What it tests.** A mush column with $g = 0.5 + 0.25 \sin(\pi x)$, with $x$ the fraction of the way from the core-mantle boundary to the surface, on 20, 40, 80 and 160 cells. The test takes the largest error of $J_\mathrm{mix}$ over the interior faces, divided by the largest exact flux. The error must fall by 3.8 to 4.5 times each time the number of cells doubles.
 
-**How we know the right answer.** For a known $g(r)$ the exact flux is $-\kappa_c\,\rho\,T_\mathrm{fus}\,\Delta S_\mathrm{fus}\,\mathrm{d}g/\mathrm{d}r$ at each face, with $\mathrm{d}g/\mathrm{d}r$ from the sine. A central difference has an error that falls 4 times for each doubling (second order). The same flux from a gradient shifted by one cell falls 2 times (first order), so the test tells the 2 apart.
+**How we know the right answer.** For a known $g(r)$ the exact flux is $-\kappa_c\,\rho\,T_\mathrm{fus}\,\Delta S_\mathrm{fus}\,\phi'(g)\,\mathrm{d}g/\mathrm{d}r$ at each face, with $\mathrm{d}g/\mathrm{d}r$ from the sine and $\phi'(g)$ the derivative of the smooth clip, derived by hand. The mesh is uniform in mass coordinate and each face lies midway between the 2 cell centres in that coordinate, so a central difference has an error that falls 4 times for each doubling (second order). The same flux from a gradient shifted by one cell falls 2 times (first order), so the test tells the 2 apart.
 
 **Why it matters.** Inside a mush, the mixing flux moves latent heat at every depth. A first-order error would change the freezing rate with the number of cells.
 
@@ -53,12 +53,12 @@ Each case below says why the check exists, what it tests, how we know the right 
 
 **How to read the plot.** Both axes are logarithmic. The x axis is the number of cells; the y axis is the largest error of $J_\mathrm{mix}$, divided by the largest exact flux. Circles are the code, squares the gradient shifted by one cell (shifted gradient), triangles the bracket form. The thin lines show slopes of 2 and 1. A pass is circles on the slope-2 line.
 
-**Known limit.** The test compares with the exact flux of $g$, but the code uses $\phi$, and the smooth clip makes $\mathrm{d}\phi/\mathrm{d}g$ smaller than 1 by about $(\epsilon^2/4)\,(1/g^2 + 1/(1-g)^2)$, with $\epsilon = 10^{-3}$ the clip width (`MIX_CLIP_EPS`). Where the flux is largest ($g = 0.5$) that is $2.0 \times 10^{-6}$, and it does not get smaller with the cells. So beyond the plotted 160 cells the error falls more slowly: it is $5.2 \times 10^{-6}$ at 320 cells and $3.0 \times 10^{-6}$ at 640.
+**Known limit.** Beyond the plotted 160 cells the error falls 4.0 times from 160 to 320 cells, but only 3.1 times from 320 to 640 cells ($1.05 \times 10^{-6}$ at 640). A second error of about $2 \times 10^{-7}$ that does not fall with the cells would explain that; its cause is not checked. At 160 cells such an error is below 2 % of the error.
 
 ??? info "Test details"
-    - Reference: the exact flux $-\kappa_c\,\rho\,T_\mathrm{fus}\,\Delta S_\mathrm{fus}\,\mathrm{d}g/\mathrm{d}r$ of the prescribed profile.
-    - Tolerance: error ratio above 3.4 per doubling (measured 4.28, 4.05, 3.69); error at 160 cells below 2 × 10⁻⁵ (measured 1.50 × 10⁻⁵).
-    - Discrimination: the shifted gradient has ratios between 1.7 and 2.3 (measured 2.14, 2.07, 2.03); the bracket form has an error more than 10 times that of the code at each mesh (measured 0.18 at 20 cells to 0.057 at 160).
+    - Reference: the exact flux $-\kappa_c\,\rho\,T_\mathrm{fus}\,\Delta S_\mathrm{fus}\,\phi'(g)\,\mathrm{d}g/\mathrm{d}r$ of the prescribed profile.
+    - Tolerance: error ratio between 3.8 and 4.5 per doubling (measured 4.30, 4.15, 4.07; error 9.55 × 10⁻⁴ at 20 cells and 1.31 × 10⁻⁵ at 160).
+    - Discrimination: the shifted gradient has ratios between 1.8 and 2.3 (measured 2.14, 2.07, 2.03); the bracket form has an error more than 10 times that of the code at each mesh (measured 0.18 at 20 cells to 0.057 at 160, at least 190 times).
     - Test id: `tests/test_mixing_face_flux_validation.py::test_the_mush_flux_converges_at_second_order_to_the_exact_gradient`
     - Command: `pytest tests/test_mixing_face_flux_validation.py -k second_order` (add `--validation-plots` to write the plot pair)
 

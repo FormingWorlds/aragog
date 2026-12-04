@@ -16,6 +16,7 @@ import numpy as np
 import pytest
 
 from aragog.solver.entropy_state import _spider_get_smoothing
+from aragog.utilities import MIX_CLIP_EPS
 from tests.conftest import assert_legend_clear, needs_eos, opaque_legend
 from tests.test_mixing_face_flux_smoke import _profile, _solver
 
@@ -39,38 +40,50 @@ def _bracket_jmix(st):
 
 def _front_sweep(g_cell):
     """Fluxes at the face between a mush (gphi 0.5) and the cell above it, while that cell
-    takes each gphi of ``g_cell``; the cells above it stay at gphi 2."""
+    takes each gphi of ``g_cell``; the cells above it stay at gphi 2. Also returns rho at the
+    face and U = kappa_c rho L (dxi/dr) / dxi there, with L from the EOS latent heat."""
     s = _solver()
     n = s._n_stag
     k = n // 2
-    new, old = [], []
+    new, old, rho, unit = [], [], [], []
     for gk in g_cell:
         g = np.where(np.arange(n) < k, 0.5, 2.0)
         g[k] = gk
         s.dSdt(0.0, _profile(s, g))
-        new.append(float(np.asarray(s.state._jmix_heat)[k]))
-        old.append(float(_bracket_jmix(s.state)[k]))
-    return np.array(new), np.array(old)
+        st = s.state
+        mesh = st._evaluator.mesh
+        xi = np.ravel(mesh.staggered.mass_radii)
+        p = np.ravel(np.asarray(st.phase_basic.pressure, dtype=float))
+        latent = float(np.ravel(st.phase_basic._eos.latent_heat(p))[k])
+        rho.append(float(np.ravel(st._rho_basic_diag)[k]))
+        unit.append(
+            st._kappac[k] * rho[-1] * latent * np.ravel(mesh.dxidr)[k] / (xi[k] - xi[k - 1])
+        )
+        new.append(float(np.asarray(st._jmix_heat)[k]))
+        old.append(float(_bracket_jmix(st)[k]))
+    return np.array(new), np.array(old), np.array(rho), np.array(unit)
 
 
 @pytest.mark.reference_pinned
 @pytest.mark.physics_invariant
 def test_the_front_face_flux_has_no_step_while_the_cell_above_melts_out(validation_plot):
     """While the cell above a mush cools from gphi 2 into the mush (gphi 0.8), the mixing flux at
-    the face below it changes by at most 2000 W/m^2 per 0.002 in gphi, and by at most 400
-    W/m^2 while that cell is still melt (gphi >= 1.02): the flux is continuous, as Eq. 9 with
-    cell fractions requires. The bracket form switches the same face from 0 to about
-    -9e5 W/m^2 while the cell is still melt, where the face gphi crosses 1, with steps more
-    than 50 x larger."""
+    the face below it is J = -U (phi_k - phi_d) with U = kappa_c rho L (dxi/dr) / dxi. Since
+    |phi'| <= 1, each step obeys |dJ| <= U dg + |J| |d rho| / rho; while that cell is melt
+    (gphi >= 1.02) phi_k is exactly 1 and only rho moves J. The bracket form switches the same
+    face from 0 to about -9e5 W/m^2 while the cell is still melt, with steps above that bound."""
     g_cell = np.linspace(2.0, 0.8, 601)
-    new, old = _front_sweep(g_cell)
+    new, old, rho, unit = _front_sweep(g_cell)
     melt = g_cell[1:] >= 1.02
+    dg = np.abs(np.diff(g_cell))
+    rho_term = np.abs(new[:-1]) * np.abs(np.diff(rho)) / rho[:-1]
+    bound = unit[1:] * dg + rho_term + 1e-9 * np.abs(new[1:])
     step_new, step_old = np.abs(np.diff(new)), np.abs(np.diff(old))
-    assert step_new.max() < 2000.0
-    assert step_new[melt].max() < 400.0
-    assert step_old[melt].max() > 50.0 * step_new[melt].max()
+    assert np.all(step_new <= bound), (step_new / bound).max()
+    assert np.all(step_new[melt] <= rho_term[melt] + 1e-9 * np.abs(new[1:][melt]))
+    assert (step_old[melt] / bound[melt]).max() > 10.0
     assert old[0] == 0.0 and old.min() < -8.0e5
-    assert -5.0e5 < new.min() and new.max() < -2.5e5
+    assert np.all((new / unit > -0.501) & (new / unit < -0.299)), (new / unit).min()
 
     def figure():
         import matplotlib.pyplot as plt
@@ -90,11 +103,21 @@ def test_the_front_face_flux_has_no_step_while_the_cell_above_melts_out(validati
     validation_plot(figure, 'mixing_front_face_crossing')
 
 
+def _dphi_dg(g):
+    """Derivative of the 2 sqrt smooth-max steps of the cell melt fraction inside the mush
+    (no cubic join acts on 0 < g < 1), derived by hand."""
+    e2 = MIX_CLIP_EPS**2
+    lo = 0.5 * (g + np.sqrt(g * g + e2))
+    dlo = 0.5 * (1.0 + g / np.sqrt(g * g + e2))
+    return 0.5 * dlo * (1.0 + (1.0 - lo) / np.sqrt((1.0 - lo) ** 2 + e2))
+
+
 def _mush_errors(n_nodes):
     """Largest error, relative to the largest exact value, of the mixing flux inside a mush
     with gphi = 0.5 + 0.25 sin(pi x), x the fractional radius: for the cell-fraction form, for
     a gradient shifted by one cell, and for the bracket form. The exact flux is
-    -kappa_c rho T_fus dS_fus g'(r) at each interior face."""
+    -kappa_c rho T_fus dS_fus phi'(g) g'(r) at each interior face, with phi the smooth clip of
+    g, so the clip leaves no error floor."""
     s = _solver(n_nodes=n_nodes)
     mesh = s.state._evaluator.mesh
     rs = np.asarray(mesh.staggered.radii).ravel()
@@ -103,7 +126,8 @@ def _mush_errors(n_nodes):
     s.dSdt(0.0, _profile(s, 0.5 + 0.25 * np.sin(np.pi * (rs - a) / span)))
     st = s.state
     coef = -st._kappac * np.asarray(st._rho_basic_diag) * st._T_fus_basic * st._dS_phase_basic
-    exact = (coef * 0.25 * np.pi / span * np.cos(np.pi * (rb - a) / span))[1:-1]
+    g = 0.5 + 0.25 * np.sin(np.pi * (rb - a) / span)
+    exact = (coef * _dphi_dg(g) * 0.25 * np.pi / span * np.cos(np.pi * (rb - a) / span))[1:-1]
     xi = np.asarray(mesh.staggered.mass_radii).ravel()
     phi = np.asarray(st._phi_mix_stag)
     shifted = (
@@ -120,16 +144,17 @@ def _mush_errors(n_nodes):
 @pytest.mark.reference_pinned
 @pytest.mark.physics_invariant
 def test_the_mush_flux_converges_at_second_order_to_the_exact_gradient(validation_plot):
-    """Inside a mush the cell-fraction flux converges to the exact -kappa_c rho T_fus dS_fus g'(r)
-    at second order: the error falls by more than 3.4 per halving of the cell size from 20 to
-    160 cells and is below 2e-5 at 160. A gradient shifted by one cell converges at first order
-    (ratio below 2.3), so the test tells the 2 orders apart."""
+    """Inside a mush the cell-fraction flux converges to the exact -kappa_c rho T_fus dS_fus
+    phi'(g) g'(r)
+    at second order: on the mesh uniform in mass coordinate the centred difference gives an
+    error ratio near 4 per halving of the cell size, here between 3.8 and 4.5 from 20 to 160
+    cells. A gradient shifted by one cell converges at first order (ratio near 2, between 1.8
+    and 2.3), so the test tells the 2 orders apart."""
     n = np.array([20, 40, 80, 160])
     err = np.array([_mush_errors(k) for k in n])
     ratios = err[:-1] / err[1:]
-    assert np.all(ratios[:, 0] > 3.4), ratios[:, 0]
-    assert err[-1, 0] < 2e-5
-    assert np.all((ratios[:, 1] > 1.7) & (ratios[:, 1] < 2.3)), ratios[:, 1]
+    assert np.all((ratios[:, 0] > 3.8) & (ratios[:, 0] < 4.5)), ratios[:, 0]
+    assert np.all((ratios[:, 1] > 1.8) & (ratios[:, 1] < 2.3)), ratios[:, 1]
     assert np.all(err[:, 2] > 10 * err[:, 0])
 
     def figure():
