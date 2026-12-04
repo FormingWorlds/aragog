@@ -1041,6 +1041,7 @@ def _hermite_slope_signs(x, y, d):
 @example(w=[1.0, 0.5, 0.0], gaps=[1.0, 1.0])
 @example(w=[0.0, -2.0, -2.5], gaps=[1.0, 1.0])
 @example(w=[1.0, 1.0, 0.5], gaps=[1.0, 1.0])
+@example(w=[1.0, 0.0, 5e-324], gaps=[1.0, 2.0])
 def test_an_accepted_join_is_monotone_and_a_refused_one_is_not(w, gaps):
     """Over random last rows, the load check agrees with the slope of the cubic itself: an accepted
     join never runs against its secant, and a refused one does at an end or at its extremum."""
