@@ -285,7 +285,7 @@ What does `AlloyLiquidus` do outside its valid inputs? It refuses an invalid com
 - Below 5 GPa the Fe-C eutectic has 2 data points, 1 bar and 5 GPa, so the cubic between them is a choice. Lord et al. (2009[^cite-lord2009], p. 158) give 1420 K at 1 bar, 3.85 K above the value used.
 
     ??? note "Details"
-        Nakajima et al. (2009[^cite-nakajima2009], p. 207) give the 1 bar point as the eutectic between iron and graphite of Bens & Elliott (1961, cited there). Lord et al. (2009[^cite-lord2009], p. 158) place it there too, "possibly metastable". The form keeps Fe$_3$C units there.
+        Nakajima et al. (2009[^cite-nakajima2009], p. 207) give the 1 bar point as the eutectic between iron and graphite of Benz & Elliott (1961[^cite-benz1961], cited there). Lord et al. (2009[^cite-lord2009], p. 158) place it there too, "possibly metastable". The form keeps Fe$_3$C units there.
 
 - Ternary data (Hirose et al. 2021[^cite-hirose2021]) are not used to check the harmonic rule.
 - The harmonic rule has no ternary eutectic, so a mixture on its eutectic boundary does not melt below the lowest binary eutectic. On a grid of 5151 boundary mixtures of S, C and O the least liquidus is the lowest binary eutectic itself, at the pure binary: 2672 K (S) at 135 GPa and 3713 K (C) at 330 GPa.
@@ -301,6 +301,7 @@ What does `AlloyLiquidus` do outside its valid inputs? It refuses an invalid com
         The adiabat is that of the default core profile, from the core module defaults: central density 12500 kg/m$^3$, length scale 7272 km, thermal expansivity $1.35 \times 10^{-5}$ K$^{-1}$, heat capacity 840 J/kg/K. The core radius is 3480 km, with 136 GPa at the core-mantle boundary. For 4137 K at the core-mantle boundary the adiabat rises by 6.7 K/GPa at 136 GPa and 7.2 K/GPa at 330 GPa. The liquidus of 2 and 4.8 wt% S, 2 wt% C and the alloy of the tutorial rises by 2.0 to 5.5 K/GPa at 330 GPa.
 
 [^cite-anzellini2013]: Anzellini, S., Dewaele, A., Mezouar, M. et al., *[Melting of Iron at Earth's Inner Core Boundary Based on Fast X-ray Diffraction](https://doi.org/10.1126/science.1233514)*, Science, 340, 464-466, 2013. [SciX](https://scixplorer.org/abs/2013Sci...340..464A/abstract).
+[^cite-benz1961]: Benz, M.G. & Elliott, J.F., *The austenite solidus and revised iron-carbon diagram*, Trans. AIME, 221, 323-331, 1961 (the reference as given by Nakajima et al. 2009, p. 210; not read here).
 [^cite-buono2011]: Buono, A.S. & Walker, D., *[The Fe-rich liquidus in the Fe-FeS system from 1 bar to 10 GPa](https://doi.org/10.1016/j.gca.2011.01.030)*, Geochimica et Cosmochimica Acta, 75, 2072-2087, 2011. [SciX](https://scixplorer.org/abs/2011GeCoA..75.2072B/abstract).
 [^cite-chen2008]: Chen, B., Li, J. & Hauck, S.A., *[Non-ideal liquidus curve in the Fe-S system and Mercury's snowing core](https://doi.org/10.1029/2008gl033311)*, Geophysical Research Letters, 35, L07201, 2008. [SciX](https://scixplorer.org/abs/2008GeoRL..35.7201C/abstract).
 [^cite-fei1997]: Fei, Y., Bertka, C.M. & Finger, L.W., *[High-Pressure Iron-Sulfur Compound, Fe$_3$S$_2$, and Melting Relations in the Fe-FeS System](https://doi.org/10.1126/science.275.5306.1621)*, Science, 275, 1621-1623, 1997.
