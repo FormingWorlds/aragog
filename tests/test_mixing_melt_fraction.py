@@ -18,6 +18,7 @@ from aragog.utilities import (
     MIX_TAIL_END,
     MIX_TAIL_START,
     mixing_melt_fraction,
+    smooth_clip,
 )
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
@@ -115,6 +116,44 @@ def test_the_fraction_is_bounded_and_monotone(g, step):
     a, b = mixing_melt_fraction(np.array([g, g + step]))
     assert 0.0 <= a <= 1.0 and 0.0 <= b <= 1.0
     assert b >= a - 1e-15
+
+
+@pytest.mark.physics_invariant
+def test_the_fraction_is_bounded_and_monotone_on_a_dense_grid_through_both_joins():
+    """On 2 200 001 points over [-0.05, 1.05], about 20 000 in each cubic join, the fraction
+    spans exactly [0, 1] and never falls when gphi grows."""
+    phi = mixing_melt_fraction(np.linspace(-0.05, 1.05, 2_200_001))
+    assert phi.min() == 0.0 and phi.max() == 1.0
+    assert np.all(np.diff(phi) >= 0.0)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('eps', [MIX_CLIP_EPS, 0.05])
+def test_the_smooth_clip_keeps_its_documented_bounds(eps):
+    """The smooth clip differs from the hard clip by at most eps/2 (eps/2 - eps^2/4 at 0), by
+    about eps^2/(4d) at a distance d >= 0.5 above 1 and by eps^2 |1/d - 1|/4 below 0, so it
+    falls to -eps^2/4 far below -1; the JAX backend gives the same values."""
+    x = np.linspace(-3.0, 4.0, 700_001)
+    y = smooth_clip(x, eps)
+    dev = np.abs(y - np.clip(x, 0.0, 1.0))
+    assert dev.max() <= eps / 2
+    assert smooth_clip(0.0, eps) == pytest.approx(eps / 2 - eps**2 / 4, rel=eps)
+    d = x - 1.0
+    up = d >= 0.5
+    np.testing.assert_allclose(dev[up], eps**2 / (4 * d[up]), rtol=eps)
+    lo = x <= -0.5
+    np.testing.assert_allclose(
+        dev[lo], eps**2 * np.abs(1 / x[lo] + 1) / 4, rtol=eps, atol=eps**4
+    )
+    assert float(smooth_clip(-1.0e6, eps)) == pytest.approx(-(eps**2) / 4, rel=eps**2)
+    jax = pytest.importorskip('jax')
+    jax.config.update('jax_enable_x64', True)
+    np.testing.assert_allclose(
+        np.asarray(smooth_clip(jax.numpy.asarray(x), eps, xp=jax.numpy)),
+        y,
+        rtol=1e-12,
+        atol=1e-15,
+    )
 
 
 @pytest.mark.physics_invariant

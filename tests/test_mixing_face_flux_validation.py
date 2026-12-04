@@ -133,7 +133,7 @@ def test_the_mush_flux_converges_at_second_order_to_the_exact_gradient(validatio
     phi'(g) g'(r)
     at second order: on the mesh uniform in mass coordinate the centred difference gives an
     error ratio near 4 per halving of the cell size, here between 3.8 and 4.5 from 20 to 160
-    cells. A gradient shifted by one cell converges at first order (ratio near 2, between 1.8
+    nodes. A gradient shifted by one cell converges at first order (ratio near 2, between 1.8
     and 2.3), so the test tells the 2 orders apart."""
     n = np.array([20, 40, 80, 160])
     err = np.array([_mush_errors(k) for k in n])
@@ -153,7 +153,7 @@ def test_the_mush_flux_converges_at_second_order_to_the_exact_gradient(validatio
         ax.loglog(n, err[0, 1] * (n[0] / n), '-', color='C2', lw=0.8, alpha=0.5)
         ax.set_xticks(n, [str(k) for k in n])
         ax.minorticks_off()
-        ax.set_xlabel('number of cells')
+        ax.set_xlabel('number of nodes')
         ax.set_ylabel(r'relative error of $J_\mathrm{mix}$')
         opaque_legend(ax, loc='center left', bbox_to_anchor=(1.01, 0.5))
         fig.tight_layout()

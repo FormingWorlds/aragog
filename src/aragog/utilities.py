@@ -180,7 +180,7 @@ def combine_properties(weight: Any, property1: Any, property2: Any) -> Any:
     return out
 
 
-MIX_CLIP_EPS = 1.0e-3  # bandwidth of the smooth clip of gphi to [0, 1] [-]
+MIX_CLIP_EPS = 1.0e-3  # smooth-clip bandwidth of gphi, also the cubic_hermite Jgrav clip [-]
 MIX_TAIL_START = 0.01  # distance beyond a phase boundary where a clip tail cut starts [-]
 MIX_TAIL_END = 0.02  # distance from which the mixing melt fraction is exactly 1 or 0 [-]
 
@@ -200,8 +200,9 @@ def smooth_clip(x: FloatOrArray, eps: float = MIX_CLIP_EPS, xp: Any = np) -> Any
     Returns
     -------
     float or ndarray
-        Smoothly clipped value, within about ``eps^2 / (4 d)`` of 0 or 1 at a distance ``d``
-        outside [0, 1].
+        Smoothly clipped value. At a distance ``d`` outside [0, 1] it differs from the hard
+        clip by about ``eps^2 / (4 d)`` above 1 and by ``eps^2 |1/d - 1| / 4`` below 0, so it is
+        slightly negative below -1, down to ``-eps^2 / 4``.
     """
     eps2 = eps * eps
     lo = 0.5 * (x + xp.sqrt(x * x + eps2))

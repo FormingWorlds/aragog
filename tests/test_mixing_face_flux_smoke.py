@@ -148,14 +148,16 @@ def test_the_jax_mixing_flux_is_zero_in_pure_melt_and_matches_numpy_in_a_mush():
         np.testing.assert_allclose(_jax_rhs(s, y), f_np, rtol=1e-10)
 
 
-def _parity_solver(cells=(0.0, 0.0), rheology=False, eddy_chem=-KAPPA_C):
-    """The BC 5 table solver with mixing on, the given end cells, solid rheology and chemical
-    eddy diffusivity."""
+def _parity_solver(cells=(0.0, 0.0), rheology=False, eddy_chem=-KAPPA_C, **energy):
+    """The BC 5 table solver with mixing on, the given end cells, solid rheology, chemical
+    eddy diffusivity and other energy settings."""
     from aragog.rheology import SolidRheologyParams
 
     s = _bc5_solver('quasi_steady', t_surf=1445.0, cells=cells)
-    s.parameters.energy.mixing = True
-    s.parameters.energy.eddy_diffusivity_chemical = eddy_chem
+    e = s.parameters.energy
+    e.mixing, e.eddy_diffusivity_chemical = True, eddy_chem
+    for key, value in energy.items():
+        setattr(e, key, value)
     s.parameters.phase_solid.rheology = SolidRheologyParams(enabled=rheology)
     s.initialize()
     return s
@@ -192,16 +194,6 @@ def test_solid_rheology_reaches_the_mixing_flux_through_the_mixing_length_kappa_
         np.testing.assert_allclose(_jax_rhs(on, y), f_on, rtol=1e-10)
 
 
-def _smoothing_solver(mode, grav):
-    """The BC 5 table solver with mixing on, the given phase smoothing and separation flag."""
-    s = _bc5_solver('quasi_steady', t_surf=1445.0)
-    e = s.parameters.energy
-    e.mixing, e.eddy_diffusivity_chemical = True, -KAPPA_C
-    e.phase_smoothing, e.gravitational_separation = mode, grav
-    s.initialize()
-    return s
-
-
 @pytest.mark.physics_invariant
 def test_the_phase_smoothing_does_not_act_on_the_mixing_flux():
     """On a profile across the liquidus the mixing flux is the same, bit for bit, with the tanh
@@ -209,17 +201,42 @@ def test_the_phase_smoothing_does_not_act_on_the_mixing_flux():
     separation off the JAX path agrees with numpy under both."""
     jmix, jgrav = [], []
     for mode in ('tanh', 'cubic_hermite'):
-        s = _smoothing_solver(mode, True)
+        s = _parity_solver(phase_smoothing=mode, gravitational_separation=True)
         y = _profile(s, np.linspace(0.3, 1.5, s._n_stag))
         s.dSdt(0.0, y)
         jmix.append(np.asarray(s.state._jmix_heat).copy())
         jgrav.append(np.asarray(s.state._jgrav_heat).copy())
-        s = _smoothing_solver(mode, False)
+        s = _parity_solver(phase_smoothing=mode, gravitational_separation=False)
         f_np = np.asarray(s.dSdt(0.0, y)).ravel()
         assert np.all(np.asarray(s.state._jgrav_heat) == 0.0)
         np.testing.assert_allclose(_jax_rhs(s, y), f_np, rtol=1e-10)
     assert np.any(jmix[0] != 0.0) and np.any(jgrav[0] != jgrav[1])
     np.testing.assert_array_equal(jmix[0], jmix[1])
+
+
+@pytest.mark.physics_invariant
+def test_the_jax_jacobian_through_both_joins_matches_a_finite_difference_of_numpy():
+    """With cells in both cubic joins, in the mush and in pure melt and solid, jax.jacrev of the
+    right-hand side equals a central difference of the numpy one, with mixing on and off; the
+    mixing flux changes the column of a mush cell by more than 1 %."""
+    jax = pytest.importorskip('jax')
+    from tests.test_entropy_bc5_jax_parity_smoke import _jax_rhs_and_args
+
+    g = np.array([-0.03, -0.015, 0.2, 0.5, 0.8, 1.005, 1.015, 1.03, 1.3])
+    jac = []
+    for mixing in (True, False):
+        s = _parity_solver(mixing=mixing)
+        y = _profile(s, g)
+        fn, args = _jax_rhs_and_args(s)
+        jac.append(np.asarray(jax.jacrev(lambda v: fn(0.0, v, args))(jax.numpy.asarray(y))))
+        fd = np.empty_like(jac[-1])
+        for i in range(y.size):
+            h = 1e-6 * abs(y[i])
+            up, dn = y.copy(), y.copy()
+            up[i], dn[i] = y[i] + h, y[i] - h
+            fd[:, i] = (np.ravel(s.dSdt(0.0, up)) - np.ravel(s.dSdt(0.0, dn))) / (2 * h)
+        np.testing.assert_allclose(jac[-1], fd, rtol=0, atol=1e-6 * np.abs(fd).max())
+    assert np.abs(jac[0][:, 3] - jac[1][:, 3]).max() > 0.01 * np.abs(jac[1][:, 3]).max()
 
 
 @pytest.mark.physics_invariant
@@ -231,9 +248,7 @@ def test_the_jax_mixing_flux_is_zero_at_both_ends_and_off_when_mixing_is_off():
     from aragog.jax.phase import compute_fluxes
     from tests.test_entropy_bc5_jax_parity_smoke import _jax_rhs_and_args
 
-    s = _bc5_solver('quasi_steady', t_surf=1445.0)
-    s.parameters.energy.mixing, s.parameters.energy.eddy_diffusivity_chemical = True, -KAPPA_C
-    s.initialize()
+    s = _parity_solver()
     eos, params, mesh = _jax_rhs_and_args(s)[1][:3]
     y = jnp.asarray(_profile(s, np.linspace(0.2, 0.8, s._n_stag)))
     out = [

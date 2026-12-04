@@ -8,8 +8,6 @@ worth dedicated test files but together close >40 lines:
 * ``parser.py``: missing eos_file when eos_method=2 (line 366).
 * ``jax/nondim.py``: rhs_scale validation - non-finite or non-positive
   rhs_scale must raise (line 81).
-* ``utilities.py``: ``smooth_clip`` outside [0, 1] -> 0
-  (lines 115-117), ``d_dr_temperature_basic`` accessor (1014-1015).
 * ``mesh/__init__.py``: ``derive_core_density_from_mesh`` happy path
   (covered indirectly today but exercised here as a unit test).
 
