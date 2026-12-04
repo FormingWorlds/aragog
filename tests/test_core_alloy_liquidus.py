@@ -479,15 +479,15 @@ def test_beyond_the_fade_the_eutectic_temperature_is_homologous_and_flagged():
 
 
 @pytest.mark.physics_invariant
-@pytest.mark.parametrize('w_c', [0.005, 0.01, 0.018, 0.02, 0.03])
+@pytest.mark.parametrize('w_c', [0.005, 0.01, 0.017, 0.018, 0.02, 0.03])
 def test_the_carbon_unit_switch_adds_no_slope_dip(w_c, monkeypatch):
     """The Fe3C and Fe7C3 units blend over 230 to 280 GPa (half width 25 GPa). Across the blend
     the liquidus slope falls under 1.2 K/GPa below its lower edge value (1.08 K/GPa at most, at
     1.8 wt% C; 1.10 on a 0.025 GPa grid) and stays positive, at 3 wt% C above 1.6 K/GPa (1.67),
-    so the blend sets no false snow margin. Half width 22 GPa dips 1.36 K/GPa and the straight
-    join gives 1.30 K/GPa at 3 wt% C. Isolation check: with the Fe-C join above 270 GPa held at
-    the straight line the dip is the blend's own, under 1.0 K/GPa (0.79 at most); half width
-    5 GPa dips over 3 K/GPa and makes the slope negative from 1 wt% C."""
+    so the blend sets no false snow margin. Half width 22 GPa dips 1.36 K/GPa; with the straight
+    join the least slope at 3 wt% C is 1.30 K/GPa. Isolation check: with the Fe-C join above 270
+    GPa held at the straight line the dip is the blend's own, under 1.0 K/GPa (0.80 at most, at
+    1.7 wt% C); half width 5 GPa dips over 3 K/GPa and makes the slope negative from 1 wt% C."""
 
     def dip(liq):
         g = np.asarray(liq.gradient(np.linspace(230e9, 280e9, 101))) * 1e9
@@ -886,8 +886,8 @@ def test_the_fe_c_liquidus_falls_near_the_end_of_its_data_for_3_24_to_3_47_wt_pe
     w_c, slope_min, p_from, p_to
 ):
     """Inside the eutectic, the liquidus of 3.24 to 3.47 wt% C falls with pressure between 301.1
-    and 336.04 GPa (at 3.32 wt%), where the Fe-C composition join falls faster than its secant (least slope -0.267
-    K/GPa at 3.40 wt%); 3.23 and 3.48 wt% C do not fall."""
+    and 336.04 GPa (at 3.32 wt%), where the Fe-C composition join falls faster than its secant
+    (least slope -0.267 K/GPa at 3.40 wt%); 3.23 and 3.48 wt% C do not fall."""
     p = np.arange(300.0, 380.0, 0.01) * 1e9
     liq = AlloyLiquidus({'C': w_c})
     inside = ~liq.status(p)['past_eutectic']
@@ -930,8 +930,8 @@ def test_each_eutectic_joins_its_330_gpa_end_value_without_a_slope_step(
     slope of the read curve at its start and of the straight line at 330 GPa. Both ends are the
     table, the composition falls strictly between them, and the liquidus slope steps at the start
     by under 1e-3 K/GPa (1.9e-4 at most; 0.05 with O, whose table has nodes at 270 and 275 GPa);
-    the straight line steps it there by 1.0 to 3.4 K/GPa (S), 0.4 to 1.0 K/GPa (C) and 0.18 K/GPa or more
-    (the alloy with O)."""
+    the straight line steps it there by 1.0 to 3.4 K/GPa (S), 0.4 to 1.0 K/GPa (C) and 0.18
+    K/GPa or more (the alloy with O)."""
     mixed = {'S': 0.02, 'C': 0.005, 'O': 0.03}
 
     def steps():
@@ -1029,21 +1029,29 @@ def test_a_join_that_cannot_be_monotone_is_refused(rows, why):
     assert d[0] == pytest.approx(-3.9)
 
 
+def _read_slope(t):
+    """Slope of the last read segment of a composition table [wt fraction/GPa]."""
+    return (t[-2, 1] - t[-3, 1]) / (t[-2, 0] - t[-3, 0])
+
+
 @pytest.mark.parametrize(
     ('name', 'label', 'end'),
-    [('fe_c_composition', 'Fe-C', 1e-3), ('fe_s_composition', 'Fe-S', -1e-4)],
-    ids=['C end rises', 'S read slope over 4 times the secant'],
+    [
+        ('fe_c_composition', 'Fe-C', lambda t: 1e-3),
+        ('fe_s_composition', 'Fe-S', lambda t: (t[-1, 0] - t[-2, 0]) * _read_slope(t) / 4.5),
+    ],
+    ids=['C end rises', 'S read slope 4.5 times the secant'],
 )
 def test_a_shipped_table_with_a_bad_join_fails_at_load(monkeypatch, name, label, end):
     """A composition table whose last rows break the monotone join stops the first use of the
     tables, before any liquidus value is computed: an Fe-C end above the last read node, and an
-    Fe-S end 1e-4 below it, whose secant is over 4 times flatter than the read slope."""
+    Fe-S end whose read slope is 4.5 times the secant, just past the monotone limit of 4."""
     real = alloy._table
 
     def bad(table):
         tab = real(table)
         if table == name:
-            tab[-1, 1] = tab[-2, 1] + end
+            tab[-1, 1] = tab[-2, 1] + end(tab)
         return tab
 
     alloy._data.cache_clear()
@@ -1121,38 +1129,68 @@ def test_inside_a_join_the_eutectic_and_the_liquidus_stay_bounded(el, z, w):
 
 
 @pytest.mark.physics_invariant
-def test_the_shell_first_script_prints_the_numbers_of_the_limits_page(capsys):
-    """tools/core_alloy_shell_first.py prints each number of the Limits example on the
-    Explanations page (core module defaults, 1 wt% S), and leaves the fade width and the joins
-    as it found them."""
+def test_the_shell_first_script_gives_the_numbers_of_the_limits_page(capsys):
+    """tools/core_alloy_shell_first.py gives each number of the Limits example on the
+    Explanations page (core module defaults, 1 wt% S) to half a unit of its last shown digit, the
+    Limits text shows each one, main() prints, and the fade width and joins are restored."""
     root = Path(__file__).parents[1]
     spec = importlib.util.spec_from_file_location(
         'shell_first', root / 'tools' / 'core_alloy_shell_first.py'
     )
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
-    joins = {el: tuple(np.copy(v) for v in j) for el, j in alloy._data()['joins'].items()}
-    mod.main()
-    out = capsys.readouterr().out
-    page = (root / 'docs' / 'Explanations' / 'core_alloy_liquidus.md').read_text()
+    joins = {el: np.concatenate(j) for el, j in alloy._data()['joins'].items()}
+    n = mod.numbers()
     assert alloy.HOMOLOGOUS_FADE_GPA == 40.0
     for el, j in alloy._data()['joins'].items():
-        np.testing.assert_array_equal(np.concatenate(j), np.concatenate(joins[el]))
-    for printed, shown in [
-        ('centre pressure 357.6 GPa', '357.6 GPa at the centre'),
-        ('T_c 4319.7 K', '4319.7 K'),
-        ('324.1 GPa, r 1254 km, +4.99 K', 'a radius of 1254 km'),
-        ('up to 13.6 K', '13.6 K above'),
-        ('from 0.00 to 0.85 K, 4.87 to 5.94 K', 'last 3 crossings at 0.85 K'),
-        ('5.0 K below T_c: crossings at [289.1 271.7 265.5]', '289.1, 271.7 and 265.5 GPa'),
-        ('(350.7, 0.86)', 'From 0 to 0.86 K'),
-        ('(268.6, 4.86)', 'appears 4.86 K below'),
-        ('(280.7, 5.95)', 'vanishes 5.95 K below'),
-        ('5.94 K below T_c: crossings at [281.4', 'jumps from 281 to 259 GPa'),
-        ('5.96 K below T_c: crossings at [259.]', 'between 5.94 and 5.96 K'),
-        ('liquidus 7.14 to 7.58 K/GPa, adiabat 7.32 to 7.37', '(7.32 to 7.37 K/GPa)'),
-        ('contact at 324 GPa -4.72 K', 'only 4.7 K below'),
-        ('first contact 312.6 GPa, r 1458 km', '313 GPa (1458 km)'),
-    ]:
-        assert printed in out, printed
-        assert shown in page, shown
+        np.testing.assert_array_equal(np.concatenate(j), joins[el])
+    page = (root / 'docs' / 'Explanations' / 'core_alloy_liquidus.md').read_text()
+    limits = page[page.index('- On an Earth-like core') : page.index('- Below 14 GPa')]
+    f40, f20, line = n['fade40'], n['fade20'], n['line']
+    (deep_a, deep_b, third), late = n['fade40']['ranges']
+    touch = {round(t, 2): (pa, t) for pa, t in f40['touch']}
+    t1, t2, t3 = touch[0.86], touch[4.86], touch[5.95]
+    deep = (min(deep_a[0], deep_b[0]), max(deep_a[1], deep_b[1]))
+    pairs = [
+        (n['length_scale_km'], '7272', 'a length scale of 7272 km'),
+        (n['p_centre'], '357.6', 'so 357.6 GPa at the centre'),
+        (n['p_centre'], '358', 'The centre (358 GPa)'),
+        (f40['t_c'], '4319.7', '4319.7 K with the 40 GPa fade'),
+        (f40['p_first'], '324', 'in a shell at 324 GPa'),
+        (f40['r_first'], '1254', 'at 324 GPa, a radius of 1254 km'),
+        (f40['hotter'], '5.0', '**5.0 K above $T_c$.**'),
+        (f40['above'], '13.6', 'up to 13.6 K above the liquidus from 259 to 358 GPa'),
+        (t1[1], '0.86', 'From 0 to 0.86 K below $T_c$'),
+        (deep[0], '344', 'twice between 344 and 358 GPa'),
+        (deep[1], '358', 'twice between 344 and 358 GPa'),
+        (third[0], '302', 'once at 302 to 304 GPa'),
+        (third[1], '304', 'once at 302 to 304 GPa'),
+        (t1[0], '351', 'meet and vanish at 351 GPa'),
+        (f40['scan'][0][1], '0.85', 'last 3 crossings at 0.85 K'),
+        (t2[1], '4.86', 'From 4.86 to 5.95 K below $T_c$'),
+        (t3[1], '5.95', 'From 4.86 to 5.95 K below $T_c$'),
+        (f40['scan'][1][0], '4.87', 'finds 3 crossings from 4.87 to 5.94 K'),
+        (f40['scan'][1][1], '5.94', 'finds 3 crossings from 4.87 to 5.94 K'),
+        *[(v, f'{v:.1f}', '289.1, 271.7 and 265.5 GPa') for v in f40['at'][5.0]],
+        (t2[0], '269', 'appears 4.86 K below $T_c$ at 269 GPa'),
+        (t3[0], '281', 'vanishes 5.95 K below $T_c$ at 281 GPa'),
+        *[(v, sh, '(7.14 to 7.58 K/GPa') for v, sh in zip(f40['slopes'][:2], ('7.14', '7.58'))],
+        *[
+            (v, sh, '(7.32 to 7.37 K/GPa)')
+            for v, sh in zip(f40['slopes'][2:], ('7.32', '7.37'))
+        ],
+        (f40['at'][5.94].max(), '281', 'jumps from 281 to 259 GPa'),
+        (f40['at'][5.96].max(), '259', 'jumps from 281 to 259 GPa'),
+        (-f20['k324'], '4.7', 'at 324 GPa only 4.7 K below its own $T_c$'),
+        (line['p_first'], '313', 'with the straight line it lies at 313 GPa (1458 km)'),
+        (line['r_first'], '1458', 'with the straight line it lies at 313 GPa (1458 km)'),
+    ]
+    assert len(late) == 3 and f40['at'][5.94].size == 3 and f40['at'][5.96].size == 1
+    assert f20['p_first'] == n['p_centre'] and f20['r_first'] == 0.0
+    assert 'with 20 GPa it starts to freeze at the centre' in limits
+    for value, shown, phrase in pairs:
+        digits = len(shown.partition('.')[2])
+        assert abs(value - float(shown)) <= 0.5 * 10.0**-digits + 1e-9, (shown, value)
+        assert shown in phrase and phrase in limits, phrase
+    mod.main()
+    assert 'centre pressure 357.6 GPa' in capsys.readouterr().out

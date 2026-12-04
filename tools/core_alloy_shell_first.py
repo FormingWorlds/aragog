@@ -1,15 +1,17 @@
-"""Where an Earth-like core with 1 wt% S starts to freeze, for the Limits of the core alloy liquidus.
+"""Where an Earth-like core with 1 wt% S starts to freeze: the Limits of the core alloy liquidus.
 
 usage: PYTHONPATH=src python tools/core_alloy_shell_first.py
 
 Prints the numbers of the Explanations page ``core_alloy_liquidus.md`` (Limits, the bullet on the
 liquidus of 1 wt% S and the adiabat): the core-mantle boundary temperature T_c at which the centre
 reaches the liquidus, the depth and margin of the first contact of the adiabat with the 40 and 20
-GPa fades, the windows below T_c with 3 crossings, the touch points of the crossing pairs, the
-slopes near 268 GPa and the first contact with the straight line from the last read node to the
-330 GPa anchor in place of the cubic join. The core uses the core module defaults (central
-density 12500 kg/m^3, length scale 7272 km, thermal expansivity 1.35e-5 1/K, heat capacity 840
-J/kg/K), a radius of 3480 km and 136 GPa at the core-mantle boundary, on a grid of 40001 radii.
+GPa fades, the 2 windows below T_c with 3 crossings (ends from the touch points and from a scan in
+steps of 0.01 K, and the pressure range of each crossing), the touch points of the crossing pairs,
+the slopes from 259 to 275 GPa and the first contact with the straight line from the last read
+node to the 330 GPa anchor in place of the cubic join. The core uses the core module defaults
+(central density 12500 kg/m^3, length scale 7272 km, thermal expansivity 1.35e-5 1/K, heat
+capacity 840 J/kg/K), a radius of 3480 km and 136 GPa at the core-mantle boundary, on a grid of
+40001 radii.
 """
 
 from __future__ import annotations
@@ -38,73 +40,49 @@ def crossings(p, ad1, tm, t_cmb):
     return p[np.nonzero(np.sign(sh[1:]) != np.sign(sh[:-1]))[0]] / 1e9
 
 
-def _fade_40(p, ad1, tm, ratio, t_c, i):
-    """Print the crossing windows, touch points and slopes of the 40 GPa fade."""
-    band = (p >= 259e9) & (p <= p[0])
-    print(
-        f'  at first contact the adiabat lies up to {np.max(ad1[band] * ratio[i] - tm[band]):.1f} K '
-        f'above the liquidus over 259 to {p[0] / 1e9:.0f} GPa'
-    )
-    three = [
-        round(b, 2)
-        for b in np.arange(0.0, 7.0, 0.01)
-        if len(crossings(p, ad1, tm, t_c - b)) == 3
-    ]
-    runs = np.split(np.array(three), np.nonzero(np.diff(three) > 0.015)[0] + 1)
-    print(
-        '  3 crossings (0.01 K steps) from',
-        ', '.join(f'{run[0]:.2f} to {run[-1]:.2f} K' for run in runs),
-        'below T_c',
-    )
-    for b in (0.3, 5.0, 5.94, 5.96):
-        print(
-            f'  {b} K below T_c: crossings at',
-            np.round(crossings(p, ad1, tm, t_c - b), 1),
-            'GPa',
-        )
+def _windows(p, ad1, tm, t_c, ratio):
+    """Touch points, 3-crossing windows and the crossing pressures inside them."""
+    out = {}
     ext = [
         k
         for k in range(1, len(ratio) - 1)
         if (ratio[k] - ratio[k - 1]) * (ratio[k + 1] - ratio[k]) <= 0
     ]
-    print(
-        '  touch points',
-        [(round(float(p[k]) / 1e9, 1), round(float(t_c - ratio[k]), 2)) for k in ext],
-        '(GPa, K below T_c)',
-    )
+    out['touch'] = [(float(p[k]) / 1e9, float(t_c - ratio[k])) for k in ext]
+    three = [b for b in np.arange(0.0, 7.0, 0.01) if len(crossings(p, ad1, tm, t_c - b)) == 3]
+    runs = np.split(np.array(three), np.nonzero(np.diff(three) > 0.015)[0] + 1)
+    out['scan'] = [(float(run[0]), float(run[-1])) for run in runs]
+    out['ranges'] = []
+    for lo, hi in out['scan']:
+        cs = np.array([crossings(p, ad1, tm, t_c - b) for b in np.arange(lo, hi + 1e-9, 0.002)])
+        out['ranges'].append([(float(c.min()), float(c.max())) for c in cs.T])
+    out['at'] = {b: crossings(p, ad1, tm, t_c - b) for b in (0.3, 5.0, 5.94, 5.96)}
     g = np.asarray(AlloyLiquidus(COMP).gradient(p)) * 1e9
     dad = np.gradient(ad1, p) * 1e9 * (t_c - 5.0)
     near = (p >= 259e9) & (p <= 275e9)
-    print(
-        f'  259 to 275 GPa: liquidus {g[near].min():.2f} to {g[near].max():.2f} K/GPa, '
-        f'adiabat {dad[near].min():.2f} to {dad[near].max():.2f} K/GPa (5 K below T_c)'
-    )
+    out['slopes'] = (g[near].min(), g[near].max(), dad[near].min(), dad[near].max())
+    return out
 
 
-def _fades(p, r, ad1):
-    """Print the first contact for the 40 and 20 GPa fades."""
-    for fade in (40.0, 20.0):
-        al.HOMOLOGOUS_FADE_GPA = fade
-        tm = np.asarray(AlloyLiquidus(COMP).t_melt(p))
-        ratio = tm / ad1
-        t_c, i = ratio[0], int(np.argmax(ratio))
-        print(
-            f'fade {fade:g} GPa: T_c {t_c:.1f} K; first contact {p[i] / 1e9:.1f} GPa, '
-            f'r {r[i] / 1e3:.0f} km, {ratio[i] - t_c:+.2f} K against T_c'
-        )
-        if fade == 40.0:
-            _fade_40(p, ad1, tm, ratio, t_c, i)
-        else:
-            k = int(np.argmin(np.abs(p - 324e9)))
-            print(f'  contact at 324 GPa {ratio[k] - t_c:+.2f} K against T_c')
-
-
-def main():
+def numbers():
+    """The numbers of the Limits example, in GPa, km, K and K/GPa."""
     p, r, ad1 = profile()
-    print(f'centre pressure {p[0] / 1e9:.1f} GPa')
+    out = {'length_scale_km': CORE['length_scale'] / 1e3, 'p_centre': p[0] / 1e9}
     fade = al.HOMOLOGOUS_FADE_GPA
     try:
-        _fades(p, r, ad1)
+        for width in (40.0, 20.0):
+            al.HOMOLOGOUS_FADE_GPA = width
+            tm = np.asarray(AlloyLiquidus(COMP).t_melt(p))
+            ratio = tm / ad1
+            t_c, i = ratio[0], int(np.argmax(ratio))
+            key = f'fade{width:g}'
+            out[key] = {'t_c': t_c, 'p_first': p[i] / 1e9, 'r_first': r[i] / 1e3}
+            out[key]['k324'] = ratio[int(np.argmin(np.abs(p - 324e9)))] - t_c
+            if width == 40.0:
+                out[key]['hotter'] = ratio[i] - t_c
+                band = (p >= 259e9) & (p <= p[0])
+                out[key]['above'] = np.max(ad1[band] * ratio[i] - tm[band])
+                out[key].update(_windows(p, ad1, tm, t_c, ratio))
     finally:
         al.HOMOLOGOUS_FADE_GPA = fade
     data = al._data()
@@ -112,14 +90,44 @@ def main():
         for el in ('S', 'C'):
             x, y, d = data['joins'][el]
             data['joins'][el] = (x, y, np.array([d[1], d[1]]))
-        ratio = np.asarray(AlloyLiquidus(COMP).t_melt(p)) / ad1
-        i = int(np.argmax(ratio))
-        print(
-            f'straight line, fade {fade:g} GPa: first contact {p[i] / 1e9:.1f} GPa, '
-            f'r {r[i] / 1e3:.0f} km'
-        )
+        i = int(np.argmax(np.asarray(AlloyLiquidus(COMP).t_melt(p)) / ad1))
+        out['line'] = {'p_first': p[i] / 1e9, 'r_first': r[i] / 1e3}
     finally:
         al._data.cache_clear()
+    return out
+
+
+def main():
+    n = numbers()
+    f40, f20 = n['fade40'], n['fade20']
+    print(
+        f'length scale {n["length_scale_km"]:.0f} km; centre pressure {n["p_centre"]:.1f} GPa'
+    )
+    print(
+        f'fade 40 GPa: T_c {f40["t_c"]:.1f} K; first contact {f40["p_first"]:.1f} GPa, '
+        f'r {f40["r_first"]:.0f} km, {f40["hotter"]:+.2f} K against T_c; '
+        f'adiabat up to {f40["above"]:.1f} K above the liquidus over 259 GPa to the centre'
+    )
+    for (lo, hi), rng in zip(f40['scan'], f40['ranges']):
+        print(
+            f'  3 crossings (0.01 K steps) from {lo:.2f} to {hi:.2f} K below T_c, at',
+            ', '.join(f'{a:.1f} to {b:.1f}' for a, b in rng),
+            'GPa',
+        )
+    for b, c in f40['at'].items():
+        print(f'  {b} K below T_c: crossings at', np.round(c, 1), 'GPa')
+    print('  touch points', [(round(a, 1), round(b, 2)) for a, b in f40['touch']], '(GPa, K)')
+    print(
+        '  259 to 275 GPa: liquidus {:.2f} to {:.2f} K/GPa, adiabat {:.2f} to {:.2f} K/GPa'.format(
+            *f40['slopes']
+        )
+    )
+    print(
+        f'fade 20 GPa: first contact {f20["p_first"]:.1f} GPa (centre {n["p_centre"]:.1f}), '
+        f'r {f20["r_first"]:.0f} km; at 324 GPa {f20["k324"]:+.2f} K against its T_c'
+    )
+    line = n['line']
+    print(f'straight line: first contact {line["p_first"]:.1f} GPa, r {line["r_first"]:.0f} km')
 
 
 if __name__ == '__main__':
