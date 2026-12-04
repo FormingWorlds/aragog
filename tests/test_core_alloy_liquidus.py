@@ -992,8 +992,10 @@ def test_a_join_that_cannot_be_monotone_is_refused(rows, why):
     monotone region, or whose last rows are not 3 rising pressures with finite slopes, is
     refused with the reason; joins at alpha = 4 and 3.9 are accepted."""
     bad_rows = why.startswith(('a ', 'only'))
-    with pytest.raises(ValueError, match='3 rising pressures' if bad_rows else 'not monotone'):
+    with pytest.raises(Exception) as err:
         alloy._end_join(np.array(rows))
+    assert err.type is ValueError
+    err.match('3 rising pressures' if bad_rows else 'not monotone')
     x, y, d = alloy._end_join(np.array([[0.0, 3.0], [1.0, 2.0], [3.0, 1.5]]))
     np.testing.assert_array_equal(d, [-1.0, -0.25])
     np.testing.assert_array_equal((x, y), ([1.0, 3.0], [2.0, 1.5]))
@@ -1050,10 +1052,9 @@ def test_an_accepted_join_is_monotone_and_a_refused_one_is_not(w, gaps):
     try:
         xs, ys, d = alloy._end_join(rows)
     except ValueError:
-        signs = _hermite_slope_signs(
-            rows[1:, 0], rows[1:, 1], [(w[1] - w[0]) / gaps[0], (w[2] - w[1]) / gaps[1]]
-        )
-        assert min(signs) < 0.0 or (w[2] == w[1] and w[1] != w[0])
+        d = [(w[1] - w[0]) / gaps[0], (w[2] - w[1]) / gaps[1]]
+        signs = _hermite_slope_signs(rows[1:, 0], rows[1:, 1], d)
+        assert min(signs) < 0.0 or (d[1] == 0.0 and d[0] != 0.0)
     else:
         signs = _hermite_slope_signs(xs, ys, d)
         assert min(signs) >= -1e-12 * max(1.0, abs(d).max())
