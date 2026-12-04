@@ -353,6 +353,7 @@ class EntropyState:
         # RHS eval) that otherwise dominate the BDF hot path.
         self._P_stag_cached_id: int = -1
         self._S_sol_stag: npt.NDArray = np.zeros(n_staggered)
+        self._phi_mix_stag: npt.NDArray = np.zeros(n_staggered)  # cell fractions of Jmix
         self._S_liq_stag: npt.NDArray = np.zeros(n_staggered)
         self._dS_phase_stag: npt.NDArray = np.ones(n_staggered)
         self._pb_cache_hits: int = 0
@@ -681,10 +682,7 @@ class EntropyState:
         if self._surface_temperature_bc is not None:
             self._match_surface_gradient()
 
-        # Cell melt fraction of the mixing flux, from the cached phase boundaries rather than
-        # phase_staggered.melt_fraction(), whose round-off noise unsettles the Jacobian.
         self._ensure_phase_boundary_cache()
-        self._phi_mix_stag = mixing_melt_fraction((S - self._S_sol_stag) / self._dS_phase_stag)
 
         # ── MLT from entropy gradient ────────────────────────────────
         # The drive below acts only where dS/dr < 0; the floor applies while dS/dr < D
@@ -1009,6 +1007,11 @@ class EntropyState:
             # Bower et al. (2018) Eq. 9 with T_fus: Jmix = -kappa_c rho T_fus dS_fus dphi/dr, with
             # dphi/dr from the cell fractions on the dS/dr stencil: continuous in S.
             self._ensure_basic_phase_boundary_cache()
+            # Cell melt fraction from the cached phase boundaries rather than
+            # phase_staggered.melt_fraction(), whose round-off noise unsettles the Jacobian.
+            self._phi_mix_stag = mixing_melt_fraction(
+                (self._entropy_staggered - self._S_sol_stag) / self._dS_phase_stag
+            )
             xi_s = np.asarray(mesh.staggered.mass_radii).ravel()
             dphidr = np.zeros_like(self._dSdr)
             dphidr[1:-1] = np.diff(self._phi_mix_stag) / np.diff(xi_s)
