@@ -929,8 +929,8 @@ def test_each_eutectic_joins_its_330_gpa_end_value_without_a_slope_step(
     S, Hirose et al. 2021, p. 649; 3.35 wt% C, Mashino et al. 2019, Fig. 8) by a cubic with the
     slope of the read curve at its start and of the straight line at 330 GPa. Both ends are the
     table, the composition falls strictly between them, and the liquidus slope steps at the start
-    by under 0.01 K/GPa (0.05 with O, whose table has nodes at 270 and 275 GPa); the straight
-    segment steps it there by 1.0 to 3.4 K/GPa (S), 0.4 to 1.0 K/GPa (C) and 0.18 K/GPa or more
+    by under 1e-3 K/GPa (1.9e-4 at most; 0.05 with O, whose table has nodes at 270 and 275 GPa);
+    the straight line steps it there by 1.0 to 3.4 K/GPa (S), 0.4 to 1.0 K/GPa (C) and 0.18 K/GPa or more
     (the alloy with O)."""
     mixed = {'S': 0.02, 'C': 0.005, 'O': 0.03}
 
@@ -939,7 +939,7 @@ def test_each_eutectic_joins_its_330_gpa_end_value_without_a_slope_step(
         for el, (_, _, x0) in JOINS.items():
             for comp in JOIN_ALLOYS[el] + [mixed]:
                 g = AlloyLiquidus(comp).gradient(np.array([x0 - 1e-3, x0, x0 + 1e-3]) * 1e9)
-                out.append((np.ptp(np.asarray(g)) * 1e9, 0.05 if 'O' in comp else 0.01))
+                out.append((np.ptp(np.asarray(g)) * 1e9, 0.05 if 'O' in comp else 1e-3))
         return out
 
     for el, (table, _, node) in JOINS.items():
@@ -1029,26 +1029,32 @@ def test_a_join_that_cannot_be_monotone_is_refused(rows, why):
     assert d[0] == pytest.approx(-3.9)
 
 
-def test_a_shipped_table_with_a_bad_join_fails_at_load(monkeypatch):
+@pytest.mark.parametrize(
+    ('name', 'label', 'end'),
+    [('fe_c_composition', 'Fe-C', 1e-3), ('fe_s_composition', 'Fe-S', -1e-4)],
+    ids=['C end rises', 'S read slope over 4 times the secant'],
+)
+def test_a_shipped_table_with_a_bad_join_fails_at_load(monkeypatch, name, label, end):
     """A composition table whose last rows break the monotone join stops the first use of the
-    tables, before any liquidus value is computed."""
+    tables, before any liquidus value is computed: an Fe-C end above the last read node, and an
+    Fe-S end 1e-4 below it, whose secant is over 4 times flatter than the read slope."""
     real = alloy._table
 
-    def bad(name):
-        tab = real(name)
-        if name == 'fe_c_composition':
-            tab[-1, 1] = tab[-2, 1] + 1e-3
+    def bad(table):
+        tab = real(table)
+        if table == name:
+            tab[-1, 1] = tab[-2, 1] + end
         return tab
 
     alloy._data.cache_clear()
     monkeypatch.setattr(alloy, '_table', bad)
     try:
-        with pytest.raises(ValueError, match='Fe-C'):
+        with pytest.raises(ValueError, match=f'{label}.*not monotone'):
             alloy._data()
     finally:
         monkeypatch.undo()
         alloy._data.cache_clear()
-    assert alloy._data()['range']['C'] == (0.0, 330.0)
+    assert alloy._data()['range'][label[-1]] == (0.0, 330.0)
 
 
 def _least_slope(x, y, d):
@@ -1073,6 +1079,7 @@ def _least_slope(x, y, d):
 @example(w=[0.0, -2.0, -2.5], gaps=[1.0, 1.0])
 @example(w=[1.0, 1.0, 0.5], gaps=[1.0, 1.0])
 @example(w=[1.0, 0.0, 5e-324], gaps=[1.0, 2.0])
+@example(w=[3.9999999999999996, 0.0, -1.0], gaps=[1.0, 1.0])
 @example(w=[4.000000000000001, 0.0, -1.0], gaps=[1.0, 1.0])
 @example(w=[4.000000000000002, 0.0, -1.0], gaps=[1.0, 1.0])
 @example(w=[4.00000001, 0.0, -1.0], gaps=[1.0, 1.0])

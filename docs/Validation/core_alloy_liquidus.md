@@ -442,7 +442,7 @@ The 1512 $\pm$ 19 K of the 21.9 GPa liquid lie 55.62 K below the liquidus at 13 
 
 - the cubic equals the table at both ends and falls strictly between them;
 - its slope is the slope of the read curve at the start, and the slope of the straight line from the last read node to the anchor at 330 GPa, from both sides and at the node itself;
-- the slope of the liquidus steps by less than 0.01 K/GPa at the start, for 1, 2 and 4.8 wt% S and for 1, 2 and 3 wt% C;
+- the slope of the liquidus steps by less than 0.001 K/GPa at the start (at most 0.0002 K/GPa), for 1, 2 and 4.8 wt% S and for 1, 2 and 3 wt% C;
 - for the mixture of 2 wt% S, 0.5 wt% C and 3 wt% O the bound is 0.05 K/GPa, because the O table has nodes of its own at 270 and 275 GPa;
 - a table whose join cannot be monotone is refused when it loads (details below).
 
@@ -470,7 +470,7 @@ The test also replaces the cubic by the straight line. Then every one of these s
 
 ??? info "Test details"
     - Reference: Mori et al. (2017[^cite-mori2017]), Fig. 5; Mashino et al. (2019[^cite-mashino2019]), Figs. 3 and 8; Hirose et al. (2021[^cite-hirose2021]), p. 649; Fritsch & Carlson (1980[^cite-fritsch1980]), Lemmas 1 and 2.
-    - Tolerance: end values relative $10^{-12}$; slopes of the composition relative $10^{-3}$; slope step of the liquidus below 0.01 K/GPa (0.05 K/GPa with O), and above that bound with the straight line.
+    - Tolerance: end values relative $10^{-12}$; slopes of the composition relative $10^{-3}$; slope step of the liquidus below 0.001 K/GPa (0.05 K/GPa with O), and above that bound with the straight line.
     - Test id: `::test_each_eutectic_joins_its_330_gpa_end_value_without_a_slope_step`; the load check `::test_a_join_that_cannot_be_monotone_is_refused`, `::test_a_shipped_table_with_a_bad_join_fails_at_load`, `::test_an_accepted_join_is_monotone_and_a_refused_one_is_not` and `::test_inside_a_join_the_eutectic_and_the_liquidus_stay_bounded` (unit tier)
     - Command: `pytest -o "addopts=" tests/test_core_alloy_liquidus.py -k "join"`; the plots: `pytest -o "addopts=" tests/test_core_alloy_liquidus.py -k joins_its_330 --validation-plots`
 
