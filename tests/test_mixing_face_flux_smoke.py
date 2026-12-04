@@ -214,6 +214,30 @@ def test_the_phase_smoothing_does_not_act_on_the_mixing_flux():
     np.testing.assert_array_equal(jmix[0], jmix[1])
 
 
+def test_the_cubic_hermite_separation_weight_clips_gphi_with_a_width_of_1e_3():
+    """Under the cubic Hermite smoothing the bottom-up weight of the separation flux at each
+    face is 16 c^2 (1 - c)^2, with c the smooth clip of width 1e-3 of gphi in the cell below."""
+    y, heat = None, []
+    for gate in (True, False):
+        s = _parity_solver(
+            phase_smoothing='cubic_hermite',
+            gravitational_separation=True,
+            bottom_up_grav_sep=gate,
+        )
+        y = _profile(s, np.linspace(-0.2, 1.2, s._n_stag)) if y is None else y
+        s.dSdt(0.0, y)
+        heat.append(np.asarray(s.state._jgrav_heat).copy())
+    st = s.state
+    g = ((st._entropy_staggered - st._S_sol_stag) / st._dS_phase_stag).ravel()[:-1]
+    lo = 0.5 * (g + np.sqrt(g * g + 1e-6))
+    c = 0.5 * (lo + 1.0 - np.sqrt((1.0 - lo) ** 2 + 1e-6))
+    weight = 16.0 * c**2 * (1.0 - c) ** 2
+    raw, on = heat[1][1:-1], heat[0][1:-1]
+    m = raw != 0.0
+    assert m.sum() >= 4 and np.any(np.abs(g[m]) < 0.05), (g, raw)
+    np.testing.assert_allclose(on[m], raw[m] * weight[m], rtol=1e-12, atol=0.0)
+
+
 @pytest.mark.physics_invariant
 def test_the_jax_jacobian_through_both_joins_matches_a_finite_difference_of_numpy():
     """With cells in both cubic joins, in the mush and in pure melt and solid, jax.jacrev of the
