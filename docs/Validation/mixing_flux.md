@@ -48,7 +48,7 @@ Each case below says why the check exists, what it tests, how we know the right 
 
 **What it tests.** A mush column with $g = 0.5 + 0.25 \sin(\pi x)$, with $x$ the fraction of the way from the core-mantle boundary to the surface, on meshes of 20, 40, 80 and 160 nodes (19, 39, 79 and 159 cells). The test takes the largest error of $J_\mathrm{mix}$ over the interior faces, divided by the largest exact flux. The error must fall by 3.8 to 4.5 times each time the number of nodes doubles.
 
-**How we know the right answer.** For a known $g(r)$ the exact flux is $-\kappa_c\,\rho\,T_\mathrm{fus}\,\Delta S_\mathrm{fus}\,\phi'(g)\,\mathrm{d}g/\mathrm{d}r$ at each face, with $\mathrm{d}g/\mathrm{d}r$ from the sine and $\phi'(g)$ the derivative of the smooth clip, derived by hand. The mesh is uniform in mass coordinate and each face lies midway between the 2 cell centres in that coordinate, so a central difference has an error that falls 4 times for each halving of the cells (second order). Doubling the nodes shrinks the cells by a little more than 2 (39/19 = 2.05). So second order predicts ratios of 4.21, 4.10 and 4.05, and the measured ratios are close to these. The same flux from a gradient shifted by one cell falls 2 times (first order), so the test tells the 2 apart.
+**How we know the right answer.** For a known $g(r)$ the exact flux is $-\kappa_c\,\rho\,T_\mathrm{fus}\,\Delta S_\mathrm{fus}\,\phi'(g)\,\mathrm{d}g/\mathrm{d}r$ at each face, with $\mathrm{d}g/\mathrm{d}r$ from the sine and $\phi'(g)$ the derivative of the smooth clip, derived by hand. The mesh is uniform in mass coordinate and each face lies midway between the 2 cell centres in that coordinate, so a central difference has an error that falls 4 times each time the cell size halves (second order). Doubling the nodes shrinks the cells by a little more than 2 (39/19 = 2.05). So second order predicts ratios of 4.21, 4.10 and 4.05, and the measured ratios are close to these. The same flux from a gradient shifted by one cell falls 2 times (first order), so the test tells the 2 apart.
 
 **Why it matters.** Inside a mush, the mixing flux moves latent heat at every depth. A first-order error would change the freezing rate with the number of cells.
 
@@ -57,7 +57,7 @@ Each case below says why the check exists, what it tests, how we know the right 
 
 **How to read the plot.** Both axes are logarithmic. The x axis is the number of nodes; the y axis is the largest error of $J_\mathrm{mix}$, divided by the largest exact flux. Circles are the code, squares the gradient shifted by one cell (shifted gradient), triangles the bracket form. The thin lines show slopes of 2 and 1. A pass is circles on the slope-2 line.
 
-**Known limit.** Beyond the plotted 160 nodes the error falls 4.0 times from 160 to 320 nodes, but only 3.1 times from 320 to 640 nodes ($1.05 \times 10^{-6}$ at 640). A second error of about $2 \times 10^{-7}$ that does not fall with the mesh would explain that; its cause is not checked. At 160 nodes such an error is below 2 % of the error.
+**Known limit.** Beyond the plotted 160 nodes, the error falls 4.02 times from 160 to 320 nodes, as second order predicts (4.03). From 320 to 640 nodes it falls only 3.09 times, against 4.01 predicted ($1.05 \times 10^{-6}$ at 640). So a second error shows only on the finest mesh; its cause is not checked, and no test runs these meshes.
 
 ??? info "Test details"
     - Reference: the exact flux $-\kappa_c\,\rho\,T_\mathrm{fus}\,\Delta S_\mathrm{fus}\,\phi'(g)\,\mathrm{d}g/\mathrm{d}r$ of the prescribed profile.
@@ -109,7 +109,7 @@ Each case below says why the check exists, what it tests, how we know the right 
 
 **How to read the plot.** Both axes are logarithmic. The x axis is the sweep step, in $g$ of the middle cell; the y axis is the largest change of $J_\mathrm{mix}$ at any face between 2 states next to each other. Circles are the code, triangles the bracket form, squares the bracket form with a hard switch at the face. A pass is circles on a line of slope 1; the squares stay flat.
 
-**Known limit.** The column above has the default convective threshold $D = 0$ (`convective_threshold` in `[energy]`, J kg$^{-1}$ K$^{-1}$ m$^{-1}$). For a positive `eddy_diffusivity_chemical` and $D > 0$ the flux of a mush jumps where $\partial S/\partial r$ changes sign. On the unstable side a minimum drive keeps $\kappa_c$ at its value for $D$ as $\partial S/\partial r$ goes to 0. On the stable side $\kappa_c$ is 0. On a 30-cell mush, at the faces at least 3 cells from a boundary, the flux goes from a median of $-6.2 \times 10^7$ W m$^{-2}$ (largest size $2.4 \times 10^{10}$ W m$^{-2}$) to 0 when the gradient changes from $-10^{-9}$ to $+10^{-9}$ J kg$^{-1}$ K$^{-1}$ m$^{-1}$. No test checks these numbers; the Test details give the state.
+**Known limit.** The column above has the default convective threshold $D = 0$ (`convective_threshold` in `[energy]`, J kg$^{-1}$ K$^{-1}$ m$^{-1}$). For a positive `eddy_diffusivity_chemical` and $D > 0$ the flux of a mush jumps where $\partial S/\partial r$ changes sign. On the unstable side the code drives convection with a gradient of at least $D$ (the minimum drive), so $\kappa_c$ keeps its value for $D$ as $\partial S/\partial r$ goes to 0. On the stable side $\kappa_c$ is 0. On a 30-cell mush, at the faces at least 3 cells from a boundary, the flux goes from a median of $-6.2 \times 10^7$ W m$^{-2}$ (largest size $2.4 \times 10^{10}$ W m$^{-2}$) to 0 when the gradient changes from $-10^{-9}$ to $+10^{-9}$ J kg$^{-1}$ K$^{-1}$ m$^{-1}$. No test checks these numbers; the Test details give the state.
 
 ??? info "Test details"
     - Reference: $\phi = 1$ exactly for $g \ge 1.02$ in Eq. 9 of Bower et al. (2018); continuity of $\phi$ and $\kappa_c$ in the entropy.
@@ -122,11 +122,20 @@ Each case below says why the check exists, what it tests, how we know the right 
 ## Known limit: speed under a falling liquidus
 
 The cases above do not check how fast the solver runs.
-Under a liquidus whose entropy falls with pressure, the solve slows down when the cells of a molten column come near the liquidus.
-The PALEOS MgSiO$_3$ liquidus falls above 164.8 GPa.
-In one PROTEUS run of a 3 $M_\oplus$ planet from a molten start (core-mantle boundary at 296 GPa, 80 nodes, `eddy_diffusivity_chemical` = 1), the time step from 3134 to 3269 yr takes 3 432 429 CVODE steps.
-With a liquidus that does not fall (constant at 9923.5 J kg$^{-1}$ K$^{-1}$ above 124.7 GPa), the step at the same time takes 44 CVODE steps.
-With the bracket form and the falling liquidus, CVODE reaches its step limit at 2497 yr in 2 attempts.
+In some EOS tables the liquidus entropy falls as the pressure grows.
+Under such a liquidus the solve slows down when the cells of a molten column come near the liquidus.
+The PALEOS MgSiO$_3$ tables, the [default tables](../Explanations/spider_comparison.md#default-thermodynamic-tables) of Aragog, have such a liquidus above 164.8 GPa.
+
+The numbers come from one PROTEUS run of a planet of 3 Earth masses from a molten start (core-mantle boundary at 296 GPa, 80 nodes):
+
+- With the PALEOS liquidus, the Aragog call from 3134 to 3269 yr takes 3 432 429 internal steps of CVODE, the time integrator.
+- With a liquidus that does not fall, the call at the same time takes 44 steps. This liquidus is constant at 9923.5 J kg$^{-1}$ K$^{-1}$ above 124.7 GPa, and it also differs from the PALEOS liquidus at lower pressures (by $-30$ to $+125$ J kg$^{-1}$ K$^{-1}$), so the comparison does not isolate the fall.
+- With the bracket form and the PALEOS liquidus, CVODE reaches its step limit at 2497 yr. Aragog then repeats the call with more steps and a looser tolerance, and the first repeat reaches the limit too. So the bracket form does not avoid the slow-down.
+
 No test checks these numbers; the cause is open ([aragog#133](https://github.com/FormingWorlds/aragog/issues/133)).
+
+??? info "Run details"
+    - Config: `planet.mass_tot` = 3, `interior_struct.zalmoxis.mantle_eos` = `"PALEOS-2phase:MgSiO3"`, `interior_energetics.num_levels` = 80, `interior_energetics.rtol` = $10^{-8}$, `interior_energetics.atol` = $10^{-10}$, `eddy_diffusivity_thermal` = 1, `eddy_diffusivity_chemical` = 1.
+    - Steps: the sum of `nst` over the CVODE solves of the call in the PROTEUS log. A step limit is the CVODE error `CV_TOO_MUCH_WORK`; the repeat uses `max_steps` 200 000 and `rtol` $2 \times 10^{-8}$.
 
 [^cite-bower2018]: D. J. Bower, P. Sanan, A. S. Wolf, *[Numerical solution of a non-linear conservation law applicable to the interior dynamics of partially molten planets](https://doi.org/10.1016/j.pepi.2017.11.004)*, Physics of the Earth and Planetary Interiors, 274, 49-62, 2018. [SciX](https://scixplorer.org/abs/2018PEPI..274...49B/abstract).

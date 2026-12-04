@@ -115,7 +115,7 @@ $$
 
 - $\kappa_c$ is the chemical eddy diffusivity (m$^2$ s$^{-1}$): the mixing-length $\kappa_h$ before the floor and before the factor `eddy_diffusivity_thermal`, times `eddy_diffusivity_chemical`. Where that setting is negative, $\kappa_c$ is its magnitude on every node.
 - $\rho$ is the density (kg m$^{-3}$) and $\Delta S_\mathrm{fus} = S_\mathrm{liq} - S_\mathrm{sol}$ the entropy of fusion (J kg$^{-1}$ K$^{-1}$) at the local pressure.
-- $T_\mathrm{fus} = L/\Delta S_\mathrm{fus}$ is the fusion temperature (K), the mean of the solidus and liquidus temperatures at the pressure of the face, with $L$ the latent heat of the EOS. So $\rho\,T_\mathrm{fus}\,\Delta S_\mathrm{fus} = \rho L$, the latent heat per volume.
+- $T_\mathrm{fus}$ is the fusion temperature (K), the mean of the solidus and liquidus temperatures at the pressure of the face. The EOS defines the latent heat as $L = T_\mathrm{fus}\,\Delta S_\mathrm{fus}$, so $\rho\,T_\mathrm{fus}\,\Delta S_\mathrm{fus} = \rho L$, the latent heat per volume.
 
 Bower et al. (2018) Eq. 9 has the temperature $T$ and $\kappa_h$ in place of $T_\mathrm{fus}$ and $\kappa_c$. The flux is zero where $\phi$ does not change with radius, and it is zero at the CMB face and at the surface face.
 
