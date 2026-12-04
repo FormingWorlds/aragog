@@ -14,7 +14,7 @@ Each case below says why the check exists, what it tests, how we know the right 
 - $\phi$ is the cell melt fraction that the mixing flux uses: $g$ smoothly clipped to $[0, 1]$, exactly 0 for $g \le -0.02$ and exactly 1 for $g \ge 1.02$.
 - $J_\mathrm{mix}$ is the mixing heat flux at a face between 2 cells, in W m$^{-2}$; negative is downward.
 - The bracket form is the SPIDER form of the same flux, which takes $\phi$ at the face and multiplies the flux by a tanh weight of the face value of $g$. Each test computes it on the same state, as the case to compare with.
-- All cases use the SPIDER test tables with a fixed chemical eddy diffusivity $\kappa_c = 1$ m$^2$ s$^{-1}$, so that the flux depends on the melt fractions only.
+- All cases use the SPIDER test tables. The first 3 cases use a fixed chemical eddy diffusivity $\kappa_c = 1$ m$^2$ s$^{-1}$; the flux then depends on the state through $\rho$, $T_\mathrm{fus}\,\Delta S_\mathrm{fus}$ and the cell melt fractions. The last case uses the mixing-length $\kappa_c$ of a run (`eddy_diffusivity_chemical` = 1), which also depends on the entropy gradient.
 
 ## No step in the flux while the cell above a mush melts out
 
@@ -84,5 +84,32 @@ Each case below says why the check exists, what it tests, how we know the right 
     - Test id: `tests/test_mixing_face_flux_validation.py::test_pure_melt_faces_carry_no_mixing_flux_down_to_the_cut`
     - Command: `pytest tests/test_mixing_face_flux_validation.py -k pure_melt` (add `--validation-plots` to write the plot pair)
     - Related smoke test (no plot): the cell melt fraction is exactly 0 for $g \le -0.02$, and `tests/test_mixing_face_flux_smoke.py::test_pure_solid_cells_exchange_no_mixing_flux` checks that a column of pure solid has $J_\mathrm{mix}$ exactly 0 at every face, with a fixed and with the mixing-length $\kappa_c$.
+
+## A moving front under the mixing-length eddy diffusivity
+
+**Why this check exists.** The cases above use a fixed $\kappa_c$. In a run, $\kappa_c$ is the mixing-length eddy diffusivity, which vanishes where the entropy grows upward and is large in a convecting column. A switch at the face that returns under that $\kappa_c$ would make the flux jump each time the front passes a cell.
+
+**What it tests.** A column of 19 cells with $\mathrm{d}S/\mathrm{d}r = -10^{-6}$ J kg$^{-1}$ K$^{-1}$ m$^{-1}$, close to an adiabat, so that $\kappa_c$ is positive at every face (from $6.1 \times 10^4$ to $1.07 \times 10^7$ m$^2$ s$^{-1}$). The test shifts the entropy of the whole column so that the middle cell goes from $g = 1.05$ to $0.95$, in 20, 200 and 2000 equal steps. In every state, each face between 2 cells with $g \ge 1.02$ must carry exactly 0. The largest step of the flux over all faces must fall by 8 to 12 times each time the sweep step falls 10 times.
+
+**How we know the right answer.** The cell melt fraction is exactly 1 for $g \ge 1.02$, so Eq. 9 of Bower et al. (2018)[^cite-bower2018] gives 0 between 2 such cells, for any $\kappa_c$. The melt fraction and $\kappa_c$ change continuously with the entropy, so the largest step must fall in proportion to the sweep step. A flux with a switch at the face keeps a step of the same size however small the sweep step is; the test builds that case from the bracket form with a hard switch at face $g = 1$.
+
+**Why it matters.** In a run the front moves through the cells under the mixing-length $\kappa_c$, and the flux at the front reaches $7.2 \times 10^{10}$ W m$^{-2}$ in this column. A step there would show as a step in the heat flow of the run.
+
+![Magnitude of the mixing flux at each face against g at the face, for the cell melt fractions and the bracket form, under the mixing-length eddy diffusivity](../assets/validation/mixing_production_column.svg#only-light){ width="80%" }
+![Magnitude of the mixing flux at each face against g at the face, for the cell melt fractions and the bracket form, under the mixing-length eddy diffusivity](../assets/validation/mixing_production_column_dark.svg#only-dark){ width="80%" }
+
+**How to read the plot.** The plot shows the state of the 200-step sweep in which the middle cell is closest to $g = 1$. The x axis is $g$ at the face, the mean of the 2 cells. The y axis is $|J_\mathrm{mix}| + 1$ W m$^{-2}$, on a logarithmic scale; the added 1 lets an exact 0 show on the plot. The dots are the code; the dashed line is the bracket form. The vertical line marks $g = 1.02$. A pass is dots on the bottom line at the faces between 2 melt cells, where the bracket form still carries its tanh tail.
+
+![Largest step of the mixing flux against the sweep step, for the cell melt fractions, the bracket form and the bracket form with a hard switch at the face](../assets/validation/mixing_production_steps.svg#only-light){ width="80%" }
+![Largest step of the mixing flux against the sweep step, for the cell melt fractions, the bracket form and the bracket form with a hard switch at the face](../assets/validation/mixing_production_steps_dark.svg#only-dark){ width="80%" }
+
+**How to read the plot.** Both axes are logarithmic. The x axis is the sweep step, in $g$ of the middle cell; the y axis is the largest change of $J_\mathrm{mix}$ at any face between 2 states next to each other. Circles are the code, triangles the bracket form, squares the bracket form with a hard switch at the face. A pass is circles on a line of slope 1; the squares stay flat.
+
+??? info "Test details"
+    - Reference: $\phi = 1$ exactly for $g \ge 1.02$ in Eq. 9 of Bower et al. (2018); continuity of $\phi$ and $\kappa_c$ in the entropy.
+    - Tolerance: exactly 0 on every face between cells with $g \ge 1.02$, in all 2001 states of the finest sweep (15154 faces in all, measured 0); step ratio between 8 and 12 per 10 times smaller sweep step (measured 9.35 and 10.00; largest step $3.48 \times 10^{10}$, $3.72 \times 10^9$ and $3.72 \times 10^8$ W m$^{-2}$).
+    - Discrimination: on the same faces the bracket form carries up to $5.98 \times 10^8$ W m$^{-2}$; the test asserts more than $10^6$. The bracket form with a hard switch keeps a step of $7.4$ to $7.5 \times 10^{10}$ W m$^{-2}$ at every sweep step; the test asserts that the step does not fall below half from one sweep to the next, and that at the finest sweep it is more than 100 times the step of the code. On the solver of the bracket form the test fails at the check of exactly 0 between melt cells.
+    - Test id: `tests/test_mixing_production_front.py::test_production_kappa_c_front_has_no_flux_in_pure_melt_and_no_step`
+    - Command: `pytest tests/test_mixing_production_front.py` (add `--validation-plots` to write the 2 plot pairs)
 
 [^cite-bower2018]: D. J. Bower, P. Sanan, A. S. Wolf, *[Numerical solution of a non-linear conservation law applicable to the interior dynamics of partially molten planets](https://doi.org/10.1016/j.pepi.2017.11.004)*, Physics of the Earth and Planetary Interiors, 274, 49-62, 2018. [SciX](https://scixplorer.org/abs/2018PEPI..274...49B/abstract).

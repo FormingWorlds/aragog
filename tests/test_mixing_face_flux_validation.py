@@ -15,27 +15,12 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from aragog.solver.entropy_state import _spider_get_smoothing
 from aragog.utilities import MIX_CLIP_EPS
 from tests.conftest import assert_legend_clear, needs_eos, opaque_legend
 from tests.test_mixing_face_flux_smoke import _profile, _solver
+from tests.test_mixing_production_front import _bracket_jmix
 
 pytestmark = [pytest.mark.smoke, needs_eos, pytest.mark.timeout(60)]
-
-
-def _bracket_jmix(st):
-    """Mixing flux of the bracket form with the SPIDER tanh smoothing (width 0.01) at the face,
-    from the quantities of the state's last update [W/m^2]."""
-    eos = st.phase_basic._eos
-    p = np.asarray(st.phase_basic.pressure).ravel()
-    phi = np.asarray(st.phase_basic.melt_fraction()).ravel()
-    slope = phi * eos.liquidus_entropy_dP(p) + (1.0 - phi) * eos.solidus_entropy_dP(p)
-    bracket = st._dSdr - slope * st._dP_dr_basic
-    g_face = (st._entropy_basic - st._S_sol_basic) / st._dS_phase_basic
-    rho = np.asarray(st._rho_basic_diag)
-    j = -st._kappac * rho * st._T_fus_basic * bracket * _spider_get_smoothing(g_face, 0.01)
-    j[0] = j[-1] = 0.0
-    return j
 
 
 def _front_sweep(g_cell):
