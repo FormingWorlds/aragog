@@ -116,7 +116,8 @@ def _data() -> dict:
     Raises
     ------
     ValueError
-        If the end join of the Fe-S or Fe-C composition table is not monotone.
+        If :func:`_end_join` refuses the end of the Fe-S or Fe-C composition table; the message
+        names the element.
     """
     comp = {el: _table(f'fe_{el.lower()}_composition') for el in DEPRESSING}
     low = {el: _table(f'fe_{el.lower()}_low_pressure') for el in ('S', 'C')}

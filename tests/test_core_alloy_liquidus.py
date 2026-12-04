@@ -992,11 +992,10 @@ def test_a_join_that_cannot_be_monotone_is_refused(rows, why):
     """Fritsch & Carlson (1980, p. 240, Lemmas 1 and 2): a join whose end slopes leave the
     monotone region, or whose last rows are not 3 rising pressures with finite slopes, is
     refused with the reason; joins at alpha = 4 and 3.9 are accepted."""
-    bad_rows = why.startswith(('a ', 'only'))
     with pytest.raises(Exception) as err:
         alloy._end_join(np.array(rows))
     assert err.type is ValueError
-    err.match('3 rising pressures' if bad_rows else 'not monotone')
+    err.match('3 rising pressures' if why.startswith(('a ', 'only')) else 'not monotone')
     x, y, d = alloy._end_join(np.array([[0.0, 3.0], [1.0, 2.0], [3.0, 1.5]]))
     np.testing.assert_array_equal(d, [-1.0, -0.25])
     np.testing.assert_array_equal((x, y), ([1.0, 3.0], [2.0, 1.5]))
