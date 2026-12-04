@@ -183,7 +183,10 @@ def test_the_cp_over_t_closure_raises_the_closure_fault(monkeypatch):
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize(
     ('stratified', 'method'),
-    [(False, 'radau'), pytest.param(True, 'cvode', marks=pytest.mark.slow)],
+    [
+        (False, 'radau'),
+        pytest.param(True, 'cvode', marks=[pytest.mark.slow, pytest.mark.timeout(1800)]),
+    ],
 )
 def test_core_module_node_follows_the_core_top_temperature(stratified, method):
     """In core_module the CMB node rides on the core top: both change by the same amount."""
