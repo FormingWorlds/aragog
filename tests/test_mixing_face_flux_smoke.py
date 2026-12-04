@@ -83,9 +83,10 @@ def test_pure_solid_cells_exchange_no_mixing_flux(kappa_c_setting):
 @pytest.mark.physics_invariant
 def test_the_face_above_a_mush_carries_eq9_with_the_cell_fractions():
     """A liquid layer (gphi = 2) over a mush (gphi = 0.5): only the face between them carries
-    a mixing flux (the liquid faces exactly 0, the mush faces 0 to the round-off of gphi), Jmix = -kappa_c rho T_fus dS_fus (1 - phi_d) / dr with phi_d the cell
-    fraction below and dr the solver's own face spacing. A face fraction of the liquid side
-    (gphi 1.25 at the face) would give no flux there."""
+    a mixing flux (the liquid faces exactly 0, the mush faces 0 to the round-off of gphi).
+    There Jmix = -kappa_c rho L (1 - phi_d) / dr, with the configured kappa_c, L from the EOS
+    latent heat at the face pressure, phi_d the cell fraction below and dr the solver's own face
+    spacing. A face fraction of the liquid side (gphi 1.25 at the face) would give no flux."""
     s = _solver()
     n = s._n_stag
     k = n // 2  # basic node between staggered k - 1 (mush) and k (liquid)
@@ -97,16 +98,22 @@ def test_the_face_above_a_mush_carries_eq9_with_the_cell_fractions():
     xi = np.asarray(mesh.staggered.mass_radii).ravel()
     dxidr = np.asarray(mesh.dxidr).ravel()
     rho = np.asarray(st._rho_basic_diag).ravel()
+    p_basic = np.asarray(st.phase_basic.pressure, dtype=float).ravel()
+    latent = float(np.asarray(st.phase_basic._eos.latent_heat(p_basic)).ravel()[k])
     expect = (
         -KAPPA_C
         * rho[k]
-        * st._T_fus_basic[k]
-        * st._dS_phase_basic[k]
+        * latent
         * (1.0 - mixing_melt_fraction(0.5))
         / (xi[k] - xi[k - 1])
         * dxidr[k]
     )
     assert expect < -1.0e3
+    # The node temperature differs from T_fus = L / dS_fus here, so T in place of T_fus fails.
+    assert (
+        abs(np.asarray(st._T_basic_diag).ravel()[k] * st._dS_phase_basic[k] / latent - 1.0)
+        > 1e-3
+    )
     assert jmix[k] == pytest.approx(expect, rel=1e-12)
     assert np.all(jmix[k + 1 :] == 0.0), jmix[k + 1 :]
     assert np.all(np.abs(jmix[:k]) < 1e-12 * abs(expect)), jmix[:k]
