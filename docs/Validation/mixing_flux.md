@@ -119,4 +119,14 @@ Each case below says why the check exists, what it tests, how we know the right 
     - Command: `pytest tests/test_mixing_production_front.py` (add `--validation-plots` to write the 2 plot pairs)
     - State of the Known limit (not checked by a test): the 30 cells that `_solver(n_nodes=31)` in `tests/test_mixing_face_flux_smoke.py` builds on the SPIDER test tables, $D = 10^{-6}$, `eddy_diffusivity_chemical` = 1, entropy $S_0 + (\partial S/\partial r)(r - \bar r)$ with $S_0$ the mean over the cells of the entropy at $g = 0.4$ ($S_0$ alone gives $g$ = 0.36 to 0.99) and $\bar r$ the mean cell radius; the numbers are for the faces at least 3 cells from a boundary, where the flux is downward at every face at $-10^{-9}$.
 
+## Known limit: speed under a falling liquidus
+
+The cases above do not check how fast the solver runs.
+Under a liquidus whose entropy falls with pressure, the solve slows down when the cells of a molten column come near the liquidus.
+The PALEOS MgSiO$_3$ liquidus falls above 164.8 GPa.
+In one PROTEUS run of a 3 $M_\oplus$ planet from a molten start (core-mantle boundary at 296 GPa, 80 nodes, `eddy_diffusivity_chemical` = 1), the time step from 3134 to 3269 yr takes 3 432 429 CVODE steps.
+With a liquidus that does not fall (constant at 9923.5 J kg$^{-1}$ K$^{-1}$ above 124.7 GPa), the step at the same time takes 44 CVODE steps.
+With the bracket form and the falling liquidus, CVODE reaches its step limit at 2497 yr in 2 attempts.
+No test checks these numbers; the cause is open ([aragog#133](https://github.com/FormingWorlds/aragog/issues/133)).
+
 [^cite-bower2018]: D. J. Bower, P. Sanan, A. S. Wolf, *[Numerical solution of a non-linear conservation law applicable to the interior dynamics of partially molten planets](https://doi.org/10.1016/j.pepi.2017.11.004)*, Physics of the Earth and Planetary Interiors, 274, 49-62, 2018. [SciX](https://scixplorer.org/abs/2018PEPI..274...49B/abstract).
