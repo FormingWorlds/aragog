@@ -432,7 +432,11 @@ The 1512 $\pm$ 19 K of the 21.9 GPa liquid lie 55.62 K below the liquidus at 13 
 - the cubic equals the table at both ends and falls strictly between them;
 - its slope is the slope of the read curve at the start, and the slope of the straight line from the last read node to the anchor at 330 GPa, from both sides and at the node itself;
 - the slope of the liquidus steps by less than 0.01 K/GPa at the start, for 1, 2 and 4.8 wt% S and for 1, 2 and 3 wt% C, and by less than 0.05 K/GPa for the mixture of 2 wt% S, 0.5 wt% C and 3 wt% O, whose O table has nodes at 270 and 275 GPa; with the straight line in place of the cubic every one of these steps lies above its bound;
-- at the first use of the tables, a composition table is refused, with the element named in the error, when its last rows:
+- a table whose join cannot be monotone is refused when it loads (details below).
+
+??? note "Details"
+    At the first use of the tables, a composition table is refused, with the element named in the error, when its last rows:
+
     - are not 3 rows with rising pressures and finite slopes: fewer than 3 rows, a repeated or falling pressure, or a missing value (error "not 3 rising pressures with finite values");
     - give a cubic that is not monotone: a read slope against the sign of the straight line to the anchor, or more than 4 times its slope (error "not monotone").
 
@@ -440,17 +444,15 @@ The 1512 $\pm$ 19 K of the 21.9 GPa liquid lie 55.62 K below the liquidus at 13 
 
 **Why it matters.** A step in the slope of the liquidus moves the depth where the adiabat first meets it, so it can shift the place where a core starts to freeze.
 
-The cubic has a cost for C. Near 310 GPa it falls up to 15 % faster than the straight line, so more C alloys have a liquidus that falls with pressure there ([the slope of the liquidus](#the-slope-of-the-liquidus)).
-
 ![Fe-S eutectic composition and liquidus slope against pressure near the join from 275 to 330 GPa](../assets/validation/core_alloy_liquidus_eutectic_join_s.svg#only-light){ width="90%" }
 ![Fe-S eutectic composition and liquidus slope against pressure near the join from 275 to 330 GPa](../assets/validation/core_alloy_liquidus_eutectic_join_s_dark.svg#only-dark){ width="90%" }
 
 ![Fe-C eutectic composition and liquidus slope against pressure near the join from 270 to 330 GPa](../assets/validation/core_alloy_liquidus_eutectic_join_c.svg#only-light){ width="90%" }
 ![Fe-C eutectic composition and liquidus slope against pressure near the join from 270 to 330 GPa](../assets/validation/core_alloy_liquidus_eutectic_join_c_dark.svg#only-dark){ width="90%" }
 
-**How to read the plot.** The left panels show the eutectic composition in wt% against the pressure in GPa from 150 to 370 GPa: the 2 reads of the paper figure, the table nodes, the Aragog curve and, dashed, the straight line from the last read node to the anchor. The vertical line marks the last read node. The Aragog curve leaves the straight line there and meets it again at 330 GPa. The right panels show the slope $dT/dP$ of the liquidus in K/GPa for 2 compositions. A pass means that the slope has no step at the vertical line.
+**How to read the plot.** The left panels show the eutectic composition in wt% against the pressure in GPa from 150 to 370 GPa: the 2 reads of the paper figure, the table nodes, the Aragog curve and, dashed, the straight line from the last read node to the anchor. The vertical line marks the last read node. The Aragog curve leaves the straight line there and meets it again at 330 GPa. The right panels show the slope $dT/dP$ of the liquidus in K/GPa for 1 and 4.8 wt% S (top plot) and 1 and 3 wt% C (bottom plot). A pass means that the slope has no step at the vertical line.
 
-**Known limit.** The case checks the shape of the join, not its values. From 275 GPa (S) or 270 GPa (C) to 330 GPa no experiment constrains the eutectic composition. The size of this choice is in the [limits of the liquidus](../Explanations/core_alloy_liquidus.md#limits).
+**Known limit.** The case checks the shape of the join, not its values. From 275 GPa (S) or 270 GPa (C) to 330 GPa no experiment constrains the eutectic composition. The size of this choice is in the [limits of the liquidus](../Explanations/core_alloy_liquidus.md#limits). For C the cubic has a cost. Near 310 GPa it falls up to 15 % faster than the straight line, so more C alloys have a liquidus that falls with pressure there ([the slope of the liquidus](#the-slope-of-the-liquidus)).
 
 ??? info "Test details"
     - Reference: Mori et al. (2017[^cite-mori2017]), Fig. 5; Mashino et al. (2019[^cite-mashino2019]), Figs. 3 and 8; Hirose et al. (2021[^cite-hirose2021]), p. 649; Fritsch & Carlson (1980[^cite-fritsch1980]), Lemmas 1 and 2.
