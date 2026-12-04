@@ -148,6 +148,50 @@ def test_the_jax_mixing_flux_is_zero_in_pure_melt_and_matches_numpy_in_a_mush():
         np.testing.assert_allclose(_jax_rhs(s, y), f_np, rtol=1e-10)
 
 
+def _parity_solver(cells=(0.0, 0.0), rheology=False, eddy_chem=-KAPPA_C):
+    """The BC 5 table solver with mixing on, the given end cells, solid rheology and chemical
+    eddy diffusivity."""
+    from aragog.rheology import SolidRheologyParams
+
+    s = _bc5_solver('quasi_steady', t_surf=1445.0, cells=cells)
+    s.parameters.energy.mixing = True
+    s.parameters.energy.eddy_diffusivity_chemical = eddy_chem
+    s.parameters.phase_solid.rheology = SolidRheologyParams(enabled=rheology)
+    s.initialize()
+    return s
+
+
+@pytest.mark.physics_invariant
+def test_the_jax_mixing_flux_matches_numpy_on_a_refined_cmb_cell():
+    """With a 3000 m CMB cell under cells some 100 times thicker, the face spacing of the dphi/dr
+    stencil differs from face to face; across the liquidus, the solidus and the mush the JAX
+    and numpy right-hand sides agree, with a mixing flux at more than one face."""
+    s = _parity_solver(cells=(3000.0, 'uniform'))
+    dr = np.diff(np.ravel(s.state._evaluator.mesh.basic.radii))
+    assert dr[0] == pytest.approx(3000.0, rel=1e-6) and dr.max() > 100.0 * dr[0]
+    for lo, hi in ((0.3, 1.5), (-0.035, 0.045), (0.975, 1.055), (1.2, -0.2)):
+        y = _profile(s, np.linspace(lo, hi, s._n_stag))
+        f_np = np.asarray(s.dSdt(0.0, y)).ravel()
+        assert np.count_nonzero(np.asarray(s.state._jmix_heat)) > 1
+        np.testing.assert_allclose(_jax_rhs(s, y), f_np, rtol=1e-10)
+
+
+@pytest.mark.physics_invariant
+def test_solid_rheology_reaches_the_mixing_flux_through_the_mixing_length_kappa_c():
+    """With solid rheology on and the mixing-length kappa_c, the viscosity of the solid changes
+    kappa_c and so the mixing flux of a mush by more than 10 % against rheology off, and the
+    JAX and numpy right-hand sides agree with rheology on."""
+    on, off = _parity_solver(rheology=True, eddy_chem=1.0), _parity_solver(eddy_chem=1.0)
+    for lo, hi in ((0.6, 0.2), (0.3, -0.1)):
+        y = _profile(on, np.linspace(lo, hi, on._n_stag))
+        f_on = np.asarray(on.dSdt(0.0, y)).ravel()
+        j_on = np.asarray(on.state._jmix_heat).copy()
+        off.dSdt(0.0, y)
+        j_off = np.asarray(off.state._jmix_heat)
+        assert np.abs(j_on - j_off).max() > 0.1 * np.abs(j_off).max() > 0.0
+        np.testing.assert_allclose(_jax_rhs(on, y), f_on, rtol=1e-10)
+
+
 def _smoothing_solver(mode, grav):
     """The BC 5 table solver with mixing on, the given phase smoothing and separation flag."""
     s = _bc5_solver('quasi_steady', t_surf=1445.0)
