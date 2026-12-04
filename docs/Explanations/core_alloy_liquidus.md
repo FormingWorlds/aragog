@@ -266,14 +266,15 @@ What does `AlloyLiquidus` do outside its valid inputs? It refuses an invalid com
 
 - The C cubic falls faster than the straight line in its middle. Inside their eutectic, alloys of 3.24 to 3.47 wt% C therefore have a liquidus that falls with pressure somewhere between 301 and 336 GPa, down to $-0.27$ K/GPa for 3.40 wt% C.
 
-- On an Earth-like core the liquidus of 1 wt% S and the adiabat are almost parallel at depth. On cooling, the core therefore starts to freeze in a shell at 324 GPa (a radius of 1239 km), not at the centre (357 GPa). The cubic join to the anchor sets this depth: with the straight line it lies at 313 GPa (1447 km).
+- On an Earth-like core the liquidus of 1 wt% S and the adiabat are almost parallel at depth, so where the core starts to freeze depends on the liquidus above the data. The centre (357 GPa) lies above the 330 GPa end of the tables, where the width `HOMOLOGOUS_FADE_GPA` of the fade to the effective pressure shapes the liquidus ([above the data](#above-the-data)). With the width of 40 GPa the core starts to freeze in a shell at 324 GPa (a radius of 1239 km); with 20 GPa it starts to freeze at the centre. When a shell comes first, the cubic join to the anchor sets its depth: with the straight line it lies at 313 GPa (1447 km).
 
     ??? note "Details"
-        The core here has a central density of 12500 kg/m$^3$, a length scale of 7200 km, a thermal expansivity of $1.35 \times 10^{-5}$ K$^{-1}$, a heat capacity of 840 J/kg/K, a radius of 3480 km and 136 GPa at the core-mantle boundary, so 356.8 GPa at the centre. Let $T_c$ be the temperature of the core-mantle boundary at which the centre reaches the liquidus of 1 wt% S: 4317.2 K.
+        The core here has a central density of 12500 kg/m$^3$, a length scale of 7200 km, a thermal expansivity of $1.35 \times 10^{-5}$ K$^{-1}$, a heat capacity of 840 J/kg/K, a radius of 3480 km and 136 GPa at the core-mantle boundary, so 356.8 GPa at the centre. Let $T_c$ be the temperature of the core-mantle boundary at which the centre reaches the liquidus of 1 wt% S: 4317.2 K with the 40 GPa fade. All numbers below use this fade.
 
-        - The adiabat first meets the liquidus at 324 GPa when the core-mantle boundary is 5.1 K hotter than $T_c$. At that moment the adiabat lies at most 13.5 K above the liquidus from 259 to 357 GPa.
-        - From 4.61 to 5.76 K below $T_c$ the adiabat crosses the liquidus 3 times; at 4.8 K below $T_c$ the crossings are at 289.3, 272.0 and 264.7 GPa.
-        - The pair of crossings that appears at 4.61 K touches at 268 GPa, on the read curve, where the slope of the liquidus (7.14 to 7.58 K/GPa from 259 to 275 GPa) crosses that of the adiabat (7.33 to 7.37 K/GPa). The pair that vanishes at 5.76 K touches at 281 GPa, on the cubic, so between 5.75 and 5.80 K below $T_c$ the deepest crossing jumps from 282 to 258 GPa.
+        - The adiabat first meets the liquidus at 324 GPa when the core-mantle boundary is 5.1 K hotter than $T_c$. At that moment the adiabat lies at most 13.5 K above the liquidus from 259 to 357 GPa. With a 20 GPa fade the adiabat meets the liquidus at 324 GPa only 4.5 K below its own $T_c$, after the centre.
+        - From 0 to 0.71 K below $T_c$ the adiabat crosses the liquidus 3 times, twice between 344 and 357 GPa and once at 302 to 304 GPa. This window lies above the data.
+        - From about 4.6 to 5.76 K below $T_c$ the adiabat also crosses the liquidus 3 times; at 4.8 K below $T_c$ the crossings are at 289.3, 272.0 and 264.7 GPa.
+        - The pair of crossings that appears about 4.6 K below $T_c$ touches at 268 GPa, on the read curve, where the slope of the liquidus (7.14 to 7.58 K/GPa from 259 to 275 GPa) crosses that of the adiabat (7.33 to 7.37 K/GPa). The pair that vanishes 5.76 K below $T_c$ touches at 281 GPa, on the cubic, so between 5.75 and 5.80 K below $T_c$ the crossing at the highest pressure jumps from 282 to 258 GPa.
 
 - Below 14 GPa the Fe-S eutectic temperature falls with pressure (Fei et al. 1997[^cite-fei1997]), and so does the liquidus of S alloys from about 4 wt%, down to $-29.4$ K/GPa.
 
