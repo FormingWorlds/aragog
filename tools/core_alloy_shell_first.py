@@ -38,9 +38,12 @@ def profile():
 
 
 def crossings(p, ad1, tm, t_cmb):
-    """Pressures [GPa] where the adiabat for t_cmb crosses the liquidus, highest first."""
+    """Pressures [GPa] where the adiabat for t_cmb crosses the liquidus, highest first: the
+    linear root between the 2 grid points of each sign change."""
     sh = ad1 * t_cmb - tm
-    return np.sort(p[np.nonzero(np.sign(sh[1:]) != np.sign(sh[:-1]))[0]] / 1e9)[::-1]
+    k = np.nonzero(np.sign(sh[1:]) != np.sign(sh[:-1]))[0]
+    root = p[k] - sh[k] * (p[k + 1] - p[k]) / (sh[k + 1] - sh[k])
+    return np.sort(root / 1e9)[::-1]
 
 
 def stages(p, ad1, tm, t_c):
