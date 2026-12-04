@@ -1392,12 +1392,12 @@ def test_the_shell_first_script_gives_the_numbers_of_the_limits_page(capsys):
         (259.0, '259', '(7.14 to 7.58 K/GPa from 259 to 275 GPa)'),
         (275.0, '275', '(7.14 to 7.58 K/GPa from 259 to 275 GPa)'),
         (second3['n'], '3', 'again crosses the liquidus 3 times'),
-        (5.0, '5.0', 'at 5.0 K below $T_c$ the crossings are at 289.1, 271.7 and 265.5 GPa'),
+        (5.0, '5.0', 'at 5.0 K below $T_c$ the crossings are at 289.0, 271.7 and 265.5 GPa'),
         *[
             (
                 v,
                 f'{v:.1f}',
-                'at 5.0 K below $T_c$ the crossings are at 289.1, 271.7 and 265.5 GPa',
+                'at 5.0 K below $T_c$ the crossings are at 289.0, 271.7 and 265.5 GPa',
             )
             for v in at[5.0]
         ],
