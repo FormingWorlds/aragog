@@ -160,7 +160,7 @@ The eutectic compositions are curves read from published figures. For S and C th
 
 Between the last read node (275 GPa for S, 270 GPa for C) and the anchor the composition is a cubic. It starts with the slope of the read curve. It ends with the slope of the straight line from the last read node to the anchor. The slope of the composition therefore has no step at either end.
 
-The pressures from the last read node to 330 GPa count as data. Up to the end of each table the eutectic comes from the table, and `AlloyLiquidus.status` does not flag these pressures as `extrapolated`.
+The code treats the pressures from the last read node to 330 GPa as inside the tables. There the eutectic comes from the table, and `AlloyLiquidus.status` does not flag them as `extrapolated`. No experiment covers these pressures, though ([limits](#limits)).
 
 ??? note "Details"
     The cubic falls monotonically from one node to the other. With the slope of the straight line at its end, the conditions of Fritsch & Carlson (1980[^cite-fritsch1980], Lemmas 1 and 2, p. 240) hold when the read slope lies between 0 and 4 times the slope of the straight line. The ratio of the read slope to the slope of the straight line is 2.15 for S and 0.56 for C. Aragog refuses a table outside this range when it loads the table (in `_end_join`). The S cubic lies up to 0.089 wt% below the straight line, at 293 GPa; the C cubic lies up to 0.015 wt% above it, at 290 GPa.

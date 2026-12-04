@@ -2,7 +2,13 @@
 
 ## What this page checks
 
-This page checks the liquidus of the core alloy, `aragog.core.AlloyLiquidus`: the temperature at which iron with S, C, O, Si, H and N starts to freeze ([explanation](../Explanations/core_alloy_liquidus.md)), with concentrations in wt%, percent by mass. Validation here means that a test runs the code on a case with a known right answer and checks that the code gives it, within a stated tolerance. The answer is a curve that a paper draws, a temperature it states, a second read of a figure or a rule written out by hand in the test. 2 cases also pin the code's own output: the slope of the liquidus, and the unit blend and the falling ranges in the low-pressure eutectic. They catch a later change of the code but are not an independent answer. The join to the 330 GPa anchors checks the shape of the join, not its values. A wrong liquidus puts the inner-core boundary of a planet at the wrong radius, and a wrong slope of the liquidus puts the first freezing at the wrong depth. Each case says why the check exists, what it tests, how we know the right answer and why it matters, then shows its plot and ends with a box "Test details".
+This page checks the liquidus of the core alloy, `aragog.core.AlloyLiquidus`: the temperature at which iron with S, C, O, Si, H and N starts to freeze ([explanation](../Explanations/core_alloy_liquidus.md)), with concentrations in wt%, percent by mass. Validation here means that a test runs the code on a case with a known right answer and checks that the code gives it, within a stated tolerance. The answer is a curve that a paper draws, a temperature it states, a second read of a figure or a rule written out by hand in the test. 3 cases are weaker than that:
+
+- [The slope of the liquidus](#the-slope-of-the-liquidus) pins some values of the code's own output.
+- [The low-pressure eutectic](#the-low-pressure-eutectic) pins the code's own output for the blend of 2 units and for the pressures where the liquidus falls.
+- [The join to the 330 GPa anchors](#the-join-to-the-330-gpa-anchors) checks the shape of the curve between the last measured point and a fixed end value, not the values on it.
+
+A pinned value catches a later change of the code, but it is not an independent answer. A wrong liquidus puts the inner-core boundary of a planet at the wrong radius, and a wrong slope of the liquidus puts the first freezing at the wrong depth. Each case says why the check exists, what it tests, how we know the right answer and why it matters, then shows its plot and ends with a box "Test details".
 
 Test files:
 
@@ -180,16 +186,18 @@ Depression of the alloy under each rule:
     - This holds from 26 GPa for alloys with S and from 1 GPa for the others. Below 26 GPa the case "The low-pressure eutectic" pins the slope of S alloys.
     - Over 325 to 380 GPa, into the extrapolation above the data, the slope must change by less than 0.1 K/GPa between points 0.1 GPa apart.
     - Some alloys have a sum of $w_i / w_{e,i}$ that passes 1 above the data. They must cross their eutectic once, at the pinned pressure and with the pinned slope step. S and C alloys and an S-C mixture cross into it, O alloys out of it.
-    - Across the blend of the 2 C units, the slope must stay positive, and with the Fe-C join above 270 GPa held at the straight line it must fall less than 1.0 K/GPa below the lower of its values at 229 and 281 GPa, just outside the blend.
+    - From 230 to 280 GPa the C liquidus is a blend of its Fe$_3$C and Fe$_7$C$_3$ forms. Across this blend the slope must stay positive.
+    - Across the blend the slope must also fall less than 1.0 K/GPa below the lower of its values at 229 and 281 GPa, just outside the blend. The cubic join of the Fe-C eutectic starts at 270 GPa, inside the blend, and adds a dip of its own. For this bound the test therefore replaces the cubic by the straight line to the anchor, so that the dip measured is the blend's own.
     - For 4.9 to 7 wt% S and for 4 wt% S with 1 wt% C, the least slope and the pressures where the slope is negative are pinned. Outside them the slope must be positive.
 
-**How we know the right answer.** A liquidus of a fixed composition rises with pressure where its data do. The pinned values are the code's own output on the read curve of Mori et al. (2017[^cite-mori2017], Fig. 5). They catch a later change of the code. They are not an independent answer.
+**How we know the right answer.** A liquidus of a fixed composition rises with pressure where its data do. The pinned values are the code's own output: for S alloys on the read curve of Mori et al. (2017[^cite-mori2017], Fig. 5), for 3.24 to 3.47 wt% C on the cubic join to the 330 GPa anchor. They catch a later change of the code. They are not an independent answer.
 
 | Case | Value | Required |
 | --- | --- | --- |
 | Least slope, 3.2 wt% C | +0.06 K/GPa | above 0 |
 | Largest change between points 0.1 GPa apart, 325 to 380 GPa (3 wt% C) | 0.025 K/GPa | below 0.1 K/GPa |
 | Fall across the C blend below the lower of the values at 229 and 281 GPa (2 wt% C, join held at the straight line) | 0.77 K/GPa (0.76 on the 0.5 GPa grid of the test) | below 1.0 K/GPa |
+| The same fall with the cubic join as shipped (2 wt% C) | 1.08 K/GPa (1.07 on the 0.5 GPa grid of the test) | no requirement (shown for comparison) |
 | The same fall for a 10 GPa blend, for comparison (0.5 to 3 wt% C) | 3.7 to 8.9 K/GPa | no requirement (shown for comparison) |
 
 **Why it matters.** The slope decides where a core starts to freeze: a false negative slope gives a top-down crystallisation regime in a coupled run.
@@ -233,7 +241,7 @@ Depression of the alloy under each rule:
     | 15.28 wt% O | out of it | 354 GPa |
 
 ??? info "Test details"
-    - Reference: the sign of the slope (physical); for 4.9 to 7 wt% S, pinned values of the code's own output on the read curve of Mori et al. (2017[^cite-mori2017], Fig. 5). The tests carry the marker `physics_invariant`, not `reference_pinned`.
+    - Reference: the sign of the slope (physical); for 4.9 to 7 wt% S and for 4 wt% S with 1 wt% C, pinned values of the code's own output on the read curve of Mori et al. (2017[^cite-mori2017], Fig. 5); for 3.24 to 3.47 wt% C, pinned values of the code's own output on the cubic join to the 330 GPa anchor. The tests carry the marker `physics_invariant`, not `reference_pinned`.
     - Tolerance: slope above 0; step below 0.1 K/GPa; crossing pressures to 0.02 GPa and the slope step at a crossing to 0.1 K/GPa; blend slope above 0 and blend dip below 1.0 K/GPa with the join held at the straight line; pinned least slope to 0.001 K/GPa; the ends of the negative range to 0.2 GPa for 4.9 to 7 wt% S and for 4 wt% S with 1 wt% C, and to 0.02 GPa for 3.24 to 3.47 wt% C.
     - Test id: `::test_the_liquidus_rises_with_pressure`, `::test_the_end_of_the_data_adds_no_slope_step`, `::test_alloys_near_the_end_eutectic_cross_it_above_the_data`, `::test_the_fe_c_liquidus_falls_near_the_end_of_its_data_for_3_24_to_3_47_wt_percent`, `::test_the_carbon_unit_switch_adds_no_slope_dip`, `::test_near_the_eutectic_the_liquidus_falls_where_the_read_curve_falls`, `::test_the_liquidus_slope_against_pressure` (unit tier)
     - Command: `pytest -o "addopts=" tests/test_core_alloy_liquidus.py -k "slope or rises or falls or cross"`; the plot: `pytest -o "addopts=" tests/test_core_alloy_liquidus.py -k slope_against_pressure --validation-plots`
@@ -431,8 +439,11 @@ The 1512 $\pm$ 19 K of the 21.9 GPa liquid lie 55.62 K below the liquidus at 13 
 
 - the cubic equals the table at both ends and falls strictly between them;
 - its slope is the slope of the read curve at the start, and the slope of the straight line from the last read node to the anchor at 330 GPa, from both sides and at the node itself;
-- the slope of the liquidus steps by less than 0.01 K/GPa at the start, for 1, 2 and 4.8 wt% S and for 1, 2 and 3 wt% C, and by less than 0.05 K/GPa for the mixture of 2 wt% S, 0.5 wt% C and 3 wt% O, whose O table has nodes at 270 and 275 GPa; with the straight line in place of the cubic every one of these steps lies above its bound;
+- the slope of the liquidus steps by less than 0.01 K/GPa at the start, for 1, 2 and 4.8 wt% S and for 1, 2 and 3 wt% C;
+- for the mixture of 2 wt% S, 0.5 wt% C and 3 wt% O the bound is 0.05 K/GPa, because the O table has nodes of its own at 270 and 275 GPa;
 - a table whose join cannot be monotone is refused when it loads (details below).
+
+The test also replaces the cubic by the straight line. Then every one of these slope steps lies above its bound, so the test fails for that simpler join.
 
 ??? note "Details"
     At the first use of the tables, a composition table is refused, with the element named in the error, when its last rows:
@@ -452,7 +463,7 @@ The 1512 $\pm$ 19 K of the 21.9 GPa liquid lie 55.62 K below the liquidus at 13 
 
 **How to read the plot.** The left panels show the eutectic composition in wt% against the pressure in GPa from 150 to 370 GPa: the 2 reads of the paper figure, the table nodes, the Aragog curve and, dashed, the straight line from the last read node to the anchor. The vertical line marks the last read node. The Aragog curve leaves the straight line there and meets it again at 330 GPa. The right panels show the slope $dT/dP$ of the liquidus in K/GPa for 1 and 4.8 wt% S (top plot) and 1 and 3 wt% C (bottom plot). A pass means that the slope has no step at the vertical line.
 
-**Known limit.** The case checks the shape of the join, not its values. From 275 GPa (S) or 270 GPa (C) to 330 GPa no experiment constrains the eutectic composition. The size of this choice is in the [limits of the liquidus](../Explanations/core_alloy_liquidus.md#limits). For C the cubic has a cost. Near 310 GPa it falls up to 15 % faster than the straight line, so more C alloys have a liquidus that falls with pressure there ([the slope of the liquidus](#the-slope-of-the-liquidus)).
+**Known limit.** The case checks the shape of the join, not its values. From 275 GPa (S) or 270 GPa (C) to 330 GPa no experiment constrains the eutectic composition. The size of this choice is in the [limits of the liquidus](../Explanations/core_alloy_liquidus.md#limits). For C the cubic has a cost. Near 310 GPa the C eutectic composition on the cubic falls up to 15 % faster with pressure than on the straight line. More C alloys then have a liquidus that falls with pressure there ([the slope of the liquidus](#the-slope-of-the-liquidus)).
 
 ??? info "Test details"
     - Reference: Mori et al. (2017[^cite-mori2017]), Fig. 5; Mashino et al. (2019[^cite-mashino2019]), Figs. 3 and 8; Hirose et al. (2021[^cite-hirose2021]), p. 649; Fritsch & Carlson (1980[^cite-fritsch1980]), Lemmas 1 and 2.
