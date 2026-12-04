@@ -186,7 +186,7 @@ Depression of the alloy under each rule:
     - This holds from 26 GPa for alloys with S and from 1 GPa for the others. Below 26 GPa the case "The low-pressure eutectic" pins the slope of S alloys.
     - Over 325 to 380 GPa, into the extrapolation above the data, the slope must change by less than 0.1 K/GPa between points 0.1 GPa apart.
     - Some alloys have a sum of $w_i / w_{e,i}$ that passes 1 above the data. They must cross their eutectic once, at the pinned pressure and with the pinned slope step. S and C alloys and an S-C mixture cross into it, O alloys out of it.
-    - From 230 to 280 GPa the C liquidus is a blend of its Fe$_3$C and Fe$_7$C$_3$ forms, with a half width of 25 GPa. Every width on this page is a half width. Across this blend, for 0.5, 1, 1.8, 2 and 3 wt% C, the slope must stay positive, and above 1.6 K/GPa at 3 wt% C.
+    - From 230 to 280 GPa the C liquidus is a blend of its Fe$_3$C and Fe$_7$C$_3$ forms, with a half width of 25 GPa. Every blend width on this page is a half width. Across this blend, for 0.5, 1, 1.7, 1.8, 2 and 3 wt% C, the slope must stay positive, and above 1.6 K/GPa at 3 wt% C.
     - Across the blend the slope must also fall less than 1.2 K/GPa below the lower of its values at 229 and 281 GPa, just outside the blend.
     - The cubic join of the Fe-C eutectic starts at 270 GPa, inside the blend, and adds a dip of its own. A second check therefore replaces the cubic by the straight line to the anchor, so that the dip measured is the blend's own. That dip must be less than 1.0 K/GPa.
     - For 4.9 to 7 wt% S and for 4 wt% S with 1 wt% C, the least slope and the pressures where the slope is negative are pinned. Outside them the slope must be positive.
@@ -197,10 +197,10 @@ Depression of the alloy under each rule:
 | --- | --- | --- |
 | Least slope, 3.2 wt% C | +0.06 K/GPa | above 0 |
 | Largest change between points 0.1 GPa apart, 325 to 380 GPa (3 wt% C) | 0.025 K/GPa | below 0.1 K/GPa |
-| Fall across the C blend below the lower of the values at 229 and 281 GPa, cubic join as shipped (largest, at 1.8 wt% C) | 1.08 K/GPa on the 0.5 GPa grid of the test; 1.10 K/GPa on a 0.025 GPa grid | below 1.2 K/GPa |
-| The same fall with the join held at the straight line (largest, at 1.8 wt% C) | 0.79 K/GPa on the 0.5 GPa grid of the test; 0.81 K/GPa on a 0.025 GPa grid | below 1.0 K/GPa |
+| Fall across the C blend below the lower of the values at 229 and 281 GPa, cubic join as shipped (at 1.8 wt% C, the largest of a scan of 0.5 to 3 wt% C in steps of 0.1 wt%) | 1.08 K/GPa on the 0.5 GPa grid of the test; 1.10 K/GPa on a 0.025 GPa grid | below 1.2 K/GPa |
+| The same fall with the join held at the straight line (at 1.7 wt% C, the largest of the same scan) | 0.80 K/GPa on the 0.5 GPa grid of the test; 0.81 K/GPa on a 0.025 GPa grid | below 1.0 K/GPa |
 | Least slope across the C blend, 3 wt% C, cubic join as shipped | 1.67 K/GPa | above 1.6 K/GPa |
-| The same fall for a half width of 22 GPa, for comparison (1.8 wt% C, cubic join) | 1.36 K/GPa | no requirement (shown for comparison) |
+| The same fall for a half width of 22 GPa, for comparison (1.8 wt% C, cubic join) | 1.36 K/GPa on the 0.5 GPa grid of the test; 1.37 K/GPa on a 0.025 GPa grid | no requirement (shown for comparison) |
 | The same fall for a half width of 5 GPa, for comparison (0.5 to 3 wt% C, join held at the straight line) | 3.7 to 8.9 K/GPa | no requirement (shown for comparison) |
 
 **Why it matters.** The slope decides where a core starts to freeze: a false negative slope gives a top-down crystallisation regime in a coupled run.

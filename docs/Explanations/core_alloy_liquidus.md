@@ -57,10 +57,10 @@ On the Fe$_3$S units this form reproduces the 3 liquidus curves that Mori et al.
 
 Where the unit changes, Aragog blends the liquidus temperatures of the two units with a $C^2$ smootherstep. A smootherstep is a polynomial weight that rises from 0 to 1 across a pressure window. $C^2$ means that the blend, its slope and its curvature have no step.
 
-**Carbon.** The 2 C units give liquidus temperatures that differ by up to 55 K at 255 GPa. Aragog joins them with a $C^2$ smootherstep over 230 to 280 GPa, so the liquidus has no step.
+**Carbon.** The 2 C units give liquidus temperatures that differ by up to 55 K at 255 GPa. Aragog joins them with a $C^2$ smootherstep over 230 to 280 GPa (a half width of 25 GPa, `C_UNIT_BLEND_HALF_WIDTH_PA`), so the liquidus has no step.
 
 ??? note "Details"
-    Across the blend, the slope of the liquidus falls by at most 1.10 K/GPa (near 1.8 wt% C; 1.08 K/GPa at 2 wt% C) below the lower of its values at 229 and 281 GPa. These 2 pressures lie just outside the blend (230 to 280 GPa). At 281 GPa the eutectic composition already follows the cubic to the 330 GPa anchor ([high pressure](#high-pressure)). At these 2 pressures the slopes are 2.0 to 9.3 K/GPa for 0.5 to 3 wt% C.
+    Across the blend, the slope of the liquidus falls by at most 1.10 K/GPa, at 1.8 wt% C, below the lower of its values at 229 and 281 GPa. These 2 pressures lie just outside the blend (230 to 280 GPa). The maximum comes from a scan of 0.5 to 3 wt% C in steps of 0.1 wt%, on a 0.025 GPa grid. At 281 GPa the eutectic composition already follows the cubic to the 330 GPa anchor ([high pressure](#high-pressure)). At these 2 pressures the slopes are 2.0 to 9.3 K/GPa for 0.5 to 3 wt% C.
 
 **Sulfur.** The sulfide that coexists with iron at the Fe-S eutectic is FeS up to 14 GPa. Above it the sulfide is Fe$_3$S$_2$ (Fei et al. 1997[^cite-fei1997]). Fe$_3$S forms between 18 and 21 GPa (Fei et al. 2000[^cite-fei2000]).
 
@@ -260,19 +260,23 @@ What does `AlloyLiquidus` do outside its valid inputs? It refuses an invalid com
 
     Near the eutectic, $dT/dP \approx dT_e/dP - |\partial T/\partial w|\,|dw_e/dP|$. The cases where the liquidus falls are listed in [The slope of the liquidus](../Validation/core_alloy_liquidus.md#the-slope-of-the-liquidus).
 
-- From the end of the read curves (275 GPa for S, 270 GPa for C) to 330 GPa no experiment constrains the eutectic composition. Mori et al. (2017[^cite-mori2017], Sections 1 and 4) measured S to 254 GPa and report the B2 phase, not Fe$_3$S, at higher pressure. The 5 wt% S anchor of Hirose et al. (2021[^cite-hirose2021], p. 649) cites Mori et al. (2017[^cite-mori2017]). Mashino et al. (2019[^cite-mashino2019]) measured C to 255 GPa; their 3.35 wt% C at 330 GPa is an extrapolation, and their text gives about 3 wt% (p. 140). The cubic between the read curve and the anchor is a choice. Ending the S data at 275 GPa, instead of the cubic to the 5 wt% S anchor, raises the liquidus at 357 GPa, the centre of an Earth-like core, by 45 K for 1 wt% S and by 80 K for 2 wt% S.
+- From the end of the read curves (275 GPa for S, 270 GPa for C) to 330 GPa no experiment constrains the eutectic composition. Mori et al. (2017[^cite-mori2017], Sections 1 and 4) measured S to 254 GPa and report the B2 phase, not Fe$_3$S, at higher pressure. The 5 wt% S anchor of Hirose et al. (2021[^cite-hirose2021], p. 649) cites Mori et al. (2017[^cite-mori2017]). Mashino et al. (2019[^cite-mashino2019]) measured C to 255 GPa; their 3.35 wt% C at 330 GPa is an extrapolation, and their text gives about 3 wt% (p. 140). The cubic between the read curve and the anchor is a choice. Ending the S data at 275 GPa, instead of the cubic to the 5 wt% S anchor, raises the liquidus at the centre of an Earth-like core (358 GPa) by 45 K for 1 wt% S and by 80 K for 2 wt% S.
 
 - The C cubic falls faster than the straight line in its middle. Inside their eutectic, alloys of 3.24 to 3.47 wt% C therefore have a liquidus that falls with pressure somewhere between 301 and 336 GPa, down to $-0.27$ K/GPa for 3.40 wt% C.
 
 - On an Earth-like core the liquidus of 1 wt% S and the adiabat are almost parallel at depth, so where the core starts to freeze depends on the liquidus above the data. The centre (358 GPa) lies above the 330 GPa end of the tables, where the width `HOMOLOGOUS_FADE_GPA` of the fade to the effective pressure shapes the liquidus ([above the data](#above-the-data)). With the width of 40 GPa the core starts to freeze in a shell at 324 GPa (a radius of 1254 km); with 20 GPa it starts to freeze at the centre. When a shell comes first, the cubic join to the anchor sets its depth: with the straight line it lies at 313 GPa (1458 km).
 
     ??? note "Details"
-        The core here has the core module defaults (a central density of 12500 kg/m$^3$, a length scale of 7272 km, a thermal expansivity of $1.35 \times 10^{-5}$ K$^{-1}$ and a heat capacity of 840 J/kg/K), a radius of 3480 km and 136 GPa at the core-mantle boundary, so 357.6 GPa at the centre. Let $T_c$ be the temperature of the core-mantle boundary at which the centre reaches the liquidus of 1 wt% S: 4319.7 K with the 40 GPa fade. All numbers below use this fade; `tools/core_alloy_shell_first.py` prints each of them.
+        The core here has the core module defaults (a central density of 12500 kg/m$^3$, a length scale of 7272 km, a thermal expansivity of $1.35 \times 10^{-5}$ K$^{-1}$ and a heat capacity of 840 J/kg/K), a radius of 3480 km and 136 GPa at the core-mantle boundary, so 357.6 GPa at the centre. Let $T_c$ be the temperature of the core-mantle boundary at which the centre reaches the liquidus of 1 wt% S: 4319.7 K with the 40 GPa fade. All numbers below use this fade unless they name the 20 GPa fade; `tools/core_alloy_shell_first.py` prints them.
 
-        - The adiabat first meets the liquidus at 324 GPa when the core-mantle boundary is 5.0 K hotter than $T_c$. At that moment the adiabat lies at most 13.6 K above the liquidus from 259 to 358 GPa. With a 20 GPa fade the adiabat meets the liquidus at 324 GPa only 4.7 K below its own $T_c$, after the centre.
-        - From 0 to 0.86 K below $T_c$ the adiabat crosses the liquidus 3 times, twice between 344 and 358 GPa and once at 302 to 304 GPa. This window lies above the data. Each window ends where a pair of crossings touches; a scan in steps of 0.01 K finds the last 3 crossings at 0.85 K.
-        - From 4.86 to 5.95 K below $T_c$ the adiabat also crosses the liquidus 3 times; at 5.0 K below $T_c$ the crossings are at 289.1, 271.7 and 265.5 GPa.
-        - The pair of crossings that appears 4.86 K below $T_c$ touches at 269 GPa, on the read curve, where the slope of the liquidus (7.14 to 7.58 K/GPa from 259 to 275 GPa) crosses that of the adiabat (7.32 to 7.37 K/GPa). The pair that vanishes 5.95 K below $T_c$ touches at 281 GPa, on the cubic, so between 5.94 and 5.96 K below $T_c$ the crossing at the highest pressure jumps from 281 to 259 GPa.
+        As the core cools, the adiabat meets the liquidus in this order:
+
+        1. **5.0 K above $T_c$.** The adiabat first touches the liquidus at 324 GPa, a radius of 1254 km. Elsewhere it still lies up to 13.6 K above the liquidus from 259 to 358 GPa.
+        2. **From 0 to 0.86 K below $T_c$.** The adiabat crosses the liquidus 3 times: twice between 344 and 358 GPa, and once at 302 to 304 GPa. The 2 deep crossings meet and vanish at 351 GPa, above the 330 GPa end of the tables. A scan in steps of 0.01 K finds the last 3 crossings at 0.85 K.
+        3. **From 4.86 to 5.95 K below $T_c$.** The adiabat again crosses the liquidus 3 times; at 5.0 K below $T_c$ the crossings are at 289.1, 271.7 and 265.5 GPa. A scan in steps of 0.01 K finds 3 crossings from 4.87 to 5.94 K. The new pair appears 4.86 K below $T_c$ at 269 GPa, on the read curve. There the slope of the liquidus (7.14 to 7.58 K/GPa from 259 to 275 GPa) crosses that of the adiabat (7.32 to 7.37 K/GPa).
+        4. **5.95 K below $T_c$.** The pair vanishes 5.95 K below $T_c$ at 281 GPa, on the cubic. So between 5.94 and 5.96 K below $T_c$ the deepest crossing jumps from 281 to 259 GPa.
+
+        With a 20 GPa fade the centre reaches the liquidus first. The adiabat then reaches it at 324 GPa only 4.7 K below its own $T_c$.
 
 - Below 14 GPa the Fe-S eutectic temperature falls with pressure (Fei et al. 1997[^cite-fei1997]), and so does the liquidus of S alloys from about 4 wt%, down to $-29.4$ K/GPa.
 
