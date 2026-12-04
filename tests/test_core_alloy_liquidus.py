@@ -479,7 +479,6 @@ def test_beyond_the_fade_the_eutectic_temperature_is_homologous_and_flagged():
     ]
 
 
-@pytest.mark.physics_invariant
 def test_the_carbon_blend_window_on_the_page_is_the_window_of_the_code():
     """The Explanations page gives the C unit blend window of the code: 230 to 280 GPa, centred
     on C_UNIT_SWITCH_PA with the half width C_UNIT_BLEND_HALF_WIDTH_PA."""
@@ -493,6 +492,7 @@ def test_the_carbon_blend_window_on_the_page_is_the_window_of_the_code():
     ) in page
 
 
+@pytest.mark.physics_invariant
 @pytest.mark.parametrize('w_c', [0.005, 0.01, 0.017, 0.018, 0.02, 0.03])
 def test_the_carbon_unit_switch_adds_no_slope_dip(w_c, monkeypatch):
     """The Fe3C and Fe7C3 units blend over 230 to 280 GPa (half width 25 GPa). Across the blend
