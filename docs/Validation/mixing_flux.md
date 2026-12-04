@@ -22,7 +22,7 @@ Each case below says why the check exists, what it tests, how we know the right 
 
 **What it tests.** The lower half of a 19-cell column is mush at $g = 0.5$ and the cells above the middle are melt at $g = 2$. The cell just above the mush cools from $g = 2$ to $g = 0.8$ in 600 steps. At each step the test takes $J_\mathrm{mix}$ at the face below that cell. Eq. 9 gives $J_\mathrm{mix} = -U\,(\phi_\mathrm{above} - \phi_\mathrm{below})$ there, with $U = \kappa_c\,\rho\,L\,(\mathrm{d}\xi/\mathrm{d}r)/\Delta\xi$, $L$ the latent heat and $\Delta\xi$ the spacing of the 2 cell centres in mass coordinate. The cell melt fraction changes by at most the change of $g$, so each step of the flux must stay below $U\,\Delta g + |J_\mathrm{mix}|\,|\Delta\rho|/\rho$. While the cell is still melt ($g \ge 1.02$) its melt fraction is exactly 1, and only the density term may change the flux.
 
-**How we know the right answer.** Eq. 9 of Bower et al. (2018)[^cite-bower2018] gives a flux that follows the melt fraction of the cells, and that fraction changes smoothly with $g$. So the face flux must change smoothly too. The bracket form on the same states shows what a face switch does.
+**How we know the right answer.** Eq. 9 of Bower et al. (2018)[^cite-bower2018] gives a flux that follows the melt fraction of the cells, and that fraction changes smoothly with $g$. So the face flux must change smoothly too. At the start the 2 cells differ in melt fraction by 0.5 and their centres are 151 km apart, at 76 GPa, so Eq. 9 gives $-4.19 \times 10^5$ W m$^{-2}$, as the code does; when the cell above reaches $g = 0.8$ the difference is 0.3. The bracket form on the same states shows what a face switch does.
 
 **Why it matters.** The face between the top mush cell and the melt above it sets how fast the top of a freezing magma ocean loses latent heat.
 
@@ -66,7 +66,7 @@ Each case below says why the check exists, what it tests, how we know the right 
 
 **Why this check exists.** A clip that stays slightly below 1 in the melt gives a small $\partial\phi/\partial r$ between melt cells. That flux has no physical cause: pure melt has no crystals to mix.
 
-**What it tests.** A melt column of 39 cells with $g$ from 1.5 at the base to 1.005 at the top. Every face between 2 cells with $g \ge 1.02$ must have $J_\mathrm{mix}$ exactly 0. Only the faces next to the top cells, below $g = 1.02$, can have a flux.
+**What it tests.** A melt column of 39 cells with $g$ from 1.5 at the base to 1.005 at the top. Every face between 2 cells with $g \ge 1.02$ must have $J_\mathrm{mix}$ exactly 0. Only the 2 top faces, which touch a cell below $g = 1.02$ (the top 2 cells have $g = 1.018$ and $1.005$), can have a flux.
 
 **How we know the right answer.** The cell melt fraction is exactly 1 for $g \ge 1.02$, so the difference between 2 such cells is exactly 0.
 
@@ -75,7 +75,7 @@ Each case below says why the check exists, what it tests, how we know the right 
 ![Magnitude of the mixing flux at each face against g at the face, for the cell melt fractions and the bracket form](../assets/validation/mixing_pure_melt.svg#only-light){ width="80%" }
 ![Magnitude of the mixing flux at each face against g at the face, for the cell melt fractions and the bracket form](../assets/validation/mixing_pure_melt_dark.svg#only-dark){ width="80%" }
 
-**How to read the plot.** The x axis is $g$ at the face, the mean of the 2 cells. The y axis is $|J_\mathrm{mix}| + 10^{-3}$ W m$^{-2}$, on a logarithmic scale; the added $10^{-3}$ lets an exact 0 show on the plot. The dots are the code; the dashed line is the bracket form. The vertical line marks $g = 1.02$. A pass is dots on the bottom line at every face right of the 2 top faces.
+**How to read the plot.** The x axis is $g$ at the face, the mean of the 2 cells. The y axis is $|J_\mathrm{mix}| + 10^{-3}$ W m$^{-2}$, on a logarithmic scale; the added $10^{-3}$ lets an exact 0 show on the plot. The dots are the code; the dashed line is the bracket form. The vertical line marks $g = 1.02$. The face just right of it still touches the cell at $g = 1.018$, so it carries a flux. A pass is dots on the bottom line at every other face right of the line.
 
 ??? info "Test details"
     - Reference: $\phi = 1$ exactly for $g \ge 1.02$ (exact identity of the code).
@@ -104,6 +104,8 @@ Each case below says why the check exists, what it tests, how we know the right 
 ![Largest step of the mixing flux against the sweep step, for the cell melt fractions, the bracket form and the bracket form with a hard switch at the face](../assets/validation/mixing_production_steps_dark.svg#only-dark){ width="80%" }
 
 **How to read the plot.** Both axes are logarithmic. The x axis is the sweep step, in $g$ of the middle cell; the y axis is the largest change of $J_\mathrm{mix}$ at any face between 2 states next to each other. Circles are the code, triangles the bracket form, squares the bracket form with a hard switch at the face. A pass is circles on a line of slope 1; the squares stay flat.
+
+**Known limit.** The column above has the default convective threshold $D = 0$. For a positive `eddy_diffusivity_chemical` and $D > 0$ the flux of a mush jumps where $\partial S/\partial r$ changes sign, because $\kappa_c$ keeps its value for $D$ on the unstable side and is 0 on the stable side. On the SPIDER test tables with the 30 cells that `_solver(n_nodes=31)` in `tests/test_mixing_face_flux_smoke.py` builds, $D = 10^{-6}$ and `eddy_diffusivity_chemical` = 1, the entropy is set to $S_0 + (\partial S/\partial r)(r - \bar r)$, with $S_0$ the mean over the cells of the entropy at $g = 0.4$ ($S_0$ alone gives $g$ = 0.36 to 0.99 in the cells) and $\bar r$ the mean cell radius. At $\partial S/\partial r = -10^{-9}$ J kg$^{-1}$ K$^{-1}$ m$^{-1}$ the flux is downward at every face at least 3 cells from a boundary, with a median of $-6.2 \times 10^7$ W m$^{-2}$ and a largest size of $2.4 \times 10^{10}$ W m$^{-2}$; at $+10^{-9}$ it is 0 at those faces. No test checks these numbers.
 
 ??? info "Test details"
     - Reference: $\phi = 1$ exactly for $g \ge 1.02$ in Eq. 9 of Bower et al. (2018); continuity of $\phi$ and $\kappa_c$ in the entropy.

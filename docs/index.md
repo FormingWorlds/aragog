@@ -82,7 +82,7 @@ The mantle is integrated as a stiff initial-value problem with SUNDIALS CVODE (d
 
 If you use Aragog in published work, please cite the original numerical method paper and, where applicable, the PALEOS multiphase EOS framework that supplies the production-run $(P, S)$ tables:
 
-- the numerical method: Bower et al. (2018);
+- the numerical method: Bower et al. (2018)[^cite-bower2018];
 - the PALEOS equations of state: Attia et al. (2026)[^cite-attia2026].
 
 ## Code availability

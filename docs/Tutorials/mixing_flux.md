@@ -11,7 +11,7 @@ In this tutorial you compute the chemical mixing flux at the top of a mush, whil
 ## What you need
 
 - Aragog installed (see [Installation](../How-to/installation.md)).
-- The SPIDER P-S test tables, with `ARAGOG_TEST_EOS_DIR` set to their folder (see [Build tests](../How-to/build_tests.md)).
+- The SPIDER P-S test tables, with `ARAGOG_TEST_EOS_DIR` set to their folder (see [Build tests](../How-to/build_tests.md)): the `spider_eos` folder of the release asset [`spider_eos_test_data.tar.gz`](https://github.com/FormingWorlds/aragog/releases/download/test-data-v1/spider_eos_test_data.tar.gz) (release `test-data-v1`), which the CI uses too. The printed numbers below come from these tables.
 
 ## 1. The cell melt fraction near the phase boundaries
 
@@ -43,7 +43,7 @@ Just above the liquidus the smooth clip keeps the fraction a little below 1, and
 
 ## 2. Write a configuration with mixing on
 
-The configuration has 20 nodes, so 19 cells, mixing on, and a fixed chemical eddy diffusivity of 1 m$^2$ s$^{-1}$ (a negative `eddy_diffusivity_chemical` sets its magnitude on every node). So the flux depends on the melt fractions only.
+The configuration has 20 nodes, so 19 cells, mixing on, and a fixed chemical eddy diffusivity of 1 m$^2$ s$^{-1}$ (a negative `eddy_diffusivity_chemical` sets its magnitude on every node). So $\kappa_c$ is the same at every face. The flux then changes with the density, the latent heat $L = T_\mathrm{fus}\,\Delta S_\mathrm{fus}$ and the cell melt fractions, and not with the entropy gradient.
 
 ```python
 from pathlib import Path
@@ -153,7 +153,7 @@ g of cell 9 = 1.02: J_mix at face 9 = -9.020e+05 W/m^2, largest |J_mix| above it
 g of cell 9 = 0.90: J_mix at face 9 = -7.287e+05 W/m^2, largest |J_mix| above it = 9.9e+04 W/m^2
 ```
 
-The flux at face 9 is downward. From $g = 2$ to $g = 1.02$ the difference of the 2 cell melt fractions stays 0.5; the flux grows by 10.5 % because the density at the face rises from 4061 to 4489 kg m$^{-3}$ as cell 9 cools. The faces above carry no flux while cell 9 is melt. At $g = 0.9$ cell 9 is mush, and the face above it now has a flux too. These values differ from those of the [Validation page](../Validation/mixing_flux.md), which builds its own mesh in the test code.
+The flux at face 9 is downward. From $g = 2$ to $g = 1.02$ the difference of the 2 cell melt fractions stays 0.5; the flux grows by 10.5 % because the density at the face rises from 4061 to 4489 kg m$^{-3}$ as cell 9 cools. The faces above carry no flux while cell 9 is melt. At $g = 0.9$ cell 9 is mush, and the face above it now has a flux too. These values are about twice those of the first case of the [Validation page](../Validation/mixing_flux.md). This configuration keeps the default refined cell at the core-mantle boundary, `cmb_cell_thickness` = 3000 m. So face 9 lies deeper. It is at 130 GPa, and the centres of its 2 cells are 108 km apart. The mesh of the Validation test has no refined cell (its cells are equal in mass coordinate), with face 9 at 76 GPa and the cell centres 151 km apart.
 
 ## Where next
 
