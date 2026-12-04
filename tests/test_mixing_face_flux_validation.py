@@ -19,7 +19,7 @@ from aragog.solver.entropy_state import _spider_get_smoothing
 from tests.conftest import assert_legend_clear, needs_eos, opaque_legend
 from tests.test_mixing_face_flux_smoke import _profile, _solver
 
-pytestmark = [pytest.mark.smoke, needs_eos, pytest.mark.timeout(300)]
+pytestmark = [pytest.mark.smoke, needs_eos, pytest.mark.timeout(60)]
 
 
 def _bracket_jmix(st):

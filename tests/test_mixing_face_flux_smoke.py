@@ -15,7 +15,7 @@ from tests.conftest import EOS_DIR, entropy_eos_copy, needs_eos
 from tests.test_entropy_bc5_jax_parity_smoke import _bc5_solver, _jax_rhs
 from tests.test_entropy_solver_core_module_smoke import _build
 
-pytestmark = [pytest.mark.smoke, needs_eos, pytest.mark.timeout(300)]
+pytestmark = [pytest.mark.smoke, needs_eos, pytest.mark.timeout(60)]
 
 KAPPA_C = 1.0  # fixed chemical eddy diffusivity [m^2/s] (eddy_diffusivity_chemical = -1)
 
