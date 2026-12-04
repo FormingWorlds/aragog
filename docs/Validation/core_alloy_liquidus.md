@@ -186,8 +186,9 @@ Depression of the alloy under each rule:
     - This holds from 26 GPa for alloys with S and from 1 GPa for the others. Below 26 GPa the case "The low-pressure eutectic" pins the slope of S alloys.
     - Over 325 to 380 GPa, into the extrapolation above the data, the slope must change by less than 0.1 K/GPa between points 0.1 GPa apart.
     - Some alloys have a sum of $w_i / w_{e,i}$ that passes 1 above the data. They must cross their eutectic once, at the pinned pressure and with the pinned slope step. S and C alloys and an S-C mixture cross into it, O alloys out of it.
-    - From 230 to 280 GPa the C liquidus is a blend of its Fe$_3$C and Fe$_7$C$_3$ forms. Across this blend the slope must stay positive.
-    - Across the blend the slope must also fall less than 1.0 K/GPa below the lower of its values at 229 and 281 GPa, just outside the blend. The cubic join of the Fe-C eutectic starts at 270 GPa, inside the blend, and adds a dip of its own. For this bound the test therefore replaces the cubic by the straight line to the anchor, so that the dip measured is the blend's own.
+    - From 230 to 280 GPa the C liquidus is a blend of its Fe$_3$C and Fe$_7$C$_3$ forms, with a half width of 25 GPa. Every width on this page is a half width. Across this blend, for 0.5, 1, 1.8, 2 and 3 wt% C, the slope must stay positive, and above 1.6 K/GPa at 3 wt% C.
+    - Across the blend the slope must also fall less than 1.2 K/GPa below the lower of its values at 229 and 281 GPa, just outside the blend.
+    - The cubic join of the Fe-C eutectic starts at 270 GPa, inside the blend, and adds a dip of its own. A second check therefore replaces the cubic by the straight line to the anchor, so that the dip measured is the blend's own. That dip must be less than 1.0 K/GPa.
     - For 4.9 to 7 wt% S and for 4 wt% S with 1 wt% C, the least slope and the pressures where the slope is negative are pinned. Outside them the slope must be positive.
 
 **How we know the right answer.** A liquidus of a fixed composition rises with pressure where its data do. The pinned values are the code's own output: for S alloys on the read curve of Mori et al. (2017[^cite-mori2017], Fig. 5), for 3.24 to 3.47 wt% C on the cubic join to the 330 GPa anchor. They catch a later change of the code. They are not an independent answer.
@@ -196,9 +197,11 @@ Depression of the alloy under each rule:
 | --- | --- | --- |
 | Least slope, 3.2 wt% C | +0.06 K/GPa | above 0 |
 | Largest change between points 0.1 GPa apart, 325 to 380 GPa (3 wt% C) | 0.025 K/GPa | below 0.1 K/GPa |
-| Fall across the C blend below the lower of the values at 229 and 281 GPa (2 wt% C, join held at the straight line) | 0.77 K/GPa (0.76 on the 0.5 GPa grid of the test) | below 1.0 K/GPa |
-| The same fall with the cubic join as shipped (2 wt% C) | 1.08 K/GPa (1.07 on the 0.5 GPa grid of the test) | no requirement (shown for comparison) |
-| The same fall for a 10 GPa blend, for comparison (0.5 to 3 wt% C) | 3.7 to 8.9 K/GPa | no requirement (shown for comparison) |
+| Fall across the C blend below the lower of the values at 229 and 281 GPa, cubic join as shipped (largest, at 1.8 wt% C) | 1.08 K/GPa on the 0.5 GPa grid of the test; 1.10 K/GPa on a 0.025 GPa grid | below 1.2 K/GPa |
+| The same fall with the join held at the straight line (largest, at 1.8 wt% C) | 0.79 K/GPa on the 0.5 GPa grid of the test; 0.81 K/GPa on a 0.025 GPa grid | below 1.0 K/GPa |
+| Least slope across the C blend, 3 wt% C, cubic join as shipped | 1.67 K/GPa | above 1.6 K/GPa |
+| The same fall for a half width of 22 GPa, for comparison (1.8 wt% C, cubic join) | 1.36 K/GPa | no requirement (shown for comparison) |
+| The same fall for a half width of 5 GPa, for comparison (0.5 to 3 wt% C, join held at the straight line) | 3.7 to 8.9 K/GPa | no requirement (shown for comparison) |
 
 **Why it matters.** The slope decides where a core starts to freeze: a false negative slope gives a top-down crystallisation regime in a coupled run.
 
@@ -224,7 +227,7 @@ Depression of the alloy under each rule:
     | 6 wt% S | 238.5 to 252.1 GPa | $-0.44$ K/GPa |
     | 7 wt% S | 208.9 to 209.9 GPa | $-0.072$ K/GPa |
     | 4 wt% S with 1 wt% C | 270.9 to 273.5 GPa | $-0.16$ K/GPa |
-    | 3.24 to 3.47 wt% C | between 301.1 and 336 GPa | down to $-0.267$ K/GPa for 3.40 wt% |
+    | 3.24 to 3.47 wt% C | between 301.1 and 336.0 GPa | down to $-0.267$ K/GPa for 3.40 wt% |
 
     Alloys that cross their eutectic above the data:
 
@@ -242,7 +245,7 @@ Depression of the alloy under each rule:
 
 ??? info "Test details"
     - Reference: the sign of the slope (physical); for 4.9 to 7 wt% S and for 4 wt% S with 1 wt% C, pinned values of the code's own output on the read curve of Mori et al. (2017[^cite-mori2017], Fig. 5); for 3.24 to 3.47 wt% C, pinned values of the code's own output on the cubic join to the 330 GPa anchor. The tests carry the marker `physics_invariant`, not `reference_pinned`.
-    - Tolerance: slope above 0; step below 0.1 K/GPa; crossing pressures to 0.02 GPa and the slope step at a crossing to 0.1 K/GPa; blend slope above 0 and blend dip below 1.0 K/GPa with the join held at the straight line; pinned least slope to 0.001 K/GPa; the ends of the negative range to 0.2 GPa for 4.9 to 7 wt% S and for 4 wt% S with 1 wt% C, and to 0.02 GPa for 3.24 to 3.47 wt% C.
+    - Tolerance: slope above 0; step below 0.1 K/GPa; crossing pressures to 0.02 GPa and the slope step at a crossing to 0.1 K/GPa; blend slope above 0 (above 1.6 K/GPa at 3 wt% C), blend dip below 1.2 K/GPa, and below 1.0 K/GPa with the join held at the straight line; pinned least slope to 0.001 K/GPa; the ends of the negative range to 0.2 GPa for 4.9 to 7 wt% S and for 4 wt% S with 1 wt% C, and to 0.02 GPa for 3.24 to 3.47 wt% C.
     - Test id: `::test_the_liquidus_rises_with_pressure`, `::test_the_end_of_the_data_adds_no_slope_step`, `::test_alloys_near_the_end_eutectic_cross_it_above_the_data`, `::test_the_fe_c_liquidus_falls_near_the_end_of_its_data_for_3_24_to_3_47_wt_percent`, `::test_the_carbon_unit_switch_adds_no_slope_dip`, `::test_near_the_eutectic_the_liquidus_falls_where_the_read_curve_falls`, `::test_the_liquidus_slope_against_pressure` (unit tier)
     - Command: `pytest -o "addopts=" tests/test_core_alloy_liquidus.py -k "slope or rises or falls or cross"`; the plot: `pytest -o "addopts=" tests/test_core_alloy_liquidus.py -k slope_against_pressure --validation-plots`
 

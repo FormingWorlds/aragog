@@ -478,29 +478,34 @@ def test_beyond_the_fade_the_eutectic_temperature_is_homologous_and_flagged():
 
 
 @pytest.mark.physics_invariant
-@pytest.mark.parametrize('w_c', [0.005, 0.01, 0.02, 0.03])
+@pytest.mark.parametrize('w_c', [0.005, 0.01, 0.018, 0.02, 0.03])
 def test_the_carbon_unit_switch_adds_no_slope_dip(w_c, monkeypatch):
-    """Across the 230 to 280 GPa blend of the Fe3C and Fe7C3 units the liquidus slope stays
-    positive (1.67 K/GPa at least, at 3 wt% C). With the Fe-C join above 270 GPa held at the
-    straight line, so that the dip is the blend's own, it falls under 1.0 K/GPa below its lower
-    edge value (0.79 K/GPa at most, near 1.8 wt% C), so the blend sets no false snow margin; a
-    22 GPa blend dips 1.03 K/GPa at 2 wt% C and a 10 GPa blend over 3 K/GPa."""
+    """The Fe3C and Fe7C3 units blend over 230 to 280 GPa (half width 25 GPa). Across the blend
+    the liquidus slope falls under 1.2 K/GPa below its lower edge value (1.08 K/GPa at most, at
+    1.8 wt% C; 1.10 on a 0.025 GPa grid) and stays positive, at 3 wt% C above 1.6 K/GPa (1.67),
+    so the blend sets no false snow margin. Half width 22 GPa dips 1.36 K/GPa and the straight
+    join gives 1.30 K/GPa at 3 wt% C. Isolation check: with the Fe-C join above 270 GPa held at
+    the straight line the dip is the blend's own, under 1.0 K/GPa (0.79 at most); half width
+    5 GPa dips over 3 K/GPa and makes the slope negative from 1 wt% C."""
 
     def dip(liq):
         g = np.asarray(liq.gradient(np.linspace(230e9, 280e9, 101))) * 1e9
         edges = np.asarray(liq.gradient(np.array([229e9, 281e9]))) * 1e9
         return edges.min() - g.min()
 
-    assert (
-        np.asarray(AlloyLiquidus({'C': w_c}).gradient(np.linspace(230e9, 280e9, 101))).min()
-        > 0.0
-    )
+    def least(liq):
+        return np.asarray(liq.gradient(np.linspace(230e9, 280e9, 101))).min() * 1e9
+
+    shipped = AlloyLiquidus({'C': w_c})
+    assert dip(shipped) < 1.2
+    assert least(shipped) > (1.6 if w_c == 0.03 else 0.0)
     x, y, d = alloy._data()['joins']['C']
     monkeypatch.setitem(alloy._data()['joins'], 'C', (x, y, np.array([d[1], d[1]])))
     assert dip(AlloyLiquidus({'C': w_c})) < 1.0
     monkeypatch.setattr(alloy, 'C_UNIT_BLEND_HALF_WIDTH_PA', 5.0e9)
-    if w_c in (0.01, 0.02):
+    if w_c >= 0.01:
         assert dip(AlloyLiquidus({'C': w_c})) > 3.0
+        assert least(AlloyLiquidus({'C': w_c})) < 0.0
 
 
 _bad_value = st.one_of(
@@ -870,6 +875,7 @@ def test_alloys_near_the_end_eutectic_cross_it_above_the_data(comp, p_cross, ste
         (0.0323, None, None, None),
         (0.0324, -0.0069, 318.33, 323.29),
         (0.0330, -0.1083, 310.64, 335.34),
+        (0.0332, -0.1416, 309.12, 336.04),
         (0.0340, -0.2668, 304.35, 318.11),
         (0.0347, -0.0530, 301.10, 302.50),
         (0.0348, None, None, None),
@@ -879,7 +885,7 @@ def test_the_fe_c_liquidus_falls_near_the_end_of_its_data_for_3_24_to_3_47_wt_pe
     w_c, slope_min, p_from, p_to
 ):
     """Inside the eutectic, the liquidus of 3.24 to 3.47 wt% C falls with pressure between 301.1
-    and 336 GPa, where the Fe-C composition join falls faster than its secant (least slope -0.267
+    and 336.04 GPa (at 3.32 wt%), where the Fe-C composition join falls faster than its secant (least slope -0.267
     K/GPa at 3.40 wt%); 3.23 and 3.48 wt% C do not fall."""
     p = np.arange(300.0, 380.0, 0.01) * 1e9
     liq = AlloyLiquidus({'C': w_c})
