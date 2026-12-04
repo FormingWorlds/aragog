@@ -160,14 +160,14 @@ The eutectic compositions are curves read from published figures. For S and C th
 
 Between the last read node (275 GPa for S, 270 GPa for C) and the anchor the composition is a cubic. It starts with the slope of the read curve. It ends with the slope of the straight line from the last read node to the anchor. The slope of the composition therefore has no step at either end.
 
-The pressures from the last read node to 330 GPa count as data: `AlloyLiquidus.status` does not flag them as `extrapolated`.
-
-The eutectic equals the data up to the end of each range.
+The pressures from the last read node to 330 GPa count as data. Up to the end of each table the eutectic comes from the table, and `AlloyLiquidus.status` does not flag these pressures as `extrapolated`.
 
 ??? note "Details"
-    The cubic falls monotonically from one node to the other. With the slope of the straight line at its end, the conditions of Fritsch & Carlson (1980[^cite-fritsch1980], Lemmas 1 and 2, p. 240) hold when the read slope lies between 0 and 4 times the slope of the straight line. The tables give 2.15 for S and 0.56 for C, and `_end_join` refuses a table outside this range when it loads. The S cubic lies up to 0.089 wt% below the straight line, at 293 GPa; the C cubic lies up to 0.015 wt% above it, at 290 GPa.
+    The cubic falls monotonically from one node to the other. With the slope of the straight line at its end, the conditions of Fritsch & Carlson (1980[^cite-fritsch1980], Lemmas 1 and 2, p. 240) hold when the read slope lies between 0 and 4 times the slope of the straight line. The ratio of the read slope to the slope of the straight line is 2.15 for S and 0.56 for C. Aragog refuses a table outside this range when it loads the table (in `_end_join`). The S cubic lies up to 0.089 wt% below the straight line, at 293 GPa; the C cubic lies up to 0.015 wt% above it, at 290 GPa.
 
     Mashino et al. (2019[^cite-mashino2019], p. 140) give about 3 wt% C for the eutectic at 330 GPa in their text. With that value the eutectic composition falls 4 times faster from 270 to 330 GPa than at the end of their curve. The liquidus of 2 to 3 wt% C then falls with pressure there (down to $-4.6$ K/GPa for 3 wt% C). The end of their 330 GPa liquidus curve in Fig. 8, 3.35 wt%, keeps the slope positive and is used.
+
+**Where this is checked.** [The join to the 330 GPa anchors](../Validation/core_alloy_liquidus.md#the-join-to-the-330-gpa-anchors) and [eutectic temperatures](../Validation/core_alloy_liquidus.md#eutectic-temperatures).
 
 ### Above the data
 
@@ -269,7 +269,7 @@ What does `AlloyLiquidus` do outside its valid inputs? It refuses an invalid com
 - On an Earth-like core the liquidus of 1 wt% S and the adiabat are almost parallel at depth, so where the core starts to freeze depends on the liquidus above the data. The centre (357 GPa) lies above the 330 GPa end of the tables, where the width `HOMOLOGOUS_FADE_GPA` of the fade to the effective pressure shapes the liquidus ([above the data](#above-the-data)). With the width of 40 GPa the core starts to freeze in a shell at 324 GPa (a radius of 1239 km); with 20 GPa it starts to freeze at the centre. When a shell comes first, the cubic join to the anchor sets its depth: with the straight line it lies at 313 GPa (1447 km).
 
     ??? note "Details"
-        The core here has a central density of 12500 kg/m$^3$, a length scale of 7200 km, a thermal expansivity of $1.35 \times 10^{-5}$ K$^{-1}$, a heat capacity of 840 J/kg/K, a radius of 3480 km and 136 GPa at the core-mantle boundary, so 356.8 GPa at the centre. Let $T_c$ be the temperature of the core-mantle boundary at which the centre reaches the liquidus of 1 wt% S: 4317.2 K with the 40 GPa fade. All numbers below use this fade.
+        The core here has a central density of 12500 kg/m$^3$, a length scale of 7200 km (the core module default is 7272 km), a thermal expansivity of $1.35 \times 10^{-5}$ K$^{-1}$, a heat capacity of 840 J/kg/K, a radius of 3480 km and 136 GPa at the core-mantle boundary, so 356.8 GPa at the centre. Let $T_c$ be the temperature of the core-mantle boundary at which the centre reaches the liquidus of 1 wt% S: 4317.2 K with the 40 GPa fade. All numbers below use this fade; `tools/core_alloy_shell_first.py` prints each of them.
 
         - The adiabat first meets the liquidus at 324 GPa when the core-mantle boundary is 5.1 K hotter than $T_c$. At that moment the adiabat lies at most 13.5 K above the liquidus from 259 to 357 GPa. With a 20 GPa fade the adiabat meets the liquidus at 324 GPa only 4.5 K below its own $T_c$, after the centre.
         - From 0 to 0.71 K below $T_c$ the adiabat crosses the liquidus 3 times, twice between 344 and 357 GPa and once at 302 to 304 GPa. This window lies above the data.
