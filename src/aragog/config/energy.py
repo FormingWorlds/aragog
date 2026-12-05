@@ -62,7 +62,9 @@ class EnergyConfig:
     radionuclides : bool
     tidal : bool
     eddy_diffusivity_chemical : float
-        Ratio kappa_c / kappa_h for chemical eddy diffusivity.
+        Factor on the mixing-length kappa_h, before the floor and before
+        ``eddy_diffusivity_thermal``, that gives kappa_c on every node. A
+        negative value sets kappa_c to its magnitude on every node.
     eddy_diffusivity_thermal : float
         Multiplier on the raw thermal eddy diffusivity $\kappa_h$
         before the floor is applied. The SPIDER convention also
@@ -92,10 +94,10 @@ class EnergyConfig:
         SPIDER-analogue bottom-up gate for the gravitational
         mass-flux: only allow melt/solid separation across an
         interface when the staggered cell below is non-pure. Default
-        True; off only for regression tests against the pre-fix CMB
-        drain at first crystallisation.
+        True; with it off, J_grav drains the CMB cell at first
+        crystallisation, so only regression tests turn it off.
     phase_smoothing : str
-        Phase-boundary smoothing scheme for J_grav and J_mix:
+        Phase-boundary smoothing of J_grav (the mixing flux has none):
         ``'tanh'`` (SPIDER parity, production default) or
         ``'cubic_hermite'`` (parameter-free fallback for residual
         EOS-mismatch cases).

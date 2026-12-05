@@ -180,7 +180,7 @@ The version of MLT in Aragog inherits six concrete choices that distinguish it f
 
 - **Convective threshold.**
   The mixing-length drive keeps the SPIDER switch at $\partial S/\partial r = 0$ but uses at least a small gradient $D$ (`energy.convective_threshold`, default 0) on unstable nodes, and the floor acts up to $\partial S/\partial r = D$.
-  $D = 10^{-6}$ J kg$^{-1}$ K$^{-1}$ m$^{-1}$ is a few times the median gradient of a liquid layer and more than an order of magnitude below that of a mush, so it acts mainly on nodes near the adiabat; the band carries only the floor flux, the mixing flux jumps at $\partial S/\partial r = 0$ in a mush (see [Heat transport](heat_transport.md#convection-mixing-length-theory)), and the default $D = 0$ gives the plain SPIDER switch; $D > 0$ can stall CVODE at a node whose gradient stays near 0.
+  $D = 10^{-6}$ J kg$^{-1}$ K$^{-1}$ m$^{-1}$ is a few times the median gradient of a liquid layer and more than an order of magnitude below that of a mush, so it acts mainly on nodes near the adiabat; the band carries only the floor flux, for a positive `eddy_diffusivity_chemical` the mixing flux jumps at $\partial S/\partial r = 0$ in a mush (see [Heat transport](heat_transport.md#convection-mixing-length-theory)), and the default $D = 0$ gives the plain SPIDER switch; $D > 0$ can stall CVODE at a node whose gradient stays near 0.
 
 - **Phase-modulated diffusivity floor.**
   `kappah_floor` lifts the eddy diffusivity only in cells with $\partial S/\partial r < D$ whose melt fraction $\phi$ is large enough (tanh ramp around $\phi = 0.4$); it is zero in layers with a stable gradient above $D$.

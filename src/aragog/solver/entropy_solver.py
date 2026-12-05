@@ -1168,7 +1168,7 @@ class SolverOutput:
     jcond_b: npt.NDArray  # conductive flux [W/m^2]
     jconv_b: npt.NDArray  # convective flux [W/m^2]
     jgrav_b: npt.NDArray  # grav-sep contribution to heat flux [W/m^2]
-    jmix_b: npt.NDArray  # SPIDER-parity mixing flux [W/m^2]
+    jmix_b: npt.NDArray  # phase-mixing heat flux, Bower et al. (2018) Eq. 9 [W/m^2]
     dSdr_b: npt.NDArray  # entropy gradient [J/kg/K/m]
     phi_basic: npt.NDArray  # EOS melt fraction at basic nodes [-]
     T_basic: npt.NDArray  # temperature at basic nodes [K]
@@ -1615,7 +1615,7 @@ class SolverOutput:
                 'W m-2',
                 'Gravitational-separation heat-flux contribution',
             )
-            _arr('jmix_b', self.jmix_b, 'basic', 'W m-2', 'SPIDER-parity phase-mixing flux')
+            _arr('jmix_b', self.jmix_b, 'basic', 'W m-2', 'phase-mixing heat flux')
             _arr('dSdr_b', self.dSdr_b, 'basic', 'J kg-1 K-1 m-1', 'Radial entropy gradient')
             _arr('phi_basic', self.phi_basic, 'basic', '1', 'Melt mass fraction at basic nodes')
             _arr('T_basic', self.T_basic, 'basic', 'K', 'Temperature at basic nodes')

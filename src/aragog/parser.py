@@ -302,22 +302,11 @@ class _EnergyParameters:
     # the dS/dr < 0 switch. See EnergyConfig.convective_threshold.
     convective_threshold: float = CONVECTIVE_THRESHOLD_DEFAULT
 
-    # SPIDER-analogue bottom-up gate for the gravitational-separation mass
-    # flux. Only allows melt/solid separation across an interface when the
-    # staggered cell immediately below contains non-pure liquid/solid. This
-    # is enforced via a cubic Hermite smoothing of the un-truncated
-    # two-phase fraction at the cell below; see
-    # EntropyState.update() and SPIDER/energy.c:523. Turning this off
-    # reproduces the pre-fix CMB drain at first crystallisation and is
-    # only useful for regression tests.
+    # SPIDER bottom-up gate (energy.c:523): Jgrav crosses a face only where the cell below is mush;
+    # off, Jgrav drains the CMB cell at first crystallisation (regression tests only).
     bottom_up_grav_sep: bool = True
-    # Phase-boundary smoothing for Jgrav and Jmix: 'cubic_hermite' or 'tanh'.
-    # 'tanh' is the SPIDER-parity two-branch tanh of width matprop_smooth_width
-    # (default 0.01); it passes full-strength fluxes across the mushy zone and
-    # is the production setting. 'cubic_hermite' applies the
-    # 16*phi^2*(1-phi)^2 weight for intermediate-phi damping and is retained as
-    # a fallback for cases where residual EOS mismatch would otherwise cause a
-    # CMB drain; it is not the production setting.
+    # Jgrav smoothing: 'tanh' (default), the SPIDER tanh of width matprop_smooth_width (0.01
+    # unset); 'cubic_hermite', the 16 gphi^2 (1 - gphi)^2 weight that damps Jgrav in the mush.
     phase_smoothing: str = 'tanh'
     # ODE solver method: 'cvode' (SUNDIALS CVODE via scikits.odes,
     # default; same solver SPIDER uses, recommended for production
