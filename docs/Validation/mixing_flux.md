@@ -124,7 +124,7 @@ Each case below says why the check exists, what it tests, how we know the right 
 The cases above do not check how fast the solver runs.
 In some EOS tables the liquidus entropy falls as the pressure grows.
 The PALEOS MgSiO$_3$ tables, the [default tables](../Explanations/spider_comparison.md#default-thermodynamic-tables) of Aragog, have such a liquidus above 164.8 GPa.
-In one run with these tables the solve slowed down when the cells of a molten column came within 0.02 of the liquidus in $g$: the slow call started with 14 cells at $g$ between 1.015 and 1.02, all still melt. Whether the fall of the liquidus causes this is open.
+In one run with these tables the solve slowed down when the cells of a molten column came within 0.02 of the liquidus in $g$: the slow call started with 14 cells at $g$ between 1.015 and 1.02, all above the liquidus. These cells are inside the join below $g = 1.02$, where the cell melt fraction is below 1 ($1 - 8.3 \times 10^{-6}$ at $g = 1.015$), so the mixing flux at their faces is not 0 (up to $7.78 \times 10^6$ W m$^{-2}$, at face 42). Whether the fall of the liquidus causes this is open.
 
 The numbers come from one PROTEUS run of a planet of 3 Earth masses from a molten start (core-mantle boundary at 296 GPa, 80 nodes).
 PROTEUS calls Aragog once per coupling step, and each call integrates the mantle over that step.
