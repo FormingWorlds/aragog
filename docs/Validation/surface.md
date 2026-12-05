@@ -12,7 +12,7 @@ All cases use the constant-properties mode: thermal conductivity $k$ = 4 W/m/K, 
 
 **What it tests.** A mantle shell from 3480 km to 6371 km radius is heated uniformly, $H$ = 3.4 × 10⁻¹³ W/kg, with the surface held at $T_s$ = 1000 K and convection off. The test finds the steady state, where heating and heat loss balance, on 50, 100 and 200 cells. It checks the surface heat flux and the temperature in every cell.
 
-**How we know the right answer.** Conduction with uniform heating $H$ \[W/kg\] in a sphere or spherical shell has the general steady solution $T = -\rho H r^2 / (6k) + c_1 / r + c_2$ (Turcotte and Schubert 2014, section 4.9, eq. 4.40, p. 177). Choosing the constants for no flux at the inner radius $r_\mathrm{in}$ and $T_s$ at the outer radius $r_\mathrm{out}$ gives the shell form
+**How we know the right answer.** Conduction with uniform heating $H$ \[W/kg\] in a sphere or spherical shell has the general steady solution $T = -\rho H r^2 / (6k) + c_1 / r + c_2$ (Turcotte and Schubert 2014[^cite-turcotte2014], section 4.9, eq. 4.40, p. 177). Choosing the constants for no flux at the inner radius $r_\mathrm{in}$ and $T_s$ at the outer radius $r_\mathrm{out}$ gives the shell form
 
 $$T(r) = T_s + \frac{\rho H}{6k}\left(r_\mathrm{out}^2 - r^2\right) + \frac{\rho H r_\mathrm{in}^3}{3k}\left(\frac{1}{r_\mathrm{out}} - \frac{1}{r}\right),$$
 
@@ -38,7 +38,7 @@ and all heat made in the shell leaves through the surface: the surface heat flux
 
 **What it tests.** A shell 25 km thick, divided into 400 cells (62.5 m each), starts at $T_i$ = 1100 K everywhere. Its surface is held at $T_s$ = 1000 K, and convection is off. The test records the surface flux at 16 times $t$ from 5.3 × 10¹⁰ s to 7.5 × 10¹² s (about 1700 to 240,000 years).
 
-**How we know the right answer.** A half space that starts at $T_i$, with its surface held at $T_s$, loses heat at the rate $F(t) = k (T_i - T_s) / \sqrt{\pi \kappa t}$ (Turcotte and Schubert 2014, section 4.15, eq. 4.116, p. 189). The shell differs from a half space in 3 small ways:
+**How we know the right answer.** A half space that starts at $T_i$, with its surface held at $T_s$, loses heat at the rate $F(t) = k (T_i - T_s) / \sqrt{\pi \kappa t}$ (Turcotte and Schubert 2014[^cite-turcotte2014], section 4.15, eq. 4.116, p. 189). The shell differs from a half space in 3 small ways:
 
 - The grid error of the flux is about $0.063\,(h/\delta)^2$, with $h$ the cell size and $\delta = \sqrt{\kappa t}$ the depth of the cooled layer: 4.64 × 10⁻³ at the first time and 3.3 × 10⁻⁵ at the last. The coefficient 0.063 comes from a finite-volume solution with the same half-cell face and a temperature-based scheme, outside this repository, so the check of the signed error below is a pin of this scheme at $h$ = 62.5 m, not an independent reference.
 - The curvature of the shell lowers the flux by $\sqrt{\pi \kappa t} / r_\mathrm{out}$, at most 7.6 × 10⁻⁴.
@@ -90,6 +90,4 @@ This comparison is not a test of this repository, so it is not one of the number
 
 No test in this repository asserts these numbers yet.
 
-## References
-
-- Turcotte, D. L., & Schubert, G. (2014). *Geodynamics* (3rd ed.). Cambridge University Press. ISBN 978-1-107-00653-9.
+[^cite-turcotte2014]: D. L. Turcotte, G. Schubert, *[Geodynamics](https://doi.org/10.1017/CBO9780511843877)*, 3rd edition, Cambridge University Press, 2014. [SciX](https://scixplorer.org/abs/2014geod.book.....T/abstract).
