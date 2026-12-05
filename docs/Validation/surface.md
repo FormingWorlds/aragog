@@ -12,7 +12,7 @@ All cases use the constant-properties mode: thermal conductivity $k$ = 4 W/m/K, 
 
 **What it tests.** A mantle shell from 3480 km to 6371 km radius is heated uniformly, $H$ = 3.4 × 10⁻¹³ W/kg, with the surface held at $T_s$ = 1000 K and convection off. The test finds the steady state, where heating and heat loss balance, on 50, 100 and 200 cells. It checks the surface heat flux and the temperature in every cell.
 
-**How we know the right answer.** Conduction with uniform heating $H$ \[W/kg\] in a sphere or spherical shell has the general steady solution $T = -\rho H r^2 / (6k) + c_1 / r + c_2$ (Turcotte and Schubert 2014[^cite-turcotte2014], section 4.9, eq. 4.40, p. 177). Choosing the constants for no flux at the inner radius $r_\mathrm{in}$ and $T_s$ at the outer radius $r_\mathrm{out}$ gives the shell form
+**How we know the right answer.** Conduction with uniform heating $H$ \[W/kg\] in a sphere or spherical shell has the general steady solution $T = -\rho H r^2 / (6k) + c_1 / r + c_2$ (Turcotte & Schubert (2014)[^cite-turcotte2014], section 4.9, eq. 4.40, p. 177). Choosing the constants for no flux at the inner radius $r_\mathrm{in}$ and $T_s$ at the outer radius $r_\mathrm{out}$ gives the shell form
 
 $$T(r) = T_s + \frac{\rho H}{6k}\left(r_\mathrm{out}^2 - r^2\right) + \frac{\rho H r_\mathrm{in}^3}{3k}\left(\frac{1}{r_\mathrm{out}} - \frac{1}{r}\right),$$
 
@@ -26,7 +26,7 @@ and all heat made in the shell leaves through the surface: the surface heat flux
 **How to read the plot.** Top: the temperature against radius from the closed form (line) and from Aragog on 50 cells (dots); the dots lie on the line. Bottom: $N^2$ times the largest temperature error, divided by the temperature rise at the inner radius; a horizontal line means the error falls as $N^{-2}$.
 
 ??? info "Test details"
-    - Reference: Turcotte and Schubert (2014), section 4.9, eq. 4.40 (p. 177), with the constants for zero flux at the inner radius.
+    - Reference: Turcotte & Schubert (2014), section 4.9, eq. 4.40 (p. 177), with the constants for zero flux at the inner radius.
     - Tolerance: surface flux to a relative 10⁻⁸ on each grid; temperature error with order 2.0 ± 0.2 between 50, 100 and 200 cells; $N^2$ times the top-cell error at 0.159 of the temperature rise at the inner radius to 10 % on each grid (a pin of this scheme, measured at 0.1586, 0.1585 and 0.1585).
     - Discrimination: the surface flux checks the energy balance and holds for any face rule. A full-cell face drops the order to 1.00 (largest error on 50 cells 1.8 % of the rise, against 0.01 % with the half cell). An entropy difference over the half cell and $c_p/T$ of the top cell keep order 2 but give $N^2$ times the top-cell error 0.55 and 0.94, outside the pin.
     - Test id: `tests/test_entropy_bc5_validation.py::test_the_steady_heated_shell_matches_the_closed_form`
@@ -38,7 +38,7 @@ and all heat made in the shell leaves through the surface: the surface heat flux
 
 **What it tests.** A shell 25 km thick, divided into 400 cells (62.5 m each), starts at $T_i$ = 1100 K everywhere. Its surface is held at $T_s$ = 1000 K, and convection is off. The test records the surface flux at 16 times $t$ from 5.3 × 10¹⁰ s to 7.5 × 10¹² s (about 1700 to 240,000 years).
 
-**How we know the right answer.** A half space that starts at $T_i$, with its surface held at $T_s$, loses heat at the rate $F(t) = k (T_i - T_s) / \sqrt{\pi \kappa t}$ (Turcotte and Schubert 2014[^cite-turcotte2014], section 4.15, eq. 4.116, p. 189). The shell differs from a half space in 3 small ways:
+**How we know the right answer.** A half space that starts at $T_i$, with its surface held at $T_s$, loses heat at the rate $F(t) = k (T_i - T_s) / \sqrt{\pi \kappa t}$ (Turcotte & Schubert (2014), section 4.15, eq. 4.116, p. 189). The shell differs from a half space in 3 small ways:
 
 - The grid error of the flux is about $0.063\,(h/\delta)^2$, with $h$ the cell size and $\delta = \sqrt{\kappa t}$ the depth of the cooled layer: 4.64 × 10⁻³ at the first time and 3.3 × 10⁻⁵ at the last. The coefficient 0.063 comes from a finite-volume solution with the same half-cell face and a temperature-based scheme, outside this repository, so the check of the signed error below is a pin of this scheme at $h$ = 62.5 m, not an independent reference.
 - The curvature of the shell lowers the flux by $\sqrt{\pi \kappa t} / r_\mathrm{out}$, at most 7.6 × 10⁻⁴.
@@ -52,7 +52,7 @@ and all heat made in the shell leaves through the surface: the surface heat flux
 **How to read the plot.** Top: the surface flux against time on log axes, from the half-space solution (line) and from Aragog (dots). Bottom: the relative difference, with the tolerance as dashed lines; the points stay between them.
 
 ??? info "Test details"
-    - Reference: Turcotte and Schubert (2014), section 4.15, eq. 4.116 (p. 189).
+    - Reference: Turcotte & Schubert (2014), section 4.15, eq. 4.116 (p. 189).
     - Tolerance: relative 10⁻² at every output time (sum of the estimates above: below 5.5 × 10⁻³); the signed error within 5 × 10⁻⁴ of the sum of the grid and curvature estimates.
     - Discrimination: the signed error follows the sum of the grid and curvature estimates to 5 × 10⁻⁴ (6.7 × 10⁻⁵ in the run); a full-cell face misses it by 9.3 × 10⁻³.
     - Test id: `tests/test_entropy_bc5_validation.py::test_cooling_below_a_fixed_surface_temperature_follows_the_half_space_flux`

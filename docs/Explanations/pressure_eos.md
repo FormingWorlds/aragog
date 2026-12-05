@@ -53,7 +53,7 @@ For those planets, `eos_method = 2` with a Zalmoxis-exported PALEOS profile is t
 ## PALEOS via Zalmoxis (`eos_method = 2`)
 
 The user-defined EOS path reads a four-column whitespace-separated file with columns `radius`, `pressure`, `density`, `gravity` and interpolates each column onto the basic-node radii.
-The intended source for this file in production runs is [Zalmoxis](https://proteus-framework.org/Zalmoxis/), the PROTEUS structure solver, which couples to the [PALEOS](https://scixplorer.org/abs/2026arXiv260503741A/abstract) multiphase equation of state (Attia et al. (2026)[^cite-attia2026]).
+The intended source for this file in production runs is [Zalmoxis](https://proteus-framework.org/Zalmoxis/), the PROTEUS structure solver, which couples to the PALEOS multiphase equation of state (Attia et al. (2026)[^cite-attia2026]).
 
 ### What PALEOS provides
 
