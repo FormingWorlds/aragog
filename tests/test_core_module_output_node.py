@@ -167,7 +167,7 @@ def test_core_module_without_jax_names_the_requirement(monkeypatch):
     """With new imports of JAX blocked, building a core_module solver is refused with the
     install command, while an energy_balance solver builds and evaluates its right-hand side."""
     monkeypatch.setitem(sys.modules, 'jax', None)
-    with pytest.raises(ImportError, match=r"core_module' needs JAX.*fwl-aragog\[jax\]"):
+    with pytest.raises(ImportError, match=r"core_module' needs JAX.*pip install jax\b"):
         _build('core_module', entropy_eos_copy(), dict(CORE_MODULE_PARAMS))
     other = _build('energy_balance', entropy_eos_copy())
     assert np.all(np.isfinite(other.dSdt(0.0, other._S0)))
