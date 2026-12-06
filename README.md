@@ -39,9 +39,9 @@ cd aragog
 pip install -e ".[jax,test,docs]"
 ```
 
-The optional extras are: `jax` (JAX, equinox, scikits-odes-sundials for the production CVODE+JAX path), `test` (pytest with xdist, cov, dependency and timeout), `docs` (Zensical + mkdocstrings for building the doc site). A plain `pip install -e .` gives the config parser and the CLI, but no solve: `solve()` imports `aragog.jax`, which needs JAX and equinox.
+JAX and equinox are core dependencies. The optional extras are: `jax` (scikits-odes-sundials, the SUNDIALS CVODE binding of the production CVODE+JAX path), `test` (pytest with xdist, cov, dependency and timeout), `docs` (Zensical + mkdocstrings for building the doc site). Without the `jax` extra a solve falls back to scipy Radau and logs a warning.
 
-A PyPI release is available as `fwl-aragog`; install it with the `jax` extra to run a solve:
+A PyPI release is available as `fwl-aragog`; the `jax` extra adds SUNDIALS CVODE, the production solver:
 
 ```sh
 pip install "fwl-aragog[jax]"
@@ -60,8 +60,6 @@ export FWL_DATA=/your/data/path
 ```
 
 ### Run a smoke integration
-
-The example needs the `jax` extra (see Install).
 
 ```python
 from pathlib import Path

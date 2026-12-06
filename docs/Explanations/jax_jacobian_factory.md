@@ -27,7 +27,7 @@ The Jacobian depends on more than just `(t, y)`. It depends on the EOS tables, t
 
 Three competing designs were considered:
 
-1. **Make `EntropySolver` own the JAX trace.** The solver would need to import JAX at module load time, which would break installs that don't have `[jax]`. JAX is an optional extra precisely because we want users on platforms where JAX cannot be installed (rare but real) to still run the scipy paths.
+1. **Make `EntropySolver` own the JAX trace.** The solver would import JAX at module load time and build the trace for every solve, also on the scipy paths that do not use it.
 
 2. **Build the trace lazily inside `solve()`.** The trace then has to walk into `self.parameters`, which is a `Parameters` dataclass with numpy arrays and Python floats. JAX cannot trace through `Parameters` directly; it would have to be unpacked at every call. The unpacking is non-trivial (e.g. `mesh.basic_radii`, `eos._tables['temperature_solid']`) and would couple the solver class to the JAX representation.
 

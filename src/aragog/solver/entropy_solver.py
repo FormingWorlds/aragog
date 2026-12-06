@@ -2540,8 +2540,7 @@ class EntropySolver:
                 import jax  # noqa: F401
             except ImportError as err:
                 raise ImportError(
-                    "core_bc = 'core_module' needs JAX; install it with "
-                    "pip install 'fwl-aragog[jax]'"
+                    "core_bc = 'core_module' needs JAX; install it with pip install jax"
                 ) from err
 
             from aragog.core import RA_CRIT_PHASE, check_liquid_band

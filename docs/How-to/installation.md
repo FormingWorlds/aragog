@@ -14,13 +14,13 @@ conda activate aragog
 
 Alternatively, you can create and activate a [virtual environment](https://docs.python.org/3/library/venv.html).
 
-Finally, install Aragog with the `jax` extra into the activated environment:
+Finally, install Aragog into the activated environment:
 
 ```sh
 pip install "fwl-aragog[jax]"
 ```
 
-The `jax` extra holds JAX, equinox and `scikits-odes-sundials`. Every solve imports `aragog.jax`, so without the extra Aragog parses configs and runs the CLI help, but does not solve. `scikits-odes-sundials` builds against the SUNDIALS library: install it first as shown in [System dependencies](#system-dependencies).
+The `jax` extra adds `scikits-odes-sundials`, the SUNDIALS CVODE binding of the production solver; JAX and equinox are core dependencies. Without the extra, a solve falls back to scipy `Radau` and logs a warning. `scikits-odes-sundials` builds against the SUNDIALS library: install it first as shown in [System dependencies](#system-dependencies).
 
 ## Developer install
 
@@ -57,7 +57,7 @@ If `pip install -e ".[jax]"` later fails with a missing `sundials.h` or a linker
 
 ### Editable install
 
-Install Aragog into the environment with [pip](https://pip.pypa.io/en/stable/getting-started/), using an [editable install](https://setuptools.pypa.io/en/latest/userguide/development_mode.html) (`-e`) so changes in your working tree are picked up immediately. The `[jax]` extra is the recommended install: it pulls SUNDIALS CVODE (`scikits-odes-sundials`), JAX, and `equinox`, which together are the production solver path.
+Install Aragog into the environment with [pip](https://pip.pypa.io/en/stable/getting-started/), using an [editable install](https://setuptools.pypa.io/en/latest/userguide/development_mode.html) (`-e`) so changes in your working tree are picked up immediately. The `[jax]` extra is the recommended install: it pulls SUNDIALS CVODE (`scikits-odes-sundials`), which with JAX and `equinox` (core dependencies) is the production solver path.
 
 ```sh
 pip install -e ".[jax]"
@@ -71,7 +71,7 @@ pip install -e ".[test]"          # pytest, pytest-cov, pytest-xdist, pytest-dep
 pip install -e ".[docs,test,jax]" # full development install
 ```
 
-A bare `pip install -e .` is supported only for inspection of the source tree; running the solver from a bare install falls back to the scipy `Radau` / `BDF` integrators with a finite-difference Jacobian, which is correct on short tests but slow and step-size-fragile on multi-Myr cooling runs. For any actual run, install the `[jax]` extra.
+A bare `pip install -e .` runs the solver, but falls back to the scipy `Radau` / `BDF` integrators with a finite-difference Jacobian, which is correct on short tests but slow and step-size-fragile on multi-Myr cooling runs. For any actual run, install the `[jax]` extra.
 
 ## Production solver path: SUNDIALS CVODE + JAX analytic Jacobian
 
@@ -80,7 +80,7 @@ The production path that PROTEUS exercises on every coupling step is `solver_met
 - `scikits-odes-sundials` provides the SUNDIALS CVODE binding for the BDF integrator. Aragog imports CVODE directly from `scikits_odes_sundials.cvode` (it does not pull the full `scikits-odes` metapackage).
 - `jax` plus `equinox` build the analytic Jacobian via `jax.jacrev` and feed it to CVODE through a factory registered by the PROTEUS wrapper (or by user code that calls `EntropySolver.set_jax_cvode_factory`). `equinox` is the JAX-compatible PyTree framework used by `aragog.jax` to declare static parameter modules.
 
-Both are installed automatically by the `[jax]` extra. To install them by hand:
+JAX and equinox are core dependencies, and the `[jax]` extra installs `scikits-odes-sundials`. To install all three by hand:
 
 ```sh
 pip install scikits-odes-sundials jax equinox

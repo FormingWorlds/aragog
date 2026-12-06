@@ -13,7 +13,7 @@ Reach a **first successful integration** of a coupled-mantle setup and read its 
 ## Assumptions
 
 - You are using Python 3.12 or 3.13.
-- Aragog is installed with the `jax` extra, `pip install "fwl-aragog[jax]"` (see [Installation](../How-to/installation.md)); a solve needs it.
+- Aragog is installed (see [Installation](../How-to/installation.md)); the `jax` extra, `pip install "fwl-aragog[jax]"`, adds the SUNDIALS CVODE solver.
 - A directory of SPIDER-format pressure-entropy EOS tables is available on disk (see [Reference: data](../Reference/data.md) for the file format and the canonical PALEOS data sources).
 
 ## 1. Locate or stage the EOS tables
