@@ -57,7 +57,7 @@ If `pip install -e ".[jax]"` later fails with a missing `sundials.h` or a linker
 
 ### Editable install
 
-Install Aragog into the environment with [pip](https://pip.pypa.io/en/stable/getting-started/), using an [editable install](https://setuptools.pypa.io/en/latest/userguide/development_mode.html) (`-e`) so changes in your working tree are picked up immediately. The `[jax]` extra is the recommended install: it pulls SUNDIALS CVODE (`scikits-odes-sundials`), which with JAX and `equinox` (core dependencies) is the production solver path.
+Install Aragog into the environment with [pip](https://pip.pypa.io/en/stable/getting-started/), using an [editable install](https://setuptools.pypa.io/en/latest/userguide/development_mode.html) (`-e`) so changes in your working tree are picked up immediately. The `[jax]` extra is the recommended install: it pulls SUNDIALS CVODE (`scikits-odes-sundials`). The production path also builds an analytic Jacobian with JAX and `equinox` (core dependencies), through a factory that the PROTEUS wrapper registers; a standalone run without a factory uses the finite-difference Jacobian of CVODE.
 
 ```sh
 pip install -e ".[jax]"
@@ -75,7 +75,7 @@ A bare `pip install -e .` runs the solver, but falls back to the scipy `Radau` /
 
 ## Production solver path: SUNDIALS CVODE + JAX analytic Jacobian
 
-The production path that PROTEUS exercises on every coupling step is `solver_method = "cvode"` with `solver.use_jax_jacobian = true` (both Aragog defaults). Two runtime dependencies make this work:
+The production path that PROTEUS exercises on every coupling step is `solver_method = "cvode"` with `solver.use_jax_jacobian = true` (both Aragog defaults). Three runtime packages make this work:
 
 - `scikits-odes-sundials` provides the SUNDIALS CVODE binding for the BDF integrator. Aragog imports CVODE directly from `scikits_odes_sundials.cvode` (it does not pull the full `scikits-odes` metapackage).
 - `jax` plus `equinox` build the analytic Jacobian via `jax.jacrev` and feed it to CVODE through a factory registered by the PROTEUS wrapper (or by user code that calls `EntropySolver.set_jax_cvode_factory`). `equinox` is the JAX-compatible PyTree framework used by `aragog.jax` to declare static parameter modules.

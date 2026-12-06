@@ -55,7 +55,7 @@ Solid-state mantle rheology (`[phase_solid.rheology]`: temperature-dependent Arr
 
 `backend = "jax"` (default) routes the RHS through `aragog.jax` and the analytic Jacobian through `jax.jacrev`. The JAX path eliminates the noise of CVODE's finite-difference Jacobian at production tolerances; it is the only path that consistently survives the rheological transition without tripping Aragog's T_core-jump retry guard.
 
-`backend = "numpy"` is supported for development, SPIDER-parity comparisons, and machines without a JAX-compatible build. The numpy RHS feeds CVODE with a finite-difference Jacobian. Functionally correct, but slower per call and less robust at tight tolerances.
+`backend = "numpy"` is supported for development and SPIDER-parity comparisons. The numpy RHS feeds CVODE with a finite-difference Jacobian. Functionally correct, but slower per call and less robust at tight tolerances.
 
 ```toml
 [interior_energetics.aragog]

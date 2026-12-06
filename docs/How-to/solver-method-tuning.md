@@ -49,7 +49,7 @@ The measured counts behind this advice are in [Lock measurements](#lock-measurem
 ## CVODE
 
 - CVODE is the default and the only path that supports the JAX-traced analytic Jacobian (`use_jax_jacobian = true`).
-- With no JAX CVODE factory registered, CVODE uses a finite-difference Jacobian. In a PROTEUS run that also happens when JAX is not importable. It is correct, but takes $O(N)$ RHS evaluations per Jacobian build and is noisier on stiff profiles. See the [CVODE and JAX explainer](../Explanations/cvode_jax.md).
+- With no JAX CVODE factory registered, CVODE uses a finite-difference Jacobian. It is correct, but takes $O(N)$ RHS evaluations per Jacobian build and is noisier on stiff profiles. See the [CVODE and JAX explainer](../Explanations/cvode_jax.md).
 - The tolerance warning also names a configured `atol` above `1e-8`, but only on the `energy_balance` core, the one setup whose lock data show a loose `atol` adding to the lock. No lock data exist for the other core boundary conditions, `core_module` included, so the warning makes no `atol` claim for them.
 - CVODE accepts a SUNDIALS root function for melt-fraction step capping; see the [`phi_step_cap` how-to](phi-step-cap.md).
 

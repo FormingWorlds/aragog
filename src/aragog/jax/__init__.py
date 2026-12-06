@@ -5,13 +5,10 @@ the Aragog entropy solver's core components. All modules use JAX
 arrays and are compatible with ``jax.jit``, ``jax.grad``,
 ``jax.jacrev``, and ``jax.vmap``.
 
-It is loaded only when ``solver.use_jax_jacobian = true`` (the
-production default). The numpy path in
+Every solve imports it, through ``aragog.jax.nondim``, so ``jax`` and
+``equinox`` are core dependencies. The numpy path in
 ``aragog.solver.entropy_state`` remains the reference implementation
 and is exercised by the standalone tests.
-
-Dependencies: ``jax``, ``equinox`` (both already in the PROTEUS
-ecosystem via Atmodeller).
 """
 
 from __future__ import annotations

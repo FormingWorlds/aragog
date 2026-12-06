@@ -23,7 +23,7 @@ Aragog is part of the [PROTEUS](https://proteus-framework.org/PROTEUS) coupled a
 
 - **Entropy-form, two-phase interior dynamics solver.** Specific entropy $S(r,t)$ at staggered nodes is the only state variable; $T$, $\rho$, $\phi$, $c_p$, $\alpha$, $(\partial T/\partial P)_S$ are read from PALEOS or SPIDER-format pressure-entropy tables. Lever-rule blending, gravitational separation, and chemical mixing all enter the energy budget continuously across the solidus and liquidus.
 - **Mixing-length theory with smooth viscous-to-inviscid blend.** Convective eddy diffusivity $\kappa_h$ is built per cell from the local entropy gradient, gravity, density, viscosity, and a mixing length $l(r)$, with a tanh blend at $\mathrm{Re}_\mathrm{crit} = 9/8$. Captures both the laminar and turbulent regimes inside one closure.
-- **Production-grade integrator.** SUNDIALS CVODE via `scikits.odes` is the default (`solver_method = "cvode"`), paired with a JAX-derived analytic Jacobian (`use_jax_jacobian = true`) for production-tolerance coupled runs. scipy `Radau` and `BDF` are available as fall-backs (`solver_method = "radau"` / `"bdf"`); standalone installs without `scikits.odes` or JAX fall back automatically.
+- **Production-grade integrator.** SUNDIALS CVODE via `scikits-odes-sundials` is the default (`solver_method = "cvode"`), paired with a JAX-derived analytic Jacobian (`use_jax_jacobian = true`) for production-tolerance coupled runs. scipy `Radau` and `BDF` are available as fall-backs (`solver_method = "radau"` / `"bdf"`); an install without `scikits-odes-sundials` falls back to Radau automatically.
 - **SPIDER bit-parity boundary conditions.** Default `core_bc = "energy_balance"` evolves $dS/dr|_\mathrm{cmb}$ as an extra ODE state, mirroring SPIDER's `bc.c:76-131`. Four other modes are available: `quasi_steady`, `gradient` and `bower2018` for parity testing and quick exploration, and `core_module`, which evolves the core with inner-core growth.
 - **Per-call mass-weighted $\Delta\Phi$ cap.** SUNDIALS root function returns at the exact step where the global melt-fraction change first reaches the configured limit; required at the rheological transition where any rate estimate from $t = 0$ overshoots within the call window and stalls the adaptive $dt$.
 - **Coupling to Zalmoxis.** External P-T tables, mesh, and per-node gravity profiles read from the structure solver are accepted via `eos_method = 2` and `mass_coordinates = true`, so the interior dynamics solve and the structure solve share a single self-consistent mantle.
@@ -39,7 +39,7 @@ cd aragog
 pip install -e ".[jax,test,docs]"
 ```
 
-JAX and equinox are core dependencies. The optional extras are: `jax` (scikits-odes-sundials, the SUNDIALS CVODE binding of the production CVODE+JAX path), `test` (pytest with xdist, cov, dependency and timeout), `docs` (Zensical + mkdocstrings for building the doc site). Without the `jax` extra a solve falls back to scipy Radau and logs a warning.
+JAX and equinox are core dependencies. The optional extras are: `jax` (scikits-odes-sundials, the SUNDIALS CVODE binding; the analytic Jacobian of the production path also needs a registered JAX factory, which PROTEUS provides), `test` (pytest with xdist, cov, dependency and timeout), `docs` (Zensical + mkdocstrings for building the doc site). Without the `jax` extra a solve falls back to scipy Radau and logs a warning.
 
 A PyPI release is available as `fwl-aragog`; the `jax` extra adds SUNDIALS CVODE, the production solver:
 
