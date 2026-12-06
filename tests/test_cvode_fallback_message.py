@@ -2,16 +2,11 @@
 
 from __future__ import annotations
 
-import sys
-from pathlib import Path
-
 import pytest
 
 from aragog.solver import entropy_solver as es
 from tests.conftest import entropy_eos_copy, needs_eos
-
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-from test_entropy_solver_core_module_smoke import _build  # noqa: E402
+from tests.test_entropy_solver_core_module_smoke import _build
 
 pytestmark = [pytest.mark.smoke, needs_eos]
 
