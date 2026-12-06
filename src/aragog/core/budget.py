@@ -18,12 +18,15 @@ from __future__ import annotations
 
 import functools
 import logging
+import math
+import numbers
 
 import jax
 import jax.numpy as jnp
 import numpy as _np
 
 from aragog.core._pytree import register_pytree
+from aragog.core.alloy import ELEMENTS, AlloyLiquidus
 from aragog.core.melting import IronMeltingCurve
 from aragog.core.profiles import GaussianCoreProfiles
 from aragog.core.stratification import _q_ad
@@ -37,6 +40,9 @@ _GL_X = jnp.asarray(_GL_X)
 _GL_W = jnp.asarray(_GL_W)
 
 _BISECT_ITERS = 80  # steps of the kink bisection
+# Largest light-element sum of an outer core: trial compositions are capped at it, and the
+# regime guard refuses an accepted state that reaches it.
+OUTER_SUM_MAX = 1.0 - 1e-6
 # ITP search of the boundary on u = r / r_cmb in [0, 1] (Oliveira & Takahashi 2020, Alg. 1):
 # eps = 2^-54 is half the float spacing just below u = 1, so n_1/2 = 53; n0 = 5 is the slack.
 _ITP_EPS, _ITP_STEPS, _ITP_K1, _ITP_K2 = 2.0**-54, 53 + 5, 0.2, 2.0
@@ -70,6 +76,14 @@ class CoreEnergyBudget:
         Light-element mass fraction of the outer core, rejected entirely
         by the solid on freezing (the complete-rejection limit). Zero
         disables the gravitational term.
+    partition : dict, optional
+        Solid/liquid partition coefficient D_i in [0, 1] (mass basis) of each light element of an
+        :class:`AlloyLiquidus`, keys from :data:`aragog.core.alloy.ELEMENTS`; a missing element
+        has D = 1 (no fractionation). With D_i < 1 the well-mixed outer core enriches as the
+        inner core grows (see :meth:`composition`).
+    expansivity : dict, optional
+        Compositional expansivity beta_i >= 0 of each light element of an alloy (fractional
+        density decrease per unit mass fraction) for the gravitational term; missing = 0.
     capacity_mode : str
         ``'profile'`` integrates the secular capacity over the Gaussian
         profiles; ``'legacy'`` uses the isothermal-reservoir constants
@@ -96,7 +110,10 @@ class CoreEnergyBudget:
     ------
     ValueError
         On a non-positive ``ds_fusion`` or ``icn_width``, an unknown
-        ``capacity_mode``, or missing legacy constants in legacy mode.
+        ``capacity_mode``, missing legacy constants in legacy mode, a partition coefficient
+        outside [0, 1] or a negative or non-finite expansivity, either of them with a curve
+        other than an alloy, and enrichment (a partition coefficient below 1) in a stratified
+        core or in an alloy whose bulk light-element sum is not below ``OUTER_SUM_MAX``.
     """
 
     def __init__(
@@ -115,6 +132,8 @@ class CoreEnergyBudget:
         stratification: bool = False,
         k_core: float | None = None,
         layer: dict | None = None,
+        partition: dict | None = None,
+        expansivity: dict | None = None,
     ) -> None:
         if not float(ds_fusion) > 0.0:
             raise ValueError(f'ds_fusion must be positive, got {ds_fusion}')
@@ -160,6 +179,43 @@ class CoreEnergyBudget:
 
             self.shell = CoreShell(profiles, self.k_core, **(layer or {}))
         self.r_convecting = self.shell.r_base if stratification else profiles.r_cmb
+        part = _coefficients(partition, 'D', 1.0, upper=1.0)
+        expn = _coefficients(expansivity, 'beta', 0.0, upper=None)
+        bulk = getattr(melting_curve, 'composition', None)
+        if not isinstance(melting_curve, AlloyLiquidus) and (
+            any(v != 1.0 for v in part.values()) or any(v != 0.0 for v in expn.values())
+        ):
+            raise ValueError('partition and expansivity act only with an AlloyLiquidus curve')
+        # One float attribute per element, so that each leaf path names a field (the CVODE
+        # factory holds these config leaves as program constants by name).
+        for el in ELEMENTS:
+            setattr(self, f'D_{el}', part[el])
+            setattr(self, f'beta_{el}', expn[el])
+        # The enriched elements as a string: static and compared by value in a program key.
+        self._enriched = ' '.join(
+            el for el in ELEMENTS if bulk is not None and part[el] < 1.0 and bulk[el] > 0
+        )
+        if self.enriched and stratification:
+            raise ValueError(
+                'enrichment (a partition coefficient below 1) needs a well-mixed outer core; '
+                'stratification holds a stable layer apart'
+            )
+        self.outer_floor = _outer_floor(bulk, part) if self.enriched else 0.0
+
+    @property
+    def partition(self) -> dict:
+        """Solid/liquid partition coefficient D_i of each light element (1 = no fractionation)."""
+        return {el: getattr(self, f'D_{el}') for el in ELEMENTS}
+
+    @property
+    def expansivity(self) -> dict:
+        """Compositional expansivity beta_i of each light element."""
+        return {el: getattr(self, f'beta_{el}') for el in ELEMENTS}
+
+    @property
+    def enriched(self) -> tuple:
+        """Light elements of the alloy, present in it, whose partition coefficient is below 1."""
+        return tuple(self._enriched.split())
 
     # -- static integrals ----------------------------------------------------
 
@@ -255,12 +311,61 @@ class CoreEnergyBudget:
 
     @property
     def t_freeze(self) -> float:
-        """CMB temperature [K] for full core freeze-out at the CMB."""
+        """CMB temperature [K] for full core freeze-out at the CMB. With enrichment, the melting
+        point at the CMB of the outer-core composition at the full core mass, capped (see
+        :meth:`composition`): a state the regime guard refuses before it is reached."""
+        if self.enriched:
+            return float(self._enriched_liquidus(self.profiles.r_cmb))
         return float(self.melting_curve.t_melt(self.profiles.p_cmb))
 
-    def superheat(self, r, t_cmb):
-        """Adiabat minus melting curve [K] at radius ``r``; positive = liquid."""
+    def composition(self, inner_mass):
+        """Light-element mass fractions of the outer core at inner-core mass ``inner_mass`` [kg].
+
+        Element mass balance of a well-mixed liquid over a solid that takes element i with the
+        partition coefficient D_i: ``M_oc dc_i = (1 - D_i) c_i dM_ic``, so
+        ``c_i = c_i,0 (M_c / M_oc)^(1 - D_i)`` (Nimmo 2015, eqn [50], p. 39, there for D = 0),
+        with ``c_i,0`` the bulk composition of the alloy curve. The outer-core mass fraction is
+        floored at ``outer_floor``, where the light elements sum to ``OUTER_SUM_MAX``: trial
+        radii of the boundary search reach the CMB, where the law diverges for D_i < 1, and an
+        accepted state with an outer core that small is refused
+        (:func:`aragog.core.regime.refuse_unmodelled_regime`). An empty dict for a curve
+        without a composition.
+        """
+        bulk = getattr(self.melting_curve, 'composition', None)
+        if bulk is None:
+            return {}
+        if not self.enriched:
+            return dict(bulk)
         p = self.profiles
+        outer = jnp.maximum(1.0 - inner_mass / p.enclosed_mass(p.r_cmb), self.outer_floor)
+        return {
+            el: bulk[el] * outer ** (self.partition[el] - 1.0)
+            if el in self.enriched
+            else bulk[el]
+            for el in ELEMENTS
+        }
+
+    def _enriched_liquidus(self, r):
+        """Melting point [K] at radius ``r`` of the outer-core composition left by an inner
+        core of the mass enclosed by ``r``; an array of radii is mapped one by one."""
+        p = self.profiles
+
+        def one(radius):
+            return self.melting_curve.t_melt(
+                p.pressure(radius), self.composition(p.enclosed_mass(radius))
+            )
+
+        r = jnp.asarray(r, dtype=float)
+        if r.ndim == 0:
+            return one(r)
+        return jax.vmap(one)(r.ravel()).reshape(r.shape)
+
+    def superheat(self, r, t_cmb):
+        """Adiabat minus melting curve [K] at radius ``r``; positive = liquid. With enrichment
+        the melting point is that of the outer core an inner core of radius ``r`` leaves."""
+        p = self.profiles
+        if self.enriched:
+            return p.adiabat(r, t_cmb) - self._enriched_liquidus(r)
         return p.adiabat(r, t_cmb) - self.melting_curve.t_melt(p.pressure(r))
 
     @functools.cached_property
@@ -466,10 +571,11 @@ class CoreEnergyBudget:
         ``[int_oc rho psi dV - M_oc psi(r_icb)] * alpha_c * Cc *
         |dr_icb/dT_cmb|`` with ``Cc = 4 pi r_icb^2 rho(r_icb) c_light /
         M_oc`` the enrichment per unit boundary advance in the
-        complete-rejection limit; the structure of the Leeds
-        ``thermal_history`` core model (Greenwood et al. 2021 lineage,
-        Gubbins et al. 2003 formalism). Zero when either compositional
-        parameter is zero, before onset, and after freeze-out. The
+        complete-rejection limit (Nimmo 2015, eqns [26], [50] and [63],
+        pp. 36-40). For an alloy, ``alpha_c c_light`` becomes
+        ``sum_i beta_i (1 - D_i) c_i(M_ic)``, the outer-core composition of
+        :meth:`composition` (Greenwood et al. 2021, eq. (2), p. 3, per element).
+        Zero when no element is rejected, before onset, and after freeze-out. The
         outer-core region runs to ``upper`` (default the CMB radius),
         which the stratified budget reduces to the convecting radius.
         """
@@ -492,8 +598,21 @@ class CoreEnergyBudget:
         mass_oc = half * jnp.sum(_GL_W * p.density(s) * 4.0 * jnp.pi * s**2, axis=-1)
         potential_moment = rho_psi - mass_oc * p.potential(radius)
 
-        enrichment = 4.0 * jnp.pi * radius**2 * p.density(radius) * self.c_light
         safe_mass = jnp.where(mass_oc > 0.0, mass_oc, 1.0)
+        if self.enriched:
+            c = self.composition(p.enclosed_mass(radius))
+            rejected = sum(
+                self.expansivity[el] * (1.0 - self.partition[el]) * c[el]
+                for el in self.enriched
+            )
+            area_mass = 4.0 * jnp.pi * radius**2 * p.density(radius)
+            return (
+                potential_moment
+                * rejected
+                * (area_mass / safe_mass)
+                * self._boundary_sensitivity(t_cmb)
+            )
+        enrichment = 4.0 * jnp.pi * radius**2 * p.density(radius) * self.c_light
         return (
             potential_moment
             * self.alpha_c
@@ -757,3 +876,57 @@ def _rate(budget, t_cmb, q_cmb, q_sources=0.0):
 @jax.jit
 def _core_rates(budget, t_cmb, t_shell, q_cmb, q_sources=0.0):
     return budget.core_rates(t_cmb, t_shell, q_cmb, q_sources=q_sources)
+
+
+def _coefficients(values, prefix: str, default: float, upper) -> dict:
+    """Per-element coefficients over :data:`ELEMENTS` (missing = ``default``) as floats.
+
+    Raises
+    ------
+    ValueError
+        On an unknown element, or a value that is not a finite real number >= 0 (and at most
+        ``upper`` when given), naming the key ``<prefix>_<el>``.
+    """
+    values = {} if values is None else dict(values)
+    unknown = sorted(set(values) - set(ELEMENTS))
+    if unknown:
+        raise ValueError(f'unknown light elements {unknown} for {prefix}')
+    out = {}
+    for el in ELEMENTS:
+        v = values.get(el, default)
+        ok = isinstance(v, numbers.Real) and not isinstance(v, bool)
+        ok = ok and math.isfinite(v) and v >= 0.0 and (upper is None or v <= upper)
+        if not ok:
+            span = f'in [0, {upper:g}]' if upper is not None else 'finite and >= 0'
+            raise ValueError(f'{prefix}_{el} must be a number {span}, got {v!r}')
+        out[el] = float(v)
+    return out
+
+
+def _outer_floor(bulk: dict, partition: dict) -> float:
+    """Outer-core mass fraction at which the closed-form light-element sum reaches
+    ``OUTER_SUM_MAX``: bisection on its logarithm, where the sum falls monotonically.
+
+    Raises
+    ------
+    ValueError
+        If the bulk sum is not below ``OUTER_SUM_MAX``.
+    """
+
+    def total(y):
+        return sum(
+            bulk[el] * math.exp(min((partition[el] - 1.0) * y, 700.0)) for el in ELEMENTS
+        )
+
+    if total(0.0) >= OUTER_SUM_MAX:
+        raise ValueError(
+            f'an enriching alloy needs a bulk light-element sum below {OUTER_SUM_MAX}, '
+            f'got {total(0.0)}'
+        )
+    lo, hi = -1.0, 0.0
+    while total(lo) <= OUTER_SUM_MAX and lo > -1e300:
+        hi, lo = lo, 2.0 * lo
+    for _ in range(200):
+        mid = 0.5 * (lo + hi)
+        lo, hi = (mid, hi) if total(mid) > OUTER_SUM_MAX else (lo, mid)
+    return max(math.exp(hi), float(_np.finfo(float).tiny))

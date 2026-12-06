@@ -268,7 +268,7 @@ def test_the_boundary_sensitivity_carries_the_composition_term():
 def test_the_module_reports_the_outer_core_composition_and_the_eutectic_flag():
     """With an inner core, the diagnostics give the outer-core mass fraction of each element
     and whether that composition is past the eutectic at the boundary pressure."""
-    budget, err = _build({'melting_curve': 'alloy', 'w_S': 0.08, 'D_S': 0.0})
+    budget, err = _build({'melting_curve': 'alloy', 'w_S': 0.03, 'D_S': 0.0})
     assert err is None, err
     p, m_c = budget.profiles, _core_mass(budget)
     seen = set()
@@ -276,7 +276,7 @@ def test_the_module_reports_the_outer_core_composition_and_the_eutectic_flag():
         diag = CoreModule(budget, t_cmb=t_cmb).diagnostics()
         radius = float(budget.r_icb(t_cmb))
         x = 1.0 - float(p.enclosed_mass(radius)) / m_c
-        np.testing.assert_allclose(diag['core_w_S_oc'], _closed_form(0.08, 0.0, x), rtol=1e-12)
+        np.testing.assert_allclose(diag['core_w_S_oc'], _closed_form(0.03, 0.0, x), rtol=1e-12)
         assert diag['core_w_O_oc'] == 0.0
         status = budget.melting_curve.status(
             float(p.pressure(radius)), {'S': diag['core_w_S_oc']}

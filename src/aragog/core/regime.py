@@ -17,8 +17,8 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from aragog.core.alloy import DEPRESSING, AlloyLiquidus
-from aragog.core.budget import CoreEnergyBudget
+from aragog.core.alloy import AlloyLiquidus
+from aragog.core.budget import OUTER_SUM_MAX, CoreEnergyBudget
 from aragog.core.melting import IronMeltingCurve, QuadraticMeltingCurve
 
 jax.config.update('jax_enable_x64', True)
@@ -43,6 +43,9 @@ _N_GRID = 512  # fixed sampling of the superheat profile; jit-safe
 # Smallest outer-core mass fraction for which the fixed light-element fraction is kept: below
 # it the gravitational term is more than 10 % low and the depressed melting point too high.
 M_OC_FRACTION_MIN = 0.9
+# Smallest outer-core density factor 1 - sum_i beta_i c_i of an alloy, the bound of the core
+# alloy density law of Zalmoxis, which refuses a structure below it.
+LIN_FACTOR_MIN = 0.8
 
 
 def crystallization_regime(budget: CoreEnergyBudget, t_cmb):
@@ -79,12 +82,15 @@ def refuse_unmodelled_regime(budget: CoreEnergyBudget, t_cmb) -> None:
 
     The budget books them only for an inner core that grows from the centre and for its
     freeze-out, so every regime other than fully liquid and bottom-up is refused, and so is a
-    fully frozen core whose CMB freezes before its centre. The light-element fraction of the
-    outer core is fixed, not enriched as the inner core grows, so with a gravitational term or
-    a light-element depression of the melting curve (an iron curve with a light-element
-    fraction, an alloy with S, C or O) an inner core holding more than
-    ``1 - M_OC_FRACTION_MIN`` of the core mass is refused too. A legacy-mode budget books no
-    inner core, so it refuses no state.
+    fully frozen core whose CMB freezes before its centre. The light-element fraction of an iron
+    curve is fixed, not enriched as the inner core grows, so with a gravitational term or a
+    light-element depression an inner core holding more than ``1 - M_OC_FRACTION_MIN`` of the
+    core mass is refused too. An alloy's outer core follows the enrichment law
+    (:meth:`CoreEnergyBudget.composition`) and has no mass bound; its coldest state is refused
+    when the outer-core light elements sum to ``OUTER_SUM_MAX`` or more, or when the density
+    factor ``1 - sum_i beta_i c_i`` falls below ``LIN_FACTOR_MIN``, and it must keep each
+    element mass, the enriched fractions at least at the bulk and a gravitational capacity
+    >= 0. A legacy-mode budget books no inner core, so it refuses no state.
 
     Parameters
     ----------
@@ -99,19 +105,19 @@ def refuse_unmodelled_regime(budget: CoreEnergyBudget, t_cmb) -> None:
     ValueError
         At the first state in a refused regime, naming the regime and its temperature, or
         when the coldest state of the call leaves an outer-core mass fraction below the
-        bound, naming that fraction and temperature, for a tabulated profile at a
-        temperature outside its tabulated isentropes, or for a melting curve of a class it
-        does not know.
+        bound, naming that fraction and temperature, or an alloy outer core past its sum or
+        density bound, naming the enriched elements, or one that breaks an invariant of the
+        enrichment law, for a tabulated profile at a temperature outside its tabulated
+        isentropes, or for a melting curve of a class it does not know.
     """
     if budget.capacity_mode == 'legacy':  # no inner core, latent or gravitational heat
         return
     curve = budget.melting_curve
+    alloy = isinstance(curve, AlloyLiquidus)
     if isinstance(curve, IronMeltingCurve):
         depressed = curve.light_element_fraction * curve.depression > 0.0
-    elif isinstance(curve, AlloyLiquidus):
-        depressed = any(curve.composition[el] > 0.0 for el in DEPRESSING)
-    elif isinstance(curve, QuadraticMeltingCurve):
-        depressed = False  # its depression is folded into t_m0
+    elif alloy or isinstance(curve, QuadraticMeltingCurve):
+        depressed = False  # an alloy enriches; a quadratic depression is folded into t_m0
     else:
         raise ValueError(f'core_module: unknown melting curve class {type(curve).__name__}')
     t_cmb = np.atleast_1d(np.asarray(t_cmb, dtype=float))
@@ -139,6 +145,51 @@ def refuse_unmodelled_regime(budget: CoreEnergyBudget, t_cmb) -> None:
                 f'{coldest:.1f} K, below {M_OC_FRACTION_MIN}; the light-element fraction is '
                 'fixed, not enriched as the inner core grows'
             )
+    if alloy:
+        _refuse_outer_core_composition(budget, float(np.min(t_cmb)))
+
+
+def _refuse_outer_core_composition(budget: CoreEnergyBudget, t_cmb: float) -> None:
+    """Refuse the alloy outer core at ``t_cmb`` past its sum or density bound, and check the
+    invariants of the enrichment law there (see :func:`refuse_unmodelled_regime`)."""
+    p, bulk = budget.profiles, budget.melting_curve.composition
+    d, beta = budget.partition, budget.expansivity
+    m_c = float(p.enclosed_mass(p.r_cmb))
+    inner = float(p.enclosed_mass(budget.r_icb(t_cmb)))
+    outer = 1.0 - inner / m_c
+    exact = {
+        el: bulk[el] * outer ** (d[el] - 1.0) if outer > 0.0 else np.inf
+        for el in budget.enriched
+    }
+    c = {el: exact.get(el, bulk[el]) for el in bulk}
+    total = sum(c.values())
+    if budget.enriched and (outer < budget.outer_floor or total >= OUTER_SUM_MAX):
+        raise ValueError(
+            f'core_module: the outer-core light-element mass fractions sum to {total:.3f} at '
+            f'T_core = {t_cmb:.1f} K (outer core {outer:.3f} of the core mass), at or above '
+            f'{OUTER_SUM_MAX}; enriched elements: {list(budget.enriched)}'
+        )
+    lin = 1.0 - sum(beta[el] * c[el] for el in c)
+    if lin < LIN_FACTOR_MIN:
+        raise ValueError(
+            f'core_module: the outer-core density factor 1 - sum beta_i c_i is {lin:.3f} at '
+            f'T_core = {t_cmb:.1f} K, below {LIN_FACTOR_MIN}, the bound of the core alloy '
+            f'density law; enriched elements: {list(budget.enriched)}'
+        )
+    got = budget.composition(inner)
+    for el in budget.enriched:
+        # I-E1 element mass: outer fraction x c_i plus the solid mean c0 (1 - x^D) give c0;
+        # I-E2 the enriched fraction stays at least at the bulk.
+        kept = float(got[el]) * outer + bulk[el] * (1.0 - outer ** d[el])
+        if abs(kept - bulk[el]) > 1e-12 * bulk[el] or float(got[el]) < bulk[el] * (1 - 1e-15):
+            raise ValueError(
+                f'core_module: outer-core {el} {float(got[el])!r} breaks the element mass '
+                f'balance at T_core = {t_cmb:.1f} K (bulk {bulk[el]!r}, outer core {outer!r})'
+            )
+    if not float(budget.gravitational_capacity(t_cmb)) >= 0.0:  # I-E3
+        raise ValueError(
+            f'core_module: negative gravitational capacity at T_core = {t_cmb:.1f} K'
+        )
 
 
 def regime_name(code) -> str:

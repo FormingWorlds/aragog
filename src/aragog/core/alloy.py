@@ -386,12 +386,13 @@ class AlloyLiquidus:
         p = jnp.ravel(jnp.asarray(pressure, dtype=float))
         return jax.vmap(jax.grad(lambda q: self.t_melt(q)))(p).reshape(jnp.shape(pressure))
 
-    def status(self, pressure) -> dict:
+    def status(self, pressure, composition: dict | None = None) -> dict:
         """Per-pressure flags (NumPy bool arrays): ``past_eutectic`` where the composition is
         past the Fe-rich side and is held at the boundary; ``extrapolated`` where a depressing
-        element present in the alloy is outside its binary's data range."""
+        element present in the alloy is outside its binary's data range. ``composition``
+        overrides the instance's, as in :meth:`t_melt`."""
         p_gpa = np.asarray(pressure, dtype=float) / 1e9
-        w = _without_h_n(self.composition)
+        w = _without_h_n(self.composition if composition is None else _checked(composition))
         excess = sum(w[el] / np.asarray(eutectic(el, p_gpa * 1e9)[1]) for el in DEPRESSING)
         rng = _data()['range']
         outside = np.zeros_like(p_gpa, dtype=bool)

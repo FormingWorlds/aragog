@@ -16,6 +16,7 @@ from __future__ import annotations
 import functools
 import hashlib
 import logging
+import numbers
 import pathlib
 
 import jax
@@ -72,6 +73,12 @@ _CURVE_KEYS = {
     # bulk mass fractions of the light elements, constant
     'alloy': frozenset(f'w_{el}' for el in ELEMENTS),
 }
+# Per-element partition coefficient (absent = 1) and compositional expansivity (absent = 0) of
+# an alloy core, passed to the budget as ``partition`` and ``expansivity``.
+_ALLOY_BUDGET_KEYS = {
+    **{f'D_{el}': ('partition', el, 1.0) for el in ELEMENTS},
+    **{f'beta_{el}': ('expansivity', el, 0.0) for el in ELEMENTS},
+}
 _BUDGET_KEYS = frozenset(
     {
         'ds_fusion',
@@ -107,6 +114,7 @@ CORE_MODULE_KEYS = (
     | _CURVE_KEYS['quadratic']
     | _CURVE_KEYS['alloy']
     | _BUDGET_KEYS
+    | set(_ALLOY_BUDGET_KEYS)
     | set(_LAYER_KEYS)
     | {'melting_curve'}
     | _TABULATED_KEYS
@@ -116,8 +124,9 @@ CORE_MODULE_KEYS = (
 
 def _check_budget_params(params: dict) -> str:
     """Refuse an unrecognised key, an unknown melting-curve selector, a quadratic curve without
-    its three coefficients, an alloy curve with a nonzero ``alpha_c`` or ``c_light`` and a
-    ``fit_profile`` that is not a boolean; return the selector."""
+    its three coefficients, an alloy curve with a nonzero ``alpha_c`` or ``c_light``, a partition
+    or expansivity key off its default with another curve and a ``fit_profile`` that is not a
+    boolean; return the selector."""
     unknown = set(params) - CORE_MODULE_KEYS
     if unknown:
         raise ValueError(f'unrecognised core_module_params keys: {sorted(unknown)}')
@@ -132,10 +141,23 @@ def _check_budget_params(params: dict) -> str:
             "melting_curve = 'alloy' carries the light elements in w_S to w_N; alpha_c and "
             'c_light must be 0 (one gravitational model)'
         )
+    if curve_kind != 'alloy':
+        off = sorted(
+            k
+            for k, (_, _, default) in _ALLOY_BUDGET_KEYS.items()
+            if params.get(k) is not None and not _equals(params[k], default)
+        )
+        if off:
+            raise ValueError(f"{off} act only with melting_curve = 'alloy'")
     if params.get('fit_profile') not in (None, True, False):
         raise ValueError(f'fit_profile must be true or false, got {params["fit_profile"]!r}')
     _check_tabulated_params(params)
     return curve_kind
+
+
+def _equals(value, default: float) -> bool:
+    """True for a real number (not a boolean) equal to ``default``."""
+    return isinstance(value, numbers.Real) and not isinstance(value, bool) and value == default
 
 
 def _check_tabulated_params(params: dict) -> None:
@@ -346,6 +368,10 @@ def build_core_module_budget(
         curve = curve_class(**curve_kwargs)
 
     budget_kwargs = {k: params[k] for k in _BUDGET_KEYS if k in params}
+    if curve_kind == 'alloy':
+        for k, (kwarg, el, _) in _ALLOY_BUDGET_KEYS.items():
+            if params.get(k) is not None:
+                budget_kwargs.setdefault(kwarg, {})[el] = params[k]
     layer = {v: params[k] for k, v in _LAYER_KEYS.items() if params.get(k) is not None}
     if layer:
         budget_kwargs['layer'] = layer
@@ -461,7 +487,9 @@ class CoreModule:
         ``nucleation_factor``, ``effective_capacity``, and the phase flags
         ``inner_core_present`` / ``fully_frozen``; a tabulated profile adds
         ``core_eos_outside_calibration``, the mass fraction outside the calibration window of
-        the Luo et al. (2024) liquid. With an entropy budget
+        the Luo et al. (2024) liquid. An alloy core adds ``core_w_<el>_oc``, the outer-core mass
+        fraction of each light element, and ``core_past_eutectic``, whether that composition is
+        past the eutectic at the boundary pressure (the centre before onset). With an entropy budget
         attached and ``q_cmb`` given, adds ``entropy_margin``,
         ``dynamo_active``, and ``b_rms_core``.
         """
@@ -480,6 +508,14 @@ class CoreModule:
         }
         if b.tabulated:
             out['core_eos_outside_calibration'] = b.profiles.outside_calibration_fraction(t)
+        if isinstance(b.melting_curve, AlloyLiquidus):
+            c = {
+                el: float(v)
+                for el, v in b.composition(b.profiles.enclosed_mass(radius)).items()
+            }
+            out.update({f'core_w_{el}_oc': c[el] for el in ELEMENTS})
+            status = b.melting_curve.status(float(b.profiles.pressure(radius)), c)
+            out['core_past_eutectic'] = bool(status['past_eutectic'])
         if self.entropy is not None and q_cmb is not None:
             margin = float(self.entropy.entropy_margin(t, q_cmb, self.q_radio))
             out['entropy_margin'] = margin

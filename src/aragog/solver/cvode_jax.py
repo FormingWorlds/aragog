@@ -126,6 +126,9 @@ _BUDGET_CONSTANTS = frozenset(
         ('melting_curve', 't_m2'),
         ('profiles', 'alpha'),
         ('profiles', 'c_p'),
+        ('outer_floor',),
+        # the per-element alloy coefficients (aragog.core.alloy.ELEMENTS)
+        *((f'{k}_{el}',) for k in ('D', 'beta') for el in ('S', 'C', 'O', 'Si', 'H', 'N')),
     }
 )
 
