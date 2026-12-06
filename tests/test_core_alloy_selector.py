@@ -102,8 +102,9 @@ def _liquidus_figure(budget, ref):
 
 
 def _growth_figure():
-    """The outer-core mass fraction below the onset for S-bearing alloys of fixed composition;
-    a state outside bottom-up growth, which the guard refuses, is drawn as a cross."""
+    """The outer-core mass fraction below the onset for S-bearing alloys of fixed composition,
+    with the half-frozen core the test accepts; a state outside bottom-up growth, which the guard
+    refuses, is drawn as a cross."""
     import matplotlib.pyplot as plt
 
     from aragog.core.regime import REGIME_BOTTOM_UP, crystallization_regime
@@ -120,10 +121,10 @@ def _growth_figure():
         (line,) = ax.plot(x[up], outer[up], '.-', ms=4, label=f'{100 * w_s:g} wt% S')
         if (~up).any():
             ax.plot(x[~up], outer[~up], 'x', color=line.get_color(), label='not bottom-up')
-    ax.axhline(0.9, color=plt.rcParams['text.color'], ls=':', label='bound 0.9')
+    ax.axhline(0.5, color=plt.rcParams['text.color'], ls=':', label='half frozen, accepted')
     ax.set(xscale='log', xlabel='Onset minus CMB temperature [K]')
     ax.set(ylabel='Outer-core mass fraction')
-    ax.legend(loc='center left')
+    ax.legend(loc='lower left', bbox_to_anchor=(0.0, 0.08))
     fig.tight_layout()
     return fig
 

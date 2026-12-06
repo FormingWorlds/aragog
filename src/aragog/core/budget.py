@@ -26,7 +26,7 @@ import jax.numpy as jnp
 import numpy as _np
 
 from aragog.core._pytree import register_pytree
-from aragog.core.alloy import ELEMENTS, AlloyLiquidus
+from aragog.core.alloy import ELEMENTS, AlloyLiquidus, node_pressures
 from aragog.core.melting import IronMeltingCurve
 from aragog.core.profiles import GaussianCoreProfiles
 from aragog.core.stratification import _q_ad
@@ -688,8 +688,8 @@ class CoreEnergyBudget:
         ``d_t C_secular`` (for a tabulated profile, the exact integral of its secular capacity,
         :meth:`TabulatedCoreProfiles.secular_heat_change`) and the released energy is
         integrated over ``u = sqrt(T_onset - T)`` with the panel width ``-d_t / (u_0 + u_1)``,
-        split at freeze-out by the exact change ``T_freeze - t_cmb`` (for a tabulated profile
-        also where the boundary crosses a radial node, ``_kinks``).
+        split at freeze-out by the exact change ``T_freeze - t_cmb`` and at the kinks and steps
+        of the boundary capacity (``_kinks``).
 
         Parameters
         ----------
@@ -727,7 +727,7 @@ class CoreEnergyBudget:
         d_freeze = self.t_freeze - t0  # exact for t0 within a factor 2 of T_freeze
         if min(0.0, dt) < d_freeze < max(0.0, dt):  # on the changes: the subcooling rounds
             pieces = [(t0, d_freeze), (self.t_freeze, dt - d_freeze)]
-        if self.tabulated:
+        if self._kinks.size:
             pieces = [q for piece in pieces for q in self._split_at_kinks(*piece)]
         released = 0.0
         for t_a, d_a in pieces:
@@ -741,12 +741,23 @@ class CoreEnergyBudget:
 
     @functools.cached_property
     def _kinks(self):
-        """CMB temperatures [K] between freeze-out and onset where the inner-core boundary of a
-        tabulated profile crosses a radial node: the Hermite surfaces are C1 in radius, so the
-        boundary sensitivity, and with it the boundary capacity, has a kink there."""
+        """CMB temperatures [K] between freeze-out and onset where the boundary capacity has a
+        kink or a step: where the inner-core boundary of a tabulated profile crosses a radial
+        node (the Hermite surfaces are C1 in radius), and where the boundary pressure of an
+        alloy core crosses a :func:`~aragog.core.alloy.node_pressures` pressure, at which the
+        liquidus slope, and with it the boundary sensitivity, steps."""
         p = self.profiles
+        radii = [_np.asarray(p.r_nodes)] if self.tabulated else []
+        if isinstance(self.melting_curve, AlloyLiquidus):
+            radii.append(self._radii_at(node_pressures(self.melting_curve.composition)))
+        if not any(r.size for r in radii):
+            return _np.empty(0)
+        nodes = jnp.asarray(_np.concatenate(radii))
+        if not self.tabulated:  # the adiabat scales with T_cmb, as in t_onset
+            t_k = _np.asarray(-self.superheat(nodes, 0.0) / p.adiabat(nodes, 1.0))
+            t_k = _np.unique(t_k)
+            return t_k[(t_k > self.t_freeze) & (t_k < self.t_onset)]
         grid = _np.asarray(p.t_grid)
-        nodes = p.r_nodes
         lo, hi = jnp.full(nodes.shape, grid[0]), jnp.full(nodes.shape, grid[-1])
         crosses = _np.asarray(
             (self.superheat(nodes, lo) < 0.0) & (self.superheat(nodes, hi) > 0.0)
@@ -757,6 +768,19 @@ class CoreEnergyBudget:
             lo, hi = jnp.where(frozen, mid, lo), jnp.where(frozen, hi, mid)
         t_k = _np.unique(_np.asarray(0.5 * (lo + hi))[crosses])
         return t_k[(t_k > self.t_freeze) & (t_k < self.t_onset)]
+
+    def _radii_at(self, pressures):
+        """Radii [m] inside the core at which the pressure equals each of ``pressures`` [Pa]
+        between the CMB and the centre (bisection; the pressure falls outward)."""
+        p = self.profiles
+        pressures = _np.asarray(pressures, dtype=float)
+        pressures = pressures[(pressures > p.p_cmb) & (pressures < float(p.pressure(0.0)))]
+        lo, hi = jnp.zeros(pressures.shape), jnp.full(pressures.shape, p.r_cmb)
+        for _ in range(_BISECT_ITERS):
+            mid = 0.5 * (lo + hi)
+            inside = p.pressure(mid) > pressures
+            lo, hi = jnp.where(inside, mid, lo), jnp.where(inside, hi, mid)
+        return _np.asarray(0.5 * (lo + hi))
 
     def _split_at_kinks(self, t_a, d_a):
         """The change ``d_a`` [K] from ``t_a``, cut at the kinks of the capacity, in order."""

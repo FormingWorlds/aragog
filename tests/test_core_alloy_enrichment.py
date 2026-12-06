@@ -87,7 +87,7 @@ def _closed_form(c0, d, x):
 
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('d', D_GRID)
-def test_the_outer_core_follows_the_closed_form_and_keeps_each_element_mass(d):
+def test_the_outer_core_follows_the_closed_form_and_keeps_each_element_mass(d, request):
     """V-C2: c_i(M_ic) equals the closed form to 1e-12 relative on a grid of inner-core masses,
     and with the mean solid composition of the same law, ``c0 (1 - x^D) / (1 - x)``, each
     element mass sums to ``c0 M_c`` to 1e-12."""
@@ -106,6 +106,47 @@ def test_the_outer_core_follows_the_closed_form_and_keeps_each_element_mass(d):
                 float(c[el]) * x + solid * (1.0 - x), c0, rtol=1e-12, atol=0
             )
             assert float(c[el]) >= c0 * (1.0 - 1e-15)
+    if d == D_GRID[0]:
+        request.getfixturevalue('validation_plot')(
+            _composition_figure, 'core_alloy_enrichment_composition'
+        )
+
+
+def _composition_figure():
+    """S in the outer core against the inner-core mass for each D of the grid (code lines,
+    closed-form marks), with the Fe-S eutectic composition at the CMB, and the largest relative
+    miss of the S mass over the grid for each D against its tolerance."""
+    import matplotlib.pyplot as plt
+
+    from aragog.core.alloy import eutectic
+
+    c0 = EARTH_ALLOY['w_S']
+    f = np.linspace(0.0, 0.9, 19)
+    fig, (top, bottom) = plt.subplots(2, 1, figsize=(6.4, 5.6), height_ratios=(2, 1))
+    worst = []
+    for d in D_GRID:
+        budget = _build({'melting_curve': 'alloy', **EARTH_ALLOY, **_all_d(d)})[0]
+        m_c = _core_mass(budget)
+        c = np.array([float(budget.composition(v * m_c)['S']) for v in f])
+        (line,) = top.plot(f, c / c0, label=f'D {d:g}')
+        top.plot(f[::3], _closed_form(c0, d, 1.0 - f[::3]) / c0, 'o', color=line.get_color())
+        solid = np.where(
+            f > 0.0, c0 * (1.0 - (1.0 - f) ** d) / np.where(f > 0.0, f, 1.0), d * c0
+        )
+        worst.append(np.max(np.abs(c * (1.0 - f) + solid * f - c0)) / c0)
+    w_e = float(eutectic('S', P_CMB)[1])
+    top.axhline(w_e / c0, color=plt.rcParams['text.color'], ls=':', label='S eutectic, CMB')
+    top.set(xlabel='Inner-core mass / core mass', ylabel='Outer S / bulk S')
+    top.legend(loc='upper left', ncol=2)
+    bottom.semilogy(D_GRID, np.maximum(worst, 1e-18), 'o')
+    bottom.axhline(1e-12, color=plt.rcParams['text.color'], ls=':', label='tolerance 1e-12')
+    bottom.set(xlabel='D', ylabel='S mass miss')
+    bottom.set_ylim(1e-19, 1e-10)
+    bottom.set_yticks([1e-18, 1e-15, 1e-12])
+    bottom.minorticks_off()
+    bottom.legend(loc='center right')
+    fig.tight_layout()
+    return fig
 
 
 def test_without_partition_keys_the_outer_core_keeps_the_bulk_composition():
@@ -514,3 +555,56 @@ def _capacity_figure(budget, elements, rows):
     bottom.legend(loc='center right')
     fig.tight_layout()
     return fig
+
+
+VC5_ALLOY = {'melting_curve': 'alloy', 'w_O': 0.01, 'w_C': 0.005, 'w_Si': 0.04, 'w_H': 0.002}
+VC5_PARTITION = {'D_O': 0.0, 'D_C': 0.33, 'D_H': 0.7}
+NODE_STEP = 5e9  # [Pa] node spacing of the Fe-O tables
+
+
+def _boundary_pressure(budget, t_cmb):
+    return float(budget.profiles.pressure(budget.r_icb(t_cmb)))
+
+
+def _node_crossing(budget, below_onset=55.0):
+    """The Fe-O table node [Pa] next below the boundary pressure ``below_onset`` K under the
+    onset, and the CMB temperature [K] where the boundary pressure falls to it (root search)."""
+    t0 = budget.t_onset - below_onset
+    node = NODE_STEP * math.floor(_boundary_pressure(budget, t0) / NODE_STEP)
+    return node, brentq(
+        lambda t: _boundary_pressure(budget, t) - node, budget.t_freeze, t0, xtol=1e-13
+    )
+
+
+@pytest.mark.parametrize('partition', [VC5_PARTITION, {}], ids=['enriched', 'fixed'])
+def test_the_heat_change_across_a_table_node_equals_the_sum_of_its_two_sides(partition):
+    """The linear Fe-O tables step the liquidus slope at each node, and with it the boundary
+    capacity (measured +0.3 % enriched, +1.4 % fixed); a span across the node gives the sum of
+    its 2 sides, cut at the node by an independent root search, to 1e-12."""
+    budget, err = _build({**VC5_ALLOY, **partition})
+    assert err is None, err
+    node, t_node = _node_crossing(budget)
+    below, above = (float(budget.effective_capacity(t_node + s)) for s in (-1e-6, 1e-6))
+    assert abs(below / above - 1.0) > 1e-3
+    for width in (0.2, 1.0):
+        a, b = t_node + 0.5 * width, t_node - 0.5 * width
+        assert node - NODE_STEP < _boundary_pressure(budget, b) < node
+        assert node < _boundary_pressure(budget, a) < node + NODE_STEP
+        split = budget.heat_change(a, t_node - a) + budget.heat_change(t_node, b - t_node)
+        assert budget.heat_change(a, b - a) == pytest.approx(split, rel=1e-12, abs=0.0)
+
+
+def test_a_span_without_a_table_node_keeps_its_heat_change():
+    """Between 2 nodes the heat change is that of the budget without node cuts, bit for bit; a
+    budget with the iron curve has no cuts."""
+    budget = _build({**VC5_ALLOY, **VC5_PARTITION})[0]
+    plain = _build({**VC5_ALLOY, **VC5_PARTITION})[0]
+    plain.__dict__['_kinks'] = np.empty(0)
+    node, t_node = _node_crossing(budget)
+    assert budget._kinks.size > 0 and np.min(np.abs(budget._kinks - t_node)) < 1e-9
+    a, b = t_node - 0.1, t_node - 0.3
+    assert (
+        node - NODE_STEP < _boundary_pressure(budget, b) < _boundary_pressure(budget, a) < node
+    )
+    assert budget.heat_change(a, b - a) == plain.heat_change(a, b - a)
+    assert _build({})[0]._kinks.size == 0
