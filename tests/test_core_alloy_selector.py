@@ -2,9 +2,8 @@
 
 The keys ``w_S`` to ``w_N`` give the bulk light-element mass fractions of the core; the builder
 turns them into an :class:`AlloyLiquidus`, and the budget's onset, freeze-out and superheat read
-that liquidus (validation case V-C1). The regime guard names each curve class it knows, and it
-keeps the outer-core mass bound for an alloy with a melting-point depressing element, since the
-outer-core composition stays at the bulk value.
+that liquidus (validation case V-C1). The regime guard names each curve class it knows and keeps
+no outer-core mass bound for an alloy, whose outer-core composition follows the enrichment law.
 """
 
 from __future__ import annotations
@@ -209,16 +208,15 @@ def _outer_fraction(budget, t_cmb):
 
 
 @pytest.mark.physics_invariant
-def test_an_alloy_with_a_depressing_element_keeps_the_outer_core_bound(validation_plot):
-    """With S in the alloy the outer core keeps the bulk composition, so an inner core above a
-    tenth of the core mass is refused; a fully liquid state passes. An alloy of Si alone does
-    not depress the melting point, and the same outer-core fraction passes."""
+def test_an_alloy_core_keeps_no_outer_core_bound(validation_plot):
+    """The outer-core composition of an alloy follows the enrichment law (with no partition keys
+    it stays at the bulk value by D = 1), so no outer-core mass bound applies: half the core
+    frozen passes with S, as with an alloy of Si, H and N that depresses no melting point."""
     budget, err = _build({'melting_curve': 'alloy', 'w_S': 0.01})
     assert err is None, err
     t_half = brentq(lambda t: _outer_fraction(budget, t) - 0.5, budget.t_freeze, budget.t_onset)
     assert _raised(lambda: refuse_unmodelled_regime(budget, [budget.t_onset + 10.0])) is None
-    err = _raised(lambda: refuse_unmodelled_regime(budget, [t_half]))
-    assert err is not None and 'outer core holds 0.500' in err, err
+    assert _raised(lambda: refuse_unmodelled_regime(budget, [t_half])) is None
 
     plain, err = _build({'melting_curve': 'alloy', 'w_Si': 0.05, 'w_H': 0.01, 'w_N': 0.01})
     assert err is None, err

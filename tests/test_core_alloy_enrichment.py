@@ -1,0 +1,370 @@
+"""Unit tests for the outer-core enrichment of the alloy core (keys ``D_<el>`` and ``beta_<el>``).
+
+The inner core takes element i with the solid/liquid partition coefficient D_i, so the
+well-mixed outer core holds ``c_i = c_i,0 (M_c / M_oc)^(1 - D_i)`` (validation case V-C2). The
+budget reads the liquidus at that composition on every trial radius of the boundary search, the
+gravitational capacity sums ``beta_i (1 - D_i) c_i`` over the elements (V-C3), and the boundary
+sensitivity carries the composition term (V-C4). States whose outer core reaches a light-element
+sum of 1, or a density factor ``1 - sum beta_i c_i`` below 0.8, are refused.
+"""
+
+from __future__ import annotations
+
+import math
+
+import jax
+import jax.numpy as jnp
+import numpy as np
+import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
+from scipy.optimize import brentq
+
+from aragog.core import CoreModule, build_core_module_budget
+from aragog.core.alloy import ELEMENTS, AlloyLiquidus
+from aragog.core.regime import (
+    REGIME_BOTTOM_UP,
+    crystallization_regime,
+    refuse_unmodelled_regime,
+)
+
+pytestmark = pytest.mark.unit
+
+R_CMB, P_CMB = 3480e3, 136e9
+PROFILE = dict(rho_cen=12500.0, length_scale=7200e3, alpha=1.35e-5, c_p=840.0)
+EARTH_ALLOY = {'w_S': 0.02, 'w_Si': 0.04, 'w_O': 0.01, 'w_C': 0.005, 'w_H': 0.002, 'w_N': 0.001}
+D_GRID = (0.0, 0.33, 0.7, 0.8, 1.0)
+INNER_FRACTIONS = (0.0, 0.05, 0.2, 0.5, 0.8)
+D_KEYS = tuple(f'D_{el}' for el in ELEMENTS)
+BETA_KEYS = tuple(f'beta_{el}' for el in ELEMENTS)
+
+
+def _build(params):
+    """The budget and no error, or no budget and the error text, so that a refusal on a code
+    without the keys fails an assertion."""
+    try:
+        budget = build_core_module_budget(
+            {**PROFILE, **params}, r_cmb=R_CMB, p_cmb_fallback=P_CMB
+        )
+    except ValueError as err:
+        return None, str(err)
+    return budget, None
+
+
+def _raised(call):
+    """The text of the ValueError ``call`` raises, or None."""
+    try:
+        call()
+    except ValueError as err:
+        return str(err)
+    return None
+
+
+def _all_d(d):
+    return dict.fromkeys(D_KEYS, d)
+
+
+def _core_mass(budget):
+    p = budget.profiles
+    return float(p.enclosed_mass(p.r_cmb))
+
+
+def _outer_fraction(budget, t_cmb):
+    return 1.0 - float(budget.profiles.enclosed_mass(budget.r_icb(t_cmb))) / _core_mass(budget)
+
+
+def _t_at_outer(budget, outer):
+    """CMB temperature [K] at which the outer core holds ``outer`` of the core mass."""
+    return brentq(
+        lambda t: _outer_fraction(budget, t) - outer, budget.t_freeze, budget.t_onset, xtol=1e-9
+    )
+
+
+def _closed_form(c0, d, x):
+    """Outer-core mass fraction at outer-core mass fraction ``x`` (Rayleigh, well mixed)."""
+    return c0 * x ** (d - 1.0)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('d', D_GRID)
+def test_the_outer_core_follows_the_closed_form_and_keeps_each_element_mass(d):
+    """V-C2: c_i(M_ic) equals the closed form to 1e-12 relative on a grid of inner-core masses,
+    and with the mean solid composition of the same law, ``c0 (1 - x^D) / (1 - x)``, each
+    element mass sums to ``c0 M_c`` to 1e-12."""
+    budget, err = _build({'melting_curve': 'alloy', **EARTH_ALLOY, **_all_d(d)})
+    assert err is None, err
+    assert hasattr(budget, 'composition')
+    m_c = _core_mass(budget)
+    for f in INNER_FRACTIONS:
+        x = 1.0 - f
+        c = budget.composition(f * m_c)
+        for el in ELEMENTS:
+            c0 = EARTH_ALLOY[f'w_{el}']
+            np.testing.assert_allclose(float(c[el]), _closed_form(c0, d, x), rtol=1e-12, atol=0)
+            solid = d * c0 if f == 0.0 else c0 * (1.0 - x**d) / (1.0 - x)
+            np.testing.assert_allclose(
+                float(c[el]) * x + solid * (1.0 - x), c0, rtol=1e-12, atol=0
+            )
+            assert float(c[el]) >= c0 * (1.0 - 1e-15)
+
+
+def test_without_partition_keys_the_outer_core_keeps_the_bulk_composition():
+    """No D keys: D = 1 for each element, the outer core keeps the bulk composition at every
+    inner-core mass, and the superheat is bitwise that of the bulk liquidus."""
+    budget, err = _build({'melting_curve': 'alloy', **EARTH_ALLOY})
+    assert err is None, err
+    assert hasattr(budget, 'composition')
+    bulk = budget.melting_curve.composition
+    for f in INNER_FRACTIONS:
+        assert {
+            el: float(v) for el, v in budget.composition(f * _core_mass(budget)).items()
+        } == bulk
+    p = budget.profiles
+    r = np.linspace(0.0, R_CMB, 33)
+    for t_cmb in (3600.0, 4200.0):
+        want = np.asarray(p.adiabat(r, t_cmb)) - np.asarray(
+            budget.melting_curve.t_melt(p.pressure(r))
+        )
+        assert np.array_equal(np.asarray(budget.superheat(r, t_cmb)), want)
+
+
+@pytest.mark.physics_invariant
+def test_the_superheat_reads_the_liquidus_of_the_enriched_outer_core():
+    """On every radius the budget's melting temperature is AlloyLiquidus at the outer-core
+    composition of the mass enclosed by that radius, computed here from the closed form;
+    enrichment in S lowers it below the bulk liquidus, and an array of radii gives the values
+    of the radii one by one."""
+    budget, err = _build({'melting_curve': 'alloy', 'w_S': 0.02, 'w_Si': 0.03, 'D_S': 0.8})
+    assert err is None, err
+    p, m_c = budget.profiles, _core_mass(budget)
+    bulk = AlloyLiquidus({'S': 0.02, 'Si': 0.03})
+    t_cmb = budget.t_onset - 5.0
+    r = np.linspace(0.0, 0.95 * R_CMB, 21)
+    got = np.asarray(budget.superheat(r, t_cmb))
+    for i, ri in enumerate(r):
+        x = 1.0 - float(p.enclosed_mass(ri)) / m_c
+        w = {'S': _closed_form(0.02, 0.8, x), 'Si': 0.03}
+        t_liq = float(bulk.t_melt(float(p.pressure(ri)), w))
+        want = float(p.adiabat(ri, t_cmb)) - t_liq
+        np.testing.assert_allclose(got[i], want, rtol=1e-12, atol=1e-8)
+        np.testing.assert_allclose(
+            float(budget.superheat(ri, t_cmb)), got[i], rtol=0, atol=1e-9
+        )
+        if ri > 0.0:
+            assert t_liq < float(bulk.t_melt(float(p.pressure(ri))))
+
+
+@pytest.mark.parametrize('d', D_GRID)
+@pytest.mark.parametrize('alloy', [EARTH_ALLOY, {'w_H': 0.3, 'w_S': 0.02}])
+def test_the_superheat_stays_finite_up_to_the_cmb(d, alloy):
+    """Trial radii run to the CMB, where M_oc -> 0 and the closed form diverges for D < 1; the
+    trial composition is capped below a light-element sum of 1, so the superheat is finite on
+    [0, r_cmb] and the composition at the full core mass sums below 1."""
+    budget, err = _build({'melting_curve': 'alloy', **alloy, **_all_d(d)})
+    assert err is None, err
+    r = np.linspace(0.0, R_CMB, 257)
+    for t_cmb in (budget.t_onset - 200.0, budget.t_onset - 1.0, budget.t_onset + 10.0):
+        assert np.all(np.isfinite(np.asarray(budget.superheat(r, t_cmb))))
+        assert math.isfinite(float(budget.superheat(R_CMB, t_cmb)))
+    assert sum(float(v) for v in budget.composition(_core_mass(budget)).values()) < 1.0
+    assert math.isfinite(budget.t_freeze)
+
+
+def test_an_outer_core_whose_light_elements_reach_one_is_refused():
+    """H lowers no melting point and, with D_H = 0 and no beta_H, no density bound stops its
+    enrichment: a state whose outer core sums to 1 or more is refused and the message names H;
+    an earlier state of the same core passes."""
+    budget, err = _build({'melting_curve': 'alloy', 'w_H': 0.3, 'D_H': 0.0})
+    assert err is None, err
+    t_ok, t_bad = _t_at_outer(budget, 0.5), _t_at_outer(budget, 0.2)
+    assert int(crystallization_regime(budget, t_bad)) == REGIME_BOTTOM_UP
+    assert _raised(lambda: refuse_unmodelled_regime(budget, [t_ok])) is None
+    err = _raised(lambda: refuse_unmodelled_regime(budget, [t_ok, t_bad]))
+    assert err is not None and 'light-element mass fractions sum to' in err, err
+    assert "'H'" in err, err
+
+
+def test_an_outer_core_below_the_density_factor_bound_is_refused():
+    """With beta_H = 1 and D_H = 0 the factor ``1 - beta_H c_H`` falls below 0.8 once c_H
+    passes 0.2 (outer-core fraction 0.25 for w_H = 0.05): refused; at 0.5 (factor 0.9) it
+    passes."""
+    budget, err = _build({'melting_curve': 'alloy', 'w_H': 0.05, 'D_H': 0.0, 'beta_H': 1.0})
+    assert err is None, err
+    assert _raised(lambda: refuse_unmodelled_regime(budget, [_t_at_outer(budget, 0.5)])) is None
+    err = _raised(lambda: refuse_unmodelled_regime(budget, [_t_at_outer(budget, 0.2)]))
+    assert err is not None and 'below 0.8' in err, err
+    assert '0.750' in err, err
+
+
+def test_an_alloy_core_has_no_outer_core_mass_bound():
+    """The enrichment law replaces the fixed outer-core composition, so the 0.9 bound of the
+    fixed light-element fraction does not apply to an alloy: half the core frozen passes, with
+    and without partition keys."""
+    for extra in ({}, {'D_S': 0.8}):
+        budget, err = _build({'melting_curve': 'alloy', 'w_S': 0.01, **extra})
+        assert err is None, err
+        t_half = _t_at_outer(budget, 0.5)
+        assert _raised(lambda b=budget, t=t_half: refuse_unmodelled_regime(b, [t])) is None
+
+
+def test_full_partition_releases_no_gravitational_energy():
+    """V-C3: D_i = 1 for every element: no element is rejected, and the capacity is zero."""
+    budget, err = _build({'melting_curve': 'alloy', 'w_S': 0.02, 'beta_S': 0.5, 'D_S': 1.0})
+    assert err is None, err
+    t_cmb = budget.t_onset - 5.0
+    assert float(budget.r_icb(t_cmb)) > 0.0
+    assert float(budget.gravitational_capacity(t_cmb)) == 0.0
+
+
+@pytest.mark.physics_invariant
+def test_complete_rejection_of_one_element_is_the_fixed_term_times_the_enrichment():
+    """V-C3: one element (H, which leaves the liquidus at pure iron), D_H = 0, beta_H = alpha_c,
+    w_H = c_light: the capacity is the fixed-fraction term of the iron curve times
+    ``c_H / c_light = M_c / M_oc`` (Nimmo 2015 eqn [63] with the enriched fraction), to 1e-12,
+    from an inner core of 1e-4 of the core mass to 0.7."""
+    alpha_c, c_light = 0.6, 0.05
+    alloy, err = _build(
+        {'melting_curve': 'alloy', 'w_H': c_light, 'D_H': 0.0, 'beta_H': alpha_c}
+    )
+    assert err is None, err
+    iron, err = _build({'melting_curve': 'iron', 'alpha_c': alpha_c, 'c_light': c_light})
+    assert err is None, err
+    assert alloy.t_onset == iron.t_onset
+    m_c = _core_mass(alloy)
+    for outer in (1.0 - 1e-4, 0.9, 0.5, 0.3):
+        t_cmb = _t_at_outer(alloy, outer)
+        m_ic = float(alloy.profiles.enclosed_mass(alloy.r_icb(t_cmb)))
+        ratio = 1.0 / (1.0 - m_ic / m_c)
+        np.testing.assert_allclose(
+            float(alloy.gravitational_capacity(t_cmb)),
+            float(iron.gravitational_capacity(t_cmb)) * ratio,
+            rtol=1e-12,
+            atol=0,
+        )
+
+
+@pytest.mark.physics_invariant
+def test_the_boundary_sensitivity_carries_the_composition_term():
+    """V-C4: dr_icb/dT_cmb from the implicit-function rule equals a centred difference of the
+    root to 1e-6 relative with an enriching alloy; the same rule without the composition term
+    (the bulk liquidus) differs by more than that."""
+    budget, err = _build(
+        {'melting_curve': 'alloy', 'w_S': 0.02, 'w_O': 0.01, 'D_S': 0.8, 'D_O': 0.0}
+    )
+    assert err is None, err
+    bulk, err = _build({'melting_curve': 'alloy', 'w_S': 0.02, 'w_O': 0.01})
+    assert err is None, err
+    h = 1e-2
+    for t_cmb in (budget.t_onset - 0.5, budget.t_onset - 3.0, budget.t_onset - 10.0):
+        _, jvp = jax.jvp(budget.r_icb, (jnp.asarray(t_cmb),), (jnp.asarray(1.0),))
+        fd = (float(budget.r_icb(t_cmb + h)) - float(budget.r_icb(t_cmb - h))) / (2.0 * h)
+        np.testing.assert_allclose(float(jvp), fd, rtol=1e-6, atol=0)
+        np.testing.assert_allclose(
+            float(budget._boundary_sensitivity(t_cmb)), abs(fd), rtol=1e-6, atol=0
+        )
+        assert float(bulk.r_icb(t_cmb)) != float(budget.r_icb(t_cmb))
+
+
+def test_the_module_reports_the_outer_core_composition_and_the_eutectic_flag():
+    """With an inner core, the diagnostics give the outer-core mass fraction of each element
+    and whether that composition is past the eutectic at the boundary pressure."""
+    budget, err = _build({'melting_curve': 'alloy', 'w_S': 0.08, 'D_S': 0.0})
+    assert err is None, err
+    p, m_c = budget.profiles, _core_mass(budget)
+    seen = set()
+    for t_cmb in (budget.t_onset + 5.0, budget.t_onset - 2.0, _t_at_outer(budget, 0.3)):
+        diag = CoreModule(budget, t_cmb=t_cmb).diagnostics()
+        radius = float(budget.r_icb(t_cmb))
+        x = 1.0 - float(p.enclosed_mass(radius)) / m_c
+        np.testing.assert_allclose(diag['core_w_S_oc'], _closed_form(0.08, 0.0, x), rtol=1e-12)
+        assert diag['core_w_O_oc'] == 0.0
+        status = budget.melting_curve.status(
+            float(p.pressure(radius)), {'S': diag['core_w_S_oc']}
+        )
+        assert diag['core_past_eutectic'] is bool(status['past_eutectic'])
+        seen.add(diag['core_past_eutectic'])
+    assert seen == {False, True}
+
+
+def test_the_eutectic_status_reads_a_given_composition():
+    """``status`` takes a composition as ``t_melt`` does: an S fraction past the eutectic is
+    flagged although the instance holds 1 wt% S."""
+    curve = AlloyLiquidus({'S': 0.01})
+    assert not bool(curve.status(200e9)['past_eutectic'])
+    try:
+        flags = curve.status(200e9, {'S': 0.5})
+    except TypeError as err:  # a status without the composition argument
+        flags = {'past_eutectic': False, 'error': str(err)}
+    assert bool(flags['past_eutectic']), flags
+
+
+@pytest.mark.parametrize('key', D_KEYS + BETA_KEYS)
+def test_partition_and_expansivity_keys_need_the_alloy_curve(key):
+    """D and beta act through the alloy; a value other than the default with another curve is
+    refused, and None (an unset field of a config surface) passes."""
+    default = 1.0 if key.startswith('D_') else 0.0
+    other = 0.5
+    budget, err = _build({'melting_curve': 'iron', key: other})
+    assert budget is None and err is not None and key in err, err
+    for value in (None, default):
+        budget, err = _build({'melting_curve': 'iron', key: value})
+        assert err is None, err
+
+
+def test_a_stratified_core_refuses_enrichment():
+    """The closed form assumes the whole outer core mixes; a stable layer at the top holds part
+    of it apart, so partition below 1 with stratification is refused."""
+    budget, err = _build(
+        {
+            'melting_curve': 'alloy',
+            'w_S': 0.02,
+            'D_S': 0.8,
+            'stratification': True,
+            'k_core': 40.0,
+        }
+    )
+    assert budget is None and err is not None and 'stratif' in err, err
+    budget, err = _build(
+        {'melting_curve': 'alloy', 'w_S': 0.02, 'stratification': True, 'k_core': 40.0}
+    )
+    assert err is None, err
+
+
+_D = st.floats(min_value=0.0, max_value=1.0, allow_nan=False)
+_BETA = st.floats(min_value=0.0, max_value=5.0, allow_nan=False)
+
+
+@settings(max_examples=25, deadline=None)
+@given(
+    st.fixed_dictionaries(
+        {}, optional={**{k: _D for k in D_KEYS}, **{k: _BETA for k in BETA_KEYS}}
+    )
+)
+def test_valid_partition_and_expansivity_values_are_kept(keys):
+    """Each valid D in [0, 1] and beta >= 0 reaches the budget as given; an unset D is 1 and an
+    unset beta is 0."""
+    budget, err = _build({'melting_curve': 'alloy', 'w_S': 0.02, **keys})
+    assert err is None, err
+    assert hasattr(budget, 'partition') and hasattr(budget, 'expansivity')
+    for el in ELEMENTS:
+        assert float(budget.partition[el]) == float(keys.get(f'D_{el}', 1.0))
+        assert float(budget.expansivity[el]) == float(keys.get(f'beta_{el}', 0.0))
+
+
+_BAD = st.sampled_from([float('nan'), float('inf'), True, '0.5', -1e-12])
+
+
+@settings(max_examples=25, deadline=None)
+@given(key=st.sampled_from(D_KEYS + BETA_KEYS), bad=_BAD)
+def test_an_invalid_partition_or_expansivity_value_is_refused(key, bad):
+    """A non-finite, boolean, quoted or negative value is refused, naming the key."""
+    budget, err = _build({'melting_curve': 'alloy', 'w_S': 0.02, key: bad})
+    assert budget is None
+    assert err is not None and f'{key} must be' in err, err
+
+
+@pytest.mark.parametrize('key', D_KEYS)
+def test_a_partition_coefficient_above_one_is_refused(key):
+    budget, err = _build({'melting_curve': 'alloy', 'w_S': 0.02, key: 1.0 + 1e-12})
+    assert budget is None
+    assert err is not None and key in err and '[0, 1]' in err, err
