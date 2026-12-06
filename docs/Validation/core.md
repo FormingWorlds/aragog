@@ -779,26 +779,117 @@ Other tests of the same file check that a negative, non-finite, boolean or quote
 
 **How to read the plot.** The x axis is the pressure in the core in GPa, from the CMB on the left to the centre on the right. The y axis is the temperature in K. The upper line is pure iron, the lower solid line is `AlloyLiquidus`, and the points are the melting temperature that the budget reads. The dashed line is the adiabat at the onset temperature. A pass puts every point on the alloy line.
 
-**Known limit.** The outer core keeps the bulk composition as the inner core grows, so the liquidus at the inner-core boundary does not fall. On this profile that limits the alloy curve to a fully liquid core:
+**Known limit.** Without partition keys (`D_<el>` is 1) the outer core keeps the bulk composition as the inner core grows, so the liquidus at the inner-core boundary does not fall. On this profile that limits such an alloy to a narrow window of growth:
 
 - For the composition above, $T_\text{onset}$ is 3592 K and $T_\text{freeze}$ is 3732 K. The CMB then freezes before the centre, and the guard refuses every state with solid.
 - With 2 wt% S alone, the onset is 19.0 K above the freeze-out, but the outer core holds at most 0.044 of the core mass in any state of bottom-up growth. The core is almost solid within 0.5 K of the onset.
-- With 1 wt% S alone, the window is 254 K, and the outer core holds at most 0.89 of the core mass in bottom-up growth. The guard refuses an outer core below 0.9 of the core mass while S, C or O is present, so it refuses each of these states.
+- With 1 wt% S alone, the window is 254 K, and the outer core holds at most 0.89 of the core mass in bottom-up growth. These states are accepted: an alloy core has no bound on the outer-core mass, and a core half frozen passes.
 
-The alloy curve with no light elements, pure iron, grows from the centre on the same profile, between a CMB temperature of 4712 K and 4192 K. An outer core that gets richer in light elements as the inner core grows lowers the liquidus at the inner-core boundary and slows the growth; the budget does not model this enrichment.
+The alloy curve with no light elements, pure iron, grows from the centre on the same profile, between a CMB temperature of 4712 K and 4192 K. An outer core that gets richer in light elements as the inner core grows lowers the liquidus at the inner-core boundary and slows the growth; [section 21](#21-light-elements-of-a-growing-inner-core) checks this enrichment.
 
 ![Outer-core mass fraction against the temperature below the onset for 1 and 2 wt% S at fixed composition](../assets/validation/core_alloy_selector_growth.svg#only-light){ width="80%" }
 ![Outer-core mass fraction against the temperature below the onset for 1 and 2 wt% S at fixed composition](../assets/validation/core_alloy_selector_growth_dark.svg#only-dark){ width="80%" }
 
-The x axis is the onset temperature minus the CMB temperature in K, on a log scale. The y axis is the outer-core mass fraction. Solid lines are states of bottom-up growth; crosses are states that the guard refuses as another regime. The dotted line is the bound of 0.9; every state below it is refused while S is present.
+The x axis is the onset temperature minus the CMB temperature in K, on a log scale. The y axis is the outer-core mass fraction. Solid lines are states of bottom-up growth; crosses are states that the guard refuses as another regime. The dotted line marks a core half frozen, a state that the test accepts.
 
 For 1 wt% S the states within 0.7 K of the onset and those between 4.6 and 5.8 K below it are not bottom-up growth. The step of the line comes from the second interval. There the adiabat crosses the liquidus 3 times. At 4.8 and 5.0 K below the onset the crossings lie between 262 and 290 GPa, where the slope of the liquidus, 7.19 to 7.69 K/GPa, is close to that of the adiabat, 7.34 to 7.41 K/GPa. Between 262 and 274 GPa the 2 curves stay within 0.5 K of each other.
 
 ??? info "Test details"
     - Reference: the budget's definitions of $T_\text{onset}$, $T_\text{freeze}$ and the superheat, evaluated with `AlloyLiquidus` directly; no outside reference.
     - Tolerance: $10^{-12}$ relative on $T_\text{onset}$ and $T_\text{freeze}$; $10^{-12}$ relative plus $10^{-8}$ K on the superheat.
-    - Test id: `tests/test_core_alloy_selector.py::test_the_alloy_budget_reads_the_liquidus_of_the_bulk_composition`; the refusals and the bound: `tests/test_core_alloy_selector.py`.
+    - Test id: `tests/test_core_alloy_selector.py::test_the_alloy_budget_reads_the_liquidus_of_the_bulk_composition`; the refusals and the accepted half-frozen core: `tests/test_core_alloy_selector.py`.
     - Command: `pytest tests/test_core_alloy_selector.py` (add `--validation-plots` to write the plot pairs)
+
+## 21. Light elements of a growing inner core
+
+**Why this check exists.** With partition coefficients `D_<el>` below 1, the outer core gets richer in light elements as the inner core grows ([light elements in the outer core](../Explanations/core_bc.md#light-elements-in-the-outer-core)). A wrong exponent in the enrichment law, a gravitational term that uses the bulk composition, or a boundary sensitivity without the composition term would change how fast the inner core grows and how much energy the core releases. The 4 checks below compare these parts with results the code does not compute itself, and check that the core heat still closes call by call.
+
+### The outer-core composition follows the mass balance
+
+**What it tests.** The Gaussian core of section 20 holds 2 wt% S, 4 wt% Si, 1 wt% O, 0.5 wt% C, 0.2 wt% H and 0.1 wt% N. All 6 partition coefficients $D$ take one value from 0, 0.33, 0.7, 0.8 and 1. At inner-core mass fractions of 0, 0.05, 0.2, 0.5 and 0.8 the test compares the outer-core mass fraction $c_i$ of each element with the closed form $c_i = c_{i,0} (M_\text{c}/M_\text{oc})^{1-D}$. It also adds the element mass of the outer core to that of the inner core, whose mean fraction is $c_{i,0} (1 - x^D)/(1 - x)$ with $x = M_\text{oc}/M_\text{c}$, and checks that the sum is the bulk mass $c_{i,0} M_\text{c}$.
+
+**How we know the right answer.** It follows from mass balance alone: the outer core loses $D\,c_i\,dM_\text{ic}$ of element $i$ to a layer of solid of mass $dM_\text{ic}$, so $M_\text{oc}\,dc_i = (1 - D)\,c_i\,dM_\text{ic}$. For $D = 0$ this is Nimmo (2015a)[^cite-nimmo2015a] Eq. 50, p. 39.
+
+**Why it matters.** The outer-core composition sets the melting point at the inner-core boundary and the gravitational energy of the light material.
+
+![Outer-core S over bulk S against the inner-core mass fraction for 5 partition coefficients, and the largest miss of the S mass](../assets/validation/core_alloy_enrichment_composition.svg#only-light){ width="80%" }
+![Outer-core S over bulk S against the inner-core mass fraction for 5 partition coefficients, and the largest miss of the S mass](../assets/validation/core_alloy_enrichment_composition_dark.svg#only-dark){ width="80%" }
+
+**How to read the plot.** In the upper panel the x axis is the inner-core mass over the core mass. The y axis is the S fraction of the outer core over the bulk S fraction. Lines are the code, points the closed form, one colour per $D$. The dotted line is the Fe-S eutectic composition at the CMB pressure over the bulk S; above it the liquidus holds at its eutectic value. The lower panel shows, for each $D$, the largest relative miss of the S mass over the 19 points of the upper panel, against the tolerance. $D = 1$ misses by 0, drawn at $10^{-18}$.
+
+??? info "Test details"
+    - Reference: the closed form of the element mass balance; Nimmo (2015a) Eq. 50, p. 39.
+    - Tolerance: $10^{-12}$ relative on $c_i$ and on the element mass.
+    - Test id: `tests/test_core_alloy_enrichment.py::test_the_outer_core_follows_the_closed_form_and_keeps_each_element_mass`
+    - Command: `pytest tests/test_core_alloy_enrichment.py` (add `--validation-plots` to write the plot pairs)
+
+### The released gravitational energy matches an independent integral
+
+**What it tests.** A uniform core of density 11000 kg m$^{-3}$ and expansivity $5 \times 10^{-6}$ K$^{-1}$ has gravity, pressure and adiabat in closed form. It holds 1 wt% H ($D = 0.7$, $\beta = 1$) and 1 wt% N ($D = 0$, $\beta = 0.5$). The code integrates its gravitational capacity $C_g$ over the CMB temperature from the onset with its own rule, 96 Gauss-Legendre nodes in $u = \sqrt{T_\text{onset} - T}$. The reference integrates the same law over the inner-core radius with mpmath at 40 digits, without the code's quadrature or its boundary sensitivity. The test compares the 2 energies at outer-core mass fractions of 0.99, 0.9, 0.7 and 0.5.
+
+**How we know the right answer.** The law is that of Nimmo (2015a) Eq. 63, p. 40, with $\alpha_c c$ replaced by $\sum_i \beta_i (1 - D_i)\, c_i$. Integrated over the radius it needs no temperature at all, so a fault in the code's temperature rule or in the composition it uses changes only one side.
+
+**Why it matters.** The gravitational energy is part of the heat that the core gives to the mantle while the inner core grows, and it powers the dynamo.
+
+H and N do not change the melting point, so the liquidus of this core is that of pure iron and has a smooth slope. With O, the Fe-O tables put steps into the slope of the liquidus at their nodes (see the known limit below), and the comparison would measure the integration rule across those steps, not the law.
+
+![Gravitational capacity against the CMB temperature with the enriched and the bulk outer core, and the relative difference of the code and mpmath energies](../assets/validation/core_alloy_enrichment_qg.svg#only-light){ width="80%" }
+![Gravitational capacity against the CMB temperature with the enriched and the bulk outer core, and the relative difference of the code and mpmath energies](../assets/validation/core_alloy_enrichment_qg_dark.svg#only-dark){ width="80%" }
+
+**How to read the plot.** The x axis is the CMB temperature in K; the onset is at the right end. The upper panel shows $C_g$ in J/K for the enriched outer core (solid) and, for context, for the bulk composition (dashed). The lower panel shows the relative difference of the code and the mpmath energy at the 4 tested rows, against the tolerance. The points lie near $10^{-14}$.
+
+??? info "Test details"
+    - Reference: mpmath integral of Nimmo (2015a) Eq. 63, p. 40, over the inner-core radius, 40 digits.
+    - Tolerance: $10^{-8}$ relative.
+    - Test id: `tests/test_core_alloy_enrichment.py::test_the_released_gravitational_energy_matches_an_independent_quadrature`
+    - Command: `pytest tests/test_core_alloy_enrichment.py` (add `--validation-plots` to write the plot pairs)
+
+### The boundary sensitivity includes the composition term
+
+**What it tests.** The Gaussian core of section 20 holds 2 wt% S ($D = 0.8$) and 1 wt% O ($D = 0$). The inner-core radius $r_\text{icb}$ comes from a root search, and its derivative $dr_\text{icb}/dT$ from the implicit-function rule applied to the superheat, which now includes the composition. At 0.5, 3 and 10 K below the onset the test compares that derivative with a centred difference of the root, with a step of 0.01 K. The budget with the bulk composition puts the boundary at another radius at these temperatures.
+
+**How we know the right answer.** The centred difference uses only the root itself, not the rule.
+
+**Why it matters.** $dr_\text{icb}/dT$ scales the latent and gravitational heat of every step of the core.
+
+![Rate of inner-core growth against the temperature below the onset, and the relative difference of the implicit-function rule and the centred difference](../assets/validation/core_alloy_enrichment_jvp.svg#only-light){ width="80%" }
+![Rate of inner-core growth against the temperature below the onset, and the relative difference of the implicit-function rule and the centred difference](../assets/validation/core_alloy_enrichment_jvp_dark.svg#only-dark){ width="80%" }
+
+**How to read the plot.** The x axis is the onset minus the CMB temperature in K, on a log scale. The upper panel shows $-dr_\text{icb}/dT$ in km/K from the rule (line) and the centred difference (points). Its small slope breaks are the table nodes of the liquidus. The lower panel shows the relative difference at the 3 tested points against the tolerance.
+
+**Known limit.** The point 0.5 K below the onset differs by about half the tolerance. The centred difference has an error of second order in its step, and the curvature of the root is largest near the onset.
+
+??? info "Test details"
+    - Reference: centred difference of the boundary root, step 0.01 K.
+    - Tolerance: $10^{-6}$ relative.
+    - Test id: `tests/test_core_alloy_enrichment.py::test_the_boundary_sensitivity_carries_the_composition_term`
+    - Command: `pytest tests/test_core_alloy_enrichment.py` (add `--validation-plots` to write the plot pairs)
+
+### The core heat closes call by call
+
+**What it tests.** The core of the solver tests (section 11) holds 1 wt% O, 0.5 wt% C, 4 wt% Si and 0.2 wt% H, with $D$ of 0 for O, 0.33 for C, 0.7 for H and 1 for Si. The expansivities $\beta$ are test values, the entries of the linear density law of Zalmoxis (`LINEAR_BETA` in `zalmoxis/eos/core_alloy.py`): 0.809 for O, 1.3 for C, 0.733 for Si and 7.18 for H. The inner core starts at 4361 K, below the temperature of the test mantle at its solidus at the CMB. The mantle therefore starts 300 K below the onset, below its solidus, and the core cools by about $2 \times 10^{-8}$ K per year. Each call lasts $10^5$ years and cools the core by about 0.002 K. Each call runs at the default tolerances and at tolerances 1000 times smaller, and the test compares the core heat change with the heat through the CMB.
+
+| Call | Rule tested | Residual over the CMB heat |
+|---|---|---|
+| Crosses the onset, enriched | below $10^{-5}$; falls at least 5 times | $-6.2 \times 10^{-8}$, then $-6.5 \times 10^{-9}$ |
+| Crosses a table node, enriched | below $10^{-5}$; falls at least 10 times | $1.5 \times 10^{-6}$, then $-1.2 \times 10^{-7}$ |
+| Crosses a table node, all $D = 1$ | below $10^{-5}$; falls at least 10 times | $-4.4 \times 10^{-6}$, then $-4.1 \times 10^{-8}$ |
+| No node crossed, enriched | below $2 \times 10^{-6}$; falls at least 20 times or to below the round-off floor | $-4.3 \times 10^{-9}$, then $-1.9 \times 10^{-10}$ |
+| No node crossed, all $D = 1$ | below $2 \times 10^{-6}$; falls at least 20 times or to below the round-off floor | $-3.7 \times 10^{-9}$, then $-2.0 \times 10^{-10}$ |
+
+**How we know the right answer.** Energy conservation: over a call, the heat the core loses equals the heat that crosses the CMB. The rule for the size of the residual is that of the core ledger closure in section 11.
+
+**Why it matters.** A leak in the ledger would let the core gain or lose heat that no flux carries.
+
+No S-bearing alloy is in this case. On this core, 2 wt% S at $D = 1$ crystallizes as snow from 0.01 to 1 K below the onset and is fully frozen 5 K below it. With $D_S = 0.8$ it is snow for the first 1 K and then grows from the centre with an outer core of 0.32 of the core mass. The guard refuses snow, so neither alloy can make a call across the onset. The same holds for the alloy above with all $D = 1$: it is snow for the first 1 K below the onset, so it has no onset row.
+
+**Known limit.** The Fe-O tables, and the S and C tables below their end join, are linear between nodes 5 GPa apart. The slope of the liquidus therefore steps at each node, and the effective heat capacity steps where the boundary pressure crosses a node: by 0.3 % for the enriched alloy at 285 GPa and by 1.4 % with all $D = 1$ at 210 GPa. The core heat integral is cut at these steps, so the booked heat is exact. CVODE, however, integrates the core temperature over the step without a stop there. A call that crosses a node keeps a residual near $10^{-6}$ of its CMB heat that falls less with the tolerance than in other calls. Between the onset and freeze-out the boundary of the enriched core crosses 33 nodes. Each such call stays below $10^{-5}$ of its own CMB heat, so the cumulative residual of a cooling core stays below that, inside the bound of $10^{-4}$ over a run. In the calls without a node, the residual at the smaller tolerances, about $2 \times 10^{-10}$, is below the round-off floor: 1 float spacing of the core temperature over the change of the call, about $4.6 \times 10^{-10}$. The test computes this floor for each call. The fall of these calls is limited by round-off: 23 times for the enriched alloy and 18 times with all $D = 1$. A canary checks that a residual 10 times the floor does not pass on the floor alone.
+
+??? info "Test details"
+    - Reference: energy conservation of the core over each call; the rule of the core ledger closure in section 11, with the rows above for the alloy.
+    - Tolerance: the rows of the table.
+    - Test id: `tests/test_core_alloy_ledger.py`
+    - Command: `pytest tests/test_core_alloy_ledger.py`
 
 [^cite-anzellini2013]: Anzellini, S., Dewaele, A., Mezouar, M. et al., *[Melting of Iron at Earth's Inner Core Boundary Based on Fast X-ray Diffraction](https://doi.org/10.1126/science.1233514)*, Science, 340, 464-466, 2013. [SciX](https://scixplorer.org/abs/2013Sci...340..464A/abstract).
 [^cite-bower2018]: D. J. Bower, P. Sanan, A. S. Wolf, *[Numerical solution of a non-linear conservation law applicable to the interior dynamics of partially molten planets](https://doi.org/10.1016/j.pepi.2017.11.004)*, Physics of the Earth and Planetary Interiors, 274, 49-62, 2018. [SciX](https://scixplorer.org/abs/2018PEPI..274...49B/abstract).

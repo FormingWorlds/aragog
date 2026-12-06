@@ -87,6 +87,7 @@ def _closed_form(c0, d, x):
 
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('d', D_GRID)
+@pytest.mark.reference_pinned
 def test_the_outer_core_follows_the_closed_form_and_keeps_each_element_mass(d, request):
     """V-C2: c_i(M_ic) equals the closed form to 1e-12 relative on a grid of inner-core masses,
     and with the mean solid composition of the same law, ``c0 (1 - x^D) / (1 - x)``, each
@@ -300,10 +301,11 @@ def test_complete_rejection_of_one_element_is_the_fixed_term_times_the_enrichmen
 
 
 @pytest.mark.physics_invariant
-def test_the_boundary_sensitivity_carries_the_composition_term():
+@pytest.mark.reference_pinned
+def test_the_boundary_sensitivity_carries_the_composition_term(validation_plot):
     """V-C4: dr_icb/dT_cmb from the implicit-function rule equals a centred difference of the
-    root to 1e-6 relative with an enriching alloy; the same rule without the composition term
-    (the bulk liquidus) differs by more than that."""
+    root to 1e-6 relative with an enriching alloy, at 3 temperatures below the onset; the budget
+    with the bulk composition puts the boundary at another radius there."""
     budget, err = _build(
         {'melting_curve': 'alloy', 'w_S': 0.02, 'w_O': 0.01, 'D_S': 0.8, 'D_O': 0.0}
     )
@@ -311,6 +313,7 @@ def test_the_boundary_sensitivity_carries_the_composition_term():
     bulk, err = _build({'melting_curve': 'alloy', 'w_S': 0.02, 'w_O': 0.01})
     assert err is None, err
     h = 1e-2
+    rows = []
     for t_cmb in (budget.t_onset - 0.5, budget.t_onset - 3.0, budget.t_onset - 10.0):
         _, jvp = jax.jvp(budget.r_icb, (jnp.asarray(t_cmb),), (jnp.asarray(1.0),))
         fd = (float(budget.r_icb(t_cmb + h)) - float(budget.r_icb(t_cmb - h))) / (2.0 * h)
@@ -319,6 +322,35 @@ def test_the_boundary_sensitivity_carries_the_composition_term():
             float(budget._boundary_sensitivity(t_cmb)), abs(fd), rtol=1e-6, atol=0
         )
         assert float(bulk.r_icb(t_cmb)) != float(budget.r_icb(t_cmb))
+        rows.append((t_cmb, float(jvp), fd))
+    validation_plot(lambda: _sensitivity_figure(budget, rows), 'core_alloy_enrichment_jvp')
+
+
+def _sensitivity_figure(budget, rows):
+    """dr_icb/dT_cmb below the onset from the implicit-function rule, with the centred
+    differences at the tested temperatures, and their relative difference."""
+    import matplotlib.pyplot as plt
+
+    below = np.geomspace(0.3, 12.0, 25)
+    slope = [
+        float(jax.jvp(budget.r_icb, (jnp.asarray(budget.t_onset - x),), (jnp.asarray(1.0),))[1])
+        for x in below
+    ]
+    x = np.array([budget.t_onset - r[0] for r in rows])
+    fig, (top, bottom) = plt.subplots(2, 1, figsize=(6.4, 5.6), sharex=True)
+    top.plot(below, -np.asarray(slope) / 1e3, label='implicit-function rule')
+    top.plot(x, [-r[2] / 1e3 for r in rows], 'o', label='centred difference')
+    top.set(xscale='log', ylabel=r'$-dr_{icb}/dT$ [km/K]')
+    top.legend(loc='lower left')
+    rel = np.array([abs(r[1] - r[2]) / abs(r[2]) for r in rows])
+    bottom.semilogy(x, np.maximum(rel, 1e-16), 'o')
+    bottom.axhline(1e-6, color=plt.rcParams['text.color'], ls=':', label='tolerance 1e-6')
+    bottom.set(xlabel='Onset minus CMB temperature [K]', ylabel='Rule vs difference')
+    bottom.set_ylim(1e-12, 1e-4)
+    bottom.minorticks_off()
+    bottom.legend(loc='lower left')
+    fig.tight_layout()
+    return fig
 
 
 def test_the_module_reports_the_outer_core_composition_and_the_eutectic_flag():
@@ -484,6 +516,7 @@ def _released_reference(core, elements, radius):
 
 
 @pytest.mark.physics_invariant
+@pytest.mark.reference_pinned
 def test_the_released_gravitational_energy_matches_an_independent_quadrature(validation_plot):
     """V-C3: on a uniform core, the code's capacity integrated over the CMB temperature from the
     onset (Gauss-Legendre in u = sqrt(T_onset - T), 96 nodes) equals an mpmath integral of the

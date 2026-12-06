@@ -53,6 +53,7 @@ def _expected(params):
 
 
 @pytest.mark.physics_invariant
+@pytest.mark.reference_pinned
 def test_the_alloy_budget_reads_the_liquidus_of_the_bulk_composition(validation_plot):
     """V-C1: onset, freeze-out and superheat equal those of AlloyLiquidus at the bulk
     composition, to 1e-12 relative (1e-8 K on the superheat, a difference of two values near

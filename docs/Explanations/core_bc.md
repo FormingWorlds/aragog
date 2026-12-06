@@ -57,7 +57,35 @@ At freeze-out completion, latent heat release ceases abruptly once the entire co
 
 The size of the drop depends on the core geometry and $\Delta s_\text{fusion}$.
 
-The melting curve is the PALEOS iron prescription (Anzellini et al., 2013[^cite-anzellini2013]) with a light-element depression, or the quadratic of Nimmo (2015)[^cite-nimmo2015b], ch. 9.08, Eq. 6. The liquidus of iron with S, C and O is `AlloyLiquidus` ([core alloy liquidus](core_alloy_liquidus.md)). It comes from the eutectic points and liquidus curves of the source papers. With `melting_curve = "alloy"` the module uses `AlloyLiquidus` at the bulk composition of the core, and the outer core keeps that composition as the inner core grows. The piecewise Anzellini fit has a jump of about 0.73 K at the 98.5 GPa triple point. A $C^2$ smootherstep over a 3.0 GPa half-width blends the 2 branches. The blend changes the temperature by at most 0.363 K and gives the exact branch values outside 95.5 to 101.5 GPa. This adjustment is far below the experimental uncertainty of the measured curve.
+The melting curve is the PALEOS iron prescription (Anzellini et al., 2013[^cite-anzellini2013]) with a light-element depression, or the quadratic of Nimmo (2015)[^cite-nimmo2015b], ch. 9.08, Eq. 6. The liquidus of iron with S, C and O is `AlloyLiquidus` ([core alloy liquidus](core_alloy_liquidus.md)). It comes from the eutectic points and liquidus curves of the source papers. With `melting_curve = "alloy"` the module uses `AlloyLiquidus` at the composition of the outer core, which can change as the inner core grows ([light elements in the outer core](#light-elements-in-the-outer-core)). The piecewise Anzellini fit has a jump of about 0.73 K at the 98.5 GPa triple point. A $C^2$ smootherstep over a 3.0 GPa half-width blends the 2 branches. The blend changes the temperature by at most 0.363 K and gives the exact branch values outside 95.5 to 101.5 GPa. This adjustment is far below the experimental uncertainty of the measured curve.
+
+### Light elements in the outer core
+
+How does the liquid outer core change as the inner core grows? When liquid freezes at the inner-core boundary, the solid takes only part of each light element. The rest stays in the liquid. The outer core gets richer in light elements, its melting point falls, and the boundary moves more slowly. The light material that the solid leaves behind also rises and releases gravitational energy.
+
+The partition coefficient $D_i$ of element $i$ is the ratio of its mass fraction in the solid to that in the liquid. For a well-mixed outer core, the element balance $M_\text{oc}\,dc_i = (1 - D_i)\,c_i\,dM_\text{ic}$ gives
+
+$$
+c_i = c_{i,0} \left(\frac{M_\text{c}}{M_\text{oc}}\right)^{1 - D_i},
+$$
+
+with $c_i$ the mass fraction in the outer core, $c_{i,0}$ the bulk fraction (`w_<el>`), $M_\text{c}$ the core mass, $M_\text{oc}$ the outer-core mass and $M_\text{ic}$ the inner-core mass. This is the integral of Nimmo (2015a) Eq. 50, p. 39, which is written for $D = 0$. With $D_i = 1$ the element stays at its bulk value.
+
+The budget evaluates the liquidus at this composition on every trial radius of the search for the inner-core boundary. In the gravitational term, $\alpha_c c$ of Nimmo (2015a) Eq. 63, p. 40, becomes $\sum_i \beta_i (1 - D_i)\, c_i$, with $\beta_i$ the density change per unit mass fraction of element $i$ (`beta_<el>`).
+
+**Example.** A core with 1 wt% O ($D = 0$) and 0.5 wt% C ($D = 0.33$) holds 2.0 wt% O and 0.80 wt% C in its outer core when half the core mass is frozen.
+
+### Partition coefficients and limits of the enrichment
+
+Hirose et al. (2021)[^cite-hirose2021], Box 1, p. 649, give $D \approx 0.8$ for S, about 1 for Si, 0 for O, 0 to 0.33 for C and about 0.7 for H in binary iron alloys; they give no value for N. The same box warns that partitioning in the Fe-S-Si system is likely to be very different. An unset `D_<el>` is 1, so a run without these keys keeps the bulk composition.
+
+- A $D_i$ outside $[0, 1]$, a negative or non-finite $\beta_i$, or either key with another melting curve is refused when the module is built.
+- A $D_i$ below 1 with `stratification = true` is refused: the law needs a well-mixed outer core.
+- A state whose outer-core light elements sum to $1 - 10^{-6}$ or more, or whose density factor $1 - \sum_i \beta_i c_i$ falls below 0.8, raises an error at the end of the call.
+- Past the eutectic composition, the liquidus holds at its eutectic value; `core_past_eutectic` marks such a state.
+- $D_i$ is constant, and the mass basis is taken for the binary values; the box does not state its basis.
+
+**Where this is checked.** [Validation: light elements of a growing inner core](../Validation/core.md#21-light-elements-of-a-growing-inner-core).
 
 ### Coupling to the mantle solver
 
@@ -430,7 +458,9 @@ When `core_bc = "core_module"`, which needs `inner_boundary_condition = 1`, the 
 - `melting_curve`: Iron melting curve parameterisation, `"iron"` (PALEOS / Anzellini et al., 2013[^cite-anzellini2013]), `"quadratic"` (Nimmo, 2015[^cite-nimmo2015b], ch. 9.08, Eq. 6) or `"alloy"` (`AlloyLiquidus`, [core alloy liquidus](core_alloy_liquidus.md)). Default `"iron"`; the triple-point blend of the iron curve is described above.
 - `light_element_fraction`: Mole fraction of light elements depressing the iron melting curve. Default $0.0$.
 - `depression`: Melting-point depression per unit mole fraction (dimensionless). Default $0.0$.
-- `w_S`, `w_C`, `w_O`, `w_Si`, `w_H`, `w_N`: Bulk mass fractions of the light elements in the core (dimensionless), read only with `melting_curve = "alloy"`. Each is a finite number of at least 0, their sum is below 1, and an unset key is 0. S, C and O lower the liquidus; Si, H and N do not. The composition is constant, so while S, C or O is present a state whose inner core holds more than a tenth of the core mass is refused. With `"alloy"`, a nonzero `alpha_c` or `c_light` is refused.
+- `w_S`, `w_C`, `w_O`, `w_Si`, `w_H`, `w_N`: Bulk mass fractions of the light elements in the core (dimensionless), read only with `melting_curve = "alloy"`. Each is a finite number of at least 0, their sum is below 1, and an unset key is 0. S, C and O lower the liquidus; Si, H and N do not. With `"alloy"`, a nonzero `alpha_c` or `c_light` is refused.
+- `D_S`, `D_C`, `D_O`, `D_Si`, `D_H`, `D_N`: Solid/liquid partition coefficients of the light elements at the inner-core boundary (dimensionless, in $[0, 1]$), read only with `melting_curve = "alloy"`. Default $1.0$, no enrichment ([light elements in the outer core](#light-elements-in-the-outer-core)).
+- `beta_S`, `beta_C`, `beta_O`, `beta_Si`, `beta_H`, `beta_N`: Density change of the outer core per unit mass fraction of each light element (dimensionless, finite and at least 0), read only with `melting_curve = "alloy"`. Default $0.0$, no gravitational energy from that element.
 - `t_m0`, `t_m1`, `t_m2`: Coefficients of the quadratic melting curve (K, Pa$^{-1}$, Pa$^{-2}$), all three required with `melting_curve = "quadratic"`. (PROTEUS defaults: $2677.0$, $2.95\times 10^{-12}$, $8.37\times 10^{-25}$.)
 - `ds_fusion`: Entropy of fusion at the inner-core boundary (J kg$^{-1}$ K$^{-1}$). Default $172.8$.
 - `latent_heat`: Constant latent heat of fusion (J kg$^{-1}$), in place of $T_\text{icb}\,\Delta s$ from `ds_fusion` (750 kJ kg$^{-1}$ in Nimmo, 2015[^cite-nimmo2015a], ch. 8.02, Table 2, and in the note to Table 2 of Nimmo, 2015[^cite-nimmo2015b], ch. 9.08).
@@ -467,11 +497,13 @@ PROTEUS writes seven diagnostics of this budget to its output helpfile on every 
 - `core_strat_depth`: the stable layer thickness below the CMB;
 - `core_T_top`: the temperature at the top of the core (the top shell cell with a shell, else $T_\text{cmb}$).
 
+With `melting_curve = "alloy"`, `CoreModule.diagnostics()` also returns `core_w_<el>_oc`, the outer-core mass fraction of each light element, and `core_past_eutectic`, true when that composition lies past the eutectic.
+
 With `profile_source = "paleos"`, `CoreModule.diagnostics()` also returns `core_eos_outside_calibration`. It is the core mass fraction outside the calibration window of the PALEOS liquid: 8000 to 14,000 K and 50 to 1300 GPa. On this path Aragog does not compute the entropy budget behind `core_dynamo_margin` and `core_B_rms` ([limits](core_tabulated.md#what-the-path-refuses)).
 
 The budget books latent and gravitational heat only for an inner core that grows from the centre and for its freeze-out. A call whose core enters the top-down or snow regime, or freezes completely without growing from the centre, raises an error at the end of the call, checked at every accepted step; the energetics of those regimes are not modelled. A call that fails is not checked: it stops early and books no energy.
 
-The light-element fraction of the outer core is fixed: the gravitational term uses a constant `c_light` and the iron curve a constant depression, where complete rejection of light elements by the growing inner core would raise the outer-core fraction as $c_0 M_\text{core} / M_\text{oc}$. With a gravitational term or a light-element depression in use, a call whose inner core holds more than a tenth of the core mass ($M_\text{oc} / M_\text{core} < 0.9$, where the gravitational term would be low by up to 10 percent) raises an error. The enrichment of the outer core is not modelled.
+With the iron or quadratic curve, the light-element fraction of the outer core is fixed: the gravitational term uses a constant `c_light` and the iron curve a constant depression, where complete rejection of light elements by the growing inner core would raise the outer-core fraction as $c_0 M_\text{core} / M_\text{oc}$. With a gravitational term or a light-element depression in use, a call whose inner core holds more than a tenth of the core mass ($M_\text{oc} / M_\text{core} < 0.9$, where the gravitational term would be low by up to 10 percent) raises an error. With `melting_curve = "alloy"` the outer core follows the enrichment law of [light elements in the outer core](#light-elements-in-the-outer-core), and this bound does not apply.
 
 In aragog `SolverOutput`, the per-call core energy change is recorded in `step_dE_core_J` (J), evaluating $\int \tilde{C} dT_\text{cmb}$ over the call, plus the shell's heat change with `stratification = true`; the shell temperatures (`core_T_shell`), the layer base (`core_layer_base`) and the temperature of the top shell cell (`core_T_top`) are in the output, the last two NaN without a shell, and a resumed run passes the shell back with `set_initial_shell_temperature`.
 
@@ -523,6 +555,7 @@ The mantle heat change (`step_dE_state_heat_J`) integrates $\rho T\, dS$ along t
 [^cite-deschamps2000]: Deschamps, F. & Sotin, C., *[Inversion of two-dimensional numerical convection experiments for a fluid with a strongly temperature-dependent viscosity](https://doi.org/10.1046/j.1365-246x.2000.00228.x)*, Geophysical Journal International, 143, 204-218, 2000. [SciX](https://scixplorer.org/abs/2000GeoJI.143..204D/abstract).
 [^cite-foley2016]: Foley, B.J. & Driscoll, P.E., *[Whole planet coupling between climate, mantle, and core: Implications for rocky planet evolution](https://doi.org/10.1002/2015gc006210)*, Geochemistry, Geophysics, Geosystems, 17, 1885-1914, 2016. [SciX](https://scixplorer.org/abs/2016GGG....17.1885F/abstract).
 [^cite-greenwood2021]: Greenwood, S., Davies, C.J. & Mound, J.E., *[On the evolution of thermally stratified layers at the top of Earth's core](https://doi.org/10.1016/j.pepi.2021.106763)*, Physics of the Earth and Planetary Interiors, 318, 106763, 2021. [SciX](https://scixplorer.org/abs/2021PEPI..31806763G/abstract).
+[^cite-hirose2021]: K. Hirose, B. Wood, L. Vočadlo, *[Light elements in the Earth's core](https://doi.org/10.1038/s43017-021-00203-6)*, Nature Reviews Earth & Environment, 2, 645-658, 2021. [SciX](https://scixplorer.org/abs/2021NRvEE...2..645H/abstract).
 [^cite-labrosse2001]: Labrosse, S., Poirier, J.-P. & Le Mouël, J.-L., *[The age of the inner core](https://doi.org/10.1016/s0012-821x(01)00387-9)*, Earth and Planetary Science Letters, 190, 111-123, 2001. [SciX](https://scixplorer.org/abs/2001E%26PSL.190..111L/abstract).
 [^cite-miyazaki2019b]: Y. Miyazaki, J. Korenaga, *[On the timescale of magma ocean solidification and its chemical consequences: 2. Compositional differentiation under crystal accumulation and matrix compaction](https://doi.org/10.1029/2018JB016928)*, Journal of Geophysical Research: Solid Earth, 124, 3399-3419, 2019. [SciX](https://scixplorer.org/abs/2019JGRB..124.3399M/abstract).
 [^cite-nimmo2015a]: Nimmo, F., *[Energetics of the Core](https://doi.org/10.1016/b978-0-444-53802-4.00139-1)*, in Schubert, G. (ed.), Treatise on Geophysics, 2nd edition, Elsevier, 8, ch. 8.02, 27-55, 2015.
