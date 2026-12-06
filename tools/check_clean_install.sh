@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
-# Build the wheel, install it into a new venv that holds nothing else, then import aragog and
-# aragog.jax (every solve imports it), parse a bundled config and run the CLI. Exits non-zero
-# when a runtime dependency is missing.
+# Install the wheel alone in a new venv, import aragog and aragog.jax (every solve needs it),
+# parse a bundled config and run the CLI; exits non-zero when a runtime dependency is missing.
 # Run from the repository root; PYTHON names the interpreter (default python3).
 set -euo pipefail
 py=${PYTHON:-python3}
