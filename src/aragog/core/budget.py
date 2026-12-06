@@ -197,8 +197,8 @@ class CoreEnergyBudget:
         )
         if self.enriched and stratification:
             raise ValueError(
-                'enrichment (a partition coefficient below 1) needs a well-mixed outer core; '
-                'stratification holds a stable layer apart'
+                f'partition coefficients below 1 ({[f"D_{el}" for el in self.enriched]}) need a '
+                'well-mixed outer core; stratification = true holds a stable layer apart'
             )
         self.outer_floor = _outer_floor(bulk, part) if self.enriched else 0.0
 

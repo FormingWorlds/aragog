@@ -145,17 +145,20 @@ def refuse_unmodelled_regime(budget: CoreEnergyBudget, t_cmb) -> None:
                 f'{coldest:.1f} K, below {M_OC_FRACTION_MIN}; the light-element fraction is '
                 'fixed, not enriched as the inner core grows'
             )
-    if alloy:
-        _refuse_outer_core_composition(budget, float(np.min(t_cmb)))
+    if alloy:  # the row with the largest inner core holds the most enriched outer core
+        radii = np.asarray(budget.r_icb_batch(np.resize(t_cmb, size)))[: t_cmb.size]
+        i = int(np.argmax(radii))
+        _refuse_outer_core_composition(budget, float(t_cmb[i]), float(radii[i]))
 
 
-def _refuse_outer_core_composition(budget: CoreEnergyBudget, t_cmb: float) -> None:
-    """Refuse the alloy outer core at ``t_cmb`` past its sum or density bound, and check the
-    invariants of the enrichment law there (see :func:`refuse_unmodelled_regime`)."""
+def _refuse_outer_core_composition(budget: CoreEnergyBudget, t_cmb: float, radius: float):
+    """Refuse the alloy outer core at ``t_cmb`` (boundary ``radius``) past its sum or density
+    bound, and check the invariants of the enrichment law there (see
+    :func:`refuse_unmodelled_regime`)."""
     p, bulk = budget.profiles, budget.melting_curve.composition
     d, beta = budget.partition, budget.expansivity
     m_c = float(p.enclosed_mass(p.r_cmb))
-    inner = float(p.enclosed_mass(budget.r_icb(t_cmb)))
+    inner = float(p.enclosed_mass(radius))
     outer = 1.0 - inner / m_c
     exact = {
         el: bulk[el] * outer ** (d[el] - 1.0) if outer > 0.0 else np.inf

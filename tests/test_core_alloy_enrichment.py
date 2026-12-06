@@ -179,9 +179,24 @@ def test_an_outer_core_whose_light_elements_reach_one_is_refused():
     t_ok, t_bad = _t_at_outer(budget, 0.5), _t_at_outer(budget, 0.2)
     assert int(crystallization_regime(budget, t_bad)) == REGIME_BOTTOM_UP
     assert _raised(lambda: refuse_unmodelled_regime(budget, [t_ok])) is None
-    err = _raised(lambda: refuse_unmodelled_regime(budget, [t_ok, t_bad]))
-    assert err is not None and 'light-element mass fractions sum to' in err, err
-    assert "'H'" in err, err
+    for rows in ([t_ok, t_bad], [t_bad, t_ok], [t_ok, t_bad, t_ok + 1.0]):
+        err = _raised(lambda r=rows: refuse_unmodelled_regime(budget, r))
+        assert err is not None and 'light-element mass fractions sum to' in err, err
+        assert "'H'" in err and f'T_core = {t_bad:.1f} K' in err, err
+
+
+def test_the_guard_reads_the_most_enriched_row_of_a_call():
+    """The density bound is read at the row with the largest inner core, wherever it stands in
+    the call: a refused row first, last or between accepted rows is found and named."""
+    budget, err = _build({'melting_curve': 'alloy', 'w_H': 0.05, 'D_H': 0.0, 'beta_H': 1.0})
+    assert err is None, err
+    t_ok, t_bad = _t_at_outer(budget, 0.5), _t_at_outer(budget, 0.2)
+    rows = [t_ok + 3.0, t_ok, t_ok - 1.0]
+    for k in range(len(rows) + 1):
+        call = rows[:k] + [t_bad] + rows[k:]
+        err = _raised(lambda c=call: refuse_unmodelled_regime(budget, c))
+        assert err is not None and f'T_core = {t_bad:.1f} K' in err, err
+    assert _raised(lambda: refuse_unmodelled_regime(budget, rows)) is None
 
 
 def test_an_outer_core_below_the_density_factor_bound_is_refused():
@@ -323,7 +338,8 @@ def test_a_stratified_core_refuses_enrichment():
             'k_core': 40.0,
         }
     )
-    assert budget is None and err is not None and 'stratif' in err, err
+    assert budget is None and err is not None, err
+    assert "['D_S']" in err and 'stratification = true' in err, err
     budget, err = _build(
         {'melting_curve': 'alloy', 'w_S': 0.02, 'stratification': True, 'k_core': 40.0}
     )
