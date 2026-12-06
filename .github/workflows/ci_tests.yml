@@ -44,6 +44,21 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  clean-install:
+    name: Aragog-install (wheel in a clean venv)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Build the wheel, install it alone and import aragog
+        run: bash tools/check_clean_install.sh
+
   test-fast:
     name: Aragog-check (${{ matrix.os }}, py${{ matrix.python-version }})
     strategy:
