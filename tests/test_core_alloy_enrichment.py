@@ -139,11 +139,13 @@ def _composition_figure():
     top.axhline(w_e / c0, color=plt.rcParams['text.color'], ls=':', label='S eutectic, CMB')
     top.set(xlabel='Inner-core mass / core mass', ylabel='Outer S / bulk S')
     top.legend(loc='upper left', ncol=2)
-    bottom.semilogy(D_GRID, np.maximum(worst, 1e-18), 'o')
+    # a floor far above round-off keeps the plot data equal on every machine
+    bottom.semilogy(D_GRID, np.maximum(worst, 1e-14), 'o')
     bottom.axhline(1e-12, color=plt.rcParams['text.color'], ls=':', label='tolerance 1e-12')
     bottom.set(xlabel='D', ylabel='S mass miss')
-    bottom.set_ylim(1e-19, 1e-10)
-    bottom.set_yticks([1e-18, 1e-15, 1e-12])
+    bottom.set_ylim(1e-15, 1e-10)
+    bottom.set_yticks([1e-14, 1e-12])
+    bottom.set_yticklabels(['floor 1e-14', '1e-12'])
     bottom.minorticks_off()
     bottom.legend(loc='center right')
     fig.tight_layout()
@@ -342,8 +344,9 @@ def _sensitivity_figure(budget, rows):
     top.plot(x, [-r[2] / 1e3 for r in rows], 'o', label='centred difference')
     top.set(xscale='log', ylabel=r'$-dr_{icb}/dT$ [km/K]')
     top.legend(loc='lower left')
-    rel = np.array([abs(r[1] - r[2]) / abs(r[2]) for r in rows])
-    bottom.semilogy(x, np.maximum(rel, 1e-16), 'o')
+    # 2 digits: the root bracket (8.5e-10 m) moves the difference by about 1e-12
+    rel = np.array([float(f'{abs(r[1] - r[2]) / abs(r[2]):.2g}') for r in rows])
+    bottom.semilogy(x, rel, 'o')
     bottom.axhline(1e-6, color=plt.rcParams['text.color'], ls=':', label='tolerance 1e-6')
     bottom.set(xlabel='Onset minus CMB temperature [K]', ylabel='Rule vs difference')
     bottom.set_ylim(1e-12, 1e-4)
@@ -581,10 +584,10 @@ def _capacity_figure(budget, elements, rows):
     top.legend(loc='lower left')
     t_rows = np.array([r[0] for r in rows])
     rel = np.array([abs(r[2] - r[3]) / abs(r[3]) for r in rows])
-    bottom.semilogy(t_rows, np.maximum(rel, 1e-17), 'o')
+    bottom.semilogy(t_rows, np.maximum(rel, 1e-12), 'o', label='difference, floor 1e-12')
     bottom.axhline(1e-8, color=plt.rcParams['text.color'], ls=':', label='tolerance 1e-8')
     bottom.set(xlabel='CMB temperature [K]', ylabel='Energy: code vs mpmath')
-    bottom.set_ylim(1e-17, 1e-6)
+    bottom.set_ylim(1e-13, 1e-6)
     bottom.legend(loc='center right')
     fig.tight_layout()
     return fig
@@ -609,22 +612,66 @@ def _node_crossing(budget, below_onset=55.0):
     )
 
 
-@pytest.mark.parametrize('partition', [VC5_PARTITION, {}], ids=['enriched', 'fixed'])
-def test_the_heat_change_across_a_table_node_equals_the_sum_of_its_two_sides(partition):
+NODE_ALLOYS = {'enriched': VC5_PARTITION, 'all D = 1': {}}
+
+
+@pytest.mark.reference_pinned
+def test_the_heat_change_across_a_table_node_equals_the_sum_of_its_two_sides(validation_plot):
     """The linear Fe-O tables step the liquidus slope at each node, and with it the boundary
-    capacity (measured +0.3 % enriched, +1.4 % fixed); a span across the node gives the sum of
-    its 2 sides, cut at the node by an independent root search, to 1e-12."""
-    budget, err = _build({**VC5_ALLOY, **partition})
-    assert err is None, err
-    node, t_node = _node_crossing(budget)
-    below, above = (float(budget.effective_capacity(t_node + s)) for s in (-1e-6, 1e-6))
-    assert abs(below / above - 1.0) > 1e-3
-    for width in (0.2, 1.0):
-        a, b = t_node + 0.5 * width, t_node - 0.5 * width
-        assert node - NODE_STEP < _boundary_pressure(budget, b) < node
-        assert node < _boundary_pressure(budget, a) < node + NODE_STEP
-        split = budget.heat_change(a, t_node - a) + budget.heat_change(t_node, b - t_node)
-        assert budget.heat_change(a, b - a) == pytest.approx(split, rel=1e-12, abs=0.0)
+    capacity (measured 0.39 % lower on the cold side at 275 GPa enriched, 1.30 % at 210 GPa with all D = 1); a span
+    across the node gives the sum of its 2 sides, cut at the node by an independent root
+    search, to 1e-12."""
+    cases = {}
+    for name, partition in NODE_ALLOYS.items():
+        budget, err = _build({**VC5_ALLOY, **partition})
+        assert err is None, err
+        node, t_node = _node_crossing(budget)
+        below, above = (float(budget.effective_capacity(t_node + s)) for s in (-1e-6, 1e-6))
+        assert abs(below / above - 1.0) > 1e-3
+        misses = []
+        for width in (0.2, 1.0):
+            a, b = t_node + 0.5 * width, t_node - 0.5 * width
+            assert node - NODE_STEP < _boundary_pressure(budget, b) < node
+            assert node < _boundary_pressure(budget, a) < node + NODE_STEP
+            split = budget.heat_change(a, t_node - a) + budget.heat_change(t_node, b - t_node)
+            whole = budget.heat_change(a, b - a)
+            assert whole == pytest.approx(split, rel=1e-12, abs=0.0)
+            misses.append(abs(whole - split) / abs(split))
+        cases[name] = (budget, node, t_node, above, misses)
+    validation_plot(lambda: _node_step_figure(cases), 'core_alloy_node_step')
+
+
+def _node_step_figure(cases):
+    """The boundary capacity over 0.2 K across a liquidus table node for each alloy, and the
+    relative miss of the whole heat change against the sum of its 2 sides."""
+    import matplotlib.pyplot as plt
+
+    dt = np.linspace(-0.1, 0.1, 41)
+    fig, (top, bottom) = plt.subplots(2, 1, figsize=(6.4, 5.6), height_ratios=(2, 1))
+    for i, (name, (budget, node, t_node, above, misses)) in enumerate(cases.items()):
+        c = np.array([float(budget.effective_capacity(t_node + v)) for v in dt])
+        c[dt == 0.0] = np.nan  # break the line at the step
+        (line,) = top.plot(dt, 100.0 * (c / above - 1.0), label=f'{name}, {node / 1e9:.0f} GPa')
+        # floor far above round-off, so the plot data are equal on every machine
+        bottom.semilogy(
+            np.array([0.2, 1.0]) + 0.04 * (i - 0.5),
+            np.maximum(misses, 3e-13),
+            'o',
+            color=line.get_color(),
+            label=name,
+        )
+    top.set(xlabel='CMB minus node temperature [K]', ylabel='Capacity change [%]')
+    top.legend(loc='lower right')
+    bottom.axhline(1e-12, color=plt.rcParams['text.color'], ls=':', label='tolerance 1e-12')
+    bottom.set(xlabel='Span width [K]', ylabel='Whole vs split', xticks=[0.2, 1.0])
+    bottom.set_xlim(0.0, 1.2)
+    bottom.set_ylim(1e-13, 1e-10)
+    bottom.set_yticks([3e-13, 1e-12])
+    bottom.set_yticklabels(['floor 3e-13', '1e-12'])
+    bottom.minorticks_off()
+    bottom.legend(loc='upper right', ncol=3, fontsize='small')
+    fig.tight_layout()
+    return fig
 
 
 def test_a_span_without_a_table_node_keeps_its_heat_change():

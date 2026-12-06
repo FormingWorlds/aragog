@@ -6,7 +6,7 @@
   <rdf:RDF xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:cc="http://creativecommons.org/ns#" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
    <cc:Work>
     <dc:type rdf:resource="http://purl.org/dc/dcmitype/StillImage"/>
-    <dc:description>test: tests/test_core_alloy_enrichment.py::test_the_boundary_sensitivity_carries_the_composition_term; command: pytest tests/test_core_alloy_enrichment.py::test_the_boundary_sensitivity_carries_the_composition_term --validation-plots; summary: {"v": 1, "axes": [{"scales": ["log", "linear"], "categories": [null, null], "lines": [[25, -0.5228787452803376, 1.0791812460476249, 0.2781512503836436, 0.28926083176754874, 8.008599635671127, 15.027346462193083, 12.45571100666041, -1.2518363710972416], [3, -0.3010299956639812, 1.0, 0.3920304196852271, 0.4336766652213271, 8.682264991104603, 14.715062850271352, 11.76542516821064, -2.0109326197222495]], "collections": [], "values": [], "value_scales": [], "patches": [], "images": [], "image_scales": [], "extents": []}, {"scales": ["log", "log"], "categories": [null, null], "lines": [[3, -0.3010299956639812, 1.0, 0.3920304196852271, 0.4336766652213271, -7.083826003217856, -6.308066886552391, -6.677133238256458, -0.2585863722218218], [1, 0.0, 0.0, 0.0, 0.0, -6.0, -6.0, -6.0, 0.0]], "collections": [], "values": [], "value_scales": [], "patches": [], "images": [], "image_scales": [], "extents": []}]}</dc:description>
+    <dc:description>test: tests/test_core_alloy_enrichment.py::test_the_boundary_sensitivity_carries_the_composition_term; command: pytest tests/test_core_alloy_enrichment.py::test_the_boundary_sensitivity_carries_the_composition_term --validation-plots; summary: {"v": 1, "axes": [{"scales": ["log", "linear"], "categories": [null, null], "lines": [[25, -0.5228787452803376, 1.0791812460476249, 0.2781512503836436, 0.28926083176754874, 8.008599635671127, 15.027346462193083, 12.45571100666041, -1.2518363710972416], [3, -0.3010299956639812, 1.0, 0.3920304196852271, 0.4336766652213271, 8.682264991104603, 14.715062850271352, 11.76542516821064, -2.0109326197222495]], "collections": [], "values": [], "value_scales": [], "patches": [], "images": [], "image_scales": [], "extents": []}, {"scales": ["log", "log"], "categories": [null, null], "lines": [[3, -0.3010299956639812, 1.0, 0.3920304196852271, 0.4336766652213271, -7.086186147616283, -6.309803919971486, -6.678087410523392, -0.2587940758815991], [1, 0.0, 0.0, 0.0, 0.0, -6.0, -6.0, -6.0, 0.0]], "collections": [], "values": [], "value_scales": [], "patches": [], "images": [], "image_scales": [], "extents": []}]}</dc:description>
     <dc:format>image/svg+xml</dc:format>
     <dc:creator>
      <cc:Agent>
@@ -1481,9 +1481,9 @@ z
 " style="stroke: #10151b"/>
     </defs>
     <g clip-path="url(#pea7d475f62)">
-     <use xlink:href="#m4e214ecc18" x="130.252005" y="227.550368" style="fill: #10151b; stroke: #10151b"/>
-     <use xlink:href="#m4e214ecc18" x="293.527539" y="233.81624" style="fill: #10151b; stroke: #10151b"/>
-     <use xlink:href="#m4e214ecc18" x="403.240537" y="242.216094" style="fill: #10151b; stroke: #10151b"/>
+     <use xlink:href="#m4e214ecc18" x="130.252005" y="227.583207" style="fill: #10151b; stroke: #10151b"/>
+     <use xlink:href="#m4e214ecc18" x="293.527539" y="233.792899" style="fill: #10151b; stroke: #10151b"/>
+     <use xlink:href="#m4e214ecc18" x="403.240537" y="242.260713" style="fill: #10151b; stroke: #10151b"/>
     </g>
    </g>
    <g id="line2d_32">
