@@ -39,13 +39,15 @@ cd aragog
 pip install -e ".[jax,test,docs]"
 ```
 
-The optional extras are: `jax` (JAX, equinox, scikits-odes-sundials for the production CVODE+JAX path), `test` (pytest with xdist, cov, dependency and timeout), `docs` (Zensical + mkdocstrings for building the doc site). Plain `pip install -e .` works for an inspection-only install.
+The optional extras are: `jax` (JAX, equinox, scikits-odes-sundials for the production CVODE+JAX path), `test` (pytest with xdist, cov, dependency and timeout), `docs` (Zensical + mkdocstrings for building the doc site). A plain `pip install -e .` gives the config parser and the CLI, but no solve: `solve()` imports `aragog.jax`, which needs JAX and equinox.
 
-A PyPI release is available as `fwl-aragog`:
+A PyPI release is available as `fwl-aragog`; install it with the `jax` extra to run a solve:
 
 ```sh
-pip install fwl-aragog
+pip install "fwl-aragog[jax]"
 ```
+
+`scikits-odes-sundials` in the `jax` extra builds against the SUNDIALS library; the [installation guide](https://proteus-framework.org/aragog/How-to/installation) lists the system packages.
 
 ### Equation-of-state tables
 
@@ -58,6 +60,8 @@ export FWL_DATA=/your/data/path
 ```
 
 ### Run a smoke integration
+
+The example needs the `jax` extra (see Install).
 
 ```python
 from pathlib import Path

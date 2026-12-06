@@ -14,11 +14,13 @@ conda activate aragog
 
 Alternatively, you can create and activate a [virtual environment](https://docs.python.org/3/library/venv.html).
 
-Finally, install Aragog into the activated environment:
+Finally, install Aragog with the `jax` extra into the activated environment:
 
 ```sh
-pip install fwl-aragog
+pip install "fwl-aragog[jax]"
 ```
+
+The `jax` extra holds JAX, equinox and `scikits-odes-sundials`. Every solve imports `aragog.jax`, so without the extra Aragog parses configs and runs the CLI help, but does not solve. `scikits-odes-sundials` builds against the SUNDIALS library: install it first as shown in [System dependencies](#system-dependencies).
 
 ## Developer install
 
