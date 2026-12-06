@@ -36,6 +36,7 @@ dependencies = [
     "thermochem>=0.8.2",
     "matplotlib>=3.8.3",
     "typed-configparser>=1.1.0",
+    "typing-extensions>=4.0.0",  # imported by typed-configparser, which does not declare it
     "click>=8.1.3",
     "platformdirs>=3.10.0",
 ]
