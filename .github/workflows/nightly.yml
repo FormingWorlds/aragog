@@ -79,7 +79,7 @@ jobs:
           # diffrax is the JAX-native ODE solver used by
           # tests/test_jax_entropy.py::TestJAXSolverIntegration; without
           # it those 8 smoke tests fail with ModuleNotFoundError.
-          pip install scikits-odes-sundials jax equinox diffrax
+          pip install scikits-odes-sundials diffrax
 
       - name: Install aragog
         run: |

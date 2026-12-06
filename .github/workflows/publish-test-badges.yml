@@ -72,7 +72,7 @@ jobs:
           # --strict-markers. Then install aragog editably and its runtime
           # deps; jax/scikits are already satisfied, so no extra source build.
           pip install pytest pytest-xdist pytest-dependency pytest-timeout hypothesis
-          pip install scikits-odes-sundials jax equinox
+          pip install scikits-odes-sundials
           pip install -e .
 
       - name: Regenerate badge JSON files

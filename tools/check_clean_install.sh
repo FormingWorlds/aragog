@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Install the wheel alone in a new venv, import aragog and aragog.jax (every solve needs it),
-# parse a bundled config and run the CLI; exits non-zero when a runtime dependency is missing.
-# Run from the repository root; PYTHON names the interpreter (default python3).
+# parse a config from the installed package and run the CLI; exits non-zero on a missing file
+# or runtime dependency. Run from the repository root; PYTHON names the interpreter.
 set -euo pipefail
 py=${PYTHON:-python3}
 repo=$(pwd)
@@ -14,10 +14,13 @@ trap 'rm -rf "$work"' EXIT
 "$work/clean/bin/pip" install -q "$work"/dist/*.whl
 cd "$work"
 "$work/clean/bin/python" -c "
+import importlib.resources
 import aragog.jax
 from aragog.parser import Parameters
-p = Parameters.from_file('$repo/src/aragog/cfg/abe_solid.cfg')
-print('import aragog, aragog.jax and parse abe_solid.cfg:', p.mesh.number_of_nodes, 'nodes')
+cfg = importlib.resources.files('aragog') / 'cfg' / 'abe_solid.cfg'
+p = Parameters.from_file(str(cfg))
+print('import aragog, aragog.jax and parse', cfg, ':', p.mesh.number_of_nodes, 'nodes')
 "
 "$work/clean/bin/aragog" --help > /dev/null
+"$work/clean/bin/aragog" list-configs | grep -q abe_solid
 echo 'clean install: ok'

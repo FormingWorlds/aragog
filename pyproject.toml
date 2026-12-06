@@ -39,6 +39,7 @@ dependencies = [
     "typing-extensions>=4.0.0",  # imported by typed-configparser, which does not declare it
     "jax>=0.4.30",
     "equinox>=0.11.0",
+    "pandas>=1.3.0",
     "click>=8.1.3",
     "platformdirs>=3.10.0",
 ]

@@ -98,7 +98,7 @@ jobs:
           # 2.3+ and needs gfortran on macOS. aragog imports CVODE
           # directly from scikits_odes_sundials.cvode and has no use for
           # the DAE solvers in the metapackage.
-          pip install scikits-odes-sundials jax equinox
+          pip install scikits-odes-sundials
 
       - name: Install aragog
         run: |
