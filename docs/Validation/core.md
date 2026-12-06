@@ -783,7 +783,7 @@ Other tests of the same file check that a negative, non-finite, boolean or quote
 
 - For the composition above, $T_\text{onset}$ is 3592 K and $T_\text{freeze}$ is 3732 K. The CMB then freezes before the centre, and the guard refuses every state with solid.
 - With 2 wt% S alone, the onset is 19.0 K above the freeze-out, but the outer core holds at most 0.044 of the core mass in any state of bottom-up growth. The core is almost solid within 0.5 K of the onset.
-- With 1 wt% S alone, the window is 254 K, and the outer core holds at most 0.82 of the core mass in bottom-up growth. The guard refuses an outer core below 0.9 of the core mass while S, C or O is present, so it refuses each of these states.
+- With 1 wt% S alone, the window is 254 K, and the outer core holds at most 0.89 of the core mass in bottom-up growth. The guard refuses an outer core below 0.9 of the core mass while S, C or O is present, so it refuses each of these states.
 
 The alloy curve with no light elements, pure iron, grows from the centre on the same profile, between a CMB temperature of 4712 K and 4192 K. An outer core that gets richer in light elements as the inner core grows lowers the liquidus at the inner-core boundary and slows the growth; the budget does not model this enrichment.
 
@@ -792,7 +792,7 @@ The alloy curve with no light elements, pure iron, grows from the centre on the 
 
 The x axis is the onset temperature minus the CMB temperature in K, on a log scale. The y axis is the outer-core mass fraction. Solid lines are states of bottom-up growth; crosses are states that the guard refuses as another regime. The dotted line is the bound of 0.9; every state below it is refused while S is present.
 
-For 1 wt% S the states within 0.7 K of the onset and those between 4.6 and 5.2 K below it are not bottom-up growth. The step of the line comes from the second interval. There the adiabat crosses the liquidus 3 times. 2 crossings lie between 262 and 274 GPa, where the slope of the liquidus, 7.18 to 7.52 K/GPa, is close to that of the adiabat, 7.34 to 7.37 K/GPa, and the 2 curves stay within 0.5 K of each other. The third crossing lies between 275.3 and 275.7 GPa, just above 275 GPa, where the slope of the liquidus rises from 7.1 to 8.2 K/GPa. At 275 GPa the Fe-S eutectic table ends its read of the measured curve and runs straight to its anchor at 330 GPa ([core alloy liquidus](../Explanations/core_alloy_liquidus.md)).
+For 1 wt% S the states within 0.7 K of the onset and those between 4.6 and 5.8 K below it are not bottom-up growth. The step of the line comes from the second interval. There the adiabat crosses the liquidus 3 times. At 4.8 and 5.0 K below the onset the crossings lie between 262 and 290 GPa, where the slope of the liquidus, 7.19 to 7.69 K/GPa, is close to that of the adiabat, 7.34 to 7.41 K/GPa. Between 262 and 274 GPa the 2 curves stay within 0.5 K of each other.
 
 ??? info "Test details"
     - Reference: the budget's definitions of $T_\text{onset}$, $T_\text{freeze}$ and the superheat, evaluated with `AlloyLiquidus` directly; no outside reference.

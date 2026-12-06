@@ -6,7 +6,7 @@
   <rdf:RDF xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:cc="http://creativecommons.org/ns#" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
    <cc:Work>
     <dc:type rdf:resource="http://purl.org/dc/dcmitype/StillImage"/>
-    <dc:description>test: tests/test_core_alloy_selector.py::test_the_alloy_budget_reads_the_liquidus_of_the_bulk_composition; command: pytest tests/test_core_alloy_selector.py::test_the_alloy_budget_reads_the_liquidus_of_the_bulk_composition --validation-plots; summary: {"v": 1, "axes": [{"scales": ["linear", "linear"], "categories": [null, null], "lines": [[25, 136.0, 356.8261199823811, 276.4017563370096, -41.123552146737545, 4191.966006630284, 6473.15622426016, 5687.5394096193395, -413.69852755255647], [25, 136.0, 356.8261199823811, 276.4017563370096, -41.123552146737545, 3731.5103188311273, 4934.817321430843, 4547.5496465417755, -204.87358273095535], [9, 136.0, 356.8261199823811, 273.8049635715891, -47.086668014157965, 3731.5103188311273, 4934.817321430843, 4528.586691972607, -239.93978721020596], [25, 136.0, 356.8261199823811, 276.4017563370096, -41.123552146737545, 3592.3168175895153, 4934.817321430843, 4438.460058226467, -251.5558694482692]], "collections": [], "values": [], "value_scales": [], "patches": [], "images": [], "image_scales": [], "extents": []}]}</dc:description>
+    <dc:description>test: tests/test_core_alloy_selector.py::test_the_alloy_budget_reads_the_liquidus_of_the_bulk_composition; command: pytest tests/test_core_alloy_selector.py::test_the_alloy_budget_reads_the_liquidus_of_the_bulk_composition --validation-plots; summary: {"v": 1, "axes": [{"scales": ["linear", "linear"], "categories": [null, null], "lines": [[25, 136.0, 356.8261199823811, 276.4017563370096, -41.123552146737545, 4191.966006630284, 6473.15622426016, 5687.5394096193395, -413.69852755255647], [25, 136.0, 356.8261199823811, 276.4017563370096, -41.123552146737545, 3731.5103188311273, 4934.817321430843, 4545.810557242502, -204.79038924024943], [9, 136.0, 356.8261199823811, 273.8049635715891, -47.086668014157965, 3731.5103188311273, 4934.817321430843, 4526.806112794909, -239.87076494608786], [25, 136.0, 356.8261199823811, 276.4017563370096, -41.123552146737545, 3592.3168175895153, 4934.817321430843, 4438.460058226467, -251.5558694482692]], "collections": [], "values": [], "value_scales": [], "patches": [], "images": [], "image_scales": [], "extents": []}]}</dc:description>
     <dc:format>image/svg+xml</dc:format>
     <dc:creator>
      <cc:Agent>
@@ -875,13 +875,13 @@ L 409.398137 162.305993
 L 403.289601 163.329272 
 L 395.871877 164.436249 
 L 387.173425 165.625901 
-L 377.227431 166.973823 
-L 366.071591 168.543227 
-L 353.747869 170.356941 
-L 340.302224 172.428737 
-L 325.784321 174.774813 
-L 310.247215 177.411942 
-L 293.747025 180.103803 
+L 377.227431 166.980474 
+L 366.071591 168.670834 
+L 353.747869 170.712927 
+L 340.302224 173.02289 
+L 325.784321 175.470183 
+L 310.247215 177.88414 
+L 293.747025 180.084618 
 L 276.342585 182.339836 
 L 258.095089 184.805261 
 L 239.067726 187.758895 
@@ -912,8 +912,8 @@ z
      <use xlink:href="#mffe1578847" x="420.346215" y="160.1747" style="fill: #e0a32e; stroke: #e0a32e"/>
      <use xlink:href="#mffe1578847" x="414.173939" y="161.422604" style="fill: #e0a32e; stroke: #e0a32e"/>
      <use xlink:href="#mffe1578847" x="395.871877" y="164.436249" style="fill: #e0a32e; stroke: #e0a32e"/>
-     <use xlink:href="#mffe1578847" x="366.071591" y="168.543227" style="fill: #e0a32e; stroke: #e0a32e"/>
-     <use xlink:href="#mffe1578847" x="325.784321" y="174.774813" style="fill: #e0a32e; stroke: #e0a32e"/>
+     <use xlink:href="#mffe1578847" x="366.071591" y="168.670834" style="fill: #e0a32e; stroke: #e0a32e"/>
+     <use xlink:href="#mffe1578847" x="325.784321" y="175.470183" style="fill: #e0a32e; stroke: #e0a32e"/>
      <use xlink:href="#mffe1578847" x="276.342585" y="182.339836" style="fill: #e0a32e; stroke: #e0a32e"/>
      <use xlink:href="#mffe1578847" x="219.325312" y="191.248708" style="fill: #e0a32e; stroke: #e0a32e"/>
      <use xlink:href="#mffe1578847" x="156.47248" y="204.419849" style="fill: #e0a32e; stroke: #e0a32e"/>
