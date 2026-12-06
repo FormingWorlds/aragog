@@ -178,3 +178,63 @@ def combine_properties(weight: Any, property1: Any, property2: Any) -> Any:
     out = weight * property1 + (1.0 - weight) * property2
 
     return out
+
+
+MIX_CLIP_EPS = 1.0e-3  # smooth-clip width of gphi; also the numpy cubic_hermite Jgrav clip [-]
+MIX_TAIL_START = 0.01  # distance beyond a phase boundary where a clip tail cut starts [-]
+MIX_TAIL_END = 0.02  # distance from which the mixing melt fraction is exactly 1 or 0 [-]
+
+
+def smooth_clip(x: FloatOrArray, eps: float = MIX_CLIP_EPS, xp: Any = np) -> Any:
+    """Smooth clip of ``x`` to [0, 1]: 2 sqrt smooth-max steps of bandwidth ``eps``.
+
+    Parameters
+    ----------
+    x : float or ndarray
+        Value to clip, in the same units as ``eps``.
+    eps : float, default ``MIX_CLIP_EPS``
+        Bandwidth; the result deviates from the hard clip by at most ``eps / 2``.
+    xp : module, default numpy
+        Array backend (``numpy`` or ``jax.numpy``).
+
+    Returns
+    -------
+    float or ndarray
+        Smoothly clipped value. At a distance ``d`` outside [0, 1] it differs from the hard
+        clip by about ``eps^2 / (4 d)`` above 1 and by ``eps^2 |1/d - 1| / 4`` below 0, so it is
+        slightly negative below -1, down to ``-eps^2 / 4``.
+    """
+    eps2 = eps * eps
+    lo = 0.5 * (x + xp.sqrt(x * x + eps2))
+    return 0.5 * (lo + 1.0 - xp.sqrt((1.0 - lo) * (1.0 - lo) + eps2))
+
+
+def mixing_melt_fraction(gphi: FloatOrArray, xp: Any = np) -> Any:
+    """Cell melt fraction of the mixing flux.
+
+    The lever-rule coordinate is clipped to [0, 1] with the sqrt smooth clip of bandwidth
+    ``MIX_CLIP_EPS``, which keeps a small tail beyond each phase boundary (``smooth_clip``
+    gives its size). Between the distances ``MIX_TAIL_START`` and ``MIX_TAIL_END`` beyond a
+    boundary the cubic smoothstep blends the tail to exactly 1 above the liquidus and to exactly
+    0 below the solidus, with a continuous value and slope, so 2 pure-melt or 2 pure-solid cells
+    have no mixing flux between them. Between the 2 joins the result is the smooth clip unchanged.
+
+    Parameters
+    ----------
+    gphi : float or ndarray
+        Lever-rule coordinate ``(S - S_sol) / (S_liq - S_sol)``, not clipped [-].
+    xp : module, default numpy
+        Array backend (``numpy`` or ``jax.numpy``).
+
+    Returns
+    -------
+    float or ndarray
+        Melt fraction in ``[0, 1]``, non-decreasing in ``gphi`` [-]. NaN for a NaN or infinite
+        ``gphi``, and for ``|gphi|`` above about 1e154, where ``gphi**2`` overflows.
+    """
+    phi = smooth_clip(gphi, xp=xp)
+    width = MIX_TAIL_END - MIX_TAIL_START
+    x = xp.clip((gphi - 1.0 - MIX_TAIL_START) / width, 0.0, 1.0)
+    y = xp.clip((-gphi - MIX_TAIL_START) / width, 0.0, 1.0)
+    melt = 1.0 - (1.0 - x * x * (3.0 - 2.0 * x)) * (1.0 - phi)
+    return xp.where(x > 0.0, melt, (1.0 - y * y * (3.0 - 2.0 * y)) * phi)

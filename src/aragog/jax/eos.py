@@ -313,37 +313,20 @@ class _Table2D(eqx.Module):
 class _PhaseBoundary1D(eqx.Module):
     """A 1D phase boundary curve S(P) as a JAX-compatible pytree.
 
-    Uses jnp.interp (linear, with end-value clamping). Also precomputes
-    dS/dP via finite differences (np.gradient) so the SPIDER-parity
-    bracket Jmix formula can evaluate dS_sol/dP and dS_liq/dP at basic
-    nodes without rebuilding an interp1d each call. Mirrors the numpy
-    ``_load_spider_phase_boundary`` dinterp path (entropy.py:279-296).
+    Uses jnp.interp (linear, with end-value clamping), as the numpy
+    ``_load_spider_phase_boundary`` interp path.
     """
 
     _P: StaticArray = eqx.field(static=True)
     _S: jax.Array
-    _dSdP: jax.Array
 
     def __init__(self, P: np.ndarray, S: np.ndarray):
         self._P = StaticArray(P)
         self._S = jnp.asarray(S)
-        # np.gradient matches the numpy reference (entropy.py:279) exactly
-        # so downstream dS/dP values are bit-identical across paths.
-        self._dSdP = jnp.asarray(np.gradient(np.asarray(S), np.asarray(P)))
 
     def __call__(self, P: jax.Array) -> jax.Array:
         """Evaluate S_boundary(P) with linear interpolation and clamping."""
         return jnp.interp(P, jnp.asarray(self._P.value), self._S)
-
-    def dSdP(self, P: jax.Array) -> jax.Array:
-        """Evaluate dS_boundary/dP(P) [J/(kg·K·Pa)].
-
-        Outside the tabulated range, ``jnp.interp`` returns the edge
-        values (which are zero in practice since ``np.gradient`` uses
-        one-sided differences at the ends). This matches the numpy
-        dinterp clamping-to-zero behaviour (entropy.py:280-281).
-        """
-        return jnp.interp(P, jnp.asarray(self._P.value), self._dSdP)
 
 
 # ---------------------------------------------------------------------------
@@ -486,19 +469,6 @@ class EntropyEOS_JAX(eqx.Module):
     def liquidus_entropy(self, P: jax.Array) -> jax.Array:
         """Liquidus entropy S_liq(P) [J/kg/K]."""
         return self._liquidus(P)
-
-    def solidus_entropy_dP(self, P: jax.Array) -> jax.Array:
-        """dS_sol/dP at the given pressure(s), in J/(kg·K·Pa).
-
-        Needed by the SPIDER-parity bracket Jmix in
-        ``aragog.jax.phase.compute_fluxes``. Mirrors numpy
-        ``EntropyEOS.solidus_entropy_dP`` (entropy.py:377-388).
-        """
-        return self._solidus.dSdP(P)
-
-    def liquidus_entropy_dP(self, P: jax.Array) -> jax.Array:
-        """dS_liq/dP at the given pressure(s), in J/(kg·K·Pa)."""
-        return self._liquidus.dSdP(P)
 
     def melt_fraction(self, P: jax.Array, S: jax.Array) -> jax.Array:
         """Melt fraction phi from position between solidus and liquidus.

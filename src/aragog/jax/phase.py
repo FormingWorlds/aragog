@@ -38,7 +38,7 @@ from aragog.config.phases import (
 )
 from aragog.jax.eos import EntropyEOS_JAX
 from aragog.mesh import top_node_entropy
-from aragog.utilities import positive_gravity, zero_anchored_weight
+from aragog.utilities import mixing_melt_fraction, positive_gravity, zero_anchored_weight
 
 # Enable float64
 jax.config.update('jax_enable_x64', True)
@@ -148,12 +148,8 @@ class PhaseParams(eqx.Module):
     # CMB drain and is only useful for regression tests.
     bottom_up_grav_sep: float
 
-    # Phase-boundary smoothing selection for Jgrav and Jmix.
-    # phase_smoothing_tanh: 1.0 -> use SPIDER's two-branch tanh
-    # (_spider_get_smoothing); 0.0 -> use cubic Hermite 16*g^2*(1-g)^2.
-    # phase_smoothing_width: tanh transition width in gphi units
-    # (ignored when phase_smoothing_tanh == 0.0). SPIDER's
-    # ``matprop_smooth_width`` defaults to 0.01.
+    # Jgrav smoothing (none on Jmix): phase_smoothing_tanh 1.0 is the SPIDER tanh of width
+    # phase_smoothing_width in gphi, 0.0 the cubic Hermite 16 g^2 (1 - g)^2 (no width).
     phase_smoothing_tanh: float
     phase_smoothing_width: float
 
@@ -1133,9 +1129,7 @@ def compute_fluxes(
     if surface_temperature is not None:
         S_basic = S_basic.at[-1].set(surface_temperature[0])
 
-    # Phase properties at basic nodes only. The SPIDER-bracket Jmix
-    # is built entirely from basic-node quantities, so staggered-node
-    # phase properties are not materialised here.
+    # Phase properties at basic nodes only; the fluxes need no staggered-node properties.
     phase_basic = evaluate_phase(eos, params, mesh.P_basic, S_basic)
     if surface_temperature is not None:
         t_top_cell = evaluate_phase(eos, params, mesh.P_stag[-1:], S_stag[-1:]).temperature[0]
@@ -1326,41 +1320,10 @@ def compute_fluxes(
     # Add latent heat transport from mass flux
     heat_flux = heat_flux + mass_flux * phase_basic.latent_heat
 
-    # Mixing flux (SPIDER-parity bracket form, heat flux only).
-    #
-    # Mirrors numpy ``entropy_state.update`` (entropy_state.py:656-692):
-    #     Jmix_heat = -kappa_c * rho * T_fus * bracket * smth_basic_mix
-    #     bracket = dS/dr - [phi·dS_liq/dP + (1-phi)·dS_sol/dP] · dP/dr
-    # evaluated at basic nodes. The mass-flux form
-    # ``mass_flux += mixing * rho * kappa_c * (-dphi/dr)`` (delivered
-    # via the latent-heat term) is NOT equivalent and diverges from
-    # the numpy production path.
-    #
-    # The smth polynomial ``16·gphi²·(1-gphi)²`` at basic nodes zeroes
-    # the flux outside the mushy band; the bracket itself is finite in
-    # pure phases because dS_sol/dP and dS_liq/dP are bounded.
-    S_sol_basic = eos.solidus_entropy(mesh.P_basic)
-    S_liq_basic = eos.liquidus_entropy(mesh.P_basic)
-    dS_phase_basic = jnp.maximum(S_liq_basic - S_sol_basic, 1.0)
-    dS_sol_dP_basic = eos.solidus_entropy_dP(mesh.P_basic)
-    dS_liq_dP_basic = eos.liquidus_entropy_dP(mesh.P_basic)
-    phi_clipped = phase_basic.melt_fraction
-    bracket = (
-        dSdr
-        - (phi_clipped * dS_liq_dP_basic + (1.0 - phi_clipped) * dS_sol_dP_basic)
-        * mesh.dP_dr_basic
-    )
-
-    # T_fus = latent_heat / dS_phase (mirrors numpy
-    # _ensure_basic_phase_boundary_cache: T_fus_basic = L_basic / dS_phase).
-    T_fus_basic = phase_basic.latent_heat / dS_phase_basic
-
-    # Smoothing: gphi at basic nodes, same smoothing family as Jgrav
-    # (cubic Hermite or SPIDER tanh, selected by params.phase_smoothing_tanh).
-    gphi_basic = (S_basic - S_sol_basic) / dS_phase_basic
-    smth_basic_mix = phase_boundary_smoothing(gphi_basic, params)
-
-    jmix_heat = -kappa_c * rho * T_fus_basic * bracket * smth_basic_mix
+    # Mixing heat flux, Bower et al. (2018) Eq. 9 with T_fus: Jmix = -kappa_c rho L dphi/dr,
+    # L = T_fus dS_fus (numpy forms the product, equal to round-off), dphi/dr from cell fractions.
+    dphidr = mesh.d_dr_matrix @ mixing_melt_fraction(gphi_stag, xp=jnp)
+    jmix_heat = -kappa_c * rho * phase_basic.latent_heat * dphidr
     # Zero at CMB and surface (no mass/heat transfer across those boundaries)
     jmix_heat = jmix_heat.at[0].set(0.0)
     jmix_heat = jmix_heat.at[-1].set(0.0)

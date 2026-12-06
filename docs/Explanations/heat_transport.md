@@ -6,9 +6,9 @@ $$
 F_\mathrm{tot} = F_\mathrm{cond} + F_\mathrm{conv} + F_\mathrm{grav} + F_\mathrm{mix}.
 $$
 
-Each term is gated by a boolean in the `[energy]` section (`conduction`, `convection`, `gravitational_separation`, `mixing`); a flux that is disabled is identically zero. Internal heating sources (radiogenic, tidal) are documented separately in [Energy equation](energy_equation.md).
+Each term is switched on or off by a boolean in the `[energy]` section (`conduction`, `convection`, `gravitational_separation`, `mixing`); a flux that is switched off is exactly zero. Internal heating sources (radiogenic, tidal) are documented separately in [Energy equation](energy_equation.md).
 
-All flux formulas below use the entropy gradient $\partial S/\partial r$ as the primary driver. Temperature, density, heat capacity, thermal expansivity, and the isentropic temperature gradient $(\partial T/\partial P)_S$ are looked up from the EOS at $(P, S)$ on every RHS evaluation.
+The conduction and convection fluxes use the entropy gradient $\partial S/\partial r$ as their driver. The gravitational-separation and mixing fluxes depend on the melt fraction $\phi$ (see their sections). Temperature, density, heat capacity, thermal expansivity, and the isentropic temperature gradient $(\partial T/\partial P)_S$ are looked up from the EOS at $(P, S)$ on every RHS evaluation.
 
 ## Conduction
 
@@ -35,7 +35,7 @@ $D = 10^{-6}$ gives one end state in the replayed coupled calls described below,
 
 $D = 10^{-6}$ sits between the gradients of a liquid layer and of a mush. In one coupled 1 $M_\oplus$ run with 80 mesh levels (the run is not in the repository), the median $|\partial S/\partial r|$ is $2$ to $4 \times 10^{-7}$ J kg$^{-1}$ K$^{-1}$ m$^{-1}$ in the liquid layer, while the mush has at least $3 \times 10^{-5}$ and a crystallisation front $2 \times 10^{-3}$ to $0.1$. So $D$ acts mainly on liquid nodes near the adiabat; a mush or front node is in the band $0 \le \partial S/\partial r < D$ only while its gradient passes through it. A solid node in the band gets the floor at $f(0) = 4.8 \times 10^{-3}$, 0.048 m$^2$ s$^{-1}$ at `kappah_floor` = 10, and a downward flux of at most $\rho T\,\kappa_h^\mathrm{floor} f(0)\,D$, about 1 W m$^{-2}$ for $\rho T = 2 \times 10^7$ kg K m$^{-3}$. These floor values hold with the rheology off. With `rheology.enabled = true` the floor in a fully solid cell ($\phi = 0$) is exactly 0 ([Solid-state convection, Section 7](solid_state_convection.md#7-interaction-with-the-eddy-diffusivity-floor)).
 
-In the band $0 \le \partial S/\partial r < D$ the flux is $-\rho T \kappa_h^\mathrm{floor}(\phi)\, \partial S/\partial r$, downward and at most $\rho T \kappa_h^\mathrm{floor} D$, about $2 \times 10^2$ W m$^{-2}$ for $\rho T = 2 \times 10^7$ kg K m$^{-3}$, `kappah_floor` = 10 m$^2$ s$^{-1}$ and $D = 10^{-6}$. Where $(\partial T/\partial P)_S > 0$, the temperature still falls upward in the band (the superadiabatic part $(T/c_p)\,D$ is far below the adiabatic gradient), so this flux runs against the temperature gradient and lowers the total entropy; the bound above limits that term. The flux drops to zero at $D$, a jump of at most the same size, and the flux law is anti-diffusive at that point: a stable gradient close to $D$ is pushed away from $D$. The chemical eddy diffusivity $\kappa_c$ is built from the mixing-length value, which is zero in the band, so the [mixing flux](#chemical-mixing-of-melt-fraction) does not act there; only for $0 \le \partial S/\partial r$ below about $10^{-22}$ does the numpy path keep a residual drive ($5 \times 10^{-31}$ at 0, falling to 0 near $10^{-22}$) from the smoothing of $|\partial S/\partial r|$, which gives $\kappa_c$ (and $\kappa_h$ when the floor is off) of order $10^{-18}$ m$^2$ s$^{-1}$ or less in a mush and $10^{-8}$ to $10^{-7}$ in a liquid in test states; the value depends on the EOS tables and the mixing length, and the JAX path gives 0. On the unstable side the minimum drive keeps $\kappa_c$ at its value for $D$ as $\partial S/\partial r \to 0$, and the mixing bracket is set by the slope of the phase boundaries, so in a mush the mixing flux jumps at $\partial S/\partial r = 0$: on a test mush at a melt fraction of 0.4 (30 cells) it is downward just below zero, with a median of $8 \times 10^9$ W m$^{-2}$ over the nodes at least 2 cells from a boundary (up to $3 \times 10^{10}$), and off above. In replays of three coupled calls that end in one of two states under the plain switch (the replay script and its inputs are not in the repository), the minimum drive at $D = 10^{-6}$ gives one state, equal to the result of the same call at an rtol of $10^{-10}$; a minimum drive for $\kappa_h$ alone does not. At the CMB basic node the [rule of that node](#eddy-diffusivity-at-the-cmb-node) applies. With `quasi_steady` $F_\mathrm{cmb}$ follows the total flux of the node above (its mixing-flux jump at 0 in a mush and its floor jump at $D$), scaled by the split of heat capacity between the core and the first cell; with `core_module` and `bower2018` the core model sets $F_\mathrm{cmb}$.
+In the band $0 \le \partial S/\partial r < D$ the flux is $-\rho T \kappa_h^\mathrm{floor}(\phi)\, \partial S/\partial r$, downward and at most $\rho T \kappa_h^\mathrm{floor} D$, about $2 \times 10^2$ W m$^{-2}$ for $\rho T = 2 \times 10^7$ kg K m$^{-3}$, `kappah_floor` = 10 m$^2$ s$^{-1}$ and $D = 10^{-6}$. Where $(\partial T/\partial P)_S > 0$, the temperature still falls upward in the band (the superadiabatic part $(T/c_p)\,D$ is far below the adiabatic gradient), so this flux runs against the temperature gradient and lowers the total entropy; the bound above limits that term. The flux drops to zero at $D$, a jump of at most the same size, and the flux law is anti-diffusive at that point: a stable gradient close to $D$ is pushed away from $D$. For a positive `eddy_diffusivity_chemical`, the chemical eddy diffusivity $\kappa_c$ is built from the mixing-length value, which is zero in the band, so the [mixing flux](#chemical-mixing-of-melt-fraction) does not act there (a negative value sets $\kappa_c$ on every node); only for $0 \le \partial S/\partial r$ below about $10^{-22}$ does the numpy path keep a residual drive ($5 \times 10^{-31}$ at 0, falling to 0 near $10^{-22}$) from the smoothing of $|\partial S/\partial r|$, which gives $\kappa_c$ (and $\kappa_h$ when the floor is off) of order $10^{-18}$ m$^2$ s$^{-1}$ or less in a mush and $10^{-8}$ to $10^{-7}$ in a liquid in test states; the value depends on the EOS tables and the mixing length, and the JAX path gives 0. For a positive `eddy_diffusivity_chemical` and $D > 0$ the mixing flux of a mush jumps at $\partial S/\partial r = 0$; a [Known limit of the Validation page](../Validation/mixing_flux.md#a-moving-front-under-the-mixing-length-eddy-diffusivity) gives its size on a test state. In replays of three coupled calls that end in one of two states under the plain switch (the replay script and its inputs are not in the repository), the minimum drive at $D = 10^{-6}$ gives one state, equal to the result of the same call at an rtol of $10^{-10}$; a minimum drive for $\kappa_h$ alone does not. At the CMB basic node the [rule of that node](#eddy-diffusivity-at-the-cmb-node) applies. With `quasi_steady` $F_\mathrm{cmb}$ follows the total flux of the node above (its floor jump at $D$, and for a positive `eddy_diffusivity_chemical` its mixing-flux jump at 0 in a mush), scaled by the split of heat capacity between the core and the first cell; with `core_module` and `bower2018` the core model sets $F_\mathrm{cmb}$.
 
 There is no explicit "superadiabatic gradient" subtraction in the entropy formulation: the adiabat corresponds to $\partial S/\partial r = 0$, so the entropy gradient itself measures departures from the adiabat.
 
@@ -76,8 +76,8 @@ where $\kappa_h^\mathrm{floor}(\phi)$ is modulated by melt fraction and gated to
 
 | Key | Meaning |
 |-----|---------|
-| `eddy_diffusivity_thermal` | Multiplier on the raw $\kappa_h$ before the floor is applied. Negative values pin $\kappa_h$ to the absolute value (SPIDER convention) |
-| `eddy_diffusivity_chemical` | Ratio $\kappa_c/\kappa_h$ in the mushy band; the chemical eddy diffusivity is built as `eddy_diffusivity_chemical * kh_raw`. Negative values pin $\kappa_c$ to the absolute value |
+| `eddy_diffusivity_thermal` | Factor on the mixing-length $\kappa_h$, before the floor. A negative value sets $\kappa_h$ to its magnitude on every node (the SPIDER convention). |
+| `eddy_diffusivity_chemical` | Factor on the mixing-length $\kappa_h$, before the floor and before `eddy_diffusivity_thermal`, that gives $\kappa_c$ on every node. A negative value sets $\kappa_c$ to its magnitude on every node. |
 
 ### Eddy diffusivity at the CMB node
 
@@ -154,7 +154,7 @@ Figure 1 plots the dimensionless mobility $F(\zeta)/a^2$: the three individual b
 
 ### Phase-boundary smoothing
 
-The smoothing function $\mathrm{smth}(\phi)$ vanishes outside the mushy band, keeping the flux differentiable at the solidus and liquidus. Two forms are configurable:
+The smoothing function $\mathrm{smth}(\phi)$ vanishes outside the mushy band, keeping the gravitational-separation flux differentiable at the solidus and liquidus. It does not act on the [mixing flux](#chemical-mixing-of-melt-fraction). Two forms are configurable:
 
 | `phase_smoothing` | Formula |
 |-------------------|---------|
@@ -172,18 +172,15 @@ This prevents spurious upward percolation of the first solid grains and reflects
 
 ## Chemical mixing of melt fraction
 
-Chemical mixing acts as a diffusive flux that relaxes the entropy gradient toward the local lever-rule prediction. The SPIDER-parity bracket form is
+Convection mixes parcels with different melt fractions in a mush, and the latent heat that they take up or give off moves with them. Aragog uses Eq. 9 of Bower et al. (2018)[^cite-bower2018]:
 
 $$
-F_\mathrm{mix} = -\kappa_c\,\rho\,T_\mathrm{fus}\left[
-\frac{\partial S}{\partial r}
-- \left(\phi\,\tfrac{\partial S_\mathrm{liq}}{\partial P} + (1-\phi)\,\tfrac{\partial S_\mathrm{sol}}{\partial P}\right)\frac{\partial P}{\partial r}
-\right]\mathrm{smth}(\phi).
+F_\mathrm{mix} = -\kappa_c\,\rho\,T_\mathrm{fus}\,\Delta S_\mathrm{fus}\,\frac{\partial \phi}{\partial r},
 $$
 
-The bracketed expression is the entropy-gradient excess relative to the linear (lever-rule) interpolation between the solidus and liquidus entropy gradients at the local pressure. Outside the mushy band $\mathrm{smth}(\phi)$ vanishes and so does the flux. The chemical eddy diffusivity $\kappa_c$ is the same MLT diffusivity as $\kappa_h$ scaled by `eddy_diffusivity_chemical`.
+with $\partial\phi/\partial r$ at a face from the melt fractions of the 2 cells next to it. Here $\kappa_c$ is the chemical eddy diffusivity (m$^2$ s$^{-1}$), $\rho$ the density (kg m$^{-3}$) and $\Delta S_\mathrm{fus}$ the entropy of fusion (J kg$^{-1}$ K$^{-1}$). $T_\mathrm{fus}$ (K) is the mean of the solidus and liquidus temperatures; the EOS defines the latent heat $L = T_\mathrm{fus}\,\Delta S_\mathrm{fus}$. The cell melt fraction and the reason for the cell form are in [Chemical mixing of melt fraction](two_phase_flow.md#chemical-mixing-of-melt-fraction).
 
-The term enters the entropy equation as a heat flux: even though the flux carries melt mass (not energy directly), the latent heat associated with the redistributed melt is what shows up in the energy budget at staggered nodes.
+**Where this is checked.** [Mixing flux](../Validation/mixing_flux.md); worked example in the [tutorial](../Tutorials/mixing_flux.md).
 
 ## Internal heating
 

@@ -20,7 +20,11 @@ al. (1997) at 1 bar, 10 and 14 GPa, towards 1348 K at 21 GPa and the composition
 GPa, with no slope step at the nodes, joined into the fit and the table by a smootherstep over
 18 to 21 GPa; the Fe-C eutectic is the cubic from 1 bar (1416.15 K, 4.3 wt%) with zero curvature
 there, the value of the fit and the table at 5 GPa and, at 5 GPa, the slope of the fit for T_e
-and 0 for w_e, so both are monotone. Above the data, the tables are read at an effective
+and 0 for w_e, so both are monotone. The Fe-S and Fe-C composition tables end in a value at 330 GPa
+beyond the end of the read curve (275 and 270 GPa); between the two the composition is the cubic
+Hermite with the slope of the last read segment at its start and the secant slope at 330 GPa, so
+it has no slope step at either end and, by the conditions of Fritsch & Carlson (1980), falls
+monotonically. Above the data, the tables are read at an effective
 pressure ``q`` whose slope fades from 1 to 0 by a smootherstep over the 40 GPa above the end, so
 ``q`` stops 20 GPa above the end: the eutectic temperature is its value at ``q`` times ``T_Fe(P)
 / T_Fe(q)``, homologous to the pure-iron curve at ``q``, and the composition and Fe-O
@@ -77,10 +81,44 @@ def _table(name: str) -> np.ndarray:
     return np.array([[float(v) for v in ln.split(',')] for ln in rows[1:]])
 
 
+def _end_join(table: np.ndarray):
+    """Nodes, values and node slopes of the cubic Hermite from the second last to the last row of
+    a composition table: the slope of the segment that ends at the second last row, then the secant.
+
+    Raises
+    ------
+    ValueError
+        If the last 3 pressures do not rise, a slope is not finite or the cubic is not
+        monotone. With the secant as end slope (``beta = 1``), Eq. 3 and Lemmas 1 and 2 of
+        Fritsch & Carlson (1980, pp. 239 and 240) hold if and only if ``0 <= alpha <= 4`` for
+        ``alpha = d0 / secant``, since ``phi(alpha, 1) = (4 - alpha) / 3``; a flat secant needs
+        a flat read slope.
+    """
+    x, y = table[-3:, 0], table[-3:, 1]
+    with np.errstate(all='ignore'):
+        d = np.diff(y) / np.diff(x)
+    if not (len(x) == 3 and np.all(np.diff(x) > 0.0) and np.isfinite(d).all()):
+        raise ValueError(
+            f'the last rows {table[-3:].tolist()} are not 3 rising pressures with finite values'
+        )
+    if not (np.sign(d[0]) * np.sign(d[1]) >= 0 and abs(d[0]) <= 4.0 * abs(d[1])):
+        raise ValueError(
+            f'the join of the rows {table[-3:].tolist()} is not monotone (Fritsch & Carlson 1980)'
+        )
+    return x[1:], y[1:], d
+
+
 @functools.cache
 def _data() -> dict:
-    """Eutectic tables, the low-pressure nodes (P, T_e, w_e) and the pressure range [GPa] of each
-    binary's data."""
+    """Eutectic tables, the low-pressure nodes (P, T_e, w_e), the end joins of the S and C
+    compositions (:func:`_end_join`) and the pressure range [GPa] of each binary's data.
+
+    Raises
+    ------
+    ValueError
+        If :func:`_end_join` refuses the end of the Fe-S or Fe-C composition table; the message
+        names the element.
+    """
     comp = {el: _table(f'fe_{el.lower()}_composition') for el in DEPRESSING}
     low = {el: _table(f'fe_{el.lower()}_low_pressure') for el in ('S', 'C')}
     t_o = _table('fe_o_temperature')
@@ -89,7 +127,13 @@ def _data() -> dict:
         'C': (low['C'][0, 0], comp['C'][-1, 0]),
         'O': (max(comp['O'][0, 0], t_o[0, 0]), min(comp['O'][-1, 0], t_o[-1, 0])),
     }
-    return {'composition': comp, 'low': low, 't_o': t_o, 'range': rng}
+    joins = {}
+    for el in low:
+        try:
+            joins[el] = _end_join(comp[el])
+        except ValueError as err:
+            raise ValueError(f'Fe-{el} eutectic composition table: {err}') from None
+    return {'composition': comp, 'low': low, 't_o': t_o, 'range': rng, 'joins': joins}
 
 
 def _interp(p_gpa, table):
@@ -146,13 +190,17 @@ def _natural_cubic(x, span, y0, y1, s1):
 
 def _eutectic_in_data(el: str, q):
     """Eutectic temperature [K] and composition of the Fe-``el`` data at ``q`` [GPa] inside the
-    data, each table continued along its end segments beyond them."""
+    data, each table continued along its end segments beyond them; the S and C compositions follow
+    their end join (:func:`_end_join`) above the end of the read curve."""
     comp = _data()['composition'][el]
     if el == 'O':
         return _interp(q, _data()['t_o']), _interp(q, comp)
     low = _data()['low'][el]
     t_ref, p_ref, a, c = _SIMON[el]
-    t_fit, w_fit = t_ref * ((q - p_ref) / a + 1.0) ** (1.0 / c), _interp(q, comp)
+    x, y, d = _data()['joins'][el]
+    # q < x0, not <=: at a node the gradient of jnp.interp takes the segment to its right
+    w_fit = jnp.where(q < x[0], _interp(q, comp), _hermite(q, x, y, d))
+    t_fit = t_ref * ((q - p_ref) / a + 1.0) ** (1.0 / c)
     if el == 'S':
         tx, ty = np.r_[low[:, 0], p_ref], np.r_[low[:, 1], t_ref]
         wx, wy = np.r_[low[:, 0], comp[0, 0]], np.r_[low[:, 2], comp[0, 1]]

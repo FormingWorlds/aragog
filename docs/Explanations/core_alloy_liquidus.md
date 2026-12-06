@@ -57,10 +57,10 @@ On the Fe$_3$S units this form reproduces the 3 liquidus curves that Mori et al.
 
 Where the unit changes, Aragog blends the liquidus temperatures of the two units with a $C^2$ smootherstep. A smootherstep is a polynomial weight that rises from 0 to 1 across a pressure window. $C^2$ means that the blend, its slope and its curvature have no step.
 
-**Carbon.** The 2 C units give liquidus temperatures that differ by up to 55 K at 255 GPa. Aragog joins them with a $C^2$ smootherstep over 230 to 280 GPa, so the liquidus has no step.
+**Carbon.** The 2 C units give liquidus temperatures that differ by up to 55 K at 255 GPa. Aragog joins them with a $C^2$ smootherstep over 230 to 280 GPa, a window centred on 255 GPa with a half width of 25 GPa (`C_UNIT_BLEND_HALF_WIDTH_PA`), so the liquidus has no step.
 
 ??? note "Details"
-    Across the blend the slope of the liquidus falls at most 0.76 K/GPa (at 2 wt% C) below the lower of its values at 229 and 281 GPa. These two pressures lie just outside the blend. There the slopes are 1.6 to 9.3 K/GPa for 0.5 to 3 wt% C.
+    The blend makes the slope of the liquidus dip. The dip is the least slope inside the blend subtracted from the lower of the 2 slopes just outside it, at 229 and 281 GPa. It is at most 1.10 K/GPa, at 1.8 wt% C: a scan of 0.5 to 3 wt% C in steps of 0.1 wt%, with the slope on a 0.025 GPa grid, finds this maximum. At 281 GPa the eutectic composition already follows the cubic to the 330 GPa anchor ([high pressure](#high-pressure)). At these 2 pressures the slopes are 2.0 to 9.3 K/GPa for 0.5 to 3 wt% C.
 
 **Sulfur.** The sulfide that coexists with iron at the Fe-S eutectic is FeS up to 14 GPa. Above it the sulfide is Fe$_3$S$_2$ (Fei et al. 1997[^cite-fei1997]). Fe$_3$S forms between 18 and 21 GPa (Fei et al. 2000[^cite-fei2000]).
 
@@ -156,12 +156,16 @@ The composition table is continued below 20 GPa along its first segment. $T_e$, 
 
 A Simon fit is a power law of pressure for a melting temperature. From 21 GPa the Fe-S eutectic temperature is the Simon fit of Mori et al. (2017[^cite-mori2017], p. 138), $T_e = 1348\,\mathrm{K}\,[(P - 21)/36.5 + 1]^{1/2.07}$, with $P$ in GPa. From 5 GPa the Fe-C eutectic temperature is the Simon fit of Mashino et al. (2019[^cite-mashino2019], p. 138), $T_e = 1513\,\mathrm{K}\,[(P - 5)/8.4 + 1]^{1/4.1}$. The Fe-O eutectic temperature is the curve of Oka et al. (2019[^cite-oka2019], Fig. 4).
 
-The eutectic compositions are curves read from published figures. For S and C the read curve ends before 330 GPa. A straight segment then runs from the last table node to an anchor, a fixed end value at 330 GPa ([data sources](#data-sources)). The pressures between the end of each read curve and its anchor at 330 GPa count as data.
+The eutectic compositions are curves read from published figures. For S and C the read curve ends before 330 GPa. The table ends in an anchor, a fixed end value at 330 GPa ([data sources](#data-sources)).
 
-The eutectic equals the data up to the end of each range.
+Between the last read node (275 GPa for S, 270 GPa for C) and the anchor the composition is a cubic. It starts with the slope of the read curve. It ends with the slope of the straight line from the last read node to the anchor. The slope of the composition therefore has no step at either end.
+
+The code treats the pressures from the last read node to 330 GPa as inside the tables. There the eutectic comes from the table, and `AlloyLiquidus.status` does not flag them as `extrapolated`. No experiment covers these pressures, though ([limits](#limits)).
 
 ??? note "Details"
-    Mashino et al. (2019[^cite-mashino2019], p. 140) give about 3 wt% C for the eutectic at 330 GPa in their text. With that value the eutectic composition falls 4 times faster from 270 to 330 GPa than at the end of their curve. The liquidus of 2 to 3 wt% C then falls with pressure there (down to $-4.6$ K/GPa for 3 wt% C). The end of their 330 GPa liquidus curve in Fig. 8, 3.35 wt%, keeps the slope positive and is used.
+    The cubic falls monotonically when the read slope lies between 0 and 4 times the slope of the straight line (Fritsch & Carlson 1980[^cite-fritsch1980], Lemmas 1 and 2, p. 240); Aragog refuses a table outside this range when it loads the table (in `_end_join`). The S cubic lies up to 0.089 wt% below the straight line, at 293 GPa; the C cubic lies up to 0.015 wt% above it, at 290 GPa. Why the C anchor is 3.35 wt% is in [the join to the 330 GPa anchors](../Validation/core_alloy_liquidus.md#the-join-to-the-330-gpa-anchors).
+
+**Where this is checked.** [The join to the 330 GPa anchors](../Validation/core_alloy_liquidus.md#the-join-to-the-330-gpa-anchors) and [eutectic temperatures](../Validation/core_alloy_liquidus.md#eutectic-temperatures).
 
 ### Above the data
 
@@ -176,7 +180,7 @@ From 40 GPa above the end, $q$ stays at $P_\mathrm{end} + h$. The eutectic compo
 The continued compositions move above the data. An alloy whose $\sum_i w_i / w_{e,i}$ passes 1 there therefore crosses its eutectic once, by extrapolation. At the crossing the slope of the liquidus steps up, by 0.3 to 3.7 K/GPa for the alloys tested.
 
 ??? note "Details"
-    The continued tables move the composition by $-0.19$ wt% S, $-0.08$ wt% C and $+0.22$ wt% O from the end of the data. The continued slope is that of the last table segment. For O this is the last segment of the read curve. For S and C it is the straight segment from the last read node (275 and 270 GPa) to the 330 GPa anchor, not a measured slope.
+    The continued tables move the composition by $-0.19$ wt% S, $-0.08$ wt% C and $+0.22$ wt% O from the end of the data. The continued slope is that of the last table segment. For O this is the last segment of the read curve. For S and C it is the slope of the straight line from the last read node (275 and 270 GPa) to the 330 GPa anchor, which the cubic takes at 330 GPa. It is not a measured slope.
 
     The slope of the liquidus changes smoothly into the homologous rule. Between points 0.1 GPa apart over 325 to 380 GPa, it moves by at most 0.025 K/GPa for the alloys tested.
 
@@ -186,11 +190,10 @@ The continued compositions move above the data. An alloy whose $\sum_i w_i / w_{
 
     Inside the data, where the alloy is not past its eutectic, the slope keeps the kinks of the table nodes. The largest kinks, between points 0.1 GPa apart, are of the size of the step where an alloy passes its eutectic:
 
-    - 3.4 K/GPa for 4.8 wt% S at 275 GPa, where the read curve joins the straight segment to the 330 GPa anchor. For the mixture of 2 wt% S, 0.5 wt% C and 3 wt% O the kink there is 1.6 K/GPa.
-    - 1.0 K/GPa for 3 wt% C at 25 and 270 GPa.
+    - 1.0 K/GPa for 3 wt% C at 25 GPa.
     - 2.5 K/GPa for 10 wt% O at 55 GPa.
 
-    At the low-pressure Fe-S nodes the slope has no step. The joins at 18 and 21 GPa (S) add none either. The Fe-C join at 5 GPa adds the small step of the composition slope described under [Low pressure](#low-pressure).
+    At the low-pressure Fe-S nodes the slope has no step. The joins at 18 and 21 GPa (S) and the cubics from 275 GPa (S) and 270 GPa (C) to the anchors add none either. The Fe-C join at 5 GPa adds the small step of the composition slope described under [Low pressure](#low-pressure).
 
     Alloys past their eutectic at low pressure leave it with a step:
 
@@ -208,11 +211,11 @@ The continued compositions move above the data. An alloy whose $\sum_i w_i / w_{
 | Fei et al. (2000[^cite-fei2000]) | Fe-S | 18 to 21 GPa | $T_e$ = 1348 K at 21 GPa, the end of the low-pressure curve. Fe$_3$S forms between 18 and 21 GPa. |
 | Mori et al. (2017[^cite-mori2017], p. 138) | Fe-S | from 21 GPa | Simon fit of $T_e$. |
 | Mori et al. (2017[^cite-mori2017], Fig. 5) | Fe-S | from 21 GPa, read to 275.8 GPa and tabled to its 275 GPa node | Curve of $w_e$. |
-| Hirose et al. (2021[^cite-hirose2021]) | Fe-S | 330 GPa | Anchor of $w_e$ at 5 wt% S, reached linearly from the 275 GPa node. |
+| Hirose et al. (2021[^cite-hirose2021], p. 649) | Fe-S | 330 GPa | Anchor of $w_e$ at 5 wt% S, reached by a cubic from the 275 GPa node. The value cites Mori et al. (2017[^cite-mori2017]). |
 | Nakajima et al. (2009[^cite-nakajima2009], p. 207) | Fe-C | 1 bar | 1416.15 K and 4.3 wt%, the start of a cubic to 5 GPa. |
 | Mashino et al. (2019[^cite-mashino2019], p. 138) | Fe-C | from 5 GPa | Simon fit of $T_e$. |
 | Mashino et al. (2019[^cite-mashino2019], Fig. 3) | Fe-C | from 5 GPa, read to 273 GPa and tabled to its 270 GPa node | Curve of $w_e$. |
-| Mashino et al. (2019[^cite-mashino2019], Fig. 8) | Fe-C | 330 GPa | Anchor of $w_e$ at 3.35 wt% C, the end of their 330 GPa liquidus, reached linearly from the 270 GPa node. |
+| Mashino et al. (2019[^cite-mashino2019], Fig. 8) | Fe-C | 330 GPa | Anchor of $w_e$ at 3.35 wt% C, the end of their 330 GPa liquidus (an extrapolation of their data), reached by a cubic from the 270 GPa node. |
 | Oka et al. (2019[^cite-oka2019], Fig. 4) | Fe-O | read to 330 GPa | Curve of $T_e$. |
 | Oka et al. (2019[^cite-oka2019], Fig. 3) | Fe-O | read to 325 GPa | Curve of $w_e$. |
 
@@ -257,6 +260,26 @@ What does `AlloyLiquidus` do outside its valid inputs? It refuses an invalid com
 
     Near the eutectic, $dT/dP \approx dT_e/dP - |\partial T/\partial w|\,|dw_e/dP|$. The cases where the liquidus falls are listed in [The slope of the liquidus](../Validation/core_alloy_liquidus.md#the-slope-of-the-liquidus).
 
+- From the end of the read curves (275 GPa for S, 270 GPa for C) to 330 GPa no experiment constrains the eutectic composition. Mori et al. (2017[^cite-mori2017], Sections 1 and 4) measured S to 254 GPa and report the B2 phase, not Fe$_3$S, at higher pressure. The 5 wt% S anchor of Hirose et al. (2021[^cite-hirose2021], p. 649) cites Mori et al. (2017[^cite-mori2017]). Mashino et al. (2019[^cite-mashino2019]) measured C to 255 GPa; their 3.35 wt% C at 330 GPa is an extrapolation, and their text gives about 3 wt% (p. 140). The cubic between the read curve and the anchor is a choice. Ending the S data at 275 GPa, instead of the cubic to the 5 wt% S anchor, raises the liquidus at the centre of an Earth-like core (358 GPa) by 45 K for 1 wt% S and by 81 K for 2 wt% S.
+
+- The C cubic falls faster than the straight line in its middle. Inside their eutectic, alloys of 3.24 to 3.47 wt% C therefore have a liquidus that falls with pressure somewhere between 301 and 336 GPa, down to $-0.27$ K/GPa for 3.40 wt% C.
+
+- On an Earth-like core the liquidus of 1 wt% S and the adiabat are almost parallel at depth, so where the core starts to freeze depends on the liquidus above the data. The centre (358 GPa) lies above the 330 GPa end of the tables, where the fade to the effective pressure shapes the liquidus ([above the data](#above-the-data)). The width `HOMOLOGOUS_FADE_GPA` of the fade is its whole window, 40 GPa from 330 to 370 GPa. With a width of 40 GPa the core starts to freeze in a shell at 324 GPa (a radius of 1254 km); with 20 GPa it starts to freeze at the centre. When a shell comes first, the cubic join to the anchor sets its depth: with the straight line it lies at 313 GPa (1458 km).
+
+    ??? note "Details"
+        The core here has the core module defaults (a central density of 12500 kg/m$^3$, a length scale of 7272 km, a thermal expansivity of $1.35 \times 10^{-5}$ K$^{-1}$ and a heat capacity of 840 J/kg/K), a radius of 3480 km and 136 GPa at the core-mantle boundary, so 357.6 GPa at the centre. Let $T_c$ be the temperature of the core-mantle boundary at which the centre reaches the liquidus of 1 wt% S: 4319.7 K with the 40 GPa fade. All numbers below use this fade unless they name the 20 GPa fade; `tools/core_alloy_shell_first.py` prints them.
+
+        A crossing is a pressure where the adiabat meets the liquidus. Where the adiabat lies below the liquidus, the alloy can freeze. As the core cools, the crossings change in this order:
+
+        1. **5.0 K above $T_c$.** The adiabat first touches the liquidus at 324 GPa, a radius of 1254 km. Elsewhere it still lies up to 13.6 K above the liquidus from 259 to 358 GPa.
+        2. **From 5.0 K above $T_c$ to $T_c$.** The adiabat crosses the liquidus twice. The higher-pressure crossing moves to higher pressure, up to 344 GPa; the lower-pressure crossing moves to lower pressure, down to 304 GPa.
+        3. **From 0 to 0.86 K below $T_c$.** At $T_c$ the centre reaches the liquidus, and a third crossing starts there, at 358 GPa. The adiabat crosses the liquidus 3 times: twice between 344 and 358 GPa, and once at 302 to 304 GPa. The 2 higher-pressure crossings meet at 351 GPa, above the 330 GPa end of the tables, and vanish. A scan in steps of 0.01 K finds the last 3 crossings at 0.85 K.
+        4. **From 0.86 to 4.86 K below $T_c$.** The lower-pressure crossing remains alone. It moves to lower pressure, from 302 to 290 GPa.
+        5. **From 4.86 to 5.95 K below $T_c$.** A new pair of crossings appears 4.86 K below $T_c$ at 269 GPa, on the read curve. There the slope of the liquidus (7.14 to 7.58 K/GPa from 259 to 275 GPa) crosses that of the adiabat (7.32 to 7.37 K/GPa). The adiabat again crosses the liquidus 3 times; at 5.0 K below $T_c$ the crossings are at 289.0, 271.7 and 265.5 GPa. A scan in steps of 0.01 K finds 3 crossings from 4.87 to 5.94 K.
+        6. **5.95 K below $T_c$.** The crossing that came from 302 GPa and the higher-pressure crossing of the new pair meet at 281 GPa, on the cubic, and vanish. The lower-pressure crossing of the new pair stays, so between 5.94 and 5.96 K below $T_c$ the highest-pressure crossing moves from 281 to 259 GPa. At 7 K below $T_c$ it lies at 255 GPa.
+
+        With a 20 GPa fade, $T_c$ is 4329.4 K and the centre reaches the liquidus first. The adiabat reaches the liquidus at 324 GPa when the core-mantle boundary is 4.7 K colder than that $T_c$.
+
 - Below 14 GPa the Fe-S eutectic temperature falls with pressure (Fei et al. 1997[^cite-fei1997]), and so does the liquidus of S alloys from about 4 wt%, down to $-29.4$ K/GPa.
 
     The ranges are listed in [The low-pressure eutectic](../Validation/core_alloy_liquidus.md#the-low-pressure-eutectic).
@@ -266,7 +289,7 @@ What does `AlloyLiquidus` do outside its valid inputs? It refuses an invalid com
 - Below 5 GPa the Fe-C eutectic has 2 data points, 1 bar and 5 GPa, so the cubic between them is a choice. Lord et al. (2009[^cite-lord2009], p. 158) give 1420 K at 1 bar, 3.85 K above the value used.
 
     ??? note "Details"
-        Nakajima et al. (2009[^cite-nakajima2009], p. 207) give the 1 bar point as the eutectic between iron and graphite of Bens & Elliott (1961, cited there). Lord et al. (2009[^cite-lord2009], p. 158) place it there too, "possibly metastable". The form keeps Fe$_3$C units there. <!-- docs-check: ignore -->
+        Nakajima et al. (2009[^cite-nakajima2009], p. 207) give the 1 bar point as the eutectic between iron and graphite of Benz & Elliott (1961[^cite-benz1961], cited there). Lord et al. (2009[^cite-lord2009], p. 158) place it there too, "possibly metastable". The form keeps Fe$_3$C units there.
 
 - Ternary data (Hirose et al. 2021[^cite-hirose2021]) are not used to check the harmonic rule.
 - The harmonic rule has no ternary eutectic, so a mixture on its eutectic boundary does not melt below the lowest binary eutectic. On a grid of 5151 boundary mixtures of S, C and O the least liquidus is the lowest binary eutectic itself, at the pure binary: 2672 K (S) at 135 GPa and 3713 K (C) at 330 GPa.
@@ -282,6 +305,7 @@ What does `AlloyLiquidus` do outside its valid inputs? It refuses an invalid com
         The adiabat is that of the default core profile, from the core module defaults: central density 12500 kg/m$^3$, length scale 7272 km, thermal expansivity $1.35 \times 10^{-5}$ K$^{-1}$, heat capacity 840 J/kg/K. The core radius is 3480 km, with 136 GPa at the core-mantle boundary. For 4137 K at the core-mantle boundary the adiabat rises by 6.7 K/GPa at 136 GPa and 7.2 K/GPa at 330 GPa. The liquidus of 2 and 4.8 wt% S, 2 wt% C and the alloy of the tutorial rises by 2.0 to 5.5 K/GPa at 330 GPa.
 
 [^cite-anzellini2013]: Anzellini, S., Dewaele, A., Mezouar, M. et al., *[Melting of Iron at Earth's Inner Core Boundary Based on Fast X-ray Diffraction](https://doi.org/10.1126/science.1233514)*, Science, 340, 464-466, 2013. [SciX](https://scixplorer.org/abs/2013Sci...340..464A/abstract).
+[^cite-benz1961]: Benz, M.G. & Elliott, J.F., *The austenite solidus and revised iron-carbon diagram*, Trans. AIME, 221, 323-331, 1961 (the reference as given by Nakajima et al. 2009, p. 210; not read here).
 [^cite-buono2011]: Buono, A.S. & Walker, D., *[The Fe-rich liquidus in the Fe-FeS system from 1 bar to 10 GPa](https://doi.org/10.1016/j.gca.2011.01.030)*, Geochimica et Cosmochimica Acta, 75, 2072-2087, 2011. [SciX](https://scixplorer.org/abs/2011GeCoA..75.2072B/abstract).
 [^cite-chen2008]: Chen, B., Li, J. & Hauck, S.A., *[Non-ideal liquidus curve in the Fe-S system and Mercury's snowing core](https://doi.org/10.1029/2008gl033311)*, Geophysical Research Letters, 35, L07201, 2008. [SciX](https://scixplorer.org/abs/2008GeoRL..35.7201C/abstract).
 [^cite-fei1997]: Fei, Y., Bertka, C.M. & Finger, L.W., *[High-Pressure Iron-Sulfur Compound, Fe$_3$S$_2$, and Melting Relations in the Fe-FeS System](https://doi.org/10.1126/science.275.5306.1621)*, Science, 275, 1621-1623, 1997.

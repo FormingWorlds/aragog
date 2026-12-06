@@ -175,7 +175,7 @@ def main():
     # absolute values with line style encoding sign so the comparison
     # of magnitudes is readable; the residual against the total is
     # printed in the caption.
-    fig, axes = plt.subplots(2, 1, figsize=(7.2, 6.8), sharex=True)
+    fig, axes = plt.subplots(2, 1, figsize=(9.6, 6.8), sharex=True)
 
     def plot_signed_log(ax, x_km, y, color, label, lw=1.4, ls='-'):
         # Plot |y| with a marker change where y < 0; we draw a single
@@ -208,7 +208,7 @@ def main():
     ax.set_ylabel(r'$|F|$  (W m$^{-2}$)')
     ax.set_ylim(1e-2, 1e13)
     ax.set_xlim(0, depth_km[0])
-    ax.legend(loc='center right', fontsize=7.5, ncol=1, framealpha=0.92)
+    ax.legend(loc='upper left', bbox_to_anchor=(1.01, 1.0), fontsize=7.5, framealpha=0.92)
     ax.grid(alpha=0.3, which='both')
     ax.set_title(r'Heat flux decomposition  (mushy state, $\phi\approx 0.5$).'
                  r'  Open triangles mark cells where the signed flux is negative.')
@@ -229,12 +229,12 @@ def main():
     ax.set_ylabel(r'$|H|$  (W kg$^{-1}$)')
     ax.set_ylim(1e-19, 1e4)
     ax.set_xlim(0, depth_km_stag[0])
-    ax.legend(loc='center right', fontsize=7.5, framealpha=0.92)
+    ax.legend(loc='upper left', bbox_to_anchor=(1.01, 1.0), fontsize=7.5, framealpha=0.92)
     ax.grid(alpha=0.3, which='both')
     ax.set_title('Internal volumetric heat sources at staggered nodes')
     panel_label(ax, '(b)', loc='lower left')
 
-    fig.tight_layout()
+    fig.tight_layout(rect=(0, 0, 0.98, 1))
     save(fig, OUT / 'fig_02_flux_decomposition.pdf')
 
     print('fig_02 saved.')

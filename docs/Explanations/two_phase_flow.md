@@ -105,26 +105,48 @@ with $L(P)$ the EOS-tabulated, pressure-dependent latent heat of fusion.
 
 ### Chemical mixing of melt fraction
 
-Convective parcels carry melt fraction across the rheological transition.
-When parcels with different $\phi$ mix into different ambient $\phi$, latent heat is released or absorbed as the local lever rule is restored.
-Bower et al. (2018) Eq. 9 writes this as a Fick's-law flux on the melt fraction itself, $F_\mathrm{mix} = -\rho T \Delta S_\mathrm{fus}\,\kappa_h\,\partial\phi/\partial r$.
-Aragog uses the SPIDER-parity bracket form, which vanishes at the solidus and liquidus by construction (no $\partial\phi/\partial r$ singularity at phase boundaries) and reduces to the Bower (2018) Eq. 9 form in the strict mushy interior.
-The bracket form makes the smoothness of the RHS explicit at the cost of a more complex algebraic form:
+How much latent heat does convection move when it mixes melt-rich and melt-poor parcels in a mush?
+
+Convection moves parcels with their melt fraction $\phi$. A parcel that arrives where $\phi$ is different melts or freezes, and takes up or gives off latent heat. Aragog treats this as a diffusion of $\phi$ down its gradient, Eq. 9 of Bower et al. (2018):
 
 $$
-F_\mathrm{mix} = -\kappa_c\,\rho\,T_\mathrm{fus}\left[
-\frac{\partial S}{\partial r}
-- \left(\phi\,\tfrac{\partial S_\mathrm{liq}}{\partial P} + (1-\phi)\,\tfrac{\partial S_\mathrm{sol}}{\partial P}\right)\frac{\partial P}{\partial r}
-\right]\mathrm{smth}(\phi).
+F_\mathrm{mix} = -\kappa_c\,\rho\,T_\mathrm{fus}\,\Delta S_\mathrm{fus}\,\frac{\partial \phi}{\partial r}.
 $$
 
-The bracketed expression is the entropy-gradient excess relative to the linear (lever-rule) interpolation between the solidus and liquidus entropy gradients at the local pressure.
-Outside the mushy band $\mathrm{smth}(\phi)$ vanishes and so does the flux.
-The chemical eddy diffusivity $\kappa_c$ is the same MLT diffusivity as $\kappa_h$ scaled by the configurable `eddy_diffusivity_chemical`.
+- $\kappa_c$ is the chemical eddy diffusivity (m$^2$ s$^{-1}$): the mixing-length $\kappa_h$ before the floor and before the factor `eddy_diffusivity_thermal`, times `eddy_diffusivity_chemical`. Where that setting is negative, $\kappa_c$ is its magnitude on every node.
+- $\rho$ is the density (kg m$^{-3}$) and $\Delta S_\mathrm{fus} = S_\mathrm{liq} - S_\mathrm{sol}$ the entropy of fusion (J kg$^{-1}$ K$^{-1}$) at the local pressure.
+- $T_\mathrm{fus}$ is the fusion temperature (K), the mean of the solidus and liquidus temperatures at the pressure of the face. The EOS defines the latent heat as $L = T_\mathrm{fus}\,\Delta S_\mathrm{fus}$, so $\rho\,T_\mathrm{fus}\,\Delta S_\mathrm{fus} = \rho L$, the latent heat per volume.
+
+Bower et al. (2018) Eq. 9 has the temperature $T$ and $\kappa_h$ in place of $T_\mathrm{fus}$ and $\kappa_c$. The flux is zero where $\phi$ does not change with radius, and it is zero at the CMB face and at the surface face.
+
+#### The flux at a face
+
+At each face between 2 cells, $\partial\phi/\partial r$ is the difference of the melt fractions of the 2 cells divided by their distance in the mesh coordinate $\xi$, then converted to radius, the same way as $\partial S/\partial r$ ([Spatial discretisation](model.md#spatial-discretisation)). The melt fraction of a cell is computed by `aragog.utilities.mixing_melt_fraction` from $g = (S - S_\mathrm{sol})/\Delta S_\mathrm{fus}$, the un-truncated ratio $g\phi$ of [the two-phase state](#how-aragog-defines-the-two-phase-state):
+
+- $g \le -0.02$: exactly 0;
+- $-0.02 < g < -0.01$: a cubic join from 0 to the clipped value;
+- $-0.01 \le g \le 1.01$: $g$ smoothly clipped to $[0, 1]$, with a clip width of $10^{-3}$ (`MIX_CLIP_EPS`);
+- $1.01 < g < 1.02$: a cubic join from the clipped value to 1;
+- $g \ge 1.02$: exactly 1.
+
+Each join starts at a distance `MIX_TAIL_START` = 0.01 beyond its phase boundary and ends at `MIX_TAIL_END` = 0.02, with a continuous value and slope at both ends. So 2 cells of pure melt ($g \ge 1.02$) or of pure solid ($g \le -0.02$) exchange no mixing heat. The smooth clip alone differs from 1 by about $2.5 \times 10^{-7}/(g - 1)$ just above the liquidus and from 0 by about $2.5 \times 10^{-7}/|g|$ just below the solidus, which would give a small flux between cells of one phase.
+
+#### Why the flux uses the cell melt fractions
+
+The cell melt fractions give a flux that is exactly 0 between 2 cells of pure melt and that follows the melt fraction of each cell. The bracket form of SPIDER is continuous too, because its weight at the face is a tanh, but it carries a flux between 2 cells of pure melt, and it rises steeply at the face below a cell that is still melt. In the continuum the 2 forms are equal, because $\partial\phi/\partial r = [\partial S/\partial r - (\phi\,\partial S_\mathrm{liq}/\partial r + (1-\phi)\,\partial S_\mathrm{sol}/\partial r)]/\Delta S_\mathrm{fus}$. The bracket form takes $\phi$ at the face and multiplies the flux by the phase-boundary weight $\mathrm{smth}$ of the face. At the face between the top mush cell ($g = 0.5$) and the melt cell above it, that weight turns the flux on as the face value of $g$ falls to 1, while the cell above is still melt. The first case of the [Validation page](../Validation/mixing_flux.md#no-step-in-the-flux-while-the-cell-above-a-mush-melts-out) gives the size of that rise and the flux of the cell form at the same face on 19 cells. The size depends on the mesh; the [tutorial](../Tutorials/mixing_flux.md) shows the same face on a mesh with a refined cell at the core-mantle boundary.
+
+#### Limits
+
+- The cell melt fraction lies in $[0, 1]$ and never falls when $g$ grows.
+- The second derivative of the cell melt fraction jumps at $g = -0.02$, $-0.01$, $1.01$ and $1.02$.
+- For a positive `eddy_diffusivity_chemical` and a convective threshold $D > 0$, the flux of a mush jumps where $\partial S/\partial r$ changes sign: on the unstable side the minimum drive keeps $\kappa_c$ at its value for $D$ as $\partial S/\partial r \to 0$, while on the stable side $\kappa_c$ is 0 ([Convection](heat_transport.md#convection-mixing-length-theory)). A [Known limit of the Validation page](../Validation/mixing_flux.md#a-moving-front-under-the-mixing-length-eddy-diffusivity) gives the size of the jump on a test state.
+- In one run with the PALEOS MgSiO$_3$ tables, whose liquidus entropy falls above 164.8 GPa, the solve slowed down near the liquidus. The [Known limit](../Validation/mixing_flux.md#known-limit-speed-under-a-falling-liquidus) gives the numbers; the cause is open ([aragog#133](https://github.com/FormingWorlds/aragog/issues/133)).
+
+**Where this is checked.** [Mixing flux](../Validation/mixing_flux.md).
 
 ### Phase-boundary smoothing
 
-The smoothing function $\mathrm{smth}(\phi)$ is what keeps the two two-phase fluxes ($F_\mathrm{grav}$ and $F_\mathrm{mix}$) differentiable at the solidus and liquidus.
+The smoothing function $\mathrm{smth}(\phi)$ keeps the gravitational-separation flux $F_\mathrm{grav}$ differentiable at the solidus and liquidus. It does not act on $F_\mathrm{mix}$.
 Aragog supports two forms:
 
 | `phase_smoothing` | Formula |
@@ -132,7 +154,7 @@ Aragog supports two forms:
 | `"tanh"` (default, SPIDER parity) | Two-branch $\mathrm{get\_smoothing}$ with width `matprop_smooth_width = 0.01`; $\mathrm{smth} \approx 1$ in the mushy interior except for tanh skirts of width $\sim 0.01$ in $g\phi$ at $g\phi = 0$ and $g\phi = 1$ |
 | `"cubic_hermite"` | $\mathrm{smth}(g\phi) = 16\,g\phi^2(1-g\phi)^2$ for $g\phi \in [0, 1]$; intermediate-$\phi$ damping, slightly more conservative for residual EOS mismatch |
 
-Without smoothing, the raw $\rho\phi(1-\phi)\,v_\mathrm{rel}$ flux drains the CMB cell off the EOS table edge in a single coupling step at first crystallisation; with smoothing, the flux ramps continuously and the JAX Jacobian remains finite across the transition.
+Without smoothing, the raw $\rho\phi(1-\phi)\,v_\mathrm{rel}$ flux drains the CMB cell off the EOS table edge in a single coupling step at first crystallisation; with smoothing, the flux ramps continuously and the JAX Jacobian remains finite across the transition. `TestJgravSmoothing` in `tests/test_entropy_pytest.py` runs 15 cells that start 10 J kg$^{-1}$ K$^{-1}$ below the liquidus entropy of the CMB cell for 500 yr with the mixing flux on: with either form the solve succeeds, every cell stays more than 500 J kg$^{-1}$ K$^{-1}$ above the table minimum and the CMB temperature stays above 1500 K, and without smoothing (`bottom_up_grav_sep = false`) one of these fails (on the SPIDER test tables the CMB cell ends at $-7156$ J kg$^{-1}$ K$^{-1}$, below the table minimum of $-1606$).
 
 ## Why this matters: where one-phase models lose physics
 
