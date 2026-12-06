@@ -64,8 +64,12 @@ aragog validate first.toml
 # the env var is not set.
 aragog run first.toml \
     --eos-dir $FWL_DATA/spider/lookup-fs \
-    --out first.nc
+    --out first.nc \
+    --initial-entropy 2900.0 \
+    --set solver.end_time=1.0e4
 ```
+
+The run starts from the same entropy as the Python run below and ends after 10 kyr with status 0, in about 1 min with CVODE and 3 min with scipy Radau on a workstation. From the entropy that the CLI derives from the 3600 K surface temperature, the scipy Radau path takes more than 20 min for the same span. Over the full 1 Gyr span of `abe_solid`, the mantle with the CI test tables reaches the entropy floor of the EOS tables near 2.6 Myr, and the run stops with status -1.
 
 `aragog run` mirrors the recipe at the bottom of this page (`EntropySolver.from_file → initialize → set_initial_dSdr_cmb → set_initial_entropy → solve → to_netcdf`); see [Reference: CLI](../Reference/cli.md) for the full option list. A successful run leaves `aragog.log` plus `first.nc` in the working directory.
 
@@ -103,6 +107,7 @@ solver = EntropySolver.from_file(
     filename="first.toml",
     eos_dir="path/to/eos/tables",
 )
+solver.parameters.solver.end_time = 1.0e4  # years, as in the CLI run above
 
 solver.initialize()
 
