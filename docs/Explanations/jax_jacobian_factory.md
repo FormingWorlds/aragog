@@ -45,7 +45,7 @@ The third option keeps the JAX trace out of the solver class and lets the factor
 
 If the factory is not registered, the solver silently falls back to CVODE's built-in finite-difference Jacobian. This is intentional: a caller that registers no factory still gets a working (slower) path. A registered factory that raises `UnsupportedCoreBCError` (`core_bc` `bower2018` or `gradient`) gives the same path after a warning; any other exception from the factory propagates out of `solve()`.
 
-The fallback is deliberate; an exception would make the JAX extra a hard dependency. The cost is that a misconfigured environment (JAX installed, factory not registered) silently runs at FD-Jacobian speed instead of failing loudly. Mitigations:
+The fallback is deliberate: a standalone run that registers no factory still solves. The cost is that a misconfigured environment (JAX installed, factory not registered) silently runs at FD-Jacobian speed instead of failing loudly. Mitigations:
 
 - The CLI emits a one-line `INFO` at solve time naming the active Jacobian path.
 - `aragog --versions` lists JAX, so a bug report on slow integration can be diagnosed remotely.
