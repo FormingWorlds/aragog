@@ -384,3 +384,133 @@ def test_a_partition_coefficient_above_one_is_refused(key):
     budget, err = _build({'melting_curve': 'alloy', 'w_S': 0.02, key: 1.0 + 1e-12})
     assert budget is None
     assert err is not None and key in err and '[0, 1]' in err, err
+
+
+_G = 6.674e-11
+
+
+class _UniformCore:
+    """Uniform-density core with the closed forms of linear gravity: ``psi = (2/3) pi G rho
+    (r^2 - r_cmb^2)``, hydrostatic pressure and an adiabat ``d ln T / dr = -alpha g / c_p``."""
+
+    def __init__(self, rho=11000.0, r_cmb=R_CMB, p_cmb=P_CMB, alpha=1.35e-5, c_p=840.0):
+        self.rho, self.r_cmb, self.p_cmb, self.alpha, self.c_p = rho, r_cmb, p_cmb, alpha, c_p
+        self.k = 2.0 / 3.0 * jnp.pi * _G * rho  # psi = k (r^2 - r_cmb^2)
+
+    def density(self, r):
+        return self.rho * jnp.ones_like(jnp.asarray(r, dtype=float))
+
+    def enclosed_mass(self, r):
+        return 4.0 / 3.0 * jnp.pi * self.rho * jnp.asarray(r, dtype=float) ** 3
+
+    def potential(self, r):
+        return self.k * (jnp.asarray(r, dtype=float) ** 2 - self.r_cmb**2)
+
+    def pressure(self, r):
+        return self.p_cmb + self.rho * self.k * (
+            self.r_cmb**2 - jnp.asarray(r, dtype=float) ** 2
+        )
+
+    def adiabat(self, r, t_cmb):
+        lift = (
+            self.alpha * self.k * (self.r_cmb**2 - jnp.asarray(r, dtype=float) ** 2) / self.c_p
+        )
+        return t_cmb * jnp.exp(lift)
+
+    def t_cen(self, t_cmb):
+        return self.adiabat(0.0, t_cmb)
+
+
+def _released_reference(core, elements, radius):
+    """Gravitational energy [J] released from onset to a boundary at ``radius``: the integral over
+    the boundary radius of ``[int_oc rho psi dV - M_oc psi(r)] 4 pi r^2 rho / M_oc sum_i beta_i
+    (1 - D_i) c_i(M_ic)`` in mpmath at 40 digits, from the closed forms of the uniform core."""
+    import mpmath as mp
+
+    mp.mp.dps = 40
+    rho, rc, k = mp.mpf(core.rho), mp.mpf(core.r_cmb), mp.mpf(float(core.k))
+    m_c = 4 * mp.pi * rho * rc**3 / 3
+
+    def integrand(r):
+        m_oc = m_c - 4 * mp.pi * rho * r**3 / 3
+        shell = 4 * mp.pi * rho * k * ((rc**5 - r**5) / 5 - rc**2 * (rc**3 - r**3) / 3)
+        moment = shell - m_oc * k * (r**2 - rc**2)
+        x = m_oc / m_c
+        rejected = sum(b * (1 - d) * c0 * x ** (d - 1) for c0, d, b in elements)
+        return moment * 4 * mp.pi * r**2 * rho / m_oc * rejected
+
+    return float(mp.quad(integrand, [0, mp.mpf(radius)]))
+
+
+@pytest.mark.physics_invariant
+def test_the_released_gravitational_energy_matches_an_independent_quadrature(validation_plot):
+    """V-C3: on a uniform core, the code's capacity integrated over the CMB temperature from the
+    onset (Gauss-Legendre in u = sqrt(T_onset - T), 96 nodes) equals an mpmath integral of the
+    same law over the boundary radius, to 1e-8 relative, for H (D 0.7) and N (D 0). These leave the
+    liquidus at pure iron, whose smooth slope the u rule resolves; the composition term of the
+    liquidus is the subject of V-C4. The radius integral does not use the code's quadrature panel
+    or its boundary sensitivity."""
+    from aragog.core import CoreEnergyBudget
+
+    # A flat adiabat (alpha 5e-6) keeps r_icb ~ (T_onset - T)^(1/2), which the u rule resolves.
+    core = _UniformCore(alpha=5e-6)
+    elements = {'H': (0.01, 0.7, 1.0), 'N': (0.01, 0.0, 0.5)}
+    budget = CoreEnergyBudget(
+        core,
+        AlloyLiquidus({el: v[0] for el, v in elements.items()}),
+        ds_fusion=170.0,
+        icn_width=10.0,
+        partition={el: v[1] for el, v in elements.items()},
+        expansivity={el: v[2] for el, v in elements.items()},
+    )
+    capacity = jax.jit(jax.vmap(budget.gravitational_capacity))
+    nodes, weights = np.polynomial.legendre.leggauss(96)
+    m_c = float(core.enclosed_mass(R_CMB))
+    rows = []
+    for outer in (0.99, 0.9, 0.7, 0.5):
+        t_end = _t_at_outer(budget, outer)
+        assert int(crystallization_regime(budget, t_end)) == REGIME_BOTTOM_UP
+        span = math.sqrt(budget.t_onset - t_end)
+        u = 0.5 * span * (nodes + 1.0)
+        code = (
+            0.5
+            * span
+            * float(np.sum(weights * np.asarray(capacity(budget.t_onset - u**2)) * 2 * u))
+        )
+        radius = float(budget.r_icb(t_end))
+        ref = _released_reference(core, elements.values(), radius)
+        np.testing.assert_allclose(code, ref, rtol=1e-8, atol=0)
+        rows.append((t_end, 1.0 - float(core.enclosed_mass(radius)) / m_c, code, ref))
+    validation_plot(
+        lambda: _capacity_figure(budget, elements, rows), 'core_alloy_enrichment_qg'
+    )
+
+
+def _capacity_figure(budget, elements, rows):
+    """C_g against T_cmb with the enriched outer core and with the bulk composition, and the
+    relative difference of the released energy against the mpmath reference."""
+    import matplotlib.pyplot as plt
+
+    # dense near the onset, where C_g rises as (T_onset - T)^(1/2)
+    t = budget.t_onset - (budget.t_onset - rows[-1][0]) * np.linspace(0.005, 1.0, 80) ** 2
+    c_g = np.array([float(budget.gravitational_capacity(v)) for v in t])
+    m_c = float(budget.profiles.enclosed_mass(R_CMB))
+    outer = np.array(
+        [1.0 - float(budget.profiles.enclosed_mass(budget.r_icb(v))) / m_c for v in t]
+    )
+    enriched = sum(b * (1 - d) * c0 * outer ** (d - 1) for c0, d, b in elements.values())
+    bulk = sum(b * (1 - d) * c0 for c0, d, b in elements.values())
+    fig, (top, bottom) = plt.subplots(2, 1, figsize=(6.4, 5.6), sharex=True)
+    top.plot(t, c_g, label='enriched outer core')
+    top.plot(t, c_g * bulk / enriched, '--', label='bulk composition')
+    top.set(ylabel=r'$C_g$ [J/K]')
+    top.legend(loc='lower left')
+    t_rows = np.array([r[0] for r in rows])
+    rel = np.array([abs(r[2] - r[3]) / abs(r[3]) for r in rows])
+    bottom.semilogy(t_rows, np.maximum(rel, 1e-17), 'o')
+    bottom.axhline(1e-8, color=plt.rcParams['text.color'], ls=':', label='tolerance 1e-8')
+    bottom.set(xlabel='CMB temperature [K]', ylabel='Energy: code vs mpmath')
+    bottom.set_ylim(1e-17, 1e-6)
+    bottom.legend(loc='center right')
+    fig.tight_layout()
+    return fig
