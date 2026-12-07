@@ -170,6 +170,22 @@ class AcceptedStateRangeError(RuntimeError):
     """An accepted state of a call has a cell entropy outside the EOS tables."""
 
 
+class AragogStepBoundError(RuntimeError):
+    """The CVODE steps of one call reached ``solver.max_steps_per_call``.
+
+    Attributes ``t_start``, ``t_end`` and ``t_stop`` [yr] give the call span and the time the
+    call stopped at; ``steps`` and ``bound`` the CVODE steps of the call and the bound.
+    """
+
+    def __init__(self, t_start: float, t_end: float, t_stop: float, steps: int, bound: int):
+        self.t_start, self.t_end, self.t_stop = t_start, t_end, t_stop
+        self.steps, self.bound = steps, bound
+        super().__init__(
+            f'Aragog call {t_start:.9g} -> {t_end:.9g} yr stopped at t = {t_stop:.9g} yr after '
+            f'{steps} CVODE steps (bound solver.max_steps_per_call = {bound})'
+        )
+
+
 class CMBClosureError(RuntimeError):
     """The CMB closure of a call fails its ledger check, or the node slope is not positive."""
 
@@ -1702,6 +1718,11 @@ class EntropySolver:
     entropy_eos : EntropyEOS
         Loaded P-S EOS tables.
     """
+
+    # (bound, start [yr], end [yr], t_ref [yr]) of the running call and its CVODE steps over
+    # the segments solved so far; set by _solve_call before the CVODE solves.
+    _call_bound = None
+    _call_steps = 0
 
     # callable(t_nodes, Y_nodes, aux) -> ndarray (n, 7)
     _cvode_step_powers_batch: Callable[..., Any] | None = None
@@ -5274,12 +5295,20 @@ class EntropySolver:
         user_rootfn = getattr(user_rootfn, 'evaluate', user_rootfn)
         n_user = int(cvode_options.get('nr_rootfns', 1)) if user_rootfn is not None else 1
 
+        bound, steps0, cv = self._call_bound, self._call_steps, {}
+
         def rootfn(t, y, g):
             try:  # scikits-odes loses a raise in a callback; remove with #126
                 call.record(t, y)
             except Exception as err:
                 fault.append(err)
                 return -1
+            if bound is not None:  # CVODE's own step count; rootfn also runs between steps
+                steps = steps0 + int(cv['o'].get_info()['NumSteps'])
+                if steps >= bound[0]:
+                    b, t0, t1, t_ref = bound
+                    fault.append(AragogStepBoundError(t0, t1, float(t) * t_ref, steps, b))
+                    return -1
             if user_rootfn is None:
                 g[0] = 1.0
                 rc = 0
@@ -5292,7 +5321,7 @@ class EntropySolver:
         cvode_options['rootfn'] = rootfn
         cvode_options['nr_rootfns'] = n_user + (lid_rootfn is not None)
 
-        solver = _scikits_cvode(rhs_fn, **cvode_options)
+        solver = cv['o'] = _scikits_cvode(rhs_fn, **cvode_options)
         # One-time debug print of the CVODE options actually in effect.
         # This helps verify banded linsolver dispatch vs silent fallback.
         if not hasattr(EntropySolver, '_cvode_options_logged'):
@@ -5305,6 +5334,7 @@ class EntropySolver:
             tspan,
             np.asarray(y0, dtype=float).ravel(),
         )
+        self._call_steps += int(solver.get_info().get('NumSteps', 0))
         if fault:
             raise fault[0]
 
@@ -6280,6 +6310,13 @@ class EntropySolver:
                     f'evaluations than at 1e-8; see the solver tuning docs){note}. '
                     'Use 1e-8, the Aragog default, for rtol and atol',
                 )
+            self._call_bound = (
+                self.parameters.solver.max_steps_per_call,
+                start_time,
+                end_time,
+                t_ref,
+            )
+            self._call_steps = 0
             if rate_mode:
                 if spans and rtol > _RATE_CAP_RTOL_LIMIT:
                     self._warn_once(

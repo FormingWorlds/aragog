@@ -50,6 +50,11 @@ class SolverConfig:
         Number of points on the CVODE dense output grid.
     max_steps : int
         Maximum number of internal CVODE steps per output interval (SUNDIALS mxstep).
+    max_steps_per_call : int
+        Maximum number of CVODE steps of one call, summed over all its output intervals and
+        rate-cap segments. A call that reaches it stops and raises ``AragogStepBoundError``,
+        whose message names the call span, the stop time, the steps and the bound. Default
+        500000.
     tcore_change_limit : float or None
         Optional per-solve core-temperature change limit [K]. The flag is
         also set, independent of this limit, when any sampled core
@@ -83,6 +88,14 @@ class SolverConfig:
     )
     max_steps: int = attrs.field(
         default=100000,
+        validator=attrs.validators.and_(
+            attrs.validators.not_(attrs.validators.instance_of(bool)),
+            attrs.validators.instance_of(int),
+            attrs.validators.ge(1),
+        ),
+    )
+    max_steps_per_call: int = attrs.field(
+        default=500000,
         validator=attrs.validators.and_(
             attrs.validators.not_(attrs.validators.instance_of(bool)),
             attrs.validators.instance_of(int),

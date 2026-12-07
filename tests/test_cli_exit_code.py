@@ -76,6 +76,16 @@ def test_solver_output_failed(status, failed):
 
 @pytest.mark.smoke
 @needs_eos
+def test_step_bound_exits_non_zero_with_the_message(tmp_path):
+    pytest.importorskip('scikits_odes_sundials')  # the bound acts on the CVODE path only
+    result = _run(tmp_path, 'solver.max_steps_per_call=5')
+    assert result.exit_code == 1, result.output
+    assert 'after 5 CVODE steps (bound solver.max_steps_per_call = 5)' in result.output
+    assert 'Traceback' not in result.output
+
+
+@pytest.mark.smoke
+@needs_eos
 def test_cvode_failure_exits_non_zero(tmp_path):
     pytest.importorskip('scikits_odes_sundials')  # max_steps acts on the CVODE path only
     import netCDF4

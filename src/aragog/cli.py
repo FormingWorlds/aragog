@@ -412,6 +412,7 @@ def run(
     """
     from aragog import aragog_file_logger
     from aragog.solver import EntropySolver
+    from aragog.solver.entropy_solver import AragogStepBoundError
 
     if eos_dir is None:
         env_eos = os.environ.get('FWL_DATA')
@@ -489,7 +490,10 @@ def run(
             )
     solver.set_initial_entropy(initial_entropy)
 
-    solver.solve()
+    try:
+        solver.solve()
+    except AragogStepBoundError as exc:
+        raise click.ClickException(str(exc)) from None
 
     out_path = (out or Path.cwd() / f'{config.stem}.nc').resolve()
     state = solver.get_state()
