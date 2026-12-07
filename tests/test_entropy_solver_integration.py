@@ -820,7 +820,9 @@ def test_entropy_solver_passes_convective_threshold_to_state(shared_eos, D):
     from aragog.solver.entropy_solver import EntropySolver
 
     parameters = _build_parameters(core_bc='quasi_steady', n_nodes=15, end_time=10.0)
-    parameters.energy = dataclasses.replace(parameters.energy, convective_threshold=D)
+    parameters.energy = dataclasses.replace(
+        parameters.energy, convective_threshold=D, mlt_switch_width=0.0
+    )
     solver = EntropySolver(parameters, entropy_eos=shared_eos)
     solver.initialize()
     assert solver.state._convective_threshold == D

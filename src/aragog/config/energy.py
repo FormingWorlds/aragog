@@ -27,6 +27,30 @@ def check_convective_threshold(value: float) -> None:
         raise ValueError(f'convective_threshold must be finite and >= 0, got {value!r}')
 
 
+# Width w [J/kg/K/m] of the mixing-length switch at dS/dr = 0; single-sourced here for
+# parser.py, jax/phase.py and solver/entropy_state.py.
+MLT_SWITCH_WIDTH_DEFAULT: float = 1.0e-8
+
+
+def check_mlt_switch_width(value: float, convective_threshold: float = 0.0) -> None:
+    """Raise ``ValueError`` unless ``value`` is a finite scalar >= 0, and 0 when D > 0.
+
+    A width above 0 replaces the switch at dS/dr = 0 that ``convective_threshold`` D shifts,
+    so the 2 do not combine.
+    """
+    if (
+        isinstance(value, (bool, np.bool_))
+        or not isinstance(value, numbers.Real)
+        or not 0.0 <= value < float('inf')
+    ):
+        raise ValueError(f'mlt_switch_width must be finite and >= 0, got {value!r}')
+    if value > 0.0 and convective_threshold > 0.0:
+        raise ValueError(
+            f'mlt_switch_width {value!r} > 0 needs convective_threshold 0, '
+            f'got {convective_threshold!r}'
+        )
+
+
 # Margin of the EOS floor above the entropy table minimum [J/kg/K]; 0 leaves the floor off.
 EOS_FLOOR_MARGIN_DEFAULT: float = 0.0
 
@@ -90,6 +114,15 @@ class EnergyConfig:
         switch, but with D > 0 kappa_h jumps at dS/dr = 0 from the floor to
         the mixing-length value at D (where that is above the floor), which
         can stall CVODE at a node whose gradient stays near 0.
+    mlt_switch_width : float
+        Width w [J/kg/K/m] of the switch of the mixing-length law at dS/dr = 0. With w > 0 the
+        drive is the softplus ``w ln(1 + exp(-(dS/dr) / w))`` in place of ``max(-dS/dr, 0)``
+        and the kappa_h floor weight is ``1 / (1 + exp((dS/dr) / w))`` in place of the step at
+        dS/dr = 0, so the eddy diffusivity and its derivatives are continuous in dS/dr. On the
+        inviscid branch, where kappa = a sqrt(-dS/dr) with hard masks, kappa changes by a
+        relative 6.7e-4 at -dS/dr = 5 w and 5.2e-11 at 20 w, is 0.83 a sqrt(w) at dS/dr = 0
+        and 4.5e-5 a sqrt(w) at dS/dr = 20 w. Default 1e-8; 0 gives the switch with hard masks.
+        Needs convective_threshold 0.
     bottom_up_grav_sep : bool
         SPIDER-analogue bottom-up gate for the gravitational
         mass-flux: only allow melt/solid separation across an
@@ -210,6 +243,12 @@ class EnergyConfig:
     convective_threshold: float = attrs.field(
         default=CONVECTIVE_THRESHOLD_DEFAULT,
         validator=lambda _inst, _attr, value: check_convective_threshold(value),
+    )
+    mlt_switch_width: float = attrs.field(
+        default=MLT_SWITCH_WIDTH_DEFAULT,
+        validator=lambda inst, _attr, value: check_mlt_switch_width(
+            value, inst.convective_threshold
+        ),
     )
     bottom_up_grav_sep: bool = True
     phase_smoothing: str = 'tanh'

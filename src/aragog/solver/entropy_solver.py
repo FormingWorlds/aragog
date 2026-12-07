@@ -1834,8 +1834,9 @@ class EntropySolver:
             When supplied, validates immediately that ``phase_params.rheology``
             matches ``self.parameters.phase_solid.rheology``.
         """
-        self._check_jax_factory_rheology(phase_params)
-        self._check_jax_factory_rheology(factory)
+        for candidate in (phase_params, factory):
+            self._check_jax_factory_rheology(candidate)
+            self._check_jax_factory_width(candidate)
         self._jax_cvode_factory = factory
 
     def _solid_rheology(self) -> SolidRheologyParams | None:
@@ -1872,6 +1873,19 @@ class EntropySolver:
             raise ValueError(
                 'JAX CVODE factory rhs_fn does not expose PhaseParams.rheology while '
                 f'parameters.phase_solid.rheology.enabled=True ({solver_rheo!r})'
+            )
+
+    def _check_jax_factory_width(self, candidate) -> None:
+        """Raise ValueError if a JAX factory or RHS carries another ``mlt_switch_width``."""
+        width = getattr(
+            getattr(getattr(self, 'parameters', None), 'energy', None), 'mlt_switch_width', None
+        )
+        pp = getattr(candidate, 'phase_params', candidate)
+        cand = getattr(pp, 'mlt_switch_width', None)
+        if width is not None and cand is not None and cand != width:
+            raise ValueError(
+                f'JAX CVODE factory PhaseParams.mlt_switch_width ({cand!r}) does not match '
+                f'parameters.energy.mlt_switch_width ({width!r})'
             )
 
     def _build_nondim_scales(self) -> 'NonDimScales':
@@ -2173,6 +2187,7 @@ class EntropySolver:
             eddy_diffusivity_chemical=energy.eddy_diffusivity_chemical,
             kappah_floor=energy.kappah_floor,
             convective_threshold=energy.convective_threshold,
+            mlt_switch_width=energy.mlt_switch_width,
             bottom_up_grav_sep=getattr(energy, 'bottom_up_grav_sep', True),
             phase_smoothing=getattr(energy, 'phase_smoothing', 'tanh'),
         )
@@ -6270,6 +6285,7 @@ class EntropySolver:
                     self._check_jax_factory_rheology(
                         cvode_rhs_override, require_when_enabled=True
                     )
+                    self._check_jax_factory_width(cvode_rhs_override)
                     if bool(self._n_lid) != bool(getattr(cvode_rhs_override, 'lid', False)):
                         raise ValueError(
                             'JAX CVODE factory: its right-hand side and the solver disagree '

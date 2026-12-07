@@ -16,7 +16,12 @@ from typing import TYPE_CHECKING
 import numpy as np
 import numpy.typing as npt
 
-from aragog.config.energy import CONVECTIVE_THRESHOLD_DEFAULT, check_convective_threshold
+from aragog.config.energy import (
+    CONVECTIVE_THRESHOLD_DEFAULT,
+    MLT_SWITCH_WIDTH_DEFAULT,
+    check_convective_threshold,
+    check_mlt_switch_width,
+)
 from aragog.config.phases import (
     _compute_effective_viscosity_core,
     _compute_stagnant_lid_state_core,
@@ -101,7 +106,8 @@ def apply_kappah_floor(
         Melt-fraction ramp in [0, 1], from ``tanh_weight(phi, phi_rheo,
         phi_width)``, ~0 in solid layers and ~1 in mushy/liquid layers.
     floor_mask : numpy.ndarray
-        Boolean mask, True where ``dS/dr < D`` (the floor applies).
+        Boolean mask, True where ``dS/dr < D`` (the floor applies), or with
+        ``mlt_switch_width`` w > 0 the weight ``1 / (1 + exp((dS/dr) / w))`` in [0, 1].
 
     Returns
     -------
@@ -126,6 +132,7 @@ def check_cmb_convective_flux(
     kh_floor_0: float,
     threshold: float,
     rtol: float = 1.0e-12,
+    smooth: bool = False,
 ) -> None:
     """Check the convective flux at the CMB basic node against the inputs of its rule.
 
@@ -139,8 +146,11 @@ def check_cmb_convective_flux(
     (iii) ``J g <= 0`` (no flux against its own gradient);
     (iv) ``J = -rho T max(kh_mlt_1, kh_floor_0) g`` (the rule itself).
 
-    ``kh_floor_0`` is already 0 where ``g >= D``. Parts (i) to (iii) name the failure; (iv)
-    also catches a flux between the bounds of (i) and (ii).
+    Without ``smooth``, ``kh_floor_0`` is already 0 where ``g >= D``. Parts (i) to (iii) name the failure; (iv)
+    also catches a flux between the bounds of (i) and (ii). With ``smooth`` (a switch width
+    w > 0) node 0 keeps a logistic share of its floor on a stable CMB, so for every ``g`` part
+    (i) bounds ``|J|`` by ``rho T max(kh_mlt_1, kh_floor_0) |g|`` and part (ii) by
+    ``rho T kh_floor_0 |g|`` from below.
 
     A state with a non-finite input is not checked.
 
@@ -160,6 +170,8 @@ def check_cmb_convective_flux(
         Convective threshold ``D`` [J kg^-1 K^-1 m^-1].
     rtol : float, optional
         Relative tolerance of parts (i), (ii) and (iv).
+    smooth : bool, optional
+        True when the floor weight is the logistic of a switch width w > 0.
 
     Raises
     ------
@@ -169,11 +181,14 @@ def check_cmb_convective_flux(
     if not np.all(np.isfinite((jconv_0, rho_t_0, dsdr_0, kh_mlt_1, kh_floor_0))):
         return
     j, g = float(jconv_0), float(dsdr_0)
+    cap = max(kh_mlt_1, kh_floor_0) if smooth else kh_mlt_1
     if j * g > 0.0:
         part = '(iii) failed, flux against its gradient'
-    elif g >= threshold and abs(j) > rho_t_0 * kh_mlt_1 * abs(g) * (1.0 + rtol):
-        part = '(i) failed, flux above kh_mlt[1]'
-    elif g < threshold and abs(j) < rho_t_0 * kh_floor_0 * abs(g) * (1.0 - rtol):
+    elif (smooth or g >= threshold) and abs(j) > rho_t_0 * cap * abs(g) * (1.0 + rtol):
+        part = '(i) failed, flux above ' + (
+            'max(kh_mlt[1], floor[0])' if smooth else 'kh_mlt[1]'
+        )
+    elif (smooth or g < threshold) and abs(j) < rho_t_0 * kh_floor_0 * abs(g) * (1.0 - rtol):
         part = '(ii) failed, flux below floor[0]'
     elif abs(j + rho_t_0 * max(kh_mlt_1, kh_floor_0) * g) > rtol * abs(j):
         part = '(iv) failed, flux differs from the rule'
@@ -183,6 +198,21 @@ def check_cmb_convective_flux(
         f'CMB invariant {part}: J={j:.6e} W/m2, dS/dr[0]={g:.6e}, '
         f'kh_mlt[1]={kh_mlt_1:.6e}, floor[0]={kh_floor_0:.6e}'
     )
+
+
+def check_mlt_diffusivities(dsdr, kappa_h, kappa_c) -> None:
+    """Raise RuntimeError if a finite gradient gives a negative or non-finite kappa_h or kappa_c.
+
+    Both diffusivities are non-negative for every finite dS/dr under both switch laws, so the
+    fluxes they carry run down their gradients. A state with a non-finite dS/dr is not checked.
+    """
+    if not np.all(np.isfinite(dsdr)):
+        return
+    for name, k in (('kappa_h', kappa_h), ('kappa_c', kappa_c)):
+        bad = ~(np.isfinite(k) & (k >= 0.0))
+        if np.any(bad):
+            i = int(np.flatnonzero(bad)[0])
+            raise RuntimeError(f'mixing-length {name}[{i}] = {k[i]!r} at dS/dr = {dsdr[i]!r}')
 
 
 def _spider_get_smoothing(
@@ -266,6 +296,7 @@ class EntropyState:
         bottom_up_grav_sep: bool = True,
         phase_smoothing: str = 'tanh',
         convective_threshold: float = CONVECTIVE_THRESHOLD_DEFAULT,
+        mlt_switch_width: float = MLT_SWITCH_WIDTH_DEFAULT,
     ):
         self._evaluator = evaluator
         self.phase_staggered = phase_staggered
@@ -285,6 +316,8 @@ class EntropyState:
         self._surface_temperature_bc: tuple[float, float, float] | None = None
         check_convective_threshold(convective_threshold)
         self._convective_threshold = float(convective_threshold)
+        check_mlt_switch_width(mlt_switch_width, self._convective_threshold)
+        self._mlt_switch_width = float(mlt_switch_width)
         self._bottom_up_grav_sep = bool(bottom_up_grav_sep)
         # Jgrav smoothing (none on Jmix): 'tanh' (default) is SPIDER's get_smoothing of width
         # matprop_smooth_width; 'cubic_hermite' is 16 gphi^2 (1 - gphi)^2 (0.32 at gphi = 0.83).
@@ -684,10 +717,21 @@ class EntropyState:
         self._ensure_phase_boundary_cache()
 
         # ── MLT from entropy gradient ────────────────────────────────
-        # The drive below acts only where dS/dr < 0; the floor applies while dS/dr < D
-        # (convective_threshold). D = 0 gives the dS/dr < 0 switch for both.
+        # w = 0: the drive acts only where dS/dr < 0, at least D (convective_threshold) there,
+        # and the floor applies while dS/dr < D. w > 0: softplus drive and logistic floor weight.
         self._is_convective = self._dSdr < 0.0
-        floor_mask = self._dSdr < self._convective_threshold
+        w = self._mlt_switch_width
+        if w > 0.0:
+            conv_drive = w * np.logaddexp(0.0, -self._dSdr / w)
+            floor_mask = np.exp(
+                -np.logaddexp(0.0, self._dSdr / w)
+            )  # logistic, exact in both tails
+        else:
+            floor_mask = self._dSdr < self._convective_threshold
+            conv_drive = np.maximum(
+                _smooth_abs_neg(self._dSdr, eps=1.0e-30),
+                self._convective_threshold * self._is_convective,
+            )
         if self._surface_temperature_bc is not None:
             floor_mask[-1] = False  # no floor at a surface held at its temperature
 
@@ -698,10 +742,6 @@ class EntropyState:
         Cp = np.asarray(self.phase_basic.heat_capacity()).ravel()
         g = np.asarray(self.phase_basic.gravitational_acceleration()).ravel()
 
-        conv_drive = np.maximum(
-            _smooth_abs_neg(self._dSdr, eps=1.0e-30),
-            self._convective_threshold * self._is_convective,
-        )
         Cp_safe_mlt = self._maybe_warn_cp_floor(
             Cp,
             floor=1.0,
@@ -714,7 +754,7 @@ class EntropyState:
         effective_superadiabatic = alpha * T * conv_drive / Cp_safe_mlt
         velocity_prefactor = np.abs(g) * effective_superadiabatic
 
-        # Viscous velocity (Re <= Re_crit). No boolean masking needed:
+        # Viscous velocity (Re <= Re_crit). No boolean masking needed: with w = 0
         # velocity_prefactor is 0 on stable cells via conv_drive.
         mixing_length = self._mixing_length
         mixing_length_cubed = self._mixing_length_cu
@@ -953,6 +993,7 @@ class EntropyState:
         else:
             self._lid_state = None
 
+        check_mlt_diffusivities(self._dSdr, self._eddy_diffusivity, self._kappac)
         if self._convection and self._jconv.size >= 2:
             kh_mlt_1, kh_floor_0 = self._cmb_kh_inputs
             check_cmb_convective_flux(
@@ -962,6 +1003,7 @@ class EntropyState:
                 kh_mlt_1=kh_mlt_1,
                 kh_floor_0=kh_floor_0,
                 threshold=self._convective_threshold,
+                smooth=self._mlt_switch_width > 0.0,
             )
 
         if self._grav_sep:

@@ -348,6 +348,7 @@ def _build_state(eos, *, kappah_floor: float, convective_threshold=_D, rheology=
         convection=True,
         eddy_diffusivity_thermal=1.0,
         kappah_floor=kappah_floor,
+        mlt_switch_width=0.0,  # these tests pin the hard switch
         **(
             {}
             if convective_threshold is None
@@ -516,6 +517,7 @@ def test_numpy_matches_jax_across_threshold(D, phi):
         phi_rheo=float(pb._phi_rheo),
         phi_width=float(pb._phi_width),
         eddy_diff_thermal=1.0,
+        mlt_switch_width=0.0,
         **({} if D is None else {'convective_threshold': D}),
     )
     assert state._convective_threshold == params.convective_threshold == (D or 0.0)

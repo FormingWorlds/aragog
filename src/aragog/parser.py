@@ -36,8 +36,10 @@ from aragog.config.boundary import (
 from aragog.config.energy import (
     CONVECTIVE_THRESHOLD_DEFAULT,
     EOS_FLOOR_MARGIN_DEFAULT,
+    MLT_SWITCH_WIDTH_DEFAULT,
     check_convective_threshold,
     check_eos_floor_margin,
+    check_mlt_switch_width,
 )
 from aragog.config.mesh import UNIFORM_CELL, check_cell_thickness
 from aragog.config.phases import (
@@ -301,6 +303,9 @@ class _EnergyParameters:
     # Minimum drive gradient on unstable nodes and floor band [J/kg/K/m]; 0.0 gives
     # the dS/dr < 0 switch. See EnergyConfig.convective_threshold.
     convective_threshold: float = CONVECTIVE_THRESHOLD_DEFAULT
+    # Width of the mixing-length switch at dS/dr = 0 [J/kg/K/m]; 0 gives the hard switch.
+    # See EnergyConfig.mlt_switch_width.
+    mlt_switch_width: float = MLT_SWITCH_WIDTH_DEFAULT
 
     # SPIDER bottom-up gate (energy.c:523): Jgrav crosses a face only where the cell below is mush;
     # off, Jgrav drains the CMB cell at first crystallisation (regression tests only).
@@ -349,6 +354,7 @@ class _EnergyParameters:
 
     def __post_init__(self):
         check_convective_threshold(self.convective_threshold)
+        check_mlt_switch_width(self.mlt_switch_width, self.convective_threshold)
         if self.phase_boundary_cap not in (None, 'fixed', 'rate'):
             raise ValueError(
                 f'phase_boundary_cap must be fixed or rate, got {self.phase_boundary_cap!r}'

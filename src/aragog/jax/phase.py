@@ -20,7 +20,12 @@ import jax.numpy as jnp
 import numpy as np
 from scipy.interpolate import PchipInterpolator
 
-from aragog.config.energy import CONVECTIVE_THRESHOLD_DEFAULT, check_convective_threshold
+from aragog.config.energy import (
+    CONVECTIVE_THRESHOLD_DEFAULT,
+    MLT_SWITCH_WIDTH_DEFAULT,
+    check_convective_threshold,
+    check_mlt_switch_width,
+)
 from aragog.config.phases import (
     R_GAS,
     SEPARATION_BUOYANCY_DEFAULT,
@@ -141,6 +146,8 @@ class PhaseParams(eqx.Module):
     kappah_floor: float
     # Minimum drive gradient on unstable nodes and floor band [J/kg/K/m].
     convective_threshold: float
+    # Width of the mixing-length switch at dS/dr = 0 [J/kg/K/m]; static: it picks the law.
+    mlt_switch_width: float = eqx.field(static=True)
 
     # SPIDER-analogue bottom-up gate for Jgrav. Stored as float for JAX
     # tracing (1.0 = smoothing on, 0.0 = raw un-smoothed flux). Keep ON
@@ -185,6 +192,7 @@ class PhaseParams(eqx.Module):
         convective_threshold: float = CONVECTIVE_THRESHOLD_DEFAULT,
         separation_buoyancy: str = SEPARATION_BUOYANCY_DEFAULT,
         rheology: SolidRheologyParams | None = None,
+        mlt_switch_width: float = MLT_SWITCH_WIDTH_DEFAULT,
     ):
         self.phi_rheo = phi_rheo
         self.phi_width = phi_width
@@ -203,6 +211,8 @@ class PhaseParams(eqx.Module):
         self.kappah_floor = kappah_floor
         check_convective_threshold(convective_threshold)
         self.convective_threshold = float(convective_threshold)
+        check_mlt_switch_width(mlt_switch_width, self.convective_threshold)
+        self.mlt_switch_width = float(mlt_switch_width)
         self.bottom_up_grav_sep = float(bottom_up_grav_sep)
         if phase_smoothing not in ('cubic_hermite', 'tanh'):
             raise ValueError(
@@ -288,6 +298,7 @@ class PhaseParams(eqx.Module):
             ),
             'separation_viscosity': str(parameters.phase_mixed.separation_viscosity),
             'convective_threshold': float(parameters.energy.convective_threshold),
+            'mlt_switch_width': float(parameters.energy.mlt_switch_width),
             'separation_buoyancy': str(
                 getattr(
                     parameters.phase_mixed, 'separation_buoyancy', SEPARATION_BUOYANCY_DEFAULT
@@ -939,19 +950,24 @@ def compute_mlt(
     Cp = phase_basic.heat_capacity
     nu = phase_basic.kinematic_viscosity
 
-    # |dS/dr| as 0.5*(|x| + sqrt(x^2 + eps^2)): equal to |x| for |x| >> eps, with a
-    # finite gradient at x = 0, where the backward pass of jnp.abs can give NaN.
-    eps_abs = 1.0e-30
-    abs_dSdr_safe = 0.5 * (jnp.abs(dSdr) + jnp.sqrt(dSdr * dSdr + eps_abs * eps_abs))
-    # An unstable node is driven by at least the gradient D (convective_threshold).
-    drive = jnp.maximum(abs_dSdr_safe, params.convective_threshold)
+    w = params.mlt_switch_width
+    if w > 0.0:  # softplus drive and logistic floor weight: smooth at dS/dr = 0
+        drive = w * jnp.logaddexp(0.0, -dSdr / w)
+        conv_mask = jnp.ones_like(dSdr)
+        floor_mask = jnp.exp(-jnp.logaddexp(0.0, dSdr / w))  # logistic, exact in both tails
+    else:
+        # |dS/dr| as 0.5*(|x| + sqrt(x^2 + eps^2)): equal to |x| for |x| >> eps, with a
+        # finite gradient at x = 0, where the backward pass of jnp.abs can give NaN.
+        eps_abs = 1.0e-30
+        abs_dSdr_safe = 0.5 * (jnp.abs(dSdr) + jnp.sqrt(dSdr * dSdr + eps_abs * eps_abs))
+        # An unstable node is driven by at least the gradient D (convective_threshold).
+        drive = jnp.maximum(abs_dSdr_safe, params.convective_threshold)
+        # Hard masks matching the numpy reference: the mixing-length drive acts where
+        # dS/dr < 0, the floor where dS/dr < D (convective_threshold).
+        conv_mask = jnp.where(dSdr < 0.0, 1.0, 0.0)
+        floor_mask = jnp.where(dSdr < params.convective_threshold, 1.0, 0.0)
     effective_superadiabatic = alpha * T * drive / jnp.maximum(Cp, 1.0)
     velocity_prefactor = jnp.abs(mesh.gravity) * effective_superadiabatic
-
-    # Hard masks matching the numpy reference: the mixing-length drive acts where
-    # dS/dr < 0, the floor where dS/dr < D (convective_threshold).
-    conv_mask = jnp.where(dSdr < 0.0, 1.0, 0.0)
-    floor_mask = jnp.where(dSdr < params.convective_threshold, 1.0, 0.0)
     if not surface_floor:  # a surface held at its temperature (outer BC 5) gets no floor
         floor_mask = floor_mask.at[-1].set(0.0)
 

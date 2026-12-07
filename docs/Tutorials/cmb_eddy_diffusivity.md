@@ -2,7 +2,7 @@
 
 What eddy diffusivity does Aragog give the core-mantle boundary (CMB) node, and how does the convective heat flux out of the core follow from it? This tutorial evaluates the rule on 3 kinds of CMB state and then moves the entropy gradient of the node above the CMB through 0.
 
-The CMB node takes the mixing-length eddy diffusivity of node 1 (the node above it) or its own floor, whichever is larger. The blocks below use the JAX function `compute_mlt` with material properties given by hand, so they need no tables of the equation of state (EOS). They need the JAX extra (`pip install -e '.[jax]'`). Run them in one Python session from the root of the repository.
+The CMB node takes the mixing-length eddy diffusivity of node 1 (the node above it) or its own floor, whichever is larger. The blocks use the hard switch of the mixing-length law (`mlt_switch_width=0.0`), so that a stable gradient gives exactly 0; [The switch of the mixing-length law](mlt_switch.md) shows the default smooth switch. The blocks below use the JAX function `compute_mlt` with material properties given by hand, so they need no tables of the equation of state (EOS). They need the JAX extra (`pip install -e '.[jax]'`). Run them in one Python session from the root of the repository.
 
 [Eddy diffusivity at the CMB node](../Explanations/heat_transport.md#eddy-diffusivity-at-the-cmb-node) explains the rule, and [its validation](../Validation/cmb_eddy_flux.md) shows the checks.
 
@@ -57,7 +57,9 @@ def phase(phi0, phi1):
     )
 
 
-params = PhaseParams(kappah_floor=10.0, phi_rheo=0.4, phi_width=0.15, eddy_diff_thermal=1.0)
+params = PhaseParams(
+    kappah_floor=10.0, phi_rheo=0.4, phi_width=0.15, eddy_diff_thermal=1.0, mlt_switch_width=0.0
+)
 states = {
     'stable CMB, node 1 on its floor': (1.0e-4, -1.0e-31),
     'unstable CMB, node 1 on its floor': (-1.0e-4, -1.0e-31),

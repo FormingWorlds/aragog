@@ -70,7 +70,10 @@ def _phase(n_basic: int, melt_fraction) -> PhaseProperties:
     )
 
 
-_PARAMS = dict(kappah_floor=10.0, phi_rheo=0.4, phi_width=0.15, eddy_diff_thermal=1.0)
+# the hard switch (mlt_switch_width = 0), whose floor mask these tests pin
+_PARAMS = dict(
+    kappah_floor=10.0, phi_rheo=0.4, phi_width=0.15, eddy_diff_thermal=1.0, mlt_switch_width=0.0
+)
 
 
 def test_kappah_floor_off_in_stable_mushy_cell():

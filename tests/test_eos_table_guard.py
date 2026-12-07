@@ -165,9 +165,12 @@ def test_a_start_at_a_table_edge_passes_a_short_call(eos, method, edge):
 @pytest.mark.parametrize('edge', ['S_min', 'S_max'])
 @pytest.mark.parametrize('method', CVODE_BDF)
 def test_a_start_at_a_table_edge_fails_a_long_call(eos, method, edge):
-    """The same state fails once its distance from the edge passes 1e-3 J/kg/K, before 1e5 yr."""
+    """The same state fails once its distance from the edge passes 1e-3 J/kg/K, before 1e5 yr.
+    With the hard switch: under the smooth switch the layer mixes and stays at the edge."""
     S0 = float(getattr(eos, edge))
-    sol = _drained(eos, S0, flux=0.0, margin=0.0, method=method, end_time=1.0e5)[0]._solution
+    sol = _drained(
+        eos, S0, flux=0.0, margin=0.0, method=method, end_time=1.0e5, mlt_switch_width=0.0
+    )[0]._solution
     assert sol.status == -1 and 'EOS table guard' in sol.message
 
 

@@ -105,6 +105,7 @@ def _jax_twin(state, mesh, dSdr, kappah_floor, D, edt=1.0):
             phi_width=_PHI_WIDTH,
             eddy_diff_thermal=edt,
             convective_threshold=D,
+            mlt_switch_width=0.0,  # the hard switch, as in _build_state
         )
         return np.asarray(compute_mlt(jnp.asarray(dSdr), props, jmesh, params)[0])
 
@@ -378,6 +379,74 @@ def test_invariant_uses_the_threshold():
     _check(-_RHO_T * 3.0 * D, D, 3.0, 0.0, D)  # at D the mask of node 0 sets its floor to 0
     with pytest.raises(CMBEddyFluxError, match=r'\(i\)'):
         _check(-_RHO_T * 5.0 * D, D, 3.0, 0.0, D)
+
+
+_W = 1.0e-8  # switch width of the smooth law [J/kg/K/m]
+_U_MAX = 1.2785  # g/w of the largest floor flux g f(g) on a stable CMB
+
+
+def _smooth_floor(g, floor=10.0):
+    """Floor of node 0 under the logistic weight of the smooth switch."""
+    return floor / (1.0 + np.exp(g / _W))
+
+
+@pytest.mark.parametrize('u', [-_U_MAX, -1.0, 0.0, 0.5, 1.0, _U_MAX, 5.0])
+@pytest.mark.parametrize('kh_mlt_1', [0.0, 2.0, 50.0])
+def test_smooth_invariant_passes_the_rule_on_both_signs(u, kh_mlt_1):
+    """With w > 0 the rule passes on both sides of g = 0, also where the logistic floor of node 0
+    carries its largest flux down a stable CMB (g = 1.28 w)."""
+    g = u * _W
+    floor_0 = _smooth_floor(g)
+    j = -_RHO_T * max(kh_mlt_1, floor_0) * g
+    check_cmb_convective_flux(
+        jconv_0=j,
+        rho_t_0=_RHO_T,
+        dsdr_0=g,
+        kh_mlt_1=kh_mlt_1,
+        kh_floor_0=floor_0,
+        threshold=0.0,
+        smooth=True,
+    )
+
+
+def test_smooth_floor_flux_peaks_at_the_stated_bound():
+    """The floor flux on a stable CMB peaks at g = 1.28 w with rho T floor 0.2785 w, 0.61 W/m2
+    at 5500 kg/m3, 4000 K and floor 10 m2/s."""
+    g = np.linspace(1e-3, 20.0, 200001) * _W
+    flux = 5500.0 * 4000.0 * _smooth_floor(g) * g
+    assert g[flux.argmax()] / _W == pytest.approx(_U_MAX, abs=1e-3)
+    assert flux.max() == pytest.approx(
+        5500.0 * 4000.0 * 10.0 * 0.2785 * _W, rel=2e-4
+    )  # 0.2785 to 4 digits
+    assert flux.max() == pytest.approx(0.61, abs=0.005)
+
+
+@pytest.mark.parametrize('u', [-_U_MAX, _U_MAX])
+def test_smooth_invariant_refuses_each_bound(u):
+    """With w > 0, part (i) refuses a flux above max(kh_mlt[1], floor[0]) and part (ii) one
+    below floor[0], on both signs of g."""
+    g = u * _W
+    floor_0 = _smooth_floor(g)
+    kw = {'rho_t_0': _RHO_T, 'dsdr_0': g, 'kh_mlt_1': 1.0, 'kh_floor_0': floor_0}
+    with pytest.raises(CMBEddyFluxError, match=r'\(i\) failed, flux above max'):
+        check_cmb_convective_flux(
+            jconv_0=-_RHO_T * 1.01 * floor_0 * g, threshold=0.0, smooth=True, **kw
+        )
+    with pytest.raises(CMBEddyFluxError, match=r'\(ii\)'):
+        check_cmb_convective_flux(
+            jconv_0=-_RHO_T * 0.99 * floor_0 * g, threshold=0.0, smooth=True, **kw
+        )
+
+
+def test_hard_invariant_still_refuses_the_floor_flux_on_a_stable_cmb():
+    """With w = 0 the old part (i) refuses the floor of node 0 on a stable CMB, the flux that the
+    smooth check accepts at g = 1.28 w."""
+    g = _U_MAX * _W
+    floor_0 = _smooth_floor(g)
+    kw = {'jconv_0': -_RHO_T * floor_0 * g, 'rho_t_0': _RHO_T, 'dsdr_0': g, 'kh_mlt_1': 0.0}
+    check_cmb_convective_flux(kh_floor_0=floor_0, threshold=0.0, smooth=True, **kw)
+    with pytest.raises(CMBEddyFluxError, match=r'\(i\) failed, flux above kh_mlt\[1\]'):
+        check_cmb_convective_flux(kh_floor_0=floor_0, threshold=0.0, **kw)
 
 
 @needs_eos

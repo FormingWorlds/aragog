@@ -1077,7 +1077,14 @@ def test_cvode_warns_once_per_solver_when_the_threshold_is_positive(
 ):
     """The D the RHS uses logs one stall warning over two CVODE calls when positive, apart from the
     rtol warning; D = 0 and a zero-span call log none."""
-    s = _solver(shared_eos, 'fixed', end_time=end_time, tol=tol, convective_threshold=D)
+    s = _solver(
+        shared_eos,
+        'fixed',
+        end_time=end_time,
+        tol=tol,
+        convective_threshold=D,
+        mlt_switch_width=0.0,
+    )
     assert s.state._convective_threshold == D
     s.parameters.energy = dataclasses.replace(s.parameters.energy, convective_threshold=0.0)
     with caplog.at_level('WARNING'):
