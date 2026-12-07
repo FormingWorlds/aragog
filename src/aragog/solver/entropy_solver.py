@@ -5687,6 +5687,8 @@ class EntropySolver:
         RuntimeError
             When the refused attempt changed the start state, so no repeat can run.
         """
+        if _start is _CALL_START:  # one step count per call, over its repeats and reruns
+            self._call_steps = 0
         start = getattr(self, '_solution', None) if _start is _CALL_START else _start
         s0 = np.copy(getattr(self, '_S0', None))
         counts = dict(self._cmb_ledger_counts)
@@ -6316,7 +6318,6 @@ class EntropySolver:
                 end_time,
                 t_ref,
             )
-            self._call_steps = 0
             if rate_mode:
                 if spans and rtol > _RATE_CAP_RTOL_LIMIT:
                     self._warn_once(
