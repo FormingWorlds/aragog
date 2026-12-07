@@ -135,3 +135,22 @@ def test_a_call_after_a_stopped_call_equals_a_fresh_call():
     assert solver._call_steps == fresh._call_steps
     np.testing.assert_array_equal(solver._solution.t, fresh._solution.t)
     np.testing.assert_array_equal(solver._solution.y, fresh._solution.y)
+
+
+@needs_eos
+def test_bound_counts_the_repeats_inside_one_solve(monkeypatch):
+    """A solve that runs its call twice (a CMB ledger repeat or a floor rerun) sums the steps of
+    both runs against one bound: a bound of 700 that 1 run (460 steps) stays below stops the
+    second run."""
+    solver = _solver(0.9, end_time=20.0, solver_method='cvode')
+    run = solver._solve_call
+
+    def twice(floor_discard, start):
+        run(floor_discard, start)
+        assert solver._call_steps < 700
+        run(floor_discard, start)
+
+    monkeypatch.setattr(solver, '_solve_call', twice)
+    solver.parameters.solver.max_steps_per_call = 700
+    with pytest.raises(RuntimeError, match=r'after 700 CVODE steps'):
+        solver.solve()
