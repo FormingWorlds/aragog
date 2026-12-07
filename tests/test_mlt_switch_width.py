@@ -236,9 +236,11 @@ def test_form_a_curvature_is_bounded_and_the_law_converges_outside_the_band(vali
 @pytest.mark.slow
 @pytest.mark.reference_pinned
 @needs_eos
-def test_numpy_and_jax_rhs_agree_inside_the_band():
+@pytest.mark.parametrize('no_floor', [False, True], ids=['floor', 'no-floor'])
+def test_numpy_and_jax_rhs_agree_inside_the_band(no_floor):
     """On a state whose interior gradients lie in [-3 w, 3 w] the numpy and JAX RHS agree to
-    5e-10, and the width changes the numpy RHS there (the check is not vacuous)."""
+    5e-10, and the width changes the numpy RHS there (the check is not vacuous). The floor of
+    the harness exceeds the mixing-length diffusivity there; without it the drive sets kappa_h."""
     from aragog.jax.solver import dSdt_core_module
     from tests.test_jax_dsdt_core_module import (
         _build_jax_pieces,
@@ -247,6 +249,8 @@ def test_numpy_and_jax_rhs_agree_inside_the_band():
     )
 
     solver = _build_numpy_solver(entropy_eos_copy(identity_alpha=True))
+    if no_floor:
+        solver.parameters.energy.kappah_floor = solver.state._kappah_floor = 0.0
     args = _build_jax_pieces(solver)
     n = solver._n_stag
     assert solver.state._mlt_switch_width == args[1].mlt_switch_width == W
@@ -263,6 +267,21 @@ def test_numpy_and_jax_rhs_agree_inside_the_band():
     solver.state._mlt_switch_width = 0.0
     f_hard = np.asarray(solver.dSdt(0.0, y)).ravel()
     assert np.max(np.abs(f_hard[:n] - f_np[:n]) / np.abs(f_np[:n])) > 1e-3
+
+
+@pytest.mark.parametrize('w', [0.0, 3.0e-8])
+def test_the_configured_width_reaches_the_numpy_state(w):
+    """A width other than the default reaches the numpy state of the solver."""
+    from aragog.solver.entropy_solver import EntropySolver
+    from tests.test_entropy_solver_const_properties_smoke import (
+        _build_const_properties_parameters,
+    )
+
+    p = _build_const_properties_parameters(n_nodes=20)
+    p.energy.mlt_switch_width = w
+    s = EntropySolver(p, entropy_eos=None)
+    s.initialize()
+    assert s.state._mlt_switch_width == w
 
 
 def test_jax_factory_with_another_width_is_refused():

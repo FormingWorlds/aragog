@@ -154,3 +154,24 @@ def test_bound_counts_the_repeats_inside_one_solve(monkeypatch):
     solver.parameters.solver.max_steps_per_call = 700
     with pytest.raises(RuntimeError, match=r'after 700 CVODE steps'):
         solver.solve()
+
+
+@needs_eos
+def test_bound_counts_a_rerun_through_solve(monkeypatch):
+    """An EOS floor rerun calls solve() again with ``_start``; its steps add to the count of the
+    same call, so a bound of 700 that 1 run (460 steps) stays below stops the rerun."""
+    solver = _solver(0.9, end_time=20.0, solver_method='cvode')
+    run, calls = solver._solve_call, []
+
+    def rerun(floor_discard, start):
+        if calls:
+            return run(floor_discard, start)
+        calls.append(start)
+        run(floor_discard, start)
+        assert solver._call_steps < 700
+        return solver.solve(_start=start)
+
+    monkeypatch.setattr(solver, '_solve_call', rerun)
+    solver.parameters.solver.max_steps_per_call = 700
+    with pytest.raises(RuntimeError, match=r'after 700 CVODE steps'):
+        solver.solve()
