@@ -429,7 +429,7 @@ $$
 $$
 
 - $f_\text{floor}(\phi) = f_\text{zero}(\phi)$ when `rheology.enabled` is `True`, and $f_\text{floor}(\phi) = f(\phi)$ when it is `False`.
-- $I_\text{conv} = 1$ in cells with $\partial S / \partial r < D_\text{thr}$, and $0$ in the other cells. $D_\text{thr}$ is the convective threshold, `energy.convective_threshold`, default $0.0\text{ J kg}^{-1}\text{ K}^{-1}\text{ m}^{-1}$. At this default, the first group of cells is convectively unstable and the second is stably stratified.
+- $I_\text{conv} = 1$ in cells with $\partial S / \partial r < D_\text{thr}$, and $0$ in the other cells. $D_\text{thr}$ is the convective threshold, `energy.convective_threshold`, default $0.0\text{ J kg}^{-1}\text{ K}^{-1}\text{ m}^{-1}$. At this default, the first group of cells is convectively unstable and the second is stably stratified. This holds for `energy.mlt_switch_width` $w = 0$; the default $w > 0$ replaces $I_\text{conv}$ by the logistic weight $1/(1 + e^{(\partial S/\partial r)/w})$ ([Mixing-length theory](mixing_length.md#the-switch-at-zero-entropy-gradient)).
 
 **Parameters.**
 

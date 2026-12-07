@@ -515,6 +515,71 @@ Which rule causes the gap in this run is not measured; near $96\text{ Myr}$ in t
     - Config: `tools/verification/data/v5b_aragog_calliope.toml`; its header records the PROTEUS commit of the case and the Aragog commit of the second run
     - Command: `python tools/verification/run_v5b_proteus.py --output-dir RUN` with this Aragog, `--reference --output-dir REF` for the reference, `--s0-eps=1e-12 --output-dir RUN_P` and `--s0-eps=-1e-12 --output-dir RUN_M` for the floor; the same runs `MAIN`, `MAIN_P` and `MAIN_M` with the Aragog commit of the config header; then `python tools/verification/compare_v5_runs.py --case v5b RUN MAIN --reference REF --floor RUN_P RUN_M MAIN_P MAIN_M`
 
+
+## The switch at zero entropy gradient
+
+The mixing-length law turns convection on where the entropy gradient $\partial S/\partial r$ becomes negative.
+By default it does so over a small width $w$ = `energy.mlt_switch_width` ($10^{-8}$ J kg$^{-1}$ K$^{-1}$ m$^{-1}$), with the softplus drive and the logistic floor weight of [Mixing-length theory](../Explanations/mixing_length.md#the-switch-at-zero-entropy-gradient).
+The cases below check that formula, its limit far from the switch, the hard switch at $w = 0$, and the agreement of the NumPy and JAX code inside the switch.
+In this section $x = -\partial S/\partial r$, and $a$ is the factor of the inviscid branch, $\kappa_h = a\,x^{1/2}$ with the hard switch.
+
+### The smooth law against its closed form, slope and limit
+
+**Why this check exists.** A wrong sign, a wrong factor or a lost term in the softplus drive or the logistic weight changes the eddy diffusivity near every adiabatic face, and with it the heat flux of a convecting melt.
+
+**What it tests.** The JAX `compute_mlt` computes $\kappa_h$ and $\kappa_c$ (the thermal and chemical eddy diffusivities) on 2001 gradients with $x$ from $-100w$ to $100w$ and on 800 gradients with $|x|$ from $10^{-3}w$ to $10^6 w$, on the inviscid and the viscous branch, with the floor off and on. A second test follows the inviscid branch from $x = -40w$ to $40w$ in 8001 points.
+
+**How we know the right answer.** The closed form of the law, written out in the test with an independent logistic function (`scipy.special.expit`), gives every value. Its second derivative on the inviscid branch has the largest magnitude $0.0745\,a\,w^{-3/2}$, at $x = -1.34w$, and at $x = 0$ the law gives $a (w \ln 2)^{1/2}$.
+
+**Why it matters.** Far from the switch the smooth law must give the hard law, so a run changes only where gradients are within a few $w$ of 0.
+
+![Eddy diffusivity and its slope against x/w for the hard switch and the softplus drive](../assets/validation/mlt_switch_width_law.svg#only-light){ width="90%" }
+![Eddy diffusivity and its slope against x/w for the hard switch and the softplus drive](../assets/validation/mlt_switch_width_law_dark.svg#only-dark){ width="90%" }
+
+**How to read the plot.** The x axis of both panels is $x/w$. The left panel shows $\kappa_h/(a w^{1/2})$, the right panel its slope $\mathrm{d}\kappa_h/\mathrm{d}x$ in units of $a w^{-1/2}$. The dashed lines are the hard switch: $\kappa_h$ starts at $x = 0$ with an infinite slope. The solid lines are the smooth law: the slope stays below 0.32. A pass is a solid line that meets the dashed line a few $w$ from 0.
+
+??? info "Test details"
+    - Reference: the closed form of the softplus drive and the logistic weight
+    - Tolerance: relative $10^{-12}$ against the closed form; $|\kappa_h''| \le 1.05 \times 0.0745\,a\,w^{-3/2}$; $\kappa_h(0) = a (w \ln 2)^{1/2}$ to $10^{-12}$; relative change from the hard switch $6.71 \times 10^{-4}$ (to 1 %) at $x = 5w$ and below $10^{-10}$ at $20w$ and $40w$
+    - Test id: `tests/test_mlt_switch_width.py::test_form_a_matches_its_closed_form`, `tests/test_mlt_switch_width.py::test_form_a_curvature_is_bounded_and_the_law_converges_outside_the_band`
+    - Command: `pytest tests/test_mlt_switch_width.py -m reference_pinned`
+
+### Zero width gives the hard switch
+
+**Why this check exists.** With $w = 0$ a run must give the results of the hard switch, so that a SPIDER comparison and an older result can be repeated.
+
+**What it tests.** At $w = 0$ the JAX `compute_mlt` runs on 14 gradients from $-1$ to $10^{-4}$, with $D = 0$ and $D = 10^{-6}$, in 3 regimes. The NumPy right-hand side of a 15-node solver runs on 9 entropy profiles. The test compares 57 arrays: $\kappa_h$, $\kappa_c$, the Reynolds number, the viscous velocity, $\mathrm{d}S/\mathrm{d}t$ and $\partial S/\partial r$.
+
+**How we know the right answer.** The stored arrays come from the hard-switch code, made with the builder script in `tests/reference/`.
+
+**Why it matters.** The hard switch stays available for comparisons with SPIDER and for runs that set `convective_threshold`.
+
+This case has no plot: it checks that 57 arrays are equal to stored arrays, which has no curve to draw.
+
+??? info "Test details"
+    - Reference: `tests/reference/mlt_switch_width_w0.npz` (builder `tests/reference/build_mlt_switch_width_w0.py`)
+    - Tolerance: relative $10^{-12}$
+    - Test id: `tests/test_mlt_switch_width.py::test_zero_width_is_the_hard_switch_of_the_stored_reference`
+    - Command: `pytest tests/test_mlt_switch_width.py -k zero_width`
+
+### The NumPy and JAX right-hand sides inside the switch
+
+**Why this check exists.** Aragog has 2 codes of the right-hand side, NumPy and JAX, and `use_jax_jacobian` selects the one a CVODE run uses. A width or a formula that differs between them gives 2 different laws.
+
+**What it tests.** A `core_module` solver state whose interior gradients all lie within $\pm 3.5w$, on both sides of 0. Both right-hand sides run on it at the default $w$.
+
+**How we know the right answer.** The 2 implementations are independent codes of the same law. On the same state with the hard switch they differ by $1.3 \times 10^{-10}$ relative, because each rate is a small difference of large face fluxes.
+
+**Why it matters.** A run must give the same result on either path, also where many gradients sit near 0, as in a convecting melt.
+
+This case has no plot: the 2 right-hand sides agree to round-off, so their curves cannot be told apart.
+
+??? info "Test details"
+    - Reference: the NumPy right-hand side
+    - Tolerance: relative $5 \times 10^{-10}$; the width must change the NumPy rates by more than $10^{-3}$ relative on this state
+    - Test id: `tests/test_mlt_switch_width.py::test_numpy_and_jax_rhs_agree_inside_the_band`
+    - Command: `pytest tests/test_mlt_switch_width.py -k band`
+
 [^cite-ruedas2017]: T. Ruedas, *[Radioactive heat production of six geologically important nuclides](https://doi.org/10.1002/2017GC006997)*, Geochemistry, Geophysics, Geosystems, 18, 3530–3541, 2017. [SciX](https://scixplorer.org/abs/2017GGG....18.3530R/abstract).
 [^cite-jacobsen2008]: B. Jacobsen, Q.-Z. Yin, F. Moynier, Y. Amelin, A. N. Krot, K. Nagashima, I. D. Hutcheon, H. Palme, *[26Al-26Mg and 207Pb-206Pb systematics of Allende CAIs: Canonical solar initial 26Al/27Al ratio reinstated](https://doi.org/10.1016/j.epsl.2008.05.003)*, Earth and Planetary Science Letters, 272, 353-364, 2008. [SciX](https://scixplorer.org/abs/2008E%26PSL.272..353J/abstract).
 [^cite-tangdauphas2012]: H. Tang, N. Dauphas, *[Abundance, distribution, and origin of 60Fe in the solar protoplanetary disk](https://doi.org/10.1016/j.epsl.2012.10.011)*, Earth and Planetary Science Letters, 359-360, 248-263, 2012. [SciX](https://scixplorer.org/abs/2012E%26PSL.359..248T/abstract).

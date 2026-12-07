@@ -110,17 +110,19 @@ This case has no plot: each of the 300 states is a single comparison of 2 number
 
 **Why this check exists.** The NumPy `EntropyState.update` sets the eddy diffusivity and the convective flux $J$ of the CMB node from 2 recorded inputs, $\kappa_h^\mathrm{mlt}[1]$ and $\kappa_h^\mathrm{floor}[0]$. The check `check_cmb_convective_flux` tests $J$ against those inputs in every update, so an edit that sets $J$ or $\kappa_h[0]$ against the rule fails at once. The check takes the 2 inputs from the same mixing-length call that sets $\kappa_h[0]$, so it tests the value that this call gives the CMB node, not how the call computes the inputs: an edit that takes the floor of node 0 from the melt fraction of node 1 passes the check and the other tests of `tests/test_cmb_eddy_diffusivity.py`, and fails the test on random states above. The check runs on the NumPy path (the energy replay, the NumPy right-hand side and the update of the end state of each call), not inside the JAX right-hand side; the known-answer tests above check the JAX function `compute_mlt`.
 
-**What it tests.** The check raises `CMBEddyFluxError` when:
+**What it tests.** With the hard switch (`mlt_switch_width` $w = 0$) the check raises `CMBEddyFluxError` when:
 
 - (i) $\partial S/\partial r[0] \ge D$ and $|J| > \rho T \kappa_h^\mathrm{mlt}[1]\,|\partial S/\partial r[0]|$: a floor of node 1 crosses a stable CMB;
 - (ii) $\partial S/\partial r[0] < D$ and $|J| < \rho T \kappa_h^\mathrm{floor}[0]\,|\partial S/\partial r[0]|$: the CMB node lost its own floor;
 - (iii) $J\,\partial S/\partial r[0] > 0$: the flux runs against its gradient;
 - (iv) $J$ differs from $-\rho T \max(\kappa_h^\mathrm{mlt}[1], \kappa_h^\mathrm{floor}[0])\,\partial S/\partial r[0]$ by more than $10^{-12}$ relative: any other flux, for example one with the mixing-length part of node 1 dropped.
 
+With $w > 0$ the floor of node 0 keeps a logistic share over a stable CMB ([Heat transport](../Explanations/heat_transport.md#eddy-diffusivity-at-the-cmb-node)), so for every gradient part (i) bounds $|J|$ by $\rho T \max(\kappa_h^\mathrm{mlt}[1], \kappa_h^\mathrm{floor}[0])\,|\partial S/\partial r[0]|$ and part (ii) by $\rho T \kappa_h^\mathrm{floor}[0]\,|\partial S/\partial r[0]|$ from below; parts (iii) and (iv) are the same. The tests pass the rule on both signs of the gradient, also at $1.28 w$, where the floor flux of a stable CMB is largest, refuse a flux 1 % outside each bound there, and confirm that the check at $w = 0$ still refuses that floor flux.
+
 The check skips a state where $J$, $\rho T$, the gradient or one of the 2 inputs is not finite (NaN or infinite).
 The tests pass each kind of state through the check, give it a flux that breaks each part, and confirm that the update calls it with the values it used. 2 solver tests make the check fail inside a solve.
 
-**How we know the right answer.** The 4 parts follow from the rule: $\kappa_h[0]$ is at least the floor of node 0, equals $\kappa_h^\mathrm{mlt}[1]$ over a stable gradient, is never negative, and is the larger of the 2 inputs.
+**How we know the right answer.** The 4 parts follow from the rule: $\kappa_h[0]$ is at least the floor of node 0, equals $\kappa_h^\mathrm{mlt}[1]$ over a stable gradient at $w = 0$ (where the floor of node 0 is 0), is never negative, and is the larger of the 2 inputs.
 
 **Why it matters.** On the JAX path the check sees the end state of each call; on the NumPy path (scipy, or CVODE without the JAX factory) it also sees every state of the energy replay and of the right-hand side. A call that breaks the rule fails like a refused ledger call: in the NumPy CVODE right-hand side it ends the call, and in the energy replay the solver goes back to the solution held at the call start. The error names the part.
 
@@ -129,8 +131,8 @@ This case has no plot: each test is a single pass or refusal.
 ??? info "Test details"
     - Reference: the 4 parts of the rule above.
     - Tolerance: 1e-12 relative on parts (i), (ii) and (iv).
-    - Test id: `tests/test_cmb_eddy_diffusivity.py::test_invariant_passes_the_rule`, `tests/test_cmb_eddy_diffusivity.py::test_invariant_refuses_each_broken_part`, `tests/test_cmb_eddy_diffusivity.py::test_invariant_refuses_a_flux_between_the_bounds`, `tests/test_cmb_eddy_diffusivity.py::test_invariant_passes_round_off_of_the_rule`, `tests/test_cmb_eddy_diffusivity.py::test_invariant_uses_the_threshold`, `tests/test_cmb_eddy_diffusivity.py::test_invariant_skips_a_state_that_is_not_finite`, `tests/test_cmb_eddy_diffusivity.py::test_update_checks_the_invariant`, `tests/test_cmb_eddy_diffusivity.py::test_a_flux_fault_in_the_cvode_rhs_reaches_the_caller`, `tests/test_cmb_eddy_diffusivity.py::test_a_flux_fault_keeps_the_last_accepted_state`
-    - Command: `pytest tests/test_cmb_eddy_diffusivity.py -k "invariant or fault"`
+    - Test id: `tests/test_cmb_eddy_diffusivity.py::test_invariant_passes_the_rule`, `tests/test_cmb_eddy_diffusivity.py::test_invariant_refuses_each_broken_part`, `tests/test_cmb_eddy_diffusivity.py::test_invariant_refuses_a_flux_between_the_bounds`, `tests/test_cmb_eddy_diffusivity.py::test_invariant_passes_round_off_of_the_rule`, `tests/test_cmb_eddy_diffusivity.py::test_invariant_uses_the_threshold`, `tests/test_cmb_eddy_diffusivity.py::test_invariant_skips_a_state_that_is_not_finite`, `tests/test_cmb_eddy_diffusivity.py::test_update_checks_the_invariant`, `tests/test_cmb_eddy_diffusivity.py::test_a_flux_fault_in_the_cvode_rhs_reaches_the_caller`, `tests/test_cmb_eddy_diffusivity.py::test_a_flux_fault_keeps_the_last_accepted_state`, `tests/test_cmb_eddy_diffusivity.py::test_smooth_invariant_passes_the_rule_on_both_signs`, `tests/test_cmb_eddy_diffusivity.py::test_smooth_floor_flux_peaks_at_the_stated_bound`, `tests/test_cmb_eddy_diffusivity.py::test_smooth_invariant_refuses_each_bound`, `tests/test_cmb_eddy_diffusivity.py::test_hard_invariant_still_refuses_the_floor_flux_on_a_stable_cmb`
+    - Command: `pytest tests/test_cmb_eddy_diffusivity.py -k "invariant or fault or smooth"`
 
 ## A large planet runs through the state where the copy rule stops
 
