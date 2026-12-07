@@ -825,7 +825,7 @@ For 1 wt% S the states within 0.7 K of the onset and those between 4.6 and 5.8 K
 
 ### The released gravitational energy matches an independent integral
 
-**What it tests.** A uniform core of density 11000 kg m$^{-3}$ and expansivity $5 \times 10^{-6}$ K$^{-1}$ has gravity, pressure and adiabat in closed form. It holds 1 wt% H ($D = 0.7$, $\beta = 1$) and 1 wt% N ($D = 0$, $\beta = 0.5$). The code integrates its gravitational capacity $C_g$ over the CMB temperature from the onset with its own rule, 96 Gauss-Legendre nodes in $u = \sqrt{T_\text{onset} - T}$. The reference integrates the same law over the inner-core radius with mpmath at 40 digits, without the code's quadrature or its boundary sensitivity. The test compares the 2 energies at outer-core mass fractions of 0.99, 0.9, 0.7 and 0.5.
+**What it tests.** A uniform core of density 11000 kg m$^{-3}$ and expansivity $5 \times 10^{-6}$ K$^{-1}$ has gravity, pressure and adiabat in closed form. It holds 1 wt% H ($D = 0.7$, $\beta = 1$) and 1 wt% N ($D = 0$, $\beta = 0.5$). The code integrates its gravitational capacity $C_g$ over the CMB temperature from the onset with its own rule, 96 Gauss-Legendre nodes in $u = \sqrt{T_\text{onset} - T}$. The reference integrates the same law over the inner-core radius with adaptive QUADPACK quadrature (`scipy.integrate.quad`, relative accuracy $10^{-13}$), without the code's quadrature or its boundary sensitivity. The test compares the 2 energies at outer-core mass fractions of 0.99, 0.9, 0.7 and 0.5.
 
 **How we know the right answer.** The law is that of Nimmo (2015a) Eq. 63, p. 40, with $\alpha_c c$ replaced by $\sum_i \beta_i (1 - D_i)\, c_i$. Integrated over the radius it needs no temperature at all, so a fault in the code's temperature rule or in the composition it uses changes only one side.
 
@@ -833,13 +833,13 @@ For 1 wt% S the states within 0.7 K of the onset and those between 4.6 and 5.8 K
 
 H and N do not change the melting point, so the liquidus of this core is that of pure iron and has a smooth slope. With O, the Fe-O tables put steps into the slope of the liquidus at their nodes (see the known limit below), and the comparison would measure the integration rule across those steps, not the law.
 
-![Gravitational capacity against the CMB temperature with the enriched and the bulk outer core, and the relative difference of the code and mpmath energies](../assets/validation/core_alloy_enrichment_qg.svg#only-light){ width="80%" }
-![Gravitational capacity against the CMB temperature with the enriched and the bulk outer core, and the relative difference of the code and mpmath energies](../assets/validation/core_alloy_enrichment_qg_dark.svg#only-dark){ width="80%" }
+![Gravitational capacity against the CMB temperature with the enriched and the bulk outer core, and the relative difference of the code and reference energies](../assets/validation/core_alloy_enrichment_qg.svg#only-light){ width="80%" }
+![Gravitational capacity against the CMB temperature with the enriched and the bulk outer core, and the relative difference of the code and reference energies](../assets/validation/core_alloy_enrichment_qg_dark.svg#only-dark){ width="80%" }
 
-**How to read the plot.** The x axis is the CMB temperature in K; the onset is at the right end. The upper panel shows $C_g$ in J/K for the enriched outer core (solid) and, for context, for the bulk composition (dashed). The lower panel shows the relative difference of the code and the mpmath energy at the 4 tested rows, against the tolerance. Differences below $10^{-12}$ are drawn at that floor; the largest is $1.3 \times 10^{-14}$.
+**How to read the plot.** The x axis is the CMB temperature in K; the onset is at the right end. The upper panel shows $C_g$ in J/K for the enriched outer core (solid) and, for context, for the bulk composition (dashed). The lower panel shows the relative difference of the code and the reference energy at the 4 tested rows, against the tolerance. Differences below $10^{-12}$ are drawn at that floor; the largest is $1.3 \times 10^{-14}$.
 
 ??? info "Test details"
-    - Reference: mpmath integral of Nimmo (2015a) Eq. 63, p. 40, over the inner-core radius, 40 digits.
+    - Reference: adaptive integral (`scipy.integrate.quad`) of Nimmo (2015a) Eq. 63, p. 40, over the inner-core radius, relative accuracy $10^{-13}$.
     - Tolerance: $10^{-8}$ relative.
     - Test id: `tests/test_core_alloy_enrichment.py::test_the_released_gravitational_energy_matches_an_independent_quadrature`
     - Command: `pytest tests/test_core_alloy_enrichment.py` (add `--validation-plots` to write the plot pairs)

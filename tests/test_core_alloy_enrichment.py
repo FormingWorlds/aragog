@@ -500,29 +500,31 @@ class _UniformCore:
 def _released_reference(core, elements, radius):
     """Gravitational energy [J] released from onset to a boundary at ``radius``: the integral over
     the boundary radius of ``[int_oc rho psi dV - M_oc psi(r)] 4 pi r^2 rho / M_oc sum_i beta_i
-    (1 - D_i) c_i(M_ic)`` in mpmath at 40 digits, from the closed forms of the uniform core."""
-    import mpmath as mp
+    (1 - D_i) c_i(M_ic)`` by adaptive QUADPACK quadrature (``scipy.integrate.quad``, relative
+    accuracy 1e-13), from the closed forms of the uniform core."""
+    from scipy.integrate import quad
 
-    mp.mp.dps = 40
-    rho, rc, k = mp.mpf(core.rho), mp.mpf(core.r_cmb), mp.mpf(float(core.k))
-    m_c = 4 * mp.pi * rho * rc**3 / 3
+    rho, rc, k = float(core.rho), float(core.r_cmb), float(core.k)
+    m_c = 4 * math.pi * rho * rc**3 / 3
 
     def integrand(r):
-        m_oc = m_c - 4 * mp.pi * rho * r**3 / 3
-        shell = 4 * mp.pi * rho * k * ((rc**5 - r**5) / 5 - rc**2 * (rc**3 - r**3) / 3)
+        m_oc = m_c - 4 * math.pi * rho * r**3 / 3
+        shell = 4 * math.pi * rho * k * ((rc**5 - r**5) / 5 - rc**2 * (rc**3 - r**3) / 3)
         moment = shell - m_oc * k * (r**2 - rc**2)
         x = m_oc / m_c
         rejected = sum(b * (1 - d) * c0 * x ** (d - 1) for c0, d, b in elements)
-        return moment * 4 * mp.pi * r**2 * rho / m_oc * rejected
+        return moment * 4 * math.pi * r**2 * rho / m_oc * rejected
 
-    return float(mp.quad(integrand, [0, mp.mpf(radius)]))
+    value, error = quad(integrand, 0.0, float(radius), epsabs=0.0, epsrel=1e-13, limit=200)
+    assert error <= 1e-12 * abs(value)
+    return value
 
 
 @pytest.mark.physics_invariant
 @pytest.mark.reference_pinned
 def test_the_released_gravitational_energy_matches_an_independent_quadrature(validation_plot):
     """V-C3: on a uniform core, the code's capacity integrated over the CMB temperature from the
-    onset (Gauss-Legendre in u = sqrt(T_onset - T), 96 nodes) equals an mpmath integral of the
+    onset (Gauss-Legendre in u = sqrt(T_onset - T), 96 nodes) equals an adaptive integral of the
     same law over the boundary radius, to 1e-8 relative, for H (D 0.7) and N (D 0). These leave the
     liquidus at pure iron, whose smooth slope the u rule resolves; the composition term of the
     liquidus is the subject of V-C4. The radius integral does not use the code's quadrature panel
@@ -565,7 +567,7 @@ def test_the_released_gravitational_energy_matches_an_independent_quadrature(val
 
 def _capacity_figure(budget, elements, rows):
     """C_g against T_cmb with the enriched outer core and with the bulk composition, and the
-    relative difference of the released energy against the mpmath reference."""
+    relative difference of the released energy against the adaptive reference."""
     import matplotlib.pyplot as plt
 
     # dense near the onset, where C_g rises as (T_onset - T)^(1/2)
@@ -586,7 +588,7 @@ def _capacity_figure(budget, elements, rows):
     rel = np.array([abs(r[2] - r[3]) / abs(r[3]) for r in rows])
     bottom.semilogy(t_rows, np.maximum(rel, 1e-12), 'o', label='difference, floor 1e-12')
     bottom.axhline(1e-8, color=plt.rcParams['text.color'], ls=':', label='tolerance 1e-8')
-    bottom.set(xlabel='CMB temperature [K]', ylabel='Energy: code vs mpmath')
+    bottom.set(xlabel='CMB temperature [K]', ylabel='Energy: code vs reference')
     bottom.set_ylim(1e-13, 1e-6)
     bottom.legend(loc='center right')
     fig.tight_layout()
