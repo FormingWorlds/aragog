@@ -394,6 +394,36 @@ def test_cvode_import_error_text_is_kept_when_the_package_cannot_import():
     assert out.startswith('False ModuleNotFoundError: '), out
 
 
+def test_a_multi_line_cvode_import_error_is_kept_on_one_line(tmp_path):
+    """A loader error over several lines (macOS dyld) is kept on one line, so the CVODE line
+    of --versions, and the fallback warning that prints the same text, stay one line."""
+    import os
+    import subprocess
+    import sys
+
+    pkg = tmp_path / 'scikits_odes_sundials'
+    pkg.mkdir()
+    (pkg / '__init__.py').write_text(
+        "raise ImportError('dlopen(cvode.so): Library not loaded\\n  Reason: no file')\n"
+    )
+    code = (
+        'from aragog import cli\n'
+        'from aragog.solver import entropy_solver as es\n'
+        'print(repr(es._CVODE_IMPORT_ERROR)); print(cli._version_message())'
+    )
+    path = os.pathsep.join([str(tmp_path), *(p for p in sys.path if p)])
+    out = subprocess.run(
+        [sys.executable, '-c', code],
+        env=dict(os.environ, PYTHONPATH=path),
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.splitlines()
+    text = 'ImportError: dlopen(cvode.so): Library not loaded Reason: no file'
+    assert out[0] == repr(text), out
+    assert out[-1] == f'  CVODE usable: no ({text})', out
+
+
 def test_vnv_handles_module_spec_load_failure(monkeypatch, tmp_path):
     """Line 921 of cli.py: when ``importlib.util.spec_from_file_location``
     cannot build a spec / loader, ``aragog vnv <topic>`` must raise
