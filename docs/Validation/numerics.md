@@ -590,9 +590,9 @@ This case has no plot: the 2 right-hand sides agree to round-off, so their curve
 
 **What it tests.** Nothing is asserted. The runs are PROTEUS runs of an Earth-Moon pair from 0 to 22 yr, with the surface flux near $9 \times 10^5$ W m$^{-2}$, on 80, 140 and 200 mantle levels, each at $w = 0$ and at the default $w$. The table gives the values at 2, 12 and 22 yr; $u = (\partial S/\partial r)/w$ with $w = 10^{-8}$ in both columns. At 2 yr the core, near 6050 K, still loses heat into the mantle, so the CMB flux is positive; it turns into the core before 12 yr.
 
-**How we know the right answer.** There is no reference answer: each value at the default $w$ is compared with the same run at $w = 0$ at the same time.
+**How we know the right answer.** There is no reference answer: each value at the default $w$ is compared with the same run at $w = 0$ at the same time. To size the round-off spread, 5 runs on 80 levels at the default $w$ restart from the 2 yr state with the entropy scaled by $1 + k \times 10^{-10}$ ($k = 0, \pm 1, \pm 2$). At 12 yr they spread by 0.029 K in core temperature, $6.7 \times 10^{-3}$ K in magma temperature and 11.4 W m$^{-2}$ in surface flux. On 80 levels at 12 yr the magma temperature and surface flux differences of the table therefore lie inside the round-off spread, and the core temperature difference is about as large as it. The spread was not measured at 22 yr or on 140 and 200 levels.
 
-**Why it matters.** PROTEUS runs Aragog at the default $w$, so the core temperature, magma temperature and surface flux of a coupled run carry these differences.
+**Why it matters.** PROTEUS runs Aragog at the default $w$. The core temperature of a coupled run can differ from a run at $w = 0$ by a few hundredths of a kelvin. Where the spread was measured, the magma temperature and surface flux differences are smaller than the spread from round-off.
 
 | Levels | Time [yr] | Faces with $2 \le u \le 55$, $w = 0$ / default $w$ | Core temperature, default $w$ minus $w = 0$ [K] | Magma temperature, default $w$ minus $w = 0$ [K] | Surface flux, default $w$ minus $w = 0$ [W m$^{-2}$] | Call-mean CMB flux, default $w$ [W m$^{-2}$] |
 |---|---|---|---|---|---|---|
