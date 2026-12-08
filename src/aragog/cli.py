@@ -50,14 +50,21 @@ def _version_message() -> str:
     """Return a multi-line version block: aragog + key dependencies.
 
     Lists the installed versions of the libraries that materially
-    affect solver behaviour (numpy, scipy, JAX, scikits.odes,
-    netCDF4). Helps users (and bug reports) pin down a build before
+    affect solver behaviour (numpy, scipy, JAX, the CVODE package
+    scikits-odes-sundials, netCDF4). Helps users (and bug reports) pin down a build before
     debugging a numerical issue.
     """
     lines = [f'aragog {_ARAGOG_VERSION}']
-    for name in ('numpy', 'scipy', 'jax', 'scikits.odes', 'netCDF4'):
+    deps = (
+        ('numpy', 'numpy'),
+        ('scipy', 'scipy'),
+        ('jax', 'jax'),
+        ('scikits-odes-sundials', 'scikits_odes_sundials'),
+        ('netCDF4', 'netCDF4'),
+    )
+    for name, module in deps:
         try:
-            mod = importlib.import_module(name)
+            mod = importlib.import_module(module)
             ver = getattr(mod, '__version__', 'unknown')
         except Exception:
             ver = 'not installed'
@@ -81,7 +88,7 @@ def _version_message() -> str:
         click.echo(_version_message()) or ctx.exit(0) if value else None
     ),
     help=(
-        'Print aragog version + numpy/scipy/jax/scikits.odes/netCDF4 versions '
+        'Print aragog version + numpy/scipy/jax/scikits-odes-sundials/netCDF4 versions '
         'and exit (multi-line; recommended attachment for bug reports).'
     ),
 )

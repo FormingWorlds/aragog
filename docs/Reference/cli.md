@@ -8,7 +8,7 @@ PROTEUS-coupled runs do *not* use the CLI; the `proteus` driver builds `Paramete
 
 ```
 aragog --version    # bare aragog version, e.g. 'aragog 26.05.10'
-aragog --versions   # multi-line block: aragog + numpy / scipy / jax / scikits.odes / netCDF4
+aragog --versions   # multi-line block: aragog + numpy / scipy / jax / scikits-odes-sundials / netCDF4
 ```
 
 The `--versions` block is the recommended attachment for any bug report.
