@@ -81,13 +81,15 @@ $$
 F_\mathrm{conv} = -\rho T \kappa_h \frac{\partial S}{\partial r},
 $$
 
-with the mixing-length $\kappa_h > 0$ only where $\partial S/\partial r < 0$, the instability criterion in the entropy formulation (for a positive `eddy_diffusivity_thermal`); for $D > 0$ the drive there uses at least the gradient $D$. The `kappah_floor` acts up to $\partial S/\partial r = D$ (`energy.convective_threshold`, default 0), so with $D > 0$ near-adiabatic liquid nodes keep a floor diffusivity. Both switches are hard masks with `energy.mlt_switch_width` = 0 (see [Heat transport](heat_transport.md#convection-mixing-length-theory)); the default width $w = 10^{-8}$ J kg$^{-1}$ K$^{-1}$ m$^{-1}$ turns both on smoothly over a few $w$ around $\partial S/\partial r = 0$ and needs $D = 0$ ([Mixing-length theory](mixing_length.md#the-switch-at-zero-entropy-gradient)).
+By default the mixing-length $\kappa_h$ and the `kappah_floor` turn on smoothly over a few $w$ around $\partial S/\partial r = 0$, the instability criterion in the entropy formulation, with $w$ = `energy.mlt_switch_width` = $10^{-8}$ J kg$^{-1}$ K$^{-1}$ m$^{-1}$ ([Mixing-length theory](mixing_length.md#the-switch-at-zero-entropy-gradient)). A width $w > 0$ needs $D = 0$.
+
+With $w = 0$ both switches are hard masks. The mixing-length $\kappa_h$ is above 0 only where $\partial S/\partial r < 0$ (for a positive `eddy_diffusivity_thermal`), and for $D > 0$ the drive there uses at least the gradient $D$. The `kappah_floor` acts up to $\partial S/\partial r = D$ (`energy.convective_threshold`, default 0), so with $D > 0$ near-adiabatic liquid nodes keep a floor diffusivity (see [Heat transport](heat_transport.md#convection-mixing-length-theory)).
 
 The eddy diffusivity $\kappa_h$ is computed from a mixing length $l(r)$ and a regime-dependent velocity scale. The viscous and inviscid limits of Abe (1993)[^cite-abe1993] are blended via a $\tanh$ on the cell Reynolds number around $Re_\mathrm{crit} = 9/8$, the critical value Aragog inherits via Abe (1995)[^cite-abe1995] and documented in Bower et al. (2018)[^cite-bower2018] §2.1:
 
 $$
-\kappa_h = l\,\Big[(1-w)\,v_\mathrm{visc} + w\,v_\mathrm{inv}\Big],\qquad
-w = \tfrac{1}{2}\Big[1 + \tanh\!\big((\mathrm{Re} - Re_\mathrm{crit})/\Delta\big)\Big],
+\kappa_h = l\,\Big[(1-w_\mathrm{Re})\,v_\mathrm{visc} + w_\mathrm{Re}\,v_\mathrm{inv}\Big],\qquad
+w_\mathrm{Re} = \tfrac{1}{2}\Big[1 + \tanh\!\big((\mathrm{Re} - Re_\mathrm{crit})/\Delta\big)\Big],
 $$
 
 with a narrow blend width $\Delta = 0.01\,Re_\mathrm{crit}$. A configurable floor `kappah_floor` sets a phase-modulated lower bound on $\kappa_h$. Mixing lengths are either the distance to the nearest boundary (`mixing_length_profile = "nearest_boundary"`) or a constant fraction of the mantle thickness.

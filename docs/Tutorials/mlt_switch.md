@@ -53,15 +53,17 @@ melt = PhaseProperties(
     capacitance=4500.0 * 4000.0 * ones,  # rho T, kg K/m^3
 )
 dsdr = w * jnp.array([-20.0, 20.0, 5.0, 1.0, 0.0, -1.0, -5.0, -20.0])
+base = dict(phi_rheo=0.4, phi_width=0.15, eddy_diff_thermal=1.0)
 laws = {
-    'hard': PhaseParams(kappah_floor=0.0, phi_rheo=0.4, phi_width=0.15, eddy_diff_thermal=1.0, mlt_switch_width=0.0),
-    'smooth': PhaseParams(kappah_floor=0.0, phi_rheo=0.4, phi_width=0.15, eddy_diff_thermal=1.0),
+    'hard': PhaseParams(kappah_floor=0.0, mlt_switch_width=0.0, **base),
+    'smooth': PhaseParams(kappah_floor=0.0, **base),  # default width
 }
 kh = {name: compute_mlt(dsdr, melt, mesh, law)[0] for name, law in laws.items()}
 print('dS/dr / w   kh hard [m^2/s]   kh smooth [m^2/s]   F_conv smooth [W/m^2]')
 for i in range(1, n):  # node 0 follows the CMB rule
     f = -4500.0 * 4000.0 * float(kh['smooth'][i]) * float(dsdr[i])
-    print(f'{float(dsdr[i]) / w:+9.0f}   {float(kh["hard"][i]):15.4g}   {float(kh["smooth"][i]):17.4g}   {f:+21.4g}')
+    hard, smooth = float(kh['hard'][i]), float(kh['smooth'][i])
+    print(f'{float(dsdr[i]) / w:+9.0f}   {hard:15.4g}   {smooth:17.4g}   {f:+21.4g}')
 ```
 
 ```text
@@ -82,13 +84,13 @@ On the unstable side ($\partial S/\partial r < 0$) the 2 laws differ by 15 % at 
 A kinematic viscosity of $10^{12}$ m$^2$ s$^{-1}$ puts the law on its viscous branch, where the mixing-length diffusivity is far below the floor. `kappah_floor` is 10 m$^2$ s$^{-1}$, and the melt fraction 1 gives the full floor.
 
 ```python
-floor = {
-    name: PhaseParams(kappah_floor=10.0, phi_rheo=0.4, phi_width=0.15, eddy_diff_thermal=1.0, mlt_switch_width=width)
-    for name, width in (('hard', 0.0), ('smooth', w))
-}
 import equinox as eqx
 
-slow = eqx.tree_at(lambda q: q.kinematic_viscosity, melt, 1.0e12 * ones)  # m^2/s, viscous branch
+floor = {
+    name: PhaseParams(kappah_floor=10.0, mlt_switch_width=width, **base)
+    for name, width in (('hard', 0.0), ('smooth', w))
+}
+slow = eqx.tree_at(lambda q: q.kinematic_viscosity, melt, 1.0e12 * ones)  # viscous branch
 for name, law in floor.items():
     kh, _ = compute_mlt(dsdr, slow, mesh, law)
     print(f'{name:6s} kh [m^2/s]:', '  '.join(f'{float(k):8.3g}' for k in kh[1:]))

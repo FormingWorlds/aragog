@@ -68,16 +68,17 @@ Integration-level parity between the two codes is the criterion that the product
 
 ### Convective threshold
 
-SPIDER and the Aragog mixing-length drive both switch convection on at $\partial S/\partial r = 0$.
-Aragog adds 2 things that SPIDER does not have:
+SPIDER switches convection on at $\partial S/\partial r = 0$ with a hard switch.
+Aragog adds 3 things that SPIDER does not have:
 
-- it can drive an unstable node by at least a small gradient $D$ (`energy.convective_threshold`, default 0);
-- its `kappah_floor` acts up to $\partial S/\partial r = D$.
+- by default it turns the drive and the floor on smoothly over a width $w$ = `energy.mlt_switch_width` ($10^{-8}$ J kg⁻¹ K⁻¹ m⁻¹) around $\partial S/\partial r = 0$ ([The switch at zero entropy gradient](mixing_length.md#the-switch-at-zero-entropy-gradient)); $w = 0$ gives the SPIDER switch;
+- with $w = 0$ it can drive an unstable node by at least a small gradient $D$ (`energy.convective_threshold`, default 0);
+- its `kappah_floor` acts up to $\partial S/\partial r = D$ when $w = 0$.
 
-Apart from the floor, the 2 codes therefore differ at nodes with $-D < \partial S/\partial r < 0$.
+Apart from the floor, the 2 codes therefore differ at nodes near $\partial S/\partial r = 0$ by default, and at nodes with $-D < \partial S/\partial r < 0$ when $w = 0$.
 They also differ at the CMB node when node 1 is in that band, because the CMB node takes the mixing-length eddy diffusivity of node 1.
 With `kappah_floor > 0` the CMB node also takes its own floor where that is larger ([Heat transport](heat_transport.md#eddy-diffusivity-at-the-cmb-node)).
-The default `convective_threshold = 0` gives the SPIDER switch; see [Heat transport](heat_transport.md#convection-mixing-length-theory).
+With $w = 0$ and the default $D = 0$, Aragog has the SPIDER switch; see [Heat transport](heat_transport.md#convection-mixing-length-theory).
 
 ### Mixing flux
 

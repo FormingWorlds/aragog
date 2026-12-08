@@ -531,7 +531,7 @@ In this section $x = -\partial S/\partial r$, and $a$ is the factor of the invis
 
 **How we know the right answer.** The closed form of the law, written out in the test with an independent logistic function (`scipy.special.expit`), gives every value. Its second derivative on the inviscid branch has the largest magnitude $0.0745\,a\,w^{-3/2}$, at $x = -1.34w$, and at $x = 0$ the law gives $a (w \ln 2)^{1/2}$.
 
-**Why it matters.** Far from the switch the smooth law must give the hard law, so a run changes only where gradients are within a few $w$ of 0.
+**Why it matters.** Every convecting face of a run uses this law, so a wrong drive or weight changes the heat flux of a magma ocean. Far from the switch the smooth law must give the hard law, so a run changes only where gradients are within a few $w$ of 0.
 
 ![Eddy diffusivity and its slope against x/w for the hard switch and the softplus drive](../assets/validation/mlt_switch_width_law.svg#only-light){ width="90%" }
 ![Eddy diffusivity and its slope against x/w for the hard switch and the softplus drive](../assets/validation/mlt_switch_width_law_dark.svg#only-dark){ width="90%" }
@@ -554,7 +554,7 @@ In this section $x = -\partial S/\partial r$, and $a$ is the factor of the invis
 
 **Why it matters.** The hard switch stays available for comparisons with SPIDER and for runs that set `convective_threshold`.
 
-This case has no plot: it checks that 57 arrays are equal to stored arrays, which has no curve to draw.
+This case has no plot: it checks that 57 arrays agree with stored arrays to a relative $10^{-12}$, which has no curve to draw.
 
 ??? info "Test details"
     - Reference: `tests/reference/mlt_switch_width_w0.npz` (builder `tests/reference/build_mlt_switch_width_w0.py`)
@@ -566,7 +566,7 @@ This case has no plot: it checks that 57 arrays are equal to stored arrays, whic
 
 **Why this check exists.** Aragog has 2 codes of the right-hand side, NumPy and JAX, and `use_jax_jacobian` selects the one a CVODE run uses. A width or a formula that differs between them gives 2 different laws.
 
-**What it tests.** A `core_module` solver state whose interior gradients all lie within $\pm 3.5w$, on both sides of 0. Both right-hand sides run on it at the default $w$.
+**What it tests.** The test builds a `core_module` solver state whose interior gradients all lie within $\pm 3.5w$, on both sides of 0. Both right-hand sides run on this state at the default $w$, and the test compares their rates.
 
 **How we know the right answer.** The 2 implementations are independent codes of the same law. On the same state with the hard switch they differ by $1.3 \times 10^{-10}$ relative, because each rate is a small difference of large face fluxes.
 

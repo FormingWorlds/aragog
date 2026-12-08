@@ -7,7 +7,7 @@ The CMB node (node 0) takes the mixing-length eddy diffusivity of node 1, the no
 We call this the CMB node rule. The cases compare it with the copy rule, where the CMB node copies the floored value of node 1.
 If this part were wrong, the heat flow out of the core could jump between 2 values when the entropies of the 2 lowest cells cross, or fall to 0 while the CMB gradient is unstable.
 The core would then cool at the wrong rate: the energy check can stop the run, or the run can go on with the core almost cut off from the mantle.
-A low CMB flux is not always a fault: when the CMB node and node 1 are both stable, so that a stable layer sits on the CMB, the CMB node has no eddy diffusivity (with $D = 0$, the default); heat crosses the CMB by conduction only ([A stable mush layer at the base of the mantle](#a-stable-mush-layer-at-the-base-of-the-mantle)).
+A low CMB flux is not always a fault: when the CMB node and node 1 are both stable, so that a stable layer sits on the CMB, the CMB node has no eddy diffusivity (with $w = 0$ and $D = 0$; with the default $w$ the CMB node keeps a floor share and the smooth mixing-length value of node 1 while their gradients lie near 0); heat crosses the CMB by conduction only ([A stable mush layer at the base of the mantle](#a-stable-mush-layer-at-the-base-of-the-mantle)).
 
 ## How the cases are checked
 
@@ -23,8 +23,9 @@ Each case says why the check exists, what it tests, how we know the right answer
 ## Symbols and terms
 
 - $S_0$ and $S_1$ are the entropies of the 2 lowest cells, and $\partial S/\partial r$ is the entropy gradient at a node.
-- The floor is the minimum eddy diffusivity that `kappah_floor` and the melt fraction set on nodes with $\partial S/\partial r < D$ ([Phase-modulated floor](../Explanations/heat_transport.md#phase-modulated-floor)). A node is on its floor when its mixing-length value is below the floor.
+- The floor is the minimum eddy diffusivity that `kappah_floor` and the melt fraction set on nodes with $\partial S/\partial r < D$ when `mlt_switch_width` $w = 0$, and weighted by the logistic function of the [smooth switch](../Explanations/mixing_length.md#the-switch-at-zero-entropy-gradient) for the default $w > 0$ ([Phase-modulated floor](../Explanations/heat_transport.md#phase-modulated-floor)). A node is on its floor when its mixing-length value is below the floor.
 - $\kappa_h^\mathrm{mlt}[1]$ is the mixing-length eddy diffusivity of node 1 before the floor, $\kappa_h^\mathrm{floor}[0]$ is the floor of the CMB node, and $D$ is `energy.convective_threshold` (0 unless set).
+- $w$ is `energy.mlt_switch_width` (default $10^{-8}$ J kg$^{-1}$ K$^{-1}$ m$^{-1}$); the stored runs on this page come from code with only the hard switch, which $w = 0$ gives.
 - The CMB heat flux is in W m$^{-2}$. The CMB power, in W, is that flux times the area of the CMB. The CMB heat of a call, in J, is the energy that crosses the CMB during the call.
 - $F_\mathrm{cmb}$ (column `F_cmb` of the PROTEUS helpfile) is the CMB heat flux averaged over one solver call. A snapshot (the file `<time>_int.nc` of a call) holds the state of every node at the end of the call; the flux of the CMB node in a snapshot is the flux at that moment.
 - The low-flux interval of a run is the span of helpfile rows with $F_\mathrm{cmb}$ below 1 W m$^{-2}$, from the first such row to the first row back above 1 W m$^{-2}$.
@@ -110,19 +111,26 @@ This case has no plot: each of the 300 states is a single comparison of 2 number
 
 **Why this check exists.** The NumPy `EntropyState.update` sets the eddy diffusivity and the convective flux $J$ of the CMB node from 2 recorded inputs, $\kappa_h^\mathrm{mlt}[1]$ and $\kappa_h^\mathrm{floor}[0]$. The check `check_cmb_convective_flux` tests $J$ against those inputs in every update, so an edit that sets $J$ or $\kappa_h[0]$ against the rule fails at once. The check takes the 2 inputs from the same mixing-length call that sets $\kappa_h[0]$, so it tests the value that this call gives the CMB node, not how the call computes the inputs: an edit that takes the floor of node 0 from the melt fraction of node 1 passes the check and the other tests of `tests/test_cmb_eddy_diffusivity.py`, and fails the test on random states above. The check runs on the NumPy path (the energy replay, the NumPy right-hand side and the update of the end state of each call), not inside the JAX right-hand side; the known-answer tests above check the JAX function `compute_mlt`.
 
-**What it tests.** With the hard switch (`mlt_switch_width` $w = 0$) the check raises `CMBEddyFluxError` when:
+**What it tests.** The check raises `CMBEddyFluxError` when the flux $J$ of the CMB node breaks the rule.
+With the default smooth switch (`mlt_switch_width` $w > 0$) the floor of node 0 keeps a logistic share over a stable CMB ([Heat transport](../Explanations/heat_transport.md#eddy-diffusivity-at-the-cmb-node)), so for both signs of the gradient:
+
+- (i) $|J|$ must be at most $\rho T \max(\kappa_h^\mathrm{mlt}[1], \kappa_h^\mathrm{floor}[0])\,|\partial S/\partial r[0]|$;
+- (ii) $|J|$ must be at least $\rho T \kappa_h^\mathrm{floor}[0]\,|\partial S/\partial r[0]|$;
+- (iii) and (iv) as below.
+
+With the hard switch ($w = 0$) parts (i) and (ii) depend on the sign; the check raises when:
 
 - (i) $\partial S/\partial r[0] \ge D$ and $|J| > \rho T \kappa_h^\mathrm{mlt}[1]\,|\partial S/\partial r[0]|$: a floor of node 1 crosses a stable CMB;
 - (ii) $\partial S/\partial r[0] < D$ and $|J| < \rho T \kappa_h^\mathrm{floor}[0]\,|\partial S/\partial r[0]|$: the CMB node lost its own floor;
 - (iii) $J\,\partial S/\partial r[0] > 0$: the flux runs against its gradient;
 - (iv) $J$ differs from $-\rho T \max(\kappa_h^\mathrm{mlt}[1], \kappa_h^\mathrm{floor}[0])\,\partial S/\partial r[0]$ by more than $10^{-12}$ relative: any other flux, for example one with the mixing-length part of node 1 dropped.
 
-With $w > 0$ the floor of node 0 keeps a logistic share over a stable CMB ([Heat transport](../Explanations/heat_transport.md#eddy-diffusivity-at-the-cmb-node)), so for every gradient part (i) bounds $|J|$ by $\rho T \max(\kappa_h^\mathrm{mlt}[1], \kappa_h^\mathrm{floor}[0])\,|\partial S/\partial r[0]|$ and part (ii) by $\rho T \kappa_h^\mathrm{floor}[0]\,|\partial S/\partial r[0]|$ from below; parts (iii) and (iv) are the same. The tests pass the rule on both signs of the gradient, also at $1.28 w$, where the floor flux of a stable CMB is largest, refuse a flux 1 % outside each bound there, and confirm that the check at $w = 0$ still refuses that floor flux.
+The tests pass the rule on both signs of the gradient. They also pass it at $1.28 w$, where the floor flux of a stable CMB is largest, and there they refuse a flux 1 % outside each bound. They confirm that the check at $w = 0$ still refuses that floor flux.
 
 The check skips a state where $J$, $\rho T$, the gradient or one of the 2 inputs is not finite (NaN or infinite).
 The tests pass each kind of state through the check, give it a flux that breaks each part, and confirm that the update calls it with the values it used. 2 solver tests make the check fail inside a solve.
 
-**How we know the right answer.** The 4 parts follow from the rule: $\kappa_h[0]$ is at least the floor of node 0, equals $\kappa_h^\mathrm{mlt}[1]$ over a stable gradient at $w = 0$ (where the floor of node 0 is 0), is never negative, and is the larger of the 2 inputs.
+**How we know the right answer.** The 4 parts follow from the rule: $\kappa_h[0]$ is at least the floor of node 0, equals $\kappa_h^\mathrm{mlt}[1]$ over a stable gradient at $w = 0$ (where the floor of node 0 is 0), is never negative, and is the larger of the 2 inputs. With $w > 0$ the CMB node takes the larger of the 2 inputs at every gradient, which gives both bounds.
 
 **Why it matters.** On the JAX path the check sees the end state of each call; on the NumPy path (scipy, or CVODE without the JAX factory) it also sees every state of the energy replay and of the right-hand side. A call that breaks the rule fails like a refused ledger call: in the NumPy CVODE right-hand side it ends the call, and in the energy replay the solver goes back to the solution held at the call start. The error names the part.
 
