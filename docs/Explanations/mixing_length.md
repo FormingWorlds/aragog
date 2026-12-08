@@ -64,7 +64,7 @@ For a melt cell with $l = 10^5$ m, $\alpha = 3\times10^{-5}$ K$^{-1}$, $g = 9.81
 
 Limits:
 
-- $w$ must be 0 or a finite number of at least $10^{-30}$; any other value raises `ValueError` when the configuration loads.
+- $w$ must be 0 or a number from $10^{-30}$ to $10^{3}$; any other value raises `ValueError` when the configuration loads. The upper limit is far above the entropy gradients of magma ocean runs, which stay below about 2 J kg⁻¹ K⁻¹ m⁻¹ in the runs we checked; a wider switch spans every face.
 - $w > 0$ with `convective_threshold` above 0 raises `ValueError`, because the smooth switch replaces the shift by $D$.
 - $w = 0$ gives the hard switch.
 - On a weakly stable face ($0 < \partial S/\partial r$ of a few $w$) the law carries heat down the entropy gradient, at most $0.714\,\rho T a\,w^{3/2}$ at $\partial S/\partial r = 2.1 w$: for the melt cell of the example above, with $\rho = 4500$ kg m$^{-3}$, that is 1.1e3 W m$^{-2}$. This flux evens out the gradient of the face until it leaves the band. It moves heat from one cell into the next, so energy is conserved.

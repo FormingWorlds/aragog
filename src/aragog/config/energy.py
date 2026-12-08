@@ -32,10 +32,12 @@ def check_convective_threshold(value: float) -> None:
 MLT_SWITCH_WIDTH_DEFAULT: float = 1.0e-8
 # Smallest width above 0; a subnormal width overflows the drive x / w.
 MLT_SWITCH_WIDTH_MIN: float = 1.0e-30
+# Largest width, 500 times the steepest |dS/dr| (about 2) of the magma ocean runs we checked.
+MLT_SWITCH_WIDTH_MAX: float = 1.0e3
 
 
 def check_mlt_switch_width(value: float, convective_threshold: float = 0.0) -> None:
-    """Raise ``ValueError`` unless ``value`` is 0 or a finite scalar >= 1e-30, and 0 when D > 0.
+    """Raise ``ValueError`` unless ``value`` is 0 or a scalar in [1e-30, 1e3], and 0 when D > 0.
 
     A width above 0 replaces the switch at dS/dr = 0 that ``convective_threshold`` D shifts,
     so the 2 do not combine.
@@ -43,10 +45,11 @@ def check_mlt_switch_width(value: float, convective_threshold: float = 0.0) -> N
     if (
         isinstance(value, (bool, np.bool_))
         or not isinstance(value, numbers.Real)
-        or not (value == 0.0 or MLT_SWITCH_WIDTH_MIN <= value < float('inf'))
+        or not (value == 0.0 or MLT_SWITCH_WIDTH_MIN <= value <= MLT_SWITCH_WIDTH_MAX)
     ):
         raise ValueError(
-            f'mlt_switch_width must be 0 or finite and >= {MLT_SWITCH_WIDTH_MIN:g}, got {value!r}'
+            f'mlt_switch_width must be 0 or in [{MLT_SWITCH_WIDTH_MIN:g}, '
+            f'{MLT_SWITCH_WIDTH_MAX:g}], got {value!r}'
         )
     if value > 0.0 and convective_threshold > 0.0:
         raise ValueError(
@@ -126,7 +129,7 @@ class EnergyConfig:
         inviscid branch, where kappa = a sqrt(-dS/dr) with hard masks, kappa changes by a
         relative 6.7e-4 at -dS/dr = 5 w and 5.2e-11 at 20 w, is 0.83 a sqrt(w) at dS/dr = 0
         and 4.5e-5 a sqrt(w) at dS/dr = 20 w. Default 1e-8; 0 gives the switch with hard masks.
-        A width above 0 must be at least 1e-30. Needs convective_threshold 0.
+        A width above 0 must lie in [1e-30, 1e3]. Needs convective_threshold 0.
     bottom_up_grav_sep : bool
         SPIDER-analogue bottom-up gate for the gravitational
         mass-flux: only allow melt/solid separation across an
