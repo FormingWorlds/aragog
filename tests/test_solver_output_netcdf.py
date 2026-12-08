@@ -12,6 +12,7 @@ PROTEUS-coupled runs (PROTEUS uses its own writer).
 
 from __future__ import annotations
 
+import dataclasses
 from pathlib import Path
 
 import netCDF4 as nc
@@ -120,6 +121,8 @@ def _make_output(
         core_T_shell=np.array([4100.0, 4105.0, 4112.0]),
         core_layer_base=3.2e6,
         core_T_top=4112.0,
+        visc_solid_stag=10 ** (20.0 + stag(0.5)),
+        visc_solid_b=10 ** (21.0 + basic(0.5)),
     )
 
 
@@ -227,6 +230,7 @@ def test_to_netcdf_round_trip_preserves_every_field(tmp_path: Path) -> None:
             'mass_stag': out.mass_stag,
             'heating': out.heating,
             'cap_stag': out.cap_stag,
+            'visc_solid_stag': out.visc_solid_stag,
         }
         for name, expected in staggered_arrays.items():
             v = ds[name]
@@ -254,6 +258,7 @@ def test_to_netcdf_round_trip_preserves_every_field(tmp_path: Path) -> None:
             'rho_solid_b': out.rho_solid_b,
             'rho_melt_b': out.rho_melt_b,
             'g_b': out.g_b,
+            'visc_solid_b': out.visc_solid_b,
         }
         for name, expected in basic_arrays.items():
             v = ds[name]
@@ -268,9 +273,24 @@ def test_to_netcdf_round_trip_preserves_every_field(tmp_path: Path) -> None:
             'rho_solid_b': 'kg m-3',
             'rho_melt_b': 'kg m-3',
             'g_b': 'm s-2',
+            'visc_solid_stag': 'Pa s',
+            'visc_solid_b': 'Pa s',
         }
         for name, unit in units.items():
             assert ds[name].units == unit, f'{name} units {ds[name].units!r}'
+
+
+def test_to_netcdf_skips_solid_viscosities_that_are_not_set(tmp_path: Path) -> None:
+    """Edge case: an output built without the solid viscosities, as one made before they
+    existed, writes neither variable and still writes the bulk viscosity."""
+    out = dataclasses.replace(_make_output(), visc_solid_stag=None, visc_solid_b=None)
+    f = tmp_path / 'snapshot.nc'
+    out.to_netcdf(f)
+
+    with nc.Dataset(f, mode='r') as ds:
+        assert 'visc_solid_stag' not in ds.variables
+        assert 'visc_solid_b' not in ds.variables
+        np.testing.assert_array_equal(ds['visc_stag'][:], out.visc_stag)
 
 
 def test_to_netcdf_default_time_is_the_time_of_the_state(tmp_path: Path) -> None:
@@ -344,6 +364,7 @@ def test_to_netcdf_rejects_unphysical_negative_node_count() -> None:
     out.rho_solid_b = np.linspace(0.0, 1.0, 3)
     out.rho_melt_b = np.linspace(0.0, 1.0, 3)
     out.g_b = np.linspace(0.0, 1.0, 3)
+    out.visc_solid_b = np.linspace(1.0e20, 1.0e21, 3)
 
     import tempfile
 
