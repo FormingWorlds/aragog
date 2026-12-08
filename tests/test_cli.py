@@ -65,24 +65,21 @@ def test_cli_versions_flag_lists_dependencies():
     )
 
 
-def test_versions_names_the_cvode_package_without_the_metapackage(monkeypatch):
-    """With only scikits-odes-sundials installed, the block reports its version.
-
-    The solver imports ``scikits_odes_sundials``; the ``scikits.odes``
-    metapackage is not a dependency, so its absence must not read as no CVODE.
-    """
+def test_versions_reads_the_installed_cvode_distribution(monkeypatch):
+    """The block takes each version from the installed distribution, not from an import, so
+    scikits-odes-sundials shows its version even when its import fails (no SUNDIALS library)."""
+    import importlib.metadata as md
     import sys
-    import types
 
     from aragog.cli import _version_message
 
-    monkeypatch.setitem(sys.modules, 'scikits.odes', None)
-    fake = types.ModuleType('scikits_odes_sundials')
-    fake.__version__ = '9.8.7'
-    monkeypatch.setitem(sys.modules, 'scikits_odes_sundials', fake)
+    real = md.version
+    monkeypatch.setitem(sys.modules, 'scikits_odes_sundials', None)
+    monkeypatch.setattr(
+        md, 'version', lambda d: '9.8.7' if d == 'scikits-odes-sundials' else real(d)
+    )
     msg = _version_message()
     assert '  scikits-odes-sundials: 9.8.7' in msg.splitlines(), msg
-    assert 'not installed' not in msg, msg
 
 
 def test_cli_help_prints_usage_and_exits_zero():

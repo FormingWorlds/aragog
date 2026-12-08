@@ -340,32 +340,25 @@ def test_list_configs_skips_unreadable_entry(monkeypatch, tmp_path):
 
 
 def test_version_message_handles_missing_dependency(monkeypatch):
-    """Lines 60-61 of cli.py: ``_version_message`` builds the
-    ``aragog --versions`` block by importing each dependency by name;
-    when one raises ImportError or other exceptions, the line must
-    fall back to ``"not installed"`` rather than aborting the whole
-    listing.
-
-    Discriminator: a regression that let the exception propagate
-    would make ``aragog --versions`` (the bug-report-friendly mode)
-    crash on any environment that lacks one of the optional deps.
-    """
-    import importlib
+    """A dependency with no installed distribution reads "not installed" and the block still
+    lists the others, so ``aragog --versions`` never crashes on a partial environment."""
+    import importlib.metadata as md
 
     import aragog.cli as cli_mod
 
-    real_import = importlib.import_module
+    real = md.version
 
-    def _faulty_import(name, package=None):
+    def _version(name):
         if name == 'jax':
-            raise ImportError('intentional test fault')
-        return real_import(name, package=package)
+            raise md.PackageNotFoundError(name)
+        return real(name)
 
-    monkeypatch.setattr(importlib, 'import_module', _faulty_import)
+    monkeypatch.setattr(md, 'version', _version)
     msg = cli_mod._version_message()
-    assert 'aragog ' in msg
-    assert 'jax: not installed' in msg, (
-        f'expected "jax: not installed" line on ImportError; got {msg!r}'
+    assert '  jax: not installed' in msg.splitlines(), msg
+    assert any(
+        line.startswith('  numpy: ') and 'not installed' not in line
+        for line in msg.splitlines()
     )
 
 
