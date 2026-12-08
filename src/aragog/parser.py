@@ -685,8 +685,8 @@ class _SolverParameters:
     # Maximum internal CVODE steps per output interval (SUNDIALS mxstep); CVODE
     # returns CV_TOO_MUCH_WORK once one interval reaches it.
     max_steps: int = 100000
-    # Maximum CVODE steps of one call over all its output intervals and segments; a call that
-    # reaches it raises AragogStepBoundError.
+    # Maximum CVODE steps of one call over all its output intervals and segments; a call
+    # that takes one step more raises AragogStepBoundError.
     max_steps_per_call: int = 500000
     # Optional per-solve core-temperature change limit [K]. When set, the
     # solver flags a solve whose core temperature moves by more than this
