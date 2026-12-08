@@ -44,8 +44,10 @@ sudo apt install libsundials-dev
 # Fedora
 sudo dnf install sundials sundials-devel
 
-# macOS (Homebrew)
+# macOS (Homebrew; its SUNDIALS headers include the open-mpi mpi.h,
+# so the build needs both paths, in the shell that runs pip install)
 brew install sundials
+export SUNDIALS_INST=$(brew --prefix sundials) CFLAGS=-I$(brew --prefix)/include
 
 # Conda / Mamba (any OS, recommended for PROTEUS)
 conda install -c conda-forge sundials
