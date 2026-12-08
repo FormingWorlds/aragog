@@ -9,7 +9,7 @@ need the SPIDER-format EOS tables (``ARAGOG_TEST_EOS_DIR``); the Leeds
 
 Usage::
 
-    pip install -e '.[jax,verification]'
+    pip install -e '.[cvode,verification]'
     python tools/verification/run_core_verification.py [--only 1,2,...]
 """
 

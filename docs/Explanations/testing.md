@@ -50,7 +50,7 @@ Install the test extras:
 pip install -e ".[test]"
 ```
 
-The CVODE tests additionally need the `cvode` extra (`pip install -e ".[cvode]"`, which installs `scikits-odes-sundials`); without it those tests are skipped, not failed. SPIDER-format EOS tables are also required for a subset of tests; if `FWL_DATA` is unset or the expected files are missing, those tests skip cleanly. For guidance on *writing* new tests see [How to build tests](../How-to/build_tests.md).
+The CVODE tests additionally need the `cvode` extra (`pip install -e ".[cvode]"`, which installs `scikits-odes-sundials`); without it the tests that need CVODE itself are skipped, not failed, and the other solves run on the scipy Radau fallback. SPIDER-format EOS tables are also required for a subset of tests; if `FWL_DATA` is unset or the expected files are missing, those tests skip cleanly. For guidance on *writing* new tests see [How to build tests](../How-to/build_tests.md).
 
 ## Other run patterns
 

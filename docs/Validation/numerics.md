@@ -195,7 +195,7 @@ pytest -m unit tests/             # unit tests only
 pytest -m smoke tests/            # smoke tests only
 ```
 
-Tests skip (not fail) when an optional package is missing; the CVODE tests need `scikits-odes-sundials` (the `cvode` extra). Some tests also require the SPIDER-format EOS table directory; they look in `ARAGOG_TEST_EOS_DIR`, then in `$FWL_DATA/aragog/spider_eos`, then in a parity cache next to the repository (`tests/conftest.py`), and skip when none of them exists.
+Tests skip (not fail) when an optional package is missing; the tests that need CVODE itself need `scikits-odes-sundials` (the `cvode` extra), and the other solves run on the scipy Radau fallback without it. Some tests also require the SPIDER-format EOS table directory; they look in `ARAGOG_TEST_EOS_DIR`, then in `$FWL_DATA/aragog/spider_eos`, then in a parity cache next to the repository (`tests/conftest.py`), and skip when none of them exists.
 
 ## Physical constraints checked
 

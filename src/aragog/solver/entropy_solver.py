@@ -6182,8 +6182,9 @@ class EntropySolver:
             logger.warning(
                 'EntropySolver: solver_method="cvode" requested but '
                 'scikits-odes-sundials is not installed; falling back to scipy '
-                'Radau. Install it with pip install "fwl-aragog[cvode]" to enable the '
-                'production CVODE path (same solver SPIDER uses).'
+                'Radau. Install it with pip install "fwl-aragog[cvode]" (it builds against '
+                'the SUNDIALS library; see the installation guide) to enable the production '
+                'CVODE path (same solver SPIDER uses).'
             )
         use_cvode = solver_method == 'cvode' and _CVODE_AVAILABLE
         self._cvode_step_powers_batch = self._cvode_lid_weights_batch = None

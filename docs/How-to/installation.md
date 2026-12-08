@@ -75,7 +75,7 @@ A bare `pip install -e .` runs the solver, but falls back to the scipy `Radau` /
 
 ## Production solver path: SUNDIALS CVODE + JAX analytic Jacobian
 
-The production path that PROTEUS exercises on every coupling step is `solver_method = "cvode"` with `solver.use_jax_jacobian = true` (both Aragog defaults). Three runtime packages make this work:
+The production path that PROTEUS exercises on every coupling step is `solver_method = "cvode"` with `solver.use_jax_jacobian = true` (both Aragog defaults). It uses three runtime packages:
 
 - `scikits-odes-sundials` provides the SUNDIALS CVODE binding for the BDF integrator. Aragog imports CVODE directly from `scikits_odes_sundials.cvode` (it does not pull the full `scikits-odes` metapackage).
 - `jax` plus `equinox` build the analytic Jacobian via `jax.jacrev` and feed it to CVODE through a factory registered by the PROTEUS wrapper (or by user code that calls `EntropySolver.set_jax_cvode_factory`). `equinox` is the JAX-compatible PyTree framework used by `aragog.jax` to declare static parameter modules.

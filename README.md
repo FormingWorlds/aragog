@@ -36,7 +36,7 @@ Aragog is part of the [PROTEUS](https://proteus-framework.org/PROTEUS) coupled a
 ```sh
 git clone git@github.com:FormingWorlds/aragog.git
 cd aragog
-pip install -e ".[jax,test,docs]"
+pip install -e ".[cvode,test,docs]"
 ```
 
 JAX and equinox are core dependencies. The optional extras are: `cvode` (scikits-odes-sundials, the SUNDIALS CVODE binding; the analytic Jacobian of the production path also needs a registered JAX factory, which PROTEUS provides), `jax` (an alias of `cvode`), `test` (pytest with xdist, cov, dependency and timeout), `docs` (Zensical + mkdocstrings for building the doc site). Without the `cvode` extra a solve falls back to scipy Radau and logs a warning.
