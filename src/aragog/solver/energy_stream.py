@@ -517,6 +517,7 @@ class EnergyQuadrature:
         self.batch_fn = None
         self.prev = None  # (t, powers, C_eff, d_core) of the last node
         self.sums = np.zeros(7)
+        self.cmb_down = 0.0  # trapezoid of min(P_cmb, 0): CMB heat into the core
         self.span_s = 0.0
         self.first = self.last = None  # (t, y, change) of the first and last node
         self.grown_max = self.w_max = -math.inf
@@ -730,6 +731,8 @@ class EnergyQuadrature:
             dt_s = np.diff(t) * SECS_PER_YEAR
             for j in range(7):
                 self.sums[j] += float(np.sum(0.5 * (P[:-1, j] + P[1:, j]) * dt_s))
+            down = np.minimum(P[:, 1], 0.0)
+            self.cmb_down += float(np.sum(0.5 * (down[:-1] + down[1:]) * dt_s))
             self.span_s += float(np.sum(dt_s))
             if self.core:
                 if self.budget.stratification:
@@ -825,6 +828,7 @@ class EnergyQuadrature:
             'F_int': float(self.sums[0]),
             'F_cmb': step_dE_F_cmb,
             'F_cmb_step_avg': f_cmb_step_avg,
+            'F_cmb_down': self.cmb_down,
             'Q_radio': float(self.sums[2]),
             'Q_tidal': float(self.sums[3]),
             'Q_radio_cons': float(self.sums[4]),

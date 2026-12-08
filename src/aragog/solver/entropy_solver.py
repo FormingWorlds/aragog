@@ -75,7 +75,12 @@ from aragog.solver.energy_stream import (
     TableGuard,
     feed,
 )
-from aragog.solver.entropy_state import CMBEddyFluxError, EntropyState, MLTDiffusivityError
+from aragog.solver.entropy_state import (
+    CMBEddyFluxError,
+    EntropyState,
+    MLTDiffusivityError,
+    stable_face_mixing,
+)
 from aragog.utilities import positive_gravity
 
 # SUNDIALS CVODE via scikits-odes-sundials. Same underlying solver SPIDER
@@ -1097,6 +1102,7 @@ _ZERO_ENERGY_INTEGRALS = {
     'F_int': 0.0,
     'F_cmb': 0.0,
     'F_cmb_step_avg': None,
+    'F_cmb_down': 0.0,
     'Q_radio': 0.0,
     'Q_tidal': 0.0,
     'Q_radio_cons': 0.0,
@@ -1339,6 +1345,12 @@ class SolverOutput:
     lid_handover_time: float = float('nan')
     # Largest lid weight [-] over the accepted states of the call; NaN with the lid off.
     lid_weight_max: float = float('nan')
+    # CMB energy of the call into the core, the trapezoid of min(F_cmb A_cmb, 0) [J], <= 0.
+    step_dE_F_cmb_down_J: float = 0.0
+    # Interior stable faces of the end state where |J_conv| > |J_cond|, and the largest
+    # |J_conv| on a stable interior face [W/m^2] (stable_face_mixing).
+    stable_mixing_faces: int = 0
+    stable_mixing_flux_max: float = 0.0
 
     # ── NetCDF output ──────────────────────────────────────────────
     @property
@@ -7567,6 +7579,20 @@ class EntropySolver:
             # Node 0 carries the applied closure: conduction across the thinner of the half
             # cell and the boundary layer.
             jcond_b[0], jconv_b[0], jgrav_b[0], jmix_b[0] = heat_flux[0], 0.0, 0.0, 0.0
+        n_mix, f_mix = stable_face_mixing(dSdr_b, jconv_b, jcond_b)
+        logger.info(
+            'Call %.6e -> %.6e yr: %d of %d interior stable faces mix above conduction '
+            '(max |J_conv| %.4g W/m2); CMB face J_conv %.4g W/m2 at dS/dr %.4g; '
+            'CMB energy into the core %.6g J',
+            float(sol.t[0]),
+            float(sol.t[-1]),
+            n_mix,
+            int(np.count_nonzero(dSdr_b[1:-1] > 0.0)),
+            f_mix,
+            float(jconv_b[0]),
+            float(dSdr_b[0]),
+            -step_integrals['F_cmb_down'],
+        )
         # Phase-boundary quantities at the basic nodes, for consumers that compute melt drainage.
         ph = self.state.phase_basic
         porosity_b, rho_solid_b, rho_melt_b, g_b = (
@@ -7761,6 +7787,9 @@ class EntropySolver:
             Q_tidal_total=Q_tidal_total,
             step_dE_F_int_J=step_integrals['F_int'],
             step_dE_F_cmb_J=step_integrals['F_cmb'],
+            step_dE_F_cmb_down_J=step_integrals['F_cmb_down'],
+            stable_mixing_faces=n_mix,
+            stable_mixing_flux_max=f_mix,
             step_dE_core_J=step_integrals['core'],
             step_core_tol_J=step_integrals['core_tol'],
             step_dE_Q_radio_J=step_integrals['Q_radio'],

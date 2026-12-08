@@ -119,6 +119,36 @@ def apply_kappah_floor(
     return np.maximum(eddy_diffusivity, kh_floor)
 
 
+def stable_face_mixing(
+    dsdr: npt.NDArray, jconv: npt.NDArray, jcond: npt.NDArray
+) -> tuple[int, float]:
+    """Count the interior stable faces where mixing carries more heat than conduction.
+
+    A face of 1..N-1 counts when ``dS/dr > 0`` and ``|J_conv| > |J_cond|``. The CMB face takes
+    the eddy diffusivity of node 1 at every width and the surface face copies its gradient, so
+    neither counts.
+
+    Parameters
+    ----------
+    dsdr : array, shape (N+1,)
+        Entropy gradient at the basic nodes [J kg^-1 K^-1 m^-1].
+    jconv : array, shape (N+1,)
+        Convective heat flux at the basic nodes [W m^-2].
+    jcond : array, shape (N+1,)
+        Conductive heat flux at the basic nodes [W m^-2].
+
+    Returns
+    -------
+    tuple of (int, float)
+        The count, and the largest ``|J_conv|`` over the stable interior faces [W m^-2]
+        (0.0 without one).
+    """
+    g, fc, fk = (np.ravel(a)[1:-1] for a in (dsdr, jconv, jcond))
+    stable = g > 0.0
+    count = int(np.count_nonzero(stable & (np.abs(fc) > np.abs(fk))))
+    return count, float(np.max(np.abs(fc[stable]), initial=0.0))
+
+
 class CMBEddyFluxError(RuntimeError):
     """The convective flux at the CMB basic node breaks the rule of its eddy diffusivity."""
 
