@@ -1047,8 +1047,9 @@ def test_cvode_warns_once_per_solver_when_rtol_is_above_1e_8(
     assert len(hits) == expected
     assert all(('configured solver.atol' in m) == atol_clause for m in hits)
     assert all(
-        f'solver.rtol {rtol:.1e}: an rtol above 1e-8' in m
-        and 'convective_threshold = 0 and mlt_switch_width = 0, the hard switch' in m
+        f'solver.rtol {rtol:.1e}: with the hard switch (mlt_switch_width = 0) an rtol above 1e-8'
+        in m
+        and 'in test runs at convective_threshold = 0 with atol = rtol' in m
         and 'drawn per run: 12 of 1133 at 1e-6, 0 of 1026 at 1e-8, and 0 of 80 at 1e-5 '
         'but about 12 times more RHS evaluations than at 1e-8'
         in m
