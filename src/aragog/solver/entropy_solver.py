@@ -75,7 +75,7 @@ from aragog.solver.energy_stream import (
     TableGuard,
     feed,
 )
-from aragog.solver.entropy_state import CMBEddyFluxError, EntropyState
+from aragog.solver.entropy_state import CMBEddyFluxError, EntropyState, MLTDiffusivityError
 from aragog.utilities import positive_gravity
 
 # SUNDIALS CVODE via scikits-odes-sundials. Same underlying solver SPIDER
@@ -193,6 +193,8 @@ class CMBClosureError(RuntimeError):
 # Faults of the CMB terms that end a call: CVODE turns them into a failed step, and the call
 # goes back to its start solution.
 _CMB_FAULTS = (CMBClosureError, CMBEddyFluxError)
+# Faults the NumPy right-hand side hands back to the caller through CVODE.
+_RHS_FAULTS = (*_CMB_FAULTS, MLTDiffusivityError)
 
 
 # Volumetric heat capacity [J/m^3/K] of rock, for the solver scale of the lid energy state.
@@ -5203,7 +5205,7 @@ class EntropySolver:
             def rhs_fn(t: float, y: npt.NDArray, ydot: npt.NDArray) -> int:
                 try:
                     ydot[:] = _rhs(t, y)
-                except _CMB_FAULTS as err:  # CVODE can turn a raise into a failed step
+                except _RHS_FAULTS as err:  # CVODE can turn a raise into a failed step
                     fault.append(err)
                     return -1
                 nfev_box[0] += 1

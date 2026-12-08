@@ -200,8 +200,12 @@ def check_cmb_convective_flux(
     )
 
 
+class MLTDiffusivityError(RuntimeError):
+    """A finite state gave a negative or non-finite mixing-length kappa_h or kappa_c."""
+
+
 def check_mlt_diffusivities(dsdr, kappa_h, kappa_c, inputs=()) -> None:
-    """Raise RuntimeError if a finite state gives a negative or non-finite kappa_h or kappa_c.
+    """Raise MLTDiffusivityError if a finite state gives a negative or non-finite kappa_h or kappa_c.
 
     Both diffusivities are non-negative for every finite dS/dr under both switch laws, so the
     fluxes they carry run down their gradients. A state with a non-finite dS/dr or a non-finite
@@ -214,7 +218,9 @@ def check_mlt_diffusivities(dsdr, kappa_h, kappa_c, inputs=()) -> None:
         bad = ~(np.isfinite(k) & (k >= 0.0))
         if np.any(bad):
             i = int(np.flatnonzero(bad)[0])
-            raise RuntimeError(f'mixing-length {name}[{i}] = {k[i]!r} at dS/dr = {dsdr[i]!r}')
+            raise MLTDiffusivityError(
+                f'mixing-length {name}[{i}] = {k[i]!r} at dS/dr = {dsdr[i]!r}'
+            )
 
 
 def _spider_get_smoothing(
