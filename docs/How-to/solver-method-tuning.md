@@ -32,7 +32,7 @@ A call that stalls or runs far slower than expected can be locked at the convect
 Signs of a lock:
 
 - The step stays at one small value.
-- The entropy difference across one basic node oscillates with period 2 (around zero in the measured locks, all with the hard switch at $D = 0$).
+- The entropy difference across one basic node oscillates with period 2 (in the 2 recorded locks, both with the hard switch at $D = 0$: just below zero on the energy_balance core, around zero on the quasi_steady core).
 - In the measured locks CVODE used about 1.4 RHS evaluations per step (1.14 in a recorded run on the quasi_steady core) and evaluated its Jacobian about every 50 to 60 steps. With INFO logging, the `CVODE stats` line shows `rhs_wrap/nst` and a small `last_step`.
 
 A lock can run for a long time, end in `CV_TOO_MUCH_WORK` once `max_steps` is used up in one output interval, or raise `AragogStepBoundError` at the first CVODE step past `max_steps_per_call` (default 500000), counted over all intervals of the call.
@@ -40,7 +40,7 @@ A lock can run for a long time, end in `CV_TOO_MUCH_WORK` once `max_steps` is us
 What to do:
 
 1. For a lock with the hard switch (`mlt_switch_width = 0`) at the default `convective_threshold = 0`, set `rtol` and `atol` to `1e-8`. Locks were seen at `rtol` `1e-6` and not at `1e-8`. A CVODE run logs one warning when `solver.rtol` is above `1e-8`.
-2. For a stall without this pattern, raise `max_steps`. The PROTEUS retry ladder raises `max_steps` and relaxes `rtol`, and the relaxed `rtol` can itself be above `1e-8` (see [PROTEUS coupling](proteus_coupling.md)). When the error is `AragogStepBoundError`, raise `max_steps_per_call` instead. PROTEUS does not retry a call that raises it: the coupling keeps the interior state of the step before and goes on, and the third failed call in a row stops the run.
+2. For a stall without this pattern, raise `max_steps`. The PROTEUS retry ladder raises `max_steps` and relaxes `rtol`, and the relaxed `rtol` can itself be above `1e-8` (see [PROTEUS coupling](proteus_coupling.md)). When the error is `AragogStepBoundError`, raise `max_steps_per_call` instead. PROTEUS does not retry a call that raises it: the coupling keeps the interior state of the step before and goes on, and the third failed call in a row stops the run. On the first call of a fresh start or a resume there is no state to keep, and the run stops with the error.
 3. If the stall persists with an effective `rtol` of `1e-8`, the cause is usually a sharp solidus or liquidus crossing, not the integrator class. Consider enabling [`phi_step_cap`](phi-step-cap.md).
 4. With `convective_threshold` above 0 (which needs `mlt_switch_width = 0`), the cause can also be a node whose gradient stays near $dS/dr = 0$. The default 0 does not have that jump. CVODE also stalled at `1e-8` at $D > 0$, and no remedy was measured there (see the note below).
 

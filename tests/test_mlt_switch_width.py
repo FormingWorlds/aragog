@@ -207,6 +207,7 @@ def test_the_smooth_law_matches_its_closed_form(regime):
             assert np.all(np.diff(kc) >= 0.0)
 
 
+@pytest.mark.slow
 @pytest.mark.reference_pinned
 @pytest.mark.physics_invariant
 @pytest.mark.timeout(120)

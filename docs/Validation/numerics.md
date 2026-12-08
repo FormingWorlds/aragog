@@ -567,7 +567,7 @@ This case has no plot: it checks that 57 arrays agree with stored arrays to a re
 
 **Why this check exists.** Aragog has 2 codes of the right-hand side, NumPy and JAX, and `use_jax_jacobian` selects the one a CVODE run uses. A width or a formula that differs between them gives 2 different laws.
 
-**What it tests.** The test builds a `core_module` solver state whose interior gradients all lie within $\pm 3.5w$, on both sides of 0. Both right-hand sides run on this state at the default $w$ and at $3w$, and the test compares their rates.
+**What it tests.** The test builds a `core_module` solver state whose interior gradients all lie within $\pm 3.5w$, on both sides of 0. Both right-hand sides run on this state at the default $w$ and at $3w$, each with the floor on and off, and the test compares their rates.
 
 **How we know the right answer.** The 2 implementations are independent codes of the same law. On the same state with the hard switch they differ by $1.3 \times 10^{-10}$ relative, because each rate is a small difference of large face fluxes.
 
@@ -588,19 +588,23 @@ This case has no plot: the 2 right-hand sides agree to round-off, so their curve
 
 **Why this check exists.** The default width changes the stable side of a run: a weakly stable face mixes, and a stable layer at the core-mantle boundary can carry heat down into the core.
 
-**What it tests.** This is a record, not a test. The runs are PROTEUS runs of an Earth-Moon pair from 0 to 22 yr, with the surface flux near $9 \times 10^5$ W m$^{-2}$, on 80, 140 and 200 mantle levels, each at $w = 0$ and at the default $w$. The table gives the values at 2, 12 and 22 yr; $u = (\partial S/\partial r)/w$.
+**What it tests.** Nothing is asserted. The runs are PROTEUS runs of an Earth-Moon pair from 0 to 22 yr, with the surface flux near $9 \times 10^5$ W m$^{-2}$, on 80, 140 and 200 mantle levels, each at $w = 0$ and at the default $w$. The table gives the values at 2, 12 and 22 yr; $u = (\partial S/\partial r)/w$ with $w = 10^{-8}$ in both columns. At 2 yr the core, near 6050 K, still loses heat into the mantle, so the CMB flux is positive; it turns into the core before 12 yr.
+
+**How we know the right answer.** There is no reference answer: each value at the default $w$ is compared with the same run at $w = 0$ at the same time.
+
+**Why it matters.** PROTEUS runs Aragog at the default $w$, so the core temperature, magma temperature and surface flux of a coupled run carry these differences.
 
 | Levels | Time [yr] | Faces with $2 \le u \le 55$, $w = 0$ / default $w$ | Core temperature, default $w$ minus $w = 0$ [K] | Magma temperature, default $w$ minus $w = 0$ [K] | Surface flux, default $w$ minus $w = 0$ [W m$^{-2}$] | Call-mean CMB flux, default $w$ [W m$^{-2}$] |
 |---|---|---|---|---|---|---|
-| 80 | 2 | 6 / 0 | +0.015 | $-4.7 \times 10^{-4}$ | -0.81 | $2.5 \times 10^{6}$ |
-| 80 | 12 | 23 / 0 | +0.037 | $-3.2 \times 10^{-4}$ | -0.54 | -841 |
-| 80 | 22 | 24 / 0 | +0.041 | $2.9 \times 10^{-3}$ | +4.87 | -151 |
-| 140 | 2 | 29 / 0 | +0.021 | $-7.3 \times 10^{-4}$ | -1.25 | $2.5 \times 10^{6}$ |
-| 140 | 12 | 30 / 1 | +0.068 | $-5.6 \times 10^{-4}$ | -0.94 | -1828 |
-| 140 | 22 | 32 / 0 | +0.083 | $-5.1 \times 10^{-4}$ | -0.85 | -573 |
-| 200 | 2 | 15 / 0 | +0.011 | $5.6 \times 10^{-4}$ | +0.95 | $2.5 \times 10^{6}$ |
-| 200 | 12 | 30 / 0 | +0.049 | $2.5 \times 10^{-4}$ | +0.45 | -1469 |
-| 200 | 22 | 44 / 1 | +0.059 | $2.2 \times 10^{-4}$ | +0.40 | -383 |
+| 80 | 2 | 6 / 0 | +0.015 | $-4.7 \times 10^{-4}$ | $-0.81$ | $2.5 \times 10^{6}$ |
+| 80 | 12 | 23 / 0 | +0.037 | $-3.2 \times 10^{-4}$ | $-0.54$ | -841 |
+| 80 | 22 | 24 / 0 | +0.041 | $2.9 \times 10^{-3}$ | $+4.87$ | -151 |
+| 140 | 2 | 29 / 0 | +0.021 | $-7.3 \times 10^{-4}$ | $-1.25$ | $2.5 \times 10^{6}$ |
+| 140 | 12 | 30 / 1 | +0.068 | $-5.6 \times 10^{-4}$ | $-0.94$ | -1828 |
+| 140 | 22 | 32 / 0 | +0.083 | $-5.1 \times 10^{-4}$ | $-0.85$ | -573 |
+| 200 | 2 | 15 / 0 | +0.011 | $5.6 \times 10^{-4}$ | $+0.95$ | $2.5 \times 10^{6}$ |
+| 200 | 12 | 30 / 0 | +0.049 | $2.5 \times 10^{-4}$ | $+0.45$ | -1469 |
+| 200 | 22 | 44 / 1 | +0.059 | $2.2 \times 10^{-4}$ | $+0.40$ | -383 |
 
 This record has no plot: the run files are not in the repository.
 
