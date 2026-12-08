@@ -47,21 +47,9 @@ def test_cli_versions_flag_lists_dependencies():
     assert result.exit_code == 0, result.output
     lines = result.output.strip().splitlines()
     assert lines[0].startswith('aragog '), lines
-    for name in ('numpy', 'scipy', 'jax', 'netCDF4'):
-        assert any(
-            ln.startswith(f'  {name}: ') and 'not installed' not in ln for ln in lines
-        ), lines
-    assert lines[-1] in ('  CVODE usable: yes', '  CVODE usable: no'), lines
-
-
-def test_versions_says_when_cvode_cannot_be_used(monkeypatch):
-    """With the CVODE package installed but not importable, the block shows its version and
-    says that the CVODE path cannot be used."""
-    from aragog.cli import _version_message
-    from aragog.solver import entropy_solver as es
-
-    monkeypatch.setattr(es, '_CVODE_AVAILABLE', False)
-    assert _version_message().splitlines()[-1] == '  CVODE usable: no'
+    deps = dict(ln.strip().split(': ', 1) for ln in lines[1:])
+    assert all(deps[n] != 'not installed' for n in ('numpy', 'scipy', 'jax', 'netCDF4')), deps
+    assert deps['CVODE usable'] == 'yes' or deps['CVODE usable'].startswith('no ('), deps
 
 
 def test_cli_help_prints_usage_and_exits_zero():

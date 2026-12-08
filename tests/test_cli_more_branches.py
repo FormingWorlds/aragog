@@ -339,12 +339,28 @@ def test_list_configs_skips_unreadable_entry(monkeypatch, tmp_path):
 # ──────────────────────────────────────────────────────────────────────
 
 
-def test_version_message_reads_distribution_metadata(monkeypatch):
+@pytest.mark.parametrize(
+    ('usable', 'err', 'line'),
+    [
+        (True, None, '  CVODE usable: yes'),
+        (
+            False,
+            'ImportError: no libsundials',
+            '  CVODE usable: no (ImportError: no libsundials)',
+        ),
+    ],
+)
+def test_version_message_reads_distribution_metadata(monkeypatch, usable, err, line):
     """Each version comes from the installed distribution, not an import (scikits-odes-sundials
-    shows its version without a SUNDIALS library); a missing distribution reads "not installed"."""
+    shows its version without a SUNDIALS library); a missing distribution reads "not installed";
+    the last line says whether CVODE imports and, if not, why."""
     import importlib.metadata as md
 
     import aragog.cli as cli_mod
+    from aragog.solver import entropy_solver as es
+
+    monkeypatch.setattr(es, '_CVODE_AVAILABLE', usable)
+    monkeypatch.setattr(es, '_CVODE_IMPORT_ERROR', err, raising=False)
 
     def _version(name):
         if name == 'jax':
@@ -356,6 +372,7 @@ def test_version_message_reads_distribution_metadata(monkeypatch):
     assert '  jax: not installed' in lines
     assert '  scikits-odes-sundials: 9.8.7' in lines
     assert '  numpy: 1.0' in lines
+    assert lines[-1] == line
 
 
 def test_vnv_handles_module_spec_load_failure(monkeypatch, tmp_path):
