@@ -115,6 +115,14 @@ def test_width_above_zero_with_a_threshold_is_refused(w, D):
     assert _energy(mlt_switch_width=0.0, convective_threshold=D).convective_threshold == D
 
 
+def test_a_threshold_at_the_default_width_names_the_way_out():
+    """A convective_threshold > 0 at the default width is refused with the setting that keeps it."""
+    with pytest.raises(
+        ValueError, match=r'set mlt_switch_width = 0 to use convective_threshold'
+    ):
+        _energy(convective_threshold=1e-6)
+
+
 def test_width_default_is_shared():
     """The parser, the config schema and the JAX parameters share the default 1e-8."""
     from aragog.parser import _EnergyParameters
