@@ -28,7 +28,6 @@ For the full subcommand reference see ``docs/Reference/cli.md``.
 
 from __future__ import annotations
 
-import importlib
 import importlib.metadata
 import importlib.resources
 import importlib.util
@@ -52,7 +51,8 @@ def _version_message() -> str:
 
     Lists the installed distribution versions of the libraries that affect solver behaviour
     (numpy, scipy, JAX, the CVODE package scikits-odes-sundials, netCDF4), read from the
-    package metadata, so a package whose import fails still shows its version.
+    package metadata, so a package whose import fails still shows its version, and whether the
+    CVODE path can be used (scikits-odes-sundials imports).
     """
     lines = [f'aragog {_ARAGOG_VERSION}']
     for name in ('numpy', 'scipy', 'jax', 'scikits-odes-sundials', 'netCDF4'):
@@ -61,6 +61,9 @@ def _version_message() -> str:
         except importlib.metadata.PackageNotFoundError:
             ver = 'not installed'
         lines.append(f'  {name}: {ver}')
+    from aragog.solver.entropy_solver import _CVODE_AVAILABLE
+
+    lines.append(f'  CVODE usable: {"yes" if _CVODE_AVAILABLE else "no"}')
     return '\n'.join(lines)
 
 
