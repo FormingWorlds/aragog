@@ -5,7 +5,8 @@ The file holds the outputs of the law at ``mlt_switch_width = 0`` for fixed inpu
 gradients ``X`` with D = 0 and D = 1e-6 in 3 regimes (floor-resolving, inviscid, viscous), and
 the right-hand side, kappa_h, kappa_c and dS/dr of the numpy path of the 15-node test solver on
 the profiles ``S0 + d k``. ``source_commit`` names the aragog commit the arrays were made at; a
-build at ``mlt_switch_width = 0`` of a later commit must give the same arrays.
+build at ``mlt_switch_width = 0`` of a later commit must give the same arrays. At a commit
+whose law has no width (the hard switch only) the build passes no width keyword.
 
 Usage: ``ARAGOG_TEST_EOS_DIR=<spider_eos of test-data-v1> python
 tests/reference/build_mlt_switch_width_w0.py <source_commit>`` from the repository root.
@@ -47,6 +48,16 @@ X = np.array(
 REGIMES = ((1e2, 1.0), (1e5, 1e-6), (1e5, 1e12))
 # Entropy step d [J/kg/K] between neighbouring cells of the numpy profiles S0 + d k.
 STEPS = (0.0, 2e-7, -2e-7, 2e-3, -2e-3, 2e-2, -2e-2, -20.0)
+
+
+def w0_keyword() -> dict:
+    """``{'mlt_switch_width': 0.0}`` where PhaseParams has the field, else ``{}``."""
+    import dataclasses
+
+    from aragog.jax import phase
+
+    names = {f.name for f in dataclasses.fields(phase.PhaseParams)}
+    return {'mlt_switch_width': 0.0} if 'mlt_switch_width' in names else {}
 
 
 def build(width: dict) -> dict[str, np.ndarray]:
@@ -91,6 +102,6 @@ def build(width: dict) -> dict[str, np.ndarray]:
 
 
 if __name__ == '__main__':
-    arrays = build({'mlt_switch_width': 0.0})
+    arrays = build(w0_keyword())
     np.savez_compressed(OUT, source_commit=np.array(sys.argv[1]), **arrays)
     print(f'wrote {OUT} ({len(arrays)} arrays)')
