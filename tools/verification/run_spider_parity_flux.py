@@ -294,7 +294,8 @@ def run_aragog_flux(F_surf, t_end_yr):
         gravitational_separation=False, mixing=False,
         radionuclides=False, tidal=False, tidal_array=[0.0],
         eddy_diffusivity_thermal=1.0, eddy_diffusivity_chemical=1.0,
-        kappah_floor=0.0, convective_threshold=0.0)
+        kappah_floor=0.0, convective_threshold=0.0,
+        mlt_switch_width=0.0)  # SPIDER's hard switch
 
     S0 = np.full(N, S_INIT)
 
