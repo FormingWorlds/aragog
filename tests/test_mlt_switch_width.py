@@ -104,7 +104,7 @@ def test_width_accepts_finite_non_negative_values(value):
 
 
 @settings(max_examples=40, deadline=None)
-@given(st.floats(1e-300, 1e3), st.floats(1e-300, 1e3))
+@given(st.floats(1e-30, 1e3), st.floats(1e-300, 1e3))
 def test_width_above_zero_with_a_threshold_is_refused(w, D):
     """w > 0 replaces the switch that D shifts, so w > 0 with D > 0 is refused; w = 0 with D is
     kept."""
