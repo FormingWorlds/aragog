@@ -681,3 +681,31 @@ def test_numpy_floor_with_rheology_on_is_the_zero_anchored_weight_at_a_mushy_nod
     assert kh_raw < 1.0e-3 * _KAPPAH_FLOOR * w_hand
     assert kh == pytest.approx(_KAPPAH_FLOOR * w_hand, rel=1.0e-12)
     assert abs(kh - _KAPPAH_FLOOR * ramp(phi_k)) > 0.05 * kh
+
+
+def _top_kappa_h(monkeypatch, *, kappah_floor: float, w: float, held: bool) -> float:
+    """kappa_h of the top node of a phi_rheo mush at dS/dr = -1e-6, with the surface held
+    at its temperature or not; the gradient match at the surface is switched off."""
+    from aragog.solver.entropy_state import EntropyState
+
+    monkeypatch.setattr(EntropyState, '_match_surface_gradient', lambda self: None)
+    eos = entropy_eos_copy(EOS_DIR)
+    state, mesh = _build_state(eos, kappah_floor=kappah_floor, convective_threshold=0.0)
+    state._mlt_switch_width = w
+    S_sol = np.asarray(eos.solidus_entropy(mesh.staggered.pressure)).ravel()
+    S_liq = np.asarray(eos.liquidus_entropy(mesh.staggered.pressure)).ravel()
+    S = S_sol + _PHI_MUSH * (S_liq - S_sol)
+    if held:
+        state._surface_temperature_bc = (float(S[-1]), 1500.0, 1.0)
+    state.update(S, time=0.0, dSdr=np.full(mesh.N + 1, -1.0e-6))
+    return float(state.eddy_diffusivity[-1])
+
+
+@needs_eos
+@pytest.mark.parametrize('w', [0.0, 1.0e-8], ids=['hard', 'smooth'])
+def test_numpy_surface_held_at_its_temperature_has_no_floor(monkeypatch, w):
+    """A surface held at its temperature keeps the mixing-length kappa_h of the top node at
+    both switch laws; without that condition the floor raises it."""
+    kh = _top_kappa_h(monkeypatch, kappah_floor=_KAPPAH_FLOOR, w=w, held=True)
+    assert kh == _top_kappa_h(monkeypatch, kappah_floor=0.0, w=w, held=True)
+    assert _top_kappa_h(monkeypatch, kappah_floor=_KAPPAH_FLOOR, w=w, held=False) > 10.0 * kh

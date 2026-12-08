@@ -26,6 +26,7 @@ from aragog.config.energy import (
     check_mlt_switch_width,
 )
 from aragog.jax.phase import RE_CRIT, PhaseParams, compute_mlt
+from aragog.solver.entropy_state import MLTDiffusivityError
 from aragog.utilities import tanh_weight
 from tests.conftest import assert_legend_clear, needs_eos, opaque_legend
 from tests.reference.build_mlt_switch_width_w0 import build
@@ -373,6 +374,16 @@ def test_jax_factory_with_another_width_is_refused():
     solver._check_jax_factory_width(lambda: None)  # a factory without PhaseParams is kept
 
 
+def _not_checked(*args):
+    """Fail if the diffusivity check raises on a state it must skip."""
+    from aragog.solver.entropy_state import check_mlt_diffusivities
+
+    try:
+        check_mlt_diffusivities(*args)
+    except MLTDiffusivityError as err:
+        pytest.fail(f'a state with a non-finite input was checked: {err}')
+
+
 @pytest.mark.parametrize('bad', [-1e-300, -1.0, float('nan'), float('inf')])
 @pytest.mark.parametrize('name', ['kappa_h', 'kappa_c'])
 def test_negative_or_non_finite_diffusivity_is_refused(bad, name):
@@ -387,8 +398,8 @@ def test_negative_or_non_finite_diffusivity_is_refused(bad, name):
     with pytest.raises(RuntimeError, match=rf'{name}\[1\]'):
         check_mlt_diffusivities(dsdr, *pair)
     check_mlt_diffusivities(dsdr, good, good)
-    check_mlt_diffusivities(np.array([-1e-8, float('nan'), 1e-8]), *pair)
-    check_mlt_diffusivities(dsdr, *pair, (good, np.array([1.0, float('inf'), 1.0])))
+    _not_checked(np.array([-1e-8, float('nan'), 1e-8]), *pair)
+    _not_checked(dsdr, *pair, (good, np.array([1.0, float('inf'), 1.0])))
     with pytest.raises(RuntimeError, match=rf'{name}\[1\]'):
         check_mlt_diffusivities(dsdr, *pair, (good, good))
 
@@ -401,7 +412,10 @@ def test_a_state_with_a_non_finite_temperature_is_not_checked():
     s = _solver(4, 1, 'gradient')
     y = np.array(s._S0, dtype=float)
     y[-2] = 149.0  # dS/dr at the top node: the surface entropy overflows the test EOS
-    s._dSdt_single(0.0, y)
+    try:
+        s._dSdt_single(0.0, y)
+    except MLTDiffusivityError as err:
+        pytest.fail(f'a state with a non-finite temperature was checked: {err}')
     assert np.isinf(np.asarray(s.state.phase_basic.temperature()).ravel()[-1])
     assert np.isnan(s.state._eddy_diffusivity[-1])
 

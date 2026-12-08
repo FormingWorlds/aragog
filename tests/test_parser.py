@@ -14,6 +14,8 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
 
 from aragog.config.energy import EnergyConfig
 from aragog.parser import (
@@ -603,3 +605,24 @@ def test_convective_threshold_default_and_zero(build):
     assert (
         build(convective_threshold=1.0e-6, mlt_switch_width=0.0).convective_threshold == 1.0e-6
     )
+
+
+@pytest.mark.parametrize('name', ['max_steps', 'max_steps_per_call'])
+@given(value=st.integers(min_value=-(2**63), max_value=2**63))
+@settings(max_examples=60, deadline=None)
+def test_solver_step_counts_below_one_are_refused(name, value):
+    """``max_steps`` and ``max_steps_per_call`` take any int of at least 1 and refuse the rest."""
+    kw = {'start_time': 0.0, 'end_time': 1.0, name: value}
+    if value < 1:
+        with pytest.raises(ValueError, match=rf'{name} must be >= 1'):
+            _SolverParameters(**kw)
+    else:
+        assert getattr(_SolverParameters(**kw), name) == value
+
+
+@pytest.mark.parametrize('name', ['max_steps', 'max_steps_per_call'])
+@pytest.mark.parametrize('value', [True, 1.0, '1', None])
+def test_solver_step_counts_must_be_ints(name, value):
+    """A bool, float, string or None for a step count raises TypeError naming the field."""
+    with pytest.raises(TypeError, match=rf'{name} must be an integer'):
+        _SolverParameters(start_time=0.0, end_time=1.0, **{name: value})
