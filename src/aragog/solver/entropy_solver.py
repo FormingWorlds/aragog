@@ -193,7 +193,8 @@ class CMBClosureError(RuntimeError):
 # Faults of the CMB terms that end a call: CVODE turns them into a failed step, and the call
 # goes back to its start solution.
 _CMB_FAULTS = (CMBClosureError, CMBEddyFluxError)
-# Faults the NumPy right-hand side hands back to the caller through CVODE.
+# Faults of the NumPy right-hand side, in CVODE or in the energy replay: the call raises and
+# goes back to its start solution.
 _RHS_FAULTS = (*_CMB_FAULTS, MLTDiffusivityError)
 
 
@@ -6668,7 +6669,7 @@ class EntropySolver:
             sol.energy_integrals = self._compute_step_energy_integrals(
                 None if stream is None else stream.quad
             )
-        except _CMB_FAULTS:
+        except _RHS_FAULTS:
             self._solution = last_accepted  # back to the solution held at the call start
             raise
         logger.info(
