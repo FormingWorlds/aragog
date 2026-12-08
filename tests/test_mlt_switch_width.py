@@ -58,6 +58,8 @@ def _energy(**kw):
         st.text(max_size=3),
         st.floats(max_value=-1e-300),
         st.floats(5e-324, 1e-30, exclude_max=True),
+        st.floats(1e3, 1e308, exclude_min=True),
+        st.just(10**400),
         st.just(float('nan')),
         st.just(float('inf')),
         st.just(float('-inf')),
@@ -65,7 +67,8 @@ def _energy(**kw):
     )
 )
 def test_width_rejects_values_outside_its_domain(value):
-    """Booleans, None, strings, negatives, widths in (0, 1e-30), NaN, +-inf and arrays are refused."""
+    """Booleans, None, strings, negatives, widths in (0, 1e-30) or above 1e3, NaN, +-inf and arrays
+    are refused."""
     with pytest.raises(ValueError, match='mlt_switch_width'):
         check_mlt_switch_width(value)
     with pytest.raises(ValueError, match='mlt_switch_width'):
@@ -76,17 +79,25 @@ def test_width_rejects_values_outside_its_domain(value):
 
 @settings(max_examples=40, deadline=None, derandomize=True)
 @given(st.floats(1e-6, 1e6), st.sampled_from([1.0, -1.0]))
-def test_the_law_at_the_smallest_width_is_finite(g, sign):
-    """At w = 1e-30 the law gives finite kappa_h and kappa_c for |dS/dr| up to 1e6."""
+def test_the_law_at_the_width_limits_is_finite(g, sign):
+    """At w = 1e-30 and w = 1e3 the law gives finite kappa_h and kappa_c for |dS/dr| up to 1e6."""
     for ml, nu in (INVISCID, VISCOUS):
-        kh, kc = _jax_kappa(np.array([sign * g, sign * g]), ml, nu, floor=10.0, w=1e-30)
-        assert np.all(np.isfinite(kh)) and np.all(np.isfinite(kc)), (g, sign, kh, kc)
+        for w in (1e-30, 1e3):
+            kh, kc = _jax_kappa(np.array([sign * g, sign * g]), ml, nu, floor=10.0, w=w)
+            assert np.all(np.isfinite(kh)) and np.all(np.isfinite(kc)), (g, sign, w, kh, kc)
+
+
+def test_width_limits_are_shared():
+    """The check reads its limits from aragog.config.energy."""
+    from aragog.config import energy
+
+    assert (energy.MLT_SWITCH_WIDTH_MIN, energy.MLT_SWITCH_WIDTH_MAX) == (1e-30, 1e3)
 
 
 @settings(max_examples=40, deadline=None, derandomize=True)
-@given(st.one_of(st.just(0.0), st.just(1e-30), st.floats(1e-30, 1e300)))
+@given(st.one_of(st.just(0.0), st.just(1e-30), st.just(1e3), st.floats(1e-30, 1e3)))
 def test_width_accepts_finite_non_negative_values(value):
-    """0 and every finite float from 1e-30 to 1e300 are kept."""
+    """0 and every float from 1e-30 to 1e3 are kept."""
     check_mlt_switch_width(value)
     assert _energy(mlt_switch_width=value).mlt_switch_width == value
     assert PhaseParams(mlt_switch_width=value).mlt_switch_width == value
