@@ -137,24 +137,28 @@ def test_zero_width_never_takes_the_smooth_path(monkeypatch):
 
 def _kappa(x, ml, nu, floor=0.0, phi=1.0):
     """kappa_h and kappa_c of Form A from its closed form (rheology off, eddy factors 1)."""
-    d = W * np.logaddexp(0.0, x / W)
-    pre = G * ALPHA * T * d / CP
-    v_inv = np.sqrt(pre * ml**2 / 16.0 + 1e-20)
-    v_visc = pre * ml**3 / (18.0 * nu)
-    w_inv = 0.5 * (1.0 + np.tanh((v_visc * ml / nu - RE_CRIT) / (0.01 * RE_CRIT)))
-    kc = ((1.0 - w_inv) * v_visc + w_inv * v_inv) * ml
+    kc = _kc(W * np.logaddexp(0.0, x / W), ml, nu)
     weight = expit(x / W) * float(tanh_weight(jnp.asarray(phi), 0.4, 0.15))
     return np.maximum(kc, floor * weight), kc
 
 
-def _jax_kappa(x, ml, nu, floor=0.0, phi=1.0):
+def _kc(d, ml, nu):
+    """kappa_c of the mixing-length law at the drive d (rheology off, eddy factors 1)."""
+    pre = G * ALPHA * T * d / CP
+    v_inv = np.sqrt(pre * ml**2 / 16.0 + 1e-20)
+    v_visc = pre * ml**3 / (18.0 * nu)
+    w_inv = 0.5 * (1.0 + np.tanh((v_visc * ml / nu - RE_CRIT) / (0.01 * RE_CRIT)))
+    return ((1.0 - w_inv) * v_visc + w_inv * v_inv) * ml
+
+
+def _jax_kappa(x, ml, nu, floor=0.0, phi=1.0, w=W):
     import equinox as eqx
 
     n = x.size
     ph = eqx.tree_at(
         lambda q: q.kinematic_viscosity, _phase(n, np.full(n, phi)), jnp.full(n, nu)
     )
-    p = PhaseParams(kappah_floor=floor, phi_rheo=0.4, phi_width=0.15, mlt_switch_width=W)
+    p = PhaseParams(kappah_floor=floor, phi_rheo=0.4, phi_width=0.15, mlt_switch_width=w)
     kh, kc = compute_mlt(jnp.asarray(-x), ph, _mesh(n, ml=ml), p)
     return np.asarray(kh), np.asarray(kc)
 
@@ -231,6 +235,63 @@ def test_form_a_curvature_is_bounded_and_the_law_converges_outside_the_band(vali
         return fig
 
     validation_plot(figure, 'mlt_switch_width_law')
+
+
+@pytest.mark.physics_invariant
+@settings(max_examples=200, deadline=None, derandomize=True)
+@given(
+    st.floats(10.0, 1.0e6),
+    st.sampled_from([1.0, -1.0]),
+    st.sampled_from([(INVISCID, 0.0), (VISCOUS, 10.0)]),
+)
+def test_the_law_outside_10_widths_stays_within_its_tail(u, sign, case):
+    """At x = sign u w with u >= 10 the law differs from the hard switch at the same state only by
+    its tail: on an unstable face (x > 0) kappa_h and kappa_c change by at most 2 exp(-u) relative,
+    and from u = 50 not at all; on a stable face kappa_h is at most floor exp(-u) plus kappa_c of
+    the drive w exp(-u)."""
+    (ml, nu), floor = case
+    x = np.array([0.0, sign * u * W])
+    kh, kc = _jax_kappa(x, ml, nu, floor)
+    kh0, kc0 = _jax_kappa(x, ml, nu, floor, w=0.0)
+    if sign > 0:
+        for k, k0 in ((kh[1], kh0[1]), (kc[1], kc0[1])):
+            assert abs(k / k0 - 1.0) <= 2.0 * np.exp(-u)
+            assert u < 50.0 or k == k0
+    else:
+        assert kh[1] <= (floor * np.exp(-u) + _kc(W * np.exp(-u), ml, nu)) * (1.0 + 1e-12)
+
+
+def test_the_numpy_law_outside_10_widths_stays_within_its_tail():
+    """The same bound on the NumPy state at one fixed entropy profile: faces at dS/dr = -u w with u
+    from 10 to 1e4 change kappa_h and kappa_c by at most 2 exp(-u) relative to the hard switch, and
+    from u = 50 not at all; the floor of 1e8 m2/s sets kappa_h up to u = 1e3."""
+    from aragog.solver.entropy_solver import EntropySolver
+    from tests.test_entropy_solver_const_properties_smoke import (
+        _build_const_properties_parameters,
+    )
+
+    p = _build_const_properties_parameters(n_nodes=40)
+    p.energy.kappah_floor = 1.0e8
+    s = EntropySolver(p, entropy_eos=None)
+    s.initialize()
+    rs = np.asarray(s._r_stag_flat)
+    u = np.logspace(1, 4, 19)
+    g = np.zeros(rs.size - 1)
+    g[: u.size] = -u * W
+    y = 3000.0 + np.concatenate([[0.0], np.cumsum(g * np.diff(rs))])
+    k = {}
+    for w in (W, 0.0):
+        s.state._mlt_switch_width = w
+        s._dSdt_single(0.0, y)
+        k[w] = (np.ravel(s.state._eddy_diffusivity).copy(), np.ravel(s.state._kappac).copy())
+    faces = slice(1, 1 + u.size)
+    u = -np.ravel(s.state._dSdr)[faces] / W  # the mesh gradient, within 1e-4 of the target
+    np.testing.assert_allclose(u, np.logspace(1, 4, 19), rtol=1e-4)
+    for got, ref in zip(k[W], k[0.0]):
+        rel = np.abs(got[faces] / ref[faces] - 1.0)
+        assert np.all(rel <= 2.0 * np.exp(-u))
+        assert np.array_equal(got[faces][u >= 50.0], ref[faces][u >= 50.0])
+    assert np.all(k[W][0][faces][u <= 1e3] == pytest.approx(1.0e8, rel=1e-3))
 
 
 @pytest.mark.slow
