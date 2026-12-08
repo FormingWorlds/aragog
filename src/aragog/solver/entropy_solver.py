@@ -171,7 +171,7 @@ class AcceptedStateRangeError(RuntimeError):
 
 
 class AragogStepBoundError(RuntimeError):
-    """The CVODE steps of one call reached ``solver.max_steps_per_call``.
+    """One call took a CVODE step past ``solver.max_steps_per_call``.
 
     Attributes ``t_start``, ``t_end`` and ``t_stop`` [yr] give the call span and the time the
     call stopped at; ``steps`` and ``bound`` the CVODE steps of the call and the bound.
@@ -5320,7 +5320,7 @@ class EntropySolver:
                 return -1
             if bound is not None:  # CVODE's own step count; rootfn also runs between steps
                 steps = steps0 + int(cv['o'].get_info()['NumSteps'])
-                if steps >= bound[0]:
+                if steps > bound[0]:  # a call may take bound steps; it stops at the next one
                     b, t0, t1, t_ref = bound
                     fault.append(AragogStepBoundError(t0, t1, float(t) * t_ref, steps, b))
                     return -1

@@ -52,9 +52,10 @@ class SolverConfig:
         Maximum number of internal CVODE steps per output interval (SUNDIALS mxstep).
     max_steps_per_call : int
         Maximum number of CVODE steps of one call, summed over all its output intervals and
-        rate-cap segments. A call that reaches it stops and raises ``AragogStepBoundError``,
-        whose message names the call span, the stop time, the steps and the bound. Default
-        500000.
+        rate-cap segments. A call may take this many steps; at the first step past it the call
+        stops and raises ``AragogStepBoundError``, whose message names the call span, the stop
+        time, the steps and the bound. Used only with ``solver_method = 'cvode'``; the scipy
+        methods have no bound. Default 500000.
     tcore_change_limit : float or None
         Optional per-solve core-temperature change limit [K]. The flag is
         also set, independent of this limit, when any sampled core

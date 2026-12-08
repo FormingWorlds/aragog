@@ -1,4 +1,4 @@
-"""A call stops with a clear error when its CVODE steps reach ``solver.max_steps_per_call``.
+"""A call stops with a clear error at its first CVODE step past ``solver.max_steps_per_call``.
 
 The 15-node solver of ``tests/test_cmb_closure_ledger.py`` takes a few hundred CVODE steps over
 its rate-cap segments for a 20-yr call, so a bound of 50 stops it inside the call.
@@ -60,9 +60,9 @@ def test_call_stops_at_the_step_bound_with_a_clear_error():
         solver.solve()
     err = info.value
     assert type(err).__name__ == 'AragogStepBoundError'
-    assert err.steps == BOUND
+    assert err.steps == BOUND + 1
     assert err.bound == BOUND
-    assert solver._call_steps == BOUND  # summed over the segments, not counted per segment
+    assert solver._call_steps == BOUND + 1  # summed over the segments, not counted per segment
     assert err.t_start == pytest.approx(0.0)
     assert err.t_end == pytest.approx(20.0)
     assert err.t_start < err.t_stop < err.t_end
@@ -71,7 +71,7 @@ def test_call_stops_at_the_step_bound_with_a_clear_error():
         f'{err.t_start:.9g}',
         f'{err.t_end:.9g}',
         f'{err.t_stop:.9g}',
-        f'{BOUND} CVODE steps',
+        f'{BOUND + 1} CVODE steps',
     ):
         assert part in msg, (part, msg)
 
@@ -90,11 +90,13 @@ def test_per_interval_limit_fires_first_when_it_is_smaller():
 
 @needs_eos
 def test_call_bound_fires_first_when_it_is_smaller():
-    """With the call bound below mxstep the call stops at the bound."""
+    """With the call bound below mxstep the call stops at its first step past the bound."""
     solver = _solver(0.9, end_time=20.0, solver_method='cvode')
     solver.parameters.solver.max_steps_per_call = 3
     solver._max_steps = 10
-    with pytest.raises(RuntimeError, match=r'after 3 CVODE steps \(bound'):
+    with pytest.raises(
+        RuntimeError, match=r'after 4 CVODE steps \(bound solver\.max_steps_per_call = 3\)'
+    ):
         solver.solve()
 
 
@@ -170,7 +172,7 @@ def test_bound_counts_the_repeats_inside_one_solve(monkeypatch):
 
     monkeypatch.setattr(solver, '_solve_call', twice)
     solver.parameters.solver.max_steps_per_call = 700
-    with pytest.raises(RuntimeError, match=r'after 700 CVODE steps'):
+    with pytest.raises(RuntimeError, match=r'after 701 CVODE steps'):
         solver.solve()
 
 
@@ -191,5 +193,5 @@ def test_bound_counts_a_rerun_through_solve(monkeypatch):
 
     monkeypatch.setattr(solver, '_solve_call', rerun)
     solver.parameters.solver.max_steps_per_call = 700
-    with pytest.raises(RuntimeError, match=r'after 700 CVODE steps'):
+    with pytest.raises(RuntimeError, match=r'after 701 CVODE steps'):
         solver.solve()
