@@ -165,7 +165,7 @@ def test_zero_width_never_takes_the_smooth_path(monkeypatch):
 
 
 def _kappa(x, ml, nu, floor=0.0, phi=1.0):
-    """kappa_h and kappa_c of Form A from its closed form (rheology off, eddy factors 1)."""
+    """kappa_h and kappa_c of the smooth law from its closed form (rheology off, eddy factors 1)."""
     kc = _kc(W * np.logaddexp(0.0, x / W), ml, nu)
     weight = expit(x / W) * float(tanh_weight(jnp.asarray(phi), 0.4, 0.15))
     return np.maximum(kc, floor * weight), kc
@@ -200,8 +200,8 @@ INVISCID, VISCOUS = (1e5, 1e-6), (1e5, 1e12)
 @pytest.mark.reference_pinned
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('regime', [INVISCID, VISCOUS], ids=['inviscid', 'viscous'])
-def test_form_a_matches_its_closed_form(regime):
-    """compute_mlt equals the closed form of Form A to 1e-12 on x in [-100 w, 100 w] and on |x|
+def test_the_smooth_law_matches_its_closed_form(regime):
+    """compute_mlt equals the closed form of the smooth law to 1e-12 on x in [-100 w, 100 w] and on |x|
     from 1e-3 w to 1e6 w, with and without the kappa_h floor, and is monotone in x."""
     ml, nu = regime
     for x in (X_LIN, X_LOG):
@@ -216,7 +216,7 @@ def test_form_a_matches_its_closed_form(regime):
 
 @pytest.mark.reference_pinned
 @pytest.mark.physics_invariant
-def test_form_a_curvature_is_bounded_and_the_law_converges_outside_the_band(validation_plot):
+def test_the_smooth_law_curvature_is_bounded_and_converges_outside_the_band(validation_plot):
     """On the inviscid branch kappa = a sqrt(d): |kappa''| stays below 0.0745 a / w^1.5 (+5 %),
     kappa is a sqrt(w ln 2) at x = 0, and the relative change from the hard switch is 6.7e-4 at
     x = 5 w and below 1e-10 from x = 20 w."""

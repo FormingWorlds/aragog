@@ -541,7 +541,7 @@ In this section $x = -\partial S/\partial r$, and $a$ is the factor of the invis
 ??? info "Test details"
     - Reference: the closed form of the softplus drive and the logistic weight
     - Tolerance: relative $10^{-12}$ against the closed form; $|\kappa_h''| \le 1.05 \times 0.0745\,a\,w^{-3/2}$; $\kappa_h(0) = a (w \ln 2)^{1/2}$ to $10^{-12}$; relative change from the hard switch $6.71 \times 10^{-4}$ (to 1 %) at $x = 5w$ and below $10^{-10}$ at $20w$ and $40w$
-    - Test id: `tests/test_mlt_switch_width.py::test_form_a_matches_its_closed_form`, `tests/test_mlt_switch_width.py::test_form_a_curvature_is_bounded_and_the_law_converges_outside_the_band`
+    - Test id: `tests/test_mlt_switch_width.py::test_the_smooth_law_matches_its_closed_form`, `tests/test_mlt_switch_width.py::test_the_smooth_law_curvature_is_bounded_and_converges_outside_the_band`
     - Command: `pytest tests/test_mlt_switch_width.py -m reference_pinned`
 
 ### Zero width gives the hard switch
