@@ -316,6 +316,24 @@ def test_the_numpy_law_outside_10_widths_stays_within_its_tail():
     assert np.all(k[W][0][faces][u <= 1e3] == pytest.approx(1.0e8, rel=1e-3))
 
 
+def test_the_numpy_law_inside_the_band_matches_its_closed_form():
+    """Inside the band, |dS/dr| <= 3 w, the NumPy state gives kappa_c of the hard switch at the drive
+    w ln(1 + exp(-u)), and a kappa_h floor share proportional to the logistic weight 1 / (1 + e^u)."""
+    u = np.linspace(-3.0, 3.0, 13)
+    faces = slice(1, 1 + u.size)
+    out = {}
+    for w, g in ((W, u * W), (0.0, -W * np.logaddexp(0.0, -u))):
+        s, y = _const_solver(lambda n, g=g: np.concatenate([g, np.full(n - g.size, -1.0e-3)]))
+        s.state._mlt_switch_width = w
+        s._dSdt_single(0.0, y)
+        out[w] = [np.ravel(a)[faces].copy() for a in (s.state._dSdr, s.state._kappac)]
+        out[w].append(np.ravel(s.state._eddy_diffusivity)[faces].copy())
+    g, kc, kh = out[W]
+    np.testing.assert_allclose(kc, out[0.0][1], rtol=1e-4)  # the mesh gradients differ by 1e-5
+    share = kh / expit(-g / W)
+    assert np.all(kh > kc) and np.ptp(share) <= 1e-12 * share[0]
+
+
 @pytest.mark.parametrize('w', [0.0, 3.0e-8])
 def test_the_configured_width_reaches_the_numpy_state(w):
     """A width other than the default reaches the numpy state of the solver."""
