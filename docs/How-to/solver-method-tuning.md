@@ -32,7 +32,7 @@ A call that stalls or runs far slower than expected can be locked at the convect
 Signs of a lock:
 
 - The step stays at one small value.
-- The entropy difference across one basic node oscillates with period 2 (around zero in the measured locks, all at $D = 0$).
+- The entropy difference across one basic node oscillates with period 2 (around zero in the measured locks, all with the hard switch at $D = 0$).
 - In the measured locks CVODE used about 1.4 RHS evaluations per step (1.14 in a recorded run on the quasi_steady core) and evaluated its Jacobian about every 50 to 60 steps. With INFO logging, the `CVODE stats` line shows `rhs_wrap/nst` and a small `last_step`.
 
 A lock can run for a long time, end in `CV_TOO_MUCH_WORK` once `max_steps` is used up in one output interval, or raise `AragogStepBoundError` at the first CVODE step past `max_steps_per_call` (default 500000), counted over all intervals of the call.

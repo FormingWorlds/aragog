@@ -34,7 +34,7 @@ The eddy diffusivity $\kappa_h$ is the product of $l$ and a velocity scale that 
 The viscous limit recovers the laminar Stokes-like scaling $\kappa_h \propto l^4/\nu$ at low Re, the inviscid limit recovers the free-fall scaling $\kappa_h \propto l^2 (\alpha g T \,|\partial S/\partial r|/c_p)^{1/2}$ at high Re.
 This is the Abe (1993) two-regime form; SPIDER implements it as a hard `if/else` on Re, Aragog as a tanh blend so the JAX Jacobian stays smooth.
 
-A phase-modulated diffusivity floor `kappah_floor` is an Aragog addition. It lifts the eddy diffusivity in unstable cells by an amount that follows the melt fraction across the rheological ramp:
+A phase-modulated diffusivity floor `kappah_floor` is an Aragog addition. It lifts the eddy diffusivity in unstable cells, and with the default $w$ in a narrow band on the stable side, by an amount that follows the melt fraction across the rheological ramp:
 
 - about `kappah_floor` in a liquid, half of it at the ramp centre, and $4.8 \times 10^{-3}$ of it in a solid (0.048 m$^2$ s$^{-1}$ at `kappah_floor` = 10), with the rheology off;
 - exactly 0 in a fully solid cell ($\phi = 0$) with `rheology.enabled = true` ([Solid-state convection, Section 7](solid_state_convection.md#7-interaction-with-the-eddy-diffusivity-floor));
@@ -73,8 +73,8 @@ Limits:
 - $w$ must be 0 or a number from $10^{-30}$ to $10^{3}$; any other value raises `ValueError` when the configuration loads. The upper limit is far above the entropy gradients of magma ocean runs, which stay below about 2 J kg⁻¹ K⁻¹ m⁻¹ in the runs we checked; a wider switch spans every face.
 - $w > 0$ with `convective_threshold` above 0 raises `ValueError`, because the smooth switch replaces the shift by $D$.
 - $w = 0$ gives the hard switch.
-- On a weakly stable face, with $u = (\partial S/\partial r)/w$ from 0 to a few, the law carries heat down the entropy gradient: $|F_\mathrm{conv}| = \rho T a\,w^{3/2}\,u\,[\ln(1 + e^{-u})]^{1/2}$, at most $0.7138\,\rho T a\,w^{3/2}$ at $u = 2.116$. For the melt cell of the example above, with $\rho = 4500$ kg m$^{-3}$, that is 1.1e3 W m$^{-2}$.
-- Below $u = 2.116$ this flux grows with the gradient, so the face relaxes toward $u = 0$. Above it the flux falls as the gradient grows, so the face steepens until the flux is negligible. Where the temperature still falls upward, the downward flux runs against the temperature gradient and lowers the total entropy. It moves heat from one cell into the next, so energy is conserved.
+- On a weakly stable face, with $u = (\partial S/\partial r)/w$ from 0 to a few, the law carries heat down the entropy gradient: $|F_\mathrm{conv}| = \rho T a\,w^{3/2}\,u\,[\ln(1 + e^{-u})]^{1/2}$, at most $0.7138\,\rho T a\,w^{3/2}$ at $u = 2.116$ on the inviscid branch. For the melt cell of the example above, with $\rho = 4500$ kg m$^{-3}$, that is 1.1e3 W m$^{-2}$. Where the viscous branch sets $\kappa_h$, which is proportional to the drive, the flux goes as $u\,\ln(1 + e^{-u})$ and peaks at $u = 1.145$; where the floor sets it, as $u/(1 + e^{u})$ with its peak at $u = 1.278$.
+- Below the peak this flux grows with the gradient, so the face relaxes toward $u = 0$. Above it the flux falls as the gradient grows, so the face steepens until the flux is negligible. Where the temperature still falls upward, the downward flux runs against the temperature gradient and lowers the total entropy. It moves heat from one cell into the next, so energy is conserved.
 - Each solver call reports where stable faces mix above conduction and how much heat flows into the core ([Energy diagnostics](energy_diagnostics.md#stable-face-mixing-of-a-call)).
 
 **Where this is checked.** [Validation: the switch at zero entropy gradient](../Validation/numerics.md#the-switch-at-zero-entropy-gradient); what the switch does in a coupled run is in [The switch in a coupled run](../Validation/numerics.md#the-switch-in-a-coupled-run).

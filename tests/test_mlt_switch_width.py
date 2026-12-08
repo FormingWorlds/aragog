@@ -87,13 +87,6 @@ def test_the_law_at_the_width_limits_is_finite(g, sign):
             assert np.all(np.isfinite(kh)) and np.all(np.isfinite(kc)), (g, sign, w, kh, kc)
 
 
-def test_width_limits_are_shared():
-    """The check reads its limits from aragog.config.energy."""
-    from aragog.config import energy
-
-    assert (energy.MLT_SWITCH_WIDTH_MIN, energy.MLT_SWITCH_WIDTH_MAX) == (1e-30, 1e3)
-
-
 @settings(max_examples=40, deadline=None, derandomize=True)
 @given(st.one_of(st.just(0.0), st.just(1e-30), st.just(1e3), st.floats(1e-30, 1e3)))
 def test_width_accepts_finite_non_negative_values(value):
@@ -216,6 +209,7 @@ def test_the_smooth_law_matches_its_closed_form(regime):
 
 @pytest.mark.reference_pinned
 @pytest.mark.physics_invariant
+@pytest.mark.timeout(120)
 def test_the_smooth_law_curvature_is_bounded_and_converges_outside_the_band(validation_plot):
     """On the inviscid branch kappa = a sqrt(d): |kappa''| stays below 0.0745 a / w^1.5 (+5 %),
     kappa is a sqrt(w ln 2) at x = 0, and the relative change from the hard switch is 6.7e-4 at

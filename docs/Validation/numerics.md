@@ -521,6 +521,7 @@ Which rule causes the gap in this run is not measured; near $96\text{ Myr}$ in t
 The mixing-length law turns convection on where the entropy gradient $\partial S/\partial r$ becomes negative.
 By default it does so over a small width $w$ = `energy.mlt_switch_width` ($10^{-8}$ J kg$^{-1}$ K$^{-1}$ m$^{-1}$), with the softplus drive and the logistic floor weight of [Mixing-length theory](../Explanations/mixing_length.md#the-switch-at-zero-entropy-gradient).
 The cases below check that formula, its limit far from the switch, the hard switch at $w = 0$, and the agreement of the NumPy and JAX code inside the switch.
+The last part is a record of coupled runs that shows what the switch does in a run; it is not a test.
 In this section $x = -\partial S/\partial r$, and $a$ is the factor of the inviscid branch, $\kappa_h = a\,x^{1/2}$ with the hard switch.
 
 ### The smooth law against its closed form, slope and limit
@@ -566,7 +567,7 @@ This case has no plot: it checks that 57 arrays agree with stored arrays to a re
 
 **Why this check exists.** Aragog has 2 codes of the right-hand side, NumPy and JAX, and `use_jax_jacobian` selects the one a CVODE run uses. A width or a formula that differs between them gives 2 different laws.
 
-**What it tests.** The test builds a `core_module` solver state whose interior gradients all lie within $\pm 3.5w$, on both sides of 0. Both right-hand sides run on this state at the default $w$, and the test compares their rates.
+**What it tests.** The test builds a `core_module` solver state whose interior gradients all lie within $\pm 3.5w$, on both sides of 0. Both right-hand sides run on this state at the default $w$ and at $3w$, and the test compares their rates.
 
 **How we know the right answer.** The 2 implementations are independent codes of the same law. On the same state with the hard switch they differ by $1.3 \times 10^{-10}$ relative, because each rate is a small difference of large face fluxes.
 
@@ -580,22 +581,30 @@ This case has no plot: the 2 right-hand sides agree to round-off, so their curve
     - Test id: `tests/test_mlt_switch_width_slow.py::test_numpy_and_jax_rhs_agree_inside_the_band`
     - Command: `pytest tests/test_mlt_switch_width_slow.py -k rhs_agree_inside_the_band`
 
-??? note "A residual drive on the NumPy path"
+??? note "A residual drive on the NumPy path with the hard switch"
     With $w = 0$, for $0 \le \partial S/\partial r$ below about $10^{-22}$ the NumPy path keeps a residual drive ($5 \times 10^{-31}$ at 0, falling to 0 near $10^{-22}$) from the smoothing of $|\partial S/\partial r|$. It gives $\kappa_c$ (and $\kappa_h$ when the floor is off) of order $10^{-18}$ m$^2$ s$^{-1}$ or less in a mush and $10^{-8}$ to $10^{-7}$ in a liquid in test states; the value depends on the EOS tables and the mixing length, and the JAX path gives 0.
 
 ### The switch in a coupled run
 
-This is a record of coupled runs, not a test. The runs are PROTEUS runs of an Earth-Moon pair from 0 to 22 yr, with the surface flux near $9 \times 10^5$ W m$^{-2}$, on 80, 140 and 200 mantle levels, each at $w = 0$ and at the default $w$; the run files are not in the repository.
+**Why this check exists.** The default width changes the stable side of a run: a weakly stable face mixes, and a stable layer at the core-mantle boundary can carry heat down into the core.
 
-| Quantity, at 2, 12 and 22 yr | Value |
-|---|---|
-| Stable faces with $u = (\partial S/\partial r)/w$ from 2 to 55, at 12 and 22 yr | 23 to 44 with $w = 0$; 0 or 1 with the default $w$ |
-| Core temperature at 22 yr, default $w$ minus $w = 0$ | +0.04 to +0.08 K |
-| Most negative call-mean CMB flux, default $w$ | $-1.8 \times 10^3$ W m$^{-2}$ (140 levels, 12 yr) |
-| Magma temperature, default $w$ minus $w = 0$ | below $3 \times 10^{-3}$ K in magnitude |
-| Surface flux, default $w$ minus $w = 0$ | below 5 W m$^{-2}$ in magnitude |
+**What it tests.** This is a record, not a test. The runs are PROTEUS runs of an Earth-Moon pair from 0 to 22 yr, with the surface flux near $9 \times 10^5$ W m$^{-2}$, on 80, 140 and 200 mantle levels, each at $w = 0$ and at the default $w$. The table gives the values at 2, 12 and 22 yr; $u = (\partial S/\partial r)/w$.
 
-With the default $w$ the faces of a growing stable layer do not stay in the band: the layer splits into blocks of steep faces ($u$ above 55), and the layout of the blocks changes with the number of levels. While the layer forms, the law carries heat down into the core. The 3 meshes do not converge to one profile, so the numbers hold for these runs only. Each call reports the stable faces that mix above conduction and the CMB heat into the core ([Mixing-length theory](../Explanations/mixing_length.md#the-switch-at-zero-entropy-gradient)), so a run shows where this happens.
+| Levels | Time [yr] | Faces with $2 \le u \le 55$, $w = 0$ / default $w$ | Core temperature, default $w$ minus $w = 0$ [K] | Magma temperature, default $w$ minus $w = 0$ [K] | Surface flux, default $w$ minus $w = 0$ [W m$^{-2}$] | Call-mean CMB flux, default $w$ [W m$^{-2}$] |
+|---|---|---|---|---|---|---|
+| 80 | 2 | 6 / 0 | +0.015 | $-4.7 \times 10^{-4}$ | -0.81 | $2.5 \times 10^{6}$ |
+| 80 | 12 | 23 / 0 | +0.037 | $-3.2 \times 10^{-4}$ | -0.54 | -841 |
+| 80 | 22 | 24 / 0 | +0.041 | $2.9 \times 10^{-3}$ | +4.87 | -151 |
+| 140 | 2 | 29 / 0 | +0.021 | $-7.3 \times 10^{-4}$ | -1.25 | $2.5 \times 10^{6}$ |
+| 140 | 12 | 30 / 1 | +0.068 | $-5.6 \times 10^{-4}$ | -0.94 | -1828 |
+| 140 | 22 | 32 / 0 | +0.083 | $-5.1 \times 10^{-4}$ | -0.85 | -573 |
+| 200 | 2 | 15 / 0 | +0.011 | $5.6 \times 10^{-4}$ | +0.95 | $2.5 \times 10^{6}$ |
+| 200 | 12 | 30 / 0 | +0.049 | $2.5 \times 10^{-4}$ | +0.45 | -1469 |
+| 200 | 22 | 44 / 1 | +0.059 | $2.2 \times 10^{-4}$ | +0.40 | -383 |
+
+This record has no plot: the run files are not in the repository.
+
+**Known limit.** With the default $w$ the faces of a growing stable layer do not stay in the band: the layer splits into blocks of steep faces ($u$ above 55), and the layout of the blocks changes with the number of levels. While the layer forms, the law carries heat down into the core. The 3 meshes do not converge to one profile, so the numbers hold for these runs only. Each call reports the stable faces that mix above conduction and the CMB heat into the core ([Energy diagnostics](../Explanations/energy_diagnostics.md#stable-face-mixing-of-a-call)), so a run shows where this happens.
 
 [^cite-ruedas2017]: T. Ruedas, *[Radioactive heat production of six geologically important nuclides](https://doi.org/10.1002/2017GC006997)*, Geochemistry, Geophysics, Geosystems, 18, 3530–3541, 2017. [SciX](https://scixplorer.org/abs/2017GGG....18.3530R/abstract).
 [^cite-jacobsen2008]: B. Jacobsen, Q.-Z. Yin, F. Moynier, Y. Amelin, A. N. Krot, K. Nagashima, I. D. Hutcheon, H. Palme, *[26Al-26Mg and 207Pb-206Pb systematics of Allende CAIs: Canonical solar initial 26Al/27Al ratio reinstated](https://doi.org/10.1016/j.epsl.2008.05.003)*, Earth and Planetary Science Letters, 272, 353-364, 2008. [SciX](https://scixplorer.org/abs/2008E%26PSL.272..353J/abstract).
