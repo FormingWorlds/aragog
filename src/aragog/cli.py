@@ -61,9 +61,11 @@ def _version_message() -> str:
         except importlib.metadata.PackageNotFoundError:
             ver = 'not installed'
         lines.append(f'  {name}: {ver}')
-    from aragog.solver.entropy_solver import _CVODE_AVAILABLE
+    from aragog.solver import entropy_solver as es
 
-    lines.append(f'  CVODE usable: {"yes" if _CVODE_AVAILABLE else "no"}')
+    lines.append(
+        f'  CVODE usable: {"yes" if es._CVODE_AVAILABLE else f"no ({es._CVODE_IMPORT_ERROR})"}'
+    )
     return '\n'.join(lines)
 
 

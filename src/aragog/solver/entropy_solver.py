@@ -101,8 +101,10 @@ try:
 
     _CVODE_AVAILABLE = True
     _CV_ROOTFN_AVAILABLE = True
-except ImportError:  # pragma: no cover
+    _CVODE_IMPORT_ERROR = None
+except ImportError as _exc:  # pragma: no cover
     _CVODE_AVAILABLE = False
+    _CVODE_IMPORT_ERROR = f'{type(_exc).__name__}: {_exc}'
     _CV_ROOTFN_AVAILABLE = False
     _scikits_cvode = None  # type: ignore[assignment]
     _CV_RootFunction = object  # type: ignore[misc,assignment]
@@ -6181,11 +6183,10 @@ class EntropySolver:
         if solver_method == 'cvode' and not _CVODE_AVAILABLE:
             logger.warning(
                 'EntropySolver: solver_method="cvode" requested but '
-                'scikits-odes-sundials cannot be imported (not installed, or its SUNDIALS '
-                'library is missing); falling back to scipy '
-                'Radau. Install it with pip install "fwl-aragog[cvode]" (it builds against '
-                'the SUNDIALS library; see the installation guide) to enable the production '
-                'CVODE path (same solver SPIDER uses).'
+                f'scikits-odes-sundials cannot be imported ({_CVODE_IMPORT_ERROR}); falling '
+                'back to scipy Radau. Install it with pip install "fwl-aragog[cvode]" (it '
+                'builds against the SUNDIALS library; see the installation guide) to enable '
+                'the production CVODE path (same solver SPIDER uses).'
             )
         use_cvode = solver_method == 'cvode' and _CVODE_AVAILABLE
         self._cvode_step_powers_batch = self._cvode_lid_weights_batch = None
