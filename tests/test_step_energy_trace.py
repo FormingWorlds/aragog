@@ -758,6 +758,7 @@ _FIELDS = {
     'F_int': 'step_dE_F_int_J',
     'F_cmb': 'step_dE_F_cmb_J',
     'F_cmb_step_avg': 'F_cmb',
+    'F_cmb_down': 'step_dE_F_cmb_down_J',
     'Q_radio': 'step_dE_Q_radio_J',
     'Q_tidal': 'step_dE_Q_tidal_J',
     'Q_radio_cons': 'step_dE_Q_radio_cons_J',
@@ -802,7 +803,7 @@ def test_a_failed_solve_reports_zero_integrals(monkeypatch):
     out = s.get_state()
     assert s.stop_early and not calls
     zero = [f for k, f in _FIELDS.items() if k not in ('F_cmb_step_avg', 'core_tol')]
-    assert [getattr(out, f) for f in zero] == [0.0] * 9
+    assert [getattr(out, f) for f in zero] == [0.0] * 10
     assert math.isnan(out.step_core_tol_J)
 
 
