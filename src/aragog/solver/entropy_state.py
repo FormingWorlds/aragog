@@ -731,9 +731,7 @@ class EntropyState:
         w = self._mlt_switch_width
         if w > 0.0:
             conv_drive = w * np.logaddexp(0.0, -self._dSdr / w)
-            floor_mask = np.exp(
-                -np.logaddexp(0.0, self._dSdr / w)
-            )  # logistic, exact in both tails
+            floor_mask = np.exp(-np.logaddexp(0.0, self._dSdr / w))  # logistic
         else:
             floor_mask = self._dSdr < self._convective_threshold
             conv_drive = np.maximum(

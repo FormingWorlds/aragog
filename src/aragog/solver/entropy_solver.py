@@ -1879,12 +1879,9 @@ class EntropySolver:
 
     def _check_jax_factory_width(self, candidate) -> None:
         """Raise ValueError if a JAX factory or RHS carries another ``mlt_switch_width``."""
-        width = getattr(
-            getattr(getattr(self, 'parameters', None), 'energy', None), 'mlt_switch_width', None
-        )
-        pp = getattr(candidate, 'phase_params', candidate)
-        cand = getattr(pp, 'mlt_switch_width', None)
-        if width is not None and cand is not None and cand != width:
+        width = self.parameters.energy.mlt_switch_width
+        cand = getattr(getattr(candidate, 'phase_params', candidate), 'mlt_switch_width', None)
+        if cand is not None and cand != width:
             raise ValueError(
                 f'JAX CVODE factory PhaseParams.mlt_switch_width ({cand!r}) does not match '
                 f'parameters.energy.mlt_switch_width ({width!r})'
