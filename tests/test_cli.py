@@ -48,7 +48,10 @@ def test_cli_versions_flag_lists_dependencies():
     lines = result.output.strip().splitlines()
     assert lines[0].startswith('aragog '), lines
     deps = dict(ln.strip().split(': ', 1) for ln in lines[1:])
-    assert all(deps[n] != 'not installed' for n in ('numpy', 'scipy', 'jax', 'netCDF4')), deps
+    assert all(
+        deps.get(n, 'not installed') != 'not installed'
+        for n in ('numpy', 'scipy', 'jax', 'netCDF4')
+    ), deps
     assert deps['CVODE usable'] == 'yes' or deps['CVODE usable'].startswith('no ('), deps
 
 

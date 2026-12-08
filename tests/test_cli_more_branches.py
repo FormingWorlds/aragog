@@ -375,6 +375,25 @@ def test_version_message_reads_distribution_metadata(monkeypatch, usable, err, l
     assert lines[-1] == line
 
 
+def test_cvode_import_error_text_is_kept_when_the_package_cannot_import():
+    """With scikits_odes_sundials blocked, a fresh interpreter imports the solver module with
+    CVODE off and keeps the import error text that --versions and the fallback warning print."""
+    import os
+    import subprocess
+    import sys
+
+    code = (
+        "import sys; sys.modules['scikits_odes_sundials'] = None\n"
+        'import aragog.solver.entropy_solver as es\n'
+        'print(es._CVODE_AVAILABLE, es._CVODE_IMPORT_ERROR)'
+    )
+    env = dict(os.environ, PYTHONPATH=os.pathsep.join(p for p in sys.path if p))
+    out = subprocess.run(
+        [sys.executable, '-c', code], env=env, capture_output=True, text=True, check=True
+    ).stdout
+    assert out.startswith('False ModuleNotFoundError: '), out
+
+
 def test_vnv_handles_module_spec_load_failure(monkeypatch, tmp_path):
     """Line 921 of cli.py: when ``importlib.util.spec_from_file_location``
     cannot build a spec / loader, ``aragog vnv <topic>`` must raise
