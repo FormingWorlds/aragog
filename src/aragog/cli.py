@@ -29,6 +29,7 @@ For the full subcommand reference see ``docs/Reference/cli.md``.
 from __future__ import annotations
 
 import importlib
+import importlib.metadata
 import importlib.resources
 import importlib.util
 import logging
@@ -49,24 +50,15 @@ logger = logging.getLogger('fwl.' + __name__)
 def _version_message() -> str:
     """Return a multi-line version block: aragog + key dependencies.
 
-    Lists the installed versions of the libraries that materially
-    affect solver behaviour (numpy, scipy, JAX, the CVODE package
-    scikits-odes-sundials, netCDF4). Helps users (and bug reports) pin down a build before
-    debugging a numerical issue.
+    Lists the installed distribution versions of the libraries that affect solver behaviour
+    (numpy, scipy, JAX, the CVODE package scikits-odes-sundials, netCDF4), read from the
+    package metadata, so a package whose import fails still shows its version.
     """
     lines = [f'aragog {_ARAGOG_VERSION}']
-    deps = (
-        ('numpy', 'numpy'),
-        ('scipy', 'scipy'),
-        ('jax', 'jax'),
-        ('scikits-odes-sundials', 'scikits_odes_sundials'),
-        ('netCDF4', 'netCDF4'),
-    )
-    for name, module in deps:
+    for name in ('numpy', 'scipy', 'jax', 'scikits-odes-sundials', 'netCDF4'):
         try:
-            mod = importlib.import_module(module)
-            ver = getattr(mod, '__version__', 'unknown')
-        except Exception:
+            ver = importlib.metadata.version(name)
+        except importlib.metadata.PackageNotFoundError:
             ver = 'not installed'
         lines.append(f'  {name}: {ver}')
     return '\n'.join(lines)
