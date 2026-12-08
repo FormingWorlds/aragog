@@ -50,13 +50,14 @@ def _energy(**kw):
     )
 
 
-@settings(max_examples=80, deadline=None)
+@settings(max_examples=80, deadline=None, derandomize=True)
 @given(
     st.one_of(
         st.booleans(),
         st.none(),
         st.text(max_size=3),
         st.floats(max_value=-1e-300),
+        st.floats(5e-324, 1e-30, exclude_max=True),
         st.just(float('nan')),
         st.just(float('inf')),
         st.just(float('-inf')),
@@ -64,19 +65,7 @@ def _energy(**kw):
     )
 )
 def test_width_rejects_values_outside_its_domain(value):
-    """Booleans, None, strings, negatives, NaN, +-inf and arrays are refused everywhere."""
-    with pytest.raises(ValueError, match='mlt_switch_width'):
-        check_mlt_switch_width(value)
-    with pytest.raises(ValueError, match='mlt_switch_width'):
-        _energy(mlt_switch_width=value)
-    with pytest.raises(ValueError, match='mlt_switch_width'):
-        PhaseParams(mlt_switch_width=value)
-
-
-@settings(max_examples=40, deadline=None, derandomize=True)
-@given(st.floats(5e-324, 1e-30, exclude_max=True))
-def test_width_between_0_and_1e_30_is_refused(value):
-    """A width in (0, 1e-30) overflows the drive x / w, so it is refused everywhere."""
+    """Booleans, None, strings, negatives, widths in (0, 1e-30), NaN, +-inf and arrays are refused."""
     with pytest.raises(ValueError, match='mlt_switch_width'):
         check_mlt_switch_width(value)
     with pytest.raises(ValueError, match='mlt_switch_width'):
@@ -103,7 +92,7 @@ def test_width_accepts_finite_non_negative_values(value):
     assert PhaseParams(mlt_switch_width=value).mlt_switch_width == value
 
 
-@settings(max_examples=40, deadline=None)
+@settings(max_examples=40, deadline=None, derandomize=True)
 @given(st.floats(1e-30, 1e3), st.floats(1e-300, 1e3))
 def test_width_above_zero_with_a_threshold_is_refused(w, D):
     """w > 0 replaces the switch that D shifts, so w > 0 with D > 0 is refused; w = 0 with D is
@@ -223,11 +212,11 @@ def test_the_smooth_law_curvature_is_bounded_and_converges_outside_the_band(vali
     ml, nu = INVISCID
     a = ml * np.sqrt(G * ALPHA * T / CP * ml**2 / 16.0)
     x = np.linspace(-40 * W, 40 * W, 8001)
-    _, kc = _jax_kappa(x, ml, nu)
+    _, kc = _jax_kappa(np.concatenate([x, [0.0, 5 * W, 20 * W, 40 * W]]), ml, nu)  # 1 compile
+    kc, k0 = kc[:-4], kc[-4:]
     h = x[1] - x[0]
     k2 = np.diff(kc, 2) / h**2
     assert np.max(np.abs(k2)) <= 1.05 * 0.0745 * a / W**1.5
-    _, k0 = _jax_kappa(np.array([0.0, 5 * W, 20 * W, 40 * W]), ml, nu)
     assert k0[0] == pytest.approx(a * np.sqrt(W * np.log(2.0)), rel=1e-12)
     rel = k0[1:] / (a * np.sqrt(np.array([5, 20, 40]) * W)) - 1.0
     assert rel[0] == pytest.approx(6.71e-4, rel=1e-2)
@@ -290,10 +279,9 @@ def test_the_law_outside_10_widths_stays_within_its_tail(u, sign, case):
         assert kh[1] <= (floor * np.exp(-u) + _kc(W * np.exp(-u), ml, nu)) * (1.0 + 1e-12)
 
 
-def test_the_numpy_law_outside_10_widths_stays_within_its_tail():
-    """The same bound on the NumPy state at one fixed entropy profile: faces at dS/dr = -u w with u
-    from 10 to 1e4 change kappa_h and kappa_c by at most 2 exp(-u) relative to the hard switch, and
-    from u = 50 not at all; the floor of 1e8 m2/s sets kappa_h up to u = 1e3."""
+def _const_solver(grad):
+    """NumPy solver on the 40-node constant-property mesh with a kappa_h floor of 1e8 m2/s, and
+    the entropy profile whose face gradients are ``grad(number of faces)``."""
     from aragog.solver.entropy_solver import EntropySolver
     from tests.test_entropy_solver_const_properties_smoke import (
         _build_const_properties_parameters,
@@ -304,10 +292,15 @@ def test_the_numpy_law_outside_10_widths_stays_within_its_tail():
     s = EntropySolver(p, entropy_eos=None)
     s.initialize()
     rs = np.asarray(s._r_stag_flat)
+    return s, 3000.0 + np.concatenate([[0.0], np.cumsum(grad(rs.size - 1) * np.diff(rs))])
+
+
+def test_the_numpy_law_outside_10_widths_stays_within_its_tail():
+    """The same bound on the NumPy state at one fixed entropy profile: faces at dS/dr = -u w with u
+    from 10 to 1e4 change kappa_h and kappa_c by at most 2 exp(-u) relative to the hard switch, and
+    from u = 50 not at all; the floor of 1e8 m2/s sets kappa_h up to u = 1e3."""
     u = np.logspace(1, 4, 19)
-    g = np.zeros(rs.size - 1)
-    g[: u.size] = -u * W
-    y = 3000.0 + np.concatenate([[0.0], np.cumsum(g * np.diff(rs))])
+    s, y = _const_solver(lambda n: np.concatenate([-u * W, np.zeros(n - u.size)]))
     k = {}
     for w in (W, 0.0):
         s.state._mlt_switch_width = w
@@ -428,19 +421,7 @@ def test_update_hands_the_switch_law_to_the_cmb_check(w):
     """On a stable CMB at dS/dr = 1.3 w under a floor of 1e8 m2/s, node 0 keeps the logistic share
     of its floor with w > 0 and none with w = 0; the CMB check takes the law of the state, so the
     update passes in both cases (the hard-switch check refuses the smooth share)."""
-    from aragog.solver.entropy_solver import EntropySolver
-    from tests.test_entropy_solver_const_properties_smoke import (
-        _build_const_properties_parameters,
-    )
-
-    p = _build_const_properties_parameters(n_nodes=40)
-    p.energy.kappah_floor = 1.0e8
-    s = EntropySolver(p, entropy_eos=None)
-    s.initialize()
-    rs = np.asarray(s._r_stag_flat)
-    y = 3000.0 + np.concatenate(
-        [[0.0], np.cumsum(np.full(rs.size - 1, 1.28 * W) * np.diff(rs))]
-    )
+    s, y = _const_solver(lambda n: np.full(n, 1.28 * W))
     s.state._mlt_switch_width = w
     s._dSdt_single(0.0, y)
     assert float(np.ravel(s.state._dSdr)[0]) == pytest.approx(1.28 * W, rel=0.05)

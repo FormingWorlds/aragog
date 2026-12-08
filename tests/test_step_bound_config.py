@@ -20,7 +20,7 @@ def _solver_fields(**kw):
     return _SolverParameters(start_time=0.0, end_time=1.0, **kw)
 
 
-@settings(max_examples=60, deadline=None)
+@settings(max_examples=60, deadline=None, derandomize=True)
 @given(
     st.one_of(
         st.booleans(),
@@ -38,7 +38,7 @@ def test_max_steps_per_call_rejects_non_positive_and_non_integer(value):
         SolverConfig(start_time=0.0, end_time=1.0, max_steps_per_call=value)
 
 
-@settings(max_examples=30, deadline=None)
+@settings(max_examples=30, deadline=None, derandomize=True)
 @given(st.integers(min_value=1, max_value=10**12))
 def test_max_steps_per_call_accepts_positive_integers(value):
     """Every integer from 1 up is accepted and kept."""
