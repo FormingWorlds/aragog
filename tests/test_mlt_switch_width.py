@@ -319,6 +319,19 @@ def test_negative_or_non_finite_diffusivity_is_refused(bad, name):
     check_mlt_diffusivities(np.array([-1e-8, float('nan'), 1e-8]), *pair)
 
 
+def test_a_state_with_a_non_finite_temperature_is_not_checked():
+    """A trial state of a numeric Jacobian can overflow the temperature at one node; the state
+    update then returns its non-finite diffusivities to the integrator instead of raising."""
+    from tests.test_output_boundary_flux import _solver
+
+    s = _solver(4, 1, 'gradient')
+    y = np.array(s._S0, dtype=float)
+    y[-2] = 149.0  # dS/dr at the top node: the surface entropy overflows the test EOS
+    s._dSdt_single(0.0, y)
+    assert np.isinf(np.asarray(s.state.phase_basic.temperature()).ravel()[-1])
+    assert np.isnan(s.state._eddy_diffusivity[-1])
+
+
 @needs_eos
 def test_state_update_checks_the_diffusivities(monkeypatch):
     """Every numpy state update passes its dS/dr, kappa_h and kappa_c to the check."""
