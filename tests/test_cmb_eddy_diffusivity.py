@@ -22,7 +22,11 @@ import numpy as np
 import pytest
 
 from aragog.jax.phase import PhaseParams, PhaseProperties, compute_mlt
-from aragog.solver.entropy_state import CMBEddyFluxError, check_cmb_convective_flux
+from aragog.solver.entropy_state import (
+    CMBEddyFluxError,
+    MLTDiffusivityError,
+    check_cmb_convective_flux,
+)
 from aragog.utilities import tanh_weight
 from tests.conftest import EOS_DIR, entropy_eos_copy
 from tests.test_entropy_state_kappah_floor_mask import (
@@ -510,28 +514,36 @@ def test_a_flux_fault_in_the_cvode_rhs_reaches_the_caller(monkeypatch):
 
 @needs_eos
 @pytest.mark.smoke
-def test_a_flux_fault_keeps_the_last_accepted_state(monkeypatch):
-    """After a CMB flux fault in the energy replay of a call, the solver holds the CMB gradient
-    of its last accepted call."""
+@pytest.mark.parametrize(
+    ('check', 'error'),
+    [
+        ('check_cmb_convective_flux', CMBEddyFluxError),
+        ('check_mlt_diffusivities', MLTDiffusivityError),
+    ],
+)
+def test_a_flux_fault_keeps_the_last_accepted_state(monkeypatch, check, error):
+    """After a CMB flux or diffusivity fault in the energy replay of a call, the solver holds
+    the solution and the CMB gradient of its last accepted call."""
     import aragog.solver.entropy_state as es
     from aragog.solver.entropy_solver import EntropySolver
     from tests.test_cmb_closure_ledger import _ledger
 
     _, _, _, solver = _ledger('energy_balance', 'radau', 0.9, end_time=2.0)
-    accepted = solver.get_current_dSdr_cmb()
+    accepted, held = solver.get_current_dSdr_cmb(), solver._solution
     replay, in_replay = EntropySolver._compute_step_energy_integrals, [False]
 
     def flagged(self, *a, **kw):
         in_replay[0] = True
         return replay(self, *a, **kw)
 
-    def faulty(**kw):
+    def faulty(*a, **kw):
         if in_replay[0]:
-            raise CMBEddyFluxError('CMB invariant (i) failed at the probe')
+            raise error('fault at the probe')
 
     monkeypatch.setattr(EntropySolver, '_compute_step_energy_integrals', flagged)
-    monkeypatch.setattr(es, 'check_cmb_convective_flux', faulty)
+    monkeypatch.setattr(es, check, faulty)
     solver.parameters.solver.end_time = 20.0
-    with pytest.raises(CMBEddyFluxError, match='at the probe'):
+    with pytest.raises(error, match='at the probe'):
         solver.solve()
-    assert in_replay[0] and solver.get_current_dSdr_cmb() == accepted
+    assert in_replay[0] and solver._solution is held
+    assert solver.get_current_dSdr_cmb() == accepted
