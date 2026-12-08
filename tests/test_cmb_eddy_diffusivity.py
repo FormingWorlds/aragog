@@ -450,9 +450,9 @@ def test_hard_invariant_still_refuses_the_floor_flux_on_a_stable_cmb():
 
 
 @needs_eos
-@pytest.mark.parametrize('D', [0.0, 1.0e-6])
-def test_update_checks_the_invariant(monkeypatch, D):
-    """``EntropyState.update`` calls the invariant check with the CMB values it used."""
+@pytest.mark.parametrize(('D', 'w'), [(0.0, 0.0), (1.0e-6, 0.0), (0.0, 1.0e-8)])
+def test_update_checks_the_invariant(monkeypatch, D, w):
+    """``EntropyState.update`` calls the invariant check with the CMB values and law it used."""
     import aragog.solver.entropy_state as es
 
     seen = []
@@ -464,8 +464,10 @@ def test_update_checks_the_invariant(monkeypatch, D):
 
     monkeypatch.setattr(es, 'check_cmb_convective_flux', spy)
     state, mesh = _state(D=D)
+    state._mlt_switch_width = w
     _update(state, mesh, [_CMB_STABLE, 1.0e-15], [_PHI_MUSH] * mesh.N)
     assert seen, 'update did not check the CMB invariant'
+    assert seen[-1]['smooth'] is (w > 0.0)
     kw = seen[-1]
     rho_t = _basic(state, 'density')[0] * _basic(state, 'temperature')[0]
     assert kw['jconv_0'] == state.jconv[0] and kw['dsdr_0'] == state.dSdr[0]
