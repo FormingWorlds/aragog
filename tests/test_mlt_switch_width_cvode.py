@@ -37,3 +37,30 @@ def test_a_failed_diffusivity_check_inside_cvode_reaches_the_caller(monkeypatch)
     assert any('_cvode' in f.name or 'rhs_fn' in f.name for f in info.traceback), (
         'not raised in CVODE'
     )
+
+
+@needs_eos
+def test_a_real_jax_factory_at_another_width_is_refused():
+    """A right-hand side of the real build_jax_rhs_and_jacobian carries its PhaseParams: the
+    solver keeps it at the width of its config and refuses it at another width."""
+    from types import SimpleNamespace
+
+    from aragog.config.energy import MLT_SWITCH_WIDTH_DEFAULT
+    from aragog.jax.phase import PhaseParams
+    from aragog.solver.entropy_solver import EntropySolver
+    from tests.conftest import EOS_DIR, entropy_eos_jax
+    from tests.test_cvode_jax_programs import _factory
+
+    eos = entropy_eos_jax(EOS_DIR)
+    solver = EntropySolver.__new__(EntropySolver)
+    solver.parameters = SimpleNamespace(
+        energy=SimpleNamespace(mlt_switch_width=MLT_SWITCH_WIDTH_DEFAULT)
+    )
+    same, _ = _factory(
+        'quasi_steady', eos, PhaseParams(mlt_switch_width=MLT_SWITCH_WIDTH_DEFAULT)
+    )
+    other, _ = _factory('quasi_steady', eos, PhaseParams(mlt_switch_width=3.0e-8))
+    assert other.phase_params.mlt_switch_width == 3.0e-8
+    solver._check_jax_factory_width(same)
+    with pytest.raises(ValueError, match=r'mlt_switch_width \(3e-08\) does not match'):
+        solver._check_jax_factory_width(other)
