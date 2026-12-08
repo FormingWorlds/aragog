@@ -5701,6 +5701,13 @@ class EntropySolver:
             repeat is not kept.
         RuntimeError
             When the refused attempt changed the start state, so no repeat can run.
+        AragogStepBoundError
+            When the CVODE steps of the call, summed over its segments and its repeat, go past
+            ``solver.max_steps_per_call``; the solver holds the solution of the call start.
+        MLTDiffusivityError
+            When a finite state of the NumPy right-hand side or of the energy replay gives a
+            negative or non-finite kappa_h or kappa_c; the solver holds the solution of the call
+            start.
         """
         if _start is _CALL_START:  # one step count per call, over its repeats and reruns
             self._call_steps = 0
