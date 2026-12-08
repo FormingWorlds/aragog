@@ -413,3 +413,32 @@ def test_the_w0_builder_omits_the_width_where_the_law_has_none(monkeypatch):
 
     monkeypatch.setattr(phase, 'PhaseParams', Old)
     assert w0_keyword() == {}
+
+
+@pytest.mark.parametrize('w', [W, 0.0])
+def test_update_hands_the_switch_law_to_the_cmb_check(w):
+    """On a stable CMB at dS/dr = 1.3 w under a floor of 1e8 m2/s, node 0 keeps the logistic share
+    of its floor with w > 0 and none with w = 0; the CMB check takes the law of the state, so the
+    update passes in both cases (the hard-switch check refuses the smooth share)."""
+    from aragog.solver.entropy_solver import EntropySolver
+    from tests.test_entropy_solver_const_properties_smoke import (
+        _build_const_properties_parameters,
+    )
+
+    p = _build_const_properties_parameters(n_nodes=40)
+    p.energy.kappah_floor = 1.0e8
+    s = EntropySolver(p, entropy_eos=None)
+    s.initialize()
+    rs = np.asarray(s._r_stag_flat)
+    y = 3000.0 + np.concatenate(
+        [[0.0], np.cumsum(np.full(rs.size - 1, 1.28 * W) * np.diff(rs))]
+    )
+    s.state._mlt_switch_width = w
+    s._dSdt_single(0.0, y)
+    assert float(np.ravel(s.state._dSdr)[0]) == pytest.approx(1.28 * W, rel=0.05)
+    kh_mlt_1, kh_floor_0 = s.state._cmb_kh_inputs
+    kh_0 = float(np.ravel(s.state._eddy_diffusivity)[0])
+    if w:
+        assert kh_floor_0 > 1e3 * kh_mlt_1 and kh_0 == kh_floor_0
+    else:
+        assert kh_floor_0 == 0.0 and kh_0 == kh_mlt_1
