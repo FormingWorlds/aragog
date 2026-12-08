@@ -29,7 +29,6 @@ assert any(r.startswith('fwl-aragog[cvode]') and r.endswith('extra==\"jax\"') fo
 configs=$("$work/clean/bin/aragog" list-configs)
 grep -q 'abe_solid\.cfg' <<< "$configs"
 versions=$("$work/clean/bin/aragog" --versions)
-grep -q 'scikits-odes-sundials: not installed' <<< "$versions"
-grep -q 'CVODE usable: no' <<< "$versions"
-[ "$(grep -c 'not installed' <<< "$versions")" = 1 ]
+[ "$(grep 'not installed' <<< "$versions")" = '  scikits-odes-sundials: not installed' ]
+grep -q '^  CVODE usable: no (' <<< "$versions"
 echo 'clean install: ok'
