@@ -49,10 +49,8 @@ logger = logging.getLogger('fwl.' + __name__)
 def _version_message() -> str:
     """Return a multi-line version block: aragog + key dependencies.
 
-    Lists the installed distribution versions of the libraries that affect solver behaviour
-    (numpy, scipy, JAX, the CVODE package scikits-odes-sundials, netCDF4), read from the
-    package metadata, so a package whose import fails still shows its version, and whether the
-    CVODE path can be used (scikits-odes-sundials imports).
+    Versions come from the package metadata, so a package whose import fails still shows its
+    version; the last line says whether CVODE (scikits-odes-sundials) imports.
     """
     lines = [f'aragog {_ARAGOG_VERSION}']
     for name in ('numpy', 'scipy', 'jax', 'scikits-odes-sundials', 'netCDF4'):
