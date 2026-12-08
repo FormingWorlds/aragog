@@ -17,10 +17,10 @@ Alternatively, you can create and activate a [virtual environment](https://docs.
 Finally, install Aragog into the activated environment:
 
 ```sh
-pip install "fwl-aragog[jax]"
+pip install "fwl-aragog[cvode]"
 ```
 
-The `jax` extra adds `scikits-odes-sundials`, the SUNDIALS CVODE binding of the production solver; JAX and equinox are core dependencies. Without the extra, a solve falls back to scipy `Radau` and logs a warning. `scikits-odes-sundials` builds against the SUNDIALS library: install it first as shown in [System dependencies](#system-dependencies).
+The `cvode` extra adds `scikits-odes-sundials`, the SUNDIALS CVODE binding of the production solver; JAX and equinox are core dependencies. Without the extra, a solve falls back to scipy `Radau` and logs a warning. `scikits-odes-sundials` builds against the SUNDIALS library: install it first as shown in [System dependencies](#system-dependencies).
 
 ## Developer install
 
@@ -33,7 +33,7 @@ cd aragog
 
 ### System dependencies
 
-The `[jax]` extra pulls `scikits-odes-sundials`, which is a thin Python binding around the SUNDIALS C library. The wheel does not bundle SUNDIALS, so the development headers must be available on the system before `pip install` runs. Pick the recipe that matches your platform:
+The `[cvode]` extra pulls `scikits-odes-sundials`, which is a thin Python binding around the SUNDIALS C library. The wheel does not bundle SUNDIALS, so the development headers must be available on the system before `pip install` runs. Pick the recipe that matches your platform:
 
 ```sh
 # Debian / Ubuntu (libsundials-dev lives in the universe repo;
@@ -53,25 +53,25 @@ conda install -c conda-forge sundials
 
 The Fedora line installs only the serial library and headers. The `sundials-openmpi-devel` and `sundials-mpich-devel` packages are not required: Aragog uses the serial CVODE binding and never opens an MPI handle.
 
-If `pip install -e ".[jax]"` later fails with a missing `sundials.h` or a linker error on `-lsundials_cvode`, this is the step that was skipped. The PROTEUS conda environment already provides SUNDIALS through `conda-forge`, so a PROTEUS install does not need the manual step.
+If `pip install -e ".[cvode]"` later fails with a missing `sundials.h` or a linker error on `-lsundials_cvode`, this is the step that was skipped. The PROTEUS conda environment already provides SUNDIALS through `conda-forge`, so a PROTEUS install does not need the manual step.
 
 ### Editable install
 
-Install Aragog into the environment with [pip](https://pip.pypa.io/en/stable/getting-started/), using an [editable install](https://setuptools.pypa.io/en/latest/userguide/development_mode.html) (`-e`) so changes in your working tree are picked up immediately. The `[jax]` extra is the recommended install: it pulls SUNDIALS CVODE (`scikits-odes-sundials`). The production path also builds an analytic Jacobian with JAX and `equinox` (core dependencies), through a factory that the PROTEUS wrapper registers; a standalone run without a factory uses the finite-difference Jacobian of CVODE.
+Install Aragog into the environment with [pip](https://pip.pypa.io/en/stable/getting-started/), using an [editable install](https://setuptools.pypa.io/en/latest/userguide/development_mode.html) (`-e`) so changes in your working tree are picked up immediately. The `[cvode]` extra is the recommended install: it pulls SUNDIALS CVODE (`scikits-odes-sundials`). The production path also builds an analytic Jacobian with JAX and `equinox` (core dependencies), through a factory that the PROTEUS wrapper registers; a standalone run without a factory uses the finite-difference Jacobian of CVODE. The `[jax]` extra is an alias of `[cvode]`.
 
 ```sh
-pip install -e ".[jax]"
+pip install -e ".[cvode]"
 ```
 
 To add the documentation and test toolchains, combine extras:
 
 ```sh
-pip install -e ".[docs]"          # Zensical, mkdocstrings (build the docs site)
-pip install -e ".[test]"          # pytest, pytest-cov, pytest-xdist, pytest-dependency, pytest-timeout, hypothesis
-pip install -e ".[docs,test,jax]" # full development install
+pip install -e ".[docs]"             # Zensical, mkdocstrings (build the docs site)
+pip install -e ".[test]"             # pytest, pytest-cov, pytest-xdist, pytest-dependency, pytest-timeout, hypothesis
+pip install -e ".[docs,test,cvode]"  # full development install
 ```
 
-A bare `pip install -e .` runs the solver, but falls back to the scipy `Radau` / `BDF` integrators with a finite-difference Jacobian, which is correct on short tests but slow and step-size-fragile on multi-Myr cooling runs. For any actual run, install the `[jax]` extra.
+A bare `pip install -e .` runs the solver, but falls back to the scipy `Radau` / `BDF` integrators with a finite-difference Jacobian, which is correct on short tests but slow and step-size-fragile on multi-Myr cooling runs. For any actual run, install the `[cvode]` extra.
 
 ## Production solver path: SUNDIALS CVODE + JAX analytic Jacobian
 
@@ -80,7 +80,7 @@ The production path that PROTEUS exercises on every coupling step is `solver_met
 - `scikits-odes-sundials` provides the SUNDIALS CVODE binding for the BDF integrator. Aragog imports CVODE directly from `scikits_odes_sundials.cvode` (it does not pull the full `scikits-odes` metapackage).
 - `jax` plus `equinox` build the analytic Jacobian via `jax.jacrev` and feed it to CVODE through a factory registered by the PROTEUS wrapper (or by user code that calls `EntropySolver.set_jax_cvode_factory`). `equinox` is the JAX-compatible PyTree framework used by `aragog.jax` to declare static parameter modules.
 
-JAX and equinox are core dependencies, and the `[jax]` extra installs `scikits-odes-sundials`. To install all three by hand:
+JAX and equinox are core dependencies, and the `[cvode]` extra installs `scikits-odes-sundials`. To install all three by hand:
 
 ```sh
 pip install scikits-odes-sundials jax equinox

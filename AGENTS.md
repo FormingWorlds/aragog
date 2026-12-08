@@ -6,7 +6,7 @@ Aragog is the interior energetics module of the PROTEUS ecosystem: a 1-D, spheri
 - These commands decide whether a change is ready (PR CI runs the unit tier on Linux and macOS with Python 3.12 and 3.13; the nightly runs every tier):
 
 ```bash
-pip install -e '.[test,jax]'        # jax: SUNDIALS CVODE (scikits-odes-sundials), the production solver path
+pip install -e '.[test,cvode]'      # cvode: SUNDIALS CVODE (scikits-odes-sundials), the production solver path
 export ARAGOG_TEST_EOS_DIR=...       # SPIDER P-S tables; without them the EOS tests skip
 pytest -m "unit and not slow" -n auto -o "addopts="
 ruff check src/ tests/

@@ -62,9 +62,8 @@ docs = [
     "mkdocs-material>=9.5",
 ]
 verification = ["proteus-mpl>=1.3"]
-jax = [
-    "scikits-odes-sundials>=3.0.0",
-]
+cvode = ["scikits-odes-sundials>=3.0.0"]
+jax = ["fwl-aragog[cvode]"]
 
 [project.scripts]
 aragog = "aragog.cli:cli"

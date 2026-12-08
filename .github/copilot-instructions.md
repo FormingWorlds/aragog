@@ -5,7 +5,7 @@ The full instructions are in `AGENTS.md` (repository rules) and `tests/AGENTS.md
 ## Commands
 
 ```bash
-pip install -e '.[test,jax]'
+pip install -e '.[test,cvode]'
 export ARAGOG_TEST_EOS_DIR=...   # SPIDER P-S tables, else the EOS tests skip
 pytest -m "unit and not slow" -n auto -o "addopts="
 ruff check src/ tests/ && ruff format --check src/ tests/

@@ -39,15 +39,15 @@ cd aragog
 pip install -e ".[jax,test,docs]"
 ```
 
-JAX and equinox are core dependencies. The optional extras are: `jax` (scikits-odes-sundials, the SUNDIALS CVODE binding; the analytic Jacobian of the production path also needs a registered JAX factory, which PROTEUS provides), `test` (pytest with xdist, cov, dependency and timeout), `docs` (Zensical + mkdocstrings for building the doc site). Without the `jax` extra a solve falls back to scipy Radau and logs a warning.
+JAX and equinox are core dependencies. The optional extras are: `cvode` (scikits-odes-sundials, the SUNDIALS CVODE binding; the analytic Jacobian of the production path also needs a registered JAX factory, which PROTEUS provides), `jax` (an alias of `cvode`), `test` (pytest with xdist, cov, dependency and timeout), `docs` (Zensical + mkdocstrings for building the doc site). Without the `cvode` extra a solve falls back to scipy Radau and logs a warning.
 
-A PyPI release is available as `fwl-aragog`; the `jax` extra adds SUNDIALS CVODE, the production solver:
+A PyPI release is available as `fwl-aragog`; the `cvode` extra adds SUNDIALS CVODE, the production solver:
 
 ```sh
-pip install "fwl-aragog[jax]"
+pip install "fwl-aragog[cvode]"
 ```
 
-`scikits-odes-sundials` in the `jax` extra builds against the SUNDIALS library; the [installation guide](https://proteus-framework.org/aragog/How-to/installation) lists the system packages.
+`scikits-odes-sundials` in the `cvode` extra builds against the SUNDIALS library; the [installation guide](https://proteus-framework.org/aragog/How-to/installation) lists the system packages.
 
 ### Equation-of-state tables
 
