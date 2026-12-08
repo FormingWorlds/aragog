@@ -455,3 +455,21 @@ def test_a_failed_diffusivity_check_inside_cvode_reaches_the_caller(monkeypatch)
     assert any('_cvode' in f.name or 'rhs_fn' in f.name for f in info.traceback), (
         'not raised in CVODE'
     )
+
+
+def test_the_w0_builder_omits_the_width_where_the_law_has_none(monkeypatch):
+    """The hard-switch keyword is mlt_switch_width = 0 where PhaseParams has the field and empty
+    at a commit without it, so the builder runs at its own source commit."""
+    import dataclasses
+
+    import aragog.jax.phase as phase
+    from tests.reference.build_mlt_switch_width_w0 import w0_keyword
+
+    assert w0_keyword() == {'mlt_switch_width': 0.0}
+
+    @dataclasses.dataclass
+    class Old:
+        kappah_floor: float = 0.0
+
+    monkeypatch.setattr(phase, 'PhaseParams', Old)
+    assert w0_keyword() == {}
