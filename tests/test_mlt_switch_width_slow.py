@@ -20,11 +20,13 @@ W = MLT_SWITCH_WIDTH_DEFAULT
 
 @pytest.mark.reference_pinned
 @needs_eos
+@pytest.mark.parametrize('w', [W, 3.0 * W], ids=['default-width', 'other-width'])
 @pytest.mark.parametrize('no_floor', [False, True], ids=['floor', 'no-floor'])
-def test_numpy_and_jax_rhs_agree_inside_the_band(no_floor):
+def test_numpy_and_jax_rhs_agree_inside_the_band(no_floor, w):
     """On a state whose interior gradients lie in [-3 w, 3 w] the numpy and JAX RHS agree to
     5e-10, and the width changes the numpy RHS there (the check is not vacuous). The floor of
-    the harness exceeds the mixing-length diffusivity there; without it the drive sets kappa_h."""
+    the harness exceeds the mixing-length diffusivity there; without it the drive sets kappa_h.
+    A second width catches a width fixed at the default in one of the 2 paths."""
     from aragog.jax.solver import dSdt_core_module
     from tests.test_jax_dsdt_core_module import (
         _build_jax_pieces,
@@ -35,15 +37,16 @@ def test_numpy_and_jax_rhs_agree_inside_the_band(no_floor):
     solver = _build_numpy_solver(entropy_eos_copy(identity_alpha=True))
     if no_floor:
         solver.parameters.energy.kappah_floor = solver.state._kappah_floor = 0.0
+    solver.parameters.energy.mlt_switch_width = solver.state._mlt_switch_width = w
     args = _build_jax_pieces(solver)
     n = solver._n_stag
-    assert solver.state._mlt_switch_width == args[1].mlt_switch_width == W
+    assert solver.state._mlt_switch_width == args[1].mlt_switch_width == w
     r = np.asarray(args[2].radii_stag, dtype=float)
     c = 3.0 * np.sin(np.arange(1, n))  # gradient / w on the interior faces
     y = np.asarray(solver._S0, dtype=float).copy()
-    y[:n] = y[:n].mean() + np.concatenate([[0.0], np.cumsum(-c * W * np.diff(r))])
+    y[:n] = y[:n].mean() + np.concatenate([[0.0], np.cumsum(-c * w * np.diff(r))])
     f_np = np.asarray(solver.dSdt(0.0, y)).ravel()
-    g = np.asarray(solver.state._dSdr, dtype=float)[1:-1] / W
+    g = np.asarray(solver.state._dSdr, dtype=float)[1:-1] / w
     assert np.all(np.abs(g) < 3.5) and (g > 0).any() and (g < 0).any(), g
     f_jax = np.asarray(dSdt_core_module(0.0, jnp.asarray(y), args)).ravel()
     # the hard switch (w = 0) pair differs by 1.3e-10 on this state: rates cancel face fluxes
