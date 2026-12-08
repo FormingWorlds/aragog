@@ -200,13 +200,15 @@ def check_cmb_convective_flux(
     )
 
 
-def check_mlt_diffusivities(dsdr, kappa_h, kappa_c) -> None:
-    """Raise RuntimeError if a finite gradient gives a negative or non-finite kappa_h or kappa_c.
+def check_mlt_diffusivities(dsdr, kappa_h, kappa_c, inputs=()) -> None:
+    """Raise RuntimeError if a finite state gives a negative or non-finite kappa_h or kappa_c.
 
     Both diffusivities are non-negative for every finite dS/dr under both switch laws, so the
-    fluxes they carry run down their gradients. A state with a non-finite dS/dr is not checked.
+    fluxes they carry run down their gradients. A state with a non-finite dS/dr or a non-finite
+    array in ``inputs`` (the material properties of the mixing-length law) is not checked: a
+    trial state of a numeric Jacobian can overflow the temperature.
     """
-    if not np.all(np.isfinite(dsdr)):
+    if not all(np.all(np.isfinite(a)) for a in (dsdr, *inputs)):
         return
     for name, k in (('kappa_h', kappa_h), ('kappa_c', kappa_c)):
         bad = ~(np.isfinite(k) & (k >= 0.0))
@@ -993,7 +995,9 @@ class EntropyState:
         else:
             self._lid_state = None
 
-        check_mlt_diffusivities(self._dSdr, self._eddy_diffusivity, self._kappac)
+        check_mlt_diffusivities(
+            self._dSdr, self._eddy_diffusivity, self._kappac, (alpha, T, Cp, g, nu)
+        )
         if self._convection and self._jconv.size >= 2:
             kh_mlt_1, kh_floor_0 = self._cmb_kh_inputs
             check_cmb_convective_flux(

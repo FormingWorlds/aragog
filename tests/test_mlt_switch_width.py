@@ -305,8 +305,8 @@ def test_jax_factory_with_another_width_is_refused():
 @pytest.mark.parametrize('bad', [-1e-300, -1.0, float('nan'), float('inf')])
 @pytest.mark.parametrize('name', ['kappa_h', 'kappa_c'])
 def test_negative_or_non_finite_diffusivity_is_refused(bad, name):
-    """A finite gradient with a negative or non-finite kappa_h or kappa_c raises; a non-finite
-    gradient is not checked."""
+    """A finite state with a negative or non-finite kappa_h or kappa_c raises; a non-finite
+    gradient or property is not checked."""
     from aragog.solver.entropy_state import check_mlt_diffusivities
 
     dsdr, good = np.array([-1e-8, 0.0, 1e-8]), np.array([1.0, 0.0, 2.0])
@@ -317,6 +317,9 @@ def test_negative_or_non_finite_diffusivity_is_refused(bad, name):
         check_mlt_diffusivities(dsdr, *pair)
     check_mlt_diffusivities(dsdr, good, good)
     check_mlt_diffusivities(np.array([-1e-8, float('nan'), 1e-8]), *pair)
+    check_mlt_diffusivities(dsdr, *pair, (good, np.array([1.0, float('inf'), 1.0])))
+    with pytest.raises(RuntimeError, match=rf'{name}\[1\]'):
+        check_mlt_diffusivities(dsdr, *pair, (good, good))
 
 
 def test_a_state_with_a_non_finite_temperature_is_not_checked():
@@ -334,7 +337,7 @@ def test_a_state_with_a_non_finite_temperature_is_not_checked():
 
 @needs_eos
 def test_state_update_checks_the_diffusivities(monkeypatch):
-    """Every numpy state update passes its dS/dr, kappa_h and kappa_c to the check."""
+    """Every numpy state update passes its dS/dr, kappa_h, kappa_c and properties to the check."""
     import aragog.solver.entropy_state as es
     from tests.test_cmb_closure_ledger import _solver
 
@@ -343,5 +346,6 @@ def test_state_update_checks_the_diffusivities(monkeypatch):
     s = _solver(0.9, core_bc='quasi_steady', solver_method='cvode')
     s._dSdt_single(0.0, np.asarray(s._S0, dtype=float))
     assert seen, 'the state update did not call the check'
-    dsdr, kh, kc = seen[-1]
+    dsdr, kh, kc, inputs = seen[-1]
+    assert len(inputs) == 5 and inputs[1] is not None
     assert dsdr is s.state._dSdr and kh is s.state._eddy_diffusivity and kc is s.state._kappac
