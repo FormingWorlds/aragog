@@ -531,7 +531,7 @@ In this section $x = -\partial S/\partial r$, and $a$ is the factor of the invis
 
 **How we know the right answer.** The closed form of the law, written out in the test with an independent logistic function (`scipy.special.expit`), gives every value. Its second derivative on the inviscid branch has the largest magnitude $0.0745\,a\,w^{-3/2}$, at $x = -1.34w$, and at $x = 0$ the law gives $a (w \ln 2)^{1/2}$.
 
-**Why it matters.** Every convecting face of a run uses this law, so a wrong drive or weight changes the heat flux of a magma ocean. Far from the switch the smooth law must give the hard law, so a run changes only where gradients are within a few $w$ of 0.
+**Why it matters.** Every convecting face of a run uses this law, so a wrong drive or weight changes the heat flux of a magma ocean. Far from the switch the smooth law must give the hard law, so the law changes only on faces within a few $w$ of 0. A convecting layer can sit there: on the inviscid branch the hard-switch gradient that carries a flux $F$ is $x = [F/(\rho T a)]^{2/3}$, which is $0.75w$ at $F = 10^3$ W m$^{-2}$ for the melt cell of [Mixing-length theory](../Explanations/mixing_length.md#the-switch-at-zero-entropy-gradient) and $70w$ at $9 \times 10^5$ W m$^{-2}$.
 
 ![Eddy diffusivity and its slope against x/w for the hard switch and the softplus drive](../assets/validation/mlt_switch_width_law.svg#only-light){ width="90%" }
 ![Eddy diffusivity and its slope against x/w for the hard switch and the softplus drive](../assets/validation/mlt_switch_width_law_dark.svg#only-dark){ width="90%" }
@@ -579,6 +579,23 @@ This case has no plot: the 2 right-hand sides agree to round-off, so their curve
     - Tolerance: relative $5 \times 10^{-10}$; the width must change the NumPy rates by more than $10^{-3}$ relative on this state
     - Test id: `tests/test_mlt_switch_width_slow.py::test_numpy_and_jax_rhs_agree_inside_the_band`
     - Command: `pytest tests/test_mlt_switch_width_slow.py -k rhs_agree_inside_the_band`
+
+??? note "A residual drive on the NumPy path"
+    With $w = 0$, for $0 \le \partial S/\partial r$ below about $10^{-22}$ the NumPy path keeps a residual drive ($5 \times 10^{-31}$ at 0, falling to 0 near $10^{-22}$) from the smoothing of $|\partial S/\partial r|$. It gives $\kappa_c$ (and $\kappa_h$ when the floor is off) of order $10^{-18}$ m$^2$ s$^{-1}$ or less in a mush and $10^{-8}$ to $10^{-7}$ in a liquid in test states; the value depends on the EOS tables and the mixing length, and the JAX path gives 0.
+
+### The switch in a coupled run
+
+This is a record of coupled runs, not a test. The runs are PROTEUS runs of an Earth-Moon pair from 0 to 22 yr, with the surface flux near $9 \times 10^5$ W m$^{-2}$, on 80, 140 and 200 mantle levels, each at $w = 0$ and at the default $w$; the run files are not in the repository.
+
+| Quantity, at 2, 12 and 22 yr | Value |
+|---|---|
+| Stable faces with $u = (\partial S/\partial r)/w$ from 2 to 55, at 12 and 22 yr | 23 to 44 with $w = 0$; 0 or 1 with the default $w$ |
+| Core temperature at 22 yr, default $w$ minus $w = 0$ | +0.04 to +0.08 K |
+| Most negative call-mean CMB flux, default $w$ | $-1.8 \times 10^3$ W m$^{-2}$ (140 levels, 12 yr) |
+| Magma temperature, default $w$ minus $w = 0$ | below $3 \times 10^{-3}$ K in magnitude |
+| Surface flux, default $w$ minus $w = 0$ | below 5 W m$^{-2}$ in magnitude |
+
+With the default $w$ the faces of a growing stable layer do not stay in the band: the layer splits into blocks of steep faces ($u$ above 55), and the layout of the blocks changes with the number of levels. While the layer forms, the law carries heat down into the core. The 3 meshes do not converge to one profile, so the numbers hold for these runs only. Each call reports the stable faces that mix above conduction and the CMB heat into the core ([Mixing-length theory](../Explanations/mixing_length.md#the-switch-at-zero-entropy-gradient)), so a run shows where this happens.
 
 [^cite-ruedas2017]: T. Ruedas, *[Radioactive heat production of six geologically important nuclides](https://doi.org/10.1002/2017GC006997)*, Geochemistry, Geophysics, Geosystems, 18, 3530–3541, 2017. [SciX](https://scixplorer.org/abs/2017GGG....18.3530R/abstract).
 [^cite-jacobsen2008]: B. Jacobsen, Q.-Z. Yin, F. Moynier, Y. Amelin, A. N. Krot, K. Nagashima, I. D. Hutcheon, H. Palme, *[26Al-26Mg and 207Pb-206Pb systematics of Allende CAIs: Canonical solar initial 26Al/27Al ratio reinstated](https://doi.org/10.1016/j.epsl.2008.05.003)*, Earth and Planetary Science Letters, 272, 353-364, 2008. [SciX](https://scixplorer.org/abs/2008E%26PSL.272..353J/abstract).

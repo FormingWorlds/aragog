@@ -125,8 +125,8 @@ def stable_face_mixing(
     """Count the interior stable faces where mixing carries more heat than conduction.
 
     A face of 1..N-1 counts when ``dS/dr > 0`` and ``|J_conv| > |J_cond|``. The CMB face takes
-    the eddy diffusivity of node 1 at every width and the surface face copies its gradient, so
-    neither counts.
+    the eddy diffusivity of node 1 at every width and the surface boundary condition sets the
+    gradient of the surface face, so neither counts.
 
     Parameters
     ----------

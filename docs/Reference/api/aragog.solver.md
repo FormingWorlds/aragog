@@ -59,4 +59,6 @@ The result:
 
 ::: aragog.solver.entropy_state.CMBEddyFluxError
 
+::: aragog.solver.entropy_state.stable_face_mixing
+
 ::: aragog.solver.energy_stream

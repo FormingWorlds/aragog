@@ -503,7 +503,7 @@ The tighter tolerance at 80 levels changes the bounded fluxes and times by at mo
 
 **Limits.** The liquid heat capacity of the PALEOS-2phase mantle tables is too large ([PALEOS issue 6](https://github.com/maraattia/PALEOS/issues/6)), so these runs test the core ledger and the flux sign, not the mantle's cooling history. The limits of each part are stated with it: the first-call error of the ledger, the secular capacity as the only capacity tested, the top-down case, and the extrapolation of the melting curve.
 
-**Pinned by** `tests/test_core_verification_page.py::test_coupled_tables_reproduce_the_page`, which recomputes these numbers from the tables and holds them to the bounds above; the runs themselves need PROTEUS and are not repeated by the test suite. The tables are records of these runs, made with the hard mixing-length switch (`mlt_switch_width = 0`), the only law of the aragog commits in their headers.
+**Pinned by** `tests/test_core_verification_page.py::test_coupled_tables_reproduce_the_page`, which recomputes these numbers from the tables and holds them to the bounds above; the runs themselves need PROTEUS and are not repeated by the test suite. The tables record these runs, which use the hard mixing-length switch (`mlt_switch_width = 0`); the aragog commit of each run is in the table header.
 
 ## 12. NumPy and JAX right-hand sides and the analytic Jacobian
 

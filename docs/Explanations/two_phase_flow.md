@@ -139,7 +139,7 @@ The cell melt fractions give a flux that is exactly 0 between 2 cells of pure me
 
 - The cell melt fraction lies in $[0, 1]$ and never falls when $g$ grows.
 - The second derivative of the cell melt fraction jumps at $g = -0.02$, $-0.01$, $1.01$ and $1.02$.
-- For a positive `eddy_diffusivity_chemical` and a convective threshold $D > 0$, the flux of a mush jumps where $\partial S/\partial r$ changes sign: on the unstable side the minimum drive keeps $\kappa_c$ at its value for $D$ as $\partial S/\partial r \to 0$, while on the stable side $\kappa_c$ is 0 ([Convection](heat_transport.md#convection-mixing-length-theory)). A [Known limit of the Validation page](../Validation/mixing_flux.md#a-moving-front-under-the-mixing-length-eddy-diffusivity) gives the size of the jump on a test state.
+- For a positive `eddy_diffusivity_chemical` and a convective threshold $D > 0$, the flux of a mush jumps where $\partial S/\partial r$ changes sign: on the unstable side the minimum drive keeps $\kappa_c$ at its value for $D$ as $\partial S/\partial r \to 0$, while on the stable side $\kappa_c$ is 0 ([Convection](heat_transport.md#the-hard-switch-and-the-convective-threshold)). A [Known limit of the Validation page](../Validation/mixing_flux.md#a-moving-front-under-the-mixing-length-eddy-diffusivity) gives the size of the jump on a test state.
 - In one run with the PALEOS MgSiO$_3$ tables, whose liquidus entropy falls above 164.8 GPa, the solve slowed down near the liquidus. The [Known limit](../Validation/mixing_flux.md#known-limit-speed-under-a-falling-liquidus) gives the numbers; the cause is open ([aragog#133](https://github.com/FormingWorlds/aragog/issues/133)).
 
 **Where this is checked.** [Mixing flux](../Validation/mixing_flux.md).

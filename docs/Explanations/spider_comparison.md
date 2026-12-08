@@ -53,7 +53,7 @@ See [Phi step cap](../How-to/phi-step-cap.md) for tuning guidance.
 
 ## Where the two codes should agree
 
-In `core_bc = energy_balance` mode, with matching tolerances, matching `matprop_smooth_width`, `convective_threshold = 0`, and the SPIDER-bundled P-S tables, Aragog reproduces SPIDER's Earth reference while the CMB node stays outside the melt band. Inside the band the closure factors differ ([the entropy slope at the CMB node](core_bc.md#the-entropy-slope-at-the-cmb-node)).
+In `core_bc = energy_balance` mode, with matching tolerances, matching `matprop_smooth_width`, `mlt_switch_width = 0`, `convective_threshold = 0`, and the SPIDER-bundled P-S tables, Aragog reproduces SPIDER's Earth reference while the CMB node stays outside the melt band. Inside the band the closure factors differ ([the entropy slope at the CMB node](core_bc.md#the-entropy-slope-at-the-cmb-node)).
 Specifically:
 
 - The bit-parity helper-formula tests in `tests/test_entropy_pytest.py::TestEnergyBalanceCoreBC::test_energy_balance_rhs_bit_parity_prescribed_inputs` reproduce the SPIDER `bc.c:76-131` evaluation to machine precision on hand-computed inputs. The test passes the heat capacity directly, so it checks the formula, not the factor the solver passes in the mush.
@@ -73,12 +73,12 @@ Aragog adds 3 things that SPIDER does not have:
 
 - by default it turns the drive and the floor on smoothly over a width $w$ = `energy.mlt_switch_width` ($10^{-8}$ J kg⁻¹ K⁻¹ m⁻¹) around $\partial S/\partial r = 0$ ([The switch at zero entropy gradient](mixing_length.md#the-switch-at-zero-entropy-gradient)); $w = 0$ gives the SPIDER switch;
 - with $w = 0$ it can drive an unstable node by at least a small gradient $D$ (`energy.convective_threshold`, default 0);
-- its `kappah_floor` acts up to $\partial S/\partial r = D$ when $w = 0$.
+- its `kappah_floor`, which acts up to $\partial S/\partial r = D$ when $w = 0$ and is weighted by the logistic function by default.
 
 Apart from the floor, the 2 codes therefore differ at nodes near $\partial S/\partial r = 0$ by default, and at nodes with $-D < \partial S/\partial r < 0$ when $w = 0$.
 They also differ at the CMB node when node 1 is in that band, because the CMB node takes the mixing-length eddy diffusivity of node 1.
 With `kappah_floor > 0` the CMB node also takes its own floor where that is larger ([Heat transport](heat_transport.md#eddy-diffusivity-at-the-cmb-node)).
-With $w = 0$ and the default $D = 0$, Aragog has the SPIDER switch; see [Heat transport](heat_transport.md#convection-mixing-length-theory).
+With $w = 0$ and the default $D = 0$, Aragog has the SPIDER switch; see [Heat transport](heat_transport.md#the-hard-switch-and-the-convective-threshold).
 
 ### Mixing flux
 
