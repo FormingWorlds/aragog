@@ -34,6 +34,24 @@ def test_unbounded_call_needs_more_steps_than_the_bound():
 
 
 @needs_eos
+def test_a_call_may_take_exactly_its_bound():
+    """A call that needs N steps ends under the bound N, and under the bound N - 1 it stops at step N."""
+    free = _solver(0.9, end_time=20.0, solver_method='cvode')
+    free.solve()
+    n = free._call_steps
+    solver = _solver(0.9, end_time=20.0, solver_method='cvode')
+    solver.parameters.solver.max_steps_per_call = n
+    solver.solve()
+    assert solver._call_steps == n
+    assert solver._solution.t[-1] == pytest.approx(20.0)
+    solver = _solver(0.9, end_time=20.0, solver_method='cvode')
+    solver.parameters.solver.max_steps_per_call = n - 1
+    with pytest.raises(RuntimeError) as info:
+        solver.solve()
+    assert (info.value.steps, info.value.bound) == (n, n - 1)
+
+
+@needs_eos
 def test_call_stops_at_the_step_bound_with_a_clear_error():
     """The call raises at the bound and the message names the call, the time, the steps and the bound."""
     solver = _solver(0.9, end_time=20.0, solver_method='cvode')
