@@ -5762,8 +5762,8 @@ class EntropySolver:
             self.stop_early, self._call_tol, self._lid_call_tol = held[1]
             for name, value in zip(_LID_DIAGNOSTICS, held[2]):
                 setattr(self, name, value)
-            if not isinstance(err, Exception):
-                raise  # an interrupt: the state is restored, not counted as a failed repeat
+            if not isinstance(err, Exception) or isinstance(err, AragogStepBoundError):
+                raise  # an interrupt or the step bound: the state is restored, not counted
             self._cmb_ledger_repeats['failed'] += 1
             outcome = f'failed ({err if isinstance(err, _RepeatRefused) else repr(err)})'
             self._log_repeat(refused, outcome)
