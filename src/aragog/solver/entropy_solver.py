@@ -7591,7 +7591,7 @@ class EntropySolver:
             f_mix,
             float(jconv_b[0]),
             float(dSdr_b[0]),
-            -step_integrals['F_cmb_down'],
+            0.0 - step_integrals['F_cmb_down'],
         )
         # Phase-boundary quantities at the basic nodes, for consumers that compute melt drainage.
         ph = self.state.phase_basic
