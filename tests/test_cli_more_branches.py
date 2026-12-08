@@ -339,34 +339,89 @@ def test_list_configs_skips_unreadable_entry(monkeypatch, tmp_path):
 # ──────────────────────────────────────────────────────────────────────
 
 
-def test_version_message_handles_missing_dependency(monkeypatch):
-    """Lines 60-61 of cli.py: ``_version_message`` builds the
-    ``aragog --versions`` block by importing each dependency by name;
-    when one raises ImportError or other exceptions, the line must
-    fall back to ``"not installed"`` rather than aborting the whole
-    listing.
-
-    Discriminator: a regression that let the exception propagate
-    would make ``aragog --versions`` (the bug-report-friendly mode)
-    crash on any environment that lacks one of the optional deps.
-    """
-    import importlib
+@pytest.mark.parametrize(
+    ('usable', 'err', 'line'),
+    [
+        (True, None, '  CVODE usable: yes'),
+        (
+            False,
+            'ImportError: no libsundials',
+            '  CVODE usable: no (ImportError: no libsundials)',
+        ),
+    ],
+)
+def test_version_message_reads_distribution_metadata(monkeypatch, usable, err, line):
+    """Each version comes from the installed distribution, not an import (scikits-odes-sundials
+    shows its version without a SUNDIALS library); a missing distribution reads "not installed";
+    the last line says whether CVODE imports and, if not, why."""
+    import importlib.metadata as md
 
     import aragog.cli as cli_mod
+    from aragog.solver import entropy_solver as es
 
-    real_import = importlib.import_module
+    monkeypatch.setattr(es, '_CVODE_AVAILABLE', usable)
+    monkeypatch.setattr(es, '_CVODE_IMPORT_ERROR', err, raising=False)
 
-    def _faulty_import(name, package=None):
+    def _version(name):
         if name == 'jax':
-            raise ImportError('intentional test fault')
-        return real_import(name, package=package)
+            raise md.PackageNotFoundError(name)
+        return '9.8.7' if name == 'scikits-odes-sundials' else '1.0'
 
-    monkeypatch.setattr(importlib, 'import_module', _faulty_import)
-    msg = cli_mod._version_message()
-    assert 'aragog ' in msg
-    assert 'jax: not installed' in msg, (
-        f'expected "jax: not installed" line on ImportError; got {msg!r}'
+    monkeypatch.setattr(md, 'version', _version)
+    lines = cli_mod._version_message().splitlines()
+    assert '  jax: not installed' in lines
+    assert '  scikits-odes-sundials: 9.8.7' in lines
+    assert '  numpy: 1.0' in lines
+    assert lines[-1] == line
+
+
+def test_cvode_import_error_text_is_kept_when_the_package_cannot_import():
+    """With scikits_odes_sundials blocked, a fresh interpreter imports the solver module with
+    CVODE off and keeps the import error text that --versions and the fallback warning print."""
+    import os
+    import subprocess
+    import sys
+
+    code = (
+        "import sys; sys.modules['scikits_odes_sundials'] = None\n"
+        'import aragog.solver.entropy_solver as es\n'
+        'print(es._CVODE_AVAILABLE, es._CVODE_IMPORT_ERROR)'
     )
+    env = dict(os.environ, PYTHONPATH=os.pathsep.join(p for p in sys.path if p))
+    out = subprocess.run(
+        [sys.executable, '-c', code], env=env, capture_output=True, text=True, check=True
+    ).stdout
+    assert out.startswith('False ModuleNotFoundError: '), out
+
+
+def test_a_multi_line_cvode_import_error_is_kept_on_one_line(tmp_path):
+    """A loader error over several lines (macOS dyld) is kept on one line, so the CVODE line
+    of --versions, and the fallback warning that prints the same text, stay one line."""
+    import os
+    import subprocess
+    import sys
+
+    pkg = tmp_path / 'scikits_odes_sundials'
+    pkg.mkdir()
+    (pkg / '__init__.py').write_text(
+        "raise ImportError('dlopen(cvode.so): Library not loaded\\n  Reason: no file')\n"
+    )
+    code = (
+        'from aragog import cli\n'
+        'from aragog.solver import entropy_solver as es\n'
+        'print(repr(es._CVODE_IMPORT_ERROR)); print(cli._version_message())'
+    )
+    path = os.pathsep.join([str(tmp_path), *(p for p in sys.path if p)])
+    out = subprocess.run(
+        [sys.executable, '-c', code],
+        env=dict(os.environ, PYTHONPATH=path),
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.splitlines()
+    text = 'ImportError: dlopen(cvode.so): Library not loaded Reason: no file'
+    assert out[0] == repr(text), out
+    assert out[-1] == f'  CVODE usable: no ({text})', out
 
 
 def test_vnv_handles_module_spec_load_failure(monkeypatch, tmp_path):

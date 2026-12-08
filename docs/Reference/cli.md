@@ -8,10 +8,10 @@ PROTEUS-coupled runs do *not* use the CLI; the `proteus` driver builds `Paramete
 
 ```
 aragog --version    # bare aragog version, e.g. 'aragog 26.05.10'
-aragog --versions   # multi-line block: aragog + numpy / scipy / jax / scikits.odes / netCDF4
+aragog --versions   # multi-line block: aragog + numpy / scipy / jax / scikits-odes-sundials / netCDF4 + CVODE usable
 ```
 
-The `--versions` block is the recommended attachment for any bug report.
+The `--versions` block is the recommended attachment for any bug report. `CVODE usable` is `yes` when `scikits_odes_sundials.cvode` imports; `no` gives the import error, and a `cvode` solve then falls back to scipy Radau.
 
 ## Subcommands
 

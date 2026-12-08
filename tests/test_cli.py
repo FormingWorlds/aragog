@@ -38,31 +38,21 @@ def test_cli_version_flag_prints_aragog_version():
 
 
 def test_cli_versions_flag_lists_dependencies():
-    """`aragog --versions` (plural) must print the aragog version
-    plus key dependency versions (numpy, scipy, jax) so bug reports
-    are reproducible.
-
-    Edge case: in an environment with a missing optional dependency
-    (e.g. JAX), the line must still appear with 'not installed' or
-    'unknown' rather than crashing the CLI. We can't reliably
-    uninstall jax in a test, but we can assert the multi-line
-    output structure.
-    """
+    """`aragog --versions` prints the aragog version, the installed version of each core
+    dependency (each distribution name resolves, so none reads "not installed") and whether
+    the CVODE path can be used."""
     from aragog.cli import cli
 
-    runner = CliRunner()
-    result = runner.invoke(cli, ['--versions'])
-
+    result = CliRunner().invoke(cli, ['--versions'])
     assert result.exit_code == 0, result.output
     lines = result.output.strip().splitlines()
-    assert lines[0].startswith('aragog '), (
-        f'first line must start with "aragog "; got {lines[0]!r}.'
-    )
-    # Each dependency line is indented with two spaces and contains a colon.
-    dep_names = {ln.strip().split(':', 1)[0] for ln in lines[1:] if ':' in ln}
-    assert {'numpy', 'scipy'} <= dep_names, (
-        f'expected numpy and scipy in dependency block; got {dep_names}.'
-    )
+    assert lines[0].startswith('aragog '), lines
+    deps = dict(ln.strip().split(': ', 1) for ln in lines[1:])
+    assert all(
+        deps.get(n, 'not installed') != 'not installed'
+        for n in ('numpy', 'scipy', 'jax', 'netCDF4')
+    ), deps
+    assert deps['CVODE usable'] == 'yes' or deps['CVODE usable'].startswith('no ('), deps
 
 
 def test_cli_help_prints_usage_and_exits_zero():

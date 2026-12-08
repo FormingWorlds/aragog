@@ -102,9 +102,9 @@ class EnergyConfig:
         ``'cubic_hermite'`` (parameter-free fallback for residual
         EOS-mismatch cases).
     solver_method : str
-        ODE backend: ``'cvode'`` (SUNDIALS via scikits.odes,
+        ODE backend: ``'cvode'`` (SUNDIALS via scikits-odes-sundials,
         production default), ``'radau'`` (scipy implicit Runge-Kutta),
-        or ``'bdf'`` (scipy BDF). When scikits.odes is not installed
+        or ``'bdf'`` (scipy BDF). When scikits-odes-sundials is not installed
         the solver falls back to scipy Radau and emits a warning.
     use_jax_jacobian : bool
         When True and ``solver_method='cvode'``, the integrator uses
