@@ -19,6 +19,7 @@ def test_cvode_fallback_names_the_cvode_extra(monkeypatch, caplog):
     )
     with caplog.at_level('WARNING'):
         solver.solve()
+    assert solver._solution.status == 0
     assert caplog.text.count('falling back to scipy Radau') == 1
     assert 'scikits-odes-sundials is not installed' in caplog.text
     assert 'pip install "fwl-aragog[cvode]"' in caplog.text
