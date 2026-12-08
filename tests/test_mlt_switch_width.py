@@ -73,10 +73,31 @@ def test_width_rejects_values_outside_its_domain(value):
         PhaseParams(mlt_switch_width=value)
 
 
-@settings(max_examples=40, deadline=None)
-@given(st.one_of(st.just(0.0), st.just(5e-324), st.floats(1e-300, 1e300)))
+@settings(max_examples=40, deadline=None, derandomize=True)
+@given(st.floats(5e-324, 1e-30, exclude_max=True))
+def test_width_between_0_and_1e_30_is_refused(value):
+    """A width in (0, 1e-30) overflows the drive x / w, so it is refused everywhere."""
+    with pytest.raises(ValueError, match='mlt_switch_width'):
+        check_mlt_switch_width(value)
+    with pytest.raises(ValueError, match='mlt_switch_width'):
+        _energy(mlt_switch_width=value)
+    with pytest.raises(ValueError, match='mlt_switch_width'):
+        PhaseParams(mlt_switch_width=value)
+
+
+@settings(max_examples=40, deadline=None, derandomize=True)
+@given(st.floats(1e-6, 1e6), st.sampled_from([1.0, -1.0]))
+def test_the_law_at_the_smallest_width_is_finite(g, sign):
+    """At w = 1e-30 the law gives finite kappa_h and kappa_c for |dS/dr| up to 1e6."""
+    for ml, nu in (INVISCID, VISCOUS):
+        kh, kc = _jax_kappa(np.array([sign * g, sign * g]), ml, nu, floor=10.0, w=1e-30)
+        assert np.all(np.isfinite(kh)) and np.all(np.isfinite(kc)), (g, sign, kh, kc)
+
+
+@settings(max_examples=40, deadline=None, derandomize=True)
+@given(st.one_of(st.just(0.0), st.just(1e-30), st.floats(1e-30, 1e300)))
 def test_width_accepts_finite_non_negative_values(value):
-    """0, the smallest subnormal and every finite positive float up to 1e300 are kept."""
+    """0 and every finite float from 1e-30 to 1e300 are kept."""
     check_mlt_switch_width(value)
     assert _energy(mlt_switch_width=value).mlt_switch_width == value
     assert PhaseParams(mlt_switch_width=value).mlt_switch_width == value
