@@ -2,10 +2,15 @@
 
 from __future__ import annotations
 
+import logging
+
 import numpy as np
+import pytest
 
 from aragog.solver.entropy_state import stable_face_mixing
 from tests.test_mlt_switch_width import W, _const_solver
+
+pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
 # u = (dS/dr) / w of the stable faces: 5 mixed faces near 0+ and 1 steep face
 U_STABLE = np.array([0.05, 0.1, 0.3, 0.6, 1.0, 1.0e3])
@@ -19,6 +24,15 @@ def test_a_constructed_face_set_gives_the_count_by_hand():
     jconv = np.array([-9e9, -10.0, -1.0, 5e9, -4.0, -5.0, 0.0, -8e9])
     jcond = np.array([1.0, 2.0, 2.0, 1.0, -3.0, 1.0, 1.0, 1.0])
     assert stable_face_mixing(g, jconv, jcond) == (2, 10.0)
+
+
+def test_the_largest_flux_is_taken_over_every_stable_interior_face():
+    """A stable face where conduction carries more than mixing does not count, but its |J_conv| of
+    50 W/m2 is the largest of the stable interior faces and sets the maximum."""
+    g = np.array([1.0, 2.0, 3.0, 1.0])
+    jconv = np.array([0.0, -10.0, -50.0, 0.0])
+    jcond = np.array([1.0, 1.0, 100.0, 1.0])
+    assert stable_face_mixing(g, jconv, jcond) == (1, 50.0)
 
 
 def test_no_stable_interior_face_gives_zero():
@@ -48,6 +62,21 @@ def test_the_hard_switch_gives_zero_on_stable_interior_faces():
     (n, fmax), st = _faces_at(0.0)
     assert st._convective_threshold == 0.0
     assert (n, fmax) == (0, 0.0)
+
+
+def test_a_negative_eddy_diffusivity_thermal_mixes_stable_faces_at_the_hard_switch():
+    """A negative eddy_diffusivity_thermal sets kappa_h to its magnitude on every node, so at w = 0
+    and D = 0 the stable faces carry an eddy flux and the count is not 0."""
+    s, y = _const_solver(
+        lambda n: np.concatenate([U_STABLE * W, np.full(n - U_STABLE.size, -1.0e-3)])
+    )
+    s.state._mlt_switch_width = 0.0
+    s.state._eddy_diff_thermal = -1.0
+    s._dSdt_single(0.0, y)
+    st = s.state
+    n, fmax = stable_face_mixing(np.ravel(st._dSdr), np.ravel(st._jconv), np.ravel(st._jcond))
+    assert n > 0
+    assert fmax > 0.0
 
 
 def test_the_smooth_switch_counts_the_mixed_faces_and_not_the_steep_face():
@@ -81,6 +110,24 @@ def test_the_solver_output_carries_the_count_of_its_end_state(monkeypatch):
     assert (out.stable_mixing_faces, out.stable_mixing_flux_max) == (7, 3.5)
     for got, ref in zip(seen[-1], (out.dSdr_b, out.jconv_b, out.jcond_b)):
         np.testing.assert_array_equal(got, ref)
-    down = out.step_dE_F_cmb_down_J
-    assert down <= 0.0
-    assert down <= min(out.step_dE_F_cmb_J, 0.0) + 1e-12 * abs(out.step_dE_F_cmb_J)
+
+
+@pytest.mark.parametrize('down', [-3.0, 0.0], ids=['into-core', 'none'])
+def test_the_solver_output_and_the_log_carry_the_downward_cmb_energy(caplog, down):
+    """get_state reports the call's F_cmb_down integral as step_dE_F_cmb_down_J, apart from F_cmb,
+    and logs the CMB energy into the core as a non-negative number."""
+    s, y = _const_solver(lambda n: np.full(n, -1.0e-3))
+    s.set_initial_entropy(y)
+    s.solve()
+    s._solution['energy_integrals'] = {
+        **s._compute_step_energy_integrals(),
+        'F_cmb': -5.0,
+        'F_cmb_down': down,
+    }
+    with caplog.at_level(logging.INFO, logger='fwl.aragog.solver.entropy_solver'):
+        out = s.get_state()
+    assert (out.step_dE_F_cmb_down_J, out.step_dE_F_cmb_J) == (down, -5.0)
+    line = next(
+        r.getMessage() for r in caplog.records if 'CMB energy into the core' in r.getMessage()
+    )
+    assert line.endswith(f'CMB energy into the core {0.0 - down:.6g} J')

@@ -6,6 +6,10 @@ import ast
 import re
 from pathlib import Path
 
+import pytest
+
+pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
+
 ROOT = Path(__file__).resolve().parents[1]
 _ID = re.compile(r'(tests/[\w/]+\.py)::(\w+)')
 
