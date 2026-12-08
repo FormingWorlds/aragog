@@ -339,27 +339,23 @@ def test_list_configs_skips_unreadable_entry(monkeypatch, tmp_path):
 # ──────────────────────────────────────────────────────────────────────
 
 
-def test_version_message_handles_missing_dependency(monkeypatch):
-    """A dependency with no installed distribution reads "not installed" and the block still
-    lists the others, so ``aragog --versions`` never crashes on a partial environment."""
+def test_version_message_reads_distribution_metadata(monkeypatch):
+    """Each version comes from the installed distribution, not an import (scikits-odes-sundials
+    shows its version without a SUNDIALS library); a missing distribution reads "not installed"."""
     import importlib.metadata as md
 
     import aragog.cli as cli_mod
 
-    real = md.version
-
     def _version(name):
         if name == 'jax':
             raise md.PackageNotFoundError(name)
-        return real(name)
+        return '9.8.7' if name == 'scikits-odes-sundials' else '1.0'
 
     monkeypatch.setattr(md, 'version', _version)
-    msg = cli_mod._version_message()
-    assert '  jax: not installed' in msg.splitlines(), msg
-    assert any(
-        line.startswith('  numpy: ') and 'not installed' not in line
-        for line in msg.splitlines()
-    )
+    lines = cli_mod._version_message().splitlines()
+    assert '  jax: not installed' in lines
+    assert '  scikits-odes-sundials: 9.8.7' in lines
+    assert '  numpy: 1.0' in lines
 
 
 def test_vnv_handles_module_spec_load_failure(monkeypatch, tmp_path):

@@ -38,48 +38,30 @@ def test_cli_version_flag_prints_aragog_version():
 
 
 def test_cli_versions_flag_lists_dependencies():
-    """`aragog --versions` (plural) must print the aragog version
-    plus key dependency versions (numpy, scipy, jax) so bug reports
-    are reproducible.
-
-    Edge case: in an environment with a missing optional dependency
-    (e.g. JAX), the line must still appear with 'not installed' or
-    'unknown' rather than crashing the CLI. We can't reliably
-    uninstall jax in a test, but we can assert the multi-line
-    output structure.
-    """
+    """`aragog --versions` prints the aragog version, the installed version of each core
+    dependency (each distribution name resolves, so none reads "not installed") and whether
+    the CVODE path can be used."""
     from aragog.cli import cli
 
-    runner = CliRunner()
-    result = runner.invoke(cli, ['--versions'])
-
+    result = CliRunner().invoke(cli, ['--versions'])
     assert result.exit_code == 0, result.output
     lines = result.output.strip().splitlines()
-    assert lines[0].startswith('aragog '), (
-        f'first line must start with "aragog "; got {lines[0]!r}.'
-    )
-    # Each dependency line is indented with two spaces and contains a colon.
-    dep_names = {ln.strip().split(':', 1)[0] for ln in lines[1:] if ':' in ln}
-    assert {'numpy', 'scipy'} <= dep_names, (
-        f'expected numpy and scipy in dependency block; got {dep_names}.'
-    )
+    assert lines[0].startswith('aragog '), lines
+    for name in ('numpy', 'scipy', 'jax', 'netCDF4'):
+        assert any(
+            ln.startswith(f'  {name}: ') and 'not installed' not in ln for ln in lines
+        ), lines
+    assert lines[-1] in ('  CVODE usable: yes', '  CVODE usable: no'), lines
 
 
-def test_versions_reads_the_installed_cvode_distribution(monkeypatch):
-    """The block takes each version from the installed distribution, not from an import, so
-    scikits-odes-sundials shows its version even when its import fails (no SUNDIALS library)."""
-    import importlib.metadata as md
-    import sys
-
+def test_versions_says_when_cvode_cannot_be_used(monkeypatch):
+    """With the CVODE package installed but not importable, the block shows its version and
+    says that the CVODE path cannot be used."""
     from aragog.cli import _version_message
+    from aragog.solver import entropy_solver as es
 
-    real = md.version
-    monkeypatch.setitem(sys.modules, 'scikits_odes_sundials', None)
-    monkeypatch.setattr(
-        md, 'version', lambda d: '9.8.7' if d == 'scikits-odes-sundials' else real(d)
-    )
-    msg = _version_message()
-    assert '  scikits-odes-sundials: 9.8.7' in msg.splitlines(), msg
+    monkeypatch.setattr(es, '_CVODE_AVAILABLE', False)
+    assert _version_message().splitlines()[-1] == '  CVODE usable: no'
 
 
 def test_cli_help_prints_usage_and_exits_zero():
