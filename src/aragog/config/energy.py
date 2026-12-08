@@ -51,7 +51,7 @@ def check_mlt_switch_width(value: float, convective_threshold: float = 0.0) -> N
     if value > 0.0 and convective_threshold > 0.0:
         raise ValueError(
             f'mlt_switch_width {value!r} > 0 needs convective_threshold 0, '
-            f'got {convective_threshold!r}'
+            f'got {convective_threshold!r}; set mlt_switch_width = 0 to use convective_threshold'
         )
 
 
