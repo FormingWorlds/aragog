@@ -11,7 +11,7 @@ This page summarises the points of agreement and divergence and gives guidance o
 | Implementation language | C with PETSc (serial) | Python with JAX |
 | Primary state variable | Specific entropy $S$ at staggered nodes | Specific entropy $S$ at staggered nodes |
 | Extra ODE state at CMB | $dS/dr\vert_\mathrm{cmb}$ via the `bc.c:76-131` formula | $dS/dr\vert_\mathrm{cmb}$ via the same formula in `core_bc = energy_balance`, with $1/(\partial T/\partial S)_P$ of the node in place of $c_p/T$ ([explanation](core_bc.md#the-entropy-slope-at-the-cmb-node)) |
-| Time integrator | SUNDIALS CVODE/BDF via PETSc `TSSUNDIALS` (`main.c:86-95`) | SUNDIALS CVODE/BDF via `scikits.odes`; scipy `Radau`/`BDF` fallbacks |
+| Time integrator | SUNDIALS CVODE/BDF via PETSc `TSSUNDIALS` (`main.c:86-95`) | SUNDIALS CVODE/BDF via `scikits-odes-sundials`; scipy `Radau`/`BDF` fallbacks |
 | Linear solver inside Newton | Dense (`TSSundialsSetUseDense`) | CVODE dense (default) |
 | Jacobian source | Finite difference (CVODE-internal) | JAX analytic (default), CVODE finite difference (fallback) |
 | Phase-boundary smoothing | `get_smoothing` two-branch tanh, `matprop_smooth_width` (`util.c:245-265`) | Identical two-branch tanh, `matprop_smooth_width = 0.01` (default) |
