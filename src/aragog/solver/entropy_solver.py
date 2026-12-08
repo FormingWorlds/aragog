@@ -2536,13 +2536,6 @@ class EntropySolver:
         # core_module: build the core budget once; the aragog.core constructors validate
         # the params and the CMB radius comes from the mesh, so the geometries agree.
         if 'core_module' in (getattr(self, '_core_bc', None), getattr(bc, 'core_bc', None)):
-            try:
-                import jax  # noqa: F401
-            except ImportError as err:
-                raise ImportError(
-                    "core_bc = 'core_module' needs JAX; install it with pip install jax"
-                ) from err
-
             from aragog.core import RA_CRIT_PHASE, check_liquid_band
             from aragog.core.module import (
                 build_core_module_budget,

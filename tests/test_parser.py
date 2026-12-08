@@ -567,9 +567,7 @@ _ENERGY_FLAGS = dict(
 
 
 def _phase_params(**kw):
-    """Build PhaseParams; skips when the optional JAX stack is not installed."""
-    pytest.importorskip('jax')
-    pytest.importorskip('equinox')
+    """Build PhaseParams."""
     from aragog.jax.phase import PhaseParams
 
     return PhaseParams(**kw)
