@@ -104,7 +104,7 @@ try:
     _CVODE_IMPORT_ERROR = None
 except ImportError as _exc:  # pragma: no cover
     _CVODE_AVAILABLE = False
-    _CVODE_IMPORT_ERROR = f'{type(_exc).__name__}: {_exc}'
+    _CVODE_IMPORT_ERROR = f'{type(_exc).__name__}: {" ".join(str(_exc).split())}'
     _CV_ROOTFN_AVAILABLE = False
     _scikits_cvode = None  # type: ignore[assignment]
     _CV_RootFunction = object  # type: ignore[misc,assignment]
