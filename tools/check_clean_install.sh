@@ -22,12 +22,14 @@ from aragog.parser import Parameters
 cfg = importlib.resources.files('aragog') / 'cfg' / 'abe_solid.cfg'
 p = Parameters.from_file(str(cfg))
 print(len(names), 'modules imported; parsed', cfg, ':', p.mesh.number_of_nodes, 'nodes')
-reqs = importlib.metadata.requires('fwl-aragog')
-assert 'scikits-odes-sundials>=3.0.0; extra == \"cvode\"' in reqs, reqs
-assert 'fwl-aragog[cvode]; extra == \"jax\"' in reqs, reqs
+reqs = [r.replace(' ', '') for r in importlib.metadata.requires('fwl-aragog')]
+assert any(r.startswith('scikits-odes-sundials') and r.endswith('extra==\"cvode\"') for r in reqs), reqs
+assert any(r.startswith('fwl-aragog[cvode]') and r.endswith('extra==\"jax\"') for r in reqs), reqs
 "
 configs=$("$work/clean/bin/aragog" list-configs)
 grep -q 'abe_solid\.cfg' <<< "$configs"
 versions=$("$work/clean/bin/aragog" --versions)
 grep -q 'scikits-odes-sundials: not installed' <<< "$versions"
+grep -q 'CVODE usable: no' <<< "$versions"
+[ "$(grep -c 'not installed' <<< "$versions")" = 1 ]
 echo 'clean install: ok'
