@@ -577,8 +577,8 @@ This case has no plot: the 2 right-hand sides agree to round-off, so their curve
 ??? info "Test details"
     - Reference: the NumPy right-hand side
     - Tolerance: relative $5 \times 10^{-10}$; the width must change the NumPy rates by more than $10^{-3}$ relative on this state
-    - Test id: `tests/test_mlt_switch_width.py::test_numpy_and_jax_rhs_agree_inside_the_band`
-    - Command: `pytest tests/test_mlt_switch_width.py -k band`
+    - Test id: `tests/test_mlt_switch_width_slow.py::test_numpy_and_jax_rhs_agree_inside_the_band`
+    - Command: `pytest tests/test_mlt_switch_width_slow.py -k rhs_agree_inside_the_band`
 
 [^cite-ruedas2017]: T. Ruedas, *[Radioactive heat production of six geologically important nuclides](https://doi.org/10.1002/2017GC006997)*, Geochemistry, Geophysics, Geosystems, 18, 3530–3541, 2017. [SciX](https://scixplorer.org/abs/2017GGG....18.3530R/abstract).
 [^cite-jacobsen2008]: B. Jacobsen, Q.-Z. Yin, F. Moynier, Y. Amelin, A. N. Krot, K. Nagashima, I. D. Hutcheon, H. Palme, *[26Al-26Mg and 207Pb-206Pb systematics of Allende CAIs: Canonical solar initial 26Al/27Al ratio reinstated](https://doi.org/10.1016/j.epsl.2008.05.003)*, Earth and Planetary Science Letters, 272, 353-364, 2008. [SciX](https://scixplorer.org/abs/2008E%26PSL.272..353J/abstract).
