@@ -8,7 +8,7 @@ from aragog.solver import entropy_solver as es
 from tests.conftest import entropy_eos_copy, needs_eos
 from tests.test_entropy_solver_core_module_smoke import _build
 
-pytestmark = [pytest.mark.smoke, needs_eos]
+pytestmark = [pytest.mark.smoke, pytest.mark.timeout(60), needs_eos]
 
 
 def test_cvode_fallback_names_the_cvode_extra(monkeypatch, caplog):
