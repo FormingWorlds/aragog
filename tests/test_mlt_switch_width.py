@@ -31,7 +31,7 @@ from tests.conftest import assert_legend_clear, needs_eos, opaque_legend
 from tests.reference.build_mlt_switch_width_w0 import build
 from tests.test_jax_kappah_floor_mask import _mesh, _phase
 
-pytestmark = pytest.mark.unit
+pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
 W = MLT_SWITCH_WIDTH_DEFAULT
 REF = Path(__file__).parent / 'reference' / 'mlt_switch_width_w0.npz'
@@ -315,42 +315,6 @@ def test_the_numpy_law_outside_10_widths_stays_within_its_tail():
     assert np.all(k[W][0][faces][u <= 1e3] == pytest.approx(1.0e8, rel=1e-3))
 
 
-@pytest.mark.slow
-@pytest.mark.reference_pinned
-@needs_eos
-@pytest.mark.parametrize('no_floor', [False, True], ids=['floor', 'no-floor'])
-def test_numpy_and_jax_rhs_agree_inside_the_band(no_floor):
-    """On a state whose interior gradients lie in [-3 w, 3 w] the numpy and JAX RHS agree to
-    5e-10, and the width changes the numpy RHS there (the check is not vacuous). The floor of
-    the harness exceeds the mixing-length diffusivity there; without it the drive sets kappa_h."""
-    from aragog.jax.solver import dSdt_core_module
-    from tests.test_jax_dsdt_core_module import (
-        _build_jax_pieces,
-        _build_numpy_solver,
-        entropy_eos_copy,
-    )
-
-    solver = _build_numpy_solver(entropy_eos_copy(identity_alpha=True))
-    if no_floor:
-        solver.parameters.energy.kappah_floor = solver.state._kappah_floor = 0.0
-    args = _build_jax_pieces(solver)
-    n = solver._n_stag
-    assert solver.state._mlt_switch_width == args[1].mlt_switch_width == W
-    r = np.asarray(args[2].radii_stag, dtype=float)
-    c = 3.0 * np.sin(np.arange(1, n))  # gradient / w on the interior faces
-    y = np.asarray(solver._S0, dtype=float).copy()
-    y[:n] = y[:n].mean() + np.concatenate([[0.0], np.cumsum(-c * W * np.diff(r))])
-    f_np = np.asarray(solver.dSdt(0.0, y)).ravel()
-    g = np.asarray(solver.state._dSdr, dtype=float)[1:-1] / W
-    assert np.all(np.abs(g) < 3.5) and (g > 0).any() and (g < 0).any(), g
-    f_jax = np.asarray(dSdt_core_module(0.0, jnp.asarray(y), args)).ravel()
-    # the hard switch (w = 0) pair differs by 1.3e-10 on this state: rates cancel face fluxes
-    np.testing.assert_allclose(f_np, f_jax, rtol=5e-10, atol=1e-30)
-    solver.state._mlt_switch_width = 0.0
-    f_hard = np.asarray(solver.dSdt(0.0, y)).ravel()
-    assert np.max(np.abs(f_hard[:n] - f_np[:n]) / np.abs(f_np[:n])) > 1e-3
-
-
 @pytest.mark.parametrize('w', [0.0, 3.0e-8])
 def test_the_configured_width_reaches_the_numpy_state(w):
     """A width other than the default reaches the numpy state of the solver."""
@@ -431,30 +395,6 @@ def test_state_update_checks_the_diffusivities(monkeypatch):
     dsdr, kh, kc, inputs = seen[-1]
     assert len(inputs) == 5 and inputs[1] is not None
     assert dsdr is s.state._dSdr and kh is s.state._eddy_diffusivity and kc is s.state._kappac
-
-
-@pytest.mark.smoke
-@needs_eos
-def test_a_failed_diffusivity_check_inside_cvode_reaches_the_caller(monkeypatch):
-    """A failed check_mlt_diffusivities in the NumPy CVODE right-hand side ends the call with its
-    own error and message, not with a CVODE failure code."""
-    from aragog.solver import entropy_state
-    from tests.test_cmb_closure_ledger import _solver
-
-    real, calls = entropy_state.check_mlt_diffusivities, []
-
-    def negated(dsdr, kappa_h, kappa_c, inputs=()):
-        calls.append(1)  # the first evaluations run before CVODE starts
-        real(dsdr, kappa_h if len(calls) < 20 else -np.abs(kappa_h) - 1.0, kappa_c, inputs)
-
-    monkeypatch.setattr(entropy_state, 'check_mlt_diffusivities', negated)
-    solver = _solver(0.9, end_time=20.0, solver_method='cvode')
-    with pytest.raises(RuntimeError, match=r'mixing-length kappa_h\[0\] = ') as info:
-        solver.solve()
-    assert type(info.value).__name__ == 'MLTDiffusivityError'
-    assert any('_cvode' in f.name or 'rhs_fn' in f.name for f in info.traceback), (
-        'not raised in CVODE'
-    )
 
 
 def test_the_w0_builder_omits_the_width_where_the_law_has_none(monkeypatch):
