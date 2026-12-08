@@ -715,3 +715,32 @@ def test_a_changed_start_state_stops_the_repeat(changed):
     with pytest.raises(RuntimeError, match='start state'):
         EntropySolver.solve(stub)
     assert len(stub.seen) == 1
+
+
+@pytest.mark.smoke
+@needs_eos
+@pytest.mark.timeout(600)
+def test_a_step_bound_stop_in_the_repeat_is_not_a_failed_repeat(monkeypatch, caplog):
+    """A repeat that the step bound stops ends the call with the step-bound error itself: it is
+    not counted as a failed repeat, not logged as a repeat outcome, and the solver is back at
+    the call start with the rtol of the refused attempt."""
+    from aragog.solver import entropy_solver as es
+
+    solver = _call()
+    _closure(monkeypatch, lambda rtol: rtol > 1.0e-10)
+    accepted = solver.get_current_dSdr_cmb()
+    run = es.solve_ivp
+
+    def integrator(fun, t_span, y0, **kw):
+        if kw['rtol'] > 1.0e-10:
+            return run(fun, t_span, y0, **kw)
+        raise es.AragogStepBoundError(2.0, 20.0, 5.0, 11, 10)
+
+    monkeypatch.setattr(es, 'solve_ivp', integrator)
+    with caplog.at_level(logging.WARNING, logger='fwl.aragog'):
+        with pytest.raises(es.AragogStepBoundError, match='after 11 CVODE steps'):
+            solver.solve()
+    assert solver._cmb_ledger_repeats == {'repeated': 1, 'failed': 0}
+    assert not any('the repeat at rtol' in r.getMessage() for r in caplog.records)
+    assert solver.get_current_dSdr_cmb() == accepted
+    assert solver.parameters.solver.rtol == RTOL
