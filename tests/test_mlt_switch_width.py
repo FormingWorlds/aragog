@@ -431,3 +431,27 @@ def test_state_update_checks_the_diffusivities(monkeypatch):
     dsdr, kh, kc, inputs = seen[-1]
     assert len(inputs) == 5 and inputs[1] is not None
     assert dsdr is s.state._dSdr and kh is s.state._eddy_diffusivity and kc is s.state._kappac
+
+
+@pytest.mark.smoke
+@needs_eos
+def test_a_failed_diffusivity_check_inside_cvode_reaches_the_caller(monkeypatch):
+    """A failed check_mlt_diffusivities in the NumPy CVODE right-hand side ends the call with its
+    own error and message, not with a CVODE failure code."""
+    from aragog.solver import entropy_state
+    from tests.test_cmb_closure_ledger import _solver
+
+    real, calls = entropy_state.check_mlt_diffusivities, []
+
+    def negated(dsdr, kappa_h, kappa_c, inputs=()):
+        calls.append(1)  # the first evaluations run before CVODE starts
+        real(dsdr, kappa_h if len(calls) < 20 else -np.abs(kappa_h) - 1.0, kappa_c, inputs)
+
+    monkeypatch.setattr(entropy_state, 'check_mlt_diffusivities', negated)
+    solver = _solver(0.9, end_time=20.0, solver_method='cvode')
+    with pytest.raises(RuntimeError, match=r'mixing-length kappa_h\[0\] = ') as info:
+        solver.solve()
+    assert type(info.value).__name__ == 'MLTDiffusivityError'
+    assert any('_cvode' in f.name or 'rhs_fn' in f.name for f in info.traceback), (
+        'not raised in CVODE'
+    )
