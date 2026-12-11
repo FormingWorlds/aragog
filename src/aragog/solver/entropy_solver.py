@@ -1323,8 +1323,8 @@ class SolverOutput:
     # Largest lid weight [-] over the accepted states of the call; NaN with the lid off.
     lid_weight_max: float = float('nan')
 
-    # Solid branch of the viscosity blend [Pa s]: the unyielded diffusion-creep viscosity
-    # with rheology on, the solid phase viscosity with it off. get_state() always sets both.
+    # Melt-free, unyielded solid viscosity [Pa s] (eta_diff). With rheology on the basic-node
+    # blend uses the yield-limited eta_eff instead. get_state() always sets both.
     visc_solid_stag: npt.NDArray | None = None  # at the staggered nodes
     visc_solid_b: npt.NDArray | None = None  # at the basic nodes
 
@@ -1663,7 +1663,7 @@ class SolverOutput:
                         getattr(self, name),
                         dim,
                         'Pa s',
-                        f'Solid viscosity at {dim} nodes',
+                        f'Melt-free unyielded solid viscosity at {dim} nodes',
                     )
 
 
