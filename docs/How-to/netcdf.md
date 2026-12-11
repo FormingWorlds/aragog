@@ -85,40 +85,6 @@ Variables are named verbatim after the `SolverOutput` field names, with their un
 
 The `porosity_b`, `rho_solid_b`, `rho_melt_b` and `g_b` rows are for consumers that compute melt drainage. `porosity_b` is the porosity the gravitational-separation velocity uses, $\phi = (\rho_s - \rho)/(\rho_s - \rho_l)$, smoothly clipped to $[0, 1]$ with a width of $10^{-3}$. Its range is $[-2.5 \times 10^{-7}, 1]$ and it is $5.0 \times 10^{-4}$ where $\rho = \rho_s$. It can be negative, so floor it before a logarithm or a power. It is not the melt fraction: in a solid node it is near zero where the solid density is at least $\rho_s$, and tables whose solid density rises with entropy towards the solidus give larger values there, up to 1. Use `phi_basic` to decide whether a node holds melt. Where `rho_solid_b <= rho_melt_b` a mush is denser than `rho_solid_b`, so `porosity_b` is about 0 although the node holds melt: do not use it for melt drainage there, and test the sign of the contrast first. `Phi_global_vol` counts that melt, because it uses the unfloored ratio, hard-clipped, at the staggered nodes, with $\rho$ built from the melt fraction. The permeability over porosity that goes with it is `aragog.eos.mobility_function(porosity, grain_size, buoyancy)`, which floors it internally; pass the `separation_buoyancy` of the run configuration as `buoyancy` (the file does not record it), since the function defaults to `'solid'` and the solver to `'mixture'`. The denominator of $\phi$ is floored at about 1 kg m⁻³, which acts where `rho_solid_b - rho_melt_b` is below that, including where the tables give a melt denser than the solid (the difference is negative). There `porosity_b` is $(\rho_s - \rho)/(1\ \mathrm{kg\,m^{-3}})$ clipped to $[0, 1]$: about 0 where `rho_basic` is at or above `rho_solid_b`, 1 where it is more than 1 kg m⁻³ below, and intermediate in between. With `const_properties` there is no phase contrast: `porosity_b` is 1 and both densities equal the constant density.
 
-#### Viscosity of the solid matrix
-
-`visc_solid_stag` (staggered nodes) and `visc_solid_b` (basic nodes) give the shear viscosity of the solid matrix at the temperature and pressure of each node, without melt and without plastic yielding:
-
-- with `rheology.enabled`, the diffusion-creep viscosity, capped smoothly at $10^{c}$ Pa s with $c$ = `viscosity_max_log10` (40 by default);
-- without it, the constant solid phase viscosity.
-
-The value has no melt-fraction term. It is set at every node, also where the node is fully molten. Both are written only when set; a `SolverOutput` built without them leaves them `None`.
-
-In this section $\phi$ is the melt mass fraction (`phi_stag`, `phi_basic`), not the porosity `porosity_b` of the paragraph above. With the equation-of-state (EOS) tables, `visc_stag` ($\eta$), the mixture viscosity, is a blend in $\log_{10}$ of `visc_solid_stag` ($\eta_s$) and the melt viscosity $\eta_l$ across the [rheological transition](../Explanations/phase_transitions.md#rheological-transition):
-
-$$
-\log_{10}(\eta/\eta_s) = w(\phi)\,\log_{10}(\eta_l/\eta_s).
-$$
-
-Inside the mush, $w(\phi) = \tfrac{1}{2}[1 + \tanh((\phi - \phi_\mathrm{rheo})/\Delta_\mathrm{rheo})]$, with $\phi_\mathrm{rheo}$ = `rheological_transition_melt_fraction` and $\Delta_\mathrm{rheo}$ = `rheological_transition_width`. Above $\phi_\mathrm{rheo}$, $w$ exceeds 1/2, so the mixture viscosity lies more than half of $\log_{10}(\eta_s/\eta_l)$ below the solid value. Below $\phi_\mathrm{rheo}$ the gap is less than half of $\log_{10}(\eta_s/\eta_l)$, and it falls towards 0 as the melt fraction drops. Outside the mush, $w$ is 0 at a solid node and 1 at a fully molten node; near the solidus and the liquidus the solver blends the two forms over `matprop_smooth_width`.
-
-With `const_properties`, `visc_stag` is not a blend of `visc_solid_stag`:
-
-- without `rheology.enabled`, the melt fraction is 1 at every node and `visc_stag` is the constant `10**const_log10visc`;
-- with `rheology.enabled`, the melt fraction is 0 and `visc_stag` equals `visc_solid_stag` to round-off.
-
-At the basic nodes with `rheology.enabled`, the solver blends the yield-limited viscosity `eta_eff` of its convective [stress closure](../Explanations/solid_state_convection.md#8-stress-closure-modes) in place of `visc_solid_b`. The two are equal where no plastic yielding acts; where it acts `eta_eff` is lower, and with `stress_closure_mode = 'local'` it can be many orders of magnitude lower. The file holds neither `eta_eff` nor a mixture viscosity at the basic nodes; `visc_solid_b` stays the unyielded value.
-
-#### Solid viscosity for a compaction model
-
-A compaction model needs the shear viscosity of the partially molten matrix, and `visc_solid_stag` and `visc_solid_b` have no melt dependence. Any compaction (bulk) viscosity comes from the model's own closure. Weaken the shear viscosity with the melt fraction, for example as $\eta_s \exp(-\alpha\phi_v)$, where $\phi_v$ is the melt volume fraction. Aragog's $\phi$ is a mass fraction; at the basic nodes, convert `phi_basic` with `rho_solid_b` ($\rho_s$) and `rho_melt_b` ($\rho_l$):
-
-$$
-\phi_v = \frac{\phi\rho_s}{\phi\rho_s + (1 - \phi)\rho_l}.
-$$
-
-Scott & Kohlstedt (2006)[^cite-scott2006] define $\phi$ as the melt volume fraction (Eq. 1) and tested anhydrous olivine with mid-ocean ridge basalt (MORB) at 300 MPa and 1498 to 1556 K. For $0 \le \phi_v \le 0.25$ they fitted $\alpha = 21 \pm 1$ in diffusion creep and $\alpha = 32 \pm 1$ in creep by dislocation-accommodated grain-boundary sliding, to their creep tests together with earlier data, normalised to 1523 K. With `rheology.enabled` the field is a diffusion-creep viscosity, so $\alpha = 21$ is the value that matches it. Between $\phi_v = 0.25$ and $0.30$ the viscosity of their samples drops by more than 2 orders of magnitude (the value at 0.30 is an upper bound), and they place the rheologically critical melt fraction there. Miyazaki (2026)[^cite-miyazaki2026] uses $\alpha = 26$ for the rheologically solid region of the mantle (Eq. 5 of that paper); the paper labels the melt fraction of its Fig. 2a as volumetric and does not define the $\phi$ of Eq. 5. The critical melt fraction of Scott & Kohlstedt is a measured property of their samples; Aragog's $\phi_\mathrm{rheo}$ is a configured parameter, not the same quantity.
-
 #### Scalars
 
 Time, surface and CMB temperatures, both averaging conventions of the global melt fraction, the energy-balance integrals, the solver status code, the raw CVODE return flag, and the per-solve core-temperature excursion:
@@ -128,6 +94,54 @@ Time, surface and CMB temperatures, both averaging conventions of the global mel
 `step_dE_core_J` is the heat change of the core over the call. With `core_bc = "core_module"` it is the integral of the effective capacity over the T_core path. With `"bower2018"` it is the reservoir capacity times the change of T_core. The other modes write 0.0, because their core is not integrated as a heat content. `step_core_tol_J` \[J\] is the diagnostic error scale of `step_dE_core_J` for `core_bc = "core_module"` ([core closure](../Explanations/core_bc.md#energy-conservation-and-core-closure)). It is an order-of-magnitude scale summed over the nodes of the call, not a limit. It is NaN in the other modes, after a failed call and after a call that does not advance.
 
 `status` is the normalised solve outcome (0 success, negative failure). `cvode_flag` is the raw integer flag CVODE returned for the same solve, kept distinct from `status` so that a `CV_TOO_MUCH_WORK` (-1) step-budget stop is told apart from a `CV_CONV_FAILURE` (-4) convergence failure; the scipy `solve_ivp` path reports 0. Its name is written as the string global attribute `cvode_flag_name`; a call that the [EOS table guard](solver-method-tuning.md#eos-table-guard) fails keeps its flag and has the name `EOS_TABLE_GUARD`, and its time is that of the last state kept. `tcore_change_max` is the largest change of the core temperature from the solve-entry value over the returned grid [K]; `tcore_change_exceeded` is 1 when `tcore_change_limit` is set and that change exceeds it, or when any sampled core temperature is non-finite (a corrupted-solve signal, independent of the limit), else 0.
+
+### Viscosity of the solid matrix
+
+`visc_solid_stag` (staggered nodes) and `visc_solid_b` (basic nodes) give the shear viscosity of the solid matrix at the temperature and pressure of each node, without melt and without plastic yielding:
+
+- with `rheology.enabled`, the diffusion-creep viscosity, capped smoothly at $10^{c}$ Pa s with $c$ = `viscosity_max_log10` (40 by default);
+- without it, the constant solid phase viscosity.
+
+The value has no melt-fraction term. It is set at every node, also where the node is fully molten. Both are written only when set; a `SolverOutput` built without them leaves them `None`.
+
+In this section $\phi$ is the melt mass fraction (`phi_stag`, `phi_basic`), not the porosity `porosity_b` of the basic-node profiles. `visc_stag` ($\eta$) is the mixture viscosity of solid and melt. With the equation-of-state (EOS) tables, it is a blend in $\log_{10}$ of `visc_solid_stag` ($\eta_s$) and the melt viscosity $\eta_l$ across the [rheological transition](../Explanations/phase_transitions.md#rheological-transition):
+
+$$
+\log_{10}(\eta/\eta_s) = w(\phi)\,\log_{10}(\eta_l/\eta_s).
+$$
+
+$w$ is the weight of the melt viscosity in the blend: at $w = 0$ the mixture viscosity is the solid value, and at $w = 1$ it is the melt value. In the mush, where the melt fraction lies between 0 and 1, $w(\phi) = \tfrac{1}{2}[1 + \tanh((\phi - \phi_\mathrm{rheo})/\Delta_\mathrm{rheo})]$, with $\phi_\mathrm{rheo}$ = `rheological_transition_melt_fraction` and $\Delta_\mathrm{rheo}$ = `rheological_transition_width`.
+
+- Above $\phi_\mathrm{rheo}$, $w$ exceeds 1/2, so the mixture viscosity lies more than half of $\log_{10}(\eta_s/\eta_l)$ below the solid value.
+- Below $\phi_\mathrm{rheo}$, the gap is less than half of $\log_{10}(\eta_s/\eta_l)$, and it falls towards 0 as the melt fraction drops.
+- At a solid node $w$ is 0, and at a fully molten node $w$ is 1. Near the solidus and the liquidus the solver blends the two forms over `matprop_smooth_width` (see [Width of the blend at the solidus and the liquidus](../Explanations/phase_transitions.md#width-of-the-blend-at-the-solidus-and-the-liquidus)).
+
+With `const_properties`, `visc_stag` is not a blend of `visc_solid_stag`:
+
+- without `rheology.enabled`, the melt fraction is 1 at every node and `visc_stag` is the constant `10**const_log10visc`;
+- with `rheology.enabled`, the melt fraction is 0 and `visc_stag` equals `visc_solid_stag` to round-off.
+
+At the basic nodes with `rheology.enabled`, the solver blends the yield-limited viscosity `eta_eff` of its convective [stress closure](../Explanations/solid_state_convection.md#8-stress-closure-modes) in place of `visc_solid_b`. The two are equal where no plastic yielding acts; where it acts `eta_eff` is lower, and with `stress_closure_mode = 'local'` it can be many orders of magnitude lower. The file holds neither `eta_eff` nor a mixture viscosity at the basic nodes; `visc_solid_b` stays the unyielded value.
+
+### Solid viscosity for a compaction model
+
+A compaction model needs the shear viscosity of the partially molten matrix. `visc_solid_stag` and `visc_solid_b` have no melt dependence, so the model adds it:
+
+1. At the basic nodes, convert the melt mass fraction `phi_basic` ($\phi$) to the melt volume fraction $\phi_v$ with `rho_solid_b` ($\rho_s$) and `rho_melt_b` ($\rho_l$); the file holds the phase densities only at the basic nodes:
+
+    $$
+    \phi_v = \frac{\phi\rho_s}{\phi\rho_s + (1 - \phi)\rho_l}.
+    $$
+
+2. Weaken the shear viscosity with the melt volume fraction, for example as $\eta_s \exp(-\alpha\phi_v)$.
+3. Take any compaction (bulk) viscosity from the model's own closure.
+
+Values of $\alpha$:
+
+- Scott & Kohlstedt (2006)[^cite-scott2006] define $\phi$ as the melt volume fraction (Eq. 1) and tested anhydrous olivine with mid-ocean ridge basalt (MORB) at 300 MPa and 1498 to 1556 K. For $0 \le \phi_v \le 0.25$ they fitted $\alpha = 21 \pm 1$ in diffusion creep and $\alpha = 32 \pm 1$ in creep by dislocation-accommodated grain-boundary sliding, to their creep tests together with earlier data, normalised to 1523 K and a grain size of 50 μm. With `rheology.enabled` the exported field is a diffusion-creep viscosity, the mechanism of their $\alpha = 21$; they note that an earlier analysis of creep data on partially molten peridotite gave $\alpha = 30$ for diffusion creep.
+- Miyazaki (2026)[^cite-miyazaki2026] uses $\alpha = 26$ for the rheologically solid region of the mantle (Eq. 5 of that paper). The paper labels the melt fraction of its Fig. 2a as volumetric and does not say whether the $\phi$ of Eq. 5 is a mass or a volume fraction.
+
+Between $\phi_v = 0.25$ and $0.30$ the viscosity of the samples of Scott & Kohlstedt (2006) drops by more than 2 orders of magnitude (the value at 0.30 is an upper bound), and they place the rheologically critical melt fraction there. That critical melt fraction is a measured property of their samples; Aragog's $\phi_\mathrm{rheo}$ is a configured parameter, not the same quantity.
 
 ## Inspecting a snapshot
 
