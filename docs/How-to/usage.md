@@ -53,9 +53,9 @@ print(f"F_heat_total:     {out.F_heat_total:.3e} W/m^2")
 |-------|------|-------------|
 | `S_final` | J/kg/K | Specific entropy at the end of the integration |
 | `T_stag` | K | Temperature derived from $(P, S)$ via EOS |
-| `phi_stag` | -- | Melt fraction |
+| `phi_stag` | -- | Melt mass fraction |
 | `rho_stag` | kg/m³ | Density |
-| `visc_stag` | Pa·s | Dynamic viscosity (after the SPIDER-parity solid/liquid blend) |
+| `visc_stag` | Pa·s | Mixture viscosity of solid and melt (see [Viscosity of the solid matrix](netcdf.md#viscosity-of-the-solid-matrix)) |
 | `visc_solid_stag` | Pa·s | Melt-free, unyielded solid viscosity: the solid phase viscosity, or the diffusion-creep viscosity with `rheology.enabled` (see [Viscosity of the solid matrix](netcdf.md#viscosity-of-the-solid-matrix)) |
 
 **Mesh geometry:**
@@ -77,7 +77,7 @@ print(f"F_heat_total:     {out.F_heat_total:.3e} W/m^2")
 | `jgrav_b` | W/m² | Gravitational-separation heat flux |
 | `jmix_b` | W/m² | Chemical-mixing heat flux |
 | `dSdr_b` | J/kg/K/m | Entropy gradient at basic nodes |
-| `phi_basic` | -- | Melt fraction at basic nodes |
+| `phi_basic` | -- | Melt mass fraction at basic nodes |
 | `T_basic` | K | Temperature at basic nodes |
 | `cp_basic` | J/kg/K | Heat capacity at basic nodes |
 | `rho_basic` | kg/m³ | Density at basic nodes |
