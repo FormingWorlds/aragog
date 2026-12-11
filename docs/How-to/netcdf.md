@@ -100,7 +100,7 @@ $$
 \log_{10}(\eta/\eta_s) = w(\phi)\,\log_{10}(\eta_l/\eta_s).
 $$
 
-Inside the mush, $w(\phi) = \tfrac{1}{2}[1 + \tanh((\phi - \phi_\mathrm{rheo})/\Delta_\mathrm{rheo})]$, with $\phi_\mathrm{rheo}$ = `rheological_transition_melt_fraction` and $\Delta_\mathrm{rheo}$ = `rheological_transition_width`. Above $\phi_\mathrm{rheo}$, $w$ exceeds 1/2, so the mixture viscosity lies more than half of $\log_{10}(\eta_s/\eta_l)$ below the solid value. Below $\phi_\mathrm{rheo}$ the gap is less than half of $\log_{10}(\eta_s/\eta_l)$, and it falls towards 0 as the melt fraction drops. Outside the mush, $w$ steps from 0 to 1 at a melt fraction of 0.5 (at `phi_visc_single` with `rheology.enabled`), so it is 0 at a solid node and 1 at a fully molten node; near the solidus and the liquidus the solver blends the two forms over `matprop_smooth_width`.
+Inside the mush, $w(\phi) = \tfrac{1}{2}[1 + \tanh((\phi - \phi_\mathrm{rheo})/\Delta_\mathrm{rheo})]$, with $\phi_\mathrm{rheo}$ = `rheological_transition_melt_fraction` and $\Delta_\mathrm{rheo}$ = `rheological_transition_width`. Above $\phi_\mathrm{rheo}$, $w$ exceeds 1/2, so the mixture viscosity lies more than half of $\log_{10}(\eta_s/\eta_l)$ below the solid value. Below $\phi_\mathrm{rheo}$ the gap is less than half of $\log_{10}(\eta_s/\eta_l)$, and it falls towards 0 as the melt fraction drops. Outside the mush, $w$ is 0 at a solid node and 1 at a fully molten node; near the solidus and the liquidus the solver blends the two forms over `matprop_smooth_width`.
 
 With `const_properties`, `visc_stag` is not a blend of `visc_solid_stag`:
 

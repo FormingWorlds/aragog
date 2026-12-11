@@ -76,7 +76,7 @@ def test_bulk_viscosity_blends_the_exported_solid_viscosity_with_the_melt(shared
 def test_melt_weight_of_the_blend_follows_the_configured_transition(shared_eos, S0, region):
     """The melt weight ``1 - w`` of the blend is ``0.5 [1 + tanh((phi - phi_rheo) / width)]``
     with the configured transition inside the mush (below 1/2 under ``phi_rheo``, above it
-    over), and a step at a melt fraction of 0.5 outside it; the exports stay finite there."""
+    over), and 0 at a solid and 1 at a molten node outside it; the exports stay finite there."""
     s = _solve(shared_eos, rheology=False, S0=S0)
     out = s.get_state()
     ps = s.state.phase_staggered
