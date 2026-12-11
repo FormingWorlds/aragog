@@ -141,10 +141,10 @@ def test_melt_weight_of_the_blend_follows_the_configured_transition(
     np.testing.assert_allclose(
         melt_w, smth * tw + (1.0 - smth) * (phi > thresh), rtol=0.0, atol=1e-12
     )
-    log_melt = np.log10(s.parameters.phase_liquid.viscosity)
+    eta_melt = s.parameters.phase_liquid.viscosity
     np.testing.assert_allclose(
         np.log10(out.visc_stag),
-        (1.0 - melt_w) * np.log10(out.visc_solid_stag) + melt_w * log_melt,
+        (1.0 - melt_w) * np.log10(out.visc_solid_stag) + melt_w * np.log10(eta_melt),
         rtol=0.0,
         atol=1e-12,
     )
@@ -155,7 +155,6 @@ def test_melt_weight_of_the_blend_follows_the_configured_transition(
     solid = s.parameters.phase_solid.viscosity if not rheology else np.ravel(ps.eta_diff())
     np.testing.assert_array_equal(out.visc_solid_stag, np.broadcast_to(solid, phi.shape))
     if region == 'molten':
-        eta_melt = s.parameters.phase_liquid.viscosity
         np.testing.assert_allclose(np.log10(out.visc_stag[sel] / eta_melt), 0.0, atol=1e-9)
         assert np.all(out.visc_solid_stag[sel] / out.visc_stag[sel] > 1e10)
     elif region == 'solid':
