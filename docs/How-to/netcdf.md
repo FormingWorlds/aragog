@@ -92,15 +92,32 @@ The `porosity_b`, `rho_solid_b`, `rho_melt_b` and `g_b` rows are for consumers t
 - with `rheology.enabled`, the diffusion-creep viscosity, capped smoothly at $10^{c}$ Pa s with $c$ = `viscosity_max_log10` (40 by default);
 - without it, the constant solid phase viscosity.
 
-The value has no melt-fraction term and is set at every node, also where the node is fully molten. Both are written only when set; a `SolverOutput` built without them leaves them `None`.
+The value has no melt-fraction term. It is set at every node, also where the node is fully molten. Both are written only when set; a `SolverOutput` built without them leaves them `None`.
 
-In this section $\phi$ is the melt mass fraction (`phi_stag`, `phi_basic`), not the porosity of the paragraph above. With the EOS tables, `visc_stag` ($\eta$) is the log10 blend of `visc_solid_stag` ($\eta_s$) and the melt viscosity $\eta_l$ across the [rheological transition](../Explanations/phase_transitions.md#rheological-transition): $\log_{10}(\eta/\eta_s) = w(\phi)\log_{10}(\eta_l/\eta_s)$, where inside the mush $w(\phi) = \tfrac{1}{2}[1 + \tanh((\phi - \phi_\mathrm{rheo})/\Delta_\mathrm{rheo})]$, with $\phi_\mathrm{rheo}$ = `rheological_transition_melt_fraction` and $\Delta_\mathrm{rheo}$ = `rheological_transition_width`. Above $\phi_\mathrm{rheo}$, $w$ exceeds 1/2, so the bulk value lies more than half of $\log_{10}(\eta_s/\eta_l)$ below the solid value. Below $\phi_\mathrm{rheo}$ the gap is less than half of $\log_{10}(\eta_s/\eta_l)$, and it falls towards 0 as the melt fraction drops.
+In this section $\phi$ is the melt mass fraction (`phi_stag`, `phi_basic`), not the porosity `porosity_b` of the paragraph above. With the equation-of-state (EOS) tables, `visc_stag` ($\eta$), the mixture viscosity, is a blend in $\log_{10}$ of `visc_solid_stag` ($\eta_s$) and the melt viscosity $\eta_l$ across the [rheological transition](../Explanations/phase_transitions.md#rheological-transition):
 
-With `const_properties`, `visc_stag` is not a blend of the export. Without `rheology.enabled` the melt fraction is 1 at every node and `visc_stag` is the constant `10**const_log10visc`; with `rheology.enabled` the melt fraction is 0 and `visc_stag` equals `visc_solid_stag` to round-off.
+$$
+\log_{10}(\eta/\eta_s) = w(\phi)\,\log_{10}(\eta_l/\eta_s).
+$$
 
-At the basic nodes with `rheology.enabled`, the solver blends a different solid value: the yield-limited viscosity `eta_eff` of its convective [stress closure](../Explanations/solid_state_convection.md#8-stress-closure-modes). That value lies below `visc_solid_b` wherever plastic yielding acts; with `stress_closure_mode = 'local'` it can be many orders of magnitude lower. The file holds neither `eta_eff` nor a bulk viscosity at the basic nodes; `visc_solid_b` stays the unyielded value.
+Inside the mush, $w(\phi) = \tfrac{1}{2}[1 + \tanh((\phi - \phi_\mathrm{rheo})/\Delta_\mathrm{rheo})]$, with $\phi_\mathrm{rheo}$ = `rheological_transition_melt_fraction` and $\Delta_\mathrm{rheo}$ = `rheological_transition_width`. Above $\phi_\mathrm{rheo}$, $w$ exceeds 1/2, so the mixture viscosity lies more than half of $\log_{10}(\eta_s/\eta_l)$ below the solid value. Below $\phi_\mathrm{rheo}$ the gap is less than half of $\log_{10}(\eta_s/\eta_l)$, and it falls towards 0 as the melt fraction drops. Outside the mush, $w$ steps from 0 to 1 at a melt fraction of 0.5 (at `phi_visc_single` with `rheology.enabled`), so it is 0 at a solid node and 1 at a fully molten node; near the solidus and the liquidus the solver blends the two forms over `matprop_smooth_width`.
 
-A compaction model needs the shear viscosity of the partially molten matrix, and this field has no melt dependence; any bulk (compaction) viscosity comes from the model's own closure. Weaken the shear viscosity with the melt fraction, for example as $\eta_s \exp(-\alpha\phi)$. Scott & Kohlstedt (2006)[^cite-scott2006] fitted $\alpha = 21 \pm 1$ in diffusion creep and $\alpha = 32 \pm 1$ in creep by dislocation-accommodated grain-boundary sliding, for $0 \le \phi \le 0.25$, to their creep tests on anhydrous olivine with MORB at 300 MPa and 1498 to 1556 K together with earlier data, normalised to 1523 K. This field is a diffusion-creep viscosity, so $\alpha = 21$ is the value that matches it. Between $\phi = 0.25$ and $0.30$ the viscosity of their samples drops by more than 2 orders of magnitude (the value at 0.30 is an upper bound): they place the rheologically critical melt fraction there. Miyazaki (2026)[^cite-miyazaki2026] uses $\alpha = 26$ for the rheologically solid region of the mantle (Eq. 5 of that paper). In both papers $\phi$ is the melt volume fraction (Scott & Kohlstedt, Eq. 1; Miyazaki, Fig. 2a), while Aragog's is a mass fraction: convert with the phase densities, $\phi_v = \phi\rho_s / (\phi\rho_s + (1 - \phi)\rho_l)$, for example with `rho_solid_b` and `rho_melt_b`. Their critical melt fraction is a measured property of the samples; Aragog's $\phi_\mathrm{rheo}$ is a configured parameter, not the same quantity.
+With `const_properties`, `visc_stag` is not a blend of `visc_solid_stag`:
+
+- without `rheology.enabled`, the melt fraction is 1 at every node and `visc_stag` is the constant `10**const_log10visc`;
+- with `rheology.enabled`, the melt fraction is 0 and `visc_stag` equals `visc_solid_stag` to round-off.
+
+At the basic nodes with `rheology.enabled`, the solver blends the yield-limited viscosity `eta_eff` of its convective [stress closure](../Explanations/solid_state_convection.md#8-stress-closure-modes) in place of `visc_solid_b`. The two are equal where no plastic yielding acts; where it acts `eta_eff` is lower, and with `stress_closure_mode = 'local'` it can be many orders of magnitude lower. The file holds neither `eta_eff` nor a mixture viscosity at the basic nodes; `visc_solid_b` stays the unyielded value.
+
+#### Solid viscosity for a compaction model
+
+A compaction model needs the shear viscosity of the partially molten matrix, and `visc_solid_stag` and `visc_solid_b` have no melt dependence. Any compaction (bulk) viscosity comes from the model's own closure. Weaken the shear viscosity with the melt fraction, for example as $\eta_s \exp(-\alpha\phi_v)$, where $\phi_v$ is the melt volume fraction. Aragog's $\phi$ is a mass fraction; at the basic nodes, convert `phi_basic` with `rho_solid_b` ($\rho_s$) and `rho_melt_b` ($\rho_l$):
+
+$$
+\phi_v = \frac{\phi\rho_s}{\phi\rho_s + (1 - \phi)\rho_l}.
+$$
+
+Scott & Kohlstedt (2006)[^cite-scott2006] define $\phi$ as the melt volume fraction (Eq. 1) and tested anhydrous olivine with mid-ocean ridge basalt (MORB) at 300 MPa and 1498 to 1556 K. For $0 \le \phi_v \le 0.25$ they fitted $\alpha = 21 \pm 1$ in diffusion creep and $\alpha = 32 \pm 1$ in creep by dislocation-accommodated grain-boundary sliding, to their creep tests together with earlier data, normalised to 1523 K. With `rheology.enabled` the field is a diffusion-creep viscosity, so $\alpha = 21$ is the value that matches it. Between $\phi_v = 0.25$ and $0.30$ the viscosity of their samples drops by more than 2 orders of magnitude (the value at 0.30 is an upper bound), and they place the rheologically critical melt fraction there. Miyazaki (2026)[^cite-miyazaki2026] uses $\alpha = 26$ for the rheologically solid region of the mantle (Eq. 5 of that paper); the paper labels the melt fraction of its Fig. 2a as volumetric and does not define the $\phi$ of Eq. 5. The critical melt fraction of Scott & Kohlstedt is a measured property of their samples; Aragog's $\phi_\mathrm{rheo}$ is a configured parameter, not the same quantity.
 
 #### Scalars
 
@@ -222,4 +239,4 @@ The helper reads `entropy_s` (PROTEUS schema) from the snapshot, validates the a
 For standalone snapshots written via `to_netcdf`, the equivalent field is `S_final` and you can re-load it with one line of `xarray` or `netCDF4`.
 
 [^cite-scott2006]: T. Scott, D. L. Kohlstedt, *[The effect of large melt fraction on the deformation behavior of peridotite](https://doi.org/10.1016/j.epsl.2006.04.027)*, Earth and Planetary Science Letters, 246, 177-187, 2006. [SciX](https://scixplorer.org/abs/2006E%26PSL.246..177S/abstract).
-[^cite-miyazaki2026]: Y. Miyazaki, *[Rapid solidification of the mushy magma ocean traps water in the mantle and suppresses chemical fractionation](https://arxiv.org/abs/2612.07971)*, arXiv:2612.07971, 2026.
+[^cite-miyazaki2026]: Y. Miyazaki, *[Rapid solidification of the mushy magma ocean traps water in the mantle and suppresses chemical fractionation](https://doi.org/10.48550/arXiv.2612.07971)*, arXiv:2612.07971, 2026. [arXiv:2612.07971](https://arxiv.org/abs/2612.07971). [SciX](https://scixplorer.org/abs/2026arXiv261207971M/abstract).
