@@ -28,11 +28,11 @@ def shared_eos():
     return entropy_eos_copy(EOS_DIR)
 
 
-def _solve(eos, rheology: bool) -> EntropySolver:
+def _solve(eos, rheology: bool, closure: str = 'lid') -> EntropySolver:
     """One short solve of a mush, with the Arrhenius solid rheology on or off."""
     p = _build_mushy_parameters(solver_method='cvode', n_nodes=16, end_time=1.0)
     if rheology:
-        rheo = SolidRheologyParams(enabled=True)
+        rheo = SolidRheologyParams(enabled=True, stress_closure_mode=closure)
         p.phase_solid = dataclasses.replace(p.phase_solid, rheology=rheo)
     s = EntropySolver(p, entropy_eos=eos)
     s.initialize()
@@ -93,6 +93,28 @@ def test_with_rheology_the_exports_are_the_creep_viscosity_of_the_final_state(sh
     cap = 10.0**s.parameters.phase_solid.rheology.viscosity_max_log10
     assert np.all((out.visc_solid_b > 0.0) & (out.visc_solid_b <= cap))
     assert np.ptp(np.log10(out.visc_solid_b)) > 1.0
+
+
+@needs_eos
+@pytest.mark.physics_invariant
+def test_local_closure_exports_the_unyielded_viscosity_at_the_basic_nodes(shared_eos):
+    """With ``stress_closure_mode = 'local'`` the solver blends the yield-limited ``eta_eff``
+    at the basic nodes; ``visc_solid_b`` stays the unyielded ``eta_diff``, orders above it
+    where yielding acts, and is not the input of the basic-node blend there."""
+    s = _solve(shared_eos, rheology=True, closure='local')
+    out = s.get_state()
+    ph = s.state.phase_basic
+    eta_eff = np.ravel(s.state._eta_eff_basic)
+
+    assert np.sum(np.log10(out.visc_solid_b / eta_eff) > 1.0) >= 1
+    np.testing.assert_array_equal(out.visc_solid_b, np.ravel(ph.eta_diff()))
+    bulk = np.log10(np.ravel(ph.viscosity()))
+    np.testing.assert_allclose(
+        bulk, np.log10(ph.blend_viscosity_with_solid(eta_eff)), atol=1e-12
+    )
+    assert (
+        np.max(np.abs(bulk - np.log10(ph.blend_viscosity_with_solid(out.visc_solid_b)))) > 1.0
+    )
 
 
 def test_const_properties_exports_the_solid_viscosity_at_every_node():
