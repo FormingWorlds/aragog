@@ -33,6 +33,8 @@ def _solve(eos, rheology: bool, S0=None, closure: str = 'lid', transition=None, 
     staggered-node pressures) is given; without them (``eos`` None) with constant
     properties from 3000 J/kg/K, ignoring ``S0``. ``transition`` sets the melt fraction and
     the width of the rheological transition, ``rheo`` further parameters of the rheology."""
+    if rheo and not rheology:
+        raise ValueError(f'rheology parameters {sorted(rheo)} need rheology=True')
     if eos is None:
         p, S0 = _build_const_properties_parameters(n_nodes=12, end_time=1.0), 3000.0
     else:
@@ -171,11 +173,12 @@ def test_melt_weight_of_the_blend_follows_the_configured_transition(
 def test_single_phase_step_of_the_blend_is_at_phi_visc_single(shared_eos, rheology, solid_w):
     """Outside the mush (``smth`` 0) the weight and the blended viscosity step from the
     solid to the melt value above ``phi_visc_single`` of the rheology, here 0.7, or above
-    0.5 without the rheology."""
-    s = _solve(shared_eos, rheology, phi_visc_single=0.7)
+    0.5 when the rheology is disabled, whatever its ``phi_visc_single``."""
+    s = _solve(shared_eos, rheology, **({'phi_visc_single': 0.7} if rheology else {}))
     ps = s.state.phase_staggered
-    if rheology:
-        assert s.parameters.phase_solid.rheology.phi_visc_single == 0.7
+    if not rheology:
+        ps._rheology = SolidRheologyParams(enabled=False, phi_visc_single=0.7)
+    assert (ps._rheology.enabled, ps._rheology.phi_visc_single) == (rheology, 0.7)
     ps._melt_fraction = np.array([0.45, 0.6, 0.7, 0.75])
     ps._smth_val = np.zeros(4)
     log_melt = np.log10(s.parameters.phase_liquid.viscosity)
