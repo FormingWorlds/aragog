@@ -51,54 +51,67 @@ def _solve_const(rheology: bool) -> EntropySolver:
 @needs_eos
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('rheology', [False, True], ids=['constant', 'arrhenius'])
-def test_bulk_viscosity_blends_the_exported_solid_viscosity_with_the_melt(shared_eos, rheology):
-    """``log10 visc_stag = w log10 visc_solid_stag + (1 - w) log10 eta_melt`` at every node,
-    with ``w`` the solver's solid weight. The bulk value lies more than ten orders below the
-    solid one here."""
+def test_mixture_viscosity_blends_the_exported_solid_viscosity_with_the_melt(
+    shared_eos, rheology
+):
+    """``log10 visc_stag = solid_w log10 visc_solid_stag + (1 - solid_w) log10 eta_melt`` at
+    every node, with ``solid_w`` the solver's solid weight. The mixture viscosity lies more
+    than ten orders below the solid one here."""
     s = _solve(shared_eos, rheology)
     out = s.get_state()
-    w = np.asarray(s.state.phase_staggered.visc_solid_weight()).ravel()
+    solid_w = np.asarray(s.state.phase_staggered.visc_solid_weight()).ravel()
     eta_melt = s.parameters.phase_liquid.viscosity
-    expected = w * np.log10(out.visc_solid_stag) + (1.0 - w) * np.log10(eta_melt)
+    expected = solid_w * np.log10(out.visc_solid_stag) + (1.0 - solid_w) * np.log10(eta_melt)
 
     np.testing.assert_allclose(np.log10(out.visc_stag), expected, rtol=0.0, atol=1e-12)
-    assert np.all(w < 1.0)
+    assert np.all(solid_w < 1.0)
     assert np.max(out.visc_stag / out.visc_solid_stag) < 1e-10
 
 
 @needs_eos
 @pytest.mark.physics_invariant
+@pytest.mark.parametrize('rheology', [False, True], ids=['constant', 'arrhenius'])
 @pytest.mark.parametrize(
     ('S0', 'region'),
     [(300.0, 'solid'), (2500.0, 'below'), (None, 'above'), (9000.0, 'molten')],
     ids=['solid', 'mush-below-rheo', 'mush-above-rheo', 'molten'],
 )
-def test_melt_weight_of_the_blend_follows_the_configured_transition(shared_eos, S0, region):
-    """The melt weight ``1 - w`` of the blend is ``0.5 [1 + tanh((phi - phi_rheo) / width)]``
-    with the configured transition inside the mush (below 1/2 under ``phi_rheo``, above it
-    over), and 0 at a solid and 1 at a molten node outside it; the exports stay finite there."""
-    s = _solve(shared_eos, rheology=False, S0=S0)
+def test_melt_weight_of_the_blend_follows_the_configured_transition(
+    shared_eos, S0, region, rheology
+):
+    """The melt weight of the blend is ``0.5 [1 + tanh((phi - phi_rheo) / width)]`` with the
+    configured transition in the mush, 0 at a solid and 1 at a molten node, and the
+    ``smth`` blend of the two near the phase boundaries; the mixture viscosity is then the
+    solid or the melt value, and the exports stay finite."""
+    s = _solve(shared_eos, rheology=rheology, S0=S0)
     out = s.get_state()
     ps = s.state.phase_staggered
     melt_w = 1.0 - np.ravel(ps.visc_solid_weight())
     smth, phi = np.ravel(ps._smth_val), out.phi_stag
     pm = s.parameters.phase_mixed
+    rh = s.parameters.phase_solid.rheology
+    thresh = rh.phi_visc_single if rheology else 0.5
     assert (pm.rheological_transition_melt_fraction, pm.rheological_transition_width) == (
         0.4,
         0.15,
     )
-    mush, single = smth > 1.0 - 1e-9, smth < 1e-9
     tw = 0.5 * (1.0 + np.tanh((phi - 0.4) / 0.15))
+    expected = smth * tw + (1.0 - smth) * (phi > thresh)
 
-    np.testing.assert_allclose(melt_w[mush], tw[mush], rtol=0.0, atol=1e-8)
-    np.testing.assert_allclose(melt_w[single], (phi[single] > 0.5).astype(float), atol=1e-8)
+    np.testing.assert_allclose(melt_w, expected, rtol=0.0, atol=1e-12)
     assert np.all(np.isfinite(out.visc_solid_stag) & (out.visc_solid_stag > 0.0))
+    mush, single = smth > 1.0 - 1e-9, smth < 1e-9
     sel = {'solid': single & (phi == 0.0), 'molten': single & (phi == 1.0)}.get(region, mush)
-    assert np.sum(sel) >= 2
-    if region == 'below':
-        assert np.all((phi[sel] < 0.4) & (melt_w[sel] < 0.5))
-    elif region == 'above':
-        assert np.all((phi[sel] > 0.4) & (melt_w[sel] > 0.5))
+    assert np.sum(sel) >= 1
+    if region == 'molten':
+        eta_melt = s.parameters.phase_liquid.viscosity
+        np.testing.assert_allclose(np.log10(out.visc_stag[sel] / eta_melt), 0.0, atol=1e-9)
+    elif region == 'solid':
+        np.testing.assert_allclose(
+            np.log10(out.visc_stag[sel] / out.visc_solid_stag[sel]), 0.0, atol=1e-9
+        )
+    else:
+        assert np.all((phi[sel] > 0.4) == (region == 'above'))
 
 
 @needs_eos
@@ -157,6 +170,16 @@ def test_local_closure_exports_the_unyielded_viscosity_at_the_basic_nodes(shared
     assert np.max(np.abs(bulk - from_export)) > 1.0
 
 
+@needs_eos
+@pytest.mark.physics_invariant
+def test_lid_closure_blends_the_export_where_no_yielding_acts(shared_eos):
+    """With the default ``'lid'`` closure the lid does not yield in this mush, so the
+    yield-limited ``eta_eff`` at the basic nodes equals ``visc_solid_b``."""
+    s = _solve(shared_eos, rheology=True, closure='lid')
+    out = s.get_state()
+    np.testing.assert_array_equal(np.ravel(s.state.eta_eff_basic), out.visc_solid_b)
+
+
 def test_const_properties_exports_the_solid_viscosity_at_every_node():
     """Without tables (constant properties) both exports hold the solid phase viscosity,
     sized by node set and copied out of the evaluator's cache; the melt fraction is 1 and
@@ -173,7 +196,7 @@ def test_const_properties_exports_the_solid_viscosity_at_every_node():
     np.testing.assert_array_equal(out.visc_stag, 10.0**s.parameters.phase_mixed.const_log10visc)
 
 
-def test_const_properties_with_rheology_the_bulk_viscosity_is_the_export():
+def test_const_properties_with_rheology_the_mixture_viscosity_is_the_export():
     """With rheology on and no tables the melt fraction is 0, so ``visc_stag`` equals
     ``visc_solid_stag`` to round-off."""
     out = _solve_const(rheology=True).get_state()
