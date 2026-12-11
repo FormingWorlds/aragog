@@ -56,7 +56,7 @@ print(f"F_heat_total:     {out.F_heat_total:.3e} W/m^2")
 | `phi_stag` | -- | Melt fraction |
 | `rho_stag` | kg/m³ | Density |
 | `visc_stag` | Pa·s | Dynamic viscosity (after the SPIDER-parity solid/liquid blend) |
-| `visc_solid_stag` | Pa·s | Solid branch of that blend: the solid phase viscosity, or the unyielded diffusion-creep viscosity with `rheology.enabled` |
+| `visc_solid_stag` | Pa·s | Melt-free, unyielded solid viscosity: the solid phase viscosity, or the diffusion-creep viscosity with `rheology.enabled`; with the EOS tables `visc_stag` blends it (see [NetCDF output](netcdf.md)) |
 
 **Mesh geometry:**
 
@@ -85,7 +85,7 @@ print(f"F_heat_total:     {out.F_heat_total:.3e} W/m^2")
 | `rho_solid_b` | kg/m³ | Solid density at the phase boundary at basic nodes |
 | `rho_melt_b` | kg/m³ | Melt density at the phase boundary at basic nodes |
 | `g_b` | m/s² | Gravitational acceleration at basic nodes |
-| `visc_solid_b` | Pa·s | Solid branch of the viscosity blend at basic nodes (see [NetCDF output](netcdf.md)) |
+| `visc_solid_b` | Pa·s | Melt-free, unyielded solid viscosity at basic nodes; with `rheology.enabled` the basic-node blend uses the yield-limited value instead (see [NetCDF output](netcdf.md)) |
 | `heat_flux` | W/m² | Total heat flux at basic nodes |
 | `heating` | W/kg | Internal heating at staggered nodes (length $N$) |
 | `eddy_diff` | m²/s | Thermal eddy diffusivity at basic nodes |

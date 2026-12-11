@@ -1,10 +1,11 @@
-"""Solid viscosity exports: the solid branch of the viscosity blend at both node sets.
+"""Solid viscosity exports: the melt-free, unyielded solid viscosity at both node sets.
 
-``SolverOutput.visc_solid_stag`` and ``visc_solid_b`` give the viscosity the solver blends
-with the melt viscosity into its bulk viscosity: the solid phase viscosity with rheology
-off, the unyielded diffusion-creep viscosity with it on. A consumer that needs the
-viscosity of the crystal framework of a mush, such as the melt-trapping schemes of PROTEUS,
-reads it from here rather than from the bulk value, which the melt lowers by many orders.
+``SolverOutput.visc_solid_stag`` and ``visc_solid_b`` give the solid phase viscosity with
+rheology off and the unyielded diffusion-creep viscosity with it on. The solver blends this
+value with the melt viscosity at the staggered nodes; at the basic nodes with rheology on
+it blends the yield-limited ``eta_eff`` instead. A consumer that needs the viscosity of the
+solid matrix of a mush, such as the melt-trapping schemes of PROTEUS, reads it from here
+rather than from the bulk value, which the melt lowers.
 """
 
 from __future__ import annotations
