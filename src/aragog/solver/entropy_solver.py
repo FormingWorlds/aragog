@@ -1323,6 +1323,11 @@ class SolverOutput:
     # Largest lid weight [-] over the accepted states of the call; NaN with the lid off.
     lid_weight_max: float = float('nan')
 
+    # Melt-free, unyielded solid viscosity [Pa s] (eta_diff). With rheology on the basic-node
+    # blend uses the yield-limited eta_eff instead. get_state() always sets both.
+    visc_solid_stag: npt.NDArray | None = None  # at the staggered nodes
+    visc_solid_b: npt.NDArray | None = None  # at the basic nodes
+
     # ── NetCDF output ──────────────────────────────────────────────
     @property
     def failed(self) -> bool:
@@ -1651,6 +1656,15 @@ class SolverOutput:
                 'Melt density at the phase boundary at basic nodes',
             )
             _arr('g_b', self.g_b, 'basic', 'm s-2', 'Gravitational acceleration at basic nodes')
+            for name, dim in (('visc_solid_stag', 'staggered'), ('visc_solid_b', 'basic')):
+                if getattr(self, name) is not None:
+                    _arr(
+                        name,
+                        getattr(self, name),
+                        dim,
+                        'Pa s',
+                        f'Melt-free unyielded solid viscosity at {dim} nodes',
+                    )
 
 
 def _isotherm_depth(T_iso, delta, T_b, T_s_of, z_cells, T_cells) -> float | None:
@@ -7481,6 +7495,7 @@ class EntropySolver:
                 lid_weight_max=lid_out['lid_weight_max'],
             )
         visc_stag = np.asarray(self.state.phase_staggered.viscosity()).ravel()
+        visc_solid_stag = np.array(self.state.phase_staggered.eta_diff(), dtype=float).ravel()
         heat_flux = self.state.heat_flux.copy()
         heating = self.state.heating.copy()
         eddy_diff = self.state.eddy_diffusivity.copy()
@@ -7502,12 +7517,13 @@ class EntropySolver:
             jcond_b[0], jconv_b[0], jgrav_b[0], jmix_b[0] = heat_flux[0], 0.0, 0.0, 0.0
         # Phase-boundary quantities at the basic nodes, for consumers that compute melt drainage.
         ph = self.state.phase_basic
-        porosity_b, rho_solid_b, rho_melt_b, g_b = (
+        porosity_b, rho_solid_b, rho_melt_b, g_b, visc_solid_b = (
             np.array(x, dtype=float).ravel()
             for x in (
                 ph.porosity(),
                 *ph.phase_boundary_densities(),
                 ph.gravitational_acceleration(),
+                ph.eta_diff(),
             )
         )
         _check_separation_sign(
@@ -7732,4 +7748,6 @@ class EntropySolver:
             rho_solid_b=rho_solid_b,
             rho_melt_b=rho_melt_b,
             g_b=g_b,
+            visc_solid_stag=visc_solid_stag,
+            visc_solid_b=visc_solid_b,
         )
