@@ -12,7 +12,7 @@ from aragog.rheology import SolidRheologyParams
 from tests.conftest import EOS_DIR, entropy_eos_copy, entropy_eos_jax, needs_eos
 
 pytest.importorskip('hypothesis')
-from hypothesis import given  # noqa: E402
+from hypothesis import example, given  # noqa: E402
 from hypothesis import strategies as st  # noqa: E402
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
@@ -161,6 +161,10 @@ def test_visc_single_threshold_over_the_valid_range(phi):
     ),
     enabled=st.booleans(),
 )
+@example(bad=0.0, enabled=False)
+@example(bad=1.0, enabled=False)
+@example(bad=0.0, enabled=True)
+@example(bad=1.0, enabled=True)
 def test_phi_visc_single_range_is_checked_with_the_rheology_on_and_off(bad, enabled):
     """A ``phi_visc_single`` at or outside the limits of (0, 1), NaN or infinite raises
     ``ValueError`` whether the rheology is on or off."""
