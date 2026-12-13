@@ -1,6 +1,6 @@
 # CVODE with JAX-derived Jacobians
 
-The default integrator in Aragog is SUNDIALS CVODE via [`scikits.odes`](https://scikits-odes.readthedocs.io/), the same modified-Newton, cached-Jacobian solver SPIDER uses. CVODE is paired by default with a JAX-derived analytic Jacobian, built by tracing the pure-functional flux computation in `aragog.jax.phase` with `jax.jacrev`.
+The default integrator in Aragog is SUNDIALS CVODE via [`scikits-odes-sundials`](https://scikits-odes.readthedocs.io/), the same modified-Newton, cached-Jacobian solver SPIDER uses. CVODE is paired by default with a JAX-derived analytic Jacobian, built by tracing the pure-functional flux computation in `aragog.jax.phase` with `jax.jacrev`.
 
 This document explains *why* CVODE+JAX is the production default, *how* the factory pattern works, and *when* to fall back to the scipy paths.
 
@@ -10,11 +10,11 @@ The mantle ODE is stiff almost everywhere. The mushy band (around the rheologica
 
 CVODE applies a frozen-Jacobian strategy: the Jacobian is reused across multiple steps until convergence degrades, at which point it is rebuilt. This is the same strategy SPIDER uses through PETSc TS. With a properly factored Jacobian a 1 $M_\oplus$ Earth-mantle run takes minutes rather than hours.
 
-When `scikits.odes` is not installed at runtime, the solver falls back to scipy `Radau` and emits a warning at solve time. scipy `BDF` is also selectable via `solver.solver_method = "bdf"`; both scipy paths are slower than CVODE but work on platforms where the SUNDIALS bindings are unavailable.
+When `scikits-odes-sundials` is not installed at runtime, the solver falls back to scipy `Radau` and emits a warning at solve time. scipy `BDF` is also selectable via `solver.solver_method = "bdf"`; both scipy paths are slower than CVODE but work on platforms where the SUNDIALS bindings are unavailable.
 
 ## Why JAX
 
-Without JAX, CVODE rebuilds its Jacobian by finite-differencing the RHS column by column. The cost is $O(N^2)$ RHS calls per Jacobian and the resulting matrix has finite-difference noise that hurts Newton convergence near the rheological transition.
+Without a registered JAX factory, CVODE rebuilds its Jacobian by finite-differencing the RHS column by column. The cost is $O(N^2)$ RHS calls per Jacobian and the resulting matrix has finite-difference noise that hurts Newton convergence near the rheological transition.
 
 The JAX path replaces that with one `jax.jacrev` backward pass over the traced flux computation. A single backward pass produces the full analytic Jacobian, exact to machine precision, in time comparable to a few RHS evaluations. Coupled PROTEUS runs that benchmark at 50 minutes with FD Jacobians complete in 5-10 minutes with JAX.
 
@@ -47,9 +47,9 @@ solver.set_jax_cvode_factory(factory)
 result = solver.solve()
 ```
 
-`eos_jax`, `phase_params`, `mesh_arrays` and `boundary_params` are the JAX pytrees of the EOS tables, the phase parameters, the mesh and the boundary conditions (`EntropyEOS_JAX`, `PhaseParams`, `MeshArrays`, `BoundaryParams`), `heating` is the internal heating per cell that does not change with time \[W/kg\] (tidal), and `radio` is the 5-tuple `(heat_prod, abundance, concentration, t0_years, half_life_years)` of the isotopes, or `()`, so that the trace evaluates the radiogenic heating at the integrator time; the 3 `core_module` arguments are needed only for `core_bc = "core_module"`. The PROTEUS wrapper rebuilds the mesh and boundary pytrees from the live solver on every call. `solve()` calls `factory(scales, core_bc_mode)` and hands the pair `(rhs, jac)` to CVODE; `build_jax_rhs_and_jacobian` also returns a dict of diagnostics. CVODE calls `rhs(t, y, ydot)` and `jac(t, y, fy, J)` in the scikits.odes signatures, on nondimensional time and state. Both callables are JIT-compiled on first call; subsequent calls hit the compiled binary directly.
+`eos_jax`, `phase_params`, `mesh_arrays` and `boundary_params` are the JAX pytrees of the EOS tables, the phase parameters, the mesh and the boundary conditions (`EntropyEOS_JAX`, `PhaseParams`, `MeshArrays`, `BoundaryParams`), `heating` is the internal heating per cell that does not change with time \[W/kg\] (tidal), and `radio` is the 5-tuple `(heat_prod, abundance, concentration, t0_years, half_life_years)` of the isotopes, or `()`, so that the trace evaluates the radiogenic heating at the integrator time; the 3 `core_module` arguments are needed only for `core_bc = "core_module"`. The PROTEUS wrapper rebuilds the mesh and boundary pytrees from the live solver on every call. `solve()` calls `factory(scales, core_bc_mode)` and hands the pair `(rhs, jac)` to CVODE; `build_jax_rhs_and_jacobian` also returns a dict of diagnostics. CVODE calls `rhs(t, y, ydot)` and `jac(t, y, fy, J)` in the scikits-odes-sundials signatures, on nondimensional time and state. Both callables are JIT-compiled on first call; subsequent calls hit the compiled binary directly.
 
-When `use_jax_jacobian = true` but no factory is registered (e.g. standalone Aragog tests), the solver silently falls back to CVODE's default finite-difference Jacobian. This is intentional: it means the standalone test suite does not depend on JAX being installed. A registered factory that raises `UnsupportedCoreBCError` (`core_bc` `bower2018` or `gradient`, which have no JAX right-hand side) gives the same fallback after a warning; any other factory error stops the solve.
+When `use_jax_jacobian = true` but no factory is registered (e.g. standalone Aragog tests), the solver silently falls back to CVODE's default finite-difference Jacobian. This is intentional: a standalone run needs no factory. A registered factory that raises `UnsupportedCoreBCError` (`core_bc` `bower2018` or `gradient`, which have no JAX right-hand side) gives the same fallback after a warning; any other factory error stops the solve.
 
 ## When to opt out
 
@@ -57,11 +57,10 @@ Use `use_jax_jacobian = false` when:
 
 - Debugging an integrator divergence and you want a numerical Jacobian as a sanity reference.
 - Reproducing pre-JAX runs bit-for-bit (the FD path is the historical default for older tags).
-- Running on a platform where JAX cannot be installed.
 
 Use `solver_method = "radau"` or `"bdf"` when:
 
-- `scikits.odes` cannot be installed (uncommon, but the SUNDIALS C bindings sometimes fail to build on rolling-release Linux distributions).
+- `scikits-odes-sundials` cannot be installed (uncommon, but the SUNDIALS C bindings sometimes fail to build on rolling-release Linux distributions).
 - Bisecting a regression: scipy paths are simpler to instrument and have fewer hidden caches.
 - Running short pure-numpy unit tests where CVODE setup overhead dominates.
 

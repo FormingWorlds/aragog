@@ -12,7 +12,7 @@ Contributions to Aragog are welcome. Here is how to get started.
 
 2. Install in editable mode with the development extras:
    ```console
-   pip install -e ".[docs,test,jax]"
+   pip install -e ".[docs,test,cvode]"
    ```
 
 3. Verify your setup:

@@ -418,7 +418,8 @@ def build_jax_rhs_and_jacobian(
     Raises
     ------
     RuntimeError
-        Without JAX or the ``aragog.jax`` module, for a supported ``core_bc_mode``.
+        When JAX or ``aragog.jax`` cannot be imported (a broken install: JAX is a core
+        dependency), for a supported ``core_bc_mode``.
     TypeError
         For ``scales`` that is not a ``NonDimScales``.
     UnsupportedCoreBCError
@@ -465,8 +466,8 @@ def build_jax_rhs_and_jacobian(
         import aragog.jax.solver
     except ImportError as exc:
         raise RuntimeError(
-            'Option Z (JAX RHS + Jacobian) requires JAX and the '
-            f'aragog.jax module. Original error: {exc}'
+            'The JAX CVODE factory cannot import JAX or aragog.jax, core dependencies of '
+            f'fwl-aragog; reinstall fwl-aragog. Original error: {exc}'
         ) from exc
 
     aragog.jax.solver.check_surface_temperature(

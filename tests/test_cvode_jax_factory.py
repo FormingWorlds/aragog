@@ -232,7 +232,7 @@ def test_unsupported_core_bc_mode_raises_with_clear_message(mode, monkeypatch):
 )
 def test_a_mode_without_jax_raises_its_own_type(mode, err, monkeypatch):
     """Without JAX, bower2018 and gradient still raise UnsupportedCoreBCError (the solver
-    falls back), a supported mode the missing-JAX RuntimeError, and a typo mode or
+    falls back), a supported mode the missing-JAX RuntimeError that says to reinstall the package, and a typo mode or
     core_module without a budget a plain ValueError."""
     import sys
 
@@ -242,6 +242,8 @@ def test_a_mode_without_jax_raises_its_own_type(mode, err, monkeypatch):
     with pytest.raises(Exception) as exc_info:
         build_jax_rhs_and_jacobian(None, None, None, None, np.zeros(4), None, core_bc_mode=mode)
     assert exc_info.type is err, exc_info.value
+    if err is RuntimeError:
+        assert 'reinstall fwl-aragog' in str(exc_info.value)
 
 
 @pytest.mark.unit

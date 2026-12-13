@@ -44,6 +44,26 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  clean-install:
+    name: Aragog-install (wheel in a clean venv, py${{ matrix.python-version }})
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.12", "3.13"]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Build the wheel, install it alone and import aragog
+        run: bash tools/check_clean_install.sh
+
   test-fast:
     name: Aragog-check (${{ matrix.os }}, py${{ matrix.python-version }})
     strategy:
@@ -83,7 +103,7 @@ jobs:
           # 2.3+ and needs gfortran on macOS. aragog imports CVODE
           # directly from scikits_odes_sundials.cvode and has no use for
           # the DAE solvers in the metapackage.
-          pip install scikits-odes-sundials jax equinox
+          pip install scikits-odes-sundials
 
       - name: Install aragog
         run: |

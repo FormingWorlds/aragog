@@ -13,7 +13,7 @@ Reach a **first successful integration** of a coupled-mantle setup and read its 
 ## Assumptions
 
 - You are using Python 3.12 or 3.13.
-- Aragog is installed (see [Installation](../How-to/installation.md)).
+- Aragog is installed (see [Installation](../How-to/installation.md)); the `cvode` extra, `pip install "fwl-aragog[cvode]"`, adds the SUNDIALS CVODE solver.
 - A directory of SPIDER-format pressure-entropy EOS tables is available on disk (see [Reference: data](../Reference/data.md) for the file format and the canonical PALEOS data sources).
 
 ## 1. Locate or stage the EOS tables
@@ -64,12 +64,16 @@ aragog validate first.toml
 # the env var is not set.
 aragog run first.toml \
     --eos-dir $FWL_DATA/spider/lookup-fs \
-    --out first.nc
+    --out first.nc \
+    --initial-entropy 2900.0 \
+    --set solver.end_time=1.0e4
 ```
+
+The run starts from the same entropy as the Python run below and ends after 10 kyr with status 0. Over the full 1 Gyr span of `abe_solid`, the mantle with the CI test tables reaches the entropy floor of the EOS tables near 2.6 Myr, and the run stops with status -1.
 
 `aragog run` mirrors the recipe at the bottom of this page (`EntropySolver.from_file → initialize → set_initial_dSdr_cmb → set_initial_entropy → solve → to_netcdf`); see [Reference: CLI](../Reference/cli.md) for the full option list. A successful run leaves `aragog.log` plus `first.nc` in the working directory.
 
-The CLI derives the initial entropy $S_0$ from `[initial_condition].surface_temperature` in the scaffolded config (`abe_solid` sets it to 3600 K); pass `--initial-entropy <S0>` to use an explicit value instead.
+The CLI derives the initial entropy $S_0$ from `[initial_condition].surface_temperature` in the scaffolded config (`abe_solid` sets it to 3600 K); pass `--initial-entropy <S0>` to use an explicit value instead, as the run above does.
 
 Inspect the result:
 
@@ -103,6 +107,7 @@ solver = EntropySolver.from_file(
     filename="first.toml",
     eos_dir="path/to/eos/tables",
 )
+solver.parameters.solver.end_time = 1.0e4  # years, as in the CLI run above
 
 solver.initialize()
 
@@ -159,7 +164,7 @@ For a coupled walkthrough (atmosphere + interior + outgassing), see the PROTEUS 
 
 ## 7. Troubleshooting
 
-**`status = -1` from `solve()`.** The solver hit an integration failure: typically the integrator collapsed its step size at a phase boundary or the EOS table was queried outside its $(P, S)$ domain. PROTEUS handles these via a retry ladder that calls `set_initial_dSdr_cmb` and a tolerance-relaxation setting. In standalone use, inspect `aragog.log` for the warning trail and consider enabling the SUNDIALS CVODE path with `solver_method = "cvode"` if `scikits.odes` is installed. `aragog run` writes the snapshot and exits 1 on this status; the Python API only sets it, and `SolverOutput.failed` is true.
+**`status = -1` from `solve()`.** The solver hit an integration failure: typically the integrator collapsed its step size at a phase boundary or the EOS table was queried outside its $(P, S)$ domain. PROTEUS handles these via a retry ladder that calls `set_initial_dSdr_cmb` and a tolerance-relaxation setting. In standalone use, inspect `aragog.log` for the warning trail and consider enabling the SUNDIALS CVODE path with `solver_method = "cvode"` if `scikits-odes-sundials` (the `cvode` extra) is installed. `aragog run` writes the snapshot and exits 1 on this status; the Python API only sets it, and `SolverOutput.failed` is true.
 
 **Slow integration.** Reduce `number_of_nodes` to 40-80 for first runs, or shorten the time window. Loosening `rtol` above `1e-8` makes Aragog log one warning that a loose `rtol` can lock CVODE at the convective switch (the convective mask and the $\kappa_h$ floor). The counts behind this warning were measured with the hard switch (`mlt_switch_width = 0`) on a 24-node standalone case; they are in [Lock measurements](../How-to/solver-method-tuning.md#lock-measurements). Those runs did not cover a positive `convective_threshold` $D$, where CVODE also stalled at `1e-8` ([Heat transport](../Explanations/heat_transport.md#the-hard-switch-and-the-convective-threshold)). Above `1e-7` the rate phase-boundary cap also logs a warning, because its accuracy is measured at `1e-8`. The phase-aware `max_step` cap activates automatically near solidus and liquidus crossings.
 

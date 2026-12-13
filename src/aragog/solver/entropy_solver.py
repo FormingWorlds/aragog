@@ -106,8 +106,10 @@ try:
 
     _CVODE_AVAILABLE = True
     _CV_ROOTFN_AVAILABLE = True
-except ImportError:  # pragma: no cover
+    _CVODE_IMPORT_ERROR = None
+except ImportError as _exc:  # pragma: no cover
     _CVODE_AVAILABLE = False
+    _CVODE_IMPORT_ERROR = f'{type(_exc).__name__}: {" ".join(str(_exc).split())}'
     _CV_ROOTFN_AVAILABLE = False
     _scikits_cvode = None  # type: ignore[assignment]
     _CV_RootFunction = object  # type: ignore[misc,assignment]
@@ -1352,6 +1354,11 @@ class SolverOutput:
     stable_mixing_faces: int = 0
     stable_mixing_flux_max: float = 0.0
 
+    # Melt-free, unyielded solid viscosity [Pa s] (eta_diff). With rheology on the basic-node
+    # blend uses the yield-limited eta_eff instead. get_state() always sets both.
+    visc_solid_stag: npt.NDArray | None = None  # at the staggered nodes
+    visc_solid_b: npt.NDArray | None = None  # at the basic nodes
+
     # ── NetCDF output ──────────────────────────────────────────────
     @property
     def failed(self) -> bool:
@@ -1680,6 +1687,15 @@ class SolverOutput:
                 'Melt density at the phase boundary at basic nodes',
             )
             _arr('g_b', self.g_b, 'basic', 'm s-2', 'Gravitational acceleration at basic nodes')
+            for name, dim in (('visc_solid_stag', 'staggered'), ('visc_solid_b', 'basic')):
+                if getattr(self, name) is not None:
+                    _arr(
+                        name,
+                        getattr(self, name),
+                        dim,
+                        'Pa s',
+                        f'Melt-free unyielded solid viscosity at {dim} nodes',
+                    )
 
 
 def _isotherm_depth(T_iso, delta, T_b, T_s_of, z_cells, T_cells) -> float | None:
@@ -2584,14 +2600,6 @@ class EntropySolver:
         # core_module: build the core budget once; the aragog.core constructors validate
         # the params and the CMB radius comes from the mesh, so the geometries agree.
         if 'core_module' in (getattr(self, '_core_bc', None), getattr(bc, 'core_bc', None)):
-            try:
-                import jax  # noqa: F401
-            except ImportError as err:
-                raise ImportError(
-                    "core_bc = 'core_module' needs JAX; install it with "
-                    "pip install 'fwl-aragog[jax]'"
-                ) from err
-
             from aragog.core import RA_CRIT_PHASE, check_liquid_band
             from aragog.core.module import (
                 build_core_module_budget,
@@ -6255,9 +6263,10 @@ class EntropySolver:
         if solver_method == 'cvode' and not _CVODE_AVAILABLE:
             logger.warning(
                 'EntropySolver: solver_method="cvode" requested but '
-                'scikits.odes is not installed; falling back to scipy '
-                'Radau. Install scikits-odes to enable the production '
-                'CVODE path (same solver SPIDER uses).'
+                f'scikits-odes-sundials cannot be imported ({_CVODE_IMPORT_ERROR}); falling '
+                'back to scipy Radau. Install it with pip install "fwl-aragog[cvode]" (it '
+                'builds against the SUNDIALS library; see the installation guide) to enable '
+                'the production CVODE path (same solver SPIDER uses).'
             )
         use_cvode = solver_method == 'cvode' and _CVODE_AVAILABLE
         self._cvode_step_powers_batch = self._cvode_lid_weights_batch = None
@@ -7560,6 +7569,7 @@ class EntropySolver:
                 lid_weight_max=lid_out['lid_weight_max'],
             )
         visc_stag = np.asarray(self.state.phase_staggered.viscosity()).ravel()
+        visc_solid_stag = np.array(self.state.phase_staggered.eta_diff(), dtype=float).ravel()
         heat_flux = self.state.heat_flux.copy()
         heating = self.state.heating.copy()
         eddy_diff = self.state.eddy_diffusivity.copy()
@@ -7595,12 +7605,13 @@ class EntropySolver:
         )
         # Phase-boundary quantities at the basic nodes, for consumers that compute melt drainage.
         ph = self.state.phase_basic
-        porosity_b, rho_solid_b, rho_melt_b, g_b = (
+        porosity_b, rho_solid_b, rho_melt_b, g_b, visc_solid_b = (
             np.array(x, dtype=float).ravel()
             for x in (
                 ph.porosity(),
                 *ph.phase_boundary_densities(),
                 ph.gravitational_acceleration(),
+                ph.eta_diff(),
             )
         )
         _check_separation_sign(
@@ -7828,4 +7839,6 @@ class EntropySolver:
             rho_solid_b=rho_solid_b,
             rho_melt_b=rho_melt_b,
             g_b=g_b,
+            visc_solid_stag=visc_solid_stag,
+            visc_solid_b=visc_solid_b,
         )
