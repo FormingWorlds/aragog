@@ -10,6 +10,7 @@ import pytest
 from scipy.interpolate import PchipInterpolator
 
 from aragog.eos.entropy_phase import EntropyPhaseEvaluator, mobility_function
+from aragog.rheology import SolidRheologyParams
 from aragog.solver.entropy_solver import EntropySolver
 from tests.conftest import EOS_DIR, entropy_eos_copy, needs_eos
 from tests.test_entropy_solver_const_properties_smoke import _build_const_properties_parameters
@@ -133,6 +134,24 @@ def test_const_properties_densities_are_independent_copies():
     np.testing.assert_array_equal(rho_s, ev._density)
     assert not np.shares_memory(rho_s, rho_l) and not np.shares_memory(rho_s, ev._density)
     np.testing.assert_array_equal(ev.porosity(), np.ones(3))
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('enabled,porosity', [(True, 0.0), (False, 1.0)])
+def test_const_properties_porosity_follows_rheology(enabled, porosity):
+    """Under ``const_properties`` the porosity is 0 at every node with the rheology on and 1 with
+    it off, and the relative velocity is 0 in both cases."""
+    ev = EntropyPhaseEvaluator(
+        entropy_eos=None,
+        gravitational_acceleration=10.0,
+        const_properties=True,
+        rheology=SolidRheologyParams(enabled=enabled),
+    )
+    ev.set_pressure(np.array([1.0e9, 2.0e10, 5.0e10]))
+    ev.set_entropy(np.array([2900.0, 3000.0, 3100.0]))
+    ev.update()
+    np.testing.assert_array_equal(ev.porosity(), np.full(3, porosity))
+    np.testing.assert_array_equal(ev.relative_velocity(), np.zeros(3))
 
 
 NORMAL = (3300.0, 2800.0, [3290.0, 3150.0, 2810.0])
