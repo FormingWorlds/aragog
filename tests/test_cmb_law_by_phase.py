@@ -241,6 +241,14 @@ def _phase_solver():
     return solver
 
 
+def _phase_config_solver():
+    """Core-module solver whose boundary configuration sets ``ra_crit_cmb = 'phase'``."""
+    from tests.test_entropy_solver_core_module_smoke import CORE_MODULE_PARAMS, _build
+
+    params = {**CORE_MODULE_PARAMS, 'ra_crit_cmb': 'phase'}
+    return _build('core_module', entropy_eos_copy(), params, s_init='driven')
+
+
 def _band_point(solver, f):
     """Melt fraction at the fraction ``f`` across the band ``loc -+ wid`` of the transition."""
     pm = solver.parameters.phase_mixed
@@ -384,18 +392,27 @@ def test_the_band_follows_the_configured_transition(phi):
 
 @pytest.mark.smoke
 @needs_eos
+@pytest.mark.parametrize(
+    ('loc', 'wid'),
+    [(0.4, 0.0), (0.4, -0.2), (0.4, float('nan')), (0.4, float('inf')), (float('nan'), 0.2)],
+)
+def test_the_law_by_phase_refuses_a_transition_without_a_finite_positive_width(loc, wid):
+    """The weight needs a finite centre and a finite width above 0; with the solid rheology
+    off the law by phase still refuses other values at setup."""
+    solver = _phase_config_solver()
+    assert not solver._rheology_enabled
+    _set_band(solver, _phase_args(solver), loc, wid)
+    with pytest.raises(ValueError, match='rheological transition'):
+        solver._cache_bc_constants()
+
+
+@pytest.mark.smoke
+@needs_eos
 @pytest.mark.parametrize(('loc', 'wid', 'phi'), [(0.95, 0.2, 0.9), (0.1, 0.2, 0.05)])
 def test_the_solver_takes_the_law_by_phase_at_every_band_of_the_viscosity(loc, wid, phi):
     """The weight is the viscosity weight, so a transition whose band ``loc -+ wid`` leaves
     [0, 1] sets up and weights the laws as the viscosity does."""
-    from tests.test_entropy_solver_core_module_smoke import CORE_MODULE_PARAMS, _build
-
-    solver = _build(
-        'core_module',
-        entropy_eos_copy(),
-        {**CORE_MODULE_PARAMS, 'ra_crit_cmb': 'phase'},
-        s_init='driven',
-    )
+    solver = _phase_config_solver()
     _set_band(solver, _phase_args(solver), loc, wid)
     solver._cache_bc_constants()
     assert solver._core_module_ra_crit_cmb == 'phase'
