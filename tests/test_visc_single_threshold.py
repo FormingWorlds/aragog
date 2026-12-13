@@ -11,6 +11,10 @@ from aragog.eos.entropy_phase import EntropyPhaseEvaluator
 from aragog.rheology import SolidRheologyParams
 from tests.conftest import EOS_DIR, entropy_eos_copy, entropy_eos_jax, needs_eos
 
+pytest.importorskip('hypothesis')
+from hypothesis import given  # noqa: E402
+from hypothesis import strategies as st  # noqa: E402
+
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
 VISC_SOLID, VISC_LIQUID = 1.0e21, 1.0e-1
@@ -139,3 +143,35 @@ def test_visc_single_threshold_is_phi_visc_single_only_with_rheology(kwargs, thr
     rheo = SolidRheologyParams(**kwargs)
     assert rheo.visc_single_threshold == threshold
     assert rheo.phi_visc_single == kwargs.get('phi_visc_single', 0.5)
+
+
+@given(phi=st.floats(min_value=0.0, max_value=1.0, exclude_min=True, exclude_max=True))
+def test_visc_single_threshold_over_the_valid_range(phi):
+    """Over the open range (0, 1), the threshold is 0.5 with the rheology off for every
+    ``phi_visc_single`` and equals it with the rheology on."""
+    assert SolidRheologyParams(enabled=False, phi_visc_single=phi).visc_single_threshold == 0.5
+    assert SolidRheologyParams(enabled=True, phi_visc_single=phi).visc_single_threshold == phi
+
+
+@given(
+    bad=st.one_of(
+        st.floats(max_value=0.0),
+        st.floats(min_value=1.0),
+        st.sampled_from([float('nan'), float('inf'), -float('inf')]),
+    ),
+    enabled=st.booleans(),
+)
+def test_phi_visc_single_range_is_checked_with_the_rheology_on_and_off(bad, enabled):
+    """A ``phi_visc_single`` at or outside the limits of (0, 1), NaN or infinite raises
+    ``ValueError`` whether the rheology is on or off."""
+    with pytest.raises(ValueError, match='phi_visc_single must be in'):
+        SolidRheologyParams(enabled=enabled, phi_visc_single=bad)
+
+
+@pytest.mark.parametrize('bad', [True, False, '0.3', None])
+@pytest.mark.parametrize('enabled', [True, False])
+def test_phi_visc_single_wrong_type_raises_type_error(bad, enabled):
+    """A TOML boolean, a string or a missing value for ``phi_visc_single`` raises ``TypeError``
+    with the rheology on and off."""
+    with pytest.raises(TypeError, match='phi_visc_single must be a real number'):
+        SolidRheologyParams(enabled=enabled, phi_visc_single=bad)
