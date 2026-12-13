@@ -95,7 +95,16 @@ EFFECTS: dict[str, str] = {
     'lid_base_temperature': 'Prescribed temperature at stagnant-lid base when lid_base_mode is "fixed"',
     'lid_contrast_coeff': 'Multiplier $c$ on rheological temperature contrast setting lid base isotherm $T_\\text{lid,iso} = T_i - c \\, \\Delta T_\\text{rh}$',
     'lid_mask_width_cells': 'Smoothing transition width at stagnant-lid base in cell units',
-    'phi_visc_single': 'Melt-fraction threshold for single-phase viscosity switching (`np.where(phi > phi_thresh)`)',
+    'phi_visc_single': (
+        'Melt fraction above which the single-phase part of the [viscosity blend]'
+        '(../Explanations/phase_transitions.md#two-stage-spider-parity-blend) is the melt '
+        'viscosity (`viscosity` in [`phase_liquid`](#phase_liquid-and-phase_solid)); at or below '
+        'it, the solid-branch viscosity: the Arrhenius viscosity of this section, and in the '
+        'mixing-length convection the effective viscosity of the stress closure. Read only with '
+        '`enabled = true`; with `enabled = false` the threshold is 0.5 and the solid branch is the '
+        '`viscosity` field of [`phase_solid`](#phase_liquid-and-phase_solid). The range is checked '
+        'in both cases'
+    ),
     'mlt_bottom_slope': (
         'Mixing-length boundary slope factor at core-mantle boundary (bottom boundary); read '
         'only with `enabled = true`, see [Solid-state convection]'

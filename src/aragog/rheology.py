@@ -166,6 +166,17 @@ class SolidRheologyParams:
                     f'activation_energy, got activation_energy={ea}'
                 )
 
+    @property
+    def visc_single_threshold(self) -> float:
+        """Melt fraction above which the single-phase viscosity is the liquid one [1].
+
+        Returns
+        -------
+        float
+            ``phi_visc_single`` in ``(0, 1)`` when ``enabled``, else 0.5.
+        """
+        return self.phi_visc_single if self.enabled else 0.5
+
 
 def merge_rheology(
     rheology: SolidRheologyParams | Mapping[str, Any] | None, overrides: Mapping[str, Any]
