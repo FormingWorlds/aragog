@@ -11,6 +11,10 @@ from aragog.eos.entropy_phase import EntropyPhaseEvaluator
 from aragog.rheology import SolidRheologyParams
 from tests.conftest import EOS_DIR, entropy_eos_copy, needs_eos
 
+pytest.importorskip('hypothesis')
+from hypothesis import given  # noqa: E402
+from hypothesis import strategies as st  # noqa: E402
+
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
 VISC_SOLID, VISC_LIQUID = 1.0e21, 1.0e-1
@@ -77,3 +81,14 @@ def test_rheology_off_single_phase_step_at_half_melt(eos, smw, rheology):
     for threshold, node in ((0.4, 1), (0.6, 2)):
         shifted, _ = _expected_log10_viscosity(GPHI, smw, threshold)
         assert abs(shifted[node] - log_visc[node]) > 0.1
+
+
+@given(
+    phi=st.floats(min_value=0.0, max_value=1.0, exclude_min=True, exclude_max=True),
+    enabled=st.booleans(),
+)
+def test_visc_single_threshold_follows_phi_visc_single_only_with_rheology(phi, enabled):
+    """The one threshold is ``phi_visc_single`` with the rheology on and 0.5 with it off."""
+    rheo = SolidRheologyParams(enabled=enabled, phi_visc_single=phi)
+    assert rheo.visc_single_threshold == (phi if enabled else 0.5)
+    assert SolidRheologyParams().visc_single_threshold == 0.5

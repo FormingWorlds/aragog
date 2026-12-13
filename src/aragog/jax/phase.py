@@ -679,7 +679,7 @@ def blend_viscosity_with_solid_jax(
     """
     w = tanh_weight(phi, params.phi_rheo, params.phi_width)
     log_visc_mixed = (1.0 - w) * log10_eta_solid + w * params.log10_visc_liquid
-    phi_thresh = params.rheology.phi_visc_single if params.rheology.enabled else 0.5
+    phi_thresh = params.rheology.visc_single_threshold
     log_visc_single = jnp.where(
         phi > phi_thresh,
         params.log10_visc_liquid,
@@ -735,7 +735,7 @@ def evaluate_phase(
     eta_diff = None
     tau_y = None
     w_blend = tanh_weight(phi, params.phi_rheo, params.phi_width)
-    phi_thresh = params.rheology.phi_visc_single if params.rheology.enabled else 0.5
+    phi_thresh = params.rheology.visc_single_threshold
     visc_solid_weight = state.smth * (1.0 - w_blend) + (1.0 - state.smth) * jnp.where(
         phi > phi_thresh, 0.0, 1.0
     )
