@@ -628,29 +628,27 @@ Top: the expected temperature rise (line) and the rise of the cells (dots) again
 
 <!-- The numbers of this section come from its test and from the weight formula, so the page test has no number of it to check. -->
 
-**Why this check exists.** With `ra_crit_cmb = "phase"` the CMB flux blends the 2 laws of the boundary layer by the melt fraction of the bottom mantle cell ([explanation](../Explanations/core_bc.md#critical-rayleigh-number-by-phase)). A wrong weight (a wrong sign, or a wrong width such as that of the viscosity blend) would move the core cooling while the mantle freezes; this test fails on each of them.
+**Why this check exists.** With `ra_crit_cmb = "phase"` the CMB flux blends the 2 laws of the boundary layer by the melt weight of the viscosity blend of the bottom mantle cell ([explanation](../Explanations/core_bc.md#critical-rayleigh-number-by-phase)). A wrong weight (a wrong sign, a tanh of another width, or a weight without the smoothing step at the solidus and the liquidus) would move the core cooling while the mantle freezes, and the law would not follow the same rheological transition as the viscosity; this test fails on each of them.
 
-**What it tests.** A core 600 K hotter than the bottom cell, under a layer with fixed properties, has the flux $q_{450}$ at $\mathrm{Ra}_\text{crit} = 450$ and $q_{16}$ under eq. 16. The test moves the melt fraction $\phi_0$ of the bottom cell from 0 to 1 at 41 points. At each point the flux under `"phase"` must equal $q_{450}^{\,s}\, q_{16}^{\,1-s}$, where $s = [1 + \tanh((\phi_0 - 0.4)/w_s)]/2$ with $w_s = 0.1/\operatorname{artanh} 0.9$ is the weight of the liquid law: 0.05 and 0.95 at the band edges 0.3 and 0.5. It must also lie between the 2 laws.
+**What it tests.** The solver evaluates the CMB flux of a bottom cell at 25 melt coordinates $g$, from 0.1 below the solidus ($g = 0$) to 0.1 above the liquidus ($g = 1$), on the EOS tables of the tests, with a core 600 K hotter than that cell. At each point it computes the flux under `"phase"`, under 450 and under eq. 16. The weight that the code applies is then $\ln(q/q_{16}) / \ln(q_{450}/q_{16})$. It must equal the melt weight of the two-stage viscosity blend within $10^{-9}$, be below $10^{-6}$ at the first point and above $1 - 10^{-6}$ at the last.
 
-**How we know the right answer.** The flux goes as $\mathrm{Ra}_\text{crit}^{-1/3}$, so a blend of $\ln \mathrm{Ra}_\text{crit}$ with weight $s$ gives exactly this weighted geometric mean of the 2 fluxes. The test computes the weight from this formula with NumPy, apart from the code.
+**How we know the right answer.** The flux goes as $\mathrm{Ra}_\text{crit}^{-1/3}$, so a blend of $\ln \mathrm{Ra}_\text{crit}$ with weight $s$ gives $q = q_{450}^{\,s}\, q_{16}^{\,1-s}$, and the weight follows from the 3 fluxes. The test computes the expected weight from the closed form of the blend with NumPy, apart from the code: the tanh of the rheological transition, the smoothing weight of width `matprop_smooth_width` and the single-phase step at the viscosity switch.
 
-**Why it matters.** This flux sets how fast the core cools from the magma ocean to the solid mantle. In a 1 Earth-mass run the bottom cell passes the band between about 0.19 and 0.48 Myr.
+**Why it matters.** This flux sets how fast the core cools while the mantle above it freezes. With one weight for the law and the viscosity, the CMB law changes only where the viscosity of the bottom cell changes.
 
-![CMB heat flux under the law by phase against the melt fraction of the bottom cell](../assets/validation/core_cmb_law_by_phase.svg#only-light){ width="80%" }
-![CMB heat flux under the law by phase against the melt fraction of the bottom cell](../assets/validation/core_cmb_law_by_phase_dark.svg#only-dark){ width="80%" }
+![Weight of the liquid law in the CMB flux and melt weight of the viscosity blend against the melt coordinate of the bottom cell](../assets/validation/core_cmb_law_by_phase.svg#only-light){ width="80%" }
+![Weight of the liquid law in the CMB flux and melt weight of the viscosity blend against the melt coordinate of the bottom cell](../assets/validation/core_cmb_law_by_phase_dark.svg#only-dark){ width="80%" }
 
-**How to read the plot.** The plot shows the CMB heat flux divided by the eq. 16 flux, against the melt fraction of the bottom cell. The dashed and dotted lines are the 2 laws; the thick line is the expected weighted mean, and the dots are the code. The text on the left gives the largest relative difference of the code from the expected value, against the tolerance. A pass puts every dot on the thick line and that difference below $10^{-12}$.
+**How to read the plot.** The plot shows the weight of the liquid law against the melt coordinate of the bottom cell. The thick line is the melt weight of the viscosity blend from the closed form; the dots are the weight that the solver's CMB flux implies. The dotted vertical lines mark the solidus and the liquidus. A pass puts every dot on the thick line.
 
-**Known limit.** The test checks the law at one state; in a coupled run its effect is smaller than the stored states suggest. In a 1 Earth-mass segment from 150.4 to 500 kyr the law by phase leaves the core 3.0 K warmer at 500 kyr than a fixed 450, against 8.2 K estimated from the stored states of the run with 450. In that segment the run with the law by phase takes 2.4 times the CVODE steps and 35 % more wall time while the bottom cell crosses the transition.
-
-The weight never reaches 0 or 1: with the default transition the formula gives $s = 7.7 \times 10^{-6}$ at $\phi_0 = 0$ and $1 - 2.1 \times 10^{-8}$ at $\phi_0 = 1$. A solid bottom cell where eq. 16 gives $\mathrm{Ra}_\text{crit} = 8.5$ then has the flux of eq. 16 to a relative $10^{-5}$, and a liquid cell where eq. 16 gives $2.7 \times 10^5$ has that of 450 to a relative $10^{-7}$. The test does not check these 2 states.
+**Known limit.** The test checks the solver's numpy path at the transition of the test configuration; the JAX path is checked against the same closed form at 10 points by `tests/test_cmb_weight_viscosity_blend.py::test_the_jax_rhs_takes_the_same_weight`. At the solidus and the liquidus themselves the weight is 0.009 and 0.999 with the defaults, so each law keeps a small share there. The test does not run a coupled evolution.
 
 ??? info "Test details"
-    - Reference: the weighted geometric mean $q_{450}^{\,s}\, q_{16}^{\,1-s}$, with $s$ from the formula above (exact identity of the law).
-    - Tolerance: relative $10^{-12}$; the flux lies strictly between the 2 laws.
-    - Discrimination: a weight with the opposite sign, one with $\operatorname{artanh} 0.8$ in place of $\operatorname{artanh} 0.9$, and one with the width of the viscosity blend each fail tests of `tests/test_cmb_law_by_phase.py` (10, 6 and 6 of them).
-    - Test id: `tests/test_cmb_law_by_phase.py::test_the_flux_by_phase_is_the_weighted_mean_of_the_two_laws`
-    - Command: `pytest tests/test_cmb_law_by_phase.py -k weighted_mean` (add `--validation-plots` to write the plot pair)
+    - Reference: the melt weight of the two-stage viscosity blend, from its closed form (exact identity of the law).
+    - Tolerance: $10^{-9}$ absolute in the weight; below $10^{-6}$ at $g = -0.1$ and above $1 - 10^{-6}$ at $g = 1.1$.
+    - Discrimination: at the solver's numpy call site, the opposite weight ($1 - s$), the tanh stage alone without the smoothing step, and the tanh of width $(w/2)/\operatorname{artanh} 0.9$ alone each fail this test and others of `tests/test_cmb_weight_viscosity_blend.py` and `tests/test_cmb_law_by_phase.py` (16, 10 and 16 of them).
+    - Test id: `tests/test_cmb_weight_viscosity_blend.py::test_the_cmb_law_follows_the_viscosity_melt_weight_across_the_mush`
+    - Command: `pytest tests/test_cmb_weight_viscosity_blend.py -k across_the_mush` (add `--validation-plots` to write the plot pair)
 
 ## 16. The CMB closure ledger across the melt band
 

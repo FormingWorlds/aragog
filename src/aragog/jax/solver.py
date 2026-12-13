@@ -1006,8 +1006,8 @@ def dSdt_core_module(
         with the mantle thickness, the contrast across the shell and the bottom cell's
         viscosity at the CMB pressure) and the surface temperature [K] of that contrast
         (NaN or absent: the top cell's temperature). ``phase_law`` 1.0 blends ``ra_crit`` 450
-        and eq. 16 by the melt fraction of that bottom-cell state across the rheological
-        transition of ``params`` (``ra_crit_cmb = 'phase'``); 0.0 or absent keeps ``ra_crit``.
+        and eq. 16 by the melt weight of the two-stage viscosity blend of that bottom-cell
+        state (``ra_crit_cmb = 'phase'``); 0.0 or absent keeps ``ra_crit``.
         A stratified budget's CMB flux sees the top shell cell, and the CMB basic node rides
         on it.
 
@@ -1089,10 +1089,8 @@ def _dSdt_core_module_parts(t: float, state_ext: jax.Array, args: tuple) -> RhsP
             shell_contrast=t_hot
             - jnp.where(jnp.isnan(t_surf), eos.temperature(mesh.P_stag[-1], S[-1]), t_surf),
             interior_viscosity=interior.viscosity[0],
-            melt_fraction=interior.melt_fraction[0],
-            liquid_band=(
-                jnp.where(phase_law > 0.0, params.phi_rheo, jnp.nan),
-                params.phi_width,
+            liquid_weight=jnp.where(
+                phase_law > 0.0, 1.0 - interior.visc_solid_weight[0], jnp.nan
             ),
         )
     )

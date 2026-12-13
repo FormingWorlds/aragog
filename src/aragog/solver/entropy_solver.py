@@ -4558,8 +4558,8 @@ class EntropySolver:
         across the shell from the core to ``cmb_shell_surface_temperature`` (the top cell's
         temperature, entropy ``s_top`` at its pressure, without one) and the viscosity of the
         bottom cell's own state at the CMB pressure (the interior at ``T_m``). Under
-        ``ra_crit_cmb = 'phase'`` the melt fraction of that same state sets the weight of the
-        liquid law across the rheological transition of ``phase_mixed``.
+        ``ra_crit_cmb = 'phase'`` the melt weight of the two-stage viscosity blend of that
+        same state, ``1 - visc_solid_weight``, sets the weight of the liquid law.
         """
         from aragog.core import RA_CRIT_PHASE, cmb_boundary_layer_flux
 
@@ -4588,14 +4588,7 @@ class EntropySolver:
         eta_interior = first(bl.viscosity())
         phase_law = {}
         if self._core_module_ra_crit_cmb == RA_CRIT_PHASE:
-            pm = self.parameters.phase_mixed
-            phase_law = dict(
-                melt_fraction=first(bl.melt_fraction()),
-                liquid_band=(
-                    float(pm.rheological_transition_melt_fraction),
-                    float(pm.rheological_transition_width),
-                ),
-            )
+            phase_law = dict(liquid_weight=1.0 - first(bl.visc_solid_weight()))
         return float(
             cmb_boundary_layer_flux(
                 t_hot,

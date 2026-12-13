@@ -112,18 +112,19 @@ The interior viscosity in $\mathrm{Ra}_i$ gives 1.8 to 2.4 times the flux of the
 
 Which critical Rayleigh number holds while the mantle above the core is still liquid? Eq. 16 is a fit to the convection of a solid. With `ra_crit_cmb = "phase"` Aragog takes it only where the bottom cell is solid, and takes 450 while that cell is liquid. Miyazaki & Korenaga (2019b)[^cite-miyazaki2019b] also switch the core flux at the critical melt fraction 0.4 of the lowest mantle layer (p. 3400; eq. 4, p. 3401): a boundary-layer flux above it, zero below it.
 
-A hard switch makes the flux jump. In a 1 Earth-mass run the bottom cell reaches melt fraction 0.4 at about 300 kyr, where eq. 16 gives $\mathrm{Ra}_\text{crit} \approx 1800$; the flux would fall to 0.63 of its value. Aragog therefore blends the two numbers in the logarithm:
+A hard switch makes the flux jump. In a 1 Earth-mass run the bottom cell reaches melt fraction 0.4 at about 300 kyr, where eq. 16 gives $\mathrm{Ra}_\text{crit} \approx 1800$; the flux would fall to 0.63 of its value. Aragog therefore blends the two numbers in the logarithm, with the melt weight of the viscosity blend of the bottom cell:
 
 $$
-\ln \mathrm{Ra}_\text{crit} = s \ln 450 + (1 - s) \ln \mathrm{Ra}_{\text{crit},16}, \qquad s = \tfrac{1}{2}\left[1 + \tanh\!\left(\frac{\phi_0 - \phi_\text{rheo}}{w_s}\right)\right], \qquad w_s = \frac{w/2}{\operatorname{artanh} 0.9}.
+\ln \mathrm{Ra}_\text{crit} = s \ln 450 + (1 - s) \ln \mathrm{Ra}_{\text{crit},16}, \qquad s = m(g)\, \tfrac{1}{2}\left[1 + \tanh\!\left(\frac{\phi_0 - \phi_\text{rheo}}{w}\right)\right] + \left[1 - m(g)\right] H(\phi_0 - \phi_v).
 $$
 
-Here $\phi_0$ is the melt fraction of the bottom cell at the CMB pressure, the state that also gives $\eta_i$. $\phi_\text{rheo}$ and $w$ are the centre and the width of the rheological transition (`rheological_transition_melt_fraction`, `rheological_transition_width`; in PROTEUS `rfront_loc` and `rfront_wid`, 0.4 and 0.2 by default). The weight $s$ is 1/2 at $\phi_\text{rheo}$ and 0.05 and 0.95 at the band edges $\phi_\text{rheo} \mp w/2$, so the law changes inside the band of the rheological transition. The weight of the viscosity blend is wider: 0.27 and 0.73 at the same edges. Since the flux goes as $\mathrm{Ra}_\text{crit}^{-1/3}$, it is the weighted geometric mean $q = q_{450}^{\,s}\, q_{16}^{\,1-s}$, a continuous function of the mantle state.
+Here $g$ is the melt coordinate of the bottom cell at the CMB pressure (the state that also gives $\eta_i$) and $\phi_0$ is $g$ clipped to \[0, 1\]. $\phi_\text{rheo}$ and $w$ are the centre and the width of the rheological transition (in PROTEUS `rfront_loc` and `rfront_wid`, 0.4 and 0.2 by default). $m(g)$ is the weight of the two-phase value in the [two-stage blend](phase_transitions.md#two-stage-spider-parity-blend), and $H$ the step where the single-phase viscosity switches to the melt, at $\phi_v$ (0.5, or `phi_visc_single` with the solid rheology on). So $s$ is the melt weight of the log-viscosity blend, `1 - visc_solid_weight`: the law and the viscosity read one rheological transition. $s$ is 0.12 and 0.88 at $\phi_\text{rheo} \mp w$, and goes to 0 below the solidus and to 1 above the liquidus. Since the flux goes as $\mathrm{Ra}_\text{crit}^{-1/3}$, it is $q = q_{450}^{\,s}\, q_{16}^{\,1-s}$.
 
 Limits:
 
-- The band $[\phi_\text{rheo} - w/2,\ \phi_\text{rheo} + w/2]$ must lie inside \[0, 1\]; the solver raises a `ValueError` at setup otherwise.
-- The weight never reaches 0 or 1, so each law keeps a small share far from the band; [its validation](../Validation/core.md#15-critical-rayleigh-number-by-phase) gives that share at the ends of the range.
+- The band $[\phi_\text{rheo} - w,\ \phi_\text{rheo} + w]$ must lie inside \[0, 1\]; the solver raises a `ValueError` at setup otherwise.
+- At the solidus and the liquidus ($g = 0$ and 1) the other law keeps a share of 0.009 and 0.001 with the defaults, below $10^{-6}$ at 0.05 beyond them.
+- $s$ has the step $1 - m(\phi_v)$ of the viscosity blend at $\phi_v$: below $10^{-43}$ with the defaults, visible only for $\phi_v$ within 0.19 of the solidus or the liquidus at the default `matprop_smooth_width` of 0.01.
 - Conduction (a core colder than the mantle, or no buoyancy) does not depend on $\mathrm{Ra}_\text{crit}$.
 
 **Where this is checked.** [Critical Rayleigh number by phase](../Validation/core.md#15-critical-rayleigh-number-by-phase) on the core Validation page.

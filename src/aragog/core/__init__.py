@@ -25,7 +25,6 @@ from aragog.core.boundary_layer import (
     check_ra_crit,
     cmb_boundary_layer_flux,
     critical_rayleigh_eq16,
-    liquid_weight,
 )
 from aragog.core.budget import CoreEnergyBudget
 from aragog.core.entropy import CoreEntropyBudget
@@ -53,7 +52,6 @@ __all__ = [
     'check_liquid_band',
     'check_ra_crit',
     'cmb_boundary_layer_flux',
-    'liquid_weight',
     'RA_CRIT_CMB_DEFAULT',
     'RA_CRIT_PHASE',
     'RA_CRIT_UPPER_LAYER',

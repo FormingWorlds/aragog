@@ -140,3 +140,54 @@ def test_a_band_of_one_width_each_side_that_leaves_zero_to_one_is_refused(loc, w
 @pytest.mark.parametrize(('loc', 'wid'), [(0.2, 0.2), (0.8, 0.2), (0.4, 0.2), (0.5, 0.5)])
 def test_a_band_of_one_width_each_side_inside_zero_to_one_is_accepted(loc, wid):
     check_liquid_band(loc, wid)
+
+
+@pytest.mark.smoke
+@pytest.mark.reference_pinned
+@pytest.mark.physics_invariant
+@needs_eos
+def test_the_cmb_law_follows_the_viscosity_melt_weight_across_the_mush(validation_plot):
+    """The weight that the solver's CMB flux implies, ``ln(F/F_16) / ln(F_450/F_16)``, equals the
+    melt weight of the two-stage viscosity blend from 0.1 below the solidus to 0.1 above the
+    liquidus, to 1e-9 absolute, and rises from 0 to 1."""
+    from tests.conftest import assert_legend_clear, opaque_legend
+
+    solver = _solver()
+    pm, t = solver.parameters.phase_mixed, _threshold(solver)
+    grid = np.linspace(-0.1, 1.1, 25)
+    implied, expected = [], []
+    for g in grid:
+        f = _laws(solver, _state(solver, g))
+        implied.append(
+            np.log(f[RA_CRIT_PHASE] / f[None]) / np.log(f[RA_CRIT_UPPER_LAYER] / f[None])
+        )
+        expected.append(_expected_weight(g, pm, t))
+    implied, expected = np.array(implied), np.array(expected)
+    miss = np.abs(implied - expected).max()
+    assert miss < 1e-9
+    assert implied[0] < 1e-6 and implied[-1] > 1.0 - 1e-6
+    assert np.all(np.diff(expected) >= 0.0)
+
+    def figure():
+        import matplotlib.pyplot as plt
+
+        fig, ax = plt.subplots(figsize=(8.0, 4.2))
+        line = np.linspace(-0.1, 1.1, 61)
+        weight = [_expected_weight(g, pm, t) for g in line]
+        ax.plot(line, weight, lw=3, alpha=0.4, color='C0', label='viscosity')
+        ax.plot(grid, implied, '.', ms=5, color='C1', label='CMB law')
+        for edge in (0.0, 1.0):
+            ax.axvline(edge, ls=':', lw=1, color='C7')
+        ax.set(
+            xlabel='Melt coordinate of the bottom cell',
+            ylabel='Melt weight',
+        )
+        size = ax.xaxis.label.get_fontsize()
+        ax.yaxis.label.set_fontsize(size)
+        ax.tick_params(labelsize=size)
+        opaque_legend(ax, loc='upper left', bbox_to_anchor=(1.01, 1.0), fontsize=size)
+        fig.tight_layout()
+        assert_legend_clear(fig)
+        return fig
+
+    validation_plot(figure, 'core_cmb_law_by_phase')
