@@ -64,6 +64,16 @@ def _call(rtol=RTOL, end_time=20.0):
     return solver
 
 
+def _solve_without_a_miss(solver, solve):
+    """Run ``solve(solver)``; a ledger miss fails the test (the call should have been repeated)."""
+    from aragog.solver.entropy_solver import CMBLedgerMissError
+
+    try:
+        solve(solver)
+    except CMBLedgerMissError as exc:
+        pytest.fail(f'a refused call at rtol {solver.parameters.solver.rtol} raised: {exc}')
+
+
 @pytest.mark.physics_invariant
 @pytest.mark.smoke
 @needs_eos
@@ -79,7 +89,7 @@ def test_a_refused_call_passes_on_the_repeat_and_the_run_keeps_it(monkeypatch, c
     direct.parameters.solver.rtol = 1.0e-10
     direct.solve()
     with caplog.at_level(logging.WARNING, logger='fwl.aragog'):
-        solver.solve()
+        _solve_without_a_miss(solver, type(solver).solve)
     assert solver.parameters.solver.rtol == rtol
     np.testing.assert_array_equal(solver._solution.y, direct._solution.y)
     assert solver._solution.t[-1] == pytest.approx(20.0)
@@ -499,7 +509,7 @@ def test_the_repeat_restores_the_rtol_and_counts_each_call_once(rtol, first, sec
         if repeat:
             assert stub.cmb_ledger['rtol'] == rtol and stub.cmb_ledger['r'] == 1.0
     else:
-        EntropySolver.solve(stub)
+        _solve_without_a_miss(stub, EntropySolver.solve)
         assert stub._solution.tag == 'new'
         assert stub._solution.cmb_ledger_repeat is repeat
     assert stub.parameters.solver.rtol == rtol
