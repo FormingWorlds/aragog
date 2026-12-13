@@ -221,9 +221,9 @@ class _RepeatRefused(Exception):
     """The repeat of a refused call stopped early or failed the keep rule."""
 
 
-# The repeat runs for a call at an rtol of at least 100 times _LEDGER_REPEAT_RTOL: the default
-# 1e-8 and the retry ladder values above it.
-_LEDGER_REPEAT_MAX_RHO = 0.01
+# The repeat runs for a call at an rtol of at least 10 times _LEDGER_REPEAT_RTOL: the rtol 1e-9
+# that PROTEUS sets by default, the default 1e-8 and the retry ladder values above them.
+_LEDGER_REPEAT_MAX_RHO = 0.1
 _REPEAT_FAULTS = (*_CMB_FAULTS, AcceptedStateRangeError, _RepeatRefused)
 _LID_DIAGNOSTICS = ('_lid_handover_time', '_lid_y', '_lid_active', '_lid_last')
 
@@ -5692,7 +5692,7 @@ class EntropySolver:
         """Run the BDF time integration of one call (see ``_solve_call``).
 
         A call that the CMB ledger check refuses (``CMBLedgerMissError``) at an rtol of at
-        least 100 times ``_LEDGER_REPEAT_RTOL`` is solved once more from its start at that rtol,
+        least 10 times ``_LEDGER_REPEAT_RTOL`` is solved once more from its start at that rtol,
         and the run keeps the repeat when its check ran, did not skip the call, and
         ``_repeat_keeps`` passes it: ``cmb_ledger`` then holds the repeat's terms and
         ``'repeat_of'`` the refused ones, and the solution has ``cmb_ledger_repeat`` True.
@@ -5709,7 +5709,7 @@ class EntropySolver:
         Raises
         ------
         CMBLedgerMissError
-            When the call misses the ledger at an rtol below 100 times the repeat rtol, or its
+            When the call misses the ledger at an rtol below 10 times the repeat rtol, or its
             repeat is not kept.
         RuntimeError
             When the refused attempt changed the start state, so no repeat can run.

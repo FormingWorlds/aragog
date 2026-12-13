@@ -360,7 +360,7 @@ $$
 What does the solver do with a call that misses its bound? That depends on the size of the miss and on `solver.rtol`:
 
 - A miss above $B$ logs a warning and is counted. The run keeps the call.
-- The solver refuses a call whose miss is above $10\,B$. At an `rtol` of $10^{-8}$ or above, it solves the call once more from its start at `rtol = 1e-10` and then sets `rtol` back. At an `rtol` below $10^{-8}$, such as $10^{-9}$, there is no repeat.
+- The solver refuses a call whose miss is above $10\,B$. At an `rtol` of $10^{-9}$ or above, it solves the call once more from its start at `rtol = 1e-10` and then sets `rtol` back. At an `rtol` below $10^{-9}$, such as $5 \times 10^{-10}$, there is no repeat.
 - The run keeps the repeat only when its check ran and did not skip the call, and its miss $r'$ is at most $10\,B$ and at most $10\,B'$, with $B$ the bound of the refused call and $B'$ the bound of the repeat.
 
 **Why repeat a refused call?** The bound $B$ adds up the error test of each step on the CMB node only. It does not count how the errors of the other states change the CMB heat. So with the CMB node in the mush, a call at `rtol = 1e-8` can miss by more than $10\,B$ while the closure is right. That solver error shrinks at the tighter tolerance of the repeat. A closure error keeps its size, so a call refused for one is refused again. A closure error below $10\,B$ under a larger solver error is kept with a warning, as it is on a call that is not repeated. The repeat does not tighten `atol` and takes more steps, so $B'$ can be larger than $B$; the test at $B$ keeps the repeat from passing a miss that the refused call's own bound refuses ([the repeat of a refused call](../Validation/core.md#19-the-repeat-of-a-call-that-the-ledger-refuses)).

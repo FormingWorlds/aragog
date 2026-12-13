@@ -15,7 +15,7 @@ The public surface re-exported from `aragog.solver` is:
 The solver checks the CMB closure of each `energy_balance`, `gradient` and `core_module` call ([ledger check of the CMB closure](../../Explanations/core_bc.md#ledger-check-of-the-cmb-closure)):
 
 - `aragog.solver.entropy_solver.CMBClosureError`, a `RuntimeError`, is raised when the node slope $(\partial T/\partial S)_P$ is not finite and positive.
-- Its subclass `CMBLedgerMissError` is raised for a ledger miss above 10 times its bound in 2 cases: `solver.rtol` is below $10^{-8}$ (no repeat), or the one repeat of the call from its start at `rtol = 1e-10` is not kept.
+- Its subclass `CMBLedgerMissError` is raised for a ledger miss above 10 times its bound in 2 cases: `solver.rtol` is below $10^{-9}$ (no repeat), or the one repeat of the call from its start at `rtol = 1e-10` is not kept.
     - The run keeps the repeat only when its check ran and did not skip the call, and its miss is at most 10 times the bounds of both attempts ([what happens after a miss](../../Explanations/core_bc.md#what-happens-after-a-miss)).
     - A repeat that stops early, or raises `CMBClosureError`, `CMBEddyFluxError` or `AcceptedStateRangeError`, is not kept; any other error of the repeat propagates as it is.
     - Each repeat that ends logs one warning line with the refused miss and its outcome. An interrupt (`KeyboardInterrupt`) in the repeat logs no line and is not counted as a failed repeat.
