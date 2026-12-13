@@ -2552,7 +2552,6 @@ class EntropySolver:
         # core_module: build the core budget once; the aragog.core constructors validate
         # the params and the CMB radius comes from the mesh, so the geometries agree.
         if 'core_module' in (getattr(self, '_core_bc', None), getattr(bc, 'core_bc', None)):
-            from aragog.core import RA_CRIT_PHASE, check_liquid_band
             from aragog.core.module import (
                 build_core_module_budget,
                 core_module_cache_key,
@@ -2585,11 +2584,6 @@ class EntropySolver:
                         float(budget.profiles.rho_cen),
                         float(budget.profiles.length_scale) / 1e3,
                     )
-            if ra_crit == RA_CRIT_PHASE:
-                pm = self.parameters.phase_mixed
-                check_liquid_band(
-                    pm.rheological_transition_melt_fraction, pm.rheological_transition_width
-                )
             self._core_module_q_radio, self._core_module_ra_crit_cmb = q_radio, ra_crit
             self._warn_once(
                 'core_fields_unused',
@@ -4586,9 +4580,10 @@ class EntropySolver:
         bl.set_entropy(np.array([s_bottom, s_bl]))
         bl.update()
         eta_interior = first(bl.viscosity())
-        phase_law = {}
-        if self._core_module_ra_crit_cmb == RA_CRIT_PHASE:
-            phase_law = dict(liquid_weight=1.0 - first(bl.visc_solid_weight()))
+        by_phase = self._core_module_ra_crit_cmb == RA_CRIT_PHASE
+        s = 1.0 - first(bl.visc_solid_weight()) if by_phase else None
+        if by_phase and not math.isfinite(s):
+            raise ValueError(f'CMB liquid weight {s!r} of the bottom cell is not finite')
         return float(
             cmb_boundary_layer_flux(
                 t_hot,
@@ -4600,11 +4595,11 @@ class EntropySolver:
                 viscosity=layer(bl.viscosity()),
                 gravity=first(self.state.phase_basic.gravitational_acceleration()),
                 dr_half=self._cmb_dr_half,
-                ra_crit=None if phase_law else self._core_module_ra_crit_cmb,
+                ra_crit=None if by_phase else self._core_module_ra_crit_cmb,
                 shell_thickness=float(self._r_basic_flat[-1] - self._r_basic_flat[0]),
                 shell_contrast=t_hot - t_surf,
                 interior_viscosity=eta_interior,
-                **phase_law,
+                liquid_weight=s,
             )
         )
 

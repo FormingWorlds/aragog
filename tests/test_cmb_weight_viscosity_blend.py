@@ -17,7 +17,7 @@ jnp = pytest.importorskip('jax.numpy')
 pytest.importorskip('equinox')
 jax.config.update('jax_enable_x64', True)
 
-from aragog.core import RA_CRIT_PHASE, RA_CRIT_UPPER_LAYER, check_liquid_band  # noqa: E402
+from aragog.core import RA_CRIT_PHASE, RA_CRIT_UPPER_LAYER  # noqa: E402
 from tests.conftest import entropy_eos_copy, needs_eos  # noqa: E402
 
 pytestmark = [pytest.mark.timeout(300)]
@@ -125,21 +125,6 @@ def test_the_jax_rhs_takes_the_same_weight(g):
     solver._core_module_ra_crit_cmb = RA_CRIT_PHASE
     f_jax = float(_dSdt_core_module_parts(0.0, jnp.asarray(y), args).heat_flux[0])
     assert f_jax == pytest.approx(f[RA_CRIT_UPPER_LAYER] ** s * f[None] ** (1.0 - s), rel=1e-10)
-
-
-@pytest.mark.unit
-@pytest.mark.parametrize(('loc', 'wid'), [(0.1, 0.2), (0.9, 0.2), (0.15, 0.2), (0.4, 0.45)])
-def test_a_band_of_one_width_each_side_that_leaves_zero_to_one_is_refused(loc, wid):
-    """The band check spans ``loc -+ width``, where the tanh of the viscosity blend is 0.12
-    and 0.88."""
-    with pytest.raises(ValueError, match='centre -\\+ width'):
-        check_liquid_band(loc, wid)
-
-
-@pytest.mark.unit
-@pytest.mark.parametrize(('loc', 'wid'), [(0.2, 0.2), (0.8, 0.2), (0.4, 0.2), (0.5, 0.5)])
-def test_a_band_of_one_width_each_side_inside_zero_to_one_is_accepted(loc, wid):
-    check_liquid_band(loc, wid)
 
 
 @pytest.mark.smoke
@@ -278,4 +263,5 @@ def test_the_quoted_weights_of_the_defaults():
     assert s(-0.05) < 1e-6 and 1.0 - s(1.05) < 1e-6
     step = {d: 1.0 - float(blend_weight(np.array([d]), 0.01)[0]) for d in (0.02, 0.1, 0.5)}
     assert round(step[0.02], 3) == 0.018 and 1e-9 < step[0.1] < 3e-9 and step[0.5] == 0.0
-    assert s(0.0101, t=0.01) > s(0.02, t=0.01) > s(0.0099, t=0.01)  # not monotonic in g
+    near = [round(s(g, t=0.01), 3) for g in (0.0099, 0.0101, 0.02)]
+    assert near == [0.017, 0.135, 0.039]  # with phi_v = 0.01 the weight is not monotonic

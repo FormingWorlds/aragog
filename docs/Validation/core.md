@@ -641,12 +641,12 @@ Top: the expected temperature rise (line) and the rise of the cells (dots) again
 
 **How to read the plot.** The plot shows the weight of the liquid law against the melt coordinate of the bottom cell. The thick line is the melt weight of the viscosity blend from the closed form; the dots are the weight that the solver's CMB flux implies. The dotted vertical lines mark the solidus and the liquidus. A pass puts every dot on the thick line.
 
-**Known limit.** The test checks the solver's numpy path at the transition of the test configuration; the JAX path is checked against the same closed form at 10 points by `tests/test_cmb_weight_viscosity_blend.py::test_the_jax_rhs_takes_the_same_weight`. At the solidus and the liquidus themselves the weight is 0.009 and 0.999 with the defaults, so each law keeps a small share there. The test does not run a coupled evolution.
+**Known limit.** The test checks the solver's numpy path at the transition of the test configuration; the JAX path is checked against the same closed form at 10 points by `tests/test_cmb_weight_viscosity_blend.py::test_the_jax_rhs_takes_the_same_weight`, and both paths at a smoothing width of 0.3 and a single-phase threshold of 0.3 by `test_both_paths_follow_the_smoothing_width_and_the_single_phase_threshold`. At the solidus and the liquidus themselves the weight is 0.009 and 0.999 with the defaults, so each law keeps a small share there. The test does not run a coupled evolution.
 
 ??? info "Test details"
-    - Reference: the melt weight of the two-stage viscosity blend, from its closed form (exact identity of the law).
+    - Reference: the melt weight of the two-stage viscosity blend, from its closed form (exact identity of the law); `test_the_cmb_weight_is_the_weight_the_bottom_cell_viscosity_takes` also compares the weight with the one that the viscosity of the same cell implies between its solid and liquid values, within $10^{-9}$.
     - Tolerance: $10^{-9}$ absolute in the weight; below $10^{-6}$ at $g = -0.1$ and above $1 - 10^{-6}$ at $g = 1.1$.
-    - Discrimination: at the solver's numpy call site, the opposite weight ($1 - s$), the tanh stage alone without the smoothing step, and the tanh of width $(w/2)/\operatorname{artanh} 0.9$ alone each fail this test and others of `tests/test_cmb_weight_viscosity_blend.py` and `tests/test_cmb_law_by_phase.py` (16, 10 and 16 of them).
+    - Discrimination: at the solver's numpy call site, the opposite weight ($1 - s$), the tanh stage alone without the smoothing step, and the tanh of width $(w/2)/\operatorname{artanh} 0.9$ alone each fail this test.
     - Test id: `tests/test_cmb_weight_viscosity_blend.py::test_the_cmb_law_follows_the_viscosity_melt_weight_across_the_mush`
     - Command: `pytest tests/test_cmb_weight_viscosity_blend.py -k across_the_mush` (add `--validation-plots` to write the plot pair)
 

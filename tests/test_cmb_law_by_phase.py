@@ -51,10 +51,8 @@ def _flux(ra_crit=None, **kw):
     return float(cmb_boundary_layer_flux(T_CORE, T_M, ra_crit=ra_crit, **{**LAYER, **kw}))
 
 
-def _phase_flux(s, **kw):
-    return cmb_boundary_layer_flux(
-        T_CORE, T_M, ra_crit=None, liquid_weight=s, **{**LAYER, **kw}
-    )
+def _phase_flux(s):
+    return cmb_boundary_layer_flux(T_CORE, T_M, ra_crit=None, liquid_weight=s, **LAYER)
 
 
 @pytest.mark.unit
@@ -216,7 +214,7 @@ def test_the_flux_is_continuous_in_the_weight(s):
     f0, f1 = float(_phase_flux(s)), float(_phase_flux(s + h))
     ln_ratio = math.log(_flux(RA_CRIT_UPPER_LAYER) / _flux(None))
     assert math.log(f1 / f0) == pytest.approx(ln_ratio * h, rel=1e-6, abs=1e-15)
-    assert np.isfinite(float(jax.grad(lambda w: _phase_flux(w))(s)))
+    assert np.isfinite(float(jax.grad(_phase_flux)(s)))
 
 
 @pytest.mark.unit
@@ -224,13 +222,13 @@ def test_the_flux_is_continuous_in_the_weight(s):
 def test_the_weight_derivative_matches_a_central_difference(s):
     h = 1e-6
     fd = (float(_phase_flux(s + h)) - float(_phase_flux(s - h))) / (2.0 * h)
-    g = float(jax.grad(lambda w: _phase_flux(w))(s))
+    g = float(jax.grad(_phase_flux)(s))
     assert g == pytest.approx(fd, rel=1e-6)
     assert g > 0.0  # liquid side: smaller Ra_crit, larger flux at this state
 
 
-# Solver paths (real EOS): the NumPy CMB flux and the JAX RHS take the bottom cell's melt
-# fraction at the CMB pressure and agree.
+# Solver paths (real EOS): the NumPy CMB flux and the JAX RHS take the melt weight of the
+# viscosity blend of the bottom cell at the CMB pressure and agree.
 from tests.conftest import entropy_eos_copy, needs_eos  # noqa: E402
 from tests.test_cmb_weight_viscosity_blend import _expected_weight, _threshold  # noqa: E402
 
@@ -342,15 +340,6 @@ def test_the_jax_factory_takes_the_phase_law():
         core_module_ra_crit_cmb='phase',
     )
     assert callable(rhs_fn) and callable(jac_fn)
-
-
-@pytest.mark.unit
-@pytest.mark.parametrize(('loc', 'wid'), [(0.05, 0.2), (0.95, 0.2), (0.3, 0.8), (0.4, 0.0)])
-def test_a_band_that_leaves_zero_to_one_is_refused(loc, wid):
-    from aragog.core import check_liquid_band
-
-    with pytest.raises(ValueError, match='band'):
-        check_liquid_band(loc, wid)
 
 
 def _set_band(solver, args, loc, wid):

@@ -69,27 +69,6 @@ def _concrete_scalar(x) -> float | None:
         return None
 
 
-def check_liquid_band(loc, width) -> None:
-    """Refuse a transition band of the phase law that leaves [0, 1] or has no width.
-
-    Raises
-    ------
-    ValueError
-        When ``loc`` or ``width`` is not finite, ``width <= 0``, or the band
-        ``[loc - width, loc + width]`` leaves [0, 1].
-    """
-    lo, hi = float(loc) - float(width), float(loc) + float(width)
-    if not (math.isfinite(lo) and math.isfinite(hi) and float(width) > 0.0):
-        raise ValueError(
-            f'phase law band needs a finite centre and width > 0, got {loc}, {width}'
-        )
-    if lo < 0.0 or hi > 1.0:
-        raise ValueError(
-            f"ra_crit_cmb = 'phase' needs the rheological transition band [{lo:g}, {hi:g}] "
-            '(centre -+ width) inside [0, 1]'
-        )
-
-
 def critical_rayleigh_eq16(
     *,
     conductivity,
