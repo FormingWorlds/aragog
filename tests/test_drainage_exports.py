@@ -137,19 +137,20 @@ def test_const_properties_densities_are_independent_copies():
 
 
 @pytest.mark.unit
-def test_const_properties_porosity_is_zero_with_rheology_on():
-    """Under ``const_properties`` with the rheology on, the porosity is 0 at every node and the
-    relative velocity is 0, against 1 with the rheology off."""
+@pytest.mark.parametrize('enabled,porosity', [(True, 0.0), (False, 1.0)])
+def test_const_properties_porosity_follows_rheology(enabled, porosity):
+    """Under ``const_properties`` the porosity is 0 at every node with the rheology on and 1 with
+    it off, and the relative velocity is 0 in both cases."""
     ev = EntropyPhaseEvaluator(
         entropy_eos=None,
         gravitational_acceleration=10.0,
         const_properties=True,
-        rheology=SolidRheologyParams(enabled=True),
+        rheology=SolidRheologyParams(enabled=enabled),
     )
     ev.set_pressure(np.array([1.0e9, 2.0e10, 5.0e10]))
     ev.set_entropy(np.array([2900.0, 3000.0, 3100.0]))
     ev.update()
-    np.testing.assert_array_equal(ev.porosity(), np.zeros(3))
+    np.testing.assert_array_equal(ev.porosity(), np.full(3, porosity))
     np.testing.assert_array_equal(ev.relative_velocity(), np.zeros(3))
 
 
