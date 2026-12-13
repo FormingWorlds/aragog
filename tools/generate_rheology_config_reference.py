@@ -95,7 +95,10 @@ EFFECTS: dict[str, str] = {
     'lid_base_temperature': 'Prescribed temperature at stagnant-lid base when lid_base_mode is "fixed"',
     'lid_contrast_coeff': 'Multiplier $c$ on rheological temperature contrast setting lid base isotherm $T_\\text{lid,iso} = T_i - c \\, \\Delta T_\\text{rh}$',
     'lid_mask_width_cells': 'Smoothing transition width at stagnant-lid base in cell units',
-    'phi_visc_single': 'Melt-fraction threshold for single-phase viscosity switching (`np.where(phi > phi_thresh)`)',
+    'phi_visc_single': (
+        'Melt-fraction threshold for single-phase viscosity switching (`np.where(phi > phi_thresh)`); '
+        'read only with `enabled = true`, the threshold is 0.5 with the rheology off'
+    ),
     'mlt_bottom_slope': (
         'Mixing-length boundary slope factor at core-mantle boundary (bottom boundary); read '
         'only with `enabled = true`, see [Solid-state convection]'
