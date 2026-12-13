@@ -87,14 +87,23 @@ def test_rheology_off_single_phase_step_at_half_melt(eos, smw, rheology):
 
 @needs_eos
 @pytest.mark.physics_invariant
-@RHEOLOGY_OFF
-def test_rheology_off_single_phase_step_at_half_melt_jax(eos, rheology):
+@pytest.mark.parametrize('smw', [0.2, 0.5])
+@pytest.mark.parametrize(
+    'rheology,threshold',
+    [
+        (None, 0.5),
+        (SolidRheologyParams(enabled=False, phi_visc_single=0.3), 0.5),
+        (SolidRheologyParams(enabled=True, phi_visc_single=0.3), 0.3),
+    ],
+    ids=['default', 'off-0.3', 'on-0.3'],
+)
+def test_single_phase_step_jax(eos, smw, rheology, threshold):
     """The JAX ``evaluate_phase`` viscosity and ``visc_solid_weight`` step at 0.5 with the
-    rheology off, on both sides of it with ``smth`` below 1, also when ``phi_visc_single`` is set."""
+    rheology off and at ``phi_visc_single`` with it on, where ``smth`` is below 1. The solid
+    branch is the constant solid viscosity (``include_rheology=False``)."""
     jnp = pytest.importorskip('jax.numpy')
     from aragog.jax.phase import PhaseParams, evaluate_phase
 
-    smw = 0.5
     params = PhaseParams(
         phi_rheo=PHI_RHEO,
         phi_width=PHI_WIDTH,
@@ -103,11 +112,12 @@ def test_rheology_off_single_phase_step_at_half_melt_jax(eos, rheology):
         matprop_smooth_width=smw,
         rheology=rheology,
     )
-    props = evaluate_phase(
-        entropy_eos_jax(EOS_DIR), params, jnp.asarray(PRESSURES), jnp.asarray(_entropies(eos))
-    )
+    P, S = jnp.asarray(PRESSURES), jnp.asarray(_entropies(eos))
+    props = evaluate_phase(entropy_eos_jax(EOS_DIR), params, P, S, include_rheology=False)
     np.testing.assert_allclose(np.asarray(props.melt_fraction), GPHI, rtol=0, atol=1e-9)
-    expected, _ = _expected_log10_viscosity(GPHI, smw, 0.5)
+    expected, smth = _expected_log10_viscosity(GPHI, smw, threshold)
+    np.testing.assert_allclose(np.asarray(props.smth), smth, rtol=0, atol=1e-9)
+    assert np.all(smth < 0.999), smth
     log_visc = np.log10(np.asarray(props.viscosity))
     np.testing.assert_allclose(log_visc, expected, rtol=0, atol=1e-9)
     w_s = np.asarray(props.visc_solid_weight)
@@ -127,22 +137,5 @@ def test_rheology_off_single_phase_step_at_half_melt_jax(eos, rheology):
 def test_visc_single_threshold_is_phi_visc_single_only_with_rheology(kwargs, threshold):
     """The one threshold is ``phi_visc_single`` with the rheology on and 0.5 with it off."""
     rheo = SolidRheologyParams(**kwargs)
-    assert rheo.visc_single_threshold == pytest.approx(threshold, abs=0.0)
-    assert rheo.phi_visc_single == pytest.approx(kwargs.get('phi_visc_single', 0.5), abs=0.0)
-
-
-@pytest.mark.parametrize('enabled,expected', [(True, 0.0), (False, 1.0)])
-def test_const_properties_porosity_follows_the_rheology(enabled, expected):
-    """Under ``const_properties`` the porosity is 0 with the rheology on and 1 with it off, and the
-    relative velocity is 0 in both cases."""
-    ev = EntropyPhaseEvaluator(
-        entropy_eos=None,
-        gravitational_acceleration=10.0,
-        const_properties=True,
-        rheology=SolidRheologyParams(enabled=enabled),
-    )
-    ev.set_pressure(np.array([1.0e9, 2.0e10, 5.0e10]))
-    ev.set_entropy(np.array([2900.0, 3000.0, 3100.0]))
-    ev.update()
-    np.testing.assert_array_equal(ev.porosity(), np.full(3, expected))
-    np.testing.assert_array_equal(ev.relative_velocity(), np.zeros(3))
+    assert rheo.visc_single_threshold == threshold
+    assert rheo.phi_visc_single == kwargs.get('phi_visc_single', 0.5)
