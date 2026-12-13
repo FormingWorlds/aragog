@@ -37,11 +37,10 @@ pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 W = MLT_SWITCH_WIDTH_DEFAULT
 REF = Path(__file__).parent / 'reference' / 'mlt_switch_width_w0.npz'
 G, ALPHA, T, CP = 9.81, 3.0e-5, 4000.0, 1000.0  # the fields of _mesh and _phase
-# Spread of the stored dS/dt between platforms: 6.5e-11 relative measured (Linux x86-64 vs macOS).
-DSDT_RTOL = 2.0e-10
-# Round-off of rel = |got/ref - 1|: about 30 rounded steps of 0.5 ulp in each diffusivity chain
-# and 1 in the quotient; the subtraction from 1 is exact.
-TAIL_ROUNDOFF = 32 * np.finfo(float).eps
+# rtol per key group of the stored reference: 4 to 10 times the largest spread measured between
+# macOS arm64 and Linux x86-64 (1.19e-10 in dS/dt, 2.42e-11 in kappa, 5.33e-12 in dS/dr, 0 in JAX).
+REF_RTOL = {'_dSdt': 5e-10, '_kh': 1e-10, '_kc': 1e-10, '_dSdr': 5e-11}
+TAIL_ULP = 4  # the two numpy laws differ by 1 ulp in the tail on Linux x86-64, by 0 on macOS
 
 
 def _energy(**kw):
@@ -137,15 +136,21 @@ def test_width_default_is_shared():
 def test_zero_width_is_the_hard_switch_of_the_stored_reference():
     """At w = 0 both paths give the stored outputs of the hard-switch law (JAX compute_mlt on 14
     gradients x 2 thresholds x 3 regimes; numpy RHS, kappa_h, kappa_c, dS/dr on 9 profiles).
-    The diffusivities and gradients hold to 1e-12. The numpy dS/dt holds to DSDT_RTOL, 3 times
-    the largest spread measured between a Linux x86-64 runner and macOS (6.5e-11 in
-    np_d0_dSdt; the source is the same on both)."""
+    The JAX outputs hold to 1e-12 and the numpy outputs to REF_RTOL of their group: the same
+    source gives up to 1.19e-10 relative between Linux x86-64 and macOS in the numpy dS/dt."""
     ref = np.load(REF)
     new = build({'mlt_switch_width': 0.0})
     assert sorted(new) == sorted(k for k in ref.files if k != 'source_commit')
+    assert {k: np.shape(v) for k, v in new.items()} == {k: ref[k].shape for k in new}
+    bad = {}
     for key, value in new.items():
-        rtol = DSDT_RTOL if key.endswith('_dSdt') else 1e-12
-        np.testing.assert_allclose(value, ref[key], rtol=rtol, atol=0.0, err_msg=key)
+        rtol = next(
+            (r for end, r in REF_RTOL.items() if key.startswith('np_') and key.endswith(end)),
+            1e-12,
+        )
+        if not np.allclose(value, ref[key], rtol=rtol, atol=0.0):
+            bad[key] = float(np.max(np.abs(value - ref[key]) / np.abs(ref[key]).clip(1e-300)))
+    assert not bad, f'max relative difference per key: {bad}'
 
 
 def test_zero_width_never_takes_the_smooth_path(monkeypatch):
@@ -314,8 +319,8 @@ def _const_solver(grad):
 def test_the_numpy_law_outside_10_widths_stays_within_its_tail():
     """The same bound on the NumPy state at one fixed entropy profile: faces at dS/dr = -u w with u
     from 10 to 1e4 change kappa_h and kappa_c by at most 2 exp(-u) relative to the hard switch, and
-    from u = 50 not at all; the floor of 1e8 m2/s sets kappa_h up to u = 1e3. Near u = 22 the law
-    meets the bound to round-off, so the bound has a margin of TAIL_ROUNDOFF."""
+    and from u = 50 by at most TAIL_ULP ulp; the floor of 1e8 m2/s sets kappa_h up to u = 1e3.
+    Where 2 exp(-u) underflows, the bound is TAIL_ULP eps."""
     u = np.logspace(1, 4, 19)
     s, y = _const_solver(lambda n: np.concatenate([-u * W, np.zeros(n - u.size)]))
     k = {}
@@ -328,8 +333,10 @@ def test_the_numpy_law_outside_10_widths_stays_within_its_tail():
     np.testing.assert_allclose(u, np.logspace(1, 4, 19), rtol=1e-4)
     for got, ref in zip(k[W], k[0.0]):
         rel = np.abs(got[faces] / ref[faces] - 1.0)
-        assert np.all(rel <= 2.0 * np.exp(-u) + TAIL_ROUNDOFF)
-        assert np.array_equal(got[faces][u >= 50.0], ref[faces][u >= 50.0])
+        assert np.all(rel <= np.maximum(2.0 * np.exp(-u), TAIL_ULP * np.finfo(float).eps))
+        np.testing.assert_array_max_ulp(
+            got[faces][u >= 50.0], ref[faces][u >= 50.0], maxulp=TAIL_ULP
+        )
     assert np.all(k[W][0][faces][u <= 1e3] == pytest.approx(1.0e8, rel=1e-3))
 
 
