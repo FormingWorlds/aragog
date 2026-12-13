@@ -68,24 +68,26 @@ def _call(rtol=RTOL, end_time=20.0):
 @pytest.mark.smoke
 @needs_eos
 @pytest.mark.timeout(600)
-def test_a_refused_call_passes_on_the_repeat_and_the_run_keeps_it(monkeypatch, caplog):
-    """The call misses by more than 10 B at rtol 1e-8; its repeat at 1e-10 passes. The run keeps
-    the repeat, which equals a solve at 1e-10 from the call start, and the rtol is back at 1e-8."""
-    solver = _call()
+@pytest.mark.parametrize('rtol', [RTOL, 1.0e-9])
+def test_a_refused_call_passes_on_the_repeat_and_the_run_keeps_it(monkeypatch, caplog, rtol):
+    """The call misses by more than 10 B at rtol 1e-8 or 1e-9; its repeat at 1e-10 passes. The
+    run keeps the repeat, which equals a solve at 1e-10 from the call start, and the rtol is back
+    at its value."""
+    solver = _call(rtol=rtol)
     _closure(monkeypatch, lambda rtol: rtol > 1.0e-10)
     direct = copy.deepcopy(solver)
     direct.parameters.solver.rtol = 1.0e-10
     direct.solve()
     with caplog.at_level(logging.WARNING, logger='fwl.aragog'):
         solver.solve()
-    assert solver.parameters.solver.rtol == RTOL
+    assert solver.parameters.solver.rtol == rtol
     np.testing.assert_array_equal(solver._solution.y, direct._solution.y)
     assert solver._solution.t[-1] == pytest.approx(20.0)
     ledger = solver.cmb_ledger
     assert abs(ledger['r']) <= ledger['bound']
     assert {'r', 'bound', 'rel', 'excluded', 'repeat_of'} <= set(ledger)
     refused = ledger['repeat_of']
-    assert refused['rtol'] == RTOL and abs(refused['r']) > 10.0 * refused['bound']
+    assert refused['rtol'] == rtol and abs(refused['r']) > 10.0 * refused['bound']
     assert solver._solution.cmb_ledger_repeat is True
     assert solver._cmb_ledger_repeats == {'repeated': 1, 'failed': 0}
     assert solver._cmb_ledger_counts == {'missed': 0, 'excluded': 0}
@@ -275,9 +277,9 @@ def test_the_repeat_counters_add_up_over_calls(monkeypatch):
 @pytest.mark.smoke
 @needs_eos
 @pytest.mark.timeout(600)
-@pytest.mark.parametrize('rtol', [1.0e-9, 1.0e-10, 5.0e-11])
-def test_no_repeat_below_rtol_1e8(monkeypatch, rtol):
-    """A call at an rtol below 1e-8 raises its ledger miss at once: from there the repeat at
+@pytest.mark.parametrize('rtol', [5.0e-10, 1.0e-10, 5.0e-11])
+def test_no_repeat_below_rtol_1e9(monkeypatch, rtol):
+    """A call at an rtol below 1e-9 raises its ledger miss at once: from there the repeat at
     1e-10 cannot tell a solver error from a closure error."""
     from aragog.solver.entropy_solver import CMBLedgerMissError
 
@@ -459,7 +461,7 @@ def _stub_solver(rtol, outcomes):
 
 _REPEAT_RTOLS = st.one_of(
     st.floats(1.0e-12, 1.0e-6),
-    st.sampled_from([1.0e-8, np.nextafter(1.0e-8, 0.0), 1.0e-9, 1.0e-10, 1.0e-7]),
+    st.sampled_from([1.0e-8, 1.0e-9, np.nextafter(1.0e-9, 0.0), 5.0e-10, 1.0e-10, 1.0e-7]),
 )
 
 
@@ -474,14 +476,14 @@ _REPEAT_RTOLS = st.one_of(
 )
 def test_the_repeat_restores_the_rtol_and_counts_each_call_once(rtol, first, second):
     """Over the rtol range and every outcome pair: a repeat runs only after a miss at an rtol of
-    1e-8 or above and starts from the call start; it is kept only on a small checked miss; a
+    1e-9 or above and starts from the call start; it is kept only on a small checked miss; a
     ValueError propagates as it is and every other failure raises the ledger miss; a raise
     leaves the call-start solution, stop flag, tolerances and lid state of the refused attempt;
     the rtol is restored and the counters agree with the outcome."""
     from aragog.solver.entropy_solver import CMBLedgerMissError, EntropySolver
 
     stub, start = _stub_solver(rtol, [first, second])
-    repeat = bool(first == 'miss' and 1.0e-10 / rtol <= 0.01)
+    repeat = bool(first == 'miss' and rtol >= 1.0e-9)
     kept = repeat and second == 'pass'
     fails = first == 'miss' and not kept
     if fails:
