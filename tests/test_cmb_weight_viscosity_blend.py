@@ -191,3 +191,91 @@ def test_the_cmb_law_follows_the_viscosity_melt_weight_across_the_mush(validatio
         return fig
 
     validation_plot(figure, 'core_cmb_law_by_phase')
+
+
+@pytest.mark.smoke
+@needs_eos
+def test_a_weight_that_is_not_finite_stops_the_numpy_cmb_flux(monkeypatch):
+    """NaN switches the law off inside a JAX trace; on the NumPy path it means a broken state
+    of the bottom cell, so the flux refuses it instead of taking eq. 16."""
+    solver = _solver()
+    n, y = solver._n_stag, _state(solver, 0.4)
+    monkeypatch.setattr(
+        type(solver._bl_phase), 'visc_solid_weight', lambda self: np.array([np.nan, np.nan])
+    )
+    with pytest.raises(ValueError, match='not finite'):
+        solver._core_module_cmb_flux(y[n + 1], y[0], y[n - 1])
+
+
+def _widen(solver, monkeypatch, width, threshold):
+    """Smoothing width ``width`` of the phase blend and single-phase threshold ``threshold``
+    on the solver, its NumPy evaluators and the JAX parameters built from it."""
+    from aragog.rheology import SolidRheologyParams
+
+    object.__setattr__(solver.parameters.phase_mixed, 'matprop_smooth_width', width)
+    for ev in (solver._bl_phase, solver.state.phase_staggered, solver.state.phase_basic):
+        ev._matprop_smooth_width = width
+    monkeypatch.setattr(
+        SolidRheologyParams, 'visc_single_threshold', property(lambda s: threshold)
+    )
+
+
+@pytest.mark.smoke
+@pytest.mark.physics_invariant
+@needs_eos
+@pytest.mark.parametrize('g', [0.1, 0.25, 0.35, 0.45, 0.7])
+def test_both_paths_follow_the_smoothing_width_and_the_single_phase_threshold(g, monkeypatch):
+    """With a smoothing width of 0.3 the single-phase step reaches into the mush, so the
+    weight between the thresholds 0.3 and 0.5 tells them apart; NumPy and JAX take both."""
+    from aragog.jax.solver import _dSdt_core_module_parts
+    from tests.test_jax_dsdt_core_module import _build_jax_pieces
+
+    solver = _solver()
+    pm = solver.parameters.phase_mixed
+    _widen(solver, monkeypatch, 0.3, 0.3)
+    s = _expected_weight(g, pm, 0.3)
+    if 0.3 < g <= 0.5:  # between the thresholds the weights differ by 1 - smth
+        assert s - _expected_weight(g, pm, 0.5) > 1e-2
+    y = _state(solver, g)
+    f = _laws(solver, y)
+    assert f[RA_CRIT_PHASE] == pytest.approx(
+        f[RA_CRIT_UPPER_LAYER] ** s * f[None] ** (1.0 - s), rel=1e-12
+    )
+    solver._core_module_ra_crit_cmb = None
+    args = _build_jax_pieces(solver)[:8] + (float('nan'), float('nan'), 1.0)
+    f_jax = float(_dSdt_core_module_parts(0.0, jnp.asarray(y), args).heat_flux[0])
+    assert f_jax == pytest.approx(f[RA_CRIT_PHASE], rel=1e-10)
+
+
+@pytest.mark.smoke
+@pytest.mark.physics_invariant
+@needs_eos
+@pytest.mark.parametrize('g', G_POINTS)
+def test_the_cmb_weight_is_the_weight_the_bottom_cell_viscosity_takes(g):
+    """The weight that the CMB flux implies, ln(F/F_16)/ln(F_450/F_16), equals the weight that
+    the viscosity of the same cell implies between its solid and liquid values."""
+    solver = _solver()
+    f = _laws(solver, _state(solver, g))  # the 'phase' flux runs last, so _bl_phase holds it
+    log_eta = np.log10(float(solver._bl_phase.viscosity()[0]))
+    log_s = np.log10(float(solver.parameters.phase_solid.viscosity))
+    log_l = np.log10(float(solver.parameters.phase_liquid.viscosity))
+    s_eta = (log_eta - log_s) / (log_l - log_s)
+    s_flux = np.log(f[RA_CRIT_PHASE] / f[None]) / np.log(f[RA_CRIT_UPPER_LAYER] / f[None])
+    assert s_flux == pytest.approx(s_eta, abs=1e-9)
+
+
+@pytest.mark.unit
+def test_the_quoted_weights_of_the_defaults():
+    """The weights the docs quote for the defaults (transition 0.4 and 0.2, smoothing width
+    0.01, threshold 0.5), and the step 1 - m(phi_v) of the weight at the threshold phi_v."""
+    from aragog.utilities import blend_weight, tanh_weight
+
+    def s(g, t=0.5):
+        m, phi = float(blend_weight(np.array([g]), 0.01)[0]), min(max(g, 0.0), 1.0)
+        return m * float(tanh_weight(np.array([phi]), 0.4, 0.2)[0]) + (1 - m) * (phi > t)
+
+    assert [round(s(g), 4) for g in (0.0, 0.2, 0.6, 1.0)] == [0.009, 0.1192, 0.8808, 0.9988]
+    assert s(-0.05) < 1e-6 and 1.0 - s(1.05) < 1e-6
+    step = {d: 1.0 - float(blend_weight(np.array([d]), 0.01)[0]) for d in (0.02, 0.1, 0.5)}
+    assert round(step[0.02], 3) == 0.018 and 1e-9 < step[0.1] < 3e-9 and step[0.5] == 0.0
+    assert s(0.0101, t=0.01) > s(0.02, t=0.01) > s(0.0099, t=0.01)  # not monotonic in g

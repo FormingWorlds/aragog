@@ -395,7 +395,10 @@ def test_the_band_follows_the_configured_transition(phi):
 
 @pytest.mark.smoke
 @needs_eos
-def test_the_solver_refuses_the_law_by_phase_with_a_band_outside_zero_to_one():
+@pytest.mark.parametrize(('loc', 'wid', 'phi'), [(0.95, 0.2, 0.9), (0.1, 0.2, 0.05)])
+def test_the_solver_takes_the_law_by_phase_at_every_band_of_the_viscosity(loc, wid, phi):
+    """The weight is the viscosity weight, so a transition whose band ``loc -+ wid`` leaves
+    [0, 1] sets up and weights the laws as the viscosity does."""
     from tests.test_entropy_solver_core_module_smoke import CORE_MODULE_PARAMS, _build
 
     solver = _build(
@@ -404,12 +407,18 @@ def test_the_solver_refuses_the_law_by_phase_with_a_band_outside_zero_to_one():
         {**CORE_MODULE_PARAMS, 'ra_crit_cmb': 'phase'},
         s_init='driven',
     )
+    _set_band(solver, _phase_args(solver), loc, wid)
+    solver._cache_bc_constants()
     assert solver._core_module_ra_crit_cmb == 'phase'
-    pm = solver.parameters.phase_mixed
-    object.__setattr__(pm, 'rheological_transition_melt_fraction', 0.95)
-    object.__setattr__(pm, 'rheological_transition_width', 0.2)
-    with pytest.raises(ValueError, match='band'):
-        solver._cache_bc_constants()
+    n, y = solver._n_stag, _bottom_state(solver, phi)
+    f = {}
+    for law in (RA_CRIT_UPPER_LAYER, None, 'phase'):
+        solver._core_module_ra_crit_cmb = law
+        f[law] = solver._core_module_cmb_flux(y[n + 1], y[0], y[n - 1])
+    s = _expected_weight(phi, solver.parameters.phase_mixed, _threshold(solver))
+    assert f['phase'] == pytest.approx(
+        f[RA_CRIT_UPPER_LAYER] ** s * f[None] ** (1.0 - s), rel=1e-12
+    )
 
 
 @pytest.mark.smoke
