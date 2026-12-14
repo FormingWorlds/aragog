@@ -19,11 +19,13 @@ U_STABLE = np.array([0.05, 0.1, 0.3, 0.6, 1.0, 1.0e3])
 def test_a_constructed_face_set_gives_the_count_by_hand():
     """Faces 1..N-1 count when dS/dr > 0 and |J_conv| > |J_cond|: faces 1 and 4 here. The CMB and
     surface faces, the unstable face 3 and face 5 at dS/dr = 0 do not count, whatever their flux;
-    the largest |J_conv| over the stable interior faces is 10 W/m2."""
+    the largest |J_conv| over the stable interior faces is 10 W/m2 and the largest |J_mix| 30 W/m2
+    (the 7e9 W/m2 of the unstable face 3 and of the surface face do not enter)."""
     g = np.array([5.0, 1e-12, 2e-12, -1.0, 3.0, 0.0, 1.0, 7.0])
     jconv = np.array([-9e9, -10.0, -1.0, 5e9, -4.0, -5.0, 0.0, -8e9])
     jcond = np.array([1.0, 2.0, 2.0, 1.0, -3.0, 1.0, 1.0, 1.0])
-    assert stable_face_mixing(g, jconv, jcond) == (2, 10.0)
+    jmix = np.array([-7e9, -2.0, -30.0, -7e9, 0.0, -9.0, -1.0, -7e9])
+    assert stable_face_mixing(g, jconv, jcond, jmix) == (2, 10.0, 30.0)
 
 
 def test_the_largest_flux_is_taken_over_every_stable_interior_face():
@@ -32,13 +34,17 @@ def test_the_largest_flux_is_taken_over_every_stable_interior_face():
     g = np.array([1.0, 2.0, 3.0, 1.0])
     jconv = np.array([0.0, -10.0, -50.0, 0.0])
     jcond = np.array([1.0, 1.0, 100.0, 1.0])
-    assert stable_face_mixing(g, jconv, jcond) == (1, 50.0)
+    assert stable_face_mixing(g, jconv, jcond, np.zeros(4)) == (1, 50.0, 0.0)
 
 
 def test_no_stable_interior_face_gives_zero():
-    """An unstable interior with stable boundary faces gives (0, 0.0)."""
+    """An unstable interior with stable boundary faces gives (0, 0.0, 0.0)."""
     g = np.array([1.0, -1.0, -2.0, 1.0])
-    assert stable_face_mixing(g, np.full(4, -1e9), np.ones(4)) == (0, 0.0)
+    assert stable_face_mixing(g, np.full(4, -1e9), np.ones(4), np.full(4, -1e9)) == (
+        0,
+        0.0,
+        0.0,
+    )
 
 
 def _faces_at(w, eddy_thermal=None):
@@ -53,7 +59,9 @@ def _faces_at(w, eddy_thermal=None):
     st = s.state
     g = np.ravel(st._dSdr)
     np.testing.assert_allclose(g[1 : 1 + U_STABLE.size] / W, U_STABLE, rtol=1e-3)
-    return stable_face_mixing(g, np.ravel(st._jconv), np.ravel(st._jcond)), st
+    return stable_face_mixing(
+        g, *(np.ravel(a) for a in (st._jconv, st._jcond, st.jmix_heat))
+    ), st
 
 
 def test_the_hard_switch_gives_zero_on_stable_interior_faces():
@@ -61,7 +69,7 @@ def test_the_hard_switch_gives_zero_on_stable_interior_faces():
     and the floor acts only where dS/dr < D, so a stable interior face has no eddy diffusivity and
     no convective flux: the count and the largest flux are exactly 0, mixed faces near u = 0+
     included."""
-    (n, fmax), st = _faces_at(0.0)
+    (n, fmax, _), st = _faces_at(0.0)
     assert st._convective_threshold == 0.0
     assert (n, fmax) == (0, 0.0)
 
@@ -71,7 +79,7 @@ def test_a_negative_eddy_diffusivity_thermal_mixes_every_stable_face(w):
     """A negative eddy_diffusivity_thermal sets kappa_h to its magnitude, 1 m2/s here, also on the
     steep face at u = 1e3 that no switch mixes; 1 m2/s is far above the conductive diffusivity, so
     all 6 stable faces count at both widths, and at 1e-30 m2/s none does at w = 0."""
-    (n, _), st = _faces_at(w, eddy_thermal=-1.0)
+    (n, _, _), st = _faces_at(w, eddy_thermal=-1.0)
     assert n == U_STABLE.size
     assert np.ravel(st._eddy_diffusivity)[U_STABLE.size] == 1.0
     if w == 0.0:
@@ -89,7 +97,9 @@ def test_a_positive_threshold_mixes_the_stable_faces_below_it_at_the_hard_switch
     s._dSdt_single(0.0, y)
     st = s.state
     assert (
-        stable_face_mixing(np.ravel(st._dSdr), np.ravel(st._jconv), np.ravel(st._jcond))[0]
+        stable_face_mixing(
+            *(np.ravel(a) for a in (st._dSdr, st._jconv, st._jcond, st.jmix_heat))
+        )[0]
         == n_below
     )
 
@@ -97,7 +107,7 @@ def test_a_positive_threshold_mixes_the_stable_faces_below_it_at_the_hard_switch
 def test_the_smooth_switch_counts_the_mixed_faces_and_not_the_steep_face():
     """At the default width the logistic floor share 1 / (1 + e^u) of 1e8 m2/s mixes the 5 faces
     at u <= 1 above their conduction; at u = 1e3 the share is 0 and the face does not count."""
-    (n, fmax), st = _faces_at(W)
+    (n, fmax, _), st = _faces_at(W)
     jconv = np.ravel(st._jconv)[1 : 1 + U_STABLE.size]
     assert n == 5
     assert jconv[-1] == 0.0
@@ -112,7 +122,7 @@ def test_the_solver_output_carries_the_count_of_its_end_state(monkeypatch):
 
     def spy(*arrays):
         seen.append([np.array(a) for a in arrays])
-        return 7, 3.5
+        return 7, 3.5, 2.5
 
     monkeypatch.setattr(es, 'stable_face_mixing', spy)
     s, y = _const_solver(
@@ -122,8 +132,23 @@ def test_the_solver_output_carries_the_count_of_its_end_state(monkeypatch):
     s.solve()
     out = s.get_state()
     assert (out.stable_mixing_faces, out.stable_mixing_flux_max) == (7, 3.5)
-    for got, ref in zip(seen[-1], (out.dSdr_b, out.jconv_b, out.jcond_b)):
+    assert out.stable_mixing_jmix_max == 2.5
+    for got, ref in zip(seen[-1], (out.dSdr_b, out.jconv_b, out.jcond_b, out.jmix_b)):
         np.testing.assert_array_equal(got, ref)
+
+
+def test_the_stable_face_line_is_logged_once_per_solve(caplog):
+    """Two get_state() calls after one solve log one stable-face line; the next solve logs again."""
+    s, y = _const_solver(lambda n: np.full(n, -1.0e-3))
+    s.set_initial_entropy(y)
+    with caplog.at_level(logging.INFO, logger='fwl.aragog.solver.entropy_solver'):
+        s.solve()
+        s.get_state()
+        s.get_state()
+        assert caplog.text.count('interior stable faces mix above conduction') == 1
+        s.solve()
+        s.get_state()
+    assert caplog.text.count('interior stable faces mix above conduction') == 2
 
 
 @pytest.mark.parametrize('down', [-3.0, 0.0], ids=['into-core', 'none'])
