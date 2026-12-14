@@ -140,8 +140,9 @@ def _holds(key, value, want):
 
 @pytest.mark.unit
 def test_the_bands_hold_the_recorded_runs_and_bound_both_sides():
-    """Every process run of item 13 in stable_layer_spread.json holds; the bands of the 4 keys
-    of these runs are twice their spread over the runs and the values file (rounded up); _holds
+    """Every process run and numpy/scipy build run of item 13 in stable_layer_spread.json holds;
+    the bands of the 4 keys of the process runs and of the late layer depth of the build runs are
+    twice their spread over those runs and the values file (rounded up); _holds
     applies every band on both sides (for the 2 unconverged differences the lower side through
     the half floor); those 2 fail below half their value, while the mixing-constant depth change,
     which the page states as not resolved, is held by its band alone; and the page gives the
@@ -154,10 +155,13 @@ def test_the_bands_hold_the_recorded_runs_and_bound_both_sides():
         'onset_max_abs_diff_myr_rtol1e-8',
         'mixing_depth_max_rel',
     )
-    for key in (tcen, onset, mix, 'erosion_depth_km_end_aragog'):
-        vals = [run[key] for run in runs.values()] + [file13[key]]
+    builds = spread['builds']['runs']
+    for key, group in [(k, runs) for k in (tcen, onset, mix, 'erosion_depth_km_end_aragog')] + [
+        ('depth_late_max_rel', builds)
+    ]:
+        vals = [run[key] for run in group.values()] + [file13[key]]
         assert 2.0 <= BANDS[key] / (max(vals) - min(vals)) < 2.1, key
-        for name, run in runs.items():
+        for name, run in group.items():
             assert _holds(key, run[key], file13[key]), (name, key, run[key])
     for key, band in BANDS.items():
         want = next((item[key] for item in VALUES.values() if key in item), None)
