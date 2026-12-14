@@ -18,6 +18,7 @@ from scipy.special import expit
 
 from aragog.config.energy import MLT_SWITCH_WIDTH_DEFAULT
 from aragog.jax.phase import PhaseParams, compute_mlt
+from tests.conftest import assert_legend_clear, needs_eos, opaque_legend
 from tests.test_jax_kappah_floor_mask import _mesh, _phase
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(60)]
@@ -95,3 +96,75 @@ def test_numpy_constant_mode_kappa_c_takes_the_logistic_weight():
     """A negative eddy_diffusivity_chemical gives kappa_c = |value| x 1 / (1 + e^u) on the NumPy state."""
     u, _, kc = _numpy_state(U, -5.0)
     np.testing.assert_allclose(kc, 5.0 * expit(-u), rtol=1e-12, atol=0.0)
+
+
+@needs_eos
+@pytest.mark.reference_pinned
+@pytest.mark.physics_invariant
+@pytest.mark.timeout(600)
+def test_the_mixing_flux_of_a_mush_takes_the_logistic_weight(validation_plot):
+    """On a mush profile (real EOS tables) with face gradients u w, u from -10 to 40, the mixing
+    flux equals 1 / (1 + e^u) x kh_raw x the flux at a fixed kappa_c of 1 m2/s (w = 0) to 1e-12 on
+    every face, and is 0 where that flux is 0; the median ratio to kh_raw x that flux is 0.881 at
+    u = -2 and 0.5 at u = 0."""
+    from tests.test_jax_dsdt_core_module import _build_numpy_solver, entropy_eos_copy
+
+    s = _build_numpy_solver(entropy_eos_copy(identity_alpha=True))
+    st, n = s.state, s._n_stag
+    st._mixing, st._kappah_floor, st._eddy_diff_thermal = True, 0.0, 1.0
+    y = np.asarray(s._S0, dtype=float).copy()
+    s.dSdt(0.0, y)
+    s_mid = float(np.mean(np.ravel(st._S_sol_stag) + 0.5 * np.ravel(st._dS_phase_stag)))
+    dr = np.diff(np.asarray(s.evaluator.mesh.staggered.radii).ravel())
+
+    def run(yy, w, edc):
+        st._mlt_switch_width, st._eddy_diff_chem = w, edc
+        s.dSdt(0.0, yy)
+        return [np.ravel(a)[1:-1].copy() for a in (st.jmix_heat, st._eddy_diffusivity, st.dSdr)]
+
+    u_all = np.arange(-10.0, 40.01, 0.5)
+    med = {k: [] for k in ('hard', 'A', 'B')}
+    n_faces = 0
+    for u in u_all:
+        yy = y.copy()
+        yy[:n] = s_mid + np.concatenate([[0.0], np.cumsum(u * W * dr)])
+        j_b, kh_raw, g = run(yy, W, 1.0)
+        j_unit = run(yy, 0.0, -1.0)[0]
+        j_hard = run(yy, 0.0, 1.0)[0]
+        j_a = kh_raw * j_unit  # kappa_c without the weight
+        ref = expit(-g / W) * j_a
+        on = ref != 0.0
+        np.testing.assert_allclose(j_b[on], ref[on], rtol=1e-12, atol=0.0)
+        assert np.all(j_b[~on] == 0.0)
+        n_faces += int(on.sum())
+        for k, j in (('hard', j_hard), ('A', j_a), ('B', j_b)):
+            med[k].append(float(np.median(j)))
+        if u in (-2.0, 0.0):
+            ratio = np.median(j_b[on] / j_a[on])
+            assert ratio == pytest.approx(0.881 if u < 0 else 0.5, abs=2e-3)
+    assert n_faces > 500
+
+    def figure():
+        import matplotlib.pyplot as plt
+
+        fig, ax = plt.subplots(figsize=(7.2, 3.4))
+        labels = {
+            'hard': 'hard switch',
+            'A': 'no weight',
+            'B': 'logistic weight',
+        }
+        for k, ls in (('hard', ':'), ('A', '--'), ('B', '-')):
+            j = np.abs(med[k])[::2]  # every 2nd point keeps the SVG small
+            ax.semilogy(u_all[::2], np.where(j > 0, j, np.nan), ls, lw=1.8, label=labels[k])
+        ax.set_xlabel('u = (dS/dr) / w')
+        ax.set_ylabel('|J_mix| (W/m2)')
+        ax.set_xlim(-10, 40)
+        ax.set_ylim(1e-6, 1e11)
+        ax.yaxis.set_major_locator(plt.LogLocator(numticks=7))
+        ax.yaxis.set_minor_locator(plt.NullLocator())
+        opaque_legend(ax, loc='upper left', bbox_to_anchor=(1.02, 1.0))
+        fig.tight_layout()
+        assert_legend_clear(fig)
+        return fig
+
+    validation_plot(figure, 'mixing_flux_switch_weight')
