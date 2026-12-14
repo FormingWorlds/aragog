@@ -51,8 +51,8 @@ BANDS = {
     **{f'tcen_max_abs_diff_K_{t}': 0.6 if t == '-2TW' else 0.2 for t in FLOWS},
     # item 13: the end inner-core radius moves by up to 8.3e-5 of itself
     **dict.fromkeys([f'ricb_end_rel_diff_{t}' for t in FLOWS], 2e-4),
-    # item 13: the late layer depth moves by 2.2e-3 between numpy/scipy builds ('builds' of
-    # stable_layer_spread.json: macOS PyPI Accelerate 0.01763, Ubuntu x86_64 nightly 0.01546)
+    # item 13: the late layer depth spans 2.2e-3 over the library builds of stable_layer_spread.json
+    # and the values file (macOS PyPI wheels on Accelerate 0.01763, values file 0.01546)
     'depth_late_max_rel': 4.4e-3,
     # item 13, the mixing-constant depth change, the eroding end depth and the unconverged run:
     # twice their spread over the process runs of stable_layer_spread.json and this file's value
