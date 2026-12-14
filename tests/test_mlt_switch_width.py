@@ -501,3 +501,43 @@ def test_a_threshold_set_after_the_config_stops_the_solver_build():
     assert params.energy.mlt_switch_width > 0.0
     with pytest.raises(ValueError, match='needs convective_threshold 0'):
         EntropySolver(params, entropy_eos=entropy_eos_copy(EOS_DIR)).initialize()
+
+
+@pytest.mark.parametrize('regime', [INVISCID, VISCOUS], ids=['inviscid', 'viscous'])
+def test_the_cmb_node_takes_the_floor_of_node_0_in_jax(regime):
+    """With distinct gradient and melt fraction at nodes 0 and 1, compute_mlt sets kappa_h[0] to
+    max(kappa_mlt[1], floor expit(-g0 / w) ramp(phi0)), the floor of node 0, to 1e-12."""
+    import equinox as eqx
+
+    ml, nu = regime
+    x = np.array([-1.28, 20.0, 3.0, -4.0]) * W  # x = -dS/dr
+    phi = np.array([0.2, 1.0, 0.6, 0.5])
+    n, floor = x.size, 10.0
+    ph = eqx.tree_at(lambda q: q.kinematic_viscosity, _phase(n, phi), jnp.full(n, nu))
+    p = PhaseParams(kappah_floor=floor, phi_rheo=0.4, phi_width=0.15, mlt_switch_width=W)
+    kh, _ = compute_mlt(jnp.asarray(-x), ph, _mesh(n, ml=ml), p)
+    ramp = np.asarray(tanh_weight(jnp.asarray(phi), 0.4, 0.15))
+    floor_0 = floor * expit(x[0] / W) * ramp[0]
+    assert floor_0 != pytest.approx(floor * expit(x[1] / W) * ramp[1], rel=1e-3)
+    kc_1 = _kc(W * np.logaddexp(0.0, x[1] / W), ml, nu)
+    assert float(kh[0]) == pytest.approx(max(kc_1, floor_0), rel=1e-12)
+
+
+def test_the_cmb_node_takes_the_floor_of_node_0_in_numpy():
+    """The NumPy state: at dS/dr = 1.28 w on face 0 and -20 w on face 1, kappa_h[0] is
+    max(kappa_mlt[1], floor expit(-g0 / w) ramp(phi0)) to 1e-12."""
+    s, y = _const_solver(lambda n: np.concatenate([[1.28 * W, -20.0 * W], np.zeros(n - 2)]))
+    s._dSdt_single(0.0, y)
+    st_ = s.state
+    g0 = float(np.ravel(st_._dSdr)[0])
+    assert g0 == pytest.approx(1.28 * W, rel=0.05)
+    phi0 = float(np.ravel(st_.phase_basic.melt_fraction())[0])
+    ramp = float(
+        tanh_weight(np.asarray(phi0), st_.phase_basic._phi_rheo, st_.phase_basic._phi_width)
+    )
+    floor_0 = 1.0e8 * expit(-g0 / W) * ramp
+    kh_mlt_1 = st_._cmb_kh_inputs[0]
+    assert float(np.ravel(st_._eddy_diffusivity)[0]) == pytest.approx(
+        max(kh_mlt_1, floor_0), rel=1e-12
+    )
+    assert floor_0 > 1e3 * kh_mlt_1
