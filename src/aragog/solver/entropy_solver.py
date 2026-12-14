@@ -2566,8 +2566,8 @@ class EntropySolver:
             loc, wid = pm.rheological_transition_melt_fraction, pm.rheological_transition_width
             if ra_crit == RA_CRIT_PHASE and not (math.isfinite(loc) and 0.0 < wid < math.inf):
                 raise ValueError(
-                    f"ra_crit_cmb = 'phase' needs a finite rheological transition centre and a "
-                    f'finite width above 0, got {loc}, {wid}'
+                    "ra_crit_cmb = 'phase' needs a finite rheological_transition_melt_fraction "
+                    f'and a finite rheological_transition_width above 0, got {loc} and {wid}'
                 )
             # A reset with the same inputs keeps the budget and its compiled functions.
             p_cmb = float(self._P_basic_flat[0])

@@ -382,6 +382,7 @@ def test_the_band_follows_the_configured_transition(loc, wid, phi):
     s_default = _expected_weight(phi, solver.parameters.phase_mixed, t)
     args = _set_band(solver, _phase_args(solver), loc, wid)
     solver._cache_bc_constants()
+    assert solver._core_module_ra_crit_cmb == 'phase'
     f = {}
     for law in (RA_CRIT_UPPER_LAYER, None, 'phase'):
         solver._core_module_ra_crit_cmb = law
@@ -402,12 +403,12 @@ def test_the_band_follows_the_configured_transition(loc, wid, phi):
     [(0.4, 0.0), (0.4, -0.2), (0.4, float('nan')), (0.4, float('inf')), (float('nan'), 0.2)],
 )
 def test_the_law_by_phase_refuses_a_transition_without_a_finite_positive_width(loc, wid):
-    """The weight needs a finite centre and a finite width above 0; with the solid rheology
-    off the law by phase still refuses other values at setup."""
+    """With the solid rheology off, setup under the law by phase refuses a transition centre
+    that is not finite and a width that is not finite or not above 0."""
     solver = _config_solver()
     assert not solver._rheology_enabled
     _set_band(solver, _phase_args(solver), loc, wid)
-    with pytest.raises(ValueError, match='rheological transition'):
+    with pytest.raises(ValueError, match="ra_crit_cmb = 'phase' needs"):
         solver._cache_bc_constants()
 
 

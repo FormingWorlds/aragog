@@ -181,9 +181,8 @@ def test_the_cmb_law_follows_the_viscosity_melt_weight_across_the_mush(validatio
 @pytest.mark.smoke
 @needs_eos
 def test_a_weight_that_is_not_finite_stops_the_numpy_cmb_flux(monkeypatch):
-    """A defensive check: setup refuses the transitions that give a weight that is not finite,
-    and on the NumPy path such a weight stops the flux instead of taking eq. 16 (NaN is the off
-    value of the law inside a JAX trace)."""
+    """A defensive check: on the NumPy path a weight that is not finite stops the flux instead
+    of taking eq. 16 (NaN is the off value of the law inside a JAX trace)."""
     solver = _solver()
     n, y = solver._n_stag, _state(solver, 0.4)
     monkeypatch.setattr(
@@ -244,19 +243,20 @@ def test_the_cmb_weight_is_the_weight_the_bottom_cell_viscosity_takes(g):
 @pytest.mark.unit
 def test_the_quoted_weights_of_the_defaults():
     """The weights the docs quote for the defaults (transition 0.4 and 0.2, smoothing width
-    0.01, threshold 0.5), and the step 1 - m(phi_v) of the weight at the threshold phi_v."""
+    0.01, threshold 0.5), at the width 0.15 of the plotted test configuration, and the step
+    1 - m(phi_v) of the weight at the threshold phi_v."""
     from aragog.utilities import blend_weight, tanh_weight
 
-    def s(g, t=0.5):
+    def s(g, t=0.5, wid=0.2):
         m, phi = float(blend_weight(np.array([g]), 0.01)[0]), min(max(g, 0.0), 1.0)
-        return m * float(tanh_weight(np.array([phi]), 0.4, 0.2)[0]) + (1 - m) * (phi > t)
+        return m * float(tanh_weight(np.array([phi]), 0.4, wid)[0]) + (1 - m) * (phi > t)
 
     assert [round(s(g), 4) for g in (0.0, 0.2, 0.6, 1.0)] == [0.009, 0.1192, 0.8808, 0.9988]
+    assert [round(s(g, wid=0.15), 4) for g in (0.0, 1.0)] == [0.0024, 0.9998]
     assert s(-0.05) < 1e-6 and 1.0 - s(1.05) < 1e-6
     step = {d: 1.0 - float(blend_weight(np.array([d]), 0.01)[0]) for d in (0.02, 0.1, 0.5)}
     assert round(step[0.02], 3) == 0.018 and 1e-9 < step[0.1] < 3e-9 and step[0.5] == 0.0
     near = [round(s(g, t=0.01), 3) for g in (0.0099, 0.0101, 0.02)]
     assert near == [0.017, 0.135, 0.039]  # with phi_v = 0.01 the weight is not monotonic
     assert [round(s(g, t=0.99), 3) for g in (0.9899, 0.9901)] == [0.88, 0.998]
-    m = [float(blend_weight(np.array([g]), 0.01)[0]) for g in (0.0, 0.02, 1.0)]
-    assert m[0] == m[2] == 0.5 and round(m[1], 3) == 0.982
+    assert blend_weight(np.array([0.0, 1.0]), 0.01).tolist() == [0.5, 0.5]

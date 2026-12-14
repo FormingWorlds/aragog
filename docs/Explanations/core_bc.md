@@ -126,17 +126,17 @@ $$
 s = m(g)\, \tfrac{1}{2}\left[1 + \tanh\!\left(\frac{\phi_0 - \phi_\text{rheo}}{w}\right)\right] + \left[1 - m(g)\right] H(\phi_0 - \phi_v).
 $$
 
-- $\phi_\text{rheo}$ and $w$ are the centre and the width of the rheological transition (in PROTEUS `rfront_loc` and `rfront_wid`, 0.4 and 0.2 by default). Inside the mush the tanh term is 0.12 at $\phi_\text{rheo} - w$ and 0.88 at $\phi_\text{rheo} + w$.
-- $m(g)$ is the weight of the two-phase value in the [two-stage blend](phase_transitions.md#two-stage-spider-parity-blend). It is 0.5 at the solidus and the liquidus, close to 1 more than a few `matprop_smooth_width` inside the mush (the partly molten zone between them; 0.982 at $g = 0.02$ with the default 0.01), and goes to 0 outside the mush over a few `matprop_smooth_width`.
+- $\phi_\text{rheo}$ and $w$ are the centre and the width of the rheological transition (in PROTEUS `rfront_loc` and `rfront_wid`, 0.4 and 0.2 by default). Inside the mush (the partly molten zone between the solidus and the liquidus) the tanh term is 0.12 at $\phi_\text{rheo} - w$ and 0.88 at $\phi_\text{rheo} + w$.
+- $m(g)$ is the weight of the two-phase value in the [two-stage blend](phase_transitions.md#two-stage-spider-parity-blend). It is 0.5 at the solidus and the liquidus, 0.982 at 2 `matprop_smooth_width` inside the mush ($g = 0.02$ with the default 0.01) and closer to 1 further in, and goes to 0 outside the mush over a few `matprop_smooth_width`.
 - $H$ is the Heaviside step where the single-phase viscosity switches to the melt, at the melt fraction $\phi_v$ (0.5, or `phi_visc_single` with the solid rheology on).
 
-So $s$ goes to 0 below the solidus and to 1 above the liquidus. The law takes every transition that the viscosity takes.
+So $s$ goes to 0 below the solidus and to 1 above the liquidus. Under this law, setup refuses a transition centre that is not finite and a width that is not finite or not above 0; the band $\phi_\text{rheo} \pm w$ itself can leave [0, 1].
 
 Limits:
 
 - At the solidus ($g = 0$) the liquid law keeps the weight 0.009 with the defaults, and at the liquidus ($g = 1$) the solid law keeps 0.001. At 0.05 beyond them the other law has a weight below $10^{-6}$.
 - $s$ has the step $1 - m(\phi_v)$ of the viscosity blend at $\phi_v$. At the default `matprop_smooth_width` of 0.01 the step is 0 in double precision at $\phi_v = 0.5$, $2 \times 10^{-9}$ at $\phi_v = 0.1$ and 0.018 at $\phi_v = 0.02$.
-- With $\phi_v$ close to the solidus, $s$ rises at $\phi_v$ and falls back to the tanh term above it. With $\phi_v = 0.01$ it is 0.017 just below $\phi_v$, 0.135 just above and 0.039 at $\phi_0 = 0.02$. With $\phi_v$ close to the liquidus, $s$ falls below the tanh term just under $\phi_v$ and jumps back at $\phi_v$: with $\phi_v = 0.99$ it is 0.88 just below and 0.998 just above. The viscosity has the same steps.
+- With $\phi_v$ close to the solidus, $s$ rises at $\phi_v$ and falls back to the tanh term above it. With $\phi_v = 0.01$ it is 0.017 at $\phi_0 = 0.0099$, 0.135 at 0.0101 and 0.039 at 0.02. With $\phi_v$ close to the liquidus, $s$ falls below the tanh term just under $\phi_v$ and jumps back at $\phi_v$: with $\phi_v = 0.99$ it is 0.88 at $\phi_0 = 0.9899$ and 0.998 at 0.9901. The viscosity has the same steps.
 - Conduction (a core colder than the mantle, or no buoyancy) does not depend on $\mathrm{Ra}_\text{crit}$.
 
 **Where this is checked.** [Critical Rayleigh number by phase](../Validation/core.md#15-critical-rayleigh-number-by-phase) on the core Validation page. A worked run of the law is in the [tutorial](../Tutorials/cmb_law_by_phase.md).
@@ -461,7 +461,7 @@ When `core_bc = "core_module"`, which needs `inner_boundary_condition = 1`, the 
 - `core_cp_override`: Heat capacity of the secular term on the PALEOS path (J kg$^{-1}$ K$^{-1}$), or `"table"` for the value of the table at the CMB. Default $840.0$, because the PALEOS liquid sets $C_V = 3nR$ with no electronic heat capacity.
 - `core_t_cmb_step`: Spacing of the CMB temperatures at which the PALEOS isentropes are tabulated (K). Default $10.0$.
 - `q_radio`: Core radiogenic power (W). Default $0.0$.
-- `ra_crit_cmb`: Critical Rayleigh number of the mantle-side CMB boundary layer (dimensionless). Not set by default, which selects Thiriet et al. (2019) eq. 16 ([Critical Rayleigh number of the layer](#critical-rayleigh-number-of-the-layer)); `"phase"` blends 450 and eq. 16 by the melt weight of the viscosity blend of the bottom cell ([Critical Rayleigh number by phase](#critical-rayleigh-number-by-phase)); a number must be positive and finite.
+- `ra_crit_cmb`: Critical Rayleigh number of the mantle-side CMB boundary layer (dimensionless). Not set by default, which selects Thiriet et al. (2019) eq. 16 ([Critical Rayleigh number of the layer](#critical-rayleigh-number-of-the-layer)); PROTEUS sets `"phase"` by default. `"phase"` blends 450 and eq. 16 by the melt weight of the viscosity blend of the bottom cell ([Critical Rayleigh number by phase](#critical-rayleigh-number-by-phase)) and needs a finite transition centre and a finite width above 0; a number must be positive and finite.
 
 The dynamo field-strength options `f_ohm` and `flux_geometry` belong to PROTEUS, which builds the entropy budget itself; they are not accepted here.
 
