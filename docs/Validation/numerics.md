@@ -9,6 +9,7 @@ The test then checks that the code matches that answer inside a stated numerical
 Known answers come from analytical limits, physical conservation laws, published benchmark studies, or independent second code paths.
 If these numerical methods are wrong, the mantle calculates incorrect temperatures, melt fractions, and boundary heat fluxes.
 Those errors then propagate directly into atmospheric outgassing, planet contraction, and orbital evolution in PROTEUS.
+The page has 3 groups of checks: the solver and conservation tests, the phase-boundary rate controller, and the smooth switch of the mixing-length law at zero entropy gradient.
 Each case below states why the check exists, what it tests, how we know the right answer, and why it matters.
 The box "Test details" at the end of each case gives the reference, the tolerance, the test id, and the test command.
 
@@ -582,7 +583,7 @@ This case has no plot: the 2 right-hand sides agree to round-off, so their curve
     - Command: `pytest tests/test_mlt_switch_width_slow.py -k rhs_agree_inside_the_band`
 
 ??? note "A residual drive on the NumPy path with the hard switch"
-    With $w = 0$, for $0 \le \partial S/\partial r$ below about $10^{-22}$ the NumPy path keeps a residual drive ($5 \times 10^{-31}$ at 0, falling to 0 near $10^{-22}$) from the smoothing of $|\partial S/\partial r|$. It gives $\kappa_c$ (and $\kappa_h$ when the floor is off) of order $10^{-18}$ m$^2$ s$^{-1}$ or less in a mush and $10^{-8}$ to $10^{-7}$ in a liquid in test states; the value depends on the EOS tables and the mixing length, and the JAX path gives 0.
+    With $w = 0$, for $0 \le \partial S/\partial r$ below about $10^{-22}$ J kg$^{-1}$ K$^{-1}$ m$^{-1}$ the NumPy path keeps a residual drive ($5 \times 10^{-31}$ J kg$^{-1}$ K$^{-1}$ m$^{-1}$ at 0, falling to 0 near $10^{-22}$) from the smoothing of $|\partial S/\partial r|$. It gives $\kappa_c$ (and $\kappa_h$ when the floor is off) of order $10^{-18}$ m$^2$ s$^{-1}$ or less in a mush and $10^{-8}$ to $10^{-7}$ m$^2$ s$^{-1}$ in a liquid in test states; the value depends on the EOS tables and the mixing length, and the JAX path gives 0.
 
 ### The switch in a coupled run
 
