@@ -141,7 +141,7 @@ def _holds(key, value, want):
 
 @pytest.mark.unit
 def test_the_bands_hold_the_recorded_runs_and_bound_both_sides():
-    """Every process run and numpy/scipy build run of item 13 in stable_layer_spread.json holds;
+    """Every process run and library build run of item 13 in stable_layer_spread.json holds;
     the bands of the 4 keys of the process runs and of the late layer depth of the build runs are
     twice their spread over those runs and the values file (rounded up); _holds
     applies every band on both sides (for the 2 unconverged differences the lower side through
@@ -180,6 +180,7 @@ def test_the_bands_hold_the_recorded_runs_and_bound_both_sides():
     assert f'reach {top[tcen]:.0f} K and {top[onset]:.0f} Myr' in page
     assert f'reaches {100 * top[mix]:.1f} %' in page
     late = [100 * run['depth_late_max_rel'] for run in builds.values()]
+    assert f'{len(builds)} runs of one aragog version with different libraries' in page
     assert f'give {min(late):.2f} % to {max(late):.2f} %, against ' in page
     assert f'{100 * file13["depth_late_max_rel"]:.2f} % for the values file' in page
     assert f'within {100 * BANDS["depth_late_max_rel"]:.2f} percentage points of' in page
