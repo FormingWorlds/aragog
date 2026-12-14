@@ -633,10 +633,9 @@ def test_mlt_switch_width_rejects_values_outside_its_domain(build, bad):
 
 @_ALL_BUILDERS
 def test_a_positive_width_refuses_a_positive_threshold(build):
-    """w > 0 (the default and an explicit one) with D > 0 is refused by every constructor."""
-    for kw in ({}, {'mlt_switch_width': 1.0e-8}):
-        with pytest.raises(ValueError, match='needs convective_threshold 0'):
-            build(convective_threshold=1.0e-6, **kw)
+    """w > 0 with D > 0 is refused by every constructor."""
+    with pytest.raises(ValueError, match='needs convective_threshold 0'):
+        build(convective_threshold=1.0e-6, mlt_switch_width=1.0e-8)
 
 
 def test_toml_width_and_step_bound_reach_the_solver(tmp_path):

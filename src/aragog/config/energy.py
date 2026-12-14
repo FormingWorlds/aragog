@@ -29,7 +29,7 @@ def check_convective_threshold(value: float) -> None:
 
 # Width w [J/kg/K/m] of the mixing-length switch at dS/dr = 0; single-sourced here for
 # parser.py, jax/phase.py and solver/entropy_state.py.
-MLT_SWITCH_WIDTH_DEFAULT: float = 1.0e-8
+MLT_SWITCH_WIDTH_DEFAULT: float = 0.0
 # Smallest width above 0; a subnormal width overflows the drive x / w.
 MLT_SWITCH_WIDTH_MIN: float = 1.0e-30
 # Largest width, 500 times the steepest |dS/dr| (about 2) of the magma ocean runs we checked.
@@ -128,7 +128,7 @@ class EnergyConfig:
         drive is the softplus ``w ln(1 + exp(-(dS/dr) / w))`` in place of ``max(-dS/dr, 0)``
         and the weight ``1 / (1 + exp((dS/dr) / w))`` multiplies the kappa_h floor (in place of
         its step at dS/dr = 0) and kappa_c, so the eddy diffusivities are continuous in dS/dr.
-        Default 1e-8; 0 gives the hard switch. A width above 0 must lie in [1e-30, 1e3] and
+        Default 0, the hard switch. A width above 0 must lie in [1e-30, 1e3] and
         needs convective_threshold 0: the pair is checked when the config is built and again
         when a solver state is built from it, not when one field is set later.
     bottom_up_grav_sep : bool

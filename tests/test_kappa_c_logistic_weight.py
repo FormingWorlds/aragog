@@ -16,13 +16,12 @@ import numpy as np
 import pytest
 from scipy.special import expit
 
-from aragog.config.energy import MLT_SWITCH_WIDTH_DEFAULT
 from aragog.jax.phase import PhaseParams, compute_mlt
 from tests.test_jax_kappah_floor_mask import _mesh, _phase
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(60)]
 
-W = MLT_SWITCH_WIDTH_DEFAULT
+W = 1.0e-8  # opt-in width of the smooth switch
 U = np.array([-40.0, -10.0, -2.0, -0.5, 0.0, 0.5, 2.0, 5.0, 6.8, 10.0, 13.9, 20.0, 35.0])
 
 

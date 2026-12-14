@@ -95,7 +95,7 @@ def test_a_positive_threshold_mixes_the_stable_faces_below_it_at_the_hard_switch
 
 
 def test_the_smooth_switch_counts_the_mixed_faces_and_not_the_steep_face():
-    """At the default width the logistic floor share 1 / (1 + e^u) of 1e8 m2/s mixes the 5 faces
+    """At w = 1e-8 the logistic floor share 1 / (1 + e^u) of 1e8 m2/s mixes the 5 faces
     at u <= 1 above their conduction; at u = 1e3 the share is 0 and the face does not count."""
     (n, fmax, _), st = _faces_at(W)
     jconv = np.ravel(st._jconv)[1 : 1 + U_STABLE.size]

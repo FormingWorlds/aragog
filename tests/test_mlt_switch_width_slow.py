@@ -10,17 +10,16 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-from aragog.config.energy import MLT_SWITCH_WIDTH_DEFAULT
 from tests.conftest import needs_eos
 
 pytestmark = [pytest.mark.slow, pytest.mark.timeout(3600)]
 
-W = MLT_SWITCH_WIDTH_DEFAULT
+W = 1.0e-8  # opt-in width of the smooth switch
 
 
 @pytest.mark.reference_pinned
 @needs_eos
-@pytest.mark.parametrize('w', [W, 3.0 * W], ids=['default-width', 'other-width'])
+@pytest.mark.parametrize('w', [W, 3.0 * W], ids=['1w', '3w'])
 @pytest.mark.parametrize('no_floor', [False, True], ids=['floor', 'no-floor'])
 def test_numpy_and_jax_rhs_agree_inside_the_band(no_floor, w, request):
     """On a state whose interior gradients lie in [-3 w, 3 w] the numpy and JAX RHS agree to

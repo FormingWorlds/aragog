@@ -157,8 +157,7 @@ def test_negative_eddy_diff_thermal_uses_constant_kappa(caplog):
 
     ed = state.eddy_diffusivity
     np.testing.assert_allclose(ed, K_const, rtol=1e-12, atol=0.0)
-    # Chemical kappa: same convention; the profile is unstable (u far below -28), so the switch
-    # weight 1 / (1 + e^u) is 1 to round-off at the default width.
+    # Chemical kappa: same convention; at the default w = 0 no switch weight applies.
     kc = state._kappac
     np.testing.assert_allclose(kc, K_const, rtol=1e-12, atol=0.0)
 

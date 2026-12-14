@@ -17,7 +17,6 @@ import numpy as np
 import pytest
 from scipy.special import expit
 
-from aragog.config.energy import MLT_SWITCH_WIDTH_DEFAULT
 from aragog.utilities import MIX_CLIP_EPS
 from tests.conftest import assert_legend_clear, needs_eos, opaque_legend
 from tests.test_mixing_face_flux_smoke import _profile, _solver
@@ -215,7 +214,7 @@ def test_the_mixing_flux_of_a_mush_takes_the_logistic_weight(validation_plot):
     u = -2 and 0.5 at u = 0."""
     from tests.test_jax_dsdt_core_module import _build_numpy_solver, entropy_eos_copy
 
-    W = MLT_SWITCH_WIDTH_DEFAULT
+    W = 1.0e-8  # opt-in width of the smooth switch
     s = _build_numpy_solver(entropy_eos_copy(identity_alpha=True))
     st, n = s.state, s._n_stag
     st._mixing, st._kappah_floor, st._eddy_diff_thermal = True, 0.0, 1.0
