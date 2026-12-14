@@ -1350,12 +1350,13 @@ class SolverOutput:
     lid_handover_time: float = float('nan')
     # Largest lid weight [-] over the accepted states of the call; NaN with the lid off.
     lid_weight_max: float = float('nan')
-    # CMB energy of the call into the core, the trapezoid of min(F_cmb A_cmb, 0) [J], <= 0.
+    # CMB energy of the call into the core, the negative part of the linear F_cmb A_cmb [J], <= 0.
     step_dE_F_cmb_down_J: float = 0.0
-    # Interior stable faces of the end state where |J_conv| > |J_cond|, and the largest
-    # |J_conv| on a stable interior face [W/m^2] (stable_face_mixing).
+    # End state of the call, not the call: interior stable faces where |J_conv| > |J_cond|, and
+    # the largest |J_conv| and |J_mix| on a stable interior face [W/m^2] (stable_face_mixing).
     stable_mixing_faces: int = 0
     stable_mixing_flux_max: float = 0.0
+    stable_mixing_jmix_max: float = 0.0
 
     # Melt-free, unyielded solid viscosity [Pa s] (eta_diff). With rheology on the basic-node
     # blend uses the yield-limited eta_eff instead. get_state() always sets both.
@@ -1757,6 +1758,7 @@ class EntropySolver:
     # the segments solved so far; set by _solve_call before the CVODE solves.
     _call_bound = None
     _call_steps = 0
+    _stable_line_logged = False
 
     # callable(t_nodes, Y_nodes, aux) -> ndarray (n, 7)
     _cvode_step_powers_batch: Callable[..., Any] | None = None
@@ -5746,6 +5748,7 @@ class EntropySolver:
         """
         if _start is _CALL_START:  # one step count per call, over its repeats and reruns
             self._call_steps = 0
+        self._stable_line_logged = False
         start = getattr(self, '_solution', None) if _start is _CALL_START else _start
         s0 = np.copy(getattr(self, '_S0', None))
         counts = dict(self._cmb_ledger_counts)
@@ -7615,20 +7618,23 @@ class EntropySolver:
             # Node 0 carries the applied closure: conduction across the thinner of the half
             # cell and the boundary layer.
             jcond_b[0], jconv_b[0], jgrav_b[0], jmix_b[0] = heat_flux[0], 0.0, 0.0, 0.0
-        n_mix, f_mix = stable_face_mixing(dSdr_b, jconv_b, jcond_b)
-        logger.info(
-            'Call %.6e -> %.6e yr: %d of %d interior stable faces mix above conduction '
-            '(max |J_conv| %.4g W/m2); CMB face J_conv %.4g W/m2 at dS/dr %.4g; '
-            'CMB energy into the core %.6g J',
-            float(sol.t[0]),
-            float(sol.t[-1]),
-            n_mix,
-            int(np.count_nonzero(dSdr_b[1:-1] > 0.0)),
-            f_mix,
-            float(jconv_b[0]),
-            float(dSdr_b[0]),
-            0.0 - step_integrals['F_cmb_down'],  # as a magnitude, never -0
-        )
+        n_mix, f_mix, f_jmix = stable_face_mixing(dSdr_b, jconv_b, jcond_b, jmix_b)
+        if not self._stable_line_logged:  # once per solve, not per get_state()
+            self._stable_line_logged = True
+            logger.info(
+                'Call %.6e -> %.6e yr: %d of %d interior stable faces mix above conduction '
+                '(max |J_conv| %.4g W/m2, max |J_mix| %.4g W/m2); CMB face J_conv %.4g W/m2 at '
+                'dS/dr %.4g; CMB energy into the core %.6g J',
+                float(sol.t[0]),
+                float(sol.t[-1]),
+                n_mix,
+                int(np.count_nonzero(dSdr_b[1:-1] > 0.0)),
+                f_mix,
+                f_jmix,
+                float(jconv_b[0]),
+                float(dSdr_b[0]),
+                0.0 - step_integrals['F_cmb_down'],  # as a magnitude, never -0
+            )
         # Phase-boundary quantities at the basic nodes, for consumers that compute melt drainage.
         ph = self.state.phase_basic
         porosity_b, rho_solid_b, rho_melt_b, g_b, visc_solid_b = (
@@ -7827,6 +7833,7 @@ class EntropySolver:
             step_dE_F_cmb_down_J=step_integrals['F_cmb_down'],
             stable_mixing_faces=n_mix,
             stable_mixing_flux_max=f_mix,
+            stable_mixing_jmix_max=f_jmix,
             step_dE_core_J=step_integrals['core'],
             step_core_tol_J=step_integrals['core_tol'],
             step_dE_Q_radio_J=step_integrals['Q_radio'],

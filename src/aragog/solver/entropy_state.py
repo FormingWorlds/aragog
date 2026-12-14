@@ -120,13 +120,15 @@ def apply_kappah_floor(
 
 
 def stable_face_mixing(
-    dsdr: npt.NDArray, jconv: npt.NDArray, jcond: npt.NDArray
-) -> tuple[int, float]:
+    dsdr: npt.NDArray, jconv: npt.NDArray, jcond: npt.NDArray, jmix: npt.NDArray
+) -> tuple[int, float, float]:
     """Count the interior stable faces where mixing carries more heat than conduction.
 
     A face of 1..N-1 counts when ``dS/dr > 0`` and ``|J_conv| > |J_cond|``. The CMB face takes
     the eddy diffusivity of node 1 at every width and the surface boundary condition sets the
-    gradient of the surface face, so neither counts.
+    gradient of the surface face, so neither counts. The phase-mixing flux ``J_mix`` takes the
+    chemical eddy diffusivity, which follows the drive of the switch law and has no floor, so it
+    is reported apart.
 
     Parameters
     ----------
@@ -136,17 +138,19 @@ def stable_face_mixing(
         Convective heat flux at the basic nodes [W m^-2].
     jcond : array, shape (N+1,)
         Conductive heat flux at the basic nodes [W m^-2].
+    jmix : array, shape (N+1,)
+        Phase-mixing heat flux at the basic nodes [W m^-2].
 
     Returns
     -------
-    tuple of (int, float)
-        The count, and the largest ``|J_conv|`` over the stable interior faces [W m^-2]
-        (0.0 without one).
+    tuple of (int, float, float)
+        The count, and the largest ``|J_conv|`` and ``|J_mix|`` over the stable interior faces
+        [W m^-2] (0.0 without one).
     """
-    g, fc, fk = (np.ravel(a)[1:-1] for a in (dsdr, jconv, jcond))
+    g, fc, fk, fm = (np.ravel(a)[1:-1] for a in (dsdr, jconv, jcond, jmix))
     stable = g > 0.0
     count = int(np.count_nonzero(stable & (np.abs(fc) > np.abs(fk))))
-    return count, float(np.max(np.abs(fc[stable]), initial=0.0))
+    return count, *(float(np.max(np.abs(f[stable]), initial=0.0)) for f in (fc, fm))
 
 
 class CMBEddyFluxError(RuntimeError):
