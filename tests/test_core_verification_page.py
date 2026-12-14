@@ -51,8 +51,9 @@ BANDS = {
     **{f'tcen_max_abs_diff_K_{t}': 0.6 if t == '-2TW' else 0.2 for t in FLOWS},
     # item 13: the end inner-core radius moves by up to 8.3e-5 of itself
     **dict.fromkeys([f'ricb_end_rel_diff_{t}' for t in FLOWS], 2e-4),
-    # item 13: the late layer depth
-    'depth_late_max_rel': 2e-3,
+    # item 13: the late layer depth moves by 2.2e-3 between numpy/scipy builds ('builds' of
+    # stable_layer_spread.json: macOS PyPI Accelerate 0.01763, Ubuntu x86_64 nightly 0.01546)
+    'depth_late_max_rel': 4.4e-3,
     # item 13, the mixing-constant depth change, the eroding end depth and the unconverged run:
     # twice their spread over the process runs of stable_layer_spread.json and this file's value
     'mixing_depth_max_rel': 1.4e-2,
@@ -177,6 +178,12 @@ def test_the_bands_hold_the_recorded_runs_and_bound_both_sides():
     page = PAGE.read_text()
     assert f'reach {top[tcen]:.0f} K and {top[onset]:.0f} Myr' in page
     assert f'reaches {100 * top[mix]:.1f} %' in page
+    late = [run['depth_late_max_rel'] for run in builds.values()] + [
+        file13['depth_late_max_rel']
+    ]
+    band = 100 * BANDS['depth_late_max_rel']
+    assert f'give {100 * min(late):.2f} % to {100 * max(late):.2f} %' in page
+    assert f'holds it to {band:.2f} percentage points' in page
 
 
 def _reproduces(script, item):
