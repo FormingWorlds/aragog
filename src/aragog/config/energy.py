@@ -127,10 +127,10 @@ class EnergyConfig:
         Width w [J/kg/K/m] of the switch of the mixing-length law at dS/dr = 0. With w > 0 the
         drive is the softplus ``w ln(1 + exp(-(dS/dr) / w))`` in place of ``max(-dS/dr, 0)``
         and the weight of the kappa_h floor and of kappa_c is ``1 / (1 + exp((dS/dr) / w))`` in
-        place of the step at dS/dr = 0, so the eddy diffusivities are continuous in dS/dr. Default 1e-8; 0 gives the
-        hard switch. A width above 0 must lie in [1e-30, 1e3] and needs convective_threshold 0:
-        the pair is checked when the config is built and again when a solver state is built from
-        it, not when one field is set later.
+        place of the step at dS/dr = 0, so the eddy diffusivities are continuous in dS/dr.
+        Default 1e-8; 0 gives the hard switch. A width above 0 must lie in [1e-30, 1e3] and
+        needs convective_threshold 0: the pair is checked when the config is built and again
+        when a solver state is built from it, not when one field is set later.
     bottom_up_grav_sep : bool
         SPIDER-analogue bottom-up gate for the gravitational
         mass-flux: only allow melt/solid separation across an

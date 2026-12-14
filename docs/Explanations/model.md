@@ -81,7 +81,7 @@ $$
 F_\mathrm{conv} = -\rho T \kappa_h \frac{\partial S}{\partial r}.
 $$
 
-By default the mixing-length $\kappa_h$ and the `kappah_floor` turn on smoothly over a few $w$ around $\partial S/\partial r = 0$, the instability criterion in the entropy formulation. Here $w$ is `energy.mlt_switch_width`, $10^{-8}$ J kg$^{-1}$ K$^{-1}$ m$^{-1}$ by default ([Mixing-length theory](mixing_length.md#the-switch-at-zero-entropy-gradient)). A width $w > 0$ needs the convective threshold $D$ (`energy.convective_threshold`) to be 0.
+By default the mixing-length $\kappa_h$, the `kappah_floor` and the chemical eddy diffusivity $\kappa_c$ turn on smoothly over a few $w$ around $\partial S/\partial r = 0$, the instability criterion in the entropy formulation. Here $w$ is `energy.mlt_switch_width`, $10^{-8}$ J kg$^{-1}$ K$^{-1}$ m$^{-1}$ by default ([Mixing-length theory](mixing_length.md#the-switch-at-zero-entropy-gradient)). A width $w > 0$ needs the convective threshold $D$ (`energy.convective_threshold`) to be 0.
 
 With $w = 0$ both switches are hard masks. The mixing-length $\kappa_h$ is above 0 only where $\partial S/\partial r < 0$ (for a positive `eddy_diffusivity_thermal`), and for $D > 0$ the drive there uses at least the gradient $D$. The `kappah_floor` acts up to $\partial S/\partial r = D$ (`energy.convective_threshold`, default 0), so with $D > 0$ near-adiabatic liquid nodes keep a floor diffusivity (see [Heat transport](heat_transport.md#the-hard-switch-and-the-convective-threshold)).
 

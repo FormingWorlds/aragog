@@ -71,7 +71,7 @@ Integration-level parity between the two codes is the criterion that the product
 SPIDER switches convection on at $\partial S/\partial r = 0$ with a hard switch.
 Aragog adds 3 things that SPIDER does not have:
 
-- by default it turns the drive, the floor and $\kappa_c$ on smoothly over a width $w$ = `energy.mlt_switch_width` ($10^{-8}$ J kg⁻¹ K⁻¹ m⁻¹) around $\partial S/\partial r = 0$ ([The switch at zero entropy gradient](mixing_length.md#the-switch-at-zero-entropy-gradient)); $w = 0$ gives the SPIDER switch;
+- by default it turns the drive, the floor and the chemical eddy diffusivity $\kappa_c$ on smoothly over a width $w$ = `energy.mlt_switch_width` ($10^{-8}$ J kg⁻¹ K⁻¹ m⁻¹) around $\partial S/\partial r = 0$ ([The switch at zero entropy gradient](mixing_length.md#the-switch-at-zero-entropy-gradient)); $w = 0$ gives the SPIDER switch;
 - with $w = 0$ it can drive an unstable node by at least a small gradient $D$ (`energy.convective_threshold`, default 0);
 - its `kappah_floor`, which acts up to $\partial S/\partial r = D$ when $w = 0$ and is weighted by the logistic function by default.
 

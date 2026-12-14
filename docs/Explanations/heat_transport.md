@@ -95,7 +95,7 @@ With $w = 0$ the floor acts only on cells with $\partial S/\partial r < D$, and 
 | Key | Meaning |
 |-----|---------|
 | `eddy_diffusivity_thermal` | Factor on the mixing-length $\kappa_h$, before the floor. A negative value sets $\kappa_h$ to its magnitude on every node (the SPIDER convention). |
-| `eddy_diffusivity_chemical` | Factor on the mixing-length $\kappa_h$, before the floor and before `eddy_diffusivity_thermal`, that gives $\kappa_c$ on every node. A negative value sets $\kappa_c$ to its magnitude on every node. With `mlt_switch_width` $w > 0$, $\kappa_c$ of either setting is multiplied by the logistic weight $1/(1 + e^{(\partial S/\partial r)/w})$ of the [switch](mixing_length.md#the-switch-at-zero-entropy-gradient). |
+| `eddy_diffusivity_chemical` | Factor on the mixing-length $\kappa_h$, before the floor and before `eddy_diffusivity_thermal`, that gives $\kappa_c$. A negative value sets $\kappa_c$ to its magnitude. With `mlt_switch_width` $w > 0$, $\kappa_c$ of either setting is multiplied by the logistic weight $1/(1 + e^{(\partial S/\partial r)/w})$ of the [switch](mixing_length.md#the-switch-at-zero-entropy-gradient). |
 
 ### Eddy diffusivity at the CMB node
 
