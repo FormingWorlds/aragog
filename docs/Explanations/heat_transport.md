@@ -85,7 +85,12 @@ $$
 \kappa_h \;\to\; \max\!\big(\kappa_h,\ \kappa_h^\mathrm{floor}(\phi)\big),
 $$
 
-where $\kappa_h^\mathrm{floor}(\phi)$ is modulated by melt fraction and, with $w = 0$, gated to cells with $\partial S/\partial r < D$ (the default $w > 0$ weights it by the logistic $f$ of the [smooth switch](mixing_length.md#the-switch-at-zero-entropy-gradient)): it lifts $\kappa_h$ on unstable cells and on the band just above $\partial S/\partial r = 0$, and is zero in layers with a stable gradient above $D$. SPIDER carries no eddy-diffusivity floor, so $\kappa_h^\mathrm{floor}=0$ in stratified layers is the SPIDER-consistent limit; gating this way keeps a just-frozen, stably-stratified front cell from receiving a spurious sign-flipped convective flux that would otherwise pin it below its solidus. The thermal and chemical eddy diffusivities also accept independent scale factors:
+where $\kappa_h^\mathrm{floor}(\phi)$ follows the melt fraction $\phi$ across the rheological ramp:
+
+- about `kappah_floor` in a liquid, half of it at the ramp centre, and $4.8 \times 10^{-3}$ of it in a solid (0.048 m$^2$ s$^{-1}$ at `kappah_floor` = 10), with the rheology off;
+- exactly 0 in a fully solid cell ($\phi = 0$) with `rheology.enabled = true` ([Solid-state convection, Section 7](solid_state_convection.md#7-interaction-with-the-eddy-diffusivity-floor)).
+
+With $w = 0$ the floor acts only on cells with $\partial S/\partial r < D$, and it is zero in layers with a stable gradient above $D$. The default $w > 0$ weights it by the logistic $f$ of the [smooth switch](mixing_length.md#the-switch-at-zero-entropy-gradient): it is $2.1 \times 10^{-9}$ of the floor at a stable gradient of $20w$. So the floor lifts $\kappa_h$ on unstable cells and on the band just above $\partial S/\partial r = 0$. SPIDER carries no eddy-diffusivity floor, so $\kappa_h^\mathrm{floor}=0$ in stratified layers is the SPIDER-consistent limit. Removing the floor on steep stable gradients keeps a just-frozen, stably-stratified front cell from receiving a spurious sign-flipped convective flux that would otherwise pin it below its solidus. The thermal and chemical eddy diffusivities also accept independent scale factors:
 
 | Key | Meaning |
 |-----|---------|

@@ -37,7 +37,24 @@ The two surface-flux integrals (`step_dE_F_int_J` and `step_dE_F_cmb_J`) are are
 
 ### Stable-face mixing of a call
 
-Each call also reports, for its end state, the interior faces with $\partial S/\partial r > 0$ where the convective flux is larger than the conductive flux (`stable_mixing_faces`), the largest $|J_\text{conv}|$ on any stable interior face, counted or not (`stable_mixing_flux_max`, W m$^{-2}$), and the largest phase-mixing flux $|J_\text{mix}|$ on a stable interior face (`stable_mixing_jmix_max`, W m$^{-2}$). With the [smooth switch](mixing_length.md#the-switch-at-zero-entropy-gradient) of width $w$ (`mlt_switch_width`) these faces carry heat down the entropy gradient; with $w = 0$, a convective threshold $D$ (`convective_threshold`) of 0 and a positive `eddy_diffusivity_thermal` the count is 0, because the drive and the floor are 0 on a stable face. With $D > 0$ the floor also mixes the faces with $0 \le \partial S/\partial r < D$. A negative `eddy_diffusivity_thermal` sets $\kappa_h$ to its magnitude on every node ([Heat transport](heat_transport.md#convection-mixing-length-theory)), so at every width a stable face mixes once that magnitude is above the conductive diffusivity. The CMB face is not counted: it takes the eddy diffusivity of node 1 at every width ([Eddy diffusivity at the CMB node](heat_transport.md#eddy-diffusivity-at-the-cmb-node)), and the heat it carries into the core is `step_dE_F_cmb_down_J`. The surface face is not counted either: the surface boundary condition sets its gradient. Each solve logs one INFO line, at its first `get_state()`, with the count, the number of stable interior faces, the 2 largest fluxes, the convective flux and gradient of the CMB face (the flux is 0 with `core_bc = 'core_module'`, whose CMB node carries the conductive closure), and the CMB heat into the core as a positive number. The 4 fields are in `SolverOutput` and in this line; the NetCDF snapshot does not hold them.
+Where does the mixing-length law carry heat down a stable entropy gradient during a call? Each call reports 3 fields for its end state, not for the call as a whole:
+
+- `stable_mixing_faces`: the number of interior faces with $\partial S/\partial r > 0$ where the convective flux is larger than the conductive flux.
+- `stable_mixing_flux_max` (W m$^{-2}$): the largest $|J_\text{conv}|$ on any stable interior face, counted or not. $J_\text{conv}$ is the convective flux $F_\mathrm{conv}$ of [Heat transport](heat_transport.md#convection-mixing-length-theory) at a face.
+- `stable_mixing_jmix_max` (W m$^{-2}$): the largest phase-mixing flux $|J_\text{mix}|$ on a stable interior face ([Chemical mixing of melt fraction](heat_transport.md#chemical-mixing-of-melt-fraction)).
+
+With the [smooth switch](mixing_length.md#the-switch-at-zero-entropy-gradient) of width $w$ (`mlt_switch_width`), stable faces near $\partial S/\partial r = 0$ carry heat down the entropy gradient. The count depends on the settings:
+
+- With $w = 0$, a convective threshold $D$ (`convective_threshold`) of 0 and a positive `eddy_diffusivity_thermal`, the count is 0, because the drive and the floor are 0 on a stable face.
+- With $D > 0$ the floor also mixes the faces with $0 \le \partial S/\partial r < D$.
+- A negative `eddy_diffusivity_thermal` sets $\kappa_h$ to its magnitude on every node, so at every width a stable face mixes once that magnitude is above the conductive diffusivity.
+
+2 faces are not counted:
+
+- the CMB face, which takes the eddy diffusivity of node 1 at every width ([Eddy diffusivity at the CMB node](heat_transport.md#eddy-diffusivity-at-the-cmb-node)); the heat it carries into the core is `step_dE_F_cmb_down_J`;
+- the surface face, whose gradient the surface boundary condition sets.
+
+Each solve logs one INFO line, at its first `get_state()`, with the count, the number of stable interior faces, the 2 largest fluxes, the convective flux and gradient of the CMB face, and the CMB heat into the core as a positive number. The CMB convective flux in this line is 0 with `core_bc = 'core_module'`, whose CMB node carries the conductive closure. The 3 fields and `step_dE_F_cmb_down_J` are in `SolverOutput` and in this line; the NetCDF snapshot does not hold them.
 
 ## Reported CMB flux column
 

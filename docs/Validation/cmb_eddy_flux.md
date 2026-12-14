@@ -23,7 +23,7 @@ Each case says why the check exists, what it tests, how we know the right answer
 ## Symbols and terms
 
 - $S_0$ and $S_1$ are the entropies of the 2 lowest cells, and $\partial S/\partial r$ is the entropy gradient at a node.
-- The floor is the minimum eddy diffusivity that `kappah_floor` and the melt fraction set on nodes with $\partial S/\partial r < D$ when `mlt_switch_width` $w = 0$, and weighted by the logistic function of the [smooth switch](../Explanations/mixing_length.md#the-switch-at-zero-entropy-gradient) for the default $w > 0$ ([Phase-modulated floor](../Explanations/heat_transport.md#phase-modulated-floor)). A node is on its floor when its mixing-length value is below the floor.
+- The floor is the minimum eddy diffusivity that `kappah_floor` and the melt fraction set on a node ([Phase-modulated floor](../Explanations/heat_transport.md#phase-modulated-floor)). With `mlt_switch_width` $w = 0$ it acts on nodes with $\partial S/\partial r < D$; with the default $w > 0$ it is weighted by the logistic function of the [smooth switch](../Explanations/mixing_length.md#the-switch-at-zero-entropy-gradient). A node is on its floor when its mixing-length value is below the floor.
 - $\kappa_h^\mathrm{mlt}[1]$ is the mixing-length eddy diffusivity of node 1 before the floor, $\kappa_h^\mathrm{floor}[0]$ is the floor of the CMB node, and $D$ is `energy.convective_threshold` (0 unless set).
 - $w$ is `energy.mlt_switch_width` (default $10^{-8}$ J kg$^{-1}$ K$^{-1}$ m$^{-1}$); the stored runs on this page use the hard switch ($w = 0$).
 - The CMB heat flux is in W m$^{-2}$. The CMB power, in W, is that flux times the area of the CMB. The CMB heat of a call, in J, is the energy that crosses the CMB during the call.
@@ -111,12 +111,7 @@ This case has no plot: each of the 300 states is a single comparison of 2 number
 
 **Why this check exists.** The NumPy `EntropyState.update` sets the eddy diffusivity and the convective flux $J$ of the CMB node from 2 recorded inputs, $\kappa_h^\mathrm{mlt}[1]$ and $\kappa_h^\mathrm{floor}[0]$. The check `check_cmb_convective_flux` tests $J$ against those inputs in every update, so an edit that sets $J$ or $\kappa_h[0]$ against the rule fails at once. The check takes the 2 inputs from the same mixing-length call that sets $\kappa_h[0]$, so it tests the value that this call gives the CMB node, not how the call computes the inputs: an edit that takes the floor of node 0 from the melt fraction of node 1 passes the check and the other tests of `tests/test_cmb_eddy_diffusivity.py`, and fails the test on random states above. The check runs on the NumPy path (the energy replay, the NumPy right-hand side and the update of the end state of each call), not inside the JAX right-hand side; the known-answer tests above check the JAX function `compute_mlt`.
 
-**What it tests.** The check raises `CMBEddyFluxError` when the flux $J$ of the CMB node breaks the rule. Write $g = \partial S/\partial r[0]$. Parts (iii) and (iv) are the same for every width:
-
-- (iii) $J\,g > 0$: the flux runs against its gradient;
-- (iv) $J$ differs from $-\rho T \max(\kappa_h^\mathrm{mlt}[1], \kappa_h^\mathrm{floor}[0])\,g$ by more than $10^{-12}$ relative: any other flux, for example one with the mixing-length part of node 1 dropped.
-
-Parts (i) and (ii) depend on the switch:
+**What it tests.** The check raises `CMBEddyFluxError` when the flux $J$ of the CMB node breaks the rule. Write $g = \partial S/\partial r[0]$. The check has 4 parts. Parts (i) and (ii) bound $|J|$ and depend on the switch:
 
 | Part | Default smooth switch ($w > 0$) | Hard switch ($w = 0$) |
 |---|---|---|
@@ -125,6 +120,11 @@ Parts (i) and (ii) depend on the switch:
 
 With $w > 0$ the floor of node 0 keeps a logistic share over a stable CMB ([Heat transport](../Explanations/heat_transport.md#eddy-diffusivity-at-the-cmb-node)), so both bounds hold for both signs.
 
+Parts (iii) and (iv) are the same for every width:
+
+- (iii) $J\,g > 0$: the flux runs against its gradient;
+- (iv) $J$ differs from $-\rho T \max(\kappa_h^\mathrm{mlt}[1], \kappa_h^\mathrm{floor}[0])\,g$ by more than $10^{-12}$ relative: any other flux, for example one with the mixing-length part of node 1 dropped.
+
 The tests pass the rule on both signs of the gradient. They also pass it at $1.28 w$, where the floor flux of a stable CMB is largest, and there they refuse a flux 1 % outside each bound. They confirm that the check at $w = 0$ still refuses that floor flux.
 
 The check skips a state where $J$, $\rho T$, the gradient or one of the 2 inputs is not finite (NaN or infinite).
@@ -132,7 +132,7 @@ The tests pass each kind of state through the check, give it a flux that breaks 
 
 **How we know the right answer.** The 4 parts follow from the rule: $\kappa_h[0]$ is at least the floor of node 0, equals $\kappa_h^\mathrm{mlt}[1]$ over a stable gradient at $w = 0$ (where the floor of node 0 is 0), is never negative, and is the larger of the 2 inputs. With $w > 0$ the CMB node takes the larger of the 2 inputs at every gradient, which gives both bounds.
 
-**Why it matters.** On the JAX path the check sees the end state of each call; on the NumPy path (scipy, or CVODE without the JAX factory) it also sees every state of the energy replay and of the right-hand side. A call that breaks the rule fails like a refused ledger call: in the NumPy CVODE right-hand side it ends the call, and in the energy replay the solver goes back to the solution held at the call start. The error names the part.
+**Why it matters.** On the JAX path the check sees the end state of each call and, with `phase_boundary_cap = "rate"`, the states of its max-step rule; on the NumPy path (scipy, or CVODE without the JAX factory) it also sees every state of the energy replay and of the right-hand side. A call that breaks the rule fails like a refused ledger call: in the NumPy CVODE right-hand side it ends the call, and in the energy replay the solver goes back to the solution held at the call start. The error names the part.
 
 This case has no plot: each test is a single pass or refusal.
 
