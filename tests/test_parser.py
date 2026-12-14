@@ -654,3 +654,24 @@ def test_toml_width_and_step_bound_reach_the_solver(tmp_path):
     solver.initialize()
     assert solver.state._mlt_switch_width == 2.5e-8
     assert solver.parameters.solver.max_steps_per_call == 12345
+
+
+@_ALL_BUILDERS
+def test_mlt_switch_width_defaults_to_the_hard_switch(build):
+    """w defaults to 0, the hard switch, so a threshold D > 0 needs no width setting."""
+    assert build().mlt_switch_width == 0.0
+    assert build(convective_threshold=1.0e-6).convective_threshold == 1.0e-6
+
+
+def test_toml_without_width_gives_the_hard_switch(tmp_path):
+    """A TOML file without mlt_switch_width gives the solver state w = 0."""
+    from aragog import CFG_DATA
+    from aragog.solver.entropy_solver import EntropySolver
+
+    src = Path(str(CFG_DATA.joinpath('abe_solid.toml'))).read_text(encoding='utf-8')
+    assert 'mlt_switch_width' not in src
+    cfg = tmp_path / 'no_width.toml'
+    cfg.write_text(src)
+    solver = EntropySolver(Parameters.from_file(cfg))
+    solver.initialize()
+    assert solver.state._mlt_switch_width == 0.0
