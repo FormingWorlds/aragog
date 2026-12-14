@@ -26,7 +26,7 @@ F_\mathrm{conv} = -\rho\,T\,\kappa_h\,\frac{\partial S}{\partial r}.
 $$
 
 The flux is driven where $\partial S/\partial r < 0$; by default the drive, the floor below and the chemical eddy diffusivity $\kappa_c$ turn on over a width $w$ = `energy.mlt_switch_width` ([next section](#the-switch-at-zero-entropy-gradient)).
-With $w = 0$ the drive and the floor are hard masks set by the threshold $D$ = `energy.convective_threshold` ([Heat transport](heat_transport.md#the-hard-switch-and-the-convective-threshold)), and $\kappa_c$ has no weight of its own.
+With $w = 0$ the switches are hard: the drive acts only where $\partial S/\partial r < 0$ and uses at least the threshold $D$ = `energy.convective_threshold` there, the floor acts where $\partial S/\partial r < D$ ([Heat transport](heat_transport.md#the-hard-switch-and-the-convective-threshold)), and $\kappa_c$ takes no weight.
 The buoyancy driver is the locally *superadiabatic* entropy gradient.
 In Aragog's entropy form there is no explicit subtraction of an adiabat: the adiabatic state is $\partial S/\partial r = 0$ by definition, so the entropy gradient itself measures the deviation from the adiabat.
 
@@ -44,7 +44,7 @@ When solid-state mantle rheology is enabled, the mixing-length profile boundary 
 
 How does the mixing-length law turn on where the entropy gradient changes sign?
 With a hard switch, $\kappa_h$ is 0 on one side of $\partial S/\partial r = 0$ and rises as $(-\partial S/\partial r)^{1/2}$ on the other side, with an infinite slope at 0, and the floor jumps there.
-Aragog replaces both steps by smooth functions of width $w$ (`energy.mlt_switch_width`, default $10^{-8}$ J kg$^{-1}$ K$^{-1}$ m$^{-1}$), which leave the law unchanged a few $w$ away from 0; a negative `eddy_diffusivity_chemical` is the exception ([below](#heat-flow-down-a-weakly-stable-face)).
+Aragog replaces both steps by smooth functions of width $w$ (`energy.mlt_switch_width`, default $10^{-8}$ J kg$^{-1}$ K$^{-1}$ m$^{-1}$), and gives $\kappa_c$ the same weight as the floor. A few $w$ away from 0 the law does not change, except for a negative `eddy_diffusivity_chemical` ([below](#heat-flow-down-a-weakly-stable-face)).
 
 With $x = -\partial S/\partial r$, the drive is the softplus function, and the weight $f$ of the floor and of $\kappa_c$ is the logistic function:
 
@@ -88,9 +88,9 @@ So a face more than a few $w$ on the stable side carries a negligible mixing flu
 This is the limit of the hard switch with a positive `eddy_diffusivity_chemical`, where $\kappa_c$ is 0 on a stable face.
 A negative `eddy_diffusivity_chemical` gives $\kappa_c$ equal to its magnitude times $f$; for a $\kappa_c$ that is the same on every node, set $w = 0$.
 
-**Where this is checked.** [The switch weight on the mixing flux](../Validation/mixing_flux.md#the-switch-weight-on-the-mixing-flux).
-
 Each solver call reports where stable faces mix above conduction and how much heat flows into the core ([Energy diagnostics](energy_diagnostics.md#stable-face-mixing-of-a-call)).
+
+**Where this is checked.** [The switch weight on the mixing flux](../Validation/mixing_flux.md#the-switch-weight-on-the-mixing-flux).
 
 ## The mixing-length profile and the core-mantle boundary
 
