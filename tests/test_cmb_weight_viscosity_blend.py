@@ -9,6 +9,8 @@ the single-phase step through the ``matprop_smooth_width`` weight of the phase b
 
 from __future__ import annotations
 
+import math
+
 import numpy as np
 import pytest
 
@@ -44,10 +46,24 @@ def _expected_weight(g, pm, threshold):
     return smth * w + (1.0 - smth) * (1.0 if phi > threshold else 0.0)
 
 
-def _solver():
+def _solver(rheology=None, **phase_mixed):
+    """The driven core_module solver under 'phase', rebuilt with a solid rheology or other
+    ``phase_mixed`` fields when given."""
+    from dataclasses import replace
+
+    from aragog import EntropySolver
+    from tests.test_entropy_solver_core_module_smoke import _driven_s_profile
     from tests.test_jax_dsdt_core_module import _build_numpy_solver
 
-    solver = _build_numpy_solver(entropy_eos_copy(identity_alpha=True))
+    eos = entropy_eos_copy(identity_alpha=True)
+    solver = _build_numpy_solver(eos)
+    if rheology is not None or phase_mixed:
+        p = solver.parameters
+        ps = p.phase_solid if rheology is None else replace(p.phase_solid, rheology=rheology)
+        p = replace(p, phase_solid=ps, phase_mixed=replace(p.phase_mixed, **phase_mixed))
+        solver = EntropySolver(p, entropy_eos=eos)
+        solver.initialize()
+        solver.set_initial_entropy(_driven_s_profile(solver._n_stag))
     solver._core_module_ra_crit_cmb = RA_CRIT_PHASE
     return solver
 
@@ -310,6 +326,32 @@ def test_a_weight_that_is_not_finite_stops_the_numpy_cmb_flux(monkeypatch):
 
 
 @pytest.mark.smoke
+@needs_eos
+def test_a_weight_that_is_not_finite_gives_a_nan_jax_cmb_flux(monkeypatch):
+    """On the JAX path a weight that is not finite under the law gives a NaN CMB flux instead
+    of the eq. 16 flux; with the law off the same state keeps a finite flux."""
+    import aragog.jax.solver as js
+    from tests.test_jax_dsdt_core_module import _build_jax_pieces
+
+    solver = _solver()
+    y = jnp.asarray(_state(solver, 0.4))
+    solver._core_module_ra_crit_cmb = None
+    pieces = _build_jax_pieces(solver)[:8] + (float('nan'), float('nan'))
+    real = js.evaluate_phase
+
+    def nan_weight(*a, **k):
+        out = real(*a, **k)
+        w = out.visc_solid_weight
+        return out if w is None else out._replace(visc_solid_weight=jnp.full_like(w, jnp.nan))
+
+    monkeypatch.setattr(js, 'evaluate_phase', nan_weight)
+    on = float(js._dSdt_core_module_parts(0.0, y, pieces + (1.0,)).heat_flux[0])
+    off = float(js._dSdt_core_module_parts(0.0, y, pieces + (0.0,)).heat_flux[0])
+    assert math.isnan(on)
+    assert math.isfinite(off) and off > 0.0
+
+
+@pytest.mark.smoke
 @pytest.mark.physics_invariant
 @needs_eos
 @pytest.mark.parametrize('g', [0.1, 0.25, 0.35, 0.45, 0.7])
@@ -343,11 +385,39 @@ def test_both_paths_follow_the_smoothing_width_and_the_single_phase_threshold(g,
 @pytest.mark.smoke
 @pytest.mark.physics_invariant
 @needs_eos
+@pytest.mark.parametrize('g', [0.25, 0.35, 0.45, 0.6])
+def test_both_paths_take_the_threshold_of_an_enabled_solid_rheology(g):
+    """With the solid rheology on and phi_visc_single 0.3 (no patch), NumPy and JAX both take
+    the single-phase step at 0.3, which the weight at the default 0.5 misses."""
+    from aragog.jax.solver import _dSdt_core_module_parts
+    from aragog.rheology import SolidRheologyParams
+    from tests.test_jax_dsdt_core_module import _build_jax_pieces
+
+    solver = _solver(rheology=SolidRheologyParams(enabled=True, phi_visc_single=0.3))
+    assert _threshold(solver) == 0.3
+    s = _expected_weight(g, solver.parameters.phase_mixed, 0.3)
+    y = _state(solver, g)
+    f = _laws(solver, y)
+    assert f[RA_CRIT_PHASE] == pytest.approx(
+        f[RA_CRIT_UPPER_LAYER] ** s * f[None] ** (1.0 - s), rel=1e-12
+    )
+    solver._core_module_ra_crit_cmb = None
+    args = _build_jax_pieces(solver)[:8] + (float('nan'), float('nan'), 1.0)
+    f_jax = float(_dSdt_core_module_parts(0.0, jnp.asarray(y), args).heat_flux[0])
+    assert f_jax == pytest.approx(f[RA_CRIT_PHASE], rel=1e-10)
+
+
+@pytest.mark.smoke
+@pytest.mark.physics_invariant
+@needs_eos
+@pytest.mark.parametrize(('loc', 'width'), [(0.4, 0.15), (0.5, 0.1)])
 @pytest.mark.parametrize('g', G_POINTS)
-def test_the_cmb_weight_is_the_weight_the_bottom_cell_viscosity_takes(g):
+def test_the_cmb_weight_is_the_weight_the_bottom_cell_viscosity_takes(g, loc, width):
     """The weight that the CMB flux implies, ln(F/F_16)/ln(F_450/F_16), equals the weight that
     the viscosity of the same cell implies between its solid and liquid values."""
-    solver = _solver()
+    solver = _solver(
+        rheological_transition_melt_fraction=loc, rheological_transition_width=width
+    )
     f = _laws(solver, _state(solver, g))  # the 'phase' flux runs last, so _bl_phase holds it
     log_eta = np.log10(float(solver._bl_phase.viscosity()[0]))
     log_s = np.log10(float(solver.parameters.phase_solid.viscosity))
