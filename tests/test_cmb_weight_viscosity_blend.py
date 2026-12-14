@@ -181,8 +181,9 @@ def test_the_cmb_law_follows_the_viscosity_melt_weight_across_the_mush(validatio
 @pytest.mark.smoke
 @needs_eos
 def test_a_weight_that_is_not_finite_stops_the_numpy_cmb_flux(monkeypatch):
-    """NaN switches the law off inside a JAX trace; on the NumPy path it means a broken state
-    of the bottom cell, so the flux refuses it instead of taking eq. 16."""
+    """A defensive check: setup refuses the transitions that give a weight that is not finite,
+    and on the NumPy path such a weight stops the flux instead of taking eq. 16 (NaN is the off
+    value of the law inside a JAX trace)."""
     solver = _solver()
     n, y = solver._n_stag, _state(solver, 0.4)
     monkeypatch.setattr(
@@ -190,19 +191,6 @@ def test_a_weight_that_is_not_finite_stops_the_numpy_cmb_flux(monkeypatch):
     )
     with pytest.raises(ValueError, match='not finite'):
         solver._core_module_cmb_flux(y[n + 1], y[0], y[n - 1])
-
-
-def _widen(solver, monkeypatch, width, threshold):
-    """Smoothing width ``width`` of the phase blend and single-phase threshold ``threshold``
-    on the solver, its NumPy evaluators and the JAX parameters built from it."""
-    from aragog.rheology import SolidRheologyParams
-
-    object.__setattr__(solver.parameters.phase_mixed, 'matprop_smooth_width', width)
-    for ev in (solver._bl_phase, solver.state.phase_staggered, solver.state.phase_basic):
-        ev._matprop_smooth_width = width
-    monkeypatch.setattr(
-        SolidRheologyParams, 'visc_single_threshold', property(lambda s: threshold)
-    )
 
 
 @pytest.mark.smoke
@@ -213,11 +201,15 @@ def test_both_paths_follow_the_smoothing_width_and_the_single_phase_threshold(g,
     """With a smoothing width of 0.3 the single-phase step reaches into the mush, so the
     weight between the thresholds 0.3 and 0.5 tells them apart; NumPy and JAX take both."""
     from aragog.jax.solver import _dSdt_core_module_parts
+    from aragog.rheology import SolidRheologyParams
     from tests.test_jax_dsdt_core_module import _build_jax_pieces
 
     solver = _solver()
     pm = solver.parameters.phase_mixed
-    _widen(solver, monkeypatch, 0.3, 0.3)
+    object.__setattr__(pm, 'matprop_smooth_width', 0.3)
+    for ev in (solver._bl_phase, solver.state.phase_staggered, solver.state.phase_basic):
+        ev._matprop_smooth_width = 0.3
+    monkeypatch.setattr(SolidRheologyParams, 'visc_single_threshold', property(lambda s: 0.3))
     s = _expected_weight(g, pm, 0.3)
     if 0.3 < g <= 0.5:  # between the thresholds the weights differ by 1 - smth
         assert s - _expected_weight(g, pm, 0.5) > 1e-2
@@ -265,3 +257,6 @@ def test_the_quoted_weights_of_the_defaults():
     assert round(step[0.02], 3) == 0.018 and 1e-9 < step[0.1] < 3e-9 and step[0.5] == 0.0
     near = [round(s(g, t=0.01), 3) for g in (0.0099, 0.0101, 0.02)]
     assert near == [0.017, 0.135, 0.039]  # with phi_v = 0.01 the weight is not monotonic
+    assert [round(s(g, t=0.99), 3) for g in (0.9899, 0.9901)] == [0.88, 0.998]
+    m = [float(blend_weight(np.array([g]), 0.01)[0]) for g in (0.0, 0.02, 1.0)]
+    assert m[0] == m[2] == 0.5 and round(m[1], 3) == 0.982

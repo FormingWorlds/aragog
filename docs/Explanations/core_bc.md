@@ -112,7 +112,7 @@ The interior viscosity in $\mathrm{Ra}_i$ gives 1.8 to 2.4 times the flux of the
 
 Which critical Rayleigh number holds while the mantle above the core is still liquid? Eq. 16 is a fit to the convection of a solid. With `ra_crit_cmb = "phase"` Aragog takes it only where the bottom cell is solid, and takes 450 while that cell is liquid. In between, it blends the 2 numbers with the weight that blends the viscosity of that cell, so the CMB law and the viscosity change over one rheological transition.
 
-Miyazaki & Korenaga (2019b)[^cite-miyazaki2019b] also switch the core flux at the critical melt fraction 0.4 of the lowest mantle layer (p. 3400; eq. 4, p. 3401): a boundary-layer flux above it, zero below it. A hard switch makes the flux jump. In a 1 Earth-mass run the bottom cell reaches melt fraction 0.4 at about 300 kyr, where eq. 16 gives $\mathrm{Ra}_\text{crit} \approx 1800$; the flux would fall to 0.63 of its value. Aragog therefore blends the 2 numbers in the logarithm, with the liquid weight $s$:
+Miyazaki & Korenaga (2019b)[^cite-miyazaki2019b] also switch the core flux at the critical melt fraction 0.4 of the lowest mantle layer (p. 3400; eq. 4, p. 3401): a boundary-layer flux above it, zero below it. A hard switch makes the flux jump. In a 1 Earth-mass run the bottom cell reaches melt fraction 0.4 at about 300 kyr, where eq. 16 gives $\mathrm{Ra}_\text{crit} \approx 1800$; the flux would fall to 0.63 of its value. Aragog blends in the logarithm instead, with the liquid weight $s$ (0 for a solid cell, 1 for a liquid cell):
 
 $$
 \ln \mathrm{Ra}_\text{crit} = s \ln 450 + (1 - s) \ln \mathrm{Ra}_{\text{crit},16}.
@@ -120,23 +120,23 @@ $$
 
 Since the flux goes as $\mathrm{Ra}_\text{crit}^{-1/3}$, it is $q = q_{450}^{\,s}\, q_{16}^{\,1-s}$.
 
-The weight $s$ is the melt weight of the log-viscosity blend of the bottom cell, `1 - visc_solid_weight` in the code. With $g$ the melt coordinate of that cell at the CMB pressure (the state that also gives $\eta_i$) and $\phi_0$ the value of $g$ clipped to \[0, 1\],
+The weight $s$ is the melt weight of the log-viscosity blend of the bottom cell, `1 - visc_solid_weight` in the code. With $g$ the melt coordinate of that cell at the CMB pressure (0 at the solidus, 1 at the liquidus; the state that also gives $\eta_i$) and $\phi_0$ the value of $g$ clipped to \[0, 1\],
 
 $$
 s = m(g)\, \tfrac{1}{2}\left[1 + \tanh\!\left(\frac{\phi_0 - \phi_\text{rheo}}{w}\right)\right] + \left[1 - m(g)\right] H(\phi_0 - \phi_v).
 $$
 
 - $\phi_\text{rheo}$ and $w$ are the centre and the width of the rheological transition (in PROTEUS `rfront_loc` and `rfront_wid`, 0.4 and 0.2 by default). Inside the mush the tanh term is 0.12 at $\phi_\text{rheo} - w$ and 0.88 at $\phi_\text{rheo} + w$.
-- $m(g)$ is the weight of the two-phase value in the [two-stage blend](phase_transitions.md#two-stage-spider-parity-blend). It is 1 inside the mush and goes to 0 outside the solidus and the liquidus, over a few `matprop_smooth_width`.
-- $H$ is the step where the single-phase viscosity switches to the melt, at the melt fraction $\phi_v$ (0.5, or `phi_visc_single` with the solid rheology on).
+- $m(g)$ is the weight of the two-phase value in the [two-stage blend](phase_transitions.md#two-stage-spider-parity-blend). It is 0.5 at the solidus and the liquidus, close to 1 more than a few `matprop_smooth_width` inside the mush (the partly molten zone between them; 0.982 at $g = 0.02$ with the default 0.01), and goes to 0 outside the mush over a few `matprop_smooth_width`.
+- $H$ is the Heaviside step where the single-phase viscosity switches to the melt, at the melt fraction $\phi_v$ (0.5, or `phi_visc_single` with the solid rheology on).
 
 So $s$ goes to 0 below the solidus and to 1 above the liquidus. The law takes every transition that the viscosity takes.
 
 Limits:
 
-- At the solidus and the liquidus ($g = 0$ and 1) the other law keeps a share of 0.009 and 0.001 with the defaults, below $10^{-6}$ at 0.05 beyond them.
+- At the solidus ($g = 0$) the liquid law keeps the weight 0.009 with the defaults, and at the liquidus ($g = 1$) the solid law keeps 0.001. At 0.05 beyond them the other law has a weight below $10^{-6}$.
 - $s$ has the step $1 - m(\phi_v)$ of the viscosity blend at $\phi_v$. At the default `matprop_smooth_width` of 0.01 the step is 0 in double precision at $\phi_v = 0.5$, $2 \times 10^{-9}$ at $\phi_v = 0.1$ and 0.018 at $\phi_v = 0.02$.
-- With $\phi_v$ close to the solidus, $s$ rises at $\phi_v$ and falls back to the tanh term above it. With $\phi_v = 0.01$ it is 0.017 just below $\phi_v$, 0.135 just above and 0.039 at $\phi_0 = 0.02$. The viscosity has the same step.
+- With $\phi_v$ close to the solidus, $s$ rises at $\phi_v$ and falls back to the tanh term above it. With $\phi_v = 0.01$ it is 0.017 just below $\phi_v$, 0.135 just above and 0.039 at $\phi_0 = 0.02$. With $\phi_v$ close to the liquidus, $s$ falls below the tanh term just under $\phi_v$ and jumps back at $\phi_v$: with $\phi_v = 0.99$ it is 0.88 just below and 0.998 just above. The viscosity has the same steps.
 - Conduction (a core colder than the mantle, or no buoyancy) does not depend on $\mathrm{Ra}_\text{crit}$.
 
 **Where this is checked.** [Critical Rayleigh number by phase](../Validation/core.md#15-critical-rayleigh-number-by-phase) on the core Validation page. A worked run of the law is in the [tutorial](../Tutorials/cmb_law_by_phase.md).

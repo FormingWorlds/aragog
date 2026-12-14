@@ -367,16 +367,21 @@ def _set_band(solver, args, loc, wid):
 @pytest.mark.smoke
 @pytest.mark.physics_invariant
 @needs_eos
-@pytest.mark.parametrize('phi', [0.45, 0.5, 0.55])
-def test_the_band_follows_the_configured_transition(phi):
-    """With the transition at 0.5 and width 0.1 both paths weight the laws at the new band."""
+@pytest.mark.parametrize(
+    ('loc', 'wid', 'phi'),
+    [(0.5, 0.1, 0.45), (0.5, 0.1, 0.5), (0.5, 0.1, 0.55), (0.95, 0.2, 0.9), (0.1, 0.2, 0.05)],
+)
+def test_the_band_follows_the_configured_transition(loc, wid, phi):
+    """Both paths weight the laws at the configured transition, also where the band
+    ``loc -+ wid`` leaves [0, 1], which the viscosity takes too."""
     from aragog.jax.solver import _dSdt_core_module_parts
 
-    solver = _phase_solver()
+    solver = _phase_config_solver()
     n, t = solver._n_stag, _threshold(solver)
     y = _bottom_state(solver, phi)
     s_default = _expected_weight(phi, solver.parameters.phase_mixed, t)
-    args = _set_band(solver, _phase_args(solver), 0.5, 0.1)
+    args = _set_band(solver, _phase_args(solver), loc, wid)
+    solver._cache_bc_constants()
     f = {}
     for law in (RA_CRIT_UPPER_LAYER, None, 'phase'):
         solver._core_module_ra_crit_cmb = law
@@ -404,27 +409,6 @@ def test_the_law_by_phase_refuses_a_transition_without_a_finite_positive_width(l
     _set_band(solver, _phase_args(solver), loc, wid)
     with pytest.raises(ValueError, match='rheological transition'):
         solver._cache_bc_constants()
-
-
-@pytest.mark.smoke
-@needs_eos
-@pytest.mark.parametrize(('loc', 'wid', 'phi'), [(0.95, 0.2, 0.9), (0.1, 0.2, 0.05)])
-def test_the_solver_takes_the_law_by_phase_at_every_band_of_the_viscosity(loc, wid, phi):
-    """The weight is the viscosity weight, so a transition whose band ``loc -+ wid`` leaves
-    [0, 1] sets up and weights the laws as the viscosity does."""
-    solver = _phase_config_solver()
-    _set_band(solver, _phase_args(solver), loc, wid)
-    solver._cache_bc_constants()
-    assert solver._core_module_ra_crit_cmb == 'phase'
-    n, y = solver._n_stag, _bottom_state(solver, phi)
-    f = {}
-    for law in (RA_CRIT_UPPER_LAYER, None, 'phase'):
-        solver._core_module_ra_crit_cmb = law
-        f[law] = solver._core_module_cmb_flux(y[n + 1], y[0], y[n - 1])
-    s = _expected_weight(phi, solver.parameters.phase_mixed, _threshold(solver))
-    assert f['phase'] == pytest.approx(
-        f[RA_CRIT_UPPER_LAYER] ** s * f[None] ** (1.0 - s), rel=1e-12
-    )
 
 
 @pytest.mark.smoke

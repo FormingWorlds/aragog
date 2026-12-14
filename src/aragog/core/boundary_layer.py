@@ -12,8 +12,8 @@ number is their eq. 16 (from Deschamps and Sotin 2000[^cite-deschamps2000]),
 ``Ra_i = alpha rho g dT_shell D^3 / (kappa eta_i)`` with the viscosity ``eta_i`` of the
 interior at ``T_m``, unless a fixed value is given
 (450 is the value Thiriet et al. take for the upper layer). The selector ``'phase'``
-takes 450 while the bottom cell is liquid and eq. 16 while it is solid, the switch of
-Miyazaki & Korenaga (2019b)[^cite-miyazaki2019b] at their critical melt fraction, blended
+takes 450 while the bottom cell is liquid and eq. 16 while it is solid (Miyazaki &
+Korenaga (2019b)[^cite-miyazaki2019b] switch at their critical melt fraction 0.4), blended
 in the logarithm of ``Ra_crit`` with the melt weight of the two-stage viscosity blend of the
 bottom cell (``1 - visc_solid_weight``), so the law and the viscosity share one rheological
 transition. The flux does not depend

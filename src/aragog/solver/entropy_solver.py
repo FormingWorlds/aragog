@@ -2552,6 +2552,7 @@ class EntropySolver:
         # core_module: build the core budget once; the aragog.core constructors validate
         # the params and the CMB radius comes from the mesh, so the geometries agree.
         if 'core_module' in (getattr(self, '_core_bc', None), getattr(bc, 'core_bc', None)):
+            from aragog.core import RA_CRIT_PHASE
             from aragog.core.module import (
                 build_core_module_budget,
                 core_module_cache_key,
@@ -2561,6 +2562,13 @@ class EntropySolver:
             params, q_radio, ra_crit = split_core_module_params(
                 getattr(bc, 'core_module_params', None)
             )
+            pm = self.parameters.phase_mixed
+            loc, wid = pm.rheological_transition_melt_fraction, pm.rheological_transition_width
+            if ra_crit == RA_CRIT_PHASE and not (math.isfinite(loc) and 0.0 < wid < math.inf):
+                raise ValueError(
+                    f"ra_crit_cmb = 'phase' needs a finite rheological transition centre and a "
+                    f'finite width above 0, got {loc}, {wid}'
+                )
             # A reset with the same inputs keeps the budget and its compiled functions.
             p_cmb = float(self._P_basic_flat[0])
             key = core_module_cache_key(params, r_cmb, p_cmb)
@@ -4581,9 +4589,9 @@ class EntropySolver:
         bl.update()
         eta_interior = first(bl.viscosity())
         by_phase = self._core_module_ra_crit_cmb == RA_CRIT_PHASE
-        s = 1.0 - first(bl.visc_solid_weight()) if by_phase else None
-        if by_phase and not math.isfinite(s):
-            raise ValueError(f'CMB liquid weight {s!r} of the bottom cell is not finite')
+        weight = 1.0 - first(bl.visc_solid_weight()) if by_phase else None
+        if by_phase and not math.isfinite(weight):
+            raise ValueError(f'CMB liquid weight {weight!r} of the bottom cell is not finite')
         return float(
             cmb_boundary_layer_flux(
                 t_hot,
@@ -4599,7 +4607,7 @@ class EntropySolver:
                 shell_thickness=float(self._r_basic_flat[-1] - self._r_basic_flat[0]),
                 shell_contrast=t_hot - t_surf,
                 interior_viscosity=eta_interior,
-                liquid_weight=s,
+                liquid_weight=weight,
             )
         )
 
