@@ -6400,6 +6400,8 @@ class EntropySolver:
                             np.append(rho * self._volume_flat, 0.0),
                             rate_delta,
                         )
+                    except _RHS_FAULTS:
+                        raise
                     except Exception as exc:
                         logger.warning(
                             'rate cap: dS/dt evaluation failed (%s); max_step 1 yr', exc
