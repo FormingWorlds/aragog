@@ -1,8 +1,8 @@
 # The switch of the mixing-length law at zero entropy gradient
 
-How does the eddy diffusivity change where the entropy gradient of a melt changes sign? This tutorial evaluates the mixing-length law on 7 gradients around $\partial S/\partial r = 0$, with the hard switch and with the default smooth switch, and then does the same for the diffusivity floor.
+How does the eddy diffusivity change where the entropy gradient of a melt changes sign? This tutorial evaluates the mixing-length law on 7 gradients around $\partial S/\partial r = 0$, with the default hard switch and with the smooth switch, and then does the same for the diffusivity floor.
 
-The smooth switch turns the drive, the floor and the chemical eddy diffusivity $\kappa_c$ on over a width $w$ = `energy.mlt_switch_width` (default $10^{-8}$ J kg$^{-1}$ K$^{-1}$ m$^{-1}$); $w = 0$ gives the hard switch. The blocks below use the JAX function `compute_mlt` with material properties given by hand, so they need no tables of the equation of state (EOS). They need the JAX extra (`pip install -e '.[jax]'`). Run them in one Python session from the root of the repository.
+The smooth switch turns the drive, the floor and the chemical eddy diffusivity $\kappa_c$ on over a width $w$ = `energy.mlt_switch_width` (here $10^{-8}$ J kg$^{-1}$ K$^{-1}$ m$^{-1}$); the default $w = 0$ gives the hard switch. The blocks below use the JAX function `compute_mlt` with material properties given by hand, so they need no tables of the equation of state (EOS). They need the JAX extra (`pip install -e '.[jax]'`). Run them in one Python session from the root of the repository.
 
 [The switch at zero entropy gradient](../Explanations/mixing_length.md#the-switch-at-zero-entropy-gradient) explains the law, and [its validation](../Validation/numerics.md#the-switch-at-zero-entropy-gradient) shows the checks.
 
@@ -20,7 +20,7 @@ import jax.numpy as jnp
 from aragog.jax.phase import MeshArrays, PhaseParams, PhaseProperties, compute_mlt
 
 n = 8  # basic nodes: 0 is the CMB node, 1 to 7 take the gradients below
-w = 1.0e-8  # J/kg/K/m, the default energy.mlt_switch_width
+w = 1.0e-8  # J/kg/K/m, energy.mlt_switch_width of the smooth switch
 r = jnp.linspace(3.5e6, 6.371e6, n)
 p = jnp.linspace(120e9, 1e9, n)
 mesh = MeshArrays(
@@ -56,7 +56,7 @@ dsdr = w * jnp.array([-20.0, 20.0, 5.0, 1.0, 0.0, -1.0, -5.0, -20.0])
 base = dict(phi_rheo=0.4, phi_width=0.15, eddy_diff_thermal=1.0)
 laws = {
     'hard': PhaseParams(kappah_floor=0.0, mlt_switch_width=0.0, **base),
-    'smooth': PhaseParams(kappah_floor=0.0, **base),  # default width
+    'smooth': PhaseParams(kappah_floor=0.0, mlt_switch_width=w, **base),
 }
 kh = {name: compute_mlt(dsdr, melt, mesh, law)[0] for name, law in laws.items()}
 print('dS/dr / w   kh hard [m^2/s]   kh smooth [m^2/s]   F_conv smooth [W/m^2]')

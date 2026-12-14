@@ -520,7 +520,7 @@ Which rule causes the gap in this run is not measured; near $96\text{ Myr}$ in t
 ## The switch at zero entropy gradient
 
 The mixing-length law turns convection on where the entropy gradient $\partial S/\partial r$ becomes negative.
-By default it does so over a small width $w$ = `energy.mlt_switch_width` ($10^{-8}$ J kg$^{-1}$ K$^{-1}$ m$^{-1}$), with the softplus drive and the logistic weight on the floor and on $\kappa_c$ of [Mixing-length theory](../Explanations/mixing_length.md#the-switch-at-zero-entropy-gradient).
+With the default `energy.mlt_switch_width` $w = 0$ the switch is hard. With $w > 0$ it acts over the width $w$, with the softplus drive and the logistic weight on the floor and on $\kappa_c$ of [Mixing-length theory](../Explanations/mixing_length.md#the-switch-at-zero-entropy-gradient).
 The cases below check that formula, its limit far from the switch, the hard switch at $w = 0$, and the agreement of the NumPy and JAX code inside the switch.
 The last part is a record of coupled runs that shows what the switch does in a run; it is not a test.
 In this section $x = -\partial S/\partial r$, and $a$ is the factor of the inviscid branch, $\kappa_h = a\,x^{1/2}$ with the hard switch.
@@ -571,16 +571,16 @@ In this section $x = -\partial S/\partial r$, and $a$ is the factor of the invis
 
 **Why this check exists.** Aragog has 2 codes of the right-hand side, NumPy and JAX, and `use_jax_jacobian` selects the one a CVODE run uses. A width or a formula that differs between them gives 2 different laws.
 
-**What it tests.** The test builds a `core_module` solver state whose interior gradients all lie within $\pm 3.5w$, on both sides of 0. Both right-hand sides run on this state at the default $w$ and at $3w$, each with the floor on and off, and the test compares their rates.
+**What it tests.** The test builds a `core_module` solver state whose interior gradients all lie within $\pm 3.5w$, on both sides of 0. Both right-hand sides run on this state at $w = 10^{-8}$ J kg$^{-1}$ K$^{-1}$ m$^{-1}$ and at $3w$, each with the floor on and off, and the test compares their rates.
 
 **How we know the right answer.** The 2 implementations are independent codes of the same law. On the same state with the hard switch they differ by $1.3 \times 10^{-10}$ relative, because each rate is a small difference of large face fluxes.
 
 **Why it matters.** A run must give the same result on either path, also where many gradients sit near 0, as in a convecting melt.
 
-![Entropy rate per node on the NumPy and JAX paths at the default width](../assets/validation/mlt_switch_numpy_jax_rhs_1w.svg#only-light){ width="80%" }
-![Entropy rate per node on the NumPy and JAX paths at the default width](../assets/validation/mlt_switch_numpy_jax_rhs_1w_dark.svg#only-dark){ width="80%" }
+![Entropy rate per node on the NumPy and JAX paths at a width of 1e-8 J/kg/K/m](../assets/validation/mlt_switch_numpy_jax_rhs_1w.svg#only-light){ width="80%" }
+![Entropy rate per node on the NumPy and JAX paths at a width of 1e-8 J/kg/K/m](../assets/validation/mlt_switch_numpy_jax_rhs_1w_dark.svg#only-dark){ width="80%" }
 
-**How to read the plot.** The x axis is the radius of each entropy node and the y axis its rate $\mathrm{d}S/\mathrm{d}t$ on a symmetric log scale, linear below $10^{-7}$, with the floor on, at the default $w$ (the test writes the same plot at $3w$). The interior rates are at most $1.4 \times 10^{-6}$ in size and the surface rate is $-6.9$. The wide NumPy curve and the dashed JAX curve overlap; the test asserts their residual. On the same state the test asserts that the NumPy rate at $w = 0$ differs by more than $10^{-3}$ of itself, so the comparison is not empty.
+**How to read the plot.** The x axis is the radius of each entropy node and the y axis its rate $\mathrm{d}S/\mathrm{d}t$ on a symmetric log scale, linear below $10^{-7}$, with the floor on, at $w = 10^{-8}$ J kg$^{-1}$ K$^{-1}$ m$^{-1}$ (the test writes the same plot at $3w$). The interior rates are at most $1.4 \times 10^{-6}$ in size and the surface rate is $-6.9$. The wide NumPy curve and the dashed JAX curve overlap; the test asserts their residual. On the same state the test asserts that the NumPy rate at $w = 0$ differs by more than $10^{-3}$ of itself, so the comparison is not empty.
 
 ??? info "Test details"
     - Reference: the NumPy right-hand side
