@@ -1073,6 +1073,7 @@ def _dSdt_core_module_parts(t: float, state_ext: jax.Array, args: tuple) -> RhsP
     bl = evaluate_phase(eos, params, mesh.P_basic[:1], jnp.reshape(s_bl, (1,)))
     # Ra_i of eq. 16 takes the interior viscosity: the bottom cell's own state, at T_m.
     interior = evaluate_phase(eos, params, mesh.P_basic[:1], S[:1])
+    w_liq, law_on = 1.0 - interior.visc_solid_weight[0], phase_law > 0.0
     heat_flux = heat_flux.at[0].set(
         cmb_boundary_layer_flux(
             t_hot,
@@ -1089,10 +1090,12 @@ def _dSdt_core_module_parts(t: float, state_ext: jax.Array, args: tuple) -> RhsP
             shell_contrast=t_hot
             - jnp.where(jnp.isnan(t_surf), eos.temperature(mesh.P_stag[-1], S[-1]), t_surf),
             interior_viscosity=interior.viscosity[0],
-            liquid_weight=jnp.where(
-                phase_law > 0.0, 1.0 - interior.visc_solid_weight[0], jnp.nan
-            ),
+            liquid_weight=jnp.where(law_on, w_liq, jnp.nan),
         )
+    )
+    # NaN is the off value of the weight: a weight that is not finite under the law gives NaN.
+    heat_flux = heat_flux.at[0].set(
+        jnp.where(law_on & ~jnp.isfinite(w_liq), jnp.nan, heat_flux[0])
     )
 
     dTdS_cmb = phase_basic.temperature_slope[0]
