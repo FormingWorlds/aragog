@@ -64,3 +64,36 @@ def test_a_real_jax_factory_at_another_width_is_refused():
     solver._check_jax_factory_width(same)
     with pytest.raises(ValueError, match=r'mlt_switch_width \(3e-08\) does not match'):
         solver._check_jax_factory_width(other)
+
+
+@needs_eos
+def test_a_failed_diffusivity_check_in_the_rate_cap_reaches_the_caller(monkeypatch):
+    """On the JAX right-hand side the NumPy state runs only in the max-step rule of the rate
+    cap; a failed check_mlt_diffusivities there ends the call and keeps the call start."""
+    from aragog.solver import entropy_solver as es
+    from aragog.solver import entropy_state
+    from tests.test_cmb_closure_ledger import _jax_factory, _solver
+
+    real, inside, failed = entropy_state.check_mlt_diffusivities, [False], []
+
+    def negated(dsdr, kappa_h, kappa_c, inputs=()):
+        failed.extend([1] if inside[0] else [])
+        real(dsdr, -np.abs(kappa_h) - 1.0 if inside[0] else kappa_h, kappa_c, inputs)
+
+    segments = es.EntropySolver._solve_cvode_segments
+
+    def flagged(self, *args, **kw):
+        inside[0] = True
+        try:
+            return segments(self, *args, **kw)
+        finally:
+            inside[0] = False
+
+    monkeypatch.setattr(entropy_state, 'check_mlt_diffusivities', negated)
+    monkeypatch.setattr(es.EntropySolver, '_solve_cvode_segments', flagged)
+    solver = _solver(0.9, end_time=20.0, solver_method='cvode', use_jax_jacobian=True)
+    solver.parameters.energy.phase_boundary_cap = 'rate'
+    solver.set_jax_cvode_factory(_jax_factory(solver)[0])
+    with pytest.raises(entropy_state.MLTDiffusivityError):
+        solver.solve()
+    assert failed == [1] and getattr(solver, '_solution', None) is None
