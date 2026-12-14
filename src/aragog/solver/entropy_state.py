@@ -766,8 +766,10 @@ class EntropyState:
         if w > 0.0:
             conv_drive = w * np.logaddexp(0.0, -self._dSdr / w)
             floor_mask = np.exp(-np.logaddexp(0.0, self._dSdr / w))  # logistic
+            kc_weight = floor_mask.copy()  # kappa_c weight 1 / (1 + exp(u)), u = (dS/dr) / w
         else:
             floor_mask = self._dSdr < self._convective_threshold
+            kc_weight = 1.0
             conv_drive = np.maximum(
                 _smooth_abs_neg(self._dSdr, eps=1.0e-30),
                 self._convective_threshold * self._is_convective,
@@ -865,12 +867,12 @@ class EntropyState:
             else:
                 eddy = np.full_like(kh_raw, -self._eddy_diff_thermal)
 
-            # Chemical eddy diffusivity uses raw kh (before floor and thermal scaling),
-            # matching SPIDER's matprop.c lines 318-325
+            # Chemical eddy diffusivity from raw kh (before floor and thermal scaling), as SPIDER;
+            # at w > 0 it takes the logistic weight, so stable faces outside the band carry none.
             if self._eddy_diff_chem > 0:
-                kappac = self._eddy_diff_chem * kh_raw
+                kappac = self._eddy_diff_chem * kh_raw * kc_weight
             else:
-                kappac = np.full_like(kh_raw, -self._eddy_diff_chem)
+                kappac = np.full_like(kh_raw, -self._eddy_diff_chem) * kc_weight
 
             kh_mlt_1 = float(eddy[1]) if len(eddy) >= 2 else 0.0
             kh_floor_0 = 0.0

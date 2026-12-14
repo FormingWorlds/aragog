@@ -209,10 +209,11 @@ def test_zero_width_never_takes_the_smooth_path(monkeypatch):
 
 
 def _kappa(x, ml, nu, floor=0.0, phi=1.0):
-    """kappa_h and kappa_c of the smooth law from its closed form (rheology off, eddy factors 1)."""
-    kc = _kc(W * np.logaddexp(0.0, x / W), ml, nu)
+    """kappa_h and kappa_c of the smooth law from its closed form (rheology off, eddy factors 1):
+    kappa_c is kh_raw times the logistic weight 1 / (1 + exp(u)), u = -x / w."""
+    kh_raw = _kc(W * np.logaddexp(0.0, x / W), ml, nu)
     weight = expit(x / W) * float(tanh_weight(jnp.asarray(phi), 0.4, 0.15))
-    return np.maximum(kc, floor * weight), kc
+    return np.maximum(kh_raw, floor * weight), kh_raw * expit(x / W)
 
 
 def _kc(d, ml, nu):
@@ -269,10 +270,11 @@ def test_the_smooth_law_curvature_is_bounded_and_converges_outside_the_band(vali
     ml, nu = INVISCID
     a = ml * np.sqrt(G * ALPHA * T / CP * ml**2 / 16.0)
     x = np.linspace(-40 * W, 40 * W, 8001)
-    _, kc = _jax_kappa(np.concatenate([x, [0.0, 5 * W, 20 * W, 40 * W]]), ml, nu)  # 1 compile
-    kc, k0 = kc[:-4], kc[-4:]
+    # kappa_h at floor 0 is kh_raw of the drive; node 0 (CMB rule) is a dummy, 1 compile
+    kh, _ = _jax_kappa(np.concatenate([x[:1], x, [0.0, 5 * W, 20 * W, 40 * W]]), ml, nu)
+    kh, k0 = kh[1:-4], kh[-4:]
     h = x[1] - x[0]
-    k2 = np.diff(kc, 2) / h**2
+    k2 = np.diff(kh, 2) / h**2
     assert np.max(np.abs(k2)) <= 1.05 * 0.0745 * a / W**1.5
     assert k0[0] == pytest.approx(a * np.sqrt(W * np.log(2.0)), rel=1e-12)
     rel = k0[1:] / (a * np.sqrt(np.array([5, 20, 40]) * W)) - 1.0
@@ -288,12 +290,12 @@ def test_the_smooth_law_curvature_is_bounded_and_converges_outside_the_band(vali
         fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(8.4, 3.6))
         ax1.plot(u, hard / (a * np.sqrt(W)), '--', color='C1', label='hard switch')
         ax1.plot(
-            u, kc[keep] / (a * np.sqrt(W)), '-', color='C0', lw=2.0, label='softplus drive'
+            u, kh[keep] / (a * np.sqrt(W)), '-', color='C0', lw=2.0, label='softplus drive'
         )
         ax1.set_ylabel(r'$\kappa/(a w^{1/2})$')
         ax1.set_xlim(-10, 10)
         ax1.set_ylim(0, 3.4)
-        slope = np.gradient(kc, h)[keep] * np.sqrt(W) / a
+        slope = np.gradient(kh, h)[keep] * np.sqrt(W) / a
         slope_hard = np.where(u > 0, 0.5 / np.sqrt(np.maximum(u, 1e-300)), 0.0)
         ax2.plot(u, slope_hard, '--', color='C1', label='hard switch')
         ax2.plot(u, slope, '-', color='C0', lw=2.0, label='softplus drive')
@@ -378,7 +380,8 @@ def test_the_numpy_law_outside_10_widths_stays_within_its_tail():
 
 def test_the_numpy_law_inside_the_band_matches_its_closed_form():
     """Inside the band, |dS/dr| <= 3 w, the NumPy state gives kappa_c of the hard switch at the drive
-    w ln(1 + exp(-u)), and a kappa_h floor share proportional to the logistic weight 1 / (1 + e^u)."""
+    w ln(1 + exp(-u)) times the logistic weight 1 / (1 + e^u), and a kappa_h floor share
+    proportional to the same weight."""
     u = np.linspace(-3.0, 3.0, 13)
     faces = slice(1, 1 + u.size)
     out = {}
@@ -389,7 +392,8 @@ def test_the_numpy_law_inside_the_band_matches_its_closed_form():
         out[w] = [np.ravel(a)[faces].copy() for a in (s.state._dSdr, s.state._kappac)]
         out[w].append(np.ravel(s.state._eddy_diffusivity)[faces].copy())
     g, kc, kh = out[W]
-    np.testing.assert_allclose(kc, out[0.0][1], rtol=1e-4)  # the mesh gradients differ by 1e-5
+    # the mesh gradients differ by 1e-5; kappa_c carries the logistic weight 1 / (1 + exp(u))
+    np.testing.assert_allclose(kc, out[0.0][1] * expit(-g / W), rtol=1e-4)
     share = kh / expit(-g / W)
     assert np.all(kh > kc) and np.ptp(share) <= 1e-12 * share[0]
 

@@ -951,7 +951,9 @@ def compute_mlt(
         drive = w * jnp.logaddexp(0.0, -dSdr / w)
         conv_mask = jnp.ones_like(dSdr)
         floor_mask = jnp.exp(-jnp.logaddexp(0.0, dSdr / w))  # logistic, exact in both tails
+        kc_weight = floor_mask  # kappa_c weight 1 / (1 + exp(u)), u = (dS/dr) / w
     else:
+        kc_weight = 1.0
         # |dS/dr| as 0.5*(|x| + sqrt(x^2 + eps^2)): equal to |x| for |x| >> eps, with a
         # finite gradient at x = 0, where the backward pass of jnp.abs can give NaN.
         eps_abs = 1.0e-30
@@ -1006,8 +1008,8 @@ def compute_mlt(
         jnp.full_like(kh_raw, -params.eddy_diff_thermal),
     )
 
-    # Chemical eddy diffusivity (from raw kh, before floor)
-    kappa_c = jnp.where(
+    # Chemical eddy diffusivity from raw kh (before floor), with the logistic weight at w > 0
+    kappa_c = kc_weight * jnp.where(
         params.eddy_diff_chemical > 0,
         params.eddy_diff_chemical * kh_raw,
         jnp.full_like(kh_raw, -params.eddy_diff_chemical),

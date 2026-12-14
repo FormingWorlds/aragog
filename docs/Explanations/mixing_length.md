@@ -52,7 +52,7 @@ $$
 d(x) = w \ln\!\big(1 + e^{x/w}\big), \qquad f(x) = \frac{1}{1 + e^{-x/w}}.
 $$
 
-$d$ replaces $\max(x, 0)$ in the viscous and inviscid velocity scales $v_\mathrm{visc}$ and $v_\mathrm{inv}$ ([Heat transport](heat_transport.md#eddy-diffusivity)), and $f$ multiplies the floor.
+$d$ replaces $\max(x, 0)$ in the viscous and inviscid velocity scales $v_\mathrm{visc}$ and $v_\mathrm{inv}$ ([Heat transport](heat_transport.md#eddy-diffusivity)), and $f$ multiplies the floor and the chemical eddy diffusivity $\kappa_c$.
 For large positive $x$, $d \to x$ and $f \to 1$; for large negative $x$, both go to 0.
 
 On the inviscid branch $\kappa_h = a\,d^{1/2}$, with $a = l\,[\alpha g T l^2/(16 c_p)]^{1/2}$.
@@ -81,6 +81,8 @@ For $u$ from 0 to a few, the law carries heat down the entropy gradient:
 - Where the floor sets $\kappa_h$, the flux goes as $u/(1 + e^{u})$ with its peak at $u = 1.278$.
 
 Below the peak this flux grows with the gradient, so the face relaxes toward $u = 0$. Above it the flux falls as the gradient grows, so the face steepens until the flux is negligible. Where the temperature still falls upward, the downward flux runs against the temperature gradient and lowers the total entropy. It moves heat from one cell into the next, so energy is conserved.
+
+The chemical mixing flux $F_\mathrm{mix}$ ([Two-phase flow](two_phase_flow.md#chemical-mixing-of-melt-fraction)) is linear in $\kappa_c$, and $\kappa_c$ carries the weight $f$: on a stable face it is 0.119 of its unweighted value at $u = 2$, $6.7\times10^{-3}$ at $u = 5$ and $2.1\times10^{-9}$ at $u = 20$. So a face more than a few $w$ on the stable side carries no mixing flux, the limit of the hard switch with a positive `eddy_diffusivity_chemical`. A negative `eddy_diffusivity_chemical` gives $\kappa_c$ = its magnitude times $f$; a $\kappa_c$ fixed on every node needs $w = 0$.
 
 Each solver call reports where stable faces mix above conduction and how much heat flows into the core ([Energy diagnostics](energy_diagnostics.md#stable-face-mixing-of-a-call)).
 
