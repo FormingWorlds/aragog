@@ -231,7 +231,6 @@ def test_the_mixing_flux_of_a_mush_takes_the_logistic_weight(validation_plot):
 
     u_all = np.arange(-10.0, 40.01, 0.5)
     med = {k: [] for k in ('hard', 'A', 'B')}
-    n_faces = 0
     for u in u_all:
         yy = y.copy()
         yy[:n] = s_mid + np.concatenate([[0.0], np.cumsum(u * W * dr)])
@@ -240,15 +239,13 @@ def test_the_mixing_flux_of_a_mush_takes_the_logistic_weight(validation_plot):
         j_hard = run(yy, 0.0, 1.0)[0]
         j_a = kh_raw * j_unit  # kappa_c without the weight
         ref = expit(-g / W) * j_a
-        on = ref != 0.0
-        np.testing.assert_allclose(j_b[on], ref[on], rtol=1e-12, atol=0.0)
-        n_faces += int(on.sum())
+        assert j_b.size == 8 and np.all(ref != 0.0)
+        np.testing.assert_allclose(j_b, ref, rtol=1e-12, atol=0.0)
         for k, j in (('hard', j_hard), ('A', j_a), ('B', j_b)):
             med[k].append(float(np.median(j)))
         if u in (-2.0, 0.0):
-            ratio = np.median(j_b[on] / j_a[on])
+            ratio = np.median(j_b / j_a)
             assert ratio == pytest.approx(0.881 if u < 0 else 0.5, abs=2e-3)
-    assert n_faces == 8 * u_all.size
 
     def figure():
         import matplotlib.pyplot as plt

@@ -40,7 +40,7 @@ def _mlt(g, edc, edt=1.0, surface_floor=True):
 
 def _jax(u, edc, edt=1.0, surface_floor=True):
     """kappa_h and kappa_c as arrays on faces at u = (dS/dr) / w."""
-    return map(np.asarray, _mlt(jnp.asarray(u * W), edc, edt, surface_floor))
+    return tuple(np.asarray(a) for a in _mlt(jnp.asarray(u * W), edc, edt, surface_floor))
 
 
 @pytest.mark.physics_invariant
@@ -70,8 +70,8 @@ def test_jax_constant_mode_kappa_c_takes_the_logistic_weight(surface_floor):
 @pytest.mark.parametrize('edc', [1.0, -5.0])
 def test_jax_kappa_c_derivative_in_the_band_matches_a_finite_difference(edc):
     """The diagonal of jax.jacrev of kappa_c in dS/dr (reverse mode, as the CVODE Jacobian) equals
-    a central difference with a step of 1e-3 w, for u from -4 to 5 (node 0 is the CMB rule), to
-    1e-6 of its largest value; kappa_c of a face does not depend on another face."""
+    a central difference with a step of 1e-3 w, for u from -5 to 5, to 1e-6 of its largest value;
+    kappa_c of a face does not depend on another face."""
     import jax
 
     def kc(g):
@@ -80,9 +80,9 @@ def test_jax_kappa_c_derivative_in_the_band_matches_a_finite_difference(edc):
     g, h = jnp.asarray(np.linspace(-5.0, 5.0, 11) * W), 1e-3 * W
     jac = np.asarray(jax.jacrev(kc)(g))
     fd = (np.asarray(kc(g + h)) - np.asarray(kc(g - h))) / (2.0 * h)
-    scale = np.max(np.abs(fd[1:]))
-    np.testing.assert_allclose(np.diag(jac)[1:], fd[1:], rtol=0.0, atol=1e-6 * scale)
-    assert scale > 0.0 and np.all(jac[1:][~np.eye(11, dtype=bool)[1:]] == 0.0)
+    scale = np.max(np.abs(fd))
+    np.testing.assert_allclose(np.diag(jac), fd, rtol=0.0, atol=1e-6 * scale)
+    assert scale > 0.0 and np.all(jac[~np.eye(11, dtype=bool)] == 0.0)
 
 
 def _numpy_state(u, edc, edt=1.0, surface=False):
