@@ -241,11 +241,11 @@ def _phase_solver():
     return solver
 
 
-def _phase_config_solver():
-    """Core-module solver whose boundary configuration sets ``ra_crit_cmb = 'phase'``."""
+def _config_solver(law='phase'):
+    """Core-module solver whose boundary configuration sets ``ra_crit_cmb`` to ``law``."""
     from tests.test_entropy_solver_core_module_smoke import CORE_MODULE_PARAMS, _build
 
-    params = {**CORE_MODULE_PARAMS, 'ra_crit_cmb': 'phase'}
+    params = {**CORE_MODULE_PARAMS, 'ra_crit_cmb': law}
     return _build('core_module', entropy_eos_copy(), params, s_init='driven')
 
 
@@ -376,7 +376,7 @@ def test_the_band_follows_the_configured_transition(loc, wid, phi):
     ``loc -+ wid`` leaves [0, 1], which the viscosity takes too."""
     from aragog.jax.solver import _dSdt_core_module_parts
 
-    solver = _phase_config_solver()
+    solver = _config_solver()
     n, t = solver._n_stag, _threshold(solver)
     y = _bottom_state(solver, phi)
     s_default = _expected_weight(phi, solver.parameters.phase_mixed, t)
@@ -404,11 +404,23 @@ def test_the_band_follows_the_configured_transition(loc, wid, phi):
 def test_the_law_by_phase_refuses_a_transition_without_a_finite_positive_width(loc, wid):
     """The weight needs a finite centre and a finite width above 0; with the solid rheology
     off the law by phase still refuses other values at setup."""
-    solver = _phase_config_solver()
+    solver = _config_solver()
     assert not solver._rheology_enabled
     _set_band(solver, _phase_args(solver), loc, wid)
     with pytest.raises(ValueError, match='rheological transition'):
         solver._cache_bc_constants()
+
+
+@pytest.mark.smoke
+@needs_eos
+@pytest.mark.parametrize('law', [RA_CRIT_UPPER_LAYER, None])
+@pytest.mark.parametrize(('loc', 'wid'), [(0.4, 0.0), (float('nan'), 0.2)])
+def test_the_other_laws_take_a_transition_that_the_law_by_phase_refuses(law, loc, wid):
+    """Setup refuses a transition without a finite centre and width only under the law by phase."""
+    solver = _config_solver(law)
+    _set_band(solver, _phase_args(solver), loc, wid)
+    solver._cache_bc_constants()
+    assert solver._core_module_ra_crit_cmb == law
 
 
 @pytest.mark.smoke
