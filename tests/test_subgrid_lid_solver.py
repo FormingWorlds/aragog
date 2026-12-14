@@ -1321,6 +1321,52 @@ def test_handover_in_the_call(eos, method):
         assert any(seg[1] == 'lid' for seg in sol.segments)
 
 
+_STOP_CASES = [(m, 'fault') for m in _methods()] + [(m, 'bound') for m in _methods()[1:]]
+
+
+@pytest.mark.parametrize(('method', 'stop'), _STOP_CASES)
+def test_a_call_stopped_after_its_hand_over_holds_the_call_start(eos, method, stop):
+    """A call that stops after its lid hand-over, on a CMB fault of the right-hand side or on
+    the step bound, keeps the solution and the hand-over time it held at the call start."""
+    from aragog.solver import entropy_solver as es
+
+    def build():
+        s = _solver(eos, end=1.0)
+        if method != 'radau':
+            s.parameters.energy.solver_method = 'cvode'
+            s.parameters.energy.use_jax_jacobian = False
+            s.parameters.energy.phase_boundary_cap = method.split('-')[1]
+        s._lid_handover_armed = lambda: True
+        s._lid_root_value = lambda t, y: -1.0 if y[-2] == 0.0 else (t - 0.4) / 0.4
+        return s
+
+    s = build()
+    if stop == 'bound':
+        free = build()
+        free.solve()
+        s.parameters.solver.max_steps_per_call = free._call_steps - 1
+    else:
+        rhs = s._dSdt_single
+
+        def faulty(t, y):
+            if y[-2] == 0.0:
+                raise es.CMBClosureError('fault after the hand-over')
+            return rhs(t, y)
+
+        s._dSdt_single = faulty
+    held, held_time = getattr(s, '_solution', None), s._lid_handover_time
+    with pytest.raises(
+        es.AragogStepBoundError if stop == 'bound' else es.CMBClosureError
+    ) as err:
+        s.solve()
+    if stop == 'bound':
+        assert err.value.t_stop > 0.4
+    assert getattr(s, '_solution', None) is held
+    assert s._lid_handover_time == held_time or (
+        math.isnan(held_time) and math.isnan(s._lid_handover_time)
+    )
+
+
 @pytest.mark.skipif(not _methods()[1:], reason='CVODE not available')
 # about 110 s alone on CI, over 300 s with coverage and 4 xdist workers
 @pytest.mark.timeout(900)
