@@ -67,11 +67,22 @@ Limits:
 - $w$ must be 0 or a number from $10^{-30}$ to $10^{3}$; any other value raises `ValueError` when the configuration loads. The upper limit is far above the entropy gradients of magma ocean runs, which stay below about 2 J kg⁻¹ K⁻¹ m⁻¹ in the runs we checked; a wider switch spans every face.
 - $w > 0$ with `convective_threshold` above 0 raises `ValueError`, because the smooth switch replaces the shift by $D$.
 - $w = 0$ gives the hard switch.
-- On a weakly stable face, with $u = (\partial S/\partial r)/w$ from 0 to a few, the law carries heat down the entropy gradient: $|F_\mathrm{conv}| = \rho T a\,w^{3/2}\,u\,[\ln(1 + e^{-u})]^{1/2}$, at most $0.7138\,\rho T a\,w^{3/2}$ at $u = 2.116$ on the inviscid branch. For the melt cell of the example above, with $\rho = 4500$ kg m$^{-3}$, that is 1.1e3 W m$^{-2}$. Where the viscous branch sets $\kappa_h$, which is proportional to the drive, the flux goes as $u\,\ln(1 + e^{-u})$ and peaks at $u = 1.145$; where the floor sets it, as $u/(1 + e^{u})$ with its peak at $u = 1.278$.
-- Below the peak this flux grows with the gradient, so the face relaxes toward $u = 0$. Above it the flux falls as the gradient grows, so the face steepens until the flux is negligible. Where the temperature still falls upward, the downward flux runs against the temperature gradient and lowers the total entropy. It moves heat from one cell into the next, so energy is conserved.
-- Each solver call reports where stable faces mix above conduction and how much heat flows into the core ([Energy diagnostics](energy_diagnostics.md#stable-face-mixing-of-a-call)).
 
 **Where this is checked.** [Validation: the switch at zero entropy gradient](../Validation/numerics.md#the-switch-at-zero-entropy-gradient); what the switch does in a coupled run is in [The switch in a coupled run](../Validation/numerics.md#the-switch-in-a-coupled-run).
+
+## Heat flow down a weakly stable face
+
+How much heat does the smooth law carry down a stable entropy gradient?
+On a stable face $x < 0$; write $u = -x/w = (\partial S/\partial r)/w$.
+For $u$ from 0 to a few, the law carries heat down the entropy gradient:
+
+- On the inviscid branch $|F_\mathrm{conv}| = \rho T a\,w^{3/2}\,u\,[\ln(1 + e^{-u})]^{1/2}$, at most $0.7138\,\rho T a\,w^{3/2}$ at $u = 2.116$. For the melt cell of the example above, with $\rho = 4500$ kg m$^{-3}$, that is 1.1e3 W m$^{-2}$.
+- Where the viscous branch sets $\kappa_h$, which is proportional to the drive, the flux goes as $u\,\ln(1 + e^{-u})$ and peaks at $u = 1.145$.
+- Where the floor sets $\kappa_h$, the flux goes as $u/(1 + e^{u})$ with its peak at $u = 1.278$.
+
+Below the peak this flux grows with the gradient, so the face relaxes toward $u = 0$. Above it the flux falls as the gradient grows, so the face steepens until the flux is negligible. Where the temperature still falls upward, the downward flux runs against the temperature gradient and lowers the total entropy. It moves heat from one cell into the next, so energy is conserved.
+
+Each solver call reports where stable faces mix above conduction and how much heat flows into the core ([Energy diagnostics](energy_diagnostics.md#stable-face-mixing-of-a-call)).
 
 ## The mixing-length profile and the core-mantle boundary
 
