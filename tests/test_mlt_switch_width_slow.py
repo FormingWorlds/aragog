@@ -22,11 +22,12 @@ W = MLT_SWITCH_WIDTH_DEFAULT
 @needs_eos
 @pytest.mark.parametrize('w', [W, 3.0 * W], ids=['default-width', 'other-width'])
 @pytest.mark.parametrize('no_floor', [False, True], ids=['floor', 'no-floor'])
-def test_numpy_and_jax_rhs_agree_inside_the_band(no_floor, w):
+def test_numpy_and_jax_rhs_agree_inside_the_band(no_floor, w, request):
     """On a state whose interior gradients lie in [-3 w, 3 w] the numpy and JAX RHS agree to
     5e-10, and the width changes the numpy RHS there (the check is not vacuous). The floor of
     the harness exceeds the mixing-length diffusivity there; without it the drive sets kappa_h.
-    A second width catches a width fixed at the default in one of the 2 paths."""
+    A second width catches a width fixed at the default in one of the 2 paths. With the floor
+    the plot shows dS/dt per node on both paths."""
     from aragog.jax.solver import dSdt_core_module
     from tests.test_jax_dsdt_core_module import (
         _build_jax_pieces,
@@ -54,3 +55,25 @@ def test_numpy_and_jax_rhs_agree_inside_the_band(no_floor, w):
     solver.state._mlt_switch_width = 0.0
     f_hard = np.asarray(solver.dSdt(0.0, y)).ravel()
     assert np.max(np.abs(f_hard[:n] - f_np[:n]) / np.abs(f_np[:n])) > 1e-3
+    if no_floor:
+        return
+
+    def figure():
+        import matplotlib.pyplot as plt
+
+        fig, ax = plt.subplots(figsize=(6.0, 3.2))
+        km = r / 1e3
+        ax.plot(km, f_np[:n], '-', lw=2.4, alpha=0.5, label='NumPy')
+        ax.plot(km, f_jax[:n], '--', lw=1.2, label='JAX')
+        ax.set(xlabel='Radius [km]', ylabel='$dS/dt$ [W kg$^{-1}$ K$^{-1}$]')
+        ax.set_yscale('symlog', linthresh=1e-7)  # interior rates near 1e-6, surface near -7
+        ax.set_yticks([1e-6, 0.0, -1e-6, -1e-3, -1.0])
+        legend = fig.legend(
+            loc='center left', bbox_to_anchor=(0.76, 0.5), fontsize=8, frameon=False
+        )
+        fig.tight_layout(rect=(0.0, 0.0, 0.75, 1.0))
+        fig.canvas.draw()  # the legend stays outside the axes, so it crosses no line
+        assert not legend.get_window_extent().overlaps(ax.get_window_extent())
+        return fig
+
+    request.getfixturevalue('validation_plot')(figure, f'mlt_switch_numpy_jax_rhs_{w / W:.0f}w')

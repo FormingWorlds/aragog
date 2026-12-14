@@ -556,11 +556,14 @@ In this section $x = -\partial S/\partial r$, and $a$ is the factor of the invis
 
 **Why it matters.** The hard switch stays available for comparisons with SPIDER and for runs that set `convective_threshold`.
 
-This case has no plot: it checks that 57 arrays agree with stored arrays to a relative $10^{-12}$, which has no curve to draw.
+![Eddy diffusivity at zero width against the unstable entropy gradient, new build and stored arrays, for 3 regimes](../assets/validation/mlt_switch_zero_width_kappa_h.svg#only-light){ width="80%" }
+![Eddy diffusivity at zero width against the unstable entropy gradient, new build and stored arrays, for 3 regimes](../assets/validation/mlt_switch_zero_width_kappa_h_dark.svg#only-dark){ width="80%" }
+
+**How to read the plot.** The x axis is the unstable entropy gradient $-\partial S/\partial r$ and the y axis the JAX $\kappa_h$ at $D = 0$, both on log scales. Each colour is one regime of mixing length $l$ and viscosity $\nu$; lines are the new build at $w = 0$ and open circles the stored arrays. The floor-resolving and viscous values are equal up to a gradient of $10^{-4}$, so their curves differ only in the last segment. The circles sit on the lines; the test asserts the residual of each array.
 
 ??? info "Test details"
     - Reference: `tests/reference/mlt_switch_width_w0.npz` (builder `tests/reference/build_mlt_switch_width_w0.py`)
-    - Tolerance: relative $10^{-12}$
+    - Tolerance: relative $10^{-12}$ for the JAX arrays; for the NumPy arrays $5 \times 10^{-10}$ in $\mathrm{d}S/\mathrm{d}t$, $10^{-10}$ in $\kappa_h$ and $\kappa_c$ and $5 \times 10^{-11}$ in $\partial S/\partial r$, above the $1.19 \times 10^{-10}$ between Linux x86-64 and macOS in $\mathrm{d}S/\mathrm{d}t$
     - Test id: `tests/test_mlt_switch_width.py::test_zero_width_is_the_hard_switch_of_the_stored_reference`
     - Command: `pytest tests/test_mlt_switch_width.py -k zero_width`
 
@@ -574,7 +577,10 @@ This case has no plot: it checks that 57 arrays agree with stored arrays to a re
 
 **Why it matters.** A run must give the same result on either path, also where many gradients sit near 0, as in a convecting melt.
 
-This case has no plot: the 2 right-hand sides agree to round-off, so their curves cannot be told apart.
+![Entropy rate per node on the NumPy and JAX paths at the default width](../assets/validation/mlt_switch_numpy_jax_rhs_1w.svg#only-light){ width="80%" }
+![Entropy rate per node on the NumPy and JAX paths at the default width](../assets/validation/mlt_switch_numpy_jax_rhs_1w_dark.svg#only-dark){ width="80%" }
+
+**How to read the plot.** The x axis is the radius of each entropy node and the y axis its rate $\mathrm{d}S/\mathrm{d}t$ on a symmetric log scale, linear below $10^{-7}$, with the floor on, at the default $w$ (the test writes the same plot at $3w$). The interior rates are at most $1.4 \times 10^{-6}$ in size and the surface rate is $-6.9$. The wide NumPy curve and the dashed JAX curve overlap; the test asserts their residual. On the same state the test asserts that the NumPy rate at $w = 0$ differs by more than $10^{-3}$ of itself, so the comparison is not empty.
 
 ??? info "Test details"
     - Reference: the NumPy right-hand side

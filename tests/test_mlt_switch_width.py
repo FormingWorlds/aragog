@@ -29,7 +29,7 @@ from aragog.jax.phase import RE_CRIT, PhaseParams, compute_mlt
 from aragog.solver.entropy_state import MLTDiffusivityError
 from aragog.utilities import tanh_weight
 from tests.conftest import assert_legend_clear, needs_eos, opaque_legend
-from tests.reference.build_mlt_switch_width_w0 import build
+from tests.reference.build_mlt_switch_width_w0 import REGIMES, X, build
 from tests.test_jax_kappah_floor_mask import _mesh, _phase
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
@@ -133,11 +133,12 @@ def test_width_default_is_shared():
 
 
 @needs_eos
-def test_zero_width_is_the_hard_switch_of_the_stored_reference():
+def test_zero_width_is_the_hard_switch_of_the_stored_reference(validation_plot):
     """At w = 0 both paths give the stored outputs of the hard-switch law (JAX compute_mlt on 14
     gradients x 2 thresholds x 3 regimes; numpy RHS, kappa_h, kappa_c, dS/dr on 9 profiles).
     The JAX outputs hold to 1e-12 and the numpy outputs to REF_RTOL of their group: the same
-    source gives up to 1.19e-10 relative between Linux x86-64 and macOS in the numpy dS/dt."""
+    source gives up to 1.19e-10 relative between Linux x86-64 and macOS in the numpy dS/dt.
+    The plot shows the JAX kappa_h at D = 0 on the unstable gradients, stored and new."""
     ref = np.load(REF)
     new = build({'mlt_switch_width': 0.0})
     assert sorted(new) == sorted(k for k in ref.files if k != 'source_commit')
@@ -151,6 +152,41 @@ def test_zero_width_is_the_hard_switch_of_the_stored_reference():
         if not np.allclose(value, ref[key], rtol=rtol, atol=0.0):
             bad[key] = float(np.max(np.abs(value - ref[key]) / np.abs(ref[key]).clip(1e-300)))
     assert not bad, f'max relative difference per key: {bad}'
+    unstable = X < 0.0
+
+    def figure():
+        import matplotlib.pyplot as plt
+
+        fig, ax = plt.subplots(figsize=(6.0, 3.2))
+        names = ('floor-resolving', 'inviscid', 'viscous')
+        for i, ((ml, nu), name) in enumerate(zip(REGIMES, names)):
+            key = f'jax_D0_ml{ml:g}_nu{nu:g}_kh'
+            c = f'C{i}'
+            ax.plot(
+                -X[unstable],
+                new[key][unstable],
+                '-',
+                color=c,
+                lw=1.2,
+                label=name,
+            )
+            ax.plot(-X[unstable], ref[key][unstable], 'o', color=c, ms=5, mfc='none')
+        ax.plot([], [], 'o', color=plt.rcParams['text.color'], mfc='none', label='stored')
+        ax.set(
+            xscale='log',
+            yscale='log',
+            xlabel='$-\\partial S/\\partial r$ [J kg$^{-1}$ K$^{-1}$ m$^{-1}$]',
+            ylabel='$\\kappa_h$ [m$^2$ s$^{-1}$]',
+        )
+        legend = fig.legend(
+            loc='center left', bbox_to_anchor=(0.62, 0.5), fontsize=8, frameon=False
+        )
+        fig.tight_layout(rect=(0.0, 0.0, 0.61, 1.0))
+        fig.canvas.draw()  # the legend stays outside the axes, so it crosses no line
+        assert not legend.get_window_extent().overlaps(ax.get_window_extent())
+        return fig
+
+    validation_plot(figure, 'mlt_switch_zero_width_kappa_h')
 
 
 def test_zero_width_never_takes_the_smooth_path(monkeypatch):
