@@ -47,12 +47,13 @@ def test_no_stable_interior_face_gives_zero():
     )
 
 
-def _faces_at(w, eddy_thermal=None):
-    """Count and largest flux of the NumPy state at width ``w`` on the profile U_STABLE * W."""
+def _faces_at(w, eddy_thermal=None, threshold=0.0):
+    """Count and largest fluxes of the NumPy state at width ``w`` and convective threshold
+    ``threshold`` on the profile U_STABLE * W."""
     s, y = _const_solver(
         lambda n: np.concatenate([U_STABLE * W, np.full(n - U_STABLE.size, -1.0e-3)])
     )
-    s.state._mlt_switch_width = w
+    s.state._mlt_switch_width, s.state._convective_threshold = w, threshold
     if eddy_thermal is not None:
         s.state._eddy_diff_thermal = eddy_thermal
     s._dSdt_single(0.0, y)
@@ -89,19 +90,8 @@ def test_a_negative_eddy_diffusivity_thermal_mixes_every_stable_face(w):
 @pytest.mark.parametrize('n_below', [5, 6])
 def test_a_positive_threshold_mixes_the_stable_faces_below_it_at_the_hard_switch(n_below):
     """At w = 0 the floor of 1e8 m2/s lifts the stable faces with dS/dr below D, so they count."""
-    d = 1.5 * U_STABLE[n_below - 1] * W
-    s, y = _const_solver(
-        lambda n: np.concatenate([U_STABLE * W, np.full(n - U_STABLE.size, -1.0e-3)])
-    )
-    s.state._mlt_switch_width, s.state._convective_threshold = 0.0, d
-    s._dSdt_single(0.0, y)
-    st = s.state
-    assert (
-        stable_face_mixing(
-            *(np.ravel(a) for a in (st._dSdr, st._jconv, st._jcond, st.jmix_heat))
-        )[0]
-        == n_below
-    )
+    (n, _, _), _ = _faces_at(0.0, threshold=1.5 * U_STABLE[n_below - 1] * W)
+    assert n == n_below
 
 
 def test_the_smooth_switch_counts_the_mixed_faces_and_not_the_steep_face():

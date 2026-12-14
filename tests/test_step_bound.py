@@ -18,17 +18,12 @@ pytestmark = [pytest.mark.smoke, pytest.mark.timeout(60)]
 BOUND = 50
 
 
-def _steps(solver) -> int:
-    """CVODE steps of the last call, summed over its segments."""
-    return int(solver._solution.get('cvode_nst', 0))
-
-
 @needs_eos
 def test_unbounded_call_needs_more_steps_than_the_bound():
     """Precondition: without a bound the call takes more than BOUND steps."""
     solver = _solver(0.9, end_time=20.0, solver_method='cvode')
     solver.solve()
-    assert _steps(solver) > BOUND
+    assert int(solver._solution.get('cvode_nst', 0)) > BOUND
 
 
 @needs_eos

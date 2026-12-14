@@ -5348,7 +5348,7 @@ class EntropySolver:
         user_rootfn = getattr(user_rootfn, 'evaluate', user_rootfn)
         n_user = int(cvode_options.get('nr_rootfns', 1)) if user_rootfn is not None else 1
 
-        bound, steps0, cv = self._call_bound, self._call_steps, {}
+        bound, steps0 = self._call_bound, self._call_steps
 
         def rootfn(t, y, g):
             try:  # scikits-odes loses a raise in a callback; remove with #126
@@ -5357,7 +5357,7 @@ class EntropySolver:
                 fault.append(err)
                 return -1
             if bound is not None:  # CVODE's own step count; rootfn also runs between steps
-                steps = steps0 + int(cv['o'].get_info()['NumSteps'])
+                steps = steps0 + int(solver.get_info()['NumSteps'])
                 if steps > bound[0]:  # a call may take bound steps; it stops at the next one
                     b, t0, t1, t_ref = bound
                     fault.append(AragogStepBoundError(t0, t1, float(t) * t_ref, steps, b))
@@ -5374,7 +5374,7 @@ class EntropySolver:
         cvode_options['rootfn'] = rootfn
         cvode_options['nr_rootfns'] = n_user + (lid_rootfn is not None)
 
-        solver = cv['o'] = _scikits_cvode(rhs_fn, **cvode_options)
+        solver = _scikits_cvode(rhs_fn, **cvode_options)
         # One-time debug print of the CVODE options actually in effect.
         # This helps verify banded linsolver dispatch vs silent fallback.
         if not hasattr(EntropySolver, '_cvode_options_logged'):
