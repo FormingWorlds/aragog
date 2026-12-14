@@ -6381,8 +6381,16 @@ class EntropySolver:
                     f'CVODE at solver.rtol {rtol:.1e}{risk}{note}. '
                     'Use 1e-8, the Aragog default, for rtol and atol',
                 )
+            bound = self.parameters.solver.max_steps_per_call
+            if spans and self._max_steps >= bound:
+                self._warn_once(
+                    'max_steps_bound',
+                    f'max_steps {self._max_steps} per output interval is at or above '
+                    f'max_steps_per_call {bound}: one output interval can use the whole bound of '
+                    'the call, so a larger max_steps has no effect',
+                )
             self._call_bound = (
-                self.parameters.solver.max_steps_per_call,
+                bound,
                 start_time,
                 end_time,
                 t_ref,
