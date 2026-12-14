@@ -25,7 +25,7 @@ $$
 F_\mathrm{conv} = -\rho\,T\,\kappa_h\,\frac{\partial S}{\partial r}.
 $$
 
-The flux is driven where $\partial S/\partial r < 0$; by default the drive and the floor below turn on over a width $w$ = `energy.mlt_switch_width` ([next section](#the-switch-at-zero-entropy-gradient)).
+The flux is driven where $\partial S/\partial r < 0$; by default the drive, the floor below and the chemical eddy diffusivity $\kappa_c$ turn on over a width $w$ = `energy.mlt_switch_width` ([next section](#the-switch-at-zero-entropy-gradient)).
 With $w = 0$ both are hard masks set by the threshold $D$ = `energy.convective_threshold` ([Heat transport](heat_transport.md#the-hard-switch-and-the-convective-threshold)).
 The buoyancy driver is the locally *superadiabatic* entropy gradient.
 In Aragog's entropy form there is no explicit subtraction of an adiabat: the adiabatic state is $\partial S/\partial r = 0$ by definition, so the entropy gradient itself measures the deviation from the adiabat.
@@ -82,7 +82,11 @@ For $u$ from 0 to a few, the law carries heat down the entropy gradient:
 
 Below the peak this flux grows with the gradient, so the face relaxes toward $u = 0$. Above it the flux falls as the gradient grows, so the face steepens until the flux is negligible. Where the temperature still falls upward, the downward flux runs against the temperature gradient and lowers the total entropy. It moves heat from one cell into the next, so energy is conserved.
 
-The chemical mixing flux $F_\mathrm{mix}$ ([Two-phase flow](two_phase_flow.md#chemical-mixing-of-melt-fraction)) is linear in $\kappa_c$, and $\kappa_c$ carries the weight $f$: on a stable face it is 0.119 of its unweighted value at $u = 2$, $6.7\times10^{-3}$ at $u = 5$ and $2.1\times10^{-9}$ at $u = 20$. So a face more than a few $w$ on the stable side carries no mixing flux, the limit of the hard switch with a positive `eddy_diffusivity_chemical`. A negative `eddy_diffusivity_chemical` gives $\kappa_c$ = its magnitude times $f$; a $\kappa_c$ fixed on every node needs $w = 0$.
+The chemical mixing flux $F_\mathrm{mix}$ ([Two-phase flow](two_phase_flow.md#chemical-mixing-of-melt-fraction)) is linear in $\kappa_c$, and $\kappa_c$ carries the weight $f$.
+On a stable face, $\kappa_c$ and $F_\mathrm{mix}$ are 0.119 of their unweighted values at $u = 2$, $6.7\times10^{-3}$ at $u = 5$ and $2.1\times10^{-9}$ at $u = 20$.
+So a face more than a few $w$ on the stable side carries a negligible mixing flux.
+This is the limit of the hard switch with a positive `eddy_diffusivity_chemical`, where $\kappa_c$ is 0 on a stable face.
+A negative `eddy_diffusivity_chemical` gives $\kappa_c$ equal to its magnitude times $f$; for a $\kappa_c$ that is the same on every node, set $w = 0$.
 
 Each solver call reports where stable faces mix above conduction and how much heat flows into the core ([Energy diagnostics](energy_diagnostics.md#stable-face-mixing-of-a-call)).
 
@@ -213,7 +217,7 @@ The version of MLT in Aragog inherits seven concrete choices that distinguish it
   Aragog offers the `nearest_boundary` and `constant` profiles ([The mixing-length profile and the core-mantle boundary](#the-mixing-length-profile-and-the-core-mantle-boundary)).
 
 - **Smooth switch.**
-  By default the drive and the floor turn on over a width $w$ around $\partial S/\partial r = 0$; SPIDER has the hard switch, $w = 0$ ([The switch at zero entropy gradient](#the-switch-at-zero-entropy-gradient)).
+  By default the drive, the floor and $\kappa_c$ turn on over a width $w$ around $\partial S/\partial r = 0$; SPIDER has the hard switch, $w = 0$ ([The switch at zero entropy gradient](#the-switch-at-zero-entropy-gradient)).
 
 - **Convective threshold.**
   With $w = 0$, a gradient $D$ (`energy.convective_threshold`, default 0) sets a minimum drive on unstable nodes and the upper edge of the floor ([Heat transport](heat_transport.md#the-hard-switch-and-the-convective-threshold)).

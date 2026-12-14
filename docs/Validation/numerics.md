@@ -520,7 +520,7 @@ Which rule causes the gap in this run is not measured; near $96\text{ Myr}$ in t
 ## The switch at zero entropy gradient
 
 The mixing-length law turns convection on where the entropy gradient $\partial S/\partial r$ becomes negative.
-By default it does so over a small width $w$ = `energy.mlt_switch_width` ($10^{-8}$ J kg$^{-1}$ K$^{-1}$ m$^{-1}$), with the softplus drive and the logistic floor weight of [Mixing-length theory](../Explanations/mixing_length.md#the-switch-at-zero-entropy-gradient).
+By default it does so over a small width $w$ = `energy.mlt_switch_width` ($10^{-8}$ J kg$^{-1}$ K$^{-1}$ m$^{-1}$), with the softplus drive and the logistic weight on the floor and on $\kappa_c$ of [Mixing-length theory](../Explanations/mixing_length.md#the-switch-at-zero-entropy-gradient).
 The cases below check that formula, its limit far from the switch, the hard switch at $w = 0$, and the agreement of the NumPy and JAX code inside the switch.
 The last part is a record of coupled runs that shows what the switch does in a run; it is not a test.
 In this section $x = -\partial S/\partial r$, and $a$ is the factor of the inviscid branch, $\kappa_h = a\,x^{1/2}$ with the hard switch.
@@ -531,7 +531,7 @@ In this section $x = -\partial S/\partial r$, and $a$ is the factor of the invis
 
 **What it tests.** The JAX `compute_mlt` computes $\kappa_h$ and $\kappa_c$ (the thermal and chemical eddy diffusivities) on 2001 gradients with $x$ from $-100w$ to $100w$ and on 800 gradients with $|x|$ from $10^{-3}w$ to $10^6 w$, on the inviscid and the viscous branch, with the floor off and on. A second test follows the inviscid branch from $x = -40w$ to $40w$ in 8001 points.
 
-**How we know the right answer.** The closed form of the law, written out in the test with an independent logistic function (`scipy.special.expit`), gives every value. Its second derivative on the inviscid branch has the largest magnitude $0.0745\,a\,w^{-3/2}$, at $x = -1.34w$, and at $x = 0$ the law gives $a (w \ln 2)^{1/2}$.
+**How we know the right answer.** The closed form of the law, with the logistic weight on the floor and on $\kappa_c$, written out in the test with an independent logistic function (`scipy.special.expit`), gives every value. Its second derivative on the inviscid branch has the largest magnitude $0.0745\,a\,w^{-3/2}$, at $x = -1.34w$, and at $x = 0$ the law gives $a (w \ln 2)^{1/2}$.
 
 **Why it matters.** Every convecting face of a run uses this law, so a wrong drive or weight changes the heat flux of a magma ocean. Far from the switch the smooth law must give the hard law, so the law changes only on faces within a few $w$ of 0. A convecting layer can sit there: on the inviscid branch the hard-switch gradient that carries a flux $F$ is $x = [F/(\rho T a)]^{2/3}$, which is $0.75w$ at $F = 10^3$ W m$^{-2}$ for the melt cell of [Mixing-length theory](../Explanations/mixing_length.md#the-switch-at-zero-entropy-gradient) and $70w$ at $9 \times 10^5$ W m$^{-2}$.
 

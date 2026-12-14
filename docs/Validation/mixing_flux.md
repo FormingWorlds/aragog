@@ -4,7 +4,7 @@
 
 This page checks the chemical mixing flux: the latent heat that convection moves when it mixes parcels with different melt fractions in a mush ([Chemical mixing of melt fraction](../Explanations/two_phase_flow.md#chemical-mixing-of-melt-fraction)).
 Validation here means that we run the code on a state where we know the right answer and check that the code gives that answer.
-If this part were wrong, the flux could switch on and off at the top of a freezing mush, or heat could flow between cells of pure melt or of pure solid.
+If this part were wrong, the flux could switch on and off at the top of a freezing mush, heat could flow between cells of pure melt or of pure solid, or a stable layer could mix latent heat that the switch of the mixing-length law turns off.
 The magma ocean would then freeze at the wrong rate, and the surface temperature of a PROTEUS run could change in steps.
 Each case below says why the check exists, what it tests, how we know the right answer and why it matters; then it shows a plot and the test details.
 
@@ -14,7 +14,8 @@ Each case below says why the check exists, what it tests, how we know the right 
 - $\phi$ is the cell melt fraction that the mixing flux uses: $g$ smoothly clipped to $[0, 1]$, exactly 0 for $g \le -0.02$ and exactly 1 for $g \ge 1.02$.
 - $J_\mathrm{mix}$ is the mixing heat flux at a face between 2 cells, in W m$^{-2}$; negative is downward.
 - The bracket form is the SPIDER form of the same flux (`GetMixingHeatFlux` in SPIDER; [SPIDER comparison](../Explanations/spider_comparison.md#mixing-flux) gives the file and lines), which takes $\phi$ at the face and multiplies the flux by a tanh weight of the face value of $g$. Each test computes it on the same state with a Python transcription of that form (`_bracket_jmix` in `tests/test_mixing_production_front.py`), as the case to compare with; SPIDER itself does not run.
-- All cases use the SPIDER test tables. The first 3 cases use a fixed chemical eddy diffusivity $\kappa_c = 1$ m$^2$ s$^{-1}$ and the hard switch ($w = 0$), because the default switch weights $\kappa_c$; the flux then depends on the state through $\rho$, $T_\mathrm{fus}\,\Delta S_\mathrm{fus}$ and the cell melt fractions. The last case uses the mixing-length $\kappa_c$ of a run (`eddy_diffusivity_chemical` = 1), which also depends on the entropy gradient.
+- All cases use the SPIDER test tables. The first 3 cases use a fixed chemical eddy diffusivity $\kappa_c = 1$ m$^2$ s$^{-1}$ and the hard switch ($w = 0$), because the default switch weights $\kappa_c$; the flux then depends on the state through $\rho$, $T_\mathrm{fus}\,\Delta S_\mathrm{fus}$ and the cell melt fractions. The 4th case uses the mixing-length $\kappa_c$ of a run (`eddy_diffusivity_chemical` = 1), which also depends on the entropy gradient. The 5th case compares the default $w$ with $w = 0$.
+- $w$ is the width of the switch of the mixing-length law at $\partial S/\partial r = 0$ (`energy.mlt_switch_width`, default $10^{-8}$ J kg$^{-1}$ K$^{-1}$ m$^{-1}$); $w = 0$ is the hard switch. $u = (\partial S/\partial r)/w$; $u > 0$ is a stable face.
 
 ## No step in the flux while the cell above a mush melts out
 
@@ -121,25 +122,29 @@ Each case below says why the check exists, what it tests, how we know the right 
 
 ## The switch weight on the mixing flux
 
-**Why this check exists.** With the default switch width $w$ the chemical eddy diffusivity $\kappa_c$ carries the logistic weight $1/(1 + e^u)$, $u = (\partial S/\partial r)/w$ ([Heat flow down a weakly stable face](../Explanations/mixing_length.md#heat-flow-down-a-weakly-stable-face)). A lost or inverted weight would let a stable face mix melt fraction at the rate of the unweighted mixing-length $\kappa_c$, many orders of magnitude above the hard switch.
+**Why this check exists.** With the default switch width $w$ the chemical eddy diffusivity $\kappa_c$ carries the logistic weight $1/(1 + e^u)$, $u = (\partial S/\partial r)/w$ ([Heat flow down a weakly stable face](../Explanations/mixing_length.md#heat-flow-down-a-weakly-stable-face)). If the code lost this weight, or used $1/(1 + e^{-u})$ in its place, a stable face would mix melt fraction at the unweighted rate: at $u = 20$ about $5 \times 10^8$ times the weighted rate, where the hard switch gives 0.
 
-**What it tests.** A mush profile from the core-module test setup, with the gradient of every face set to $u\,w$ for $u$ from $-10$ to 40 in steps of 0.5, floor 0. At each $u$ the NumPy right-hand side runs 3 times: at the default $w$ with `eddy_diffusivity_chemical` = 1, at $w = 0$ with a fixed $\kappa_c = 1$ m$^2$ s$^{-1}$, and at $w = 0$ with `eddy_diffusivity_chemical` = 1.
+**What it tests.** A mush profile on the small mesh of the core-module tests (`_build_numpy_solver` in `tests/test_jax_dsdt_core_module.py`, 8 interior faces), with `kappah_floor` = 0 and `eddy_diffusivity_thermal` = 1. The gradient of every face is set to $u\,w$, for $u$ from $-10$ to 40 in steps of 0.5. At each $u$ the NumPy right-hand side runs 3 times:
 
-**How we know the right answer.** $J_\mathrm{mix}$ is linear in $\kappa_c$, and its other factors do not depend on $w$. So on every face the flux must equal $1/(1 + e^u)$ times the mixing-length $\kappa_h$ before the floor times the flux at the fixed $\kappa_c = 1$ m$^2$ s$^{-1}$. That reference does not use the weight of the code.
+1. at the default $w$ with `eddy_diffusivity_chemical` = 1 (the code);
+2. at $w = 0$ with a fixed $\kappa_c = 1$ m$^2$ s$^{-1}$ (for the reference);
+3. at $w = 0$ with `eddy_diffusivity_chemical` = 1 (the hard switch, for the plot only).
+
+**How we know the right answer.** $J_\mathrm{mix}$ is linear in $\kappa_c$, and its other factors do not depend on $w$. Call $\kappa_h^\mathrm{raw}$ the mixing-length $\kappa_h$ before the floor; run 1 gives it, because its floor is 0 and its thermal factor is 1. So on every face the flux of run 1 must equal $1/(1 + e^u)$ times $\kappa_h^\mathrm{raw}$ (in m$^2$ s$^{-1}$) times the flux of run 2 per 1 m$^2$ s$^{-1}$. This reference does not use the weight of the code.
 
 **Why it matters.** The weight decides how much latent heat a weakly stable mush layer moves: at $u = 20$ the mixing flux is $2.1 \times 10^{-9}$ of its unweighted value.
 
 ![Median magnitude of the mixing flux against the face gradient over the switch width, for the hard switch, no weight and the logistic weight](../assets/validation/mixing_flux_switch_weight.svg#only-light){ width="80%" }
 ![Median magnitude of the mixing flux against the face gradient over the switch width, for the hard switch, no weight and the logistic weight](../assets/validation/mixing_flux_switch_weight_dark.svg#only-dark){ width="80%" }
 
-**How to read the plot.** The x axis is $u$; positive $u$ is a stable face. The y axis is the median $|J_\mathrm{mix}|$ over the faces, on a logarithmic scale. The dotted line is the hard switch, which is 0 for $u \ge 0$. The dashed line is the default switch without the weight on $\kappa_c$; the solid line is the code. A pass is a solid line that follows the dashed line for $u \ll 0$, is half of it at $u = 0$ and falls below it by $e^{-u}$ for $u \gg 0$.
+**How to read the plot.** The x axis is $u$; positive $u$ is a stable face. The y axis is the median $|J_\mathrm{mix}|$ over the faces, on a logarithmic scale. The dotted line is the hard switch, which is 0 for $u \ge 0$. The dashed line is the default switch without the weight on $\kappa_c$; the solid line is the code. Each line is the median over the 8 faces. A pass is a solid line that follows the dashed line for $u \ll 0$, is half of it at $u = 0$, and for $u \gg 0$ is about $e^{-u}$ times it.
 
 ??? info "Test details"
     - Reference: $1/(1 + e^u)\,\kappa_h^\mathrm{raw}\,J_\mathrm{mix}(\kappa_c = 1)$ per face, with $u$ from the face gradient of the state.
-    - Tolerance: relative $10^{-12}$ on every face with a nonzero reference (measured $2.9 \times 10^{-15}$ on 808 faces), exactly 0 elsewhere; median ratio to the unweighted flux 0.881 at $u = -2$ and 0.5 at $u = 0$, to $2 \times 10^{-3}$.
-    - Discrimination: the code without the weight fails at $u = -10$ with a relative error of $4.55 \times 10^{-5}$ ($e^{-10}$).
-    - Test id: `tests/test_kappa_c_logistic_weight.py::test_the_mixing_flux_of_a_mush_takes_the_logistic_weight`
-    - Command: `pytest tests/test_kappa_c_logistic_weight.py -k mush` (add `--validation-plots` to write the plot pair)
+    - Tolerance: relative $10^{-12}$ on every face with a nonzero reference (measured $3.1 \times 10^{-15}$ on 808 faces), exactly 0 elsewhere; median ratio to the unweighted flux 0.881 at $u = -2$ and 0.5 at $u = 0$, to $2 \times 10^{-3}$.
+    - Discrimination: the code without the weight fails at the first point, $u = -10$, with a relative error of $4.55 \times 10^{-5}$ (about $e^{-10}$; the $u$ of the faces is $-9.997$ to $-10.000$); without the weight the error is about $e^{u}$, $5 \times 10^8$ at $u = 20$.
+    - Test id: `tests/test_mixing_face_flux_validation.py::test_the_mixing_flux_of_a_mush_takes_the_logistic_weight`
+    - Command: `pytest tests/test_mixing_face_flux_validation.py -k logistic_weight` (add `--validation-plots` to write the plot pair)
 
 ## Known limit: speed under a falling liquidus
 

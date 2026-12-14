@@ -71,7 +71,7 @@ Integration-level parity between the two codes is the criterion that the product
 SPIDER switches convection on at $\partial S/\partial r = 0$ with a hard switch.
 Aragog adds 3 things that SPIDER does not have:
 
-- by default it turns the drive and the floor on smoothly over a width $w$ = `energy.mlt_switch_width` ($10^{-8}$ J kg⁻¹ K⁻¹ m⁻¹) around $\partial S/\partial r = 0$ ([The switch at zero entropy gradient](mixing_length.md#the-switch-at-zero-entropy-gradient)); $w = 0$ gives the SPIDER switch;
+- by default it turns the drive, the floor and $\kappa_c$ on smoothly over a width $w$ = `energy.mlt_switch_width` ($10^{-8}$ J kg⁻¹ K⁻¹ m⁻¹) around $\partial S/\partial r = 0$ ([The switch at zero entropy gradient](mixing_length.md#the-switch-at-zero-entropy-gradient)); $w = 0$ gives the SPIDER switch;
 - with $w = 0$ it can drive an unstable node by at least a small gradient $D$ (`energy.convective_threshold`, default 0);
 - its `kappah_floor`, which acts up to $\partial S/\partial r = D$ when $w = 0$ and is weighted by the logistic function by default.
 
@@ -82,7 +82,7 @@ With $w = 0$ and the default $D = 0$, Aragog has the SPIDER switch; see [Heat tr
 
 ### Mixing flux
 
-Both codes use Eq. 9 of Bower et al. (2018)[^cite-bower2018] with the temperature of the fusion curve, the mean of the solidus and liquidus temperatures. SPIDER (`GetMixingHeatFlux`, `energy.c:267-328`) writes $\Delta S_\mathrm{fus}\,\partial\phi/\partial r$ as the bracket $\partial S/\partial r - (\phi\,\partial S_\mathrm{liq}/\partial P + (1-\phi)\,\partial S_\mathrm{sol}/\partial P)\,\partial P/\partial r$, with $\phi$ at the face, and multiplies the flux by the phase-boundary weight $\mathrm{smth}$ of the face. Aragog takes $\partial\phi/\partial r$ from the melt fractions of the 2 cells next to the face and applies no weight. The 2 forms are equal in the continuum; on a mesh they differ next to a phase boundary, where the tanh weight of the bracket form turns the flux on at a face while the cell above is still melt, and it carries a flux between 2 cells of pure melt ($g \ge 1.02$) ([Why the flux uses the cell melt fractions](two_phase_flow.md#why-the-flux-uses-the-cell-melt-fractions)).
+Both codes use Eq. 9 of Bower et al. (2018)[^cite-bower2018] with the temperature of the fusion curve, the mean of the solidus and liquidus temperatures. SPIDER (`GetMixingHeatFlux`, `energy.c:267-328`) writes $\Delta S_\mathrm{fus}\,\partial\phi/\partial r$ as the bracket $\partial S/\partial r - (\phi\,\partial S_\mathrm{liq}/\partial P + (1-\phi)\,\partial S_\mathrm{sol}/\partial P)\,\partial P/\partial r$, with $\phi$ at the face, and multiplies the flux by the phase-boundary weight $\mathrm{smth}$ of the face. Aragog takes $\partial\phi/\partial r$ from the melt fractions of the 2 cells next to the face and applies no phase-boundary weight; at $w > 0$ its $\kappa_c$ carries only the logistic weight of the [switch](mixing_length.md#heat-flow-down-a-weakly-stable-face). The 2 forms are equal in the continuum; on a mesh they differ next to a phase boundary, where the tanh weight of the bracket form turns the flux on at a face while the cell above is still melt, and it carries a flux between 2 cells of pure melt ($g \ge 1.02$) ([Why the flux uses the cell melt fractions](two_phase_flow.md#why-the-flux-uses-the-cell-melt-fractions)).
 
 ### CMB closure in the melt band
 

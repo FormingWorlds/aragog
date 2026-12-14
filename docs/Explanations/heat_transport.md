@@ -33,7 +33,7 @@ There is no explicit "superadiabatic gradient" subtraction in the entropy formul
 
 For the default positive `eddy_diffusivity_thermal`, where $\kappa_h$ is above 0 depends on the switch width $w$ = `energy.mlt_switch_width`:
 
-- With the default $w > 0$ the drive and the floor turn on smoothly around $\partial S/\partial r = 0$, so stable nodes near 0 also keep a small $\kappa_h$. [Mixing-length theory](mixing_length.md#the-switch-at-zero-entropy-gradient) gives the law.
+- With the default $w > 0$ the drive, the floor and $\kappa_c$ turn on smoothly around $\partial S/\partial r = 0$, so stable nodes near 0 also keep a small $\kappa_h$. [Mixing-length theory](mixing_length.md#the-switch-at-zero-entropy-gradient) gives the law.
 - With $w = 0$, $\kappa_h > 0$ only on unstable nodes and on nodes with the floor. The [next subsection](#the-hard-switch-and-the-convective-threshold) is about this hard switch, which a positive `convective_threshold` $D$ needs.
 
 A negative `eddy_diffusivity_thermal` sets $\kappa_h$ to its magnitude on every node and raises it to the floor where the floor acts. The CMB node takes the larger of the mixing-length $\kappa_h$ of the node above it and its own floor ([Eddy diffusivity at the CMB node](#eddy-diffusivity-at-the-cmb-node)).
@@ -95,7 +95,7 @@ With $w = 0$ the floor acts only on cells with $\partial S/\partial r < D$, and 
 | Key | Meaning |
 |-----|---------|
 | `eddy_diffusivity_thermal` | Factor on the mixing-length $\kappa_h$, before the floor. A negative value sets $\kappa_h$ to its magnitude on every node (the SPIDER convention). |
-| `eddy_diffusivity_chemical` | Factor on the mixing-length $\kappa_h$, before the floor and before `eddy_diffusivity_thermal`, that gives $\kappa_c$ on every node. A negative value sets $\kappa_c$ to its magnitude on every node. With `mlt_switch_width` $w > 0$ both are multiplied by the logistic weight of the [switch](mixing_length.md#the-switch-at-zero-entropy-gradient). |
+| `eddy_diffusivity_chemical` | Factor on the mixing-length $\kappa_h$, before the floor and before `eddy_diffusivity_thermal`, that gives $\kappa_c$ on every node. A negative value sets $\kappa_c$ to its magnitude on every node. With `mlt_switch_width` $w > 0$, $\kappa_c$ of either setting is multiplied by the logistic weight $1/(1 + e^{(\partial S/\partial r)/w})$ of the [switch](mixing_length.md#the-switch-at-zero-entropy-gradient). |
 
 ### Eddy diffusivity at the CMB node
 
@@ -198,7 +198,7 @@ $$
 F_\mathrm{mix} = -\kappa_c\,\rho\,T_\mathrm{fus}\,\Delta S_\mathrm{fus}\,\frac{\partial \phi}{\partial r},
 $$
 
-with $\partial\phi/\partial r$ at a face from the melt fractions of the 2 cells next to it. Here $\kappa_c$ is the chemical eddy diffusivity (m$^2$ s$^{-1}$), $\rho$ the density (kg m$^{-3}$) and $\Delta S_\mathrm{fus}$ the entropy of fusion (J kg$^{-1}$ K$^{-1}$). $T_\mathrm{fus}$ (K) is the mean of the solidus and liquidus temperatures; the EOS defines the latent heat $L = T_\mathrm{fus}\,\Delta S_\mathrm{fus}$. The cell melt fraction and the reason for the cell form are in [Chemical mixing of melt fraction](two_phase_flow.md#chemical-mixing-of-melt-fraction).
+with $\partial\phi/\partial r$ at a face from the melt fractions of the 2 cells next to it. Here $\kappa_c$ is the chemical eddy diffusivity (m$^2$ s$^{-1}$; `eddy_diffusivity_chemical` in the [table](#phase-modulated-floor)), $\rho$ the density (kg m$^{-3}$) and $\Delta S_\mathrm{fus}$ the entropy of fusion (J kg$^{-1}$ K$^{-1}$). $T_\mathrm{fus}$ (K) is the mean of the solidus and liquidus temperatures; the EOS defines the latent heat $L = T_\mathrm{fus}\,\Delta S_\mathrm{fus}$. The cell melt fraction and the reason for the cell form are in [Chemical mixing of melt fraction](two_phase_flow.md#chemical-mixing-of-melt-fraction).
 
 **Where this is checked.** [Mixing flux](../Validation/mixing_flux.md); worked example in the [tutorial](../Tutorials/mixing_flux.md).
 

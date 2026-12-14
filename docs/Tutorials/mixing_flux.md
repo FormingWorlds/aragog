@@ -43,7 +43,11 @@ Just above the liquidus the smooth clip keeps the fraction a little below 1, and
 
 ## 2. Write a configuration with mixing on
 
-The configuration has 20 nodes, so 19 cells, mixing on, and a fixed chemical eddy diffusivity of 1 m$^2$ s$^{-1}$ (a negative `eddy_diffusivity_chemical` sets its magnitude on every node), and the hard switch of the mixing-length law (`mlt_switch_width = 0`), because the default smooth switch [weights](../Explanations/mixing_length.md#the-switch-at-zero-entropy-gradient) $\kappa_c$ toward 0 on stable faces. So $\kappa_c$ is the same at every face. The flux then changes with the density, the latent heat $L = T_\mathrm{fus}\,\Delta S_\mathrm{fus}$ and the cell melt fractions, and not with the entropy gradient.
+The configuration has 20 nodes, so 19 cells, and mixing on.
+It sets a fixed chemical eddy diffusivity of 1 m$^2$ s$^{-1}$: a negative `eddy_diffusivity_chemical` sets its magnitude on every node.
+It also sets the hard switch of the mixing-length law, `mlt_switch_width = 0`.
+In step 3 the faces above the mush are stable, and the default smooth switch [weights](../Explanations/mixing_length.md#the-switch-at-zero-entropy-gradient) $\kappa_c$ toward 0 on a stable face.
+With the hard switch, $\kappa_c$ is the same at every face. The flux then changes with the density, the latent heat $L = T_\mathrm{fus}\,\Delta S_\mathrm{fus}$ and the cell melt fractions, and not with the entropy gradient.
 
 ```python
 from pathlib import Path

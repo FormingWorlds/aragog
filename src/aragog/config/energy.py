@@ -94,8 +94,10 @@ class EnergyConfig:
     tidal : bool
     eddy_diffusivity_chemical : float
         Factor on the mixing-length kappa_h, before the floor and before
-        ``eddy_diffusivity_thermal``, that gives kappa_c on every node. A
-        negative value sets kappa_c to its magnitude on every node.
+        ``eddy_diffusivity_thermal``, that gives kappa_c; a negative value sets
+        kappa_c to its magnitude. With ``mlt_switch_width`` w > 0, kappa_c of
+        either setting is multiplied by ``1 / (1 + exp((dS/dr) / w))``, so a
+        kappa_c fixed on every node needs w = 0.
     eddy_diffusivity_thermal : float
         Multiplier on the raw thermal eddy diffusivity $\kappa_h$
         before the floor is applied. The SPIDER convention also
@@ -124,8 +126,8 @@ class EnergyConfig:
     mlt_switch_width : float
         Width w [J/kg/K/m] of the switch of the mixing-length law at dS/dr = 0. With w > 0 the
         drive is the softplus ``w ln(1 + exp(-(dS/dr) / w))`` in place of ``max(-dS/dr, 0)``
-        and the kappa_h floor weight is ``1 / (1 + exp((dS/dr) / w))`` in place of the step at
-        dS/dr = 0, so the eddy diffusivity is continuous in dS/dr. Default 1e-8; 0 gives the
+        and the weight of the kappa_h floor and of kappa_c is ``1 / (1 + exp((dS/dr) / w))`` in
+        place of the step at dS/dr = 0, so the eddy diffusivities are continuous in dS/dr. Default 1e-8; 0 gives the
         hard switch. A width above 0 must lie in [1e-30, 1e3] and needs convective_threshold 0:
         the pair is checked when the config is built and again when a solver state is built from
         it, not when one field is set later.

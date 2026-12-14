@@ -2,7 +2,7 @@
 
 How does the eddy diffusivity change where the entropy gradient of a melt changes sign? This tutorial evaluates the mixing-length law on 7 gradients around $\partial S/\partial r = 0$, with the hard switch and with the default smooth switch, and then does the same for the diffusivity floor.
 
-The smooth switch turns the drive and the floor on over a width $w$ = `energy.mlt_switch_width` (default $10^{-8}$ J kg$^{-1}$ K$^{-1}$ m$^{-1}$); $w = 0$ gives the hard switch. The blocks below use the JAX function `compute_mlt` with material properties given by hand, so they need no tables of the equation of state (EOS). They need the JAX extra (`pip install -e '.[jax]'`). Run them in one Python session from the root of the repository.
+The smooth switch turns the drive, the floor and $\kappa_c$ on over a width $w$ = `energy.mlt_switch_width` (default $10^{-8}$ J kg$^{-1}$ K$^{-1}$ m$^{-1}$); $w = 0$ gives the hard switch. The blocks below use the JAX function `compute_mlt` with material properties given by hand, so they need no tables of the equation of state (EOS). They need the JAX extra (`pip install -e '.[jax]'`). Run them in one Python session from the root of the repository.
 
 [The switch at zero entropy gradient](../Explanations/mixing_length.md#the-switch-at-zero-entropy-gradient) explains the law, and [its validation](../Validation/numerics.md#the-switch-at-zero-entropy-gradient) shows the checks.
 
