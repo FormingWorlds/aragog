@@ -347,6 +347,32 @@ def test_a_weight_that_is_not_finite_gives_a_nan_jax_cmb_flux(monkeypatch, bad):
 
 @pytest.mark.physics_invariant
 @needs_eos
+def test_the_law_off_keeps_a_fixed_ra_crit_under_jit():
+    """With the law off, a fixed ra_crit of 1000 traced under jit, as the CVODE right-hand side
+    passes it, gives the NumPy flux of 1000, not the flux of 450 or of eq. 16."""
+    import jax
+
+    import aragog.jax.solver as js
+    from tests.test_jax_dsdt_core_module import _build_jax_pieces
+
+    solver = _solver()
+    y = _state(solver, 0.4)
+    f, n = _laws(solver, y), solver._n_stag
+    solver._core_module_ra_crit_cmb = 1000.0
+    f_fixed = solver._core_module_cmb_flux(y[n + 1], y[0], y[n - 1])
+    for other in (f[RA_CRIT_UPPER_LAYER], f[None]):
+        assert f_fixed != pytest.approx(other, rel=1e-3)
+    solver._core_module_ra_crit_cmb = None
+    head = _build_jax_pieces(solver)[:8]
+    rhs = jax.jit(
+        lambda yy, ra, law: js._dSdt_core_module_parts(0.0, yy, (*head, ra, math.nan, law))
+    )
+    off = rhs(jnp.asarray(y), jnp.float64(1000.0), jnp.float64(0.0)).heat_flux[0]
+    assert float(off) == pytest.approx(f_fixed, rel=1e-10)
+
+
+@pytest.mark.physics_invariant
+@needs_eos
 @pytest.mark.parametrize('g', [0.1, 0.25, 0.35, 0.45, 0.7])
 def test_both_paths_follow_the_smoothing_width_and_the_single_phase_threshold(g, monkeypatch):
     """With a smoothing width of 0.3 the single-phase step reaches into the mush, so the
