@@ -157,6 +157,7 @@ def test_the_bands_hold_the_recorded_runs_and_bound_both_sides():
         'mixing_depth_max_rel',
     )
     builds = spread['builds']['runs']
+    assert len(builds) == 4 and builds.keys() == spread['builds']['versions'].keys()
     for key, group in [(k, runs) for k in (tcen, onset, mix, 'erosion_depth_km_end_aragog')] + [
         ('depth_late_max_rel', builds)
     ]:
@@ -178,12 +179,10 @@ def test_the_bands_hold_the_recorded_runs_and_bound_both_sides():
     page = PAGE.read_text()
     assert f'reach {top[tcen]:.0f} K and {top[onset]:.0f} Myr' in page
     assert f'reaches {100 * top[mix]:.1f} %' in page
-    late = [run['depth_late_max_rel'] for run in builds.values()] + [
-        file13['depth_late_max_rel']
-    ]
-    band = 100 * BANDS['depth_late_max_rel']
-    assert f'give {100 * min(late):.2f} % to {100 * max(late):.2f} %' in page
-    assert f'holds it to {band:.2f} percentage points' in page
+    late = [100 * run['depth_late_max_rel'] for run in builds.values()]
+    assert f'give {min(late):.2f} % to {max(late):.2f} %, against ' in page
+    assert f'{100 * file13["depth_late_max_rel"]:.2f} % for the values file' in page
+    assert f'within {100 * BANDS["depth_late_max_rel"]:.2f} percentage points of' in page
 
 
 def _reproduces(script, item):
