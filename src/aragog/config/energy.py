@@ -129,7 +129,9 @@ class EnergyConfig:
         inviscid branch, where kappa = a sqrt(-dS/dr) with hard masks, kappa changes by a
         relative 6.7e-4 at -dS/dr = 5 w and 5.2e-11 at 20 w, is 0.83 a sqrt(w) at dS/dr = 0
         and 4.5e-5 a sqrt(w) at dS/dr = 20 w. Default 1e-8; 0 gives the switch with hard masks.
-        A width above 0 must lie in [1e-30, 1e3]. Needs convective_threshold 0.
+        A width above 0 must lie in [1e-30, 1e3]. Needs convective_threshold 0: the pair is
+        checked when the config is built and again when a solver state is built from it, not
+        when one field is set later.
     bottom_up_grav_sep : bool
         SPIDER-analogue bottom-up gate for the gravitational
         mass-flux: only allow melt/solid separation across an

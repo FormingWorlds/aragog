@@ -486,3 +486,18 @@ def test_update_hands_the_switch_law_to_the_cmb_check(w):
         assert kh_floor_0 > 1e3 * kh_mlt_1 and kh_0 == kh_floor_0
     else:
         assert kh_floor_0 == 0.0 and kh_0 == kh_mlt_1
+
+
+@needs_eos
+def test_a_threshold_set_after_the_config_stops_the_solver_build():
+    """A convective_threshold set on the parameters after construction, next to w > 0, is
+    refused when the solver builds its state."""
+    from aragog.solver.entropy_solver import EntropySolver
+    from tests.conftest import EOS_DIR, entropy_eos_copy
+    from tests.test_cmb_closure_ledger import _build_parameters
+
+    params = _build_parameters(core_bc='energy_balance', n_nodes=15, inner_boundary_condition=1)
+    params.energy.convective_threshold = 1e-6
+    assert params.energy.mlt_switch_width > 0.0
+    with pytest.raises(ValueError, match='needs convective_threshold 0'):
+        EntropySolver(params, entropy_eos=entropy_eos_copy(EOS_DIR)).initialize()
