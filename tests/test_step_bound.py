@@ -166,4 +166,25 @@ def test_the_step_bound_error_survives_pickle_and_deepcopy():
     err = AragogStepBoundError(1.0, 2.0, 1.5, 11, 10)
     for out in (pickle.loads(pickle.dumps(err)), copy.deepcopy(err)):
         assert type(out) is AragogStepBoundError and str(out) == str(err)
-        assert (out.t_start, out.t_end, out.t_stop, out.steps, out.bound) == (1.0, 2.0, 1.5, 11, 10)
+        assert (out.t_start, out.t_end, out.t_stop, out.steps, out.bound) == (
+            1.0,
+            2.0,
+            1.5,
+            11,
+            10,
+        )
+
+
+@needs_eos
+@pytest.mark.parametrize(('max_steps', 'warned'), [(10**6, 1), (500000, 1), (499999, 0)])
+def test_max_steps_at_or_above_the_call_bound_warns_once(caplog, max_steps, warned):
+    """max_steps at or above max_steps_per_call (500000) logs one warning over 2 calls: one output
+    interval could then use the whole bound of the call."""
+    solver = _solver(0.9, end_time=1.0, solver_method='cvode')
+    solver._max_steps = max_steps
+    with caplog.at_level('WARNING'):
+        solver.solve()
+        solver.solve()
+    hits = [r.getMessage() for r in caplog.records if 'max_steps_per_call' in r.getMessage()]
+    assert len(hits) == warned
+    assert all(f'max_steps {max_steps} per output interval' in m for m in hits)
