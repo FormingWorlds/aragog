@@ -1,0 +1,15 @@
+{
+"script": "tools/verification/make_cmb_law_stored_states.py",
+"run": "1 Earth mass, PALEOS MgSiO3 mantle and PALEOS iron core, ra_crit_cmb = 'phase', from t = 0 to the solidification of the mantle at 220942 yr",
+"states": 239,
+"proteus_run": "ba6998c16138a78292165770014e0fca2499e0de",
+"aragog_run_version": "26.11.24",
+"aragog_tool": "53248a74b04b1c799576420bea5da2d604bfab61",
+"proteus_tool": "5ed82100135657c1d0fb4b2622ba4e7849b60598",
+"rheological_transition_melt_fraction": 0.4,
+"rheological_transition_width": 0.2,
+"matprop_smooth_width": 0.01,
+"visc_single_threshold": 0.5,
+"sha256_config": "000a01f5398f15df3fe151cca5c2f85f85b5745d2675dd91d7ba61a29d430831",
+"sha256_helpfile": "878438d8bea4e3ec2cee24d95af438b3b8ea9ba5dcc6a6da933e38217c4c10d6"
+}

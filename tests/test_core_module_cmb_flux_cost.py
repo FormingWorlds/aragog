@@ -49,12 +49,10 @@ def _one_update_per_state_flux(solver, t_core, s_bottom, s_top):
     s_bl = eos.entropy_at_temperature(p, 0.5 * (t_hot + t_m))
     bl.set_entropy(np.array([s_bottom]))
     bl.update()
-    eta_interior, phi = first(bl.viscosity()), first(bl.melt_fraction())
+    eta_interior = first(bl.viscosity())
     law, kw = solver._core_module_ra_crit_cmb, {}
     if law == RA_CRIT_PHASE:
-        pm = solver.parameters.phase_mixed
-        band = (pm.rheological_transition_melt_fraction, pm.rheological_transition_width)
-        kw = dict(melt_fraction=phi, liquid_band=tuple(float(x) for x in band))
+        kw = dict(liquid_weight=1.0 - first(bl.visc_solid_weight()))
     bl.set_entropy(np.array([s_bl]))
     bl.update()
     return float(
