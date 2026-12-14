@@ -1006,8 +1006,9 @@ def dSdt_core_module(
         with the mantle thickness, the contrast across the shell and the bottom cell's
         viscosity at the CMB pressure) and the surface temperature [K] of that contrast
         (NaN or absent: the top cell's temperature). ``phase_law`` 1.0 blends ``ra_crit`` 450
-        and eq. 16 by the melt fraction of that bottom-cell state across the rheological
-        transition of ``params`` (``ra_crit_cmb = 'phase'``); 0.0 or absent keeps ``ra_crit``.
+        and eq. 16 by the melt weight of the two-stage viscosity blend of that bottom-cell
+        state (``ra_crit_cmb = 'phase'``), and a weight that is not finite gives a NaN CMB
+        flux; 0.0 or absent keeps ``ra_crit``.
         A stratified budget's CMB flux sees the top shell cell, and the CMB basic node rides
         on it.
 
@@ -1073,6 +1074,7 @@ def _dSdt_core_module_parts(t: float, state_ext: jax.Array, args: tuple) -> RhsP
     bl = evaluate_phase(eos, params, mesh.P_basic[:1], jnp.reshape(s_bl, (1,)))
     # Ra_i of eq. 16 takes the interior viscosity: the bottom cell's own state, at T_m.
     interior = evaluate_phase(eos, params, mesh.P_basic[:1], S[:1])
+    w_liq, law_on = 1.0 - interior.visc_solid_weight[0], phase_law > 0.0
     heat_flux = heat_flux.at[0].set(
         cmb_boundary_layer_flux(
             t_hot,
@@ -1089,12 +1091,12 @@ def _dSdt_core_module_parts(t: float, state_ext: jax.Array, args: tuple) -> RhsP
             shell_contrast=t_hot
             - jnp.where(jnp.isnan(t_surf), eos.temperature(mesh.P_stag[-1], S[-1]), t_surf),
             interior_viscosity=interior.viscosity[0],
-            melt_fraction=interior.melt_fraction[0],
-            liquid_band=(
-                jnp.where(phase_law > 0.0, params.phi_rheo, jnp.nan),
-                params.phi_width,
-            ),
+            liquid_weight=jnp.where(law_on, w_liq, jnp.nan),
         )
+    )
+    # NaN is the off value of the weight: a weight that is not finite under the law gives NaN.
+    heat_flux = heat_flux.at[0].set(
+        jnp.where(law_on & ~jnp.isfinite(w_liq), jnp.nan, heat_flux[0])
     )
 
     dTdS_cmb = phase_basic.temperature_slope[0]
