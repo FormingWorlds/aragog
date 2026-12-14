@@ -346,6 +346,7 @@ def _const_solver(grad):
 
     p = _build_const_properties_parameters(n_nodes=40)
     p.energy.kappah_floor = 1.0e8
+    p.energy.mlt_switch_width = W
     s = EntropySolver(p, entropy_eos=None)
     s.initialize()
     rs = np.asarray(s._r_stag_flat)
@@ -424,8 +425,9 @@ def test_jax_factory_with_another_width_is_refused():
         solver.set_jax_cvode_factory(None, phase_params=other)
     with pytest.raises(ValueError, match='mlt_switch_width'):
         solver._check_jax_factory_width(SimpleNamespace(phase_params=other))
-    solver.set_jax_cvode_factory(None, phase_params=PhaseParams())
-    solver._check_jax_factory_width(SimpleNamespace(phase_params=PhaseParams()))
+    same = PhaseParams(mlt_switch_width=W)
+    solver.set_jax_cvode_factory(None, phase_params=same)
+    solver._check_jax_factory_width(SimpleNamespace(phase_params=same))
     solver._check_jax_factory_width(lambda: None)  # a factory without PhaseParams is kept
 
 
@@ -535,8 +537,8 @@ def test_a_threshold_set_after_the_config_stops_the_solver_build():
     from tests.test_cmb_closure_ledger import _build_parameters
 
     params = _build_parameters(core_bc='energy_balance', n_nodes=15, inner_boundary_condition=1)
+    params.energy.mlt_switch_width = W
     params.energy.convective_threshold = 1e-6
-    assert params.energy.mlt_switch_width > 0.0
     with pytest.raises(ValueError, match='needs convective_threshold 0'):
         EntropySolver(params, entropy_eos=entropy_eos_copy(EOS_DIR)).initialize()
 

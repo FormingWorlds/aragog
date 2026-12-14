@@ -97,6 +97,7 @@ def _numpy_state(u, edc, edt=1.0, surface=False):
     p.energy.kappah_floor = 0.0
     p.energy.eddy_diffusivity_thermal = edt
     p.energy.eddy_diffusivity_chemical = edc
+    p.energy.mlt_switch_width = W
     s = EntropySolver(p, entropy_eos=None)
     s.initialize()
     rs = np.asarray(s._r_stag_flat)
