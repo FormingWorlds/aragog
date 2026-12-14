@@ -194,7 +194,7 @@ def test_the_weight_of_the_viscosity_changes_the_cmb_flux_of_stored_states_by_th
     """At the stored states of a 1 Earth-mass coupled run (inputs of the CMB flux written by
     ``tools/verification/make_cmb_law_stored_states.py``), the melt weight of the viscosity is its
     closed form to 1e-12, the tanh band weight of the base code gives the flux the run stored,
-    and, as regression pins of the tool's output, the melt weight gives the solver's flux, to 1e-12.
+    and, as regression pins of the tool's output, the melt weight equals the solver's weight and gives its flux, to 1e-12.
     At the same state the flux changes by
     ``(F_450/F_16)^(s_new - s_old)`` alone, which is 1 to 1e-6 where the bottom cell is liquid
     (melt coordinate g of 1.05 and above). No stored state reaches the solidus."""
