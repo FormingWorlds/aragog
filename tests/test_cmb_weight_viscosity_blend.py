@@ -48,16 +48,20 @@ def _expected_weight(g, pm, threshold):
 
 
 def _solver(rheology=None, **phase_mixed):
-    """The driven core_module solver under 'phase', rebuilt with a solid rheology or other
-    ``phase_mixed`` fields when given."""
+    """The driven core_module solver set up under 'phase', rebuilt with a solid rheology or
+    other ``phase_mixed`` fields when given, so setup runs the checks of the law."""
     from dataclasses import replace
 
     from aragog import EntropySolver
-    from tests.test_entropy_solver_core_module_smoke import _driven_s_profile
-    from tests.test_jax_dsdt_core_module import _build_numpy_solver
+    from tests.test_entropy_solver_core_module_smoke import (
+        CORE_MODULE_PARAMS,
+        _build,
+        _driven_s_profile,
+    )
 
     eos = entropy_eos_copy(identity_alpha=True)
-    solver = _build_numpy_solver(eos)
+    params = {**CORE_MODULE_PARAMS, 'ra_crit_cmb': RA_CRIT_PHASE}
+    solver = _build('core_module', eos, params, s_init='driven')
     if rheology is not None or phase_mixed:
         p = solver.parameters
         ps = p.phase_solid if rheology is None else replace(p.phase_solid, rheology=rheology)
@@ -65,7 +69,7 @@ def _solver(rheology=None, **phase_mixed):
         solver = EntropySolver(p, entropy_eos=eos)
         solver.initialize()
         solver.set_initial_entropy(_driven_s_profile(solver._n_stag))
-    solver._core_module_ra_crit_cmb = RA_CRIT_PHASE
+    assert solver._core_module_ra_crit_cmb == RA_CRIT_PHASE
     return solver
 
 
@@ -189,8 +193,8 @@ def test_the_weight_of_the_viscosity_changes_the_cmb_flux_of_stored_states_by_th
 ):
     """At the stored states of a 1 Earth-mass coupled run (inputs of the CMB flux written by
     ``tools/verification/make_cmb_law_stored_states.py``), the melt weight of the viscosity is its
-    closed form to 1e-12; as regression pins of the tool's output, the tanh band weight of the
-    base code gives the flux the run stored and the melt weight the solver's flux, to 1e-9.
+    closed form to 1e-12, the tanh band weight of the base code gives the flux the run stored,
+    and, as regression pins of the tool's output, the melt weight gives the solver's flux, to 1e-12.
     At the same state the flux changes by
     ``(F_450/F_16)^(s_new - s_old)`` alone, which is 1 to 1e-6 where the bottom cell is liquid
     (melt coordinate g of 1.05 and above). No stored state reaches the solidus."""
@@ -251,11 +255,11 @@ def test_the_weight_of_the_viscosity_changes_the_cmb_flux_of_stored_states_by_th
     np.testing.assert_allclose(s_new, closed, rtol=0.0, atol=1e-12)
     np.testing.assert_array_equal(d['phi_b'], phi)
     f_new, f_old = flux(weight=s_new), flux(weight=s_old)
-    # Regression pins: the tool wrote these columns with the same functions, so they tie the
-    # inputs to the run; the closed form and the R^(ds) identity are the discriminating checks.
-    np.testing.assert_allclose(s_new, d['s_new_solver'], rtol=0.0, atol=1e-9)
-    np.testing.assert_allclose(f_new, d['f_new_solver'], rtol=1e-9)
-    np.testing.assert_allclose(f_old, d['f_run'], rtol=1e-9)
+    # f_run is the flux the run stored, so it ties the inputs to the run; the 2 solver columns
+    # are regression pins of the tool, which wrote them with the same functions.
+    np.testing.assert_allclose(s_new, d['s_new_solver'], rtol=0.0, atol=1e-12)
+    np.testing.assert_allclose(f_new, d['f_new_solver'], rtol=1e-12)
+    np.testing.assert_allclose(f_old, d['f_run'], rtol=1e-12)
     ratio = f_new / f_old
     law = (flux(RA_CRIT_UPPER_LAYER) / flux()) ** (s_new - s_old)
     np.testing.assert_allclose(ratio, law, rtol=1e-12)
@@ -306,9 +310,13 @@ def test_a_weight_that_is_not_finite_stops_the_numpy_cmb_flux(monkeypatch):
 
 
 @needs_eos
-def test_a_weight_that_is_not_finite_gives_a_nan_jax_cmb_flux(monkeypatch):
+@pytest.mark.parametrize('bad', [math.nan, math.inf])
+def test_a_weight_that_is_not_finite_gives_a_nan_jax_cmb_flux(monkeypatch, bad):
     """On the JAX path a weight that is not finite under the law gives a NaN CMB flux instead
-    of the eq. 16 flux; with the law off the same state keeps a finite flux."""
+    of the eq. 16 flux; with the law off the same state keeps the flux of a finite weight.
+    The law flag is traced under jit, as in the CVODE right-hand side."""
+    import jax
+
     import aragog.jax.solver as js
     from tests.test_jax_dsdt_core_module import _build_jax_pieces
 
@@ -316,18 +324,25 @@ def test_a_weight_that_is_not_finite_gives_a_nan_jax_cmb_flux(monkeypatch):
     y = jnp.asarray(_state(solver, 0.4))
     solver._core_module_ra_crit_cmb = None
     pieces = _build_jax_pieces(solver)[:8] + (float('nan'), float('nan'))
+
+    def cmb_flux(law):
+        f = jax.jit(
+            lambda yy, pl: js._dSdt_core_module_parts(0.0, yy, pieces + (pl,)).heat_flux
+        )
+        return float(f(y, jnp.float64(law))[0])
+
+    off_finite = cmb_flux(0.0)
     real = js.evaluate_phase
 
     def nan_weight(*a, **k):
         out = real(*a, **k)
         w = out.visc_solid_weight
-        return out if w is None else out._replace(visc_solid_weight=jnp.full_like(w, jnp.nan))
+        return out if w is None else out._replace(visc_solid_weight=jnp.full_like(w, bad))
 
     monkeypatch.setattr(js, 'evaluate_phase', nan_weight)
-    on = float(js._dSdt_core_module_parts(0.0, y, pieces + (1.0,)).heat_flux[0])
-    off = float(js._dSdt_core_module_parts(0.0, y, pieces + (0.0,)).heat_flux[0])
+    on, off = cmb_flux(1.0), cmb_flux(0.0)
     assert math.isnan(on)
-    assert math.isfinite(off) and off > 0.0
+    assert off_finite > 0.0 and off == off_finite
 
 
 @pytest.mark.physics_invariant
@@ -364,15 +379,18 @@ def test_both_paths_follow_the_smoothing_width_and_the_single_phase_threshold(g,
 @needs_eos
 @pytest.mark.parametrize('g', [0.25, 0.35, 0.45, 0.6])
 def test_both_paths_take_the_threshold_of_an_enabled_solid_rheology(g):
-    """With the solid rheology on and phi_visc_single 0.3 (no patch), NumPy and JAX both take
-    the single-phase step at 0.3, which the weight at the default 0.5 misses."""
+    """With the solid rheology on and phi_visc_single 0.3 (no patch) at a smoothing width of 0.3,
+    NumPy and JAX both take the single-phase step at 0.3, which the weight at 0.5 misses."""
     from aragog.jax.solver import _dSdt_core_module_parts
     from aragog.rheology import SolidRheologyParams
     from tests.test_jax_dsdt_core_module import _build_jax_pieces
 
-    solver = _solver(rheology=SolidRheologyParams(enabled=True, phi_visc_single=0.3))
-    assert _threshold(solver) == 0.3
-    s = _expected_weight(g, solver.parameters.phase_mixed, 0.3)
+    rheology = SolidRheologyParams(enabled=True, phi_visc_single=0.3)
+    solver = _solver(rheology=rheology, matprop_smooth_width=0.3)
+    pm = solver.parameters.phase_mixed
+    s = _expected_weight(g, pm, 0.3)
+    if 0.3 < g <= 0.5:
+        assert s - _expected_weight(g, pm, 0.5) > 1e-2
     y = _state(solver, g)
     f = _laws(solver, y)
     assert f[RA_CRIT_PHASE] == pytest.approx(
