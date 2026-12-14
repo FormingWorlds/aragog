@@ -29,11 +29,14 @@ $$
 F_\mathrm{conv} = -\rho T \kappa_h \tfrac{\partial S}{\partial r}.
 $$
 
-Here $\kappa_h > 0$ on unstable nodes and on nodes with the floor, for the default positive `eddy_diffusivity_thermal`. A negative value sets $\kappa_h$ to its magnitude on every node and raises it to the floor where the floor acts. The CMB node takes the larger of the mixing-length $\kappa_h$ of the node above it and its own floor ([Eddy diffusivity at the CMB node](#eddy-diffusivity-at-the-cmb-node)).
-By default ($w$ = `energy.mlt_switch_width` > 0) the drive and the floor turn on smoothly around $\partial S/\partial r = 0$; [Mixing-length theory](mixing_length.md#the-switch-at-zero-entropy-gradient) gives the law.
-The subsection below is about the hard switch, $w = 0$, which a positive `convective_threshold` $D$ needs.
-
 There is no explicit "superadiabatic gradient" subtraction in the entropy formulation: the adiabat corresponds to $\partial S/\partial r = 0$, so the entropy gradient itself measures departures from the adiabat.
+
+For the default positive `eddy_diffusivity_thermal`, where $\kappa_h$ is above 0 depends on the switch width $w$ = `energy.mlt_switch_width`:
+
+- With the default $w > 0$ the drive and the floor turn on smoothly around $\partial S/\partial r = 0$, so stable nodes near 0 also keep a small $\kappa_h$. [Mixing-length theory](mixing_length.md#the-switch-at-zero-entropy-gradient) gives the law.
+- With $w = 0$, $\kappa_h > 0$ only on unstable nodes and on nodes with the floor. The [next subsection](#the-hard-switch-and-the-convective-threshold) is about this hard switch, which a positive `convective_threshold` $D$ needs.
+
+A negative `eddy_diffusivity_thermal` sets $\kappa_h$ to its magnitude on every node and raises it to the floor where the floor acts. The CMB node takes the larger of the mixing-length $\kappa_h$ of the node above it and its own floor ([Eddy diffusivity at the CMB node](#eddy-diffusivity-at-the-cmb-node)).
 
 ### The hard switch and the convective threshold
 
@@ -113,7 +116,7 @@ A copied floor sends a downward flux across a stable CMB gradient while $S_1 < S
 
 - With $w = 0$ and $\partial S/\partial r[0] \ge D$: only the mixing-length part of node 1 acts, so a downward flux $-\rho T \kappa_h^\mathrm{mlt}[1]\,\partial S/\partial r$ remains where node 1 convects, as in SPIDER.
 - With $w = 0$ and $\partial S/\partial r[0] < D$: the CMB node keeps at least its own floor, also when node 1 is stable.
-- With the default $w > 0$ node 0 keeps a logistic share of its floor also over a stable CMB, so a downward floor flux $\rho T \kappa_h^\mathrm{floor}\,\partial S/\partial r[0] / (1 + e^{\partial S/\partial r[0]/w})$ remains. It acts only within a few $w$ of $\partial S/\partial r[0] = 0$ on the stable side and is at most $0.2785\,\rho T \kappa_h^\mathrm{floor} w$, at $\partial S/\partial r[0] = 1.278 w$: 0.61 W m$^{-2}$ at 5500 kg m$^{-3}$, 4000 K, a floor of 10 m$^2$ s$^{-1}$ and the default $w = 10^{-8}$ J kg$^{-1}$ K$^{-1}$ m$^{-1}$.
+- With the default $w > 0$ node 0 keeps a logistic share of its floor also over a stable CMB. With $\kappa_h^\mathrm{floor}(\phi_0)$ the floor of node 0 before the logistic weight, a downward floor flux of magnitude $\rho T \kappa_h^\mathrm{floor}(\phi_0)\,\partial S/\partial r[0] / (1 + e^{\partial S/\partial r[0]/w})$ remains. It acts only within a few $w$ of $\partial S/\partial r[0] = 0$ on the stable side and is at most $0.2785\,\rho T \kappa_h^\mathrm{floor}(\phi_0)\, w$, at $\partial S/\partial r[0] = 1.278 w$: 0.61 W m$^{-2}$ at 5500 kg m$^{-3}$, 4000 K, a floor of 10 m$^2$ s$^{-1}$ and the default $w = 10^{-8}$ J kg$^{-1}$ K$^{-1}$ m$^{-1}$.
   The mixing-length value of node 1 also follows the smooth law, so while node 1 lies within a few $w$ of a zero gradient, $\kappa_h^\mathrm{mlt}[1]$ can exceed this floor share by orders of magnitude and sets the downward flux through the maximum.
 - At $D = 0$ the CMB flux is continuous. For $D > 0$ it steps where the minimum drive of node 1 switches off, and at $\partial S/\partial r[0] = D$ by $\rho T \max(\kappa_h^\mathrm{floor}[0] - \kappa_h^\mathrm{mlt}[1], 0)\,D$.
 

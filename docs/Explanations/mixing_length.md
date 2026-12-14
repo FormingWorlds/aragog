@@ -58,7 +58,7 @@ $$
 d(x) = w \ln\!\big(1 + e^{x/w}\big), \qquad f(x) = \frac{1}{1 + e^{-x/w}}.
 $$
 
-$d$ replaces $\max(x, 0)$ in $v_\mathrm{visc}$ and $v_\mathrm{inv}$, and $f$ multiplies the floor.
+$d$ replaces $\max(x, 0)$ in the viscous and inviscid velocity scales $v_\mathrm{visc}$ and $v_\mathrm{inv}$ ([Heat transport](heat_transport.md#eddy-diffusivity)), and $f$ multiplies the floor.
 For large positive $x$, $d \to x$ and $f \to 1$; for large negative $x$, both go to 0.
 
 On the inviscid branch $\kappa_h = a\,d^{1/2}$, with $a = l\,[\alpha g T l^2/(16 c_p)]^{1/2}$.
@@ -98,9 +98,10 @@ The `constant` profile is a uniform fraction of the mantle thickness, `mixing_le
 
 The CMB node takes the mixing-length eddy diffusivity of the first node above it, as SPIDER does (`energy.c`), or its own floor, whichever is larger; see [Heat transport](heat_transport.md#eddy-diffusivity-at-the-cmb-node).
 With `nearest_boundary` the length at that node is the thickness of the bottom cell.
-If that node turns stable, its mixing-length diffusivity is 0 (for a positive `eddy_diffusivity_thermal`), and over an unstable CMB gradient the CMB node keeps only its floor.
+With the hard switch ($w = 0$) the mixing-length diffusivity of that node is 0 once it turns stable (for a positive `eddy_diffusivity_thermal`), and over an unstable CMB gradient the CMB node keeps only its floor.
 That floor is 0 with `kappah_floor = 0`, and in a fully solid cell with the solid rheology on.
-With $w = 0$ and $D = 0$, while nodes 0 and 1 are both stable, the CMB node has no eddy diffusivity, and heat crosses the CMB by conduction only. With the default $w$ the CMB node keeps a logistic share of its floor and the smooth mixing-length value of node 1 while their gradients lie near 0 ([Heat transport](heat_transport.md#eddy-diffusivity-at-the-cmb-node)).
+With $w = 0$ and $D = 0$, while nodes 0 and 1 are both stable, the CMB node has no eddy diffusivity, and heat crosses the CMB by conduction only.
+With the default $w$ the CMB node keeps a logistic share of its floor and the smooth mixing-length value of node 1 while their gradients lie near 0 ([Heat transport](heat_transport.md#eddy-diffusivity-at-the-cmb-node)).
 
 **Where this is checked.** [CMB eddy flux](../Validation/cmb_eddy_flux.md) checks this rule in Earth-mass runs with `nearest_boundary`.
 With `kappah_floor` = 10 m$^2$ s$^{-1}$ the core stays coupled to the mantle when node 1 turns stable ([case](../Validation/cmb_eddy_flux.md#an-earth-mass-run-where-node-1-turns-stable)).
