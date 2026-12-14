@@ -3584,6 +3584,18 @@ class EntropySolver:
         bc5 = self.state._surface_temperature_bc if self._outer_bc_kind == 5 else None
         return None if bc5 is None else float(bc5[1])
 
+    @contextlib.contextmanager
+    def _held_on_fault(self, last_accepted: object):
+        """Put back the solution and the lid hand-over time of the call start when the
+        integration stops on the step bound or a right-hand-side fault, then re-raise."""
+        try:
+            yield
+        except (AragogStepBoundError, *_RHS_FAULTS):
+            self._solution = last_accepted
+            if _lid_slots(self):
+                self._lid_handover_time = getattr(self, '_lid_start_handover_time', math.nan)
+            raise
+
     def _lid_handover_armed(self) -> bool:
         """True when the isotherm hand-over of the 'lid' stress closure is armed: the solid
         rheology runs that closure, whose stagnant-lid state gives the lid-base isotherm. The
@@ -6420,20 +6432,21 @@ class EntropySolver:
                         float(eos_seg.S_max) / s_scale,
                     )
 
-                self._solution = self._solve_cvode_segments(
-                    nodes=stream.nodes,
-                    start_time=start_nd,
-                    end_time=end_nd,
-                    y0=S0_nd,
-                    h_at=_rate_h,
-                    roots_at=_rate_roots,
-                    t_ref=t_ref,
-                    h_min=1.0 / t_ref,
-                    eos_s_nd_bounds=eos_s_nd_bounds,
-                    lid_merge=lid_merge_nd if lid_g is not None else None,
-                    lid_rootfn=lid_g,
-                    **cvode_kw,
-                )
+                with self._held_on_fault(last_accepted):
+                    self._solution = self._solve_cvode_segments(
+                        nodes=stream.nodes,
+                        start_time=start_nd,
+                        end_time=end_nd,
+                        y0=S0_nd,
+                        h_at=_rate_h,
+                        roots_at=_rate_roots,
+                        t_ref=t_ref,
+                        h_min=1.0 / t_ref,
+                        eos_s_nd_bounds=eos_s_nd_bounds,
+                        lid_merge=lid_merge_nd if lid_g is not None else None,
+                        lid_rootfn=lid_g,
+                        **cvode_kw,
+                    )
             else:
 
                 def _run(t0_nd, y0_nd):
@@ -6448,9 +6461,10 @@ class EntropySolver:
                         **cvode_kw,
                     )
 
-                self._solution = _run(start_nd, S0_nd)
-                if self._solution.get('lid_handover'):
-                    self._solution = self._lid_handover(self._solution, _run, lid_merge_nd)
+                with self._held_on_fault(last_accepted):
+                    self._solution = _run(start_nd, S0_nd)
+                    if self._solution.get('lid_handover'):
+                        self._solution = self._lid_handover(self._solution, _run, lid_merge_nd)
             stream.nodes.close()
             if stream.nodes.n:  # the nodes went to the stream
                 self._solution.pop('energy_trace', None)
@@ -6497,9 +6511,10 @@ class EntropySolver:
                     res.status = 0
                 return res
 
-            self._solution = _run(start_nd, S0_nd)
-            if self._solution.lid_handover:
-                self._solution = self._lid_handover(self._solution, _run, lid_merge_nd)
+            with self._held_on_fault(last_accepted):
+                self._solution = _run(start_nd, S0_nd)
+                if self._solution.lid_handover:
+                    self._solution = self._lid_handover(self._solution, _run, lid_merge_nd)
 
         # ── Restore physical units ──
         sol = self._solution
