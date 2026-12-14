@@ -130,7 +130,7 @@ $$
 - $m(g)$ is the weight of the two-phase value in the [two-stage blend](phase_transitions.md#two-stage-spider-parity-blend). It is 0.5 at the solidus and the liquidus, 0.982 at 2 `matprop_smooth_width` inside the mush ($g = 0.02$ with the default 0.01) and closer to 1 further in, and goes to 0 outside the mush over a few `matprop_smooth_width`.
 - $H$ is the Heaviside step where the single-phase viscosity switches to the melt, at the melt fraction $\phi_v$ (0.5, or `phi_visc_single` with the solid rheology on).
 
-So $s$ goes to 0 below the solidus and to 1 above the liquidus. Under this law, setup refuses a transition centre that is not finite and a width that is not finite or not above 0; the band $\phi_\text{rheo} \pm w$ itself can leave [0, 1].
+So $s$ goes to 0 below the solidus and to 1 above the liquidus. Under this law, setup refuses a transition centre (`rheological_transition_melt_fraction`, `rfront_loc` in PROTEUS) that is not finite and a width (`rheological_transition_width`, `rfront_wid`) that is not finite or not above 0; the band $\phi_\text{rheo} \pm w$ itself can leave [0, 1].
 
 Limits:
 
