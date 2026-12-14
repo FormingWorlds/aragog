@@ -4,7 +4,7 @@ How does the heat flux out of the core change as the mantle above it freezes? Th
 
 - 450, the value of Thiriet et al. (2019)[^cite-thiriet2019] Table 2 for the upper boundary layer;
 - none set, eq. 16 of Thiriet et al. (2019), which takes the number from the internal Rayleigh number of the mantle;
-- `"phase"`, which blends the two by the melt weight of the viscosity blend of the bottom mantle cell: 450 while that cell is liquid, eq. 16 while it is solid.
+- `"phase"`, which blends the two by how molten the bottom mantle cell is: 450 while that cell is liquid, eq. 16 while it is solid. The weight of the blend is the melt weight $s$, the same weight that blends the solid and the liquid viscosity of that cell.
 
 In the example below the 2 laws differ by a factor of about 10 in the flux. The block needs no tables of the equation of state (EOS): the layer properties are given by hand. Run it from the root of the aragog repository.
 
@@ -74,6 +74,6 @@ In an Aragog configuration the law is a key of the core module:
     ra_crit_cmb = "phase"
 ```
 
-The weight is the melt weight of the viscosity blend, so it reads `rheological_transition_melt_fraction`, `rheological_transition_width` and `matprop_smooth_width` of the phase settings. PROTEUS passes `interior_energetics.aragog.core_module.ra_crit_cmb` to this setting, and the transition from `interior_energetics.rfront_loc` and `rfront_wid`. Under this law, setup refuses a transition centre that is not finite and a width that is not finite or not above 0.
+The weight is the melt weight $s$ of the viscosity blend, so it reads `rheological_transition_melt_fraction`, `rheological_transition_width` and `matprop_smooth_width` of the phase settings. PROTEUS passes `interior_energetics.aragog.core_module.ra_crit_cmb` to this setting, and the transition from `interior_energetics.rfront_loc` and `rfront_wid`. Under this law, setup refuses a transition centre that is not finite and a width that is not finite or not above 0.
 
 [^cite-thiriet2019]: M. Thiriet, D. Breuer, C. Michaut, A.-C. Plesa, *[Scaling laws of convection for cooling planets in a stagnant lid regime](https://doi.org/10.1016/j.pepi.2018.11.003)*, Physics of the Earth and Planetary Interiors, 286, 138-153, 2019. [SciX](https://scixplorer.org/abs/2019PEPI..286..138T/abstract).
