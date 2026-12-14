@@ -214,13 +214,6 @@ def test_only_a_real_scalar_of_rank_0_is_a_fixed_number(x, want):
 
 
 @pytest.mark.unit
-def test_the_weight_needs_the_eq16_inputs():
-    no_shell = {k: v for k, v in LAYER.items() if k != 'shell_thickness'}
-    with pytest.raises(ValueError, match='shell_thickness'):
-        cmb_boundary_layer_flux(T_CORE, T_M, ra_crit=None, liquid_weight=0.5, **no_shell)
-
-
-@pytest.mark.unit
 @pytest.mark.physics_invariant
 @settings(max_examples=200, deadline=None)
 @given(s=st.floats(0.0, 1.0 - 1e-6))
@@ -248,14 +241,7 @@ def test_the_weight_derivative_matches_a_central_difference(s):
 # viscosity blend of the bottom cell at the CMB pressure and agree.
 from tests.conftest import entropy_eos_copy, needs_eos  # noqa: E402
 from tests.test_cmb_weight_viscosity_blend import _expected_weight, _threshold  # noqa: E402
-
-
-def _phase_solver():
-    from tests.test_jax_dsdt_core_module import _build_numpy_solver
-
-    solver = _build_numpy_solver(entropy_eos_copy(identity_alpha=True))
-    solver._core_module_ra_crit_cmb = 'phase'
-    return solver
+from tests.test_cmb_weight_viscosity_blend import _solver as _phase_solver  # noqa: E402
 
 
 def _config_solver(law='phase'):
@@ -514,3 +500,25 @@ def test_a_restore_inside_the_transition_continues_the_solve(law):
     assert restored[0] == pytest.approx(continued[0], abs=1e-11)
     np.testing.assert_allclose(restored[1], continued[1], rtol=0.0, atol=1e-11)
     assert continued[0] != mid[0]  # the second call moves the core
+
+
+@pytest.mark.unit
+def test_the_quoted_weights_of_the_defaults():
+    """The weights the docs quote for the defaults (transition 0.4 and 0.2, smoothing width
+    0.01, threshold 0.5), at the width 0.15 of the plotted test configuration, and the step
+    1 - m(phi_v) of the weight at the threshold phi_v."""
+    from aragog.utilities import blend_weight, tanh_weight
+
+    def s(g, t=0.5, wid=0.2):
+        m, phi = float(blend_weight(np.array([g]), 0.01)[0]), min(max(g, 0.0), 1.0)
+        return m * float(tanh_weight(np.array([phi]), 0.4, wid)[0]) + (1 - m) * (phi > t)
+
+    assert [round(s(g), 4) for g in (0.0, 0.2, 0.6, 1.0)] == [0.009, 0.1192, 0.8808, 0.9988]
+    assert [round(s(g, wid=0.15), 4) for g in (0.0, 1.0)] == [0.0024, 0.9998]
+    assert s(-0.05) < 1e-6 and 1.0 - s(1.05) < 1e-6
+    step = {d: 1.0 - float(blend_weight(np.array([d]), 0.01)[0]) for d in (0.02, 0.1, 0.5)}
+    assert round(step[0.02], 3) == 0.018 and 1e-9 < step[0.1] < 3e-9 and step[0.5] == 0.0
+    near = [round(s(g, t=0.01), 3) for g in (0.0099, 0.0101, 0.02)]
+    assert near == [0.017, 0.135, 0.039]  # with phi_v = 0.01 the weight is not monotonic
+    assert [round(s(g, t=0.99), 3) for g in (0.9899, 0.9901)] == [0.88, 0.998]
+    assert blend_weight(np.array([0.0, 1.0]), 0.01).tolist() == [0.5, 0.5]

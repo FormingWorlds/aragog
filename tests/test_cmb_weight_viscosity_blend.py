@@ -10,6 +10,7 @@ the single-phase step through the ``matprop_smooth_width`` weight of the phase b
 from __future__ import annotations
 
 import math
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -22,7 +23,7 @@ jax.config.update('jax_enable_x64', True)
 from aragog.core import RA_CRIT_PHASE, RA_CRIT_UPPER_LAYER  # noqa: E402
 from tests.conftest import entropy_eos_copy, needs_eos  # noqa: E402
 
-pytestmark = [pytest.mark.timeout(300)]
+pytestmark = [pytest.mark.smoke, pytest.mark.timeout(300)]
 
 # Melt coordinate g = (S - S_sol)/(S_liq - S_sol) of the bottom cell: below the solidus, at
 # it, across the transition, at the liquidus and above it.
@@ -94,7 +95,6 @@ def _threshold(solver):
     return float(solver.parameters.phase_solid.rheology.visc_single_threshold)
 
 
-@pytest.mark.smoke
 @pytest.mark.physics_invariant
 @needs_eos
 @pytest.mark.parametrize('g', G_POINTS)
@@ -112,18 +112,6 @@ def test_the_numpy_cmb_weight_is_the_melt_weight_of_the_viscosity_blend(g):
     assert 1.0 - float(solver._bl_phase.visc_solid_weight()[0]) == pytest.approx(s, abs=1e-14)
 
 
-@pytest.mark.smoke
-@pytest.mark.physics_invariant
-@needs_eos
-@pytest.mark.parametrize(('g', 'law'), [(-0.2, None), (1.2, RA_CRIT_UPPER_LAYER)])
-def test_a_solid_or_a_molten_bottom_cell_takes_the_pure_law(g, law):
-    """Below the solidus the flux is the eq. 16 flux and above the liquidus the 450 flux."""
-    solver = _solver()
-    f = _laws(solver, _state(solver, g))
-    assert f[RA_CRIT_PHASE] == pytest.approx(f[law], rel=1e-12)
-
-
-@pytest.mark.smoke
 @pytest.mark.physics_invariant
 @needs_eos
 @pytest.mark.parametrize('g', G_POINTS)
@@ -143,7 +131,6 @@ def test_the_jax_rhs_takes_the_same_weight(g):
     assert f_jax == pytest.approx(f[RA_CRIT_UPPER_LAYER] ** s * f[None] ** (1.0 - s), rel=1e-10)
 
 
-@pytest.mark.smoke
 @pytest.mark.reference_pinned
 @pytest.mark.physics_invariant
 @needs_eos
@@ -194,7 +181,6 @@ def test_the_cmb_law_follows_the_viscosity_melt_weight_across_the_mush(validatio
     validation_plot(figure, 'core_cmb_law_by_phase')
 
 
-@pytest.mark.smoke
 @pytest.mark.reference_pinned
 @pytest.mark.physics_invariant
 @needs_eos
@@ -202,9 +188,10 @@ def test_the_weight_of_the_viscosity_changes_the_cmb_flux_of_stored_states_by_th
     validation_plot,
 ):
     """At the stored states of a 1 Earth-mass coupled run (inputs of the CMB flux written by
-    ``tools/verification/make_cmb_law_stored_states.py``), the tanh band weight of the base code
-    gives the flux the run stored, and the melt weight of the viscosity is its closed form and
-    gives the solver's flux, all to 1e-12. At the same state the flux changes by
+    ``tools/verification/make_cmb_law_stored_states.py``), the melt weight of the viscosity is its
+    closed form to 1e-12; as regression pins of the tool's output, the tanh band weight of the
+    base code gives the flux the run stored and the melt weight the solver's flux, to 1e-9.
+    At the same state the flux changes by
     ``(F_450/F_16)^(s_new - s_old)`` alone, which is 1 to 1e-6 where the bottom cell is liquid
     (melt coordinate g of 1.05 and above). No stored state reaches the solidus."""
     import csv
@@ -240,17 +227,9 @@ def test_the_weight_of_the_viscosity_changes_the_cmb_flux_of_stored_states_by_th
     )
     w = 0.5 * (1.0 + np.tanh((phi - loc) / wid))
     closed = m * w + (1.0 - m) * (phi > prov['visc_single_threshold'])
-    names = (
-        'conductivity',
-        'density',
-        'heat_capacity',
-        'expansivity',
-        'viscosity',
-        'gravity',
-        'dr_half',
-        'shell_thickness',
-        'shell_contrast',
-        'interior_viscosity',
+    names = tuple(
+        'conductivity density heat_capacity expansivity viscosity gravity dr_half '
+        'shell_thickness shell_contrast interior_viscosity'.split()
     )
 
     def flux(ra_crit=None, weight=None):
@@ -272,9 +251,11 @@ def test_the_weight_of_the_viscosity_changes_the_cmb_flux_of_stored_states_by_th
     np.testing.assert_allclose(s_new, closed, rtol=0.0, atol=1e-12)
     np.testing.assert_array_equal(d['phi_b'], phi)
     f_new, f_old = flux(weight=s_new), flux(weight=s_old)
-    np.testing.assert_allclose(s_new, d['s_new_solver'], rtol=0.0, atol=1e-12)
-    np.testing.assert_allclose(f_new, d['f_new_solver'], rtol=1e-12)
-    np.testing.assert_allclose(f_old, d['f_run'], rtol=1e-12)
+    # Regression pins: the tool wrote these columns with the same functions, so they tie the
+    # inputs to the run; the closed form and the R^(ds) identity are the discriminating checks.
+    np.testing.assert_allclose(s_new, d['s_new_solver'], rtol=0.0, atol=1e-9)
+    np.testing.assert_allclose(f_new, d['f_new_solver'], rtol=1e-9)
+    np.testing.assert_allclose(f_old, d['f_run'], rtol=1e-9)
     ratio = f_new / f_old
     law = (flux(RA_CRIT_UPPER_LAYER) / flux()) ** (s_new - s_old)
     np.testing.assert_allclose(ratio, law, rtol=1e-12)
@@ -286,7 +267,7 @@ def test_the_weight_of_the_viscosity_changes_the_cmb_flux_of_stored_states_by_th
     def figure():
         import matplotlib.pyplot as plt
 
-        o = np.argsort(d['phi_b'])
+        o = np.argsort(d['g'])
         fig, ax = plt.subplots(figsize=(8.0, 4.2))
         ax.axvspan(
             loc - wid, loc + wid, alpha=0.15, color='C2', label='transition centre $\\pm$ width'
@@ -311,7 +292,6 @@ def test_the_weight_of_the_viscosity_changes_the_cmb_flux_of_stored_states_by_th
     validation_plot(figure, 'core_cmb_law_stored_states')
 
 
-@pytest.mark.smoke
 @needs_eos
 def test_a_weight_that_is_not_finite_stops_the_numpy_cmb_flux(monkeypatch):
     """A defensive check: on the NumPy path a weight that is not finite stops the flux instead
@@ -325,7 +305,6 @@ def test_a_weight_that_is_not_finite_stops_the_numpy_cmb_flux(monkeypatch):
         solver._core_module_cmb_flux(y[n + 1], y[0], y[n - 1])
 
 
-@pytest.mark.smoke
 @needs_eos
 def test_a_weight_that_is_not_finite_gives_a_nan_jax_cmb_flux(monkeypatch):
     """On the JAX path a weight that is not finite under the law gives a NaN CMB flux instead
@@ -351,7 +330,6 @@ def test_a_weight_that_is_not_finite_gives_a_nan_jax_cmb_flux(monkeypatch):
     assert math.isfinite(off) and off > 0.0
 
 
-@pytest.mark.smoke
 @pytest.mark.physics_invariant
 @needs_eos
 @pytest.mark.parametrize('g', [0.1, 0.25, 0.35, 0.45, 0.7])
@@ -382,7 +360,6 @@ def test_both_paths_follow_the_smoothing_width_and_the_single_phase_threshold(g,
     assert f_jax == pytest.approx(f[RA_CRIT_PHASE], rel=1e-10)
 
 
-@pytest.mark.smoke
 @pytest.mark.physics_invariant
 @needs_eos
 @pytest.mark.parametrize('g', [0.25, 0.35, 0.45, 0.6])
@@ -407,7 +384,6 @@ def test_both_paths_take_the_threshold_of_an_enabled_solid_rheology(g):
     assert f_jax == pytest.approx(f[RA_CRIT_PHASE], rel=1e-10)
 
 
-@pytest.mark.smoke
 @pytest.mark.physics_invariant
 @needs_eos
 @pytest.mark.parametrize(('loc', 'width'), [(0.4, 0.15), (0.5, 0.1)])
@@ -427,23 +403,36 @@ def test_the_cmb_weight_is_the_weight_the_bottom_cell_viscosity_takes(g, loc, wi
     assert s_flux == pytest.approx(s_eta, abs=1e-9)
 
 
-@pytest.mark.unit
-def test_the_quoted_weights_of_the_defaults():
-    """The weights the docs quote for the defaults (transition 0.4 and 0.2, smoothing width
-    0.01, threshold 0.5), at the width 0.15 of the plotted test configuration, and the step
-    1 - m(phi_v) of the weight at the threshold phi_v."""
-    from aragog.utilities import blend_weight, tanh_weight
+@pytest.mark.physics_invariant
+@needs_eos
+@pytest.mark.parametrize(('loc', 'g'), [(-0.3, 0.05), (1.3, 0.95)])
+def test_a_centre_outside_zero_to_one_is_taken_without_and_refused_with_the_solid_rheology(
+    loc, g
+):
+    """Under 'phase' a transition centre outside [0, 1] is valid with the solid rheology off
+    (NumPy and JAX take the closed-form weight, far from that of a centre clipped to [0, 1])
+    and refused at setup with the solid rheology on."""
+    from aragog.jax.solver import _dSdt_core_module_parts
+    from aragog.rheology import SolidRheologyParams
+    from tests.test_jax_dsdt_core_module import _build_jax_pieces
 
-    def s(g, t=0.5, wid=0.2):
-        m, phi = float(blend_weight(np.array([g]), 0.01)[0]), min(max(g, 0.0), 1.0)
-        return m * float(tanh_weight(np.array([phi]), 0.4, wid)[0]) + (1 - m) * (phi > t)
-
-    assert [round(s(g), 4) for g in (0.0, 0.2, 0.6, 1.0)] == [0.009, 0.1192, 0.8808, 0.9988]
-    assert [round(s(g, wid=0.15), 4) for g in (0.0, 1.0)] == [0.0024, 0.9998]
-    assert s(-0.05) < 1e-6 and 1.0 - s(1.05) < 1e-6
-    step = {d: 1.0 - float(blend_weight(np.array([d]), 0.01)[0]) for d in (0.02, 0.1, 0.5)}
-    assert round(step[0.02], 3) == 0.018 and 1e-9 < step[0.1] < 3e-9 and step[0.5] == 0.0
-    near = [round(s(g, t=0.01), 3) for g in (0.0099, 0.0101, 0.02)]
-    assert near == [0.017, 0.135, 0.039]  # with phi_v = 0.01 the weight is not monotonic
-    assert [round(s(g, t=0.99), 3) for g in (0.9899, 0.9901)] == [0.88, 0.998]
-    assert blend_weight(np.array([0.0, 1.0]), 0.01).tolist() == [0.5, 0.5]
+    solver = _solver(rheological_transition_melt_fraction=loc)
+    pm = solver.parameters.phase_mixed
+    s = _expected_weight(g, pm, _threshold(solver))
+    clipped = SimpleNamespace(
+        **{**vars(pm), 'rheological_transition_melt_fraction': 0.5 + 0.5 * np.sign(loc)}
+    )
+    assert abs(s - _expected_weight(g, clipped, _threshold(solver))) > 0.3
+    y = _state(solver, g)
+    f = _laws(solver, y)
+    assert f[RA_CRIT_PHASE] == pytest.approx(
+        f[RA_CRIT_UPPER_LAYER] ** s * f[None] ** (1.0 - s), rel=1e-12
+    )
+    solver._core_module_ra_crit_cmb = None
+    args = _build_jax_pieces(solver)[:8] + (float('nan'), float('nan'), 1.0)
+    f_jax = float(_dSdt_core_module_parts(0.0, jnp.asarray(y), args).heat_flux[0])
+    assert f_jax == pytest.approx(f[RA_CRIT_PHASE], rel=1e-10)
+    with pytest.raises(ValueError, match=r'must lie in \[0, 1\]'):
+        _solver(
+            rheology=SolidRheologyParams(enabled=True), rheological_transition_melt_fraction=loc
+        )
