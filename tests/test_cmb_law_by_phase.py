@@ -161,7 +161,15 @@ def test_a_nan_ra_crit_with_a_weight_is_the_law_by_phase():
 
 @pytest.mark.unit
 @pytest.mark.parametrize(
-    ('ra_crit', 's'), [(None, 0.5), (float('nan'), 0.5), (450.0, None), (450.0, float('nan'))]
+    ('ra_crit', 's'),
+    [
+        (None, 0.0),
+        (None, 0.5),
+        (None, 1.0),
+        (float('nan'), 0.5),
+        (450.0, None),
+        (450.0, float('nan')),
+    ],
 )
 def test_a_fixed_number_or_a_weight_alone_is_accepted(ra_crit, s):
     """A call with a fixed ra_crit and no live weight, or a live weight and no fixed number,
@@ -171,6 +179,15 @@ def test_a_fixed_number_or_a_weight_alone_is_accepted(ra_crit, s):
     except (TypeError, ValueError) as exc:
         pytest.fail(f'refused: {exc!r}')
     assert math.isfinite(float(got))
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('missing', ['shell_thickness', 'shell_contrast', 'interior_viscosity'])
+def test_a_weight_without_an_input_of_eq16_is_refused(missing):
+    """The law by phase needs the inputs of eq. 16 even where its weight is 1."""
+    kw = {k: v for k, v in LAYER.items() if k != missing}
+    with pytest.raises(ValueError, match=r'liquid_weight \(the CMB law by phase\) needs'):
+        cmb_boundary_layer_flux(T_CORE, T_M, ra_crit=None, liquid_weight=1.0, **kw)
 
 
 @pytest.mark.unit
@@ -277,6 +294,27 @@ def _phase_args(solver):
     solver._core_module_ra_crit_cmb = 'phase'
     # ra_crit NaN (eq. 16 base), no fixed surface temperature, the phase law on.
     return args[:8] + (float('nan'), float('nan'), 1.0)
+
+
+@pytest.mark.smoke
+@needs_eos
+def test_the_solver_passes_the_melt_weight_of_the_viscosity_and_no_fixed_number(monkeypatch):
+    """Under the law by phase the solver calls the flux with ra_crit None and the liquid weight
+    1 - visc_solid_weight of the bottom cell."""
+    import aragog.core
+
+    solver = _phase_solver()
+    n, y = solver._n_stag, _bottom_state(solver, _band_point(solver, 0.5))
+    seen = {}
+    monkeypatch.setattr(
+        aragog.core, 'cmb_boundary_layer_flux', lambda *a, **kw: seen.update(kw) or 1.0
+    )
+    solver._core_module_cmb_flux(y[n + 1], y[0], y[n - 1])
+    assert seen['ra_crit'] is None
+    assert seen['liquid_weight'] == 1.0 - float(
+        np.ravel(solver._bl_phase.visc_solid_weight())[0]
+    )
+    assert 0.0 < seen['liquid_weight'] < 1.0
 
 
 @pytest.mark.smoke
@@ -420,7 +458,10 @@ def test_the_other_laws_take_a_transition_that_the_law_by_phase_refuses(law, loc
     """Setup refuses a transition without a finite centre and width only under the law by phase."""
     solver = _config_solver(law)
     _set_band(solver, _phase_args(solver), loc, wid)
-    solver._cache_bc_constants()
+    try:
+        solver._cache_bc_constants()
+    except ValueError as exc:
+        pytest.fail(f'refused: {exc!r}')
     assert solver._core_module_ra_crit_cmb == law
 
 
