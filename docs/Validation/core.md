@@ -651,6 +651,35 @@ Top: the expected temperature rise (line) and the rise of the cells (dots) again
     - Command: `pytest tests/test_cmb_weight_viscosity_blend.py -k across_the_mush` (add `--validation-plots` to write the plot pair)
     - Related tests in `tests/test_cmb_weight_viscosity_blend.py`: `test_the_jax_rhs_takes_the_same_weight` (the JAX path against the same closed form at 10 points) and `test_both_paths_follow_the_smoothing_width_and_the_single_phase_threshold` (both paths at a smoothing width of 0.3 and a single-phase threshold of 0.3).
 
+### The law on the states of a coupled run
+
+**Why this check exists.** A change of the weight changes the CMB heat flux of a coupled run in 2 ways: at the same state through the law, and later through the other state that the run reaches. A comparison of 2 coupled runs mixes both, so this check takes the first alone. The stored run was made with a band weight $s_b = \tfrac{1}{2}[1 + \tanh((\phi_0 - \phi_\text{rheo})/w_b)]$, with $w_b = (w/2)/\operatorname{artanh} 0.9$, which is 0.05 and 0.95 at $\phi_\text{rheo} \mp w/2$. A run that resumes from these states with the weight $s$ of this section changes its CMB flux by the same ratio at the resume row.
+
+**What it tests.** At 239 states of a coupled PROTEUS run of 1 Earth mass (PALEOS MgSiO3 mantle, transition centre 0.4 and width 0.2), from the first step to the solidification of the mantle at 221 kyr, the test takes the inputs of the CMB flux of the bottom cell that the solver used: the core and cell temperatures, the properties of the layer, the gravity, the distances and the shell contrast. It requires:
+
+- the band weight with these inputs to give the CMB flux that the run stored to $10^{-12}$;
+- the weight $s$ of the phase evaluator at the stored melt coordinate to equal the solver's weight and its flux the solver's flux, both to $10^{-12}$;
+- the ratio of the 2 fluxes to equal $(q_{450}/q_{16})^{s - s_b}$ to $10^{-12}$, and 1 to $10^{-6}$ where the cell is liquid ($g \ge 1.05$);
+- the smallest and the largest ratio to be 0.776 and 1.020.
+
+**How we know the right answer.** The first condition ties the inputs to the run, which computed its stored flux from the same inputs with the band weight. The flux goes as $\mathrm{Ra}_\text{crit}^{-1/3}$. The law blends $\ln \mathrm{Ra}_\text{crit}$, so at one state, with the same inputs, the fluxes of 2 weights differ by the factor $(q_{450}/q_{16})^{\Delta s}$ and by nothing else.
+
+**Why it matters.** The ratio is the change of the CMB heat flux that the weight alone makes, at the states that a mantle goes through as it freezes. Below the liquid ($g < 1.05$) it is below 1 except at 3 states near $\phi_b = 0.38$, where it reaches 1.020, and it falls to 0.776 at $\phi_b = 0.52$. The weight of the viscosity is wider than the band weight: below the centre, it gives the liquid law more weight where $q_{450} < q_{16}$, and above the centre less weight where $q_{450} > q_{16}$.
+
+![CMB heat flux with the weight of the viscosity over the flux with the band weight, at the stored states of a coupled run, against the melt fraction of the bottom cell](../assets/validation/core_cmb_law_stored_states.svg#only-light){ width="80%" }
+![CMB heat flux with the weight of the viscosity over the flux with the band weight, at the stored states of a coupled run, against the melt fraction of the bottom cell](../assets/validation/core_cmb_law_stored_states_dark.svg#only-dark){ width="80%" }
+
+**How to read the plot.** The horizontal axis is the melt fraction of the bottom cell at the CMB pressure. The vertical axis is the CMB heat flux with the weight of this section over the flux with the band weight, at the same state; 1 is no change. The shaded band is the transition centre $\pm$ width. The line joins the 239 states in the order of their melt fraction.
+
+**Known limit.** The test takes one run, with one transition. The ratio depends on the state through $q_{450}/q_{16}$, which goes from 0.30 to 7.6 along this run, so a run with another mantle, core or transition has other values. The test does not run a coupled evolution.
+
+??? info "Test details"
+    - Reference: the CMB flux stored in the run (band weight) and the solver's flux and weight at each state (weight of this section), written by `tools/verification/make_cmb_law_stored_states.py`. It builds the solver of each state through PROTEUS, on the structure that the state ran on.
+    - Data: `tests/validation/data/cmb_law_stored_states.csv`; the commits of the codes and the hashes of the configuration and the helpfile of the run are in `cmb_law_stored_states_provenance.json`.
+    - Tolerance: $10^{-12}$ relative in the fluxes and absolute in the weight; $10^{-6}$ in the ratio of a liquid cell.
+    - Test id: `tests/test_cmb_weight_viscosity_blend.py::test_the_weight_of_the_viscosity_changes_the_cmb_flux_of_stored_states_by_the_law_alone`
+    - Command: `pytest tests/test_cmb_weight_viscosity_blend.py -k stored_states` (add `--validation-plots` to write the plot pair)
+
 ## 16. The CMB closure ledger across the melt band
 
 <!-- The numbers of this section come from its test, from the round-off probe of its stored rows and from a separate measurement of the same calls (Simpson split, node counts, tolerance and step-cap runs), so the page test has no number of it to check. -->

@@ -179,6 +179,111 @@ def test_the_cmb_law_follows_the_viscosity_melt_weight_across_the_mush(validatio
 
 
 @pytest.mark.smoke
+@pytest.mark.reference_pinned
+@pytest.mark.physics_invariant
+@needs_eos
+def test_the_weight_of_the_viscosity_changes_the_cmb_flux_of_stored_states_by_the_law_alone(
+    validation_plot,
+):
+    """At the stored states of a 1 Earth-mass coupled run (inputs of the CMB flux written by
+    ``tools/verification/make_cmb_law_stored_states.py``), the tanh band weight of the base code
+    gives the flux the run stored and the melt weight of the viscosity gives the solver's flux,
+    both to 1e-12. At the same state the flux changes by ``(F_450/F_16)^(s_new - s_old)`` alone,
+    which is 1 within 1e-6 where the bottom cell is liquid (melt coordinate g of 1.05 and above)."""
+    import csv
+    import json
+    from pathlib import Path
+
+    from aragog.core import cmb_boundary_layer_flux
+    from aragog.eos.entropy_phase import EntropyPhaseEvaluator
+    from tests.conftest import assert_legend_clear, opaque_legend
+
+    base = Path(__file__).parent / 'validation' / 'data' / 'cmb_law_stored_states'
+    prov = json.loads(base.with_name(base.name + '_provenance.json').read_text())
+    rows = list(csv.DictReader(base.with_suffix('.csv').open()))
+    d = {key: np.array([float(r[key]) for r in rows]) for key in rows[0]}
+    loc, wid = (
+        prov['rheological_transition_melt_fraction'],
+        prov['rheological_transition_width'],
+    )
+    eos, n = entropy_eos_copy(), len(rows)
+    P = np.full(n, 1e11)  # the weight takes only phi and g, so any pressure of the tables
+    ev = EntropyPhaseEvaluator(
+        eos, np.full(n, 10.0), loc, wid, matprop_smooth_width=prov['matprop_smooth_width']
+    )
+    ev.set_pressure(P)
+    s_sol, s_liq = eos.solidus_entropy(P), eos.liquidus_entropy(P)
+    ev.set_entropy(s_sol + d['g'] * (s_liq - s_sol))
+    ev.update()
+    s_new = 1.0 - ev.visc_solid_weight()
+    s_old = 0.5 * (1.0 + np.tanh((d['phi_b'] - loc) / (0.5 * wid / np.arctanh(0.9))))
+    names = (
+        'conductivity',
+        'density',
+        'heat_capacity',
+        'expansivity',
+        'viscosity',
+        'gravity',
+        'dr_half',
+        'shell_thickness',
+        'shell_contrast',
+        'interior_viscosity',
+    )
+
+    def flux(ra_crit=None, weight=None):
+        return np.array(
+            [
+                float(
+                    cmb_boundary_layer_flux(
+                        d['t_core'][i],
+                        d['t_mantle'][i],
+                        **{k: d[k][i] for k in names},
+                        ra_crit=ra_crit,
+                        liquid_weight=None if weight is None else weight[i],
+                    )
+                )
+                for i in range(n)
+            ]
+        )
+
+    f_new, f_old = flux(weight=s_new), flux(weight=s_old)
+    np.testing.assert_allclose(s_new, d['s_new_solver'], rtol=0.0, atol=1e-12)
+    np.testing.assert_allclose(f_new, d['f_new_solver'], rtol=1e-12)
+    np.testing.assert_allclose(f_old, d['f_run'], rtol=1e-12)
+    ratio = f_new / f_old
+    law = (flux(RA_CRIT_UPPER_LAYER) / flux()) ** (s_new - s_old)
+    np.testing.assert_allclose(ratio, law, rtol=1e-12)
+    liquid = d['g'] >= 1.05
+    assert liquid.sum() >= 5 and np.abs(ratio[liquid] - 1.0).max() < 1e-6
+    assert [round(ratio.min(), 3), round(ratio.max(), 3)] == [0.776, 1.02]
+
+    def figure():
+        import matplotlib.pyplot as plt
+
+        o = np.argsort(d['phi_b'])
+        fig, ax = plt.subplots(figsize=(8.0, 4.2))
+        ax.axvspan(
+            loc - wid, loc + wid, alpha=0.15, color='C2', label='transition centre $\\pm$ width'
+        )
+        ax.axhline(1.0, lw=0.8, alpha=0.5, color='C7')
+        ax.plot(d['phi_b'][o], ratio[o], color='C0', label='new / old weight')
+        ax.set(
+            xlabel='Melt fraction of the bottom cell',
+            ylabel='CMB heat flux ratio',
+            xlim=(0.0, 1.0),
+        )
+        size = ax.xaxis.label.get_fontsize()
+        ax.yaxis.label.set_fontsize(size)
+        ax.tick_params(labelsize=size)
+        opaque_legend(ax, loc='upper left', bbox_to_anchor=(1.01, 1.0), fontsize=size)
+        fig.tight_layout()
+        assert_legend_clear(fig)
+        return fig
+
+    validation_plot(figure, 'core_cmb_law_stored_states')
+
+
+@pytest.mark.smoke
 @needs_eos
 def test_a_weight_that_is_not_finite_stops_the_numpy_cmb_flux(monkeypatch):
     """A defensive check: on the NumPy path a weight that is not finite stops the flux instead
