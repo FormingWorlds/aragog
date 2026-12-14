@@ -287,7 +287,7 @@ def test_the_weight_of_the_viscosity_changes_the_cmb_flux_of_stored_states_by_th
         size = ax.xaxis.label.get_fontsize()
         ax.yaxis.label.set_fontsize(size)
         ax.tick_params(labelsize=size)
-        opaque_legend(ax, loc='upper center', bbox_to_anchor=(0.5, -0.2), ncol=2, fontsize=size)
+        opaque_legend(ax, loc='lower center', bbox_to_anchor=(0.5, 1.02), fontsize=size)
         fig.tight_layout()
         assert_legend_clear(fig)
         return fig
