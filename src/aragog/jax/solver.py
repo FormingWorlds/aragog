@@ -1007,7 +1007,8 @@ def dSdt_core_module(
         viscosity at the CMB pressure) and the surface temperature [K] of that contrast
         (NaN or absent: the top cell's temperature). ``phase_law`` 1.0 blends ``ra_crit`` 450
         and eq. 16 by the melt weight of the two-stage viscosity blend of that bottom-cell
-        state (``ra_crit_cmb = 'phase'``); 0.0 or absent keeps ``ra_crit``.
+        state (``ra_crit_cmb = 'phase'``), and a weight that is not finite gives a NaN CMB
+        flux; 0.0 or absent keeps ``ra_crit``.
         A stratified budget's CMB flux sees the top shell cell, and the CMB basic node rides
         on it.
 

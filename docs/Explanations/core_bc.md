@@ -112,7 +112,7 @@ The interior viscosity in $\mathrm{Ra}_i$ gives 1.8 to 2.4 times the flux of the
 
 Which critical Rayleigh number holds while the mantle above the core is still liquid? Eq. 16 is a fit to the convection of a solid. With `ra_crit_cmb = "phase"` Aragog takes it only where the bottom cell is solid, and takes 450 while that cell is liquid. In between, it blends the 2 numbers with the weight that blends the viscosity of that cell, so the CMB law and the viscosity change over one rheological transition.
 
-A hard switch would make the flux jump. Miyazaki & Korenaga (2019b)[^cite-miyazaki2019b] switch the core flux at the critical melt fraction 0.4 of the lowest mantle layer (p. 3400; eq. 4, p. 3401): a boundary-layer flux above it, zero below it. In the 1 Earth-mass run of the [validation on stored states](../Validation/core.md#the-law-on-the-states-of-a-coupled-run), the bottom cell reaches melt fraction 0.4 at about 20 kyr, where eq. 16 gives $\mathrm{Ra}_\text{crit} \approx 1130$; a switch from 450 to eq. 16 there would make the flux fall to 0.74 of its value.
+A hard switch would make the flux jump. Miyazaki & Korenaga (2019b)[^cite-miyazaki2019b] switch the core flux at the critical melt fraction 0.4 of the lowest mantle layer (p. 3400; eq. 4, p. 3401): a boundary-layer flux above it, zero below it. In the 1 Earth-mass run of the [validation on stored states](../Validation/core.md#the-law-on-the-states-of-a-coupled-run), the melt fraction of the bottom cell falls from 0.41 at 19.1 kyr to 0.39 at 20.3 kyr, where eq. 16 gives $\mathrm{Ra}_\text{crit} \approx 1830$ and 1130; a switch from 450 to eq. 16 there would make the flux fall to 0.63 to 0.74 of its value.
 
 Aragog therefore blends the 2 numbers in the logarithm, with the melt weight $s$ (0 for a solid cell, 1 for a liquid cell). As the flux goes as $\mathrm{Ra}_\text{crit}^{-1/3}$, the blend is a geometric mean of the fluxes:
 
@@ -134,7 +134,7 @@ So $s$ goes to 0 below the solidus and to 1 above the liquidus.
 
 Limits:
 
-- Under this law, setup refuses a transition centre (`rheological_transition_melt_fraction`, `rfront_loc` in PROTEUS) that is not finite, and a width (`rheological_transition_width`, `rfront_wid`) that is not finite or not above 0. With the solid rheology on, setup also refuses a centre outside [0, 1]. The band $\phi_\text{rheo} \pm w$ itself can leave [0, 1].
+- Under this law, setup refuses a transition centre (`rheological_transition_melt_fraction`, `rfront_loc` in PROTEUS) that is not finite, and a width (`rheological_transition_width`, `rfront_wid`) that is not finite or not above 0. With the solid rheology on, setup refuses a centre outside [0, 1] under every law. The band $\phi_\text{rheo} \pm w$ itself can leave [0, 1].
 - At the solidus ($g = 0$) the liquid law keeps the weight 0.009 with the defaults, and at the liquidus ($g = 1$) the solid law keeps 0.001. At 0.05 beyond them the other law has a weight below $10^{-6}$.
 - $s$ has the step $1 - m(\phi_v)$ of the viscosity blend at $\phi_v$, as the viscosity has: 0 in double precision at the default 0.5, larger and with an $s$ that is not monotonic for $\phi_v$ close to the solidus or the liquidus ([values](../Validation/core.md#15-critical-rayleigh-number-by-phase)).
 - Conduction (a core colder than the mantle, or no buoyancy) does not depend on $\mathrm{Ra}_\text{crit}$.
