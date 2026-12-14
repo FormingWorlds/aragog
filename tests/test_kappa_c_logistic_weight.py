@@ -26,19 +26,21 @@ W = MLT_SWITCH_WIDTH_DEFAULT
 U = np.array([-40.0, -10.0, -2.0, -0.5, 0.0, 0.5, 2.0, 5.0, 6.8, 10.0, 13.9, 20.0, 35.0])
 
 
-def _jax(u, edc, edt=1.0, surface_floor=True):
-    """kappa_h and kappa_c of compute_mlt on faces at u = (dS/dr) / w, floor 0, rheology off."""
-    n = u.size
+def _mlt(g, edc, edt=1.0, surface_floor=True):
+    """kappa_h and kappa_c of compute_mlt at face gradients g, floor 0, rheology off."""
+    n = g.size
     ph = eqx.tree_at(
         lambda q: q.kinematic_viscosity, _phase(n, np.full(n, 0.6)), jnp.full(n, 1e-6)
     )
     p = PhaseParams(
         kappah_floor=0.0, mlt_switch_width=W, eddy_diff_thermal=edt, eddy_diff_chemical=edc
     )
-    kh, kc = compute_mlt(
-        jnp.asarray(u * W), ph, _mesh(n, ml=1e5), p, surface_floor=surface_floor
-    )
-    return np.asarray(kh), np.asarray(kc)
+    return compute_mlt(g, ph, _mesh(n, ml=1e5), p, surface_floor=surface_floor)
+
+
+def _jax(u, edc, edt=1.0, surface_floor=True):
+    """kappa_h and kappa_c as arrays on faces at u = (dS/dr) / w."""
+    return map(np.asarray, _mlt(jnp.asarray(u * W), edc, edt, surface_floor))
 
 
 @pytest.mark.physics_invariant
@@ -57,32 +59,30 @@ def test_jax_kappa_c_is_kappa_h_times_the_logistic_weight(edc, edt):
 @pytest.mark.parametrize('surface_floor', [True, False])
 def test_jax_constant_mode_kappa_c_takes_the_logistic_weight(surface_floor):
     """A negative eddy_diffusivity_chemical gives kappa_c = |value| x 1 / (1 + e^u) on every face,
-    the surface node included when the surface is held at its temperature (no floor there)."""
-    _, kc = _jax(U, -5.0, surface_floor=surface_floor)
-    np.testing.assert_allclose(kc, 5.0 * expit(-U), rtol=1e-12, atol=0.0)
+    the surface node (here at u = 0, weight 0.5) included when the surface is held at its
+    temperature (no floor there)."""
+    u = np.append(U, 0.0)
+    _, kc = _jax(u, -5.0, surface_floor=surface_floor)
+    np.testing.assert_allclose(kc, 5.0 * expit(-u), rtol=1e-12, atol=0.0)
 
 
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('edc', [1.0, -5.0])
 def test_jax_kappa_c_derivative_in_the_band_matches_a_finite_difference(edc):
-    """d kappa_c / d(dS/dr) of compute_mlt (forward mode, the CVODE Jacobian path) equals a central
-    difference with a step of 1e-3 w, for u from -5 to 5, to 1e-6 of its largest value."""
+    """The diagonal of jax.jacrev of kappa_c in dS/dr (reverse mode, as the CVODE Jacobian) equals
+    a central difference with a step of 1e-3 w, for u from -4 to 5 (node 0 is the CMB rule), to
+    1e-6 of its largest value; kappa_c of a face does not depend on another face."""
     import jax
 
-    n, u = 11, np.linspace(-5.0, 5.0, 11)
-    ph = eqx.tree_at(
-        lambda q: q.kinematic_viscosity, _phase(n, np.full(n, 0.6)), jnp.full(n, 1e-6)
-    )
-    p = PhaseParams(kappah_floor=0.0, mlt_switch_width=W, eddy_diff_chemical=edc)
-
     def kc(g):
-        return compute_mlt(g, ph, _mesh(n, ml=1e5), p)[1]
+        return _mlt(g, edc)[1]
 
-    g, h = jnp.asarray(u * W), 1e-3 * W
-    jd = np.asarray(jax.jvp(kc, (g,), (jnp.ones(n),))[1])
+    g, h = jnp.asarray(np.linspace(-5.0, 5.0, 11) * W), 1e-3 * W
+    jac = np.asarray(jax.jacrev(kc)(g))
     fd = (np.asarray(kc(g + h)) - np.asarray(kc(g - h))) / (2.0 * h)
-    np.testing.assert_allclose(jd[1:], fd[1:], rtol=0.0, atol=1e-6 * np.max(np.abs(fd[1:])))
-    assert np.max(np.abs(fd[1:])) > 0.0
+    scale = np.max(np.abs(fd[1:]))
+    np.testing.assert_allclose(np.diag(jac)[1:], fd[1:], rtol=0.0, atol=1e-6 * scale)
+    assert scale > 0.0 and np.all(jac[1:][~np.eye(11, dtype=bool)[1:]] == 0.0)
 
 
 def _numpy_state(u, edc, edt=1.0, surface=False):

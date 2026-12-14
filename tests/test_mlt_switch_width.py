@@ -1,8 +1,8 @@
 """The width w of the mixing-length switch at dS/dr = 0 (``energy.mlt_switch_width``).
 
 With w > 0 the drive of the law is the softplus ``d = w ln(1 + exp(x / w))`` of ``x = -dS/dr``
-and the kappa_h floor weight is the logistic ``1 / (1 + exp(-x / w))``; with w = 0 the law keeps
-its hard switch (``tests/reference/mlt_switch_width_w0.npz`` holds its outputs).
+and the weight of the kappa_h floor and of kappa_c is the logistic ``1 / (1 + exp(-x / w))``; with
+w = 0 the law keeps its hard switch (``tests/reference/mlt_switch_width_w0.npz`` holds its outputs).
 
 Module under test: ``aragog.jax.phase.compute_mlt`` and ``aragog.solver.entropy_state``.
 Physics context: ../docs/Explanations/mixing_length.md.

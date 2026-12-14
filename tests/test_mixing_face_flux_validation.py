@@ -208,16 +208,14 @@ def test_pure_melt_faces_carry_no_mixing_flux_down_to_the_cut(validation_plot):
 
 @pytest.mark.reference_pinned
 @pytest.mark.physics_invariant
-@pytest.mark.timeout(600)
 def test_the_mixing_flux_of_a_mush_takes_the_logistic_weight(validation_plot):
     """On a mush profile (real EOS tables) with face gradients u w, u from -10 to 40, the mixing
     flux equals 1 / (1 + e^u) x kh_raw x the flux at a fixed kappa_c of 1 m2/s (w = 0) to 1e-12 on
-    every face, and is 0 where that flux is 0; the median ratio to kh_raw x that flux is 0.881 at
+    each of the 8 interior faces at every u; the median ratio to kh_raw x that flux is 0.881 at
     u = -2 and 0.5 at u = 0."""
     from tests.test_jax_dsdt_core_module import _build_numpy_solver, entropy_eos_copy
 
     W = MLT_SWITCH_WIDTH_DEFAULT
-
     s = _build_numpy_solver(entropy_eos_copy(identity_alpha=True))
     st, n = s.state, s._n_stag
     st._mixing, st._kappah_floor, st._eddy_diff_thermal = True, 0.0, 1.0
@@ -244,14 +242,13 @@ def test_the_mixing_flux_of_a_mush_takes_the_logistic_weight(validation_plot):
         ref = expit(-g / W) * j_a
         on = ref != 0.0
         np.testing.assert_allclose(j_b[on], ref[on], rtol=1e-12, atol=0.0)
-        assert np.all(j_b[~on] == 0.0)
         n_faces += int(on.sum())
         for k, j in (('hard', j_hard), ('A', j_a), ('B', j_b)):
             med[k].append(float(np.median(j)))
         if u in (-2.0, 0.0):
             ratio = np.median(j_b[on] / j_a[on])
             assert ratio == pytest.approx(0.881 if u < 0 else 0.5, abs=2e-3)
-    assert n_faces > 500
+    assert n_faces == 8 * u_all.size
 
     def figure():
         import matplotlib.pyplot as plt
