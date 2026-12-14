@@ -618,3 +618,39 @@ def test_solver_step_counts_must_be_ints(name, value):
     """A bool, float, string or None for a step count raises TypeError naming the field."""
     with pytest.raises(TypeError, match=rf'{name} must be an integer'):
         _SolverParameters(start_time=0.0, end_time=1.0, **{name: value})
+
+
+@_ALL_BUILDERS
+@pytest.mark.parametrize(
+    'bad', [-1.0e-8, 1.0e-31, 1.0e4, float('nan'), float('inf'), True, '1e-8', np.array([1e-8])]
+)
+def test_mlt_switch_width_rejects_values_outside_its_domain(build, bad):
+    """Every constructor that takes w refuses a negative, too small, too large, non-finite, bool,
+    string or array value."""
+    with pytest.raises(ValueError, match='mlt_switch_width'):
+        build(mlt_switch_width=bad)
+
+
+@_ALL_BUILDERS
+def test_a_positive_width_refuses_a_positive_threshold(build):
+    """w > 0 (the default and an explicit one) with D > 0 is refused by every constructor."""
+    for kw in ({}, {'mlt_switch_width': 1.0e-8}):
+        with pytest.raises(ValueError, match='needs convective_threshold 0'):
+            build(convective_threshold=1.0e-6, **kw)
+
+
+def test_toml_width_and_step_bound_reach_the_solver(tmp_path):
+    """mlt_switch_width in [energy] and max_steps_per_call in [solver] of a TOML file reach the
+    solver state and the parameters its solve reads."""
+    from aragog import CFG_DATA
+    from aragog.solver.entropy_solver import EntropySolver
+
+    src = Path(str(CFG_DATA.joinpath('abe_solid.toml'))).read_text(encoding='utf-8')
+    assert 'mlt_switch_width' not in src and 'max_steps_per_call' not in src
+    src = src.replace('[solver]\n', '[solver]\nmax_steps_per_call = 12345\n', 1)
+    cfg = tmp_path / 'keys.toml'
+    cfg.write_text(src.replace('[energy]\n', '[energy]\nmlt_switch_width = 2.5e-8\n', 1))
+    solver = EntropySolver(Parameters.from_file(cfg))
+    solver.initialize()
+    assert solver.state._mlt_switch_width == 2.5e-8
+    assert solver.parameters.solver.max_steps_per_call == 12345
