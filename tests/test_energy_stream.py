@@ -230,6 +230,27 @@ def test_the_downward_cmb_energy_integrates_only_the_negative_power(monkeypatch,
     assert neg['F_cmb_down'] == neg['F_cmb'] < 0.0
 
 
+@pytest.mark.parametrize('chunk', [2, 2048])
+@pytest.mark.parametrize(('sign', 'exact'), [(1.0, -200.0), (-1.0, -450.0)])
+def test_the_downward_cmb_energy_clips_a_step_that_crosses_zero(
+    monkeypatch, chunk, sign, exact
+):
+    """With a CMB power sign c (t - 20) and nodes at 0, 10, 30 and 50 yr, the step 10..30 crosses 0
+    at 20 yr; its negative part is clipped exactly, so the sum is -200 c yr upward and -450 c yr
+    downward."""
+    c = 2.5
+
+    def powers(t, y):
+        return np.array([0.0, sign * c * (t - 20.0), 0.0, 0.0, 0.0, 0.0, 0.0])
+
+    monkeypatch.setattr(st, 'CHUNK', chunk)
+    s = _ledger_solver(powers)
+    t = np.array([0.0, 10.0, 30.0, 50.0])
+    s._solution = OptimizeResult(t=t, y=np.vstack([t, 2 * t]))
+    out = s._compute_step_energy_integrals()
+    assert out['F_cmb_down'] == pytest.approx(exact * c * st.SECS_PER_YEAR, rel=1e-13)
+
+
 def test_a_failed_check_is_raised_after_the_solve_and_stops_the_powers():
     """A power evaluation that raises at node 10 does not raise from ``add`` (a CVODE callback);
     ``result`` raises it, and no later node is evaluated."""
