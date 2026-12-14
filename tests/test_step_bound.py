@@ -154,3 +154,16 @@ def test_bound_counts_a_rerun_through_solve(monkeypatch):
     solver.parameters.solver.max_steps_per_call = 700
     with pytest.raises(RuntimeError, match=r'after 701 CVODE steps'):
         solver.solve()
+
+
+def test_the_step_bound_error_survives_pickle_and_deepcopy():
+    """The error crosses a process boundary and a deep copy with its attributes and message."""
+    import copy
+    import pickle
+
+    from aragog.solver.entropy_solver import AragogStepBoundError
+
+    err = AragogStepBoundError(1.0, 2.0, 1.5, 11, 10)
+    for out in (pickle.loads(pickle.dumps(err)), copy.deepcopy(err)):
+        assert type(out) is AragogStepBoundError and str(out) == str(err)
+        assert (out.t_start, out.t_end, out.t_stop, out.steps, out.bound) == (1.0, 2.0, 1.5, 11, 10)
