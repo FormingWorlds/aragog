@@ -192,6 +192,9 @@ class AragogStepBoundError(RuntimeError):
             f'{steps} CVODE steps (bound solver.max_steps_per_call = {bound})'
         )
 
+    def __reduce__(self):
+        return type(self), (self.t_start, self.t_end, self.t_stop, self.steps, self.bound)
+
 
 class CMBClosureError(RuntimeError):
     """The CMB closure of a call fails its ledger check, or the node slope is not positive."""
