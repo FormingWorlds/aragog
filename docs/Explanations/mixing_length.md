@@ -62,7 +62,16 @@ For a melt cell with $l = 10^5$ m, $\alpha = 3\times10^{-5}$ K$^{-1}$, $g = 9.81
 - at $x = 5w$, $\kappa_h$ is 1.919e4 m$^2$ s$^{-1}$, a relative 6.7e-4 above the hard switch;
 - from $x = 20w$, the relative change is below 1e-10.
 
-**Known limit.** On an unstable face $\kappa_h$ at the default $w$ is more than 1.1 times the hard-switch value for $x < 1.23w$ on the inviscid branch ($x < 1.69w$ on the viscous branch), and more than twice it for $x < 0.20w$ ($x < 0.48w$). Magma ocean runs reach this range: in stored states of runs of 1 and 1.5 Earth masses from $10^3$ to $10^6$ yr, the ratio stays below 2, and the faces where it is above 1.1 hold at most 30 % of the mantle mass, near $10^3$ yr.
+**Known limit.** On an unstable face where the mixing-length value sets $\kappa_h$, the ratio of $\kappa_h$ at the default $w$ to $\kappa_h$ of the hard switch at the same gradient is $(d/x)^{1/2}$ on the inviscid branch and $d/x$ on the viscous branch. It is largest next to $x = 0$ and falls as $x$ grows:
+
+| Ratio above | Inviscid branch | Viscous branch |
+|---|---|---|
+| 1.1 | $x < 1.22w$ | $x < 1.69w$ |
+| 2 | $x < 0.199w$ | $x < 0.481w$ |
+
+Where the floor sets $\kappa_h$, the weight $f$ lowers it, to half the hard-switch value at $x = 0$.
+Magma ocean runs have faces in this range. Stored states of runs of 1 and 1.5 Earth masses from $10^3$ to $10^6$ yr have no stable face; on their faces the ratio stays below 2, and the cells next to the faces where it is above 1.1 hold at most 30 % of the mantle mass, near $10^3$ yr.
+$\kappa_c$ takes the mixing-length value before the floor; on the faces of these states that carry a mixing flux it lies from 0.83 to 1.09 times the hard-switch value, and below 0.9 times on up to 67 % of the mantle mass near $10^3$ yr, where $f$ is below 1.
 
 Limits:
 
