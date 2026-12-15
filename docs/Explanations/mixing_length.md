@@ -70,7 +70,7 @@ For a melt cell with $l = 10^5$ m, $\alpha = 3\times10^{-5}$ K$^{-1}$, $g = 9.81
 | 2 | $x < 0.199w$ | $x < 0.481w$ |
 
 Where the floor sets $\kappa_h$, the weight $f$ lowers it, to half the hard-switch value at $x = 0$.
-Magma ocean runs have faces in this range. Stored states of runs of 1 and 1.5 Earth masses from $10^3$ to $10^6$ yr have no stable face; on their faces the ratio stays below 2, and the cells next to the faces where it is above 1.1 hold at most 30 % of the mantle mass, near $10^3$ yr.
+Magma ocean runs have faces in this range. Stored states of runs of 1 and 1.5 Earth masses from $10^3$ to $10^6$ yr have no stable face; on their faces the ratio stays below 2, and the cells next to the faces where it is above 1.1 hold at most 30 % of the mantle mass, near $10^3$ yr; at $10^6$ yr it is at most 1.001 on every face.
 $\kappa_c$ takes the mixing-length value before the floor; on the faces of these states that carry a mixing flux it lies from 0.83 to 1.09 times the hard-switch value, and below 0.9 times on up to 67 % of the mantle mass near $10^3$ yr, where $f$ is below 1.
 
 Limits:
