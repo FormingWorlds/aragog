@@ -62,7 +62,7 @@ pytest tests/test_entropy_pytest.py::TestEnergyBalanceCoreBC::test_energy_balanc
 
 ### Parallel runs
 
-`pyproject.toml` sets `addopts = "--strict-markers"` and no xdist option, so `pytest` runs serial unless `-n auto` (or another xdist option) is supplied explicitly; the CI commands pass `-o "addopts="`. CI invokes `pytest -m "unit and not slow" -n auto` (`ci_tests.yml`) and, in the nightly (`nightly.yml`), `pytest -m "unit or smoke or integration or slow" -n 3` on every test except those of the 3 single-process jobs (the core verification page test, the 3 longest core module solves, `tests/test_surface_lid_v2_grid.py`); reproduce a parallel run locally with `-n`:
+`pyproject.toml` sets `addopts = "--strict-markers"` and no xdist option, so `pytest` runs serial unless `-n auto` (or another xdist option) is supplied explicitly; the CI commands pass `-o "addopts="`. CI invokes `pytest -m "unit and not slow" -n auto` (`ci_tests.yml`) and, in the nightly (`nightly.yml`), `pytest -m "unit or smoke or integration or slow" -n 3` in 2 halves on every test except those of the 3 single-process jobs (the core verification page test, the 3 longest core module solves, `tests/test_surface_lid_v2_grid.py`) and of the JAX lid job (the files of `LID_JAX`, 2 workers): `main-2` runs the files of `MAIN_2` and `main-1` every other file; reproduce a parallel run locally with `-n`:
 
 ```console
 pytest -m unit -n auto                       # parallel unit run
@@ -84,7 +84,7 @@ pytest -p no:faulthandler --timeout=60 --timeout-method=thread tests/
 | Trigger | Markers | Budget | Coverage |
 |---|---|---|---|
 | Push / PR (`ci_tests.yml`) | `unit and not slow` | < 5 min | No; test results uploaded to Codecov |
-| Nightly cron + push to main (`nightly.yml`, 02:30 UTC) | `unit or smoke or integration or slow`, in 4 parallel jobs: the core verification page test in one process, the 3 longest core module solves in one process, the lid grid tests of `test_surface_lid_v2_grid.py` in one process, every other test under xdist | 150 min timeout per job (test time at most 85 min in the main job and 55 min in the others in recent runs) | Yes; a fifth job combines the data of all four, writes the XML, applies the 90 % gate and uploads to Codecov under flag `nightly` |
+| Nightly cron + push to main (`nightly.yml`, 02:30 UTC) | `unit or smoke or integration or slow`, in 6 parallel jobs: the core verification page test in one process, the 3 longest core module solves in one process, the lid grid tests of `test_surface_lid_v2_grid.py` in one process, the JAX lid tests of `LID_JAX` with 2 workers, every other test under xdist in 2 halves (`main-1`, `main-2`) | 150 min timeout per job (job time in recent runs at most 64 min in the 4 smaller jobs and 148 min for the undivided main part, so about 75 min for each half) | Yes; a seventh job combines the data of all six, writes the XML, applies the 90 % gate and uploads to Codecov under flag `nightly` |
 | Manual `workflow_dispatch` | as above | as above | Yes |
 
 Push CI runs the unit tier only because each smoke test executes a full `EntropySolver` call (5 to 15 min on a 2-vCPU runner under coverage instrumentation). The nightly tier carries the canonical 90% coverage floor; the per-push upload is a fast-feedback companion view of the unit subset.
@@ -109,7 +109,7 @@ Tests are written to be order-independent and run cleanly under `pytest-xdist`. 
 pytest --cov=aragog --cov-report=html -m "unit or smoke"
 ```
 
-Open `htmlcov/index.html` to inspect line-by-line coverage. Push CI measures no coverage. The nightly measures it in all 4 test jobs; a fifth job combines their data, writes `coverage.xml` and uploads it to Codecov under flag `nightly`. The project floor is 90%, enforced via `[tool.coverage.report].fail_under` in `pyproject.toml` on the combined data.
+Open `htmlcov/index.html` to inspect line-by-line coverage. Push CI measures no coverage. The nightly measures it in all 6 test jobs; a seventh job combines their data, writes `coverage.xml` and uploads it to Codecov under flag `nightly`. The project floor is 90%, enforced via `[tool.coverage.report].fail_under` in `pyproject.toml` on the combined data.
 
 ## Linting
 
