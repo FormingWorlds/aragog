@@ -25,9 +25,8 @@ $$
 F_\mathrm{conv} = -\rho\,T\,\kappa_h\,\frac{\partial S}{\partial r}.
 $$
 
-The flux is driven where $\partial S/\partial r < 0$.
-With the default $w$ = `energy.mlt_switch_width` = 0 the switches are hard: the drive acts only where $\partial S/\partial r < 0$ and uses at least the threshold $D$ = `energy.convective_threshold` there, the floor acts where $\partial S/\partial r < D$ ([Heat transport](heat_transport.md#the-hard-switch-and-the-convective-threshold)), and $\kappa_c$ takes no weight.
-With $w > 0$ the drive, the floor below and the chemical eddy diffusivity $\kappa_c$ turn on over the width $w$ ([next section](#the-switch-at-zero-entropy-gradient)).
+The flux is driven where $\partial S/\partial r < 0$; by default the drive, the floor below and the chemical eddy diffusivity $\kappa_c$ turn on over a width $w$ = `energy.mlt_switch_width` ([next section](#the-switch-at-zero-entropy-gradient)).
+With $w = 0$ the switches are hard: the drive acts only where $\partial S/\partial r < 0$ and uses at least the threshold $D$ = `energy.convective_threshold` there, the floor acts where $\partial S/\partial r < D$ ([Heat transport](heat_transport.md#the-hard-switch-and-the-convective-threshold)), and $\kappa_c$ takes no weight.
 The buoyancy driver is the locally *superadiabatic* entropy gradient.
 In Aragog's entropy form there is no explicit subtraction of an adiabat: the adiabatic state is $\partial S/\partial r = 0$ by definition, so the entropy gradient itself measures the deviation from the adiabat.
 
@@ -35,7 +34,7 @@ The eddy diffusivity $\kappa_h$ is the product of $l$ and a velocity scale that 
 The viscous limit recovers the laminar Stokes-like scaling $\kappa_h \propto l^4/\nu$ at low Re, the inviscid limit recovers the free-fall scaling $\kappa_h \propto l^2 (\alpha g T \,|\partial S/\partial r|/c_p)^{1/2}$ at high Re.
 This is the Abe (1993) two-regime form; SPIDER implements it as a hard `if/else` on Re, Aragog as a tanh blend so the JAX Jacobian stays smooth.
 
-A phase-modulated diffusivity floor `kappah_floor` is an Aragog addition. It lifts the eddy diffusivity in unstable cells, and with $w > 0$ also in a narrow band on the stable side, by an amount that follows the melt fraction. SPIDER has no such floor, so the 2 codes agree only where the floor is off ([Heat transport](heat_transport.md#phase-modulated-floor)).
+A phase-modulated diffusivity floor `kappah_floor` is an Aragog addition. It lifts the eddy diffusivity in unstable cells, and with the default $w$ in a narrow band on the stable side, by an amount that follows the melt fraction. SPIDER has no such floor, so the 2 codes agree only where the floor is off ([Heat transport](heat_transport.md#phase-modulated-floor)).
 
 The implementation is inlined in `EntropyState.update` (numpy path, `src/aragog/solver/entropy_state.py`) and packaged as `aragog.jax.phase.compute_mlt` (JAX path), with bit-identity tested in `tests/test_jax_entropy.py`.
 
@@ -45,7 +44,7 @@ When solid-state mantle rheology is enabled, the mixing-length profile boundary 
 
 How does the mixing-length law turn on where the entropy gradient changes sign?
 With a hard switch, $\kappa_h$ is 0 on one side of $\partial S/\partial r = 0$ and rises as $(-\partial S/\partial r)^{1/2}$ on the other side, with an infinite slope at 0, and the floor jumps there.
-The default `energy.mlt_switch_width` = 0 keeps these steps. A width $w > 0$ (for example $10^{-8}$ J kg$^{-1}$ K$^{-1}$ m$^{-1}$) replaces both steps by smooth functions of width $w$, and gives $\kappa_c$ the same weight as the floor. A few $w$ away from 0 the law does not change, except for a negative `eddy_diffusivity_chemical` ([below](#heat-flow-down-a-weakly-stable-face)).
+Aragog replaces both steps by smooth functions of width $w$ (`energy.mlt_switch_width`, default $10^{-8}$ J kg$^{-1}$ K$^{-1}$ m$^{-1}$), and gives $\kappa_c$ the same weight as the floor. A few $w$ away from 0 the law does not change, except for a negative `eddy_diffusivity_chemical` ([below](#heat-flow-down-a-weakly-stable-face)).
 
 With $x = -\partial S/\partial r$, the drive is the softplus function, and the weight $f$ of the floor and of $\kappa_c$ is the logistic function:
 
@@ -115,7 +114,7 @@ With `nearest_boundary` the length at that node is the thickness of the bottom c
 With the hard switch ($w = 0$) the mixing-length diffusivity of that node is 0 once it turns stable (for a positive `eddy_diffusivity_thermal`), and over an unstable CMB gradient the CMB node keeps only its floor.
 That floor is 0 with `kappah_floor = 0`, and in a fully solid cell with the solid rheology on.
 With $w = 0$ and $D = 0$, while nodes 0 and 1 are both stable, the CMB node has no eddy diffusivity, and heat crosses the CMB by conduction only.
-With $w > 0$ the CMB node keeps a logistic share of its floor and the smooth mixing-length value of node 1 while their gradients lie near 0 ([Heat transport](heat_transport.md#eddy-diffusivity-at-the-cmb-node)).
+With the default $w$ the CMB node keeps a logistic share of its floor and the smooth mixing-length value of node 1 while their gradients lie near 0 ([Heat transport](heat_transport.md#eddy-diffusivity-at-the-cmb-node)).
 
 **Where this is checked.** [CMB eddy flux](../Validation/cmb_eddy_flux.md) checks this rule in Earth-mass runs with `nearest_boundary`.
 With `kappah_floor` = 10 m$^2$ s$^{-1}$ the core stays coupled to the mantle when node 1 turns stable ([case](../Validation/cmb_eddy_flux.md#an-earth-mass-run-where-node-1-turns-stable)).
@@ -207,7 +206,7 @@ MLT becomes necessary, not just preferable, in the partial-melt regime and throu
 The version of MLT in Aragog inherits seven concrete choices that distinguish it from a textbook stellar-interior MLT and from a different magma-ocean MLT implementation.
 
 - **Entropy form, not temperature form.**
-  The buoyancy driver is the entropy gradient (with $w = 0$, $\max(|\partial S/\partial r|, D)$ on unstable nodes; with $w > 0$ its softplus, see [The switch at zero entropy gradient](#the-switch-at-zero-entropy-gradient)), not the superadiabatic temperature gradient.
+  The buoyancy driver is the entropy gradient (with $w = 0$, $\max(|\partial S/\partial r|, D)$ on unstable nodes; by default its softplus, see [The switch at zero entropy gradient](#the-switch-at-zero-entropy-gradient)), not the superadiabatic temperature gradient.
   The two are equivalent through the thermodynamic identity $\partial T/\partial r|_S = (T/c_p)\,\partial S/\partial r$, but the entropy form keeps the EOS-tabulated $(P,S)$ lookup as the only thermodynamic call inside the RHS.
   Aragog does not use a temperature-only prognostic equation: the entropy form couples directly to the SPIDER-format P-S property tables and blends correctly across the mushy zone by the lever rule, which outweighs the small gain in readability of a $T(r,t)$ state vector.
   A T-only path remains available through the `const_properties` mode (matching SPIDER's `-use_const_properties` flag) for analytic-mode benchmarks, but it is not the production solver path.
@@ -220,7 +219,7 @@ The version of MLT in Aragog inherits seven concrete choices that distinguish it
   Aragog offers the `nearest_boundary` and `constant` profiles ([The mixing-length profile and the core-mantle boundary](#the-mixing-length-profile-and-the-core-mantle-boundary)).
 
 - **Smooth switch.**
-  The default $w = 0$ is the hard switch of SPIDER. With $w > 0$ the drive, the floor and $\kappa_c$ turn on over the width $w$ around $\partial S/\partial r = 0$ ([The switch at zero entropy gradient](#the-switch-at-zero-entropy-gradient)).
+  By default the drive, the floor and $\kappa_c$ turn on over a width $w$ around $\partial S/\partial r = 0$; SPIDER has the hard switch, $w = 0$ ([The switch at zero entropy gradient](#the-switch-at-zero-entropy-gradient)).
 
 - **Convective threshold.**
   With $w = 0$, a gradient $D$ (`energy.convective_threshold`, default 0) sets a minimum drive on unstable nodes and the upper edge of the floor ([Heat transport](heat_transport.md#the-hard-switch-and-the-convective-threshold)).

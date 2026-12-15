@@ -25,7 +25,7 @@ Each case says why the check exists, what it tests, how we know the right answer
 - $S_0$ and $S_1$ are the entropies of the 2 lowest cells, and $\partial S/\partial r$ is the entropy gradient at a node.
 - The floor is the minimum eddy diffusivity that `kappah_floor` and the melt fraction set on a node ([Phase-modulated floor](../Explanations/heat_transport.md#phase-modulated-floor)). With `mlt_switch_width` $w = 0$ it acts on nodes with $\partial S/\partial r < D$; with the default $w > 0$ it is weighted by the logistic function of the [smooth switch](../Explanations/mixing_length.md#the-switch-at-zero-entropy-gradient). A node is on its floor when its mixing-length value is below the floor.
 - $\kappa_h^\mathrm{mlt}[1]$ is the mixing-length eddy diffusivity of node 1 before the floor, $\kappa_h^\mathrm{floor}[0]$ is the floor of the CMB node, and $D$ is `energy.convective_threshold` (0 unless set).
-- $w$ is `energy.mlt_switch_width` (default 0, the hard switch); the stored runs on this page use the hard switch.
+- $w$ is `energy.mlt_switch_width` (default $10^{-8}$ J kg$^{-1}$ K$^{-1}$ m$^{-1}$); the stored runs on this page use the hard switch ($w = 0$).
 - The CMB heat flux is in W m$^{-2}$. The CMB power, in W, is that flux times the area of the CMB. The CMB heat of a call, in J, is the energy that crosses the CMB during the call.
 - $F_\mathrm{cmb}$ (column `F_cmb` of the PROTEUS helpfile) is the CMB heat flux averaged over one solver call. A snapshot (the file `<time>_int.nc` of a call) holds the state of every node at the end of the call; the flux of the CMB node in a snapshot is the flux at that moment.
 - The low-flux interval of a run is the span of helpfile rows with $F_\mathrm{cmb}$ below 1 W m$^{-2}$, from the first such row to the first row back above 1 W m$^{-2}$.
@@ -113,7 +113,7 @@ This case has no plot: each of the 300 states is a single comparison of 2 number
 
 **What it tests.** The check raises `CMBEddyFluxError` when the flux $J$ of the CMB node breaks the rule. Write $g = \partial S/\partial r[0]$. The check has 4 parts. Parts (i) and (ii) bound $|J|$ and depend on the switch:
 
-| Part | Smooth switch ($w > 0$) | Default hard switch ($w = 0$) |
+| Part | Default smooth switch ($w > 0$) | Hard switch ($w = 0$) |
 |---|---|---|
 | (i) upper bound on $\lvert J\rvert$ | $\rho T \max(\kappa_h^\mathrm{mlt}[1], \kappa_h^\mathrm{floor}[0])\,\lvert g\rvert$, both signs of $g$ | $\rho T \kappa_h^\mathrm{mlt}[1]\,\lvert g\rvert$ where $g \ge D$: a floor of node 1 crosses a stable CMB |
 | (ii) lower bound on $\lvert J\rvert$ | $\rho T \kappa_h^\mathrm{floor}[0]\,\lvert g\rvert$, both signs of $g$ | the same, where $g < D$: the CMB node lost its own floor |
