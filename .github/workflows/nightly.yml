@@ -19,7 +19,7 @@ on:
 permissions:
   contents: read
 
-# Nightly: the unit, smoke and slow tiers with coverage in 4 parts and the 90 % gate of
+# Nightly: the unit, smoke and slow tiers with coverage in 6 parts and the 90 % gate of
 # [tool.coverage.report] on their combined data; over an hour on a 4-vCPU runner, so not run on
 # push or PR. micromamba with conda-forge provides SUNDIALS, gfortran and scikits-odes prebuilt.
 jobs:
@@ -31,10 +31,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [main, core-verification, core-solves, lid-grid, lid-jax]
-    # Test time per part on the 4-vCPU runner in recent runs: main 43-85 min (2 runs), core solves
-    # 22-55 min (5), core verification 17-36 min (5), lid grid 30-31 min (2); 150 min leaves
-    # headroom for JAX warmup, conda cache misses, and runner-to-runner timing variance.
+        part: [main-1, main-2, core-verification, core-solves, lid-grid, lid-jax]
+    # The undivided main part took 69-96 min of tests on EPYC 9V45/9V74 and Xeon 6975P runners and
+    # 144-147 min on EPYC 7763 runners (6 runs); each half takes about half of that. 150 min leaves
+    # headroom for JAX warmup, conda cache misses, and the CPU model of the runner.
     timeout-minutes: 150
     env:
       # The 3 longest core solves run alone on their own runner: beside the JAX lid tests the
@@ -50,6 +50,20 @@ jobs:
         tests/test_lid_mush_base.py
         tests/test_lid_open_flux_instep.py
         tests/test_surface_lid_jax.py
+      # main-2 runs these files and main-1 all other main files: half of the main test time each
+      MAIN_2: >-
+        tests/test_cmb_closure_ledger.py
+        tests/test_cmb_ledger_repeat.py
+        tests/test_core_alloy_liquidus.py
+        tests/test_core_alloy_liquidus_low_pressure.py
+        tests/test_core_boundary_root.py
+        tests/test_cvode_jax_programs.py
+        tests/test_entropy_pytest.py
+        tests/test_entropy_solver_core_module_smoke.py
+        tests/test_eos_table_guard.py
+        tests/test_phase_boundary_cap.py
+        tests/test_subgrid_lid_solver.py
+        tests/test_surface_lid_v5_rows.py
     defaults:
       run:
         shell: bash -el {0}
@@ -106,12 +120,13 @@ jobs:
         run: free -m
 
       - name: Run unit + smoke + slow tests with coverage
-        if: matrix.part == 'main'
+        if: startsWith(matrix.part, 'main-')
         run: |
           # 3 xdist workers on 4 vCPUs keep the JAX lid tests out of swap on the 16 GB runner.
           # pytest-cov combines the worker data into .coverage. -ra prints the failed, errored
           # and skipped tests at the end, also for a cancelled run.
-          pytest -m "unit or smoke or integration or slow" -n 3 -o "addopts=" -ra \
+          if [ "${{ matrix.part }}" = main-2 ]; then sel=($MAIN_2); else sel=(tests $(printf -- '--ignore=%s ' $MAIN_2)); fi
+          pytest "${sel[@]}" -m "unit or smoke or integration or slow" -n 3 -o "addopts=" -ra \
             --ignore=tests/test_core_verification_page.py --ignore=tests/test_surface_lid_v2_grid.py \
             $(printf -- '--deselect=%s ' $CORE_SOLVES) $(printf -- '--ignore=%s ' $LID_JAX) \
             --timeout=2700 --timeout-method=thread --durations=30 \
@@ -149,12 +164,13 @@ jobs:
       - name: Run the JAX lid tests with 2 workers
         if: matrix.part == 'lid-jax'
         run: |
-          # the 5 parts together must collect every test of the marker selection exactly once
+          # the 6 parts together must collect every test of the marker selection exactly once
           set -o pipefail
           M=(-m "unit or smoke or integration or slow")
           ids() { pytest "$@" "${M[@]}" --collect-only -q -p no:xdist -o "addopts=" | grep '::' | sort; }
-          main="$(ids tests --ignore=tests/test_core_verification_page.py --ignore=tests/test_surface_lid_v2_grid.py $(printf -- '--deselect=%s ' $CORE_SOLVES) $(printf -- '--ignore=%s ' $LID_JAX))"
-          parts="$(printf '%s\n' "$main" "$(ids tests/test_core_verification_page.py)" "$(ids $CORE_SOLVES)" "$(ids tests/test_surface_lid_v2_grid.py)" "$(ids $LID_JAX)" | sort)"
+          skip=(--ignore=tests/test_core_verification_page.py --ignore=tests/test_surface_lid_v2_grid.py $(printf -- '--deselect=%s ' $CORE_SOLVES) $(printf -- '--ignore=%s ' $LID_JAX))
+          main1="$(ids tests $(printf -- '--ignore=%s ' $MAIN_2) "${skip[@]}")"; main2="$(ids $MAIN_2 "${skip[@]}")"
+          parts="$(printf '%s\n' "$main1" "$main2" "$(ids tests/test_core_verification_page.py)" "$(ids $CORE_SOLVES)" "$(ids tests/test_surface_lid_v2_grid.py)" "$(ids $LID_JAX)" | sort)"
           diff <(ids tests) <(echo "$parts") || { echo 'the parts do not collect every test exactly once'; exit 1; }
           pytest $LID_JAX "${M[@]}" -n 2 -o "addopts=" -ra \
             --timeout=2700 --timeout-method=thread --durations=30 \
@@ -209,7 +225,7 @@ jobs:
         run: |
           pip install "coverage[toml]>=7.6"
           pip install --no-deps -e .
-          coverage combine cov-main.dat cov-core-verification.dat cov-core-solves.dat cov-lid-grid.dat cov-lid-jax.dat
+          coverage combine cov-main-1.dat cov-main-2.dat cov-core-verification.dat cov-core-solves.dat cov-lid-grid.dat cov-lid-jax.dat
           # the vnv tests also measure modules they write to pytest tmp folders; the XML is
           # written before the gate, so Codecov gets it also on a night below 90 %
           coverage xml --include='*/src/aragog/*' --fail-under=0
