@@ -15,6 +15,8 @@ from __future__ import annotations
 from typing import Any, NamedTuple
 
 import equinox as eqx
+import os
+
 import jax
 import jax.numpy as jnp
 import numpy as np
@@ -947,7 +949,13 @@ def compute_mlt(
     nu = phase_basic.kinematic_viscosity
 
     w = params.mlt_switch_width
-    if w > 0.0:  # softplus drive and logistic floor weight: smooth at dS/dr = 0
+    if w > 0.0 and os.environ.get('ARAGOG_PROBE_LAW') == 'c1':  # PROBE: one-sided C1
+        xpos = jnp.maximum(-dSdr, 0.0)
+        drive = xpos * xpos / (xpos + w)
+        conv_mask = jnp.where(dSdr < 0.0, 1.0, 0.0)
+        floor_mask = jnp.where(dSdr < params.convective_threshold, 1.0, 0.0)
+        kc_weight = 1.0
+    elif w > 0.0:  # softplus drive and logistic floor weight: smooth at dS/dr = 0
         drive = w * jnp.logaddexp(0.0, -dSdr / w)
         conv_mask = jnp.ones_like(dSdr)
         floor_mask = jnp.exp(-jnp.logaddexp(0.0, dSdr / w))  # logistic, exact in both tails

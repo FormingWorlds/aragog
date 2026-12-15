@@ -13,6 +13,8 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING
 
+import os
+
 import numpy as np
 import numpy.typing as npt
 
@@ -763,7 +765,12 @@ class EntropyState:
         # and the floor applies while dS/dr < D. w > 0: softplus drive and logistic floor weight.
         self._is_convective = self._dSdr < 0.0
         w = self._mlt_switch_width
-        if w > 0.0:
+        if w > 0.0 and os.environ.get('ARAGOG_PROBE_LAW') == 'c1':
+            xpos = np.maximum(-self._dSdr, 0.0)
+            conv_drive = xpos * xpos / (xpos + w)  # PROBE: one-sided C1, zero for dS/dr >= 0
+            floor_mask = self._dSdr < self._convective_threshold
+            kc_weight = 1.0
+        elif w > 0.0:
             conv_drive = w * np.logaddexp(0.0, -self._dSdr / w)
             floor_mask = np.exp(-np.logaddexp(0.0, self._dSdr / w))  # logistic
             kc_weight = floor_mask.copy()  # kappa_c weight 1 / (1 + exp(u)), u = (dS/dr) / w
