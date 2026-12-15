@@ -422,33 +422,24 @@ def test_the_band_follows_the_configured_transition(loc, wid, phi):
 
 @pytest.mark.smoke
 @needs_eos
+@pytest.mark.parametrize('law', [RA_CRIT_PHASE, RA_CRIT_UPPER_LAYER, None])
 @pytest.mark.parametrize(
-    ('loc', 'wid'),
-    [(0.4, 0.0), (0.4, -0.2), (0.4, float('nan')), (0.4, float('inf')), (float('nan'), 0.2)],
+    ('field', 'value'),
+    [
+        ('rheological_transition_melt_fraction', float('nan')),
+        ('rheological_transition_width', 0.0),
+        ('rheological_transition_width', -0.15),
+        ('rheological_transition_width', float('nan')),
+        ('rheological_transition_width', float('inf')),
+    ],
 )
-def test_the_law_by_phase_refuses_a_transition_without_a_finite_positive_width(loc, wid):
-    """With the solid rheology off, setup under the law by phase refuses a transition centre
-    that is not finite and a width that is not finite or not above 0."""
-    solver = _config_solver()
-    assert not solver._rheology_enabled
-    _set_band(solver, _phase_args(solver), loc, wid)
-    with pytest.raises(ValueError, match="ra_crit_cmb = 'phase' needs"):
-        solver._cache_bc_constants()
-
-
-@pytest.mark.smoke
-@needs_eos
-@pytest.mark.parametrize('law', [RA_CRIT_UPPER_LAYER, None])
-@pytest.mark.parametrize(('loc', 'wid'), [(0.4, 0.0), (float('nan'), 0.2)])
-def test_the_other_laws_take_a_transition_that_the_law_by_phase_refuses(law, loc, wid):
-    """Setup refuses a transition without a finite centre and width only under the law by phase."""
+def test_reset_refuses_an_invalid_viscosity_transition_under_every_law(law, field, value):
+    """A change to the parsed parameters must be checked again even with solid rheology off."""
     solver = _config_solver(law)
-    _set_band(solver, _phase_args(solver), loc, wid)
-    try:
-        solver._cache_bc_constants()
-    except ValueError as exc:
-        pytest.fail(f'refused: {exc!r}')
-    assert solver._core_module_ra_crit_cmb == law
+    assert not solver._rheology_enabled
+    setattr(solver.parameters.phase_mixed, field, value)
+    with pytest.raises(ValueError, match=field):
+        solver.reset()
 
 
 @pytest.mark.smoke
