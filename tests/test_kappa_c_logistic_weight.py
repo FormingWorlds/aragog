@@ -139,3 +139,16 @@ def test_numpy_constant_mode_kappa_c_takes_the_logistic_weight(surface):
     u, _, kc = _numpy_state(U, -5.0, surface=surface)
     np.testing.assert_allclose(kc, 5.0 * expit(-u), rtol=1e-12, atol=0.0)
     assert kc[-1] > 1.0
+
+
+@pytest.mark.physics_invariant
+def test_default_phase_params_take_the_kappa_c_weight():
+    """PhaseParams without a width give kappa_c = eddy_diffusivity_chemical x kh_raw x f(u) at w = 1e-8."""
+    g = jnp.asarray(U * W)
+    n = g.size
+    ph = eqx.tree_at(
+        lambda q: q.kinematic_viscosity, _phase(n, np.full(n, 0.6)), jnp.full(n, 1e-6)
+    )
+    p = PhaseParams(kappah_floor=0.0, eddy_diff_thermal=1.0, eddy_diff_chemical=0.3)
+    kh_raw, kc = (np.asarray(a) for a in compute_mlt(g, ph, _mesh(n, ml=1e5), p))
+    np.testing.assert_allclose(kc[1:] / (0.3 * kh_raw[1:]), expit(-U[1:]), rtol=1e-12)
