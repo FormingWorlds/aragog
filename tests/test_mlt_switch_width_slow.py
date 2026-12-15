@@ -14,7 +14,7 @@ from tests.conftest import needs_eos
 
 pytestmark = [pytest.mark.slow, pytest.mark.timeout(3600)]
 
-W = 1.0e-8  # opt-in width of the smooth switch
+W = 1.0e-8  # width of the smooth switch, the default
 
 
 @pytest.mark.reference_pinned

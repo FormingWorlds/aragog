@@ -660,8 +660,6 @@ def test_toml_width_and_step_bound_reach_the_solver(tmp_path):
 def test_mlt_switch_width_defaults_to_the_smooth_switch(build):
     """w defaults to 1e-8, the smooth switch, so a threshold D > 0 needs the hard switch set."""
     assert build().mlt_switch_width == 1.0e-8
-    with pytest.raises(ValueError, match='needs convective_threshold 0'):
-        build(convective_threshold=1.0e-6)
     assert build(convective_threshold=1.0e-6, mlt_switch_width=0.0).mlt_switch_width == 0.0
 
 

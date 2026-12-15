@@ -214,7 +214,7 @@ def test_the_mixing_flux_of_a_mush_takes_the_logistic_weight(validation_plot):
     u = -2 and 0.5 at u = 0."""
     from tests.test_jax_dsdt_core_module import _build_numpy_solver, entropy_eos_copy
 
-    W = 1.0e-8  # opt-in width of the smooth switch
+    W = 1.0e-8  # width of the smooth switch, the default
     s = _build_numpy_solver(entropy_eos_copy(identity_alpha=True))
     st, n = s.state, s._n_stag
     st._mixing, st._kappah_floor, st._eddy_diff_thermal = True, 0.0, 1.0
