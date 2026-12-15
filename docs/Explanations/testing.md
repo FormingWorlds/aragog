@@ -84,7 +84,7 @@ pytest -p no:faulthandler --timeout=60 --timeout-method=thread tests/
 | Trigger | Markers | Budget | Coverage |
 |---|---|---|---|
 | Push / PR (`ci_tests.yml`) | `unit and not slow` | < 5 min | No; test results uploaded to Codecov |
-| Nightly cron + push to main (`nightly.yml`, 02:30 UTC) | `unit or smoke or integration or slow`, in 6 parallel jobs: the core verification page test in one process, the 3 longest core module solves in one process, the lid grid tests of `test_surface_lid_v2_grid.py` in one process, the JAX lid tests of `LID_JAX` with 2 workers, every other test under xdist in 2 halves (`main-1`, `main-2`) | 150 min timeout per job (job time in recent runs at most 66 min in the 4 smaller jobs and 148 min for the undivided main part, so about 75 min for each half) | Yes; a seventh job combines the data of all six, writes the XML, applies the 90 % gate and uploads to Codecov under flag `nightly` |
+| Nightly cron + push to main (`nightly.yml`, 02:30 UTC) | `unit or smoke or integration or slow`, in 6 parallel jobs: the core verification page test in one process, the 3 longest core module solves in one process, the lid grid tests of `test_surface_lid_v2_grid.py` in one process, the JAX lid tests of `LID_JAX` with 2 workers, every other test under xdist in 2 halves (`main-1`, `main-2`) | 150 min timeout per job (job time in recent runs at most 66 min in the 4 smaller jobs and 148 min for the undivided main part; in [run 49544394172](https://github.com/FormingWorlds/aragog/actions/runs/49544394172) `main-1` took 74.6 min on an AMD EPYC 7763 and `main-2` 39.7 min on an Intel Xeon 6975P) | Yes; a seventh job combines the data of all six, writes the XML, applies the 90 % gate and uploads to Codecov under flag `nightly` |
 | Manual `workflow_dispatch` | as above | as above | Yes |
 
 Push CI runs the unit tier only because each smoke test executes a full `EntropySolver` call (5 to 15 min on a 2-vCPU runner under coverage instrumentation). The nightly tier carries the canonical 90% coverage floor; the per-push upload is a fast-feedback companion view of the unit subset.
@@ -101,7 +101,21 @@ If `FWL_DATA` is unset or the expected files are missing, `shared_eos` skips the
 
 ## Parallelization
 
-Tests are written to be order-independent and run cleanly under `pytest-xdist`. Pass `-n auto` to use all available cores; push CI does this on the unit tier, and the nightly uses `-n 3` on its 4-vCPU runner. If you observe flakiness only under xdist, that is a bug in the test (not in xdist). The one exception is `tests/test_core_verification_page.py`: its stable-layer item crashes an xdist worker and its values depend on the tests run before it in the same process, so the nightly runs that file alone in one process (`-p no:xdist`), and the test holds those values to bands measured over recorded runs. The nightly also runs the 3 longest core module solves and `tests/test_surface_lid_v2_grid.py` in one process each, for wall time, not for correctness.
+Tests are written to be order-independent and run cleanly under `pytest-xdist`. Pass `-n auto` to use all available cores; push CI does this on the unit tier, and the nightly uses `-n 3` on its 4-vCPU runner. If you observe flakiness only under xdist, that is a bug in the test (not in xdist). The one exception is `tests/test_core_verification_page.py`: its stable-layer item crashes an xdist worker and its values depend on the tests run before it in the same process, so the nightly runs that file alone in one process (`-p no:xdist`), and the test holds those values to bands measured over recorded runs. The nightly also runs the 3 longest core module solves and `tests/test_surface_lid_v2_grid.py` in one process each, for wall time, not for correctness, and the JAX lid tests of `LID_JAX` in their own job with 2 workers, because those workers hold the most compiled JAX programs of the suite.
+
+`main-2` runs the files listed in `MAIN_2` in `.github/workflows/nightly.yml` and `main-1` every other file of the main selection, so a new test file runs in `main-1`.
+To rebalance the 2 halves, run the main selection once in bash with the per-test times and sum them per file, with `CORE_SOLVES` and `LID_JAX` set to their values in `nightly.yml`:
+
+```console
+pytest tests -m "unit or smoke or integration or slow" -n 3 -o "addopts=" \
+  --ignore=tests/test_core_verification_page.py --ignore=tests/test_surface_lid_v2_grid.py \
+  $(printf -- '--deselect=%s ' $CORE_SOLVES) $(printf -- '--ignore=%s ' $LID_JAX) \
+  --durations=0 --durations-min=0 \
+  | awk '$2 ~ /^(setup|call|teardown)$/ {sub(/::.*/, "", $3); t[$3] += $1} END {for (f in t) printf "%8.1f %s\n", t[f], f}' \
+  | sort -rn
+```
+
+Then move files into or out of `MAIN_2` until the files of `MAIN_2` hold about half of the summed time.
 
 ## Coverage
 

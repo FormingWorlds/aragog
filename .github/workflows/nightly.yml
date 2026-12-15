@@ -34,7 +34,7 @@ jobs:
         part: [main-1, main-2, core-verification, core-solves, lid-grid, lid-jax]
     # Job time in recent runs: core solves 26-66 min, core verification 11-29, lid grid 15-33, lid jax 13-25,
     # the undivided main part 69-148 (tests 144-147 min on EPYC 7763 runners, 69-96 min on the others),
-    # now split into 2 halves. 150 min leaves headroom for JAX warmup and conda cache misses.
+    # which runs in 2 halves. 150 min leaves headroom for JAX warmup and conda cache misses.
     timeout-minutes: 150
     env:
       # The 3 longest core solves run alone on their own runner: beside the JAX lid tests the
@@ -51,7 +51,8 @@ jobs:
         tests/test_lid_open_flux_instep.py
         tests/test_surface_lid_jax.py
       # main-2 runs these files and main-1 every other main file, half of the main test time each by a
-      # per-file sum of --junitxml times; a new file goes to main-1, so rebalance when main-1 grows
+      # per-file sum of test times; a new file goes to main-1, so rebalance when main-1 grows
+      # (command in docs/Explanations/testing.md, section Parallelization)
       MAIN_2: >-
         tests/test_cmb_closure_ledger.py
         tests/test_cmb_ledger_repeat.py
