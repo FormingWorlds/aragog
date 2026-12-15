@@ -62,6 +62,8 @@ For a melt cell with $l = 10^5$ m, $\alpha = 3\times10^{-5}$ K$^{-1}$, $g = 9.81
 - at $x = 5w$, $\kappa_h$ is 1.919e4 m$^2$ s$^{-1}$, a relative 6.7e-4 above the hard switch;
 - from $x = 20w$, the relative change is below 1e-10.
 
+**Known limit.** On an unstable face $\kappa_h$ at the default $w$ is more than 1.1 times the hard-switch value for $x < 1.23w$ on the inviscid branch ($x < 1.69w$ on the viscous branch), and more than twice it for $x < 0.20w$ ($x < 0.48w$). Magma ocean runs reach this range: in stored states of runs of 1 and 1.5 Earth masses from $10^3$ to $10^6$ yr, the ratio stays below 2, and the faces where it is above 1.1 hold at most 30 % of the mantle mass, near $10^3$ yr.
+
 Limits:
 
 - $w$ must be 0 or a number from $10^{-30}$ to $10^{3}$; any other value raises `ValueError` when the configuration loads. The upper limit is far above the entropy gradients of magma ocean runs, which stay below about 2 J kg⁻¹ K⁻¹ m⁻¹ in the runs we checked; a wider switch spans every face.
