@@ -21,6 +21,7 @@ from hypothesis import strategies as st
 from scipy.special import expit
 
 from aragog.config.energy import (
+    MLT_SWITCH_WIDTH_DEFAULT,
     EnergyConfig,
     check_mlt_switch_width,
 )
@@ -33,7 +34,7 @@ from tests.test_jax_kappah_floor_mask import _mesh, _phase
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
-W = 1.0e-8  # opt-in width of the smooth switch
+W = 1.0e-8  # width of the smooth switch, the default
 REF = Path(__file__).parent / 'reference' / 'mlt_switch_width_w0.npz'
 G, ALPHA, T, CP = 9.81, 3.0e-5, 4000.0, 1000.0  # the fields of _mesh and _phase
 # rtol per key group of the stored reference: 4 to 10 times the largest spread measured between
@@ -112,22 +113,23 @@ def test_width_above_zero_with_a_threshold_is_refused(w, D):
     assert _energy(mlt_switch_width=0.0, convective_threshold=D).convective_threshold == D
 
 
-def test_a_threshold_at_a_positive_width_names_the_way_out():
-    """A convective_threshold > 0 at w > 0 is refused with the setting that keeps it."""
+def test_a_threshold_at_the_default_width_names_the_way_out():
+    """A convective_threshold > 0 at the default width is refused with the setting that keeps it."""
     with pytest.raises(
         ValueError, match=r'set mlt_switch_width = 0 to use convective_threshold'
     ):
-        _energy(mlt_switch_width=W, convective_threshold=1e-6)
+        _energy(convective_threshold=1e-6)
 
 
 def test_width_default_is_shared():
-    """The parser, the config schema and the JAX parameters share the default 0, the hard switch."""
+    """The parser, the config schema and the JAX parameters share the default 1e-8."""
     from aragog.parser import _EnergyParameters
 
-    assert _energy().mlt_switch_width == 0.0
-    assert PhaseParams().mlt_switch_width == 0.0
+    assert MLT_SWITCH_WIDTH_DEFAULT == W
+    assert _energy().mlt_switch_width == W
+    assert PhaseParams().mlt_switch_width == W
     fields = _EnergyParameters.__dataclass_fields__['mlt_switch_width']
-    assert fields.default == 0.0
+    assert fields.default == W
 
 
 @needs_eos
