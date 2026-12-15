@@ -51,8 +51,9 @@ BANDS = {
     **{f'tcen_max_abs_diff_K_{t}': 0.6 if t == '-2TW' else 0.2 for t in FLOWS},
     # item 13: the end inner-core radius moves by up to 8.3e-5 of itself
     **dict.fromkeys([f'ricb_end_rel_diff_{t}' for t in FLOWS], 2e-4),
-    # item 13: the late layer depth
-    'depth_late_max_rel': 2e-3,
+    # item 13, empirical band, twice the spread of the late layer depth (2.2e-3) over the builds of
+    # stable_layer_spread.json at one aragog commit and the values file of another commit
+    'depth_late_max_rel': 4.4e-3,
     # item 13, the mixing-constant depth change, the eroding end depth and the unconverged run:
     # twice their spread over the process runs of stable_layer_spread.json and this file's value
     'mixing_depth_max_rel': 1.4e-2,
@@ -140,8 +141,9 @@ def _holds(key, value, want):
 
 @pytest.mark.unit
 def test_the_bands_hold_the_recorded_runs_and_bound_both_sides():
-    """Every process run of item 13 in stable_layer_spread.json holds; the bands of the 4 keys
-    of these runs are twice their spread over the runs and the values file (rounded up); _holds
+    """Every process run and library build run of item 13 in stable_layer_spread.json holds;
+    the bands of the 4 keys of the process runs and of the late layer depth of the build runs are
+    twice their spread over those runs and the values file (rounded up); _holds
     applies every band on both sides (for the 2 unconverged differences the lower side through
     the half floor); those 2 fail below half their value, while the mixing-constant depth change,
     which the page states as not resolved, is held by its band alone; and the page gives the
@@ -154,10 +156,14 @@ def test_the_bands_hold_the_recorded_runs_and_bound_both_sides():
         'onset_max_abs_diff_myr_rtol1e-8',
         'mixing_depth_max_rel',
     )
-    for key in (tcen, onset, mix, 'erosion_depth_km_end_aragog'):
-        vals = [run[key] for run in runs.values()] + [file13[key]]
+    builds = spread['builds']['runs']
+    assert len(builds) == 4 and builds.keys() == spread['builds']['versions'].keys()
+    for key, group in [(k, runs) for k in (tcen, onset, mix, 'erosion_depth_km_end_aragog')] + [
+        ('depth_late_max_rel', builds)
+    ]:
+        vals = [run[key] for run in group.values()] + [file13[key]]
         assert 2.0 <= BANDS[key] / (max(vals) - min(vals)) < 2.1, key
-        for name, run in runs.items():
+        for name, run in group.items():
             assert _holds(key, run[key], file13[key]), (name, key, run[key])
     for key, band in BANDS.items():
         want = next((item[key] for item in VALUES.values() if key in item), None)
@@ -173,6 +179,17 @@ def test_the_bands_hold_the_recorded_runs_and_bound_both_sides():
     page = PAGE.read_text()
     assert f'reach {top[tcen]:.0f} K and {top[onset]:.0f} Myr' in page
     assert f'reaches {100 * top[mix]:.1f} %' in page
+    late = [100 * run['depth_late_max_rel'] for run in builds.values()]
+    assert f'{len(builds)} runs of one aragog version with different libraries' in page
+    assert f'give {min(late):.2f} % to {max(late):.2f} %, against ' in page
+    assert f'{100 * file13["depth_late_max_rel"]:.2f} % for the values file' in page
+    assert f'within {100 * BANDS["depth_late_max_rel"]:.2f} percentage points of' in page
+    same = ('macos_conda_openblas', 'macos_pypi_accelerate_a')
+    assert len({spread['builds']['versions'][k].split(' (')[0] for k in same}) == 1
+    pair = [100 * builds[k]['depth_late_max_rel'] for k in same]
+    assert f'which give {pair[0]:.2f} % and {pair[1]:.2f} %' in page
+    late_file = f'{100 * file13["depth_late_max_rel"]:.2f}<!--k:13.depth_late_max_rel:100-->'
+    assert f'{late_file} % in the run of the values file' in page
 
 
 def _reproduces(script, item):
