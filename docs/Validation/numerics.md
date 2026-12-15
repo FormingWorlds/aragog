@@ -520,7 +520,7 @@ Which rule causes the gap in this run is not measured; near $96\text{ Myr}$ in t
 ## The switch at zero entropy gradient
 
 The mixing-length law turns convection on where the entropy gradient $\partial S/\partial r$ becomes negative.
-With the default `energy.mlt_switch_width` $w = 0$ the switch is hard. With $w > 0$ it acts over the width $w$, with the softplus drive and the logistic weight on the floor and on $\kappa_c$ of [Mixing-length theory](../Explanations/mixing_length.md#the-switch-at-zero-entropy-gradient).
+By default it does so over a small width $w$ = `energy.mlt_switch_width` ($10^{-8}$ J kg$^{-1}$ K$^{-1}$ m$^{-1}$), with the softplus drive and the logistic weight on the floor and on $\kappa_c$ of [Mixing-length theory](../Explanations/mixing_length.md#the-switch-at-zero-entropy-gradient).
 The cases below check that formula, its limit far from the switch, the hard switch at $w = 0$, and the agreement of the NumPy and JAX code inside the switch.
 The last part is a record of coupled runs that shows what the switch does in a run; it is not a test.
 In this section $x = -\partial S/\partial r$, and $a$ is the factor of the inviscid branch, $\kappa_h = a\,x^{1/2}$ with the hard switch.
@@ -571,16 +571,16 @@ In this section $x = -\partial S/\partial r$, and $a$ is the factor of the invis
 
 **Why this check exists.** Aragog has 2 codes of the right-hand side, NumPy and JAX, and `use_jax_jacobian` selects the one a CVODE run uses. A width or a formula that differs between them gives 2 different laws.
 
-**What it tests.** The test builds a `core_module` solver state whose interior gradients all lie within $\pm 3.5w$, on both sides of 0. Both right-hand sides run on this state at $w = 10^{-8}$ J kg$^{-1}$ K$^{-1}$ m$^{-1}$ and at $3w$, each with the floor on and off, and the test compares their rates.
+**What it tests.** The test builds a `core_module` solver state whose interior gradients all lie within $\pm 3.5w$, on both sides of 0. Both right-hand sides run on this state at the default $w$ and at $3w$, each with the floor on and off, and the test compares their rates.
 
 **How we know the right answer.** The 2 implementations are independent codes of the same law. On the same state with the hard switch they differ by $1.3 \times 10^{-10}$ relative, because each rate is a small difference of large face fluxes.
 
 **Why it matters.** A run must give the same result on either path, also where many gradients sit near 0, as in a convecting melt.
 
-![Entropy rate per node on the NumPy and JAX paths at a width of 1e-8 J/kg/K/m](../assets/validation/mlt_switch_numpy_jax_rhs_1w.svg#only-light){ width="80%" }
-![Entropy rate per node on the NumPy and JAX paths at a width of 1e-8 J/kg/K/m](../assets/validation/mlt_switch_numpy_jax_rhs_1w_dark.svg#only-dark){ width="80%" }
+![Entropy rate per node on the NumPy and JAX paths at the default width](../assets/validation/mlt_switch_numpy_jax_rhs_1w.svg#only-light){ width="80%" }
+![Entropy rate per node on the NumPy and JAX paths at the default width](../assets/validation/mlt_switch_numpy_jax_rhs_1w_dark.svg#only-dark){ width="80%" }
 
-**How to read the plot.** The x axis is the radius of each entropy node and the y axis its rate $\mathrm{d}S/\mathrm{d}t$ on a symmetric log scale, linear below $10^{-7}$, with the floor on, at $w = 10^{-8}$ J kg$^{-1}$ K$^{-1}$ m$^{-1}$ (the test writes the same plot at $3w$). The interior rates are at most $1.4 \times 10^{-6}$ in size and the surface rate is $-6.9$. The wide NumPy curve and the dashed JAX curve overlap; the test asserts their residual. On the same state the test asserts that the NumPy rate at $w = 0$ differs by more than $10^{-3}$ of itself, so the comparison is not empty.
+**How to read the plot.** The x axis is the radius of each entropy node and the y axis its rate $\mathrm{d}S/\mathrm{d}t$ on a symmetric log scale, linear below $10^{-7}$, with the floor on, at the default $w$ (the test writes the same plot at $3w$). The interior rates are at most $1.4 \times 10^{-6}$ in size and the surface rate is $-6.9$. The wide NumPy curve and the dashed JAX curve overlap; the test asserts their residual. On the same state the test asserts that the NumPy rate at $w = 0$ differs by more than $10^{-3}$ of itself, so the comparison is not empty.
 
 ??? info "Test details"
     - Reference: the NumPy right-hand side
@@ -595,27 +595,26 @@ In this section $x = -\partial S/\partial r$, and $a$ is the factor of the invis
 
 **Why this check exists.** The default width changes the stable side of a run: a weakly stable face mixes, and a stable layer at the core-mantle boundary can carry heat down into the core.
 
-**What it tests.** Nothing is asserted. The runs are PROTEUS runs of an Earth-Moon pair from 0 to 22 yr, with the surface flux near $9 \times 10^5$ W m$^{-2}$, on 80, 140 and 200 mantle levels, each at $w = 0$ and at the default $w$. The table gives the values at 2, 12 and 22 yr; $u = (\partial S/\partial r)/w$ with $w = 10^{-8}$ in both columns. At 2 yr the core, near 6050 K, still loses heat into the mantle, so the CMB flux is positive; it turns into the core before 12 yr.
+**What it tests.** Nothing is asserted. The runs are PROTEUS runs of an Earth-Moon pair from 0 to 22 yr, with the surface flux near $9 \times 10^5$ W m$^{-2}$, on 80, 140 and 200 mantle levels, each at $w = 0$ and at the default $w$. The table gives the differences at 2, 12 and 22 yr. At 2 yr the core, near 6010 K, still loses heat into the mantle, so the CMB flux is positive; at the default $w$ it turns into the core before 12 yr.
 
-**How we know the right answer.** There is no reference answer: each value at the default $w$ is compared with the same run at $w = 0$ at the same time. To size the round-off spread, 5 runs on 80 levels at the default $w$ restart from the 2 yr state with the entropy scaled by $1 + k \times 10^{-10}$ ($k = 0, \pm 1, \pm 2$). At 12 yr they spread by 0.029 K in core temperature, $6.7 \times 10^{-3}$ K in magma temperature and 11.4 W m$^{-2}$ in surface flux. On 80 levels at 12 yr the magma temperature and surface flux differences of the table therefore lie inside the round-off spread, and the core temperature difference is about as large as it. The spread was not measured at 22 yr or on 140 and 200 levels.
+**How we know the right answer.** There is no reference answer: each value at the default $w$ is compared with the same run at $w = 0$ at the same time. To size the round-off spread, 5 runs on 80 levels at the default $w$ start from initial superheats of 500 K plus $k \times 10^{-8}$ K ($k = 0, \pm 1, \pm 2$). At 2, 12 and 22 yr they spread by 0.0065, 0.047 and 0.058 K in core temperature, by $5.7 \times 10^{-4}$, 0.029 and $5.9 \times 10^{-4}$ K in magma temperature, and by 1.3, 50 and 1.6 W m$^{-2}$ in surface flux. The spread was not measured on 140 and 200 levels.
 
-**Why it matters.** PROTEUS runs Aragog at the default $w$. The core temperature of a coupled run can differ from a run at $w = 0$ by a few hundredths of a kelvin. Where the spread was measured, the magma temperature and surface flux differences are smaller than the spread from round-off.
+**Why it matters.** PROTEUS runs Aragog at the default $w$. On every mesh at 2 yr, and on 140 and 200 levels at 12 and 22 yr, the core temperature at the default $w$ is 0.04 to 0.35 K above the run at $w = 0$, 3 to 15 times the round-off spread at the same time. The magma temperature and surface flux differences are larger than the spread at 2 and 22 yr and lie inside it at 12 yr, where the spread is largest. The rows of 80 levels at 12 and 22 yr do not measure the switch: in the run at $w = 0$ the call that ends at 12 yr misses the CMB closure ledger by $9.5 \times 10^{30}$ J, 9.9 times its bound, and its core temperature jumps by 61 K.
 
-| Levels | Time [yr] | Faces with $2 \le u \le 55$, $w = 0$ / default $w$ | Core temperature, default $w$ minus $w = 0$ [K] | Magma temperature, default $w$ minus $w = 0$ [K] | Surface flux, default $w$ minus $w = 0$ [W m$^{-2}$] | Call-mean CMB flux, default $w$ [W m$^{-2}$] |
-|---|---|---|---|---|---|---|
-| 80 | 2 | 6 / 0 | +0.015 | $-4.7 \times 10^{-4}$ | $-0.81$ | $2.5 \times 10^{6}$ |
-| 80 | 12 | 23 / 0 | +0.037 | $-3.2 \times 10^{-4}$ | $-0.54$ | -841 |
-| 80 | 22 | 24 / 0 | +0.041 | $2.9 \times 10^{-3}$ | $+4.87$ | -151 |
-| 140 | 2 | 29 / 0 | +0.021 | $-7.3 \times 10^{-4}$ | $-1.25$ | $2.5 \times 10^{6}$ |
-| 140 | 12 | 30 / 1 | +0.068 | $-5.6 \times 10^{-4}$ | $-0.94$ | -1828 |
-| 140 | 22 | 32 / 0 | +0.083 | $-5.1 \times 10^{-4}$ | $-0.85$ | -573 |
-| 200 | 2 | 15 / 0 | +0.011 | $5.6 \times 10^{-4}$ | $+0.95$ | $2.5 \times 10^{6}$ |
-| 200 | 12 | 30 / 0 | +0.049 | $2.5 \times 10^{-4}$ | $+0.45$ | -1469 |
-| 200 | 22 | 44 / 1 | +0.059 | $2.2 \times 10^{-4}$ | $+0.40$ | -383 |
-
+| Levels | Time [yr] | Core temperature, default $w$ minus $w = 0$ [K] | Magma temperature, default $w$ minus $w = 0$ [K] | Surface flux, default $w$ minus $w = 0$ [W m$^{-2}$] | Call-mean CMB flux, default $w$ [W m$^{-2}$] |
+|---|---|---|---|---|---|
+| 80 | 2 | +0.097 | -0.025 | -40.8 | $2.3 \times 10^{6}$ |
+| 80 | 12 | -61 | -27 | -47100 | -3900 |
+| 80 | 22 | -61 | -27 | -47600 | -580 |
+| 140 | 2 | +0.038 | -0.020 | -33.5 | $2.3 \times 10^{6}$ |
+| 140 | 12 | +0.17 | $+1.1 \times 10^{-3}$ | +1.83 | -5200 |
+| 140 | 22 | +0.20 | $-2.3 \times 10^{-3}$ | -3.96 | -910 |
+| 200 | 2 | +0.057 | -0.018 | -30.3 | $2.3 \times 10^{6}$ |
+| 200 | 12 | +0.30 | $-2.1 \times 10^{-4}$ | -0.281 | -9300 |
+| 200 | 22 | +0.35 | -0.018 | -31.6 | -1900 |
 This record has no plot: the run files are not in the repository.
 
-**Known limit.** With the default $w$ the faces of a growing stable layer do not stay in the band: the layer splits into blocks of steep faces ($u$ above 55), and the layout of the blocks changes with the number of levels. While the layer forms, the law carries heat down into the core. The 3 meshes do not converge to one profile, so the numbers hold for these runs only. Each call reports the stable faces that mix above conduction and the CMB heat into the core ([Energy diagnostics](../Explanations/energy_diagnostics.md#stable-face-mixing-of-a-call)), so a run shows where this happens.
+**Known limit.** The difference between the two widths grows with the number of levels, so the 3 meshes do not converge to one profile and the numbers hold for these runs only. Each call reports the stable faces that mix above conduction and the CMB heat into the core ([Energy diagnostics](../Explanations/energy_diagnostics.md#stable-face-mixing-of-a-call)), so a run shows where this happens. The CMB closure ledger miss is logged as a warning and does not stop the run.
 
 [^cite-ruedas2017]: T. Ruedas, *[Radioactive heat production of six geologically important nuclides](https://doi.org/10.1002/2017GC006997)*, Geochemistry, Geophysics, Geosystems, 18, 3530–3541, 2017. [SciX](https://scixplorer.org/abs/2017GGG....18.3530R/abstract).
 [^cite-jacobsen2008]: B. Jacobsen, Q.-Z. Yin, F. Moynier, Y. Amelin, A. N. Krot, K. Nagashima, I. D. Hutcheon, H. Palme, *[26Al-26Mg and 207Pb-206Pb systematics of Allende CAIs: Canonical solar initial 26Al/27Al ratio reinstated](https://doi.org/10.1016/j.epsl.2008.05.003)*, Earth and Planetary Science Letters, 272, 353-364, 2008. [SciX](https://scixplorer.org/abs/2008E%26PSL.272..353J/abstract).
