@@ -18,6 +18,8 @@ import equinox as eqx
 import os
 
 import jax
+
+from aragog.solver.entropy_state import _probe_floor_weight, _probe_max, _probe_mode  # noqa: E402
 import jax.numpy as jnp
 import numpy as np
 from scipy.interpolate import PchipInterpolator
@@ -949,11 +951,14 @@ def compute_mlt(
     nu = phase_basic.kinematic_viscosity
 
     w = params.mlt_switch_width
-    if w > 0.0 and os.environ.get('ARAGOG_PROBE_LAW') == 'c1':  # PROBE: one-sided C1
+    if w > 0.0 and _probe_mode() in ('c1', 'c2', 'c3', 'c4'):  # PROBE: one-sided C1
         xpos = jnp.maximum(-dSdr, 0.0)
         drive = xpos * xpos / (xpos + w)
         conv_mask = jnp.where(dSdr < 0.0, 1.0, 0.0)
-        floor_mask = jnp.where(dSdr < params.convective_threshold, 1.0, 0.0)
+        if _probe_mode() in ('c2', 'c4'):
+            floor_mask = _probe_floor_weight(dSdr, w, jnp)
+        else:
+            floor_mask = jnp.where(dSdr < params.convective_threshold, 1.0, 0.0)
         kc_weight = 1.0
     elif w > 0.0:  # softplus drive and logistic floor weight: smooth at dS/dr = 0
         drive = w * jnp.logaddexp(0.0, -dSdr / w)
@@ -1035,11 +1040,11 @@ def compute_mlt(
         f_floor = tanh_weight(phi_basic, params.phi_rheo, params.phi_width)
     kh_floor = params.kappah_floor * f_floor * floor_mask
     kappa_h_mlt = kappa_h
-    kappa_h = jnp.maximum(kappa_h, kh_floor)
+    kappa_h = _probe_max(kappa_h, kh_floor, jnp)
 
     # CMB basic node: the mixing-length value of node 1 (SPIDER energy.c 220-223) or the
     # floor of node 0 under its own mask, whichever is larger; numpy twin: EntropyState.update.
-    kappa_h = kappa_h.at[0].set(jnp.maximum(kappa_h_mlt[1], kh_floor[0]))
+    kappa_h = kappa_h.at[0].set(_probe_max(kappa_h_mlt[1], kh_floor[0], jnp))
 
     if return_aux:
         if return_q_025:

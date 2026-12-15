@@ -76,6 +76,27 @@ def _smooth_abs_neg(x: npt.NDArray, eps: float = 1.0e-8) -> npt.NDArray:
     return 0.5 * (np.sqrt(x * x + eps * eps) - x)
 
 
+PROBE_MAX_P = 8.0
+
+
+def _probe_mode():
+    """Probe law name from ARAGOG_PROBE_LAW ('' when unset)."""
+    return os.environ.get('ARAGOG_PROBE_LAW', '')
+
+
+def _probe_max(a, b, xp):
+    """PROBE: p-norm smooth max (a^p + b^p)^(1/p), p = 8, for modes c2/c3; hard max otherwise."""
+    if _probe_mode() in ('c2', 'c3'):
+        return (a**PROBE_MAX_P + b**PROBE_MAX_P + 1.0e-300) ** (1.0 / PROBE_MAX_P)
+    return xp.maximum(a, b)
+
+
+def _probe_floor_weight(dsdr, w, xp):
+    """PROBE: smoothstep s^2 (3 - 2 s), s = clip(-dS/dr / w, 0, 1), for modes c2/c4."""
+    s = xp.clip(-dsdr / w, 0.0, 1.0)
+    return s * s * (3.0 - 2.0 * s)
+
+
 def apply_kappah_floor(
     eddy_diffusivity: npt.NDArray,
     kappah_floor: float,
@@ -765,10 +786,13 @@ class EntropyState:
         # and the floor applies while dS/dr < D. w > 0: softplus drive and logistic floor weight.
         self._is_convective = self._dSdr < 0.0
         w = self._mlt_switch_width
-        if w > 0.0 and os.environ.get('ARAGOG_PROBE_LAW') == 'c1':
+        if w > 0.0 and _probe_mode() in ('c1', 'c2', 'c3', 'c4'):
             xpos = np.maximum(-self._dSdr, 0.0)
             conv_drive = xpos * xpos / (xpos + w)  # PROBE: one-sided C1, zero for dS/dr >= 0
-            floor_mask = self._dSdr < self._convective_threshold
+            if _probe_mode() in ('c2', 'c4'):
+                floor_mask = _probe_floor_weight(self._dSdr, w, np)
+            else:
+                floor_mask = (self._dSdr < self._convective_threshold).astype(float)
             kc_weight = 1.0
         elif w > 0.0:
             conv_drive = w * np.logaddexp(0.0, -self._dSdr / w)
@@ -894,13 +918,13 @@ class EntropyState:
                     f_floor = zero_anchored_weight(tanh_weight, phi_basic, phi_rheo, phi_width)
                 else:
                     f_floor = tanh_weight(phi_basic, phi_rheo, phi_width)
-                eddy = apply_kappah_floor(eddy, self._kappah_floor, f_floor, floor_mask)
+                eddy = _probe_max(eddy, self._kappah_floor * f_floor * floor_mask, np)
                 kh_floor_0 = float(self._kappah_floor * f_floor[0] * floor_mask[0])
 
             # CMB basic node: the mixing-length value of node 1 (SPIDER energy.c 220-223),
             # or the floor of node 0 under its own mask, whichever is larger.
             if len(eddy) >= 2:
-                eddy[0] = np.maximum(kh_mlt_1, kh_floor_0)
+                eddy[0] = _probe_max(kh_mlt_1, kh_floor_0, np)
             self._cmb_kh_inputs = (kh_mlt_1, kh_floor_0)
             return u_visc, re, eddy, kappac
 
@@ -1045,7 +1069,7 @@ class EntropyState:
         check_mlt_diffusivities(
             self._dSdr, self._eddy_diffusivity, self._kappac, (alpha, T, Cp, g, nu)
         )
-        if self._convection and self._jconv.size >= 2:
+        if self._convection and self._jconv.size >= 2 and _probe_mode() not in ('c2', 'c3'):
             kh_mlt_1, kh_floor_0 = self._cmb_kh_inputs
             check_cmb_convective_flux(
                 jconv_0=self._jconv[0],
