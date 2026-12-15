@@ -32,7 +32,7 @@ jobs:
       fail-fast: false
       matrix:
         part: [main-1, main-2, core-verification, core-solves, lid-grid, lid-jax]
-    # Job time in recent runs: core solves 26-64 min, core verification 11-29, lid grid 15-33, lid jax 13-25,
+    # Job time in recent runs: core solves 26-66 min, core verification 11-29, lid grid 15-33, lid jax 13-25,
     # the undivided main part 69-148 (tests 144-147 min on EPYC 7763 runners, 69-96 min on the others),
     # now split into 2 halves. 150 min leaves headroom for JAX warmup and conda cache misses.
     timeout-minutes: 150
