@@ -95,7 +95,7 @@ def flush(t0, t1):
     np.savez_compressed(
         f'{d}/call_{STATE["call"]:03d}.npz',
         t0=t0, t1=t1, wall=time.time(), count=COUNT.copy(),
-        rec=np.array(REC, dtype=float).reshape(-1, 6), steps=np.array(STEPS, dtype=float).reshape(-1, 7),
+        rec=np.array(REC, dtype=float).reshape(-1, 7), steps=np.array(STEPS, dtype=float).reshape(-1, 7),
     )
     REC.clear(), STEPS.clear()
     COUNT[:] = 0
