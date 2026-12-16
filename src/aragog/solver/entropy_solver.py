@@ -5355,6 +5355,8 @@ class EntropySolver:
             except Exception as err:
                 fault.append(err)
                 return -1
+            if _pd_on:
+                _pd.ring(t, y, solver.get_info(), _pd_tref, _rhs, self)
             if _pd_on and _pd.step(t, solver.get_info(), _pd_tref):
                 _pd.dump('hmin', t, y, _pd_tref, cvode_jacfn, _rhs, self)
             if bound is not None:  # CVODE's own step count; rootfn also runs between steps
@@ -5392,7 +5394,8 @@ class EntropySolver:
         )
         self._call_steps += int(solver.get_info().get('NumSteps', 0))
         if _pd_on:
-            _pd.flush(float(tspan[0]) * _pd_tref, float(tspan[-1]) * _pd_tref)
+            _pd.flush(float(tspan[0]) * _pd_tref, float(tspan[-1]) * _pd_tref,
+                      tol=(cvode_options['rtol'], cvode_options['atol']))
         if fault:
             raise fault[0]
 

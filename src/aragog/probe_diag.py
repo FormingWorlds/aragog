@@ -89,9 +89,41 @@ def dump(tag, t_nd, y, t_ref, jacfn, rhs, solver_self):
     np.savez_compressed(f'{d}/dump_c{STATE["call"]:03d}_{STATE["dumps"]:02d}_{tag}.npz', **out)
 
 
-def flush(t0, t1):
+RING: list = []
+
+
+def ring(t_nd, y, info, t_ref, rhs, solver_self):
+    """Keep face arrays and the state of the last ARAGOG_PROBE_DIAG_RING accepted steps."""
+    n = int(os.environ.get('ARAGOG_PROBE_DIAG_RING', '0'))
+    ns = int(info.get('NumSteps', -1))
+    if n <= 0 or (RING and RING[-1]['n'] == ns):
+        return
+    kind = CTX['kind']
+    CTX['kind'] = 3
+    try:
+        rhs(t_nd, np.array(y, dtype=float))
+        st = solver_self.state
+        rec = {'n': ns, 't': t_nd * t_ref, 'h': float(info.get('LastStep', np.nan)) * t_ref,
+               'q': int(info.get('LastOrder', -1)), 'qc': int(info.get('CurrentOrder', -1)),
+               'netf': int(info.get('NumErrTestFails', -1)), 'y': np.array(y, dtype=float)}
+        for k in ('_dSdr', '_eddy_diffusivity', '_jconv', '_jcond'):
+            rec[k] = np.array(getattr(st, k), dtype=float)
+    finally:
+        CTX['kind'] = kind
+    RING.append(rec)
+    if len(RING) > n:
+        RING.pop(0)
+
+
+def flush(t0, t1, tol=None):
     """Write the records of one CVODE call and clear them."""
     d = folder()
+    if RING and tol is not None:
+        out = {k: np.array([r[k] for r in RING]) for k in RING[0]}
+        out['rtol'] = float(tol[0])
+        out['atol'] = np.broadcast_to(np.asarray(tol[1], dtype=float), RING[0]['y'].shape).copy()
+        np.savez_compressed(f'{d}/ring_{STATE["call"]:03d}.npz', **out)
+    RING.clear()
     np.savez_compressed(
         f'{d}/call_{STATE["call"]:03d}.npz',
         t0=t0, t1=t1, wall=time.time(), count=COUNT.copy(),
