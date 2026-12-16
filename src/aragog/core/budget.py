@@ -26,7 +26,14 @@ import jax.numpy as jnp
 import numpy as _np
 
 from aragog.core._pytree import register_pytree
-from aragog.core.alloy import ELEMENTS, AlloyLiquidus, node_pressures
+from aragog.core.alloy import (
+    DEPRESSING,
+    ELEMENTS,
+    AlloyLiquidus,
+    _without_h_n,
+    eutectic,
+    node_pressures,
+)
 from aragog.core.melting import IronMeltingCurve
 from aragog.core.profiles import GaussianCoreProfiles
 from aragog.core.stratification import _q_ad
@@ -40,6 +47,7 @@ _GL_X = jnp.asarray(_GL_X)
 _GL_W = jnp.asarray(_GL_W)
 
 _BISECT_ITERS = 80  # steps of the kink bisection
+_N_EUTECTIC_SCAN = 512  # radii scanned for an eutectic crossing of the outer core
 # Largest light-element sum of an outer core: trial compositions are capped at it, and the
 # regime guard refuses an accepted state that reaches it.
 OUTER_SUM_MAX = 1.0 - 1e-6
@@ -742,11 +750,13 @@ class CoreEnergyBudget:
         kink or a step: where the inner-core boundary of a tabulated profile crosses a radial
         node (the Hermite surfaces are C1 in radius), and where the boundary pressure of an
         alloy core crosses a :func:`~aragog.core.alloy.node_pressures` pressure, at which the
-        liquidus slope, and with it the boundary sensitivity, steps."""
+        liquidus slope, and with it the boundary sensitivity, steps, and where an enriching outer
+        core reaches the eutectic, past which the liquidus holds its composition there."""
         p = self.profiles
         radii = [_np.asarray(p.r_nodes)] if self.tabulated else []
         if isinstance(self.melting_curve, AlloyLiquidus):
             radii.append(self._radii_at(node_pressures(self.melting_curve.composition)))
+            radii.append(self._eutectic_radii())
         if not any(r.size for r in radii):
             return _np.empty(0)
         nodes = jnp.asarray(_np.concatenate(radii))
@@ -765,6 +775,32 @@ class CoreEnergyBudget:
             lo, hi = jnp.where(frozen, mid, lo), jnp.where(frozen, hi, mid)
         t_k = _np.unique(_np.asarray(0.5 * (lo + hi))[crosses])
         return t_k[(t_k > self.t_freeze) & (t_k < self.t_onset)]
+
+    def _eutectic_excess(self, r):
+        """``sum w_i / w_e,i - 1`` of the outer core that an inner core of radius ``r`` leaves,
+        at the pressure of ``r``, H and N removed as in the liquidus: positive past the
+        eutectic."""
+        p = self.profiles
+        liquid = _without_h_n(self.composition(p.enclosed_mass(r)))
+        pressure = p.pressure(r)
+        return sum(liquid[el] / eutectic(el, pressure)[1] for el in DEPRESSING) - 1.0
+
+    def _eutectic_radii(self):
+        """Radii [m] at which the outer core of an enriching alloy reaches the eutectic: sign
+        changes of :meth:`_eutectic_excess` on a grid of ``_N_EUTECTIC_SCAN`` radii, each
+        bisected; empty without enrichment."""
+        if not self.enriched:
+            return _np.empty(0)
+        r = jnp.linspace(0.0, self.profiles.r_cmb, _N_EUTECTIC_SCAN)
+        past = _np.asarray(_eutectic_excess_batch(self, r)) > 0.0
+        i = _np.nonzero(past[1:] != past[:-1])[0]
+        lo, hi = r[i], r[i + 1]
+        lo_past = jnp.asarray(past[i])
+        for _ in range(_BISECT_ITERS):
+            mid = 0.5 * (lo + hi)
+            same = (_eutectic_excess_batch(self, mid) > 0.0) == lo_past
+            lo, hi = jnp.where(same, mid, lo), jnp.where(same, hi, mid)
+        return _np.asarray(0.5 * (lo + hi))
 
     def _radii_at(self, pressures):
         """Radii [m] inside the core at which the pressure equals each of ``pressures`` [Pa]
@@ -875,6 +911,11 @@ def _boundary_batch(budget, t_cmb):
     return jax.vmap(lambda t: budget.latent_capacity(t) + budget.gravitational_capacity(t))(
         t_cmb
     )
+
+
+@jax.jit
+def _eutectic_excess_batch(budget, r):
+    return budget._eutectic_excess(r)
 
 
 @jax.jit
