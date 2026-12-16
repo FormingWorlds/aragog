@@ -24,6 +24,7 @@ from aragog.core import CoreModule, build_core_module_budget
 from aragog.core.alloy import ELEMENTS, AlloyLiquidus
 from aragog.core.regime import (
     REGIME_BOTTOM_UP,
+    REGIME_SNOW,
     crystallization_regime,
     refuse_unmodelled_regime,
 )
@@ -253,6 +254,67 @@ def test_an_outer_core_below_the_density_factor_bound_is_refused():
     err = _raised(lambda: refuse_unmodelled_regime(budget, [_t_at_outer(budget, 0.2)]))
     assert err is not None and 'below 0.8' in err, err
     assert '0.750' in err, err
+
+
+OXYGEN_CARBON_ALLOY = {'w_O': 0.01, 'w_C': 0.005, 'w_Si': 0.04, 'w_H': 0.002}
+HIROSE_D = {'D_O': 0.0, 'D_C': 0.33, 'D_H': 0.7}
+
+
+def _outer_superheat_min(budget, t_cmb, n=2001):
+    """Lowest superheat [K] above the boundary of the liquid at its own composition, the outer
+    core left by the inner core at ``t_cmb``, on a grid finer than the regime grid."""
+    p = budget.profiles
+    radius = float(budget.r_icb(t_cmb))
+    liquid = budget.composition(float(p.enclosed_mass(radius)))
+    r = np.linspace(radius, R_CMB, n)[1:]
+    t_m = np.asarray(budget.melting_curve.t_melt(p.pressure(r), liquid))
+    return float(np.min(np.asarray(p.adiabat(r, t_cmb)) - t_m))
+
+
+@pytest.mark.parametrize(
+    ('alloy', 'd'), [({'w_S': 0.02}, {'D_S': 0.0}), (OXYGEN_CARBON_ALLOY, HIROSE_D)]
+)
+def test_an_enriched_state_above_the_onset_has_the_regime_of_its_unenriched_twin(alloy, d):
+    """Above the onset no inner core has taken any element, so the outer core holds the bulk
+    composition whatever the partition coefficients: both budgets read the same state. On this
+    profile both alloys freeze at mid-depth first, which is snow."""
+    enriched, err = _build({'melting_curve': 'alloy', **alloy, **d})
+    assert err is None, err
+    twin, err = _build({'melting_curve': 'alloy', **alloy})
+    assert err is None, err
+    for above in (0.01, 1.0):
+        t_cmb = enriched.t_onset + above
+        code = int(crystallization_regime(enriched, t_cmb))
+        assert code == int(crystallization_regime(twin, t_cmb)) == REGIME_SNOW, (above, code)
+        assert _raised(lambda t=t_cmb: refuse_unmodelled_regime(enriched, [t])) is not None
+
+
+@pytest.mark.parametrize(
+    ('alloy', 'd', 'below', 'refused'),
+    [
+        ({'w_S': 0.02}, {'D_S': 0.0}, 0.5, True),
+        (OXYGEN_CARBON_ALLOY, HIROSE_D, 0.5, True),
+        (OXYGEN_CARBON_ALLOY, HIROSE_D, 50.0, False),
+        ({'w_S': 0.01}, {'D_S': 0.8}, 50.0, False),
+    ],
+)
+def test_the_guard_refuses_an_outer_core_below_its_own_liquidus(alloy, d, below, refused):
+    """The liquid above the boundary holds the composition the inner core has left, not the
+    richer one a larger inner core would leave: where that liquid sits below its liquidus
+    somewhere above the boundary the state is snow and refused, else bottom-up and accepted.
+    The superheat on the finer grid of the test sets which: below -1 K in a refused case, at
+    least 0 in an accepted one (it is 0 at the boundary)."""
+    budget, err = _build({'melting_curve': 'alloy', **alloy, **d})
+    assert err is None, err
+    t_cmb = budget.t_onset - below
+    lowest = _outer_superheat_min(budget, t_cmb)
+    assert lowest < -1.0 if refused else lowest >= 0.0, lowest
+    code = int(crystallization_regime(budget, t_cmb))
+    assert code == (REGIME_SNOW if refused else REGIME_BOTTOM_UP), (lowest, code)
+    err = _raised(lambda: refuse_unmodelled_regime(budget, [t_cmb]))
+    assert (err is not None) == refused, err
+    if refused:
+        assert 'snow' in err, err
 
 
 def test_an_alloy_core_has_no_outer_core_mass_bound():
