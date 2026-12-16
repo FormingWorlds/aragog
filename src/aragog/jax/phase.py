@@ -951,6 +951,10 @@ def compute_mlt(
     nu = phase_basic.kinematic_viscosity
 
     w = params.mlt_switch_width
+    from aragog import probe_diag as _pd  # PROBE
+    if _pd.folder():
+        _wb = float(w) if w > 0.0 else 1.0e-8
+        jax.debug.callback(lambda a: _pd.mlt_cb(a, _wb), dSdr)
     if w > 0.0 and _probe_mode() in ('c1', 'c2', 'c3', 'c4'):  # PROBE: one-sided C1
         xpos = jnp.maximum(-dSdr, 0.0)
         drive = xpos * xpos / (xpos + w)

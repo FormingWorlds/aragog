@@ -36,6 +36,7 @@ Status: PROTOTYPE for the supported modes; fallback for the rest.
 
 from __future__ import annotations
 
+from aragog import probe_diag as _pd  # PROBE
 import functools
 import logging
 from typing import Any, Callable
@@ -617,6 +618,7 @@ def build_jax_rhs_and_jacobian(
     def rhs_fn(t_nd, y_nd, ydot_nd):
         """scikits.odes RHS function: fills ydot in-place."""
         try:
+            _pd.CTX['t'], _pd.CTX['kind'] = float(t_nd), (_pd.CTX['kind'] if _pd.CTX['kind'] == 3 else 1)
             t, y = float(t_nd), jnp.asarray(y_nd)
             if info['first_rhs_compile_done']:
                 ydot_nd[:] = np.asarray(rhs_jit(t, y, *leaves))
@@ -632,6 +634,7 @@ def build_jax_rhs_and_jacobian(
     def jacfn(t_nd, y_nd, fy_nd, J, user_data=None):
         """scikits.odes Jacobian function: fills J in-place."""
         try:
+            _pd.CTX['t'], _pd.CTX['kind'] = float(t_nd), (_pd.CTX['kind'] if _pd.CTX['kind'] == 3 else 2)
             t, y = float(t_nd), jnp.asarray(y_nd)
             if info['first_jac_compile_done']:
                 J[...] = np.asarray(jac_jit(t, y, *leaves))

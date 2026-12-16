@@ -5345,6 +5345,9 @@ class EntropySolver:
         n_user = int(cvode_options.get('nr_rootfns', 1)) if user_rootfn is not None else 1
 
         bound, steps0 = self._call_bound, self._call_steps
+        from aragog import probe_diag as _pd  # PROBE
+        _pd_on = bool(_pd.folder())
+        _pd_tref = float(self._build_nondim_scales().t_ref) if _pd_on else 1.0
 
         def rootfn(t, y, g):
             try:  # scikits-odes loses a raise in a callback; remove with #126
@@ -5352,10 +5355,14 @@ class EntropySolver:
             except Exception as err:
                 fault.append(err)
                 return -1
+            if _pd_on and _pd.step(t, solver.get_info(), _pd_tref):
+                _pd.dump('hmin', t, y, _pd_tref, cvode_jacfn, _rhs, self)
             if bound is not None:  # CVODE's own step count; rootfn also runs between steps
                 steps = steps0 + int(solver.get_info()['NumSteps'])
                 if steps > bound[0]:  # a call may take bound steps; it stops at the next one
                     b, t0, t1, t_ref = bound
+                    if _pd_on:
+                        _pd.dump('bound', t, y, _pd_tref, cvode_jacfn, _rhs, self)
                     fault.append(AragogStepBoundError(t0, t1, float(t) * t_ref, steps, b))
                     return -1
             if user_rootfn is None:
@@ -5384,6 +5391,8 @@ class EntropySolver:
             np.asarray(y0, dtype=float).ravel(),
         )
         self._call_steps += int(solver.get_info().get('NumSteps', 0))
+        if _pd_on:
+            _pd.flush(float(tspan[0]) * _pd_tref, float(tspan[-1]) * _pd_tref)
         if fault:
             raise fault[0]
 
