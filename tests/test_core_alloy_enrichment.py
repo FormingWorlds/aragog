@@ -1,10 +1,10 @@
 """Unit tests for the outer-core enrichment of the alloy core (keys ``D_<el>`` and ``beta_<el>``).
 
 The inner core takes element i with the solid/liquid partition coefficient D_i, so the
-well-mixed outer core holds ``c_i = c_i,0 (M_c / M_oc)^(1 - D_i)`` (validation case V-C2). The
+well-mixed outer core holds ``c_i = c_i,0 (M_c / M_oc)^(1 - D_i)``. The
 budget reads the liquidus at that composition on every trial radius of the boundary search, the
-gravitational capacity sums ``beta_i (1 - D_i) c_i`` over the elements (V-C3), and the boundary
-sensitivity carries the composition term (V-C4). States whose outer core reaches a light-element
+gravitational capacity sums ``beta_i (1 - D_i) c_i`` over the elements, and the boundary
+sensitivity carries the composition term. States whose outer core reaches a light-element
 sum of 1, or a density factor ``1 - sum beta_i c_i`` below 0.8, are refused.
 """
 
@@ -38,6 +38,7 @@ D_GRID = (0.0, 0.33, 0.7, 0.8, 1.0)
 INNER_FRACTIONS = (0.0, 0.05, 0.2, 0.5, 0.8)
 D_KEYS = tuple(f'D_{el}' for el in ELEMENTS)
 BETA_KEYS = tuple(f'beta_{el}' for el in ELEMENTS)
+W_KEYS = tuple(f'w_{el}' for el in ELEMENTS)
 
 
 def _build(params):
@@ -90,7 +91,7 @@ def _closed_form(c0, d, x):
 @pytest.mark.parametrize('d', D_GRID)
 @pytest.mark.reference_pinned
 def test_the_outer_core_follows_the_closed_form_and_keeps_each_element_mass(d, request):
-    """V-C2: c_i(M_ic) equals the closed form to 1e-12 relative on a grid of inner-core masses,
+    """c_i(M_ic) equals the closed form to 1e-12 relative on a grid of inner-core masses,
     and with the mean solid composition of the same law, ``c0 (1 - x^D) / (1 - x)``, each
     element mass sums to ``c0 M_c`` to 1e-12."""
     budget, err = _build({'melting_curve': 'alloy', **EARTH_ALLOY, **_all_d(d)})
@@ -329,7 +330,7 @@ def test_an_alloy_core_has_no_outer_core_mass_bound():
 
 
 def test_full_partition_releases_no_gravitational_energy():
-    """V-C3: D_i = 1 for every element: no element is rejected, and the capacity is zero."""
+    """D_i = 1 for every element: no element is rejected, and the capacity is zero."""
     budget, err = _build({'melting_curve': 'alloy', 'w_S': 0.02, 'beta_S': 0.5, 'D_S': 1.0})
     assert err is None, err
     t_cmb = budget.t_onset - 5.0
@@ -339,7 +340,7 @@ def test_full_partition_releases_no_gravitational_energy():
 
 @pytest.mark.physics_invariant
 def test_complete_rejection_of_one_element_is_the_fixed_term_times_the_enrichment():
-    """V-C3: one element (H, which leaves the liquidus at pure iron), D_H = 0, beta_H = alpha_c,
+    """One element (H, which leaves the liquidus at pure iron), D_H = 0, beta_H = alpha_c,
     w_H = c_light: the capacity is the fixed-fraction term of the iron curve times
     ``c_H / c_light = M_c / M_oc`` (Nimmo 2015 eqn [63] with the enriched fraction), to 1e-12,
     from an inner core of 1e-4 of the core mass to 0.7."""
@@ -367,7 +368,7 @@ def test_complete_rejection_of_one_element_is_the_fixed_term_times_the_enrichmen
 @pytest.mark.physics_invariant
 @pytest.mark.reference_pinned
 def test_the_boundary_sensitivity_carries_the_composition_term(validation_plot):
-    """V-C4: dr_icb/dT_cmb from the implicit-function rule equals a centred difference of the
+    """dr_icb/dT_cmb from the implicit-function rule equals a centred difference of the
     root to 1e-6 relative with an enriching alloy, at 3 temperatures below the onset; the budget
     with the bulk composition puts the boundary at another radius there."""
     budget, err = _build(
@@ -451,10 +452,10 @@ def test_the_eutectic_status_reads_a_given_composition():
     assert bool(flags['past_eutectic']), flags
 
 
-@pytest.mark.parametrize('key', D_KEYS + BETA_KEYS)
-def test_partition_and_expansivity_keys_need_the_alloy_curve(key):
-    """D and beta act through the alloy; a value other than the default with another curve is
-    refused, and None (an unset field of a config surface) passes."""
+@pytest.mark.parametrize('key', D_KEYS + BETA_KEYS + W_KEYS)
+def test_alloy_keys_need_the_alloy_curve(key):
+    """The mass fractions, D and beta act through the alloy; a value other than the default with
+    another curve is refused, and None (an unset field of a config surface) passes."""
     default = 1.0 if key.startswith('D_') else 0.0
     other = 0.5
     budget, err = _build({'melting_curve': 'iron', key: other})
@@ -462,6 +463,68 @@ def test_partition_and_expansivity_keys_need_the_alloy_curve(key):
     for value in (None, default):
         budget, err = _build({'melting_curve': 'iron', key: value})
         assert err is None, err
+
+
+def test_the_budget_refuses_the_fixed_light_element_term_with_an_alloy():
+    """An alloy carries its light elements in its composition, so the budget itself, not only
+    the builder, refuses a nonzero ``alpha_c`` or ``c_light`` with an alloy curve."""
+    from aragog.core import CoreEnergyBudget
+
+    for extra in ({'alpha_c': 0.8}, {'c_light': 0.05}, {'alpha_c': 0.8, 'c_light': 0.05}):
+        err = _raised(
+            lambda e=extra: CoreEnergyBudget(
+                _UniformCore(alpha=5e-6),
+                AlloyLiquidus({'S': 0.01}),
+                ds_fusion=170.0,
+                icn_width=10.0,
+                partition={'S': 0.8},
+                **e,
+            )
+        )
+        assert err is not None and 'one gravitational model' in err, (extra, err)
+
+
+def test_a_coefficient_for_an_unknown_element_is_refused():
+    """A partition or expansivity key outside the alloy elements is refused by name."""
+    from aragog.core import CoreEnergyBudget
+
+    for kwargs in ({'partition': {'Mg': 0.5}}, {'expansivity': {'Mg': 0.5}}):
+        err = _raised(
+            lambda k=kwargs: CoreEnergyBudget(
+                _UniformCore(alpha=5e-6),
+                AlloyLiquidus({'S': 0.01}),
+                ds_fusion=170.0,
+                icn_width=10.0,
+                **k,
+            )
+        )
+        assert err is not None and 'unknown light elements' in err and 'Mg' in err, err
+
+
+def test_an_enriching_alloy_with_almost_no_iron_is_refused():
+    """The outer-core floor needs a bulk light-element sum below ``OUTER_SUM_MAX``; an enriching
+    alloy at or above it is refused, the same alloy without enrichment is built."""
+    from aragog.core.budget import OUTER_SUM_MAX
+
+    budget, err = _build({'melting_curve': 'alloy', 'w_H': 0.9999995, 'D_H': 0.0})
+    assert budget is None and err is not None and f'below {OUTER_SUM_MAX}' in err, err
+    budget, err = _build({'melting_curve': 'alloy', 'w_H': 0.9999995})
+    assert err is None, err
+
+
+@pytest.mark.parametrize('bad', [-1.0, float('nan')])
+def test_a_negative_or_nan_gravitational_capacity_is_refused(bad, monkeypatch):
+    """The guard reads the gravitational capacity of the most enriched row of a call and refuses
+    a negative or NaN value; the same row with the real capacity passes."""
+    from aragog.core.budget import CoreEnergyBudget
+
+    budget, err = _build({'melting_curve': 'alloy', 'w_S': 0.01, 'D_S': 0.8, 'beta_S': 0.5})
+    assert err is None, err
+    t_cmb = _t_at_outer(budget, 0.5)
+    assert _raised(lambda: refuse_unmodelled_regime(budget, [t_cmb])) is None
+    monkeypatch.setattr(CoreEnergyBudget, 'gravitational_capacity', lambda self, t: bad)
+    err = _raised(lambda: refuse_unmodelled_regime(budget, [t_cmb]))
+    assert err is not None and 'negative gravitational capacity' in err, err
 
 
 def test_a_stratified_core_refuses_enrichment():
@@ -519,6 +582,8 @@ def test_an_invalid_partition_or_expansivity_value_is_refused(key, bad):
 
 @pytest.mark.parametrize('key', D_KEYS)
 def test_a_partition_coefficient_above_one_is_refused(key):
+    """A partition coefficient is a solid/liquid ratio in [0, 1]: one float above 1 is refused
+    and the message names the key."""
     budget, err = _build({'melting_curve': 'alloy', 'w_S': 0.02, key: 1.0 + 1e-12})
     assert budget is None
     assert err is not None and key in err and '[0, 1]' in err, err
@@ -585,11 +650,11 @@ def _released_reference(core, elements, radius):
 @pytest.mark.physics_invariant
 @pytest.mark.reference_pinned
 def test_the_released_gravitational_energy_matches_an_independent_quadrature(validation_plot):
-    """V-C3: on a uniform core, the code's capacity integrated over the CMB temperature from the
+    """On a uniform core, the code's capacity integrated over the CMB temperature from the
     onset (Gauss-Legendre in u = sqrt(T_onset - T), 96 nodes) equals an adaptive integral of the
     same law over the boundary radius, to 1e-8 relative, for H (D 0.7) and N (D 0). These leave the
     liquidus at pure iron, whose smooth slope the u rule resolves; the composition term of the
-    liquidus is the subject of V-C4. The radius integral does not use the code's quadrature panel
+    liquidus is the subject of the boundary-sensitivity test. The radius integral does not use the code's quadrature panel
     or its boundary sensitivity."""
     from aragog.core import CoreEnergyBudget
 

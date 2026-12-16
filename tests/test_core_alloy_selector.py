@@ -2,7 +2,7 @@
 
 The keys ``w_S`` to ``w_N`` give the bulk light-element mass fractions of the core; the builder
 turns them into an :class:`AlloyLiquidus`, and the budget's onset, freeze-out and superheat read
-that liquidus (validation case V-C1). The regime guard names each curve class it knows and keeps
+that liquidus. The regime guard names each curve class it knows and keeps
 no outer-core mass bound for an alloy, whose outer-core composition follows the enrichment law.
 """
 
@@ -55,7 +55,7 @@ def _expected(params):
 @pytest.mark.physics_invariant
 @pytest.mark.reference_pinned
 def test_the_alloy_budget_reads_the_liquidus_of_the_bulk_composition(validation_plot):
-    """V-C1: onset, freeze-out and superheat equal those of AlloyLiquidus at the bulk
+    """Onset, freeze-out and superheat equal those of AlloyLiquidus at the bulk
     composition, to 1e-12 relative (1e-8 K on the superheat, a difference of two values near
     4000 K)."""
     budget, err = _build({'melting_curve': 'alloy', **EARTH_ALLOY})
@@ -182,6 +182,7 @@ def test_an_invalid_mass_fraction_is_refused(key, bad):
 
 
 def test_mass_fractions_summing_to_one_are_refused():
+    """Light-element mass fractions that sum to 1 leave no iron: the alloy is refused."""
     budget, err = _build({'melting_curve': 'alloy', 'w_S': 0.5, 'w_O': 0.5})
     assert budget is None
     assert err is not None and 'sum to' in err, err

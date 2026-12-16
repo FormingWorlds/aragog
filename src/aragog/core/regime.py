@@ -105,9 +105,8 @@ def refuse_unmodelled_regime(budget: CoreEnergyBudget, t_cmb) -> None:
     core mass is refused too. An alloy's outer core follows the enrichment law
     (:meth:`CoreEnergyBudget.composition`) and has no mass bound; its coldest state is refused
     when the outer-core light elements sum to ``OUTER_SUM_MAX`` or more, or when the density
-    factor ``1 - sum_i beta_i c_i`` falls below ``LIN_FACTOR_MIN``, and it must keep each
-    element mass, the enriched fractions at least at the bulk and a gravitational capacity
-    >= 0. A legacy-mode budget books no inner core, so it refuses no state.
+    factor ``1 - sum_i beta_i c_i`` falls below ``LIN_FACTOR_MIN``, or when its gravitational
+    capacity there is negative or NaN. A legacy-mode budget books no inner core, so it refuses no state.
 
     Parameters
     ----------
@@ -123,8 +122,8 @@ def refuse_unmodelled_regime(budget: CoreEnergyBudget, t_cmb) -> None:
         At the first state in a refused regime, naming the regime and its temperature, or
         when the coldest state of the call leaves an outer-core mass fraction below the
         bound, naming that fraction and temperature, or an alloy outer core past its sum or
-        density bound, naming the enriched elements, or one that breaks an invariant of the
-        enrichment law, for a tabulated profile at a temperature outside its tabulated
+        density bound, naming the enriched elements, or one with a negative gravitational
+        capacity, for a tabulated profile at a temperature outside its tabulated
         isentropes, or for a melting curve of a class it does not know.
     """
     if budget.capacity_mode == 'legacy':  # no inner core, latent or gravitational heat
@@ -170,8 +169,7 @@ def refuse_unmodelled_regime(budget: CoreEnergyBudget, t_cmb) -> None:
 
 def _refuse_outer_core_composition(budget: CoreEnergyBudget, t_cmb: float, radius: float):
     """Refuse the alloy outer core at ``t_cmb`` (boundary ``radius``) past its sum or density
-    bound, and check the invariants of the enrichment law there (see
-    :func:`refuse_unmodelled_regime`)."""
+    bound, or with a negative gravitational capacity (see :func:`refuse_unmodelled_regime`)."""
     p, bulk = budget.profiles, budget.melting_curve.composition
     d, beta = budget.partition, budget.expansivity
     m_c = float(p.enclosed_mass(p.r_cmb))
@@ -196,17 +194,7 @@ def _refuse_outer_core_composition(budget: CoreEnergyBudget, t_cmb: float, radiu
             f'T_core = {t_cmb:.1f} K, below {LIN_FACTOR_MIN}, the bound of the core alloy '
             f'density law; enriched elements: {list(budget.enriched)}'
         )
-    got = budget.composition(inner)
-    for el in budget.enriched:
-        # I-E1 element mass: outer fraction x c_i plus the solid mean c0 (1 - x^D) give c0;
-        # I-E2 the enriched fraction stays at least at the bulk.
-        kept = float(got[el]) * outer + bulk[el] * (1.0 - outer ** d[el])
-        if abs(kept - bulk[el]) > 1e-12 * bulk[el] or float(got[el]) < bulk[el] * (1 - 1e-15):
-            raise ValueError(
-                f'core_module: outer-core {el} {float(got[el])!r} breaks the element mass '
-                f'balance at T_core = {t_cmb:.1f} K (bulk {bulk[el]!r}, outer core {outer!r})'
-            )
-    if not float(budget.gravitational_capacity(t_cmb)) >= 0.0:  # I-E3
+    if not float(budget.gravitational_capacity(t_cmb)) >= 0.0:  # also refuses a NaN
         raise ValueError(
             f'core_module: negative gravitational capacity at T_core = {t_cmb:.1f} K'
         )

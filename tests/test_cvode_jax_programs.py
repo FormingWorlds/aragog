@@ -237,6 +237,23 @@ def test_every_budget_constant_names_a_leaf_of_a_budget():
     assert STRUCTURE <= names
 
 
+def test_the_budget_constants_hold_the_coefficients_of_every_alloy_element():
+    """The partition and expansivity of each element of ``ELEMENTS`` are program constants, so
+    an element added to the alloy cannot leave its coefficients as traced leaves."""
+    from aragog.core.alloy import ELEMENTS
+    from aragog.solver import cvode_jax
+
+    per_element = {(f'{k}_{el}',) for k in ('D', 'beta') for el in ELEMENTS}
+    assert per_element <= cvode_jax._BUDGET_CONSTANTS
+    listed = {
+        path[0][len(k) + 1 :]
+        for path in cvode_jax._BUDGET_CONSTANTS
+        for k in ('D', 'beta')
+        if len(path) == 1 and path[0].startswith(f'{k}_')
+    }
+    assert listed == set(ELEMENTS)
+
+
 def test_a_rebuild_after_a_bound_clear_calls_the_programs_by_identity(eos, monkeypatch):
     """After a new form past ``MAX_FORMS`` clears the programs, a factory built again from equal
     inputs in new objects matches the program of that form by identity."""

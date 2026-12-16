@@ -1,4 +1,4 @@
-"""Validation case V-C5: the per-call core ledger of an alloy core with an enriching outer core.
+"""Validation page, section 21: the per-call core ledger of an alloy core with an enriching outer core.
 
 A call that crosses no table node follows the rule of the core ledger closure
 (``docs/Validation/core.md``): below 2e-6 of its CMB heat at the default tolerances, falling at
@@ -30,7 +30,7 @@ from tests.test_entropy_solver_core_module_smoke import (
     needs_cvode,
 )
 
-pytestmark = [pytest.mark.smoke, pytest.mark.physics_invariant, needs_eos, needs_cvode]
+pytestmark = [pytest.mark.smoke, needs_eos, needs_cvode]
 
 ALLOY = {'melting_curve': 'alloy', 'w_O': 0.01, 'w_C': 0.005, 'w_Si': 0.04, 'w_H': 0.002}
 # Expansivities: the linear entries of the Zalmoxis core alloy law (core_alloy.py, LINEAR_BETA)
@@ -108,12 +108,13 @@ def _residuals(eos, params, t_start, s_mantle, scales=(1.0, 1.0e-3)):
     return [r for r, _ in runs], [t for _, t in runs]
 
 
+@pytest.mark.physics_invariant
 @pytest.mark.parametrize(('path', 'fall'), [('gaussian', 5.0), ('table', 2.0)])
 def test_an_enriched_call_across_the_onset_converges_with_the_tolerance(
     shared_eos, request, path, fall
 ):
     """A call from 1e-3 K above the onset crosses it; its residual is below 1e-5 and falls at
-    least ``fall`` times at 1000 times tighter tolerances (over 5 starts 1 to 4 float spacings
+    least ``fall`` times at 1000 times tighter tolerances (over 5 starts 0 to 4 float spacings
     apart: 9.6 to 67 times on the solver core, 4.6 to 16 times on the tabulated core)."""
     params = _params(request, path, ENRICHED)
     probe = _build('core_module', shared_eos, {**UNENRICHED_PARAMS, **params})
@@ -146,6 +147,7 @@ def test_the_round_off_floor_admits_only_a_residual_below_it():
     assert _closes(1e-9, 0.1 * floor, 2e-6, 20.0, floor)
 
 
+@pytest.mark.physics_invariant
 @pytest.mark.parametrize(
     ('path', 'alloy', 'below_onset', 'offset', 'bound', 'fall'),
     [
@@ -171,7 +173,7 @@ def test_a_call_near_a_liquidus_table_node_closes_its_ledger(
     """A call from ``offset`` K above the temperature where the boundary pressure falls to a
     liquidus table node (55 K below the onset on the solver core, 50 K on the tabulated core).
     Across the node a call closes to 1e-5 and falls at least 5 times at 1000 times tighter
-    tolerances (over 5 starts 1 to 4 float spacings apart: 12.6 to 13.4 times enriched, 78 to
+    tolerances (over 5 starts 0 to 4 float spacings apart: 12.6 to 13.4 times enriched, 78 to
     135 times fixed). On the tabulated core (235 GPa node) the residual has no measurable fall
     (0.6 to 3.4 times over the same starts), so the call only closes to 1e-5 at both tolerances
     (measured at most 5.0e-7). Above the node a call closes to 2e-6 and falls 20 times or to below 1

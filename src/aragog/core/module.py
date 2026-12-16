@@ -124,9 +124,9 @@ CORE_MODULE_KEYS = (
 
 def _check_budget_params(params: dict) -> str:
     """Refuse an unrecognised key, an unknown melting-curve selector, a quadratic curve without
-    its three coefficients, an alloy curve with a nonzero ``alpha_c`` or ``c_light``, a partition
-    or expansivity key off its default with another curve and a ``fit_profile`` that is not a
-    boolean; return the selector."""
+    its three coefficients, a mass fraction, partition or expansivity key off its default with
+    another curve and a ``fit_profile`` that is not a boolean; return the selector. The budget
+    refuses an alloy curve with a nonzero ``alpha_c`` or ``c_light``."""
     unknown = set(params) - CORE_MODULE_KEYS
     if unknown:
         raise ValueError(f'unrecognised core_module_params keys: {sorted(unknown)}')
@@ -136,15 +136,14 @@ def _check_budget_params(params: dict) -> str:
     missing = sorted(k for k in _CURVE_KEYS['quadratic'] if params.get(k) is None)
     if curve_kind == 'quadratic' and missing:
         raise ValueError(f"melting_curve = 'quadratic' needs {missing}")
-    if curve_kind == 'alloy' and any(params.get(k) for k in ('alpha_c', 'c_light')):
-        raise ValueError(
-            "melting_curve = 'alloy' carries the light elements in w_S to w_N; alpha_c and "
-            'c_light must be 0 (one gravitational model)'
-        )
     if curve_kind != 'alloy':
+        defaults = {
+            **{k: default for k, (_, _, default) in _ALLOY_BUDGET_KEYS.items()},
+            **dict.fromkeys(_CURVE_KEYS['alloy'], 0.0),
+        }
         off = sorted(
             k
-            for k, (_, _, default) in _ALLOY_BUDGET_KEYS.items()
+            for k, default in defaults.items()
             if params.get(k) is not None and not _equals(params[k], default)
         )
         if off:
@@ -323,8 +322,8 @@ def build_core_module_budget(
         From the underlying constructors on any invalid value, or here on
         an unknown melting-curve selector, an unrecognised key, a quadratic
         curve without its three coefficients, an alloy curve with an invalid mass
-        fraction or with a nonzero ``alpha_c`` or ``c_light``, a ``fit_profile`` that is not a
-        boolean, one of ``m_core`` and ``p_cen`` given alone, or
+        fraction, a mass fraction, partition or expansivity key off its default with another
+        curve, a ``fit_profile`` that is not a boolean, one of ``m_core`` and ``p_cen`` given alone, or
         ``fit_profile = True`` without either.
     """
     params = {**_FACTORY_DEFAULTS, **params}

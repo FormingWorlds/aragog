@@ -186,6 +186,11 @@ class CoreEnergyBudget:
             any(v != 1.0 for v in part.values()) or any(v != 0.0 for v in expn.values())
         ):
             raise ValueError('partition and expansivity act only with an AlloyLiquidus curve')
+        if isinstance(melting_curve, AlloyLiquidus) and (self.alpha_c or self.c_light):
+            raise ValueError(
+                'an AlloyLiquidus curve carries the light elements in its composition; alpha_c '
+                'and c_light must be 0 (one gravitational model)'
+            )
         # One float attribute per element, so that each leaf path names a field (the CVODE
         # factory holds these config leaves as program constants by name).
         for el in ELEMENTS:
@@ -338,12 +343,7 @@ class CoreEnergyBudget:
             return dict(bulk)
         p = self.profiles
         outer = jnp.maximum(1.0 - inner_mass / p.enclosed_mass(p.r_cmb), self.outer_floor)
-        return {
-            el: bulk[el] * outer ** (self.partition[el] - 1.0)
-            if el in self.enriched
-            else bulk[el]
-            for el in ELEMENTS
-        }
+        return {el: bulk[el] * outer ** (self.partition[el] - 1.0) for el in ELEMENTS}
 
     def _enriched_liquidus(self, r):
         """Melting point [K] at radius ``r`` of the outer-core composition left by an inner
@@ -355,10 +355,7 @@ class CoreEnergyBudget:
                 p.pressure(radius), self.composition(p.enclosed_mass(radius))
             )
 
-        r = jnp.asarray(r, dtype=float)
-        if r.ndim == 0:
-            return one(r)
-        return jax.vmap(one)(r.ravel()).reshape(r.shape)
+        return jnp.vectorize(one)(jnp.asarray(r, dtype=float))
 
     def superheat(self, r, t_cmb):
         """Adiabat minus melting curve [K] at radius ``r``; positive = liquid. With enrichment
