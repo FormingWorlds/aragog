@@ -769,3 +769,75 @@ def test_a_span_without_a_table_node_keeps_its_heat_change():
     )
     assert budget.heat_change(a, b - a) == plain.heat_change(a, b - a)
     assert _make({})._kinks.size == 0
+
+
+EUTECTIC_ALLOY = {'melting_curve': 'alloy', 'w_S': 0.03, 'D_S': 0.0, 'beta_S': 0.5}
+
+
+def _past_eutectic(budget, t_cmb):
+    """Whether the outer core at the inner-core boundary of ``t_cmb`` is past the eutectic."""
+    p = budget.profiles
+    radius = float(budget.r_icb(t_cmb))
+    liquid = {
+        el: float(c) for el, c in budget.composition(float(p.enclosed_mass(radius))).items()
+    }
+    return bool(budget.melting_curve.status(float(p.pressure(radius)), liquid)['past_eutectic'])
+
+
+def _crossing(budget):
+    """The CMB temperature [K] at which the outer core reaches the eutectic, found from the
+    eutectic status at the boundary."""
+    t = budget.t_onset - np.geomspace(0.01, budget.t_onset - budget.t_freeze, 60)
+    past = [_past_eutectic(budget, x) for x in t]
+    k = past.index(True)
+    assert not any(past[:k]) and all(past[k:])
+    return brentq(
+        lambda x: _past_eutectic(budget, x) - 0.5,
+        t[k],
+        t[k - 1],
+        xtol=1e-12,
+        rtol=4 * np.finfo(float).eps,
+    )
+
+
+@pytest.fixture(scope='module')
+def eutectic_crossing():
+    """An enriching S alloy and the CMB temperature [K] of its eutectic crossing."""
+    budget = _make(EUTECTIC_ALLOY)
+    return budget, _crossing(budget)
+
+
+def test_the_eutectic_crossing_of_an_enriching_core_is_a_kink(eutectic_crossing):
+    """The composition clamp of the liquidus starts where the outer core reaches the eutectic,
+    so the boundary capacity has a kink there, which ``_kinks`` holds."""
+    budget, crossing = eutectic_crossing
+    assert budget.t_freeze < crossing < budget.t_onset
+    assert np.min(np.abs(budget._kinks - crossing)) < 1e-9
+
+
+@pytest.mark.parametrize('span', [0.002, 0.2, 1.0])
+def test_a_heat_change_across_the_eutectic_crossing_is_split_there(eutectic_crossing, span):
+    """The heat change across the crossing equals the sum of its 2 parts at the crossing, to
+    1e-10 of it plus the heat of 4 float spacings of the temperature, by which the changes of
+    the parts round, and of the capacity step there over 3e-11 K, about 4 times the measured gap
+    between the crossing and the kink (7e-12 K)."""
+    budget, crossing = eutectic_crossing
+    a, b = crossing + 0.5 * span, crossing - 0.5 * span
+    whole = budget.heat_change(a, b - a)
+    split = budget.heat_change(a, crossing - a) + budget.heat_change(crossing, b - crossing)
+    capacity = [float(budget.effective_capacity(t)) for t in (a, b)]
+    rounding = 4.0 * float(np.spacing(crossing)) * max(capacity)
+    rounding += 3e-11 * abs(capacity[0] - capacity[1])
+    assert abs(whole - split) < 1e-10 * abs(split) + rounding, (whole, split, rounding)
+
+
+def test_the_state_before_an_eutectic_crossing_is_refused_as_snow():
+    """Before its outer core reaches the eutectic, an enriching S alloy is in the snow regime and
+    refused; past the crossing it grows from the centre."""
+    budget = _make({'melting_curve': 'alloy', 'w_S': 0.01, 'D_S': 0.3, 'beta_S': 0.5})
+    crossing = _crossing(budget)
+    assert int(crystallization_regime(budget, crossing + 0.5)) == REGIME_SNOW
+    with pytest.raises(ValueError, match='snow'):
+        refuse_unmodelled_regime(budget, [crossing + 0.5])
+    assert int(crystallization_regime(budget, crossing - 0.5)) == REGIME_BOTTOM_UP
+    refuse_unmodelled_regime(budget, [crossing - 0.5])
