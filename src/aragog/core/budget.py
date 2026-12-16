@@ -326,7 +326,7 @@ class CoreEnergyBudget:
     def t_freeze(self) -> float:
         """CMB temperature [K] for full core freeze-out at the CMB. With enrichment, the melting
         point at the CMB of the outer-core composition at the full core mass, capped (see
-        :meth:`composition`): a state the regime guard refuses before it is reached."""
+        :meth:`composition`); the regime guard refuses an enriched state at or below it."""
         if self.enriched:
             return float(self._enriched_liquidus(self.profiles.r_cmb))
         return float(self.melting_curve.t_melt(self.profiles.p_cmb))

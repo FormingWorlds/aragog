@@ -22,6 +22,7 @@ import numpy as np
 import pytest
 from scipy.optimize import brentq
 
+from aragog.core.regime import refuse_unmodelled_regime
 from tests.conftest import PALEOS_CUT as CUT
 from tests.conftest import entropy_eos_copy, needs_eos, write_core
 from tests.test_entropy_solver_core_module_smoke import (
@@ -215,3 +216,21 @@ def test_a_call_across_a_node_converges_at_tighter_tolerances(shared_eos, reques
     )
     assert all(t < t_node for t in ends), ends
     assert abs(loose) < 1e-5 and abs(loose) > 20.0 * abs(tightest), (loose, tightest)
+
+
+def test_an_enriched_core_at_its_freeze_out_with_liquid_left_is_refused(shared_eos):
+    """The enriched core of the solver tests reaches its freeze-out temperature with 0.079 of its
+    mass still liquid. At and below that temperature the budget books the solid capacity and no
+    latent heat for that liquid, so the guard refuses the state; 1e-3 K above it the inner core
+    grows from the centre and the state is accepted."""
+    probe = _build('core_module', shared_eos, {**UNENRICHED_PARAMS, **ENRICHED})
+    budget, p = probe._core_module_budget, probe._core_module_budget.profiles
+    t_freeze = budget.t_freeze
+    outer = 1.0 - float(p.enclosed_mass(budget.r_icb(t_freeze - 1e-3))) / float(
+        p.enclosed_mass(p.r_cmb)
+    )
+    assert outer > 5.0 * budget.outer_floor, outer
+    for t in (t_freeze, t_freeze - 1e-3):
+        with pytest.raises(ValueError, match='freeze-out'):
+            refuse_unmodelled_regime(budget, [t])
+    refuse_unmodelled_regime(budget, [t_freeze + 1e-3])

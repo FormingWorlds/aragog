@@ -111,7 +111,9 @@ def refuse_unmodelled_regime(budget: CoreEnergyBudget, t_cmb) -> None:
     (:meth:`CoreEnergyBudget.composition`) and has no mass bound; its coldest state is refused
     when the outer-core light elements sum to ``OUTER_SUM_MAX`` or more, or when the density
     factor ``1 - sum_i beta_i c_i`` falls below ``LIN_FACTOR_MIN``, or when its gravitational
-    capacity there is negative or NaN. A legacy-mode budget books no inner core, so it refuses no state.
+    capacity there is negative or NaN. An enriched core at or below ``t_freeze`` is refused:
+    its outer core can still hold liquid there, whose latent heat the budget does not book. A
+    legacy-mode budget books no inner core, so it refuses no state.
 
     Parameters
     ----------
@@ -128,8 +130,9 @@ def refuse_unmodelled_regime(budget: CoreEnergyBudget, t_cmb) -> None:
         when the coldest state of the call leaves an outer-core mass fraction below the
         bound, naming that fraction and temperature, or an alloy outer core past its sum or
         density bound, naming the enriched elements, or one with a negative gravitational
-        capacity, for a tabulated profile at a temperature outside its tabulated
-        isentropes, or for a melting curve of a class it does not know.
+        capacity, or an enriched core at or below its freeze-out temperature, for a
+        tabulated profile at a temperature outside its tabulated isentropes, or for a melting
+        curve of a class it does not know.
     """
     if budget.capacity_mode == 'legacy':  # no inner core, latent or gravitational heat
         return
@@ -170,6 +173,13 @@ def refuse_unmodelled_regime(budget: CoreEnergyBudget, t_cmb) -> None:
         radii = np.asarray(budget.r_icb_batch(np.resize(t_cmb, size)))[: t_cmb.size]
         i = int(np.argmax(radii))
         _refuse_outer_core_composition(budget, float(t_cmb[i]), float(radii[i]))
+        coldest = float(np.min(t_cmb))
+        if budget.enriched and coldest <= budget.t_freeze:  # liquid left above the floor
+            raise ValueError(
+                f'core_module: the enriched core reaches its freeze-out temperature '
+                f'{budget.t_freeze:.1f} K at T_core = {coldest:.1f} K with liquid left; the '
+                'budget books no latent heat for that liquid'
+            )
 
 
 def _refuse_outer_core_composition(budget: CoreEnergyBudget, t_cmb: float, radius: float):
