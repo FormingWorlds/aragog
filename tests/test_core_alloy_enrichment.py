@@ -675,8 +675,8 @@ def _capacity_figure(budget, elements, rows):
     return fig
 
 
-VC5_ALLOY = {'melting_curve': 'alloy', 'w_O': 0.01, 'w_C': 0.005, 'w_Si': 0.04, 'w_H': 0.002}
-VC5_PARTITION = {'D_O': 0.0, 'D_C': 0.33, 'D_H': 0.7}
+VC5_ALLOY = {'melting_curve': 'alloy', 'w_O': 0.01, 'w_Si': 0.04, 'w_H': 0.002}
+VC5_PARTITION = {'D_O': 0.0, 'D_H': 0.7}
 NODE_STEP = 5e9  # [Pa] node spacing of the Fe-O tables
 
 
@@ -700,9 +700,9 @@ NODE_ALLOYS = {'enriched': VC5_PARTITION, 'all D = 1': {}}
 @pytest.mark.reference_pinned
 def test_the_heat_change_across_a_table_node_equals_the_sum_of_its_two_sides(validation_plot):
     """The linear Fe-O tables step the liquidus slope at each node, and with it the boundary
-    capacity (measured 0.39 % lower on the cold side at 275 GPa enriched, 1.30 % at 210 GPa with all D = 1); a span
-    across the node gives the sum of its 2 sides, cut at the node by an independent root
-    search, to 1e-12."""
+    capacity (measured 0.345 % lower on the cold side at 295 GPa enriched, 0.393 % at 285 GPa
+    with all D = 1); a span across the node gives the sum of its 2 sides, cut at the node by an
+    independent root search, to 1e-12."""
     cases = {}
     for name, partition in NODE_ALLOYS.items():
         budget = _make({**VC5_ALLOY, **partition})
@@ -742,7 +742,7 @@ def _node_step_figure(cases):
             label=name,
         )
     top.set(xlabel='CMB minus node temperature [K]', ylabel='Capacity change [%]')
-    top.legend(loc='lower right')
+    top.legend(loc='center left')
     bottom.axhline(1e-12, color=plt.rcParams['text.color'], ls=':', label='tolerance 1e-12')
     bottom.set(xlabel='Span width [K]', ylabel='Whole vs split', xticks=[0.2, 1.0])
     bottom.set_xlim(0.0, 1.2)
