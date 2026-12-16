@@ -108,7 +108,8 @@ def refuse_unmodelled_regime(budget: CoreEnergyBudget, t_cmb) -> None:
     curve is fixed, not enriched as the inner core grows, so with a gravitational term or a
     light-element depression an inner core holding more than ``1 - M_OC_FRACTION_MIN`` of the
     core mass is refused too. An alloy's outer core follows the enrichment law
-    (:meth:`CoreEnergyBudget.composition`) and has no mass bound; its coldest state is refused
+    (:meth:`CoreEnergyBudget.composition`) and has no mass bound; the state of a call with the
+    largest inner core is refused
     when the outer-core light elements sum to ``OUTER_SUM_MAX`` or more, or when the density
     factor ``1 - sum_i beta_i c_i`` falls below ``LIN_FACTOR_MIN``, or when its gravitational
     capacity there is negative or NaN. An enriched core at or below ``t_freeze`` is refused:
@@ -128,8 +129,9 @@ def refuse_unmodelled_regime(budget: CoreEnergyBudget, t_cmb) -> None:
     ValueError
         At the first state in a refused regime, naming the regime and its temperature, or
         when the coldest state of the call leaves an outer-core mass fraction below the
-        bound, naming that fraction and temperature, or an alloy outer core past its sum or
-        density bound, naming the enriched elements, or one with a negative gravitational
+        bound, naming that fraction and temperature, or an alloy outer core past its sum bound,
+        naming the enriched elements, or past its density bound, naming each beta_i c_i, or
+        one with a negative gravitational
         capacity, or an enriched core at or below its freeze-out temperature, for a
         tabulated profile at a temperature outside its tabulated isentropes, or for a melting
         curve of a class it does not know.
@@ -185,16 +187,11 @@ def refuse_unmodelled_regime(budget: CoreEnergyBudget, t_cmb) -> None:
 def _refuse_outer_core_composition(budget: CoreEnergyBudget, t_cmb: float, radius: float):
     """Refuse the alloy outer core at ``t_cmb`` (boundary ``radius``) past its sum or density
     bound, or with a negative gravitational capacity (see :func:`refuse_unmodelled_regime`)."""
-    p, bulk = budget.profiles, budget.melting_curve.composition
-    d, beta = budget.partition, budget.expansivity
-    m_c = float(p.enclosed_mass(p.r_cmb))
-    inner = float(p.enclosed_mass(radius))
-    outer = 1.0 - inner / m_c
-    exact = {
-        el: bulk[el] * outer ** (d[el] - 1.0) if outer > 0.0 else np.inf
-        for el in budget.enriched
-    }
-    c = {el: exact.get(el, bulk[el]) for el in bulk}
+    p, beta = budget.profiles, budget.expansivity
+    outer = 1.0 - float(p.enclosed_mass(radius)) / float(p.enclosed_mass(p.r_cmb))
+    bulk = budget.melting_curve.composition
+    law = budget.outer_composition(outer) if outer > 0.0 else dict.fromkeys(bulk, np.inf)
+    c = {el: float(law[el]) if el in budget.enriched else bulk[el] for el in bulk}
     total = sum(c.values())
     if budget.enriched and (outer < budget.outer_floor or total >= OUTER_SUM_MAX):
         raise ValueError(
@@ -202,14 +199,16 @@ def _refuse_outer_core_composition(budget: CoreEnergyBudget, t_cmb: float, radiu
             f'T_core = {t_cmb:.1f} K (outer core {outer:.3f} of the core mass), at or above '
             f'{OUTER_SUM_MAX}; enriched elements: {list(budget.enriched)}'
         )
+    terms = {el: round(beta[el] * c[el], 4) for el in c if beta[el] * c[el] > 0.0}
     lin = 1.0 - sum(beta[el] * c[el] for el in c)
     if lin < LIN_FACTOR_MIN:
         raise ValueError(
             f'core_module: the outer-core density factor 1 - sum beta_i c_i is {lin:.3f} at '
             f'T_core = {t_cmb:.1f} K, below {LIN_FACTOR_MIN}, the bound of the core alloy '
-            f'density law; enriched elements: {list(budget.enriched)}'
+            f'density law; beta_i c_i: {terms}'
         )
-    if not float(budget.gravitational_capacity(t_cmb)) >= 0.0:  # also refuses a NaN
+    capacity = float(np.asarray(budget.gravitational_batch(np.full(8, t_cmb)))[0])
+    if not capacity >= 0.0:  # also refuses a NaN
         raise ValueError(
             f'core_module: negative gravitational capacity at T_core = {t_cmb:.1f} K'
         )

@@ -125,8 +125,10 @@ CORE_MODULE_KEYS = (
 def _check_budget_params(params: dict) -> str:
     """Refuse an unrecognised key, an unknown melting-curve selector, a quadratic curve without
     its three coefficients, a mass fraction, partition or expansivity key off its default with
-    another curve and a ``fit_profile`` that is not a boolean; return the selector. The budget
-    refuses an alloy curve with a nonzero ``alpha_c`` or ``c_light``."""
+    another curve, a depression key of the iron curve off 0 with an alloy curve and a
+    ``fit_profile`` that is not a boolean; return the selector. The quadratic coefficients,
+    which a config surface always carries, are accepted and not used with an alloy curve. The
+    budget refuses an alloy curve with a nonzero ``alpha_c`` or ``c_light``."""
     unknown = set(params) - CORE_MODULE_KEYS
     if unknown:
         raise ValueError(f'unrecognised core_module_params keys: {sorted(unknown)}')
@@ -148,6 +150,14 @@ def _check_budget_params(params: dict) -> str:
         )
         if off:
             raise ValueError(f"{off} act only with melting_curve = 'alloy'")
+    else:
+        off = sorted(
+            k
+            for k in _CURVE_KEYS['iron']
+            if params.get(k) is not None and not _equals(params[k], 0.0)
+        )
+        if off:
+            raise ValueError(f"{off} act only with melting_curve = 'iron'")
     if params.get('fit_profile') not in (None, True, False):
         raise ValueError(f'fit_profile must be true or false, got {params["fit_profile"]!r}')
     _check_tabulated_params(params)
@@ -488,7 +498,8 @@ class CoreModule:
         ``core_eos_outside_calibration``, the mass fraction outside the calibration window of
         the Luo et al. (2024) liquid. An alloy core adds ``core_w_<el>_oc``, the outer-core mass
         fraction of each light element, and ``core_past_eutectic``, whether that composition is
-        past the eutectic at the boundary pressure (the centre before onset). With an entropy budget
+        past the eutectic at any pressure of the liquid, from the boundary (the centre before
+        onset) to the CMB (:meth:`CoreEnergyBudget.liquid_eutectic_excess`). With an entropy budget
         attached and ``q_cmb`` given, adds ``entropy_margin``,
         ``dynamo_active``, and ``b_rms_core``.
         """
@@ -513,8 +524,7 @@ class CoreModule:
                 for el, v in b.composition(b.profiles.enclosed_mass(radius)).items()
             }
             out.update({f'core_w_{el}_oc': c[el] for el in ELEMENTS})
-            status = b.melting_curve.status(float(b.profiles.pressure(radius)), c)
-            out['core_past_eutectic'] = bool(status['past_eutectic'])
+            out['core_past_eutectic'] = bool(float(b.liquid_eutectic_excess(t)) > 0.0)
         if self.entropy is not None and q_cmb is not None:
             margin = float(self.entropy.entropy_margin(t, q_cmb, self.q_radio))
             out['entropy_margin'] = margin

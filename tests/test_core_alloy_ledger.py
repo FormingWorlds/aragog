@@ -5,8 +5,8 @@ A call that crosses no table node follows the rule of the core ledger closure
 least 20 times at 1000 times tighter tolerances or to below the round-off floor. The Fe-O tables
 are linear between nodes, so the boundary capacity steps where the boundary pressure crosses a
 node, and CVODE integrates across the step without a stop there: such a call stays below 1e-5 and
-falls at least 2 times on the solver core (at least 20 times at 1e4 times tighter tolerances, a
-slow test) and 5 times on the tabulated core. A call across the onset stays below 1e-5 and falls at
+falls at least 2 times on the solver core (at least 20 times at 1e4 times tighter tolerances,
+tests/test_core_alloy_ledger_slow.py) and 5 times on the tabulated core. A call across the onset stays below 1e-5 and falls at
 least 5 times on the solver core; on the tabulated core it stays below 1e-6 at both tolerances.
 The alloy (O 0.01, Si 0.04, H 0.002) nucleates its inner core at 4671.9 K on the solver core,
 above the solidus temperature of the test mantle at the CMB (4571.4 K); the mantle base starts
@@ -16,8 +16,6 @@ PALEOS ledger tests (onset 4197.9 K).
 
 from __future__ import annotations
 
-import math
-
 import numpy as np
 import pytest
 from scipy.optimize import brentq
@@ -25,6 +23,7 @@ from scipy.optimize import brentq
 from aragog.core.regime import refuse_unmodelled_regime
 from tests.conftest import PALEOS_CUT as CUT
 from tests.conftest import entropy_eos_copy, needs_eos, write_core
+from tests.test_core_alloy_enrichment import _node_crossing
 from tests.test_entropy_solver_core_module_smoke import (
     UNENRICHED_PARAMS,
     _build,
@@ -43,7 +42,6 @@ ENRICHED = ALLOY | {
     'beta_H': 7.0 / 0.975,
 }
 CALL_YR = 1.0e5  # cools the core by 4e-4 to 8e-3 K
-NODE_STEP = 5e9  # [Pa] node spacing of the Fe-O tables
 
 
 @pytest.fixture(scope='module')
@@ -128,15 +126,6 @@ def test_an_enriched_call_across_the_onset_converges_with_the_tolerance(
     assert abs(loose) < 1e-5 and abs(loose) > fall * abs(tight), (loose, tight)
 
 
-def _node_temperature(budget, node, below_onset):
-    def pressure(t):
-        return float(budget.profiles.pressure(budget.r_icb(t)))
-
-    return brentq(
-        lambda t: pressure(t) - node, budget.t_freeze, budget.t_onset - below_onset, xtol=1e-13
-    )
-
-
 def _closes(loose, tight, bound, fall, floor=0.0):
     """True when the residual is below ``bound`` at the default tolerances and falls ``fall``
     times at the tight ones, or the tight residual is below the round-off ``floor``."""
@@ -156,10 +145,8 @@ def _node_call(eos, request, path, alloy, below_onset):
     that the boundary pressure reaches about ``below_onset`` K below the onset."""
     params = _params(request, path, alloy)
     probe = _build('core_module', eos, {**UNENRICHED_PARAMS, **params})
-    budget = probe._core_module_budget
-    t0 = budget.t_onset - below_onset
-    node = NODE_STEP * math.floor(float(budget.profiles.pressure(budget.r_icb(t0))) / NODE_STEP)
-    return params, _mantle_entropy(eos, probe), _node_temperature(budget, node, below_onset)
+    _, t_node = _node_crossing(probe._core_module_budget, below_onset)
+    return params, _mantle_entropy(eos, probe), t_node
 
 
 @pytest.mark.physics_invariant
@@ -199,23 +186,6 @@ def test_a_call_near_a_liquidus_table_node_closes_its_ledger(
     assert all((t < t_node) == (offset < 2e-3) for t in ends), ends
     floor = float(np.spacing(t_start)) / abs(ends[1] - t_start)
     assert _closes(loose, tight, bound, fall, floor if offset > 2e-3 else 0.0), (loose, tight)
-
-
-@pytest.mark.slow
-@pytest.mark.timeout(2400)
-@pytest.mark.physics_invariant
-@pytest.mark.parametrize('alloy', [ENRICHED, ALLOY], ids=['enriched', 'fixed'])
-def test_a_call_across_a_node_converges_at_tighter_tolerances(shared_eos, request, alloy):
-    """The node calls of the solver core at the default and at 1e4 times tighter tolerances: the
-    residual falls at least 20 times (over 5 starts 0 to 4 float spacings apart: 91 to 156 times
-    enriched, 48 to 1150 times fixed), so the small fall at 1e3 times tighter tolerances does not
-    stop the convergence."""
-    params, s_mantle, t_node = _node_call(shared_eos, request, 'gaussian', alloy, 55.0)
-    (loose, tightest), ends = _residuals(
-        shared_eos, params, t_node + 1e-3, s_mantle, (1.0, 1e-4)
-    )
-    assert all(t < t_node for t in ends), ends
-    assert abs(loose) < 1e-5 and abs(loose) > 20.0 * abs(tightest), (loose, tightest)
 
 
 def test_an_enriched_core_at_its_freeze_out_with_liquid_left_is_refused(shared_eos):

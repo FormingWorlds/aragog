@@ -43,6 +43,7 @@ from typing import Any, Callable
 import numpy as np
 
 from aragog.config.boundary import CORE_BC_MODES
+from aragog.core.alloy import ELEMENTS
 
 logger = logging.getLogger('fwl.' + __name__)
 
@@ -127,8 +128,7 @@ _BUDGET_CONSTANTS = frozenset(
         ('profiles', 'alpha'),
         ('profiles', 'c_p'),
         ('outer_floor',),
-        # the per-element alloy coefficients (aragog.core.alloy.ELEMENTS)
-        *((f'{k}_{el}',) for k in ('D', 'beta') for el in ('S', 'C', 'O', 'Si', 'H', 'N')),
+        *((f'{k}_{el}',) for k in ('D', 'beta') for el in ELEMENTS),
     }
 )
 

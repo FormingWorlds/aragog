@@ -136,6 +136,8 @@ def test_the_alloy_curve_refuses_a_second_gravitational_model(extra):
     assert budget is None
     assert err is not None and 'one gravitational model' in err, err
     budget = _make({'melting_curve': 'alloy', 'w_S': 0.02, 'alpha_c': 0.0, 'c_light': 0.0})
+    assert budget.alpha_c == 0.0 and budget.c_light == 0.0
+    assert budget.melting_curve.composition['S'] == 0.02
 
 
 def test_unset_alloy_keys_leave_the_iron_curve_unchanged():

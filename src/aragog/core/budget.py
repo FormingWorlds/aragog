@@ -48,6 +48,7 @@ _GL_W = jnp.asarray(_GL_W)
 
 _BISECT_ITERS = 80  # steps of the kink bisection
 _N_EUTECTIC_SCAN = 512  # radii scanned for an eutectic crossing of the outer core
+_N_EUTECTIC_LIQUID = 65  # radii of the eutectic scan of the outer-core liquid
 # Largest light-element sum of an outer core: trial compositions are capped at it, and the
 # regime guard refuses an accepted state that reaches it.
 OUTER_SUM_MAX = 1.0 - 1e-6
@@ -64,8 +65,8 @@ class CoreEnergyBudget:
     ----------
     profiles : GaussianCoreProfiles
         Radial structure the budget integrates over.
-    melting_curve : IronMeltingCurve or QuadraticMeltingCurve
-        Alloy melting curve; sets the freezing point profile T_m(P).
+    melting_curve : IronMeltingCurve, QuadraticMeltingCurve or AlloyLiquidus
+        Melting curve of the core; sets the freezing point profile T_m(P).
     ds_fusion : float
         Entropy of fusion at the inner-core boundary [J kg-1 K-1]; sets the
         latent heat per unit mass as ``T_icb * ds_fusion``.
@@ -205,9 +206,7 @@ class CoreEnergyBudget:
             setattr(self, f'D_{el}', part[el])
             setattr(self, f'beta_{el}', expn[el])
         # The enriched elements as a string: static and compared by value in a program key.
-        self._enriched = ' '.join(
-            el for el in ELEMENTS if bulk is not None and part[el] < 1.0 and bulk[el] > 0
-        )
+        self._enriched = ' '.join(el for el in ELEMENTS if part[el] < 1.0 and bulk[el] > 0)
         if self.enriched and stratification:
             raise ValueError(
                 f'partition coefficients below 1 ({[f"D_{el}" for el in self.enriched]}) need a '
@@ -295,7 +294,7 @@ class CoreEnergyBudget:
 
     # -- inner core ----------------------------------------------------------
 
-    @property
+    @functools.cached_property
     def t_onset(self) -> float:
         """CMB temperature [K] for inner-core nucleation onset at the centre; for a tabulated
         profile whose isentropes never meet the melting curve at the centre, the end of its
@@ -322,7 +321,7 @@ class CoreEnergyBudget:
             return hi
         return p.t_cmb_at_centre(t_m)
 
-    @property
+    @functools.cached_property
     def t_freeze(self) -> float:
         """CMB temperature [K] for full core freeze-out at the CMB. With enrichment, the melting
         point at the CMB of the outer-core composition at the full core mass, capped (see
@@ -350,7 +349,14 @@ class CoreEnergyBudget:
         if not self.enriched:
             return dict(bulk)
         p = self.profiles
-        outer = jnp.maximum(1.0 - inner_mass / p.enclosed_mass(p.r_cmb), self.outer_floor)
+        return self.outer_composition(
+            jnp.maximum(1.0 - inner_mass / p.enclosed_mass(p.r_cmb), self.outer_floor)
+        )
+
+    def outer_composition(self, outer):
+        """Light-element mass fractions of the outer core when it holds ``outer`` of the core
+        mass: the law of :meth:`composition` without its floor (an alloy curve only)."""
+        bulk = self.melting_curve.composition
         return {el: bulk[el] * outer ** (self.partition[el] - 1.0) for el in ELEMENTS}
 
     def _enriched_liquidus(self, r):
@@ -492,6 +498,11 @@ class CoreEnergyBudget:
         return functools.partial(_capacity_batch, self)
 
     @functools.cached_property
+    def gravitational_batch(self):
+        """``gravitational_capacity`` vectorised, compiled once per budget form."""
+        return functools.partial(_gravitational_batch, self)
+
+    @functools.cached_property
     def capacity_upper_batch(self):
         """``effective_capacity`` vectorised over CMB temperatures and light-element mixing
         tops ``gravitational_upper``, compiled once per budget form."""
@@ -604,23 +615,18 @@ class CoreEnergyBudget:
         potential_moment = rho_psi - mass_oc * p.potential(radius)
 
         safe_mass = jnp.where(mass_oc > 0.0, mass_oc, 1.0)
+        area_mass = 4.0 * jnp.pi * radius**2 * p.density(radius)
+        weight, enrichment = self.alpha_c, area_mass * self.c_light
         if self.enriched:
             c = self.composition(p.enclosed_mass(radius))
-            rejected = sum(
+            weight = sum(
                 self.expansivity[el] * (1.0 - self.partition[el]) * c[el]
                 for el in self.enriched
             )
-            area_mass = 4.0 * jnp.pi * radius**2 * p.density(radius)
-            return (
-                potential_moment
-                * rejected
-                * (area_mass / safe_mass)
-                * self._boundary_sensitivity(t_cmb)
-            )
-        enrichment = 4.0 * jnp.pi * radius**2 * p.density(radius) * self.c_light
+            enrichment = area_mass
         return (
             potential_moment
-            * self.alpha_c
+            * weight
             * (enrichment / safe_mass)
             * self._boundary_sensitivity(t_cmb)
         )
@@ -784,6 +790,19 @@ class CoreEnergyBudget:
         pressure = p.pressure(r)
         return sum(liquid[el] / eutectic(el, pressure)[1] for el in DEPRESSING) - 1.0
 
+    def liquid_eutectic_excess(self, t_cmb):
+        """Largest ``sum w_i / w_e,i - 1`` of the outer-core liquid at ``t_cmb`` over
+        ``_N_EUTECTIC_LIQUID`` radii from the inner-core boundary (the centre before onset) to
+        the CMB, H and N removed as in the liquidus: positive where the liquid is past its
+        eutectic anywhere. For S the excess is largest at the boundary, for O at the CMB."""
+        p = self.profiles
+        r_icb = self.r_icb(t_cmb)
+        liquid = _without_h_n(self.composition(p.enclosed_mass(r_icb)))
+        pressure = p.pressure(
+            r_icb + (p.r_cmb - r_icb) * jnp.linspace(0.0, 1.0, _N_EUTECTIC_LIQUID)
+        )
+        return jnp.max(sum(liquid[el] / eutectic(el, pressure)[1] for el in DEPRESSING) - 1.0)
+
     def _eutectic_radii(self):
         """Radii [m] at which the outer core of an enriching alloy reaches the eutectic: sign
         changes of :meth:`_eutectic_excess` on a grid of ``_N_EUTECTIC_SCAN`` radii, each
@@ -920,6 +939,11 @@ def _eutectic_excess_batch(budget, r):
 @jax.jit
 def _capacity_batch(budget, t_cmb):
     return jax.vmap(budget.effective_capacity)(t_cmb)
+
+
+@jax.jit
+def _gravitational_batch(budget, t_cmb):
+    return jax.vmap(budget.gravitational_capacity)(t_cmb)
 
 
 @jax.jit
