@@ -31,6 +31,7 @@ from aragog.core.alloy import (
     node_pressures,
 )
 from aragog.core.budget import OUTER_SUM_MAX
+from aragog.core.melting import IronMeltingCurve
 from aragog.core.regime import (
     REGIME_BOTTOM_UP,
     REGIME_SNOW,
@@ -453,7 +454,8 @@ def test_the_iron_depression_keys_are_refused_with_an_alloy(key):
 @pytest.mark.parametrize('key', D_KEYS + BETA_KEYS + W_KEYS)
 def test_alloy_keys_need_the_alloy_curve(key):
     """The mass fractions, D and beta act through the alloy; a value other than the default with
-    another curve is refused, and None (an unset field of a config surface) passes."""
+    another curve is refused, a boolean equal to the default too, and None (an unset field of a
+    config surface) passes."""
     default = 1.0 if key.startswith('D_') else 0.0
     other = 0.5
     budget, err = _build({'melting_curve': 'iron', key: other})
@@ -462,6 +464,8 @@ def test_alloy_keys_need_the_alloy_curve(key):
     for value in (None, default):
         budget = _make({'melting_curve': 'iron', key: value})
         assert not budget.enriched and budget.t_onset == plain.t_onset
+    budget, err = _build({'melting_curve': 'iron', key: default == 1.0})
+    assert budget is None and err is not None and key in err, err
 
 
 def _uniform_budget(**kwargs):
@@ -480,6 +484,30 @@ def test_the_budget_refuses_the_fixed_light_element_term_with_an_alloy():
     for extra in ({'alpha_c': 0.8}, {'c_light': 0.05}, {'alpha_c': 0.8, 'c_light': 0.05}):
         err = _raised(lambda e=extra: _uniform_budget(partition={'S': 0.8}, **e))
         assert err is not None and 'one gravitational model' in err, (extra, err)
+
+
+def test_the_budget_refuses_partition_and_expansivity_without_an_alloy():
+    """The budget itself, not only the builder, refuses a D below 1 or a beta above 0 with a
+    curve that has no composition, by name and as a ValueError; the defaults pass."""
+
+    def iron(**kwargs):
+        return CoreEnergyBudget(
+            _UniformCore(alpha=5e-6),
+            IronMeltingCurve(),
+            ds_fusion=170.0,
+            icn_width=10.0,
+            **kwargs,
+        )
+
+    for kwargs in ({'partition': {'S': 0.5}}, {'expansivity': {'S': 0.5}}):
+        try:
+            iron(**kwargs)
+            err = None
+        except Exception as exc:  # a crash of another type is a failure, not a refusal
+            err = exc
+        assert isinstance(err, ValueError), (kwargs, err)
+        assert 'only with an AlloyLiquidus' in str(err), (kwargs, err)
+    assert not iron(partition={'S': 1.0}, expansivity={'S': 0.0}).enriched
 
 
 def test_a_coefficient_for_an_unknown_element_is_refused():
@@ -962,6 +990,19 @@ def test_an_enriched_core_at_its_freeze_out_is_refused_with_liquid_left():
     fixed = _make(VC5_ALLOY)
     assert not fixed.enriched
     refuse_unmodelled_regime(fixed, [fixed.t_freeze])
+
+
+def test_the_freeze_out_of_an_enriched_core_reads_the_floor_composition():
+    """The freeze-out temperature of an enriched core is the liquidus at the CMB of the outer
+    core at its floor, where the light elements sum to 1 - 1e-6; for the V-C5 alloy it is
+    3232.87 K, 894 K below the liquidus of the bulk composition there."""
+    budget = _make({**VC5_ALLOY, **VC5_PARTITION})
+    floor = budget.outer_composition(budget.outer_floor)
+    assert sum(float(v) for v in floor.values()) == pytest.approx(1.0 - 1e-6, rel=1e-12)
+    curve, p_cmb = budget.melting_curve, budget.profiles.p_cmb
+    assert budget.t_freeze == pytest.approx(float(curve.t_melt(p_cmb, floor)), rel=1e-12)
+    assert budget.t_freeze == pytest.approx(3232.87, abs=0.01)
+    assert float(curve.t_melt(p_cmb)) - budget.t_freeze > 890.0
 
 
 O_ALLOY = {'melting_curve': 'alloy', 'w_O': 0.05, 'D_O': 0.0}
