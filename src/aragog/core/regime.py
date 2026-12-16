@@ -84,7 +84,7 @@ def crystallization_regime(budget: CoreEnergyBudget, t_cmb):
         frozen_liquid = (radius > 0.0) & jnp.any(~below & (superheat < 0.0))
     else:
         solid = budget.superheat(r, t_cmb) < 0.0
-        frozen_liquid = False
+        frozen_liquid = jnp.asarray(False)
     changes = jnp.sum(jnp.abs(jnp.diff(solid.astype(jnp.int32))))
     # jnp.select takes the first true condition, the order of the nested checks.
     return jnp.select(
