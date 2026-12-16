@@ -27,16 +27,16 @@ EARTH_ALLOY = {'w_S': 0.02, 'w_Si': 0.04, 'w_O': 0.01, 'w_C': 0.005, 'w_H': 0.00
 W_KEYS = tuple(f'w_{el}' for el in ELEMENTS)
 
 
+def _make(params):
+    return build_core_module_budget({**PROFILE, **params}, r_cmb=R_CMB, p_cmb_fallback=P_CMB)
+
+
 def _build(params):
-    """The budget and no error, or no budget and the error text, so that a refusal on a code
-    without the selector fails an assertion."""
+    """The budget and no error, or no budget and the error text."""
     try:
-        budget = build_core_module_budget(
-            {**PROFILE, **params}, r_cmb=R_CMB, p_cmb_fallback=P_CMB
-        )
+        return _make(params), None
     except ValueError as err:
         return None, str(err)
-    return budget, None
 
 
 def _raised(call):
@@ -58,8 +58,7 @@ def test_the_alloy_budget_reads_the_liquidus_of_the_bulk_composition(validation_
     """Onset, freeze-out and superheat equal those of AlloyLiquidus at the bulk
     composition, to 1e-12 relative (1e-8 K on the superheat, a difference of two values near
     4000 K)."""
-    budget, err = _build({'melting_curve': 'alloy', **EARTH_ALLOY})
-    assert err is None, err
+    budget = _make({'melting_curve': 'alloy', **EARTH_ALLOY})
     assert isinstance(budget.melting_curve, AlloyLiquidus)
     assert budget.melting_curve.composition == _expected(EARTH_ALLOY)
     ref = AlloyLiquidus({el: EARTH_ALLOY[f'w_{el}'] for el in ELEMENTS})
@@ -113,8 +112,7 @@ def _growth_figure():
     below = np.geomspace(1e-2, 300.0, 40)
     fig, ax = plt.subplots(figsize=(6.4, 4.2))
     for w_s in (0.01, 0.02):
-        b, err = _build({'melting_curve': 'alloy', 'w_S': w_s})
-        assert err is None, err
+        b = _make({'melting_curve': 'alloy', 'w_S': w_s})
         t = b.t_onset - below
         keep = t > b.t_freeze
         x, outer = below[keep], np.array([_outer_fraction(b, v) for v in t[keep]])
@@ -137,19 +135,14 @@ def test_the_alloy_curve_refuses_a_second_gravitational_model(extra):
     budget, err = _build({'melting_curve': 'alloy', 'w_S': 0.02, **extra})
     assert budget is None
     assert err is not None and 'one gravitational model' in err, err
-    budget, err = _build(
-        {'melting_curve': 'alloy', 'w_S': 0.02, 'alpha_c': 0.0, 'c_light': 0.0}
-    )
-    assert err is None, err
+    budget = _make({'melting_curve': 'alloy', 'w_S': 0.02, 'alpha_c': 0.0, 'c_light': 0.0})
 
 
 def test_unset_alloy_keys_leave_the_iron_curve_unchanged():
     """A config surface passes every key; alloy keys set to None change no iron budget."""
     iron = {'melting_curve': 'iron', 'light_element_fraction': 0.1, 'depression': 1.2}
-    base, err = _build(iron)
-    assert err is None, err
-    with_keys, err = _build({**iron, **dict.fromkeys(W_KEYS)})
-    assert err is None, err
+    base = _make(iron)
+    with_keys = _make({**iron, **dict.fromkeys(W_KEYS)})
     assert type(with_keys.melting_curve) is type(base.melting_curve)
     assert (with_keys.t_onset, with_keys.t_freeze) == (base.t_onset, base.t_freeze)
 
@@ -161,8 +154,7 @@ _FRACTION = st.one_of(st.none(), st.floats(min_value=0.0, max_value=0.15, allow_
 @given(st.fixed_dictionaries({}, optional={k: _FRACTION for k in W_KEYS}))
 def test_a_valid_composition_is_kept(w):
     """Each valid set of mass fractions reaches the liquidus as given; an unset key is 0."""
-    budget, err = _build({'melting_curve': 'alloy', **w})
-    assert err is None, err
+    budget = _make({'melting_curve': 'alloy', **w})
     assert budget.melting_curve.composition == _expected(w)
 
 
@@ -215,14 +207,12 @@ def test_an_alloy_core_keeps_no_outer_core_bound(validation_plot):
     """The outer-core composition of an alloy follows the enrichment law (with no partition keys
     it stays at the bulk value by D = 1), so no outer-core mass bound applies: half the core
     frozen passes with S, as with an alloy of Si, H and N that depresses no melting point."""
-    budget, err = _build({'melting_curve': 'alloy', 'w_S': 0.01})
-    assert err is None, err
+    budget = _make({'melting_curve': 'alloy', 'w_S': 0.01})
     t_half = brentq(lambda t: _outer_fraction(budget, t) - 0.5, budget.t_freeze, budget.t_onset)
     assert _raised(lambda: refuse_unmodelled_regime(budget, [budget.t_onset + 10.0])) is None
     assert _raised(lambda: refuse_unmodelled_regime(budget, [t_half])) is None
 
-    plain, err = _build({'melting_curve': 'alloy', 'w_Si': 0.05, 'w_H': 0.01, 'w_N': 0.01})
-    assert err is None, err
+    plain = _make({'melting_curve': 'alloy', 'w_Si': 0.05, 'w_H': 0.01, 'w_N': 0.01})
     t_half = brentq(lambda t: _outer_fraction(plain, t) - 0.5, plain.t_freeze, plain.t_onset)
     assert _raised(lambda: refuse_unmodelled_regime(plain, [t_half])) is None
     validation_plot(_growth_figure, 'core_alloy_selector_growth')
