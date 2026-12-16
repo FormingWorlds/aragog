@@ -88,7 +88,12 @@ def crystallization_regime(budget: CoreEnergyBudget, t_cmb):
     changes = jnp.sum(jnp.abs(jnp.diff(solid.astype(jnp.int32))))
     # jnp.select takes the first true condition, the order of the nested checks.
     return jnp.select(
-        [~jnp.any(solid), jnp.all(solid), (changes > 1) | frozen_liquid, solid[0]],
+        [
+            ~jnp.any(solid),
+            jnp.all(solid) & ~frozen_liquid,
+            (changes > 1) | frozen_liquid,
+            solid[0],
+        ],
         [REGIME_FULLY_LIQUID, REGIME_FULLY_FROZEN, REGIME_SNOW, REGIME_BOTTOM_UP],
         REGIME_TOP_DOWN,
     )

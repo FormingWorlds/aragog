@@ -294,6 +294,7 @@ def test_an_enriched_state_above_the_onset_has_the_regime_of_its_unenriched_twin
     ('alloy', 'd', 'below', 'refused'),
     [
         ({'w_S': 0.02}, {'D_S': 0.0}, 0.5, True),
+        ({'w_S': 0.02}, {'D_S': 0.0}, 100.0, True),
         (OXYGEN_CARBON_ALLOY, HIROSE_D, 0.5, True),
         (OXYGEN_CARBON_ALLOY, HIROSE_D, 50.0, False),
         ({'w_S': 0.01}, {'D_S': 0.8}, 50.0, False),
@@ -302,7 +303,8 @@ def test_an_enriched_state_above_the_onset_has_the_regime_of_its_unenriched_twin
 def test_the_guard_refuses_an_outer_core_below_its_own_liquidus(alloy, d, below, refused):
     """The liquid above the boundary holds the composition the inner core has left, not the
     richer one a larger inner core would leave: where that liquid sits below its liquidus
-    somewhere above the boundary the state is snow and refused, else bottom-up and accepted.
+    somewhere above the boundary the state is snow and refused, else bottom-up and accepted. The
+    second case is below its liquidus everywhere above the boundary, which is snow, not frozen.
     The superheat on the finer grid of the test sets which: below -1 K in a refused case, at
     least 0 in an accepted one (it is 0 at the boundary)."""
     budget, err = _build({'melting_curve': 'alloy', **alloy, **d})
