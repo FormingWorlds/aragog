@@ -84,6 +84,11 @@ def _probe_mode():
     return os.environ.get('ARAGOG_PROBE_LAW', '')
 
 
+def _probe_cmb_local():
+    """PROBE: ARAGOG_PROBE_CMB=local takes the CMB kappa_h from face 0 itself, not node 1."""
+    return os.environ.get('ARAGOG_PROBE_CMB', '') == 'local'
+
+
 def _probe_max(a, b, xp):
     """PROBE: p-norm smooth max (a^p + b^p)^(1/p), p = 8, for modes c2/c3; hard max otherwise."""
     if _probe_mode() in ('c2', 'c3'):
@@ -905,7 +910,7 @@ class EntropyState:
             else:
                 kappac = np.full_like(kh_raw, -self._eddy_diff_chem) * kc_weight
 
-            kh_mlt_1 = float(eddy[1]) if len(eddy) >= 2 else 0.0
+            kh_mlt_1 = float(eddy[0 if _probe_cmb_local() else 1]) if len(eddy) >= 2 else 0.0
             kh_floor_0 = 0.0
             # Melt-fraction-modulated kappa_h floor on cells with dS/dr < D only (see
             # apply_kappah_floor for why cells with dS/dr >= D keep their raw value).

@@ -37,11 +37,12 @@ def mlt_cb(dsdr, w):
         COUNT[CTX['kind']] += 1
         band = (row > -w) & (row < 0.0)
         near0 = abs(row[0]) < 10.0 * w
-        if (band.any() or near0) and len(REC) < REC_CAP:
+        keep = band.any() or near0 or os.environ.get('ARAGOG_PROBE_DIAG_ALL') == '1'
+        if keep and len(REC) < REC_CAP:
             idx = np.flatnonzero(band)
             REC.append(
                 (CTX['t'], CTX['kind'], int(band.sum()), row[0],
-                 idx[0] if idx.size else -1, idx[-1] if idx.size else -1)
+                 idx[0] if idx.size else -1, idx[-1] if idx.size else -1, row[1])
             )
 
 

@@ -19,7 +19,7 @@ import os
 
 import jax
 
-from aragog.solver.entropy_state import _probe_floor_weight, _probe_max, _probe_mode  # noqa: E402
+from aragog.solver.entropy_state import _probe_cmb_local, _probe_floor_weight, _probe_max, _probe_mode  # noqa: E402
 import jax.numpy as jnp
 import numpy as np
 from scipy.interpolate import PchipInterpolator
@@ -1048,7 +1048,7 @@ def compute_mlt(
 
     # CMB basic node: the mixing-length value of node 1 (SPIDER energy.c 220-223) or the
     # floor of node 0 under its own mask, whichever is larger; numpy twin: EntropyState.update.
-    kappa_h = kappa_h.at[0].set(_probe_max(kappa_h_mlt[1], kh_floor[0], jnp))
+    kappa_h = kappa_h.at[0].set(_probe_max(kappa_h_mlt[0 if _probe_cmb_local() else 1], kh_floor[0], jnp))
 
     if return_aux:
         if return_q_025:
