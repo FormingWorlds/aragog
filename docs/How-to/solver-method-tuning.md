@@ -9,11 +9,11 @@ Use this page to choose an integrator, set its tolerances, get a stalled run mov
 
 | `solver_method` | Solver | When to use |
 |-----------------|---------|-------------|
-| `"cvode"` | SUNDIALS CVODE via `scikits_odes` | The default for all normal runs. Modified Newton with a cached Jacobian, the solver class of SPIDER. Required for the JAX-traced analytic Jacobian path. |
-| `"radau"` | scipy `solve_ivp(method="Radau")` | Pure-Python fallback when `scikits_odes` is not installed. Fully implicit. Reliable on smooth profiles, but stalls at the rheological transition on long cooling runs. |
+| `"cvode"` | SUNDIALS CVODE via `scikits-odes-sundials` | The default for all normal runs. Modified Newton with a cached Jacobian, the solver class of SPIDER. Required for the JAX-traced analytic Jacobian path. |
+| `"radau"` | scipy `solve_ivp(method="Radau")` | Pure-Python fallback when `scikits-odes-sundials` is not installed. Fully implicit. Reliable on smooth profiles, but stalls at the rheological transition on long cooling runs. |
 | `"bdf"` | scipy `solve_ivp(method="BDF")` | Pure-Python fallback. Cheaper per step than Radau, weaker at sharp Jacobians. Use it only for quick smoke tests. |
 
-If you select `"cvode"` and `scikits_odes` is missing, the solver logs a warning and falls back to `Radau`. See [Installation: production solver path](installation.md#production-solver-path-sundials-cvode-jax-analytic-jacobian).
+If you select `"cvode"` and `scikits-odes-sundials` cannot be imported, the solver logs a warning and falls back to `Radau`. See [Installation: production solver path](installation.md#production-solver-path-sundials-cvode-jax-analytic-jacobian).
 
 ## Pick tolerances
 
@@ -49,7 +49,7 @@ The measured counts behind this advice are in [Lock measurements](#lock-measurem
 ## CVODE
 
 - CVODE is the default and the only path that supports the JAX-traced analytic Jacobian (`use_jax_jacobian = true`).
-- With no JAX CVODE factory registered, CVODE uses a finite-difference Jacobian. In a PROTEUS run that also happens when JAX is not importable. It is correct, but takes $O(N)$ RHS evaluations per Jacobian build and is noisier on stiff profiles. See the [CVODE and JAX explainer](../Explanations/cvode_jax.md).
+- With no JAX CVODE factory registered, CVODE uses a finite-difference Jacobian. It is correct, but takes $O(N)$ RHS evaluations per Jacobian build and is noisier on stiff profiles. See the [CVODE and JAX explainer](../Explanations/cvode_jax.md).
 - The tolerance warning also names a configured `atol` above `1e-8`, but only on the `energy_balance` core, the one setup whose lock data show a loose `atol` adding to the lock. No lock data exist for the other core boundary conditions, `core_module` included, so the warning makes no `atol` claim for them.
 - CVODE accepts a SUNDIALS root function for melt-fraction step capping; see the [`phi_step_cap` how-to](phi-step-cap.md).
 

@@ -28,7 +28,7 @@ For the full subcommand reference see ``docs/Reference/cli.md``.
 
 from __future__ import annotations
 
-import importlib
+import importlib.metadata
 import importlib.resources
 import importlib.util
 import logging
@@ -49,19 +49,21 @@ logger = logging.getLogger('fwl.' + __name__)
 def _version_message() -> str:
     """Return a multi-line version block: aragog + key dependencies.
 
-    Lists the installed versions of the libraries that materially
-    affect solver behaviour (numpy, scipy, JAX, scikits.odes,
-    netCDF4). Helps users (and bug reports) pin down a build before
-    debugging a numerical issue.
+    Versions come from the package metadata, so a package whose import fails still shows its
+    version; the last line says whether CVODE (scikits-odes-sundials) imports.
     """
     lines = [f'aragog {_ARAGOG_VERSION}']
-    for name in ('numpy', 'scipy', 'jax', 'scikits.odes', 'netCDF4'):
+    for name in ('numpy', 'scipy', 'jax', 'scikits-odes-sundials', 'netCDF4'):
         try:
-            mod = importlib.import_module(name)
-            ver = getattr(mod, '__version__', 'unknown')
-        except Exception:
+            ver = importlib.metadata.version(name)
+        except importlib.metadata.PackageNotFoundError:
             ver = 'not installed'
         lines.append(f'  {name}: {ver}')
+    from aragog.solver import entropy_solver as es
+
+    lines.append(
+        f'  CVODE usable: {"yes" if es._CVODE_AVAILABLE else f"no ({es._CVODE_IMPORT_ERROR})"}'
+    )
     return '\n'.join(lines)
 
 
@@ -81,7 +83,7 @@ def _version_message() -> str:
         click.echo(_version_message()) or ctx.exit(0) if value else None
     ),
     help=(
-        'Print aragog version + numpy/scipy/jax/scikits.odes/netCDF4 versions '
+        'Print aragog version + numpy/scipy/jax/scikits-odes-sundials/netCDF4 versions '
         'and exit (multi-line; recommended attachment for bug reports).'
     ),
 )

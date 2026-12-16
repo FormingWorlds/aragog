@@ -308,11 +308,8 @@ class _EnergyParameters:
     # Jgrav smoothing: 'tanh' (default), the SPIDER tanh of width matprop_smooth_width (0.01
     # unset); 'cubic_hermite', the 16 gphi^2 (1 - gphi)^2 weight that damps Jgrav in the mush.
     phase_smoothing: str = 'tanh'
-    # ODE solver method: 'cvode' (SUNDIALS CVODE via scikits.odes,
-    # default; same solver SPIDER uses, recommended for production
-    # stiff integration), 'radau' (scipy Radau), 'bdf' (scipy BDF).
-    # When scikits.odes is not installed the solver falls back to
-    # scipy Radau and emits a warning at solve time.
+    # 'cvode' (SUNDIALS CVODE via scikits-odes-sundials, default), 'radau' or 'bdf' (scipy);
+    # without scikits-odes-sundials, 'cvode' falls back to Radau with a warning.
     solver_method: str = 'cvode'
 
     # Option Z: when True and solver_method == 'cvode', the ODE integrator

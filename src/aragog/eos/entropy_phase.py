@@ -474,23 +474,7 @@ class EntropyPhaseEvaluator:
 
         # ── Step 6: viscosity (two-stage, reuses cached gphi/smth) ──
         if not self._rheology.enabled:
-            # Stage 1: tanh blend at phi_rheo (SPIDER lines 255-259)
-            w = tanh_weight(phi_arr, self._phi_rheo, self._phi_width)
-            log_visc_mixed = (1.0 - w) * np.log10(self._visc_solid) + w * np.log10(
-                self._visc_liquid
-            )
-
-            # Single-phase viscosity (constant per phase)
-            log_visc_single = np.where(
-                phi_arr > 0.5,
-                np.log10(self._visc_liquid),
-                np.log10(self._visc_solid),
-            )
-
-            # Stage 2: combine_matprop with cached smth
-            log_visc = smth * log_visc_mixed + (1.0 - smth) * log_visc_single
-            is_scalar = np.ndim(self._melt_fraction) == 0
-            self._viscosity_val = 10.0 ** (log_visc.item() if is_scalar else log_visc)
+            self._viscosity_val = self.blend_viscosity_with_solid(self._visc_solid)
             self._eta_diff = np.full_like(phi_arr, self._visc_solid, dtype=float)
             self._tau_y = np.full_like(phi_arr, np.inf, dtype=float)
             self._rheology_viscosity_dirty = False
@@ -543,7 +527,7 @@ class EntropyPhaseEvaluator:
         )
         log_visc_liq = np.log10(self._visc_liquid)
         log_visc_mixed = (1.0 - w) * log_visc_solid + w * log_visc_liq
-        phi_thresh = self._rheology.phi_visc_single if self._rheology.enabled else 0.5
+        phi_thresh = self._rheology.visc_single_threshold
         log_visc_single = np.where(phi_arr > phi_thresh, log_visc_liq, log_visc_solid)
         log_visc = smth * log_visc_mixed + (1.0 - smth) * log_visc_single
         is_scalar = (
@@ -627,7 +611,7 @@ class EntropyPhaseEvaluator:
         phi_arr = np.atleast_1d(np.asarray(self._melt_fraction, dtype=float))
         smth = np.atleast_1d(np.asarray(self._smth_val, dtype=float))
         w = tanh_weight(phi_arr, self._phi_rheo, self._phi_width)
-        phi_thresh = self._rheology.phi_visc_single if self._rheology.enabled else 0.5
+        phi_thresh = self._rheology.visc_single_threshold
         return smth * (1.0 - w) + (1.0 - smth) * np.where(phi_arr > phi_thresh, 0.0, 1.0)
 
     def eta_diff(self) -> npt.NDArray:
@@ -782,8 +766,9 @@ class EntropyPhaseEvaluator:
         """Density-derived porosity ``(rho_s - rho) / (rho_s - rho_l)`` [1].
 
         This is the porosity :meth:`relative_velocity` uses, except under
-        ``const_properties``, where there is no phase contrast, the mantle counts as
-        fully liquid so this is one everywhere, and :meth:`relative_velocity` is zero.
+        ``const_properties``, where there is no phase contrast: there this is zero
+        everywhere when ``rheology.enabled`` is set and one everywhere otherwise, and
+        :meth:`relative_velocity` is zero.
         It is soft-clipped to [0, 1] with a width of 1e-3: its range is [-2.5e-7, 1]
         and it is 4.9975e-4 where the node density equals ``rho_s``. It is not the
         melt fraction: a solid node whose density is below ``rho_s`` can give any

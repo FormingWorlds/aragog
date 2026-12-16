@@ -387,8 +387,8 @@ def build_jax_rhs_and_jacobian(
         Critical Rayleigh number of the CMB boundary layer for the
         core_module flux (``aragog.core.cmb_boundary_layer_flux``),
         the solver's ``_core_module_ra_crit_cmb``; None selects Thiriet
-        et al. (2019) eq. 16; 'phase' blends 450 and eq. 16 by the bottom-cell melt fraction
-        across the rheological transition of ``phase_params``; checked with
+        et al. (2019) eq. 16; 'phase' blends 450 and eq. 16 by the melt weight of the
+        viscosity blend of the bottom cell (``1 - visc_solid_weight``); checked with
         ``aragog.core.check_ra_crit``.
     core_module_surface_temperature : float or None
         Surface temperature [K] of the shell contrast of eq. 16, the solver's
@@ -421,7 +421,8 @@ def build_jax_rhs_and_jacobian(
     Raises
     ------
     RuntimeError
-        Without JAX or the ``aragog.jax`` module, for a supported ``core_bc_mode``.
+        When JAX or ``aragog.jax`` cannot be imported (a broken install: JAX is a core
+        dependency), for a supported ``core_bc_mode``.
     TypeError
         For ``scales`` that is not a ``NonDimScales``.
     UnsupportedCoreBCError
@@ -468,8 +469,8 @@ def build_jax_rhs_and_jacobian(
         import aragog.jax.solver
     except ImportError as exc:
         raise RuntimeError(
-            'Option Z (JAX RHS + Jacobian) requires JAX and the '
-            f'aragog.jax module. Original error: {exc}'
+            'The JAX CVODE factory cannot import JAX or aragog.jax, core dependencies of '
+            f'fwl-aragog; reinstall fwl-aragog. Original error: {exc}'
         ) from exc
 
     aragog.jax.solver.check_surface_temperature(
