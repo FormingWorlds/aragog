@@ -761,8 +761,7 @@ class CoreEnergyBudget:
             return _np.empty(0)
         nodes = jnp.asarray(_np.concatenate(radii))
         if not self.tabulated:  # the adiabat scales with T_cmb, as in t_onset
-            t_k = _np.asarray(-self.superheat(nodes, 0.0) / p.adiabat(nodes, 1.0))
-            t_k = _np.unique(t_k)
+            t_k = _np.unique(_np.asarray(-self.superheat(nodes, 0.0) / p.adiabat(nodes, 1.0)))
             return t_k[(t_k > self.t_freeze) & (t_k < self.t_onset)]
         grid = _np.asarray(p.t_grid)
         lo, hi = jnp.full(nodes.shape, grid[0]), jnp.full(nodes.shape, grid[-1])
