@@ -96,7 +96,6 @@ def test_the_outer_core_follows_the_closed_form_and_keeps_each_element_mass(d, r
     element mass sums to ``c0 M_c`` to 1e-12."""
     budget, err = _build({'melting_curve': 'alloy', **EARTH_ALLOY, **_all_d(d)})
     assert err is None, err
-    assert hasattr(budget, 'composition')
     m_c = _core_mass(budget)
     for f in INNER_FRACTIONS:
         x = 1.0 - f
@@ -159,7 +158,6 @@ def test_without_partition_keys_the_outer_core_keeps_the_bulk_composition():
     inner-core mass, and the superheat is bitwise that of the bulk liquidus."""
     budget, err = _build({'melting_curve': 'alloy', **EARTH_ALLOY})
     assert err is None, err
-    assert hasattr(budget, 'composition')
     bulk = budget.melting_curve.composition
     for f in INNER_FRACTIONS:
         assert {
@@ -447,11 +445,7 @@ def test_the_eutectic_status_reads_a_given_composition():
     flagged although the instance holds 1 wt% S."""
     curve = AlloyLiquidus({'S': 0.01})
     assert not bool(curve.status(200e9)['past_eutectic'])
-    try:
-        flags = curve.status(200e9, {'S': 0.5})
-    except TypeError as err:  # a status without the composition argument
-        flags = {'past_eutectic': False, 'error': str(err)}
-    assert bool(flags['past_eutectic']), flags
+    assert bool(curve.status(200e9, {'S': 0.5})['past_eutectic'])
 
 
 @pytest.mark.parametrize('key', D_KEYS + BETA_KEYS + W_KEYS)
@@ -564,7 +558,6 @@ def test_valid_partition_and_expansivity_values_are_kept(keys):
     unset beta is 0."""
     budget, err = _build({'melting_curve': 'alloy', 'w_S': 0.02, **keys})
     assert err is None, err
-    assert hasattr(budget, 'partition') and hasattr(budget, 'expansivity')
     for el in ELEMENTS:
         assert float(budget.partition[el]) == float(keys.get(f'D_{el}', 1.0))
         assert float(budget.expansivity[el]) == float(keys.get(f'beta_{el}', 0.0))
