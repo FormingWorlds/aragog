@@ -42,6 +42,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
+from aragog.core._pytree import _REGISTERED
 from aragog.core.melting import IronMeltingCurve
 
 jax.config.update('jax_enable_x64', True)
@@ -420,6 +421,22 @@ class AlloyLiquidus:
             if w[el] > 0.0:
                 outside |= (p_gpa < rng[el][0]) | (p_gpa > rng[el][1])
         return {'past_eutectic': excess > 1.0, 'extrapolated': outside}
+
+
+def _flatten_alloy(curve):
+    return (), tuple(curve.composition.items())
+
+
+def _unflatten_alloy(composition, _):
+    curve = object.__new__(AlloyLiquidus)
+    curve.composition = dict(composition)
+    return curve
+
+
+# The composition is static and compared by value (in its element order), so budgets built again
+# with an equal alloy share their compiled programs.
+jax.tree_util.register_pytree_node(AlloyLiquidus, _flatten_alloy, _unflatten_alloy)
+_REGISTERED.add(AlloyLiquidus)
 
 
 def _assert_invariants(p, t_liq, *a_sets):
