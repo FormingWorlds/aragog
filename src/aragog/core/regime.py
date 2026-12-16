@@ -109,12 +109,11 @@ def refuse_unmodelled_regime(budget: CoreEnergyBudget, t_cmb) -> None:
     light-element depression an inner core holding more than ``1 - M_OC_FRACTION_MIN`` of the
     core mass is refused too. An alloy's outer core follows the enrichment law
     (:meth:`CoreEnergyBudget.composition`) and has no mass bound; the state of a call with the
-    largest inner core is refused
-    when the outer-core light elements sum to ``OUTER_SUM_MAX`` or more, or when the density
-    factor ``1 - sum_i beta_i c_i`` falls below ``LIN_FACTOR_MIN``, or when its gravitational
-    capacity there is negative or NaN. An enriched core at or below ``t_freeze`` is refused:
-    its outer core can still hold liquid there, whose latent heat the budget does not book. A
-    legacy-mode budget books no inner core, so it refuses no state.
+    largest inner core is refused when the outer-core light elements sum to ``OUTER_SUM_MAX`` or
+    more, or when the density factor ``1 - sum_i beta_i c_i`` falls below ``LIN_FACTOR_MIN``, or
+    when its gravitational capacity there is negative or NaN. An enriched core at or below
+    ``t_freeze`` is refused: its outer core can still hold liquid there, whose latent heat the
+    budget does not book. A legacy-mode budget books no inner core, so it refuses no state.
 
     Parameters
     ----------
@@ -130,11 +129,10 @@ def refuse_unmodelled_regime(budget: CoreEnergyBudget, t_cmb) -> None:
         At the first state in a refused regime, naming the regime and its temperature, or
         when the coldest state of the call leaves an outer-core mass fraction below the
         bound, naming that fraction and temperature, or an alloy outer core past its sum bound,
-        naming the enriched elements, or past its density bound, naming each beta_i c_i, or
-        one with a negative gravitational
-        capacity, or an enriched core at or below its freeze-out temperature, for a
-        tabulated profile at a temperature outside its tabulated isentropes, or for a melting
-        curve of a class it does not know.
+        naming the enriched elements, or past its density bound, naming each beta_i c_i, or one
+        with a negative gravitational capacity, or an enriched core at or below its freeze-out
+        temperature, for a tabulated profile at a temperature outside its tabulated isentropes,
+        or for a melting curve of a class it does not know.
     """
     if budget.capacity_mode == 'legacy':  # no inner core, latent or gravitational heat
         return
@@ -199,7 +197,7 @@ def _refuse_outer_core_composition(budget: CoreEnergyBudget, t_cmb: float, radiu
             f'T_core = {t_cmb:.1f} K (outer core {outer:.3f} of the core mass), at or above '
             f'{OUTER_SUM_MAX}; enriched elements: {list(budget.enriched)}'
         )
-    terms = {el: round(beta[el] * c[el], 4) for el in c if beta[el] * c[el] > 0.0}
+    terms = {el: float(f'{beta[el] * c[el]:.3g}') for el in c if beta[el] * c[el] > 0.0}
     lin = 1.0 - sum(beta[el] * c[el] for el in c)
     if lin < LIN_FACTOR_MIN:
         raise ValueError(

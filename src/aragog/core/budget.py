@@ -781,12 +781,12 @@ class CoreEnergyBudget:
         t_k = _np.unique(_np.asarray(0.5 * (lo + hi))[crosses])
         return t_k[(t_k > self.t_freeze) & (t_k < self.t_onset)]
 
-    def _eutectic_excess(self, r):
-        """``sum w_i / w_e,i - 1`` of the outer core that an inner core of radius ``r`` leaves,
-        at the pressure of ``r``, H and N removed as in the liquidus: positive past the
-        eutectic."""
+    def _eutectic_excess(self, r, at=None):
+        """``sum w_i / w_e,i - 1`` of the outer core that an inner core of radius ``at`` (default
+        ``r``) leaves, at the pressure of ``r``, H and N removed as in the liquidus: positive
+        past the eutectic."""
         p = self.profiles
-        liquid = _without_h_n(self.composition(p.enclosed_mass(r)))
+        liquid = _without_h_n(self.composition(p.enclosed_mass(r if at is None else at)))
         pressure = p.pressure(r)
         return sum(liquid[el] / eutectic(el, pressure)[1] for el in DEPRESSING) - 1.0
 
@@ -795,13 +795,9 @@ class CoreEnergyBudget:
         ``_N_EUTECTIC_LIQUID`` radii from the inner-core boundary (the centre before onset) to
         the CMB, H and N removed as in the liquidus: positive where the liquid is past its
         eutectic anywhere. For S the excess is largest at the boundary, for O at the CMB."""
-        p = self.profiles
         r_icb = self.r_icb(t_cmb)
-        liquid = _without_h_n(self.composition(p.enclosed_mass(r_icb)))
-        pressure = p.pressure(
-            r_icb + (p.r_cmb - r_icb) * jnp.linspace(0.0, 1.0, _N_EUTECTIC_LIQUID)
-        )
-        return jnp.max(sum(liquid[el] / eutectic(el, pressure)[1] for el in DEPRESSING) - 1.0)
+        r = r_icb + (self.profiles.r_cmb - r_icb) * jnp.linspace(0.0, 1.0, _N_EUTECTIC_LIQUID)
+        return jnp.max(self._eutectic_excess(r, r_icb))
 
     def _eutectic_radii(self):
         """Radii [m] at which the outer core of an enriching alloy reaches the eutectic: sign

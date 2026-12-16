@@ -138,26 +138,21 @@ def _check_budget_params(params: dict) -> str:
     missing = sorted(k for k in _CURVE_KEYS['quadratic'] if params.get(k) is None)
     if curve_kind == 'quadratic' and missing:
         raise ValueError(f"melting_curve = 'quadratic' needs {missing}")
-    if curve_kind != 'alloy':
+    if curve_kind == 'alloy':
+        defaults, only = dict.fromkeys(_CURVE_KEYS['iron'], 0.0), 'iron'
+    else:
         defaults = {
             **{k: default for k, (_, _, default) in _ALLOY_BUDGET_KEYS.items()},
             **dict.fromkeys(_CURVE_KEYS['alloy'], 0.0),
         }
-        off = sorted(
-            k
-            for k, default in defaults.items()
-            if params.get(k) is not None and not _equals(params[k], default)
-        )
-        if off:
-            raise ValueError(f"{off} act only with melting_curve = 'alloy'")
-    else:
-        off = sorted(
-            k
-            for k in _CURVE_KEYS['iron']
-            if params.get(k) is not None and not _equals(params[k], 0.0)
-        )
-        if off:
-            raise ValueError(f"{off} act only with melting_curve = 'iron'")
+        only = 'alloy'
+    off = sorted(
+        k
+        for k, default in defaults.items()
+        if params.get(k) is not None and not _equals(params[k], default)
+    )
+    if off:
+        raise ValueError(f"{off} act only with melting_curve = '{only}'")
     if params.get('fit_profile') not in (None, True, False):
         raise ValueError(f'fit_profile must be true or false, got {params["fit_profile"]!r}')
     _check_tabulated_params(params)
@@ -333,7 +328,8 @@ def build_core_module_budget(
         an unknown melting-curve selector, an unrecognised key, a quadratic
         curve without its three coefficients, an alloy curve with an invalid mass
         fraction, a mass fraction, partition or expansivity key off its default with another
-        curve, a ``fit_profile`` that is not a boolean, one of ``m_core`` and ``p_cen`` given alone, or
+        curve, ``light_element_fraction`` or ``depression`` off 0 with an alloy curve, a
+        ``fit_profile`` that is not a boolean, one of ``m_core`` and ``p_cen`` given alone, or
         ``fit_profile = True`` without either.
     """
     params = {**_FACTORY_DEFAULTS, **params}
@@ -499,9 +495,9 @@ class CoreModule:
         the Luo et al. (2024) liquid. An alloy core adds ``core_w_<el>_oc``, the outer-core mass
         fraction of each light element, and ``core_past_eutectic``, whether that composition is
         past the eutectic at any pressure of the liquid, from the boundary (the centre before
-        onset) to the CMB (:meth:`CoreEnergyBudget.liquid_eutectic_excess`). With an entropy budget
-        attached and ``q_cmb`` given, adds ``entropy_margin``,
-        ``dynamo_active``, and ``b_rms_core``.
+        onset) to the CMB (:meth:`CoreEnergyBudget.liquid_eutectic_excess`). With an entropy
+        budget attached and ``q_cmb`` given, adds ``entropy_margin``, ``dynamo_active``, and
+        ``b_rms_core``.
         """
         b = self.budget
         t = self.t_cmb

@@ -392,13 +392,15 @@ def _sensitivity_figure(budget, rows):
     top.plot(x, [-r[2] / 1e3 for r in rows], 'o', label='centred difference')
     top.set(xscale='log', ylabel=r'$-dr_{icb}/dT$ [km/K]')
     top.legend(loc='upper right')
-    # 2 digits: the root bracket (8.5e-10 m) moves the difference by about 2e-11
-    rel = np.array([float(f'{abs(r[1] - r[2]) / abs(r[2]):.2g}') for r in rows])
+    # the root's round-off (about 1e-7 m) moves the difference by about 4e-9: draw it at 1e-8
+    rel = np.maximum([abs(r[1] - r[2]) / abs(r[2]) for r in rows], 1e-8)
     bottom.semilogy(x, rel, 'o')
     bottom.axhline(1e-6, color=plt.rcParams['text.color'], ls=':', label='tolerance 1e-6')
     bottom.set(xlabel='Onset minus CMB temperature [K]', ylabel='Rule vs difference')
-    bottom.set_ylim(1e-12, 1e-4)
+    bottom.set_ylim(1e-10, 1e-4)
     bottom.minorticks_off()
+    bottom.set_yticks([1e-8, 1e-6])
+    bottom.set_yticklabels(['floor 1e-8', '1e-6'])
     bottom.legend(loc='lower left')
     fig.tight_layout()
     return fig
@@ -406,7 +408,8 @@ def _sensitivity_figure(budget, rows):
 
 def test_the_module_reports_the_outer_core_composition_and_the_eutectic_flag():
     """With an inner core, the diagnostics give the outer-core mass fraction of each element
-    and whether that composition is past the eutectic at the boundary pressure."""
+    and whether the liquid is past its eutectic between the boundary and the CMB; for S the
+    excess is largest at the boundary, so the flag is the status there."""
     budget = _make({'melting_curve': 'alloy', 'w_S': 0.03, 'D_S': 0.0})
     p, m_c = budget.profiles, _core_mass(budget)
     seen = set()
@@ -766,6 +769,7 @@ def test_the_heat_change_across_a_table_node_equals_the_sum_of_its_two_sides(val
     validation_plot(lambda: _node_step_figure(cases), 'core_alloy_node_step')
 
 
+@pytest.mark.reference_pinned
 @pytest.mark.parametrize(
     'alloy, node',
     [({'w_S': 0.02, 'D_S': 0.8}, 185e9), ({'w_C': 0.01, 'D_C': 0.8}, 205e9)],
@@ -872,14 +876,16 @@ def test_a_span_without_a_table_node_keeps_its_heat_change():
 EUTECTIC_ALLOY = {'melting_curve': 'alloy', 'w_S': 0.03, 'D_S': 0.0, 'beta_S': 0.5}
 
 
-def _past_eutectic(budget, t_cmb):
-    """Whether the outer core at the inner-core boundary of ``t_cmb`` is past the eutectic."""
+def _past_eutectic(budget, t_cmb, at_cmb=False):
+    """Whether the outer core of ``t_cmb`` is past the eutectic at the pressure of the inner-core
+    boundary, or of the CMB with ``at_cmb``."""
     p = budget.profiles
     radius = float(budget.r_icb(t_cmb))
     liquid = {
         el: float(c) for el, c in budget.composition(float(p.enclosed_mass(radius))).items()
     }
-    return bool(budget.melting_curve.status(float(p.pressure(radius)), liquid)['past_eutectic'])
+    pressure = p.p_cmb if at_cmb else float(p.pressure(radius))
+    return bool(budget.melting_curve.status(pressure, liquid)['past_eutectic'])
 
 
 def _crossing(budget):
@@ -964,15 +970,11 @@ O_ALLOY = {'melting_curve': 'alloy', 'w_O': 0.05, 'D_O': 0.0}
 def _cmb_crossing(budget):
     """The CMB temperature [K] at which the outer core reaches its eutectic at the CMB pressure,
     from the eutectic status there (root search between the freeze-out and the onset)."""
-    p = budget.profiles
-
-    def past(t_cmb):
-        inner = float(p.enclosed_mass(float(budget.r_icb(t_cmb))))
-        liquid = {el: float(c) for el, c in budget.composition(inner).items()}
-        return float(budget.melting_curve.status(p.p_cmb, liquid)['past_eutectic'])
-
     return brentq(
-        lambda t: past(t) - 0.5, budget.t_freeze + 1e-3, budget.t_onset - 1e-3, xtol=1e-10
+        lambda t: _past_eutectic(budget, t, at_cmb=True) - 0.5,
+        budget.t_freeze + 1e-3,
+        budget.t_onset - 1e-3,
+        xtol=1e-10,
     )
 
 
