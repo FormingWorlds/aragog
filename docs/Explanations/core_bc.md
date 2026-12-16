@@ -38,7 +38,7 @@ $$
 
 where $Q_\text{cmb}$ is the heat flow out of the core at the CMB, $Q_R$ the radiogenic power of the core, and $C_s$, $C_L$ and $C_g$ the secular, latent and gravitational terms of the capacity. Each term times the cooling rate $-dT_\text{cmb}/dt$ is the heat flow $Q_s$, $Q_L$ or $Q_g$ of the figure. The secular term integrates the mass-weighted adiabat over the closed-form Gaussian core profiles, or, with `profile_source = "paleos"`, over the isentrope of the PALEOS liquid iron table on a Zalmoxis core ([a core on the PALEOS isentrope](core_tabulated.md)); the latent and gravitational terms follow inner-core growth through the implicit-function sensitivity of the adiabat-liquidus crossing.
 
-All terms are cross-validated against the Leeds `thermal_history` implementation and pinned against Nimmo (2015)[^cite-nimmo2015b], ch. 9.08, Table 2; the entropy side ([`CoreEntropyBudget`](../Reference/api/aragog.core.md)) adds the dynamo criterion and field-strength scaling.
+All terms are cross-validated against the Leeds `thermal_history` implementation and pinned against Nimmo (2015b)[^cite-nimmo2015b], ch. 9.08, Table 2; the entropy side ([`CoreEntropyBudget`](../Reference/api/aragog.core.md)) adds the dynamo criterion and field-strength scaling.
 
 ### Inner-core growth and the melting curve
 
@@ -57,7 +57,11 @@ At freeze-out completion, latent heat release ceases abruptly once the entire co
 
 The size of the drop depends on the core geometry and $\Delta s_\text{fusion}$.
 
-The melting curve is the PALEOS iron prescription of Anzellini et al. (2013)[^cite-anzellini2013] with a light-element depression, or the quadratic of Nimmo (2015b)[^cite-nimmo2015b], ch. 9.08, Eq. 6. The liquidus of iron with S, C and O is `AlloyLiquidus` ([core alloy liquidus](core_alloy_liquidus.md)). It comes from the eutectic points and liquidus curves of the source papers. With `melting_curve = "alloy"` the module uses `AlloyLiquidus` at the composition of the outer core, which can change as the inner core grows ([light elements in the outer core](#light-elements-in-the-outer-core)). The piecewise Anzellini fit has a jump of about 0.73 K at the 98.5 GPa triple point. A $C^2$ smootherstep over a 3.0 GPa half-width blends the 2 branches. The blend changes the temperature by at most 0.363 K and gives the exact branch values outside 95.5 to 101.5 GPa. This adjustment is far below the experimental uncertainty of the measured curve.
+The `iron` curve is the PALEOS iron prescription of Anzellini et al. (2013)[^cite-anzellini2013] with a light-element depression. The piecewise Anzellini fit has a jump of about 0.73 K at the 98.5 GPa triple point. A $C^2$ smootherstep over a 3.0 GPa half-width blends the 2 branches. The blend changes the temperature by at most 0.363 K and gives the exact branch values outside 95.5 to 101.5 GPa. This adjustment is far below the experimental uncertainty of the measured curve.
+
+The `quadratic` curve is that of Nimmo (2015b)[^cite-nimmo2015b], ch. 9.08, Eq. 6.
+
+The `alloy` curve is `AlloyLiquidus`, the liquidus of iron with S, C and O ([core alloy liquidus](core_alloy_liquidus.md)). It comes from the eutectic points and liquidus curves of the source papers. The module reads it at the composition of the outer core, which can change as the inner core grows ([light elements in the outer core](#light-elements-in-the-outer-core)). The data end at 330 GPa for S and C and at 325 GPa for O. The centre of an Earth-size core lies above them (356.8 GPa on the Gaussian core of the validation page), so its onset is read above the data, where each eutectic temperature keeps its ratio to the pure-iron curve ([above the data](core_alloy_liquidus.md#above-the-data)).
 
 ### Light elements in the outer core
 
@@ -73,18 +77,40 @@ with $c_i$ the mass fraction in the outer core, $c_{i,0}$ the bulk fraction (`w_
 
 The budget evaluates the liquidus at this composition on every trial radius of the search for the inner-core boundary. In the gravitational term, $\alpha_c c$ of Nimmo (2015a) Eq. 63, p. 40, becomes $\sum_i \beta_i (1 - D_i)\, c_i$, with $\beta_i$ the compositional expansivity of element $i$, the fractional decrease of the outer-core density per unit mass fraction (`beta_<el>`).
 
+H and N do not lower the melting point themselves, but the liquidus reads S, C and O on a basis without H and N ([several elements](core_alloy_liquidus.md#several-elements)). An outer core that gets richer in H or N therefore raises S, C and O on that basis and lowers the liquidus a little.
+
 **Example.** A core with 1 wt% O ($D = 0$) and 0.5 wt% C ($D = 0.33$) holds 2.0 wt% O and 0.80 wt% C in its outer core when half the core mass is frozen.
 
 ### Partition coefficients and limits of the enrichment
 
-Hirose et al. (2021)[^cite-hirose2021], Box 1, p. 649, give $D \approx 0.8$ for S, about 1 for Si, 0 for O, 0 to 0.33 for C and about 0.7 for H in binary iron alloys; they give no value for N. The same box warns that partitioning in the Fe-S-Si system is likely to be very different. An unset `D_<el>` is 1, so a run without these keys keeps the bulk composition.
+An unset `D_<el>` is 1, so a run without these keys keeps the bulk composition. Hirose et al. (2021)[^cite-hirose2021], Box 1, p. 649, give these values for binary iron alloys:
 
-- A $D_i$ outside $[0, 1]$, a negative or non-finite $\beta_i$, or a mass fraction, $D_i$ or $\beta_i$ off its default with another melting curve is refused when the module is built.
-- A $D_i$ below 1 for an element that the alloy holds, with `stratification = true`, is refused: the law needs a well-mixed outer core.
-- A state whose outer-core light elements sum to $1 - 10^{-6}$ or more, or whose density factor $1 - \sum_i \beta_i c_i$ falls below 0.8, raises an error at the end of the call.
-- Past the eutectic composition, the liquidus holds at its eutectic value; `core_past_eutectic` marks such a state. The core heat integral is cut at the CMB temperature where the outer core at the inner-core boundary reaches the eutectic, since the effective heat capacity steps there. The composition law and $Q_g$ keep their form past the eutectic: the module has no eutectic crystallization, and this is a known limit. For S or O alone (0.5 to 2 wt% with $D$ from 0 to 0.9, 3 wt% with $D = 0$) and the O-Si-H alloy of the validation case, on the 2 test cores of the validation page, every state 0.5 K above the crossing is in the snow regime or fully frozen and refused, so an accepted run does not cross it; alloys with 2 or more of S, C and O were not probed.
-- An enriched outer core can still hold liquid when the CMB reaches the freeze-out temperature, the liquidus at the CMB of the most enriched composition the law allows. On the core of the solver tests, the O-Si-H alloy of the validation case reaches it 1389.6 K below the onset, with 0.079 of the core mass liquid at a boundary pressure of 156.4 GPa. The budget books no latent heat for that liquid, so a state at or below the freeze-out temperature raises an error at the end of the call. The module does not model how this last liquid freezes; this is a known limit.
-- $D_i$ is constant, and the mass basis is taken for the binary values; the box does not state its basis.
+- S: about 0.8;
+- Si: about 1;
+- O: 0;
+- C: 0 to 0.33;
+- H: about 0.7;
+- N: no value.
+
+The same box warns that partitioning in the Fe-S-Si system is likely to be very different. $D_i$ is constant, and the mass basis is taken for the binary values; the box does not state its basis.
+
+The module refuses these inputs when it is built:
+
+- a $D_i$ outside $[0, 1]$, or a negative or non-finite $\beta_i$;
+- a mass fraction, $D_i$ or $\beta_i$ off its default with another melting curve;
+- `light_element_fraction` or `depression` off 0 with the alloy curve ($t_{m0}$ to $t_{m2}$ are accepted and not used);
+- a $D_i$ below 1 for an element that the alloy holds, with `stratification = true`: the law needs a well-mixed outer core.
+
+A call raises an error at its end for a state where:
+
+- the outer-core light elements sum to $1 - 10^{-6}$ or more;
+- the density factor $1 - \sum_i \beta_i c_i$ falls below 0.8;
+- an enriched core is at or below its freeze-out temperature (see below).
+
+Known limits:
+
+- Past the eutectic composition, the liquidus holds at its eutectic value, and `core_past_eutectic` marks a state whose liquid is past it anywhere between the inner-core boundary and the CMB. The module has no eutectic crystallization: the composition law and $Q_g$ keep their form. The heat integral is cut where the liquid at the boundary reaches the eutectic ([validation](../Validation/core.md#the-heat-change-is-cut-at-table-nodes-and-at-the-eutectic)).
+- With enrichment, the freeze-out temperature is the liquidus at the CMB of the most enriched composition that the law allows. Liquid can remain there, whose latent heat the budget does not book, so a state at or below it is refused ([validation](../Validation/core.md#other-checks)).
 
 **Where this is checked.** [Validation: light elements of a growing inner core](../Validation/core.md#21-light-elements-of-a-growing-inner-core).
 
@@ -464,7 +490,7 @@ When `core_bc = "core_module"`, which needs `inner_boundary_condition = 1`, the 
 - `length_scale`: Core Gaussian density length scale (m), used when no fit is made. Default $7.272\times 10^6$. The fit searches it in $[r_\text{cmb}/3, 100\, r_\text{cmb}]$ and does not start from this value.
 - `p_cmb`: CMB pressure (Pa) for the profile. Default: the solver's CMB pressure.
 - `pressure_mode`: How the profile's pressure is computed, `"quadrature"` (default) or `"labrosse"`.
-- `adiabat_mode`: How the core adiabat is computed, `"exact"` (default), which integrates $d \ln T / dr = -\alpha g / c_p$ with the exact gravity of the Gaussian density, or `"small_radius"`, the closed form $T_\text{cmb} \exp((r_\text{cmb}^2 - r^2)/D^2)$ of gravity linear in $r$ that Labrosse et al. (2001)[^cite-labrosse2001] and Nimmo (2015)[^cite-nimmo2015b] use. The closed form gives a 2 % larger $T_\text{cen}/T_\text{cmb}$ for the Earth's core and a larger one for larger cores.
+- `adiabat_mode`: How the core adiabat is computed, `"exact"` (default), which integrates $d \ln T / dr = -\alpha g / c_p$ with the exact gravity of the Gaussian density, or `"small_radius"`, the closed form $T_\text{cmb} \exp((r_\text{cmb}^2 - r^2)/D^2)$ of gravity linear in $r$ that Labrosse et al. (2001)[^cite-labrosse2001] and Nimmo (2015b)[^cite-nimmo2015b] use. The closed form gives a 2 % larger $T_\text{cen}/T_\text{cmb}$ for the Earth's core and a larger one for larger cores.
 - `alpha`: Thermal expansivity (K$^{-1}$). Default $1.35\times 10^{-5}$.
 - `c_p`: Specific heat capacity (J kg$^{-1}$ K$^{-1}$). Default $840.0$.
 - `melting_curve`: Iron melting curve parameterisation, `"iron"` (PALEOS, after Anzellini et al. (2013)[^cite-anzellini2013]), `"quadratic"` (Nimmo (2015b)[^cite-nimmo2015b], ch. 9.08, Eq. 6) or `"alloy"` (`AlloyLiquidus`, [core alloy liquidus](core_alloy_liquidus.md)). Default `"iron"`; the triple-point blend of the iron curve is described above.
@@ -473,9 +499,9 @@ When `core_bc = "core_module"`, which needs `inner_boundary_condition = 1`, the 
 - `w_S`, `w_C`, `w_O`, `w_Si`, `w_H`, `w_N`: Bulk mass fractions of the light elements in the core (dimensionless), used only with `melting_curve = "alloy"`; with another melting curve, a value other than 0 is refused. Each is a finite number of at least 0, their sum is below 1, and an unset key is 0. S, C and O lower the liquidus; Si, H and N do not. With `"alloy"`, a nonzero `alpha_c` or `c_light` is refused.
 - `D_S`, `D_C`, `D_O`, `D_Si`, `D_H`, `D_N`: Solid/liquid partition coefficients of the light elements at the inner-core boundary (dimensionless, in $[0, 1]$), used only with `melting_curve = "alloy"`. Default $1.0$, no enrichment ([light elements in the outer core](#light-elements-in-the-outer-core)). With another melting curve, a value other than 1 is refused.
 - `beta_S`, `beta_C`, `beta_O`, `beta_Si`, `beta_H`, `beta_N`: Compositional expansivity of each light element, the fractional decrease of the outer-core density per unit mass fraction (dimensionless, finite and at least 0), used only with `melting_curve = "alloy"`. Default $0.0$, no gravitational energy from that element. With another melting curve, a value other than 0 is refused.
-- `t_m0`, `t_m1`, `t_m2`: Coefficients of the quadratic melting curve (K, Pa$^{-1}$, Pa$^{-2}$), all three required with `melting_curve = "quadratic"`. (PROTEUS defaults: $2677.0$, $2.95\times 10^{-12}$, $8.37\times 10^{-25}$.)
+- `t_m0`, `t_m1`, `t_m2`: Coefficients of the quadratic melting curve (K, Pa$^{-1}$, Pa$^{-2}$), all three required with `melting_curve = "quadratic"`, accepted and not used with `"alloy"`. (PROTEUS defaults: $2677.0$, $2.95\times 10^{-12}$, $8.37\times 10^{-25}$.)
 - `ds_fusion`: Entropy of fusion at the inner-core boundary (J kg$^{-1}$ K$^{-1}$). Default $172.8$.
-- `latent_heat`: Constant latent heat of fusion (J kg$^{-1}$), in place of $T_\text{icb}\,\Delta s$ from `ds_fusion` (750 kJ kg$^{-1}$ in Nimmo, 2015[^cite-nimmo2015a], ch. 8.02, Table 2, and in the note to Table 2 of Nimmo, 2015[^cite-nimmo2015b], ch. 9.08).
+- `latent_heat`: Constant latent heat of fusion (J kg$^{-1}$), in place of $T_\text{icb}\,\Delta s$ from `ds_fusion` (750 kJ kg$^{-1}$ in Nimmo (2015a)[^cite-nimmo2015a], ch. 8.02, Table 2, and in the note to Table 2 of Nimmo, 2015[^cite-nimmo2015b], ch. 9.08).
 - `icn_width`: Temperature width of the inner-core nucleation diagnostic sigmoid (K). Diagnostic only; does not affect the effective heat capacity. Default $10.0$.
 - `alpha_c`: Compositional expansivity of the outer-core alloy (dimensionless). Default $0.0$.
 - `c_light`: Light-element mass fraction of the outer core (dimensionless). Default $0.0$.
@@ -513,7 +539,13 @@ With `melting_curve = "alloy"`, `CoreModule.diagnostics()` also returns `core_w_
 
 With `profile_source = "paleos"`, `CoreModule.diagnostics()` also returns `core_eos_outside_calibration`. It is the core mass fraction outside the calibration window of the PALEOS liquid: 8000 to 14,000 K and 50 to 1300 GPa. On this path Aragog does not compute the entropy budget behind `core_dynamo_margin` and `core_B_rms` ([limits](core_tabulated.md#what-the-path-refuses)).
 
-The budget books latent and gravitational heat only for an inner core that grows from the centre and for its freeze-out. A call whose core enters the top-down or snow regime, or freezes completely without growing from the centre, raises an error at the end of the call, and so does an enriched core at or below its freeze-out temperature, checked at every accepted step; the energetics of those regimes are not modelled. With enrichment, the liquid above the inner-core boundary holds the composition the inner core has left, and the regime is found from that composition: where this liquid sits below its liquidus, the core is in the snow regime. A call that fails is not checked: it stops early and books no energy.
+The budget books latent and gravitational heat only for an inner core that grows from the centre and for its freeze-out. The module checks the state at every accepted step, and a call raises an error at its end when the core:
+
+- enters the top-down or snow regime;
+- freezes completely without growing from the centre;
+- is enriched and at or below its freeze-out temperature.
+
+The energetics of those states are not modelled. With enrichment, the liquid above the inner-core boundary holds the composition the inner core has left, and the regime is found from that composition: where this liquid sits below its liquidus, the core is in the snow regime. A call that fails is not checked: it stops early and books no energy.
 
 With the iron or quadratic curve, the light-element fraction of the outer core is fixed: the gravitational term uses a constant `c_light` and the iron curve a constant depression, where complete rejection of light elements by the growing inner core would raise the outer-core fraction as $c_0 M_\text{core} / M_\text{oc}$. With a gravitational term or a light-element depression in use, a call whose inner core holds more than a tenth of the core mass ($M_\text{oc} / M_\text{core} < 0.9$, where the gravitational term would be low by up to 10 percent) raises an error. With `melting_curve = "alloy"` the outer core follows the enrichment law of [light elements in the outer core](#light-elements-in-the-outer-core), and this bound does not apply.
 
