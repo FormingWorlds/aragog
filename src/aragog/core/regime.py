@@ -64,14 +64,31 @@ def crystallization_regime(budget: CoreEnergyBudget, t_cmb):
 
     The grid resolves shells wider than ``r_cmb / 512``; a thinner shell
     than that reads as its surrounding regime.
+
+    With enrichment the superheat of the budget is a trial function of the
+    boundary search (the liquidus at radius r is that of the outer core an
+    inner core of radius r would leave), not the state of the liquid. The
+    liquid holds the composition the inner core has left: without an inner
+    core the bulk, read as above; with one, the state is ``snow`` where that
+    liquid sits below its liquidus more than one grid step above the
+    boundary, else ``bottom_up``, or ``fully_frozen`` at the CMB.
     """
     r = jnp.linspace(0.0, budget.profiles.r_cmb, _N_GRID)
-    superheat = budget.superheat(r, t_cmb)
-    solid = superheat < 0.0
+    if budget.enriched:
+        p = budget.profiles
+        radius = budget.r_icb(t_cmb)
+        liquid = budget.composition(p.enclosed_mass(radius))
+        superheat = p.adiabat(r, t_cmb) - budget.melting_curve.t_melt(p.pressure(r), liquid)
+        inner = radius > 0.0
+        solid = jnp.where(inner, r <= radius, superheat < 0.0)
+        frozen_liquid = inner & jnp.any((r > radius + r[1]) & (superheat < 0.0))
+    else:
+        solid = budget.superheat(r, t_cmb) < 0.0
+        frozen_liquid = False
     changes = jnp.sum(jnp.abs(jnp.diff(solid.astype(jnp.int32))))
     # jnp.select takes the first true condition, the order of the nested checks.
     return jnp.select(
-        [~jnp.any(solid), jnp.all(solid), changes > 1, solid[0]],
+        [~jnp.any(solid), jnp.all(solid), (changes > 1) | frozen_liquid, solid[0]],
         [REGIME_FULLY_LIQUID, REGIME_FULLY_FROZEN, REGIME_SNOW, REGIME_BOTTOM_UP],
         REGIME_TOP_DOWN,
     )
