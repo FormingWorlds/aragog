@@ -19,7 +19,7 @@ import os
 
 import jax
 
-from aragog.solver.entropy_state import _probe_cmb_local, _probe_floor_weight, _probe_max, _probe_mode  # noqa: E402
+from aragog.solver.entropy_state import _probe_cmb_local, _probe_floor_weight, _probe_max, _probe_mode, _probe_overshoot, _probe_stable_k  # noqa: E402
 import jax.numpy as jnp
 import numpy as np
 from scipy.interpolate import PchipInterpolator
@@ -1024,6 +1024,8 @@ def compute_mlt(
         params.eddy_diff_thermal * kh_raw,
         jnp.full_like(kh_raw, -params.eddy_diff_thermal),
     )
+    if _probe_stable_k() > 0.0:
+        kappa_h = _probe_overshoot(kappa_h, dSdr, _probe_stable_k(), jnp)
 
     # Chemical eddy diffusivity from raw kh (before floor), with the logistic weight at w > 0
     kappa_c = kc_weight * jnp.where(

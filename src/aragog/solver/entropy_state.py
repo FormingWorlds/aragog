@@ -89,6 +89,28 @@ def _probe_cmb_local():
     return os.environ.get('ARAGOG_PROBE_CMB', '') == 'local'
 
 
+def _probe_stable_k():
+    """PROBE: ARAGOG_PROBE_STABLE=s1 turns on the neighbour overshoot; K from ARAGOG_PROBE_STABLE_K."""
+    if os.environ.get('ARAGOG_PROBE_STABLE', '') != 's1':
+        return 0.0
+    return float(os.environ.get('ARAGOG_PROBE_STABLE_K', '64'))
+
+
+def _probe_overshoot(kh, dsdr, k, xp):
+    """PROBE s1: max(kh, kh_nb (1 - r(|dS/dr| / w'))) from each convecting neighbour face, w' = x_nb / k."""
+    x = -dsdr
+    z = xp.zeros(1, dtype=kh.dtype)
+    ad = xp.sqrt(dsdr * dsdr + 1.0e-60)
+    out = kh
+    for kh_n, x_n in ((xp.concatenate([z, kh[:-1]]), xp.concatenate([z, x[:-1]])),
+                      (xp.concatenate([kh[1:], z]), xp.concatenate([x[1:], z]))):
+        wp = xp.where(x_n > 0.0, x_n, 0.0) / k
+        s = xp.clip(ad / xp.maximum(wp, 1.0e-300), 0.0, 1.0)
+        os_n = xp.where(wp > 0.0, kh_n * (1.0 - s * s * (3.0 - 2.0 * s)), 0.0)
+        out = xp.maximum(out, os_n)
+    return out
+
+
 def _probe_max(a, b, xp):
     """PROBE: p-norm smooth max (a^p + b^p)^(1/p), p = 8, for modes c2/c3; hard max otherwise."""
     if _probe_mode() in ('c2', 'c3'):
@@ -910,6 +932,8 @@ class EntropyState:
             else:
                 kappac = np.full_like(kh_raw, -self._eddy_diff_chem) * kc_weight
 
+            if _probe_stable_k() > 0.0:
+                eddy = _probe_overshoot(eddy, self._dSdr, _probe_stable_k(), np)
             kh_mlt_1 = float(eddy[0 if _probe_cmb_local() else 1]) if len(eddy) >= 2 else 0.0
             kh_floor_0 = 0.0
             # Melt-fraction-modulated kappa_h floor on cells with dS/dr < D only (see
