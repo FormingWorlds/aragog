@@ -82,7 +82,7 @@ Hirose et al. (2021)[^cite-hirose2021], Box 1, p. 649, give $D \approx 0.8$ for 
 - A $D_i$ outside $[0, 1]$, a negative or non-finite $\beta_i$, or a mass fraction, $D_i$ or $\beta_i$ off its default with another melting curve is refused when the module is built.
 - A $D_i$ below 1 for an element that the alloy holds, with `stratification = true`, is refused: the law needs a well-mixed outer core.
 - A state whose outer-core light elements sum to $1 - 10^{-6}$ or more, or whose density factor $1 - \sum_i \beta_i c_i$ falls below 0.8, raises an error at the end of the call.
-- Past the eutectic composition, the liquidus holds at its eutectic value; `core_past_eutectic` marks such a state.
+- Past the eutectic composition, the liquidus holds at its eutectic value; `core_past_eutectic` marks such a state. The core heat integral is cut at the CMB temperature where the outer core at the inner-core boundary reaches the eutectic, since the effective heat capacity steps there. The composition law and $Q_g$ keep their form past the eutectic: the module has no eutectic crystallization, and this is a known limit. For S or O alone (0.5 to 2 wt% with $D$ from 0 to 0.9, 3 wt% with $D = 0$) and the O-Si-H alloy of the validation case, on the 2 test cores of the validation page, every state 0.5 K above the crossing is in the snow regime or fully frozen and refused, so an accepted run does not cross it; alloys with 2 or more of S, C and O were not probed.
 - $D_i$ is constant, and the mass basis is taken for the binary values; the box does not state its basis.
 
 **Where this is checked.** [Validation: light elements of a growing inner core](../Validation/core.md#21-light-elements-of-a-growing-inner-core).
