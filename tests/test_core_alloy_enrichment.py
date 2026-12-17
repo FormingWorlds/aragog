@@ -961,7 +961,8 @@ def _crossing(budget):
     )
 
 
-# 14 wt% O with all D = 1 reaches the Fe-O eutectic at 237.9 GPa; at this alpha the core grows from the centre there.
+# 14 wt% O with all D = 1 reaches the Fe-O eutectic at 237.9 GPa; at this alpha the core grows
+# from the centre there.
 FIXED_EUTECTIC_ALLOY = {'melting_curve': 'alloy', 'w_O': 0.14, 'alpha': 1e-7}
 
 
@@ -983,6 +984,17 @@ def test_the_eutectic_crossing_at_the_boundary_is_a_kink(eutectic_crossing):
     budget, crossing = eutectic_crossing
     assert budget.t_freeze < crossing < budget.t_onset
     assert np.min(np.abs(budget._kinks - crossing)) < 1e-9
+
+
+@pytest.mark.parametrize(
+    'eutectic_crossing', [FIXED_EUTECTIC_ALLOY], indirect=True, ids=['fixed-O']
+)
+def test_the_fixed_alloy_grows_from_the_centre_at_its_eutectic_crossing(eutectic_crossing):
+    """Within 1 K on both sides of its crossing the O alloy of fixed composition grows from the
+    centre, so its kink and split checks run on states the budget accepts."""
+    budget, crossing = eutectic_crossing
+    for t_cmb in (crossing + 1.0, crossing + 0.5, crossing - 0.5, crossing - 1.0):
+        assert int(crystallization_regime(budget, t_cmb)) == REGIME_BOTTOM_UP, t_cmb
 
 
 @pytest.mark.parametrize('span', [0.002, 0.2, 1.0])
