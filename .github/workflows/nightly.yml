@@ -32,10 +32,9 @@ jobs:
       fail-fast: false
       matrix:
         part: [main-1, main-2, core-verification, core-solves, core-alloy-ledger, core-alloy-slow, lid-grid, lid-jax]
-    # Job time in recent runs: core solves 26-66 min, core verification 11-29, lid grid 15-33, lid jax 13-25,
-    # core alloy ledger 54 and core alloy slow 59 on EPYC 7763,
-    # the undivided main part 69-148 (tests 144-147 min on EPYC 7763 runners, 69-96 min on the others),
-    # which runs in 2 halves. 150 min leaves headroom for JAX warmup and conda cache misses.
+    # Job time in recent runs: core solves 26-66 min, core verification 11-29, lid grid 15-33, lid jax 13-25, alloy
+    # jobs up to 59 on EPYC 7763 (docs/Explanations/testing.md), the undivided main part 69-148 (tests 144-147 min on
+    # EPYC 7763, 69-96 on the others), which runs in 2 halves. 150 min leaves headroom for JAX warmup and conda caches.
     timeout-minutes: 150
     env:
       # The 3 longest core solves run alone on their own runner: beside the JAX lid tests the
@@ -46,7 +45,7 @@ jobs:
         tests/test_entropy_solver_core_module_smoke.py::test_a_resume_restarts_the_shell_where_the_previous_solve_ended
       # The alloy ledger calls run in 2 jobs with 3 workers each: core-alloy-ledger runs the 6 node calls
       # of the first file, core-alloy-slow the 2 calls of the second file and the 2 onset calls of
-      # CORE_ALLOY_ONSET (under coverage on EPYC 7763: 26-28 min per node call, 17-26 per onset call, 42 per slow call).
+      # CORE_ALLOY_ONSET (their call times on EPYC 7763 are in docs/Explanations/testing.md).
       CORE_ALLOY: >-
         tests/test_core_alloy_ledger.py
         tests/test_core_alloy_ledger_slow.py
