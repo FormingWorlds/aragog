@@ -108,7 +108,10 @@ def _probe_ov(kh, dsdr, r, p, dpdr, f, xp):
     hp = xp.maximum(p / xp.maximum(-dpdr, 1.0e-300), 1.0)
     src = xp.where(dsdr < 0.0, kh, 0.0)
     wgt = xp.exp(-2.0 * xp.abs(r[:, None] - r[None, :]) / (f * hp[None, :]))
-    return xp.maximum(kh, xp.max(src[None, :] * wgt, axis=1))
+    out = xp.maximum(kh, xp.max(src[None, :] * wgt, axis=1))
+    if os.environ.get('ARAGOG_PROBE_OV_CMB', '') == 'mask':  # no overshoot into the stable layer on the CMB
+        out = xp.where(xp.cumprod(xp.where(dsdr >= 0.0, 1.0, 0.0)) > 0.5, kh, out)
+    return out
 
 
 def _probe_overshoot(kh, dsdr, k, xp):
