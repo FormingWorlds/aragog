@@ -73,7 +73,7 @@ $$
 c_i = c_{i,0} \left(\frac{M_\text{c}}{M_\text{oc}}\right)^{1 - D_i},
 $$
 
-with $c_i$ the mass fraction in the outer core, $c_{i,0}$ the bulk fraction (`w_<el>`), $M_\text{c}$ the core mass, $M_\text{oc}$ the outer-core mass and $M_\text{ic}$ the inner-core mass. This is the integral of Nimmo (2015a)[^cite-nimmo2015a] Eq. 50, p. 39, which is written for $D = 0$. With $D_i = 1$ the element stays at its bulk value.
+with $c_i$ the mass fraction in the outer core, $c_{i,0}$ the bulk fraction (`w_<el>`), $M_\text{c}$ the core mass, $M_\text{oc}$ the outer-core mass and $M_\text{ic}$ the inner-core mass. This is the integral of Nimmo (2015a)[^cite-nimmo2015a] Eq. 50, p. 39, which is written for $D = 0$. Greenwood et al. (2021)[^cite-greenwood2021], eq. 10, p. 4, is written with $(c_s - c_l)$; the liquid mass balance gives $(c_l - c_s)$, which the code uses, with $c_s = D_i c_i$ and $c_l = c_i$ the solid and liquid fractions. With $D_i = 1$ the element stays at its bulk value.
 
 The budget evaluates the liquidus at this composition on every trial radius of the search for the inner-core boundary. In the gravitational term, $\alpha_c c$ of Nimmo (2015a) Eq. 63, p. 40, becomes $\sum_i \beta_i (1 - D_i)\, c_i$, with $\beta_i$ the compositional expansivity of element $i$, the fractional decrease of the outer-core density per unit mass fraction (`beta_<el>`).
 
