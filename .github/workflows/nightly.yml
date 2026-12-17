@@ -33,6 +33,7 @@ jobs:
       matrix:
         part: [main-1, main-2, core-verification, core-solves, core-alloy-ledger, core-alloy-slow, lid-grid, lid-jax]
     # Job time in recent runs: core solves 26-66 min, core verification 11-29, lid grid 15-33, lid jax 13-25,
+    # core alloy ledger about 54 and core alloy slow about 67 on EPYC 7763 (estimate from the call times),
     # the undivided main part 69-148 (tests 144-147 min on EPYC 7763 runners, 69-96 min on the others),
     # which runs in 2 halves. 150 min leaves headroom for JAX warmup and conda cache misses.
     timeout-minutes: 150
@@ -43,11 +44,13 @@ jobs:
         tests/test_entropy_solver_core_module_smoke.py::test_a_stratified_default_start_keeps_the_core_and_closes_its_heat
         tests/test_entropy_solver_core_module_smoke.py::test_a_core_heated_from_above_warms_its_top_and_closes_its_heat
         tests/test_entropy_solver_core_module_smoke.py::test_a_resume_restarts_the_shell_where_the_previous_solve_ended
-      # The 2 alloy ledger files run in 2 jobs with 3 workers each (core-alloy-ledger, core-alloy-slow):
-      # under coverage the 8 long calls of the first take 14 to 29 min each, the 2 of the second 21 to 38.
+      # The alloy ledger calls run in 2 jobs with 3 workers each: core-alloy-ledger runs the 6 node calls
+      # of the first file, core-alloy-slow the 2 calls of the second file and the 2 onset calls of
+      # CORE_ALLOY_ONSET (under coverage 14 to 29 min per node or onset call, 21 to 38 per slow call).
       CORE_ALLOY: >-
         tests/test_core_alloy_ledger.py
         tests/test_core_alloy_ledger_slow.py
+      CORE_ALLOY_ONSET: tests/test_core_alloy_ledger.py::test_an_enriched_call_across_the_onset_converges_with_the_tolerance
       # The JAX lid test files run on their own runner with 2 workers: their workers hold the
       # most compiled JAX programs of the suite.
       LID_JAX: >-
@@ -147,11 +150,11 @@ jobs:
         if: startsWith(matrix.part, 'core-alloy-')
         run: |
           case "${{ matrix.part }}" in
-            core-alloy-ledger) sel=tests/test_core_alloy_ledger.py ;;
-            core-alloy-slow) sel=tests/test_core_alloy_ledger_slow.py ;;
+            core-alloy-ledger) sel=(tests/test_core_alloy_ledger.py --deselect="$CORE_ALLOY_ONSET") ;;
+            core-alloy-slow) sel=(tests/test_core_alloy_ledger_slow.py "$CORE_ALLOY_ONSET") ;;
             *) echo "no test selection for part ${{ matrix.part }}"; exit 1 ;;
           esac
-          pytest "$sel" -m "unit or smoke or integration or slow" -n 3 -o "addopts=" -ra \
+          pytest "${sel[@]}" -m "unit or smoke or integration or slow" -n 3 -o "addopts=" -ra \
             --timeout=2700 --timeout-method=thread --durations=30 \
             --cov=aragog --cov-report=term-missing --cov-fail-under=0
 
@@ -193,7 +196,7 @@ jobs:
           ids() { pytest "$@" "${M[@]}" --collect-only -q -p no:xdist -o "addopts=" | grep '::' | sort; }
           skip=(--ignore=tests/test_core_verification_page.py --ignore=tests/test_surface_lid_v2_grid.py $(printf -- '--deselect=%s ' $CORE_SOLVES) $(printf -- '--ignore=%s ' $LID_JAX $CORE_ALLOY))
           main1="$(ids tests $(printf -- '--ignore=%s ' $MAIN_2) "${skip[@]}")"; main2="$(ids $MAIN_2 "${skip[@]}")"
-          parts="$(printf '%s\n' "$main1" "$main2" "$(ids tests/test_core_verification_page.py)" "$(ids $CORE_SOLVES)" "$(ids tests/test_core_alloy_ledger.py)" "$(ids tests/test_core_alloy_ledger_slow.py)" "$(ids tests/test_surface_lid_v2_grid.py)" "$(ids $LID_JAX)" | sort)"
+          parts="$(printf '%s\n' "$main1" "$main2" "$(ids tests/test_core_verification_page.py)" "$(ids $CORE_SOLVES)" "$(ids tests/test_core_alloy_ledger.py --deselect="$CORE_ALLOY_ONSET")" "$(ids tests/test_core_alloy_ledger_slow.py "$CORE_ALLOY_ONSET")" "$(ids tests/test_surface_lid_v2_grid.py)" "$(ids $LID_JAX)" | sort)"
           diff <(ids tests) <(echo "$parts") || { echo 'the parts do not collect every test exactly once'; exit 1; }
           pytest $LID_JAX "${M[@]}" -n 2 -o "addopts=" -ra \
             --timeout=2700 --timeout-method=thread --durations=30 \
