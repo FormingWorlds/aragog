@@ -122,29 +122,29 @@ Each case below says why the check exists, what it tests, how we know the right 
 
 ## The switch weight on the mixing flux
 
-**Why this check exists.** With the default switch width $w$ the chemical eddy diffusivity $\kappa_c$ carries the logistic weight $1/(1 + e^u)$, $u = (\partial S/\partial r)/w$ ([Heat flow down a weakly stable face](../Explanations/mixing_length.md#heat-flow-down-a-weakly-stable-face)). If the code lost this weight, or used $1/(1 + e^{-u})$ in its place, a stable face would mix melt fraction at the unweighted rate: at $u = 20$ about $5 \times 10^8$ times the weighted rate, where the hard switch gives 0.
+**Why this check exists.** With the default switch width $w$ the chemical eddy diffusivity $\kappa_c$ carries the weight $r$ of the onset law: 0 on a stable face, 1 for $-\partial S/\partial r \ge w$ ([No eddy flux on a stable face](../Explanations/mixing_length.md#no-eddy-flux-on-a-stable-face)). If the code lost this weight, a face just on the unstable side would mix melt fraction at the unweighted rate; if it put the weight on the wrong side, a stable face would mix.
 
-**What it tests.** A mush profile on the small mesh of the core-module tests (`_build_numpy_solver` in `tests/test_jax_dsdt_core_module.py`, 8 interior faces), with `kappah_floor` = 0 and `eddy_diffusivity_thermal` = 1. The gradient of every face is set to $u\,w$, for $u$ from $-10$ to 40 in steps of 0.5. At each $u$ the NumPy right-hand side runs 3 times:
+**What it tests.** A mush profile on the small mesh of the core-module tests (`_build_numpy_solver` in `tests/test_jax_dsdt_core_module.py`, 8 interior faces), with `kappah_floor` = 0 and `eddy_diffusivity_thermal` = 1. The gradient of every face is set to $u\,w$, with $u = (\partial S/\partial r)/w$ from $-4$ to 1 in steps of 0.125. At each $u$ the NumPy right-hand side runs 3 times:
 
 1. at the default $w$ with `eddy_diffusivity_chemical` = 1 (the code);
 2. at $w = 0$ with a fixed $\kappa_c = 1$ m$^2$ s$^{-1}$ (for the reference);
 3. at $w = 0$ with `eddy_diffusivity_chemical` = 1 (the hard switch, for the plot only).
 
-**How we know the right answer.** $J_\mathrm{mix}$ is linear in $\kappa_c$, and its other factors do not depend on $w$. Call $\kappa_h^\mathrm{raw}$ the mixing-length $\kappa_h$ before the floor; run 1 gives it, because its floor is 0 and its thermal factor is 1. So on every face the flux of run 1 must equal $1/(1 + e^u)$ times $\kappa_h^\mathrm{raw}$ (in m$^2$ s$^{-1}$) times the flux of run 2 per 1 m$^2$ s$^{-1}$. This reference does not use the weight of the code.
+**How we know the right answer.** $J_\mathrm{mix}$ is linear in $\kappa_c$, and its other factors do not depend on $w$. Call $\kappa_h^\mathrm{raw}$ the mixing-length $\kappa_h$ before the floor; run 1 gives it, because its floor is 0 and its thermal factor is 1. So on every face the flux of run 1 must equal $r$ times $\kappa_h^\mathrm{raw}$ (in m$^2$ s$^{-1}$) times the flux of run 2 per 1 m$^2$ s$^{-1}$, and 0 on a stable face. The test computes $r$ from the face gradient of the state.
 
-**Why it matters.** The weight decides how much latent heat a weakly stable mush layer moves: at $u = 20$ the mixing flux is $2.1 \times 10^{-9}$ of its unweighted value.
+**Why it matters.** The weight decides how much latent heat a mush layer moves next to the onset of convection, and that a stable mush layer moves none.
 
-![Median magnitude of the mixing flux against the face gradient over the switch width, for the hard switch, no weight and the logistic weight](../assets/validation/mixing_flux_switch_weight.svg#only-light){ width="80%" }
-![Median magnitude of the mixing flux against the face gradient over the switch width, for the hard switch, no weight and the logistic weight](../assets/validation/mixing_flux_switch_weight_dark.svg#only-dark){ width="80%" }
+![Median magnitude of the mixing flux against the face gradient over the switch width, for the hard switch, no weight and the onset weight](../assets/validation/mixing_flux_onset_weight.svg#only-light){ width="80%" }
+![Median magnitude of the mixing flux against the face gradient over the switch width, for the hard switch, no weight and the onset weight](../assets/validation/mixing_flux_onset_weight_dark.svg#only-dark){ width="80%" }
 
-**How to read the plot.** The x axis is $u$; positive $u$ is a stable face. The y axis is the median $|J_\mathrm{mix}|$ over the 8 faces, in W m$^{-2}$, on a logarithmic scale. The dotted line is the hard switch: it is 0 for $u > 0$ and below the plot at $u = 0$. The dashed line is the default switch without the weight on $\kappa_c$; the solid line is the code. A pass is a solid line that follows the dashed line for $u \ll 0$, is half of it at $u = 0$, and for $u \gg 0$ is about $e^{-u}$ times it. Above $u = 21$ the solid line is below $10^{-6}$ W m$^{-2}$ and leaves the plot.
+**How to read the plot.** The x axis is $u$; positive $u$ is a stable face. The y axis is the median $|J_\mathrm{mix}|$ over the 8 faces, in W m$^{-2}$. The dotted line is the hard switch. The dashed line is the default switch without the weight on $\kappa_c$; the solid line is the code. A pass is a solid line that lies on the dashed line for $u \le -1$, falls below it between $-1$ and 0, and is 0 for $u \ge 0$. The dashed and solid lines lie below the dotted line, because the onset drive is below the hard-switch drive.
 
 ??? info "Test details"
-    - Reference: $1/(1 + e^u)\,\kappa_h^\mathrm{raw}\,J_\mathrm{mix}(\kappa_c = 1)$ per face, with $u$ from the face gradient of the state.
-    - Tolerance: relative $10^{-12}$ on all 808 faces (the 8 interior faces at each of the 101 values of $u$; measured $3.1 \times 10^{-15}$); median ratio to the unweighted flux 0.881 at $u = -2$ and 0.5 at $u = 0$, to $2 \times 10^{-3}$.
-    - Discrimination: the code without the weight fails at the first point, $u = -10$, with a relative error of $4.55 \times 10^{-5}$ (about $e^{-10}$; the $u$ of the faces is $-9.997$ to $-10.000$); without the weight the error is about $e^{u}$, $5 \times 10^8$ at $u = 20$.
-    - Test id: `tests/test_mixing_face_flux_validation.py::test_the_mixing_flux_of_a_mush_takes_the_logistic_weight`
-    - Command: `pytest tests/test_mixing_face_flux_validation.py -k logistic_weight` (add `--validation-plots` to write the plot pair)
+    - Reference: $r\,\kappa_h^\mathrm{raw}\,J_\mathrm{mix}(\kappa_c = 1)$ per face, with $r$ from the face gradient of the state.
+    - Tolerance: relative $10^{-12}$ on all 328 faces (the 8 interior faces at each of the 41 values of $u$; measured $4.4 \times 10^{-16}$); exactly 0 for $u \ge 0$; median ratio to the unweighted flux 1 at $u = -1$ and 0.5 at $u = -1/2$, to $2 \times 10^{-3}$.
+    - Discrimination: the code without the weight fails at $u = -1$, where the faces lie at $u = -0.9997$, just inside the ramp, with a relative error of $2.1 \times 10^{-7}$; at $u = -1/2$ its error is 1.
+    - Test id: `tests/test_mixing_face_flux_validation.py::test_the_mixing_flux_of_a_mush_takes_the_onset_weight`
+    - Command: `pytest tests/test_mixing_face_flux_validation.py -k onset_weight` (add `--validation-plots` to write the plot pair)
 
 ## Known limit: speed under a falling liquidus
 

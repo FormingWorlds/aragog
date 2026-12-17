@@ -113,7 +113,7 @@ $$
 F_\mathrm{mix} = -\kappa_c\,\rho\,T_\mathrm{fus}\,\Delta S_\mathrm{fus}\,\frac{\partial \phi}{\partial r}.
 $$
 
-- $\kappa_c$ is the chemical eddy diffusivity (m$^2$ s$^{-1}$), set by `eddy_diffusivity_chemical` ([Heat transport](heat_transport.md#phase-modulated-floor)); with $w > 0$ the [switch](mixing_length.md#heat-flow-down-a-weakly-stable-face) weights it toward 0 a few $w$ on the stable side.
+- $\kappa_c$ is the chemical eddy diffusivity (m$^2$ s$^{-1}$), set by `eddy_diffusivity_chemical` ([Heat transport](heat_transport.md#phase-modulated-floor)); with $w > 0$ the [switch](mixing_length.md#no-eddy-flux-on-a-stable-face) weights it by $r$, which is 0 on a stable face.
 - $\rho$ is the density (kg m$^{-3}$) and $\Delta S_\mathrm{fus} = S_\mathrm{liq} - S_\mathrm{sol}$ the entropy of fusion (J kg$^{-1}$ K$^{-1}$) at the local pressure.
 - $T_\mathrm{fus}$ is the fusion temperature (K), the mean of the solidus and liquidus temperatures at the pressure of the face. The EOS defines the latent heat as $L = T_\mathrm{fus}\,\Delta S_\mathrm{fus}$, so $\rho\,T_\mathrm{fus}\,\Delta S_\mathrm{fus} = \rho L$, the latent heat per volume.
 

@@ -520,31 +520,41 @@ Which rule causes the gap in this run is not measured; near $96\text{ Myr}$ in t
 ## The switch at zero entropy gradient
 
 The mixing-length law turns convection on where the entropy gradient $\partial S/\partial r$ becomes negative.
-By default it does so over a small width $w$ = `energy.mlt_switch_width` ($10^{-8}$ J kg$^{-1}$ K$^{-1}$ m$^{-1}$), with the softplus drive and the logistic weight on the floor and on $\kappa_c$ of [Mixing-length theory](../Explanations/mixing_length.md#the-switch-at-zero-entropy-gradient).
-The cases below check that formula, its limit far from the switch, the hard switch at $w = 0$, and the agreement of the NumPy and JAX code inside the switch.
+By default it does so over a small width $w$ = `energy.mlt_switch_width` ($10^{-8}$ J kg$^{-1}$ K$^{-1}$ m$^{-1}$) on the unstable side only, with the onset drive $x^2/(x + w)$ and the weight $r$ on the floor and on $\kappa_c$ of [Mixing-length theory](../Explanations/mixing_length.md#the-switch-at-zero-entropy-gradient).
+The cases below check that formula, its approach to the hard switch far from 0, the hard switch at $w = 0$, and the agreement of the NumPy and JAX code inside the switch.
 The last part is a record of coupled runs that shows what the switch does in a run; it is not a test.
 In this section $x = -\partial S/\partial r$, and $a$ is the factor of the inviscid branch, $\kappa_h = a\,x^{1/2}$ with the hard switch.
 
-### The smooth law against its closed form, slope and limit
+### The onset law against its closed form and the hard switch
 
-**Why this check exists.** A wrong sign, a wrong factor or a lost term in the softplus drive or the logistic weight changes the eddy diffusivity near every adiabatic face, and with it the heat flux of a convecting melt.
+**Why this check exists.** A wrong sign, a wrong factor or a lost term in the drive or the weight changes the eddy diffusivity near every adiabatic face, and with it the heat flux of a convecting melt. A law that leaves a small eddy diffusivity on a stable face carries heat down the entropy gradient.
 
-**What it tests.** The JAX `compute_mlt` computes $\kappa_h$ and $\kappa_c$ (the thermal and chemical eddy diffusivities) on 2001 gradients with $x$ from $-100w$ to $100w$ and on 800 gradients with $|x|$ from $10^{-3}w$ to $10^6 w$, on the inviscid and the viscous branch, with the floor off and on. A second test follows the inviscid branch from $x = -40w$ to $40w$ in 8001 points.
+**What it tests.** The JAX `compute_mlt` computes $\kappa_h$ and $\kappa_c$ (the thermal and chemical eddy diffusivities) on 1301 gradients with $x$ from $-3w$ to $10w$ and on 401 gradients with $|x|$ from $10^{-3}w$ to $10^6 w$, on the inviscid and the viscous branch, with the floor off and on. Further tests check that:
 
-**How we know the right answer.** The closed form of the law, with the logistic weight on the floor and on $\kappa_c$, written out in the test with an independent logistic function (`scipy.special.expit`), gives every value. Its second derivative on the inviscid branch has the largest magnitude $0.0745\,a\,w^{-3/2}$, at $x = -1.34w$, and at $x = 0$ the law gives $a (w \ln 2)^{1/2}$.
+- a stable face ($x \le 0$) has $\kappa_h = \kappa_c = 0$ exactly, with the floor on;
+- the slope of the convective flux at $x = 0^+$ falls to 0 with $x$, so the flux is continuously differentiable at the onset;
+- from $x = w$ on, $\kappa_h$ and $\kappa_c$ are the hard-switch values times $(x/(x + w))^{p}$, with $p = 1/2$ on the inviscid and 1 on the viscous branch, on the JAX and on the NumPy path;
+- the reverse-mode Jacobian of $\kappa_c$, as CVODE uses it, equals a central difference inside and next to the ramp.
 
-**Why it matters.** Every convecting face of a run uses this law, so a wrong drive or weight changes the heat flux of a magma ocean. Far from the switch the smooth law must give the hard law, so the law changes only on faces within a few $w$ of 0 (for a positive `eddy_diffusivity_chemical`). A convecting layer can sit there: on the inviscid branch the hard-switch gradient that carries a flux $F$ is $x = [F/(\rho T a)]^{2/3}$, which is $0.75w$ at $F = 10^3$ W m$^{-2}$ for the melt cell of [Mixing-length theory](../Explanations/mixing_length.md#the-switch-at-zero-entropy-gradient) and $70w$ at $9 \times 10^5$ W m$^{-2}$.
+**How we know the right answer.** The closed form of the law, written out in the test with its own drive and weight functions, gives every value. On the inviscid branch $\kappa_h = a\,d^{1/2}$, so $\kappa_h/\kappa_{h,0} = (x/(x+w))^{1/2}$; on the viscous branch $\kappa_h$ is proportional to the drive, so the ratio is $x/(x+w)$. Both differ from 1 by at most $w/x$.
 
-![Eddy diffusivity and its slope against x/w for the hard switch and the softplus drive](../assets/validation/mlt_switch_width_law.svg#only-light){ width="90%" }
-![Eddy diffusivity and its slope against x/w for the hard switch and the softplus drive](../assets/validation/mlt_switch_width_law_dark.svg#only-dark){ width="90%" }
+**Why it matters.** Every convecting face of a run uses this law, so a wrong drive or weight changes the heat flux of a magma ocean. Far from the switch the law must approach the hard law. A convecting layer can sit near the switch: on the inviscid branch the hard-switch gradient that carries a flux $F$ is $x = [F/(\rho T a)]^{2/3}$, which is $0.75w$ at $F = 10^3$ W m$^{-2}$ for the melt cell of [Mixing-length theory](../Explanations/mixing_length.md#the-switch-at-zero-entropy-gradient) and $70w$ at $9 \times 10^5$ W m$^{-2}$.
 
-**How to read the plot.** The x axis of both panels is $x/w$. The left panel shows $\kappa_h/(a w^{1/2})$, the right panel its slope $\mathrm{d}\kappa_h/\mathrm{d}x$ in units of $a w^{-1/2}$. The dashed lines are the hard switch: $\kappa_h$ starts at $x = 0$ with an infinite slope. The solid lines are the smooth law: the slope stays below 0.32. A pass is a solid line that meets the dashed line a few $w$ from 0.
+![Eddy diffusivity and convective flux against x/w for the hard switch and the onset law](../assets/validation/mlt_onset_law.svg#only-light){ width="90%" }
+![Eddy diffusivity and convective flux against x/w for the hard switch and the onset law](../assets/validation/mlt_onset_law_dark.svg#only-dark){ width="90%" }
+
+**How to read the plot.** The x axis of both panels is $x/w$, from $-3$ to 10. The left panel shows $\kappa_h/(a w^{1/2})$ on the inviscid branch, the right panel the convective flux $J = \rho T \kappa_h x$ in units of $\rho T a w^{3/2}$. The dashed lines are the hard switch: $\kappa_h$ starts at $x = 0$ with an infinite slope. The solid lines are the onset law: $\kappa_h$ starts with a finite slope, and $J$ leaves 0 with a slope of 0. Both laws are 0 for $x \le 0$.
+
+![Relative difference of the onset law from the hard switch against x/w on log axes](../assets/validation/mlt_onset_law_tail.svg#only-light){ width="70%" }
+![Relative difference of the onset law from the hard switch against x/w on log axes](../assets/validation/mlt_onset_law_tail_dark.svg#only-dark){ width="70%" }
+
+**How to read the plot.** The x axis is $x/w$ from 1 to $10^6$ and the y axis $1 - \kappa_h/\kappa_{h,0}$, both on log scales. The 2 solid lines are the inviscid and the viscous branch; the dotted line is $w/x$. The viscous line lies on $w/x$ and the inviscid line near half of it, so the law approaches the hard switch as a power of $x$, not exponentially. The test asserts the closed-form ratio at every point and that no point lies above $w/x$.
 
 ??? info "Test details"
-    - Reference: the closed form of the softplus drive and the logistic weight
-    - Tolerance: relative $10^{-12}$ against the closed form; $|\kappa_h''| \le 1.05 \times 0.0745\,a\,w^{-3/2}$; $\kappa_h(0) = a (w \ln 2)^{1/2}$ to $10^{-12}$; relative change from the hard switch $6.71 \times 10^{-4}$ (to 1 %) at $x = 5w$ and below $10^{-10}$ at $20w$ and $40w$
-    - Test id: `tests/test_mlt_switch_width.py::test_the_smooth_law_matches_its_closed_form`, `tests/test_mlt_switch_width.py::test_the_smooth_law_curvature_is_bounded_and_converges_outside_the_band`
-    - Command: `pytest tests/test_mlt_switch_width.py -m reference_pinned`
+    - Reference: the closed form of the onset drive and the weight $r$
+    - Tolerance: relative $10^{-12}$ against the closed form; exactly 0 on a stable face; the slope ratio of the flux at $x = 0^+$ is 10 per decade of $x$ to 5 %; the Jacobian diagonal to $10^{-6}$ of its largest value
+    - Test id: `tests/test_mlt_onset_law.py::test_the_onset_law_matches_its_closed_form`, `tests/test_mlt_onset_law.py::test_a_stable_face_carries_no_convective_flux`, `tests/test_mlt_onset_law.py::test_the_convective_flux_is_c1_at_the_onset`, `tests/test_mlt_onset_law.py::test_the_onset_law_against_the_hard_switch`, `tests/test_mlt_switch_width.py::test_the_law_from_one_width_is_the_hard_switch_at_the_drive`, `tests/test_mlt_switch_width.py::test_the_numpy_law_matches_its_closed_form_against_the_hard_switch`, `tests/test_kappa_c_onset_weight.py::test_jax_kappa_c_derivative_in_the_band_matches_a_finite_difference`
+    - Command: `pytest tests/test_mlt_onset_law.py tests/test_mlt_switch_width.py tests/test_kappa_c_onset_weight.py`
 
 ### Zero width gives the hard switch
 
@@ -552,7 +562,7 @@ In this section $x = -\partial S/\partial r$, and $a$ is the factor of the invis
 
 **What it tests.** At $w = 0$ the JAX `compute_mlt` runs on 14 gradients from $-1$ to $10^{-4}$, with $D = 0$ and $D = 10^{-6}$, in 3 regimes. The NumPy right-hand side of a 15-node solver runs on 9 entropy profiles. The test compares 57 arrays: $\kappa_h$, $\kappa_c$, the Reynolds number, the viscous velocity, $\mathrm{d}S/\mathrm{d}t$ and $\partial S/\partial r$.
 
-**How we know the right answer.** The stored arrays come from the hard-switch code, made with the builder script in `tests/reference/`.
+**How we know the right answer.** The stored arrays come from the hard-switch code, made with the builder script in `tests/reference/`. The CMB node takes the law of its own face also at $w = 0$, so its NumPy $\kappa_h$ is that of its own gradient.
 
 **Why it matters.** The hard switch stays available for comparisons with SPIDER and for runs that set `convective_threshold`.
 

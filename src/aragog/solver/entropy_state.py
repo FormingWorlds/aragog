@@ -125,8 +125,8 @@ def stable_face_mixing(
 ) -> tuple[int, float, float]:
     """Count the interior stable faces where mixing carries more heat than conduction.
 
-    A face of 0..N-1 counts when ``dS/dr > 0`` and ``|J_conv| > |J_cond|``. The surface boundary
-    condition sets the gradient of the surface face, so it does not count. The phase-mixing flux
+    A face of 1..N-1 counts when ``dS/dr > 0`` and ``|J_conv| > |J_cond|``. The boundary conditions
+    set the gradients of the CMB and surface faces, so neither counts. The phase-mixing flux
     ``J_mix`` takes the chemical eddy diffusivity, which has no floor, so it is reported apart.
 
     Parameters
@@ -146,14 +146,15 @@ def stable_face_mixing(
         The count, and the largest ``|J_conv|`` and ``|J_mix|`` over the stable interior faces
         [W m^-2] (0.0 without one).
     """
-    g, fc, fk, fm = (np.ravel(a)[:-1] for a in (dsdr, jconv, jcond, jmix))
+    g, fc, fk, fm = (np.ravel(a)[1:-1] for a in (dsdr, jconv, jcond, jmix))
     stable = g > 0.0
     count = int(np.count_nonzero(stable & (np.abs(fc) > np.abs(fk))))
     return count, *(float(np.max(np.abs(f[stable]), initial=0.0)) for f in (fc, fm))
 
 
 class MLTDiffusivityError(RuntimeError):
-    """A finite state gave a negative or non-finite mixing-length kappa_h or kappa_c."""
+    """A finite state gave a negative or non-finite mixing-length kappa_h or kappa_c, or one
+    other than 0 on a stable face under the onset law."""
 
 
 def check_mlt_diffusivities(

@@ -33,10 +33,10 @@ There is no explicit "superadiabatic gradient" subtraction in the entropy formul
 
 For the default positive `eddy_diffusivity_thermal`, where $\kappa_h$ is above 0 depends on the switch width $w$ = `energy.mlt_switch_width`:
 
-- With the default $w > 0$ the drive, the floor and $\kappa_c$ turn on smoothly around $\partial S/\partial r = 0$, so stable nodes near 0 also keep a small $\kappa_h$. [Mixing-length theory](mixing_length.md#the-switch-at-zero-entropy-gradient) gives the law.
+- With the default $w > 0$ the drive, the floor and $\kappa_c$ turn on over a width $w$ on the unstable side of $\partial S/\partial r = 0$, so $\kappa_h > 0$ only on unstable nodes, as with the hard switch. [Mixing-length theory](mixing_length.md#the-switch-at-zero-entropy-gradient) gives the law.
 - With $w = 0$, $\kappa_h > 0$ only on unstable nodes and on nodes with the floor. The [next subsection](#the-hard-switch-and-the-convective-threshold) is about this hard switch, which a positive `convective_threshold` $D$ needs.
 
-A negative `eddy_diffusivity_thermal` sets $\kappa_h$ to its magnitude on every node and raises it to the floor where the floor acts. The CMB node takes the larger of the mixing-length $\kappa_h$ of the node above it and its own floor ([Eddy diffusivity at the CMB node](#eddy-diffusivity-at-the-cmb-node)).
+A negative `eddy_diffusivity_thermal` sets $\kappa_h$ to its magnitude on every node and raises it to the floor where the floor acts. The CMB node follows the rule of every other node ([Eddy diffusivity at the CMB node](#eddy-diffusivity-at-the-cmb-node)).
 
 ### The hard switch and the convective threshold
 
@@ -90,42 +90,31 @@ where $\kappa_h^\mathrm{floor}(\phi)$ follows the melt fraction $\phi$ across th
 - about `kappah_floor` in a liquid, half of it at the ramp centre, and $4.8 \times 10^{-3}$ of it in a solid (0.048 m$^2$ s$^{-1}$ at `kappah_floor` = 10), with the rheology off;
 - exactly 0 in a fully solid cell ($\phi = 0$) with `rheology.enabled = true` ([Solid-state convection, Section 7](solid_state_convection.md#7-interaction-with-the-eddy-diffusivity-floor)).
 
-With $w = 0$ the floor acts only on cells with $\partial S/\partial r < D$, and it is zero in layers with a stable gradient above $D$. The default $w > 0$ weights it by the logistic $f$ of the [smooth switch](mixing_length.md#the-switch-at-zero-entropy-gradient): it is $2.1 \times 10^{-9}$ of the floor at a stable gradient of $20w$. So the floor lifts $\kappa_h$ on unstable cells and on the band just above $\partial S/\partial r = 0$. SPIDER carries no eddy-diffusivity floor, so $\kappa_h^\mathrm{floor}=0$ in stratified layers is the SPIDER-consistent limit. Removing the floor on steep stable gradients keeps a just-frozen, stably-stratified front cell from receiving a spurious sign-flipped convective flux that would otherwise pin it below its solidus. The thermal and chemical eddy diffusivities also accept independent scale factors:
+With $w = 0$ the floor acts only on cells with $\partial S/\partial r < D$, and it is zero in layers with a stable gradient above $D$. The default $w > 0$ weights it by the weight $r$ of the [onset law](mixing_length.md#the-switch-at-zero-entropy-gradient): 0 on a stable face, 1 for $-\partial S/\partial r \ge w$. So the floor lifts $\kappa_h$ on unstable cells only. SPIDER carries no eddy-diffusivity floor, so $\kappa_h^\mathrm{floor}=0$ in stratified layers is the SPIDER-consistent limit. Removing the floor on steep stable gradients keeps a just-frozen, stably-stratified front cell from receiving a spurious sign-flipped convective flux that would otherwise pin it below its solidus. The thermal and chemical eddy diffusivities also accept independent scale factors:
 
 | Key | Meaning |
 |-----|---------|
 | `eddy_diffusivity_thermal` | Factor on the mixing-length $\kappa_h$, before the floor. A negative value sets $\kappa_h$ to its magnitude on every node (the SPIDER convention). |
-| `eddy_diffusivity_chemical` | Factor on the mixing-length $\kappa_h$, before the floor and before `eddy_diffusivity_thermal`, that gives $\kappa_c$. A negative value sets $\kappa_c$ to its magnitude. With `mlt_switch_width` $w > 0$, $\kappa_c$ of either setting is multiplied by the logistic weight $1/(1 + e^{(\partial S/\partial r)/w})$ of the [switch](mixing_length.md#the-switch-at-zero-entropy-gradient). |
+| `eddy_diffusivity_chemical` | Factor on the mixing-length $\kappa_h$, before the floor and before `eddy_diffusivity_thermal`, that gives $\kappa_c$. A negative value sets $\kappa_c$ to its magnitude on every node. With `mlt_switch_width` $w > 0$, a positive setting is multiplied by the weight $r$ of the [onset law](mixing_length.md#the-switch-at-zero-entropy-gradient). |
 
 ### Eddy diffusivity at the CMB node
 
 What eddy diffusivity does the core-mantle boundary (CMB) node get, and how much heat does convection then carry out of the core?
 
-At every switch width the CMB node (node 0) takes the mixing-length eddy diffusivity of node 1, the node above it, or its own floor, whichever is larger.
-So at $D = 0$ the flux out of the core does not change when node 1 moves onto or off its floor.
+The CMB node (node 0) follows the same rule as every other node: the mixing-length eddy diffusivity from its own entropy gradient, or its own [floor](#phase-modulated-floor), whichever is larger,
 
-With `core_bc` `energy_balance` or `gradient`, the convective flux at node 0 is part of the CMB flux, so Aragog needs $\kappa_h[0]$.
-With the `nearest_boundary` profile the mixing length is 0 at the CMB; with `constant` node 0 has a length, but its gradient is the CMB gradient of the state, set by the core energy balance.
+$$
+\kappa_h[0] = \max\!\big(\kappa_h^\mathrm{mlt}[0],\ \kappa_h^\mathrm{floor}[0]\big).
+$$
+
+Here $\kappa_h^\mathrm{mlt}[0]$ is the mixing-length value of node 0 and $\kappa_h^\mathrm{floor}[0]$ its floor (its own melt fraction; with `mlt_switch_width` $w = 0$ only where $\partial S/\partial r[0] < D$, with $w > 0$ times the weight $r$ of the [onset law](mixing_length.md#the-switch-at-zero-entropy-gradient)).
+So $\kappa_h[0]$ does not depend on node 1, and over a stable CMB gradient it is 0 (for a positive `eddy_diffusivity_thermal` and $D = 0$).
+Heat then crosses the CMB face by conduction only.
 Bower et al. (2018) do not use the node law at the CMB: they set the CMB flux from the energy balance of the lowest cell.
-SPIDER takes the value of node 1 at the CMB (`energy.c`). Aragog sets
 
-$$
-\kappa_h[0] = \max\!\big(\kappa_h^\mathrm{mlt}[1],\ \kappa_h^\mathrm{floor}[0]\big),
-$$
-
-with $\kappa_h^\mathrm{mlt}[1]$ the mixing-length value of node 1 before the floor and $\kappa_h^\mathrm{floor}[0]$ the [floor](#phase-modulated-floor) of node 0 (its own melt fraction; with `mlt_switch_width` $w = 0$ only where $\partial S/\partial r[0] < D$, with $w > 0$ times the logistic weight of the [smooth switch](mixing_length.md#the-switch-at-zero-entropy-gradient)).
-With `kappah_floor = 0` this is the SPIDER rule.
-
-The floor of node 1 is not copied, because it switches with the sign of $S_1 - S_0$, the entropy difference of the 2 lowest cells (at $D = 0$).
-A copied floor sends a downward flux across a stable CMB gradient while $S_1 < S_0$, and none while $S_1 > S_0$: $2.9 \times 10^3$ W m$^{-2}$ in the test state of the Validation page, against a CMB flux of $7 \times 10^{-4}$ W m$^{-2}$.
-
-- With $w = 0$ and $\partial S/\partial r[0] \ge D$: only the mixing-length part of node 1 acts, so a downward flux $-\rho T \kappa_h^\mathrm{mlt}[1]\,\partial S/\partial r$ remains where node 1 convects, as in SPIDER.
-- With $w = 0$ and $\partial S/\partial r[0] < D$: the CMB node keeps at least its own floor, also when node 1 is stable.
-- With the default $w > 0$ node 0 keeps a logistic share of its floor also over a stable CMB. With $\kappa_h^\mathrm{floor}(\phi_0)$ the floor of node 0 before the logistic weight, a downward floor flux of magnitude $\rho T \kappa_h^\mathrm{floor}(\phi_0)\,\partial S/\partial r[0] / (1 + e^{\partial S/\partial r[0]/w})$ remains. It acts only within a few $w$ of $\partial S/\partial r[0] = 0$ on the stable side and is at most $0.2785\,\rho T \kappa_h^\mathrm{floor}(\phi_0)\, w$, at $\partial S/\partial r[0] = 1.278 w$: 0.61 W m$^{-2}$ at 5500 kg m$^{-3}$, 4000 K, a floor of 10 m$^2$ s$^{-1}$ and the default $w = 10^{-8}$ J kg$^{-1}$ K$^{-1}$ m$^{-1}$.
-  The mixing-length value of node 1 also follows the smooth law, so while node 1 lies within a few $w$ of a zero gradient, $\kappa_h^\mathrm{mlt}[1]$ can exceed this floor share by orders of magnitude and sets the downward flux through the maximum.
-- At $D = 0$ the CMB flux is continuous. For $D > 0$ it steps where the minimum drive of node 1 switches off, and at $\partial S/\partial r[0] = D$ by $\rho T \max(\kappa_h^\mathrm{floor}[0] - \kappa_h^\mathrm{mlt}[1], 0)\,D$.
-
-The NumPy `EntropyState.update` raises `CMBEddyFluxError` when its CMB flux differs from this rule.
+The eddy diffusivity of node 0 sets the CMB flux only with `inner_boundary_condition = 1` and `core_bc` `energy_balance` or `gradient`.
+With the `nearest_boundary` profile the mixing length is 0 at the CMB, so in that case Aragog refuses `nearest_boundary` with a `ValueError` when the solver is built.
+With `quasi_steady` $F_\mathrm{cmb}$ follows the total flux of the node above, scaled by the split of heat capacity between the core and the first cell; with `core_module` and `bower2018` the core model sets $F_\mathrm{cmb}$.
 
 **Where this is checked.** [CMB eddy flux](../Validation/cmb_eddy_flux.md); worked example in the [tutorial](../Tutorials/cmb_eddy_diffusivity.md).
 

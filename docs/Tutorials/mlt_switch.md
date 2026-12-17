@@ -1,14 +1,14 @@
 # The switch of the mixing-length law at zero entropy gradient
 
-How does the eddy diffusivity change where the entropy gradient of a melt changes sign? This tutorial evaluates the mixing-length law on 7 gradients around $\partial S/\partial r = 0$, with the hard switch and with the default smooth switch, and then does the same for the diffusivity floor.
+How does the eddy diffusivity change where the entropy gradient of a melt changes sign? This tutorial evaluates the mixing-length law on 7 gradients around $\partial S/\partial r = 0$, with the hard switch and with the default onset law, and then does the same for the diffusivity floor.
 
-The smooth switch turns the drive, the floor and the chemical eddy diffusivity $\kappa_c$ on over a width $w$ = `energy.mlt_switch_width` (default $10^{-8}$ J kg$^{-1}$ K$^{-1}$ m$^{-1}$); $w = 0$ gives the hard switch. The blocks below use the JAX function `compute_mlt` with material properties given by hand, so they need no tables of the equation of state (EOS). They need the JAX extra (`pip install -e '.[jax]'`). Run them in one Python session from the root of the repository.
+The onset law turns the drive, the floor and the chemical eddy diffusivity $\kappa_c$ on over a width $w$ = `energy.mlt_switch_width` (default $10^{-8}$ J kg$^{-1}$ K$^{-1}$ m$^{-1}$) on the unstable side of $\partial S/\partial r = 0$; $w = 0$ gives the hard switch. The blocks below use the JAX function `compute_mlt` with material properties given by hand, so they need no tables of the equation of state (EOS). They need the JAX extra (`pip install -e '.[jax]'`). Run them in one Python session from the root of the repository.
 
 [The switch at zero entropy gradient](../Explanations/mixing_length.md#the-switch-at-zero-entropy-gradient) explains the law, and [its validation](../Validation/numerics.md#the-switch-at-zero-entropy-gradient) shows the checks.
 
 ## 1. The mixing-length diffusivity of a melt
 
-The melt has a mixing length of 100 km and a kinematic viscosity of $10^{-6}$ m$^2$ s$^{-1}$, so the law is on its inviscid branch, $\kappa_h = a\,d^{1/2}$ with the drive $d$. The floor is off. Node 0 is the CMB node, which follows its own rule ([Eddy diffusivity at the CMB node](../Explanations/heat_transport.md#eddy-diffusivity-at-the-cmb-node)), so the loop prints nodes 1 to 7. The last column is the convective flux $F_\mathrm{conv} = -\rho T \kappa_h\,\partial S/\partial r$ of the smooth switch; a positive flux goes up.
+The melt has a mixing length of 100 km and a kinematic viscosity of $10^{-6}$ m$^2$ s$^{-1}$, so the law is on its inviscid branch, $\kappa_h = a\,d^{1/2}$ with the drive $d$. The floor is off. Node 0 is the CMB node; it follows the same law at its own gradient ([Eddy diffusivity at the CMB node](../Explanations/heat_transport.md#eddy-diffusivity-at-the-cmb-node)), and the loop prints nodes 1 to 7. The last column is the convective flux $F_\mathrm{conv} = -\rho T \kappa_h\,\partial S/\partial r$ of the onset law; a positive flux goes up.
 
 ```python
 import jax
@@ -52,32 +52,32 @@ melt = PhaseProperties(
     latent_heat=4.0e5 * ones,  # J/kg
     capacitance=4500.0 * 4000.0 * ones,  # rho T, kg K/m^3
 )
-dsdr = w * jnp.array([-20.0, 20.0, 5.0, 1.0, 0.0, -1.0, -5.0, -20.0])
+dsdr = w * jnp.array([-20.0, 5.0, 1.0, 0.0, -0.5, -1.0, -5.0, -20.0])
 base = dict(phi_rheo=0.4, phi_width=0.15, eddy_diff_thermal=1.0)
 laws = {
     'hard': PhaseParams(kappah_floor=0.0, mlt_switch_width=0.0, **base),
-    'smooth': PhaseParams(kappah_floor=0.0, **base),  # default width
+    'onset': PhaseParams(kappah_floor=0.0, **base),  # default width
 }
 kh = {name: compute_mlt(dsdr, melt, mesh, law)[0] for name, law in laws.items()}
-print('dS/dr / w   kh hard [m^2/s]   kh smooth [m^2/s]   F_conv smooth [W/m^2]')
-for i in range(1, n):  # node 0 follows the CMB rule
-    f = -4500.0 * 4000.0 * float(kh['smooth'][i]) * float(dsdr[i])
-    hard, smooth = float(kh['hard'][i]), float(kh['smooth'][i])
-    print(f'{float(dsdr[i]) / w:+9.0f}   {hard:15.4g}   {smooth:17.4g}   {f:+21.4g}')
+print('dS/dr / w   kh hard [m^2/s]   kh onset [m^2/s]   F_conv onset [W/m^2]')
+for i in range(1, n):  # nodes 1 to 7
+    f = -4500.0 * 4000.0 * float(kh['onset'][i]) * float(dsdr[i]) + 0.0  # + 0.0: no -0
+    hard, onset = float(kh['hard'][i]), float(kh['onset'][i])
+    print(f'{float(dsdr[i]) / w:+9.1f}   {hard:15.4g}   {onset:16.4g}   {f:+20.4g}')
 ```
 
 ```text
-dS/dr / w   kh hard [m^2/s]   kh smooth [m^2/s]   F_conv smooth [W/m^2]
-      +20                 0              0.3894                  -1.402
-       +5                 0               702.9                  -632.6
-       +1                 0                4801                  -864.2
-       +0                 0                7141                      -0
-       -1              8578                9830                   +1769
-       -5         1.918e+04           1.919e+04              +1.727e+04
-      -20         3.836e+04           3.836e+04              +1.381e+05
+dS/dr / w   kh hard [m^2/s]   kh onset [m^2/s]   F_conv onset [W/m^2]
+     +5.0                 0                  0                     +0
+     +1.0                 0                  0                     +0
+     +0.0                 0                  0                     +0
+     -0.5              6065               3502                 +315.2
+     -1.0              8578               6065                  +1092
+     -5.0         1.918e+04          1.751e+04             +1.576e+04
+    -20.0         3.836e+04          3.744e+04             +1.348e+05
 ```
 
-On the unstable side ($\partial S/\partial r < 0$) the 2 laws differ by 15 % at $-w$ and by less than 0.1 % from $-5w$. At $\partial S/\partial r = 0$ the smooth law gives $a (w \ln 2)^{1/2}$ = 7141 m$^2$ s$^{-1}$, but the flux is 0. On the stable side the smooth law carries heat down the entropy gradient, which mixes the face; at $+20w$ that flux is 1.4 W m$^{-2}$.
+On the stable side ($\partial S/\partial r \ge 0$) both laws give $\kappa_h = 0$, so no heat flows by convection. On the unstable side the onset law gives $(x/(x+w))^{1/2}$ times the hard-switch value, with $x = -\partial S/\partial r$: 0.707 times at $-w$ and 0.976 times at $-20w$. The flux of the onset law starts at 0 with a slope of 0.
 
 ## 2. The diffusivity floor
 
@@ -88,7 +88,7 @@ import equinox as eqx
 
 floor = {
     name: PhaseParams(kappah_floor=10.0, mlt_switch_width=width, **base)
-    for name, width in (('hard', 0.0), ('smooth', w))
+    for name, width in (('hard', 0.0), ('onset', w))
 }
 slow = eqx.tree_at(lambda q: q.kinematic_viscosity, melt, 1.0e12 * ones)  # viscous branch
 for name, law in floor.items():
@@ -97,8 +97,8 @@ for name, law in floor.items():
 ```
 
 ```text
-hard   kh [m^2/s]:        0         0         0         0        10        10        10
-smooth kh [m^2/s]: 2.06e-08    0.0669      2.69         5      7.31      9.93        10
+hard   kh [m^2/s]:        0         0         0        10        10        10        10
+onset  kh [m^2/s]:        0         0         0         5        10        10        10
 ```
 
-The hard switch gives the floor only on the unstable side. The smooth switch weights the floor by the logistic function $1/(1 + e^{(\partial S/\partial r)/w})$: half the floor at $\partial S/\partial r = 0$, and $2.1 \times 10^{-9}$ of it at $+20w$.
+The hard switch gives the full floor on every unstable face. The onset law weights the floor by $r = s^2(3 - 2s)$, $s = \min(\max(x/w, 0), 1)$: half the floor at $-w/2$, the full floor from $-w$ on, and none on a stable face.
