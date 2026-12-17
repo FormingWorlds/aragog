@@ -224,15 +224,29 @@ def test_an_outer_core_whose_light_elements_reach_one_is_refused():
         assert "'H'" in err and f'T_core = {t_bad:.1f} K' in err, err
 
 
-@pytest.mark.parametrize(('gap', 'refused'), [(1e-5, False), (1e-7, True)])
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    ('gap', 'refused'), [(1e-5, False), (1.5e-6, False), (7e-7, True), (1e-7, True)]
+)
 def test_the_sum_refusal_starts_at_one_minus_1e_6(gap, refused):
-    """With w_H = 0.3 and D_H = 0 the outer core sums to 0.3 / outer: a state at a sum of
-    1 - 1e-5 passes and one at 1 - 1e-7 is refused, so the bound sits between them."""
+    """With w_H = 0.3 and D_H = 0 the outer core sums to 0.3 / outer: states at sums of
+    1 - 1e-5 and 1 - 1.5e-6 pass, and states at 1 - 7e-7 and 1 - 1e-7 are refused."""
     budget = _make({'melting_curve': 'alloy', 'w_H': 0.3, 'D_H': 0.0})
     t = _t_at_outer(budget, 0.3 / (1.0 - gap))
     assert abs(0.3 / _outer_fraction(budget, t) - (1.0 - gap)) < 0.1 * gap
     err = _raised(lambda: refuse_unmodelled_regime(budget, [t]))
-    assert (err is not None and 'light-element mass fractions sum to' in err) is refused, err
+    if refused:
+        assert err is not None and 'light-element mass fractions sum to' in err, err
+    else:
+        assert err is None, err
+
+
+@pytest.mark.physics_invariant
+def test_the_sum_check_skips_a_core_without_enrichment():
+    """Without a partition coefficient below 1 the outer core keeps the bulk composition: an
+    alloy of 0.9999995 H, above the bound of an enriched core, passes 50 K below its onset."""
+    budget = _make({'melting_curve': 'alloy', 'w_H': 0.9999995})
+    assert _raised(lambda: refuse_unmodelled_regime(budget, [budget.t_onset - 50.0])) is None
 
 
 def test_the_guard_reads_the_most_enriched_row_of_a_call():
