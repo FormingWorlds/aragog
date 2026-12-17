@@ -224,7 +224,7 @@ def test_a_build_puts_its_leaves_on_the_device_at_its_first_call_only(eos, first
 
 
 def test_every_budget_constant_names_a_leaf_of_a_budget():
-    """Each attribute path of ``_BUDGET_CONSTANTS`` is a leaf path of one of the budgets of
+    """Each attribute path of ``_budget_constants`` is a leaf path of one of the budgets of
     ``CURVES``, so a renamed field cannot leave the set without a test failing."""
     from aragog.solver import cvode_jax
 
@@ -233,7 +233,7 @@ def test_every_budget_constant_names_a_leaf_of_a_budget():
         for curve in CURVES
         for path, _ in jax.tree_util.tree_flatten_with_path(_fitted(0, curve))[0]
     }
-    assert cvode_jax._BUDGET_CONSTANTS <= names
+    assert cvode_jax._budget_constants() <= names
     assert STRUCTURE <= names
 
 

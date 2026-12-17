@@ -43,7 +43,6 @@ from typing import Any, Callable
 import numpy as np
 
 from aragog.config.boundary import CORE_BC_MODES
-from aragog.core.alloy import ELEMENTS
 
 logger = logging.getLogger('fwl.' + __name__)
 
@@ -128,9 +127,16 @@ _BUDGET_CONSTANTS = frozenset(
         ('profiles', 'alpha'),
         ('profiles', 'c_p'),
         ('outer_floor',),
-        *((f'{k}_{el}',) for k in ('D', 'beta') for el in ELEMENTS),
     }
 )
+
+
+@functools.cache
+def _budget_constants() -> frozenset:
+    """``_BUDGET_CONSTANTS`` and the partition and expansivity leaf of each alloy element."""
+    from aragog.core.alloy import ELEMENTS  # here: importing the solver loads no core module
+
+    return _BUDGET_CONSTANTS | {(f'{k}_{el}',) for k in ('D', 'beta') for el in ELEMENTS}
 
 
 def _is_constant(path) -> bool:
@@ -139,7 +145,7 @@ def _is_constant(path) -> bool:
     constants."""
     part = path[0].idx
     if part == 3:
-        return tuple(getattr(k, 'name', None) for k in path[1:]) in _BUDGET_CONSTANTS
+        return tuple(getattr(k, 'name', None) for k in path[1:]) in _budget_constants()
     return part in (1, 2)
 
 
@@ -439,7 +445,7 @@ def build_jax_rhs_and_jacobian(
     The RHS and Jacobian programs compile once per input form: the mode, the radiogenic
     switch, the shape and dtype of each traced leaf, and the values of the compile-time
     constants. Those are every leaf of ``phase_params`` and of ``eos_jax``, the budget leaves
-    named in ``_BUDGET_CONSTANTS``, and every static field of the inputs, which the treedef
+    named by ``_budget_constants``, and every static field of the inputs, which the treedef
     holds: the EOS pressure and entropy grid axes, the boundary condition types and
     ``param_utbl``, the mesh flag ``top_limited``, the static phase fields
     ``matprop_smooth_width`` and ``rheology``, and the non-array budget attributes. The mesh
