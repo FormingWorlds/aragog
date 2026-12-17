@@ -19,7 +19,7 @@ on:
 permissions:
   contents: read
 
-# Nightly: the unit, smoke and slow tiers with coverage in 7 parts and the 90 % gate of
+# Nightly: the unit, smoke and slow tiers with coverage in 8 parts and the 90 % gate of
 # [tool.coverage.report] on their combined data; over an hour on a 4-vCPU runner, so not run on
 # push or PR. micromamba with conda-forge provides SUNDIALS, gfortran and scikits-odes prebuilt.
 jobs:
@@ -31,8 +31,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [main-1, main-2, core-verification, core-solves, core-alloy, lid-grid, lid-jax]
-    # Job time in recent runs: core solves 26-66 min, core verification 11-29, lid grid 15-33, lid jax 13-25, core alloy 65-117,
+        part: [main-1, main-2, core-verification, core-solves, core-alloy-ledger, core-alloy-slow, lid-grid, lid-jax]
+    # Job time in recent runs: core solves 26-66 min, core verification 11-29, lid grid 15-33, lid jax 13-25,
     # the undivided main part 69-148 (tests 144-147 min on EPYC 7763 runners, 69-96 min on the others),
     # which runs in 2 halves. 150 min leaves headroom for JAX warmup and conda cache misses.
     timeout-minutes: 150
@@ -43,8 +43,8 @@ jobs:
         tests/test_entropy_solver_core_module_smoke.py::test_a_stratified_default_start_keeps_the_core_and_closes_its_heat
         tests/test_entropy_solver_core_module_smoke.py::test_a_core_heated_from_above_warms_its_top_and_closes_its_heat
         tests/test_entropy_solver_core_module_smoke.py::test_a_resume_restarts_the_shell_where_the_previous_solve_ended
-      # The alloy ledger calls run on their own runner with 3 workers: 10 calls of 14 to 38 min each
-      # under coverage, 161 to 286 worker-min in all.
+      # The 2 alloy ledger files run in 2 jobs with 3 workers each (core-alloy-ledger, core-alloy-slow):
+      # under coverage the 8 long calls of the first take 14 to 29 min each, the 2 of the second 21 to 38.
       CORE_ALLOY: >-
         tests/test_core_alloy_ledger.py
         tests/test_core_alloy_ledger_slow.py
@@ -144,9 +144,14 @@ jobs:
             --cov=aragog --cov-report=term-missing --cov-fail-under=0
 
       - name: Run the alloy ledger calls with 3 workers
-        if: matrix.part == 'core-alloy'
+        if: startsWith(matrix.part, 'core-alloy-')
         run: |
-          pytest $CORE_ALLOY -m "unit or smoke or integration or slow" -n 3 -o "addopts=" -ra \
+          case "${{ matrix.part }}" in
+            core-alloy-ledger) sel=tests/test_core_alloy_ledger.py ;;
+            core-alloy-slow) sel=tests/test_core_alloy_ledger_slow.py ;;
+            *) echo "no test selection for part ${{ matrix.part }}"; exit 1 ;;
+          esac
+          pytest "$sel" -m "unit or smoke or integration or slow" -n 3 -o "addopts=" -ra \
             --timeout=2700 --timeout-method=thread --durations=30 \
             --cov=aragog --cov-report=term-missing --cov-fail-under=0
 
@@ -182,13 +187,13 @@ jobs:
       - name: Run the JAX lid tests with 2 workers
         if: matrix.part == 'lid-jax'
         run: |
-          # the 7 parts together must collect every test of the marker selection exactly once
+          # the 8 parts together must collect every test of the marker selection exactly once
           set -o pipefail
           M=(-m "unit or smoke or integration or slow")
           ids() { pytest "$@" "${M[@]}" --collect-only -q -p no:xdist -o "addopts=" | grep '::' | sort; }
           skip=(--ignore=tests/test_core_verification_page.py --ignore=tests/test_surface_lid_v2_grid.py $(printf -- '--deselect=%s ' $CORE_SOLVES) $(printf -- '--ignore=%s ' $LID_JAX $CORE_ALLOY))
           main1="$(ids tests $(printf -- '--ignore=%s ' $MAIN_2) "${skip[@]}")"; main2="$(ids $MAIN_2 "${skip[@]}")"
-          parts="$(printf '%s\n' "$main1" "$main2" "$(ids tests/test_core_verification_page.py)" "$(ids $CORE_SOLVES)" "$(ids $CORE_ALLOY)" "$(ids tests/test_surface_lid_v2_grid.py)" "$(ids $LID_JAX)" | sort)"
+          parts="$(printf '%s\n' "$main1" "$main2" "$(ids tests/test_core_verification_page.py)" "$(ids $CORE_SOLVES)" "$(ids tests/test_core_alloy_ledger.py)" "$(ids tests/test_core_alloy_ledger_slow.py)" "$(ids tests/test_surface_lid_v2_grid.py)" "$(ids $LID_JAX)" | sort)"
           diff <(ids tests) <(echo "$parts") || { echo 'the parts do not collect every test exactly once'; exit 1; }
           pytest $LID_JAX "${M[@]}" -n 2 -o "addopts=" -ra \
             --timeout=2700 --timeout-method=thread --durations=30 \
@@ -243,7 +248,7 @@ jobs:
         run: |
           pip install "coverage[toml]>=7.6"
           pip install --no-deps -e .
-          coverage combine cov-main-1.dat cov-main-2.dat cov-core-verification.dat cov-core-solves.dat cov-core-alloy.dat cov-lid-grid.dat cov-lid-jax.dat
+          coverage combine cov-main-1.dat cov-main-2.dat cov-core-verification.dat cov-core-solves.dat cov-core-alloy-ledger.dat cov-core-alloy-slow.dat cov-lid-grid.dat cov-lid-jax.dat
           # the vnv tests also measure modules they write to pytest tmp folders; the XML is
           # written before the gate, so Codecov gets it also on a night below 90 %
           coverage xml --include='*/src/aragog/*' --fail-under=0
