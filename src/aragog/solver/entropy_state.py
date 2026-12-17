@@ -96,6 +96,21 @@ def _probe_stable_k():
     return float(os.environ.get('ARAGOG_PROBE_STABLE_K', '64'))
 
 
+def _probe_ov_f():
+    """PROBE: ARAGOG_PROBE_STABLE=ov turns on the diffusive overshoot; f from ARAGOG_PROBE_OV_F."""
+    if os.environ.get('ARAGOG_PROBE_STABLE', '') != 'ov':
+        return 0.0
+    return float(os.environ.get('ARAGOG_PROBE_OV_F', '0.016'))
+
+
+def _probe_ov(kh, dsdr, r, p, dpdr, f, xp):
+    """PROBE (i'): max(kh_i, max_j kh_j exp(-2 |r_i - r_j| / (f H_p,j))) over faces j with dS/dr < 0, H_p = -P / (dP/dr)."""
+    hp = xp.maximum(p / xp.maximum(-dpdr, 1.0e-300), 1.0)
+    src = xp.where(dsdr < 0.0, kh, 0.0)
+    wgt = xp.exp(-2.0 * xp.abs(r[:, None] - r[None, :]) / (f * hp[None, :]))
+    return xp.maximum(kh, xp.max(src[None, :] * wgt, axis=1))
+
+
 def _probe_overshoot(kh, dsdr, k, xp):
     """PROBE s1: max(kh, kh_nb (1 - r(|dS/dr| / w'))) from each convecting neighbour face, w' = x_nb / k."""
     x = -dsdr
@@ -587,6 +602,7 @@ class EntropyState:
         # so dP/dr < 0 in the mantle).
         r_basic = np.asarray(self._evaluator.mesh.basic.radii).ravel()
         self._dP_dr_basic = np.gradient(P_basic, r_basic)
+        self._probe_P = np.asarray(P_basic, dtype=float).ravel()
         # Phase-boundary mean temperature T_fus. Computed from
         # L = T_fus * ΔS_phase via L/ΔS_phase, where L is the
         # EOS's latent_heat(P) returning T_fus * (S_liq - S_sol).
@@ -934,6 +950,9 @@ class EntropyState:
 
             if _probe_stable_k() > 0.0:
                 eddy = _probe_overshoot(eddy, self._dSdr, _probe_stable_k(), np)
+            if _probe_ov_f() > 0.0:
+                self._ensure_basic_phase_boundary_cache()
+                eddy = _probe_ov(eddy, self._dSdr, self._radii_basic, self._probe_P, self._dP_dr_basic, _probe_ov_f(), np)
             kh_mlt_1 = float(eddy[0 if _probe_cmb_local() else 1]) if len(eddy) >= 2 else 0.0
             kh_floor_0 = 0.0
             # Melt-fraction-modulated kappa_h floor on cells with dS/dr < D only (see
