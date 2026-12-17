@@ -2900,8 +2900,19 @@ class EntropySolver:
         """Refuse the settings that have no meaning with BC 5: the UTBL correction, the
         gradient core, conduction off, and any eddy flux through the surface face (a mixing
         length that is not 0 at the surface node, or an eddy_diffusivity_thermal that is
-        negative or not finite)."""
+        negative or not finite). Inner BC 1 with core_bc energy_balance or gradient refuses
+        the profile that gives the length 0 at the surface node, so BC 5 refuses that pair."""
         bc = self.evaluator.boundary_conditions._settings
+        if int(bc.inner_boundary_condition) == 1 and self._core_bc in (
+            'energy_balance',
+            'gradient',
+        ):
+            raise ValueError(
+                'outer_boundary_condition = 5 cannot run with inner_boundary_condition = 1 and '
+                f"core_bc = '{self._core_bc}': BC 5 needs the mixing length 0 at the surface node "
+                "(mixing_length_profile = 'nearest_boundary'), and this core_bc refuses that "
+                'profile, which gives the mixing length 0 at the CMB face; use another core_bc'
+            )
         if bc.param_utbl:
             raise ValueError('param_utbl is a grey-body correction; set it false with BC 5')
         if self._core_bc == 'gradient':

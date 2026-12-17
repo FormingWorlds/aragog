@@ -35,11 +35,14 @@ def _solver(
     mass_coordinates=True,
     utbl=False,
     core_bc='quasi_steady',
+    inner_bc=None,
 ):
     """A const_properties solver under outer BC 5, with S falling 20 J/kg/K to the surface."""
     p = _build_const_properties_parameters(n_nodes=20)
     b = p.boundary_conditions
     b.outer_boundary_condition, b.outer_boundary_value = 5, t_surf
+    if inner_bc is not None:
+        b.inner_boundary_condition = inner_bc
     b.param_utbl, b.core_bc = utbl, core_bc
     p.mesh.mixing_length_profile, p.mesh.mass_coordinates = profile, mass_coordinates
     p.mesh.mixing_length_constant_fraction = fraction
@@ -165,7 +168,11 @@ def test_bc5_accepts_the_settings_without_a_surface_eddy_flux(kw):
     ('kw', 'match'),
     [
         ({'utbl': True}, 'param_utbl'),
-        ({'core_bc': 'gradient'}, 'gradient'),
+        (
+            {'core_bc': 'gradient', 'inner_bc': 1},
+            "inner_boundary_condition = 1 and core_bc = 'gradient'",
+        ),
+        ({'core_bc': 'gradient'}, "not available on core_bc = 'gradient'"),
     ],
 )
 def test_bc5_refuses_the_settings_it_cannot_honour(kw, match):
