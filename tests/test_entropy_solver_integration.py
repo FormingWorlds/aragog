@@ -34,7 +34,7 @@ import numpy as np
 import pytest
 from scipy.constants import Julian_year
 
-from tests.conftest import EOS_DIR, entropy_eos_copy
+from tests.conftest import EOS_DIR, entropy_eos_copy, mixing_length_profile_for
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 
@@ -107,7 +107,7 @@ def _build_parameters(
         outer_radius=6.371e6,
         inner_radius=3.480e6,
         number_of_nodes=n_nodes,
-        mixing_length_profile='nearest_boundary',
+        mixing_length_profile=mixing_length_profile_for(core_bc),
         core_density=10500.0,
         eos_method=1,  # Adams-Williamson, no external EOS file
     )

@@ -18,7 +18,7 @@ import math
 import numpy as np
 import pytest
 
-from tests.conftest import entropy_eos_copy, needs_eos
+from tests.conftest import entropy_eos_copy, mixing_length_profile_for, needs_eos
 
 pytestmark = [pytest.mark.smoke, needs_eos]
 
@@ -117,7 +117,7 @@ def _build(
         outer_radius=6.371e6,
         inner_radius=3.480e6,
         number_of_nodes=n_nodes,
-        mixing_length_profile='nearest_boundary',
+        mixing_length_profile=mixing_length_profile_for(core_bc),
         core_density=core_density,
         eos_method=1,
         # the uniform mesh by default: the reference numbers of the tests
