@@ -42,7 +42,7 @@ $$
 T_a(r) = T_\mathrm{cmb} \exp\left(\frac{r_\mathrm{cmb}^2 - r^2}{D^2}\right), \qquad D^2 = \frac{3 c_p}{2\pi \alpha \rho_\mathrm{cen} G},
 $$
 
-(Labrosse et al. (2001)[^cite-labrosse2001], eqs. 7 and 11, the adiabat to the same order in radius as their density and gravity, eq. 8) holds for gravity linear in $r$; Nimmo (2015a)[^cite-nimmo2015a] and thermal_history use it, so sections 5, 6, 7, 10 and 13 do too. Mass and gravity are closed-form integrals of the density; the pressure is the hydrostatic integral of $\rho g$ from the CMB inward, by 32-point Gauss-Legendre quadrature (`pressure_mode = "quadrature"`), or the third-order expansion in $r/L$ that Labrosse et al. (2001, eq. 8)[^cite-labrosse2001] use for gravity (`pressure_mode = "labrosse"`).
+(Labrosse et al. (2001)[^cite-labrosse2001], eqs. 7 and 11, the adiabat to the same order in radius as their density and gravity, eq. 8) holds for gravity linear in $r$; Nimmo (2015a)[^cite-nimmo2015a] and thermal_history use it, so sections 5, 6, 7, 10 and 13 do too. Mass and gravity are closed-form integrals of the density; the pressure is the hydrostatic integral of $\rho g$ from the CMB inward, by 32-point Gauss-Legendre quadrature (`pressure_mode = "quadrature"`), or the third-order expansion in $r/L$ that Labrosse et al. (2001)[^cite-labrosse2001], eq. 8, use for gravity (`pressure_mode = "labrosse"`).
 
 **Reference.** The checks run on the Earth-like test core ($\rho_\mathrm{cen} = 12500$ kg m$^{-3}$, $L = 7200$ km, $r_\mathrm{cmb} = 3480$ km). The references are an independent adaptive quadrature of the density, the linear limit of gravity near the centre, $4\pi G \rho_\mathrm{cen} r/3$, and hydrostatic balance, $dP/dr = -\rho g$.
 
@@ -81,9 +81,9 @@ $$
 
 the solver books the core heat change from it, so this identity is what ties the core ledger to the CMB heat. Inner-core growth starts at the onset temperature $T_\mathrm{on}$, where the adiabat first touches the melting curve at the centre, and ends at freeze-out $T_\mathrm{fr}$, where the whole core has crystallised and the latent and gravitational terms vanish.
 
-**Reference.** The reference is the integral of $\tilde C$ by a trapezoid rule on 40001 points, on the test core of section 1 with the iron-alloy curve. The comparison covers 150 K on either side of the growth band, the CMB temperatures from the onset to the freeze-out, where the inner core grows.
+**Reference.** The reference is the integral of $\tilde C$ by a trapezoid rule on 40001 points, on the test core of section 1 and the iron curve (`melting_curve = "iron"`) with a light-element depression. The comparison covers 150 K on either side of the growth band, the CMB temperatures from the onset to the freeze-out, where the inner core grows.
 
-**Result.** For the iron-alloy curve on the test core, onset is at 4146.7<!--k:2.t_onset--> K and freeze-out at 3688.9<!--k:2.t_freeze--> K. The heat-content difference matches the integral of $\tilde C$ to 6.6e-07<!--k:2.content_vs_integral_max_rel--> of the total; the residual above the onset is the trapezoid error of that reference at the square-root cusp of the latent term, not an error of $H$. At freeze-out the capacity drops by a factor of 3.143<!--k:2.quadratic_freeze_out_ratio--> for the Nimmo (2015b)[^cite-nimmo2015b] quadratic curve and by 50.5 %<!--k:2.iron_freeze_out_drop:-100--> for the iron-alloy curve, without the gravitational term.
+**Result.** For the iron curve with a light-element depression on the test core, onset is at 4146.7<!--k:2.t_onset--> K and freeze-out at 3688.9<!--k:2.t_freeze--> K. The heat-content difference matches the integral of $\tilde C$ to 6.6e-07<!--k:2.content_vs_integral_max_rel--> of the total; the residual above the onset is the trapezoid error of that reference at the square-root cusp of the latent term, not an error of $H$. At freeze-out the capacity drops by a factor of 3.143<!--k:2.quadratic_freeze_out_ratio--> for the Nimmo (2015b)[^cite-nimmo2015b] quadratic curve and by 50.5 %<!--k:2.iron_freeze_out_drop:-100--> for the iron curve with a light-element depression, without the gravitational term.
 
 ![Energy identities](../figures/vv/fig_09_core_energy_identities.png)
 
@@ -101,7 +101,7 @@ $$
 q = \frac{k\, \Delta T}{\delta}, \qquad \delta = \left(\frac{\kappa\, \eta\, Ra_\mathrm{crit}}{\rho\, g\, \alpha\, \Delta T}\right)^{1/3},
 $$
 
-where $\Delta T = T_\mathrm{core} - T_m$ and $\delta$ is the boundary-layer thickness at the critical Rayleigh number (Foley & Driscoll 2016[^cite-foley2016], eq. 20 and the text below it; Thiriet et al. 2019[^cite-thiriet2019], eqs. 13 and 14). So $q \propto \Delta T^{4/3}$ at any $\delta$. A core colder than the mantle gains heat by conduction across the half cell only, $k\,\Delta T/\Delta r_{1/2}$, with $\Delta r_{1/2}$ the distance to the bottom mantle cell, so the flux always has the sign of $\Delta T$.
+where $\Delta T = T_\mathrm{core} - T_m$ and $\delta$ is the boundary-layer thickness at the critical Rayleigh number (Foley & Driscoll (2016)[^cite-foley2016], eq. 20 and the text below it; Thiriet et al. (2019)[^cite-thiriet2019], eqs. 13 and 14). So $q \propto \Delta T^{4/3}$ at any $\delta$. A core colder than the mantle gains heat by conduction across the half cell only, $k\,\Delta T/\Delta r_{1/2}$, with $\Delta r_{1/2}$ the distance to the bottom mantle cell, so the flux always has the sign of $\Delta T$.
 
 **Reference.** The law is evaluated for a bottom cell with constant properties, over a liquid and a solid base:
 
@@ -116,7 +116,7 @@ where $\Delta T = T_\mathrm{core} - T_m$ and $\delta$ is the boundary-layer thic
 | Viscosity $\eta$ of the liquid base | 0.1 Pa s |
 | Viscosity $\eta$ of the solid base | $10^{21}$ Pa s |
 
-This check fixes $Ra_\mathrm{crit}$ at 450, the value Thiriet et al. (2019, Table 2)[^cite-thiriet2019] use for the upper boundary layer of their mantle, and at 1800. By default the solver takes their lower-layer law instead, eq. 16, which sets $Ra_\mathrm{crit}$ from the internal Rayleigh number of the mantle ([core_bc.md](../Explanations/core_bc.md#critical-rayleigh-number-of-the-layer)); `test_eq16_critical_rayleigh_number_by_hand` checks that law against a hand calculation.
+This check fixes $Ra_\mathrm{crit}$ at 450, the value Thiriet et al. (2019)[^cite-thiriet2019], Table 2, use for the upper boundary layer of their mantle, and at 1800. By default the solver takes their lower-layer law instead, eq. 16, which sets $Ra_\mathrm{crit}$ from the internal Rayleigh number of the mantle ([core_bc.md](../Explanations/core_bc.md#critical-rayleigh-number-of-the-layer)); `test_eq16_critical_rayleigh_number_by_hand` checks that law against a hand calculation.
 
 **Result.** The convective branch has the slope 1.333<!--k:3.convective_slope--> in log-log and $Ra_\mathrm{crit} = 1800$ lowers the flux by the factor 0.630<!--k:3.ra_crit_ratio_1800_450--> $= (450/1800)^{1/3}$. At a 100 K contrast the flux is 5.55e+04<!--k:3.q_liquid_100K--> W m$^{-2}$ over the liquid base and 2.6e-03<!--k:3.q_solid_100K--> W m$^{-2}$ over a solid base, below the conduction across the half cell (0.04 W m$^{-2}$); a colder core conducts across the half cell over either base, to 2.0e-10<!--k:3.cold_core_flux_equals_conduction-->, the round-off of a contrast of $10^{-3}$ K at 4000 K.
 
@@ -156,7 +156,7 @@ $r_\mathrm{icb}^2$ grows at a finite rate per kelvin, and $dr_\mathrm{icb}/dT_\m
 
 **What is tested.** The energy and entropy terms of the budget, the cooling rate and the inner-core growth rate, on a published parameter set for Earth's core.
 
-**Reference.** Nimmo (2015a, Table 2, p. 42)[^cite-nimmo2015a] gives one parameter set for Earth's core:
+**Reference.** Nimmo (2015a)[^cite-nimmo2015a], Table 2, p. 42, gives one parameter set for Earth's core:
 
 | Input | Value |
 |---|---|
@@ -199,7 +199,7 @@ The bound is 2 percent on every energy and entropy term of Table 4 and on the co
 
 ![Nimmo (2015) budget](../figures/vv/fig_12_nimmo_budget.png)
 
-**Figure 5.** Ratio of aragog to Nimmo (2015a, Table 4)[^cite-nimmo2015a] at $T_c = 4180$ K for 15.2 and 12 TW: the energy and entropy terms, the cooling and inner-core growth rates and the inner-core age. Filled circles give aragog's age as the integral of its capacity to the onset, open circles as the drop since the onset over the present cooling rate.
+**Figure 5.** Ratio of aragog to Nimmo (2015a)[^cite-nimmo2015a], Table 4, at $T_c = 4180$ K for 15.2 and 12 TW: the energy and entropy terms, the cooling and inner-core growth rates and the inner-core age. Filled circles give aragog's age as the integral of its capacity to the onset, open circles as the drop since the onset over the present cooling rate.
 
 **What the figure shows.** The points of the eight energy and entropy terms and of the cooling rate lie close to the line at 1, at both heat flows; the growth rate lies above it. The filled circles of the age lie far below 1 and the open circles close to it: in our reading of the chapter, the gap comes from the definition of the age, not from the budget terms. A wrong term of the budget would move its point away from 1. These terms are computed from the capacities of the `core_module` budget, which set the core cooling and the inner-core growth of a run.
 
@@ -211,7 +211,7 @@ The bound is 2 percent on every energy and entropy term of Table 4 and on the co
 
 **What is tested.** The secular, latent and gravitational capacities and the conduction entropy sink, each against an independent core evolution code along one thermal history.
 
-**Reference.** The `leeds` core model of thermal_history (Greenwood et al. (2021)[^cite-greenwood2021]) computes the same budget with polynomial profiles, a trapezoid quadrature on a radial grid and its own inner-core growth. The comparison runs it on the Nimmo (2015a, Table 2)[^cite-nimmo2015a] core, with:
+**Reference.** The `leeds` core model of thermal_history (Greenwood et al. (2021)[^cite-greenwood2021]) computes the same budget with polynomial profiles, a trapezoid quadrature on a radial grid and its own inner-core growth. The comparison runs it on the core of Nimmo (2015a)[^cite-nimmo2015a], Table 2, with:
 
 - the Gaussian density and adiabat given to it as the first 8 terms of their Taylor series in $r^2$ (degree 14);
 - the same quadratic melting curve without a light-element depression;
@@ -229,7 +229,7 @@ A core-only history starts at a CMB temperature of 4400 K under a fixed CMB heat
 
 **What the figure shows.** The secular difference is flat over the whole history, and the latent and gravitational differences start at the inner-core onset. The gravitational difference grows as the inner core grows, and the dotted line, with the enrichment applied, falls to the level of the latent line: the enrichment explains the gap. A wrong profile integral would put a term far above these levels from its first point. The cooling rate of a `core_module` core follows from the sum of these capacities.
 
-**Limits.** aragog holds the composition of the outer core fixed, so its gravitational term differs from that of a model with enrichment by the amount above. The stratified layer is compared with thermal_history in [section 13](#13-stable-layer-against-thermal_history).
+**Limits.** With the quadratic curve of this comparison, aragog holds the composition of the outer core fixed, so its gravitational term differs from that of a model with enrichment by the amount above. The alloy curve enriches the outer core as the inner core grows ([section 21](#21-light-elements-of-a-growing-inner-core)). The stratified layer is compared with thermal_history in [section 13](#13-stable-layer-against-thermal_history).
 
 **Pinned by** `tests/test_core_verification_page.py::test_budget_terms_match_the_thermal_history_table`, and on the Nimmo (2015a)[^cite-nimmo2015a] state by `tests/test_core_nimmo_benchmarks.py::test_budget_terms_match_thermal_history_cross_check` and `tests/test_core_entropy.py::test_entropy_capacities_match_thermal_history`.
 
@@ -241,7 +241,7 @@ $$
 \Delta E = E_s + E_L + E_g + E_R - E_k,
 $$
 
-positive when the core can sustain a dynamo. The field strength follows the energy-flux scaling of Christensen et al. (2009, eq. 2)[^cite-christensen2009],
+positive when the core can sustain a dynamo. The field strength follows the energy-flux scaling of Christensen et al. (2009)[^cite-christensen2009], eq. 2,
 
 $$
 \frac{\langle B \rangle^2}{2\mu_0} = c\, f_\mathrm{ohm}\, \langle \rho \rangle^{1/3} (F q_o)^{2/3},
@@ -255,13 +255,13 @@ $$
 
 the first for a constant total heat flow $4\pi r^2 q_c$, the second for a convected flux that vanishes at the outer boundary (p. 168). With $f_\mathrm{ohm} = 1$, the upper end of $f_\mathrm{ohm} \le 1$ (p. 167), the field is the largest the scaling allows for that flux.
 
-**Reference.** The references are the two efficiency factors that Christensen et al. print for their Earth inputs ($\alpha = 1.35\times10^{-5}$ K$^{-1}$, $g = 10.7$ m s$^{-2}$, $R = 3480$ km, $c_p = 840$ J kg$^{-1}$ K$^{-1}$), the minimum heat flow of Nimmo (2015a, p. 46)[^cite-nimmo2015a] for a present-day dynamo without radiogenic heat, and the internal field of Earth from Christensen et al.'s dipole field of 0.26 mT at the dynamo surface and their ratio of about 7 between the total and the dipole field (p. 168).
+**Reference.** The references are the two efficiency factors that Christensen et al. print for their Earth inputs ($\alpha = 1.35\times10^{-5}$ K$^{-1}$, $g = 10.7$ m s$^{-2}$, $R = 3480$ km, $c_p = 840$ J kg$^{-1}$ K$^{-1}$), the minimum heat flow of Nimmo (2015a)[^cite-nimmo2015a], p. 46, for a present-day dynamo without radiogenic heat, and the internal field of Earth from Christensen et al.'s dipole field of 0.26 mT at the dynamo surface and their ratio of about 7 between the total and the dipole field (p. 168).
 
 **Result.** With Christensen et al.'s Earth inputs the two factors are 0.527<!--k:7.F_const_flux_printed_inputs--> and 0.269<!--k:7.F_zero_outer_printed_inputs-->, against the printed 0.52 and 0.27; on the Nimmo (2015a)[^cite-nimmo2015a] core the constant-flux factor is 0.484<!--k:7.F_const_flux_profile-->, lower mainly through the lower expansivity ($1.25\times10^{-5}$ K$^{-1}$; the CMB gravity, 10.6 m s$^{-2}$, accounts for under 1 percent). On that core at $T_\mathrm{cmb} = 4180$ K the adiabatic heat flow is 14.97<!--k:7.Q_k_TW--> TW and the entropy margin vanishes at 5.14<!--k:7.dynamo_threshold_TW--> TW, against the minimum of Nimmo (2015a) of about 5 TW. Between these two heat flows the margin is positive but no flux is superadiabatic, so the field estimate is zero although the entropy budget allows a dynamo. At 17 TW the core field is 1.10<!--k:7.b_rms_17TW_mT--> mT, the order of magnitude of the 1.82<!--k:7.earth_internal_field_mT--> mT for Earth.
 
 ![Dynamo scaling](../figures/vv/fig_14_dynamo_scaling.png)
 
-**Figure 7.** Dynamo criterion and field strength on the Nimmo (2015a)[^cite-nimmo2015a] core at $T_\mathrm{cmb} = 4180$ K. (a) Entropy margin against CMB heat flow, with the threshold where it vanishes. (b) Volume-averaged core field from Christensen et al. (2009, eq. 2)[^cite-christensen2009], with Earth's estimated internal field. The field is zero up to the adiabatic heat flow $Q_k$, 15.0<!--k:7.Q_k_TW--> TW, so also from 5.1<!--k:7.dynamo_threshold_TW--> TW, where the margin turns positive, to $Q_k$.
+**Figure 7.** Dynamo criterion and field strength on the Nimmo (2015a)[^cite-nimmo2015a] core at $T_\mathrm{cmb} = 4180$ K. (a) Entropy margin against CMB heat flow, with the threshold where it vanishes. (b) Volume-averaged core field from Christensen et al. (2009)[^cite-christensen2009], eq. 2, with Earth's estimated internal field. The field is zero up to the adiabatic heat flow $Q_k$, 15.0<!--k:7.Q_k_TW--> TW, so also from 5.1<!--k:7.dynamo_threshold_TW--> TW, where the margin turns positive, to $Q_k$.
 
 **What the figure shows.** In (a) the margin rises with the CMB heat flow and crosses zero at the threshold. In (b) the field is zero up to $Q_k$ and rises steeply above it, and crosses the dashed line of Earth's estimate inside the plotted range. A wrong sign of the conduction sink $E_k$ would move the zero crossing in (a), and a field computed from the total heat flow would be nonzero below $Q_k$ in (b). The entropy margin and the field strength that PROTEUS writes for a `core_module` run come from the two relations of this section.
 
@@ -273,7 +273,7 @@ Without the resolved shell (`stratification = false`) the efficiency factors of 
 
 ## 8. Iron melting curve
 
-**What is tested.** The pure-iron melting curve is the two-branch Simon-Glatzel fit of Anzellini et al. (2013, eqs. 2 and 3, p. 466)[^cite-anzellini2013]; this is the PALEOS prescription. On the $\gamma$-Fe branch, with $T_0 = 1991$ K and $P_0 = 5.2$ GPa,
+**What is tested.** The pure-iron melting curve is the two-branch Simon-Glatzel fit of Anzellini et al. (2013)[^cite-anzellini2013], eqs. 2 and 3, p. 466; this is the PALEOS prescription. On the $\gamma$-Fe branch, with $T_0 = 1991$ K and $P_0 = 5.2$ GPa,
 
 $$
 \frac{P - P_0}{27.39} = \left(\frac{T_m}{T_0}\right)^{2.38} - 1,
@@ -293,9 +293,9 @@ with $P$ in GPa, $T_m$ the melting temperature and $P_\mathrm{TP}$ and $T_\mathr
 
 ![Iron melting curve](../figures/vv/fig_15_iron_melting_curve.png)
 
-**Figure 8.** Iron melting curve. (a) Pure-iron and alloy melting temperature against pressure, with the triple point marked. (b) Blended curve minus the unblended Anzellini et al. (2013)[^cite-anzellini2013] branches around the triple point; the jump is that of the unblended fit.
+**Figure 8.** Iron melting curve. (a) Melting temperature against pressure of pure iron and of the iron curve with a light-element depression (legend "alloy"), with the triple point marked. (b) Blended curve minus the unblended Anzellini et al. (2013)[^cite-anzellini2013] branches around the triple point; the jump is that of the unblended fit.
 
-**What the figure shows.** In (a) both curves rise smoothly through the triple point, and the alloy curve lies below the pure-iron curve at every pressure. In (b) the difference from the unblended branches is zero outside the blend and largest on both sides of the triple point; its jump there is the jump of the unblended fit, so the blended curve is continuous. Without the blend, the melting temperature would jump at the triple point, and so would the inner-core radius of a core whose inner-core boundary passes that pressure. The onset temperature and the inner-core radius of a `core_module` run with the iron curve follow from it.
+**What the figure shows.** In (a) both curves rise smoothly through the triple point, and the iron curve with a light-element depression lies below the pure-iron curve at every pressure. In (b) the difference from the unblended branches is zero outside the blend and largest on both sides of the triple point; its jump there is the jump of the unblended fit, so the blended curve is continuous. Without the blend, the melting temperature would jump at the triple point, and so would the inner-core radius of a core whose inner-core boundary passes that pressure. The onset temperature and the inner-core radius of a `core_module` run with the iron curve follow from it.
 
 **Limits.** The depression is a model choice, not part of the Anzellini fit.
 
@@ -619,7 +619,7 @@ The two mixing constants are a model uncertainty, not a fitted quantity. Changin
 
 This section states the setup and the tolerances its test asserts; it quotes no run result, so the page test has no number of it to check.
 
-A fixed deficit $\Delta F$ of the CMB flow below the conducted adiabatic flow, per unit area of the CMB, heats a conducting half space as $\Delta T(z, t) = (2 \Delta F / k) \sqrt{\kappa t}\, \mathrm{ierfc}(z / 2\sqrt{\kappa t})$, with $z$ the depth below the CMB and $\mathrm{ierfc}(x) = e^{-x^2}/\sqrt{\pi} - x\,\mathrm{erfc}(x)$. This is the constant-flux solution of a planar half space, the short-time counterpart of the fixed-gradient sphere of Greenwood et al. (2021, eq. 27)[^cite-greenwood2021]. The test runs the shell with weak mixing (`k_mix = 1e-3`) under a CMB flow of 8 TW, adds to the solution the cooling that the divergence of the adiabatic conduction sets, and compares the temperature rise of the cells within $z < 6\sqrt{\kappa t}$ after 0.03 and 0.1 Myr.
+A fixed deficit $\Delta F$ of the CMB flow below the conducted adiabatic flow, per unit area of the CMB, heats a conducting half space as $\Delta T(z, t) = (2 \Delta F / k) \sqrt{\kappa t}\, \mathrm{ierfc}(z / 2\sqrt{\kappa t})$, with $z$ the depth below the CMB and $\mathrm{ierfc}(x) = e^{-x^2}/\sqrt{\pi} - x\,\mathrm{erfc}(x)$. This is the constant-flux solution of a planar half space, the short-time counterpart of the fixed-gradient sphere of Greenwood et al. (2021)[^cite-greenwood2021], eq. 27. The test runs the shell with weak mixing (`k_mix = 1e-3`) under a CMB flow of 8 TW, adds to the solution the cooling that the divergence of the adiabatic conduction sets, and compares the temperature rise of the cells within $z < 6\sqrt{\kappa t}$ after 0.03 and 0.1 Myr.
 
 ![Temperature rise below the CMB after 0.1 Myr and its difference from the ierfc solution](../assets/validation/core_layer_erfc_half_space_0p1myr.svg#only-light){ width="80%" }
 ![Temperature rise below the CMB after 0.1 Myr and its difference from the ierfc solution](../assets/validation/core_layer_erfc_half_space_0p1myr_dark.svg#only-dark){ width="80%" }
@@ -1007,7 +1007,7 @@ In the calls without a node, the residual at the smaller tolerances, $1.2 \times
     - Reference: energy conservation of the core over each call; the rule of the [core ledger closure](#core-ledger-closure), with the rows above for the alloy.
     - Tolerance: the rows of the table; the slow test, a fall of 20 times at tolerances $10^4$ times smaller.
     - Test id: `tests/test_core_alloy_ledger.py`; the slow test: `tests/test_core_alloy_ledger_slow.py::test_a_call_across_a_node_converges_at_tighter_tolerances`
-    - Command: `pytest tests/test_core_alloy_ledger.py tests/test_core_alloy_ledger_slow.py` (8 solver calls in `tests/test_core_alloy_ledger.py` and 2 in the slow file, each several minutes long; add `-n 3` to run them in parallel)
+    - Command: `pytest tests/test_core_alloy_ledger.py tests/test_core_alloy_ledger_slow.py` (8 solver tests in `tests/test_core_alloy_ledger.py` and 2 in the slow file; each test runs 2 solver calls; times per test are in [testing](../Explanations/testing.md#parallelization); add `-n 3` to run them in parallel)
 
 ### Other checks
 
