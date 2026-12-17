@@ -373,6 +373,7 @@ def test_the_boundary_sensitivity_carries_the_composition_term(validation_plot):
             float(budget._boundary_sensitivity(t_cmb)), abs(fd), rtol=1e-6, atol=0
         )
         assert float(bulk.r_icb(t_cmb)) != float(budget.r_icb(t_cmb))
+        assert abs(float(jvp) - fd) / abs(fd) < 1e-7  # the plot draws it at its 1e-7 floor
         rows.append((t_cmb, float(jvp), fd))
     validation_plot(lambda: _sensitivity_figure(budget, rows), 'core_alloy_enrichment_jvp')
 
@@ -393,15 +394,15 @@ def _sensitivity_figure(budget, rows):
     top.plot(x, [-r[2] / 1e3 for r in rows], 'o', label='centred difference')
     top.set(xscale='log', ylabel=r'$-dr_{icb}/dT$ [km/K]')
     top.legend(loc='upper right')
-    # the root's round-off (about 1e-7 m) moves the difference by about 4e-9: draw it at 1e-8
-    rel = np.maximum([abs(r[1] - r[2]) / abs(r[2]) for r in rows], 1e-8)
+    # the root's round-off moves the difference by 4e-9 to 9e-9; values below 1e-7 are drawn there
+    rel = np.maximum([abs(r[1] - r[2]) / abs(r[2]) for r in rows], 1e-7)
     bottom.semilogy(x, rel, 'o')
     bottom.axhline(1e-6, color=plt.rcParams['text.color'], ls=':', label='tolerance 1e-6')
     bottom.set(xlabel='Onset minus CMB temperature [K]', ylabel='Rule vs difference')
     bottom.set_ylim(1e-10, 1e-4)
     bottom.minorticks_off()
-    bottom.set_yticks([1e-8, 1e-6])
-    bottom.set_yticklabels(['floor 1e-8', '1e-6'])
+    bottom.set_yticks([1e-7, 1e-6])
+    bottom.set_yticklabels(['floor 1e-7', '1e-6'])
     bottom.legend(loc='lower left')
     fig.tight_layout()
     return fig
@@ -459,13 +460,13 @@ def test_alloy_keys_need_the_alloy_curve(key):
     default = 1.0 if key.startswith('D_') else 0.0
     other = 0.5
     budget, err = _build({'melting_curve': 'iron', key: other})
-    assert budget is None and err is not None and key in err, err
+    assert budget is None and err is not None and key in err and "= 'alloy'" in err, err
     plain = _make({'melting_curve': 'iron'})
     for value in (None, default):
         budget = _make({'melting_curve': 'iron', key: value})
         assert not budget.enriched and budget.t_onset == plain.t_onset
     budget, err = _build({'melting_curve': 'iron', key: default == 1.0})
-    assert budget is None and err is not None and key in err, err
+    assert budget is None and err is not None and key in err and "= 'alloy'" in err, err
 
 
 def _uniform_budget(**kwargs):
@@ -540,12 +541,16 @@ def test_a_negative_or_nan_gravitational_capacity_is_refused(bad, monkeypatch):
 
 def test_the_density_bound_of_an_unenriched_alloy_names_its_terms():
     """The density factor bound holds for the bulk composition too: 5 wt% H with the beta of
-    the Zalmoxis density law and D_H = 1 is refused above the onset, the message naming the
-    H term; 1 wt% H is accepted."""
+    the Zalmoxis density law and D_H = 1 is refused above the onset, the message naming each
+    term to 3 significant digits (a small Si term too); 1 wt% H is accepted."""
     budget = _make({'melting_curve': 'alloy', 'w_H': 0.05, 'beta_H': 7.0 / 0.975})
     assert not budget.enriched
     err = _raised(lambda: refuse_unmodelled_regime(budget, [budget.t_onset + 50.0]))
     assert err is not None and 'density factor' in err and "'H': 0.359" in err, err
+    small = {'melting_curve': 'alloy', 'w_H': 0.05, 'beta_H': 7.0 / 0.975, 'w_Si': 4e-5}
+    budget = _make({**small, 'beta_Si': 0.73})
+    err = _raised(lambda: refuse_unmodelled_regime(budget, [budget.t_onset + 50.0]))
+    assert err is not None and "'Si': 2.92e-05" in err, err
     budget = _make({'melting_curve': 'alloy', 'w_H': 0.01, 'beta_H': 7.0 / 0.975})
     refuse_unmodelled_regime(budget, [budget.t_onset + 50.0])
 
@@ -797,7 +802,6 @@ def test_the_heat_change_across_a_table_node_equals_the_sum_of_its_two_sides(val
     validation_plot(lambda: _node_step_figure(cases), 'core_alloy_node_step')
 
 
-@pytest.mark.reference_pinned
 @pytest.mark.parametrize(
     'alloy, node',
     [({'w_S': 0.02, 'D_S': 0.8}, 185e9), ({'w_C': 0.01, 'D_C': 0.8}, 205e9)],
@@ -999,10 +1003,35 @@ def test_the_freeze_out_of_an_enriched_core_reads_the_floor_composition():
     budget = _make({**VC5_ALLOY, **VC5_PARTITION})
     floor = budget.outer_composition(budget.outer_floor)
     assert sum(float(v) for v in floor.values()) == pytest.approx(1.0 - 1e-6, rel=1e-12)
-    curve, p_cmb = budget.melting_curve, budget.profiles.p_cmb
-    assert budget.t_freeze == pytest.approx(float(curve.t_melt(p_cmb, floor)), rel=1e-12)
+    bulk, curve, p_cmb = (
+        budget.melting_curve.composition,
+        budget.melting_curve,
+        budget.profiles.p_cmb,
+    )
+    d = {el: VC5_PARTITION.get(f'D_{el}', 1.0) for el in bulk}
+
+    def law(y):  # the closed form at an outer-core fraction exp(y), by hand
+        return {el: bulk[el] * math.exp((d[el] - 1.0) * y) for el in bulk}
+
+    y = brentq(lambda y: sum(law(y).values()) - (1.0 - 1e-6), -60.0, 0.0, xtol=1e-14)
+    assert budget.t_freeze == pytest.approx(float(curve.t_melt(p_cmb, law(y))), rel=1e-9)
     assert budget.t_freeze == pytest.approx(3232.87, abs=0.01)
     assert float(curve.t_melt(p_cmb)) - budget.t_freeze > 890.0
+
+
+def test_hydrogen_enrichment_brings_the_freeze_out_to_the_s_eutectic():
+    """With 2 wt% S and 1 wt% H the core freezes out at 3924.76 K with D_H = 1; with D_H = 0.7
+    its outer core at the floor holds 98 wt% H, so S is 1 on the basis without H and N, and the
+    freeze-out is the Fe-S eutectic temperature at the CMB, 2681.01 K."""
+    plain = _make({'melting_curve': 'alloy', 'w_S': 0.02, 'w_H': 0.01})
+    assert not plain.enriched and plain.t_freeze == pytest.approx(3924.76, abs=0.01)
+    budget = _make({'melting_curve': 'alloy', 'w_S': 0.02, 'w_H': 0.01, 'D_H': 0.7})
+    assert float(budget.outer_composition(budget.outer_floor)['H']) == pytest.approx(
+        0.98, abs=1e-5
+    )
+    t_e = float(eutectic('S', budget.profiles.p_cmb)[0])
+    assert t_e == pytest.approx(2681.01, abs=0.01)
+    assert budget.t_freeze == pytest.approx(t_e, rel=1e-9)
 
 
 O_ALLOY = {'melting_curve': 'alloy', 'w_O': 0.05, 'D_O': 0.0}

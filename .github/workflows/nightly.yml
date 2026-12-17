@@ -19,7 +19,7 @@ on:
 permissions:
   contents: read
 
-# Nightly: the unit, smoke and slow tiers with coverage in 6 parts and the 90 % gate of
+# Nightly: the unit, smoke and slow tiers with coverage in 7 parts and the 90 % gate of
 # [tool.coverage.report] on their combined data; over an hour on a 4-vCPU runner, so not run on
 # push or PR. micromamba with conda-forge provides SUNDIALS, gfortran and scikits-odes prebuilt.
 jobs:

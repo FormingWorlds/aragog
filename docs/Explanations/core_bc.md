@@ -77,7 +77,7 @@ with $c_i$ the mass fraction in the outer core, $c_{i,0}$ the bulk fraction (`w_
 
 The budget evaluates the liquidus at this composition on every trial radius of the search for the inner-core boundary. In the gravitational term, $\alpha_c c$ of Nimmo (2015a) Eq. 63, p. 40, becomes $\sum_i \beta_i (1 - D_i)\, c_i$, with $\beta_i$ the compositional expansivity of element $i$, the fractional decrease of the outer-core density per unit mass fraction (`beta_<el>`).
 
-H and N do not lower the melting point themselves, but the liquidus reads S, C and O on a basis without H and N ([several elements](core_alloy_liquidus.md#several-elements)). An outer core that gets richer in H or N therefore raises S, C and O on that basis and lowers the liquidus. The freeze-out temperature reads the most enriched composition, so there the effect is large: with 2 wt% S and 1 wt% H it is 3924.8 K with $D_H = 1$ and 2681.0 K with $D_H = 0.7$.
+H and N do not lower the melting point themselves, but the liquidus reads S, C and O on a basis without H and N ([several elements](core_alloy_liquidus.md#several-elements)). An outer core that gets richer in H or N therefore raises S, C and O on that basis and lowers the liquidus. The freeze-out temperature reads the most enriched composition that the law allows, so there the effect is large. On the Gaussian core of the validation page, with 2 wt% S and 1 wt% H and $D_S = 1$, the freeze-out temperature is 3924.8 K with $D_H = 1$ and 2681.0 K with $D_H = 0.7$. With $D_H = 0.7$ the outer core at that limit is 98 wt% H, so S is 1 on the basis without H and N, and the freeze-out temperature is the Fe-S eutectic temperature at the CMB.
 
 **Example.** A core with 1 wt% O ($D = 0$) and 0.5 wt% C ($D = 0.33$) holds 2.0 wt% O and 0.80 wt% C in its outer core when half the core mass is frozen.
 
@@ -96,7 +96,7 @@ The same box warns that partitioning in the Fe-S-Si system is likely to be very 
 
 Known limits:
 
-- Past the eutectic composition, the liquidus holds at its eutectic value, and `core_past_eutectic` marks a state whose liquid is past it anywhere between the inner-core boundary and the CMB. The eutectic fraction of O rises with pressure, so an O-enriched liquid passes it first at the CMB, where the effective heat capacity does not step. The module has no eutectic crystallization: the composition law and $Q_g$ keep their form. The heat integral is cut where the liquid at the boundary reaches the eutectic ([validation](../Validation/core.md#the-heat-change-is-cut-at-table-nodes-and-at-the-eutectic)).
+- Past the eutectic composition, the liquidus holds at its eutectic value, and `core_past_eutectic` marks a state whose liquid is past it at any of 65 radii evenly spaced from the inner-core boundary to the CMB. The eutectic fraction of O rises with pressure, so an O-enriched liquid passes it first at the CMB, where the effective heat capacity does not step. The module has no eutectic crystallization: the composition law and $Q_g$ keep their form. The heat integral is cut where the liquid at the boundary reaches the eutectic ([validation](../Validation/core.md#the-heat-change-is-cut-at-table-nodes-and-at-the-eutectic)).
 - With enrichment, the freeze-out temperature is the liquidus at the CMB of the most enriched composition that the law allows. Liquid can remain there, whose latent heat the budget does not book, so a state at or below it is refused ([validation](../Validation/core.md#other-checks)).
 
 **Where this is checked.** [Validation: light elements of a growing inner core](../Validation/core.md#21-light-elements-of-a-growing-inner-core).
@@ -117,7 +117,7 @@ A call raises an error at its end for a state where:
 - the outer-core light elements sum to $1 - 10^{-6}$ or more;
 - the density factor $1 - \sum_i \beta_i c_i$ falls below 0.8;
 - the gravitational capacity is negative or not a number;
-- an enriched core is at or below its freeze-out temperature (see below).
+- an enriched core is at or below its freeze-out temperature ([limits of the enrichment](#partition-coefficients-and-limits-of-the-enrichment)).
 
 ### Coupling to the mantle solver
 
@@ -540,7 +540,7 @@ PROTEUS writes seven diagnostics of this budget to its output helpfile on every 
 - `core_strat_depth`: the stable layer thickness below the CMB;
 - `core_T_top`: the temperature at the top of the core (the top shell cell with a shell, else $T_\text{cmb}$).
 
-With `melting_curve = "alloy"`, `CoreModule.diagnostics()` also returns `core_w_<el>_oc`, the outer-core mass fraction of each light element, and `core_past_eutectic`, true when the outer-core liquid is past its eutectic at any pressure from the inner-core boundary (the centre before the onset) to the CMB.
+With `melting_curve = "alloy"`, `CoreModule.diagnostics()` also returns `core_w_<el>_oc`, the outer-core mass fraction of each light element, and `core_past_eutectic`, true when the outer-core liquid is past its eutectic at any of 65 radii evenly spaced from the inner-core boundary (the centre before the onset) to the CMB.
 
 With `profile_source = "paleos"`, `CoreModule.diagnostics()` also returns `core_eos_outside_calibration`. It is the core mass fraction outside the calibration window of the PALEOS liquid: 8000 to 14,000 K and 50 to 1300 GPa. On this path Aragog does not compute the entropy budget behind `core_dynamo_margin` and `core_B_rms` ([limits](core_tabulated.md#what-the-path-refuses)).
 
