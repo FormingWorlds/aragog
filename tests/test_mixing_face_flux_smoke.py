@@ -18,7 +18,7 @@ from tests.test_entropy_solver_core_module_smoke import _build
 pytestmark = [pytest.mark.smoke, needs_eos, pytest.mark.timeout(60)]
 
 KAPPA_C = 1.0  # fixed chemical eddy diffusivity [m^2/s] (eddy_diffusivity_chemical = -1)
-# kappa_c is fixed on every node only at w = 0; at w > 0 it takes the logistic weight of the switch
+# a negative eddy_diffusivity_chemical fixes kappa_c on every node at every width
 
 
 def _solver(mixing=True, n_nodes=20):

@@ -65,14 +65,15 @@ def _faces_at(w, eddy_thermal=None, threshold=0.0):
     ), st
 
 
-def test_the_hard_switch_gives_zero_on_stable_interior_faces():
-    """At w = 0 and convective_threshold D = 0 the drive w ln(1 + e^-u) is replaced by max(-dS/dr, 0)
-    and the floor acts only where dS/dr < D, so a stable interior face has no eddy diffusivity and
-    no convective flux: the count and the largest flux are exactly 0, mixed faces near u = 0+
-    included."""
-    (n, fmax, _), st = _faces_at(0.0)
+@pytest.mark.parametrize('w', [0.0, W], ids=['hard', 'default'])
+def test_a_stable_interior_face_carries_no_eddy_flux(w):
+    """At convective_threshold D = 0 a stable interior face has no eddy diffusivity and no
+    convective flux under the hard switch and under the onset law, near u = 0+ included, under a
+    floor of 1e8 m2/s: the count and the largest flux are exactly 0."""
+    (n, fmax, _), st = _faces_at(w)
     assert st._convective_threshold == 0.0
     assert (n, fmax) == (0, 0.0)
+    assert np.all(np.ravel(st._jconv)[1 : 1 + U_STABLE.size] == 0.0)
 
 
 @pytest.mark.parametrize('w', [0.0, W], ids=['hard', 'default'])
@@ -94,16 +95,6 @@ def test_a_positive_threshold_mixes_the_stable_faces_below_it_at_the_hard_switch
     assert n == n_below
 
 
-def test_the_smooth_switch_counts_the_mixed_faces_and_not_the_steep_face():
-    """At the default width the logistic floor share 1 / (1 + e^u) of 1e8 m2/s mixes the 5 faces
-    at u <= 1 above their conduction; at u = 1e3 the share is 0 and the face does not count."""
-    (n, fmax, _), st = _faces_at(W)
-    jconv = np.ravel(st._jconv)[1 : 1 + U_STABLE.size]
-    assert n == 5
-    assert jconv[-1] == 0.0
-    assert fmax == np.max(np.abs(jconv)) > 0.0
-
-
 def test_the_solver_output_carries_the_count_of_its_end_state(monkeypatch):
     """get_state passes the end-state face arrays to stable_face_mixing and reports its result."""
     from aragog.solver import entropy_solver as es
@@ -116,7 +107,7 @@ def test_the_solver_output_carries_the_count_of_its_end_state(monkeypatch):
 
     monkeypatch.setattr(es, 'stable_face_mixing', spy)
     s, y = _const_solver(
-        lambda n: np.concatenate([U_STABLE * W, np.full(n - U_STABLE.size, -1.0e-3)])
+        lambda n: np.concatenate([U_STABLE * W, np.full(n - U_STABLE.size, -1.0e-3)]), floor=0.0
     )
     s.set_initial_entropy(y)
     s.solve()
@@ -129,7 +120,7 @@ def test_the_solver_output_carries_the_count_of_its_end_state(monkeypatch):
 
 def test_the_stable_face_line_is_logged_once_per_solve(caplog):
     """Two get_state() calls after one solve log one stable-face line; the next solve logs again."""
-    s, y = _const_solver(lambda n: np.full(n, -1.0e-3))
+    s, y = _const_solver(lambda n: np.full(n, -1.0e-3), floor=0.0)
     s.set_initial_entropy(y)
     with caplog.at_level(logging.INFO, logger='fwl.aragog.solver.entropy_solver'):
         s.solve()
@@ -145,7 +136,7 @@ def test_the_stable_face_line_is_logged_once_per_solve(caplog):
 def test_the_solver_output_and_the_log_carry_the_downward_cmb_energy(caplog, down):
     """get_state reports the call's F_cmb_down integral as step_dE_F_cmb_down_J, apart from F_cmb,
     and logs the CMB energy into the core as a non-negative number."""
-    s, y = _const_solver(lambda n: np.full(n, -1.0e-3))
+    s, y = _const_solver(lambda n: np.full(n, -1.0e-3), floor=0.0)
     s.set_initial_entropy(y)
     s.solve()
     s._solution['energy_integrals'].update(F_cmb=-5.0, F_cmb_down=down)

@@ -204,3 +204,66 @@ def test_a_nearest_boundary_mixing_length_builds_where_the_cmb_face_sets_no_flux
     s = _nearest_solver(inner_bc, core_bc)
     s.initialize()
     assert np.ravel(s.state._mixing_length)[0] == 0.0
+
+
+@pytest.mark.reference_pinned
+@pytest.mark.physics_invariant
+def test_the_onset_law_against_the_hard_switch(validation_plot):
+    """V1: on the inviscid branch kappa_h = a d^(1/2), so kappa_h / kappa_h(w = 0) = (x / (x + w))^(1/2)
+    and on the viscous branch x / (x + w); both differ from 1 by at most w / x. J_conv and its
+    slope are 0 at x = 0 under the onset law, against J_conv ~ x^(3/2) of the hard switch."""
+    x = np.concatenate([np.linspace(-3 * W, 10 * W, 261), np.logspace(0, 6, 61) * W])
+    ratios = {}
+    for name, (ml, nu), p in (('inviscid', INVISCID, 0.5), ('viscous', VISCOUS, 1.0)):
+        kh, _ = _jax_kappa(x, ml, nu)
+        kh0, _ = _jax_kappa(x, ml, nu, w=0.0)
+        up = x > 0.0
+        expect = (x[up] / (x[up] + W)) ** p
+        np.testing.assert_allclose(kh[up] / kh0[up], expect, rtol=1e-12)
+        assert np.all(np.abs(kh[up] / kh0[up] - 1.0) <= W / x[up])
+        assert np.all(kh[~up] == 0.0) and np.all(kh0[~up] == 0.0)
+        ratios[name] = (x[261:], 1.0 - kh[261:] / kh0[261:])  # the log points, x >= w
+    ml, nu = INVISCID
+    a = ml * np.sqrt(G * ALPHA * T / CP * ml**2 / 16.0)
+    band = slice(0, 261)
+    u = x[band] / W
+    k = {
+        lab: _jax_kappa(x[band], ml, nu, w=w_)[0] / (a * np.sqrt(W))
+        for lab, w_ in (('hard', 0.0), ('onset', W))
+    }
+
+    def law():
+        import matplotlib.pyplot as plt
+
+        from tests.conftest import assert_legend_clear, opaque_legend
+
+        fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(8.0, 3.4))
+        for lab, style in (('hard switch', '--'), ('onset law', '-')):
+            kk = k['hard' if lab == 'hard switch' else 'onset']
+            ax1.plot(u[::2], kk[::2], style, label=lab)
+            ax2.plot(u[::2], (kk * u)[::2], style, label=lab)
+        ax1.set(xlabel=r'$x/w$', ylabel=r'$\kappa_h/(a w^{1/2})$', xlim=(-3, 10))
+        ax2.set(xlabel=r'$x/w$', ylabel=r'$J/(\rho T a w^{3/2})$', xlim=(-3, 10))
+        opaque_legend(ax2, loc='upper left')
+        fig.tight_layout()
+        assert_legend_clear(fig)
+        return fig
+
+    def tail():
+        import matplotlib.pyplot as plt
+
+        from tests.conftest import assert_legend_clear, opaque_legend
+
+        fig, ax = plt.subplots(figsize=(5.6, 3.4))
+        for name, (xx, rel) in ratios.items():
+            ax.loglog(xx[::2] / W, rel[::2], label=name)
+        xx = ratios['viscous'][0][::2] / W
+        ax.loglog(xx, 1.0 / xx, ':', label=r'$w/x$')
+        ax.set(xlabel=r'$x/w$', ylabel=r'$1 - \kappa_h/\kappa_{h,0}$')
+        opaque_legend(ax, loc='upper left', bbox_to_anchor=(1.02, 1.0))
+        fig.tight_layout()
+        assert_legend_clear(fig)
+        return fig
+
+    validation_plot(law, 'mlt_onset_law')
+    validation_plot(tail, 'mlt_onset_law_tail')

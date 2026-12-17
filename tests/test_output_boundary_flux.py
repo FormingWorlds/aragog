@@ -31,6 +31,8 @@ def _solver(
     b.outer_boundary_value = F_TOP if outer == 4 else 0.0
     b.inner_boundary_value = F_CMB if inner == 2 else 0.0
     p.mesh.mass_coordinates = mass_coordinates
+    if inner == 1 and core_bc in ('energy_balance', 'gradient'):  # mixing length > 0 at the CMB
+        p.mesh.mixing_length_profile = 'constant'
     s = EntropySolver(p, entropy_eos=None)
     s.initialize()
     if inner == 1 and core_bc == 'energy_balance':

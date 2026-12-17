@@ -1,8 +1,9 @@
-"""The logistic weight of the chemical eddy diffusivity kappa_c at a switch width w > 0.
+"""The onset weight of the chemical eddy diffusivity kappa_c at a switch width w > 0.
 
-With w > 0, kappa_c = eddy_diffusivity_chemical x kh_raw x f(u), f(u) = 1 / (1 + exp(u)), u = (dS/dr) / w,
-where kh_raw is the mixing-length diffusivity before the thermal factor and the floor; a negative
-eddy_diffusivity_chemical (constant mode) gives kappa_c = |eddy_diffusivity_chemical| x f(u).
+With w > 0, kappa_c = eddy_diffusivity_chemical x kh_raw x r(u), r = s^2 (3 - 2 s), s = clip(-u, 0, 1),
+u = (dS/dr) / w, where kh_raw is the mixing-length diffusivity before the thermal factor and the
+floor; a negative eddy_diffusivity_chemical (constant mode) gives |eddy_diffusivity_chemical| on
+every face.
 
 Module under test: ``aragog.jax.phase.compute_mlt`` and ``aragog.solver.entropy_state``.
 Physics context: ../docs/Explanations/mixing_length.md.
@@ -14,15 +15,20 @@ import equinox as eqx
 import jax.numpy as jnp
 import numpy as np
 import pytest
-from scipy.special import expit
 
 from aragog.jax.phase import PhaseParams, compute_mlt
+from aragog.utilities import onset_ramp
 from tests.test_jax_kappah_floor_mask import _mesh, _phase
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(60)]
 
 W = 1.0e-8  # width of the smooth switch, the default
-U = np.array([-40.0, -10.0, -2.0, -0.5, 0.0, 0.5, 2.0, 5.0, 6.8, 10.0, 13.9, 20.0, 35.0])
+U = np.array([-40.0, -10.0, -2.0, -1.0, -0.7, -0.5, -0.2, -0.05, 0.0, 0.5, 2.0, 10.0, 35.0])
+UNSTABLE = U < 0.0
+
+
+def _weight(u):
+    return onset_ramp(u * W, W)
 
 
 def _mlt(g, edc, edt=1.0, surface_floor=True):
@@ -43,43 +49,46 @@ def _jax(u, edc, edt=1.0, surface_floor=True):
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('edt', [1.0, 2.0, -4.0])
 @pytest.mark.parametrize('edc', [1.0, 0.3])
-def test_jax_kappa_c_is_kappa_h_times_the_logistic_weight(edc, edt):
-    """kappa_c / (eddy_diffusivity_chemical x kh_raw) = 1 / (1 + e^u) to 1e-12 on every face but
-    the CMB node (it takes the kappa_h of node 1), for any eddy_diffusivity_thermal: kh_raw is
-    kappa_h at a thermal factor of 1, so the thermal factor does not reach kappa_c."""
+def test_jax_kappa_c_is_kappa_h_times_the_onset_weight(edc, edt):
+    """kappa_c / (eddy_diffusivity_chemical x kh_raw) = r(u) to 1e-12 on every unstable face, the
+    CMB node included, for any eddy_diffusivity_thermal: kh_raw is kappa_h at a thermal factor of
+    1, so the thermal factor does not reach kappa_c. A face with u >= 0 has kappa_c = 0."""
     kh_raw, _ = _jax(U, edc)
     _, kc = _jax(U, edc, edt)
-    np.testing.assert_allclose(kc[1:] / (edc * kh_raw[1:]), expit(-U[1:]), rtol=1e-12)
+    m = UNSTABLE
+    np.testing.assert_allclose(kc[m] / (edc * kh_raw[m]), _weight(U[m]), rtol=1e-12)
+    assert np.all(kc[~m] == 0.0)
 
 
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('surface_floor', [True, False])
-def test_jax_constant_mode_kappa_c_takes_the_logistic_weight(surface_floor):
-    """A negative eddy_diffusivity_chemical gives kappa_c = |value| x 1 / (1 + e^u) on every face,
-    the surface node (here at u = 0, weight 0.5) included when the surface is held at its
-    temperature (no floor there)."""
+def test_jax_constant_mode_kappa_c_takes_no_weight(surface_floor):
+    """A negative eddy_diffusivity_chemical gives kappa_c = |value| on every face, stable faces and
+    the surface node (here at u = 0) included, also when the surface is held at its temperature."""
     u = np.append(U, 0.0)
     _, kc = _jax(u, -5.0, surface_floor=surface_floor)
-    np.testing.assert_allclose(kc, 5.0 * expit(-u), rtol=1e-12, atol=0.0)
+    np.testing.assert_array_equal(kc, np.full(u.size, 5.0))
 
 
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('edc', [1.0, -5.0])
 def test_jax_kappa_c_derivative_in_the_band_matches_a_finite_difference(edc):
     """The diagonal of jax.jacrev of kappa_c in dS/dr (reverse mode, as the CVODE Jacobian) equals
-    a central difference with a step of 1e-3 w, for u from -5 to 5, to 1e-6 of its largest value;
-    kappa_c of a face does not depend on another face."""
+    a central difference with a step of 1e-3 w at u = -5.25 to 4.75 (off the kinks of r'' at u = 0
+    and -1; u = -0.25 lies in the ramp), to 1e-6 of its largest value; kappa_c of a face does not
+    depend on another face. The constant mode has a zero Jacobian."""
     import jax
 
     def kc(g):
         return _mlt(g, edc)[1]
 
-    g, h = jnp.asarray(np.linspace(-5.0, 5.0, 11) * W), 1e-3 * W
+    g, h = jnp.asarray(np.linspace(-5.25, 4.75, 11) * W), 1e-3 * W
     jac = np.asarray(jax.jacrev(kc)(g))
     fd = (np.asarray(kc(g + h)) - np.asarray(kc(g - h))) / (2.0 * h)
     scale = np.max(np.abs(fd))
     np.testing.assert_allclose(np.diag(jac), fd, rtol=0.0, atol=1e-6 * scale)
-    assert scale > 0.0 and np.all(jac[~np.eye(11, dtype=bool)] == 0.0)
+    assert np.all(jac[~np.eye(11, dtype=bool)] == 0.0)
+    assert (scale > 0.0) == (edc > 0.0) and np.all(np.diag(jac)[6:] == 0.0)
 
 
 def _numpy_state(u, edc, edt=1.0, surface=False):
@@ -117,7 +126,7 @@ def _numpy_state(u, edc, edt=1.0, surface=False):
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('edt', [1.0, 2.0, -4.0])
 @pytest.mark.parametrize('edc', [1.0, 0.3])
-def test_numpy_kappa_c_is_kappa_h_times_the_logistic_weight(edc, edt):
+def test_numpy_kappa_c_is_kappa_h_times_the_onset_weight(edc, edt):
     """The same ratio on the NumPy state, with u taken from the state's own dS/dr and kh_raw from
     the same state at a thermal factor of 1."""
     u, kh_raw, _ = _numpy_state(U, edc)
@@ -125,15 +134,16 @@ def test_numpy_kappa_c_is_kappa_h_times_the_logistic_weight(edc, edt):
     m = slice(0, U.size)
     np.testing.assert_allclose(u[m], U, rtol=1e-3)
     np.testing.assert_array_equal(u2, u)
-    np.testing.assert_allclose(kc[m] / (edc * kh_raw[m]), expit(-u[m]), rtol=1e-12)
+    unstable = u[m] < 0.0
+    ratio = kc[m][unstable] / (edc * kh_raw[m][unstable])
+    np.testing.assert_allclose(ratio, _weight(u[m][unstable]), rtol=1e-12)
+    assert np.all(kc[m][~unstable] == 0.0)
 
 
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('surface', [False, True])
-def test_numpy_constant_mode_kappa_c_takes_the_logistic_weight(surface):
-    """A negative eddy_diffusivity_chemical gives kappa_c = |value| x 1 / (1 + e^u) on the NumPy
-    state, the surface node included when its temperature is held (the floor rule there does not
-    act on kappa_c)."""
-    u, _, kc = _numpy_state(U, -5.0, surface=surface)
-    np.testing.assert_allclose(kc, 5.0 * expit(-u), rtol=1e-12, atol=0.0)
-    assert kc[-1] > 1.0
+def test_numpy_constant_mode_kappa_c_takes_no_weight(surface):
+    """A negative eddy_diffusivity_chemical gives kappa_c = |value| on every face of the NumPy
+    state, the surface node included when its temperature is held."""
+    _, _, kc = _numpy_state(U, -5.0, surface=surface)
+    np.testing.assert_array_equal(kc, np.full(kc.size, 5.0))

@@ -326,9 +326,9 @@ def test_no_repeat_for_a_slope_fault(monkeypatch):
 @pytest.mark.smoke
 @needs_eos
 @pytest.mark.timeout(600)
-@pytest.mark.parametrize('kind', ['slope', 'eddy', 'status', 'range', 'value', 'runtime'])
+@pytest.mark.parametrize('kind', ['slope', 'closure', 'status', 'range', 'value', 'runtime'])
 def test_a_repeat_that_fails_another_way(monkeypatch, kind):
-    """A slope fault, a CMB eddy-flux fault, a failed integrator status or a state outside the
+    """A slope fault, a CMB closure fault from the integrator, a failed integrator status or a state outside the
     EOS tables in the repeat raises the ledger miss chained to it; a ValueError or a plain
     RuntimeError propagates as it is. Either way the solver is at the call start, with the rtol, tolerances and stop flag of
     the refused attempt and its ledger terms; the repeat's terms are None, as its check did
@@ -360,8 +360,8 @@ def test_a_repeat_that_fails_another_way(monkeypatch, kind):
             raise RuntimeError('integrator probe')
         if kind == 'range':
             raise es.AcceptedStateRangeError('range probe')
-        if kind == 'eddy':
-            raise es.CMBEddyFluxError('eddy flux probe')
+        if kind == 'closure':
+            raise es.CMBClosureError('closure probe')
         y = np.asarray(y0, dtype=float).reshape(-1, 1)
         return OptimizeResult(t=np.array(t_span[:1]), y=y, status=-1, message='probe', nfev=1)
 

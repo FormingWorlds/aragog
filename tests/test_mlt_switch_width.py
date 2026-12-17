@@ -1,8 +1,8 @@
 """The width w of the mixing-length switch at dS/dr = 0 (``energy.mlt_switch_width``).
 
-With w > 0 the drive of the law is the softplus ``d = w ln(1 + exp(x / w))`` of ``x = -dS/dr``
-and the weight of the kappa_h floor and of kappa_c is the logistic ``1 / (1 + exp(-x / w))``; with
-w = 0 the law keeps its hard switch (``tests/reference/mlt_switch_width_w0.npz`` holds its outputs).
+With w > 0 the drive of the law is ``d = x^2 / (x + w)`` of ``x = -dS/dr > 0`` and 0 otherwise,
+and the weight of the kappa_h floor and of a scaled kappa_c is the ramp ``r(x)``
+(``tests/test_mlt_onset_law.py``); with w = 0 the law keeps its hard switch (``tests/reference/mlt_switch_width_w0.npz`` holds its outputs).
 
 Module under test: ``aragog.jax.phase.compute_mlt`` and ``aragog.solver.entropy_state``.
 Physics context: ../docs/Explanations/mixing_length.md.
@@ -18,7 +18,6 @@ import numpy as np
 import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
-from scipy.special import expit
 
 from aragog.config.energy import (
     MLT_SWITCH_WIDTH_DEFAULT,
@@ -27,8 +26,7 @@ from aragog.config.energy import (
 )
 from aragog.jax.phase import RE_CRIT, PhaseParams, compute_mlt
 from aragog.solver.entropy_state import MLTDiffusivityError
-from aragog.utilities import tanh_weight
-from tests.conftest import assert_legend_clear, needs_eos, opaque_legend
+from tests.conftest import needs_eos
 from tests.reference.build_mlt_switch_width_w0 import REGIMES, X, build
 from tests.test_jax_kappah_floor_mask import _mesh, _phase
 
@@ -40,7 +38,6 @@ G, ALPHA, T, CP = 9.81, 3.0e-5, 4000.0, 1000.0  # the fields of _mesh and _phase
 # rtol per key group of the stored reference: 4 to 10 times the largest spread measured between
 # macOS arm64 and Linux x86-64 (1.19e-10 in dS/dt, 2.42e-11 in kappa, 5.33e-12 in dS/dr, 0 in JAX).
 REF_RTOL = {'_dSdt': 5e-10, '_kh': 1e-10, '_kc': 1e-10, '_dSdr': 5e-11}
-TAIL_ULP = 4  # the two numpy laws differ by 1 ulp in the tail on Linux x86-64, by 0 on macOS
 
 
 def _energy(**kw):
@@ -189,16 +186,18 @@ def test_zero_width_is_the_hard_switch_of_the_stored_reference(validation_plot):
     validation_plot(figure, 'mlt_switch_zero_width_kappa_h')
 
 
-def test_zero_width_never_takes_the_smooth_path(monkeypatch):
-    """Canary: logaddexp, used only by the smooth path, is not called at w = 0 and is at w > 0."""
+def test_zero_width_never_takes_the_onset_path(monkeypatch):
+    """Canary: onset_ramp, used only by the onset law, is not called at w = 0 and is at w > 0."""
+    import aragog.jax.phase as phase
+
     calls = []
-    real = jnp.logaddexp
+    real = phase.onset_ramp
 
     def spy(*a):
         calls.append(1)
         return real(*a)
 
-    monkeypatch.setattr(jnp, 'logaddexp', spy)
+    monkeypatch.setattr(phase, 'onset_ramp', spy)
     n = 6
     x = jnp.linspace(-1e-7, 1e-7, n)
     with jax.disable_jit():
@@ -208,21 +207,7 @@ def test_zero_width_never_takes_the_smooth_path(monkeypatch):
     assert calls
 
 
-def _kappa(x, ml, nu, floor=0.0, phi=1.0):
-    """kappa_h and kappa_c of the smooth law from its closed form (rheology off, eddy factors 1):
-    kappa_c is kh_raw times the logistic weight 1 / (1 + exp(u)), u = -x / w."""
-    kh_raw = _kc(W * np.logaddexp(0.0, x / W), ml, nu)
-    weight = expit(x / W) * float(tanh_weight(jnp.asarray(phi), 0.4, 0.15))
-    return np.maximum(kh_raw, floor * weight), kh_raw * expit(x / W)
-
-
-def _kc(d, ml, nu):
-    """kappa_c of the mixing-length law at the drive d (rheology off, eddy factors 1)."""
-    pre = G * ALPHA * T * d / CP
-    v_inv = np.sqrt(pre * ml**2 / 16.0 + 1e-20)
-    v_visc = pre * ml**3 / (18.0 * nu)
-    w_inv = 0.5 * (1.0 + np.tanh((v_visc * ml / nu - RE_CRIT) / (0.01 * RE_CRIT)))
-    return ((1.0 - w_inv) * v_visc + w_inv * v_inv) * ml
+INVISCID, VISCOUS = (1e5, 1e-6), (1e5, 1e12)
 
 
 def _jax_kappa(x, ml, nu, floor=0.0, phi=1.0, w=W):
@@ -237,109 +222,29 @@ def _jax_kappa(x, ml, nu, floor=0.0, phi=1.0, w=W):
     return np.asarray(kh), np.asarray(kc)
 
 
-X_LIN = np.linspace(-100 * W, 100 * W, 2001)
-X_LOG = np.concatenate([-np.logspace(-3, 6, 400)[::-1], np.logspace(-3, 6, 400)]) * W
-INVISCID, VISCOUS = (1e5, 1e-6), (1e5, 1e12)
-
-
-@pytest.mark.reference_pinned
-@pytest.mark.physics_invariant
-@pytest.mark.parametrize('regime', [INVISCID, VISCOUS], ids=['inviscid', 'viscous'])
-def test_the_smooth_law_matches_its_closed_form(regime):
-    """compute_mlt equals the closed form of the smooth law to 1e-12 on x in [-100 w, 100 w] and on |x|
-    from 1e-3 w to 1e6 w, with and without the kappa_h floor, and is monotone in x."""
-    ml, nu = regime
-    for x in (X_LIN, X_LOG):
-        for floor in (0.0, 10.0):
-            kh, kc = _jax_kappa(x, ml, nu, floor)
-            kh_ref, kc_ref = _kappa(x, ml, nu, floor)
-            # node 0 takes max(kh_mlt[1], floor[0]) by the CMB rule; compare from node 1
-            np.testing.assert_allclose(kh[1:], kh_ref[1:], rtol=1e-12, atol=1e-280)
-            np.testing.assert_allclose(kc, kc_ref, rtol=1e-12, atol=1e-280)
-            assert np.all(np.diff(kc) >= 0.0)
-
-
-@pytest.mark.slow
-@pytest.mark.reference_pinned
-@pytest.mark.physics_invariant
-@pytest.mark.timeout(120)
-def test_the_smooth_law_curvature_is_bounded_and_converges_outside_the_band(validation_plot):
-    """On the inviscid branch kappa = a sqrt(d): |kappa''| stays below 0.0745 a / w^1.5 (+5 %),
-    kappa is a sqrt(w ln 2) at x = 0, and the relative change from the hard switch is 6.7e-4 at
-    x = 5 w and below 1e-10 from x = 20 w."""
-    ml, nu = INVISCID
-    a = ml * np.sqrt(G * ALPHA * T / CP * ml**2 / 16.0)
-    x = np.linspace(-40 * W, 40 * W, 8001)
-    # kappa_h at floor 0 is kh_raw of the drive; node 0 (CMB rule) is a dummy, 1 compile
-    kh, _ = _jax_kappa(np.concatenate([x[:1], x, [0.0, 5 * W, 20 * W, 40 * W]]), ml, nu)
-    kh, k0 = kh[1:-4], kh[-4:]
-    h = x[1] - x[0]
-    k2 = np.diff(kh, 2) / h**2
-    assert np.max(np.abs(k2)) <= 1.05 * 0.0745 * a / W**1.5
-    assert k0[0] == pytest.approx(a * np.sqrt(W * np.log(2.0)), rel=1e-12)
-    rel = k0[1:] / (a * np.sqrt(np.array([5, 20, 40]) * W)) - 1.0
-    assert rel[0] == pytest.approx(6.71e-4, rel=1e-2)
-    assert np.all(np.abs(rel[1:]) < 1e-10)
-
-    def figure():
-        import matplotlib.pyplot as plt
-
-        keep = slice(3000, 5002, 2)  # |x| <= 10 w, every 2nd point
-        u = x[keep] / W
-        hard = a * np.sqrt(np.maximum(x[keep], 0.0))
-        fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(8.4, 3.6))
-        ax1.plot(u, hard / (a * np.sqrt(W)), '--', color='C1', label='hard switch')
-        ax1.plot(
-            u, kh[keep] / (a * np.sqrt(W)), '-', color='C0', lw=2.0, label='softplus drive'
-        )
-        ax1.set_ylabel(r'$\kappa/(a w^{1/2})$')
-        ax1.set_xlim(-10, 10)
-        ax1.set_ylim(0, 3.4)
-        slope = np.gradient(kh, h)[keep] * np.sqrt(W) / a
-        slope_hard = np.where(u > 0, 0.5 / np.sqrt(np.maximum(u, 1e-300)), 0.0)
-        ax2.plot(u, slope_hard, '--', color='C1', label='hard switch')
-        ax2.plot(u, slope, '-', color='C0', lw=2.0, label='softplus drive')
-        fig.supxlabel(r'$x/w$, $x = -\mathrm{d}S/\mathrm{d}r$')
-        ax2.set_ylabel(r'$(\mathrm{d}\kappa/\mathrm{d}x)\,w^{1/2}/a$')
-        ax2.set_xlim(-10, 10)
-        ax2.set_ylim(0, 1.2)
-        ax2.set_yticks([0.0, 0.5, 1.0])
-        for ax in (ax1, ax2):
-            ax.set_xticks([-10, 0, 10])
-        opaque_legend(ax2, loc='upper left', bbox_to_anchor=(1.02, 1.0))
-        fig.tight_layout()
-        assert_legend_clear(fig)
-        return fig
-
-    validation_plot(figure, 'mlt_switch_width_law')
-
-
 @pytest.mark.physics_invariant
 @settings(max_examples=200, deadline=None, derandomize=True)
 @given(
-    st.floats(10.0, 1.0e6),
+    st.floats(1.0, 1.0e6),
     st.sampled_from([1.0, -1.0]),
-    st.sampled_from([(INVISCID, 0.0), (VISCOUS, 10.0)]),
+    st.sampled_from([(INVISCID, 0.5), (VISCOUS, 1.0)]),
 )
-def test_the_law_outside_10_widths_stays_within_its_tail(u, sign, case):
-    """At x = sign u w with u >= 10 the law differs from the hard switch at the same state only by
-    its tail: on an unstable face (x > 0) kappa_h and kappa_c change by at most 2 exp(-u) relative,
-    and from u = 50 not at all; on a stable face kappa_h is at most floor exp(-u) plus kappa_c of
-    the drive w exp(-u)."""
-    (ml, nu), floor = case
-    x = np.array([0.0, sign * u * W])
-    kh, kc = _jax_kappa(x, ml, nu, floor)
-    kh0, kc0 = _jax_kappa(x, ml, nu, floor, w=0.0)
-    if sign > 0:
-        for k, k0 in ((kh[1], kh0[1]), (kc[1], kc0[1])):
-            assert abs(k / k0 - 1.0) <= 2.0 * np.exp(-u)
-            assert u < 50.0 or k == k0
-    else:
-        assert kh[1] <= (floor * np.exp(-u) + _kc(W * np.exp(-u), ml, nu)) * (1.0 + 1e-12)
+def test_the_law_from_one_width_is_the_hard_switch_at_the_drive(u, sign, case):
+    """At x = sign u w with u >= 1 the ramp is 1, so kappa_h and kappa_c are those of the hard
+    switch times (d / x)^p = (u / (u + 1))^p to 1e-12, with p = 1/2 on the inviscid and 1 on the
+    viscous branch: the law differs from the hard switch by w / x to first order. A stable face
+    has kappa_h = kappa_c = 0 under both laws."""
+    (ml, nu), p = case
+    x = np.full(2, sign * u * W)
+    for k, k0 in zip(_jax_kappa(x, ml, nu), _jax_kappa(x, ml, nu, w=0.0)):
+        if sign > 0:
+            assert np.all(k == pytest.approx(k0 * (u / (u + 1.0)) ** p, rel=1e-12))
+        else:
+            assert np.all(k == 0.0) and np.all(k0 == 0.0)
 
 
-def _const_solver(grad):
-    """NumPy solver on the 40-node constant-property mesh with a kappa_h floor of 1e8 m2/s, and
+def _const_solver(grad, floor=1.0e8):
+    """NumPy solver on the 40-node constant-property mesh with a kappa_h floor (1e8 m2/s), and
     the entropy profile whose face gradients are ``grad(number of faces)``."""
     from aragog.solver.entropy_solver import EntropySolver
     from tests.test_entropy_solver_const_properties_smoke import (
@@ -347,7 +252,7 @@ def _const_solver(grad):
     )
 
     p = _build_const_properties_parameters(n_nodes=40)
-    p.energy.kappah_floor = 1.0e8
+    p.energy.kappah_floor = floor
     p.energy.mlt_switch_width = W
     s = EntropySolver(p, entropy_eos=None)
     s.initialize()
@@ -355,48 +260,41 @@ def _const_solver(grad):
     return s, 3000.0 + np.concatenate([[0.0], np.cumsum(grad(rs.size - 1) * np.diff(rs))])
 
 
-def test_the_numpy_law_outside_10_widths_stays_within_its_tail():
-    """The same bound on the NumPy state at one fixed entropy profile: faces at dS/dr = -u w with u
-    from 10 to 1e4 change kappa_h and kappa_c by at most 2 exp(-u) relative to the hard switch, and
-    and from u = 50 by at most TAIL_ULP ulp; the floor of 1e8 m2/s sets kappa_h up to u = 1e3.
-    Where 2 exp(-u) underflows, the bound is TAIL_ULP eps."""
-    u = np.logspace(1, 4, 19)
-    s, y = _const_solver(lambda n: np.concatenate([-u * W, np.zeros(n - u.size)]))
-    k = {}
+def test_the_numpy_law_matches_its_closed_form_against_the_hard_switch():
+    """On the NumPy state with the floor off, faces at dS/dr = -u w (u from 1e-2 to 1e4) give
+    kappa_h = kappa_h(w = 0) (u / (u + 1))^p and kappa_c = kappa_c(w = 0) (u / (u + 1))^p r(u) to
+    1e-12, p = 1/2 or 1 by the Reynolds number of the face, and faces at dS/dr >= 0 give 0 under
+    both laws."""
+    from aragog.utilities import onset_ramp
+
+    u = np.logspace(-2, 4, 25)
+    s, y = _const_solver(
+        lambda n: np.concatenate([-u * W, [0.0, W, 1e-3], np.full(n - u.size - 3, -1e-3)])
+    )
+    s.state._kappah_floor = 0.0
+    out = {}
     for w in (W, 0.0):
         s.state._mlt_switch_width = w
         s._dSdt_single(0.0, y)
-        k[w] = (np.ravel(s.state._eddy_diffusivity).copy(), np.ravel(s.state._kappac).copy())
-    faces = slice(1, 1 + u.size)
-    u = -np.ravel(s.state._dSdr)[faces] / W  # the mesh gradient, within 1e-4 of the target
-    np.testing.assert_allclose(u, np.logspace(1, 4, 19), rtol=1e-4)
-    for got, ref in zip(k[W], k[0.0]):
-        rel = np.abs(got[faces] / ref[faces] - 1.0)
-        assert np.all(rel <= np.maximum(2.0 * np.exp(-u), TAIL_ULP * np.finfo(float).eps))
-        np.testing.assert_array_max_ulp(
-            got[faces][u >= 50.0], ref[faces][u >= 50.0], maxulp=TAIL_ULP
-        )
-    assert np.all(k[W][0][faces][u <= 1e3] == pytest.approx(1.0e8, rel=1e-3))
-
-
-def test_the_numpy_law_inside_the_band_matches_its_closed_form():
-    """Inside the band, |dS/dr| <= 3 w, the NumPy state gives kappa_c of the hard switch at the drive
-    w ln(1 + exp(-u)) times the logistic weight 1 / (1 + e^u), and a kappa_h floor share
-    proportional to the same weight."""
-    u = np.linspace(-3.0, 3.0, 13)
-    faces = slice(1, 1 + u.size)
-    out = {}
-    for w, g in ((W, u * W), (0.0, -W * np.logaddexp(0.0, -u))):
-        s, y = _const_solver(lambda n, g=g: np.concatenate([g, np.full(n - g.size, -1.0e-3)]))
-        s.state._mlt_switch_width = w
-        s._dSdt_single(0.0, y)
-        out[w] = [np.ravel(a)[faces].copy() for a in (s.state._dSdr, s.state._kappac)]
-        out[w].append(np.ravel(s.state._eddy_diffusivity)[faces].copy())
-    g, kc, kh = out[W]
-    # the mesh gradients differ by 1e-5; kappa_c carries the logistic weight 1 / (1 + exp(u))
-    np.testing.assert_allclose(kc, out[0.0][1] * expit(-g / W), rtol=1e-4)
-    share = kh / expit(-g / W)
-    assert np.all(kh > kc) and np.ptp(share) <= 1e-12 * share[0]
+        st_ = s.state
+        out[w] = [np.ravel(a).copy() for a in (st_._eddy_diffusivity, st_._kappac)]
+        out[w].append(np.ravel(st_._last_reynolds).copy())
+    g = np.ravel(s.state._dSdr)
+    faces, stable = slice(1, 1 + u.size), slice(1 + u.size, 4 + u.size)
+    x = -g[faces]
+    re = out[0.0][2][faces]
+    assert np.all(np.abs(np.log10(re / RE_CRIT)) > 0.5)
+    ratio = (x / (x + W)) ** np.where(re > RE_CRIT, 0.5, 1.0)
+    np.testing.assert_allclose(out[W][0][faces], out[0.0][0][faces] * ratio, rtol=1e-12)
+    np.testing.assert_allclose(
+        out[W][1][faces], out[0.0][1][faces] * ratio * onset_ramp(g[faces], W), rtol=1e-12
+    )
+    assert np.all(g[stable] >= 0.0)
+    for k in out[W][:2]:
+        assert np.all(k[stable] == 0.0)
+    # the hard switch drives dS/dr = 0 by 5e-31 (_smooth_abs_neg), so only dS/dr > 0 gives 0
+    for k in out[0.0][:2]:
+        assert np.all(k[stable][g[stable] > 0.0] == 0.0) and k[stable][0] > 0.0
 
 
 @pytest.mark.parametrize('w', [0.0, 3.0e-8])
@@ -490,7 +388,7 @@ def test_state_update_checks_the_diffusivities(monkeypatch):
     s = _solver(0.9, core_bc='quasi_steady', solver_method='cvode')
     s._dSdt_single(0.0, np.asarray(s._S0, dtype=float))
     assert seen, 'the state update did not call the check'
-    dsdr, kh, kc, inputs = seen[-1]
+    dsdr, kh, kc, inputs, _ = seen[-1]
     assert len(inputs) == 5 and inputs[1] is not None
     assert dsdr is s.state._dSdr and kh is s.state._eddy_diffusivity and kc is s.state._kappac
 
@@ -513,21 +411,47 @@ def test_the_w0_builder_omits_the_width_where_the_law_has_none(monkeypatch):
     assert w0_keyword() == {}
 
 
-@pytest.mark.parametrize('w', [W, 0.0])
-def test_update_hands_the_switch_law_to_the_cmb_check(w):
-    """On a stable CMB at dS/dr = 1.3 w under a floor of 1e8 m2/s, node 0 keeps the logistic share
-    of its floor with w > 0 and none with w = 0; the CMB check takes the law of the state, so the
-    update passes in both cases (the hard-switch check refuses the smooth share)."""
-    s, y = _const_solver(lambda n: np.full(n, 1.28 * W))
+@pytest.mark.parametrize(
+    'w, edt, edc, flags',
+    [
+        (W, 1.0, 1.0, (True, True)),
+        (W, -5.0, 1.0, (False, True)),
+        (W, 1.0, -5.0, (True, False)),
+        (0.0, 1.0, 1.0, (False, False)),
+    ],
+)
+def test_update_hands_the_onset_law_to_the_diffusivity_check(monkeypatch, w, edt, edc, flags):
+    """The state update asks for kappa_h and kappa_c 0 on stable faces exactly where the onset law
+    acts: w > 0 and a positive eddy setting."""
+    import aragog.solver.entropy_state as es
+
+    seen = []
+    monkeypatch.setattr(es, 'check_mlt_diffusivities', lambda *a: seen.append(a))
+    s, y = _const_solver(lambda n: np.full(n, -1e-3))
     s.state._mlt_switch_width = w
+    s.state._eddy_diff_thermal, s.state._eddy_diff_chem = edt, edc
     s._dSdt_single(0.0, y)
-    assert float(np.ravel(s.state._dSdr)[0]) == pytest.approx(1.28 * W, rel=0.05)
-    kh_mlt_1, kh_floor_0 = s.state._cmb_kh_inputs
-    kh_0 = float(np.ravel(s.state._eddy_diffusivity)[0])
-    if w:
-        assert kh_floor_0 > 1e3 * kh_mlt_1 and kh_0 == kh_floor_0
-    else:
-        assert kh_floor_0 == 0.0 and kh_0 == kh_mlt_1
+    assert seen and seen[-1][4] == flags
+
+
+@pytest.mark.parametrize('name, k', [('kappa_h', 0), ('kappa_c', 1)])
+def test_a_stable_face_with_onset_diffusivity_is_refused(name, k):
+    """With the flag of a diffusivity set, a value above 0 on a face with dS/dr >= 0 raises; the
+    same value on an unstable face, or with the flag unset, passes."""
+    from aragog.solver.entropy_state import check_mlt_diffusivities
+
+    dsdr, zero = np.array([-1e-8, 0.0, 1e-8]), np.zeros(3)
+    for i, raises in ((0, False), (1, True), (2, True)):
+        bad = zero.copy()
+        bad[i] = 1e-300
+        pair = (bad, zero) if k == 0 else (zero, bad)
+        flags = (k == 0, k == 1)
+        if raises:
+            with pytest.raises(MLTDiffusivityError, match=rf'{name}\[{i}\]'):
+                check_mlt_diffusivities(dsdr, *pair, (), flags)
+        else:
+            check_mlt_diffusivities(dsdr, *pair, (), flags)
+        check_mlt_diffusivities(dsdr, *pair, (), (False, False))
 
 
 @needs_eos
@@ -543,43 +467,3 @@ def test_a_threshold_set_after_the_config_stops_the_solver_build():
     params.energy.convective_threshold = 1e-6
     with pytest.raises(ValueError, match='needs convective_threshold 0'):
         EntropySolver(params, entropy_eos=entropy_eos_copy(EOS_DIR)).initialize()
-
-
-@pytest.mark.parametrize('regime', [INVISCID, VISCOUS], ids=['inviscid', 'viscous'])
-def test_the_cmb_node_takes_the_floor_of_node_0_in_jax(regime):
-    """With distinct gradient and melt fraction at nodes 0 and 1, compute_mlt sets kappa_h[0] to
-    max(kappa_mlt[1], floor expit(-g0 / w) ramp(phi0)), the floor of node 0, to 1e-12."""
-    import equinox as eqx
-
-    ml, nu = regime
-    x = np.array([-1.28, 20.0, 3.0, -4.0]) * W  # x = -dS/dr
-    phi = np.array([0.2, 1.0, 0.6, 0.5])
-    n, floor = x.size, 10.0
-    ph = eqx.tree_at(lambda q: q.kinematic_viscosity, _phase(n, phi), jnp.full(n, nu))
-    p = PhaseParams(kappah_floor=floor, phi_rheo=0.4, phi_width=0.15, mlt_switch_width=W)
-    kh, _ = compute_mlt(jnp.asarray(-x), ph, _mesh(n, ml=ml), p)
-    ramp = np.asarray(tanh_weight(jnp.asarray(phi), 0.4, 0.15))
-    floor_0 = floor * expit(x[0] / W) * ramp[0]
-    assert floor_0 != pytest.approx(floor * expit(x[1] / W) * ramp[1], rel=1e-3)
-    kc_1 = _kc(W * np.logaddexp(0.0, x[1] / W), ml, nu)
-    assert float(kh[0]) == pytest.approx(max(kc_1, floor_0), rel=1e-12)
-
-
-def test_the_cmb_node_takes_the_floor_of_node_0_in_numpy():
-    """The NumPy state: at dS/dr = 1.28 w on face 0 and -20 w on face 1, kappa_h[0] is
-    max(kappa_mlt[1], floor expit(-g0 / w) ramp(phi0)) to 1e-12."""
-    s, y = _const_solver(lambda n: np.concatenate([[1.28 * W, -20.0 * W], np.zeros(n - 2)]))
-    s._dSdt_single(0.0, y)
-    st_ = s.state
-    g0 = float(np.ravel(st_._dSdr)[0])
-    assert g0 == pytest.approx(1.28 * W, rel=0.05)
-    phi0 = float(np.ravel(st_.phase_basic.melt_fraction())[0])
-    ramp = float(
-        tanh_weight(np.asarray(phi0), st_.phase_basic._phi_rheo, st_.phase_basic._phi_width)
-    )
-    floor_0 = 1.0e8 * expit(-g0 / W) * ramp
-    kh_mlt_1 = st_._cmb_kh_inputs[0]
-    assert float(np.ravel(st_._eddy_diffusivity)[0]) == pytest.approx(
-        max(kh_mlt_1, floor_0), rel=1e-12
-    )
-    assert floor_0 > 1e3 * kh_mlt_1
