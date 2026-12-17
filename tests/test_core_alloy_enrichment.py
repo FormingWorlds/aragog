@@ -961,16 +961,25 @@ def _crossing(budget):
     )
 
 
-@pytest.fixture(scope='module')
-def eutectic_crossing():
-    """An enriching S alloy and the CMB temperature [K] of its eutectic crossing."""
-    budget = _make(EUTECTIC_ALLOY)
+# 14 wt% O with all D = 1 reaches the Fe-O eutectic at 237.9 GPa; at this alpha the core grows from the centre there.
+FIXED_EUTECTIC_ALLOY = {'melting_curve': 'alloy', 'w_O': 0.14, 'alpha': 1e-7}
+
+
+@pytest.fixture(
+    scope='module', params=[EUTECTIC_ALLOY, FIXED_EUTECTIC_ALLOY], ids=['enriched-S', 'fixed-O']
+)
+def eutectic_crossing(request):
+    """An alloy and the CMB temperature [K] at which the liquid at its inner-core boundary reaches
+    the eutectic: an enriching S alloy, and an O alloy of fixed composition whose boundary
+    pressure falls to the eutectic pressure."""
+    budget = _make(request.param)
     return budget, _crossing(budget)
 
 
-def test_the_eutectic_crossing_of_an_enriching_core_is_a_kink(eutectic_crossing):
-    """The composition clamp of the liquidus starts where the outer core reaches the eutectic,
-    so the boundary capacity has a kink there, which ``_kinks`` holds."""
+def test_the_eutectic_crossing_at_the_boundary_is_a_kink(eutectic_crossing):
+    """The composition clamp of the liquidus starts where the liquid at the boundary reaches the
+    eutectic, with or without enrichment, so the boundary capacity has a kink there, which
+    ``_kinks`` holds."""
     budget, crossing = eutectic_crossing
     assert budget.t_freeze < crossing < budget.t_onset
     assert np.min(np.abs(budget._kinks - crossing)) < 1e-9
