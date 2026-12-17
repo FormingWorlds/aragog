@@ -101,15 +101,15 @@ If `FWL_DATA` is unset or the expected files are missing, `shared_eos` skips the
 
 ## Parallelization
 
-Tests are written to be order-independent and run cleanly under `pytest-xdist`. Pass `-n auto` to use all available cores; push CI does this on the unit tier, and the nightly uses `-n 3` on its 4-vCPU runner. If you observe flakiness only under xdist, that is a bug in the test (not in xdist). The one exception is `tests/test_core_verification_page.py`: its stable-layer item crashes an xdist worker and its values depend on the tests run before it in the same process, so the nightly runs that file alone in one process (`-p no:xdist`), and the test holds those values to bands measured over recorded runs. The nightly also runs the 3 longest core module solves and `tests/test_surface_lid_v2_grid.py` in one process each, for wall time, not for correctness, and the JAX lid tests of `LID_JAX` in their own job with 2 workers, because those workers hold the most compiled JAX programs of the suite.
+Tests are written to be order-independent and run cleanly under `pytest-xdist`. Pass `-n auto` to use all available cores; push CI does this on the unit tier, and the nightly uses `-n 3` on its 4-vCPU runner. If you observe flakiness only under xdist, that is a bug in the test (not in xdist). The one exception is `tests/test_core_verification_page.py`: its stable-layer item crashes an xdist worker and its values depend on the tests run before it in the same process, so the nightly runs that file alone in one process (`-p no:xdist`), and the test holds those values to bands measured over recorded runs. The nightly also runs the 3 longest core module solves and `tests/test_surface_lid_v2_grid.py` in one process each, for wall time, not for correctness, and the JAX lid tests of `LID_JAX` in their own job with 2 workers, because those workers hold the most compiled JAX programs of the suite. The alloy ledger calls of `CORE_ALLOY` run in their own job with 3 workers, for wall time: each call takes 15 to 33 minutes under coverage.
 
 `main-2` runs the files listed in `MAIN_2` in `.github/workflows/nightly.yml` and `main-1` every other file of the main selection, so a new test file runs in `main-1`.
-To rebalance the 2 halves, run the main selection once in bash with the per-test times and sum them per file, with `CORE_SOLVES` and `LID_JAX` set to their values in `nightly.yml`:
+To rebalance the 2 halves, run the main selection once in bash with the per-test times and sum them per file, with `CORE_SOLVES`, `LID_JAX` and `CORE_ALLOY` set to their values in `nightly.yml`:
 
 ```console
 pytest tests -m "unit or smoke or integration or slow" -n 3 -o "addopts=" \
   --ignore=tests/test_core_verification_page.py --ignore=tests/test_surface_lid_v2_grid.py \
-  $(printf -- '--deselect=%s ' $CORE_SOLVES) $(printf -- '--ignore=%s ' $LID_JAX) \
+  $(printf -- '--deselect=%s ' $CORE_SOLVES) $(printf -- '--ignore=%s ' $LID_JAX $CORE_ALLOY) \
   --durations=0 --durations-min=0 \
   | awk '$2 ~ /^(setup|call|teardown)$/ {sub(/::.*/, "", $3); t[$3] += $1} END {for (f in t) printf "%8.1f %s\n", t[f], f}' \
   | sort -rn
@@ -123,7 +123,7 @@ Then move files into or out of `MAIN_2` until the files of `MAIN_2` hold about h
 pytest --cov=aragog --cov-report=html -m "unit or smoke"
 ```
 
-Open `htmlcov/index.html` to inspect line-by-line coverage. Push CI measures no coverage. The nightly measures it in all 6 test jobs; a seventh job combines their data, writes `coverage.xml` and uploads it to Codecov under flag `nightly`. The project floor is 90%, enforced via `[tool.coverage.report].fail_under` in `pyproject.toml` on the combined data.
+Open `htmlcov/index.html` to inspect line-by-line coverage. Push CI measures no coverage. The nightly measures it in all 7 test jobs; an eighth job combines their data, writes `coverage.xml` and uploads it to Codecov under flag `nightly`. The project floor is 90%, enforced via `[tool.coverage.report].fail_under` in `pyproject.toml` on the combined data.
 
 ## Linting
 
