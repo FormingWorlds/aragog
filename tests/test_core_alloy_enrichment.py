@@ -224,6 +224,17 @@ def test_an_outer_core_whose_light_elements_reach_one_is_refused():
         assert "'H'" in err and f'T_core = {t_bad:.1f} K' in err, err
 
 
+@pytest.mark.parametrize(('gap', 'refused'), [(1e-5, False), (1e-7, True)])
+def test_the_sum_refusal_starts_at_one_minus_1e_6(gap, refused):
+    """With w_H = 0.3 and D_H = 0 the outer core sums to 0.3 / outer: a state at a sum of
+    1 - 1e-5 passes and one at 1 - 1e-7 is refused, so the bound sits between them."""
+    budget = _make({'melting_curve': 'alloy', 'w_H': 0.3, 'D_H': 0.0})
+    t = _t_at_outer(budget, 0.3 / (1.0 - gap))
+    assert abs(0.3 / _outer_fraction(budget, t) - (1.0 - gap)) < 0.1 * gap
+    err = _raised(lambda: refuse_unmodelled_regime(budget, [t]))
+    assert (err is not None and 'light-element mass fractions sum to' in err) is refused, err
+
+
 def test_the_guard_reads_the_most_enriched_row_of_a_call():
     """The density bound is read at the row with the largest inner core, wherever it stands in
     the call: a refused row first, last or between accepted rows is found and named."""
@@ -349,8 +360,8 @@ def test_complete_rejection_of_one_element_is_the_fixed_term_times_the_enrichmen
         )
 
 
-VC5_ALLOY = {'melting_curve': 'alloy', 'w_O': 0.01, 'w_Si': 0.04, 'w_H': 0.002}
-VC5_PARTITION = {'D_O': 0.0, 'D_H': 0.7}
+O_SI_H_ALLOY = {'melting_curve': 'alloy', 'w_O': 0.01, 'w_Si': 0.04, 'w_H': 0.002}
+O_H_PARTITION = {'D_O': 0.0, 'D_H': 0.7}
 
 
 @pytest.mark.physics_invariant
@@ -359,8 +370,8 @@ def test_the_boundary_sensitivity_carries_the_composition_term(validation_plot):
     """dr_icb/dT_cmb from the implicit-function rule equals a centred difference of the
     root to 1e-6 relative with an enriching alloy, at 3 accepted bottom-up states below the
     onset; the budget with the bulk composition puts the boundary at another radius there."""
-    budget = _make({**VC5_ALLOY, **VC5_PARTITION})
-    bulk = _make(VC5_ALLOY)
+    budget = _make({**O_SI_H_ALLOY, **O_H_PARTITION})
+    bulk = _make(O_SI_H_ALLOY)
     h = 1e-4  # the difference error is second order: 5e-9 at 0.5 K below the onset
     rows = []
     for t_cmb in (budget.t_onset - 0.5, budget.t_onset - 3.0, budget.t_onset - 10.0):
@@ -774,7 +785,7 @@ def _node_crossing(budget, below_onset=55.0):
     )
 
 
-NODE_ALLOYS = {'enriched': VC5_PARTITION, 'all D = 1': {}}
+NODE_ALLOYS = {'enriched': O_H_PARTITION, 'all D = 1': {}}
 
 
 @pytest.mark.reference_pinned
@@ -785,7 +796,7 @@ def test_the_heat_change_across_a_table_node_equals_the_sum_of_its_two_sides(val
     independent root search, to 1e-12."""
     cases = {}
     for name, partition in NODE_ALLOYS.items():
-        budget = _make({**VC5_ALLOY, **partition})
+        budget = _make({**O_SI_H_ALLOY, **partition})
         node, t_node = _node_crossing(budget)
         below, above = (float(budget.effective_capacity(t_node + s)) for s in (-1e-6, 1e-6))
         assert abs(below / above - 1.0) > 1e-3
@@ -892,8 +903,8 @@ def _node_step_figure(cases):
 def test_a_span_without_a_table_node_keeps_its_heat_change():
     """Between 2 nodes the heat change is that of the budget without node cuts, bit for bit; a
     budget with the iron curve has no cuts."""
-    budget = _make({**VC5_ALLOY, **VC5_PARTITION})
-    plain = _make({**VC5_ALLOY, **VC5_PARTITION})
+    budget = _make({**O_SI_H_ALLOY, **O_H_PARTITION})
+    plain = _make({**O_SI_H_ALLOY, **O_H_PARTITION})
     plain.__dict__['_kinks'] = np.empty(0)
     node, t_node = _node_crossing(budget)
     assert budget._kinks.size > 0 and np.min(np.abs(budget._kinks - t_node)) < 1e-9
@@ -983,7 +994,7 @@ def test_an_enriched_core_at_its_freeze_out_is_refused_with_liquid_left():
     """At its freeze-out temperature an enriched core still holds liquid, whose latent heat the
     budget does not book: the guard refuses a state at or below it and accepts one 1e-3 K above;
     the same alloy without enrichment is accepted at its freeze-out."""
-    budget = _make({**VC5_ALLOY, **VC5_PARTITION})
+    budget = _make({**O_SI_H_ALLOY, **O_H_PARTITION})
     assert budget.enriched
     outer = _outer_fraction(budget, budget.t_freeze - 1e-3)
     assert outer > 5.0 * budget.outer_floor, outer
@@ -991,16 +1002,16 @@ def test_an_enriched_core_at_its_freeze_out_is_refused_with_liquid_left():
         with pytest.raises(ValueError, match='freeze-out'):
             refuse_unmodelled_regime(budget, [t_cmb])
     refuse_unmodelled_regime(budget, [budget.t_freeze + 1e-3])
-    fixed = _make(VC5_ALLOY)
+    fixed = _make(O_SI_H_ALLOY)
     assert not fixed.enriched
     refuse_unmodelled_regime(fixed, [fixed.t_freeze])
 
 
 def test_the_freeze_out_of_an_enriched_core_reads_the_floor_composition():
     """The freeze-out temperature of an enriched core is the liquidus at the CMB of the outer
-    core at its floor, where the light elements sum to 1 - 1e-6; for the V-C5 alloy it is
+    core at its floor, where the light elements sum to 1 - 1e-6; for the O-Si-H alloy it is
     3232.87 K, 894 K below the liquidus of the bulk composition there."""
-    budget = _make({**VC5_ALLOY, **VC5_PARTITION})
+    budget = _make({**O_SI_H_ALLOY, **O_H_PARTITION})
     floor = budget.outer_composition(budget.outer_floor)
     assert sum(float(v) for v in floor.values()) == pytest.approx(1.0 - 1e-6, rel=1e-12)
     bulk, curve, p_cmb = (
@@ -1008,7 +1019,7 @@ def test_the_freeze_out_of_an_enriched_core_reads_the_floor_composition():
         budget.melting_curve,
         budget.profiles.p_cmb,
     )
-    d = {el: VC5_PARTITION.get(f'D_{el}', 1.0) for el in bulk}
+    d = {el: O_H_PARTITION.get(f'D_{el}', 1.0) for el in bulk}
 
     def law(y):  # the closed form at an outer-core fraction exp(y), by hand
         return {el: bulk[el] * math.exp((d[el] - 1.0) * y) for el in bulk}
@@ -1049,7 +1060,7 @@ def _cmb_crossing(budget):
 
 
 @pytest.mark.parametrize(
-    'alloy', [O_ALLOY, {**VC5_ALLOY, **VC5_PARTITION}], ids=['O', 'O-Si-H']
+    'alloy', [O_ALLOY, {**O_SI_H_ALLOY, **O_H_PARTITION}], ids=['O', 'O-Si-H']
 )
 def test_an_outer_core_past_its_eutectic_at_the_cmb_is_flagged(alloy):
     """The O eutectic fraction rises with pressure, so an O-enriched outer core reaches it first

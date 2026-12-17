@@ -1,5 +1,6 @@
 """Validation page, section 21: a call of the alloy ledger across a liquidus table node on the
-solver core, at 1e4 times tighter tolerances than the default (nightly, about 15 minutes each).
+solver core, at 1e4 times tighter tolerances than the default (nightly; times per test are in
+docs/Explanations/testing.md).
 
 The call stays below 1e-5 of its CMB heat at the default tolerances and falls at least 20 times
 at the tight ones (see tests/test_core_alloy_ledger.py for the alloy and the other rows).
