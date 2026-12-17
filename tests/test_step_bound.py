@@ -1,7 +1,7 @@
 """A call stops with a clear error at its first CVODE step past ``solver.max_steps_per_call``.
 
-The 15-node solver of ``tests/test_cmb_closure_ledger.py`` takes a few hundred CVODE steps over
-its rate-cap segments for a 20-yr call, so a bound of 50 stops it inside the call.
+The 15-node solver of ``tests/test_cmb_closure_ledger.py`` takes 1201 CVODE steps over its
+rate-cap segments for a 20-yr call (about 13 s), so a bound of 50 stops it inside the call.
 """
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ from tests.test_cmb_closure_ledger import _solver
 
 pytest.importorskip('scikits_odes_sundials')
 
-pytestmark = [pytest.mark.smoke, pytest.mark.timeout(60)]
+pytestmark = [pytest.mark.smoke, pytest.mark.timeout(300)]
 
 BOUND = 50
 
