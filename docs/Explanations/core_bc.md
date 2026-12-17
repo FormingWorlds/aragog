@@ -98,7 +98,7 @@ Known limits:
 
 - Past the eutectic composition, the liquidus holds at its eutectic value, and `core_past_eutectic` marks a state whose liquid is past it at any of 65 radii evenly spaced from the inner-core boundary to the CMB. The eutectic fraction of O rises with pressure, so an O-enriched liquid passes it first at the CMB, where the effective heat capacity does not step. The module has no eutectic crystallization: the composition law and $Q_g$ keep their form. The heat integral is cut where the liquid at the boundary reaches the eutectic ([validation](../Validation/core.md#the-heat-change-is-cut-at-table-nodes-and-at-the-eutectic)).
 - With enrichment, the freeze-out temperature is the liquidus at the CMB of the most enriched composition that the law allows. Liquid can remain there, whose latent heat the budget does not book, so a state at or below it is refused ([validation](../Validation/core.md#other-checks)).
-- The run-time check of the outer-core sum at $1 - 10^{-6}$ is numerical: it keeps the enrichment law finite and sets no physical bound on the composition. A state whose outer core lies far outside the liquidus data is accepted. On the Gaussian Earth core (central density 12500 kg m$^{-3}$, length scale 7200 km, CMB radius 3480 km, CMB pressure 136 GPa), an alloy of 3 wt% S with $D_S = 0$ is accepted 879 K below its onset with 42.6 wt% S in the outer core, which `core_past_eutectic` marks. An alloy of 2 wt% S and 1 wt% H with $D_H = 0.7$ is accepted 369 K below its onset with 54.8 wt% H in an outer core of $1.6 \times 10^{-6}$ of the core mass, which no diagnostic marks. The liquidus, the latent heat and the gravitational capacity of such a state rest on no data.
+- The run-time check of the outer-core sum at $1 - 10^{-6}$ is numerical: it keeps the enrichment law finite and sets no physical bound on the composition. A state whose outer core lies far outside the liquidus data is accepted. On the Gaussian core of the validation page (central density 12500 kg m$^{-3}$, length scale 7200 km, CMB radius 3480 km, CMB pressure 136 GPa), an alloy of 3 wt% S with $D_S = 0$ is accepted at a CMB temperature of 2719.19 K, 879 K below its onset, with 42.6 wt% S in the outer core, which `core_past_eutectic` marks; the same alloy is refused as snow from its onset down to 749.5 K below it, so a call that cools from the onset stops there first. An alloy of 2 wt% S and 1 wt% H with $D_H = 0.7$ is accepted at 3570 K, 369 K below its onset, with 54.8 wt% H in an outer core of $1.6 \times 10^{-6}$ of the core mass, which no diagnostic marks; its light elements sum to 0.57, so no check bounds the H content. The liquidus, the latent heat and the gravitational capacity of such a state rest on no data.
 
 **Where this is checked.** [Validation: light elements of a growing inner core](../Validation/core.md#21-light-elements-of-a-growing-inner-core).
 
@@ -117,11 +117,11 @@ The module refuses these inputs when it is built:
 
 A call raises an error at its end for a state where:
 
+- the core is in the top-down or snow regime, or freezes completely without growing from the centre; this refusal acts with every melting curve ([diagnostic outputs](#diagnostic-outputs));
 - the outer-core light elements of an enriched core sum to $1 - 10^{-6}$ or more;
 - the density factor $1 - \sum_i \beta_i c_i$ falls below 0.8;
 - the gravitational capacity is negative or not a number;
-- an enriched core is at or below its freeze-out temperature ([limits of the enrichment](#partition-coefficients-and-limits-of-the-enrichment));
-- the core is in the top-down or snow regime, or freezes completely without growing from the centre ([diagnostic outputs](#diagnostic-outputs)).
+- an enriched core is at or below its freeze-out temperature ([limits of the enrichment](#partition-coefficients-and-limits-of-the-enrichment)).
 
 ### Coupling to the mantle solver
 
@@ -311,7 +311,7 @@ The default initial core temperature is $T_m$, so a run without a shell and with
 
 With `stratification = true` in the module parameters, the outer core above the radius `layer_base_fraction` $\times\, r_\text{cmb}$ is a resolved shell of finite volumes, finest at the CMB, whose temperatures are part of the solver state after `T_core`; the state indices up to `T_core` are those of the unstratified mode. With a shell the state $T_\text{cmb}$ is the convecting adiabat carried to the CMB, and the top shell cell holds the temperature at the top of the core.
 
-In the shell heat moves by conduction (Greenwood et al., 2021[^cite-greenwood2021], eq. 20),
+In the shell heat moves by conduction (Greenwood et al. (2021)[^cite-greenwood2021], eq. 20),
 
 $$
 \rho c_p\, \frac{\partial T}{\partial t} = \nabla \cdot (k \nabla T),

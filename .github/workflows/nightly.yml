@@ -43,9 +43,9 @@ jobs:
         tests/test_entropy_solver_core_module_smoke.py::test_a_stratified_default_start_keeps_the_core_and_closes_its_heat
         tests/test_entropy_solver_core_module_smoke.py::test_a_core_heated_from_above_warms_its_top_and_closes_its_heat
         tests/test_entropy_solver_core_module_smoke.py::test_a_resume_restarts_the_shell_where_the_previous_solve_ended
-      # The alloy ledger calls run in 2 jobs with 3 workers each: core-alloy-ledger runs the 6 node calls
-      # of the first file, core-alloy-slow the 2 calls of the second file and the 2 onset calls of
-      # CORE_ALLOY_ONSET (their call times on EPYC 7763 are in docs/Explanations/testing.md).
+      # The alloy ledger tests run in 2 jobs with 3 workers each: core-alloy-ledger runs the first file
+      # without the onset tests, core-alloy-slow the second file and the 2 onset tests of CORE_ALLOY_ONSET
+      # (their times on EPYC 7763 are in docs/Explanations/testing.md).
       CORE_ALLOY: >-
         tests/test_core_alloy_ledger.py
         tests/test_core_alloy_ledger_slow.py
@@ -145,7 +145,7 @@ jobs:
             --timeout=2700 --timeout-method=thread --durations=30 \
             --cov=aragog --cov-report=term-missing --cov-fail-under=0
 
-      - name: Run the alloy ledger calls with 3 workers
+      - name: Run the alloy ledger tests with 3 workers
         if: startsWith(matrix.part, 'core-alloy-')
         run: |
           case "${{ matrix.part }}" in

@@ -229,7 +229,7 @@ A core-only history starts at a CMB temperature of 4400 K under a fixed CMB heat
 
 **What the figure shows.** The secular difference is flat over the whole history, and the latent and gravitational differences start at the inner-core onset. The gravitational difference grows as the inner core grows, and the dotted line, with the enrichment applied, falls to the level of the latent line: the enrichment explains the gap. A wrong profile integral would put a term far above these levels from its first point. The cooling rate of a `core_module` core follows from the sum of these capacities.
 
-**Limits.** With the quadratic curve of this comparison, aragog holds the composition of the outer core fixed, so its gravitational term differs from that of a model with enrichment by the amount above. The alloy curve enriches the outer core as the inner core grows ([section 21](#21-light-elements-of-a-growing-inner-core)). The stratified layer is compared with thermal_history in [section 13](#13-stable-layer-against-thermal_history).
+**Limits.** With the quadratic curve of this comparison, aragog holds the composition of the outer core fixed, so its gravitational term differs from that of a model with enrichment by the amount above. With the alloy curve and a partition coefficient $D_i$ below 1, the outer core gets richer in light elements as the inner core grows ([section 21](#21-light-elements-of-a-growing-inner-core)). The stratified layer is compared with thermal_history in [section 13](#13-stable-layer-against-thermal_history).
 
 **Pinned by** `tests/test_core_verification_page.py::test_budget_terms_match_the_thermal_history_table`, and on the Nimmo (2015a)[^cite-nimmo2015a] state by `tests/test_core_nimmo_benchmarks.py::test_budget_terms_match_thermal_history_cross_check` and `tests/test_core_entropy.py::test_entropy_capacities_match_thermal_history`.
 
@@ -1007,7 +1007,7 @@ In the calls without a node, the residual at the smaller tolerances, $1.2 \times
     - Reference: energy conservation of the core over each call; the rule of the [core ledger closure](#core-ledger-closure), with the rows above for the alloy.
     - Tolerance: the rows of the table; the slow test, a fall of 20 times at tolerances $10^4$ times smaller.
     - Test id: `tests/test_core_alloy_ledger.py`; the slow test: `tests/test_core_alloy_ledger_slow.py::test_a_call_across_a_node_converges_at_tighter_tolerances`
-    - Command: `pytest tests/test_core_alloy_ledger.py tests/test_core_alloy_ledger_slow.py` (8 solver tests in `tests/test_core_alloy_ledger.py` and 2 in the slow file; each test runs 2 solver calls; times per test are in [testing](../Explanations/testing.md#parallelization); add `-n 3` to run them in parallel)
+    - Command: `pytest tests/test_core_alloy_ledger.py tests/test_core_alloy_ledger_slow.py` (8 tests of `tests/test_core_alloy_ledger.py` and the 2 tests of the slow file run 2 solver calls each, and 2 more tests of the first file run no solve; times per test are in [testing](../Explanations/testing.md#parallelization); add `-n 3` to run them in parallel)
 
 ### Other checks
 
