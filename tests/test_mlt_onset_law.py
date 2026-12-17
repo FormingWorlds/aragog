@@ -173,9 +173,7 @@ def test_the_numpy_state_carries_the_onset_law():
     assert np.all(kc[~stable] > 0.0) and np.all(kc[~stable] <= kh[~stable])
 
 
-def test_the_local_cmb_rule_refuses_a_nearest_boundary_mixing_length():
-    """With mixing_length_profile = 'nearest_boundary' the mixing length at the CMB is 0, so the
-    CMB rule has no mixing-length value there; the solver build names both settings."""
+def _nearest_solver(inner_bc, core_bc):
     from aragog.solver.entropy_solver import EntropySolver
     from tests.test_entropy_solver_const_properties_smoke import (
         _build_const_properties_parameters,
@@ -183,7 +181,26 @@ def test_the_local_cmb_rule_refuses_a_nearest_boundary_mixing_length():
 
     p = _build_const_properties_parameters(n_nodes=20)
     p.mesh.mixing_length_profile = 'nearest_boundary'
-    p.boundary_conditions.core_bc = 'energy_balance'
-    match = r'nearest_boundary.*energy_balance|energy_balance.*nearest_boundary'
+    p.boundary_conditions.inner_boundary_condition = inner_bc
+    p.boundary_conditions.core_bc = core_bc
+    return EntropySolver(p, entropy_eos=None)
+
+
+@pytest.mark.parametrize('core_bc', ['energy_balance', 'gradient'])
+def test_the_local_cmb_rule_refuses_a_nearest_boundary_mixing_length(core_bc):
+    """With mixing_length_profile = 'nearest_boundary' the mixing length at the CMB is 0, so the
+    CMB face carries no mixing-length flux; where that face sets F_cmb the build names the 3
+    settings."""
+    match = rf'nearest_boundary.*inner_boundary_condition = 1.*{core_bc}'
     with pytest.raises(ValueError, match=match):
-        EntropySolver(p, entropy_eos=None).initialize()
+        _nearest_solver(1, core_bc).initialize()
+
+
+@pytest.mark.parametrize('inner_bc, core_bc', [(1, 'quasi_steady'), (2, 'energy_balance')])
+def test_a_nearest_boundary_mixing_length_builds_where_the_cmb_face_sets_no_flux(
+    inner_bc, core_bc
+):
+    """The refusal acts only where the CMB face sets F_cmb."""
+    s = _nearest_solver(inner_bc, core_bc)
+    s.initialize()
+    assert np.ravel(s.state._mixing_length)[0] == 0.0
