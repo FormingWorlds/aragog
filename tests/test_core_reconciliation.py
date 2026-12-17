@@ -9,7 +9,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from tests.conftest import entropy_eos_copy, needs_eos
+from tests.conftest import entropy_eos_copy, mixing_length_profile_for, needs_eos
 
 
 @pytest.fixture(scope='module')
@@ -89,7 +89,7 @@ def _build_solver(
         inner_radius=3.480e6,
         number_of_nodes=n_nodes,
         mass_coordinates=False,
-        mixing_length_profile='nearest_boundary',
+        mixing_length_profile=mixing_length_profile_for(core_bc),
         core_density=12500.0,
         eos_method=1,
         cmb_cell_thickness=0.0,  # uniform mesh: the reference numbers of its tests
