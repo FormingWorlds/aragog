@@ -95,9 +95,8 @@ class EnergyConfig:
     eddy_diffusivity_chemical : float
         Factor on the mixing-length kappa_h, before the floor and before
         ``eddy_diffusivity_thermal``, that gives kappa_c; a negative value sets
-        kappa_c to its magnitude. With ``mlt_switch_width`` w > 0, kappa_c of
-        either setting is multiplied by ``1 / (1 + exp((dS/dr) / w))``, so a
-        kappa_c fixed on every node needs w = 0.
+        kappa_c to its magnitude on every node. With ``mlt_switch_width`` w > 0,
+        the scaled kappa_c is multiplied by the onset weight ``r`` of that field.
     eddy_diffusivity_thermal : float
         Multiplier on the raw thermal eddy diffusivity $\kappa_h$
         before the floor is applied. The SPIDER convention also
@@ -124,11 +123,11 @@ class EnergyConfig:
         the mixing-length value at D (where that is above the floor), which
         can stall CVODE at a node whose gradient stays near 0.
     mlt_switch_width : float
-        Width w [J/kg/K/m] of the switch of the mixing-length law at dS/dr = 0. With w > 0 the
-        drive is the softplus ``w ln(1 + exp(-(dS/dr) / w))`` in place of ``max(-dS/dr, 0)``
-        and the weight ``1 / (1 + exp((dS/dr) / w))`` multiplies the kappa_h floor (in place of
-        its step at dS/dr = 0) and kappa_c, so the eddy diffusivities are continuous in dS/dr.
-        Default 1e-8; 0 gives the hard switch. A width above 0 must lie in [1e-30, 1e3] and
+        Width w [J/kg/K/m] of the onset of the mixing-length law at dS/dr = 0. With w > 0 and
+        x = -dS/dr the drive is ``x^2 / (x + w)`` for x > 0 in place of ``max(x, 0)``, and the
+        weight ``r = s^2 (3 - 2 s)``, ``s = clip(x / w, 0, 1)``, multiplies the kappa_h floor and
+        a scaled kappa_c, so a face with dS/dr >= 0 carries no eddy flux and the convective flux
+        is continuously differentiable in dS/dr. Default 1e-8; 0 gives the hard switch. A width above 0 must lie in [1e-30, 1e3] and
         needs convective_threshold 0: the pair is checked when the config is built and again
         when a solver state is built from it, not when one field is set later.
     bottom_up_grav_sep : bool

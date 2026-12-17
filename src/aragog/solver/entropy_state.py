@@ -31,6 +31,7 @@ from aragog.eos.entropy_phase import EntropyPhaseEvaluator
 from aragog.utilities import (
     FloatOrArray,
     mixing_melt_fraction,
+    onset_ramp,
     smooth_clip,
     tanh_weight,
     zero_anchored_weight,
@@ -124,11 +125,9 @@ def stable_face_mixing(
 ) -> tuple[int, float, float]:
     """Count the interior stable faces where mixing carries more heat than conduction.
 
-    A face of 1..N-1 counts when ``dS/dr > 0`` and ``|J_conv| > |J_cond|``. The CMB face takes
-    the eddy diffusivity of node 1 at every width and the surface boundary condition sets the
-    gradient of the surface face, so neither counts. The phase-mixing flux ``J_mix`` takes the
-    chemical eddy diffusivity, which follows the drive of the switch law and has no floor, so it
-    is reported apart.
+    A face of 0..N-1 counts when ``dS/dr > 0`` and ``|J_conv| > |J_cond|``. The surface boundary
+    condition sets the gradient of the surface face, so it does not count. The phase-mixing flux
+    ``J_mix`` takes the chemical eddy diffusivity, which has no floor, so it is reported apart.
 
     Parameters
     ----------
@@ -147,109 +146,36 @@ def stable_face_mixing(
         The count, and the largest ``|J_conv|`` and ``|J_mix|`` over the stable interior faces
         [W m^-2] (0.0 without one).
     """
-    g, fc, fk, fm = (np.ravel(a)[1:-1] for a in (dsdr, jconv, jcond, jmix))
+    g, fc, fk, fm = (np.ravel(a)[:-1] for a in (dsdr, jconv, jcond, jmix))
     stable = g > 0.0
     count = int(np.count_nonzero(stable & (np.abs(fc) > np.abs(fk))))
     return count, *(float(np.max(np.abs(f[stable]), initial=0.0)) for f in (fc, fm))
-
-
-class CMBEddyFluxError(RuntimeError):
-    """The convective flux at the CMB basic node breaks the rule of its eddy diffusivity."""
-
-
-def check_cmb_convective_flux(
-    *,
-    jconv_0: float,
-    rho_t_0: float,
-    dsdr_0: float,
-    kh_mlt_1: float,
-    kh_floor_0: float,
-    threshold: float,
-    rtol: float = 1.0e-12,
-    smooth: bool = False,
-) -> None:
-    """Check the convective flux at the CMB basic node against the inputs of its rule.
-
-    The CMB node takes ``kh[0] = max(kh_mlt_1, kh_floor_0)``, so its convective flux
-    ``J = -rho T kh[0] dS/dr[0]`` must satisfy, with ``g = dS/dr[0]`` and ``D`` the
-    convective threshold:
-
-    (i) for ``g >= D``: ``|J| <= rho T kh_mlt_1 |g|`` (no floor of node 1 crosses a
-        stable CMB);
-    (ii) for ``g < D``: ``|J| >= rho T kh_floor_0 |g|`` (node 0 keeps its own floor);
-    (iii) ``J g <= 0`` (no flux against its own gradient);
-    (iv) ``J = -rho T max(kh_mlt_1, kh_floor_0) g`` (the rule itself).
-
-    Without ``smooth``, ``kh_floor_0`` is already 0 where ``g >= D``. Parts (i) to (iii) name the failure; (iv)
-    also catches a flux between the bounds of (i) and (ii). With ``smooth`` (a switch width
-    w > 0) node 0 keeps a logistic share of its floor on a stable CMB, so for every ``g`` part
-    (i) bounds ``|J|`` by ``rho T max(kh_mlt_1, kh_floor_0) |g|`` and part (ii) by
-    ``rho T kh_floor_0 |g|`` from below.
-
-    A state with a non-finite input is not checked.
-
-    Parameters
-    ----------
-    jconv_0 : float
-        Convective heat flux at the CMB node [W m^-2].
-    rho_t_0 : float
-        Density times temperature at the CMB node [kg K m^-3].
-    dsdr_0 : float
-        Entropy gradient at the CMB node [J kg^-1 K^-1 m^-1].
-    kh_mlt_1 : float
-        Mixing-length eddy diffusivity of node 1 before the floor [m^2 s^-1].
-    kh_floor_0 : float
-        Floor of node 0 under its own mask [m^2 s^-1].
-    threshold : float
-        Convective threshold ``D`` [J kg^-1 K^-1 m^-1].
-    rtol : float, optional
-        Relative tolerance of parts (i), (ii) and (iv).
-    smooth : bool, optional
-        True when the floor weight is the logistic of a switch width w > 0.
-
-    Raises
-    ------
-    CMBEddyFluxError
-        If a part of the invariant fails; the message names the part.
-    """
-    if not np.all(np.isfinite((jconv_0, rho_t_0, dsdr_0, kh_mlt_1, kh_floor_0))):
-        return
-    j, g = float(jconv_0), float(dsdr_0)
-    cap = max(kh_mlt_1, kh_floor_0) if smooth else kh_mlt_1
-    if j * g > 0.0:
-        part = '(iii) failed, flux against its gradient'
-    elif (smooth or g >= threshold) and abs(j) > rho_t_0 * cap * abs(g) * (1.0 + rtol):
-        part = '(i) failed, flux above ' + (
-            'max(kh_mlt[1], floor[0])' if smooth else 'kh_mlt[1]'
-        )
-    elif (smooth or g < threshold) and abs(j) < rho_t_0 * kh_floor_0 * abs(g) * (1.0 - rtol):
-        part = '(ii) failed, flux below floor[0]'
-    elif abs(j + rho_t_0 * max(kh_mlt_1, kh_floor_0) * g) > rtol * abs(j):
-        part = '(iv) failed, flux differs from the rule'
-    else:
-        return
-    raise CMBEddyFluxError(
-        f'CMB invariant {part}: J={j:.6e} W/m2, dS/dr[0]={g:.6e}, '
-        f'kh_mlt[1]={kh_mlt_1:.6e}, floor[0]={kh_floor_0:.6e}'
-    )
 
 
 class MLTDiffusivityError(RuntimeError):
     """A finite state gave a negative or non-finite mixing-length kappa_h or kappa_c."""
 
 
-def check_mlt_diffusivities(dsdr, kappa_h, kappa_c, inputs=()) -> None:
-    """Raise MLTDiffusivityError if a finite state gives a negative or non-finite kappa_h or kappa_c.
+def check_mlt_diffusivities(
+    dsdr, kappa_h, kappa_c, inputs=(), stable_zero=(False, False)
+) -> None:
+    """Raise MLTDiffusivityError if a finite state breaks a bound of kappa_h or kappa_c.
 
-    Both diffusivities are non-negative for every finite dS/dr under both switch laws, so the
-    fluxes they carry run down their gradients. A state with a non-finite dS/dr or a non-finite
-    array in ``inputs`` (the material properties of the mixing-length law) is not checked: a
-    trial state of a numeric Jacobian can overflow the temperature.
+    Both diffusivities are non-negative and finite for every finite dS/dr under both switch laws,
+    so the fluxes they carry run down their gradients. ``stable_zero`` names, for kappa_h and
+    kappa_c, the onset law on the scaled branch (w > 0, a positive eddy setting): that
+    diffusivity is then exactly 0 on every face with dS/dr >= 0. A state with a non-finite
+    dS/dr or a non-finite array in ``inputs`` (the material properties of the mixing-length
+    law) is not checked: a trial state of a numeric Jacobian can overflow the temperature.
     """
     if not all(np.all(np.isfinite(a)) for a in (dsdr, *inputs)):
         return
-    for name, k in (('kappa_h', kappa_h), ('kappa_c', kappa_c)):
-        bad = ~(np.isfinite(k) & (k >= 0.0))
+    stable = np.asarray(dsdr) >= 0.0
+    for name, k, zero in (
+        ('kappa_h', kappa_h, stable_zero[0]),
+        ('kappa_c', kappa_c, stable_zero[1]),
+    ):
+        bad = ~(np.isfinite(k) & (k >= 0.0)) | (zero & stable & (k != 0.0))
         if np.any(bad):
             i = int(np.flatnonzero(bad)[0])
             raise MLTDiffusivityError(
@@ -401,7 +327,6 @@ class EntropyState:
         # so each term can be written to NetCDF independently.
         self._jcond = np.zeros(n_basic)
         self._jconv = np.zeros(n_basic)
-        self._cmb_kh_inputs = (0.0, 0.0)
         self._jgrav_heat = np.zeros(n_basic)
         self._jmix_heat = np.zeros(n_basic)
 
@@ -760,13 +685,14 @@ class EntropyState:
 
         # ── MLT from entropy gradient ────────────────────────────────
         # w = 0: the drive acts only where dS/dr < 0, at least D (convective_threshold) there,
-        # and the floor applies while dS/dr < D. w > 0: softplus drive and logistic floor weight.
+        # and the floor applies while dS/dr < D. w > 0: the onset law (JAX twin compute_mlt).
         self._is_convective = self._dSdr < 0.0
         w = self._mlt_switch_width
         if w > 0.0:
-            conv_drive = w * np.logaddexp(0.0, -self._dSdr / w)
-            floor_mask = np.exp(-np.logaddexp(0.0, self._dSdr / w))  # logistic
-            kc_weight = floor_mask.copy()  # kappa_c weight 1 / (1 + exp(u)), u = (dS/dr) / w
+            x_pos = np.maximum(-self._dSdr, 0.0)
+            conv_drive = x_pos * x_pos / (x_pos + w)
+            floor_mask = onset_ramp(self._dSdr, w)
+            kc_weight = floor_mask
         else:
             floor_mask = self._dSdr < self._convective_threshold
             kc_weight = 1.0
@@ -868,14 +794,12 @@ class EntropyState:
                 eddy = np.full_like(kh_raw, -self._eddy_diff_thermal)
 
             # Chemical eddy diffusivity from raw kh (before floor and thermal scaling), as SPIDER;
-            # at w > 0 it takes the logistic weight, so stable faces outside the band carry none.
+            # at w > 0 the ramp r(x) acts on the scaled branch.
             if self._eddy_diff_chem > 0:
                 kappac = self._eddy_diff_chem * kh_raw * kc_weight
             else:
-                kappac = np.full_like(kh_raw, -self._eddy_diff_chem) * kc_weight
+                kappac = np.full_like(kh_raw, -self._eddy_diff_chem)
 
-            kh_mlt_1 = float(eddy[1]) if len(eddy) >= 2 else 0.0
-            kh_floor_0 = 0.0
             # Melt-fraction-modulated kappa_h floor on cells with dS/dr < D only (see
             # apply_kappah_floor for why cells with dS/dr >= D keep their raw value).
             # Mirrored in the JAX twin jax/phase.py.
@@ -888,13 +812,6 @@ class EntropyState:
                 else:
                     f_floor = tanh_weight(phi_basic, phi_rheo, phi_width)
                 eddy = apply_kappah_floor(eddy, self._kappah_floor, f_floor, floor_mask)
-                kh_floor_0 = float(self._kappah_floor * f_floor[0] * floor_mask[0])
-
-            # CMB basic node: the mixing-length value of node 1 (SPIDER energy.c 220-223),
-            # or the floor of node 0 under its own mask, whichever is larger.
-            if len(eddy) >= 2:
-                eddy[0] = np.maximum(kh_mlt_1, kh_floor_0)
-            self._cmb_kh_inputs = (kh_mlt_1, kh_floor_0)
             return u_visc, re, eddy, kappac
 
         viscous_velocity, reynolds, self._eddy_diffusivity, self._kappac = mlt(nu, q_mlt_1)
@@ -1035,20 +952,14 @@ class EntropyState:
         else:
             self._lid_state = None
 
+        onset = self._mlt_switch_width > 0.0
         check_mlt_diffusivities(
-            self._dSdr, self._eddy_diffusivity, self._kappac, (alpha, T, Cp, g, nu)
+            self._dSdr,
+            self._eddy_diffusivity,
+            self._kappac,
+            (alpha, T, Cp, g, nu),
+            (onset and self._eddy_diff_thermal > 0, onset and self._eddy_diff_chem > 0),
         )
-        if self._convection and self._jconv.size >= 2:
-            kh_mlt_1, kh_floor_0 = self._cmb_kh_inputs
-            check_cmb_convective_flux(
-                jconv_0=self._jconv[0],
-                rho_t_0=rho[0] * T[0],
-                dsdr_0=self._dSdr[0],
-                kh_mlt_1=kh_mlt_1,
-                kh_floor_0=kh_floor_0,
-                threshold=self._convective_threshold,
-                smooth=self._mlt_switch_width > 0.0,
-            )
 
         if self._grav_sep:
             phi_b = np.asarray(self.phase_basic.melt_fraction()).ravel()
@@ -1202,11 +1113,6 @@ class EntropyState:
     @property
     def jconv(self) -> npt.NDArray:
         return self._jconv
-
-    @property
-    def cmb_eddy_diffusivity_inputs(self) -> tuple[float, float]:
-        """``(kh_mlt[1], floor[0])`` of the last update, the inputs of the CMB node rule."""
-        return self._cmb_kh_inputs
 
     @property
     def jgrav_heat(self) -> npt.NDArray:

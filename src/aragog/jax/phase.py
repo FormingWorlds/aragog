@@ -43,7 +43,12 @@ from aragog.config.phases import (
 )
 from aragog.jax.eos import EntropyEOS_JAX
 from aragog.mesh import top_node_entropy
-from aragog.utilities import mixing_melt_fraction, positive_gravity, zero_anchored_weight
+from aragog.utilities import (
+    mixing_melt_fraction,
+    onset_ramp,
+    positive_gravity,
+    zero_anchored_weight,
+)
 
 # Enable float64
 jax.config.update('jax_enable_x64', True)
@@ -947,11 +952,12 @@ def compute_mlt(
     nu = phase_basic.kinematic_viscosity
 
     w = params.mlt_switch_width
-    if w > 0.0:  # softplus drive and logistic floor weight: smooth at dS/dr = 0
-        drive = w * jnp.logaddexp(0.0, -dSdr / w)
-        conv_mask = jnp.ones_like(dSdr)
-        floor_mask = jnp.exp(-jnp.logaddexp(0.0, dSdr / w))  # logistic, exact in both tails
-        kc_weight = floor_mask  # kappa_c weight 1 / (1 + exp(u)), u = (dS/dr) / w
+    if w > 0.0:  # onset law, x = -dS/dr: drive x^2 / (x + w), ramp r(x) on floor and kappa_c
+        x_pos = jnp.maximum(-dSdr, 0.0)
+        drive = x_pos * x_pos / (x_pos + w)
+        conv_mask = jnp.where(dSdr < 0.0, 1.0, 0.0)
+        floor_mask = onset_ramp(dSdr, w, jnp)
+        kc_weight = floor_mask
     else:
         kc_weight = 1.0
         # |dS/dr| as 0.5*(|x| + sqrt(x^2 + eps^2)): equal to |x| for |x| >> eps, with a
@@ -1008,10 +1014,10 @@ def compute_mlt(
         jnp.full_like(kh_raw, -params.eddy_diff_thermal),
     )
 
-    # Chemical eddy diffusivity from raw kh (before floor), with the logistic weight at w > 0
-    kappa_c = kc_weight * jnp.where(
+    # Chemical eddy diffusivity from raw kh (before floor); the ramp r(x) acts on the scaled branch
+    kappa_c = jnp.where(
         params.eddy_diff_chemical > 0,
-        params.eddy_diff_chemical * kh_raw,
+        params.eddy_diff_chemical * kh_raw * kc_weight,
         jnp.full_like(kh_raw, -params.eddy_diff_chemical),
     )
 
@@ -1026,12 +1032,8 @@ def compute_mlt(
     else:
         f_floor = tanh_weight(phi_basic, params.phi_rheo, params.phi_width)
     kh_floor = params.kappah_floor * f_floor * floor_mask
-    kappa_h_mlt = kappa_h
+    # The CMB node takes the law of its own face gradient, as every other node.
     kappa_h = jnp.maximum(kappa_h, kh_floor)
-
-    # CMB basic node: the mixing-length value of node 1 (SPIDER energy.c 220-223) or the
-    # floor of node 0 under its own mask, whichever is larger; numpy twin: EntropyState.update.
-    kappa_h = kappa_h.at[0].set(jnp.maximum(kappa_h_mlt[1], kh_floor[0]))
 
     if return_aux:
         if return_q_025:

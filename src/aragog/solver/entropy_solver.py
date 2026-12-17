@@ -76,7 +76,6 @@ from aragog.solver.energy_stream import (
     feed,
 )
 from aragog.solver.entropy_state import (
-    CMBEddyFluxError,
     EntropyState,
     MLTDiffusivityError,
     stable_face_mixing,
@@ -202,7 +201,7 @@ class CMBClosureError(RuntimeError):
 
 # Faults of the CMB terms that end a call: CVODE turns them into a failed step, and the call
 # goes back to its start solution.
-_CMB_FAULTS = (CMBClosureError, CMBEddyFluxError)
+_CMB_FAULTS = (CMBClosureError,)
 # Faults of the NumPy right-hand side, in CVODE or in the energy replay: the call raises and
 # goes back to its start solution.
 _RHS_FAULTS = (*_CMB_FAULTS, MLTDiffusivityError)
@@ -2676,6 +2675,17 @@ class EntropySolver:
         self._outer_bc_utbl = bool(bc.param_utbl)
         self._inner_bc_kind = int(bc.inner_boundary_condition)
         self._inner_bc_value = float(bc.inner_boundary_value)
+        profile = self.parameters.mesh.mixing_length_profile
+        if (
+            self._inner_bc_kind == 1
+            and bc.core_bc in ('energy_balance', 'gradient')
+            and profile == 'nearest_boundary'
+        ):
+            raise ValueError(
+                f'mixing_length_profile = {profile!r} gives the mixing length 0 at the CMB face, '
+                f'which sets F_cmb with inner_boundary_condition = 1 and core_bc = '
+                f"{bc.core_bc!r}; use mixing_length_profile = 'constant' or another core_bc"
+            )
         self._cache_lid_constants(bc)
 
     def _cache_lid_constants(self, bc) -> None:
@@ -5720,9 +5730,8 @@ class EntropySolver:
         ``'repeat_of'`` the refused ones, and the solution has ``cmb_ledger_repeat`` True.
         ``_cmb_ledger_repeats`` counts the repeats started and the failed ones (an interrupt is
         not a failed one). A floor-discard solve inside a call never repeats. A repeat that is
-        not kept, stops early, or raises ``CMBClosureError``, ``CMBEddyFluxError`` or
-        ``AcceptedStateRangeError`` raises ``CMBLedgerMissError``; its ``__cause__`` and
-        ``__context__`` are the error of the repeat, whose ``__context__`` is the refusal. Any
+        not kept, stops early, or raises ``CMBClosureError`` or ``AcceptedStateRangeError``
+        raises ``CMBLedgerMissError``; its ``__cause__`` and ``__context__`` are the error of the repeat, whose ``__context__`` is the refusal. Any
         other error of the repeat propagates as it is. The solver is then at the call start,
         with the rtol, ``stop_early``, tolerances, ledger counts and lid state of the refused
         attempt, and ``cmb_ledger`` holds the refused terms with the repeat's (or None) under
