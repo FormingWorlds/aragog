@@ -756,8 +756,8 @@ class CoreEnergyBudget:
         kink or a step: where the inner-core boundary of a tabulated profile crosses a radial
         node (the Hermite surfaces are C1 in radius), and where the boundary pressure of an
         alloy core crosses a :func:`~aragog.core.alloy.node_pressures` pressure, at which the
-        liquidus slope, and with it the boundary sensitivity, steps, and where an enriching outer
-        core reaches the eutectic, past which the liquidus holds its composition there."""
+        liquidus slope, and with it the boundary sensitivity, steps, and where the liquid at the
+        boundary reaches the eutectic, past which the liquidus holds its composition there."""
         p = self.profiles
         radii = [_np.asarray(p.r_nodes)] if self.tabulated else []
         if isinstance(self.melting_curve, AlloyLiquidus):
@@ -800,11 +800,9 @@ class CoreEnergyBudget:
         return jnp.max(self._eutectic_excess(r, r_icb))
 
     def _eutectic_radii(self):
-        """Radii [m] at which the outer core of an enriching alloy reaches the eutectic: sign
-        changes of :meth:`_eutectic_excess` on a grid of ``_N_EUTECTIC_SCAN`` radii, each
-        bisected; empty without enrichment."""
-        if not self.enriched:
-            return _np.empty(0)
+        """Radii [m] at which the outer core reaches the eutectic at the boundary: sign changes
+        of :meth:`_eutectic_excess` on a grid of ``_N_EUTECTIC_SCAN`` radii, each bisected. An
+        alloy without enrichment has them too, as the eutectic composition depends on pressure."""
         r = jnp.linspace(0.0, self.profiles.r_cmb, _N_EUTECTIC_SCAN)
         past = _np.asarray(_eutectic_excess_batch(self, r)) > 0.0
         i = _np.nonzero(past[1:] != past[:-1])[0]
