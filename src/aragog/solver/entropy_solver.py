@@ -5360,6 +5360,12 @@ class EntropySolver:
         cvode_options['rootfn'] = rootfn
         cvode_options['nr_rootfns'] = n_user + (lid_rootfn is not None)
 
+        import os
+
+        _nls = os.environ.get('ARAGOG_PROBE_NLS')
+        if _nls:
+            cvode_options['nonlin_conv_coef'] = float(_nls)
+        self._warn_once('probe_nls', f'PROBE nonlin_conv_coef {cvode_options.get("nonlin_conv_coef")}')
         rec = _ProbeRecord.start(self, cvode_rhs_fn_override, start_time, end_time, y0, tspan, cvode_options)
         solver = _scikits_cvode(rhs_fn, **cvode_options)
         # One-time debug print of the CVODE options actually in effect.
