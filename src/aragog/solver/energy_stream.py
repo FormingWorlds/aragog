@@ -428,6 +428,14 @@ class CMBLedger:
                 rates = s._dSdt_single(float(t[k]), np.array(y[:, k], dtype=float))
                 rr.append([float(s.state._heat_flux[0]), float(np.asarray(s.state.phase_basic.temperature()).flat[0]),
                            float(s._cmb_closure_cp()), float(rates[0]), float(rates[n])])
+                jr = getattr(s, '_probe_rhs', None)
+                if jr is not None:
+                    t_ref, sc, of = s._probe_sc
+                    ydot = np.zeros(sc.size)
+                    jr(float(t[k]) / t_ref, (np.array(y[:, k], dtype=float) - of) / sc, ydot)
+                    rr[-1] += [float(ydot[0] * sc[0] / t_ref), float(ydot[n] * sc[n] / t_ref)]
+                else:
+                    rr[-1] += [math.nan, math.nan]
             self.rhs = getattr(self, 'rhs', []) + [np.array(rr).T]
         self.arr.append(np.vstack([t, S0, g[0], S_node, T, slope, np.asarray(p, dtype=float) if p is not None else np.full(t.size, np.nan)]))
         if n0 == 0:

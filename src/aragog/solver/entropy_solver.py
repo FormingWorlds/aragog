@@ -6164,6 +6164,7 @@ class EntropySolver:
         t_ref = scales.t_ref
         n_s = self._n_stag
         _state_scale = scales.state_scale
+        self._probe_sc = (float(t_ref), np.array(_state_scale, dtype=float), np.array(_offset, dtype=float))
         _rhs_scale = scales.rhs_scale
 
         S0_nd = (self._S0 - _offset) / _state_scale
@@ -6333,6 +6334,7 @@ class EntropySolver:
                     )
                     cvode_rhs_override = None
                     cvode_jacfn = None
+                self._probe_rhs = cvode_rhs_override
                 if cvode_rhs_override is not None:
                     self._check_jax_factory_rheology(
                         cvode_rhs_override, require_when_enabled=True
