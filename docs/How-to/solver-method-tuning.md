@@ -80,7 +80,7 @@ The guard is a safety net. It does not set the step and does not remove the caus
 **What you see.**
 
 - The call ends with status -1 after it has run to its end, with an ERROR message that names the guard, the cell, its entropy and the table range.
-- The result holds the states from before the first one outside, or the start state for a start outside. `dt_actual` is the time from the call start to the last state kept. The energy integrals are zero, and `F_cmb_step_avg` is `None`.
+- The result holds the states from before the first one outside, or the start state for a start outside. `dt_actual` is the time from the call start to the last state kept. See [energy output on failed calls](usage.md#failed-calls-and-early-stops).
 - `cvode_flag_name` is `EOS_TABLE_GUARD`, and `cvode_flag` keeps its value, which is 0 on the scipy paths.
 - Before that, the EOS lookup logs an out-of-range WARNING on the 1st, 10th, 100th, ... occurrence of each lookup. For an EOS that a caller builds with `strict_range=True`, the lookup raises instead: on a scipy path the error reaches the caller, and on CVODE the solver call reports it.
 

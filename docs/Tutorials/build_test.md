@@ -47,7 +47,7 @@ That makes it an ideal candidate for a unit test.
 
 ## 1. Decide which marker
 
-CI runs `pytest -m "unit and not slow"` on every push and `pytest -m "unit or smoke or slow"` nightly.
+CI runs `pytest -m "unit and not slow"` on every push and `pytest -m "unit or smoke or integration or slow"` nightly.
 A test without a marker is invisible to CI.
 
 `decay_factor` runs in microseconds and does not call the solver.

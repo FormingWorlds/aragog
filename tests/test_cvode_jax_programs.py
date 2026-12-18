@@ -224,7 +224,7 @@ def test_a_build_puts_its_leaves_on_the_device_at_its_first_call_only(eos, first
 
 
 def test_every_budget_constant_names_a_leaf_of_a_budget():
-    """Each attribute path of ``_BUDGET_CONSTANTS`` is a leaf path of one of the budgets of
+    """Each attribute path of ``_budget_constants`` is a leaf path of one of the budgets of
     ``CURVES``, so a renamed field cannot leave the set without a test failing."""
     from aragog.solver import cvode_jax
 
@@ -233,7 +233,7 @@ def test_every_budget_constant_names_a_leaf_of_a_budget():
         for curve in CURVES
         for path, _ in jax.tree_util.tree_flatten_with_path(_fitted(0, curve))[0]
     }
-    assert cvode_jax._BUDGET_CONSTANTS <= names
+    assert cvode_jax._budget_constants() <= names
     assert STRUCTURE <= names
 
 
@@ -251,13 +251,15 @@ def test_a_rebuild_after_a_bound_clear_calls_the_programs_by_identity(eos, monke
     assert _compared_per_call(mode, rhs, jac, monkeypatch) == []
 
 
-def test_a_refitted_core_profile_reuses_the_programs(eos):
+@pytest.mark.parametrize('curve', ['iron', 'alloy'])
+def test_a_refitted_core_profile_reuses_the_programs(eos, curve):
     """Core budgets fitted to one core mass at a moving CMB radius and pressure (as a structure
     update refits them) run the programs of the first budget, with no trace and no compile,
-    and give the values of a build from empty caches."""
+    and give the values of a build from empty caches; an alloy curve built again with the same
+    composition is the same program input."""
     clear_jit_cache()
     mode = 'core_module'
-    budgets = [_fitted(i) for i in range(4)]
+    budgets = [_fitted(i, curve) for i in range(4)]
     for name in ('rho_cen', 'length_scale', 'r_cmb', 'p_cmb'):
         assert len({float(getattr(b.profiles, name)) for b in budgets}) == 4, name
     first = _evaluate(mode, eos, PhaseParams(), budgets[0])
@@ -365,6 +367,7 @@ CURVES = {
     'iron': {'melting_curve': 'iron', 'light_element_fraction': 0.1, 'depression': 1.2},
     'quadratic': {'melting_curve': 'quadratic', 't_m0': 5000.0, 't_m1': 1e-8, 't_m2': -1e-20},
     'latent_heat': {'melting_curve': 'iron', 'latent_heat': 7.5e5},
+    'alloy': {'melting_curve': 'alloy', 'w_S': 0.02, 'w_O': 0.01, 'D_S': 0.8, 'beta_S': 0.5},
 }
 
 
