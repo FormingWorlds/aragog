@@ -14,7 +14,7 @@ step.
 ``test_regime_path_and_first_refusal`` pins what the budget does today.
 ``test_every_state_is_accepted`` states the aim of the regime work, every state of the scan
 accepted; it fails, strictly expected, in each case refused today.
-``test_latent_heat_of_accepted_states`` checks the latent term of the bottom-up states of the
+``test_latent_heat_of_bottom_up_states`` checks the latent term of the bottom-up states of the
 pure iron and quadratic cases against a radial grid.
 """
 
@@ -158,7 +158,7 @@ def test_every_state_is_accepted(case):
     """Every state of the scan is accepted: no regime, composition or mass refusal.
 
     Expected to fail in each case that is refused today; the marker goes when the budget accepts
-    that regime, with a check of its heat as ``test_latent_heat_of_accepted_states`` makes for
+    that regime, with a check of its heat as ``test_latent_heat_of_bottom_up_states`` makes for
     bottom-up growth.
     """
     budget = _budget(case)
@@ -202,17 +202,17 @@ BOTTOM_UP = [
 
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('case', BOTTOM_UP, ids=[c['id'] for c in BOTTOM_UP])
-def test_latent_heat_of_accepted_states(case):
-    """On the accepted bottom-up states of a pure iron or quadratic curve, the capacity less the
+def test_latent_heat_of_bottom_up_states(case):
+    """On the bottom-up states of a pure iron or quadratic curve, the capacity less the
     secular and gravitational capacities equals the latent release of a radial grid of 20,000
     cells, a central difference over 1 mK, to 1e-3 of the secular capacity. The states are those
-    of the scan and 200 more between complete freezing and onset, each accepted by the guard on
-    its own; states within 1 K of onset or complete freezing are left out."""
+    of the scan and 200 more between complete freezing and onset, also those that the regime guard
+    refuses; states within 1 K of onset or complete freezing are left out."""
     budget = _budget(case)
     temps = np.union1d(_scan(budget), np.linspace(budget.t_freeze, budget.t_onset, 200))
     codes = np.asarray(budget.regime_batch(temps))
     keep = (codes == 1) & (temps < budget.t_onset - 1.0) & (temps > budget.t_freeze + 1.0)
-    temps = np.array([t for t in temps[keep] if _refusal(budget, t) is None])
+    temps = temps[keep]
     assert temps.size > 10
     g, t_m, _, lat = _radial(budget, 20000)
     radial = np.array(

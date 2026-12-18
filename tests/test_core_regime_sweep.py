@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import importlib.util
 import json
-import warnings
 from pathlib import Path
 
 import numpy as np
@@ -89,6 +88,19 @@ def test_refusal_at_the_first_state_has_no_ledger(monkeypatch):
     assert rec['ledger_max'] is None
 
 
+def test_one_accepted_state_has_no_ledger(monkeypatch):
+    """A case that accepts only the first state of its scan reports no ledger and does not crash."""
+    temps = harness._scan(harness._budget(CASE['fe_a200']))
+    limit = 0.5 * float(temps[0] + temps[1])
+    monkeypatch.setattr(
+        harness, 'refuse_unmodelled_regime', _refuse_below(limit, 'core_module: crystallizes')
+    )
+    rec = sweep.run(CASE['fe_a200'], 50)
+    assert rec['crash'] is None
+    assert float(temps[1]) < rec['stop'] < float(temps[0])
+    assert rec['ledger_max'] is None
+
+
 def test_non_finite_span_is_a_crash(monkeypatch):
     """A NaN from one ``heat_change`` call over a long span is a crash, not a zero error."""
     change = CoreEnergyBudget.heat_change
@@ -126,6 +138,25 @@ def test_zero_radial_cells_is_refused(monkeypatch, tmp_path):
     monkeypatch.setattr(sweep, 'CASE_FILE', empty)
     with pytest.raises(SystemExit):
         sweep.main(['--n-radial', '0'])
+
+
+def test_write_pins_writes_the_pins_of_a_case(monkeypatch, tmp_path, capsys):
+    """``--write-pins`` writes the pins of the sweep into the case file, one case per line, and
+    writes nothing when a case crashes."""
+    case = CASE['quadratic_depression_ignored_a135']
+    pins = tmp_path / 'cases.json'
+    blank = {**case, 'path': [], 'first_solid': None, 'stop': None, 'refusal': None}
+    pins.write_text(json.dumps({'setup': harness.SETUP, 'cases': [blank]}))
+    monkeypatch.setattr(sweep, 'CASE_FILE', pins)
+    sweep.main(['--write-pins', '--n-radial', '50'])
+    assert 'cases 1  stops 0  crashes 0' in capsys.readouterr().out
+    assert pins.read_text().splitlines()[2] == json.dumps(case, separators=(', ', ': '))
+    monkeypatch.setattr(
+        harness, 'refuse_unmodelled_regime', _refuse_below(1.0e5, 'core_module: a new bound')
+    )
+    with pytest.raises(SystemExit, match='pins not written'):
+        sweep.main(['--write-pins', '--n-radial', '50'])
+    assert json.loads(pins.read_text())['cases'] == [case]
 
 
 def test_frozen_rate_covers_the_whole_freezing_range():
@@ -186,11 +217,14 @@ def test_pin_check_sees_every_refusal_message(monkeypatch):
 
 
 def test_ledger_quadrature_converges_on_an_alloy():
-    """The ledger reference converges on an enriched alloy, split at the kinks of the budget."""
+    """The ledger reference converges on an enriched alloy, split at the kinks of the budget, and
+    one ``heat_change`` call over the span agrees with it."""
     budget = harness._budget(CASE['enriched_o10_si40_h02_a135'])
-    with warnings.catch_warnings():
-        warnings.simplefilter('error', IntegrationWarning)
-        sweep._ledger(budget, float(harness._scan(budget)[0]), 3234.38, 0.0)
+    try:
+        span = sweep._ledger(budget, float(harness._scan(budget)[0]), 3234.38, 0.0)[1]
+    except IntegrationWarning as err:
+        raise AssertionError(f'ledger quadrature does not converge: {err}') from err
+    assert span < sweep.LEDGER_TOL
 
 
 def test_unconverged_ledger_quadrature_raises(monkeypatch):
