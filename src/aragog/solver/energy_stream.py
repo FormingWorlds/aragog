@@ -422,6 +422,13 @@ class CMBLedger:
             self.T0 = float(T[0])
         self.T1 = float(T[-1])
         rec = lambda k: [float(t[k]), float(S0[k]), float(g[0][k]), float(S_node[k]), float(T[k])]
+        if not self.core and s._core_bc == 'energy_balance' and float(t[0]) > 3010.0:
+            rr = []
+            for k in range(t.size):
+                rates = s._dSdt_single(float(t[k]), np.array(y[:, k], dtype=float))
+                rr.append([float(s.state._heat_flux[0]), float(np.asarray(s.state.phase_basic.temperature()).flat[0]),
+                           float(s._cmb_closure_cp()), float(rates[0]), float(rates[n])])
+            self.rhs = getattr(self, 'rhs', []) + [np.array(rr).T]
         self.arr.append(np.vstack([t, S0, g[0], S_node, T, slope, np.asarray(p, dtype=float) if p is not None else np.full(t.size, np.nan)]))
         if n0 == 0:
             self.pr['first'] = rec(0)
@@ -484,7 +491,8 @@ class CMBLedger:
             'q2': self.q2, 'r': r, 'bound': bound, 'rel': self.rel, 'scale': self.scale, 'floor': floor,
             'nst': nst, 'off': -0.5 * float(s._cmb_dr_cmb), **self.pr}))
         if abs(r) > bound and self.arr:
-            np.savez(f'cmbprobe_{self.t1:.6f}_{abs(r):.4e}.npz', nodes=np.hstack(self.arr), q=q, C=float(s._core_cp * s._core_tfac * s._core_M))
+            np.savez(f'cmbprobe_{self.t1:.6f}_{abs(r):.4e}.npz', nodes=np.hstack(self.arr), q=q, C=float(s._core_cp * s._core_tfac * s._core_M),
+                     rhs=np.hstack(self.rhs) if getattr(self, 'rhs', None) else np.zeros((5, 0)), area=float(s._cmb_area))
         s.cmb_ledger = {'r': r, 'bound': bound, 'rel': self.rel, 'excluded': self.excluded}
         counts = s._cmb_ledger_counts
         if self.excluded:
