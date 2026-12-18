@@ -108,7 +108,7 @@ def _q_conv(ra_crit):
     return 4.0 * 500.0 ** (4 / 3) * (3e-5 * 4000.0 * 10.0 / (ra_crit * kappa * 1e20)) ** (1 / 3)
 
 
-PHASE = {'melt_fraction': 0.5, 'liquid_band': (0.5, 0.2)}
+PHASE = {'liquid_weight': 0.5}
 
 
 @pytest.mark.parametrize(

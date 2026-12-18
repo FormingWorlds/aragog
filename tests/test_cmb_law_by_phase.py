@@ -1,9 +1,9 @@
 """CMB boundary-layer law by phase: Ra_crit 450 while the bottom cell is liquid, eq. 16 when solid.
 
 ``ra_crit_cmb = 'phase'`` blends the two critical Rayleigh numbers in the logarithm,
-``ln Ra_crit = s ln 450 + (1 - s) ln Ra_crit,16``, with the liquid weight ``s`` of the
-melt fraction of the bottom cell's own state at the CMB pressure (the evaluation that gives
-the interior viscosity of eq. 16) around the rheological transition. The convective flux
+``ln Ra_crit = s ln 450 + (1 - s) ln Ra_crit,16``, with the liquid weight ``s``, the melt
+weight of the two-stage viscosity blend of the bottom cell's own state at the CMB pressure
+(the evaluation that gives the interior viscosity of eq. 16). The convective flux
 scales as ``Ra_crit^(-1/3)``, so the law gives ``F = F_450^s F_16^(1 - s)``.
 """
 
@@ -23,7 +23,7 @@ jax.config.update('jax_enable_x64', True)
 from hypothesis import given, settings  # noqa: E402
 from hypothesis import strategies as st  # noqa: E402
 
-from aragog.core import check_ra_crit, cmb_boundary_layer_flux, liquid_weight  # noqa: E402
+from aragog.core import check_ra_crit, cmb_boundary_layer_flux  # noqa: E402
 from aragog.core.boundary_layer import (  # noqa: E402
     RA_CRIT_PHASE,
     RA_CRIT_UPPER_LAYER,
@@ -45,22 +45,14 @@ LAYER = dict(
     interior_viscosity=0.2,
 )
 T_CORE, T_M = 5400.0, 4800.0
-LOC, WID = 0.4, 0.2
-
-
-def _weight(phi, loc, wid):
-    """Expected liquid weight: a tanh at ``loc`` that is 0.05 and 0.95 at ``loc -+ wid/2``."""
-    return 0.5 * (1.0 + np.tanh((phi - loc) / (0.5 * wid / math.atanh(0.9))))
 
 
 def _flux(ra_crit=None, **kw):
     return float(cmb_boundary_layer_flux(T_CORE, T_M, ra_crit=ra_crit, **{**LAYER, **kw}))
 
 
-def _phase_flux(phi, loc=LOC, wid=WID, **kw):
-    return cmb_boundary_layer_flux(
-        T_CORE, T_M, ra_crit=None, melt_fraction=phi, liquid_band=(loc, wid), **{**LAYER, **kw}
-    )
+def _phase_flux(s):
+    return cmb_boundary_layer_flux(T_CORE, T_M, ra_crit=None, liquid_weight=s, **LAYER)
 
 
 @pytest.mark.unit
@@ -72,116 +64,130 @@ def test_the_selector_takes_phase():
 
 
 @pytest.mark.unit
-@pytest.mark.physics_invariant
 @settings(max_examples=200, deadline=None)
-@given(phi=st.floats(0.0, 1.0), d=st.floats(0.0, 0.5))
-def test_the_liquid_weight_rises_through_the_transition(phi, d):
-    """``s`` lies in [0, 1], does not fall with the melt fraction, is 1/2 at the centre of the
-    transition and symmetric about it."""
-    s = float(liquid_weight(phi, LOC, WID))
-    assert 0.0 <= s <= 1.0
-    assert float(liquid_weight(min(phi + 1e-3, 1.0), LOC, WID)) >= s
-    assert float(liquid_weight(LOC, LOC, WID)) == pytest.approx(0.5, abs=1e-15)
-    up, down = float(liquid_weight(LOC + d, LOC, WID)), float(liquid_weight(LOC - d, LOC, WID))
-    assert up + down == pytest.approx(1.0, abs=1e-14)
+@given(
+    s=st.one_of(
+        st.floats(max_value=-1e-300, allow_nan=False),
+        st.floats(min_value=1.0 + 1e-15, allow_nan=False),
+    )
+)
+def test_a_weight_outside_zero_to_one_is_refused(s):
+    """A concrete liquid weight below 0 or above 1, infinities included, is refused."""
+    with pytest.raises(ValueError, match='liquid_weight must lie in'):
+        _phase_flux(s)
+
+
+@pytest.mark.unit
+@settings(max_examples=200, deadline=None)
+@given(s=st.floats(0.0, 1.0))
+def test_a_weight_inside_zero_to_one_gives_a_flux_between_the_two_laws(s):
+    f450, f16 = _flux(RA_CRIT_UPPER_LAYER), _flux(None)
+    q = float(_phase_flux(s))
+    assert min(f450, f16) * (1.0 - 1e-14) <= q <= max(f450, f16) * (1.0 + 1e-14)
 
 
 @pytest.mark.unit
 @pytest.mark.physics_invariant
-@pytest.mark.parametrize('phi', [0.0, 0.25, 0.31, 0.37, 0.4, 0.43, 0.49, 0.6, 1.0])
-def test_the_flux_is_the_weighted_geometric_mean_of_the_two_laws(phi):
+@pytest.mark.parametrize('s', [0.0, 0.002, 0.12, 0.5, 0.88, 0.998, 1.0])
+def test_the_flux_is_the_weighted_geometric_mean_of_the_two_laws(s):
     """``F = F_450^s F_16^(1 - s)``: the logarithmic blend of Ra_crit under the cube root."""
-    s = float(liquid_weight(phi, LOC, WID))
     f450, f16 = _flux(RA_CRIT_UPPER_LAYER), _flux(None)
     assert f16 != pytest.approx(f450, rel=1e-3)  # the two laws differ at this state
-    assert float(_phase_flux(phi)) == pytest.approx(f450**s * f16 ** (1.0 - s), rel=1e-13)
+    assert float(_phase_flux(s)) == pytest.approx(f450**s * f16 ** (1.0 - s), rel=1e-13)
 
 
 @pytest.mark.unit
 @pytest.mark.parametrize('base', [None, 450.0, 1800.0])
-def test_a_band_switched_off_inside_a_trace_keeps_the_base_law_bit_equal(base):
-    """A NaN band centre (the traced 'off') returns the base law unchanged, with finite
-    derivatives in the mantle temperature and the melt fraction."""
+def test_a_weight_switched_off_inside_a_trace_keeps_the_base_law_bit_equal(base):
+    """A NaN weight (the 'off' value) returns the base law unchanged, with a finite
+    derivative in the mantle temperature."""
 
-    def f(t_m, phi):
+    def f(t_m):
         return cmb_boundary_layer_flux(
-            T_CORE, t_m, ra_crit=base, melt_fraction=phi, liquid_band=(jnp.nan, WID), **LAYER
+            T_CORE, t_m, ra_crit=base, liquid_weight=jnp.nan, **LAYER
         )
 
-    assert float(f(T_M, 0.4)) == _flux(base)
-    g = jax.grad(f, argnums=(0, 1))(T_M, 0.4)
-    assert all(np.isfinite(float(x)) for x in g)
-    assert float(g[1]) == 0.0
+    assert float(f(T_M)) == _flux(base)
+    assert np.isfinite(float(jax.grad(f)(T_M)))
 
 
 @pytest.mark.unit
 @pytest.mark.parametrize(
-    ('ra_crit', 'loc'),
+    ('ra_crit', 's'),
     [
-        (450.0, LOC),
-        (np.float64(1800.0), LOC),
-        (jnp.asarray(450.0), LOC),
-        (450.0, jnp.asarray(LOC)),
+        (450.0, 0.5),
+        (np.float64(1800.0), 0.5),
+        (jnp.asarray(450.0), 0.5),
+        (450.0, jnp.asarray(0.5)),
     ],
 )
-def test_a_fixed_ra_crit_and_a_band_are_refused_together(ra_crit, loc):
+def test_a_fixed_ra_crit_and_a_weight_are_refused_together(ra_crit, s):
     """The law by phase replaces a fixed number, so a call that gives both is refused, for a
     Python, NumPy or JAX scalar outside a trace."""
     with pytest.raises(ValueError, match='exclude each other'):
-        cmb_boundary_layer_flux(
-            T_CORE, T_M, ra_crit=ra_crit, melt_fraction=0.4, liquid_band=(loc, WID), **LAYER
-        )
+        cmb_boundary_layer_flux(T_CORE, T_M, ra_crit=ra_crit, liquid_weight=s, **LAYER)
 
 
 @pytest.mark.unit
-def test_a_fixed_ra_crit_and_a_traced_band_centre_are_refused_at_trace_time():
-    """A traced band centre can be on, so a fixed ra_crit with it is refused when the call is
-    traced. A concrete NaN centre (off) gives the fixed law, and a traced ra_crit the blend."""
+def test_a_fixed_ra_crit_and_a_traced_weight_are_refused_at_trace_time():
+    """A traced weight can be on, so a fixed ra_crit with it is refused when the call is
+    traced. A concrete NaN weight (off) gives the fixed law, and a traced ra_crit the blend."""
 
-    def flux(ra_crit, loc):
-        return cmb_boundary_layer_flux(
-            T_CORE, T_M, ra_crit=ra_crit, melt_fraction=0.4, liquid_band=(loc, WID), **LAYER
-        )
+    def flux(ra_crit, s):
+        return cmb_boundary_layer_flux(T_CORE, T_M, ra_crit=ra_crit, liquid_weight=s, **LAYER)
 
     with pytest.raises(ValueError, match='exclude each other'):
-        jax.jit(lambda loc: flux(450.0, loc))(LOC)
+        jax.jit(lambda s: flux(450.0, s))(0.5)
     assert float(flux(450.0, float('nan'))) == _flux(450.0)
-    blend = float(jax.jit(flux)(jnp.nan, LOC))
-    assert blend == pytest.approx(float(_phase_flux(0.4)), rel=1e-13)
+    blend = float(jax.jit(flux)(jnp.nan, 0.5))
+    assert blend == pytest.approx(float(_phase_flux(0.5)), rel=1e-13)
     assert blend != pytest.approx(_flux(450.0), rel=1e-3)
 
 
 @pytest.mark.unit
 def test_a_saturated_weight_gives_each_law_exactly():
-    """In a band of width 1e-3 the tanh saturates in float64 at phi = 0 and 1: the flux is
-    then the eq. 16 flux and the 450 flux, bit for bit."""
-    assert _weight(0.0, LOC, 1e-3) == 0.0 and _weight(1.0, LOC, 1e-3) == 1.0
-    assert float(_phase_flux(0.0, wid=1e-3)) == _flux(None)
-    assert float(_phase_flux(1.0, wid=1e-3)) == _flux(450.0)
+    """A weight of 0 gives the eq. 16 flux and a weight of 1 the 450 flux, bit for bit."""
+    assert float(_phase_flux(0.0)) == _flux(None)
+    assert float(_phase_flux(1.0)) == _flux(450.0)
 
 
 @pytest.mark.unit
-def test_a_nan_ra_crit_with_a_band_is_the_law_by_phase():
-    """NaN is the eq. 16 sentinel of the traced path: with a band it gives the law by phase."""
-    kw = dict(melt_fraction=0.4, liquid_band=(LOC, WID), **LAYER)
+def test_a_nan_ra_crit_with_a_weight_is_the_law_by_phase():
+    """NaN is the eq. 16 sentinel of the traced path: with a weight it gives the law by phase."""
+    kw = dict(liquid_weight=0.5, **LAYER)
     got = cmb_boundary_layer_flux(T_CORE, T_M, ra_crit=float('nan'), **kw)
     assert float(got) == float(cmb_boundary_layer_flux(T_CORE, T_M, ra_crit=None, **kw))
 
 
 @pytest.mark.unit
 @pytest.mark.parametrize(
-    ('ra_crit', 'loc'), [(None, LOC), (float('nan'), LOC), (450.0, None), (450.0, float('nan'))]
+    ('ra_crit', 's'),
+    [
+        (None, 0.0),
+        (None, 0.5),
+        (None, 1.0),
+        (float('nan'), 0.5),
+        (450.0, None),
+        (450.0, float('nan')),
+    ],
 )
-def test_a_fixed_number_or_a_band_alone_is_accepted(ra_crit, loc):
-    """A call with a fixed ra_crit and no live band, or a live band and no fixed number, runs."""
-    band = None if loc is None else (loc, WID)
+def test_a_fixed_number_or_a_weight_alone_is_accepted(ra_crit, s):
+    """A call with a fixed ra_crit and no live weight, or a live weight and no fixed number,
+    runs."""
     try:
-        got = cmb_boundary_layer_flux(
-            T_CORE, T_M, ra_crit=ra_crit, melt_fraction=0.4, liquid_band=band, **LAYER
-        )
+        got = cmb_boundary_layer_flux(T_CORE, T_M, ra_crit=ra_crit, liquid_weight=s, **LAYER)
     except (TypeError, ValueError) as exc:
         pytest.fail(f'refused: {exc!r}')
     assert math.isfinite(float(got))
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('missing', ['shell_thickness', 'shell_contrast', 'interior_viscosity'])
+def test_a_weight_without_an_input_of_eq16_is_refused(missing):
+    """The law by phase needs the inputs of eq. 16 even where its weight is 1."""
+    kw = {k: v for k, v in LAYER.items() if k != missing}
+    with pytest.raises(ValueError, match=r'liquid_weight \(the CMB law by phase\) needs'):
+        cmb_boundary_layer_flux(T_CORE, T_M, ra_crit=None, liquid_weight=1.0, **kw)
 
 
 @pytest.mark.unit
@@ -208,60 +214,49 @@ def test_only_a_real_scalar_of_rank_0_is_a_fixed_number(x, want):
 
 
 @pytest.mark.unit
-def test_the_band_needs_a_melt_fraction_and_the_eq16_inputs():
-    with pytest.raises(ValueError, match='melt_fraction'):
-        cmb_boundary_layer_flux(T_CORE, T_M, ra_crit=None, liquid_band=(LOC, WID), **LAYER)
-    no_shell = {k: v for k, v in LAYER.items() if k != 'shell_thickness'}
-    with pytest.raises(ValueError, match='shell_thickness'):
-        cmb_boundary_layer_flux(
-            T_CORE, T_M, ra_crit=None, melt_fraction=0.4, liquid_band=(LOC, WID), **no_shell
-        )
-
-
-@pytest.mark.unit
 @pytest.mark.physics_invariant
 @settings(max_examples=200, deadline=None)
-@given(phi=st.floats(0.0, 1.0 - 1e-6))
-def test_the_flux_is_continuous_in_the_melt_fraction(phi):
-    """No jump anywhere in [0, 1]: a step of 1e-7 in phi moves the flux by less than the
-    largest slope of ln F in phi (here |ln(F_450/F_16)| times the largest weight slope)
-    allows, and the derivative in phi is finite."""
+@given(s=st.floats(0.0, 1.0 - 1e-6))
+def test_the_flux_is_continuous_in_the_weight(s):
+    """``ln F = s ln F_450 + (1 - s) ln F_16`` is linear in ``s``: a step of 1e-7 in ``s``
+    moves ``ln F`` by ``ln(F_450/F_16)`` times the step, and the derivative is finite."""
     h = 1e-7
-    f0, f1 = float(_phase_flux(phi)), float(_phase_flux(phi + h))
-    ln_ratio = abs(math.log(_flux(RA_CRIT_UPPER_LAYER) / _flux(None)))
-    assert abs(math.log(f1 / f0)) <= ln_ratio * (2.0 / WID) * h * (1.0 + 1e-6) + 1e-15
-    g = float(jax.grad(lambda p: _phase_flux(p))(phi))
-    assert np.isfinite(g)
+    f0, f1 = float(_phase_flux(s)), float(_phase_flux(s + h))
+    ln_ratio = math.log(_flux(RA_CRIT_UPPER_LAYER) / _flux(None))
+    assert math.log(f1 / f0) == pytest.approx(ln_ratio * h, rel=1e-6, abs=1e-15)
+    assert np.isfinite(float(jax.grad(_phase_flux)(s)))
 
 
 @pytest.mark.unit
-@pytest.mark.parametrize('phi', [0.33, 0.4, 0.47])
-def test_the_melt_fraction_derivative_matches_a_central_difference(phi):
+@pytest.mark.parametrize('s', [0.12, 0.5, 0.88])
+def test_the_weight_derivative_matches_a_central_difference(s):
     h = 1e-6
-    fd = (float(_phase_flux(phi + h)) - float(_phase_flux(phi - h))) / (2.0 * h)
-    g = float(jax.grad(lambda p: _phase_flux(p))(phi))
+    fd = (float(_phase_flux(s + h)) - float(_phase_flux(s - h))) / (2.0 * h)
+    g = float(jax.grad(_phase_flux)(s))
     assert g == pytest.approx(fd, rel=1e-6)
     assert g > 0.0  # liquid side: smaller Ra_crit, larger flux at this state
 
 
-# Solver paths (real EOS): the NumPy CMB flux and the JAX RHS take the bottom cell's melt
-# fraction at the CMB pressure and agree.
+# Solver paths (real EOS): the NumPy CMB flux and the JAX RHS take the melt weight of the
+# viscosity blend of the bottom cell at the CMB pressure and agree.
 from tests.conftest import entropy_eos_copy, needs_eos  # noqa: E402
+from tests.test_cmb_weight_viscosity_blend import _expected_weight, _threshold  # noqa: E402
+from tests.test_cmb_weight_viscosity_blend import _solver as _phase_solver  # noqa: E402
 
 
-def _phase_solver():
-    from tests.test_jax_dsdt_core_module import _build_numpy_solver
+def _config_solver(law='phase'):
+    """Core-module solver whose boundary configuration sets ``ra_crit_cmb`` to ``law``."""
+    from tests.test_entropy_solver_core_module_smoke import CORE_MODULE_PARAMS, _build
 
-    solver = _build_numpy_solver(entropy_eos_copy(identity_alpha=True))
-    solver._core_module_ra_crit_cmb = 'phase'
-    return solver
+    params = {**CORE_MODULE_PARAMS, 'ra_crit_cmb': law}
+    return _build('core_module', entropy_eos_copy(), params, s_init='driven')
 
 
 def _band_point(solver, f):
-    """Melt fraction at the fraction ``f`` across the solver's transition band."""
+    """Melt fraction at the fraction ``f`` across the band ``loc -+ wid`` of the transition."""
     pm = solver.parameters.phase_mixed
     loc, wid = pm.rheological_transition_melt_fraction, pm.rheological_transition_width
-    return loc - 0.5 * wid + f * wid
+    return loc - wid + 2.0 * f * wid
 
 
 def _bottom_state(solver, phi):
@@ -277,31 +272,6 @@ def _bottom_state(solver, phi):
     return y
 
 
-@pytest.mark.smoke
-@pytest.mark.physics_invariant
-@needs_eos
-@pytest.mark.parametrize('f', [0.1, 0.5, 0.85])
-def test_the_numpy_flux_blends_the_two_laws_at_the_bottom_cell_melt_fraction(f):
-    solver = _phase_solver()
-    n, phi = solver._n_stag, _band_point(solver, f)
-    y = _bottom_state(solver, phi)
-    pm = solver.parameters.phase_mixed
-    s = float(
-        liquid_weight(
-            phi, pm.rheological_transition_melt_fraction, pm.rheological_transition_width
-        )
-    )
-    assert 0.0 < s < 1.0
-    f = {}
-    for law in ('phase', RA_CRIT_UPPER_LAYER, None):
-        solver._core_module_ra_crit_cmb = law
-        f[law] = solver._core_module_cmb_flux(y[n + 1], y[0], y[n - 1])
-    assert f[None] != pytest.approx(f[RA_CRIT_UPPER_LAYER], rel=1e-3)
-    assert f['phase'] == pytest.approx(
-        f[RA_CRIT_UPPER_LAYER] ** s * f[None] ** (1.0 - s), rel=1e-12
-    )
-
-
 def _phase_args(solver):
     from tests.test_jax_dsdt_core_module import _build_jax_pieces
 
@@ -310,6 +280,27 @@ def _phase_args(solver):
     solver._core_module_ra_crit_cmb = 'phase'
     # ra_crit NaN (eq. 16 base), no fixed surface temperature, the phase law on.
     return args[:8] + (float('nan'), float('nan'), 1.0)
+
+
+@pytest.mark.smoke
+@needs_eos
+def test_the_solver_passes_the_melt_weight_of_the_viscosity_and_no_fixed_number(monkeypatch):
+    """Under the law by phase the solver calls the flux with ra_crit None and the liquid weight
+    1 - visc_solid_weight of the bottom cell."""
+    import aragog.core
+
+    solver = _phase_solver()
+    n, y = solver._n_stag, _bottom_state(solver, _band_point(solver, 0.5))
+    seen = {}
+    monkeypatch.setattr(
+        aragog.core, 'cmb_boundary_layer_flux', lambda *a, **kw: seen.update(kw) or 1.0
+    )
+    solver._core_module_cmb_flux(y[n + 1], y[0], y[n - 1])
+    assert seen['ra_crit'] is None
+    assert seen['liquid_weight'] == 1.0 - float(
+        np.ravel(solver._bl_phase.visc_solid_weight())[0]
+    )
+    assert 0.0 < seen['liquid_weight'] < 1.0
 
 
 @pytest.mark.smoke
@@ -383,58 +374,6 @@ def test_the_jax_factory_takes_the_phase_law():
     assert callable(rhs_fn) and callable(jac_fn)
 
 
-# The weight is a tanh that is 0.05 and 0.95 at the band edges; the band follows the
-# configuration. It is narrower than the weight of the viscosity blend, which is 0.27 and 0.73
-# at the same edges.
-
-
-@pytest.mark.unit
-@pytest.mark.physics_invariant
-@settings(max_examples=300, deadline=None)
-@given(loc=st.floats(0.1, 0.9), wid=st.floats(0.01, 0.2))
-def test_the_weight_is_5_and_95_percent_at_the_band_edges(loc, wid):
-    lo, hi = loc - 0.5 * wid, loc + 0.5 * wid
-    assert float(liquid_weight(lo, loc, wid)) == pytest.approx(0.05, rel=1e-14)
-    assert float(liquid_weight(hi, loc, wid)) == pytest.approx(0.95, rel=1e-14)
-    assert float(liquid_weight(loc, loc, wid)) == pytest.approx(0.5, rel=1e-15)
-
-
-@pytest.mark.unit
-@pytest.mark.physics_invariant
-@pytest.mark.parametrize(('loc', 'wid'), [(0.4, 0.2), (0.5, 0.1), (0.4, 0.15)])
-def test_the_tails_follow_the_formula_and_the_weight_rises(loc, wid):
-    """At phi0 = 0 and 1 the weight is (1 + tanh((phi0 - loc)/w))/2 with
-    w = (wid/2)/atanh(0.9); it rises with phi0."""
-    for phi in (0.0, 1.0):
-        expected = 0.5 * (1.0 + math.tanh((phi - loc) / (0.5 * wid / math.atanh(0.9))))
-        assert float(liquid_weight(phi, loc, wid)) == pytest.approx(expected, rel=1e-14)
-    grid = np.linspace(0.0, 1.0, 2001)
-    w = np.asarray(liquid_weight(jnp.asarray(grid), loc, wid))
-    assert np.all(np.diff(w) > 0.0)
-    f = np.array([float(_phase_flux(p, loc, wid)) for p in grid[::50]])
-    f450, f16 = _flux(RA_CRIT_UPPER_LAYER), _flux(None)
-    # Between the two laws everywhere, and towards the liquid law as phi0 rises.
-    assert np.all((f > min(f450, f16)) & (f < max(f450, f16)))
-    assert np.all(np.sign(np.diff(f)) == np.sign(f450 - f16))
-
-
-@pytest.mark.unit
-@pytest.mark.parametrize(('loc', 'wid'), [(0.05, 0.2), (0.95, 0.2), (0.3, 0.8), (0.4, 0.0)])
-def test_a_band_that_leaves_zero_to_one_is_refused(loc, wid):
-    from aragog.core import check_liquid_band
-
-    with pytest.raises(ValueError, match='band'):
-        check_liquid_band(loc, wid)
-
-
-@pytest.mark.unit
-@pytest.mark.parametrize(('loc', 'wid'), [(0.4, 0.2), (0.5, 0.1), (0.1, 0.2), (0.9, 0.2)])
-def test_a_band_inside_zero_to_one_is_accepted(loc, wid):
-    from aragog.core import check_liquid_band
-
-    check_liquid_band(loc, wid)
-
-
 def _set_band(solver, args, loc, wid):
     """The solver and its JAX arguments with the rheological transition at ``loc``, ``wid``."""
     import equinox as eqx
@@ -452,21 +391,28 @@ def _set_band(solver, args, loc, wid):
 @pytest.mark.smoke
 @pytest.mark.physics_invariant
 @needs_eos
-@pytest.mark.parametrize('phi', [0.45, 0.5, 0.55])
-def test_the_band_follows_the_configured_transition(phi):
-    """With the transition at 0.5 and width 0.1 both paths weight the laws at the new band."""
+@pytest.mark.parametrize(
+    ('loc', 'wid', 'phi'),
+    [(0.5, 0.1, 0.45), (0.5, 0.1, 0.5), (0.5, 0.1, 0.55), (0.95, 0.2, 0.9), (0.1, 0.2, 0.05)],
+)
+def test_the_band_follows_the_configured_transition(loc, wid, phi):
+    """Both paths weight the laws at the configured transition, also where the band
+    ``loc -+ wid`` leaves [0, 1], which the viscosity takes too."""
     from aragog.jax.solver import _dSdt_core_module_parts
 
-    solver = _phase_solver()
-    n = solver._n_stag
+    solver = _config_solver()
+    n, t = solver._n_stag, _threshold(solver)
     y = _bottom_state(solver, phi)
-    args = _set_band(solver, _phase_args(solver), 0.5, 0.1)
+    s_default = _expected_weight(phi, solver.parameters.phase_mixed, t)
+    args = _set_band(solver, _phase_args(solver), loc, wid)
+    solver._cache_bc_constants()
+    assert solver._core_module_ra_crit_cmb == 'phase'
     f = {}
     for law in (RA_CRIT_UPPER_LAYER, None, 'phase'):
         solver._core_module_ra_crit_cmb = law
         f[law] = solver._core_module_cmb_flux(y[n + 1], y[0], y[n - 1])
-    s = float(_weight(phi, 0.5, 0.1))
-    assert s != pytest.approx(float(_weight(phi, 0.4, 0.15)), rel=1e-2)
+    s = _expected_weight(phi, solver.parameters.phase_mixed, t)
+    assert s != pytest.approx(s_default, rel=1e-2)
     assert f['phase'] == pytest.approx(
         f[RA_CRIT_UPPER_LAYER] ** s * f[None] ** (1.0 - s), rel=1e-12
     )
@@ -476,61 +422,33 @@ def test_the_band_follows_the_configured_transition(phi):
 
 @pytest.mark.smoke
 @needs_eos
-def test_the_solver_refuses_the_law_by_phase_with_a_band_outside_zero_to_one():
-    from tests.test_entropy_solver_core_module_smoke import CORE_MODULE_PARAMS, _build
-
-    solver = _build(
-        'core_module',
-        entropy_eos_copy(),
-        {**CORE_MODULE_PARAMS, 'ra_crit_cmb': 'phase'},
-        s_init='driven',
-    )
-    assert solver._core_module_ra_crit_cmb == 'phase'
-    pm = solver.parameters.phase_mixed
-    object.__setattr__(pm, 'rheological_transition_melt_fraction', 0.95)
-    object.__setattr__(pm, 'rheological_transition_width', 0.2)
-    with pytest.raises(ValueError, match='band'):
+@pytest.mark.parametrize(
+    ('loc', 'wid'),
+    [(0.4, 0.0), (0.4, -0.2), (0.4, float('nan')), (0.4, float('inf')), (float('nan'), 0.2)],
+)
+def test_the_law_by_phase_refuses_a_transition_without_a_finite_positive_width(loc, wid):
+    """With the solid rheology off, setup under the law by phase refuses a transition centre
+    that is not finite and a width that is not finite or not above 0."""
+    solver = _config_solver()
+    assert not solver._rheology_enabled
+    _set_band(solver, _phase_args(solver), loc, wid)
+    with pytest.raises(ValueError, match="ra_crit_cmb = 'phase' needs"):
         solver._cache_bc_constants()
 
 
-@pytest.mark.unit
-@pytest.mark.reference_pinned
-@pytest.mark.physics_invariant
-def test_the_flux_by_phase_is_the_weighted_mean_of_the_two_laws(validation_plot):
-    """Across the melt fraction of the bottom cell the flux under 'phase' equals
-    F_450^s F_16^(1 - s), with s the tanh weight that is 0.05 and 0.95 at the band edges, to rel
-    1e-12, and lies between the two laws."""
-    grid = np.linspace(0.0, 1.0, 41)
-    f450, f16 = _flux(RA_CRIT_UPPER_LAYER), _flux(None)
-    q = np.array([float(_phase_flux(p)) for p in grid])
-    s = _weight(grid, LOC, WID)
-    ref = f450**s * f16 ** (1.0 - s)
-    rel = np.abs(q / ref - 1.0)
-    assert rel.max() < 1e-12
-    assert np.all((q > f16) & (q < f450))
-
-    def figure():
-        import matplotlib.pyplot as plt
-
-        fig, ax = plt.subplots(figsize=(6.4, 4.2))
-        ax.axhline(f450 / f16, ls='--', color='C1', label='450')
-        ax.axhline(1.0, ls=':', color='C2', label='eq. 16')
-        ax.plot(grid, ref / f16, color='C0', lw=3, alpha=0.4, label='expected')
-        ax.plot(grid, q / f16, '.', ms=3, color='C0', label="'phase'")
-        ax.set(xlabel='Melt fraction of the bottom cell', ylabel='Flux / eq. 16 flux')
-        ax.legend(fontsize=8, loc='center right')
-        # the round-off difference is text: its value depends on the platform
-        ax.text(
-            0.03,
-            0.55,
-            f'max |code / expected - 1|\n= {rel.max():.1e} (tolerance 1e-12)',
-            transform=ax.transAxes,
-            fontsize=8,
-        )
-        fig.tight_layout()
-        return fig
-
-    validation_plot(figure, 'core_cmb_law_by_phase')
+@pytest.mark.smoke
+@needs_eos
+@pytest.mark.parametrize('law', [RA_CRIT_UPPER_LAYER, None])
+@pytest.mark.parametrize(('loc', 'wid'), [(0.4, 0.0), (float('nan'), 0.2)])
+def test_the_other_laws_take_a_transition_that_the_law_by_phase_refuses(law, loc, wid):
+    """Setup refuses a transition without a finite centre and width only under the law by phase."""
+    solver = _config_solver(law)
+    _set_band(solver, _phase_args(solver), loc, wid)
+    try:
+        solver._cache_bc_constants()
+    except ValueError as exc:
+        pytest.fail(f'refused: {exc!r}')
+    assert solver._core_module_ra_crit_cmb == law
 
 
 @pytest.mark.smoke
@@ -566,13 +484,14 @@ def test_a_restore_inside_the_transition_continues_the_solve(law):
 
     first = solver()
     pm = first.parameters.phase_mixed
-    loc, wid = pm.rheological_transition_melt_fraction, pm.rheological_transition_width
+    loc = pm.rheological_transition_melt_fraction
     y = _bottom_state(first, loc)
     start_state = (float(y[first._n_stag + 1]), y[: first._n_stag])
     mid = call(first, 0.0, 1.0, start_state)
     P = float(first._P_basic_flat[0])
     phi_mid = float(np.asarray(first.entropy_eos.melt_fraction(P, mid[1][0])).flat[0])
-    assert 0.2 < float(liquid_weight(phi_mid, loc, wid)) < 0.8  # stopped inside the transition
+    s_mid = _expected_weight(phi_mid, pm, _threshold(first))
+    assert 0.2 < s_mid < 0.8  # stopped inside the transition
     continued = call(first, 1.0, 2.0, mid)
     restored = call(solver(), 1.0, 2.0, mid)
     again = call(solver(), 1.0, 2.0, mid)
@@ -581,3 +500,25 @@ def test_a_restore_inside_the_transition_continues_the_solve(law):
     assert restored[0] == pytest.approx(continued[0], abs=1e-11)
     np.testing.assert_allclose(restored[1], continued[1], rtol=0.0, atol=1e-11)
     assert continued[0] != mid[0]  # the second call moves the core
+
+
+@pytest.mark.unit
+def test_the_quoted_weights_of_the_defaults():
+    """The weights the docs quote for the defaults (transition 0.4 and 0.2, smoothing width
+    0.01, threshold 0.5), at the width 0.15 of the plotted test configuration, and the step
+    1 - m(phi_v) of the weight at the threshold phi_v."""
+    from aragog.utilities import blend_weight, tanh_weight
+
+    def s(g, t=0.5, wid=0.2):
+        m, phi = float(blend_weight(np.array([g]), 0.01)[0]), min(max(g, 0.0), 1.0)
+        return m * float(tanh_weight(np.array([phi]), 0.4, wid)[0]) + (1 - m) * (phi > t)
+
+    assert [round(s(g), 4) for g in (0.0, 0.2, 0.6, 1.0)] == [0.009, 0.1192, 0.8808, 0.9988]
+    assert [round(s(g, wid=0.15), 4) for g in (0.0, 1.0)] == [0.0024, 0.9998]
+    assert s(-0.05) < 1e-6 and 1.0 - s(1.05) < 1e-6
+    step = {d: 1.0 - float(blend_weight(np.array([d]), 0.01)[0]) for d in (0.02, 0.1, 0.5)}
+    assert round(step[0.02], 3) == 0.018 and 1e-9 < step[0.1] < 3e-9 and step[0.5] == 0.0
+    near = [round(s(g, t=0.01), 3) for g in (0.0099, 0.0101, 0.02)]
+    assert near == [0.017, 0.135, 0.039]  # with phi_v = 0.01 the weight is not monotonic
+    assert [round(s(g, t=0.99), 3) for g in (0.9899, 0.9901)] == [0.88, 0.998]
+    assert blend_weight(np.array([0.0, 1.0]), 0.01).tolist() == [0.5, 0.5]

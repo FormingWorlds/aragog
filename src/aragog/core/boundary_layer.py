@@ -12,11 +12,11 @@ number is their eq. 16 (from Deschamps and Sotin 2000[^cite-deschamps2000]),
 ``Ra_i = alpha rho g dT_shell D^3 / (kappa eta_i)`` with the viscosity ``eta_i`` of the
 interior at ``T_m``, unless a fixed value is given
 (450 is the value Thiriet et al. take for the upper layer). The selector ``'phase'``
-takes 450 while the bottom cell is liquid and eq. 16 while it is solid, the switch of
-Miyazaki & Korenaga (2019b)[^cite-miyazaki2019b] at their critical melt fraction, blended
-in the logarithm of ``Ra_crit`` with a tanh weight (``liquid_weight``) that is 0.05 and 0.95
-at the edges of the rheological transition band, so the flux is continuous in the melt
-fraction. The flux does not depend
+takes 450 while the bottom cell is liquid and eq. 16 while it is solid (Miyazaki &
+Korenaga (2019b)[^cite-miyazaki2019b] switch at their critical melt fraction 0.4), blended
+in the logarithm of ``Ra_crit`` with the melt weight of the two-stage viscosity blend of the
+bottom cell (``1 - visc_solid_weight``), so the law and the viscosity share one rheological
+transition. The flux does not depend
 on the mesh. Two choices are this module's own, not the papers': a core colder than
 the mantle above it (a stably stratified layer) receives heat by conduction across
 the half cell between the CMB and the bottom staggered node, and so does a layer
@@ -38,7 +38,6 @@ import numpy as np
 RA_CRIT_CMB_DEFAULT = None
 RA_CRIT_UPPER_LAYER = 450.0  # Thiriet et al. (2019), Table 2, the upper boundary layer
 RA_CRIT_PHASE = 'phase'
-_ATANH_09 = math.atanh(0.9)  # the band edges loc -+ width/2 take weights 0.05 and 0.95
 
 
 def check_ra_crit(ra_crit) -> float | str | None:
@@ -68,38 +67,6 @@ def _concrete_scalar(x) -> float | None:
         return float(x) if np.ndim(x) == 0 else None
     except (TypeError, ValueError):
         return None
-
-
-def liquid_weight(melt_fraction, loc, width):
-    """Weight of the liquid law (``Ra_crit = 450``) in the CMB law by phase.
-
-    ``(1 + tanh((phi - loc) / w)) / 2`` with ``w = (width / 2) / atanh(0.9)``: 1/2 at the
-    rheological transition ``loc``, 0.05 and 0.95 at the band edges ``loc -+ width / 2``,
-    towards 0 on the solid side and 1 on the liquid side. It is narrower than the weight of
-    the viscosity blend, ``(1 + tanh((phi - loc) / width)) / 2``.
-    """
-    return 0.5 * (1.0 + jnp.tanh((melt_fraction - loc) / (0.5 * width / _ATANH_09)))
-
-
-def check_liquid_band(loc, width) -> None:
-    """Refuse a transition band of the phase law that leaves [0, 1] or has no width.
-
-    Raises
-    ------
-    ValueError
-        When ``loc`` or ``width`` is not finite, ``width <= 0``, or the band
-        ``[loc - width/2, loc + width/2]`` leaves [0, 1].
-    """
-    lo, hi = float(loc) - 0.5 * float(width), float(loc) + 0.5 * float(width)
-    if not (math.isfinite(lo) and math.isfinite(hi) and float(width) > 0.0):
-        raise ValueError(
-            f'phase law band needs a finite centre and width > 0, got {loc}, {width}'
-        )
-    if lo < 0.0 or hi > 1.0:
-        raise ValueError(
-            f"ra_crit_cmb = 'phase' needs the rheological transition band [{lo:g}, {hi:g}] "
-            '(centre -+ width/2) inside [0, 1]'
-        )
 
 
 def critical_rayleigh_eq16(
@@ -148,8 +115,7 @@ def cmb_boundary_layer_flux(
     shell_thickness=None,
     shell_contrast=None,
     interior_viscosity=None,
-    melt_fraction=None,
-    liquid_band=None,
+    liquid_weight=None,
 ):
     """Heat flux out of the core across the CMB [W/m^2].
 
@@ -183,15 +149,12 @@ def cmb_boundary_layer_flux(
         Viscosity of the interior at ``t_mantle`` [Pa s], the viscosity of the internal
         Rayleigh number of eq. 16; required when ``ra_crit`` is None. The layer law
         (eq. 14) keeps ``viscosity``.
-    melt_fraction : float, optional
-        Melt fraction of the bottom cell's own state at the CMB pressure; required with
-        ``liquid_band``.
-    liquid_band : tuple of float, optional
-        ``(loc, width)`` of the rheological transition for the law by phase:
-        ``ln Ra_crit = s ln 450 + (1 - s) ln Ra_crit,16`` with
-        ``s = liquid_weight(melt_fraction, loc, width)``; 450 where ``s`` rounds to 1 and
-        eq. 16 where it rounds to 0. It needs the eq. 16 inputs and ``ra_crit=None``; a NaN ``loc``
-        (the 'off' value inside a JAX trace) keeps ``ra_crit``.
+    liquid_weight : float, optional
+        Weight ``s`` in [0, 1] of the liquid law for the law by phase,
+        ``ln Ra_crit = s ln 450 + (1 - s) ln Ra_crit,16``: the solver passes the melt weight
+        of the two-stage viscosity blend of the bottom cell's own state at the CMB pressure.
+        450 where ``s`` is 1 and eq. 16 where it is 0. It needs the eq. 16 inputs and
+        ``ra_crit=None``; NaN (the 'off' value inside a JAX trace) keeps ``ra_crit``.
 
     Returns
     -------
@@ -203,26 +166,26 @@ def cmb_boundary_layer_flux(
     ------
     ValueError
         When ``ra_crit`` is None and the shell thickness or contrast or the interior
-        viscosity is missing, or when ``liquid_band`` is given without ``melt_fraction``
-        or without those inputs, or with a fixed ``ra_crit`` and a band centre that is not
-        a concrete NaN (a traced centre is refused when the call is traced).
+        viscosity is missing, when ``liquid_weight`` is given without those inputs, or
+        with a fixed ``ra_crit`` and a weight that is not a concrete NaN (a traced weight
+        is refused when the call is traced), or when a concrete weight lies outside [0, 1].
     """
     eq16_inputs = (shell_thickness, shell_contrast, interior_viscosity)
-    # a NaN ra_crit is the eq. 16 sentinel; only a concrete NaN band centre is known to be off
+    # a NaN ra_crit is the eq. 16 sentinel; only a concrete NaN weight is known to be off
     fixed = _concrete_scalar(ra_crit)
-    loc = None if liquid_band is None else _concrete_scalar(liquid_band[0])
-    band_can_be_on = liquid_band is not None and (loc is None or not math.isnan(loc))
-    if fixed is not None and not math.isnan(fixed) and band_can_be_on:
+    s_val = None if liquid_weight is None else _concrete_scalar(liquid_weight)
+    law_can_be_on = liquid_weight is not None and (s_val is None or not math.isnan(s_val))
+    if fixed is not None and not math.isnan(fixed) and law_can_be_on:
         raise ValueError(
-            f'ra_crit = {ra_crit!r} and liquid_band (the CMB law by phase) exclude each other: '
-            'the law by phase blends 450 and eq. 16; give ra_crit=None'
+            f'ra_crit = {ra_crit!r} and liquid_weight (the CMB law by phase) exclude each '
+            'other: the law by phase blends 450 and eq. 16; give ra_crit=None'
         )
-    if liquid_band is not None and (
-        melt_fraction is None or any(x is None for x in eq16_inputs)
-    ):
+    if s_val is not None and not (math.isnan(s_val) or 0.0 <= s_val <= 1.0):
+        raise ValueError(f'liquid_weight must lie in [0, 1], got {s_val!r}')
+    if liquid_weight is not None and any(x is None for x in eq16_inputs):
         raise ValueError(
-            'liquid_band (the CMB law by phase) needs melt_fraction, shell_thickness, '
-            'shell_contrast and interior_viscosity'
+            'liquid_weight (the CMB law by phase) needs shell_thickness, shell_contrast and '
+            'interior_viscosity'
         )
     if ra_crit is None:
         if any(x is None for x in eq16_inputs):
@@ -252,13 +215,10 @@ def cmb_boundary_layer_flux(
             shell_contrast=jnp.maximum(shell_contrast, dT_pos),
         )
         ra_crit = jnp.where(jnp.isnan(ra_crit), eq16, ra_crit)
-        if liquid_band is not None:
-            loc, width = liquid_band
-            off = jnp.isnan(loc)
-            # Safe band where it is off, so the unused blend keeps finite derivatives.
-            w = liquid_weight(
-                melt_fraction, jnp.where(off, 0.5, loc), jnp.where(off, 1.0, width)
-            )
+        if liquid_weight is not None:
+            off = jnp.isnan(liquid_weight)
+            # Safe weight where it is off, so the unused blend keeps finite derivatives.
+            w = jnp.where(off, 0.5, liquid_weight)
             blend = jnp.exp(w * math.log(RA_CRIT_UPPER_LAYER) + (1.0 - w) * jnp.log(eq16))
             blend = jnp.where(w >= 1.0, RA_CRIT_UPPER_LAYER, jnp.where(w <= 0.0, eq16, blend))
             ra_crit = jnp.where(off, ra_crit, blend)

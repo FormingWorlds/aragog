@@ -64,15 +64,11 @@ jobs:
 
       - name: Install solver stack and package
         run: |
-          # scikits-odes-sundials builds against the conda SUNDIALS above.
-          # Install it directly rather than through the scikits-odes
-          # metapackage, which drags in the Fortran DAE solvers aragog does
-          # not use. pytest-timeout registers the timeout marker the suite
-          # applies at module scope, so collection stays clean under
-          # --strict-markers. Then install aragog editably and its runtime
-          # deps; jax/scikits are already satisfied, so no extra source build.
+          # scikits-odes-sundials builds against the conda SUNDIALS above, without the
+          # scikits-odes metapackage; pytest-timeout registers the module-level timeout
+          # marker for --strict-markers. pip install -e . brings JAX and equinox.
           pip install pytest pytest-xdist pytest-dependency pytest-timeout hypothesis
-          pip install scikits-odes-sundials jax equinox
+          pip install scikits-odes-sundials
           pip install -e .
 
       - name: Regenerate badge JSON files

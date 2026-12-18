@@ -468,6 +468,7 @@ class TestJgravSmoothing:
         grav_sep: bool,
         bottom_up_grav_sep: bool = True,
         grain_size: float = 0.1,
+        phase_smoothing: str = 'tanh',
     ):
         """Build EntropyState with the requested Jgrav configuration.
 
@@ -520,11 +521,14 @@ class TestJgravSmoothing:
             tidal=False,
             kappah_floor=10.0,
             bottom_up_grav_sep=bottom_up_grav_sep,
+            phase_smoothing=phase_smoothing,
         )
 
     @pytest.mark.slow
-    def test_near_liquidus_single_step_bounded(self, entropy_eos):
-        """First crystallization step with Jgrav must keep S and T bounded.
+    @pytest.mark.parametrize('phase_smoothing', ['tanh', 'cubic_hermite'])
+    def test_near_liquidus_single_step_bounded(self, entropy_eos, phase_smoothing):
+        """First crystallization step with Jgrav must keep S and T bounded, with the tanh and
+        with the cubic Hermite weight on Jgrav (the mixing flux has no smoothing in either).
 
         Picks an initial entropy `S_init = S_liq(P_CMB) - 10` so the
         CMB cell sits just below its liquidus. Pre-fix this IC drove
@@ -561,7 +565,10 @@ class TestJgravSmoothing:
             f'S_init={S_init:.1f}, S_liq_surf={S_liq_surf:.1f}'
         )
 
-        state = self._build_state(entropy_eos, mesh, P_stag, P_basic, grav_sep=True)
+        state = self._build_state(
+            entropy_eos, mesh, P_stag, P_basic, grav_sep=True, phase_smoothing=phase_smoothing
+        )
+        assert state._phase_smoothing == phase_smoothing
 
         N = len(r_stag)
         S0 = np.full(N, S_init)

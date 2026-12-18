@@ -8,10 +8,10 @@ This page summarises the points of agreement and divergence and gives guidance o
 
 | Feature | SPIDER | Aragog |
 |---------|--------|--------|
-| Implementation language | C with PETSc (serial) | Python with optional JAX |
+| Implementation language | C with PETSc (serial) | Python with JAX |
 | Primary state variable | Specific entropy $S$ at staggered nodes | Specific entropy $S$ at staggered nodes |
 | Extra ODE state at CMB | $dS/dr\vert_\mathrm{cmb}$ via the `bc.c:76-131` formula | $dS/dr\vert_\mathrm{cmb}$ via the same formula in `core_bc = energy_balance`, with $1/(\partial T/\partial S)_P$ of the node in place of $c_p/T$ ([explanation](core_bc.md#the-entropy-slope-at-the-cmb-node)) |
-| Time integrator | SUNDIALS CVODE/BDF via PETSc `TSSUNDIALS` (`main.c:86-95`) | SUNDIALS CVODE/BDF via `scikits.odes`; scipy `Radau`/`BDF` fallbacks |
+| Time integrator | SUNDIALS CVODE/BDF via PETSc `TSSUNDIALS` (`main.c:86-95`) | SUNDIALS CVODE/BDF via `scikits-odes-sundials`; scipy `Radau`/`BDF` fallbacks |
 | Linear solver inside Newton | Dense (`TSSundialsSetUseDense`) | CVODE dense (default) |
 | Jacobian source | Finite difference (CVODE-internal) | JAX analytic (default), CVODE finite difference (fallback) |
 | Phase-boundary smoothing | `get_smoothing` two-branch tanh, `matprop_smooth_width` (`util.c:245-265`) | Identical two-branch tanh, `matprop_smooth_width = 0.01` (default) |
@@ -78,6 +78,10 @@ Apart from the floor, the 2 codes therefore differ at nodes with $-D < \partial 
 They also differ at the CMB node when node 1 is in that band, because the CMB node takes the mixing-length eddy diffusivity of node 1.
 With `kappah_floor > 0` the CMB node also takes its own floor where that is larger ([Heat transport](heat_transport.md#eddy-diffusivity-at-the-cmb-node)).
 The default `convective_threshold = 0` gives the SPIDER switch; see [Heat transport](heat_transport.md#convection-mixing-length-theory).
+
+### Mixing flux
+
+Both codes use Eq. 9 of Bower et al. (2018)[^cite-bower2018] with the temperature of the fusion curve, the mean of the solidus and liquidus temperatures. SPIDER (`GetMixingHeatFlux`, `energy.c:267-328`) writes $\Delta S_\mathrm{fus}\,\partial\phi/\partial r$ as the bracket $\partial S/\partial r - (\phi\,\partial S_\mathrm{liq}/\partial P + (1-\phi)\,\partial S_\mathrm{sol}/\partial P)\,\partial P/\partial r$, with $\phi$ at the face, and multiplies the flux by the phase-boundary weight $\mathrm{smth}$ of the face. Aragog takes $\partial\phi/\partial r$ from the melt fractions of the 2 cells next to the face and applies no weight. The 2 forms are equal in the continuum; on a mesh they differ next to a phase boundary, where the tanh weight of the bracket form turns the flux on at a face while the cell above is still melt, and it carries a flux between 2 cells of pure melt ($g \ge 1.02$) ([Why the flux uses the cell melt fractions](two_phase_flow.md#why-the-flux-uses-the-cell-melt-fractions)).
 
 ### CMB closure in the melt band
 

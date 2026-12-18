@@ -1065,24 +1065,22 @@ def test_each_eutectic_joins_its_330_gpa_end_value_without_a_slope_step(
         tab = alloy._table(table)
         _, x, ya, yb = _read(f'{read}.csv')
         keep = x >= 150.0
-        fig, (ax, bx) = plt.subplots(1, 2, figsize=(9.0, 3.2))
+        fig, (ax, bx) = plt.subplots(1, 2, figsize=(9.0, 3.2), layout='constrained')
         ax.plot(x[keep], ya[keep], lw=5, alpha=0.3, label='read A')
         ax.plot(x[keep], yb[keep], 'x', ms=4, label='read B')
         node = tab[:, 0] >= 150.0
-        ax.plot(
-            tab[node, 0], 100.0 * tab[node, 1], 'o', ms=3, color=ink, alpha=0.6, label='table'
-        )
+        ax.plot(tab[node, 0], 100.0 * tab[node, 1], 'o', ms=3, color=ink, label='table')
         ax.plot(p, 100.0 * np.asarray(eutectic(el, p * 1e9)[1]), label='Aragog')
         ax.plot(tab[-2:, 0], 100.0 * tab[-2:, 1], '--', lw=1.0, label='straight line')
-        ax.set(xlabel='Pressure [GPa]', ylabel=f'Eutectic {el} [wt%]')
+        ax.set(ylabel=f'Eutectic {el} [wt%]', yticks={'S': (6, 8), 'C': (3.4, 3.6)}[el])
         for comp in JOIN_ALLOYS[el][::2]:
             g = np.asarray(AlloyLiquidus(comp).gradient(p * 1e9)) * 1e9
             bx.plot(p, g, label=f'{100.0 * comp[el]:g} wt% {el}')
-        bx.set(xlabel='Pressure [GPa]', ylabel='dT/dP [K/GPa]')
+        bx.set(ylabel='dT/dP [K/GPa]', yticks=(0, 5, 10))
         for a in (ax, bx):
             a.axvline(tab[-2, 0], color=ink, lw=0.6, alpha=0.4)
             opaque_legend(a, loc='upper left', bbox_to_anchor=(1.02, 1.0))
-        fig.tight_layout()
+        fig.supxlabel('Pressure [GPa]')
         assert_legend_clear(fig)
         return fig
 

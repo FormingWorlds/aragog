@@ -110,23 +110,36 @@ The interior viscosity in $\mathrm{Ra}_i$ gives 1.8 to 2.4 times the flux of the
 
 ### Critical Rayleigh number by phase
 
-Which critical Rayleigh number holds while the mantle above the core is still liquid? Eq. 16 is a fit to the convection of a solid. With `ra_crit_cmb = "phase"` Aragog takes it only where the bottom cell is solid, and takes 450 while that cell is liquid. Miyazaki & Korenaga (2019b)[^cite-miyazaki2019b] also switch the core flux at the critical melt fraction 0.4 of the lowest mantle layer (p. 3400; eq. 4, p. 3401): a boundary-layer flux above it, zero below it.
+Which critical Rayleigh number holds while the mantle above the core is still liquid? Eq. 16 is a fit to the convection of a solid. With `ra_crit_cmb = "phase"` Aragog takes it only where the bottom cell is solid, and takes 450 while that cell is liquid. In between, it blends the 2 numbers with the weight that blends the viscosity of that cell, so the CMB law and the viscosity change over one rheological transition.
 
-A hard switch makes the flux jump. In a 1 Earth-mass run the bottom cell reaches melt fraction 0.4 at about 300 kyr, where eq. 16 gives $\mathrm{Ra}_\text{crit} \approx 1800$; the flux would fall to 0.63 of its value. Aragog therefore blends the two numbers in the logarithm:
+A hard switch would make the flux jump. Miyazaki & Korenaga (2019b)[^cite-miyazaki2019b] switch the core flux at the critical melt fraction 0.4 of the lowest mantle layer (p. 3400; eq. 4, p. 3401): a boundary-layer flux above it, zero below it. In the 1 Earth-mass run of the [validation on stored states](../Validation/core.md#the-law-on-the-states-of-a-coupled-run), the melt fraction of the bottom cell falls from 0.41 at 19.1 kyr to 0.39 at 20.3 kyr, where eq. 16 gives $\mathrm{Ra}_\text{crit} \approx 1830$ and 1130; a switch from 450 to eq. 16 there would make the flux fall to 0.63 to 0.74 of its value.
+
+Aragog therefore blends the 2 numbers in the logarithm, with the melt weight $s$ (0 for a solid cell, 1 for a liquid cell). As the flux goes as $\mathrm{Ra}_\text{crit}^{-1/3}$, the blend is a geometric mean of the fluxes:
 
 $$
-\ln \mathrm{Ra}_\text{crit} = s \ln 450 + (1 - s) \ln \mathrm{Ra}_{\text{crit},16}, \qquad s = \tfrac{1}{2}\left[1 + \tanh\!\left(\frac{\phi_0 - \phi_\text{rheo}}{w_s}\right)\right], \qquad w_s = \frac{w/2}{\operatorname{artanh} 0.9}.
+\ln \mathrm{Ra}_\text{crit} = s \ln 450 + (1 - s) \ln \mathrm{Ra}_{\text{crit},16}, \qquad q = q_{450}^{\,s}\, q_{16}^{\,1-s}.
 $$
 
-Here $\phi_0$ is the melt fraction of the bottom cell at the CMB pressure, the state that also gives $\eta_i$. $\phi_\text{rheo}$ and $w$ are the centre and the width of the rheological transition (`rheological_transition_melt_fraction`, `rheological_transition_width`; in PROTEUS `rfront_loc` and `rfront_wid`, 0.4 and 0.2 by default). The weight $s$ is 1/2 at $\phi_\text{rheo}$ and 0.05 and 0.95 at the band edges $\phi_\text{rheo} \mp w/2$, so the law changes inside the band of the rheological transition. The weight of the viscosity blend is wider: 0.27 and 0.73 at the same edges. Since the flux goes as $\mathrm{Ra}_\text{crit}^{-1/3}$, it is the weighted geometric mean $q = q_{450}^{\,s}\, q_{16}^{\,1-s}$, a continuous function of the mantle state.
+The melt weight $s$ is the weight of the liquid viscosity in the viscosity blend of the bottom cell, `1 - visc_solid_weight` in the code. With $g$ the melt coordinate of that cell at the CMB pressure (0 at the solidus, 1 at the liquidus; the state that also gives $\eta_i$) and $\phi_0$ the value of $g$ clipped to \[0, 1\],
+
+$$
+s = m(g)\, \tfrac{1}{2}\left[1 + \tanh\!\left(\frac{\phi_0 - \phi_\text{rheo}}{w}\right)\right] + \left[1 - m(g)\right] H(\phi_0 - \phi_v).
+$$
+
+- $\phi_\text{rheo}$ and $w$ are the centre and the width of the rheological transition (in PROTEUS `rfront_loc` and `rfront_wid`, 0.4 and 0.2 by default). Inside the mush (the partly molten zone between the solidus and the liquidus) the tanh term is 0.12 at $\phi_\text{rheo} - w$ and 0.88 at $\phi_\text{rheo} + w$.
+- $m(g)$ is the weight of the two-phase value in the [two-stage blend](phase_transitions.md#two-stage-spider-parity-blend). It is 0.5 at the solidus and the liquidus, 0.982 at 2 `matprop_smooth_width` inside the mush ($g = 0.02$ with the default 0.01) and closer to 1 further in, and goes to 0 outside the mush over a few `matprop_smooth_width`.
+- $H$ is the Heaviside step where the single-phase viscosity switches to the melt, at the melt fraction $\phi_v$ (0.5, or `phi_visc_single` with the solid rheology on).
+
+So $s$ goes to 0 below the solidus and to 1 above the liquidus.
 
 Limits:
 
-- The band $[\phi_\text{rheo} - w/2,\ \phi_\text{rheo} + w/2]$ must lie inside \[0, 1\]; the solver raises a `ValueError` at setup otherwise.
-- The weight never reaches 0 or 1, so each law keeps a small share far from the band; [its validation](../Validation/core.md#15-critical-rayleigh-number-by-phase) gives that share at the ends of the range.
+- Under this law, setup refuses a transition centre (`rheological_transition_melt_fraction`, `rfront_loc` in PROTEUS) that is not finite, and a width (`rheological_transition_width`, `rfront_wid`) that is not finite or not above 0. With the solid rheology on, setup refuses a centre outside [0, 1] under every law. The band $\phi_\text{rheo} \pm w$ itself can leave [0, 1].
+- At the solidus ($g = 0$) the liquid law keeps the weight 0.009 with the defaults, and at the liquidus ($g = 1$) the solid law keeps 0.001. At 0.05 beyond them the other law has a weight below $10^{-6}$.
+- $s$ has the step $1 - m(\phi_v)$ of the viscosity blend at $\phi_v$, as the viscosity has: 0 in double precision at the default 0.5, larger and with an $s$ that is not monotonic for $\phi_v$ close to the solidus or the liquidus ([values](../Validation/core.md#15-critical-rayleigh-number-by-phase)).
 - Conduction (a core colder than the mantle, or no buoyancy) does not depend on $\mathrm{Ra}_\text{crit}$.
 
-**Where this is checked.** [Critical Rayleigh number by phase](../Validation/core.md#15-critical-rayleigh-number-by-phase) on the core Validation page.
+**Where this is checked.** [Critical Rayleigh number by phase](../Validation/core.md#15-critical-rayleigh-number-by-phase) on the core Validation page. A worked run of the law is in the [tutorial](../Tutorials/cmb_law_by_phase.md).
 
 ### Properties of the boundary layer
 
@@ -413,8 +426,6 @@ The state-vector layout for each mode is documented in [`solver/entropy_solver.p
 
 ### Parameters
 
-The mode needs JAX (`pip install 'fwl-aragog[jax]'`); without it the solver refuses the mode when it is built.
-
 The mode does not use `boundary_conditions.core_heat_capacity` or `mesh.core_density`. With the Gaussian profile, the core takes its heat capacity from `c_p` and its density from the profile keys below, or from `legacy_rho_core` with `capacity_mode = "legacy"`. With `profile_source = "paleos"`, it takes its heat capacity from `core_cp_override` and its density from the core arrays of `core_profile_file`. On both paths each solver logs one INFO message that names the 2 unused values, `core_heat_capacity` and `core_density`.
 
 When `core_bc = "core_module"`, which needs `inner_boundary_condition = 1`, the module options are specified under `[boundary_conditions.core_module_params]`; any other key is refused when the configuration is read, so `aragog validate` reports it:
@@ -450,7 +461,7 @@ When `core_bc = "core_module"`, which needs `inner_boundary_condition = 1`, the 
 - `core_cp_override`: Heat capacity of the secular term on the PALEOS path (J kg$^{-1}$ K$^{-1}$), or `"table"` for the value of the table at the CMB. Default $840.0$, because the PALEOS liquid sets $C_V = 3nR$ with no electronic heat capacity.
 - `core_t_cmb_step`: Spacing of the CMB temperatures at which the PALEOS isentropes are tabulated (K). Default $10.0$.
 - `q_radio`: Core radiogenic power (W). Default $0.0$.
-- `ra_crit_cmb`: Critical Rayleigh number of the mantle-side CMB boundary layer (dimensionless). Not set by default, which selects Thiriet et al. (2019) eq. 16 ([Critical Rayleigh number of the layer](#critical-rayleigh-number-of-the-layer)); `"phase"` blends 450 and eq. 16 by the melt fraction of the bottom cell ([Critical Rayleigh number by phase](#critical-rayleigh-number-by-phase)); a number must be positive and finite.
+- `ra_crit_cmb`: Critical Rayleigh number of the mantle-side CMB boundary layer (dimensionless). Not set by default, which selects Thiriet et al. (2019) eq. 16 ([Critical Rayleigh number of the layer](#critical-rayleigh-number-of-the-layer)); PROTEUS sets `"phase"` by default. `"phase"` blends 450 and eq. 16 by the melt weight $s$ of the viscosity blend of the bottom cell ([Critical Rayleigh number by phase](#critical-rayleigh-number-by-phase)) and needs a finite transition centre and a finite width above 0; a number must be positive and finite.
 
 The dynamo field-strength options `f_ohm` and `flux_geometry` belong to PROTEUS, which builds the entropy budget itself; they are not accepted here.
 
@@ -517,13 +528,13 @@ The mantle heat change (`step_dE_state_heat_J`) integrates $\rho T\, dS$ along t
 
 **Where this is checked.** [Core ledger closure](../Validation/core.md#core-ledger-closure) and [a CVODE solve across the inner-core onset](../Validation/core.md#9-a-cvode-solve-across-the-inner-core-onset).
 
-[^cite-anzellini2013]: S. Anzellini, A. Dewaele, M. Mezouar, P. Loubeyre, G. Morard, *[Melting of Iron at Earth's Inner Core Boundary Based on Fast X-ray Diffraction](https://doi.org/10.1126/science.1233514)*, Science, 340, 464-466, 2013. [SciX](https://scixplorer.org/abs/2013Sci...340..464A/abstract).
+[^cite-anzellini2013]: Anzellini, S., Dewaele, A., Mezouar, M. et al., *[Melting of Iron at Earth's Inner Core Boundary Based on Fast X-ray Diffraction](https://doi.org/10.1126/science.1233514)*, Science, 340, 464-466, 2013. [SciX](https://scixplorer.org/abs/2013Sci...340..464A/abstract).
 [^cite-bower2018]: D. J. Bower, P. Sanan, A. S. Wolf, *[Numerical solution of a non-linear conservation law applicable to the interior dynamics of partially molten planets](https://doi.org/10.1016/j.pepi.2017.11.004)*, Physics of the Earth and Planetary Interiors, 274, 49-62, 2018. [SciX](https://scixplorer.org/abs/2018PEPI..274...49B/abstract).
-[^cite-deschamps2000]: F. Deschamps, C. Sotin, *[Inversion of two-dimensional numerical convection experiments for a fluid with a strongly temperature-dependent viscosity](https://doi.org/10.1046/j.1365-246x.2000.00228.x)*, Geophysical Journal International, 143, 204-218, 2000. [SciX](https://scixplorer.org/abs/2000GeoJI.143..204D/abstract).
-[^cite-foley2016]: B. J. Foley, P. E. Driscoll, *[Whole planet coupling between climate, mantle, and core: Implications for rocky planet evolution](https://doi.org/10.1002/2015gc006210)*, Geochemistry, Geophysics, Geosystems, 17, 1885-1914, 2016. [SciX](https://scixplorer.org/abs/2016GGG....17.1885F/abstract).
-[^cite-greenwood2021]: S. Greenwood, C. J. Davies, J. E. Mound, *[On the evolution of thermally stratified layers at the top of Earth's core](https://doi.org/10.1016/j.pepi.2021.106763)*, Physics of the Earth and Planetary Interiors, 318, 106763, 2021. [SciX](https://scixplorer.org/abs/2021PEPI..31806763G/abstract).
-[^cite-labrosse2001]: S. Labrosse, J.-P. Poirier, J.-L. Le Mouël, *[The age of the inner core](https://doi.org/10.1016/s0012-821x(01)00387-9)*, Earth and Planetary Science Letters, 190, 111-123, 2001. [SciX](https://scixplorer.org/abs/2001E%26PSL.190..111L/abstract).
+[^cite-deschamps2000]: Deschamps, F. & Sotin, C., *[Inversion of two-dimensional numerical convection experiments for a fluid with a strongly temperature-dependent viscosity](https://doi.org/10.1046/j.1365-246x.2000.00228.x)*, Geophysical Journal International, 143, 204-218, 2000. [SciX](https://scixplorer.org/abs/2000GeoJI.143..204D/abstract).
+[^cite-foley2016]: Foley, B.J. & Driscoll, P.E., *[Whole planet coupling between climate, mantle, and core: Implications for rocky planet evolution](https://doi.org/10.1002/2015gc006210)*, Geochemistry, Geophysics, Geosystems, 17, 1885-1914, 2016. [SciX](https://scixplorer.org/abs/2016GGG....17.1885F/abstract).
+[^cite-greenwood2021]: Greenwood, S., Davies, C.J. & Mound, J.E., *[On the evolution of thermally stratified layers at the top of Earth's core](https://doi.org/10.1016/j.pepi.2021.106763)*, Physics of the Earth and Planetary Interiors, 318, 106763, 2021. [SciX](https://scixplorer.org/abs/2021PEPI..31806763G/abstract).
+[^cite-labrosse2001]: Labrosse, S., Poirier, J.-P. & Le Mouël, J.-L., *[The age of the inner core](https://doi.org/10.1016/s0012-821x(01)00387-9)*, Earth and Planetary Science Letters, 190, 111-123, 2001. [SciX](https://scixplorer.org/abs/2001E%26PSL.190..111L/abstract).
 [^cite-miyazaki2019b]: Y. Miyazaki, J. Korenaga, *[On the timescale of magma ocean solidification and its chemical consequences: 2. Compositional differentiation under crystal accumulation and matrix compaction](https://doi.org/10.1029/2018JB016928)*, Journal of Geophysical Research: Solid Earth, 124, 3399-3419, 2019. [SciX](https://scixplorer.org/abs/2019JGRB..124.3399M/abstract).
-[^cite-nimmo2015a]: F. Nimmo, *[Energetics of the Core](https://doi.org/10.1016/b978-0-444-53802-4.00139-1)*, in G. Schubert (ed.), Treatise on Geophysics, 2nd edition, Elsevier, 8, ch. 8.02, 27-55, 2015.
-[^cite-nimmo2015b]: F. Nimmo, *[Thermal and Compositional Evolution of the Core](https://doi.org/10.1016/b978-0-444-53802-4.00160-3)*, in G. Schubert (ed.), Treatise on Geophysics, 2nd edition, Elsevier, 9, ch. 9.08, 201-219, 2015.
+[^cite-nimmo2015a]: Nimmo, F., *[Energetics of the Core](https://doi.org/10.1016/b978-0-444-53802-4.00139-1)*, in Schubert, G. (ed.), Treatise on Geophysics, 2nd edition, Elsevier, 8, ch. 8.02, 27-55, 2015.
+[^cite-nimmo2015b]: Nimmo, F., *[Thermal and Compositional Evolution of the Core](https://doi.org/10.1016/b978-0-444-53802-4.00160-3)*, in Schubert, G. (ed.), Treatise on Geophysics, 2nd edition, Elsevier, 9, ch. 9.08, 201-219, 2015.
 [^cite-thiriet2019]: M. Thiriet, D. Breuer, C. Michaut, A.-C. Plesa, *[Scaling laws of convection for cooling planets in a stagnant lid regime](https://doi.org/10.1016/j.pepi.2018.11.003)*, Physics of the Earth and Planetary Interiors, 286, 138-153, 2019. [SciX](https://scixplorer.org/abs/2019PEPI..286..138T/abstract).

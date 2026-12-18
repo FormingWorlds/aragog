@@ -591,16 +591,7 @@ class EntropyEOS:
         return np.asarray(self._liquidus['interp'](P), dtype=float)
 
     def solidus_entropy_dP(self, P: npt.NDArray | float) -> npt.NDArray:
-        """dS_sol/dP at the given pressure(s), in J/(kg·K·Pa).
-
-        Needed by the SPIDER-parity mixing-flux formula in
-        ``entropy_state.update``. SPIDER computes Jmix via a bracket
-        expression ``dS/dr − [φ dS_liq/dP + (1−φ) dS_sol/dP] dP/dr``
-        (``energy.c::GetMixingHeatFlux`` lines 307-309). Exposing the
-        phase-boundary P-derivatives here lets Aragog match SPIDER's
-        formula exactly without resorting to un-truncated gphi
-        arithmetic.
-        """
+        """dS_sol/dP at the given pressure(s), in J/(kg·K·Pa)."""
         return np.asarray(self._solidus['dinterp'](P), dtype=float)
 
     def liquidus_entropy_dP(self, P: npt.NDArray | float) -> npt.NDArray:
