@@ -58,9 +58,11 @@ Solid-state mantle rheology (`[phase_solid.rheology]`), with stagnant-lid growth
 
 PROTEUS retries a [failed integration](../How-to/usage.md#failed-calls-and-early-stops). It also retries an event with `status = 1` if `dt_actual` is zero or negative, since the coupled model needs time to advance. Other reasons for a retry are a non-finite core temperature or a core temperature change above $\max(3000\ \mathrm{K}, 1500\ \mathrm{K} \times M/M_\oplus)$.
 
-Each retry starts from the state at the start of the call. The usual sequence halves the interval and scales the absolute tolerance over up to 6 attempts. For a `CV_TOO_MUCH_WORK` stall, PROTEUS first raises the CVODE step budget and loosens the relative tolerance. It allows up to 8 attempts in this case.
+Each retry starts from the state at the start of the call. PROTEUS usually allows 6 attempts. A `CV_TOO_MUCH_WORK` stall extends this limit to 8. PROTEUS counts these stalls separately and first raises the CVODE step budget and loosens the relative tolerance.
 
-If an accepted state lies outside the EOS tables, `solver.solve()` raises `AcceptedStateRangeError`. PROTEUS retries with half the interval and the original solver controls. If this error occurs on the last attempt, PROTEUS stops the run with status 21.
+For other failures, PROTEUS halves the requested interval once per failure of this kind and scales the absolute tolerance. It never increases the current interval. If a stall already shortened the interval, the next attempt can repeat that interval.
+
+If an accepted state lies outside the EOS tables, `solver.solve()` raises `AcceptedStateRangeError`. This counts towards the same interval reductions as other non-stiff failures, but the retry uses the original solver tolerances and step budget. If this error occurs on the last attempt, PROTEUS stops the run with status 21.
 
 For an ordinary integration failure that exhausts the retries, or a `CMBClosureError`, PROTEUS skips the interior step. It keeps the previous interior state, sets the energies of the call to 0 and advances the other modules. The third consecutive skipped step stops the run (`_ARAGOG_MAX_CONSECUTIVE_FAILS` in `proteus/interior_energetics/wrapper.py`). A successful call resets the count to zero.
 
@@ -95,10 +97,10 @@ Aragog reads the current planet boundary state from `hf_row`, runs its time step
 | `F_int` | Top-of-mantle energy flux [W m$^{-2}$] |
 | `F_radio` | Radiogenic surface-equivalent flux [W m$^{-2}$] |
 | `F_tidal` | Tidal surface-equivalent flux [W m$^{-2}$] (when `heat_tidal = true`) |
-| `E_state_cons_J` | Frozen-mass integrated mantle enthalpy [J]; pairs with `dE_predicted_cons_J` for the conservation residual |
+| `E_state_cons_J` | Mantle enthalpy at the current state, weighted by the frozen mass of each shell [J] |
 | `step_dE_*_J` | Per-call energy budget integrals [J]: `F_int_J`, `F_cmb_J`, `Q_radio_J`, `Q_tidal_J`, `compression_J`, the entropy-transported heat `state_heat_J`, the giant-impact re-melt heat `impact_J` (zero unless the accretion handler sets it), plus frozen-mass `Q_radio_cons_J` and `Q_tidal_cons_J`; the entropy-equation residual is `step_solver_residual_J` |
 
-PROTEUS's coupler accumulates the per-call integrals into running cumulative columns: `dE_predicted_cons_J`, `E_residual_cons_J`, `E_residual_cons_frac` (the canonical conservation residual, ~5 % closure on multi-Myr trajectories) and `solver_residual_J` (entropy-ODE LHS-RHS, ~10⁻⁷ machine-precision noise floor). See [Energy diagnostics](energy_diagnostics.md) for the frozen-mass weighting rationale.
+PROTEUS subtracts the cumulative energy from boundary fluxes and sources (`dE_predicted_cons_J`) from the cumulative heat from entropy changes and impacts (`E_state_heat_cons_J`). Both totals include impact heat. The difference is `E_residual_cons_J`. See [Energy diagnostics](energy_diagnostics.md) for the fractional residual `E_residual_cons_frac` and the separate entropy equation check `solver_residual_J`.
 
 The full set of `hf_row` keys produced by Aragog is the dict that `proteus.interior_energetics.aragog.AragogRunner._build_helpfile_output` returns, which `run_solver` hands back and the interior wrapper copies into `hf_row` key by key: `M_mantle`, `M_core`, `T_magma`, `Phi_global`, `RF_depth`, `F_int`, `M_mantle_liquid`, `M_mantle_solid`, `Phi_global_vol`, `T_pot`, `T_cmb`, `T_cmb_node`, `E_th_mantle`, `Cp_eff`, `F_radio`, `F_tidal`, `E_state_J`, `E_state_cons_J`, `F_cmb`, `Q_radio_W`, `Q_tidal_W`, the `step_*` integrals above and `boundary_layer_thickness`, which repeats the value of the atmosphere configuration. Aragog does not write `T_surf`, which the atmosphere wrapper sets, nor `dt_actual`: `run_solver` returns the new model time, from which PROTEUS takes the achieved step. PROTEUS has no `dilatation` option for Aragog; a configuration that sets `interior_energetics.aragog.dilatation` is refused as an unknown key.
 

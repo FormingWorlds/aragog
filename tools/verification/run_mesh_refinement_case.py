@@ -336,10 +336,12 @@ def main(argv=None) -> int:
         ):
             raise RuntimeError(f'part {k} does not start from the end state of part {k - 1}')
         t_got, y_end = float(tt[-1]), yy[:, -1].copy()
-        ei = {
-            k2: (float(v) if v is not None and np.isfinite(v) else None)
-            for k2, v in dict(s._solution.get('energy_integrals') or {}).items()
-        }
+        ei = {}
+        for name, value in (s._solution.get('energy_integrals') or {}).items():
+            if value is None or s.stop_early or (name == 'core_tol' and np.isnan(value)):
+                ei[name] = None
+            else:
+                ei[name] = float(value)
         d, arrays = _record(s, t_got, y_end)
         r = np.ravel(s.evaluator.mesh.basic.radii)
         d.update(

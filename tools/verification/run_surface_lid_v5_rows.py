@@ -67,6 +67,13 @@ def lid_subledger(s, t: np.ndarray, y: np.ndarray) -> dict:
     }
 
 
+def _valid_guard(call: dict) -> bool:
+    """Check the gross error and the signed lid error when present."""
+    guard = call.get('guard')
+    sub = call['lid'].get('miss_rel') if 'lid' in call else 0.0
+    return guard is not None and 0 <= guard < np.inf and sub is not None and np.isfinite(sub)
+
+
 def _solver_class(lid: bool, closure: str, rec: dict):
     class LidHarnessSolver(es_mod.EntropySolver):
         keep_energy_trace = True  # the lid sub-ledger needs every quadrature node
@@ -94,6 +101,8 @@ def _solver_class(lid: bool, closure: str, rec: dict):
             if lid and float(sol.y[-2, 0]) > 0.0:
                 t, y = (np.asarray(v, dtype=float) for v in sol.energy_trace)
                 call['lid'] = lid_subledger(self, t, y)
+            if not _valid_guard(call):
+                raise RuntimeError(f'Invalid energy guard at {sol.t[-1]} yr')
             rec['calls'].append(call)
             h = self.get_state().lid_handover_time if lid else float('nan')
             if rec['handover_t'] is None and np.isfinite(h):
@@ -173,16 +182,15 @@ def collect(out: Path, inputs: list[Path]) -> None:
         key = f'{t}:{r["row"]}:{"on" if r["lid"] else "off"}:{r["closure"]}'
         if key in table:
             raise SystemExit(f'two runs of {key}')
-        guards = [c['guard'] for c in r['calls']]
-        if not np.all(np.isfinite(guards)):
-            raise SystemExit(f'non-finite energy guard for {key}')
+        if not r['calls'] or not all(_valid_guard(c) for c in r['calls']):
+            raise SystemExit(f'invalid energy guard for {key}')
         table[key] = {
             **{k: r['result'][k] for k in OBSERVABLES[t]},
             'exceeds': int(r['result'][EXCEEDS[t]]),
             'handover_t': r['handover_t'],
             'floor_steps': r['floor_steps'],
             'checked_steps': r['checked_steps'],
-            'guard_max': max(guards),
+            'guard_max': max(c['guard'] for c in r['calls']),
             'sub': [c['lid']['miss_rel'] for c in r['calls'] if 'lid' in c],
         }
     write_compact_json(out, table)

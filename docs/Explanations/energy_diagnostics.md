@@ -88,6 +88,8 @@ The radiogenic and tidal source terms use the live density of the heated materia
 The frozen-mass source integrals and the enthalpy snapshot `E_state_cons_J` are separate diagnostics.
 PROTEUS adds impact heat to both sides of the heat budget, so it cancels in the residual in joules but can change the denominator of the fractional residual.
 
+When a run resumes with a non-zero predicted total but a missing or non-finite state heat total, PROTEUS starts both heat sums from zero before it adds the next row. It carries the previous `solver_residual_J` forward.
+
 ## Closed-mantle energy balance
 
 Aragog's closed-mantle energy balance is
