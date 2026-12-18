@@ -127,7 +127,7 @@ With the floor on, every state a call returns is inside the table when the call 
 
 A table generator can fill the nodes of a P-S table where the EOS has no valid value, outside the temperature window of the phase. Zalmoxis marks these nodes 0 in `valid_mask_melt.dat` and `valid_mask_solid.dat` next to the tables (format in [Reference: data](../Reference/data.md#validity-masks)). A lookup on a filled node returns a value, but no EOS data stands behind it. The window of a pressure column is the entropy range from its lowest to its highest valid node; between 2 columns, the window ends are linear in pressure. A column with no valid node (Zalmoxis writes one when it fills a column in full) has no window: a point at its pressure, or between it and a neighbouring column, counts as outside at any tolerance. One table entropy cell is the mean spacing of the entropy axis of the phase's temperature table, in J kg$^{-1}$ K$^{-1}$; it is not a cell of the solver mesh.
 
-**What it does.** After each call, the solver checks the lookup points of the states of the call: its quadrature nodes (the accepted steps and the root-search points), which a CVODE call checks chunk by chunk as it steps, or the output states of a call that has no such nodes. A lookup point is a cell or a basic node, at the pressure of the node and the entropy that the right-hand side gives the EOS there:
+**What it does.** After each call, the solver checks the lookup points of the states of the call: its quadrature nodes (the accepted steps and the root-search points), which a CVODE call checks chunk by chunk as it steps, or the output states of a call that has no such nodes (a scipy call, whose output states are its accepted steps, or a call of zero span). The solver logs 1 INFO line for such a call. A lookup point is a cell or a basic node, at the pressure of the node and the entropy that the right-hand side gives the EOS there:
 
 - A cell: its entropy.
 - A basic node: the mesh transform of the cell entropies, with 3 exceptions. With `core_bc = "energy_balance"` or `"core_module"`, the CMB node is the bottom cell carried to the CMB by the CMB entropy gradient of the state. With `core_bc = "gradient"`, the basic-node entropies are rebuilt from the state. With `outer_boundary_condition = 5`, the top node holds the entropy of the set surface temperature.
@@ -147,7 +147,6 @@ Near the upper edge of a window, 5 cells is a large temperature step. On the PAL
 
 **What it does not judge.**
 
-- A call that keeps no energy trace: the check then reads the output states only, so a state that leaves the window and returns between 2 output points is not seen. The solver says so in 1 INFO line.
 - A call that fails (the [EOS table guard](#eos-table-guard) or the integrator).
 - A 0 node between 2 valid nodes of a column: it lies inside the window. The EOS logs 1 INFO line with the count of such nodes when it reads the masks.
 - Tables with neither mask file: the check is off, and the EOS logs 1 INFO line when the first call looks for the masks.
