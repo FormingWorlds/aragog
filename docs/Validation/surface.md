@@ -90,4 +90,6 @@ This comparison is not a test of this repository, so it is not one of the number
 
 No test in this repository asserts these numbers yet.
 
-[^cite-turcotte2014]: D. L. Turcotte, G. Schubert, *[Geodynamics](https://doi.org/10.1017/CBO9780511843877)*, 3rd edition, Cambridge University Press, 2014. [SciX](https://scixplorer.org/abs/2014geod.book.....T/abstract).
+## References
+
+[^cite-turcotte2014]: D. L. Turcotte, G. Schubert, *[Geodynamics](https://doi.org/10.1017/CBO9780511843877)*, 3rd edition, Cambridge University Press, 2014. ISBN 978-1-107-00653-9. [SciX](https://scixplorer.org/abs/2014geod.book.....T/abstract).
