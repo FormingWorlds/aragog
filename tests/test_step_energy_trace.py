@@ -930,7 +930,7 @@ def test_zero_span_keeps_zero_integrals():
     solver.solve()
     out = solver.get_state()
     assert not out.failed and out.dt_actual == 0
-    assert out.step_dE_F_cmb_J == out.step_dE_F_int_J == 0
+    assert out.step_dE_F_cmb_J == out.step_dE_F_int_J == out.step_dE_F_cmb_down_J == 0
     np.testing.assert_equal(
         solver.solution.energy_integrals,
         {

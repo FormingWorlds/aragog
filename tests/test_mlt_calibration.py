@@ -723,8 +723,9 @@ def test_solid_state_convection_tutorial_registered_and_code_blocks_parse() -> N
 @pytest.mark.parametrize('stored', ['ssc_case_06_onset_law.json', 'hard switch'])
 def test_bc5_surface_flux_is_half_cell_conduction_on_scaling_case_06(stored: str) -> None:
     """On a stored case_06 steady state, BC 5 gives the half-cell conduction flux, the stored
-    F_top and a steady right-hand side, and the prescribed surface temperature enters the RHS:
-    the state of the onset law at its default width, and that of the hard switch at width 0."""
+    F_top and a steady right-hand side, and a prescribed surface at 1000 K, above the top cell,
+    gives the inward half-cell conduction flux and warms the top cell: the state of the onset law
+    at its default width, and that of the hard switch at width 0."""
     import json
     from pathlib import Path
 
@@ -765,4 +766,7 @@ def test_bc5_surface_flux_is_half_cell_conduction_on_scaling_case_06(stored: str
     # the stored F_top uses the half-cell width r_b[-1] - r_s[-1]: 1.5e-12 apart on case_06
     assert f_top == pytest.approx(float(snap['F_top_W_m2']), rel=1.0e-10)
     assert float(np.max(np.abs(rhs))) < 1.0e-9
-    assert float(np.max(np.abs(solver_at(1000.0)[1]))) > 1.0e-3
+    hot, rhs_hot = solver_at(1000.0)
+    f_hot = float(hot.state._heat_flux[-1])
+    assert f_hot == pytest.approx(k_cond * (t_cell - 1000.0) / dr_half, rel=1.0e-12)
+    assert f_hot < 0.0 < rhs_hot[-1]

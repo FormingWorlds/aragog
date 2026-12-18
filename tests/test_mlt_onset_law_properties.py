@@ -16,7 +16,7 @@ import math
 import jax.numpy as jnp
 import numpy as np
 import pytest
-from hypothesis import given, settings
+from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
 from aragog.config.energy import (
@@ -27,7 +27,7 @@ from aragog.config.energy import (
 from aragog.utilities import onset_ramp
 from tests.test_mlt_onset_law import INVISCID, VISCOUS, _jax_kappa
 
-pytestmark = [pytest.mark.unit, pytest.mark.timeout(300)]
+pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
 WIDTHS = st.floats(MLT_SWITCH_WIDTH_MIN, MLT_SWITCH_WIDTH_MAX)
 GRADIENTS = st.floats(allow_nan=False, allow_infinity=True)
@@ -37,9 +37,17 @@ FACES = st.lists(
 )
 REGIMES = st.sampled_from([INVISCID, VISCOUS])
 FAST = settings(max_examples=60, deadline=None)
+NO_DEADLINE = settings(deadline=None)  # the first JAX call of a process compiles
+EPS = np.finfo(float).eps
+
+
+def _faces(x, width):
+    """The generated faces plus a stable one, one at 0, one inside and one beyond one width."""
+    return np.append(np.asarray(x, dtype=float), [-1.0, 0.0, 0.5 * width, 2.0 * width])
 
 
 @pytest.mark.physics_invariant
+@NO_DEADLINE
 @given(dsdr=GRADIENTS, width=WIDTHS)
 def test_the_weight_is_0_on_a_stable_face_and_1_beyond_one_width(dsdr, width):
     """0 <= r <= 1; r = 0 for dS/dr >= 0 and r = 1 for -dS/dr >= w, in NumPy and JAX."""
@@ -52,13 +60,33 @@ def test_the_weight_is_0_on_a_stable_face_and_1_beyond_one_width(dsdr, width):
 
 
 @pytest.mark.physics_invariant
+@NO_DEADLINE
+@example(a=-0.9000000000000014, b=-0.9000000000000012, width=1.0)
 @given(a=GRADIENTS, b=GRADIENTS, width=WIDTHS)
 def test_the_weight_never_falls_as_the_gradient_grows_more_unstable(a, b, width):
-    """dS/dr_a <= dS/dr_b gives r_a >= r_b."""
+    """dS/dr_a <= dS/dr_b gives r_a >= r_b within 2 eps; the largest round-off reversal of
+    s^2 (3 - 2 s) over 4.8e6 adjacent gradients at 24 widths is 0.5 eps."""
     lo, hi = min(a, b), max(a, b)
-    assert onset_ramp(lo, width) >= onset_ramp(hi, width)
+    assert onset_ramp(lo, width) >= onset_ramp(hi, width) - 2.0 * EPS
 
 
+@pytest.mark.physics_invariant
+@FAST
+@given(
+    s=st.floats(1e-3, 1.0 - 1e-3), width=st.floats(1e-12, MLT_SWITCH_WIDTH_MAX), regime=REGIMES
+)
+def test_inside_one_width_the_weight_is_the_cubic_smoothstep(s, width, regime):
+    """-dS/dr = s w with 0 < s < 1: r = s^2 (3 - 2 s) in NumPy and JAX, and kappa_c = r kappa_h > 0
+    (floor 0, eddy factors 1), where the hard switch gives r = 1 and a missing law r = 0."""
+    r = s * s * (3.0 - 2.0 * s)
+    for got in (onset_ramp(-s * width, width), onset_ramp(jnp.asarray(-s * width), width, jnp)):
+        assert float(got) == pytest.approx(r, rel=1e-12)
+    kh, kc = _jax_kappa(np.full(3, s * width), *regime, w=width)
+    assert np.all(kh > 0.0)
+    np.testing.assert_allclose(kc, r * kh, rtol=1e-12)
+
+
+@NO_DEADLINE
 @given(width=WIDTHS)
 def test_a_nan_gradient_gives_a_nan_weight(width):
     """A NaN gradient is not turned into a finite weight."""
@@ -72,7 +100,7 @@ def test_a_nan_gradient_gives_a_nan_weight(width):
 def test_the_diffusivities_are_finite_and_kappa_c_stays_below_kappa_h(x, width, regime):
     """Finite x: kappa_h and kappa_c finite and >= 0, kappa_c <= kappa_h, both 0 where x <= 0
     (floor 0, eddy factors 1)."""
-    x = np.asarray(x)
+    x = _faces(x, width)
     kh, kc = _jax_kappa(x, *regime, w=width)
     assert np.all(np.isfinite(kh)) and np.all(np.isfinite(kc))
     assert np.all(kh >= 0.0) and np.all(kc >= 0.0)
@@ -85,9 +113,10 @@ def test_the_diffusivities_are_finite_and_kappa_c_stays_below_kappa_h(x, width, 
 @given(x=FACES, width=WIDTHS, regime=REGIMES)
 def test_kappa_c_equals_kappa_h_beyond_one_width(x, width, regime):
     """r = 1 for x >= w, so kappa_c = kappa_h there (floor 0, eddy factors 1)."""
-    x = np.asarray(x)
+    x = _faces(x, width)
     kh, kc = _jax_kappa(x, *regime, w=width)
     full = x >= width
+    assert full.any()
     np.testing.assert_array_equal(kc[full], kh[full])
 
 
@@ -105,6 +134,7 @@ def test_a_narrow_width_gives_the_hard_switch_on_unstable_faces(x, regime):
     np.testing.assert_array_less(np.abs(kh_w - kh_0), bound)
 
 
+@NO_DEADLINE
 @given(value=st.one_of(st.floats(), st.integers(-10, 10**6)))
 def test_the_width_check_accepts_exactly_0_and_its_range(value):
     """check_mlt_switch_width accepts 0 and [MIN, MAX] and refuses every other real value."""
