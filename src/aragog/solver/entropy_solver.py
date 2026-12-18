@@ -1786,7 +1786,7 @@ class _ProbeRecord:
         i = info or {}
         with open(os.path.join(self.out, 'calls.csv'), 'a') as fh:
             fh.write(f'{self.k},{self.t0 * tr:.9g},{te * tr:.9g},{self.opts["rtol"]:.0e},{i.get("NumSteps")},{i.get("NumRhsEvals")},{g:.6e},{int(self.first.sum())},{faces}\n')
-        if f.size == 0:
+        if f.size == 0 and not os.environ.get('ARAGOG_PROBE_ALL'):
             return
         data, consts = self.pa
         blob = pickle.dumps(consts)
@@ -5455,6 +5455,12 @@ class EntropySolver:
         cvode_options['rootfn'] = rootfn
         cvode_options['nr_rootfns'] = n_user + (lid_rootfn is not None)
 
+        import os
+
+        _nls = os.environ.get('ARAGOG_PROBE_NLS')
+        if _nls:
+            cvode_options['nonlin_conv_coef'] = float(_nls)
+        self._warn_once('probe_nls', f'PROBE nonlin_conv_coef {cvode_options.get("nonlin_conv_coef")}')
         rec = _ProbeRecord.start(self, cvode_rhs_fn_override, start_time, end_time, y0, tspan, cvode_options)
         solver = _scikits_cvode(rhs_fn, **cvode_options)
         # One-time debug print of the CVODE options actually in effect.
@@ -6262,7 +6268,7 @@ class EntropySolver:
         import os
 
         atol_phys = np.broadcast_to(np.asarray(atol, dtype=float), _state_scale.shape).copy()
-        _fac = float(os.environ.get('ARAGOG_PROBE_ATOLG', '1e-3'))
+        _fac = float(os.environ.get('ARAGOG_PROBE_ATOLG', '0'))
         _w = float(self.parameters.energy.mlt_switch_width)
         if _fac > 0.0 and _w > 0.0 and self._core_bc in ('energy_balance', 'core_module'):
             atol_phys[n_s] = min(atol_phys[n_s], _fac * _w)
