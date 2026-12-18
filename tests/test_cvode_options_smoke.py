@@ -70,10 +70,11 @@ def _solve(monkeypatch, core_bc):
 @pytest.mark.parametrize('core_bc', sorted(SOLVERS))
 def test_a_call_passes_the_cvode_options_of_its_mode(monkeypatch, core_bc):
     """BDF to order 2, Newton with 10 iterations and 25 convergence failures, the step budget and
-    rtol of the solver, the banded solver only for quasi_steady, the step cap it was given, and an
-    atol that is the physical atol of the solver on every state component (entropy scale S_ref,
-    CMB gradient scale dSdr_ref)."""
+    rtol of the solver, the banded solver only for quasi_steady, the step cap of a molten mantle
+    (100 yr) in solver time, and an atol that is the physical atol of the solver on every state
+    component (entropy scale S_ref, CMB gradient scale dSdr_ref)."""
     s, seen, args = _solve(monkeypatch, core_bc)
+    t_ref = s._build_nondim_scales().t_ref
     scale = np.full(np.size(s._S0), s._S_ref)
     scale[s._n_stag :] = s._dSdr_ref
     for opts, (atol, max_step) in zip(seen, args, strict=True):
@@ -83,4 +84,4 @@ def test_a_call_passes_the_cvode_options_of_its_mode(monkeypatch, core_bc):
         assert opts['rtol'] == s.parameters.solver.rtol
         np.testing.assert_array_equal(opts['atol'], atol)
         np.testing.assert_allclose(opts['atol'] * scale, s.parameters.solver.atol, rtol=1e-12)
-        assert np.isfinite(max_step) and opts['max_step_size'] == max_step
+        assert opts['max_step_size'] == max_step == pytest.approx(100.0 / t_ref, rel=1e-12)
