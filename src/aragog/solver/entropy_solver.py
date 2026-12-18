@@ -53,6 +53,8 @@ from aragog.config.phases import (
     SEPARATION_BUOYANCY_DEFAULT,
     SEPARATION_VISCOSITY_DEFAULT,
     SolidRheologyParams,
+    check_transition_melt_fraction,
+    check_transition_width,
     check_viscosity_ceiling,
 )
 from aragog.config.solver import check_eos_domain_mode, check_eos_domain_tolerance
@@ -2215,6 +2217,10 @@ class EntropySolver:
         liq_rheo = getattr(self.parameters.phase_liquid, 'rheology', None)
         if liq_rheo is not None and liq_rheo != SolidRheologyParams():
             raise ValueError('phase_liquid.rheology must keep default (disabled) values')
+        # The viscosity blend runs even with solid rheology off. Parameters can change on reset.
+        ph = self.state.phase_basic
+        check_transition_melt_fraction(ph._phi_rheo)
+        check_transition_width(ph._phi_width)
         if not self._rheology_enabled:
             return
         rheo = self._solid_rheology()
@@ -2250,14 +2256,11 @@ class EntropySolver:
         ml = self.state._mixing_length
         if not np.all(np.isfinite(ml)) or np.any(ml < 0.0):
             raise ValueError('basic-node mixing_length must be finite and non-negative')
-        ph = self.state.phase_basic
         if not np.isfinite(ph._visc_solid) or ph._visc_solid <= 0.0:
             raise ValueError('viscosity_solid must be finite and positive')
         check_viscosity_ceiling(ph._visc_solid, rheo)
-        if not np.isfinite(ph._phi_rheo) or not (0.0 <= ph._phi_rheo <= 1.0):
+        if not 0.0 <= ph._phi_rheo <= 1.0:
             raise ValueError('rheological_transition_melt_fraction must lie in [0, 1]')
-        if not np.isfinite(ph._phi_width) or ph._phi_width <= 0.0:
-            raise ValueError('rheological_transition_width must be finite and positive')
         if getattr(self.parameters.phase_mixed, 'const_properties', False):
             logger.info(
                 'const_properties=True with rheology.enabled=True: setting melt_fraction '
@@ -2552,7 +2555,6 @@ class EntropySolver:
         # core_module: build the core budget once; the aragog.core constructors validate
         # the params and the CMB radius comes from the mesh, so the geometries agree.
         if 'core_module' in (getattr(self, '_core_bc', None), getattr(bc, 'core_bc', None)):
-            from aragog.core import RA_CRIT_PHASE
             from aragog.core.module import (
                 build_core_module_budget,
                 core_module_cache_key,
@@ -2562,13 +2564,6 @@ class EntropySolver:
             params, q_radio, ra_crit = split_core_module_params(
                 getattr(bc, 'core_module_params', None)
             )
-            pm = self.parameters.phase_mixed
-            loc, wid = pm.rheological_transition_melt_fraction, pm.rheological_transition_width
-            if ra_crit == RA_CRIT_PHASE and not (math.isfinite(loc) and 0.0 < wid < math.inf):
-                raise ValueError(
-                    "ra_crit_cmb = 'phase' needs a finite rheological_transition_melt_fraction "
-                    f'and a finite rheological_transition_width above 0, got {loc} and {wid}'
-                )
             # A reset with the same inputs keeps the budget and its compiled functions.
             p_cmb = float(self._P_basic_flat[0])
             key = core_module_cache_key(params, r_cmb, p_cmb)

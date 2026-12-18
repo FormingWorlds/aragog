@@ -74,6 +74,6 @@ In an Aragog configuration the law is a key of the core module:
     ra_crit_cmb = "phase"
 ```
 
-The weight is the melt weight $s$ of the viscosity blend, so it reads `rheological_transition_melt_fraction`, `rheological_transition_width` and `matprop_smooth_width` of the phase settings. PROTEUS passes `interior_energetics.aragog.core_module.ra_crit_cmb` to this setting, and the transition from `interior_energetics.rfront_loc` and `rfront_wid`. Under this law, setup refuses a transition centre that is not finite and a width that is not finite or not above 0.
+The weight is the melt weight $s$ of the viscosity blend, so it reads `rheological_transition_melt_fraction`, `rheological_transition_width` and `matprop_smooth_width` of the phase settings. PROTEUS passes `interior_energetics.aragog.core_module.ra_crit_cmb` to this setting, and the transition from `interior_energetics.rfront_loc` and `rfront_wid`. For every CMB law, the viscosity blend needs a finite transition centre and a finite, positive width.
 
 [^cite-thiriet2019]: M. Thiriet, D. Breuer, C. Michaut, A.-C. Plesa, *[Scaling laws of convection for cooling planets in a stagnant lid regime](https://doi.org/10.1016/j.pepi.2018.11.003)*, Physics of the Earth and Planetary Interiors, 286, 138-153, 2019. [SciX](https://scixplorer.org/abs/2019PEPI..286..138T/abstract).

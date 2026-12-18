@@ -16,6 +16,7 @@ import numpy as np
 import pytest
 
 from aragog.config.energy import EnergyConfig
+from aragog.config.phases import MixedPhaseConfig
 from aragog.jax.phase import PhaseParams
 from aragog.parser import (
     Parameters,
@@ -339,6 +340,43 @@ def test_parameters_from_file_loads_bundled_abe_mixed_cfg():
             f'K40 concentration {k40.concentration} not converted from ppm; '
             f'expected ~310e-6 = 3.1e-4.'
         )
+
+
+@pytest.mark.parametrize('build', [_PhaseMixedParameters, MixedPhaseConfig])
+@pytest.mark.parametrize(
+    ('field', 'value'),
+    [
+        ('rheological_transition_melt_fraction', np.nan),
+        ('rheological_transition_melt_fraction', np.inf),
+        ('rheological_transition_melt_fraction', -np.inf),
+        ('rheological_transition_melt_fraction', False),
+        ('rheological_transition_width', 0),
+        ('rheological_transition_width', -0.15),
+        ('rheological_transition_width', np.nan),
+        ('rheological_transition_width', np.inf),
+        ('rheological_transition_width', -np.inf),
+        pytest.param('rheological_transition_width', 10**400, id='width-overflows-float'),
+        ('rheological_transition_width', True),
+        ('rheological_transition_width', '0.15'),
+    ],
+)
+def test_viscosity_transition_rejects_invalid_settings(build, field, value):
+    """Both config paths name the invalid setting before a solver can use it."""
+    settings = vars(_build_minimal_parameters_kwargs()['phase_mixed'])
+    settings[field] = value
+    with pytest.raises(ValueError, match=field) as exc:
+        build(**settings)
+    assert repr(value) in str(exc.value)
+
+
+@pytest.mark.parametrize('build', [_PhaseMixedParameters, MixedPhaseConfig])
+def test_viscosity_transition_does_not_clip_the_blend_to_the_unit_interval(build):
+    """Only the solid rheology requires a centre in [0, 1]. The width has no upper bound."""
+    settings = vars(_build_minimal_parameters_kwargs()['phase_mixed'])
+    settings.update(rheological_transition_melt_fraction=-0.3, rheological_transition_width=1.2)
+    phase = build(**settings)
+    assert phase.rheological_transition_melt_fraction == pytest.approx(-0.3)
+    assert phase.rheological_transition_width == pytest.approx(1.2)
 
 
 def test_parameters_from_file_toml_reads_cvode_output_points(tmp_path):
