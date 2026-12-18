@@ -1704,6 +1704,68 @@ def _lid_slots(solver) -> int:
     return 2 if getattr(solver, '_lid_on', False) else 0
 
 
+class _ProbeRecord:
+    """Faces with a sign change of dS/dr in one CVODE call, and the saved input of such a call."""
+
+    count = 0
+
+    @classmethod
+    def start(cls, s, rhs, t0, t1, y0, tspan, opts):
+        import os
+
+        out, pa = os.environ.get('ARAGOG_PROBE_DIR'), getattr(rhs, 'program_args', None)
+        if not out or pa is None or not hasattr(s, '_probe_sc'):
+            return None
+        r = cls()
+        r.s, r.out, r.pa, r.t0, r.t1 = s, out, pa, float(t0), float(t1)
+        r.y0, r.tspan = np.array(y0, dtype=float).ravel(), np.array(tspan, dtype=float)
+        r.opts = {k: v for k, v in opts.items() if k not in ('rootfn', 'jacfn')}
+        r.n, r.sc, r.D = s._n_stag, s._probe_sc, np.asarray(pa[0][0].d_dr_matrix)
+        r.neg = r.first = r.signs(r.y0)
+        r.flips, r.nodes = np.zeros(r.first.size, dtype=int), 0
+        cls.count += 1
+        r.k = cls.count
+        return r
+
+    def signs(self, y_nd):
+        y = np.asarray(y_nd, dtype=float) * self.sc[1] + self.sc[2]
+        g = self.D @ y[: self.n]
+        g[0], g[-1] = y[self.n], g[-2]
+        return g < 0.0
+
+    def step(self, t, y):
+        neg = self.signs(y)
+        self.flips += neg != self.neg
+        self.neg, self.nodes = neg, self.nodes + 1
+
+    def end(self, result, info):
+        import hashlib
+        import os
+        import pickle
+
+        os.makedirs(self.out, exist_ok=True)
+        tr, f = self.sc[0], np.nonzero(self.flips)[0]
+        te, ye = float(result.t[-1]), np.array(result.y[:, -1], dtype=float)
+        faces = ';'.join(f'{i}:{self.flips[i]}' for i in f)
+        g = ye[self.n] * self.sc[1][self.n]
+        i = info or {}
+        with open(os.path.join(self.out, 'calls.csv'), 'a') as fh:
+            fh.write(f'{self.k},{self.t0 * tr:.9g},{te * tr:.9g},{self.opts["rtol"]:.0e},{i.get("NumSteps")},{i.get("NumRhsEvals")},{g:.6e},{int(self.first.sum())},{faces}\n')
+        if f.size == 0:
+            return
+        data, consts = self.pa
+        blob = pickle.dumps(consts)
+        key = hashlib.sha256(blob).hexdigest()[:12]
+        cp = os.path.join(self.out, f'consts_{key}.pkl')
+        if not os.path.exists(cp):
+            with open(cp, 'wb') as fh:
+                fh.write(blob)
+        with open(os.path.join(self.out, f'call_{self.k:06d}.pkl'), 'wb') as fh:
+            pickle.dump(dict(data=data, consts=key, core_bc=self.s._core_bc, t0=self.t0, t1=self.t1, te=te, y0=self.y0, ye=ye,
+                             opts=self.opts, tspan=self.tspan, sc=self.sc, off=-0.5 * float(self.s._cmb_dr_cmb), n=self.n,
+                             flips=self.flips, w=float(getattr(self.s.parameters.energy, 'mlt_switch_width', 0.0))), fh)
+
+
 class EntropySolver:
     """Entropy-based interior dynamics solver.
 
@@ -5279,6 +5341,8 @@ class EntropySolver:
         n_user = int(cvode_options.get('nr_rootfns', 1)) if user_rootfn is not None else 1
 
         def rootfn(t, y, g):
+            if rec is not None:
+                rec.step(t, y)
             try:  # scikits-odes loses a raise in a callback; remove with #126
                 call.record(t, y)
             except Exception as err:
@@ -5296,6 +5360,7 @@ class EntropySolver:
         cvode_options['rootfn'] = rootfn
         cvode_options['nr_rootfns'] = n_user + (lid_rootfn is not None)
 
+        rec = _ProbeRecord.start(self, cvode_rhs_fn_override, start_time, end_time, y0, tspan, cvode_options)
         solver = _scikits_cvode(rhs_fn, **cvode_options)
         # One-time debug print of the CVODE options actually in effect.
         # This helps verify banded linsolver dispatch vs silent fallback.
@@ -5414,6 +5479,8 @@ class EntropySolver:
                 result.y = np.asarray(y0, dtype=float).reshape(-1, 1)
 
         result.nfev = nfev_box[0]
+        if rec is not None:
+            rec.end(result, cvode_info)
         call.end(result.t, result.y)
         if nodes is None:
             result.energy_trace = sink.arrays()
@@ -6088,6 +6155,8 @@ class EntropySolver:
         # suppressing the entropy cooling rate enough to prevent
         # solidification.
         atol_nd = atol / _state_scale
+        self._probe_sc = (float(t_ref), np.array(_state_scale, dtype=float), np.array(_offset, dtype=float))
+        self._warn_once('probe_rec', 'PROBE recorder active, tolerances unchanged')
 
         def _rhs_nondim(t_nd, y_nd):
             """Nondim wrapper: scale state to physical, call physics, scale RHS back."""
