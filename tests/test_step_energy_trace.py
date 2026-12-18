@@ -789,8 +789,106 @@ def test_get_state_reports_the_integrals_of_one_solve(monkeypatch):
         assert getattr(first, field) == getattr(second, field) == values[key]
 
 
+def _energy_solver(method='cvode'):
+    """Drive a CMB heat flux over a 2 yr interval with several output times."""
+    from .conftest import entropy_eos_copy
+    from .test_entropy_solver_core_module_smoke import CORE_MODULE_PARAMS, _build
+
+    solver = _build(
+        'core_module',
+        entropy_eos_copy(identity_alpha=True),
+        CORE_MODULE_PARAMS,
+        end_time=2.0,
+        solver_method=method,
+        s_init='driven',
+        core_offset=50.0,
+        cvode_output_points=9,
+    )
+    solver.parameters.energy.phase_boundary_cap = 'fixed'
+    return solver
+
+
+def _assert_failed_energy(solver):
+    """Check all stored integrals and the public fields, including the mean flux."""
+    integrals = solver.solution.energy_integrals
+    assert integrals.keys() == es._ZERO_ENERGY_INTEGRALS.keys()
+    assert all(math.isnan(value) for value in integrals.values())
+    out = solver.get_state()
+    assert out.failed and out.status == -1
+    assert all(math.isnan(getattr(out, field)) for field in _FIELDS.values())
+
+
+@needs_eos
+@pytest.mark.smoke
+@pytest.mark.parametrize('case', ['first', 'partial', 'deadline'])
+def test_failed_callback_invalidates_step_energy(monkeypatch, case):
+    """A rejected step has no integral even if CVODE returned part of the interval."""
+    solver = _energy_solver()
+    solve_cvode = solver._solve_cvode
+
+    def fail_callback(**kwargs):
+        """Refuse the RHS or report an expired deadline from the Jacobian."""
+
+        def rhs(t, y, ydot):
+            """Reject the initial state or a step beyond half the interval."""
+            if case == 'first' or t > 0.55 * kwargs['end_time']:
+                return -1
+            ydot[:] = kwargs['rhs'](t, y)
+            return 0
+
+        if case == 'deadline':
+            kwargs['cvode_jacfn'] = lambda t, y, fy, jac, user_data=None: -1
+        else:
+            kwargs['cvode_rhs_fn_override'] = rhs
+        return solve_cvode(**kwargs)
+
+    monkeypatch.setattr(solver, '_solve_cvode', fail_callback)
+    solver.solve()
+    out = solver.get_state()
+    assert out.cvode_flag == (-6 if case == 'deadline' else -8)
+    if case == 'partial':
+        assert 0 < out.dt_actual < 2
+    else:
+        assert out.dt_actual == 0
+    assert math.isfinite(out.heat_flux[0])
+    assert out.step_dE_compression_J == 0
+    _assert_failed_energy(solver)
+
+
+@needs_eos
+@pytest.mark.smoke
+@pytest.mark.parametrize(('method', 'status'), [('cvode', 0), ('radau', 1)])
+def test_event_keeps_step_energy(method, status):
+    """A cap stops a valid call before its requested end."""
+    solver = _energy_solver(method)
+    solver.parameters.energy.phase_boundary_entropy_margin = 10000.0
+    solver.parameters.energy.entropy_step_cap = 0.01
+    solver.solve()
+    out = solver.get_state()
+    assert not out.failed and out.status == status and 0 < out.dt_actual < 2
+    if method == 'cvode':
+        assert out.cvode_flag == 2
+    assert all(math.isfinite(getattr(out, field)) for field in _FIELDS.values())
+    assert out.step_dE_F_cmb_J > 0
+
+
+@needs_eos
+@pytest.mark.smoke
+def test_zero_span_keeps_zero_integrals():
+    """A successful call with no elapsed time reports zero heat and the local flux."""
+    solver = _energy_solver()
+    solver.parameters.solver.end_time = 0.0
+    solver.solve()
+    out = solver.get_state()
+    assert not out.failed and out.dt_actual == 0
+    assert out.step_dE_F_cmb_J == out.step_dE_F_int_J == 0
+    np.testing.assert_equal(solver.solution.energy_integrals, es._ZERO_ENERGY_INTEGRALS)
+    assert out.F_cmb == out.heat_flux[0] and math.isfinite(out.F_cmb)
+
+
 @pytest.mark.unit
-def test_a_failed_solve_reports_zero_integrals(monkeypatch):
+def test_a_failed_solve_reports_nan_integrals(monkeypatch):
+    """Excess work skips the energy replay and invalidates every integral."""
     calls = []
     monkeypatch.setattr(
         es.EntropySolver,
@@ -801,8 +899,8 @@ def test_a_failed_solve_reports_zero_integrals(monkeypatch):
     s.solve()
     out = s.get_state()
     assert s.stop_early and not calls
-    zero = [f for k, f in _FIELDS.items() if k not in ('F_cmb_step_avg', 'core_tol')]
-    assert [getattr(out, f) for f in zero] == [0.0] * 9
+    assert out.cvode_flag == -1
+    _assert_failed_energy(s)
     assert math.isnan(out.step_core_tol_J)
 
 

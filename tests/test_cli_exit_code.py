@@ -87,7 +87,13 @@ def test_cvode_failure_exits_non_zero(tmp_path):
     with netCDF4.Dataset(tmp_path / 'o.nc') as d:
         assert int(d['status'][:]) == -1
         assert float(d['time'][:]) == 0.0  # CVODE fails before the first output time
-        nan_ok = {'core_layer_base', 'core_T_top'}  # NaN without a stratified core
+        d.set_auto_mask(False)
+        integrals = {f.name for f in fields(SolverOutput) if f.name.startswith('step_')}
+        integrals.remove('step_dE_compression_J')
+        integrals.add('F_cmb')
+        for name in integrals:
+            assert np.isnan(float(d[name][:])), name
+        nan_ok = integrals | {'core_layer_base', 'core_T_top'}
         floats = [
             np.asarray(d[k][:])
             for k in d.variables

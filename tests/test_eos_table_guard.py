@@ -50,7 +50,7 @@ def _shifted_tables(dst: Path) -> Path:
 @pytest.mark.parametrize('method', CVODE_BDF)
 def test_a_drain_past_the_table_minimum_fails_the_call(eos, caplog, method, margin):
     """With the floor off, a drain below S_min of the loaded table ends with status -1, a logged
-    message naming the guard and the table range, zero energy integrals, and no state outside."""
+    message naming the guard and the table range, NaN energy integrals, and no state outside."""
     s, _ = _drained(eos, float(eos.S_min) + 400.0, margin=margin, method=method)
     sol = s._solution
     assert sol.status == -1 and s.stop_early
@@ -60,7 +60,8 @@ def test_a_drain_past_the_table_minimum_fails_the_call(eos, caplog, method, marg
     )
     assert 0.0 < sol.t[-1] < 10.0 and sol.t.size == sol.y.shape[1] > 1
     assert sol.y[: s._n_stag].min() >= float(eos.S_min) - _TOL
-    np.testing.assert_equal(sol.energy_integrals, dict(es._ZERO_ENERGY_INTEGRALS))
+    assert sol.energy_integrals.keys() == es._ZERO_ENERGY_INTEGRALS.keys()
+    assert all(np.isnan(value) for value in sol.energy_integrals.values())
     out = s.get_state()
     assert out.status == -1 and out.cvode_flag_name == 'EOS_TABLE_GUARD'
     assert out.cvode_flag in (0, 2)  # PROTEUS sends a flag of -1 to its stiffness recovery
