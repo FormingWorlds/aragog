@@ -1708,6 +1708,7 @@ class _ProbeRecord:
     """Faces with a sign change of dS/dr in one CVODE call, and the saved input of such a call."""
 
     count = 0
+    kicked = False
 
     @classmethod
     def start(cls, s, rhs, t0, t1, y0, tspan, opts):
@@ -5365,6 +5366,13 @@ class EntropySolver:
         _nls = os.environ.get('ARAGOG_PROBE_NLS')
         if _nls:
             cvode_options['nonlin_conv_coef'] = float(_nls)
+        if os.environ.get('ARAGOG_PROBE_RTOL'):
+            cvode_options['rtol'] = float(os.environ['ARAGOG_PROBE_RTOL'])
+        if os.environ.get('ARAGOG_PROBE_SEED') and not _ProbeRecord.kicked:
+            _ProbeRecord.kicked = True
+            _g = np.random.default_rng(int(os.environ['ARAGOG_PROBE_SEED'])).standard_normal(np.shape(y0))
+            y0 = np.asarray(y0, dtype=float) * (1.0 + 1e-14 * _g)
+            logger.warning('PROBE start state kicked, seed %s', os.environ['ARAGOG_PROBE_SEED'])
         self._warn_once('probe_nls', f'PROBE nonlin_conv_coef {cvode_options.get("nonlin_conv_coef")}')
         rec = _ProbeRecord.start(self, cvode_rhs_fn_override, start_time, end_time, y0, tspan, cvode_options)
         solver = _scikits_cvode(rhs_fn, **cvode_options)
