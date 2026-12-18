@@ -7628,10 +7628,8 @@ class EntropySolver:
             E_state = float('nan')
             E_state_cons = float('nan')
 
-        # CMB heat flux reported as the energy-conserving step-average
-        # (trapezoidal time-mean over the call; integral equals step_dE_F_cmb_J).
-        # Falls back to the end-of-step basic-node-0 value when the call has no
-        # integrable trajectory. Sign positive-out-of-core into the mantle.
+        # The mean CMB flux is positive out of the core. Only a successful call
+        # without an integral uses the local flux. A failed call keeps NaN.
         F_cmb = step_integrals['F_cmb_step_avg']
         if F_cmb is None:
             F_cmb = float(heat_flux[0])
