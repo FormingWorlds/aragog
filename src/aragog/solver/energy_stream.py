@@ -368,6 +368,7 @@ class CMBLedger:
         self.scale = self.q2 = self.d_max = 0.0
         self.d0 = self.d1 = math.nan
         self.prev = self.even = None  # (t [s], p [W]) of the last node and of the last even one
+        self.pr = {'first': None, 'last': None, 'p_min': math.inf, 'p_max': -math.inf}
 
     def _blend(self, S):
         ev = self.ev
@@ -419,6 +420,13 @@ class CMBLedger:
         if n0 == 0:
             self.T0 = float(T[0])
         self.T1 = float(T[-1])
+        rec = lambda k: [float(t[k]), float(S0[k]), float(g[0][k]), float(S_node[k]), float(T[k])]
+        if n0 == 0:
+            self.pr['first'] = rec(0)
+        self.pr['last'] = rec(-1)
+        if p is not None:
+            self.pr['p_min'] = min(self.pr['p_min'], float(np.min(p)))
+            self.pr['p_max'] = max(self.pr['p_max'], float(np.max(p)))
         if self.core:
             d = np.asarray(d, dtype=float)
             if n0 == 0:
@@ -468,6 +476,11 @@ class CMBLedger:
             r = (self.T1 - self.T0) - (self.d1 - self.d0)
             extra = np.sqrt(self.n_slots) * nst * (atol + rtol * self.d_max)
         bound = self.rel * self.scale + extra + floor
+        import json
+        logger.warning('CMBPROBE %s', json.dumps({'t0': self.t0, 't1': self.t1, 'T0': self.T0, 'T1': self.T1,
+            'C': float(s._core_cp * s._core_tfac * s._core_M) if not self.core else None, 'q': q,
+            'q2': self.q2, 'r': r, 'bound': bound, 'rel': self.rel, 'scale': self.scale, 'floor': floor,
+            'nst': nst, 'off': -0.5 * float(s._cmb_dr_cmb), **self.pr}))
         s.cmb_ledger = {'r': r, 'bound': bound, 'rel': self.rel, 'excluded': self.excluded}
         counts = s._cmb_ledger_counts
         if self.excluded:
