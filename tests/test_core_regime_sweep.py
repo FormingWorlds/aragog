@@ -47,6 +47,20 @@ def test_unnamed_refusal_is_a_crash(monkeypatch):
     assert 'a new bound' in (rec['crash'] or '')
 
 
+def test_unnamed_refusal_inside_the_bisection_is_a_crash(monkeypatch):
+    """An unnamed refusal at a scan state is a crash, also when the bisection towards the state
+    before it ends on a named one."""
+    temps = harness._scan(harness._budget(CASE['fe_a200']))
+    hot, cold = float(temps[1]), float(temps[2])
+
+    def guard(budget, t):
+        if t < 0.5 * (hot + cold):
+            raise ValueError('core_module: ' + ('a new bound' if t <= cold else 'crystallizes'))
+
+    monkeypatch.setattr(harness, 'refuse_unmodelled_regime', guard)
+    assert 'a new bound' in (sweep.run(CASE['fe_a200'], 50)['crash'] or '')
+
+
 def test_refusal_at_the_first_state_has_no_ledger(monkeypatch):
     """A case refused at its first state reports its stop and no ledger, and does not crash."""
     monkeypatch.setattr(
@@ -71,6 +85,7 @@ def test_non_finite_span_is_a_crash(monkeypatch):
     rec = sweep.run(CASE['fe_a200'], 50)
     assert rec['stop'] is not None
     assert 'non-finite' in (rec['crash'] or '')
+    json.dumps(rec, allow_nan=False)
 
 
 def test_all_liquid_scan_has_no_first_solid(monkeypatch):
@@ -113,9 +128,27 @@ def test_frozen_rate_covers_the_whole_freezing_range():
     assert out['frozen_end'] == pytest.approx(1.0, abs=1e-9)
 
 
+def test_frozen_handles_a_short_freezing_range():
+    """A core that freezes completely less than 100 K below its first solid reports a frozen
+    fraction of 1 at 100 K."""
+    budget = harness._budget({**CASE['zalmoxis_0.5me_a2e-05'], 'alpha': 2.6e-5})
+    g, t_m, _, _ = harness._radial(budget, 2000)
+    assert np.ptp(t_m / g) < 90.0
+    assert sweep._frozen(budget, 2000)['frozen_fraction_100K'] == pytest.approx(1.0, abs=1e-12)
+
+
 def test_ledger_quadrature_converges_on_an_alloy():
     """The ledger reference converges on an enriched alloy, split at the kinks of the budget."""
     budget = harness._budget(CASE['enriched_o10_si40_h02_a135'])
     with warnings.catch_warnings():
         warnings.simplefilter('error', IntegrationWarning)
+        sweep._ledger(budget, float(harness._scan(budget)[0]), 3234.38, 0.0)
+
+
+def test_unconverged_ledger_quadrature_raises(monkeypatch):
+    """Without the kinks of the budget the same quadrature does not converge, and the warning
+    is raised, so that the sweep counts a crash."""
+    monkeypatch.setattr(CoreEnergyBudget, '_kinks', np.empty(0))
+    budget = harness._budget(CASE['enriched_o10_si40_h02_a135'])
+    with pytest.raises(IntegrationWarning):
         sweep._ledger(budget, float(harness._scan(budget)[0]), 3234.38, 0.0)

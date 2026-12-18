@@ -36,7 +36,7 @@ from aragog.core import (
 )
 from aragog.core.regime import _N_GRID, refuse_unmodelled_regime, regime_name
 
-pytestmark = [pytest.mark.smoke, pytest.mark.timeout(60)]
+pytestmark = [pytest.mark.smoke, pytest.mark.timeout(120)]
 
 _DATA = json.loads((Path(__file__).parent / 'reference' / 'core_regime_cases.json').read_text())
 SETUP, CASES = _DATA['setup'], _DATA['cases']
@@ -190,8 +190,7 @@ def _solid(t, g, t_m):
 BOTTOM_UP = [
     c
     for c in CASES
-    if ('core' in c or c['params']['melting_curve'] in IRON_CURVES)
-    and c['path'][1] == 'bottom_up'
+    if ('core' in c or c['params']['melting_curve'] in IRON_CURVES) and 'bottom_up' in c['path']
 ]
 
 
@@ -199,24 +198,23 @@ BOTTOM_UP = [
 @pytest.mark.parametrize('case', BOTTOM_UP, ids=[c['id'] for c in BOTTOM_UP])
 def test_latent_heat_of_accepted_states(case):
     """On the accepted bottom-up states of a pure iron or quadratic curve, the capacity less the
-    secular capacity (no gravitational term without light elements) equals the latent release of
-    a radial grid of 20,000 cells, a central difference over 1 mK, to 1e-3 of the secular
-    capacity. States within 1 K of onset or of complete freezing are left out."""
+    secular and gravitational capacities equals the latent release of a radial grid of 20,000
+    cells, a central difference over 1 mK, to 1e-3 of the secular capacity. The states are those
+    of the scan and 200 more between complete freezing and onset, each accepted by the guard on
+    its own; states within 1 K of onset or complete freezing are left out."""
     budget = _budget(case)
-    temps = _scan(budget)
+    temps = np.union1d(_scan(budget), np.linspace(budget.t_freeze, budget.t_onset, 200))
     codes = np.asarray(budget.regime_batch(temps))
-    on, fr = float(budget.t_onset), float(budget.t_freeze)
-    keep = (codes == 1) & (temps < on - 1.0) & (temps > fr + 1.0)
-    if case['stop'] is not None:
-        keep &= temps > case['stop']
-    temps = temps[keep]
+    keep = (codes == 1) & (temps < budget.t_onset - 1.0) & (temps > budget.t_freeze + 1.0)
+    temps = np.array([t for t in temps[keep] if _refusal(budget, t) is None])
     assert temps.size > 10
     g, t_m, _, lat = _radial(budget, 20000)
     radial = np.array(
         [(_solid(t - 1e-3, g, t_m) - _solid(t + 1e-3, g, t_m)) @ lat / 2e-3 for t in temps]
     )
     c_sec = float(budget.secular_capacity())
-    latent = np.asarray(budget.capacity_batch(temps)) - c_sec
+    capacity = np.asarray(budget.capacity_batch(temps))
+    latent = capacity - c_sec - np.asarray(budget.gravitational_batch(temps))
     assert np.max(radial) > 0.1 * c_sec  # a capacity without latent heat fails
     assert np.max(np.abs(latent - radial)) < 1e-3 * c_sec
 
