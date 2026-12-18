@@ -85,6 +85,7 @@ def test_non_finite_span_is_a_crash(monkeypatch):
     rec = sweep.run(CASE['fe_a200'], 50)
     assert rec['stop'] is not None
     assert 'non-finite' in (rec['crash'] or '')
+    assert rec['span_max'] is None
     json.dumps(rec, allow_nan=False)
 
 
