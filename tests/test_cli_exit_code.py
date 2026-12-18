@@ -134,6 +134,7 @@ def _check_failed_snapshot(d, flag, name):
     """Check the raw flag and the missing integrals in a failure snapshot."""
     assert int(d['cvode_flag'][:]) == flag and d.cvode_flag_name == name
     d.set_auto_mask(False)
+    assert float(d['step_dE_compression_J'][:]) == 0.0
     integrals = {f.name for f in fields(SolverOutput) if f.name.startswith('step_')}
     integrals.remove('step_dE_compression_J')
     integrals.add('F_cmb')

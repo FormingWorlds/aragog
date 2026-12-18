@@ -68,6 +68,7 @@ def test_a_drain_past_the_table_minimum_fails_the_call(eos, caplog, method, marg
     assert sol.success is False and 'energy_trace' not in sol and 'energy_change' not in sol
     assert out.dt_actual == pytest.approx(sol.t[-1])
     assert np.isnan(out.F_cmb)
+    assert out.step_dE_compression_J == 0.0
     for field in dataclasses.fields(out):
         if field.name.startswith('step_') and field.name != 'step_dE_compression_J':
             assert np.isnan(getattr(out, field.name)), field.name

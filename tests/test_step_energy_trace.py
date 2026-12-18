@@ -873,6 +873,7 @@ def test_failed_callback_invalidates_step_energy(monkeypatch, case):
         reference.solve()
         assert reference.solution.status == 0
         np.testing.assert_allclose(sol.t, [0, 0.03125, 0.125, 0.28125, 0.5, 0.78125])
+        np.testing.assert_array_equal(reference.solution.t[: len(sol.t)], sol.t)
         expected = reference.solution.y[:, len(sol.t) - 1]
     else:
         assert out.dt_actual == 0
