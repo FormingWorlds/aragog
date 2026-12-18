@@ -7,6 +7,7 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
+from scipy.constants import Julian_year
 from scipy.optimize import OptimizeResult
 
 from aragog.solver import entropy_solver as es
@@ -824,9 +825,8 @@ def _assert_failed_energy(solver):
 @pytest.mark.parametrize('case', ['first', 'partial', 'deadline'])
 def test_failed_callback_invalidates_step_energy(monkeypatch, case):
     """A rejected step has no integral even if CVODE returned part of the interval."""
-    from time import monotonic
-
     solver = _energy_solver()
+    initial = solver._S0.copy()
     solver._last_compression_J = 123.0
     solve_cvode = solver._solve_cvode
 
@@ -841,13 +841,8 @@ def test_failed_callback_invalidates_step_energy(monkeypatch, case):
             return 0
 
         if case == 'deadline':
-            deadline = monotonic()
-
-            def jacobian(t, y, fy, jac, user_data=None):
-                """The callback has no time left for a Jacobian evaluation."""
-                return -1 if monotonic() >= deadline else 0
-
-            kwargs['cvode_jacfn'] = jacobian
+            # Inject the error code of a callback whose deadline has expired.
+            kwargs['cvode_jacfn'] = lambda t, y, fy, jac, user_data=None: -1
         else:
             kwargs['cvode_rhs_fn_override'] = rhs
         return solve_cvode(**kwargs)
@@ -858,21 +853,29 @@ def test_failed_callback_invalidates_step_energy(monkeypatch, case):
     assert out.cvode_flag == (-6 if case == 'deadline' else -8)
     if case == 'partial':
         assert 0 < out.dt_actual < 2
+        reference = _energy_solver()
+        reference.solve()
+        assert reference.solution.status == 0
+        (index,) = np.flatnonzero(reference.solution.t == out.time)
+        expected = reference.solution.y[:, index]
     else:
         assert out.dt_actual == 0
-    np.testing.assert_array_equal(out.S_final, solver.solution.y[: solver._n_stag, -1])
-    flux = solver._core_module_cmb_flux(out.T_core, out.S_final[0], out.S_final[-1])
+        expected = initial
+    n = solver._n_stag
+    np.testing.assert_allclose(out.S_final, expected[:n], rtol=1e-12)
+    assert out.T_core == pytest.approx(expected[n + 1], rel=1e-12)
+    flux = solver._core_module_cmb_flux(expected[n + 1], expected[0], expected[n - 1])
     assert math.isfinite(flux) and out.heat_flux[0] == pytest.approx(flux)
     assert out.step_dE_compression_J == pytest.approx(123.0)
 
 
 @needs_eos
 @pytest.mark.smoke
+@pytest.mark.physics_invariant
+@pytest.mark.usefixtures('keep_energy_trace')
 @pytest.mark.parametrize(('method', 'status'), [('cvode', 0), ('radau', 1)])
 def test_event_keeps_step_energy(method, status):
     """A cap stops a valid call before its requested end."""
-    from scipy.constants import Julian_year
-
     solver = _energy_solver(method)
     solver.parameters.energy.phase_boundary_entropy_margin = 10000.0
     solver.parameters.energy.entropy_step_cap = 0.01
@@ -884,7 +887,14 @@ def test_event_keeps_step_energy(method, status):
     assert all(math.isfinite(getattr(out, field)) for field in _FIELDS.values())
     assert out.step_dE_F_cmb_J > 0
     area = 4 * np.pi * out.r_basic[0] ** 2
-    heat = out.F_cmb * area * out.dt_actual * Julian_year
+    sol = solver.solution
+    times, states = sol.get('energy_trace') or (sol.t, sol.y)
+    n = solver._n_stag
+    flux = [solver._core_module_cmb_flux(y[n + 1], y[0], y[n - 1]) for y in states.T]
+    mean = np.trapezoid(flux, times) / (times[-1] - times[0])
+    assert out.heat_flux[0] != pytest.approx(mean, rel=1e-12)
+    assert out.F_cmb == pytest.approx(mean, rel=1e-12)
+    heat = mean * area * out.dt_actual * Julian_year
     assert heat == pytest.approx(out.step_dE_F_cmb_J, rel=1e-12)
 
 
@@ -925,7 +935,10 @@ def test_a_core_without_a_heat_ledger_has_no_tolerance_scale():
     s = _const_properties_solver()
     s.solve()
     assert s._core_bc != 'core_module'
-    assert math.isnan(s.get_state().step_core_tol_J)
+    out = s.get_state()
+    assert math.isnan(out.step_core_tol_J)
+    assert out.step_dE_F_cmb_J == 0
+    assert out.F_cmb == out.heat_flux[0] and math.isfinite(out.F_cmb)
 
 
 @pytest.mark.unit

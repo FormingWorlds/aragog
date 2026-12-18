@@ -51,9 +51,9 @@ print(f"F_heat_total:     {out.F_heat_total:.3e} W/m^2")
 
 ### Failed calls and early stops
 
-A failed call can reach several output times before it stops. Its profiles describe the last state the solver kept, which can be the initial state. The [EOS table guard](solver-method-tuning.md#eos-table-guard) discards states from the first one outside the tables. Even when `dt_actual` is positive, the call has no usable energy budget.
+A failed call can reach several output times before it stops. Its profiles describe the last state the solver kept, which can be the initial state. If the initial state lies outside the tables, the [EOS table guard](solver-method-tuning.md#eos-table-guard) keeps only that state. Otherwise it keeps the states before the first one outside the tables. Even when `dt_actual` is positive, the call has no usable energy budget.
 
-For a failed call, the step integrals, `step_solver_residual_J`, `step_core_tol_J` and the mean core heat flux `F_cmb` are `NaN` in Python and in the standalone NetCDF file that `aragog run` writes. The local flux `heat_flux[0]` still describes the retained state. The separate `step_dE_compression_J` records work from the mesh change before integration.
+For a failed call, the [step integrals](../Explanations/energy_diagnostics.md), `step_solver_residual_J`, `step_core_tol_J` and the mean core heat flux `F_cmb` are `NaN` in Python and in the standalone NetCDF file that `aragog run` writes. The local flux `heat_flux[0]` still describes the retained state. The separate `step_dE_compression_J` records work from the mesh change before integration.
 
 A valid event keeps the integrals up to the stop. A successful call with zero duration gives zero integrals and uses `heat_flux[0]` for `F_cmb`.
 
@@ -121,7 +121,7 @@ The fields are flat NumPy arrays except where noted.
 | `Cp_eff` | J/kg/K | Mass-weighted mean heat capacity |
 | `F_heat_total` | W/m² | Total surface heat flux |
 | `dt_actual` | yr | Simulated time span integrated in this call |
-| `time` | yr | Absolute time of the returned state, the last output time reached |
+| `time` | yr | Absolute time of the last state the solver kept |
 | `status` | int | `0` for success (including a CVODE root), `1` for an event or floor stop. Any other status sets `failed` to true. |
 
 ## Driving Aragog from PROTEUS
@@ -133,7 +133,7 @@ PROTEUS handles:
 - The mapping of PROTEUS config keys (`config.interior_energetics.*`, `config.interior_struct.*`) onto Aragog's `Parameters`.
 - The choice of EOS table directory (`output/data/aragog_pt/` for PALEOS-generated tables, or a SPIDER-bundled directory for parity runs).
 - The four-column external mesh file (`output/data/zalmoxis_output.dat` for Zalmoxis-coupled runs, `output/data/spider_mesh.dat` for `spider` or `dummy` structure modes) when `eos_method = 2`.
-- A retry ladder around `solve()` that calls `set_initial_dSdr_cmb()` and `_atol_sf` to recover after a `status = -1` failure.
+- A [retry ladder](../Explanations/proteus_coupling.md#3-retry-ladder) for failed calls, events without time advance and invalid core temperatures.
 
 For an end-to-end coupled run, see the [PROTEUS documentation](https://proteus-framework.org/PROTEUS).
 
