@@ -1,18 +1,21 @@
 """Freezing regimes of the core budget: regime path and first refused state of each case.
 
 The cases in ``tests/reference/core_regime_cases.json`` cover each regime the regime flag
-names on the Gaussian test core (bottom-up, top-down, snow, several zones, bottom-up then
-snow, an alloy past its eutectic, the freeze-out of an enriched alloy, the outer-core mass
-bound of a depressed iron curve) and the cores of Zalmoxis solves of 0.5, 1, 3 and 5 Earth
+names on the Gaussian test core (bottom-up, top-down, snow with up to 3 interfaces, a path
+through snow, top-down and snow again, bottom-up then snow, a snow band 0.08 K wide, an alloy
+past its eutectic, the freeze-out of an enriched alloy, the outer-core mass bound of a depressed
+iron curve, a quadratic curve whose depression fields the guard ignores) and the cores of Zalmoxis solves of 0.5, 1, 3 and 5 Earth
 masses with the PALEOS v2.0.0 unified iron and MgSiO3 tables, fitted as PROTEUS fits them
 (``fit_gaussian_core_profiles`` with the PROTEUS default core fields) at 3 thermal
-expansivities. Each case scans T_cmb over a fixed grid from above its first solid to below
-complete freezing and calls ``refuse_unmodelled_regime`` on each state alone, as the solver
-does on each accepted step.
+expansivities. Each case scans T_cmb from above its first solid to below complete freezing
+and calls ``refuse_unmodelled_regime`` on each state alone, as the solver does on each accepted
+step.
 
 ``test_regime_path_and_first_refusal`` pins what the budget does today.
 ``test_every_state_is_accepted`` states the aim of the regime work, every state of the scan
-accepted with its heat booked; it fails, strictly expected, in each case refused today.
+accepted; it fails, strictly expected, in each case refused today.
+``test_latent_heat_of_accepted_states`` checks the latent term of the bottom-up states of the
+pure iron and quadratic cases against a radial grid.
 """
 
 from __future__ import annotations
@@ -31,7 +34,7 @@ from aragog.core import (
     build_core_module_budget,
     fit_gaussian_core_profiles,
 )
-from aragog.core.regime import refuse_unmodelled_regime, regime_name
+from aragog.core.regime import _N_GRID, refuse_unmodelled_regime, regime_name
 
 pytestmark = [pytest.mark.smoke, pytest.mark.timeout(60)]
 
@@ -43,6 +46,7 @@ REFUSAL_TEXT = {
     'outer_sum': 'light-element mass fractions sum to',
     'freeze_out': 'freeze-out temperature',
 }
+IRON_CURVES = ('iron', 'quadratic')
 
 
 def _budget(case):
@@ -66,8 +70,24 @@ def _budget(case):
 
 
 def _scan(budget):
+    """CMB temperatures [K] of the scan, hottest first: a fixed grid joined with the midpoints
+    between the temperatures at which a node of the regime grid changes phase, so that each
+    regime band of a budget without enrichment holds a state. An enriched budget's band set by
+    the liquid above its boundary can be narrower than the grid step and missed."""
     on, fr = float(budget.t_onset), float(budget.t_freeze)
-    return np.linspace(1.15 * max(on, fr) + 50.0, min(on, fr) - 150.0, SETUP['scan_points'])
+    grid = np.linspace(1.15 * max(on, fr) + 50.0, min(on, fr) - 150.0, SETUP['scan_points'])
+    r = jnp.linspace(0.0, budget.profiles.r_cmb, _N_GRID)
+    nodes = np.unique(np.asarray(-budget.superheat(r, 0.0) / budget.profiles.adiabat(r, 1.0)))
+    mid = 0.5 * (nodes[1:] + nodes[:-1])
+    return np.unique(np.concatenate([grid, mid[(mid < grid[0]) & (mid > grid[-1])]]))[::-1]
+
+
+def _path(budget, temps):
+    """Regime sequence of the scan and its first solid state [K], None when no state is solid."""
+    codes = np.asarray(budget.regime_batch(temps))
+    path = [regime_name(int(c)) for i, c in enumerate(codes) if i == 0 or c != codes[i - 1]]
+    solid = np.flatnonzero(codes != 0)
+    return path, float(temps[solid[0]]) if solid.size else None
 
 
 def _refusal(budget, t):
@@ -80,7 +100,7 @@ def _refusal(budget, t):
 
 def _first_refusal(budget, temps, tol=1e-3):
     """First refused state of the scan [K] and its message, bisected to ``tol`` [K] against the
-    accepted state before it, so that a refused band narrower than the grid step is found."""
+    accepted state before it."""
     for i, t in enumerate(temps):
         if (message := _refusal(budget, t)) is not None:
             break
@@ -103,18 +123,15 @@ def _first_refusal(budget, temps, tol=1e-3):
 def test_regime_path_and_first_refusal(case):
     """Each case walks its pinned regime sequence and is refused first where pinned.
 
-    The regime sequence comes from ``regime_batch`` on the scan grid; the first solid is compared to one
-    grid step, the first refused state (bisected to 1 mK) to 10 mK. A case pinned without refusal is
-    accepted at every state of the scan.
+    The regime sequence comes from ``regime_batch`` on the scan; the first solid is compared to the
+    largest step of the scan, the first refused state (bisected to 1 mK) to 10 mK. A case pinned
+    without refusal is accepted at every state of the scan.
     """
     budget = _budget(case)
     temps = _scan(budget)
-    step = float(temps[0] - temps[1])
-    codes = np.asarray(budget.regime_batch(temps))
-    path = [regime_name(int(c)) for i, c in enumerate(codes) if i == 0 or c != codes[i - 1]]
+    path, first = _path(budget, temps)
     assert path == case['path']
-    first = float(temps[np.argmax(codes != 0)])
-    assert first == pytest.approx(case['first_solid'], abs=step)
+    assert first == pytest.approx(case['first_solid'], abs=float(np.max(-np.diff(temps))))
     stop, message = _first_refusal(budget, temps)
     if case['stop'] is None:
         assert stop is None, message
@@ -135,14 +152,73 @@ REFUSED = [c for c in CASES if c['stop'] is not None]
 def test_every_state_is_accepted(case):
     """Every state of the scan is accepted: no regime, composition or mass refusal.
 
-    Expected to fail in each case that is refused today; the marker goes when the budget books
-    the latent and gravitational heat of that regime.
+    Expected to fail in each case that is refused today; the marker goes when the budget accepts
+    that regime, with a check of its heat as ``test_latent_heat_of_accepted_states`` makes for
+    bottom-up growth.
     """
     budget = _budget(case)
     temps = _scan(budget)
     for t in temps:
         refuse_unmodelled_regime(budget, float(t))
     assert np.all(np.isfinite(np.asarray(budget.capacity_batch(temps))))
+
+
+def _radial(budget, n):
+    """Radial grid of ``n`` cells: adiabat factor and melting point [K] at the nodes, and the
+    mass [kg] and latent heat [J] of each cell, booked at its own melting point times
+    ``ds_fusion``."""
+    p = budget.profiles
+    r = np.linspace(0.0, float(p.r_cmb), n + 1)
+    g = np.asarray(p.adiabat(r, 1.0))
+    t_m = np.asarray(budget.melting_curve.t_melt(p.pressure(r)))
+    rm = 0.5 * (r[1:] + r[:-1])
+    dm = 4.0 * np.pi * rm**2 * np.asarray(p.density(rm)) * np.diff(r)
+    return g, t_m, dm, 0.5 * (t_m[1:] + t_m[:-1]) * budget.ds_fusion * dm
+
+
+def _solid(t, g, t_m):
+    """Solid fraction of each cell at CMB temperature ``t`` [K], superheat linear in a cell."""
+    s = t * g - t_m
+    a, b = s[:-1], s[1:]
+    mixed = (a < 0) != (b < 0)
+    cut = np.where(mixed, a / np.where(mixed, a - b, 1.0), 0.0)
+    return np.where(
+        mixed, np.where(a < 0, cut, 1.0 - cut), np.where((a < 0) & (b < 0), 1.0, 0.0)
+    )
+
+
+BOTTOM_UP = [
+    c
+    for c in CASES
+    if ('core' in c or c['params']['melting_curve'] in IRON_CURVES)
+    and c['path'][1] == 'bottom_up'
+]
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('case', BOTTOM_UP, ids=[c['id'] for c in BOTTOM_UP])
+def test_latent_heat_of_accepted_states(case):
+    """On the accepted bottom-up states of a pure iron or quadratic curve, the capacity less the
+    secular capacity (no gravitational term without light elements) equals the latent release of
+    a radial grid of 20,000 cells, a central difference over 1 mK, to 1e-3 of the secular
+    capacity. States within 1 K of onset or of complete freezing are left out."""
+    budget = _budget(case)
+    temps = _scan(budget)
+    codes = np.asarray(budget.regime_batch(temps))
+    on, fr = float(budget.t_onset), float(budget.t_freeze)
+    keep = (codes == 1) & (temps < on - 1.0) & (temps > fr + 1.0)
+    if case['stop'] is not None:
+        keep &= temps > case['stop']
+    temps = temps[keep]
+    assert temps.size > 10
+    g, t_m, _, lat = _radial(budget, 20000)
+    radial = np.array(
+        [(_solid(t - 1e-3, g, t_m) - _solid(t + 1e-3, g, t_m)) @ lat / 2e-3 for t in temps]
+    )
+    c_sec = float(budget.secular_capacity())
+    latent = np.asarray(budget.capacity_batch(temps)) - c_sec
+    assert np.max(radial) > 0.1 * c_sec  # a capacity without latent heat fails
+    assert np.max(np.abs(latent - radial)) < 1e-3 * c_sec
 
 
 class _ExpMeltingCurve:

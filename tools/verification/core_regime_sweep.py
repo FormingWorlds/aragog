@@ -4,19 +4,22 @@ Runs each case of ``tests/reference/core_regime_cases.json`` over its scan of CM
 temperatures and prints one JSON line per case and a count table:
 
 - stop: the first state that ``refuse_unmodelled_regime`` refuses, bisected to 1 mK;
-- crash: any other exception, or a non-finite capacity or heat change in an accepted state;
-- ledger: at 8 accepted states, the sum of ``heat_change`` over the scan steps from the top of
-  the scan (as the solver books it, step by step) against an adaptive quadrature of
-  ``capacity_batch`` (substitution T = T_onset - u^2 below onset), failed when the relative
-  difference exceeds 1e-6 of the heat that left the core; ``span_max`` is the same difference
-  for one ``heat_change`` call over the whole span, the form ``heat_content`` takes;
-- frozen (pure iron curves only): the latent heat that solid would release over the whole
-  regime sequence, from the superheat on a radial grid, with each shell booked at its own
-  melting temperature times ``ds_fusion``; its largest rate over 1 K and 10 K steps below
-  the first solid, as a multiple of the secular capacity, the largest frozen mass per kelvin
-  [kg/K] over the same steps, and the frozen mass fraction 1, 10 and 100 K below the first
-  solid. A bottom-up case checks this instrument against the
-  budget's own ``latent_capacity``.
+- crash: any other exception, a refusal of a kind the harness does not name, an adaptive
+  quadrature that does not converge, or a non-finite capacity, heat change or ledger difference
+  in an accepted state;
+- ledger: at up to 8 accepted states, the sum of ``heat_change`` over the scan steps from the
+  top of the scan (as the solver books it, step by step) against an adaptive quadrature of
+  ``capacity_batch`` (substitution T = T_onset - u^2 below onset, split at freeze-out and at
+  the kinks of the budget), failed when the relative difference exceeds 1e-6 of the heat that
+  left the core; ``span_max`` is the same difference for one ``heat_change`` call over the
+  whole span, the form ``heat_content`` takes. Both integrate the same capacity: the ledger
+  checks how the heat is booked, not the capacity terms;
+- frozen (pure iron curves only): the latent heat that solid would release from the first solid
+  to complete freezing, from the superheat on a radial grid, with each shell booked at its own
+  melting temperature times ``ds_fusion``; its largest rate over 1 K and 10 K steps, as a
+  multiple of the secular capacity, the largest frozen mass per kelvin [kg/K] over the same
+  steps, and the frozen mass fraction 1, 10 and 100 K below the first solid. A bottom-up case
+  checks this instrument against the budget's own ``latent_capacity``.
 
 ``--write-pins`` writes the path, first solid, stop and refusal kind of each case back into the
 case file.
@@ -31,10 +34,11 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import warnings
 from pathlib import Path
 
 import numpy as np
-from scipy.integrate import quad
+from scipy.integrate import IntegrationWarning, quad
 
 ROOT = Path(__file__).resolve().parents[2]
 CASE_FILE = ROOT / 'tests' / 'reference' / 'core_regime_cases.json'
@@ -44,7 +48,7 @@ LEDGER_TOL = 1e-6
 def _kind(message):
     from tests.test_core_regime_harness import REFUSAL_TEXT
 
-    return next((k for k, text in REFUSAL_TEXT.items() if text in message), 'other')
+    return next((k for k, text in REFUSAL_TEXT.items() if text in message), None)
 
 
 def _capacity(budget, t):
@@ -53,50 +57,49 @@ def _capacity(budget, t):
 
 def _ledger(budget, t_top, t, booked):
     """Relative differences of the booked change and of one ``heat_change(t_top, t - t_top)``
-    call against an adaptive quadrature of the capacity."""
+    call against an adaptive quadrature of the capacity; a quadrature warning is raised."""
     on = float(budget.t_onset)
-    hi = max(t, on)
-    total = -quad(
-        lambda x: _capacity(budget, x), hi, t_top, epsabs=0.0, epsrel=1e-12, limit=200
-    )[0]
-    if t < on:
-        kink = [np.sqrt(on - fr) for fr in [float(budget.t_freeze)] if t < fr < on]
-        total -= quad(
-            lambda u: 2.0 * u * _capacity(budget, on - u * u),
-            0.0,
-            np.sqrt(on - t),
+    kinks = [*np.asarray(budget._kinks), float(budget.t_freeze)]
+    kink = sorted(np.sqrt(on - k) for k in kinks if t < k < on)
+    with warnings.catch_warnings():
+        warnings.simplefilter('error', IntegrationWarning)
+        total = -quad(
+            lambda x: _capacity(budget, x),
+            max(t, on),
+            t_top,
             epsabs=0.0,
             epsrel=1e-12,
             limit=200,
-            points=kink or None,
         )[0]
+        if t < on:
+            total -= quad(
+                lambda u: 2.0 * u * _capacity(budget, on - u * u),
+                0.0,
+                np.sqrt(on - t),
+                epsabs=0.0,
+                epsrel=1e-12,
+                limit=200,
+                points=kink or None,
+            )[0]
     span = float(budget.heat_change(t_top, t - t_top))
     return abs(booked - total) / abs(total), abs(span - total) / abs(total), booked
 
 
-def _frozen(budget, n_radial, d_t=0.05, span=400.0):
+def _frozen(budget, n_radial, d_t=0.05):
     """Latent release of a pure iron core on a radial grid; see the module docstring."""
-    p = budget.profiles
-    r = np.linspace(0.0, float(p.r_cmb), n_radial + 1)
-    g = np.asarray(p.adiabat(r, 1.0))
-    t_m = np.asarray(budget.melting_curve.t_melt(p.pressure(r)))
-    rm = 0.5 * (r[1:] + r[:-1])
-    dm = 4.0 * np.pi * rm**2 * np.asarray(p.density(rm)) * np.diff(r)
-    lat = 0.5 * (t_m[1:] + t_m[:-1]) * budget.ds_fusion * dm
+    from tests.test_core_regime_harness import _radial, _solid
+
+    g, t_m, dm, lat = _radial(budget, n_radial)
     t_first = float(np.max(t_m / g))
+    span = t_first - float(np.min(t_m / g)) + 10.0
     temps = t_first - np.arange(0.0, span + d_t / 2, d_t)
-
-    def solid(t):
-        s = t * g - t_m
-        a, b = s[:-1], s[1:]
-        frac = np.where((a < 0) & (b < 0), 1.0, 0.0)
-        mixed = (a < 0) != (b < 0)
-        cut = np.where(mixed, a / np.where(mixed, a - b, 1.0), 0.0)
-        return np.where(mixed, np.where(a < 0, cut, 1.0 - cut), frac)
-
-    lam, mass = np.array([[f @ lat, f @ dm] for f in map(solid, temps)]).T
+    lam, mass = np.array([[f @ lat, f @ dm] for f in (_solid(t, g, t_m) for t in temps)]).T
     c_sec = float(budget.secular_capacity())
-    out = {'t_first_radial': round(t_first, 3), 'grid_check': None}
+    out = {
+        't_first_radial': round(t_first, 3),
+        'grid_check': None,
+        'frozen_end': mass[-1] / dm.sum(),
+    }
     for w in (1.0, 10.0):
         k = int(round(w / d_t))
         out[f'max_rate_{w:g}K_over_c_sec'] = float(np.max(lam[k:] - lam[:-k]) / w / c_sec)
@@ -106,43 +109,43 @@ def _frozen(budget, n_radial, d_t=0.05, span=400.0):
     probe = t_first - 0.25 * span
     if int(np.asarray(budget.regime_batch(np.full(8, probe)))[0]) == 1:  # bottom-up: canary
         h = 1e-3
-        rate = (solid(probe - h) - solid(probe + h)) @ lat / (2 * h)
+        rate = (_solid(probe - h, g, t_m) - _solid(probe + h, g, t_m)) @ lat / (2 * h)
         out['grid_check'] = float(rate / float(budget.latent_capacity(probe)) - 1.0)
     return out
 
 
 def run(case, n_radial):
     from aragog.core.melting import IronMeltingCurve
-    from tests.test_core_regime_harness import _budget, _first_refusal, _scan
+    from tests.test_core_regime_harness import _budget, _first_refusal, _path, _scan
 
     rec = {'id': case['id']}
     try:
         budget = _budget(case)
         temps = _scan(budget)
-        codes = np.asarray(budget.regime_batch(temps))
-        rec['path'] = [
-            regime
-            for i, regime in enumerate(_names(codes))
-            if i == 0 or codes[i] != codes[i - 1]
-        ]
-        rec['first_solid'] = round(float(temps[np.argmax(codes != 0)]), 2)
+        rec['path'], first = _path(budget, temps)
+        rec['first_solid'] = None if first is None else round(first, 2)
         stop, message = _first_refusal(budget, temps)
         rec['stop'] = None if stop is None else round(stop, 2)
         rec['refusal'] = None if stop is None else _kind(message)
+        if stop is not None and rec['refusal'] is None:
+            raise ValueError(f'refusal of a kind the harness does not name: {message}')
         accepted = temps if stop is None else temps[temps > stop]
         cap = np.asarray(budget.capacity_batch(accepted))
         steps = [
             budget.heat_change(float(a), float(b - a)) for a, b in zip(accepted, accepted[1:])
         ]
         booked = np.concatenate([[0.0], np.cumsum(steps)])
-        picks = np.linspace(1, accepted.size - 1, 8).astype(int)
-        ledger = [
-            _ledger(budget, float(temps[0]), float(accepted[i]), booked[i]) for i in picks
-        ]
-        rec['ledger_max'] = max(e for e, _, _ in ledger)
-        rec['span_max'] = max(e for _, e, _ in ledger)
-        finite = np.all(np.isfinite(cap)) and np.all(np.isfinite(booked))
-        rec['crash'] = None if finite else 'non-finite capacity or heat change'
+        picks = np.unique(np.linspace(1, max(accepted.size - 1, 1), 8).astype(int))
+        picks = picks[picks < accepted.size]
+        ledger = np.array(
+            [_ledger(budget, float(temps[0]), float(accepted[i]), booked[i]) for i in picks]
+        ).reshape(-1, 3)
+        rec['ledger_max'] = float(np.max(ledger[:, 0])) if picks.size else None
+        rec['span_max'] = float(np.max(ledger[:, 1])) if picks.size else None
+        finite = all(np.all(np.isfinite(x)) for x in (cap, booked, ledger))
+        rec['crash'] = (
+            None if finite else 'non-finite capacity, heat change or ledger difference'
+        )
         curve = budget.melting_curve
         if isinstance(curve, IronMeltingCurve) and curve.light_element_fraction == 0.0:
             rec['frozen'] = _frozen(budget, n_radial)
@@ -151,17 +154,13 @@ def run(case, n_radial):
     return rec
 
 
-def _names(codes):
-    from aragog.core.regime import regime_name
-
-    return [regime_name(int(c)) for c in codes]
-
-
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument('--write-pins', action='store_true')
     parser.add_argument('--n-radial', type=int, default=20000)
     args = parser.parse_args(argv)
+    if args.n_radial < 1:
+        parser.error('--n-radial must be at least 1')
     sys.path[:0] = [str(ROOT)]
     data = json.loads(CASE_FILE.read_text())
     recs = []
@@ -171,8 +170,8 @@ def main(argv=None):
         recs.append(rec)
     stops = sum(r.get('stop') is not None for r in recs)
     crashes = sum(r.get('crash') is not None for r in recs)
-    ledger = sum(r.get('ledger_max', 0.0) > LEDGER_TOL for r in recs)
-    span = sum(r.get('span_max', 0.0) > LEDGER_TOL for r in recs)
+    ledger = sum((r.get('ledger_max') or 0.0) > LEDGER_TOL for r in recs)
+    span = sum((r.get('span_max') or 0.0) > LEDGER_TOL for r in recs)
     print(
         f'cases {len(recs)}  stops {stops}  crashes {crashes}  ledger above {LEDGER_TOL:g}: '
         f'{ledger}  one-span heat change above {LEDGER_TOL:g}: {span}'
