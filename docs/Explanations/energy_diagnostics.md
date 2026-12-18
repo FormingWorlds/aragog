@@ -9,7 +9,7 @@ The first track answers _did the simulation conserve energy as a physical princi
 
 ## Per-call integrals (`SolverOutput`)
 
-Every call to `EntropySolver.solve()` returns a [`SolverOutput`](../Reference/api/aragog.solver.md) with the energy-related integrals computed over the actual CVODE sub-step trajectory.
+After `EntropySolver.solve()`, call `get_state()` and [check the solve outcome](../How-to/usage.md#failed-calls-and-early-stops). The integrals below apply to successful calls.
 
 | Field [J] | Definition | Sign convention |
 |---|---|---|
@@ -21,7 +21,9 @@ Every call to `EntropySolver.solve()` returns a [`SolverOutput`](../Reference/ap
 | `step_dE_Q_tidal_cons_J` | $+\int Q_\text{tidal}\,dt$ (frozen mass) | Non-negative; uses fixed $\rho_\text{struct}\,V$ |
 | `step_solver_residual_J` | $\int (\text{LHS} - \text{RHS})\,dt$ | $\sim 0$ at machine precision |
 
-All integrals use the trapezoidal rule on the integrator's accepted sub-steps and output points. On the CVODE path they are evaluated while CVODE steps, in chunks of 2048 nodes, and the nodes are not stored: the integrals are running trapezoid sums. A node waits until CVODE has returned the output time after it, so a failed call books no state past its last returned output; the memory of a call grows with the steps of one output interval (at most `max_steps`), not with its step count, while the cost follows the number of accepted CVODE steps, not `cvode_output_points` (`aragog.solver.energy_stream`). A failed call reports zero. When running CVODE with the JAX right-hand side factory, the per-node powers of a chunk are evaluated with a compiled JAX batch function. On other paths (SciPy, CVODE without the JAX factory, or boundary modes without a JAX RHS), the powers are evaluated node by node in Python using NumPy; on the SciPy path the nodes are the accepted steps that `solve_ivp` returns. Integrating over the actual CVODE trajectory rather than between end-of-step snapshots is required because a single CVODE phase-boundary spike on a coarse end-of-step interpolation can shift the integral by orders of magnitude.
+### Integration over a call
+
+All integrals use the trapezoidal rule on the integrator's accepted sub-steps and output points. On the CVODE path they are evaluated while CVODE steps, in chunks of 2048 nodes, and the nodes are not stored: the integrals are running trapezoid sums. A node waits until CVODE has returned the output time after it, so a failed call books no state past its last returned output; the memory of a call grows with the steps of one output interval (at most `max_steps`), not with its step count, while the cost follows the number of accepted CVODE steps, not `cvode_output_points` (`aragog.solver.energy_stream`). When running CVODE with the JAX right-hand side factory, the per-node powers of a chunk are evaluated with a compiled JAX batch function. On other paths (SciPy, CVODE without the JAX factory, or boundary modes without a JAX RHS), the powers are evaluated node by node in Python using NumPy; on the SciPy path the nodes are the accepted steps that `solve_ivp` returns. Integrating over the actual CVODE trajectory rather than between end-of-step snapshots is required because a single CVODE phase-boundary spike on a coarse end-of-step interpolation can shift the integral by orders of magnitude.
 
 The two surface-flux integrals (`step_dE_F_int_J` and `step_dE_F_cmb_J`) are area-weighted only and have no mass-weighting variant. The volumetric source integrals come in two flavours, distinguished by the mass weighting on $Q_\text{radio} = \rho\,h_\text{radio}\,V$ and $Q_\text{tidal} = \rho\,h_\text{tidal}\,V$:
 
@@ -40,9 +42,11 @@ with $\Delta t_\text{call}$ the total time integrated over the call in seconds (
 
 When CVODE runs with the JAX factory, the per-call diagnostics come directly from the JAX right-hand side that CVODE integrates. The core-mantle-boundary heat flux $F_\text{cmb}$ and its time integral differ from the NumPy evaluation by up to $1.7\times 10^{-6}$ relative. This difference arises because the NumPy equation of state evaluates thermal expansivity $\alpha$ from tabulated grids, whereas the JAX equation of state derives $\alpha$ from the thermodynamic Maxwell identity. The physical evolution trajectory does not change.
 
+### Mean and local fluxes
+
 On a call where the flux varies smoothly the step-average and the end-of-step value agree to the sub-step resolution. When a step cap fires a solver root, the call and its integrals end at that root. On a call that spans a sharp transient the two differ by design. Over the first integrated step of a magma-ocean start the mean flux can exceed the end-of-step value by more than an order of magnitude. At a phase-boundary crossing the end-of-step interpolation can collapse toward zero at an internal spike while the conserved step-average tracks the physical flux. Reporting the step-average keeps the column consistent with `step_dE_F_cmb_J` and free of that interpolation artefact.
 
-For an insulating core ($F_\text{cmb} = 0$ boundary condition) the column reports the boundary-consistent zero. When no time is integrated over the call ($\Delta t_\text{call} = 0$, a duplicate output row) the column falls back to the instantaneous basic-node-0 flux. The flux the boundary condition applies at the end of the call is available as `heat_flux[0]` on `SolverOutput`; a prescribed CMB temperature (`inner_boundary_condition = 3`) imposes no flux, and there `heat_flux[0]` is the flux computed with the entropy gradient of the first interior basic node.
+For an insulating core ($F_\text{cmb} = 0$ boundary condition) the column reports the boundary-consistent zero. When a successful call spans no time ($\Delta t_\text{call} = 0$, a duplicate output row) the column falls back to the instantaneous basic-node-0 flux. The flux the boundary condition applies at the end of the call is available as `heat_flux[0]` on `SolverOutput`; a prescribed CMB temperature (`inner_boundary_condition = 3`) imposes no flux, and there `heat_flux[0]` is the flux computed with the entropy gradient of the first interior basic node.
 
 ## State-heat and compression terms
 

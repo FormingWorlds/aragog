@@ -93,7 +93,7 @@ The walker uses `dataclasses.asdict` plus a numpy-array-to-list pass, so `energy
 aragog run <config.toml> --eos-dir <path> [--initial-entropy <S0>] [options]
 ```
 
-Solves a configured run in full and writes a NetCDF snapshot.
+The command writes a NetCDF snapshot. See [energy output on failed calls and early stops](../How-to/usage.md#failed-calls-and-early-stops).
 Solver status 0 (success) and 1 (stop at a step-cap event, or, with the floor on (`energy.eos_floor_margin` > 0), a call that the EOS floor does not let advance; see [Solver method tuning](../How-to/solver-method-tuning.md#eos-floor)) are successful runs, any other status is a failure (`SolverOutput.failed`). If the integration fails, the command writes the state at the last successful output time (the initial state if the solver fails before the first output) and exits with status 1. A run stopped early by a per-call step cap (`energy.phi_step_cap`, `energy.temperature_step_cap` or `energy.entropy_step_cap`) exits 0, with the snapshot at the stop time.
 Mirrors the Python recipe in [Tutorials: First run](../Tutorials/firstrun.md): load `Parameters`, initialise the solver, set the initial-condition state vector, solve, and call `SolverOutput.to_netcdf`.
 

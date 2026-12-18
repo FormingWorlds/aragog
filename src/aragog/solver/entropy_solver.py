@@ -5751,9 +5751,9 @@ class EntropySolver:
     def _solve_call(self, _floor_discard: str | None, last_accepted: object) -> None:
         """Run the BDF time integration of one call.
 
-        A successful solve also stores the per-call energy integrals on the result as
-        ``energy_integrals`` (see ``_compute_step_energy_integrals``); a failed one stores
-        zeros. With the rheology off, a call that leaves the EOS tables fails with status -1
+        A successful call stores the result of ``_compute_step_energy_integrals`` in
+        ``energy_integrals``. A failed call stores NaN for each entry.
+        With the rheology off, a call that leaves the EOS tables fails with status -1
         (see ``_eos_table_failure``), or raises ``AcceptedStateRangeError`` with
         ``strict_accepted_range`` on. ``_floor_discard`` (internal) refuses the call with that
         warning: a call whose floor root returns a state below the EOS table, or stops at the
@@ -6603,7 +6603,7 @@ class EntropySolver:
         sol.lid_cap_excess = math.nan  # the energy replay sets it from the trace
         sol.lid_weight_max = math.nan  # the energy replay sets it with a lid
         if self.stop_early:
-            sol.energy_integrals = dict(_ZERO_ENERGY_INTEGRALS)
+            sol.energy_integrals = dict.fromkeys(_ZERO_ENERGY_INTEGRALS, math.nan)
             return
         budget = getattr(self, '_core_module_budget', None)
         if self._core_bc == 'core_module' and budget is not None:
