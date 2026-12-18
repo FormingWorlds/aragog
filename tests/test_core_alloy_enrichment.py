@@ -930,7 +930,14 @@ def test_a_span_without_a_table_node_keeps_its_heat_change():
     assert _make({})._kinks.size == 0
 
 
-EUTECTIC_ALLOY = {'melting_curve': 'alloy', 'w_S': 0.03, 'D_S': 0.0, 'beta_S': 0.5}
+# At this alpha the core grows from the centre where the outer core reaches the eutectic.
+EUTECTIC_ALLOY = {
+    'melting_curve': 'alloy',
+    'w_S': 0.03,
+    'D_S': 0.0,
+    'beta_S': 0.5,
+    'alpha': 1e-7,
+}
 
 
 def _past_eutectic(budget, t_cmb, at_cmb=False):
@@ -986,12 +993,9 @@ def test_the_eutectic_crossing_at_the_boundary_is_a_kink(eutectic_crossing):
     assert np.min(np.abs(budget._kinks - crossing)) < 1e-9
 
 
-@pytest.mark.parametrize(
-    'eutectic_crossing', [FIXED_EUTECTIC_ALLOY], indirect=True, ids=['fixed-O']
-)
-def test_the_fixed_alloy_grows_from_the_centre_at_its_eutectic_crossing(eutectic_crossing):
-    """Within 1 K on both sides of its crossing the O alloy of fixed composition grows from the
-    centre, so its kink and split checks run on states the budget accepts."""
+def test_the_alloy_grows_from_the_centre_at_its_eutectic_crossing(eutectic_crossing):
+    """Within 1 K on both sides of its crossing the alloy grows from the centre, so its kink and
+    split checks run on states the budget accepts."""
     budget, crossing = eutectic_crossing
     for t_cmb in (crossing + 1.0, crossing + 0.5, crossing - 0.5, crossing - 1.0):
         assert int(crystallization_regime(budget, t_cmb)) == REGIME_BOTTOM_UP, t_cmb
@@ -1001,8 +1005,8 @@ def test_the_fixed_alloy_grows_from_the_centre_at_its_eutectic_crossing(eutectic
 def test_a_heat_change_across_the_eutectic_crossing_is_split_there(eutectic_crossing, span):
     """The heat change across the crossing equals the sum of its 2 parts at the crossing, to
     1e-10 of it plus the heat of 4 float spacings of the temperature, by which the changes of
-    the parts round, and of the capacity step there over 3e-11 K, about 4 times the measured gap
-    between the crossing and the kink (7e-12 K)."""
+    the parts round, and of the capacity step there over 3e-11 K, about 3 times the largest
+    measured gap between the crossing and the kink (9e-12 K)."""
     budget, crossing = eutectic_crossing
     a, b = crossing + 0.5 * span, crossing - 0.5 * span
     whole = budget.heat_change(a, b - a)
