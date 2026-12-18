@@ -498,7 +498,7 @@ class CMBLedger:
             'C': float(s._core_cp * s._core_tfac * s._core_M) if not self.core else None, 'q': q,
             'q2': self.q2, 'r': r, 'bound': bound, 'rel': self.rel, 'scale': self.scale, 'floor': floor,
             'nst': nst, 'off': -0.5 * float(s._cmb_dr_cmb), **self.pr}))
-        if abs(r) > bound and self.arr:
+        if (abs(r) > bound or 3010.0 < self.t1 < 3060.0) and self.arr:
             np.savez(f'cmbprobe_{self.t1:.6f}_{abs(r):.4e}.npz', nodes=np.hstack(self.arr), q=q, C=float(s._core_cp * s._core_tfac * s._core_M),
                      rhs=np.hstack(self.rhs) if getattr(self, 'rhs', None) else np.zeros((5, 0)), area=float(s._cmb_area))
         s.cmb_ledger = {'r': r, 'bound': bound, 'rel': self.rel, 'excluded': self.excluded}
