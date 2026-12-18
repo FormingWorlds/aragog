@@ -129,12 +129,14 @@ def test_frozen_rate_covers_the_whole_freezing_range():
 
 
 def test_frozen_handles_a_short_freezing_range():
-    """A core that freezes completely less than 100 K below its first solid reports a frozen
-    fraction of 1 at 100 K."""
-    budget = harness._budget({**CASE['zalmoxis_0.5me_a2e-05'], 'alpha': 2.6e-5})
-    g, t_m, _, _ = harness._radial(budget, 2000)
+    """A core that freezes completely less than 100 K below its first solid is no crash and
+    reports a frozen fraction of 1 at 100 K."""
+    case = {**CASE['zalmoxis_0.5me_a2e-05'], 'alpha': 2.6e-5}
+    g, t_m, _, _ = harness._radial(harness._budget(case), 2000)
     assert np.ptp(t_m / g) < 90.0
-    assert sweep._frozen(budget, 2000)['frozen_fraction_100K'] == pytest.approx(1.0, abs=1e-12)
+    rec = sweep.run(case, 2000)
+    assert rec['crash'] is None
+    assert rec['frozen']['frozen_fraction_100K'] == pytest.approx(1.0, abs=1e-12)
 
 
 def test_ledger_quadrature_converges_on_an_alloy():
