@@ -1,0 +1,53 @@
+"""The CVODE options of an entropy call.
+
+Module under test: ``aragog.solver.entropy_solver._cvode_options``.
+"""
+
+from __future__ import annotations
+
+import numpy as np
+import pytest
+
+import aragog.solver.entropy_solver as es
+
+pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
+
+BASE = {
+    'old_api': False,
+    'rtol': 1e-9,
+    'atol': None,
+    'lmm_type': 'BDF',
+    'nonlinsolver': 'newton',
+    'max_steps': 500,
+    'order': 2,
+    'max_nonlin_iters': 10,
+    'max_conv_fails': 25,
+}
+BAND = {'linsolver': 'band', 'lband': 2, 'uband': 2}
+DENSE = {'linsolver': 'dense'}
+
+
+@pytest.mark.parametrize(
+    'atol, max_step, banded, tail',
+    [
+        (1e-8, 31557.6, True, {**BAND, 'max_step_size': 31557.6}),
+        (np.array([3.3e-10, 2.1e-2]), 1.0, False, {**DENSE, 'max_step_size': 1.0}),
+        (1e-8, np.inf, False, DENSE),
+        (1e-8, -np.inf, True, BAND),
+        (1e-8, np.nan, False, DENSE),
+        (1e-8, None, False, DENSE),
+    ],
+    ids=['band-capped', 'dense-vector-atol', 'inf', '-inf', 'nan', 'none'],
+)
+def test_the_options_follow_the_solver_and_the_step_cap(atol, max_step, banded, tail):
+    """The fixed BDF and Newton options, rtol, atol unchanged (one value or one per component),
+    the step budget, the banded or dense solver, and max_step_size only for a finite cap, in this
+    order."""
+    opts = es._cvode_options(1e-9, atol, 500, max_step, banded)
+    want = {**BASE, 'atol': atol, **tail}
+    assert list(opts) == list(want)
+    assert opts['atol'] is atol
+    np.testing.assert_equal(
+        {k: v for k, v in opts.items() if k != 'atol'},
+        {k: v for k, v in want.items() if k != 'atol'},
+    )

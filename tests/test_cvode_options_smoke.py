@@ -5,13 +5,19 @@ Module under test: ``aragog.solver.entropy_solver`` (``EntropySolver._solve_cvod
 
 from __future__ import annotations
 
+import inspect
+
 import numpy as np
 import pytest
 
 import aragog.solver.entropy_solver as es
 from tests.test_entropy_solver_const_properties_smoke import _build_const_properties_parameters
 
-pytestmark = [pytest.mark.unit, pytest.mark.timeout(300)]
+pytestmark = [
+    pytest.mark.smoke,
+    pytest.mark.timeout(60),
+    pytest.mark.skipif(es._scikits_cvode is None, reason='scikits-odes-sundials not installed'),
+]
 
 CALLBACKS = ('rootfn', 'nr_rootfns', 'jacfn')
 BASE = {
@@ -29,14 +35,22 @@ SOLVERS = {
 
 
 def _solve(monkeypatch, core_bc):
-    """One CVODE solve of a 10-node constant-property mantle; returns the options of each call."""
+    """One CVODE solve of a 10-node constant-property mantle; returns the solver, the options of
+    each CVODE call and the atol and max_step [solver units] that ``_solve_cvode`` received."""
     seen, real = [], es._scikits_cvode
+    args, real_call = [], es.EntropySolver._solve_cvode
 
     def record(rhs, **opts):
         seen.append(dict(opts))
         return real(rhs, **opts)
 
+    def record_call(self, *a, **k):
+        bound = inspect.signature(real_call).bind(self, *a, **k).arguments
+        args.append((np.array(bound['atol'], dtype=float), float(bound['max_step'])))
+        return real_call(self, *a, **k)
+
     monkeypatch.setattr(es, '_scikits_cvode', record)
+    monkeypatch.setattr(es.EntropySolver, '_solve_cvode', record_call)
     p = _build_const_properties_parameters(n_nodes=10, end_time=5.0)
     bc = p.boundary_conditions
     bc.inner_boundary_condition, bc.core_bc = 1, core_bc
@@ -49,37 +63,24 @@ def _solve(monkeypatch, core_bc):
         s.set_initial_dSdr_cmb(-2.0e-5)
     s.set_initial_entropy(3050.0)
     s.solve()
-    assert seen, 'the solve made no CVODE call'
-    return s, seen
+    assert seen and len(seen) == len(args), (len(seen), len(args))
+    return s, seen, args
 
 
 @pytest.mark.parametrize('core_bc', sorted(SOLVERS))
 def test_a_call_passes_the_cvode_options_of_its_mode(monkeypatch, core_bc):
     """BDF to order 2, Newton with 10 iterations and 25 convergence failures, the step budget and
-    rtol of the solver, the per-state atol, and the banded solver only for quasi_steady."""
-    s, seen = _solve(monkeypatch, core_bc)
-    for opts in seen:
-        fixed = {k: opts[k] for k in opts if k not in CALLBACKS + ('rtol', 'atol', 'max_steps')}
-        fixed.pop('max_step_size', None)
-        assert fixed == {**BASE, **SOLVERS[core_bc]}
+    rtol of the solver, the banded solver only for quasi_steady, the step cap it was given, and an
+    atol that is the physical atol of the solver on every state component (entropy scale S_ref,
+    CMB gradient scale dSdr_ref)."""
+    s, seen, args = _solve(monkeypatch, core_bc)
+    scale = np.full(np.size(s._S0), s._S_ref)
+    scale[s._n_stag :] = s._dSdr_ref
+    for opts, (atol, max_step) in zip(seen, args, strict=True):
+        skip = CALLBACKS + ('rtol', 'atol', 'max_steps', 'max_step_size')
+        assert {k: v for k, v in opts.items() if k not in skip} == {**BASE, **SOLVERS[core_bc]}
         assert opts['max_steps'] == s._max_steps
         assert opts['rtol'] == s.parameters.solver.rtol
-        assert np.ndim(opts['atol']) == 1 and np.size(opts['atol']) == np.size(s._S0)
-        assert opts.get('max_step_size', 1.0) > 0.0
-
-
-@pytest.mark.parametrize('core_bc', sorted(SOLVERS))
-def test_the_option_helper_gives_the_options_of_the_call(monkeypatch, core_bc):
-    """``_cvode_options`` gives the options of each call before its callbacks, in the same order."""
-    _, seen = _solve(monkeypatch, core_bc)
-    for opts in seen:
-        base = {k: v for k, v in opts.items() if k not in CALLBACKS}
-        built = es._cvode_options(
-            opts['rtol'],
-            opts['atol'],
-            opts['max_steps'],
-            opts.get('max_step_size'),
-            core_bc == 'quasi_steady',
-        )
-        assert list(built) == list(base)
-        np.testing.assert_equal(built, base)
+        np.testing.assert_array_equal(opts['atol'], atol)
+        np.testing.assert_allclose(opts['atol'] * scale, s.parameters.solver.atol, rtol=1e-12)
+        assert np.isfinite(max_step) and opts['max_step_size'] == max_step
