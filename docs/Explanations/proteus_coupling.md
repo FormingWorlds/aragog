@@ -58,7 +58,11 @@ Solid-state mantle rheology (`[phase_solid.rheology]`), with stagnant-lid growth
 
 PROTEUS retries a [failed integration](../How-to/usage.md#failed-calls-and-early-stops). It also retries an event with `status = 1` if `dt_actual` is zero or negative, since the coupled model needs time to advance. Other reasons for a retry are a non-finite core temperature or a core temperature change above $\max(3000\ \mathrm{K}, 1500\ \mathrm{K} \times M/M_\oplus)$.
 
-Each retry starts again from the state at the start of the call. The ladder halves the interval and scales atol, over up to 6 attempts; for a `CV_TOO_MUCH_WORK` stall it first raises the CVODE step budget and loosens rtol, over up to 8 attempts. An exhausted ladder, or an error that `solver.solve()` raises (a `CMBClosureError`, for example), skips the interior step: PROTEUS keeps the previous interior state, sets the energies of the call to 0 and advances the other modules. The third failed step in a row (`_ARAGOG_MAX_CONSECUTIVE_FAILS` in `proteus/interior_energetics/wrapper.py` of PROTEUS) stops the run; a successful call resets the count to zero.
+Each retry starts from the state at the start of the call. The usual sequence halves the interval and scales the absolute tolerance over up to 6 attempts. For a `CV_TOO_MUCH_WORK` stall, PROTEUS first raises the CVODE step budget and loosens the relative tolerance. It allows up to 8 attempts in this case.
+
+If an accepted state lies outside the EOS tables, `solver.solve()` raises `AcceptedStateRangeError`. PROTEUS retries with half the interval and the original solver controls. If this error occurs on the last attempt, PROTEUS stops the run with status 21.
+
+For an ordinary integration failure that exhausts the retries, or a `CMBClosureError`, PROTEUS skips the interior step. It keeps the previous interior state, sets the energies of the call to 0 and advances the other modules. The third consecutive skipped step stops the run (`_ARAGOG_MAX_CONSECUTIVE_FAILS` in `proteus/interior_energetics/wrapper.py`). A successful call resets the count to zero.
 
 ### 4. NetCDF snapshot
 

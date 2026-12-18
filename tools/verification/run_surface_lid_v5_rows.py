@@ -81,6 +81,8 @@ def _solver_class(lid: bool, closure: str, rec: dict):
         def solve(self, *a, **k):
             out = super().solve(*a, **k)
             sol = self._solution
+            if es_mod._status_failed(sol.status):
+                raise RuntimeError(f'Lid solve failed with status {sol.status}')
             ei = sol.energy_integrals
             dX = float(self._lid_heat_change(sol.y[:, 0], sol.y[:, -1])) if lid else 0.0
             miss = ei['state_heat'] - sum(ei[n] for n in POWERS)
@@ -171,13 +173,16 @@ def collect(out: Path, inputs: list[Path]) -> None:
         key = f'{t}:{r["row"]}:{"on" if r["lid"] else "off"}:{r["closure"]}'
         if key in table:
             raise SystemExit(f'two runs of {key}')
+        guards = [c['guard'] for c in r['calls']]
+        if not np.all(np.isfinite(guards)):
+            raise SystemExit(f'non-finite energy guard for {key}')
         table[key] = {
             **{k: r['result'][k] for k in OBSERVABLES[t]},
             'exceeds': int(r['result'][EXCEEDS[t]]),
             'handover_t': r['handover_t'],
             'floor_steps': r['floor_steps'],
             'checked_steps': r['checked_steps'],
-            'guard_max': max(c['guard'] for c in r['calls']),
+            'guard_max': max(guards),
             'sub': [c['lid']['miss_rel'] for c in r['calls'] if 'lid' in c],
         }
     write_compact_json(out, table)

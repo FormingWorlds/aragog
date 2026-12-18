@@ -823,16 +823,28 @@ def _assert_failed_energy(solver):
 
 @needs_eos
 @pytest.mark.smoke
-@pytest.mark.parametrize('case', ['first', 'partial', 'deadline'])
+@pytest.mark.parametrize('case', ['first', 'partial', 'jacobian_failure'])
 def test_failed_callback_invalidates_step_energy(monkeypatch, case):
     """A rejected step has no integral even if CVODE returned part of the interval."""
-    solver = _energy_solver()
+
+    def hot_start():
+        """Keep the core molten even when the mantle table gives a cold CMB."""
+        s = _energy_solver()
+        t_core = max(s._S0[s._n_stag + 1], s._core_module_budget.t_onset + 50.0)
+        s.set_initial_core_temperature(t_core)
+        s.set_initial_entropy(s._S0[: s._n_stag].copy())
+        return s
+
+    solver = hot_start()
     initial = solver._S0.copy()
     solver._last_compression_J = 123.0
-    solve_cvode = solver._solve_cvode
+    solve_cvode = es.EntropySolver._solve_cvode
 
-    def fail_callback(**kwargs):
-        """Refuse the RHS or report an expired deadline from the Jacobian."""
+    def fail_callback(self, **kwargs):
+        """Limit overshoot on both trajectories and fail only the test call."""
+        kwargs['max_step'] = kwargs['end_time'] / 10
+        if self is not solver:
+            return solve_cvode(self, **kwargs)
 
         def rhs(t, y, ydot):
             """Reject the initial state or a step beyond half the interval."""
@@ -841,28 +853,27 @@ def test_failed_callback_invalidates_step_energy(monkeypatch, case):
             ydot[:] = kwargs['rhs'](t, y)
             return 0
 
-        if case == 'deadline':
-            # Inject the error code of a callback whose deadline has expired.
+        if case == 'jacobian_failure':
             kwargs['cvode_jacfn'] = lambda t, y, fy, jac, user_data=None: -1
         else:
             kwargs['cvode_rhs_fn_override'] = rhs
-        return solve_cvode(**kwargs)
+        return solve_cvode(self, **kwargs)
 
-    monkeypatch.setattr(solver, '_solve_cvode', fail_callback)
+    monkeypatch.setattr(es.EntropySolver, '_solve_cvode', fail_callback)
     solver.solve()
     out = _assert_failed_energy(solver)
-    assert out.cvode_flag == (-6 if case == 'deadline' else -8)
+    assert out.cvode_flag == (-6 if case == 'jacobian_failure' else -8)
     sol = solver.solution
     assert out.time == pytest.approx(sol.t[-1])
     assert out.dt_actual == pytest.approx(sol.t[-1] - sol.t[0])
     np.testing.assert_array_equal(out.S_final, sol.y[: solver._n_stag, -1])
     if case == 'partial':
         assert 0 < out.dt_actual < 2
-        reference = _energy_solver()
+        reference = hot_start()
         reference.solve()
         assert reference.solution.status == 0
-        (index,) = np.flatnonzero(reference.solution.t == sol.t[-1])
-        expected = reference.solution.y[:, index]
+        np.testing.assert_allclose(sol.t, [0, 0.03125, 0.125, 0.28125, 0.5, 0.78125])
+        expected = reference.solution.y[:, len(sol.t) - 1]
     else:
         assert out.dt_actual == 0
         expected = initial
@@ -918,7 +929,22 @@ def test_zero_span_keeps_zero_integrals():
     out = solver.get_state()
     assert not out.failed and out.dt_actual == 0
     assert out.step_dE_F_cmb_J == out.step_dE_F_int_J == 0
-    np.testing.assert_equal(solver.solution.energy_integrals, es._ZERO_ENERGY_INTEGRALS)
+    np.testing.assert_equal(
+        solver.solution.energy_integrals,
+        {
+            'F_int': 0.0,
+            'F_cmb': 0.0,
+            'F_cmb_step_avg': None,
+            'Q_radio': 0.0,
+            'Q_tidal': 0.0,
+            'Q_radio_cons': 0.0,
+            'Q_tidal_cons': 0.0,
+            'solver_residual': 0.0,
+            'state_heat': 0.0,
+            'core': 0.0,
+            'core_tol': np.nan,
+        },
+    )
     assert out.F_cmb == out.heat_flux[0] and math.isfinite(out.F_cmb)
 
 

@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import logging
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -58,6 +60,10 @@ def test_lid_maximum_rejects_a_nonfinite_second_guard(tmp_path, guard):
     path.write_text(json.dumps(row))
     with pytest.raises(SystemExit, match='guard'):
         lid.collect(tmp_path / 'out', [path])
+    row['calls'][1]['guard'] = 0.02
+    path.write_text(json.dumps(row))
+    lid.collect(tmp_path / 'out', [path])
+    assert json.loads((tmp_path / 'out').read_text())['K:1:off:default']['guard_max'] == 0.02
 
 
 @pytest.mark.unit
@@ -91,6 +97,11 @@ def test_failed_part_has_null_energy_in_both_mesh_files(tmp_path, monkeypatch):
         """Reject the non-standard constants that Python accepts by default."""
         pytest.fail(token)
 
+    pytest.importorskip('scikits_odes_sundials')
+    monkeypatch.setattr(sys, 'path', sys.path.copy())
+    logger = logging.getLogger('fwl.aragog.solver.entropy_solver')
+    monkeypatch.setattr(logger, 'handlers', logger.handlers.copy())
+    monkeypatch.setattr(logger, 'level', logger.level)
     monkeypatch.setitem(case.RUN, 'max_steps', 1)
     run = tmp_path / 'run'
     args = [str(run), '--eos-dir', str(EOS_DIR), '--numpy', '--nodes', '12']

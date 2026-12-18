@@ -523,11 +523,16 @@ def item9_cvode_onset(output_points: int = 130) -> None:
         solver.set_initial_entropy(np.linspace(7000.0, 6700.0, n))
         solver.solve()
         out = solver.get_state()
+        if out.failed:
+            raise RuntimeError(f'item 9 failed at {rtol=}, status {out.status}')
+        sol = solver._solution
+        t_yr = np.asarray(sol.t)
+        if t_yr.size != output_points + 1:
+            raise RuntimeError(
+                f'item 9 has {t_yr.size} output times at {rtol=}, expected {output_points + 1}'
+            )
         record(9, key, abs(out.step_dE_core_J / -out.step_dE_F_cmb_J - 1))
-    sol = solver._solution
-    t_yr, t_core = np.asarray(sol.t), np.asarray(sol.y[n + 1])
-    if t_yr.size != output_points + 1:
-        raise RuntimeError(f'item 9 has {t_yr.size} output times, not {output_points + 1}')
+    t_core = np.asarray(sol.y[n + 1])
     content = np.array([float(budget.heat_content(x)) for x in t_core]) - float(
         budget.heat_content(t_core[0])
     )

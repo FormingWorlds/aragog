@@ -337,7 +337,7 @@ def main(argv=None) -> int:
             raise RuntimeError(f'part {k} does not start from the end state of part {k - 1}')
         t_got, y_end = float(tt[-1]), yy[:, -1].copy()
         ei = {
-            k2: (None if v is None else float(v))
+            k2: (float(v) if v is not None and np.isfinite(v) else None)
             for k2, v in dict(s._solution.get('energy_integrals') or {}).items()
         }
         d, arrays = _record(s, t_got, y_end)
@@ -378,11 +378,14 @@ def main(argv=None) -> int:
         rows.append(d)
         np.savez(a.outdir / f'{STEM}_part{k}.npz', t=tt, y=yy, y_end=y_end, **arrays)
         out_json.write_text(
-            '[\n' + ',\n'.join(json.dumps(x, separators=(',', ':')) for x in rows) + '\n]\n'
+            '[\n'
+            + ',\n'.join(json.dumps(x, allow_nan=False, separators=(',', ':')) for x in rows)
+            + '\n]\n'
         )
         print(
             json.dumps(
-                {x: d[x] for x in ('part', 't_yr', 'status', 'wall_part_s', 'Phi_global')}
+                {x: d[x] for x in ('part', 't_yr', 'status', 'wall_part_s', 'Phi_global')},
+                allow_nan=False,
             ),
             flush=True,
         )
