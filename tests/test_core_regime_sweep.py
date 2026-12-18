@@ -16,7 +16,7 @@ import pytest
 from scipy.integrate import IntegrationWarning
 
 import tests.test_core_regime_harness as harness
-from aragog.core import CoreEnergyBudget
+from aragog.core import CoreEnergyBudget, build_core_module_budget
 
 pytestmark = [pytest.mark.smoke, pytest.mark.timeout(120)]
 
@@ -59,6 +59,21 @@ def test_unnamed_refusal_inside_the_bisection_is_a_crash(monkeypatch):
 
     monkeypatch.setattr(harness, 'refuse_unmodelled_regime', guard)
     assert 'a new bound' in (sweep.run(CASE['fe_a200'], 50)['crash'] or '')
+
+
+def test_refusal_kind_is_the_one_at_the_stop(monkeypatch):
+    """The pinned refusal kind is the one of the bisected stop, not of the scan state below it."""
+    temps = harness._scan(harness._budget(CASE['fe_a200']))
+    hot, cold = float(temps[1]), float(temps[2])
+
+    def guard(budget, t):
+        if t < 0.5 * (hot + cold):
+            raise ValueError(
+                'core_module: ' + ('crystallizes' if t <= cold else 'outer core holds')
+            )
+
+    monkeypatch.setattr(harness, 'refuse_unmodelled_regime', guard)
+    assert sweep.run(CASE['fe_a200'], 50)['refusal'] == 'outer_core'
 
 
 def test_refusal_at_the_first_state_has_no_ledger(monkeypatch):
@@ -138,6 +153,36 @@ def test_frozen_handles_a_short_freezing_range():
     rec = sweep.run(case, 2000)
     assert rec['crash'] is None
     assert rec['frozen']['frozen_fraction_100K'] == pytest.approx(1.0, abs=1e-12)
+
+
+def test_frozen_checks_the_grid_on_a_short_range():
+    """A pure iron core that freezes within 20 K keeps the radial check of its latent capacity."""
+    setup = harness.SETUP['gaussian_core']
+    budget = build_core_module_budget(
+        dict(CASE['fe_a135']['params']), r_cmb=3.5e5, p_cmb_fallback=setup['p_cmb']
+    )
+    g, t_m, _, _ = harness._radial(budget, 2000)
+    assert np.ptp(t_m / g) < 20.0
+    out = sweep._frozen(budget, 2000)
+    assert out['grid_check'] is not None
+    assert abs(out['grid_check']) < 1e-3
+
+
+def test_pin_check_sees_every_refusal_message(monkeypatch):
+    """The pin check fails on an unnamed refusal at a scan state, also when the bisection towards
+    the state before it ends on the pinned refusal."""
+    budget = harness._budget(CASE['fe_a200'])
+    first = next(t for t in harness._scan(budget) if harness._refusal(budget, t) is not None)
+    real = harness.refuse_unmodelled_regime
+
+    def guard(b, t):
+        if t == first:
+            raise ValueError('core_module: a new bound')
+        real(b, t)
+
+    monkeypatch.setattr(harness, 'refuse_unmodelled_regime', guard)
+    with pytest.raises(AssertionError, match='a new bound'):
+        harness.test_regime_path_and_first_refusal(CASE['fe_a200'])
 
 
 def test_ledger_quadrature_converges_on_an_alloy():
