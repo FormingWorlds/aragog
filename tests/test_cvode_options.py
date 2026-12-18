@@ -66,3 +66,20 @@ def test_a_call_passes_the_cvode_options_of_its_mode(monkeypatch, core_bc):
         assert opts['rtol'] == s.parameters.solver.rtol
         assert np.ndim(opts['atol']) == 1 and np.size(opts['atol']) == np.size(s._S0)
         assert opts.get('max_step_size', 1.0) > 0.0
+
+
+@pytest.mark.parametrize('core_bc', sorted(SOLVERS))
+def test_the_option_helper_gives_the_options_of_the_call(monkeypatch, core_bc):
+    """``_cvode_options`` gives the options of each call before its callbacks, in the same order."""
+    _, seen = _solve(monkeypatch, core_bc)
+    for opts in seen:
+        base = {k: v for k, v in opts.items() if k not in CALLBACKS}
+        built = es._cvode_options(
+            opts['rtol'],
+            opts['atol'],
+            opts['max_steps'],
+            opts.get('max_step_size'),
+            core_bc == 'quasi_steady',
+        )
+        assert list(built) == list(base)
+        np.testing.assert_equal(built, base)

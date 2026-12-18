@@ -120,6 +120,57 @@ from scipy import constants as _sp_constants
 SECS_PER_YEAR: float = _sp_constants.Julian_year
 
 
+def _cvode_options(
+    rtol: float, atol: float | npt.NDArray, max_steps: int, max_step: float | None, banded: bool
+) -> dict:
+    """Return the CVODE options of an entropy call, before its root functions and Jacobian.
+
+    BDF to order 2: orders 1 and 2 are A-stable, while orders 3 to 5 have stability gaps near the
+    imaginary axis that the phase-boundary discontinuities of the right-hand side can reach.
+    Newton takes up to 10 iterations per step (CVODE default 3) and 25 convergence failures
+    (default 10) before CVODE lowers the order, since the stiffness near the crystallisation front
+    otherwise locks the order at 1. ``max_steps`` bounds the steps per output interval (SUNDIALS
+    mxstep). A ``banded`` call (quasi_steady without a lid) uses the banded linear solver of
+    bandwidth 2; the extra state of energy_balance and gradient couples distant nodes, so those
+    calls use the dense one. ``max_step`` sets ``max_step_size`` when it is finite.
+
+    Parameters
+    ----------
+    rtol : float
+        Relative tolerance.
+    atol : float or ndarray
+        Absolute tolerance, one value or one per state component.
+    max_steps : int
+        Step budget per output interval.
+    max_step : float or None
+        Largest internal step [solver time units]; None or inf leaves it to CVODE.
+    banded : bool
+        Use the banded linear solver instead of the dense one.
+
+    Returns
+    -------
+    dict
+        Keyword options of the scikits.odes CVODE solver.
+    """
+    opts = {
+        'old_api': False,
+        'rtol': float(rtol),
+        'atol': atol,
+        'lmm_type': 'BDF',
+        'nonlinsolver': 'newton',
+        'max_steps': max_steps,
+        'order': 2,
+        'max_nonlin_iters': 10,
+        'max_conv_fails': 25,
+    }
+    opts.update(
+        {'linsolver': 'band', 'lband': 2, 'uband': 2} if banded else {'linsolver': 'dense'}
+    )
+    if max_step is not None and np.isfinite(max_step):
+        opts['max_step_size'] = float(max_step)
+    return opts
+
+
 def _cvode_flag_name(flag: int) -> str:
     """Map a raw CVODE return flag to its status-enum name.
 
@@ -5295,50 +5346,11 @@ class EntropySolver:
         # banded structure because the extra state row couples to
         # far-away entropy nodes, so fall back to dense for those modes.
 
-        cvode_options = {
-            'old_api': False,
-            'rtol': float(rtol),
-            'atol': atol_cvode,
-            'lmm_type': 'BDF',
-            'nonlinsolver': 'newton',
-            'max_steps': self._max_steps,  # per output interval (SUNDIALS mxstep)
-            # Maximum BDF order. BDF orders 1-2 are A-stable
-            # (unconditionally stable for stiff problems on stable
-            # systems); orders 3-5 are only "stiffly stable" with
-            # stability gaps near the imaginary axis. Combustion codes
-            # (e.g. PelePhysics) cap at order 2 for robustness on
-            # discontinuous-RHS problems. Aragog's RHS has phase-
-            # boundary discontinuities that can trip the higher-order
-            # stability gaps. Order 2 trades wall time for robustness.
-            'order': 2,
-            # Give Newton more iterations per step (default 3) and more
-            # convergence-failure tolerance (default 10) before CVODE
-            # demotes the order. Aragog's RHS has genuine physical
-            # stiffness near the crystallisation front, and the default
-            # counters trigger premature order-1 lock-in. Higher values
-            # let CVODE iterate its way through the stiff transient
-            # without permanently dropping order.
-            'max_nonlin_iters': 10,
-            'max_conv_fails': 25,
-        }
         lid_nonlocal = bool(
             self._rheology_enabled and self._solid_rheology().stress_closure_mode == 'lid'
         )
-        if self._core_bc == 'quasi_steady' and not lid_nonlocal and not self._n_lid:
-            cvode_options['linsolver'] = 'band'
-            cvode_options['lband'] = 2
-            cvode_options['uband'] = 2
-        else:
-            cvode_options['linsolver'] = 'dense'
-        # max_step is only meaningful when < 1e100; otherwise CVODE
-        # picks its own maximum internal step. This is the SAME
-        # max_step value computed phase-aware in solve() at the
-        # "Tighten max_step when ANY cell is near a phase boundary"
-        # block, and applies uniformly to both the FD-Jacobian path
-        # and the JAX-Jacobian (option Z) path, since both reach
-        # this dispatch via _solve_cvode.
-        if max_step is not None and np.isfinite(max_step):
-            cvode_options['max_step_size'] = float(max_step)
+        banded = self._core_bc == 'quasi_steady' and not lid_nonlocal and not self._n_lid
+        cvode_options = _cvode_options(rtol, atol_cvode, self._max_steps, max_step, banded)
 
         # Install the per-call ΔΦ_global cap as a SUNDIALS root
         # function. CVODE returns at the exact crossing time t* where
