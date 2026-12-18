@@ -63,6 +63,34 @@ The conservation tests are the strongest class of verification because they hold
 
 **Figure 3.** Radioactive heating $H_\mathrm{radio}(t)$ per unit mass from Solar System formation to the present. (a) The 6 nuclides and their total from the NumPy and the JAX code: the long-lived $^{40}\mathrm{K}$, $^{232}\mathrm{Th}$, $^{235}\mathrm{U}$ and $^{238}\mathrm{U}$ with the present-day values of the bundled configuration (Ruedas (2017)[^cite-ruedas2017]) decayed back to formation, and the short-lived $^{26}\mathrm{Al}$ and $^{60}\mathrm{Fe}$ from the initial ratios $^{26}\mathrm{Al}/^{27}\mathrm{Al} = 5.25 \times 10^{-5}$ and $^{60}\mathrm{Fe}/^{56}\mathrm{Fe} = 1.0 \times 10^{-8}$ in a bulk silicate Earth with 2.36 wt % Al and 6.26 wt % Fe, close to the values of Jacobsen et al. (2008)[^cite-jacobsen2008], Tang & Dauphas (2012)[^cite-tangdauphas2012] and McDonough & Sun (1995)[^cite-mcdonoughsun1995]. (b) Relative difference of the JAX total from the NumPy total: at most $2.91 \times 10^{-16}$, near the float64 machine precision. Used as the source-term verification for the closed-mantle energy balance: the cumulative `step_dE_Q_radio_J` integral must match the time integral of $\rho \cdot H_\mathrm{radio}$ over each call to solver tolerance.
 
+### Mean specific heat of the mantle
+
+**Why this check exists.** The structure model sets the mass between the core and the surface.
+The equation of state gives the density of each mantle cell at its current pressure and entropy.
+The cell masses can therefore add up to a different total.
+
+**What it tests.** A mantle with a range of cell temperatures has a specific heat `Cp_eff` in J/(kg K).
+The test compares it with the mass-weighted mean of the cell values.
+
+**How we know the right answer.** For a small uniform rise in temperature, each cell needs heat in proportion to its mass times its specific heat.
+Divide the sum of those products by the sum of the same masses.
+The mean must lie between the smallest and largest cell values.
+
+**Why it matters.** A different mass in the denominator changes the heat per kilogram even when every cell has the same specific heat.
+
+![Cell specific heat and two estimates of the mean against radius](../assets/validation/mantle_cell_heat_capacity.svg#only-light)
+![Cell specific heat and two estimates of the mean against radius](../assets/validation/mantle_cell_heat_capacity_dark.svg#only-dark)
+
+**How to read the plot.** The points show individual cells from the core to the surface.
+The solid horizontal line uses the sum of their masses.
+The dashed line shows the result of division by the mass of the structural mesh.
+
+??? info "Test details"
+    - The reference is the definition of the mass-weighted mean, $\sum_i m_i C_{p,i}/\sum_i m_i$.
+    - The relative tolerance is $10^{-12}$ for round-off in the sums. The two denominators must give values that differ by more than 0.1%.
+    - The test is `test_heat_capacity_is_the_mass_weighted_cell_mean`.
+    - Run `pytest tests/test_entropy_solver_core_module_smoke.py::test_heat_capacity_is_the_mass_weighted_cell_mean --validation-plots`.
+
 ### JAX path tests (`tests/test_jax_entropy.py`)
 
 Verify that the JAX-backed `EntropyEOS_JAX` and `compute_fluxes` agree with the numpy path:

@@ -1,11 +1,8 @@
 # Energy-conservation diagnostics
 
-Aragog emits a **two-track** energy-conservation diagnostic on every solver call:
-
-1. A **physical conservation budget** that compares the integrated mantle enthalpy against the cumulative time integral of the boundary fluxes and volumetric sources.
-2. A **solver-correctness check** that verifies the entropy ODE itself was integrated to its stated tolerance, independent of any thermodynamic-frame considerations.
-
-The first track answers _did the simulation conserve energy as a physical principle_, the second answers _did CVODE solve its ODE accurately_. Both are exposed as columns in the PROTEUS `runtime_helpfile.csv` and as fields on Aragog's [`SolverOutput`](../Reference/api/aragog.solver.md) dataclass.
+How closely does the heat gained by the mantle match the heat that enters it?
+PROTEUS compares the heat from entropy changes with the energy from the boundary fluxes and the internal sources.
+A separate diagnostic measures how closely the terms of the entropy equation balance at the solver nodes.
 
 ## Per-call integrals (`SolverOutput`)
 
@@ -25,8 +22,15 @@ All integrals use the trapezoidal rule on the integrator's accepted sub-steps an
 
 The two surface-flux integrals (`step_dE_F_int_J` and `step_dE_F_cmb_J`) are area-weighted only and have no mass-weighting variant. The volumetric source integrals come in two flavours, distinguished by the mass weighting on $Q_\text{radio} = \rho\,h_\text{radio}\,V$ and $Q_\text{tidal} = \rho\,h_\text{tidal}\,V$:
 
-- **State-mass**: $\rho_\text{state} = \rho(P_\text{stag},\,S(t))$, evolves with the solver state. Used for instantaneous power diagnostics. With a live [sub-grid lid](surface_lid.md) the top cell counts the mass of its fluid part, at the fluid density, plus the mass of the lid. This is the mass that the solver heats where the table density equals the phase density; in the mush the two densities differ.
-- **Frozen mass**: $\rho_\text{struct}\,V$ from `mesh.staggered_effective_density × mesh.basic.volume`, fixed at IC. It does not change with a lid. Used in the conservation-grade integrated enthalpy `E_state_cons` (see below).
+- **State-mass**: $\rho_\text{state} = \rho(P_\text{stag},\,S(t))$, evolves with the solver state. This density sets the instantaneous power and the integrated source terms in the PROTEUS heat budget. With a live [sub-grid lid](surface_lid.md) the top cell counts the mass of its fluid part, at the fluid density, plus the mass of the lid. This is the mass that the solver heats where the table density equals the phase density; in the mush the two densities differ.
+- **Frozen mass**: $\rho_\text{struct}\,V$ from `mesh.staggered_effective_density × mesh.basic.volume`, fixed at IC. It does not change with a lid. Used in the enthalpy snapshot `E_state_cons` (see below).
+
+### Mean specific heat
+
+How much heat per kilogram would raise the temperature of the mantle by a small uniform amount?
+Multiply each cell's specific heat in J/(kg K) by its mass in kg, sum the products and divide by the sum of those cell masses.
+The result is [`Cp_eff`](../Validation/numerics.md#mean-specific-heat-of-the-mantle).
+This mean uses the full cells in `mass_stag`, even when the heating calculation treats the lid separately.
 
 ## Reported CMB flux column
 
@@ -78,12 +82,14 @@ The PROTEUS coupling layer (`proteus.utils.coupler._populate_energy_residual`) a
 | Column [J or 1] | Definition |
 |---|---|
 | `E_state_cons_J` | $\sum_\text{cells} h(P,S(t))\,\rho_\text{struct}\,V$ (frozen-mass integrated enthalpy) |
-| `dE_predicted_cons_J` | Cumulative sum over rows of `step_dE_F_int_J` + `step_dE_F_cmb_J` + `step_dE_Q_radio_cons_J` + `step_dE_Q_tidal_cons_J` |
-| `E_residual_cons_J` | $\Delta E_\text{state,cons} -$ `dE_predicted_cons_J`, with $\Delta E_\text{state,cons} = E_\text{state,cons}(t) - E_\text{state,cons}(0)$ |
-| `E_residual_cons_frac` | `E_residual_cons_J` $/\,\max(\lvert\Delta E_\text{state,cons}\rvert,\,1\,\text{J})$ |
-| `solver_residual_J` | Cumulative sum over rows of `step_solver_residual_J` (cumulative entropy-ODE LHS-RHS) |
+| `E_state_heat_cons_J` | Cumulative heat from entropy changes and impacts |
+| `dE_predicted_cons_J` | Cumulative sum of `step_dE_F_int_J`, `step_dE_F_cmb_J`, `step_dE_Q_radio_J`, `step_dE_Q_tidal_J` and `step_dE_impact_J` |
+| `E_residual_cons_J` | `E_state_heat_cons_J` minus `dE_predicted_cons_J` |
+| `E_residual_cons_frac` | `E_residual_cons_J` divided by the larger of the absolute value of `E_state_heat_cons_J` and 1 J |
+| `solver_residual_J` | Cumulative integral of the difference between the two sides of the entropy equation |
 
-`E_residual_cons_J` is the **physical conservation residual**: the difference between the actual change in mantle enthalpy and the integrated boundary-and-source budget. `solver_residual_J` is the **solver-correctness residual**: by construction the entropy ODE satisfies $\sum_\text{cells}\rho T\,(\partial S/\partial t)\,V = -F_\text{int}\,A_\text{int} + F_\text{cmb}\,A_\text{cmb} + Q_\text{radio} + Q_\text{tidal}$ at every accepted CVODE sub-step, so any drift in `solver_residual_J` flags real CVODE step rejection or atol/rtol issues.
+PROTEUS adds impact heat to both sides of the heat budget.
+The frozen-mass source integrals are separate diagnostics.
 
 ## Closed-mantle energy balance
 
@@ -96,13 +102,13 @@ $$
 + Q_\text{radio} + Q_\text{tidal}.
 $$
 
-A volumetric-work source $\Phi_\text{vol}$ does **not** appear in this budget: the volumetric work done when a melt of different density is transported across a pressure gradient is already implicit in the divergence of the $\Delta h$-weighted mass-flux contributions to `_heat_flux`. By definition $\Delta h = \Delta u + P\,\Delta v$, and on a hydrostatic column $\partial \Delta h/\partial r \supset \Delta v\,\partial P/\partial r = -\rho g\,\Delta v$, so $-\partial/\partial r(j\,\Delta h)$ already carries the volumetric-work term. A separate $\Phi_\text{vol}$ source would double-count (Bower et al. 2018[^cite-bower2018] §3, SPIDER `energy.c`); a negative regression test in `tests/test_jax_no_phi_vol_source.py` enforces the absence.
+A volumetric-work source $\Phi_\text{vol}$ does **not** appear in this budget: the volumetric work done when a melt of different density is transported across a pressure gradient is already implicit in the divergence of the $\Delta h$-weighted mass-flux contributions to `_heat_flux`. By definition $\Delta h = \Delta u + P\,\Delta v$, and on a hydrostatic column $\partial \Delta h/\partial r \supset \Delta v\,\partial P/\partial r = -\rho g\,\Delta v$, so $-\partial/\partial r(j\,\Delta h)$ already carries the volumetric-work term. A separate $\Phi_\text{vol}$ source would double-count (Bower et al. 2018[^cite-bower2018] `3, SPIDER `energy.c`); a negative regression test in `tests/test_jax_no_phi_vol_source.py` enforces the absence.
 
 ## Why frozen-mass weighting
 
 `E_state_cons_J` integrates the EOS-consistent specific enthalpy $h(P,S)$ table against a **frozen** mass-per-shell profile $\rho_\text{struct}\,V$ taken once from the equilibrium structure at IC, not against the time-varying state-dependent mass $\rho(P,S(t))\,V$.
 
-The reason is dimensional consistency with the entropy ODE's frame. The entropy ODE evolves in fixed-volume Eulerian coordinates with state-dependent $\rho(P,S(t))$. Its per-cell discretisation gives
+The entropy equation uses the local density in each cell. Its discrete form is
 
 $$
 \rho_i\,T_i\,(\partial S_i/\partial t)\,V_i
@@ -128,30 +134,15 @@ $$
 + \underbrace{\sum h\,(\partial \rho/\partial t)\,V}_{\text{frame artefact}}.
 $$
 
-The frame artefact grows with mantle cooling because $\rho(P,S(t))$ increases as the mantle solidifies. On a static-Zalmoxis dry $a_1$ benchmark, a state-mass residual reaches **51 % of total cooling** at 100 kyr, a non-physical signal that masks any real conservation drift.
-
-`E_state_cons_J` uses the frozen mass-per-shell, eliminating $h\,\partial\rho/\partial t$ from the diagnostic side. The same trajectory closes to **5.3 % of total cooling** at 100 kyr, an order of magnitude smaller and physically meaningful. `E_residual_cons_J` and `E_residual_cons_frac` are therefore the canonical conservation columns.
+Weighting enthalpy by a fixed mass removes the term from density changes on a fixed mesh.
+Neither enthalpy snapshot supplies the state side of the PROTEUS heat budget.
 
 ## Why two diagnostics
 
-The frozen-mass residual `E_residual_cons_frac` answers a slightly different question than the solver residual `solver_residual_J`. Both are useful:
-
-- **`E_residual_cons_frac`** quantifies the gap between the physical enthalpy change and the integrated divergence-of-flux + sources budget. Part of it is a frame-correction component: because $\rho_\text{struct}\,V \ne \rho(t)\,V$, the frozen-mass enthalpy time-derivative is not exactly the entropy-budget LHS. That component is expected accounting from the frozen-mass convention, not lost energy, and it grows as the mantle solidifies. While cooling is fast the frame correction stays small and the fraction dilutes as cumulative cooling accumulates; a fraction that grows over that fast-cooling span signals a real conservation regression.
-
-- **`solver_residual_J`** is the cumulative integral of the per-substep mismatch between $\sum \rho T\,(\partial S/\partial t)\,V$ and the entropy-budget RHS, evaluated at the same state-dependent $\rho$. By construction the entropy ODE satisfies this identity at every accepted CVODE step; any drift here is purely the gap between the trapezoidal accumulation Aragog uses for diagnostics and CVODE's own internal step accuracy. Closes to ~10⁻⁷ of total cooling on the verified benchmark, at the machine-precision noise floor. A non-trivial drift here flags real solver issues (step rejection, atol/rtol problems, hidden NaN propagation).
-
-In production CHILI runs you should monitor both columns. `E_residual_cons_frac` is the headline "is the simulation conserving energy?" check; `solver_residual_J` is the gate that catches numerical pathologies before they show up as a misleading conservation drift.
-
-## Verification
-
-Reference smoke runs on a static-Zalmoxis dry $a_1$ ($1\,M_\oplus$, no atmosphere, no radio, no tidal) trajectory starting from a fully molten mantle at $T_\text{magma} \approx 4244\,\text{K}$:
-
-| $t_\text{max}$ | Final $T_\text{magma}$ | Final $\Phi$ | `E_residual_cons_frac` | `solver_residual_J / dE_actual` |
-|---|---|---|---|---|
-| 10 kyr | 3393 K | 0.97 | 11.5 % | $1.6\times10^{-7}$ |
-| 100 kyr | 2331 K | 0.73 | 5.3 % | $3.4\times10^{-7}$ |
-
-The frozen-mass residual is largest early and dilutes as cumulative cooling accumulates; the solver residual sits at the floating-point noise floor across the same span. The frame correction starts near zero at the molten IC and grows only as the mantle solidifies, so at $\Phi = 0.97$ it is far too small to set the 11.5 % residual seen there: the large early fraction is the residual divided by a still-small cumulative cooling, not a frame effect. Two points constrain the dilution over this fast-cooling span but not how the residual splits between the frame correction and the non-frame error that dominates it; the trend past 100 kyr is not captured here.
+`E_residual_cons_frac` compares changes in the state with independently integrated powers.
+The table density used for the source terms can differ from the phase density near a phase boundary.
+The entropy equation uses the phase density on both sides.
+Its residual, `solver_residual_J`, can therefore be small even when the heat budget shows a difference.
 
 ## Worked example
 
@@ -162,7 +153,8 @@ For a single 100 kyr coupled step with surface flux $F_\text{int} \sim 10^3\,\te
 - `step_dE_F_cmb_J` is order $10^{27}\text{-}10^{28}\,\text{J}$ depending on core thermal state.
 - `step_dE_Q_radio_J` and `step_dE_Q_tidal_J` are typically order $10^{25}\text{-}10^{27}\,\text{J}$ for primordial Earth.
 
-While cooling is fast, an `E_residual_cons_frac` that grows instead of diluting, with `solver_residual_J / |dE_actual|` still at its ~10⁻⁷ floor, points to a missing energy contribution. As the mantle solidifies the frame correction grows, so a later plateau or slow rise in the fraction can be that expected accounting rather than a leak; the solver residual carries no frame correction and is the reliable gate there. A `solver_residual_J / |dE_actual|` above ~10⁻⁵ points to an integrator-tolerance problem. Plot both columns over time using `tools/plot_energy_balance.py` (PROTEUS-side):
+If the heat budget and the entropy equation give different residuals, check the density in the source terms and the energy that crosses each boundary.
+To compare the residuals over time, run this command in PROTEUS.
 
 ```bash
 python tools/plot_energy_balance.py output/<run_dir> --label <run_label>

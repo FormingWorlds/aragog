@@ -1210,7 +1210,7 @@ class SolverOutput:
     # equal the cumulative ``dE_predicted_cons`` (using frozen-mass
     # Q_*_total) to numerical precision; the residual against this is
     # the true conservation check. Set to NaN when no entropy_eos.
-    Cp_eff: float  # effective heat capacity [J/kg/K]
+    Cp_eff: float  # cell-mass-weighted mean specific heat [J/kg/K]
     F_heat_total: float  # total heating flux [W/m^2]; the source mass of Q_radio_total
     F_cmb: float  # step-average heat flux at CMB (basic node 0) [W/m^2], signed
     # positive-out-of-core; the trapezoidal time-mean over the solver call. With
@@ -7607,7 +7607,7 @@ class EntropySolver:
         E_th = float(np.sum(mass_stag * Cp_stag * T_stag))
 
         # Effective heat capacity (mass-weighted mean Cp)
-        Cp_eff = float(np.sum(mass_stag * Cp_stag)) / max(M_mantle, 1.0)
+        Cp_eff = float(np.sum(mass_stag * Cp_stag)) / max(float(np.sum(mass_stag)), 1.0)
 
         # EOS-consistent mantle integrated enthalpy [J]. Falls back
         # to NaN when no entropy EOS is loaded (e.g. const_properties
