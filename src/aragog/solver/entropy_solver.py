@@ -1751,7 +1751,7 @@ class _ProbeRecord:
         i = info or {}
         with open(os.path.join(self.out, 'calls.csv'), 'a') as fh:
             fh.write(f'{self.k},{self.t0 * tr:.9g},{te * tr:.9g},{self.opts["rtol"]:.0e},{i.get("NumSteps")},{i.get("NumRhsEvals")},{g:.6e},{int(self.first.sum())},{faces}\n')
-        if f.size == 0:
+        if f.size == 0 and not os.environ.get('ARAGOG_PROBE_ALL'):
             return
         data, consts = self.pa
         blob = pickle.dumps(consts)
