@@ -91,7 +91,8 @@ def _frozen(budget, n_radial, d_t=0.05):
 
     g, t_m, dm, lat = _radial(budget, n_radial)
     t_first = float(np.max(t_m / g))
-    span = max(t_first - float(np.min(t_m / g)), 100.0) + 10.0
+    width = t_first - float(np.min(t_m / g))
+    span = max(width, 100.0) + 10.0
     temps = t_first - np.arange(0.0, span + d_t / 2, d_t)
     lam, mass = np.array([[f @ lat, f @ dm] for f in (_solid(t, g, t_m) for t in temps)]).T
     c_sec = float(budget.secular_capacity())
@@ -106,7 +107,7 @@ def _frozen(budget, n_radial, d_t=0.05):
         out[f'max_dMs_dT_{w:g}K'] = float(np.max(mass[k:] - mass[:-k]) / w)
     for w in (1.0, 10.0, 100.0):
         out[f'frozen_fraction_{w:g}K'] = float(mass[int(round(w / d_t))] / dm.sum())
-    probe = t_first - 0.25 * span
+    probe = t_first - 0.25 * width
     if int(np.asarray(budget.regime_batch(np.full(8, probe)))[0]) == 1:  # bottom-up: canary
         h = 1e-3
         rate = (_solid(probe - h, g, t_m) - _solid(probe + h, g, t_m)) @ lat / (2 * h)

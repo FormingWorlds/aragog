@@ -127,8 +127,9 @@ def test_regime_path_and_first_refusal(case):
     """Each case walks its pinned regime sequence and is refused first where pinned.
 
     The regime sequence comes from ``regime_batch`` on the scan; the first solid is compared to the
-    largest step of the scan, the first refused state (bisected to 1 mK) to 10 mK. A case pinned
-    without refusal is accepted at every state of the scan.
+    largest step of the scan, the first refused state (bisected to 1 mK) to 10 mK. Every refusal
+    met on the way is of a named kind. A case pinned without refusal is accepted at every state of
+    the scan.
     """
     budget = _budget(case)
     temps = _scan(budget)
@@ -136,6 +137,7 @@ def test_regime_path_and_first_refusal(case):
     assert path == case['path']
     assert first == pytest.approx(case['first_solid'], abs=float(np.max(-np.diff(temps))))
     stop, seen = _first_refusal(budget, temps)
+    assert all(any(text in m for text in REFUSAL_TEXT.values()) for m in seen), seen
     if case['stop'] is None:
         assert stop is None, seen
     else:
