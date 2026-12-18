@@ -743,11 +743,12 @@ def test_a_failed_call_does_not_warn_about_the_trace(monkeypatch, caplog):
     assert not any('CVODE steps' in r.message for r in caplog.records)
 
 
-def _const_properties_solver(max_steps=100000):
-    """10-node const-properties solver on CVODE; no EOS tables, one solve takes ~10 ms."""
+def _const_properties_solver(max_steps=100000, inner_flux=0.0):
+    """Use CVODE with 10 nodes, constant properties and a prescribed inner flux in W/m²."""
     from .test_entropy_solver_const_properties_smoke import _build_const_properties_parameters
 
     p = _build_const_properties_parameters(n_nodes=10, end_time=5.0)
+    p.boundary_conditions.inner_boundary_value = inner_flux
     p.energy.solver_method, p.solver.max_steps = 'cvode', max_steps
     s = es.EntropySolver(p, entropy_eos=None)
     s.initialize()
@@ -851,12 +852,16 @@ def test_failed_callback_invalidates_step_energy(monkeypatch, case):
     solver.solve()
     out = _assert_failed_energy(solver)
     assert out.cvode_flag == (-6 if case == 'deadline' else -8)
+    sol = solver.solution
+    assert out.time == pytest.approx(sol.t[-1])
+    assert out.dt_actual == pytest.approx(sol.t[-1] - sol.t[0])
+    np.testing.assert_array_equal(out.S_final, sol.y[: solver._n_stag, -1])
     if case == 'partial':
         assert 0 < out.dt_actual < 2
         reference = _energy_solver()
         reference.solve()
         assert reference.solution.status == 0
-        (index,) = np.flatnonzero(reference.solution.t == out.time)
+        (index,) = np.flatnonzero(reference.solution.t == sol.t[-1])
         expected = reference.solution.y[:, index]
     else:
         assert out.dt_actual == 0
@@ -878,7 +883,7 @@ def test_event_keeps_step_energy(method, status):
     """A cap stops a valid call before its requested end."""
     solver = _energy_solver(method)
     solver.parameters.energy.phase_boundary_entropy_margin = 10000.0
-    solver.parameters.energy.entropy_step_cap = 0.01
+    solver.parameters.energy.entropy_step_cap = 5.0
     solver.solve()
     out = solver.get_state()
     assert not out.failed and out.status == status and 0 < out.dt_actual < 2
@@ -888,10 +893,15 @@ def test_event_keeps_step_energy(method, status):
     assert out.step_dE_F_cmb_J > 0
     area = 4 * np.pi * out.r_basic[0] ** 2
     sol = solver.solution
-    times, states = sol.get('energy_trace') or (sol.t, sol.y)
+    if method == 'cvode':
+        assert sol.get('energy_trace') is not None
+        times, states = sol.energy_trace
+    else:
+        times, states = sol.t, sol.y
     n = solver._n_stag
     flux = [solver._core_module_cmb_flux(y[n + 1], y[0], y[n - 1]) for y in states.T]
     mean = np.trapezoid(flux, times) / (times[-1] - times[0])
+    assert 0.5 * (flux[0] + flux[-1]) != pytest.approx(mean, rel=1e-12)
     assert out.heat_flux[0] != pytest.approx(mean, rel=1e-12)
     assert out.F_cmb == pytest.approx(mean, rel=1e-12)
     heat = mean * area * out.dt_actual * Julian_year
@@ -932,13 +942,13 @@ def test_a_failed_solve_reports_nan_integrals(monkeypatch):
 @pytest.mark.unit
 def test_a_core_without_a_heat_ledger_has_no_tolerance_scale():
     """step_core_tol_J is NaN where the core is not integrated as a heat content."""
-    s = _const_properties_solver()
+    s = _const_properties_solver(inner_flux=-2.5)
     s.solve()
     assert s._core_bc != 'core_module'
     out = s.get_state()
     assert math.isnan(out.step_core_tol_J)
     assert out.step_dE_F_cmb_J == 0
-    assert out.F_cmb == out.heat_flux[0] and math.isfinite(out.F_cmb)
+    assert out.F_cmb == out.heat_flux[0] == pytest.approx(-2.5)
 
 
 @pytest.mark.unit

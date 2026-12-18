@@ -51,7 +51,7 @@ print(f"F_heat_total:     {out.F_heat_total:.3e} W/m^2")
 
 ### Failed calls and early stops
 
-A failed call can reach several output times before it stops. Its profiles describe the last state the solver kept, which can be the initial state. If the initial state lies outside the tables, the [EOS table guard](solver-method-tuning.md#eos-table-guard) keeps only that state. Otherwise it keeps the states before the first one outside the tables. Even when `dt_actual` is positive, the call has no usable energy budget.
+A failed call can reach several output times before it stops. Its profiles describe the last state the solver kept, which can be the initial state. If the integrator fails, the solver keeps the outputs it returned. If the [EOS table guard](solver-method-tuning.md#eos-table-guard) rejects the call, it keeps the states before the first one outside the tables, or just the initial state if that state is already outside. Even when `dt_actual` is positive, the call has no usable energy budget.
 
 For a failed call, the [step integrals](../Explanations/energy_diagnostics.md), `step_solver_residual_J`, `step_core_tol_J` and the mean core heat flux `F_cmb` are `NaN` in Python and in the standalone NetCDF file that `aragog run` writes. The local flux `heat_flux[0]` still describes the retained state. The separate `step_dE_compression_J` records work from the mesh change before integration.
 

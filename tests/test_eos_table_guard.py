@@ -154,6 +154,44 @@ def test_a_start_outside_the_table_names_the_call_start(eos, method):
         assert sol.t.size == 1 and sol.t[0] == t0
 
 
+@needs_cvode
+@pytest.mark.parametrize('rhs_failure', [False, True])
+def test_failure_before_the_table_guard(eos, monkeypatch, rhs_failure):
+    """The table guard rejects an invalid start only if CVODE returns without an error."""
+    initial = np.full(_N_CELLS, float(eos.S_min) + 400.0)
+    initial[-1] = float(eos.S_min) - 0.5
+    solve = EntropySolver._solve_cvode
+
+    def interrupt(self, **kwargs):
+        """Keep intermediate outputs before the RHS fails at half the requested span."""
+        span = kwargs['end_time'] - kwargs['start_time']
+        kwargs['max_step'] = span / 20
+
+        def rhs(t, y, ydot):
+            """Refuse the second half of the interval."""
+            if t > kwargs['start_time'] + span / 2:
+                return -1
+            ydot[:] = kwargs['rhs'](t, y)
+            return 0
+
+        kwargs['cvode_rhs_fn_override'] = rhs
+        return solve(self, **kwargs)
+
+    if rhs_failure:
+        monkeypatch.setattr(EntropySolver, '_solve_cvode', interrupt)
+    s, _ = _drained(eos, initial, flux=-1e6, margin=0.0, start_time=5.0, end_time=0.1)
+    sol, out = s.solution, s.get_state()
+    assert out.failed and np.isnan(out.F_cmb)
+    if rhs_failure:
+        assert out.cvode_flag == -8 and out.cvode_flag_name == 'RHSFUNC_FAIL'
+        assert 'right-hand side' in sol.message
+        assert sol.t.size > 1 and 0 < out.dt_actual < 0.1
+    else:
+        assert out.cvode_flag == 0 and out.cvode_flag_name == 'EOS_TABLE_GUARD'
+        assert 'EOS table guard' in sol.message and 'at the call start' in sol.message
+        assert sol.t.size == 1 and out.dt_actual == 0
+
+
 @pytest.mark.parametrize('edge', ['S_min', 'S_max'])
 @pytest.mark.parametrize('method', [*CVODE_BDF, 'radau'])
 def test_a_start_at_a_table_edge_passes_a_short_call(eos, method, edge):
