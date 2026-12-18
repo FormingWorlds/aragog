@@ -1188,3 +1188,41 @@ def test_a_zero_span_call_reports_no_tolerance_scale(shared_eos, method):
     out = solver.get_state()
     assert out.step_dE_core_J == 0.0
     assert math.isnan(out.step_core_tol_J)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.reference_pinned
+def test_heat_capacity_is_the_mass_weighted_cell_mean(shared_eos, validation_plot):
+    """The definition of a weighted mean gives the specific heat of the mantle cells.
+
+    For a 1 K change at fixed cell properties, the sum of the heat increments
+    divided by the combined cell mass must equal Cp_eff in J/(kg K).
+    """
+    solver = _build('energy_balance', shared_eos, s_init='driven')
+    solver.solve()
+    out = solver.get_state()
+    assert out.status == 0
+    cp = np.asarray(solver.state.phase_staggered.heat_capacity()).ravel()
+    mass = out.mass_stag.ravel()
+    mean = np.average(cp, weights=mass)
+    mesh_value = np.dot(mass, cp) / out.M_mantle
+    assert abs(mesh_value / mean - 1.0) > 1e-3
+    assert out.Cp_eff == pytest.approx(mean, rel=1e-12)
+    assert cp.min() <= out.Cp_eff <= cp.max()
+
+    def figure():
+        """Compare the mean with the individual shells and the mesh normalisation."""
+        import matplotlib.pyplot as plt
+
+        fig, ax = plt.subplots(figsize=(6, 4))
+        ax.plot(out.r_stag / 1e3, cp, 'o-', label='Cells')
+        ax.axhline(out.Cp_eff, color='C1', label='Cell mean')
+        ax.axhline(mesh_value, color='C2', ls='--', label='Mesh denominator')
+        ax.set(xlabel='Radius (km)', ylabel='Specific heat (J kg$^{-1}$ K$^{-1}$)')
+        legend = ax.legend(loc='lower center', bbox_to_anchor=(0.5, 1), ncol=3, fontsize=9)
+        fig.tight_layout()
+        fig.canvas.draw()
+        assert legend.get_window_extent().y0 > ax.get_window_extent().y1
+        return fig
+
+    validation_plot(figure, 'mantle_cell_heat_capacity')
