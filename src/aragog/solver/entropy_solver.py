@@ -5380,6 +5380,21 @@ class EntropySolver:
         cvode_options['rootfn'] = rootfn
         cvode_options['nr_rootfns'] = n_user + (lid_rootfn is not None)
 
+        _pa = getattr(cvode_rhs_fn_override, 'program_args', None)
+        _tr = getattr(self, '_probe_sc', (None,))[0]
+        if _pa is not None and _tr and 2990.0 < float(start_time) * _tr < 3140.0:
+            import pickle
+            EntropySolver._probe_n = getattr(EntropySolver, '_probe_n', 0) + 1
+            fn = f'cvodecall_{EntropySolver._probe_n:03d}_{float(start_time) * _tr:.3f}_{rtol:.0e}.pkl'
+            opts = {k: v for k, v in cvode_options.items() if k not in ('rootfn', 'jacfn')}
+            try:
+                with open(fn, 'wb') as fh:
+                    pickle.dump(dict(args=_pa, core_bc=self._core_bc, t0=float(start_time), t1=float(end_time),
+                                     y0=np.array(y0, dtype=float), opts=opts, tspan=np.array(tspan, dtype=float),
+                                     sc=self._probe_sc, off=-0.5 * float(self._cmb_dr_cmb), n=self._n_stag), fh)
+                logger.warning('CMBPROBE-PKL %s', fn)
+            except Exception as exc:
+                logger.warning('CMBPROBE-PKL failed: %r', exc)
         solver = _scikits_cvode(rhs_fn, **cvode_options)
         # One-time debug print of the CVODE options actually in effect.
         # This helps verify banded linsolver dispatch vs silent fallback.

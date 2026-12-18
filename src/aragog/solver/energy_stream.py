@@ -534,7 +534,7 @@ class CMBLedger:
         if (abs(r) > bound or 3010.0 < self.t1 < 3060.0) and self.arr:
             np.savez(f'cmbprobe_{self.t1:.6f}_{abs(r):.4e}.npz', nodes=np.hstack(self.arr), q=q, C=float(s._core_cp * s._core_tfac * s._core_M),
                      rhs=np.hstack(self.rhs) if getattr(self, 'rhs', None) else np.zeros((5, 0)), area=float(s._cmb_area))
-        if getattr(self, 'tf', None) and abs(r) > 10.0 * bound and not getattr(CMBLedger, '_radau_done', False):
+        if getattr(self, 'tf', None) and abs(r) > 10.0 * bound and False:
             CMBLedger._radau_done = True
             self._radau(np.concatenate(self.tf), np.hstack(self.yf))
         s.cmb_ledger = {'r': r, 'bound': bound, 'rel': self.rel, 'excluded': self.excluded}
