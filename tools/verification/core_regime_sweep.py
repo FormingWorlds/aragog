@@ -91,7 +91,7 @@ def _frozen(budget, n_radial, d_t=0.05):
 
     g, t_m, dm, lat = _radial(budget, n_radial)
     t_first = float(np.max(t_m / g))
-    span = t_first - float(np.min(t_m / g)) + 10.0
+    span = max(t_first - float(np.min(t_m / g)), 100.0) + 10.0
     temps = t_first - np.arange(0.0, span + d_t / 2, d_t)
     lam, mass = np.array([[f @ lat, f @ dm] for f in (_solid(t, g, t_m) for t in temps)]).T
     c_sec = float(budget.secular_capacity())
@@ -124,11 +124,14 @@ def run(case, n_radial):
         temps = _scan(budget)
         rec['path'], first = _path(budget, temps)
         rec['first_solid'] = None if first is None else round(first, 2)
-        stop, message = _first_refusal(budget, temps)
+        stop, seen = _first_refusal(budget, temps)
         rec['stop'] = None if stop is None else round(stop, 2)
-        rec['refusal'] = None if stop is None else _kind(message)
-        if stop is not None and rec['refusal'] is None:
-            raise ValueError(f'refusal of a kind the harness does not name: {message}')
+        kinds = [_kind(m) for m in seen]
+        rec['refusal'] = kinds[-1] if kinds else None
+        if None in kinds:
+            raise ValueError(
+                f'refusal of a kind the harness does not name: {seen[kinds.index(None)]}'
+            )
         accepted = temps if stop is None else temps[temps > stop]
         cap = np.asarray(budget.capacity_batch(accepted))
         steps = [
@@ -140,12 +143,12 @@ def run(case, n_radial):
         ledger = np.array(
             [_ledger(budget, float(temps[0]), float(accepted[i]), booked[i]) for i in picks]
         ).reshape(-1, 3)
-        rec['ledger_max'] = float(np.max(ledger[:, 0])) if picks.size else None
-        rec['span_max'] = float(np.max(ledger[:, 1])) if picks.size else None
         finite = all(np.all(np.isfinite(x)) for x in (cap, booked, ledger))
         rec['crash'] = (
             None if finite else 'non-finite capacity, heat change or ledger difference'
         )
+        worst = ledger[:, :2].max(axis=0) if finite and picks.size else (None, None)
+        rec['ledger_max'], rec['span_max'] = (None if x is None else float(x) for x in worst)
         curve = budget.melting_curve
         if isinstance(curve, IronMeltingCurve) and curve.light_element_fraction == 0.0:
             rec['frozen'] = _frozen(budget, n_radial)

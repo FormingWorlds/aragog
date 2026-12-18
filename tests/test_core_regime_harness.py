@@ -70,16 +70,17 @@ def _budget(case):
 
 
 def _scan(budget):
-    """CMB temperatures [K] of the scan, hottest first: a fixed grid joined with the midpoints
-    between the temperatures at which a node of the regime grid changes phase, so that each
-    regime band of a budget without enrichment holds a state. An enriched budget's band set by
-    the liquid above its boundary can be narrower than the grid step and missed."""
-    on, fr = float(budget.t_onset), float(budget.t_freeze)
-    grid = np.linspace(1.15 * max(on, fr) + 50.0, min(on, fr) - 150.0, SETUP['scan_points'])
+    """CMB temperatures [K] of the scan, hottest first. A fixed grid runs from 15 % plus 50 K above
+    the hottest of onset, complete freezing and the temperatures at which a node of the regime
+    grid changes phase, to 150 K below the coldest; the midpoints between those node temperatures
+    are added, so that each regime band of a budget without enrichment holds a state. An enriched
+    budget's band set by the liquid above its boundary can be narrower than the grid step and
+    missed."""
     r = jnp.linspace(0.0, budget.profiles.r_cmb, _N_GRID)
     nodes = np.unique(np.asarray(-budget.superheat(r, 0.0) / budget.profiles.adiabat(r, 1.0)))
-    mid = 0.5 * (nodes[1:] + nodes[:-1])
-    return np.unique(np.concatenate([grid, mid[(mid < grid[0]) & (mid > grid[-1])]]))[::-1]
+    ends = [nodes[0], nodes[-1], float(budget.t_onset), float(budget.t_freeze)]
+    grid = np.linspace(1.15 * max(ends) + 50.0, min(ends) - 150.0, SETUP['scan_points'])
+    return np.unique(np.concatenate([grid, 0.5 * (nodes[1:] + nodes[:-1])]))[::-1]
 
 
 def _path(budget, temps):
@@ -99,23 +100,25 @@ def _refusal(budget, t):
 
 
 def _first_refusal(budget, temps, tol=1e-3):
-    """First refused state of the scan [K] and its message, bisected to ``tol`` [K] against the
-    accepted state before it."""
+    """First refused state of the scan [K], bisected to ``tol`` [K] against the accepted state
+    before it, and every refusal message met on the way, the one of that state last."""
     for i, t in enumerate(temps):
         if (message := _refusal(budget, t)) is not None:
             break
     else:
-        return None, None
+        return None, []
+    seen = [message]
     if i == 0:
-        return float(t), message
+        return float(t), seen
     hi, lo = float(temps[i - 1]), float(t)
     while hi - lo > tol:
         mid = 0.5 * (hi + lo)
         if (m := _refusal(budget, mid)) is None:
             hi = mid
         else:
-            lo, message = mid, m
-    return lo, message
+            lo = mid
+            seen.append(m)
+    return lo, seen
 
 
 @pytest.mark.physics_invariant
@@ -132,12 +135,12 @@ def test_regime_path_and_first_refusal(case):
     path, first = _path(budget, temps)
     assert path == case['path']
     assert first == pytest.approx(case['first_solid'], abs=float(np.max(-np.diff(temps))))
-    stop, message = _first_refusal(budget, temps)
+    stop, seen = _first_refusal(budget, temps)
     if case['stop'] is None:
-        assert stop is None, message
+        assert stop is None, seen
     else:
         assert stop == pytest.approx(case['stop'], abs=0.01)
-        assert REFUSAL_TEXT[case['refusal']] in message
+        assert REFUSAL_TEXT[case['refusal']] in seen[-1]
 
 
 REFUSED = [c for c in CASES if c['stop'] is not None]
@@ -165,15 +168,18 @@ def test_every_state_is_accepted(case):
 
 def _radial(budget, n):
     """Radial grid of ``n`` cells: adiabat factor and melting point [K] at the nodes, and the
-    mass [kg] and latent heat [J] of each cell, booked at its own melting point times
-    ``ds_fusion``."""
+    mass [kg] and latent heat [J] of each cell, the prescribed ``latent_heat`` per kg or else its
+    own melting point times ``ds_fusion``."""
     p = budget.profiles
     r = np.linspace(0.0, float(p.r_cmb), n + 1)
     g = np.asarray(p.adiabat(r, 1.0))
     t_m = np.asarray(budget.melting_curve.t_melt(p.pressure(r)))
     rm = 0.5 * (r[1:] + r[:-1])
     dm = 4.0 * np.pi * rm**2 * np.asarray(p.density(rm)) * np.diff(r)
-    return g, t_m, dm, 0.5 * (t_m[1:] + t_m[:-1]) * budget.ds_fusion * dm
+    heat = budget.latent_heat
+    if heat is None:
+        heat = 0.5 * (t_m[1:] + t_m[:-1]) * budget.ds_fusion
+    return g, t_m, dm, heat * dm
 
 
 def _solid(t, g, t_m):
@@ -182,9 +188,7 @@ def _solid(t, g, t_m):
     a, b = s[:-1], s[1:]
     mixed = (a < 0) != (b < 0)
     cut = np.where(mixed, a / np.where(mixed, a - b, 1.0), 0.0)
-    return np.where(
-        mixed, np.where(a < 0, cut, 1.0 - cut), np.where((a < 0) & (b < 0), 1.0, 0.0)
-    )
+    return np.where(mixed, np.where(a < 0, cut, 1.0 - cut), (a < 0).astype(float))
 
 
 BOTTOM_UP = [
