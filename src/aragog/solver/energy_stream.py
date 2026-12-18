@@ -403,6 +403,9 @@ class CMBLedger:
             off = -0.5 * float(s._cmb_dr_cmb)  # to the basic-node midpoint
         S_node = S0 + g[0] * off
         w = w0 + abs(off) * (rtol * np.abs(g[0]) + atol)
+        if not self.core and 3099.0 < float(t[0]) < 3100.0 or (not self.core and getattr(self, 'tf', None)):
+            self.tf = getattr(self, 'tf', []) + [np.array(t, dtype=float)]
+            self.yf = getattr(self, 'yf', []) + [np.array(y, dtype=float)]
         h = 1.0e-3
         self.ev.set_pressure(np.full(S_node.size, float(s._P_basic_flat[0])))
         T, slope = self._blend(S_node)
@@ -467,6 +470,36 @@ class CMBLedger:
             if te.size:
                 self.even = (float(te[-1]), float(pe[-1]))
 
+    def _radau(self, t, y):
+        import time
+        from scipy.integrate import solve_ivp
+        s, n = self.s, self.s._n_stag
+        off = -0.5 * float(s._cmb_dr_cmb)
+        atol = np.full(y.shape[0], 1e-9)
+        atol[n] = 1e-14
+        f = lambda tt, yy: s._dSdt_single(float(tt), np.asarray(yy, dtype=float))
+        rows = []
+        ks = [k for k in list(range(0, 10)) + list(range(65, 86)) + list(range(200, 210)) if k + 1 < t.size]
+        for k in ks:
+            c0 = time.time()
+            try:
+                sol = solve_ivp(f, (t[k], t[k + 1]), y[:, k], method='Radau', rtol=1e-10, atol=atol)
+                ye, st, nf = sol.y[:, -1], sol.status, sol.nfev
+            except Exception as exc:
+                logger.warning('CMBPROBE-RADAU interval %d failed: %s', k, exc)
+                ye, st, nf = np.full(y.shape[0], np.nan), -9, 0
+            dc, dr_ = y[:, k + 1] - y[:, k], ye - y[:, k]
+            rows.append([k, t[k], t[k + 1], dc[0], dr_[0], dc[n], dr_[n], dc[0] + off * dc[n], dr_[0] + off * dr_[n], st, nf, time.time() - c0])
+        long = None
+        try:
+            k0, k1 = 60, min(90, t.size - 1)
+            sol = solve_ivp(f, (t[k0], t[k1]), y[:, k0], method='Radau', rtol=1e-10, atol=atol, t_eval=t[k0:k1 + 1])
+            long = np.vstack([sol.t, sol.y[0], sol.y[n], y[0, k0:k0 + sol.t.size], y[n, k0:k0 + sol.t.size]])
+        except Exception as exc:
+            logger.warning('CMBPROBE-RADAU long run failed: %s', exc)
+        np.savez('radau_check.npz', rows=np.array(rows), long=long if long is not None else np.zeros((5, 0)), t=t, y=y, off=off, n=n)
+        logger.warning('CMBPROBE-RADAU done: %d intervals', len(rows))
+
     def finish(self, q: float) -> None:
         """Check the call with its CMB heat ``q`` [J] (energy_balance and gradient)."""
         from aragog.solver.entropy_solver import CMBLedgerMissError
@@ -501,6 +534,9 @@ class CMBLedger:
         if (abs(r) > bound or 3010.0 < self.t1 < 3060.0) and self.arr:
             np.savez(f'cmbprobe_{self.t1:.6f}_{abs(r):.4e}.npz', nodes=np.hstack(self.arr), q=q, C=float(s._core_cp * s._core_tfac * s._core_M),
                      rhs=np.hstack(self.rhs) if getattr(self, 'rhs', None) else np.zeros((5, 0)), area=float(s._cmb_area))
+        if getattr(self, 'tf', None) and abs(r) > 10.0 * bound and not getattr(CMBLedger, '_radau_done', False):
+            CMBLedger._radau_done = True
+            self._radau(np.concatenate(self.tf), np.hstack(self.yf))
         s.cmb_ledger = {'r': r, 'bound': bound, 'rel': self.rel, 'excluded': self.excluded}
         counts = s._cmb_ledger_counts
         if self.excluded:
