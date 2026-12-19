@@ -35,7 +35,7 @@ from aragog.core.profiles_tabulated import (
     TabulatedCoreProfiles,
     is_positive_number,
 )
-from aragog.core.regime import crystallization_regime
+from aragog.core.regime import crystallization_regime, refuse_unmodelled_regime
 
 logger = logging.getLogger('fwl.' + __name__)
 
@@ -87,6 +87,7 @@ _BUDGET_KEYS = frozenset(
         'alpha_c',
         'c_light',
         'capacity_mode',
+        'freezing_mode',
         'legacy_rho_core',
         'legacy_tfac',
         'stratification',
@@ -441,7 +442,8 @@ class CoreModule:
 
         The heat flow ramps linearly from ``q_cmb`` to ``q_cmb_end`` (equal
         to ``q_cmb`` when omitted) across the interval, and the state
-        advances with ``n_substeps`` classical RK4 sub-steps. The sub-step
+        advances with ``n_substeps`` classical RK4 sub-steps. For retained
+        solid each sub-step instead inverts the integrated heat balance. The sub-step
         trajectory is stored on ``last_times`` / ``last_t_cmb`` /
         ``last_q_cmb`` so the caller can see through the coupling interval
         instead of only its endpoints. Returns the new ``T_cmb`` [K].
@@ -464,6 +466,8 @@ class CoreModule:
         def rhs(t: float, temp):
             return self._rhs(temp, q_at(t), self.q_radio)
 
+        if self.budget.fronts is not None:
+            return self._retained_step(q_at, h)
         times = [0.0]
         temps = [self.t_cmb]
         temp = jnp.asarray(self.t_cmb)
@@ -483,6 +487,37 @@ class CoreModule:
         self.last_t_cmb = jnp.asarray(temps)
         self.last_q_cmb = jnp.asarray([q_at(x) for x in times])
         self.t_cmb = float(temp)
+        return self.t_cmb
+
+    def _retained_step(self, q_at, h):
+        """Invert the heat balance across changes in the number of fronts."""
+        from scipy.optimize import brentq
+
+        b = self.budget
+        times = _np.arange(self.n_substeps + 1) * h
+        power = _np.array([q_at(t) for t in times])
+        sec = float(b.secular_capacity())
+        temps = [self.t_cmb]
+        for q in (power[:-1] + power[1:]) / 2:
+            target = (self.q_radio - q) * h
+            start = temps[-1]
+
+            # Latent heat is non-negative per kg. Secular cooling bounds the step.
+            def residual(delta):
+                return b.heat_change(start, delta) - target
+
+            if not _np.isfinite(target):
+                raise ValueError('retained freezing needs a finite heat increment')
+            lo, hi = sorted((0.0, _np.nextafter(target / sec, target)))
+            delta = brentq(residual, lo, hi) if target else 0.0
+            temps.append(start + delta)
+            if not temps[-1] > 0:
+                raise ValueError('core temperature must remain positive')
+        refuse_unmodelled_regime(b, temps)
+        self.last_times = jnp.asarray(times)
+        self.last_t_cmb = jnp.asarray(temps)
+        self.last_q_cmb = jnp.asarray(power)
+        self.t_cmb = temps[-1]
         return self.t_cmb
 
     def diagnostics(self, q_cmb: float | None = None) -> dict:
@@ -521,7 +556,7 @@ class CoreModule:
             }
             out.update({f'core_w_{el}_oc': c[el] for el in ELEMENTS})
             out['core_past_eutectic'] = bool(float(b.liquid_eutectic_excess(t)) > 0.0)
-        if self.entropy is not None and q_cmb is not None:
+        if self.entropy is not None and q_cmb is not None and b.fronts is None:
             margin = float(self.entropy.entropy_margin(t, q_cmb, self.q_radio))
             out['entropy_margin'] = margin
             out['dynamo_active'] = bool(margin > 0.0)

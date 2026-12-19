@@ -93,6 +93,9 @@ class CoreEnergyBudget:
     expansivity : dict, optional
         Compositional expansivity beta_i >= 0 of each light element of an alloy (fractional
         density decrease per unit mass fraction) for the gravitational term; missing = 0.
+    freezing_mode : str
+        With ``'retained'``, crystals stay at the radius of formation. The
+        default ``'off'`` uses the single inner-core boundary.
     capacity_mode : str
         ``'profile'`` integrates the secular capacity over the Gaussian
         profiles; ``'legacy'`` uses the isothermal-reservoir constants
@@ -136,6 +139,7 @@ class CoreEnergyBudget:
         alpha_c: float = 0.0,
         c_light: float = 0.0,
         capacity_mode: str = 'profile',
+        freezing_mode: str = 'off',
         legacy_rho_core: float | None = None,
         legacy_tfac: float | None = None,
         stratification: bool = False,
@@ -213,6 +217,25 @@ class CoreEnergyBudget:
                 'well-mixed outer core; stratification = true holds a stable layer apart'
             )
         self.outer_floor = _outer_floor(bulk, part) if self.enriched else 0.0
+        if not isinstance(freezing_mode, str) or freezing_mode not in ('off', 'retained'):
+            raise ValueError(f'unknown freezing_mode {freezing_mode!r}')
+        self.freezing_mode = freezing_mode
+        self.fronts = None
+        if freezing_mode == 'retained':
+            from aragog.core.fronts import RetainedFronts
+
+            if self.tabulated or stratification or capacity_mode != 'profile':
+                raise ValueError('retained freezing needs an unstratified Gaussian profile')
+            if (
+                self.enriched
+                or self.alpha_c * self.c_light
+                or (
+                    isinstance(melting_curve, IronMeltingCurve)
+                    and melting_curve.light_element_fraction * melting_curve.depression
+                )
+            ):
+                raise ValueError('retained freezing needs fixed composition')
+            self.fronts = RetainedFronts(self)
 
     @property
     def partition(self) -> dict:
@@ -296,9 +319,11 @@ class CoreEnergyBudget:
 
     @functools.cached_property
     def t_onset(self) -> float:
-        """CMB temperature [K] for inner-core nucleation onset at the centre; for a tabulated
+        """CMB temperature [K] at first contact (at the centre in single-front mode); for a tabulated
         profile whose isentropes never meet the melting curve at the centre, the end of its
         grid (see ``_t_onset_tabulated``), which is then no nucleation temperature."""
+        if self.fronts is not None:
+            return float(self.fronts.events[-1])
         if self.tabulated:
             return self._t_onset_tabulated
         p = self.profiles
@@ -323,9 +348,11 @@ class CoreEnergyBudget:
 
     @functools.cached_property
     def t_freeze(self) -> float:
-        """CMB temperature [K] for full core freeze-out at the CMB. With enrichment, the melting
+        """CMB temperature [K] at the last contact, at any radius for retained solid. With enrichment, the melting
         point at the CMB of the outer-core composition at the full core mass, capped (see
         :meth:`composition`); the regime guard refuses an enriched state at or below it."""
+        if self.fronts is not None:
+            return float(self.fronts.events[0])
         if self.enriched:
             return float(self._enriched_liquidus(self.profiles.r_cmb))
         return float(self.melting_curve.t_melt(self.profiles.p_cmb))
@@ -442,6 +469,8 @@ class CoreEnergyBudget:
     def r_icb(self, t_cmb):
         """Inner-core boundary radius [m] at ``t_cmb``.
 
+        For retained solid this is the outer radius of the connected central
+        solid, zero for a liquid centre. The single-front mode uses an
         ITP root search of the superheat on u = r / r_cmb in [0, 1]
         (Oliveira & Takahashi 2020, Algorithm 1, p. 5:21,
         https://doi.org/10.1145/3423597) with k1 = 0.2, k2 = 2, n0 = 5 and
@@ -476,6 +505,8 @@ class CoreEnergyBudget:
         dS/dr: a crossing from frozen below to liquid above has dS/dr >= 0,
         and a negative computed slope is round-off inside the onset band.
         """
+        if self.fronts is not None:
+            return self.fronts.central_radius(t_cmb)
         if isinstance(t_cmb, jax.core.Tracer) or isinstance(
             self.profiles.r_cmb, jax.core.Tracer
         ):
@@ -558,18 +589,32 @@ class CoreEnergyBudget:
         interior = (radius > 0.0) & (radius < self.profiles.r_cmb) & self._liquid_remains(t_cmb)
         return jnp.where(interior, jnp.abs(-d_dt / safe), 0.0)
 
+    def solid_mass(self, t_cmb):
+        """Solid mass [kg] in all intervals at CMB temperature [K]."""
+        mass = self.profiles.enclosed_mass
+        if self.fronts is None:
+            return mass(self.r_icb(t_cmb))
+        lo, hi = self.fronts.intervals(t_cmb)
+        return jnp.sum(mass(hi) - mass(lo))
+
     def _liquid_remains(self, t_cmb):
-        """False once even the CMB sits below the melting curve."""
+        """False once the whole core freezes."""
+        if self.fronts is not None:
+            return t_cmb > self.fronts.events[0]
         return self.superheat(self.profiles.r_cmb, t_cmb) > 0.0
 
     def latent_capacity(self, t_cmb):
         """Latent contribution to the effective heat capacity [J/K].
 
+        Retained crystals contribute at every front. At an exact stationary
+        contact only the regular terms enter. The single-front expression is
         ``L rho(r_icb) 4 pi r_icb^2 |dr_icb/dT_cmb|`` with the latent heat
         per unit mass ``L`` either the prescribed constant or
         ``T_icb * ds_fusion``. Zero before nucleation onset and after
         freeze-out completion when the boundary is pinned.
         """
+        if self.fronts is not None:
+            return self.fronts.capacity(t_cmb)
         p = self.profiles
         radius = self.r_icb(t_cmb)
         if self.latent_heat is not None:
@@ -595,6 +640,8 @@ class CoreEnergyBudget:
         outer-core region runs to ``upper`` (default the CMB radius),
         which the stratified budget reduces to the convecting radius.
         """
+        if self.fronts is not None:
+            return jnp.zeros_like(t_cmb)
         p = self.profiles
         radius = self.r_icb(t_cmb)
         top = p.r_cmb if upper is None else upper
@@ -731,6 +778,13 @@ class CoreEnergyBudget:
             secular = self.profiles.secular_heat_change(t0, dt)
         else:
             secular = dt * float(self.secular_capacity())
+        if self.fronts is not None:
+            # For short smooth increments, avoid subtracting two nearly equal integrals.
+            distance = _np.min(_np.abs(self.fronts.events - t0))
+            if abs(dt) < min(1e-3, 1e-4 * distance):
+                return secular + dt * float(self.fronts.capacity(t0 + dt / 2))
+            released = self.fronts.released
+            return secular + float(released(t0, 0.0) - released(t0, dt))
         s0, s1 = max(self.t_onset - t0, 0.0), max(self.t_onset - t0 - dt, 0.0)
         if self.capacity_mode == 'legacy' or s0 == s1 == 0.0:
             return secular
@@ -759,6 +813,8 @@ class CoreEnergyBudget:
         liquidus slope, and with it the boundary sensitivity, steps, and where the liquid at the
         boundary reaches the eutectic, past which the liquidus holds its composition there."""
         p = self.profiles
+        if self.fronts is not None:
+            return self.fronts.events[1:-1]
         radii = [_np.asarray(p.r_nodes)] if self.tabulated else []
         if isinstance(self.melting_curve, AlloyLiquidus):
             radii.append(self._radii_at(node_pressures(self.melting_curve.composition)))

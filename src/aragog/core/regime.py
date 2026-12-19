@@ -6,9 +6,8 @@ against the CMB with liquid below (top-down), or one or more interior
 solid shells (snow zones). Published evolution models hard-code one
 scenario per body from the local slope comparison (the taxonomy of Breuer,
 Rueckriemen & Spohn 2015); here the regime is read off the superheat
-profile itself on a fixed radial grid. The budget's boundary terms assume
-bottom-up growth, so the solver refuses a call that enters any other regime
-(``refuse_unmodelled_regime``); multi-zone energetics are out of scope.
+profile. The single-front budget assumes bottom-up growth. For retained
+solid, extrema of the radial contact curve separate monotone intervals.
 """
 
 from __future__ import annotations
@@ -73,6 +72,9 @@ def crystallization_regime(budget: CoreEnergyBudget, t_cmb):
     state is ``snow``. Below the boundary the trial function is read as
     above.
     """
+    if budget.fronts is not None:
+        f = budget.fronts
+        return _classify(f.contact[f.edges] > t_cmb, jnp.asarray(False))
     r = jnp.linspace(0.0, budget.profiles.r_cmb, _N_GRID)
     if budget.enriched:
         p = budget.profiles
@@ -85,6 +87,11 @@ def crystallization_regime(budget: CoreEnergyBudget, t_cmb):
     else:
         solid = budget.superheat(r, t_cmb) < 0.0
         frozen_liquid = jnp.asarray(False)
+    return _classify(solid, frozen_liquid)
+
+
+def _classify(solid, frozen_liquid):
+    """Classify a radial sequence by phase changes and central phase."""
     changes = jnp.sum(jnp.abs(jnp.diff(solid.astype(jnp.int32))))
     # jnp.select takes the first true condition, the order of the nested checks.
     return jnp.select(
@@ -102,7 +109,8 @@ def crystallization_regime(budget: CoreEnergyBudget, t_cmb):
 def refuse_unmodelled_regime(budget: CoreEnergyBudget, t_cmb) -> None:
     """Refuse core states whose latent and gravitational heat the budget does not book.
 
-    The budget books them only for an inner core that grows from the centre and for its
+    Retained solid permits all geometries at fixed composition.
+    The single-front budget books them only for an inner core that grows from the centre and for its
     freeze-out, so every regime other than fully liquid and bottom-up is refused, and so is a
     fully frozen core whose CMB freezes before its centre. The light-element fraction of an iron
     curve is fixed, not enriched as the inner core grows, so with a gravitational term or a
@@ -145,6 +153,16 @@ def refuse_unmodelled_regime(budget: CoreEnergyBudget, t_cmb) -> None:
     else:
         raise ValueError(f'core_module: unknown melting curve class {type(curve).__name__}')
     t_cmb = np.atleast_1d(np.asarray(t_cmb, dtype=float))
+    if budget.fronts is not None:
+        if not np.all(np.isfinite(t_cmb)):
+            raise ValueError('retained freezing needs finite CMB temperatures')
+        mass = float(budget.profiles.enclosed_mass(budget.profiles.r_cmb))
+        frozen = _mass_fraction(budget, t_cmb, mass)
+        if not np.all((frozen >= -1e-10) & (frozen <= 1 + 1e-10)):
+            raise ValueError('retained solid mass outside the core mass bounds')
+        if alloy:
+            _refuse_outer_core_composition(budget, float(t_cmb.min()), 0.0)
+        return
     if budget.tabulated:
         budget.profiles.check_t_cmb(t_cmb)
     # Pad to a power of two (at least 8) so the batch compiles once per length bucket.
@@ -180,6 +198,12 @@ def refuse_unmodelled_regime(budget: CoreEnergyBudget, t_cmb) -> None:
                 f'{budget.t_freeze:.1f} K at T_core = {coldest:.1f} K with liquid left; the '
                 'budget books no latent heat for that liquid'
             )
+
+
+@jax.jit
+def _mass_fraction(budget, t, mass):
+    """Return solid fractions for the accepted temperatures [K]."""
+    return jax.vmap(budget.solid_mass)(t) / mass
 
 
 def _refuse_outer_core_composition(budget: CoreEnergyBudget, t_cmb: float, radius: float):
