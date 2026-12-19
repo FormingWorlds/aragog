@@ -71,9 +71,8 @@ def _adiabat_parameter(name, value, default, mode) -> float | None:
     except OverflowError as exc:
         raise ValueError(f'{name} must be finite') from exc
     if not math.isfinite(value) or value < 0 or (name == 'adiabat_exponent' and value == 0):
-        raise ValueError(
-            f'{name} must be finite and positive or zero for the shift, got {value}'
-        )
+        bound = 'positive' if name == 'adiabat_exponent' else 'nonnegative'
+        raise ValueError(f'{name} must be finite and {bound}, got {value}')
     return value
 
 
