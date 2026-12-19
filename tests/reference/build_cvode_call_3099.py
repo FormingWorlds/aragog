@@ -13,13 +13,14 @@ The tables keep every pressure up to 3 grid rows above the deepest mesh pressure
 keeps the entropies from the liquidus to the cells, a solid table those of the solidus, and in
 each row only the columns near the entropies the row is read at (the phase boundary at that
 pressure and, for a melt table, the cells) keep their values; the other entries of a row repeat
-its nearest kept value (:func:`cut_eos`, :func:`band`), and ``kept_melt`` marks the entries that
-all 4 melt tables keep (:func:`on_kept`). The kept entries are the grid values, so this script checks that the right-hand side and the
-Jacobian on the cut tables equal those on the full tables bit for bit at the start state, at every
-state the Radau reference accepts and at its end state, that these states lie 2 columns or more
-inside the cut melt tables, and that the CVODE replay gives the same end state on both tables and
-reads the melt tables at its returned states on kept entries only. The Radau reference itself runs
-on the full tables.
+its nearest kept value (:func:`cut_eos`, :func:`band`); the file keeps the mask of kept entries of
+each table. The kept entries are the grid values, so this script checks that the right-hand side
+and the Jacobian on the cut tables are finite and equal those on the full tables bit for bit at the
+start state, at every state the Radau reference accepts and at its end state, and that these states
+lie 2 columns or more inside the cut melt tables. The CVODE replay must reach the end of the call
+with flag 0 and give the same states on the full tables and with the right-hand side read from
+tables whose padded entries are NaN (:func:`poisoned`): the padded entries do not change the
+replay. The Radau reference itself runs on the full tables.
 The tree is stored as arrays and a JSON description of its classes and fields (no pickle);
 ``decode`` builds it again from the current classes and fails on a field that the classes no
 longer match.
@@ -29,7 +30,8 @@ analytic Jacobian) runs to the end of the call plus 1e-3 of its length. The stor
 cell, and of the CMB node entropy S_0 + off g, is max(1e-3 J/kg/K, change of the 1e-11 reference
 within +-1e-3 of the call length).
 
-Usage: ``python tests/reference/build_cvode_call_3099.py <call pickle> <out npz>``
+Usage: ``python tests/reference/build_cvode_call_3099.py <call pickle> <out npz>``, from a commit
+with no changes to ``src`` or this script; the script refuses ``python -O``.
 """
 
 from __future__ import annotations
@@ -50,6 +52,8 @@ import jax.numpy as jnp
 import numpy as np
 
 jax.config.update('jax_enable_x64', True)
+ROOT = Path(__file__).resolve().parents[2]
+sys.path[:0] = [str(ROOT / 'src'), str(ROOT)]
 
 from aragog.jax.eos import EntropyEOS_JAX, StaticArray  # noqa: E402
 from aragog.solver import cvode_jax as cj  # noqa: E402
@@ -144,28 +148,35 @@ def load_fixture(path) -> dict:
     meta = json.loads(str(z['meta']))
     arrays = {k: z[k] for k in z.files}
     data, consts = decode(json.loads(str(z['spec'])), arrays)
-    cols = meta['kept_melt_shape'][1]
-    return dict(
-        meta=meta,
-        data=data,
-        consts=consts,
-        kept_melt=np.unpackbits(z['kept_melt_bits'], axis=1, count=cols).astype(bool),
-        **{
-            k: arrays[k]
-            for k in ('y0', 'tspan', 'atol', 'sc', 'yr', 'tube', 'tube_node', 'S_window')
-        },
-    )
+    keys = ('y0', 'tspan', 'atol', 'sc', 'yr', 'tube', 'tube_node', 'S_window')
+    kept = {
+        k: np.unpackbits(z[f'kept{k}'], axis=1, count=meta['kept_columns'][k]).astype(bool)
+        for k in TABLES
+    }
+    return dict(meta=meta, data=data, consts=consts, kept=kept, **{k: arrays[k] for k in keys})
 
 
-def replay(fix: dict, watch=None):
+def poisoned(fix: dict) -> tuple:
+    """The constants of the call with every padded table entry set to NaN."""
+    eos = copy.copy(fix['consts'][1])
+    for k in TABLES:
+        tab = getattr(eos, k)
+        v = np.where(fix['kept'][k], np.asarray(tab._values), np.nan)
+        object.__setattr__(eos, k, type(tab)(tab._P_grid.value, tab._S_grid.value, v))
+    return fix['consts'][0], eos, fix['consts'][2]
+
+
+def replay(fix: dict, watch=None, rhs_consts=None):
     """Run the call with the CVODE options of an entropy solve, to its end time without root
-    functions; return the states at the times of ``tspan`` [J/kg/K and J/kg/K/m], the time it
-    reached [solver units], the CVODE flag and its counters, with ``jac_calls`` the calls of the
-    analytic Jacobian."""
+    functions, with the right-hand side on ``rhs_consts`` (default: the constants of the call) and
+    the Jacobian on the constants of the call; return the states at the output times reached
+    [J/kg/K and J/kg/K/m], those times [solver units], the CVODE flag and its counters, with
+    ``jac_calls`` the calls of the analytic Jacobian."""
     import aragog.solver.entropy_solver as es
 
     m = fix['meta']
-    f, jac = programs(m['core_bc'], fix['data'], fix['consts'])
+    f = programs(m['core_bc'], fix['data'], rhs_consts or fix['consts'])[0]
+    jac = programs(m['core_bc'], fix['data'], fix['consts'])[1]
 
     def rhs_fn(t, y, ydot):
         if watch is not None:
@@ -184,12 +195,8 @@ def replay(fix: dict, watch=None):
     solver = es._scikits_cvode(rhs_fn, **opts, jacfn=jacfn)
     sol = solver.solve(fix['tspan'], fix['y0'])
     info = dict(solver.get_info(), jac_calls=jac_calls[0])
-    return (
-        np.asarray(sol.values.y) * fix['sc'],
-        float(sol.values.t[-1]),
-        int(sol.flag),
-        info,
-    )
+    states = np.asarray(sol.values.y) * fix['sc']
+    return states, np.asarray(sol.values.t), int(sol.flag), info
 
 
 def ratio(fix: dict, y_end: np.ndarray) -> float:
@@ -203,7 +210,17 @@ def node(fix: dict, y: np.ndarray) -> float:
     return float(y[0] + fix['meta']['off'] * y[fix['meta']['n']])
 
 
-def band(v: np.ndarray, S: np.ndarray, ranges: list) -> np.ndarray:
+def basic(fix: dict, y: np.ndarray) -> np.ndarray:
+    """Entropy [J/kg/K] at the basic nodes of a physical state, as the right-hand side of the call
+    takes it: interpolated from the cells, the CMB node from :func:`node`."""
+    from aragog.jax.phase import entropy_at_basic_nodes
+
+    s = np.array(entropy_at_basic_nodes(fix['data'][0], jnp.asarray(y[: fix['meta']['n']])))
+    s[0] = node(fix, y)
+    return s
+
+
+def band(v: np.ndarray, S: np.ndarray, ranges: list) -> tuple[np.ndarray, np.ndarray]:
     """Copy of table ``v`` whose row i keeps the columns within MARGIN of each entropy range in
     ``ranges[i]`` [J/kg/K]; every other entry takes the nearest kept value of its row. Returns the
     copy and the mask of kept entries."""
@@ -219,19 +236,27 @@ def band(v: np.ndarray, S: np.ndarray, ranges: list) -> np.ndarray:
     return out, keep
 
 
-def on_kept(fix: dict, P, S) -> np.ndarray:
-    """True where the bilinear stencil of the melt tables at (P [Pa], S [J/kg/K]) has only kept
-    entries, with the cell index rule of ``aragog.jax.eos._bilinear_interp``."""
-    tab = fix['consts'][1]._temperature_melt
-    idx = []
-    for grid, q in ((tab._P_grid.value, P), (tab._S_grid.value, S)):
-        q = np.clip(np.asarray(q, dtype=float), grid[0], grid[-1])
-        idx.append(np.clip(np.searchsorted(grid, q, side='right') - 1, 0, grid.size - 2))
-    i, j, k = idx[0], idx[1], fix['kept_melt']
-    return k[i, j] & k[i + 1, j] & k[i, j + 1] & k[i + 1, j + 1]
+def windows(data, eos: EntropyEOS_JAX, y0: np.ndarray, sc: np.ndarray, off: float) -> tuple:
+    """Deepest mesh pressure [Pa] and the entropy windows [J/kg/K] of :func:`cut_eos`: the phase
+    boundaries over the mesh, and the start state (cells, CMB node and, with BC 5, the surface)."""
+    mesh, n = data[0], y0.size - 1
+    s0 = y0[:n] * sc[:n]
+    s_all = [*s0, s0[0] + off * y0[n] * sc[n]]
+    s_all += [float(data[1].S_surf)] if data[1].outer_bc_type == 5 else []
+    p_mesh = np.concatenate([np.ravel(mesh.P_basic), np.ravel(mesh.P_stag)])
+    liq, sol = (
+        np.interp(p_mesh, b._P.value, np.asarray(b._S)) for b in (eos._liquidus, eos._solidus)
+    )
+    return float(p_mesh.max()), {
+        'melt': (min(liq.min(), *s_all), max(liq.max(), *s_all)),
+        'solid': (sol.min(), sol.max()),
+        'state': (min(s_all), max(s_all)),
+    }
 
 
-def cut_eos(eos: EntropyEOS_JAX, p_max: float, windows: dict) -> EntropyEOS_JAX:
+def cut_eos(
+    eos: EntropyEOS_JAX, p_max: float, windows: dict
+) -> tuple[EntropyEOS_JAX, dict[str, np.ndarray]]:
     """Copy of ``eos`` with every table cut to P <= 3 rows above ``p_max``, and the tables of each
     phase to S within MARGIN columns of ``windows[phase]`` (phase 'melt' or 'solid', [J/kg/K]);
     the phase boundaries keep the same pressures. Each row of a melt table keeps the liquidus and
@@ -277,9 +302,30 @@ def s_window(eos: EntropyEOS_JAX) -> np.ndarray:
     return np.array([lo, hi])
 
 
+def commit() -> str:
+    """HEAD of the repository; refused when ``src`` or this script has changes, or when aragog is
+    not imported from ``src`` of this repository."""
+    import aragog
+
+    git = ['git', '-C', str(ROOT)]
+    run = dict(capture_output=True, text=True, check=True)
+    here = str(Path(__file__).resolve().relative_to(ROOT))
+    dirty = subprocess.run([*git, 'status', '--porcelain', '--', 'src', here], **run).stdout
+    sha = subprocess.run([*git, 'rev-parse', 'HEAD'], **run).stdout.strip()
+    ours = Path(aragog.__file__).resolve().is_relative_to(ROOT / 'src')
+    if dirty or not ours or not re.fullmatch('[0-9a-f]{40}', sha):
+        raise RuntimeError(
+            f'no clean commit to record: {sha!r}, changes {dirty!r}, {aragog.__file__}'
+        )
+    return sha
+
+
 def main(src: str, dst: str) -> None:
+    if not __debug__:
+        raise SystemExit('the checks of this script are asserts: run it without -O')
     from scipy.integrate import solve_ivp
 
+    sha = commit()
     raw = Path(src).read_bytes()
     c = pickle.loads(raw)
     data, (pp, eos, budget) = c['args']
@@ -291,23 +337,9 @@ def main(src: str, dst: str) -> None:
     )
     assert np.all(off0 == 0.0), 'the stored calls have no state offset'
     n, y0 = int(c['n']), np.asarray(c['y0'], dtype=float)
-    mesh = data[0]
-    s0 = y0[:n] * sc[:n]
-    s_cmb = s0[0] + float(c['off']) * y0[n] * sc[n]
-    s_all = [*s0, s_cmb] + ([float(data[1].S_surf)] if data[1].outer_bc_type == 5 else [])
-    p_mesh = np.concatenate([np.ravel(mesh.P_basic), np.ravel(mesh.P_stag)])
-    liq, sol = (
-        np.interp(p_mesh, b._P.value, np.asarray(b._S)) for b in (eos._liquidus, eos._solidus)
-    )
-    windows = {
-        'melt': (min(liq.min(), *s_all), max(liq.max(), *s_all)),
-        'solid': (sol.min(), sol.max()),
-        'state': (min(s_all), max(s_all)),
-    }
-    small, masks = cut_eos(eos, float(p_mesh.max()), windows)
-    melt = [masks[k] for k in TABLES if k.endswith('_melt')]
-    assert len({m.shape for m in melt}) == 1
-    kept_melt = np.logical_and.reduce(melt)
+    assert y0.size == n + 1
+    s_cmb = y0[0] * sc[0] + float(c['off']) * y0[n] * sc[n]
+    small, kept = cut_eos(eos, *windows(data, eos, y0, sc, float(c['off'])))
     win = s_window(small)
 
     f_full, j_full = programs(c['core_bc'], data, (pp, eos, None))
@@ -316,8 +348,14 @@ def main(src: str, dst: str) -> None:
     data2, consts2 = decode(json.loads(json.dumps(spec)), arrays)
     f, jac = programs(c['core_bc'], data2, consts2)
     t0, t1 = float(c['t0']), float(c['t1'])
-    np.testing.assert_array_equal(f(t0, y0), f_full(t0, y0))
-    np.testing.assert_array_equal(jac(t0, y0), j_full(t0, y0))
+
+    def same(t, y):
+        a, ja = f(t, y), jac(t, y)
+        assert np.all(np.isfinite(a)) and np.all(np.isfinite(ja)), t
+        np.testing.assert_array_equal(a, f_full(t, y))
+        np.testing.assert_array_equal(ja, j_full(t, y))
+
+    same(t0, y0)
 
     seen = [np.inf, -np.inf]
 
@@ -353,11 +391,9 @@ def main(src: str, dst: str) -> None:
             lo, hi = extent(y)
             assert win[0] <= lo and hi <= win[1], ((lo, hi), win)
         for y, t in zip(s.y.T, s.t):
-            np.testing.assert_array_equal(f(t, y), f_full(t, y))
-            np.testing.assert_array_equal(jac(t, y), j_full(t, y))
+            same(t, y)
     yr = ref[1e-11][20]
-    np.testing.assert_array_equal(f(t1, yr / sc), f_full(t1, yr / sc))
-    np.testing.assert_array_equal(jac(t1, yr / sc), j_full(t1, yr / sc))
+    same(t1, yr / sc)
     tube = np.maximum(np.abs(ref[1e-11][:, :n] - yr[:n]).max(0), BOUND)
     nodes = {rt: r[:, 0] + float(c['off']) * r[:, n] for rt, r in ref.items()}
     tube_node = max(float(np.abs(nodes[1e-11] - nodes[1e-11][20]).max()), BOUND)
@@ -375,27 +411,20 @@ def main(src: str, dst: str) -> None:
     payload = dict(
         y0=y0, tspan=tspan, atol=atol_c, sc=sc, yr=yr, tube=tube, tube_node=tube_node
     )
-    fix = dict(meta=meta, data=data2, consts=consts2, kept_melt=kept_melt, **payload)
-    y_out, t_end, flag, info = replay(fix, watch)
+    meta['off'] = float(c['off'])
+    fix = dict(meta=meta, data=data2, consts=consts2, kept=kept, **payload)
+    y_out, t_out, flag, info = replay(fix, watch)
     y_end = y_out[-1]
-    assert flag == 0 and t_end == t1, (flag, t_end, t1)
-    p_cells, p_node = np.ravel(mesh.P_stag), float(np.ravel(mesh.P_basic)[0])
-    for y in (*(s.y.T * sc), *y_out):
-        assert on_kept(fix, p_cells, y[:n]).all() and on_kept(
-            fix, p_node, y[0] + float(c['off']) * y[n]
-        )
-    y_full, t_full, flag_full, _ = replay(dict(fix, data=data, consts=(pp, eos, None)))
-    assert (flag_full, t_full) == (flag, t_end)
-    np.testing.assert_array_equal(y_out, y_full)
+    assert flag == 0 and np.array_equal(t_out, tspan), (flag, t_out[-1], t1)
+    full = replay(dict(fix, data=data, consts=(pp, eos, None)))
+    for y2, t2, flag2, _ in (full, replay(fix, rhs_consts=poisoned(fix))):
+        assert flag2 == flag and np.array_equal(t2, t_out) and np.array_equal(y2, y_out)
+    for y in y_out:
+        s = np.append(y[:n], basic(fix, y))
+        assert np.all((win[0] <= s) & (s <= win[1])), (s.min(), s.max(), win)
 
-    git = ['git', '-C', str(Path(__file__).resolve().parents[2])]
-    run = dict(capture_output=True, text=True, check=True)
-    here = 'tests/reference/build_cvode_call_3099.py'
-    dirty = subprocess.run([*git, 'status', '--porcelain', '--', 'src', here], **run).stdout
-    sha = subprocess.run([*git, 'rev-parse', 'HEAD'], **run).stdout.strip()
-    assert not dirty and re.fullmatch('[0-9a-f]{40}', sha), (sha, dirty)
     meta.update(
-        kept_melt_shape=list(kept_melt.shape),
+        kept_columns={k: int(v.shape[1]) for k, v in kept.items()},
         source_sha256=hashlib.sha256(raw).hexdigest(),
         source_commit='ebfa40d7',
         table='PALEOS MgSiO3 unified r22776069, P-S tables 1350 x 280 (melt), 1350 x 281 (solid)',
@@ -403,7 +432,6 @@ def main(src: str, dst: str) -> None:
         t0=t0,
         t1=t1,
         time_scale=tr,
-        off=float(c['off']),
         margin_columns=MARGIN,
         replay_seen_S=[float(x) for x in seen],
         radau_dS_cmb_node=float(nodes[1e-11][20] - s_cmb),
@@ -415,7 +443,7 @@ def main(src: str, dst: str) -> None:
         dst,
         spec=np.array(json.dumps(spec)),
         meta=np.array(json.dumps(meta)),
-        kept_melt_bits=np.packbits(kept_melt, axis=1),
+        **{f'kept{k}': np.packbits(v, axis=1) for k, v in kept.items()},
         **payload,
         S_window=win,
         **arrays,
