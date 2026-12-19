@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import jax
 import jax.numpy as jnp
@@ -541,6 +542,46 @@ def test_reference_drops_states_it_cannot_resolve():
     temps = np.array([budget.t_onset - 20.0, budget.t_freeze - 1.0, budget.t_freeze - 100.0])
     keep = _reference_latent(budget, temps, None, 2000, _enriched_liquidus(budget), 1e-3)[2]
     assert keep.tolist() == [True, True, False]
+
+
+def test_composition_floor_needs_an_enriching_element():
+    """A core whose liquid does not enrich (every D = 1, or D < 1 only for an absent element) has
+    no floor mass, and the reference keeps its fully frozen states."""
+    for extra in ({}, {'D_O': 0.0}):
+        budget = _budget({'params': {**BY_ID['bottom_up_s05_a080']['params'], **extra}})
+        liquidus = _enriched_liquidus(budget)
+        assert liquidus[1] == np.inf
+        frozen = np.array([budget.t_freeze - 50.0])
+        assert _reference_latent(budget, frozen, None, 2000, liquidus, 1e-3)[2].tolist() == [
+            True
+        ]
+
+
+def test_interface_on_a_sample_radius_counts_once():
+    """``_interface_latent`` counts an interface that falls exactly on one of its sample radii
+    once: a linear melting curve meets a flat adiabat at r = 1e5 m, a node of its grid."""
+    profiles = SimpleNamespace(
+        r_cmb=2.0e5,
+        adiabat=lambda r, s: 1.0 + 0.0 * r,
+        pressure=lambda r: r,
+        density=lambda r: 1.0,
+    )
+    budget = SimpleNamespace(
+        profiles=profiles, melting_curve=SimpleNamespace(t_melt=lambda p: 3.0e5 - p)
+    )
+    assert _interface_latent(budget, 2.0e5, 1.0) == pytest.approx(4.0 * np.pi * 1.0e10)
+
+
+def test_light_element_balance_stops_at_the_depressed_floor():
+    """The balance check of a depressed iron curve leaves out states whose inner core passes the
+    floor of its liquidus, where the depression times the outer fraction reaches 1."""
+    budget = _budget(BY_ID['fe_depressed_a135'])
+    p, m_floor = budget.profiles, _enriched_liquidus(budget)[1]
+    m_core = float(p.enclosed_mass(p.r_cmb))
+    m_ic = np.array([float(p.enclosed_mass(budget.r_icb(float(t)))) for t in _scan(budget)])
+    past = _scan(budget)[(m_ic > m_floor) & (m_ic < M_OC_FRACTION_MIN * m_core)]
+    assert past.size
+    _assert_light_element_balance(budget, past)
 
 
 def test_enriched_iron_liquidus_follows_the_rejected_fraction():
