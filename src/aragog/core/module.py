@@ -426,6 +426,8 @@ class CoreModule:
         if budget.tabulated:
             budget.profiles.check_t_cmb(t_cmb)
         self.budget = budget
+        if budget.fronts is not None:
+            self.unresolved_heat = 0.0
         self.entropy = entropy
         self.t_cmb = float(t_cmb)
         self.q_radio = float(q_radio)
@@ -443,7 +445,9 @@ class CoreModule:
         The heat flow ramps linearly from ``q_cmb`` to ``q_cmb_end`` (equal
         to ``q_cmb`` when omitted) across the interval, and the state
         advances with ``n_substeps`` classical RK4 sub-steps. For retained
-        solid each sub-step instead inverts the integrated heat balance. The sub-step
+        solid each sub-step instead inverts the integrated heat balance.
+        The signed heat [J] lost to temperature rounding carries over to the
+        next step as ``unresolved_heat``. The sub-step
         trajectory is stored on ``last_times`` / ``last_t_cmb`` /
         ``last_q_cmb`` so the caller can see through the coupling interval
         instead of only its endpoints. Returns the new ``T_cmb`` [K].
@@ -498,8 +502,9 @@ class CoreModule:
         power = _np.array([q_at(t) for t in times])
         sec = float(b.secular_capacity())
         temps = [self.t_cmb]
+        carry = self.unresolved_heat
         for q in (power[:-1] + power[1:]) / 2:
-            target = (self.q_radio - q) * h
+            target = (self.q_radio - q) * h + carry
             start = temps[-1]
 
             # Latent heat is non-negative per kg. Secular cooling bounds the step.
@@ -509,11 +514,14 @@ class CoreModule:
             if not _np.isfinite(target):
                 raise ValueError('retained freezing needs a finite heat increment')
             lo, hi = sorted((0.0, _np.nextafter(target / sec, target)))
-            delta = brentq(residual, lo, hi) if target else 0.0
+            delta = brentq(residual, lo, hi, xtol=_np.finfo(float).tiny) if target else 0.0
             temps.append(start + delta)
             if not temps[-1] > 0:
                 raise ValueError('core temperature must remain positive')
+            # Near a stationary contact a finite heat loss can round to zero kelvin.
+            carry = -residual(temps[-1] - start)
         refuse_unmodelled_regime(b, temps)
+        self.unresolved_heat = carry
         self.last_times = jnp.asarray(times)
         self.last_t_cmb = jnp.asarray(temps)
         self.last_q_cmb = jnp.asarray(power)

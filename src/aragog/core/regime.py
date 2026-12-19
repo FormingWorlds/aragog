@@ -74,7 +74,12 @@ def crystallization_regime(budget: CoreEnergyBudget, t_cmb):
     """
     if budget.fronts is not None:
         f = budget.fronts
-        return _classify(f.contact[f.edges] > t_cmb, jnp.asarray(False))
+        contact = f.contact[f.edges]
+        # At a minimum both neighbouring pieces are solid. A maximum has no solid yet.
+        minimum = contact < jnp.maximum(jnp.roll(contact, 1), jnp.roll(contact, -1))
+        minimum = minimum.at[0].set(contact[0] < contact[1])
+        minimum = minimum.at[-1].set(contact[-1] < contact[-2])
+        return _classify((contact > t_cmb) | ((contact == t_cmb) & minimum), jnp.asarray(False))
     r = jnp.linspace(0.0, budget.profiles.r_cmb, _N_GRID)
     if budget.enriched:
         p = budget.profiles
