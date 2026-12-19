@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pytest
 
+from aragog.solver.entropy_solver import AragogStepBoundError
 from tests.conftest import needs_eos
 from tests.test_cmb_closure_ledger import _solver
 
@@ -68,7 +69,7 @@ def test_call_stops_at_the_step_bound_with_a_clear_error():
 @needs_eos
 @pytest.mark.parametrize('bound', [2, BOUND])
 def test_per_interval_limit_fires_first_at_or_below_the_call_bound(bound):
-    """At equal limits CVODE stops at the limit before a step can exceed the call bound."""
+    """The first output interval alone needs more than 2 steps, so CVODE stops at 2."""
     solver = _solver(0.9, end_time=20.0, solver_method='cvode')
     solver.parameters.solver.max_steps_per_call = bound
     solver._max_steps = 2
@@ -132,8 +133,9 @@ def test_bound_counts_the_repeats_inside_one_solve(monkeypatch, recursive):
 
     monkeypatch.setattr(solver, '_solve_call', twice)
     solver.parameters.solver.max_steps_per_call = bound
-    with pytest.raises(RuntimeError, match=rf'after {bound + 1} CVODE steps'):
+    with pytest.raises(AragogStepBoundError) as error:
         solver.solve()
+    assert (error.value.steps, error.value.bound) == (bound + 1, bound)
     assert starts == [0, n]
 
 
@@ -141,8 +143,6 @@ def test_the_step_bound_error_survives_pickle_and_deepcopy():
     """The error crosses a process boundary and a deep copy with its attributes and message."""
     import copy
     import pickle
-
-    from aragog.solver.entropy_solver import AragogStepBoundError
 
     err = AragogStepBoundError(1.0, 2.0, 1.5, 11, 10)
     for out in (pickle.loads(pickle.dumps(err)), copy.deepcopy(err)):
@@ -168,5 +168,5 @@ def test_max_steps_at_or_above_the_call_bound_warns_once(caplog, max_steps, warn
         solver.solve()
     hits = [r.getMessage() for r in caplog.records if 'max_steps_per_call' in r.getMessage()]
     assert len(hits) == warned
-    assert all('has no effect' not in message for message in hits)
+    assert all('At equal limits CVODE can stop' in message for message in hits)
     assert all(f'max_steps {max_steps} per output interval' in m for m in hits)

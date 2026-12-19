@@ -916,7 +916,8 @@ def test_rhs_parity_rheology_on_energy_balance_mode() -> None:
     denom = float(np.max(np.abs(rhs_np)))
     assert float(np.max(np.abs(rhs_np - rhs_off))) / denom >= 1.0e-5
     rhs_jax = np.asarray(dSdt_energy_balance(0.0, jnp.asarray(y_eb), args_eb))
-    assert rhs_jax[0] == pytest.approx(rhs_np[0], rel=1e-10, abs=0.0)
+    for index in (0, -1):
+        assert rhs_jax[index] == pytest.approx(rhs_np[index], rel=1e-10, abs=0.0)
     rel_diff = float(np.max(np.abs(rhs_np - rhs_jax)) / denom)
     assert rel_diff <= 1.0e-10
 

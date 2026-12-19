@@ -73,7 +73,8 @@ def test_numpy_and_jax_rhs_agree_inside_the_band(no_floor, w, request):
         fig.tight_layout(rect=(0.0, 0.0, 0.75, 1.0))
         fig.canvas.draw()  # the legend stays outside the axes, so it crosses no line
         assert not legend.get_window_extent().overlaps(ax.get_window_extent())
-        assert fig.bbox.contains(*ax.yaxis.label.get_window_extent().max)
+        for corner in ax.yaxis.label.get_window_extent().get_points():
+            assert fig.bbox.contains(*corner)
         return fig
 
     request.getfixturevalue('validation_plot')(figure, f'mlt_switch_numpy_jax_rhs_{w / W:.0f}w')
