@@ -129,3 +129,88 @@ def test_retained_hydrogen_limit():
     out = CoreModule(b, t_cmb=b.t_freeze - 1).diagnostics()
     assert out['fully_frozen'] and out['core_missing_terminal_data']
     assert out['core_congruent_solute']
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(('element', 'pressure'), [('S', 10e9), ('C', 5e9), ('O', 100e9)])
+def test_binary_terminal_mass(element, pressure):
+    """Complete rejection at half the eutectic concentration leaves half the mass."""
+    import numpy as np
+
+    from aragog.core import CoreEnergyBudget
+    from aragog.core.alloy import ELEMENTS, AlloyLiquidus, eutectic
+    from aragog.core.inventory import contact_fraction
+    from aragog.core.parcels import _local
+
+    te, we = map(float, eutectic(element, pressure))
+    b = CoreEnergyBudget(
+        _budget(BY_ID['fe_grav_a135']).profiles,
+        AlloyLiquidus({element: we / 2}),
+        ds_fusion=172.8,
+        icn_width=1.0,
+        partition={element: 0.0},
+        latent_heat=7e5,
+    )
+    c, d = (
+        np.array([a[k] for k in ELEMENTS]) for a in (b.melting_curve.composition, b.partition)
+    )
+    end = contact_fraction([we / 2], [0.0], [1 / we])
+    t, liquid, heat, fractions = _local(
+        b, np.array([pressure]), np.ones(1), np.ones(1), c, d, np.array([end]), np.inf
+    )
+    assert liquid[-1, 0] == pytest.approx(0.5, abs=1e-10)
+    assert t[-1, 0] == pytest.approx(te, abs=1e-7)
+    assert fractions[ELEMENTS.index(element), -1, 0] == pytest.approx(we, abs=1e-10)
+    assert heat[-1, 0] + liquid[-1, 0] * b.latent_heat == pytest.approx(b.latent_heat)
+
+
+@pytest.mark.physics_invariant
+def test_simultaneous_terminal_parcels():
+    """Equal-temperature parcels share a plateau in either radial order."""
+    import numpy as np
+
+    from aragog.core import CoreEnergyBudget
+    from aragog.core.alloy import ELEMENTS, AlloyLiquidus, eutectic
+    from aragog.core.enrichment import EnrichedFronts
+    from aragog.core.parcels import _complete
+
+    te, we = map(float, eutectic('S', 10e9))
+    b = CoreEnergyBudget(
+        _budget(BY_ID['fe_grav_a135']).profiles,
+        AlloyLiquidus({'S': we}),
+        ds_fusion=172.8,
+        icn_width=1.0,
+        partition={'S': 0.0},
+        latent_heat=7e5,
+    )
+    c, d = (
+        np.array([a[k] for k in ELEMENTS]) for a in (b.melting_curve.composition, b.partition)
+    )
+    for weights in ([0.25, 0.75], [0.75, 0.25]):
+        path = EnrichedFronts.__new__(EnrichedFronts)
+        path.total = float(b.profiles.enclosed_mass(b.profiles.r_cmb))
+        path.initial = c * path.total
+        path.dense = False
+        path.isolation = te + 10
+        path.rows = [(path.isolation, 0, 0, 0, 0)]
+        _complete(
+            path,
+            b,
+            np.full(2, 10e9),
+            np.ones(2),
+            np.linspace(0, b.profiles.r_cmb, 3),
+            np.array(weights) * path.total,
+            c,
+            d,
+            np.ones(2),
+            np.zeros((len(c), 2)),
+        )
+        path._table(b, *np.array(path.rows).T)
+        b.fronts = path
+        assert path.jump_temp == pytest.approx([te], abs=1e-7)
+        a = CoreModule(b, t_cmb=path.jump_temp[0], n_substeps=1)
+        loss = b.latent_heat * path.total / 3
+        assert a.step(loss, 1) == path.jump_temp[0]
+        assert a.solid_mass() / path.total == pytest.approx(1 / 3, abs=1e-10)
+        assert a.step(-loss, 1) == path.jump_temp[0]
+        assert a.solid_mass() / path.total == pytest.approx(0, abs=1e-10)

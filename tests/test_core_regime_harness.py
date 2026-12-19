@@ -845,3 +845,23 @@ def test_retained_fixed_composition(cid):
     assert np.all(np.isfinite(capacity) & (capacity > 0))
     assert np.all(np.asarray(budget.gravitational_batch(temps)) == 0)
     _assert_in_place_latent(budget, temps, _latent_heat(case), kind=EXPECTED_REFUSAL[cid])
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.timeout(600)
+@pytest.mark.parametrize('cid', ['fe_grav_a135', 'fe_depressed_a135'])
+def test_retained_iron_reference(cid):
+    """Check the equal-molar-mass tracer on the complete radial scan."""
+    from aragog.core.enrichment import EnrichedFronts
+
+    case = BY_ID[cid]
+    temps = _scan(_budget(case))
+    b = _budget(case, freezing_mode='retained')
+    b.fronts = EnrichedFronts(b, reference=True)
+    refuse_unmodelled_regime(b, temps)
+    capacity = np.asarray(b.capacity_batch(temps))
+    assert np.all(np.isfinite(capacity) & (capacity > 0))
+    _assert_in_place_latent(b, temps, _latent_heat(case), kind=EXPECTED_REFUSAL[cid])
+    if b.alpha_c * b.c_light > 0:
+        _assert_gravitational_energy(b, temps)
+    _assert_light_element_balance(b, temps)
