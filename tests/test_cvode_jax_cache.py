@@ -624,7 +624,8 @@ def test_mode_without_parts_function_omits_step_powers(shared_eos, monkeypatch):
     from tests.test_step_powers_batch import _build_parameters
 
     eos = shared_eos
-    params = PhaseParams()
+    # the CMB rule of inner BC 2 in _build_parameters
+    params = PhaseParams(cmb_from_node_1=True)
     mesh = _make_mesh(N=8)
     bc = _make_bc(mesh)
     n_stag = 8

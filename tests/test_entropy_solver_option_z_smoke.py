@@ -130,7 +130,7 @@ def test_solve_with_option_z_factory_registered_completes():
         )
         rhs_fn, jac_fn, info = build_jax_rhs_and_jacobian(
             eos_jax=eos_jax,
-            phase_params=PhaseParams(),
+            phase_params=PhaseParams(cmb_from_node_1=True),  # the CMB rule of inner_bc_type 2
             mesh_arrays=mesh_arr,
             boundary_params=bc,
             heating_array=np.zeros(n_stag),
