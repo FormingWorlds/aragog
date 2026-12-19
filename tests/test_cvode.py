@@ -133,8 +133,19 @@ def test_callback_error_identity(binding, site, kind):
     assert caught.value.args == (143,)
 
 
-def test_failed_callback_lifetime(binding):
+@pytest.mark.parametrize('interrupted', [False, True])
+def test_failed_callback_lifetime(binding, monkeypatch, interrupted):
     """An exception traceback must not keep the native solver and its callback alive."""
+    if interrupted:
+        advance = binding.cvodes.CVode
+
+        def interrupt(*args):
+            """Interrupt the caller after CVODE reports the callback failure."""
+            flag, _ = advance(*args)
+            assert flag == -8
+            raise KeyboardInterrupt('interrupt after callback')
+
+        monkeypatch.setattr(binding.cvodes, 'CVode', interrupt)
 
     def integrate():
         """Release the caller's references after the exception leaves the solver."""
@@ -146,7 +157,9 @@ def test_failed_callback_lifetime(binding):
             d[:] = -y
 
         solver = binding.CVODE(fail, rtol=1e-6, atol=1e-9)
-        with pytest.raises(ValueError, match='stop integration'):
+        kind = KeyboardInterrupt if interrupted else ValueError
+        message = 'interrupt after callback' if interrupted else 'stop integration'
+        with pytest.raises(kind, match=message):
             solver.solve([0, 1], np.ones(2))
         return weakref.ref(solver), weakref.ref(fail)
 
@@ -156,12 +169,21 @@ def test_failed_callback_lifetime(binding):
     assert rhs() is None
 
 
-def test_rhs_failure_message(binding):
+@pytest.mark.parametrize(('code', 'flag'), [(-1, -8), (1, -9)])
+def test_rhs_failure_message(binding, code, flag):
     """Preserve the flag and explain the failed operation."""
-    solver = binding.CVODE(lambda t, y, d: -1, rtol=1e-6, atol=1e-9)
+    solver = binding.CVODE(lambda t, y, d: code, rtol=1e-6, atol=1e-9)
     result = solver.solve([0, 1], np.ones(2))
-    assert result.flag == -8
+    assert result.flag == flag
     assert 'right-hand side' in result.message
+
+
+def test_failure_explanations(binding):
+    """Every negative CVODES status must identify the operation that failed."""
+    failures = {s.name for s in binding.StatusEnum if s < 0}
+    assert {'TOO_MUCH_WORK', 'FIRST_RHSFUNC_ERR', 'RTFUNC_FAIL'} <= failures
+    assert set(binding.FAILURE_REASONS) == failures
+    assert all(reason.strip() for reason in binding.FAILURE_REASONS.values())
 
 
 def test_failed_interval(binding):
@@ -169,7 +191,8 @@ def test_failed_interval(binding):
     solver = binding.CVODE(decay, rtol=1e-8, atol=1e-10, max_steps=1)
     result = solver.solve([0.0, 1.0], np.ones(2))
     assert result.flag == -1
-    assert result.message == 'TOO_MUCH_WORK'
+    assert result.message.startswith('TOO_MUCH_WORK (')
+    assert 'step' in result.message
     assert 0 < result.errors.t < 1
     assert np.all(result.errors.y < 1)
     np.testing.assert_array_equal(result.values.y, [[1.0, 1.0]])

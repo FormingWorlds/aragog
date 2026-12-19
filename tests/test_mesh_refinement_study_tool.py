@@ -310,6 +310,7 @@ def test_the_cvode_counters_parse_the_solver_log_line(monkeypatch, caplog):
         _run_with_flag(0)
     (record,) = (r for r in caplog.records if r.getMessage().startswith('CVODE stats'))
     assert 'nje=8 ncf=7' in record.getMessage()
+    assert record.args[3] == info['NumErrTestFails']
     assert record.args[5] == pytest.approx(info['LastStep'])
     h = case._CvodeStats()
     h.cv = dict(calls=0, nst=0, nfe=0, netf=0, last_step=None)
@@ -317,15 +318,14 @@ def test_the_cvode_counters_parse_the_solver_log_line(monkeypatch, caplog):
     assert h.cv == dict(calls=1, nst=12, nfe=34, netf=6, last_step=2.5e-3)
 
 
-@pytest.mark.parametrize('extra', ['', 'nje=-1 ncf=3 '])
-def test_stored_cvode_counters(extra):
-    """Read archived lines with or without Newton counts before the order."""
+def test_stored_cvode_counters():
+    """Read the step size and error counters from archived solver logs."""
     import logging
 
     h = case._CvodeStats()
     h.cv = dict(calls=0, nst=0, nfe=0, netf=0, last_step=None)
     for step in ('1.00e-02', '2.50e-03'):
-        line = f'CVODE stats: nst=12 nfe=34 nsetups=5 netf=6 {extra}order=2 last_step={step}'
+        line = f'CVODE stats: nst=12 nfe=34 nsetups=5 netf=6 order=2 last_step={step}'
         h.emit(logging.LogRecord('x', logging.INFO, '', 0, line, (), None))
     assert h.cv['calls'] == 2
     assert h.cv == dict(calls=2, nst=24, nfe=68, netf=12, last_step=2.5e-3)
