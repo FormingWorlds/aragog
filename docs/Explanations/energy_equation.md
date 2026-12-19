@@ -57,13 +57,13 @@ The semi-discrete ODE system $\mathbf{y}'(t) = \mathbf{f}(t, \mathbf{y})$ is adv
 
 | Value | Integrator | When to use |
 |-------|------------|-------------|
-| `"cvode"` (default) | SUNDIALS CVODE via `sundials4py` | Production-grade stiff integration; same solver SPIDER uses |
+| `"cvode"` (default) | SUNDIALS CVODE via `sundials4py` | Stiff mantle evolution |
 | `"radau"` | scipy `Radau` | Standalone tests when `sundials4py` is not installed |
 | `"bdf"` | scipy `BDF` | Alternative scipy path |
 
-CVODE provides modified-Newton with cached Jacobian factorisation and adaptive step control that handles phase-transition discontinuities cleanly. scipy's BDF and Radau can collapse the step size at the crystallisation front when their Newton iteration fails to converge. When CVODE is requested but `sundials4py` is not importable, the solver emits a warning at solve time and falls back to scipy Radau.
+CVODE adapts the step size and solves the implicit equations by Newton iteration. By default, Aragog requests a linear solver setup and a Jacobian update every step. See [CVODE with JAX](cvode_jax.md#why-cvode) for the Newton settings.
 
-The default also enables the JAX-derived analytic Jacobian (`use_jax_jacobian = true`), built by tracing the pure-functional flux computation in `aragog.jax.phase` with `jax.jacrev`. This replaces the $O(N)$ finite-difference RHS evaluations per Jacobian build with one JAX-traced backward pass. The analytic Jacobian is used only when CVODE is the active solver and a JAX factory has been registered (the PROTEUS wrapper does this automatically); otherwise the solver silently falls back to CVODE's finite-difference Jacobian.
+The default `use_jax_jacobian = true` selects automatic differentiation when a JAX factory is registered. Otherwise CVODE uses finite differences. If Aragog cannot import `sundials4py`, it issues a warning and uses scipy Radau.
 
 ### Right-hand side
 
