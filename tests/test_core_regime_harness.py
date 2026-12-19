@@ -544,6 +544,26 @@ def test_reference_drops_states_it_cannot_resolve():
     assert keep.tolist() == [True, True, False]
 
 
+def test_in_place_check_leaves_out_a_state_it_cannot_resolve():
+    """A state whose tolerance exceeds 1e-2 of the secular capacity and the reference leaves the
+    in-place check: 2 mixed cells of quadratic_interior_min_a135 at 3702.111 K (tolerance 6.6
+    c_sec) and a snow onset of zalmoxis_3me_a1e-05 at 6655.833 K (13 % of c_sec and the reference).
+    """
+    for cid, t in (
+        ('quadratic_interior_min_a135', 3702.111079847146),
+        ('zalmoxis_3me_a1e-05', 6655.83326888),
+    ):
+        budget = _budget(BY_ID[cid])
+        temps, ref, _, tol, keep = _latent_misfit(
+            budget, np.array([t]), _latent_heat(BY_ID[cid])
+        )
+        i = int(np.argmin(np.abs(temps - t)))
+        assert abs(temps[i] - t) < 1e-9
+        assert tol[i] > 0.1 * (float(budget.secular_capacity()) + abs(ref[i]))
+        assert not keep[i]
+        assert np.sum(keep) > 100
+
+
 def test_composition_floor_needs_an_enriching_element():
     """A core whose liquid does not enrich (every D = 1, or D < 1 only for an absent element) has
     no floor mass, and the reference keeps its fully frozen states."""
