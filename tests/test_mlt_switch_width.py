@@ -334,7 +334,10 @@ def test_jax_factory_with_another_width_is_refused():
     from aragog.solver.entropy_solver import EntropySolver
 
     solver = EntropySolver.__new__(EntropySolver)
-    solver.parameters = SimpleNamespace(energy=SimpleNamespace(mlt_switch_width=W))
+    solver.parameters = SimpleNamespace(
+        energy=SimpleNamespace(mlt_switch_width=W),
+        boundary_conditions=SimpleNamespace(inner_boundary_condition=1),
+    )
     other = PhaseParams(mlt_switch_width=0.0)
     with pytest.raises(ValueError, match=r'mlt_switch_width \(0\.0\) does not match'):
         solver.set_jax_cvode_factory(None, phase_params=other)
@@ -344,6 +347,30 @@ def test_jax_factory_with_another_width_is_refused():
     solver.set_jax_cvode_factory(None, phase_params=same)
     solver._check_jax_factory_width(SimpleNamespace(phase_params=same))
     solver._check_jax_factory_width(lambda: None)  # a factory without PhaseParams is kept
+
+
+@given(inner_bc=st.sampled_from([1, 2, 3]), flag=st.booleans())
+def test_jax_factory_with_another_cmb_rule_is_refused(inner_bc, flag):
+    """A JAX factory or RHS is kept only when its PhaseParams.cmb_from_node_1 is the CMB rule of
+    the configured inner boundary condition: True for inner BC 2 and 3, False for 1."""
+    from types import SimpleNamespace
+
+    from aragog.solver.entropy_solver import EntropySolver
+
+    solver = EntropySolver.__new__(EntropySolver)
+    solver.parameters = SimpleNamespace(
+        energy=SimpleNamespace(mlt_switch_width=W),
+        boundary_conditions=SimpleNamespace(inner_boundary_condition=inner_bc),
+    )
+    params = PhaseParams(mlt_switch_width=W, cmb_from_node_1=flag)
+    if flag == (inner_bc in (2, 3)):
+        solver.set_jax_cvode_factory(None, phase_params=params)
+        solver._check_jax_factory_width(SimpleNamespace(phase_params=params))
+        return
+    with pytest.raises(ValueError, match=rf'cmb_from_node_1 \({flag}\) does not match'):
+        solver.set_jax_cvode_factory(None, phase_params=params)
+    with pytest.raises(ValueError, match=rf'inner_boundary_condition {inner_bc}'):
+        solver._check_jax_factory_width(SimpleNamespace(phase_params=params))
 
 
 def _not_checked(*args):
