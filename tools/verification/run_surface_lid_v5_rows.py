@@ -67,6 +67,13 @@ def lid_subledger(s, t: np.ndarray, y: np.ndarray) -> dict:
     }
 
 
+def _valid_guard(call: dict) -> bool:
+    """Check the gross error and the signed lid error when present."""
+    guard = call.get('guard')
+    sub = call['lid'].get('miss_rel') if 'lid' in call else 0.0
+    return guard is not None and 0 <= guard < np.inf and sub is not None and np.isfinite(sub)
+
+
 def _solver_class(lid: bool, closure: str, rec: dict):
     class LidHarnessSolver(es_mod.EntropySolver):
         keep_energy_trace = True  # the lid sub-ledger needs every quadrature node
@@ -81,6 +88,8 @@ def _solver_class(lid: bool, closure: str, rec: dict):
         def solve(self, *a, **k):
             out = super().solve(*a, **k)
             sol = self._solution
+            if es_mod._status_failed(sol.status):
+                raise RuntimeError(f'Lid solve failed with status {sol.status}')
             ei = sol.energy_integrals
             dX = float(self._lid_heat_change(sol.y[:, 0], sol.y[:, -1])) if lid else 0.0
             miss = ei['state_heat'] - sum(ei[n] for n in POWERS)
@@ -92,6 +101,8 @@ def _solver_class(lid: bool, closure: str, rec: dict):
             if lid and float(sol.y[-2, 0]) > 0.0:
                 t, y = (np.asarray(v, dtype=float) for v in sol.energy_trace)
                 call['lid'] = lid_subledger(self, t, y)
+            if not _valid_guard(call):
+                raise RuntimeError(f'Invalid energy guard at {sol.t[-1]} yr')
             rec['calls'].append(call)
             h = self.get_state().lid_handover_time if lid else float('nan')
             if rec['handover_t'] is None and np.isfinite(h):
@@ -171,6 +182,8 @@ def collect(out: Path, inputs: list[Path]) -> None:
         key = f'{t}:{r["row"]}:{"on" if r["lid"] else "off"}:{r["closure"]}'
         if key in table:
             raise SystemExit(f'two runs of {key}')
+        if not r['calls'] or not all(_valid_guard(c) for c in r['calls']):
+            raise SystemExit(f'invalid energy guard for {key}')
         table[key] = {
             **{k: r['result'][k] for k in OBSERVABLES[t]},
             'exceeds': int(r['result'][EXCEEDS[t]]),

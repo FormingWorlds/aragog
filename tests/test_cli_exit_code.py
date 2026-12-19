@@ -87,13 +87,7 @@ def test_cvode_failure_exits_non_zero(tmp_path):
     with netCDF4.Dataset(tmp_path / 'o.nc') as d:
         assert int(d['status'][:]) == -1
         assert float(d['time'][:]) == 0.0  # CVODE fails before the first output time
-        nan_ok = {'core_layer_base', 'core_T_top'}  # NaN without a stratified core
-        floats = [
-            np.asarray(d[k][:])
-            for k in d.variables
-            if d[k].dtype.kind == 'f' and k not in nan_ok
-        ]
-        assert floats and all(np.all(np.isfinite(v)) for v in floats)
+        _check_failed_snapshot(d, -1, 'TOO_MUCH_WORK')
 
 
 @pytest.mark.smoke
@@ -133,6 +127,24 @@ def test_scipy_failure_exits_non_zero(tmp_path, monkeypatch):
     assert 'integration failed (status=-1): stub; wrote the state' in result.output
     with netCDF4.Dataset(tmp_path / 'o.nc') as d:
         assert int(d['status'][:]) == -1
+        _check_failed_snapshot(d, 0, 'N/A')
+
+
+def _check_failed_snapshot(d, flag, name):
+    """Check the raw flag and the missing integrals in a failure snapshot."""
+    assert int(d['cvode_flag'][:]) == flag and d.cvode_flag_name == name
+    d.set_auto_mask(False)
+    assert float(d['step_dE_compression_J'][:]) == 0.0
+    integrals = {f.name for f in fields(SolverOutput) if f.name.startswith('step_')}
+    integrals.remove('step_dE_compression_J')
+    integrals.add('F_cmb')
+    for name in integrals:
+        assert np.isnan(float(d[name][:])), name
+    nan_ok = integrals | {'core_layer_base', 'core_T_top'}
+    floats = [
+        np.asarray(d[k][:]) for k in d.variables if d[k].dtype.kind == 'f' and k not in nan_ok
+    ]
+    assert floats and all(np.all(np.isfinite(v)) for v in floats)
 
 
 def _stub_solve_ivp(status):

@@ -584,7 +584,8 @@ def test_a_core_that_freezes_from_the_top_is_refused(shared_eos, monkeypatch):
         solver.solve()
     monkeypatch.setattr(es, '_status_failed', lambda status: True)
     solver.solve()
-    assert solver.stop_early and solver._solution.energy_integrals['core'] == 0.0
+    assert solver.stop_early and math.isnan(solver._solution.energy_integrals['core'])
+    assert all(math.isnan(value) for value in solver._solution.energy_integrals.values())
 
 
 @needs_cvode
