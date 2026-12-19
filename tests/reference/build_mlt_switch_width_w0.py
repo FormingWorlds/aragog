@@ -101,6 +101,8 @@ def build(width: dict) -> dict[str, np.ndarray]:
 
 
 if __name__ == '__main__':
+    import os
+    from functools import partial
     from subprocess import check_output
 
     import aragog
@@ -110,10 +112,13 @@ if __name__ == '__main__':
     found = {Path(aragog.__file__).resolve().parent, Path(tests.__file__).resolve().parent}
     if found != {root / 'src' / 'aragog', root / 'tests'}:
         raise SystemExit(f'aragog and tests must come from {root}: {found}')
-    git = ['git', '-C', str(root)]
-    if check_output([*git, 'status', '--porcelain', '--untracked-files=no'], text=True).strip():
+    env = {k: v for k, v in os.environ.items() if k not in ('GIT_DIR', 'GIT_WORK_TREE')}
+    git = partial(check_output, text=True, env=env, cwd=root)
+    if Path(git(['git', 'rev-parse', '--show-toplevel']).strip()).resolve() != root:
+        raise SystemExit(f'{root} is not the top of its git repository')
+    if git(['git', 'status', '--porcelain', '--untracked-files=no']).strip():
         raise SystemExit(f'{root} has changes in tracked files')
-    commit = check_output([*git, 'rev-parse', 'HEAD'], text=True).strip()
+    commit = git(['git', 'rev-parse', 'HEAD']).strip()
     arrays = build(w0_keyword())
     np.savez_compressed(OUT, source_commit=commit, **arrays)
     print(f'wrote {OUT} ({len(arrays)} arrays)')
