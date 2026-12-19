@@ -6758,9 +6758,10 @@ class EntropySolver:
         sol.lid_weight_max = math.nan  # the energy replay sets it with a lid
         if self.stop_early:
             sol.energy_integrals = dict.fromkeys(_ZERO_ENERGY_INTEGRALS, math.nan)
-            for exc in () if stream is None else stored_errors(stream):
+            for check, exc in () if stream is None else stored_errors(stream):
                 logger.warning(  # a stored error is raised only for a call that CVODE ends
-                    'EntropySolver: a check of the failed call (status %d) stored %s: %s',
+                    'EntropySolver: %s of the failed call (status %d) stored %s: %s',
+                    check,
                     sol.status,
                     type(exc).__name__,
                     exc,
