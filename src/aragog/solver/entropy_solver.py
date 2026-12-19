@@ -6446,7 +6446,7 @@ class EntropySolver:
                     'max_steps_bound',
                     f'max_steps {self._max_steps} per output interval is at or above '
                     f'max_steps_per_call {bound}: one output interval can use the whole bound of '
-                    'the call, so a larger max_steps has no effect',
+                    'the call. At equal limits CVODE can stop before the call bound is exceeded',
                 )
             self._call_bound = (bound, start_time, end_time, t_ref)
             if rate_mode:
