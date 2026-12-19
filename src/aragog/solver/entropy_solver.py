@@ -1919,11 +1919,10 @@ class EntropySolver:
             gradient) gives the NumPy RHS after a warning; any other
             exception it raises propagates out of ``solve()``.
         phase_params : PhaseParams, optional
-            When supplied, validates immediately that its ``rheology``,
-            ``mlt_switch_width`` and ``cmb_from_node_1`` match the solid rheology,
-            ``energy.mlt_switch_width`` and the CMB rule of the inner boundary
-            condition (True for 2 and 3); a ``factory`` or ``rhs_fn`` that carries
-            ``phase_params`` is checked the same way. A mismatch raises ValueError.
+            The solid rheology, switch width, convective threshold and CMB rule must
+            agree with the solver. Before initialisation the configuration supplies
+            the onset law and CMB rule. The same checks apply to a factory or RHS
+            that carries ``phase_params``. A mismatch raises ValueError.
         """
         for candidate in (phase_params, factory):
             self._check_jax_factory_rheology(candidate)
@@ -1967,19 +1966,30 @@ class EntropySolver:
             )
 
     def _check_jax_factory_width(self, candidate) -> None:
-        """Raise ValueError if a JAX factory or RHS carries another ``mlt_switch_width``, or a
-        ``cmb_from_node_1`` other than the rule of the inner boundary condition (True for 2, 3)."""
+        """Check the onset law and CMB rule against the state used by NumPy."""
         params = getattr(candidate, 'phase_params', candidate)
-        width = self.parameters.energy.mlt_switch_width
-        cand = getattr(params, 'mlt_switch_width', None)
-        if cand is not None and cand != width:
-            raise ValueError(
-                f'JAX CVODE factory PhaseParams.mlt_switch_width ({cand!r}) does not match '
-                f'parameters.energy.mlt_switch_width ({width!r})'
-            )
+        if hasattr(self, 'state'):
+            width = self.state._mlt_switch_width
+            threshold = self.state._convective_threshold
+            inner_bc = self._inner_bc_kind
+            copy_cmb = self.state._cmb_from_node_1
+        else:  # A factory can be registered before initialize().
+            width = self.parameters.energy.mlt_switch_width
+            threshold = self.parameters.energy.convective_threshold
+            inner_bc = self.parameters.boundary_conditions.inner_boundary_condition
+            copy_cmb = inner_bc in (2, 3)
+        for name, expected in (
+            ('mlt_switch_width', width),
+            ('convective_threshold', threshold),
+        ):
+            actual = getattr(params, name, None)
+            if actual is not None and actual != expected:
+                raise ValueError(
+                    f'JAX CVODE factory PhaseParams.{name} ({actual!r}) does not match '
+                    f'the solver value ({expected!r})'
+                )
         flag = getattr(params, 'cmb_from_node_1', None)
-        inner_bc = self.parameters.boundary_conditions.inner_boundary_condition
-        if flag is not None and flag != (inner_bc in (2, 3)):
+        if flag is not None and flag != copy_cmb:
             raise ValueError(
                 f'JAX CVODE factory PhaseParams.cmb_from_node_1 ({flag!r}) does not match '
                 f'inner_boundary_condition {inner_bc!r}'
@@ -6344,6 +6354,11 @@ class EntropySolver:
                 and self._jax_cvode_factory is not None
             )
             if use_jax_jac:
+                if self._core_bc == 'energy_balance' and self._inner_bc_kind == 2:
+                    raise ValueError(
+                        'JAX energy_balance does not support a prescribed CMB flux '
+                        '(inner_boundary_condition = 2). Set use_jax_jacobian = false.'
+                    )
                 try:
                     # Pass the NonDimScales instance, which bundles
                     # the internal nondim contract.

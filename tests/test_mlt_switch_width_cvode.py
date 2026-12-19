@@ -55,7 +55,9 @@ def test_a_real_jax_factory_at_another_width_is_refused():
     eos = entropy_eos_jax(EOS_DIR)
     solver = EntropySolver.__new__(EntropySolver)
     solver.parameters = SimpleNamespace(
-        energy=SimpleNamespace(mlt_switch_width=MLT_SWITCH_WIDTH_DEFAULT),
+        energy=SimpleNamespace(
+            convective_threshold=0.0, mlt_switch_width=MLT_SWITCH_WIDTH_DEFAULT
+        ),
         boundary_conditions=SimpleNamespace(inner_boundary_condition=1),
     )
     same, _ = _factory(
