@@ -2,7 +2,7 @@
 ``reference/ssc_case_06_onset_law.json``, and the helpers and provenance guards of their builders.
 
 Module under test: ``tests/reference/build_cvode_call_3099.py`` (``cut_eos``, ``windows``,
-``decode``, ``load_fixture``, ``commit``) and ``tests/reference/build_ssc_case_06_law.py``
+``decode``, ``load_fixture``, ``poisoned``, ``commit``) and ``tests/reference/build_ssc_case_06_law.py``
 (``commit``).
 """
 
@@ -80,6 +80,19 @@ def test_cutting_the_tables_at_their_last_pressure_keeps_that_row(fix):
     for name in b3099.TABLES:
         assert getattr(small, name).P_max == getattr(eos, name).P_max
         assert masks[name].shape == np.shape(getattr(small, name)._values)
+
+
+def test_poisoning_makes_exactly_the_padded_entries_of_every_table_nan(fix):
+    """Each poisoned table is NaN where its own mask is False and equal to the stored table where
+    it is True; the stored tables stay as they were."""
+    eos = fix['consts'][1]
+    before = {k: np.array(getattr(eos, k)._values) for k in b3099.TABLES}
+    pois = b3099.poisoned(fix)[1]
+    for k in b3099.TABLES:
+        v, kept = np.asarray(getattr(pois, k)._values), fix['kept'][k]
+        np.testing.assert_array_equal(np.isnan(v), ~kept)
+        np.testing.assert_array_equal(v[kept], before[k][kept])
+        np.testing.assert_array_equal(np.asarray(getattr(eos, k)._values), before[k])
 
 
 @pytest.mark.parametrize(

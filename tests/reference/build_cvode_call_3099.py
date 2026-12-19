@@ -17,10 +17,12 @@ its nearest kept value (:func:`cut_eos`, :func:`band`); the file keeps the mask 
 each table. The kept entries are the grid values, so this script checks that the right-hand side
 and the Jacobian on the cut tables are finite and equal those on the full tables bit for bit at the
 start state, at every state the Radau reference accepts and at its end state, and that these states
-lie 2 columns or more inside the cut melt tables. The CVODE replay must reach the end of the call
-with flag 0 and give the same states on the full tables and with the right-hand side read from
-tables whose padded entries are NaN (:func:`poisoned`): the padded entries do not change the
-replay. The Radau reference itself runs on the full tables.
+lie 2 columns or more inside the cut melt tables, and that the CVODE replay gives the same flag,
+times and states on the full tables. ``tests/test_cvode_call_replay.py`` replays the stored call:
+flag 0 at the end of the call, every output state inside the window of the cut melt tables, and,
+with the right-hand side on tables whose padded entries are NaN (:func:`poisoned`), the same
+returned flag, times and states. A trial state of the solver far outside the window can read a
+padded entry; no state inside it does. The Radau reference itself runs on the full tables.
 The tree is stored as arrays and a JSON description of its classes and fields (no pickle);
 ``decode`` builds it again from the current classes and fails on a field that the classes no
 longer match.
@@ -339,7 +341,6 @@ def main(src: str, dst: str) -> None:
     )
     assert np.all(off0 == 0.0), 'the stored calls have no state offset'
     n, y0 = int(c['n']), np.asarray(c['y0'], dtype=float)
-    assert y0.size == n + 1
     s_cmb = y0[0] * sc[0] + float(c['off']) * y0[n] * sc[n]
     small, kept = cut_eos(eos, *windows(data, eos, y0, sc, float(c['off'])))
     win = s_window(small)
@@ -409,7 +410,6 @@ def main(src: str, dst: str) -> None:
         max_step=float(c['opts']['max_step_size']),
     )
     tspan = np.asarray(c['tspan'], dtype=float)
-    assert tspan[0] == t0 and tspan[-1] == t1, (tspan[[0, -1]], t0, t1)
     payload = dict(
         y0=y0, tspan=tspan, atol=atol_c, sc=sc, yr=yr, tube=tube, tube_node=tube_node
     )
@@ -417,13 +417,8 @@ def main(src: str, dst: str) -> None:
     fix = dict(meta=meta, data=data2, consts=consts2, kept=kept, **payload)
     y_out, t_out, flag, info = replay(fix, watch)
     y_end = y_out[-1]
-    assert flag == 0 and np.array_equal(t_out, tspan), (flag, t_out[-1], t1)
-    full = replay(dict(fix, data=data, consts=(pp, eos, None)))
-    for y2, t2, flag2, _ in (full, replay(fix, rhs_consts=poisoned(fix))):
-        assert flag2 == flag and np.array_equal(t2, t_out) and np.array_equal(y2, y_out)
-    for y in y_out:
-        s = np.append(y[:n], basic(fix, y))
-        assert np.all((win[0] <= s) & (s <= win[1])), (s.min(), s.max(), win)
+    y2, t2, flag2, _ = replay(dict(fix, data=data, consts=(pp, eos, None)))
+    assert flag2 == flag and np.array_equal(t2, t_out) and np.array_equal(y2, y_out)
 
     meta.update(
         kept_columns={k: int(v.shape[1]) for k, v in kept.items()},

@@ -14,6 +14,7 @@ import numpy as np
 import pytest
 
 import aragog.solver.entropy_solver as es
+from tests.reference import build_cvode_call_3099 as b3099
 from tests.reference.build_cvode_call_3099 import (
     basic,
     load_fixture,
@@ -36,6 +37,14 @@ CVODE_FAULT = (
 )
 
 
+def inside(fix, y):
+    """The cells and basic nodes of the physical state y lie inside the entropy window of the cut
+    melt tables [J/kg/K]; a NaN state does not."""
+    lo, hi = fix['S_window']
+    s = np.append(y[: fix['meta']['n']], basic(fix, y))
+    return bool(np.all((lo <= s) & (s <= hi)))
+
+
 @pytest.fixture(scope='module')
 def call():
     """The stored call and its CVODE replay: output states, output times, flag, counters."""
@@ -55,20 +64,33 @@ def test_the_replay_reaches_the_end_of_the_call_with_the_analytic_jacobian(call)
     assert info['jac_calls'] > 0
 
 
-def test_the_padded_table_entries_do_not_change_the_replay(call):
-    """With every padded table entry NaN in the right-hand side, the replay gives the same flag,
-    times and states bit for bit; and the cells and basic nodes of every output state lie inside
-    the entropy window of the cut melt tables, where no query is clamped to a table edge."""
+def test_the_padded_table_entries_do_not_change_the_returned_replay(call, monkeypatch):
+    """With the right-hand side on tables whose padded entries are NaN and the Jacobian on the cut
+    tables, the replay returns the same flag, times and states bit for bit, and the right-hand side
+    is finite at every state inside the entropy window of the cut melt tables (a trial state far
+    outside it can read a padded entry); every output state lies inside that window."""
     fix, y_out, t_out, flag, _ = call
-    y_nan, t_nan, flag_nan, _ = replay(fix, rhs_consts=poisoned(fix))
+    pois, used, bad = poisoned(fix), [], []
+
+    def spy(core_bc, data, consts):
+        f, *rest = programs(core_bc, data, consts)
+        used.append(consts)
+
+        def rhs(t, y):
+            out = f(t, y)
+            if not np.all(np.isfinite(out)) and inside(fix, y * fix['sc']):
+                bad.append(t)
+            return out
+
+        return rhs, *rest
+
+    monkeypatch.setattr(b3099, 'programs', spy)
+    y_nan, t_nan, flag_nan, _ = replay(fix, rhs_consts=pois)
+    assert [c is pois for c in used] == [True, False] and bad == []
     assert flag_nan == flag
     np.testing.assert_array_equal(t_nan, t_out)
     np.testing.assert_array_equal(y_nan, y_out)
-    lo, hi = fix['S_window']
-    n = fix['meta']['n']
-    for y in y_out:
-        s = np.append(y[:n], basic(fix, y))
-        assert np.all((lo <= s) & (s <= hi)), (s.min(), s.max())
+    assert all(inside(fix, y) for y in y_out)
 
 
 def test_the_poisoned_tables_are_nan_where_a_state_reads_padded_entries(call):
