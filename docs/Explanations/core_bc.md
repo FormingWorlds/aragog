@@ -514,7 +514,7 @@ When `core_bc = "core_module"`, which needs `inner_boundary_condition = 1`, the 
 - `icn_width`: Temperature width of the inner-core nucleation diagnostic sigmoid (K). Diagnostic only; does not affect the effective heat capacity. Default $10.0$.
 - `alpha_c`: Compositional expansivity of the outer-core alloy (dimensionless). Default $0.0$.
 - `c_light`: Light-element mass fraction of the outer core (dimensionless). Default $0.0$.
-- `freezing_mode`: `"off"` (default) counts only the solid that grows from the centre. With `"retained"`, each crystal stays where it forms. The latent heat of every frozen interval then contributes to cooling. This option requires a Gaussian core of fixed composition, profile heat capacity and no stable layer. It excludes light-element depression of the iron curve and gravitational energy from solute rejection.
+- `freezing_mode`: `"off"` (default) counts only the solid that grows from the centre. With `"retained"`, each crystal stays where it forms. The latent heat of every frozen interval then contributes to cooling. This option requires a Gaussian core of fixed composition, profile heat capacity and no stable layer. With an unidentified light element the iron curve keeps its bulk depression. The solute freezes with the iron and releases no gravitational energy.
 - `capacity_mode`, `legacy_rho_core`, `legacy_tfac`: `"profile"` (default) integrates the Gaussian profile; `"legacy"` uses the isothermal reservoir $\rho_\text{core} V c_p \,\mathrm{tfac}$ with the two legacy values.
 - `stratification`: Boolean flag enabling the resolved stable layer (experimental, see above). Default `false`.
 - `k_core`: Core thermal conductivity (W m$^{-1}$ K$^{-1}$), required with `stratification = true` (no default here; PROTEUS uses $130.0$).
@@ -532,6 +532,16 @@ When `core_bc = "core_module"`, which needs `inner_boundary_condition = 1`, the 
 - `ra_crit_cmb`: Critical Rayleigh number of the mantle-side CMB boundary layer (dimensionless). Not set by default, which selects Thiriet et al. (2019) eq. 16 ([Critical Rayleigh number of the layer](#critical-rayleigh-number-of-the-layer)); PROTEUS sets `"phase"` by default. `"phase"` blends 450 and eq. 16 by the melt weight $s$ of the viscosity blend of the bottom cell ([Critical Rayleigh number by phase](#critical-rayleigh-number-by-phase)) and needs a finite transition centre and a finite width above 0; a number must be positive and finite.
 
 The dynamo field-strength options `f_ohm` and `flux_geometry` belong to PROTEUS, which builds the entropy budget itself; they are not accepted here.
+
+### Heat at first contact
+
+With retained crystals, the standalone `CoreModule.step` finds the temperature change from the integrated heat balance.
+At first contact, a finite heat loss can change the temperature by less than the spacing between two floating-point values.
+The module carries the signed difference between the imposed heat and the heat of the represented temperature change into the next step as `unresolved_heat` in joules.
+
+The coupled entropy solver advances the core temperature with the instantaneous effective heat capacity.
+It does not call `CoreModule.step` or carry `unresolved_heat`.
+Near the first appearance of a solid band, check the change in core heat content against the heat transferred through the core-mantle boundary.
 
 ### Diagnostic outputs
 
