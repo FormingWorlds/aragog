@@ -74,6 +74,7 @@ from aragog.solver.energy_stream import (
     SolveNodes,
     TableGuard,
     feed,
+    stored_errors,
 )
 from aragog.solver.entropy_state import (
     EntropyState,
@@ -6754,9 +6755,9 @@ class EntropySolver:
         sol.lid_weight_max = math.nan  # the energy replay sets it with a lid
         if self.stop_early:
             sol.energy_integrals = dict.fromkeys(_ZERO_ENERGY_INTEGRALS, math.nan)
-            for exc in () if stream is None else stream.quad.errors.values():
-                logger.warning(  # a replay error is raised only for a call that CVODE ends
-                    'EntropySolver: the energy replay of the failed call (status %d) raised %s: %s',
+            for exc in () if stream is None else stored_errors(stream):
+                logger.warning(  # a stored error is raised only for a call that CVODE ends
+                    'EntropySolver: a check of the failed call (status %d) stored %s: %s',
                     sol.status,
                     type(exc).__name__,
                     exc,
