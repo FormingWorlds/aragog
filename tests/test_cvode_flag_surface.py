@@ -37,6 +37,28 @@ def test_flag_name_falls_back_on_unknown_flag():
     assert _cvode_flag_name(-999) == 'FLAG_-999'
 
 
+@requires_status_enum
+def test_collapsed_quadratic_grid_preserves_the_start():
+    """A positive span of one spacing cannot hold four distinct output times."""
+    solver = EntropySolver.__new__(EntropySolver)
+    solver._core_bc = 'quasi_steady'
+    solver._cvode_output_points = 4
+    solver._max_steps = 100
+    y0 = np.array([2.0, 0.0])
+    start = 1.0
+    end = np.nextafter(start, np.inf)
+    assert end > start and solver._output_grid(start, end)[1] == start
+    result = solver._solve_cvode(
+        start, end, y0, 1.0e-8, 1.0e-10, np.inf, rhs=lambda t, y: pytest.fail('RHS called')
+    )
+    assert result.status == -1 and result.nfev == 0
+    assert result.cvode_flag_name == 'TOO_CLOSE'
+    np.testing.assert_array_equal(result.t, [start])
+    np.testing.assert_array_equal(result.y, y0[:, None])
+    np.testing.assert_array_equal(result.energy_trace[0], result.t)
+    np.testing.assert_array_equal(result.energy_trace[1], result.y)
+
+
 class _FlaggingCVODE:
     """Fake CVODE whose solve returns a configurable return flag.
 
