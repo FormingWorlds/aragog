@@ -151,15 +151,20 @@ def test_write_pins_writes_the_pins_of_a_case(monkeypatch, tmp_path, capsys):
     assert json.loads(pins.read_text())['cases'] == [case]
 
 
-def test_write_pins_refuses_a_ledger_failure(monkeypatch, tmp_path, capsys):
-    """``--write-pins`` writes nothing when a case fails its ledger check: every ``heat_change``
-    off by 1 % gives a ledger and a one-span difference of 0.01, above ``LEDGER_TOL``."""
+def _blank_pins(monkeypatch, tmp_path):
+    """Case file with one case and empty pins, set as the sweep's case file; its text."""
     case = CASE['quadratic_depression_ignored_a135']
     pins = tmp_path / 'cases.json'
     blank = {**case, 'path': [], 'first_solid': None, 'stop': None, 'refusal': None}
     pins.write_text(json.dumps({'setup': harness.SETUP, 'cases': [blank]}))
-    before = pins.read_text()
     monkeypatch.setattr(sweep, 'CASE_FILE', pins)
+    return pins, pins.read_text()
+
+
+def test_write_pins_refuses_a_ledger_failure(monkeypatch, tmp_path, capsys):
+    """``--write-pins`` writes nothing when a case fails its ledger check: every ``heat_change``
+    off by 1 % gives a ledger and a one-span difference of 0.01, above ``LEDGER_TOL``."""
+    pins, before = _blank_pins(monkeypatch, tmp_path)
     change = CoreEnergyBudget.heat_change
     monkeypatch.setattr(
         CoreEnergyBudget, 'heat_change', lambda self, t, d: 1.01 * change(self, t, d)
@@ -167,6 +172,16 @@ def test_write_pins_refuses_a_ledger_failure(monkeypatch, tmp_path, capsys):
     with pytest.raises(SystemExit, match='pins not written'):
         sweep.main(['--write-pins'])
     assert 'crashes 0  ledger above 1e-06: 1' in capsys.readouterr().out
+    assert pins.read_text() == before
+
+
+@pytest.mark.parametrize('worst', [(2e-6, 0.0), (0.0, 2e-6)], ids=['ledger', 'span'])
+def test_write_pins_refuses_either_ledger_count(monkeypatch, tmp_path, worst):
+    """The ledger or the one-span difference alone above ``LEDGER_TOL`` stops ``--write-pins``."""
+    pins, before = _blank_pins(monkeypatch, tmp_path)
+    monkeypatch.setattr(sweep, '_ledger', lambda budget, top, t, booked: (*worst, booked))
+    with pytest.raises(SystemExit, match='pins not written'):
+        sweep.main(['--write-pins'])
     assert pins.read_text() == before
 
 
