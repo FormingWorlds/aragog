@@ -5264,21 +5264,21 @@ class EntropySolver:
             info = solver.get_info()
             cvode_info = info
             logger.info(
-                'CVODE stats: nst=%d nfe=%d nsetups=%d netf=%d nje=%d ncf=%d '
+                'CVODE stats: nst=%d nfe=%d nsetups=%d netf=%d '
                 'order=%d last_step=%.2e cur_step=%.2e '
-                'rhs_wrap=%d rhs_wrap/nst=%.1f nsetups/nst=%.2f',
+                'rhs_wrap=%d rhs_wrap/nst=%.1f nsetups/nst=%.2f nje=%d ncf=%d',
                 info.get('NumSteps', -1),
                 info.get('NumRhsEvals', -1),
                 info.get('NumLinSolvSetups', -1),
                 info.get('NumErrTestFails', -1),
-                info.get('NumJacEvals', -1),
-                info.get('NumNonlinSolvConvFails', -1),
                 info.get('CurrentOrder', info.get('LastOrder', -1)),
                 info.get('LastStep', float('nan')),
                 info.get('CurrentStep', float('nan')),
                 nfev_box[0],
                 nfev_box[0] / max(int(info.get('NumSteps', 1)), 1),
                 int(info.get('NumLinSolvSetups', 0)) / max(int(info.get('NumSteps', 1)), 1),
+                info.get('NumJacEvals', -1),
+                info.get('NumNonlinSolvConvFails', -1),
             )
         except Exception as exc:  # pragma: no cover
             logger.debug('CVODE get_info() failed: %s', exc)

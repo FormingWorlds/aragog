@@ -48,7 +48,7 @@ RUN = dict(
 )
 CV_RE = re.compile(
     r'CVODE stats: nst=(-?\d+) nfe=(-?\d+) nsetups=-?\d+ netf=(-?\d+) '
-    r'order=-?\d+ last_step=(\S+)'
+    r'(?:nje=-?\d+ ncf=-?\d+ )?order=-?\d+ last_step=(\S+)'
 )
 
 

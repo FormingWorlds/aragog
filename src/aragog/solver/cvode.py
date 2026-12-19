@@ -264,7 +264,7 @@ class CVODE:
             for t in ts[1:]:
                 flag, now = cvodes.CVode(mem, float(t), vec, cvodes.CV_NORMAL)
                 if faults:
-                    raise faults[0]
+                    raise faults.pop()
                 y = array(vec).copy()
                 if flag == 0 or (flag == cvodes.CV_ROOT_RETURN and now == t):
                     states.append(y)
@@ -293,6 +293,8 @@ class CVODE:
         finally:
             self._mem = None
         message = StatusEnum(flag).name if flag in StatusEnum else f'FLAG_{flag}'
+        if flag == cvodes.CV_RHSFUNC_FAIL:
+            message += ' (unrecoverable failure in the right-hand side)'
         return Result(
             flag, message, Samples(ts[: len(states)].copy(), np.asarray(states)), roots, errors
         )
