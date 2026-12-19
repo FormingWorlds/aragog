@@ -36,15 +36,15 @@ This is the Abe (1993) two-regime form; SPIDER implements it as a hard `if/else`
 
 A phase-modulated diffusivity floor `kappah_floor` is an Aragog addition. It lifts the eddy diffusivity in unstable cells by an amount that follows the melt fraction. SPIDER has no such floor, so the 2 codes agree only where the floor is off ([Heat transport](heat_transport.md#phase-modulated-floor)).
 
-The [comparison inside the switch](../Validation/numerics.md#the-numpy-and-jax-right-hand-sides-inside-the-switch) tests the rates from NumPy (`EntropyState.update`) and JAX (`aragog.jax.phase.compute_mlt`) at a relative tolerance of $5\times10^{-10}$.
+The [comparison inside the switch](../Validation/numerics.md#the-numpy-and-jax-right-hand-sides-inside-the-switch) tests the rates from NumPy (`EntropyState.update`) and JAX (`aragog.jax.phase.compute_mlt`).
 
 When solid-state mantle rheology is enabled, the mixing-length profile boundary slopes depend on the viscosity contrast in the boundary layer. See [Solid-state convection](solid_state_convection.md) for the slope scaling and parameterization.
 
 ## The switch at zero entropy gradient
 
 How does the mixing-length law turn on where the entropy gradient changes sign?
-For the hard switch at $D=0$, let $x=-\partial S/\partial r>0$. Without a floor the inviscid limit gives $\kappa_h\propto\sqrt{x}$ with an infinite slope at zero. The viscous limit gives $\kappa_h\propto x$ with a finite slope. A nonzero floor introduces a step.
-By default Aragog turns the mixing-length law on over a small width $w$ (`energy.mlt_switch_width`, default $10^{-8}$ J kg$^{-1}$ K$^{-1}$ m$^{-1}$) on the unstable side only.
+Aragog smooths the onset on the unstable side only. Consider a hard switch at $D=0$ and approach it from $x=-\partial S/\partial r>0$. Without a floor the inviscid limit gives $\kappa_h\propto\sqrt{x}$ with an infinite slope at zero. The viscous limit gives $\kappa_h\propto x$ with a finite slope. A nonzero floor introduces a step.
+The default transition has a width $w$ (`energy.mlt_switch_width`, default $10^{-8}$ J kg$^{-1}$ K$^{-1}$ m$^{-1}$).
 A face with $\partial S/\partial r \ge 0$ carries no eddy flux (exceptions: [No eddy flux on a stable face](#no-eddy-flux-on-a-stable-face)), as with the analytic hard switch and its JAX code at `convective_threshold` = 0; the NumPy hard switch keeps a residual drive at $\partial S/\partial r = 0$.
 
 With $x = -\partial S/\partial r$, the drive $d$ and the weight $r$ of the floor and of $\kappa_c$ are
@@ -134,7 +134,6 @@ For that combination Aragog refuses `nearest_boundary` with a `ValueError` when 
 With `inner_boundary_condition = 3` node 0 sets $F_\mathrm{cmb}$ with the mixing-length value of node 1; with `2`, and with `1` and the other `core_bc` settings, node 0 does not set $F_\mathrm{cmb}$. Both profiles are allowed in these cases.
 
 **Where this is checked.** [CMB eddy flux](../Validation/cmb_eddy_flux.md) checks the CMB rule as the entropy difference between the lowest cells changes sign.
-JAX CVODE does not support a prescribed CMB flux (`inner_boundary_condition = 2`) with `energy_balance`. Set `use_jax_jacobian = false` for this combination.
 The [PROTEUS validation page](https://proteus-framework.org/PROTEUS/Validation/interior_energetics/aragog.html) shows both profiles on several meshes.
 
 ## Boundary-layer theory in companion codes

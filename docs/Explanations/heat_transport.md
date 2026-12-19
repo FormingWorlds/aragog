@@ -31,12 +31,12 @@ $$
 
 There is no explicit "superadiabatic gradient" subtraction in the entropy formulation: the adiabat corresponds to $\partial S/\partial r = 0$, so the entropy gradient itself measures departures from the adiabat.
 
-For the default positive thermal and chemical settings on faces that use their own gradient, where $\kappa_h$ is above 0 depends on the switch width $w$ = `energy.mlt_switch_width`:
+For positive `eddy_diffusivity_thermal`, the switch width controls where $\kappa_h$ is positive on faces that use their own gradient. Let $w$ = `energy.mlt_switch_width`:
 
-- With the default $w > 0$ the drive, the floor and $\kappa_c$ turn on over a width $w$ on the unstable side of $\partial S/\partial r = 0$, so $\kappa_h > 0$ only on unstable nodes, as with the hard switch. [Mixing-length theory](mixing_length.md#the-switch-at-zero-entropy-gradient) gives the law.
+- With the default $w > 0$ the drive, the floor and (for positive `eddy_diffusivity_chemical`) $\kappa_c$ turn on over a width $w$ on the unstable side of $\partial S/\partial r = 0$, so $\kappa_h > 0$ only on unstable nodes, as with the hard switch. [Mixing-length theory](mixing_length.md#the-switch-at-zero-entropy-gradient) gives the law.
 - With $w = 0$, $\kappa_h > 0$ only on unstable nodes and on nodes with the floor. The [next subsection](#the-hard-switch-and-the-convective-threshold) is about this hard switch, which a positive `convective_threshold` $D$ needs.
 
-A negative `eddy_diffusivity_thermal` sets $\kappa_h$ to its magnitude on every node and raises it to the floor where the floor acts. With inner boundary condition 2 or 3 the CMB node takes the thermal value of node 1 before the floor acts ([Eddy diffusivity at the CMB node](#eddy-diffusivity-at-the-cmb-node)).
+A negative `eddy_diffusivity_thermal` sets $\kappa_h$ to its magnitude on every node and raises it to the floor where the floor acts. With inner boundary condition 2 or 3 the CMB node takes $\kappa_h$ of node 1 before the floor acts ([Eddy diffusivity at the CMB node](#eddy-diffusivity-at-the-cmb-node)).
 
 ### The hard switch and the convective threshold
 

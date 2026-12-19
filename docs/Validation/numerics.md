@@ -596,7 +596,7 @@ In this section $x = -\partial S/\partial r$, and $a$ is the factor of the invis
 ![Entropy rate per node on the NumPy and JAX paths at the default width](../assets/validation/mlt_switch_numpy_jax_rhs_1w.svg#only-light){ width="80%" }
 ![Entropy rate per node on the NumPy and JAX paths at the default width](../assets/validation/mlt_switch_numpy_jax_rhs_1w_dark.svg#only-dark){ width="80%" }
 
-**How to read the plot.** The x axis is the radius of each entropy node and the y axis its rate $\mathrm{d}S/\mathrm{d}t$ in J kg$^{-1}$ K$^{-1}$ yr$^{-1}$ on a symmetric log scale, linear below $10^{-7}$, with the floor on, at the default $w$ (the test writes the same plot at $3w$). The interior rates are at most $1.4 \times 10^{-6}$ in size and the surface rate is $-6.9$. The wide NumPy curve and the dashed JAX curve overlap; the test asserts their residual. On the same state the test asserts that the NumPy rate at $w = 0$ differs by more than $10^{-3}$ of itself, so the comparison is not empty.
+**How to read the plot.** The x axis gives node radius in km. The y axis gives the entropy rate $\mathrm{d}S/\mathrm{d}t$ in J kg$^{-1}$ K$^{-1}$ yr$^{-1}$ on a symmetric log scale, linear below $10^{-7}$, with the floor on, at the default $w$ (the test writes the same plot at $3w$). The interior rates are at most $1.4 \times 10^{-6}$ in size and the surface rate is $-6.9$. The wide NumPy curve and the dashed JAX curve overlap; the test asserts their residual. On the same state the test asserts that the NumPy rate at $w = 0$ differs by more than $10^{-3}$ of itself, so the comparison is not empty.
 
 ??? info "Test details"
     - Reference: the NumPy right-hand side
