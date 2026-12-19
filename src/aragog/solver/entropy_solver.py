@@ -1968,7 +1968,9 @@ class EntropySolver:
     def _check_jax_factory_width(self, candidate) -> None:
         """Check the onset law and CMB rule against the state used by NumPy."""
         params = getattr(candidate, 'phase_params', candidate)
-        if hasattr(self, 'state'):
+        if params is None:
+            return
+        if hasattr(self, '_inner_bc_kind'):
             width = self.state._mlt_switch_width
             threshold = self.state._convective_threshold
             inner_bc = self._inner_bc_kind
@@ -5787,6 +5789,9 @@ class EntropySolver:
 
         Raises
         ------
+        ValueError
+            When the JAX CVODE factory disagrees with the initialised onset law or CMB
+            rule, or uses a prescribed CMB flux with energy_balance.
         CMBLedgerMissError
             When the call misses the ledger at an rtol below 10 times the repeat rtol, or its
             repeat is not kept.
@@ -6366,16 +6371,6 @@ class EntropySolver:
                         scales,
                         self._core_bc,
                     )
-                    self._cvode_step_powers_batch = getattr(
-                        cvode_rhs_override, 'step_powers', None
-                    )
-                    self._cvode_lid_weights_batch = getattr(
-                        cvode_rhs_override, 'lid_weights', None
-                    )
-                    logger.info(
-                        'EntropySolver: option Z active '
-                        '(JAX analytic Jacobian + JAX RHS via scikits.odes)'
-                    )
                 except LidFactoryMismatch as exc:
                     raise ValueError(f'JAX CVODE factory: {exc}') from exc
                 except UnsupportedCoreBCError as exc:
@@ -6397,6 +6392,16 @@ class EntropySolver:
                             'on the sub-grid lid; build it with lid_params='
                             'solver.jax_lid_params() when subgrid_lid is on, else lid_params=None'
                         )
+                    self._cvode_step_powers_batch = getattr(
+                        cvode_rhs_override, 'step_powers', None
+                    )
+                    self._cvode_lid_weights_batch = getattr(
+                        cvode_rhs_override, 'lid_weights', None
+                    )
+                    logger.info(
+                        'EntropySolver: option Z active '
+                        '(JAX analytic Jacobian + JAX RHS via scikits.odes)'
+                    )
 
             if cvode_rhs_override is None:
                 logger.info('EntropySolver: using CVODE (solver_method=cvode)')
