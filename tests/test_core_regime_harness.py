@@ -408,10 +408,11 @@ def _reference_latent(budget, temps, latent_heat, n, liquidus, d_t):
 
 def _latent_misfit(budget, temps, latent_heat, liquidus=None, d_t=1e-3):
     """States, reference, latent capacity (capacity less secular and gravitational) [J/K],
-    tolerance [J/K] and the mask of the states that ``_reference_latent`` keeps, for the in-place
-    check. 200 states over the 150 K below freeze-out are added, where the liquid left there
-    freezes; liquid states and states within 10 ``d_t`` of onset, freeze-out or a kink of the
-    budget are left out.
+    tolerance [J/K] and the mask of the states that ``_reference_latent`` keeps and that it
+    resolves to 5e-2 of the secular capacity and the reference, for the in-place check. 200
+    states over the 150 K below freeze-out are added, where the liquid left there freezes; liquid
+    states and states within 10 ``d_t`` of onset, freeze-out or a kink of the budget are left
+    out.
     The reference is ``_reference_latent`` on 2n cells, n = 20,000 (4,000 for an alloy). The
     tolerance is 1e-3 of the secular capacity and of the reference, the size of the error that a
     linear interface cell gives as the boundary crosses cells, plus twice the change of the
@@ -433,7 +434,7 @@ def _latent_misfit(budget, temps, latent_heat, liquidus=None, d_t=1e-3):
         - np.asarray(budget.gravitational_batch(temps))
     )
     tol = 1e-3 * (c_sec + np.abs(ref)) + 2.0 * np.abs(ref - coarse) + np.abs(ref - ref_2)
-    return temps, ref, latent, tol, keep
+    return temps, ref, latent, tol, keep & (tol <= 5e-2 * (c_sec + np.abs(ref)))
 
 
 def _assert_in_place_latent(budget, temps, latent_heat, liquidus=None):
@@ -545,7 +546,7 @@ def test_reference_drops_states_it_cannot_resolve():
 
 
 def test_in_place_check_leaves_out_a_state_it_cannot_resolve():
-    """A state whose tolerance exceeds 1e-2 of the secular capacity and the reference leaves the
+    """A state whose tolerance exceeds 5e-2 of the secular capacity and the reference leaves the
     in-place check: 2 mixed cells of quadratic_interior_min_a135 at 3702.111 K (tolerance 6.6
     c_sec) and a snow onset of zalmoxis_3me_a1e-05 at 6655.833 K (13 % of c_sec and the reference).
     """
