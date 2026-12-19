@@ -108,7 +108,7 @@ def apply_kappah_floor(
         phi_width)``, ~0 in solid layers and ~1 in mushy/liquid layers.
     floor_mask : numpy.ndarray
         Boolean mask, True where ``dS/dr < D`` (the floor applies), or with
-        ``mlt_switch_width`` w > 0 the weight ``1 / (1 + exp((dS/dr) / w))`` in [0, 1].
+        ``mlt_switch_width`` w > 0 the weight ``onset_ramp(dS/dr, w)`` in [0, 1].
 
     Returns
     -------
