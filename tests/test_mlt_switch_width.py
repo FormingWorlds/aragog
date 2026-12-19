@@ -582,3 +582,19 @@ def test_a_threshold_set_after_the_config_stops_the_solver_build():
     params.energy.convective_threshold = 1e-6
     with pytest.raises(ValueError, match='needs convective_threshold 0'):
         EntropySolver(params, entropy_eos=entropy_eos_copy(EOS_DIR)).initialize()
+
+
+def test_jax_factory_checks_the_threshold_at_zero_width_before_initialisation():
+    """Registration must reject another hard-switch threshold before it stores the factory."""
+    from aragog.solver.entropy_solver import EntropySolver
+    from tests.test_entropy_solver_integration import _build_parameters
+
+    params = _build_parameters(inner_boundary_condition=1)
+    params.energy.mlt_switch_width = 0.0
+    params.energy.convective_threshold = 1e-6
+    solver = EntropySolver(params)
+    with pytest.raises(ValueError, match='convective_threshold'):
+        solver.set_jax_cvode_factory(
+            lambda *_: None, phase_params=PhaseParams(mlt_switch_width=0.0)
+        )
+    assert solver._jax_cvode_factory is None

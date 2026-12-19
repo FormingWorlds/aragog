@@ -121,3 +121,63 @@ def test_a_failed_diffusivity_check_in_the_rate_cap_reaches_the_caller(monkeypat
     with pytest.raises(entropy_state.MLTDiffusivityError):
         solver.solve()
     assert failed == [1] and getattr(solver, '_solution', None) is None
+
+
+@needs_eos
+def test_jax_energy_balance_refuses_a_prescribed_cmb_flux():
+    """Only NumPy enforces an insulating CMB with the energy balance closure."""
+    from aragog.solver.entropy_solver import EntropySolver
+    from tests import test_cmb_closure_ledger as led
+
+    params = led._build_parameters(
+        core_bc='energy_balance',
+        inner_boundary_condition=2,
+        inner_boundary_value=0.0,
+        solver_method='cvode',
+        end_time=0.01,
+        use_jax_jacobian=True,
+    )
+    solver = EntropySolver(params, entropy_eos=led.entropy_eos_copy())
+    solver.initialize()
+    solver.set_initial_entropy(led._profile(solver, solver.entropy_eos, 0.9))
+    factory, calls = led._jax_factory(solver)
+    solver.set_jax_cvode_factory(factory)
+    with pytest.raises(ValueError, match='energy_balance.*prescribed CMB flux'):
+        solver.solve()
+    assert calls['n'] == 0
+    params.energy.use_jax_jacobian = False
+    solver.solve()
+    assert solver.solution.status == 0
+    assert solver.get_state().step_dE_F_cmb_J == 0.0
+
+
+@needs_eos
+@pytest.mark.parametrize(
+    'field', ['mlt_switch_width', 'convective_threshold', 'cmb_from_node_1']
+)
+def test_jax_checks_the_initialised_onset_and_cmb_rule(field):
+    """A factory built from edited parameters disagrees with the initialised NumPy state."""
+    from aragog.solver.entropy_solver import EntropySolver
+    from tests import test_cmb_closure_ledger as led
+
+    params = led._build_parameters(
+        core_bc='energy_balance',
+        inner_boundary_condition=1,
+        solver_method='cvode',
+        end_time=0.01,
+        use_jax_jacobian=True,
+    )
+    params.energy.mlt_switch_width = 0.0
+    solver = EntropySolver(params, entropy_eos=led.entropy_eos_copy())
+    solver.initialize()
+    solver.set_initial_entropy(led._profile(solver, solver.entropy_eos, 0.9))
+    if field == 'cmb_from_node_1':
+        params.boundary_conditions.inner_boundary_condition = 3
+    else:
+        setattr(params.energy, field, 1e-6)
+    factory, calls = led._jax_factory(solver)
+    solver.set_jax_cvode_factory(factory)
+    with pytest.raises(ValueError, match=field):
+        solver.solve()
+    assert calls['n'] == 1
+    assert getattr(solver, '_solution', None) is None
