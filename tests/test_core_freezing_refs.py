@@ -49,7 +49,46 @@ def _model(core, *, cycle):
     """
     if cycle:
         pytest.xfail('The binary eutectic path has no enthalpy adapter')
-    pytest.xfail('The retained crystal path has no regional heat and mass adapter')
+    return _primary(core, 0.5)
+
+
+def _primary(core, stop, n=512):
+    """Project the prescribed regions onto n equal intervals of freezing rank."""
+    from aragog.core.inventory import advance
+
+    a, b = np.array(core.regions).T
+    edges = np.r_[np.linspace(0, stop, n + 1), 1.0]
+    mass = M * np.outer(np.diff(edges), abs(b))
+    psi = core.psi(a + np.outer((edges[1:] + edges[:-1]) / 2, b))
+    solid = np.zeros_like(mass)
+    frozen = np.zeros((1, mass.size))
+    work = 0.0
+    for i in range(n):
+        growth = np.zeros_like(mass)
+        growth[i] = mass[i]
+        frozen, heat = advance(
+            mass.ravel(),
+            solid.ravel(),
+            frozen,
+            growth.ravel(),
+            np.array([C0]),
+            np.array([core.d]),
+            np.array([BETA]),
+            psi.ravel(),
+        )
+        work += heat
+        solid += growth
+    c = (M * C0 - frozen.sum()) / (mass - solid).sum()
+    t = core.liquidus(20e9 - 10e9 * (a[0] + stop * b[0]), c)
+    return State(
+        t,
+        M * CP * (T0 - t),
+        L * solid.sum(),
+        work,
+        solid.sum(axis=0),
+        frozen.reshape(mass.shape).sum(axis=0),
+        c * (mass - solid).sum(axis=0),
+    )
 
 
 @dataclass(frozen=True)
