@@ -214,3 +214,24 @@ def test_simultaneous_terminal_parcels():
         assert a.solid_mass() / path.total == pytest.approx(1 / 3, abs=1e-10)
         assert a.step(-loss, 1) == path.jump_temp[0]
         assert a.solid_mass() / path.total == pytest.approx(0, abs=1e-10)
+
+
+@pytest.mark.physics_invariant
+def test_inverse_requires_positive_capacity_between_nodes():
+    """Decreasing heat at the knots can hide a reversal inside one interval."""
+    import numpy as np
+
+    from aragog.core.enrichment import EnrichedFronts
+
+    b = _budget(BY_ID['fe_grav_a135'])
+    sec = float(b.secular_capacity())
+    t = np.arange(4003, 3999, -1, dtype=float)
+    work = sec * np.array([0, -0.1, -1, -1.1])
+    zeros = np.zeros_like(work)
+    f = EnrichedFronts.__new__(EnrichedFronts)
+    f.jump_temp = None
+    assert np.all(np.diff(work) - sec * np.diff(t) > 0)
+    f._table(b, t, zeros, zeros, zeros, work / 2)
+    assert 0 < sec + f.gravity(4001.5) < sec
+    with pytest.raises(ValueError, match='heat capacity'):
+        f._table(b, t, zeros, zeros, zeros, work)
