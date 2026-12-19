@@ -4,19 +4,18 @@ The file holds the outputs of the law at ``mlt_switch_width = 0`` for fixed inpu
 ``compute_mlt`` (kappa_h, kappa_c, Reynolds number, viscous velocity) of the JAX path on the
 gradients ``X`` with D = 0 and D = 1e-6 in 3 regimes (floor-resolving, inviscid, viscous), and
 the right-hand side, kappa_h, kappa_c and dS/dr of the numpy path of the 15-node test solver on
-the profiles ``S0 + d k``. ``source_commit`` names the aragog commit the arrays were made at,
-one whose law has no width (the hard switch only), so the build passes no width keyword there.
-At ``mlt_switch_width = 0`` the current law gives the same arrays except kappa_h at the CMB
-node of 4 profiles (``CMB_NODE_KH`` in ``tests/test_mlt_switch_width.py``).
+the profiles ``mean(S0) + d k``, and the right-hand side on ``S0``. ``source_commit`` is the
+checked-out aragog commit; one with the hard switch only takes no width keyword. At
+``mlt_switch_width = 0`` the current law gives the same arrays except kappa_h at the CMB node of
+4 profiles (``CMB_NODE_KH`` in ``tests/test_mlt_switch_width.py``).
 
-Usage: ``ARAGOG_TEST_EOS_DIR=<spider_eos of test-data-v1> python
-tests/reference/build_mlt_switch_width_w0.py <source_commit>`` from the root of a checkout of
-``source_commit``, with this file copied into its ``tests/reference/``.
+Usage: copy this file into ``tests/reference/`` of a checkout of the commit to store and run
+``PYTHONPATH=src:. ARAGOG_TEST_EOS_DIR=<spider_eos of test-data-v1> python
+tests/reference/build_mlt_switch_width_w0.py`` from its root.
 """
 
 from __future__ import annotations
 
-import sys
 from pathlib import Path
 
 import jax
@@ -48,7 +47,7 @@ X = np.array(
 )
 # (mixing length [m], kinematic viscosity [m^2/s]): floor-resolving, inviscid, viscous.
 REGIMES = ((1e2, 1.0), (1e5, 1e-6), (1e5, 1e12))
-# Entropy step d [J/kg/K] between neighbouring cells of the numpy profiles S0 + d k.
+# Entropy step d [J/kg/K] between neighbouring cells of the numpy profiles mean(S0) + d k.
 STEPS = (0.0, 2e-7, -2e-7, 2e-3, -2e-3, 2e-2, -2e-2, -20.0)
 
 
@@ -104,6 +103,16 @@ def build(width: dict) -> dict[str, np.ndarray]:
 
 
 if __name__ == '__main__':
+    import subprocess
+
+    import aragog
+    import tests
+
+    root = Path(__file__).resolve().parents[2]
+    for mod in (aragog, tests):
+        assert Path(mod.__file__).resolve().is_relative_to(root), (mod.__file__, root)
+    git = ['git', '-C', str(root), 'rev-parse', 'HEAD']
+    commit = subprocess.run(git, capture_output=True, text=True, check=True).stdout.strip()
     arrays = build(w0_keyword())
-    np.savez_compressed(OUT, source_commit=np.array(sys.argv[1]), **arrays)
+    np.savez_compressed(OUT, source_commit=np.array(commit), **arrays)
     print(f'wrote {OUT} ({len(arrays)} arrays)')
