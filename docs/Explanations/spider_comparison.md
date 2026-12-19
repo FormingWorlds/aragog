@@ -74,7 +74,7 @@ Aragog adds 3 things that SPIDER does not have:
 
 Apart from the floor, the 2 codes therefore differ at unstable nodes by a relative amount of at most $w/|\partial S/\partial r|$ by default, and at nodes with $-D < \partial S/\partial r < 0$ when $w = 0$; on a stable node neither code has an eddy diffusivity.
 At the CMB node SPIDER takes the mixing-length eddy diffusivity of node 1 (`energy.c`), while Aragog applies the law of node 0 itself ([Heat transport](heat_transport.md#eddy-diffusivity-at-the-cmb-node)), so the 2 codes also differ there.
-At the surface node SPIDER takes the eddy diffusivity of the node below; Aragog takes the entropy gradient of that node and the mixing length and properties of the surface node.
+At the surface node SPIDER takes the eddy diffusivity of the node below; Aragog evaluates the law with the mixing length and properties of the surface node and the entropy gradient of the node below, or, with a prescribed surface temperature (`outer_boundary_condition = 5`), the gradient over the top half cell and no floor.
 With $w = 0$ and the default $D = 0$, Aragog has the SPIDER switch except at the 2 boundary nodes; see [Heat transport](heat_transport.md#the-hard-switch-and-the-convective-threshold).
 
 ### Mixing flux
