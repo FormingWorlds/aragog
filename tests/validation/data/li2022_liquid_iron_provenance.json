@@ -2,8 +2,8 @@
  "source": "Li et al. (2022), JGR Planets 127, e2021JE007015, Eqs. 1-4, Table 1",
  "doi": "https://doi.org/10.1029/2021JE007015",
  "script": "tools/verification/li2022_liquid_iron.py",
- "commit": "bc5b2ea4728d5fc37c70d291ff06ecdba8e30545",
- "script_has_uncommitted_changes": true,
+ "commit": "4457aff3e84b88ec79980de2830d8ea4a6fb6110",
+ "script_has_uncommitted_changes": false,
  "columns": "P GPa, T K, rho kg/m3, KS GPa, alpha 1/K, cp J/kg/K, gamma dimensionless",
  "isentropes": {
   "earth": [
