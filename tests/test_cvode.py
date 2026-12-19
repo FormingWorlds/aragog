@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import gc
+import signal
 import sys
+import weakref
 
 import numpy as np
 import pytest
@@ -256,3 +259,53 @@ def test_newton_domain(key, value):
         with pytest.raises(ValueError, match=key):
             solver.set_cvode_newton_options(**{key: value})
         assert solver._cvode_newton_options == {'nonlin_conv_coef': 0.25}
+
+
+@pytest.mark.parametrize(
+    ('signum', 'kind'),
+    [(signal.SIGINT, KeyboardInterrupt), (signal.SIGTERM, SystemExit)],
+)
+def test_signal_in_rhs(binding, signum, kind):
+    """Propagate a stop signal from the first RHS call through the native solver."""
+    calls = []
+
+    def stop(number, frame):
+        """Keep the received signal number in the exception."""
+        raise kind(number)
+
+    def interrupt(t, y, d):
+        """Deliver the signal on the thread that evaluates the RHS."""
+        calls.append(t)
+        signal.raise_signal(signum)
+
+    previous = signal.signal(signum, stop)
+    try:
+        with pytest.raises(kind) as caught:
+            binding.CVODE(interrupt, rtol=1e-6, atol=1e-9).solve([0, 1], np.ones(2))
+    finally:
+        signal.signal(signum, previous)
+    assert caught.value.args == (signum,)
+    assert calls == [0]
+
+
+def test_callback_lifetime(binding):
+    """Release each solver and its callback after repeated short integrations."""
+    references = []
+
+    def integrate():
+        """Keep weak references only, so a native reference leak remains visible."""
+
+        def rhs(t, y, d):
+            """Integrate exponential decay."""
+            d[:] = -y
+
+        solver = binding.CVODE(rhs, rtol=1e-6, atol=1e-9)
+        references.extend((weakref.ref(solver), weakref.ref(rhs)))
+        result = solver.solve([0, 1], np.ones(2))
+        assert result.flag == 0
+        np.testing.assert_allclose(result.values.y[-1], np.exp(-1), rtol=1e-5)
+
+    for _ in range(300):
+        integrate()
+    gc.collect()
+    assert all(ref() is None for ref in references)
