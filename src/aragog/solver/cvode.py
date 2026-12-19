@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from enum import IntEnum
 from importlib.metadata import version
 from numbers import Integral, Real
@@ -64,14 +65,14 @@ def _check(name, code):
 
 def _positive(name, value):
     """Check a finite positive scalar before conversion to double."""
-    if (
-        isinstance(value, bool)
-        or not isinstance(value, Real)
-        or not np.isfinite(value)
-        or value <= 0
-    ):
-        raise ValueError(f'{name} must be finite and positive')
-    return float(value)
+    if isinstance(value, Real) and not isinstance(value, bool):
+        try:
+            scalar = float(value)
+        except OverflowError as exc:
+            raise ValueError(f'{name} exceeds the double precision range') from exc
+        if math.isfinite(scalar) and scalar > 0:
+            return scalar
+    raise ValueError(f'{name} must be finite and positive')
 
 
 def _integer(name, value, low=1, high=2**31 - 1):
@@ -79,6 +80,20 @@ def _integer(name, value, low=1, high=2**31 - 1):
     if isinstance(value, bool) or not isinstance(value, Integral) or not low <= value <= high:
         raise ValueError(f'{name} must be an integer in [{low}, {high}]')
     return int(value)
+
+
+def newton_options(nonlin_conv_coef=None, lsetup_frequency=None, jac_eval_frequency=None):
+    """Check optional Newton controls and omit unset parameters."""
+    options = {}
+    if nonlin_conv_coef is not None:
+        options['nonlin_conv_coef'] = _positive('nonlin_conv_coef', nonlin_conv_coef)
+    for name, value in (
+        ('lsetup_frequency', lsetup_frequency),
+        ('jac_eval_frequency', jac_eval_frequency),
+    ):
+        if value is not None:
+            options[name] = _integer(name, value, high=np.iinfo('l').max)
+    return options
 
 
 def _counter(mem, name):
@@ -108,6 +123,9 @@ class CVODE:
         max_nonlin_iters=None,
         max_conv_fails=None,
         max_step_size=None,
+        nonlin_conv_coef=None,
+        lsetup_frequency=None,
+        jac_eval_frequency=None,
     ):
         """Store the callbacks and check scalar controls in the caller's units."""
         if not available():
@@ -119,7 +137,16 @@ class CVODE:
         self.rtol = _positive('rtol', rtol)
         self.atol = np.asarray(atol)
         self.band = (lband, uband) if linsolver == 'band' else None
-        self.settings = {}
+        options = newton_options(nonlin_conv_coef, lsetup_frequency, jac_eval_frequency)
+        self.settings = {
+            setter: options[name]
+            for name, setter in (
+                ('nonlin_conv_coef', 'NonlinConvCoef'),
+                ('lsetup_frequency', 'LSetupFrequency'),
+                ('jac_eval_frequency', 'JacEvalFrequency'),
+            )
+            if name in options
+        }
         for name, value, setter, limit in (
             ('order', order, 'MaxOrd', 5),
             ('max_steps', max_steps, 'MaxNumSteps', np.iinfo('l').max),

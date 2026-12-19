@@ -68,7 +68,7 @@ from aragog.solver.boundary import BoundaryConditions
 from aragog.solver.cvode import CVODE as _cvode
 from aragog.solver.cvode import IMPORT_ERROR as _CVODE_IMPORT_ERROR
 from aragog.solver.cvode import StatusEnum as _CV_StatusEnum
-from aragog.solver.cvode import available
+from aragog.solver.cvode import available, newton_options
 from aragog.solver.cvode_jax import LidFactoryMismatch, UnsupportedCoreBCError
 from aragog.solver.energy_stream import (
     CallNodes,
@@ -1779,6 +1779,33 @@ class EntropySolver:
         # keeps its entropy when the total mantle mass drifts across the
         # re-solve. One-shot: consumed by the next ``set_initial_entropy``.
         self._xi_pre_resolve = None
+
+    def set_cvode_newton_options(
+        self,
+        *,
+        nonlin_conv_coef: float | None = None,
+        lsetup_frequency: int | None = None,
+        jac_eval_frequency: int | None = None,
+    ) -> None:
+        """Replace the optional CVODE Newton controls for subsequent solves.
+
+        Parameters
+        ----------
+        nonlin_conv_coef : float, optional
+            Positive dimensionless coefficient for the nonlinear convergence test.
+        lsetup_frequency : int, optional
+            Maximum number of steps between linear solver setups, at least one.
+        jac_eval_frequency : int, optional
+            Positive step interval for Jacobian updates at linear solver setup.
+
+        Notes
+        -----
+        Each omitted option uses its SUNDIALS default. Call without arguments to
+        restore all three defaults.
+        """
+        self._cvode_newton_options = newton_options(
+            nonlin_conv_coef, lsetup_frequency, jac_eval_frequency
+        )
 
     def set_jax_cvode_factory(self, factory, *, phase_params=None) -> None:
         """Register a factory that produces JAX-derived CVODE callbacks.
@@ -5163,6 +5190,7 @@ class EntropySolver:
             'order': 2,
             'max_nonlin_iters': 10,
             'max_conv_fails': 25,
+            **getattr(self, '_cvode_newton_options', {}),
         }
         lid_nonlocal = bool(
             self._rheology_enabled and self._solid_rheology().stress_closure_mode == 'lid'

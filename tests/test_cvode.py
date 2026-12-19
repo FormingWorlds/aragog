@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
+import sys
+
 import numpy as np
 import pytest
+from hypothesis import example, given
+from hypothesis import strategies as st
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
@@ -158,3 +162,97 @@ def test_bad_option_before_rhs(binding, key, value):
         binding.CVODE(lambda *a: calls.append(a), **options).solve([0.0, 1.0], np.ones(2))
     assert key in str(error.value)
     assert not calls
+
+
+_OPTIONS = {
+    'nonlin_conv_coef': ('NonlinConvCoef', 1e-6),
+    'lsetup_frequency': ('LSetupFrequency', 2),
+    'jac_eval_frequency': ('JacEvalFrequency', 1),
+}
+
+
+@pytest.mark.parametrize('keys', [(), *((k,) for k in _OPTIONS), tuple(_OPTIONS)])
+def test_newton_options(binding, monkeypatch, keys):
+    """Observe the native calls on a real integration and on reset."""
+    from aragog.solver.entropy_solver import EntropySolver
+
+    calls = []
+    for name, _ in _OPTIONS.values():
+        setter = 'CVodeSet' + name
+        original = getattr(binding.cvodes, setter)
+
+        def record(mem, value, name=name, original=original):
+            """Call the library with the observed value."""
+            calls.append((name, value))
+            return original(mem, value)
+
+        monkeypatch.setattr(binding.cvodes, setter, record)
+    solver = EntropySolver.__new__(EntropySolver)
+    solver._core_bc, solver._cvode_output_points, solver._max_steps = 'quasi_steady', 2, 100000
+
+    def integrate():
+        """Use the entropy solver's banded path."""
+        res = solver._solve_cvode(
+            start_time=0.0,
+            max_step=np.inf,
+            end_time=1.0,
+            y0=np.ones(3),
+            atol=1e-10,
+            rtol=1e-7,
+            rhs=lambda t, y: -y,
+        )
+        assert res.cvode_flag == 0
+        np.testing.assert_allclose(res.y[:, -1], np.exp(-1), rtol=2e-5)
+
+    if keys:
+        solver.set_cvode_newton_options(**{k: _OPTIONS[k][1] for k in keys})
+    integrate()
+    assert sorted(calls) == sorted(_OPTIONS[k] for k in keys)
+    calls.clear()
+    solver.set_cvode_newton_options()
+    integrate()
+    assert calls == []
+
+
+@pytest.mark.parametrize('key', _OPTIONS)
+def test_newton_setter_error(binding, monkeypatch, key):
+    """Do not evaluate the RHS after a rejected setting."""
+    name, value = _OPTIONS[key]
+    monkeypatch.setattr(binding.cvodes, 'CVodeSet' + name, lambda mem, value: -22)
+    calls = []
+    solver = binding.CVODE(lambda *a: calls.append(a), rtol=1e-7, atol=1e-10, **{key: value})
+    with pytest.raises(ValueError, match=name) as exc:
+        solver.solve([0.0, 1.0], np.ones(2))
+    assert '-22' in str(exc.value)
+    assert not calls
+
+
+@pytest.mark.parametrize('key', _OPTIONS)
+@given(value=st.one_of(st.booleans(), st.integers(), st.floats(), st.text()))
+@example(value=np.nan)
+@example(value=np.inf)
+@example(value=0)
+@example(value=1.5)
+@example(value=2**63)
+@example(value=2**1024)
+@example(value=1)
+@example(value=2**63 - 1)
+def test_newton_domain(key, value):
+    """Allow finite positive coefficients and strictly positive C long counts."""
+    from aragog.solver.entropy_solver import EntropySolver
+
+    solver = EntropySolver.__new__(EntropySolver)
+    solver.set_cvode_newton_options(nonlin_conv_coef=0.25)
+    valid = (
+        type(value) in (float, int) and 0 < value <= sys.float_info.max
+        if key == 'nonlin_conv_coef'
+        else type(value) is int and 0 < value < 2**63
+    )
+    if valid:
+        solver.set_cvode_newton_options(**{key: value})
+        expected = float(value) if key == 'nonlin_conv_coef' else value
+        assert solver._cvode_newton_options == {key: expected}
+    else:
+        with pytest.raises(ValueError, match=key):
+            solver.set_cvode_newton_options(**{key: value})
+        assert solver._cvode_newton_options == {'nonlin_conv_coef': 0.25}
