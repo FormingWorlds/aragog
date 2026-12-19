@@ -249,3 +249,13 @@ def test_constant_alpha_refuses_an_unused_shift(mode):
     with pytest.raises(ValueError, match='adiabat_pressure_shift'):
         GaussianCoreProfiles(**EARTH, adiabat_mode=mode, adiabat_pressure_shift=SHIFT)
     assert GaussianCoreProfiles(**EARTH, adiabat_mode=mode).adiabat_mode == mode
+
+
+def test_tabulated_profile_refuses_a_pressure_shift():
+    """A tabulated adiabat cannot use a pressure shift in Pa."""
+    with pytest.raises(ValueError, match='adiabat_pressure_shift.*paleos'):
+        build_core_module_budget(
+            dict(profile_source='paleos', adiabat_pressure_shift=0),
+            r_cmb=3480e3,
+            p_cmb_fallback=136e9,
+        )
