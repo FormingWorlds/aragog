@@ -4,7 +4,7 @@ The `aragog.core` package carries the core evolution module: the core as a compo
 
 | Name | Role |
 |------|------|
-| `GaussianCoreProfiles` | Density, enclosed mass, gravity (exact erf form), hydrostatic pressure (quadrature or the printed Labrosse closed form), gravitational potential, and the adiabat of the core. |
+| `GaussianCoreProfiles` | Density, enclosed mass, gravity (exact erf form), hydrostatic pressure (quadrature or the printed Labrosse closed form), gravitational potential, and the adiabat of the core. The modes `exact` and `small_radius` use constant expansivity. The mode `power_law` uses the dimensionless `adiabat_exponent` and `adiabat_pressure_shift` in Pa. |
 | `LiquidIronTable` | The liquid side of the PALEOS iron EOS that Zalmoxis writes (a `.dat` table or its `.npz` cut), refused unless its `# Kind:` line names `liquid`; bicubic interpolation in $\log_{10} P$ and $\log_{10} T$ of $\rho$, $u$, $s$, $c_p$, $c_v$, $\alpha$ and $\nabla_\mathrm{ad}$ (SI units), with the entropy derivatives `ds_dT` and `ds_dP`. |
 | `TabulatedCoreProfiles`, `load_core_arrays` | A Zalmoxis core (`r` \[m\], `m` \[kg\], `P` \[Pa\], `rho` \[kg m$^{-3}$\], `g` \[m s$^{-2}$\] from an `.npz`) on one isentrope of the liquid table: the same interface as the Gaussian profile, plus a secular heat capacity and heat change that depend on $T_\mathrm{cmb}$ and the mass fraction outside the calibration window of the liquid ([explanation](../../Explanations/core_tabulated.md)). |
 | `IronMeltingCurve` | Pure-iron melting curve (Anzellini et al. (2013)[^cite-anzellini2013], the PALEOS prescription) with a multiplicative light-element depression. |

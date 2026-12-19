@@ -54,7 +54,7 @@ T(r)=T_\text{cmb}\left(\frac{P(r)+P_h}{P_\text{cmb}+P_h}\right)^{n_\infty},\qqua
 \frac{d\ln T}{dr}=-\frac{n_\infty\rho g}{P+P_h}.
 $$
 
-The conduction sink, CMB heat flow and dynamo efficiency use this gradient. In the [Earth-size example](../Tutorials/core_power_law.md), conduction rises from 13.61 to 21.21 TW at 4000 K. The temperature ratio from 133.3 to 367.6 GPa is 1.4074.
+The conduction sink, CMB heat flow and dynamo efficiency use this gradient. In the [Earth-size example](../Tutorials/core_power_law.md), the CMB temperature is 4000 K and the conductivity is 130 W m$^{-1}$ K$^{-1}$. The CMB heat flow along the adiabat rises from 13.61 TW at constant $\alpha$ to 21.21 TW with the pressure law. The temperature ratio from 133.3 to 367.6 GPa is 1.4074.
 
 - The defaults 0.37 and 21 GPa fit pure liquid iron over 15 to 2000 GPa. The largest absolute error in $n(P)$ is 0.0093. Outside this range the law extrapolates. The validation includes the liquid cores of González-Cataldo & Militzer (2023)[^cite-gonzalezcataldo2023].
 - Aragog rejects nonfinite inputs, a nonpositive exponent, a negative shift or either parameter with another mode. Zero shift gives a constant exponent.
@@ -546,7 +546,7 @@ When `core_bc = "core_module"`, which needs `inner_boundary_condition = 1`, the 
 - `layer_top_cell`: Width of the shell cell at the CMB (m); the cells widen geometrically downward. Default $2000$.
 - `layer_k_mix`: Eddy diffusivity of convective mixing at the reference superadiabatic gradient (m$^2$ s$^{-1}$). Default $10^7$.
 - `layer_g_mix`: Reference superadiabatic gradient, as a fraction of the adiabatic gradient at the CMB. Default $10^{-3}$.
-- `profile_source`: `"gaussian"` (default) or `"paleos"`. `"paleos"` takes the core structure from `core_profile_file` and puts the convecting core on one isentrope of the PALEOS liquid iron table `core_liquid_table` ([explanation](core_tabulated.md)); the Gaussian profile keys (`alpha`, `c_p`, `adiabat_mode`, `adiabat_exponent`, `pressure_mode`, `rho_cen`, `length_scale`) are then unused, and `stratification = true` and `capacity_mode = "legacy"` are refused.
+- `profile_source`: `"gaussian"` (default) or `"paleos"`. `"paleos"` takes the core structure from `core_profile_file` and puts the convecting core on one isentrope of the PALEOS liquid iron table `core_liquid_table` ([explanation](core_tabulated.md)); the Gaussian profile keys (`alpha`, `c_p`, `adiabat_mode`, `adiabat_exponent`, `pressure_mode`, `rho_cen`, `length_scale`) are then unused. Aragog refuses `adiabat_pressure_shift`, `stratification = true` and `capacity_mode = "legacy"` with this source.
 - `core_liquid_table`: Path of the PALEOS liquid iron table that Zalmoxis writes (`2phase_iron_liquid_<sha>_<build>_<grid>.dat`) or of an `.npz` cut of it; its `# Kind:` line must name `liquid`. Read only with `profile_source = "paleos"`.
 - `core_profile_file`: Path of an `.npz` with the core arrays of a Zalmoxis structure, `r` (m), `m` (kg), `P` (Pa), `rho` (kg m$^{-3}$) and `g` (m s$^{-2}$) from the centre to the CMB; the other keys of the Zalmoxis core arrays are accepted and unused. Read only with `profile_source = "paleos"`. The solver builds the budget again when the content of either file changes.
 - `core_cp_override`: Heat capacity of the secular term on the PALEOS path (J kg$^{-1}$ K$^{-1}$), or `"table"` for the value of the table at the CMB. Default $840.0$, because the PALEOS liquid sets $C_V = 3nR$ with no electronic heat capacity.
