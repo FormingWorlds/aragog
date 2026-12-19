@@ -327,9 +327,9 @@ def test_bad_option_before_rhs(binding, key, value):
 
 
 _OPTIONS = {
-    'nonlin_conv_coef': ('NonlinConvCoef', 1e-6),
+    'nonlin_conv_coef': ('NonlinConvCoef', 0.02),
     'lsetup_frequency': ('LSetupFrequency', 2),
-    'jac_eval_frequency': ('JacEvalFrequency', 1),
+    'jac_eval_frequency': ('JacEvalFrequency', 3),
 }
 
 
@@ -369,11 +369,13 @@ def test_newton_options(binding, monkeypatch, keys):
     if keys:
         solver.set_cvode_newton_options(**{k: _OPTIONS[k][1] for k in keys})
     integrate()
-    assert sorted(calls) == sorted(_OPTIONS[k] for k in keys)
+    defaults = {'NonlinConvCoef': 1e-6, 'LSetupFrequency': 1, 'JacEvalFrequency': 1}
+    expected = defaults | dict(_OPTIONS[k] for k in keys)
+    assert sorted(calls) == sorted(expected.items())
     calls.clear()
     solver.set_cvode_newton_options()
     integrate()
-    assert calls == []
+    assert sorted(calls) == sorted(defaults.items())
 
 
 @pytest.mark.parametrize('key', _OPTIONS)
