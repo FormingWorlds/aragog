@@ -40,8 +40,7 @@ G, ALPHA, T, CP = 9.81, 3.0e-5, 4000.0, 1000.0  # the fields of _mesh and _phase
 # macOS arm64 and Linux x86-64 (1.19e-10 in dS/dt, 2.42e-11 in kappa, 5.33e-12 in dS/dr, 0 in JAX).
 REF_RTOL = {'_dSdt': 5e-10, '_kh': 1e-10, '_kc': 1e-10, '_dSdr': 5e-11}
 # kappa_h at the CMB node of 4 NumPy profiles: (stored value, value of this law). The stored code
-# sets max(kappa_h of node 1, floor of node 0); this law takes node 0, whose mixing length is 0
-# here (nearest_boundary), so its value is the floor of node 0 (0 for d = 0).
+# takes max(MLT[1], floor[0]). Here nearest_boundary gives l[0] = 0, leaving only floor[0].
 CMB_NODE_KH = {
     'np_d0_kh': (2.5720752321566637e-19, 0.0),
     'np_d-0.002_kh': (25.81557059783354, 9.974522441487345),
@@ -139,20 +138,20 @@ def test_width_default_is_shared():
     assert fields.default == W
 
 
+@pytest.mark.physics_invariant
 @pytest.mark.reference_pinned
 @needs_eos
 def test_zero_width_is_the_stored_law_except_at_the_cmb_node(validation_plot):
-    """At w = 0 both paths give the stored outputs of the hard-switch law of REF_COMMIT, except
-    the numpy kappa_h at the CMB node of the 4 profiles in CMB_NODE_KH; JAX holds to 1e-12, numpy
-    to REF_RTOL. The plot shows the JAX kappa_h at D = 0 on the unstable gradients, stored and new."""
+    """Compare both paths at w = 0 with REF_COMMIT, allowing only the CMB_NODE_KH exceptions."""
     ref = np.load(REF)
     assert str(ref['source_commit']) == REF_COMMIT
     new = build({'mlt_switch_width': 0.0})
+    assert len(new) == 57 and all(np.size(v) for v in new.values())
     assert sorted(new) == sorted(k for k in ref.files if k != 'source_commit')
     assert {k: np.shape(v) for k, v in new.items()} == {k: ref[k].shape for k in new}
     expect = {k: ref[k] for k in new}
     for key, (stored, law) in CMB_NODE_KH.items():
-        assert expect[key][0] == stored, key
+        assert expect[key][0] == stored and not np.isclose(law, stored, rtol=1e-10, atol=0), key
         expect[key][0] = law
     bad = {}
     for key, value in new.items():

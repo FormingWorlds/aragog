@@ -4,10 +4,8 @@ The file holds the outputs of the law at ``mlt_switch_width = 0`` for fixed inpu
 ``compute_mlt`` (kappa_h, kappa_c, Reynolds number, viscous velocity) of the JAX path on the
 gradients ``X`` with D = 0 and D = 1e-6 in 3 regimes (floor-resolving, inviscid, viscous), and
 the right-hand side, kappa_h, kappa_c and dS/dr of the numpy path of the 15-node test solver on
-the profiles ``mean(S0) + d k``, and the right-hand side on ``S0``. ``source_commit`` is the
-checked-out aragog commit; one with the hard switch only takes no width keyword. At
-``mlt_switch_width = 0`` the current law gives the same arrays except kappa_h at the CMB node of
-4 profiles (``CMB_NODE_KH`` in ``tests/test_mlt_switch_width.py``).
+the profiles ``mean(S0) + d k``, and the right-hand side on ``S0``. ``source_commit`` records
+HEAD of a clean checkout; a commit with the hard switch only takes no width keyword.
 
 Usage: copy this file into ``tests/reference/`` of a checkout of the commit to store and run
 ``PYTHONPATH=src:. ARAGOG_TEST_EOS_DIR=<spider_eos of test-data-v1> python
@@ -103,16 +101,19 @@ def build(width: dict) -> dict[str, np.ndarray]:
 
 
 if __name__ == '__main__':
-    import subprocess
+    from subprocess import check_output
 
     import aragog
     import tests
 
     root = Path(__file__).resolve().parents[2]
-    for mod in (aragog, tests):
-        assert Path(mod.__file__).resolve().is_relative_to(root), (mod.__file__, root)
-    git = ['git', '-C', str(root), 'rev-parse', 'HEAD']
-    commit = subprocess.run(git, capture_output=True, text=True, check=True).stdout.strip()
+    found = {Path(aragog.__file__).resolve().parent, Path(tests.__file__).resolve().parent}
+    if found != {root / 'src' / 'aragog', root / 'tests'}:
+        raise SystemExit(f'aragog and tests must come from {root}: {found}')
+    git = ['git', '-C', str(root)]
+    if check_output([*git, 'status', '--porcelain', '--untracked-files=no'], text=True).strip():
+        raise SystemExit(f'{root} has changes in tracked files')
+    commit = check_output([*git, 'rev-parse', 'HEAD'], text=True).strip()
     arrays = build(w0_keyword())
-    np.savez_compressed(OUT, source_commit=np.array(commit), **arrays)
+    np.savez_compressed(OUT, source_commit=commit, **arrays)
     print(f'wrote {OUT} ({len(arrays)} arrays)')

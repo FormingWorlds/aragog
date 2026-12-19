@@ -146,7 +146,7 @@ def _check_failed_snapshot(d, flag, name):
     d.set_auto_mask(False)
     assert float(d['step_dE_compression_J'][:]) == 0.0
     integrals = {f.name for f in fields(SolverOutput) if f.name.startswith('step_')}
-    # step_dE_F_cmb_down_J is not in the file (docs/Explanations/energy_diagnostics.md)
+    assert 'step_dE_F_cmb_down_J' not in d.variables  # see energy_diagnostics.md
     integrals -= {'step_dE_compression_J', 'step_dE_F_cmb_down_J'}
     integrals.add('F_cmb')
     for name in integrals:
