@@ -724,13 +724,14 @@ def test_solid_state_convection_tutorial_registered_and_code_blocks_parse() -> N
 def test_bc5_surface_flux_is_half_cell_conduction_on_scaling_case_06(stored: str) -> None:
     """On a stored case_06 steady state, BC 5 gives the half-cell conduction flux, the stored
     F_top and a steady right-hand side, and a prescribed surface at 1000 K, above the top cell,
-    gives the inward half-cell conduction flux and warms the top cell: the state of the onset law
-    at its default width, and that of the hard switch at width 0."""
+    gives the inward half-cell conduction flux and warms the top cell at the rate of the energy
+    change of its 2 faces over rho T V: the state of the onset law at its default width, and that
+    of the hard switch at width 0."""
     import json
     from pathlib import Path
 
     from aragog.config.energy import MLT_SWITCH_WIDTH_DEFAULT
-    from aragog.solver.entropy_solver import EntropySolver
+    from aragog.solver.entropy_solver import SECS_PER_YEAR, EntropySolver
     from tools.verification.generate_ssc_scaling_exponents_benchmarks import (
         build_scaling_case_params,
     )
@@ -770,3 +771,9 @@ def test_bc5_surface_flux_is_half_cell_conduction_on_scaling_case_06(stored: str
     f_hot = float(hot.state._heat_flux[-1])
     assert f_hot == pytest.approx(k_cond * (t_cell - 1000.0) / dr_half, rel=1.0e-12)
     assert f_hot < 0.0 < rhs_hot[-1]
+    rho_t = float(np.ravel(solver.state.phase_staggered.density())[-1]) * t_cell
+    vol = 4.0 / 3.0 * np.pi * (r_b[-1] ** 3 - r_b[-2] ** 3)
+    d_flux = hot.state._heat_flux[-2:].ravel() - solver.state._heat_flux[-2:].ravel()
+    d_energy = 4.0 * np.pi * r_b[-2:] ** 2 * d_flux  # W, faces below and above the top cell
+    rate = -(d_energy[1] - d_energy[0]) / (rho_t * vol) * SECS_PER_YEAR
+    assert rhs_hot[-1] - rhs[-1] == pytest.approx(rate, rel=1.0e-12)

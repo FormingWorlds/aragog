@@ -40,14 +40,13 @@ DENSE = {'linsolver': 'dense'}
     ids=['band-capped', 'dense-vector-atol', 'inf', '-inf', 'nan', 'none'],
 )
 def test_the_options_follow_the_solver_and_the_step_cap(atol, max_step, banded, tail):
-    """The fixed BDF and Newton options, rtol, atol unchanged (one value or one per component),
-    the step budget, the banded or dense solver, and max_step_size only for a finite cap, in this
-    order."""
+    """The fixed BDF and Newton options, rtol, atol of the same shape and values as given (one
+    value or one per component) with the given atol unchanged, the step budget, the banded or dense
+    solver, and max_step_size only for a finite cap, in this order."""
+    given = np.copy(atol)
     opts = es._cvode_options(1e-9, atol, 500, max_step, banded)
-    want = {**BASE, 'atol': atol, **tail}
+    want = {**BASE, 'atol': given, **tail}
     assert list(opts) == list(want)
-    assert opts['atol'] is atol
-    np.testing.assert_equal(
-        {k: v for k, v in opts.items() if k != 'atol'},
-        {k: v for k, v in want.items() if k != 'atol'},
-    )
+    assert np.shape(opts['atol']) == np.shape(given)
+    np.testing.assert_equal(opts, want)
+    np.testing.assert_array_equal(atol, given)

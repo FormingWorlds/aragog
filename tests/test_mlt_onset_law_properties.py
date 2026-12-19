@@ -25,7 +25,7 @@ from aragog.config.energy import (
     check_mlt_switch_width,
 )
 from aragog.utilities import onset_ramp
-from tests.test_mlt_onset_law import INVISCID, VISCOUS, _jax_kappa
+from tests.test_mlt_onset_law import INVISCID, VISCOUS, _drive, _jax_kappa, _kh_mlt
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
@@ -43,7 +43,7 @@ EPS = np.finfo(float).eps
 
 def _faces(x, width):
     """The generated faces plus a stable one, one at 0, one inside and one beyond one width."""
-    return np.append(np.asarray(x, dtype=float), [-1.0, 0.0, 0.5 * width, 2.0 * width])
+    return np.asarray([*x, -1.0, 0.0, 0.5 * width, 2.0 * width], dtype=float)
 
 
 @pytest.mark.physics_invariant
@@ -72,17 +72,18 @@ def test_the_weight_never_falls_as_the_gradient_grows_more_unstable(a, b, width)
 
 @pytest.mark.physics_invariant
 @FAST
-@given(
-    s=st.floats(1e-3, 1.0 - 1e-3), width=st.floats(1e-12, MLT_SWITCH_WIDTH_MAX), regime=REGIMES
-)
+@given(s=st.floats(1e-3, 1.0 - 1e-3), width=WIDTHS, regime=REGIMES)
 def test_inside_one_width_the_weight_is_the_cubic_smoothstep(s, width, regime):
-    """-dS/dr = s w with 0 < s < 1: r = s^2 (3 - 2 s) in NumPy and JAX, and kappa_c = r kappa_h > 0
-    (floor 0, eddy factors 1), where the hard switch gives r = 1 and a missing law r = 0."""
+    """-dS/dr = s w with 0 < s < 1: r = s^2 (3 - 2 s) in NumPy and JAX, kappa_h the mixing-length
+    value at the drive d = x^2 / (x + w), and kappa_c = r kappa_h > 0 (floor 0, eddy factors 1),
+    where the hard switch gives r = 1 and a missing law r = 0."""
     r = s * s * (3.0 - 2.0 * s)
     for got in (onset_ramp(-s * width, width), onset_ramp(jnp.asarray(-s * width), width, jnp)):
         assert float(got) == pytest.approx(r, rel=1e-12)
-    kh, kc = _jax_kappa(np.full(3, s * width), *regime, w=width)
+    x = np.full(3, s * width)
+    kh, kc = _jax_kappa(x, *regime, w=width)
     assert np.all(kh > 0.0)
+    np.testing.assert_allclose(kh, _kh_mlt(_drive(x, width), *regime), rtol=1e-12)
     np.testing.assert_allclose(kc, r * kh, rtol=1e-12)
 
 
@@ -112,11 +113,11 @@ def test_the_diffusivities_are_finite_and_kappa_c_stays_below_kappa_h(x, width, 
 @FAST
 @given(x=FACES, width=WIDTHS, regime=REGIMES)
 def test_kappa_c_equals_kappa_h_beyond_one_width(x, width, regime):
-    """r = 1 for x >= w, so kappa_c = kappa_h there (floor 0, eddy factors 1)."""
+    """r = 1 for x >= w, so kappa_c = kappa_h > 0 there (floor 0, eddy factors 1)."""
     x = _faces(x, width)
     kh, kc = _jax_kappa(x, *regime, w=width)
     full = x >= width
-    assert full.any()
+    assert full.any() and np.all(kh[full] > 0.0)
     np.testing.assert_array_equal(kc[full], kh[full])
 
 
