@@ -89,6 +89,11 @@ class _FlaggingCVODE:
 
         return _Sol()
 
+    @property
+    def num_steps(self):
+        """Return the count in the statistics of this solve."""
+        return self.get_info().get('NumSteps', 0)
+
     def get_info(self):
         return {}
 
