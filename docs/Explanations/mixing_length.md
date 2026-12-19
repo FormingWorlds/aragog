@@ -90,11 +90,12 @@ Limits:
 ## No eddy flux on a stable face
 
 Does convection carry heat down a stable entropy gradient?
-No, with one exception at the CMB: with a positive `eddy_diffusivity_thermal`, $\kappa_h$ is 0 on every other face with $\partial S/\partial r \ge 0$, at every width $w$.
+No, under the onset law ($w > 0$), with one exception at the CMB: with a positive `eddy_diffusivity_thermal`, $\kappa_h$ is 0 on every other face with $\partial S/\partial r \ge 0$.
 The drive and the weight $r$ are both 0 there, so neither the mixing-length value nor the floor acts.
 With a positive `eddy_diffusivity_chemical`, $\kappa_c$ is 0 on every face with $\partial S/\partial r \ge 0$, the CMB face included, so the chemical mixing flux $F_\mathrm{mix}$ ([Two-phase flow](two_phase_flow.md#chemical-mixing-of-melt-fraction)) does not act across a stable face.
-Heat then crosses a stable face by conduction only.
+Heat then crosses a stable face by conduction, and by gravitational separation where that is on ([Gravitational separation of melt](heat_transport.md#gravitational-separation-of-melt)).
 The exception is node 0 with `inner_boundary_condition = 2` and `3`: it takes the mixing-length value of node 1, so a stable CMB face below an unstable node 1 has the mixing-length $\kappa_h$ of node 1, or the floor of node 0 where that is larger ([Eddy diffusivity at the CMB node](heat_transport.md#eddy-diffusivity-at-the-cmb-node)).
+The hard switch ($w = 0$) differs: its floor acts wherever $\partial S/\partial r < D$, so a stable face below `convective_threshold` has the floor ([The hard switch and the convective threshold](heat_transport.md#the-hard-switch-and-the-convective-threshold)), and the NumPy path keeps a residual drive near $\partial S/\partial r = 0$ ([The NumPy and JAX right-hand sides inside the switch](../Validation/numerics.md#the-numpy-and-jax-right-hand-sides-inside-the-switch)).
 
 Each right-hand-side evaluation of the NumPy path checks this.
 `check_mlt_diffusivities` raises `MLTDiffusivityError` when a stable face has a $\kappa_h$ or $\kappa_c$ other than 0 under the onset law (the $\kappa_h$ of that CMB node excepted), so a fault stops the call instead of passing.

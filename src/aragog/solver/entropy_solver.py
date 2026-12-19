@@ -1919,8 +1919,11 @@ class EntropySolver:
             gradient) gives the NumPy RHS after a warning; any other
             exception it raises propagates out of ``solve()``.
         phase_params : PhaseParams, optional
-            When supplied, validates immediately that ``phase_params.rheology``
-            matches ``self.parameters.phase_solid.rheology``.
+            When supplied, validates immediately that its ``rheology``,
+            ``mlt_switch_width`` and ``cmb_from_node_1`` match the solid rheology,
+            ``energy.mlt_switch_width`` and the CMB rule of the inner boundary
+            condition (True for 2 and 3); a ``factory`` or ``rhs_fn`` that carries
+            ``phase_params`` is checked the same way. A mismatch raises ValueError.
         """
         for candidate in (phase_params, factory):
             self._check_jax_factory_rheology(candidate)
@@ -5785,7 +5788,7 @@ class EntropySolver:
         MLTDiffusivityError
             When a finite state of the NumPy right-hand side or of the energy replay gives a
             negative or non-finite kappa_h or kappa_c; the solver holds the solution of the call
-            start.
+            start. A call that CVODE fails logs the errors of its energy replay instead.
         """
         if _start is _CALL_START:  # one step count per call, over its repeats and reruns
             self._call_steps = 0
