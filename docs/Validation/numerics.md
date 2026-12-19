@@ -65,36 +65,18 @@ The conservation tests are the strongest class of verification because they hold
 
 ### Mean specific heat of the mantle
 
-**Why this check exists.** The structure model sets the mass between the core and the surface.
-The density of each mantle cell depends on its current pressure and entropy, so the cell masses can add up to a different total.
-Division by the structural mass gives 24,330 J/(kg K) in this example, 16% below the cell mean of 28,876 J/(kg K).
+**Why this check exists.** The example uses SPIDER density tables for the cell masses and the Adams-Williamson equation of state for the structural mantle mass (`eos_method = 1`). Division by the structural mass gives 24,330 J/(kg K), about 16% below the cell mean of 28,876 J/(kg K).
 
-**What it tests.** Every cell in the short run is partly molten.
-The specific heat includes the latent heat of melting.
-The test compares `Cp_eff` with the mean of the cell values, weighted by cell mass.
-In a second run every cell has a specific heat of 1000 J/(kg K).
-The mean must also be 1000 J/(kg K), even though the cells together weigh more than the structural mantle.
+**What it tests.** The partly molten cells use the latent heat blend. The test compares `Cp_eff` with the mass-weighted mean of their specific heats.
 
-**How we know the right answer.** For a small uniform rise in temperature, each cell needs heat in proportion to its mass times its specific heat.
-Divide the sum of those products by the sum of the same masses.
-The range of the cell values gives a separate check on the mean.
-A wrong denominator can still give a result within this range.
+**How we know the right answer.** The definition is $\sum_i m_i C_{p,i}/\sum_i m_i$. For a uniform specific heat the mean equals the common value.
 
-**Why it matters.** A different mass in the denominator changes the heat per kilogram even when every cell has the same specific heat.
-
-![Cell specific heat and two estimates of the mean against radius](../assets/validation/mantle_cell_heat_capacity.svg#only-light)
-![Cell specific heat and two estimates of the mean against radius](../assets/validation/mantle_cell_heat_capacity_dark.svg#only-dark)
-
-**How to read the plot.** The points show specific heat in J/(kg K) against radius in km from the core to the surface.
-The solid horizontal line must equal the mass-weighted mean of the points.
-The relative tolerance of $10^{-12}$ is too small to see.
-The dashed line uses the structural mass and lies 16% lower.
+**Why it matters.** A different denominator can give a value within the cell range and still change the mean.
 
 ??? info "Test details"
-    - Reference: $\sum_i m_i C_{p,i}/\sum_i m_i$, where $m_i$ is cell mass and $C_{p,i}$ is cell specific heat. For identical values the mean equals the common value.
-    - Tolerance: relative $10^{-12}$ for round-off in the sums. The two mass estimates must differ by more than 0.1%.
-    - Test id: `tests/test_entropy_solver_core_module_smoke.py::test_heat_capacity_is_the_mass_weighted_cell_mean` and `tests/test_entropy_solver_mantle_mass_closure.py::test_uniform_heat_capacity_is_independent_of_the_mesh_mass`
-    - Command: Set `ARAGOG_TEST_EOS_DIR` to the directory of SPIDER pressure and entropy tables for the first case. Run `pytest tests/test_entropy_solver_core_module_smoke.py::test_heat_capacity_is_the_mass_weighted_cell_mean tests/test_entropy_solver_mantle_mass_closure.py::test_uniform_heat_capacity_is_independent_of_the_mesh_mass --validation-plots`.
+    - Reference: the weighted mean identity, with relative tolerance $10^{-12}$ for round-off.
+    - Test id: `test_heat_capacity_is_the_mass_weighted_cell_mean` and `test_cell_mass_normalisation_at_zero_duration`.
+    - Command: With `ARAGOG_TEST_EOS_DIR` set to the SPIDER test tables, run `pytest tests/test_entropy_solver_core_module_smoke.py::test_heat_capacity_is_the_mass_weighted_cell_mean tests/test_cell_heat_capacity.py`.
 
 ### JAX path tests (`tests/test_jax_entropy.py`)
 

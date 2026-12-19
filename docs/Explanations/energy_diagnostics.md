@@ -23,16 +23,15 @@ All integrals use the trapezoidal rule on the integrator's accepted sub-steps an
 
 The two surface-flux integrals (`step_dE_F_int_J` and `step_dE_F_cmb_J`) are area-weighted only and have no mass-weighting variant. The volumetric source integrals come in two flavours, distinguished by the mass weighting on $Q_\text{radio} = \rho\,h_\text{radio}\,V$ and $Q_\text{tidal} = \rho\,h_\text{tidal}\,V$:
 
-- **State-mass**: $\rho_\text{state} = \rho(P_\text{stag},\,S(t))$, evolves with the solver state. This density sets the instantaneous power and the integrated source terms in the PROTEUS heat budget. With a live [sub-grid lid](surface_lid.md) the top cell counts the mass of its fluid part, at the fluid density, plus the mass of the lid. This is the mass that the solver heats where the table density equals the phase density; in the mush the two densities differ.
-- **Frozen mass**: $\rho_\text{struct}\,V$ from `mesh.staggered_effective_density × mesh.basic.volume`, fixed at IC. It does not change with a lid. Used in the enthalpy snapshot `E_state_cons` (see below).
+- **State-mass**: $\rho_\text{state} = \rho(P_\text{stag},\,S(t))$, evolves with the solver state. Used for instantaneous power diagnostics. With a live [sub-grid lid](surface_lid.md) the top cell counts the mass of its fluid part, at the fluid density, plus the mass of the lid. This is the mass that the solver heats where the table density equals the phase density; in the mush the two densities differ.
+- **Frozen mass**: $\rho_\text{struct}\,V$ from `mesh.staggered_effective_density × mesh.basic.volume`, fixed at IC. It does not change with a lid. Used in the conservation-grade integrated enthalpy `E_state_cons` (see below).
 
 ## Mean specific heat
 
-How much heat per kilogram would raise the temperature of the mantle by 1 K at the current cell properties?
-The answer is `Cp_eff`, the mass-weighted mean specific heat of the mantle cells.
-Multiply each cell's specific heat in J/(kg K) by its mass in kg, sum the products and divide by the sum of the cell masses.
-The mean uses the full cells in `mass_stag`, even when the heating calculation treats the lid separately.
-The denominator has a lower limit of 1 kg.
+`Cp_eff` is the mass-weighted mean of the cell specific heats in J/(kg K).
+In partly molten cells the default blend includes latent heat. It can differ from $T/(\partial T/\partial S)_P$ for the blended temperature.
+The mean uses the full cell masses in `mass_stag`, even when the heating calculation treats the lid separately.
+It is undefined (NaN) if the total cell mass is zero.
 
 **Where this is checked.** [Mean specific heat of the mantle](../Validation/numerics.md#mean-specific-heat-of-the-mantle).
 
@@ -117,7 +116,7 @@ A volumetric-work source $\Phi_\text{vol}$ does **not** appear in this budget: t
 
 `E_state_cons_J` integrates the EOS-consistent specific enthalpy $h(P,S)$ table against a **frozen** mass-per-shell profile $\rho_\text{struct}\,V$ taken once from the equilibrium structure at IC, not against the time-varying state-dependent mass $\rho(P,S(t))\,V$.
 
-The entropy equation uses the local density in each cell. Its discrete form is
+The reason is dimensional consistency with the entropy ODE's frame. The entropy ODE evolves in fixed-volume Eulerian coordinates with state-dependent $\rho(P,S(t))$. Its per-cell discretisation gives
 
 $$
 \rho_i\,T_i\,(\partial S_i/\partial t)\,V_i

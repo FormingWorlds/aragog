@@ -168,19 +168,3 @@ def test_mantle_liquid_solid_split_conserves_against_reported_m_mantle():
         rtol=1e-10,
         err_msg='M_mantle_liquid + M_mantle_solid must equal the reported M_mantle',
     )
-
-
-@pytest.mark.physics_invariant
-@pytest.mark.reference_pinned
-def test_uniform_heat_capacity_is_independent_of_the_mesh_mass():
-    """Every shell has Cp = 1000 J/(kg K), even when their sum exceeds the mesh mass."""
-    from aragog.solver.entropy_solver import EntropySolver
-
-    solver = EntropySolver(_build_mismatched_density_parameters(), entropy_eos=None)
-    solver.initialize()
-    solver.set_initial_entropy(3050.0)
-    solver.solve()
-    out = solver.get_state()
-    assert out.status == 0
-    assert np.sum(out.mass_stag) > 1.001 * out.M_mantle
-    assert out.Cp_eff == pytest.approx(1000.0, rel=1e-12)
