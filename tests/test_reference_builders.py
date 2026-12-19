@@ -36,7 +36,8 @@ def test_the_stored_reference_is_finite_and_its_tubes_hold_the_bound(fix):
     m, n = fix['meta'], fix['meta']['n']
     assert fix['yr'].shape == fix['y0'].shape == (n + 1,)
     assert np.all(np.isfinite(fix['yr'])) and np.all(np.isfinite(fix['y0']))
-    assert fix['tube'].shape == (n,) and np.all(fix['tube'] >= b3099.BOUND)
+    assert fix['tube'].shape == (n,) and np.all(np.isfinite(fix['tube']))
+    assert np.all(fix['tube'] >= b3099.BOUND)
     assert np.shape(fix['tube_node']) == ()
     assert b3099.BOUND <= fix['tube_node'] < abs(m['radau_dS_cmb_node'])
     assert fix['tspan'][0] == m['t0'] and fix['tspan'][-1] == m['t1']

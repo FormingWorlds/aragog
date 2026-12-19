@@ -51,7 +51,9 @@ def commit() -> str:
         'tools',
         *(str(f.relative_to(ROOT)) for f in (Path(__file__).resolve(), REFERENCE)),
     ]
-    dirty = subprocess.run([*git, 'status', '--porcelain', '--', *paths], **run).stdout
+    dirty = subprocess.run(
+        [*git, 'status', '--porcelain', '--untracked-files=all', '--', *paths], **run
+    ).stdout
     sha = subprocess.run([*git, 'rev-parse', 'HEAD'], **run).stdout.strip()
     ours = Path(aragog.__file__).resolve().is_relative_to(ROOT / 'src')
     if dirty or not ours or not re.fullmatch('[0-9a-f]{40}', sha):

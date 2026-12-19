@@ -310,7 +310,9 @@ def commit() -> str:
     git = ['git', '-C', str(ROOT)]
     run = dict(capture_output=True, text=True, check=True)
     here = str(Path(__file__).resolve().relative_to(ROOT))
-    dirty = subprocess.run([*git, 'status', '--porcelain', '--', 'src', here], **run).stdout
+    dirty = subprocess.run(
+        [*git, 'status', '--porcelain', '--untracked-files=all', '--', 'src', here], **run
+    ).stdout
     sha = subprocess.run([*git, 'rev-parse', 'HEAD'], **run).stdout.strip()
     ours = Path(aragog.__file__).resolve().is_relative_to(ROOT / 'src')
     if dirty or not ours or not re.fullmatch('[0-9a-f]{40}', sha):
