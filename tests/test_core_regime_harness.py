@@ -53,10 +53,10 @@ pytestmark = [pytest.mark.smoke, pytest.mark.timeout(120)]
 _DATA = json.loads((Path(__file__).parent / 'reference' / 'core_regime_cases.json').read_text())
 SETUP, CASES = _DATA['setup'], _DATA['cases']
 REFUSAL_TEXT = {
-    'regime': 'crystallizes',
-    'outer_core': 'outer core holds',
-    'outer_sum': 'light-element mass fractions sum to',
-    'freeze_out': 'freeze-out temperature',
+    'regime': 'core_module: the core crystallizes ',
+    'outer_core': 'core_module: the outer core holds ',
+    'outer_sum': 'core_module: the outer-core light-element mass fractions sum to ',
+    'freeze_out': 'core_module: the enriched core reaches its freeze-out temperature ',
 }
 IRON_CURVES = ('iron', 'quadratic')
 
@@ -104,9 +104,13 @@ def _path(budget, temps):
 
 
 def _refusal(budget, t):
+    """Refusal message of the guard at CMB temperature ``t`` [K], None for an accepted state; a
+    ValueError that starts with none of ``REFUSAL_TEXT`` propagates."""
     try:
         refuse_unmodelled_regime(budget, float(t))
     except ValueError as err:
+        if not str(err).startswith(tuple(REFUSAL_TEXT.values())):
+            raise
         return str(err)
     return None
 
@@ -140,8 +144,8 @@ def test_regime_path_and_first_refusal(case):
 
     The regime sequence comes from ``regime_batch`` on the scan; the sampled first solid and the
     first refused state (bisected to 1 mK) are compared to 10 mK (the pins hold 2 decimals).
-    Every refusal met on the way is of a named kind. A case pinned without refusal is accepted at
-    every state of the scan.
+    The bisected refusal of a case of ``EXPECTED_REFUSAL`` is of its kind. A case pinned without
+    refusal is accepted at every state of the scan.
     """
     budget = _budget(case)
     temps = _scan(budget)
@@ -149,12 +153,11 @@ def test_regime_path_and_first_refusal(case):
     assert path == case['path']
     assert first == pytest.approx(case['first_solid'], abs=0.01)
     stop, seen = _first_refusal(budget, temps)
-    assert all(any(text in m for text in REFUSAL_TEXT.values()) for m in seen), seen
     if case['stop'] is None:
         assert stop is None, seen
     else:
         assert stop == pytest.approx(case['stop'], abs=0.01)
-        assert REFUSAL_TEXT[case['refusal']] in seen[-1]
+        assert seen[-1].startswith(KIND_TEXT[EXPECTED_REFUSAL[case['id']]]), seen[-1]
 
 
 # The cases refused today and the kind of their first refusal, fixed here, not from the pins.
@@ -181,8 +184,8 @@ EXPECTED_REFUSAL = {
     'fe_grav_a135': 'outer_core',
 }
 KIND_TEXT = {
-    'snow': 'crystallizes snow',
-    'top_down': 'crystallizes top_down',
+    'snow': REFUSAL_TEXT['regime'] + 'snow at T_core',
+    'top_down': REFUSAL_TEXT['regime'] + 'top_down at T_core',
     'freeze_out': REFUSAL_TEXT['freeze_out'],
     'outer_core': REFUSAL_TEXT['outer_core'],
 }
@@ -211,7 +214,10 @@ def test_another_guard_error_is_not_a_refusal(monkeypatch):
 
 
 def test_refused_cases_match_the_pins():
-    """The cases pinned with a refusal are those of ``EXPECTED_REFUSAL``, each of its kind."""
+    """The cases pinned with a refusal are those of ``EXPECTED_REFUSAL``, each of its kind; case
+    ids are unique, and the constant latent heat case carries its value."""
+    assert len(BY_ID) == len(CASES)
+    assert _latent_heat(BY_ID['fe_latent_const_a135']) > 0.0
     pinned = {c['id']: c['refusal'] for c in CASES if c['stop'] is not None}
     assert set(pinned) == set(EXPECTED_REFUSAL)
     for cid, kind in EXPECTED_REFUSAL.items():
@@ -241,7 +247,9 @@ def test_every_state_is_accepted(cid):
     an outer-core case the gravitational capacity must follow the enriched outer core
     (``_assert_gravitational_energy``) and the outer core must hold the light elements the inner
     core rejected (``_assert_light_element_balance``), so that removing the refusal alone does
-    not pass.
+    not pass. For an alloy the gravitational capacity is the budget's own (its bottom-up form is
+    checked in ``test_core_alloy_enrichment``); the outer-sum refusal is no kind of its own here,
+    as its states lie past the composition floor that the reference leaves out.
     """
     case, kind = BY_ID[cid], EXPECTED_REFUSAL[cid]
     budget = _budget(case)
@@ -250,7 +258,7 @@ def test_every_state_is_accepted(cid):
         for t in temps:
             refuse_unmodelled_regime(budget, float(t))
     except ValueError as err:
-        assert KIND_TEXT[kind] in str(err), str(err)
+        assert str(err).startswith(KIND_TEXT[kind]), str(err)
         raise _Refused(str(err)) from err
     assert np.all(np.isfinite(np.asarray(budget.capacity_batch(temps))))
     _assert_in_place_latent(budget, temps, _latent_heat(case))
@@ -303,21 +311,33 @@ def _solid_of(s, xp=np):
 
 
 def _enriched_liquidus(budget):
-    """Liquidus [K] at pressure [Pa] of the liquid that a solid mass M_s [kg] leaves, for a core
-    whose outer core enriches: an alloy at ``budget.composition(M_s)``; an iron curve with a
-    depression at the fraction x0 M_core / (M_core - M_s) (D = 0, the fraction taken as a mass
-    fraction); None for a curve that does not enrich."""
+    """Liquidus [K] at pressure [Pa] of the liquid that a solid mass M_s [kg] leaves, and the
+    solid mass [kg] where its light elements reach ``OUTER_SUM_MAX``, for a core whose outer core
+    enriches: an alloy at c_i = c_i,0 (M_c / M_oc)^(1 - D_i) from its bulk composition and
+    partition coefficients; an iron curve with a depression at x0 M_c / M_oc (D = 0, the mole
+    fraction taken as a mass fraction), its limit also below 1 / depression. None, None for a
+    curve that does not enrich."""
     curve = budget.melting_curve
+    m_core = float(budget.profiles.enclosed_mass(budget.profiles.r_cmb))
     if isinstance(curve, AlloyLiquidus):
-        return lambda pres, m: curve.t_melt(pres, budget.composition(m))
+        bulk, part = curve.composition, budget.partition
+
+        def comp(m):
+            return {el: bulk[el] * (1.0 - m / m_core) ** (part[el] - 1.0) for el in bulk}
+
+        if all(part[el] == 1.0 for el in bulk):
+            m_floor = m_core
+        else:
+            m_floor = brentq(
+                lambda m: sum(comp(m).values()) - OUTER_SUM_MAX, 0.0, m_core * (1.0 - 1e-15)
+            )
+        return (lambda pres, m: curve.t_melt(pres, comp(m))), m_floor
     if isinstance(curve, IronMeltingCurve) and curve.light_element_fraction * curve.depression:
         x0, dep = curve.light_element_fraction, curve.depression
-        m_core = float(budget.profiles.enclosed_mass(budget.profiles.r_cmb))
-        return lambda pres, m: (
-            curve.t_melt_pure(pres)
-            * (1.0 - dep * x0 * m_core / jnp.maximum(m_core - m, 1e-300 * m_core))
-        )
-    return None
+        return (
+            lambda pres, m: curve.t_melt_pure(pres) * (1.0 - dep * x0 * m_core / (m_core - m))
+        ), m_core * (1.0 - x0 * max(1.0 / OUTER_SUM_MAX, dep))
+    return None, None
 
 
 def _liquidus_nodes(budget):
@@ -330,12 +350,12 @@ def _liquidus_nodes(budget):
     return np.r_[nodes, np.asarray(budget._eutectic_radii())]
 
 
-def _enriched_solid(liquidus, g, pres, dm, temps):
+def _enriched_solid(liquidus, m_floor, g, pres, dm, temps):
     """Solid fraction [state, cell] for in-place freezing of an enriching core at the CMB
-    temperatures ``temps`` [K], taken from hot to cold: a cell is solid below
-    ``liquidus(pres, M_s)``, with M_s the root of M_solid(M_s) = M_s by 40 halvings, and stays
-    solid, as it keeps the composition it froze with. ``g`` (adiabat factor) and ``pres`` [Pa]
-    are at the cell edges. Independent of the boundary search of the budget."""
+    temperatures ``temps`` [K], all taken in one history from hot to cold: a cell is solid below
+    ``liquidus(pres, M_s)``, with M_s the root of M_solid(M_s) = M_s in [0, ``m_floor``] by 40
+    halvings, and stays solid, as it keeps the composition it froze with. ``g`` (adiabat factor)
+    and ``pres`` [Pa] are at the cell edges. Independent of the boundary search of the budget."""
     g, pres, dm = jnp.asarray(g), jnp.asarray(pres), jnp.asarray(dm)
 
     def step(kept, t):
@@ -348,7 +368,7 @@ def _enriched_solid(liquidus, g, pres, dm, temps):
             up = solid(mid) @ dm > mid
             return jnp.where(up, mid, lo), jnp.where(up, hi, mid)
 
-        lo, hi = jax.lax.fori_loop(0, 40, halve, (0.0, jnp.sum(dm)))
+        lo, hi = jax.lax.fori_loop(0, 40, halve, (0.0, m_floor))
         s = solid(0.5 * (lo + hi))
         return s, s
 
@@ -358,36 +378,43 @@ def _enriched_solid(liquidus, g, pres, dm, temps):
 
 
 def _reference_latent(budget, temps, latent_heat, n, liquidus, d_t):
-    """Latent capacity [J/K] of in-place freezing at ``temps`` [K] on ``n`` radial cells, a
-    central difference over ``d_t`` [K]: the melting curve of ``_radial``, or for an enriching
-    core ``_enriched_solid`` with cell edges at ``_liquidus_nodes``, its latent heat per kg the
-    prescribed value or the adiabat times ``ds_fusion``."""
-    if liquidus is None:
+    """Latent capacity [J/K] of in-place freezing at ``temps`` [K] on ``n`` radial cells, as
+    central differences over ``d_t`` and 2 ``d_t`` [K], and the states to keep: no solid region
+    starts or ends within 2 ``d_t``, and the solid stays below the floor mass. The melting curve
+    of ``_radial``, or for an enriching core ``_enriched_solid`` with cell edges at
+    ``_liquidus_nodes``, its latent heat per kg the prescribed value or the adiabat times
+    ``ds_fusion``."""
+    steps = np.array([2.0, 1.0, -1.0, -2.0]) * d_t
+    if liquidus[0] is None:
         g, t_m, lat = _radial(budget, n, latent_heat)
-        return np.array(
-            [
-                (_solid(t - d_t, g, t_m) - _solid(t + d_t, g, t_m)) @ lat / (2.0 * d_t)
-                for t in temps
-            ]
-        )
-    r, dm = _cells(budget, n, _liquidus_nodes(budget))
-    g, pres = np.asarray(budget.profiles.adiabat(r, 1.0)), budget.profiles.pressure(r)
-    lo, hi = (_enriched_solid(liquidus, g, pres, dm, temps + s) for s in (-d_t, d_t))
-    heat = latent_heat
-    if heat is None:
-        heat = (g[1:] + g[:-1]) / 2.0 * temps[:, None] * budget.ds_fusion
-    return np.sum((lo - hi) * heat * dm, axis=1) / (2.0 * d_t)
+        solid = np.array([[_solid(t + s, g, t_m) for t in temps] for s in steps])
+        heat, m_floor = lat, np.inf
+    else:
+        fn, m_floor = liquidus
+        r, dm = _cells(budget, n, _liquidus_nodes(budget))
+        g, pres = np.asarray(budget.profiles.adiabat(r, 1.0)), budget.profiles.pressure(r)
+        flat = _enriched_solid(fn, m_floor, g, pres, dm, (temps + steps[:, None]).ravel())
+        solid = flat.reshape(steps.size, temps.size, dm.size)
+        heat = (latent_heat or (g[1:] + g[:-1]) / 2.0 * temps[:, None] * budget.ds_fusion) * dm
+    ref = [
+        np.sum((solid[3 - k] - solid[k]) * heat, axis=-1) / (2.0 * s)
+        for k, s in ((1, d_t), (0, 2 * d_t))
+    ]
+    starts = np.sum(np.diff(solid > 0.0, axis=-1, prepend=False) & (solid > 0.0), axis=-1)
+    mass = solid[3] @ dm if liquidus[0] is not None else np.zeros(temps.size)
+    return ref[0], ref[1], (starts[0] == starts[3]) & (mass < (1.0 - 1e-6) * m_floor)
 
 
 def _latent_misfit(budget, temps, latent_heat, liquidus=None, d_t=1e-3):
     """States, reference, latent capacity (capacity less secular and gravitational) [J/K] and
     tolerance [J/K] of the in-place check. 200 states over the 150 K below freeze-out are added,
-    where the liquid left there freezes; liquid states and states within 10 ``d_t`` of onset,
-    freeze-out or a kink of the budget are left out. The reference is ``_reference_latent`` on
-    2n cells, n = 20,000 (4,000 for an alloy). The tolerance is 1e-3 of the secular capacity
-    and of the reference, the size of the error that a linear interface cell gives as the
-    boundary crosses cells, plus twice the change of the reference from n cells, a bound of its
-    first-order error near a snow onset, where the boundary moves fast."""
+    where the liquid left there freezes; liquid states, states within 10 ``d_t`` of onset,
+    freeze-out or a kink of the budget, and the states ``_reference_latent`` drops are left out.
+    The reference is ``_reference_latent`` on 2n cells, n = 20,000 (4,000 for an alloy). The
+    tolerance is 1e-3 of the secular capacity and of the reference, the size of the error that a
+    linear interface cell gives as the boundary crosses cells, plus twice the change of the
+    reference from n cells and its change from a step of 2 ``d_t``: bounds of its errors in the
+    mesh and in the step near a snow onset, where the solid grows as the root of the cooling."""
     temps = np.union1d(temps, np.linspace(budget.t_freeze - 150.0, budget.t_freeze, 200))
     liquidus = liquidus or _enriched_liquidus(budget)
     keep = np.asarray(budget.regime_batch(temps)) != 0
@@ -395,16 +422,17 @@ def _latent_misfit(budget, temps, latent_heat, liquidus=None, d_t=1e-3):
         keep &= np.abs(temps - edge) > 10.0 * d_t
     temps = temps[keep]
     n = 4000 if isinstance(budget.melting_curve, AlloyLiquidus) else 20000
-    coarse, ref = (
-        _reference_latent(budget, temps, latent_heat, k * n, liquidus, d_t) for k in (1, 2)
-    )
+    coarse = _reference_latent(budget, temps, latent_heat, n, liquidus, d_t)[0]
+    ref, ref_2, keep = _reference_latent(budget, temps, latent_heat, 2 * n, liquidus, d_t)
+    temps, ref, step = temps[keep], ref[keep], np.abs(ref - ref_2)[keep]
+    coarse = coarse[keep]
     c_sec = float(budget.secular_capacity())
     latent = (
         np.asarray(budget.capacity_batch(temps))
         - c_sec
         - np.asarray(budget.gravitational_batch(temps))
     )
-    return temps, ref, latent, 1e-3 * (c_sec + np.abs(ref)) + 2.0 * np.abs(ref - coarse)
+    return temps, ref, latent, 1e-3 * (c_sec + np.abs(ref)) + 2.0 * np.abs(ref - coarse) + step
 
 
 def _assert_in_place_latent(budget, temps, latent_heat, liquidus=None):
@@ -489,9 +517,48 @@ def test_in_place_reference_on_a_depressed_iron_curve():
     budget = _budget(BY_ID['fe_depressed_a135'])
     curve = budget.melting_curve
     fixed = 1.0 - curve.depression * curve.light_element_fraction
+    m_core = float(budget.profiles.enclosed_mass(budget.profiles.r_cmb))
     _assert_in_place_latent(
-        budget, _scan(budget), None, liquidus=lambda pres, m: curve.t_melt_pure(pres) * fixed
+        budget,
+        _scan(budget),
+        None,
+        liquidus=(lambda pres, m: curve.t_melt_pure(pres) * fixed, m_core),
     )
+
+
+def test_reference_drops_states_it_cannot_resolve():
+    """``_reference_latent`` keeps a state 5 mK below the first snow of fe_a200 and drops one 0.5 mK
+    below it, where snow starts within 2 ``d_t``; on an enriching alloy, in a history of 3 states,
+    it keeps the states 20 K below onset and 1 K below freeze-out and drops the one 100 K below
+    freeze-out, whose solid reaches the floor mass."""
+    budget = _budget(BY_ID['fe_a200'])
+    t_s = _first_refusal(budget, _scan(budget))[0]
+    keep = _reference_latent(
+        budget, t_s - np.array([5e-3, 5e-4]), None, 2000, (None, None), 1e-3
+    )[2]
+    assert keep.tolist() == [True, False]
+    budget = _budget(BY_ID['enriched_o10_si40_h02_a135'])
+    temps = np.array([budget.t_onset - 20.0, budget.t_freeze - 1.0, budget.t_freeze - 100.0])
+    keep = _reference_latent(budget, temps, None, 2000, _enriched_liquidus(budget), 1e-3)[2]
+    assert keep.tolist() == [True, True, False]
+
+
+def test_enriched_iron_liquidus_follows_the_rejected_fraction():
+    """The enriched liquidus of the depressed iron curve holds x0 with no solid and 2 x0 with half
+    the core solid, and its floor mass is where x0 M_c / M_oc reaches its limit."""
+    budget = _budget(BY_ID['fe_depressed_a135'])
+    curve = budget.melting_curve
+    x0, dep = curve.light_element_fraction, curve.depression
+    m_core = float(budget.profiles.enclosed_mass(budget.profiles.r_cmb))
+    liquidus, m_floor = _enriched_liquidus(budget)
+    pres = budget.profiles.pressure(jnp.linspace(0.0, budget.profiles.r_cmb, 5))
+    pure = np.asarray(curve.t_melt_pure(pres))
+    np.testing.assert_allclose(liquidus(pres, 0.0), curve.t_melt(pres), rtol=1e-12)
+    np.testing.assert_allclose(
+        liquidus(pres, 0.5 * m_core), pure * (1 - 2 * dep * x0), rtol=1e-12
+    )
+    x_max = min(OUTER_SUM_MAX, 1.0 / dep)
+    assert m_floor == pytest.approx(m_core * (1.0 - x0 / x_max), rel=1e-12)
 
 
 def _gravitational_reference(budget, temps, d_t=1e-3, n=80000):
@@ -557,7 +624,7 @@ def _assert_light_element_balance(budget, temps):
     m_core = float(p.enclosed_mass(p.r_cmb))
     for t in temps:
         m_ic = float(p.enclosed_mass(budget.r_icb(float(t))))
-        if 0.0 < m_ic < m_core:
+        if 0.0 < m_ic < m_core and bulk * m_core / (m_core - m_ic) < OUTER_SUM_MAX:
             outer = sum(float(v) for v in budget.composition(m_ic).values())
             assert outer == pytest.approx(bulk * m_core / (m_core - m_ic), rel=1e-6)
 
