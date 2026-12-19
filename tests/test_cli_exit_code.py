@@ -13,6 +13,7 @@ from click.testing import CliRunner
 from aragog.cli import cli
 from aragog.solver.entropy_solver import SolverOutput
 
+from .conftest import needs_cvode
 from .test_phi_step_cap_armed_smoke import EOS_DIR, needs_eos
 
 CFG = Path(__file__).resolve().parents[1] / 'src' / 'aragog' / 'cfg' / 'abe_solid.toml'
@@ -76,8 +77,8 @@ def test_solver_output_failed(status, failed):
 
 @pytest.mark.smoke
 @needs_eos
+@needs_cvode
 def test_step_bound_exits_non_zero_with_the_message(tmp_path):
-    pytest.importorskip('scikits_odes_sundials')  # the bound acts on the CVODE path only
     result = _run(tmp_path, 'solver.max_steps_per_call=5')
     assert result.exit_code == 1, result.output
     assert 'after 6 CVODE steps (bound solver.max_steps_per_call = 5)' in result.output

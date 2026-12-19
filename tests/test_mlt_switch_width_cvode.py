@@ -9,11 +9,9 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from tests.conftest import needs_eos
+from tests.conftest import needs_cvode, needs_eos
 
-pytest.importorskip('scikits_odes_sundials')
-
-pytestmark = [pytest.mark.smoke, pytest.mark.timeout(60)]
+pytestmark = [pytest.mark.smoke, needs_cvode, pytest.mark.timeout(60)]
 
 
 @needs_eos

@@ -13,7 +13,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from tests.conftest import EOS_DIR, entropy_eos_copy, needs_eos
+from tests.conftest import EOS_DIR, entropy_eos_copy, needs_cvode, needs_eos
 from tests.test_entropy_solver_integration import _build_parameters
 
 pytestmark = [pytest.mark.smoke, needs_eos, pytest.mark.timeout(600)]
@@ -464,9 +464,9 @@ def test_a_slope_fault_in_the_cvode_rhs_reaches_the_caller(monkeypatch, n_calls)
 
 
 @pytest.mark.parametrize('replay', [True, False])
+@needs_cvode
 def test_a_failed_call_logs_each_error_its_checks_stored(replay, monkeypatch, caplog):
     """A failed call logs the ledger fault of chunk 1 also when the replay fails on chunk 2."""
-    pytest.importorskip('scikits_odes_sundials')
     import logging
 
     from aragog.solver import energy_stream
