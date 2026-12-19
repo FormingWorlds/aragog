@@ -199,6 +199,17 @@ class _Refused(Exception):
     """The guard refused a state with the message of the case's expected kind."""
 
 
+def test_another_guard_error_is_not_a_refusal(monkeypatch):
+    """A ValueError of the guard that is none of its refusals propagates out of ``_refusal``."""
+
+    def guard(budget, t):
+        raise ValueError(f'core_module: a new bound at T_core = {t:.1f} K')
+
+    monkeypatch.setitem(globals(), 'refuse_unmodelled_regime', guard)
+    with pytest.raises(ValueError, match='a new bound'):
+        _refusal(None, 4000.0)
+
+
 def test_refused_cases_match_the_pins():
     """The cases pinned with a refusal are those of ``EXPECTED_REFUSAL``, each of its kind."""
     pinned = {c['id']: c['refusal'] for c in CASES if c['stop'] is not None}
