@@ -215,6 +215,17 @@ def feed(consumers, t_pts, y_pts, change=None) -> None:
             consumer.add(t_pts[a : a + CHUNK], y_pts[:, a : a + CHUNK], c)
 
 
+def stored_errors(stream) -> list[Exception]:
+    """Errors that the checks of one call stored: the energy replay, then the CMB ledger, the
+    table guard and the regime check. A call that CVODE ends raises them; a failed call logs them."""
+    quad = stream.quad
+    checks = (quad.ledger, stream.guard, stream.regime)
+    return [
+        *quad.errors.values(),
+        *(c.error for c in checks if c is not None and c.error is not None),
+    ]
+
+
 def _negative_part(p0: npt.NDArray, p1: npt.NDArray) -> npt.NDArray:
     """Mean of min(p, 0) over each step of a power linear from ``p0`` to ``p1``: the
     trapezoid where both ends are at most 0, ``-lo^2 / (2 (hi - lo))`` where the power crosses

@@ -105,7 +105,7 @@ This case has no plot: each of the 300 states is a single comparison of 2 number
 **What it tests.** The NumPy `EntropyState.update` calls `check_mlt_diffusivities` on every update with convection on. The check raises `MLTDiffusivityError` when, on a state with finite inputs:
 
 - $\kappa_h$ or $\kappa_c$ is negative or not finite on a face;
-- under the onset law ($w > 0$) with a positive `eddy_diffusivity_thermal`, $\kappa_h$ is not 0 on a face with $\partial S/\partial r \ge 0$;
+- under the onset law ($w > 0$) with a positive `eddy_diffusivity_thermal`, $\kappa_h$ is not 0 on a face with $\partial S/\partial r \ge 0$, other than node 0 below an unstable node 1 with `inner_boundary_condition = 2` and `3`;
 - under the onset law with a positive `eddy_diffusivity_chemical`, $\kappa_c$ is not 0 on such a face.
 
 The tests give the check each fault, confirm that the update passes it the flags of its own settings, and confirm that a state with a non-finite temperature is not checked. 2 solver tests make the check fail inside a solve.

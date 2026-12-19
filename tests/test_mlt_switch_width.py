@@ -363,12 +363,21 @@ def test_jax_factory_with_another_cmb_rule_is_refused(inner_bc, flag):
         boundary_conditions=SimpleNamespace(inner_boundary_condition=inner_bc),
     )
     params = PhaseParams(mlt_switch_width=W, cmb_from_node_1=flag)
+
+    def factory(scales, mode):
+        return None, None
+
+    factory.phase_params = params
     if flag == (inner_bc in (2, 3)):
         solver.set_jax_cvode_factory(None, phase_params=params)
+        solver.set_jax_cvode_factory(factory)
         solver._check_jax_factory_width(SimpleNamespace(phase_params=params))
+        assert solver._jax_cvode_factory is factory
         return
     with pytest.raises(ValueError, match=rf'cmb_from_node_1 \({flag}\) does not match'):
         solver.set_jax_cvode_factory(None, phase_params=params)
+    with pytest.raises(ValueError, match=rf'inner_boundary_condition {inner_bc}'):
+        solver.set_jax_cvode_factory(factory)
     with pytest.raises(ValueError, match=rf'inner_boundary_condition {inner_bc}'):
         solver._check_jax_factory_width(SimpleNamespace(phase_params=params))
 

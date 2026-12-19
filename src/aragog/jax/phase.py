@@ -962,7 +962,7 @@ def compute_mlt(
     nu = phase_basic.kinematic_viscosity
 
     w = params.mlt_switch_width
-    conv_mask = jnp.where(dSdr < 0.0, 1.0, 0.0)  # the mixing-length drive acts where dS/dr < 0
+    conv_mask = jnp.where(dSdr < 0.0, 1.0, 0.0)
     if w > 0.0:  # onset law, x = -dS/dr: drive x^2 / (x + w), ramp r(x) on floor and kappa_c
         x_pos = jnp.maximum(-dSdr, 0.0)
         drive = x_pos * x_pos / (x_pos + w)
