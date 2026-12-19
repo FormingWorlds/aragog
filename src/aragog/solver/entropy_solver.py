@@ -1963,13 +1963,22 @@ class EntropySolver:
             )
 
     def _check_jax_factory_width(self, candidate) -> None:
-        """Raise ValueError if a JAX factory or RHS carries another ``mlt_switch_width``."""
+        """Raise ValueError if a JAX factory or RHS carries another ``mlt_switch_width``, or a
+        ``cmb_from_node_1`` other than the rule of the inner boundary condition (True for 2, 3)."""
+        params = getattr(candidate, 'phase_params', candidate)
         width = self.parameters.energy.mlt_switch_width
-        cand = getattr(getattr(candidate, 'phase_params', candidate), 'mlt_switch_width', None)
+        cand = getattr(params, 'mlt_switch_width', None)
         if cand is not None and cand != width:
             raise ValueError(
                 f'JAX CVODE factory PhaseParams.mlt_switch_width ({cand!r}) does not match '
                 f'parameters.energy.mlt_switch_width ({width!r})'
+            )
+        flag = getattr(params, 'cmb_from_node_1', None)
+        inner_bc = self.parameters.boundary_conditions.inner_boundary_condition
+        if flag is not None and flag != (inner_bc in (2, 3)):
+            raise ValueError(
+                f'JAX CVODE factory PhaseParams.cmb_from_node_1 ({flag!r}) does not match '
+                f'inner_boundary_condition {inner_bc!r}'
             )
 
     def _build_nondim_scales(self) -> 'NonDimScales':
