@@ -22,6 +22,9 @@ BASE = {
     'order': 2,
     'max_nonlin_iters': 10,
     'max_conv_fails': 25,
+    'nonlin_conv_coef': 1e-6,
+    'lsetup_frequency': 1,
+    'jac_eval_frequency': 1,
 }
 BAND = {'linsolver': 'band', 'lband': 2, 'uband': 2}
 DENSE = {'linsolver': 'dense'}
