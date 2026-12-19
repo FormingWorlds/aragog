@@ -3690,11 +3690,10 @@ class EntropySolver:
 
     @contextlib.contextmanager
     def _held_on_fault(self, last_accepted: object):
-        """Put back the solution and the lid hand-over time of the call start when the
-        integration stops on the step bound or a right-hand-side fault, then re-raise."""
+        """Restore the accepted solution and lid hand-over time if an attempt raises."""
         try:
             yield
-        except (AragogStepBoundError, *_RHS_FAULTS):
+        except Exception:
             self._solution = last_accepted
             if _lid_slots(self):
                 self._lid_handover_time = getattr(self, '_lid_start_handover_time', math.nan)
@@ -5756,10 +5755,12 @@ class EntropySolver:
         not a failed one). A floor-discard solve inside a call never repeats. A repeat that is
         not kept, stops early, or raises ``CMBClosureError`` or ``AcceptedStateRangeError``
         raises ``CMBLedgerMissError``; its ``__cause__`` and ``__context__`` are the error of the repeat, whose ``__context__`` is the refusal. Any
-        other error of the repeat propagates as it is. The solver is then at the call start,
-        with the rtol, ``stop_early``, tolerances, ledger counts and lid state of the refused
-        attempt, and ``cmb_ledger`` holds the refused terms with the repeat's (or None) under
-        ``'repeat'``.
+        other error of the repeat propagates as it is. When an attempt raises, the solver
+        restores the solution and the lid hand-over time [yr] at the start of the call.
+        A hand-over during a refused attempt is provisional. After a failed repeat the rtol,
+        ``stop_early``, tolerances, ledger counts and lid diagnostics describe the first
+        refusal. The refused terms in ``cmb_ledger`` include the repeat's terms (or None)
+        under ``'repeat'``.
 
         Raises
         ------
@@ -5867,6 +5868,11 @@ class EntropySolver:
         )
 
     def _solve_call(self, _floor_discard: str | None, last_accepted: object) -> None:
+        """Keep the accepted state through integration, the EOS checks and the energy replay."""
+        with self._held_on_fault(last_accepted):
+            self._integrate_call(_floor_discard, last_accepted)
+
+    def _integrate_call(self, _floor_discard: str | None, last_accepted: object) -> None:
         """Run the BDF time integration of one call.
 
         A successful call stores the result of ``_compute_step_energy_integrals`` in
@@ -6461,21 +6467,20 @@ class EntropySolver:
                         float(eos_seg.S_max) / s_scale,
                     )
 
-                with self._held_on_fault(last_accepted):
-                    self._solution = self._solve_cvode_segments(
-                        nodes=stream.nodes,
-                        start_time=start_nd,
-                        end_time=end_nd,
-                        y0=S0_nd,
-                        h_at=_rate_h,
-                        roots_at=_rate_roots,
-                        t_ref=t_ref,
-                        h_min=1.0 / t_ref,
-                        eos_s_nd_bounds=eos_s_nd_bounds,
-                        lid_merge=lid_merge_nd if lid_g is not None else None,
-                        lid_rootfn=lid_g,
-                        **cvode_kw,
-                    )
+                self._solution = self._solve_cvode_segments(
+                    nodes=stream.nodes,
+                    start_time=start_nd,
+                    end_time=end_nd,
+                    y0=S0_nd,
+                    h_at=_rate_h,
+                    roots_at=_rate_roots,
+                    t_ref=t_ref,
+                    h_min=1.0 / t_ref,
+                    eos_s_nd_bounds=eos_s_nd_bounds,
+                    lid_merge=lid_merge_nd if lid_g is not None else None,
+                    lid_rootfn=lid_g,
+                    **cvode_kw,
+                )
             else:
 
                 def _run(t0_nd, y0_nd):
@@ -6490,10 +6495,9 @@ class EntropySolver:
                         **cvode_kw,
                     )
 
-                with self._held_on_fault(last_accepted):
-                    self._solution = _run(start_nd, S0_nd)
-                    if self._solution.get('lid_handover'):
-                        self._solution = self._lid_handover(self._solution, _run, lid_merge_nd)
+                self._solution = _run(start_nd, S0_nd)
+                if self._solution.get('lid_handover'):
+                    self._solution = self._lid_handover(self._solution, _run, lid_merge_nd)
             stream.nodes.close()
             if stream.nodes.n:  # the nodes went to the stream
                 self._solution.pop('energy_trace', None)
@@ -6540,10 +6544,9 @@ class EntropySolver:
                     res.status = 0
                 return res
 
-            with self._held_on_fault(last_accepted):
-                self._solution = _run(start_nd, S0_nd)
-                if self._solution.lid_handover:
-                    self._solution = self._lid_handover(self._solution, _run, lid_merge_nd)
+            self._solution = _run(start_nd, S0_nd)
+            if self._solution.lid_handover:
+                self._solution = self._lid_handover(self._solution, _run, lid_merge_nd)
 
         # ── Restore physical units ──
         sol = self._solution
@@ -6718,7 +6721,6 @@ class EntropySolver:
             outside := self._eos_domain_failure(sol, domain)
         ):
             if self.parameters.solver.eos_domain_check == 'raise':
-                self._solution = last_accepted  # back to the solution held at the call start
                 raise EOSDomainError(outside)
             logger.warning(outside)
         self._log_solution_outcome(self.parameters.solver.end_time)
@@ -6746,10 +6748,9 @@ class EntropySolver:
             elif stream.regime.error is not None:
                 raise stream.regime.error
         t_solved = time.perf_counter()
-        with self._held_on_fault(last_accepted):
-            sol.energy_integrals = self._compute_step_energy_integrals(
-                None if stream is None else stream.quad
-            )
+        sol.energy_integrals = self._compute_step_energy_integrals(
+            None if stream is None else stream.quad
+        )
         logger.info(
             'EntropySolver: energy integrals in %.2f s (solve %.2f s)',
             time.perf_counter() - t_solved,

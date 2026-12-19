@@ -674,32 +674,40 @@ def test_a_floor_discard_solve_inside_a_call_does_not_repeat():
 @needs_eos
 @pytest.mark.timeout(600)
 def test_a_failed_repeat_puts_back_the_lid_of_the_refused_attempt(monkeypatch):
-    """The lid hands over inside the call at both rtol values, at 2 times. After a failed repeat
-    the solver holds the lid state that the refused attempt left, not that of the repeat."""
+    """Both attempts hand the lid to the mesh at different times. A failed repeat keeps
+    the first attempt's diagnostics and the hand-over time at the start of the call."""
     from aragog.solver.entropy_solver import CMBLedgerMissError, EntropySolver
     from tests.conftest import EOS_DIR, entropy_eos_copy
     from tests.test_subgrid_lid_solver import _top_at
 
     solver = _top_at(entropy_eos_copy(EOS_DIR), 0.2)
     solver.parameters.solver.rtol = RTOL
-    left, body = [], EntropySolver._solve_call
+    start = getattr(solver, '_solution', None)
+    handovers, left = [], []
+    body = EntropySolver._solve_call
 
     def refused(self, *args, **kw):
+        """Record the time before the ledger rejects the attempt."""
+        handovers.append(self._lid_handover_time)
         raise CMBLedgerMissError('CMB closure fault in the probe call')
 
     def recorded(self, *args, **kw):
+        """Capture each attempt after the solver restores the accepted state."""
         try:
             return body(self, *args, **kw)
         finally:
+            assert self._solution is start
             left.append({n: copy.deepcopy(getattr(self, n, None)) for n in _LID_ATTRS})
 
     monkeypatch.setattr(EntropySolver, '_compute_step_energy_integrals', refused)
     monkeypatch.setattr(EntropySolver, '_solve_call', recorded)
     with pytest.raises(CMBLedgerMissError, match='repeat at rtol 1e-10'):
         solver.solve()
-    assert len(left) == 2 and left[0]['_lid_handover_time'] != left[1]['_lid_handover_time']
-    assert 0.0 < left[0]['_lid_handover_time'] < 1.0
-    for name in _LID_ATTRS[:3]:
+    assert len(handovers) == 2 and handovers[0] != handovers[1]
+    assert all(0.0 < time < 1.0 for time in handovers)
+    assert len(left) == 2 and all(np.isnan(d['_lid_handover_time']) for d in left)
+    assert solver._solution is start and np.isnan(solver._lid_handover_time)
+    for name in _LID_ATTRS[1:3]:
         np.testing.assert_array_equal(getattr(solver, name), left[0][name])
     assert solver._lid_last.delta == left[0]['_lid_last'].delta
 
