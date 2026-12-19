@@ -65,7 +65,8 @@ IRON_CURVES = ('iron', 'quadratic')
 def _budget(case):
     """Budget of a case; each field of the case that its profiles, melting curve or budget holds
     (thermal expansivity, latent heat, light-element fractions, partition coefficients and the
-    others) must equal the case's value."""
+    others) must equal the case's value; a case that leaves the latent heat out must hold
+    ``ds_fusion`` of ``proteus_core_fields`` and no ``latent_heat``."""
     if 'core' in case:
         core = SETUP['zalmoxis_cores'][case['core']]
         fields = SETUP['proteus_core_fields']
@@ -84,8 +85,10 @@ def _budget(case):
     curve = budget.melting_curve
     built = {**vars(budget.profiles), **vars(curve), **vars(budget)}
     built.update({f'w_{el}': w for el, w in getattr(curve, 'composition', {}).items()})
-    for key in params.keys() & built.keys() - {'melting_curve'}:
-        assert built[key] == params[key], (key, built[key], params[key])
+    want = {'latent_heat': None, 'ds_fusion': SETUP['proteus_core_fields']['ds_fusion']}
+    want.update(params)
+    for key in want.keys() & built.keys() - {'melting_curve'}:
+        assert built[key] == want[key], (key, built[key], want[key])
     return budget
 
 
