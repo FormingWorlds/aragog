@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 import pytest
-from test_core_regime_harness import BY_ID, _budget, _scan
 
 from aragog.core import CoreModule
 from aragog.core.regime import refuse_unmodelled_regime
+from tests.test_core_regime_harness import BY_ID, _budget, _scan
 
 pytestmark = [pytest.mark.smoke, pytest.mark.timeout(120)]
 
