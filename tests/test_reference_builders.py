@@ -228,8 +228,14 @@ def test_a_case_06_state_that_is_not_steady_fails_the_check(case06, key, value):
 
 
 def test_a_case_06_state_inside_the_balance_bound_passes_the_check(case06):
-    """A surface flux 1.35e-11 above the stored one puts the balance 1.2e-11 off 1: inside the bound
-    1.30e-11, outside each of its 2 terms alone (8.6e-12 and 4.4e-12)."""
-    snap = copy.deepcopy(case06[0])
-    snap['F_top_W_m2'] *= 1.0 + 1.35e-11
-    test_the_stored_case_06_law_state_is_steady((snap, case06[1]))
+    """A surface flux that puts the balance off 1 by the larger term of the bound plus 3/4 of the
+    smaller one passes: inside the bound, outside each term alone and outside the bound with the
+    round-off term of n half cells instead of 2n."""
+    snap, spec = copy.deepcopy(case06[0]), case06[1]
+    t, h, d = np.asarray(snap['T_stag_final']), snap['H_W_per_kg'], spec['D_m']
+    res = np.abs(snap['rhs_final']).max() * t.max() / (h * SECS_PER_YEAR)
+    eps = np.finfo(float).eps * spec['R_out_m'] * 2 * t.size / d
+    f, rho = spec['R_in_m'] / spec['R_out_m'], spec.get('rho_kg_per_m3', 4000.0)
+    off = max(res, eps) + 0.75 * min(res, eps)
+    snap['F_top_W_m2'] = rho * h * d * (1.0 + f + f * f) / 3.0 * (1.0 + off)
+    test_the_stored_case_06_law_state_is_steady((snap, spec))
