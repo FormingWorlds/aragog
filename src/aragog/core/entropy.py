@@ -113,8 +113,14 @@ class CoreEntropyBudget:
         if p.adiabat_mode == 'small_radius':
             return 16.0 * jnp.pi * self.k_core * top**5 / (5.0 * p.d_scale**4)
 
-        def integrand(r):  # d ln T / dr = -alpha g / c_p
-            return (p.alpha * p.gravity(r) / p.c_p) ** 2 * r**2
+        if p.adiabat_mode == 'power_law':
+
+            def integrand(r):
+                return p.dlnt_dr(r) ** 2 * r**2
+        else:
+
+            def integrand(r):  # d ln T / dr = -alpha g / c_p
+                return (p.alpha * p.gravity(r) / p.c_p) ** 2 * r**2
 
         return 4.0 * jnp.pi * self.k_core * self.budget._quad_0_upper(top, integrand)
 
@@ -226,8 +232,11 @@ class CoreEntropyBudget:
         return -4.0 * jnp.pi * p.r_cmb**2 * self.k_core * p.adiabat_gradient(p.r_cmb, t_cmb)
 
     def chr09_efficiency_factor(self):
-        """The printed Earth-core ``F``: ``0.88 (or 0.45) alpha g r / c_p``."""
+        """The printed Earth-core ``F``: ``0.88 (or 0.45) alpha g r / c_p``, that is
+        ``-0.88 r d ln T / dr`` at the CMB for constant total flux."""
         p = self.budget.profiles
+        if p.adiabat_mode == 'power_law':
+            return -_CHR09_F_GEOMETRY[self.flux_geometry] * p.r_cmb * p.dlnt_dr(p.r_cmb)
         g_cmb = p.gravity(p.r_cmb)
         return _CHR09_F_GEOMETRY[self.flux_geometry] * p.alpha * g_cmb * p.r_cmb / p.c_p
 

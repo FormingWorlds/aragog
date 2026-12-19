@@ -257,8 +257,14 @@ def test_every_documented_key_is_accepted():
     the solver takes (q_radio, ra_crit_cmb), and a dict with all of them builds; the structure
     values (a grown core) are not the default profile's, so the fit shows in rho_cen."""
     assert _documented_keys() == CORE_MODULE_KEYS | {'q_radio', 'ra_crit_cmb'}
-    assert set(FULL_PARAMS) == CORE_MODULE_KEYS
-    budget = build_core_module_budget(dict(FULL_PARAMS), r_cmb=3.508038e6, p_cmb_fallback=1e11)
+    params = {
+        **FULL_PARAMS,
+        'adiabat_mode': 'power_law',
+        'adiabat_exponent': 0.37,
+        'adiabat_pressure_shift': 21e9,
+    }
+    assert set(params) == CORE_MODULE_KEYS
+    budget = build_core_module_budget(params, r_cmb=3.508038e6, p_cmb_fallback=1e11)
     profiles = budget.profiles
     assert float(profiles.enclosed_mass(3.508038e6)) == pytest.approx(FULL_PARAMS['m_core'])
     assert float(profiles.pressure(0.0)) == pytest.approx(FULL_PARAMS['p_cen'])
