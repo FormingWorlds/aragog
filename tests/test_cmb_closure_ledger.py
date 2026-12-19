@@ -463,24 +463,43 @@ def test_a_slope_fault_in_the_cvode_rhs_reaches_the_caller(monkeypatch, n_calls)
         solver.solve()
 
 
-def test_a_failed_call_logs_the_error_of_its_energy_replay(monkeypatch, caplog):
-    """A call that CVODE fails returns its failure status with NaN step energies; an error that
-    the energy replay stored for it reaches the log with its type and message."""
+@pytest.mark.parametrize('check', ['replay', 'ledger'])
+def test_a_failed_call_logs_each_error_its_checks_stored(check, monkeypatch, caplog):
+    """A call that CVODE fails returns its failure status with NaN step energies; each error that
+    a check of its steps stored (energy replay or CMB ledger, and table guard) reaches the log
+    once, with its type and full message."""
+    pytest.importorskip('scikits_odes_sundials')
+    from unittest.mock import Mock
+
+    from aragog.solver import energy_stream
     from aragog.solver import entropy_solver as es
     from aragog.solver.entropy_state import MLTDiffusivityError
 
+    def guard_add(self, t, y, change=None):
+        self.error = es.AcceptedStateRangeError('injected state range')
+
     s = _solver(0.9, end_time=0.01, solver_method='cvode')
     s._max_steps = 1
-    calls = []
-
-    def bad(*args, **kwargs):
-        calls.append(1)
-        raise MLTDiffusivityError('injected kappa_h[0] = -2.0')
-
-    monkeypatch.setattr(s, '_step_powers', bad)
+    monkeypatch.setattr(energy_stream.TableGuard, 'add', guard_add)
+    if check == 'replay':
+        bad = Mock(side_effect=MLTDiffusivityError('injected kappa_h[0] = -2.0'))
+        monkeypatch.setattr(s, '_step_powers', bad)
+    else:  # the ledger takes nodes only while the replay holds no error
+        monkeypatch.setattr(
+            energy_stream.CMBLedger, '_blend', lambda self, S: (S, -np.ones_like(S))
+        )
     with caplog.at_level('WARNING', logger=es.logger.name):
         s.solve()
-    assert calls and s.solution.status == -1  # the replay ran on the failed call
+    assert s.solution.status == -1
+    assert s.solution.energy_integrals.keys() == es._ZERO_ENERGY_INTEGRALS.keys()
     assert all(np.isnan(v) for v in s.solution.energy_integrals.values())
-    logged = [r.getMessage() for r in caplog.records if 'injected' in r.getMessage()]
-    assert len(logged) == 1 and 'MLTDiffusivityError' in logged[0], logged
+    logged = [m for m in caplog.messages if 'the failed call (status -1)' in m]
+    assert len(logged) == 2, logged
+    if check == 'replay':
+        assert bad.called and logged[0].endswith(
+            'MLTDiffusivityError: injected kappa_h[0] = -2.0'
+        )
+    else:
+        assert 'CMBClosureError: CMB closure: node slope (dT/dS)_P = -1 at t = ' in logged[0]
+        assert logged[0].endswith('the closure needs a finite positive slope')
+    assert logged[1].endswith('AcceptedStateRangeError: injected state range')

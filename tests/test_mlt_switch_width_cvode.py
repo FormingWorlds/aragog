@@ -69,6 +69,27 @@ def test_a_real_jax_factory_at_another_width_is_refused():
 
 
 @needs_eos
+def test_a_jax_rhs_with_another_cmb_rule_is_refused_before_cvode(monkeypatch):
+    """A factory without PhaseParams passes registration; the right-hand side it returns carries
+    cmb_from_node_1 True, the CMB rule of inner BC 2 and 3, so solve() refuses it for inner BC 1
+    before CVODE takes a step."""
+    from aragog.jax import phase
+    from tests import test_cmb_closure_ledger as led
+
+    solver = led._solver(0.9, end_time=20.0, solver_method='cvode', use_jax_jacobian=True)
+    real = phase.PhaseParams
+    monkeypatch.setattr(
+        phase, 'PhaseParams', lambda **kw: real(**{**kw, 'cmb_from_node_1': True})
+    )
+    factory, calls = led._jax_factory(solver)  # builds its PhaseParams once, here
+    monkeypatch.setattr(phase, 'PhaseParams', real)
+    solver.set_jax_cvode_factory(factory)
+    with pytest.raises(ValueError, match=r'cmb_from_node_1 \(True\) does not match .* 1$'):
+        solver.solve()
+    assert calls['n'] == 1 and getattr(solver, '_solution', None) is None
+
+
+@needs_eos
 def test_a_failed_diffusivity_check_in_the_rate_cap_reaches_the_caller(monkeypatch):
     """On the JAX right-hand side the NumPy state runs only in the max-step rule of the rate
     cap; a failed check_mlt_diffusivities there ends the call and keeps the call start."""
