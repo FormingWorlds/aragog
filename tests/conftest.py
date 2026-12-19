@@ -19,6 +19,7 @@ import pytest
 from aragog import CFG_DATA
 from aragog import logger as _PACKAGE_LOGGER
 from aragog.eos.entropy import EntropyEOS
+from aragog.solver import cvode
 from tools.verification import _ssc_helpers
 from tools.verification._ssc_helpers import _parsed
 
@@ -44,6 +45,7 @@ EOS_DIR = next(
     (Path(p) for p in _CANDIDATES if p and Path(p).exists()),
     Path(_CANDIDATES[-1]),
 )
+needs_cvode = pytest.mark.skipif(not cvode.available(), reason='CVODE requires sundials4py')
 needs_eos = pytest.mark.skipif(
     not EOS_DIR.exists(),
     reason=f'SPIDER P-S tables not found at {EOS_DIR}.',
