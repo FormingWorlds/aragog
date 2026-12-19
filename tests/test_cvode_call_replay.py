@@ -31,9 +31,9 @@ pytestmark = [
     pytest.mark.skipif(es._scikits_cvode is None, reason='scikits-odes-sundials not installed'),
 ]
 CVODE_FAULT = (
-    'the Newton iteration of CVODE converges falsely on this call: the cells end 16 to 36 times '
-    'the bound away from the Radau reference, and the CMB node 28 to 56 J/kg/K below its start '
-    'against 3.8 J/kg/K for Radau'
+    'the Newton iteration of CVODE converges falsely on this call: in round-off perturbed starts on '
+    'arm64 and x86 the cells end 16 to 56 times the bound away from the Radau reference, and the CMB '
+    'node 28 to 85 J/kg/K below its start against 3.8 J/kg/K for Radau'
 )
 
 
