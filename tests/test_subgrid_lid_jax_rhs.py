@@ -265,7 +265,9 @@ def _assert_rhs_parity(s, rtol_top=1e-12):
 
 
 @pytest.mark.physics_invariant
-@pytest.mark.parametrize('cap, reject', [('fixed', False), ('rate', False), ('fixed', True)])
+@pytest.mark.parametrize(
+    'cap, reject', [('fixed', None), ('rate', None), ('fixed', 'ledger'), ('fixed', 'domain')]
+)
 def test_lid_hands_over_inside_a_call_on_the_jax_factory(cap, reject, monkeypatch):
     """Without the solid rheology a top cell 0.2 J/kg/K above its solidus cools through it
     inside a 1-yr CVODE call on the JAX factory, with no root replaced: the lid hands over and
@@ -307,8 +309,19 @@ def test_lid_hands_over_inside_a_call_on_the_jax_factory(cap, reject, monkeypatc
             assert 0.0 < s._lid_handover_time < 1.0 and info['info']['rhs_calls'] > 0
             raise es.CMBClosureError('rejected quadrature')
 
-        monkeypatch.setattr(es.EnergyQuadrature, 'result', refuse)
-        with pytest.raises(es.CMBClosureError, match='rejected quadrature'):
+        def outside(sol, check):
+            """Report an EOS violation after the lid reaches the mesh."""
+            assert 0.0 < s._lid_handover_time < 1.0 and sol.status == 0
+            return 'rejected EOS lookup'
+
+        if reject == 'domain':
+            s.parameters.solver.eos_domain_check = 'raise'
+            monkeypatch.setattr(s, '_eos_domain_failure', outside)
+            error, message = es.EOSDomainError, 'rejected EOS lookup'
+        else:
+            monkeypatch.setattr(es.EnergyQuadrature, 'result', refuse)
+            error, message = es.CMBClosureError, 'rejected quadrature'
+        with pytest.raises(error, match=message):
             s.solve()
         assert s._solution is start
         assert math.isnan(s._lid_handover_time)
