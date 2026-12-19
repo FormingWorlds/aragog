@@ -1,0 +1,7 @@
+{
+ "source": "Kraus et al. (2022), Science 375, 202-205, Fig. 3 (top right panel), p. 3: solidification time of a pure iron core relative to the Earth value against planet mass, CMB heat flow 80 (M/M_E) mW m-2",
+ "doi": "https://doi.org/10.1126/science.abm1472",
+ "reads": "2 independent figlab reads of the page image: read1 traces the solid curve (690 points, 1.27-9.97 M_E, interpolated here); read2 samples the solid curve and the dashed band at each mass. Axis calibration: x from the ticks 6 and 8 M_E and the spines, y from the left ticks; read2 RMS residual 0.0003 in the time ratio",
+ "agreement": "solid curve: largest difference 0.0030 (at 1.5 M_E), at most 0.0011 from 2 M_E up; stated error 0.005",
+ "columns": "planet mass [M_E], solid curve read1, solid curve read2, lower and upper dashed curve read2"
+}

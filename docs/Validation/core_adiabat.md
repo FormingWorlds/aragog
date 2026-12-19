@@ -112,12 +112,36 @@ At 133.3 GPa the law gives 21.21 TW against 13.61 TW with constant $\alpha$, a r
     - Test id: `tests/test_core_power_law_validation.py::test_the_implied_alpha_meets_li_at_100_gpa_and_1_tpa`, `::test_the_cmb_heat_flow_of_the_law_against_li_and_constant_alpha` (unit tier)
     - Command: `pytest -o "addopts=" tests/test_core_power_law_validation.py -k "alpha or heat_flow"`
 
+## The freezing time against planet mass
+
+**Why this check exists.** The temperature law sets how much heat a liquid core must lose before it is solid. Kraus et al. (2022)[^cite-kraus2022] give this time against planet mass from their measured melting curve of iron.
+
+**What it tests.** For the Zalmoxis cores of 1, 2, 4, 5, 6 and 8 Earth masses, the freezing time is the drop in heat content from the CMB temperature at which the centre reaches the melting curve to the one at which the whole core is below it, divided by the CMB heat flow of Kraus et al. (2022), 80 $(M/M_E)$ mW m$^{-2}$ times the CMB area. A run of the core module at this heat flow freezes the Earth-mass core in the same time to $10^{-4}$, which shows that the time run and the heat content agree.
+
+**How we know the right answer.** This case has no pass limit. The plot compares the ratio to the Earth value with Fig. 3 of Kraus et al. (2022), read twice from the figure (the reads agree to 0.003).
+
+**Why it matters.** The freezing time limits how long a core keeps a liquid part that can drive a dynamo.
+
+![Freezing time of the core relative to the Earth value against planet mass, with Fig. 3 of Kraus et al. (2022)](../assets/validation/core_freezing_time.svg#only-light){ width="70%" }
+![Freezing time of the core relative to the Earth value against planet mass, with Fig. 3 of Kraus et al. (2022)](../assets/validation/core_freezing_time_dark.svg#only-dark){ width="70%" }
+
+**How to read the plot.** The line and the band are the Kraus et al. (2022) curve and its 1$\sigma$ range; the circles are the shifted law. The Earth-mass core freezes in 7.7 Gyr, inside the 6.2(3.4) Gyr of Kraus et al. (2022). At 4 and 5 Earth masses the ratio, 1.28 and 1.35, lies inside the band. At 2 Earth masses it is 1.09, below the band. Above 5 Earth masses our curve keeps rising, to 1.55 at 8 Earth masses, while the curve of Kraus et al. (2022) peaks near 1.31 at 5 Earth masses and falls.
+
+**Known limit.** The cause of the difference above 5 Earth masses is not known. The inputs differ: Kraus et al. (2022) use their measured melting curve and structures with the core mass fraction and compressibility of the Earth; here the melting curve is the fit of Anzellini et al. (2013)[^cite-anzellini2013], the structures come from Zalmoxis, the core is pure iron and $c_p$ is constant. The centre pressures of the 5, 6 and 8 Earth-mass cores, 2.06, 2.54 and 3.55 TPa, lie above the 2 TPa range of the fit; the 8 Earth-mass centre also lies above the 3 TPa range of the model of Li et al. (2022)[^cite-li2022]. With `adiabat_mode = "exact"` the CMB reaches the melting curve before the centre from 2 Earth masses up, so that mode gives no freezing time there; at 1 Earth mass it gives 8.2 Gyr.
+
+??? info "Test details"
+    - Reference: Kraus et al. (2022), Fig. 3 and p. 3; `tests/validation/data/kraus2022_fig3.csv` with its provenance.
+    - Tolerance: time run against heat content within $10^{-4}$; Earth-mass time 7.705 Gyr within 0.005 Gyr. The ratios at 2 to 8 Earth masses have no tolerance.
+    - Test id: `tests/test_core_freezing_time.py::test_freezing_time_of_pure_iron_cores_against_kraus_fig3` (slow tier).
+    - Command: `pytest tests/test_core_freezing_time.py`
+
 ## Known limits
 
 - The fit covers pure liquid iron from 15 to 2000 GPa. A least-squares fit to the local exponent at 36 isentrope points and 7 melting states gives $n_\infty=0.370403$ and $P_h=20.6615$ GPa. The largest absolute error is 0.00882. With the defaults 0.37 and 21 GPa it is 0.00928 at about 1997 GPa. The Li isentropes also enter the fit, so that comparison checks integration on the fit data.
 - The slope comparison extends beyond the fit. It does not establish accuracy outside the fit range or for alloys.
 - The heat capacity of the core stays 840 J kg$^{-1}$ K$^{-1}$; on the core isentropes the Li value is 774 to 814 J kg$^{-1}$ K$^{-1}$.
 
+[^cite-anzellini2013]: Anzellini, S., Dewaele, A., Mezouar, M. et al., *[Melting of Iron at Earth's Inner Core Boundary Based on Fast X-ray Diffraction](https://doi.org/10.1126/science.1233514)*, Science, 340, 464-466, 2013. [SciX](https://scixplorer.org/abs/2013Sci...340..464A/abstract).
 [^cite-christensen2009]: Christensen, U.R., Holzwarth, V. & Reiners, A., *[Energy flux determines magnetic field strength of planets and stars](https://doi.org/10.1038/nature07626)*, Nature, 457, 167-169, 2009. [SciX](https://scixplorer.org/abs/2009Natur.457..167C/abstract).
 [^cite-gonzalezcataldo2023]: F. González-Cataldo, B. Militzer, *[Ab initio determination of iron melting at terapascal pressures and Super-Earths core crystallization](https://doi.org/10.1103/PhysRevResearch.5.033194)*, Physical Review Research, 5, 033194, 2023. [SciX](https://scixplorer.org/abs/2023PhRvR...5c3194G/abstract).
 [^cite-kraus2022]: R. G. Kraus, R. J. Hemley, S. J. Ali, J. L. Belof, L. X. Benedict, J. Bernier, D. Braun, R. E. Cohen, G. W. Collins, F. Coppari, M. P. Desjarlais, D. Fratanduono, S. Hamel, A. Krygier, A. Lazicki, J. Mcnaney, M. Millot, P. C. Myint, M. G. Newman, J. R. Rygg, D. M. Sterbentz, S. T. Stewart, L. Stixrude, D. C. Swift, C. Wehrenberg, J. H. Eggert, *[Measuring the melting curve of iron at super-Earth core conditions](https://doi.org/10.1126/science.abm1472)*, Science, 375, 202-205, 2022.
