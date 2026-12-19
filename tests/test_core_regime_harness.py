@@ -62,7 +62,7 @@ REFUSAL_TEXT = {
 IRON_CURVES = ('iron', 'quadratic')
 
 
-def _budget(case):
+def _budget(case, **options):
     """Budget of a case; each field of the case that its profiles, melting curve or budget holds
     (thermal expansivity, latent heat, light-element fractions, partition coefficients and the
     others) must equal the case's value."""
@@ -79,7 +79,7 @@ def _budget(case):
     else:
         params, core = case['params'], SETUP['gaussian_core']
     budget = build_core_module_budget(
-        dict(params), r_cmb=core['r_cmb'], p_cmb_fallback=core['p_cmb']
+        dict(params, **options), r_cmb=core['r_cmb'], p_cmb_fallback=core['p_cmb']
     )
     curve = budget.melting_curve
     built = {**vars(budget.profiles), **vars(curve), **vars(budget)}
@@ -828,3 +828,20 @@ def test_inner_core_matches_the_closed_form_of_a_uniform_core():
         assert abs(no_adiabat - r_s) > 1e-2 * r_s
     with pytest.raises(ValueError, match='unknown melting curve class _ExpMeltingCurve'):
         refuse_unmodelled_regime(budget, t_m0)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.timeout(600)
+@pytest.mark.parametrize(
+    'cid', [cid for cid, kind in EXPECTED_REFUSAL.items() if kind in ('snow', 'top_down')]
+)
+def test_retained_fixed_composition(cid):
+    """Compare all retained fronts with the radial reference on the original scan."""
+    case = BY_ID[cid]
+    temps = _scan(_budget(case))
+    budget = _budget(case, freezing_mode='retained')
+    refuse_unmodelled_regime(budget, temps)
+    capacity = np.asarray(budget.capacity_batch(temps))
+    assert np.all(np.isfinite(capacity) & (capacity > 0))
+    assert np.all(np.asarray(budget.gravitational_batch(temps)) == 0)
+    _assert_in_place_latent(budget, temps, _latent_heat(case), kind=EXPECTED_REFUSAL[cid])

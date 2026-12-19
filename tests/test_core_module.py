@@ -228,6 +228,7 @@ FULL_PARAMS = dict(
     alpha_c=0.0,
     c_light=0.0,
     capacity_mode='profile',
+    freezing_mode='off',
     legacy_rho_core=11000.0,
     legacy_tfac=1.147,
     stratification=True,
