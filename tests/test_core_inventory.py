@@ -55,3 +55,27 @@ def test_band_and_inventory_error():
         frozen[0, 1] = error
         with pytest.raises(ValueError, match='inventory'):
             advance(mass, growth, frozen, growth / 4, bulk, d, beta, psi)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('d', [0.0, 0.4, 1.0])
+def test_contact_fraction(d):
+    """For one element, the liquid mass at contact follows the inverse Rayleigh law."""
+    from aragog.core.inventory import contact_fraction
+
+    f = contact_fraction([0.1], [d], [2.0])
+    expected = 0.2 ** (1 / (1 - d)) if d < 1 else 0
+    assert f == pytest.approx(expected, abs=1e-12)
+    if 0 < d < 1:
+        assert abs(f - 0.2) > 0.1
+    assert contact_fraction([0.5], [d], [2.0]) == pytest.approx(1)
+
+
+@pytest.mark.physics_invariant
+def test_mixed_contact():
+    """Different partition ratios give one common limit, also for diluted solute."""
+    from aragog.core.inventory import contact_fraction
+
+    f = contact_fraction([0.017, 0.008, 0.002, 0.01], [0.8, 0, 0.33, 1], [10, 5, 20, 1])
+    assert (0.17 * f**-0.2 + 0.04 / f + 0.04 * f**-0.67) / 0.99 == pytest.approx(1, abs=1e-12)
+    assert abs(f - 0.25 / 0.99) > 0.05

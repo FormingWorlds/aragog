@@ -45,3 +45,33 @@ def test_unknown_solute():
     a = CoreModule(b, t_cmb=b.t_onset - 10)
     assert a.diagnostics()['core_congruent_solute']
     assert b.gravitational_capacity(a.t_cmb) == 0
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('cid', ['freeze_out_s17_o08_c02_a080', 'enriched_o10_si40_h02_a135'])
+def test_local_completion(cid):
+    """Cooling through isolation traps all solute and reverses at the same heat."""
+    import numpy as np
+
+    b = _budget(BY_ID[cid], freezing_mode='retained', latent_heat=7e5)
+    path = b.fronts
+    mass = float(b.profiles.enclosed_mass(b.profiles.r_cmb))
+    cold, hot = b.t_freeze - 10, b.t_onset + 10
+    assert cold < path.isolation < hot
+    assert path.jump_heat[-1] > 0
+    assert b.solid_mass(cold) == pytest.approx(mass, rel=1e-10)
+    assert path.released(cold) - path.work(cold) == pytest.approx(7e5 * mass, rel=1e-10)
+    a = CoreModule(b, t_cmb=hot, n_substeps=1)
+    plateau = float(path.jump_temp[len(path.jump_temp) // 2])
+    loss = -b.heat_change(hot, plateau - hot)
+    width = float(np.diff(path.jump_heat)[len(path.jump_temp) // 2])
+    assert a.step(loss + width / 2, 1) == pytest.approx(plateau, abs=1e-9)
+    assert a.step(width / 4, 1) == pytest.approx(plateau, abs=1e-9)
+    assert a.step(-loss - 3 * width / 4, 1) == pytest.approx(hot, abs=1e-8)
+    full = -b.heat_change(hot, cold - hot)
+    assert a.step(full, 1) == pytest.approx(cold, abs=1e-8)
+    out = a.diagnostics()
+    assert out['fully_frozen'] and out['core_local_freezing']
+    assert np.isnan(out['core_w_O_oc'])
+    assert out['M_solid_outside_ic_kg'] == pytest.approx(0, abs=1e-10 * mass)
+    assert a.step(-full, 1) == pytest.approx(hot, abs=1e-8)
