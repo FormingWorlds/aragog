@@ -171,6 +171,7 @@ def test_mantle_liquid_solid_split_conserves_against_reported_m_mantle():
 
 
 @pytest.mark.physics_invariant
+@pytest.mark.reference_pinned
 def test_uniform_heat_capacity_is_independent_of_the_mesh_mass():
     """Every shell has Cp = 1000 J/(kg K), even when their sum exceeds the mesh mass."""
     from aragog.solver.entropy_solver import EntropySolver

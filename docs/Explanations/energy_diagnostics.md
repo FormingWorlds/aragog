@@ -26,12 +26,15 @@ The two surface-flux integrals (`step_dE_F_int_J` and `step_dE_F_cmb_J`) are are
 - **State-mass**: $\rho_\text{state} = \rho(P_\text{stag},\,S(t))$, evolves with the solver state. This density sets the instantaneous power and the integrated source terms in the PROTEUS heat budget. With a live [sub-grid lid](surface_lid.md) the top cell counts the mass of its fluid part, at the fluid density, plus the mass of the lid. This is the mass that the solver heats where the table density equals the phase density; in the mush the two densities differ.
 - **Frozen mass**: $\rho_\text{struct}\,V$ from `mesh.staggered_effective_density × mesh.basic.volume`, fixed at IC. It does not change with a lid. Used in the enthalpy snapshot `E_state_cons` (see below).
 
-### Mean specific heat
+## Mean specific heat
 
-How much heat per kilogram would raise the temperature of the mantle by a small uniform amount?
-Multiply each cell's specific heat in J/(kg K) by its mass in kg, sum the products and divide by the sum of those cell masses.
-The result is [`Cp_eff`](../Validation/numerics.md#mean-specific-heat-of-the-mantle).
-This mean uses the full cells in `mass_stag`, even when the heating calculation treats the lid separately.
+How much heat per kilogram would raise the temperature of the mantle by 1 K at the current cell properties?
+The answer is `Cp_eff`, the mass-weighted mean specific heat of the mantle cells.
+Multiply each cell's specific heat in J/(kg K) by its mass in kg, sum the products and divide by the sum of the cell masses.
+The mean uses the full cells in `mass_stag`, even when the heating calculation treats the lid separately.
+The denominator has a lower limit of 1 kg.
+
+**Where this is checked.** [Mean specific heat of the mantle](../Validation/numerics.md#mean-specific-heat-of-the-mantle).
 
 ## Reported CMB flux column
 
