@@ -107,8 +107,9 @@ def _jax_twin(state, mesh, dSdr, kappah_floor, D, edt=1.0, node_1=False, w=0.0):
             eddy_diff_thermal=edt,
             convective_threshold=D,
             mlt_switch_width=w,
+            cmb_from_node_1=node_1,
         )
-        kh = compute_mlt(jnp.asarray(dSdr), props, jmesh, params, cmb_from_node_1=node_1)[0]
+        kh = compute_mlt(jnp.asarray(dSdr), props, jmesh, params)[0]
         return np.asarray(kh)
 
     return run(kappah_floor), run(0.0)
@@ -368,6 +369,54 @@ def test_the_solver_sets_the_cmb_rule_from_the_inner_boundary_condition(inner_bc
         )
         f_jax = float(_dSdt_parts(0.0, jnp.asarray(S), args).heat_flux[0])
         assert f_jax == pytest.approx(float(np.ravel(s.state.heat_flux)[0]), rel=2.0e-3)
+
+
+@needs_eos
+@pytest.mark.reference_pinned
+@pytest.mark.physics_invariant
+def test_the_cmb_rule_holds_after_the_rheology_pass():
+    """With the solid rheology on, JAX ``compute_fluxes`` takes kappa_h from a second
+    mixing-length pass with the rheology viscosity; with inner BC 3 its CMB node gives the NumPy
+    value, that of node 1, on the unstable profile of the 15-node test solver, and the rule of
+    node 0 a value at least 10 times smaller."""
+    from dataclasses import replace
+
+    import jax.numpy as jnp
+
+    from aragog.jax.phase import MeshArrays, compute_fluxes
+    from aragog.rheology import SolidRheologyParams
+    from aragog.solver.entropy_solver import EntropySolver
+    from tests.conftest import entropy_eos_jax
+    from tests.test_cmb_closure_ledger import _profile
+    from tests.test_entropy_solver_integration import _build_parameters
+
+    params = _build_parameters(
+        n_nodes=15,
+        inner_boundary_condition=3,
+        inner_boundary_value=4000.0,
+        solver_method='cvode',
+    )
+    rheo = SolidRheologyParams(enabled=True)
+    params = replace(params, phase_solid=replace(params.phase_solid, rheology=rheo))
+    s = EntropySolver(params, entropy_eos=_eos())
+    s.initialize()
+    s.set_initial_entropy(_profile(s, _eos(), 0.9))
+    S = np.asarray(s._S0, dtype=float).mean() - 20.0 * np.arange(s._n_stag)
+    s._dSdt_single(0.0, S)
+    kh = np.ravel(s.state.eddy_diffusivity)
+    mesh_jax = MeshArrays.from_numpy_mesh(s.evaluator.mesh)
+
+    def kh0(**kw):
+        pp = PhaseParams.from_parameters(params, **kw)
+        assert pp.rheology.enabled
+        out = compute_fluxes(
+            jnp.asarray(S), 0.0, entropy_eos_jax(), pp, mesh_jax, jnp.zeros(s._n_stag)
+        )
+        return float(out.eddy_diffusivity[0])
+
+    assert kh[0] == kh[1] > 0.0
+    assert kh0() == pytest.approx(kh[0], rel=1.0e-6)
+    assert kh0(cmb_from_node_1=False) < 0.1 * kh[0]
 
 
 def _rel(a, b):

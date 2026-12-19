@@ -137,8 +137,7 @@ def test_jax_dsdt_conserves_energy_with_a_heating_profile(monkeypatch):
             T, rho * one, cp * one, *(0.0 * one,) * 3, 1.0 * one, *(0.0 * one,) * 3, rho * T
         )
 
-    def fluxes(S, t, eos, params, mesh, heating, cmb_from_node_1):
-        assert cmb_from_node_1 is False  # inner BC 1 keeps the law of the CMB node
+    def fluxes(S, t, eos, params, mesh, heating):
         z = jnp.zeros(N + 1)
         return FluxOutput(jnp.linspace(0.08, 0.02, N + 1), z, z, heating, z)
 

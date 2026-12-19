@@ -172,6 +172,8 @@ class PhaseParams(eqx.Module):
     # (McKenzie 1984); otherwise buoyancy against the solid (Abe 1995, SPIDER).
     separation_buoyancy_mixture: float
     rheology: SolidRheologyParams = eqx.field(static=True, default=SolidRheologyParams())
+    # True with inner boundary conditions 2 and 3: the CMB node takes kappa_h of node 1.
+    cmb_from_node_1: bool = eqx.field(static=True, default=False)
 
     def __init__(
         self,
@@ -198,6 +200,7 @@ class PhaseParams(eqx.Module):
         separation_buoyancy: str = SEPARATION_BUOYANCY_DEFAULT,
         rheology: SolidRheologyParams | None = None,
         mlt_switch_width: float = MLT_SWITCH_WIDTH_DEFAULT,
+        cmb_from_node_1: bool = False,
     ):
         self.phi_rheo = phi_rheo
         self.phi_width = phi_width
@@ -255,6 +258,7 @@ class PhaseParams(eqx.Module):
             if not np.isfinite(phi_width) or float(phi_width) <= 0.0:
                 raise ValueError('phi_width must be finite and positive')
         self.rheology = rheo_obj
+        self.cmb_from_node_1 = bool(cmb_from_node_1)
 
     @classmethod
     def from_parameters(cls, parameters: Any, **overrides: Any) -> 'PhaseParams':
@@ -264,7 +268,8 @@ class PhaseParams(eqx.Module):
         ----------
         parameters : Parameters
             Parsed Aragog runtime parameter container holding ``phase_solid``,
-            ``phase_liquid``, ``phase_mixed``, and ``energy`` sub-containers.
+            ``phase_liquid``, ``phase_mixed``, ``energy`` and ``boundary_conditions``
+            sub-containers.
         **overrides : Any
             Optional keyword arguments overriding individual :class:`PhaseParams`
             constructor fields within their valid domains.
@@ -310,6 +315,8 @@ class PhaseParams(eqx.Module):
                 )
             ),
             'rheology': getattr(parameters.phase_solid, 'rheology', None),
+            'cmb_from_node_1': parameters.boundary_conditions.inner_boundary_condition
+            in (2, 3),
         }
         kwargs.update(overrides)
         return cls(**kwargs)
@@ -914,7 +921,6 @@ def compute_mlt(
     return_aux: bool = False,
     return_q_025: bool = False,
     surface_floor: bool = True,
-    cmb_from_node_1: bool = False,
 ) -> tuple[jax.Array, ...]:
     """Compute MLT eddy diffusivity from the entropy gradient.
 
@@ -939,9 +945,6 @@ def compute_mlt(
     surface_floor : bool
         False under a prescribed surface temperature (outer BC 5): the kappa_h floor does
         not act at the surface node.
-    cmb_from_node_1 : bool
-        True with inner boundary conditions 2 and 3: the CMB node takes the larger of the
-        mixing-length kappa_h of node 1 and its own floor, in place of its own law.
 
     Returns
     -------
@@ -1036,11 +1039,11 @@ def compute_mlt(
     else:
         f_floor = tanh_weight(phi_basic, params.phi_rheo, params.phi_width)
     kh_floor = params.kappah_floor * f_floor * floor_mask
-    # The CMB node takes the law of its own face gradient, or with inner BC 2 and 3 that of node 1.
-    kappa_h_mlt = kappa_h
+    # The CMB node takes the law of its own face gradient, or with params.cmb_from_node_1 (inner
+    # BC 2 and 3) the mixing-length value of node 1; its own floor acts on both.
+    if params.cmb_from_node_1:
+        kappa_h = kappa_h.at[0].set(kappa_h[1])
     kappa_h = jnp.maximum(kappa_h, kh_floor)
-    if cmb_from_node_1:
-        kappa_h = kappa_h.at[0].set(jnp.maximum(kappa_h_mlt[1], kh_floor[0]))
 
     if return_aux:
         if return_q_025:
@@ -1078,7 +1081,6 @@ def compute_fluxes(
     S_basic_cmb_override=None,
     dSdr_cmb_override=None,
     surface_temperature=None,
-    cmb_from_node_1=False,
 ) -> FluxOutput:
     """Compute all heat and mass fluxes from the entropy profile.
 
@@ -1115,8 +1117,6 @@ def compute_fluxes(
         ``(S_surf, dr_half)`` of a prescribed surface temperature (outer BC 5): the surface
         node takes ``S_surf`` [J/kg/K], which sets its temperature, and the gradient of
         :func:`_matched_surface_gradient`. When None, the surface copy convention is used.
-    cmb_from_node_1 : bool
-        Passed to :func:`compute_mlt`; True with inner boundary conditions 2 and 3.
 
     Returns
     -------
@@ -1173,7 +1173,6 @@ def compute_fluxes(
         return_aux=True,
         return_q_025=True,
         surface_floor=surface_temperature is None,
-        cmb_from_node_1=cmb_from_node_1,
     )
 
     # Basic node properties
@@ -1272,7 +1271,6 @@ def compute_fluxes(
             params,
             theta=theta_pass2,
             surface_floor=surface_temperature is None,
-            cmb_from_node_1=cmb_from_node_1,
         )
         jconv = params.convection * (rho * T * kappa_h * (-dSdr))
 

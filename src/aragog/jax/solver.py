@@ -615,7 +615,6 @@ def _dSdt_parts(
         params,
         mesh,
         heating,
-        cmb_from_node_1=bc.inner_bc_type in (2, 3),
         **_surface_overrides(bc),
     )
     heat_flux = flux_out.heat_flux

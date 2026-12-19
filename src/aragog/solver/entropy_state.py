@@ -166,7 +166,8 @@ def check_mlt_diffusivities(
     so the fluxes they carry run down their gradients. ``stable_zero`` names, for kappa_h and
     kappa_c, the onset law on the scaled branch (w > 0, a positive eddy setting): that
     diffusivity is then exactly 0 on every face with dS/dr >= 0, except kappa_h of node 0 with
-    ``cmb_from_node_1`` (inner boundary conditions 2 and 3), which is that of node 1. A state
+    ``cmb_from_node_1`` (inner boundary conditions 2 and 3) below an unstable node 1, which is
+    that of node 1. A state
     with a non-finite dS/dr or a non-finite array in ``inputs`` (the material properties of the
     mixing-length law) is not checked: a trial state of a numeric Jacobian can overflow the
     temperature.
@@ -174,13 +175,14 @@ def check_mlt_diffusivities(
     if not all(np.all(np.isfinite(a)) for a in (dsdr, *inputs)):
         return
     stable = np.asarray(dsdr) >= 0.0
-    for name, k, zero in (
-        ('kappa_h', kappa_h, stable_zero[0]),
-        ('kappa_c', kappa_c, stable_zero[1]),
+    stable_h = stable.copy()
+    if cmb_from_node_1 and stable.size > 1:
+        stable_h[0] &= stable[1]
+    for name, k, zero, st in (
+        ('kappa_h', kappa_h, stable_zero[0], stable_h),
+        ('kappa_c', kappa_c, stable_zero[1], stable),
     ):
-        bad = ~(np.isfinite(k) & (k >= 0.0)) | (zero & stable & (k != 0.0))
-        if name == 'kappa_h' and cmb_from_node_1:
-            bad[0] = not (np.isfinite(k[0]) and k[0] >= 0.0)
+        bad = ~(np.isfinite(k) & (k >= 0.0)) | (zero & st & (k != 0.0))
         if np.any(bad):
             i = int(np.flatnonzero(bad)[0])
             raise MLTDiffusivityError(

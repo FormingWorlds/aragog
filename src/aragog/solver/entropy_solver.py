@@ -2272,7 +2272,8 @@ class EntropySolver:
             kappah_floor=energy.kappah_floor,
             convective_threshold=energy.convective_threshold,
             mlt_switch_width=energy.mlt_switch_width,
-            cmb_from_node_1=self.parameters.boundary_conditions.inner_boundary_condition != 1,
+            cmb_from_node_1=self.parameters.boundary_conditions.inner_boundary_condition
+            in (2, 3),
             bottom_up_grav_sep=getattr(energy, 'bottom_up_grav_sep', True),
             phase_smoothing=getattr(energy, 'phase_smoothing', 'tanh'),
         )
