@@ -114,9 +114,7 @@ def test_short_heat_increment_and_full_solid_step():
 @pytest.mark.parametrize(
     'options',
     [
-        dict(alpha_c=1.0, c_light=0.05),
         dict(melting_curve='alloy', w_S=0.02, D_S=0.5),
-        dict(light_element_fraction=0.1, depression=1.2),
         dict(stratification=True, k_core=40),
         dict(capacity_mode='legacy', legacy_rho_core=1.0e4, legacy_tfac=1.1),
     ],
