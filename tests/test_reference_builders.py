@@ -44,6 +44,14 @@ def test_the_stored_reference_is_finite_and_its_tubes_hold_the_bound(fix):
         assert fix['kept'][k].shape == np.shape(getattr(fix['consts'][1], k)._values)
 
 
+def test_a_reference_with_an_infinite_cell_tube_fails_the_check(fix):
+    """An infinite tube would take its cell out of the ratio to the Radau reference."""
+    tube = fix['tube'].copy()
+    tube[18] = np.inf
+    with pytest.raises(AssertionError):
+        test_the_stored_reference_is_finite_and_its_tubes_hold_the_bound(dict(fix, tube=tube))
+
+
 def test_a_cut_of_the_stored_tables_gives_the_stored_tables_and_masks(fix):
     """``cut_eos`` with the windows of the call, on the stored tables, keeps the same entries with
     the same values: the stored padding is the nearest kept value of each row, and the stored
@@ -99,6 +107,7 @@ def test_a_builder_records_the_commit_of_a_clean_tree_with_its_inputs(monkeypatc
     monkeypatch.setattr(module.subprocess, 'run', _git(seen))
     assert module.commit() == SHA
     paths = next(c for c in seen if 'status' in c)
+    assert '--untracked-files=all' in paths
     paths = paths[paths.index('--') + 1 :]
     want = {'src', str(Path(module.__file__).resolve().relative_to(module.ROOT))}
     if module is b06:
@@ -190,3 +199,14 @@ def test_the_case_06_builder_writes_a_state_just_inside_its_bounds(case06):
     stored = json.loads((Path(b06.__file__).parent / 'ssc_case_06_onset_law.json').read_text())
     tol = b06.MAX_RHS * max(stored['T_stag_final']) / (stored['H_W_per_kg'] * b06.SECS_PER_YEAR)
     assert tol == pytest.approx(BAL_TOL, rel=1e-3)
+
+
+def test_the_case_06_builder_refuses_an_infinite_temperature(tmp_path, monkeypatch):
+    """An infinite temperature makes the balance bound infinite and is no steady state."""
+    snap = json.loads((Path(b06.__file__).parent / 'ssc_case_06_onset_law.json').read_text())
+    snap['T_stag_final'][3] = float('inf')
+    monkeypatch.setattr(b06, 'commit', lambda: SHA)
+    result = {'status': 0, 'F_bal': 0.5}, snap
+    monkeypatch.setattr(b06, 'run_single_steady_case', lambda spec: result)
+    with pytest.raises(RuntimeError, match='not steady'):
+        b06.main(str(tmp_path / 'case_06.json'))
