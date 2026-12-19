@@ -10,8 +10,6 @@ CMB node in the mush, where ``c_p/T`` of the blend differs from ``(dS/dT)_P`` by
 
 from __future__ import annotations
 
-import math
-
 import numpy as np
 import pytest
 
@@ -465,70 +463,67 @@ def test_a_slope_fault_in_the_cvode_rhs_reaches_the_caller(monkeypatch, n_calls)
         solver.solve()
 
 
-def test_a_failed_call_logs_each_error_its_checks_stored(monkeypatch, caplog):
-    """A call that CVODE fails keeps its states with NaN step energies and logs each error that a
-    check stored, once, as a warning: a CMB ledger fault of chunk 1 stays when the energy replay
-    fails on chunk 2, and the table guard fault comes last."""
+@pytest.mark.parametrize('replay', [True, False])
+def test_a_failed_call_logs_each_error_its_checks_stored(replay, monkeypatch, caplog):
+    """A failed call logs the ledger fault of chunk 1 also when the replay fails on chunk 2."""
     pytest.importorskip('scikits_odes_sundials')
     import logging
-    import re
 
     from aragog.solver import energy_stream
     from aragog.solver import entropy_solver as es
-    from aragog.solver.energy_stream import CMBLedger, TableGuard
     from aragog.solver.entropy_state import MLTDiffusivityError
+    from tests.test_step_energy_trace import _assert_failed_energy
 
-    msg = 'injected kappa_h[0] = -2.0'
+    msg, guard = 'injected kappa_h[0] = -2.0', 'injected state range'
     s = _solver(0.9, end_time=20.0, solver_method='cvode')
-    s._max_steps = 25  # CVODE fails after the call has kept more than 1 node
-    powers, n = s._step_powers, {'powers': 0, 'blend': 0}
+    s.parameters.energy.phase_boundary_cap = 'fixed'
+    powers, solve_cvode, n, seen = s._step_powers, es.EntropySolver._solve_cvode, [0], []
+
+    def fail_late(self, **kwargs):  # CVODE fails past half the call, keeps the steps before
+        kwargs['max_step'] = kwargs['end_time'] / 10
+
+        def rhs(t, y, ydot):
+            if t > 0.55 * kwargs['end_time']:
+                return -1
+            ydot[:] = kwargs['rhs'](t, y)
+            return 0
+
+        kwargs['cvode_rhs_fn_override'] = rhs
+        return solve_cvode(self, **kwargs)
 
     def failing_powers(*args, **kwargs):
-        n['powers'] += 1
-        if n['powers'] > 1:
+        n[0] += 1
+        if replay and n[0] > 1:
             raise MLTDiffusivityError(msg)
         return powers(*args, **kwargs)
 
     def negative_slope(self, S):
-        n['blend'] += 1
+        seen.append(np.array(S))
         return S, -np.ones_like(S)
 
     def guard_add(self, t, y, change=None):
-        self.error = es.AcceptedStateRangeError('injected state range')
+        self.error = es.AcceptedStateRangeError(guard)
 
+    monkeypatch.setattr(es.EntropySolver, '_solve_cvode', fail_late)
     monkeypatch.setattr(energy_stream, 'CHUNK', 1)
     monkeypatch.setattr(s, '_step_powers', failing_powers)
-    monkeypatch.setattr(CMBLedger, '_blend', negative_slope)
-    monkeypatch.setattr(TableGuard, 'add', guard_add)
+    monkeypatch.setattr(energy_stream.CMBLedger, '_blend', negative_slope)
+    monkeypatch.setattr(energy_stream.TableGuard, 'add', guard_add)
     with caplog.at_level(logging.DEBUG):
         s.solve()
-    assert s.solution.status == -1 and n == {'powers': 2, 'blend': 1}
-    out = s.get_state()
-    for f in ('F_int', 'F_cmb', 'F_cmb_down', 'core', 'Q_radio', 'Q_tidal', 'Q_radio_cons'):
-        assert math.isnan(getattr(out, f'step_dE_{f}_J')), f
-    for f in ('step_dE_Q_tidal_cons_J', 'step_dE_state_heat_J', 'step_solver_residual_J'):
-        assert math.isnan(getattr(out, f)), f
-    expected = [
-        (msg, 'energy replay \\(loop\\)', 'MLTDiffusivityError: ' + re.escape(msg)),
-        (
-            'CMB closure:',
-            'CMB ledger',
-            r'CMBClosureError: CMB closure: node slope \(dT/dS\)_P = -1 at t = \d\.\d{6}e[+-]\d+ '
-            r'yr, S = \d+(\.\d+)? J/kg/K; the closure needs a finite positive slope',
-        ),
-        (
-            'injected state range',
-            'table guard',
-            'AcceptedStateRangeError: injected state range',
-        ),
-    ]
-    at = []
-    for mark, check, error in expected:
-        ks = [k for k, r in enumerate(caplog.records) if mark in r.getMessage()]
-        assert len(ks) == 1, [caplog.records[k].getMessage() for k in ks]
-        r = caplog.records[ks[0]]
-        assert (r.name, r.levelno) == (es.logger.name, logging.WARNING)
-        head = f'EntropySolver: {check} of the failed call \\(status -1\\) stored '
-        assert re.fullmatch(head + error, r.getMessage()), r.getMessage()
-        at.append(ks[0])
-    assert at == sorted(at)
+    sol, out = s.solution, _assert_failed_energy(s)
+    assert len(seen) == 1 and n[0] >= 2 and sol.t.size > 2 and sol.t[-1] > sol.t[0]
+    assert out.time == pytest.approx(sol.t[-1])
+    np.testing.assert_array_equal(out.S_final, sol.y[: s._n_stag, -1])
+    ledger = (
+        f'CMB closure: node slope (dT/dS)_P = -1 at t = {sol.t[0]:.6e} yr, '
+        f'S = {seen[0][0]:.6g} J/kg/K; the closure needs a finite positive slope'
+    )
+    expected = [('energy replay (loop)', f'MLTDiffusivityError: {msg}')] if replay else []
+    expected += [('CMB ledger', f'CMBClosureError: {ledger}')]
+    expected += [('table guard', f'AcceptedStateRangeError: {guard}')]
+    head = 'EntropySolver: {} of the failed call (status -1) stored {}'
+    logged = [r for r in caplog.record_tuples if 'of the failed call (status -1)' in r[2]]
+    assert logged == [(es.logger.name, logging.WARNING, head.format(*e)) for e in expected]
+    for text in (ledger, guard, *([msg] if replay else [])):
+        assert sum(text in r[2] for r in caplog.record_tuples) == 1, text

@@ -754,9 +754,7 @@ def test_the_largest_core_top_change_of_the_first_chunk_sets_the_core_bound():
 
 
 def test_stored_errors_lists_every_check_of_the_call_once():
-    """stored_errors names each check with its error: the replay errors by kind, then the CMB
-    ledger, the table guard and the regime check; a missing check or one without an error adds
-    nothing."""
+    """Only checks with errors appear, once each in logging order."""
     quad = SimpleNamespace(errors={}, ledger=None)
     stream = SimpleNamespace(quad=quad, guard=SimpleNamespace(error=None), regime=None)
     assert st.stored_errors(stream) == []
