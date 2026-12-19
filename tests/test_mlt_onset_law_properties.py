@@ -62,6 +62,7 @@ def test_the_weight_is_0_on_a_stable_face_and_1_beyond_one_width(dsdr, width):
 
 @pytest.mark.physics_invariant
 @NO_DEADLINE
+@example(a=-1.0, b=-0.5, width=1.0)
 @example(a=-0.9000000000000014, b=-0.9000000000000012, width=1.0)
 @given(a=GRADIENTS, b=GRADIENTS, width=WIDTHS)
 def test_the_weight_never_falls_as_the_gradient_grows_more_unstable(a, b, width):

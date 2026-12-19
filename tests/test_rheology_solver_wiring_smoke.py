@@ -853,9 +853,10 @@ def test_local_closure_mode_positive_kappah_floor_entropy_state_update() -> None
     # The CMB node takes its own mixing-length value or its own floor, whichever is larger.
     no_floor = _make_solver(replace(params, energy=replace(params.energy, kappah_floor=0.0)))
     no_floor.dSdt(0.0, s_profile)
-    kh_mlt_0 = float(no_floor.state.eddy_diffusivity[0])
+    # The nearest-boundary length vanishes at the CMB alone in this pair.
+    assert no_floor.state.eddy_diffusivity[0] == 0.0 < no_floor.state.eddy_diffusivity[1]
     assert solver.state.eddy_diffusivity[0] == pytest.approx(
-        max(kh_mlt_0, kh_expected_min[0]), rel=1e-12, abs=0.0
+        kh_expected_min[0], rel=1e-12, abs=0.0
     )
 
     rhs_jax = np.asarray(dSdt(0.0, jnp.asarray(s_profile), args_jax))
@@ -915,6 +916,7 @@ def test_rhs_parity_rheology_on_energy_balance_mode() -> None:
     denom = float(np.max(np.abs(rhs_np)))
     assert float(np.max(np.abs(rhs_np - rhs_off))) / denom >= 1.0e-5
     rhs_jax = np.asarray(dSdt_energy_balance(0.0, jnp.asarray(y_eb), args_eb))
+    assert rhs_jax[0] == pytest.approx(rhs_np[0], rel=1e-10, abs=0.0)
     rel_diff = float(np.max(np.abs(rhs_np - rhs_jax)) / denom)
     assert rel_diff <= 1.0e-10
 
