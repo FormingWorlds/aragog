@@ -56,8 +56,9 @@ REQUIRED_TABLES = [
 ]  # thermal_exp: optional
 PLOTTED = ('g', 'miss', 'pred', 'pred_cp')
 ROW_KEYS = ('g0', *PLOTTED)
-# 10x, rounded up, the largest shift of a row value over starts changed by 1e-14 to 1e-11 and
-# solver tolerances x0.99 and x1.01 (macOS); Validation core.md section 16 lists the weak keys
+# 6.5x (g0 1.15) and 10x to 113x (other starts) the largest shift of a row value over starts
+# changed by +-1e-14 to +-1e-11 and solver tolerances x0.99 and x1.01 (macOS); Validation
+# core.md section 16 lists the weak keys
 ROWS_TOL = {'band': 2.0e-5, -0.04: 3.0e-3, -0.02: 3.0e-5, 1.1: 2.0e-3, 1.15: 1.0e-3}
 
 
