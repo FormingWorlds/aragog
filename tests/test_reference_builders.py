@@ -71,6 +71,21 @@ def test_a_cut_of_the_stored_tables_gives_the_stored_tables_and_masks(fix):
         assert 0 < kept[k].sum() < kept[k].size
 
 
+def test_the_windows_reach_a_cmb_node_and_a_bc5_surface_beyond_the_phase_boundaries(fix):
+    """Cells at 4000 J/kg/K, the CMB node at 1000 J/kg/K below the solidus and a BC 5 surface at
+    12000 J/kg/K above the liquidus: the state and melt windows span 1000 to 12000 J/kg/K."""
+    n, sc, off = fix['meta']['n'], fix['sc'], fix['meta']['off']
+    y0 = fix['y0'].copy()
+    y0[:n], y0[n] = 4000.0 / sc[:n], -3000.0 / (off * sc[n])
+    bc = copy.copy(fix['data'][1])
+    object.__setattr__(bc, 'outer_bc_type', 5)
+    object.__setattr__(bc, 'S_surf', 12000.0)
+    data = (fix['data'][0], bc, *fix['data'][2:])
+    win = b3099.windows(data, fix['consts'][1], y0, sc, off)[1]
+    for key in ('state', 'melt'):
+        np.testing.assert_allclose(win[key], (1000.0, 12000.0), rtol=1e-12)
+
+
 def test_cutting_the_tables_at_their_last_pressure_keeps_that_row(fix):
     """``cut_eos`` with the deepest pressure of the tables keeps every row instead of reading past
     the last one."""
@@ -125,7 +140,7 @@ def test_a_builder_records_the_commit_of_a_clean_tree_with_its_inputs(monkeypatc
     monkeypatch.setattr(module.subprocess, 'run', _git(seen))
     assert module.commit() == SHA
     paths = next(c for c in seen if 'status' in c)
-    assert '--untracked-files=all' in paths
+    assert '--porcelain' in paths and '--untracked-files=all' in paths
     paths = paths[paths.index('--') + 1 :]
     want = {'src', str(Path(module.__file__).resolve().relative_to(module.ROOT))}
     if module is b06:
@@ -166,14 +181,14 @@ def case06():
 
 
 def test_the_stored_case_06_law_state_is_steady(case06):
-    """The law at its default width; finite positive temperatures and heat production H; max
+    """The law at its default width; finite positive temperatures and positive heat production H; max
     |dS/dt| below 1e-9 J/kg/K/yr; and, with no heat through the CMB, the finite-volume balance
     |F_top A_top / (H M) - 1| = |sum m T dS/dt| / (H M yr) <= max |dS/dt| max(T) / (H yr), plus
     eps R_out / (D / 2n), the round-off of the half-cell width at the surface."""
     snap, spec = case06
     t, h, rhs = np.asarray(snap['T_stag_final']), snap['H_W_per_kg'], np.abs(snap['rhs_final'])
     assert snap['mlt_switch_width'] == MLT_SWITCH_WIDTH_DEFAULT
-    assert np.all(np.isfinite(t) & (t > 0.0)) and np.isfinite(h) and h > 0.0
+    assert np.all(np.isfinite(t) & (t > 0.0)) and h > 0.0
     assert np.all(rhs < MAX_RHS) and snap['max_abs_rhs_J_kg_K_yr'] == rhs.max()
     f, rho = spec['R_in_m'] / spec['R_out_m'], spec.get('rho_kg_per_m3', 4000.0)
     bal = snap['F_top_W_m2'] / (rho * h * spec['D_m'] * (1.0 + f + f * f) / 3.0)
@@ -187,20 +202,34 @@ def test_the_stored_case_06_law_state_is_steady(case06):
         ('T_stag_final', float('inf')),
         ('T_stag_final', float('nan')),
         ('T_stag_final', -5.0),
+        ('T_stag_final', 0.0),
         ('rhs_final', 1.0e-9),
+        ('max_abs_rhs_J_kg_K_yr', 2.0e-12),
         ('H_W_per_kg', float('inf')),
+        ('H_W_per_kg', 0.0),
         ('F_top_W_m2', 8.510673781559167),  # 20 ppm above the stored flux
         ('mlt_switch_width', 0.0),
     ],
     ids=str,
 )
 def test_a_case_06_state_that_is_not_steady_fails_the_check(case06, key, value):
-    """A temperature that is infinite, NaN or negative, |dS/dt| at 1e-9 J/kg/K/yr, infinite heat
-    production, a surface flux 20 ppm off the heat production, or the hard switch fails it."""
+    """A temperature that is infinite, NaN, negative or 0, |dS/dt| at 1e-9 J/kg/K/yr (with its
+    stored maximum), a stored maximum that is not the maximum, infinite or zero heat production, a
+    surface flux 20 ppm off the heat production, or the hard switch fails it."""
     snap = copy.deepcopy(case06[0])
     if isinstance(snap[key], list):
         snap[key][3] = value
     else:
         snap[key] = value
+    if key == 'rhs_final':
+        snap['max_abs_rhs_J_kg_K_yr'] = value
     with pytest.raises(AssertionError):
         test_the_stored_case_06_law_state_is_steady((snap, case06[1]))
+
+
+def test_a_case_06_state_inside_the_balance_bound_passes_the_check(case06):
+    """A surface flux 1.35e-11 above the stored one puts the balance 1.2e-11 off 1: inside the bound
+    1.30e-11, outside each of its 2 terms alone (8.6e-12 and 4.4e-12)."""
+    snap = copy.deepcopy(case06[0])
+    snap['F_top_W_m2'] *= 1.0 + 1.35e-11
+    test_the_stored_case_06_law_state_is_steady((snap, case06[1]))

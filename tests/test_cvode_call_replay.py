@@ -144,3 +144,12 @@ def test_the_cmb_node_ends_within_the_bound_of_its_radau_reference(call):
     Radau node within 1e-3 of the call length)."""
     fix, y_out, *_ = call
     assert abs(node(fix, y_out[-1]) - node(fix, fix['yr'])) <= fix['tube_node']
+
+
+def test_a_replay_that_stops_early_returns_only_the_times_it_reached(call):
+    """A budget of 5 steps per output interval stops the call: a CVODE error flag, and the output
+    times reached, one per returned state."""
+    fix = call[0]
+    y, t, flag, _ = replay(dict(fix, meta=dict(fix['meta'], max_steps=5)))
+    assert flag < 0 and 1 <= t.size < fix['tspan'].size and y.shape[0] == t.size
+    np.testing.assert_array_equal(t, fix['tspan'][: t.size])
