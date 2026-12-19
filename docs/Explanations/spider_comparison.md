@@ -53,7 +53,7 @@ See [Phi step cap](../How-to/phi-step-cap.md) for tuning guidance.
 
 ## Where the two codes should agree
 
-In `core_bc = energy_balance` mode, with `mlt_switch_width = 0`, `convective_threshold = 0`, matching `matprop_smooth_width` and the SPIDER-bundled P-S tables, the formulas below agree with those of SPIDER. The eddy diffusivity of the 2 boundary nodes differs, because the 2 codes take it from different nodes ([Convective threshold](#convective-threshold)), and while the CMB node is inside the melt band or its smoothing bands the closure factors also differ ([the entropy slope at the CMB node](core_bc.md#the-entropy-slope-at-the-cmb-node)). No test of the test suite runs both codes on one planet and compares the evolution.
+In `core_bc = energy_balance` mode, with `mlt_switch_width = 0`, `convective_threshold = 0`, matching `matprop_smooth_width` and the SPIDER-bundled P-S tables, the formulas below agree with those of SPIDER. The eddy diffusivity of the 2 boundary nodes can differ, because the 2 codes take it from different nodes ([Convective threshold](#convective-threshold)), and while the CMB node is inside the melt band or its smoothing bands the closure factors also differ ([the entropy slope at the CMB node](core_bc.md#the-entropy-slope-at-the-cmb-node)). No test of the test suite runs both codes on one planet and compares the evolution.
 
 - The bit-parity helper-formula tests in `tests/test_entropy_pytest.py::TestEnergyBalanceCoreBC::test_energy_balance_rhs_bit_parity_prescribed_inputs` reproduce the SPIDER `bc.c:76-131` evaluation to machine precision on hand-computed inputs. The test passes the heat capacity directly, so it checks the formula, not the factor the solver passes in the mush.
 - The Adams-Williamson density profile in `eos_method = 1` matches the exponential form $\rho(z) = \rho_s \exp(\beta z)$ that SPIDER uses (`eos_adamswilliamson.c:104`) when the same $\beta$ is configured; the `adams_williamson_beta` config knob accepts $\beta$ directly so that the two codes share an unambiguous scale.
@@ -74,7 +74,7 @@ Aragog adds 3 things that SPIDER does not have:
 
 Apart from the floor, the 2 codes therefore differ at unstable nodes by a relative amount of at most $w/|\partial S/\partial r|$ by default, and at nodes with $-D < \partial S/\partial r < 0$ when $w = 0$; on a stable node neither code has an eddy diffusivity.
 At the CMB node SPIDER takes the mixing-length eddy diffusivity of node 1 (`energy.c`), while Aragog applies the law of node 0 itself ([Heat transport](heat_transport.md#eddy-diffusivity-at-the-cmb-node)), so the 2 codes also differ there.
-At the surface node SPIDER takes the eddy diffusivity of the node below; Aragog evaluates the law with the mixing length and properties of the surface node and the entropy gradient of the node below, or, with a prescribed surface temperature (`outer_boundary_condition = 5`), the gradient over the top half cell and no floor.
+At the surface node SPIDER takes the eddy diffusivity of the node below, and Aragog evaluates the law at the surface node itself.
 With $w = 0$ and the default $D = 0$, Aragog has the SPIDER switch except at the 2 boundary nodes; see [Heat transport](heat_transport.md#the-hard-switch-and-the-convective-threshold).
 
 ### Mixing flux

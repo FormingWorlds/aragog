@@ -558,7 +558,7 @@ In this section $x = -\partial S/\partial r$, and $a$ is the factor of the invis
 
 ### Zero width gives the hard switch
 
-**Why this check exists.** With $w = 0$ the law must be the hard switch of older Aragog versions, so that older results stay comparable. This code differs from it only in $\kappa_h$ at the CMB node (below). With `core_bc = 'energy_balance'` or `'gradient'` that value enters the CMB flux, so a run at $w = 0$ can differ from an older run.
+**Why this check exists.** With $w = 0$ the law must be the hard switch of older Aragog versions, so that older results stay comparable. This code differs from it only in $\kappa_h$ at the CMB node (below). Where the solver takes the CMB flux from that node (`inner_boundary_condition = 3`, or `1` with `core_bc = 'energy_balance'` or `'gradient'`), a run at $w = 0$ can differ from an older run.
 
 **What it tests.** At $w = 0$ the JAX `compute_mlt` runs on 14 gradients from $-1$ to $10^{-4}$, with $D = 0$ and $D = 10^{-6}$, in 3 regimes. The NumPy right-hand side of a 15-node solver runs on 9 entropy profiles. The test compares 57 arrays: $\kappa_h$, $\kappa_c$, the Reynolds number, the viscous velocity, $\mathrm{d}S/\mathrm{d}t$ and $\partial S/\partial r$.
 
