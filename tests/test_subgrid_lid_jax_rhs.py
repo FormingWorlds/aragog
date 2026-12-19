@@ -265,8 +265,8 @@ def _assert_rhs_parity(s, rtol_top=1e-12):
 
 
 @pytest.mark.physics_invariant
-@pytest.mark.parametrize('cap', ['fixed', 'rate'])
-def test_lid_hands_over_inside_a_call_on_the_jax_factory(cap):
+@pytest.mark.parametrize('cap, reject', [('fixed', False), ('rate', False), ('fixed', True)])
+def test_lid_hands_over_inside_a_call_on_the_jax_factory(cap, reject, monkeypatch):
     """Without the solid rheology a top cell 0.2 J/kg/K above its solidus cools through it
     inside a 1-yr CVODE call on the JAX factory, with no root replaced: the lid hands over and
     ends at exactly 0, and the step ledger closes to 1e-10 of the surface power."""
@@ -288,9 +288,35 @@ def test_lid_hands_over_inside_a_call_on_the_jax_factory(cap):
         return rhs_fn, jac_fn
 
     s.set_jax_cvode_factory(factory)
+    native, calls = es._cvode, []
+
+    def observe(rhs, **opts):
+        """Check each CVODE instance before and after the handover."""
+        solver = native(rhs, **opts)
+        keys = ('NonlinConvCoef', 'LSetupFrequency', 'JacEvalFrequency')
+        assert tuple(solver.settings[k] for k in keys) == (1e-6, 1, 1)
+        calls.append(s._lid_handover_time)
+        return solver
+
+    monkeypatch.setattr(es, '_cvode', observe)
+    if reject:
+        start = getattr(s, '_solution', None)
+
+        def refuse(quad, sol):
+            """Reject the CVODE quadrature after the actual root crossing."""
+            assert 0.0 < s._lid_handover_time < 1.0 and info['info']['rhs_calls'] > 0
+            raise es.CMBClosureError('rejected quadrature')
+
+        monkeypatch.setattr(es.EnergyQuadrature, 'result', refuse)
+        with pytest.raises(es.CMBClosureError, match='rejected quadrature'):
+            s.solve()
+        assert s._solution is start
+        assert math.isnan(s._lid_handover_time)
+        return
     s.solve()
     assert s._solution.status == 0 and info['info']['rhs_calls'] > 0
     assert 0.0 < s.get_state().lid_handover_time < 1.0
+    assert math.isnan(calls[0]) and calls[-1] == s.get_state().lid_handover_time
     assert s._solution.y[-2, 0] > 0.0 and np.all(s._solution.y[-2:, -1] == 0.0)
     ei = s._solution.energy_integrals
     assert abs(ei['solver_residual']) <= 1e-10 * abs(ei['F_int'])
