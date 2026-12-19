@@ -45,7 +45,7 @@ When solid-state mantle rheology is enabled, the mixing-length profile boundary 
 How does the mixing-length law turn on where the entropy gradient changes sign?
 With a hard switch, $\kappa_h$ is 0 on one side of $\partial S/\partial r = 0$ and rises as $(-\partial S/\partial r)^{1/2}$ on the other side, with an infinite slope at 0, and the floor turns on with a step there.
 By default Aragog turns the mixing-length law on over a small width $w$ (`energy.mlt_switch_width`, default $10^{-8}$ J kg$^{-1}$ K$^{-1}$ m$^{-1}$) on the unstable side only.
-A face with $\partial S/\partial r \ge 0$ carries no eddy flux, as with the hard switch.
+A face with $\partial S/\partial r \ge 0$ carries no eddy flux (exceptions: [No eddy flux on a stable face](#no-eddy-flux-on-a-stable-face)), as with the analytic hard switch and its JAX code at `convective_threshold` = 0; the NumPy hard switch keeps a residual drive at $\partial S/\partial r = 0$.
 
 With $x = -\partial S/\partial r$, the drive $d$ and the weight $r$ of the floor and of $\kappa_c$ are
 
@@ -71,7 +71,7 @@ with $\kappa_{h,0}$ the hard-switch value at the same gradient.
 On the inviscid branch $\kappa_h = a\,d^{1/2}$, with $a = l\,[\alpha g T l^2/(16 c_p)]^{1/2}$.
 For a melt cell with $l = 10^5$ m, $\alpha = 3\times10^{-5}$ K$^{-1}$, $g = 9.81$ m s$^{-2}$, $T = 4000$ K and $c_p = 1000$ J kg$^{-1}$ K$^{-1}$:
 
-- at $x \le 0$, $\kappa_h$ and the flux are 0, as with the hard switch;
+- at $x \le 0$, $\kappa_h$ and the flux are 0, as with the analytic hard switch at `convective_threshold` = 0;
 - at $x = w$, $\kappa_h$ is 6065 m$^2$ s$^{-1}$, 0.707 times the hard-switch value of 8578 m$^2$ s$^{-1}$;
 - at $x = 5w$ the ratio is 0.913, at $x = 100w$ it is 0.995.
 
@@ -95,7 +95,7 @@ The drive and the weight $r$ are both 0 there, so neither the mixing-length valu
 With a positive `eddy_diffusivity_chemical`, $\kappa_c$ is 0 on every face with $\partial S/\partial r \ge 0$, the CMB face included, so the chemical mixing flux $F_\mathrm{mix}$ ([Two-phase flow](two_phase_flow.md#chemical-mixing-of-melt-fraction)) does not act across a stable face.
 Heat then crosses a stable face by conduction, and by gravitational separation where that is on ([Gravitational separation of melt](heat_transport.md#gravitational-separation-of-melt)).
 The exception is node 0 with `inner_boundary_condition = 2` and `3`: it takes the mixing-length value of node 1, so a stable CMB face below an unstable node 1 has the mixing-length $\kappa_h$ of node 1, or the floor of node 0 where that is larger ([Eddy diffusivity at the CMB node](heat_transport.md#eddy-diffusivity-at-the-cmb-node)).
-The hard switch ($w = 0$) differs: its floor acts wherever $\partial S/\partial r < D$, so a stable face below `convective_threshold` has the floor ([The hard switch and the convective threshold](heat_transport.md#the-hard-switch-and-the-convective-threshold)), and the NumPy path keeps a residual drive near $\partial S/\partial r = 0$ ([The NumPy and JAX right-hand sides inside the switch](../Validation/numerics.md#the-numpy-and-jax-right-hand-sides-inside-the-switch)).
+The hard switch ($w = 0$) differs: its floor term acts on every face with $\partial S/\partial r < D$ except a surface held at its temperature (`outer_boundary_condition = 5`), so a stable face below `convective_threshold` has the floor term ([The hard switch and the convective threshold](heat_transport.md#the-hard-switch-and-the-convective-threshold)), and the NumPy path keeps a residual drive near $\partial S/\partial r = 0$ ([The NumPy and JAX right-hand sides inside the switch](../Validation/numerics.md#the-numpy-and-jax-right-hand-sides-inside-the-switch)).
 
 Each right-hand-side evaluation of the NumPy path checks this.
 `check_mlt_diffusivities` raises `MLTDiffusivityError` when a stable face has a $\kappa_h$ or $\kappa_c$ other than 0 under the onset law (the $\kappa_h$ of that CMB node excepted), so a fault stops the call instead of passing.

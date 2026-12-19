@@ -754,20 +754,14 @@ def test_the_largest_core_top_change_of_the_first_chunk_sets_the_core_bound():
 
 
 def test_stored_errors_lists_every_check_of_the_call_once():
-    """stored_errors gives the replay errors, then the error of the CMB ledger, the table guard and
-    the regime check, in that order; a missing check or one without an error adds nothing."""
+    """Only checks with errors appear, once each in logging order."""
+    quad = SimpleNamespace(errors={}, ledger=None)
+    stream = SimpleNamespace(quad=quad, guard=SimpleNamespace(error=None), regime=None)
+    assert st.stored_errors(stream) == []
     err = [RuntimeError(f'injected {k}') for k in range(5)]
-    full = SimpleNamespace(
-        quad=SimpleNamespace(
-            errors={'rhs': err[0], 'core': err[1]}, ledger=SimpleNamespace(error=err[2])
-        ),
-        guard=SimpleNamespace(error=err[3]),
-        regime=SimpleNamespace(error=err[4]),
-    )
-    assert st.stored_errors(full) == err
-    empty = SimpleNamespace(
-        quad=SimpleNamespace(errors={}, ledger=None),
-        guard=SimpleNamespace(error=None),
-        regime=None,
-    )
-    assert st.stored_errors(empty) == []
+    quad.errors = {'loop': err[0], 'core': err[1]}
+    quad.ledger = SimpleNamespace(error=err[2])
+    stream.guard.error = err[3]
+    stream.regime = SimpleNamespace(error=err[4])
+    names = ['energy replay (loop)', 'energy replay (core)', 'CMB ledger', 'table guard']
+    assert st.stored_errors(stream) == list(zip([*names, 'regime check'], err))

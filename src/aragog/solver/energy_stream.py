@@ -215,15 +215,17 @@ def feed(consumers, t_pts, y_pts, change=None) -> None:
             consumer.add(t_pts[a : a + CHUNK], y_pts[:, a : a + CHUNK], c)
 
 
-def stored_errors(stream) -> list[Exception]:
-    """Errors that the checks of one call stored: the energy replay, then the CMB ledger, the
-    table guard and the regime check. A call that CVODE ends raises them; a failed call logs them."""
+def stored_errors(stream) -> list[tuple[str, Exception]]:
+    """Return (check, error) pairs in the order a failed call logs them."""
     quad = stream.quad
-    checks = (quad.ledger, stream.guard, stream.regime)
-    return [
-        *quad.errors.values(),
-        *(c.error for c in checks if c is not None and c.error is not None),
-    ]
+    found = [(f'energy replay ({kind})', exc) for kind, exc in quad.errors.items()]
+    checks = (
+        ('CMB ledger', quad.ledger),
+        ('table guard', stream.guard),
+        ('regime check', stream.regime),
+    )
+    found.extend((name, c.error) for name, c in checks if c is not None and c.error is not None)
+    return found
 
 
 def _negative_part(p0: npt.NDArray, p1: npt.NDArray) -> npt.NDArray:

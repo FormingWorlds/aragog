@@ -278,8 +278,8 @@ def _const_solver(grad, floor=1.0e8):
 def test_the_numpy_law_matches_its_closed_form_against_the_hard_switch():
     """On the NumPy state with the floor off, faces at dS/dr = -u w (u from 1e-2 to 1e4) give
     kappa_h = kappa_h(w = 0) (u / (u + 1))^p and kappa_c = kappa_c(w = 0) (u / (u + 1))^p r(u) to
-    1e-12, p = 1/2 or 1 by the Reynolds number of the face, and faces at dS/dr >= 0 give 0 under
-    both laws."""
+    1e-12, p = 1/2 or 1 by the Reynolds number of the face; faces at dS/dr >= 0 give 0 under
+    the onset law, and the hard switch gives 0 at dS/dr > 0 but a residual at dS/dr = 0."""
     from aragog.utilities import onset_ramp
 
     u = np.logspace(-2, 4, 25)
@@ -374,12 +374,18 @@ def test_jax_factory_with_another_cmb_rule_is_refused(inner_bc, flag):
         solver._check_jax_factory_width(SimpleNamespace(phase_params=params))
         assert solver._jax_cvode_factory is factory
         return
+
+    def kept(scales, mode):
+        return None, None
+
+    solver.set_jax_cvode_factory(kept)  # a refused factory must not replace it
     with pytest.raises(ValueError, match=rf'cmb_from_node_1 \({flag}\) does not match'):
         solver.set_jax_cvode_factory(None, phase_params=params)
     with pytest.raises(ValueError, match=rf'inner_boundary_condition {inner_bc}'):
         solver.set_jax_cvode_factory(factory)
     with pytest.raises(ValueError, match=rf'inner_boundary_condition {inner_bc}'):
         solver._check_jax_factory_width(SimpleNamespace(phase_params=params))
+    assert solver._jax_cvode_factory is kept
 
 
 def _not_checked(*args):

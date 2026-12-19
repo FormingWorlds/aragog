@@ -5764,9 +5764,9 @@ class EntropySolver:
             When the CVODE steps of the call, summed over its segments and its repeat, go past
             ``solver.max_steps_per_call``; the solver holds the solution of the call start.
         MLTDiffusivityError
-            When a finite state of the NumPy right-hand side or of the energy replay gives a
-            negative or non-finite kappa_h or kappa_c; the solver holds the solution of the call
-            start. A call that CVODE fails logs the errors of its energy replay instead.
+            When a finite NumPy state gives a negative or non-finite kappa_h or kappa_c; after a
+            raise in the energy replay of a scipy call the solver holds the solution of the call
+            start. When CVODE fails for another reason, an error of the energy replay is logged.
         """
         if _start is _CALL_START:  # one step count per call, over its repeats and reruns
             self._call_steps = 0
@@ -6718,9 +6718,10 @@ class EntropySolver:
         sol.lid_weight_max = math.nan  # the energy replay sets it with a lid
         if self.stop_early:
             sol.energy_integrals = dict.fromkeys(_ZERO_ENERGY_INTEGRALS, math.nan)
-            for exc in () if stream is None else stored_errors(stream):
+            for check, exc in () if stream is None else stored_errors(stream):
                 logger.warning(  # a stored error is raised only for a call that CVODE ends
-                    'EntropySolver: a check of the failed call (status %d) stored %s: %s',
+                    'EntropySolver: %s of the failed call (status %d) stored %s: %s',
+                    check,
                     sol.status,
                     type(exc).__name__,
                     exc,

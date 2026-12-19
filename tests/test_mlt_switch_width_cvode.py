@@ -72,18 +72,18 @@ def test_a_real_jax_factory_at_another_width_is_refused():
 def test_a_jax_rhs_with_another_cmb_rule_is_refused_before_cvode(monkeypatch):
     """A factory without PhaseParams passes registration; the right-hand side it returns carries
     cmb_from_node_1 True, the CMB rule of inner BC 2 and 3, so solve() refuses it for inner BC 1
-    before CVODE takes a step."""
-    from aragog.jax import phase
+    before CVODE starts."""
     from tests import test_cmb_closure_ledger as led
 
+    def no_cvode(*args, **kwargs):
+        raise AssertionError('CVODE started with a right-hand side of another CMB rule')
+
     solver = led._solver(0.9, end_time=20.0, solver_method='cvode', use_jax_jacobian=True)
-    real = phase.PhaseParams
-    monkeypatch.setattr(
-        phase, 'PhaseParams', lambda **kw: real(**{**kw, 'cmb_from_node_1': True})
-    )
-    factory, calls = led._jax_factory(solver)  # builds its PhaseParams once, here
-    monkeypatch.setattr(phase, 'PhaseParams', real)
+    with monkeypatch.context() as m:  # the factory takes the CMB rule of inner BC 2
+        m.setattr(solver.parameters.boundary_conditions, 'inner_boundary_condition', 2)
+        factory, calls = led._jax_factory(solver)
     solver.set_jax_cvode_factory(factory)
+    monkeypatch.setattr(solver, '_solve_cvode', no_cvode)
     with pytest.raises(ValueError, match=r'cmb_from_node_1 \(True\) does not match .* 1$'):
         solver.solve()
     assert calls['n'] == 1 and getattr(solver, '_solution', None) is None
