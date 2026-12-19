@@ -243,7 +243,7 @@ def test_0d_stagnant_lid_reference_and_yield_thinning(validation_plot) -> None:
             cmb_cell_thickness=0.0,
             surface_cell_thickness=0.0,
         ),
-        energy=dataclasses.replace(base_params.energy, kappah_floor=0.0),
+        energy=dataclasses.replace(base_params.energy, kappah_floor=0.0, mlt_switch_width=0.0),
         phase_solid=dataclasses.replace(
             base_params.phase_solid, viscosity=p0d.viscosity_solid, rheology=rheo_cal
         ),
@@ -389,6 +389,7 @@ def test_0d_stagnant_lid_reference_and_yield_thinning(validation_plot) -> None:
                 solver_method='cvode',
                 use_jax_jacobian=False,
                 kappah_floor=0.0,
+                mlt_switch_width=0.0,
             ),
             initial_condition=_InitialConditionParameters(
                 initial_condition=1, surface_temperature=ti_nom_m, basal_temperature=ti_nom_m
@@ -795,10 +796,10 @@ def test_solid_state_convection_tutorial_blocks_run_and_match_page(monkeypatch, 
     captured = capsys.readouterr().out
     expected_lines = [
         'Rheology off: status=0, eta_surf=3.000e+17 Pa s, eta_cmb=1.664e+17 Pa s, '
-        'eta_diff_cmb=3.000e+17 Pa s, max_jconv=161063.04 W/m^2, max_kappah=15.6253 m^2/s, '
+        'eta_diff_cmb=3.000e+17 Pa s, max_jconv=161062.05 W/m^2, max_kappah=15.6251 m^2/s, '
         'T_magma=782.15 K, T_core=3566.07 K',
         'Rheology on: status=0, eta_surf=9.076e+27 Pa s, eta_cmb=1.916e+18 Pa s, '
-        'eta_diff_cmb=3.601e+18 Pa s, max_jconv=534.83 W/m^2, max_kappah=0.0573 m^2/s, '
+        'eta_diff_cmb=3.601e+18 Pa s, max_jconv=534.82 W/m^2, max_kappah=0.0573 m^2/s, '
         'T_magma=782.06 K, T_core=3566.07 K',
         'has_lid:     True',
         'd_lid:       33.11 km',
@@ -820,14 +821,14 @@ def test_solid_state_convection_tutorial_blocks_run_and_match_page(monkeypatch, 
     for token in (
         '3.000e+17',
         '1.664e+17',
-        '161063.04',
-        '15.6253',
+        '161062.05',
+        '15.6251',
         '782.15',
         '3566.07',
         '9.076e+27',
         '1.916e+18',
         '3.601e+18',
-        '534.83',
+        '534.82',
         '0.0573',
         '782.06',
         '33.11',

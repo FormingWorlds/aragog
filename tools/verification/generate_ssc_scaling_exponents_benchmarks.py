@@ -218,8 +218,11 @@ def compute_discrete_conduction_floor_n100() -> dict[str, float]:
     }
 
 
-def build_scaling_case_params(spec: dict[str, Any]) -> Parameters:
-    """Construct ``Parameters`` for a single planar internal-heating scaling case."""
+def build_scaling_case_params(
+    spec: dict[str, Any], mlt_switch_width: float = 0.0
+) -> Parameters:
+    """Construct ``Parameters`` for a single planar internal-heating scaling case, by default
+    with the hard switch (``mlt_switch_width`` 0) of the stored states."""
     rho = float(spec.get('rho_kg_per_m3', 4000.0))
     cp = float(spec.get('cp_J_per_kg_K', 100000.0))
     k_cond = float(spec.get('k_thermal_W_per_m_K', 400.0))
@@ -271,6 +274,7 @@ def build_scaling_case_params(spec: dict[str, Any]) -> Parameters:
             solver_method='cvode',
             use_jax_jacobian=False,
             kappah_floor=0.0,
+            mlt_switch_width=mlt_switch_width,
         ),
         initial_condition=_InitialConditionParameters(
             initial_condition=1, surface_temperature=t_i_nom, basal_temperature=t_i_nom
@@ -367,7 +371,9 @@ def evaluate_live_snapshot(
     }
 
 
-def run_single_steady_case(spec: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
+def run_single_steady_case(
+    spec: dict[str, Any], mlt_switch_width: float = 0.0
+) -> tuple[dict[str, Any], dict[str, Any]]:
     """Integrate a single scaling case to statistical steady state in 8-chunk doublings."""
     cid = str(spec['case_id'])
     d_m = float(spec['D_m'])
@@ -389,7 +395,7 @@ def run_single_steady_case(spec: dict[str, Any]) -> tuple[dict[str, Any], dict[s
     with unbounded_cvode_step():
         chunks = 8
         for t_end in (4.0e10, 8.0e10, 1.6e11, 3.2e11):
-            params = build_scaling_case_params(spec)
+            params = build_scaling_case_params(spec, mlt_switch_width)
             solver = EntropySolver(params, entropy_eos=None)
             solver.initialize()
             solver.set_initial_entropy(3000.0)

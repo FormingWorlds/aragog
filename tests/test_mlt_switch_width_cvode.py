@@ -1,0 +1,102 @@
+"""A failed mixing-length diffusivity check inside a CVODE solve reaches the caller.
+
+Source: ``aragog.solver.entropy_solver`` (the NumPy CVODE right-hand side) and
+``aragog.solver.entropy_state.check_mlt_diffusivities``.
+"""
+
+from __future__ import annotations
+
+import numpy as np
+import pytest
+
+from tests.conftest import needs_eos
+
+pytest.importorskip('scikits_odes_sundials')
+
+pytestmark = [pytest.mark.smoke, pytest.mark.timeout(60)]
+
+
+@needs_eos
+def test_a_failed_diffusivity_check_inside_cvode_reaches_the_caller(monkeypatch):
+    """A failed check_mlt_diffusivities in the NumPy CVODE right-hand side ends the call with its
+    own error and message, not with a CVODE failure code."""
+    from aragog.solver import entropy_state
+    from tests.test_cmb_closure_ledger import _solver
+
+    real, calls = entropy_state.check_mlt_diffusivities, []
+
+    def negated(dsdr, kappa_h, kappa_c, *rest):
+        calls.append(1)  # the first evaluations run before CVODE starts
+        kh = kappa_h if len(calls) < 20 else -np.abs(kappa_h) - 1.0
+        real(dsdr, kh, kappa_c, *rest)
+
+    monkeypatch.setattr(entropy_state, 'check_mlt_diffusivities', negated)
+    solver = _solver(0.9, end_time=20.0, solver_method='cvode')
+    with pytest.raises(RuntimeError, match=r'mixing-length kappa_h\[0\] = ') as info:
+        solver.solve()
+    assert type(info.value).__name__ == 'MLTDiffusivityError'
+    assert any('_cvode' in f.name or 'rhs_fn' in f.name for f in info.traceback), (
+        'not raised in CVODE'
+    )
+
+
+@needs_eos
+def test_a_real_jax_factory_at_another_width_is_refused():
+    """A right-hand side of the real build_jax_rhs_and_jacobian carries its PhaseParams: the
+    solver keeps it at the width of its config and refuses it at another width."""
+    from types import SimpleNamespace
+
+    from aragog.config.energy import MLT_SWITCH_WIDTH_DEFAULT
+    from aragog.jax.phase import PhaseParams
+    from aragog.solver.entropy_solver import EntropySolver
+    from tests.conftest import EOS_DIR, entropy_eos_jax
+    from tests.test_cvode_jax_programs import _factory
+
+    eos = entropy_eos_jax(EOS_DIR)
+    solver = EntropySolver.__new__(EntropySolver)
+    solver.parameters = SimpleNamespace(
+        energy=SimpleNamespace(mlt_switch_width=MLT_SWITCH_WIDTH_DEFAULT),
+        boundary_conditions=SimpleNamespace(inner_boundary_condition=1),
+    )
+    same, _ = _factory(
+        'quasi_steady', eos, PhaseParams(mlt_switch_width=MLT_SWITCH_WIDTH_DEFAULT)
+    )
+    other, _ = _factory('quasi_steady', eos, PhaseParams(mlt_switch_width=3.0e-8))
+    assert other.phase_params.mlt_switch_width == 3.0e-8
+    solver._check_jax_factory_width(same)
+    with pytest.raises(ValueError, match=r'mlt_switch_width \(3e-08\) does not match'):
+        solver._check_jax_factory_width(other)
+
+
+@needs_eos
+def test_a_failed_diffusivity_check_in_the_rate_cap_reaches_the_caller(monkeypatch):
+    """On the JAX right-hand side the NumPy state runs only in the max-step rule of the rate
+    cap; a failed check_mlt_diffusivities there ends the call and keeps the call start."""
+    from aragog.solver import entropy_solver as es
+    from aragog.solver import entropy_state
+    from tests.test_cmb_closure_ledger import _jax_factory, _solver
+
+    real, inside, failed = entropy_state.check_mlt_diffusivities, [False], []
+
+    def negated(dsdr, kappa_h, kappa_c, *rest):
+        failed.extend([1] if inside[0] else [])
+        kh = -np.abs(kappa_h) - 1.0 if inside[0] else kappa_h
+        real(dsdr, kh, kappa_c, *rest)
+
+    segments = es.EntropySolver._solve_cvode_segments
+
+    def flagged(self, *args, **kw):
+        inside[0] = True
+        try:
+            return segments(self, *args, **kw)
+        finally:
+            inside[0] = False
+
+    monkeypatch.setattr(entropy_state, 'check_mlt_diffusivities', negated)
+    monkeypatch.setattr(es.EntropySolver, '_solve_cvode_segments', flagged)
+    solver = _solver(0.9, end_time=20.0, solver_method='cvode', use_jax_jacobian=True)
+    solver.parameters.energy.phase_boundary_cap = 'rate'
+    solver.set_jax_cvode_factory(_jax_factory(solver)[0])
+    with pytest.raises(entropy_state.MLTDiffusivityError):
+        solver.solve()
+    assert failed == [1] and getattr(solver, '_solution', None) is None

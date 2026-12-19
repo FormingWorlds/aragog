@@ -70,7 +70,10 @@ def _phase(n_basic: int, melt_fraction) -> PhaseProperties:
     )
 
 
-_PARAMS = dict(kappah_floor=10.0, phi_rheo=0.4, phi_width=0.15, eddy_diff_thermal=1.0)
+# the hard switch (mlt_switch_width = 0), whose floor mask these tests pin
+_PARAMS = dict(
+    kappah_floor=10.0, phi_rheo=0.4, phi_width=0.15, eddy_diff_thermal=1.0, mlt_switch_width=0.0
+)
 
 
 def test_kappah_floor_off_in_stable_mushy_cell():
@@ -196,33 +199,20 @@ def test_threshold_is_strict_at_D(D):
     assert float(kh[3]) == 0.0 and float(kh[4]) == 0.0 and float(kc[3]) == 0.0
 
 
-def test_cmb_node_takes_the_mixing_length_of_node_1_and_its_own_floor():
-    """The CMB node takes the mixing-length kappa_h of node 1 (before the floor) or the
-    floor of node 0 under its own mask, whichever is larger. Across node 1 at 0 and D the
-    CMB value therefore follows only the mixing-length part of node 1, not its floor."""
+def test_cmb_node_does_not_depend_on_node_1():
+    """The CMB node takes the law of its own face gradient: with node 0 fixed, moving node 1
+    across 0 and D (from the mixing-length value to the floor alone to 0) leaves kappa_h[0] and
+    kappa_c[0] unchanged, bit for bit."""
     D = 1.0e-6
     params = PhaseParams(**_PARAMS, convective_threshold=D)
     ph, mesh = _phase(4, [0.4] * 4), _mesh(4, ml=1.0e5)
-    kh_floor = 10.0 * float(tanh_weight(jnp.asarray(0.4), 0.4, 0.15))
     # -1e-300, not the subnormal nextafter(0, -1), which XLA flushes to zero on the CPU.
-    xs = (-1.0e-300, 0.0, np.nextafter(D, 0.0), D)
-    for cmb in (-1.0e-4, 1.0e-4):
-        floor_0 = kh_floor if cmb < D else 0.0
+    xs = (-1.0e-4, -1.0e-300, 0.0, np.nextafter(D, 0.0), D, 1.0e-4)
+    for cmb in (-1.0e-4, 1.0e-7, 1.0e-4):
         out = [compute_mlt(jnp.array([cmb, x1, -D, -1.0e-4]), ph, mesh, params) for x1 in xs]
-        (kh, kc), band, edge, (kh_d, kc_d) = out
-        # Node 2 sits at -D, so it carries the mixing-length value of a gradient D.
-        kh_drive = float(kh[2])
-        assert float(kh[1]) == pytest.approx(kh_drive, rel=1e-12)
-        assert kh_drive > 1.0e3 * kh_floor
-        assert float(kc[1]) == pytest.approx(float(kc[2]), rel=1e-12)
-        assert float(kh[0]) == pytest.approx(kh_drive, rel=1e-12)
-        for kh_b, kc_b in (band, edge):
-            assert (
-                float(kh_b[1]) == pytest.approx(kh_floor, rel=1e-12) and float(kc_b[1]) == 0.0
-            )
-            assert float(kh_b[0]) == floor_0
-        assert float(kh_d[1]) == 0.0 and float(kc_d[1]) == 0.0
-        assert float(kh_d[0]) == floor_0
+        assert len({float(kh[1]) for kh, _ in out}) >= 3
+        for kh, kc in out:
+            assert float(kh[0]) == float(out[0][0][0]) and float(kc[0]) == float(out[0][1][0])
 
 
 def _kh_mlt(x, phi, **kw):
@@ -251,12 +241,11 @@ _KINDS = [
 @pytest.mark.parametrize('edt', [1.0, -1.0])
 @pytest.mark.parametrize(('kind', 'g', 'phi'), _KINDS)
 def test_cmb_node_known_answer_in_each_kind(kind, g, phi, edt):
-    """kh[0] = max(kh_mlt[1], kappah_floor f(phi_0) [dS/dr[0] < D]) in the 5 kinds of
+    """kh[0] = max(kh_mlt[0], kappah_floor f(phi_0) [dS/dr[0] < D]) in the 5 kinds of
     CMB state, for a scaled and a constant (``eddy_diff_thermal < 0``) diffusivity.
 
     Discriminating: in kind b node 1 sits on its floor (5 m^2/s) and the stable CMB node
-    must not take it; in kinds c and d node 0 takes the floor of its own melt fraction
-    (phi 0.6, about 9.4 m^2/s), not the floor of node 1 (phi 0.4, 5 m^2/s) or 0.
+    must not take it; in kind e node 0 takes the floor of its own melt fraction.
     """
     x = [g[0], g[1], -1.0e-4, -1.0e-4]
     ph = [phi[0], phi[1], 0.4, 0.4]
@@ -264,32 +253,33 @@ def test_cmb_node_known_answer_in_each_kind(kind, g, phi, edt):
     floor_0 = _floor(phi[0]) if g[0] < 0.0 else 0.0
     params = PhaseParams(**{**_PARAMS, 'eddy_diff_thermal': edt}, convective_threshold=0.0)
     kh, _ = compute_mlt(jnp.asarray(x), _phase(4, ph), _mesh(4, ml=1.0e5), params)
-    expect = max(float(kh_mlt[1]), floor_0)
+    expect = max(float(kh_mlt[0]), floor_0)
     assert float(kh[0]) == pytest.approx(expect, rel=1e-12, abs=0.0)
     if kind == 'b' and edt > 0:
         assert float(kh[1]) == pytest.approx(_floor(0.4), rel=1e-12)
-        assert float(kh[0]) < 1.0e-6 * float(kh[1])
-    if kind in ('c', 'd') and edt > 0:
-        assert float(kh[0]) == pytest.approx(_floor(0.6), rel=1e-12)
+        assert float(kh[0]) == 0.0
+    if kind == 'e' and edt > 0:
+        assert float(kh[0]) == pytest.approx(_floor(0.4), rel=1e-12)
 
 
 @pytest.mark.parametrize(('kind', 'g', 'phi'), [k for k in _KINDS if k[0] in 'cd'])
 def test_cmb_node_takes_its_own_zero_anchored_floor_with_rheology(kind, g, phi):
     """With the solid rheology on, the floor of node 0 uses the zero-anchored weight of its own
-    melt fraction: 0.298 m^2/s at 0.15, against 0.344 with the plain tanh weight and 5 for the
-    floor of node 1."""
+    melt fraction: 0.298 m^2/s at 0.15, against 0.344 with the plain tanh weight; node 0 sits at
+    dS/dr = -1e-31, so its mixing-length value is below the floor."""
     from aragog.rheology import SolidRheologyParams
     from aragog.utilities import zero_anchored_weight
 
     rheo = SolidRheologyParams(enabled=True)
-    x = [g[0], g[1], -1.0e-4, -1.0e-4]
+    x = [-1.0e-31, g[1], -1.0e-4, -1.0e-4]
     ph = [0.15, phi[1], 0.4, 0.4]
     kh_mlt = _kh_mlt(x, ph, rheology=rheo)
     floor_0 = 10.0 * float(zero_anchored_weight(tanh_weight, 0.15, 0.4, 0.15))
     assert abs(floor_0 - _floor(0.15)) > 0.04
     params = PhaseParams(**_PARAMS, convective_threshold=0.0, rheology=rheo)
     kh, _ = compute_mlt(jnp.asarray(x), _phase(4, ph), _mesh(4, ml=1.0e5), params)
-    assert float(kh[0]) == pytest.approx(max(float(kh_mlt[1]), floor_0), rel=1e-12, abs=0.0)
+    assert float(kh[0]) == pytest.approx(floor_0, rel=1e-12, abs=0.0)
+    assert float(kh_mlt[0]) < 1e-3 * floor_0
 
 
 def test_cmb_flux_steps_where_the_cmb_gradient_crosses_d():
@@ -307,12 +297,15 @@ def test_cmb_flux_steps_where_the_cmb_gradient_crosses_d():
 
 
 @pytest.mark.parametrize(('kind', 'g', 'phi'), _KINDS)
-def test_cmb_node_without_floor_is_the_copy_of_node_1(kind, g, phi):
-    """With ``kappah_floor = 0`` the CMB node equals node 1 bit for bit (the SPIDER rule)."""
-    x = jnp.asarray([g[0], g[1], -1.0e-4, -1.0e-4])
-    params = PhaseParams(**{**_PARAMS, 'kappah_floor': 0.0}, convective_threshold=0.0)
-    kh, _ = compute_mlt(x, _phase(4, [phi[0], phi[1], 0.4, 0.4]), _mesh(4, ml=1.0e5), params)
-    assert float(kh[0]) == float(kh[1])
+def test_cmb_node_equals_an_interior_node_of_the_same_state(kind, g, phi):
+    """The CMB node equals node 2 bit for bit when node 2 has the gradient and melt fraction of
+    node 0, with and without the floor."""
+    x = jnp.asarray([g[0], g[1], g[0], -1.0e-4])
+    for floor in (0.0, 10.0):
+        params = PhaseParams(**{**_PARAMS, 'kappah_floor': floor}, convective_threshold=0.0)
+        ph = _phase(4, [phi[0], phi[1], phi[0], 0.4])
+        kh, kc = compute_mlt(x, ph, _mesh(4, ml=1.0e5), params)
+        assert float(kh[0]) == float(kh[2]) and float(kc[0]) == float(kc[2])
 
 
 def test_unstable_node_gets_at_least_the_drive_of_D():

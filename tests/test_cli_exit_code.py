@@ -76,6 +76,16 @@ def test_solver_output_failed(status, failed):
 
 @pytest.mark.smoke
 @needs_eos
+def test_step_bound_exits_non_zero_with_the_message(tmp_path):
+    pytest.importorskip('scikits_odes_sundials')  # the bound acts on the CVODE path only
+    result = _run(tmp_path, 'solver.max_steps_per_call=5')
+    assert result.exit_code == 1, result.output
+    assert 'after 6 CVODE steps (bound solver.max_steps_per_call = 5)' in result.output
+    assert 'Traceback' not in result.output
+
+
+@pytest.mark.smoke
+@needs_eos
 def test_cvode_failure_exits_non_zero(tmp_path):
     pytest.importorskip('sundials4py')  # max_steps acts on the CVODE path only
     import netCDF4
@@ -93,9 +103,13 @@ def test_cvode_failure_exits_non_zero(tmp_path):
 @pytest.mark.smoke
 @needs_eos
 def test_successful_run_exits_zero(tmp_path):
+    import netCDF4
+
     result = _run(tmp_path, 'solver.end_time=1.0')
     assert result.exit_code == 0, result.output
     assert 'integration failed' not in result.output
+    with netCDF4.Dataset(tmp_path / 'o.nc') as d:
+        _check_absent(d)
 
 
 @pytest.mark.smoke
@@ -109,6 +123,7 @@ def test_step_cap_stop_exits_zero_with_early_snapshot(tmp_path):
     with netCDF4.Dataset(tmp_path / 'o.nc') as d:
         assert int(d['status'][:]) == 0
         assert 0.0 < float(d['time'][:]) < 1000.0
+        _check_absent(d)
 
 
 @pytest.mark.smoke
@@ -130,13 +145,25 @@ def test_scipy_failure_exits_non_zero(tmp_path, monkeypatch):
         _check_failed_snapshot(d, 0, 'N/A')
 
 
+def _check_absent(d):
+    """The snapshot leaves out the solve diagnostics that energy_diagnostics.md names."""
+    for name in (
+        'step_dE_F_cmb_down_J',
+        'stable_mixing_faces',
+        'stable_mixing_flux_max',
+        'stable_mixing_jmix_max',
+    ):
+        assert name not in d.variables, name
+
+
 def _check_failed_snapshot(d, flag, name):
     """Check the raw flag and the missing integrals in a failure snapshot."""
     assert int(d['cvode_flag'][:]) == flag and d.cvode_flag_name == name
     d.set_auto_mask(False)
     assert float(d['step_dE_compression_J'][:]) == 0.0
     integrals = {f.name for f in fields(SolverOutput) if f.name.startswith('step_')}
-    integrals.remove('step_dE_compression_J')
+    _check_absent(d)
+    integrals -= {'step_dE_compression_J', 'step_dE_F_cmb_down_J'}
     integrals.add('F_cmb')
     for name in integrals:
         assert np.isnan(float(d[name][:])), name
@@ -172,6 +199,7 @@ def test_scipy_step_cap_stop_exits_zero(tmp_path, monkeypatch):
         assert d['status'].long_name == (
             'Solver status (0 success, 1 stop at a step-cap event, other values failure)'
         )
+        _check_absent(d)
 
 
 @pytest.mark.smoke

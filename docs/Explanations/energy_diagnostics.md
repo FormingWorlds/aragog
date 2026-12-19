@@ -11,6 +11,7 @@ After `EntropySolver.solve()`, call `get_state()` and [check the solve outcome](
 |---|---|---|
 | `step_dE_F_int_J` | $-\int F_\text{int}\,A_\text{int}\,dt$ | Negative when the mantle loses heat to the atmosphere |
 | `step_dE_F_cmb_J` | $+\int F_\text{cmb}\,A_\text{cmb}\,dt$ | Positive when the core delivers heat to the mantle |
+| `step_dE_F_cmb_down_J` | $\int \min(F_\text{cmb}\,A_\text{cmb}, 0)\,dt$ | At most 0: the heat that flows into the core. It equals `step_dE_F_cmb_J` when the CMB flux stays at or below 0 over the call, and it is 0 when the flux stays at or above 0 |
 | `step_dE_Q_radio_J` | $+\int Q_\text{radio}\,dt$ (state-mass) | Non-negative; uses time-varying $\rho(P,S)\,V$; with a live lid, the fluid part of the top cell at the fluid density, plus the lid mass |
 | `step_dE_Q_tidal_J` | $+\int Q_\text{tidal}\,dt$ (state-mass) | Non-negative; uses time-varying $\rho(P,S)\,V$; with a live lid, the fluid part of the top cell at the fluid density, plus the lid mass |
 | `step_dE_Q_radio_cons_J` | $+\int Q_\text{radio}\,dt$ (frozen mass) | Non-negative; uses fixed $\rho_\text{struct}\,V$ |
@@ -19,12 +20,37 @@ After `EntropySolver.solve()`, call `get_state()` and [check the solve outcome](
 
 ### Integration over a call
 
-All integrals use the trapezoidal rule on the integrator's accepted sub-steps and output points. On the CVODE path they are evaluated while CVODE steps, in chunks of 2048 nodes, and the nodes are not stored: the integrals are running trapezoid sums. A node waits until CVODE has returned the output time after it, so a failed call books no state past its last returned output; the memory of a call grows with the steps of one output interval (at most `max_steps`), not with its step count, while the cost follows the number of accepted CVODE steps, not `cvode_output_points` (`aragog.solver.energy_stream`). When running CVODE with the JAX right-hand side factory, the per-node powers of a chunk are evaluated with a compiled JAX batch function. On other paths (SciPy, CVODE without the JAX factory, or boundary modes without a JAX RHS), the powers are evaluated node by node in Python using NumPy; on the SciPy path the nodes are the accepted steps that `solve_ivp` returns. Integrating over the actual CVODE trajectory rather than between end-of-step snapshots is required because a single CVODE phase-boundary spike on a coarse end-of-step interpolation can shift the integral by orders of magnitude.
+All integrals except `step_dE_F_cmb_down_J` use the trapezoidal rule on the integrator's accepted sub-steps and output points. On the CVODE path they are evaluated while CVODE steps, in chunks of 2048 nodes, and the nodes are not stored: the integrals are running trapezoid sums. A node waits until CVODE has returned the output time after it, so a failed call books no state past its last returned output; the memory of a call grows with the steps of one output interval (at most `max_steps`), not with its step count, while the cost follows the number of accepted CVODE steps, not `cvode_output_points` (`aragog.solver.energy_stream`). When running CVODE with the JAX right-hand side factory, the per-node powers of a chunk are evaluated with a compiled JAX batch function. On other paths (SciPy, CVODE without the JAX factory, or boundary modes without a JAX RHS), the powers are evaluated node by node in Python using NumPy; on the SciPy path the nodes are the accepted steps that `solve_ivp` returns. Integrating over the actual CVODE trajectory rather than between end-of-step snapshots is required because a single CVODE phase-boundary spike on a coarse end-of-step interpolation can shift the integral by orders of magnitude.
+
+`step_dE_F_cmb_down_J` integrates the negative part of the CMB power, linear between the nodes: a step where the power stays at or below 0 adds its trapezoid, and a step where it goes from $-a$ to $+b$ (or back) adds $-a^2\Delta t/(2(a+b))$, the part on the negative side of the crossing.
+
+### State-mass and frozen-mass sources
 
 The two surface-flux integrals (`step_dE_F_int_J` and `step_dE_F_cmb_J`) are area-weighted only and have no mass-weighting variant. The volumetric source integrals come in two flavours, distinguished by the mass weighting on $Q_\text{radio} = \rho\,h_\text{radio}\,V$ and $Q_\text{tidal} = \rho\,h_\text{tidal}\,V$:
 
 - **State-mass**: $\rho_\text{state} = \rho(P_\text{stag},\,S(t))$, evolves with the solver state. Used for instantaneous power diagnostics. With a live [sub-grid lid](surface_lid.md) the top cell counts the mass of its fluid part, at the fluid density, plus the mass of the lid. This is the mass that the solver heats where the table density equals the phase density; in the mush the two densities differ.
 - **Frozen mass**: $\rho_\text{struct}\,V$ from `mesh.staggered_effective_density × mesh.basic.volume`, fixed at IC. It does not change with a lid. Used in the conservation-grade integrated enthalpy `E_state_cons` (see below).
+
+### Stable-face mixing of a call
+
+Where does the mixing-length law carry heat down a stable entropy gradient during a call? Each call reports 3 fields for its end state, not for the call as a whole:
+
+- `stable_mixing_faces`: the number of interior faces with $\partial S/\partial r > 0$ where the convective flux is larger than the conductive flux.
+- `stable_mixing_flux_max` (W m$^{-2}$): the largest $|J_\text{conv}|$ on any stable interior face, counted or not. $J_\text{conv}$ is the convective flux $F_\mathrm{conv}$ of [Heat transport](heat_transport.md#convection-mixing-length-theory) at a face.
+- `stable_mixing_jmix_max` (W m$^{-2}$): the largest phase-mixing flux $|J_\text{mix}|$ on a stable interior face ([Chemical mixing of melt fraction](heat_transport.md#chemical-mixing-of-melt-fraction)).
+
+The count depends on the settings:
+
+- With a positive `eddy_diffusivity_thermal` and either the [onset law](mixing_length.md#no-eddy-flux-on-a-stable-face) ($w$ = `mlt_switch_width` above 0) or $w = 0$ with a convective threshold $D$ (`convective_threshold`) of 0, the count is 0, because the drive and the floor are 0 on a stable face.
+- With $D > 0$ the floor also mixes the faces with $0 \le \partial S/\partial r < D$.
+- A negative `eddy_diffusivity_thermal` sets $\kappa_h$ to its magnitude on every node, so at every width a stable face mixes once that magnitude is above the conductive diffusivity.
+
+2 faces are not counted:
+
+- the CMB face, whose gradient the CMB boundary condition sets ([Eddy diffusivity at the CMB node](heat_transport.md#eddy-diffusivity-at-the-cmb-node)); the heat it carries into the core is `step_dE_F_cmb_down_J`;
+- the surface face, whose gradient the surface boundary condition sets.
+
+Each solve logs one INFO line, at its first `get_state()`, with the count, the number of stable interior faces, the 2 largest fluxes, the convective flux and gradient of the CMB face, and the CMB heat into the core as a positive number. The CMB convective flux in this line is 0 with `core_bc = 'core_module'`, whose CMB node carries the conductive closure. The 3 fields and `step_dE_F_cmb_down_J` are in `SolverOutput` and in this line; the NetCDF snapshot does not hold them.
 
 ## Reported CMB flux column
 

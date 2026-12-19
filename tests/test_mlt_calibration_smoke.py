@@ -225,6 +225,7 @@ tidal = false
 solver_method = "cvode"
 use_jax_jacobian = false
 kappah_floor = 0.0
+mlt_switch_width = 0.0
 
 [initial_condition]
 initial_condition = 1

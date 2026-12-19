@@ -17,7 +17,7 @@ N_NODES = 12
 END_YR = 2.0
 S_PROFILE = (3150.0, 3000.0)
 CASES = [(False, False), (True, False), (False, True), (True, True)]
-MODES = ('quasi_steady', 'energy_balance', 'core_module')
+MODES = ('quasi_steady', 'core_module')
 
 
 def case_name(rheology: bool, jax: bool) -> str:

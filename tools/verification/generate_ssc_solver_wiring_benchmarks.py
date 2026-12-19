@@ -132,12 +132,14 @@ def _benchmark_rheology(**changes) -> Any:
 
 
 def _uniform_mesh_config(cfg_path: Path) -> Any:
-    """The bundled config on the uniform mesh, on which the committed benchmarks were made."""
+    """The bundled config on the uniform mesh and the hard switch, on which the committed
+    benchmarks were made."""
     from aragog.config import Config
 
     cfg = Config.from_file(str(cfg_path))
     cfg.mesh.cmb_cell_thickness = 0.0
     cfg.mesh.surface_cell_thickness = 0.0
+    cfg.energy.mlt_switch_width = 0.0
     return cfg
 
 
@@ -183,6 +185,7 @@ def _build_jax_bundle(solver: Any, eos_jax: Any, rheology_override: Any = None) 
         rheology=(
             rheology_override if rheology_override is not None else params.phase_solid.rheology
         ),
+        mlt_switch_width=float(params.energy.mlt_switch_width),
     )
     r_cmb = float(mesh_jax.radii_basic[0])
     r_next = float(mesh_jax.radii_basic[1])

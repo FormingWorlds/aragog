@@ -27,6 +27,37 @@ def check_convective_threshold(value: float) -> None:
         raise ValueError(f'convective_threshold must be finite and >= 0, got {value!r}')
 
 
+# Width w [J/kg/K/m] of the mixing-length switch at dS/dr = 0; single-sourced here for
+# parser.py, jax/phase.py and solver/entropy_state.py.
+MLT_SWITCH_WIDTH_DEFAULT: float = 1.0e-8
+# Smallest width above 0; a subnormal width overflows the drive x / w.
+MLT_SWITCH_WIDTH_MIN: float = 1.0e-30
+# Largest width, 500 times the steepest |dS/dr| (about 2) of the magma ocean runs we checked.
+MLT_SWITCH_WIDTH_MAX: float = 1.0e3
+
+
+def check_mlt_switch_width(value: float, convective_threshold: float = 0.0) -> None:
+    """Raise ``ValueError`` unless ``value`` is 0 or a scalar in [1e-30, 1e3], and 0 when D > 0.
+
+    A width above 0 replaces the switch at dS/dr = 0 that ``convective_threshold`` D shifts,
+    so the 2 do not combine.
+    """
+    if (
+        isinstance(value, (bool, np.bool_))
+        or not isinstance(value, numbers.Real)
+        or not (value == 0.0 or MLT_SWITCH_WIDTH_MIN <= value <= MLT_SWITCH_WIDTH_MAX)
+    ):
+        raise ValueError(
+            f'mlt_switch_width must be 0 or in [{MLT_SWITCH_WIDTH_MIN:g}, '
+            f'{MLT_SWITCH_WIDTH_MAX:g}], got {value!r}'
+        )
+    if value > 0.0 and convective_threshold > 0.0:
+        raise ValueError(
+            f'mlt_switch_width {value!r} > 0 needs convective_threshold 0, '
+            f'got {convective_threshold!r}; set mlt_switch_width = 0 to use convective_threshold'
+        )
+
+
 # Margin of the EOS floor above the entropy table minimum [J/kg/K]; 0 leaves the floor off.
 EOS_FLOOR_MARGIN_DEFAULT: float = 0.0
 
@@ -63,8 +94,9 @@ class EnergyConfig:
     tidal : bool
     eddy_diffusivity_chemical : float
         Factor on the mixing-length kappa_h, before the floor and before
-        ``eddy_diffusivity_thermal``, that gives kappa_c on every node. A
-        negative value sets kappa_c to its magnitude on every node.
+        ``eddy_diffusivity_thermal``, that gives kappa_c; a negative value sets
+        kappa_c to its magnitude on every node. With ``mlt_switch_width`` w > 0,
+        the scaled kappa_c is multiplied by the onset weight ``r`` of that field.
     eddy_diffusivity_thermal : float
         Multiplier on the raw thermal eddy diffusivity $\kappa_h$
         before the floor is applied. The SPIDER convention also
@@ -90,6 +122,14 @@ class EnergyConfig:
         switch, but with D > 0 kappa_h jumps at dS/dr = 0 from the floor to
         the mixing-length value at D (where that is above the floor), which
         can stall CVODE at a node whose gradient stays near 0.
+    mlt_switch_width : float
+        Width w [J/kg/K/m] of the onset of the mixing-length law at dS/dr = 0. With w > 0 and
+        x = -dS/dr the drive is ``x^2 / (x + w)`` for x > 0 in place of ``max(x, 0)``, and the
+        weight ``r = s^2 (3 - 2 s)``, ``s = clip(x / w, 0, 1)``, multiplies the kappa_h floor and
+        a scaled kappa_c, so a face with dS/dr >= 0 carries no eddy flux and the convective flux
+        is continuously differentiable in dS/dr. Default 1e-8; 0 gives the hard switch. A width above 0 must lie in [1e-30, 1e3] and
+        needs convective_threshold 0: the pair is checked when the config is built and again
+        when a solver state is built from it, not when one field is set later.
     bottom_up_grav_sep : bool
         SPIDER-analogue bottom-up gate for the gravitational
         mass-flux: only allow melt/solid separation across an
@@ -210,6 +250,12 @@ class EnergyConfig:
     convective_threshold: float = attrs.field(
         default=CONVECTIVE_THRESHOLD_DEFAULT,
         validator=lambda _inst, _attr, value: check_convective_threshold(value),
+    )
+    mlt_switch_width: float = attrs.field(
+        default=MLT_SWITCH_WIDTH_DEFAULT,
+        validator=lambda inst, _attr, value: check_mlt_switch_width(
+            value, inst.convective_threshold
+        ),
     )
     bottom_up_grav_sep: bool = True
     phase_smoothing: str = 'tanh'

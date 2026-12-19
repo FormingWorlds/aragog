@@ -20,7 +20,12 @@ import jax.numpy as jnp
 import numpy as np
 from scipy.interpolate import PchipInterpolator
 
-from aragog.config.energy import CONVECTIVE_THRESHOLD_DEFAULT, check_convective_threshold
+from aragog.config.energy import (
+    CONVECTIVE_THRESHOLD_DEFAULT,
+    MLT_SWITCH_WIDTH_DEFAULT,
+    check_convective_threshold,
+    check_mlt_switch_width,
+)
 from aragog.config.phases import (
     R_GAS,
     SEPARATION_BUOYANCY_DEFAULT,
@@ -38,7 +43,12 @@ from aragog.config.phases import (
 )
 from aragog.jax.eos import EntropyEOS_JAX
 from aragog.mesh import top_node_entropy
-from aragog.utilities import mixing_melt_fraction, positive_gravity, zero_anchored_weight
+from aragog.utilities import (
+    mixing_melt_fraction,
+    onset_ramp,
+    positive_gravity,
+    zero_anchored_weight,
+)
 
 # Enable float64
 jax.config.update('jax_enable_x64', True)
@@ -110,7 +120,10 @@ class PhaseParams(eqx.Module):
     """Static parameters for phase evaluation and flux computation.
 
     Constructed once from config, passed as ``args`` to JIT-compiled
-    functions. All fields are scalars or 1D JAX arrays.
+    functions. All fields are scalars or 1D JAX arrays. ``from_parameters`` sets
+    ``cmb_from_node_1`` from the inner boundary condition; a direct construction for inner
+    boundary condition 2 or 3 must set it, since no right-hand side reads the rule from
+    ``BoundaryParams``.
     """
 
     # Rheology
@@ -141,6 +154,8 @@ class PhaseParams(eqx.Module):
     kappah_floor: float
     # Minimum drive gradient on unstable nodes and floor band [J/kg/K/m].
     convective_threshold: float
+    # Width of the mixing-length switch at dS/dr = 0 [J/kg/K/m]; static: it picks the law.
+    mlt_switch_width: float = eqx.field(static=True)
 
     # SPIDER-analogue bottom-up gate for Jgrav. Stored as float for JAX
     # tracing (1.0 = smoothing on, 0.0 = raw un-smoothed flux). Keep ON
@@ -160,6 +175,8 @@ class PhaseParams(eqx.Module):
     # (McKenzie 1984); otherwise buoyancy against the solid (Abe 1995, SPIDER).
     separation_buoyancy_mixture: float
     rheology: SolidRheologyParams = eqx.field(static=True, default=SolidRheologyParams())
+    # True with inner boundary conditions 2 and 3: kappa_h[0] = max(kappa_h_mlt[1], floor[0]).
+    cmb_from_node_1: bool = eqx.field(static=True, default=False)
 
     def __init__(
         self,
@@ -185,6 +202,8 @@ class PhaseParams(eqx.Module):
         convective_threshold: float = CONVECTIVE_THRESHOLD_DEFAULT,
         separation_buoyancy: str = SEPARATION_BUOYANCY_DEFAULT,
         rheology: SolidRheologyParams | None = None,
+        mlt_switch_width: float = MLT_SWITCH_WIDTH_DEFAULT,
+        cmb_from_node_1: bool = False,
     ):
         self.phi_rheo = phi_rheo
         self.phi_width = phi_width
@@ -203,6 +222,8 @@ class PhaseParams(eqx.Module):
         self.kappah_floor = kappah_floor
         check_convective_threshold(convective_threshold)
         self.convective_threshold = float(convective_threshold)
+        check_mlt_switch_width(mlt_switch_width, self.convective_threshold)
+        self.mlt_switch_width = float(mlt_switch_width)
         self.bottom_up_grav_sep = float(bottom_up_grav_sep)
         if phase_smoothing not in ('cubic_hermite', 'tanh'):
             raise ValueError(
@@ -240,6 +261,7 @@ class PhaseParams(eqx.Module):
             if not np.isfinite(phi_width) or float(phi_width) <= 0.0:
                 raise ValueError('phi_width must be finite and positive')
         self.rheology = rheo_obj
+        self.cmb_from_node_1 = bool(cmb_from_node_1)
 
     @classmethod
     def from_parameters(cls, parameters: Any, **overrides: Any) -> 'PhaseParams':
@@ -249,7 +271,8 @@ class PhaseParams(eqx.Module):
         ----------
         parameters : Parameters
             Parsed Aragog runtime parameter container holding ``phase_solid``,
-            ``phase_liquid``, ``phase_mixed``, and ``energy`` sub-containers.
+            ``phase_liquid``, ``phase_mixed``, ``energy`` and ``boundary_conditions``
+            sub-containers.
         **overrides : Any
             Optional keyword arguments overriding individual :class:`PhaseParams`
             constructor fields within their valid domains.
@@ -288,12 +311,15 @@ class PhaseParams(eqx.Module):
             ),
             'separation_viscosity': str(parameters.phase_mixed.separation_viscosity),
             'convective_threshold': float(parameters.energy.convective_threshold),
+            'mlt_switch_width': float(parameters.energy.mlt_switch_width),
             'separation_buoyancy': str(
                 getattr(
                     parameters.phase_mixed, 'separation_buoyancy', SEPARATION_BUOYANCY_DEFAULT
                 )
             ),
             'rheology': getattr(parameters.phase_solid, 'rheology', None),
+            'cmb_from_node_1': parameters.boundary_conditions.inner_boundary_condition
+            in (2, 3),
         }
         kwargs.update(overrides)
         return cls(**kwargs)
@@ -935,19 +961,25 @@ def compute_mlt(
     Cp = phase_basic.heat_capacity
     nu = phase_basic.kinematic_viscosity
 
-    # |dS/dr| as 0.5*(|x| + sqrt(x^2 + eps^2)): equal to |x| for |x| >> eps, with a
-    # finite gradient at x = 0, where the backward pass of jnp.abs can give NaN.
-    eps_abs = 1.0e-30
-    abs_dSdr_safe = 0.5 * (jnp.abs(dSdr) + jnp.sqrt(dSdr * dSdr + eps_abs * eps_abs))
-    # An unstable node is driven by at least the gradient D (convective_threshold).
-    drive = jnp.maximum(abs_dSdr_safe, params.convective_threshold)
+    w = params.mlt_switch_width
+    conv_mask = jnp.where(dSdr < 0.0, 1.0, 0.0)  # the mixing-length drive acts where dS/dr < 0
+    if w > 0.0:  # onset law, x = -dS/dr: drive x^2 / (x + w), ramp r(x) on floor and kappa_c
+        x_pos = jnp.maximum(-dSdr, 0.0)
+        drive = x_pos * x_pos / (x_pos + w)
+        floor_mask = onset_ramp(dSdr, w, jnp)
+        kc_weight = floor_mask
+    else:
+        kc_weight = 1.0
+        # |dS/dr| as 0.5*(|x| + sqrt(x^2 + eps^2)): equal to |x| for |x| >> eps, with a
+        # finite gradient at x = 0, where the backward pass of jnp.abs can give NaN.
+        eps_abs = 1.0e-30
+        abs_dSdr_safe = 0.5 * (jnp.abs(dSdr) + jnp.sqrt(dSdr * dSdr + eps_abs * eps_abs))
+        # An unstable node is driven by at least the gradient D (convective_threshold).
+        drive = jnp.maximum(abs_dSdr_safe, params.convective_threshold)
+        # Hard mask matching the numpy reference: the floor acts where dS/dr < D.
+        floor_mask = jnp.where(dSdr < params.convective_threshold, 1.0, 0.0)
     effective_superadiabatic = alpha * T * drive / jnp.maximum(Cp, 1.0)
     velocity_prefactor = jnp.abs(mesh.gravity) * effective_superadiabatic
-
-    # Hard masks matching the numpy reference: the mixing-length drive acts where
-    # dS/dr < 0, the floor where dS/dr < D (convective_threshold).
-    conv_mask = jnp.where(dSdr < 0.0, 1.0, 0.0)
-    floor_mask = jnp.where(dSdr < params.convective_threshold, 1.0, 0.0)
     if not surface_floor:  # a surface held at its temperature (outer BC 5) gets no floor
         floor_mask = floor_mask.at[-1].set(0.0)
 
@@ -990,10 +1022,10 @@ def compute_mlt(
         jnp.full_like(kh_raw, -params.eddy_diff_thermal),
     )
 
-    # Chemical eddy diffusivity (from raw kh, before floor)
+    # Chemical eddy diffusivity from raw kh (before floor); the ramp r(x) acts on the scaled branch
     kappa_c = jnp.where(
         params.eddy_diff_chemical > 0,
-        params.eddy_diff_chemical * kh_raw,
+        params.eddy_diff_chemical * kh_raw * kc_weight,
         jnp.full_like(kh_raw, -params.eddy_diff_chemical),
     )
 
@@ -1008,12 +1040,11 @@ def compute_mlt(
     else:
         f_floor = tanh_weight(phi_basic, params.phi_rheo, params.phi_width)
     kh_floor = params.kappah_floor * f_floor * floor_mask
-    kappa_h_mlt = kappa_h
+    # The CMB node takes the law of its own face gradient, or with params.cmb_from_node_1 (inner
+    # BC 2 and 3) the mixing-length value of node 1; its own floor acts on both.
+    if params.cmb_from_node_1:
+        kappa_h = kappa_h.at[0].set(kappa_h[1])
     kappa_h = jnp.maximum(kappa_h, kh_floor)
-
-    # CMB basic node: the mixing-length value of node 1 (SPIDER energy.c 220-223) or the
-    # floor of node 0 under its own mask, whichever is larger; numpy twin: EntropyState.update.
-    kappa_h = kappa_h.at[0].set(jnp.maximum(kappa_h_mlt[1], kh_floor[0]))
 
     if return_aux:
         if return_q_025:

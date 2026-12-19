@@ -286,7 +286,7 @@ def build_const_prop_1d_solver(
             cmb_cell_thickness=0.0,
             surface_cell_thickness=0.0,
         ),
-        energy=replace(base_params.energy, kappah_floor=0.0),
+        energy=replace(base_params.energy, kappah_floor=0.0, mlt_switch_width=0.0),
         phase_solid=replace(
             base_params.phase_solid, viscosity=p0d.viscosity_solid, rheology=rheo
         ),
@@ -565,6 +565,7 @@ def _build_e300_steady_params(tau_y_pa: float, h_scale: float) -> Parameters:
             solver_method='cvode',
             use_jax_jacobian=False,
             kappah_floor=0.0,
+            mlt_switch_width=0.0,  # the stored states describe the hard switch
         ),
         initial_condition=_InitialConditionParameters(
             initial_condition=1, surface_temperature=t_i_nom, basal_temperature=t_i_nom

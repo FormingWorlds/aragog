@@ -344,10 +344,11 @@ def test_a_call_through_a_padded_cell_is_left_out_of_the_check(caplog):
     assert (d_e + q) / abs(q) > 1.0e-3
 
 
-@pytest.mark.parametrize(('error', 'missed'), [(1.5e-4, 0), (2.0e-4, 1)])
+@pytest.mark.parametrize(('error', 'missed'), [(1.0e-4, 0), (2.0e-4, 1)])
 def test_a_small_closure_miss_warns_and_is_counted(monkeypatch, caplog, error, missed):
-    """A closure 1.5e-4 off stays inside the bound of a 20-yr call at rtol 1e-10 (about 0.9 B),
-    and 2e-4 off misses it by about 1.3 B: the run warns, counts the call and goes on."""
+    """A closure 1e-4 off stays inside the bound B of a 20-yr call at rtol 1e-10 (|r| = 0.77 B,
+    measured; 0.35 B with the exact closure), and 2e-4 off misses it (1.88 B): the run warns,
+    counts the call and goes on."""
     import logging
 
     from aragog.solver.entropy_solver import EntropySolver
@@ -460,3 +461,26 @@ def test_a_slope_fault_in_the_cvode_rhs_reaches_the_caller(monkeypatch, n_calls)
     solver = _solver(0.9, end_time=20.0, solver_method='cvode', use_jax_jacobian=False)
     with pytest.raises(CMBClosureError, match='at the probe'):
         solver.solve()
+
+
+def test_a_failed_call_logs_the_error_of_its_energy_replay(monkeypatch, caplog):
+    """A call that CVODE fails returns its failure status with NaN step energies; an error that
+    the energy replay stored for it reaches the log with its type and message."""
+    from aragog.solver import entropy_solver as es
+    from aragog.solver.entropy_state import MLTDiffusivityError
+
+    s = _solver(0.9, end_time=0.01, solver_method='cvode')
+    s._max_steps = 1
+    calls = []
+
+    def bad(*args, **kwargs):
+        calls.append(1)
+        raise MLTDiffusivityError('injected kappa_h[0] = -2.0')
+
+    monkeypatch.setattr(s, '_step_powers', bad)
+    with caplog.at_level('WARNING', logger=es.logger.name):
+        s.solve()
+    assert calls and s.solution.status == -1  # the replay ran on the failed call
+    assert all(np.isnan(v) for v in s.solution.energy_integrals.values())
+    logged = [r.getMessage() for r in caplog.records if 'injected' in r.getMessage()]
+    assert len(logged) == 1 and 'MLTDiffusivityError' in logged[0], logged

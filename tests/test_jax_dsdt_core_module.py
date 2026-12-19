@@ -165,9 +165,12 @@ def _build_jax_pieces(solver):
         eddy_diff_thermal=float(en.eddy_diffusivity_thermal),
         eddy_diff_chemical=float(en.eddy_diffusivity_chemical),
         kappah_floor=float(en.kappah_floor),
+        mlt_switch_width=float(en.mlt_switch_width),
         phase_smoothing=str(en.phase_smoothing),
         phase_smoothing_width=float(pm.matprop_smooth_width) or 1.0e-2,
         rheology=ps.rheology,
+        cmb_from_node_1=solver.parameters.boundary_conditions.inner_boundary_condition
+        in (2, 3),
     )
     bc_cfg = solver.parameters.boundary_conditions
     bc_jax = BoundaryParams(

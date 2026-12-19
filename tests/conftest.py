@@ -59,6 +59,12 @@ def entropy_eos_copy(
     )
 
 
+def mixing_length_profile_for(core_bc: str) -> str:
+    """The mixing-length profile of the test builders: 'constant' for core_bc energy_balance or
+    gradient, where the solver refuses 'nearest_boundary' with inner boundary condition 1."""
+    return 'constant' if core_bc in ('energy_balance', 'gradient') else 'nearest_boundary'
+
+
 def returns(fn, *args):
     """Return ``fn(*args)``; an exception fails the test (``Failed:``) instead of erroring it."""
     try:
