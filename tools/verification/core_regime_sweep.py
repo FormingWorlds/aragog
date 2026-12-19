@@ -22,7 +22,8 @@ temperatures and prints one JSON line per case and a count table:
   checks this instrument against the budget's own ``latent_capacity``.
 
 ``--write-pins`` writes the path, first solid, stop and refusal kind of each case back into the
-case file.
+case file, and nothing when a case crashes or a ledger or one-span difference exceeds
+``LEDGER_TOL``.
 
 Usage::
 
@@ -181,8 +182,8 @@ def main(argv=None):
         f'{ledger}  one-span heat change above {LEDGER_TOL:g}: {span}'
     )
     if args.write_pins:
-        if crashes:
-            raise SystemExit('a case crashed; pins not written')
+        if crashes or ledger or span:
+            raise SystemExit('a case crashed or failed its ledger check; pins not written')
         for case, rec in zip(data['cases'], recs):
             case.update({k: rec[k] for k in ('path', 'first_solid', 'stop', 'refusal')})
         lines = ',\n'.join(json.dumps(c, separators=(', ', ': ')) for c in data['cases'])
