@@ -131,7 +131,7 @@ print(f"Cp_eff:       {out.Cp_eff:.0f} J/kg/K")
 ```
 
 `Cp_eff` is the mean specific heat of the mantle cells, weighted by cell mass.
-In the mush, the default blend includes the latent heat of melting.
+In partly molten cells, the default blend includes the latent heat of melting.
 The [cell mean check](../Validation/numerics.md#mean-specific-heat-of-the-mantle) shows why the sum of `out.mass_stag` can differ from `out.M_mantle`.
 
 Run it:

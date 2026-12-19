@@ -1210,7 +1210,7 @@ class SolverOutput:
     # equal the cumulative ``dE_predicted_cons`` (using frozen-mass
     # Q_*_total) to numerical precision; the residual against this is
     # the true conservation check. Set to NaN when no entropy_eos.
-    Cp_eff: float  # cell-mass-weighted mean specific heat [J/kg/K]
+    Cp_eff: float  # cell-mass-weighted specific heat [J/kg/K], NaN without positive mass
     F_heat_total: float  # total heating flux [W/m^2]; the source mass of Q_radio_total
     F_cmb: float  # step-average heat flux at CMB (basic node 0) [W/m^2], signed
     # positive-out-of-core; the trapezoidal time-mean over the solver call. With
@@ -1477,7 +1477,13 @@ class SolverOutput:
                 'Conservation-grade integrated enthalpy with frozen structural mass',
                 fill_value_nan=True,
             )
-            _scalar('Cp_eff', self.Cp_eff, 'J kg-1 K-1', 'Mass-weighted mean heat capacity')
+            _scalar(
+                'Cp_eff',
+                self.Cp_eff,
+                'J kg-1 K-1',
+                'Cell-mass-weighted mean specific heat',
+                fill_value_nan=True,
+            )
             _scalar('F_heat_total', self.F_heat_total, 'W m-2', 'Total internal heating flux')
             _scalar(
                 'F_cmb',

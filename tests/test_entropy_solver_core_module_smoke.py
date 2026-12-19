@@ -1198,6 +1198,8 @@ def test_heat_capacity_is_the_mass_weighted_cell_mean(shared_eos):
     solver.solve()
     out = solver.get_state()
     assert out.status == 0
+    assert solver.parameters.phase_mixed.cp_blend == 'latent'
+    assert np.all((out.phi_stag > 0) & (out.phi_stag < 1))
     cp = np.asarray(solver.state.phase_staggered.heat_capacity()).ravel()
     mass = out.mass_stag.ravel()
     mean = np.average(cp, weights=mass)

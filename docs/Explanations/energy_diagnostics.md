@@ -28,10 +28,11 @@ The two surface-flux integrals (`step_dE_F_int_J` and `step_dE_F_cmb_J`) are are
 
 ## Mean specific heat
 
-`Cp_eff` is the mass-weighted mean of the cell specific heats in J/(kg K).
-In partly molten cells the default blend includes latent heat. It can differ from $T/(\partial T/\partial S)_P$ for the blended temperature.
+What does `Cp_eff` measure?
+It is the mean specific heat in J/(kg K). Multiply each cell specific heat by the cell mass, add the products and divide by the total cell mass.
+In partly molten cells the default blend includes latent heat. It can differ from $T/(\partial T/\partial S)_P$ for the blended temperature $T$ at entropy $S$ and pressure $P$.
 The mean uses the full cell masses in `mass_stag`, even when the heating calculation treats the lid separately.
-It is undefined (NaN) if the total cell mass is zero.
+The mean is undefined unless the total cell mass is positive. The NetCDF file uses NaN for a missing mean.
 
 **Where this is checked.** [Mean specific heat of the mantle](../Validation/numerics.md#mean-specific-heat-of-the-mantle).
 

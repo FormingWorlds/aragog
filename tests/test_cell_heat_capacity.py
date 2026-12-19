@@ -36,5 +36,7 @@ def test_zero_cell_mass_has_no_mean(uniform_solver):
     """A synthetic zero density in the output calculation leaves no mass to average."""
     uniform_solver.parameters.phase_mixed.const_rho = 0.0
     out = uniform_solver.get_state()
+    assert out.status == 0
     assert np.sum(out.mass_stag) == 0.0
+    assert np.all(np.isfinite(uniform_solver.state.phase_staggered.heat_capacity()))
     assert np.isnan(out.Cp_eff)
