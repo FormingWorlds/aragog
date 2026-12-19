@@ -233,7 +233,7 @@ class CoreEntropyBudget:
 
     def chr09_efficiency_factor(self):
         """The printed Earth-core ``F``: ``0.88 (or 0.45) alpha g r / c_p``, that is
-        ``-0.88 r d ln T / dr`` at the CMB, which the power law takes as ``0.88 n rho g r / P``."""
+        ``-0.88 r d ln T / dr`` at the CMB for constant total flux."""
         p = self.budget.profiles
         if p.adiabat_mode == 'power_law':
             return -_CHR09_F_GEOMETRY[self.flux_geometry] * p.r_cmb * p.dlnt_dr(p.r_cmb)

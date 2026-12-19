@@ -63,6 +63,7 @@ _PROFILE_KEYS = frozenset(
         'pressure_mode',
         'adiabat_mode',
         'adiabat_exponent',
+        'adiabat_pressure_shift',
         'm_core',
         'p_cen',
         'fit_profile',
@@ -176,6 +177,8 @@ def _check_tabulated_params(params: dict) -> None:
         if given:
             raise ValueError(f"{given} are read only with profile_source = 'paleos'")
         return
+    if params.get('adiabat_pressure_shift') is not None:
+        raise ValueError("adiabat_pressure_shift does not apply to profile_source = 'paleos'")
     missing = sorted(set(_TABULATED_FILES) - set(given))
     if missing:
         raise ValueError(f"profile_source = 'paleos' needs {missing}")
@@ -297,7 +300,7 @@ def build_core_module_budget(
 
     Recognised keys: profile parameters (``rho_cen``, ``length_scale``,
     ``p_cmb``, ``alpha``, ``c_p``, ``pressure_mode``, ``adiabat_mode``,
-    ``adiabat_exponent``, ``m_core``,
+    ``adiabat_exponent``, ``adiabat_pressure_shift`` [Pa], ``m_core``,
     ``p_cen``, ``fit_profile``), the melting-curve selector
     ``melting_curve`` (``'iron'`` with ``light_element_fraction`` and
     ``depression``, ``'quadratic'`` with ``t_m0``/``t_m1``/``t_m2``, or ``'alloy'``

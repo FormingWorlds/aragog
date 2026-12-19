@@ -52,6 +52,21 @@ def _code_exponent(p_gpa):
     return float(-p.p_cmb * p.dlnt_dr(r) / (p.density(r) * p.gravity(r)))
 
 
+def _finish_plot(fig, ax):
+    """Keep the legend and axis labels clear of every plotted point."""
+    legend = ax.legend(
+        fontsize=8, loc='lower center', bbox_to_anchor=(0.5, 1.0), ncol=2, frameon=False
+    )
+    fig.tight_layout()
+    fig.canvas.draw()
+    for artist in (legend, ax.xaxis.label, ax.yaxis.label):
+        box = artist.get_window_extent()
+        for line in ax.lines:
+            points = line.get_transform().transform(line.get_xydata())
+            assert not any(box.contains(x, y) for x, y in points)
+    return fig
+
+
 @pytest.mark.physics_invariant
 @pytest.mark.reference_pinned
 def test_the_implied_gamma_is_within_005_of_li_at_the_kraus_states(validation_plot):
@@ -80,10 +95,7 @@ def test_the_implied_gamma_is_within_005_of_li_at_the_kraus_states(validation_pl
         ax.plot(rho, law, 'x', label='shifted power law')
         ax.axhspan(1.46, 1.56, alpha=0.2, label='Kraus et al. (2022): 1.51(5)')
         ax.set(xlabel='density [g/cm$^3$]', ylabel='Grueneisen parameter')
-        ax.legend(
-            fontsize=8, loc='lower center', bbox_to_anchor=(0.5, 1.0), ncol=2, frameon=False
-        )
-        return fig
+        return _finish_plot(fig, ax)
 
     validation_plot(figure, 'core_power_law_gamma')
 
@@ -130,10 +142,9 @@ def test_the_implied_alpha_meets_li_at_100_gpa_and_1_tpa(validation_plot):
         for case in ('100GPa_4000K', '100GPa_5000K', '1000GPa_11000K'):
             r = rows[case]
             ax.plot(r['P_GPa'], r['alpha'], 'o', color='C0', mfc='none')
-        ax.axhline(1.35e-5, color='0.5', ls=':', label='constant alpha 1.35e-5')
+        ax.axhline(1.35e-5, color='C2', ls=':', label='constant alpha 1.35e-5')
         ax.set(xscale='log', yscale='log', xlabel='P [GPa]', ylabel='alpha [1/K]')
-        ax.legend(fontsize=8)
-        return fig
+        return _finish_plot(fig, ax)
 
     validation_plot(figure, 'core_power_law_alpha')
 
@@ -186,12 +197,14 @@ def _pressure_interval(p_outer, p_inner):
 
 @pytest.mark.physics_invariant
 @pytest.mark.reference_pinned
-def test_liquid_iron_centre_temperatures():
+def test_liquid_iron_centre_temperatures(validation_plot):
     """Compare liquid cores with González-Cataldo and Militzer (2023), Table I."""
     with (DATA / 'gonzalezcataldo2023_table1.csv').open() as fh:
         rows = [r for r in csv.DictReader(fh) if r['core_state'] == 'liquid']
     assert [float(r['mass_M_E']) for r in rows] == [2.0, 5.0]
+    centres = []
     for row in rows:
+        centres.append((float(row['P_central_GPa']), float(row['T_center_K'])))
         prof = _pressure_interval(
             float(row['P_CMB_GPa']) * 1e9, float(row['P_central_GPa']) * 1e9
         )
@@ -199,6 +212,42 @@ def test_liquid_iron_centre_temperatures():
         centre = float(row['T_center_K'])
         assert float(prof.adiabat(0.0, anchor)) == pytest.approx(centre, rel=0.05)
         assert abs(anchor / centre - 1) > 0.05
+
+    def figure():
+        """Compare three isentropes and the two liquid centre temperatures."""
+        import matplotlib.pyplot as plt
+
+        fig, ax = plt.subplots(figsize=(6.4, 4.2))
+        iso = _li_rows('isentrope')
+        for case in ('earth', 'gc23_2me_liquid', 'gc23_5me_liquid'):
+            seg = [r for r in iso if r['case'] == case]
+            p = np.array([r['P_GPa'] for r in seg])
+            prof = _pressure_interval(p[0] * 1e9, p[-1] * 1e9)
+            radius = np.linspace(prof.r_cmb, 0.0, 100)
+            ax.plot(
+                np.asarray(prof.pressure(radius)) / 1e9,
+                prof.adiabat(radius, seg[0]['T_K']),
+                color='C0',
+                label='Shifted power law' if case == 'earth' else None,
+            )
+            ax.plot(
+                p,
+                [r['T_K'] for r in seg],
+                'o',
+                mfc='none',
+                color='C1',
+                label='Li et al. (2022)' if case == 'earth' else None,
+            )
+        ax.plot(
+            *zip(*centres, strict=True),
+            'x',
+            color='C2',
+            label='González-Cataldo & Militzer (2023)',
+        )
+        ax.set(xlabel='Pressure [GPa]', ylabel='Temperature [K]')
+        return _finish_plot(fig, ax)
+
+    validation_plot(figure, 'core_power_law_temperature')
 
 
 @pytest.mark.physics_invariant
@@ -217,7 +266,7 @@ def test_liquid_iron_isentropes(case):
 
 @pytest.mark.physics_invariant
 @pytest.mark.reference_pinned
-def test_pure_iron_melting_slope_exceeds_the_local_adiabat():
+def test_pure_iron_melting_slope_exceeds_the_local_adiabat(validation_plot):
     """Compare log slopes on the same pressure intervals, including the melting curve blend."""
     from aragog.core.melting import IronMeltingCurve
 
@@ -230,6 +279,23 @@ def test_pure_iron_melting_slope_exceeds_the_local_adiabat():
     slope = np.diff(np.log(melt)) / np.diff(np.log(p))
     assert np.all(np.diff(np.log(theta)) / np.diff(np.log(p)) < slope)
     assert slope.min() < 0.35 < slope.max()
+
+    def figure():
+        """Show the slope separation, including the melting curve blend."""
+        import matplotlib.pyplot as plt
+
+        fig, ax = plt.subplots(figsize=(6.4, 4.2))
+        step = slice(None, None, 12)
+        pressure = p[:-1][step] / 1e9
+        ax.plot(pressure, slope[step], label='Iron melting curve')
+        ax.plot(
+            pressure, (np.diff(np.log(theta)) / np.diff(np.log(p)))[step], label='Core adiabat'
+        )
+        ax.axhline(0.35, ls=':', color='C2', label='Constant exponent')
+        ax.set(xscale='log', xlabel='Pressure [GPa]', ylabel='Logarithmic temperature slope')
+        return _finish_plot(fig, ax)
+
+    validation_plot(figure, 'core_power_law_slope')
 
 
 @pytest.mark.physics_invariant
