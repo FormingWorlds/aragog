@@ -10,6 +10,8 @@ CMB node in the mush, where ``c_p/T`` of the blend differs from ``(dS/dT)_P`` by
 
 from __future__ import annotations
 
+import math
+
 import numpy as np
 import pytest
 
@@ -463,43 +465,70 @@ def test_a_slope_fault_in_the_cvode_rhs_reaches_the_caller(monkeypatch, n_calls)
         solver.solve()
 
 
-@pytest.mark.parametrize('check', ['replay', 'ledger'])
-def test_a_failed_call_logs_each_error_its_checks_stored(check, monkeypatch, caplog):
-    """A call that CVODE fails returns its failure status with NaN step energies; each error that
-    a check of its steps stored (energy replay or CMB ledger, and table guard) reaches the log
-    once, with its type and full message."""
+def test_a_failed_call_logs_each_error_its_checks_stored(monkeypatch, caplog):
+    """A call that CVODE fails keeps its states with NaN step energies and logs each error that a
+    check stored, once, as a warning: a CMB ledger fault of chunk 1 stays when the energy replay
+    fails on chunk 2, and the table guard fault comes last."""
     pytest.importorskip('scikits_odes_sundials')
-    from unittest.mock import Mock
+    import logging
+    import re
 
     from aragog.solver import energy_stream
     from aragog.solver import entropy_solver as es
+    from aragog.solver.energy_stream import CMBLedger, TableGuard
     from aragog.solver.entropy_state import MLTDiffusivityError
+
+    msg = 'injected kappa_h[0] = -2.0'
+    s = _solver(0.9, end_time=20.0, solver_method='cvode')
+    s._max_steps = 25  # CVODE fails after the call has kept more than 1 node
+    powers, n = s._step_powers, {'powers': 0, 'blend': 0}
+
+    def failing_powers(*args, **kwargs):
+        n['powers'] += 1
+        if n['powers'] > 1:
+            raise MLTDiffusivityError(msg)
+        return powers(*args, **kwargs)
+
+    def negative_slope(self, S):
+        n['blend'] += 1
+        return S, -np.ones_like(S)
 
     def guard_add(self, t, y, change=None):
         self.error = es.AcceptedStateRangeError('injected state range')
 
-    s = _solver(0.9, end_time=0.01, solver_method='cvode')
-    s._max_steps = 1
-    monkeypatch.setattr(energy_stream.TableGuard, 'add', guard_add)
-    if check == 'replay':
-        bad = Mock(side_effect=MLTDiffusivityError('injected kappa_h[0] = -2.0'))
-        monkeypatch.setattr(s, '_step_powers', bad)
-    else:  # the ledger takes nodes only while the replay holds no error
-        monkeypatch.setattr(
-            energy_stream.CMBLedger, '_blend', lambda self, S: (S, -np.ones_like(S))
-        )
-    with caplog.at_level('WARNING', logger=es.logger.name):
+    monkeypatch.setattr(energy_stream, 'CHUNK', 1)
+    monkeypatch.setattr(s, '_step_powers', failing_powers)
+    monkeypatch.setattr(CMBLedger, '_blend', negative_slope)
+    monkeypatch.setattr(TableGuard, 'add', guard_add)
+    with caplog.at_level(logging.DEBUG):
         s.solve()
-    assert s.solution.status == -1
-    assert s.solution.energy_integrals.keys() == es._ZERO_ENERGY_INTEGRALS.keys()
-    assert all(np.isnan(v) for v in s.solution.energy_integrals.values())
-    logged = [m for m in caplog.messages if 'the failed call (status -1)' in m]
-    assert len(logged) == 2, logged
-    if check == 'replay':
-        assert bad.called and logged[0].endswith(
-            'MLTDiffusivityError: injected kappa_h[0] = -2.0'
-        )
-    else:
-        assert 'CMBClosureError: CMB closure: node slope (dT/dS)_P = -1 at t = ' in logged[0]
-        assert logged[0].endswith('the closure needs a finite positive slope')
-    assert logged[1].endswith('AcceptedStateRangeError: injected state range')
+    assert s.solution.status == -1 and n == {'powers': 2, 'blend': 1}
+    out = s.get_state()
+    for f in ('F_int', 'F_cmb', 'F_cmb_down', 'core', 'Q_radio', 'Q_tidal', 'Q_radio_cons'):
+        assert math.isnan(getattr(out, f'step_dE_{f}_J')), f
+    for f in ('step_dE_Q_tidal_cons_J', 'step_dE_state_heat_J', 'step_solver_residual_J'):
+        assert math.isnan(getattr(out, f)), f
+    expected = [
+        (msg, 'energy replay \\(loop\\)', 'MLTDiffusivityError: ' + re.escape(msg)),
+        (
+            'CMB closure:',
+            'CMB ledger',
+            r'CMBClosureError: CMB closure: node slope \(dT/dS\)_P = -1 at t = \d\.\d{6}e[+-]\d+ '
+            r'yr, S = \d+(\.\d+)? J/kg/K; the closure needs a finite positive slope',
+        ),
+        (
+            'injected state range',
+            'table guard',
+            'AcceptedStateRangeError: injected state range',
+        ),
+    ]
+    at = []
+    for mark, check, error in expected:
+        ks = [k for k, r in enumerate(caplog.records) if mark in r.getMessage()]
+        assert len(ks) == 1, [caplog.records[k].getMessage() for k in ks]
+        r = caplog.records[ks[0]]
+        assert (r.name, r.levelno) == (es.logger.name, logging.WARNING)
+        head = f'EntropySolver: {check} of the failed call \\(status -1\\) stored '
+        assert re.fullmatch(head + error, r.getMessage()), r.getMessage()
+        at.append(ks[0])
+    assert at == sorted(at)

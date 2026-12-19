@@ -374,12 +374,18 @@ def test_jax_factory_with_another_cmb_rule_is_refused(inner_bc, flag):
         solver._check_jax_factory_width(SimpleNamespace(phase_params=params))
         assert solver._jax_cvode_factory is factory
         return
+
+    def kept(scales, mode):
+        return None, None
+
+    solver.set_jax_cvode_factory(kept)  # a refused factory must not replace it
     with pytest.raises(ValueError, match=rf'cmb_from_node_1 \({flag}\) does not match'):
         solver.set_jax_cvode_factory(None, phase_params=params)
     with pytest.raises(ValueError, match=rf'inner_boundary_condition {inner_bc}'):
         solver.set_jax_cvode_factory(factory)
     with pytest.raises(ValueError, match=rf'inner_boundary_condition {inner_bc}'):
         solver._check_jax_factory_width(SimpleNamespace(phase_params=params))
+    assert solver._jax_cvode_factory is kept
 
 
 def _not_checked(*args):
