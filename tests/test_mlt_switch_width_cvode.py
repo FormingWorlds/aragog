@@ -183,3 +183,19 @@ def test_jax_checks_the_initialised_onset_and_cmb_rule(field):
         solver.solve()
     assert calls['n'] == 1
     assert getattr(solver, '_solution', None) is None
+
+
+@needs_eos
+def test_jax_factory_can_be_disabled_after_failed_initialisation():
+    """A rejected surface condition must not prevent a caller from clearing the factory."""
+    from aragog.solver.entropy_solver import EntropySolver
+    from tests import test_cmb_closure_ledger as led
+
+    params = led._build_parameters(core_bc='energy_balance', inner_boundary_condition=1)
+    params.boundary_conditions.outer_boundary_condition = 5
+    solver = EntropySolver(params, entropy_eos=led.entropy_eos_copy())
+    solver.set_jax_cvode_factory(lambda *_: None)
+    with pytest.raises(ValueError, match='outer_boundary_condition = 5'):
+        solver.initialize()
+    solver.set_jax_cvode_factory(None)
+    assert solver._jax_cvode_factory is None
