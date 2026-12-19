@@ -17,7 +17,7 @@ State vector length: $N + 2$ (with the CMB entropy gradient $dS/dr|_\text{cmb}$ 
 | $T_m$ | bottom mantle cell at the CMB pressure | from the mantle state |
 | $q$, $k$, $\Delta r_{1/2}$ | CMB heat flux, conductivity of the boundary layer, half cell above the CMB | from the mantle phase model and the mesh |
 | $\delta$, $\mathrm{Ra}_\text{crit}$ | boundary-layer thickness, critical Rayleigh number | from the mantle state (Thiriet et al. (2019)[^cite-thiriet2019] eq. 16), 450 and eq. 16 blended by the phase of the bottom cell, or a fixed number: `ra_crit_cmb` |
-| $T_a(r)$ | core adiabat | `alpha` ($1.35\times 10^{-5}$ K$^{-1}$), `c_p` (840 J kg$^{-1}$ K$^{-1}$), `adiabat_mode` (`"exact"`), `adiabat_exponent` (0.35, with `"power_law"` only) |
+| $T_a(r)$ | core adiabat | `alpha` ($1.35\times 10^{-5}$ K$^{-1}$), `c_p` (840 J kg$^{-1}$ K$^{-1}$), `adiabat_mode` (`"exact"`), `adiabat_exponent` (0.37) and `adiabat_pressure_shift` (21 GPa) for `"power_law"` |
 | core structure | Gaussian core density and its pressure, or the core arrays of a Zalmoxis structure | `rho_cen` (12500 kg m$^{-3}$), `length_scale` ($7.272\times 10^6$ m), or the fit to `m_core`, `p_cen`; `p_cmb` (the solver's CMB pressure), `pressure_mode` (`"quadrature"`); `profile_source` (`"gaussian"`), `core_profile_file` |
 | melting curve | iron with a light-element depression (`iron`), quadratic (`quadratic`), or the liquidus of iron with S, C, O, Si, H and N (`alloy`) | `melting_curve` (`"iron"`), `light_element_fraction` (0), `depression` (0), or `t_m0`, `t_m1`, `t_m2`, or `w_S`, `w_C`, `w_O`, `w_Si`, `w_H`, `w_N` (0) |
 | $Q_s$, $C_s$ | secular cooling | `capacity_mode` (`"profile"`) |
@@ -42,25 +42,23 @@ All terms are cross-validated against the Leeds `thermal_history` implementation
 
 ### The temperature profile of the core
 
-How much hotter is the centre of the core than the CMB? The liquid core convects, so its temperature follows an adiabat: it rises inward with the pressure. Aragog has 2 forms of this adiabat, one with a constant thermal expansion coefficient and one with a constant adiabatic exponent.
+How much hotter is the centre of the core than the CMB? A convecting liquid core follows an adiabat. Its temperature $T$ rises with pressure $P$ towards the centre. The size of that rise depends on the thermal expansion coefficient $\alpha$.
 
-With `adiabat_mode = "exact"` (the default) or `"small_radius"`, the adiabat solves $d \ln T / dr = -\alpha g / c_p$, with $\alpha$ the thermal expansion coefficient, $g$ the gravity and $c_p$ the specific heat, all at fixed values except $g$. In liquid iron, $\alpha$ falls by about 5 times from 100 GPa to 1 TPa (Li et al. (2022)[^cite-li2022]), so a constant $\alpha$ makes the centre of a large core too hot.
+The default `"exact"` and the `"small_radius"` modes use constant $\alpha$ and specific heat $c_p$. They integrate $d\ln T/dr=-\alpha g/c_p$, where $g$ is gravity at radius $r$. In liquid iron, $\alpha$ falls by about a factor of 5 from 100 GPa to 1 TPa (Li et al. (2022)[^cite-li2022]).
 
-With `adiabat_mode = "power_law"`, the adiabat is
+With `adiabat_mode = "power_law"`, the local exponent $n(P)=d\ln T/d\ln P$ approaches $n_\infty$ at high pressure. A pressure shift $P_h$ reduces it at low pressure. Integration from the CMB and hydrostatic balance with density $\rho$ give
 
 $$
-T(r) = T_\text{cmb} \left( \frac{P(r)}{P_\text{cmb}} \right)^{n}, \qquad \frac{d \ln T}{dr} = -\frac{n \rho g}{P},
+n(P)=n_\infty\frac{P}{P+P_h},\qquad
+T(r)=T_\text{cmb}\left(\frac{P(r)+P_h}{P_\text{cmb}+P_h}\right)^{n_\infty},\qquad
+\frac{d\ln T}{dr}=-\frac{n_\infty\rho g}{P+P_h}.
 $$
 
-with $P$ the pressure, $\rho$ the density and $n = d \ln T / d \ln P$ the adiabatic exponent, `adiabat_exponent`. The liquid iron adiabats of González-Cataldo & Militzer (2023)[^cite-gonzalezcataldo2023], Table I, give $n = 0.33$ in a core of 2 Earth masses and 0.37 in one of 5; the default is 0.35. The conduction sink $E_k$, the adiabatic heat flow at the CMB and the efficiency factor $F$ of the field strength all use the same $d \ln T / dr$; $\alpha$ then sets no temperature.
+The conduction sink, CMB heat flow and dynamo efficiency use this gradient. In the [Earth-size example](../Tutorials/core_power_law.md), conduction rises from 13.61 to 21.21 TW at 4000 K. The temperature ratio from 133.3 to 367.6 GPa is 1.4074.
 
-For example, a core with $P_\text{cmb} = 133.3$ GPa and $P_\text{cen} = 367.6$ GPa has $T_\text{cen} / T_\text{cmb} = 1.43$ with $n = 0.35$ ([tutorial](../Tutorials/core_power_law.md)).
-
-Limits:
-
-- $n$ must be finite and positive; any other value raises `ValueError`, and so does an exponent with another mode.
-- One $n$ holds for all pressures. Below about 150 GPa it is too large for liquid iron: the model of Li et al. (2022) gives $n = 0.32$ at 136 GPa and 4000 K. At the CMB of an Earth-size core the law then overstates the adiabatic gradient, and the heat flow $Q_k$ that conduction carries down it, by 8.7 %. Against the constant $\alpha$ of `"exact"`, $Q_k$ rises by 71 % with the law and by 57 % with the exponent of Li et al. (2022).
-- $c_p$ stays constant, 840 J kg$^{-1}$ K$^{-1}$ by default.
+- The defaults 0.37 and 21 GPa fit pure liquid iron over 15 to 2000 GPa. The largest absolute error in $n(P)$ is 0.0093. Outside this range the law extrapolates. The validation includes the liquid cores of González-Cataldo & Militzer (2023)[^cite-gonzalezcataldo2023].
+- Aragog rejects nonfinite inputs, a nonpositive exponent, a negative shift or either parameter with another mode. Zero shift gives a constant exponent.
+- The specific heat stays constant at 840 J kg$^{-1}$ K$^{-1}$ by default.
 
 **Where this is checked.** [Core temperature law](../Validation/core_adiabat.md).
 

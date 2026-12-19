@@ -2,25 +2,69 @@
 
 ## What this page checks
 
-This page checks the power-law temperature profile of the core, `adiabat_mode = "power_law"`, in which $T = T_\text{cmb}(P/P_\text{cmb})^n$ with $n = 0.35$ by default ([explanation](../Explanations/core_bc.md#the-temperature-profile-of-the-core)). Validation here means that a test runs the code on a case with a known right answer and checks that the code gives it, within a stated tolerance. The answers are the closed form of the law, the super-Earth cores of González-Cataldo & Militzer (2023)[^cite-gonzalezcataldo2023], the liquid iron model of Li et al. (2022)[^cite-li2022] and the Grüneisen parameter measured by Kraus et al. (2022)[^cite-kraus2022]. A wrong exponent changes the centre temperature of the core, the heat that conduction carries down the adiabat at the core-mantle boundary (CMB) and so the heat left to drive a dynamo. Each case says why the check exists, what it tests, how we know the right answer and why it matters, then shows its plot where it has one and ends with a box "Test details".
+This page checks the [shifted pressure law](../Explanations/core_bc.md#the-temperature-profile-of-the-core) for a pure liquid iron core. We compare temperatures and gradients with analytical results, published calculations and a shock measurement. The slope controls where the core first freezes and how much heat conduction carries at the core-mantle boundary (CMB). Each case explains the comparison and gives the test and tolerance.
 
 The Li et al. (2022) values come from `tools/verification/li2022_liquid_iron.py`, which evaluates the free energy of their Eqs. 1-4 with the coefficients of their Table 1 and integrates isentropes in volume. Its output is `tests/validation/data/li2022_liquid_iron.csv`, with a provenance file. The Earth-size core of the cases has a mass of $1.941 \times 10^{24}$ kg, a CMB radius of 3438.7 km and pressures of 133.3 GPa at the CMB and 367.6 GPa at the centre.
 
 ## The law, its gradient and the heat flow use one exponent
 
-**Why this check exists.** The temperature, its radial gradient, the conduction sink and the efficiency factor of the dynamo each take the law separately. One of them on the old constant-$\alpha$ form would break the energy and entropy budgets of the core.
+**Why this check exists.** A missing shift in the gradient changes heat flow even if the temperature is right.
 
-**What it tests.** On the Earth-size core the test compares the temperature at every node with $T_\text{cmb}(P/P_\text{cmb})^n$, and the gradient with $-n\rho g T/P$ and with a centred difference. It compares the conduction sink, the adiabatic heat flow at the CMB and the efficiency factor of Christensen et al. (2009)[^cite-christensen2009] with an independent integral of the same law. A property test repeats the law for any exponent from 0.05 to 1, any CMB temperature and any radius. The constant-$\alpha$ modes keep their values on fixed inputs.
+**What it tests.** At each radius the test compares temperature with $T_\mathrm{cmb}[(P+P_h)/(P_\mathrm{cmb}+P_h)]^{n_\infty}$. It compares the gradient with a centred difference. Independent calculations check the conduction sink, heat flow and dynamo efficiency of Christensen et al. (2009)[^cite-christensen2009]. The property test varies the exponent from 0.05 to 1, the shift from 0 to 2500 GPa and the anchor from 500 to 30,000 K.
 
-**How we know the right answer.** The law and its gradient have a closed form.
+**How we know the right answer.** Hydrostatic balance gives $dP/dr=-\rho g$ with density $\rho$ and gravity $g$. The logarithmic slope is $n(P)=n_\infty P/(P+P_h)$.
 
-**Why it matters.** The conduction sink and the CMB gradient then use the same law, so the budget closes in the new mode as in the old one.
+**Why it matters.** The entropy and heat budgets must use the same gradient. The next plot compares temperatures from this law with independent calculations.
 
 ??? info "Test details"
-    - Reference: the closed form of the law and of $d\ln T/dr = -n\rho g/P$.
+    - Reference: the closed form of the law and of $d\ln T/dr = -n_\infty\rho g/(P+P_h)$.
     - Tolerance: relative $10^{-12}$ (law, gradient, heat flow, efficiency factor); $10^{-6}$ against the centred difference; $10^{-13}$ for the stored values of `"exact"` and `"small_radius"`.
     - Test id: `tests/test_core_profiles_power_law.py` (unit tier)
     - Command: `pytest -o "addopts=" tests/test_core_profiles_power_law.py`
+
+## Temperatures along liquid iron adiabats
+
+**Why this check exists.** A small error in the slope can accumulate across a large pressure interval.
+
+**What it tests.** The code starts at each CMB temperature and predicts the temperature at the inner end of the pressure interval. The test compares 3 temperature ratios and 2 centre temperatures.
+
+**How we know the right answer.** Li et al. (2022)[^cite-li2022] give the liquid iron free energy. González-Cataldo & Militzer (2023)[^cite-gonzalezcataldo2023] give the temperatures of liquid cores in planets of 2 and 5 Earth masses.
+
+**Why it matters.** The temperature relative to the melting curve determines which part of the core is solid.
+
+![Temperature in K against pressure in GPa for 3 liquid iron adiabats](../assets/validation/core_power_law_temperature.svg#only-light){ width="70%" }
+![Temperature in K against pressure in GPa for 3 liquid iron adiabats](../assets/validation/core_power_law_temperature_dark.svg#only-dark){ width="70%" }
+
+**How to read the plot.** Lines give the shifted law, circles give the Li isentropes and crosses mark the 2 published centre temperatures. From lower to higher pressure the groups represent Earth, 2 and 5 Earth masses.
+
+??? info "Test details"
+    - Reference: González-Cataldo & Militzer (2023), Table I, and Li et al. (2022), Eqs. 1 to 4 and Table 1.
+    - Tolerance: 5 % for the centres (+2.37 %, -1.17 %) and 3 % for the ratios (-0.31 %, +0.04 %, +0.10 %).
+    - Test id: `tests/test_core_power_law_validation.py::test_liquid_iron_centre_temperatures` and `::test_liquid_iron_isentropes`.
+    - Command: `pytest tests/test_core_power_law_validation.py -k liquid_iron`
+
+## Where pure iron first freezes
+
+**Why this check exists.** A constant exponent can give a second freezing front near the CMB.
+
+**What it tests.** Compare logarithmic slopes from 5 to 2500 GPa. On 9 Gaussian fits to Zalmoxis structures from 0.5 to 10 Earth masses, the freezing threshold decreases outwards.
+
+**How we know the right answer.** Divide the local melting temperature by $T/T_\mathrm{cmb}$. The result is the CMB temperature at which that point freezes. Its maximum must lie at the centre if the melting slope exceeds the adiabatic slope throughout the core.
+
+**Why it matters.** A second front changes the location of latent heat release. At 0.5 Earth masses a constant exponent of 0.35 gives a second local maximum at the CMB.
+
+![Logarithmic slopes of melting temperature and core temperature against pressure](../assets/validation/core_power_law_slope.svg#only-light){ width="70%" }
+![Logarithmic slopes of melting temperature and core temperature against pressure](../assets/validation/core_power_law_slope_dark.svg#only-dark){ width="70%" }
+
+**How to read the plot.** The melting slope lies above the adiabatic slope at all sampled pressures. The dotted line at 0.35 crosses the melting slope.
+
+**Known limit.** This compares the model curves for pure iron. The structures supply mass and pressure constraints only.
+
+??? info "Test details"
+    - Reference: hydrostatic pressure, the Aragog iron melting curve and `tests/validation/data/zalmoxis_iron_core_pressure.csv`.
+    - Tolerance: strict slope order over 16,384 intervals and strict outward decrease over 2048 intervals per structure.
+    - Test id: `tests/test_core_power_law_validation.py::test_pure_iron_melting_slope_exceeds_the_local_adiabat` and `::test_pure_iron_freezes_from_the_centre_on_zalmoxis_structures`.
+    - Command: `pytest tests/test_core_power_law_validation.py -k pure_iron`
 
 ## The Grüneisen parameter of the law
 
@@ -30,16 +74,18 @@ The Li et al. (2022) values come from `tools/verification/li2022_liquid_iron.py`
 
 **How we know the right answer.** Li et al. (2022) fit a free energy of liquid iron to ab initio molecular dynamics; $\gamma$ and $K_S$ follow from it by differentiation.
 
-**Why it matters.** The exponent is a single number for all depths; this case shows that it gives the $\gamma$ of liquid iron at the pressures of a super-Earth core.
+**Why it matters.** The same local slope determines the temperature gradient and the inferred $\gamma$.
 
-![Grüneisen parameter against density: Li et al. (2022), the law with n = 0.35, and the band of Kraus et al. (2022)](../assets/validation/core_power_law_gamma.svg#only-light){ width="70%" }
-![Grüneisen parameter against density: Li et al. (2022), the law with n = 0.35, and the band of Kraus et al. (2022)](../assets/validation/core_power_law_gamma_dark.svg#only-dark){ width="70%" }
+![Grüneisen parameter against density: Li et al. (2022), the shifted law, and the band of Kraus et al. (2022)](../assets/validation/core_power_law_gamma.svg#only-light){ width="70%" }
+![Grüneisen parameter against density: Li et al. (2022), the shifted law, and the band of Kraus et al. (2022)](../assets/validation/core_power_law_gamma_dark.svg#only-dark){ width="70%" }
 
-**How to read the plot.** Each circle is the Li $\gamma$ at one of the 9 states, each cross the $\gamma$ of the law at the same state. The grey band is the measured value 1.51(5). The crosses lie on or above the circles, by at most 0.027. Both lie 0.11 to 0.17 below the measured value: the law follows the ab initio model, not the shock data. The test states this gap and does not hold the law to it.
+**How to read the plot.** Each circle gives the Li value at one density, each cross the value from the law. The band shows the shock measurement.
+
+**Known limit.** The model and the law both lie about 0.1 to 0.17 below the measured 1.51(5). The test checks agreement with Li et al. (2022).
 
 ??? info "Test details"
     - Reference: Li et al. (2022)[^cite-li2022], Eqs. 1-4 and Table 1; Kraus et al. (2022)[^cite-kraus2022], p. 3: $\gamma$ = 1.51(5) along the Hugoniot from 6000 to 8000 K and 280 to 320 GPa.
-    - Tolerance: $|nK_S/P - \gamma_\text{Li}| \le 0.05$ at each state (measured $-0.0004$ to $+0.027$). The exponent of the constant-$\alpha$ mode at an Earth CMB, 0.205, gives a $\gamma$ more than 0.54 below Li and fails.
+    - Tolerance: $|nK_S/P - \gamma_\text{Li}| \le 0.05$ at each state (measured $-0.0115$ to $+0.0046$). The exponent of the constant-$\alpha$ mode at an Earth CMB, 0.205, gives a $\gamma$ more than 0.5 below Li and fails.
     - Test id: `tests/test_core_power_law_validation.py::test_the_implied_gamma_is_within_005_of_li_at_the_kraus_states` (unit tier)
     - Command: `pytest -o "addopts=" tests/test_core_power_law_validation.py -k gamma`
 
@@ -56,20 +102,20 @@ The Li et al. (2022) values come from `tools/verification/li2022_liquid_iron.py`
 ![Thermal expansion coefficient against pressure on 3 Li isentropes and at 3 states, with the law and the constant value](../assets/validation/core_power_law_alpha.svg#only-light){ width="70%" }
 ![Thermal expansion coefficient against pressure on 3 Li isentropes and at 3 states, with the law and the constant value](../assets/validation/core_power_law_alpha_dark.svg#only-dark){ width="70%" }
 
-**How to read the plot.** Solid lines are the Li $\alpha$ on 3 isentropes (Earth, 2 and 5 $M_E$), dashed lines the law on the same isentropes, circles the 3 test states. The dotted line is the constant $1.35 \times 10^{-5}$ K$^{-1}$. The law lies 18 % above Li at 136 GPa; the excess falls with pressure, to 0 near 1.3 TPa and to $-3$ % at 2 TPa.
+**How to read the plot.** Solid lines are the Li $\alpha$ on 3 isentropes (Earth, 2 and 5 $M_E$), dashed lines the law on the same isentropes, circles the 3 test states. The dotted line is the constant $1.35 \times 10^{-5}$ K$^{-1}$. The circles at 100 GPa almost coincide.
 
-At the Earth CMB the law gives $Q_k$ = 23.2 TW, against 13.6 TW with constant $\alpha$ (+71 %) and 21.4 TW with the Li exponent (+57 %). So the law overstates $Q_k$ by 8.7 % there.
+At 133.3 GPa the law gives 21.21 TW against 13.61 TW with constant $\alpha$, a rise of 55.9 %. Substitution of the Li exponent at 136 GPa gives about 21.4 TW for comparison.
 
 ??? info "Test details"
-    - Reference: Li et al. (2022)[^cite-li2022], Eqs. 1-4 and Table 1.
-    - Tolerance: 25 % at 100 GPa (measured +23.3 % at 4000 K, +20.1 % at 5000 K), 10 % at 1 TPa (measured +1.1 %). The constant $\alpha$ is 0.56 times the Li value at 100 GPa and 2.63 times at 1 TPa and fails both. $Q_k$: +71 %, +57 % and +8.7 % to 0.01, 0.01 and 0.002; constant $\alpha$ is 36 % below the Li value.
+    - Reference: Li et al. (2022)[^cite-li2022], Eqs. 1 to 4 and Table 1.
+    - Tolerance: 25 % at 100 GPa (+7.74 % and +4.94 %) and 10 % at 1 TPa (+4.65 %). The heat flow ratio must match the slope ratio to a relative $10^{-9}$. The Li estimate must exceed constant expansivity by $57\pm1$ %, and the shifted law must agree with that estimate within 3 %.
     - Test id: `tests/test_core_power_law_validation.py::test_the_implied_alpha_meets_li_at_100_gpa_and_1_tpa`, `::test_the_cmb_heat_flow_of_the_law_against_li_and_constant_alpha` (unit tier)
     - Command: `pytest -o "addopts=" tests/test_core_power_law_validation.py -k "alpha or heat_flow"`
 
 ## Known limits
 
-- One exponent holds for all masses and depths. The local exponent of the Li model rises from 0.32 at an Earth CMB to 0.375 at the centre of a 5 $M_E$ core.
-- Below about 150 GPa the law is too steep: the local Li exponent is 0.31 at 100 GPa and 4000 K, and 0.28 at 70 GPa.
+- The fit covers pure liquid iron from 15 to 2000 GPa. A least-squares fit to the local exponent at 36 isentrope points and 7 melting states gives $n_\infty=0.370403$ and $P_h=20.6615$ GPa. The largest absolute error is 0.00882. With the defaults 0.37 and 21 GPa it is 0.00928 at about 1997 GPa. The Li isentropes also enter the fit, so that comparison checks integration on the fit data.
+- The slope comparison extends beyond the fit. It does not establish accuracy outside the fit range or for alloys.
 - The heat capacity of the core stays 840 J kg$^{-1}$ K$^{-1}$; on the core isentropes the Li value is 774 to 814 J kg$^{-1}$ K$^{-1}$.
 
 [^cite-christensen2009]: Christensen, U.R., Holzwarth, V. & Reiners, A., *[Energy flux determines magnetic field strength of planets and stars](https://doi.org/10.1038/nature07626)*, Nature, 457, 167-169, 2009. [SciX](https://scixplorer.org/abs/2009Natur.457..167C/abstract).
