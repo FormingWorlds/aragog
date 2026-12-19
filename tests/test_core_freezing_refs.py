@@ -48,8 +48,77 @@ def _model(core, *, cycle):
     Locate contact and completion in the model. Reheat the same core.
     """
     if cycle:
-        pytest.xfail('The binary eutectic path has no enthalpy adapter')
+        return _binary(core)
     return _primary(core, 0.5)
+
+
+def _binary(core):
+    """Supply the prescribed pressure path to the standalone heat inverse."""
+    from aragog.core import CoreEnergyBudget, CoreModule, GaussianCoreProfiles, IronMeltingCurve
+    from aragog.core.enrichment import EnrichedFronts
+    from aragog.core.inventory import contact_fraction
+
+    f = float(contact_fraction([C0], [core.d], [1 / WE]))
+    half = _primary(core, 0.5)
+    contact = _primary(core, 1 - f, n=1024)
+    a, b = core.regions[0]
+    terminal = core.liquidus(20e9 - 10e9 * (a + b), WE)
+    lo, hi = 1 - f, 1.0
+    for _ in range(54):
+        mid = (lo + hi) / 2
+        if core.liquidus(20e9 - 10e9 * (a + mid * b), WE) > terminal:
+            lo = mid
+        else:
+            hi = mid
+    # The pressure path is prescribed. Normalise the secular reservoir to M.
+    volume = 4 * np.pi * quad(lambda r: r**2 * np.exp(-(r**2)), 0, 1)[0]
+    p = GaussianCoreProfiles(
+        rho_cen=M / volume, length_scale=1.0, r_cmb=1.0, p_cmb=10e9, alpha=1e-5, c_p=CP
+    )
+    assert float(p.enclosed_mass(1.0)) == pytest.approx(M, abs=MASS_ATOL)
+    budget = CoreEnergyBudget(
+        p, IronMeltingCurve(), ds_fusion=L / T0, icn_width=1.0, latent_heat=L
+    )
+    path = EnrichedFronts.__new__(EnrichedFronts)
+    path.isolation = contact.temperature
+    path.jump_temp = np.array([terminal])
+    path.jump_mass = np.array([0.0, M * (1 - hi)])
+    path.jump_heat = L * path.jump_mass
+    t = np.array([T0, half.temperature, path.isolation, terminal])
+    mass = np.array([0.0, sum(half.solid), sum(contact.solid), M * hi])
+    work = np.array([0.0, half.gravity, contact.gravity, contact.gravity])
+    path._table(budget, t, mass, np.zeros_like(mass), L * mass, work)
+    budget.fronts = path
+    model = CoreModule(budget, t_cmb=T0, n_substeps=1)
+    target = [budget.heat_content(x) for x in t]
+    losses = np.r_[-np.diff(target), np.repeat(path.jump_heat[-1] / 2, 2)]
+    trapped = np.stack(
+        (
+            np.zeros_like(half.solid),
+            half.frozen_solute,
+            contact.frozen_solute,
+            contact.frozen_solute + contact.liquid_solute,
+        )
+    )
+    knots = np.r_[mass[:3], M]
+    states = []
+    for heat in np.r_[losses, -losses[::-1]]:
+        temp = model.step(heat, 1.0)
+        s = model.solid_mass()
+        solid = s * core.weights
+        frozen = np.array([np.interp(s, knots, values) for values in trapped.T])
+        states.append(
+            State(
+                temp,
+                float(budget.secular_capacity()) * (T0 - temp),
+                float(path.released(temp) - path.work(temp)) + model.plateau_loss,
+                float(path.work(temp)),
+                solid,
+                frozen,
+                M * C0 * core.weights - frozen,
+            )
+        )
+    return states
 
 
 def _primary(core, stop, n=512):
