@@ -25,10 +25,10 @@ def test_a_failed_diffusivity_check_inside_cvode_reaches_the_caller(monkeypatch)
 
     real, calls = entropy_state.check_mlt_diffusivities, []
 
-    def negated(dsdr, kappa_h, kappa_c, inputs=(), stable_zero=(False, False)):
+    def negated(dsdr, kappa_h, kappa_c, *rest):
         calls.append(1)  # the first evaluations run before CVODE starts
         kh = kappa_h if len(calls) < 20 else -np.abs(kappa_h) - 1.0
-        real(dsdr, kh, kappa_c, inputs, stable_zero)
+        real(dsdr, kh, kappa_c, *rest)
 
     monkeypatch.setattr(entropy_state, 'check_mlt_diffusivities', negated)
     solver = _solver(0.9, end_time=20.0, solver_method='cvode')
@@ -55,7 +55,8 @@ def test_a_real_jax_factory_at_another_width_is_refused():
     eos = entropy_eos_jax(EOS_DIR)
     solver = EntropySolver.__new__(EntropySolver)
     solver.parameters = SimpleNamespace(
-        energy=SimpleNamespace(mlt_switch_width=MLT_SWITCH_WIDTH_DEFAULT)
+        energy=SimpleNamespace(mlt_switch_width=MLT_SWITCH_WIDTH_DEFAULT),
+        boundary_conditions=SimpleNamespace(inner_boundary_condition=1),
     )
     same, _ = _factory(
         'quasi_steady', eos, PhaseParams(mlt_switch_width=MLT_SWITCH_WIDTH_DEFAULT)
@@ -68,6 +69,27 @@ def test_a_real_jax_factory_at_another_width_is_refused():
 
 
 @needs_eos
+def test_a_jax_rhs_with_another_cmb_rule_is_refused_before_cvode(monkeypatch):
+    """A factory without PhaseParams passes registration; the right-hand side it returns carries
+    cmb_from_node_1 True, the CMB rule of inner BC 2 and 3, so solve() refuses it for inner BC 1
+    before CVODE starts."""
+    from tests import test_cmb_closure_ledger as led
+
+    def no_cvode(*args, **kwargs):
+        raise AssertionError('CVODE started with a right-hand side of another CMB rule')
+
+    solver = led._solver(0.9, end_time=20.0, solver_method='cvode', use_jax_jacobian=True)
+    with monkeypatch.context() as m:  # the factory takes the CMB rule of inner BC 2
+        m.setattr(solver.parameters.boundary_conditions, 'inner_boundary_condition', 2)
+        factory, calls = led._jax_factory(solver)
+    solver.set_jax_cvode_factory(factory)
+    monkeypatch.setattr(solver, '_solve_cvode', no_cvode)
+    with pytest.raises(ValueError, match=r'cmb_from_node_1 \(True\) does not match .* 1$'):
+        solver.solve()
+    assert calls['n'] == 1 and getattr(solver, '_solution', None) is None
+
+
+@needs_eos
 def test_a_failed_diffusivity_check_in_the_rate_cap_reaches_the_caller(monkeypatch):
     """On the JAX right-hand side the NumPy state runs only in the max-step rule of the rate
     cap; a failed check_mlt_diffusivities there ends the call and keeps the call start."""
@@ -77,10 +99,10 @@ def test_a_failed_diffusivity_check_in_the_rate_cap_reaches_the_caller(monkeypat
 
     real, inside, failed = entropy_state.check_mlt_diffusivities, [False], []
 
-    def negated(dsdr, kappa_h, kappa_c, inputs=(), stable_zero=(False, False)):
+    def negated(dsdr, kappa_h, kappa_c, *rest):
         failed.extend([1] if inside[0] else [])
         kh = -np.abs(kappa_h) - 1.0 if inside[0] else kappa_h
-        real(dsdr, kh, kappa_c, inputs, stable_zero)
+        real(dsdr, kh, kappa_c, *rest)
 
     segments = es.EntropySolver._solve_cvode_segments
 

@@ -586,7 +586,8 @@ def _dSdt_parts(
     args : tuple
         (eos, params, mesh, bc, heating_static, H_radio_fn) where:
         - eos: EntropyEOS_JAX
-        - params: PhaseParams
+        - params: PhaseParams; its ``cmb_from_node_1`` sets the CMB rule, not
+          ``bc.inner_bc_type``
         - mesh: MeshArrays
         - bc: BoundaryParams
         - heating_static: jax.Array, time-independent heating [W/kg]

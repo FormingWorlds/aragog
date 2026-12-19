@@ -120,7 +120,10 @@ class PhaseParams(eqx.Module):
     """Static parameters for phase evaluation and flux computation.
 
     Constructed once from config, passed as ``args`` to JIT-compiled
-    functions. All fields are scalars or 1D JAX arrays.
+    functions. All fields are scalars or 1D JAX arrays. ``from_parameters`` sets
+    ``cmb_from_node_1`` from the inner boundary condition; a direct construction for inner
+    boundary condition 2 or 3 must set it, since no right-hand side reads the rule from
+    ``BoundaryParams``.
     """
 
     # Rheology
@@ -172,6 +175,8 @@ class PhaseParams(eqx.Module):
     # (McKenzie 1984); otherwise buoyancy against the solid (Abe 1995, SPIDER).
     separation_buoyancy_mixture: float
     rheology: SolidRheologyParams = eqx.field(static=True, default=SolidRheologyParams())
+    # True with inner boundary conditions 2 and 3: kappa_h[0] = max(kappa_h_mlt[1], floor[0]).
+    cmb_from_node_1: bool = eqx.field(static=True, default=False)
 
     def __init__(
         self,
@@ -198,6 +203,7 @@ class PhaseParams(eqx.Module):
         separation_buoyancy: str = SEPARATION_BUOYANCY_DEFAULT,
         rheology: SolidRheologyParams | None = None,
         mlt_switch_width: float = MLT_SWITCH_WIDTH_DEFAULT,
+        cmb_from_node_1: bool = False,
     ):
         self.phi_rheo = phi_rheo
         self.phi_width = phi_width
@@ -255,6 +261,7 @@ class PhaseParams(eqx.Module):
             if not np.isfinite(phi_width) or float(phi_width) <= 0.0:
                 raise ValueError('phi_width must be finite and positive')
         self.rheology = rheo_obj
+        self.cmb_from_node_1 = bool(cmb_from_node_1)
 
     @classmethod
     def from_parameters(cls, parameters: Any, **overrides: Any) -> 'PhaseParams':
@@ -264,7 +271,8 @@ class PhaseParams(eqx.Module):
         ----------
         parameters : Parameters
             Parsed Aragog runtime parameter container holding ``phase_solid``,
-            ``phase_liquid``, ``phase_mixed``, and ``energy`` sub-containers.
+            ``phase_liquid``, ``phase_mixed``, ``energy`` and ``boundary_conditions``
+            sub-containers.
         **overrides : Any
             Optional keyword arguments overriding individual :class:`PhaseParams`
             constructor fields within their valid domains.
@@ -310,6 +318,8 @@ class PhaseParams(eqx.Module):
                 )
             ),
             'rheology': getattr(parameters.phase_solid, 'rheology', None),
+            'cmb_from_node_1': parameters.boundary_conditions.inner_boundary_condition
+            in (2, 3),
         }
         kwargs.update(overrides)
         return cls(**kwargs)
@@ -952,10 +962,10 @@ def compute_mlt(
     nu = phase_basic.kinematic_viscosity
 
     w = params.mlt_switch_width
+    conv_mask = jnp.where(dSdr < 0.0, 1.0, 0.0)
     if w > 0.0:  # onset law, x = -dS/dr: drive x^2 / (x + w), ramp r(x) on floor and kappa_c
         x_pos = jnp.maximum(-dSdr, 0.0)
         drive = x_pos * x_pos / (x_pos + w)
-        conv_mask = jnp.where(dSdr < 0.0, 1.0, 0.0)
         floor_mask = onset_ramp(dSdr, w, jnp)
         kc_weight = floor_mask
     else:
@@ -966,9 +976,7 @@ def compute_mlt(
         abs_dSdr_safe = 0.5 * (jnp.abs(dSdr) + jnp.sqrt(dSdr * dSdr + eps_abs * eps_abs))
         # An unstable node is driven by at least the gradient D (convective_threshold).
         drive = jnp.maximum(abs_dSdr_safe, params.convective_threshold)
-        # Hard masks matching the numpy reference: the mixing-length drive acts where
-        # dS/dr < 0, the floor where dS/dr < D (convective_threshold).
-        conv_mask = jnp.where(dSdr < 0.0, 1.0, 0.0)
+        # Hard mask matching the numpy reference: the floor acts where dS/dr < D.
         floor_mask = jnp.where(dSdr < params.convective_threshold, 1.0, 0.0)
     effective_superadiabatic = alpha * T * drive / jnp.maximum(Cp, 1.0)
     velocity_prefactor = jnp.abs(mesh.gravity) * effective_superadiabatic
@@ -1032,7 +1040,10 @@ def compute_mlt(
     else:
         f_floor = tanh_weight(phi_basic, params.phi_rheo, params.phi_width)
     kh_floor = params.kappah_floor * f_floor * floor_mask
-    # The CMB node takes the law of its own face gradient, as every other node.
+    # The CMB node takes the law of its own face gradient, or with params.cmb_from_node_1 (inner
+    # BC 2 and 3) the mixing-length value of node 1; its own floor acts on both.
+    if params.cmb_from_node_1:
+        kappa_h = kappa_h.at[0].set(kappa_h[1])
     kappa_h = jnp.maximum(kappa_h, kh_floor)
 
     if return_aux:

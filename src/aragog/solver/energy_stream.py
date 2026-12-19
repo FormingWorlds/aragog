@@ -215,6 +215,19 @@ def feed(consumers, t_pts, y_pts, change=None) -> None:
             consumer.add(t_pts[a : a + CHUNK], y_pts[:, a : a + CHUNK], c)
 
 
+def stored_errors(stream) -> list[tuple[str, Exception]]:
+    """Return (check, error) pairs in the order a failed call logs them."""
+    quad = stream.quad
+    found = [(f'energy replay ({kind})', exc) for kind, exc in quad.errors.items()]
+    checks = (
+        ('CMB ledger', quad.ledger),
+        ('table guard', stream.guard),
+        ('regime check', stream.regime),
+    )
+    found.extend((name, c.error) for name, c in checks if c is not None and c.error is not None)
+    return found
+
+
 def _negative_part(p0: npt.NDArray, p1: npt.NDArray) -> npt.NDArray:
     """Mean of min(p, 0) over each step of a power linear from ``p0`` to ``p1``: the
     trapezoid where both ends are at most 0, ``-lo^2 / (2 (hi - lo))`` where the power crosses

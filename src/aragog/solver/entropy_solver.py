@@ -81,6 +81,7 @@ from aragog.solver.energy_stream import (
     SolveNodes,
     TableGuard,
     feed,
+    stored_errors,
 )
 from aragog.solver.entropy_state import (
     EntropyState,
@@ -1920,8 +1921,11 @@ class EntropySolver:
             gradient) gives the NumPy RHS after a warning; any other
             exception it raises propagates out of ``solve()``.
         phase_params : PhaseParams, optional
-            When supplied, validates immediately that ``phase_params.rheology``
-            matches ``self.parameters.phase_solid.rheology``.
+            When supplied, validates immediately that its ``rheology``,
+            ``mlt_switch_width`` and ``cmb_from_node_1`` match the solid rheology,
+            ``energy.mlt_switch_width`` and the CMB rule of the inner boundary
+            condition (True for 2 and 3); a ``factory`` or ``rhs_fn`` that carries
+            ``phase_params`` is checked the same way. A mismatch raises ValueError.
         """
         for candidate in (phase_params, factory):
             self._check_jax_factory_rheology(candidate)
@@ -1965,13 +1969,22 @@ class EntropySolver:
             )
 
     def _check_jax_factory_width(self, candidate) -> None:
-        """Raise ValueError if a JAX factory or RHS carries another ``mlt_switch_width``."""
+        """Raise ValueError if a JAX factory or RHS carries another ``mlt_switch_width``, or a
+        ``cmb_from_node_1`` other than the rule of the inner boundary condition (True for 2, 3)."""
+        params = getattr(candidate, 'phase_params', candidate)
         width = self.parameters.energy.mlt_switch_width
-        cand = getattr(getattr(candidate, 'phase_params', candidate), 'mlt_switch_width', None)
+        cand = getattr(params, 'mlt_switch_width', None)
         if cand is not None and cand != width:
             raise ValueError(
                 f'JAX CVODE factory PhaseParams.mlt_switch_width ({cand!r}) does not match '
                 f'parameters.energy.mlt_switch_width ({width!r})'
+            )
+        flag = getattr(params, 'cmb_from_node_1', None)
+        inner_bc = self.parameters.boundary_conditions.inner_boundary_condition
+        if flag is not None and flag != (inner_bc in (2, 3)):
+            raise ValueError(
+                f'JAX CVODE factory PhaseParams.cmb_from_node_1 ({flag!r}) does not match '
+                f'inner_boundary_condition {inner_bc!r}'
             )
 
     def _build_nondim_scales(self) -> 'NonDimScales':
@@ -2274,6 +2287,8 @@ class EntropySolver:
             kappah_floor=energy.kappah_floor,
             convective_threshold=energy.convective_threshold,
             mlt_switch_width=energy.mlt_switch_width,
+            cmb_from_node_1=self.parameters.boundary_conditions.inner_boundary_condition
+            in (2, 3),
             bottom_up_grav_sep=getattr(energy, 'bottom_up_grav_sep', True),
             phase_smoothing=getattr(energy, 'phase_smoothing', 'tanh'),
         )
@@ -5749,9 +5764,9 @@ class EntropySolver:
             When the CVODE steps of the call, summed over its segments and its repeat, go past
             ``solver.max_steps_per_call``; the solver holds the solution of the call start.
         MLTDiffusivityError
-            When a finite state of the NumPy right-hand side or of the energy replay gives a
-            negative or non-finite kappa_h or kappa_c; the solver holds the solution of the call
-            start.
+            When a finite NumPy state gives a negative or non-finite kappa_h or kappa_c; after a
+            raise in the right-hand side or in the replay of a scipy call the solver holds the
+            solution of the call start. A call that CVODE fails logs it instead.
         """
         if _start is _CALL_START:  # one step count per call, over its repeats and reruns
             self._call_steps = 0
@@ -6378,12 +6393,7 @@ class EntropySolver:
                     f'max_steps_per_call {bound}: one output interval can use the whole bound of '
                     'the call, so a larger max_steps has no effect',
                 )
-            self._call_bound = (
-                bound,
-                start_time,
-                end_time,
-                t_ref,
-            )
+            self._call_bound = (bound, start_time, end_time, t_ref)
             if rate_mode:
                 if spans and rtol > _RATE_CAP_RTOL_LIMIT:
                     self._warn_once(
@@ -6708,6 +6718,14 @@ class EntropySolver:
         sol.lid_weight_max = math.nan  # the energy replay sets it with a lid
         if self.stop_early:
             sol.energy_integrals = dict.fromkeys(_ZERO_ENERGY_INTEGRALS, math.nan)
+            for check, exc in () if stream is None else stored_errors(stream):
+                logger.warning(  # a stored error is raised only for a call that CVODE ends
+                    'EntropySolver: %s of the failed call (status %d) stored %s: %s',
+                    check,
+                    sol.status,
+                    type(exc).__name__,
+                    exc,
+                )
             return
         budget = getattr(self, '_core_module_budget', None)
         if self._core_bc == 'core_module' and budget is not None:

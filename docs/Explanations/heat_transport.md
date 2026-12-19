@@ -40,7 +40,7 @@ A negative `eddy_diffusivity_thermal` sets $\kappa_h$ to its magnitude on every 
 
 ### The hard switch and the convective threshold
 
-With $w = 0$ the mixing-length drive acts only where $\partial S/\partial r < 0$, the usual instability criterion and the switch of SPIDER, and there it uses $\max(|\partial S/\partial r|, D)$: for $D > 0$ an unstable node next to the adiabat gets at least the eddy diffusivities $\kappa_h$ and $\kappa_c$ of a gradient $D$, while $F_\mathrm{conv}$ still goes to zero with $\partial S/\partial r$. The phase-modulated [floor](#phase-modulated-floor) applies wherever $\partial S/\partial r < D$, where $D$ is `energy.convective_threshold` (default 0; the numbers below use $D = 10^{-6}$ J kg$^{-1}$ K$^{-1}$ m$^{-1}$). For $D > 0$ a node just on the stable side ($0 \le \partial S/\partial r < D$) therefore keeps the floor diffusivity and no mixing-length diffusivity, so a near-zero stable gradient still diffuses; a node with a stable gradient above $D$ gets neither. Both are hard masks, and the default $D = 0$ gives the $\partial S/\partial r < 0$ switch with no minimum drive and no floor band.
+With $w = 0$ the mixing-length drive acts only where $\partial S/\partial r < 0$, the usual instability criterion and the switch of SPIDER (except at the 2 boundary nodes, see [Eddy diffusivity at the CMB node](#eddy-diffusivity-at-the-cmb-node) and [Convective threshold](spider_comparison.md#convective-threshold)), and there it uses $\max(|\partial S/\partial r|, D)$: for $D > 0$ an unstable node next to the adiabat gets at least the eddy diffusivities $\kappa_h$ and $\kappa_c$ of a gradient $D$, while $F_\mathrm{conv}$ still goes to zero with $\partial S/\partial r$. The phase-modulated [floor](#phase-modulated-floor) applies wherever $\partial S/\partial r < D$, where $D$ is `energy.convective_threshold` (default 0; the numbers below use $D = 10^{-6}$ J kg$^{-1}$ K$^{-1}$ m$^{-1}$). For $D > 0$ a node just on the stable side ($0 \le \partial S/\partial r < D$) therefore keeps the floor diffusivity and no mixing-length diffusivity, so a near-zero stable gradient still diffuses; a node with a stable gradient above $D$ gets neither. Both are hard masks, and the default $D = 0$ gives the $\partial S/\partial r < 0$ switch with no minimum drive and no floor band.
 
 $D > 0$ can stall CVODE at a node whose gradient stays near 0 ([When a CVODE call stalls](../How-to/solver-method-tuning.md#when-a-cvode-call-stalls)).
 
@@ -101,7 +101,7 @@ With $w = 0$ the floor acts only on cells with $\partial S/\partial r < D$, and 
 
 What eddy diffusivity does the core-mantle boundary (CMB) node get, and how much heat does convection then carry out of the core?
 
-The CMB node (node 0) follows the same rule as every other node: the mixing-length eddy diffusivity from its own entropy gradient, or its own [floor](#phase-modulated-floor), whichever is larger,
+With `inner_boundary_condition = 1` the CMB node (node 0) follows the same rule as every other node: the mixing-length eddy diffusivity from its own entropy gradient, or its own [floor](#phase-modulated-floor), whichever is larger,
 
 $$
 \kappa_h[0] = \max\!\big(\kappa_h^\mathrm{mlt}[0],\ \kappa_h^\mathrm{floor}[0]\big).
@@ -110,10 +110,11 @@ $$
 Here $\kappa_h^\mathrm{mlt}[0]$ is the mixing-length value of node 0 and $\kappa_h^\mathrm{floor}[0]$ its floor (its own melt fraction; with `mlt_switch_width` $w = 0$ only where $\partial S/\partial r[0] < D$, with $w > 0$ times the weight $r$ of the [onset law](mixing_length.md#the-switch-at-zero-entropy-gradient)).
 So $\kappa_h[0]$ does not depend on node 1, and over a stable CMB gradient it is 0 (for a positive `eddy_diffusivity_thermal` and $D = 0$).
 Heat then crosses the CMB face by conduction only.
+With `inner_boundary_condition = 2` and `3` node 0 takes the mixing-length value of node 1 instead, also over a stable CMB gradient, as SPIDER does at the CMB node (`energy.c`); the floor of node 0, which SPIDER does not have, still acts: $\kappa_h[0] = \max(\kappa_h^\mathrm{mlt}[1],\ \kappa_h^\mathrm{floor}[0])$.
 Bower et al. (2018) do not use the node law at the CMB: they set the CMB flux from the energy balance of the lowest cell.
 
-The eddy diffusivity of node 0 sets the CMB flux only with `inner_boundary_condition = 1` and `core_bc` `energy_balance` or `gradient`.
-With the `nearest_boundary` profile the mixing length is 0 at the CMB, so in that case Aragog refuses `nearest_boundary` with a `ValueError` when the solver is built.
+The eddy diffusivity of node 0 sets the CMB flux with `inner_boundary_condition = 3`, which keeps the computed flux of node 0, and with `inner_boundary_condition = 1` and `core_bc` `energy_balance` or `gradient`.
+With the `nearest_boundary` profile the mixing length is 0 at the CMB, so for the second case Aragog refuses `nearest_boundary` with a `ValueError` when the solver is built; with `inner_boundary_condition = 3` node 0 takes the value of node 1, and both profiles are allowed, except that `outer_boundary_condition = 5` needs the mixing length 0 at the surface node (`nearest_boundary`, or `constant` with `mixing_length_constant_fraction = 0`).
 With `quasi_steady` $F_\mathrm{cmb}$ follows the total flux of the node above, scaled by the split of heat capacity between the core and the first cell; with `core_module` and `bower2018` the core model sets $F_\mathrm{cmb}$.
 
 **Where this is checked.** [CMB eddy flux](../Validation/cmb_eddy_flux.md); worked example in the [tutorial](../Tutorials/cmb_eddy_diffusivity.md).

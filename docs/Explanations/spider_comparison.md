@@ -53,16 +53,13 @@ See [Phi step cap](../How-to/phi-step-cap.md) for tuning guidance.
 
 ## Where the two codes should agree
 
-In `core_bc = energy_balance` mode, with matching tolerances, matching `matprop_smooth_width`, `mlt_switch_width = 0`, `convective_threshold = 0`, and the SPIDER-bundled P-S tables, Aragog reproduces SPIDER's Earth reference while the CMB node stays outside the melt band. Inside the band the closure factors differ ([the entropy slope at the CMB node](core_bc.md#the-entropy-slope-at-the-cmb-node)).
-Specifically:
+In `core_bc = energy_balance` mode, with `mlt_switch_width = 0`, `convective_threshold = 0`, matching `matprop_smooth_width` and the SPIDER-bundled P-S tables, the formulas below agree with those of SPIDER. The eddy diffusivity of the 2 boundary nodes can differ, because the 2 codes take it from different nodes ([Convective threshold](#convective-threshold)), and while the CMB node is inside the melt band or its smoothing bands the closure factors also differ ([the entropy slope at the CMB node](core_bc.md#the-entropy-slope-at-the-cmb-node)). No test of the test suite runs both codes on one planet and compares the evolution.
 
 - The bit-parity helper-formula tests in `tests/test_entropy_pytest.py::TestEnergyBalanceCoreBC::test_energy_balance_rhs_bit_parity_prescribed_inputs` reproduce the SPIDER `bc.c:76-131` evaluation to machine precision on hand-computed inputs. The test passes the heat capacity directly, so it checks the formula, not the factor the solver passes in the mush.
 - The Adams-Williamson density profile in `eos_method = 1` matches the exponential form $\rho(z) = \rho_s \exp(\beta z)$ that SPIDER uses (`eos_adamswilliamson.c:104`) when the same $\beta$ is configured; the `adams_williamson_beta` config knob accepts $\beta$ directly so that the two codes share an unambiguous scale.
 - The `get_smoothing` two-branch tanh in `util.c:245-265` is reproduced by Aragog's `phase_smoothing = "tanh"` with the same width parameter.
 - Six-isotope radiogenic heating with the Ruedas (2017)[^cite-ruedas2017] cocktail produces the same present-day $H_\mathrm{radio}$ in both codes when the same isotope abundances and half-lives are configured.
 - Per-component heat fluxes ($F_\mathrm{cond}$, $F_\mathrm{conv}$, $F_\mathrm{grav}$, $F_\mathrm{mix}$) reconstruct the total to floating-point round-off in Aragog (Figure 2 of [Heat transport](heat_transport.md#decomposition-on-a-fully-mushy-state)), which is the same numerical relation SPIDER enforces in `energy.c`.
-
-Integration-level parity between the two codes is the criterion that the production validation track drives toward; the relevant harness lives at `output/coupled_parity/` in the PROTEUS tree.
 
 ## Where they intentionally diverge
 
@@ -75,9 +72,10 @@ Aragog adds 3 things that SPIDER does not have:
 - with $w = 0$ it can drive an unstable node by at least a small gradient $D$ (`energy.convective_threshold`, default 0);
 - its `kappah_floor`, which acts up to $\partial S/\partial r = D$ when $w = 0$ and is weighted by the onset weight by default.
 
-Apart from the floor, the 2 codes therefore differ at unstable nodes by a relative amount of at most $w/|\partial S/\partial r|$ by default, and at nodes with $-D < \partial S/\partial r < 0$ when $w = 0$; on a stable node neither code has an eddy diffusivity.
-At the CMB node SPIDER takes the mixing-length eddy diffusivity of node 1 (`energy.c`), while Aragog applies the law of node 0 itself ([Heat transport](heat_transport.md#eddy-diffusivity-at-the-cmb-node)), so the 2 codes also differ there.
-With $w = 0$ and the default $D = 0$, Aragog has the SPIDER switch; see [Heat transport](heat_transport.md#the-hard-switch-and-the-convective-threshold).
+Apart from the floor and the 2 velocity laws near the critical Reynolds number, which SPIDER selects by Re and Aragog blends with a tanh ([Mixing length](mixing_length.md)), the 2 codes therefore differ at unstable interior nodes by a relative amount of at most $w/|\partial S/\partial r|$ by default, and at interior nodes with $-D < \partial S/\partial r < 0$ when $w = 0$. With a positive `energy.eddy_diffusivity_thermal`, neither code has a mixing-length diffusivity on a stable interior node; with $w = 0$ the floor of Aragog still acts there for $0 \le \partial S/\partial r < D$.
+At the CMB node SPIDER takes the mixing-length eddy diffusivity of the node above (`energy.c`), also where the CMB gradient is stable. Aragog does the same with `inner_boundary_condition = 2` and `3`, and with `1` it applies the law of the CMB node itself ([Heat transport](heat_transport.md#eddy-diffusivity-at-the-cmb-node)), so the 2 codes can differ there.
+At the surface node SPIDER takes the eddy diffusivity of the node below, and Aragog evaluates the law at the surface node itself.
+With $w = 0$ and the default $D = 0$, Aragog has the SPIDER switch except at the 2 boundary nodes; see [Heat transport](heat_transport.md#the-hard-switch-and-the-convective-threshold).
 
 ### Mixing flux
 

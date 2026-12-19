@@ -522,7 +522,6 @@ Which rule causes the gap in this run is not measured; near $96\text{ Myr}$ in t
 The mixing-length law turns convection on where the entropy gradient $\partial S/\partial r$ becomes negative.
 By default it does so over a small width $w$ = `energy.mlt_switch_width` ($10^{-8}$ J kg$^{-1}$ K$^{-1}$ m$^{-1}$) on the unstable side only, with the onset drive $x^2/(x + w)$ and the weight $r$ on the floor and on $\kappa_c$ of [Mixing-length theory](../Explanations/mixing_length.md#the-switch-at-zero-entropy-gradient).
 The cases below check that formula, its approach to the hard switch far from 0, the hard switch at $w = 0$, and the agreement of the NumPy and JAX code inside the switch.
-The last part is a record of coupled runs that shows what the switch does in a run; it is not a test.
 In this section $x = -\partial S/\partial r$, and $a$ is the factor of the inviscid branch, $\kappa_h = a\,x^{1/2}$ with the hard switch.
 
 ### The onset law against its closed form and the hard switch
@@ -558,11 +557,18 @@ In this section $x = -\partial S/\partial r$, and $a$ is the factor of the invis
 
 ### Zero width gives the hard switch
 
-**Why this check exists.** With $w = 0$ a run must give the results of the hard switch, so that a SPIDER comparison and an older result can be repeated.
+**Why this check exists.** With $w = 0$ the law must be the hard switch of older Aragog versions, so that older results stay comparable. With `inner_boundary_condition = 1` this code differs from it only in $\kappa_h$ at the CMB node (below); with `2` and `3` the CMB node has the rule of the older versions. Where the solver takes the CMB flux from that node with `inner_boundary_condition = 1` (`core_bc = 'energy_balance'` or `'gradient'`), a run at $w = 0$ can differ from an older run.
 
-**What it tests.** At $w = 0$ the JAX `compute_mlt` runs on 14 gradients from $-1$ to $10^{-4}$, with $D = 0$ and $D = 10^{-6}$, in 3 regimes. The NumPy right-hand side of a 15-node solver runs on 9 entropy profiles. The test compares 57 arrays: $\kappa_h$, $\kappa_c$, the Reynolds number, the viscous velocity, $\mathrm{d}S/\mathrm{d}t$ and $\partial S/\partial r$.
+**What it tests.** At $w = 0$ the JAX `compute_mlt` runs on 14 gradients from $-1$ to $10^{-4}$, with $D = 0$ and $D = 10^{-6}$, in 3 regimes. The NumPy right-hand side of a 15-node solver runs on 9 entropy profiles, with inner boundary conditions 1 and 3. The test compares 90 arrays: $\kappa_h$, $\kappa_c$, the Reynolds number, the viscous velocity, $\mathrm{d}S/\mathrm{d}t$ and $\partial S/\partial r$.
 
-**How we know the right answer.** The stored arrays come from the hard-switch code, made with the builder script in `tests/reference/`. The CMB node takes the law of its own face also at $w = 0$, so its NumPy $\kappa_h$ is that of its own gradient.
+**How we know the right answer.** The stored arrays come from an Aragog commit that has the hard switch only (`source_commit` in the file), made with the builder script in `tests/reference/` run in a checkout of that commit. That code sets $\kappa_h$ at the CMB node to the larger of the mixing-length value of node 1 and the floor of node 0. With inner boundary condition 1 this code takes the law of the CMB node's own gradient also at $w = 0$, and with 3 the rule of that commit ([Eddy diffusivity at the CMB node](../Explanations/heat_transport.md#eddy-diffusivity-at-the-cmb-node)). The 2 codes give the same 86 arrays (bitwise on macOS arm64), the 33 arrays of inner boundary condition 3 among them, and differ in the NumPy $\kappa_h$ at the CMB node of 4 profiles of inner boundary condition 1; the test holds both values. In these profiles the mixing length of the CMB node is 0 (`mixing_length_profile = 'nearest_boundary'`), so this code gives the floor of that node, or 0 where the floor does not apply ($d = 0$); `tests/test_cmb_eddy_diffusivity.py` tests the rule with a mixing length above 0:
+
+| Entropy step $d$ of the profile [J kg$^{-1}$ K$^{-1}$] | Stored $\kappa_h$ at the CMB node [m$^2$ s$^{-1}$] | $\kappa_h$ of this code [m$^2$ s$^{-1}$] |
+|---|---|---|
+| 0 | $2.57 \times 10^{-19}$ | 0 |
+| $-2 \times 10^{-3}$ | 25.8 | 9.97 |
+| $-2 \times 10^{-2}$ | 81.6 | 9.97 |
+| $-20$ | 2581 | 9.97 |
 
 **Why it matters.** The hard switch stays available for comparisons with SPIDER and for runs that set `convective_threshold`.
 
@@ -572,9 +578,9 @@ In this section $x = -\partial S/\partial r$, and $a$ is the factor of the invis
 **How to read the plot.** The x axis is the unstable entropy gradient $-\partial S/\partial r$ and the y axis the JAX $\kappa_h$ at $D = 0$, both on log scales. Each colour is one regime of mixing length $l$ and viscosity $\nu$; lines are the new build at $w = 0$ and open circles the stored arrays. The floor-resolving and viscous values are equal up to a gradient of $10^{-4}$, so their curves differ only in the last segment. The circles sit on the lines; the test asserts the residual of each array.
 
 ??? info "Test details"
-    - Reference: `tests/reference/mlt_switch_width_w0.npz` (builder `tests/reference/build_mlt_switch_width_w0.py`)
+    - Reference: `tests/reference/mlt_switch_width_w0.npz` (builder `tests/reference/build_mlt_switch_width_w0.py`); the 4 CMB-node values in `CMB_NODE_KH` of the test file
     - Tolerance: relative $10^{-12}$ for the JAX arrays; for the NumPy arrays $5 \times 10^{-10}$ in $\mathrm{d}S/\mathrm{d}t$, $10^{-10}$ in $\kappa_h$ and $\kappa_c$ and $5 \times 10^{-11}$ in $\partial S/\partial r$, above the $1.19 \times 10^{-10}$ between Linux x86-64 and macOS in $\mathrm{d}S/\mathrm{d}t$
-    - Test id: `tests/test_mlt_switch_width.py::test_zero_width_is_the_hard_switch_of_the_stored_reference`
+    - Test id: `tests/test_mlt_switch_width.py::test_zero_width_is_the_stored_law_except_at_the_cmb_node`
     - Command: `pytest tests/test_mlt_switch_width.py -k zero_width`
 
 ### The NumPy and JAX right-hand sides inside the switch
@@ -600,32 +606,6 @@ In this section $x = -\partial S/\partial r$, and $a$ is the factor of the invis
 
 ??? note "A residual drive on the NumPy path with the hard switch"
     With $w = 0$, for $0 \le \partial S/\partial r$ below about $10^{-22}$ J kg$^{-1}$ K$^{-1}$ m$^{-1}$ the NumPy path keeps a residual drive ($5 \times 10^{-31}$ J kg$^{-1}$ K$^{-1}$ m$^{-1}$ at 0, falling to 0 near $10^{-22}$) from the smoothing of $|\partial S/\partial r|$. It gives $\kappa_c$ (and $\kappa_h$ when the floor is off) of order $10^{-18}$ m$^2$ s$^{-1}$ or less in a mush and $10^{-8}$ to $10^{-7}$ m$^2$ s$^{-1}$ in a liquid in test states; the value depends on the EOS tables and the mixing length, and the JAX path gives 0.
-
-### The switch in a coupled run
-
-**Why this check exists.** The default width changes the stable side of a run: a weakly stable face mixes, and a stable layer at the core-mantle boundary can carry heat down into the core.
-
-**What it tests.** Nothing is asserted. The runs are PROTEUS runs of an Earth-Moon pair from 0 to 22 yr, with the surface flux near $9 \times 10^5$ W m$^{-2}$, on 80, 140 and 200 mantle levels, each at $w = 0$ and at the default $w$. A call is one Aragog solve over one coupling step. The table gives the differences at 2, 12 and 22 yr and the CMB flux at the default $w$. At 2 yr the core, near 6010 K, still loses heat into the mantle, so the CMB flux is positive; at the default $w$ it turns into the core before 12 yr, while at $w = 0$ on 140 and 200 levels it is 0.0023 W m$^{-2}$ at 12 and 22 yr.
-
-**How we know the right answer.** There is no reference answer: each value at the default $w$ is compared with the same run at $w = 0$ at the same time. To size the spread from the start state, 5 runs on 80 levels at the default $w$ start from initial superheats of 500 K plus $k \times 10^{-8}$ K ($k = 0, \pm 1, \pm 2$), about $1.8 \times 10^{5}$ float spacings of 500 K. At the output rows of 2, 12 and 22 yr the largest minus the smallest value of the 5 runs is 0.0065, 0.047 and 0.058 K in core temperature, $5.7 \times 10^{-4}$, 0.029 and $5.9 \times 10^{-4}$ K in magma temperature, and 1.3, 50 and 1.6 W m$^{-2}$ in surface flux. The spread was not measured on 140 and 200 levels or at a smaller perturbation.
-
-**Why it matters.** PROTEUS runs Aragog at the default $w$. On every mesh at 2 yr, and on 140 and 200 levels at 12 and 22 yr, the core temperature at the default $w$ is 0.04 to 0.35 K above the run at $w = 0$, 3 to 15 times the spread of the 80-level runs at the same time. The magma temperature and surface flux differences are larger than the spread at 2 and 22 yr and lie inside it at 12 yr, where the spread is largest. The rows of 80 levels at 12 and 22 yr do not measure the switch: in the run at $w = 0$ the call that ends at 12 yr misses the CMB closure ledger by $9.5 \times 10^{30}$ J, 1.01 times the CMB heat of that call and 9.9 times its bound, and its core temperature jumps by 61 K.
-
-| Levels | Time [yr] | Core temperature, default $w$ minus $w = 0$ [K] | Magma temperature, default $w$ minus $w = 0$ [K] | Surface flux, default $w$ minus $w = 0$ [W m$^{-2}$] | Call-mean CMB flux, default $w$ [W m$^{-2}$] |
-|---|---|---|---|---|---|
-| 80 | 2 | +0.097 | -0.025 | -40.8 | $2.3 \times 10^{6}$ |
-| 80 | 12 | -61 | -27 | -47100 | -3900 |
-| 80 | 22 | -61 | -27 | -47600 | -580 |
-| 140 | 2 | +0.038 | -0.020 | -33.5 | $2.3 \times 10^{6}$ |
-| 140 | 12 | +0.17 | $+1.1 \times 10^{-3}$ | +1.83 | -5200 |
-| 140 | 22 | +0.20 | $-2.3 \times 10^{-3}$ | -3.96 | -910 |
-| 200 | 2 | +0.057 | -0.018 | -30.3 | $2.3 \times 10^{6}$ |
-| 200 | 12 | +0.30 | $-2.1 \times 10^{-4}$ | -0.281 | -9300 |
-| 200 | 22 | +0.35 | -0.018 | -31.6 | -1900 |
-
-This record has no plot: the run files are not in the repository.
-
-**Known limit.** At 12 and 22 yr the core temperature difference on 200 levels is 1.7 to 1.8 times that on 140 levels, so the meshes do not converge to one profile and the numbers hold for these runs only. The table covers 2 to 22 yr. Stored states of runs of 1 and 1.5 Earth masses at both widths, from $10^3$ to $10^6$ yr, have no stable face; on their faces $\kappa_h$ at the default $w$ stays below 2 times the value at $w = 0$, and the cells next to the faces where it is above 1.1 times hold at most 30 % of the mantle mass; at $10^6$ yr it is at most 1.001 on every face. In the pair of 1.5 Earth-mass runs the magma temperature at the default $w$ differs from the run at $w = 0$ by at most 0.0081 K at $10^3$, $10^4$ and $10^5$ yr; the spread from the start state was not measured for these runs. Each call reports the stable faces that mix above conduction and the CMB heat into the core ([Energy diagnostics](../Explanations/energy_diagnostics.md#stable-face-mixing-of-a-call)), so a run shows where this happens. A CMB closure ledger miss up to 10 times its bound is logged as a warning. At an `rtol` of $10^{-9}$ or above, Aragog solves a call with a larger miss once more at `rtol = 1e-10` ([the repeat](core.md#19-the-repeat-of-a-call-that-the-ledger-refuses)); if that call also misses by more than 10 times its bound, Aragog raises `CMBLedgerMissError`, and PROTEUS keeps the interior state of the previous step and stops after 3 failed calls in a row.
 
 [^cite-ruedas2017]: T. Ruedas, *[Radioactive heat production of six geologically important nuclides](https://doi.org/10.1002/2017GC006997)*, Geochemistry, Geophysics, Geosystems, 18, 3530–3541, 2017. [SciX](https://scixplorer.org/abs/2017GGG....18.3530R/abstract).
 [^cite-jacobsen2008]: B. Jacobsen, Q.-Z. Yin, F. Moynier, Y. Amelin, A. N. Krot, K. Nagashima, I. D. Hutcheon, H. Palme, *[26Al-26Mg and 207Pb-206Pb systematics of Allende CAIs: Canonical solar initial 26Al/27Al ratio reinstated](https://doi.org/10.1016/j.epsl.2008.05.003)*, Earth and Planetary Science Letters, 272, 353-364, 2008. [SciX](https://scixplorer.org/abs/2008E%26PSL.272..353J/abstract).

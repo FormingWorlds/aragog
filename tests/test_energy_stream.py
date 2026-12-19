@@ -751,3 +751,17 @@ def test_the_largest_core_top_change_of_the_first_chunk_sets_the_core_bound():
     assert ledger.d_max == pytest.approx(2000.0, rel=1e-15)
     assert parts.cmb_ledger['bound'] == pytest.approx(whole.cmb_ledger['bound'], rel=1e-14)
     assert parts.cmb_ledger['r'] == pytest.approx(0.0, abs=1e-9) == whole.cmb_ledger['r']
+
+
+def test_stored_errors_lists_every_check_of_the_call_once():
+    """Only checks with errors appear, once each in logging order."""
+    quad = SimpleNamespace(errors={}, ledger=None)
+    stream = SimpleNamespace(quad=quad, guard=SimpleNamespace(error=None), regime=None)
+    assert st.stored_errors(stream) == []
+    err = [RuntimeError(f'injected {k}') for k in range(5)]
+    quad.errors = {'loop': err[0], 'core': err[1]}
+    quad.ledger = SimpleNamespace(error=err[2])
+    stream.guard.error = err[3]
+    stream.regime = SimpleNamespace(error=err[4])
+    names = ['energy replay (loop)', 'energy replay (core)', 'CMB ledger', 'table guard']
+    assert st.stored_errors(stream) == list(zip([*names, 'regime check'], err))

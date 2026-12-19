@@ -169,6 +169,8 @@ def _build_jax_pieces(solver):
         phase_smoothing=str(en.phase_smoothing),
         phase_smoothing_width=float(pm.matprop_smooth_width) or 1.0e-2,
         rheology=ps.rheology,
+        cmb_from_node_1=solver.parameters.boundary_conditions.inner_boundary_condition
+        in (2, 3),
     )
     bc_cfg = solver.parameters.boundary_conditions
     bc_jax = BoundaryParams(
