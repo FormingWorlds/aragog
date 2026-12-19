@@ -45,7 +45,7 @@ When solid-state mantle rheology is enabled, the mixing-length profile boundary 
 How does the mixing-length law turn on where the entropy gradient changes sign?
 With a hard switch, $\kappa_h$ is 0 on one side of $\partial S/\partial r = 0$ and rises as $(-\partial S/\partial r)^{1/2}$ on the other side, with an infinite slope at 0, and the floor turns on with a step there.
 By default Aragog turns the mixing-length law on over a small width $w$ (`energy.mlt_switch_width`, default $10^{-8}$ J kg$^{-1}$ K$^{-1}$ m$^{-1}$) on the unstable side only.
-A face with $\partial S/\partial r \ge 0$ carries no eddy flux, as with the hard switch at the default `convective_threshold` of 0 (exceptions: [No eddy flux on a stable face](#no-eddy-flux-on-a-stable-face)).
+A face with $\partial S/\partial r \ge 0$ carries no eddy flux, as with the analytic hard switch and its JAX code at `convective_threshold` = 0; the NumPy hard switch keeps a residual drive at $\partial S/\partial r = 0$ ([No eddy flux on a stable face](#no-eddy-flux-on-a-stable-face)).
 
 With $x = -\partial S/\partial r$, the drive $d$ and the weight $r$ of the floor and of $\kappa_c$ are
 
@@ -71,7 +71,7 @@ with $\kappa_{h,0}$ the hard-switch value at the same gradient.
 On the inviscid branch $\kappa_h = a\,d^{1/2}$, with $a = l\,[\alpha g T l^2/(16 c_p)]^{1/2}$.
 For a melt cell with $l = 10^5$ m, $\alpha = 3\times10^{-5}$ K$^{-1}$, $g = 9.81$ m s$^{-2}$, $T = 4000$ K and $c_p = 1000$ J kg$^{-1}$ K$^{-1}$:
 
-- at $x \le 0$, $\kappa_h$ and the flux are 0, as with the hard switch at `convective_threshold` = 0;
+- at $x \le 0$, $\kappa_h$ and the flux are 0, as with the analytic hard switch at `convective_threshold` = 0;
 - at $x = w$, $\kappa_h$ is 6065 m$^2$ s$^{-1}$, 0.707 times the hard-switch value of 8578 m$^2$ s$^{-1}$;
 - at $x = 5w$ the ratio is 0.913, at $x = 100w$ it is 0.995.
 

@@ -216,9 +216,7 @@ def feed(consumers, t_pts, y_pts, change=None) -> None:
 
 
 def stored_errors(stream) -> list[tuple[str, Exception]]:
-    """``(check, error)`` for each error that the checks of one call stored: the energy replay by
-    kind, then the CMB ledger, the table guard and the regime check. A call that CVODE ends raises
-    them; a failed call logs them."""
+    """Return (check, error) pairs in the order a failed call logs them."""
     quad = stream.quad
     found = [(f'energy replay ({kind})', exc) for kind, exc in quad.errors.items()]
     checks = (
