@@ -197,6 +197,7 @@ def _make_phase_params(params: Parameters) -> PhaseParams:
         phase_smoothing=params.energy.phase_smoothing,
         separation_viscosity=params.phase_mixed.separation_viscosity,
         mlt_switch_width=float(params.energy.mlt_switch_width),
+        cmb_from_node_1=params.boundary_conditions.inner_boundary_condition in (2, 3),
     )
 
 
