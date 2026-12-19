@@ -90,8 +90,7 @@ def run(case):
         rec['first_solid'] = None if first is None else round(first, 2)
         stop, seen = _first_refusal(budget, temps)
         rec['stop'] = None if stop is None else round(stop, 2)
-        kinds = [_kind(m) for m in seen]
-        rec['refusal'] = kinds[-1] if kinds else None
+        rec['refusal'] = _kind(seen[-1]) if seen else None
         accepted = temps if stop is None else temps[temps > stop]
         cap = np.asarray(budget.capacity_batch(accepted))
         steps = [

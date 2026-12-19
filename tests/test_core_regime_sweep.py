@@ -6,10 +6,8 @@ failure writes no pins, and the ledger reference converges.
 
 from __future__ import annotations
 
-import importlib.util
 import json
 import warnings
-from pathlib import Path
 
 import numpy as np
 import pytest
@@ -17,15 +15,10 @@ from scipy.integrate import IntegrationWarning
 
 import tests.test_core_regime_harness as harness
 from aragog.core import CoreEnergyBudget
+from tools.verification import core_regime_sweep as sweep
 
 pytestmark = [pytest.mark.smoke, pytest.mark.timeout(120)]
 
-_ROOT = Path(__file__).resolve().parents[1]
-_SPEC = importlib.util.spec_from_file_location(
-    'core_regime_sweep', _ROOT / 'tools' / 'verification' / 'core_regime_sweep.py'
-)
-sweep = importlib.util.module_from_spec(_SPEC)
-_SPEC.loader.exec_module(sweep)
 CASE = {c['id']: c for c in harness.CASES}
 REGIME = harness.REFUSAL_TEXT['regime']
 
@@ -117,10 +110,7 @@ def test_write_pins_writes_the_pins_of_a_case(monkeypatch, tmp_path, capsys):
     """``--write-pins`` writes the pins of the sweep into the case file, one case per line, and
     writes nothing when a case crashes."""
     case = CASE['quadratic_depression_ignored_a135']
-    pins = tmp_path / 'cases.json'
-    blank = {**case, 'path': [], 'first_solid': None, 'stop': None, 'refusal': None}
-    pins.write_text(json.dumps({'setup': harness.SETUP, 'cases': [blank]}))
-    monkeypatch.setattr(sweep, 'CASE_FILE', pins)
+    pins, _ = _blank_pins(monkeypatch, tmp_path)
     sweep.main(['--write-pins'])
     assert 'cases 1  stops 0  crashes 0' in capsys.readouterr().out
     assert pins.read_text().splitlines()[2] == json.dumps(case, separators=(', ', ': '))
