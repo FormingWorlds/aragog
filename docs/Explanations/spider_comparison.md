@@ -53,7 +53,7 @@ See [Phi step cap](../How-to/phi-step-cap.md) for tuning guidance.
 
 ## Where the two codes should agree
 
-In `core_bc = energy_balance` mode, with matching tolerances, matching `matprop_smooth_width`, `mlt_switch_width = 0`, `convective_threshold = 0`, and the SPIDER-bundled P-S tables, Aragog reproduces SPIDER's Earth reference while the CMB node stays outside the melt band. Inside the band the closure factors differ ([the entropy slope at the CMB node](core_bc.md#the-entropy-slope-at-the-cmb-node)).
+In `core_bc = energy_balance` mode, with matching tolerances, matching `matprop_smooth_width`, `mlt_switch_width = 0`, `convective_threshold = 0`, and the SPIDER-bundled P-S tables, Aragog reproduces SPIDER's Earth reference while the CMB node stays outside the melt band, except at the CMB node, where the 2 codes take the eddy diffusivity from different nodes ([Convective threshold](#convective-threshold)). Inside the band the closure factors differ ([the entropy slope at the CMB node](core_bc.md#the-entropy-slope-at-the-cmb-node)).
 Specifically:
 
 - The bit-parity helper-formula tests in `tests/test_entropy_pytest.py::TestEnergyBalanceCoreBC::test_energy_balance_rhs_bit_parity_prescribed_inputs` reproduce the SPIDER `bc.c:76-131` evaluation to machine precision on hand-computed inputs. The test passes the heat capacity directly, so it checks the formula, not the factor the solver passes in the mush.
@@ -77,7 +77,7 @@ Aragog adds 3 things that SPIDER does not have:
 
 Apart from the floor, the 2 codes therefore differ at unstable nodes by a relative amount of at most $w/|\partial S/\partial r|$ by default, and at nodes with $-D < \partial S/\partial r < 0$ when $w = 0$; on a stable node neither code has an eddy diffusivity.
 At the CMB node SPIDER takes the mixing-length eddy diffusivity of node 1 (`energy.c`), while Aragog applies the law of node 0 itself ([Heat transport](heat_transport.md#eddy-diffusivity-at-the-cmb-node)), so the 2 codes also differ there.
-With $w = 0$ and the default $D = 0$, Aragog has the SPIDER switch; see [Heat transport](heat_transport.md#the-hard-switch-and-the-convective-threshold).
+With $w = 0$ and the default $D = 0$, Aragog has the SPIDER switch except at the CMB node; see [Heat transport](heat_transport.md#the-hard-switch-and-the-convective-threshold).
 
 ### Mixing flux
 
