@@ -49,7 +49,9 @@ def _local(b, pressure, g, remaining, c, d, end, start):
         """Projected liquidus [K] at each parcel composition."""
         return b.melting_curve.t_melt(p, dict(zip(ELEMENTS, w)))
 
-    temp = np.asarray(liquidus(jnp.asarray(fractions), pressure)) / g
+    # Without a depressing element the limit as H + N approaches unity is pure iron.
+    curve_input = fractions if c[: len(DEPRESSING)].any() else np.zeros_like(fractions)
+    temp = np.asarray(liquidus(jnp.asarray(curve_input), pressure)) / g
     # A parcel that reaches its limit on entry waits at its local liquidus.
     temp = np.minimum(temp, start)
     if not np.all(np.isfinite(temp) & (temp > 0)) or np.any(np.diff(temp, axis=0) > 1e-7):
@@ -70,6 +72,8 @@ def _complete(path, b, pressure, g, r, residual, c, d, end, frozen):
     temp, liquid, heat, fractions = _local(
         b, pressure[active], g[active], liquid0, c, d, end[active], t0
     )
+    beta = np.array([b.expansivity[k] for k in ELEMENTS])
+    path.dense |= bool(np.any(beta @ fractions[:, -1] > 0.2))
     trapped = frozen[:, active] + c[:, None] * liquid0 - fractions[:, -1] * liquid[-1]
     final = trapped + fractions[:, -1] * liquid[-1]
     if not np.all(
@@ -143,7 +147,8 @@ def build(path, b, reference, n=2048):
             break
         f = max(target, limit)
         c = bulk * f ** (d - 1)
-        contact = np.asarray(liquidus(c, pressure))
+        curve_input = c if bulk[: len(DEPRESSING)].any() else bulk
+        contact = np.asarray(liquidus(curve_input, pressure))
         t, new = _cut(contact, mass, solid, path.total * (1 - f))
         growth = new - solid
         frozen, work = advance(mass, solid, frozen, growth, bulk, d, beta, psi)

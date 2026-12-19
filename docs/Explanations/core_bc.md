@@ -514,7 +514,7 @@ When `core_bc = "core_module"`, which needs `inner_boundary_condition = 1`, the 
 - `icn_width`: Temperature width of the inner-core nucleation diagnostic sigmoid (K). Diagnostic only; does not affect the effective heat capacity. Default $10.0$.
 - `alpha_c`: Compositional expansivity of the outer-core alloy (dimensionless). Default $0.0$.
 - `c_light`: Light-element mass fraction of the outer core (dimensionless). Default $0.0$.
-- `freezing_mode`: `"off"` (default) counts only the solid that grows from the centre. With `"retained"`, each crystal stays where it forms. The latent heat of every frozen interval then contributes to cooling. This option requires a Gaussian core of fixed composition, profile heat capacity and no stable layer. With an unidentified light element the iron curve keeps its bulk depression. The solute freezes with the iron and releases no gravitational energy.
+- `freezing_mode`: `"off"` (default) counts only the solid that grows from the centre. With `"retained"`, each crystal stays where it forms. The latent heat of every frozen interval then contributes to cooling. The standalone module requires a Gaussian core, profile heat capacity and no stable layer. See [Retained crystals in the core](retained_freezing.md). With an unidentified light element the iron curve keeps its bulk depression. The solute freezes with the iron and releases no gravitational energy.
 - `capacity_mode`, `legacy_rho_core`, `legacy_tfac`: `"profile"` (default) integrates the Gaussian profile; `"legacy"` uses the isothermal reservoir $\rho_\text{core} V c_p \,\mathrm{tfac}$ with the two legacy values.
 - `stratification`: Boolean flag enabling the resolved stable layer (experimental, see above). Default `false`.
 - `k_core`: Core thermal conductivity (W m$^{-1}$ K$^{-1}$), required with `stratification = true` (no default here; PROTEUS uses $130.0$).
@@ -533,16 +533,6 @@ When `core_bc = "core_module"`, which needs `inner_boundary_condition = 1`, the 
 
 The dynamo field-strength options `f_ohm` and `flux_geometry` belong to PROTEUS, which builds the entropy budget itself; they are not accepted here.
 
-### Heat at first contact
-
-With retained crystals, the standalone `CoreModule.step` finds the temperature change from the integrated heat balance.
-At first contact, a finite heat loss can change the temperature by less than the spacing between two floating-point values.
-The module carries the signed difference between the imposed heat and the heat of the represented temperature change into the next step as `unresolved_heat` in joules.
-
-The coupled entropy solver advances the core temperature with the instantaneous effective heat capacity.
-It does not call `CoreModule.step` or carry `unresolved_heat`.
-Near the first appearance of a solid band, check the change in core heat content against the heat transferred through the core-mantle boundary.
-
 ### Diagnostic outputs
 
 PROTEUS writes seven diagnostics of this budget to its output helpfile on every `core_module` row:
@@ -555,7 +545,7 @@ PROTEUS writes seven diagnostics of this budget to its output helpfile on every 
 - `core_strat_depth`: the stable layer thickness below the CMB;
 - `core_T_top`: the temperature at the top of the core (the top shell cell with a shell, else $T_\text{cmb}$).
 
-With `melting_curve = "alloy"`, `CoreModule.diagnostics()` also returns `core_w_<el>_oc`, the outer-core mass fraction of each light element, and `core_past_eutectic`, true when the outer-core liquid is past its eutectic at any of 65 radii evenly spaced from the inner-core boundary (the centre before the onset) to the CMB.
+With `freezing_mode = "off"` and `melting_curve = "alloy"`, `CoreModule.diagnostics()` also returns `core_w_<el>_oc`, the outer-core mass fraction of each light element, and `core_past_eutectic`, true when the outer-core liquid is past its eutectic at any of 65 radii evenly spaced from the inner-core boundary (the centre before the onset) to the CMB.
 
 With `profile_source = "paleos"`, `CoreModule.diagnostics()` also returns `core_eos_outside_calibration`. It is the core mass fraction outside the calibration window of the PALEOS liquid: 8000 to 14,000 K and 50 to 1300 GPa. On this path Aragog does not compute the entropy budget behind `core_dynamo_margin` and `core_B_rms` ([limits](core_tabulated.md#what-the-path-refuses)).
 

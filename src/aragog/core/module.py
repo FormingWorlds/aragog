@@ -23,7 +23,7 @@ import jax
 import jax.numpy as jnp
 import numpy as _np
 
-from aragog.core.alloy import ELEMENTS, AlloyLiquidus
+from aragog.core.alloy import ELEMENTS, INERT, AlloyLiquidus
 from aragog.core.boundary_layer import RA_CRIT_CMB_DEFAULT, check_ra_crit
 from aragog.core.budget import CoreEnergyBudget
 from aragog.core.entropy import CoreEntropyBudget
@@ -584,9 +584,12 @@ class CoreModule:
             'regime': int(crystallization_regime(b, t)),
         }
         if b.fronts is not None:
-            out['core_congruent_solute'] = bool(
-                not b.fractionating
-                and (b.c_light or getattr(b.melting_curve, 'light_element_fraction', 0))
+            unknown = not b.fractionating and bool(
+                b.c_light or getattr(b.melting_curve, 'light_element_fraction', 0)
+            )
+            out['core_missing_terminal_data'] = unknown or any(el in INERT for el in b.enriched)
+            out['core_congruent_solute'] = unknown or bool(
+                b.enriched and (self.plateau_loss or t < b.fronts.jump_temp[-1])
             )
             total = float(b.profiles.enclosed_mass(b.profiles.r_cmb))
             solid = self.solid_mass()

@@ -61,6 +61,7 @@ nav:
           - Phase transitions: Explanations/phase_transitions.md
           - Pressure EOS: Explanations/pressure_eos.md
           - Core BC modes: Explanations/core_bc.md
+          - Retained crystals: Explanations/retained_freezing.md
           - Core alloy liquidus: Explanations/core_alloy_liquidus.md
           - Core on the PALEOS isentrope: Explanations/core_tabulated.md
           - Surface boundary conditions: Explanations/surface_bc.md
