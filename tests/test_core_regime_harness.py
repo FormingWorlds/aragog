@@ -34,6 +34,7 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 from scipy import constants
+from scipy.optimize import brentq
 
 from aragog.core import (
     AlloyLiquidus,
@@ -427,6 +428,47 @@ def test_in_place_reference_on_booked_alloy_states(cid):
     booked = np.array([_refusal(budget, t) is None for t in temps])
     assert np.max(ref[booked]) > 0.1 * float(budget.secular_capacity())
     assert np.all(np.abs(latent - ref)[booked] < tol[booked])
+
+
+def _interface_latent(budget, t, latent_heat):
+    """Latent capacity [J/K] at CMB temperature ``t`` [K] of a melting curve that does not
+    enrich, from its interfaces: the roots of h(r) = t g(r) - T_m(P(r)) on 200,001 radii,
+    refined by brentq, each adding 4 pi r^2 rho g q / |dh/dr| with q the latent heat per kg."""
+    p, curve = budget.profiles, budget.melting_curve
+
+    def h(r):
+        return t * p.adiabat(r, 1.0) - curve.t_melt(p.pressure(r))
+
+    slope = jax.grad(h)
+    r = np.linspace(0.0, float(p.r_cmb), 200001)
+    v = np.asarray(h(jnp.asarray(r)))
+    total = 0.0
+    for i in np.flatnonzero(np.sign(v[1:]) != np.sign(v[:-1])):
+        x = brentq(lambda y: float(h(y)), r[i], r[i + 1], xtol=1e-12 * float(p.r_cmb))
+        q = latent_heat or float(curve.t_melt(p.pressure(x))) * budget.ds_fusion
+        g = float(p.adiabat(x, 1.0))
+        total += 4.0 * np.pi * x**2 * float(p.density(x)) * g * q / abs(float(slope(x)))
+    return total
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    ('cid', 'below'),
+    [('fe_a200', (5e-3, 3e-2, 1.0)), ('quadratic_interior_min_a135', (5e-2, 1.0))],
+)
+def test_in_place_reference_against_interface_roots(cid, below):
+    """On refused states ``below`` [K] the first refusal of a snow and a top-down band, the in-place
+    reference agrees with the latent capacity of ``_interface_latent`` within its tolerance, and
+    that tolerance stays below 5 % of it."""
+    case = BY_ID[cid]
+    budget = _budget(case)
+    states = _first_refusal(budget, _scan(budget))[0] - np.asarray(below)
+    temps, ref, _, tol = _latent_misfit(budget, states, _latent_heat(case))
+    kept = np.isclose(temps[:, None], states, rtol=0.0, atol=1e-9).any(axis=1)
+    assert kept.sum() == states.size
+    exact = np.array([_interface_latent(budget, t, _latent_heat(case)) for t in temps[kept]])
+    assert np.all(tol[kept] < 0.05 * exact)
+    assert np.all(np.abs(ref[kept] - exact) < tol[kept]), (ref[kept], exact, tol[kept])
 
 
 @pytest.mark.physics_invariant
