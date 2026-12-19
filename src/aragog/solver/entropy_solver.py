@@ -5786,8 +5786,9 @@ class EntropySolver:
             When the CVODE steps of the call, summed over its segments and its repeat, go past
             ``solver.max_steps_per_call``; the solver holds the solution of the call start.
         MLTDiffusivityError
-            When a finite NumPy state gives a negative or non-finite kappa_h or kappa_c; the
-            solver holds the solution of the call start. A call that CVODE fails logs it instead.
+            When a finite NumPy state gives a negative or non-finite kappa_h or kappa_c; after a
+            raise in the right-hand side or in the replay of a scipy call the solver holds the
+            solution of the call start. A call that CVODE fails logs it instead.
         """
         if _start is _CALL_START:  # one step count per call, over its repeats and reruns
             self._call_steps = 0
