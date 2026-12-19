@@ -115,7 +115,23 @@ def test_exponent_belongs_to_the_power_law_only():
         GaussianCoreProfiles(**EARTH, adiabat_mode='exact', adiabat_exponent=0.35)
     with pytest.raises(ValueError, match='adiabat_mode'):
         GaussianCoreProfiles(**EARTH, adiabat_mode='power')
-    assert GaussianCoreProfiles(**EARTH).adiabat_mode == 'exact'
+    exact = GaussianCoreProfiles(**EARTH)
+    assert exact.adiabat_mode == 'exact'
+    assert exact.adiabat_exponent is None and exact.adiabat_pressure_shift is None
+
+
+def test_zero_is_valid_only_for_the_pressure_shift():
+    """State the strict lower bound on the exponent separately from the shift."""
+    with pytest.raises(ValueError, match='adiabat_exponent must be finite and positive,'):
+        _power(adiabat_exponent=0)
+    with pytest.raises(
+        ValueError, match='adiabat_pressure_shift must be finite and nonnegative'
+    ):
+        _power(adiabat_pressure_shift=-1)
+    shift = _power(adiabat_pressure_shift=0).adiabat_pressure_shift
+    assert isinstance(shift, float) and shift == 0
+    with pytest.raises(ValueError, match='adiabat_pressure_shift must be finite'):
+        _power(adiabat_pressure_shift=10**400)
 
 
 @pytest.mark.physics_invariant
@@ -195,13 +211,14 @@ def test_constant_alpha_modes_keep_their_values(mode, values):
         assert now[key] == pytest.approx(want, rel=1e-13), key
 
 
-def test_module_factory_passes_the_exponent_to_the_profile():
+@pytest.mark.parametrize('shift', [0.0, 7e9])
+def test_module_factory_passes_the_exponent_to_the_profile(shift):
     """build_core_module_budget builds the power-law profile from the flat keys and fits it to
     the structure; a different exponent gives a different centre temperature."""
     params = dict(
         adiabat_mode='power_law',
         adiabat_exponent=N,
-        adiabat_pressure_shift=7e9,
+        adiabat_pressure_shift=shift,
         m_core=1.94e24,
         p_cen=367.6e9,
         melting_curve='iron',
@@ -210,7 +227,7 @@ def test_module_factory_passes_the_exponent_to_the_profile():
     prof = budget.profiles
     assert prof.adiabat_mode == 'power_law' and prof.adiabat_exponent == N
     assert float(prof.adiabat(0.0, 1.0)) == pytest.approx(
-        ((367.6e9 + 7e9) / (133.3e9 + 7e9)) ** N, rel=1e-8
+        ((367.6e9 + shift) / (133.3e9 + shift)) ** N, rel=1e-8
     )
     other = build_core_module_budget(
         {**params, 'adiabat_exponent': 0.33}, r_cmb=3438.7e3, p_cmb_fallback=133.3e9

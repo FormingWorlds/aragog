@@ -49,7 +49,45 @@ def _code_exponent(p_gpa):
         adiabat_mode='power_law',
     )
     r = p.r_cmb
-    return float(-p.p_cmb * p.dlnt_dr(r) / (p.density(r) * p.gravity(r)))
+    radii = r - np.array([0.0, 10.0, 20.0])
+    weights = np.array([3.0, -4.0, 1.0])
+    slope = (weights @ np.log(p.adiabat(radii, 1.0))) / (weights @ np.log(p.pressure(radii)))
+    exponent = float(-p.p_cmb * p.dlnt_dr(r) / (p.density(r) * p.gravity(r)))
+    assert slope == pytest.approx(exponent, rel=1e-7)
+    return exponent
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.reference_pinned
+def test_local_exponent_fit_to_liquid_iron():
+    """Fit the local logarithmic slope on the liquid isentropes and the melting curve."""
+    from scipy.optimize import curve_fit
+
+    from aragog.core.melting import IronMeltingCurve
+    from tools.verification.li2022_liquid_iron import props, volume
+
+    rows = _li_rows('isentrope')
+    assert len(rows) == 36
+    states = [(r['P_GPa'], r['gamma'] * r['P_GPa'] / r['KS_GPa']) for r in rows]
+    melt = IronMeltingCurve()
+    for pressure in (15, 20, 30, 40, 50, 70, 100):
+        temperature = float(melt.t_melt(pressure * 1e9))
+        iron = props(volume(pressure, temperature), temperature)
+        assert float(iron['P']) == pytest.approx(pressure, rel=1e-12)
+        states.append((pressure, float(iron['gamma'] * pressure / iron['KS'])))
+    p, target = np.array(states).T
+
+    def model(pressure, exponent, shift):
+        """Return the trial slope at pressure and shift in GPa."""
+        return exponent * pressure / (pressure + shift)
+
+    fit, _ = curve_fit(model, p, target, p0=(0.3, 10.0))
+    np.testing.assert_allclose(fit, [0.370403, 20.6615], rtol=3e-6)
+    assert max(abs(model(p, *fit) - target)) == pytest.approx(0.00882, abs=5e-6)
+    error = abs(np.array([_code_exponent(x) for x in p]) - target)
+    assert max(error) == pytest.approx(0.00928, abs=5e-6)
+    assert p[error.argmax()] == pytest.approx(1997, abs=1)
+    assert max(abs(0.35 - target)) > 0.1
 
 
 def _finish_plot(fig, ax):
@@ -277,7 +315,8 @@ def test_pure_iron_melting_slope_exceeds_the_local_adiabat(validation_plot):
     melt = np.asarray(IronMeltingCurve().t_melt(p))
     theta = np.asarray(prof.adiabat(r, 1.0))
     slope = np.diff(np.log(melt)) / np.diff(np.log(p))
-    assert np.all(np.diff(np.log(theta)) / np.diff(np.log(p)) < slope)
+    adiabat = np.diff(np.log(theta)) / np.diff(np.log(p))
+    assert np.all(adiabat < slope)
     assert slope.min() < 0.35 < slope.max()
 
     def figure():
@@ -288,9 +327,7 @@ def test_pure_iron_melting_slope_exceeds_the_local_adiabat(validation_plot):
         step = slice(None, None, 12)
         pressure = p[:-1][step] / 1e9
         ax.plot(pressure, slope[step], label='Iron melting curve')
-        ax.plot(
-            pressure, (np.diff(np.log(theta)) / np.diff(np.log(p)))[step], label='Core adiabat'
-        )
+        ax.plot(pressure, adiabat[step], label='Core adiabat')
         ax.axhline(0.35, ls=':', color='C2', label='Constant exponent')
         ax.set(xscale='log', xlabel='Pressure [GPa]', ylabel='Logarithmic temperature slope')
         return _finish_plot(fig, ax)
@@ -311,6 +348,8 @@ def test_pure_iron_freezes_from_the_centre_on_zalmoxis_structures():
     with (DATA / 'zalmoxis_iron_core_pressure.csv').open() as fh:
         rows = list(csv.DictReader(fh))
     assert [float(r['mass_M_E']) for r in rows] == [0.5, 1, 2, 3, 4, 5, 6, 8, 10]
+    assert all(row['converged'] == 'True' for row in rows)
+    assert sum(row['wall_stop'] == 'True' for row in rows) == 5
     for row in rows:
         prof = GaussianCoreProfiles.from_structure(
             m_core=float(row['M_core_kg']),
