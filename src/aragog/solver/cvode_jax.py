@@ -650,7 +650,7 @@ def build_jax_rhs_and_jacobian(
             info['jac_calls'] += 1
             return 0
         except Exception as exc:
-            logger.error('JAX Jacobian failed: %s; CVODE will fall back to FD', exc)
+            logger.error('JAX Jacobian failed: %s', exc)
             return 1
 
     from aragog.jax.solver import _PARTS_REGISTRY

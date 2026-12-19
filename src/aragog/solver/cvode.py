@@ -35,6 +35,64 @@ else:
     )
 
 
+FAILURE_REASONS = {
+    'TOO_MUCH_WORK': 'step limit reached before the requested output time',
+    'TOO_MUCH_ACC': 'requested accuracy exceeds machine precision',
+    'ERR_FAILURE': 'error test failed repeatedly or at the minimum step size',
+    'CONV_FAILURE': 'corrector failed to converge repeatedly or at the minimum step size',
+    'LINIT_FAIL': 'linear solver initialisation failed',
+    'LSETUP_FAIL': 'linear solver setup failed',
+    'LSOLVE_FAIL': 'linear solve failed',
+    'RHSFUNC_FAIL': 'unrecoverable failure in the right-hand side',
+    'FIRST_RHSFUNC_ERR': 'right-hand side failed on the first call',
+    'REPTD_RHSFUNC_ERR': 'right-hand side failed repeatedly',
+    'UNREC_RHSFUNC_ERR': 'solver cannot retry the right-hand side',
+    'RTFUNC_FAIL': 'root function failed',
+    'NLS_INIT_FAIL': 'nonlinear solver initialisation failed',
+    'NLS_SETUP_FAIL': 'nonlinear solver setup failed',
+    'CONSTR_FAIL': 'solution violates an inequality constraint',
+    'NLS_FAIL': 'nonlinear solve failed',
+    'MEM_FAIL': 'memory allocation failed',
+    'MEM_NULL': 'solver memory is missing',
+    'ILL_INPUT': 'invalid solver input',
+    'NO_MALLOC': 'solver is not initialised',
+    'BAD_K': 'invalid derivative order',
+    'BAD_T': 'derivative time lies outside the last step',
+    'BAD_DKY': 'derivative output vector is missing',
+    'TOO_CLOSE': 'initial time and first output time are too close',
+    'VECTOROP_ERR': 'vector operation failed',
+    'NO_QUAD': 'quadrature is not initialised',
+    'QRHSFUNC_FAIL': 'unrecoverable failure in the quadrature right-hand side',
+    'FIRST_QRHSFUNC_ERR': 'quadrature right-hand side failed on the first call',
+    'REPTD_QRHSFUNC_ERR': 'quadrature right-hand side failed repeatedly',
+    'UNREC_QRHSFUNC_ERR': 'solver cannot retry the quadrature right-hand side',
+    'NO_SENS': 'sensitivity analysis is not enabled',
+    'SRHSFUNC_FAIL': 'unrecoverable failure in the sensitivity right-hand side',
+    'FIRST_SRHSFUNC_ERR': 'sensitivity right-hand side failed on the first call',
+    'REPTD_SRHSFUNC_ERR': 'sensitivity right-hand side failed repeatedly',
+    'UNREC_SRHSFUNC_ERR': 'solver cannot retry the sensitivity right-hand side',
+    'BAD_IS': 'invalid sensitivity index',
+    'NO_QUADSENS': 'quadrature sensitivity analysis is not enabled',
+    'QSRHSFUNC_FAIL': 'unrecoverable failure in the quadrature sensitivity right-hand side',
+    'FIRST_QSRHSFUNC_ERR': 'quadrature sensitivity right-hand side failed on the first call',
+    'REPTD_QSRHSFUNC_ERR': 'quadrature sensitivity right-hand side failed repeatedly',
+    'UNREC_QSRHSFUNC_ERR': 'solver cannot retry the quadrature sensitivity right-hand side',
+    'CONTEXT_ERR': 'SUNDIALS context reported an error',
+    'PROJ_MEM_NULL': 'projection memory is missing',
+    'PROJFUNC_FAIL': 'projection function failed',
+    'REPTD_PROJFUNC_ERR': 'projection function failed repeatedly',
+    'BAD_TINTERP': 'invalid interpolation time',
+    'UNRECOGNIZED_ERR': 'unrecognised solver error',
+    'NO_ADJ': 'adjoint solver is not initialised',
+    'NO_FWD': 'forward integration has not run',
+    'NO_BCK': 'no backward problem is defined',
+    'BAD_TB0': 'backward initial time lies outside the forward interval',
+    'REIFWD_FAIL': 'forward solver reinitialisation failed',
+    'FWD_FAIL': 'forward integration failed',
+    'GETY_BADT': 'forward state is unavailable at the requested time',
+}
+
+
 def available() -> bool:
     """Return whether the required SUNDIALS extension loaded."""
     return IMPORT_ERROR is None
@@ -291,10 +349,11 @@ class CVODE:
                 )
             }
         finally:
+            faults.clear()
             self._mem = None
         message = StatusEnum(flag).name if flag in StatusEnum else f'FLAG_{flag}'
-        if flag == cvodes.CV_RHSFUNC_FAIL:
-            message += ' (unrecoverable failure in the right-hand side)'
+        if message in FAILURE_REASONS:
+            message += f' ({FAILURE_REASONS[message]})'
         return Result(
             flag, message, Samples(ts[: len(states)].copy(), np.asarray(states)), roots, errors
         )
