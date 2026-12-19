@@ -5,8 +5,9 @@ The file holds the outputs of the law at ``mlt_switch_width = 0`` for fixed inpu
 gradients ``X`` with D = 0 and D = 1e-6 in 3 regimes (floor-resolving, inviscid, viscous), and
 the right-hand side, kappa_h, kappa_c and dS/dr of the numpy path of the 15-node test solver on
 the profiles ``mean(S0) + d k``, and the right-hand side on ``S0``, with inner boundary condition
-1 (``np_``) and 3 (``np_bc3_``, CMB temperature ``T_CMB``). ``source_commit`` records
-HEAD of a clean checkout; a commit with the hard switch only takes no width keyword.
+1 (``np_``) and 3 (``np_bc3_``, value ``T_CMB``, which the right-hand side does not read).
+``source_commit`` records HEAD of a clean checkout; a commit with the hard switch only takes no
+width keyword.
 
 Usage: copy this file into ``tests/reference/`` of a checkout of the commit to store and run
 ``PYTHONPATH=src:. ARAGOG_TEST_EOS_DIR=<spider_eos of test-data-v1> python
@@ -114,7 +115,7 @@ def build(width: dict) -> dict[str, np.ndarray]:
 
 
 def _bc3_solver():
-    """The 15-node test solver of ``build`` with the CMB temperature ``T_CMB`` prescribed."""
+    """The 15-node test solver of ``build`` with inner boundary condition 3 and the value ``T_CMB``."""
     from aragog.solver.entropy_solver import EntropySolver
     from tests.conftest import EOS_DIR, entropy_eos_copy
     from tests.test_cmb_closure_ledger import _profile

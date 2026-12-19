@@ -72,7 +72,7 @@ Aragog adds 3 things that SPIDER does not have:
 - with $w = 0$ it can drive an unstable node by at least a small gradient $D$ (`energy.convective_threshold`, default 0);
 - its `kappah_floor`, which acts up to $\partial S/\partial r = D$ when $w = 0$ and is weighted by the onset weight by default.
 
-Apart from the floor, the 2 codes therefore differ at unstable interior nodes by a relative amount of at most $w/|\partial S/\partial r|$ by default, and at interior nodes with $-D < \partial S/\partial r < 0$ when $w = 0$; on a stable interior node neither code has an eddy diffusivity.
+Apart from the floor and the 2 velocity laws near the critical Reynolds number, which SPIDER selects by Re and Aragog blends with a tanh ([Mixing length](mixing_length.md)), the 2 codes therefore differ at unstable interior nodes by a relative amount of at most $w/|\partial S/\partial r|$ by default, and at interior nodes with $-D < \partial S/\partial r < 0$ when $w = 0$. With a positive `energy.eddy_diffusivity_thermal`, neither code has an eddy diffusivity on a stable interior node.
 At the CMB node SPIDER takes the mixing-length eddy diffusivity of the node above (`energy.c`), also where the CMB gradient is stable. Aragog does the same with `inner_boundary_condition = 2` and `3`, and with `1` it applies the law of the CMB node itself ([Heat transport](heat_transport.md#eddy-diffusivity-at-the-cmb-node)), so the 2 codes can differ there.
 At the surface node SPIDER takes the eddy diffusivity of the node below, and Aragog evaluates the law at the surface node itself.
 With $w = 0$ and the default $D = 0$, Aragog has the SPIDER switch except at the 2 boundary nodes; see [Heat transport](heat_transport.md#the-hard-switch-and-the-convective-threshold).

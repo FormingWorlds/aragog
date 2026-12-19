@@ -110,11 +110,11 @@ $$
 Here $\kappa_h^\mathrm{mlt}[0]$ is the mixing-length value of node 0 and $\kappa_h^\mathrm{floor}[0]$ its floor (its own melt fraction; with `mlt_switch_width` $w = 0$ only where $\partial S/\partial r[0] < D$, with $w > 0$ times the weight $r$ of the [onset law](mixing_length.md#the-switch-at-zero-entropy-gradient)).
 So $\kappa_h[0]$ does not depend on node 1, and over a stable CMB gradient it is 0 (for a positive `eddy_diffusivity_thermal` and $D = 0$).
 Heat then crosses the CMB face by conduction only.
-With `inner_boundary_condition = 2` and `3` node 0 takes the mixing-length value of node 1 instead, $\kappa_h[0] = \max(\kappa_h^\mathrm{mlt}[1],\ \kappa_h^\mathrm{floor}[0])$, as SPIDER does at the CMB node (`energy.c`), also over a stable CMB gradient.
+With `inner_boundary_condition = 2` and `3` node 0 takes the mixing-length value of node 1 instead, also over a stable CMB gradient, as SPIDER does at the CMB node (`energy.c`); the floor of node 0, which SPIDER does not have, still acts: $\kappa_h[0] = \max(\kappa_h^\mathrm{mlt}[1],\ \kappa_h^\mathrm{floor}[0])$.
 Bower et al. (2018) do not use the node law at the CMB: they set the CMB flux from the energy balance of the lowest cell.
 
 The eddy diffusivity of node 0 sets the CMB flux with `inner_boundary_condition = 3`, which keeps the computed flux of node 0, and with `inner_boundary_condition = 1` and `core_bc` `energy_balance` or `gradient`.
-With the `nearest_boundary` profile the mixing length is 0 at the CMB, so for the second case Aragog refuses `nearest_boundary` with a `ValueError` when the solver is built; with `inner_boundary_condition = 3` node 0 takes the value of node 1, and both profiles are allowed.
+With the `nearest_boundary` profile the mixing length is 0 at the CMB, so for the second case Aragog refuses `nearest_boundary` with a `ValueError` when the solver is built; with `inner_boundary_condition = 3` node 0 takes the value of node 1, and both profiles are allowed, except that `outer_boundary_condition = 5` needs the mixing length 0 at the surface node (`nearest_boundary`, or `constant` with `mixing_length_constant_fraction = 0`).
 With `quasi_steady` $F_\mathrm{cmb}$ follows the total flux of the node above, scaled by the split of heat capacity between the core and the first cell; with `core_module` and `bower2018` the core model sets $F_\mathrm{cmb}$.
 
 **Where this is checked.** [CMB eddy flux](../Validation/cmb_eddy_flux.md); worked example in the [tutorial](../Tutorials/cmb_eddy_diffusivity.md).

@@ -126,7 +126,7 @@ The `constant` profile is a uniform fraction of the mantle thickness, `mixing_le
 
 With `inner_boundary_condition = 1` every node, the CMB node (node 0) included, takes the law of its own face: the mixing-length value from its own entropy gradient, or its floor, whichever is larger ([Heat transport](heat_transport.md#eddy-diffusivity-at-the-cmb-node)).
 With `inner_boundary_condition = 2` and `3` node 0 takes the mixing-length value of node 1, or its own floor, whichever is larger.
-With `nearest_boundary` the mixing length at the CMB is 0, so node 0 has no mixing-length value and only its floor can carry heat by eddy diffusion.
+With `nearest_boundary` the mixing length at the CMB is 0, so with `inner_boundary_condition = 1` node 0 has no mixing-length value and only its floor can carry heat by eddy diffusion.
 With `inner_boundary_condition = 1` and `core_bc` `energy_balance` or `gradient`, the eddy diffusivity of node 0 is part of the CMB heat flux $F_\mathrm{cmb}$.
 For that combination Aragog refuses `nearest_boundary` with a `ValueError` when the solver is built; use `constant` or another `core_bc`.
 With `inner_boundary_condition = 3` node 0 sets $F_\mathrm{cmb}$ with the mixing-length value of node 1; with `2`, and with `1` and the other `core_bc` settings, node 0 does not set $F_\mathrm{cmb}$. Both profiles are allowed in these cases.

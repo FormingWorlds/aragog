@@ -123,7 +123,7 @@ The start profile follows the node index: `xi = np.linspace(0.0, 1.0, n_stag)` s
 | even in node index | this mesh, 100 nodes | 534.82 |
 | even in node index | this mesh, 400 nodes | 167.27 |
 | even in radius, $\xi = (r - r_0)/(r_{N-1} - r_0)$ | this mesh, 100 nodes | 215.20 |
-| even in radius | uniform mesh, 100 nodes | 219.47 |
+| even in radius | no refined boundary cells (uniform in the mass coordinate), 100 nodes | 219.47 |
 | even in radius | this mesh, 400 nodes | 147.69 |
 
 In the rows even in radius, $r$ is the radius of each staggered node, and $r_0$ and $r_{N-1}$ are the radii of the first and the last of the $N$ staggered nodes.
