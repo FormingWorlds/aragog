@@ -352,29 +352,32 @@ def test_newton_options(binding, monkeypatch, keys):
     solver = EntropySolver.__new__(EntropySolver)
     solver._core_bc, solver._cvode_output_points, solver._max_steps = 'quasi_steady', 2, 100000
 
-    def integrate():
+    def integrate(end, rtol):
         """Use the entropy solver's banded path."""
         res = solver._solve_cvode(
             start_time=0.0,
             max_step=np.inf,
-            end_time=1.0,
+            end_time=end,
             y0=np.ones(3),
             atol=1e-10,
-            rtol=1e-7,
+            rtol=rtol,
             rhs=lambda t, y: -y,
         )
         assert res.cvode_flag == 0
-        np.testing.assert_allclose(res.y[:, -1], np.exp(-1), rtol=2e-5)
+        np.testing.assert_allclose(res.y[:, -1], np.exp(-end), rtol=2e-5)
 
     if keys:
         solver.set_cvode_newton_options(**{k: _OPTIONS[k][1] for k in keys})
-    integrate()
+    integrate(0.0, 1e-8)
+    assert calls == []
     defaults = {'NonlinConvCoef': 1e-6, 'LSetupFrequency': 1, 'JacEvalFrequency': 1}
     expected = defaults | dict(_OPTIONS[k] for k in keys)
-    assert sorted(calls) == sorted(expected.items())
-    calls.clear()
+    for rtol in (1e-8, 1e-7):
+        integrate(1.0, rtol)
+        assert sorted(calls) == sorted(expected.items())
+        calls.clear()
     solver.set_cvode_newton_options()
-    integrate()
+    integrate(1.0, 1e-8)
     assert sorted(calls) == sorted(defaults.items())
 
 

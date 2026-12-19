@@ -94,6 +94,11 @@ _CVODE_AVAILABLE = available()
 _CV_ROOTFN_AVAILABLE = _CVODE_AVAILABLE
 
 SECS_PER_YEAR: float = _sp_constants.Julian_year
+_CVODE_NEWTON_DEFAULTS = {
+    'nonlin_conv_coef': 1e-6,
+    'lsetup_frequency': 1,
+    'jac_eval_frequency': 1,
+}
 
 
 def _cvode_options(
@@ -138,6 +143,7 @@ def _cvode_options(
         'order': 2,
         'max_nonlin_iters': 10,
         'max_conv_fails': 25,
+        **_CVODE_NEWTON_DEFAULTS,
     }
     opts.update(
         {'linsolver': 'band', 'lband': 2, 'uband': 2} if banded else {'linsolver': 'dense'}
@@ -1899,8 +1905,9 @@ class EntropySolver:
 
         Notes
         -----
-        Each omitted option uses its SUNDIALS default. Call without arguments to
-        restore all three defaults.
+        Omitted options use the entropy solver defaults: a convergence coefficient
+        of 1e-6 and one step between linear setups and Jacobian updates. Call
+        without arguments to restore all three defaults.
         """
         self._cvode_newton_options = newton_options(
             nonlin_conv_coef, lsetup_frequency, jac_eval_frequency
@@ -5361,6 +5368,7 @@ class EntropySolver:
             'order': 2,
             'max_nonlin_iters': 10,
             'max_conv_fails': 25,
+            **_CVODE_NEWTON_DEFAULTS,
             **getattr(self, '_cvode_newton_options', {}),
         }
         lid_nonlocal = bool(
