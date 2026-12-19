@@ -6746,13 +6746,10 @@ class EntropySolver:
             elif stream.regime.error is not None:
                 raise stream.regime.error
         t_solved = time.perf_counter()
-        try:
+        with self._held_on_fault(last_accepted):
             sol.energy_integrals = self._compute_step_energy_integrals(
                 None if stream is None else stream.quad
             )
-        except _RHS_FAULTS:
-            self._solution = last_accepted  # back to the solution held at the call start
-            raise
         logger.info(
             'EntropySolver: energy integrals in %.2f s (solve %.2f s)',
             time.perf_counter() - t_solved,
