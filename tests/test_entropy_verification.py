@@ -38,7 +38,7 @@ def _cvode_available():
 
 needs_cvode = pytest.mark.skipif(
     not _cvode_available(),
-    reason='scikits-odes-sundials (CVODE) not installed',
+    reason='sundials4py (CVODE) not installed',
 )
 
 SECS_PER_YEAR = 31557600.0

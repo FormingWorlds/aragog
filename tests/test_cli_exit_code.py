@@ -77,7 +77,7 @@ def test_solver_output_failed(status, failed):
 @pytest.mark.smoke
 @needs_eos
 def test_cvode_failure_exits_non_zero(tmp_path):
-    pytest.importorskip('scikits_odes_sundials')  # max_steps acts on the CVODE path only
+    pytest.importorskip('sundials4py')  # max_steps acts on the CVODE path only
     import netCDF4
 
     result = _run(tmp_path, 'solver.max_steps=5')
@@ -101,7 +101,7 @@ def test_successful_run_exits_zero(tmp_path):
 @pytest.mark.smoke
 @needs_eos
 def test_step_cap_stop_exits_zero_with_early_snapshot(tmp_path):
-    pytest.importorskip('scikits_odes_sundials')  # the CVODE root stop reports status 0
+    pytest.importorskip('sundials4py')  # the CVODE root stop reports status 0
     import netCDF4
 
     result = _run(tmp_path, 'solver.end_time=1000.0', 'energy.phi_step_cap=0.01', extra=())

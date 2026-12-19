@@ -18,11 +18,11 @@ from aragog.solver.entropy_solver import EntropySolver, _cvode_flag_name
 pytestmark = pytest.mark.unit
 
 # The real CVODE StatusEnum names (SUCCESS, TOO_MUCH_WORK, CONV_FAILURE)
-# are only available when scikits_odes_sundials is installed; without it
+# are only available when sundials4py is installed; without it
 # ``_cvode_flag_name`` returns the ``FLAG_<n>`` fallback instead.
 requires_status_enum = pytest.mark.skipif(
     es._CV_StatusEnum is None,
-    reason='requires scikits_odes_sundials StatusEnum for real CVODE flag names',
+    reason='requires sundials4py for native CVODE flag names',
 )
 
 
@@ -76,8 +76,8 @@ def _run_with_flag(flag: int):
 
     Returns the ``OptimizeResult`` the real method built.
     """
-    real_cvode = es._scikits_cvode
-    es._scikits_cvode = _FlaggingCVODE(flag)
+    real_cvode = es._cvode
+    es._cvode = _FlaggingCVODE(flag)
     try:
         solver = EntropySolver.__new__(EntropySolver)
         solver._core_bc = 'quasi_steady'
@@ -95,7 +95,7 @@ def _run_with_flag(flag: int):
             rhs=lambda t, y: y,
         )
     finally:
-        es._scikits_cvode = real_cvode
+        es._cvode = real_cvode
 
 
 @requires_status_enum
@@ -124,8 +124,8 @@ def test_success_flag_surface():
 
 @requires_status_enum
 def test_zero_span_reports_success_sentinel():
-    real_cvode = es._scikits_cvode
-    es._scikits_cvode = _FlaggingCVODE(-1)  # must never be called
+    real_cvode = es._cvode
+    es._cvode = _FlaggingCVODE(-1)  # must never be called
     try:
         solver = EntropySolver.__new__(EntropySolver)
         solver._core_bc = 'quasi_steady'
@@ -142,7 +142,7 @@ def test_zero_span_reports_success_sentinel():
             rhs=lambda t, y: y,
         )
     finally:
-        es._scikits_cvode = real_cvode
+        es._cvode = real_cvode
 
     assert result.status == 0
     assert result.cvode_flag == 0

@@ -9,11 +9,11 @@ Use this page to choose an integrator, set its tolerances, get a stalled run mov
 
 | `solver_method` | Solver | When to use |
 |-----------------|---------|-------------|
-| `"cvode"` | SUNDIALS CVODE via `scikits-odes-sundials` | The default for all normal runs. Modified Newton with a cached Jacobian, the solver class of SPIDER. Required for the JAX-traced analytic Jacobian path. |
-| `"radau"` | scipy `solve_ivp(method="Radau")` | Pure-Python fallback when `scikits-odes-sundials` is not installed. Fully implicit. Reliable on smooth profiles, but stalls at the rheological transition on long cooling runs. |
+| `"cvode"` | SUNDIALS CVODE via `sundials4py` | The default for all normal runs. Modified Newton with a cached Jacobian, the solver class of SPIDER. Required for the JAX-traced analytic Jacobian path. |
+| `"radau"` | scipy `solve_ivp(method="Radau")` | Pure-Python fallback when `sundials4py` is not installed. Fully implicit. Reliable on smooth profiles, but stalls at the rheological transition on long cooling runs. |
 | `"bdf"` | scipy `solve_ivp(method="BDF")` | Pure-Python fallback. Cheaper per step than Radau, weaker at sharp Jacobians. Use it only for quick smoke tests. |
 
-If you select `"cvode"` and `scikits-odes-sundials` cannot be imported, the solver logs a warning and falls back to `Radau`. See [Installation: production solver path](installation.md#production-solver-path-sundials-cvode-jax-analytic-jacobian).
+If you select `"cvode"` and `sundials4py` cannot be imported, the solver logs a warning and falls back to `Radau`. See [Installation: production solver path](installation.md#production-solver-path-sundials-cvode-jax-analytic-jacobian).
 
 ## Pick tolerances
 

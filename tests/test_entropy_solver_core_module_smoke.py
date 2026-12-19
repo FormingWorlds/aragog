@@ -404,7 +404,7 @@ def test_core_module_cvode_solve_crosses_the_inner_core_onset(shared_eos):
 
 STRATIFIED_PARAMS = {**CORE_MODULE_PARAMS, 'stratification': True, 'k_core': 130.0}
 needs_cvode = pytest.mark.skipif(
-    importlib.util.find_spec('scikits_odes_sundials') is None, reason='needs CVODE'
+    importlib.util.find_spec('sundials4py') is None, reason='needs CVODE'
 )
 
 
@@ -941,7 +941,7 @@ def test_core_module_solves_through_cvode(shared_eos):
     production path PROTEUS actually runs, which the scipy-only tests
     never touch, including the N+2 sparsity and nondim scales under
     CVODE."""
-    pytest.importorskip('scikits_odes_sundials')
+    pytest.importorskip('sundials4py')
     cv = _build(
         'core_module',
         shared_eos,
@@ -1017,7 +1017,7 @@ def test_core_module_solves_through_cvode_with_jax_jacobian(shared_eos):
     the production path that removes the FD-Jacobian wall-clock penalty;
     a factory rejection would still pass a bare completes-check via the
     fallback, which is why the call counter is asserted."""
-    pytest.importorskip('scikits_odes_sundials')
+    pytest.importorskip('sundials4py')
     pytest.importorskip('equinox')
     import sys
     from pathlib import Path

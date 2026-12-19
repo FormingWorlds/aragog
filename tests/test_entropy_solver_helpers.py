@@ -84,7 +84,7 @@ def test_phase_prop_float_returns_default_when_neither_works():
     not __import__(
         'aragog.solver.entropy_solver', fromlist=['_CV_ROOTFN_AVAILABLE']
     )._CV_ROOTFN_AVAILABLE,
-    reason='scikits_odes_sundials.cvode.CV_RootFunction unavailable',
+    reason='CVODE unavailable',
 )
 def test_phi_cap_rootfn_zero_total_mass_falls_back_to_anchor_phi():
     """When the EOS-derived per-cell mass sums to zero (degenerate

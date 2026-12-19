@@ -149,7 +149,7 @@ CASES = [
 def test_core_heat_change_equals_the_cmb_heat_flow(core_bc, method, jax_rhs, g0):
     """``c_core T_hat M_core dT_node + int E dt = 0`` over a call with the CMB node in the mush."""
     if method == 'cvode':
-        pytest.importorskip('scikits_odes_sundials')
+        pytest.importorskip('sundials4py')
     if jax_rhs:
         pytest.importorskip('equinox')
     d_e, q, calls, solver = _ledger(core_bc, method, g0, jax_rhs=jax_rhs)
@@ -197,7 +197,7 @@ def test_core_module_node_follows_the_core_top_temperature(stratified, method):
     )
 
     if method == 'cvode':
-        pytest.importorskip('scikits_odes_sundials')
+        pytest.importorskip('sundials4py')
     eos = entropy_eos_copy(EOS_DIR)
     params = STRATIFIED_PARAMS if stratified else CORE_MODULE_PARAMS
     solver = _build('core_module', eos, params, end_time=2.0, solver_method=method)

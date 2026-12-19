@@ -38,8 +38,8 @@ needs_eos = pytest.mark.skipif(
     reason=f'SPIDER P-S tables not found at {EOS_DIR}.',
 )
 needs_cvode = pytest.mark.skipif(
-    not pytest.importorskip('scikits_odes_sundials', reason='scikits_odes_sundials missing'),
-    reason='scikits-odes-sundials missing',
+    not pytest.importorskip('sundials4py', reason='sundials4py missing'),
+    reason='sundials4py missing',
 )
 
 pytestmark = [pytest.mark.smoke, needs_eos]

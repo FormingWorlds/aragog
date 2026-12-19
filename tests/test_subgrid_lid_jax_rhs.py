@@ -273,7 +273,7 @@ def test_lid_hands_over_inside_a_call_on_the_jax_factory(cap):
     from aragog.solver import entropy_solver as es
 
     if not es._CVODE_AVAILABLE:
-        pytest.skip('scikits.odes is not installed')
+        pytest.skip('sundials4py is not installed')
     s = _lid_solver()
     s.parameters.energy.solver_method = 'cvode'
     s.parameters.energy.use_jax_jacobian = True
@@ -337,7 +337,7 @@ def _cvode_solver(lid, factory_lid):
     from aragog.solver import entropy_solver as es
 
     if not es._CVODE_AVAILABLE:
-        pytest.skip('scikits.odes is not installed')
+        pytest.skip('sundials4py is not installed')
     s = _lid_solver(lid=lid)
     s.parameters.energy.solver_method = 'cvode'
     s.parameters.energy.use_jax_jacobian = True
@@ -401,7 +401,7 @@ def test_solve_refuses_a_foreign_factory_that_disagrees_on_the_lid(lid):
     from aragog.solver import entropy_solver as es
 
     if not es._CVODE_AVAILABLE:
-        pytest.skip('scikits.odes is not installed')
+        pytest.skip('sundials4py is not installed')
     s = _lid_solver(lid=lid)
     s.parameters.energy.solver_method = 'cvode'
     s.parameters.energy.use_jax_jacobian = True
@@ -421,7 +421,7 @@ def test_short_lid_solve_on_the_jax_factory_matches_the_numpy_solve():
     from aragog.solver import entropy_solver as es
 
     if not es._CVODE_AVAILABLE:
-        pytest.skip('scikits.odes is not installed')
+        pytest.skip('sundials4py is not installed')
     ends, calls = [], []
     for jax_on in (True, False):
         s = _lid_solver()
@@ -619,7 +619,7 @@ def _jax_cvode_lid_solver(end=1.0, heating=None):
     from aragog.solver import entropy_solver as es
 
     if not es._CVODE_AVAILABLE:
-        pytest.skip('scikits.odes is not installed')
+        pytest.skip('sundials4py is not installed')
     s = _lid_solver(heating=heating)
     s.parameters.energy.solver_method = 'cvode'
     s.parameters.energy.use_jax_jacobian = True

@@ -15,7 +15,7 @@ from tests.test_entropy_solver_core_module_smoke import CORE_MODULE_PARAMS, _bui
 pytestmark = [pytest.mark.smoke, needs_eos, pytest.mark.timeout(300)]
 
 T_SURF = 1500.0  # [K], inside the table at the surface pressure
-needs_cvode = pytest.mark.skipif(not es._CVODE_AVAILABLE, reason='needs scikits.odes CVODE')
+needs_cvode = pytest.mark.skipif(not es._CVODE_AVAILABLE, reason='needs sundials4py CVODE')
 CVODE_BDF = [pytest.param('cvode', marks=needs_cvode), 'bdf']
 
 

@@ -39,7 +39,7 @@ pytestmark = [pytest.mark.smoke, needs_eos]
 def _build_gradient_parameters(*, n_nodes: int = 12, end_time: float = 5.0):
     """Mirror ``test_entropy_solver_integration._build_parameters`` but
     fix ``core_bc='gradient'`` and use the scipy ``radau`` solver path so
-    the test does not depend on scikits.odes.
+    the test does not depend on sundials4py.
     """
     from aragog.parser import (
         Parameters,

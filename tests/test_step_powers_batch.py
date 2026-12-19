@@ -42,8 +42,8 @@ pytestmark = [
         reason=f'SPIDER P-S tables not found at {EOS_DIR}.',
     ),
     pytest.mark.skipif(
-        es._scikits_cvode is None,
-        reason='scikits-odes-sundials not installed',
+        not es._CVODE_AVAILABLE,
+        reason='requires CVODE',
     ),
 ]
 
