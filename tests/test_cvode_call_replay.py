@@ -28,11 +28,6 @@ pytestmark = [
     pytest.mark.smoke,
     pytest.mark.timeout(60),
 ]
-CVODE_FAULT = (
-    'the Newton iteration of CVODE converges falsely on this call: in round-off perturbed starts on '
-    'arm64 and x86 the cells end 16 to 56 times the bound away from the Radau reference, and the CMB '
-    'node 28 to 85 J/kg/K below its start against 3.8 J/kg/K for Radau'
-)
 
 
 def inside(fix, y):
@@ -128,7 +123,6 @@ def test_every_cell_and_the_cmb_node_cool_as_in_the_radau_reference(call):
         assert node(fix, y) < node(fix, y0)
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason=CVODE_FAULT)
 def test_every_cell_ends_within_the_bound_of_its_radau_reference(call):
     """Every cell ends within max(1e-3 J/kg/K, change of the Radau reference within 1e-3 of the
     call length) of the Radau reference."""
@@ -136,7 +130,6 @@ def test_every_cell_ends_within_the_bound_of_its_radau_reference(call):
     assert ratio(fix, y_out[-1]) <= 1.0
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason=CVODE_FAULT)
 def test_the_cmb_node_ends_within_the_bound_of_its_radau_reference(call):
     """The CMB node ends within its tube of the Radau reference, max(1e-3 J/kg/K, change of the
     Radau node within 1e-3 of the call length)."""
@@ -149,6 +142,7 @@ def test_strict_newton_meets_both_radau_bounds(call):
     fix = call[0]
     states, times, flag, info = replay(fix, strict_newton=True)
     assert flag == 0
+    np.testing.assert_array_equal(states, call[1])
     np.testing.assert_array_equal(times, fix['tspan'])
     assert info['jac_calls'] == info['NumJacEvals'] > 0
     assert ratio(fix, states[-1]) <= 1.0
