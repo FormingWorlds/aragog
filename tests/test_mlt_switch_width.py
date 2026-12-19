@@ -16,7 +16,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
-from hypothesis import given, settings
+from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
 from aragog.config.energy import (
@@ -469,27 +469,36 @@ def test_a_stable_face_with_onset_diffusivity_is_refused(name, k):
         check_mlt_diffusivities(dsdr, *pair, (), (False, False))
 
 
-@settings(max_examples=200, deadline=None, derandomize=True)
+@pytest.mark.physics_invariant
+@settings(max_examples=300, deadline=None, derandomize=True)
 @given(
-    n=st.integers(2, 8),
+    n=st.integers(0, 8),
     i=st.integers(0, 7),
     value=st.floats(1e-300, 1e300),
     g=st.floats(0.0, 1e3),
+    g1=st.one_of(st.floats(0.0, 1e3), st.floats(-1e3, -1e-300)),
     node_1=st.booleans(),
 )
-def test_with_the_cmb_flag_only_node_0_may_hold_kappa_h_on_a_stable_face(
-    n, i, value, g, node_1
+@example(n=2, i=0, value=1e20, g=3.0, g1=1.0, node_1=True)
+def test_with_the_cmb_flag_node_0_may_hold_kappa_h_on_a_stable_face_below_an_unstable_node_1(
+    n, i, value, g, g1, node_1
 ):
-    """On stable faces with both onset flags set, kappa_h above 0 at node i raises unless i = 0
-    and cmb_from_node_1 is set (inner boundary conditions 2 and 3); kappa_c at node 0 still
-    raises with that flag, and a negative or non-finite kappa_h at node 0 too."""
+    """With both onset flags set, kappa_h above 0 at a node i with dS/dr >= 0 raises unless i = 0,
+    cmb_from_node_1 is set (inner boundary conditions 2 and 3) and node 1 is unstable, as kappa_h
+    of node 0 is then that of node 1; kappa_c at node 0 still raises with that flag, and a
+    negative or non-finite kappa_h at node 0 too. Arrays of 0 and 1 nodes raise no index error."""
     from aragog.solver.entropy_state import check_mlt_diffusivities
 
-    i %= n
     dsdr, zero = np.full(n, g), np.zeros(n)
+    if n > 1:
+        dsdr[1] = g1
+    check_mlt_diffusivities(dsdr, zero, zero, (), (True, True), node_1)
+    if n == 0:
+        return
+    i %= n
     kh = zero.copy()
     kh[i] = value
-    if i == 0 and node_1:
+    if dsdr[i] < 0.0 or (i == 0 and node_1 and n > 1 and g1 < 0.0):
         check_mlt_diffusivities(dsdr, kh, zero, (), (True, True), node_1)
     else:
         with pytest.raises(MLTDiffusivityError, match=rf'kappa_h\[{i}\]'):

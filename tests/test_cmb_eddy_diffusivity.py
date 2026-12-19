@@ -21,6 +21,7 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
+from aragog.config.energy import MLT_SWITCH_WIDTH_DEFAULT as _W
 from aragog.jax.phase import PhaseParams, PhaseProperties, compute_mlt
 from aragog.solver.entropy_state import MLTDiffusivityError
 from aragog.utilities import tanh_weight
@@ -80,7 +81,7 @@ def _basic(state, name):
     return np.asarray(getattr(state.phase_basic, name)()).ravel()
 
 
-def _jax_twin(state, mesh, dSdr, kappah_floor, D, edt=1.0, node_1=False):
+def _jax_twin(state, mesh, dSdr, kappah_floor, D, edt=1.0, node_1=False, w=0.0):
     """JAX ``compute_mlt`` on the basic-node properties of ``state``."""
     n = dSdr.size
     props = PhaseProperties(
@@ -105,7 +106,7 @@ def _jax_twin(state, mesh, dSdr, kappah_floor, D, edt=1.0, node_1=False):
             phi_width=_PHI_WIDTH,
             eddy_diff_thermal=edt,
             convective_threshold=D,
-            mlt_switch_width=0.0,  # the hard switch, as in _build_state
+            mlt_switch_width=w,
         )
         kh = compute_mlt(jnp.asarray(dSdr), props, jmesh, params, cmb_from_node_1=node_1)[0]
         return np.asarray(kh)
@@ -259,6 +260,40 @@ def test_cmb_rule_holds_on_random_states(g0, g1, phi0, phi1, D, edt, kappah_floo
 
 
 @needs_eos
+@pytest.mark.reference_pinned
+@pytest.mark.physics_invariant
+def test_the_cmb_node_takes_the_raw_node_1_value_under_the_onset_law():
+    """Default switch width, a stable CMB face and node 1 at dS/dr = -w, where the floor exceeds
+    the mixing-length value: with inner BC 2 and 3 the CMB node takes the raw kappa_h of node 1
+    (0.19 m^2/s here), not its floored value (5.0 m^2/s), in NumPy and JAX."""
+    state, mesh = _state(kappah_floor=_KAPPAH_FLOOR, D=0.0)
+    state._mlt_switch_width, state._cmb_from_node_1 = _W, True
+    dSdr = _update(state, mesh, [1.0e-6, -_W], np.full(mesh.N, _PHI_MUSH))
+    kh = np.ravel(state.eddy_diffusivity)
+    kh_jax, kh_raw = _jax_twin(state, mesh, dSdr, _KAPPAH_FLOOR, 0.0, node_1=True, w=_W)
+    assert 0.0 < 20.0 * kh_raw[1] < kh[1]
+    assert kh[0] == pytest.approx(float(kh_raw[1]), rel=1e-10)
+    assert float(kh_jax[0]) == pytest.approx(float(kh_raw[1]), rel=1e-12)
+
+
+@needs_eos
+@pytest.mark.parametrize('inner_bc', [4, 5])
+def test_an_inner_bc_other_than_2_and_3_set_after_parsing_keeps_the_own_rule(inner_bc):
+    """The CMB node takes the rule of node 1 for inner BC 2 and 3 only, also for a value set on
+    the parameters after parsing."""
+    from aragog.solver.entropy_solver import EntropySolver
+    from tests.test_entropy_solver_integration import _build_parameters
+
+    params = _build_parameters(inner_boundary_condition=3)
+    params.boundary_conditions.inner_boundary_condition = inner_bc
+    s = EntropySolver(params, entropy_eos=_eos())
+    s.initialize()
+    assert s.state._cmb_from_node_1 is False
+
+
+@needs_eos
+@pytest.mark.reference_pinned
+@pytest.mark.physics_invariant
 @pytest.mark.parametrize('inner_bc', [1, 2, 3])
 def test_the_solver_sets_the_cmb_rule_from_the_inner_boundary_condition(inner_bc):
     """On a strongly unstable profile of the 15-node test solver, the CMB node takes kappa_h of
@@ -266,10 +301,12 @@ def test_the_solver_sets_the_cmb_rule_from_the_inner_boundary_condition(inner_bc
     floor, as nearest_boundary gives it the mixing length 0). With 3 the solver keeps the CMB
     flux of node 0, and the JAX right-hand side gives the NumPy CMB flux within 2e-3, the
     difference of the gradient copy at the CMB node of the 2 paths (9.7e-4 here, also on main);
-    the law of node 0 in JAX would lower that flux by a factor of about 260."""
+    the law of node 0 in JAX would lower that flux by a factor of about 260. JAX
+    ``compute_fluxes`` with ``PhaseParams.from_parameters`` gives the NumPy kappa_h of node 0
+    for each of the 3 conditions."""
     import jax.numpy as jnp
 
-    from aragog.jax.phase import MeshArrays, PhaseParams
+    from aragog.jax.phase import MeshArrays, PhaseParams, compute_fluxes
     from aragog.jax.solver import BoundaryParams, _dSdt_parts, _no_radio
     from aragog.solver.entropy_solver import EntropySolver
     from tests.conftest import entropy_eos_jax
@@ -290,11 +327,21 @@ def test_the_solver_sets_the_cmb_rule_from_the_inner_boundary_condition(inner_bc
     S = np.asarray(s._S0, dtype=float).mean() - 20.0 * np.arange(s._n_stag)
     s._dSdt_single(0.0, S)
     kh = np.ravel(s.state.eddy_diffusivity)
-    assert s.state._cmb_from_node_1 is (inner_bc != 1)
+    assert s.state._cmb_from_node_1 is (inner_bc in (2, 3))
     if inner_bc == 1:
         assert kh[0] < 1.0e-2 * kh[1]
     else:
         assert kh[0] == kh[1] > 1.0e3
+    mesh_jax = MeshArrays.from_numpy_mesh(s.evaluator.mesh)
+    out = compute_fluxes(
+        jnp.asarray(S),
+        0.0,
+        entropy_eos_jax(),
+        PhaseParams.from_parameters(params),
+        mesh_jax,
+        jnp.zeros(s._n_stag),
+    )
+    assert float(out.eddy_diffusivity[0]) == pytest.approx(kh[0], rel=1.0e-6)
     if inner_bc == 3:
         b = params.boundary_conditions
         bc = BoundaryParams(
@@ -314,13 +361,87 @@ def test_the_solver_sets_the_cmb_rule_from_the_inner_boundary_condition(inner_bc
         args = (
             entropy_eos_jax(),
             PhaseParams.from_parameters(params),
-            MeshArrays.from_numpy_mesh(s.evaluator.mesh),
+            mesh_jax,
             bc,
             jnp.zeros(s._n_stag),
             _no_radio,
         )
         f_jax = float(_dSdt_parts(0.0, jnp.asarray(S), args).heat_flux[0])
         assert f_jax == pytest.approx(float(np.ravel(s.state.heat_flux)[0]), rel=2.0e-3)
+
+
+def _rel(a, b):
+    a, b = np.ravel(a), np.ravel(b)
+    return float(np.max(np.abs(a - b) / np.maximum(np.maximum(np.abs(a), np.abs(b)), 1e-300)))
+
+
+@needs_eos
+@pytest.mark.reference_pinned
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('w', [0.0, _W], ids=['hard switch', 'default width'])
+def test_the_jax_energy_balance_rhs_follows_the_numpy_cmb_rule(w, monkeypatch):
+    """abe_solid (inner BC 3, energy_balance) with JAX parameters from
+    ``PhaseParams.from_parameters``: the JAX right-hand side equals the NumPy one within 1e-8
+    (3e-9 measured) on the start state, on a state of uniform entropy slope where node 1 sets
+    the CMB diffusivity, and on that state with a stable CMB gradient. The law of node 0 in JAX
+    moves the bottom-cell rate by up to 136 % on these states."""
+    import jax.numpy as jnp
+
+    import tests.test_mesh_refinement as tm
+    from aragog.jax.solver import dSdt_energy_balance
+
+    load = tm.Parameters.from_file
+
+    def with_width(path):
+        p = load(path)
+        p.energy.mlt_switch_width = w
+        return p
+
+    monkeypatch.setattr(tm.Parameters, 'from_file', with_width)
+    s, args = tm._jax_args(False, 1.0e3, 2.0e3)
+    assert s.parameters.boundary_conditions.inner_boundary_condition == 3
+    args = (args[0], PhaseParams.from_parameters(s.parameters), *args[2:])
+    n = s._n_stag
+    y0 = np.asarray(s._S0, dtype=float)
+    y1 = y0.copy()
+    y1[:n] = 6000.0 - 0.1 * np.arange(n)
+    y2 = y1.copy()
+    y2[n] = abs(y0[n])
+    for y in (y0, y1, y2):
+        f_jax = dSdt_energy_balance(0.0, jnp.asarray(y), args)
+        assert _rel(s.dSdt(0.0, y), f_jax) < 1.0e-8
+
+
+@needs_eos
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('w', [0.0, _W], ids=['hard switch', 'default width'])
+@pytest.mark.parametrize('inner_bc', [2, 3])
+def test_the_cmb_rule_does_not_reach_the_core_module_rhs(inner_bc, w):
+    """core_module replaces the CMB flux by its boundary-layer law: over a stable CMB gradient
+    the rule of node 1 gives kappa_h[0] > 0 and the rule of node 0 gives 0, with bitwise equal
+    NumPy rates, and JAX with ``PhaseParams.from_parameters`` gives them within 1e-10."""
+    import jax.numpy as jnp
+
+    import tests.test_jax_dsdt_core_module as tc
+    from aragog.jax.solver import dSdt_core_module
+
+    solver = tc._build_numpy_solver(entropy_eos_copy(identity_alpha=True))
+    solver.parameters.boundary_conditions.inner_boundary_condition = inner_bc
+    solver.parameters.energy.mlt_switch_width = solver.state._mlt_switch_width = w
+    args = tc._build_jax_pieces(solver)
+    args = (args[0], PhaseParams.from_parameters(solver.parameters), *args[2:])
+    n = solver._n_stag
+    y = np.asarray(solver._S0, dtype=float)
+    y[n] = 1.0e-4
+    y[n + 1] += 50.0
+    f, kh0 = {}, {}
+    for node_1 in (True, False):
+        solver.state._cmb_from_node_1 = node_1
+        f[node_1] = np.ravel(solver.dSdt(0.0, y))
+        kh0[node_1] = float(np.ravel(solver.state.eddy_diffusivity)[0])
+    assert kh0[True] > 0.0 == kh0[False]
+    np.testing.assert_array_equal(f[True], f[False])
+    assert _rel(f[True], dSdt_core_module(0.0, jnp.asarray(y), args)) < 1.0e-10
 
 
 @pytest.mark.parametrize('phi', [0.35, 0.6])

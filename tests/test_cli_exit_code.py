@@ -199,6 +199,7 @@ def test_scipy_step_cap_stop_exits_zero(tmp_path, monkeypatch):
         assert d['status'].long_name == (
             'Solver status (0 success, 1 stop at a step-cap event, other values failure)'
         )
+        _check_absent(d)
 
 
 @pytest.mark.smoke

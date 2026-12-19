@@ -77,6 +77,8 @@ EB_MELT_CMB_DSDT = (-4514850.582721867, -184.20495526664484)
 
 
 @needs_eos
+@pytest.mark.reference_pinned
+@pytest.mark.physics_invariant
 def test_rheology_off_preserves_main_rhs_and_solve(caplog) -> None:
     """When rheology is disabled, zero rheology core functions are invoked,
     and RHS and solve outputs at mlt_switch_width = 0 match the pinned main reference across
