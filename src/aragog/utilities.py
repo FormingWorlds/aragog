@@ -138,6 +138,30 @@ def zero_anchored_weight(
     return xp.clip(scaled, 0.0, 1.0)
 
 
+def onset_ramp(dsdr: FloatOrArray, width: float, xp: Any = np) -> Any:
+    """Weight ``r = s^2 (3 - 2 s)``, ``s = clip(-dS/dr / w, 0, 1)``, of the mixing-length onset law.
+
+    ``r`` is 0 for ``dS/dr >= 0`` and 1 for ``-dS/dr >= w``, with ``r'`` 0 at both ends, so a flux
+    ``r(x) x`` is continuously differentiable in ``x = -dS/dr``.
+
+    Parameters
+    ----------
+    dsdr : FloatOrArray
+        Entropy gradient [J kg^-1 K^-1 m^-1].
+    width : float
+        Switch width ``w`` [J kg^-1 K^-1 m^-1], strictly positive.
+    xp : module, default numpy
+        Array backend (``numpy`` or ``jax.numpy``).
+
+    Returns
+    -------
+    FloatOrArray
+        Weight in [0, 1] (dimensionless).
+    """
+    s = xp.clip(-dsdr / width, 0.0, 1.0)
+    return s * s * (3.0 - 2.0 * s)
+
+
 def positive_gravity(gravity: Any, where: str) -> npt.NDArray:
     """Returns gravity as an array after checking it is finite and positive on every node.
 

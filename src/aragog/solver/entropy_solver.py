@@ -82,13 +82,68 @@ from aragog.solver.energy_stream import (
     TableGuard,
     feed,
 )
-from aragog.solver.entropy_state import CMBEddyFluxError, EntropyState
+from aragog.solver.entropy_state import (
+    EntropyState,
+    MLTDiffusivityError,
+    stable_face_mixing,
+)
 from aragog.utilities import positive_gravity
 
 _CVODE_AVAILABLE = available()
 _CV_ROOTFN_AVAILABLE = _CVODE_AVAILABLE
 
 SECS_PER_YEAR: float = _sp_constants.Julian_year
+
+
+def _cvode_options(
+    rtol: float, atol: float | npt.NDArray, max_steps: int, max_step: float | None, banded: bool
+) -> dict:
+    """Return the CVODE options of an entropy call, before its root functions and Jacobian.
+
+    BDF to order 2: orders 1 and 2 are A-stable, while orders 3 to 5 have stability gaps near the
+    imaginary axis that the phase-boundary discontinuities of the right-hand side can reach.
+    Newton takes up to 10 iterations per step (CVODE default 3) and 25 convergence failures
+    (default 10) before CVODE lowers the order, since the stiffness near the crystallisation front
+    otherwise locks the order at 1. ``max_steps`` bounds the steps per output interval (SUNDIALS
+    mxstep). A ``banded`` call (quasi_steady without a lid) uses the banded linear solver of
+    bandwidth 2; the extra state of energy_balance and gradient couples distant nodes, so those
+    calls use the dense one. ``max_step`` sets ``max_step_size`` when it is finite.
+
+    Parameters
+    ----------
+    rtol : float
+        Relative tolerance.
+    atol : float or ndarray
+        Absolute tolerance, one value or one per state component.
+    max_steps : int
+        Step budget per output interval.
+    max_step : float or None
+        Largest internal step [solver time units]; None or inf leaves it to CVODE.
+    banded : bool
+        Use the banded linear solver instead of the dense one.
+
+    Returns
+    -------
+    dict
+        Keyword options of the scikits.odes CVODE solver.
+    """
+    opts = {
+        'old_api': False,
+        'rtol': float(rtol),
+        'atol': atol,
+        'lmm_type': 'BDF',
+        'nonlinsolver': 'newton',
+        'max_steps': max_steps,
+        'order': 2,
+        'max_nonlin_iters': 10,
+        'max_conv_fails': 25,
+    }
+    opts.update(
+        {'linsolver': 'band', 'lband': 2, 'uband': 2} if banded else {'linsolver': 'dense'}
+    )
+    if max_step is not None and np.isfinite(max_step):
+        opts['max_step_size'] = float(max_step)
+    return opts
 
 
 def _cvode_flag_name(flag: int) -> str:
@@ -147,13 +202,35 @@ class AcceptedStateRangeError(RuntimeError):
     """An accepted state of a call has a cell entropy outside the EOS tables."""
 
 
+class AragogStepBoundError(RuntimeError):
+    """One call took a CVODE step past ``solver.max_steps_per_call``.
+
+    Attributes ``t_start``, ``t_end`` and ``t_stop`` [yr] give the call span and the time the
+    call stopped at; ``steps`` and ``bound`` the CVODE steps of the call and the bound.
+    """
+
+    def __init__(self, t_start: float, t_end: float, t_stop: float, steps: int, bound: int):
+        self.t_start, self.t_end, self.t_stop = t_start, t_end, t_stop
+        self.steps, self.bound = steps, bound
+        super().__init__(
+            f'Aragog call {t_start:.9g} -> {t_end:.9g} yr stopped at t = {t_stop:.9g} yr after '
+            f'{steps} CVODE steps (bound solver.max_steps_per_call = {bound})'
+        )
+
+    def __reduce__(self):
+        return type(self), (self.t_start, self.t_end, self.t_stop, self.steps, self.bound)
+
+
 class CMBClosureError(RuntimeError):
     """The CMB closure of a call fails its ledger check, or the node slope is not positive."""
 
 
 # Faults of the CMB terms that end a call: CVODE turns them into a failed step, and the call
 # goes back to its start solution.
-_CMB_FAULTS = (CMBClosureError, CMBEddyFluxError)
+_CMB_FAULTS = (CMBClosureError,)
+# Faults of the NumPy right-hand side, in CVODE or in the energy replay: the call raises and
+# goes back to its start solution.
+_RHS_FAULTS = (*_CMB_FAULTS, MLTDiffusivityError)
 
 
 # Volumetric heat capacity [J/m^3/K] of rock, for the solver scale of the lid energy state.
@@ -174,9 +251,10 @@ class _RepeatRefused(Exception):
     """The repeat of a refused call stopped early or failed the keep rule."""
 
 
-# The repeat runs for a call at an rtol of at least 100 times _LEDGER_REPEAT_RTOL: the default
-# 1e-8 and the retry ladder values above it.
-_LEDGER_REPEAT_MAX_RHO = 0.01
+# The repeat runs for a call at an rtol of at least 10 times _LEDGER_REPEAT_RTOL: the rtol 1e-9
+# that PROTEUS sets by default, the default 1e-8 and the retry ladder values above them.
+# The keep rule is measured at 1e-8 only: at 1e-9 no measured call missed 10 B, so no repeat ran.
+_LEDGER_REPEAT_MAX_RHO = 0.1
 _REPEAT_FAULTS = (*_CMB_FAULTS, AcceptedStateRangeError, _RepeatRefused)
 _LID_DIAGNOSTICS = ('_lid_handover_time', '_lid_y', '_lid_active', '_lid_last')
 
@@ -1055,6 +1133,7 @@ _ZERO_ENERGY_INTEGRALS = {
     'F_int': 0.0,
     'F_cmb': 0.0,
     'F_cmb_step_avg': None,
+    'F_cmb_down': 0.0,
     'Q_radio': 0.0,
     'Q_tidal': 0.0,
     'Q_radio_cons': 0.0,
@@ -1297,6 +1376,13 @@ class SolverOutput:
     lid_handover_time: float = float('nan')
     # Largest lid weight [-] over the accepted states of the call; NaN with the lid off.
     lid_weight_max: float = float('nan')
+    # CMB energy of the call into the core, the negative part of the linear F_cmb A_cmb [J], <= 0.
+    step_dE_F_cmb_down_J: float = 0.0
+    # End state of the call, not the call: interior stable faces where |J_conv| > |J_cond|, and
+    # the largest |J_conv| and |J_mix| on a stable interior face [W/m^2] (stable_face_mixing).
+    stable_mixing_faces: int = 0
+    stable_mixing_flux_max: float = 0.0
+    stable_mixing_jmix_max: float = 0.0
 
     # Melt-free, unyielded solid viscosity [Pa s] (eta_diff). With rheology on the basic-node
     # blend uses the yield-limited eta_eff instead. get_state() always sets both.
@@ -1694,6 +1780,12 @@ class EntropySolver:
         Loaded P-S EOS tables.
     """
 
+    # (bound, start [yr], end [yr], t_ref [yr]) of the running call and its CVODE steps over
+    # the segments solved so far; set by _solve_call before the CVODE solves.
+    _call_bound = None
+    _call_steps = 0
+    _stable_line_logged = False
+
     # callable(t_nodes, Y_nodes, aux) -> ndarray (n, 7)
     _cvode_step_powers_batch: Callable[..., Any] | None = None
     # Also keep every quadrature node of a CVODE solve as ``energy_trace`` (for tests).
@@ -1831,8 +1923,9 @@ class EntropySolver:
             When supplied, validates immediately that ``phase_params.rheology``
             matches ``self.parameters.phase_solid.rheology``.
         """
-        self._check_jax_factory_rheology(phase_params)
-        self._check_jax_factory_rheology(factory)
+        for candidate in (phase_params, factory):
+            self._check_jax_factory_rheology(candidate)
+            self._check_jax_factory_width(candidate)
         self._jax_cvode_factory = factory
 
     def _solid_rheology(self) -> SolidRheologyParams | None:
@@ -1869,6 +1962,16 @@ class EntropySolver:
             raise ValueError(
                 'JAX CVODE factory rhs_fn does not expose PhaseParams.rheology while '
                 f'parameters.phase_solid.rheology.enabled=True ({solver_rheo!r})'
+            )
+
+    def _check_jax_factory_width(self, candidate) -> None:
+        """Raise ValueError if a JAX factory or RHS carries another ``mlt_switch_width``."""
+        width = self.parameters.energy.mlt_switch_width
+        cand = getattr(getattr(candidate, 'phase_params', candidate), 'mlt_switch_width', None)
+        if cand is not None and cand != width:
+            raise ValueError(
+                f'JAX CVODE factory PhaseParams.mlt_switch_width ({cand!r}) does not match '
+                f'parameters.energy.mlt_switch_width ({width!r})'
             )
 
     def _build_nondim_scales(self) -> 'NonDimScales':
@@ -2170,6 +2273,7 @@ class EntropySolver:
             eddy_diffusivity_chemical=energy.eddy_diffusivity_chemical,
             kappah_floor=energy.kappah_floor,
             convective_threshold=energy.convective_threshold,
+            mlt_switch_width=energy.mlt_switch_width,
             bottom_up_grav_sep=getattr(energy, 'bottom_up_grav_sep', True),
             phase_smoothing=getattr(energy, 'phase_smoothing', 'tanh'),
         )
@@ -2624,6 +2728,17 @@ class EntropySolver:
         self._outer_bc_utbl = bool(bc.param_utbl)
         self._inner_bc_kind = int(bc.inner_boundary_condition)
         self._inner_bc_value = float(bc.inner_boundary_value)
+        profile = self.parameters.mesh.mixing_length_profile
+        if (
+            self._inner_bc_kind == 1
+            and bc.core_bc in ('energy_balance', 'gradient')
+            and profile == 'nearest_boundary'
+        ):
+            raise ValueError(
+                f'mixing_length_profile = {profile!r} gives the mixing length 0 at the CMB face, '
+                f'which sets F_cmb with inner_boundary_condition = 1 and core_bc = '
+                f"{bc.core_bc!r}; use mixing_length_profile = 'constant' or another core_bc"
+            )
         self._cache_lid_constants(bc)
 
     def _cache_lid_constants(self, bc) -> None:
@@ -2838,8 +2953,19 @@ class EntropySolver:
         """Refuse the settings that have no meaning with BC 5: the UTBL correction, the
         gradient core, conduction off, and any eddy flux through the surface face (a mixing
         length that is not 0 at the surface node, or an eddy_diffusivity_thermal that is
-        negative or not finite)."""
+        negative or not finite). Inner BC 1 with core_bc energy_balance or gradient refuses
+        the profile that gives the length 0 at the surface node, so BC 5 refuses that pair."""
         bc = self.evaluator.boundary_conditions._settings
+        if int(bc.inner_boundary_condition) == 1 and self._core_bc in (
+            'energy_balance',
+            'gradient',
+        ):
+            raise ValueError(
+                'outer_boundary_condition = 5 cannot run with inner_boundary_condition = 1 and '
+                f"core_bc = '{self._core_bc}': BC 5 needs the mixing length 0 at the surface node "
+                "(mixing_length_profile = 'nearest_boundary'), and this core_bc refuses that "
+                'profile, which gives the mixing length 0 at the CMB face; use another core_bc'
+            )
         if bc.param_utbl:
             raise ValueError('param_utbl is a grey-body correction; set it false with BC 5')
         if self._core_bc == 'gradient':
@@ -3539,6 +3665,18 @@ class EntropySolver:
         grey body."""
         bc5 = self.state._surface_temperature_bc if self._outer_bc_kind == 5 else None
         return None if bc5 is None else float(bc5[1])
+
+    @contextlib.contextmanager
+    def _held_on_fault(self, last_accepted: object):
+        """Put back the solution and the lid hand-over time of the call start when the
+        integration stops on the step bound or a right-hand-side fault, then re-raise."""
+        try:
+            yield
+        except (AragogStepBoundError, *_RHS_FAULTS):
+            self._solution = last_accepted
+            if _lid_slots(self):
+                self._lid_handover_time = getattr(self, '_lid_start_handover_time', math.nan)
+            raise
 
     def _lid_handover_armed(self) -> bool:
         """True when the isotherm hand-over of the 'lid' stress closure is armed: the solid
@@ -5235,9 +5373,16 @@ class EntropySolver:
         user_rootfn = getattr(user_rootfn, 'evaluate', user_rootfn)
         n_user = int(cvode_options.get('nr_rootfns', 1)) if user_rootfn is not None else 1
 
+        bound, steps0 = self._call_bound, self._call_steps
+
         def rootfn(t, y, g):
             """Record accepted states and evaluate the active events."""
             call.record(t, y)
+            if bound is not None:
+                steps = steps0 + solver.num_steps
+                if steps > bound[0]:
+                    b, t0, t1, t_ref = bound
+                    raise AragogStepBoundError(t0, t1, float(t) * t_ref, steps, b)
             if user_rootfn is None:
                 g[0] = 1.0
                 rc = 0
@@ -5258,6 +5403,7 @@ class EntropySolver:
             tspan,
             np.asarray(y0, dtype=float).ravel(),
         )
+        self._call_steps += solver.num_steps
 
         cvode_info: dict | None = None
         try:
@@ -5579,15 +5725,14 @@ class EntropySolver:
         """Run the BDF time integration of one call (see ``_solve_call``).
 
         A call that the CMB ledger check refuses (``CMBLedgerMissError``) at an rtol of at
-        least 100 times ``_LEDGER_REPEAT_RTOL`` is solved once more from its start at that rtol,
+        least 10 times ``_LEDGER_REPEAT_RTOL`` is solved once more from its start at that rtol,
         and the run keeps the repeat when its check ran, did not skip the call, and
         ``_repeat_keeps`` passes it: ``cmb_ledger`` then holds the repeat's terms and
         ``'repeat_of'`` the refused ones, and the solution has ``cmb_ledger_repeat`` True.
         ``_cmb_ledger_repeats`` counts the repeats started and the failed ones (an interrupt is
         not a failed one). A floor-discard solve inside a call never repeats. A repeat that is
-        not kept, stops early, or raises ``CMBClosureError``, ``CMBEddyFluxError`` or
-        ``AcceptedStateRangeError`` raises ``CMBLedgerMissError``; its ``__cause__`` and
-        ``__context__`` are the error of the repeat, whose ``__context__`` is the refusal. Any
+        not kept, stops early, or raises ``CMBClosureError`` or ``AcceptedStateRangeError``
+        raises ``CMBLedgerMissError``; its ``__cause__`` and ``__context__`` are the error of the repeat, whose ``__context__`` is the refusal. Any
         other error of the repeat propagates as it is. The solver is then at the call start,
         with the rtol, ``stop_early``, tolerances, ledger counts and lid state of the refused
         attempt, and ``cmb_ledger`` holds the refused terms with the repeat's (or None) under
@@ -5596,11 +5741,21 @@ class EntropySolver:
         Raises
         ------
         CMBLedgerMissError
-            When the call misses the ledger at an rtol below 100 times the repeat rtol, or its
+            When the call misses the ledger at an rtol below 10 times the repeat rtol, or its
             repeat is not kept.
         RuntimeError
             When the refused attempt changed the start state, so no repeat can run.
+        AragogStepBoundError
+            When the CVODE steps of the call, summed over its segments and its repeat, go past
+            ``solver.max_steps_per_call``; the solver holds the solution of the call start.
+        MLTDiffusivityError
+            When a finite state of the NumPy right-hand side or of the energy replay gives a
+            negative or non-finite kappa_h or kappa_c; the solver holds the solution of the call
+            start.
         """
+        if _start is _CALL_START:  # one step count per call, over its repeats and reruns
+            self._call_steps = 0
+        self._stable_line_logged = False
         start = getattr(self, '_solution', None) if _start is _CALL_START else _start
         s0 = np.copy(getattr(self, '_S0', None))
         counts = dict(self._cmb_ledger_counts)
@@ -5657,8 +5812,8 @@ class EntropySolver:
             self.stop_early, self._call_tol, self._lid_call_tol = held[1]
             for name, value in zip(_LID_DIAGNOSTICS, held[2]):
                 setattr(self, name, value)
-            if not isinstance(err, Exception):
-                raise  # an interrupt: the state is restored, not counted as a failed repeat
+            if not isinstance(err, Exception) or isinstance(err, AragogStepBoundError):
+                raise  # an interrupt or the step bound: the state is restored, not counted
             self._cmb_ledger_repeats['failed'] += 1
             outcome = f'failed ({err if isinstance(err, _RepeatRefused) else repr(err)})'
             self._log_repeat(refused, outcome)
@@ -6165,6 +6320,7 @@ class EntropySolver:
                     self._check_jax_factory_rheology(
                         cvode_rhs_override, require_when_enabled=True
                     )
+                    self._check_jax_factory_width(cvode_rhs_override)
                     if bool(self._n_lid) != bool(getattr(cvode_rhs_override, 'lid', False)):
                         raise ValueError(
                             'JAX CVODE factory: its right-hand side and the solver disagree '
@@ -6197,16 +6353,37 @@ class EntropySolver:
                 note = (
                     f'; the configured solver.atol {atol_cfg:.1e} adds to this' if loose else ''
                 )
+                w = self.state._mlt_switch_width
+                risk = (
+                    f' with mlt_switch_width {w:.1e}: no lock rate is measured above rtol 1e-8 for '
+                    'this width (the counts in the solver tuning docs are for the hard switch)'
+                    if w > 0.0
+                    else ': with the hard switch (mlt_switch_width = 0) an rtol above 1e-8 can '
+                    'lock CVODE at the convective switch (convective mask and kappa_h floor; in '
+                    'test runs at convective_threshold = 0 with atol = rtol and the initial '
+                    'entropy drawn per run: 12 of 1133 at 1e-6, 0 of 1026 at 1e-8, and 0 of 80 '
+                    'at 1e-5 but about 12 times more RHS evaluations than at 1e-8; see the '
+                    'solver tuning docs)'
+                )
                 self._warn_once(
                     'cvode_tol',
-                    f'CVODE at solver.rtol {rtol:.1e}: an rtol above 1e-8 can lock CVODE '
-                    'at the convective switch (convective mask and kappa_h floor; in test runs '
-                    'at convective_threshold = 0 '
-                    'with atol = rtol and the initial entropy drawn per run: 12 of 1133 at 1e-6, '
-                    '0 of 1026 at 1e-8, and 0 of 80 at 1e-5 but about 12 times more RHS '
-                    f'evaluations than at 1e-8; see the solver tuning docs){note}. '
+                    f'CVODE at solver.rtol {rtol:.1e}{risk}{note}. '
                     'Use 1e-8, the Aragog default, for rtol and atol',
                 )
+            bound = self.parameters.solver.max_steps_per_call
+            if spans and self._max_steps >= bound:
+                self._warn_once(
+                    'max_steps_bound',
+                    f'max_steps {self._max_steps} per output interval is at or above '
+                    f'max_steps_per_call {bound}: one output interval can use the whole bound of '
+                    'the call, so a larger max_steps has no effect',
+                )
+            self._call_bound = (
+                bound,
+                start_time,
+                end_time,
+                t_ref,
+            )
             if rate_mode:
                 if spans and rtol > _RATE_CAP_RTOL_LIMIT:
                     self._warn_once(
@@ -6229,6 +6406,8 @@ class EntropySolver:
                             np.append(rho * self._volume_flat, 0.0),
                             rate_delta,
                         )
+                    except _RHS_FAULTS:
+                        raise
                     except Exception as exc:
                         logger.warning(
                             'rate cap: dS/dt evaluation failed (%s); max_step 1 yr', exc
@@ -6264,20 +6443,21 @@ class EntropySolver:
                         float(eos_seg.S_max) / s_scale,
                     )
 
-                self._solution = self._solve_cvode_segments(
-                    nodes=stream.nodes,
-                    start_time=start_nd,
-                    end_time=end_nd,
-                    y0=S0_nd,
-                    h_at=_rate_h,
-                    roots_at=_rate_roots,
-                    t_ref=t_ref,
-                    h_min=1.0 / t_ref,
-                    eos_s_nd_bounds=eos_s_nd_bounds,
-                    lid_merge=lid_merge_nd if lid_g is not None else None,
-                    lid_rootfn=lid_g,
-                    **cvode_kw,
-                )
+                with self._held_on_fault(last_accepted):
+                    self._solution = self._solve_cvode_segments(
+                        nodes=stream.nodes,
+                        start_time=start_nd,
+                        end_time=end_nd,
+                        y0=S0_nd,
+                        h_at=_rate_h,
+                        roots_at=_rate_roots,
+                        t_ref=t_ref,
+                        h_min=1.0 / t_ref,
+                        eos_s_nd_bounds=eos_s_nd_bounds,
+                        lid_merge=lid_merge_nd if lid_g is not None else None,
+                        lid_rootfn=lid_g,
+                        **cvode_kw,
+                    )
             else:
 
                 def _run(t0_nd, y0_nd):
@@ -6292,9 +6472,10 @@ class EntropySolver:
                         **cvode_kw,
                     )
 
-                self._solution = _run(start_nd, S0_nd)
-                if self._solution.get('lid_handover'):
-                    self._solution = self._lid_handover(self._solution, _run, lid_merge_nd)
+                with self._held_on_fault(last_accepted):
+                    self._solution = _run(start_nd, S0_nd)
+                    if self._solution.get('lid_handover'):
+                        self._solution = self._lid_handover(self._solution, _run, lid_merge_nd)
             stream.nodes.close()
             if stream.nodes.n:  # the nodes went to the stream
                 self._solution.pop('energy_trace', None)
@@ -6341,9 +6522,10 @@ class EntropySolver:
                     res.status = 0
                 return res
 
-            self._solution = _run(start_nd, S0_nd)
-            if self._solution.lid_handover:
-                self._solution = self._lid_handover(self._solution, _run, lid_merge_nd)
+            with self._held_on_fault(last_accepted):
+                self._solution = _run(start_nd, S0_nd)
+                if self._solution.lid_handover:
+                    self._solution = self._lid_handover(self._solution, _run, lid_merge_nd)
 
         # ── Restore physical units ──
         sol = self._solution
@@ -6542,7 +6724,7 @@ class EntropySolver:
             sol.energy_integrals = self._compute_step_energy_integrals(
                 None if stream is None else stream.quad
             )
-        except _CMB_FAULTS:
+        except _RHS_FAULTS:
             self._solution = last_accepted  # back to the solution held at the call start
             raise
         logger.info(
@@ -7433,6 +7615,23 @@ class EntropySolver:
             # Node 0 carries the applied closure: conduction across the thinner of the half
             # cell and the boundary layer.
             jcond_b[0], jconv_b[0], jgrav_b[0], jmix_b[0] = heat_flux[0], 0.0, 0.0, 0.0
+        n_mix, f_mix, f_jmix = stable_face_mixing(dSdr_b, jconv_b, jcond_b, jmix_b)
+        if not self._stable_line_logged:  # once per solve, not per get_state()
+            self._stable_line_logged = True
+            logger.info(
+                'Call %.6e -> %.6e yr: %d of %d interior stable faces mix above conduction '
+                '(max |J_conv| %.4g W/m2, max |J_mix| %.4g W/m2); CMB face J_conv %.4g W/m2 at '
+                'dS/dr %.4g; CMB energy into the core %.6g J',
+                float(sol.t[0]),
+                float(sol.t[-1]),
+                n_mix,
+                int(np.count_nonzero(dSdr_b[1:-1] > 0.0)),
+                f_mix,
+                f_jmix,
+                float(jconv_b[0]),
+                float(dSdr_b[0]),
+                0.0 - step_integrals['F_cmb_down'],  # as a magnitude, never -0
+            )
         # Phase-boundary quantities at the basic nodes, for consumers that compute melt drainage.
         ph = self.state.phase_basic
         porosity_b, rho_solid_b, rho_melt_b, g_b, visc_solid_b = (
@@ -7626,6 +7825,10 @@ class EntropySolver:
             Q_tidal_total=Q_tidal_total,
             step_dE_F_int_J=step_integrals['F_int'],
             step_dE_F_cmb_J=step_integrals['F_cmb'],
+            step_dE_F_cmb_down_J=step_integrals['F_cmb_down'],
+            stable_mixing_faces=n_mix,
+            stable_mixing_flux_max=f_mix,
+            stable_mixing_jmix_max=f_jmix,
             step_dE_core_J=step_integrals['core'],
             step_core_tol_J=step_integrals['core_tol'],
             step_dE_Q_radio_J=step_integrals['Q_radio'],

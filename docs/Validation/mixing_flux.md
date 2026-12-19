@@ -4,7 +4,7 @@
 
 This page checks the chemical mixing flux: the latent heat that convection moves when it mixes parcels with different melt fractions in a mush ([Chemical mixing of melt fraction](../Explanations/two_phase_flow.md#chemical-mixing-of-melt-fraction)).
 Validation here means that we run the code on a state where we know the right answer and check that the code gives that answer.
-If this part were wrong, the flux could switch on and off at the top of a freezing mush, or heat could flow between cells of pure melt or of pure solid.
+If this part were wrong, the flux could switch on and off at the top of a freezing mush, heat could flow between cells of pure melt or of pure solid, or a stable layer could mix latent heat that the switch of the mixing-length law weights toward 0.
 The magma ocean would then freeze at the wrong rate, and the surface temperature of a PROTEUS run could change in steps.
 Each case below says why the check exists, what it tests, how we know the right answer and why it matters; then it shows a plot and the test details.
 
@@ -14,7 +14,8 @@ Each case below says why the check exists, what it tests, how we know the right 
 - $\phi$ is the cell melt fraction that the mixing flux uses: $g$ smoothly clipped to $[0, 1]$, exactly 0 for $g \le -0.02$ and exactly 1 for $g \ge 1.02$.
 - $J_\mathrm{mix}$ is the mixing heat flux at a face between 2 cells, in W m$^{-2}$; negative is downward.
 - The bracket form is the SPIDER form of the same flux (`GetMixingHeatFlux` in SPIDER; [SPIDER comparison](../Explanations/spider_comparison.md#mixing-flux) gives the file and lines), which takes $\phi$ at the face and multiplies the flux by a tanh weight of the face value of $g$. Each test computes it on the same state with a Python transcription of that form (`_bracket_jmix` in `tests/test_mixing_production_front.py`), as the case to compare with; SPIDER itself does not run.
-- All cases use the SPIDER test tables. The first 3 cases use a fixed chemical eddy diffusivity $\kappa_c = 1$ m$^2$ s$^{-1}$; the flux then depends on the state through $\rho$, $T_\mathrm{fus}\,\Delta S_\mathrm{fus}$ and the cell melt fractions. The last case uses the mixing-length $\kappa_c$ of a run (`eddy_diffusivity_chemical` = 1), which also depends on the entropy gradient.
+- $w$ is the width of the switch of the mixing-length law at $\partial S/\partial r = 0$ (`energy.mlt_switch_width`, default $10^{-8}$ J kg$^{-1}$ K$^{-1}$ m$^{-1}$); $w = 0$ is the hard switch. $u = (\partial S/\partial r)/w$; $u > 0$ is a stable face.
+- All cases use the SPIDER test tables. The first 3 cases use a fixed chemical eddy diffusivity $\kappa_c = 1$ m$^2$ s$^{-1}$ and the hard switch ($w = 0$), because the default switch weights $\kappa_c$; the flux then depends on the state through $\rho$, $T_\mathrm{fus}\,\Delta S_\mathrm{fus}$ and the cell melt fractions. The 4th case uses the mixing-length $\kappa_c$ of a run (`eddy_diffusivity_chemical` = 1), which also depends on the entropy gradient. The 5th case compares the default $w$ with $w = 0$.
 
 ## No step in the flux while the cell above a mush melts out
 
@@ -109,7 +110,7 @@ Each case below says why the check exists, what it tests, how we know the right 
 
 **How to read the plot.** Both axes are logarithmic. The x axis is the sweep step, in $g$ of the middle cell; the y axis is the largest change of $J_\mathrm{mix}$ at any face between 2 states next to each other. Circles are the code, triangles the bracket form, squares the bracket form with a hard switch at the face. A pass is circles on a line of slope 1; the squares stay flat. The triangles also fall with slope 1, because the tanh weight of the bracket form is continuous: the bracket form fails this case at the faces between 2 melt cells (first plot), not here.
 
-**Known limit.** The column above has the default convective threshold $D = 0$ (`convective_threshold` in `[energy]`, J kg$^{-1}$ K$^{-1}$ m$^{-1}$). For a positive `eddy_diffusivity_chemical` and $D > 0$ the flux of a mush jumps where $\partial S/\partial r$ changes sign. On the unstable side the code drives convection with a gradient of at least $D$ (the minimum drive), so $\kappa_c$ keeps its value for $D$ as $\partial S/\partial r$ goes to 0. On the stable side $\kappa_c$ is 0. On a 30-cell mush, at the faces at least 3 cells from a boundary, the flux goes from a median of $-6.2 \times 10^7$ W m$^{-2}$ (largest size $2.4 \times 10^{10}$ W m$^{-2}$) to 0 when the gradient changes from $-10^{-9}$ to $+10^{-9}$ J kg$^{-1}$ K$^{-1}$ m$^{-1}$. No test checks these numbers; the Test details give the state.
+**Known limit.** The column above has the default convective threshold $D = 0$ (`convective_threshold` in `[energy]`, J kg$^{-1}$ K$^{-1}$ m$^{-1}$). For a positive `eddy_diffusivity_chemical` with the hard switch ($w = 0$, which $D > 0$ needs) and $D > 0$, the flux of a mush jumps where $\partial S/\partial r$ changes sign. On the unstable side the code drives convection with a gradient of at least $D$ (the minimum drive), so $\kappa_c$ keeps its value for $D$ as $\partial S/\partial r$ goes to 0. On the stable side $\kappa_c$ is 0. On a 30-cell mush, at the faces at least 3 cells from a boundary, the flux goes from a median of $-6.2 \times 10^7$ W m$^{-2}$ (largest size $2.4 \times 10^{10}$ W m$^{-2}$) to 0 when the gradient changes from $-10^{-9}$ to $+10^{-9}$ J kg$^{-1}$ K$^{-1}$ m$^{-1}$. No test checks these numbers; the Test details give the state.
 
 ??? info "Test details"
     - Reference: $\phi = 1$ exactly for $g \ge 1.02$ in Eq. 9 of Bower et al. (2018); continuity of $\phi$ and $\kappa_c$ in the entropy.
@@ -117,7 +118,33 @@ Each case below says why the check exists, what it tests, how we know the right 
     - Discrimination: on the same faces the bracket form carries up to $5.98 \times 10^8$ W m$^{-2}$; the test asserts more than $10^6$. The bracket form with a hard switch keeps a step of $7.4$ to $7.5 \times 10^{10}$ W m$^{-2}$ at every sweep step; the test asserts that the step does not fall below half from one sweep to the next, and that at the finest sweep it is more than 100 times the step of the code. On the solver of the bracket form the test fails at the check of exactly 0 between melt cells.
     - Test id: `tests/test_mixing_production_front.py::test_production_kappa_c_front_has_no_flux_in_pure_melt_and_no_step`
     - Command: `pytest tests/test_mixing_production_front.py` (add `--validation-plots` to write the 2 plot pairs)
-    - State of the Known limit (not checked by a test): the 30 cells that `_solver(n_nodes=31)` in `tests/test_mixing_face_flux_smoke.py` builds on the SPIDER test tables, $D = 10^{-6}$, `eddy_diffusivity_chemical` = 1, entropy $S_0 + (\partial S/\partial r)(r - \bar r)$ with $S_0$ the mean over the cells of the entropy at $g = 0.4$ ($S_0$ alone gives $g$ = 0.36 to 0.99) and $\bar r$ the mean cell radius; the numbers are for the faces at least 3 cells from a boundary, where the flux is downward at every face at $-10^{-9}$.
+    - State of the Known limit (not checked by a test): the 30 cells that `_solver(n_nodes=31)` in `tests/test_mixing_face_flux_smoke.py` builds on the SPIDER test tables, $D = 10^{-6}$, `mlt_switch_width` = 0, `eddy_diffusivity_chemical` = 1, entropy $S_0 + (\partial S/\partial r)(r - \bar r)$ with $S_0$ the mean over the cells of the entropy at $g = 0.4$ ($S_0$ alone gives $g$ = 0.36 to 0.99) and $\bar r$ the mean cell radius; the numbers are for the faces at least 3 cells from a boundary, where the flux is downward at every face at $-10^{-9}$.
+
+## The switch weight on the mixing flux
+
+**Why this check exists.** With the default switch width $w$ the chemical eddy diffusivity $\kappa_c$ carries the weight $r$ of the onset law: 0 on a stable face, 1 for $-\partial S/\partial r \ge w$ ([No eddy flux on a stable face](../Explanations/mixing_length.md#no-eddy-flux-on-a-stable-face)). If the code lost this weight, a face just on the unstable side would mix melt fraction at the unweighted rate; if it put the weight on the wrong side, a stable face would mix.
+
+**What it tests.** A mush profile on the small mesh of the core-module tests (`_build_numpy_solver` in `tests/test_jax_dsdt_core_module.py`, 8 interior faces), with `kappah_floor` = 0 and `eddy_diffusivity_thermal` = 1. The gradient of every face is set to $u\,w$, with $u = (\partial S/\partial r)/w$ from $-4$ to 1 in steps of 0.125. At each $u$ the NumPy right-hand side runs 3 times:
+
+1. at the default $w$ with `eddy_diffusivity_chemical` = 1 (the code);
+2. at $w = 0$ with a fixed $\kappa_c = 1$ m$^2$ s$^{-1}$ (for the reference);
+3. at $w = 0$ with `eddy_diffusivity_chemical` = 1 (the hard switch, for the plot only).
+
+**How we know the right answer.** $J_\mathrm{mix}$ is linear in $\kappa_c$, and its other factors do not depend on $w$. Call $\kappa_h^\mathrm{raw}$ the mixing-length $\kappa_h$ before the floor; run 1 gives it, because its floor is 0 and its thermal factor is 1. So on every face the flux of run 1 must equal $r$ times $\kappa_h^\mathrm{raw}$ (in m$^2$ s$^{-1}$) times the flux of run 2 per 1 m$^2$ s$^{-1}$, and 0 on a stable face. The test computes $r$ from the face gradient of the state.
+
+**Why it matters.** The weight decides how much latent heat a mush layer moves next to the onset of convection, and that a stable mush layer moves none.
+
+![Median magnitude of the mixing flux against the face gradient over the switch width, for the hard switch, no weight and the onset weight](../assets/validation/mixing_flux_onset_weight.svg#only-light){ width="80%" }
+![Median magnitude of the mixing flux against the face gradient over the switch width, for the hard switch, no weight and the onset weight](../assets/validation/mixing_flux_onset_weight_dark.svg#only-dark){ width="80%" }
+
+**How to read the plot.** The x axis is $u$; positive $u$ is a stable face. The y axis is the median $|J_\mathrm{mix}|$ over the 8 faces, in W m$^{-2}$. The dotted line is the hard switch. The dashed line is the default switch without the weight on $\kappa_c$; the solid line is the code. A pass is a solid line that lies on the dashed line for $u \le -1$, falls below it between $-1$ and 0, and is 0 for $u \ge 0$. The dashed and solid lines lie below the dotted line, because the onset drive is below the hard-switch drive.
+
+??? info "Test details"
+    - Reference: $r\,\kappa_h^\mathrm{raw}\,J_\mathrm{mix}(\kappa_c = 1)$ per face, with $r$ from the face gradient of the state.
+    - Tolerance: relative $10^{-12}$ on all 328 faces (the 8 interior faces at each of the 41 values of $u$; measured $4.4 \times 10^{-16}$); exactly 0 for $u \ge 0$; median ratio to the unweighted flux 1 at $u = -1$ and 0.5 at $u = -1/2$, to $2 \times 10^{-3}$.
+    - Discrimination: the code without the weight fails at $u = -1$, where the faces lie at $u = -0.9997$, just inside the ramp, with a relative error of $2.1 \times 10^{-7}$; at $u = -1/2$ its error is 1.
+    - Test id: `tests/test_mixing_face_flux_validation.py::test_the_mixing_flux_of_a_mush_takes_the_onset_weight`
+    - Command: `pytest tests/test_mixing_face_flux_validation.py -k onset_weight` (add `--validation-plots` to write the plot pair)
 
 ## Known limit: speed under a falling liquidus
 

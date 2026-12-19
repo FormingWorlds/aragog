@@ -16,7 +16,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from tests.conftest import EOS_DIR, entropy_eos_copy
+from tests.conftest import EOS_DIR, entropy_eos_copy, mixing_length_profile_for
 
 # Default marker is ``smoke`` (most tests below need EOS data and
 # call ``solve()``).
@@ -33,7 +33,7 @@ needs_eos = pytest.mark.skipif(
 # ----------------------------------------------------------------------
 
 
-def _build_params(*, inner_bc: int = 2, core_bc: str = 'quasi_steady'):
+def _build_params(*, inner_bc: int = 2, core_bc: str = 'quasi_steady', profile=None):
     from aragog.parser import (
         Parameters,
         _BoundaryConditionsParameters,
@@ -71,7 +71,7 @@ def _build_params(*, inner_bc: int = 2, core_bc: str = 'quasi_steady'):
         outer_radius=6.371e6,
         inner_radius=3.480e6,
         number_of_nodes=10,
-        mixing_length_profile='nearest_boundary',
+        mixing_length_profile=profile or mixing_length_profile_for(core_bc),
         core_density=10500.0,
         eos_method=1,
     )
@@ -123,24 +123,24 @@ def _build_params(*, inner_bc: int = 2, core_bc: str = 'quasi_steady'):
 
 @needs_eos
 @pytest.mark.smoke
-def test_energy_balance_with_inner_bc_kind_1_takes_pass_branch():
-    """Energy_balance core_bc + inner_bc_kind=1: heat_flux[0] is
-    computed from the state-tracked dSdr_cmb during the conduction
-    step, so the dispatcher takes the ``pass`` no-op branch
-    (entropy_solver.py:1447-1450). A regression that fell through
-    to the alpha-factor partition (1462-1471) would surface as a
-    different F_cmb value.
-
-    Discriminator: the run completes with finite state and the
-    final dSdr_cmb (the trailing extra-state component) is in a
-    plausible range for a bottom-heated mantle.
-    """
+@pytest.mark.parametrize('core_bc', ['energy_balance', 'gradient'])
+@pytest.mark.parametrize('profile', ['nearest_boundary', 'constant'])
+def test_inner_bc_kind_1_refuses_nearest_and_takes_the_pass_branch(core_bc, profile):
+    """With inner_bc_kind = 1 and core_bc energy_balance or gradient the nearest-boundary mixing
+    length (0 at the CMB face, which sets F_cmb) is refused at initialize; with the constant
+    length the solver builds, and an energy_balance run takes the ``pass`` branch (heat_flux[0]
+    from the state-tracked dSdr_cmb) and ends with finite state and the dSdr_cmb component."""
     from aragog.solver.entropy_solver import EntropySolver
 
-    parameters = _build_params(inner_bc=1, core_bc='energy_balance')
-    eos = entropy_eos_copy(EOS_DIR)
-    solver = EntropySolver(parameters, entropy_eos=eos)
+    parameters = _build_params(inner_bc=1, core_bc=core_bc, profile=profile)
+    solver = EntropySolver(parameters, entropy_eos=entropy_eos_copy(EOS_DIR))
+    if profile == 'nearest_boundary':
+        with pytest.raises(ValueError, match='gives the mixing length 0 at the CMB face'):
+            solver.initialize()
+        return
     solver.initialize()
+    if core_bc == 'gradient':
+        return
     solver.set_initial_entropy(3050.0)
     solver.solve()
     final_y = solver._solution.y[:, -1] if solver._solution.y.ndim == 2 else solver._solution.y

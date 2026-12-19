@@ -756,6 +756,7 @@ _FIELDS = {
     'F_int': 'step_dE_F_int_J',
     'F_cmb': 'step_dE_F_cmb_J',
     'F_cmb_step_avg': 'F_cmb',
+    'F_cmb_down': 'step_dE_F_cmb_down_J',
     'Q_radio': 'step_dE_Q_radio_J',
     'Q_tidal': 'step_dE_Q_tidal_J',
     'Q_radio_cons': 'step_dE_Q_radio_cons_J',
@@ -925,13 +926,14 @@ def test_zero_span_keeps_zero_integrals():
     solver.solve()
     out = solver.get_state()
     assert not out.failed and out.dt_actual == 0
-    assert out.step_dE_F_cmb_J == out.step_dE_F_int_J == 0
+    assert out.step_dE_F_cmb_J == out.step_dE_F_int_J == out.step_dE_F_cmb_down_J == 0
     np.testing.assert_equal(
         solver.solution.energy_integrals,
         {
             'F_int': 0.0,
             'F_cmb': 0.0,
             'F_cmb_step_avg': None,
+            'F_cmb_down': 0.0,
             'Q_radio': 0.0,
             'Q_tidal': 0.0,
             'Q_radio_cons': 0.0,

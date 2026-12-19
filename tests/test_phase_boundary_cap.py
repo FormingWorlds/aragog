@@ -1030,30 +1030,38 @@ def test_rate_mode_warns_once_per_solver_when_rtol_is_loose(
         ('fixed', 'quasi_steady', 1e-6, 1e-6, 0.0, 0, False),
     ],
 )
+@pytest.mark.parametrize('w', [0.0, 1e-8])
 def test_cvode_warns_once_per_solver_when_rtol_is_above_1e_8(
-    shared_eos, caplog, monkeypatch, mode, core, rtol, atol, end_time, expected, atol_clause
+    shared_eos, caplog, monkeypatch, mode, core, rtol, atol, end_time, expected, atol_clause, w
 ):
     """Above rtol 1e-8 Aragog warns once over two solve() calls, naming a configured atol above
     1e-8 only on the energy_balance core; never for atol alone, at 1e-8 or on a zero-span call.
-    CVODE gets the caller's rtol and the atol floored at 1e-8."""
-    s = _solver(shared_eos, mode, core, end_time=end_time)
+    The lock counts of the hard switch appear only at w = 0. CVODE gets the caller's rtol and the
+    atol floored at 1e-8."""
+    s = _solver(shared_eos, mode, core, end_time=end_time, mlt_switch_width=w)
     s.parameters.solver.rtol, s.parameters.solver.atol = rtol, atol
     seen, real = [], s._solve_cvode
     monkeypatch.setattr(s, '_solve_cvode', lambda **kw: seen.append(kw) or real(**kw))
     with caplog.at_level('WARNING'):
         s.solve()
         s.solve()
-    hits = [r.getMessage() for r in caplog.records if 'can lock CVODE' in r.getMessage()]
+    hits = [r.getMessage() for r in caplog.records if 'CVODE at solver.rtol' in r.getMessage()]
     assert len(hits) == expected
     assert all(('configured solver.atol' in m) == atol_clause for m in hits)
-    assert all(
-        f'solver.rtol {rtol:.1e}: an rtol above 1e-8' in m
-        and 'drawn per run: 12 of 1133 at 1e-6, 0 of 1026 at 1e-8, and 0 of 80 at 1e-5 '
+    counts = (
+        'drawn per run: 12 of 1133 at 1e-6, 0 of 1026 at 1e-8, and 0 of 80 at 1e-5 '
         'but about 12 times more RHS evaluations than at 1e-8'
-        in m
-        and 'Use 1e-8, the Aragog default, for rtol and atol' in m
-        for m in hits
     )
+    for m in hits:
+        assert 'Use 1e-8, the Aragog default, for rtol and atol' in m
+        if w == 0.0:
+            assert f'solver.rtol {rtol:.1e}: with the hard switch (mlt_switch_width = 0)' in m
+            assert (
+                'in test runs at convective_threshold = 0 with atol = rtol' in m and counts in m
+            )
+        else:
+            assert f'solver.rtol {rtol:.1e} with mlt_switch_width {w:.1e}:' in m
+            assert 'no lock rate is measured' in m and '12 of 1133' not in m
     scale = np.asarray(s._build_nondim_scales().state_scale)
     assert len(seen) >= 2 and all(kw['rtol'] == rtol for kw in seen)
     for kw in seen:
@@ -1077,7 +1085,14 @@ def test_cvode_warns_once_per_solver_when_the_threshold_is_positive(
 ):
     """The D the RHS uses logs one stall warning over two CVODE calls when positive, apart from the
     rtol warning; D = 0 and a zero-span call log none."""
-    s = _solver(shared_eos, 'fixed', end_time=end_time, tol=tol, convective_threshold=D)
+    s = _solver(
+        shared_eos,
+        'fixed',
+        end_time=end_time,
+        tol=tol,
+        convective_threshold=D,
+        mlt_switch_width=0.0,
+    )
     assert s.state._convective_threshold == D
     s.parameters.energy = dataclasses.replace(s.parameters.energy, convective_threshold=0.0)
     with caplog.at_level('WARNING'):

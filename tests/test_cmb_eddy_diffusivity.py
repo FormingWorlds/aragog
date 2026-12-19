@@ -1,13 +1,12 @@
 """Eddy diffusivity at the CMB basic node.
 
-The CMB node takes ``max(kh_mlt[1], kh_floor[0])``: the mixing-length value of node 1
-before the floor, or the floor of node 0 under its own mask ``dS/dr[0] < D``. These
-tests check the continuity of the CMB flux where node 1 changes sign over a stable CMB
-gradient, the rule on random states (NumPy and JAX), and the flux invariant that
-``EntropyState.update`` checks at the CMB node.
+The CMB node takes the law of its own face gradient, ``max(kh_mlt[0], kh_floor[0])``, as every
+other node. These tests check the CMB flux where node 1 changes sign over a stable CMB gradient,
+the rule on random states (NumPy and JAX), and that a diffusivity fault inside a solve reaches
+the caller.
 
-Module under test: ``aragog.solver.entropy_state`` (``EntropyState.update``,
-``check_cmb_convective_flux``) and ``aragog.jax.phase.compute_mlt``.
+Module under test: ``aragog.solver.entropy_state`` (``EntropyState.update``) and
+``aragog.jax.phase.compute_mlt``.
 
 Testing standards: ../docs/How-to/build_tests.md. Physics context:
 ../docs/Explanations/heat_transport.md.
@@ -22,7 +21,7 @@ import numpy as np
 import pytest
 
 from aragog.jax.phase import PhaseParams, PhaseProperties, compute_mlt
-from aragog.solver.entropy_state import CMBEddyFluxError, check_cmb_convective_flux
+from aragog.solver.entropy_state import MLTDiffusivityError
 from aragog.utilities import tanh_weight
 from tests.conftest import EOS_DIR, entropy_eos_copy
 from tests.test_entropy_state_kappah_floor_mask import (
@@ -105,6 +104,7 @@ def _jax_twin(state, mesh, dSdr, kappah_floor, D, edt=1.0):
             phi_width=_PHI_WIDTH,
             eddy_diff_thermal=edt,
             convective_threshold=D,
+            mlt_switch_width=0.0,  # the hard switch, as in _build_state
         )
         return np.asarray(compute_mlt(jnp.asarray(dSdr), props, jmesh, params)[0])
 
@@ -122,7 +122,7 @@ def _jax_twin(state, mesh, dSdr, kappah_floor, D, edt=1.0):
 @pytest.mark.parametrize('mixing_length', [None, 1.0e5], ids=['nearest', 'constant'])
 def test_cmb_flux_is_continuous_where_node_1_changes_sign(mixing_length):
     """Over a stable CMB gradient, the CMB flux is the same on both sides of
-    dS/dr[1] = 0, on the NumPy and the JAX path; jconv[0] is -rho T kh_mlt[1] dS/dr[0]
+    dS/dr[1] = 0, on the NumPy and the JAX path; jconv[0] is -rho T kh_mlt[0] dS/dr[0]
     and the total flux at node 0 is the conductive law (Bower et al. 2018 Eq. 11) plus it.
 
     Discriminating: if node 0 copies the floored value of node 1, node 1 on the
@@ -148,7 +148,7 @@ def test_cmb_flux_is_continuous_where_node_1_changes_sign(mixing_length):
                 dtdps[0] * state._dP_dr_basic[0]
             )
             kh_jax, kh_mlt_jax = _jax_twin(state, mesh, dSdr, _KAPPAH_FLOOR, 0.0)
-            jconv_0 = -rho_t[0] * float(kh_mlt_jax[1]) * dSdr[0]
+            jconv_0 = -rho_t[0] * float(kh_mlt_jax[0]) * dSdr[0]
             assert state.jconv[0] == pytest.approx(jconv_0, rel=1e-12, abs=1.0e-12)
             assert state.jcond[0] == pytest.approx(jcond_0, rel=1e-12)
             assert state.heat_flux[0] == pytest.approx(jcond_0 + jconv_0, rel=1e-12)
@@ -231,7 +231,7 @@ def _signed(mag_lo=-12.0, mag_hi=-2.0):
     kappah_floor=st.one_of(st.just(0.0), st.floats(0.1, 100.0)),
 )
 def test_cmb_rule_holds_on_random_states(g0, g1, phi0, phi1, D, edt, kappah_floor):
-    """kh[0] = max(kh_mlt[1], kappah_floor f(phi_0) [dS/dr[0] < D]) on random CMB
+    """kh[0] = max(kh_mlt[0], kappah_floor f(phi_0) [dS/dr[0] < D]) on random CMB
     gradients, melt fractions, thresholds, diffusivity modes and floors; NumPy == JAX."""
     state, mesh = _state(kappah_floor=kappah_floor, D=D)
     state._eddy_diff_thermal = edt
@@ -241,7 +241,7 @@ def test_cmb_rule_holds_on_random_states(g0, g1, phi0, phi1, D, edt, kappah_floo
     kh_jax, kh_mlt_jax = _jax_twin(state, mesh, dSdr, kappah_floor, D, edt=edt)
     phi_b0 = float(_basic(state, 'melt_fraction')[0])
     floor_0 = kappah_floor * float(tanh_weight(phi_b0, _PHI_RHEO, _PHI_WIDTH)) * (g0 < D)
-    expect = max(float(kh_mlt_jax[1]), floor_0)
+    expect = max(float(kh_mlt_jax[0]), floor_0)
     assert float(kh_jax[0]) == pytest.approx(expect, rel=1e-12, abs=0.0)
     assert state.eddy_diffusivity[0] == pytest.approx(float(kh_jax[0]), rel=1e-10, abs=1e-30)
 
@@ -284,183 +284,63 @@ def test_cmb_node_takes_its_own_floor_when_nodes_0_and_1_are_stable_below_d(g1):
 
 
 # ---------------------------------------------------------------------------
-# The CMB flux invariant
-# ---------------------------------------------------------------------------
-
-_RHO_T = 4500.0 * 4000.0
-
-
-def _check(jconv0, dsdr0, kh_mlt_1, floor_0, threshold, rho_t=_RHO_T):
-    check_cmb_convective_flux(
-        jconv_0=jconv0,
-        rho_t_0=rho_t,
-        dsdr_0=dsdr0,
-        kh_mlt_1=kh_mlt_1,
-        kh_floor_0=floor_0,
-        threshold=threshold,
-    )
-
-
-@pytest.mark.parametrize(
-    ('dsdr0', 'kh0', 'kh_mlt_1', 'floor_0'),
-    [
-        (1.0e-4, 0.0, 0.0, 0.0),  # stable, node 1 stable
-        (1.0e-4, 3.0, 3.0, 0.0),  # stable, node 1 convective (the kept downward flux)
-        (-1.0e-4, 5.0, 0.0, 5.0),  # convective, own floor
-        (-1.0e-4, 8.0, 8.0, 5.0),  # convective, mixing length above the floor
-        (0.0, 5.0, 0.0, 5.0),  # zero gradient
-    ],
-)
-def test_invariant_passes_the_rule(dsdr0, kh0, kh_mlt_1, floor_0):
-    """The rule passes the invariant in every kind of CMB state."""
-    jconv0 = -_RHO_T * kh0 * dsdr0
-    _check(jconv0, dsdr0, kh_mlt_1, floor_0, 0.0)
-
-
-@pytest.mark.parametrize(
-    ('dsdr0', 'jconv0', 'kh_mlt_1', 'floor_0', 'part'),
-    [
-        # (i) the floor of node 1 (5) crosses a stable CMB where kh_mlt[1] is 0
-        (1.0e-4, -_RHO_T * 5.0 * 1.0e-4, 0.0, 0.0, r'\(i\)'),
-        # (ii) a convective CMB below its own floor (no floor at node 0)
-        (-1.0e-4, _RHO_T * 1.0 * 1.0e-4, 1.0, 5.0, r'\(ii\)'),
-        # (iii) a flux up a stable gradient
-        (1.0e-4, _RHO_T * 3.0 * 1.0e-4, 3.0, 0.0, r'\(iii\)'),
-        # (iii) a flux down a convective gradient
-        (-1.0e-4, -_RHO_T * 6.0 * 1.0e-4, 0.0, 5.0, r'\(iii\)'),
-    ],
-)
-def test_invariant_refuses_each_broken_part(dsdr0, jconv0, kh_mlt_1, floor_0, part):
-    """Each part of the invariant refuses the flux that breaks it, and names the part."""
-    with pytest.raises(CMBEddyFluxError, match=part):
-        _check(jconv0, dsdr0, kh_mlt_1, floor_0, 0.0)
-
-
-@pytest.mark.parametrize(
-    ('dsdr0', 'jconv0', 'kh_mlt_1', 'floor_0'),
-    [
-        (1.0e-4, 0.0, 3.0, 0.0),  # the mixing-length part of node 1 dropped over a stable CMB
-        (-1.0e-4, _RHO_T * 5.0 * 1.0e-4, 8.0, 5.0),  # the floor where node 1 is above it
-        (-1.0e-4, _RHO_T * 8.0 * 1.0e-4 * (1.0 + 1.0e-6), 8.0, 5.0),  # 1e-6 off the rule
-    ],
-)
-def test_invariant_refuses_a_flux_between_the_bounds(dsdr0, jconv0, kh_mlt_1, floor_0):
-    """Part (iv) refuses a flux that parts (i) to (iii) let through but that is not the rule."""
-    with pytest.raises(CMBEddyFluxError, match=r'\(iv\)'):
-        _check(jconv0, dsdr0, kh_mlt_1, floor_0, 0.0)
-
-
-def test_invariant_passes_round_off_of_the_rule():
-    """A flux 1e-13 off the rule passes; the tolerance of the check is 1e-12."""
-    _check(_RHO_T * 8.0 * 1.0e-4 * (1.0 + 1.0e-13), -1.0e-4, 8.0, 5.0, 0.0)
-
-
-@pytest.mark.parametrize('bad', [np.nan, np.inf], ids=['nan', 'inf'])
-@pytest.mark.parametrize('arg', ['jconv0', 'dsdr0', 'kh_mlt_1', 'floor_0', 'rho_t'])
-def test_invariant_skips_a_state_that_is_not_finite(arg, bad):
-    """A state with a non-finite input is not checked: a flux up a stable gradient, refused by
-    part (iii) when finite, passes with any input NaN or infinite. Without the guard an infinite
-    input still reaches part (iii); a NaN flux or gradient passes either way, as each comparison
-    with NaN is false."""
-    kw = dict(jconv0=_RHO_T * 3.0 * 1.0e-4, dsdr0=1.0e-4, kh_mlt_1=3.0, floor_0=0.0)
-    with pytest.raises(CMBEddyFluxError, match=r'\(iii\)'):
-        _check(**kw, threshold=0.0)
-    _check(**{**kw, arg: bad}, threshold=0.0)
-
-
-def test_invariant_uses_the_threshold():
-    """With D > 0 a node 0 gradient in [0, D) is convective for part (ii), and a gradient at D
-    is stable for part (i)."""
-    D = 1.0e-6
-    with pytest.raises(CMBEddyFluxError, match=r'\(ii\)'):
-        _check(0.0, 5.0e-7, 0.0, 5.0, D)
-    _check(-_RHO_T * 5.0 * 5.0e-7, 5.0e-7, 0.0, 5.0, D)
-    _check(-_RHO_T * 3.0 * D, D, 3.0, 0.0, D)  # at D the mask of node 0 sets its floor to 0
-    with pytest.raises(CMBEddyFluxError, match=r'\(i\)'):
-        _check(-_RHO_T * 5.0 * D, D, 3.0, 0.0, D)
-
-
-@needs_eos
-@pytest.mark.parametrize('D', [0.0, 1.0e-6])
-def test_update_checks_the_invariant(monkeypatch, D):
-    """``EntropyState.update`` calls the invariant check with the CMB values it used."""
-    import aragog.solver.entropy_state as es
-
-    seen = []
-    real = es.check_cmb_convective_flux
-
-    def spy(**kw):
-        seen.append(kw)
-        return real(**kw)
-
-    monkeypatch.setattr(es, 'check_cmb_convective_flux', spy)
-    state, mesh = _state(D=D)
-    _update(state, mesh, [_CMB_STABLE, 1.0e-15], [_PHI_MUSH] * mesh.N)
-    assert seen, 'update did not check the CMB invariant'
-    kw = seen[-1]
-    rho_t = _basic(state, 'density')[0] * _basic(state, 'temperature')[0]
-    assert kw['jconv_0'] == state.jconv[0] and kw['dsdr_0'] == state.dSdr[0]
-    assert kw['rho_t_0'] == rho_t and kw['threshold'] == D
-    assert (kw['kh_mlt_1'], kw['kh_floor_0']) == state.cmb_eddy_diffusivity_inputs
-
-
-# ---------------------------------------------------------------------------
-# A CMB flux fault inside a solve
+# A diffusivity fault inside a solve
 # ---------------------------------------------------------------------------
 
 
 def _raise_after(monkeypatch, n_calls):
-    """Make the CMB flux check fail from its call ``n_calls + 1`` on."""
+    """Make the diffusivity check fail from its call ``n_calls + 1`` on."""
     import aragog.solver.entropy_state as es
 
-    real, calls = es.check_cmb_convective_flux, [0]
+    real, calls = es.check_mlt_diffusivities, [0]
 
-    def faulty(**kw):
+    def faulty(*a):
         calls[0] += 1
         if calls[0] > n_calls:
-            raise CMBEddyFluxError('CMB invariant (i) failed at the probe')
-        return real(**kw)
+            raise MLTDiffusivityError('mixing-length kappa_h[0] at the probe')
+        return real(*a)
 
-    monkeypatch.setattr(es, 'check_cmb_convective_flux', faulty)
+    monkeypatch.setattr(es, 'check_mlt_diffusivities', faulty)
 
 
 @needs_eos
 @pytest.mark.smoke
 def test_a_flux_fault_in_the_cvode_rhs_reaches_the_caller(monkeypatch):
-    """A CMB flux fault in the NumPy RHS early in a CVODE call (where CVODE turns it into a
-    failed step) stops the call with ``CMBEddyFluxError``."""
+    """A diffusivity fault in the NumPy RHS early in a CVODE call (where CVODE turns it into a
+    failed step) stops the call with ``MLTDiffusivityError``."""
     from tests.test_cmb_closure_ledger import _solver
 
     _raise_after(monkeypatch, 3)
     solver = _solver(0.9, end_time=20.0, solver_method='cvode', use_jax_jacobian=False)
-    with pytest.raises(CMBEddyFluxError, match='at the probe'):
+    with pytest.raises(MLTDiffusivityError, match='at the probe'):
         solver.solve()
 
 
 @needs_eos
 @pytest.mark.smoke
 def test_a_flux_fault_keeps_the_last_accepted_state(monkeypatch):
-    """After a CMB flux fault in the energy replay of a call, the solver holds the CMB gradient
-    of its last accepted call."""
+    """After a diffusivity fault in the energy replay of a call, the solver holds the solution
+    and the CMB gradient of its last accepted call."""
     import aragog.solver.entropy_state as es
     from aragog.solver.entropy_solver import EntropySolver
     from tests.test_cmb_closure_ledger import _ledger
 
     _, _, _, solver = _ledger('energy_balance', 'radau', 0.9, end_time=2.0)
-    accepted = solver.get_current_dSdr_cmb()
+    accepted, held = solver.get_current_dSdr_cmb(), solver._solution
     replay, in_replay = EntropySolver._compute_step_energy_integrals, [False]
 
     def flagged(self, *a, **kw):
         in_replay[0] = True
         return replay(self, *a, **kw)
 
-    def faulty(**kw):
+    def faulty(*a, **kw):
         if in_replay[0]:
-            raise CMBEddyFluxError('CMB invariant (i) failed at the probe')
+            raise MLTDiffusivityError('fault at the probe')
 
     monkeypatch.setattr(EntropySolver, '_compute_step_energy_integrals', flagged)
-    monkeypatch.setattr(es, 'check_cmb_convective_flux', faulty)
+    monkeypatch.setattr(es, 'check_mlt_diffusivities', faulty)
     solver.parameters.solver.end_time = 20.0
-    with pytest.raises(CMBEddyFluxError, match='at the probe'):
+    with pytest.raises(MLTDiffusivityError, match='at the probe'):
         solver.solve()
-    assert in_replay[0] and solver.get_current_dSdr_cmb() == accepted
+    assert in_replay[0] and solver._solution is held
+    assert solver.get_current_dSdr_cmb() == accepted

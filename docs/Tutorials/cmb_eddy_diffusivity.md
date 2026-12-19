@@ -1,14 +1,14 @@
 # The eddy diffusivity at the CMB node
 
-What eddy diffusivity does Aragog give the core-mantle boundary (CMB) node, and how does the convective heat flux out of the core follow from it? This tutorial evaluates the rule on 3 kinds of CMB state and then moves the entropy gradient of the node above the CMB through 0.
+What eddy diffusivity does Aragog give the core-mantle boundary (CMB) node, and how does the convective heat flux out of the core follow from it? This tutorial evaluates the rule on 3 kinds of CMB state and then moves the entropy gradient of the CMB node through 0, with the node above it once unstable and once stable.
 
-The CMB node takes the mixing-length eddy diffusivity of node 1 (the node above it) or its own floor, whichever is larger. The blocks below use the JAX function `compute_mlt` with material properties given by hand, so they need no tables of the equation of state (EOS). Run them in one Python session from the root of the repository.
+The CMB node follows the law of every other node: the mixing-length eddy diffusivity of its own gradient or its own floor, whichever is larger. The blocks use the default onset law of the mixing-length switch ([The switch of the mixing-length law](mlt_switch.md)), so a stable gradient gives exactly 0. The blocks below use the JAX function `compute_mlt` with material properties given by hand, so they need no tables of the equation of state (EOS). Run them in one Python session from the root of the repository.
 
 [Eddy diffusivity at the CMB node](../Explanations/heat_transport.md#eddy-diffusivity-at-the-cmb-node) explains the rule, and [its validation](../Validation/cmb_eddy_flux.md) shows the checks.
 
 ## 1. The rule in 3 kinds of CMB state
 
-The mesh has 4 basic nodes with a mixing length of 100 km. The mush has the melt fraction 0.6 at the CMB node and 0.4 above it. With `kappah_floor` = 10 m$^2$ s$^{-1}$ the floor is about 9.35 m$^2$ s$^{-1}$ at the CMB node and 5 m$^2$ s$^{-1}$ at node 1.
+The mesh has 4 basic nodes with a mixing length of 100 km. A kinematic viscosity of $10^{12}$ m$^2$ s$^{-1}$ puts the law on its viscous branch, far below the floor. The mush has the melt fraction 0.6 at the CMB node and 0.4 above it. With `kappah_floor` = 10 m$^2$ s$^{-1}$ the floor is about 9.35 m$^2$ s$^{-1}$ at the CMB node and 5 m$^2$ s$^{-1}$ at node 1.
 
 ```python
 import jax
@@ -49,8 +49,8 @@ def phase(phi0, phi1):
         thermal_expansivity=3.0e-5 * ones,  # 1/K
         dTdPs=1.0e-8 * ones,  # K/Pa
         melt_fraction=jnp.array([phi0, phi1, 0.4, 0.4]),
-        viscosity=1.0e3 * ones,  # Pa s
-        kinematic_viscosity=ones,  # m^2/s
+        viscosity=4.5e15 * ones,  # Pa s
+        kinematic_viscosity=1.0e12 * ones,  # m^2/s, viscous branch below the floor
         thermal_conductivity=4.0 * ones,  # W/m/K
         latent_heat=4.0e5 * ones,  # J/kg
         capacitance=4500.0 * 4000.0 * ones,  # rho T, kg K/m^3
@@ -58,10 +58,10 @@ def phase(phi0, phi1):
 
 
 params = PhaseParams(kappah_floor=10.0, phi_rheo=0.4, phi_width=0.15, eddy_diff_thermal=1.0)
-states = {
-    'stable CMB, node 1 on its floor': (1.0e-4, -1.0e-31),
-    'unstable CMB, node 1 on its floor': (-1.0e-4, -1.0e-31),
-    'unstable CMB, node 1 stable': (-1.0e-4, 1.0e-4),
+states = {  # default mlt_switch_width, 1e-8 J/kg/K/m
+    'stable CMB, node 1 unstable': (1.0e-4, -1.0e-8),
+    'unstable CMB, node 1 unstable': (-1.0e-8, -1.0e-8),
+    'unstable CMB, node 1 stable': (-1.0e-8, 1.0e-4),
 }
 for name, (g0, g1) in states.items():
     kh, _ = compute_mlt(jnp.array([g0, g1, -1.0e-4, -1.0e-4]), phase(0.6, 0.4), mesh, params)
@@ -69,32 +69,39 @@ for name, (g0, g1) in states.items():
 ```
 
 ```text
-stable CMB, node 1 on its floor     kh[0] =  3.61e-15 m^2/s, kh[1] =         5 m^2/s
-unstable CMB, node 1 on its floor   kh[0] =      9.35 m^2/s, kh[1] =         5 m^2/s
+stable CMB, node 1 unstable         kh[0] =         0 m^2/s, kh[1] =         5 m^2/s
+unstable CMB, node 1 unstable       kh[0] =      9.35 m^2/s, kh[1] =         5 m^2/s
 unstable CMB, node 1 stable         kh[0] =      9.35 m^2/s, kh[1] =         0 m^2/s
 ```
 
-Over a stable CMB gradient the CMB node keeps only the mixing-length part of node 1, here $3.6 \times 10^{-15}$ m$^2$ s$^{-1}$, not the floor of node 1. Over an unstable CMB gradient it keeps its own floor, also when node 1 is stable and has no eddy diffusivity at all.
+Over a stable CMB gradient the CMB node has no eddy diffusivity, also when node 1 convects. Over an unstable CMB gradient it keeps its own floor, also when node 1 is stable and has no eddy diffusivity at all. So $\kappa_h[0]$ depends on node 0 alone.
 
-## 2. The CMB flux where node 1 changes sign
+## 2. The CMB flux across the onset at the CMB
 
-The CMB gradient is now stable, $2.36 \times 10^{-5}$ J kg$^{-1}$ K$^{-1}$ m$^{-1}$, and both nodes have the melt fraction 0.4. The loop moves the gradient of node 1 through 0 and prints the convective CMB flux $F_\mathrm{conv}[0] = -\rho T \kappa_h[0]\,\partial S/\partial r[0]$, next to the flux that a copy of the floored value of node 1 would give.
+Both nodes now have the melt fraction 0.4, so the floor is 5 m$^2$ s$^{-1}$. The loop moves the CMB gradient from $-2w$ to $+w$ and prints the convective CMB flux $F_\mathrm{conv}[0] = -\rho T \kappa_h[0]\,\partial S/\partial r[0]$, with node 1 unstable and with node 1 stable.
 
 ```python
 rho_t = 4500.0 * 4000.0  # kg K / m^3
-g0 = 2.36e-5  # stable CMB gradient, J/kg/K/m
-for g1 in (-1.0e-12, -1.0e-20, 0.0, 1.0e-20, 1.0e-12):
-    kh, _ = compute_mlt(jnp.array([g0, g1, -1.0e-4, -1.0e-4]), phase(0.4, 0.4), mesh, params)
-    print(f'dS/dr[1] = {g1:+.0e}: F_conv[0] = {-rho_t * float(kh[0]) * g0:+.3e} W/m^2, '
-          f'with the copy of node 1: {-rho_t * float(kh[1]) * g0:+.3e} W/m^2')
+w = 1.0e-8  # J/kg/K/m, the default mlt_switch_width
+print('dS/dr[0] / w   F_conv[0], node 1 unstable   F_conv[0], node 1 stable   [W/m^2]')
+for u in (-2.0, -1.0, -0.5, -0.1, 0.0, 1.0):
+    g0, f = u * w, []
+    for g1 in (-1.0e-4, 1.0e-4):
+        kh, _ = compute_mlt(jnp.array([g0, g1, -1.0e-4, -1.0e-4]), phase(0.4, 0.4), mesh, params)
+        f.append(-rho_t * float(kh[0]) * g0 + 0.0)  # + 0.0: no -0
+    print(f'{u:+12.1f}   {f[0]:+26.4g}   {f[1]:+24.4g}')
 ```
 
 ```text
-dS/dr[1] = -1e-12: F_conv[0] = -3.644e+04 W/m^2, with the copy of node 1: -3.644e+04 W/m^2
-dS/dr[1] = -1e-20: F_conv[0] = -2.778e-02 W/m^2, with the copy of node 1: -2.124e+03 W/m^2
-dS/dr[1] = +0e+00: F_conv[0] = -0.000e+00 W/m^2, with the copy of node 1: -0.000e+00 W/m^2
-dS/dr[1] = +1e-20: F_conv[0] = -0.000e+00 W/m^2, with the copy of node 1: -0.000e+00 W/m^2
-dS/dr[1] = +1e-12: F_conv[0] = -0.000e+00 W/m^2, with the copy of node 1: -0.000e+00 W/m^2
+dS/dr[0] / w   F_conv[0], node 1 unstable   F_conv[0], node 1 stable   [W/m^2]
+        -2.0                         +1.8                       +1.8
+        -1.0                         +0.9                       +0.9
+        -0.5                       +0.225                     +0.225
+        -0.1                     +0.00252                   +0.00252
+        +0.0                           +0                         +0
+        +1.0                           +0                         +0
 ```
 
-At $-10^{-12}$ node 1 convects above its floor, and both columns agree. At $-10^{-20}$ node 1 sits on its floor: the copy sends $2.1 \times 10^3$ W m$^{-2}$ downward across the stable CMB, while the rule gives $0.03$ W m$^{-2}$ and goes to 0 with the gradient of node 1. So the rule has no step at $\partial S/\partial r[1] = 0$, and the copy steps by the floor flux.
+The 2 columns are equal: the CMB flux does not depend on node 1. From $-w$ on the CMB node has its full floor, so the flux grows with the gradient. Between $-w$ and 0 the weight $r$ takes the floor to 0, and the flux goes to 0 with a slope of 0. On a stable CMB gradient the flux is 0, and heat crosses the CMB by conduction only.
+
+With `inner_boundary_condition = 1` and `core_bc` `energy_balance` or `gradient`, $\kappa_h[0]$ is part of the CMB heat flux. There the solver refuses the `nearest_boundary` mixing length, which is 0 at the CMB ([The mixing-length profile and the core-mantle boundary](../Explanations/mixing_length.md#the-mixing-length-profile-and-the-core-mantle-boundary)).

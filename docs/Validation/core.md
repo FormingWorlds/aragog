@@ -309,7 +309,7 @@ with $P$ in GPa, $T_m$ the melting temperature and $P_\mathrm{TP}$ and $T_\mathr
 
 **How we know the right answer.** Energy conservation: the core heat change of the call must equal its CMB heat ([core closure](../Explanations/core_bc.md#energy-conservation-and-core-closure)). The bound is $10^{-6}$ for a core without a layer solved alone.
 
-The core cools from 6414.4<!--k:9.t_core_start--> K to 6411.9<!--k:9.t_core_end--> K, through the onset at 6412.4<!--k:9.t_onset--> K. It grows an inner core of 105<!--k:9.r_icb_end_km--> km. The solver runs at an rtol of $10^{-10}$, with atol at its floor of $10^{-8}$. It books the core heat change as the integral of the effective capacity over the integrated change of the core temperature (`CoreEnergyBudget.heat_change`). That change matches the CMB heat that the solver books to 4.6e-07<!--k:9.core_vs_cmb_rel-->, within the bound.
+The core cools from 6414.4<!--k:9.t_core_start--> K to 6411.9<!--k:9.t_core_end--> K, through the onset at 6412.4<!--k:9.t_onset--> K. It grows an inner core of 105<!--k:9.r_icb_end_km--> km. The solver runs at an rtol of $10^{-10}$, with atol at its floor of $10^{-8}$. It books the core heat change as the integral of the effective capacity over the integrated change of the core temperature (`CoreEnergyBudget.heat_change`). That change matches the CMB heat that the solver books to 4.5e-07<!--k:9.core_vs_cmb_rel-->, within the bound.
 
 The CMB heat reconstructed from the 131<!--k:9.n_outputs--> output times by the trapezoid rule matches to 3.5e-03<!--k:9.reconstructed_cmb_max_rel-->. This is the error of that sampling. It falls with order 1.9, 1.6 and 2.0, close to the order 2 of the trapezoid rule (`item9_cvode_onset(output_points=...)`):
 
@@ -323,7 +323,7 @@ The CMB heat reconstructed from the 131<!--k:9.n_outputs--> output times by the 
 
 **How to read the plot.** Figure 9 is a CVODE solve through the inner-core onset. Panel (a) shows the core temperature against time, which crosses the onset temperature during the call. Panel (b) shows the core heat lost, from the heat-content difference and from the time integral of the CMB heat flow. The 2 curves lie on each other. Panel (c) shows their relative difference, the sampling error of the trapezoid rule over the output times, largest at the first outputs. A core temperature that did not follow the CMB heat flow through the onset would separate the curves in (b).
 
-**Known limit.** At the default rtol of $10^{-8}$ the CMB heat matches to 1.0e-06<!--k:9.core_vs_cmb_rel_rtol1e-8-->, just above the bound, which holds from an rtol of $10^{-9}$ (5.4e-7). With atol at its floor the closure stops near $4 \times 10^{-7}$ for any rtol (4.2e-7 at $10^{-12}$); with atol 1000 times tighter it falls to 3.6e-8 at an rtol of $10^{-10}$, so it is integration error set by atol, not round-off (the float spacing of the core heat content is $5 \times 10^{-13}$ of the CMB heat). Panel (c) does not show the closure of the booked ledger, only the sampled reconstruction.
+**Known limit.** At the default rtol of $10^{-8}$ the CMB heat matches to 9.4e-07<!--k:9.core_vs_cmb_rel_rtol1e-8-->, just below the bound; an rtol of $10^{-9}$ gives 5.6e-7. With atol at its floor the closure stops near $4 \times 10^{-7}$ for any rtol (4.1e-7 at $10^{-12}$); with atol 1000 times tighter it falls to 3.6e-8 at an rtol of $10^{-10}$, so it is integration error set by atol, not round-off (the float spacing of the core heat content is $5 \times 10^{-13}$ of the CMB heat). Panel (c) does not show the closure of the booked ledger, only the sampled reconstruction.
 
 ??? info "Test details"
     - Reference: energy conservation of the core ledger; the quadratic melting curve of section 5 at 1.5 times its $T_{m0}$.
@@ -511,7 +511,7 @@ The tighter tolerance at 80 levels changes the bounded fluxes and times by at mo
 
 **Limits.** The liquid heat capacity of the PALEOS-2phase mantle tables is too large ([PALEOS issue 6](https://github.com/maraattia/PALEOS/issues/6)), so these runs test the core ledger and the flux sign, not the mantle's cooling history. The limits of each part are stated with it: the first-call error of the ledger, the secular capacity as the only capacity tested, the top-down case, and the extrapolation of the melting curve.
 
-**Pinned by** `tests/test_core_verification_page.py::test_coupled_tables_reproduce_the_page`, which recomputes these numbers from the tables and holds them to the bounds above; the runs themselves need PROTEUS and are not repeated by the test suite.
+**Pinned by** `tests/test_core_verification_page.py::test_coupled_tables_reproduce_the_page`, which recomputes these numbers from the tables and holds them to the bounds above; the runs themselves need PROTEUS and are not repeated by the test suite. The tables record these runs, which use the hard mixing-length switch (`mlt_switch_width = 0`); the aragog commit of each run is in the table header.
 
 ## 12. NumPy and JAX right-hand sides and the analytic Jacobian
 
@@ -787,7 +787,7 @@ This case has no plot: it checks single states, with an identity of the code and
 
 **How to read the plot.** The x axis is the time of the refused call in Myr. The y axis is the miss over its bound, $|r|/B$, on a log scale. Red circles are the refused attempts at `rtol = 1e-8`, squares in the text colour their repeats at `rtol = 1e-10`. The dashed line at $10\,B$ is where the check refuses a call; the dotted line at $B$ is where it warns. A pass puts every square below the dotted line.
 
-**Known limit.** The repeat removes the stops, not the smaller misses. In each run 69 to 101 of the 847 or 848 calls (8.1 % to 11.9 %) stay between $B$ and $10\,B$, which the check only logs. A call still raises when its repeat misses by more than 10 times either bound, stops early, or has no checked miss. A closure error below $10\,B$ under a larger solver error is kept with a warning, as on a call that is not repeated. A call at an `rtol` below $10^{-8}$, such as $10^{-9}$, gets no repeat. The stored runs are a record: the test does not run them again.
+**Known limit.** The repeat removes the stops, not the smaller misses. In each run 69 to 101 of the 847 or 848 calls (8.1 % to 11.9 %) stay between $B$ and $10\,B$, which the check only logs. A call still raises when its repeat misses by more than 10 times either bound, stops early, or has no checked miss. A closure error below $10\,B$ under a larger solver error is kept with a warning, as on a call that is not repeated. A call at an `rtol` below $10^{-9}$, such as $5 \times 10^{-10}$, gets no repeat. The stored runs use the hard mixing-length switch (`mlt_switch_width = 0`); the aragog commit of each run is in the provenance of `tests/validation/data/cmb_ledger_repeat_runs.json`. The stored runs are a record: the test does not run them again.
 
 ??? info "Test details"
     - Reference: the ledger check of each call, with its bound $B$ ([ledger check](../Explanations/core_bc.md#ledger-check-of-the-cmb-closure)); no outside reference.

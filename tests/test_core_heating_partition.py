@@ -32,6 +32,8 @@ def _const_solver(core_bc, heating):
     p = _build_const_properties_parameters(n_nodes=N_NODES)
     bc = p.boundary_conditions
     bc.inner_boundary_condition, bc.core_bc = 1, core_bc
+    if core_bc in ('energy_balance', 'gradient'):  # mixing length > 0 at the CMB face
+        p.mesh.mixing_length_profile = 'constant'
     bc.outer_boundary_condition, bc.outer_boundary_value = 4, 0.05
     p.energy.radionuclides = heating == 'uniform'
     # One isotope with an effectively infinite half-life: constant H_CELL.

@@ -53,7 +53,7 @@ See [Phi step cap](../How-to/phi-step-cap.md) for tuning guidance.
 
 ## Where the two codes should agree
 
-In `core_bc = energy_balance` mode, with matching tolerances, matching `matprop_smooth_width`, `convective_threshold = 0`, and the SPIDER-bundled P-S tables, Aragog reproduces SPIDER's Earth reference while the CMB node stays outside the melt band. Inside the band the closure factors differ ([the entropy slope at the CMB node](core_bc.md#the-entropy-slope-at-the-cmb-node)).
+In `core_bc = energy_balance` mode, with matching tolerances, matching `matprop_smooth_width`, `mlt_switch_width = 0`, `convective_threshold = 0`, and the SPIDER-bundled P-S tables, Aragog reproduces SPIDER's Earth reference while the CMB node stays outside the melt band. Inside the band the closure factors differ ([the entropy slope at the CMB node](core_bc.md#the-entropy-slope-at-the-cmb-node)).
 Specifically:
 
 - The bit-parity helper-formula tests in `tests/test_entropy_pytest.py::TestEnergyBalanceCoreBC::test_energy_balance_rhs_bit_parity_prescribed_inputs` reproduce the SPIDER `bc.c:76-131` evaluation to machine precision on hand-computed inputs. The test passes the heat capacity directly, so it checks the formula, not the factor the solver passes in the mush.
@@ -68,20 +68,20 @@ Integration-level parity between the two codes is the criterion that the product
 
 ### Convective threshold
 
-SPIDER and the Aragog mixing-length drive both switch convection on at $\partial S/\partial r = 0$.
-Aragog adds 2 things that SPIDER does not have:
+SPIDER switches convection on at $\partial S/\partial r = 0$ with a hard switch.
+Aragog adds 3 things that SPIDER does not have:
 
-- it can drive an unstable node by at least a small gradient $D$ (`energy.convective_threshold`, default 0);
-- its `kappah_floor` acts up to $\partial S/\partial r = D$.
+- by default it turns the drive, the floor and the chemical eddy diffusivity $\kappa_c$ on over a width $w$ = `energy.mlt_switch_width` ($10^{-8}$ J kg⁻¹ K⁻¹ m⁻¹) on the unstable side of $\partial S/\partial r = 0$ ([The switch at zero entropy gradient](mixing_length.md#the-switch-at-zero-entropy-gradient)); $w = 0$ gives the SPIDER switch;
+- with $w = 0$ it can drive an unstable node by at least a small gradient $D$ (`energy.convective_threshold`, default 0);
+- its `kappah_floor`, which acts up to $\partial S/\partial r = D$ when $w = 0$ and is weighted by the onset weight by default.
 
-Apart from the floor, the 2 codes therefore differ at nodes with $-D < \partial S/\partial r < 0$.
-They also differ at the CMB node when node 1 is in that band, because the CMB node takes the mixing-length eddy diffusivity of node 1.
-With `kappah_floor > 0` the CMB node also takes its own floor where that is larger ([Heat transport](heat_transport.md#eddy-diffusivity-at-the-cmb-node)).
-The default `convective_threshold = 0` gives the SPIDER switch; see [Heat transport](heat_transport.md#convection-mixing-length-theory).
+Apart from the floor, the 2 codes therefore differ at unstable nodes by a relative amount of at most $w/|\partial S/\partial r|$ by default, and at nodes with $-D < \partial S/\partial r < 0$ when $w = 0$; on a stable node neither code has an eddy diffusivity.
+At the CMB node SPIDER takes the mixing-length eddy diffusivity of node 1 (`energy.c`), while Aragog applies the law of node 0 itself ([Heat transport](heat_transport.md#eddy-diffusivity-at-the-cmb-node)), so the 2 codes also differ there.
+With $w = 0$ and the default $D = 0$, Aragog has the SPIDER switch; see [Heat transport](heat_transport.md#the-hard-switch-and-the-convective-threshold).
 
 ### Mixing flux
 
-Both codes use Eq. 9 of Bower et al. (2018)[^cite-bower2018] with the temperature of the fusion curve, the mean of the solidus and liquidus temperatures. SPIDER (`GetMixingHeatFlux`, `energy.c:267-328`) writes $\Delta S_\mathrm{fus}\,\partial\phi/\partial r$ as the bracket $\partial S/\partial r - (\phi\,\partial S_\mathrm{liq}/\partial P + (1-\phi)\,\partial S_\mathrm{sol}/\partial P)\,\partial P/\partial r$, with $\phi$ at the face, and multiplies the flux by the phase-boundary weight $\mathrm{smth}$ of the face. Aragog takes $\partial\phi/\partial r$ from the melt fractions of the 2 cells next to the face and applies no weight. The 2 forms are equal in the continuum; on a mesh they differ next to a phase boundary, where the tanh weight of the bracket form turns the flux on at a face while the cell above is still melt, and it carries a flux between 2 cells of pure melt ($g \ge 1.02$) ([Why the flux uses the cell melt fractions](two_phase_flow.md#why-the-flux-uses-the-cell-melt-fractions)).
+Both codes use Eq. 9 of Bower et al. (2018)[^cite-bower2018] with the temperature of the fusion curve, the mean of the solidus and liquidus temperatures. SPIDER (`GetMixingHeatFlux`, `energy.c:267-328`) writes $\Delta S_\mathrm{fus}\,\partial\phi/\partial r$ as the bracket $\partial S/\partial r - (\phi\,\partial S_\mathrm{liq}/\partial P + (1-\phi)\,\partial S_\mathrm{sol}/\partial P)\,\partial P/\partial r$, with $\phi$ at the face, and multiplies the flux by the phase-boundary weight $\mathrm{smth}$ of the face. Aragog takes $\partial\phi/\partial r$ from the melt fractions of the 2 cells next to the face and applies no phase-boundary weight; at $w > 0$ its $\kappa_c$ carries only the onset weight $r$ of the [switch](mixing_length.md#no-eddy-flux-on-a-stable-face). The 2 forms are equal in the continuum; on a mesh they differ next to a phase boundary, where the tanh weight of the bracket form turns the flux on at a face while the cell above is still melt, and it carries a flux between 2 cells of pure melt ($g \ge 1.02$) ([Why the flux uses the cell melt fractions](two_phase_flow.md#why-the-flux-uses-the-cell-melt-fractions)).
 
 ### CMB closure in the melt band
 

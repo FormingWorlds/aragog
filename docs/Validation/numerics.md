@@ -9,6 +9,7 @@ The test then checks that the code matches that answer inside a stated numerical
 Known answers come from analytical limits, physical conservation laws, published benchmark studies, or independent second code paths.
 If these numerical methods are wrong, the mantle calculates incorrect temperatures, melt fractions, and boundary heat fluxes.
 Those errors then propagate directly into atmospheric outgassing, planet contraction, and orbital evolution in PROTEUS.
+The page has 3 groups of checks: the solver and conservation tests, the phase-boundary rate controller, and the smooth switch of the mixing-length law at zero entropy gradient.
 Each case below states why the check exists, what it tests, how we know the right answer, and why it matters.
 The box "Test details" at the end of each case gives the reference, the tolerance, the test id, and the test command.
 
@@ -140,7 +141,7 @@ When single-phase thermal expansivity $\alpha$ is harmonised between both paths 
 **How to read the plot.** The top panel shows end-time radial temperature profiles for rheology on and off on the active-solid variant. The bottom panel shows the radial perturbation spreads $\Delta T(r)$ from the stored runs. A pass means the active-solid curves with rheology on (basic and staggered nodes) stay below the dash-dot line ($3.5 \times 10^{-5}\text{ K}$) and the default curve stays below the dotted line ($2.0 \times 10^{-6}\text{ K}$). The active-solid staggered curve comes closest to its bound: its margin is $1.61\times$.
 
 ??? info "Test details"
-    - Reference: 5 perturbed trajectories with `rheology.enabled = false` on the active-solid variant and default `cfg/abe_solid.toml` (`tests/reference/ssc_solver_wiring_benchmarks.json`).
+    - Reference: 5 perturbed trajectories with `rheology.enabled = false` on the active-solid variant and default `cfg/abe_solid.toml` (`tests/reference/ssc_solver_wiring_benchmarks.json`, runs at $w = 0$).
     - Tolerance: $\Delta T_\text{on}(r) \le 3.5 \times 10^{-5}\text{ K}$ (margin $1.64\times$ over the measured basic spread $2.128 \times 10^{-5}\text{ K}$ and $1.61\times$ over the staggered spread $2.178 \times 10^{-5}\text{ K}$) on the active-solid variant and $\Delta T_\text{on}(r) \le 2.0 \times 10^{-6}\text{ K}$ on default, with active-solid on-vs-off relative difference $\ge 10^{-4}$.
     - Test id: `tests/test_rheology_solver_wiring.py::test_perturbed_starts_spread`
     - Command: `pytest tests/test_rheology_solver_wiring.py -k test_perturbed_starts_spread` (add `--validation-plots` to write the plot pair)
@@ -514,6 +515,117 @@ Which rule causes the gap in this run is not measured; near $96\text{ Myr}$ in t
     - Test id: V5b (coupled run through the solidus): the commands below; `tests/test_compare_v5_runs.py` tests the comparison and `tests/test_step_cap_validation_tool.py` the driver
     - Config: `tools/verification/data/v5b_aragog_calliope.toml`; its header records the PROTEUS commit of the case and the Aragog commit of the second run
     - Command: `python tools/verification/run_v5b_proteus.py --output-dir RUN` with this Aragog, `--reference --output-dir REF` for the reference, `--s0-eps=1e-12 --output-dir RUN_P` and `--s0-eps=-1e-12 --output-dir RUN_M` for the floor; the same runs `MAIN`, `MAIN_P` and `MAIN_M` with the Aragog commit of the config header; then `python tools/verification/compare_v5_runs.py --case v5b RUN MAIN --reference REF --floor RUN_P RUN_M MAIN_P MAIN_M`
+
+
+## The switch at zero entropy gradient
+
+The mixing-length law turns convection on where the entropy gradient $\partial S/\partial r$ becomes negative.
+By default it does so over a small width $w$ = `energy.mlt_switch_width` ($10^{-8}$ J kg$^{-1}$ K$^{-1}$ m$^{-1}$) on the unstable side only, with the onset drive $x^2/(x + w)$ and the weight $r$ on the floor and on $\kappa_c$ of [Mixing-length theory](../Explanations/mixing_length.md#the-switch-at-zero-entropy-gradient).
+The cases below check that formula, its approach to the hard switch far from 0, the hard switch at $w = 0$, and the agreement of the NumPy and JAX code inside the switch.
+The last part is a record of coupled runs that shows what the switch does in a run; it is not a test.
+In this section $x = -\partial S/\partial r$, and $a$ is the factor of the inviscid branch, $\kappa_h = a\,x^{1/2}$ with the hard switch.
+
+### The onset law against its closed form and the hard switch
+
+**Why this check exists.** A wrong sign, a wrong factor or a lost term in the drive or the weight changes the eddy diffusivity near every adiabatic face, and with it the heat flux of a convecting melt. A law that leaves a small eddy diffusivity on a stable face carries heat down the entropy gradient.
+
+**What it tests.** The JAX `compute_mlt` computes $\kappa_h$ and $\kappa_c$ (the thermal and chemical eddy diffusivities) on 1301 gradients with $x$ from $-3w$ to $10w$ and on 401 gradients with $|x|$ from $10^{-3}w$ to $10^6 w$, on the inviscid and the viscous branch, with the floor off and on. Further tests check that:
+
+- a stable face ($x \le 0$) has $\kappa_h = \kappa_c = 0$ exactly, with the floor on;
+- the slope of the convective flux at $x = 0^+$ falls to 0 with $x$, so the flux is continuously differentiable at the onset;
+- from $x = w$ on, $\kappa_h$ and $\kappa_c$ are the hard-switch values times $(x/(x + w))^{p}$, with $p = 1/2$ on the inviscid and 1 on the viscous branch, on the JAX and on the NumPy path;
+- the reverse-mode Jacobian of $\kappa_c$, as CVODE uses it, equals a central difference inside and next to the ramp.
+
+**How we know the right answer.** The closed form of the law, written out in the test with its own drive and weight functions, gives every value. On the inviscid branch $\kappa_h = a\,d^{1/2}$, so $\kappa_h/\kappa_{h,0} = (x/(x+w))^{1/2}$; on the viscous branch $\kappa_h$ is proportional to the drive, so the ratio is $x/(x+w)$. Both differ from 1 by at most $w/x$.
+
+**Why it matters.** Every convecting face of a run uses this law, so a wrong drive or weight changes the heat flux of a magma ocean. Far from the switch the law must approach the hard law. A convecting layer can sit near the switch: on the inviscid branch the hard-switch gradient that carries a flux $F$ is $x = [F/(\rho T a)]^{2/3}$, which is $0.75w$ at $F = 10^3$ W m$^{-2}$ for the melt cell of [Mixing-length theory](../Explanations/mixing_length.md#the-switch-at-zero-entropy-gradient) and $70w$ at $9 \times 10^5$ W m$^{-2}$.
+
+![Eddy diffusivity and convective flux against x/w for the hard switch and the onset law](../assets/validation/mlt_onset_law.svg#only-light){ width="90%" }
+![Eddy diffusivity and convective flux against x/w for the hard switch and the onset law](../assets/validation/mlt_onset_law_dark.svg#only-dark){ width="90%" }
+
+**How to read the plot.** The x axis of both panels is $x/w$, from $-3$ to 10. The left panel shows $\kappa_h/(a w^{1/2})$ on the inviscid branch, the right panel the convective flux $J = \rho T \kappa_h x$ in units of $\rho T a w^{3/2}$. The dashed lines are the hard switch: $\kappa_h$ starts at $x = 0$ with an infinite slope. The solid lines are the onset law: $\kappa_h$ starts with a finite slope, and $J$ leaves 0 with a slope of 0. Both laws are 0 for $x \le 0$.
+
+![Relative difference of the onset law from the hard switch against x/w on log axes](../assets/validation/mlt_onset_law_tail.svg#only-light){ width="70%" }
+![Relative difference of the onset law from the hard switch against x/w on log axes](../assets/validation/mlt_onset_law_tail_dark.svg#only-dark){ width="70%" }
+
+**How to read the plot.** The x axis is $x/w$ from 1 to $10^6$ and the y axis $1 - \kappa_h/\kappa_{h,0}$, both on log scales. The 2 solid lines are the inviscid and the viscous branch; the dotted line is $w/x$. The viscous line lies on $w/x$ and the inviscid line near half of it, so the law approaches the hard switch as a power of $x$, not exponentially. The test asserts the closed-form ratio at every point and that no point lies above $w/x$.
+
+??? info "Test details"
+    - Reference: the closed form of the onset drive and the weight $r$
+    - Tolerance: relative $10^{-12}$ against the closed form; exactly 0 on a stable face; the slope ratio of the flux at $x = 0^+$ is 10 per decade of $x$ to 5 %; the Jacobian diagonal to $10^{-6}$ of its largest value
+    - Test id: `tests/test_mlt_onset_law.py::test_the_onset_law_matches_its_closed_form`, `tests/test_mlt_onset_law.py::test_a_stable_face_carries_no_convective_flux`, `tests/test_mlt_onset_law.py::test_the_convective_flux_is_c1_at_the_onset`, `tests/test_mlt_onset_law.py::test_the_onset_law_against_the_hard_switch`, `tests/test_mlt_switch_width.py::test_the_law_from_one_width_is_the_hard_switch_at_the_drive`, `tests/test_mlt_switch_width.py::test_the_numpy_law_matches_its_closed_form_against_the_hard_switch`, `tests/test_kappa_c_onset_weight.py::test_jax_kappa_c_derivative_in_the_band_matches_a_finite_difference`
+    - Command: `pytest tests/test_mlt_onset_law.py tests/test_mlt_switch_width.py tests/test_kappa_c_onset_weight.py`
+
+### Zero width gives the hard switch
+
+**Why this check exists.** With $w = 0$ a run must give the results of the hard switch, so that a SPIDER comparison and an older result can be repeated.
+
+**What it tests.** At $w = 0$ the JAX `compute_mlt` runs on 14 gradients from $-1$ to $10^{-4}$, with $D = 0$ and $D = 10^{-6}$, in 3 regimes. The NumPy right-hand side of a 15-node solver runs on 9 entropy profiles. The test compares 57 arrays: $\kappa_h$, $\kappa_c$, the Reynolds number, the viscous velocity, $\mathrm{d}S/\mathrm{d}t$ and $\partial S/\partial r$.
+
+**How we know the right answer.** The stored arrays come from the hard-switch code, made with the builder script in `tests/reference/`. The CMB node takes the law of its own face also at $w = 0$, so its NumPy $\kappa_h$ is that of its own gradient.
+
+**Why it matters.** The hard switch stays available for comparisons with SPIDER and for runs that set `convective_threshold`.
+
+![Eddy diffusivity at zero width against the unstable entropy gradient, new build and stored arrays, for 3 regimes](../assets/validation/mlt_switch_zero_width_kappa_h.svg#only-light){ width="80%" }
+![Eddy diffusivity at zero width against the unstable entropy gradient, new build and stored arrays, for 3 regimes](../assets/validation/mlt_switch_zero_width_kappa_h_dark.svg#only-dark){ width="80%" }
+
+**How to read the plot.** The x axis is the unstable entropy gradient $-\partial S/\partial r$ and the y axis the JAX $\kappa_h$ at $D = 0$, both on log scales. Each colour is one regime of mixing length $l$ and viscosity $\nu$; lines are the new build at $w = 0$ and open circles the stored arrays. The floor-resolving and viscous values are equal up to a gradient of $10^{-4}$, so their curves differ only in the last segment. The circles sit on the lines; the test asserts the residual of each array.
+
+??? info "Test details"
+    - Reference: `tests/reference/mlt_switch_width_w0.npz` (builder `tests/reference/build_mlt_switch_width_w0.py`)
+    - Tolerance: relative $10^{-12}$ for the JAX arrays; for the NumPy arrays $5 \times 10^{-10}$ in $\mathrm{d}S/\mathrm{d}t$, $10^{-10}$ in $\kappa_h$ and $\kappa_c$ and $5 \times 10^{-11}$ in $\partial S/\partial r$, above the $1.19 \times 10^{-10}$ between Linux x86-64 and macOS in $\mathrm{d}S/\mathrm{d}t$
+    - Test id: `tests/test_mlt_switch_width.py::test_zero_width_is_the_hard_switch_of_the_stored_reference`
+    - Command: `pytest tests/test_mlt_switch_width.py -k zero_width`
+
+### The NumPy and JAX right-hand sides inside the switch
+
+**Why this check exists.** Aragog has 2 codes of the right-hand side, NumPy and JAX, and `use_jax_jacobian` selects the one a CVODE run uses. A width or a formula that differs between them gives 2 different laws.
+
+**What it tests.** The test builds a `core_module` solver state whose interior gradients all lie within $\pm 3.5w$, on both sides of 0. Both right-hand sides run on this state at the default $w$ and at $3w$, each with the floor on and off, and the test compares their rates.
+
+**How we know the right answer.** The 2 implementations are independent codes of the same law. On the same state with the hard switch they differ by $1.3 \times 10^{-10}$ relative, because each rate is a small difference of large face fluxes.
+
+**Why it matters.** A run must give the same result on either path, also where many gradients sit near 0, as in a convecting melt.
+
+![Entropy rate per node on the NumPy and JAX paths at the default width](../assets/validation/mlt_switch_numpy_jax_rhs_1w.svg#only-light){ width="80%" }
+![Entropy rate per node on the NumPy and JAX paths at the default width](../assets/validation/mlt_switch_numpy_jax_rhs_1w_dark.svg#only-dark){ width="80%" }
+
+**How to read the plot.** The x axis is the radius of each entropy node and the y axis its rate $\mathrm{d}S/\mathrm{d}t$ on a symmetric log scale, linear below $10^{-7}$, with the floor on, at the default $w$ (the test writes the same plot at $3w$). The interior rates are at most $1.4 \times 10^{-6}$ in size and the surface rate is $-6.9$. The wide NumPy curve and the dashed JAX curve overlap; the test asserts their residual. On the same state the test asserts that the NumPy rate at $w = 0$ differs by more than $10^{-3}$ of itself, so the comparison is not empty.
+
+??? info "Test details"
+    - Reference: the NumPy right-hand side
+    - Tolerance: relative $5 \times 10^{-10}$; the width must change the NumPy rates by more than $10^{-3}$ relative on this state
+    - Test id: `tests/test_mlt_switch_width_slow.py::test_numpy_and_jax_rhs_agree_inside_the_band`
+    - Command: `pytest tests/test_mlt_switch_width_slow.py -k rhs_agree_inside_the_band`
+
+??? note "A residual drive on the NumPy path with the hard switch"
+    With $w = 0$, for $0 \le \partial S/\partial r$ below about $10^{-22}$ J kg$^{-1}$ K$^{-1}$ m$^{-1}$ the NumPy path keeps a residual drive ($5 \times 10^{-31}$ J kg$^{-1}$ K$^{-1}$ m$^{-1}$ at 0, falling to 0 near $10^{-22}$) from the smoothing of $|\partial S/\partial r|$. It gives $\kappa_c$ (and $\kappa_h$ when the floor is off) of order $10^{-18}$ m$^2$ s$^{-1}$ or less in a mush and $10^{-8}$ to $10^{-7}$ m$^2$ s$^{-1}$ in a liquid in test states; the value depends on the EOS tables and the mixing length, and the JAX path gives 0.
+
+### The switch in a coupled run
+
+**Why this check exists.** The default width changes the stable side of a run: a weakly stable face mixes, and a stable layer at the core-mantle boundary can carry heat down into the core.
+
+**What it tests.** Nothing is asserted. The runs are PROTEUS runs of an Earth-Moon pair from 0 to 22 yr, with the surface flux near $9 \times 10^5$ W m$^{-2}$, on 80, 140 and 200 mantle levels, each at $w = 0$ and at the default $w$. A call is one Aragog solve over one coupling step. The table gives the differences at 2, 12 and 22 yr and the CMB flux at the default $w$. At 2 yr the core, near 6010 K, still loses heat into the mantle, so the CMB flux is positive; at the default $w$ it turns into the core before 12 yr, while at $w = 0$ on 140 and 200 levels it is 0.0023 W m$^{-2}$ at 12 and 22 yr.
+
+**How we know the right answer.** There is no reference answer: each value at the default $w$ is compared with the same run at $w = 0$ at the same time. To size the spread from the start state, 5 runs on 80 levels at the default $w$ start from initial superheats of 500 K plus $k \times 10^{-8}$ K ($k = 0, \pm 1, \pm 2$), about $1.8 \times 10^{5}$ float spacings of 500 K. At the output rows of 2, 12 and 22 yr the largest minus the smallest value of the 5 runs is 0.0065, 0.047 and 0.058 K in core temperature, $5.7 \times 10^{-4}$, 0.029 and $5.9 \times 10^{-4}$ K in magma temperature, and 1.3, 50 and 1.6 W m$^{-2}$ in surface flux. The spread was not measured on 140 and 200 levels or at a smaller perturbation.
+
+**Why it matters.** PROTEUS runs Aragog at the default $w$. On every mesh at 2 yr, and on 140 and 200 levels at 12 and 22 yr, the core temperature at the default $w$ is 0.04 to 0.35 K above the run at $w = 0$, 3 to 15 times the spread of the 80-level runs at the same time. The magma temperature and surface flux differences are larger than the spread at 2 and 22 yr and lie inside it at 12 yr, where the spread is largest. The rows of 80 levels at 12 and 22 yr do not measure the switch: in the run at $w = 0$ the call that ends at 12 yr misses the CMB closure ledger by $9.5 \times 10^{30}$ J, 1.01 times the CMB heat of that call and 9.9 times its bound, and its core temperature jumps by 61 K.
+
+| Levels | Time [yr] | Core temperature, default $w$ minus $w = 0$ [K] | Magma temperature, default $w$ minus $w = 0$ [K] | Surface flux, default $w$ minus $w = 0$ [W m$^{-2}$] | Call-mean CMB flux, default $w$ [W m$^{-2}$] |
+|---|---|---|---|---|---|
+| 80 | 2 | +0.097 | -0.025 | -40.8 | $2.3 \times 10^{6}$ |
+| 80 | 12 | -61 | -27 | -47100 | -3900 |
+| 80 | 22 | -61 | -27 | -47600 | -580 |
+| 140 | 2 | +0.038 | -0.020 | -33.5 | $2.3 \times 10^{6}$ |
+| 140 | 12 | +0.17 | $+1.1 \times 10^{-3}$ | +1.83 | -5200 |
+| 140 | 22 | +0.20 | $-2.3 \times 10^{-3}$ | -3.96 | -910 |
+| 200 | 2 | +0.057 | -0.018 | -30.3 | $2.3 \times 10^{6}$ |
+| 200 | 12 | +0.30 | $-2.1 \times 10^{-4}$ | -0.281 | -9300 |
+| 200 | 22 | +0.35 | -0.018 | -31.6 | -1900 |
+
+This record has no plot: the run files are not in the repository.
+
+**Known limit.** At 12 and 22 yr the core temperature difference on 200 levels is 1.7 to 1.8 times that on 140 levels, so the meshes do not converge to one profile and the numbers hold for these runs only. The table covers 2 to 22 yr. Stored states of runs of 1 and 1.5 Earth masses at both widths, from $10^3$ to $10^6$ yr, have no stable face; on their faces $\kappa_h$ at the default $w$ stays below 2 times the value at $w = 0$, and the cells next to the faces where it is above 1.1 times hold at most 30 % of the mantle mass; at $10^6$ yr it is at most 1.001 on every face. In the pair of 1.5 Earth-mass runs the magma temperature at the default $w$ differs from the run at $w = 0$ by at most 0.0081 K at $10^3$, $10^4$ and $10^5$ yr; the spread from the start state was not measured for these runs. Each call reports the stable faces that mix above conduction and the CMB heat into the core ([Energy diagnostics](../Explanations/energy_diagnostics.md#stable-face-mixing-of-a-call)), so a run shows where this happens. A CMB closure ledger miss up to 10 times its bound is logged as a warning. At an `rtol` of $10^{-9}$ or above, Aragog solves a call with a larger miss once more at `rtol = 1e-10` ([the repeat](core.md#19-the-repeat-of-a-call-that-the-ledger-refuses)); if that call also misses by more than 10 times its bound, Aragog raises `CMBLedgerMissError`, and PROTEUS keeps the interior state of the previous step and stops after 3 failed calls in a row.
 
 [^cite-ruedas2017]: T. Ruedas, *[Radioactive heat production of six geologically important nuclides](https://doi.org/10.1002/2017GC006997)*, Geochemistry, Geophysics, Geosystems, 18, 3530–3541, 2017. [SciX](https://scixplorer.org/abs/2017GGG....18.3530R/abstract).
 [^cite-jacobsen2008]: B. Jacobsen, Q.-Z. Yin, F. Moynier, Y. Amelin, A. N. Krot, K. Nagashima, I. D. Hutcheon, H. Palme, *[26Al-26Mg and 207Pb-206Pb systematics of Allende CAIs: Canonical solar initial 26Al/27Al ratio reinstated](https://doi.org/10.1016/j.epsl.2008.05.003)*, Earth and Planetary Science Letters, 272, 353-364, 2008. [SciX](https://scixplorer.org/abs/2008E%26PSL.272..353J/abstract).

@@ -344,10 +344,11 @@ def test_a_call_through_a_padded_cell_is_left_out_of_the_check(caplog):
     assert (d_e + q) / abs(q) > 1.0e-3
 
 
-@pytest.mark.parametrize(('error', 'missed'), [(1.5e-4, 0), (2.0e-4, 1)])
+@pytest.mark.parametrize(('error', 'missed'), [(1.0e-4, 0), (2.0e-4, 1)])
 def test_a_small_closure_miss_warns_and_is_counted(monkeypatch, caplog, error, missed):
-    """A closure 1.5e-4 off stays inside the bound of a 20-yr call at rtol 1e-10 (about 0.9 B),
-    and 2e-4 off misses it by about 1.3 B: the run warns, counts the call and goes on."""
+    """A closure 1e-4 off stays inside the bound B of a 20-yr call at rtol 1e-10 (|r| = 0.77 B,
+    measured; 0.35 B with the exact closure), and 2e-4 off misses it (1.88 B): the run warns,
+    counts the call and goes on."""
     import logging
 
     from aragog.solver.entropy_solver import EntropySolver
