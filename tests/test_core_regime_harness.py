@@ -216,9 +216,9 @@ def test_another_guard_error_is_not_a_refusal(monkeypatch):
 
 def test_refused_cases_match_the_pins():
     """The cases pinned with a refusal are those of ``EXPECTED_REFUSAL``, each of its kind; case
-    ids are unique, and the constant latent heat case carries its value."""
+    ids are unique, and the constant latent heat case carries its value of 7e5 J/kg."""
     assert len(BY_ID) == len(CASES)
-    assert _latent_heat(BY_ID['fe_latent_const_a135']) > 0.0
+    assert _latent_heat(BY_ID['fe_latent_const_a135']) == 7.0e5
     pinned = {c['id']: c['refusal'] for c in CASES if c['stop'] is not None}
     assert set(pinned) == set(EXPECTED_REFUSAL)
     for cid, kind in EXPECTED_REFUSAL.items():
