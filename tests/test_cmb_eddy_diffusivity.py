@@ -292,6 +292,39 @@ def test_an_inner_bc_other_than_2_and_3_set_after_parsing_keeps_the_own_rule(inn
     assert s.state._cmb_from_node_1 is False
 
 
+@pytest.mark.parametrize('inner_bc', [1, 2, 3, 4, 5])
+def test_phase_params_select_the_cmb_rule_from_the_inner_boundary_condition(inner_bc):
+    """``PhaseParams.from_parameters`` takes the rule of node 1 for inner BC 2 and 3 only, and an
+    explicit ``cmb_from_node_1`` overrides it."""
+    from tests.test_entropy_solver_integration import _build_parameters
+
+    params = _build_parameters(inner_boundary_condition=3)
+    params.boundary_conditions.inner_boundary_condition = inner_bc
+    assert PhaseParams.from_parameters(params).cmb_from_node_1 is (inner_bc in (2, 3))
+    for value in (False, True):
+        assert (
+            PhaseParams.from_parameters(params, cmb_from_node_1=value).cmb_from_node_1 is value
+        )
+
+
+def test_phase_params_without_the_cmb_flag_keep_the_cmb_node_law():
+    """A ``PhaseParams`` built without ``cmb_from_node_1``, as PROTEUS builds it, gives a stable
+    CMB node below an unstable node 1 no eddy diffusivity; the flag gives it node 1's value."""
+    from tests.test_jax_kappah_floor_mask import _phase
+
+    n = 8
+    x = jnp.full(n, -1.0e-6).at[0].set(1.0e-4)
+    kh = [
+        np.asarray(
+            compute_mlt(
+                x, _phase(n, np.full(n, 0.35)), _mesh(n), PhaseParams(kappah_floor=0.0, **kw)
+            )[0]
+        )
+        for kw in ({}, {'cmb_from_node_1': True})
+    ]
+    assert kh[0][0] == 0.0 < kh[0][1] == kh[1][0]
+
+
 @needs_eos
 @pytest.mark.reference_pinned
 @pytest.mark.physics_invariant
