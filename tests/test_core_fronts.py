@@ -125,3 +125,29 @@ def test_refuse_incompatible_closures(options):
     """The fixed-composition calculation must not discard a requested source."""
     with pytest.raises(ValueError, match='retained freezing needs'):
         _make(**options)
+
+
+def test_contact_regime():
+    """A phase present at only one point does not occupy a shell."""
+    from aragog.core.regime import REGIME_FULLY_FROZEN, REGIME_FULLY_LIQUID, REGIME_TOP_DOWN
+
+    b = _make()
+    t_top = float(b.melting_curve.t_melt(b.profiles.p_cmb))
+    states = np.array([b.t_freeze, t_top, b.t_onset])
+    np.testing.assert_array_equal(
+        b.regime_batch(states), [REGIME_FULLY_FROZEN, REGIME_TOP_DOWN, REGIME_FULLY_LIQUID]
+    )
+
+
+def test_small_steps_from_stationary_contact():
+    """Heat below one temperature spacing must carry over to the next step."""
+    b = _make()
+    core = CoreModule(b, t_cmb=b.t_onset, n_substeps=1)
+    q = 1.0e13
+    dt = 1.0e9
+    for _ in range(32):
+        core.step(q, dt)
+    assert core.t_cmb < b.t_onset
+    booked = b.heat_change(b.t_onset, core.t_cmb - b.t_onset)
+    assert booked + core.unresolved_heat == pytest.approx(-32 * q * dt, rel=1e-10)
+    assert abs(core.unresolved_heat) < q * dt
