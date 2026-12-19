@@ -133,6 +133,37 @@ def test_callback_error_identity(binding, site, kind):
     assert caught.value.args == (143,)
 
 
+def test_failed_callback_lifetime(binding):
+    """An exception traceback must not keep the native solver and its callback alive."""
+
+    def integrate():
+        """Release the caller's references after the exception leaves the solver."""
+
+        def fail(t, y, d):
+            """Fail after CVODE accepts its first steps."""
+            if t > 0.1:
+                raise ValueError('stop integration')
+            d[:] = -y
+
+        solver = binding.CVODE(fail, rtol=1e-6, atol=1e-9)
+        with pytest.raises(ValueError, match='stop integration'):
+            solver.solve([0, 1], np.ones(2))
+        return weakref.ref(solver), weakref.ref(fail)
+
+    solver, rhs = integrate()
+    gc.collect()
+    assert solver() is None
+    assert rhs() is None
+
+
+def test_rhs_failure_message(binding):
+    """Preserve the flag and explain the failed operation."""
+    solver = binding.CVODE(lambda t, y, d: -1, rtol=1e-6, atol=1e-9)
+    result = solver.solve([0, 1], np.ones(2))
+    assert result.flag == -8
+    assert 'right-hand side' in result.message
+
+
 def test_failed_interval(binding):
     """A work limit retains the last output and the partial state separately."""
     solver = binding.CVODE(decay, rtol=1e-8, atol=1e-10, max_steps=1)
