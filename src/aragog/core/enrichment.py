@@ -97,6 +97,13 @@ class EnrichedFronts:
             raise ValueError('released heat must increase with cooling')
         data = np.column_stack((solid, radius, heat, work))[::-1]
         spline = PchipInterpolator(t[::-1], data)
+        # Capacity is quadratic on each interval. Check both ends and any interior extremum.
+        a, b, c, _ = spline.c[:, :, 2:].sum(axis=2)
+        width = np.diff(spline.x)
+        vertex = np.divide(-b, 3 * a, out=np.zeros_like(b), where=a != 0)
+        x = np.stack((np.zeros_like(width), width, np.clip(vertex, 0, width)))
+        if not np.all(sec > (3 * a * x + 2 * b) * x + c):
+            raise ValueError('core heat capacity must stay positive between table entries')
         self.temp = jnp.asarray(spline.x)
         self.coeff = jnp.asarray(spline.c)
         self.events = np.array([t[-1], t[0]])
