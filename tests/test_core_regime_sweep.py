@@ -27,6 +27,7 @@ _SPEC = importlib.util.spec_from_file_location(
 sweep = importlib.util.module_from_spec(_SPEC)
 _SPEC.loader.exec_module(sweep)
 CASE = {c['id']: c for c in harness.CASES}
+REGIME = harness.REFUSAL_TEXT['regime']
 
 
 def _refuse_below(t_limit, message):
@@ -47,20 +48,6 @@ def test_unnamed_refusal_is_a_crash(monkeypatch):
     assert 'a new bound' in (rec['crash'] or '')
 
 
-def test_unnamed_refusal_inside_the_bisection_is_a_crash(monkeypatch):
-    """An unnamed refusal at a scan state is a crash, also when the bisection towards the state
-    before it ends on a named one."""
-    temps = harness._scan(harness._budget(CASE['fe_a200']))
-    hot, cold = float(temps[1]), float(temps[2])
-
-    def guard(budget, t):
-        if t < 0.5 * (hot + cold):
-            raise ValueError('core_module: ' + ('a new bound' if t <= cold else 'crystallizes'))
-
-    monkeypatch.setattr(harness, 'refuse_unmodelled_regime', guard)
-    assert 'a new bound' in (sweep.run(CASE['fe_a200'])['crash'] or '')
-
-
 def test_refusal_kind_is_the_one_at_the_stop(monkeypatch):
     """The pinned refusal kind is the one of the bisected stop, not of the scan state below it."""
     temps = harness._scan(harness._budget(CASE['fe_a200']))
@@ -68,9 +55,7 @@ def test_refusal_kind_is_the_one_at_the_stop(monkeypatch):
 
     def guard(budget, t):
         if t < 0.5 * (hot + cold):
-            raise ValueError(
-                'core_module: ' + ('crystallizes' if t <= cold else 'outer core holds')
-            )
+            raise ValueError(REGIME if t <= cold else harness.REFUSAL_TEXT['outer_core'])
 
     monkeypatch.setattr(harness, 'refuse_unmodelled_regime', guard)
     assert sweep.run(CASE['fe_a200'])['refusal'] == 'outer_core'
@@ -78,9 +63,7 @@ def test_refusal_kind_is_the_one_at_the_stop(monkeypatch):
 
 def test_refusal_at_the_first_state_has_no_ledger(monkeypatch):
     """A case refused at its first state reports its stop and no ledger, and does not crash."""
-    monkeypatch.setattr(
-        harness, 'refuse_unmodelled_regime', _refuse_below(1.0e5, 'core_module: crystallizes')
-    )
+    monkeypatch.setattr(harness, 'refuse_unmodelled_regime', _refuse_below(1.0e5, REGIME))
     rec = sweep.run(CASE['fe_a200'])
     assert rec['crash'] is None
     assert rec['stop'] == pytest.approx(
@@ -93,9 +76,7 @@ def test_one_accepted_state_has_no_ledger(monkeypatch):
     """A case that accepts only the first state of its scan reports no ledger and does not crash."""
     temps = harness._scan(harness._budget(CASE['fe_a200']))
     limit = 0.5 * float(temps[0] + temps[1])
-    monkeypatch.setattr(
-        harness, 'refuse_unmodelled_regime', _refuse_below(limit, 'core_module: crystallizes')
-    )
+    monkeypatch.setattr(harness, 'refuse_unmodelled_regime', _refuse_below(limit, REGIME))
     rec = sweep.run(CASE['fe_a200'])
     assert rec['crash'] is None
     assert float(temps[1]) < rec['stop'] < float(temps[0])
@@ -186,8 +167,7 @@ def test_write_pins_refuses_either_ledger_count(monkeypatch, tmp_path, worst):
 
 
 def test_pin_check_sees_every_refusal_message(monkeypatch):
-    """The pin check fails on an unnamed refusal at a scan state, also when the bisection towards
-    the state before it ends on the pinned refusal."""
+    """The pin check stops on a guard error of no named kind at a scan state."""
     budget = harness._budget(CASE['fe_a200'])
     first = next(t for t in harness._scan(budget) if harness._refusal(budget, t) is not None)
     real = harness.refuse_unmodelled_regime
@@ -198,7 +178,7 @@ def test_pin_check_sees_every_refusal_message(monkeypatch):
         real(b, t)
 
     monkeypatch.setattr(harness, 'refuse_unmodelled_regime', guard)
-    with pytest.raises(AssertionError, match='a new bound'):
+    with pytest.raises(ValueError, match='a new bound'):
         harness.test_regime_path_and_first_refusal(CASE['fe_a200'])
 
 

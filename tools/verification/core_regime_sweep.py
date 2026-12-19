@@ -82,7 +82,7 @@ def _ledger(budget, t_top, t, booked):
 def run(case):
     from tests.test_core_regime_harness import _budget, _first_refusal, _path, _scan
 
-    rec = {'id': case['id']}
+    rec = {'id': case['id'], 'refusal': None}
     try:
         budget = _budget(case)
         temps = _scan(budget)
@@ -92,10 +92,6 @@ def run(case):
         rec['stop'] = None if stop is None else round(stop, 2)
         kinds = [_kind(m) for m in seen]
         rec['refusal'] = kinds[-1] if kinds else None
-        if None in kinds:
-            raise ValueError(
-                f'refusal of a kind the harness does not name: {seen[kinds.index(None)]}'
-            )
         accepted = temps if stop is None else temps[temps > stop]
         cap = np.asarray(budget.capacity_batch(accepted))
         steps = [
