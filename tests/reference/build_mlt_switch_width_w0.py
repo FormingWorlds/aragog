@@ -4,12 +4,14 @@ The file holds the outputs of the law at ``mlt_switch_width = 0`` for fixed inpu
 ``compute_mlt`` (kappa_h, kappa_c, Reynolds number, viscous velocity) of the JAX path on the
 gradients ``X`` with D = 0 and D = 1e-6 in 3 regimes (floor-resolving, inviscid, viscous), and
 the right-hand side, kappa_h, kappa_c and dS/dr of the numpy path of the 15-node test solver on
-the profiles ``S0 + d k``. ``source_commit`` names the aragog commit the arrays were made at; a
-build at ``mlt_switch_width = 0`` of a later commit must give the same arrays. At a commit
-whose law has no width (the hard switch only) the build passes no width keyword.
+the profiles ``S0 + d k``. ``source_commit`` names the aragog commit the arrays were made at,
+one whose law has no width (the hard switch only), so the build passes no width keyword there.
+At ``mlt_switch_width = 0`` the current law gives the same arrays except kappa_h at the CMB
+node of 4 profiles (``CMB_NODE_KH`` in ``tests/test_mlt_switch_width.py``).
 
 Usage: ``ARAGOG_TEST_EOS_DIR=<spider_eos of test-data-v1> python
-tests/reference/build_mlt_switch_width_w0.py <source_commit>`` from the repository root.
+tests/reference/build_mlt_switch_width_w0.py <source_commit>`` from the root of a checkout of
+``source_commit``, with this file copied into its ``tests/reference/``.
 """
 
 from __future__ import annotations

@@ -558,11 +558,18 @@ In this section $x = -\partial S/\partial r$, and $a$ is the factor of the invis
 
 ### Zero width gives the hard switch
 
-**Why this check exists.** With $w = 0$ a run must give the results of the hard switch, so that a SPIDER comparison and an older result can be repeated.
+**Why this check exists.** With $w = 0$ a run must give the results of the hard switch, so that a SPIDER comparison and an older result can be repeated, except at the CMB node (below).
 
 **What it tests.** At $w = 0$ the JAX `compute_mlt` runs on 14 gradients from $-1$ to $10^{-4}$, with $D = 0$ and $D = 10^{-6}$, in 3 regimes. The NumPy right-hand side of a 15-node solver runs on 9 entropy profiles. The test compares 57 arrays: $\kappa_h$, $\kappa_c$, the Reynolds number, the viscous velocity, $\mathrm{d}S/\mathrm{d}t$ and $\partial S/\partial r$.
 
-**How we know the right answer.** The stored arrays come from the hard-switch code, made with the builder script in `tests/reference/`. The CMB node takes the law of its own face also at $w = 0$, so its NumPy $\kappa_h$ is that of its own gradient.
+**How we know the right answer.** The stored arrays come from an Aragog commit that has the hard switch only (`source_commit` in the file), made with the builder script in `tests/reference/` run in a checkout of that commit. That code sets $\kappa_h$ at the CMB node to the larger of the mixing-length value of node 1 and the floor of node 0. This code takes the law of the CMB node's own gradient also at $w = 0$ ([Eddy diffusivity at the CMB node](../Explanations/heat_transport.md#eddy-diffusivity-at-the-cmb-node)). The 2 codes give the same 53 arrays (bitwise on macOS arm64) and differ in the NumPy $\kappa_h$ at the CMB node of 4 profiles; the test holds both values:
+
+| Entropy step $d$ of the profile [J kg$^{-1}$ K$^{-1}$] | Stored $\kappa_h$ at the CMB node [m$^2$ s$^{-1}$] | $\kappa_h$ of this code [m$^2$ s$^{-1}$] |
+|---|---|---|
+| 0 | $2.57 \times 10^{-19}$ | 0 |
+| $-2 \times 10^{-3}$ | 25.8 | 9.97 |
+| $-2 \times 10^{-2}$ | 81.6 | 9.97 |
+| $-20$ | 2581 | 9.97 |
 
 **Why it matters.** The hard switch stays available for comparisons with SPIDER and for runs that set `convective_threshold`.
 
@@ -572,9 +579,9 @@ In this section $x = -\partial S/\partial r$, and $a$ is the factor of the invis
 **How to read the plot.** The x axis is the unstable entropy gradient $-\partial S/\partial r$ and the y axis the JAX $\kappa_h$ at $D = 0$, both on log scales. Each colour is one regime of mixing length $l$ and viscosity $\nu$; lines are the new build at $w = 0$ and open circles the stored arrays. The floor-resolving and viscous values are equal up to a gradient of $10^{-4}$, so their curves differ only in the last segment. The circles sit on the lines; the test asserts the residual of each array.
 
 ??? info "Test details"
-    - Reference: `tests/reference/mlt_switch_width_w0.npz` (builder `tests/reference/build_mlt_switch_width_w0.py`)
+    - Reference: `tests/reference/mlt_switch_width_w0.npz` (builder `tests/reference/build_mlt_switch_width_w0.py`); the 4 CMB-node values in `CMB_NODE_KH` of the test file
     - Tolerance: relative $10^{-12}$ for the JAX arrays; for the NumPy arrays $5 \times 10^{-10}$ in $\mathrm{d}S/\mathrm{d}t$, $10^{-10}$ in $\kappa_h$ and $\kappa_c$ and $5 \times 10^{-11}$ in $\partial S/\partial r$, above the $1.19 \times 10^{-10}$ between Linux x86-64 and macOS in $\mathrm{d}S/\mathrm{d}t$
-    - Test id: `tests/test_mlt_switch_width.py::test_zero_width_is_the_hard_switch_of_the_stored_reference`
+    - Test id: `tests/test_mlt_switch_width.py::test_zero_width_is_the_stored_law_except_at_the_cmb_node`
     - Command: `pytest tests/test_mlt_switch_width.py -k zero_width`
 
 ### The NumPy and JAX right-hand sides inside the switch

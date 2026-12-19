@@ -2,7 +2,7 @@
 
 With w > 0 the drive of the law is ``d = x^2 / (x + w)`` of ``x = -dS/dr > 0`` and 0 otherwise,
 and the weight of the kappa_h floor and of a scaled kappa_c is the ramp ``r(x)``
-(``tests/test_mlt_onset_law.py``); with w = 0 the law keeps its hard switch (``tests/reference/mlt_switch_width_w0.npz`` holds its outputs).
+(``tests/test_mlt_onset_law.py``); with w = 0 the law is the hard switch of the stored code except at the CMB node (``tests/reference/mlt_switch_width_w0.npz`` holds the outputs of that code).
 
 Module under test: ``aragog.jax.phase.compute_mlt`` and ``aragog.solver.entropy_state``.
 Physics context: ../docs/Explanations/mixing_length.md.
@@ -38,6 +38,14 @@ G, ALPHA, T, CP = 9.81, 3.0e-5, 4000.0, 1000.0  # the fields of _mesh and _phase
 # rtol per key group of the stored reference: 4 to 10 times the largest spread measured between
 # macOS arm64 and Linux x86-64 (1.19e-10 in dS/dt, 2.42e-11 in kappa, 5.33e-12 in dS/dr, 0 in JAX).
 REF_RTOL = {'_dSdt': 5e-10, '_kh': 1e-10, '_kc': 1e-10, '_dSdr': 5e-11}
+# kappa_h at the CMB node of 4 NumPy profiles: (stored value, value of this law). The stored code
+# sets max(kappa_h of node 1, floor of node 0) there; this law takes the gradient of node 0.
+CMB_NODE_KH = {
+    'np_d0_kh': (2.5720752321566637e-19, 0.0),
+    'np_d-0.002_kh': (25.81557059783354, 9.974522441487345),
+    'np_d-0.02_kh': (81.63598844321261, 9.974522692922202),
+    'np_d-20_kh': (2581.074494230627, 9.97480026499955),
+}
 
 
 def _energy(**kw):
@@ -130,24 +138,32 @@ def test_width_default_is_shared():
 
 
 @needs_eos
-def test_zero_width_is_the_hard_switch_of_the_stored_reference(validation_plot):
-    """At w = 0 both paths give the stored outputs of the hard-switch law (JAX compute_mlt on 14
-    gradients x 2 thresholds x 3 regimes; numpy RHS, kappa_h, kappa_c, dS/dr on 9 profiles).
-    The JAX outputs hold to 1e-12 and the numpy outputs to REF_RTOL of their group: the same
-    source gives up to 1.19e-10 relative between Linux x86-64 and macOS in the numpy dS/dt.
+def test_zero_width_is_the_stored_law_except_at_the_cmb_node(validation_plot):
+    """At w = 0 both paths give the stored outputs of the hard-switch law of the commit that
+    ``source_commit`` names (JAX compute_mlt on 14 gradients x 2 thresholds x 3 regimes; numpy
+    RHS, kappa_h, kappa_c, dS/dr on 9 profiles), except the numpy kappa_h at the CMB node of the
+    4 profiles in CMB_NODE_KH, which holds both values. The JAX outputs hold to 1e-12 and the
+    numpy outputs to REF_RTOL of their group: the same source gives up to 1.19e-10 relative
+    between Linux x86-64 and macOS in the numpy dS/dt.
     The plot shows the JAX kappa_h at D = 0 on the unstable gradients, stored and new."""
     ref = np.load(REF)
     new = build({'mlt_switch_width': 0.0})
     assert sorted(new) == sorted(k for k in ref.files if k != 'source_commit')
     assert {k: np.shape(v) for k, v in new.items()} == {k: ref[k].shape for k in new}
+    expect = {k: ref[k] for k in new}
+    for key, (stored, law) in CMB_NODE_KH.items():
+        assert ref[key][0] == stored, key
+        expect[key] = np.concatenate(([law], ref[key][1:]))
     bad = {}
     for key, value in new.items():
         rtol = next(
             (r for end, r in REF_RTOL.items() if key.startswith('np_') and key.endswith(end)),
             1e-12,
         )
-        if not np.allclose(value, ref[key], rtol=rtol, atol=0.0):
-            bad[key] = float(np.max(np.abs(value - ref[key]) / np.abs(ref[key]).clip(1e-300)))
+        if not np.allclose(value, expect[key], rtol=rtol, atol=0.0):
+            bad[key] = float(
+                np.max(np.abs(value - expect[key]) / np.abs(expect[key]).clip(1e-300))
+            )
     assert not bad, f'max relative difference per key: {bad}'
     unstable = X < 0.0
 
