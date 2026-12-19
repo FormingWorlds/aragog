@@ -14,19 +14,7 @@ on:
       - ready_for_review
   workflow_dispatch:
 
-# Push and PR CI: unit tests only, on ubuntu + macos x py 3.12 / 3.13.
-# Targets <5 min wall. Slow tests (full multi-Myr CVODE solves) live in
-# the scheduled nightly workflow `nightly.yml` instead, alongside coverage
-# enforcement against the 90% floor. Running the slow suite or coverage
-# instrumentation on every push burns ~10 min CI time per commit and gives
-# no bug-finding signal that the unit suite doesn't already cover.
-#
-# Trigger scoping: push fires only on main (release-merge sanity check),
-# pull_request fires on PRs into main (feature-branch validation). With
-# both, every commit on a PR runs exactly one matrix sweep instead of two
-# (push + pull_request would otherwise both fire on a feature-branch
-# push that has an open PR).
-
+# Pull requests and pushes to main run unit tests. Nightly CI runs the full suite.
 permissions:
   contents: read
 
