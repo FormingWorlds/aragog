@@ -16,7 +16,6 @@ from tests.test_entropy_solver_const_properties_smoke import _build_const_proper
 pytestmark = [
     pytest.mark.smoke,
     pytest.mark.timeout(60),
-    pytest.mark.skipif(es._scikits_cvode is None, reason='scikits-odes-sundials not installed'),
 ]
 
 CALLBACKS = ('rootfn', 'nr_rootfns', 'jacfn')

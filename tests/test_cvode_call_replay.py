@@ -1,6 +1,6 @@
 """Replay of one stored CVODE call of a coupled run against its Radau reference.
 
-Module under test: ``aragog.solver.entropy_solver`` (``_cvode_options``, ``_scikits_cvode``) with
+Module under test: ``aragog.solver.entropy_solver`` (``_cvode_options``, ``_cvode``) with
 the JAX right-hand side and Jacobian of ``aragog.solver.cvode_jax`` for ``core_bc =
 'energy_balance'``. The fixture ``reference/cvode_call_3099.npz``, its provenance (aragog commit,
 PALEOS table record) and its Radau reference come from ``reference/build_cvode_call_3099.py``.
@@ -13,7 +13,6 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-import aragog.solver.entropy_solver as es
 from tests.reference import build_cvode_call_3099 as b3099
 from tests.reference.build_cvode_call_3099 import (
     basic,
@@ -28,7 +27,6 @@ from tests.reference.build_cvode_call_3099 import (
 pytestmark = [
     pytest.mark.smoke,
     pytest.mark.timeout(60),
-    pytest.mark.skipif(es._scikits_cvode is None, reason='scikits-odes-sundials not installed'),
 ]
 CVODE_FAULT = (
     'the Newton iteration of CVODE converges falsely on this call: in round-off perturbed starts on '
@@ -61,7 +59,7 @@ def test_the_replay_reaches_the_end_of_the_call_with_the_analytic_jacobian(call)
     assert y_out.shape == (fix['tspan'].size, fix['meta']['n'] + 1)
     np.testing.assert_array_equal(y_out[0], fix['y0'] * fix['sc'])
     assert np.all(np.isfinite(y_out))
-    assert info['jac_calls'] > 0
+    assert info['jac_calls'] == info['NumJacEvals'] > 0
 
 
 def test_the_padded_table_entries_do_not_change_the_returned_replay(call, monkeypatch):
