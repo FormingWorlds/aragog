@@ -6,8 +6,9 @@ and a 100-year solve on the NumPy RHS and on the JAX CVODE factory. The referenc
 ``tests/reference/mesh_refinement_off_reference.npz`` holds the same arrays from a tree
 without the option, with its commit and platform, written by
 ``tools/verification/generate_mesh_refinement_off_reference.py``.
-Invariants: the mesh arrays and the RHS equal to 1e-10 and the end states to 1e-6
-relative, and the JAX solve calls the JAX RHS in both the reference and the test.
+Invariants: at ``mlt_switch_width = 0``, the switch of the stored tree, the mesh arrays and the
+RHS equal to 1e-10 and the end states to 1e-6 relative, and the JAX solve calls the JAX RHS in
+both the reference and the test.
 """
 
 from __future__ import annotations
@@ -41,6 +42,19 @@ def _generator(monkeypatch):
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
+
+
+def _hard_switch(gen, monkeypatch):
+    """Give the generator case w = 0 on the NumPy and the JAX path."""
+    parameters = gen._parameters
+
+    def at_zero_width(mass_coordinates):
+        p = parameters(mass_coordinates)
+        p.energy.mlt_switch_width = 0.0
+        return p
+
+    monkeypatch.setattr(gen, '_parameters', at_zero_width)
+    assert gen._make_phase_params(gen._parameters(True)).mlt_switch_width == 0.0
 
 
 @pytest.fixture(scope='module')
@@ -79,10 +93,11 @@ def test_the_off_path_mesh_arrays_equal_the_reference(ref, mode, mass_coordinate
 def test_the_refinement_off_path_equals_the_stored_reference(
     ref, mode, mass_coordinates, monkeypatch
 ):
-    """With both cell thicknesses at 0 the mesh arrays and the NumPy RHS equal the reference
-    to 1e-10 and both end states equal it to 1e-6, relative to each value or to the largest value
-    of the array; the margin over 0 is for the round-off of another platform."""
+    """With both cell thicknesses at 0 and w = 0 the mesh arrays and the NumPy RHS equal the
+    reference to 1e-10 and both end states equal it to 1e-6, relative to each value or to the
+    largest value of the array; the margin over 0 is for the round-off of another platform."""
     gen = _generator(monkeypatch)
+    _hard_switch(gen, monkeypatch)
     assert gen.CFG.is_file()
     out = gen._case(mass_coordinates)
     assert out['solve/jax/rhs_calls'] > 0

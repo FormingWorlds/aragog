@@ -196,6 +196,7 @@ def _make_phase_params(params: Parameters) -> PhaseParams:
         bottom_up_grav_sep=params.energy.bottom_up_grav_sep,
         phase_smoothing=params.energy.phase_smoothing,
         separation_viscosity=params.phase_mixed.separation_viscosity,
+        mlt_switch_width=float(params.energy.mlt_switch_width),
     )
 
 
