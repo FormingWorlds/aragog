@@ -87,12 +87,14 @@ def test_the_poisoned_tables_are_nan_where_a_state_reads_padded_entries(call):
 
 
 def test_the_cmb_node_takes_the_offset_of_the_mesh(call):
-    """S_node = S_0 + (r_b0 - r_s0) g, with r_s0 the midpoint of the first 2 basic radii."""
+    """S_node = S_0 + off g with off = r_b0 - r_s0, r_s0 the midpoint of the first 2 basic radii;
+    the stored off of the call is 1.6e-13 from the mesh value (round-off of the run)."""
     fix, y_out, *_ = call
     r_b = np.ravel(fix['data'][0].radii_basic)
-    off = r_b[0] - 0.5 * (r_b[0] + r_b[1])
+    off, n = fix['meta']['off'], fix['meta']['n']
+    assert off == pytest.approx(r_b[0] - 0.5 * (r_b[0] + r_b[1]), rel=1e-12)
     for y in (fix['y0'] * fix['sc'], y_out[-1]):
-        assert node(fix, y) == pytest.approx(y[0] + off * y[fix['meta']['n']], rel=1e-15)
+        assert node(fix, y) == y[0] + off * y[n]
         assert basic(fix, y)[0] == node(fix, y)
 
 
