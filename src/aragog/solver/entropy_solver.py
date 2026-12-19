@@ -5788,7 +5788,7 @@ class EntropySolver:
         MLTDiffusivityError
             When a finite NumPy state gives a negative or non-finite kappa_h or kappa_c; after a
             raise in the energy replay of a scipy call the solver holds the solution of the call
-            start. A call that CVODE fails logs it instead.
+            start. When CVODE fails for another reason, an error of the energy replay is logged.
         """
         if _start is _CALL_START:  # one step count per call, over its repeats and reruns
             self._call_steps = 0
