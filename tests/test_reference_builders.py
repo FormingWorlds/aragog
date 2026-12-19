@@ -1,13 +1,14 @@
-"""The stored CVODE call ``reference/cvode_call_3099.npz`` and the guards of its builder and of the
-case_06 builder.
+"""The stored CVODE call ``reference/cvode_call_3099.npz``, the stored case_06 law state
+``reference/ssc_case_06_onset_law.json``, and the helpers and provenance guards of their builders.
 
 Module under test: ``tests/reference/build_cvode_call_3099.py`` (``cut_eos``, ``windows``,
 ``decode``, ``load_fixture``, ``commit``) and ``tests/reference/build_ssc_case_06_law.py``
-(``main``, ``commit``).
+(``commit``).
 """
 
 from __future__ import annotations
 
+import copy
 import json
 import subprocess
 from pathlib import Path
@@ -16,11 +17,14 @@ import numpy as np
 import pytest
 
 import aragog
+from aragog.config.energy import MLT_SWITCH_WIDTH_DEFAULT
+from aragog.solver.entropy_solver import SECS_PER_YEAR
 from tests.reference import build_cvode_call_3099 as b3099
 from tests.reference import build_ssc_case_06_law as b06
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 SHA = 'a' * 40
+MAX_RHS = 1.0e-9  # J/kg/K/yr, the steady-state bound of the BC 5 test
 
 
 @pytest.fixture(scope='module')
@@ -139,75 +143,51 @@ def test_a_builder_refuses_a_source_tree_it_cannot_name(
         module.commit()
 
 
-@pytest.fixture
-def case06(tmp_path, monkeypatch):
-    """Run the case_06 builder on a given status, max |dS/dt| and F_bal, with the stored law state
-    as the solve; return the run and its destination, which holds 'kept' before the run."""
-    snap = json.loads((Path(b06.__file__).parent / 'ssc_case_06_onset_law.json').read_text())
-    for k in ('mlt_switch_width', 'git_commit', 'generator'):
-        snap.pop(k)
-    monkeypatch.setattr(b06, 'commit', lambda: SHA)
-    dst = tmp_path / 'case_06.json'
-    dst.write_text('kept', encoding='utf-8')
-
-    def run(status=0, rhs=0.0, bal=1.0):
-        result = {'status': status, 'F_bal': bal}, dict(snap, max_abs_rhs_J_kg_K_yr=rhs)
-        monkeypatch.setattr(b06, 'run_single_steady_case', lambda spec: result)
-        b06.main(str(dst))
-        return snap
-
-    return run, dst
+@pytest.fixture(scope='module')
+def case06():
+    """The stored case_06 law state and the case_06 entry of the case list."""
+    ref = Path(__file__).parent / 'reference'
+    cases = json.loads((ref / 'ssc_scaling_exponents_benchmarks.json').read_text('utf-8'))
+    spec = next(c for c in cases['cases_spec'] if c['case_id'] == 'case_06')
+    return json.loads((ref / 'ssc_case_06_onset_law.json').read_text('utf-8')), spec
 
 
-BAL_TOL = 2.621e-5  # MAX_RHS max(T) / (H yr) of the stored state
+def test_the_stored_case_06_law_state_is_steady(case06):
+    """The law at its default width; finite positive temperatures and heat production H; max
+    |dS/dt| below 1e-9 J/kg/K/yr; and, with no heat through the CMB, the finite-volume balance
+    |F_top A_top / (H M) - 1| = |sum m T dS/dt| / (H M yr) <= max |dS/dt| max(T) / (H yr), plus
+    eps R_out / (D / 2n), the round-off of the half-cell width at the surface."""
+    snap, spec = case06
+    t, h, rhs = np.asarray(snap['T_stag_final']), snap['H_W_per_kg'], np.abs(snap['rhs_final'])
+    assert snap['mlt_switch_width'] == MLT_SWITCH_WIDTH_DEFAULT
+    assert np.all(np.isfinite(t) & (t > 0.0)) and np.isfinite(h) and h > 0.0
+    assert np.all(rhs < MAX_RHS) and snap['max_abs_rhs_J_kg_K_yr'] == rhs.max()
+    f, rho = spec['R_in_m'] / spec['R_out_m'], spec.get('rho_kg_per_m3', 4000.0)
+    bal = snap['F_top_W_m2'] / (rho * h * spec['D_m'] * (1.0 + f + f * f) / 3.0)
+    eps = np.finfo(float).eps * spec['R_out_m'] * 2 * t.size / spec['D_m']
+    assert abs(bal - 1.0) <= rhs.max() * t.max() / (h * SECS_PER_YEAR) + eps, bal - 1.0
 
 
 @pytest.mark.parametrize(
-    'status, rhs, bal',
+    'key, value',
     [
-        (-1, 0.0, 1.0),
-        (1, 0.0, 1.0),
-        (0, 1.0e-9, 1.0),
-        (0, 2.0e-9, 1.0),
-        (0, float('nan'), 1.0),
-        (0, -2.0e-9, 1.0),
-        (0, -float('inf'), 1.0),
-        (0, 0.0, 0.5),
-        (0, 0.0, 1.0 + 1.01 * BAL_TOL),
-        (0, 0.0, float('nan')),
+        ('T_stag_final', float('inf')),
+        ('T_stag_final', float('nan')),
+        ('T_stag_final', -5.0),
+        ('rhs_final', 1.0e-9),
+        ('H_W_per_kg', float('inf')),
+        ('F_top_W_m2', 8.510673781559167),  # 20 ppm above the stored flux
+        ('mlt_switch_width', 0.0),
     ],
     ids=str,
 )
-def test_the_case_06_builder_refuses_a_state_that_is_not_steady(case06, status, rhs, bal):
-    """A status other than 0, a max |dS/dt| not in [0, 1e-9) J/kg/K/yr, or a surface flux off the
-    heat production by more than the residual allows is refused, and the destination keeps its
-    content."""
-    run, dst = case06
-    with pytest.raises(RuntimeError, match='not steady'):
-        run(status, rhs, bal)
-    assert dst.read_text(encoding='utf-8') == 'kept'
-
-
-def test_the_case_06_builder_writes_a_state_just_inside_its_bounds(case06):
-    """max |dS/dt| one float below 1e-9 and F_bal within 0.99 of its bound give the snapshot with
-    the width of the law and the commit."""
-    run, dst = case06
-    snap = run(0, np.nextafter(b06.MAX_RHS, 0.0), 1.0 - 0.99 * BAL_TOL)
-    out = json.loads(dst.read_text(encoding='utf-8'))
-    assert out['git_commit'] == SHA
-    assert out['mlt_switch_width'] == b06.MLT_SWITCH_WIDTH_DEFAULT
-    assert out['T_stag_final'] == snap['T_stag_final']
-    stored = json.loads((Path(b06.__file__).parent / 'ssc_case_06_onset_law.json').read_text())
-    tol = b06.MAX_RHS * max(stored['T_stag_final']) / (stored['H_W_per_kg'] * b06.SECS_PER_YEAR)
-    assert tol == pytest.approx(BAL_TOL, rel=1e-3)
-
-
-def test_the_case_06_builder_refuses_an_infinite_temperature(tmp_path, monkeypatch):
-    """An infinite temperature makes the balance bound infinite and is no steady state."""
-    snap = json.loads((Path(b06.__file__).parent / 'ssc_case_06_onset_law.json').read_text())
-    snap['T_stag_final'][3] = float('inf')
-    monkeypatch.setattr(b06, 'commit', lambda: SHA)
-    result = {'status': 0, 'F_bal': 0.5}, snap
-    monkeypatch.setattr(b06, 'run_single_steady_case', lambda spec: result)
-    with pytest.raises(RuntimeError, match='not steady'):
-        b06.main(str(tmp_path / 'case_06.json'))
+def test_a_case_06_state_that_is_not_steady_fails_the_check(case06, key, value):
+    """A temperature that is infinite, NaN or negative, |dS/dt| at 1e-9 J/kg/K/yr, infinite heat
+    production, a surface flux 20 ppm off the heat production, or the hard switch fails it."""
+    snap = copy.deepcopy(case06[0])
+    if isinstance(snap[key], list):
+        snap[key][3] = value
+    else:
+        snap[key] = value
+    with pytest.raises(AssertionError):
+        test_the_stored_case_06_law_state_is_steady((snap, case06[1]))
