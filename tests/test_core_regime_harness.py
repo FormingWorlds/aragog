@@ -27,6 +27,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
@@ -269,12 +270,12 @@ def _solid(t, g, t_m):
     return _solid_of(t * g - t_m)
 
 
-def _solid_of(s):
+def _solid_of(s, xp=np):
     """Solid fraction of each cell from the superheat ``s`` [K] at the nodes, linear in cells."""
     a, b = s[:-1], s[1:]
     mixed = (a < 0) != (b < 0)
-    cut = np.where(mixed, a / np.where(mixed, a - b, 1.0), 0.0)
-    return np.where(mixed, np.where(a < 0, cut, 1.0 - cut), (a < 0).astype(float))
+    cut = xp.where(mixed, a / xp.where(mixed, a - b, 1.0), 0.0)
+    return xp.where(mixed, xp.where(a < 0, cut, 1.0 - cut), (a < 0).astype(float))
 
 
 def _enriched_liquidus(budget):
@@ -284,65 +285,78 @@ def _enriched_liquidus(budget):
     fraction); None for a curve that does not enrich."""
     curve = budget.melting_curve
     if isinstance(curve, AlloyLiquidus):
-        return lambda pres, m: np.asarray(curve.t_melt(pres, budget.composition(m)))
+        return lambda pres, m: curve.t_melt(pres, budget.composition(m))
     if isinstance(curve, IronMeltingCurve) and curve.light_element_fraction * curve.depression:
         x0, dep = curve.light_element_fraction, curve.depression
         m_core = float(budget.profiles.enclosed_mass(budget.profiles.r_cmb))
         return lambda pres, m: (
-            np.asarray(curve.t_melt_pure(pres))
-            * (1.0 - dep * x0 * m_core / max(m_core - m, 1e-300 * m_core))
+            curve.t_melt_pure(pres)
+            * (1.0 - dep * x0 * m_core / jnp.maximum(m_core - m, 1e-300 * m_core))
         )
     return None
 
 
-def _enriched_solid(liquidus, t_ad, pressure, dm):
-    """Solid fraction of each cell for in-place freezing of an enriching core: a cell is solid
-    below ``liquidus(pressure, M_s)``, with M_s the root of M_solid(M_s) = M_s by bisection;
-    the left side falls as M_s grows while the liquidus falls with enrichment. ``t_ad`` [K] and
-    ``pressure`` [Pa] are at the cell edges. Independent of the boundary search of the budget."""
+def _enriched_solid(liquidus, g, pres, dm, temps):
+    """Solid fraction [state, cell] for in-place freezing of an enriching core at the CMB
+    temperatures ``temps`` [K]: a cell is solid below ``liquidus(pres, M_s)``, with M_s the root
+    of M_solid(M_s) = M_s by 60 bisections; the left side falls as M_s grows while the liquidus
+    falls with enrichment. ``g`` (adiabat factor) and ``pres`` [Pa] are at the cell edges.
+    Independent of the boundary search of the budget."""
+    g, pres, dm = jnp.asarray(g), jnp.asarray(pres), jnp.asarray(dm)
 
-    def solid(m):
-        return _solid_of(t_ad - liquidus(pressure, m))
+    def root(t):
+        def solid(m):
+            return _solid_of(t * g - liquidus(pres, m), jnp)
 
-    lo, hi = 0.0, float(np.sum(dm))
-    for _ in range(60):
-        mid = 0.5 * (lo + hi)
-        lo, hi = (mid, hi) if solid(mid) @ dm > mid else (lo, mid)
-    return solid(0.5 * (lo + hi))
+        def halve(_, bracket):
+            lo, hi = bracket
+            mid = 0.5 * (lo + hi)
+            up = solid(mid) @ dm > mid
+            return jnp.where(up, mid, lo), jnp.where(up, hi, mid)
+
+        lo, hi = jax.lax.fori_loop(0, 60, halve, (0.0, jnp.sum(dm)))
+        return solid(0.5 * (lo + hi))
+
+    return np.asarray(jax.jit(jax.vmap(root))(jnp.asarray(temps)))
 
 
 def _assert_in_place_latent(budget, temps, latent_heat, d_t=1e-3):
     """Latent capacity (capacity less secular and gravitational) of each state with solid
     against in-place freezing on a radial grid, a central difference over ``d_t`` [K]: 20,000
-    cells and the melting curve of ``_radial``, or for an enriching core 2,000 cells of
+    cells and the melting curve of ``_radial``, or for an enriching core 4,000 cells of
     ``_enriched_solid``, the latent heat per kg the prescribed value or the adiabat times
     ``ds_fusion``; to 1e-3 of the secular capacity. 200 states over the 150 K below freeze-out
-    are added, where the liquid left there freezes. The reference keeps each crystal where it
-    forms; a model of sinking and remelting crystals changes it with the model."""
+    are added, where the liquid left there freezes; states within 10 ``d_t`` of onset or
+    freeze-out are left out, and for an enriching core those within 1 K of a kink of the budget,
+    where a cell of the reference smooths the step in the slope of the liquidus. The reference
+    keeps each crystal where it forms; a model of sinking and remelting crystals changes it with
+    the model."""
     temps = np.union1d(temps, np.linspace(budget.t_freeze - 150.0, budget.t_freeze, 200))
-    codes = np.asarray(budget.regime_batch(temps))
-    temps = temps[codes != 0]
-    c_sec = float(budget.secular_capacity())
     liquidus = _enriched_liquidus(budget)
+    keep = np.asarray(budget.regime_batch(temps)) != 0
+    for edge in (budget.t_onset, budget.t_freeze):
+        keep &= np.abs(temps - edge) > 10.0 * d_t
     if liquidus is not None:
-        r, dm = _cells(budget, 2000)
+        for kink in np.asarray(budget._kinks):
+            keep &= np.abs(temps - kink) > 1.0
+    temps = temps[keep]
+    c_sec = float(budget.secular_capacity())
+    if liquidus is not None:
+        r, dm = _cells(budget, 4000)
         g, pres = np.asarray(budget.profiles.adiabat(r, 1.0)), budget.profiles.pressure(r)
-
-        def released(t):
-            heat = (
-                latent_heat
-                if latent_heat is not None
-                else (g[1:] + g[:-1]) * t / 2 * budget.ds_fusion
-            )
-            lo, hi = (_enriched_solid(liquidus, g * (t + s), pres, dm) for s in (-d_t, d_t))
-            return (lo - hi) @ (heat * dm) / (2.0 * d_t)
+        lo, hi = (_enriched_solid(liquidus, g, pres, dm, temps + s) for s in (-d_t, d_t))
+        heat = latent_heat
+        if heat is None:
+            heat = (g[1:] + g[:-1]) / 2.0 * temps[:, None] * budget.ds_fusion
+        radial = np.sum((lo - hi) * heat * dm, axis=1) / (2.0 * d_t)
     else:
         g, t_m, lat = _radial(budget, 20000, latent_heat)
-
-        def released(t):
-            return (_solid(t - d_t, g, t_m) - _solid(t + d_t, g, t_m)) @ lat / (2.0 * d_t)
-
-    radial = np.array([released(t) for t in temps])
+        radial = np.array(
+            [
+                (_solid(t - d_t, g, t_m) - _solid(t + d_t, g, t_m)) @ lat / (2.0 * d_t)
+                for t in temps
+            ]
+        )
     latent = (
         np.asarray(budget.capacity_batch(temps))
         - c_sec
@@ -350,6 +364,15 @@ def _assert_in_place_latent(budget, temps, latent_heat, d_t=1e-3):
     )
     assert np.max(radial) > 0.1 * c_sec
     assert np.max(np.abs(latent - radial)) < 1e-3 * c_sec
+
+
+@pytest.mark.physics_invariant
+def test_in_place_reference_on_an_accepted_alloy():
+    """The in-place reference of ``test_every_state_is_accepted`` holds on every state of an alloy
+    that grows its inner core from the centre, a regime the budget books."""
+    case = BY_ID['bottom_up_s05_a080']
+    budget = _budget(case)
+    _assert_in_place_latent(budget, _scan(budget), _latent_heat(case))
 
 
 def _assert_light_element_balance(budget, temps):
