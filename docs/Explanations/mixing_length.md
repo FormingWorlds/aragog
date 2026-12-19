@@ -36,14 +36,14 @@ This is the Abe (1993) two-regime form; SPIDER implements it as a hard `if/else`
 
 A phase-modulated diffusivity floor `kappah_floor` is an Aragog addition. It lifts the eddy diffusivity in unstable cells by an amount that follows the melt fraction. SPIDER has no such floor, so the 2 codes agree only where the floor is off ([Heat transport](heat_transport.md#phase-modulated-floor)).
 
-The implementation is inlined in `EntropyState.update` (numpy path, `src/aragog/solver/entropy_state.py`) and packaged as `aragog.jax.phase.compute_mlt` (JAX path), with bit-identity tested in `tests/test_jax_entropy.py`.
+The [comparison inside the switch](../Validation/numerics.md#the-numpy-and-jax-right-hand-sides-inside-the-switch) tests the rates from NumPy (`EntropyState.update`) and JAX (`aragog.jax.phase.compute_mlt`) at a relative tolerance of $5\times10^{-10}$.
 
 When solid-state mantle rheology is enabled, the mixing-length profile boundary slopes depend on the viscosity contrast in the boundary layer. See [Solid-state convection](solid_state_convection.md) for the slope scaling and parameterization.
 
 ## The switch at zero entropy gradient
 
 How does the mixing-length law turn on where the entropy gradient changes sign?
-With a hard switch, $\kappa_h$ is 0 on one side of $\partial S/\partial r = 0$ and rises as $(-\partial S/\partial r)^{1/2}$ on the other side, with an infinite slope at 0, and the floor turns on with a step there.
+For the hard switch at $D=0$, let $x=-\partial S/\partial r>0$. Without a floor the inviscid limit gives $\kappa_h\propto\sqrt{x}$ with an infinite slope at zero. The viscous limit gives $\kappa_h\propto x$ with a finite slope. A nonzero floor introduces a step.
 By default Aragog turns the mixing-length law on over a small width $w$ (`energy.mlt_switch_width`, default $10^{-8}$ J kg$^{-1}$ K$^{-1}$ m$^{-1}$) on the unstable side only.
 A face with $\partial S/\partial r \ge 0$ carries no eddy flux (exceptions: [No eddy flux on a stable face](#no-eddy-flux-on-a-stable-face)), as with the analytic hard switch and its JAX code at `convective_threshold` = 0; the NumPy hard switch keeps a residual drive at $\partial S/\partial r = 0$.
 
@@ -54,7 +54,7 @@ d(x) = \frac{x^2}{x + w}\ (x > 0), \quad d(x) = 0\ (x \le 0), \qquad r(x) = s^2 
 $$
 
 $d$ replaces $\max(x, 0)$ in the viscous and inviscid velocity scales $v_\mathrm{visc}$ and $v_\mathrm{inv}$ ([Heat transport](heat_transport.md#eddy-diffusivity)).
-$r$ multiplies the floor and the chemical eddy diffusivity $\kappa_c$: it is 0 for $x \le 0$, rises with a continuous slope, and is 1 for $x \ge w$.
+$r$ multiplies the floor and the scaled chemical eddy diffusivity $\kappa_c$: it is 0 for $x \le 0$, rises with a continuous slope, and is 1 for $x \ge w$.
 So the convective flux and its derivative with respect to the gradient are continuous at $x = 0$, which the Jacobian of the solver needs.
 The maximum of the mixing-length value and the floor keeps a kink where the 2 are equal, as with the hard switch.
 
@@ -77,7 +77,7 @@ For a melt cell with $l = 10^5$ m, $\alpha = 3\times10^{-5}$ K$^{-1}$, $g = 9.81
 
 **Known limit.** The ratio $\kappa_h/\kappa_{h,0}$ is above 0.9 only for $x > 4.26w$ on the inviscid branch and $x > 9w$ on the viscous branch, and above 0.99 only for $x > 49.3w$ and $x > 99w$.
 Faces with gradients of a few $w$ carry less heat than with the hard switch.
-On the viscous branch of a steady solid-state convection case, the largest relative change of $\kappa_h$ is $2.1 \times 10^{-5}$, equal to the largest $w/x$ of its faces ([Validation](../Validation/numerics.md#the-switch-at-zero-entropy-gradient)).
+On the viscous branch of a steady solid-state convection case, the largest relative change of $\kappa_h$ is $2.1 \times 10^{-5}$, consistent with the maximum of $w/(x+w)$ over its faces ([Validation](../Validation/numerics.md#the-switch-at-zero-entropy-gradient)).
 
 Limits:
 
@@ -130,10 +130,11 @@ With `inner_boundary_condition = 1` every node, the CMB node (node 0) included, 
 With `inner_boundary_condition = 2` and `3` node 0 takes the mixing-length value of node 1, or its own floor, whichever is larger.
 With `nearest_boundary` the mixing length at the CMB is 0, so with `inner_boundary_condition = 1` node 0 has no mixing-length value and only its floor can carry heat by eddy diffusion.
 With `inner_boundary_condition = 1` and `core_bc` `energy_balance` or `gradient`, the eddy diffusivity of node 0 is part of the CMB heat flux $F_\mathrm{cmb}$.
-For that combination Aragog refuses `nearest_boundary` with a `ValueError` when the solver is built; use `constant` or another `core_bc`.
+For that combination Aragog refuses `nearest_boundary` with a `ValueError` when the solver is built; use `constant` with a positive fraction or another `core_bc`. A zero constant fraction is accepted outside surface mode 5 but removes the mixing-length contribution throughout the mantle.
 With `inner_boundary_condition = 3` node 0 sets $F_\mathrm{cmb}$ with the mixing-length value of node 1; with `2`, and with `1` and the other `core_bc` settings, node 0 does not set $F_\mathrm{cmb}$. Both profiles are allowed in these cases.
 
-**Where this is checked.** [CMB eddy flux](../Validation/cmb_eddy_flux.md) checks the CMB rule in coupled runs with the `constant` profile.
+**Where this is checked.** [CMB eddy flux](../Validation/cmb_eddy_flux.md) checks the CMB rule as the entropy difference between the lowest cells changes sign.
+JAX CVODE does not support a prescribed CMB flux (`inner_boundary_condition = 2`) with `energy_balance`. Set `use_jax_jacobian = false` for this combination.
 The [PROTEUS validation page](https://proteus-framework.org/PROTEUS/Validation/interior_energetics/aragog.html) shows both profiles on several meshes.
 
 ## Boundary-layer theory in companion codes

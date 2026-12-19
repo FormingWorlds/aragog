@@ -1107,9 +1107,11 @@ class EntropyState:
 
     @property
     def is_convective(self) -> npt.NDArray:
-        """Mask of the basic nodes with dS/dr < 0. With a switch width w > 0 the mixing-length
-        flux also acts where the mask is False, so it is the sign of dS/dr, not the set of nodes
-        that convect."""
+        """Mask of basic nodes with dS/dr < 0.
+
+        A constant diffusivity, a hard-switch floor or a CMB diffusivity taken from
+        node 1 can give a flux outside this mask.
+        """
         return self._is_convective
 
     @property

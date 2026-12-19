@@ -126,10 +126,11 @@ class EnergyConfig:
         Width w [J/kg/K/m] of the onset of the mixing-length law at dS/dr = 0. With w > 0 and
         x = -dS/dr the drive is ``x^2 / (x + w)`` for x > 0 in place of ``max(x, 0)``, and the
         weight ``r = s^2 (3 - 2 s)``, ``s = clip(x / w, 0, 1)``, multiplies the kappa_h floor and
-        a scaled kappa_c, so a face with dS/dr >= 0 carries no eddy flux and the convective flux
-        is continuously differentiable in dS/dr. Default 1e-8; 0 gives the hard switch. A width above 0 must lie in [1e-30, 1e3] and
-        needs convective_threshold 0: the pair is checked when the config is built and again
-        when a solver state is built from it, not when one field is set later.
+        a scaled kappa_c. On stable faces both scaled diffusivities vanish, except for
+        kappa_h copied from node 1 at the CMB with inner boundary condition 2 or 3.
+        Negative settings specify constant values before the thermal floor acts.
+        Default 1e-8. Zero gives the hard switch. A positive width must lie in [1e-30, 1e3]
+        and requires convective_threshold 0 at configuration and state initialisation.
     bottom_up_grav_sep : bool
         SPIDER-analogue bottom-up gate for the gravitational
         mass-flux: only allow melt/solid separation across an
