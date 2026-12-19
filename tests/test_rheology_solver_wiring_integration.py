@@ -72,13 +72,19 @@ def _assert_matches_main_reference(
     )
 
 
+# dS/dt of the bottom cell and of the CMB gradient, melt profile of the energy_balance case at w = 0
+EB_MELT_CMB_DSDT = (-4514850.582721867, -184.20495526664484)
+
+
 @needs_eos
 def test_rheology_off_preserves_main_rhs_and_solve(caplog) -> None:
     """When rheology is disabled, zero rheology core functions are invoked,
-    and RHS and solve outputs match the pinned main reference across all 54 arrays
-    (tolerance 1e-12 per RHS and 1e-9 per solve, relative to each value or to the
-    largest value of the array). The JAX solve, here and in the reference, runs on the
-    JAX RHS with the analytic Jacobian (option Z)."""
+    and RHS and solve outputs at mlt_switch_width = 0 match the pinned main reference across
+    all 54 arrays (tolerance 1e-12 per RHS and 1e-9 per solve, relative to each value or to the
+    largest value of the array). The energy_balance arrays use the constant mixing-length
+    profile; in its melt profile the 2 entries that follow F_cmb take kappa_h of the CMB node
+    itself (inner_boundary_condition = 1) and are asserted apart. The JAX solve, here and in
+    the reference, runs on the JAX RHS with the analytic Jacobian (option Z)."""
     counts_off = _measure_numpy_rhs_counts(SolidRheologyParams(enabled=False))
     assert counts_off['arrhenius_viscosity_core'] == 0
     assert counts_off['yield_stress_core'] == 0
@@ -144,7 +150,7 @@ def test_rheology_off_preserves_main_rhs_and_solve(caplog) -> None:
                 core_bc='quasi_steady',
                 inner_boundary_condition=1,
             ),
-            energy=replace(raw_params.energy, **en),
+            energy=replace(raw_params.energy, mlt_switch_width=0.0, **en),
         )
         solver = EntropySolver(
             params, entropy_eos=entropy_eos_copy(eos_dir, identity_alpha=True)
@@ -180,6 +186,7 @@ def test_rheology_off_preserves_main_rhs_and_solve(caplog) -> None:
             bottom_up_grav_sep=params.energy.bottom_up_grav_sep,
             phase_smoothing=params.energy.phase_smoothing,
             separation_viscosity=params.phase_mixed.separation_viscosity,
+            mlt_switch_width=0.0,
         )
         r_cmb = float(mesh_jax.radii_basic[0])
         r_next = float(mesh_jax.radii_basic[1])
@@ -217,12 +224,13 @@ def test_rheology_off_preserves_main_rhs_and_solve(caplog) -> None:
     # 2. 6 energy_balance RHS arrays
     params_eb = replace(
         raw_params,
-        mesh=replace(raw_params.mesh, number_of_nodes=20),
+        mesh=replace(raw_params.mesh, number_of_nodes=20, mixing_length_profile='constant'),
         boundary_conditions=replace(
             raw_params.boundary_conditions,
             core_bc='energy_balance',
             inner_boundary_condition=1,
         ),
+        energy=replace(raw_params.energy, mlt_switch_width=0.0),
     )
     solver_eb = EntropySolver(
         params_eb, entropy_eos=entropy_eos_copy(eos_dir, identity_alpha=True)
@@ -262,6 +270,7 @@ def test_rheology_off_preserves_main_rhs_and_solve(caplog) -> None:
         bottom_up_grav_sep=params_eb.energy.bottom_up_grav_sep,
         phase_smoothing=params_eb.energy.phase_smoothing,
         separation_viscosity=params_eb.phase_mixed.separation_viscosity,
+        mlt_switch_width=0.0,
     )
     r_cmb_eb = float(mesh_jax_eb.radii_basic[0])
     r_next_eb = float(mesh_jax_eb.radii_basic[1])
@@ -292,16 +301,18 @@ def test_rheology_off_preserves_main_rhs_and_solve(caplog) -> None:
     for name, y in profs_eb.items():
         rhs_np = solver_eb.dSdt(0.0, y)
         rhs_jax = np.asarray(dSdt_energy_balance(0.0, jnp.asarray(y), args_eb))
-        _assert_matches_main_reference(
-            rhs_np,
-            ref['rhs/energy_balance/' + name + '/np'],
-            'rhs/energy_balance/' + name + '/np',
-        )
-        _assert_matches_main_reference(
-            rhs_jax,
-            ref['rhs/energy_balance/' + name + '/jax'],
-            'rhs/energy_balance/' + name + '/jax',
-        )
+        for path, rhs in (('np', rhs_np), ('jax', rhs_jax)):
+            key = f'rhs/energy_balance/{name}/{path}'
+            if name != 'melt':
+                _assert_matches_main_reference(rhs, ref[key], key)
+                continue
+            # The CMB node takes kappa_h of its own gradient (dS/dr = -1e-4), main that of
+            # node 1 (-7.8e-4): F_cmb falls from 1.43e10 to 4.98e9 W/m2, which moves dS/dt of
+            # the bottom cell (index 0) and of the CMB gradient (index -1).
+            _assert_matches_main_reference(rhs[1:-1], ref[key][1:-1], key)
+            cmb = rhs[[0, -1]]
+            assert cmb == pytest.approx(EB_MELT_CMB_DSDT, rel=1e-12), key
+            assert np.all(np.abs(cmb / ref[key][[0, -1]] - 1.0) > 0.05), key
 
     # 3. 6 short solve() trajectory arrays (100 yr, 20 nodes)
     with importlib.resources.as_file(
@@ -313,6 +324,7 @@ def test_rheology_off_preserves_main_rhs_and_solve(caplog) -> None:
     c_solve.mesh.surface_cell_thickness = 0.0
     c_solve.solver.end_time = 100.0
     c_solve.solver.cvode_max_steps = 100
+    c_solve.energy.mlt_switch_width = 0.0
     eos_inst = EntropyEOS(str(eos_dir))
 
     s_np = EntropySolver(c_solve, entropy_eos=eos_inst)
