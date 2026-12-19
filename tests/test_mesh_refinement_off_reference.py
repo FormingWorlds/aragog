@@ -120,3 +120,28 @@ def test_the_refinement_off_path_equals_the_stored_reference(
     for key, rtol in checks:
         e = expected[key]
         np.testing.assert_allclose(out[key], e, rtol=rtol, atol=rtol * scale[key], err_msg=key)
+
+
+@pytest.mark.integration
+@pytest.mark.physics_invariant
+@needs_eos
+@pytest.mark.parametrize('mass_coordinates', [True, False], ids=['mass', 'radius'])
+def test_the_generator_jax_rhs_takes_the_numpy_cmb_rule(mass_coordinates, monkeypatch):
+    """abe_solid has inner boundary condition 3, so the CMB node takes the rule of node 1; the
+    generator's JAX CVODE right-hand side equals the NumPy one to 1e-8 of the largest rate on the
+    profile S = 6000 - 0.1 i J/kg/K, where the 2 CMB rules give cell 0 rates of opposite sign."""
+    gen = _generator(monkeypatch)
+    p = gen._parameters(mass_coordinates)
+    assert p.boundary_conditions.inner_boundary_condition == 3
+    s = gen._solver(p)
+    y = np.asarray(s._S0, dtype=float).copy()
+    y[: s._n_stag] = 6000.0 - 0.1 * np.arange(s._n_stag)
+    f_np = np.ravel(s.dSdt(0.0, y))
+    sc = s._build_nondim_scales()
+    rhs, _ = gen._jax_factory(s, p, [0])(sc, s._core_bc)
+    scale = np.asarray(sc.state_scale)
+    off = 0.0 if sc.state_offset is None else np.asarray(sc.state_offset)
+    y_dot = np.zeros_like(y)
+    rhs(0.0, (y - off) / scale, y_dot)
+    f_jax = y_dot * scale / float(sc.t_ref)
+    np.testing.assert_allclose(f_jax, f_np, rtol=0.0, atol=1e-8 * np.max(np.abs(f_np)))
