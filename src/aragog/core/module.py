@@ -35,7 +35,11 @@ from aragog.core.profiles_tabulated import (
     TabulatedCoreProfiles,
     is_positive_number,
 )
-from aragog.core.regime import crystallization_regime, refuse_unmodelled_regime
+from aragog.core.regime import (
+    REGIME_FULLY_FROZEN,
+    crystallization_regime,
+    refuse_unmodelled_regime,
+)
 
 logger = logging.getLogger('fwl.' + __name__)
 
@@ -428,6 +432,7 @@ class CoreModule:
         self.budget = budget
         if budget.fronts is not None:
             self.unresolved_heat = 0.0
+            self.plateau_loss = 0.0
         self.entropy = entropy
         self.t_cmb = float(t_cmb)
         self.q_radio = float(q_radio)
@@ -503,17 +508,28 @@ class CoreModule:
         sec = float(b.secular_capacity())
         temps = [self.t_cmb]
         carry = self.unresolved_heat
+        loss = self.plateau_loss
         for q in (power[:-1] + power[1:]) / 2:
             target = (self.q_radio - q) * h + carry
             start = temps[-1]
 
-            # Latent heat is non-negative per kg. Secular cooling bounds the step.
+            if not _np.isfinite(target):
+                raise ValueError('retained freezing needs a finite heat increment')
+            if b.fractionating and b.fronts.jump_temp is not None:
+                temp, loss, carry = b.fronts.invert(start, target - loss, sec)
+                if not temp > 0:
+                    raise ValueError('core temperature must remain positive')
+                temps.append(temp)
+                continue
+
             def residual(delta):
                 return b.heat_change(start, delta) - target
 
-            if not _np.isfinite(target):
-                raise ValueError('retained freezing needs a finite heat increment')
             lo, hi = sorted((0.0, _np.nextafter(target / sec, target)))
+            if b.fractionating and target:
+                # Downward mixing can absorb heat, so the secular estimate need not bracket.
+                while residual(lo) > 0 or residual(hi) < 0:
+                    lo, hi = 2 * lo, 2 * hi
             delta = brentq(residual, lo, hi, xtol=_np.finfo(float).tiny) if target else 0.0
             temps.append(start + delta)
             if not temps[-1] > 0:
@@ -522,11 +538,23 @@ class CoreModule:
             carry = -residual(temps[-1] - start)
         refuse_unmodelled_regime(b, temps)
         self.unresolved_heat = carry
+        self.plateau_loss = loss
         self.last_times = jnp.asarray(times)
         self.last_t_cmb = jnp.asarray(temps)
         self.last_q_cmb = jnp.asarray(power)
         self.t_cmb = temps[-1]
         return self.t_cmb
+
+    def solid_mass(self) -> float:
+        """Mass of all solid [kg], including partial progress on a plateau."""
+        b = self.budget
+        mass = float(b.solid_mass(self.t_cmb))
+        if b.fronts is None or not self.plateau_loss:
+            return mass
+        f = b.fronts
+        i = int(f.jump_index(self.t_cmb))
+        fraction = self.plateau_loss / (f.jump_heat[i] - f.jump_heat[i - 1])
+        return float(mass + fraction * (f.jump_mass[i] - f.jump_mass[i - 1]))
 
     def diagnostics(self, q_cmb: float | None = None) -> dict:
         """Current core state as plain floats.
@@ -560,9 +588,38 @@ class CoreModule:
                 not b.fractionating
                 and (b.c_light or getattr(b.melting_curve, 'light_element_fraction', 0))
             )
+            total = float(b.profiles.enclosed_mass(b.profiles.r_cmb))
+            solid = self.solid_mass()
+            if (
+                self.plateau_loss
+                and t == b.t_freeze
+                and self.plateau_loss == b.fronts.jump_heat[1]
+            ):
+                radius = float(b.profiles.r_cmb)
+                out.update(
+                    r_icb=radius,
+                    fully_frozen=True,
+                    inner_core_present=True,
+                    regime=REGIME_FULLY_FROZEN,
+                )
+            outside = solid - float(b.profiles.enclosed_mass(radius))
+            out['M_solid_outside_ic_kg'] = outside if outside > 1e-10 * total else 0.0
+            out['core_mixed_across_band'] = getattr(b.fronts, 'band', False)
+            out['core_mixed_under_lid'] = getattr(b.fronts, 'lid', False)
+            out['core_local_freezing'] = bool(b.enriched and t <= b.fronts.isolation)
+            out['core_density_outside_calibration'] = getattr(b.fronts, 'dense', False)
+            out['core_eutectic_extrapolated'] = getattr(b.fronts, 'outside', False)
         if b.tabulated:
             out['core_eos_outside_calibration'] = b.profiles.outside_calibration_fraction(t)
-        if isinstance(b.melting_curve, AlloyLiquidus):
+        if b.fractionating and b.enriched:
+            c = (
+                b.composition(solid)
+                if t > b.fronts.isolation
+                else dict.fromkeys(ELEMENTS, _np.nan)
+            )
+            out.update({f'core_w_{el}_oc': float(c[el]) for el in ELEMENTS})
+            out['core_past_eutectic'] = b.fronts.projected
+        elif isinstance(b.melting_curve, AlloyLiquidus):
             c = {
                 el: float(v)
                 for el, v in b.composition(b.profiles.enclosed_mass(radius)).items()

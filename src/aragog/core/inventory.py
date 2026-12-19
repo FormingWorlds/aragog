@@ -49,3 +49,33 @@ def advance(mass, solid, frozen, growth, bulk, partition, beta, psi):
         ):
             raise ValueError('element inventory does not close')
     return updated, float(beta @ (new - old) @ (psi - psi[-1]))
+
+
+def contact_fraction(bulk, partition, weights):
+    """Liquid fraction at the first composition limit, or zero if none.
+
+    Parameters
+    ----------
+    bulk, partition : array_like
+        Mass fraction and partition ratio of each element.
+    weights : array_like
+        Inverse limiting mass fractions by element, optionally by shell.
+        H and N have unit weight in the eutectic condition after dilution.
+    """
+    c, d, w = map(lambda x: np.asarray(x, dtype=float), (bulk, partition, weights))
+    if not (
+        np.all(np.isfinite(c))
+        and np.all(c >= 0)
+        and np.all((d >= 0) & (d <= 1))
+        and np.all(np.isfinite(w) & (w >= 0))
+    ):
+        raise ValueError('invalid composition limit or partition ratio')
+    lo, hi = np.full(w.shape[1:], np.log(np.finfo(float).tiny)), np.zeros(w.shape[1:])
+    for _ in range(64):
+        mid = (lo + hi) / 2
+        value = sum(
+            weight * x * np.exp((ratio - 1) * mid)
+            for x, ratio, weight in zip(c, d, w, strict=True)
+        )
+        lo, hi = np.where(value >= 1, mid, lo), np.where(value >= 1, hi, mid)
+    return np.where(lo == np.log(np.finfo(float).tiny), 0.0, np.exp(hi))

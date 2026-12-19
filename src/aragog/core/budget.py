@@ -227,8 +227,11 @@ class CoreEnergyBudget:
             if self.tabulated or stratification or capacity_mode != 'profile':
                 raise ValueError('retained freezing needs an unstratified Gaussian profile')
             if self.enriched:
-                raise ValueError('retained freezing needs fixed composition')
-            self.fronts = RetainedFronts(self)
+                from aragog.core.enrichment import EnrichedFronts
+
+                self.fronts = EnrichedFronts(self)
+            else:
+                self.fronts = RetainedFronts(self)
 
     @property
     def partition(self) -> dict:
@@ -606,6 +609,8 @@ class CoreEnergyBudget:
     def _liquid_remains(self, t_cmb):
         """False once the whole core freezes."""
         if self.fronts is not None:
+            if self.fractionating and self.fronts.jump_temp is not None:
+                return t_cmb >= self.fronts.temp[0]
             return t_cmb > self.fronts.events[0]
         return self.superheat(self.profiles.r_cmb, t_cmb) > 0.0
 

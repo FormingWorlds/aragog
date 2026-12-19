@@ -79,7 +79,7 @@ def crystallization_regime(budget: CoreEnergyBudget, t_cmb):
             return jnp.select(
                 [
                     t_cmb >= f.temp[-1],
-                    t_cmb <= f.temp[0],
+                    ~budget._liquid_remains(t_cmb),
                     f.solid_mass(t_cmb)
                     > m(f.central_radius(t_cmb)) + 1e-10 * m(budget.profiles.r_cmb),
                 ],
@@ -177,7 +177,7 @@ def refuse_unmodelled_regime(budget: CoreEnergyBudget, t_cmb) -> None:
         frozen = _mass_fraction(budget, t_cmb, mass)
         if not np.all((frozen >= -1e-10) & (frozen <= 1 + 1e-10)):
             raise ValueError('retained solid mass outside the core mass bounds')
-        if alloy:
+        if alloy and not budget.fractionating:
             _refuse_outer_core_composition(budget, float(t_cmb.min()), 0.0)
         return
     if budget.tabulated:

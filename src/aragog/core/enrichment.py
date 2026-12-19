@@ -9,6 +9,7 @@ from scipy.interpolate import CubicSpline, PchipInterpolator
 from scipy.optimize import brentq
 
 from aragog.core._pytree import register_pytree
+from aragog.core.alloy import AlloyLiquidus
 from aragog.core.budget import OUTER_SUM_MAX
 from aragog.core.fronts import RetainedFronts
 
@@ -74,6 +75,12 @@ class EnrichedFronts:
 
     def __init__(self, budget, *, reference=False):
         """Use complete rejection for the equal-molar-mass iron reference."""
+        self.jump_temp = None
+        if isinstance(budget.melting_curve, AlloyLiquidus):
+            from aragog.core.parcels import build
+
+            self._table(budget, *build(self, budget, reference))
+            return
         if not reference:
             raise ValueError('no terminal law for an unidentified solute')
         self.bulk = budget.c_light or budget.melting_curve.light_element_fraction
@@ -93,6 +100,67 @@ class EnrichedFronts:
         self.temp = jnp.asarray(spline.x)
         self.coeff = jnp.asarray(spline.c)
         self.events = np.array([t[-1], t[0]])
+        if self.jump_temp is not None:
+            self.events = np.unique(np.r_[self.events, self.isolation, self.jump_temp])
+            # Warm edge of each plateau in order of increasing temperature.
+            q = spline(self.jump_temp)
+            self.edge_heat = q[:, 2] + q[:, 3]
+            warm = sec * self.jump_temp - self.edge_heat + self.jump_heat[1:]
+            if not np.all(np.diff(warm) > np.diff(self.jump_heat)[1:]):
+                raise ValueError('overlapping eutectic enthalpy intervals')
+
+    def jump_index(self, t):
+        """Number of parcels with a plateau temperature at or below t [K]."""
+        return jnp.searchsorted(self.jump_temp, t, side='right')
+
+    def work(self, t):
+        """Cumulative gravitational work released [J]."""
+        return self._value(t, 3)
+
+    def invert(self, start, target, sec):
+        """Invert heat [J] between isothermal intervals on a single smooth branch.
+
+        Return temperature [K], loss within the active plateau [J] and the
+        signed energy [J] below the resolution of the temperature. All changes
+        are relative to the warm edge if the start lies on a plateau.
+        """
+        grid, coeff = np.asarray(self.temp), np.asarray(self.coeff)
+
+        def regular(t):
+            """Latent and gravitational heat [J] without the isothermal jumps."""
+            x = np.clip(t, grid[0], grid[-1])
+            k = min(len(grid) - 2, np.searchsorted(grid, x, side='right') - 1)
+            a, b, c, d = coeff[:, k, 2:].sum(axis=1)
+            dx = x - grid[k]
+            return ((a * dx + b) * dx + c) * dx + d
+
+        current = np.searchsorted(self.jump_temp, start, side='right')
+        q0 = regular(start)
+        q = self.jump_heat - self.jump_heat[current]
+        warm = sec * (self.jump_temp - start) + (q0 - self.edge_heat) + q[1:]
+        warm[self.jump_temp == start] = 0.0
+        i = np.searchsorted(warm, target)
+        widths = np.diff(self.jump_heat)
+        if i < len(warm) and warm[i] - target <= widths[i]:
+            return float(self.jump_temp[i]), float(warm[i] - target), 0.0
+
+        def residual(t):
+            return sec * (t - start) + (q0 - regular(t)) + q[i] - target
+
+        lo = self.jump_temp[i - 1] if i else grid[0]
+        hi = self.jump_temp[i] if i < len(warm) else grid[-1]
+        if i == 0:
+            t = lo - residual(lo) / sec
+        elif i == len(warm) and residual(hi) <= 0:
+            t = hi - residual(hi) / sec
+        elif residual(lo) >= 0:
+            t = lo
+        elif residual(hi) <= 0:
+            t = hi
+        else:
+            t = brentq(residual, lo, hi, xtol=np.finfo(float).tiny)
+        loss = widths[i] if i < len(warm) and t == hi else 0.0
+        return float(t), float(loss), -float(residual(t))
 
     def _value(self, t, column, derivative=False):
         """Evaluate a column or its derivative with respect to cooling [1/K]."""
@@ -108,11 +176,19 @@ class EnrichedFronts:
 
     def solid_mass(self, t):
         """Return the total frozen mass [kg]."""
-        return self._value(t, 0)
+        mass = self._value(t, 0)
+        if self.jump_temp is not None:
+            mass += self.jump_mass[-1] - jnp.asarray(self.jump_mass)[self.jump_index(t)]
+        return mass
 
     def central_radius(self, t):
         """Return the radius of the connected central solid [m]."""
-        return self._value(t, 1)
+        radius = self._value(t, 1)
+        if self.jump_temp is not None:
+            radius = jnp.where(
+                t <= self.isolation, jnp.asarray(self.jump_radius)[self.jump_index(t)], radius
+            )
+        return radius
 
     def capacity(self, t):
         """Return the latent heat per kelvin of cooling [J/K]."""
@@ -124,4 +200,8 @@ class EnrichedFronts:
 
     def released(self, t, delta=0.0):
         """Return latent and gravitational heat [J] since first contact."""
-        return self._value(t + delta, 2) + self._value(t + delta, 3)
+        x = t + delta
+        heat = self._value(x, 2) + self.work(x)
+        if self.jump_temp is not None:
+            heat += self.jump_heat[-1] - jnp.asarray(self.jump_heat)[self.jump_index(x)]
+        return heat
