@@ -962,10 +962,10 @@ def compute_mlt(
     nu = phase_basic.kinematic_viscosity
 
     w = params.mlt_switch_width
+    conv_mask = jnp.where(dSdr < 0.0, 1.0, 0.0)  # the mixing-length drive acts where dS/dr < 0
     if w > 0.0:  # onset law, x = -dS/dr: drive x^2 / (x + w), ramp r(x) on floor and kappa_c
         x_pos = jnp.maximum(-dSdr, 0.0)
         drive = x_pos * x_pos / (x_pos + w)
-        conv_mask = jnp.where(dSdr < 0.0, 1.0, 0.0)
         floor_mask = onset_ramp(dSdr, w, jnp)
         kc_weight = floor_mask
     else:
@@ -976,9 +976,7 @@ def compute_mlt(
         abs_dSdr_safe = 0.5 * (jnp.abs(dSdr) + jnp.sqrt(dSdr * dSdr + eps_abs * eps_abs))
         # An unstable node is driven by at least the gradient D (convective_threshold).
         drive = jnp.maximum(abs_dSdr_safe, params.convective_threshold)
-        # Hard masks matching the numpy reference: the mixing-length drive acts where
-        # dS/dr < 0, the floor where dS/dr < D (convective_threshold).
-        conv_mask = jnp.where(dSdr < 0.0, 1.0, 0.0)
+        # Hard mask matching the numpy reference: the floor acts where dS/dr < D.
         floor_mask = jnp.where(dSdr < params.convective_threshold, 1.0, 0.0)
     effective_superadiabatic = alpha * T * drive / jnp.maximum(Cp, 1.0)
     velocity_prefactor = jnp.abs(mesh.gravity) * effective_superadiabatic

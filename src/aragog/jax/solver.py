@@ -609,15 +609,7 @@ def _dSdt_parts(
     heating = heating_static + H_radio_fn(t)
 
     # Compute fluxes (conduction, convection, grav sep, mixing).
-    flux_out = compute_fluxes(
-        S,
-        t,
-        eos,
-        params,
-        mesh,
-        heating,
-        **_surface_overrides(bc),
-    )
+    flux_out = compute_fluxes(S, t, eos, params, mesh, heating, **_surface_overrides(bc))
     heat_flux = flux_out.heat_flux
 
     # Phase properties needed for BCs

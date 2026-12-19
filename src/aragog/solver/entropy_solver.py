@@ -6429,12 +6429,7 @@ class EntropySolver:
                     f'max_steps_per_call {bound}: one output interval can use the whole bound of '
                     'the call, so a larger max_steps has no effect',
                 )
-            self._call_bound = (
-                bound,
-                start_time,
-                end_time,
-                t_ref,
-            )
+            self._call_bound = (bound, start_time, end_time, t_ref)
             if rate_mode:
                 if spans and rtol > _RATE_CAP_RTOL_LIMIT:
                     self._warn_once(
