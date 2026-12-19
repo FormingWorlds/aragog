@@ -226,14 +226,7 @@ class CoreEnergyBudget:
 
             if self.tabulated or stratification or capacity_mode != 'profile':
                 raise ValueError('retained freezing needs an unstratified Gaussian profile')
-            if (
-                self.enriched
-                or self.alpha_c * self.c_light
-                or (
-                    isinstance(melting_curve, IronMeltingCurve)
-                    and melting_curve.light_element_fraction * melting_curve.depression
-                )
-            ):
+            if self.enriched:
                 raise ValueError('retained freezing needs fixed composition')
             self.fronts = RetainedFronts(self)
 
@@ -372,6 +365,12 @@ class CoreEnergyBudget:
         """
         bulk = getattr(self.melting_curve, 'composition', None)
         if bulk is None:
+            if self.fractionating:
+                total = self.profiles.enclosed_mass(self.profiles.r_cmb)
+                return {
+                    'light': self.fronts.bulk
+                    / jnp.maximum(1 - inner_mass / total, self.fronts.bulk / OUTER_SUM_MAX)
+                }
             return {}
         if not self.enriched:
             return dict(bulk)
@@ -589,11 +588,18 @@ class CoreEnergyBudget:
         interior = (radius > 0.0) & (radius < self.profiles.r_cmb) & self._liquid_remains(t_cmb)
         return jnp.where(interior, jnp.abs(-d_dt / safe), 0.0)
 
+    @property
+    def fractionating(self):
+        """Whether the retained solid and liquid have different compositions."""
+        return hasattr(self.fronts, 'gravity')
+
     def solid_mass(self, t_cmb):
         """Solid mass [kg] in all intervals at CMB temperature [K]."""
         mass = self.profiles.enclosed_mass
         if self.fronts is None:
             return mass(self.r_icb(t_cmb))
+        if self.fractionating:
+            return self.fronts.solid_mass(t_cmb)
         lo, hi = self.fronts.intervals(t_cmb)
         return jnp.sum(mass(hi) - mass(lo))
 
@@ -640,6 +646,8 @@ class CoreEnergyBudget:
         outer-core region runs to ``upper`` (default the CMB radius),
         which the stratified budget reduces to the convecting radius.
         """
+        if self.fractionating:
+            return self.fronts.gravity(t_cmb)
         if self.fronts is not None:
             return jnp.zeros_like(t_cmb)
         p = self.profiles
@@ -782,7 +790,7 @@ class CoreEnergyBudget:
             # For short smooth increments, avoid subtracting two nearly equal integrals.
             distance = _np.min(_np.abs(self.fronts.events - t0))
             if abs(dt) < min(1e-3, 1e-4 * distance):
-                return secular + dt * float(self.fronts.capacity(t0 + dt / 2))
+                return dt * float(self.effective_capacity(t0 + dt / 2))
             released = self.fronts.released
             return secular + float(released(t0, 0.0) - released(t0, dt))
         s0, s1 = max(self.t_onset - t0, 0.0), max(self.t_onset - t0 - dt, 0.0)

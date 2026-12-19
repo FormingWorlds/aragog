@@ -555,6 +555,11 @@ class CoreModule:
             'fully_frozen': bool(~b._liquid_remains(t)),
             'regime': int(crystallization_regime(b, t)),
         }
+        if b.fronts is not None:
+            out['core_congruent_solute'] = bool(
+                not b.fractionating
+                and (b.c_light or getattr(b.melting_curve, 'light_element_fraction', 0))
+            )
         if b.tabulated:
             out['core_eos_outside_calibration'] = b.profiles.outside_calibration_fraction(t)
         if isinstance(b.melting_curve, AlloyLiquidus):

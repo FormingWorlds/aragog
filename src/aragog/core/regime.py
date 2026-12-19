@@ -74,6 +74,18 @@ def crystallization_regime(budget: CoreEnergyBudget, t_cmb):
     """
     if budget.fronts is not None:
         f = budget.fronts
+        if budget.fractionating:
+            m = budget.profiles.enclosed_mass
+            return jnp.select(
+                [
+                    t_cmb >= f.temp[-1],
+                    t_cmb <= f.temp[0],
+                    f.solid_mass(t_cmb)
+                    > m(f.central_radius(t_cmb)) + 1e-10 * m(budget.profiles.r_cmb),
+                ],
+                [REGIME_FULLY_LIQUID, REGIME_FULLY_FROZEN, REGIME_SNOW],
+                REGIME_BOTTOM_UP,
+            )
         contact = f.contact[f.edges]
         # At a minimum both neighbouring pieces are solid. A maximum has no solid yet.
         minimum = contact < jnp.maximum(jnp.roll(contact, 1), jnp.roll(contact, -1))
