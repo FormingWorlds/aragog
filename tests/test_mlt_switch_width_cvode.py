@@ -183,6 +183,8 @@ def test_jax_checks_the_initialised_onset_and_cmb_rule(field):
         solver.solve()
     assert calls['n'] == 1
     assert getattr(solver, '_solution', None) is None
+    assert solver._cvode_step_powers_batch is None
+    assert solver._cvode_lid_weights_batch is None
 
 
 @needs_eos
