@@ -7569,9 +7569,9 @@ class EntropySolver:
         # crystallised, freezing the helpfile Phi and breaking
         # PROTEUS's stop-criterion + structure-update bookkeeping.
         # Matches the rootfn formula bit-for-bit.
-        mass_total_for_phi = float(np.sum(mass_stag))
-        if mass_total_for_phi > 0.0:
-            Phi_global = float(np.sum(phi_stag * mass_stag) / mass_total_for_phi)
+        cell_mass_total = float(np.sum(mass_stag))
+        if cell_mass_total > 0.0:
+            Phi_global = float(np.sum(phi_stag * mass_stag) / cell_mass_total)
         else:
             Phi_global = float(np.mean(phi_stag))
 
@@ -7607,7 +7607,11 @@ class EntropySolver:
         E_th = float(np.sum(mass_stag * Cp_stag * T_stag))
 
         # Effective heat capacity (mass-weighted mean Cp)
-        Cp_eff = float(np.sum(mass_stag * Cp_stag)) / max(mass_total_for_phi, 1.0)
+        Cp_eff = (
+            float(np.sum(mass_stag * Cp_stag)) / cell_mass_total
+            if cell_mass_total > 0.0
+            else float('nan')
+        )
 
         # EOS-consistent mantle integrated enthalpy [J]. Falls back
         # to NaN when no entropy EOS is loaded (e.g. const_properties
