@@ -112,7 +112,7 @@ The tests give the check each fault, confirm that the update passes it the flags
 
 **How we know the right answer.** The onset law gives exactly 0 on a stable face for a positive setting ([No eddy flux on a stable face](../Explanations/mixing_length.md#no-eddy-flux-on-a-stable-face)); a negative setting is a constant and is not checked for 0.
 
-**Why it matters.** The check runs in the NumPy state update, not in the JAX right-hand side. A fault that it raises in the right-hand side or in the energy replay of a scipy call ends the call and puts back the solution held at the call start; a call that CVODE fails logs the fault instead.
+**Why it matters.** The check runs in the NumPy state update, not in the JAX right-hand side. A fault that it raises in the energy replay of a scipy call ends the call and puts back the solution held at the call start; a call that CVODE fails logs the fault instead.
 
 This case has no plot: each test is a single pass or refusal.
 

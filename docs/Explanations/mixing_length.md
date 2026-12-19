@@ -45,7 +45,7 @@ When solid-state mantle rheology is enabled, the mixing-length profile boundary 
 How does the mixing-length law turn on where the entropy gradient changes sign?
 With a hard switch, $\kappa_h$ is 0 on one side of $\partial S/\partial r = 0$ and rises as $(-\partial S/\partial r)^{1/2}$ on the other side, with an infinite slope at 0, and the floor turns on with a step there.
 By default Aragog turns the mixing-length law on over a small width $w$ (`energy.mlt_switch_width`, default $10^{-8}$ J kg$^{-1}$ K$^{-1}$ m$^{-1}$) on the unstable side only.
-A face with $\partial S/\partial r \ge 0$ carries no eddy flux, as with the analytic hard switch and its JAX code at `convective_threshold` = 0; the NumPy hard switch keeps a residual drive at $\partial S/\partial r = 0$ ([No eddy flux on a stable face](#no-eddy-flux-on-a-stable-face)).
+A face with $\partial S/\partial r \ge 0$ carries no eddy flux (exceptions: [No eddy flux on a stable face](#no-eddy-flux-on-a-stable-face)), as with the analytic hard switch and its JAX code at `convective_threshold` = 0; the NumPy hard switch keeps a residual drive at $\partial S/\partial r = 0$.
 
 With $x = -\partial S/\partial r$, the drive $d$ and the weight $r$ of the floor and of $\kappa_c$ are
 
