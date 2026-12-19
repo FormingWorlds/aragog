@@ -230,6 +230,9 @@ def _pressure_interval(p_outer, p_inner):
     scale = np.sqrt((p_inner - p_outer) / (float(trial.pressure(0.0)) - p_outer))
     prof = GaussianCoreProfiles(rho_cen=12500.0 * scale, **kwargs)
     assert float(prof.pressure(0.0)) == pytest.approx(p_inner, rel=1e-12)
+    ratio = ((p_inner + SHIFT_GPA * 1e9) / (p_outer + SHIFT_GPA * 1e9)) ** N
+    assert float(prof.adiabat(0.0, 1.0)) == pytest.approx(ratio, rel=1e-12)
+    assert abs((p_inner / p_outer) ** 0.35 - ratio) > 1e-6
     return prof
 
 

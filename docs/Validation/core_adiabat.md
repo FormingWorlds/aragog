@@ -39,8 +39,10 @@ The Li et al. (2022) values come from `tools/verification/li2022_liquid_iron.py`
 
 ??? info "Test details"
     - Reference: González-Cataldo & Militzer (2023), Table I, and Li et al. (2022), Eqs. 1 to 4 and Table 1.
+    - The fit uses $n=\gamma P/K_S$ at the 36 isentrope points and on the iron melting curve at 15, 20, 30, 40, 50, 70 and 100 GPa. The test takes a one-sided difference of the temperature and pressure profiles at the CMB to check the local slope.
+    - The maximum absolute slope errors must match 0.00882 for the fit and 0.00928 for the defaults within 0.000005. A constant exponent of 0.35 misses the low-pressure slope by more than 0.1. The temperature tolerances alone allow this constant exponent. A separate check compares each centre to the analytic law to a relative $10^{-12}$.
     - Tolerance: 5 % for the centres (+2.37 %, -1.17 %) and 3 % for the ratios (-0.31 %, +0.04 %, +0.10 %).
-    - Test id: `tests/test_core_power_law_validation.py::test_liquid_iron_centre_temperatures` and `::test_liquid_iron_isentropes`.
+    - Test id: `tests/test_core_power_law_validation.py::test_liquid_iron_centre_temperatures`, `::test_liquid_iron_isentropes` and `::test_local_exponent_fit_to_liquid_iron`.
     - Command: `pytest tests/test_core_power_law_validation.py -k liquid_iron`
 
 ## Where pure iron first freezes
@@ -58,7 +60,7 @@ The Li et al. (2022) values come from `tools/verification/li2022_liquid_iron.py`
 
 **How to read the plot.** The melting slope lies above the adiabatic slope at all sampled pressures. The dotted line at 0.35 crosses the melting slope.
 
-**Known limit.** This compares the model curves for pure iron. The structures supply mass and pressure constraints only.
+**Known limit.** This compares the model curves for pure iron. The structures supply mass and pressure constraints only. All 9 records carry the convergence flag. The 2, 3, 5, 6 and 8 Earth-mass records also carry the wall time stop flag. The test checks the order of freezing on the stored intervals. It does not test the accuracy of the structure solver.
 
 ??? info "Test details"
     - Reference: hydrostatic pressure, the Aragog iron melting curve and `tests/validation/data/zalmoxis_iron_core_pressure.csv`.
