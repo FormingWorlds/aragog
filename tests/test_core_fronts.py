@@ -94,3 +94,34 @@ def test_off_preserves_step_and_diagnostics():
     ]
     assert a.step(1e13, 1e12) == c.step(1e13, 1e12)
     assert a.diagnostics() == c.diagnostics()
+
+
+def test_short_heat_increment_and_full_solid_step():
+    """A sub-ulp temperature increment still transports heat in J."""
+    b = _make()
+    t = b.t_onset - 2
+    dt = np.spacing(t) / 4
+    expected = dt * float(b.effective_capacity(t))
+    assert b.heat_change(t, dt) == pytest.approx(expected, rel=1e-10)
+    assert abs(dt * float(b.secular_capacity()) - expected) > 1e-3 * expected
+    core = CoreModule(b, t_cmb=b.t_freeze - 5, n_substeps=1)
+    start = core.t_cmb
+    with pytest.raises(ValueError, match='positive'):
+        core.step(1.0e20, 1.0e15)
+    assert core.t_cmb == start and core.last_times is None
+
+
+@pytest.mark.parametrize(
+    'options',
+    [
+        dict(alpha_c=1.0, c_light=0.05),
+        dict(melting_curve='alloy', w_S=0.02, D_S=0.5),
+        dict(light_element_fraction=0.1, depression=1.2),
+        dict(stratification=True, k_core=40),
+        dict(capacity_mode='legacy', legacy_rho_core=1.0e4, legacy_tfac=1.1),
+    ],
+)
+def test_refuse_incompatible_closures(options):
+    """The fixed-composition calculation must not discard a requested source."""
+    with pytest.raises(ValueError, match='retained freezing needs'):
+        _make(**options)
