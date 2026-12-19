@@ -5277,28 +5277,27 @@ class EntropySolver:
         # on a fired root, the root-search points; CallNodes keeps the increasing ones up to
         # the call end as quadrature nodes. Without a user root function a g=1 one records.
         zero_span = not (end_time > start_time)
+        collapsed = False
         if tspan is None and not zero_span:
             tspan = self._output_grid(start_time, end_time)
+            collapsed = tspan[1] == tspan[0]
         sink = ListSink() if nodes is None else nodes
         call = CallNodes(sink, start_time, y0, [start_time] if zero_span else tspan, not join)
-        # Zero-span edge case: scipy's solve_ivp accepts
-        # `t_span = (t0, t0)` and returns the initial state trivially,
-        # but CVODE rejects it with "tout too close to t0". This
-        # happens during Aragog's static-init PROTEUS iterations where
-        # start_time == end_time == 0. Return a scipy-compatible
-        # result without invoking CVODE at all.
-        if zero_span:
+        # A static initialisation succeeds. A positive span whose first output rounds
+        # to the start cannot advance on this grid.
+        if zero_span or collapsed:
             result = OptimizeResult()
-            y_arr = np.asarray(y0, dtype=float).ravel().reshape(-1, 1)
             result.t = np.array([float(start_time)])
-            result.y = y_arr
+            result.y = np.asarray(y0, dtype=float).reshape(-1, 1)
             result.nfev = 0
-            result.status = 0
-            result.message = 'zero-span solve, returned initial state'
-            # No CVODE integration ran; report the success sentinel so the
-            # flag attributes are always present on a _solve_cvode result.
-            result.cvode_flag = 0
-            result.cvode_flag_name = _cvode_flag_name(0)
+            result.status = -1 if collapsed else 0
+            result.message = (
+                'first output time rounds to the start time'
+                if collapsed
+                else 'zero-span solve, returned initial state'
+            )
+            result.cvode_flag = int(_CV_StatusEnum.TOO_CLOSE) if collapsed else 0
+            result.cvode_flag_name = _cvode_flag_name(result.cvode_flag)
             call.end(result.t, result.y)  # the start state, a merged lid among them
             if nodes is None:
                 result.energy_trace = sink.arrays()
