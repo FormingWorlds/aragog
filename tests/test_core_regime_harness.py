@@ -506,6 +506,31 @@ def test_in_place_reference_on_booked_alloy_states(cid):
     assert np.all(np.abs(latent - ref)[booked] < tol[booked])
 
 
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    ('cid', 'below'),
+    [
+        ('bottom_up_s05_a080', (7.8e-4, 7.0e-3, 1.9e-2)),
+        ('zalmoxis_1me_a1e-05', (5.6e-4, 5.1e-3, 1.4e-2)),
+    ],
+)
+def test_latent_capacity_just_below_onset(cid, below):
+    """``below`` [K] under the first solid of the reference, with an inner core of 0.5, 1.5 and
+    2.5 cells of the regime grid (r_cmb / 511) and a secular capacity 60 to 410 times the latent
+    one, the booked latent capacity alone equals the in-place reference on 400,000 cells over
+    1e-5 K to 1e-3 of it. The reference's change from 200,000 cells (twice) and from a step of
+    2e-5 K, its errors in the mesh and the step, must stay below that tolerance."""
+    case = BY_ID[cid]
+    budget, heat = _budget(case), _latent_heat(case)
+    liquidus = _enriched_liquidus(budget)
+    temps = _first_solid(budget, liquidus[0]) - np.asarray(below)
+    coarse = _reference_latent(budget, temps, heat, 200000, liquidus, 1e-5)[0]
+    ref, ref_2, keep, _ = _reference_latent(budget, temps, heat, 400000, liquidus, 1e-5)
+    assert keep.all() and np.all(2.0 * np.abs(ref - coarse) + np.abs(ref - ref_2) < 1e-3 * ref)
+    latent = np.array([float(budget.latent_capacity(t)) for t in temps])
+    assert np.all(np.abs(latent - ref) < 1e-3 * ref), latent / ref - 1.0
+
+
 def _interface_latent(budget, t, latent_heat):
     """Latent capacity [J/K] at CMB temperature ``t`` [K] of a melting curve that does not
     enrich, from its interfaces: the roots of h(r) = t g(r) - T_m(P(r)) on 200,001 radii,
