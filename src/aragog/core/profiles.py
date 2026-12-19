@@ -14,7 +14,10 @@ with the exact gravity it is ``T(r) = T_cmb * exp(-alpha psi(r) / c_p)``, ``psi`
 the potential on the same panels (``adiabat_mode = 'exact'``); with gravity
 linear in ``r`` it is the closed form ``T_cmb * exp((r_cmb^2 - r^2) / D^2)``,
 ``D^2 = 3 c_p / (2 pi alpha rho_cen G)`` (``'small_radius'``), the form of
-Labrosse et al. (2001) and Nimmo (2015).
+Labrosse et al. (2001) and Nimmo (2015). The power law
+``T = T_cmb (P / P_cmb)^n`` (``'power_law'``) takes the adiabatic exponent
+``n = d ln T / d ln P = gamma K_S / P`` as a constant in place of ``alpha``, so
+``d ln T / dr = -n rho g / P``.
 
 Everything evaluates through ``jax.numpy`` and is jit- and grad-safe; the
 constructor validates its scalar parameters eagerly, outside any trace.
@@ -23,6 +26,7 @@ constructor validates its scalar parameters eagerly, outside any trace.
 from __future__ import annotations
 
 import functools
+import math
 
 import jax
 import jax.numpy as jnp
@@ -44,6 +48,19 @@ _SQRT_PI = float(jnp.sqrt(jnp.pi))
 _GL_X, _GL_W = _np.polynomial.legendre.leggauss(32)
 _GL_X = jnp.asarray(_GL_X)
 _GL_W = jnp.asarray(_GL_W)
+
+ADIABAT_MODES = ('exact', 'small_radius', 'power_law')
+# d ln T / d ln P of liquid iron at 0.3-2 TPa: Gonzalez-Cataldo & Militzer (2023), Table I
+DEFAULT_ADIABAT_EXPONENT = 0.35
+
+
+def _valid_exponent(value) -> float:
+    """``value`` as a float when it is a finite positive number, else ValueError."""
+    if isinstance(value, bool) or not isinstance(value, (int, float, _np.floating)):
+        raise ValueError(f'adiabat_exponent must be a number, got {value!r}')
+    if not (math.isfinite(value) and value > 0.0):
+        raise ValueError(f'adiabat_exponent must be finite and positive, got {value}')
+    return float(value)
 
 
 @register_pytree
@@ -77,7 +94,11 @@ class GaussianCoreProfiles:
         ``'exact'`` integrates ``d ln T / dr = -alpha g / c_p`` with the exact
         erf gravity; ``'small_radius'`` takes the closed form of linear gravity,
         which raises ``T_cen / T_cmb`` by 2 % for the Earth's core and by more
-        for larger cores.
+        for larger cores; ``'power_law'`` sets ``T = T_cmb (P / P_cmb)^n``, where
+        ``alpha`` enters no temperature.
+    adiabat_exponent : float or None
+        Exponent ``n`` of ``'power_law'`` [dimensionless], finite and positive; None
+        takes ``DEFAULT_ADIABAT_EXPONENT``. Only with ``'power_law'``.
 
     Raises
     ------
@@ -98,13 +119,23 @@ class GaussianCoreProfiles:
         c_p: float,
         pressure_mode: str = 'quadrature',
         adiabat_mode: str = 'exact',
+        adiabat_exponent: float | None = None,
     ) -> None:
         if pressure_mode not in ('quadrature', 'labrosse'):
             raise ValueError(f'unknown pressure_mode {pressure_mode!r}')
-        if adiabat_mode not in ('exact', 'small_radius'):
+        if adiabat_mode not in ADIABAT_MODES:
             raise ValueError(f'unknown adiabat_mode {adiabat_mode!r}')
+        if adiabat_mode == 'power_law':
+            if adiabat_exponent is None:
+                adiabat_exponent = DEFAULT_ADIABAT_EXPONENT
+            adiabat_exponent = _valid_exponent(adiabat_exponent)
+        elif adiabat_exponent is not None:
+            raise ValueError(
+                f'adiabat_exponent applies to the power_law mode only, not to {adiabat_mode!r}'
+            )
         self.pressure_mode = pressure_mode
         self.adiabat_mode = adiabat_mode
+        self.adiabat_exponent = adiabat_exponent
         params = {
             'rho_cen': rho_cen,
             'length_scale': length_scale,
@@ -227,11 +258,28 @@ class GaussianCoreProfiles:
         r = jnp.asarray(r)
         if self.adiabat_mode == 'exact':
             return t_cmb * jnp.exp(-self.alpha * self.potential(r) / self.c_p)
+        if self.adiabat_mode == 'power_law':
+            return t_cmb * (self.pressure(r) / self.p_cmb) ** self.adiabat_exponent
         return t_cmb * jnp.exp((self.r_cmb**2 - r**2) / self.d_scale**2)
 
-    def adiabat_gradient(self, r, t_cmb):
-        """``dT/dr`` [K/m] of the adiabat, ``-alpha g T / c_p``, with the gravity of the mode."""
+    def dlnt_dr(self, r):
+        """``d ln T / dr`` [1/m] of the adiabat: ``-alpha g / c_p`` with the gravity of the mode,
+        or ``-n rho g / P`` for the power law; independent of ``T_cmb``."""
         r = jnp.asarray(r)
+        if self.adiabat_mode == 'power_law':
+            return -self.adiabat_exponent * self.density(r) * self.gravity(r) / self.pressure(r)
+        g = (
+            self.gravity(r)
+            if self.adiabat_mode == 'exact'
+            else 4.0 * jnp.pi / 3.0 * G * self.rho_cen * r
+        )
+        return -self.alpha * g / self.c_p
+
+    def adiabat_gradient(self, r, t_cmb):
+        """``dT/dr`` [K/m] of the adiabat, ``T d ln T / dr`` (see ``dlnt_dr``)."""
+        r = jnp.asarray(r)
+        if self.adiabat_mode == 'power_law':
+            return self.dlnt_dr(r) * self.adiabat(r, t_cmb)
         g = (
             self.gravity(r)
             if self.adiabat_mode == 'exact'
@@ -274,6 +322,7 @@ class GaussianCoreProfiles:
         c_p: float,
         pressure_mode: str = 'quadrature',
         adiabat_mode: str = 'exact',
+        adiabat_exponent: float | None = None,
     ) -> GaussianCoreProfiles:
         """Fit central density and length scale to core mass and central pressure.
 
@@ -294,7 +343,9 @@ class GaussianCoreProfiles:
         pressure_mode : str, optional
             Pressure mode: ``'quadrature'`` (default) or ``'labrosse'``.
         adiabat_mode : str, optional
-            Adiabat mode: ``'exact'`` (default) or ``'small_radius'``.
+            Adiabat mode: ``'exact'`` (default), ``'small_radius'`` or ``'power_law'``.
+        adiabat_exponent : float or None, optional
+            Exponent of ``'power_law'``; see the class.
 
         Returns
         -------
@@ -350,6 +401,7 @@ class GaussianCoreProfiles:
                 c_p=c_p,
                 pressure_mode=pressure_mode,
                 adiabat_mode=adiabat_mode,
+                adiabat_exponent=adiabat_exponent,
             )
 
         def rho_for(length: float) -> float:

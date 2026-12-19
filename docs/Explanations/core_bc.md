@@ -17,7 +17,7 @@ State vector length: $N + 2$ (with the CMB entropy gradient $dS/dr|_\text{cmb}$ 
 | $T_m$ | bottom mantle cell at the CMB pressure | from the mantle state |
 | $q$, $k$, $\Delta r_{1/2}$ | CMB heat flux, conductivity of the boundary layer, half cell above the CMB | from the mantle phase model and the mesh |
 | $\delta$, $\mathrm{Ra}_\text{crit}$ | boundary-layer thickness, critical Rayleigh number | from the mantle state (Thiriet et al. (2019)[^cite-thiriet2019] eq. 16), 450 and eq. 16 blended by the phase of the bottom cell, or a fixed number: `ra_crit_cmb` |
-| $T_a(r)$ | core adiabat | `alpha` ($1.35\times 10^{-5}$ K$^{-1}$), `c_p` (840 J kg$^{-1}$ K$^{-1}$), `adiabat_mode` (`"exact"`) |
+| $T_a(r)$ | core adiabat | `alpha` ($1.35\times 10^{-5}$ K$^{-1}$), `c_p` (840 J kg$^{-1}$ K$^{-1}$), `adiabat_mode` (`"exact"`), `adiabat_exponent` (0.35, with `"power_law"` only) |
 | core structure | Gaussian core density and its pressure, or the core arrays of a Zalmoxis structure | `rho_cen` (12500 kg m$^{-3}$), `length_scale` ($7.272\times 10^6$ m), or the fit to `m_core`, `p_cen`; `p_cmb` (the solver's CMB pressure), `pressure_mode` (`"quadrature"`); `profile_source` (`"gaussian"`), `core_profile_file` |
 | melting curve | iron with a light-element depression (`iron`), quadratic (`quadratic`), or the liquidus of iron with S, C, O, Si, H and N (`alloy`) | `melting_curve` (`"iron"`), `light_element_fraction` (0), `depression` (0), or `t_m0`, `t_m1`, `t_m2`, or `w_S`, `w_C`, `w_O`, `w_Si`, `w_H`, `w_N` (0) |
 | $Q_s$, $C_s$ | secular cooling | `capacity_mode` (`"profile"`) |
@@ -39,6 +39,30 @@ $$
 where $Q_\text{cmb}$ is the heat flow out of the core at the CMB, $Q_R$ the radiogenic power of the core, and $C_s$, $C_L$ and $C_g$ the secular, latent and gravitational terms of the capacity. Each term times the cooling rate $-dT_\text{cmb}/dt$ is the heat flow $Q_s$, $Q_L$ or $Q_g$ of the figure. The secular term integrates the mass-weighted adiabat over the closed-form Gaussian core profiles, or, with `profile_source = "paleos"`, over the isentrope of the PALEOS liquid iron table on a Zalmoxis core ([a core on the PALEOS isentrope](core_tabulated.md)); the latent and gravitational terms follow inner-core growth through the implicit-function sensitivity of the adiabat-liquidus crossing.
 
 All terms are cross-validated against the Leeds `thermal_history` implementation and pinned against Nimmo (2015b)[^cite-nimmo2015b], ch. 9.08, Table 2; the entropy side ([`CoreEntropyBudget`](../Reference/api/aragog.core.md)) adds the dynamo criterion and field-strength scaling.
+
+### The temperature profile of the core
+
+How much hotter is the centre of the core than the CMB? The liquid core convects, so its temperature follows an adiabat: it rises inward with the pressure. Aragog has 2 forms of this adiabat, one with a constant thermal expansion coefficient and one with a constant adiabatic exponent.
+
+With `adiabat_mode = "exact"` (the default) or `"small_radius"`, the adiabat solves $d \ln T / dr = -\alpha g / c_p$, with $\alpha$ the thermal expansion coefficient, $g$ the gravity and $c_p$ the specific heat, all at fixed values except $g$. In liquid iron, $\alpha$ falls by about 5 times from 100 GPa to 1 TPa (Li et al. (2022)[^cite-li2022]), so a constant $\alpha$ makes the centre of a large core too hot.
+
+With `adiabat_mode = "power_law"`, the adiabat is
+
+$$
+T(r) = T_\text{cmb} \left( \frac{P(r)}{P_\text{cmb}} \right)^{n}, \qquad \frac{d \ln T}{dr} = -\frac{n \rho g}{P},
+$$
+
+with $P$ the pressure, $\rho$ the density and $n = d \ln T / d \ln P$ the adiabatic exponent, `adiabat_exponent`. The liquid iron adiabats of González-Cataldo & Militzer (2023)[^cite-gonzalezcataldo2023], Table I, give $n = 0.33$ in a core of 2 Earth masses and 0.37 in one of 5; the default is 0.35. The conduction sink $E_k$, the adiabatic heat flow at the CMB and the efficiency factor $F$ of the field strength all use the same $d \ln T / dr$; $\alpha$ then sets no temperature.
+
+For example, a core with $P_\text{cmb} = 133.3$ GPa and $P_\text{cen} = 367.6$ GPa has $T_\text{cen} / T_\text{cmb} = 1.43$ with $n = 0.35$ ([tutorial](../Tutorials/core_power_law.md)).
+
+Limits:
+
+- $n$ must be finite and positive; any other value raises `ValueError`, and so does an exponent with another mode.
+- One $n$ holds for all pressures. Below about 150 GPa it is too large for liquid iron: the model of Li et al. (2022) gives $n = 0.32$ at 136 GPa and 4000 K. At the CMB of an Earth-size core the law then overstates the adiabatic gradient, and the heat flow $Q_k$ that conduction carries down it, by 8.7 %. Against the constant $\alpha$ of `"exact"`, $Q_k$ rises by 71 % with the law and by 57 % with the exponent of Li et al. (2022).
+- $c_p$ stays constant, 840 J kg$^{-1}$ K$^{-1}$ by default.
+
+**Where this is checked.** [Core temperature law](../Validation/core_adiabat.md).
 
 ### Inner-core growth and the melting curve
 
@@ -499,7 +523,8 @@ When `core_bc = "core_module"`, which needs `inner_boundary_condition = 1`, the 
 - `length_scale`: Core Gaussian density length scale (m), used when no fit is made. Default $7.272\times 10^6$. The fit searches it in $[r_\text{cmb}/3, 100\, r_\text{cmb}]$ and does not start from this value.
 - `p_cmb`: CMB pressure (Pa) for the profile. Default: the solver's CMB pressure.
 - `pressure_mode`: How the profile's pressure is computed, `"quadrature"` (default) or `"labrosse"`.
-- `adiabat_mode`: How the core adiabat is computed, `"exact"` (default), which integrates $d \ln T / dr = -\alpha g / c_p$ with the exact gravity of the Gaussian density, or `"small_radius"`, the closed form $T_\text{cmb} \exp((r_\text{cmb}^2 - r^2)/D^2)$ of gravity linear in $r$ that Labrosse et al. (2001)[^cite-labrosse2001] and Nimmo (2015b)[^cite-nimmo2015b] use. The closed form gives a 2 % larger $T_\text{cen}/T_\text{cmb}$ for the Earth's core and a larger one for larger cores.
+- `adiabat_mode`: How the core adiabat is computed, `"exact"` (default), which integrates $d \ln T / dr = -\alpha g / c_p$ with the exact gravity of the Gaussian density, or `"small_radius"`, the closed form $T_\text{cmb} \exp((r_\text{cmb}^2 - r^2)/D^2)$ of gravity linear in $r$ that Labrosse et al. (2001)[^cite-labrosse2001] and Nimmo (2015b)[^cite-nimmo2015b] use. The closed form gives a 2 % larger $T_\text{cen}/T_\text{cmb}$ for the Earth's core and a larger one for larger cores. `"power_law"` takes $T = T_\text{cmb} (P / P_\text{cmb})^n$ ([the temperature profile of the core](#the-temperature-profile-of-the-core)).
+- `adiabat_exponent`: Exponent $n$ of `"power_law"`, finite and positive. Default 0.35; refused with another mode.
 - `alpha`: Thermal expansivity (K$^{-1}$). Default $1.35\times 10^{-5}$.
 - `c_p`: Specific heat capacity (J kg$^{-1}$ K$^{-1}$). Default $840.0$.
 - `melting_curve`: Iron melting curve parameterisation, `"iron"` (PALEOS, after Anzellini et al. (2013)[^cite-anzellini2013]), `"quadratic"` (Nimmo (2015b)[^cite-nimmo2015b], ch. 9.08, Eq. 6) or `"alloy"` (`AlloyLiquidus`, [core alloy liquidus](core_alloy_liquidus.md)). Default `"iron"`; the triple-point blend of the iron curve is described above.
@@ -522,7 +547,7 @@ When `core_bc = "core_module"`, which needs `inner_boundary_condition = 1`, the 
 - `layer_top_cell`: Width of the shell cell at the CMB (m); the cells widen geometrically downward. Default $2000$.
 - `layer_k_mix`: Eddy diffusivity of convective mixing at the reference superadiabatic gradient (m$^2$ s$^{-1}$). Default $10^7$.
 - `layer_g_mix`: Reference superadiabatic gradient, as a fraction of the adiabatic gradient at the CMB. Default $10^{-3}$.
-- `profile_source`: `"gaussian"` (default) or `"paleos"`. `"paleos"` takes the core structure from `core_profile_file` and puts the convecting core on one isentrope of the PALEOS liquid iron table `core_liquid_table` ([explanation](core_tabulated.md)); the Gaussian profile keys (`alpha`, `c_p`, `adiabat_mode`, `pressure_mode`, `rho_cen`, `length_scale`) are then unused, and `stratification = true` and `capacity_mode = "legacy"` are refused.
+- `profile_source`: `"gaussian"` (default) or `"paleos"`. `"paleos"` takes the core structure from `core_profile_file` and puts the convecting core on one isentrope of the PALEOS liquid iron table `core_liquid_table` ([explanation](core_tabulated.md)); the Gaussian profile keys (`alpha`, `c_p`, `adiabat_mode`, `adiabat_exponent`, `pressure_mode`, `rho_cen`, `length_scale`) are then unused, and `stratification = true` and `capacity_mode = "legacy"` are refused.
 - `core_liquid_table`: Path of the PALEOS liquid iron table that Zalmoxis writes (`2phase_iron_liquid_<sha>_<build>_<grid>.dat`) or of an `.npz` cut of it; its `# Kind:` line must name `liquid`. Read only with `profile_source = "paleos"`.
 - `core_profile_file`: Path of an `.npz` with the core arrays of a Zalmoxis structure, `r` (m), `m` (kg), `P` (Pa), `rho` (kg m$^{-3}$) and `g` (m s$^{-2}$) from the centre to the CMB; the other keys of the Zalmoxis core arrays are accepted and unused. Read only with `profile_source = "paleos"`. The solver builds the budget again when the content of either file changes.
 - `core_cp_override`: Heat capacity of the secular term on the PALEOS path (J kg$^{-1}$ K$^{-1}$), or `"table"` for the value of the table at the CMB. Default $840.0$, because the PALEOS liquid sets $C_V = 3nR$ with no electronic heat capacity.
@@ -614,3 +639,5 @@ The mantle heat change (`step_dE_state_heat_J`) integrates $\rho T\, dS$ along t
 [^cite-nimmo2015a]: Nimmo, F., *[Energetics of the Core](https://doi.org/10.1016/b978-0-444-53802-4.00139-1)*, in Schubert, G. (ed.), Treatise on Geophysics, 2nd edition, Elsevier, 8, ch. 8.02, 27-55, 2015.
 [^cite-nimmo2015b]: Nimmo, F., *[Thermal and Compositional Evolution of the Core](https://doi.org/10.1016/b978-0-444-53802-4.00160-3)*, in Schubert, G. (ed.), Treatise on Geophysics, 2nd edition, Elsevier, 9, ch. 9.08, 201-219, 2015.
 [^cite-thiriet2019]: M. Thiriet, D. Breuer, C. Michaut, A.-C. Plesa, *[Scaling laws of convection for cooling planets in a stagnant lid regime](https://doi.org/10.1016/j.pepi.2018.11.003)*, Physics of the Earth and Planetary Interiors, 286, 138-153, 2019. [SciX](https://scixplorer.org/abs/2019PEPI..286..138T/abstract).
+[^cite-li2022]: Q. Li, J.-W. Xian, Y. Zhang, T. Sun, L. Vočadlo, *[Thermal properties of liquid iron at conditions of planetary cores](https://doi.org/10.1029/2021JE007015)*, Journal of Geophysical Research: Planets, 127, e2021JE007015, 2022.
+[^cite-gonzalezcataldo2023]: F. González-Cataldo, B. Militzer, *[Ab initio determination of iron melting at terapascal pressures and Super-Earths core crystallization](https://doi.org/10.1103/PhysRevResearch.5.033194)*, Physical Review Research, 5, 033194, 2023. [SciX](https://scixplorer.org/abs/2023PhRvR...5c3194G/abstract).
