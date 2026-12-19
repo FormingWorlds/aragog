@@ -720,13 +720,15 @@ def test_solid_state_convection_tutorial_registered_and_code_blocks_parse() -> N
 
 
 @pytest.mark.unit
+@pytest.mark.physics_invariant
 @pytest.mark.parametrize('stored', ['ssc_case_06_onset_law.json', 'hard switch'])
 def test_bc5_surface_flux_is_half_cell_conduction_on_scaling_case_06(stored: str) -> None:
     """On a stored case_06 steady state, BC 5 gives the half-cell conduction flux, the stored
     F_top and a steady right-hand side, and a prescribed surface at 1000 K, above the top cell,
-    gives the inward half-cell conduction flux and warms the top cell at the rate of the energy
-    change of its 2 faces over rho T V: the state of the onset law at its default width, and that
-    of the hard switch at width 0."""
+    gives the inward half-cell conduction flux. That surface, and a cell below the top cell 100
+    J/kg/K warmer, each move 1 face of the top cell and change its rate by the energy change of its
+    2 faces over rho T V: the state of the onset law at its default width, and that of the hard
+    switch at width 0."""
     import json
     from pathlib import Path
 
@@ -749,13 +751,13 @@ def test_bc5_surface_flux_is_half_cell_conduction_on_scaling_case_06(stored: str
     t_surf = float(spec['T_surf_K'])
     k_cond = float(spec.get('k_thermal_W_per_m_K', 4.0))
 
-    def solver_at(t_top):
+    def solver_at(t_top, s=s_final):
         p = build_scaling_case_params(spec)
         p.energy.mlt_switch_width = width
         p.boundary_conditions.outer_boundary_value = t_top
         solver = EntropySolver(p, entropy_eos=None)
         solver.initialize()
-        return solver, np.asarray(solver._dSdt_single(0.0, s_final), dtype=float)
+        return solver, np.asarray(solver._dSdt_single(0.0, s), dtype=float)
 
     solver, rhs = solver_at(t_surf)
     f_top = float(solver.state._heat_flux[-1])
@@ -771,9 +773,14 @@ def test_bc5_surface_flux_is_half_cell_conduction_on_scaling_case_06(stored: str
     f_hot = float(hot.state._heat_flux[-1])
     assert f_hot == pytest.approx(k_cond * (t_cell - 1000.0) / dr_half, rel=1.0e-12)
     assert f_hot < 0.0 < rhs_hot[-1]
+    warm = s_final.copy()
+    warm[-2] += 100.0
+    below, rhs_below = solver_at(t_surf, warm)
     rho_t = float(np.ravel(solver.state.phase_staggered.density())[-1]) * t_cell
     vol = 4.0 / 3.0 * np.pi * (r_b[-1] ** 3 - r_b[-2] ** 3)
-    d_flux = hot.state._heat_flux[-2:].ravel() - solver.state._heat_flux[-2:].ravel()
-    d_energy = 4.0 * np.pi * r_b[-2:] ** 2 * d_flux  # W, faces below and above the top cell
-    rate = -(d_energy[1] - d_energy[0]) / (rho_t * vol) * SECS_PER_YEAR
-    assert rhs_hot[-1] - rhs[-1] == pytest.approx(rate, rel=1.0e-12)
+    for other, rhs_other, face in ((hot, rhs_hot, 1), (below, rhs_below, 0)):
+        d_flux = other.state._heat_flux[-2:].ravel() - solver.state._heat_flux[-2:].ravel()
+        assert d_flux[face] != 0.0 == d_flux[1 - face]
+        d_energy = 4.0 * np.pi * r_b[-2:] ** 2 * d_flux  # W, faces below and above the top cell
+        rate = -(d_energy[1] - d_energy[0]) / (rho_t * vol) * SECS_PER_YEAR
+        assert rhs_other[-1] - rhs[-1] == pytest.approx(rate, rel=1.0e-12)

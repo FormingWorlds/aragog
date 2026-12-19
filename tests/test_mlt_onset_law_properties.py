@@ -42,8 +42,9 @@ EPS = np.finfo(float).eps
 
 
 def _faces(x, width):
-    """The generated faces plus a stable one, one at 0, one inside and one beyond one width."""
-    return np.asarray([*x, -1.0, 0.0, 0.5 * width, 2.0 * width], dtype=float)
+    """The generated faces plus a stable one, one at 0, one inside, one at and one beyond one
+    width."""
+    return np.asarray([*x, -1.0, 0.0, 0.5 * width, width, 2.0 * width], dtype=float)
 
 
 @pytest.mark.physics_invariant
@@ -113,11 +114,13 @@ def test_the_diffusivities_are_finite_and_kappa_c_stays_below_kappa_h(x, width, 
 @FAST
 @given(x=FACES, width=WIDTHS, regime=REGIMES)
 def test_kappa_c_equals_kappa_h_beyond_one_width(x, width, regime):
-    """r = 1 for x >= w, so kappa_c = kappa_h > 0 there (floor 0, eddy factors 1)."""
+    """r = 1 for x >= w, so kappa_c = kappa_h there, the mixing-length value at the drive
+    d = x^2 / (x + w) (floor 0, eddy factors 1)."""
     x = _faces(x, width)
     kh, kc = _jax_kappa(x, *regime, w=width)
     full = x >= width
-    assert full.any() and np.all(kh[full] > 0.0)
+    assert full.any()
+    np.testing.assert_allclose(kh[full], _kh_mlt(_drive(x[full], width), *regime), rtol=1e-12)
     np.testing.assert_array_equal(kc[full], kh[full])
 
 
