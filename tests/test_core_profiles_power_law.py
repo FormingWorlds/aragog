@@ -1,16 +1,10 @@
-"""Tests of the power-law core adiabat ``T = T_cmb (P / P_cmb)^n`` (``adiabat_mode = 'power_law'``).
-
-The law fixes ``d lnT / d lnP = n``, so the temperature gradient is ``-n rho g T / P`` and the
-conduction sink and the CMB heat flow both take ``d lnT / dr = -n rho g / P``. The tests check
-the law against the hydrostatic pressure of the profile, the gradient against a finite difference,
-the 2 entropy terms against independent quadrature, the error contract of the exponent, and
-that the 2 constant-alpha modes keep their values of aragog be9aa5ea.
-"""
+"""Check the shifted core adiabat, its radial gradient and its heat and entropy budgets."""
 
 from __future__ import annotations
 
 import math
 
+import jax.numpy as jnp
 import numpy as np
 import pytest
 from hypothesis import given, settings
@@ -26,16 +20,19 @@ pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 EARTH = dict(
     rho_cen=12500.0, length_scale=7200e3, r_cmb=3480e3, p_cmb=136e9, alpha=1.35e-5, c_p=840.0
 )
-N = 0.35
+N = 0.37
+SHIFT = 21e9
 T_CMB = 4000.0
 K_CORE = 130.0
 
 
-def _power(n=N, **kw):
-    return GaussianCoreProfiles(**{**EARTH, **kw}, adiabat_mode='power_law', adiabat_exponent=n)
+def _power(**kw):
+    """Return a power-law profile with pressure in Pa."""
+    return GaussianCoreProfiles(**{**EARTH, **kw}, adiabat_mode='power_law')
 
 
 def _entropy(prof):
+    """Build the entropy budget with conductivity in W/(m K)."""
     curve = QuadraticMeltingCurve(t_m0=2677.0, t_m1=2.95e-12, t_m2=8.37e-25)
     budget = CoreEnergyBudget(prof, curve, ds_fusion=170.0, icn_width=10.0)
     return CoreEntropyBudget(budget, k_core=K_CORE)
@@ -43,28 +40,30 @@ def _entropy(prof):
 
 @pytest.mark.physics_invariant
 def test_power_law_temperature_follows_the_pressure_ratio():
-    """T / T_cmb equals (P / P_cmb)^n at every radius, rises inward and differs from the
-    constant-alpha adiabat of the same core by more than 1 % at the centre."""
+    """The shifted pressure ratio sets T in K and gives a hotter centre than constant alpha."""
     prof = _power()
     r = np.linspace(0.0, prof.r_cmb, 97)
     t = np.asarray(prof.adiabat(r, T_CMB))
     p = np.asarray(prof.pressure(r))
-    np.testing.assert_allclose(t, T_CMB * (p / prof.p_cmb) ** N, rtol=1e-12, atol=0.0)
+    np.testing.assert_allclose(
+        t, T_CMB * ((p + SHIFT) / (prof.p_cmb + SHIFT)) ** N, rtol=1e-12, atol=0.0
+    )
+    assert prof.adiabat_exponent == N and prof.adiabat_pressure_shift == SHIFT
+    assert not np.isclose(t[0], T_CMB * (p[0] / prof.p_cmb) ** N, rtol=1e-3)
     assert t[-1] == pytest.approx(T_CMB, rel=1e-14)
     assert np.all(np.diff(t) < 0.0)
     exact = GaussianCoreProfiles(**EARTH, adiabat_mode='exact')
-    assert abs(t[0] / float(exact.adiabat(0.0, T_CMB)) - 1.0) > 0.01
+    assert t[0] > float(exact.adiabat(0.0, T_CMB))
 
 
 @pytest.mark.physics_invariant
-def test_power_law_gradient_is_minus_n_rho_g_t_over_p():
-    """dT/dr equals -n rho g T / P to round-off and a centred difference of T(r) to 1e-6;
-    at the centre, where g = 0, it is 0."""
+def test_power_law_gradient_uses_the_shifted_pressure():
+    """Compare dT/dr in K/m with hydrostatic balance and a centred difference."""
     prof = _power()
     r = np.linspace(0.05, 0.98, 12) * prof.r_cmb
     grad = np.asarray(prof.adiabat_gradient(r, T_CMB))
     law = -N * np.asarray(
-        prof.density(r) * prof.gravity(r) * prof.adiabat(r, T_CMB) / prof.pressure(r)
+        prof.density(r) * prof.gravity(r) * prof.adiabat(r, T_CMB) / (prof.pressure(r) + SHIFT)
     )
     np.testing.assert_allclose(grad, law, rtol=1e-12, atol=0.0)
     h = 1.0e2
@@ -77,14 +76,15 @@ def test_power_law_gradient_is_minus_n_rho_g_t_over_p():
 
 @pytest.mark.physics_invariant
 def test_conduction_sink_and_cmb_heat_flow_take_the_same_law():
-    """Ek = 4 pi k int (n rho g / P)^2 r^2 dr (independent adaptive quadrature, 1e-8), the
-    adiabatic CMB heat flow is 4 pi r^2 k n rho g T / P and the CHR09 factor is
-    0.88 n rho g r / P at the CMB; the constant-alpha values of the same core differ."""
+    """Integrate the squared log gradient and check both boundary terms at the CMB."""
     prof = _power()
     ent = _entropy(prof)
 
     def integrand(s):
-        return (N * float(prof.density(s) * prof.gravity(s) / prof.pressure(s))) ** 2 * s**2
+        """Return the dimensionless radial integrand without the conductivity factor."""
+        return (
+            N * float(prof.density(s) * prof.gravity(s) / (prof.pressure(s) + SHIFT))
+        ) ** 2 * s**2
 
     ek_ref = (
         4.0 * math.pi * K_CORE * quad(integrand, 0.0, prof.r_cmb, epsabs=0.0, epsrel=1e-12)[0]
@@ -92,10 +92,10 @@ def test_conduction_sink_and_cmb_heat_flow_take_the_same_law():
     assert float(ent.conduction_sink()) == pytest.approx(ek_ref, rel=1e-8)
     rc = prof.r_cmb
     rho, g = float(prof.density(rc)), float(prof.gravity(rc))
-    qk = 4.0 * math.pi * rc**2 * K_CORE * N * rho * g * T_CMB / prof.p_cmb
+    qk = 4.0 * math.pi * rc**2 * K_CORE * N * rho * g * T_CMB / (prof.p_cmb + SHIFT)
     assert float(ent.adiabatic_heat_flow(T_CMB)) == pytest.approx(qk, rel=1e-12)
     assert float(ent.chr09_efficiency_factor()) == pytest.approx(
-        0.88 * N * rho * g * rc / prof.p_cmb, rel=1e-12
+        0.88 * N * rho * g * rc / (prof.p_cmb + SHIFT), rel=1e-12
     )
     old = _entropy(GaussianCoreProfiles(**EARTH, adiabat_mode='exact'))
     assert abs(float(old.adiabatic_heat_flow(T_CMB)) / qk - 1.0) > 0.1
@@ -105,8 +105,8 @@ def test_conduction_sink_and_cmb_heat_flow_take_the_same_law():
 def test_power_law_refuses_a_bad_exponent(bad):
     """A non-positive, non-finite, boolean or text exponent raises ValueError, naming it."""
     with pytest.raises(ValueError, match='adiabat_exponent'):
-        _power(n=bad)
-    assert _power().adiabat_exponent == N
+        _power(adiabat_exponent=bad)
+    assert _power(adiabat_exponent=N).adiabat_exponent == N
 
 
 def test_exponent_belongs_to_the_power_law_only():
@@ -122,18 +122,22 @@ def test_exponent_belongs_to_the_power_law_only():
 @settings(max_examples=40, deadline=None)
 @given(
     n=st.floats(min_value=0.05, max_value=1.0),
+    shift=st.floats(min_value=0.0, max_value=2.5e12),
     t_cmb=st.floats(min_value=500.0, max_value=3.0e4),
     frac=st.floats(min_value=0.0, max_value=1.0),
 )
-def test_power_law_holds_for_any_exponent_and_anchor(n, t_cmb, frac):
+def test_power_law_holds_for_any_exponent_and_anchor(n, shift, t_cmb, frac):
     """For any exponent and CMB temperature the law holds at any radius, and a larger exponent
     gives a hotter interior at that radius."""
-    prof = _power(n=n)
+    prof = _power(adiabat_exponent=n, adiabat_pressure_shift=shift)
     r = frac * prof.r_cmb
-    ratio = float(prof.pressure(r)) / prof.p_cmb
+    ratio = (float(prof.pressure(r)) + shift) / (prof.p_cmb + shift)
     t = float(prof.adiabat(r, t_cmb))
     assert t == pytest.approx(t_cmb * ratio**n, rel=1e-12)
-    assert float(_power(n=n * 1.1).adiabat(r, t_cmb)) >= t
+    assert (
+        float(_power(adiabat_exponent=n * 1.1, adiabat_pressure_shift=shift).adiabat(r, t_cmb))
+        >= t
+    )
 
 
 @pytest.mark.parametrize(
@@ -165,11 +169,19 @@ def test_power_law_holds_for_any_exponent_and_anchor(n, t_cmb, frac):
         ),
     ],
 )
+@pytest.mark.physics_invariant
 def test_constant_alpha_modes_keep_their_values(mode, values):
-    """The 2 constant-alpha modes give the values of aragog be9aa5ea to 1e-13 (the round-off of
-    another CPU), so the power law adds a mode and changes none."""
+    """Check both constant-alpha modes to 1e-13 across CPU architectures."""
     prof = GaussianCoreProfiles(**EARTH, adiabat_mode=mode)
     ent = _entropy(prof)
+    r = np.linspace(0.0, prof.r_cmb, 97)
+    if mode == 'exact':
+        expected = T_CMB * jnp.exp(-prof.alpha * prof.potential(r) / prof.c_p)
+        default = GaussianCoreProfiles(**EARTH)
+        assert np.asarray(default.adiabat(r, T_CMB)).tobytes() == np.asarray(expected).tobytes()
+    else:
+        expected = T_CMB * jnp.exp((prof.r_cmb**2 - jnp.asarray(r) ** 2) / prof.d_scale**2)
+    assert np.asarray(prof.adiabat(r, T_CMB)).tobytes() == np.asarray(expected).tobytes()
     now = dict(
         t_cen=float(prof.t_cen(T_CMB)),
         grad_mid=float(prof.adiabat_gradient(1.7e6, T_CMB)),
@@ -189,6 +201,7 @@ def test_module_factory_passes_the_exponent_to_the_profile():
     params = dict(
         adiabat_mode='power_law',
         adiabat_exponent=N,
+        adiabat_pressure_shift=7e9,
         m_core=1.94e24,
         p_cen=367.6e9,
         melting_curve='iron',
@@ -196,8 +209,43 @@ def test_module_factory_passes_the_exponent_to_the_profile():
     budget = build_core_module_budget(params, r_cmb=3438.7e3, p_cmb_fallback=133.3e9)
     prof = budget.profiles
     assert prof.adiabat_mode == 'power_law' and prof.adiabat_exponent == N
-    assert float(prof.adiabat(0.0, 1.0)) == pytest.approx((367.6e9 / 133.3e9) ** N, rel=1e-8)
+    assert float(prof.adiabat(0.0, 1.0)) == pytest.approx(
+        ((367.6e9 + 7e9) / (133.3e9 + 7e9)) ** N, rel=1e-8
+    )
     other = build_core_module_budget(
         {**params, 'adiabat_exponent': 0.33}, r_cmb=3438.7e3, p_cmb_fallback=133.3e9
     )
     assert float(other.profiles.adiabat(0.0, 1.0)) < float(prof.adiabat(0.0, 1.0))
+
+
+@pytest.mark.physics_invariant
+def test_zero_shift_reproduces_the_unshifted_law_bitwise():
+    """Compare both profiles at the same floating-point inputs, including the centre."""
+    p = _power(adiabat_exponent=0.35, adiabat_pressure_shift=0.0)
+    r = np.linspace(0.0, p.r_cmb, 97)
+    t = T_CMB * (p.pressure(r) / p.p_cmb) ** 0.35
+    slope = -0.35 * p.density(r) * p.gravity(r) / p.pressure(r)
+    for result, expected in [
+        (p.adiabat(r, T_CMB), t),
+        (p.dlnt_dr(r), slope),
+        (p.adiabat_gradient(r, T_CMB), slope * t),
+    ]:
+        assert np.asarray(result).tobytes() == np.asarray(expected).tobytes()
+    exact = GaussianCoreProfiles(**EARTH)
+    assert float(t[0]) > 1.01 * float(exact.adiabat(0.0, T_CMB))
+
+
+@pytest.mark.parametrize('bad', [-1.0, -np.inf, np.inf, np.nan, True, False, '21e9'])
+def test_shift_must_be_a_finite_nonnegative_pressure(bad):
+    """Reject invalid pressures and accept zero as the unshifted limit."""
+    with pytest.raises(ValueError, match='adiabat_pressure_shift'):
+        _power(adiabat_pressure_shift=bad)
+    assert _power(adiabat_pressure_shift=0).adiabat_pressure_shift == 0
+
+
+@pytest.mark.parametrize('mode', ['exact', 'small_radius'])
+def test_constant_alpha_refuses_an_unused_shift(mode):
+    """An explicit pressure shift only applies to the power law."""
+    with pytest.raises(ValueError, match='adiabat_pressure_shift'):
+        GaussianCoreProfiles(**EARTH, adiabat_mode=mode, adiabat_pressure_shift=SHIFT)
+    assert GaussianCoreProfiles(**EARTH, adiabat_mode=mode).adiabat_mode == mode
