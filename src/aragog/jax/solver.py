@@ -733,6 +733,8 @@ def _dSdt_energy_balance_parts(
         NamedTuple with rate, heat_flux, and phase_stag.
     """
     eos, params, mesh, bc, heating_static, H_radio_fn = args
+    if bc.inner_bc_type == 2:
+        raise ValueError('JAX energy_balance does not support a prescribed CMB flux')
     # Live radio heating, broadcast to per-cell uniform.
     heating = heating_static + H_radio_fn(t)
     state_ext, y_lid = _lid_split(state_ext, bc)
