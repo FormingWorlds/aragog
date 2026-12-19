@@ -243,7 +243,7 @@ def test_0d_stagnant_lid_reference_and_yield_thinning(validation_plot) -> None:
             cmb_cell_thickness=0.0,
             surface_cell_thickness=0.0,
         ),
-        energy=dataclasses.replace(base_params.energy, kappah_floor=0.0),
+        energy=dataclasses.replace(base_params.energy, kappah_floor=0.0, mlt_switch_width=0.0),
         phase_solid=dataclasses.replace(
             base_params.phase_solid, viscosity=p0d.viscosity_solid, rheology=rheo_cal
         ),
@@ -389,6 +389,7 @@ def test_0d_stagnant_lid_reference_and_yield_thinning(validation_plot) -> None:
                 solver_method='cvode',
                 use_jax_jacobian=False,
                 kappah_floor=0.0,
+                mlt_switch_width=0.0,
             ),
             initial_condition=_InitialConditionParameters(
                 initial_condition=1, surface_temperature=ti_nom_m, basal_temperature=ti_nom_m

@@ -24,6 +24,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT / 'src'), str(ROOT)]
 
+from aragog.config.energy import MLT_SWITCH_WIDTH_DEFAULT  # noqa: E402
 from tools.verification._ssc_helpers import write_compact_json  # noqa: E402
 from tools.verification.generate_ssc_scaling_exponents_benchmarks import (  # noqa: E402
     build_scaling_case_params,
@@ -61,9 +62,11 @@ def main(dst: str) -> None:
     data = json.loads(REFERENCE.read_text(encoding='utf-8'))
     spec = next(s for s in data['cases_spec'] if s['case_id'] == 'case_06')
     sha = commit()
-    snap = run_single_steady_case(spec)[1]
+    snap = run_single_steady_case(spec, MLT_SWITCH_WIDTH_DEFAULT)[1]
     out = {
-        'mlt_switch_width': build_scaling_case_params(spec).energy.mlt_switch_width,
+        'mlt_switch_width': build_scaling_case_params(
+            spec, MLT_SWITCH_WIDTH_DEFAULT
+        ).energy.mlt_switch_width,
         'git_commit': sha,
         'generator': 'tools/verification/generate_ssc_scaling_exponents_benchmarks.py',
         **snap,
