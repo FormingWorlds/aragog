@@ -1,6 +1,6 @@
 """Build and check Aragog on a Python 3.12 PROTEUS installation with the test dependencies.
 
-Run python check_joint_platform.py ARAGOG_SOURCE NEW_OUTPUT_DIRECTORY.
+Run python check_joint_platform.py ARAGOG_CHECKOUT NEW_OUTPUT_DIRECTORY.
 Set PROTEUS_DIR, RAD_DIR, FWL_DATA and ARAGOG_TEST_EOS_DIR before the check.
 A local wheel directory can supply the build dependencies and sundials4py via PIP_FIND_LINKS.
 """
@@ -10,7 +10,6 @@ from __future__ import annotations
 import csv
 import hashlib
 import os
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -94,18 +93,20 @@ def build(source, out):
     )
     env.pop('PROTEUS_OUTPUT_PATH', None)
     env.pop('PYTHONOPTIMIZE', None)
+    env.pop('SETUPTOOLS_SCM_PRETEND_VERSION', None)
+    env.pop('SETUPTOOLS_SCM_PRETEND_VERSION_FOR_FWL_ARAGOG', None)
     script = str(Path(__file__).resolve())
     with tempfile.TemporaryDirectory() as root:
         work = Path(root)
         pkg = work / 'package'
-        shutil.copytree(
-            source,
-            pkg,
-            ignore=shutil.ignore_patterns(
-                '.git', '.venv', 'build', 'dist', 'output_files', '__pycache__'
-            ),
+        commit = subprocess.check_output(
+            ['git', 'rev-parse', 'HEAD'], cwd=source, text=True
+        ).strip()
+        print('Aragog', commit, flush=True)
+        subprocess.run(
+            ['git', 'clone', '--local', '--no-checkout', str(source), str(pkg)], check=True
         )
-        env['SETUPTOOLS_SCM_PRETEND_VERSION_FOR_FWL_ARAGOG'] = '0.0.0.dev0'
+        subprocess.run(['git', 'checkout', '--detach', commit], cwd=pkg, check=True)
         target = work / 'installed'
         pip = [sys.executable, '-m', 'pip', '--disable-pip-version-check']
         subprocess.run(
@@ -354,7 +355,7 @@ def main():
         build(Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve())
         return
     if len(sys.argv) != 4 or sys.argv[1] != '--case':
-        raise SystemExit('Usage: check_joint_platform.py ARAGOG_SOURCE NEW_OUTPUT_DIRECTORY')
+        raise SystemExit('Usage: check_joint_platform.py ARAGOG_CHECKOUT NEW_OUTPUT_DIRECTORY')
     case = sys.argv[2]
     here = Path(sys.argv[3])
     check_imports()
