@@ -461,3 +461,26 @@ def test_a_slope_fault_in_the_cvode_rhs_reaches_the_caller(monkeypatch, n_calls)
     solver = _solver(0.9, end_time=20.0, solver_method='cvode', use_jax_jacobian=False)
     with pytest.raises(CMBClosureError, match='at the probe'):
         solver.solve()
+
+
+def test_a_failed_call_logs_the_error_of_its_energy_replay(monkeypatch, caplog):
+    """A call that CVODE fails returns its failure status with NaN step energies; an error that
+    the energy replay stored for it reaches the log with its type and message."""
+    from aragog.solver import entropy_solver as es
+    from aragog.solver.entropy_state import MLTDiffusivityError
+
+    s = _solver(0.9, end_time=0.01, solver_method='cvode')
+    s._max_steps = 1
+    calls = []
+
+    def bad(*args, **kwargs):
+        calls.append(1)
+        raise MLTDiffusivityError('injected kappa_h[0] = -2.0')
+
+    monkeypatch.setattr(s, '_step_powers', bad)
+    with caplog.at_level('WARNING', logger=es.logger.name):
+        s.solve()
+    assert calls and s.solution.status == -1  # the replay ran on the failed call
+    assert all(np.isnan(v) for v in s.solution.energy_integrals.values())
+    logged = [r.getMessage() for r in caplog.records if 'injected' in r.getMessage()]
+    assert len(logged) == 1 and 'MLTDiffusivityError' in logged[0], logged
