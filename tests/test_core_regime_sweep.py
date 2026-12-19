@@ -159,6 +159,25 @@ def test_write_pins_writes_the_pins_of_a_case(monkeypatch, tmp_path, capsys):
     assert json.loads(pins.read_text())['cases'] == [case]
 
 
+def test_write_pins_refuses_a_ledger_failure(monkeypatch, tmp_path, capsys):
+    """``--write-pins`` writes nothing when a case fails its ledger check: every ``heat_change``
+    off by 1 % gives a ledger and a one-span difference of 0.01, above ``LEDGER_TOL``."""
+    case = CASE['quadratic_depression_ignored_a135']
+    pins = tmp_path / 'cases.json'
+    blank = {**case, 'path': [], 'first_solid': None, 'stop': None, 'refusal': None}
+    pins.write_text(json.dumps({'setup': harness.SETUP, 'cases': [blank]}))
+    before = pins.read_text()
+    monkeypatch.setattr(sweep, 'CASE_FILE', pins)
+    change = CoreEnergyBudget.heat_change
+    monkeypatch.setattr(
+        CoreEnergyBudget, 'heat_change', lambda self, t, d: 1.01 * change(self, t, d)
+    )
+    with pytest.raises(SystemExit, match='pins not written'):
+        sweep.main(['--write-pins', '--n-radial', '50'])
+    assert 'crashes 0  ledger above 1e-06: 1' in capsys.readouterr().out
+    assert pins.read_text() == before
+
+
 def test_frozen_rate_covers_the_whole_freezing_range():
     """The largest frozen mass per kelvin of a bottom-up core matches the budget's own largest
     dM_s/dT_cmb from onset to complete freezing, its latent capacity (capacity less secular
