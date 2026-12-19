@@ -226,7 +226,7 @@ def test_the_kept_repeat_equals_a_solve_at_1e10_on_cvode_and_core_module(
     from tests.test_entropy_solver_core_module_smoke import CORE_MODULE_PARAMS, _build
 
     if method == 'cvode':
-        pytest.importorskip('scikits_odes_sundials')
+        pytest.importorskip('sundials4py')
         solver = _solver(0.9, end_time=20.0, solver_method='cvode', use_jax_jacobian=False)
     else:
         eos = entropy_eos_copy(EOS_DIR)

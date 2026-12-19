@@ -24,7 +24,7 @@ _spec.loader.exec_module(v1)
 es = sys.modules[v1.EntropySolver.__module__]
 
 
-@pytest.mark.skipif(not es._CVODE_AVAILABLE, reason='scikits.odes CVODE not installed')
+@pytest.mark.skipif(not es._CVODE_AVAILABLE, reason='sundials4py CVODE not installed')
 def test_reference_caps_every_cvode_solve_at_one_year(monkeypatch):
     """The reference of a short case B solves at max_step <= 1 yr (100 yr without one_year)."""
     seen = []

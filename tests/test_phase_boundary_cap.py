@@ -28,7 +28,7 @@ from tests.conftest import assert_legend_clear, entropy_eos_copy, opaque_legend
 from .test_phi_step_cap_armed_smoke import _build_mushy_parameters, _pick_mushy_S, needs_eos
 
 needs_cvode = pytest.mark.skipif(
-    not es._CVODE_AVAILABLE, reason='scikits.odes CVODE not installed'
+    not es._CVODE_AVAILABLE, reason='sundials4py CVODE not installed'
 )
 S_SOL, S_LIQ, DELTA = 1000.0, 1300.0, 10.0
 WIDE = (0.0, 1e9)

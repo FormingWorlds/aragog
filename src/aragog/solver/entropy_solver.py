@@ -37,6 +37,9 @@ if TYPE_CHECKING:
 
     from aragog.jax.nondim import NonDimScales
 
+# Import SECS_PER_YEAR directly to avoid circular import with solver/__init__.py
+from scipy import constants as _sp_constants
+
 from aragog import surface_lid as _lid
 from aragog.config.boundary import (
     _is_real,
@@ -62,6 +65,10 @@ from aragog.eos.entropy_phase import EntropyPhaseEvaluator
 from aragog.parser import Parameters
 from aragog.rheology import R_GAS as _R_GAS
 from aragog.solver.boundary import BoundaryConditions
+from aragog.solver.cvode import CVODE as _cvode
+from aragog.solver.cvode import IMPORT_ERROR as _CVODE_IMPORT_ERROR
+from aragog.solver.cvode import StatusEnum as _CV_StatusEnum
+from aragog.solver.cvode import available
 from aragog.solver.cvode_jax import LidFactoryMismatch, UnsupportedCoreBCError
 from aragog.solver.energy_stream import (
     CallNodes,
@@ -78,40 +85,8 @@ from aragog.solver.energy_stream import (
 from aragog.solver.entropy_state import CMBEddyFluxError, EntropyState
 from aragog.utilities import positive_gravity
 
-# SUNDIALS CVODE via scikits-odes-sundials. Same underlying solver SPIDER
-# uses (SUNDIALS CVODE BDF with modified-Newton nonlinear iteration and
-# dense direct linear solver). scipy's BDF and Radau both collapse their
-# step size to machine epsilon at the crystallisation front and fail with
-# `status=-1: Required step size is less than spacing between numbers`
-# because scipy's Newton iterator cannot converge on the stiff
-# transition. CVODE's C implementation has order 1-5 BDF, a robust
-# modified-Newton with cached Jacobian factorisation, and adaptive step
-# control that handles phase-transition discontinuities cleanly.
-#
-# We import CVODE directly from scikits_odes_sundials, NOT via the
-# scikits_odes metapackage's `ode('cvode', ...)` wrapper. The wrapper
-# is a one-line dispatch (`ode('cvode')._integrator is CVODE` is True),
-# but importing scikits_odes drags in scikits_odes_daepack as a transitive
-# dependency, and daepack 3.0.0's f2py-generated C code is incompatible
-# with numpy 2.3+ headers, breaking source builds in CI.
-try:
-    from scikits_odes_sundials.cvode import CVODE as _scikits_cvode
-    from scikits_odes_sundials.cvode import CV_RootFunction as _CV_RootFunction
-    from scikits_odes_sundials.cvode import StatusEnum as _CV_StatusEnum
-
-    _CVODE_AVAILABLE = True
-    _CV_ROOTFN_AVAILABLE = True
-    _CVODE_IMPORT_ERROR = None
-except ImportError as _exc:  # pragma: no cover
-    _CVODE_AVAILABLE = False
-    _CVODE_IMPORT_ERROR = f'{type(_exc).__name__}: {" ".join(str(_exc).split())}'
-    _CV_ROOTFN_AVAILABLE = False
-    _scikits_cvode = None  # type: ignore[assignment]
-    _CV_RootFunction = object  # type: ignore[misc,assignment]
-    _CV_StatusEnum = None  # type: ignore[assignment]
-
-# Import SECS_PER_YEAR directly to avoid circular import with solver/__init__.py
-from scipy import constants as _sp_constants
+_CVODE_AVAILABLE = available()
+_CV_ROOTFN_AVAILABLE = _CVODE_AVAILABLE
 
 SECS_PER_YEAR: float = _sp_constants.Julian_year
 
@@ -128,7 +103,7 @@ def _cvode_flag_name(flag: int) -> str:
     Returns
     -------
     str
-        The ``scikits_odes_sundials`` ``StatusEnum`` member name for the
+        The CVODE ``StatusEnum`` member name for the
         flag (e.g. ``'SUCCESS'``, ``'TOO_MUCH_WORK'``, ``'CONV_FAILURE'``),
         or ``'FLAG_<flag>'`` when the flag is unknown or the enum is
         unavailable.
@@ -566,7 +541,7 @@ def _rate_phase_boundary_max_step(
     return float(np.clip(fraction * t_c.min(), bounds[0], hi)) if t_c.size else hi
 
 
-class _PhaseBoundarySegmentRoot(_CV_RootFunction):
+class _PhaseBoundarySegmentRoot:
     """CVODE root components that end one segment of a rate-cap call.
 
     Entropies are the staggered cells plus the CMB cell against the
@@ -789,7 +764,7 @@ def _floor_start_level(weights, S_stag, rate_fn, S_min: float, margin: float, sp
     return (half, False) if s0 + r * span > half else (None, True)
 
 
-class _PhiCapRootFunction(_CV_RootFunction):
+class _PhiCapRootFunction:
     """SUNDIALS root function for the per-call step caps and the EOS floor.
 
     g[0] is the smallest margin of the armed components: the ΔΦ_global cap below, the per-cell
@@ -1811,7 +1786,7 @@ class EntropySolver:
         The factory is called inside ``solve()`` when ``use_jax_jacobian``
         is enabled in the config. It is given the current nondim scaling
         spec (NonDimScales) and core-BC mode and must return the
-        ``(rhs_fn, jac_fn)`` pair accepted by scikits.odes CVODE.
+        ``(rhs_fn, jac_fn)`` pair accepted by sundials4py CVODE.
 
         Parameters
         ----------
@@ -5150,10 +5125,10 @@ class EntropySolver:
             return result
 
         # Wrap the RHS into the in-place (t, y, ydot) -> int signature
-        # that scikits.odes CVODE expects. Count RHS calls for parity
+        # that sundials4py CVODE expects. Count RHS calls for parity
         # with scipy's sol.nfev.
         _rhs = rhs if rhs is not None else self.dSdt
-        nfev_box, fault = [0], []
+        nfev_box = [0]
 
         if cvode_rhs_fn_override is not None:
             # Option Z: caller supplies a fully-formed CVODE RHS
@@ -5169,68 +5144,23 @@ class EntropySolver:
         else:
 
             def rhs_fn(t: float, y: npt.NDArray, ydot: npt.NDArray) -> int:
-                try:
-                    ydot[:] = _rhs(t, y)
-                except _CMB_FAULTS as err:  # CVODE can turn a raise into a failed step
-                    fault.append(err)
-                    return -1
+                ydot[:] = _rhs(t, y)
                 nfev_box[0] += 1
                 return 0
 
-        # CVODE (via scikits.odes) accepts a per-state 1D array for
-        # atol, matching the SUNDIALS interface. Pass it through
-        # unchanged so each state component is controlled at its
-        # physically correct tolerance. Collapsing to a scalar via
-        # np.min (the previous behaviour) defeated the per-component
-        # atol built in solve(), causing the tightest component's
-        # atol to be applied uniformly to all other components.
+        # Keep the tolerance for each component of the scaled state.
         atol_cvode = (
             np.asarray(atol, dtype=float).ravel()
             if isinstance(atol, np.ndarray)
             else float(atol)
         )
 
-        # Build the CVODE solver. lmm_type='BDF' matches SPIDER's
-        # TSSundialsSetType(ts, SUNDIALS_BDF). Newton is CVODE's default
-        # nonlinear solver; it uses the cached LU factorisation of the
-        # iteration matrix I - gamma * J which is the critical
-        # robustness advantage over scipy's simpler Newton.
-        #
-        # Linear solver choice: Aragog's Jacobian is pentadiagonal
-        # (bandwidth 2) in quasi_steady mode because the flux divergence
-        # operator only couples each staggered node to its 2 nearest
-        # neighbours on each side. A dense FD Jacobian needs N=80 RHS
-        # evals per Jacobian build; a banded FD Jacobian needs only
-        # ~5 (bandwidth+1 per side). This is the CVODE equivalent of
-        # the `jac_sparsity` graph-colouring hint scipy uses.
-        #
-        # Extended-state modes (energy_balance, gradient) break the
-        # banded structure because the extra state row couples to
-        # far-away entropy nodes, so fall back to dense for those modes.
-
+        # Only the local, quasi-steady equations admit a banded Jacobian.
         cvode_options = {
-            'old_api': False,
             'rtol': float(rtol),
             'atol': atol_cvode,
-            'lmm_type': 'BDF',
-            'nonlinsolver': 'newton',
             'max_steps': self._max_steps,  # per output interval (SUNDIALS mxstep)
-            # Maximum BDF order. BDF orders 1-2 are A-stable
-            # (unconditionally stable for stiff problems on stable
-            # systems); orders 3-5 are only "stiffly stable" with
-            # stability gaps near the imaginary axis. Combustion codes
-            # (e.g. PelePhysics) cap at order 2 for robustness on
-            # discontinuous-RHS problems. Aragog's RHS has phase-
-            # boundary discontinuities that can trip the higher-order
-            # stability gaps. Order 2 trades wall time for robustness.
             'order': 2,
-            # Give Newton more iterations per step (default 3) and more
-            # convergence-failure tolerance (default 10) before CVODE
-            # demotes the order. Aragog's RHS has genuine physical
-            # stiffness near the crystallisation front, and the default
-            # counters trigger premature order-1 lock-in. Higher values
-            # let CVODE iterate its way through the stiff transient
-            # without permanently dropping order.
             'max_nonlin_iters': 10,
             'max_conv_fails': 25,
         }
@@ -5239,8 +5169,7 @@ class EntropySolver:
         )
         if self._core_bc == 'quasi_steady' and not lid_nonlocal and not self._n_lid:
             cvode_options['linsolver'] = 'band'
-            cvode_options['lband'] = 2
-            cvode_options['uband'] = 2
+            cvode_options['lband'] = cvode_options['uband'] = min(2, len(y0) - 1)
         else:
             cvode_options['linsolver'] = 'dense'
         # max_step is only meaningful when < 1e100; otherwise CVODE
@@ -5279,11 +5208,8 @@ class EntropySolver:
         n_user = int(cvode_options.get('nr_rootfns', 1)) if user_rootfn is not None else 1
 
         def rootfn(t, y, g):
-            try:  # scikits-odes loses a raise in a callback; remove with #126
-                call.record(t, y)
-            except Exception as err:
-                fault.append(err)
-                return -1
+            """Record accepted states and evaluate the active events."""
+            call.record(t, y)
             if user_rootfn is None:
                 g[0] = 1.0
                 rc = 0
@@ -5296,43 +5222,29 @@ class EntropySolver:
         cvode_options['rootfn'] = rootfn
         cvode_options['nr_rootfns'] = n_user + (lid_rootfn is not None)
 
-        solver = _scikits_cvode(rhs_fn, **cvode_options)
-        # One-time debug print of the CVODE options actually in effect.
-        # This helps verify banded linsolver dispatch vs silent fallback.
+        solver = _cvode(rhs_fn, **cvode_options)
         if not hasattr(EntropySolver, '_cvode_options_logged'):
             EntropySolver._cvode_options_logged = True
-            logger.info(
-                'CVODE options in use: %s',
-                {k: v for k, v in cvode_options.items() if k != 'old_api'},
-            )
+            logger.info('CVODE options in use: %s', cvode_options)
         cvode_sol = solver.solve(
             tspan,
             np.asarray(y0, dtype=float).ravel(),
         )
-        if fault:
-            raise fault[0]
 
-        # Dump CVODE's internal counters. These expose what scipy hides
-        # from us and let us discriminate Newton thrash from step-size
-        # control thrash from linear-solver thrash.
-        #   NumSteps         = nst   (internal BDF steps taken)
-        #   NumRhsEvals      = nfe   (RHS evaluations as counted by CVODE)
-        #   NumLinSolvSetups = nsetups (iteration-matrix rebuilds, i.e.
-        #                      Jacobian FD + LU factorisations)
-        #   NumErrTestFails  = netf  (local truncation error test failures)
-        #   LastOrder/CurrentOrder = BDF order actually in use (1..5)
         cvode_info: dict | None = None
         try:
             info = solver.get_info()
             cvode_info = info
             logger.info(
-                'CVODE stats: nst=%d nfe=%d nsetups=%d netf=%d '
+                'CVODE stats: nst=%d nfe=%d nsetups=%d netf=%d nje=%d ncf=%d '
                 'order=%d last_step=%.2e cur_step=%.2e '
                 'rhs_wrap=%d rhs_wrap/nst=%.1f nsetups/nst=%.2f',
                 info.get('NumSteps', -1),
                 info.get('NumRhsEvals', -1),
                 info.get('NumLinSolvSetups', -1),
                 info.get('NumErrTestFails', -1),
+                info.get('NumJacEvals', -1),
+                info.get('NumNonlinSolvConvFails', -1),
                 info.get('CurrentOrder', info.get('LastOrder', -1)),
                 info.get('LastStep', float('nan')),
                 info.get('CurrentStep', float('nan')),
@@ -6173,30 +6085,12 @@ class EntropySolver:
                 phi_cap_rootfn = None
                 events = None
 
-        # Integrator dispatch. SUNDIALS CVODE (via scikits.odes) is
-        # the same solver SPIDER uses and is the recommended choice
-        # for production-grade stiff integration: scipy's BDF and
-        # Radau collapse their step size to machine epsilon at the
-        # crystallisation front and abort with `Required step size
-        # is less than spacing between numbers` because scipy's
-        # Newton iterator cannot converge through the stiff phase
-        # transition. CVODE's modified-Newton with cached Jacobian
-        # factorisation handles the discontinuity cleanly. Scipy
-        # solve_ivp (Radau or BDF) is kept as a fallback for systems
-        # without scikits.odes available.
         solver_method = getattr(self.parameters.energy, 'solver_method', 'cvode')
-        # Warn when CVODE was requested but scikits.odes is not
-        # importable: the fallback to scipy Radau is a substantial
-        # change in solver behaviour (no modified-Newton, no cached
-        # Jacobian factorisation) and a silent fallback would let a
-        # broken environment masquerade as a physics regression.
         if solver_method == 'cvode' and not _CVODE_AVAILABLE:
             logger.warning(
-                'EntropySolver: solver_method="cvode" requested but '
-                f'scikits-odes-sundials cannot be imported ({_CVODE_IMPORT_ERROR}); falling '
-                'back to scipy Radau. Install it with pip install "fwl-aragog[cvode]" (it '
-                'builds against the SUNDIALS library; see the installation guide) to enable '
-                'the production CVODE path (same solver SPIDER uses).'
+                'EntropySolver: sundials4py cannot be imported (%s); falling back to scipy Radau. '
+                'Install sundials4py==7.9.0. Linux ARM64 has no PyPI wheel.',
+                _CVODE_IMPORT_ERROR,
             )
         use_cvode = solver_method == 'cvode' and _CVODE_AVAILABLE
         self._cvode_step_powers_batch = self._cvode_lid_weights_batch = None
@@ -6227,7 +6121,7 @@ class EntropySolver:
                     )
                     logger.info(
                         'EntropySolver: option Z active '
-                        '(JAX analytic Jacobian + JAX RHS via scikits.odes)'
+                        '(JAX analytic Jacobian + JAX RHS via sundials4py)'
                     )
                 except LidFactoryMismatch as exc:
                     raise ValueError(f'JAX CVODE factory: {exc}') from exc

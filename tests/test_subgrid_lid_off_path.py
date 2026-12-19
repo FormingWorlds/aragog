@@ -44,7 +44,7 @@ def test_lid_off_path_equals_the_base(reference, rheology, jax):
     from aragog.solver import entropy_solver as es
 
     if not es._CVODE_AVAILABLE:
-        pytest.skip('scikits.odes is not installed')
+        pytest.skip('sundials4py is not installed')
     if jax:
         pytest.importorskip('jax')
         pytest.importorskip('equinox')
@@ -76,7 +76,7 @@ def test_lid_off_core_mode_equals_the_base(reference, mode):
     from aragog.solver import entropy_solver as es
 
     if not es._CVODE_AVAILABLE:
-        pytest.skip('scikits.odes is not installed')
+        pytest.skip('sundials4py is not installed')
     got = mode_probe(mode, EOS_DIR)
     stored = {
         k.split('/', 1)[1]: reference[k] for k in reference if k.startswith(f'mode_{mode}/')

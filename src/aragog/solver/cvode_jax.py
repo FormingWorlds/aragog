@@ -1,7 +1,7 @@
 """CVODE solver with JAX RHS and analytic Jacobian (option Z).
 
 Combines the existing JAX physics RHS (``aragog.jax.solver.dSdt``)
-with SUNDIALS CVODE via scikits.odes. The Jacobian is computed
+with SUNDIALS CVODE via sundials4py. The Jacobian is computed
 analytically via ``jax.jacrev`` instead of CVODE's default finite-
 difference approximation.
 
@@ -413,11 +413,11 @@ def build_jax_rhs_and_jacobian(
     Returns
     -------
     rhs_fn : callable
-        scikits.odes RHS signature ``rhs_fn(t_nd, y_nd, ydot_nd) -> int``.
+        Aragog RHS signature ``rhs_fn(t_nd, y_nd, ydot_nd) -> int``.
         Carries ``step_powers(t_nodes, Y_nodes, aux) -> ndarray (n, 7)``
         for batched per-call energy power evaluation in physical units.
     jacfn : callable
-        scikits.odes Jacobian signature
+        Aragog Jacobian signature
         ``jacfn(t_nd, y_nd, fy_nd, J, user_data=None) -> int``.
         Fills ``J`` in-place with the nondim Jacobian matrix.
     info : dict
@@ -624,7 +624,7 @@ def build_jax_rhs_and_jacobian(
     }
 
     def rhs_fn(t_nd, y_nd, ydot_nd):
-        """scikits.odes RHS function: fills ydot in-place."""
+        """Aragog RHS function: fills ydot in-place."""
         try:
             t, y = float(t_nd), jnp.asarray(y_nd)
             if info['first_rhs_compile_done']:
@@ -639,7 +639,7 @@ def build_jax_rhs_and_jacobian(
             return 1
 
     def jacfn(t_nd, y_nd, fy_nd, J, user_data=None):
-        """scikits.odes Jacobian function: fills J in-place."""
+        """Aragog Jacobian function: fills J in-place."""
         try:
             t, y = float(t_nd), jnp.asarray(y_nd)
             if info['first_jac_compile_done']:

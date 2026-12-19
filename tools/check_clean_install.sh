@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Install the wheel alone in a new venv, import every aragog module (module-level imports),
-# parse a bundled config, list the configs and check the cvode extra and the --versions block;
+# parse a bundled config, list the configs and check the CVODE dependency and the --versions block;
 # exits non-zero on a missing file or dependency. Run from the repo root; PYTHON names the interpreter.
 set -euo pipefail
 py=${PYTHON:-python3}
@@ -23,12 +23,12 @@ cfg = importlib.resources.files('aragog') / 'cfg' / 'abe_solid.cfg'
 p = Parameters.from_file(str(cfg))
 print(len(names), 'modules imported; parsed', cfg, ':', p.mesh.number_of_nodes, 'nodes')
 reqs = [r.replace(' ', '') for r in importlib.metadata.requires('fwl-aragog')]
-assert any(r.startswith('scikits-odes-sundials') and r.endswith('extra==\"cvode\"') for r in reqs), reqs
+assert 'sundials4py==7.9.0' in reqs, reqs
 assert any(r.startswith('fwl-aragog[cvode]') and r.endswith('extra==\"jax\"') for r in reqs), reqs
 "
 configs=$("$work/clean/bin/aragog" list-configs)
 grep -q 'abe_solid\.cfg' <<< "$configs"
 versions=$("$work/clean/bin/aragog" --versions)
-[ "$(grep 'not installed' <<< "$versions")" = '  scikits-odes-sundials: not installed' ]
-grep -q '^  CVODE usable: no (' <<< "$versions"
+grep -q '^  sundials4py: 7\.9\.0$' <<< "$versions"
+grep -q '^  CVODE usable: yes$' <<< "$versions"
 echo 'clean install: ok'
