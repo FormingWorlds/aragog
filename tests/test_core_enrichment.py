@@ -72,6 +72,7 @@ def test_local_completion(cid):
     assert a.step(full, 1) == pytest.approx(cold, abs=1e-8)
     out = a.diagnostics()
     assert out['fully_frozen'] and out['core_local_freezing']
+    assert out['core_congruent_solute']
     assert np.isnan(out['core_w_O_oc'])
     assert out['M_solid_outside_ic_kg'] == pytest.approx(0, abs=1e-10 * mass)
     assert a.step(-full, 1) == pytest.approx(hot, abs=1e-8)
@@ -103,3 +104,28 @@ def test_retained_plateau_samples():
     assert a.solid_mass() == pytest.approx(mass[0], rel=1e-10)
     a.step(-width, 1)
     assert a.solid_mass() == pytest.approx(mass[1], rel=1e-10)
+
+
+@pytest.mark.physics_invariant
+def test_retained_hydrogen_limit():
+    """Hydrogen alone gives the limiting iron liquidus even at zero iron mass."""
+    from aragog.core import CoreEnergyBudget
+    from aragog.core.alloy import AlloyLiquidus
+
+    p = _budget(BY_ID['fe_grav_a135']).profiles
+    b = CoreEnergyBudget(
+        p,
+        AlloyLiquidus({'H': 0.125}),
+        ds_fusion=172.8,
+        icn_width=1.0,
+        partition={'H': 0.0},
+        freezing_mode='retained',
+        latent_heat=7e5,
+    )
+    f = b.fronts
+    assert f.fraction == pytest.approx(0.125, abs=1e-10)
+    assert f.jump_mass[-1] == pytest.approx(f.total * 0.125, rel=1e-10)
+    assert f.released(b.t_freeze - 1) == pytest.approx(b.latent_heat * f.total, rel=1e-10)
+    out = CoreModule(b, t_cmb=b.t_freeze - 1).diagnostics()
+    assert out['fully_frozen'] and out['core_missing_terminal_data']
+    assert out['core_congruent_solute']
