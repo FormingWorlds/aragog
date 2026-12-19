@@ -20,9 +20,6 @@ pytestmark = [
 
 CALLBACKS = ('rootfn', 'nr_rootfns', 'jacfn')
 BASE = {
-    'old_api': False,
-    'lmm_type': 'BDF',
-    'nonlinsolver': 'newton',
     'order': 2,
     'max_nonlin_iters': 10,
     'max_conv_fails': 25,
@@ -40,7 +37,7 @@ def test_a_call_passes_the_cvode_options_of_its_mode(monkeypatch, core_bc):
     convergence failures, the step budget and rtol of the solver, the banded solver only for
     quasi_steady, that cap in solver time, and an atol with one value per state component that is
     the physical atol of the solver on each (entropy scale S_ref, CMB gradient scale dSdr_ref)."""
-    seen, real = [], es._scikits_cvode
+    seen, real = [], es._cvode
     args, real_call = [], es.EntropySolver._solve_cvode
 
     def record(rhs, **opts):
@@ -52,7 +49,7 @@ def test_a_call_passes_the_cvode_options_of_its_mode(monkeypatch, core_bc):
         args.append((np.array(bound['atol'], dtype=float), float(bound['max_step'])))
         return real_call(self, *a, **k)
 
-    monkeypatch.setattr(es, '_scikits_cvode', record)
+    monkeypatch.setattr(es, '_cvode', record)
     monkeypatch.setattr(es.EntropySolver, '_solve_cvode', record_call)
     p = _build_const_properties_parameters(n_nodes=10, end_time=5.0)
     bc = p.boundary_conditions

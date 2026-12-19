@@ -144,6 +144,17 @@ def test_the_cmb_node_ends_within_the_bound_of_its_radau_reference(call):
     assert abs(node(fix, y_out[-1]) - node(fix, fix['yr'])) <= fix['tube_node']
 
 
+def test_strict_newton_meets_both_radau_bounds(call):
+    """The cells and the CMB node meet the stored bounds with a fresh Jacobian each step."""
+    fix = call[0]
+    states, times, flag, info = replay(fix, strict_newton=True)
+    assert flag == 0
+    np.testing.assert_array_equal(times, fix['tspan'])
+    assert info['jac_calls'] == info['NumJacEvals'] > 0
+    assert ratio(fix, states[-1]) <= 1.0
+    assert abs(node(fix, states[-1]) - node(fix, fix['yr'])) <= fix['tube_node']
+
+
 def test_a_replay_that_stops_early_returns_only_the_times_it_reached(call):
     """A budget of 5 steps per output interval stops the call: a CVODE error flag, and the output
     times reached, one per returned state."""

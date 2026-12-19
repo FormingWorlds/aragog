@@ -168,12 +168,13 @@ def poisoned(fix: dict) -> tuple:
     return fix['consts'][0], eos, fix['consts'][2]
 
 
-def replay(fix: dict, watch=None, rhs_consts=None):
+def replay(fix: dict, watch=None, rhs_consts=None, *, strict_newton=False):
     """Run the call with the CVODE options of an entropy solve, to its end time without root
     functions, with the right-hand side on ``rhs_consts`` (default: the constants of the call) and
     the Jacobian on the constants of the call; return the states at the output times reached
     [J/kg/K and J/kg/K/m], those times [solver units], the CVODE flag and its counters, with
-    ``jac_calls`` the calls of the analytic Jacobian."""
+    ``jac_calls`` the calls of the analytic Jacobian. With ``strict_newton``, use a convergence
+    coefficient of 1e-6 and set both refresh intervals to 1 step."""
     import aragog.solver.entropy_solver as es
 
     m = fix['meta']
@@ -194,7 +195,11 @@ def replay(fix: dict, watch=None, rhs_consts=None):
         return 0
 
     opts = es._cvode_options(m['rtol'], fix['atol'], m['max_steps'], m['max_step'], False)
-    solver = es._scikits_cvode(rhs_fn, **opts, jacfn=jacfn)
+    for key in ('old_api', 'lmm_type', 'nonlinsolver'):
+        del opts[key]
+    if strict_newton:
+        opts.update(nonlin_conv_coef=1e-6, lsetup_frequency=1, jac_eval_frequency=1)
+    solver = es._cvode(rhs_fn, **opts, jacfn=jacfn)
     sol = solver.solve(fix['tspan'], fix['y0'])
     info = dict(solver.get_info(), jac_calls=jac_calls[0])
     states = np.asarray(sol.values.y) * fix['sc']
