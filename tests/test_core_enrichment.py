@@ -75,3 +75,31 @@ def test_local_completion(cid):
     assert np.isnan(out['core_w_O_oc'])
     assert out['M_solid_outside_ic_kg'] == pytest.approx(0, abs=1e-10 * mass)
     assert a.step(-full, 1) == pytest.approx(hot, abs=1e-8)
+
+
+@pytest.mark.physics_invariant
+def test_retained_plateau_samples():
+    """Heat and solid mass at the warm edge must agree in scalar and vector calls."""
+    import jax
+    import numpy as np
+
+    b = _budget(BY_ID['freeze_out_s17_o08_c02_a080'], freezing_mode='retained', latent_heat=7e5)
+    path = b.fronts
+    grid = np.array([b.t_freeze - 1, b.t_freeze, path.isolation, b.t_onset + 1])
+    released = np.asarray(jax.vmap(path.released)(grid))
+    mass = np.asarray(jax.vmap(path.solid_mass)(grid))
+    assert np.all(np.diff(mass) <= 0)
+    assert released == pytest.approx(mass * b.latent_heat, rel=1e-10)
+    assert released[0] - released[1] == pytest.approx(path.jump_heat[1], rel=1e-9)
+    assert released[-1] == 0
+    a = CoreModule(b, t_cmb=b.t_freeze, n_substeps=1)
+    width = path.jump_heat[1]
+    a.step(width / 2, 1)
+    assert a.t_cmb == b.t_freeze
+    assert a.solid_mass() == pytest.approx((mass[0] + mass[1]) / 2, rel=1e-10)
+    assert not a.diagnostics()['fully_frozen']
+    a.step(width / 2, 1)
+    assert a.diagnostics()['fully_frozen']
+    assert a.solid_mass() == pytest.approx(mass[0], rel=1e-10)
+    a.step(-width, 1)
+    assert a.solid_mass() == pytest.approx(mass[1], rel=1e-10)
