@@ -63,6 +63,9 @@ IRON_CURVES = ('iron', 'quadratic')
 
 
 def _budget(case):
+    """Budget of a case; each field of the case that its profiles, melting curve or budget holds
+    (thermal expansivity, latent heat, light-element fractions, partition coefficients and the
+    others) must equal the case's value."""
     if 'core' in case:
         core = SETUP['zalmoxis_cores'][case['core']]
         fields = SETUP['proteus_core_fields']
@@ -73,13 +76,17 @@ def _budget(case):
             'rho_cen': float(fit.rho_cen),
             'length_scale': float(fit.length_scale),
         }
-        return build_core_module_budget(
-            params, r_cmb=core['r_cmb'], p_cmb_fallback=core['p_cmb']
-        )
-    g = SETUP['gaussian_core']
-    return build_core_module_budget(
-        dict(case['params']), r_cmb=g['r_cmb'], p_cmb_fallback=g['p_cmb']
+    else:
+        params, core = case['params'], SETUP['gaussian_core']
+    budget = build_core_module_budget(
+        dict(params), r_cmb=core['r_cmb'], p_cmb_fallback=core['p_cmb']
     )
+    curve = budget.melting_curve
+    built = {**vars(budget.profiles), **vars(curve), **vars(budget)}
+    built.update({f'w_{el}': w for el, w in getattr(curve, 'composition', {}).items()})
+    for key in params.keys() & built.keys() - {'melting_curve'}:
+        assert built[key] == params[key], (key, built[key], params[key])
+    return budget
 
 
 def _scan(budget):
@@ -262,7 +269,7 @@ def test_every_state_is_accepted(cid):
         assert str(err).startswith(KIND_TEXT[kind]), str(err)
         raise _Refused(str(err)) from err
     assert np.all(np.isfinite(np.asarray(budget.capacity_batch(temps))))
-    _assert_in_place_latent(budget, temps, _latent_heat(case))
+    _assert_in_place_latent(budget, temps, _latent_heat(case), kind=kind)
     if kind == 'outer_core':
         if budget.alpha_c * budget.c_light > 0.0:
             _assert_gravitational_energy(budget, temps)
@@ -384,12 +391,14 @@ def _reference_latent(budget, temps, latent_heat, n, liquidus, d_t):
     starts or ends within 2 ``d_t``, and the solid stays below the floor mass. The melting curve
     of ``_radial``, or for an enriching core ``_enriched_solid`` with cell edges at
     ``_liquidus_nodes``, its latent heat per kg the prescribed value or the adiabat times
-    ``ds_fusion``."""
+    ``ds_fusion``; and the states of each regime of ``EXPECTED_REFUSAL`` in it: more than 1
+    interface (snow), 1 below a solid top (top_down), colder than the liquidus of the floor
+    composition at the CMB (freeze_out), solid past 1 - ``M_OC_FRACTION_MIN`` (outer_core)."""
     steps = np.array([2.0, 1.0, -1.0, -2.0]) * d_t
     if liquidus[0] is None:
         g, t_m, lat = _radial(budget, n, latent_heat)
         solid = np.array([[_solid(t + s, g, t_m) for t in temps] for s in steps])
-        heat, m_floor = lat, np.inf
+        heat, m_floor, dm = lat, np.inf, _cells(budget, n)[1]
     else:
         fn, m_floor = liquidus
         r, dm = _cells(budget, n, _liquidus_nodes(budget))
@@ -402,31 +411,41 @@ def _reference_latent(budget, temps, latent_heat, n, liquidus, d_t):
         for k, s in ((1, d_t), (0, 2 * d_t))
     ]
     starts = np.sum(np.diff(solid > 0.0, axis=-1, prepend=False) & (solid > 0.0), axis=-1)
-    mass = solid[3] @ dm if liquidus[0] is not None else np.zeros(temps.size)
-    return ref[0], ref[1], (starts[0] == starts[3]) & (mass < (1.0 - 1e-6) * m_floor)
+    mass, s = solid[3] @ dm, solid[2] > 0.0
+    turns = np.sum(np.diff(s, axis=-1), axis=-1)
+    top = budget.profiles.pressure(budget.profiles.r_cmb)
+    named = {  # the regimes of EXPECTED_REFUSAL in the reference, at t - d_t
+        'snow': turns > 1,
+        'top_down': (turns == 1) & s[:, -1],
+        'freeze_out': temps < (liquidus[0](top, m_floor) if np.isfinite(m_floor) else -np.inf),
+        'outer_core': solid[2] @ dm > (1.0 - M_OC_FRACTION_MIN) * np.sum(dm),
+    }
+    return ref[0], ref[1], (starts[0] == starts[3]) & (mass < (1.0 - 1e-6) * m_floor), named
 
 
 def _latent_misfit(budget, temps, latent_heat, liquidus=None, d_t=1e-3):
     """States, reference, latent capacity (capacity less secular and gravitational) [J/K],
-    tolerance [J/K] and the mask of the states that ``_reference_latent`` keeps and that it
-    resolves to 5e-2 of the secular capacity and the reference, for the in-place check. 200
-    states over the 150 K below freeze-out are added, where the liquid left there freezes; liquid
-    states and states within 10 ``d_t`` of onset, freeze-out or a kink of the budget are left
-    out.
-    The reference is ``_reference_latent`` on 2n cells, n = 20,000 (4,000 for an alloy). The
+    tolerance [J/K], the mask of the states that ``_reference_latent`` keeps and that it
+    resolves to 5e-2 of the secular capacity and the reference, for the in-place check, and its
+    regimes. 200 states over the 150 K below freeze-out are added, where the liquid left there
+    freezes; states above the first solid of the reference (``_first_solid``) and within 10
+    ``d_t`` of onset, freeze-out or a kink of the budget are left out. A kept state that the
+    budget's regime flag reads as liquid fails.
+    The reference is ``_reference_latent`` on n = 40,000 cells (8,000 for an alloy). The
     tolerance is 1e-3 of the secular capacity and of the reference, the size of the error that a
     linear interface cell gives as the boundary crosses cells, plus twice the change of the
-    reference from n cells and its change from a step of 2 ``d_t``: bounds of its errors in the
-    mesh and in the step near a snow onset, where the solid grows as the root of the cooling."""
+    reference from n / 2 cells and its change from a step of 2 ``d_t``: bounds of its errors in
+    the mesh and in the step near a snow onset, where the solid grows as the root of the
+    cooling."""
     temps = np.union1d(temps, np.linspace(budget.t_freeze - 150.0, budget.t_freeze, 200))
     liquidus = liquidus or _enriched_liquidus(budget)
-    keep = np.asarray(budget.regime_batch(temps)) != 0
+    keep = temps < _first_solid(budget, liquidus[0])
     for edge in (budget.t_onset, budget.t_freeze, *np.asarray(budget._kinks)):
         keep &= np.abs(temps - edge) > 10.0 * d_t
     temps = temps[keep]
-    n = 4000 if isinstance(budget.melting_curve, AlloyLiquidus) else 20000
-    coarse = _reference_latent(budget, temps, latent_heat, n, liquidus, d_t)[0]
-    ref, ref_2, keep = _reference_latent(budget, temps, latent_heat, 2 * n, liquidus, d_t)
+    n = 8000 if isinstance(budget.melting_curve, AlloyLiquidus) else 40000
+    coarse = _reference_latent(budget, temps, latent_heat, n // 2, liquidus, d_t)[0]
+    ref, ref_2, keep, named = _reference_latent(budget, temps, latent_heat, n, liquidus, d_t)
     c_sec = float(budget.secular_capacity())
     latent = (
         np.asarray(budget.capacity_batch(temps))
@@ -434,14 +453,29 @@ def _latent_misfit(budget, temps, latent_heat, liquidus=None, d_t=1e-3):
         - np.asarray(budget.gravitational_batch(temps))
     )
     tol = 1e-3 * (c_sec + np.abs(ref)) + 2.0 * np.abs(ref - coarse) + np.abs(ref - ref_2)
-    return temps, ref, latent, tol, keep & (tol <= 5e-2 * (c_sec + np.abs(ref)))
+    keep &= tol <= 5e-2 * (c_sec + np.abs(ref))
+    liquid = keep & (np.asarray(budget.regime_batch(temps)) == 0)
+    assert not liquid.any(), f'reference solid, budget liquid at {temps[liquid]} K'
+    return temps, ref, latent, tol, keep, named
 
 
-def _assert_in_place_latent(budget, temps, latent_heat, liquidus=None):
+def _first_solid(budget, liquidus=None):
+    """Hottest CMB temperature [K] with solid in the reference: the largest melting point (of
+    the bulk liquid for ``liquidus``) over the adiabat factor, on 200,001 radii and the liquidus
+    nodes."""
+    p = budget.profiles
+    r = jnp.asarray(np.union1d(np.linspace(0.0, p.r_cmb, 200001), _liquidus_nodes(budget)))
+    melt = liquidus or (lambda pres, _: budget.melting_curve.t_melt(pres))
+    return float(jnp.max(melt(p.pressure(r), 0.0) / p.adiabat(r, 1.0)))
+
+
+def _assert_in_place_latent(budget, temps, latent_heat, liquidus=None, kind=None):
     """Latent capacity of each state of ``_latent_misfit`` against the reference, within its
-    tolerance. The reference keeps each crystal where it forms; a model of sinking and remelting
-    crystals changes it with the model."""
-    temps, ref, latent, tol, keep = _latent_misfit(budget, temps, latent_heat, liquidus)
+    tolerance, and with ``kind`` a state of that regime among them. The reference keeps each
+    crystal where it forms; a model of sinking and remelting crystals changes it with the
+    model."""
+    temps, ref, latent, tol, keep, named = _latent_misfit(budget, temps, latent_heat, liquidus)
+    assert kind is None or named[kind][keep].any(), f'no {kind} state in the reference'
     assert np.max(ref[keep]) > 0.1 * float(budget.secular_capacity())
     assert np.all((np.abs(latent - ref) < tol)[keep])
 
@@ -463,7 +497,7 @@ def test_in_place_reference_on_booked_alloy_states(cid):
     (every second state of the scan, for time)."""
     case = BY_ID[cid]
     budget = _budget(case)
-    temps, ref, latent, tol, keep = _latent_misfit(
+    temps, ref, latent, tol, keep, _ = _latent_misfit(
         budget, _scan(budget)[:: STRIDE[cid]], _latent_heat(case)
     )
     booked = np.array([_refusal(budget, t) is None for t in temps])
@@ -505,7 +539,7 @@ def test_in_place_reference_against_interface_roots(cid, below):
     case = BY_ID[cid]
     budget = _budget(case)
     states = _first_refusal(budget, _scan(budget))[0] - np.asarray(below)
-    temps, ref, _, tol, keep = _latent_misfit(budget, states, _latent_heat(case))
+    temps, ref, _, tol, keep, _ = _latent_misfit(budget, states, _latent_heat(case))
     kept = np.isclose(temps[:, None], states, rtol=0.0, atol=1e-9).any(axis=1) & keep
     assert kept.sum() == states.size
     exact = np.array([_interface_latent(budget, t, _latent_heat(case)) for t in temps[kept]])
@@ -555,7 +589,7 @@ def test_in_place_check_leaves_out_a_state_it_cannot_resolve():
         ('zalmoxis_3me_a1e-05', 6655.83326888),
     ):
         budget = _budget(BY_ID[cid])
-        temps, ref, _, tol, keep = _latent_misfit(
+        temps, ref, _, tol, keep, _ = _latent_misfit(
             budget, np.array([t]), _latent_heat(BY_ID[cid])
         )
         i = int(np.argmin(np.abs(temps - t)))
