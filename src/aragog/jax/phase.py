@@ -120,7 +120,10 @@ class PhaseParams(eqx.Module):
     """Static parameters for phase evaluation and flux computation.
 
     Constructed once from config, passed as ``args`` to JIT-compiled
-    functions. All fields are scalars or 1D JAX arrays.
+    functions. All fields are scalars or 1D JAX arrays. ``from_parameters`` sets
+    ``cmb_from_node_1`` from the inner boundary condition; a direct construction for inner
+    boundary condition 2 or 3 must set it, since no right-hand side reads the rule from
+    ``BoundaryParams``.
     """
 
     # Rheology
@@ -172,7 +175,7 @@ class PhaseParams(eqx.Module):
     # (McKenzie 1984); otherwise buoyancy against the solid (Abe 1995, SPIDER).
     separation_buoyancy_mixture: float
     rheology: SolidRheologyParams = eqx.field(static=True, default=SolidRheologyParams())
-    # True with inner boundary conditions 2 and 3: the CMB node takes kappa_h of node 1.
+    # True with inner boundary conditions 2 and 3: kappa_h[0] = max(kappa_h_mlt[1], floor[0]).
     cmb_from_node_1: bool = eqx.field(static=True, default=False)
 
     def __init__(

@@ -485,8 +485,9 @@ def test_with_the_cmb_flag_node_0_may_hold_kappa_h_on_a_stable_face_below_an_uns
 ):
     """With both onset flags set, kappa_h above 0 at a node i with dS/dr >= 0 raises unless i = 0,
     cmb_from_node_1 is set (inner boundary conditions 2 and 3) and node 1 is unstable, as kappa_h
-    of node 0 is then that of node 1; kappa_c at node 0 still raises with that flag, and a
-    negative or non-finite kappa_h at node 0 too. Arrays of 0 and 1 nodes raise no index error."""
+    of node 0 is then max(kappa_h_mlt[1], floor[0]); kappa_c at node 0 still raises with that
+    flag, and a negative or non-finite kappa_h at node 0 too. Arrays of 0 and 1 nodes raise no
+    index error."""
     from aragog.solver.entropy_state import check_mlt_diffusivities
 
     dsdr, zero = np.full(n, g), np.zeros(n)

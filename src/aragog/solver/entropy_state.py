@@ -167,7 +167,7 @@ def check_mlt_diffusivities(
     kappa_c, the onset law on the scaled branch (w > 0, a positive eddy setting): that
     diffusivity is then exactly 0 on every face with dS/dr >= 0, except kappa_h of node 0 with
     ``cmb_from_node_1`` (inner boundary conditions 2 and 3) below an unstable node 1, which is
-    that of node 1. A state
+    max(kappa_h_mlt[1], floor[0]). A state
     with a non-finite dS/dr or a non-finite array in ``inputs`` (the material properties of the
     mixing-length law) is not checked: a trial state of a numeric Jacobian can overflow the
     temperature.
