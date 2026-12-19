@@ -158,16 +158,18 @@ class MLTDiffusivityError(RuntimeError):
 
 
 def check_mlt_diffusivities(
-    dsdr, kappa_h, kappa_c, inputs=(), stable_zero=(False, False)
+    dsdr, kappa_h, kappa_c, inputs=(), stable_zero=(False, False), cmb_from_node_1=False
 ) -> None:
     """Raise MLTDiffusivityError if a finite state breaks a bound of kappa_h or kappa_c.
 
     Both diffusivities are non-negative and finite for every finite dS/dr under both switch laws,
     so the fluxes they carry run down their gradients. ``stable_zero`` names, for kappa_h and
     kappa_c, the onset law on the scaled branch (w > 0, a positive eddy setting): that
-    diffusivity is then exactly 0 on every face with dS/dr >= 0. A state with a non-finite
-    dS/dr or a non-finite array in ``inputs`` (the material properties of the mixing-length
-    law) is not checked: a trial state of a numeric Jacobian can overflow the temperature.
+    diffusivity is then exactly 0 on every face with dS/dr >= 0, except kappa_h of node 0 with
+    ``cmb_from_node_1`` (inner boundary conditions 2 and 3), which is that of node 1. A state
+    with a non-finite dS/dr or a non-finite array in ``inputs`` (the material properties of the
+    mixing-length law) is not checked: a trial state of a numeric Jacobian can overflow the
+    temperature.
     """
     if not all(np.all(np.isfinite(a)) for a in (dsdr, *inputs)):
         return
@@ -177,6 +179,8 @@ def check_mlt_diffusivities(
         ('kappa_c', kappa_c, stable_zero[1]),
     ):
         bad = ~(np.isfinite(k) & (k >= 0.0)) | (zero & stable & (k != 0.0))
+        if name == 'kappa_h' and cmb_from_node_1:
+            bad[0] = not (np.isfinite(k[0]) and k[0] >= 0.0)
         if np.any(bad):
             i = int(np.flatnonzero(bad)[0])
             raise MLTDiffusivityError(
@@ -266,8 +270,10 @@ class EntropyState:
         phase_smoothing: str = 'tanh',
         convective_threshold: float = CONVECTIVE_THRESHOLD_DEFAULT,
         mlt_switch_width: float = MLT_SWITCH_WIDTH_DEFAULT,
+        cmb_from_node_1: bool = False,
     ):
         self._evaluator = evaluator
+        self._cmb_from_node_1 = bool(cmb_from_node_1)
         self.phase_staggered = phase_staggered
         self.phase_basic = phase_basic
         self._conduction = conduction
@@ -793,6 +799,7 @@ class EntropyState:
                 eddy = self._eddy_diff_thermal * kh_raw
             else:
                 eddy = np.full_like(kh_raw, -self._eddy_diff_thermal)
+            kh_mlt_1, kh_floor_0 = (float(eddy[1]) if len(eddy) >= 2 else 0.0), 0.0
 
             # Chemical eddy diffusivity from raw kh (before floor and thermal scaling), as SPIDER;
             # at w > 0 the ramp r(x) acts on the scaled branch.
@@ -812,7 +819,10 @@ class EntropyState:
                     f_floor = zero_anchored_weight(tanh_weight, phi_basic, phi_rheo, phi_width)
                 else:
                     f_floor = tanh_weight(phi_basic, phi_rheo, phi_width)
+                kh_floor_0 = float(self._kappah_floor * f_floor[0] * floor_mask[0])
                 eddy = apply_kappah_floor(eddy, self._kappah_floor, f_floor, floor_mask)
+            if self._cmb_from_node_1 and len(eddy) >= 2:  # inner BC 2, 3: kappa_h of node 1
+                eddy[0] = np.maximum(kh_mlt_1, kh_floor_0)
             return u_visc, re, eddy, kappac
 
         viscous_velocity, reynolds, self._eddy_diffusivity, self._kappac = mlt(nu, q_mlt_1)
@@ -960,6 +970,7 @@ class EntropyState:
             self._kappac,
             (alpha, T, Cp, g, nu),
             (onset and self._eddy_diff_thermal > 0, onset and self._eddy_diff_chem > 0),
+            self._cmb_from_node_1,
         )
 
         if self._grav_sep:

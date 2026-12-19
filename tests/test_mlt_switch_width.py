@@ -142,11 +142,12 @@ def test_width_default_is_shared():
 @pytest.mark.reference_pinned
 @needs_eos
 def test_zero_width_is_the_stored_law_except_at_the_cmb_node(validation_plot):
-    """Compare both paths at w = 0 with REF_COMMIT, allowing only the CMB_NODE_KH exceptions."""
+    """Compare both paths at w = 0 with REF_COMMIT, allowing only the CMB_NODE_KH exceptions;
+    with inner boundary condition 3 (``np_bc3_``) the CMB node has the rule of REF_COMMIT."""
     ref = np.load(REF)
     assert str(ref['source_commit']) == REF_COMMIT
     new = build({'mlt_switch_width': 0.0})
-    assert len(new) == 57 and all(np.size(v) for v in new.values())
+    assert len(new) == 90 and all(np.size(v) for v in new.values())
     assert sorted(new) == sorted(k for k in ref.files if k != 'source_commit')
     assert {k: np.shape(v) for k, v in new.items()} == {k: ref[k].shape for k in new}
     expect = {k: ref[k] for k in new}
@@ -402,8 +403,8 @@ def test_state_update_checks_the_diffusivities(monkeypatch):
     s = _solver(0.9, core_bc='quasi_steady', solver_method='cvode')
     s._dSdt_single(0.0, np.asarray(s._S0, dtype=float))
     assert seen, 'the state update did not call the check'
-    dsdr, kh, kc, inputs, _ = seen[-1]
-    assert len(inputs) == 5 and inputs[1] is not None
+    dsdr, kh, kc, inputs, _, node_1 = seen[-1]
+    assert len(inputs) == 5 and inputs[1] is not None and node_1 is False
     assert dsdr is s.state._dSdr and kh is s.state._eddy_diffusivity and kc is s.state._kappac
 
 
@@ -466,6 +467,41 @@ def test_a_stable_face_with_onset_diffusivity_is_refused(name, k):
         else:
             check_mlt_diffusivities(dsdr, *pair, (), flags)
         check_mlt_diffusivities(dsdr, *pair, (), (False, False))
+
+
+@settings(max_examples=200, deadline=None, derandomize=True)
+@given(
+    n=st.integers(2, 8),
+    i=st.integers(0, 7),
+    value=st.floats(1e-300, 1e300),
+    g=st.floats(0.0, 1e3),
+    node_1=st.booleans(),
+)
+def test_with_the_cmb_flag_only_node_0_may_hold_kappa_h_on_a_stable_face(
+    n, i, value, g, node_1
+):
+    """On stable faces with both onset flags set, kappa_h above 0 at node i raises unless i = 0
+    and cmb_from_node_1 is set (inner boundary conditions 2 and 3); kappa_c at node 0 still
+    raises with that flag, and a negative or non-finite kappa_h at node 0 too."""
+    from aragog.solver.entropy_state import check_mlt_diffusivities
+
+    i %= n
+    dsdr, zero = np.full(n, g), np.zeros(n)
+    kh = zero.copy()
+    kh[i] = value
+    if i == 0 and node_1:
+        check_mlt_diffusivities(dsdr, kh, zero, (), (True, True), node_1)
+    else:
+        with pytest.raises(MLTDiffusivityError, match=rf'kappa_h\[{i}\]'):
+            check_mlt_diffusivities(dsdr, kh, zero, (), (True, True), node_1)
+    kc = np.where(np.arange(n) == 0, value, 0.0)
+    with pytest.raises(MLTDiffusivityError, match=r'kappa_c\[0\]'):
+        check_mlt_diffusivities(dsdr, zero, kc, (), (True, True), node_1)
+    for bad in (-value, np.nan, np.inf):
+        kh[:] = 0.0
+        kh[0] = bad
+        with pytest.raises(MLTDiffusivityError, match=r'kappa_h\[0\]'):
+            check_mlt_diffusivities(dsdr, kh, zero, (), (False, False), node_1)
 
 
 @needs_eos

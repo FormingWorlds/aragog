@@ -124,11 +124,12 @@ the classical bounded-eddy profile that vanishes at both boundaries and reaches 
 Bower et al. (2018) §2.1 motivates this distance-to-nearest-boundary choice as the form for which the calculated convective heat flux fits experimental measurements (Fig. 3 in Abe (1995); Stothers & Chin (1997)[^cite-stothers1997]).
 The `constant` profile is a uniform fraction of the mantle thickness, `mixing_length_constant_fraction` (0.25 unless set, the value SPIDER uses); see [Heat transport](heat_transport.md#mixing-length-profile).
 
-Every node, the CMB node (node 0) included, takes the law of its own face: the mixing-length value from its own entropy gradient, or its floor, whichever is larger ([Heat transport](heat_transport.md#eddy-diffusivity-at-the-cmb-node)).
+With `inner_boundary_condition = 1` every node, the CMB node (node 0) included, takes the law of its own face: the mixing-length value from its own entropy gradient, or its floor, whichever is larger ([Heat transport](heat_transport.md#eddy-diffusivity-at-the-cmb-node)).
+With `inner_boundary_condition = 2` and `3` node 0 takes the mixing-length value of node 1, or its own floor, whichever is larger.
 With `nearest_boundary` the mixing length at the CMB is 0, so node 0 has no mixing-length value and only its floor can carry heat by eddy diffusion.
 With `inner_boundary_condition = 1` and `core_bc` `energy_balance` or `gradient`, the eddy diffusivity of node 0 is part of the CMB heat flux $F_\mathrm{cmb}$.
 For that combination Aragog refuses `nearest_boundary` with a `ValueError` when the solver is built; use `constant` or another `core_bc`.
-With the other inner boundary conditions and `core_bc` settings node 0 does not set $F_\mathrm{cmb}$, and both profiles are allowed.
+With `inner_boundary_condition = 3` node 0 sets $F_\mathrm{cmb}$ with the mixing-length value of node 1; with `2`, and with `1` and the other `core_bc` settings, node 0 does not set $F_\mathrm{cmb}$. Both profiles are allowed in these cases.
 
 **Where this is checked.** [CMB eddy flux](../Validation/cmb_eddy_flux.md) checks the CMB rule in coupled runs with the `constant` profile.
 The [PROTEUS validation page](https://proteus-framework.org/PROTEUS/Validation/interior_energetics/aragog.html) shows both profiles on several meshes.

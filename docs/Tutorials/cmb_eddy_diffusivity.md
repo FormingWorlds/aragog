@@ -2,7 +2,7 @@
 
 What eddy diffusivity does Aragog give the core-mantle boundary (CMB) node, and how does the convective heat flux out of the core follow from it? This tutorial evaluates the rule on 3 kinds of CMB state and then moves the entropy gradient of the CMB node through 0, with the node above it once unstable and once stable.
 
-The CMB node follows the law of every other node: the mixing-length eddy diffusivity of its own gradient or its own floor, whichever is larger. The blocks use the default onset law of the mixing-length switch ([The switch of the mixing-length law](mlt_switch.md)), so a stable gradient gives exactly 0. The blocks below use the JAX function `compute_mlt` with material properties given by hand, so they need no tables of the equation of state (EOS). Run them in one Python session from the root of the repository.
+With `inner_boundary_condition = 1` the CMB node follows the law of every other node: the mixing-length eddy diffusivity of its own gradient or its own floor, whichever is larger. The blocks use the default onset law of the mixing-length switch ([The switch of the mixing-length law](mlt_switch.md)), so a stable gradient gives exactly 0. The blocks below use the JAX function `compute_mlt` with material properties given by hand, so they need no tables of the equation of state (EOS). Run them in one Python session from the root of the repository.
 
 [Eddy diffusivity at the CMB node](../Explanations/heat_transport.md#eddy-diffusivity-at-the-cmb-node) explains the rule, and [its validation](../Validation/cmb_eddy_flux.md) shows the checks.
 

@@ -4,7 +4,8 @@ The file holds the outputs of the law at ``mlt_switch_width = 0`` for fixed inpu
 ``compute_mlt`` (kappa_h, kappa_c, Reynolds number, viscous velocity) of the JAX path on the
 gradients ``X`` with D = 0 and D = 1e-6 in 3 regimes (floor-resolving, inviscid, viscous), and
 the right-hand side, kappa_h, kappa_c and dS/dr of the numpy path of the 15-node test solver on
-the profiles ``mean(S0) + d k``, and the right-hand side on ``S0``. ``source_commit`` records
+the profiles ``mean(S0) + d k``, and the right-hand side on ``S0``, with inner boundary condition
+1 (``np_``) and 3 (``np_bc3_``, CMB temperature ``T_CMB``). ``source_commit`` records
 HEAD of a clean checkout; a commit with the hard switch only takes no width keyword.
 
 Usage: copy this file into ``tests/reference/`` of a checkout of the commit to store and run
@@ -47,6 +48,8 @@ X = np.array(
 REGIMES = ((1e2, 1.0), (1e5, 1e-6), (1e5, 1e12))
 # Entropy step d [J/kg/K] between neighbouring cells of the numpy profiles mean(S0) + d k.
 STEPS = (0.0, 2e-7, -2e-7, 2e-3, -2e-3, 2e-2, -2e-2, -20.0)
+# Prescribed CMB temperature [K] of the inner boundary condition 3 case.
+T_CMB = 4000.0
 
 
 def w0_keyword() -> dict:
@@ -87,17 +90,48 @@ def build(width: dict) -> dict[str, np.ndarray]:
             r = compute_mlt(jnp.asarray(X), ph, _mesh(n, ml=ml), p, return_aux=True)
             for name, a in zip(('kh', 'kc', 're', 'vv'), r, strict=True):
                 out[f'jax_D{D:g}_ml{ml:g}_nu{nu:g}_{name}'] = np.asarray(a)
-    s = _solver(0.9, core_bc='quasi_steady', solver_method='cvode')
-    for key, value in width.items():
-        setattr(s.state, f'_{key}', value)
-    S0 = np.asarray(s._S0, dtype=float).copy()
-    k = np.arange(S0.size)
-    for d in STEPS:
-        out[f'np_d{d:g}_dSdt'] = np.asarray(s._dSdt_single(0.0, S0.mean() + d * k), dtype=float)
-        for name, attr in (('kh', '_eddy_diffusivity'), ('kc', '_kappac'), ('dSdr', '_dSdr')):
-            out[f'np_d{d:g}_{name}'] = np.asarray(getattr(s.state, attr), dtype=float).copy()
-    out['np_g09_dSdt'] = np.asarray(s._dSdt_single(0.0, S0), dtype=float)
+    for tag, s in (
+        ('np', _solver(0.9, core_bc='quasi_steady', solver_method='cvode')),
+        ('np_bc3', _bc3_solver()),
+    ):
+        for key, value in width.items():
+            setattr(s.state, f'_{key}', value)
+        S0 = np.asarray(s._S0, dtype=float).copy()
+        k = np.arange(S0.size)
+        for d in STEPS:
+            rhs = s._dSdt_single(0.0, S0.mean() + d * k)
+            out[f'{tag}_d{d:g}_dSdt'] = np.asarray(rhs, dtype=float)
+            for name, attr in (
+                ('kh', '_eddy_diffusivity'),
+                ('kc', '_kappac'),
+                ('dSdr', '_dSdr'),
+            ):
+                out[f'{tag}_d{d:g}_{name}'] = np.asarray(
+                    getattr(s.state, attr), dtype=float
+                ).copy()
+        out[f'{tag}_g09_dSdt'] = np.asarray(s._dSdt_single(0.0, S0), dtype=float)
     return out
+
+
+def _bc3_solver():
+    """The 15-node test solver of ``build`` with the CMB temperature ``T_CMB`` prescribed."""
+    from aragog.solver.entropy_solver import EntropySolver
+    from tests.conftest import EOS_DIR, entropy_eos_copy
+    from tests.test_cmb_closure_ledger import _profile
+    from tests.test_entropy_solver_integration import _build_parameters
+
+    params = _build_parameters(
+        core_bc='quasi_steady',
+        n_nodes=15,
+        inner_boundary_condition=3,
+        inner_boundary_value=T_CMB,
+        solver_method='cvode',
+    )
+    eos = entropy_eos_copy(EOS_DIR)
+    s = EntropySolver(params, entropy_eos=eos)
+    s.initialize()
+    s.set_initial_entropy(_profile(s, eos, 0.9))
+    return s
 
 
 if __name__ == '__main__':

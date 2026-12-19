@@ -1,7 +1,8 @@
 """Eddy diffusivity at the CMB basic node.
 
-The CMB node takes the law of its own face gradient, ``max(kh_mlt[0], kh_floor[0])``, as every
-other node. These tests check the CMB flux where node 1 changes sign over a stable CMB gradient,
+With inner boundary condition 1 the CMB node takes the law of its own face gradient,
+``max(kh_mlt[0], kh_floor[0])``, as every other node; with 2 and 3 it takes
+``max(kh_mlt[1], kh_floor[0])``. These tests check the CMB flux where node 1 changes sign over a stable CMB gradient,
 the rule on random states (NumPy and JAX), and that a diffusivity fault inside a solve reaches
 the caller.
 
@@ -79,7 +80,7 @@ def _basic(state, name):
     return np.asarray(getattr(state.phase_basic, name)()).ravel()
 
 
-def _jax_twin(state, mesh, dSdr, kappah_floor, D, edt=1.0):
+def _jax_twin(state, mesh, dSdr, kappah_floor, D, edt=1.0, node_1=False):
     """JAX ``compute_mlt`` on the basic-node properties of ``state``."""
     n = dSdr.size
     props = PhaseProperties(
@@ -106,7 +107,8 @@ def _jax_twin(state, mesh, dSdr, kappah_floor, D, edt=1.0):
             convective_threshold=D,
             mlt_switch_width=0.0,  # the hard switch, as in _build_state
         )
-        return np.asarray(compute_mlt(jnp.asarray(dSdr), props, jmesh, params)[0])
+        kh = compute_mlt(jnp.asarray(dSdr), props, jmesh, params, cmb_from_node_1=node_1)[0]
+        return np.asarray(kh)
 
     return run(kappah_floor), run(0.0)
 
@@ -119,25 +121,29 @@ def _jax_twin(state, mesh, dSdr, kappah_floor, D, edt=1.0):
 @needs_eos
 @pytest.mark.reference_pinned
 @pytest.mark.physics_invariant
+@pytest.mark.parametrize('node_1', [False, True], ids=['inner BC 1', 'inner BC 2 and 3'])
 @pytest.mark.parametrize('mixing_length', [None, 1.0e5], ids=['nearest', 'constant'])
-def test_cmb_flux_is_continuous_where_node_1_changes_sign(mixing_length):
+def test_cmb_flux_is_continuous_where_node_1_changes_sign(mixing_length, node_1):
     """Over a stable CMB gradient, the CMB flux is the same on both sides of
-    dS/dr[1] = 0, on the NumPy and the JAX path; jconv[0] is -rho T kh_mlt[0] dS/dr[0]
-    and the total flux at node 0 is the conductive law (Bower et al. 2018 Eq. 11) plus it.
+    dS/dr[1] = 0, on the NumPy and the JAX path; jconv[0] is -rho T kh_mlt dS/dr[0] with
+    kh_mlt of node 0 (inner BC 1) or of node 1 (inner BC 2 and 3), and the total flux at node 0
+    is the conductive law (Bower et al. 2018 Eq. 11) plus it.
 
     Discriminating: if node 0 copies the floored value of node 1, node 1 on the
     S1 < S0 side carries its floor (about 5 m^2/s) and the CMB flux jumps by
     rho T kappah_floor f(phi_1) dS/dr[0], about -2.9e3 W m^-2 in this state, against a
-    total CMB flux of 7e-4 W m^-2. At steps of S1 - S0 = +-1e-9 and +-1e-12 J/kg/K the
-    difference between the sides must shrink with the step (the mixing-length part of
-    node 1 is linear in its gradient here), and at +-1e-17 J/kg/K it is below 1e-6 of
-    the flux.
+    total CMB flux of 7e-4 W m^-2. With inner BC 1 the flux does not depend on node 1, so the
+    sides agree exactly. With inner BC 2 and 3, at steps of S1 - S0 = +-1e-9 and +-1e-12
+    J/kg/K the difference between the sides must shrink with the step (the mixing-length part
+    of node 1 is linear in its gradient here), and at +-1e-17 J/kg/K it is below 1e-6 of the
+    flux.
     """
     d_flux, jump_main = {}, {}
     for step in (1.0e-9, 1.0e-12, 1.0e-17):
         flux = {}
         for side in (-1.0, 1.0):
             state, mesh = _state(mixing_length=mixing_length)
+            state._cmb_from_node_1 = node_1
             g1 = side * step / mesh.dr[0]
             dSdr = _update(state, mesh, [_CMB_STABLE, g1], [_PHI_MUSH] * mesh.N)
             rho_t = _basic(state, 'density') * _basic(state, 'temperature')
@@ -147,7 +153,7 @@ def test_cmb_flux_is_continuous_where_node_1_changes_sign(mixing_length):
             jcond_0 = -k[0] * (_basic(state, 'temperature')[0] / cp[0] * dSdr[0]) - k[0] * (
                 dtdps[0] * state._dP_dr_basic[0]
             )
-            kh_jax, kh_mlt_jax = _jax_twin(state, mesh, dSdr, _KAPPAH_FLOOR, 0.0)
+            kh_jax, kh_mlt_jax = _jax_twin(state, mesh, dSdr, _KAPPAH_FLOOR, 0.0, node_1=node_1)
             jconv_0 = -rho_t[0] * float(kh_mlt_jax[0]) * dSdr[0]
             assert state.jconv[0] == pytest.approx(jconv_0, rel=1e-12, abs=1.0e-12)
             assert state.jcond[0] == pytest.approx(jcond_0, rel=1e-12)
@@ -163,7 +169,10 @@ def test_cmb_flux_is_continuous_where_node_1_changes_sign(mixing_length):
             flux[side] = state.heat_flux[0]
         d_flux[step] = abs(flux[-1.0] - flux[1.0])
         assert jump_main[step] > 1.0e3 and d_flux[step] < 1.0e-5 * jump_main[step]
-    assert d_flux[1.0e-9] >= 100.0 * d_flux[1.0e-12]
+    if node_1:
+        assert d_flux[1.0e-9] > 100.0 * d_flux[1.0e-12]
+    else:
+        assert all(d == 0.0 for d in d_flux.values()), d_flux
     assert d_flux[1.0e-17] < 1.0e-6 * abs(flux[1.0]) and abs(flux[1.0]) > 1.0e-5
 
 
@@ -229,21 +238,89 @@ def _signed(mag_lo=-12.0, mag_hi=-2.0):
     D=st.one_of(st.just(0.0), st.floats(-9.0, -5.0).map(lambda e: 10.0**e)),
     edt=st.one_of(st.just(1.0), st.floats(-1.0, 3.0).map(lambda e: -(10.0**e))),
     kappah_floor=st.one_of(st.just(0.0), st.floats(0.1, 100.0)),
+    node_1=st.booleans(),
 )
-def test_cmb_rule_holds_on_random_states(g0, g1, phi0, phi1, D, edt, kappah_floor):
-    """kh[0] = max(kh_mlt[0], kappah_floor f(phi_0) [dS/dr[0] < D]) on random CMB
-    gradients, melt fractions, thresholds, diffusivity modes and floors; NumPy == JAX."""
+def test_cmb_rule_holds_on_random_states(g0, g1, phi0, phi1, D, edt, kappah_floor, node_1):
+    """kh[0] = max(kh_mlt[i], kappah_floor f(phi_0) [dS/dr[0] < D]) with i = 0 (inner BC 1) or
+    i = 1 (inner BC 2 and 3) on random CMB gradients, melt fractions, thresholds, diffusivity
+    modes and floors; NumPy == JAX."""
     state, mesh = _state(kappah_floor=kappah_floor, D=D)
     state._eddy_diff_thermal = edt
+    state._cmb_from_node_1 = node_1
     phi_stag = np.full(mesh.N, _PHI_MUSH)
     phi_stag[0], phi_stag[1] = phi0, phi1
     dSdr = _update(state, mesh, [g0, g1], phi_stag)
-    kh_jax, kh_mlt_jax = _jax_twin(state, mesh, dSdr, kappah_floor, D, edt=edt)
+    kh_jax, kh_mlt_jax = _jax_twin(state, mesh, dSdr, kappah_floor, D, edt=edt, node_1=node_1)
     phi_b0 = float(_basic(state, 'melt_fraction')[0])
     floor_0 = kappah_floor * float(tanh_weight(phi_b0, _PHI_RHEO, _PHI_WIDTH)) * (g0 < D)
-    expect = max(float(kh_mlt_jax[0]), floor_0)
+    expect = max(float(kh_mlt_jax[int(node_1)]), floor_0)
     assert float(kh_jax[0]) == pytest.approx(expect, rel=1e-12, abs=0.0)
     assert state.eddy_diffusivity[0] == pytest.approx(float(kh_jax[0]), rel=1e-10, abs=1e-30)
+
+
+@needs_eos
+@pytest.mark.parametrize('inner_bc', [1, 2, 3])
+def test_the_solver_sets_the_cmb_rule_from_the_inner_boundary_condition(inner_bc):
+    """On a strongly unstable profile of the 15-node test solver, the CMB node takes kappa_h of
+    node 1 with inner_boundary_condition 2 and 3, and with 1 the law of its own gradient (its
+    floor, as nearest_boundary gives it the mixing length 0). With 3 the solver keeps the CMB
+    flux of node 0, and the JAX right-hand side gives the NumPy CMB flux within 2e-3, the
+    difference of the gradient copy at the CMB node of the 2 paths (9.7e-4 here, also on main);
+    the law of node 0 in JAX would lower that flux by a factor of about 260."""
+    import jax.numpy as jnp
+
+    from aragog.jax.phase import MeshArrays, PhaseParams
+    from aragog.jax.solver import BoundaryParams, _dSdt_parts, _no_radio
+    from aragog.solver.entropy_solver import EntropySolver
+    from tests.conftest import entropy_eos_jax
+    from tests.test_cmb_closure_ledger import _profile
+    from tests.test_entropy_solver_integration import _build_parameters
+
+    value = 4000.0 if inner_bc == 3 else 0.0
+    params = _build_parameters(
+        core_bc='quasi_steady',
+        n_nodes=15,
+        inner_boundary_condition=inner_bc,
+        inner_boundary_value=value,
+        solver_method='cvode',
+    )
+    s = EntropySolver(params, entropy_eos=_eos())
+    s.initialize()
+    s.set_initial_entropy(_profile(s, _eos(), 0.9))
+    S = np.asarray(s._S0, dtype=float).mean() - 20.0 * np.arange(s._n_stag)
+    s._dSdt_single(0.0, S)
+    kh = np.ravel(s.state.eddy_diffusivity)
+    assert s.state._cmb_from_node_1 is (inner_bc != 1)
+    if inner_bc == 1:
+        assert kh[0] < 1.0e-2 * kh[1]
+    else:
+        assert kh[0] == kh[1] > 1.0e3
+    if inner_bc == 3:
+        b = params.boundary_conditions
+        bc = BoundaryParams(
+            outer_bc_type=b.outer_boundary_condition,
+            outer_bc_value=b.outer_boundary_value,
+            emissivity=b.emissivity,
+            T_eq=b.equilibrium_temperature,
+            inner_bc_type=inner_bc,
+            inner_bc_value=value,
+            core_density=float(s._core_density),
+            core_heat_capacity=float(s._core_cp),
+            tfac_core_avg=float(s._core_tfac),
+            cmb_area=float(s._cmb_area),
+            core_M=float(s._core_M),
+            cmb_dr_cmb=float(s._cmb_dr_cmb),
+        )
+        args = (
+            entropy_eos_jax(),
+            PhaseParams.from_parameters(params),
+            MeshArrays.from_numpy_mesh(s.evaluator.mesh),
+            bc,
+            jnp.zeros(s._n_stag),
+            _no_radio,
+        )
+        f_jax = float(_dSdt_parts(0.0, jnp.asarray(S), args).heat_flux[0])
+        assert f_jax == pytest.approx(float(np.ravel(s.state.heat_flux)[0]), rel=2.0e-3)
 
 
 @pytest.mark.parametrize('phi', [0.35, 0.6])

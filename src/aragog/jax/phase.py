@@ -914,6 +914,7 @@ def compute_mlt(
     return_aux: bool = False,
     return_q_025: bool = False,
     surface_floor: bool = True,
+    cmb_from_node_1: bool = False,
 ) -> tuple[jax.Array, ...]:
     """Compute MLT eddy diffusivity from the entropy gradient.
 
@@ -938,6 +939,9 @@ def compute_mlt(
     surface_floor : bool
         False under a prescribed surface temperature (outer BC 5): the kappa_h floor does
         not act at the surface node.
+    cmb_from_node_1 : bool
+        True with inner boundary conditions 2 and 3: the CMB node takes the larger of the
+        mixing-length kappa_h of node 1 and its own floor, in place of its own law.
 
     Returns
     -------
@@ -1032,8 +1036,11 @@ def compute_mlt(
     else:
         f_floor = tanh_weight(phi_basic, params.phi_rheo, params.phi_width)
     kh_floor = params.kappah_floor * f_floor * floor_mask
-    # The CMB node takes the law of its own face gradient, as every other node.
+    # The CMB node takes the law of its own face gradient, or with inner BC 2 and 3 that of node 1.
+    kappa_h_mlt = kappa_h
     kappa_h = jnp.maximum(kappa_h, kh_floor)
+    if cmb_from_node_1:
+        kappa_h = kappa_h.at[0].set(jnp.maximum(kappa_h_mlt[1], kh_floor[0]))
 
     if return_aux:
         if return_q_025:
@@ -1071,6 +1078,7 @@ def compute_fluxes(
     S_basic_cmb_override=None,
     dSdr_cmb_override=None,
     surface_temperature=None,
+    cmb_from_node_1=False,
 ) -> FluxOutput:
     """Compute all heat and mass fluxes from the entropy profile.
 
@@ -1107,6 +1115,8 @@ def compute_fluxes(
         ``(S_surf, dr_half)`` of a prescribed surface temperature (outer BC 5): the surface
         node takes ``S_surf`` [J/kg/K], which sets its temperature, and the gradient of
         :func:`_matched_surface_gradient`. When None, the surface copy convention is used.
+    cmb_from_node_1 : bool
+        Passed to :func:`compute_mlt`; True with inner boundary conditions 2 and 3.
 
     Returns
     -------
@@ -1163,6 +1173,7 @@ def compute_fluxes(
         return_aux=True,
         return_q_025=True,
         surface_floor=surface_temperature is None,
+        cmb_from_node_1=cmb_from_node_1,
     )
 
     # Basic node properties
@@ -1261,6 +1272,7 @@ def compute_fluxes(
             params,
             theta=theta_pass2,
             surface_floor=surface_temperature is None,
+            cmb_from_node_1=cmb_from_node_1,
         )
         jconv = params.convection * (rho * T * kappa_h * (-dSdr))
 

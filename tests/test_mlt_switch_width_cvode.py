@@ -25,10 +25,10 @@ def test_a_failed_diffusivity_check_inside_cvode_reaches_the_caller(monkeypatch)
 
     real, calls = entropy_state.check_mlt_diffusivities, []
 
-    def negated(dsdr, kappa_h, kappa_c, inputs=(), stable_zero=(False, False)):
+    def negated(dsdr, kappa_h, kappa_c, *rest):
         calls.append(1)  # the first evaluations run before CVODE starts
         kh = kappa_h if len(calls) < 20 else -np.abs(kappa_h) - 1.0
-        real(dsdr, kh, kappa_c, inputs, stable_zero)
+        real(dsdr, kh, kappa_c, *rest)
 
     monkeypatch.setattr(entropy_state, 'check_mlt_diffusivities', negated)
     solver = _solver(0.9, end_time=20.0, solver_method='cvode')
@@ -77,10 +77,10 @@ def test_a_failed_diffusivity_check_in_the_rate_cap_reaches_the_caller(monkeypat
 
     real, inside, failed = entropy_state.check_mlt_diffusivities, [False], []
 
-    def negated(dsdr, kappa_h, kappa_c, inputs=(), stable_zero=(False, False)):
+    def negated(dsdr, kappa_h, kappa_c, *rest):
         failed.extend([1] if inside[0] else [])
         kh = -np.abs(kappa_h) - 1.0 if inside[0] else kappa_h
-        real(dsdr, kh, kappa_c, inputs, stable_zero)
+        real(dsdr, kh, kappa_c, *rest)
 
     segments = es.EntropySolver._solve_cvode_segments
 

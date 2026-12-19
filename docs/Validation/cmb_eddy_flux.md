@@ -4,7 +4,7 @@
 
 This page checks the eddy diffusivity at the core-mantle boundary (CMB) node, and with it the convective heat flux from the core into the mantle.
 The CMB node (node 0) follows the law of every other node: the mixing-length eddy diffusivity of its own entropy gradient, or its own floor, whichever is larger ([Eddy diffusivity at the CMB node](../Explanations/heat_transport.md#eddy-diffusivity-at-the-cmb-node)).
-We call this the CMB node rule. The cases compare it with the copy rule, where the CMB node copies the floored value of node 1, the node above it.
+We call this the CMB node rule; Aragog uses it with `inner_boundary_condition = 1`, and the cases run with it. The cases compare it with the copy rule, where the CMB node copies the floored value of node 1, the node above it. With `inner_boundary_condition = 2` and `3` the CMB node takes the mixing-length value of node 1, or its own floor, whichever is larger.
 If this part were wrong, the heat flow out of the core could jump between 2 values when the entropies of the 2 lowest cells cross, or depend on a node that does not touch the CMB.
 The core would then cool at the wrong rate, and the energy check of the core can stop the run.
 A low CMB flux is not always a fault. Over a stable CMB gradient the CMB node has no eddy diffusivity, and heat crosses the CMB by conduction only.
