@@ -19,9 +19,19 @@ The solver checks the CMB closure of each `energy_balance`, `gradient` and `core
     - The run keeps the repeat only when its check ran and did not skip the call, and its miss is at most 10 times the bounds of both attempts ([what happens after a miss](../../Explanations/core_bc.md#what-happens-after-a-miss)).
     - A repeat that stops early, or raises `CMBClosureError`, `CMBEddyFluxError` or `AcceptedStateRangeError`, is not kept; any other error of the repeat propagates as it is.
     - Each repeat that ends logs one warning line with the refused miss and its outcome. An interrupt (`KeyboardInterrupt`) in the repeat logs no line and is not counted as a failed repeat.
-- After either error, and after any other error of the repeat, the solver puts back the solution it held at the start of the call. After a repeat that is not kept it also puts back the `rtol`, the tolerances, `stop_early`, the ledger counts and the lid state of the refused attempt.
+- After either error, and after any other error of the repeat, the solver puts back the solution it held at the start of the call. After a repeat that is not kept it also puts back the `rtol`, the tolerances, `stop_early`, the ledger counts and the surface lid diagnostics from the refused attempt (the lid state vector, the active flag and the last evaluation).
 - A `RuntimeError` is raised in place of the repeat when the refused attempt changed the start state.
 - `EntropySolver.cmb_ledger` is a dict with the terms of the last checked call: `r` and `bound` (J in `energy_balance` and `gradient`, K in `core_module`), `rel` (dimensionless: the term $\epsilon_\text{tab}$ of the [bound](../../Explanations/core_bc.md#ledger-check-of-the-cmb-closure)) and `excluded` (true when the check was skipped). After a kept repeat it also holds `repeat_of`, the terms and the `rtol` of the refused solve, and the solution has `cmb_ledger_repeat` set to `True`. After a repeat that is not kept it holds the refused terms with their `rtol`, and the terms of the repeat under `repeat` (None when its check did not run). It is `None` after a call that the check does not cover.
+
+With the [surface lid](../../Explanations/surface_lid.md) enabled, `lid_handover_time` gives the time in years when the lid transfers to the mesh.
+
+If `solve()` raises, the solver restores the state listed below. This includes an interrupt and an exception when the solver repeats the call after the core energy check fails.
+
+- The solution and the hand-over time (yr) return to their values at entry. If the first call raises, the solver has no solution.
+- If the preceding solution used the [open part of the surface](../../Explanations/surface_lid.md#the-open-part-within-a-call), the solver restores the melt temperature (K) at the start of that solution. `get_state()` uses it as the reference for the heat flux through the open part.
+- A lid supplied with `set_initial_lid()` remains available to the next `set_initial_entropy()` call.
+
+If `solve()` returns, it consumes the supplied lid even when the integration reports a failure. A successful solve reports `NaN` if the lid remains active. After a [restart](../../Explanations/surface_lid.md#restarting-a-run) with the lid already on the mesh, the solver reports the supplied time or `NaN` if the time is unknown.
 
 `aragog.solver.energy_stream` evaluates the per-call energy integrals and the node checks over every accepted CVODE step in chunks of 2048 nodes while the solve runs. A node is passed on once CVODE has returned the output time after it, so the memory of a call grows with the steps of one output interval (at most `max_steps`), not with its step count.
 

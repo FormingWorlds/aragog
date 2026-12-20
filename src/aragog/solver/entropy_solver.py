@@ -3283,8 +3283,9 @@ class EntropySolver:
         refused there): a resume calls it first. With ``lid_mush_base`` a live lid set after
         ``set_initial_entropy`` is written into that start and checked when the solve starts,
         against the top cell of the start: below ``S_sol + LID_FLOOR_SLACK``, not finite or in
-        the heat-jump band, the solve refuses it and leaves the state as it was. Every start
-        uses it until the next ``solve``, which consumes it.
+        the heat-jump band, the solve refuses it and leaves the state as it was. With the lid enabled,
+        a call to ``solve()`` that raises restores the supplied lid. A call that returns
+        consumes it, even if the integration reports a failure.
         With ``lid_mush_base`` a lid at or above 0.7 of the top cell hands over at the call
         start, and a lid the merge cannot take (the merged top cell or top node leaves the EOS
         table) is refused with its size; without it a lid above the growth stop (0.8 of the top cell) is
@@ -5654,10 +5655,16 @@ class EntropySolver:
         not kept, stops early, or raises ``CMBClosureError``, ``CMBEddyFluxError`` or
         ``AcceptedStateRangeError`` raises ``CMBLedgerMissError``; its ``__cause__`` and
         ``__context__`` are the error of the repeat, whose ``__context__`` is the refusal. Any
-        other error of the repeat propagates as it is. The solver is then at the call start,
-        with the rtol, ``stop_early``, tolerances, ledger counts and lid state of the refused
-        attempt, and ``cmb_ledger`` holds the refused terms with the repeat's (or None) under
-        ``'repeat'``.
+        other error of the repeat propagates as it is. After a failed repeat, the solver
+        restores the solution held at the start of the call. It keeps the rtol, ``stop_early``,
+        tolerances, ledger counts, lid state vector, active flag and last lid evaluation
+        of the refused attempt. ``cmb_ledger`` holds the refused terms with the repeat's
+        (or None) under ``'repeat'``.
+
+        With the surface lid enabled, the hand-over time records the transfer to the mesh.
+        If ``solve()`` raises, including on an interrupt or a failed repeat, the solver
+        restores the solution, hand-over time (yr), reference temperature of the open part
+        (K) and any supplied initial lid that it held at the start of the call.
 
         Raises
         ------
@@ -5670,18 +5677,29 @@ class EntropySolver:
         start = getattr(self, '_solution', None) if _start is _CALL_START else _start
         s0 = np.copy(getattr(self, '_S0', None))
         counts = dict(self._cmb_ledger_counts)
+        handover = getattr(self, '_lid_handover_time', math.nan)
+        lid_reference = getattr(self, '_lid_T_m0', None)
+        lid_init = getattr(self, '_lid_init', None)
         try:
-            self._solve_call(_floor_discard, start)
-        except CMBLedgerMissError as miss:
-            rtol = float(self.parameters.solver.rtol)
-            # no division: a zero or NaN rtol re-raises the miss
-            repeat_min = _LEDGER_REPEAT_RTOL / _LEDGER_REPEAT_MAX_RHO
-            if _floor_discard is not None or not rtol >= repeat_min:
-                raise
-            self._repeat_call(miss, rtol, start, s0, counts)
-            return
-        if self._solution is not None:
-            self._solution.cmb_ledger_repeat = False
+            try:
+                self._solve_call(_floor_discard, start)
+            except CMBLedgerMissError as miss:
+                rtol = float(self.parameters.solver.rtol)
+                # no division: a zero or NaN rtol re-raises the miss
+                repeat_min = _LEDGER_REPEAT_RTOL / _LEDGER_REPEAT_MAX_RHO
+                if _floor_discard is not None or not rtol >= repeat_min:
+                    raise
+                self._repeat_call(miss, rtol, start, s0, counts)
+                return
+            if self._solution is not None:
+                self._solution.cmb_ledger_repeat = False
+        except BaseException:
+            if _lid_slots(self):
+                self._solution = start
+                self._lid_handover_time = handover
+                self._lid_T_m0 = lid_reference
+                self._lid_init = lid_init
+            raise
 
     def _repeat_call(self, miss, rtol, start, s0, counts) -> None:
         """Solve a call that the CMB ledger refused once more at ``_LEDGER_REPEAT_RTOL``.
@@ -5778,7 +5796,7 @@ class EntropySolver:
             )
         if _lid_slots(self):  # the time belongs to the start: an earlier call may have merged
             self._lid_handover_time = getattr(self, '_lid_start_handover_time', float('nan'))
-        self._lid_init = None  # a set initial lid holds until this solve
+        self._lid_init = None
         self._sync_top_node()  # the EOS may have changed since the reset
         self._refresh_surface_temperature()
         bc_s = self.evaluator.boundary_conditions._settings
