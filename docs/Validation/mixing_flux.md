@@ -15,7 +15,7 @@ Each case below says why the check exists, what it tests, how we know the right 
 - $J_\mathrm{mix}$ is the mixing heat flux at a face between 2 cells, in W m$^{-2}$; negative is downward.
 - The bracket form is the SPIDER form of the same flux (`GetMixingHeatFlux` in SPIDER; [SPIDER comparison](../Explanations/spider_comparison.md#mixing-flux) gives the file and lines), which takes $\phi$ at the face and multiplies the flux by a tanh weight of the face value of $g$. Each test computes it on the same state with a Python transcription of that form (`_bracket_jmix` in `tests/test_mixing_production_front.py`), as the case to compare with; SPIDER itself does not run.
 - $w$ is the width of the switch of the mixing-length law at $\partial S/\partial r = 0$ (`energy.mlt_switch_width`, default $10^{-8}$ J kg$^{-1}$ K$^{-1}$ m$^{-1}$); $w = 0$ is the hard switch. $u = (\partial S/\partial r)/w$; $u > 0$ is a stable face.
-- All cases use the SPIDER test tables. The first 3 cases use a fixed chemical eddy diffusivity $\kappa_c = 1$ m$^2$ s$^{-1}$ and the hard switch ($w = 0$), because the default switch weights $\kappa_c$; the flux then depends on the state through $\rho$, $T_\mathrm{fus}\,\Delta S_\mathrm{fus}$ and the cell melt fractions. The 4th case uses the mixing-length $\kappa_c$ of a run (`eddy_diffusivity_chemical` = 1), which also depends on the entropy gradient. The 5th case compares the default $w$ with $w = 0$.
+- All cases use the SPIDER test tables. The first 3 cases use a fixed chemical eddy diffusivity $\kappa_c = 1$ m$^2$ s$^{-1}$ and the hard switch ($w = 0$), because the default switch weights $\kappa_c$. The flux then depends on the state through $\rho$, $T_\mathrm{fus}\,\Delta S_\mathrm{fus}$ and the cell melt fractions. The 4th case uses the mixing-length $\kappa_c$ of a run (`eddy_diffusivity_chemical` = 1), which also depends on the entropy gradient. The 5th case compares the default $w$ with $w = 0$. The 6th checks the chemical diffusivity at a fixed surface temperature.
 
 ## No step in the flux while the cell above a mush melts out
 
@@ -148,25 +148,26 @@ Each case below says why the check exists, what it tests, how we know the right 
 
 ## Chemical diffusivity at a fixed surface temperature
 
-**Why this check exists.** A fixed surface temperature disables the thermal diffusivity floor. If the chemical weight shares the same array, this step can also set chemical diffusivity to zero.
+**Why this check exists.** A fixed surface temperature disables the thermal diffusivity floor. The NumPy and JAX routines must still give the same chemical weight when they evaluate both coefficients together.
 
 **What it tests.** A direct call to the material model holds the surface temperature fixed and sets the mixing length to 100 km. It varies the width $w$ of the transition to convection at a fixed negative entropy gradient. The thermal factor is 1 and the floor is zero.
 
 **How we know the right answer.** Divide the chemical diffusivity by the unscaled thermal diffusivity. With a chemical factor of 1, the ratio must equal the [onset weight](../Explanations/mixing_length.md#the-switch-at-zero-entropy-gradient).
 
-**Why it matters.** The two transport coefficients describe different processes. A boundary rule for heat must preserve the chemical weight.
+**Why it matters.** The two coefficients describe different processes. This check isolates the chemical weight in the material model. In a full solve, the surface mixing length is zero, so the scaled chemical diffusivity there is zero for every weight.
 
 ![Chemical weight from the cubic law and two calculations](../assets/validation/surface_chemical_weight.svg#only-light){ width="70%" }
 ![Chemical weight from the cubic law and two calculations](../assets/validation/surface_chemical_weight_dark.svg#only-dark){ width="70%" }
 
 **How to read the plot.** The horizontal axis gives the magnitude of the negative gradient divided by $w$. Both axes are dimensionless. Both sets of marks must follow the cubic curve and stay at 1 above the transition.
 
-**Known limit.** The full solver requires zero mixing length at a surface held at fixed temperature. The nonzero length isolates the diffusivity calculation. No chemical flux crosses the surface.
+**Known limit.** The 100 km surface mixing length is a test input for the material model. The solver rejects it for a surface held at fixed temperature.
 
 ??? info "Test details"
-    - For $u = -(\partial S/\partial r)/w$ and $t = \min(1,\max(0,u))$, the reference is $t^2(3-2t)$.
+    - With $u = (\partial S/\partial r)/w$ and $t = \min(1,\max(0,-u))$, the reference is $t^2(3-2t)$. The plot shows $-u$ on the horizontal axis.
     - The relative tolerance is $10^{-12}$.
-    - Run `pytest tests/test_kappa_c_onset_weight.py -k test_surface_chemical_weight_is_independent_of_the_thermal_floor`.
+    - Test id is `tests/test_kappa_c_onset_weight.py::test_surface_chemical_weight_is_independent_of_the_thermal_floor`.
+    - Run `pytest tests/test_kappa_c_onset_weight.py -k test_surface_chemical_weight_is_independent_of_the_thermal_floor`. Add `--validation-plots` to write the figures.
 
 ## Known limit: speed under a falling liquidus
 

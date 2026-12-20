@@ -166,13 +166,20 @@ def test_a_threshold_at_the_default_width_names_the_way_out():
 def test_switch_assignment_keeps_the_last_valid_pair(width, threshold):
     """The first positive setting excludes the other in either order."""
     energy = _energy(mlt_switch_width=width)
-    with pytest.raises(ValueError, match='needs convective_threshold 0'):
-        energy.convective_threshold = threshold
+
+    def rejection(field, value):
+        """Return the diagnostic for a rejected assignment, or an empty string on success."""
+        try:
+            setattr(energy, field, value)
+        except ValueError as exc:
+            return str(exc)
+        return ''
+
+    assert 'needs convective_threshold 0' in rejection('convective_threshold', threshold)
     assert (energy.mlt_switch_width, energy.convective_threshold) == (width, 0.0)
     energy.mlt_switch_width = 0.0
     energy.convective_threshold = threshold
-    with pytest.raises(ValueError, match='needs convective_threshold 0'):
-        energy.mlt_switch_width = width
+    assert 'needs convective_threshold 0' in rejection('mlt_switch_width', width)
     assert (energy.mlt_switch_width, energy.convective_threshold) == (0.0, threshold)
 
 
@@ -670,3 +677,12 @@ def test_jax_factory_checks_the_threshold_at_zero_width_before_initialisation():
             lambda *_: None, phase_params=PhaseParams(mlt_switch_width=0.0)
         )
     assert solver._jax_cvode_factory is None
+
+
+def test_threshold_type_error_precedes_the_width_check():
+    """Reject a boolean as an invalid threshold before testing its value against the width."""
+    energy = _energy(mlt_switch_width=W)
+    with pytest.raises(ValueError) as error:
+        energy.convective_threshold = True
+    assert 'convective_threshold must be finite' in str(error.value)
+    assert energy.convective_threshold == 0.0

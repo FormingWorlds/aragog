@@ -56,6 +56,10 @@ def test_face_gradient_matches_the_chain_rule(inner, mass, request):
     s = EntropySolver(p, entropy_eos=_eos())
     s.initialize()
     entropy = _profile(s, _eos(), 0.9).mean() - 20.0 * np.arange(s._n_stag)
+    if inner == 1:
+        # Distinguish each boundary difference from the next one inwards.
+        entropy[0] += 5.0
+        entropy[-1] -= 10.0
     s.set_initial_entropy(entropy)
     s._dSdt_single(0.0, entropy)
     mesh = s.evaluator.mesh

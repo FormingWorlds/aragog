@@ -176,10 +176,11 @@ def test_surface_chemical_weight_is_independent_of_the_thermal_floor(validation_
     u = np.linspace(0.05, 1.25, 25)
     numpy, jax = [], []
     for value in u:
-        state._mlt_switch_width = x / value
+        width = x / value
+        state._mlt_switch_width = width
         _update(state, mesh, [], 0.7)
         props, geometry = _mlt_inputs(state)
-        params = PhaseParams(mlt_switch_width=x / value, kappah_floor=0.0)
+        params = PhaseParams(mlt_switch_width=width, kappah_floor=0.0)
         kh, kc = compute_mlt(
             jnp.asarray(state._dSdr), props, geometry, params, surface_floor=False
         )
@@ -244,3 +245,24 @@ def test_stable_held_surface_has_no_scaled_diffusion():
     _update(state, mesh, [], 0.1)
     assert state._dSdr[-1] > 0
     assert state._kappac[-1] == 0.0
+
+
+@needs_eos
+@pytest.mark.physics_invariant
+def test_held_surface_excludes_an_active_floor_but_keeps_half_weight():
+    """A thermal floor above the raw value must leave chemical mixing unchanged."""
+    from tests.test_cmb_eddy_diffusivity import _mlt_inputs, _update
+
+    state, mesh = _held_state(1.0e5)
+    width = -2.0 * state._dSdr[-1]
+    state._mlt_switch_width = width
+    state._kappah_floor = 1.0e6
+    _update(state, mesh, [], 0.7)
+    props, geometry = _mlt_inputs(state)
+    params = PhaseParams(mlt_switch_width=width, kappah_floor=state._kappah_floor)
+    args = jnp.asarray(state._dSdr), props, geometry, params
+    floored, _ = compute_mlt(*args)
+    raw, chemical = compute_mlt(*args, surface_floor=False)
+    assert floored[-1] > raw[-1] > 0
+    np.testing.assert_allclose(state.eddy_diffusivity[-1], raw[-1], rtol=1e-12)
+    np.testing.assert_allclose([chemical[-1], state._kappac[-1]], raw[-1] / 2, rtol=1e-12)

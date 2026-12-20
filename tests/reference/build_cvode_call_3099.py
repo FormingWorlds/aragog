@@ -152,8 +152,13 @@ def load_fixture(path) -> dict:
     spec = json.loads(str(z['spec']))
     # This call prescribes the core gradient and the surface flux. Neither end
     # needs a mesh factor, so the archived mesh can use the radial fallback.
-    mesh = spec['v'][0]['v'][0]
-    if mesh['cls'] == 'aragog.jax.phase.MeshArrays':
+    mesh, bc = spec['v'][0]['v'][:2]
+    if (
+        mesh['cls'] == 'aragog.jax.phase.MeshArrays'
+        and meta['core_bc'] == 'energy_balance'
+        and bc['cls'] == 'aragog.jax.solver.BoundaryParams'
+        and bc['f']['outer_bc_type'] == {'t': 'py', 'v': 4}
+    ):
         mesh['f'].setdefault('end_gradient_factors', {'t': 'none'})
     data, consts = decode(spec, arrays)
     keys = ('y0', 'tspan', 'atol', 'sc', 'yr', 'tube', 'tube_node', 'S_window')

@@ -273,3 +273,13 @@ def test_scalar_gravity_not_positive_raises(bad):
     np.testing.assert_array_equal(g, np.full(g.shape, 9.81))
     with pytest.raises(ValueError, match='gravity on the mesh nodes'):
         MeshArrays.from_numpy_mesh(_StubMesh(configured_g=bad))
+
+
+def test_mesh_converts_end_gradients_with_the_local_metrics():
+    """Each end factor uses its own derivative and the adjacent spacing in metres."""
+    mesh = _StubMesh(n_basic=5)
+    assert MeshArrays.from_numpy_mesh(mesh).end_gradient_factors is None
+    mesh.dxidr = np.array([0.75, 0.9, 1.0, 1.1, 1.25])
+    mesh.staggered.mass_radii = np.array([3.5e6, 4e6, 5e6, 6e6])
+    factors = MeshArrays.from_numpy_mesh(mesh).end_gradient_factors
+    np.testing.assert_allclose(factors, [1.5e-6, 1.25e-6], rtol=1e-12, atol=0)

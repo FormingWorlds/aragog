@@ -125,7 +125,10 @@ def _cvode_options(
     banded: bool,
     jacfn: 'Callable | None' = None,
 ) -> dict:
-    """Return the CVODE options of an entropy call, before its root functions and Jacobian.
+    """Return the CVODE options for the entropy replay, before its root functions and Jacobian.
+
+    The replay uses the default Newton settings. The evolution solver assembles its own
+    options, including the Newton settings of the call.
 
     BDF to order 2: orders 1 and 2 are A-stable, while orders 3 to 5 have stability gaps near the
     imaginary axis that the phase-boundary discontinuities of the right-hand side can reach.

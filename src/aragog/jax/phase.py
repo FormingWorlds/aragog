@@ -329,6 +329,9 @@ class MeshArrays(eqx.Module):
     """Static mesh geometry arrays, converted from numpy Mesh once.
 
     All arrays are 1D JAX arrays. The transform matrices are 2D.
+    The two ``end_gradient_factors`` [1/m] convert the adjacent entropy differences
+    at the core and surface to radial gradients. Supply both for mass coordinates.
+    With ``None``, the end faces use the nearest interior radial gradients.
     """
 
     # Transform matrices (basic_nodes x staggered_nodes)

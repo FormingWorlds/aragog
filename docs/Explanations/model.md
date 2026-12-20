@@ -161,7 +161,7 @@ Three outer BC modes are implemented in the entropy solver. The parser also acce
 |------|-------------|
 | 1 | Core cooling: flux determined by the selected `core_bc` formulation |
 | 2 | Prescribed flux |
-| 3 | Prescribed temperature |
+| 3 | The entropy solver retains the calculated core flux. The temperature setting does not constrain the entropy rates. |
 
 The `core_bc` selector chooses how the core energy balance is closed when `inner_boundary_condition = 1`:
 
@@ -185,7 +185,7 @@ Pressure $P(r)$ is treated as time-invariant. Two options are provided:
 ### Spatial discretisation
 
 - Staggered finite-volume mesh on $N+1$ basic nodes and $N$ staggered nodes.
-- The entropy gradient at basic nodes is the SPIDER-parity centred difference of staggered $S$ in uniform $\xi$-space, then chain-ruled through $d\xi/dr$. Boundary values copy from the nearest interior node; in the `energy_balance` and `core_module` modes the CMB boundary value is overridden by the state-vector entry.
+- At each interior face, divide the entropy difference between adjacent cell centres by their separation in $\xi$. Use the nearest interior slope at each boundary. Multiply each slope by $d\xi/dr$ at its own face. The `energy_balance` and `core_module` modes take the core gradient from the state vector. A fixed surface temperature sets the surface gradient.
 - A configurable phase-boundary smoothing function switches off the gravitational-separation flux outside the mushy band. The default is `phase_smoothing = "tanh"` (SPIDER-parity, two-branch tanh of width `matprop_smooth_width`); `phase_smoothing = "cubic_hermite"` is available as an alternative.
 
 ### Time integration

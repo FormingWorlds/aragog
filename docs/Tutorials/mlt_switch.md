@@ -79,7 +79,15 @@ dS/dr / w   kh hard [m^2/s]   kh onset [m^2/s]   F_conv onset [W/m^2]
 
 On the stable side ($\partial S/\partial r \ge 0$) both laws give $\kappa_h = 0$, so no heat flows by convection. On the unstable side the onset law gives $(x/(x+w))^{1/2}$ times the hard-switch value, with $x = -\partial S/\partial r$: 0.707 times at $-w$ and 0.976 times at $-20w$. The flux of the onset law starts at 0 with a slope of 0.
 
-To compare the two transport coefficients, set the thermal and chemical factors to 1 and the floor to zero. Run `pytest tests/test_kappa_c_onset_weight.py -k test_surface_chemical_weight` from the repository root with the test tables installed. At half the switch width the chemical diffusivity must be half the thermal value. Compare the [surface test](../Validation/mixing_flux.md#chemical-diffusivity-at-a-fixed-surface-temperature).
+Use the same melt to check the chemical weight with the thermal floor off. At node 4 the gradient is $-w/2$, so the cubic weight is 0.5. Both diffusivity factors are 1. The following call evaluates the coefficients directly, without a boundary solve.
+
+```python
+thermal, chemical = compute_mlt(dsdr, melt, mesh, laws['onset'], surface_floor=False)
+assert thermal[4] > 0
+assert jnp.isclose(chemical[4] / thermal[4], 0.5, rtol=1e-12, atol=0)
+```
+
+The [surface test](../Validation/mixing_flux.md#chemical-diffusivity-at-a-fixed-surface-temperature) compares both routines on a surface held at fixed temperature.
 
 ## 2. The diffusivity floor
 
