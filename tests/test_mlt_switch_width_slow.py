@@ -60,11 +60,11 @@ def test_numpy_and_jax_rhs_agree_inside_the_band(no_floor, w, request):
     def figure():
         import matplotlib.pyplot as plt
 
-        fig, ax = plt.subplots(figsize=(6.0, 3.2))
+        fig, ax = plt.subplots(figsize=(6.0, 4.5))
         km = r / 1e3
         ax.plot(km, f_np[:n], '-', lw=2.4, alpha=0.5, label='NumPy')
         ax.plot(km, f_jax[:n], '--', lw=1.2, label='JAX')
-        ax.set(xlabel='Radius [km]', ylabel='$dS/dt$ [W kg$^{-1}$ K$^{-1}$]')
+        ax.set(xlabel='Radius [km]', ylabel='$dS/dt$ [J kg$^{-1}$ K$^{-1}$ yr$^{-1}$]')
         ax.set_yscale('symlog', linthresh=1e-7)  # interior rates near 1e-6, surface near -7
         ax.set_yticks([1e-6, 0.0, -1e-6, -1e-3, -1.0])
         legend = fig.legend(
@@ -73,6 +73,8 @@ def test_numpy_and_jax_rhs_agree_inside_the_band(no_floor, w, request):
         fig.tight_layout(rect=(0.0, 0.0, 0.75, 1.0))
         fig.canvas.draw()  # the legend stays outside the axes, so it crosses no line
         assert not legend.get_window_extent().overlaps(ax.get_window_extent())
+        for corner in ax.yaxis.label.get_window_extent().get_points():
+            assert fig.bbox.contains(*corner)
         return fig
 
     request.getfixturevalue('validation_plot')(figure, f'mlt_switch_numpy_jax_rhs_{w / W:.0f}w')

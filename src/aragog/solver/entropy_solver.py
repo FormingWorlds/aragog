@@ -126,7 +126,7 @@ def _cvode_options(
     Returns
     -------
     dict
-        Keyword options of the scikits.odes CVODE solver.
+        Keyword options for CVODE through sundials4py.
     """
     opts = {
         'old_api': False,
@@ -1927,11 +1927,10 @@ class EntropySolver:
             gradient) gives the NumPy RHS after a warning; any other
             exception it raises propagates out of ``solve()``.
         phase_params : PhaseParams, optional
-            When supplied, validates immediately that its ``rheology``,
-            ``mlt_switch_width`` and ``cmb_from_node_1`` match the solid rheology,
-            ``energy.mlt_switch_width`` and the CMB rule of the inner boundary
-            condition (True for 2 and 3); a ``factory`` or ``rhs_fn`` that carries
-            ``phase_params`` is checked the same way. A mismatch raises ValueError.
+            The solid rheology, switch width, convective threshold and CMB rule must
+            agree with the solver. Before initialisation the configuration supplies
+            the onset law and CMB rule. The same checks apply to a factory or RHS
+            that carries ``phase_params``. A mismatch raises ValueError.
         """
         for candidate in (phase_params, factory):
             self._check_jax_factory_rheology(candidate)
@@ -1975,19 +1974,32 @@ class EntropySolver:
             )
 
     def _check_jax_factory_width(self, candidate) -> None:
-        """Raise ValueError if a JAX factory or RHS carries another ``mlt_switch_width``, or a
-        ``cmb_from_node_1`` other than the rule of the inner boundary condition (True for 2, 3)."""
+        """Check the onset law and CMB rule against the state used by NumPy."""
         params = getattr(candidate, 'phase_params', candidate)
-        width = self.parameters.energy.mlt_switch_width
-        cand = getattr(params, 'mlt_switch_width', None)
-        if cand is not None and cand != width:
-            raise ValueError(
-                f'JAX CVODE factory PhaseParams.mlt_switch_width ({cand!r}) does not match '
-                f'parameters.energy.mlt_switch_width ({width!r})'
-            )
+        if params is None:
+            return
+        if hasattr(self, '_inner_bc_kind'):
+            width = self.state._mlt_switch_width
+            threshold = self.state._convective_threshold
+            inner_bc = self._inner_bc_kind
+            copy_cmb = self.state._cmb_from_node_1
+        else:  # A factory can be registered before initialize().
+            width = self.parameters.energy.mlt_switch_width
+            threshold = self.parameters.energy.convective_threshold
+            inner_bc = self.parameters.boundary_conditions.inner_boundary_condition
+            copy_cmb = inner_bc in (2, 3)
+        for name, expected in (
+            ('mlt_switch_width', width),
+            ('convective_threshold', threshold),
+        ):
+            actual = getattr(params, name, None)
+            if actual is not None and actual != expected:
+                raise ValueError(
+                    f'JAX CVODE factory PhaseParams.{name} ({actual!r}) does not match '
+                    f'the solver value ({expected!r})'
+                )
         flag = getattr(params, 'cmb_from_node_1', None)
-        inner_bc = self.parameters.boundary_conditions.inner_boundary_condition
-        if flag is not None and flag != (inner_bc in (2, 3)):
+        if flag is not None and flag != copy_cmb:
             raise ValueError(
                 f'JAX CVODE factory PhaseParams.cmb_from_node_1 ({flag!r}) does not match '
                 f'inner_boundary_condition {inner_bc!r}'
@@ -5763,6 +5775,9 @@ class EntropySolver:
 
         Raises
         ------
+        ValueError
+            When the JAX CVODE factory disagrees with the initialised onset law or CMB
+            rule, or uses a prescribed CMB flux with energy_balance.
         CMBLedgerMissError
             When the call misses the ledger at an rtol below 10 times the repeat rtol, or its
             repeat is not kept.
@@ -5773,8 +5788,8 @@ class EntropySolver:
             ``solver.max_steps_per_call``; the solver holds the solution of the call start.
         MLTDiffusivityError
             When a finite NumPy state gives a negative or non-finite kappa_h or kappa_c; after a
-            raise in the right-hand side or in the replay of a scipy call the solver holds the
-            solution of the call start. A call that CVODE fails logs it instead.
+            raise in the energy replay of a scipy call the solver holds the solution of the call
+            start. When CVODE fails for another reason, an error of the energy replay is logged.
         """
         if _start is _CALL_START:  # one step count per call, over its repeats and reruns
             self._call_steps = 0
@@ -6312,22 +6327,17 @@ class EntropySolver:
                 and self._jax_cvode_factory is not None
             )
             if use_jax_jac:
+                if self._core_bc == 'energy_balance' and self._inner_bc_kind == 2:
+                    raise ValueError(
+                        'JAX energy_balance does not support a prescribed CMB flux '
+                        '(inner_boundary_condition = 2). Set use_jax_jacobian = false.'
+                    )
                 try:
                     # Pass the NonDimScales instance, which bundles
                     # the internal nondim contract.
                     cvode_rhs_override, cvode_jacfn = self._jax_cvode_factory(
                         scales,
                         self._core_bc,
-                    )
-                    self._cvode_step_powers_batch = getattr(
-                        cvode_rhs_override, 'step_powers', None
-                    )
-                    self._cvode_lid_weights_batch = getattr(
-                        cvode_rhs_override, 'lid_weights', None
-                    )
-                    logger.info(
-                        'EntropySolver: option Z active '
-                        '(JAX analytic Jacobian + JAX RHS via sundials4py)'
                     )
                 except LidFactoryMismatch as exc:
                     raise ValueError(f'JAX CVODE factory: {exc}') from exc
@@ -6350,6 +6360,16 @@ class EntropySolver:
                             'on the sub-grid lid; build it with lid_params='
                             'solver.jax_lid_params() when subgrid_lid is on, else lid_params=None'
                         )
+                    self._cvode_step_powers_batch = getattr(
+                        cvode_rhs_override, 'step_powers', None
+                    )
+                    self._cvode_lid_weights_batch = getattr(
+                        cvode_rhs_override, 'lid_weights', None
+                    )
+                    logger.info(
+                        'EntropySolver: option Z active '
+                        '(JAX analytic Jacobian + JAX RHS via sundials4py)'
+                    )
 
             if cvode_rhs_override is None:
                 logger.info('EntropySolver: using CVODE (solver_method=cvode)')
@@ -6399,7 +6419,7 @@ class EntropySolver:
                     'max_steps_bound',
                     f'max_steps {self._max_steps} per output interval is at or above '
                     f'max_steps_per_call {bound}: one output interval can use the whole bound of '
-                    'the call, so a larger max_steps has no effect',
+                    'the call. At equal limits CVODE can stop before the call bound is exceeded',
                 )
             self._call_bound = (bound, start_time, end_time, t_ref)
             if rate_mode:

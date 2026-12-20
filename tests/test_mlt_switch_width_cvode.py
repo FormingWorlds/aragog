@@ -55,7 +55,9 @@ def test_a_real_jax_factory_at_another_width_is_refused():
     eos = entropy_eos_jax(EOS_DIR)
     solver = EntropySolver.__new__(EntropySolver)
     solver.parameters = SimpleNamespace(
-        energy=SimpleNamespace(mlt_switch_width=MLT_SWITCH_WIDTH_DEFAULT),
+        energy=SimpleNamespace(
+            convective_threshold=0.0, mlt_switch_width=MLT_SWITCH_WIDTH_DEFAULT
+        ),
         boundary_conditions=SimpleNamespace(inner_boundary_condition=1),
     )
     same, _ = _factory(
@@ -121,3 +123,81 @@ def test_a_failed_diffusivity_check_in_the_rate_cap_reaches_the_caller(monkeypat
     with pytest.raises(entropy_state.MLTDiffusivityError):
         solver.solve()
     assert failed == [1] and getattr(solver, '_solution', None) is None
+
+
+@needs_eos
+def test_jax_energy_balance_refuses_a_prescribed_cmb_flux():
+    """Only NumPy enforces an insulating CMB with the energy balance closure."""
+    from aragog.solver.entropy_solver import EntropySolver
+    from tests import test_cmb_closure_ledger as led
+
+    params = led._build_parameters(
+        core_bc='energy_balance',
+        inner_boundary_condition=2,
+        inner_boundary_value=0.0,
+        solver_method='cvode',
+        end_time=0.01,
+        use_jax_jacobian=True,
+    )
+    solver = EntropySolver(params, entropy_eos=led.entropy_eos_copy())
+    solver.initialize()
+    solver.set_initial_entropy(led._profile(solver, solver.entropy_eos, 0.9))
+    factory, calls = led._jax_factory(solver)
+    solver.set_jax_cvode_factory(factory)
+    with pytest.raises(ValueError, match='energy_balance.*prescribed CMB flux'):
+        solver.solve()
+    assert calls['n'] == 0
+    params.energy.use_jax_jacobian = False
+    solver.solve()
+    assert solver.solution.status == 0
+    assert solver.get_state().step_dE_F_cmb_J == 0.0
+
+
+@needs_eos
+@pytest.mark.parametrize(
+    'field', ['mlt_switch_width', 'convective_threshold', 'cmb_from_node_1']
+)
+def test_jax_checks_the_initialised_onset_and_cmb_rule(field):
+    """A factory built from edited parameters disagrees with the initialised NumPy state."""
+    from aragog.solver.entropy_solver import EntropySolver
+    from tests import test_cmb_closure_ledger as led
+
+    params = led._build_parameters(
+        core_bc='energy_balance',
+        inner_boundary_condition=1,
+        solver_method='cvode',
+        end_time=0.01,
+        use_jax_jacobian=True,
+    )
+    params.energy.mlt_switch_width = 0.0
+    solver = EntropySolver(params, entropy_eos=led.entropy_eos_copy())
+    solver.initialize()
+    solver.set_initial_entropy(led._profile(solver, solver.entropy_eos, 0.9))
+    if field == 'cmb_from_node_1':
+        params.boundary_conditions.inner_boundary_condition = 3
+    else:
+        setattr(params.energy, field, 1e-6)
+    factory, calls = led._jax_factory(solver)
+    solver.set_jax_cvode_factory(factory)
+    with pytest.raises(ValueError, match=field):
+        solver.solve()
+    assert calls['n'] == 1
+    assert getattr(solver, '_solution', None) is None
+    assert solver._cvode_step_powers_batch is None
+    assert solver._cvode_lid_weights_batch is None
+
+
+@needs_eos
+def test_jax_factory_can_be_disabled_after_failed_initialisation():
+    """A rejected surface condition must not prevent a caller from clearing the factory."""
+    from aragog.solver.entropy_solver import EntropySolver
+    from tests import test_cmb_closure_ledger as led
+
+    params = led._build_parameters(core_bc='energy_balance', inner_boundary_condition=1)
+    params.boundary_conditions.outer_boundary_condition = 5
+    solver = EntropySolver(params, entropy_eos=led.entropy_eos_copy())
+    solver.set_jax_cvode_factory(lambda *_: None)
+    with pytest.raises(ValueError, match='outer_boundary_condition = 5'):
+        solver.initialize()
+    solver.set_jax_cvode_factory(None)
+    assert solver._jax_cvode_factory is None

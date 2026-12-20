@@ -5,7 +5,7 @@ A separate diagnostic measures how closely the terms of the entropy equation bal
 
 ## Per-call integrals (`SolverOutput`)
 
-After `EntropySolver.solve()`, call `get_state()` and [check the solve outcome](../How-to/usage.md#failed-calls-and-early-stops). The integrals below apply to successful calls.
+After `EntropySolver.solve()`, call `get_state()` and [check the solve outcome](../How-to/usage.md#failed-calls-and-early-stops). The integrals below apply to successful calls with an entropy equation of state or a [sub-grid lid](surface_lid.md) in a constant-property model. Without either, the solver skips the energy calculation. The zeros in the integral fields then indicate unavailable data, even for a nonzero prescribed flux.
 
 | Field [J] | Definition | Sign convention |
 |---|---|---|
@@ -35,7 +35,7 @@ The two surface-flux integrals (`step_dE_F_int_J` and `step_dE_F_cmb_J`) are are
 
 Where does the mixing-length law carry heat down a stable entropy gradient during a call? Each call reports 3 fields for its end state, not for the call as a whole:
 
-- `stable_mixing_faces`: the number of interior faces with $\partial S/\partial r > 0$ where the convective flux is larger than the conductive flux.
+- `stable_mixing_faces`: the number of interior faces with $\partial S/\partial r > 0$ where the magnitude of the convective flux exceeds that of the conductive flux.
 - `stable_mixing_flux_max` (W m$^{-2}$): the largest $|J_\text{conv}|$ on any stable interior face, counted or not. $J_\text{conv}$ is the convective flux $F_\mathrm{conv}$ of [Heat transport](heat_transport.md#convection-mixing-length-theory) at a face.
 - `stable_mixing_jmix_max` (W m$^{-2}$): the largest phase-mixing flux $|J_\text{mix}|$ on a stable interior face ([Chemical mixing of melt fraction](heat_transport.md#chemical-mixing-of-melt-fraction)).
 
@@ -43,7 +43,7 @@ The count depends on the settings:
 
 - With a positive `eddy_diffusivity_thermal` and either the [onset law](mixing_length.md#no-eddy-flux-on-a-stable-face) ($w$ = `mlt_switch_width` above 0) or $w = 0$ with a convective threshold $D$ (`convective_threshold`) of 0, the count is 0, because the drive and the floor are 0 on a stable face.
 - With $D > 0$ the floor also mixes the faces with $0 \le \partial S/\partial r < D$.
-- A negative `eddy_diffusivity_thermal` sets $\kappa_h$ to its magnitude on every node, so at every width a stable face mixes once that magnitude is above the conductive diffusivity.
+- A negative `eddy_diffusivity_thermal` sets a constant diffusivity before the floor acts. The count compares flux magnitudes. Conductive flux includes the adiabatic temperature gradient, so a larger eddy diffusivity alone does not imply a counted face.
 
 2 faces are not counted:
 

@@ -36,9 +36,18 @@ W = 1.0e-8  # width of the smooth switch, the default
 REF = Path(__file__).parent / 'reference' / 'mlt_switch_width_w0.npz'
 REF_COMMIT = 'be9aa5eab2252f84aa143b1c8828f21fa5bc5bec'  # release 26.12.18, hard switch
 G, ALPHA, T, CP = 9.81, 3.0e-5, 4000.0, 1000.0  # the fields of _mesh and _phase
-# rtol per key group of the stored reference: 4 to 10 times the largest spread measured between
-# macOS arm64 and Linux x86-64 (1.19e-10 in dS/dt, 2.42e-11 in kappa, 5.33e-12 in dS/dr, 0 in JAX).
+# The NumPy limits allow for round-off between arm64 and x86-64 in the stored profiles.
+# The CMB rate in the conductive BC 3 cases has a separate bound below.
 REF_RTOL = {'_dSdt': 5e-10, '_kh': 1e-10, '_kc': 1e-10, '_dSdr': 5e-11}
+# One ulp near exp = 1.56 times 2.6e11 Pa is at most two pressure spacings after rounding.
+# The absolute derivatives of net power through the two pressure gradients sum to <1400 W/Pa.
+CMB_PRESSURE_ERROR_W = 1.4e3 * 2 * np.spacing(1.46e11)
+# The interior gradient uses three products and two sums below 3.2e7 Pa/m in magnitude.
+# Allow one spacing per operation between platforms, with |d(power)/d(dP/dr)| < 4e6 W m/Pa.
+CMB_GRADIENT_ERROR_W = 4e6 * 5 * np.spacing(3.2e7)
+# In the four conductive BC 3 profiles, two powers near 2.46e11 W leave at least 1.05e8 W.
+CMB_RATE_RTOL = (CMB_PRESSURE_ERROR_W + CMB_GRADIENT_ERROR_W) / 1.05e8
+CMB_RATE_KEYS = {f'np_bc3_d{d:g}_dSdt' for d in (0.0, 2e-7, 0.002, 0.02)}
 # kappa_h at the CMB node of 4 NumPy profiles: (stored value, value of this law). The stored code
 # takes max(MLT[1], floor[0]). Here nearest_boundary gives l[0] = 0, leaving only floor[0].
 CMB_NODE_KH = {
@@ -147,6 +156,7 @@ def test_zero_width_is_the_stored_law_except_at_the_cmb_node(validation_plot):
     ref = np.load(REF)
     assert str(ref['source_commit']) == REF_COMMIT
     new = build({'mlt_switch_width': 0.0})
+    assert CMB_RATE_KEYS <= new.keys()
     assert len(new) == 90 and all(np.size(v) for v in new.values())
     assert sorted(new) == sorted(k for k in ref.files if k != 'source_commit')
     assert {k: np.shape(v) for k, v in new.items()} == {k: ref[k].shape for k in new}
@@ -161,6 +171,9 @@ def test_zero_width_is_the_stored_law_except_at_the_cmb_node(validation_plot):
             1e-12,
         )
         target = expect[key]
+        if key in CMB_RATE_KEYS:
+            rtol = np.full_like(target, rtol)
+            rtol[0] = CMB_RATE_RTOL
         if not np.allclose(value, target, rtol=rtol, atol=0.0):
             bad[key] = float(np.max(np.abs(value - target) / np.abs(target).clip(1e-300)))
     assert not bad, f'max relative difference per key: {bad}'
@@ -335,7 +348,7 @@ def test_jax_factory_with_another_width_is_refused():
 
     solver = EntropySolver.__new__(EntropySolver)
     solver.parameters = SimpleNamespace(
-        energy=SimpleNamespace(mlt_switch_width=W),
+        energy=SimpleNamespace(convective_threshold=0.0, mlt_switch_width=W),
         boundary_conditions=SimpleNamespace(inner_boundary_condition=1),
     )
     other = PhaseParams(mlt_switch_width=0.0)
@@ -359,7 +372,7 @@ def test_jax_factory_with_another_cmb_rule_is_refused(inner_bc, flag):
 
     solver = EntropySolver.__new__(EntropySolver)
     solver.parameters = SimpleNamespace(
-        energy=SimpleNamespace(mlt_switch_width=W),
+        energy=SimpleNamespace(convective_threshold=0.0, mlt_switch_width=W),
         boundary_conditions=SimpleNamespace(inner_boundary_condition=inner_bc),
     )
     params = PhaseParams(mlt_switch_width=W, cmb_from_node_1=flag)
@@ -582,3 +595,19 @@ def test_a_threshold_set_after_the_config_stops_the_solver_build():
     params.energy.convective_threshold = 1e-6
     with pytest.raises(ValueError, match='needs convective_threshold 0'):
         EntropySolver(params, entropy_eos=entropy_eos_copy(EOS_DIR)).initialize()
+
+
+def test_jax_factory_checks_the_threshold_at_zero_width_before_initialisation():
+    """Registration must reject another hard-switch threshold before it stores the factory."""
+    from aragog.solver.entropy_solver import EntropySolver
+    from tests.test_entropy_solver_integration import _build_parameters
+
+    params = _build_parameters(inner_boundary_condition=1)
+    params.energy.mlt_switch_width = 0.0
+    params.energy.convective_threshold = 1e-6
+    solver = EntropySolver(params)
+    with pytest.raises(ValueError, match='convective_threshold'):
+        solver.set_jax_cvode_factory(
+            lambda *_: None, phase_params=PhaseParams(mlt_switch_width=0.0)
+        )
+    assert solver._jax_cvode_factory is None

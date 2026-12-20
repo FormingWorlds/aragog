@@ -166,6 +166,7 @@ def _build_jax_pieces(solver):
         eddy_diff_chemical=float(en.eddy_diffusivity_chemical),
         kappah_floor=float(en.kappah_floor),
         mlt_switch_width=float(en.mlt_switch_width),
+        convective_threshold=float(en.convective_threshold),
         phase_smoothing=str(en.phase_smoothing),
         phase_smoothing_width=float(pm.matprop_smooth_width) or 1.0e-2,
         rheology=ps.rheology,

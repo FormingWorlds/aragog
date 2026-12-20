@@ -80,6 +80,8 @@ def test_solve_with_option_z_factory_registered_completes():
     # equivalent so the test is self-contained.
     n_stag = solver._n_stag
 
+    callbacks = []
+
     def factory(scales, core_bc_mode):
         # Build minimal MeshArrays + BoundaryParams matching the
         # solver's mesh + BC. Reuses the staggered + basic radii
@@ -137,11 +139,13 @@ def test_solve_with_option_z_factory_registered_completes():
             scales=scales,
             core_bc_mode=core_bc_mode,
         )
+        callbacks.append(info)
         return rhs_fn, jac_fn
 
     solver.set_jax_cvode_factory(factory)
     solver.solve()
 
+    assert callbacks and all(c['rhs_calls'] and c['jac_calls'] for c in callbacks)
     sol = solver._solution
     assert sol is not None
     assert sol.status == 0, f'Option Z solve returned status={sol.status}; expected 0 (success)'

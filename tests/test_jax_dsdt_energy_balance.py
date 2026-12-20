@@ -244,6 +244,20 @@ needs_eos = pytest.mark.skipif(
 
 
 @needs_eos
+def test_energy_balance_rejects_prescribed_flux_in_direct_calls():
+    """A direct JAX call cannot discard a prescribed CMB flux."""
+    from aragog.jax.phase import PhaseParams
+    from aragog.jax.solver import _no_radio, dSdt_energy_balance
+
+    mesh = _make_const_property_mesh(N=12)
+    bc = _make_bc(inner_bc_type=2, inner_bc_value=1.0)
+    args = (entropy_eos_jax(EOS_DIR), PhaseParams(), mesh, bc, jnp.zeros(12), _no_radio)
+    state = jnp.append(jnp.full(12, 3050.0), 0.0)
+    with pytest.raises(ValueError, match='energy_balance.*prescribed CMB flux'):
+        dSdt_energy_balance(0.0, state, args)
+
+
+@needs_eos
 def test_dsdt_energy_balance_returns_extended_state_derivative():
     """Direct call: ``dSdt_energy_balance`` must return a length-N+1
     array whose first N entries are the entropy derivatives and whose
