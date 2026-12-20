@@ -130,7 +130,7 @@ def test_width_above_zero_with_a_threshold_is_refused(w, D):
 
 
 def test_positive_threshold_requires_zero_width_in_parser_and_config():
-    """Check the width at parser construction and on explicit validation after assignment."""
+    """Check the width at parser construction and when the threshold changes."""
     from aragog.parser import _EnergyParameters
 
     with pytest.raises(ValueError, match='needs convective_threshold 0'):
@@ -147,7 +147,7 @@ def test_positive_threshold_requires_zero_width_in_parser_and_config():
     energy = _energy(mlt_switch_width=W)
     with pytest.raises(ValueError, match='needs convective_threshold 0'):
         energy.convective_threshold = 1e-6
-        attrs.validate(energy)
+    assert energy.convective_threshold == 0.0
     energy.mlt_switch_width = 0
     energy.convective_threshold = 1e-6
     attrs.validate(energy)
@@ -159,6 +159,40 @@ def test_a_threshold_at_the_default_width_names_the_way_out():
         ValueError, match=r'set mlt_switch_width = 0 to use convective_threshold'
     ):
         _energy(convective_threshold=1e-6)
+
+
+@settings(max_examples=50, deadline=None, derandomize=True)
+@given(st.floats(1e-30, 1e3), st.floats(5e-324, 1e300))
+def test_switch_assignment_keeps_the_last_valid_pair(width, threshold):
+    """The first positive setting excludes the other in either order."""
+    energy = _energy(mlt_switch_width=width)
+    with pytest.raises(ValueError, match='needs convective_threshold 0'):
+        energy.convective_threshold = threshold
+    assert (energy.mlt_switch_width, energy.convective_threshold) == (width, 0.0)
+    energy.mlt_switch_width = 0.0
+    energy.convective_threshold = threshold
+    with pytest.raises(ValueError, match='needs convective_threshold 0'):
+        energy.mlt_switch_width = width
+    assert (energy.mlt_switch_width, energy.convective_threshold) == (0.0, threshold)
+
+
+@settings(max_examples=40, deadline=None, derandomize=True)
+@given(
+    st.one_of(
+        st.booleans(),
+        st.none(),
+        st.text(max_size=3),
+        st.floats(max_value=-5e-324),
+        st.sampled_from([float('inf'), float('-inf'), float('nan'), [0.0]]),
+    )
+)
+def test_threshold_assignment_checks_the_scalar_domain(value):
+    """Invalid threshold assignments must leave a valid hard switch intact."""
+    energy = _energy(mlt_switch_width=0.0, convective_threshold=1e-6)
+    with pytest.raises((TypeError, ValueError)):
+        energy.convective_threshold = value
+    assert energy.convective_threshold == pytest.approx(1e-6)
+    attrs.validate(energy)
 
 
 def test_width_default_is_shared():
