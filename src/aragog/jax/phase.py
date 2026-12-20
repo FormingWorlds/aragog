@@ -333,6 +333,7 @@ class MeshArrays(eqx.Module):
 
     # Transform matrices (basic_nodes x staggered_nodes)
     d_dr_matrix: jax.Array  # d/dr transform
+    end_gradient_factors: jax.Array | None  # (dξ/dr) / Δξ at the two ends [1/m]
     quantity_matrix: jax.Array  # staggered-to-basic interpolation
 
     # Geometry at basic nodes (N_basic,)
@@ -392,6 +393,7 @@ class MeshArrays(eqx.Module):
         top_ratio=1.0,
         top_bounds=(-jnp.inf, jnp.inf),
         *,
+        end_gradient_factors=None,
         validate_rheology: bool = False,
     ):
         """Custom init so callers that predate the dP_dr_basic field
@@ -399,6 +401,7 @@ class MeshArrays(eqx.Module):
         from ``P_basic`` and ``radii_basic`` via numpy gradient (matches
         ``entropy_state._dP_dr_basic = np.gradient(P_basic, r_basic)``).
         """
+        self.end_gradient_factors = end_gradient_factors
         self.d_dr_matrix = d_dr_matrix
         self.quantity_matrix = quantity_matrix
         self.area = area
@@ -489,6 +492,14 @@ class MeshArrays(eqx.Module):
         r_stag_arr = np.asarray(mesh.staggered.radii).ravel()
         return MeshArrays(
             d_dr_matrix=jnp.asarray(mesh._d_dr_transform),
+            end_gradient_factors=(
+                jnp.asarray(
+                    np.ravel(mesh.dxidr)[[0, -1]]
+                    / np.diff(np.ravel(mesh.staggered.mass_radii))[[0, -1]]
+                )
+                if hasattr(mesh, 'dxidr')
+                else None
+            ),
             quantity_matrix=jnp.asarray(mesh._quantity_transform),
             area=jnp.asarray(np.asarray(mesh.basic.area).ravel()),
             volume=jnp.asarray(np.asarray(mesh.basic.volume).ravel()),
@@ -1113,7 +1124,7 @@ def compute_fluxes(
         Optional override for the entropy gradient at the CMB
         basic node (dSdr[0]). Used by the energy_balance and
         core_module core BCs, where dSdr_cmb is a state-tracked variable. When None,
-        the standard d_dr_matrix mapping is used.
+        the first interior mass-coordinate slope is converted at the core face.
     surface_temperature : tuple or None
         ``(S_surf, dr_half)`` of a prescribed surface temperature (outer BC 5): the surface
         node takes ``S_surf`` [J/kg/K], which sets its temperature, and the gradient of
@@ -1128,30 +1139,16 @@ def compute_fluxes(
     S_basic = entropy_at_basic_nodes(mesh, S_stag)
     dSdr = mesh.d_dr_matrix @ S_stag
 
-    # SPIDER ic.c:450 boundary-copy convention for dSdr at the surface
-    # (mirrors numpy entropy_state.py:390 ``dSdxi[-1] = dSdxi[-2]``).
-    # The d_dr_matrix gives a linear-extrapolation gradient at the top
-    # basic node, but the SPIDER convention is to copy the adjacent
-    # interior value. Without this, the surface dSdr can flip sign
-    # relative to numpy, blowing up kappa_h and dS/dt at the second-
-    # to-last staggered cell. The CMB side has its own override path
-    # via ``dSdr_cmb_override``, so the surface copy here is the only
-    # one needed at this layer.
-    dSdr = dSdr.at[-1].set(dSdr[-2])
-
-    # Apply energy_balance overrides at the CMB basic node.
-    # Done as separate jax.lax.cond branches so the function remains
-    # JIT-compatible regardless of whether the overrides are None or
-    # JAX scalars. We use jnp.where with a static bool flag passed
-    # through from the caller via the optional argument.
+    # Copy the adjacent dS/dξ and convert it at the boundary face. A mesh supplied
+    # directly in radius can use the adjacent radial slopes.
+    factors = mesh.end_gradient_factors
+    surface = dSdr[-2] if factors is None else (S_stag[-1] - S_stag[-2]) * factors[1]
+    dSdr = dSdr.at[-1].set(surface)
     if S_basic_cmb_override is not None:
         S_basic = S_basic.at[0].set(S_basic_cmb_override)
-    if dSdr_cmb_override is not None:
-        dSdr = dSdr.at[0].set(dSdr_cmb_override)
-    else:
-        # Mirror numpy entropy_state.py:389 ``dSdxi[0] = dSdxi[1]`` for the modes without a
-        # boundary-state override; energy_balance and core_module pass one above.
-        dSdr = dSdr.at[0].set(dSdr[1])
+    if dSdr_cmb_override is None:
+        dSdr_cmb_override = dSdr[1] if factors is None else (S_stag[1] - S_stag[0]) * factors[0]
+    dSdr = dSdr.at[0].set(dSdr_cmb_override)
 
     if surface_temperature is not None:
         S_basic = S_basic.at[-1].set(surface_temperature[0])

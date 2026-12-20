@@ -149,7 +149,13 @@ def load_fixture(path) -> dict:
     z = np.load(path, allow_pickle=False)
     meta = json.loads(str(z['meta']))
     arrays = {k: z[k] for k in z.files}
-    data, consts = decode(json.loads(str(z['spec'])), arrays)
+    spec = json.loads(str(z['spec']))
+    # This call prescribes the core gradient and the surface flux. Neither end
+    # needs a mesh factor, so the archived mesh can use the radial fallback.
+    mesh = spec['v'][0]['v'][0]
+    if mesh['cls'] == 'aragog.jax.phase.MeshArrays':
+        mesh['f'].setdefault('end_gradient_factors', {'t': 'none'})
+    data, consts = decode(spec, arrays)
     keys = ('y0', 'tspan', 'atol', 'sc', 'yr', 'tube', 'tube_node', 'S_window')
     kept = {
         k: np.unpackbits(z[f'kept{k}'], axis=1, count=meta['kept_columns'][k]).astype(bool)

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import dataclasses
+
 import jax.numpy as jnp
 import numpy as np
 import pytest
@@ -13,9 +15,10 @@ from aragog.jax.phase import (
     entropy_at_basic_nodes,
     evaluate_phase,
 )
+from aragog.jax.solver import dSdt_energy_balance
 from aragog.solver.entropy_solver import EntropySolver
 from tests.conftest import entropy_eos_jax, needs_eos
-from tests.test_cmb_closure_ledger import _profile
+from tests.test_cmb_closure_ledger import _jax_args, _profile, _solver
 from tests.test_cmb_eddy_diffusivity import _eos
 from tests.test_entropy_solver_integration import _build_parameters
 
@@ -83,3 +86,18 @@ def _plot(expected, numpy, jax):
     fig.canvas.draw()
     assert legend.get_window_extent().y1 < ax.get_tightbbox(fig.canvas.get_renderer()).y0
     return fig
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('outer', [1, 4])
+def test_prescribed_core_gradient_and_surface_flux_ignore_end_slopes(outer):
+    """With a core slope in the state and a surface flux law, the rates agree bit for bit."""
+    solver = _solver(0.9)
+    args = list(_jax_args(solver))
+    args[3] = dataclasses.replace(args[3], outer_bc_type=outer, outer_bc_value=300.0)
+    state = jnp.asarray(solver._S0)
+    rates = dSdt_energy_balance(0.0, state, tuple(args))
+    assert np.all(np.isfinite(rates))
+    args[2] = dataclasses.replace(args[2], end_gradient_factors=None)
+    adjacent = dSdt_energy_balance(0.0, state, tuple(args))
+    assert np.asarray(rates).tobytes() == np.asarray(adjacent).tobytes()
