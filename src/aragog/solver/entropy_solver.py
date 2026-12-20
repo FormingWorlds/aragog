@@ -5797,11 +5797,12 @@ class EntropySolver:
         calls. An interrupted segment contributes only if the step query succeeds.
 
         ``_cmb_ledger_repeats`` counts the repeats started and the failed ones (an interrupt is
-        not a failed one). A floor-discard solve inside a call never repeats. A repeat that is
-        not kept, stops early, or raises ``CMBClosureError`` or
-        ``AcceptedStateRangeError`` raises ``CMBLedgerMissError``; its ``__cause__`` and
-        ``__context__`` are the error of the repeat, whose ``__context__`` is the refusal. Any
-        other error of the repeat propagates as it is. After a failed repeat, the solver
+        not a failed one). A floor-discard solve inside a call never repeats. The solver raises
+        ``CMBLedgerMissError`` if the repeat fails the keep rule, stops early or raises
+        ``CMBClosureError``, ``MLTDiffusivityError`` or ``AcceptedStateRangeError``. The
+        ledger error has the repeat error as both ``__cause__`` and ``__context__``.
+        The repeat error has the original refusal as its ``__context__``. Any other
+        error propagates unchanged. After a failed repeat, the solver
         restores the solution held at the start of the call. It keeps the rtol, ``stop_early``,
         tolerances, ledger counts, lid state vector, active flag and last lid evaluation
         of the refused attempt. ``cmb_ledger`` holds the refused terms with the repeat's
@@ -5826,9 +5827,11 @@ class EntropySolver:
             When the CVODE steps of the call, summed over its segments and its repeat, go past
             ``solver.max_steps_per_call``; the solver holds the solution of the call start.
         MLTDiffusivityError
-            When a finite NumPy state gives a negative or non-finite kappa_h or kappa_c; after a
-            raise in the energy replay of a scipy call the solver holds the solution of the call
-            start. When CVODE fails for another reason, an error of the energy replay is logged.
+            Outside a ledger repeat, when a finite NumPy state fails the check on
+            kappa_h or kappa_c, for example if either is negative or non-finite.
+            If the check fails in the energy replay of a SciPy call, the solver restores
+            the solution at the start of the call. If CVODE fails for another reason,
+            the energy replay logs the error.
         """
         if _start is _CALL_START:  # one step count per call, over its repeats and reruns
             self._call_steps = 0

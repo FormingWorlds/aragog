@@ -112,7 +112,7 @@ The tests give the check each fault, confirm that the update passes it the flags
 
 **How we know the right answer.** The onset law gives exactly 0 on a stable face for a positive setting ([No eddy flux on a stable face](../Explanations/mixing_length.md#no-eddy-flux-on-a-stable-face)); a negative setting is a constant and is not checked for 0.
 
-**Why it matters.** The check runs in the NumPy state update, not in the JAX right-hand side. A fault that it raises in the right-hand side ends the call with that error; in the energy replay of a scipy call the solver also puts back the solution held at the call start. In a call that CVODE fails for another reason, the energy replay logs the fault instead.
+**Why it matters.** The NumPy state update checks the diffusivities. The JAX right-hand side does not. If the NumPy right-hand side raises `MLTDiffusivityError`, the caller receives that error unless the solver [repeats a call after a core energy imbalance](../Explanations/core_bc.md#the-error-after-a-refused-call). During the repeat, the solver raises `CMBLedgerMissError` with `MLTDiffusivityError` as its `__cause__`. If the check fails in the energy replay of a SciPy call, the solver restores the solution at the start of the call. If CVODE fails for another reason, the energy replay logs the fault instead.
 
 This case has no plot: each test is a single pass or refusal.
 
