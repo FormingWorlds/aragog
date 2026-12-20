@@ -248,3 +248,17 @@ def test_released_heat_is_latent_plus_gravitational():
         snow.SnowPath(path.shells, 0.03, latent_heat=LATENT, beta=BETA, step=0.0)
     with pytest.raises(ValueError, match='beta'):
         snow.SnowPath(path.shells, 0.03, latent_heat=LATENT, beta=-1.0)
+
+
+def test_released_heat_does_not_depend_on_the_path_length():
+    """Down to the knot before the last, the released heat and the inner core are the same bits
+    on a path that reaches 20 K and one that reaches 60 K; in the last interval, whose slope
+    depends on where the path ends, they are refused."""
+    a, b = _path(0.01), _path(0.01)
+    a.extend(a.t_first - 20.0)
+    b.extend(b.t_first - 60.0)
+    for t in (a.knots[-2], 0.5 * (a.knots[-3] + a.knots[-2]), a.t_first - 7.3):
+        assert a.released_at(t) == b.released_at(t)
+        assert a.inner_core_at(t) == b.inner_core_at(t)
+    with pytest.raises(ValueError, match='knot'):
+        a.released_at(0.5 * (a.knots[-2] + a.knots[-1]))

@@ -81,7 +81,7 @@ def test_path_matches_the_independent_program(x0):
     _, rows = _rows()
     rows = [r for r in rows if r['x0'] == f'{x0}']
     path = _path(x0)
-    path.extend(path.t_first - 400.0)
+    path.extend(path.t_first - 400.0 - path.step)  # 400 K lies 1 knot inside the end
     total = path.shells.mass.sum()
     for r in rows:
         cooled = float(r['cooled_K'])
@@ -105,7 +105,7 @@ def test_heat_to_cool_100_and_400_k_is_resolved(x0):
     fine = _path(x0, n_shells=1600)
     half = _path(x0, step=0.0625)
     for p in (base, fine, half):
-        p.extend(p.t_first - 400.0)
+        p.extend(p.t_first - 400.0 - p.step)
     for cooled in (100.0, 400.0):
         h0 = _heat(base, cooled)
         assert _heat(fine, cooled) == pytest.approx(h0, rel=1e-2)
