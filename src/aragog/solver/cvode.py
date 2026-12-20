@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from contextlib import suppress
 from enum import IntEnum
 from importlib.metadata import version
 from numbers import Integral, Real
@@ -348,6 +349,11 @@ class CVODE:
                     'NumNonlinSolvConvFails',
                 )
             }
+        except BaseException:
+            # A failed counter query must not replace the callback error.
+            with suppress(Exception):
+                self._info['NumSteps'] = self.num_steps
+            raise
         finally:
             faults.clear()
             self._mem = None
