@@ -5654,10 +5654,11 @@ class EntropySolver:
         not kept, stops early, or raises ``CMBClosureError``, ``CMBEddyFluxError`` or
         ``AcceptedStateRangeError`` raises ``CMBLedgerMissError``; its ``__cause__`` and
         ``__context__`` are the error of the repeat, whose ``__context__`` is the refusal. Any
-        other error of the repeat propagates as it is. The solver is then at the call start,
-        with the rtol, ``stop_early``, tolerances, ledger counts and lid values ``_lid_y``,
-        ``_lid_active`` and ``_lid_last`` of the refused attempt. ``cmb_ledger`` holds the refused
-        terms with the repeat's (or None) under ``'repeat'``.
+        other error of the repeat propagates as it is. After a failed repeat, the solver
+        restores the solution held at the start of the call. It keeps the rtol, ``stop_early``,
+        tolerances, ledger counts, lid state vector, active flag and last lid evaluation
+        of the refused attempt. ``cmb_ledger`` holds the refused terms with the repeat's
+        (or None) under ``'repeat'``.
 
         With the surface lid enabled, an exception restores the solution and hand-over time
         (yr) held at entry to this call, even if the repeat fails.
