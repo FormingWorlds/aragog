@@ -223,11 +223,11 @@ This case has no plot: it checks that two sets of arrays are equal, which a plot
 
 **What it tests.** NumPy and JAX evaluate the entropy gradient on 11 faces in radius and in mass coordinate. For core cooling (inner condition 1), the entropy differences at the ends differ from their neighbours. For inner condition 3, entropy falls by 20 J/(kg K) per cell. The entropy solver uses the calculated core flux for this condition. It does not impose the temperature in `inner_boundary_value`.
 
-A separate test uses the PROTEUS settings for `energy_balance` with the sub-grid lid off. The state supplies the core gradient. The surface flux follows the grey-body law (outer condition 1) or a prescribed value (4). For this column, all JAX rates agree bit for bit with a calculation that copies radial gradients.
+A separate test uses the `energy_balance` core and two surface conditions available in PROTEUS. The sub-grid lid, mixing flux and gravitational separation are off. The state supplies the core gradient. The surface flux follows the grey-body law (outer condition 1) or a prescribed value (4). For this column, all JAX rates agree bit for bit with a calculation that copies radial gradients.
 
 **How we know the right answer.** The mesh uses the nearest interior slope in [mass coordinate](../Explanations/model.md) at each end. Multiply this slope by $d\xi/dr$ at the boundary to obtain the radial gradient. On a radial mesh this factor is 1. The test reads the NumPy gradient and recovers the JAX gradient from the conductive flux with convection off.
 
-**Why it matters.** A wrong gradient changes the heat flow when the solver uses the calculated boundary flux. The conversion changes no default setting and leaves the rates in the PROTEUS example unchanged.
+**Why it matters.** A wrong gradient changes the heat flow when the solver uses the calculated boundary flux. The conversion requires no change to the default settings. The rate comparison applies only to this column. The fluxes calculated at the two ends before the boundary conditions apply can differ even when the rates agree.
 
 ![Gradient magnitude on the 11 faces](../assets/validation/entropy_end_faces.svg#only-light){ width="70%" }
 ![Gradient magnitude on the 11 faces](../assets/validation/entropy_end_faces_dark.svg#only-dark){ width="70%" }
@@ -236,6 +236,6 @@ A separate test uses the PROTEUS settings for `energy_balance` with the sub-grid
 
 ??? info "Test details"
     - The reference is the chain rule for the mesh coordinate.
-    - The relative tolerance is $10^{-12}$ with zero absolute tolerance.
+    - The gradient comparison uses a relative tolerance of $10^{-12}$ with zero absolute tolerance. The separate rate comparison requires identical bytes.
     - Test ids are `tests/test_entropy_end_faces.py::test_face_gradient_matches_the_chain_rule` and `tests/test_entropy_end_faces.py::test_prescribed_core_gradient_and_surface_flux_ignore_end_slopes`.
     - Run `pytest tests/test_entropy_end_faces.py --validation-plots`.

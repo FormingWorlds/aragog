@@ -185,7 +185,7 @@ Pressure $P(r)$ is treated as time-invariant. Two options are provided:
 ### Spatial discretisation
 
 - Staggered finite-volume mesh on $N+1$ basic nodes and $N$ staggered nodes.
-- At each interior face, divide the entropy difference between adjacent cell centres by their separation in $\xi$. Use the nearest interior slope at each boundary. Multiply each slope by $d\xi/dr$ at its own face. The `energy_balance` and `core_module` modes take the core gradient from the state vector. A fixed surface temperature sets the surface gradient.
+- At each interior face, divide the entropy difference between adjacent cell centres by their separation in $\xi$. Use the nearest interior slope at each boundary. Multiply each slope by $d\xi/dr$ at its own face. The `energy_balance` and `core_module` modes take the core gradient from the state vector. In `gradient` mode the state supplies the gradients at all faces. A fixed surface temperature sets the surface gradient.
 - A configurable phase-boundary smoothing function switches off the gravitational-separation flux outside the mushy band. The default is `phase_smoothing = "tanh"` (SPIDER-parity, two-branch tanh of width `matprop_smooth_width`); `phase_smoothing = "cubic_hermite"` is available as an alternative.
 
 ### Time integration

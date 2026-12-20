@@ -87,8 +87,9 @@ Verify that the JAX-backed `EntropyEOS_JAX` and `compute_fluxes` agree with the 
 - EOS parity: `EntropyEOS_JAX` returns the same temperature, density, heat capacity, thermal expansivity, $\partial T/\partial P|_S$, and conductivity as `EntropyEOS` on the same $(P, S)$ inputs.
 - Phase evaluator parity: the JAX two-stage blend matches `EntropyPhaseEvaluator` to within floating-point tolerance.
 - JIT and `vmap` compatibility: the JAX flux assembly is differentiable in full with `jax.grad`/`jax.jacrev` and survives JIT compilation without recompilation hot-spots.
-- The [boundary gradient test](mesh_refinement.md#entropy-gradients-at-the-two-boundaries) checks that the solver uses the nearest interior slope in $\xi$ and converts it to a radial gradient at each end.
 - Solver parity: integrating the same problem with the JAX-RHS-driven CVODE path and the numpy RHS produces matching trajectories.
+
+The [boundary gradient test](mesh_refinement.md#entropy-gradients-at-the-two-boundaries) in `tests/test_entropy_end_faces.py` checks that the solver uses the nearest interior slope in $\xi$ and converts it to a radial gradient at each end.
 
 ### Numpy ↔ JAX RHS parity at representative magma-ocean states
 

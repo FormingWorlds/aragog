@@ -64,6 +64,10 @@ for i in range(1, n):  # nodes 1 to 7
     f = -4500.0 * 4000.0 * float(kh['onset'][i]) * float(dsdr[i]) + 0.0  # + 0.0: no -0
     hard, onset = float(kh['hard'][i]), float(kh['onset'][i])
     print(f'{float(dsdr[i]) / w:+9.1f}   {hard:15.4g}   {onset:16.4g}   {f:+20.4g}')
+
+thermal, chemical = compute_mlt(dsdr, melt, mesh, laws['onset'])
+assert thermal[4] > 0
+assert jnp.isclose(chemical[4] / thermal[4], 0.5, rtol=1e-12, atol=0)
 ```
 
 ```text
@@ -79,13 +83,7 @@ dS/dr / w   kh hard [m^2/s]   kh onset [m^2/s]   F_conv onset [W/m^2]
 
 On the stable side ($\partial S/\partial r \ge 0$) both laws give $\kappa_h = 0$, so no heat flows by convection. On the unstable side the onset law gives $(x/(x+w))^{1/2}$ times the hard-switch value, with $x = -\partial S/\partial r$: 0.707 times at $-w$ and 0.976 times at $-20w$. The flux of the onset law starts at 0 with a slope of 0.
 
-Use the same melt to check the chemical weight with the thermal floor off. At node 4 the gradient is $-w/2$, so the cubic weight is 0.5. Both diffusivity factors are 1. The following call evaluates the coefficients directly, without a boundary solve.
-
-```python
-thermal, chemical = compute_mlt(dsdr, melt, mesh, laws['onset'], surface_floor=False)
-assert thermal[4] > 0
-assert jnp.isclose(chemical[4] / thermal[4], 0.5, rtol=1e-12, atol=0)
-```
+At node 4 the entropy gradient is $-w/2$. Both diffusivity factors are 1 and the thermal floor is zero. The last two assertions check that the chemical diffusivity is half the thermal diffusivity at this point in the transition.
 
 The [surface test](../Validation/mixing_flux.md#chemical-diffusivity-at-a-fixed-surface-temperature) compares both routines on a surface held at fixed temperature.
 
