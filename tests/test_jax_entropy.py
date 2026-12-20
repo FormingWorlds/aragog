@@ -1725,10 +1725,9 @@ class TestSPIDERConductionDecomposition:
 class TestBoundaryCopies:
     """SPIDER ic.c:450 / energy.c:220-223 boundary copies."""
 
-    def test_compute_mlt_kappa_h_cmb_copy(self, jax_eos, default_params):
-        """compute_mlt must enforce kappa_h[0] = kappa_h[1] (numpy
-        entropy_state.py:533). Test by feeding a strongly super-adiabatic
-        gradient at idx 1 and checking idx 0 picks it up."""
+    def test_compute_mlt_kappa_h_cmb_takes_its_own_face(self, jax_eos, default_params):
+        """compute_mlt gives the CMB node the law of its own face gradient: a stable CMB face
+        under an unstable node 1 has kappa_h[0] = 0."""
         from aragog.jax.phase import (
             MeshArrays,
             compute_mlt,
@@ -1761,13 +1760,9 @@ class TestBoundaryCopies:
         ph = evaluate_phase(jax_eos, default_params, P_basic, S_basic)
         # Strongly negative dSdr (unstable) at idx 1, mild elsewhere
         dSdr = jnp.full(n_basic, -1e-6)
-        dSdr = dSdr.at[0].set(+1e-6)  # if NOT copied, idx 0 would be stable
+        dSdr = dSdr.at[0].set(+1e-6)
         kh, _ = compute_mlt(dSdr, ph, mesh, default_params)
-        # SPIDER copy enforces kh[0] = kh[1]
-        assert float(kh[0]) == float(kh[1]), (
-            f'kappa_h[0] must equal kappa_h[1] after SPIDER CMB copy; '
-            f'got {float(kh[0])} vs {float(kh[1])}'
-        )
+        assert float(kh[0]) == 0.0 and float(kh[1]) > 0.0
 
     def test_compute_mlt_jacobian_finite_at_in_table_states(self, jax_eos):
         """compute_mlt's autodiff backward pass must produce a finite

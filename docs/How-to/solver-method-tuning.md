@@ -9,11 +9,11 @@ Use this page to choose an integrator, set its tolerances, get a stalled run mov
 
 | `solver_method` | Solver | When to use |
 |-----------------|---------|-------------|
-| `"cvode"` | SUNDIALS CVODE via `scikits-odes-sundials` | The default for all normal runs. Modified Newton with a cached Jacobian, the solver class of SPIDER. Required for the JAX-traced analytic Jacobian path. |
-| `"radau"` | scipy `solve_ivp(method="Radau")` | Pure-Python fallback when `scikits-odes-sundials` is not installed. Fully implicit. Reliable on smooth profiles, but stalls at the rheological transition on long cooling runs. |
+| `"cvode"` | SUNDIALS CVODE via `sundials4py` | The default for all normal runs. The Newton convergence coefficient is `1e-6`. CVODE sets up the linear solver and updates the Jacobian at each step. Use `EntropySolver.set_cvode_newton_options` to override these settings. Required for the JAX-traced analytic Jacobian path. |
+| `"radau"` | scipy `solve_ivp(method="Radau")` | Pure-Python fallback when `sundials4py` is not installed. Fully implicit. Reliable on smooth profiles, but stalls at the rheological transition on long cooling runs. |
 | `"bdf"` | scipy `solve_ivp(method="BDF")` | Pure-Python fallback. Cheaper per step than Radau, weaker at sharp Jacobians. Use it only for quick smoke tests. |
 
-If you select `"cvode"` and `scikits-odes-sundials` cannot be imported, the solver logs a warning and falls back to `Radau`. See [Installation: production solver path](installation.md#production-solver-path-sundials-cvode-jax-analytic-jacobian).
+If you select `"cvode"` and `sundials4py` cannot be imported, the solver logs a warning and falls back to `Radau`. See [Installation: production solver path](installation.md#production-solver-path-sundials-cvode-jax-analytic-jacobian).
 
 ## Pick tolerances
 
@@ -32,17 +32,19 @@ A call that stalls or runs far slower than expected can be locked at the convect
 Signs of a lock:
 
 - The step stays at one small value.
-- The entropy difference across one basic node oscillates with period 2 (around zero in the measured locks, all at $D = 0$).
+- The entropy difference across one basic node oscillates with period 2 (in the 2 recorded locks, both with the hard switch at $D = 0$: just below zero on the energy_balance core, around zero on the quasi_steady core).
 - In the measured locks CVODE used about 1.4 RHS evaluations per step (1.14 in a recorded run on the quasi_steady core) and evaluated its Jacobian about every 50 to 60 steps. With INFO logging, the `CVODE stats` line shows `rhs_wrap/nst` and a small `last_step`.
 
-A lock can run for a long time without an error, or end in `CV_TOO_MUCH_WORK` once `max_steps` is used up in one output interval.
+A lock can run for a long time, end in `CV_TOO_MUCH_WORK` once `max_steps` is used up in one output interval, or raise `AragogStepBoundError` at the first CVODE step past `max_steps_per_call` (default 500000), counted over all intervals of the call.
 
 What to do:
 
-1. For a lock at the default `convective_threshold = 0`, set `rtol` and `atol` to `1e-8`. Locks were seen at `rtol` `1e-6` and not at `1e-8`. A CVODE run logs one warning when `solver.rtol` is above `1e-8`.
-2. For a stall without this pattern, raise `max_steps`. The PROTEUS retry ladder raises `max_steps` and relaxes `rtol`, and the relaxed `rtol` can itself be above `1e-8` (see [PROTEUS coupling](proteus_coupling.md)).
+1. For a lock with the hard switch (`mlt_switch_width = 0`) at the default `convective_threshold = 0`, set `rtol` and `atol` to `1e-8`. Locks were seen at `rtol` `1e-6` and not at `1e-8`. A CVODE run logs one warning when `solver.rtol` is above `1e-8`, at every switch width. At `mlt_switch_width = 0` it cites the lock counts; at a width above 0 it says that no lock rate is measured for that width, because the counts come from the hard switch only ([Lock measurements](#lock-measurements)).
+2. For a stall without this pattern, raise `max_steps`. The PROTEUS retry ladder raises `max_steps` and relaxes `rtol`, and the relaxed `rtol` can itself be above `1e-8` (see [PROTEUS coupling](proteus_coupling.md)). When the error is `AragogStepBoundError`, raise `max_steps_per_call` instead. CVODE logs a warning if `max_steps` equals or exceeds `max_steps_per_call`. At equality the first output interval can exhaust both limits and return `CV_TOO_MUCH_WORK`. With `max_steps` above the call bound, the next step can raise `AragogStepBoundError` and stop the PROTEUS retries.
+
+    In PROTEUS the bound is the config key `interior_energetics.aragog.max_steps_per_call` (default 500000), which `setup_solver` in `proteus.interior_energetics.aragog` passes to Aragog. The PROTEUS versions with this key share the bound over all attempts of one coupling step: `_solve_with_retry` gives each attempt of its retry ladder, and the lid-cap re-solve, only the steps that the earlier attempts left. When an attempt raises `AragogStepBoundError`, or no step is left, it raises `StepBoundExhaustedError` and does not retry. The coupling then keeps the interior state of the step before and goes on, and the third failed call in a row stops the run. On the first call of a fresh start or a resume there is no state to keep, and the run stops with the error. A PROTEUS version without the key does not set the bound, so each `solve()` of its ladder has the Aragog default of 500000 steps.
 3. If the stall persists with an effective `rtol` of `1e-8`, the cause is usually a sharp solidus or liquidus crossing, not the integrator class. Consider enabling [`phi_step_cap`](phi-step-cap.md).
-4. With `convective_threshold` above 0, the cause can also be a node whose gradient stays near $dS/dr = 0$. The default 0 does not have that jump. CVODE also stalled at `1e-8` at $D > 0$, and no remedy was measured there (see [Heat transport](../Explanations/heat_transport.md#convection-mixing-length-theory)).
+4. With `convective_threshold` above 0 (which needs `mlt_switch_width = 0`), the cause can also be a node whose gradient stays near $dS/dr = 0$. The default 0 does not have that jump. CVODE also stalled at `1e-8` at $D > 0$, and no remedy was measured there ([Lock measurements](#lock-measurements)).
 
 The measured counts behind this advice are in [Lock measurements](#lock-measurements).
 
@@ -201,7 +203,7 @@ Near the upper edge of a window, 5 cells is a large temperature step. On the PAL
 ### Lock measurements
 
 ??? note "What the lock counts rest on"
-    **Setup.** A probe variant of the energy_balance isentropic start of `tests/test_phase_boundary_cap.py`: 24 nodes, 200 yr, fixed cap unless stated. It draws the initial entropy uniformly between 8000 and 8400 J/kg/K for each run and adds a relative noise of $10^{-15}$. The probe script is not in the repository, and the runs were on macOS arm64. The counts hold for this 24-node standalone case at the default `convective_threshold = 0`, where the switch is at $dS/dr = 0$, not for a coupled solve. In these runs the CMB node took the floored eddy diffusivity of node 1, not the current [CMB node rule](../Explanations/heat_transport.md#eddy-diffusivity-at-the-cmb-node); the counts are not measured again under that rule.
+    **Setup.** A probe variant of the energy_balance isentropic start of `tests/test_phase_boundary_cap.py`: 24 nodes, 200 yr, fixed cap unless stated. It draws the initial entropy uniformly between 8000 and 8400 J/kg/K for each run and adds a relative noise of $10^{-15}$. The probe script is not in the repository, and the runs were on macOS arm64. The counts hold for this 24-node standalone case with the hard switch (`mlt_switch_width = 0`) at the default `convective_threshold = 0`, where the switch is at $dS/dr = 0$, not for a coupled solve or the smooth switch of the default width. In these runs the CMB node took the floored eddy diffusivity of node 1, not the current [CMB node rule](../Explanations/heat_transport.md#eddy-diffusivity-at-the-cmb-node); the counts are not measured again under that rule.
 
     **What counts as locked.** A run that has not reached 200 yr after 600 s of wall time. Every run was screened at 60 s, and each run that missed that was run again alone to 600 s, by which time a locked run had used about $1.7 \times 10^5$ RHS evaluations.
 
@@ -222,9 +224,12 @@ Near the upper edge of a window, 5 cells is a large temperature step. On the PAL
 
     **Recorded steps.** 2 of the counted runs were run again with every accepted step recorded. Both kept a constant step with a period-2 oscillation of the entropy difference at mid-mantle nodes, at 1.41 RHS evaluations per step on the energy_balance core, where the difference stayed just below zero, and at 1.14 on the quasi_steady core, around zero. The other counted runs were not checked for the pattern.
 
-    **Why $D > 0$ differs.** At $D = 0$ the interior flux and the convective CMB flux are continuous at the switch and only their slopes jump. At $D > 0$ the convective flux stays continuous at 0, but the mixing flux of a mush (for a positive `eddy_diffusivity_chemical`) and the CMB flux jump at 0 (the minimum drive of the node above the CMB switches off there) and the floor flux jumps at $D$ (see [Heat transport](../Explanations/heat_transport.md#convection-mixing-length-theory)). So the $D = 0$ counts and the `1e-8` remedy do not carry over to $D > 0$, and the probe did not cover it.
+    **Why $D > 0$ differs.** At $D = 0$ the interior flux and the convective CMB flux are continuous at the switch and only their slopes jump. At $D > 0$ the convective flux stays continuous at 0, but the mixing flux of a mush (for a positive `eddy_diffusivity_chemical`) and the CMB flux jump at 0 (the minimum drive of the node above the CMB switches off there) and the floor flux jumps at $D$ (see [Heat transport](../Explanations/heat_transport.md#the-hard-switch-and-the-convective-threshold)). So the $D = 0$ counts and the `1e-8` remedy do not carry over to $D > 0$, and the probe did not cover it.
 
     **On CI.** The AVX-512 numpy path makes the test's own case, at its single fixed initial entropy, stall at `1e-6`, judged by the CI test timeout rather than by the 600 s criterion.
+
+??? note "What the stall at $D > 0$ rests on"
+    In replays of three coupled calls that end in one of two states under the hard switch (the replay script and its inputs are not in the repository), the minimum drive at $D = 10^{-6}$ gives one state, equal to the result of the same call at an rtol of $10^{-10}$; a minimum drive for $\kappa_h$ alone does not. But $D > 0$ can stall CVODE, also at `rtol` = `atol` = $10^{-8}$. The minimum drive makes $\kappa_h$ jump at $\partial S/\partial r = 0$ from the floor to the mixing-length value of a gradient $D$ (where that value is above the floor), so a node whose gradient stays near 0 changes sign again and again, and CVODE takes steps of about the relaxation time $\Delta r^2/\kappa_h(D)$ of that node. In the grey-body setup of `TestCvodeEnergyOutputGrid` in `tests/test_entropy_verification.py` with 2 output points, `core_bc` `quasi_steady` and `rtol` = `atol` = $10^{-8}$, 1 of 30 starts perturbed by a relative $10^{-9}$ reached the CVODE step limit at $D = 10^{-6}$ (at 892.9 yr of a 5000 yr call), and 0 of 30 at $D = 0$ (too few runs to give a rate); in the stalled call $\kappa_h$ of the CMB node changed between 8.45 and $2.0 \times 10^6$ m$^2$ s$^{-1}$, and the steps were near $\Delta r^2/\kappa_h(D) = 2.6 \times 10^{-5}$ yr. In these probe runs the CMB node took the floored eddy diffusivity of node 1, not the current [CMB node rule](../Explanations/heat_transport.md#eddy-diffusivity-at-the-cmb-node); the numbers are not measured again under that rule. The width-0 solve of `test_rate_mode_arms_for_a_cell_inside_a_stiff_zone_wider_than_the_margin` in `tests/test_phase_boundary_cap.py` takes 183724 CVODE steps at $D = 10^{-6}$ and 518 at $D = 0$, both at `rtol` = `atol` = $10^{-6}$. The probe scripts are not in the repository.
 
 ## See also
 

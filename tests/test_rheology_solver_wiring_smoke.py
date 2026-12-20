@@ -36,7 +36,7 @@ from aragog.rheology import (
     SolidRheologyParams,
 )
 from aragog.solver.cvode_jax import build_jax_rhs_and_jacobian
-from tests.conftest import EOS_DIR, entropy_eos_copy, needs_eos
+from tests.conftest import EOS_DIR, entropy_eos_copy, mixing_length_profile_for, needs_eos
 from tests.test_entropy_solver_core_module_smoke import CORE_MODULE_PARAMS, _build
 from tests.test_jax_dsdt_core_module import _build_jax_pieces
 from tests.test_rheology_solver_wiring import (
@@ -816,7 +816,8 @@ def test_rhs_numpy_jax_parity_rheology_on(validation_plot) -> None:
 def test_local_closure_mode_positive_kappah_floor_entropy_state_update() -> None:
     """EntropyState.update in 'local' stress closure mode with positive kappah_floor
     evaluates basic melt fraction before the floor calculation, enforces the
-    phase-modulated eddy-diffusivity floor, and agrees with the JAX right-hand side."""
+    phase-modulated eddy-diffusivity floor, gives the CMB node the larger of its own
+    mixing-length value and its own floor, and agrees with the JAX right-hand side."""
     rheo_local = SolidRheologyParams(
         enabled=True,
         stress_closure_mode='local',
@@ -849,11 +850,14 @@ def test_local_closure_mode_positive_kappah_floor_entropy_state_update() -> None
     floor_mask = solver.state._dSdr < solver.state._convective_threshold
     kh_expected_min = 10.0 * f_floor * floor_mask
     assert np.all(solver.state.eddy_diffusivity[1:] >= kh_expected_min[1:] - 1.0e-12)
-    # The CMB node takes the mixing-length value of node 1 or its own floor, not the floor of node 1.
-    kh_mlt_1, floor_0 = solver.state.cmb_eddy_diffusivity_inputs
-    assert floor_0 == pytest.approx(kh_expected_min[0], rel=1e-12, abs=0.0)
-    assert kh_mlt_1 <= solver.state.eddy_diffusivity[1]
-    assert solver.state.eddy_diffusivity[0] == max(kh_mlt_1, floor_0)
+    # The CMB node takes its own mixing-length value or its own floor, whichever is larger.
+    no_floor = _make_solver(replace(params, energy=replace(params.energy, kappah_floor=0.0)))
+    no_floor.dSdt(0.0, s_profile)
+    # The nearest-boundary length vanishes at the CMB alone in this pair.
+    assert no_floor.state.eddy_diffusivity[0] == 0.0 < no_floor.state.eddy_diffusivity[1]
+    assert solver.state.eddy_diffusivity[0] == pytest.approx(
+        kh_expected_min[0], rel=1e-12, abs=0.0
+    )
 
     rhs_jax = np.asarray(dSdt(0.0, jnp.asarray(s_profile), args_jax))
     denom = float(np.max(np.abs(rhs_np)))
@@ -881,7 +885,11 @@ def test_rhs_parity_rheology_on_energy_balance_mode() -> None:
 
     params_eb = replace(
         base_params,
-        mesh=replace(base_params.mesh, number_of_nodes=20),
+        mesh=replace(
+            base_params.mesh,
+            number_of_nodes=20,
+            mixing_length_profile=mixing_length_profile_for('energy_balance'),
+        ),
         boundary_conditions=replace(
             base_params.boundary_conditions,
             core_bc='energy_balance',
@@ -908,6 +916,8 @@ def test_rhs_parity_rheology_on_energy_balance_mode() -> None:
     denom = float(np.max(np.abs(rhs_np)))
     assert float(np.max(np.abs(rhs_np - rhs_off))) / denom >= 1.0e-5
     rhs_jax = np.asarray(dSdt_energy_balance(0.0, jnp.asarray(y_eb), args_eb))
+    for index in (0, -1):
+        assert rhs_jax[index] == pytest.approx(rhs_np[index], rel=1e-10, abs=0.0)
     rel_diff = float(np.max(np.abs(rhs_np - rhs_jax)) / denom)
     assert rel_diff <= 1.0e-10
 

@@ -468,7 +468,7 @@ def test_an_intermediate_state_below_the_floor_fails_the_jax_batch_path(frac, re
     from tests.test_subgrid_lid_jax_rhs import _factory_rhs
 
     if not es._CVODE_AVAILABLE:
-        pytest.skip('scikits.odes is not installed')
+        pytest.skip('sundials4py is not installed')
     s = _solver(entropy_eos_copy(EOS_DIR), end=0.1)
     s.parameters.energy.solver_method = 'cvode'
     s.parameters.energy.use_jax_jacobian = True

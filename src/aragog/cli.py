@@ -50,10 +50,10 @@ def _version_message() -> str:
     """Return a multi-line version block: aragog + key dependencies.
 
     Versions come from the package metadata, so a package whose import fails still shows its
-    version; the last line says whether CVODE (scikits-odes-sundials) imports.
+    version; the last line says whether CVODE (sundials4py) imports.
     """
     lines = [f'aragog {_ARAGOG_VERSION}']
-    for name in ('numpy', 'scipy', 'jax', 'scikits-odes-sundials', 'netCDF4'):
+    for name in ('numpy', 'scipy', 'jax', 'sundials4py', 'netCDF4'):
         try:
             ver = importlib.metadata.version(name)
         except importlib.metadata.PackageNotFoundError:
@@ -83,7 +83,7 @@ def _version_message() -> str:
         click.echo(_version_message()) or ctx.exit(0) if value else None
     ),
     help=(
-        'Print aragog version + numpy/scipy/jax/scikits-odes-sundials/netCDF4 versions '
+        'Print aragog version + numpy/scipy/jax/sundials4py/netCDF4 versions '
         'and exit (multi-line; recommended attachment for bug reports).'
     ),
 )
@@ -414,6 +414,7 @@ def run(
     """
     from aragog import aragog_file_logger
     from aragog.solver import EntropySolver
+    from aragog.solver.entropy_solver import AragogStepBoundError
 
     if eos_dir is None:
         env_eos = os.environ.get('FWL_DATA')
@@ -491,7 +492,10 @@ def run(
             )
     solver.set_initial_entropy(initial_entropy)
 
-    solver.solve()
+    try:
+        solver.solve()
+    except AragogStepBoundError as exc:
+        raise click.ClickException(str(exc)) from None
 
     out_path = (out or Path.cwd() / f'{config.stem}.nc').resolve()
     state = solver.get_state()

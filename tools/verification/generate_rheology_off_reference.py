@@ -2,7 +2,8 @@
 """Generate bitwise reference outputs for rheology-off Aragog comparisons.
 
 This script executes 42 quasi-steady RHS evaluations, 6 energy balance RHS
-evaluations, and 6 short 100-year solve trajectories on a main branch tree.
+evaluations (on the constant mixing-length profile, which the solver needs with
+``core_bc = 'energy_balance'``), and 6 short 100-year solve trajectories on a main branch tree.
 It saves all 54 resulting arrays, the source commit SHA and the flag
 ``solve/jax/option_z_active`` to a compressed .npz reference file for regression
 verification. The JAX solve stops with an error when solve() does not run the JAX RHS.
@@ -354,7 +355,9 @@ def generate_reference(
     # 2. 6 energy balance RHS arrays
     params_eb = replace(
         raw_params,
-        mesh=_uniform_mesh(raw_params.mesh, number_of_nodes=20),
+        mesh=_uniform_mesh(
+            raw_params.mesh, number_of_nodes=20, mixing_length_profile='constant'
+        ),
         boundary_conditions=replace(
             raw_params.boundary_conditions,
             core_bc='energy_balance',

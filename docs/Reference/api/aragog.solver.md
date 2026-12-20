@@ -9,29 +9,36 @@ The public surface re-exported from `aragog.solver` is:
 | `EntropySolver` | The ODE driver. Owns the integrator dispatch (Radau / BDF / CVODE), the nondimensionalisation layer, the retry-ladder hooks, and the `SolverOutput` post-processing. |
 | `EntropyState` | Per-RHS state container. Computes phase, density, $T$, $c_p$, $\alpha$, $k$, the four flux contributions, and the internal heating at each call. |
 | `BoundaryConditions` | Holds the BC settings that `EntropySolver` reads, plus a standalone flux dispatch: surface (grey-body, UTBL, prescribed flux/T) and inner (prescribed flux/T). Core cooling (`inner_boundary_condition = 1`) is applied inside `EntropySolver`. |
-| `SolverOutput` | Dataclass returned by `EntropySolver.get_state()`. Carries the staggered-node profiles, basic-node fluxes, scalar diagnostics, the per-call energy integrals (`step_dE_F_int_J`, `step_dE_F_cmb_J`, `step_dE_Q_radio_J`, `step_dE_Q_tidal_J`, plus frozen-mass `step_dE_Q_radio_cons_J`/`step_dE_Q_tidal_cons_J` and the entropy-ODE solver residual `step_solver_residual_J`), the conservation-grade integrated mantle enthalpy `E_state_cons` (frozen-mass), and the integration status flag. See [Energy diagnostics](../../Explanations/energy_diagnostics.md) for the conservation-residual interpretation. |
+| `SolverOutput` | Dataclass returned by `EntropySolver.get_state()`. Carries the staggered-node profiles, basic-node fluxes, scalar diagnostics, the per-call energy integrals (`step_dE_F_int_J`, `step_dE_F_cmb_J`, `step_dE_Q_radio_J`, `step_dE_Q_tidal_J`, plus frozen-mass `step_dE_Q_radio_cons_J`/`step_dE_Q_tidal_cons_J` and the entropy-ODE solver residual `step_solver_residual_J`), the downward CMB energy `step_dE_F_cmb_down_J` and the end-state stable-face values `stable_mixing_faces`, `stable_mixing_flux_max` and `stable_mixing_jmix_max` ([Stable-face mixing of a call](../../Explanations/energy_diagnostics.md#stable-face-mixing-of-a-call)), the conservation-grade integrated mantle enthalpy `E_state_cons` (frozen-mass), and the integration status flag. See [Energy diagnostics](../../Explanations/energy_diagnostics.md) for the conservation-residual interpretation. |
 | `SECS_PER_YEAR` | Module-level constant `scipy.constants.Julian_year` ($31{,}557{,}600$ s). The ODE is integrated in years; converting flux divergence (J/kg/K/s) to per-year requires this factor. |
 
 The solver checks the CMB closure of each `energy_balance`, `gradient` and `core_module` call ([ledger check of the CMB closure](../../Explanations/core_bc.md#ledger-check-of-the-cmb-closure)):
 
 - `aragog.solver.entropy_solver.CMBClosureError`, a `RuntimeError`, is raised when the node slope $(\partial T/\partial S)_P$ is not finite and positive.
-- Its subclass `CMBLedgerMissError` is raised for a ledger miss above 10 times its bound in 2 cases: `solver.rtol` is below $10^{-8}$ (no repeat), or the one repeat of the call from its start at `rtol = 1e-10` is not kept.
+- Its subclass `CMBLedgerMissError` is raised for a ledger miss above 10 times its bound in 2 cases: `solver.rtol` is below $10^{-9}$ (no repeat), or the one repeat of the call from its start at `rtol = 1e-10` is not kept; a repeat that CVODE fails is not kept.
     - The run keeps the repeat only when its check ran and did not skip the call, and its miss is at most 10 times the bounds of both attempts ([what happens after a miss](../../Explanations/core_bc.md#what-happens-after-a-miss)).
-    - A repeat that stops early, or raises `CMBClosureError`, `CMBEddyFluxError` or `AcceptedStateRangeError`, is not kept; any other error of the repeat propagates as it is.
+    - A repeat that stops early, or raises `CMBClosureError` or `AcceptedStateRangeError`, is not kept; any other error of the repeat propagates as it is.
     - Each repeat that ends logs one warning line with the refused miss and its outcome. An interrupt (`KeyboardInterrupt`) in the repeat logs no line and is not counted as a failed repeat.
-- After either error, and after any other error of the repeat, the solver puts back the solution it held at the start of the call. After a repeat that is not kept it also puts back the `rtol`, the tolerances, `stop_early`, the ledger counts and the lid state of the refused attempt.
+- After either error, and after any other error of the repeat, the solver puts back the solution it held at the start of the call. After a repeat that is not kept it also puts back the `rtol`, the tolerances, `stop_early`, the ledger counts and the surface lid diagnostics from the refused attempt (the lid state vector, the active flag and the last evaluation).
 - A `RuntimeError` is raised in place of the repeat when the refused attempt changed the start state.
 - `EntropySolver.cmb_ledger` is a dict with the terms of the last checked call: `r` and `bound` (J in `energy_balance` and `gradient`, K in `core_module`), `rel` (dimensionless: the term $\epsilon_\text{tab}$ of the [bound](../../Explanations/core_bc.md#ledger-check-of-the-cmb-closure)) and `excluded` (true when the check was skipped). After a kept repeat it also holds `repeat_of`, the terms and the `rtol` of the refused solve, and the solution has `cmb_ledger_repeat` set to `True`. After a repeat that is not kept it holds the refused terms with their `rtol`, and the terms of the repeat under `repeat` (None when its check did not run). It is `None` after a call that the check does not cover.
 
+Two more errors stop a call. After either one the solver holds the solution of the call start:
+
+- `aragog.solver.entropy_solver.AragogStepBoundError`, a `RuntimeError`, is raised when the CVODE steps of one call, summed over its segments and its repeat, go past `solver.max_steps_per_call` (default 500000). Its attributes `t_start`, `t_end` and `t_stop` (yr) give the call span and the stop time; `steps` and `bound` give the steps of the call and the bound ([when a CVODE call stalls](../../How-to/solver-method-tuning.md#when-a-cvode-call-stalls)).
+- `aragog.solver.entropy_state.MLTDiffusivityError`, a `RuntimeError`, is raised when a finite state gives a negative or non-finite mixing-length $\kappa_h$ or $\kappa_c$, or, under the [onset law](../../Explanations/mixing_length.md#no-eddy-flux-on-a-stable-face) with a positive `eddy_diffusivity_thermal` or `eddy_diffusivity_chemical`, a value other than 0 of that diffusivity on a face with $\partial S/\partial r \ge 0$ ($\kappa_h$ of node 0 below an unstable node 1 excepted, with `inner_boundary_condition = 2` and `3`). The check `check_mlt_diffusivities` runs in the NumPy `EntropyState.update`, not inside the JAX right-hand side. A fault in the NumPy right-hand side ends the call with that error after CVODE stops. An exception inside a registered JAX CVODE right-hand side can reach the caller as `SystemError`. A raise in the energy replay of a scipy call ends the call, and the solver puts back the solution of the call start. A call that CVODE fails for another reason, outside the ledger repeat, does not raise: it returns its failure status with NaN energy integrals and logs each error that a check of the call stored.
+
+With the [surface lid](../../Explanations/surface_lid.md) enabled, `lid_handover_time` gives the time in years when the lid transfers to the mesh.
+
+If `solve()` raises, the solver restores the state listed below. This includes an interrupt and an exception when the solver repeats the call after the core energy check fails.
+
+- The solution and the hand-over time (yr) return to their values at entry. If the first call raises, the solver has no solution.
+- If the preceding solution used the [open part of the surface](../../Explanations/surface_lid.md#the-open-part-within-a-call), the solver restores the melt temperature (K) at the start of that solution. `get_state()` uses it as the reference for the heat flux through the open part.
+- A lid supplied with `set_initial_lid()` remains available to the next `set_initial_entropy()` call.
+
+If `solve()` returns, it consumes the supplied lid even when the integration reports a failure. A successful solve reports `NaN` if the lid remains active. After a [restart](../../Explanations/surface_lid.md#restarting-a-run) with the lid already on the mesh, the solver reports the supplied time or `NaN` if the time is unknown.
+
 `aragog.solver.energy_stream` evaluates the per-call energy integrals and the node checks over every accepted CVODE step in chunks of 2048 nodes while the solve runs. A node is passed on once CVODE has returned the output time after it, so the memory of a call grows with the steps of one output interval (at most `max_steps`), not with its step count.
-
-The solver also checks the eddy diffusivity rule of the CMB basic node ([Eddy diffusivity at the CMB node](../../Explanations/heat_transport.md#eddy-diffusivity-at-the-cmb-node)) in every NumPy `EntropyState.update` with convection on:
-
-- `aragog.solver.entropy_state.check_cmb_convective_flux` compares the convective flux of the CMB node with the 2 inputs of the rule. It requires the flux to equal the rule within $10^{-12}$ relative, and it does not check a state with an input that is not finite.
-- The check takes the 2 inputs from the same mixing-length call that sets the eddy diffusivity of the CMB node, so it checks the value that this call gives the CMB node, not how the call computes the inputs. The test `tests/test_cmb_eddy_diffusivity.py::test_cmb_rule_holds_on_random_states` checks the rule itself: it computes the floor of node 0 from the melt fraction of node 0 and compares the NumPy update and the JAX function `compute_mlt` with the rule.
-- The check runs on the NumPy path: in the energy replay, in the NumPy right-hand side and in the update of the end state of each call. It does not run inside the JAX right-hand side.
-- On a failure it raises `aragog.solver.entropy_state.CMBEddyFluxError`, a `RuntimeError`, which names the part that fails, (i) to (iv).
-- `EntropyState.cmb_eddy_diffusivity_inputs` holds the 2 inputs of the last update: the mixing-length eddy diffusivity of node 1 before the floor and the floor of node 0, both in m$^2$ s$^{-1}$.
 
 The mixing flux of `EntropyState` and of the JAX right-hand side takes the melt fraction of each cell from `aragog.utilities.mixing_melt_fraction` ([Chemical mixing of melt fraction](../../Explanations/two_phase_flow.md#chemical-mixing-of-melt-fraction)). Three constants of `aragog.utilities` set its form, in the lever-rule coordinate $g = (S - S_\mathrm{sol})/(S_\mathrm{liq} - S_\mathrm{sol})$:
 
@@ -50,8 +57,10 @@ The result:
 
 ::: aragog.utilities.mixing_melt_fraction
 
-::: aragog.solver.entropy_state.check_cmb_convective_flux
+::: aragog.solver.entropy_state.check_mlt_diffusivities
 
-::: aragog.solver.entropy_state.CMBEddyFluxError
+::: aragog.solver.entropy_state.MLTDiffusivityError
+
+::: aragog.solver.entropy_state.stable_face_mixing
 
 ::: aragog.solver.energy_stream

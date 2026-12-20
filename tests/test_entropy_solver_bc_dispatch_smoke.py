@@ -21,7 +21,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from tests.conftest import EOS_DIR, entropy_eos_copy
+from tests.conftest import EOS_DIR, entropy_eos_copy, mixing_length_profile_for
 
 needs_eos = pytest.mark.skipif(
     not EOS_DIR.exists(),
@@ -79,7 +79,7 @@ def _build(
         outer_radius=6.371e6,
         inner_radius=3.480e6,
         number_of_nodes=n_nodes,
-        mixing_length_profile='nearest_boundary',
+        mixing_length_profile=mixing_length_profile_for(core_bc),
         core_density=10500.0,
         eos_method=1,
         cmb_cell_thickness=0.0,  # uniform mesh: the reference numbers of its tests

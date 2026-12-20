@@ -207,6 +207,50 @@ def test_chunked_trapezoid_equals_the_exact_integral_of_a_linear_power(monkeypat
     np.testing.assert_allclose([whole[k] for k in keys], [out[k] for k in keys], rtol=1e-14)
 
 
+@pytest.mark.parametrize('chunk', [7, 2048])
+def test_the_downward_cmb_energy_integrates_only_the_negative_power(monkeypatch, chunk):
+    """With a CMB power c (t - 20) on 0..50 yr and a node at 20 yr, the trapezoid of min(P, 0)
+    is exactly -200 c yr (the part before 20 yr), across chunk joins; with P < 0 everywhere it
+    equals step_dE_F_cmb_J."""
+    rng = np.random.default_rng(3)
+    t = np.sort(np.r_[0.0, 20.0, 50.0, rng.uniform(0.0, 50.0, 300)])
+    c = 2.5
+
+    def powers(t, y, shift=20.0):
+        return np.array([0.0, c * (t - shift), 0.0, 0.0, 0.0, 0.0, 0.0])
+
+    monkeypatch.setattr(st, 'CHUNK', chunk)
+    s = _ledger_solver(powers)
+    s._solution = OptimizeResult(t=t, y=np.vstack([t, 2 * t]))
+    out = s._compute_step_energy_integrals()
+    assert out['F_cmb_down'] == pytest.approx(-200.0 * c * st.SECS_PER_YEAR, rel=1e-13)
+    assert out['F_cmb'] == pytest.approx(250.0 * c * st.SECS_PER_YEAR, rel=1e-13)
+    s._step_powers = lambda t, y: powers(t, y, shift=60.0)
+    neg = s._compute_step_energy_integrals()
+    assert neg['F_cmb_down'] == neg['F_cmb'] < 0.0
+
+
+@pytest.mark.parametrize('chunk', [2, 2048])
+@pytest.mark.parametrize(('sign', 'exact'), [(1.0, -200.0), (-1.0, -450.0)])
+def test_the_downward_cmb_energy_clips_a_step_that_crosses_zero(
+    monkeypatch, chunk, sign, exact
+):
+    """With a CMB power sign c (t - 20) and nodes at 0, 10, 30 and 50 yr, the step 10..30 crosses 0
+    at 20 yr; its negative part is clipped exactly, so the sum is -200 c yr upward and -450 c yr
+    downward."""
+    c = 2.5
+
+    def powers(t, y):
+        return np.array([0.0, sign * c * (t - 20.0), 0.0, 0.0, 0.0, 0.0, 0.0])
+
+    monkeypatch.setattr(st, 'CHUNK', chunk)
+    s = _ledger_solver(powers)
+    t = np.array([0.0, 10.0, 30.0, 50.0])
+    s._solution = OptimizeResult(t=t, y=np.vstack([t, 2 * t]))
+    out = s._compute_step_energy_integrals()
+    assert out['F_cmb_down'] == pytest.approx(exact * c * st.SECS_PER_YEAR, rel=1e-13)
+
+
 def test_a_failed_check_is_raised_after_the_solve_and_stops_the_powers():
     """A power evaluation that raises at node 10 does not raise from ``add`` (a CVODE callback);
     ``result`` raises it, and no later node is evaluated."""
@@ -707,3 +751,17 @@ def test_the_largest_core_top_change_of_the_first_chunk_sets_the_core_bound():
     assert ledger.d_max == pytest.approx(2000.0, rel=1e-15)
     assert parts.cmb_ledger['bound'] == pytest.approx(whole.cmb_ledger['bound'], rel=1e-14)
     assert parts.cmb_ledger['r'] == pytest.approx(0.0, abs=1e-9) == whole.cmb_ledger['r']
+
+
+def test_stored_errors_lists_every_check_of_the_call_once():
+    """Only checks with errors appear, once each in logging order."""
+    quad = SimpleNamespace(errors={}, ledger=None)
+    stream = SimpleNamespace(quad=quad, guard=SimpleNamespace(error=None), regime=None)
+    assert st.stored_errors(stream) == []
+    err = [RuntimeError(f'injected {k}') for k in range(5)]
+    quad.errors = {'loop': err[0], 'core': err[1]}
+    quad.ledger = SimpleNamespace(error=err[2])
+    stream.guard.error = err[3]
+    stream.regime = SimpleNamespace(error=err[4])
+    names = ['energy replay (loop)', 'energy replay (core)', 'CMB ledger', 'table guard']
+    assert st.stored_errors(stream) == list(zip([*names, 'regime check'], err))

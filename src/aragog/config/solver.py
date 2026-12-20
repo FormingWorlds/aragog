@@ -42,14 +42,21 @@ class SolverConfig:
     rtol : float
         Relative tolerance. Default 1e-8, the value at which
         ``phase_boundary_cap = 'rate'`` is verified. Above 1e-8 a CVODE run logs one
-        warning: a loose rtol can lock CVODE at the convective switch (the convective
-        mask and the kappa_h floor).
+        warning: with the hard switch (mlt_switch_width = 0) a loose rtol can lock CVODE at the
+        convective switch (the convective mask and the kappa_h floor); at mlt_switch_width > 0
+        no lock rate is measured.
     tsurf_poststep_change : float
         Maximum surface temperature change per step [K].
     cvode_output_points : int
         Number of points on the CVODE dense output grid.
     max_steps : int
         Maximum number of internal CVODE steps per output interval (SUNDIALS mxstep).
+    max_steps_per_call : int
+        Maximum number of CVODE steps of one call, summed over all its output intervals and
+        rate-cap segments. A call may take this many steps; at the first step past it the call
+        stops and raises ``AragogStepBoundError``, whose message names the call span, the stop
+        time, the steps and the bound. Used only with ``solver_method = 'cvode'``; the scipy
+        methods have no bound. Default 500000.
     tcore_change_limit : float or None
         Optional per-solve core-temperature change limit [K]. The flag is
         also set, independent of this limit, when any sampled core
@@ -83,6 +90,14 @@ class SolverConfig:
     )
     max_steps: int = attrs.field(
         default=100000,
+        validator=attrs.validators.and_(
+            attrs.validators.not_(attrs.validators.instance_of(bool)),
+            attrs.validators.instance_of(int),
+            attrs.validators.ge(1),
+        ),
+    )
+    max_steps_per_call: int = attrs.field(
+        default=500000,
         validator=attrs.validators.and_(
             attrs.validators.not_(attrs.validators.instance_of(bool)),
             attrs.validators.instance_of(int),

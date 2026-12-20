@@ -9,8 +9,8 @@ liquidus, compares the measured miss with that integral along the trajectory, an
 same integral for ``c_p/T`` of the blend along that trajectory. A separate test runs the
 ``c_p/T`` closure itself and checks its miss against its own integral.
 
-The plot is drawn from the rows stored in ``ROWS_FILE``, not from the fresh rows: a start
-perturbation of 1e-13 moves the plotted residuals by up to 2.7e4 times the tolerance of the plot
+The plot is drawn from the rows stored in ``ROWS_FILE``, not from the fresh rows: starts times
+1 +- 1e-14 to 1e-11 move the plotted residuals by up to 2.5e4 times the tolerance of the plot
 check (1e-6 of the range of a line). The fresh rows must agree with the stored rows within
 ``ROWS_TOL``; ``ARAGOG_WRITE_LEDGER_ROWS=1`` writes the rows again.
 """
@@ -37,9 +37,9 @@ pytestmark = [pytest.mark.slow, needs_eos, pytest.mark.timeout(1800)]
 
 # the melt starts stay above the flat (padded) table cell at g 1 to 1.0075, which has its own test
 G0 = [-0.04, -0.02, 0.02, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 0.95, 0.99, 1.1, 1.15]
-# the call from 1.1 crosses the smoothing tail of the blend above the liquidus: miss 1.1e-4, c_p/T
-# -1.2e-2; starts x(1 +- 1e-14 to 1e-11) move its row by up to 1.5e-4, tolerances x0.99 and x1.01
-# by up to 1.2e-4 (macOS), so TAIL_TOL is at least 3.7x the largest perturbed miss
+# the call from 1.1 crosses the smoothing tail of the blend above the liquidus: miss 8.0e-5, c_p/T
+# -1.2e-2; starts x(1 +- 1e-14 to 1e-11) and tolerances x0.99, x1.01 move its row by up to 7.7e-5,
+# its miss by up to 9.1e-7 (macOS), so TAIL_TOL is 12x the largest perturbed miss
 TAIL_G0, TAIL_TOL = 1.1, 1.0e-3
 PREDICTION_TOL = 1.0e-3  # quadrature of E over the accepted steps
 MUSH_TOL = 1.0e-3
@@ -56,8 +56,9 @@ REQUIRED_TABLES = [
 ]  # thermal_exp: optional
 PLOTTED = ('g', 'miss', 'pred', 'pred_cp')
 ROW_KEYS = ('g0', *PLOTTED)
-# 10x, rounded up, the largest shift of a row value over starts changed by 1e-14 to 1e-11 and
-# solver tolerances x0.99 and x1.01 (macOS); Validation core.md section 16 lists the weak keys
+# 6.5x (g0 1.15) and 10x to 113x (other starts) the largest shift of a row value over starts
+# changed by +-1e-14 to +-1e-11 and solver tolerances x0.99 and x1.01 (macOS); Validation
+# core.md section 16 lists the weak keys
 ROWS_TOL = {'band': 2.0e-5, -0.04: 3.0e-3, -0.02: 3.0e-5, 1.1: 2.0e-3, 1.15: 1.0e-3}
 
 

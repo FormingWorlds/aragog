@@ -120,7 +120,7 @@ def test_mesh_files_allow_missing_energy_only_on_failure(tmp_path, monkeypatch, 
         """Reject the non-standard constants that Python accepts by default."""
         pytest.fail(token)
 
-    pytest.importorskip('scikits_odes_sundials')
+    pytest.importorskip('sundials4py')
     monkeypatch.setattr(sys, 'path', sys.path.copy())
     logger = logging.getLogger('fwl.aragog.solver.entropy_solver')
     monkeypatch.setattr(logger, 'handlers', logger.handlers.copy())

@@ -6,7 +6,7 @@
   <rdf:RDF xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:cc="http://creativecommons.org/ns#" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
    <cc:Work>
     <dc:type rdf:resource="http://purl.org/dc/dcmitype/StillImage"/>
-    <dc:description>test: tests/test_cmb_eddy_diffusivity.py::test_cmb_flux_across_s1_equal_s0; command: pytest tests/test_cmb_eddy_diffusivity.py::test_cmb_flux_across_s1_equal_s0 --validation-plots; summary: {"v": 1, "axes": [{"scales": ["symlog", "symlog"], "categories": [null, null], "lines": [[18, -1e-06, 1e-06, 6.16790569236198e-24, 1.2184297588235293e-07, -2890.79974679463, 0.0007054688727396886, -1445.3995206628788, 765.2118844226919], [18, -1e-06, 1e-06, 6.16790569236198e-24, 1.2184297588235293e-07, -0.22186342799320027, 0.0007054688727396886, -0.013033351907715318, 0.013559228366499313]], "collections": [], "values": [], "value_scales": [], "patches": [], "images": [], "image_scales": [], "extents": []}]}</dc:description>
+    <dc:description>test: tests/test_cmb_eddy_diffusivity.py::test_cmb_flux_across_s1_equal_s0; command: pytest tests/test_cmb_eddy_diffusivity.py::test_cmb_flux_across_s1_equal_s0 --validation-plots; summary: {"v": 1, "axes": [{"scales": ["symlog", "symlog"], "categories": [null, null], "lines": [[18, -1e-06, 1e-06, 6.16790569236198e-24, 1.2184297588235293e-07, -2890.79974679463, 0.0007054688727396886, -1445.3995206628788, 765.2118844226919], [18, -1e-06, 1e-06, 6.16790569236198e-24, 1.2184297588235293e-07, 0.0007054688727396886, 0.0007054688727396886, 0.0007054688727396886, -8.70253095191063e-21]], "collections": [], "values": [], "value_scales": [], "patches": [], "images": [], "image_scales": [], "extents": []}]}</dc:description>
     <dc:format>image/svg+xml</dc:format>
     <dc:creator>
      <cc:Agent>
@@ -1180,15 +1180,15 @@ z
 " style="stroke: #10151b"/>
     </defs>
     <g clip-path="url(#p9f0b8281ea)">
-     <use xlink:href="#ma30270ce65" x="87.761274" y="119.806262" style="fill: #10151b; stroke: #10151b"/>
-     <use xlink:href="#ma30270ce65" x="105.762671" y="96.003054" style="fill: #10151b; stroke: #10151b"/>
-     <use xlink:href="#ma30270ce65" x="123.764069" y="68.933352" style="fill: #10151b; stroke: #10151b"/>
-     <use xlink:href="#ma30270ce65" x="141.765467" y="25.925958" style="fill: #10151b; stroke: #10151b"/>
-     <use xlink:href="#ma30270ce65" x="159.766865" y="20.694078" style="fill: #10151b; stroke: #10151b"/>
-     <use xlink:href="#ma30270ce65" x="177.768263" y="20.17089" style="fill: #10151b; stroke: #10151b"/>
-     <use xlink:href="#ma30270ce65" x="195.76966" y="20.118571" style="fill: #10151b; stroke: #10151b"/>
-     <use xlink:href="#ma30270ce65" x="213.771058" y="20.113339" style="fill: #10151b; stroke: #10151b"/>
-     <use xlink:href="#ma30270ce65" x="231.772456" y="20.112816" style="fill: #10151b; stroke: #10151b"/>
+     <use xlink:href="#ma30270ce65" x="87.761274" y="20.112758" style="fill: #10151b; stroke: #10151b"/>
+     <use xlink:href="#ma30270ce65" x="105.762671" y="20.112758" style="fill: #10151b; stroke: #10151b"/>
+     <use xlink:href="#ma30270ce65" x="123.764069" y="20.112758" style="fill: #10151b; stroke: #10151b"/>
+     <use xlink:href="#ma30270ce65" x="141.765467" y="20.112758" style="fill: #10151b; stroke: #10151b"/>
+     <use xlink:href="#ma30270ce65" x="159.766865" y="20.112758" style="fill: #10151b; stroke: #10151b"/>
+     <use xlink:href="#ma30270ce65" x="177.768263" y="20.112758" style="fill: #10151b; stroke: #10151b"/>
+     <use xlink:href="#ma30270ce65" x="195.76966" y="20.112758" style="fill: #10151b; stroke: #10151b"/>
+     <use xlink:href="#ma30270ce65" x="213.771058" y="20.112758" style="fill: #10151b; stroke: #10151b"/>
+     <use xlink:href="#ma30270ce65" x="231.772456" y="20.112758" style="fill: #10151b; stroke: #10151b"/>
      <use xlink:href="#ma30270ce65" x="271.775562" y="20.112758" style="fill: #10151b; stroke: #10151b"/>
      <use xlink:href="#ma30270ce65" x="289.77696" y="20.112758" style="fill: #10151b; stroke: #10151b"/>
      <use xlink:href="#ma30270ce65" x="307.778358" y="20.112758" style="fill: #10151b; stroke: #10151b"/>

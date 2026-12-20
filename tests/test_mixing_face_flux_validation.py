@@ -1,5 +1,6 @@
 """Validation of the mixing heat flux on the real EOS tables: continuity at a melting front,
-second-order accuracy inside a mush, and no flux between pure-melt cells.
+second-order accuracy inside a mush, no flux between pure-melt cells, and the onset weight of
+the mixing-length law on the flux.
 
 The mixing flux is Bower et al. (2018) Eq. 9 with T_fus, Jmix = -kappa_c rho T_fus dS_fus dphi/dr,
 with dphi/dr from the cell melt fractions. Each case compares it with the bracket form
@@ -15,7 +16,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from aragog.utilities import MIX_CLIP_EPS
+from aragog.utilities import MIX_CLIP_EPS, onset_ramp
 from tests.conftest import assert_legend_clear, needs_eos, opaque_legend
 from tests.test_mixing_face_flux_smoke import _profile, _solver
 from tests.test_mixing_production_front import _bracket_jmix
@@ -201,3 +202,63 @@ def test_pure_melt_faces_carry_no_mixing_flux_down_to_the_cut(validation_plot):
         return fig
 
     validation_plot(figure, 'mixing_pure_melt')
+
+
+@pytest.mark.reference_pinned
+@pytest.mark.physics_invariant
+def test_the_mixing_flux_of_a_mush_takes_the_onset_weight(validation_plot):
+    """On a mush profile (real EOS tables) with face gradients u w, u from -4 to 1, the mixing
+    flux equals r(-u w) x kh_raw x the flux at a fixed kappa_c of 1 m2/s (w = 0) to 1e-12 on each
+    of the 8 interior faces at every u, with r the onset weight; it is exactly 0 for u >= 0 and
+    the median ratio to kh_raw x that flux is 0.5 at u = -1/2 and 1 at u = -1."""
+    from tests.test_jax_dsdt_core_module import _build_numpy_solver, entropy_eos_copy
+
+    W = 1.0e-8  # width of the onset law, the default
+    s = _build_numpy_solver(entropy_eos_copy(identity_alpha=True))
+    st, n = s.state, s._n_stag
+    st._mixing, st._kappah_floor, st._eddy_diff_thermal = True, 0.0, 1.0
+    y = np.asarray(s._S0, dtype=float).copy()
+    s.dSdt(0.0, y)
+    s_mid = float(np.mean(np.ravel(st._S_sol_stag) + 0.5 * np.ravel(st._dS_phase_stag)))
+    dr = np.diff(np.asarray(s.evaluator.mesh.staggered.radii).ravel())
+
+    def run(yy, w, edc):
+        st._mlt_switch_width, st._eddy_diff_chem = w, edc
+        s.dSdt(0.0, yy)
+        return [np.ravel(a)[1:-1].copy() for a in (st.jmix_heat, st._eddy_diffusivity, st.dSdr)]
+
+    u_all = np.arange(-4.0, 1.001, 0.125)
+    med = {k: [] for k in ('hard', 'A', 'B')}
+    for u in u_all:
+        yy = y.copy()
+        yy[:n] = s_mid + np.concatenate([[0.0], np.cumsum(u * W * dr)])
+        j_b, kh_raw, g = run(yy, W, 1.0)
+        j_unit = run(yy, 0.0, -1.0)[0]
+        j_hard = run(yy, 0.0, 1.0)[0]
+        j_a = kh_raw * j_unit  # kappa_c without the weight
+        ref = onset_ramp(g, W) * j_a
+        assert j_b.size == 8 and np.all(j_unit != 0.0)
+        np.testing.assert_allclose(j_b, ref, rtol=1e-12, atol=0.0)
+        assert u < 0.0 or np.all(j_b == 0.0)
+        for k, j in (('hard', j_hard), ('A', j_a), ('B', j_b)):
+            med[k].append(float(np.median(j)))
+        if u in (-1.0, -0.5):
+            ratio = np.median(j_b / j_a)
+            assert ratio == pytest.approx(1.0 if u == -1.0 else 0.5, abs=2e-3)
+
+    def figure():
+        import matplotlib.pyplot as plt
+
+        fig, ax = plt.subplots(figsize=(7.2, 3.4))
+        labels = {'hard': 'hard switch', 'A': 'no weight', 'B': 'onset weight'}
+        for k, ls in (('hard', ':'), ('A', '--'), ('B', '-')):
+            ax.plot(u_all, np.abs(med[k]), ls, lw=1.8, label=labels[k])
+        ax.set_xlabel('u = (dS/dr) / w')
+        ax.set_ylabel('|J_mix| (W/m2)')
+        ax.set_xlim(-4, 1)
+        opaque_legend(ax, loc='upper left', bbox_to_anchor=(1.02, 1.0))
+        fig.tight_layout()
+        assert_legend_clear(fig)
+        return fig
+
+    validation_plot(figure, 'mixing_flux_onset_weight')

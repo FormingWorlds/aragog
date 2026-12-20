@@ -46,30 +46,21 @@ jobs:
           # most recent tag when the package is built below.
           fetch-depth: 0
 
-      - name: Set up conda env (sundials from conda-forge)
-        # The counter runs pytest --collect-only, which imports the test
-        # modules; several import the JAX + scikits-odes solver stack at
-        # module scope. conda-forge provides a prebuilt SUNDIALS so the
-        # scikits-odes-sundials wheel below compiles against real headers
-        # instead of failing on the stock runner, which carries none.
+      - name: Set up Python
         uses: mamba-org/setup-micromamba@v2
         with:
           environment-name: aragog-badges
           create-args: >-
             python=3.12
-            sundials
           condarc: |
             channels:
               - conda-forge
 
       - name: Install solver stack and package
         run: |
-          # scikits-odes-sundials builds against the conda SUNDIALS above, without the
-          # scikits-odes metapackage; pytest-timeout registers the module-level timeout
-          # marker for --strict-markers. pip install -e . brings JAX and equinox.
           pip install pytest pytest-xdist pytest-dependency pytest-timeout hypothesis
-          pip install scikits-odes-sundials
-          pip install -e .
+          pip install --only-binary=sundials4py -e .
+          python -c "from aragog.solver import cvode; assert cvode.available(), cvode.IMPORT_ERROR"
 
       - name: Regenerate badge JSON files
         # Runs on every trigger, including pull requests, so a generator or

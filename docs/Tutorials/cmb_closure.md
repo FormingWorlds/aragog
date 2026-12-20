@@ -42,7 +42,7 @@ core_bc = "energy_balance"          # the default
 outer_radius = 6371000
 inner_radius = 3480000
 number_of_nodes = 15
-mixing_length_profile = "nearest_boundary"
+mixing_length_profile = "constant"  # nearest_boundary is refused with energy_balance and BC 1
 core_density = 10500
 eos_method = 1
 

@@ -1152,7 +1152,7 @@ def test_cvode_dense_linear_solver_selected_for_nonlocal_lid_mode() -> None:
     solver = _make_solver(params)
     s_stag = _make_solid_profile(solver)
 
-    with patch('aragog.solver.entropy_solver._scikits_cvode', side_effect=_spy_cvode):
+    with patch('aragog.solver.entropy_solver._cvode', side_effect=_spy_cvode):
         with pytest.raises(RuntimeError, match='stop early'):
             solver._solve_cvode(0.0, 1.0, s_stag, 1.0e-4, 1.0e-4, 1.0)
     assert captured_options.get('linsolver') == 'dense'
@@ -1162,7 +1162,7 @@ def test_cvode_dense_linear_solver_selected_for_nonlocal_lid_mode() -> None:
     solver_off = _make_solver(_make_abe_solid_params(rheo_off, number_of_nodes=20))
     s_stag_off = _make_solid_profile(solver_off)
 
-    with patch('aragog.solver.entropy_solver._scikits_cvode', side_effect=_spy_cvode):
+    with patch('aragog.solver.entropy_solver._cvode', side_effect=_spy_cvode):
         with pytest.raises(RuntimeError, match='stop early'):
             solver_off._solve_cvode(0.0, 1.0, s_stag_off, 1.0e-4, 1.0e-4, 1.0)
     assert captured_options.get('linsolver') == 'band'

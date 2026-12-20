@@ -6,7 +6,7 @@ Aragog is the interior energetics module of the PROTEUS ecosystem: a 1-D, spheri
 - These commands decide whether a change is ready (PR CI runs the unit tier on Linux and macOS with Python 3.12 and 3.13; the nightly runs every tier):
 
 ```bash
-pip install -e '.[test,cvode]'      # cvode: the SUNDIALS CVODE integrator (scikits-odes-sundials)
+pip install -e '.[test]'
 export ARAGOG_TEST_EOS_DIR=...       # SPIDER P-S tables; without them the EOS tests skip
 pytest -m "unit and not slow" -n auto -o "addopts="
 ruff check src/ tests/
@@ -73,7 +73,7 @@ Commit messages, pull-request text, code comments, docstrings, test names, test 
 - `core/`: the core module (`core_bc = 'core_module'`): profiles, budget, entropy and dynamo criterion, melting curve, CMB boundary layer, stratification and the resolved layer.
 - `config/` (attrs configuration classes), `parser.py` (the dataclass parser of the standalone configs in `cfg/`), `mesh/` (fixed mesh, pressure EOS), `output/` (diagnostics), `rheology.py` and `rheology_lid.py` (solid-state rheology), `cli.py` (the `aragog` command: `run`, `inspect`, `validate`, `show-config`, `new`, `list-configs`, `vnv`).
 
-The state is the entropy at the mesh nodes, plus extra entries set by the core boundary condition: `core_bc` is one of `quasi_steady`, `energy_balance`, `gradient`, `bower2018`, `core_module` (`config/boundary.py`; `docs/Explanations/core_bc.md`). The heat flux is conduction, mixing-length convection (viscous and inviscid limits blended at the cell Reynolds number `RE_CRIT = 9/8`), gravitational separation (permeability regimes switching at the porosities 0.0769452 and 0.771462) and chemical mixing, with radiogenic and tidal heating. The default `solver_method = 'cvode'` with `use_jax_jacobian = true` integrates with SUNDIALS CVODE and a `jax.jacrev` Jacobian; without scikits-odes-sundials the solver falls back to scipy Radau with a warning, and without a JAX factory CVODE uses its finite-difference Jacobian. `phi_step_cap > 0` stops each call where the mean melt fraction has changed by the cap (`docs/How-to/phi-step-cap.md`).
+The state is the entropy at the mesh nodes, plus extra entries set by the core boundary condition: `core_bc` is one of `quasi_steady`, `energy_balance`, `gradient`, `bower2018`, `core_module` (`config/boundary.py`; `docs/Explanations/core_bc.md`). The heat flux is conduction, mixing-length convection (viscous and inviscid limits blended at the cell Reynolds number `RE_CRIT = 9/8`), gravitational separation (permeability regimes switching at the porosities 0.0769452 and 0.771462) and chemical mixing, with radiogenic and tidal heating. The default `solver_method = 'cvode'` with `use_jax_jacobian = true` integrates with SUNDIALS CVODE and a `jax.jacrev` Jacobian; without sundials4py the solver falls back to scipy Radau with a warning, and without a JAX factory CVODE uses its finite-difference Jacobian. `phi_step_cap > 0` stops each call where the mean melt fraction has changed by the cap (`docs/How-to/phi-step-cap.md`).
 
 ## PROTEUS and Zalmoxis coupling
 

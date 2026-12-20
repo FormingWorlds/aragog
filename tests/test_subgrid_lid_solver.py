@@ -147,9 +147,9 @@ def test_lid_starts_as_the_phantom_lid(eos):
 
 
 def test_set_initial_lid_and_hot_start(eos):
-    """A set lid holds for every start until the next solve, also across a reset, as a resume
-    with a structure update starts twice; that solve consumes it, so the start of the solve
-    after it takes the lid at the end of the first. None clears a set lid before it is used."""
+    """A restart with a structure update sets the entropy twice. The supplied lid survives
+    the reset between starts. After integration, the next start takes the final lid.
+    None clears a supplied lid before use."""
     s = _solver(eos)
     s.set_initial_lid(2.0, -1.0e9)
     s.set_initial_entropy(3050.0)
@@ -1321,6 +1321,52 @@ def test_handover_in_the_call(eos, method):
         assert any(seg[1] == 'lid' for seg in sol.segments)
 
 
+_STOP_CASES = [(m, 'fault') for m in _methods()] + [(m, 'bound') for m in _methods()[1:]]
+
+
+@pytest.mark.parametrize(('method', 'stop'), _STOP_CASES)
+def test_a_call_stopped_after_its_hand_over_holds_the_call_start(eos, method, stop):
+    """A call that stops after its lid hand-over, on a CMB fault of the right-hand side or on
+    the step bound, keeps the solution and the hand-over time it held at the call start."""
+    from aragog.solver import entropy_solver as es
+
+    def build():
+        s = _solver(eos, end=1.0)
+        if method != 'radau':
+            s.parameters.energy.solver_method = 'cvode'
+            s.parameters.energy.use_jax_jacobian = False
+            s.parameters.energy.phase_boundary_cap = method.split('-')[1]
+        s._lid_handover_armed = lambda: True
+        s._lid_root_value = lambda t, y: -1.0 if y[-2] == 0.0 else (t - 0.4) / 0.4
+        return s
+
+    s = build()
+    if stop == 'bound':
+        free = build()
+        free.solve()
+        s.parameters.solver.max_steps_per_call = free._call_steps - 1
+    else:
+        rhs = s._dSdt_single
+
+        def faulty(t, y):
+            if y[-2] == 0.0:
+                raise es.CMBClosureError('fault after the hand-over')
+            return rhs(t, y)
+
+        s._dSdt_single = faulty
+    held, held_time = getattr(s, '_solution', None), s._lid_handover_time
+    with pytest.raises(
+        es.AragogStepBoundError if stop == 'bound' else es.CMBClosureError
+    ) as err:
+        s.solve()
+    if stop == 'bound':
+        assert err.value.t_stop > 0.4
+    assert getattr(s, '_solution', None) is held
+    assert s._lid_handover_time == held_time or (
+        math.isnan(held_time) and math.isnan(s._lid_handover_time)
+    )
+
+
 @pytest.mark.skipif(not _methods()[1:], reason='CVODE not available')
 # about 110 s alone on CI, over 300 s with coverage and 4 xdist workers
 @pytest.mark.timeout(900)
@@ -1518,6 +1564,136 @@ def _top_at(eos, dS, end=1.0, heating=None):
     S[-1] = s._lid_S_sol + dS
     s.set_initial_entropy(S)
     return s
+
+
+@pytest.mark.parametrize('fault', ['_set_lid_open_reference', '_compute_step_energy_integrals'])
+def test_failed_solve_keeps_the_open_part_flux(eos, monkeypatch, fault):
+    """The accepted surface flux needs the reference temperature of the accepted call."""
+    from tests.test_lid_open_flux_instep import _open_solver
+
+    solver = _open_solver(eos, G=10.0)
+    solver.solve()
+    accepted = solver._solution
+    reference = solver._lid_T_m0
+    assert reference is not None
+    flux = float(solver.get_state().heat_flux[-1])
+    entropy = solver._S0[: solver._n_stag].copy()
+    entropy[-1] += 200.0
+    solver.set_initial_entropy(entropy)
+
+    def refuse(*args):
+        """Refuse the warmer start before or after it sets the reference."""
+        if fault == '_set_lid_open_reference':
+            assert solver._lid_T_m0 is None
+        else:
+            assert solver._lid_T_m0 > reference
+            assert solver._solution is not accepted
+        raise RuntimeError('refuse warmer start')
+
+    with monkeypatch.context() as patch:
+        patch.setattr(solver, fault, refuse)
+        with pytest.raises(RuntimeError, match='refuse warmer start'):
+            solver.solve()
+    assert solver._solution is accepted
+    assert solver._lid_T_m0 == reference
+    assert solver.get_state().heat_flux[-1] == flux
+
+
+def test_failed_solve_keeps_no_trial_lid_on_the_first_call(eos, monkeypatch):
+    """Without a supplied lid, a failed first call leaves no lid or temperature to carry."""
+    from tests.test_lid_open_flux_instep import _open_solver
+
+    solver = _open_solver(eos, G=10.0)
+
+    def refuse(*args):
+        """Refuse the trial after the open part has its reference."""
+        assert solver._lid_T_m0 > 0.0
+        raise RuntimeError('refuse first call')
+
+    monkeypatch.setattr(solver, '_compute_step_energy_integrals', refuse)
+    with pytest.raises(RuntimeError, match='refuse first call'):
+        solver.solve()
+    assert solver._solution is None
+    assert solver._lid_T_m0 is None
+    assert solver._lid_init is None
+
+
+def test_failed_solve_keeps_the_supplied_initial_lid(eos, monkeypatch):
+    """A fresh entropy profile on retry must still use the supplied lid."""
+    solver = _solver(eos)
+    solver.set_initial_lid(0.0, 0.0, handover_time=7.5)
+
+    def refuse():
+        """Stop after the initial lid passes its start check."""
+        raise ValueError('refuse start')
+
+    with monkeypatch.context() as patch:
+        patch.setattr(solver, '_sync_top_node', refuse)
+        with pytest.raises(ValueError, match='refuse start'):
+            solver.solve()
+    assert solver._lid_init == (0.0, 0.0)
+    solver.set_initial_entropy(3050.0)
+    np.testing.assert_array_equal(solver._S0[-2:], [0.0, 0.0])
+    solver.solve()
+    assert solver._lid_init is None
+    assert solver.get_state().lid_handover_time == pytest.approx(7.5)
+
+
+def test_interrupt_after_handover_restores_the_live_lid(eos, monkeypatch):
+    """An interrupted transfer to the mesh leaves the accepted live lid in place."""
+    solver = _top_at(eos, 0.2, end=0.1)
+    solver.solve()
+    accepted = solver._solution
+    delta = solver.get_state().lid_delta
+    assert delta > 0.0 and np.isnan(solver._lid_handover_time)
+    solver.parameters.solver.end_time = 1.0
+    interrupt = KeyboardInterrupt()
+
+    def refuse(*args):
+        """Interrupt only after the longer call transfers the lid."""
+        assert solver._solution is not accepted
+        assert 0.1 < solver._lid_handover_time < 1.0
+        assert solver._solution.y[-2, -1] == 0.0
+        raise interrupt
+
+    with monkeypatch.context() as patch:
+        patch.setattr(solver, '_compute_step_energy_integrals', refuse)
+        with pytest.raises(KeyboardInterrupt) as caught:
+            solver.solve()
+    assert caught.value is interrupt and solver._solution is accepted
+    state = solver.get_state()
+    assert state.lid_delta == delta and np.isnan(state.lid_handover_time)
+
+
+@pytest.mark.parametrize('fault', ['_sync_top_node', '_compute_step_energy_integrals'])
+def test_failed_second_solve_keeps_the_accepted_handover_time(eos, monkeypatch, fault):
+    """Only a successful shorter solve can replace the accepted handover by a live lid."""
+    solver = _top_at(eos, 0.2)
+    solver.solve()
+    accepted = solver._solution
+    time = solver.get_state().lid_handover_time
+    assert 0.0 < time < 1.0 and np.isnan(solver._lid_start_handover_time)
+
+    solver.parameters.solver.end_time = time / 2
+
+    def refuse(*args):
+        """Refuse the call before integration or after the trial solution is available."""
+        assert np.isnan(solver._lid_handover_time)
+        if fault == '_compute_step_energy_integrals':
+            assert solver._solution is not accepted
+            assert solver._solution.t[-1] == pytest.approx(time / 2)
+        raise RuntimeError('refuse second solve')
+
+    with monkeypatch.context() as patch:
+        patch.setattr(solver, fault, refuse)
+        with pytest.raises(RuntimeError, match='refuse second solve'):
+            solver.solve()
+    assert solver._solution is accepted
+    assert solver.get_state().lid_handover_time == time
+
+    solver.solve()
+    state = solver.get_state()
+    assert state.lid_delta > 0.0 and np.isnan(state.lid_handover_time)
 
 
 @pytest.mark.physics_invariant

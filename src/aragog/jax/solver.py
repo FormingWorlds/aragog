@@ -586,7 +586,8 @@ def _dSdt_parts(
     args : tuple
         (eos, params, mesh, bc, heating_static, H_radio_fn) where:
         - eos: EntropyEOS_JAX
-        - params: PhaseParams
+        - params: PhaseParams; its ``cmb_from_node_1`` sets the CMB rule, not
+          ``bc.inner_bc_type``
         - mesh: MeshArrays
         - bc: BoundaryParams
         - heating_static: jax.Array, time-independent heating [W/kg]
@@ -732,6 +733,8 @@ def _dSdt_energy_balance_parts(
         NamedTuple with rate, heat_flux, and phase_stag.
     """
     eos, params, mesh, bc, heating_static, H_radio_fn = args
+    if bc.inner_bc_type == 2:
+        raise ValueError('JAX energy_balance does not support a prescribed CMB flux')
     # Live radio heating, broadcast to per-cell uniform.
     heating = heating_static + H_radio_fn(t)
     state_ext, y_lid = _lid_split(state_ext, bc)

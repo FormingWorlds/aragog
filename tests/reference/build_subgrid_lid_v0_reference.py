@@ -4,9 +4,8 @@ the sub-grid lid branches from.
 Run from the repository root with that commit's ``src`` first on the path, for example
 ``PYTHONPATH=<checkout of the base>/src:. python <this file>``. With ``--core-module`` it
 replaces only the core_module entries, from ``CORE_MODULE_COMMIT`` (the boundary-layer CMB flux
-with the eq. 16 critical Rayleigh number of the interior viscosity), and with ``--energy-balance``
-only the energy_balance entries, from ``ENERGY_BALANCE_COMMIT`` (the CMB closure with
-``(dS/dT)_P`` of the node blend); each stores its commit in ``mode_<mode>/commit``.
+with the eq. 16 critical Rayleigh number of the interior viscosity), and stores that commit in
+``mode_core_module/commit``.
 """
 
 from __future__ import annotations
@@ -23,10 +22,8 @@ from tests.reference.subgrid_lid_v0_probe import CASES, MODES, case_name, mode_p
 
 BASE_COMMIT = '65e0d18ef13606515da9fa6ecba917e0620208d1'
 CORE_MODULE_COMMIT = '03962559665104b50d7893c1a2c1cefec38d43aa'
-ENERGY_BALANCE_COMMIT = 'c5778c51066da8991c7d7ccf5f1d2354b2c063d2'
 MODE_COMMITS = {
     '--core-module': ('core_module', CORE_MODULE_COMMIT),
-    '--energy-balance': ('energy_balance', ENERGY_BALANCE_COMMIT),
 }
 OUT = Path(__file__).resolve().parent / 'subgrid_lid_v0_reference.npz'
 

@@ -43,7 +43,11 @@ Just above the liquidus the smooth clip keeps the fraction a little below 1, and
 
 ## 2. Write a configuration with mixing on
 
-The configuration has 20 nodes, so 19 cells, mixing on, and a fixed chemical eddy diffusivity of 1 m$^2$ s$^{-1}$ (a negative `eddy_diffusivity_chemical` sets its magnitude on every node). So $\kappa_c$ is the same at every face. The flux then changes with the density, the latent heat $L = T_\mathrm{fus}\,\Delta S_\mathrm{fus}$ and the cell melt fractions, and not with the entropy gradient.
+The configuration has 20 nodes, so 19 cells, and mixing on.
+It sets a fixed chemical eddy diffusivity of 1 m$^2$ s$^{-1}$: a negative `eddy_diffusivity_chemical` sets its magnitude on every node.
+The hard switch (`mlt_switch_width = 0`) sets the onset of thermal convection.
+In step 3 the entropy rises from the mush into the melt. The face at the top of the mush is stable. The [onset weight](../Explanations/mixing_length.md#the-switch-at-zero-entropy-gradient) applies only to a positive `eddy_diffusivity_chemical`.
+The negative setting here keeps $\kappa_c$ constant at every face for any switch width. The flux then changes with the density, the latent heat $L = T_\mathrm{fus}\,\Delta S_\mathrm{fus}$ and the cell melt fractions, and not with the entropy gradient.
 
 ```python
 from pathlib import Path
@@ -79,6 +83,7 @@ convection = true
 gravitational_separation = false
 mixing = true
 eddy_diffusivity_chemical = -1.0   # a fixed kappa_c of 1 m^2/s
+mlt_switch_width = 0.0             # hard switch for heat transport
 radionuclides = false
 tidal = false
 solver_method = "radau"
