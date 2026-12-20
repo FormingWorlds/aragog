@@ -323,11 +323,11 @@ The CMB heat reconstructed from the 131<!--k:9.n_outputs--> output times by the 
 
 **How to read the plot.** Figure 9 is a CVODE solve through the inner-core onset. Panel (a) shows the core temperature against time, which crosses the onset temperature during the call. Panel (b) shows the core heat lost, from the heat-content difference and from the time integral of the CMB heat flow. The 2 curves lie on each other. Panel (c) shows their relative difference, the sampling error of the trapezoid rule over the output times, largest at the first outputs. A core temperature that did not follow the CMB heat flow through the onset would separate the curves in (b).
 
-**Known limit.** At the default rtol of $10^{-8}$ the CMB heat matches to 9.4e-07<!--k:9.core_vs_cmb_rel_rtol1e-8-->, just below the bound; an rtol of $10^{-9}$ gives 5.6e-7. With atol at its floor the closure stops near $4 \times 10^{-7}$ for any rtol (4.1e-7 at $10^{-12}$); with atol 1000 times tighter it falls to 3.6e-8 at an rtol of $10^{-10}$, so it is integration error set by atol, not round-off (the float spacing of the core heat content is $5 \times 10^{-13}$ of the CMB heat). Panel (c) does not show the closure of the booked ledger, only the sampled reconstruction.
+**Known limit.** At the default rtol of $10^{-8}$ the relative difference between the core heat loss and the CMB heat is 8.82e-07<!--k:9.core_vs_cmb_rel_rtol1e-8-->. An rtol of $10^{-9}$ gives 5.6e-7. With atol at its floor the closure stops near $4 \times 10^{-7}$ for any rtol (4.1e-7 at $10^{-12}$); with atol 1000 times tighter it falls to 3.6e-8 at an rtol of $10^{-10}$, so it is integration error set by atol, not round-off (the float spacing of the core heat content is $5 \times 10^{-13}$ of the CMB heat). Panel (c) does not show the closure of the booked ledger, only the sampled reconstruction.
 
 ??? info "Test details"
     - Reference: energy conservation of the core ledger; the quadratic melting curve of section 5 at 1.5 times its $T_{m0}$.
-    - Tolerance: $10^{-6}$ of the CMB heat at an rtol of $10^{-10}$.
+    - Tolerance: the heat residual must be below $10^{-6}$ of the CMB heat at both $10^{-8}$ and $10^{-10}$ rtol. At the default rtol, it must also agree with the recorded value to within 0.05%.
     - Test id: `tests/test_entropy_solver_core_module_smoke.py::test_core_module_cvode_solve_crosses_the_inner_core_onset`, `tests/test_core_verification_page.py::test_a_cvode_solve_across_the_onset_closes_its_heat`
     - Command: `pytest -o "addopts=" tests/test_entropy_solver_core_module_smoke.py tests/test_core_verification_page.py -k "crosses_the_inner_core_onset or onset_closes_its_heat"`
 

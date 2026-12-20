@@ -79,14 +79,15 @@ EB_MELT_CMB_DSDT = (-4514850.582721867, -184.20495526664484)
 @needs_eos
 @pytest.mark.reference_pinned
 @pytest.mark.physics_invariant
-def test_rheology_off_preserves_main_rhs_and_solve(caplog) -> None:
+def test_rheology_off_preserves_main_rhs_and_solve(caplog, monkeypatch) -> None:
     """When rheology is disabled, zero rheology core functions are invoked,
     and RHS and solve outputs at mlt_switch_width = 0 match the pinned main reference across
     all 54 arrays (tolerance 1e-12 per RHS and 1e-9 per solve, relative to each value or to the
     largest value of the array). The energy_balance arrays use the constant mixing-length
     profile; in its melt profile the 2 entries that follow F_cmb take kappa_h of the CMB node
     itself (inner_boundary_condition = 1) and are asserted apart. The JAX solve, here and in
-    the reference, runs on the JAX RHS with the analytic Jacobian (option Z)."""
+    the reference, runs on the JAX RHS with the analytic Jacobian (option Z).
+    The stored trajectories use CVODE's native Newton settings for both solves."""
     counts_off = _measure_numpy_rhs_counts(SolidRheologyParams(enabled=False))
     assert counts_off['arrhenius_viscosity_core'] == 0
     assert counts_off['yield_stress_core'] == 0
@@ -329,6 +330,7 @@ def test_rheology_off_preserves_main_rhs_and_solve(caplog) -> None:
     c_solve.energy.mlt_switch_width = 0.0
     eos_inst = EntropyEOS(str(eos_dir))
 
+    monkeypatch.setattr('aragog.solver.entropy_solver._CVODE_NEWTON_DEFAULTS', {})
     s_np = EntropySolver(c_solve, entropy_eos=eos_inst)
     s_np.initialize()
     s_np.set_initial_entropy(2500.0)
