@@ -210,6 +210,24 @@ def test_round_off_of_the_mass_balance_goes_into_the_inner_core():
 
 
 @pytest.mark.physics_invariant
+@pytest.mark.parametrize('drift', [-4e-15, 4e-15])
+def test_round_off_of_the_liquid_spreads_over_the_live_shells(drift):
+    """Round-off in the masses of a long path leaves the liquid short of its room, or above it,
+    by a few ulp of the core mass, also before an inner core exists. The volume rule spreads a
+    deficit over the live shells in proportion to their liquid, as it spreads a surplus, so on
+    800 shells with cold zones on top no single shell misses its mass."""
+    n = 800
+    col = _column(np.ones(n), 0.02)
+    x_on = np.full(n, 0.02)
+    x_on[-10:] = 0.025
+    col.m[0] += drift * math.fsum(col.mass)
+    snow.advance(col, x_on)
+    live = col.kind != snow.SOLID
+    fill = np.abs(col.m + col.solid() - col.mass)[live]
+    assert fill.max() <= 1e-14
+
+
+@pytest.mark.physics_invariant
 def test_zones_over_hot_liquid_reach_their_fixed_point():
     """Zones over liquid that is hotter than its freezing composition shed iron that melts below,
     and the volume rule lifts liquid back into them, so the passes approach the fixed point only
