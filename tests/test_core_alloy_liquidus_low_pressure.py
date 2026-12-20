@@ -370,6 +370,22 @@ def test_a_low_pressure_alloy_has_a_nan_free_gradient(comp):
     assert np.all(np.isfinite(g))
 
 
+@pytest.mark.reference_pinned
+@pytest.mark.physics_invariant
+def test_bb_888_sulphur_content():
+    """Buono & Walker (2011, Table 1) and (2015, Table 2) report the same liquid at 6 GPa.
+
+    Compare to one unit of the last reported digit in wt% S. Both the FeS mole
+    fraction and twice the atomic fraction of S give a different composition.
+    """
+    rows = _csv('buono_walker2011_table1_6GPa.csv')
+    (x,) = [float(x) for run, temp, x in rows if run == 'BB-888' and temp == '1273']
+    r = MOLAR['Fe'] / MOLAR['S']
+    assert 100 * _w_s(x) == pytest.approx(22.1, abs=0.1)
+    assert abs(100 * x / (r + x) - 22.1) > 0.1
+    assert abs(100 * x / (2 * r - (r - 1) * x) - 22.1) > 0.1
+
+
 def _liquidus_points():
     """Measured liquidus points (P GPa, w, T K) below 15 GPa with S and on the Fe-rich side of the
     shipped eutectic: read A of the 1 bar points of Buono & Walker (2011, Fig. 6), their Table 1 at
