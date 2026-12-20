@@ -53,3 +53,11 @@ def test_the_options_follow_the_solver_and_the_step_cap(atol, max_step, banded, 
     assert np.shape(opts['atol']) == np.shape(given)
     np.testing.assert_equal(opts, want)
     np.testing.assert_array_equal(atol, given)
+
+
+def test_analytic_jacobian_requests_an_update_on_every_step():
+    """Only the refresh interval changes when a dense Jacobian is supplied."""
+    numerical = es._cvode_options(1e-9, 1e-8, 500, None, False)
+    analytic = es._cvode_options(1e-9, 1e-8, 500, None, False, jacfn=np.eye)
+    assert numerical['jac_eval_frequency'] == 50
+    assert analytic == {**numerical, 'jac_eval_frequency': 1}
