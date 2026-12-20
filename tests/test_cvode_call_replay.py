@@ -8,6 +8,7 @@ PALEOS table record) and its Radau reference come from ``reference/build_cvode_c
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import numpy as np
@@ -156,3 +157,21 @@ def test_a_replay_that_stops_early_returns_only_the_times_it_reached(call):
     y, t, flag, _ = replay(dict(fix, meta=dict(fix['meta'], max_steps=5)))
     assert flag < 0 and 1 <= t.size < fix['tspan'].size and y.shape[0] == t.size
     np.testing.assert_array_equal(t, fix['tspan'][: t.size])
+
+
+@pytest.mark.parametrize('core,outer', [('quasi_steady', 4), ('energy_balance', 2)])
+def test_missing_end_factors_need_both_boundary_overrides(tmp_path, core, outer):
+    """Reject a mesh without end factors if a copied gradient can enter a rate."""
+    with np.load(Path(__file__).parent / 'reference' / 'cvode_call_3099.npz') as data:
+        arrays = dict(data)
+    meta = json.loads(str(arrays['meta']))
+    spec = json.loads(str(arrays['spec']))
+    mesh, bc = spec['v'][0]['v'][:2]
+    assert 'end_gradient_factors' not in mesh['f']
+    assert meta['core_bc'] == 'energy_balance' and bc['f']['outer_bc_type']['v'] == 4
+    meta['core_bc'] = core
+    bc['f']['outer_bc_type']['v'] = outer
+    path = tmp_path / 'call.npz'
+    np.savez(path, **{**arrays, 'meta': json.dumps(meta), 'spec': json.dumps(spec)})
+    with pytest.raises(ValueError, match='end_gradient_factors'):
+        load_fixture(path)
