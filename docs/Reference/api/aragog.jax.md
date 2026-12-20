@@ -27,6 +27,8 @@ JAX-traceable P-S equation of state. Loads SPIDER-format two-phase tables and pr
 
 Phase-aware property evaluation and flux assembly. `evaluate_phase` performs the SPIDER two-stage tanh blend at one cell; `compute_fluxes` is the pure-functional RHS that returns heat flux at basic nodes, internal heating at staggered nodes, eddy diffusivity, and capacitance.
 
+`MeshArrays.from_numpy_mesh` supplies `end_gradient_factors` in m$^{-1}$, the values of $(d\xi/dr)/\Delta\xi$ at the core and surface. For a mesh built directly in radius, `None` uses the adjacent radial slopes. A held surface disables the thermal floor in `compute_mlt` and retains the [chemical weight](../../Validation/mixing_flux.md#chemical-diffusivity-at-a-fixed-surface-temperature).
+
 ::: aragog.jax.phase
     options:
       members:

@@ -79,6 +79,8 @@ dS/dr / w   kh hard [m^2/s]   kh onset [m^2/s]   F_conv onset [W/m^2]
 
 On the stable side ($\partial S/\partial r \ge 0$) both laws give $\kappa_h = 0$, so no heat flows by convection. On the unstable side the onset law gives $(x/(x+w))^{1/2}$ times the hard-switch value, with $x = -\partial S/\partial r$: 0.707 times at $-w$ and 0.976 times at $-20w$. The flux of the onset law starts at 0 with a slope of 0.
 
+To compare the two transport coefficients, set the thermal and chemical factors to 1 and the floor to zero. Run `pytest tests/test_kappa_c_onset_weight.py -k test_surface_chemical_weight` from the repository root with the test tables installed. At half the switch width the chemical diffusivity must be half the thermal value. Compare the [surface test](../Validation/mixing_flux.md#chemical-diffusivity-at-a-fixed-surface-temperature).
+
 ## 2. The diffusivity floor
 
 A kinematic viscosity of $10^{12}$ m$^2$ s$^{-1}$ puts the law on its viscous branch, where the mixing-length diffusivity is far below the floor. `kappah_floor` is 10 m$^2$ s$^{-1}$, and the melt fraction 1 gives the full floor.

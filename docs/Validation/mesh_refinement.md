@@ -8,7 +8,8 @@ This page checks the mesh that Aragog refines towards the surface and the core-m
 - how the results change as the top cell gets thinner;
 - how a coarser CMB cell changes the core;
 - how the default CMB cell compares with finer uniform meshes;
-- that the uniform mesh (both fields 0) gives its stored results to the round-off of another platform.
+- that the uniform mesh (both fields 0) gives its stored results to the round-off of another platform
+- that both boundary faces use the local conversion from mass coordinate to radius.
 
 If this part were wrong, every run would compute the surface and CMB heat flow over cells of the wrong size. The runs of the second and third case set `mlt_bottom_slope = 1.0` and their CMB cell in each run; the default-mesh case runs the solid rheology at its default parameters, which also have `mlt_bottom_slope = 1.0`. Each case below says why the check exists, what it tests, how we know the right answer and why it matters, then shows a plot or says why it has none, and the test details.
 
@@ -215,3 +216,23 @@ This case has no plot: it checks that two sets of arrays are equal, which a plot
     - Tolerance: mesh arrays and right-hand side $10^{-10}$; end states $10^{-6}$.
     - Test id: `tests/test_mesh_refinement_off_reference.py::test_the_refinement_off_path_equals_the_stored_reference`
     - Command: `pytest tests/test_mesh_refinement_off_reference.py`
+
+## Entropy gradients at the two boundaries
+
+**Why this check exists.** A step in mass coordinate spans a different radial distance at each face. Copying the radial gradient from the next face can give the wrong heat flux.
+
+**What it tests.** The entropy decreases by 20 J/(kg K) per cell. The test compares NumPy and JAX at 11 faces on meshes in radius and in mass coordinate. It uses inner conditions 1 and 3.
+
+**How we know the right answer.** Divide the entropy difference between neighbouring cell centres by their separation in [mass coordinate](../Explanations/model.md). At each end, multiply this slope by the local derivative of mass coordinate with respect to radius. The test reads the NumPy gradient and recovers the JAX gradient from the conductive flux with convection off.
+
+**Why it matters.** Inner condition 3 uses the calculated core flux. The conversion requires no change to the default settings. In PROTEUS runs with `energy_balance`, the state supplies the core gradient and outer condition 1 or 4 sets the surface flux. Neither copied slope enters the rates. The test compares all rates bit for bit with a calculation that copies radial gradients.
+
+![Gradient magnitude on the 11 faces](../assets/validation/entropy_end_faces.svg#only-light){ width="70%" }
+![Gradient magnitude on the 11 faces](../assets/validation/entropy_end_faces_dark.svg#only-dark){ width="70%" }
+
+**How to read the plot.** Face 0 touches the core and face 10 touches the surface. The vertical axis shows the magnitude of the entropy gradient in J/(kg K m) on a log scale. Both sets of marks must lie on the line from the chain rule.
+
+??? info "Test details"
+    - The reference is the chain rule for the mesh coordinate.
+    - The relative tolerance is $10^{-12}$ with zero absolute tolerance.
+    - Run `pytest tests/test_entropy_end_faces.py` for `test_face_gradient_matches_the_chain_rule` and `test_prescribed_core_gradient_and_surface_flux_ignore_end_slopes`.

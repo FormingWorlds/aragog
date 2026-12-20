@@ -52,6 +52,8 @@ $$
 
 When `mass_coordinates = false`, $\xi$ is identified with $r$ and the chain rule above reduces to the identity.
 
+At either end of the mesh, the two nearest cell centres give the slope $\Delta S/\Delta\xi$. Aragog converts this slope to a radial gradient with $d\xi/dr$ at the boundary itself. A core gradient in the state or a surface gradient set by a fixed temperature takes precedence. See the [boundary gradient test](../Validation/mesh_refinement.md#entropy-gradients-at-the-two-boundaries).
+
 In both modes the default mesh has a 3000 m CMB cell and the top cell of the uniform mesh; `surface_cell_thickness` and `cmb_cell_thickness` change this ([Mesh refinement](mesh_refinement.md)).
 
 ## Heat fluxes

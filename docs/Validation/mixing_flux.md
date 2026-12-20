@@ -146,6 +146,28 @@ Each case below says why the check exists, what it tests, how we know the right 
     - Test id: `tests/test_mixing_face_flux_validation.py::test_the_mixing_flux_of_a_mush_takes_the_onset_weight`
     - Command: `pytest tests/test_mixing_face_flux_validation.py -k onset_weight` (add `--validation-plots` to write the plot pair)
 
+## Chemical diffusivity at a fixed surface temperature
+
+**Why this check exists.** A fixed surface temperature disables the thermal diffusivity floor. If the chemical weight shares the same array, this step can also set chemical diffusivity to zero.
+
+**What it tests.** A direct call to the material model holds the surface temperature fixed and sets the mixing length to 100 km. It varies the width $w$ of the transition to convection at a fixed negative entropy gradient. The thermal factor is 1 and the floor is zero.
+
+**How we know the right answer.** Divide the chemical diffusivity by the unscaled thermal diffusivity. With a chemical factor of 1, the ratio must equal the [onset weight](../Explanations/mixing_length.md#the-switch-at-zero-entropy-gradient).
+
+**Why it matters.** The two transport coefficients describe different processes. A boundary rule for heat must preserve the chemical weight.
+
+![Chemical weight from the cubic law and two calculations](../assets/validation/surface_chemical_weight.svg#only-light){ width="70%" }
+![Chemical weight from the cubic law and two calculations](../assets/validation/surface_chemical_weight_dark.svg#only-dark){ width="70%" }
+
+**How to read the plot.** The horizontal axis gives the magnitude of the negative gradient divided by $w$. Both axes are dimensionless. Both sets of marks must follow the cubic curve and stay at 1 above the transition.
+
+**Known limit.** The full solver requires zero mixing length at a surface held at fixed temperature. The nonzero length isolates the diffusivity calculation. No chemical flux crosses the surface.
+
+??? info "Test details"
+    - For $u = -(\partial S/\partial r)/w$ and $t = \min(1,\max(0,u))$, the reference is $t^2(3-2t)$.
+    - The relative tolerance is $10^{-12}$.
+    - Run `pytest tests/test_kappa_c_onset_weight.py -k test_surface_chemical_weight_is_independent_of_the_thermal_floor`.
+
 ## Known limit: speed under a falling liquidus
 
 The cases above do not check how fast the solver runs.
