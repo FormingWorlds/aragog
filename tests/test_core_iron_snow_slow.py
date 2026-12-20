@@ -25,6 +25,7 @@ INDEPENDENT = (
     pathlib.Path(__file__).parent / 'validation' / 'data' / 'core_iron_snow_independent.csv'
 )
 LATENT, BETA, C_P = 7.0e5, 7.0 / 13.85, 840.0
+ROUND_OFF = 1e-14  # largest fall of the inner core between knots, per core mass
 
 
 def _path(x0, n_shells=800, step=0.125):
@@ -77,12 +78,13 @@ def test_independent_file_names_its_source():
 def test_path_matches_the_independent_program(x0):
     """On the same 800 shells and 0.125 K knots, the inner-core fraction agrees with the
     independent program to 1e-6 of the core mass and the heat to 1e-5, at every kelvin down
-    to 400 K below the first crystals."""
+    to 400 K below the first crystals; the inner core falls between knots by round-off at most."""
     _, rows = _rows()
     rows = [r for r in rows if r['x0'] == f'{x0}']
     path = _path(x0)
     path.extend(path.t_first - 400.0 - path.step)  # 400 K lies 1 knot inside the end
     total = path.shells.mass.sum()
+    assert np.diff(path.inner_core).min() >= -ROUND_OFF * total
     for r in rows:
         cooled = float(r['cooled_K'])
         k = int(round(cooled / path.step))
@@ -106,6 +108,7 @@ def test_heat_to_cool_100_and_400_k_is_resolved(x0):
     half = _path(x0, step=0.0625)
     for p in (base, fine, half):
         p.extend(p.t_first - 400.0 - p.step)
+        assert np.diff(p.inner_core).min() >= -ROUND_OFF * p.shells.mass.sum()
     for cooled in (100.0, 400.0):
         h0 = _heat(base, cooled)
         assert _heat(fine, cooled) == pytest.approx(h0, rel=1e-2)

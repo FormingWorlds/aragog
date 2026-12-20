@@ -178,6 +178,23 @@ def test_rules_hold_over_many_knots(profile, x0):
         last = col.m_ic
 
 
+@pytest.mark.physics_invariant
+def test_round_off_of_the_mass_balance_goes_into_the_inner_core():
+    """Round-off in the masses of a long path would collect in the top shell, where the volume
+    rule moves it, and break the shell-mass check there. Each knot sets the inner core to the
+    core mass less the liquid, so a balance that is off by round-off closes at the next knot and
+    every shell keeps its mass."""
+    col, x_on = _strip_column()
+    snow.advance(col, x_on)
+    total = math.fsum(col.mass)
+    col.m_ic += 4e-15 * total
+    snow.advance(col, x_on)
+    assert abs(math.fsum(col.m) + col.m_ic - total) <= 2.0 * np.spacing(total)
+    live = col.kind != snow.SOLID
+    fill = np.abs(col.m + col.solid() - col.mass)[live]
+    assert fill.max() <= 2.0 * np.spacing(total)
+
+
 def test_column_refuses_bad_input():
     """A negative or non-finite shell mass, a composition outside [0, 1) and a potential of
     another length are refused before any state exists."""
