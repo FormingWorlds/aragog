@@ -61,3 +61,26 @@ def test_analytic_jacobian_requests_an_update_on_every_step():
     analytic = es._cvode_options(1e-9, 1e-8, 500, None, False, jacfn=np.eye)
     assert numerical['jac_eval_frequency'] == 50
     assert analytic == {**numerical, 'jac_eval_frequency': 1}
+
+
+@pytest.mark.skipif(not es._CVODE_AVAILABLE, reason='needs sundials4py')
+@pytest.mark.parametrize('banded,analytic', [(True, False), (False, False), (False, True)])
+def test_the_wrapper_accepts_the_replay_options(banded, analytic):
+    """Integrate exponential decay with the options passed directly to CVODE."""
+
+    def rhs(t, y, dy):
+        """Use a unit decay time."""
+        dy[:] = -y
+
+    def jac(t, y, f, matrix):
+        """Supply the negative identity for a dense solve."""
+        matrix[:] = -np.eye(y.size)
+
+    callback = jac if analytic else None
+    opts = es._cvode_options(1.0e-9, 1.0e-10, 5000, None, banded, jacfn=callback)
+    solver = es._cvode(rhs, **opts, jacfn=callback)
+    assert solver.settings['JacEvalFrequency'] == (1 if analytic else 50)
+    assert solver.band == ((2, 2) if banded else None)
+    result = solver.solve([0.0, 0.1], np.ones(4))
+    assert result.flag == 0
+    np.testing.assert_allclose(result.values.y[-1], np.exp(-0.1), rtol=1.0e-6)
