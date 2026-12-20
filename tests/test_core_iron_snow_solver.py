@@ -1,8 +1,9 @@
 """The falling-crystal core in the entropy solver: commit, retry, lifts, stops and the ledger.
 
 The shell state of the core moves only when ``set_initial_entropy`` accepts the end of the
-last call: a call starts from the committed state and writes its end apart. So a call that
-the caller rejects (``reset()``, the entry state vector, a shorter call) counts 0 times. The
+last call, by a start T_core equal to its end bit for bit: a call starts from the committed
+state and writes its end apart. So a call that the caller rejects (the entry state vector or
+the solution before the call put back, a shorter call) counts 0 times. The
 core sits at 300 GPa at its top, which puts its first crystals (5918 K at 1 wt% S) above a
 liquid mantle base, so a call of a few decades crosses many knots.
 """
@@ -14,6 +15,7 @@ import logging
 
 import numpy as np
 import pytest
+from scipy.optimize import OptimizeResult
 
 from tests.conftest import entropy_eos_copy, needs_eos
 
@@ -109,6 +111,63 @@ def test_a_rejected_call_counts_zero_times(eos, lid):
     assert a.core_snow.entry == b.core_snow.entry == b.core_snow.result
 
 
+def _accepted_then(eos, lid, end_b):
+    """A solver after an accepted call of 20 yr and a returned call to ``end_b`` yr."""
+    s = _solver(eos, 20.0, lid)
+    s.solve()
+    _next_call(s, 20.0, end_b)
+    accepted, before = s.core_snow.entry, s._solution
+    entry = s._S0.copy()
+    s.solve()
+    assert s.core_snow.result.t_min < accepted.t_min  # the returned call grew crystals
+    return s, accepted, before, entry
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('lid', [False, True])
+@pytest.mark.parametrize('path', ['exception', 'restore'])
+def test_a_rejected_call_leaves_the_accepted_state(eos, lid, path):
+    """A returned call that the caller rejects, by the entry state vector as its solution (the
+    path of a failed step) or by the solution before the call put back, leaves the accepted
+    state; the next call from there ends bit for bit where the same call ends without it."""
+    s, accepted, before, entry = _accepted_then(eos, lid, 40.0)
+    if path == 'exception':
+        s._solution = OptimizeResult(y=entry.reshape(-1, 1), t=np.array([20.0]), status=0)
+    else:
+        s._solution = before
+    s.parameters.solver.start_time, s.parameters.solver.end_time = 20.0, 30.0
+    s.reset()
+    s.set_initial_core_temperature(None)
+    s.set_initial_entropy(entry[: s._n_stag])
+    assert s.core_snow.entry == accepted
+    s.solve()
+    alone = _solver(eos, 20.0, lid)
+    alone.solve()
+    _next_call(alone, 20.0, 30.0)
+    alone.solve()
+    np.testing.assert_array_equal(_end(s), _end(alone))
+    assert s.core_snow.result == alone.core_snow.result
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('lid', [False, True])
+@pytest.mark.parametrize('offset', ['ulp_up', 'ulp_down', 1.7e-4, -1.7e-4])
+def test_a_start_near_a_returned_end_does_not_take_it(eos, lid, offset):
+    """The end of a returned call is taken only by a start T_core equal to it bit for bit: a
+    start 1 ulp or 1.7e-4 K (the smallest row step of a coupled run) from it, which is also not
+    the start of the call, stops with a message and leaves the accepted state."""
+    s, accepted, _, _ = _accepted_then(eos, lid, 40.0)
+    end = s.core_snow.result.t_core
+    if isinstance(offset, str):
+        t0 = float(np.nextafter(end, np.inf if offset == 'ulp_up' else -np.inf))
+    else:
+        t0 = end + offset
+    assert t0 != end
+    with pytest.raises(ValueError, match='neither'):
+        _next_call(s, 40.0, 41.0, t_core=t0)
+    assert s.core_snow.entry == accepted
+
+
 @pytest.mark.physics_invariant
 def test_ten_calls_follow_the_knots_of_one_call(eos):
     """The knots start at the first crystals, not at a call start: 10 calls of 5 yr build the
@@ -147,12 +206,14 @@ def test_the_core_ledger_closes_through_the_first_crystals(eos):
 
 @pytest.mark.physics_invariant
 def test_a_lifted_core_holds_its_crystals_and_warns_once(eos, caplog):
-    """A core lifted 50 K above its lowest temperature (as an impact does) keeps its crystals:
-    the call goes on, and 1 warning names both limits (no melting, no mixing) and gives
-    T_core - T_min; a second call of the same excursion does not warn again."""
+    """A core lifted 50 K above its lowest temperature (as an impact does) after its last call
+    is accepted keeps its crystals: the call goes on, and 1 warning names both limits (no
+    melting, no mixing) and gives T_core - T_min; a second call of the same excursion does
+    not warn again."""
     s = _solver(eos, 40.0)
     s.solve()
-    held = s.core_snow.result
+    _next_call(s, 40.0, 40.0)
+    held = s.core_snow.entry
     with caplog.at_level(logging.WARNING, logger='fwl.aragog'):
         _next_call(s, 40.0, 42.0, t_core=held.t_core + 50.0)
         s.solve()
