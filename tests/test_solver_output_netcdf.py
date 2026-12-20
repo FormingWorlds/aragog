@@ -395,6 +395,7 @@ def test_to_netcdf_round_trips_nan_with_fill_value(tmp_path: Path) -> None:
     """
     out = _make_output()
     out.E_state = float('nan')
+    out.Cp_eff = float('nan')
     out.E_state_cons = float('nan')
     out.step_core_tol_J = float('nan')
     f = tmp_path / 'nan_state.nc'
@@ -403,7 +404,7 @@ def test_to_netcdf_round_trips_nan_with_fill_value(tmp_path: Path) -> None:
     with nc.Dataset(f, mode='r') as ds:
         # Use ds.variables[name][...] with set_auto_mask(False) so we
         # see the raw NaN rather than a masked-array NaN-as-fill.
-        for name in ('E_state', 'E_state_cons', 'step_core_tol_J'):
+        for name in ('E_state', 'E_state_cons', 'Cp_eff', 'step_core_tol_J'):
             v = ds[name]
             v.set_auto_mask(False)
             value = float(np.asarray(v[...]))
@@ -419,7 +420,7 @@ def test_to_netcdf_round_trips_nan_with_fill_value(tmp_path: Path) -> None:
         # Sanity discriminator: a sibling scalar that is NOT documented
         # to be NaN-legal must NOT carry _FillValue (otherwise xarray
         # would mask out unintended NaNs that should surface as bugs).
-        for name in ('T_magma', 'Cp_eff'):
+        for name in ('T_magma', 'M_mantle'):
             v = ds[name]
             assert not hasattr(v, '_FillValue'), (
                 f'{name} should not carry _FillValue (NaN is not a documented legal value here)'

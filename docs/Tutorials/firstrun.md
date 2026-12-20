@@ -130,6 +130,10 @@ print(f"F_heat_total: {out.F_heat_total:.3e} W/m^2")
 print(f"Cp_eff:       {out.Cp_eff:.0f} J/kg/K")
 ```
 
+`Cp_eff` is the mean specific heat of the mantle cells, weighted by cell mass.
+In partly molten cells, the default blend includes the latent heat of melting.
+The [cell mean check](../Validation/numerics.md#mean-specific-heat-of-the-mantle) shows why the sum of `out.mass_stag` can differ from `out.M_mantle`.
+
 Run it:
 
 ```sh
