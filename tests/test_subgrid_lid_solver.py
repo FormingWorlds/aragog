@@ -1520,6 +1520,32 @@ def _top_at(eos, dS, end=1.0, heating=None):
     return s
 
 
+def test_failed_second_solve_keeps_the_accepted_handover_time(eos, monkeypatch):
+    """Only a successful shorter solve can replace the accepted handover by a live lid."""
+    solver = _top_at(eos, 0.2)
+    solver.solve()
+    accepted = solver._solution
+    time = solver.get_state().lid_handover_time
+    assert 0.0 < time < 1.0 and np.isnan(solver._lid_start_handover_time)
+
+    def refuse():
+        """Stop after the solver selects the time at the start of integration."""
+        assert np.isnan(solver._lid_handover_time)
+        raise RuntimeError('refuse second solve')
+
+    with monkeypatch.context() as patch:
+        patch.setattr(solver, '_sync_top_node', refuse)
+        with pytest.raises(RuntimeError, match='refuse second solve'):
+            solver.solve()
+    assert solver._solution is accepted
+    assert solver.get_state().lid_handover_time == time
+
+    solver.parameters.solver.end_time = time / 2
+    solver.solve()
+    state = solver.get_state()
+    assert state.lid_delta > 0.0 and np.isnan(state.lid_handover_time)
+
+
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('method', _methods())
 def test_source_total_after_a_hand_over_in_the_call_counts_the_whole_top_cell(eos, method):
