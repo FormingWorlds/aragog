@@ -228,6 +228,28 @@ def test_round_off_of_the_liquid_spreads_over_the_live_shells(drift):
 
 
 @pytest.mark.physics_invariant
+@settings(max_examples=30, deadline=None)
+@given(seed=st.integers(0, 2**32 - 1))
+def test_the_volume_rule_keeps_the_liquid_mass_of_a_long_run(seed):
+    """Iron that leaves the zones on top of a long liquid run melts in the run, and the volume
+    rule lifts the same mass back into the zones. On 800 shells of uneven mass the liquid mass
+    changes by no more than the round-off of one shell, and every shell is full again."""
+    rng = np.random.default_rng(seed)
+    n, k = 800, 10
+    col = _column(rng.uniform(0.5, 2.0, n), 0.02)
+    short = rng.uniform(0.0, 1e-3, k) * col.mass[-k:]
+    col.kind[-k:] = snow.ZONE
+    col.m[-k:] -= short
+    col.s[-k:] = 0.025 * col.m[-k:]
+    col.m[0] += math.fsum(short)
+    before = col.m.copy()
+    snow._displace(col)
+    assert abs(math.fsum([*col.m, *(-before)])) <= 4.0 * np.spacing(col.mass.max())
+    fill = np.abs(col.m + col.solid() - col.mass)
+    assert fill.max() <= 2.0 * np.spacing(col.mass.max())
+
+
+@pytest.mark.physics_invariant
 def test_zones_over_hot_liquid_reach_their_fixed_point():
     """Zones over liquid that is hotter than its freezing composition shed iron that melts below,
     and the volume rule lifts liquid back into them, so the passes approach the fixed point only
