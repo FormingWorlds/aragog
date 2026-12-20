@@ -5660,8 +5660,9 @@ class EntropySolver:
         of the refused attempt. ``cmb_ledger`` holds the refused terms with the repeat's
         (or None) under ``'repeat'``.
 
-        With the surface lid enabled, an exception restores the solution and hand-over time
-        (yr) held at entry to this call, even if the repeat fails.
+        With the surface lid enabled, the hand-over time records the transfer to the mesh.
+        If ``solve()`` raises, the solver puts back the solution and the hand-over time (yr)
+        that it held at the start of the call, also when a repeat fails or is interrupted.
 
         Raises
         ------
