@@ -41,6 +41,9 @@ FALL = {
     'q_radio': 0.0,
     'freezing': 'fall',
 }
+# A steeper adiabat: the core freezes from the top in zones (the sweep acts), where the centre
+# model books no latent heat at all; first crystals at 5719.7 K over a base at 5604 K.
+SNOW = {**FALL, 'adiabat_exponent': 0.6, 'w_S': 0.005}
 
 
 @pytest.fixture(scope='module')
@@ -75,6 +78,11 @@ def _solver(eos, end, lid=False, above=0.5, core=None):
 
 def _end(s):
     return np.asarray(s._solution.y)[:, -1]
+
+
+def _end_t0(s):
+    """T_core at the start of the last call."""
+    return float(np.asarray(s._solution.y)[s._n_stag + 1, 0])
 
 
 def _next_call(s, start, end, t_core=None):
@@ -154,8 +162,9 @@ def test_a_rejected_call_leaves_the_accepted_state(eos, lid, path):
 @pytest.mark.parametrize('offset', ['ulp_up', 'ulp_down', 1.7e-4, -1.7e-4])
 def test_a_start_near_a_returned_end_does_not_take_it(eos, lid, offset):
     """The end of a returned call is taken only by a start T_core equal to it bit for bit: a
-    start 1 ulp or 1.7e-4 K (the smallest row step of a coupled run) from it, which is also not
-    the start of the call, stops with a message and leaves the accepted state."""
+    start 1 ulp or 1.7e-4 K from it, which is also not
+    the start of the call, stops with a message and leaves the accepted state. 1 ulp is the
+    smallest row step of the core temperature in coupled core_module runs."""
     s, accepted, _, _ = _accepted_then(eos, lid, 40.0)
     end = s.core_snow.result.t_core
     if isinstance(offset, str):
@@ -166,6 +175,52 @@ def test_a_start_near_a_returned_end_does_not_take_it(eos, lid, offset):
     with pytest.raises(ValueError, match='neither'):
         _next_call(s, 40.0, 41.0, t_core=t0)
     assert s.core_snow.entry == accepted
+
+
+@pytest.mark.parametrize('shift', [30.0, -30.0])
+def test_a_hot_core_takes_a_changed_start(eos, shift):
+    """Above the first crystals no shell moves, so a start T_core that the caller changes (a
+    structure carry, a lift) after a call goes on with no message, also 30 K lower."""
+    s = _solver(eos, 1.0, above=200.0)
+    s.solve()
+    first = s.core_snow.path.t_first
+    _next_call(s, 1.0, 2.0, t_core=s.core_snow.result.t_core + shift)
+    s.solve()
+    assert s.core_snow.entry.t_min == s.core_snow.result.t_min == first
+    assert s.core_snow.result.inner_core == 0.0
+
+
+@pytest.mark.physics_invariant
+def test_a_longer_table_changes_no_bit(eos):
+    """The table a call reads does not depend on how far the path reaches below it: the same
+    call on a path extended 300 K further ends bit for bit where it ends on its own."""
+    a, b = _solver(eos, 20.0), _solver(eos, 20.0)
+    b.core_snow.path.extend(b.core_snow.path.t_first - 300.0)
+    for s in (a, b):
+        s.solve()
+    np.testing.assert_array_equal(_end(a), _end(b))
+    assert a.core_snow.result == b.core_snow.result
+
+
+@pytest.mark.physics_invariant
+def test_the_table_end_root_continues_the_call(monkeypatch, eos):
+    """With a look-ahead of 0.25 K the call meets the end of its table many times; at each the
+    table grows and the call goes on, to the end the 50 K look-ahead gives within the call
+    tolerance, and the ledger still closes."""
+    from aragog.core import iron_snow as snow
+
+    ref = _solver(eos, 40.0)
+    ref.solve()
+    monkeypatch.setattr(snow, 'LOOKAHEAD', 0.25)
+    s = _solver(eos, 40.0)
+    s.solve()
+    out = s.get_state()
+    assert s.core_snow.roots.count('table_end') >= 5
+    assert s.core_snow.result.t_core == pytest.approx(ref.core_snow.result.t_core, abs=1e-3)
+    assert s.core_snow.result.inner_core == pytest.approx(
+        ref.core_snow.result.inner_core, rel=2e-3
+    )
+    assert out.step_dE_core_J == pytest.approx(-out.step_dE_F_cmb_J, rel=1e-6)
 
 
 @pytest.mark.physics_invariant
@@ -202,6 +257,24 @@ def test_the_core_ledger_closes_through_the_first_crystals(eos):
     assert out.step_dE_core_J == pytest.approx(-out.step_dE_F_cmb_J, rel=1e-6)
     released = s.core_snow.path.released_at(res.t_min)
     assert 0.05 < released / abs(out.step_dE_core_J) < 0.95
+    # the secular heat and the heat the path releases, to the bit of the path table
+    secular = float(s._core_module_budget.secular_capacity()) * (res.t_core - _end_t0(s))
+    assert out.step_dE_core_J == pytest.approx(secular - released, rel=1e-9)
+
+
+@pytest.mark.physics_invariant
+def test_the_ledger_closes_where_the_sweep_acts(eos):
+    """A core that freezes from the top in zones, where the centre model books no latent heat:
+    the call books the secular heat and the heat of the path, and the ledger closes."""
+    s = _solver(eos, 100.0, core=SNOW)
+    s.solve()
+    out = s.get_state()
+    res = s.core_snow.result
+    released = s.core_snow.path.released_at(res.t_min)
+    assert res.inner_core > 0.0 and released > 0.0
+    secular = float(s._core_module_budget.secular_capacity()) * (res.t_core - _end_t0(s))
+    assert out.step_dE_core_J == pytest.approx(secular - released, rel=1e-9)
+    assert out.step_dE_core_J == pytest.approx(-out.step_dE_F_cmb_J, rel=1e-6)
 
 
 @pytest.mark.physics_invariant
@@ -269,3 +342,23 @@ def test_fall_needs_cvode(eos, method):
         EntropySolver(_params(1.0, method=method), entropy_eos=eos).initialize()
     plain = {k: v for k, v in FALL.items() if k != 'freezing'}
     EntropySolver(_params(1.0, method=method, core=plain), entropy_eos=eos).initialize()
+
+
+def test_fall_without_cvode_is_refused(monkeypatch, eos):
+    """'cvode' without sundials4py would run the scipy method: refused with 'fall'."""
+    from aragog.solver import entropy_solver
+    from aragog.solver.entropy_solver import EntropySolver
+
+    monkeypatch.setattr(entropy_solver, '_CVODE_AVAILABLE', False)
+    with pytest.raises(ValueError, match='cvode'):
+        EntropySolver(_params(1.0), entropy_eos=eos).initialize()
+
+
+def test_fall_refuses_the_jax_right_hand_side(eos):
+    """The JAX right-hand side holds the budget of the call start and has no shell table:
+    refused with 'fall' when it is installed and asked for."""
+    s = _solver(eos, 1.0)
+    s.parameters.energy.use_jax_jacobian = True
+    s.set_jax_cvode_factory(lambda scales, core_bc: (None, None))
+    with pytest.raises(ValueError, match='use_jax_jacobian'):
+        s.solve()
