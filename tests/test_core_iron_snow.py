@@ -200,12 +200,13 @@ def test_freezing_composition_inverts_the_liquidus(p_gpa):
     the eutectic temperature, where it is marked as past the eutectic below that temperature."""
     curve = AlloyLiquidus({'S': 0.01})
     p = p_gpa * 1e9
-    t_fe = float(IronMeltingCurve.t_melt_pure(p))
-    t_e, w_e = (float(v) for v in eutectic('S', p))
+    ps = np.full(7, p)  # array and scalar melting points can differ by 1 ulp: use the array
+    t_fe = float(np.asarray(IronMeltingCurve.t_melt_pure(ps))[0])
+    t_e, w_e = (float(np.asarray(v)[0]) for v in eutectic('S', ps))
     temps = np.array(
         [t_fe + 5.0, t_fe, t_fe - 1.0, 0.5 * (t_fe + t_e), t_e + 1.0, t_e, t_e - 1.0]
     )
-    w, past = snow.freezing_composition(curve, np.full(temps.size, p), temps)
+    w, past = snow.freezing_composition(curve, ps, temps)
     assert w[0] == 0.0 and w[1] == 0.0 and not past[:2].any()
     t_back = np.array([float(curve.t_melt(p, {'S': float(x)})) for x in w[2:5]])
     np.testing.assert_allclose(t_back, temps[2:5], rtol=0, atol=1e-9)

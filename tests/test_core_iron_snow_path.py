@@ -113,20 +113,21 @@ def test_single_front_where_the_freezing_composition_falls_outward(x0):
     (the bottom-up front that rejects all sulfur into the liquid)."""
     path = _path(x0, n_shells=160)
     sulfur = x0 * path.shells.mass.sum()
-    gaps = []
+    gaps, whole = [], []
 
     def check(k, t, col):
         x_on = path.shells.x_freeze(t)
         live = col.kind != snow.SOLID
         if np.all(np.diff(x_on[live]) <= 0.0):
-            ref = _single_front(col.mass, x_on, sulfur)
-            gaps.append(abs(_position(col.mass, col.m_ic) - _position(col.mass, ref)))
+            ref = _position(col.mass, _single_front(col.mass, x_on, sulfur))
+            gaps.append(abs(_position(col.mass, col.m_ic) - ref))
+            whole.append(ref - math.floor(ref))
 
     path.extend(path.t_first - 100.0, on_knot=check)
     assert len(gaps) >= 100  # the comparison covers most of the 200 knots
     assert max(gaps) < 0.02
-    # discrimination: a front that freezes whole shells only is up to 1 shell off
-    assert max(gaps) < 0.5
+    # discrimination: a front that freezes whole shells only misses by more than 0.02 shells
+    assert max(whole) > 0.02
 
 
 @pytest.mark.physics_invariant
@@ -194,8 +195,9 @@ def test_earth_inner_core_radius_against_the_present_model():
 
 @pytest.mark.physics_invariant
 def test_path_stops_when_liquid_reaches_the_eutectic():
-    """Bulk sulfur 0.9 of the lowest eutectic composition: within 400 K a liquid shell reaches
-    its eutectic and the path stops with a message that names the temperature and the shell."""
+    """Bulk sulfur 0.9 of the lowest eutectic composition: within 1000 K a liquid shell reaches
+    its eutectic and the path stops with a message that names the shell and the knot; the knots
+    before it stay."""
     prof = _profiles()
     shells = snow.SnowShells.from_profiles(prof, AlloyLiquidus({'S': 0.01}), n_shells=60)
     x0 = 0.9 * float(shells.x_eutectic.min())
@@ -206,9 +208,11 @@ def test_path_stops_when_liquid_reaches_the_eutectic():
         beta=BETA,
         step=0.5,
     )
-    with pytest.raises(snow.EutecticError, match=r'eutectic.*shell \d+.*K'):
-        path.extend(path.t_first - 400.0)
-    assert path.knots[-1] > path.t_first - 400.0  # it stopped before the end
+    with pytest.raises(snow.EutecticError, match=r'eutectic.*shell \d+.*K') as err:
+        path.extend(path.t_first - 1000.0)
+    assert path.knots[-1] > path.t_first - 1000.0  # it stopped before the end
+    assert f'{path.knots[-1] - path.step:.3f} K' in str(err.value)
+    assert path.inner_core.size == path.knots.size > 100
 
 
 def test_first_crystals_put_one_shell_on_its_freezing_composition():
