@@ -1520,7 +1520,8 @@ def _top_at(eos, dS, end=1.0, heating=None):
     return s
 
 
-def test_failed_second_solve_keeps_the_accepted_handover_time(eos, monkeypatch):
+@pytest.mark.parametrize('fault', ['_sync_top_node', '_compute_step_energy_integrals'])
+def test_failed_second_solve_keeps_the_accepted_handover_time(eos, monkeypatch, fault):
     """Only a successful shorter solve can replace the accepted handover by a live lid."""
     solver = _top_at(eos, 0.2)
     solver.solve()
@@ -1528,19 +1529,20 @@ def test_failed_second_solve_keeps_the_accepted_handover_time(eos, monkeypatch):
     time = solver.get_state().lid_handover_time
     assert 0.0 < time < 1.0 and np.isnan(solver._lid_start_handover_time)
 
-    def refuse():
-        """Stop after the solver selects the time at the start of integration."""
+    solver.parameters.solver.end_time = time / 2
+
+    def refuse(*args):
+        """Refuse the call before integration or after the trial solution is available."""
         assert np.isnan(solver._lid_handover_time)
         raise RuntimeError('refuse second solve')
 
     with monkeypatch.context() as patch:
-        patch.setattr(solver, '_sync_top_node', refuse)
+        patch.setattr(solver, fault, refuse)
         with pytest.raises(RuntimeError, match='refuse second solve'):
             solver.solve()
     assert solver._solution is accepted
     assert solver.get_state().lid_handover_time == time
 
-    solver.parameters.solver.end_time = time / 2
     solver.solve()
     state = solver.get_state()
     assert state.lid_delta > 0.0 and np.isnan(state.lid_handover_time)
