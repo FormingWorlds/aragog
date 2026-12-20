@@ -141,6 +141,19 @@ def test_strip_goes_up_to_the_first_hot_shell():
     _invariants(col, s0, m0)
 
 
+@pytest.mark.parametrize('x_on', [[0.0, 0.025, 0.025 - 2e-15], [0.0, 0.03, 0.02]])
+def test_strip_through_liquid_above_the_melting_point_of_iron_stops(x_on):
+    """Rule 2 would send the iron of the layer to the inner core through liquid above the melting
+    point of pure iron (F = 0), where it melts: the advance stops with a message. A top shell
+    on the same freezing composition makes zones instead, and the column stays liquid."""
+    col = _column([1.0, 1.0, 1.0], 0.02)
+    with pytest.raises(RuntimeError, match='melting point of iron'):
+        snow.advance(col, np.asarray(x_on))
+    col = _column([1.0, 1.0, 1.0], 0.02)
+    snow.advance(col, np.array([0.0, 0.025, 0.025]))
+    assert col.m_ic == 0.0 and list(col.kind) == [snow.LIQUID, snow.ZONE, snow.ZONE]
+
+
 @pytest.mark.physics_invariant
 def test_zone_shell_rains_into_the_liquid_below():
     """A cold shell whose freezing composition rises outward is a zone: it sheds iron to its
