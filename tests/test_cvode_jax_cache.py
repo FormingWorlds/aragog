@@ -517,23 +517,26 @@ def test_a_budget_outside_core_module_is_ignored(shared_eos, mode):
 
     mesh, n = _make_mesh(N=10), 10 + (mode == 'energy_balance')
     inner_type = 5 if mode == 'energy_balance' else 2
+    state_scale = np.full(n, 3.0e3)
+    y_nd = np.full(n, 3050.0 / 3.0e3)
+    if mode == 'energy_balance':
+        state_scale[-1] = 1e-6
+        y_nd[-1] = 0.0  # The last entry is the CMB entropy gradient.
     kwargs = dict(
         eos_jax=shared_eos,
         phase_params=PhaseParams(),
         mesh_arrays=mesh,
         boundary_params=_make_bc(mesh, outer_type=4, inner_type=inner_type, outer_val=10.0),
         heating_array=np.zeros(10),
-        scales=NonDimScales(state_scale=np.full(n, 3.0e3), t_ref=1.0),
+        scales=NonDimScales(state_scale=state_scale, t_ref=1.0),
         core_bc_mode=mode,
     )
-    y_nd = np.full(n, 3050.0 / 3.0e3)
-    if mode == 'energy_balance':
-        y_nd[-1] = 0.0  # The last entry is the CMB entropy gradient.
     rates = []
     for budget in (None, _tiny_budget()):
         rhs_fn, _, _ = build_jax_rhs_and_jacobian(**kwargs, core_module_budget=budget)
         ydot = np.zeros(n)
         assert rhs_fn(0.0, y_nd, ydot) == 0
+        assert np.isfinite(ydot).all()
         rates.append(ydot)
     np.testing.assert_array_equal(rates[0], rates[1])
     assert _TRACE_COUNTERS['rhs'] == 1

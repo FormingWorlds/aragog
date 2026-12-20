@@ -36,11 +36,12 @@ W = 1.0e-8  # width of the smooth switch, the default
 REF = Path(__file__).parent / 'reference' / 'mlt_switch_width_w0.npz'
 REF_COMMIT = 'be9aa5eab2252f84aa143b1c8828f21fa5bc5bec'  # release 26.12.18, hard switch
 G, ALPHA, T, CP = 9.81, 3.0e-5, 4000.0, 1000.0  # the fields of _mesh and _phase
-# Relative tolerances for the stored NumPy profiles.
+# The NumPy limits allow for round-off between arm64 and x86-64 in the stored profiles.
+# The CMB rate in the conductive BC 3 cases has a separate bound below.
 REF_RTOL = {'_dSdt': 5e-10, '_kh': 1e-10, '_kc': 1e-10, '_dSdr': 5e-11}
 # For BC 3, two conductive powers near 2.46e11 W leave only 1.06e8 W in the first cell.
-# The two pressure gradients give a combined sensitivity below 1.4e3 W/Pa. One ulp in
-# the pressure law's exponential can shift the rounded pressures by two spacings.
+# The sum of absolute power derivatives over the first three pressures is below 1.4e3 W/Pa.
+# Allow two pressure spacings per node for rounding the exponential and the pressure.
 CMB_RATE_RTOL = 1.4e3 * (2 * np.spacing(1.46e11)) / 1.05e8
 CMB_RATE_KEYS = {f'np_bc3_d{d:g}_dSdt' for d in (0.0, 2e-7, 0.002, 0.02)}
 # kappa_h at the CMB node of 4 NumPy profiles: (stored value, value of this law). The stored code
@@ -151,6 +152,7 @@ def test_zero_width_is_the_stored_law_except_at_the_cmb_node(validation_plot):
     ref = np.load(REF)
     assert str(ref['source_commit']) == REF_COMMIT
     new = build({'mlt_switch_width': 0.0})
+    assert CMB_RATE_KEYS <= new.keys()
     assert len(new) == 90 and all(np.size(v) for v in new.values())
     assert sorted(new) == sorted(k for k in ref.files if k != 'source_commit')
     assert {k: np.shape(v) for k, v in new.items()} == {k: ref[k].shape for k in new}
