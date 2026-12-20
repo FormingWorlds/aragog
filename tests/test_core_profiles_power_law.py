@@ -276,3 +276,26 @@ def test_tabulated_profile_refuses_a_pressure_shift():
             r_cmb=3480e3,
             p_cmb_fallback=136e9,
         )
+
+
+def test_power_law_defaults_and_allowed_keys():
+    """Both power law parameters have numerical defaults and explicit factory keys."""
+    from aragog.core.module import CORE_MODULE_KEYS
+
+    profile = _power()
+    assert (profile.adiabat_exponent, profile.adiabat_pressure_shift) == (N, SHIFT)
+    assert {'adiabat_exponent', 'adiabat_pressure_shift'} <= CORE_MODULE_KEYS
+
+
+def test_pressure_shift_conversion_limits():
+    """Zero Pa is valid and an integer outside the float range gives a value error."""
+    accepted = []
+    for shift in (-1, 0, 1):
+        try:
+            accepted.append(_power(adiabat_pressure_shift=shift).adiabat_pressure_shift)
+        except ValueError:
+            continue
+    assert accepted == [0, 1]
+    with pytest.raises((ValueError, OverflowError)) as exc:
+        _power(adiabat_pressure_shift=10**400)
+    assert exc.type is ValueError
