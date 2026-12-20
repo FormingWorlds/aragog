@@ -693,18 +693,36 @@ def test_a_floor_discard_solve_inside_a_call_does_not_repeat():
     ]
 
 
+@pytest.mark.unit
+@pytest.mark.timeout(30)
+@settings(deadline=None)
+@given(time=st.one_of(st.just(np.nan), st.floats(min_value=0, allow_infinity=False)))
+def test_failed_repeat_keeps_the_accepted_handover_time(time):
+    """Neither rejected attempt supplies the handover time of the accepted state."""
+    from aragog.solver.entropy_solver import CMBLedgerMissError, EntropySolver
+
+    stub, start = _stub_solver(RTOL, ['miss', 'miss'])
+    stub._lid_on = True
+    stub._lid_handover_time = time
+    with pytest.raises(CMBLedgerMissError, match='repeat at rtol'):
+        EntropySolver.solve(stub)
+    assert stub._solution is start and len(stub.seen) == 2
+    np.testing.assert_equal(stub._lid_handover_time, time)
+
+
 @pytest.mark.smoke
 @needs_eos
 @pytest.mark.timeout(600)
-def test_a_failed_repeat_puts_back_the_lid_of_the_refused_attempt(monkeypatch):
+def test_a_failed_repeat_keeps_only_the_lid_diagnostics_of_the_refused_attempt(monkeypatch):
     """The lid hands over inside the call at both rtol values, at 2 times. After a failed repeat
-    the solver holds the lid state that the refused attempt left, not that of the repeat."""
+    the arrays describe the refused attempt and the handover time belongs to the call start."""
     from aragog.solver.entropy_solver import CMBLedgerMissError, EntropySolver
     from tests.conftest import EOS_DIR, entropy_eos_copy
     from tests.test_subgrid_lid_solver import _top_at
 
     solver = _top_at(entropy_eos_copy(EOS_DIR), 0.2)
     solver.parameters.solver.rtol = RTOL
+    original = solver._lid_handover_time
     left, body = [], EntropySolver._solve_call
 
     def refused(self, *args, **kw):
@@ -722,7 +740,8 @@ def test_a_failed_repeat_puts_back_the_lid_of_the_refused_attempt(monkeypatch):
         solver.solve()
     assert len(left) == 2 and left[0]['_lid_handover_time'] != left[1]['_lid_handover_time']
     assert 0.0 < left[0]['_lid_handover_time'] < 1.0
-    for name in _LID_ATTRS[:3]:
+    np.testing.assert_equal(solver._lid_handover_time, original)
+    for name in _LID_ATTRS[1:3]:
         np.testing.assert_array_equal(getattr(solver, name), left[0][name])
     assert solver._lid_last.delta == left[0]['_lid_last'].delta
 
