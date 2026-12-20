@@ -115,6 +115,26 @@ def test_roots_and_live_steps(binding, linear):
     np.testing.assert_allclose(result.roots.y, np.full((1, 2), np.exp(-0.5)), rtol=1e-6)
 
 
+@pytest.mark.parametrize('error', [RuntimeError, KeyboardInterrupt])
+def test_interrupted_segment_keeps_accepted_steps(binding, error):
+    """Include the interrupted segment in the step count after a callback error."""
+    steps_at_entry = 46
+
+    def stop(t, y, g):
+        """Stop at the first accepted step past the limit."""
+        g[0] = 1.0
+        steps = steps_at_entry + solver.num_steps
+        if steps > 50:
+            raise error(steps)
+
+    solver = binding.CVODE(decay, rtol=1e-8, atol=1e-10, rootfn=stop, nr_rootfns=1)
+    with pytest.raises(error) as caught:
+        solver.solve([0.0, 1.0], np.ones(2))
+    assert caught.value.args == (51,)
+    assert steps_at_entry + solver.num_steps == 51
+    assert solver.get_info()['NumSteps'] == 5
+
+
 @pytest.mark.parametrize('site', ['rhs', 'jacfn', 'rootfn'])
 @pytest.mark.parametrize('kind', [ValueError, KeyboardInterrupt, SystemExit])
 def test_callback_error_identity(binding, site, kind):
