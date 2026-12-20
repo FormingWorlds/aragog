@@ -5655,9 +5655,10 @@ class EntropySolver:
         ``AcceptedStateRangeError`` raises ``CMBLedgerMissError``; its ``__cause__`` and
         ``__context__`` are the error of the repeat, whose ``__context__`` is the refusal. Any
         other error of the repeat propagates as it is. The solver is then at the call start,
-        with the rtol, ``stop_early``, tolerances, ledger counts and lid state of the refused
-        attempt, and ``cmb_ledger`` holds the refused terms with the repeat's (or None) under
-        ``'repeat'``.
+        with the rtol, ``stop_early``, tolerances, ledger counts and lid diagnostics of the
+        refused attempt. ``cmb_ledger`` holds the refused terms with the repeat's (or None) under
+        ``'repeat'``. With the lid enabled, an exception restores the solution and the lid
+        handover time (yr) held at entry to this call.
 
         Raises
         ------
@@ -5670,18 +5671,25 @@ class EntropySolver:
         start = getattr(self, '_solution', None) if _start is _CALL_START else _start
         s0 = np.copy(getattr(self, '_S0', None))
         counts = dict(self._cmb_ledger_counts)
+        handover = getattr(self, '_lid_handover_time', math.nan)
         try:
-            self._solve_call(_floor_discard, start)
-        except CMBLedgerMissError as miss:
-            rtol = float(self.parameters.solver.rtol)
-            # no division: a zero or NaN rtol re-raises the miss
-            repeat_min = _LEDGER_REPEAT_RTOL / _LEDGER_REPEAT_MAX_RHO
-            if _floor_discard is not None or not rtol >= repeat_min:
-                raise
-            self._repeat_call(miss, rtol, start, s0, counts)
-            return
-        if self._solution is not None:
-            self._solution.cmb_ledger_repeat = False
+            try:
+                self._solve_call(_floor_discard, start)
+            except CMBLedgerMissError as miss:
+                rtol = float(self.parameters.solver.rtol)
+                # no division: a zero or NaN rtol re-raises the miss
+                repeat_min = _LEDGER_REPEAT_RTOL / _LEDGER_REPEAT_MAX_RHO
+                if _floor_discard is not None or not rtol >= repeat_min:
+                    raise
+                self._repeat_call(miss, rtol, start, s0, counts)
+                return
+            if self._solution is not None:
+                self._solution.cmb_ledger_repeat = False
+        except BaseException:
+            if _lid_slots(self):
+                self._solution = start
+                self._lid_handover_time = handover
+            raise
 
     def _repeat_call(self, miss, rtol, start, s0, counts) -> None:
         """Solve a call that the CMB ledger refused once more at ``_LEDGER_REPEAT_RTOL``.
