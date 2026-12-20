@@ -31,9 +31,9 @@ def _csv(name):
     return [ln.split(',') for ln in lines if not ln.startswith('#')][1:]
 
 
-def _w_s(x_fes):
-    """Mass fraction of S from the mole fraction of FeS in Fe-FeS."""
-    return MOLAR['S'] * x_fes / (MOLAR['Fe'] + MOLAR['S'] * x_fes)
+def _w_s(w_fes):
+    """Mass fraction of S from the FeS mass fraction in Buono & Walker (2011)."""
+    return MOLAR['S'] * w_fes / (MOLAR['Fe'] + MOLAR['S'])
 
 
 def _form(w, p_gpa, unit):
@@ -409,13 +409,13 @@ def _liquidus_points():
 def test_the_two_reads_of_the_1_bar_points_agree(validation_plot):
     """Read A (vector marker centres) and read B (600 dpi raster, markers found without read A) of
     the 23 points of Buono & Walker (2011, Fig. 6) agree within 0.5 pt of the figure (357.08 pt per
-    unit X_FeS, 0.22779 pt per K); the 2 pure-iron points and the 2 points past the shipped 1 bar
-    eutectic (X_FeS 0.81 and 0.86) are left out of the misfit."""
+    unit w_FeS, 0.22779 pt per K); the 2 pure-iron points and the point past the shipped 1 bar
+    eutectic (w_FeS 0.86) are left out of the misfit."""
     rows = [(s, *map(float, r)) for s, *r in _csv('buono_walker2011_fig6_1bar.csv')]
     assert len(rows) == 23
     for _, xa, ta, xb, tb in rows:
         assert abs(xa - xb) * 357.08 < 0.5 and abs(ta - tb) * 0.22779 < 0.5
-    assert sum(_w_s(xa) >= _w_e('S')(0.0) for _, xa, *_ in rows) == 2
+    assert sum(_w_s(xa) >= _w_e('S')(0.0) for _, xa, *_ in rows) == 1
     assert sum(xa == 0.0 for _, xa, *_ in rows) == 2
 
     def figure():
@@ -441,11 +441,11 @@ def test_the_two_reads_of_the_1_bar_points_agree(validation_plot):
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize(
     ('p_gpa', 'n', 'rms', 'mean'),
-    [(0.0, 19, 78.60, -33.32), (6.0, 21, 153.15, -141.36), (10.0, 7, 88.95, -82.55)]
+    [(0.0, 20, 49.64, 24.24), (6.0, 24, 50.39, -25.49), (10.0, 7, 88.95, -82.55)]
     + [(14.0, 4, 150.90, -12.45)],
 )
 def test_the_low_pressure_liquidus_misses_the_measured_points_as_stated(p_gpa, n, rms, mean):
-    """The ideal form on FeS units lies below the measured non-ideal liquidus: RMS and mean misfit
+    """RMS and mean misfit of the ideal form on FeS units to the measured liquidus
     [K] at 1 bar (Friedrich 1910 and Miyazaki 1928 in Buono & Walker 2011, Fig. 6), at 6 GPa
     (Buono & Walker 2011, Table 1) and at 10 and 14 GPa (Chen et al. 2008), to 0.05 K."""
     pts = [(w, t) for p, w, t in _liquidus_points() if p == p_gpa]
@@ -543,10 +543,10 @@ def test_from_10_to_14_gpa_the_liquidus_falls_from_a_higher_s_content_than_the_d
 
 # code minus source, T_e [K] and w_e [wt%], by source and pressure [GPa] of low_pressure_eutectic_checks.csv
 _CHECK_MISS = {
-    ('Buono & Walker 2011 Table 1', '6'): (-42.18, -1.443),
-    ('Ryzhenko & Kennedy 1973 via Buono & Walker 2011 Table 1', '6'): (-42.18, -1.317),
-    ('Usselman 1975 via Buono & Walker 2011 Table 1', '6'): (-38.18, -3.445),
-    ('Morard et al. 2007 via Buono & Walker 2011 Table 1', '6'): (80.82, -2.780),
+    ('Buono & Walker 2011 Table 1', '6'): (-42.18, 2.275),
+    ('Ryzhenko & Kennedy 1973 via Buono & Walker 2011 Table 1', '6'): (-42.18, 2.421),
+    ('Usselman 1975 via Buono & Walker 2011 Table 1', '6'): (-38.18, -0.095),
+    ('Morard et al. 2007 via Buono & Walker 2011 Table 1', '6'): (80.82, 0.707),
     ('Fei et al. 2000 p. 1831', '21'): (0.0, -0.669),
     ('Kamada et al. 2010 p. 98; T_e = 1030(40) + 13.4(0.7) P', '21'): (36.60, None),
     ('Kamada et al. 2010 p. 98; T_e = 1030(40) + 13.4(0.7) P', '25'): (52.45, None),
@@ -562,7 +562,8 @@ _CHECK_MISS = {
 @pytest.mark.physics_invariant
 def test_the_low_pressure_eutectic_against_the_check_points(validation_plot):
     """Eutectic points that set no node, code minus source: T_e [K] and w_e [wt%]; the 6 GPa
-    eutectic is 42 K and 1.4 wt% below Buono & Walker (2011), Kamada et al. (2010) lie inside
+    eutectic is 42 K cooler and 2.28 wt% richer in S than in Buono & Walker (2011).
+    Kamada et al. (2010) lie inside
     their fit errors, the 21.9 and 23.0 GPa quench runs (upper bounds of T_e) lie above, the liquid
     at 21.9 GPa (on the Fe-rich liquidus) holds less S than w_e and lies 55.62 K below the
     liquidus at its 13 wt% S, and Fe-C at 10 GPa is the Mashino
@@ -584,7 +585,7 @@ def test_the_low_pressure_eutectic_against_the_check_points(validation_plot):
                 liq = float(AlloyLiquidus({'S': float(comp) / 100.0}).t_melt(float(p) * 1e9))
                 assert liq - float(t) == pytest.approx(55.62, abs=0.02), src
         if comp:
-            ref = _w_s(float(comp)) if unit == 'X_FeS' else float(comp) / 100.0
+            ref = _w_s(float(comp)) if unit == 'w_FeS' else float(comp) / 100.0
             assert 100.0 * (w_e - ref) == pytest.approx(dw, abs=0.002), src
 
     p = np.unique(np.r_[0.0:40.0:2.0, 3.0:5.0:0.5, 10.0, 14.0, 18.0:21.0:0.5, 40.0])
@@ -605,7 +606,7 @@ def test_the_low_pressure_eutectic_against_the_check_points(validation_plot):
                 float(r[3])
                 if col == 0
                 else 100 * _w_s(float(r[5]))
-                if r[7] == 'X_FeS'
+                if r[7] == 'w_FeS'
                 else float(r[5])
                 for r in chk
             ]
