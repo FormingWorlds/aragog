@@ -274,6 +274,7 @@ def test_fall_builds_the_shell_model():
         ({'stratification': True, 'k_core': 40.0}, 'stratification'),
         ({'capacity_mode': 'legacy', 'legacy_rho_core': 1e4, 'legacy_tfac': 1.1}, 'legacy'),
         ({'latent_heat': None}, 'latent_heat'),
+        ({'profile_source': 'paleos'}, 'gaussian'),
         ({'w_S': 0.2}, 'eutectic'),
     ],
 )
