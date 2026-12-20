@@ -262,3 +262,27 @@ def test_released_heat_does_not_depend_on_the_path_length():
         assert a.inner_core_at(t) == b.inner_core_at(t)
     with pytest.raises(ValueError, match='knot'):
         a.released_at(0.5 * (a.knots[-2] + a.knots[-1]))
+
+
+@pytest.mark.physics_invariant
+def test_table_capacity_integrates_to_the_released_heat():
+    """The capacity the core rate takes from the table integrates to the released heat that
+    the ledger books, on cubic pieces across many knots, and is 0 above the lowest
+    temperature reached."""
+    from scipy.integrate import quad
+
+    path = _path(0.01)
+    t_low = path.t_first - 6.3
+    table = path.table(t_low, path.t_first, path.t_first)
+    cap = lambda t: float(table.capacity(t))  # noqa: E731
+    knots = [path.t_first - k * path.step for k in range(int(6.3 / path.step) + 1)] + [t_low]
+    total = math.fsum(
+        quad(cap, b, a, epsabs=0.0, epsrel=1e-13)[0] for a, b in zip(knots, knots[1:])
+    )
+    assert total == pytest.approx(float(table.released(t_low)), rel=1e-11)
+    assert float(table.released(t_low)) > 0.0 and float(table.released(path.t_first)) == 0.0
+    above = path.table(t_low, path.t_first - 2.0, path.t_first)
+    assert float(above.capacity(path.t_first - 1.0)) == 0.0
+    assert float(above.capacity(path.t_first - 3.0)) == float(
+        table.capacity(path.t_first - 3.0)
+    )
