@@ -11,7 +11,7 @@ import pytest
 from tests.conftest import needs_eos
 from tests.test_cmb_closure_ledger import _solver
 
-pytest.importorskip('scikits_odes_sundials')
+pytest.importorskip('sundials4py')
 
 pytestmark = [pytest.mark.smoke, pytest.mark.timeout(300)]
 
