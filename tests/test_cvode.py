@@ -334,7 +334,8 @@ _OPTIONS = {
 
 
 @pytest.mark.parametrize('keys', [(), *((k,) for k in _OPTIONS), tuple(_OPTIONS)])
-def test_newton_options(binding, monkeypatch, keys):
+@pytest.mark.parametrize('analytic', [False, True])
+def test_newton_options(binding, monkeypatch, keys, analytic):
     """Observe the native calls on a real integration and on reset."""
     from aragog.solver.entropy_solver import EntropySolver
 
@@ -352,8 +353,13 @@ def test_newton_options(binding, monkeypatch, keys):
     solver = EntropySolver.__new__(EntropySolver)
     solver._core_bc, solver._cvode_output_points, solver._max_steps = 'quasi_steady', 2, 100000
 
+    def jacobian(t, y, f, matrix):
+        """Differentiate the exponential decay law."""
+        matrix[:] = -np.eye(len(y))
+        return 0
+
     def integrate(end, rtol):
-        """Use the entropy solver's banded path."""
+        """Compare both Jacobian paths with exponential decay."""
         res = solver._solve_cvode(
             start_time=0.0,
             max_step=np.inf,
@@ -362,6 +368,7 @@ def test_newton_options(binding, monkeypatch, keys):
             atol=1e-10,
             rtol=rtol,
             rhs=lambda t, y: -y,
+            cvode_jacfn=jacobian if analytic else None,
         )
         assert res.cvode_flag == 0
         np.testing.assert_allclose(res.y[:, -1], np.exp(-end), rtol=2e-5)
@@ -370,12 +377,20 @@ def test_newton_options(binding, monkeypatch, keys):
         solver.set_cvode_newton_options(**{k: _OPTIONS[k][1] for k in keys})
     integrate(0.0, 1e-8)
     assert calls == []
-    defaults = {'NonlinConvCoef': 1e-6, 'LSetupFrequency': 1, 'JacEvalFrequency': 1}
+    defaults = {
+        'NonlinConvCoef': 1e-6,
+        'LSetupFrequency': 1,
+        'JacEvalFrequency': 1 if analytic else 50,
+    }
     expected = defaults | dict(_OPTIONS[k] for k in keys)
     for rtol in (1e-8, 1e-7):
         integrate(1.0, rtol)
         assert sorted(calls) == sorted(expected.items())
         calls.clear()
+    solver.set_cvode_newton_options(jac_eval_frequency=1)
+    integrate(1.0, 1e-8)
+    assert sorted(calls) == sorted((defaults | {'JacEvalFrequency': 1}).items())
+    calls.clear()
     solver.set_cvode_newton_options()
     integrate(1.0, 1e-8)
     assert sorted(calls) == sorted(defaults.items())

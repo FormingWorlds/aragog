@@ -107,6 +107,7 @@ def test_core_onset_refuses_bad_first_call_before_record(
     )
     with pytest.raises(RuntimeError, match=error):
         core.item9_cvode_onset(output_points=2)
+    solver.set_cvode_newton_options.assert_called_once_with(jac_eval_frequency=1)
     core.record.assert_not_called()
 
 
