@@ -6,10 +6,11 @@ one right-hand side and a 2-yr solve, without and with the solid rheology ('lid'
 CVODE with the finite-difference Jacobian and with a JAX factory (built with
 ``lid_params=None``). The mesh and the right-hand side must match to rtol 1e-10 and the solve to
 rtol 1e-9, above the round-off between the macOS and Linux builds; a JAX case must have called
-the JAX right-hand side. On the quasi_steady and core_module modes a 5-yr NumPy solve also
-matches its end state and its energy integrals to rtol 1e-8, with tidal and radiogenic heating; the core_module entries come
-from the commit in ``mode_core_module/commit``, which holds the current CMB boundary-layer law. The solver residual and the
-core energy are differences of large terms, so they match to 1e-15 and 1e-12 of the surface
+the JAX right-hand side. Each core mode has a 5-yr NumPy solve with tidal and radiogenic
+heating. Its end state and energy integrals must match to rtol 1e-8. The core_module and
+energy_balance references identify their sources in the mode-specific commit keys.
+The solver residual and the core energy are differences of large terms, so they match to
+1e-15 and 1e-12 of the surface
 energy (measured between macOS and Linux: 8.2e-17 and 2.2e-14); they act only across platforms.
 """
 
@@ -71,8 +72,7 @@ def test_lid_off_path_equals_the_base(reference, rheology, jax):
 @pytest.mark.reference_pinned
 @pytest.mark.parametrize('mode', MODES)
 def test_lid_off_core_mode_equals_the_base(reference, mode):
-    """Off by default, the lid leaves the end state and every energy integral of a 5-yr solve
-    as they were on the base commit, on the quasi_steady and core_module modes."""
+    """Compare the final state and all energy integrals with the lid disabled."""
     from aragog.solver import entropy_solver as es
 
     if not es._CVODE_AVAILABLE:
@@ -81,6 +81,7 @@ def test_lid_off_core_mode_equals_the_base(reference, mode):
     stored = {
         k.split('/', 1)[1]: reference[k] for k in reference if k.startswith(f'mode_{mode}/')
     }
+    assert 'status' in stored, f'Missing reference for {mode}'
     assert int(got['status'][0]) == int(stored['status'][0]) == 0
     assert got['t_end'][0] == pytest.approx(float(stored['t_end'][0]), rel=1e-12)
     np.testing.assert_allclose(got['y_end'], stored['y_end'], rtol=OFF_PATH_RTOL, atol=0)

@@ -17,7 +17,7 @@ N_NODES = 12
 END_YR = 2.0
 S_PROFILE = (3150.0, 3000.0)
 CASES = [(False, False), (True, False), (False, True), (True, True)]
-MODES = ('quasi_steady', 'core_module')
+MODES = ('quasi_steady', 'core_module', 'energy_balance')
 
 
 def case_name(rheology: bool, jax: bool) -> str:
@@ -120,6 +120,8 @@ def mode_probe(core_bc: str, eos_dir) -> dict[str, np.ndarray]:
         n_nodes=N_NODES,
         end_time=5.0,
     )
+    if core_bc == 'energy_balance':
+        assert p.mesh.mixing_length_profile == 'constant'
     if core_module:
         p.boundary_conditions.core_module_params = CORE_MODULE_PARAMS
     p.energy.tidal, p.energy.tidal_array = True, np.array([3.0e-7])
