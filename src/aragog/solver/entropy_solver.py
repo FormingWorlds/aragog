@@ -284,7 +284,7 @@ class _RepeatRefused(Exception):
 # that PROTEUS sets by default, the default 1e-8 and the retry ladder values above them.
 # The keep rule is measured at 1e-8 only: at 1e-9 no measured call missed 10 B, so no repeat ran.
 _LEDGER_REPEAT_MAX_RHO = 0.1
-_REPEAT_FAULTS = (*_CMB_FAULTS, AcceptedStateRangeError, _RepeatRefused)
+_REPEAT_FAULTS = (*_RHS_FAULTS, AcceptedStateRangeError, _RepeatRefused)
 _LID_DIAGNOSTICS = ('_lid_handover_time', '_lid_y', '_lid_active', '_lid_last')
 
 

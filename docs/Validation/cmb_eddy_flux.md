@@ -102,7 +102,7 @@ This case has no plot: each of the 300 states is a single comparison of 2 number
 
 **Why this check exists.** A fault in the mixing-length code can leave a negative or non-finite eddy diffusivity, or a small eddy diffusivity on a stable face that carries heat down the entropy gradient. Such a fault changes the CMB flux and the interior fluxes without a visible error.
 
-**What it tests.** The NumPy `EntropyState.update` calls `check_mlt_diffusivities` on every update with convection on. The check raises `MLTDiffusivityError` when, on a state with finite inputs:
+**What it tests.** The NumPy `EntropyState.update` calls `check_mlt_diffusivities` on every update, even when convection is off. The check raises `MLTDiffusivityError` when, on a state with finite inputs:
 
 - $\kappa_h$ or $\kappa_c$ is negative or not finite on a face;
 - under the onset law ($w > 0$) with a positive `eddy_diffusivity_thermal`, $\kappa_h$ is not 0 on a face with $\partial S/\partial r \ge 0$, other than node 0 below an unstable node 1 with `inner_boundary_condition = 2` and `3`;

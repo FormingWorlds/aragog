@@ -595,7 +595,7 @@ In this section $x = -\partial S/\partial r$, and $a$ is the factor of the invis
 
 ??? info "Test details"
     - Reference: `tests/reference/mlt_switch_width_w0.npz` (builder `tests/reference/build_mlt_switch_width_w0.py`); the 4 CMB-node values in `CMB_NODE_KH` of the test file
-    - Tolerance: relative $10^{-12}$ for the JAX arrays; for the NumPy arrays $5 \times 10^{-10}$ in $\mathrm{d}S/\mathrm{d}t$, $10^{-10}$ in $\kappa_h$ and $\kappa_c$ and $5 \times 10^{-11}$ in $\partial S/\partial r$, above the $1.19 \times 10^{-10}$ between Linux x86-64 and macOS in $\mathrm{d}S/\mathrm{d}t$
+    - Tolerance: relative $10^{-12}$ for the JAX arrays; for the NumPy arrays $5 \times 10^{-10}$ in $\mathrm{d}S/\mathrm{d}t$, $10^{-10}$ in $\kappa_h$ and $\kappa_c$ and $5 \times 10^{-11}$ in $\partial S/\partial r$, above the $1.19 \times 10^{-10}$ between Linux x86-64 and macOS in $\mathrm{d}S/\mathrm{d}t$. For cell 0 of the 4 conductive NumPy profiles with `inner_boundary_condition = 3`, the relative tolerance on $\mathrm{d}S/\mathrm{d}t$ is about $1.523 \times 10^{-9}$ because two nearly equal powers subtract there.
     - Test id: `tests/test_mlt_switch_width.py::test_zero_width_is_the_stored_law_except_at_the_cmb_node`
     - Command: `pytest tests/test_mlt_switch_width.py -k zero_width`
 

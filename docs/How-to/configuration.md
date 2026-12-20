@@ -38,7 +38,7 @@ core_bc = "energy_balance"        # CMB BC mode; default matches PROTEUS product
 outer_radius = 6.371e6            # m
 inner_radius = 3.480e6            # m
 number_of_nodes = 200
-mixing_length_profile = "nearest_boundary"
+mixing_length_profile = "constant"
 core_density = 11000.0            # kg/m^3
 surface_density = 4078.95095544   # kg/m^3 (PROTEUS production default; SPIDER -adams_williamson_rhos)
 gravitational_acceleration = 9.81 # m/s^2 (scalar fallback)
@@ -194,7 +194,7 @@ Spatial discretisation and pressure-density profile.
 | `outer_radius` | m | Planet (mantle top) radius |
 | `inner_radius` | m | CMB radius |
 | `number_of_nodes` | -- | Number of basic-grid nodes (cell faces) |
-| `mixing_length_profile` | str | `"nearest_boundary"` (distance to nearer mesh boundary) or `"constant"` (a fixed fraction of mantle thickness; see `mixing_length_constant_fraction` below); with `outer_boundary_condition = 5`, `"constant"` is refused unless `mixing_length_constant_fraction = 0` |
+| `mixing_length_profile` | str | `"nearest_boundary"` (distance to nearer mesh boundary) or `"constant"` (a fixed fraction of mantle thickness; see `mixing_length_constant_fraction` below). With `inner_boundary_condition = 1` and `core_bc` set to `"energy_balance"` or `"gradient"`, use `"constant"`. Aragog refuses `"nearest_boundary"` because it gives zero mixing length at the CMB. With `outer_boundary_condition = 5`, Aragog refuses `"constant"` unless `mixing_length_constant_fraction = 0` |
 | `mixing_length_constant_fraction` | -- | Fraction of mantle thickness used as the mixing length when `mixing_length_profile = "constant"`. Ignored otherwise. Default 0.25 |
 | `core_density` | kg/m³ | Mean core density; not used with `core_bc = "core_module"`, which takes the core density from the Gaussian profile keys of `core_module_params`, or from `core_profile_file` with `profile_source = "paleos"` ([parameters](../Explanations/core_bc.md#parameters)) |
 | `eos_method` | int | `1` = analytic Adams-Williamson; `2` = external file (`eos_file`) |

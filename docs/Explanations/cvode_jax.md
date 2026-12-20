@@ -12,7 +12,7 @@ The Jacobian describes how the rates of change respond to the state of the mantl
 
 To request a fresh Jacobian every step, call `solver.set_cvode_newton_options(jac_eval_frequency=1)` before `solve()`. For the three solves in the [solid-state convection tutorial](../Tutorials/solid_state_convection.md) on one CPU, finite differences took 1330 s with an update every step and 100 s with the 50-step interval. Both intervals gave the same 15 lines of output. The 1330 s is about 20 times the 68 s of a separate reference run with native CVODE Newton settings.
 
-When `sundials4py` is not installed at runtime, the solver falls back to scipy `Radau` and emits a warning at solve time. scipy `BDF` is also selectable via `solver.solver_method = "bdf"`; both scipy paths are slower than CVODE but work on platforms where the SUNDIALS bindings are unavailable.
+When `sundials4py` is not installed at runtime, the solver falls back to scipy `Radau` and emits a warning at solve time. scipy `BDF` is also selectable via `energy.solver_method = "bdf"`; both scipy paths are slower than CVODE but work on platforms where the SUNDIALS bindings are unavailable.
 
 ## Why JAX
 

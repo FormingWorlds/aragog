@@ -188,7 +188,7 @@ Pressure $P(r)$ is treated as time-invariant. Two options are provided:
 
 ### Time integration
 
-The default integrator is SUNDIALS CVODE via `sundials4py` (`solver_method = "cvode"`), the same modified-Newton, cached-Jacobian solver SPIDER uses. CVODE is paired by default with the JAX-derived analytic Jacobian (`use_jax_jacobian = true`), built by tracing the pure-functional flux computation in `aragog.jax.phase` with `jax.jacrev`. When `sundials4py` is not installed the solver falls back to scipy `Radau` and emits a warning at solve time; scipy `BDF` is also selectable via `solver_method = "bdf"`.
+The default integrator is SUNDIALS CVODE via `sundials4py` (`solver_method = "cvode"`). With the JAX factory (`use_jax_jacobian = true`), Aragog requests a new analytic Jacobian at each step. Without the factory, CVODE uses finite differences and can reuse the Jacobian for up to 50 steps by default. When `sundials4py` is not installed the solver falls back to scipy `Radau` and emits a warning at solve time; scipy `BDF` is also selectable via `solver_method = "bdf"`.
 
 The state and time are nondimensionalised internally before being passed to the integrator (entropy reference $S_\mathrm{ref}$ and time reference $t_\mathrm{ref}$) to avoid precision loss in the BDF tolerance control. Physical units are restored on output.
 
