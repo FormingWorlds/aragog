@@ -115,6 +115,46 @@ def test_roots_and_live_steps(binding, linear):
     np.testing.assert_allclose(result.roots.y, np.full((1, 2), np.exp(-0.5)), rtol=1e-6)
 
 
+@pytest.mark.parametrize('error', [RuntimeError, KeyboardInterrupt])
+def test_interrupted_segment_keeps_accepted_steps(binding, monkeypatch, error):
+    """Include the interrupted segment in the step count after a callback error."""
+    from aragog.solver import entropy_solver as es
+
+    solver = es.EntropySolver.__new__(es.EntropySolver)
+    solver._core_bc, solver._cvode_output_points, solver._max_steps = 'quasi_steady', 2, 100000
+    solver._call_steps = 46
+    segment = None
+
+    def observe(*args, **kwargs):
+        """Keep the live integrator for the step query in the callback."""
+        nonlocal segment
+        segment = binding.CVODE(*args, **kwargs)
+        return segment
+
+    def stop(t, y, g):
+        """Stop at the first accepted step past the limit."""
+        g[0] = 1.0
+        steps = solver._call_steps + segment.num_steps
+        if steps > 50:
+            raise error(steps)
+
+    monkeypatch.setattr(es, '_cvode', observe)
+    with pytest.raises(error) as caught:
+        solver._solve_cvode(
+            start_time=0.0,
+            end_time=1.0,
+            y0=np.ones(3),
+            atol=1e-10,
+            rtol=1e-8,
+            max_step=np.inf,
+            rhs=lambda t, y: -y,
+            phi_cap_rootfn=stop,
+        )
+    assert caught.value.args == (51,)
+    assert segment.num_steps == segment.get_info()['NumSteps'] == 5
+    assert solver._call_steps == 51
+
+
 @pytest.mark.parametrize('site', ['rhs', 'jacfn', 'rootfn'])
 @pytest.mark.parametrize('kind', [ValueError, KeyboardInterrupt, SystemExit])
 def test_callback_error_identity(binding, site, kind):

@@ -5413,11 +5413,10 @@ class EntropySolver:
         if not hasattr(EntropySolver, '_cvode_options_logged'):
             EntropySolver._cvode_options_logged = True
             logger.info('CVODE options in use: %s', cvode_options)
-        cvode_sol = solver.solve(
-            tspan,
-            np.asarray(y0, dtype=float).ravel(),
-        )
-        self._call_steps += solver.num_steps
+        try:
+            cvode_sol = solver.solve(tspan, np.asarray(y0, dtype=float).ravel())
+        finally:
+            self._call_steps += solver.num_steps
 
         cvode_info: dict | None = None
         try:
