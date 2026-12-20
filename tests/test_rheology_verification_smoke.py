@@ -314,23 +314,11 @@ def test_0d_stagnant_lid_reference_and_yield_thinning(validation_plot) -> None:
         ti_25m.append(float(sol_25m.state._lid_state['T_i']))
         dlid_25m.append(float(sol_25m.state._lid_state['d_lid']))
         ftop_25m.append(float(sol_25m.state._heat_flux[-1]))
-    tr_400 = data['trajectory_calibrated_400Myr']['trajectory']
-    np.testing.assert_allclose(
-        t_25m, np.asarray(tr_400['t_yr'][:17], dtype=float), rtol=1.0e-12
-    )
-    np.testing.assert_allclose(
-        np.asarray(ti_25m), np.asarray(tr_400['T_i_1d_K'][:17], dtype=float), rtol=tol_seg
-    )
-    np.testing.assert_allclose(
-        np.asarray(dlid_25m[1:]),
-        np.asarray(tr_400['d_lid_1d_m'][1:17], dtype=float),
-        rtol=tol_seg,
-    )
-    np.testing.assert_allclose(
-        np.asarray(ftop_25m),
-        np.asarray(tr_400['F_top_1d_W_m2'][:17], dtype=float),
-        rtol=tol_seg,
-    )
+    segment = json.loads(ref_path.with_name('ssc_25Myr.json').read_text(encoding='utf-8'))
+    np.testing.assert_allclose(t_25m, segment['t_yr'], rtol=1.0e-12)
+    np.testing.assert_allclose(ti_25m, segment['T_i_K'], rtol=tol_seg)
+    np.testing.assert_allclose(dlid_25m[1:], segment['d_lid_m'][1:], rtol=tol_seg)
+    np.testing.assert_allclose(ftop_25m, segment['F_top_W_m2'], rtol=tol_seg)
 
     # 4. Pinned and live (E300, N = 100) steady-state yield-ceiling thinning ratios at (0.25, 0.25)
     steady_thinning = data['steady_yield_thinning']
