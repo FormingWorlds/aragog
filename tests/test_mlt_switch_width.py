@@ -36,9 +36,13 @@ W = 1.0e-8  # width of the smooth switch, the default
 REF = Path(__file__).parent / 'reference' / 'mlt_switch_width_w0.npz'
 REF_COMMIT = 'be9aa5eab2252f84aa143b1c8828f21fa5bc5bec'  # release 26.12.18, hard switch
 G, ALPHA, T, CP = 9.81, 3.0e-5, 4000.0, 1000.0  # the fields of _mesh and _phase
-# rtol per key group of the stored reference: 4 to 10 times the largest spread measured between
-# macOS arm64 and Linux x86-64 (1.19e-10 in dS/dt, 2.42e-11 in kappa, 5.33e-12 in dS/dr, 0 in JAX).
+# Relative tolerances for the stored NumPy profiles.
 REF_RTOL = {'_dSdt': 5e-10, '_kh': 1e-10, '_kc': 1e-10, '_dSdr': 5e-11}
+# For BC 3, two conductive powers near 2.46e11 W leave only 1.06e8 W in the first cell.
+# The two pressure gradients give a combined sensitivity below 1.4e3 W/Pa. One ulp in
+# the pressure law's exponential can shift the rounded pressures by two spacings.
+CMB_RATE_RTOL = 1.4e3 * (2 * np.spacing(1.46e11)) / 1.05e8
+CMB_RATE_KEYS = {f'np_bc3_d{d:g}_dSdt' for d in (0.0, 2e-7, 0.002, 0.02)}
 # kappa_h at the CMB node of 4 NumPy profiles: (stored value, value of this law). The stored code
 # takes max(MLT[1], floor[0]). Here nearest_boundary gives l[0] = 0, leaving only floor[0].
 CMB_NODE_KH = {
@@ -161,6 +165,9 @@ def test_zero_width_is_the_stored_law_except_at_the_cmb_node(validation_plot):
             1e-12,
         )
         target = expect[key]
+        if key in CMB_RATE_KEYS:
+            rtol = np.full_like(target, rtol)
+            rtol[0] = CMB_RATE_RTOL
         if not np.allclose(value, target, rtol=rtol, atol=0.0):
             bad[key] = float(np.max(np.abs(value - target) / np.abs(target).clip(1e-300)))
     assert not bad, f'max relative difference per key: {bad}'
