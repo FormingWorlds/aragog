@@ -130,7 +130,7 @@ class EnergyConfig:
         kappa_h copied from node 1 at the CMB with inner boundary condition 2 or 3.
         Negative settings specify constant values before the thermal floor acts.
         Default 1e-8. Zero gives the hard switch. A positive width must lie in [1e-30, 1e3]
-        and requires convective_threshold 0 at configuration and state initialisation.
+        and requires convective_threshold 0 at construction, on assignment and at state initialisation.
     bottom_up_grav_sep : bool
         SPIDER-analogue bottom-up gate for the gravitational
         mass-flux: only allow melt/solid separation across an
@@ -250,7 +250,6 @@ class EnergyConfig:
     kappah_floor: float = 10.0
     convective_threshold: float = attrs.field(
         default=CONVECTIVE_THRESHOLD_DEFAULT,
-        validator=lambda _inst, _attr, value: check_convective_threshold(value),
     )
     mlt_switch_width: float = attrs.field(
         default=MLT_SWITCH_WIDTH_DEFAULT,
@@ -275,3 +274,9 @@ class EnergyConfig:
         validator=attrs.validators.optional(attrs.validators.in_(('fixed', 'rate'))),
     )
     tidal_array: npt.NDArray = attrs.Factory(lambda: np.array([0.0], dtype=float))
+
+    @convective_threshold.validator
+    def _check_threshold(self, _attribute: attrs.Attribute, value: float) -> None:
+        """Reject a positive threshold while the smooth switch is active."""
+        check_convective_threshold(value)
+        check_mlt_switch_width(self.mlt_switch_width, value)
