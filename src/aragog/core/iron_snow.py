@@ -57,6 +57,7 @@ TOL = 1e-13  # composition tolerance of the rules
 GRAD_TOL = 1e-15  # an outward change of F above -GRAD_TOL counts as rising
 ZONE_OPEN = 1e-6  # a zone more than this above F mixes again
 _BISECT = 64
+_SOLVE_AFTER = 200  # passes before zones over a liquid run are set on their fixed point
 _MAX_PASSES = 100_000
 _LIQUIDUS = AlloyLiquidus({'S': 0.0})
 
@@ -367,6 +368,63 @@ def _check(col: Column, s0: float, m0: float) -> None:
         raise RuntimeError('mass does not close')
 
 
+def _pass(col: Column, f: np.ndarray) -> bool:
+    """One pass of the 4 rules; returns whether a rule acted."""
+    acted, inside = _front(col, f)
+    swept = _sweep(col, f)
+    _mix(col)
+    if inside or swept:
+        acted |= _displace(col)
+    return acted or swept
+
+
+def _solve_zones(col: Column, f: np.ndarray) -> Column | None:
+    """The fixed point of zones over runs of liquid in 1 step, or None.
+
+    Zones over liquid hotter than its freezing composition shed iron that melts in the liquid,
+    and the volume rule lifts liquid back into them, so the passes approach the fixed point only
+    as 1 / n. At the fixed point each block of zones fills its room on its freezing composition
+    and the liquid run directly below it takes the rest of the sulfur. The state is returned
+    only when 1 more pass changes nothing.
+
+    Raises
+    ------
+    RuntimeError
+        When a block of zones needs more sulfur than it and the liquid run below it hold.
+    """
+    out = col.copy()
+    room = out.mass - out.solid()
+    n, i, changed = out.mass.size, 0, False
+    while i < n:
+        if out.kind[i] != LIQUID:
+            i += 1
+            continue
+        lo, hi = _liquid_run(out, i)
+        z = hi + 1
+        while z < n and out.kind[z] == ZONE:
+            z += 1
+        if z > hi + 1:
+            run, zones = slice(lo, hi + 1), slice(hi + 1, z)
+            m_run = math.fsum(out.m[run]) + math.fsum(out.m[zones]) - math.fsum(room[zones])
+            if abs(m_run - math.fsum(room[run])) > 1e-12 * out.mass.sum():
+                return None
+            s_run = math.fsum(out.s[run]) + math.fsum(out.s[zones])
+            s_run -= math.fsum(f[zones] * room[zones])
+            if s_run < -TOL * m_run:
+                raise RuntimeError(
+                    f'the zones in shells {hi + 1} to {z - 1} need more sulfur than they and the '
+                    'liquid below them hold; the shell model has no state at this knot'
+                )
+            x_run = max(s_run, 0.0) / math.fsum(room[run])
+            if np.any(x_run < f[run] - TOL):
+                return None
+            out.m[zones], out.s[zones] = room[zones], f[zones] * room[zones]
+            out.m[run], out.s[run] = room[run], room[run] * x_run
+            changed = True
+        i = z
+    return out if changed and not _pass(out.copy(), f) else None
+
+
 def advance(col: Column, x_on) -> None:
     """Move the column in place to the fixed point of the 4 rules at one knot.
 
@@ -394,13 +452,11 @@ def advance(col: Column, x_on) -> None:
     if col.m_ic > 0.0:  # the round-off of earlier knots goes into the inner core
         col.m_ic = max(math.fsum(col.mass) - math.fsum(col.m), 0.0)
     s0, m0 = math.fsum(col.s), math.fsum(col.m) + col.m_ic
-    for _ in range(_MAX_PASSES):
-        acted, inside = _front(col, f)
-        swept = _sweep(col, f)
-        _mix(col)
-        if inside or swept:
-            acted |= _displace(col)
-        if not (acted or swept):
+    for n in range(1, _MAX_PASSES + 1):
+        if not _pass(col, f):
+            break
+        if n % _SOLVE_AFTER == 0 and (fixed := _solve_zones(col, f)) is not None:
+            col.m, col.s, col.kind, col.m_ic = fixed.m, fixed.s, fixed.kind, fixed.m_ic
             break
     else:
         raise RuntimeError(f'the shell rules reach no fixed point in {_MAX_PASSES} passes')
