@@ -81,9 +81,9 @@ def _basic(state, name):
     return np.asarray(getattr(state.phase_basic, name)()).ravel()
 
 
-def _jax_twin(state, mesh, dSdr, kappah_floor, D, edt=1.0, node_1=False, w=0.0):
-    """JAX ``compute_mlt`` on the basic-node properties of ``state``."""
-    n = dSdr.size
+def _mlt_inputs(state):
+    """Return JAX material properties and geometry for a direct state at 10 m/s²."""
+    n = state._dSdr.size
     props = PhaseProperties(
         temperature=jnp.asarray(_basic(state, 'temperature')),
         density=jnp.asarray(_basic(state, 'density')),
@@ -98,6 +98,12 @@ def _jax_twin(state, mesh, dSdr, kappah_floor, D, edt=1.0, node_1=False, w=0.0):
         capacitance=jnp.ones(n),
     )
     jmesh = _mesh(n, ml=jnp.asarray(state._mixing_length), gravity=10.0)
+    return props, jmesh
+
+
+def _jax_twin(state, mesh, dSdr, kappah_floor, D, edt=1.0, node_1=False, w=0.0):
+    """JAX ``compute_mlt`` on the basic-node properties of ``state``."""
+    props, jmesh = _mlt_inputs(state)
 
     def run(floor):
         params = PhaseParams(

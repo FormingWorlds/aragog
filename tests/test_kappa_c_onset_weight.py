@@ -18,6 +18,7 @@ import pytest
 
 from aragog.jax.phase import PhaseParams, compute_mlt
 from aragog.utilities import onset_ramp
+from tests.conftest import needs_eos
 from tests.test_jax_kappah_floor_mask import _mesh, _phase
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(60)]
@@ -147,3 +148,99 @@ def test_numpy_constant_mode_kappa_c_takes_no_weight(surface):
     state, the surface node included when its temperature is held."""
     _, _, kc = _numpy_state(U, -5.0, surface=surface)
     np.testing.assert_array_equal(kc, np.full(kc.size, 5.0))
+
+
+def _held_state(length):
+    """Hold the surface of a direct state at its own temperature with length in metres."""
+    from tests.test_cmb_eddy_diffusivity import _state, _update
+
+    state, mesh = _state(kappah_floor=0.0, mixing_length=length)
+    _update(state, mesh, [], 0.7)
+    entropy = float(np.ravel(state._entropy_basic)[-1])
+    temperature = float(np.ravel(state.phase_basic.temperature())[-1])
+    state.set_surface_temperature(entropy, temperature, 50000.0)
+    _update(state, mesh, [], 0.7)
+    assert state._dSdr[-1] < 0
+    return state, mesh
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.reference_pinned
+@needs_eos
+def test_surface_chemical_weight_is_independent_of_the_thermal_floor(validation_plot):
+    """Compare EntropyState and compute_mlt against the cubic onset law at a held surface."""
+    from tests.test_cmb_eddy_diffusivity import _mlt_inputs, _update
+
+    state, mesh = _held_state(1.0e5)
+    x = -state._dSdr[-1]
+    u = np.linspace(0.05, 1.25, 25)
+    numpy, jax = [], []
+    for value in u:
+        state._mlt_switch_width = x / value
+        _update(state, mesh, [], 0.7)
+        props, geometry = _mlt_inputs(state)
+        params = PhaseParams(mlt_switch_width=x / value, kappah_floor=0.0)
+        kh, kc = compute_mlt(
+            jnp.asarray(state._dSdr), props, geometry, params, surface_floor=False
+        )
+        np.testing.assert_allclose(state.eddy_diffusivity[-1], kh[-1], rtol=1.0e-12)
+        assert kh[-1] > 0
+        numpy.append(state._kappac[-1] / kh[-1])
+        jax.append(kc[-1] / kh[-1])
+    t = np.minimum(u, 1.0)
+    expected = t * t * (3.0 - 2.0 * t)
+    np.testing.assert_allclose(jax, expected, rtol=1.0e-12)
+    np.testing.assert_allclose(numpy, expected, rtol=1.0e-12)
+    validation_plot(lambda: _plot_weight(u, expected, numpy, jax), 'surface_chemical_weight')
+
+
+def _plot_weight(u, expected, numpy, jax):
+    """Plot the two weights against the imposed ratio of gradient to width."""
+    import matplotlib.pyplot as plt
+
+    fig, ax = plt.subplots(figsize=(5.6, 3.8))
+    ax.plot(u, expected, label='Cubic law')
+    ax.plot(u, numpy, 'o', fillstyle='none', label='NumPy')
+    ax.plot(u, jax, '+', label='JAX')
+    ax.set(xlabel='−(dS/dr) / w', ylabel='Chemical weight')
+    legend = fig.legend(loc='lower center', ncol=3, frameon=False)
+    fig.tight_layout(rect=(0, 0.14, 1, 1))
+    fig.canvas.draw()
+    assert legend.get_window_extent().y1 < ax.get_tightbbox(fig.canvas.get_renderer()).y0
+    return fig
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    'length,width,chemical', [(0.0, W, 1.0), (1.0e5, 0.0, 1.0), (1.0e5, W, -5.0)]
+)
+@needs_eos
+def test_held_surface_limits(length, width, chemical):
+    """The surface has no thermal floor, and a negative factor sets a constant diffusivity."""
+    from tests.test_cmb_eddy_diffusivity import _update
+
+    state, mesh = _held_state(length)
+    state._mlt_switch_width = width
+    state._eddy_diff_chem = chemical
+    state._kappah_floor = 1.0e6
+    _update(state, mesh, [], 0.7)
+    raw = state.eddy_diffusivity[-1]
+    assert raw < 1.0e6
+    assert state._kappac[-1] == pytest.approx(-chemical if chemical < 0 else raw)
+    if not length:
+        assert raw == 0.0
+
+
+@needs_eos
+@pytest.mark.physics_invariant
+def test_stable_held_surface_has_no_scaled_diffusion():
+    """A stable surface has no chemical mixing even with a finite mixing length."""
+    from tests.test_cmb_eddy_diffusivity import _update
+
+    state, mesh = _held_state(1.0e5)
+    entropy, temperature, _ = state._surface_temperature_bc
+    state.set_surface_temperature(entropy, temperature, 100.0)
+    state._mlt_switch_width = W
+    _update(state, mesh, [], 0.1)
+    assert state._dSdr[-1] > 0
+    assert state._kappac[-1] == 0.0
