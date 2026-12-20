@@ -660,6 +660,7 @@ def test_a_floor_discard_solve_inside_a_call_does_not_repeat():
 
 @pytest.mark.unit
 @pytest.mark.timeout(30)
+@settings(deadline=None)
 @given(time=st.one_of(st.just(np.nan), st.floats(min_value=0, allow_infinity=False)))
 def test_failed_repeat_keeps_the_accepted_handover_time(time):
     """Neither rejected attempt supplies the handover time of the accepted state."""

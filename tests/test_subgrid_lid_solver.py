@@ -1520,6 +1520,85 @@ def _top_at(eos, dS, end=1.0, heating=None):
     return s
 
 
+@pytest.mark.parametrize('fault', ['_set_lid_open_reference', '_compute_step_energy_integrals'])
+def test_failed_solve_keeps_the_open_part_flux(eos, monkeypatch, fault):
+    """The accepted surface flux needs the reference temperature of the accepted call."""
+    from tests.test_lid_open_flux_instep import _open_solver
+
+    solver = _open_solver(eos, G=10.0)
+    solver.solve()
+    accepted = solver._solution
+    flux = float(solver.get_state().heat_flux[-1])
+    reference = solver._lid_T_m0
+    entropy = solver._S0[: solver._n_stag].copy()
+    entropy[-1] += 200.0
+    solver.set_initial_entropy(entropy)
+
+    def refuse(*args):
+        """Refuse the warmer start before or after it sets the reference."""
+        if fault == '_set_lid_open_reference':
+            assert solver._lid_T_m0 is None
+        else:
+            assert solver._lid_T_m0 > reference
+            assert solver._solution is not accepted
+        raise RuntimeError('refuse warmer start')
+
+    with monkeypatch.context() as patch:
+        patch.setattr(solver, fault, refuse)
+        with pytest.raises(RuntimeError, match='refuse warmer start'):
+            solver.solve()
+    assert solver._solution is accepted
+    assert solver._lid_T_m0 == reference
+    assert solver.get_state().heat_flux[-1] == flux
+
+
+def test_failed_solve_keeps_the_supplied_initial_lid(eos, monkeypatch):
+    """A fresh entropy profile on retry must still use the supplied lid."""
+    solver = _solver(eos)
+    solver.set_initial_lid(0.0, 0.0, handover_time=7.5)
+
+    def refuse():
+        """Stop after the initial lid passes its start check."""
+        raise ValueError('refuse start')
+
+    with monkeypatch.context() as patch:
+        patch.setattr(solver, '_sync_top_node', refuse)
+        with pytest.raises(ValueError, match='refuse start'):
+            solver.solve()
+    assert solver._lid_init == (0.0, 0.0)
+    solver.set_initial_entropy(3050.0)
+    np.testing.assert_array_equal(solver._S0[-2:], [0.0, 0.0])
+    solver.solve()
+    assert solver._lid_init is None
+    assert solver.get_state().lid_handover_time == pytest.approx(7.5)
+
+
+def test_interrupt_after_handover_restores_the_live_lid(eos, monkeypatch):
+    """An interrupted transfer to the mesh leaves the accepted live lid in place."""
+    solver = _top_at(eos, 0.2, end=0.1)
+    solver.solve()
+    accepted = solver._solution
+    delta = solver.get_state().lid_delta
+    assert delta > 0.0 and np.isnan(solver._lid_handover_time)
+    solver.parameters.solver.end_time = 1.0
+    interrupt = KeyboardInterrupt()
+
+    def refuse(*args):
+        """Interrupt only after the longer call transfers the lid."""
+        assert solver._solution is not accepted
+        assert 0.1 < solver._lid_handover_time < 1.0
+        assert solver._solution.y[-2, -1] == 0.0
+        raise interrupt
+
+    with monkeypatch.context() as patch:
+        patch.setattr(solver, '_compute_step_energy_integrals', refuse)
+        with pytest.raises(KeyboardInterrupt) as caught:
+            solver.solve()
+    assert caught.value is interrupt and solver._solution is accepted
+    state = solver.get_state()
+    assert state.lid_delta == delta and np.isnan(state.lid_handover_time)
+
+
 @pytest.mark.parametrize('fault', ['_sync_top_node', '_compute_step_energy_integrals'])
 def test_failed_second_solve_keeps_the_accepted_handover_time(eos, monkeypatch, fault):
     """Only a successful shorter solve can replace the accepted handover by a live lid."""
@@ -1534,6 +1613,9 @@ def test_failed_second_solve_keeps_the_accepted_handover_time(eos, monkeypatch, 
     def refuse(*args):
         """Refuse the call before integration or after the trial solution is available."""
         assert np.isnan(solver._lid_handover_time)
+        if fault == '_compute_step_energy_integrals':
+            assert solver._solution is not accepted
+            assert solver._solution.t[-1] == pytest.approx(time / 2)
         raise RuntimeError('refuse second solve')
 
     with monkeypatch.context() as patch:
