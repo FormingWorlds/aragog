@@ -249,6 +249,45 @@ def test_the_volume_rule_keeps_the_liquid_mass_of_a_long_run(seed):
     assert fill.max() <= 2.0 * np.spacing(col.mass.max())
 
 
+_NEAR_TIES = [
+    (0.02000000000001, 0.02, 0.03, 0.03),
+    (0.02, 0.019999999, 0.03, 0.03),
+    (0.025, 0.02499999999999, 0.025, 0.03),
+]
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('f', _NEAR_TIES)
+def test_a_front_shell_that_is_almost_inner_core_settles(f):
+    """Near a tie of F the front fills the centre shell up to a room of ~5e-8 of its mass. The
+    iron that the front still moves there is below the round-off of the inner core, so the
+    liquid of that shell keeps a deficit of a fraction of an ulp of the core mass; the rules
+    must leave it there and reach their fixed point."""
+    col = _column(np.ones(4), 0.02)
+    snow.advance(col, np.array(f))
+    assert (col.mass - col.solid())[0] < 1e-6
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('deficit', [1e-13, 1e-12, 3e-12])
+def test_a_spread_deficit_next_to_a_full_front_shell_settles(deficit):
+    """A deficit in the top zone spreads over the live shells, also over a front shell with a
+    room of ~5e-8 of its mass. After 1 spread every shell holds its share of the deficit, so
+    the spread does not act again and the passes settle."""
+    f = np.array(_NEAR_TIES[1])
+    col = _column(np.ones(4), 0.02)
+    snow.advance(col, f)
+    col.m[-1] -= deficit
+    col.s[-1] = col.m[-1] * f[-1]
+    s0 = math.fsum(col.s)
+    snow._displace(col)
+    live = col.kind != snow.SOLID
+    gap = (col.mass - col.solid() - col.m)[live]
+    assert gap.max() < 0.5 * deficit
+    assert any(not snow._pass(col, f) for _ in range(10))
+    assert abs(math.fsum(col.s) - s0) <= 1e-12 * s0
+
+
 @pytest.mark.physics_invariant
 def test_zones_over_hot_liquid_reach_their_fixed_point():
     """Zones over liquid that is hotter than its freezing composition shed iron that melts below,
