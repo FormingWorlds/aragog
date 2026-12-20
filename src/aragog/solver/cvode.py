@@ -229,8 +229,9 @@ class CVODE:
     def get_info(self):
         """Return the counters for the most recent solve.
 
-        A setup error leaves no counters. After a callback error, only
-        NumSteps is available, and only if the step query succeeded.
+        An input or setup error leaves no counters. If integration or a native
+        counter query raises, only NumSteps is available, and only if its query
+        succeeds. A negative solver flag alone leaves all counters available.
         """
         return self._info.copy()
 

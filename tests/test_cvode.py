@@ -127,28 +127,41 @@ def test_failed_restart_clears_counters(binding, state, reason):
     assert solver.num_steps == 0
 
 
-@pytest.mark.parametrize('interrupt', [False, True])
-def test_counter_error_preserves_callback_error(binding, monkeypatch, interrupt):
+@pytest.mark.parametrize('fault', [None, RuntimeError, KeyboardInterrupt])
+def test_counter_error_preserves_callback_error(binding, monkeypatch, fault):
     """Only an interrupt during the step query can replace the callback error."""
     error = ValueError('callback')
-    fault = KeyboardInterrupt() if interrupt else RuntimeError('counter')
-    queries = []
+    failure = fault() if fault else None
+    queries = 0
 
     def fail(*args):
         """Interrupt the integration."""
         raise error
 
-    def query(mem, name):
-        """Record the failed query."""
-        queries.append(name)
-        raise fault
+    def query(mem):
+        """Fail the native step query by status code or exception."""
+        nonlocal queries
+        queries += 1
+        if failure is not None:
+            raise failure
+        return -1, 0
 
-    solver = binding.CVODE(fail, rtol=1e-8, atol=1e-10)
-    monkeypatch.setattr(binding, '_counter', query)
-    with pytest.raises((ValueError, RuntimeError, KeyboardInterrupt)) as caught:
+    solver = binding.CVODE(decay, rtol=1e-8, atol=1e-10)
+    assert solver.solve([0, 1], np.ones(2)).flag == 0
+    assert solver.num_steps > 0
+    solver.rhs = fail
+    monkeypatch.setattr(binding.cvodes, 'CVodeGetNumSteps', query)
+    observed = None
+    try:
         solver.solve([0, 1], np.ones(2))
-    assert caught.value is (fault if interrupt else error)
-    assert queries == ['NumSteps']
+    except (ValueError, RuntimeError, KeyboardInterrupt) as exc:
+        observed = exc
+    if fault is KeyboardInterrupt:
+        assert observed is failure
+        assert observed.__context__ is error
+    else:
+        assert observed is error
+    assert queries == 1
     assert solver.get_info() == {}
     assert solver.num_steps == 0
 
@@ -265,6 +278,16 @@ def test_failure_explanations(binding):
     assert {'TOO_MUCH_WORK', 'FIRST_RHSFUNC_ERR', 'RTFUNC_FAIL'} <= failures
     assert set(binding.FAILURE_REASONS) == failures
     assert all(reason.strip() for reason in binding.FAILURE_REASONS.values())
+
+
+def test_native_statistics_failure(binding, monkeypatch):
+    """Report a native counter error even after CVODE stops at the work limit."""
+    solver = binding.CVODE(decay, rtol=1e-8, atol=1e-10, max_steps=1)
+    monkeypatch.setattr(binding.cvodes, 'CVodeGetNumJacEvals', lambda mem: (-1, 0))
+    with pytest.raises(ValueError, match='NumJacEvals returned SUNDIALS code -1'):
+        solver.solve([0, 1], np.ones(2))
+    assert solver.get_info() == {'NumSteps': 1}
+    assert solver.num_steps == 1
 
 
 def test_failed_interval(binding):

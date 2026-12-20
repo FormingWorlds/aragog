@@ -5585,9 +5585,9 @@ class EntropySolver:
         and the run keeps the repeat when its check ran, did not skip the call, and
         ``_repeat_keeps`` passes it: ``cmb_ledger`` then holds the repeat's terms and
         ``'repeat_of'`` the refused ones, and the solution has ``cmb_ledger_repeat`` True.
-        ``_call_steps`` totals accepted CVODE steps across segments, including refused
-        attempts and nested floor calls. An interrupted segment contributes only if the
-        step query succeeds. The SciPy solver contributes no CVODE steps.
+        ``_call_steps`` counts the internal steps CVODE accepts across all segments of
+        this call, including a run the ledger rejects, its repeat and nested floor
+        calls. An interrupted segment contributes only if the step query succeeds.
 
         ``_cmb_ledger_repeats`` counts the repeats started and the failed ones (an interrupt is
         not a failed one). A floor-discard solve inside a call never repeats. A repeat that is
