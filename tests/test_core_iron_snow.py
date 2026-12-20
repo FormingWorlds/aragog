@@ -164,7 +164,8 @@ def test_zone_shell_rains_into_the_liquid_below():
 @pytest.mark.parametrize('profile', ['bottom_up', 'top_down', 'middle'])
 def test_rules_hold_over_many_knots(profile, x0):
     """Over 40 knots of three freezing profiles, each shell holds its mass, no liquid lies inside
-    the inner core, Fe and S close to round-off, and the inner core never shrinks."""
+    the inner core, Fe and S close to round-off, and the inner core shrinks by round-off at most
+    (the start of each knot sets it to the mass less the liquid)."""
     n = 30
     r = (np.arange(n) + 0.5) / n
     shape = {'bottom_up': 1.4 - r, 'top_down': 0.4 + r, 'middle': 1.0 - 2.0 * (r - 0.55) ** 2}
@@ -174,7 +175,7 @@ def test_rules_hold_over_many_knots(profile, x0):
     for k in range(1, 41):
         snow.advance(col, x0 * (0.8 + 0.01 * k) * shape[profile] / shape[profile].max() * 1.3)
         _invariants(col, s0, m0)
-        assert col.m_ic >= last
+        assert col.m_ic >= last - 1e-14 * m0
         last = col.m_ic
 
 

@@ -391,6 +391,8 @@ def advance(col: Column, x_on) -> None:
         )
     if not np.all(np.isfinite(f) & (f >= 0.0) & (f < 1.0)):
         raise ValueError('the freezing composition must be finite and in [0, 1)')
+    if col.m_ic > 0.0:  # the round-off of earlier knots goes into the inner core
+        col.m_ic = max(math.fsum(col.mass) - math.fsum(col.m), 0.0)
     s0, m0 = math.fsum(col.s), math.fsum(col.m) + col.m_ic
     for _ in range(_MAX_PASSES):
         acted, inside = _front(col, f)
