@@ -710,7 +710,9 @@ class EntropyState:
                 self._convective_threshold * self._is_convective,
             )
         if self._surface_temperature_bc is not None:
-            floor_mask[-1] = False  # no floor at a surface held at its temperature
+            # The chemical diffusivity still uses the onset weight at this face.
+            floor_mask = floor_mask.copy()
+            floor_mask[-1] = False
 
         # Buoyancy |superadiabatic| = alpha * T * max(-dS/dr, 0) / Cp, at least alpha*T*D/Cp
         # on unstable nodes.
