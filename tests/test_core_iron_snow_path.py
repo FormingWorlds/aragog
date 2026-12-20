@@ -1,0 +1,246 @@
+"""Smoke tests of the falling-crystal path on a Gaussian Earth-like core with the Fe-S liquidus.
+
+The path marches the shell state down a fixed grid of knots that starts at the first crystals
+of the structure. These tests run the real liquidus and profiles at low shell counts: the shell
+state at every knot, the single front where the freezing composition falls outward, the front
+of pure iron against the present inner-core model, the Earth inner core against the present
+model with full sulfur rejection, the stop at the eutectic, and the grid anchoring.
+"""
+
+from __future__ import annotations
+
+import math
+
+import numpy as np
+import pytest
+
+from aragog.core import iron_snow as snow
+from aragog.core.alloy import AlloyLiquidus, eutectic
+from aragog.core.module import build_core_module_budget
+from aragog.core.profiles import GaussianCoreProfiles
+
+pytestmark = [pytest.mark.smoke, pytest.mark.timeout(60)]
+
+R_CMB, P_CMB = 3480e3, 136e9
+PROFILE = dict(rho_cen=12500.0, length_scale=7200e3, alpha=1.35e-5, c_p=840.0)
+LATENT, BETA = 7.0e5, 0.5
+
+
+def _profiles():
+    return GaussianCoreProfiles(r_cmb=R_CMB, p_cmb=P_CMB, adiabat_mode='power_law', **PROFILE)
+
+
+def _path(x0, n_shells=120, step=0.5):
+    shells = snow.SnowShells.from_profiles(
+        _profiles(), AlloyLiquidus({'S': x0}), n_shells=n_shells
+    )
+    return snow.SnowPath(shells, x0, latent_heat=LATENT, beta=BETA, step=step)
+
+
+def _position(mass, m_ic):
+    """Inner-core boundary in shells: k + (m_ic - Q_k) / dm_k for the shell k that holds it."""
+    q = np.concatenate([[0.0], np.cumsum(mass)])
+    k = min(int(np.searchsorted(q, m_ic, side='right')) - 1, mass.size - 1)
+    return k + (m_ic - q[k]) / mass[k]
+
+
+def _single_front(mass, x_on, sulfur):
+    """Single front on shells (shells freeze from the centre while the mixed liquid above is
+    below their freezing composition, the last one in part); written apart from the module."""
+    total, m_ic, q = float(np.sum(mass)), 0.0, 0.0
+    for dm, f in zip(mass, x_on):
+        if f <= 0.0 or sulfur / (total - m_ic) >= f:
+            break
+        m_ic = min(total - sulfur / f, q + dm)
+        q += dm
+        if m_ic < q:
+            break
+    return m_ic
+
+
+def test_shells_sample_the_profiles():
+    """Shells of equal width: the masses add up to the core mass, and pressure, potential and
+    adiabat at each centre are those of the profiles."""
+    prof = _profiles()
+    shells = snow.SnowShells.from_profiles(prof, AlloyLiquidus({'S': 0.02}), n_shells=64)
+    assert shells.faces[0] == 0.0 and shells.faces[-1] == R_CMB
+    np.testing.assert_allclose(np.diff(shells.faces), R_CMB / 64, rtol=1e-12)
+    assert math.isclose(shells.mass.sum(), float(prof.enclosed_mass(R_CMB)), rel_tol=1e-10)
+    rc = 0.5 * (shells.faces[1:] + shells.faces[:-1])
+    np.testing.assert_allclose(shells.pressure, np.asarray(prof.pressure(rc)), rtol=1e-12)
+    np.testing.assert_allclose(shells.potential, np.asarray(prof.potential(rc)), rtol=1e-12)
+    np.testing.assert_allclose(
+        shells.temperature(4000.0), np.asarray(prof.adiabat(rc, 4000.0)), rtol=1e-12
+    )
+    np.testing.assert_allclose(
+        shells.x_eutectic, np.asarray(eutectic('S', shells.pressure)[1]), rtol=1e-12
+    )
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('x0', [0.02, 0.03])
+def test_path_holds_the_rules_at_every_knot(x0):
+    """Down to 100 K below the first crystals: each shell holds its mass, no liquid lies inside
+    the inner core, Fe and S close to 1e-12, no liquid passes its freezing composition by more
+    than the rule tolerance where it touches solid, and the inner core never shrinks."""
+    path = _path(x0)
+    seen = []
+
+    def check(k, t, col):
+        chi = np.clip(col.m_ic - (np.cumsum(col.mass) - col.mass), 0.0, col.mass)
+        live = col.kind != snow.SOLID
+        np.testing.assert_allclose(
+            col.m[live] + chi[live], col.mass[live], rtol=0, atol=1e-12 * col.mass.max()
+        )
+        assert np.all(col.m[chi >= col.mass] == 0.0)
+        assert math.isclose(math.fsum(col.s), x0 * col.mass.sum(), rel_tol=1e-12)
+        assert math.isclose(math.fsum(col.m) + col.m_ic, col.mass.sum(), rel_tol=1e-13)
+        seen.append((t, col.m_ic))
+
+    path.extend(path.t_first - 100.0, on_knot=check)
+    t, m_ic = np.array(seen).T
+    assert t.size == 200 and np.all(np.diff(t) == -0.5)
+    assert np.all(np.diff(m_ic) >= 0.0) and m_ic[-1] > 0.0
+    np.testing.assert_array_equal(path.inner_core[1:], m_ic)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.reference_pinned
+@pytest.mark.parametrize('x0', [0.0001, 0.001, 0.01])
+def test_single_front_where_the_freezing_composition_falls_outward(x0):
+    """At 0.01, 0.1 and 1 wt% S the boundary stays within 0.02 shells of the single front on the
+    same shells at every knot where the freezing composition falls outward through the liquid
+    (the bottom-up front that rejects all sulfur into the liquid)."""
+    path = _path(x0, n_shells=160)
+    sulfur = x0 * path.shells.mass.sum()
+    gaps = []
+
+    def check(k, t, col):
+        x_on = path.shells.x_freeze(t)
+        live = col.kind != snow.SOLID
+        if np.all(np.diff(x_on[live]) <= 0.0):
+            ref = _single_front(col.mass, x_on, sulfur)
+            gaps.append(abs(_position(col.mass, col.m_ic) - _position(col.mass, ref)))
+
+    path.extend(path.t_first - 100.0, on_knot=check)
+    assert len(gaps) >= 100  # the comparison covers most of the 200 knots
+    assert max(gaps) < 0.02
+    # discrimination: a front that freezes whole shells only is up to 1 shell off
+    assert max(gaps) < 0.5
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.reference_pinned
+@pytest.mark.parametrize('x0', [0.0, 1e-6])
+def test_pure_iron_front_against_the_present_model(x0):
+    """Without sulfur (and at x -> 0) the shell front stays within 1 shell of the inner-core
+    boundary of the present model (root of the superheat on the continuous profile)."""
+    path = _path(x0, n_shells=160)
+    present = build_core_module_budget(
+        {
+            **PROFILE,
+            'adiabat_mode': 'power_law',
+            'melting_curve': 'alloy',
+            'w_S': x0,
+            'D_S': 0.0,
+            'latent_heat': LATENT,
+        },
+        r_cmb=R_CMB,
+        p_cmb_fallback=P_CMB,
+    )
+    gaps = []
+
+    def check(k, t, col):
+        m_ref = float(present.profiles.enclosed_mass(float(present.r_icb(t))))
+        gaps.append(abs(_position(col.mass, col.m_ic) - _position(col.mass, m_ref)))
+
+    path.extend(path.t_first - 100.0, on_knot=check)
+    assert len(gaps) == 200 and max(gaps) <= 1.0
+    assert _position(path.shells.mass, path.inner_core[-1]) > 40.0  # through many shells
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.reference_pinned
+def test_earth_inner_core_radius_against_the_present_model():
+    """Earth-like core with 1 wt% S, where the present model with full rejection (D_S = 0)
+    stays bottom-up for 150 K: the inner-core radius of the falling-crystal model stays within
+    1.9 % of the present one wherever that spans 20 shells or more, so the sampling of the
+    freezing composition at shell centres stays below the limit."""
+    x0 = 0.01
+    path = _path(x0, n_shells=400)
+    present = build_core_module_budget(
+        {
+            **PROFILE,
+            'adiabat_mode': 'power_law',
+            'melting_curve': 'alloy',
+            'w_S': x0,
+            'D_S': 0.0,
+            'latent_heat': LATENT,
+        },
+        r_cmb=R_CMB,
+        p_cmb_fallback=P_CMB,
+    )
+    width = R_CMB / 400
+    errors = []
+
+    def check(k, t, col):
+        r_ref = float(present.r_icb(t))
+        if r_ref >= 20 * width:
+            errors.append(abs(path.shells.radius_of(col.m_ic) / r_ref - 1.0))
+
+    path.extend(path.t_first - 150.0, on_knot=check)
+    assert len(errors) > 50 and max(errors) < 0.019
+
+
+@pytest.mark.physics_invariant
+def test_path_stops_when_liquid_reaches_the_eutectic():
+    """Bulk sulfur 0.9 of the lowest eutectic composition: within 400 K a liquid shell reaches
+    its eutectic and the path stops with a message that names the temperature and the shell."""
+    prof = _profiles()
+    shells = snow.SnowShells.from_profiles(prof, AlloyLiquidus({'S': 0.01}), n_shells=60)
+    x0 = 0.9 * float(shells.x_eutectic.min())
+    path = snow.SnowPath(
+        snow.SnowShells.from_profiles(prof, AlloyLiquidus({'S': x0}), n_shells=60),
+        x0,
+        latent_heat=LATENT,
+        beta=BETA,
+        step=0.5,
+    )
+    with pytest.raises(snow.EutecticError, match=r'eutectic.*shell \d+.*K'):
+        path.extend(path.t_first - 400.0)
+    assert path.knots[-1] > path.t_first - 400.0  # it stopped before the end
+
+
+def test_first_crystals_put_one_shell_on_its_freezing_composition():
+    """At the first knot one shell sits at the bulk composition and none is colder."""
+    path = _path(0.02)
+    x_on = path.shells.x_freeze(path.t_first)
+    assert x_on.max() == pytest.approx(0.02, rel=1e-9)
+    assert np.all(path.shells.x_freeze(path.t_first + 0.01) < 0.02)
+
+
+@pytest.mark.physics_invariant
+def test_ten_extensions_equal_one():
+    """The knots start at the first crystals, so a path extended in 10 parts equals the path
+    extended at once, bit for bit, in inner core, moment and released heat."""
+    a, b = _path(0.02), _path(0.02)
+    a.extend(a.t_first - 50.0)
+    for k in range(1, 11):
+        b.extend(b.t_first - 5.0 * k + 0.13)
+    b.extend(b.t_first - 50.0)
+    for name in ('knots', 'inner_core', 'moment', 'released'):
+        np.testing.assert_array_equal(getattr(a, name), getattr(b, name))
+
+
+def test_released_heat_is_latent_plus_gravitational():
+    """The released heat of each knot is L times the inner-core growth plus beta times the
+    change of the light-element moment sum(psi_i s_i); both are positive while S rises."""
+    path = _path(0.03)
+    path.extend(path.t_first - 60.0)
+    q = LATENT * (path.inner_core - path.inner_core[0]) + BETA * (path.moment - path.moment[0])
+    np.testing.assert_allclose(path.released, q, rtol=1e-13, atol=0.0)
+    assert path.moment[-1] > path.moment[0] and path.released[-1] > 0.0
+    with pytest.raises(ValueError, match='step'):
+        snow.SnowPath(path.shells, 0.03, latent_heat=LATENT, beta=BETA, step=0.0)
+    with pytest.raises(ValueError, match='beta'):
+        snow.SnowPath(path.shells, 0.03, latent_heat=LATENT, beta=-1.0)

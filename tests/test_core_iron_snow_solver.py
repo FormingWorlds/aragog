@@ -1,0 +1,210 @@
+"""The falling-crystal core in the entropy solver: commit, retry, lifts, stops and the ledger.
+
+The shell state of the core moves only when ``set_initial_entropy`` accepts the end of the
+last call: a call starts from the committed state and writes its end apart. So a call that
+the caller rejects (``reset()``, the entry state vector, a shorter call) counts 0 times. The
+core sits at 300 GPa at its top, which puts its first crystals (5918 K at 1 wt% S) above a
+liquid mantle base, so a call of a few decades crosses many knots.
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import logging
+
+import numpy as np
+import pytest
+
+from tests.conftest import entropy_eos_copy, needs_eos
+
+pytestmark = [
+    pytest.mark.integration,
+    pytest.mark.timeout(300),
+    needs_eos,
+    pytest.mark.skipif(importlib.util.find_spec('sundials4py') is None, reason='needs CVODE'),
+]
+
+FALL = {
+    'rho_cen': 12500.0,
+    'length_scale': 7200e3,
+    'alpha': 1.35e-5,
+    'c_p': 840.0,
+    'p_cmb': 300e9,
+    'adiabat_mode': 'power_law',
+    'melting_curve': 'alloy',
+    'w_S': 0.01,
+    'D_S': 0.0,
+    'beta_S': 0.5,
+    'latent_heat': 7.0e5,
+    'q_radio': 0.0,
+    'freezing': 'fall',
+}
+
+
+@pytest.fixture(scope='module')
+def eos():
+    from tests.test_entropy_solver_bc_dispatch_smoke import EOS_DIR
+
+    return entropy_eos_copy(EOS_DIR, identity_alpha=True)
+
+
+def _params(end, lid=False, method='cvode', core=None):
+    from tests.test_entropy_solver_bc_dispatch_smoke import _build
+
+    p = _build(core_bc='core_module', outer_bc=1, inner_bc=1, n_nodes=10, end_time=end)
+    p.energy.solver_method = method
+    p.energy.use_jax_jacobian = False
+    p.boundary_conditions.core_module_params = dict(core or FALL)
+    p.boundary_conditions.subgrid_lid = lid
+    p.boundary_conditions.normalize()
+    return p
+
+
+def _solver(eos, end, lid=False, above=0.5, core=None):
+    """A solver whose core starts ``above`` K over its first crystals, on a liquid base."""
+    from aragog.solver.entropy_solver import EntropySolver
+
+    s = EntropySolver(_params(end, lid, core=core), entropy_eos=eos)
+    s.initialize()
+    s.set_initial_core_temperature(s.core_snow.path.t_first + above)
+    s.set_initial_entropy(np.linspace(7000.0, 6700.0, s._n_stag))
+    return s
+
+
+def _end(s):
+    return np.asarray(s._solution.y)[:, -1]
+
+
+def _next_call(s, start, end, t_core=None):
+    """The next call as a coupled run makes it: reset, then the entropy of the last end."""
+    y = _end(s)
+    s.parameters.solver.start_time, s.parameters.solver.end_time = start, end
+    s.reset()
+    s.set_initial_core_temperature(float(y[s._n_stag + 1]) if t_core is None else t_core)
+    s.set_initial_entropy(y[: s._n_stag])
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('lid', [False, True])
+def test_a_rejected_call_counts_zero_times(eos, lid):
+    """A call the caller rejects, followed by a shorter call from the same entry state vector
+    (``reset()``, the entry vector, solve again), ends bit for bit where the shorter call alone
+    ends, in the state vector and in the shells; the next call then starts from its end."""
+    a = _solver(eos, 100.0, lid)
+    entry = a._S0.copy()
+    a.solve()
+    rejected = a.core_snow.result
+    a.parameters.solver.end_time = 40.0
+    a.reset()
+    a._S0 = entry.copy()
+    a.solve()
+    b = _solver(eos, 40.0, lid)
+    b.solve()
+    np.testing.assert_array_equal(_end(a), _end(b))
+    assert a.core_snow.result == b.core_snow.result
+    # the rejected call grew more crystals, so counting it would show
+    assert rejected.inner_core > 1.2 * b.core_snow.result.inner_core > 0.0
+    for s in (a, b):
+        _next_call(s, 40.0, 60.0)
+    assert a.core_snow.entry == b.core_snow.entry == b.core_snow.result
+
+
+@pytest.mark.physics_invariant
+def test_ten_calls_follow_the_knots_of_one_call(eos):
+    """The knots start at the first crystals, not at a call start: 10 calls of 5 yr build the
+    same knots as 1 call of 50 yr, and end within the call tolerance of it."""
+    one = _solver(eos, 50.0)
+    one.solve()
+    ten = _solver(eos, 5.0)
+    ten.solve()
+    for k in range(1, 10):
+        _next_call(ten, 5.0 * k, 5.0 * (k + 1))
+        ten.solve()
+    k1, k10 = one.core_snow.path.knots, ten.core_snow.path.knots
+    m = min(k1.size, k10.size)
+    assert m > 8
+    np.testing.assert_array_equal(k1[:m], k10[:m])
+    assert k1[0] == one.core_snow.path.t_first
+    r1, r10 = one.core_snow.result, ten.core_snow.result
+    assert r10.t_core == pytest.approx(r1.t_core, abs=1e-3)
+    assert r10.inner_core == pytest.approx(r1.inner_core, rel=2e-3)
+
+
+@pytest.mark.physics_invariant
+def test_the_core_ledger_closes_through_the_first_crystals(eos):
+    """A call from 0.5 K above the first crystals books the heat the core loses as the heat the
+    mantle takes, to 1e-6; the released latent and gravitational heat is a part of it that
+    a ledger without the shells would miss."""
+    s = _solver(eos, 60.0)
+    s.solve()
+    out = s.get_state()
+    res = s.core_snow.result
+    assert res.inner_core > 0.0 and res.t_min == res.t_core
+    assert out.step_dE_core_J == pytest.approx(-out.step_dE_F_cmb_J, rel=1e-6)
+    released = s.core_snow.path.released_at(res.t_min)
+    assert 0.05 < released / abs(out.step_dE_core_J) < 0.95
+
+
+@pytest.mark.physics_invariant
+def test_a_lifted_core_holds_its_crystals_and_warns_once(eos, caplog):
+    """A core lifted 50 K above its lowest temperature (as an impact does) keeps its crystals:
+    the call goes on, and 1 warning names both limits (no melting, no mixing) and gives
+    T_core - T_min; a second call of the same excursion does not warn again."""
+    s = _solver(eos, 40.0)
+    s.solve()
+    held = s.core_snow.result
+    with caplog.at_level(logging.WARNING, logger='fwl.aragog'):
+        _next_call(s, 40.0, 42.0, t_core=held.t_core + 50.0)
+        s.solve()
+        _next_call(s, 42.0, 44.0)
+        s.solve()
+    notes = [r.getMessage() for r in caplog.records if 'mix' in r.getMessage()]
+    assert len(notes) == 1
+    assert 'melt' in notes[0] and f'{held.t_core + 50.0 - held.t_min:.1f} K' in notes[0]
+    assert s.core_snow.result.inner_core == held.inner_core
+    assert s.core_snow.result.t_min == held.t_min
+
+
+def test_cooling_set_outside_a_call_stops(eos):
+    """A start below the lowest temperature of a core with crystals would skip the heat of the
+    crystals between them: it stops with a message, and the committed state stays."""
+    s = _solver(eos, 40.0)
+    s.solve()
+    _next_call(s, 40.0, 41.0)
+    before = s.core_snow.entry
+    with pytest.raises(ValueError, match='below'):
+        _next_call(s, 41.0, 42.0, t_core=before.t_min - 5.0)
+    assert s.core_snow.entry == before
+
+
+def test_a_start_below_the_first_crystals_stops(eos):
+    """A solver that starts with crystals (a resume or a cold start) has no shell history to
+    start from: it stops with a message that names the first crystals."""
+    with pytest.raises(ValueError, match='first crystals'):
+        _solver(eos, 1.0, above=-1.0)
+
+
+def test_a_structure_change_with_crystals_stops(eos):
+    """A new core structure with crystals present stops with a message; the same change on a
+    core without crystals goes on."""
+    s = _solver(eos, 40.0)
+    s.solve()
+    s.parameters.boundary_conditions.core_module_params = {**FALL, 'p_cmb': 301e9}
+    with pytest.raises(ValueError, match='structure'):
+        _next_call(s, 40.0, 41.0)
+    hot = _solver(eos, 0.5, above=200.0)
+    hot.solve()
+    hot.parameters.boundary_conditions.core_module_params = {**FALL, 'p_cmb': 301e9}
+    _next_call(hot, 0.5, 1.0)
+    assert hot.core_snow.path.t_first != s.core_snow.path.t_first
+
+
+@pytest.mark.parametrize('method', ['radau', 'bdf'])
+def test_fall_needs_cvode(eos, method):
+    """The scipy methods are refused with 'fall' by name; the present budget still takes them."""
+    from aragog.solver.entropy_solver import EntropySolver
+
+    with pytest.raises(ValueError, match='cvode'):
+        EntropySolver(_params(1.0, method=method), entropy_eos=eos).initialize()
+    plain = {k: v for k, v in FALL.items() if k != 'freezing'}
+    EntropySolver(_params(1.0, method=method, core=plain), entropy_eos=eos).initialize()
