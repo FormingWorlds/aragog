@@ -9,7 +9,7 @@ Use this page to choose an integrator, set its tolerances, get a stalled run mov
 
 | `solver_method` | Solver | When to use |
 |-----------------|---------|-------------|
-| `"cvode"` | SUNDIALS CVODE via `sundials4py` | The default for all normal runs. The Newton convergence coefficient is `1e-6`. CVODE sets up the linear solver and updates the Jacobian at each step. Use `EntropySolver.set_cvode_newton_options` to override these settings. Required for the JAX-traced analytic Jacobian path. |
+| `"cvode"` | SUNDIALS CVODE via `sundials4py` | The default for all normal runs. The Newton convergence coefficient is `1e-6`. Aragog requests a linear solver setup each step. The Jacobian refresh interval is 1 step for an analytic Jacobian and 50 steps for finite differences. Use `EntropySolver.set_cvode_newton_options` to override these settings. Required for the JAX-traced analytic Jacobian path. |
 | `"radau"` | scipy `solve_ivp(method="Radau")` | Pure-Python fallback when `sundials4py` is not installed. Fully implicit. Reliable on smooth profiles, but stalls at the rheological transition on long cooling runs. |
 | `"bdf"` | scipy `solve_ivp(method="BDF")` | Pure-Python fallback. Cheaper per step than Radau, weaker at sharp Jacobians. Use it only for quick smoke tests. |
 

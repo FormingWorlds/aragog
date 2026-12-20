@@ -61,7 +61,7 @@ The semi-discrete ODE system $\mathbf{y}'(t) = \mathbf{f}(t, \mathbf{y})$ is adv
 | `"radau"` | scipy `Radau` | Standalone tests when `sundials4py` is not installed |
 | `"bdf"` | scipy `BDF` | Alternative scipy path |
 
-CVODE adapts the step size and solves the implicit equations by Newton iteration. Aragog requests a linear solver setup every step and can reuse a finite-difference Jacobian. See [CVODE with JAX](cvode_jax.md#why-cvode) for the Newton settings.
+CVODE adapts the step size and solves the implicit equations by Newton iteration. By default, Aragog requests a linear solver setup every step. It requests a Jacobian update every step for an analytic Jacobian and every 50 steps for finite differences. See [CVODE with JAX](cvode_jax.md#why-cvode) for the Newton settings.
 
 The default `use_jax_jacobian = true` selects automatic differentiation when a JAX factory is registered. Otherwise CVODE uses finite differences. If Aragog cannot import `sundials4py`, it issues a warning and uses scipy Radau.
 

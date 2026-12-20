@@ -21,7 +21,7 @@ def test_0d_stagnant_lid_reference_and_yield_thinning(validation_plot) -> None:
     """Compare 1-D stagnant-lid cooling and yield thinning against the 0-D reference model.
 
     At 1.5625 Myr, rtol 1e-8 gives an interior temperature about 0.03 K below
-    the result at rtol 1e-10. The 25 Myr test and its reference use rtol 1e-9.
+    the result at rtol 1e-10. Both 25 Myr trajectories use rtol 1e-9 and atol scale 0.1.
 
     The comparison fails the derived 0-D reference bounds on both the 4.5 Gyr secular
     cooling trajectory (5 % on T_i, 22 % on d_lid) and the steady-state yield-ceiling
@@ -47,7 +47,7 @@ def test_0d_stagnant_lid_reference_and_yield_thinning(validation_plot) -> None:
 
     This test verifies the Korenaga (2009) Table 1 a_nu provenance and published
     Solomatov & Moresi (2000) a_nu = 0.53 reference trajectory, runs a live 25 Myr 1-D
-    trajectory integration against the 5-start round-off spread tolerance, and evaluates
+    trajectory integration against an independent reference, and evaluates
     live 1-D yielded states (E300 N = 100 steady states and the 1601.47 K spherical
     cooling state at 0.5 * tau_d_lid) so loss of lid yielding is caught directly.
     """

@@ -8,9 +8,9 @@ This document explains *why* CVODE+JAX is the production default, *how* the fact
 
 The mantle equations are stiff. Near the rheological transition, at melt fraction $\phi \approx 0.4$, the heat flux can change rapidly. Conductive cells far from the transition can evolve much more slowly.
 
-The Jacobian describes how the rates of change respond to the state of the mantle. The entropy solver requests a linear solver setup every step (`LSetupFrequency = 1`). The dimensionless coefficient for Newton convergence is `NonlinConvCoef = 1e-6`. The update interval is 1 step for an analytic Jacobian and 50 steps for finite differences.
+The Jacobian describes how the rates of change respond to the state of the mantle. The entropy solver requests a linear solver setup every step (`LSetupFrequency = 1`). The dimensionless coefficient for Newton convergence is `NonlinConvCoef = 1e-6`. The requested interval between Jacobian updates (`JacEvalFrequency`) is 1 step for an analytic Jacobian and 50 steps for finite differences. CVODE can request a new Jacobian sooner if convergence fails.
 
-To request a fresh Jacobian every step, call `solver.set_cvode_newton_options(jac_eval_frequency=1)` before `solve()`. In one CPU run of the [solid-state convection tutorial](../Tutorials/solid_state_convection.md), this cost 1330 s with finite differences, about 20 times the 68 s of the reference run with native CVODE Newton settings. The 50-step interval took 100 s and gave the same displayed values.
+To request a fresh Jacobian every step, call `solver.set_cvode_newton_options(jac_eval_frequency=1)` before `solve()`. For the three solves in the [solid-state convection tutorial](../Tutorials/solid_state_convection.md) on one CPU, finite differences took 1330 s with an update every step and 100 s with the 50-step interval. Both intervals gave the same 15 lines of output. The 1330 s is about 20 times the 68 s of a separate reference run with native CVODE Newton settings.
 
 When `sundials4py` is not installed at runtime, the solver falls back to scipy `Radau` and emits a warning at solve time. scipy `BDF` is also selectable via `solver.solver_method = "bdf"`; both scipy paths are slower than CVODE but work on platforms where the SUNDIALS bindings are unavailable.
 
@@ -51,14 +51,14 @@ result = solver.solve()
 
 `eos_jax`, `phase_params`, `mesh_arrays` and `boundary_params` are the JAX pytrees of the EOS tables, the phase parameters, the mesh and the boundary conditions (`EntropyEOS_JAX`, `PhaseParams`, `MeshArrays`, `BoundaryParams`), `heating` is the internal heating per cell that does not change with time \[W/kg\] (tidal), and `radio` is the 5-tuple `(heat_prod, abundance, concentration, t0_years, half_life_years)` of the isotopes, or `()`, so that the trace evaluates the radiogenic heating at the integrator time; the 3 `core_module` arguments are needed only for `core_bc = "core_module"`. The PROTEUS wrapper rebuilds the mesh and boundary pytrees from the live solver on every call. `solve()` calls `factory(scales, core_bc_mode)` and hands the pair `(rhs, jac)` to CVODE; `build_jax_rhs_and_jacobian` also returns a dict of diagnostics. CVODE calls `rhs(t, y, ydot)` and `jac(t, y, fy, J)` on nondimensional time and state. Both callables are JIT-compiled on first call; subsequent calls hit the compiled binary directly.
 
-When `use_jax_jacobian = true` but no factory is registered (e.g. standalone Aragog tests), the solver silently falls back to CVODE's default finite-difference Jacobian. This is intentional: a standalone run needs no factory. A registered factory that raises `UnsupportedCoreBCError` (`core_bc` `bower2018` or `gradient`, which have no JAX right-hand side) gives the same fallback after a warning; any other factory error stops the solve.
+When `use_jax_jacobian = true` but no factory is registered (e.g. standalone Aragog tests), CVODE uses finite differences with the 50-step interval by default. This is intentional: a standalone run needs no factory. A registered factory that raises `UnsupportedCoreBCError` (`core_bc` `bower2018` or `gradient`, which have no JAX right-hand side) gives the same fallback after a warning; any other factory error stops the solve.
 
 ## When to opt out
 
 Use `use_jax_jacobian = false` when:
 
 - Debugging an integrator divergence and you want a numerical Jacobian as a sanity reference.
-- Reproducing pre-JAX runs bit-for-bit (the FD path is the historical default for older tags).
+- Comparing two runs that both use finite differences. Match the Newton settings and tolerances as well.
 
 Use `solver_method = "radau"` or `"bdf"` when:
 
