@@ -5661,8 +5661,9 @@ class EntropySolver:
         (or None) under ``'repeat'``.
 
         With the surface lid enabled, the hand-over time records the transfer to the mesh.
-        If ``solve()`` raises, the solver puts back the solution and the hand-over time (yr)
-        that it held at the start of the call, also when a repeat fails or is interrupted.
+        If ``solve()`` raises, including on an interrupt or a failed repeat, the solver
+        restores the solution, hand-over time (yr), reference temperature of the open part
+        (K) and any supplied initial lid that it held at the start of the call.
 
         Raises
         ------
@@ -5676,6 +5677,8 @@ class EntropySolver:
         s0 = np.copy(getattr(self, '_S0', None))
         counts = dict(self._cmb_ledger_counts)
         handover = getattr(self, '_lid_handover_time', math.nan)
+        lid_reference = getattr(self, '_lid_T_m0', None)
+        lid_init = getattr(self, '_lid_init', None)
         try:
             try:
                 self._solve_call(_floor_discard, start)
@@ -5693,6 +5696,8 @@ class EntropySolver:
             if _lid_slots(self):
                 self._solution = start
                 self._lid_handover_time = handover
+                self._lid_T_m0 = lid_reference
+                self._lid_init = lid_init
             raise
 
     def _repeat_call(self, miss, rtol, start, s0, counts) -> None:

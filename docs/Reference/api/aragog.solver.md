@@ -25,7 +25,8 @@ The solver checks the CMB closure of each `energy_balance`, `gradient` and `core
 
 With the [surface lid](../../Explanations/surface_lid.md) enabled, `lid_handover_time` gives the time in years when the lid transfers to the mesh.
 
-- If `solve()` raises, the solver puts back the solution and the hand-over time (yr) that it held at the start of the call, also when a repeat fails or is interrupted.
+- If `solve()` raises, including on an interrupt or a failed repeat, the solver restores the solution and the hand-over time (yr) that it held at the start of the call.
+- The solver also restores the reference temperature (K) for the open part of the surface, so `get_state()` uses the accepted reference for the surface heat flux. A lid supplied with `set_initial_lid()` remains available for the retry.
 - A successful solve reports `NaN` if the lid remains active. After a [restart](../../Explanations/surface_lid.md#restarting-a-run) with the lid already on the mesh, the solver reports the supplied time or `NaN` if the time is unknown.
 
 `aragog.solver.energy_stream` evaluates the per-call energy integrals and the node checks over every accepted CVODE step in chunks of 2048 nodes while the solve runs. A node is passed on once CVODE has returned the output time after it, so the memory of a call grows with the steps of one output interval (at most `max_steps`), not with its step count.
