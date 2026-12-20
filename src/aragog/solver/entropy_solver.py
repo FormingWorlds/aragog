@@ -1694,6 +1694,8 @@ class EntropySolver:
         Loaded P-S EOS tables.
     """
 
+    _call_steps = 0
+
     # callable(t_nodes, Y_nodes, aux) -> ndarray (n, 7)
     _cvode_step_powers_batch: Callable[..., Any] | None = None
     # Also keep every quadrature node of a CVODE solve as ``energy_trace`` (for tests).
@@ -5254,10 +5256,10 @@ class EntropySolver:
         if not hasattr(EntropySolver, '_cvode_options_logged'):
             EntropySolver._cvode_options_logged = True
             logger.info('CVODE options in use: %s', cvode_options)
-        cvode_sol = solver.solve(
-            tspan,
-            np.asarray(y0, dtype=float).ravel(),
-        )
+        try:
+            cvode_sol = solver.solve(tspan, np.asarray(y0, dtype=float).ravel())
+        finally:
+            self._call_steps += solver.num_steps
 
         cvode_info: dict | None = None
         try:
@@ -5601,6 +5603,8 @@ class EntropySolver:
         RuntimeError
             When the refused attempt changed the start state, so no repeat can run.
         """
+        if _start is _CALL_START:
+            self._call_steps = 0
         start = getattr(self, '_solution', None) if _start is _CALL_START else _start
         s0 = np.copy(getattr(self, '_S0', None))
         counts = dict(self._cmb_ledger_counts)
