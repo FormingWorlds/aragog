@@ -196,6 +196,23 @@ def test_round_off_of_the_mass_balance_goes_into_the_inner_core():
     assert fill.max() <= 2.0 * np.spacing(total)
 
 
+@pytest.mark.physics_invariant
+def test_zones_over_hot_liquid_reach_their_fixed_point():
+    """Zones over liquid that is hotter than its freezing composition shed iron that melts below,
+    and the volume rule lifts liquid back into them, so the passes approach the fixed point only
+    as 1 / n. The advance reaches it: the zones hold all the sulfur on their freezing
+    composition, and 1 more advance at the same knot changes nothing."""
+    f = np.array([0.0, 0.03, 0.03])
+    col = _column([1.0, 1.0, 1.0], 0.02)
+    snow.advance(col, f)
+    np.testing.assert_allclose(col.s / col.m, [0.0, 0.03, 0.03], rtol=0.0, atol=1e-15)
+    assert col.m_ic == 0.0
+    again = col.copy()
+    snow.advance(again, f)
+    for name in ('m', 's', 'kind'):
+        np.testing.assert_array_equal(getattr(again, name), getattr(col, name))
+
+
 def test_column_refuses_bad_input():
     """A negative or non-finite shell mass, a composition outside [0, 1) and a potential of
     another length are refused before any state exists."""

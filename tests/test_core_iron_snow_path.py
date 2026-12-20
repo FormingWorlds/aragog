@@ -264,6 +264,56 @@ def test_released_heat_does_not_depend_on_the_path_length():
         a.released_at(0.5 * (a.knots[-2] + a.knots[-1]))
 
 
+def _zone_path():
+    """0.01 wt% S on a steep adiabat (alpha 3e-5), 64 shells: from about knot 100, 2 zones at the
+    top lie over a run of liquid at F = 0. At knot 160 the shells need 0.99996 of the sulfur on
+    their freezing composition, at knot 161 1.008 of it."""
+    prof = GaussianCoreProfiles(
+        rho_cen=13000.0, length_scale=8e6, r_cmb=3480e3, p_cmb=136e9, alpha=3e-5, c_p=850.0
+    )
+    shells = snow.SnowShells.from_profiles(prof, AlloyLiquidus({'S': 1e-4}), n_shells=64)
+    return snow.SnowPath(shells, 1e-4, latent_heat=7.5e5, beta=0.8)
+
+
+@pytest.mark.physics_invariant
+def test_zones_over_a_hot_run_reach_their_fixed_point_on_a_path():
+    """The path reaches knot 160, where a state exists, and its state there is a fixed point."""
+    path = _zone_path()
+    path.extend(path.t_first - 160 * path.step)
+    assert len(path.knots) == 161
+    col = path._col.copy()
+    snow.advance(col, path.shells.x_freeze(path.knots[-1]))
+    for name in ('m', 's', 'kind'):
+        np.testing.assert_array_equal(getattr(col, name), getattr(path._col, name))
+
+
+def test_zones_that_need_more_sulfur_than_the_liquid_holds_stop():
+    """At knot 161 the zones need more sulfur than they and the liquid below them hold: the path
+    stops with a message that names it and keeps the knots before it."""
+    path = _zone_path()
+    with pytest.raises(RuntimeError, match='more sulfur than'):
+        path.extend(path.t_first - 161 * path.step)
+    assert len(path.knots) == 161
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.timeout(180)
+def test_the_direct_solve_keeps_the_states_the_passes_reach(monkeypatch):
+    """Up to knot 159 the passes reach the fixed point, at many knots only after more than 200
+    passes. With the direct solve the path keeps the inner core of the passes, and its released
+    heat differs by more than 0 and at most beta max|psi| TOL M: the passes stop within TOL of
+    the freezing composition, the solve puts each zone on it."""
+    fast = _zone_path()
+    fast.extend(fast.t_first - 159 * fast.step)
+    monkeypatch.setattr(snow, '_SOLVE_AFTER', snow._MAX_PASSES + 1)
+    slow = _zone_path()
+    slow.extend(slow.t_first - 159 * slow.step)
+    np.testing.assert_array_equal(fast.inner_core, slow.inner_core)
+    sh = fast.shells
+    bound = fast.beta * np.abs(sh.potential).max() * snow.TOL * sh.mass.sum()
+    assert 0.0 < np.max(np.abs(fast.released - slow.released)) <= bound
+
+
 @pytest.mark.physics_invariant
 def test_table_capacity_integrates_to_the_released_heat():
     """The capacity the core rate takes from the table integrates to the released heat that
