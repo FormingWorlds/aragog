@@ -247,6 +247,12 @@ def _strip(col: Column, f: np.ndarray, i: int) -> bool:
     m_run, s_run = math.fsum(col.m[run]), math.fsum(col.s[run])
     if target <= 0.0 or m_run <= 0.0 or not s_run < (target - TOL) * m_run:
         return False
+    if f[lo] <= 0.0 and not np.any(col.kind[:lo] == LIQUID):
+        raise RuntimeError(
+            f'the mixed layer of shells {lo} to {hi} would send iron to the inner core through '
+            f'liquid above the melting point of iron (shell {lo}); the shell model does not '
+            f'cover this layer'
+        )
     iron = m_run - s_run / target
     col.m[run] -= iron * col.m[run] / m_run
     _rain(col, lo, iron)
