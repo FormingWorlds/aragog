@@ -115,6 +115,17 @@ def test_roots_and_live_steps(binding, linear):
     np.testing.assert_allclose(result.roots.y, np.full((1, 2), np.exp(-0.5)), rtol=1e-6)
 
 
+def test_get_info_returns_independent_counters(binding):
+    """A caller can edit a report without a change to the solver's step count."""
+    solver = binding.CVODE(decay, rtol=1e-8, atol=1e-10)
+    assert solver.solve([0, 1], np.ones(1)).flag == 0
+    steps = solver.num_steps
+    assert steps > 0
+    report = solver.get_info()
+    report['NumSteps'] = 0
+    assert solver.get_info()['NumSteps'] == solver.num_steps == steps
+
+
 @pytest.mark.parametrize(('state', 'reason'), [([np.nan], 'finite state'), ([1.0], 'lband')])
 def test_failed_restart_clears_counters(binding, state, reason):
     """A validation or setup error leaves no counters from the preceding solve."""
