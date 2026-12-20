@@ -1265,7 +1265,7 @@ class SolverOutput:
     # equal the cumulative ``dE_predicted_cons`` (using frozen-mass
     # Q_*_total) to numerical precision; the residual against this is
     # the true conservation check. Set to NaN when no entropy_eos.
-    Cp_eff: float  # effective heat capacity [J/kg/K]
+    Cp_eff: float  # cell-mass-weighted specific heat [J/kg/K], NaN without positive mass
     F_heat_total: float  # total heating flux [W/m^2]; the source mass of Q_radio_total
     F_cmb: float  # step-average heat flux at CMB (basic node 0) [W/m^2], signed
     # positive-out-of-core; the trapezoidal time-mean over the solver call. With
@@ -1539,7 +1539,13 @@ class SolverOutput:
                 'Conservation-grade integrated enthalpy with frozen structural mass',
                 fill_value_nan=True,
             )
-            _scalar('Cp_eff', self.Cp_eff, 'J kg-1 K-1', 'Mass-weighted mean heat capacity')
+            _scalar(
+                'Cp_eff',
+                self.Cp_eff,
+                'J kg-1 K-1',
+                'Cell-mass-weighted mean specific heat',
+                fill_value_nan=True,
+            )
             _scalar('F_heat_total', self.F_heat_total, 'W m-2', 'Total internal heating flux')
             _scalar(
                 'F_cmb',
@@ -7706,9 +7712,9 @@ class EntropySolver:
         # crystallised, freezing the helpfile Phi and breaking
         # PROTEUS's stop-criterion + structure-update bookkeeping.
         # Matches the rootfn formula bit-for-bit.
-        mass_total_for_phi = float(np.sum(mass_stag))
-        if mass_total_for_phi > 0.0:
-            Phi_global = float(np.sum(phi_stag * mass_stag) / mass_total_for_phi)
+        cell_mass_total = float(np.sum(mass_stag))
+        if cell_mass_total > 0.0:
+            Phi_global = float(np.sum(phi_stag * mass_stag) / cell_mass_total)
         else:
             Phi_global = float(np.mean(phi_stag))
 
@@ -7744,7 +7750,11 @@ class EntropySolver:
         E_th = float(np.sum(mass_stag * Cp_stag * T_stag))
 
         # Effective heat capacity (mass-weighted mean Cp)
-        Cp_eff = float(np.sum(mass_stag * Cp_stag)) / max(M_mantle, 1.0)
+        Cp_eff = (
+            float(np.sum(mass_stag * Cp_stag)) / cell_mass_total
+            if cell_mass_total > 0.0
+            else float('nan')
+        )
 
         # EOS-consistent mantle integrated enthalpy [J]. Falls back
         # to NaN when no entropy EOS is loaded (e.g. const_properties

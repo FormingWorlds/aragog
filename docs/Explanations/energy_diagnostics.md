@@ -52,6 +52,16 @@ The count depends on the settings:
 
 Each solve logs one INFO line, at its first `get_state()`, with the count, the number of stable interior faces, the 2 largest fluxes, the convective flux and gradient of the CMB face, and the CMB heat into the core as a positive number. The CMB convective flux in this line is 0 with `core_bc = 'core_module'`, whose CMB node carries the conductive closure. The 3 fields and `step_dE_F_cmb_down_J` are in `SolverOutput` and in this line; the NetCDF snapshot does not hold them.
 
+## Mean specific heat
+
+What does `Cp_eff` measure?
+It is the mean specific heat in J/(kg K). Multiply each cell specific heat by the cell mass, add the products and divide by the total cell mass.
+In partly molten cells the default blend includes latent heat. It can differ from $T/(\partial T/\partial S)_P$ for the blended temperature $T$ at entropy $S$ and pressure $P$.
+The mean uses the full cell masses in `mass_stag`, even when the heating calculation treats the lid separately.
+The mean is undefined unless the total cell mass is positive. The NetCDF file uses NaN for a missing mean.
+
+**Where this is checked.** [Mean specific heat of the mantle](../Validation/numerics.md#mean-specific-heat-of-the-mantle).
+
 ## Reported CMB flux column
 
 `SolverOutput.F_cmb`, written to the `F_cmb` column of `runtime_helpfile.csv`, is the conserved step-average of the core-mantle-boundary heat flux over the solver call, not an end-of-step snapshot. It is the same trapezoidal time-mean the energy budget uses,

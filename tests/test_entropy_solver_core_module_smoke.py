@@ -1189,3 +1189,21 @@ def test_a_zero_span_call_reports_no_tolerance_scale(shared_eos, method):
     out = solver.get_state()
     assert out.step_dE_core_J == 0.0
     assert math.isnan(out.step_core_tol_J)
+
+
+@pytest.mark.physics_invariant
+def test_heat_capacity_is_the_mass_weighted_cell_mean(shared_eos):
+    """The mass-weighted mean uses the latent heat blend in the mush."""
+    solver = _build('energy_balance', shared_eos, s_init='driven')
+    solver.solve()
+    out = solver.get_state()
+    assert out.status == 0
+    assert solver.parameters.phase_mixed.cp_blend == 'latent'
+    assert np.all((out.phi_stag > 0) & (out.phi_stag < 1))
+    cp = np.asarray(solver.state.phase_staggered.heat_capacity()).ravel()
+    mass = out.mass_stag.ravel()
+    mean = np.average(cp, weights=mass)
+    mesh_value = np.dot(mass, cp) / out.M_mantle
+    assert abs(mesh_value / mean - 1.0) > 1e-3
+    assert out.Cp_eff == pytest.approx(mean, rel=1e-12)
+    assert cp.min() <= out.Cp_eff <= cp.max()

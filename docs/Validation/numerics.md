@@ -64,6 +64,22 @@ The conservation tests are the strongest class of verification because they hold
 
 **Figure 3.** Radioactive heating $H_\mathrm{radio}(t)$ per unit mass from Solar System formation to the present. (a) The 6 nuclides and their total from the NumPy and the JAX code: the long-lived $^{40}\mathrm{K}$, $^{232}\mathrm{Th}$, $^{235}\mathrm{U}$ and $^{238}\mathrm{U}$ with the present-day values of the bundled configuration (Ruedas (2017)[^cite-ruedas2017]) decayed back to formation, and the short-lived $^{26}\mathrm{Al}$ and $^{60}\mathrm{Fe}$ from the initial ratios $^{26}\mathrm{Al}/^{27}\mathrm{Al} = 5.25 \times 10^{-5}$ and $^{60}\mathrm{Fe}/^{56}\mathrm{Fe} = 1.0 \times 10^{-8}$ in a bulk silicate Earth with 2.36 wt % Al and 6.26 wt % Fe, close to the values of Jacobsen et al. (2008)[^cite-jacobsen2008], Tang & Dauphas (2012)[^cite-tangdauphas2012] and McDonough & Sun (1995)[^cite-mcdonoughsun1995]. (b) Relative difference of the JAX total from the NumPy total: at most $2.91 \times 10^{-16}$, near the float64 machine precision. Used as the source-term verification for the closed-mantle energy balance: the cumulative `step_dE_Q_radio_J` integral must match the time integral of $\rho \cdot H_\mathrm{radio}$ over each call to solver tolerance.
 
+### Mean specific heat of the mantle
+
+**Why this check exists.** The example uses SPIDER density tables for the cell masses and the Adams-Williamson equation of state for the structural mantle mass (`eos_method = 1`). Division by the structural mass gives 24,330 J/(kg K), about 16% below the cell mean of 28,876 J/(kg K).
+
+**What it tests.** The tests check the mean for partly molten cells with the latent heat blend, a uniform specific heat of 1000 J/(kg K) and zero total mass (NaN).
+
+**How we know the right answer.** For cell masses $m_i$ and specific heats $C_{p,i}$, the mean is $\sum_i m_i C_{p,i}/\sum_i m_i$. For a uniform specific heat the mean equals the common value.
+
+**Why it matters.** A different denominator can give a value within the cell range and still change the mean. This scalar identity has no external curve to plot.
+
+??? info "Test details"
+    - Reference: the mass-weighted mean of the cell specific heats.
+    - Tolerance: relative $10^{-12}$ for the mean. The structural denominator must change the result by more than 0.1% in the partly molten case.
+    - Test id: `tests/test_entropy_solver_core_module_smoke.py::test_heat_capacity_is_the_mass_weighted_cell_mean`, `tests/test_cell_heat_capacity.py::test_cell_mass_normalisation_at_zero_duration` and `tests/test_cell_heat_capacity.py::test_zero_cell_mass_has_no_mean`.
+    - Command: With `ARAGOG_TEST_EOS_DIR` set to the SPIDER test tables, run `pytest tests/test_entropy_solver_core_module_smoke.py::test_heat_capacity_is_the_mass_weighted_cell_mean tests/test_cell_heat_capacity.py`.
+
 ### JAX path tests (`tests/test_jax_entropy.py`)
 
 Verify that the JAX-backed `EntropyEOS_JAX` and `compute_fluxes` agree with the numpy path:
