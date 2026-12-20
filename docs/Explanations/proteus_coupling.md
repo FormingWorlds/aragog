@@ -97,6 +97,7 @@ Aragog reads the current planet boundary state from `hf_row`, runs its time step
 | `F_int` | Top-of-mantle energy flux [W m$^{-2}$] |
 | `F_radio` | Radiogenic surface-equivalent flux [W m$^{-2}$] |
 | `F_tidal` | Tidal surface-equivalent flux [W m$^{-2}$] (when `heat_tidal = true`) |
+| `Cp_eff` | Mean specific heat of the mantle cells [J/(kg K)], weighted by their masses |
 | `E_state_cons_J` | Mantle enthalpy at the current state, weighted by the frozen mass of each shell [J] |
 | `step_dE_*_J` | Per-call energy budget integrals [J]: `F_int_J`, `F_cmb_J`, `Q_radio_J`, `Q_tidal_J`, `compression_J`, the entropy-transported heat `state_heat_J`, the giant-impact re-melt heat `impact_J` (zero unless the accretion handler sets it), plus frozen-mass `Q_radio_cons_J` and `Q_tidal_cons_J`; the entropy-equation residual is `step_solver_residual_J` |
 
