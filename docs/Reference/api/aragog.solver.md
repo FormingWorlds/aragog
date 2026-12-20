@@ -25,10 +25,13 @@ The solver checks the CMB closure of each `energy_balance`, `gradient` and `core
 
 With the [surface lid](../../Explanations/surface_lid.md) enabled, `lid_handover_time` gives the time in years when the lid transfers to the mesh.
 
-- If `solve()` raises, the solver restores the solution and the hand-over time (yr) that it held at entry. This includes an interrupt or an exception from a repeat of the core energy check.
-- The solver also restores the reference temperature (K) that `get_state()` uses for the heat flux through the [open part of the surface](../../Explanations/surface_lid.md#the-open-part-within-a-call). This is the melt temperature at the start of the stored solution. If the first call raises, the solver retains no trial solution or trial temperature.
-- If `solve()` raises, a lid supplied with `set_initial_lid()` remains available to the next `set_initial_entropy()` call. If `solve()` returns, it consumes that lid even when the integration reports a failure.
-- A successful solve reports `NaN` if the lid remains active. After a [restart](../../Explanations/surface_lid.md#restarting-a-run) with the lid already on the mesh, the solver reports the supplied time or `NaN` if the time is unknown.
+If `solve()` raises, the solver restores the state listed below. This includes an interrupt and an exception when the solver repeats the call after the core energy check fails.
+
+- The solution and the hand-over time (yr) return to their values at entry. If the first call raises, the solver has no solution.
+- If the preceding solution used the [open part of the surface](../../Explanations/surface_lid.md#the-open-part-within-a-call), the solver restores the melt temperature (K) at the start of that solution. `get_state()` uses it as the reference for the heat flux through the open part.
+- A lid supplied with `set_initial_lid()` remains available to the next `set_initial_entropy()` call.
+
+If `solve()` returns, it consumes the supplied lid even when the integration reports a failure. A successful solve reports `NaN` if the lid remains active. After a [restart](../../Explanations/surface_lid.md#restarting-a-run) with the lid already on the mesh, the solver reports the supplied time or `NaN` if the time is unknown.
 
 `aragog.solver.energy_stream` evaluates the per-call energy integrals and the node checks over every accepted CVODE step in chunks of 2048 nodes while the solve runs. A node is passed on once CVODE has returned the output time after it, so the memory of a call grows with the steps of one output interval (at most `max_steps`), not with its step count.
 
