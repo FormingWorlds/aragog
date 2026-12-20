@@ -82,7 +82,10 @@ def test_shells_sample_the_profiles():
 def test_path_holds_the_rules_at_every_knot(x0):
     """Down to 100 K below the first crystals: each shell holds its mass, no liquid lies inside
     the inner core, Fe and S close to 1e-12, no liquid passes its freezing composition by more
-    than the rule tolerance where it touches solid, and the inner core never shrinks."""
+    than the rule tolerance where it touches solid, and the inner core never shrinks. No liquid
+    holds more sulfur than the next liquid above it by more than the rule tolerance: sulfur makes
+    the liquid lighter, and the shells of a knot share one temperature profile, so sulfur alone
+    sets the density order."""
     path = _path(x0)
     seen = []
 
@@ -92,6 +95,9 @@ def test_path_holds_the_rules_at_every_knot(x0):
         np.testing.assert_allclose(
             col.m[live] + chi[live], col.mass[live], rtol=0, atol=1e-12 * col.mass.max()
         )
+        liquid = (col.kind == snow.LIQUID) & (col.m > 0.0)
+        x = col.s[liquid] / col.m[liquid]
+        assert np.all(x[:-1] - x[1:] <= snow.TOL)
         assert np.all(col.m[chi >= col.mass] == 0.0)
         assert math.isclose(math.fsum(col.s), x0 * col.mass.sum(), rel_tol=1e-12)
         assert math.isclose(math.fsum(col.m) + col.m_ic, col.mass.sum(), rel_tol=1e-13)
