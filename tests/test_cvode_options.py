@@ -13,11 +13,8 @@ import aragog.solver.entropy_solver as es
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
 BASE = {
-    'old_api': False,
     'rtol': 1e-9,
     'atol': None,
-    'lmm_type': 'BDF',
-    'nonlinsolver': 'newton',
     'max_steps': 500,
     'order': 2,
     'max_nonlin_iters': 10,

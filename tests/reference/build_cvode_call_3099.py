@@ -203,8 +203,6 @@ def replay(fix: dict, watch=None, rhs_consts=None, *, strict_newton=False):
     opts = es._cvode_options(
         m['rtol'], fix['atol'], m['max_steps'], m['max_step'], False, jacfn=jacfn
     )
-    for key in ('old_api', 'lmm_type', 'nonlinsolver'):
-        del opts[key]
     if strict_newton:
         opts.update(nonlin_conv_coef=1e-6, lsetup_frequency=1, jac_eval_frequency=1)
     solver = es._cvode(rhs_fn, **opts, jacfn=jacfn)

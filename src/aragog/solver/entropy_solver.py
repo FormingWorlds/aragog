@@ -156,11 +156,8 @@ def _cvode_options(
         Keyword options for CVODE through sundials4py.
     """
     opts = {
-        'old_api': False,
         'rtol': float(rtol),
         'atol': atol,
-        'lmm_type': 'BDF',
-        'nonlinsolver': 'newton',
         'max_steps': max_steps,
         'order': 2,
         'max_nonlin_iters': 10,
