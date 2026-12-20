@@ -147,8 +147,9 @@ def test_lid_starts_as_the_phantom_lid(eos):
 
 
 def test_set_initial_lid_and_hot_start(eos):
-    """A supplied lid survives a reset until a solve succeeds. The next start takes the lid
-    from the end of that solve. None clears a supplied lid before use."""
+    """A restart with a structure update sets the entropy twice. The supplied lid survives
+    the reset between starts. After integration, the next start takes the final lid.
+    None clears a supplied lid before use."""
     s = _solver(eos)
     s.set_initial_lid(2.0, -1.0e9)
     s.set_initial_entropy(3050.0)

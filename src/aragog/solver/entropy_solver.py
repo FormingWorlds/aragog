@@ -3283,8 +3283,9 @@ class EntropySolver:
         refused there): a resume calls it first. With ``lid_mush_base`` a live lid set after
         ``set_initial_entropy`` is written into that start and checked when the solve starts,
         against the top cell of the start: below ``S_sol + LID_FLOOR_SLACK``, not finite or in
-        the heat-jump band, the solve refuses it and leaves the state as it was. Every start
-        uses the supplied lid until ``solve()`` succeeds. If the call raises, it restores the lid.
+        the heat-jump band, the solve refuses it and leaves the state as it was. With the lid enabled,
+        a call to ``solve()`` that raises restores the supplied lid. A call that returns
+        consumes it, even if the integration reports a failure.
         With ``lid_mush_base`` a lid at or above 0.7 of the top cell hands over at the call
         start, and a lid the merge cannot take (the merged top cell or top node leaves the EOS
         table) is refused with its size; without it a lid above the growth stop (0.8 of the top cell) is
