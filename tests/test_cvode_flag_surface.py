@@ -89,10 +89,7 @@ class _FlaggingCVODE:
 
         return _Sol()
 
-    @property
-    def num_steps(self):
-        """Return the count in the statistics of this solve."""
-        return self.get_info().get('NumSteps', 0)
+    num_steps = 0
 
     def get_info(self):
         return {}
@@ -112,7 +109,7 @@ def _run_with_flag(flag: int):
         solver._max_steps = 100000
 
         y0 = np.array([2.0, 0.0])
-        return solver._solve_cvode(
+        result = solver._solve_cvode(
             start_time=0.0,
             end_time=1.0,
             y0=y0,
@@ -121,6 +118,9 @@ def _run_with_flag(flag: int):
             max_step=np.inf,
             rhs=lambda t, y: y,
         )
+
+        assert solver._call_steps == es._cvode.num_steps
+        return result
     finally:
         es._cvode = real_cvode
 
@@ -139,6 +139,25 @@ def test_too_much_work_flag_is_distinct_from_conv_failure():
     assert too_much_work.cvode_flag_name == 'TOO_MUCH_WORK'
     assert conv_failure.cvode_flag == -4
     assert conv_failure.cvode_flag_name == 'CONV_FAILURE'
+
+
+@requires_status_enum
+@pytest.mark.parametrize('raises', [True, False])
+def test_statistics_error_preserves_flag(monkeypatch, raises):
+    """A missing log record leaves the flag and accepted step count available."""
+
+    def stats(self):
+        """Simulate an unavailable log record."""
+        if raises:
+            raise RuntimeError('statistics')
+        return {}
+
+    monkeypatch.setattr(_FlaggingCVODE, 'get_info', stats)
+    monkeypatch.setattr(_FlaggingCVODE, 'num_steps', 7)
+    result = _run_with_flag(-1)
+    assert result.status == -1
+    assert result.cvode_flag_name == 'TOO_MUCH_WORK'
+    assert 'cvode_nst' not in result and 'cvode_nfe' not in result
 
 
 @requires_status_enum

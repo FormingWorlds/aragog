@@ -659,6 +659,7 @@ def test_solve_cvode_uses_cvode_roots_when_flag_2():
     mock_solver = MagicMock()
     mock_solver.solve.return_value = mock_cvode_sol
     mock_solver.get_info.return_value = {}
+    mock_solver.num_steps = 0
 
     start_time = 0.1
     end_time = 1.0
@@ -723,6 +724,7 @@ def test_solve_cvode_falls_back_to_values_when_no_roots_on_flag_2():
     mock_solver = MagicMock()
     mock_solver.solve.return_value = mock_cvode_sol
     mock_solver.get_info.return_value = {}
+    mock_solver.num_steps = 0
 
     instance = MagicMock(spec=EntropySolver)
     instance.dSdt = lambda t, y: np.zeros_like(y)
@@ -782,6 +784,7 @@ def test_solve_cvode_uses_values_on_normal_completion_flag_0():
     mock_solver = MagicMock()
     mock_solver.solve.return_value = mock_cvode_sol
     mock_solver.get_info.return_value = {}
+    mock_solver.num_steps = 0
 
     instance = MagicMock(spec=EntropySolver)
     instance.dSdt = lambda t, y: np.zeros_like(y)
@@ -841,10 +844,12 @@ def test_solve_cvode_reads_step_counts_from_correct_handle():
     mock_solver.solve.return_value = mock_cvode_sol
     # Correct handle carries the true CVODE counters.
     mock_solver.get_info.return_value = {'NumSteps': 1234, 'NumRhsEvals': 5678}
+    mock_solver.num_steps = 1234
     # Wrong handle carries decoy values that must not reach the result.
     mock_solver._integrator.get_info.return_value = {'NumSteps': 11, 'NumRhsEvals': 22}
 
     instance = MagicMock(spec=EntropySolver)
+    instance._call_steps = 0
     instance.dSdt = lambda t, y: np.zeros_like(y)
     instance._core_bc = 'energy_balance'
     instance._cvode_output_points = 65
@@ -862,7 +867,7 @@ def test_solve_cvode_reads_step_counts_from_correct_handle():
             phi_cap_rootfn=None,
         )
 
-    assert result.cvode_nst == 1234
+    assert instance._call_steps == result.cvode_nst == 1234
     assert result.cvode_nfe == 5678
 
 

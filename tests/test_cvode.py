@@ -115,6 +115,57 @@ def test_roots_and_live_steps(binding, linear):
     np.testing.assert_allclose(result.roots.y, np.full((1, 2), np.exp(-0.5)), rtol=1e-6)
 
 
+@pytest.mark.parametrize(('state', 'reason'), [([np.nan], 'finite state'), ([1.0], 'lband')])
+def test_failed_restart_clears_counters(binding, state, reason):
+    """A validation or setup error leaves no counters from the preceding solve."""
+    solver = binding.CVODE(decay, rtol=1e-8, atol=1e-10, linsolver='band', lband=1, uband=0)
+    assert solver.solve([0, 1], np.ones(2)).flag == 0
+    assert solver.num_steps == solver.get_info()['NumSteps'] > 0
+    with pytest.raises(ValueError, match=reason):
+        solver.solve([0, 1], state)
+    assert solver.get_info() == {}
+    assert solver.num_steps == 0
+
+
+@pytest.mark.parametrize('fault', [None, RuntimeError, KeyboardInterrupt])
+def test_counter_error_preserves_callback_error(binding, monkeypatch, fault):
+    """Only an interrupt during the step query can replace the callback error."""
+    error = ValueError('callback')
+    failure = fault() if fault else None
+    queries = 0
+
+    def fail(*args):
+        """Interrupt the integration."""
+        raise error
+
+    def query(mem):
+        """Fail the native step query by status code or exception."""
+        nonlocal queries
+        queries += 1
+        if failure is not None:
+            raise failure
+        return -1, 0
+
+    solver = binding.CVODE(decay, rtol=1e-8, atol=1e-10)
+    assert solver.solve([0, 1], np.ones(2)).flag == 0
+    assert solver.num_steps > 0
+    solver.rhs = fail
+    monkeypatch.setattr(binding.cvodes, 'CVodeGetNumSteps', query)
+    observed = None
+    try:
+        solver.solve([0, 1], np.ones(2))
+    except (ValueError, RuntimeError, KeyboardInterrupt) as exc:
+        observed = exc
+    if fault is KeyboardInterrupt:
+        assert observed is failure
+        assert observed.__context__ is error
+    else:
+        assert observed is error
+    assert queries == 1
+    assert solver.get_info() == {}
+    assert solver.num_steps == 0
+
+
 @pytest.mark.parametrize('error', [RuntimeError, KeyboardInterrupt])
 def test_interrupted_segment_keeps_accepted_steps(binding, monkeypatch, error):
     """Include the interrupted segment in the step count after a callback error."""
@@ -122,6 +173,7 @@ def test_interrupted_segment_keeps_accepted_steps(binding, monkeypatch, error):
 
     solver = es.EntropySolver.__new__(es.EntropySolver)
     solver._core_bc, solver._cvode_output_points, solver._max_steps = 'quasi_steady', 2, 100000
+    failure = error(51)
     solver._call_steps = 46
     segment = None
 
@@ -136,7 +188,8 @@ def test_interrupted_segment_keeps_accepted_steps(binding, monkeypatch, error):
         g[0] = 1.0
         steps = solver._call_steps + segment.num_steps
         if steps > 50:
-            raise error(steps)
+            assert steps == 51
+            raise failure
 
     monkeypatch.setattr(es, '_cvode', observe)
     with pytest.raises(error) as caught:
@@ -150,8 +203,9 @@ def test_interrupted_segment_keeps_accepted_steps(binding, monkeypatch, error):
             rhs=lambda t, y: -y,
             phi_cap_rootfn=stop,
         )
-    assert caught.value.args == (51,)
-    assert segment.num_steps == segment.get_info()['NumSteps'] == 5
+    assert caught.value is failure
+    assert segment.get_info() == {'NumSteps': 5}
+    assert segment.num_steps == 5
     assert solver._call_steps == 51
 
 
@@ -226,11 +280,22 @@ def test_failure_explanations(binding):
     assert all(reason.strip() for reason in binding.FAILURE_REASONS.values())
 
 
+def test_native_statistics_failure(binding, monkeypatch):
+    """Report a native counter error even after CVODE stops at the work limit."""
+    solver = binding.CVODE(decay, rtol=1e-8, atol=1e-10, max_steps=1)
+    monkeypatch.setattr(binding.cvodes, 'CVodeGetNumJacEvals', lambda mem: (-1, 0))
+    with pytest.raises(ValueError, match='NumJacEvals returned SUNDIALS code -1'):
+        solver.solve([0, 1], np.ones(2))
+    assert solver.get_info() == {'NumSteps': 1}
+    assert solver.num_steps == 1
+
+
 def test_failed_interval(binding):
     """A work limit retains the last output and the partial state separately."""
     solver = binding.CVODE(decay, rtol=1e-8, atol=1e-10, max_steps=1)
     result = solver.solve([0.0, 1.0], np.ones(2))
     assert result.flag == -1
+    assert solver.get_info()['NumSteps'] == solver.num_steps == 1
     assert result.message.startswith('TOO_MUCH_WORK (')
     assert 'step' in result.message
     assert 0 < result.errors.t < 1

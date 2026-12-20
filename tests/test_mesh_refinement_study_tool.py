@@ -306,6 +306,7 @@ def test_the_cvode_counters_parse_the_solver_log_line(monkeypatch, caplog):
         NumNonlinSolvConvFails=7,
     )
     monkeypatch.setattr(_FlaggingCVODE, 'get_info', lambda self: info)
+    monkeypatch.setattr(_FlaggingCVODE, 'num_steps', info['NumSteps'])
     with caplog.at_level(logging.INFO, logger='fwl'):
         _run_with_flag(0)
     (record,) = (r for r in caplog.records if r.getMessage().startswith('CVODE stats'))
