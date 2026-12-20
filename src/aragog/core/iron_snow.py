@@ -313,7 +313,9 @@ def _displace(col: Column) -> bool:
 
     Each unit passes up the sum of its per-shell excess of liquid over room, so the rule keeps
     the liquid mass to the round-off of that excess; the round-off of the inner-core sums
-    closes at the start of each knot in :func:`advance`.
+    closes at the start of each knot in :func:`advance`. A shell short of its room by more
+    than its round-off makes every live shell take the same fraction of its room, as a
+    surplus spreads over the live shells; a deficit above 1e-12 of the core mass stops.
     """
     n = col.mass.size
     room = col.mass - col.solid()
@@ -355,6 +357,13 @@ def _displace(col: Column) -> bool:
         share = col.m[live] / col.m[live].sum()
         col.m[live] += parcel_m * share
         col.s[live] += parcel_s * share
+    live = col.kind != SOLID
+    gap = room[live] - col.m[live]
+    if np.any(gap > 4.0 * np.spacing(room[live])):  # a deficit spreads, as a surplus does
+        short = math.fsum(gap)
+        if short > 1e-12 * col.mass.sum():
+            raise RuntimeError(f'{short:.6e} kg of room has no liquid in the core')
+        col.m[live] = room[live] * (1.0 - short / math.fsum(room[live]))
     return acted
 
 
