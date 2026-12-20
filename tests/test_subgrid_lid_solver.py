@@ -147,9 +147,8 @@ def test_lid_starts_as_the_phantom_lid(eos):
 
 
 def test_set_initial_lid_and_hot_start(eos):
-    """A set lid holds for every start until the next solve, also across a reset, as a resume
-    with a structure update starts twice; that solve consumes it, so the start of the solve
-    after it takes the lid at the end of the first. None clears a set lid before it is used."""
+    """A supplied lid survives a reset until a solve succeeds. The next start takes the lid
+    from the end of that solve. None clears a supplied lid before use."""
     s = _solver(eos)
     s.set_initial_lid(2.0, -1.0e9)
     s.set_initial_entropy(3050.0)
@@ -1528,8 +1527,9 @@ def test_failed_solve_keeps_the_open_part_flux(eos, monkeypatch, fault):
     solver = _open_solver(eos, G=10.0)
     solver.solve()
     accepted = solver._solution
-    flux = float(solver.get_state().heat_flux[-1])
     reference = solver._lid_T_m0
+    assert reference is not None
+    flux = float(solver.get_state().heat_flux[-1])
     entropy = solver._S0[: solver._n_stag].copy()
     entropy[-1] += 200.0
     solver.set_initial_entropy(entropy)
@@ -1550,6 +1550,25 @@ def test_failed_solve_keeps_the_open_part_flux(eos, monkeypatch, fault):
     assert solver._solution is accepted
     assert solver._lid_T_m0 == reference
     assert solver.get_state().heat_flux[-1] == flux
+
+
+def test_failed_solve_keeps_no_trial_lid_on_the_first_call(eos, monkeypatch):
+    """Without a supplied lid, a failed first call leaves no lid or temperature to carry."""
+    from tests.test_lid_open_flux_instep import _open_solver
+
+    solver = _open_solver(eos, G=10.0)
+
+    def refuse(*args):
+        """Refuse the trial after the open part has its reference."""
+        assert solver._lid_T_m0 > 0.0
+        raise RuntimeError('refuse first call')
+
+    monkeypatch.setattr(solver, '_compute_step_energy_integrals', refuse)
+    with pytest.raises(RuntimeError, match='refuse first call'):
+        solver.solve()
+    assert solver._solution is None
+    assert solver._lid_T_m0 is None
+    assert solver._lid_init is None
 
 
 def test_failed_solve_keeps_the_supplied_initial_lid(eos, monkeypatch):
