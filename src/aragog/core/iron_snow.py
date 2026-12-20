@@ -309,7 +309,12 @@ def _mix(col: Column) -> None:
 
 
 def _displace(col: Column) -> bool:
-    """Volume rule (rule 4). Returns whether a shell became solid."""
+    """Volume rule (rule 4). Returns whether a shell became solid.
+
+    Each unit passes up the sum of its per-shell excess of liquid over room, so the rule keeps
+    the liquid mass to the round-off of that excess; the round-off of the inner-core sums
+    closes at the start of each knot in :func:`advance`.
+    """
     n = col.mass.size
     room = col.mass - col.solid()
     full = room <= 1e-12 * col.mass
@@ -332,11 +337,14 @@ def _displace(col: Column) -> bool:
         unit = slice(i, hi + 1)
         m_unit = math.fsum(col.m[unit]) + parcel_m
         s_unit = math.fsum(col.s[unit]) + parcel_s
-        r_unit = room[unit].sum()
+        excess = math.fsum([*(col.m[unit] - room[unit]), parcel_m])  # no core-size sum
         x_unit = s_unit / m_unit if m_unit > 0.0 else 0.0
-        col.m[unit] = room[unit] * (min(m_unit, r_unit) / r_unit)
+        if excess >= 0.0:
+            col.m[unit] = room[unit]
+        else:
+            col.m[unit] = room[unit] * (m_unit / math.fsum(room[unit]))
         col.s[unit] = col.m[unit] * x_unit
-        parcel_m = max(m_unit - r_unit, 0.0)
+        parcel_m = max(excess, 0.0)
         parcel_s = parcel_m * x_unit
         i = hi + 1
     if parcel_m > 0.0:
