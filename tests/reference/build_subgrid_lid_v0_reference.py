@@ -1,11 +1,8 @@
-"""Build ``tests/reference/subgrid_lid_v0_reference.npz``: the off-path probe on the main commit
-the sub-grid lid branches from.
+"""Build the stored results for the sub-grid lid comparison.
 
-Run from the repository root with that commit's ``src`` first on the path, for example
-``PYTHONPATH=<checkout of the base>/src:. python <this file>``. With ``--core-module`` it
-replaces only the core_module entries, from ``CORE_MODULE_COMMIT`` (the boundary-layer CMB flux
-with the eq. 16 critical Rayleigh number of the interior viscosity), and stores that commit in
-``mode_core_module/commit``.
+Run this script from the repository root with the source at BASE_COMMIT first
+on PYTHONPATH. Then run it once per flag in MODE_COMMITS, with the corresponding
+source first on PYTHONPATH. Each flag writes one core mode and its source commit.
 """
 
 from __future__ import annotations
@@ -23,6 +20,7 @@ from tests.reference.subgrid_lid_v0_probe import CASES, MODES, case_name, mode_p
 BASE_COMMIT = '65e0d18ef13606515da9fa6ecba917e0620208d1'
 CORE_MODULE_COMMIT = '03962559665104b50d7893c1a2c1cefec38d43aa'
 MODE_COMMITS = {
+    '--energy-balance': ('energy_balance', '146164a34ab56d4b24f84e77dd6f89d1419da994'),
     '--core-module': ('core_module', CORE_MODULE_COMMIT),
 }
 OUT = Path(__file__).resolve().parent / 'subgrid_lid_v0_reference.npz'
@@ -53,6 +51,8 @@ if __name__ == '__main__':
         for key, value in probe(rheology, jax, os.environ['ARAGOG_TEST_EOS_DIR']).items():
             arrays[f'{case_name(rheology, jax)}/{key}'] = value
     for mode in MODES:
+        if mode in {name for name, _ in MODE_COMMITS.values()}:
+            continue
         for key, value in mode_probe(mode, os.environ['ARAGOG_TEST_EOS_DIR']).items():
             arrays[f'mode_{mode}/{key}'] = value
     np.savez_compressed(OUT, base_commit=np.array(BASE_COMMIT), **arrays)

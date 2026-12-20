@@ -20,7 +20,7 @@ CVODE_BDF = [pytest.param('cvode', marks=needs_cvode), 'bdf']
 
 
 def _bc5_solver(
-    core_bc, t_surf=T_SURF, smooth=0.0, strict=False, eddy=1.0, fraction=None, **build
+    core_bc, t_surf=T_SURF, smooth=0.0, strict=False, eddy=1.0, fraction=None, inner=1, **build
 ):
     """A 10-node table solver under BC 5; outside core_module the entropy falls from 2900 to
     2600 J/kg/K, so every interior face has a nonzero gradient."""
@@ -33,6 +33,8 @@ def _bc5_solver(
         **build,
     )
     b = s.parameters.boundary_conditions
+    if inner == 3:
+        b.inner_boundary_condition, b.inner_boundary_value = 3, 4000.0
     b.outer_boundary_condition, b.outer_boundary_value = 5, t_surf
     s.parameters.phase_mixed.matprop_smooth_width = smooth
     s.parameters.energy.eddy_diffusivity_thermal = eddy
@@ -64,6 +66,8 @@ def _jax_rhs_and_args(s, outer_bc_type=5):
     s_surf, _, half = s.surface_temperature_bc
     args[3] = dataclasses.replace(
         args[3],
+        inner_bc_type=s.parameters.boundary_conditions.inner_boundary_condition,
+        inner_bc_value=float(s.parameters.boundary_conditions.inner_boundary_value),
         outer_bc_type=outer_bc_type,
         outer_bc_value=float(s.parameters.boundary_conditions.outer_boundary_value),
         S_surf=s_surf,
@@ -130,6 +134,7 @@ def test_bc5_refuses_a_core_bc_that_refuses_the_nearest_profile(core_bc, fractio
 
 
 _PARITY = [
+    ('energy_balance', {'inner': 3, 'fraction': 0.0}),
     *[(core_bc, {}) for core_bc in ('quasi_steady', 'core_module')],
     ('quasi_steady', {'t_surf': 1000.0}),
     ('quasi_steady', {'t_surf': 3000.0}),

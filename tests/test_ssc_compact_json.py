@@ -10,7 +10,7 @@ import pytest
 
 from tools.verification._ssc_helpers import write_compact_json
 
-pytestmark = pytest.mark.unit
+pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
 REFERENCE_DIR = Path(__file__).resolve().parent / 'reference'
 STORED_FILES = (
@@ -78,13 +78,66 @@ def test_stored_reference_file_is_compact(name: str, tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize('key', ['t_yr', 'T_i_K', 'd_lid_m', 'F_top_W_m2'])
-def test_segment_detects_a_changed_sample(key):
+def test_segment_detects_a_changed_sample(segment, key):
     """Reject a displaced time or a changed physical value at 1.5625 Myr."""
     from tools.verification import generate_ssc_0d_reference_benchmarks as benchmark
 
-    reference = json.loads((REFERENCE_DIR / 'ssc_25Myr.json').read_text())
+    live, reference = segment
     assert reference['metadata']['rtol'] == pytest.approx(1e-9, abs=0)
-    live = {k: v.copy() for k, v in reference.items() if k != 'metadata'}
     assert not benchmark.segment_mismatches(live, reference)
     live[key][4] *= 1.000001
     assert benchmark.segment_mismatches(live, reference) == [f'25 Myr {key} mismatch']
+
+
+@pytest.fixture
+def segment():
+    """Return independent live and reference samples on the 25 Myr grid."""
+    reference = json.loads((REFERENCE_DIR / 'ssc_25Myr.json').read_text())
+    live = {k: v.copy() for k, v in reference.items() if k != 'metadata'}
+    return live, reference
+
+
+def test_segment_relative_limits(segment):
+    """Time and temperature use distinct relative tolerances."""
+    from tools.verification import generate_ssc_0d_reference_benchmarks as benchmark
+
+    live, ref = segment
+    live['T_i_K'][1] *= 1 + 5e-8
+    assert benchmark.segment_mismatches(live, ref) == []
+    live['t_yr'][1] *= 1 + 1e-10
+    live['T_i_K'][1] = ref['T_i_K'][1] * (1 + 2e-7)
+    assert benchmark.segment_mismatches(live, ref) == [
+        '25 Myr t_yr mismatch',
+        '25 Myr T_i_K mismatch',
+    ]
+
+
+def test_segment_skips_only_the_initial_lid_value(segment):
+    """Compare the other initial values, the next lid sample and the final flux."""
+    from tools.verification import generate_ssc_0d_reference_benchmarks as benchmark
+
+    live, ref = segment
+    live['d_lid_m'][0] += 1
+    assert benchmark.segment_mismatches(live, ref) == []
+    live['t_yr'][0] += 1
+    live['T_i_K'][0] += 1
+    live['d_lid_m'][1] += 1
+    live['F_top_W_m2'][-1] += 1
+    assert benchmark.segment_mismatches(live, ref) == [
+        f'25 Myr {key} mismatch' for key in ('t_yr', 'T_i_K', 'd_lid_m', 'F_top_W_m2')
+    ]
+
+
+@pytest.mark.parametrize('side', [0, 1], ids=['live', 'reference'])
+def test_segment_requires_full_finite_series(segment, side):
+    """A single value broadcasts to the grid. Even the initial lid must be finite."""
+    from tools.verification import generate_ssc_0d_reference_benchmarks as benchmark
+
+    for series in segment:
+        series['T_i_K'] = [1800.0] * 17
+    segment[side]['T_i_K'] = [1800.0]
+    segment[side]['d_lid_m'][0] = math.inf
+    assert benchmark.segment_mismatches(*segment) == [
+        '25 Myr T_i_K mismatch',
+        '25 Myr d_lid_m mismatch',
+    ]

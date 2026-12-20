@@ -71,6 +71,8 @@ def test_cli_help_prints_usage_and_exits_zero():
     )
     assert 'Usage:' in result.output
     assert 'Commands:' in result.output
+    versions_help = result.output.partition('--versions')[2].partition('--')[0]
+    assert 'sundials4py' in versions_help
 
 
 def test_cli_unknown_subcommand_returns_nonzero():
