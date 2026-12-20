@@ -27,6 +27,7 @@ from aragog.core.alloy import ELEMENTS, AlloyLiquidus
 from aragog.core.boundary_layer import RA_CRIT_CMB_DEFAULT, check_ra_crit
 from aragog.core.budget import CoreEnergyBudget
 from aragog.core.entropy import CoreEntropyBudget
+from aragog.core.iron_snow import SnowPath, SnowShells
 from aragog.core.iron_table import LiquidIronTable
 from aragog.core.melting import IronMeltingCurve, QuadraticMeltingCurve
 from aragog.core.profiles import GaussianCoreProfiles
@@ -108,6 +109,8 @@ _LAYER_KEYS = {
     'layer_k_mix': 'k_mix',
     'layer_g_mix': 'g_mix',
 }
+# Where iron freezes: at the centre as one inner core, or in each shell as falling crystals.
+FREEZING_MODES = ('centre', 'fall')
 # Every key build_core_module_budget accepts; both curves' keys are accepted whatever the
 # selector, since a config surface (the PROTEUS attrs block) carries every field.
 CORE_MODULE_KEYS = (
@@ -118,7 +121,7 @@ CORE_MODULE_KEYS = (
     | _BUDGET_KEYS
     | set(_ALLOY_BUDGET_KEYS)
     | set(_LAYER_KEYS)
-    | {'melting_curve'}
+    | {'melting_curve', 'freezing'}
     | _TABULATED_KEYS
     | set(_TABULATED_FILES)
 )
@@ -157,8 +160,50 @@ def _check_budget_params(params: dict) -> str:
         raise ValueError(f"{off} act only with melting_curve = '{only}'")
     if params.get('fit_profile') not in (None, True, False):
         raise ValueError(f'fit_profile must be true or false, got {params["fit_profile"]!r}')
+    _check_freezing(params, curve_kind)
     _check_tabulated_params(params)
     return curve_kind
+
+
+def _check_freezing(params: dict, curve_kind: str) -> bool:
+    """Refuse a ``freezing`` other than ``'centre'`` and ``'fall'``, and with ``'fall'`` every
+    setting the falling-crystal model does not cover; return whether it builds that model, which
+    an alloy with sulfur does (pure iron with ``'fall'`` takes the present model)."""
+    mode = params.get('freezing', 'centre')
+    if not isinstance(mode, str) or mode not in FREEZING_MODES:
+        raise ValueError(f'freezing must be one of {FREEZING_MODES}, got {mode!r}')
+    if mode == 'centre':
+        return False
+    if curve_kind != 'alloy':
+        raise ValueError(f"freezing = 'fall' needs melting_curve = 'alloy', got {curve_kind!r}")
+    off = sorted(
+        f'w_{el}'
+        for el in ELEMENTS
+        if el != 'S' and params.get(f'w_{el}') is not None and not _equals(params[f'w_{el}'], 0)
+    )
+    if off:
+        raise ValueError(f"freezing = 'fall' models only S as light element, got {off}")
+    if params.get('w_S') is None or _equals(params['w_S'], 0.0):
+        return False
+    d_s = params.get('D_S')
+    if d_s is None or not _equals(d_s, 0.0):
+        raise ValueError(
+            f"freezing = 'fall' needs D_S = 0 (iron crystals take no S), got {d_s}"
+        )
+    if params.get('stratification'):
+        raise ValueError("freezing = 'fall' does not model stratification (a stable layer)")
+    if params.get('capacity_mode', 'profile') != 'profile':
+        raise ValueError(
+            f"freezing = 'fall' needs capacity_mode = 'profile', got {params['capacity_mode']!r}"
+        )
+    if params.get('profile_source', 'gaussian') != 'gaussian':
+        raise ValueError("freezing = 'fall' needs profile_source = 'gaussian'")
+    if not is_positive_number(params.get('latent_heat')):
+        raise ValueError(
+            f"freezing = 'fall' needs a constant latent_heat, a positive number [J/kg], got "
+            f'{params.get("latent_heat")!r}'
+        )
+    return True
 
 
 def _equals(value, default: float) -> bool:
@@ -339,7 +384,9 @@ def build_core_module_budget(
     """
     params = {**_FACTORY_DEFAULTS, **params}
     curve_kind = _check_budget_params(params)
+    fall = _check_freezing(params, curve_kind)
     params.pop('melting_curve', None)
+    params.pop('freezing', None)
     cfg = {k: params.pop(k, None) for k in ('m_core', 'p_cen', 'fit_profile')}
     m_core = cfg['m_core'] if m_core is None else m_core
     p_cen = cfg['p_cen'] if p_cen is None else p_cen
@@ -385,7 +432,18 @@ def build_core_module_budget(
     layer = {v: params[k] for k, v in _LAYER_KEYS.items() if params.get(k) is not None}
     if layer:
         budget_kwargs['layer'] = layer
-    return CoreEnergyBudget(profiles, curve, **budget_kwargs)
+    budget = CoreEnergyBudget(profiles, curve, **budget_kwargs)
+    if fall:
+        shells = SnowShells.from_profiles(profiles, curve)
+        # refuses a bulk composition past the eutectic of a shell
+        SnowPath(
+            shells,
+            float(params['w_S']),
+            latent_heat=budget.latent_heat,
+            beta=budget.expansivity['S'],
+        )
+        budget.snow = shells
+    return budget
 
 
 class CoreModule:
