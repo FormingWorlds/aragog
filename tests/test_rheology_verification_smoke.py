@@ -20,6 +20,9 @@ _R = 8.314462618
 def test_0d_stagnant_lid_reference_and_yield_thinning(validation_plot) -> None:
     """Compare 1-D stagnant-lid cooling and yield thinning against the 0-D reference model.
 
+    At 1.5625 Myr, rtol 1e-8 gives an interior temperature about 0.03 K below
+    the result at rtol 1e-10. The 25 Myr test and its reference use rtol 1e-9.
+
     The comparison fails the derived 0-D reference bounds on both the 4.5 Gyr secular
     cooling trajectory (5 % on T_i, 22 % on d_lid) and the steady-state yield-ceiling
     thinning ratio (11 % at 0.5 * tau_d_lid against 0.5**(1/3) = 0.7937):
@@ -288,10 +291,13 @@ def test_0d_stagnant_lid_reference_and_yield_thinning(validation_plot) -> None:
 
     params_25m = dataclasses.replace(
         params_1d,
-        solver=dataclasses.replace(params_1d.solver, start_time=0.0, end_time=25.0e6),
+        solver=dataclasses.replace(
+            params_1d.solver, start_time=0.0, end_time=25.0e6, rtol=1.0e-9
+        ),
     )
     sol_25m = EntropySolver(params_25m, entropy_eos=None)
     sol_25m._cvode_output_points = int(seg_spread['n_output_points'])
+    sol_25m._atol_sf = 0.1
     sol_25m.initialize()
     for ph in (sol_25m.state.phase_basic, sol_25m.state.phase_staggered):
         ph.pressure[:] = p0d.p_i_ref
