@@ -5655,10 +5655,12 @@ class EntropySolver:
         ``AcceptedStateRangeError`` raises ``CMBLedgerMissError``; its ``__cause__`` and
         ``__context__`` are the error of the repeat, whose ``__context__`` is the refusal. Any
         other error of the repeat propagates as it is. The solver is then at the call start,
-        with the rtol, ``stop_early``, tolerances, ledger counts and lid diagnostics of the
-        refused attempt. ``cmb_ledger`` holds the refused terms with the repeat's (or None) under
-        ``'repeat'``. With the lid enabled, an exception restores the solution and the lid
-        handover time (yr) held at entry to this call.
+        with the rtol, ``stop_early``, tolerances, ledger counts and lid values ``_lid_y``,
+        ``_lid_active`` and ``_lid_last`` of the refused attempt. ``cmb_ledger`` holds the refused
+        terms with the repeat's (or None) under ``'repeat'``.
+
+        With the surface lid enabled, an exception restores the solution and hand-over time
+        (yr) held at entry to this call, even if the repeat fails.
 
         Raises
         ------
