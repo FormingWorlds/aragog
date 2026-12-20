@@ -227,11 +227,16 @@ class CVODE:
         return self._info.get('NumSteps', 0)
 
     def get_info(self):
-        """Return the counters for the last integration."""
+        """Return the counters for the most recent solve.
+
+        A setup error leaves no counters. After a callback error, only
+        NumSteps is available, and only if the step query succeeded.
+        """
         return self._info.copy()
 
     def solve(self, ts, y0):
         """Integrate to each requested time, stopping at the first event or error."""
+        self._info = {}
         y0 = np.asarray(y0, dtype=float)
         ts = np.asarray(ts, dtype=float)
         if y0.ndim != 1 or not y0.size or not np.isfinite(y0).all():
@@ -317,7 +322,6 @@ class CVODE:
 
         states = [y0.copy()]
         roots = errors = Samples()
-        self._info = {}
         self._mem = mem
         try:
             for t in ts[1:]:
