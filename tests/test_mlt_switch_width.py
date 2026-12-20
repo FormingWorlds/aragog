@@ -39,10 +39,14 @@ G, ALPHA, T, CP = 9.81, 3.0e-5, 4000.0, 1000.0  # the fields of _mesh and _phase
 # The NumPy limits allow for round-off between arm64 and x86-64 in the stored profiles.
 # The CMB rate in the conductive BC 3 cases has a separate bound below.
 REF_RTOL = {'_dSdt': 5e-10, '_kh': 1e-10, '_kc': 1e-10, '_dSdr': 5e-11}
-# For BC 3, two conductive powers near 2.46e11 W leave only 1.06e8 W in the first cell.
-# The sum of absolute power derivatives over the first three pressures is below 1.4e3 W/Pa.
-# Allow two pressure spacings per node for rounding the exponential and the pressure.
-CMB_RATE_RTOL = 1.4e3 * (2 * np.spacing(1.46e11)) / 1.05e8
+# One ulp near exp = 1.56 times 2.6e11 Pa is at most two pressure spacings after rounding.
+# The absolute derivatives of net power through the two pressure gradients sum to <1400 W/Pa.
+CMB_PRESSURE_ERROR_W = 1.4e3 * 2 * np.spacing(1.46e11)
+# The interior gradient uses three products and two sums below 3.2e7 Pa/m in magnitude.
+# Allow one spacing per operation between platforms, with |d(power)/d(dP/dr)| < 4e6 W m/Pa.
+CMB_GRADIENT_ERROR_W = 4e6 * 5 * np.spacing(3.2e7)
+# In the four conductive BC 3 profiles, two powers near 2.46e11 W leave at least 1.05e8 W.
+CMB_RATE_RTOL = (CMB_PRESSURE_ERROR_W + CMB_GRADIENT_ERROR_W) / 1.05e8
 CMB_RATE_KEYS = {f'np_bc3_d{d:g}_dSdt' for d in (0.0, 2e-7, 0.002, 0.02)}
 # kappa_h at the CMB node of 4 NumPy profiles: (stored value, value of this law). The stored code
 # takes max(MLT[1], floor[0]). Here nearest_boundary gives l[0] = 0, leaving only floor[0].
