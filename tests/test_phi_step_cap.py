@@ -845,6 +845,7 @@ def test_solve_cvode_reads_step_counts_from_correct_handle():
     mock_solver._integrator.get_info.return_value = {'NumSteps': 11, 'NumRhsEvals': 22}
 
     instance = MagicMock(spec=EntropySolver)
+    instance._call_steps = 0
     instance.dSdt = lambda t, y: np.zeros_like(y)
     instance._core_bc = 'energy_balance'
     instance._cvode_output_points = 65
@@ -862,7 +863,7 @@ def test_solve_cvode_reads_step_counts_from_correct_handle():
             phi_cap_rootfn=None,
         )
 
-    assert result.cvode_nst == 1234
+    assert instance._call_steps == result.cvode_nst == 1234
     assert result.cvode_nfe == 5678
 
 

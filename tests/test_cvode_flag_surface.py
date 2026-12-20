@@ -120,6 +120,20 @@ def test_too_much_work_flag_is_distinct_from_conv_failure():
 
 
 @requires_status_enum
+def test_statistics_error_preserves_flag(monkeypatch):
+    """A failed log query leaves the solver status available."""
+
+    def fail(self):
+        """Simulate a statistics error."""
+        raise RuntimeError('statistics')
+
+    monkeypatch.setattr(_FlaggingCVODE, 'get_info', fail)
+    result = _run_with_flag(-1)
+    assert result.status == -1
+    assert result.cvode_flag_name == 'TOO_MUCH_WORK'
+
+
+@requires_status_enum
 def test_success_flag_surface():
     ok = _run_with_flag(0)
     assert ok.status == 0

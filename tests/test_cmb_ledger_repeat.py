@@ -457,6 +457,29 @@ def _stub_solver(rtol, outcomes):
     return stub, start
 
 
+@pytest.mark.unit
+@pytest.mark.parametrize('first', ['miss', 'nested'])
+def test_step_total_resets_only_at_call_entry(first):
+    """A ledger repeat or floor call retains the work of the first attempt."""
+    from aragog.solver.entropy_solver import EntropySolver
+
+    stub, _ = _stub_solver(1e-8, [first, 'pass'])
+    body = stub._solve_call
+    stub._call_steps = 17
+    counts = []
+
+    def counted(*args, **kwargs):
+        """Record the total before each attempt and charge its steps."""
+        counts.append(stub._call_steps)
+        stub._call_steps += 3
+        body(*args, **kwargs)
+
+    stub._solve_call = counted
+    EntropySolver.solve(stub)
+    assert counts == [0, 3]
+    assert stub._call_steps == 6
+
+
 _REPEAT_RTOLS = st.one_of(
     st.floats(1.0e-12, 1.0e-6),
     st.sampled_from([1.0e-8, np.nextafter(1.0e-8, 0.0), 1.0e-9, 1.0e-10, 1.0e-7]),

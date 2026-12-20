@@ -115,6 +115,44 @@ def test_roots_and_live_steps(binding, linear):
     np.testing.assert_allclose(result.roots.y, np.full((1, 2), np.exp(-0.5)), rtol=1e-6)
 
 
+@pytest.mark.parametrize(('state', 'reason'), [([np.nan], 'finite state'), ([1.0], 'lband')])
+def test_failed_restart_clears_counters(binding, state, reason):
+    """A validation or setup error leaves no counters from the preceding solve."""
+    solver = binding.CVODE(decay, rtol=1e-8, atol=1e-10, linsolver='band', lband=1, uband=0)
+    assert solver.solve([0, 1], np.ones(2)).flag == 0
+    assert solver.num_steps == solver.get_info()['NumSteps'] > 0
+    with pytest.raises(ValueError, match=reason):
+        solver.solve([0, 1], state)
+    assert solver.get_info() == {}
+    assert solver.num_steps == 0
+
+
+@pytest.mark.parametrize('interrupt', [False, True])
+def test_counter_error_preserves_callback_error(binding, monkeypatch, interrupt):
+    """Only an interrupt during the step query can replace the callback error."""
+    error = ValueError('callback')
+    fault = KeyboardInterrupt() if interrupt else RuntimeError('counter')
+    queries = []
+
+    def fail(*args):
+        """Interrupt the integration."""
+        raise error
+
+    def query(mem, name):
+        """Record the failed query."""
+        queries.append(name)
+        raise fault
+
+    solver = binding.CVODE(fail, rtol=1e-8, atol=1e-10)
+    monkeypatch.setattr(binding, '_counter', query)
+    with pytest.raises((ValueError, RuntimeError, KeyboardInterrupt)) as caught:
+        solver.solve([0, 1], np.ones(2))
+    assert caught.value is (fault if interrupt else error)
+    assert queries == ['NumSteps']
+    assert solver.get_info() == {}
+    assert solver.num_steps == 0
+
+
 @pytest.mark.parametrize('error', [RuntimeError, KeyboardInterrupt])
 def test_interrupted_segment_keeps_accepted_steps(binding, monkeypatch, error):
     """Include the interrupted segment in the step count after a callback error."""
@@ -122,6 +160,7 @@ def test_interrupted_segment_keeps_accepted_steps(binding, monkeypatch, error):
 
     solver = es.EntropySolver.__new__(es.EntropySolver)
     solver._core_bc, solver._cvode_output_points, solver._max_steps = 'quasi_steady', 2, 100000
+    failure = error(51)
     solver._call_steps = 46
     segment = None
 
@@ -136,7 +175,8 @@ def test_interrupted_segment_keeps_accepted_steps(binding, monkeypatch, error):
         g[0] = 1.0
         steps = solver._call_steps + segment.num_steps
         if steps > 50:
-            raise error(steps)
+            assert steps == 51
+            raise failure
 
     monkeypatch.setattr(es, '_cvode', observe)
     with pytest.raises(error) as caught:
@@ -150,8 +190,9 @@ def test_interrupted_segment_keeps_accepted_steps(binding, monkeypatch, error):
             rhs=lambda t, y: -y,
             phi_cap_rootfn=stop,
         )
-    assert caught.value.args == (51,)
-    assert segment.num_steps == segment.get_info()['NumSteps'] == 5
+    assert caught.value is failure
+    assert segment.get_info() == {'NumSteps': 5}
+    assert segment.num_steps == 5
     assert solver._call_steps == 51
 
 
@@ -231,6 +272,7 @@ def test_failed_interval(binding):
     solver = binding.CVODE(decay, rtol=1e-8, atol=1e-10, max_steps=1)
     result = solver.solve([0.0, 1.0], np.ones(2))
     assert result.flag == -1
+    assert solver.get_info()['NumSteps'] == solver.num_steps == 1
     assert result.message.startswith('TOO_MUCH_WORK (')
     assert 'step' in result.message
     assert 0 < result.errors.t < 1
