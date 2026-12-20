@@ -94,15 +94,35 @@ _CVODE_AVAILABLE = available()
 _CV_ROOTFN_AVAILABLE = _CVODE_AVAILABLE
 
 SECS_PER_YEAR: float = _sp_constants.Julian_year
-_CVODE_NEWTON_DEFAULTS = {
-    'nonlin_conv_coef': 1e-6,
-    'lsetup_frequency': 1,
-    'jac_eval_frequency': 1,
-}
+
+
+def _cvode_newton_defaults(jacfn: 'Callable | None') -> dict:
+    """Return Newton controls for the Jacobian supplied to this call.
+
+    Parameters
+    ----------
+    jacfn : callable or None
+        Analytic Jacobian callback, or None for finite differences.
+
+    Returns
+    -------
+    dict
+        Dimensionless convergence coefficient and step intervals.
+    """
+    return {
+        'nonlin_conv_coef': 1e-6,
+        'lsetup_frequency': 1,
+        'jac_eval_frequency': 50 if jacfn is None else 1,
+    }
 
 
 def _cvode_options(
-    rtol: float, atol: float | npt.NDArray, max_steps: int, max_step: float | None, banded: bool
+    rtol: float,
+    atol: float | npt.NDArray,
+    max_steps: int,
+    max_step: float | None,
+    banded: bool,
+    jacfn: 'Callable | None' = None,
 ) -> dict:
     """Return the CVODE options of an entropy call, before its root functions and Jacobian.
 
@@ -127,6 +147,8 @@ def _cvode_options(
         Largest internal step [solver time units]; None or inf leaves it to CVODE.
     banded : bool
         Use the banded linear solver instead of the dense one.
+    jacfn : callable or None
+        Jacobian callback used to select the refresh interval.
 
     Returns
     -------
@@ -143,7 +165,7 @@ def _cvode_options(
         'order': 2,
         'max_nonlin_iters': 10,
         'max_conv_fails': 25,
-        **_CVODE_NEWTON_DEFAULTS,
+        **_cvode_newton_defaults(jacfn),
     }
     opts.update(
         {'linsolver': 'band', 'lband': 2, 'uband': 2} if banded else {'linsolver': 'dense'}
@@ -1905,9 +1927,10 @@ class EntropySolver:
 
         Notes
         -----
-        Omitted options use the entropy solver defaults: a convergence coefficient
-        of 1e-6 and one step between linear setups and Jacobian updates. Call
-        without arguments to restore all three defaults.
+        The default convergence coefficient is 1e-6. The solver requests a linear
+        setup every step. The Jacobian update interval is one step for an analytic
+        Jacobian and 50 steps for finite differences. Call without arguments to
+        restore all three defaults.
         """
         self._cvode_newton_options = newton_options(
             nonlin_conv_coef, lsetup_frequency, jac_eval_frequency
@@ -5368,7 +5391,7 @@ class EntropySolver:
             'order': 2,
             'max_nonlin_iters': 10,
             'max_conv_fails': 25,
-            **_CVODE_NEWTON_DEFAULTS,
+            **_cvode_newton_defaults(cvode_jacfn),
             **getattr(self, '_cvode_newton_options', {}),
         }
         lid_nonlocal = bool(

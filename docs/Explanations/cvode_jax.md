@@ -8,7 +8,9 @@ This document explains *why* CVODE+JAX is the production default, *how* the fact
 
 The mantle equations are stiff. Near the rheological transition, at melt fraction $\phi \approx 0.4$, the heat flux can change rapidly. Conductive cells far from the transition can evolve much more slowly.
 
-The Jacobian describes how the rates of change respond to the state of the mantle. The entropy solver requests a linear solver setup and a Jacobian update every step (`LSetupFrequency = 1`, `JacEvalFrequency = 1`). The dimensionless coefficient for the Newton convergence test is `NonlinConvCoef = 1e-6`. These settings apply to both the JAX and finite-difference Jacobians.
+The Jacobian describes how the rates of change respond to the state of the mantle. The entropy solver requests a linear solver setup every step (`LSetupFrequency = 1`). The dimensionless coefficient for Newton convergence is `NonlinConvCoef = 1e-6`. The update interval is 1 step for an analytic Jacobian and 50 steps for finite differences.
+
+To request a fresh Jacobian every step, call `solver.set_cvode_newton_options(jac_eval_frequency=1)` before `solve()`. In one CPU run of the [solid-state convection tutorial](../Tutorials/solid_state_convection.md), this cost 1330 s with finite differences, about 20 times the 68 s of the reference run with native CVODE Newton settings. The 50-step interval took 100 s and gave the same displayed values.
 
 When `sundials4py` is not installed at runtime, the solver falls back to scipy `Radau` and emits a warning at solve time. scipy `BDF` is also selectable via `solver.solver_method = "bdf"`; both scipy paths are slower than CVODE but work on platforms where the SUNDIALS bindings are unavailable.
 

@@ -330,7 +330,7 @@ def test_rheology_off_preserves_main_rhs_and_solve(caplog, monkeypatch) -> None:
     c_solve.energy.mlt_switch_width = 0.0
     eos_inst = EntropyEOS(str(eos_dir))
 
-    monkeypatch.setattr('aragog.solver.entropy_solver._CVODE_NEWTON_DEFAULTS', {})
+    monkeypatch.setattr('aragog.solver.entropy_solver._cvode_newton_defaults', lambda jacfn: {})
     s_np = EntropySolver(c_solve, entropy_eos=eos_inst)
     s_np.initialize()
     s_np.set_initial_entropy(2500.0)

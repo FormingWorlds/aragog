@@ -194,7 +194,9 @@ def replay(fix: dict, watch=None, rhs_consts=None, *, strict_newton=False):
         J[...] = jac(t, y)
         return 0
 
-    opts = es._cvode_options(m['rtol'], fix['atol'], m['max_steps'], m['max_step'], False)
+    opts = es._cvode_options(
+        m['rtol'], fix['atol'], m['max_steps'], m['max_step'], False, jacfn=jacfn
+    )
     for key in ('old_api', 'lmm_type', 'nonlinsolver'):
         del opts[key]
     if strict_newton:
