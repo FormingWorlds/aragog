@@ -754,8 +754,8 @@ class CoreSnow:
             self._warned = True
             logger.warning(
                 'core_module: the core starts %.1f K above the lowest temperature it reached '
-                '(%.1f K) with falling crystals present; this version neither melts the crystals '
-                'nor mixes the zones, so they stay as they are until the core cools below it',
+                '(%.1f K) with falling crystals present; the model does not melt the crystals or '
+                'mix the zones, so they stay as they are until the core cools below it',
                 t0 - base.t_min,
                 base.t_min,
             )

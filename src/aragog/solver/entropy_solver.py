@@ -2719,9 +2719,11 @@ class EntropySolver:
             p_cmb = float(self._P_basic_flat[0])
             key = core_module_cache_key(params, r_cmb, p_cmb)
             if getattr(self, '_core_module_key', None) != key:
+                self._check_snow_structure()
                 budget = build_core_module_budget(params, r_cmb=r_cmb, p_cmb_fallback=p_cmb)
                 self._core_module_budget, self._core_module_key = budget, key
                 self._core_module_budget_rate = budget.rate
+                self.core_snow = self._new_core_snow(budget)
                 if budget.tabulated:
                     logger.info(
                         'Aragog core_module tabulated profile: %d nodes, M_core=%.4e kg, '
@@ -2739,6 +2741,8 @@ class EntropySolver:
                         float(budget.profiles.length_scale) / 1e3,
                     )
             self._core_module_q_radio, self._core_module_ra_crit_cmb = q_radio, ra_crit
+            if self._core_module_budget.snow is not None:
+                self._check_snow_method()
             self._warn_once(
                 'core_fields_unused',
                 f"core_bc = 'core_module' does not use core_heat_capacity = {self._core_cp:g} "
@@ -3373,6 +3377,9 @@ class EntropySolver:
                     T_core_init,
                     T_bottom_eos,
                 )
+            snow = getattr(self, 'core_snow', None) if core_bc == 'core_module' else None
+            if snow is not None:
+                snow.start(float(T_core_init))
             shell = self._core_shell() if core_bc == 'core_module' else None
             self._S0 = np.empty(n_stag + n_extra + (0 if shell is None else shell.n_cells))
             self._S0[:n_stag] = S_arr
@@ -4324,6 +4331,89 @@ class EntropySolver:
         """
         self._T_shell_init = None if t_shell is None else np.asarray(t_shell, dtype=float)
 
+    def _new_core_snow(self, budget):
+        """The shell state of a falling-crystal budget, or None for another budget."""
+        if budget.snow is None:
+            return None
+        from aragog.core.iron_snow import CoreSnow, SnowPath
+
+        path = SnowPath(
+            budget.snow,
+            budget.melting_curve.composition['S'],
+            latent_heat=budget.latent_heat,
+            beta=budget.expansivity['S'],
+        )
+        return CoreSnow(path)
+
+    def _check_snow_structure(self) -> None:
+        """Refuse a new core budget while falling crystals are present, at the last start or at
+        the end of the last call."""
+        snow = getattr(self, 'core_snow', None)
+        marks = () if snow is None else (snow.entry, snow.result)
+        if any(m is not None and m.t_min < snow.path.t_first for m in marks):
+            raise ValueError(
+                'core_module: the core structure or its settings change with falling crystals '
+                "present; the shell state does not carry across, so freezing = 'fall' serves "
+                'runs on a fixed core structure'
+            )
+
+    def _check_snow_method(self) -> None:
+        """Refuse a solver method other than CVODE for falling crystals."""
+        method = self.parameters.energy.solver_method
+        if method != 'cvode' or not _CVODE_AVAILABLE:
+            missing = '' if _CVODE_AVAILABLE else ' (sundials4py is not installed)'
+            raise ValueError(
+                f"freezing = 'fall' needs solver_method = 'cvode' with sundials4py, got "
+                f'{method!r}{missing}: the core restarts at the roots of its crystal table'
+            )
+
+    def _set_snow_table(self) -> None:
+        """Give the budget the table of the call; the core heat capacity must stay positive."""
+        budget, table = self._core_module_budget, self.core_snow.table()
+        if not np.all(float(budget.secular_capacity()) + table.d[: int(table.n)] > 0.0):
+            raise RuntimeError(
+                'core_module: the falling-crystal table gives a core heat capacity at or below '
+                f'0 between {table.t_first:.3f} K and {table.t_end:.3f} K'
+            )
+        budget.snow_table = table
+
+    def _snow_roots(self, rhs_nd, state_scale, offset):
+        """CVODE roots of the falling-crystal core on the nondimensional state."""
+        from aragog.core.iron_snow import SnowRoots
+
+        row = self._n_stag + EXTRA_STATE_SLOTS['core_module'].index('T_core')
+        scale, shift = float(state_scale[row]), float(offset[row])
+        return SnowRoots(
+            self.core_snow,
+            lambda y: float(y[row]) * scale + shift,
+            lambda t, y: float(np.asarray(rhs_nd(t, y))[row]),
+            lambda: self._core_module_budget.snow_table.t_end,
+        )
+
+    def _snow_step(self, roots, name: str, y_nd) -> npt.NDArray:
+        """Record the root ``name`` that ended a part of the call at ``y_nd`` and set the
+        table for the next part; the state goes on unchanged."""
+        self.core_snow.root(name, roots.temperature(y_nd))
+        self._set_snow_table()
+        return y_nd
+
+    def _snow_join(self, part1, end_time: float, rest, kw: dict):
+        """Go on from the crystal root that ended ``part1`` to ``end_time`` on the outputs
+        ``rest`` with the CVODE settings ``kw`` and join the parts (as ``_lid_handover``)."""
+
+        def run(t0, y0):
+            return self._solve_cvode(
+                start_time=t0, end_time=end_time, y0=y0, tspan=np.r_[t0, rest], join=True, **kw
+            )
+
+        return self._lid_handover(part1, run, lambda t, y: y)
+
+    def _snow_end(self) -> None:
+        """Write the end of a call that returned to the shell state."""
+        snow = getattr(self, 'core_snow', None)
+        if snow is not None and self._core_bc == 'core_module' and self._solution is not None:
+            snow.end_call(self._final_extra_state('T_core'))
+
     def set_initial_core_temperature(self, T_core_init: float | None) -> None:
         """Set the initial core temperature (``bower2018`` / ``core_module``).
 
@@ -5246,12 +5336,18 @@ class EntropySolver:
         lid_rootfn: 'Callable | None' = None,
         nodes=None,
         join: bool = False,
+        snow_roots=None,
     ) -> 'OptimizeResult':
         """Integrate the entropy equation using SUNDIALS CVODE.
 
         ``lid_rootfn(t, y)`` (nondimensional) adds the hand-over root of the sub-grid lid as one
         more root component; when it ends the call, ``lid_handover`` is set on the result and
         the step-cap fields are not.
+
+        ``snow_roots`` (``SnowRoots``) adds the roots of a falling-crystal core after it. At
+        such a root the solver records it, sets the crystal table of the next part and goes on
+        from the same state to the end of the span; the result joins the parts. A root at a lid
+        hand-over is recorded and the caller goes on.
 
         Returns a scipy.integrate.OdeResult-compatible OptimizeResult
         so the downstream extraction code (``sol.y``, ``sol.t``,
@@ -5413,6 +5509,10 @@ class EntropySolver:
         user_rootfn = cvode_options.get('rootfn')
         user_rootfn = getattr(user_rootfn, 'evaluate', user_rootfn)
         n_user = int(cvode_options.get('nr_rootfns', 1)) if user_rootfn is not None else 1
+        n_snow = n_user + (lid_rootfn is not None)
+        more = n_snow + (0 if snow_roots is None else snow_roots.n_roots) > n_user
+        if snow_roots is not None:
+            snow_roots.arm(float(start_time), np.asarray(y0, dtype=float).ravel())
 
         bound, steps0 = self._call_bound, self._call_steps
 
@@ -5428,13 +5528,15 @@ class EntropySolver:
                 g[0] = 1.0
                 rc = 0
             else:
-                rc = user_rootfn(t, y, g[:n_user] if lid_rootfn is not None else g)
+                rc = user_rootfn(t, y, g[:n_user] if more else g)
             if lid_rootfn is not None:
                 g[n_user] = lid_rootfn(t, y)
+            if snow_roots is not None:
+                g[n_snow:] = snow_roots.components(t, y)
             return rc
 
         cvode_options['rootfn'] = rootfn
-        cvode_options['nr_rootfns'] = n_user + (lid_rootfn is not None)
+        cvode_options['nr_rootfns'] = n_snow + (0 if snow_roots is None else snow_roots.n_roots)
 
         solver = _cvode(rhs_fn, **cvode_options)
         if not hasattr(EntropySolver, '_cvode_options_logged'):
@@ -5514,7 +5616,8 @@ class EntropySolver:
             result.t = np.array([float(start_time), t_root], dtype=float)
             result.y = np.concatenate((y0_col, y_root_col), axis=1)
             values = getattr(cvode_sol, 'values', None)
-            if keep_points_before_root and values is not None and values.t is not None:
+            keep_before = keep_points_before_root or snow_roots is not None
+            if keep_before and values is not None and values.t is not None:
                 t_pre = np.asarray(values.t, dtype=float).ravel()
                 y_pre = np.asarray(values.y, dtype=float).reshape(t_pre.size, -1).T
                 keep = t_pre < t_root
@@ -5562,6 +5665,35 @@ class EntropySolver:
             and lid_rootfn(float(result.t[-1]), result.y[:, -1]) >= -1e-6
         )
         result.lid_handover = lid_fired
+        snow = None
+        if flag == 2 and snow_roots is not None:
+            snow = snow_roots.fired(float(result.t[-1]), result.y[:, -1])
+        if snow is not None:
+            self._snow_step(snow_roots, snow, result.y[:, -1])
+            rest = np.asarray(tspan, dtype=float)
+            rest = rest[rest > result.t[-1]]
+            if not lid_fired and rest.size:
+                return self._snow_join(
+                    result,
+                    end_time,
+                    rest,
+                    dict(
+                        rtol=rtol,
+                        max_step=max_step,
+                        rhs=rhs,
+                        cvode_rhs_fn_override=cvode_rhs_fn_override,
+                        cvode_jacfn=cvode_jacfn,
+                        phi_cap_rootfn=phi_cap_rootfn,
+                        keep_points_before_root=keep_points_before_root,
+                        lid_rootfn=lid_rootfn,
+                        nodes=nodes,
+                        snow_roots=snow_roots,
+                        atol=atol,
+                    ),
+                )
+            if not lid_fired:  # the root fell on the span end: the span is complete
+                flag = 0
+                result.cvode_flag, result.cvode_flag_name = 0, _cvode_flag_name(0)
         if flag == 0 or flag == 2:
             result.status = 0
             if flag == 2 and phi_cap_rootfn is not None and not lid_fired:
@@ -5826,9 +5958,11 @@ class EntropySolver:
                 if _floor_discard is not None or not rtol >= repeat_min:
                     raise
                 self._repeat_call(miss, rtol, start, s0, counts)
+                self._snow_end()
                 return
             if self._solution is not None:
                 self._solution.cmb_ledger_repeat = False
+            self._snow_end()
         except BaseException:
             if _lid_slots(self):
                 self._solution = start
@@ -5924,6 +6058,11 @@ class EntropySolver:
         wall_start = time.perf_counter()
         self._eos_domain_prepare()
         self.cmb_ledger = None
+        snow = getattr(self, 'core_snow', None) if self._core_bc == 'core_module' else None
+        if snow is not None:
+            row = self._n_stag + EXTRA_STATE_SLOTS['core_module'].index('T_core')
+            snow.begin_call(float(self._S0[row]))
+            self._set_snow_table()
         s0 = getattr(self, '_S0', None)
         if _lid_slots(self) and s0 is not None and s0.size == self._n_core_state() + 2:
             # a lid set after the entropy reaches the start unchecked: check the state it holds
@@ -6341,6 +6480,8 @@ class EntropySolver:
                 _CVODE_IMPORT_ERROR,
             )
         use_cvode = solver_method == 'cvode' and _CVODE_AVAILABLE
+        if snow is not None and not use_cvode:
+            self._check_snow_method()
         self._cvode_step_powers_batch = self._cvode_lid_weights_batch = None
         stream = None
         if use_cvode:
@@ -6353,6 +6494,12 @@ class EntropySolver:
                 getattr(self.parameters.energy, 'use_jax_jacobian', False)
                 and self._jax_cvode_factory is not None
             )
+            if use_jax_jac and snow is not None:
+                raise ValueError(
+                    "freezing = 'fall' needs use_jax_jacobian = false: the JAX right-hand side "
+                    'holds the core budget of the call start and not the crystal table that the '
+                    'call updates'
+                )
             if use_jax_jac:
                 if self._core_bc == 'energy_balance' and self._inner_bc_kind == 2:
                     raise ValueError(
@@ -6408,6 +6555,8 @@ class EntropySolver:
                 cvode_jacfn=cvode_jacfn,
                 phi_cap_rootfn=phi_cap_rootfn,
             )
+            if snow is not None:
+                cvode_kw['snow_roots'] = self._snow_roots(_rhs_nondim, _state_scale, _offset)
             spans = end_time > start_time
             D = self.state._convective_threshold
             if spans and D > 0.0:

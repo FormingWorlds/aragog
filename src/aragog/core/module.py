@@ -371,11 +371,20 @@ def build_core_module_budget(
     not ``False``), ``rho_cen`` and ``length_scale`` are fitted to the
     structure constraints via :meth:`GaussianCoreProfiles.from_structure`.
 
+    ``freezing`` selects where iron crystallises: ``'centre'`` (default) grows the inner core
+    from the centre; ``'fall'`` lets crystals form wherever the liquid is below its freezing
+    composition and fall to the centre (``aragog.core.iron_snow``). With ``w_S > 0`` the budget
+    then holds the shells in ``snow``; ``'fall'`` needs the alloy curve with S as its only
+    light element, ``D_S = 0``, ``capacity_mode = 'profile'``, the Gaussian profile, no
+    ``stratification`` and a positive ``latent_heat``. With ``w_S = 0`` it builds the
+    ``'centre'`` budget, where pure iron freezes from the centre.
+
     Raises
     ------
     ValueError
         From the underlying constructors on any invalid value, or here on
-        an unknown melting-curve selector, an unrecognised key, a quadratic
+        a ``freezing`` value or combination it refuses, a bulk sulfur fraction at or past the
+        eutectic of a shell, an unknown melting-curve selector, an unrecognised key, a quadratic
         curve without its three coefficients, an alloy curve with an invalid mass
         fraction, a mass fraction, partition or expansivity key off its default with another
         curve, ``light_element_fraction`` or ``depression`` off 0 with an alloy curve, a

@@ -213,6 +213,9 @@ class CoreEnergyBudget:
                 'well-mixed outer core; stratification = true holds a stable layer apart'
             )
         self.outer_floor = _outer_floor(bulk, part) if self.enriched else 0.0
+        # falling crystals: the shells (``SnowShells``) and the path table the solver sets
+        self.snow = None
+        self.snow_table = None
 
     @property
     def partition(self) -> dict:
@@ -641,6 +644,8 @@ class CoreEnergyBudget:
         light elements mix up to ``gravitational_upper`` (default the same radius), the base of
         the stable layer when a shell is resolved.
         """
+        if self.snow is not None:
+            return self.secular_capacity() + self._table().capacity(t_cmb)
         if self.capacity_mode == 'legacy':
             return self.secular_capacity()
         upper = self.r_convecting if self.stratification else None
@@ -677,6 +682,10 @@ class CoreEnergyBudget:
                 'heat_content is the full-core content; a stratified budget evolves '
                 'only its convecting volume'
             )
+        if self.snow is not None:
+            tab = self._table()
+            low = min(float(t_cmb), tab.t_min)
+            return self._secular_content(float(t_cmb)) - float(tab.released(low))
         if self.capacity_mode == 'legacy' or float(t_cmb) >= self.t_onset:
             return self._secular_content(float(t_cmb))
         on_set = self._secular_content(self.t_onset)
@@ -727,6 +736,11 @@ class CoreEnergyBudget:
         t0, dt = float(t_cmb), float(d_t)
         if not (_np.isfinite(t0) and _np.isfinite(dt)):
             return float('nan')
+        if self.snow is not None:
+            tab = self._table()
+            low = min(t0 + dt, tab.t_min)
+            released = float(tab.released(low)) - float(tab.released(tab.t_min0))
+            return dt * float(self.secular_capacity()) - released
         if self.tabulated:
             secular = self.profiles.secular_heat_change(t0, dt)
         else:
@@ -749,6 +763,15 @@ class CoreEnergyBudget:
                 above = t_a > self.t_freeze or (t_a == self.t_freeze and d_a > 0.0)
                 released += self._released_panel(u_a, width, above)
         return secular - released
+
+    def _table(self):
+        """The path table of a falling-crystal budget, which the solver sets for each call."""
+        if self.snow_table is None:
+            raise ValueError(
+                "a budget with freezing = 'fall' takes its heat from the path table of the "
+                'solver call; it has none yet'
+            )
+        return self.snow_table
 
     @functools.cached_property
     def _kinks(self):
