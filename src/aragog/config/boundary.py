@@ -14,6 +14,20 @@ CORE_BC_MODES = ('quasi_steady', 'energy_balance', 'gradient', 'bower2018', 'cor
 TOP_NODE_MODES = ('linear', 'limited')
 
 
+def check_core_mixing_length(inner: int, core_bc: str, profile: str) -> None:
+    """Refuse the nearest boundary profile when core cooling needs a nonzero mixing length."""
+    if (
+        inner == 1
+        and core_bc in ('energy_balance', 'gradient')
+        and profile == 'nearest_boundary'
+    ):
+        raise ValueError(
+            f'mixing_length_profile = {profile!r} gives the mixing length 0 at the CMB face, '
+            f'which sets F_cmb with inner_boundary_condition = 1 and core_bc = '
+            f"{core_bc!r}; use mixing_length_profile = 'constant' or another core_bc"
+        )
+
+
 def check_top_node(top_node, core_bc: str | None = None) -> None:
     """Refuse a ``top_node`` that is not one of ``TOP_NODE_MODES``, and ``'limited'`` on the
     ``'gradient'`` core, whose basic entropies come from its own state.

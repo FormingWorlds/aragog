@@ -835,10 +835,15 @@ def validate(config: Path) -> None:
     typos, missing files, IBC=99-style dispatch errors, and the
     [scalings] strict-rejection.
     """
+    from aragog.config.boundary import check_core_mixing_length
     from aragog.parser import Parameters
 
     try:
         params = Parameters.from_file(config)
+        bc = params.boundary_conditions
+        check_core_mixing_length(
+            bc.inner_boundary_condition, bc.core_bc, params.mesh.mixing_length_profile
+        )
     except Exception as exc:
         raise click.ClickException(f'configuration error in {config}: {exc}') from exc
 

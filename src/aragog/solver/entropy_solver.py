@@ -43,6 +43,7 @@ from scipy import constants as _sp_constants
 from aragog import surface_lid as _lid
 from aragog.config.boundary import (
     _is_real,
+    check_core_mixing_length,
     check_lid_mush_base,
     check_lid_surface,
     check_subgrid_lid,
@@ -2788,17 +2789,9 @@ class EntropySolver:
         self._outer_bc_utbl = bool(bc.param_utbl)
         self._inner_bc_kind = int(bc.inner_boundary_condition)
         self._inner_bc_value = float(bc.inner_boundary_value)
-        profile = self.parameters.mesh.mixing_length_profile
-        if (
-            self._inner_bc_kind == 1
-            and bc.core_bc in ('energy_balance', 'gradient')
-            and profile == 'nearest_boundary'
-        ):
-            raise ValueError(
-                f'mixing_length_profile = {profile!r} gives the mixing length 0 at the CMB face, '
-                f'which sets F_cmb with inner_boundary_condition = 1 and core_bc = '
-                f"{bc.core_bc!r}; use mixing_length_profile = 'constant' or another core_bc"
-            )
+        check_core_mixing_length(
+            self._inner_bc_kind, bc.core_bc, self.parameters.mesh.mixing_length_profile
+        )
         self._cache_lid_constants(bc)
 
     def _cache_lid_constants(self, bc) -> None:
