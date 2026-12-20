@@ -1,0 +1,607 @@
+"""Falling iron crystals in a core with sulfur (``freezing = 'fall'``).
+
+The core is a stack of shells from the centre with fixed masses ``dm_i``. The liquid of a shell
+freezes iron when its sulfur mass fraction ``x`` is below the freezing composition ``F_i``, the
+composition at which the Fe-S liquidus at the shell pressure equals the adiabatic temperature
+of the shell. The crystals take no sulfur. Solid iron collects at the centre as the inner core
+of mass ``m_ic``, so shell ``i`` holds the solid ``chi_i = clip(m_ic - Q_i, 0, dm_i)`` (``Q_i``
+the mass below the shell) and the liquid ``dm_i - chi_i``.
+
+At each knot of the core-mantle boundary temperature, :func:`advance` takes the shells to the
+fixed point of 4 rules, applied in passes until no rule acts:
+
+1. Front step. The lowest liquid shell on the inner core and the run of liquid shells above it
+   mix; while their composition is below the freezing composition of that shell, the inner core
+   takes the iron that brings it there. A shell that freezes whole hands its sulfur to the
+   liquid above for the same mass of iron.
+2. Sweep from the top. Liquid below its freezing composition crystallises. Where the freezing
+   composition rises outward the shell is a zone: it holds its freezing composition and sheds
+   the excess iron. Where it falls outward the run of liquid shells is a mixed layer, which
+   sheds iron until it reaches the highest freezing composition between its base and the first
+   hot shell (the first shell upward whose freezing composition lies below the highest one under
+   it). Shed iron falls through zones, melts in the nearest liquid below, or joins the inner
+   core.
+3. Mixing. Each run of liquid shells takes one composition.
+4. Volume rule. Liquid above the room of a shell rises to the next shell with liquid: a run of
+   liquid shells takes it as a whole and mixes it, a zone takes it alone.
+
+The heat that the shells release between knots is ``L dm_ic + beta d(sum_i psi_i s_i)``, with
+``s_i`` the sulfur mass of shell ``i``, ``psi_i`` its gravitational potential and ``beta`` the
+compositional expansivity of sulfur: the latent heat of the inner-core growth plus the
+gravitational energy of the sulfur that rises.
+"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Callable
+
+import jax
+import jax.numpy as jnp
+import numpy as np
+from scipy.interpolate import PchipInterpolator
+
+from aragog.core.alloy import AlloyLiquidus, eutectic
+from aragog.core.melting import IronMeltingCurve
+
+SOLID, LIQUID, ZONE = 0, 1, 2
+N_SHELLS = 800
+STEP = 0.125  # K between knots of T_cmb
+TOL = 1e-13  # composition tolerance of the rules
+GRAD_TOL = 1e-15  # an outward change of F above -GRAD_TOL counts as rising
+ZONE_OPEN = 1e-6  # a zone more than this above F mixes again
+_BISECT = 64
+_MAX_PASSES = 100_000
+_LIQUIDUS = AlloyLiquidus({'S': 0.0})
+
+
+class EutecticError(ValueError):
+    """Core liquid at its eutectic composition, where FeS crystallises with the iron."""
+
+
+@jax.jit
+def _invert_sulfur(pressure, temperature, w_eutectic):
+    """Sulfur mass fraction in (0, w_eutectic) where the Fe-S liquidus equals ``temperature``,
+    by bisection (the liquidus falls with sulfur)."""
+    t_liq = jax.vmap(lambda w, p: _LIQUIDUS.t_melt(p, {'S': w}))
+
+    def halve(_, bounds):
+        lo, hi = bounds
+        mid = 0.5 * (lo + hi)
+        hot = t_liq(mid, pressure) > temperature
+        return jnp.where(hot, mid, lo), jnp.where(hot, hi, mid)
+
+    lo, hi = jax.lax.fori_loop(
+        0, _BISECT, halve, (jnp.zeros_like(temperature), jnp.asarray(w_eutectic))
+    )
+    return 0.5 * (lo + hi)
+
+
+def freezing_composition(liquidus, pressure, temperature):
+    """Sulfur mass fraction at which the Fe-S liquidus equals ``temperature`` [K].
+
+    Parameters
+    ----------
+    liquidus : AlloyLiquidus
+        The liquidus to invert; its own composition is not used.
+    pressure, temperature : array_like
+        Pressure [Pa] and temperature [K] of each point.
+
+    Returns
+    -------
+    w : numpy.ndarray
+        The freezing composition: 0 at and above the melting point of pure iron, the eutectic
+        composition at and below the eutectic temperature.
+    past : numpy.ndarray of bool
+        True below the eutectic temperature, where liquid iron and FeS crystallise together.
+
+    Raises
+    ------
+    TypeError
+        When ``liquidus`` is not an :class:`AlloyLiquidus`.
+    """
+    if not isinstance(liquidus, AlloyLiquidus):
+        raise TypeError(f'the freezing composition needs an AlloyLiquidus, got {liquidus!r}')
+    p = np.atleast_1d(np.asarray(pressure, dtype=float))
+    t = np.broadcast_to(np.asarray(temperature, dtype=float), p.shape)
+    t_fe = np.asarray(IronMeltingCurve.t_melt_pure(p))
+    t_e, w_e = (np.asarray(v, dtype=float) for v in eutectic('S', p))
+    w = np.asarray(_invert_sulfur(p, t, w_e))
+    w = np.where(t >= t_fe, 0.0, np.where(t <= t_e, w_e, w))
+    return w, t < t_e
+
+
+class Column:
+    """Shell state of the core.
+
+    Parameters
+    ----------
+    mass : array_like
+        Shell masses from the centre [kg], positive and finite.
+    potential : array_like
+        Gravitational potential of each shell [J/kg].
+    x0 : float
+        Sulfur mass fraction of the liquid at the start, in [0, 1).
+
+    Attributes
+    ----------
+    m, s : numpy.ndarray
+        Liquid mass and its sulfur mass per shell [kg].
+    kind : numpy.ndarray
+        ``SOLID``, ``LIQUID`` or ``ZONE`` per shell.
+    m_ic : float
+        Inner-core mass [kg].
+    """
+
+    def __init__(self, mass, potential, x0):
+        mass = np.array(mass, dtype=float)
+        psi = np.array(potential, dtype=float)
+        if mass.ndim != 1 or mass.size == 0 or not np.all(np.isfinite(mass) & (mass > 0.0)):
+            raise ValueError('shell masses must be a non-empty array of positive finite values')
+        if psi.shape != mass.shape or not np.all(np.isfinite(psi)):
+            raise ValueError(f'the potential needs {mass.size} finite values, got {psi.shape}')
+        x0 = float(x0)
+        if not 0.0 <= x0 < 1.0:
+            raise ValueError(f'the sulfur mass fraction must lie in [0, 1), got {x0}')
+        self.mass, self.psi = mass, psi
+        self.below = np.concatenate(([0.0], np.cumsum(mass)[:-1]))
+        self.m = mass.copy()
+        self.s = x0 * mass
+        self.kind = np.full(mass.size, LIQUID)
+        self.m_ic = 0.0
+
+    def copy(self) -> Column:
+        """An independent copy of the state."""
+        new = object.__new__(Column)
+        new.mass, new.psi, new.below = self.mass, self.psi, self.below
+        new.m, new.s, new.kind, new.m_ic = (
+            self.m.copy(),
+            self.s.copy(),
+            self.kind.copy(),
+            self.m_ic,
+        )
+        return new
+
+    def solid(self) -> np.ndarray:
+        """Inner-core mass in each shell [kg]."""
+        return np.clip(self.m_ic - self.below, 0.0, self.mass)
+
+    def moment(self) -> float:
+        """``sum_i psi_i s_i`` [J], the potential energy of the sulfur."""
+        return math.fsum(self.psi * self.s)
+
+
+def _lowest_live(col: Column) -> int:
+    live = np.flatnonzero(col.kind != SOLID)
+    return int(live[0]) if live.size else col.mass.size
+
+
+def _liquid_run(col: Column, i: int) -> tuple[int, int]:
+    """First and last shell of the run of liquid shells that holds shell ``i``."""
+    lo = hi = i
+    while lo > 0 and col.kind[lo - 1] == LIQUID:
+        lo -= 1
+    while hi + 1 < col.mass.size and col.kind[hi + 1] == LIQUID:
+        hi += 1
+    return lo, hi
+
+
+def _rain(col: Column, i: int, iron: float) -> None:
+    """Iron shed above shell ``i`` melts in the nearest liquid below it, or joins the inner core."""
+    j = i - 1
+    while j >= 0 and col.kind[j] != LIQUID:
+        j -= 1
+    if j >= 0:
+        lo, hi = _liquid_run(col, j)
+        run = slice(lo, hi + 1)
+        total = col.m[run].sum()
+        if total > 0.0:
+            col.m[run] += iron * col.m[run] / total
+            return
+    col.m_ic += iron
+
+
+def _front(col: Column, f: np.ndarray) -> tuple[bool, bool]:
+    """Front step (rule 1). Returns whether it acted and whether a front stopped inside a shell."""
+    acted = False
+    while True:
+        lo = _lowest_live(col)
+        if lo == col.mass.size or col.kind[lo] != LIQUID or f[lo] <= 0.0:
+            return acted, False
+        _, hi = _liquid_run(col, lo)
+        run = slice(lo, hi + 1)
+        m_run, s_run = math.fsum(col.m[run]), math.fsum(col.s[run])
+        if m_run <= 0.0 or not s_run < (f[lo] - TOL) * m_run:
+            return acted, False
+        need = m_run - s_run / f[lo]
+        if need >= col.m[lo] and hi > lo:
+            above = slice(lo + 1, hi + 1)
+            col.s[above] += col.s[lo] * col.m[above] / col.m[above].sum()
+            col.m_ic += col.m[lo]
+            col.m[lo] = col.s[lo] = 0.0
+            col.kind[lo] = SOLID
+            acted = True
+            continue
+        need = min(need, m_run)
+        col.m[run] -= need * col.m[run] / m_run
+        col.m_ic += need
+        return True, True
+
+
+def _strip(col: Column, f: np.ndarray, i: int) -> bool:
+    """Mixed-layer crystallisation (rule 2) of the run of liquid shells that holds shell ``i``."""
+    lo, hi = _liquid_run(col, i)
+    target = f[lo]
+    for j in range(lo + 1, hi + 1):
+        if f[j] < target - TOL:
+            break
+        target = max(target, f[j])
+    run = slice(lo, hi + 1)
+    m_run, s_run = math.fsum(col.m[run]), math.fsum(col.s[run])
+    if target <= 0.0 or m_run <= 0.0 or not s_run < (target - TOL) * m_run:
+        return False
+    iron = m_run - s_run / target
+    col.m[run] -= iron * col.m[run] / m_run
+    _rain(col, lo, iron)
+    return True
+
+
+def _sweep(col: Column, f: np.ndarray) -> bool:
+    """Sweep from the top (rule 2). Returns whether it acted."""
+    n = col.mass.size
+    acted = False
+    base = _lowest_live(col)  # only the front step and the volume rule make shells solid
+    for i in range(n - 1, -1, -1):
+        kind = col.kind[i]
+        if kind == SOLID or col.m[i] <= 0.0:
+            continue
+        x = col.s[i] / col.m[i]
+        if f[i] <= 0.0 or (kind == ZONE and x > f[i] + ZONE_OPEN):
+            if kind == ZONE:
+                col.kind[i] = LIQUID
+                acted = True
+            continue
+        if not x < f[i] - TOL:
+            continue
+        grad = f[i + 1] - f[i] if i + 1 < n else (f[i] - f[i - 1] if i > 0 else 0.0)
+        on_core = i == base
+        if grad >= -GRAD_TOL:
+            iron = col.m[i] * (1.0 - x / f[i])
+            col.m[i] -= iron
+            col.kind[i] = ZONE
+            _rain(col, i, iron)
+            acted = True
+        elif kind == LIQUID and not on_core:
+            acted |= _strip(col, f, i)
+        elif kind == ZONE and on_core:
+            raise RuntimeError(
+                f'a zone on the inner core is below its freezing composition (shell {i})'
+            )
+    return acted
+
+
+def _mix(col: Column) -> None:
+    """Mixing (rule 3): each run of liquid shells takes one composition."""
+    i, n = 0, col.mass.size
+    while i < n:
+        if col.kind[i] != LIQUID:
+            i += 1
+            continue
+        _, hi = _liquid_run(col, i)
+        run = slice(i, hi + 1)
+        m_run = math.fsum(col.m[run])
+        if hi > i and m_run > 0.0:
+            col.s[run] = col.m[run] * (math.fsum(col.s[run]) / m_run)
+        i = hi + 1
+
+
+def _displace(col: Column) -> bool:
+    """Volume rule (rule 4). Returns whether a shell became solid."""
+    n = col.mass.size
+    room = col.mass - col.solid()
+    full = room <= 1e-12 * col.mass
+    parcel_m = parcel_s = 0.0
+    acted = False
+    i = 0
+    while i < n:
+        if col.kind[i] == SOLID or full[i]:
+            if col.kind[i] != SOLID:
+                parcel_m, parcel_s = parcel_m + col.m[i], parcel_s + col.s[i]
+                col.m[i] = col.s[i] = 0.0
+                col.kind[i] = SOLID
+                acted = True
+            i += 1
+            continue
+        hi = i
+        if col.kind[i] == LIQUID:
+            while hi + 1 < n and col.kind[hi + 1] == LIQUID and not full[hi + 1]:
+                hi += 1
+        unit = slice(i, hi + 1)
+        m_unit = math.fsum(col.m[unit]) + parcel_m
+        s_unit = math.fsum(col.s[unit]) + parcel_s
+        r_unit = room[unit].sum()
+        x_unit = s_unit / m_unit if m_unit > 0.0 else 0.0
+        col.m[unit] = room[unit] * (min(m_unit, r_unit) / r_unit)
+        col.s[unit] = col.m[unit] * x_unit
+        parcel_m = max(m_unit - r_unit, 0.0)
+        parcel_s = parcel_m * x_unit
+        i = hi + 1
+    if parcel_m > 0.0:
+        total = col.mass.sum()
+        if parcel_m > 1e-12 * total:
+            raise RuntimeError(f'{parcel_m:.6e} kg of liquid has no room in the core')
+        live = col.kind != SOLID
+        share = col.m[live] / col.m[live].sum()
+        col.m[live] += parcel_m * share
+        col.s[live] += parcel_s * share
+    return acted
+
+
+def _check(col: Column, s0: float, m0: float) -> None:
+    """The invariants of every knot: each shell holds its mass, no liquid lies inside the inner
+    core, and iron and sulfur close."""
+    chi = col.solid()
+    live = col.kind != SOLID
+    fill = np.abs(col.m + chi - col.mass)[live]
+    if fill.size and fill.max() > 1e-12 * col.mass.max():
+        raise RuntimeError(f'a shell misses its mass by {fill.max():.3e} kg')
+    if np.any(col.m[~live] != 0.0) or np.any(col.s[~live] != 0.0):
+        raise RuntimeError('liquid lies inside the inner core')
+    if (
+        np.any(col.m < -1e-12 * col.mass)
+        or np.any(col.s < 0.0)
+        or np.any(col.s > col.m + 1e-300)
+    ):
+        raise RuntimeError('a shell holds a negative mass or more sulfur than liquid')
+    if abs(math.fsum(col.s) - s0) > 1e-12 * max(s0, 1e-300):
+        raise RuntimeError(
+            f'sulfur does not close: {math.fsum(col.s):.17e} against {s0:.17e} kg'
+        )
+    if abs(math.fsum(col.m) + col.m_ic - m0) > 1e-13 * m0:
+        raise RuntimeError('mass does not close')
+
+
+def advance(col: Column, x_on) -> None:
+    """Move the column in place to the fixed point of the 4 rules at one knot.
+
+    Parameters
+    ----------
+    col : Column
+        The shell state, changed in place.
+    x_on : array_like
+        Freezing composition of each shell at the knot.
+
+    Raises
+    ------
+    ValueError
+        When ``x_on`` does not hold 1 finite value in [0, 1) per shell.
+    RuntimeError
+        When the rules reach no fixed point or an invariant fails.
+    """
+    f = np.asarray(x_on, dtype=float)
+    if f.shape != col.mass.shape:
+        raise ValueError(
+            f'the freezing composition has {f.size} values for {col.mass.size} shells'
+        )
+    if not np.all(np.isfinite(f) & (f >= 0.0) & (f < 1.0)):
+        raise ValueError('the freezing composition must be finite and in [0, 1)')
+    s0, m0 = math.fsum(col.s), math.fsum(col.m) + col.m_ic
+    for _ in range(_MAX_PASSES):
+        acted, inside = _front(col, f)
+        swept = _sweep(col, f)
+        _mix(col)
+        if inside or swept:
+            acted |= _displace(col)
+        if not (acted or swept):
+            break
+    else:
+        raise RuntimeError(f'the shell rules reach no fixed point in {_MAX_PASSES} passes')
+    _check(col, s0, m0)
+
+
+class SnowShells:
+    """Shells of equal width on a core profile, with what the rules need per shell.
+
+    Attributes
+    ----------
+    faces : numpy.ndarray
+        Shell boundaries [m], from 0 to the CMB radius.
+    mass, pressure, potential : numpy.ndarray
+        Mass [kg], and pressure [Pa] and gravitational potential [J/kg] at the shell centre.
+    ratio : numpy.ndarray
+        Adiabatic temperature of the shell centre over T_cmb.
+    x_eutectic, t_eutectic, t_iron : numpy.ndarray
+        Eutectic composition and temperature [K], and the melting point of pure iron [K].
+    """
+
+    def __init__(self, faces, mass, pressure, potential, ratio):
+        self.faces = np.asarray(faces, dtype=float)
+        self.mass = np.asarray(mass, dtype=float)
+        self.pressure = np.asarray(pressure, dtype=float)
+        self.potential = np.asarray(potential, dtype=float)
+        self.ratio = np.asarray(ratio, dtype=float)
+        t_e, w_e = eutectic('S', self.pressure)
+        self.t_eutectic, self.x_eutectic = np.asarray(t_e), np.asarray(w_e)
+        self.t_iron = np.asarray(IronMeltingCurve.t_melt_pure(self.pressure))
+
+    @classmethod
+    def from_profiles(cls, profiles, liquidus, n_shells: int = N_SHELLS) -> SnowShells:
+        """Shells of equal width on ``profiles`` (a profile with ``r_cmb``, ``enclosed_mass``,
+        ``pressure``, ``potential`` and an adiabat that scales with T_cmb).
+
+        Raises
+        ------
+        ValueError
+            When ``liquidus`` holds an element other than sulfur, the shell count is below 2,
+            or the adiabat does not scale with T_cmb.
+        """
+        if not isinstance(liquidus, AlloyLiquidus):
+            raise ValueError(f'falling crystals need the alloy liquidus, got {liquidus!r}')
+        others = sorted(el for el, w in liquidus.composition.items() if el != 'S' and w > 0.0)
+        if others:
+            raise ValueError(f'falling crystals model only S, the liquidus holds {others}')
+        if int(n_shells) != n_shells or n_shells < 2:
+            raise ValueError(
+                f'the shell count must be an integer of at least 2, got {n_shells}'
+            )
+        n = int(n_shells)
+        faces = np.linspace(0.0, float(profiles.r_cmb), n + 1)
+        faces[-1] = float(profiles.r_cmb)
+        rc = 0.5 * (faces[1:] + faces[:-1])
+        mass = np.diff(np.asarray(profiles.enclosed_mass(jnp.asarray(faces)), dtype=float))
+        ratio = np.asarray(profiles.adiabat(jnp.asarray(rc), 1.0), dtype=float)
+        hot = np.asarray(profiles.adiabat(jnp.asarray(rc), 5000.0), dtype=float)
+        if not np.allclose(hot, 5000.0 * ratio, rtol=1e-12, atol=0.0):
+            raise ValueError('falling crystals need an adiabat that scales with T_cmb')
+        return cls(
+            faces,
+            mass,
+            np.asarray(profiles.pressure(jnp.asarray(rc)), dtype=float),
+            np.asarray(profiles.potential(jnp.asarray(rc)), dtype=float),
+            ratio,
+        )
+
+    def temperature(self, t_cmb: float) -> np.ndarray:
+        """Adiabatic temperature [K] of each shell centre at ``t_cmb``."""
+        return self.ratio * float(t_cmb)
+
+    def x_freeze(self, t_cmb: float) -> np.ndarray:
+        """Freezing composition of each shell at ``t_cmb``."""
+        t = self.temperature(t_cmb)
+        w = np.asarray(_invert_sulfur(self.pressure, t, self.x_eutectic))
+        return np.where(
+            t >= self.t_iron, 0.0, np.where(t <= self.t_eutectic, self.x_eutectic, w)
+        )
+
+    def first_crystals(self, x0: float) -> float:
+        """T_cmb [K] at which the first shell reaches its liquidus at the bulk composition."""
+        t_liq = np.asarray(_LIQUIDUS.t_melt(self.pressure, {'S': float(x0)}), dtype=float)
+        return float(np.max(t_liq / self.ratio))
+
+    def radius_of(self, m: float) -> float:
+        """Radius [m] that encloses the mass ``m`` [kg], with mass linear in r**3 in a shell."""
+        q = np.concatenate(([0.0], np.cumsum(self.mass)))
+        k = min(int(np.searchsorted(q, m, side='right')) - 1, self.mass.size - 1)
+        k = max(k, 0)
+        lo, hi = self.faces[k] ** 3, self.faces[k + 1] ** 3
+        return float((lo + (m - q[k]) / self.mass[k] * (hi - lo)) ** (1.0 / 3.0))
+
+
+def _positive(name: str, value, zero_ok: bool = False) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError(f'{name} must be a number, got {value!r}')
+    value = float(value)
+    if not math.isfinite(value) or value < 0.0 or (value == 0.0 and not zero_ok):
+        raise ValueError(
+            f'{name} must be finite and {"non-negative" if zero_ok else "positive"}, got {value}'
+        )
+    return value
+
+
+class SnowPath:
+    """The shell state down a fixed grid of knots that starts at the first crystals.
+
+    Knot ``k`` lies at ``t_first - k * step``, so the knots do not depend on where calls of the
+    solver start or end. The arrays hold 1 value per knot, from knot 0 at ``t_first``.
+
+    Parameters
+    ----------
+    shells : SnowShells
+        The shells of the core.
+    x0 : float
+        Bulk sulfur mass fraction, below the eutectic composition of every shell.
+    latent_heat : float
+        Latent heat of iron [J/kg], positive.
+    beta : float
+        Compositional expansivity of sulfur, non-negative.
+    step : float
+        Knot spacing [K], positive.
+
+    Attributes
+    ----------
+    knots, inner_core, moment, released : numpy.ndarray
+        T_cmb [K], inner-core mass [kg], ``sum_i psi_i s_i`` [J] and the heat released since
+        knot 0 [J] at each knot.
+    """
+
+    def __init__(self, shells: SnowShells, x0, *, latent_heat, beta, step=STEP):
+        self.step = _positive('step', step)
+        self.latent_heat = _positive('latent_heat', latent_heat)
+        self.beta = _positive('beta', beta, zero_ok=True)
+        x0 = _positive('the sulfur mass fraction', x0, zero_ok=True)
+        if x0 >= float(np.min(shells.x_eutectic)):
+            raise ValueError(
+                f'the sulfur mass fraction {x0} is past the eutectic composition of a shell '
+                f'({float(np.min(shells.x_eutectic)):.4f})'
+            )
+        self.shells, self.x0 = shells, x0
+        self.t_first = shells.first_crystals(x0)
+        self._col = Column(shells.mass, shells.potential, x0)
+        self._knots, self._inner, self._moment = [self.t_first], [0.0], [self._col.moment()]
+        self._table = None
+
+    @property
+    def knots(self) -> np.ndarray:
+        return np.asarray(self._knots)
+
+    @property
+    def inner_core(self) -> np.ndarray:
+        return np.asarray(self._inner)
+
+    @property
+    def moment(self) -> np.ndarray:
+        return np.asarray(self._moment)
+
+    @property
+    def released(self) -> np.ndarray:
+        return self.latent_heat * (self.inner_core - self._inner[0]) + self.beta * (
+            self.moment - self._moment[0]
+        )
+
+    def extend(self, t_low: float, on_knot: Callable | None = None) -> None:
+        """Add the knots down to ``t_low`` [K]; ``on_knot(k, t, column)`` sees each new one.
+
+        Raises
+        ------
+        EutecticError
+            When a liquid shell reaches its eutectic composition; the path keeps the knots
+            before it.
+        """
+        k = len(self._knots)
+        while (t := self.t_first - k * self.step) >= t_low:
+            col = self._col.copy()
+            advance(col, self.shells.x_freeze(t))
+            x = np.divide(col.s, col.m, out=np.zeros_like(col.m), where=col.m > 0.0)
+            past = (col.kind != SOLID) & (col.m > 0.0) & (x >= self.shells.x_eutectic - TOL)
+            if past.any():
+                raise EutecticError(
+                    f'core liquid reaches the eutectic in shell {int(np.argmax(past))} at '
+                    f'T_cmb = {t:.3f} K; FeS crystallisation is not modelled'
+                )
+            self._col = col
+            self._knots.append(t)
+            self._inner.append(col.m_ic)
+            self._moment.append(col.moment())
+            self._table = None
+            if on_knot is not None:
+                on_knot(k, t, col)
+            k += 1
+
+    def _interp(self, values, t: float) -> float:
+        t = float(t)
+        if t >= self.t_first:
+            return float(values[0])
+        if t < self._knots[-1]:
+            raise ValueError(f'T_cmb = {t} K lies below the last knot {self._knots[-1]} K')
+        if len(self._knots) < 2:
+            return float(values[0])
+        return float(PchipInterpolator(self.knots[::-1], np.asarray(values)[::-1])(t))
+
+    def released_at(self, t: float) -> float:
+        """Heat released [J] from the first crystals down to ``t`` [K], monotone cubic Hermite
+        between knots."""
+        return self._interp(self.released, t)
+
+    def inner_core_at(self, t: float) -> float:
+        """Inner-core mass [kg] at ``t`` [K], interpolated as :meth:`released_at`."""
+        return self._interp(self.inner_core, t)
