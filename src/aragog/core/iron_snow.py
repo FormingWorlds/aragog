@@ -67,7 +67,7 @@ GRAD_TOL = 1e-15  # an outward change of F above -GRAD_TOL counts as rising
 ZONE_OPEN = 1e-6  # a zone more than this above F mixes again
 END_TOL = TOL + 2e-15  # the last mixing step of a knot moves a composition by up to 1e-15
 _BISECT = 64
-_SOLVE_AFTER = 200  # passes before the direct solve and the step of the base pair
+_SOLVE_AFTER = 200  # passes before the direct solve
 _MAX_PASSES = 100_000
 _LIQUIDUS = AlloyLiquidus({'S': 0.0})
 
@@ -223,7 +223,11 @@ def _front(col: Column, f: np.ndarray) -> tuple[bool, bool]:
     acted = False
     while True:
         lo = _lowest_live(col)
-        if lo == col.mass.size or col.kind[lo] != LIQUID or f[lo] <= 0.0:
+        if lo == col.mass.size:
+            return acted, False
+        if col.kind[lo] == ZONE:  # the shell on the inner core is the front shell
+            col.kind[lo], acted = LIQUID, True
+        if f[lo] <= 0.0:
             return acted, False
         _, hi = _liquid_run(col, lo)
         run = slice(lo, hi + 1)
@@ -274,6 +278,10 @@ def _strip(col: Column, f: np.ndarray, i: int) -> bool:
             if f[j] < target - TOL:
                 break
             target, base = max(target, f[j]), j
+    top = i  # the layer ends below the first shell that holds more sulfur than the target
+    while top < hi and not col.s[top + 1] > (target + TOL) * col.m[top + 1]:
+        top += 1
+    hi = top
     run = slice(base, hi + 1)
     m_run, s_run = math.fsum(col.m[run]), math.fsum(col.s[run])
     if col.kind[i] == LIQUID and base == _lowest_live(col) and s_run < (f[base] - TOL) * m_run:
@@ -296,12 +304,15 @@ def _strip(col: Column, f: np.ndarray, i: int) -> bool:
 def _sweep(col: Column, f: np.ndarray) -> bool:
     """Sweep from the top (rule 2). Returns whether it acted."""
     n = col.mass.size
-    acted = False
+    acted, dirty = False, True
     base = _lowest_live(col)  # no rule of the sweep makes a shell solid
     for i in range(n - 1, -1, -1):
         kind = col.kind[i]
         if kind == SOLID or col.m[i] <= 0.0:
             continue
+        if kind == LIQUID and (dirty or i + 1 == n or col.kind[i + 1] != LIQUID):
+            acted |= _mix_run(col, *_liquid_run(col, i))  # each run mixes before its cold test
+            dirty = False
         x = col.s[i] / col.m[i]
         below = col.kind[i - 1] if i > 0 else SOLID
         if below != SOLID and col.m[i - 1] > 0.0 and col.s[i - 1] / col.m[i - 1] > x + TOL:
@@ -310,18 +321,18 @@ def _sweep(col: Column, f: np.ndarray) -> bool:
                 col.s[i - 1] = col.m[i - 1] * (s_t / m_t)
                 col.s[i] = s_t - col.s[i - 1]
                 col.kind[i] = LIQUID
-                acted = True
+                acted = dirty = True
                 continue
             if kind == ZONE:  # the zone opens and mixes with the richer liquid below it
                 col.kind[i] = LIQUID
-                acted = True
+                acted = dirty = True
                 continue
         if f[i] <= 0.0 or (kind == ZONE and x > f[i] + ZONE_OPEN):
             if kind == ZONE:
                 col.kind[i] = LIQUID
-                acted = True
+                acted = dirty = True
             continue
-        if not x < f[i] - TOL:
+        if not x < f[i] - TOL or i == base:  # the front step acts on the shell on the inner core
             continue
         grad = f[i + 1] - f[i] if i + 1 < n else (f[i] - f[i - 1] if i > 0 else 0.0)
         if grad >= -GRAD_TOL:
@@ -329,10 +340,23 @@ def _sweep(col: Column, f: np.ndarray) -> bool:
             col.m[i] -= iron
             col.kind[i] = ZONE
             _rain(col, i, iron)
-            acted = True
-        elif i != base or kind == ZONE:
-            acted |= _strip(col, f, i)
+            acted = dirty = True
+        elif _strip(col, f, i):
+            acted = dirty = True
     return acted
+
+
+def _mix_run(col: Column, lo: int, hi: int) -> bool:
+    """Mix the liquid shells ``lo`` to ``hi`` to one composition. Returns whether a shell's
+    sulfur moved by more than 1e-15 of its liquid."""
+    run = slice(lo, hi + 1)
+    m_run = math.fsum(col.m[run])
+    if hi == lo or m_run <= 0.0:
+        return False
+    new = col.m[run] * (math.fsum(col.s[run]) / m_run)
+    moved = bool(np.any(np.abs(new - col.s[run]) > 1e-15 * col.m[run]))
+    col.s[run] = new
+    return moved
 
 
 def _mix(col: Column) -> None:
@@ -343,10 +367,7 @@ def _mix(col: Column) -> None:
             i += 1
             continue
         _, hi = _liquid_run(col, i)
-        run = slice(i, hi + 1)
-        m_run = math.fsum(col.m[run])
-        if hi > i and m_run > 0.0:
-            col.s[run] = col.m[run] * (math.fsum(col.s[run]) / m_run)
+        _mix_run(col, i, hi)
         i = hi + 1
 
 
@@ -418,6 +439,8 @@ def _check(col: Column, s0: float, m0: float, f: np.ndarray, ic0: float) -> None
     or holds more sulfur than the next one above it (to ``END_TOL``). Where the inner core grew
     from ``ic0`` [kg], the liquid on it holds at most the ``F`` that stopped the front: its own
     inside a shell, the larger ``F`` of the 2 shells at a shell edge (to 1e-12)."""
+    if not (np.all(np.isfinite(col.m)) and np.all(np.isfinite(col.s)) and np.isfinite(col.m_ic)):
+        raise RuntimeError('a shell or the inner core holds a value that is not finite')
     chi = col.solid()
     live = col.kind != SOLID
     fill = np.abs(col.m + chi - col.mass)[live]
@@ -444,6 +467,8 @@ def _check(col: Column, s0: float, m0: float, f: np.ndarray, ic0: float) -> None
     if np.any(x[:-1] - x[1:] > END_TOL):
         raise RuntimeError('a shell ends the knot with more sulfur than the shell above it')
     lo = _lowest_live(col)
+    if lo < col.mass.size and col.kind[lo] == ZONE:
+        raise RuntimeError('the shell on the inner core ends the knot as a zone')
     if col.m_ic > ic0 + 1e-15 * m0 and lo < col.mass.size:
         inside = lo == 0 or chi[lo] > 1e-9 * col.mass[lo]
         if col.s[lo] > ((f[lo] if inside else max(f[lo], f[lo - 1])) + 1e-12) * col.m[lo]:
@@ -513,7 +538,7 @@ def _sulfur_budget(col: Column, f: np.ndarray) -> None:
     room of each shell and of every shell below it.
     """
     lo = _lowest_live(col)
-    if lo == col.mass.size or col.kind[lo] != LIQUID or f[lo] != 0.0:
+    if lo == col.mass.size or f[lo] != 0.0:
         return
     room = (col.mass - col.solid())[lo:]
     need = math.fsum(room * np.maximum.accumulate(f[lo:]))
@@ -525,37 +550,6 @@ def _sulfur_budget(col: Column, f: np.ndarray) -> None:
             'and every shell must hold its freezing composition and no more sulfur than the '
             'shell above it; the shell model has no state at this knot'
         )
-
-
-def _base_pair(col: Column) -> bool:
-    """Set a zone on the inner core under leaner liquid to the limit of the passes. Returns
-    whether it acted.
-
-    Each pass mixes the liquid down into such a zone and freezes a little iron, so the zone
-    mass falls only as 1 / n. In the limit the liquid holds the zone composition ``x_z`` and the
-    zone keeps ``S / x_z - m_u`` at ``x_z`` (``S`` the sulfur of the pair, ``m_u`` the liquid
-    mass); when that is not positive the zone freezes whole and the liquid takes its sulfur.
-    """
-    acted = False
-    while True:
-        live = np.flatnonzero((col.m > 0.0) & (col.kind != SOLID))
-        if live.size < 2 or col.kind[live[0]] != ZONE or col.kind[live[1]] != LIQUID:
-            return acted
-        z, u = live[0], live[1]
-        x_z = col.s[z] / col.m[z]
-        if col.s[u] / col.m[u] >= x_z:
-            return acted
-        s_pair = col.s[z] + col.s[u]
-        keep = s_pair / x_z - col.m[u]
-        if keep > 0.0:
-            col.m_ic += col.m[z] - keep
-            col.m[z], col.s[z], col.s[u] = keep, s_pair - col.m[u] * x_z, col.m[u] * x_z
-            return True
-        col.m_ic += col.m[z]
-        col.s[u] = s_pair
-        col.m[z] = col.s[z] = 0.0
-        col.kind[z] = SOLID
-        acted = True
 
 
 def advance(col: Column, x_on) -> None:
@@ -593,8 +587,6 @@ def advance(col: Column, x_on) -> None:
         if n % _SOLVE_AFTER == 0 and (fixed := _solve_zones(col, f)) is not None:
             col.m, col.s, col.kind, col.m_ic = fixed.m, fixed.s, fixed.kind, fixed.m_ic
             break
-        if n >= _SOLVE_AFTER:
-            _base_pair(col)
     else:
         raise RuntimeError(f'the shell rules reach no end state in {_MAX_PASSES} passes')
     _check(col, s0, m0, f, ic0)

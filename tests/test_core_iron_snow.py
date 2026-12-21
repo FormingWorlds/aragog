@@ -225,7 +225,7 @@ _RANDOM = {
         8720,
         1.0041590251327672,
         [np.nan, 0.025850862080095533, 0.025850862080095533, 0.028405790224903752],
-        'SZLZ',
+        'SLLZ',
     ),
 }
 
@@ -304,7 +304,7 @@ def test_the_sulfur_budget_stops_only_where_sulfur_is_short(f, margin, short, bo
     sulfur held falls short of the running maximum of F summed over the shells by more than 1e-9,
     at any margin from 1e-6 to 50 %, and not when it holds enough or falls short by less than
     1e-13, which lies inside the rule tolerance. It never stops when the centre shell has F above
-    0 or is a zone, where the inner core can still grow."""
+    0, where the inner core can still grow; a zone there is the front shell and stops as liquid."""
     f = np.array([0.0, *f])
     need = float(np.sum(np.maximum.accumulate(f)))
     held = need * (1.0 - margin if short else 1.0 + margin)
@@ -316,34 +316,29 @@ def test_the_sulfur_budget_stops_only_where_sulfur_is_short(f, margin, short, bo
         snow._sulfur_budget(col, f)
     col.kind[0] = snow.ZONE if bottom_zone else snow.LIQUID
     snow._sulfur_budget(col, np.array([1e-3, *f[1:]]))
-    if bottom_zone:
-        snow._sulfur_budget(col, f)
+    if bottom_zone and short and need - held > 1e-9:
+        with pytest.raises(RuntimeError, match='no state at this knot'):
+            snow._sulfur_budget(col, f)
 
 
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('f1', [0.015 - 1e-9, 0.014])
-def test_a_zone_on_the_inner_core_under_leaner_liquid_reaches_its_limit(f1, monkeypatch):
-    """Shell 1 is a zone on the inner core at its F under liquid at 0.02 with a higher F (0.015):
-    each pass mixes the liquid down into the zone and freezes a little iron, so the zone mass
-    falls only as 1 / n. The pair step sets the limit: shell 1 freezes, shell 2 is a zone at
-    0.015 and shells 3 and 4 hold 0.03, so the inner core is 2 + (0.075 - S) / 0.015 with
-    S = F_1 + 0.06 the sulfur of the column. Without the step the passes do not end."""
+def test_a_zone_on_the_inner_core_under_leaner_liquid_reaches_its_limit(f1):
+    """Shell 1 is a zone on the inner core at its F under liquid at 0.02 with a higher F (0.015).
+    It is the front shell, so it mixes with the liquid above: shell 1 freezes, shell 2 is the new
+    front shell at 0.015 and shells 3 and 4 hold 0.03, so the inner core is 2 + (0.075 - S) / 0.015
+    with S = F_1 + 0.06 the sulfur of the column."""
     f = np.array([0.05, f1, 0.015, 0.03, 0.0])
     col = _column([1.0] * 5, 0.02)
     col.kind[0], col.m[0], col.s[0], col.m_ic = snow.SOLID, 0.0, 0.0, 1.0
     col.kind[1], col.s[1] = snow.ZONE, f1
-    start = col.copy()
     snow.advance(col, f)
     assert col.m_ic == pytest.approx(3.0 - f1 / 0.015, rel=0, abs=3.0 * snow.END_TOL / 0.015)
     np.testing.assert_allclose(
         col.s[2:] / col.m[2:], [0.015, 0.03, 0.03], rtol=0, atol=2 * snow.END_TOL
     )
-    assert ''.join('SLZ'[k] for k in col.kind) == 'SSZZL'
+    assert ''.join('SLZ'[k] for k in col.kind) == 'SSLZL'
     _invariants(col, f1 + 0.06, 5.0)
-    monkeypatch.setattr(snow, '_base_pair', lambda col: False)
-    monkeypatch.setattr(snow, '_MAX_PASSES', 3000)
-    with pytest.raises(RuntimeError, match='no end state'):
-        snow.advance(start, f)
 
 
 def test_a_peak_on_the_inner_core_gives_way_to_the_next_peak():
@@ -364,26 +359,6 @@ def test_a_peak_on_the_inner_core_gives_way_to_the_next_peak():
     assert list(col.kind[:4]) == [snow.SOLID, snow.SOLID, snow.LIQUID, snow.LIQUID]
     assert x_on[2] - snow.TOL <= col.s[2] / col.m[2] <= x_on[1]
     _invariants(col, s0, m0)
-
-
-def test_the_base_pair_step_acts_only_under_leaner_liquid():
-    """The step sets a zone on the inner core under leaner liquid to its limit and keeps sulfur
-    and mass; under richer liquid, or with liquid at the bottom, it changes nothing."""
-    col = _column([1.0] * 3, 0.02)
-    col.kind[0], col.s[0] = snow.ZONE, 0.025
-    s0, m0 = math.fsum(col.s), math.fsum(col.m)
-    assert snow._base_pair(col)
-    assert col.s[1] / col.m[1] == pytest.approx(0.025, rel=1e-14)
-    assert col.m[0] == pytest.approx((0.025 + 0.02) / 0.025 - 1.0, rel=1e-14)
-    assert math.isclose(math.fsum(col.s), s0, rel_tol=1e-15)
-    assert math.isclose(math.fsum(col.m) + col.m_ic, m0, rel_tol=1e-15)
-    for kind, x_zone in ((snow.ZONE, 0.015), (snow.LIQUID, 0.025)):
-        col = _column([1.0] * 3, 0.02)
-        col.kind[0], col.s[0] = kind, x_zone
-        before = col.copy()
-        assert not snow._base_pair(col)
-        np.testing.assert_array_equal(col.s, before.s)
-        assert col.m_ic == 0.0
 
 
 def test_the_end_state_check_names_cold_and_inverted_shells():
@@ -416,7 +391,9 @@ def test_the_end_state_check_stops_a_front_past_its_freezing_composition():
         snow._check(col, 0.045, 3.0, f, 1.0)
     tie = _column([1.0] * 4, 0.02)  # F of shells 0 and 1 differ by 1e-9: shell 1 is the peak
     snow.advance(tie, np.array([0.025 - 1e-9, 0.025, 0.0, 0.03]))
-    assert tie.kind[0] == snow.SOLID and tie.s[1] / tie.m[1] == pytest.approx(0.025, abs=1e-12)
+    # shell 0 freezes to within TOL / F of each shell above, the end of the passes
+    assert tie.m_ic == pytest.approx(1.0, rel=0, abs=3 * snow.END_TOL / 0.025)
+    assert tie.s[1] / tie.m[1] == pytest.approx(0.025, abs=1e-12)
 
 
 @pytest.mark.parametrize('field', ['s', 'm', 'm_ic'])
