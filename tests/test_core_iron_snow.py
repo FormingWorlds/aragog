@@ -293,14 +293,17 @@ def test_random_columns_match_a_separate_implementation(validation_plot):
 
 @pytest.mark.physics_invariant
 def test_too_little_sulfur_for_any_state_stops_at_once():
-    """Shell 0 is above the melting point of iron (F = 0), so the inner core cannot grow; every
-    shell must fill its room, hold its F and no more sulfur than the shell above: the column
+    """Shell 0 is at or above the melting point of iron (F = 0), so the inner core cannot grow;
+    every shell must fill its room, hold its F and no more sulfur than the shell above: the column
     needs 0.025 + 2 (0.03 - 1e-9) and holds 0.08. The knot stops before any pass, names both
     numbers and leaves the column as it was. With 0.0852 held the same column ends."""
     f = np.array([0.0, 0.025, 0.03 - 1e-9, 0.0])
     col = _column([1.0] * 4, 0.02)
     before = col.copy()
-    with pytest.raises(RuntimeError, match=r'holds 8\.000000e-02 kg .* needs 8\.500000e-02 kg'):
+    match = (
+        r'holds 8\.000000e-02 kg .* needs 8\.500000e-02 kg: .* at or above the melting point'
+    )
+    with pytest.raises(RuntimeError, match=match):
         snow.advance(col, f)
     for name in ('m', 's', 'kind', 'm_ic'):
         np.testing.assert_array_equal(getattr(col, name), getattr(before, name))
