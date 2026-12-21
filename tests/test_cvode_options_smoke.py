@@ -79,3 +79,58 @@ def test_a_call_passes_the_cvode_options_of_its_mode(monkeypatch, core_bc):
         np.testing.assert_array_equal(opts['atol'], atol)
         np.testing.assert_allclose(opts['atol'] * scale, s.parameters.solver.atol, rtol=1e-12)
         assert opts['max_step_size'] == max_step == pytest.approx(100.0 / t_ref, rel=1e-12)
+
+
+def test_stratified_shell_newton_failures(monkeypatch):
+    """Cool the shell for 10,000 s at a CMB heat flow of 1e18 W with a fixed core temperature."""
+    from types import SimpleNamespace
+
+    import jax
+
+    from tests.test_core_layer import T_C, _shell
+
+    shell = _shell()
+    offset = np.asarray(shell.adiabatic_profile(T_C))
+
+    def rates(y):
+        """Temperature rates in K/s for deviations from the adiabat in K."""
+        return shell.rates(y + offset, T_C, 1e18)[0]
+
+    rate, derivative = jax.jit(rates), jax.jit(jax.jacfwd(rates))
+
+    def jacobian(t, y, f, matrix):
+        """Supply the analytic shell Jacobian in inverse seconds."""
+        matrix[:] = derivative(y)
+        return 0
+
+    failures = []
+    original = es._cvode.get_info
+
+    def record(cv):
+        """Count convergence failures in each completed solve."""
+        info = original(cv)
+        failures.append(info['NumNonlinSolvConvFails'])
+        return info
+
+    monkeypatch.setattr(es._cvode, 'get_info', record)
+    solver = es.EntropySolver.__new__(es.EntropySolver)
+    solver._core_bc = 'core_module'
+    solver._core_module_budget = SimpleNamespace(shell=shell)
+    solver._cvode_output_points, solver._max_steps = 2, 1000
+    for coefficient in (None, 1e-6):
+        solver.set_cvode_newton_options(nonlin_conv_coef=coefficient)
+        result = solver._solve_cvode(
+            start_time=0.0,
+            end_time=1e4,
+            y0=np.zeros(shell.n_cells),
+            atol=1e-8,
+            rtol=1e-8,
+            max_step=np.inf,
+            rhs=lambda t, y: rate(y),
+            cvode_jacfn=jacobian,
+        )
+        assert result.cvode_flag == 0
+        assert result.y[-1, -1] < 0
+    default, strict = failures
+    assert strict > 0
+    assert default == 0
