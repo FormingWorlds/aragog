@@ -547,11 +547,11 @@ def _solve_zones(col: Column, f: np.ndarray) -> Column | None:
 def _sulfur_budget(col: Column, f: np.ndarray) -> None:
     """Stop when the core holds too little sulfur for any state at the knot.
 
-    With the lowest live shell liquid at ``F = 0`` (above the melting point of iron) the inner
-    core cannot grow, so every live shell must fill its room, hold at least its ``F`` and no more
-    sulfur than the shell above it: the core needs ``sum_i room_i max_{j <= i} F_j``. The rules
-    act only on differences above ``TOL``, so the stop needs a deficit above ``TOL`` times the
-    room of each shell and of every shell below it.
+    With the lowest live shell (liquid, or a zone, which acts as liquid) at ``F = 0`` (above the
+    melting point of iron) the inner core cannot grow, so every live shell must fill its room,
+    hold at least its ``F`` and no more sulfur than the shell above it: the core needs
+    ``sum_i room_i max_{j <= i} F_j``. The rules act only on differences above ``TOL``, so the
+    stop needs a deficit above ``TOL`` times the room of each shell and of every shell below it.
     """
     lo = _lowest_live(col)
     if lo == col.mass.size or f[lo] != 0.0:

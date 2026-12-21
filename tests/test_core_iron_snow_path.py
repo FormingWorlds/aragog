@@ -45,14 +45,13 @@ def _position(mass, m_ic):
     return k + (m_ic - q[k]) / mass[k]
 
 
-def _front_excess(path, t, col):
+def _front_excess(f, col, chi):
     """Sulfur of the liquid on the front above its limit at a knot where the inner core grew:
     the F of the front shell when the front lies inside it, else the larger F of the shell that
-    froze last and the front shell (a peak there holds its own F); written apart from the
-    module's own check."""
-    f = path.shells.x_freeze(t)
-    lo = snow._lowest_live(col)
-    inside = lo == 0 or col.solid()[lo] > 1e-9 * col.mass[lo]
+    froze last and the front shell (a peak there holds its own F). The front shell is the first
+    shell that the inner core ``chi`` does not fill."""
+    lo = int(np.argmax(chi < col.mass))
+    inside = lo == 0 or chi[lo] > 1e-9 * col.mass[lo]
     return col.s[lo] / col.m[lo] - (f[lo] if inside else max(f[lo], f[lo - 1]))
 
 
@@ -93,8 +92,8 @@ def test_shells_sample_the_profiles():
 @pytest.mark.parametrize('x0', [0.02, 0.03])
 def test_path_holds_the_rules_at_every_knot(x0):
     """Down to 100 K below the first crystals: each shell holds its mass, no liquid lies inside
-    the inner core, Fe and S close to 1e-12, no liquid passes its freezing composition by more
-    than the rule tolerance where it touches solid, and the inner core never shrinks. No liquid
+    the inner core, Fe and S close to 1e-12, no liquid shell or zone lies below its freezing
+    composition by more than the rule tolerance, and the inner core never shrinks. No liquid
     shell or zone holds more sulfur than the next one above it by more than the rule tolerance:
     sulfur makes the liquid lighter, and the shells of a knot share one temperature profile, so
     sulfur alone sets the density order. Where the inner core grows, the liquid on its front
@@ -103,15 +102,17 @@ def test_path_holds_the_rules_at_every_knot(x0):
     seen = []
 
     def check(k, t, col):
-        if col.m_ic > (seen[-1][1] if seen else 0.0) + 1e-15 * col.mass.sum():
-            assert _front_excess(path, t, col) <= 1e-12
+        f = path.shells.x_freeze(t)
         chi = np.clip(col.m_ic - (np.cumsum(col.mass) - col.mass), 0.0, col.mass)
+        if col.m_ic > (seen[-1][1] if seen else 0.0) + 1e-15 * col.mass.sum():
+            assert _front_excess(f, col, chi) <= 1e-12
         live = col.kind != snow.SOLID
         np.testing.assert_allclose(
             col.m[live] + chi[live], col.mass[live], rtol=0, atol=1e-12 * col.mass.max()
         )
         held = (col.kind != snow.SOLID) & (col.m > 0.0)
         x = col.s[held] / col.m[held]
+        assert np.all(x >= f[held] - snow.END_TOL)
         assert np.all(x[:-1] - x[1:] <= snow.END_TOL)
         assert np.all(col.m[chi >= col.mass] == 0.0)
         assert math.isclose(math.fsum(col.s), x0 * col.mass.sum(), rel_tol=1e-12)
@@ -138,7 +139,8 @@ def test_the_inner_core_takes_a_cold_layer_shell_by_shell():
 
     def check(k, t, col):
         if col.m_ic > (seen[-1] if seen else 0.0) + 1e-15 * col.mass.sum():
-            assert _front_excess(path, t, col) <= 1e-12
+            chi = np.clip(col.m_ic - (np.cumsum(col.mass) - col.mass), 0.0, col.mass)
+            assert _front_excess(path.shells.x_freeze(t), col, chi) <= 1e-12
         seen.append(col.m_ic)
 
     path.extend(path.t_first - 60 * 0.125, on_knot=check)

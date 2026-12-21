@@ -167,6 +167,7 @@ def test_layer_reaches_down_to_its_peak(validation_plot):
     validation_plot(figure, 'core_iron_snow_seven_shells')
 
 
+@pytest.mark.physics_invariant
 def test_iron_of_a_layer_melts_in_liquid_above_the_melting_point_of_iron():
     """The layer of shells 1 and 2 ends at the F of its peak (0.025, shell 1) and its iron rains
     into shell 0, which is above the melting point of pure iron (F = 0) and melts it; the volume
@@ -272,6 +273,7 @@ def test_random_columns_match_a_separate_implementation(validation_plot):
     validation_plot(figure, 'core_iron_snow_random_columns')
 
 
+@pytest.mark.physics_invariant
 def test_too_little_sulfur_for_any_state_stops_at_once():
     """Shell 0 is above the melting point of iron (F = 0), so the inner core cannot grow; every
     shell must fill its room, hold its F and no more sulfur than the shell above: the column
@@ -323,6 +325,25 @@ def test_the_sulfur_budget_stops_only_where_sulfur_is_short(f, margin, short, bo
 
 
 @pytest.mark.physics_invariant
+@pytest.mark.parametrize(('held', 'stops'), [(0.169, True), (0.1751, False)])
+def test_the_sulfur_budget_weights_each_shell_by_its_room(held, stops):
+    """Shells of mass 3, 1, 2 and 4 under an inner core of 3.5: shell 1 has a room of 0.5 at
+    F = 0, so the core needs 0.5 * 0 + 2 * 0.025 + 4 * 0.03125 = 0.175 of sulfur. The mean F
+    times the liquid mass would need 0.121875 and accept 0.169."""
+    f = np.array([0.05, 0.0, 0.025, 0.03125])
+    col = _column([3.0, 1.0, 2.0, 4.0], 0.0)
+    col.kind[0], col.m[0], col.m_ic, col.m[1] = snow.SOLID, 0.0, 3.5, 0.5
+    col.s[:] = col.m * held / 6.5
+    if stops:
+        with pytest.raises(
+            snow.SulfurBudgetError, match=r'holds 1\.69\d*e-01 kg .* needs 1\.75\d*e-01'
+        ):
+            snow._sulfur_budget(col, f)
+    else:
+        snow._sulfur_budget(col, f)
+
+
+@pytest.mark.physics_invariant
 @pytest.mark.parametrize('f1', [0.015 - 1e-9, 0.014])
 def test_a_zone_on_the_inner_core_under_leaner_liquid_reaches_its_limit(f1):
     """Shell 1 is a zone on the inner core at its F under liquid at 0.02 with a higher F (0.015).
@@ -342,6 +363,7 @@ def test_a_zone_on_the_inner_core_under_leaner_liquid_reaches_its_limit(f1):
     _invariants(col, f1 + 0.06, 5.0)
 
 
+@pytest.mark.physics_invariant
 def test_a_peak_on_the_inner_core_gives_way_to_the_next_peak():
     """Iron from the cold zones above melts in the bottom run during the sweep and leaves it
     below the F of shells 0 to 2; the peak of that layer is shell 0, the lowest live shell. The
@@ -592,20 +614,22 @@ def test_round_off_of_the_liquid_spreads_over_the_live_shells(drift):
 def test_the_volume_rule_keeps_the_liquid_mass_of_a_long_run(seed):
     """Iron that leaves the zones on top of a long liquid run melts in the run, and the volume
     rule lifts the same mass back into the zones. On 800 shells of uneven mass the liquid mass
-    changes by no more than the round-off of one shell, and every shell is full again."""
+    changes by no more than the round-off of one shell, and every shell is full again to that
+    round-off plus the residual that the start itself holds."""
     rng = np.random.default_rng(seed)
     n, k = 800, 10
     col = _column(rng.uniform(0.5, 2.0, n), 0.02)
-    short = rng.uniform(0.0, 1e-3, k) * col.mass[-k:]
     col.kind[-k:] = snow.ZONE
-    col.m[-k:] -= short
+    col.m[-k:] -= rng.uniform(0.0, 1e-3, k) * col.mass[-k:]
     col.s[-k:] = 0.025 * col.m[-k:]
-    col.m[0] += math.fsum(short)
+    col.m[0] += math.fsum(col.mass[-k:] - col.m[-k:])  # exact differences (m > mass / 2)
     before = col.m.copy()
+    residual = abs(math.fsum([*col.m, *(-col.mass)]))
     snow._displace(col)
-    assert abs(math.fsum([*col.m, *(-before)])) <= 4.0 * np.spacing(col.mass.max())
+    ulp = np.spacing(col.mass.max())
+    assert abs(math.fsum([*col.m, *(-before)])) <= 4.0 * ulp
     fill = np.abs(col.m + col.solid() - col.mass)
-    assert fill.max() <= 2.0 * np.spacing(col.mass.max())
+    assert fill.max() <= 2.0 * ulp + residual
 
 
 _NEAR_TIES = [
