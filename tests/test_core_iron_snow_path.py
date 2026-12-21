@@ -341,6 +341,8 @@ def test_path_stops_when_liquid_reaches_the_eutectic():
     far = path.t_first - 1000.0
     table = path.table(far, path.t_first, path.t_first)  # the stop waits for the core
     assert path.knots[-1] > far and table.t_end == path.knots[-2]
+    above = path.table(far, float(np.nextafter(table.t_end, np.inf)), path.t_first)
+    assert above.t_end == table.t_end and above.n == table.n  # no stop above the end
     with pytest.raises(snow.EutecticError, match=r'eutectic.*shell \d+.*K') as err:
         path.table(far, table.t_end, path.t_first)
     assert f'{path.knots[-1] - path.step:.3f} K' in str(err.value)
@@ -453,8 +455,20 @@ def test_a_path_with_3_valid_knots_builds_its_table():
     table = path.table(far, path.t_first, path.t_first)
     assert len(path.knots) == 3
     assert table.n == 3 and table.t_end == path.knots[1] and table.t_last == path.knots[2]
+    above = path.table(far, float(np.nextafter(table.t_end, np.inf)), path.t_first)
+    assert above.t_end == table.t_end and above.n == table.n  # no stop above the end
     with pytest.raises(snow.SulfurBudgetError, match='no state at this knot'):
         path.table(far, table.t_end, path.t_first)
+
+
+def test_a_path_with_2_valid_knots_stops_a_core_above_its_first_crystals():
+    """At 5e-7 S the path stops at knot 2. With 2 valid knots the table has no interval past its
+    end, so the stop is raised at once, also for a core 1 K above its first crystals."""
+    path = _zone_path(5e-7)
+    t0 = path.t_first + 1.0
+    with pytest.raises(snow.SulfurBudgetError, match='no state at this knot'):
+        path.table(t0 - 200 * path.step, t0, t0)
+    assert len(path.knots) == 2
 
 
 def test_a_stop_raised_again_keeps_a_short_traceback():
@@ -534,6 +548,8 @@ def test_the_path_stops_where_the_liquid_passes_the_density_bound():
     far = path.t_first - 60.0
     table = path.table(far, path.t_first, path.t_first)  # the stop waits for the core
     assert len(path.knots) == 30 and table.t_end == path.knots[28]
+    above = path.table(far, float(np.nextafter(table.t_end, np.inf)), path.t_first)
+    assert above.t_end == table.t_end and above.n == table.n  # no stop above the end
     with pytest.raises(snow.DensityFactorError, match='density factor'):
         path.table(far, table.t_end, path.t_first)
     with pytest.raises(ValueError, match='density factor'):

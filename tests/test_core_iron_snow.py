@@ -362,6 +362,35 @@ def test_the_sulfur_budget_weights_each_shell_by_its_room(held, stops):
 
 
 @pytest.mark.physics_invariant
+@pytest.mark.parametrize(('factor', 'stops'), [(0.99, False), (1.01, True)])
+def test_the_sulfur_budget_stops_above_its_weighted_tolerance(factor, stops):
+    """The layout above needs 0.175 of sulfur; its tolerance is 1e-13 sum_k (k + 1) room_k over
+    the rooms 0.5, 2 and 4, so 1.65e-12. A shortfall 1 % below it passes, 1 % above it stops."""
+    f = np.array([0.05, 0.0, 0.025, 0.03125])
+    col = _column([3.0, 1.0, 2.0, 4.0], 0.0)
+    col.kind[0], col.m[0], col.m_ic, col.m[1] = snow.SOLID, 0.0, 3.5, 0.5
+    need, tol = 0.175, 1e-13 * (1 * 0.5 + 2 * 2.0 + 3 * 4.0)
+    col.s[:] = col.m * (need - factor * tol) / 6.5
+    assert (need - math.fsum(col.s) > tol) == stops
+    if stops:
+        with pytest.raises(snow.SulfurBudgetError):
+            snow._sulfur_budget(col, f)
+    else:
+        snow._sulfur_budget(col, f)
+
+
+def test_mixing_reports_a_run_that_moved_before_one_that_did_not():
+    """Rule 3 on liquid, liquid, zone, liquid: the first run mixes to 0.015 and the last, a
+    single shell, does not move, so the pass acted; a second pass moves nothing."""
+    col = _column([1.0] * 4, 0.02)
+    col.kind[2] = snow.ZONE
+    col.s[:] = [0.01, 0.02, 0.025, 0.03]
+    assert snow._mix(col) is True
+    np.testing.assert_allclose(col.s, [0.015, 0.015, 0.025, 0.03], rtol=0, atol=1e-15)
+    assert snow._mix(col) is False
+
+
+@pytest.mark.physics_invariant
 @pytest.mark.parametrize('f1', [0.015 - 1e-9, 0.014])
 def test_a_zone_on_the_inner_core_under_leaner_liquid_reaches_its_limit(f1):
     """Shell 1 is a zone on the inner core at its F under liquid at 0.02 with a higher F (0.015).
@@ -463,7 +492,8 @@ def test_the_snow_roots_stop_on_a_returned_state_that_is_not_a_number():
     lies among the returned states; states at or above the last knot pass."""
     roots = snow.SnowRoots(SimpleNamespace(), lambda y: y[0], None, lambda: _TABLE)
     roots.check(np.array([[150.0, 120.0, 100.0]]))
-    for states in ([[math.nan, 150.0]], [[150.0, math.nan]], [[150.0, 99.0]]):
+    bad = ([[math.nan, 150.0]], [[150.0, math.nan]], [[150.0, 99.0]], [[99.0, 150.0]])
+    for states in (*bad, [[150.0, 99.0, 150.0]], [[150.0, math.nan, 150.0]]):
         with pytest.raises(RuntimeError, match='last knot'):
             roots.check(np.array(states))
 

@@ -76,11 +76,22 @@ def test_alloy_budget_is_unchanged(name, extra):
     assert max(stored['latent_capacity']) > 0.0 and max(stored['r_icb']) > 0.0
 
 
-def test_pure_iron_with_fall_builds_the_present_budget():
+# The default adiabat on the profile of the unit tests, and the power-law adiabat.
+PURE_IRON = {
+    'default_adiabat': {
+        **dict(rho_cen=12500.0, length_scale=7200e3, alpha=1.35e-5, c_p=840.0),
+        **{'melting_curve': 'alloy', 'w_S': 0.0, 'latent_heat': 7.0e5, 'D_S': 0.0},
+    },
+    'power_law': CASES['earth_pure'],
+}
+
+
+@pytest.mark.parametrize('case', sorted(PURE_IRON))
+def test_pure_iron_with_fall_builds_the_present_budget(case):
     """Pure iron with ``freezing = 'fall'`` takes the present model: the same leaves, the same
     rate to the bit, and no shell state."""
-    a = build_core_module_budget(CASES['earth_pure'], **GEOMETRY)
-    b = build_core_module_budget({**CASES['earth_pure'], 'freezing': 'fall'}, **GEOMETRY)
+    a = build_core_module_budget(PURE_IRON[case], **GEOMETRY)
+    b = build_core_module_budget({**PURE_IRON[case], 'freezing': 'fall'}, **GEOMETRY)
     leaves_a, leaves_b = jax.tree_util.tree_leaves(a), jax.tree_util.tree_leaves(b)
     assert len(leaves_a) == len(leaves_b)
     for x, y in zip(leaves_a, leaves_b):
