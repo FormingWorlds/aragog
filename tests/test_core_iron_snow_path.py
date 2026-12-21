@@ -417,6 +417,7 @@ def test_zones_over_a_hot_run_reach_their_fixed_point_on_a_path():
         np.testing.assert_array_equal(getattr(col, name), getattr(path._col, name))
 
 
+@pytest.mark.physics_invariant
 def test_zones_that_need_more_sulfur_than_the_liquid_holds_stop():
     """At knot 161 the shells need more sulfur on their freezing composition than the core
     holds, and the liquid at the centre is above the melting point of iron, so no state exists:
@@ -475,6 +476,22 @@ def test_a_density_refusal_prints_a_factor_below_the_bound():
     assert float(str(info.value).split(' is ')[1].split(',')[0]) < snow.LIN_FACTOR_MIN
 
 
+@pytest.mark.physics_invariant
+def test_a_bulk_factor_on_the_bound_builds_the_path():
+    """The largest beta with 1 - beta x0 at or above the bound builds the path; the next
+    larger beta is refused."""
+    shells = _path(0.03).shells
+    beta = 0.2 / 0.03
+    while 1.0 - beta * 0.03 < snow.LIN_FACTOR_MIN:
+        beta = np.nextafter(beta, 0.0)
+    while 1.0 - np.nextafter(beta, np.inf) * 0.03 >= snow.LIN_FACTOR_MIN:
+        beta = np.nextafter(beta, np.inf)
+    assert 0.0 <= 1.0 - beta * 0.03 - snow.LIN_FACTOR_MIN <= 1e-15
+    snow.SnowPath(shells, 0.03, latent_heat=LATENT, beta=float(beta))
+    with pytest.raises(ValueError, match='density factor'):
+        snow.SnowPath(shells, 0.03, latent_heat=LATENT, beta=float(np.nextafter(beta, np.inf)))
+
+
 def test_a_stop_within_2_knots_of_the_first_crystals_raises_at_once(monkeypatch):
     """With fewer than 3 valid knots the table has no interval past its end, so a stop at
     knot 2 raises when the table is built."""
@@ -492,6 +509,7 @@ def test_a_stop_within_2_knots_of_the_first_crystals_raises_at_once(monkeypatch)
     assert len(path.knots) == 2
 
 
+@pytest.mark.physics_invariant
 def test_the_path_stops_where_the_liquid_passes_the_density_bound():
     """With beta = 0.2 / 0.031 the bulk factor 1 - beta x0 is 0.806; at knot 30 the richest
     liquid passes 0.031, where the factor falls below 0.8, the bound of the core alloy density

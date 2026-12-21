@@ -18,6 +18,7 @@ import pytest
 from aragog.core import iron_snow as snow
 from aragog.core.alloy import AlloyLiquidus
 from aragog.core.profiles import GaussianCoreProfiles
+from tests.conftest import assert_legend_clear, opaque_legend
 
 pytestmark = [pytest.mark.slow, pytest.mark.timeout(3600)]
 
@@ -69,13 +70,13 @@ def test_independent_file_names_its_source():
         assert word in text
     for x0 in ('0.02', '0.03'):
         cooled = [float(r['cooled_K']) for r in rows if r['x0'] == x0]
-        assert cooled and max(cooled) == 400.0 and len(cooled) == 400
+        assert cooled == [float(c) for c in range(1, 401)]
 
 
 @pytest.mark.physics_invariant
 @pytest.mark.reference_pinned
 @pytest.mark.parametrize('x0', [0.02, 0.03])
-def test_path_matches_the_independent_program(x0):
+def test_path_matches_the_independent_program(x0, validation_plot):
     """On the same 800 shells and 0.125 K knots, the inner-core fraction agrees with the
     independent program to 1e-6 of the core mass and the heat to 1e-5, at every kelvin down
     to 400 K below the first crystals; the inner core falls between knots by round-off at most."""
@@ -85,12 +86,52 @@ def test_path_matches_the_independent_program(x0):
     path.extend(path.t_first - 400.0 - path.step)  # 400 K lies 1 knot inside the end
     total = path.shells.mass.sum()
     assert np.diff(path.inner_core).min() >= -ROUND_OFF * total
-    for r in rows:
-        cooled = float(r['cooled_K'])
-        k = int(round(cooled / path.step))
-        assert path.knots[k] == path.t_first - k * path.step
-        assert abs(path.inner_core[k] / total - float(r['solid'])) <= 1e-6
-        assert _heat(path, cooled) == pytest.approx(float(r['heat_Jkg']), rel=1e-5)
+    cooled = np.array([float(r['cooled_K']) for r in rows])
+    solid_ref = np.array([float(r['solid']) for r in rows])
+    heat_ref = np.array([float(r['heat_Jkg']) for r in rows])
+    k = np.rint(cooled / path.step).astype(int)
+    assert np.array_equal(path.knots[k], path.t_first - k * path.step)
+    solid = path.inner_core[k] / total
+    heat = np.array([_heat(path, c) for c in cooled])
+    assert np.abs(solid - solid_ref).max() <= 1e-6
+    np.testing.assert_allclose(heat, heat_ref, rtol=1e-5)
+
+    def figure():
+        import matplotlib.pyplot as plt
+
+        floor = 1e-14  # exact agreement is drawn at it
+        fig, (top, low) = plt.subplots(2, 1, figsize=(5.0, 4.8), sharex=True)
+        top.plot(cooled[3::4], solid[3::4], '-', label='Aragog')
+        top.plot(
+            cooled[9::20], solid_ref[9::20], 'o', mfc='none', ms=6, label='independent program'
+        )
+        top.set_ylabel('inner core / M')
+        opaque_legend(top, loc='lower right')
+        low.semilogy(
+            cooled[3::4],
+            np.maximum(np.abs(solid - solid_ref), floor)[3::4],
+            lw=0.8,
+            label='inner core',
+        )
+        low.semilogy(
+            cooled[3::4],
+            np.maximum(np.abs(heat / heat_ref - 1), floor)[3::4],
+            lw=0.8,
+            label='heat',
+        )
+        low.axhline(1e-6, ls='--', lw=1.0, label='tolerance, inner core')
+        low.axhline(1e-5, ls=':', lw=1.0, label='tolerance, heat')
+        low.set_ylim(3e-15, 1e2)
+        low.set_yticks([1e-14, 1e-11, 1e-8, 1e-5, 1e-2])
+        low.minorticks_off()
+        low.set_xlabel('cooling below the first crystals (K)')
+        low.set_ylabel('difference')
+        opaque_legend(low, loc='upper center', ncol=2)
+        fig.tight_layout()
+        assert_legend_clear(fig)
+        return fig
+
+    validation_plot(figure, f'core_iron_snow_independent_{round(100 * x0)}wt')
     # discrimination: the secular heat alone misses the stored heat by far more than 1e-5
     last = rows[-1]
     secular = _heat(path, 400.0) - path.released_at(path.t_first - 400.0) / total

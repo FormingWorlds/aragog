@@ -127,16 +127,20 @@ def _strip_column():
 
 
 @pytest.mark.physics_invariant
-def test_a_peak_above_a_zone_holds_its_freezing_composition_as_a_zone():
+def test_a_peak_above_a_zone_ends_at_its_freezing_composition():
     """4 liquid shells at x = 0.02: the first knot leaves a zone on shell 1 over liquid; at the
-    second, shell 2 crystallises at its peak over that zone and holds its F as a zone. Only the
-    shell on the inner core, here shell 0, keeps its label when it is a peak."""
+    second, shell 2 crystallises at its peak over that zone and ends at its F. The peak is the
+    base of its liquid run, so its label (liquid or zone) changes neither mass nor composition."""
     col = _column([1.0] * 4, 0.02)
     snow.advance(col, np.array([0.0, 0.021, 0.010, 0.010]))
     assert ''.join('SLZ'[k] for k in col.kind) == 'LZLL'
-    snow.advance(col, np.array([0.0, 0.021, 0.025, 0.023]))
-    assert ''.join('SLZ'[k] for k in col.kind) == 'LZZL'
-    np.testing.assert_allclose(col.s / col.m, [0.009, 0.021, 0.025, 0.025], atol=1e-12)
+    f = np.array([0.0, 0.021, 0.025, 0.023])
+    snow.advance(col, f)
+    assert ''.join('SLZ'[k] for k in col.kind[[0, 1, 3]]) == 'LZL'
+    assert col.kind[2] in (snow.LIQUID, snow.ZONE)
+    np.testing.assert_allclose(col.s / col.m, [0.009, 0.021, 0.025, 0.025], rtol=0, atol=1e-12)
+    assert col.m_ic == 0.0 and np.all(col.s / col.m >= f - snow.END_TOL)
+    _invariants(col, 0.08, 4.0)
 
 
 @pytest.mark.physics_invariant
