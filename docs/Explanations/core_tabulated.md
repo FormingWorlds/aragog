@@ -91,6 +91,7 @@ The constant $\Delta s$ lies 10.5 % above the ab initio 1.05 $k_B$ per atom at 3
 - The grid holds at most 2,000,000 cells, nodes times temperatures; make `core_t_cmb_step` larger for a larger grid.
 - An isentrope that misses $s_c$ by more than a relative $10^{-6}$ stops the build with an error that names where: between the grid temperatures (make `core_t_cmb_step` smaller), between the radial nodes (give the core arrays more nodes), or inside the grid cells (either).
 - `stratification = true` and `capacity_mode = "legacy"` are refused: the heat content of a stratified core depends on the CMB heat flow, not on $T_\text{cmb}$ alone.
+- An `adiabat_mode` other than `"exact"`, `adiabat_exponent` and `adiabat_pressure_shift` are refused by name: the table sets the adiabat.
 - The dynamo diagnostics, the entropy margin and the field strength, are not computed on this path. Their entropy budget (`CoreEntropyBudget`) takes a constant $\alpha$ and $c_p$ and refuses a tabulated profile.
 
 ## Limits of the model
