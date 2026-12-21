@@ -36,10 +36,10 @@ Each circle from the temperature scan must lie on the line from the mask at that
 The lines connect the sampled columns.
 
 ??? info "Test details"
-    - Reference: Zalmoxis pressure and entropy tables for PALEOS MgSiO3, record 19680050. The column indices and file hashes are in `tests/validation/data/paleos_outer_limits.json`.
+    - Reference: Zalmoxis pressure and entropy tables for PALEOS MgSiO3, [Zenodo record 19680050](https://doi.org/10.5281/zenodo.19680050). The column indices and file hashes are in `tests/validation/data/paleos_outer_limits.json`.
     - Tolerance: exact grid indices. The guard accepts the edge and rejects a point 1 entropy interval beyond it.
-    - Test id: `tests/test_eos_table_guard.py::test_local_limits_match_temperature_plateaux`
-    - Command: `pytest tests/test_eos_table_guard.py -m reference_pinned --validation-plots`
+    - Test id: `tests/test_eos_domain.py::test_local_limits_match_temperature_plateaux`
+    - Command: `pytest tests/test_eos_domain.py -m reference_pinned --validation-plots`
 
 ## Test categories
 

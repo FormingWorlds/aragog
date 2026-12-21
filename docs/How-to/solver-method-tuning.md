@@ -84,6 +84,8 @@ If the last attempt still leaves the tables, PROTEUS stops with status 21 before
 
 With both [validity masks](../Reference/data.md#validity-masks), strict mode checks each cell and basic node, including both boundaries.
 It interpolates the entropy limits at the node pressure.
+The interpolated limit can lie inside the padded region of one adjacent column.
+The strict test applies to the interpolated limit, even where it coincides with the global table edge.
 A solid below the lower solid limit or a liquid above the upper liquid limit fails.
 Equality passes. A pressure column without a window fails.
 These checks apply even with `eos_domain_check = "off"`.

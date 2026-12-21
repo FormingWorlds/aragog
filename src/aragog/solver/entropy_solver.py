@@ -236,7 +236,14 @@ _LID_OUTPUT_FIELDS = (
 
 
 class AcceptedStateRangeError(RuntimeError):
-    """An accepted state of a call has a cell entropy outside the EOS tables."""
+    """An accepted EOS state fails a range check at a cell or a basic node.
+
+    For a local violation, limit_kind is cold, hot, missing or nonfinite.
+    pressure_pa gives the node pressure in Pa. Both are None for global errors.
+    """
+
+    limit_kind: str | None = None
+    pressure_pa: float | None = None
 
 
 class AragogStepBoundError(RuntimeError):
@@ -5828,6 +5835,8 @@ class EntropySolver:
 
         Raises
         ------
+        AcceptedStateRangeError
+            When an accepted state violates a strict table limit or the rheology invariant.
         ValueError
             When the JAX CVODE factory disagrees with the initialised onset law or CMB
             rule, or uses a prescribed CMB flux with energy_balance.
@@ -6898,9 +6907,14 @@ class EntropySolver:
         Returns
         -------
         tuple of (float, str), or None
-            Time [yr] of the first state outside and the failure message; None when every state
-            lies inside ``[S_min, S_max]`` of the tables, within ``_EOS_TABLE_TOL``, and for a
-            call the guard does not judge.
+            Time [yr] and message of the first global violation in non-strict mode.
+            None if all states pass or the guard does not apply.
+
+        Raises
+        ------
+        AcceptedStateRangeError
+            In strict mode, for a global violation or a local outer limit violation
+            on either mesh. Only the global check uses _EOS_TABLE_TOL.
         """
         eos = self.entropy_eos
         if (

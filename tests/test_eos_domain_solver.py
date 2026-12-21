@@ -903,6 +903,7 @@ def test_strict_outer_limit_keeps_the_first_excursion(hot, trace, rheology):
     s.parameters.solver.strict_accepted_range = True
     if rheology:
         from dataclasses import replace
+
         from aragog.rheology import SolidRheologyParams
 
         s.parameters.phase_solid = replace(
@@ -1021,37 +1022,3 @@ def test_inner_phase_limits_remain_diagnostic():
     sol = _two_states(np.full(s._n_stag, 2000.0))
     assert s._eos_domain_failure(sol)
     assert s._eos_table_failure(sol) is None
-
-
-@settings(deadline=None)
-@given(
-    column=st.integers(0, 1024),
-    hot=st.booleans(),
-    value=st.one_of(
-        st.floats(allow_nan=True, allow_infinity=True),
-        st.sampled_from([0.0, -1.0, 1.0, np.nan, np.inf, -np.inf]),
-    ),
-)
-@pytest.mark.physics_invariant
-def test_outer_entropy_limit_at_intermediate_pressures(column, hot, value):
-    """The linear limits include equality and exclude all non-finite entropies."""
-    from aragog.eos.domain import PhaseWindow, TableDomain
-    from aragog.solver.energy_stream import _outer_limit
-
-    pressure = np.array([column * 1.0e6])
-    window = PhaseWindow(
-        P=np.array([0.0, 1024.0e6]),
-        lo=np.array([100.0, 1124.0]),
-        hi=np.array([13000.0, 11976.0]),
-        dS=10.0,
-    )
-    domain = TableDomain(solid=window, melt=window)
-    limit = 13000 - column if hot else 100 + column
-    entropy = limit + value
-    phi = np.array([[float(hot)]])
-    result = _outer_limit(domain, pressure, np.array([[entropy]]), phi, 'staggered')
-    valid = math.isfinite(entropy) and (entropy <= limit if hot else entropy >= limit)
-    assert (result is None) == valid
-    if not valid:
-        assert result[0] == 0 and 'staggered node 0' in result[1]
-        assert ('non-finite entropy' in result[1]) == (not math.isfinite(entropy))

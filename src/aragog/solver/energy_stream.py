@@ -24,7 +24,7 @@ from __future__ import annotations
 import logging
 import math
 from collections import deque
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
 
 import numpy as np
 import numpy.typing as npt
@@ -259,6 +259,15 @@ def _basic_entropies(s, y, staggered):
     return np.asarray(basic)
 
 
+class _OuterLimit(NamedTuple):
+    """First failed state in a chunk and its node pressure in Pa."""
+
+    row: int
+    message: str
+    limit_kind: str
+    pressure_pa: float
+
+
 def _outer_limit(domain, pressure, entropy, phi, kind):
     """First state and node beyond a local outer limit, with pressure in Pa and entropy in J/kg/K."""
     lo, _ = domain.solid.ends(pressure)
@@ -270,18 +279,22 @@ def _outer_limit(domain, pressure, entropy, phi, kind):
     if not bad.any():
         return None
     row, node = np.unravel_index(bad.argmax(), bad.shape)
-    if not np.isfinite(entropy[row, node]):
-        reason = 'non-finite entropy'
+    if not np.isfinite(pressure[node]):
+        cause, reason = 'nonfinite', 'non-finite pressure'
+    elif not np.isfinite(entropy[row, node]):
+        cause, reason = 'nonfinite', 'non-finite entropy'
     elif missing[node]:
-        reason = 'no window for ' + ('solid' if not np.isfinite(lo[node]) else 'liquid')
+        phase = 'solid' if not np.isfinite(lo[node]) else 'liquid'
+        cause, reason = 'missing', f'no window for {phase}'
     elif cold[row, node]:
-        reason = f'cold solid, limit {lo[node]:.12g} J/kg/K'
+        cause, reason = 'cold', f'cold solid, limit {lo[node]:.12g} J/kg/K'
     else:
-        reason = f'hot liquid, limit {hi[node]:.12g} J/kg/K'
-    return row, (
+        cause, reason = 'hot', f'hot liquid, limit {hi[node]:.12g} J/kg/K'
+    message = (
         f'{kind} node {node} at {pressure[node]:.12g} Pa, '
         f'entropy {entropy[row, node]:.12g} J/kg/K, {reason}'
     )
+    return _OuterLimit(int(row), message, cause, float(pressure[node]))
 
 
 class TableGuard:
@@ -300,11 +313,11 @@ class TableGuard:
     def _local_failure(self, y, cells):
         """First outer limit violation across both meshes in this chunk."""
         solver = self.s
-        if solver.parameters.phase_mixed.const_properties:
-            return None
+        from aragog.solver.entropy_solver import _eos_domain_of
+
         eos = solver.entropy_eos
-        domain = eos.domain
-        if domain is None:
+        domain = _eos_domain_of(eos)
+        if domain is None or solver.parameters.phase_mixed.const_properties:
             return None
         basic = _basic_entropies(solver, y, cells)
         first = None
@@ -314,7 +327,7 @@ class TableGuard:
         ):
             phi = eos._melt_fraction(pressure, entropy)
             failure = _outer_limit(domain, pressure, entropy, phi, kind)
-            if failure and (first is None or failure[0] < first[0]):
+            if failure and (first is None or failure.row < first.row):
                 first = failure
         return first
 
@@ -330,15 +343,17 @@ class TableGuard:
         S = _stag_entropies(self.s, y)
         bad = ~((S >= s_min - _EOS_TABLE_TOL) & (S <= s_max + _EOS_TABLE_TOL))
         cols = np.flatnonzero(bad.any(axis=0))
-        if self.s.parameters.solver.strict_accepted_range and hasattr(type(eos), 'domain'):
+        if self.s.parameters.solver.strict_accepted_range:
             first = self._local_failure(y, S.T)
-            if first and (not cols.size or first[0] <= cols[0]):
-                tk = float(t[first[0]])
-                msg = f'EOS table guard: {first[1]} at t={tk:.6e} yr'
+            if first and (not cols.size or first.row <= cols[0]):
+                tk = float(t[first.row])
+                msg = f'EOS table guard: {first.message} at t={tk:.6e} yr'
                 if tk == self.t0:
                     msg += ' at the call start, a shorter step does not help'
                 self.bad = (tk, msg)
                 self.error = AcceptedStateRangeError(msg)
+                self.error.limit_kind = first.limit_kind
+                self.error.pressure_pa = first.pressure_pa
                 return
         if cols.size:
             k = int(cols[0])
