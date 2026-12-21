@@ -297,11 +297,20 @@ class CoreEnergyBudget:
 
     # -- inner core ----------------------------------------------------------
 
+    def _refuse_fall(self, name: str) -> None:
+        """Refuse ``name``, a quantity of the inner core at the centre, with falling crystals."""
+        if self.snow is not None:
+            raise ValueError(
+                f'core_module: {name} belongs to the inner core at the centre; with freezing = '
+                "'fall' the shells hold the inner core (aragog.core.iron_snow)"
+            )
+
     @functools.cached_property
     def t_onset(self) -> float:
         """CMB temperature [K] for inner-core nucleation onset at the centre; for a tabulated
         profile whose isentropes never meet the melting curve at the centre, the end of its
         grid (see ``_t_onset_tabulated``), which is then no nucleation temperature."""
+        self._refuse_fall('t_onset')
         if self.tabulated:
             return self._t_onset_tabulated
         p = self.profiles
@@ -329,6 +338,7 @@ class CoreEnergyBudget:
         """CMB temperature [K] for full core freeze-out at the CMB. With enrichment, the melting
         point at the CMB of the outer-core composition at the full core mass, capped (see
         :meth:`composition`); the regime guard refuses an enriched state at or below it."""
+        self._refuse_fall('t_freeze')
         if self.enriched:
             return float(self._enriched_liquidus(self.profiles.r_cmb))
         return float(self.melting_curve.t_melt(self.profiles.p_cmb))
@@ -478,7 +488,10 @@ class CoreEnergyBudget:
         would silently read zero. The rule divides by the magnitude of
         dS/dr: a crossing from frozen below to liquid above has dS/dr >= 0,
         and a negative computed slope is round-off inside the onset band.
+
+        With falling crystals (``snow``) it raises: the shells hold the inner core.
         """
+        self._refuse_fall('r_icb')
         if isinstance(t_cmb, jax.core.Tracer) or isinstance(
             self.profiles.r_cmb, jax.core.Tracer
         ):
@@ -543,6 +556,7 @@ class CoreEnergyBudget:
 
     def nucleation_factor(self, t_cmb):
         """Diagnostic activation in [0, 1]: sigmoid of centre subcooling."""
+        self._refuse_fall('nucleation_factor')
         return jax.nn.sigmoid(-self.superheat(0.0, t_cmb) / self.icn_width)
 
     def _boundary_sensitivity(self, t_cmb):

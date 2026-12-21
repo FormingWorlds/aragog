@@ -494,6 +494,11 @@ class CoreModule:
             raise ValueError(
                 'CoreModule holds one core temperature; a stratified core needs the solver'
             )
+        if budget.snow is not None:
+            raise ValueError(
+                "CoreModule holds no shell state; with freezing = 'fall' the shells hold the inner "
+                'core, so the core needs the solver'
+            )
         if budget.tabulated:
             budget.profiles.check_t_cmb(t_cmb)
         self.budget = budget

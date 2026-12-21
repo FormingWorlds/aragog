@@ -191,9 +191,11 @@ class CoreEntropyBudget:
         conduction subtracts. Positive margin sustains a dynamo. A stratified
         core needs its shell temperatures ``t_shell``: the convecting core and the shell
         each add their sources and sinks, all delivered at the temperature of the top shell
-        cell (Greenwood et al. 2021, eq. 4).
+        cell (Greenwood et al. 2021, eq. 4). With falling crystals it raises: its latent and
+        gravitational terms belong to the inner core at the centre.
         """
         b = self.budget
+        b._refuse_fall('entropy_margin')
         if not b.stratification:
             cooling = -b.dtcmb_dt(t_cmb, q_cmb, q_sources=q_radio)
             capacity = (
