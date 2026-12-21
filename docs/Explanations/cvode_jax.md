@@ -14,7 +14,7 @@ Without a stratified core, the entropy solver uses a dimensionless convergence c
 
 CVODE checks the Jacobian interval when it sets up the linear solver. To request a fresh Jacobian at each step with any core model, call `solver.set_cvode_newton_options(lsetup_frequency=1, jac_eval_frequency=1)` before `solve()`. For the three solves in the [solid-state convection tutorial](../Tutorials/solid_state_convection.md) on one CPU, finite differences took 1330 s with an update every step and 100 s with the 50-step interval. Both intervals gave the same 15 lines of output. The 1330 s is about 20 times the 68 s of a separate reference run with native CVODE Newton settings.
 
-When `sundials4py` is not installed at runtime, the solver falls back to scipy `Radau` and emits a warning at solve time. scipy `BDF` is also selectable via `energy.solver_method = "bdf"`; both scipy paths are slower than CVODE but work on platforms where the SUNDIALS bindings are unavailable.
+If Aragog cannot import `sundials4py`, the entropy solver uses SciPy `BDF` for a stratified core and `Radau` otherwise. The import warning names Radau in both cases. The next solver message at `INFO` level gives the method in use. A stratified core rejects an explicit request for `energy.solver_method = "radau"`.
 
 ## Why JAX
 
@@ -62,7 +62,7 @@ Use `use_jax_jacobian = false` when:
 - Debugging an integrator divergence and you want a numerical Jacobian as a sanity reference.
 - Comparing two runs that both use finite differences. Match the Newton settings and tolerances as well.
 
-Use `solver_method = "radau"` or `"bdf"` when:
+Use `solver_method = "bdf"` (or `"radau"` for a core without a stratified layer) when:
 
 - `sundials4py` cannot load on the host.
 - Bisecting a regression: scipy paths are simpler to instrument and have fewer hidden caches.

@@ -417,10 +417,12 @@ With the boundary layer's properties at its mean temperature, the `core_module` 
 | 3 (2 to 12 yr) | falls at least 20 times to below $10^{-5}$ | not stated |
 | 4 (12 to 22 yr) | below $2 \times 10^{-6}$ at the default tolerances; falls at least 20 times | $1.3 \times 10^{-7}$; falls 62 times |
 | 5 (22 to 122 yr) | below $2 \times 10^{-6}$ at the default tolerances; falls at least 20 times | $1.6 \times 10^{-6}$; falls 154 times |
-| Across the onset, no layer | falls at least 20 times to below $10^{-5}$ | $-6.2 \times 10^{-6}$ and $-6.3 \times 10^{-8}$ |
-| Across the onset, with a layer | falls at least 20 times to below $10^{-5}$ | $-2.4 \times 10^{-6}$ and $-2.4 \times 10^{-8}$ |
+| Across the onset, no layer | falls at least 20 times to below $10^{-5}$ | $-1.32 \times 10^{-5}$ and $-1.36 \times 10^{-7}$ |
+| Across the onset, with a layer | falls at least 20 times to below $10^{-5}$ | $-4.84 \times 10^{-6}$ and $-4.81 \times 10^{-8}$ |
 
-`::test_a_call_across_the_onset_converges_with_the_tolerance` makes the 2 onset rows. It runs a 3 yr call from 0.5 K above the onset to 0.22 K below it, for a core without and with a stratified layer. It uses the entropy of fusion of the test cores, 170 J kg$^{-1}$ K$^{-1}$, and the finite-difference Jacobian of CVODE.
+`::test_a_call_across_the_onset_converges_with_the_tolerance` starts the core 0.05 K above the temperature at which the inner core first forms. The mantle entropy is uniform, 300 J kg$^{-1}$ K$^{-1}$ above the liquidus entropy at the core-mantle boundary. The onset temperature is 300 K above the initial temperature at the base of the mantle. The entropy of fusion is 170 J kg$^{-1}$ K$^{-1}$. After 3 yr, both cores are about 0.039 K below onset.
+
+The onset rows give the signed residual at the default tolerances and then at the smaller tolerances. Both runs use NumPy and the CVODE finite-difference Jacobian. The measurements without a layer are from macOS and those with a layer are from Linux.
 
 Other tests check the booking itself. `step_core_tol_J` gives the error scale of each call as a diagnostic. These tests check the booking at tolerances 1000 times smaller:
 

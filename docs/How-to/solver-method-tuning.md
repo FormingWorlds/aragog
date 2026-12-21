@@ -10,10 +10,10 @@ Use this page to choose an integrator, set its tolerances, get a stalled run mov
 | `solver_method` | Solver | When to use |
 |-----------------|---------|-------------|
 | `"cvode"` | SUNDIALS CVODE via `sundials4py` | The default for all normal runs. A stratified core uses the CVODE defaults for Newton convergence and both update intervals because round-off in neighbouring shell temperatures can prevent convergence at a stricter threshold. Without a stratified core, Aragog uses a coefficient of `1e-6`, a linear solver setup each step and a Jacobian update interval of 1 step for an analytic Jacobian or 50 steps for finite differences. Use `EntropySolver.set_cvode_newton_options` to override these settings. Required for the JAX-traced analytic Jacobian path. |
-| `"radau"` | scipy `solve_ivp(method="Radau")` | Pure-Python fallback when `sundials4py` is not installed. Fully implicit. Reliable on smooth profiles, but stalls at the rheological transition on long cooling runs. |
-| `"bdf"` | scipy `solve_ivp(method="BDF")` | Pure-Python fallback. Cheaper per step than Radau, weaker at sharp Jacobians. Use it only for quick smoke tests. |
+| `"radau"` | scipy `solve_ivp(method="Radau")` | Fully implicit. Requires a model without a stratified core. Reliable on smooth profiles, but stalls at the rheological transition on long cooling runs. |
+| `"bdf"` | scipy `solve_ivp(method="BDF")` | Use this SciPy method for a stratified core. |
 
-If you select `"cvode"` and `sundials4py` cannot be imported, the solver logs a warning and falls back to `Radau`. See [Installation: production solver path](installation.md#production-solver-path-sundials-cvode-jax-analytic-jacobian).
+If Aragog cannot import `sundials4py`, the entropy solver uses SciPy `BDF` for a stratified core and `Radau` otherwise. See [Installation: production solver path](installation.md#production-solver-path-sundials-cvode-jax-analytic-jacobian).
 
 ## Pick tolerances
 
