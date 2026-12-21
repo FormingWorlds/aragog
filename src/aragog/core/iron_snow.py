@@ -563,9 +563,9 @@ def _sulfur_budget(col: Column, f: np.ndarray) -> None:
     if need - held > TOL * math.fsum(room * np.arange(1, room.size + 1)):
         raise SulfurBudgetError(
             f'the core holds {held:.6e} kg of sulfur and needs {need:.6e} kg: the lowest liquid '
-            f'(shell {lo}) is above the melting point of iron, so the inner core cannot grow, '
-            'and every shell must hold its freezing composition and no more sulfur than the '
-            'shell above it; the shell model has no state at this knot'
+            f'(shell {lo}) is at or above the melting point of iron, so the inner core cannot '
+            'grow, and every shell must hold its freezing composition and no more sulfur than '
+            'the shell above it; the shell model has no state at this knot'
         )
 
 
