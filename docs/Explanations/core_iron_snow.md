@@ -4,7 +4,7 @@
 
 Where does iron freeze in a liquid core that holds sulfur, and how much heat does that give the mantle?
 
-In a core of pure iron, the melting point rises with pressure faster than the core temperature, so iron freezes first at the centre and the inner core grows outward. Sulfur lowers the melting point. In a core with sulfur, the liquid can reach its melting point first near the core-mantle boundary (CMB). Iron crystals then form in the upper core and fall, as in the iron snow regime of Breuer et al. (2015)[^cite-breuer2015] and Rückriemen et al. (2015)[^cite-ruckriemen2015].
+Where the melting point of pure iron rises with pressure faster than the core temperature, iron freezes first at the centre and the inner core grows outward. Sulfur lowers the melting point. In a core with sulfur, the liquid can reach its melting point first near the core-mantle boundary (CMB). Iron crystals then form in the upper core and fall, as in the iron snow regime of Breuer et al. (2015)[^cite-breuer2015] and Rückriemen et al. (2015)[^cite-ruckriemen2015].
 
 With `freezing = 'fall'`, Aragog follows such a core shell by shell. Iron freezes wherever the liquid is below its freezing composition, falls, and melts deeper down or joins the inner core. The default, `freezing = 'centre'`, lets iron freeze only at the centre ([core boundary condition modes](core_bc.md#inner-core-growth-and-the-melting-curve)). The [tutorial](../Tutorials/core_iron_snow.md) runs the model on an Earth-like core.
 
@@ -33,7 +33,7 @@ The liquidus falls with sulfur ([core alloy liquidus](core_alloy_liquidus.md)), 
 $F_i$ has 2 limits:
 
 - At and above the melting point of pure iron, $T_\mathrm{Fe}(P_i)$, the freezing composition is 0: no liquid is cold.
-- At and below the eutectic temperature, $F_i$ is the eutectic composition. There, iron and FeS crystallise together, which this model does not cover.
+- At and below the eutectic temperature, $F_i$ is the eutectic composition. There, iron and an iron sulfide crystallise together, which this model does not cover.
 
 ## Shells, the inner core and the 3 kinds of shell
 
@@ -49,7 +49,7 @@ Shell $i$ holds the sulfur mass $s_i$ in its liquid, so its composition is $x_i 
 
 - solid: all of it is inner core;
 - liquid: it holds liquid that is not crystallising;
-- zone: it crystallises and holds its liquid at its freezing composition.
+- zone: it crystallises and holds its liquid at its freezing composition. A zone that gains sulfur stays a zone until it holds $10^{-6}$ more than its $F$, and then mixes again.
 
 ## The rules of one cooling step
 
@@ -69,11 +69,11 @@ The rule text above comes with 3 more rules:
 
 ## How the code applies the rules
 
-The code applies the rules in passes (`aragog.core.iron_snow.advance`): the step at the inner core, a sweep from the top, the mixing of each run, and the volume rule, which moves liquid to the shells that have room.
+The code applies the rules in passes (`aragog.core.iron_snow.advance`): the step at the inner core, a sweep from the top, the mixing of each run, and the volume rule, which moves liquid to the shells that have room. The sweep mixes each run of liquid shells before it checks the run for cold liquid.
 
-At the end of each step the code checks that each shell keeps its mass, that iron and sulfur close, that no liquid shell or zone is cold or holds more sulfur than the one above it, and that the liquid on a growing inner core holds no more sulfur than the $F$ that stopped the front. A failed check stops the run with an error.
+At the end of each step the code checks that every value is finite, that each shell keeps its mass, that iron and sulfur close, that no liquid shell or zone is cold or holds more sulfur than the one above it, that the shell on the inner core is not a zone, and that the liquid on a growing inner core holds no more sulfur than the $F$ that stopped the front. A failed check stops the run with an error.
 
-In one case the code keeps a shell liquid where the rule text says zone: a peak at the base of its liquid run, for example on the inner core. Both readings give the same masses and compositions; on the cores of the [full-path case](../Validation/core_iron_snow.md#the-full-path-against-an-independent-program), the code and an independent program that holds the zone agree to $2 \times 10^{-12}$ of the core mass in each shell and to $2 \times 10^{-10}$ in sulfur mass fraction.
+The shell on the inner core is the front shell whatever its label: a zone there takes part in the step at the inner core as liquid, so its label never changes the result, and the code ends each step with that shell liquid. For a zone above it, the label is part of the state: a zone and a liquid shell with the same composition can end a step differently.
 
 ## A worked example on 7 shells
 
@@ -97,19 +97,23 @@ $$
 
 where $L$ \[J/kg\] is the latent heat of iron, and $\beta$ is the compositional expansivity of sulfur. The first term is the latent heat of the iron that joins the inner core. The second term is the gravitational energy that the core releases when sulfur rises and iron sinks.
 
-Iron that freezes in a shell and melts again deeper down adds no latent heat: the latent heat counts only the iron that reaches the inner core. This follows the fast-remelting approximation of Davies & Pommier (2018)[^cite-daviespommier2018], after Rückriemen et al. (2015): at each time step, all new solid sinks out of the layer where it forms and melts below it. The secular heat of the cooling core comes on top of $\Delta H$ ([core energy budget](core_bc.md#core-energy-budget)).
+All new solid sinks out of the layer where it forms within the step and melts below it or joins the inner core, as in the fast-remelting approximation of Davies & Pommier (2018)[^cite-daviespommier2018], after Rückriemen et al. (2015). With a constant latent heat, iron that freezes in a shell and melts again deeper down then adds no net latent heat: the latent heat counts only the iron that reaches the inner core. The secular heat of the cooling core comes on top of $\Delta H$ ([core energy budget](core_bc.md#core-energy-budget)).
 
 ## The path of steps and the solver
 
-The steps form a fixed grid in $T_\mathrm{cmb}$ that starts at the first crystals, so the result does not depend on where the solver starts or ends a call. Ten short calls give the same shells as 1 long call. The model stores the released heat at each step. The solver reads it as a smooth table in $T_\mathrm{cmb}$ (a monotone cubic interpolant), so the core heat capacity is the secular capacity plus the slope of that table.
+The steps form a fixed grid in $T_\mathrm{cmb}$ that starts at the first crystals, so the steps do not depend on where the solver starts or ends a call: 10 short calls build the same steps as 1 long call. The model stores the released heat $H$ at each step. The solver reads it as a smooth table (a monotone cubic interpolant) in the cooling $u = T_\mathrm{first} - T_\mathrm{cmb}$, where $T_\mathrm{first}$ is the temperature of the first crystals. The core heat capacity is the secular capacity plus $\mathrm{d}H/\mathrm{d}u = -\mathrm{d}H/\mathrm{d}T_\mathrm{cmb}$ below the lowest temperature reached, and the secular capacity alone above it.
 
 The model keeps the lowest core temperature that a run has reached. Heat is released only below it.
 
+The table of a call ends 1 step before its last step and holds no value below the last step. When the solver tries a state below the last step, the right-hand side returns a recoverable failure, and CVODE retries a shorter step. An accepted state below the last step stops the run with an error.
+
 ## Bounds and what happens outside them
 
-- **Eutectic.** A liquid shell at its eutectic composition stops the run with an error: iron and FeS would crystallise together.
-- **Too little sulfur.** When the lowest liquid shell is above the melting point of pure iron, the inner core cannot grow. If the core then holds too little sulfur for every shell to hold its F, the run stops. The message gives the sulfur held and needed.
-- **No end state.** Some columns of shells reach no end state: the passes approach a state but never finish. The code acts after 200 passes for 2 known cases, a zone on the inner core under leaner liquid and a block of zones it can solve directly. Other columns stop after 100,000 passes with the message that the rules reach no end state. In a test set of 1,145 columns of 4 shells with hard patterns of $F$, 109 stop with this message. No such stop occurred in the 4 test cores, in 2,240 steps.
+- **Eutectic.** A liquid shell at its eutectic composition stops the run with an error: iron and an iron sulfide would crystallise together. The model does not follow a core that freezes completely.
+- **Too little sulfur.** When the lowest live shell (liquid, or a zone, which acts as liquid there) is above the melting point of pure iron, the inner core cannot grow. Each shell must then hold at least its $F$ and no more sulfur than the shell above it, which needs at least $\sum_i (\Delta m_i - \chi_i) \max_{j \le i} F_j$ of sulfur, summed from the lowest live shell up. When the core holds less, the run stops. The message gives the sulfur held and needed.
+- **Density bound.** The core alloy density law holds for $1 - \beta x \geq 0.8$. A bulk composition below it is refused, and a liquid shell that passes it stops the run with an error.
+- **When a stop comes.** The table of a call reaches 50 K below the lowest core temperature, so a step ahead of the core can fail. The eutectic, sulfur and density stops then end the table 2 steps above the step that fails, and the run stops when the core reaches the end of that table. With fewer than 3 valid steps, the run stops when the table is built.
+- **No end state.** Some columns of shells reach no end state: the passes approach a state but never finish. After 200 passes the code solves a block of zones over a run of liquid directly. Other columns stop after 100,000 passes with the message that the rules reach no end state. In a test set of 1,145 columns of 4 shells with hard patterns of $F$, 109 stop with this message. No such stop occurred in the 4 test cores, in 2,240 steps.
 - **Warming.** The model does not melt the crystals or mix the zones when the core warms. A call that starts above the lowest temperature reached gives a warning once per warming and keeps the shells as they are until the core cools below that temperature again.
 - **Start below the first crystals.** A run that starts below the first crystals has no shell history and stops with an error.
 
@@ -118,7 +122,10 @@ The model keeps the lowest core temperature that a run has reached. Heat is rele
 - Only sulfur. Other light elements must be 0, and sulfur does not enter the crystals ($D_S = 0$).
 - A constant latent heat.
 - No stable layer (`stratification`), and only `capacity_mode = 'profile'` with `profile_source = 'gaussian'`.
-- The model refuses the JAX right-hand side (`use_jax_jacobian = true`) and needs the CVODE solver.
+- The model needs the CVODE solver. Set `use_jax_jacobian = false`: the model refuses the JAX right-hand side where one is available.
+- With `w_S = 0`, the run uses the `'centre'` model, and these limits do not apply.
+- The shells are built once, from the core structure at the start of the run. A new core structure after the first crystals stops the run.
+- The model keeps the state of the shells in memory. With crystals present, a call must start at the start or the end of the last accepted call, bit for bit, and a start below the lowest temperature reached stops the run, because it would skip the heat of the crystals between them.
 - The shells hold the inner core. So the budget raises an error for the inner-core radius, the onset and freeze-out temperatures, the superheat, the nucleation factor, the regime code and the entropy margin of the inner core at the centre, and `CoreModule` refuses the budget.
 - The shells assume that convection keeps each run of liquid shells mixed. Where the core conducts more heat than the CMB removes, this is an assumption.
 

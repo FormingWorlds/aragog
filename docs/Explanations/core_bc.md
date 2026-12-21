@@ -139,7 +139,7 @@ The module refuses these inputs when it is built:
 
 A call raises an error at its end for a state where:
 
-- the core is in the top-down or snow regime, or freezes completely without growing from the centre; this refusal acts with every melting curve ([diagnostic outputs](#diagnostic-outputs)), except with `freezing = "fall"` and sulfur, where the [falling-crystal model](core_iron_snow.md) follows these states within its [bounds](core_iron_snow.md#bounds-and-what-happens-outside-them);
+- the core is in the top-down or snow regime, or freezes completely without growing from the centre; this refusal acts with every melting curve ([diagnostic outputs](#diagnostic-outputs)), except for the top-down and snow states with `freezing = "fall"` and sulfur, which the [falling-crystal model](core_iron_snow.md) follows within its [bounds](core_iron_snow.md#bounds-and-what-happens-outside-them), up to the first liquid shell at its eutectic composition;
 - the outer-core light elements of an enriched core sum to $1 - 10^{-6}$ or more;
 - the density factor $1 - \sum_i \beta_i c_i$ falls below 0.8;
 - the gravitational capacity is negative or not a number;
@@ -568,6 +568,8 @@ PROTEUS writes seven diagnostics of this budget to its output helpfile on every 
 - `core_regime`: the crystallisation regime code (0 fully liquid, 1 bottom-up, 4 fully frozen; the codes 2 top-down and 3 snow mark states the solver refuses, below);
 - `core_strat_depth`: the stable layer thickness below the CMB;
 - `core_T_top`: the temperature at the top of the core (the top shell cell with a shell, else $T_\text{cmb}$).
+
+With `freezing = "fall"`, the budget gives none of the inner-core diagnostics ([limits](core_iron_snow.md#limits)), and PROTEUS has no setting for this mode.
 
 With `melting_curve = "alloy"`, `CoreModule.diagnostics()` also returns `core_w_<el>_oc`, the outer-core mass fraction of each light element, and `core_past_eutectic`, true when the outer-core liquid is past its eutectic at any of 65 radii evenly spaced from the inner-core boundary (the centre before the onset) to the CMB.
 

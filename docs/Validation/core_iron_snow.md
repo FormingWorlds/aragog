@@ -6,7 +6,7 @@ This page checks the model of falling iron crystals in a core with sulfur, `free
 
 Validation here means that a test runs the code on a case where the right answer is known from another source, and checks that the code gives that answer. The sources are a hand calculation from the sulfur balance, a second program that implements the same rules apart from Aragog, and the inner-core model that Aragog uses with `freezing = 'centre'`.
 
-A wrong rule gives a wrong inner-core size and a wrong heat release. Both change how fast the core cools, and so the heat flow into the mantle of a PROTEUS run.
+A wrong rule gives a wrong inner-core size and a wrong heat release. Both change how fast the core cools, and so the heat flow into the mantle.
 
 Each case says why the check exists, what it tests, how we know the right answer and why it matters, then shows a plot and the test details.
 
@@ -15,6 +15,8 @@ Test files:
 - `tests/test_core_iron_snow.py`, columns of a few shells
 - `tests/test_core_iron_snow_path.py`, a Gaussian Earth-like core
 - `tests/test_core_iron_snow_slow.py`, the same core at 800 shells (slow tier)
+
+The Gaussian Earth-like core of the path and slow tests has a central density of 12,500 kg/m$^3$, a length scale of 7,200 km, a CMB radius of 3,480 km at 136 GPa, a thermal expansivity of $1.35 \times 10^{-5}$ K$^{-1}$, $c_p = 840$ J/(kg K) and a power-law adiabat. The latent heat is $7 \times 10^5$ J/kg; $\beta_S$ is 0.5 in the path tests and 7/13.85 in the slow tests. The [tutorial](../Tutorials/core_iron_snow.md) uses the default profile (length scale 7,272 km, exact adiabat), so its numbers differ from those of this page.
 
 ## The rule on a column of 7 shells
 
@@ -45,7 +47,7 @@ Test files:
 
 **How we know the right answer.** A separate implementation of the rule text, written apart from Aragog. On all 10,000 columns the 2 codes give the same inner core to $7.9 \times 10^{-10}$ and the same $x$ to $3.5 \times 10^{-13}$.
 
-**Why it matters.** The cores of a PROTEUS run meet many such patterns of $F$. These columns cover the branches that a smooth core meets rarely.
+**Why it matters.** The rules can act in many orders, and random patterns of $F$ set up orders that a hand-made column does not.
 
 ![End states of 3 random columns of 4 shells: freezing composition, end state of the separate implementation and of Aragog.](../assets/validation/core_iron_snow_random_columns.svg#only-light)
 ![End states of 3 random columns of 4 shells: freezing composition, end state of the separate implementation and of Aragog.](../assets/validation/core_iron_snow_random_columns_dark.svg#only-dark)
@@ -104,7 +106,7 @@ Test files:
 
 **Why this check exists.** With sulfur, the shells sample $F$ only at shell centres. Too few shells would put the inner-core boundary at the wrong radius.
 
-**What it tests.** The Earth-like core with 1 wt% S and 400 shells, cooled 150 K. Here the core freezes from the centre, and the `'centre'` model with all sulfur rejected into the liquid ($D_S = 0$) applies. Wherever the inner core spans 20 shells or more, the radii of the 2 models must agree to 1.9 %.
+**What it tests.** The Earth-like core with 1 wt% S and 400 shells, cooled 150 K. On this profile the core freezes from the centre, and the `'centre'` model with all sulfur rejected into the liquid ($D_S = 0$) applies. On the default profile of the tutorial, the first crystals of a core with 1 wt% S form 1,255 km from the centre, 5 K above the onset at the centre, so this comparison needs the profile of this page. Wherever the inner core spans 20 shells or more, the radii of the 2 models must agree to 1.9 %.
 
 **How we know the right answer.** The `'centre'` model with $D_S = 0$, the same physics on the continuous profile.
 
@@ -113,7 +115,7 @@ Test files:
 ![Inner-core radius against cooling for both models, and their relative difference.](../assets/validation/core_iron_snow_earth_inner_core.svg#only-light)
 ![Inner-core radius against cooling for both models, and their relative difference.](../assets/validation/core_iron_snow_earth_inner_core_dark.svg#only-dark)
 
-**How to read the plot.** The top panel shows the radius of both models; it reaches 1895 km at 150 K. The lower panel shows the relative difference where the inner core spans 20 shells or more, 298 steps. The largest difference is 1.28 %, at the smallest radii.
+**How to read the plot.** The top panel shows the radius of both models; at 150 K it is 1,895.3 km in the `'centre'` model and 1,896.1 km in the shells. The lower panel shows the relative difference where the inner core spans 20 shells or more, 298 steps. The largest difference is 1.28 %, at the smallest radii.
 
 ??? info "Test details"
     - Reference: `freezing = 'centre'` with $D_S = 0$.
@@ -125,11 +127,11 @@ Test files:
 
 **Why this check exists.** Over thousands of steps, a small fault in one rule adds up and moves the inner core and the heat. The short columns above do not show such a drift.
 
-**What it tests.** The Earth-like core with 800 shells and 2 and 3 wt% S, cooled 400 K in steps of 0.125 K. At each kelvin, the inner core and the heat must agree with an independent program.
+**What it tests.** The Earth-like core with 800 shells and 2 and 3 wt% S, cooled 400 K in steps of 0.125 K. At each kelvin, the inner core and the heat must agree with an independent program. The heat is the heat per kg of core that the core loses from the first crystals on: the secular heat $c_p \sum_i \Delta m_i a_i \, \Delta T_\mathrm{cmb} / M$ plus the latent and gravitational heat of the crystals.
 
 **How we know the right answer.** A second program implements the rule text apart from Aragog. It reads the shell masses, potentials, adiabat ratios and freezing compositions that Aragog exports, and steps the same grid. Its output is stored in `tests/validation/data/core_iron_snow_independent.csv`, with the command and the SHA-256 checksums of the program and its input in the header.
 
-**Why it matters.** The heat of the crystals sets how fast a core with sulfur cools in a PROTEUS run, and so how much heat the mantle receives from below while the inner core grows.
+**Why it matters.** The heat that the crystals release changes how fast a core with sulfur cools, and so how much heat the mantle receives from below while the inner core grows.
 
 ![Inner core against cooling for 2 wt% S from Aragog and the independent program, and their differences in inner core and heat.](../assets/validation/core_iron_snow_independent_2wt.svg#only-light)
 ![Inner core against cooling for 2 wt% S from Aragog and the independent program, and their differences in inner core and heat.](../assets/validation/core_iron_snow_independent_2wt_dark.svg#only-dark)

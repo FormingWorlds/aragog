@@ -41,7 +41,7 @@ f = shells.x_freeze(t_first - 5.0)
 for i in (0, 200, 400, 600, 799):
     print(f'shell {i:3d}, r {r[i]:6.0f} km: F = {100 * f[i]:.3f} wt% S')
 cold = np.flatnonzero(f > 0.02)
-print(f'5 K below the first crystals, shells {cold.min()} to {cold.max()} are cold')
+print(f'5 K below the first crystals, liquid at 2 wt% S is cold in shells {cold.min()} to {cold.max()}')
 ```
 
 ```text
@@ -50,14 +50,14 @@ shell 200, r    872 km: F = 1.750 wt% S
 shell 400, r   1742 km: F = 1.811 wt% S
 shell 600, r   2612 km: F = 2.018 wt% S
 shell 799, r   3478 km: F = 1.134 wt% S
-5 K below the first crystals, shells 571 to 656 are cold
+5 K below the first crystals, liquid at 2 wt% S is cold in shells 571 to 656
 ```
 
-$F$ rises from the centre outward, peaks near 2690 km (shell 617) and falls toward the core-mantle boundary (CMB). So the first cold liquid is in the middle of the core, not at the centre. There iron crystallises, falls and melts in the warmer liquid below.
+$F$ falls slightly from the centre to shell 67 (294 km), from 1.7316 to 1.7313 wt% S, then rises outward, peaks near 2690 km (shell 617) and falls toward the core-mantle boundary (CMB). So the first cold liquid is in the middle of the core, not at the centre. There iron crystallises, falls and melts in the warmer liquid below. The cold shells printed here are those of liquid at the bulk composition; step 3 follows the shells as their liquid changes.
 
 ## 3. Cooling through the first 100 K
 
-This step steps the shells down 100 K in steps of 0.125 K and prints the inner core and the released heat. Each step applies the rules until no rule acts. This takes 1 to 2 minutes.
+This step steps the shells down 100 K in steps of 0.125 K and prints the inner core and the released heat. Each step applies the rules until no rule acts. This takes a few minutes.
 
 ```python
 path = SnowPath(shells, 0.02, latent_heat=7e5, beta=fall.expansivity['S'])
