@@ -125,33 +125,212 @@ def _strip_column():
 
 
 @pytest.mark.physics_invariant
-def test_strip_goes_up_to_the_first_hot_shell():
-    """The mixed layer loses iron until it reaches the highest freezing composition between its
-    base and the first hot shell (0.031, shell 4 is hot), not the maximum of the whole layer
-    (0.040 at shell 5). Its iron joins the inner core (no liquid below), and the zone liquid it
-    displaces has the layer composition, so the fixed point is reached in 1 round."""
+def test_layer_reaches_down_to_its_peak():
+    """The cold top shell starts a layer down to its peak, shell 5 (F 0.040; shell 4 has 0.025),
+    which ends at 0.040 and holds it as a zone. Its iron melts in the liquid below, which then
+    settles on the zone composition 0.031 of shell 1 (no shell from 1 to 4 has a higher F), and
+    the inner core takes the rest: m_ic = 16 - 2 - (0.41 - 2 * 0.040) / 0.031 = 104 / 31. A layer
+    through the whole run to 0.031 gives 6 - 0.1 / 0.031."""
     col, x_on = _strip_column()
     s0, m0 = math.fsum(col.s), math.fsum(col.m) + col.m_ic
     snow.advance(col, x_on)
-    np.testing.assert_allclose(col.s[2:] / col.m[2:], 0.031, rtol=0, atol=1e-13)
-    assert col.m_ic == pytest.approx(1.0 + 5.0 - 0.1 / 0.031, rel=1e-13)
-    whole_layer = 1.0 + 5.0 - 0.1 / 0.040  # the reading through the whole layer
-    assert abs(col.m_ic - whole_layer) > 0.5
-    assert col.kind[1] == snow.ZONE
+    x = col.s[1:] / col.m[1:]
+    np.testing.assert_allclose(x, [0.031] * 4 + [0.040] * 2, rtol=0, atol=snow.END_TOL)
+    # shells 5 and 6 end up to TOL below 0.040, which moves 2 TOL / 0.031 of iron
+    assert col.m_ic == pytest.approx(104.0 / 31.0, rel=0, abs=2.0 * snow.END_TOL / 0.031)
+    assert abs(col.m_ic - (6.0 - 0.1 / 0.031)) > 0.5
+    assert col.kind[5] == snow.ZONE and col.kind[6] == snow.LIQUID
     _invariants(col, s0, m0)
 
 
-@pytest.mark.parametrize('x_on', [[0.0, 0.025, 0.025 - 2e-15], [0.0, 0.03, 0.02]])
-def test_strip_through_liquid_above_the_melting_point_of_iron_stops(x_on):
-    """Rule 2 would send the iron of the layer to the inner core through liquid above the melting
-    point of pure iron (F = 0), where it melts: the advance stops with a message. A top shell
-    on the same freezing composition makes zones instead, and the column stays liquid."""
+def test_iron_of_a_layer_melts_in_liquid_above_the_melting_point_of_iron():
+    """The layer of shells 1 and 2 ends at the F of its peak (0.025, shell 1) and its iron rains
+    into shell 0, which is above the melting point of pure iron (F = 0) and melts it; the volume
+    rule lifts the liquid back. No iron reaches the centre: shell 0 keeps the rest of the sulfur,
+    0.06 - 2 * 0.025, and the 2 shells above hold 0.025."""
     col = _column([1.0, 1.0, 1.0], 0.02)
-    with pytest.raises(RuntimeError, match='melting point of iron'):
-        snow.advance(col, np.asarray(x_on))
+    snow.advance(col, np.array([0.0, 0.025, 0.025 - 2e-15]))
+    assert col.m_ic == 0.0 and list(col.kind) == [snow.LIQUID, snow.ZONE, snow.LIQUID]
+    np.testing.assert_allclose(
+        col.s / col.m, [0.01, 0.025, 0.025], rtol=0, atol=2 * snow.END_TOL
+    )
+    _invariants(col, 0.06, 3.0)
+
+
+def test_a_state_the_passes_approach_without_end_stops(monkeypatch):
+    """The sulfur just suffices: the only state puts 0.03 in shells 1 and 2 and leaves shell 0
+    without sulfur, which the passes approach as 1 / n. The knot stops at the pass limit with the
+    no-end message, not with the sulfur budget."""
+    monkeypatch.setattr(snow, '_MAX_PASSES', 2000)
     col = _column([1.0, 1.0, 1.0], 0.02)
-    snow.advance(col, np.array([0.0, 0.025, 0.025]))
-    assert col.m_ic == 0.0 and list(col.kind) == [snow.LIQUID, snow.ZONE, snow.ZONE]
+    with pytest.raises(RuntimeError, match='no end state in 2000 passes') as err:
+        snow.advance(col, np.array([0.0, 0.03, 0.02]))
+    assert 'needs' not in str(err.value)
+
+
+@pytest.mark.physics_invariant
+def test_mixing_comes_before_the_check_for_cold_liquid():
+    """The 4 liquid shells mix to 0.0275 first. Shell 1 is then cold, F falls outward there and
+    no deeper shell has a higher F, so it is the peak of a layer up to the top, which ends at
+    0.03. The iron melts in shell 0 above the melting point of iron and the volume rule lifts it
+    back: shell 0 keeps 0.11 - 3 * 0.03, and no shell ends below its F."""
+    col = _column([1.0] * 4, 0.02)
+    col.s[3] = 0.05
+    x_on = np.array([0.0, 0.03, 0.01, 0.01])
+    snow.advance(col, x_on)
+    x = col.s / col.m
+    np.testing.assert_allclose(x, [0.02, 0.03, 0.03, 0.03], rtol=0, atol=2 * snow.END_TOL)
+    assert col.m_ic == 0.0 and col.kind[1] == snow.ZONE
+    assert np.all(x >= x_on - snow.END_TOL)
+    _invariants(col, 0.11, 4.0)
+
+
+_RANDOM = {
+    'zones-over-hot-liquid': (
+        200,
+        0.0,
+        [0.00198954496635588, 0.018923556327162198, 0.023566950958376794, 0.03551994774810513],
+        'LZZZ',
+    ),
+    'new-peak': (
+        7540,
+        1.0,
+        [np.nan, 0.021667427355277213, 0.021667427355277213, 0.03666514528944558],
+        'SLLZ',
+    ),
+    'no-stop-from-the-solve': (
+        8720,
+        1.0041590251327672,
+        [np.nan, 0.025850862080095533, 0.025850862080095533, 0.028405790224903752],
+        'SZLZ',
+    ),
+}
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.reference_pinned
+@pytest.mark.parametrize('case', list(_RANDOM), ids=list(_RANDOM))
+def test_random_columns_match_a_separate_implementation(case):
+    """3 of 10,000 columns of 4 unit shells at x = 0.02 with F uniform in [0, 0.04] (PCG64 seed 1):
+    the end state equals that of a separate implementation of the rule text to 1e-11 (both stop
+    within TOL of F). Column 8720 needs more than 600 passes, and the direct solve finds no state
+    on the way, so the passes go on."""
+    row, core, x_ref, kinds = _RANDOM[case]
+    f = np.random.Generator(np.random.PCG64(1)).uniform(0.0, 0.04, (10000, 4))[row]
+    col = _column([1.0] * 4, 0.02)
+    snow.advance(col, f)
+    x = np.divide(col.s, col.m, out=np.full(4, np.nan), where=col.m > 0.0)
+    assert col.m_ic == pytest.approx(core, rel=0, abs=1e-11)
+    np.testing.assert_allclose(x, x_ref, rtol=0, atol=1e-11)
+    assert ''.join('SLZ'[k] for k in col.kind) == kinds
+    _invariants(col, 0.08, 4.0)
+
+
+def test_too_little_sulfur_for_any_state_stops_at_once():
+    """Shell 0 is above the melting point of iron (F = 0), so the inner core cannot grow; every
+    shell must fill its room, hold its F and no more sulfur than the shell above: the column
+    needs 0.025 + 2 (0.03 - 1e-9) and holds 0.08. The knot stops before any pass, names both
+    numbers and leaves the column as it was. With 0.0852 held the same column ends."""
+    f = np.array([0.0, 0.025, 0.03 - 1e-9, 0.0])
+    col = _column([1.0] * 4, 0.02)
+    before = col.copy()
+    with pytest.raises(RuntimeError, match=r'holds 8\.000000e-02 kg .* needs 8\.500000e-02 kg'):
+        snow.advance(col, f)
+    for name in ('m', 's', 'kind', 'm_ic'):
+        np.testing.assert_array_equal(getattr(col, name), getattr(before, name))
+    col = _column([1.0] * 4, 0.0213)
+    snow.advance(col, f)
+    assert col.m_ic == 0.0
+    np.testing.assert_allclose(
+        col.s[1:] / col.m[1:], [0.025, 0.03 - 1e-9, 0.03 - 1e-9], rtol=0, atol=2 * snow.END_TOL
+    )
+
+
+@settings(max_examples=60, deadline=None)
+@given(
+    f=st.lists(st.floats(0.0, 0.04), min_size=1, max_size=7),
+    margin=st.floats(1e-6, 0.5),
+    short=st.booleans(),
+    bottom_zone=st.booleans(),
+)
+def test_the_sulfur_budget_stops_only_where_sulfur_is_short(f, margin, short, bottom_zone):
+    """On liquid columns of unit shells with F = 0 at the centre, the check stops exactly when
+    the sulfur held falls short of the running maximum of F summed over the shells, by any
+    margin from 1e-6 to 50 %. It never stops when the centre shell has
+    F above 0 or is a zone, where the inner core can still grow."""
+    f = np.array([0.0, *f])
+    need = float(np.sum(np.maximum.accumulate(f)))
+    held = need * (1.0 - margin if short else 1.0 + margin)
+    col = _column(np.ones(f.size), held / f.size)
+    if short and need > 0.0:
+        with pytest.raises(RuntimeError, match='no state at this knot'):
+            snow._sulfur_budget(col, f)
+    else:
+        snow._sulfur_budget(col, f)
+    col.kind[0] = snow.ZONE if bottom_zone else snow.LIQUID
+    snow._sulfur_budget(col, np.array([1e-3, *f[1:]]))
+    if bottom_zone:
+        snow._sulfur_budget(col, f)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('f1', [0.015 - 1e-9, 0.014])
+def test_a_zone_on_the_inner_core_under_leaner_liquid_reaches_its_limit(f1, monkeypatch):
+    """Shell 1 is a zone on the inner core at its F under liquid at 0.02 with a higher F (0.015):
+    each pass mixes the liquid down into the zone and freezes a little iron, so the zone mass
+    falls only as 1 / n. The pair step sets the limit: shell 1 freezes, shell 2 is a zone at
+    0.015 and shells 3 and 4 hold 0.03, so the inner core is 2 + (0.075 - S) / 0.015 with
+    S = F_1 + 0.06 the sulfur of the column. Without the step the passes do not end."""
+    f = np.array([0.05, f1, 0.015, 0.03, 0.0])
+    col = _column([1.0] * 5, 0.02)
+    col.kind[0], col.m[0], col.s[0], col.m_ic = snow.SOLID, 0.0, 0.0, 1.0
+    col.kind[1], col.s[1] = snow.ZONE, f1
+    start = col.copy()
+    snow.advance(col, f)
+    assert col.m_ic == pytest.approx(3.0 - f1 / 0.015, rel=0, abs=3.0 * snow.END_TOL / 0.015)
+    np.testing.assert_allclose(
+        col.s[2:] / col.m[2:], [0.015, 0.03, 0.03], rtol=0, atol=2 * snow.END_TOL
+    )
+    assert ''.join('SLZ'[k] for k in col.kind) == 'SSZZL'
+    _invariants(col, f1 + 0.06, 5.0)
+    monkeypatch.setattr(snow, '_base_pair', lambda col: False)
+    monkeypatch.setattr(snow, '_MAX_PASSES', 3000)
+    with pytest.raises(RuntimeError, match='no end state'):
+        snow.advance(start, f)
+
+
+def test_the_base_pair_step_acts_only_under_leaner_liquid():
+    """The step sets a zone on the inner core under leaner liquid to its limit and keeps sulfur
+    and mass; under richer liquid, or with liquid at the bottom, it changes nothing."""
+    col = _column([1.0] * 3, 0.02)
+    col.kind[0], col.s[0] = snow.ZONE, 0.025
+    s0, m0 = math.fsum(col.s), math.fsum(col.m)
+    assert snow._base_pair(col)
+    assert col.s[1] / col.m[1] == pytest.approx(0.025, rel=1e-14)
+    assert col.m[0] == pytest.approx((0.025 + 0.02) / 0.025 - 1.0, rel=1e-14)
+    assert math.isclose(math.fsum(col.s), s0, rel_tol=1e-15)
+    assert math.isclose(math.fsum(col.m) + col.m_ic, m0, rel_tol=1e-15)
+    for kind, x_zone in ((snow.ZONE, 0.015), (snow.LIQUID, 0.025)):
+        col = _column([1.0] * 3, 0.02)
+        col.kind[0], col.s[0] = kind, x_zone
+        before = col.copy()
+        assert not snow._base_pair(col)
+        np.testing.assert_array_equal(col.s, before.s)
+        assert col.m_ic == 0.0
+
+
+def test_the_end_state_check_names_cold_and_inverted_shells():
+    """The check of every knot stops on a shell below its F and on a shell with more sulfur than
+    the shell above it, also when one of them is a zone."""
+    f = np.array([0.0, 0.02, 0.02])
+    col = _column([1.0] * 3, 0.02)
+    col.kind[1] = snow.ZONE
+    snow._check(col, 0.06, 3.0, f)
+    with pytest.raises(RuntimeError, match='below its freezing composition'):
+        snow._check(col, 0.06, 3.0, f + np.array([0.0, 1e-12, 0.0]))
+    col.s[1], col.s[2] = 0.021, 0.019
+    with pytest.raises(RuntimeError, match='more sulfur than the shell above'):
+        snow._check(col, 0.06, 3.0, np.zeros(3))
 
 
 @pytest.mark.physics_invariant

@@ -83,9 +83,9 @@ def test_path_holds_the_rules_at_every_knot(x0):
     """Down to 100 K below the first crystals: each shell holds its mass, no liquid lies inside
     the inner core, Fe and S close to 1e-12, no liquid passes its freezing composition by more
     than the rule tolerance where it touches solid, and the inner core never shrinks. No liquid
-    holds more sulfur than the next liquid above it by more than the rule tolerance: sulfur makes
-    the liquid lighter, and the shells of a knot share one temperature profile, so sulfur alone
-    sets the density order."""
+    shell or zone holds more sulfur than the next one above it by more than the rule tolerance:
+    sulfur makes the liquid lighter, and the shells of a knot share one temperature profile, so
+    sulfur alone sets the density order."""
     path = _path(x0)
     seen = []
 
@@ -95,9 +95,9 @@ def test_path_holds_the_rules_at_every_knot(x0):
         np.testing.assert_allclose(
             col.m[live] + chi[live], col.mass[live], rtol=0, atol=1e-12 * col.mass.max()
         )
-        liquid = (col.kind == snow.LIQUID) & (col.m > 0.0)
-        x = col.s[liquid] / col.m[liquid]
-        assert np.all(x[:-1] - x[1:] <= snow.TOL)
+        held = (col.kind != snow.SOLID) & (col.m > 0.0)
+        x = col.s[held] / col.m[held]
+        assert np.all(x[:-1] - x[1:] <= snow.END_TOL)
         assert np.all(col.m[chi >= col.mass] == 0.0)
         assert math.isclose(math.fsum(col.s), x0 * col.mass.sum(), rel_tol=1e-12)
         assert math.isclose(math.fsum(col.m) + col.m_ic, col.mass.sum(), rel_tol=1e-13)
@@ -294,10 +294,13 @@ def test_zones_over_a_hot_run_reach_their_fixed_point_on_a_path():
 
 
 def test_zones_that_need_more_sulfur_than_the_liquid_holds_stop():
-    """At knot 161 the zones need more sulfur than they and the liquid below them hold: the path
-    stops with a message that names it and keeps the knots before it."""
+    """At knot 161 the shells need more sulfur on their freezing composition than the core
+    holds, and the liquid at the centre is above the melting point of iron, so no state exists:
+    the path stops with a message that names both amounts and keeps the knots before it."""
     path = _zone_path()
-    with pytest.raises(RuntimeError, match='more sulfur than'):
+    with pytest.raises(
+        RuntimeError, match='holds .* kg of sulfur and needs .*no state at this'
+    ):
         path.extend(path.t_first - 161 * path.step)
     assert len(path.knots) == 161
 
