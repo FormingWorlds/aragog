@@ -119,7 +119,7 @@ The model keeps the lowest core temperature that a run has reached. Heat is rele
 - A constant latent heat.
 - No stable layer (`stratification`), and only `capacity_mode = 'profile'` with `profile_source = 'gaussian'`.
 - The model refuses the JAX right-hand side (`use_jax_jacobian = true`) and needs the CVODE solver.
-- The shells hold the inner core. So the budget raises an error for the inner-core radius, the onset and freeze-out temperatures, the nucleation factor, the regime code and the entropy margin of the inner core at the centre, and `CoreModule` refuses the budget.
+- The shells hold the inner core. So the budget raises an error for the inner-core radius, the onset and freeze-out temperatures, the superheat, the nucleation factor, the regime code and the entropy margin of the inner core at the centre, and `CoreModule` refuses the budget.
 - The shells assume that convection keeps each run of liquid shells mixed. Where the core conducts more heat than the CMB removes, this is an assumption.
 
 **Where this is checked.** [Falling iron crystals](../Validation/core_iron_snow.md).
