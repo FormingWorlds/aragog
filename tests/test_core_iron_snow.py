@@ -419,6 +419,75 @@ def test_the_end_state_check_stops_a_front_past_its_freezing_composition():
     assert tie.kind[0] == snow.SOLID and tie.s[1] / tie.m[1] == pytest.approx(0.025, abs=1e-12)
 
 
+@pytest.mark.parametrize('field', ['s', 'm', 'm_ic'])
+@pytest.mark.parametrize('bad', [math.nan, math.inf])
+def test_the_end_state_check_stops_on_a_value_that_is_not_finite(field, bad):
+    """A NaN or an infinity in the liquid, the sulfur or the inner core fails the check; the
+    comparisons of the other checks are all false for a NaN."""
+    col = _column([1.0] * 3, 0.02)
+    if field == 'm_ic':
+        col.m_ic = bad
+    else:
+        getattr(col, field)[1] = bad
+    with pytest.raises(RuntimeError, match='not finite'):
+        snow._check(col, 0.06, 3.0, np.zeros(3), 0.0)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('label', [snow.LIQUID, snow.ZONE])
+def test_a_zone_on_the_inner_core_is_the_front_shell(label):
+    """The shell on the inner core is the front shell whatever its label. After knot 2, F of
+    shell 0 (0.030001) is above the 0.03 that the 0.06 of sulfur gives 2 units of liquid, so
+    shell 0 freezes whole and the inner core stops at 1; shells 1 and 2 hold 0.03, above their F.
+    A front that strips the zone alone ends at 0.030001 with 6.7e-5 more inner core."""
+    col = _column([1.0] * 3, 0.02)
+    snow.advance(col, np.array([0.029998, 0.029999, 0.01]))
+    col.kind[0] = label
+    snow.advance(col, np.array([0.030001, 0.0299991, 0.0100001]))
+    assert col.kind[0] == snow.SOLID and col.m_ic == pytest.approx(1.0, rel=0, abs=1e-12)
+    np.testing.assert_allclose(col.s[1:] / col.m[1:], 0.03, rtol=0, atol=2 * snow.END_TOL)
+    _invariants(col, 0.06, 3.0)
+
+
+@pytest.mark.physics_invariant
+def test_a_front_zone_under_richer_liquid_mixes_with_it():
+    """A zone on the inner core under richer liquid is the front shell: the run mixes to 0.035,
+    above F = 0.031 of the zone, and no iron freezes. The layer rule of a cold zone does not
+    apply to it; that rule would strip the zone alone to 0.031."""
+    col = _column([1.0, 1.0], 0.03)
+    col.kind[0], col.s[1] = snow.ZONE, 0.04
+    snow.advance(col, np.array([0.031, 0.02]))
+    assert col.m_ic == 0.0 and list(col.kind) == [snow.LIQUID, snow.LIQUID]
+    np.testing.assert_allclose(col.s / col.m, 0.035, rtol=0, atol=snow.END_TOL)
+
+
+@pytest.mark.physics_invariant
+def test_each_run_mixes_before_the_cold_test():
+    """The run of 3 liquid shells mixes to 0.02 before the check for cold liquid, and no shell
+    is then cold (F 0, 0.018, 0.019), so no iron moves. A test on the unmixed x finds shell 1
+    cold at 0.01 and crystallises it."""
+    col = _column([1.0] * 3, 0.02)
+    col.s[:] = [0.02, 0.01, 0.03]
+    snow.advance(col, np.array([0.0, 0.018, 0.019]))
+    assert col.m_ic == 0.0 and np.all(col.kind == snow.LIQUID)
+    np.testing.assert_allclose(col.m, 1.0, rtol=0, atol=1e-15)
+    np.testing.assert_allclose(col.s / col.m, 0.02, rtol=0, atol=snow.END_TOL)
+
+
+@pytest.mark.physics_invariant
+def test_a_cold_zone_layer_ends_below_richer_liquid():
+    """The zone of shell 1 is cold (0.02 below F 0.025) and its F falls outward, so it is the
+    base of a layer; shell 2 holds more sulfur than 0.025, so the layer is the zone alone. It
+    holds 0.025, its iron melts in shell 0 (F 0.003) and the volume rule lifts the liquid back:
+    shell 0 keeps 0.07 - 0.025 - 0.04 = 0.005. A layer through shell 2 mixes 0.04 down."""
+    col = _column([1.0] * 3, 0.02)
+    col.kind[1], col.s[:] = snow.ZONE, [0.01, 0.02, 0.04]
+    snow.advance(col, np.array([0.003, 0.025, 0.012]))
+    assert col.m_ic == 0.0 and list(col.kind) == [snow.LIQUID, snow.ZONE, snow.LIQUID]
+    np.testing.assert_allclose(col.s / col.m, [0.005, 0.025, 0.04], rtol=0, atol=snow.END_TOL)
+    _invariants(col, 0.07, 3.0)
+
+
 @pytest.mark.physics_invariant
 def test_zone_shell_rains_into_the_liquid_below():
     """A cold shell whose freezing composition rises outward is a zone: it sheds iron to its
