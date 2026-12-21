@@ -1401,12 +1401,11 @@ def _verify_live_fast_subset(data: dict[str, Any], eos_dir: Path) -> list[str]:
     rel_diff_0_eager = float(np.max(np.abs(rhs_np - rhs_jax_eager)) / denom)
 
     kappah_rec = data['rhs_parity_and_activity']['abe_solid_kappah_floor_0']
-    stored_0_jit = float(kappah_rec['rel_rhs_numpy_vs_jax_per_state'][0])
-    tol_0_jit = 1.0e-3 * max(stored_0_jit, 1.0e-16)
-    if rel_diff_0_jit > 1.0e-6 or abs(rel_diff_0_jit - stored_0_jit) > tol_0_jit:
+    # The largest relative error in state 0 is 4.6e-10 across JAX 0.10.2, 0.12.1 and
+    # 0.12.2. Allow twice that error, rounded up, as the peak can move between cells.
+    if not 0.0 <= rel_diff_0_jit <= 1.0e-9:
         failures.append(
-            f'Live state-0 JIT rel_rhs_numpy_vs_jax {rel_diff_0_jit:.6e} vs stored '
-            f'{stored_0_jit:.6e} exceeds tolerance {tol_0_jit:.3e}'
+            f'Live state-0 JIT rel_rhs_numpy_vs_jax {rel_diff_0_jit:.6e} outside [0, 1e-9]'
         )
     stored_0_eager = float(kappah_rec['rel_rhs_numpy_vs_jax_eager_per_state'][0])
     if rel_diff_0_eager > 1.0e-13:

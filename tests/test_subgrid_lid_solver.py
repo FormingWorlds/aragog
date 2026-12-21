@@ -1368,7 +1368,6 @@ def test_a_call_stopped_after_its_hand_over_holds_the_call_start(eos, method, st
 
 
 @pytest.mark.skipif(not _methods()[1:], reason='CVODE not available')
-# about 110 s alone on CI, over 300 s with coverage and 4 xdist workers
 @pytest.mark.timeout(900)
 def test_subsolidus_segment_caps_the_lid_atol(eos):
     """A rate-mode CVODE segment that starts below the solidus caps the atol of the lid states

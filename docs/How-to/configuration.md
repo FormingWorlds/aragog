@@ -38,7 +38,7 @@ core_bc = "energy_balance"        # CMB BC mode; default matches PROTEUS product
 outer_radius = 6.371e6            # m
 inner_radius = 3.480e6            # m
 number_of_nodes = 200
-mixing_length_profile = "nearest_boundary"
+mixing_length_profile = "constant"
 core_density = 11000.0            # kg/m^3
 surface_density = 4078.95095544   # kg/m^3 (PROTEUS production default; SPIDER -adams_williamson_rhos)
 gravitational_acceleration = 9.81 # m/s^2 (scalar fallback)
@@ -194,7 +194,7 @@ Spatial discretisation and pressure-density profile.
 | `outer_radius` | m | Planet (mantle top) radius |
 | `inner_radius` | m | CMB radius |
 | `number_of_nodes` | -- | Number of basic-grid nodes (cell faces) |
-| `mixing_length_profile` | str | `"nearest_boundary"` (distance to nearer mesh boundary) or `"constant"` (a fixed fraction of mantle thickness; see `mixing_length_constant_fraction` below); with `outer_boundary_condition = 5`, `"constant"` is refused unless `mixing_length_constant_fraction = 0` |
+| `mixing_length_profile` | str | `"nearest_boundary"` (distance to nearer mesh boundary) or `"constant"` (a fixed fraction of mantle thickness; see `mixing_length_constant_fraction` below). With `inner_boundary_condition = 1` and `core_bc` set to `"energy_balance"` or `"gradient"`, use `"constant"`. Aragog refuses `"nearest_boundary"` because it gives zero mixing length at the CMB. Neither core option with this inner boundary condition permits `outer_boundary_condition = 5`. For other combinations, boundary condition 5 requires zero mixing length at the surface (`"nearest_boundary"`, or `"constant"` with `mixing_length_constant_fraction = 0`) |
 | `mixing_length_constant_fraction` | -- | Fraction of mantle thickness used as the mixing length when `mixing_length_profile = "constant"`. Ignored otherwise. Default 0.25 |
 | `core_density` | kg/m³ | Mean core density; not used with `core_bc = "core_module"`, which takes the core density from the Gaussian profile keys of `core_module_params`, or from `core_profile_file` with `profile_source = "paleos"` ([parameters](../Explanations/core_bc.md#parameters)) |
 | `eos_method` | int | `1` = analytic Adams-Williamson; `2` = external file (`eos_file`) |
@@ -230,7 +230,7 @@ Heat-transport switches, transport parameters, and integrator selection.
 | `phase_boundary_cap` | str | `"rate"` | Step-size cap near or inside the two-phase band. `"fixed"` uses 1 yr. `"rate"`, the default (also when unset), uses event-driven CVODE segments with `max_step` set to 0.1 of the shortest time to reach a phase boundary, clipped to `[1, 100]` yr. A segment that starts with the mantle at or below the solidus has no 100 yr ceiling and ends where a cell passes its solidus. Every segment that starts with the mantle at or below the solidus uses $\mathtt{rtol} \le 10^{-9}$ and $\mathtt{atol} \le 10^{-8}/\text{state\_scale}$. Inside the stiff zone ($\delta = \max(3w \max_j(S_{\mathrm{liq},j}-S_{\mathrm{sol},j}), 10\ \mathrm{J\,kg^{-1}\,K^{-1}})$, with $w = \mathtt{matprop\_smooth\_width}$), or above the solidus and below the rate floor, the estimate uses the distance to the nearer boundary, at least $0.5\,\delta$. The gradient core and the scipy integrators use 1 yr in both modes. On CVODE the segments of a `"rate"` call arm within the larger of `phase_boundary_entropy_margin` and $\delta$; the step caps, `"fixed"`, the gradient core and the scipy integrators use `phase_boundary_entropy_margin`. At the default `rtol` $= 10^{-8}$, `"rate"` stays within $1.3 \times 10^{-4}$ K of a `"fixed"` run at `rtol` $= 10^{-10}$ in the cases of the table on the [energy equation](../Explanations/energy_equation.md) page; an `rtol` above $10^{-7}$ makes the rate cap log one warning. |
 | `bottom_up_grav_sep` | bool | true | Apply SPIDER's bottom-up gating on the gravitational-separation flux |
 | `phase_smoothing` | str | `"tanh"` | Phase-boundary smoothing of the gravitational-separation flux. `"tanh"` (default) is SPIDER's two-branch `get_smoothing` with width `matprop_smooth_width = 0.01`; `"cubic_hermite"` is the fallback $16\,g\phi^2(1-g\phi)^2$ form. `phase_smoothing` does not act on the mixing flux, which has its own smooth clip of the cell melt fraction. |
-| `solver_method` | str | `"cvode"` | ODE integrator. `"cvode"` selects SUNDIALS CVODE via `sundials4py` (default); `"radau"` and `"bdf"` use scipy `solve_ivp`. When `sundials4py` is not installed the solver falls back to Radau with a warning. |
+| `solver_method` | str | `"cvode"` | ODE integrator. `"cvode"` selects SUNDIALS CVODE via `sundials4py` (default); `"radau"` and `"bdf"` use scipy `solve_ivp`. If the CVODE import fails, a stratified core uses BDF. Other cores use Radau. |
 | `use_jax_jacobian` | bool | true | When `solver_method = "cvode"`, install a JAX-traced analytic Jacobian instead of the finite-difference Jacobian. Requires JAX and a registered factory (PROTEUS registers it); without a factory the solver uses the FD Jacobian. A registered factory falls back to the FD Jacobian only for `core_bc` `bower2018` or `gradient`; any other factory error, also a missing JAX, stops the solve. |
 | `tidal_array` | array[float] | `[0.0]` | Per-staggered-node tidal heating in W/kg. Length must be `1` (broadcast scalar) or `number_of_nodes - 1` |
 

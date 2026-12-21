@@ -9,11 +9,11 @@ Use this page to choose an integrator, set its tolerances, get a stalled run mov
 
 | `solver_method` | Solver | When to use |
 |-----------------|---------|-------------|
-| `"cvode"` | SUNDIALS CVODE via `sundials4py` | The default for all normal runs. The Newton convergence coefficient is `1e-6`. CVODE sets up the linear solver and updates the Jacobian at each step. Use `EntropySolver.set_cvode_newton_options` to override these settings. Required for the JAX-traced analytic Jacobian path. |
-| `"radau"` | scipy `solve_ivp(method="Radau")` | Pure-Python fallback when `sundials4py` is not installed. Fully implicit. Reliable on smooth profiles, but stalls at the rheological transition on long cooling runs. |
-| `"bdf"` | scipy `solve_ivp(method="BDF")` | Pure-Python fallback. Cheaper per step than Radau, weaker at sharp Jacobians. Use it only for quick smoke tests. |
+| `"cvode"` | SUNDIALS CVODE via `sundials4py` | The default for all normal runs. Finite differences and stratified cores use the [CVODE defaults for the Newton convergence coefficient and the setup and Jacobian intervals](../Explanations/cvode_jax.md#newton-settings). With an analytic Jacobian and no stratified core, Aragog uses a coefficient of `1e-6` and requests a linear solver setup and a new Jacobian each step. Use `EntropySolver.set_cvode_newton_options` to override these settings. Required for the JAX-traced analytic Jacobian path. |
+| `"radau"` | scipy `solve_ivp(method="Radau")` | Fully implicit. Requires a model without a stratified core. Reliable on smooth profiles, but stalls at the rheological transition on long cooling runs. |
+| `"bdf"` | scipy `solve_ivp(method="BDF")` | Use this SciPy method for a stratified core. |
 
-If you select `"cvode"` and `sundials4py` cannot be imported, the solver logs a warning and falls back to `Radau`. See [Installation: production solver path](installation.md#production-solver-path-sundials-cvode-jax-analytic-jacobian).
+If Aragog cannot import `sundials4py`, the entropy solver uses SciPy `BDF` for a stratified core and `Radau` otherwise. See [Installation: production solver path](installation.md#production-solver-path-sundials-cvode-jax-analytic-jacobian).
 
 ## Pick tolerances
 

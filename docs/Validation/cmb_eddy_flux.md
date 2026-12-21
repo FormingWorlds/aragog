@@ -102,7 +102,7 @@ This case has no plot: each of the 300 states is a single comparison of 2 number
 
 **Why this check exists.** A fault in the mixing-length code can leave a negative or non-finite eddy diffusivity, or a small eddy diffusivity on a stable face that carries heat down the entropy gradient. Such a fault changes the CMB flux and the interior fluxes without a visible error.
 
-**What it tests.** The NumPy `EntropyState.update` calls `check_mlt_diffusivities` on every update with convection on. The check raises `MLTDiffusivityError` when, on a state with finite inputs:
+**What it tests.** The NumPy `EntropyState.update` calls `check_mlt_diffusivities` on every update, even when convection is off. The check raises `MLTDiffusivityError` when, on a state with finite inputs:
 
 - $\kappa_h$ or $\kappa_c$ is negative or not finite on a face;
 - under the onset law ($w > 0$) with a positive `eddy_diffusivity_thermal`, $\kappa_h$ is not 0 on a face with $\partial S/\partial r \ge 0$, other than node 0 below an unstable node 1 with `inner_boundary_condition = 2` and `3`;
@@ -112,7 +112,7 @@ The tests give the check each fault, confirm that the update passes it the flags
 
 **How we know the right answer.** The onset law gives exactly 0 on a stable face for a positive setting ([No eddy flux on a stable face](../Explanations/mixing_length.md#no-eddy-flux-on-a-stable-face)); a negative setting is a constant and is not checked for 0.
 
-**Why it matters.** The check runs in the NumPy state update, not in the JAX right-hand side. A fault that it raises in the right-hand side ends the call with that error; in the energy replay of a scipy call the solver also puts back the solution held at the call start. In a call that CVODE fails for another reason, the energy replay logs the fault instead.
+**Why it matters.** The NumPy state update checks the diffusivities. The JAX right-hand side does not. If the NumPy right-hand side raises `MLTDiffusivityError`, the caller receives that error unless the solver [repeats a call after a core energy imbalance](../Explanations/core_bc.md#the-error-after-a-refused-call). During the repeat, the solver raises `CMBLedgerMissError` with `MLTDiffusivityError` as its `__cause__`. If the check fails in the energy replay of a SciPy call, the solver restores the solution at the start of the call. If CVODE fails for another reason, the energy replay logs the fault instead.
 
 This case has no plot: each test is a single pass or refusal.
 

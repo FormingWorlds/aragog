@@ -355,21 +355,24 @@ def test_full_partition_releases_no_gravitational_energy():
 def test_complete_rejection_of_one_element_is_the_fixed_term_times_the_enrichment():
     """One element (H, which leaves the liquidus at pure iron), D_H = 0, beta_H = alpha_c,
     w_H = c_light: the capacity is the fixed-fraction term of the iron curve times
-    ``c_H / c_light = M_c / M_oc`` (Nimmo 2015 eqn [63] with the enriched fraction), to 1e-12,
-    from an inner core of 1e-4 of the core mass to 0.7."""
+    ``c_H / c_light = M_c / M_oc`` (Nimmo 2015 eqn [63] with the enriched fraction).
+
+    At an inner core mass fraction of 1e-4, a one-ulp change in the CMB temperature
+    changes the capacity by up to 7.2e-12 in relative terms. The two budgets find the
+    radius independently, so allow twice this sensitivity, rounded up to 1.5e-11."""
     alpha_c, c_light = 0.6, 0.05
     alloy = _make({'melting_curve': 'alloy', 'w_H': c_light, 'D_H': 0.0, 'beta_H': alpha_c})
     iron = _make({'melting_curve': 'iron', 'alpha_c': alpha_c, 'c_light': c_light})
     assert alloy.t_onset == iron.t_onset
     m_c = _core_mass(alloy)
-    for outer in (1.0 - 1e-4, 0.9, 0.5, 0.3):
+    for outer, rtol in ((1.0 - 1e-4, 1.5e-11), (0.9, 1e-12), (0.5, 1e-12), (0.3, 1e-12)):
         t_cmb = _t_at_outer(alloy, outer)
         m_ic = float(alloy.profiles.enclosed_mass(alloy.r_icb(t_cmb)))
         ratio = 1.0 / (1.0 - m_ic / m_c)
         np.testing.assert_allclose(
             float(alloy.gravitational_capacity(t_cmb)),
             float(iron.gravitational_capacity(t_cmb)) * ratio,
-            rtol=1e-12,
+            rtol=rtol,
             atol=0,
         )
 
