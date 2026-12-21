@@ -185,11 +185,14 @@ def solver_tests(out):
     cases = ElementTree.parse(xml).findall('.//testcase')
     assert all(any(c.get('classname').endswith(Path(f).stem) for c in cases) for f in files)
     skipped = [c.get('name') for c in cases if c.find('skipped') is not None]
-    assert set(skipped) == {
+    assert not skipped, skipped
+    required = {
         'test_every_cell_ends_within_the_bound_of_its_radau_reference',
         'test_the_cmb_node_ends_within_the_bound_of_its_radau_reference',
-    }, skipped
-    assert any(c.get('name') == 'test_strict_newton_meets_both_radau_bounds' for c in cases)
+        'test_strict_newton_meets_both_radau_bounds',
+    }
+    missing = required.difference(c.get('name') for c in cases)
+    assert not missing, missing
 
 
 def compare(case, out):
@@ -262,10 +265,7 @@ def coupled(case, here):
     solve_cvode = es.EntropySolver._solve_cvode
 
     def setup(self, *args, **kw):
-        """Apply the measured settings to each call."""
-        self.set_cvode_newton_options(
-            nonlin_conv_coef=1e-6, lsetup_frequency=1, jac_eval_frequency=1
-        )
+        """Check the onset width without overriding the solver defaults."""
         assert self.parameters.energy.mlt_switch_width == self.state._mlt_switch_width == 1e-8
         return solve_cvode(self, *args, **kw)
 

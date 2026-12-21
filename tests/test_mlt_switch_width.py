@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import attrs
 import jax
 import jax.numpy as jnp
 import numpy as np
@@ -126,6 +127,30 @@ def test_width_above_zero_with_a_threshold_is_refused(w, D):
     with pytest.raises(ValueError, match='convective_threshold'):
         PhaseParams(mlt_switch_width=w, convective_threshold=D)
     assert _energy(mlt_switch_width=0.0, convective_threshold=D).convective_threshold == D
+
+
+def test_positive_threshold_requires_zero_width_in_parser_and_config():
+    """Check the width at parser construction and on explicit validation after assignment."""
+    from aragog.parser import _EnergyParameters
+
+    with pytest.raises(ValueError, match='needs convective_threshold 0'):
+        _EnergyParameters(
+            conduction=True,
+            convection=True,
+            gravitational_separation=False,
+            mixing=False,
+            radionuclides=False,
+            tidal=False,
+            mlt_switch_width=W,
+            convective_threshold=1e-6,
+        )
+    energy = _energy(mlt_switch_width=W)
+    with pytest.raises(ValueError, match='needs convective_threshold 0'):
+        energy.convective_threshold = 1e-6
+        attrs.validate(energy)
+    energy.mlt_switch_width = 0
+    energy.convective_threshold = 1e-6
+    attrs.validate(energy)
 
 
 def test_a_threshold_at_the_default_width_names_the_way_out():

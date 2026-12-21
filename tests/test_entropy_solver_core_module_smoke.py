@@ -492,10 +492,14 @@ def _assert_converges(loose, tight, s_loose, s_tight):
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('stratified', [False, True])
 def test_a_call_across_the_onset_converges_with_the_tolerance(shared_eos, stratified):
-    """A 3 yr call of a core 0.05 K above the onset over a liquid base, with the entropy of
-    fusion of the test cores (170 J/kg/K), crosses the onset to 0.039 K below it: its ledger
-    residual falls at least 20 times to below 1e-5 at 1000 times tighter tolerances (measured
-    -1.25e-5 to -1.37e-7, stratified -4.9e-6 to -4.8e-8)."""
+    """Start the core 0.05 K above onset and integrate for 3 yr to about 0.039 K below it.
+
+    The uniform mantle entropy exceeds the liquidus value at the CMB by 300 J/kg/K.
+    Onset is 300 K above the initial mantle base temperature. Fusion entropy is 170 J/kg/K.
+    With NumPy and CVODE finite differences, the signed residuals at the default and
+    1000 times smaller tolerances are -1.32e-5 and -1.36e-7 without a layer (macOS)
+    and -4.84e-6 and -4.81e-8 with a stratified layer (Linux).
+    """
     params = UNENRICHED_PARAMS | dict(
         melting_curve='quadratic', t_m0=1.0, t_m1=2.55e-12, t_m2=0.0
     )

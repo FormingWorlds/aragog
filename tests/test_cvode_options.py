@@ -22,9 +22,6 @@ BASE = {
     'order': 2,
     'max_nonlin_iters': 10,
     'max_conv_fails': 25,
-    'nonlin_conv_coef': 1e-6,
-    'lsetup_frequency': 1,
-    'jac_eval_frequency': 1,
 }
 BAND = {'linsolver': 'band', 'lband': 2, 'uband': 2}
 DENSE = {'linsolver': 'dense'}
@@ -53,3 +50,12 @@ def test_the_options_follow_the_solver_and_the_step_cap(atol, max_step, banded, 
     assert np.shape(opts['atol']) == np.shape(given)
     np.testing.assert_equal(opts, want)
     np.testing.assert_array_equal(atol, given)
+
+
+def test_analytic_jacobian_requests_an_update_on_every_step():
+    """Only the analytic Jacobian requests strict convergence and fresh factors."""
+    numerical = es._cvode_options(1e-9, 1e-8, 500, None, False)
+    analytic = es._cvode_options(1e-9, 1e-8, 500, None, False, jacfn=np.eye)
+    strict = {'nonlin_conv_coef': 1e-6, 'lsetup_frequency': 1, 'jac_eval_frequency': 1}
+    assert numerical.keys().isdisjoint(strict)
+    assert analytic == numerical | strict

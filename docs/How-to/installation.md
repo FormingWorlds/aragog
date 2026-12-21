@@ -21,7 +21,7 @@ python -m pip install fwl-aragog
 aragog --versions
 ```
 
-Look for `CVODE usable: yes`. A standalone solve warns and uses scipy Radau if the extension cannot load.
+Look for `CVODE usable: yes`. If Aragog cannot import `sundials4py`, the entropy solver uses SciPy `BDF` for a stratified core and `Radau` otherwise.
 
 ## Developer install
 

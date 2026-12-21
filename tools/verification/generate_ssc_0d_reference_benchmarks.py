@@ -800,6 +800,91 @@ def compute_acceptance_summary(data: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _calibrated_rheology() -> SolidRheologyParams:
+    """Return the calibrated lid parameters for the trajectory and yield sweeps."""
+    return SolidRheologyParams(
+        enabled=True,
+        stress_closure_mode='lid',
+        lid_base_mode='rheological',
+        s_top_inf=0.25,
+        c_theta=0.25,
+        yield_stress_c=500.0e6,
+        yield_stress_mu=0.6,
+        yield_stress_max=500.0e6,
+        mlt_bottom_slope=1.0,
+    )
+
+
+def compute_segment() -> dict[str, list[float]]:
+    """Integrate the first 25 Myr on the uniform mesh without a step cap.
+
+    Returns
+    -------
+    dict
+        Time (yr), interior temperature (K), lid thickness (m) and surface flux (W/m²).
+
+    Notes
+    -----
+    In the checkout named by the segment metadata, copy only
+    ``_calibrated_rheology`` and ``compute_segment`` into this module. Keep that
+    revision's solver builder. From the repository root run::
+
+        python -c "from tools.verification import generate_ssc_0d_reference_benchmarks as b; print(b.compute_segment())"
+    """
+    base = Parameters.from_file(REPO_ROOT / 'src' / 'aragog' / 'cfg' / 'abe_solid.toml')
+    p0d = build_default_0d_params()
+    solver = build_const_prop_1d_solver(
+        base, _calibrated_rheology(), p0d, t_end_yr=2.5e7, n_output_points=17
+    )
+    solver.parameters.solver.rtol = 1.0e-9
+    solver._atol_sf = 0.1
+    solver.set_initial_entropy(float(3000.0 + p0d.c_p * np.log(1800.0 / 3500.0)))
+    with unbounded_cvode_step():
+        solver.solve()
+    sol = solver.solution
+    if sol.status != 0 or sol.energy_integrals is None:
+        raise RuntimeError('Incomplete 25 Myr trajectory')
+    samples = {'t_yr': [], 'T_i_K': [], 'd_lid_m': [], 'F_top_W_m2': []}
+    for t, state in zip(sol.t, sol.y.T, strict=True):
+        solver._dSdt_single(float(t), state)
+        lid = solver.state._lid_state
+        samples['t_yr'].append(float(t))
+        samples['T_i_K'].append(float(lid['T_i']))
+        samples['d_lid_m'].append(float(lid['d_lid']))
+        samples['F_top_W_m2'].append(float(solver.state._heat_flux[-1]))
+    return samples
+
+
+def segment_mismatches(live: dict, reference: dict) -> list[str]:
+    """Compare all 17 times and samples, excluding the zero initial thickness.
+
+    Parameters
+    ----------
+    live, reference : dict
+        Trajectories with the units and keys of ``compute_segment``.
+
+    Returns
+    -------
+    list of str
+        One diagnostic per missing, incomplete or inconsistent series.
+    """
+    failures = []
+    for key in ('t_yr', 'T_i_K', 'd_lid_m', 'F_top_W_m2'):
+        actual = np.asarray(live.get(key), dtype=float)
+        expected = np.asarray(reference.get(key), dtype=float)
+        start = 1 if key == 'd_lid_m' else 0
+        rtol = 1.0e-12 if key == 't_yr' else 1.0e-7
+        if (
+            actual.shape != (17,)
+            or expected.shape != (17,)
+            or not np.isfinite(actual).all()
+            or not np.isfinite(expected).all()
+            or not np.allclose(actual[start:], expected[start:], rtol=rtol, atol=0)
+        ):
+            failures.append(f'25 Myr {key} mismatch')
+    return failures
+
+
 def verify_benchmarks(
     data: dict[str, Any],
     *,
@@ -920,6 +1005,9 @@ def verify_benchmarks(
                         f'{stored_sub[metric]} vs {m_val}'
                     )
 
+    segment = DEFAULT_BENCHMARK_PATH.with_name('ssc_25Myr.json')
+    reference = json.loads(segment.read_text(encoding='utf-8'))
+    failures.extend(segment_mismatches(compute_segment(), reference))
     # 2. Block 2 & 3 check: all 4 trajectory blocks, live 25 Myr segment, live 4.5 Gyr endpoints, and acceptance_summary
     with unbounded_cvode_step():
         for blk_key, s_inf_exp, c_th_exp, is_4p5 in (
@@ -1049,39 +1137,7 @@ def verify_benchmarks(
             if abs(ft_ep - float(ft_1d[-1])) / ft_ep > 1.0e-9:
                 failures.append(f'{blk_key} endpoint F_top mismatch')
 
-        rheo_cal = SolidRheologyParams(
-            enabled=True,
-            stress_closure_mode='lid',
-            lid_base_mode='rheological',
-            s_top_inf=0.25,
-            c_theta=0.25,
-            yield_stress_c=500.0e6,
-            yield_stress_mu=0.6,
-            yield_stress_max=500.0e6,
-            mlt_bottom_slope=1.0,
-        )
-        solver_25 = build_const_prop_1d_solver(
-            base_params, rheo_cal, p0d, t_end_yr=2.5e7, n_output_points=17
-        )
-        s_init = float(3000.0 + p0d.c_p * np.log(1800.0 / 3500.0))
-        solver_25.set_initial_entropy(s_init)
-        solver_25.solve()
-        y_25 = np.asarray(solver_25.solution.y, dtype=float)
-        t_25 = np.asarray(solver_25.solution.t, dtype=float)
-        tr_400 = data['trajectory_calibrated_400Myr']['trajectory']
-        for idx_25 in range(len(t_25)):
-            solver_25._dSdt_single(float(t_25[idx_25]), y_25[:, idx_25])
-            lid_25 = solver_25.state._lid_state
-            ti_25 = float(lid_25['T_i'])
-            dl_25 = float(lid_25['d_lid'])
-            ft_25 = float(solver_25.state._heat_flux[-1])
-            if abs(ti_25 - float(tr_400['T_i_1d_K'][idx_25])) / ti_25 > 1.0e-7:
-                failures.append(f'25 Myr step {idx_25} live T_i mismatch')
-            if idx_25 > 0 and abs(dl_25 - float(tr_400['d_lid_1d_m'][idx_25])) / dl_25 > 1.0e-7:
-                failures.append(f'25 Myr step {idx_25} live d_lid mismatch')
-            if abs(ft_25 - float(tr_400['F_top_1d_W_m2'][idx_25])) / ft_25 > 1.0e-7:
-                failures.append(f'25 Myr step {idx_25} live F_top mismatch')
-
+        rheo_cal = _calibrated_rheology()
         seg_25 = data.get('segment_25Myr_spread_5starts', {})
         req_seg_keys = (
             'n_starts',

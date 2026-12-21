@@ -393,7 +393,8 @@ def _stub_solver(rtol, outcomes):
     """Object with the attributes ``EntropySolver.solve`` reads, and a stub of the call body
     that acts by ``outcomes``, one per attempt: 'pass' (a small miss), 'miss' (refused),
     'same' (checked, with the miss of the refused attempt), 'skip' (check skipped), 'stop'
-    (failed status), 'closure' (a slope fault), 'range' (a state outside the tables), 'error'
+    (failed status), 'closure' (a slope fault), 'range' (a state outside the tables),
+    'diffusivity' (an invalid eddy diffusivity), 'error'
     (a ValueError), 'interrupt' (a KeyboardInterrupt) or 'nested' (a floor-discard solve inside
     the call), 'early' (a slope fault before its ledger is set), 'skip_small' (check skipped,
     with a miss within both bounds); 'wide' is a refusal at (30, 2)
@@ -404,6 +405,7 @@ def _stub_solver(rtol, outcomes):
         CMBClosureError,
         CMBLedgerMissError,
         EntropySolver,
+        MLTDiffusivityError,
     )
 
     start = SimpleNamespace(tag='start')
@@ -458,6 +460,7 @@ def _stub_solver(rtol, outcomes):
         errors = {
             'closure': CMBClosureError,
             'range': AcceptedStateRangeError,
+            'diffusivity': MLTDiffusivityError,
             'error': ValueError,
             'interrupt': KeyboardInterrupt,
         }
@@ -612,6 +615,22 @@ def test_the_keep_rule_takes_the_smaller_of_the_2_bounds(second, kept):
             EntropySolver.solve(stub)
         assert stub._solution is start
     assert stub._cmb_ledger_repeats == {'repeated': 1, 'failed': int(not kept)}
+
+
+@pytest.mark.unit
+def test_repeat_preserves_the_diffusivity_fault_as_the_cause():
+    """A failed repeat at the threshold restores the start and retains both exceptions."""
+    from aragog.solver.entropy_solver import CMBLedgerMissError, MLTDiffusivityError
+
+    solver, start = _stub_solver(1e-9, ['miss', 'diffusivity'])
+    with pytest.raises(CMBLedgerMissError, match='repeat at rtol 1e-10') as info:
+        solver.solve()
+
+    fault = info.value.__cause__
+    assert isinstance(fault, MLTDiffusivityError)
+    assert isinstance(fault.__context__, CMBLedgerMissError)
+    assert solver._solution is start
+    assert solver._cmb_ledger_repeats == {'repeated': 1, 'failed': 1}
 
 
 @pytest.mark.unit

@@ -6,6 +6,7 @@ import gc
 import signal
 import sys
 import weakref
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -113,6 +114,17 @@ def test_roots_and_live_steps(binding, linear):
     np.testing.assert_array_equal(result.values.t, [0, 0.25])
     np.testing.assert_allclose(result.roots.t, [0.5], atol=1e-12, rtol=0)
     np.testing.assert_allclose(result.roots.y, np.full((1, 2), np.exp(-0.5)), rtol=1e-6)
+
+
+def test_get_info_returns_independent_counters(binding):
+    """A caller can edit a report without a change to the solver's step count."""
+    solver = binding.CVODE(decay, rtol=1e-8, atol=1e-10)
+    assert solver.solve([0, 1], np.ones(1)).flag == 0
+    steps = solver.num_steps
+    assert steps > 0
+    report = solver.get_info()
+    report['NumSteps'] = 0
+    assert solver.get_info()['NumSteps'] == solver.num_steps == steps
 
 
 @pytest.mark.parametrize(('state', 'reason'), [([np.nan], 'finite state'), ([1.0], 'lband')])
@@ -334,7 +346,12 @@ _OPTIONS = {
 
 
 @pytest.mark.parametrize('keys', [(), *((k,) for k in _OPTIONS), tuple(_OPTIONS)])
-def test_newton_options(binding, monkeypatch, keys):
+@pytest.mark.parametrize('analytic', [False, True])
+@pytest.mark.parametrize(
+    'core_bc, stratified',
+    [('quasi_steady', False), ('core_module', False), ('core_module', True)],
+)
+def test_newton_options(binding, monkeypatch, keys, analytic, core_bc, stratified):
     """Observe the native calls on a real integration and on reset."""
     from aragog.solver.entropy_solver import EntropySolver
 
@@ -350,10 +367,18 @@ def test_newton_options(binding, monkeypatch, keys):
 
         monkeypatch.setattr(binding.cvodes, setter, record)
     solver = EntropySolver.__new__(EntropySolver)
-    solver._core_bc, solver._cvode_output_points, solver._max_steps = 'quasi_steady', 2, 100000
+    solver._core_bc, solver._cvode_output_points, solver._max_steps = core_bc, 2, 100000
+    solver._core_module_budget = SimpleNamespace(
+        shell=SimpleNamespace(n_cells=2) if stratified else None
+    )
+
+    def jacobian(t, y, f, matrix):
+        """Differentiate the exponential decay law."""
+        matrix[:] = -np.eye(len(y))
+        return 0
 
     def integrate(end, rtol):
-        """Use the entropy solver's banded path."""
+        """Compare both Jacobian paths with exponential decay."""
         res = solver._solve_cvode(
             start_time=0.0,
             max_step=np.inf,
@@ -362,6 +387,7 @@ def test_newton_options(binding, monkeypatch, keys):
             atol=1e-10,
             rtol=rtol,
             rhs=lambda t, y: -y,
+            cvode_jacfn=jacobian if analytic else None,
         )
         assert res.cvode_flag == 0
         np.testing.assert_allclose(res.y[:, -1], np.exp(-end), rtol=2e-5)
@@ -370,12 +396,20 @@ def test_newton_options(binding, monkeypatch, keys):
         solver.set_cvode_newton_options(**{k: _OPTIONS[k][1] for k in keys})
     integrate(0.0, 1e-8)
     assert calls == []
-    defaults = {'NonlinConvCoef': 1e-6, 'LSetupFrequency': 1, 'JacEvalFrequency': 1}
+    defaults = (
+        {}
+        if stratified or not analytic
+        else {'NonlinConvCoef': 1e-6, 'LSetupFrequency': 1, 'JacEvalFrequency': 1}
+    )
     expected = defaults | dict(_OPTIONS[k] for k in keys)
     for rtol in (1e-8, 1e-7):
         integrate(1.0, rtol)
         assert sorted(calls) == sorted(expected.items())
         calls.clear()
+    solver.set_cvode_newton_options(jac_eval_frequency=1)
+    integrate(1.0, 1e-8)
+    assert sorted(calls) == sorted((defaults | {'JacEvalFrequency': 1}).items())
+    calls.clear()
     solver.set_cvode_newton_options()
     integrate(1.0, 1e-8)
     assert sorted(calls) == sorted(defaults.items())

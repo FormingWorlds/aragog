@@ -57,3 +57,38 @@ def test_incomplete_or_nonfinite_output_fails(tmp_path, fault):
     _write(tmp_path, rows)
     with pytest.raises(AssertionError):
         check.compare('three', tmp_path)
+
+
+def test_solver_requires_the_radau_results(tmp_path, monkeypatch):
+    """Both Radau comparisons must run, even if pytest reports success."""
+    from xml.etree import ElementTree as ET
+
+    monkeypatch.setattr(pytest, 'main', lambda args: 0)
+    monkeypatch.setattr(check, 'check_imports', lambda: None)
+    report = ET.Element('testsuites')
+    suite = ET.SubElement(report, 'testsuite')
+    for module in ('cvode', 'cvode_options', 'cvode_options_smoke'):
+        ET.SubElement(suite, 'testcase', classname='tests.test_' + module, name='test_solver')
+    bounds = [
+        ET.SubElement(suite, 'testcase', classname='tests.test_cvode_call_replay', name=name)
+        for name in (
+            'test_every_cell_ends_within_the_bound_of_its_radau_reference',
+            'test_the_cmb_node_ends_within_the_bound_of_its_radau_reference',
+            'test_strict_newton_meets_both_radau_bounds',
+        )
+    ]
+    xml = tmp_path / 'solver.xml'
+    ET.ElementTree(report).write(xml)
+    check.solver_tests(tmp_path)
+    for case in bounds:
+        suite.remove(case)
+        ET.ElementTree(report).write(xml)
+        with pytest.raises(AssertionError, match=case.get('name')):
+            check.solver_tests(tmp_path)
+        suite.append(case)
+    for case in suite:
+        skip = ET.SubElement(case, 'skipped')
+        ET.ElementTree(report).write(xml)
+        with pytest.raises(AssertionError, match=case.get('name')):
+            check.solver_tests(tmp_path)
+        case.remove(skip)
