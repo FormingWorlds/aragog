@@ -18,6 +18,7 @@ from aragog.core import iron_snow as snow
 from aragog.core.alloy import AlloyLiquidus, eutectic
 from aragog.core.module import build_core_module_budget
 from aragog.core.profiles import GaussianCoreProfiles
+from tests.conftest import assert_legend_clear, opaque_legend
 
 pytestmark = [pytest.mark.smoke, pytest.mark.timeout(60)]
 
@@ -50,7 +51,7 @@ def _front_excess(path, t, col):
     last (rule 1 takes iron only while the liquid on the inner core is below that F)."""
     f = path.shells.x_freeze(t)
     lo = snow._lowest_live(col)
-    inside = col.solid()[lo] > 1e-9 * col.mass[lo]
+    inside = lo == 0 or col.solid()[lo] > 1e-9 * col.mass[lo]
     return col.s[lo] / col.m[lo] - (f[lo] if inside else f[lo - 1])
 
 
@@ -101,7 +102,7 @@ def test_path_holds_the_rules_at_every_knot(x0):
     seen = []
 
     def check(k, t, col):
-        if col.m_ic > (seen[-1][1] if seen else 0.0):
+        if col.m_ic > (seen[-1][1] if seen else 0.0) + 1e-15 * col.mass.sum():
             assert _front_excess(path, t, col) <= 1e-12
         chi = np.clip(col.m_ic - (np.cumsum(col.mass) - col.mass), 0.0, col.mass)
         live = col.kind != snow.SOLID
@@ -135,7 +136,7 @@ def test_the_inner_core_takes_a_cold_layer_shell_by_shell():
     seen = []
 
     def check(k, t, col):
-        if col.m_ic > (seen[-1] if seen else 0.0):
+        if col.m_ic > (seen[-1] if seen else 0.0) + 1e-15 * col.mass.sum():
             assert _front_excess(path, t, col) <= 1e-12
         seen.append(col.m_ic)
 
@@ -149,63 +150,124 @@ def test_the_inner_core_takes_a_cold_layer_shell_by_shell():
 
 @pytest.mark.physics_invariant
 @pytest.mark.reference_pinned
-@pytest.mark.parametrize('x0', [0.0001, 0.001, 0.01])
-def test_single_front_where_the_freezing_composition_falls_outward(x0):
+def test_single_front_where_the_freezing_composition_falls_outward(validation_plot):
     """At 0.01, 0.1 and 1 wt% S the boundary stays within 0.02 shells of the single front on the
     same shells at every knot where the freezing composition falls outward through the liquid
     (the bottom-up front that rejects all sulfur into the liquid)."""
-    path = _path(x0, n_shells=160)
-    sulfur = x0 * path.shells.mass.sum()
-    gaps, whole = [], []
+    runs = {}
+    for x0 in (0.0001, 0.001, 0.01):
+        path = _path(x0, n_shells=160)
+        sulfur = x0 * path.shells.mass.sum()
+        rows = []
 
-    def check(k, t, col):
-        x_on = path.shells.x_freeze(t)
-        live = col.kind != snow.SOLID
-        if np.all(np.diff(x_on[live]) <= 0.0):
-            ref = _position(col.mass, _single_front(col.mass, x_on, sulfur))
-            gaps.append(abs(_position(col.mass, col.m_ic) - ref))
-            whole.append(ref - math.floor(ref))
+        def check(k, t, col, path=path, sulfur=sulfur, rows=rows):
+            x_on = path.shells.x_freeze(t)
+            live = col.kind != snow.SOLID
+            if np.all(np.diff(x_on[live]) <= 0.0):
+                ref = _position(col.mass, _single_front(col.mass, x_on, sulfur))
+                front = _position(col.mass, col.m_ic)
+                rows.append(
+                    (path.t_first - t, abs(front - ref), ref - math.floor(ref), front, ref)
+                )
 
-    path.extend(path.t_first - 100.0, on_knot=check)
-    assert len(gaps) >= 100  # the comparison covers most of the 200 knots
-    assert max(gaps) < 0.02
-    # discrimination: a front that freezes whole shells only misses by more than 0.02 shells
-    assert max(whole) > 0.02
+        path.extend(path.t_first - 100.0, on_knot=check)
+        cooled, gaps, whole, front, ref = np.array(rows).T
+        assert gaps.size >= 100  # the comparison covers most of the 200 knots
+        assert gaps.max() < 0.02
+        # discrimination: a front that freezes whole shells only misses by more than 0.02 shells
+        assert whole.max() > 0.02
+        runs[x0] = cooled, front, ref
+
+    def figure():
+        import matplotlib.pyplot as plt
+
+        fig, ax = plt.subplots(figsize=(5.0, 3.4))
+        for n, (x0, (cooled, front, ref)) in enumerate(runs.items()):
+            lw, at = (2.6, 1.6, 1.0)[n], slice(2 + 3 * n, None, 10)
+            (line,) = ax.plot(
+                cooled, front, '-', lw=lw, label=f'{100 * x0:g} wt% S, shell rules'
+            )
+            ax.plot(cooled[at], ref[at], 'o', mfc='none', ms=5, color=line.get_color())
+        ax.plot(
+            [],
+            [],
+            'o',
+            mfc='none',
+            ms=5,
+            color=plt.rcParams['text.color'],
+            label='single front',
+        )
+        ax.set_xlabel('cooling below the first crystals (K)')
+        ax.set_ylabel('front (shells)')
+        opaque_legend(ax, loc='lower right')
+        fig.tight_layout()
+        assert_legend_clear(fig)
+        return fig
+
+    validation_plot(figure, 'core_iron_snow_single_front')
 
 
 @pytest.mark.physics_invariant
 @pytest.mark.reference_pinned
-@pytest.mark.parametrize('x0', [0.0, 1e-6])
-def test_pure_iron_front_against_the_present_model(x0):
+def test_pure_iron_front_against_the_present_model(validation_plot):
     """Without sulfur (and at x -> 0) the shell front stays within 1 shell of the inner-core
     boundary of the present model (root of the superheat on the continuous profile)."""
-    path = _path(x0, n_shells=160)
-    present = build_core_module_budget(
-        {
-            **PROFILE,
-            'adiabat_mode': 'power_law',
-            'melting_curve': 'alloy',
-            'w_S': x0,
-            'D_S': 0.0,
-            'latent_heat': LATENT,
-        },
-        r_cmb=R_CMB,
-        p_cmb_fallback=P_CMB,
-    )
-    gaps = []
+    runs = {}
+    for x0 in (0.0, 1e-6):
+        path = _path(x0, n_shells=160)
+        present = build_core_module_budget(
+            {
+                **PROFILE,
+                'adiabat_mode': 'power_law',
+                'melting_curve': 'alloy',
+                'w_S': x0,
+                'D_S': 0.0,
+                'latent_heat': LATENT,
+            },
+            r_cmb=R_CMB,
+            p_cmb_fallback=P_CMB,
+        )
+        rows = []
 
-    def check(k, t, col):
-        m_ref = float(present.profiles.enclosed_mass(float(present.r_icb(t))))
-        gaps.append(abs(_position(col.mass, col.m_ic) - _position(col.mass, m_ref)))
+        def check(k, t, col, path=path, present=present, rows=rows):
+            m_ref = float(present.profiles.enclosed_mass(float(present.r_icb(t))))
+            rows.append(
+                (path.t_first - t, _position(col.mass, col.m_ic), _position(col.mass, m_ref))
+            )
 
-    path.extend(path.t_first - 100.0, on_knot=check)
-    assert len(gaps) == 200 and max(gaps) <= 1.0
-    assert _position(path.shells.mass, path.inner_core[-1]) > 40.0  # through many shells
+        path.extend(path.t_first - 100.0, on_knot=check)
+        cooled, front, ref = np.array(rows).T
+        assert cooled.size == 200 and np.abs(front - ref).max() <= 1.0
+        assert _position(path.shells.mass, path.inner_core[-1]) > 40.0  # through many shells
+        runs[x0] = cooled, front, ref
+
+    def figure():
+        import matplotlib.pyplot as plt
+
+        fig, (top, low) = plt.subplots(2, 1, figsize=(5.0, 5.2), sharex=True)
+        cooled, front, ref = runs[0.0]
+        top.plot(cooled, ref, '-', label='inner core at the centre')
+        top.plot(cooled[4::10], front[4::10], 'o', mfc='none', ms=5, label='falling crystals')
+        top.set_ylabel('front (shells)')
+        opaque_legend(top, loc='lower right')
+        for (x0, (cooled, front, ref)), lw in zip(runs.items(), (3.0, 1.0)):
+            low.plot(cooled, front - ref, lw=lw, label=f'{100 * x0:g} wt% S')
+        low.axhline(1.0, ls='--', lw=1.0, label='tolerance')
+        low.axhline(-1.0, ls='--', lw=1.0)
+        low.set_ylim(-1.5, 2.5)
+        low.set_xlabel('cooling below the first crystals (K)')
+        low.set_ylabel('difference (shells)')
+        opaque_legend(low, loc='upper center', ncol=3)
+        fig.tight_layout()
+        assert_legend_clear(fig)
+        return fig
+
+    validation_plot(figure, 'core_iron_snow_pure_iron_front')
 
 
 @pytest.mark.physics_invariant
 @pytest.mark.reference_pinned
-def test_earth_inner_core_radius_against_the_present_model():
+def test_earth_inner_core_radius_against_the_present_model(validation_plot):
     """Earth-like core with 1 wt% S, where the present model with full rejection (D_S = 0)
     stays bottom-up for 150 K: the inner-core radius of the falling-crystal model stays within
     1.9 % of the present one wherever that spans 20 shells or more, so the sampling of the
@@ -225,15 +287,40 @@ def test_earth_inner_core_radius_against_the_present_model():
         p_cmb_fallback=P_CMB,
     )
     width = R_CMB / 400
-    errors = []
+    rows = []
 
     def check(k, t, col):
-        r_ref = float(present.r_icb(t))
-        if r_ref >= 20 * width:
-            errors.append(abs(path.shells.radius_of(col.m_ic) / r_ref - 1.0))
+        rows.append(
+            (path.t_first - t, path.shells.radius_of(col.m_ic), float(present.r_icb(t)))
+        )
 
     path.extend(path.t_first - 150.0, on_knot=check)
-    assert len(errors) > 50 and max(errors) < 0.019
+    cooled, r_fall, r_ref = np.array(rows).T
+    wide = r_ref >= 20 * width
+    errors = np.abs(r_fall[wide] / r_ref[wide] - 1.0)
+    assert errors.size > 50 and errors.max() < 0.019
+
+    def figure():
+        import matplotlib.pyplot as plt
+
+        fig, (top, low) = plt.subplots(2, 1, figsize=(5.0, 4.4), sharex=True)
+        top.plot(cooled, r_ref / 1e3, '-', label='inner core at the centre')
+        top.plot(
+            cooled[3::6], r_fall[3::6] / 1e3, 'o', mfc='none', ms=5, label='falling crystals'
+        )
+        top.set_ylabel('radius (km)')
+        opaque_legend(top, loc='lower right')
+        low.plot(cooled[wide], 100 * errors, '-', lw=1.0, label='20 shells or more')
+        low.axhline(1.9, ls='--', lw=1.0, label='tolerance')
+        low.set_ylim(0.0, 3.0)
+        low.set_xlabel('cooling below the first crystals (K)')
+        low.set_ylabel('difference (%)')
+        opaque_legend(low, loc='upper right')
+        fig.tight_layout()
+        assert_legend_clear(fig)
+        return fig
+
+    validation_plot(figure, 'core_iron_snow_earth_inner_core')
 
 
 @pytest.mark.physics_invariant

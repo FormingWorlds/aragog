@@ -23,6 +23,7 @@ from aragog.core import iron_snow as snow
 from aragog.core.alloy import AlloyLiquidus, eutectic
 from aragog.core.melting import IronMeltingCurve
 from aragog.core.module import build_core_module_budget
+from tests.conftest import assert_legend_clear, opaque_legend
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
@@ -125,7 +126,8 @@ def _strip_column():
 
 
 @pytest.mark.physics_invariant
-def test_layer_reaches_down_to_its_peak():
+@pytest.mark.reference_pinned
+def test_layer_reaches_down_to_its_peak(validation_plot):
     """The cold top shell starts a layer down to its peak, shell 5 (F 0.040; shell 4 has 0.025),
     which ends at 0.040 and holds it as a zone. Its iron melts in the liquid below, which then
     settles on the zone composition 0.031 of shell 1 (no shell from 1 to 4 has a higher F), and
@@ -141,6 +143,26 @@ def test_layer_reaches_down_to_its_peak():
     assert abs(col.m_ic - (6.0 - 0.1 / 0.031)) > 0.5
     assert col.kind[5] == snow.ZONE and col.kind[6] == snow.LIQUID
     _invariants(col, s0, m0)
+
+    def figure():
+        import matplotlib.pyplot as plt
+
+        fig, ax = plt.subplots(figsize=(5.0, 3.2))
+        shell = np.arange(1, 7)
+        ax.plot(shell, [0.02] * 6, 's', mfc='none', ms=7, label='start')
+        ax.plot(shell - 0.2, x_on[1:], 'v', ms=7, label='freezing composition F')
+        balance = [0.031] * 4 + [0.040] * 2
+        ax.plot(shell + 0.2, balance, '_', ms=16, mew=1.5, label='end, sulfur balance')
+        ax.plot(shell + 0.2, x, 'o', ms=5, label='end, code')
+        ax.set_xlabel('shell')
+        ax.set_ylabel('sulfur mass fraction')
+        ax.set_ylim(0.015, 0.058)
+        opaque_legend(ax, loc='upper center', ncol=2)
+        fig.tight_layout()
+        assert_legend_clear(fig)
+        return fig
+
+    validation_plot(figure, 'core_iron_snow_seven_shells')
 
 
 def test_iron_of_a_layer_melts_in_liquid_above_the_melting_point_of_iron():
@@ -209,21 +231,43 @@ _RANDOM = {
 
 @pytest.mark.physics_invariant
 @pytest.mark.reference_pinned
-@pytest.mark.parametrize('case', list(_RANDOM), ids=list(_RANDOM))
-def test_random_columns_match_a_separate_implementation(case):
+def test_random_columns_match_a_separate_implementation(validation_plot):
     """3 of 10,000 columns of 4 unit shells at x = 0.02 with F uniform in [0, 0.04] (PCG64 seed 1):
     the end state equals that of a separate implementation of the rule text to 1e-11 (both stop
     within TOL of F). Column 8720 needs more than 600 passes, and the direct solve finds no state
     on the way, so the passes go on."""
-    row, core, x_ref, kinds = _RANDOM[case]
-    f = np.random.Generator(np.random.PCG64(1)).uniform(0.0, 0.04, (10000, 4))[row]
-    col = _column([1.0] * 4, 0.02)
-    snow.advance(col, f)
-    x = np.divide(col.s, col.m, out=np.full(4, np.nan), where=col.m > 0.0)
-    assert col.m_ic == pytest.approx(core, rel=0, abs=1e-11)
-    np.testing.assert_allclose(x, x_ref, rtol=0, atol=1e-11)
-    assert ''.join('SLZ'[k] for k in col.kind) == kinds
-    _invariants(col, 0.08, 4.0)
+    table = np.random.Generator(np.random.PCG64(1)).uniform(0.0, 0.04, (10000, 4))
+    ends = {}
+    for case, (row, core, x_ref, kinds) in _RANDOM.items():
+        col = _column([1.0] * 4, 0.02)
+        snow.advance(col, table[row])
+        x = np.divide(col.s, col.m, out=np.full(4, np.nan), where=col.m > 0.0)
+        assert col.m_ic == pytest.approx(core, rel=0, abs=1e-11), case
+        np.testing.assert_allclose(x, x_ref, rtol=0, atol=1e-11, err_msg=case)
+        assert ''.join('SLZ'[k] for k in col.kind) == kinds, case
+        _invariants(col, 0.08, 4.0)
+        ends[row] = table[row], x, x_ref
+
+    def figure():
+        import matplotlib.pyplot as plt
+
+        fig, axes = plt.subplots(1, 3, figsize=(6.4, 3.0), sharey=True)
+        shell = np.arange(4)
+        for ax, (row, (f, x, x_ref)) in zip(axes, ends.items()):
+            ax.plot(shell - 0.2, f, 'v', ms=6, label='freezing composition F')
+            ax.plot(shell + 0.2, x_ref, '_', ms=14, mew=1.5, label='end, separate code')
+            ax.plot(shell + 0.2, x, 'o', ms=4, label='end, Aragog')
+            ax.set_title(f'column {row}', fontsize=8)
+            ax.set_xticks(shell)
+        axes[1].set_xlabel('shell')
+        axes[0].set_ylabel('sulfur mass fraction')
+        axes[0].set_ylim(-0.004, 0.08)
+        opaque_legend(axes[0], loc='upper left')
+        fig.tight_layout()
+        assert_legend_clear(fig)
+        return fig
+
+    validation_plot(figure, 'core_iron_snow_random_columns')
 
 
 def test_too_little_sulfur_for_any_state_stops_at_once():
