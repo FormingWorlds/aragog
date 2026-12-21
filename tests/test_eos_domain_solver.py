@@ -925,6 +925,7 @@ def test_strict_outer_limit_keeps_the_first_excursion(hot, trace):
     message = str(err.value)
     assert ('hot liquid' if hot else 'cold solid') in message
     assert 'staggered node 3' in message and 't=1.000000e+00 yr' in message
+    assert 'a shorter step' not in message
     assert 'Pa' in message and 'J/kg/K' in message and 'limit' in message
 
 
@@ -953,6 +954,7 @@ def test_strict_basic_window_at_the_cmb_and_surface(node, missing):
         s._eos_table_failure(sol)
     assert f'basic node {node % (s._n_stag + 1)} ' in str(err.value)
     assert ('no window' if missing else 'cold solid') in str(err.value)
+    assert 'at the call start, a shorter step does not help' in str(err.value)
 
 
 @pytest.mark.parametrize('method', CVODE_BDF)
@@ -1039,3 +1041,4 @@ def test_outer_entropy_limit_at_intermediate_pressures(column, hot, value):
     assert (result is None) == valid
     if not valid:
         assert result[0] == 0 and 'staggered node 0' in result[1]
+        assert ('non-finite entropy' in result[1]) == (not math.isfinite(entropy))
