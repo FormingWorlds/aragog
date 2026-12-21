@@ -73,7 +73,7 @@ Trial steps and Newton iterates of the integrator can evaluate the right-hand si
 
 ### EOS table guard
 
-The guard is a safety net. It does not set the step and does not remove the cause of a drain.
+The guard checks the states of a call. It does not set the time step.
 
 **What it does.** With the rheology off, a call fails when a cell entropy lies outside the global entropy range of the loaded tables by more than $10^{-3}$ J kg$^{-1}$ K$^{-1}$, in an accepted or root-search state. With the rheology on, an invariant raises instead.
 
@@ -92,20 +92,25 @@ These checks apply even with `eos_domain_check = "off"`.
 The [domain check](#lookups-outside-the-valid-window-of-the-tables) covers the other phase limits separately.
 See the [comparison with temperature plateaux](../Validation/numerics.md#local-entropy-limits).
 
-The guard checks accepted steps and root-search points, including a brief excursion followed by recovery.
+**Which states count.** The guard checks accepted steps and root-search points, including a brief excursion followed by recovery.
 Without a stream or stored trace it can check only the returned states.
 It skips constant properties, calls without tables and calls that do not advance.
 
 **Default mode with the rheology off.** Only the global cell range applies.
+The guard skips the extrapolated boundary values, which can fall below the table minimum when the EOS floor is off.
 The tolerance at each edge is $10^{-3}$ J kg$^{-1}$ K$^{-1}$.
 At a constant outward entropy rate, the time from the edge to failure is approximately this tolerance divided by the rate.
+
+**What you see in default mode.**
 
 - The call ends with status -1 after it has run to its end, with an ERROR message that names the guard, the cell, its entropy and the table range.
 - The result holds the states from before the first one outside, or the start state for a start outside. `dt_actual` is the time from the call start to the last state kept. See [energy output on failed calls](usage.md#failed-calls-and-early-stops).
 - `cvode_flag_name` is `EOS_TABLE_GUARD`, and `cvode_flag` keeps its value, which is 0 on the scipy paths.
 - Before that, the EOS lookup logs an out-of-range WARNING on the 1st, 10th, 100th, ... occurrence of each lookup. For an EOS that a caller builds with `strict_range=True`, the lookup raises instead: on a scipy path the error reaches the caller, and on CVODE the solver call reports it.
 
-Retry with a shorter step if the start lies inside the tables.
+**What to do.** Retry with a shorter step if the start lies inside the tables.
+If the initial state is already outside the limits, a shorter step cannot help.
+Check the initial entropy and the pressure range of the tables.
 Check the flux held over the step if the top cell loses too much energy.
 
 **Where the guard runs.** Only `EntropySolver.solve` has the guard. The direct JAX integration in `aragog.jax.solver` does not.
@@ -165,7 +170,7 @@ Near the upper edge of a window, 5 cells is a large temperature step. On the PAL
 - Tables with neither mask file: the check is off, and the EOS logs 1 INFO line when the first call looks for the masks.
 - Runs with constant properties.
 - Phase-boundary lookups outside the smoothing band of the NumPy phase evaluator: the mixing flux reads them where $S_\mathrm{liq} - S_\mathrm{sol} < 1$ J kg$^{-1}$ K$^{-1}$ (it floors that gap at 1), and the JAX evaluator at its band edge, with a blend weight of at most $4.4 \times 10^{-16}$.
-- A bad mask or setting: each call checks both settings before it integrates, and the first call reads the masks then. With only one of the 2 files it raises `FileNotFoundError`; with a mask that breaks the rules of [Validity masks](../Reference/data.md#validity-masks), or a bad setting, it raises `ValueError` (`TypeError` for a tolerance that is not a number). The solver keeps its last solution. `"off"` does not read the masks.
+- A bad mask or setting: each call checks both settings before it integrates, and the first call reads the masks then. With only one of the 2 files it raises `FileNotFoundError`; with a mask that breaks the rules of [Validity masks](../Reference/data.md#validity-masks), or a bad setting, it raises `ValueError` (`TypeError` for a tolerance that is not a number). The solver keeps its last solution. `"off"` does not read the masks unless the strict guard is on.
 - Points closer to the window than the tolerance. The phase boundaries of a table can lie just outside its windows, so the mush lookups of ordinary runs read nodes near the window; the default tolerance leaves these out. Over the mantle pressure range of 13 PROTEUS runs on 2 table sets, the liquidus lies at most 2.29 cells outside the melt window and the solidus at most 1.35 cells outside the solid window (measured outside the test suite; `tests/test_eos_domain.py` pins 2.29 and 1.12 for one set).
 
 **Where the check runs.** Only `EntropySolver.solve` has the check. The direct JAX integration in `aragog.jax.solver` does not.

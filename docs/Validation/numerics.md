@@ -9,7 +9,7 @@ The test then checks that the code matches that answer inside a stated numerical
 Known answers come from analytical limits, physical conservation laws, published benchmark studies, or independent second code paths.
 If these numerical methods are wrong, the mantle calculates incorrect temperatures, melt fractions, and boundary heat fluxes.
 Those errors then propagate directly into atmospheric outgassing, planet contraction, and orbital evolution in PROTEUS.
-The page has 3 groups of checks: the solver and conservation tests, the phase-boundary rate controller, and the smooth switch of the mixing-length law at zero entropy gradient.
+The checks cover the entropy limits of the tables, the solvers and conservation laws, the phase-boundary rate controller and the mixing-length law at zero entropy gradient.
 Each case below states why the check exists, what it tests, how we know the right answer, and why it matters.
 The box "Test details" at the end of each case gives the reference, the tolerance, the test id, and the test command.
 
@@ -17,9 +17,13 @@ The box "Test details" at the end of each case gives the reference, the toleranc
 
 **Why this check exists.** Outside the valid temperature range, a table can repeat its last valid temperature.
 A cold solid can then lose entropy while its reported temperature stays constant.
+A limit displaced by a single table row can admit such a state.
 
-**What it tests.** The [strict guard](../How-to/solver-method-tuning.md#eos-table-guard) checks the cold solid limit and the hot liquid limit at 11 pressures.
-The test uses the MgSiO3 tables from PALEOS and their validity masks.
+**What it tests.** The test uses 11 pressure columns from the PALEOS equation of state tables for MgSiO3.
+A [validity mask](../Reference/data.md#validity-masks) marks the rows that contain data for each phase.
+The test supplies the phase and calls the [strict guard](../How-to/solver-method-tuning.md#eos-table-guard) at the lowest valid solid entropy and the highest valid liquid entropy.
+It repeats the check one grid interval outside each limit.
+It does not test how the solver chooses the phase.
 
 **How we know the right answer.** In each column, the first pair of unequal temperatures marks the end of the lower plateau.
 The last unequal pair marks the start of the upper plateau.
