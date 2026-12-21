@@ -135,6 +135,7 @@ def test_layer_reaches_down_to_its_peak(validation_plot):
     through the whole run to 0.031 gives 6 - 0.1 / 0.031."""
     col, x_on = _strip_column()
     s0, m0 = math.fsum(col.s), math.fsum(col.m) + col.m_ic
+    start = col.s[1:] / col.m[1:]
     snow.advance(col, x_on)
     x = col.s[1:] / col.m[1:]
     np.testing.assert_allclose(x, [0.031] * 4 + [0.040] * 2, rtol=0, atol=snow.END_TOL)
@@ -149,7 +150,7 @@ def test_layer_reaches_down_to_its_peak(validation_plot):
 
         fig, ax = plt.subplots(figsize=(5.0, 3.2))
         shell = np.arange(1, 7)
-        ax.plot(shell, [0.02] * 6, 's', mfc='none', ms=7, label='start')
+        ax.plot(shell, start, 's', mfc='none', ms=7, label='start')
         ax.plot(shell - 0.2, x_on[1:], 'v', ms=7, label='freezing composition F')
         balance = [0.031] * 4 + [0.040] * 2
         ax.plot(shell + 0.2, balance, '_', ms=16, mew=1.5, label='end, sulfur balance')

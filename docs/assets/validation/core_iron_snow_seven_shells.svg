@@ -6,7 +6,7 @@
   <rdf:RDF xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:cc="http://creativecommons.org/ns#" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
    <cc:Work>
     <dc:type rdf:resource="http://purl.org/dc/dcmitype/StillImage"/>
-    <dc:description>test: tests/test_core_iron_snow.py::test_layer_reaches_down_to_its_peak; command: pytest tests/test_core_iron_snow.py::test_layer_reaches_down_to_its_peak --validation-plots; summary: {"v": 1, "axes": [{"scales": ["linear", "linear"], "categories": [null, null], "lines": [[6, 1.0, 6.0, 3.5, 1.166666666666667, 0.02, 0.02, 0.02, 7.401486830834376e-19], [6, 0.8, 5.8, 3.3000000000000003, 1.1666666666666667, 0.025, 0.04, 0.032, 0.0014666666666666686], [6, 1.2, 6.2, 3.7, 1.166666666666667, 0.031, 0.04, 0.034, 0.0024000000000000024], [6, 1.2, 6.2, 3.7, 1.166666666666667, 0.031, 0.03999999999994044, 0.03399999999998014, 0.0023999999999841184]], "collections": [], "values": [], "value_scales": [], "patches": [], "images": [], "image_scales": [], "extents": []}]}</dc:description>
+    <dc:description>test: tests/test_core_iron_snow.py::test_layer_reaches_down_to_its_peak; command: pytest tests/test_core_iron_snow.py::test_layer_reaches_down_to_its_peak --validation-plots; summary: {"v": 1, "axes": [{"scales": ["linear", "linear"], "categories": [null, null], "lines": [[6, 1.0, 6.0, 3.5, 1.166666666666667, 0.02, 0.031, 0.02183333333333333, -0.0018333333333333324], [6, 0.8, 5.8, 3.3000000000000003, 1.1666666666666667, 0.025, 0.04, 0.032, 0.0014666666666666686], [6, 1.2, 6.2, 3.7, 1.166666666666667, 0.031, 0.04, 0.034, 0.0024000000000000024], [6, 1.2, 6.2, 3.7, 1.166666666666667, 0.031, 0.03999999999994044, 0.03399999999998014, 0.0023999999999841184]], "collections": [], "values": [], "value_scales": [], "patches": [], "images": [], "image_scales": [], "extents": []}]}</dc:description>
     <dc:format>image/svg+xml</dc:format>
     <dc:creator>
      <cc:Agent>
@@ -850,7 +850,7 @@ z
 " style="stroke: #10151b; stroke-linejoin: miter"/>
     </defs>
     <g clip-path="url(#p1a29968e3b)">
-     <use xlink:href="#m115af59f73" x="90.794863" y="145.148666" style="fill-opacity: 0; stroke: #10151b; stroke-linejoin: miter"/>
+     <use xlink:href="#m115af59f73" x="90.794863" y="107.178201" style="fill-opacity: 0; stroke: #10151b; stroke-linejoin: miter"/>
      <use xlink:href="#m115af59f73" x="135.414085" y="145.148666" style="fill-opacity: 0; stroke: #10151b; stroke-linejoin: miter"/>
      <use xlink:href="#m115af59f73" x="180.033308" y="145.148666" style="fill-opacity: 0; stroke: #10151b; stroke-linejoin: miter"/>
      <use xlink:href="#m115af59f73" x="224.65253" y="145.148666" style="fill-opacity: 0; stroke: #10151b; stroke-linejoin: miter"/>

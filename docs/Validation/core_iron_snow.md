@@ -29,11 +29,11 @@ Test files:
 ![Sulfur mass fraction of shells 1 to 6: start, freezing composition, end state of Aragog and end state from the sulfur balance.](../assets/validation/core_iron_snow_seven_shells.svg#only-light)
 ![Sulfur mass fraction of shells 1 to 6: start, freezing composition, end state of Aragog and end state from the sulfur balance.](../assets/validation/core_iron_snow_seven_shells_dark.svg#only-dark)
 
-**How to read the plot.** Each shell has 4 marks: the start at 0.02 (squares), its freezing composition $F$ (triangles), and the end state of the code (dots) and of the sulfur balance (bars). The test asserts the dots and the inner core. A pass puts each dot on its bar.
+**How to read the plot.** Each shell has 4 marks: the start (squares; 0.031 in the zone of shell 1, 0.02 above it), its freezing composition $F$ (triangles), and the end state of the code (dots) and of the sulfur balance (bars). The test asserts the dots and the inner core. A pass puts each dot on its bar.
 
 ??? info "Test details"
     - Reference: sulfur balance, by hand.
-    - Tolerance: $x$ to $10^{-13}$; the inner core to $6.6 \times 10^{-12}$, the iron that 2 shells move when they end $10^{-13}$ below $F$.
+    - Tolerance: $x$ to $1.02 \times 10^{-13}$; the inner core to $6.6 \times 10^{-12}$, the iron that 2 shells move when they end $1.02 \times 10^{-13}$ below $F$.
     - Test id: `tests/test_core_iron_snow.py::test_layer_reaches_down_to_its_peak` (unit tier)
     - Command: `pytest -o "addopts=" tests/test_core_iron_snow.py -k layer_reaches_down_to_its_peak`
 

@@ -1,6 +1,6 @@
 # Falling iron crystals in a core with sulfur
 
-This tutorial follows a core with 2 wt% S (percent by mass) as it cools below its first crystals, with `freezing = 'fall'`. You need an installed aragog and nothing else: the code needs no EOS tables. The model is explained in [falling iron crystals](../Explanations/core_iron_snow.md).
+This tutorial follows a core with 2 wt% S (percent by mass) as it cools below its first crystals, with `freezing = 'fall'`. Steps 1 to 3 need an installed aragog and nothing else: they use no EOS tables. The model is explained in [falling iron crystals](../Explanations/core_iron_snow.md).
 
 The steps find where the first crystals form, step the shells down in temperature, and show the configuration for a run.
 
@@ -82,9 +82,13 @@ Between the steps, the path reads its values from the stored steps. So `inner_co
 
 ## 4. Falling crystals in a run
 
-In a configuration file, the same settings go under `[boundary_conditions.core_module_params]`:
+A run of the mantle with this core needs a full configuration file, for example a copy of the bundled `src/aragog/cfg/abe_solid.toml`, and the EOS tables of that file. In it, select the core module, add the settings of step 1, and select the CVODE solver (with sundials4py installed) with the NumPy right-hand side:
 
 ```toml
+[boundary_conditions]
+inner_boundary_condition = 1
+core_bc = "core_module"
+
 [boundary_conditions.core_module_params]
 melting_curve = "alloy"
 w_S = 0.02
@@ -92,6 +96,10 @@ D_S = 0.0
 beta_S = 0.5
 latent_heat = 7.0e5
 freezing = "fall"
+
+[energy]
+solver_method = "cvode"
+use_jax_jacobian = false
 ```
 
-The run must use the CVODE solver and the NumPy right-hand side: set `solver_method = "cvode"` (with sundials4py installed) and `use_jax_jacobian = false` under `[energy]`. The model takes only sulfur as light element, and the [limits](../Explanations/core_iron_snow.md#limits) list the other settings that it refuses.
+These keys replace the values of the same keys in the file; keep the other keys. The model takes only sulfur as light element, and the [limits](../Explanations/core_iron_snow.md#limits) list the other settings that it refuses.
