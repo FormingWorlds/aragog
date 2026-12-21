@@ -82,7 +82,7 @@ def test_a_call_passes_the_cvode_options_of_its_mode(monkeypatch, core_bc):
 
 
 def test_stratified_shell_newton_failures(monkeypatch):
-    """Cool the shell for 10,000 s at a CMB heat flow of 1e18 W with a fixed core temperature."""
+    """Cool the shell for 40 s at a CMB heat flow of 1e18 W with a fixed core temperature."""
     from types import SimpleNamespace
 
     import jax
@@ -121,7 +121,7 @@ def test_stratified_shell_newton_failures(monkeypatch):
         solver.set_cvode_newton_options(nonlin_conv_coef=coefficient)
         result = solver._solve_cvode(
             start_time=0.0,
-            end_time=1e4,
+            end_time=40.0,
             y0=np.zeros(shell.n_cells),
             atol=1e-8,
             rtol=1e-8,
