@@ -107,7 +107,9 @@ def test_core_onset_refuses_bad_first_call_before_record(
     )
     with pytest.raises(RuntimeError, match=error):
         core.item9_cvode_onset(output_points=2)
-    solver.set_cvode_newton_options.assert_called_once_with(jac_eval_frequency=1)
+    solver.set_cvode_newton_options.assert_called_once_with(
+        lsetup_frequency=1, jac_eval_frequency=1
+    )
     core.record.assert_not_called()
 
 
@@ -181,7 +183,9 @@ def test_onset_requests_a_fresh_jacobian_before_each_solve(monkeypatch):
 
         def solve():
             """Check the order before any output can reach the figure."""
-            solver.set_cvode_newton_options.assert_called_once_with(jac_eval_frequency=1)
+            solver.set_cvode_newton_options.assert_called_once_with(
+                lsetup_frequency=1, jac_eval_frequency=1
+            )
             calls.append(solver.parameters.solver.rtol)
             if len(calls) == 2:
                 raise StopIteration
