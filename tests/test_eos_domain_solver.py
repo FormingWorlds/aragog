@@ -339,6 +339,21 @@ def test_the_check_reads_the_basic_entropy_of_the_right_hand_side(core, bc, monk
     if bc == 5:
         assert seen[1][0, -1] == s.state._surface_temperature_bc[0]
 
+        from aragog.eos.domain import TableDomain
+        from aragog.solver.entropy_solver import AcceptedStateRangeError
+
+        pressures = np.sort(np.r_[s._P_basic_flat, s._P_stag_flat])
+        window = _flat_window(pressures, 0.0, 12000.0, 10.0)
+        window.lo[0], window.hi[0] = np.inf, -np.inf
+        eos.domain = TableDomain(solid=window, melt=window)
+        s.parameters.solver.strict_accepted_range = True
+        with pytest.raises(
+            AcceptedStateRangeError, match='prescribed surface temperature'
+        ) as err:
+            s._eos_table_failure(_two_states(y))
+        assert err.value.pressure_pa == s._P_basic_flat[-1]
+        assert 'from adjacent cells' not in str(err.value)
+
 
 def _states(*ys, t=None):
     return OptimizeResult(
@@ -936,7 +951,7 @@ def test_strict_outer_limit_keeps_the_first_excursion(hot, trace, rheology):
     assert ('hot liquid' if hot else 'cold solid') in message
     assert err.value.limit_kind == ('hot' if hot else 'cold')
     assert err.value.pressure_pa == s._P_stag_flat[3]
-    assert 'staggered node 3' in message and 't=1.000000e+00 yr' in message
+    assert 'cell 3' in message and 't=1.000000e+00 yr' in message
     assert 'a shorter step' not in message
     assert 'Pa' in message and 'J/kg/K' in message and 'limit' in message
 
@@ -1022,3 +1037,56 @@ def test_inner_phase_limits_remain_diagnostic():
     sol = _two_states(np.full(s._n_stag, 2000.0))
     assert s._eos_domain_failure(sol)
     assert s._eos_table_failure(sol) is None
+
+
+@pytest.mark.parametrize('surface', [True, False])
+@pytest.mark.physics_invariant
+def test_strict_limit_identifies_the_only_mesh_outside(surface):
+    """A steep top gradient can put only the surface below the cold limit."""
+    from aragog.eos.domain import TableDomain
+    from aragog.solver.entropy_solver import AcceptedStateRangeError
+
+    eos = entropy_eos_copy(EOS_DIR)
+    s = _solver(eos)
+    s.parameters.solver.strict_accepted_range = True
+    window = _flat_window([0, 2e11], 100.0, 12000.0, 10.0)
+    eos.domain = TableDomain(melt=window, solid=window)
+    cells = np.full(s._n_stag, 110.0)
+    if surface:
+        cells[-1] = 100.0
+    else:
+        cells[3] = 99.0
+    basic = _rhs_basic(s, cells)
+    assert np.flatnonzero(cells < 100).tolist() == ([] if surface else [3])
+    assert np.flatnonzero(basic < 100).tolist() == ([s._n_stag] if surface else [])
+    with pytest.raises(AcceptedStateRangeError, match='cold solid') as err:
+        s._eos_table_failure(_two_states(cells))
+    message = str(err.value)
+    if surface:
+        assert f'basic node {s._n_stag} ' in message
+        assert 'entropy from adjacent cells' in message
+        assert 'sets the surface temperature' in message
+        assert err.value.pressure_pa == s._P_basic_flat[-1]
+    else:
+        assert 'cell 3 ' in message and 'basic node' not in message
+        assert 'surface temperature' not in message
+        assert err.value.pressure_pa == s._P_stag_flat[3]
+
+
+@pytest.mark.parametrize('offset', [0.0001, 1.0])
+def test_local_limit_at_global_edge_takes_priority(offset):
+    """The local pressure and cause survive inside and beyond the global tolerance."""
+    from aragog.eos.domain import TableDomain
+    from aragog.solver.entropy_solver import AcceptedStateRangeError
+
+    eos = entropy_eos_copy(EOS_DIR)
+    s = _solver(eos)
+    s.parameters.solver.strict_accepted_range = True
+    window = _flat_window([0, 2e11], eos.S_min, eos.S_max, 10.0)
+    eos.domain = TableDomain(melt=window, solid=window)
+    cells = np.full(s._n_stag, eos.S_min + 10.0)
+    cells[3] = eos.S_min - offset
+    with pytest.raises(AcceptedStateRangeError, match='cold solid') as err:
+        s._eos_table_failure(_two_states(cells))
+    assert err.value.limit_kind == 'cold'
+    assert err.value.pressure_pa == s._P_stag_flat[3]

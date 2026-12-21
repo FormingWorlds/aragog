@@ -475,10 +475,7 @@ def test_a_mode_that_is_not_a_str_is_refused_even_when_it_compares_equal():
 @given(
     column=st.integers(0, 1024),
     hot=st.booleans(),
-    value=st.one_of(
-        st.floats(allow_nan=True, allow_infinity=True),
-        st.sampled_from([0.0, -1.0, 1.0, np.nan, np.inf, -np.inf]),
-    ),
+    value=st.floats() | st.sampled_from([0.0, -1.0, 1.0, np.nan, np.inf, -np.inf]),
 )
 @pytest.mark.physics_invariant
 def test_outer_entropy_limit_at_intermediate_pressures(column, hot, value):
@@ -501,7 +498,7 @@ def test_outer_entropy_limit_at_intermediate_pressures(column, hot, value):
     valid = math.isfinite(entropy) and (entropy <= limit if hot else entropy >= limit)
     assert (result is None) == valid
     if not valid:
-        assert result.row == 0 and 'staggered node 0' in result.message
+        assert result.row == 0 and 'cell 0' in result.message
         assert ('non-finite entropy' in result.message) == (not math.isfinite(entropy))
         assert (result.limit_kind == 'nonfinite') == (not math.isfinite(entropy))
     pressure[0] = np.nan
@@ -573,3 +570,25 @@ def test_local_limits_match_temperature_plateaux(validation_plot):
         return fig
 
     validation_plot(figure, 'eos_local_limits')
+
+
+@pytest.mark.parametrize('phi', [0.0, 0.5, 1.0])
+@pytest.mark.parametrize('phase', ['solid', 'liquid'])
+def test_empty_pressure_window_fails_for_every_melt_fraction(phase, phi):
+    """Both phases need a pressure window even when only one phase is present."""
+    from aragog.eos.domain import PhaseWindow, TableDomain
+    from aragog.solver.energy_stream import _outer_limit
+
+    pressure = np.array([0.0, 1.0e9])
+    valid = PhaseWindow(pressure, np.zeros(2), np.full(2, 2000.0), 10.0)
+    empty = PhaseWindow(pressure, np.full(2, np.inf), np.full(2, -np.inf), 10.0)
+    domain = (
+        TableDomain(solid=empty, melt=valid)
+        if phase == 'solid'
+        else TableDomain(solid=valid, melt=empty)
+    )
+    result = _outer_limit(
+        domain, pressure, np.full((1, 2), 1000.0), np.full((1, 2), phi), 'basic'
+    )
+    assert result.limit_kind == 'missing'
+    assert f'no window for {phase}' in result.message
