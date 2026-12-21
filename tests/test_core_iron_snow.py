@@ -391,12 +391,12 @@ def test_the_end_state_check_names_cold_and_inverted_shells():
     f = np.array([0.0, 0.02, 0.02])
     col = _column([1.0] * 3, 0.02)
     col.kind[1] = snow.ZONE
-    snow._check(col, 0.06, 3.0, f)
+    snow._check(col, 0.06, 3.0, f, 0.0)
     with pytest.raises(RuntimeError, match='below its freezing composition'):
-        snow._check(col, 0.06, 3.0, f + np.array([0.0, 1e-12, 0.0]))
+        snow._check(col, 0.06, 3.0, f + np.array([0.0, 1e-12, 0.0]), 0.0)
     col.s[1], col.s[2] = 0.021, 0.019
     with pytest.raises(RuntimeError, match='more sulfur than the shell above'):
-        snow._check(col, 0.06, 3.0, np.zeros(3))
+        snow._check(col, 0.06, 3.0, np.zeros(3), 0.0)
 
 
 def test_the_end_state_check_stops_a_front_past_its_freezing_composition():

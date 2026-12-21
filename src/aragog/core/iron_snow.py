@@ -412,10 +412,12 @@ def _displace(col: Column) -> bool:
     return acted
 
 
-def _check(col: Column, s0: float, m0: float, f: np.ndarray) -> None:
+def _check(col: Column, s0: float, m0: float, f: np.ndarray, ic0: float) -> None:
     """The invariants of every knot: each shell holds its mass, no liquid lies inside the inner
     core, iron and sulfur close, and no liquid shell or zone is below its freezing composition
-    or holds more sulfur than the next one above it (to ``END_TOL``)."""
+    or holds more sulfur than the next one above it (to ``END_TOL``). Where the inner core grew
+    from ``ic0`` [kg], the liquid on it holds at most the ``F`` that stopped the front: its own
+    inside a shell, the larger ``F`` of the 2 shells at a shell edge (to 1e-12)."""
     chi = col.solid()
     live = col.kind != SOLID
     fill = np.abs(col.m + chi - col.mass)[live]
@@ -441,6 +443,11 @@ def _check(col: Column, s0: float, m0: float, f: np.ndarray) -> None:
         raise RuntimeError('a shell ends the knot below its freezing composition')
     if np.any(x[:-1] - x[1:] > END_TOL):
         raise RuntimeError('a shell ends the knot with more sulfur than the shell above it')
+    lo = _lowest_live(col)
+    if col.m_ic > ic0 + 1e-15 * m0 and lo < col.mass.size:
+        inside = lo == 0 or chi[lo] > 1e-9 * col.mass[lo]
+        if col.s[lo] > ((f[lo] if inside else max(f[lo], f[lo - 1])) + 1e-12) * col.m[lo]:
+            raise RuntimeError('the front liquid holds more sulfur than the F that stopped it')
 
 
 def _pass(col: Column, f: np.ndarray) -> bool:
@@ -578,7 +585,7 @@ def advance(col: Column, x_on) -> None:
         raise ValueError('the freezing composition must be finite and in [0, 1)')
     if col.m_ic > 0.0:  # the round-off of earlier knots goes into the inner core
         col.m_ic = max(math.fsum(col.mass) - math.fsum(col.m), 0.0)
-    s0, m0 = math.fsum(col.s), math.fsum(col.m) + col.m_ic
+    s0, m0, ic0 = math.fsum(col.s), math.fsum(col.m) + col.m_ic, col.m_ic
     _sulfur_budget(col, f)
     for n in range(1, _MAX_PASSES + 1):
         if not _pass(col, f):
@@ -590,7 +597,7 @@ def advance(col: Column, x_on) -> None:
             _base_pair(col)
     else:
         raise RuntimeError(f'the shell rules reach no end state in {_MAX_PASSES} passes')
-    _check(col, s0, m0, f)
+    _check(col, s0, m0, f, ic0)
 
 
 class SnowShells:

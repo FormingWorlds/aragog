@@ -47,12 +47,13 @@ def _position(mass, m_ic):
 
 def _front_excess(path, t, col):
     """Sulfur of the liquid on the front above its limit at a knot where the inner core grew:
-    the F of the front shell when the front lies inside it, else the F of the shell that froze
-    last (rule 1 takes iron only while the liquid on the inner core is below that F)."""
+    the F of the front shell when the front lies inside it, else the larger F of the shell that
+    froze last and the front shell (a peak there holds its own F); written apart from the
+    module's own check."""
     f = path.shells.x_freeze(t)
     lo = snow._lowest_live(col)
     inside = lo == 0 or col.solid()[lo] > 1e-9 * col.mass[lo]
-    return col.s[lo] / col.m[lo] - (f[lo] if inside else f[lo - 1])
+    return col.s[lo] / col.m[lo] - (f[lo] if inside else max(f[lo], f[lo - 1]))
 
 
 def _single_front(mass, x_on, sulfur):
