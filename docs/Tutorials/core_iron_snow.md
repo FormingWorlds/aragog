@@ -102,4 +102,4 @@ solver_method = "cvode"
 use_jax_jacobian = false
 ```
 
-These keys replace the values of the same keys in the file; keep the other keys. The mantle of this file reaches from 5,371 km to 6,371 km, so the core of the run is smaller than the core of steps 1 to 3: its CMB pressure is 43.4 GPa and its first crystals form at 3,302 K, not 4,051 K. The model takes only sulfur as light element, and the [limits](../Explanations/core_iron_snow.md#limits) list the other settings that it refuses.
+These keys replace the values of the same keys in the file; keep the other keys. The mantle of this file reaches from 5,371 km to 6,371 km, so the core of the run is larger than the core of steps 1 to 3 and its mantle is thinner: its CMB pressure is 43.4 GPa and its first crystals form at 3,302 K, not 4,051 K. The model takes only sulfur as light element, and the [limits](../Explanations/core_iron_snow.md#limits) list the other settings that it refuses.
