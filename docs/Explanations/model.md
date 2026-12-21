@@ -188,7 +188,7 @@ Pressure $P(r)$ is treated as time-invariant. Two options are provided:
 
 ### Time integration
 
-The default integrator is SUNDIALS CVODE via `sundials4py` (`solver_method = "cvode"`). With `use_jax_jacobian = true` and a registered JAX factory that supports the core boundary condition, Aragog supplies an analytic Jacobian. Without a registered factory, CVODE uses finite differences. Finite differences and stratified cores use the [CVODE defaults for Newton convergence and both update intervals](cvode_jax.md#why-cvode). With an analytic Jacobian and no stratified core, Aragog requests a linear solver setup and a new Jacobian each step.
+The default integrator is SUNDIALS CVODE via `sundials4py` (`solver_method = "cvode"`). With `use_jax_jacobian = true` and a registered JAX factory that supports the core boundary condition, Aragog supplies an analytic Jacobian. Without a registered factory, CVODE uses finite differences. The [Newton settings](cvode_jax.md#newton-settings) depend on the Jacobian and on whether the core is stratified.
 
 If Aragog cannot import `sundials4py`, the entropy solver uses SciPy `BDF` for a stratified core and `Radau` otherwise. You can also select SciPy BDF with `solver_method = "bdf"`.
 

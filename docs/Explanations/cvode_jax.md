@@ -2,19 +2,21 @@
 
 The default integrator in Aragog is SUNDIALS CVODE via [`sundials4py`](https://pypi.org/project/sundials4py/7.9.0/). CVODE uses Newton iteration to solve the implicit equations at each step.
 
-This document explains *why* CVODE+JAX is the production default, *how* the factory pattern works, and *when* to fall back to the scipy paths.
+The Jacobian describes how the rates of change respond to the state of the mantle. Aragog can supply an analytic Jacobian through JAX or let CVODE estimate it by finite differences.
 
 ## Why CVODE
 
 The mantle equations are stiff. Near the rheological transition, at melt fraction $\phi \approx 0.4$, the heat flux can change rapidly. Conductive cells far from the transition can evolve much more slowly.
 
-The Jacobian describes how the rates of change respond to the state of the mantle. With finite differences or a stratified core, the entropy solver leaves the Newton convergence coefficient and both update intervals at their CVODE defaults. In a stratified core, round-off in neighbouring shell temperatures can change the heat flux enough to keep the Newton correction above a strict convergence threshold. This effect can cause repeated step reductions as the integration tolerances decrease.
+## Newton settings
+
+With finite differences or a stratified core, the entropy solver uses the CVODE defaults for the Newton convergence coefficient, the interval between linear solver setups and the interval between Jacobian updates. With finite differences, a stricter convergence test can force repeated step reductions even as the Newton correction decreases. In a stratified core, round-off in neighbouring shell temperatures can change the heat flux enough to keep the Newton correction above a strict convergence threshold. This effect can cause repeated step reductions as the integration tolerances decrease.
 
 With an analytic Jacobian and no stratified core, the entropy solver uses a dimensionless convergence coefficient of `1e-6` (`NonlinConvCoef`) and requests a linear solver setup every step (`LSetupFrequency = 1`). It also requests a fresh Jacobian every step (`JacEvalFrequency = 1`).
 
 CVODE checks the Jacobian interval when it sets up the linear solver. To request a fresh Jacobian at each step with any core model, call `solver.set_cvode_newton_options(lsetup_frequency=1, jac_eval_frequency=1)` before `solve()`.
 
-The cost of a new Jacobian depends on how the solver computes it. In the [solid-state convection tutorial](../Tutorials/solid_state_convection.md), the three solves on one CPU used finite differences. With a convergence coefficient of `1e-6` and a linear solver setup every step, they took 1330 s with a Jacobian update every step and 100 s with a 50-step interval. Both runs gave the same 15 lines of output. A separate reference run with the CVODE defaults for all three controls took 68 s.
+In the [solid-state convection tutorial](../Tutorials/solid_state_convection.md), the three solves on one CPU used finite differences. With a convergence coefficient of `1e-6` and a linear solver setup every step, they took 1330 s with a Jacobian update every step and 100 s with a 50-step interval. Both runs gave the same 15 lines of output. A separate reference run with the CVODE defaults for all three controls took 68 s. It used a different convection law and differed in the first two lines of output.
 
 If Aragog cannot import `sundials4py`, the entropy solver uses SciPy `BDF` for a stratified core and `Radau` otherwise. The import warning names Radau in both cases. The next solver message at `INFO` level gives the method in use. A stratified core rejects an explicit request for `energy.solver_method = "radau"`.
 

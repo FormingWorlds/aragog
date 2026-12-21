@@ -61,7 +61,7 @@ The semi-discrete ODE system $\mathbf{y}'(t) = \mathbf{f}(t, \mathbf{y})$ is adv
 | `"radau"` | scipy `Radau` | Standalone tests without a stratified core |
 | `"bdf"` | scipy `BDF` | Alternative scipy path |
 
-CVODE adapts the step size and solves the implicit equations by Newton iteration. Finite differences and stratified cores use the CVODE defaults for Newton convergence and both update intervals. With an analytic Jacobian and no stratified core, Aragog requests a linear solver setup and a new Jacobian each step. See [CVODE with JAX](cvode_jax.md#why-cvode) for the Newton settings.
+CVODE adapts the step size and solves the implicit equations by Newton iteration. The [Newton settings](cvode_jax.md#newton-settings) depend on the Jacobian and on whether the core is stratified.
 
 The default `use_jax_jacobian = true` selects automatic differentiation when a JAX factory is registered. Otherwise CVODE uses finite differences. If Aragog cannot import `sundials4py`, the entropy solver uses SciPy `BDF` for a stratified core and `Radau` otherwise.
 

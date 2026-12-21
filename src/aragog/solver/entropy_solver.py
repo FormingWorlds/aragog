@@ -128,7 +128,7 @@ def _cvode_options(
     banded: bool,
     jacfn: 'Callable | None' = None,
 ) -> dict:
-    """Return the CVODE options of an entropy call, before its root functions and Jacobian.
+    """Return CVODE options for an entropy call without a stratified core.
 
     BDF to order 2: orders 1 and 2 are A-stable, while orders 3 to 5 have stability gaps near the
     imaginary axis that the phase-boundary discontinuities of the right-hand side can reach.
@@ -1934,6 +1934,8 @@ class EntropySolver:
         Finite differences and stratified cores use the CVODE defaults for
         all three controls. With an analytic Jacobian and no stratified core,
         the coefficient is 1e-6 and both update intervals are one step.
+        CVODE checks the Jacobian interval only at linear solver setup.
+        Set both intervals to one for a fresh Jacobian every step.
         Call without arguments to restore these defaults.
         """
         self._cvode_newton_options = newton_options(
