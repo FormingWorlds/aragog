@@ -114,6 +114,7 @@ def _next_call(s, start, end, t_core=None):
 
 
 @pytest.mark.physics_invariant
+@pytest.mark.timeout(790)  # 3x the 261 s of a slow runner
 @pytest.mark.parametrize('lid', [False, True])
 def test_a_rejected_call_counts_zero_times(eos, lid):
     """A call the caller rejects, followed by a shorter call from the same entry state vector
@@ -222,6 +223,7 @@ def test_a_longer_table_changes_no_bit(eos):
 
 
 @pytest.mark.physics_invariant
+@pytest.mark.timeout(860)  # 3x the 284 s with its fixture on a slow runner
 def test_the_table_end_root_continues_the_call(monkeypatch, eos, centre_miss):
     """With a look-ahead of 0.25 K the call meets the end of its table many times; at each the
     table grows and the call goes on, to the end the 50 K look-ahead gives within the call
