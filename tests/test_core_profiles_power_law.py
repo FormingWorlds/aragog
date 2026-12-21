@@ -268,6 +268,34 @@ def test_constant_alpha_refuses_an_unused_shift(mode):
     assert GaussianCoreProfiles(**EARTH, adiabat_mode=mode).adiabat_mode == mode
 
 
+def test_power_law_refuses_the_labrosse_pressure():
+    """The Labrosse pressure is not the integral of rho g, so the law and its slope would
+    disagree; the constructor, the structure fit and the flat config all refuse the pair."""
+    with pytest.raises(ValueError, match="pressure_mode = 'labrosse'"):
+        _power(pressure_mode='labrosse')
+    with pytest.raises(ValueError, match="pressure_mode = 'labrosse'"):
+        GaussianCoreProfiles.from_structure(
+            m_core=1.94e24,
+            p_cen=367.6e9,
+            r_cmb=3438.7e3,
+            p_cmb=133.3e9,
+            alpha=1.35e-5,
+            c_p=840.0,
+            pressure_mode='labrosse',
+            adiabat_mode='power_law',
+        )
+    params = dict(adiabat_mode='power_law', pressure_mode='labrosse', m_core=1.94e24)
+    with pytest.raises(ValueError, match="pressure_mode = 'labrosse'"):
+        build_core_module_budget(
+            {**params, 'p_cen': 367.6e9, 'melting_curve': 'iron'},
+            r_cmb=3438.7e3,
+            p_cmb_fallback=133.3e9,
+        )
+    for mode in ('exact', 'small_radius'):
+        prof = GaussianCoreProfiles(**EARTH, pressure_mode='labrosse', adiabat_mode=mode)
+        assert prof.pressure_mode == 'labrosse'
+
+
 def test_tabulated_profile_refuses_a_pressure_shift():
     """A tabulated adiabat cannot use a pressure shift in Pa."""
     with pytest.raises(ValueError, match='adiabat_pressure_shift.*paleos'):
