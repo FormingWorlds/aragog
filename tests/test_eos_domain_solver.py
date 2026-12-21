@@ -975,3 +975,34 @@ def test_strict_outside_call_restores_the_entry_solution(method):
         s.solve()
     assert s._solution is entry
     np.testing.assert_array_equal(entry.y, before)
+
+
+@pytest.mark.parametrize('method', CVODE_BDF)
+@pytest.mark.parametrize('core', ['quasi_steady', 'gradient'])
+def test_local_guard_preserves_an_in_range_call(method, core):
+    """Check all solution samples and energy integrals with the strict check on and off."""
+    from aragog.eos.domain import TableDomain
+
+    solutions = []
+    for strict in (False, True):
+        eos = entropy_eos_copy(EOS_DIR)
+        window = _flat_window([0, 2e11], eos.S_min, eos.S_max, 10.0)
+        eos.domain = TableDomain(melt=window, solid=window)
+        solver = _solver(eos, core=core, method=method)
+        solver.parameters.solver.strict_accepted_range = strict
+        solver.solve()
+        assert solver._solution.status == 0
+        solutions.append(solver._solution)
+    for field in ('t', 'y', 'energy_integrals'):
+        np.testing.assert_equal(solutions[0][field], solutions[1][field])
+
+
+def test_inner_phase_limits_remain_diagnostic():
+    """A narrow solid upper window does not turn a solidus warning into a cold stop."""
+    eos = entropy_eos_copy(EOS_DIR)
+    s = _solver(eos)
+    s.parameters.solver.strict_accepted_range = True
+    eos.domain = _tight(eos)
+    sol = _two_states(np.full(s._n_stag, 2000.0))
+    assert s._eos_domain_failure(sol)
+    assert s._eos_table_failure(sol) is None

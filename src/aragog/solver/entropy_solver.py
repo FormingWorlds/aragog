@@ -5865,7 +5865,11 @@ class EntropySolver:
                 return
             if self._solution is not None:
                 self._solution.cmb_ledger_repeat = False
-        except BaseException:
+        except BaseException as exc:
+            if isinstance(exc, AcceptedStateRangeError):
+                self._solution = start
+                self._S0 = s0
+                self._cmb_ledger_counts = counts
             if _lid_slots(self):
                 self._solution = start
                 self._lid_handover_time = handover
@@ -6875,11 +6879,10 @@ class EntropySolver:
 
         The call's accepted and root-search states count.
 
-        A safety net with the rheology off, where a table lookup clamps to the table edge and the
-        run would go on at that edge temperature. It judges the global entropy range of the
-        tables, not the padded rows of a pressure column, and not the extrapolated basic nodes.
-        The rheology-on path raises at its own check. A call that does not advance (a floor
-        refusal, a zero span) and a run with constant properties are not judged.
+        The global range applies to staggered cells with a round-off allowance. In strict
+        mode, tables with masks also constrain solid and liquid states on both meshes at
+        the local pressure. Phase-boundary lookups retain their separate domain check.
+        Constant properties and calls without an advance skip the check.
 
         Parameters
         ----------
@@ -6899,7 +6902,7 @@ class EntropySolver:
         eos = self.entropy_eos
         if (
             eos is None
-            or self._rheology_enabled
+            or (self._rheology_enabled and not self.parameters.solver.strict_accepted_range)
             or self.parameters.phase_mixed.const_properties
             or sol.t.size < 2
             or not sol.t[-1] > sol.t[0]
@@ -6918,7 +6921,9 @@ class EntropySolver:
         cfg = self.parameters.solver
         check_eos_domain_mode(cfg.eos_domain_check)
         check_eos_domain_tolerance(cfg.eos_domain_tolerance_cells)
-        if cfg.eos_domain_check != 'off' and not self.parameters.phase_mixed.const_properties:
+        if (
+            cfg.eos_domain_check != 'off' or cfg.strict_accepted_range
+        ) and not self.parameters.phase_mixed.const_properties:
             _eos_domain_of(self.entropy_eos)
 
     def _eos_domain_check(self) -> DomainCheck | None:
@@ -6932,9 +6937,7 @@ class EntropySolver:
         if domain is None:
             return None
         tol = check_eos_domain_tolerance(cfg.eos_domain_tolerance_cells)
-        slots = EXTRA_STATE_SLOTS.get(self._core_bc, ())
-        k_cmb = self._n_stag + slots.index('dSdr_cmb') if 'dSdr_cmb' in slots else None
-        return DomainCheck(self, domain, tol, k_cmb)
+        return DomainCheck(self, domain, tol)
 
     def _eos_domain_failure(self, sol, check: DomainCheck | None = None) -> str | None:
         """Judge the EOS lookup points of a call's accepted states against the valid table window.

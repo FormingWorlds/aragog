@@ -13,6 +13,34 @@ The page has 3 groups of checks: the solver and conservation tests, the phase-bo
 Each case below states why the check exists, what it tests, how we know the right answer, and why it matters.
 The box "Test details" at the end of each case gives the reference, the tolerance, the test id, and the test command.
 
+## Local entropy limits
+
+**Why this check exists.** Outside the valid temperature range, a table can repeat its last valid temperature.
+A cold solid can then lose entropy while its reported temperature stays constant.
+
+**What it tests.** The [strict guard](../How-to/solver-method-tuning.md#eos-table-guard) checks the cold solid limit and the hot liquid limit at 11 pressures.
+The test uses the MgSiO3 tables from PALEOS and their validity masks.
+
+**How we know the right answer.** In each column, the first pair of unequal temperatures marks the end of the lower plateau.
+The last unequal pair marks the start of the upper plateau.
+The test finds both edges independently of the masks.
+
+**Why it matters.** A wrong limit can stop a valid step or let the atmosphere use a temperature from a padded row.
+
+![Solid and liquid entropy limits against pressure](../assets/validation/eos_local_limits.svg#only-light)
+![Solid and liquid entropy limits against pressure](../assets/validation/eos_local_limits_dark.svg#only-dark)
+
+**How to read the plot.** Pressure is in GPa and specific entropy in J/(kg K).
+Panel (a) shows the lower solid limit and panel (b) the upper liquid limit.
+Each circle from the temperature scan must lie on the line from the mask at that pressure.
+The lines connect the sampled columns.
+
+??? info "Test details"
+    - Reference: Zalmoxis pressure and entropy tables for PALEOS MgSiO3, record 19680050. The column indices and file hashes are in `tests/validation/data/paleos_outer_limits.json`.
+    - Tolerance: exact grid indices. The guard accepts the edge and rejects a point 1 entropy interval beyond it.
+    - Test id: `tests/test_eos_table_guard.py::test_local_limits_match_temperature_plateaux`
+    - Command: `pytest tests/test_eos_table_guard.py -m reference_pinned --validation-plots`
+
 ## Test categories
 
 The tests are organised by the layer they cover:

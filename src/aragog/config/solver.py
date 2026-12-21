@@ -63,7 +63,9 @@ class SolverConfig:
         temperature is non-finite.
     strict_accepted_range : bool
         With the rheology off: an accepted state of a call outside the entropy range of the EOS
-        tables raises ``AcceptedStateRangeError`` instead of failing the call. Off by default.
+        tables raises ``AcceptedStateRangeError`` instead of failing the call. With masks, strict
+        mode also checks the cold solid and hot liquid limits at each node pressure on both
+        meshes, with or without solid rheology. Off by default.
     eos_domain_check : str
         Check of the EOS lookup points of each call against the valid window of the tables
         (``valid_mask_*.dat``): ``'off'``, ``'warn'`` (1 warning per call, the default) or

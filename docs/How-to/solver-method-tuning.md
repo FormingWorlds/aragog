@@ -77,26 +77,34 @@ The guard is a safety net. It does not set the step and does not remove the caus
 
 **What it does.** With the rheology off, a call fails when a cell entropy lies outside the global entropy range of the loaded tables by more than $10^{-3}$ J kg$^{-1}$ K$^{-1}$, in an accepted or root-search state. With the rheology on, an invariant raises instead.
 
-**What you see.**
+**Strict mode.** Set `strict_accepted_range = true` to raise `AcceptedStateRangeError` on the first violation.
+The solver restores the solution from the start of the call.
+PROTEUS uses this mode and retries with a shorter step.
+If the last attempt still leaves the tables, PROTEUS stops with status 21 before it writes the row.
+
+With both [validity masks](../Reference/data.md#validity-masks), strict mode checks each cell and basic node, including both boundaries.
+It interpolates the entropy limits at the node pressure.
+A solid below the lower solid limit or a liquid above the upper liquid limit fails.
+Equality passes. A pressure column without a window fails.
+These checks apply even with `eos_domain_check = "off"`.
+The [domain check](#lookups-outside-the-valid-window-of-the-tables) covers the other phase limits separately.
+See the [comparison with temperature plateaux](../Validation/numerics.md#local-entropy-limits).
+
+The guard checks accepted steps and root-search points, including a brief excursion followed by recovery.
+Without a stream or stored trace it can check only the returned states.
+It skips constant properties, calls without tables and calls that do not advance.
+
+**Default mode with the rheology off.** Only the global cell range applies.
+The tolerance at each edge is $10^{-3}$ J kg$^{-1}$ K$^{-1}$.
+At a constant outward entropy rate, the time from the edge to failure is approximately this tolerance divided by the rate.
 
 - The call ends with status -1 after it has run to its end, with an ERROR message that names the guard, the cell, its entropy and the table range.
 - The result holds the states from before the first one outside, or the start state for a start outside. `dt_actual` is the time from the call start to the last state kept. See [energy output on failed calls](usage.md#failed-calls-and-early-stops).
 - `cvode_flag_name` is `EOS_TABLE_GUARD`, and `cvode_flag` keeps its value, which is 0 on the scipy paths.
 - Before that, the EOS lookup logs an out-of-range WARNING on the 1st, 10th, 100th, ... occurrence of each lookup. For an EOS that a caller builds with `strict_range=True`, the lookup raises instead: on a scipy path the error reaches the caller, and on CVODE the solver call reports it.
 
-**What to do.**
-
-- Retry the call with a shorter step. This does not help for a start outside, and the message says so.
-- A caller can run the call with `strict_accepted_range = True`: an accepted state outside the tables then raises `AcceptedStateRangeError`, and a retry ladder of the caller can count it as a failed attempt and halve the step. When the retry ladder of PROTEUS fails, PROTEUS keeps the previous interior state for that step and stops the run at the third such failure in a row.
-- Look at the coupling step: a flux fixed over a step is what drains the top cell.
-
-**What it does not judge.**
-
-- The extrapolated basic nodes: with the floor off they can lie below $S_\mathrm{min}$ in a returned state.
-- The padded rows of a pressure column. When the mask files mark them 0, the [EOS domain check](#lookups-outside-the-valid-window-of-the-tables) reports lookups on them.
-- A run with constant properties or without tables, and a call that does not advance.
-
-**A cell at a table edge.** It passes until it has moved past the edge by the tolerance, so it fails after about $10^{-3}$ J kg$^{-1}$ K$^{-1}$ over its outward rate.
+Retry with a shorter step if the start lies inside the tables.
+Check the flux held over the step if the top cell loses too much energy.
 
 **Where the guard runs.** Only `EntropySolver.solve` has the guard. The direct JAX integration in `aragog.jax.solver` does not.
 
