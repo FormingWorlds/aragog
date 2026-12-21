@@ -25,6 +25,7 @@ def _entropy_per_mol(c):
         li.C = old
 
 
+@pytest.mark.physics_invariant
 @pytest.mark.reference_pinned
 def test_the_model_meets_the_printed_entropy_and_heat_capacity():
     """Li et al. (2022) print 100.9 J/mol/K (p. 8) and c_p 837.3 J/kg/K (p. 9) at the ambient

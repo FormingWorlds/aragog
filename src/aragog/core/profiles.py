@@ -295,6 +295,10 @@ class GaussianCoreProfiles:
     def dlnt_dr(self, r):
         """``d ln T / dr`` [1/m] of the power law, ``-n_inf rho g / (P + P_h)``, independent of
         ``T_cmb``; only for ``adiabat_mode = 'power_law'``."""
+        if self.adiabat_mode != 'power_law':
+            raise ValueError(
+                f"dlnt_dr needs adiabat_mode = 'power_law', not {self.adiabat_mode!r}"
+            )
         return self._power_law(jnp.asarray(r), 1.0)[1]
 
     def adiabat_gradient(self, r, t_cmb):
@@ -368,7 +372,8 @@ class GaussianCoreProfiles:
         pressure_mode : str, optional
             Pressure mode: ``'quadrature'`` (default) or ``'labrosse'``.
         adiabat_mode : str, optional
-            Adiabat mode: ``'exact'`` (default), ``'small_radius'`` or ``'power_law'``.
+            Adiabat mode: ``'exact'`` (default), ``'small_radius'`` or ``'power_law'``, which
+            needs ``pressure_mode = 'quadrature'``.
         adiabat_exponent : float or None, optional
             High-pressure exponent [dimensionless], see the class.
         adiabat_pressure_shift : float or None, optional
@@ -383,8 +388,9 @@ class GaussianCoreProfiles:
         ------
         ValueError
             If parameters are non-positive, if ``p_cen <= p_cmb``, if the
-            central pressure is below the incompressible sphere limit, or if the
-            root solve does not converge within the Gaussian family regime.
+            central pressure is below the incompressible sphere limit, if the
+            root solve does not converge within the Gaussian family regime, or for
+            ``adiabat_mode = 'power_law'`` with ``pressure_mode = 'labrosse'``.
         """
         params = {
             'm_core': m_core,

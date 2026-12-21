@@ -102,7 +102,7 @@ def volume(p_gpa, t_k, lo=2.0, hi=14.0) -> float:
 def isentrope(p_start, t_start, p_end, n=2000) -> np.ndarray:
     """Rows (P [GPa], T [K], V [A^3/atom]) at constant entropy from (``p_start``, ``t_start``) to
     ``p_end``, RK4 in ln V on d ln T / d ln V = -gamma; the last row is interpolated to ``p_end``."""
-    if p_end <= p_start:
+    if not p_end > p_start:  # also refuses NaN
         raise ValueError(f'p_end ({p_end} GPa) must exceed p_start ({p_start} GPa)')
     v, t_k = volume(p_start, t_start), t_start
     rows = [(p_start, t_k, v)]
