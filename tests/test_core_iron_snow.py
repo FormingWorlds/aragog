@@ -404,7 +404,9 @@ class _Table:
 def test_the_snow_roots_refuse_a_trial_state_beyond_the_table():
     """The right-hand side of the solver returns 1, a recoverable failure that makes CVODE retry
     a shorter step, for a core temperature below the last knot of the table, and runs otherwise."""
-    roots = snow.SnowRoots(None, lambda y: y[0], lambda t, y: -1.0, lambda: _Table)
+    state = snow.CoreSnow.__new__(snow.CoreSnow)
+    state.t_min = 200.0
+    roots = snow.SnowRoots(state, lambda y: y[0], lambda t, y: -1.0, lambda: _Table)
     ran = []
 
     def rhs(t, y, ydot):

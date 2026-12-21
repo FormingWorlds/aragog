@@ -55,6 +55,7 @@ from scipy.interpolate import PchipInterpolator
 from aragog.core._pytree import register_pytree
 from aragog.core.alloy import AlloyLiquidus, eutectic
 from aragog.core.melting import IronMeltingCurve
+from aragog.core.regime import LIN_FACTOR_MIN
 
 SOLID, LIQUID, ZONE = 0, 1, 2
 logger = logging.getLogger('fwl.' + __name__)
@@ -74,6 +75,17 @@ _LIQUIDUS = AlloyLiquidus({'S': 0.0})
 
 class EutecticError(ValueError):
     """Core liquid at its eutectic composition, where FeS crystallises with the iron."""
+
+
+class SulfurBudgetError(RuntimeError):
+    """The core holds too little sulfur for any state of the shells at a knot."""
+
+
+class DensityFactorError(ValueError):
+    """Core liquid past the bound ``1 - beta x >= LIN_FACTOR_MIN`` of the core alloy density law."""
+
+
+_STOPS = (EutecticError, SulfurBudgetError, DensityFactorError)
 
 
 @jax.jit
@@ -332,7 +344,9 @@ def _sweep(col: Column, f: np.ndarray) -> bool:
                 col.kind[i] = LIQUID
                 acted = dirty = True
             continue
-        if not x < f[i] - TOL or i == base:  # the front step acts on the shell on the inner core
+        if (
+            not x < f[i] - TOL or i == base
+        ):  # the front step acts on the shell on the inner core
             continue
         grad = f[i + 1] - f[i] if i + 1 < n else (f[i] - f[i - 1] if i > 0 else 0.0)
         if grad >= -GRAD_TOL:
@@ -439,7 +453,9 @@ def _check(col: Column, s0: float, m0: float, f: np.ndarray, ic0: float) -> None
     or holds more sulfur than the next one above it (to ``END_TOL``). Where the inner core grew
     from ``ic0`` [kg], the liquid on it holds at most the ``F`` that stopped the front: its own
     inside a shell, the larger ``F`` of the 2 shells at a shell edge (to 1e-12)."""
-    if not (np.all(np.isfinite(col.m)) and np.all(np.isfinite(col.s)) and np.isfinite(col.m_ic)):
+    if not (
+        np.all(np.isfinite(col.m)) and np.all(np.isfinite(col.s)) and np.isfinite(col.m_ic)
+    ):
         raise RuntimeError('a shell or the inner core holds a value that is not finite')
     chi = col.solid()
     live = col.kind != SOLID
@@ -544,7 +560,7 @@ def _sulfur_budget(col: Column, f: np.ndarray) -> None:
     need = math.fsum(room * np.maximum.accumulate(f[lo:]))
     held = math.fsum(col.s)
     if need - held > TOL * math.fsum(room * np.arange(1, room.size + 1)):
-        raise RuntimeError(
+        raise SulfurBudgetError(
             f'the core holds {held:.6e} kg of sulfur and needs {need:.6e} kg: the lowest liquid '
             f'(shell {lo}) is above the melting point of iron, so the inner core cannot grow, '
             'and every shell must hold its freezing composition and no more sulfur than the '
@@ -727,7 +743,12 @@ class SnowPath:
                 f'the sulfur mass fraction {x0} is past the eutectic composition of a shell '
                 f'({float(np.min(shells.x_eutectic)):.4f})'
             )
-        self.shells, self.x0 = shells, x0
+        if 1.0 - self.beta * x0 < LIN_FACTOR_MIN:
+            raise ValueError(
+                f'the density factor 1 - beta x0 is {1.0 - self.beta * x0:.4f}, below '
+                f'{LIN_FACTOR_MIN}, the bound of the core alloy density law'
+            )
+        self.shells, self.x0, self._stop = shells, x0, None
         self.t_first = shells.first_crystals(x0)
         self._col = Column(shells.mass, shells.potential, x0)
         self._knots, self._inner, self._moment = [self.t_first], [0.0], [self._col.moment()]
@@ -755,21 +776,36 @@ class SnowPath:
 
         Raises
         ------
-        EutecticError
-            When a liquid shell reaches its eutectic composition; the path keeps the knots
-            before it.
+        EutecticError, SulfurBudgetError, DensityFactorError
+            When a liquid shell reaches its eutectic composition, when the core holds too little
+            sulfur for any state, or when a liquid shell passes the density bound. The path
+            keeps the knots before it and raises the same stop at every later call past it.
         """
         k = len(self._knots)
         while (t := self.t_first - k * self.step) >= t_low:
+            if self._stop is not None:
+                raise self._stop
             col = self._col.copy()
-            advance(col, self.shells.x_freeze(t))
-            x = np.divide(col.s, col.m, out=np.zeros_like(col.m), where=col.m > 0.0)
-            past = (col.kind != SOLID) & (col.m > 0.0) & (x >= self.shells.x_eutectic - TOL)
-            if past.any():
-                raise EutecticError(
-                    f'core liquid reaches the eutectic in shell {int(np.argmax(past))} at '
-                    f'T_cmb = {t:.3f} K; FeS crystallisation is not modelled'
-                )
+            try:
+                advance(col, self.shells.x_freeze(t))
+                x = np.divide(col.s, col.m, out=np.zeros_like(col.m), where=col.m > 0.0)
+                live = (col.kind != SOLID) & (col.m > 0.0)
+                past = live & (x >= self.shells.x_eutectic - TOL)
+                if past.any():
+                    raise EutecticError(
+                        f'core liquid reaches the eutectic in shell {int(np.argmax(past))} at '
+                        f'T_cmb = {t:.3f} K; FeS crystallisation is not modelled'
+                    )
+                if 1.0 - self.beta * float(x.max()) < LIN_FACTOR_MIN:
+                    raise DensityFactorError(
+                        f'core liquid reaches the density factor 1 - beta x = '
+                        f'{1.0 - self.beta * float(x.max()):.4f} in shell {int(np.argmax(x))} at '
+                        f'T_cmb = {t:.3f} K, below {LIN_FACTOR_MIN}, the bound of the core alloy '
+                        'density law'
+                    )
+            except _STOPS as stop:
+                self._stop = stop
+                raise
             self._col = col
             self._knots.append(t)
             self._inner.append(col.m_ic)
@@ -805,11 +841,19 @@ class SnowPath:
 
         The table holds the knots down to 1 knot past the first knot at or below ``t_end``,
         which it ends on: the path grows to there. Its length follows ``t_end`` alone, so a
-        path that reaches further changes no value of it.
+        path that reaches further changes no value of it. A stop of the path (see
+        :meth:`extend`) before that knot ends the table on the knot before the last valid one;
+        the stop is raised when ``t_min`` reaches that end, or at once with fewer than 3 valid
+        knots.
         """
         k_end = max(math.ceil((self.t_first - float(t_end)) / self.step), 1)
         n = k_end + 2
-        self.extend(self.t_first - (n - 1) * self.step)
+        try:
+            self.extend(self.t_first - (n - 1) * self.step)
+        except _STOPS:
+            n = len(self._knots)
+            if n < 3 or float(t_min) <= self.t_first - (n - 2) * self.step:
+                raise
         u = np.arange(n) * self.step
         r = self.released[:n]
         d = PchipInterpolator(u, r)(u, 1)
@@ -840,6 +884,12 @@ class SnowTable:
     def t_end(self) -> float:
         """Core temperature [K] where the table ends."""
         return self.t_first - (self.n - 2.0) * self.step
+
+    @property
+    def t_last(self) -> float:
+        """Core temperature [K] of the last knot, 1 knot past the end; the table holds no value
+        below it."""
+        return self.t_first - (self.n - 1.0) * self.step
 
     def _hermite(self, t, slope: bool):
         h = self.step
@@ -992,21 +1042,37 @@ class SnowRoots:
         ``temperature(y) -> T_core`` [K] of a solver state.
     rate : callable
         ``rate(t, y)``, the rate of T_core in any unit; its sign is used.
-    table_end : callable
-        ``table_end() -> T`` [K] where the table of the call ends.
+    table : callable
+        ``table() -> SnowTable``, the table of the call.
     """
 
     names = ('table_end', 'cross', 'turn')
     n_roots = 3
 
-    def __init__(self, snow, temperature, rate, table_end) -> None:
-        self.snow, self.temperature, self.rate, self.table_end = (
-            snow,
-            temperature,
-            rate,
-            table_end,
-        )
+    def __init__(self, snow, temperature, rate, table) -> None:
+        self.snow, self.temperature, self.rate, self.table = snow, temperature, rate, table
         self.turn, self.rate0 = False, 1.0
+
+    def guard(self, rhs):
+        """``rhs`` that returns 1, the recoverable failure of CVODE, for a state below the last
+        knot of the table, so that CVODE retries a shorter step and no step uses heat from
+        outside the table."""
+
+        def guarded(t, y, ydot):
+            if self.temperature(y) < self.table().t_last:
+                return 1
+            return rhs(t, y, ydot)
+
+        return guarded
+
+    def check(self, states) -> None:
+        """Stop when an accepted state (a column of ``states``) lies below the last knot."""
+        low = min(self.temperature(y) for y in np.asarray(states).T)
+        if low < self.table().t_last:
+            raise RuntimeError(
+                f'core_module: an accepted state at T_core = {low:.6f} K lies below the last '
+                f'knot of the falling-crystal table ({self.table().t_last:.6f} K)'
+            )
 
     def arm(self, t, y) -> None:
         """Arm the components of a segment that starts at ``(t, y)``."""
@@ -1019,7 +1085,7 @@ class SnowRoots:
         temp = self.temperature(y)
         return np.array(
             [
-                temp - self.table_end(),
+                temp - self.table().t_end,
                 1.0 if self.turn else temp - self.snow.t_min,
                 float(self.rate(t, y)) if self.turn else 1.0,
             ]
@@ -1035,7 +1101,7 @@ class SnowRoots:
         CVODE returns a root on the far side of its sign change, so the sign decides.
         """
         temp = self.temperature(y)
-        if temp <= self.table_end():
+        if temp <= self.table().t_end:
             return 'table_end'
         if not self.turn and temp <= self.snow.t_min:
             return 'cross'

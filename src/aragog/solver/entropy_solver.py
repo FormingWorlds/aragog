@@ -4387,7 +4387,7 @@ class EntropySolver:
             self.core_snow,
             lambda y: float(y[row]) * scale + shift,
             lambda t, y: float(np.asarray(rhs_nd(t, y))[row]),
-            lambda: self._core_module_budget.snow_table.t_end,
+            lambda: self._core_module_budget.snow_table,
         )
 
     def _snow_step(self, roots, name: str, y_nd) -> npt.NDArray:
@@ -5449,6 +5449,8 @@ class EntropySolver:
                 nfev_box[0] += 1
                 return 0
 
+        if snow_roots is not None:
+            rhs_fn = snow_roots.guard(rhs_fn)
         # Keep the tolerance for each component of the scaled state.
         atol_cvode = (
             np.asarray(atol, dtype=float).ravel()
@@ -5644,6 +5646,8 @@ class EntropySolver:
 
         result.nfev = nfev_box[0]
         call.end(result.t, result.y)
+        if snow_roots is not None:
+            snow_roots.check(result.y)
         if nodes is None:
             result.energy_trace = sink.arrays()
         # CVODE calls the root function once per accepted step, so a completed call keeps

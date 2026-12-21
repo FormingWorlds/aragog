@@ -466,7 +466,7 @@ def test_the_path_stops_where_the_liquid_passes_the_density_bound():
     law, and the path stops with the knots before it. A bulk factor below the bound is refused
     when the path is built."""
     shells = _path(0.03).shells
-    path = snow.SnowPath(shells, 0.03, latent_heat=LATENT, beta=0.2 / 0.031)
+    path = snow.SnowPath(shells, 0.03, latent_heat=LATENT, beta=0.2 / 0.031, step=0.5)
     with pytest.raises(snow.DensityFactorError, match='density factor'):
         path.extend(path.t_first - 60.0)
     assert len(path.knots) == 30
