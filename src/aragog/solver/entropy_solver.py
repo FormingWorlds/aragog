@@ -5818,6 +5818,9 @@ class EntropySolver:
         of the refused attempt. ``cmb_ledger`` holds the refused terms with the repeat's
         (or None) under ``'repeat'``.
 
+        An accepted-state range error restores the solution, initial entropy profile
+        and CMB ledger counts from the start of the call, with or without a surface lid.
+
         With the surface lid enabled, the hand-over time records the transfer to the mesh.
         If ``solve()`` raises, including on an interrupt or a failed repeat, the solver
         restores the solution, hand-over time (yr), reference temperature of the open part

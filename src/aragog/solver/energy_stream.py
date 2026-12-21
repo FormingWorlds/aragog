@@ -270,14 +270,14 @@ def _outer_limit(domain, pressure, entropy, phi, kind):
     if not bad.any():
         return None
     row, node = np.unravel_index(bad.argmax(), bad.shape)
-    if missing[node]:
+    if not np.isfinite(entropy[row, node]):
+        reason = 'non-finite entropy'
+    elif missing[node]:
         reason = 'no window for ' + ('solid' if not np.isfinite(lo[node]) else 'liquid')
     elif cold[row, node]:
         reason = f'cold solid, limit {lo[node]:.12g} J/kg/K'
-    elif hot[row, node]:
-        reason = f'hot liquid, limit {hi[node]:.12g} J/kg/K'
     else:
-        reason = 'non-finite entropy'
+        reason = f'hot liquid, limit {hi[node]:.12g} J/kg/K'
     return row, (
         f'{kind} node {node} at {pressure[node]:.12g} Pa, '
         f'entropy {entropy[row, node]:.12g} J/kg/K, {reason}'
@@ -335,6 +335,8 @@ class TableGuard:
             if first and (not cols.size or first[0] <= cols[0]):
                 tk = float(t[first[0]])
                 msg = f'EOS table guard: {first[1]} at t={tk:.6e} yr'
+                if tk == self.t0:
+                    msg += ' at the call start, a shorter step does not help'
                 self.bad = (tk, msg)
                 self.error = AcceptedStateRangeError(msg)
                 return
