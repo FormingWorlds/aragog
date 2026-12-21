@@ -1090,3 +1090,28 @@ def test_local_limit_at_global_edge_takes_priority(offset):
         s._eos_table_failure(_two_states(cells))
     assert err.value.limit_kind == 'cold'
     assert err.value.pressure_pa == s._P_stag_flat[3]
+
+
+def test_range_error_restores_the_entropy_and_ledger_counts(monkeypatch):
+    """A rejected call must leave the entropy and the CMB ledger ready for a retry."""
+    from aragog.solver.entropy_solver import AcceptedStateRangeError
+
+    solver = _solver(entropy_eos_copy(EOS_DIR))
+    solver.solve()
+    entry = solver._solution
+    entropy = solver._S0.copy()
+    counts = solver._cmb_ledger_counts.copy()
+
+    def reject(self, floor, start):
+        """Change the call state before the range check fails."""
+        self._solution = None
+        self._S0 += 1.0
+        self._cmb_ledger_counts['missed'] += 1
+        raise AcceptedStateRangeError('outside the EOS table')
+
+    monkeypatch.setattr(EntropySolver, '_solve_call', reject)
+    with pytest.raises(AcceptedStateRangeError, match='outside the EOS table'):
+        solver.solve()
+    assert solver._solution is entry
+    np.testing.assert_array_equal(solver._S0, entropy)
+    assert solver._cmb_ledger_counts == counts
