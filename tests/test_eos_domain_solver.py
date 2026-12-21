@@ -891,7 +891,8 @@ def test_a_streamed_cvode_call_sees_an_excursion_between_output_points(
 @pytest.mark.parametrize('hot', [False, True])
 @pytest.mark.parametrize('trace', ['stream', 'stored', 'output'])
 @pytest.mark.physics_invariant
-def test_strict_outer_limit_keeps_the_first_excursion(hot, trace):
+@pytest.mark.parametrize('rheology', [False, True])
+def test_strict_outer_limit_keeps_the_first_excursion(hot, trace, rheology):
     """A local breach followed by recovery precedes a later global breach."""
     from aragog.eos.domain import TableDomain
     from aragog.solver.energy_stream import TableGuard
@@ -900,6 +901,14 @@ def test_strict_outer_limit_keeps_the_first_excursion(hot, trace):
     eos = entropy_eos_copy(EOS_DIR)
     s = _solver(eos, mode='off')
     s.parameters.solver.strict_accepted_range = True
+    if rheology:
+        from dataclasses import replace
+        from aragog.rheology import SolidRheologyParams
+
+        s.parameters.phase_solid = replace(
+            s.parameters.phase_solid, rheology=SolidRheologyParams(enabled=True)
+        )
+    assert s._rheology_enabled == rheology
     lower, upper = 100.0, 12000.0
     window = _flat_window([0, 2e11], lower, upper, 10.0)
     eos.domain = TableDomain(melt=window, solid=window)
@@ -924,6 +933,8 @@ def test_strict_outer_limit_keeps_the_first_excursion(hot, trace):
         s._eos_table_failure(sol, guard)
     message = str(err.value)
     assert ('hot liquid' if hot else 'cold solid') in message
+    assert err.value.limit_kind == ('hot' if hot else 'cold')
+    assert err.value.pressure_pa == s._P_stag_flat[3]
     assert 'staggered node 3' in message and 't=1.000000e+00 yr' in message
     assert 'a shorter step' not in message
     assert 'Pa' in message and 'J/kg/K' in message and 'limit' in message
@@ -954,6 +965,8 @@ def test_strict_basic_window_at_the_cmb_and_surface(node, missing):
         s._eos_table_failure(sol)
     assert f'basic node {node % (s._n_stag + 1)} ' in str(err.value)
     assert ('no window' if missing else 'cold solid') in str(err.value)
+    assert err.value.limit_kind == ('missing' if missing else 'cold')
+    assert err.value.pressure_pa == s._P_basic_flat[node]
     assert 'at the call start, a shorter step does not help' in str(err.value)
 
 
