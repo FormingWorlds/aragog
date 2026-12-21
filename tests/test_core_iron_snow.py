@@ -643,6 +643,34 @@ def test_fall_builds_the_shell_model():
     assert np.all(np.diff(shells.pressure) < 0) and np.all(np.diff(shells.potential) > 0)
 
 
+def test_fall_refuses_the_inner_core_of_the_centre_model():
+    """With falling crystals the shells hold the inner core: the budget refuses the radius,
+    onset, freeze-out and nucleation of the centre model and the terms built on them, and
+    CoreModule refuses the budget; the field strength reads only the CMB flow and stays."""
+    from aragog.core import CoreEntropyBudget, crystallization_regime
+    from aragog.core.module import CoreModule
+
+    budget = _make(FALL)
+    t = budget.snow.first_crystals(FALL['w_S']) - 50.0
+    entropy = CoreEntropyBudget(budget, k_core=40.0)
+    calls = {
+        'r_icb': lambda: budget.r_icb(t),
+        'r_icb_batch': lambda: budget.r_icb_batch(np.array([t])),
+        't_onset': lambda: budget.t_onset,
+        't_freeze': lambda: budget.t_freeze,
+        'nucleation_factor': lambda: budget.nucleation_factor(t),
+        'latent_capacity': lambda: budget.latent_capacity(t),
+        'regime': lambda: crystallization_regime(budget, t),
+        'entropy_margin': lambda: entropy.entropy_margin(t, 1e13),
+        'CoreModule': lambda: CoreModule(budget, t_cmb=t),
+    }
+    for name, call in calls.items():
+        with pytest.raises(ValueError, match='shells hold the inner core'):
+            call()
+            pytest.fail(name)
+    assert np.isfinite(float(entropy.b_rms_core(t, 1e13)))
+
+
 @pytest.mark.parametrize(
     'change, words',
     [
