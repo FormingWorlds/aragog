@@ -418,7 +418,8 @@ def test_the_strict_table_guard_keeps_the_first_bad_node_of_a_later_chunk(monkey
     monkeypatch.setattr(st, 'CHUNK', 4)
     s = _ledger_solver(None)
     s._n_stag, s.entropy_eos = 2, SimpleNamespace(S_min=100.0, S_max=200.0)
-    s.parameters = SimpleNamespace(solver=SimpleNamespace(strict_accepted_range=strict))
+    s.parameters.solver.strict_accepted_range = strict
+    s.parameters.phase_mixed = SimpleNamespace(const_properties=False)
     s._stag_entropy = lambda y: np.asarray(y[:2])
     y = np.full((2, 12), 150.0)
     y[0, 6], y[1, 10] = 250.0, 20.0
@@ -428,6 +429,7 @@ def test_the_strict_table_guard_keeps_the_first_bad_node_of_a_later_chunk(monkey
     if strict:
         assert isinstance(guard.error, es.AcceptedStateRangeError)
         assert str(guard.error) == guard.bad[1] and 'cell 0 entropy 250' in guard.bad[1]
+        assert guard.error.limit_kind is None and guard.error.pressure_pa is None
     else:
         assert guard.error is None
 
@@ -765,3 +767,26 @@ def test_stored_errors_lists_every_check_of_the_call_once():
     stream.regime = SimpleNamespace(error=err[4])
     names = ['energy replay (loop)', 'energy replay (core)', 'CMB ledger', 'table guard']
     assert st.stored_errors(stream) == list(zip([*names, 'regime check'], err))
+
+
+def test_constant_properties_skip_the_mask_reader():
+    """The strict stream still checks global bounds without opening the phase masks."""
+
+    class UnreadableMasks:
+        """EOS with global limits and an incomplete mask pair."""
+
+        S_min, S_max = 100.0, 200.0
+
+        @property
+        def domain(self):
+            """Refuse the local domain when a mask is absent."""
+            raise FileNotFoundError('valid_mask_solid.dat')
+
+    solver = _ledger_solver(None)
+    solver.entropy_eos = UnreadableMasks()
+    solver.parameters.solver.strict_accepted_range = True
+    solver.parameters.phase_mixed = SimpleNamespace(const_properties=True)
+    guard = st.TableGuard(solver)
+    guard.add(np.arange(2.0), np.array([[150.0, 250.0]]))
+    assert guard.bad[0] == 1.0 and 'cell 0 entropy 250' in guard.bad[1]
+    assert isinstance(guard.error, es.AcceptedStateRangeError)

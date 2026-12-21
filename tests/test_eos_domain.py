@@ -503,6 +503,10 @@ def test_outer_entropy_limit_at_intermediate_pressures(column, hot, value):
     if not valid:
         assert result.row == 0 and 'staggered node 0' in result.message
         assert ('non-finite entropy' in result.message) == (not math.isfinite(entropy))
+        assert (result.limit_kind == 'nonfinite') == (not math.isfinite(entropy))
+    pressure[0] = np.nan
+    result = _outer_limit(domain, pressure, np.array([[limit]]), phi, 'basic')
+    assert result.limit_kind == 'nonfinite' and 'non-finite pressure' in result.message
 
 
 @pytest.mark.physics_invariant
