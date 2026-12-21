@@ -17,7 +17,6 @@ _R = 8.314462618
 
 @pytest.mark.physics_invariant
 @pytest.mark.reference_pinned
-@pytest.mark.timeout(300)
 def test_0d_stagnant_lid_reference_and_yield_thinning(validation_plot) -> None:
     """Compare 1-D stagnant-lid cooling and yield thinning against the 0-D reference model.
 

@@ -657,7 +657,6 @@ def test_phase_params_from_parameters_and_jax_factory_rheology_mismatch_guard() 
     assert np.all(np.isfinite(solver.get_state().S_final))
 
 
-@pytest.mark.timeout(600)
 def test_check_rheology_invariants_enforces_eos_entropy_range_and_stops_table_excursion() -> (
     None
 ):

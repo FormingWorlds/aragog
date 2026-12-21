@@ -12,14 +12,7 @@ pytestmark = [pytest.mark.integration, pytest.mark.timeout(300)]
 
 
 @needs_eos
-@pytest.mark.parametrize(
-    'cfg_name',
-    [
-        'abe_solid.toml',
-        'abe_solid.cfg',
-        pytest.param('abe_mixed.cfg', marks=pytest.mark.timeout(460)),
-    ],
-)
+@pytest.mark.parametrize('cfg_name', ['abe_solid.toml', 'abe_solid.cfg', 'abe_mixed.cfg'])
 def test_rheology_off_bundled_configs_bitwise_parity(tmp_path, cfg_name):
     """Verify bundled configs default to rheology.enabled=False and match explicit off bitwise."""
     import dataclasses
