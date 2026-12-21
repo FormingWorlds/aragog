@@ -386,7 +386,9 @@ class CoreEnergyBudget:
 
     def superheat(self, r, t_cmb):
         """Adiabat minus melting curve [K] at radius ``r``; positive = liquid. With enrichment
-        the melting point is that of the outer core an inner core of radius ``r`` leaves."""
+        the melting point is that of the outer core an inner core of radius ``r`` leaves. With
+        falling crystals it raises: the shells hold the inner core."""
+        self._refuse_fall('superheat')
         p = self.profiles
         if self.enriched:
             return p.adiabat(r, t_cmb) - self._enriched_liquidus(r)
