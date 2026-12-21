@@ -935,7 +935,8 @@ class CoreSnow:
     ``entry`` is the state at the last start (``set_initial_entropy``), from which every call
     starts; ``result`` is the end of the last call that returned. A start takes ``result`` only
     when its core temperature equals the end of that call bit for bit, so a call that the caller
-    rejects counts 0 times. ``roots`` names the roots of the last call.
+    rejects counts 0 times, unless it ends at its start temperature. ``roots`` names the roots
+    of the last call.
     """
 
     def __init__(self, path: SnowPath) -> None:
@@ -973,9 +974,9 @@ class CoreSnow:
             return
         base = e
         if r is not None and r.t_min != e.t_min:
-            if t0 == r.t_core and t0 != e.t_core:
+            if t0 == r.t_core:
                 base = r
-            elif not (t0 == e.t_core and t0 != r.t_core):
+            elif t0 != e.t_core:
                 raise ValueError(
                     f'core_module: the start T_core {t0!r} K is neither the end of the last call '
                     f'({r.t_core!r} K) nor its start ({e.t_core!r} K), and that call grew '

@@ -128,7 +128,7 @@ The table reaches 50 K below the lowest core temperature, so a step ahead of the
 - The model needs the CVODE solver. Set `use_jax_jacobian = false`: the model refuses the JAX right-hand side where one is available.
 - With `w_S = 0` and no other light element, the run uses the `'centre'` model with the alloy melting curve, and the other limits of this list do not apply.
 - The shells are built once, from the core structure at the start of the run. A new core structure after the first crystals stops the run.
-- The model keeps the state of the shells in memory. After a call that grew crystals, the next call must start at the end of that call or at its start, bit for bit. A start below the lowest temperature reached stops the run, because it would skip the heat of the crystals between them.
+- The model keeps the state of the shells in memory. After a call that grew crystals, the next call must start at the end of that call or at its start, bit for bit; when both have the same temperature, it starts from the end. A start below the lowest temperature reached stops the run, because it would skip the heat of the crystals between them.
 - With sulfur, the shells hold the inner core. So the budget raises an error for the inner-core radius, the onset and freeze-out temperatures, the superheat, the nucleation factor, the regime code and the entropy margin of the inner core at the centre, and `CoreModule` refuses the budget.
 - The shells assume that convection keeps each run of liquid shells mixed. Where the core conducts more heat than the CMB removes, this is an assumption.
 
