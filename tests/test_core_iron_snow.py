@@ -657,7 +657,7 @@ def test_round_off_of_the_liquid_spreads_over_the_live_shells(drift):
 
 
 _OUTSIDE = {
-    'liquid-over-leaner-zone': (
+    'liquid-under-leaner-zone': (
         0.0,
         [0.85397691870545378, 0.8676905175620796, 0.9702565624440197, 1.9787463824632505],
         [0.02387144251574359, 0.021867273583091606, 0.024185305105926921, 0.034815649397424202],
@@ -689,8 +689,9 @@ _OUTSIDE = {
 @pytest.mark.parametrize('case', _OUTSIDE)
 def test_a_start_outside_the_domain_stops_with_the_front_check(case):
     """2 random starts that no knot reaches: liquid that holds more sulfur than the zone above it,
-    and zones above their F. The rules do not bring them to a valid state; the knot stops with
-    the front check and does not end in a state that breaks the rules unnoticed."""
+    and zones above their F. Both knots stop with the front check. From other starts outside
+    this domain a knot can end without a stop, in a state that passes every check but depends
+    on the order in which the sweep uses a run and mixes it."""
     m_ic, mass, x, kinds, psi, f = _OUTSIDE[case]
     col = snow.Column(np.array(mass), np.array(psi), 0.0)
     col.m_ic = m_ic
