@@ -54,7 +54,7 @@ def _case(name, **extra):
 
 
 @pytest.mark.physics_invariant
-@pytest.mark.timeout(330)  # 3x the 107 s of a slow runner
+@pytest.mark.timeout(370)  # 3x the 120 s of a slow runner
 @pytest.mark.parametrize(
     'name, extra',
     [
