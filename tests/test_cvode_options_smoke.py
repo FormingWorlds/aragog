@@ -117,14 +117,17 @@ def test_stratified_shell_newton_failures(monkeypatch):
     solver._core_bc = 'core_module'
     solver._core_module_budget = SimpleNamespace(shell=shell)
     solver._cvode_output_points, solver._max_steps = 2, 1000
-    for coefficient in (None, 1e-6):
-        solver.set_cvode_newton_options(nonlin_conv_coef=coefficient)
+    for options in (
+        {},
+        {'nonlin_conv_coef': 1e-6, 'lsetup_frequency': 1, 'jac_eval_frequency': 1},
+    ):
+        solver.set_cvode_newton_options(**options)
         result = solver._solve_cvode(
             start_time=0.0,
             end_time=40.0,
             y0=np.zeros(shell.n_cells),
-            atol=1e-8,
-            rtol=1e-8,
+            atol=1e-9,
+            rtol=1e-9,
             max_step=np.inf,
             rhs=lambda t, y: rate(y),
             cvode_jacfn=jacobian,
