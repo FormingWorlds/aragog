@@ -262,6 +262,7 @@ def test_every_documented_key_is_accepted():
         'adiabat_mode': 'power_law',
         'adiabat_exponent': 0.37,
         'adiabat_pressure_shift': 21e9,
+        'freezing': 'centre',
     }
     assert set(params) == CORE_MODULE_KEYS
     budget = build_core_module_budget(params, r_cmb=3.508038e6, p_cmb_fallback=1e11)
