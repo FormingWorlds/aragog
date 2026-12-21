@@ -580,3 +580,22 @@ def test_table_capacity_integrates_to_the_released_heat():
     assert float(above.capacity(path.t_first - 3.0)) == float(
         table.capacity(path.t_first - 3.0)
     )
+
+
+@pytest.mark.physics_invariant
+def test_a_call_that_ends_at_its_start_temperature_is_taken():
+    """A call that cools 20 K below the first crystals and ends at its start temperature, bit
+    for bit, grew crystals; the next start at that temperature takes the end of the call and
+    keeps its inner core and lowest temperature."""
+    path = _path(0.02)
+    state = snow.CoreSnow(path)
+    t0 = path.t_first + 2.0
+    state.start(t0)
+    state.begin_call(t0)
+    state.table()
+    state.root('turn', path.t_first - 20.0)
+    state.end_call(t0)
+    grown = state.result
+    assert grown.t_core == t0 and grown.inner_core > 0.0
+    state.start(t0)
+    assert state.entry == grown == state.result
