@@ -42,6 +42,12 @@ def test_an_isentrope_must_rise_in_pressure():
             li.isentrope(136.0, 4000.0, p_end)
 
 
+def test_an_isentrope_that_leaves_the_model_range_is_refused():
+    """An isentrope [GPa, K] whose state turns NaN before ``p_end`` raises, not NaN rows."""
+    with pytest.raises(ValueError, match='p_end'):
+        li.isentrope(2000.0, 1811.0, 10000.0)
+
+
 def test_the_volume_must_lie_inside_its_bracket():
     """A pressure [GPa] outside P(hi) to P(lo) at the given temperature is refused."""
     assert float(li.pressure(li.volume(136.0, 4000.0), 4000.0)) == pytest.approx(
