@@ -448,16 +448,19 @@ def _displace(col: Column) -> bool:
     return acted
 
 
+def _finite(col: Column) -> None:
+    """Stop on an infinity or a NaN in the liquid, the sulfur, the inner core or the potential."""
+    if not all(np.all(np.isfinite(v)) for v in (col.m, col.s, col.m_ic, col.psi)):
+        raise RuntimeError('a shell or the inner core holds a value that is not finite')
+
+
 def _check(col: Column, s0: float, m0: float, f: np.ndarray, ic0: float) -> None:
     """The invariants of every knot: each shell holds its mass, no liquid lies inside the inner
     core, iron and sulfur close, and no liquid shell or zone is below its freezing composition
     or holds more sulfur than the next one above it (to ``END_TOL``). Where the inner core grew
     from ``ic0`` [kg], the liquid on it holds at most the ``F`` that stopped the front: its own
     inside a shell, the larger ``F`` of the 2 shells at a shell edge (to 1e-12)."""
-    if not (
-        np.all(np.isfinite(col.m)) and np.all(np.isfinite(col.s)) and np.isfinite(col.m_ic)
-    ):
-        raise RuntimeError('a shell or the inner core holds a value that is not finite')
+    _finite(col)
     chi = col.solid()
     live = col.kind != SOLID
     fill = np.abs(col.m + chi - col.mass)[live]
@@ -595,6 +598,7 @@ def advance(col: Column, x_on) -> None:
         )
     if not np.all(np.isfinite(f) & (f >= 0.0) & (f < 1.0)):
         raise ValueError('the freezing composition must be finite and in [0, 1)')
+    _finite(col)
     if col.m_ic > 0.0:  # the round-off of earlier knots goes into the inner core
         col.m_ic = max(math.fsum(col.mass) - math.fsum(col.m), 0.0)
     s0, m0, ic0 = math.fsum(col.s), math.fsum(col.m) + col.m_ic, col.m_ic
@@ -745,10 +749,10 @@ class SnowPath:
                 f'the sulfur mass fraction {x0} is past the eutectic composition of a shell '
                 f'({float(np.min(shells.x_eutectic)):.4f})'
             )
-        if 1.0 - self.beta * x0 < LIN_FACTOR_MIN:
+        if (factor := 1.0 - self.beta * x0) < LIN_FACTOR_MIN:
             raise ValueError(
-                f'the density factor 1 - beta x0 is {1.0 - self.beta * x0:.4f}, below '
-                f'{LIN_FACTOR_MIN}, the bound of the core alloy density law'
+                f'the density factor 1 - beta x0 is {float(factor)!r}, below {LIN_FACTOR_MIN}, the '
+                'bound of the core alloy density law'
             )
         self.shells, self.x0, self._stop = shells, x0, None
         self.t_first = shells.first_crystals(x0)
@@ -786,7 +790,7 @@ class SnowPath:
         k = len(self._knots)
         while (t := self.t_first - k * self.step) >= t_low:
             if self._stop is not None:
-                raise self._stop
+                raise type(self._stop)(*self._stop.args)
             col = self._col.copy()
             try:
                 advance(col, self.shells.x_freeze(t))
@@ -798,12 +802,11 @@ class SnowPath:
                         f'core liquid reaches the eutectic in shell {int(np.argmax(past))} at '
                         f'T_cmb = {t:.3f} K; FeS crystallisation is not modelled'
                     )
-                if 1.0 - self.beta * float(x.max()) < LIN_FACTOR_MIN:
+                if (factor := 1.0 - self.beta * float(x.max())) < LIN_FACTOR_MIN:
                     raise DensityFactorError(
-                        f'core liquid reaches the density factor 1 - beta x = '
-                        f'{1.0 - self.beta * float(x.max()):.4f} in shell {int(np.argmax(x))} at '
-                        f'T_cmb = {t:.3f} K, below {LIN_FACTOR_MIN}, the bound of the core alloy '
-                        'density law'
+                        f'core liquid reaches the density factor 1 - beta x = {float(factor)!r} in '
+                        f'shell {int(np.argmax(x))} at T_cmb = {t:.3f} K, below '
+                        f'{LIN_FACTOR_MIN}, the bound of the core alloy density law'
                     )
             except _STOPS as stop:
                 self._stop = stop
@@ -895,7 +898,7 @@ class SnowTable:
 
     def _hermite(self, t, slope: bool):
         h = self.step
-        x = jnp.maximum(self.t_first - t, 0.0) / h
+        x = jnp.clip(self.t_first - t, 0.0, (self.n - 1.0) * h) / h  # no extrapolation
         k = jnp.clip(jnp.floor(x), 0.0, self.n - 2.0).astype(jnp.int32)
         s = x - k
         r0, r1, d0, d1 = self.r[k], self.r[k + 1], self.d[k], self.d[k + 1]
@@ -1068,12 +1071,14 @@ class SnowRoots:
         return guarded
 
     def check(self, states) -> None:
-        """Stop when an accepted state (a column of ``states``) lies below the last knot."""
-        low = min(self.temperature(y) for y in np.asarray(states).T)
-        if low < self.table().t_last:
+        """Stop when a returned state (a column of ``states``) lies below the last knot or has
+        no finite temperature."""
+        temp = np.array([self.temperature(y) for y in np.asarray(states).T], dtype=float)
+        bad = ~(temp >= self.table().t_last)
+        if bad.any():
             raise RuntimeError(
-                f'core_module: an accepted state at T_core = {low:.6f} K lies below the last '
-                f'knot of the falling-crystal table ({self.table().t_last:.6f} K)'
+                f'core_module: a returned state at T_core = {temp[bad][0]:.6f} K is not at or '
+                f'above the last knot of the falling-crystal table ({self.table().t_last:.6f} K)'
             )
 
     def arm(self, t, y) -> None:
