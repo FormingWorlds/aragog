@@ -44,6 +44,16 @@ def _position(mass, m_ic):
     return k + (m_ic - q[k]) / mass[k]
 
 
+def _front_excess(path, t, col):
+    """Sulfur of the liquid on the front above its limit at a knot where the inner core grew:
+    the F of the front shell when the front lies inside it, else the F of the shell that froze
+    last (rule 1 takes iron only while the liquid on the inner core is below that F)."""
+    f = path.shells.x_freeze(t)
+    lo = snow._lowest_live(col)
+    inside = col.solid()[lo] > 1e-9 * col.mass[lo]
+    return col.s[lo] / col.m[lo] - (f[lo] if inside else f[lo - 1])
+
+
 def _single_front(mass, x_on, sulfur):
     """Single front on shells (shells freeze from the centre while the mixed liquid above is
     below their freezing composition, the last one in part); written apart from the module."""
@@ -85,11 +95,14 @@ def test_path_holds_the_rules_at_every_knot(x0):
     than the rule tolerance where it touches solid, and the inner core never shrinks. No liquid
     shell or zone holds more sulfur than the next one above it by more than the rule tolerance:
     sulfur makes the liquid lighter, and the shells of a knot share one temperature profile, so
-    sulfur alone sets the density order."""
+    sulfur alone sets the density order. Where the inner core grows, the liquid on its front
+    holds no more sulfur than the F of the shell that limits the front (rule 1)."""
     path = _path(x0)
     seen = []
 
     def check(k, t, col):
+        if col.m_ic > (seen[-1][1] if seen else 0.0):
+            assert _front_excess(path, t, col) <= 1e-12
         chi = np.clip(col.m_ic - (np.cumsum(col.mass) - col.mass), 0.0, col.mass)
         live = col.kind != snow.SOLID
         np.testing.assert_allclose(
@@ -108,6 +121,30 @@ def test_path_holds_the_rules_at_every_knot(x0):
     assert t.size == 200 and np.all(np.diff(t) == -0.5)
     assert np.all(np.diff(m_ic) >= 0.0) and m_ic[-1] > 0.0
     np.testing.assert_array_equal(path.inner_core[1:], m_ic)
+
+
+@pytest.mark.physics_invariant
+def test_the_inner_core_takes_a_cold_layer_shell_by_shell():
+    """800 shells, 2 wt% S, 0.125 K knots: the inner core forms at knot 55. In that knot the
+    iron of cold zones higher up melts in the bottom run and leaves it cold up to shell 11; the
+    peak of that layer is the lowest live shell. The inner core takes the shells one by one and
+    each frozen peak gives way to the next, so the front stops at shell 11, the first shell whose
+    F lies below the liquid, and the liquid lies between the F of shells 11 and 10. A layer taken
+    to the F of the lowest shell at once sends 6.8 times more iron to the inner core."""
+    path = _path(0.02, n_shells=800, step=0.125)
+    seen = []
+
+    def check(k, t, col):
+        if col.m_ic > (seen[-1] if seen else 0.0):
+            assert _front_excess(path, t, col) <= 1e-12
+        seen.append(col.m_ic)
+
+    path.extend(path.t_first - 60 * 0.125, on_knot=check)
+    assert int(np.argmax(path.inner_core > 0.0)) == 55
+    f = path.shells.x_freeze(path.t_first - 55 * 0.125)
+    mass = path.shells.mass
+    assert seen[54] == pytest.approx(math.fsum(mass[:11]), rel=1e-12)
+    assert f[11] < f[10]
 
 
 @pytest.mark.physics_invariant

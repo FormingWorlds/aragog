@@ -299,6 +299,26 @@ def test_a_zone_on_the_inner_core_under_leaner_liquid_reaches_its_limit(f1, monk
         snow.advance(start, f)
 
 
+def test_a_peak_on_the_inner_core_gives_way_to_the_next_peak():
+    """Iron from the cold zones above melts in the bottom run during the sweep and leaves it
+    below the F of shells 0 to 2; the peak of that layer is shell 0, the lowest live shell. The
+    inner core takes shell 0 whole, its peak gives way to shell 1, which also freezes whole, and
+    the front stops at shell 2, whose F lies below the liquid: the inner core holds shells 0
+    and 1, and the liquid on it lies between their freezing compositions. A layer taken to the F
+    of shell 0 in 1 step sends 0.012 to the inner core and leaves the liquid on it 1e-3 above F."""
+    mass = [1e-3, 2e-3, 3e-3, 10.0, 1.0, 1.0, 1.0, 1.0, 1.0]
+    x_on = np.array([0.0200, 0.01999, 0.01998, 0.0190, 0.0201, 0.0202, 0.0203, 0.0204, 0.0205])
+    col = snow.Column(mass, np.zeros(9), 0.02001)
+    col.kind[4:] = snow.ZONE
+    col.s[4:] = (x_on[4:] - 7e-5) * col.m[4:]
+    s0, m0 = math.fsum(col.s), math.fsum(col.m) + col.m_ic
+    snow.advance(col, x_on)
+    assert col.m_ic == pytest.approx(3e-3, rel=0, abs=1e-15)
+    assert list(col.kind[:4]) == [snow.SOLID, snow.SOLID, snow.LIQUID, snow.LIQUID]
+    assert x_on[2] - snow.TOL <= col.s[2] / col.m[2] <= x_on[1]
+    _invariants(col, s0, m0)
+
+
 def test_the_base_pair_step_acts_only_under_leaner_liquid():
     """The step sets a zone on the inner core under leaner liquid to its limit and keeps sulfur
     and mass; under richer liquid, or with liquid at the bottom, it changes nothing."""
