@@ -107,7 +107,8 @@ class GaussianCoreProfiles:
         ``'exact'`` integrates ``d ln T / dr = -alpha g / c_p`` with the exact
         erf gravity; ``'small_radius'`` takes the closed form of linear gravity,
         which raises ``T_cen / T_cmb`` by 2 % for the Earth's core and by more
-        for larger cores. ``'power_law'`` uses the shifted pressure ratio.
+        for larger cores. ``'power_law'`` uses the shifted pressure ratio and needs
+        ``pressure_mode = 'quadrature'``.
     adiabat_exponent : float or None
         High-pressure exponent [dimensionless], finite and positive (default 0.37).
         Applies only to ``'power_law'``.
@@ -121,6 +122,7 @@ class GaussianCoreProfiles:
         If any parameter is non-positive, or ``length_scale`` does not
         exceed zero compression at the CMB (``r_cmb >= 3 L`` would put the
         whole core in the far Gaussian tail, outside the family's regime).
+        Also for ``'power_law'`` with ``pressure_mode = 'labrosse'``.
     """
 
     def __init__(
@@ -141,6 +143,11 @@ class GaussianCoreProfiles:
             raise ValueError(f'unknown pressure_mode {pressure_mode!r}')
         if adiabat_mode not in ADIABAT_MODES:
             raise ValueError(f'unknown adiabat_mode {adiabat_mode!r}')
+        if adiabat_mode == 'power_law' and pressure_mode == 'labrosse':
+            raise ValueError(
+                "adiabat_mode = 'power_law' does not work with pressure_mode = 'labrosse': "
+                'its slope -n rho g / (P + P_h) needs the pressure integral of rho g'
+            )
         self.adiabat_exponent = _adiabat_parameter(
             'adiabat_exponent', adiabat_exponent, DEFAULT_ADIABAT_EXPONENT, adiabat_mode
         )

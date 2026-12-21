@@ -520,7 +520,7 @@ When `core_bc = "core_module"`, which needs `inner_boundary_condition = 1`, the 
 - `rho_cen`: Core central density (kg m$^{-3}$), used when no fit is made. Default $12500.0$. The fit does not start from it.
 - `length_scale`: Core Gaussian density length scale (m), used when no fit is made. Default $7.272\times 10^6$. The fit searches it in $[r_\text{cmb}/3, 100\, r_\text{cmb}]$ and does not start from this value.
 - `p_cmb`: CMB pressure (Pa) for the profile. Default: the solver's CMB pressure.
-- `pressure_mode`: How the profile's pressure is computed, `"quadrature"` (default) or `"labrosse"`.
+- `pressure_mode`: How the profile's pressure is computed, `"quadrature"` (default) or `"labrosse"`. `adiabat_mode = "power_law"` refuses `"labrosse"`, because the slope of the law needs the pressure integral of $\rho g$.
 - `adiabat_mode`: How the core adiabat is computed, `"exact"` (default), which integrates $d \ln T / dr = -\alpha g / c_p$ with the exact gravity of the Gaussian density, or `"small_radius"`, the closed form $T_\text{cmb} \exp((r_\text{cmb}^2 - r^2)/D^2)$ of gravity linear in $r$ that Labrosse et al. (2001)[^cite-labrosse2001] and Nimmo (2015b)[^cite-nimmo2015b] use. The closed form gives a 2 % larger $T_\text{cen}/T_\text{cmb}$ for the Earth's core and a larger one for larger cores. `"power_law"` uses the [shifted pressure ratio](#the-temperature-profile-of-the-core).
 - `adiabat_exponent`: High-pressure exponent $n_\infty$ of `"power_law"`, finite and positive. Default 0.37.
 - `adiabat_pressure_shift`: Pressure shift $P_h$ (Pa), finite and nonnegative. Default $2.1\times10^{10}$ Pa. Both parameters require `"power_law"`.
