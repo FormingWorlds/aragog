@@ -96,7 +96,7 @@ The constant $\Delta s$ lies 10.5 % above the ab initio 1.05 $k_B$ per atom at 3
 
 ## Limits of the model
 
-- The other Gaussian profile keys (`alpha`, `c_p`, `pressure_mode`, `rho_cen`, `length_scale`) and `adiabat_mode = "exact"` are accepted and unused ([parameters](core_bc.md#parameters)). The secular heat capacity comes from `core_cp_override` (840 J kg$^{-1}$ K$^{-1}$ by default) and the isentrope shape from the PALEOS $c_p$, so the two are not from one EOS.
+- The Gaussian profile keys that the path does not refuse are accepted and unused, except `m_core`, which must match the mass of the core arrays ([parameters](core_bc.md#parameters)). The secular heat capacity comes from `core_cp_override` (840 J kg$^{-1}$ K$^{-1}$ by default) and the isentrope shape from the PALEOS $c_p$, so the two are not from one EOS.
 - The liquid of the PALEOS table is calibrated between 8000 and 14,000 K and between 50 and 1300 GPa (Attia et al. (2026), p. 5). The `CoreModule` diagnostic `core_eos_outside_calibration` gives the core mass fraction outside this window; the run continues.
 - The isentrope is that of pure liquid iron, also for a density with light elements.
 - The profile reads only `r`, `m`, `P`, `rho` and `g` of the core arrays, not `phase` or `M_ic`. It takes the density as given, solid or liquid, and finds its own inner-core boundary where the liquid isentrope meets the melting curve.

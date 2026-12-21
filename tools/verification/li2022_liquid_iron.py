@@ -122,7 +122,7 @@ def isentrope(p_start, t_start, p_end, n=2000) -> np.ndarray:
         if rows[-1][0] >= p_end:
             break
     a = np.array(rows)
-    if a[-1, 0] < p_end:
+    if not a[-1, 0] >= p_end:  # also a state that turned NaN
         raise ValueError('the volume range does not reach p_end')
     w = (p_end - a[-2, 0]) / (a[-1, 0] - a[-2, 0])
     a[-1] = a[-2] + w * (a[-1] - a[-2])

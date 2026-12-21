@@ -4,7 +4,7 @@
 
 This page checks the [shifted pressure law](../Explanations/core_bc.md#the-temperature-profile-of-the-core) for a pure liquid iron core. We compare temperatures and gradients with analytical results, published calculations and a shock measurement. The slope controls where the core first freezes and how much heat conduction carries at the core-mantle boundary (CMB). Each case explains the comparison and gives the test and tolerance.
 
-The Li et al. (2022) values come from `tools/verification/li2022_liquid_iron.py`, which evaluates the free energy of their Eqs. 1-4 with the coefficients of their Table 1 and integrates isentropes in volume. Its output is `tests/validation/data/li2022_liquid_iron.csv`, with a provenance file. The Earth-size core of the cases has a mass of $1.941 \times 10^{24}$ kg, a CMB radius of 3438.7 km and pressures of 133.3 GPa at the CMB and 367.6 GPa at the centre.
+The Li et al. (2022) values come from `tools/verification/li2022_liquid_iron.py`, which evaluates the free energy of their Eqs. 1-4 with the coefficients of their Table 1 and integrates isentropes in volume. Its output is `tests/validation/data/li2022_liquid_iron.csv`, with a provenance file. A test checks the tool against the values that Li et al. (2022) print at the ambient melting point, 7.02 g/cm$^3$ and 1811 K: the entropy of 100.9 J/mol/K (p. 8) to 0.05 J/mol/K and the heat capacity of 837.3 J/kg/K (p. 9) to 1 % (`tests/test_li2022_liquid_iron_tool.py::test_the_model_meets_the_printed_entropy_and_heat_capacity`). The Earth-size core of the cases has a mass of $1.941 \times 10^{24}$ kg, a CMB radius of 3438.7 km and pressures of 133.3 GPa at the CMB and 367.6 GPa at the centre.
 
 ## The law, its gradient and the heat flow use one exponent
 
