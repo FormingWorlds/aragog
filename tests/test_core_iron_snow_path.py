@@ -327,7 +327,8 @@ def test_earth_inner_core_radius_against_the_present_model(validation_plot):
 def test_path_stops_when_liquid_reaches_the_eutectic():
     """Bulk sulfur 0.9 of the lowest eutectic composition: within 1000 K a liquid shell reaches
     its eutectic. The table ends on the knot before the last valid one, and when the core
-    reaches that end the path stops with a message that names the shell and the knot."""
+    reaches that end the path stops with a message that names the shell and the knot. Advanced
+    again from the last valid knot, the named shell is the first liquid at its eutectic."""
     prof = _profiles()
     shells = snow.SnowShells.from_profiles(prof, AlloyLiquidus({'S': 0.01}), n_shells=60)
     x0 = 0.9 * float(shells.x_eutectic.min())
@@ -339,6 +340,22 @@ def test_path_stops_when_liquid_reaches_the_eutectic():
         step=0.5,
     )
     far = path.t_first - 1000.0
+    last = {}
+    with pytest.raises(snow.EutecticError) as first:
+        path.extend(far, on_knot=lambda k, t, col: last.update(t=t, col=col.copy()))
+
+    def past(col):
+        x = np.divide(col.s, col.m, out=np.zeros_like(col.m), where=col.m > 0.0)
+        return (
+            (col.kind != snow.SOLID) & (col.m > 0.0) & (x >= path.shells.x_eutectic - snow.TOL)
+        )
+
+    stopped = last['col'].copy()
+    snow.advance(stopped, path.shells.x_freeze(last['t'] - path.step))
+    shell = int(str(first.value).split('shell ')[1].split()[0])
+    assert (
+        not past(last['col']).any() and past(stopped)[shell] and not past(stopped)[:shell].any()
+    )
     table = path.table(far, path.t_first, path.t_first)  # the stop waits for the core
     assert path.knots[-1] > far and table.t_end == path.knots[-2]
     above = path.table(far, float(np.nextafter(table.t_end, np.inf)), path.t_first)
