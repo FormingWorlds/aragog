@@ -399,6 +399,25 @@ def test_the_end_state_check_names_cold_and_inverted_shells():
         snow._check(col, 0.06, 3.0, np.zeros(3))
 
 
+def test_the_end_state_check_stops_a_front_past_its_freezing_composition():
+    """Where the inner core grew in the knot, the liquid on it holds at most the F that stopped
+    the front: inside a shell its own F, at a shell edge the larger F of the 2 shells there."""
+    f = np.array([0.024, 0.025, 0.01])
+    col = _column([1.0] * 3, 0.03)
+    col.kind[0], col.m[0], col.s[0], col.m_ic = snow.SOLID, 0.0, 0.0, 1.0
+    with pytest.raises(RuntimeError, match='front'):
+        snow._check(col, 0.06, 3.0, f, 0.5)
+    snow._check(col, 0.06, 3.0, f, 1.0)  # the inner core did not grow
+    col.s[1:] = 0.025  # a peak at its own F above the lower F of the frozen shell
+    snow._check(col, 0.05, 3.0, f, 0.5)
+    col.m[1], col.s[1], col.s[2], col.m_ic = 0.5, 0.015, 0.03, 1.5  # the front inside shell 1
+    with pytest.raises(RuntimeError, match='front'):
+        snow._check(col, 0.045, 3.0, f, 1.0)
+    tie = _column([1.0] * 4, 0.02)  # F of shells 0 and 1 differ by 1e-9: shell 1 is the peak
+    snow.advance(tie, np.array([0.025 - 1e-9, 0.025, 0.0, 0.03]))
+    assert tie.kind[0] == snow.SOLID and tie.s[1] / tie.m[1] == pytest.approx(0.025, abs=1e-12)
+
+
 @pytest.mark.physics_invariant
 def test_zone_shell_rains_into_the_liquid_below():
     """A cold shell whose freezing composition rises outward is a zone: it sheds iron to its
