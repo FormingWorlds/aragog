@@ -430,6 +430,50 @@ def test_zones_that_need_more_sulfur_than_the_liquid_holds_stop():
     assert len(path.knots) == 161
 
 
+def test_the_table_keeps_the_knots_before_a_stop_until_the_core_reaches_them():
+    """The path stops at knot 161. A table that reaches past it ends at knot 159, the knot before
+    the last valid one, and raises nothing while the core stays above that knot; when the lowest
+    core temperature reaches it, the table raises the stop."""
+    path = _zone_path()
+    far = path.t_first - 200 * path.step
+    table = path.table(far, path.t_first, path.t_first)
+    assert table.n == 161 and table.t_end == path.knots[159] and table.t_last == path.knots[160]
+    with pytest.raises(snow.SulfurBudgetError, match='no state at this knot'):
+        path.table(far, table.t_end, path.t_first)
+    assert len(path.knots) == 161
+
+
+def test_a_stop_within_2_knots_of_the_first_crystals_raises_at_once(monkeypatch):
+    """With fewer than 3 valid knots the table has no interval past its end, so a stop at
+    knot 2 raises when the table is built."""
+    path = _path(0.02)
+    calls = []
+
+    def stop_at_knot_2(col, x_on):
+        calls.append(1)
+        if len(calls) == 2:
+            raise snow.SulfurBudgetError('no state at this knot')
+
+    monkeypatch.setattr(snow, 'advance', stop_at_knot_2)
+    with pytest.raises(snow.SulfurBudgetError):
+        path.table(path.t_first - 10.0, path.t_first, path.t_first)
+    assert len(path.knots) == 2
+
+
+def test_the_path_stops_where_the_liquid_passes_the_density_bound():
+    """With beta = 0.2 / 0.031 the bulk factor 1 - beta x0 is 0.806; at knot 30 the richest
+    liquid passes 0.031, where the factor falls below 0.8, the bound of the core alloy density
+    law, and the path stops with the knots before it. A bulk factor below the bound is refused
+    when the path is built."""
+    shells = _path(0.03).shells
+    path = snow.SnowPath(shells, 0.03, latent_heat=LATENT, beta=0.2 / 0.031)
+    with pytest.raises(snow.DensityFactorError, match='density factor'):
+        path.extend(path.t_first - 60.0)
+    assert len(path.knots) == 30
+    with pytest.raises(ValueError, match='density factor'):
+        snow.SnowPath(shells, 0.03, latent_heat=LATENT, beta=0.2 / 0.0299)
+
+
 @pytest.mark.physics_invariant
 @pytest.mark.timeout(180)
 def test_the_direct_solve_keeps_the_states_the_passes_reach(monkeypatch):

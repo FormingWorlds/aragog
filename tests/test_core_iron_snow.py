@@ -23,6 +23,7 @@ from aragog.core import iron_snow as snow
 from aragog.core.alloy import AlloyLiquidus, eutectic
 from aragog.core.melting import IronMeltingCurve
 from aragog.core.module import build_core_module_budget
+from aragog.solver import cvode
 from tests.conftest import assert_legend_clear, opaque_legend
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
@@ -394,6 +395,50 @@ def test_the_end_state_check_stops_a_front_past_its_freezing_composition():
     # shell 0 freezes to within TOL / F of each shell above, the end of the passes
     assert tie.m_ic == pytest.approx(1.0, rel=0, abs=3 * snow.END_TOL / 0.025)
     assert tie.s[1] / tie.m[1] == pytest.approx(0.025, abs=1e-12)
+
+
+class _Table:
+    t_end, t_last = 101.0, 100.0
+
+
+def test_the_snow_roots_refuse_a_trial_state_beyond_the_table():
+    """The right-hand side of the solver returns 1, a recoverable failure that makes CVODE retry
+    a shorter step, for a core temperature below the last knot of the table, and runs otherwise."""
+    roots = snow.SnowRoots(None, lambda y: y[0], lambda t, y: -1.0, lambda: _Table)
+    ran = []
+
+    def rhs(t, y, ydot):
+        ran.append(y[0])
+        return 0
+
+    guarded = roots.guard(rhs)
+    assert guarded(0.0, [100.0 - 1e-9], None) == 1 and ran == []
+    assert guarded(0.0, [100.0], None) == 0 and ran == [100.0]
+    assert roots.components(0.0, [100.5])[0] == pytest.approx(-0.5)
+
+
+@pytest.mark.skipif(not cvode.available(), reason='sundials4py is not installed')
+def test_a_recoverable_return_keeps_every_accepted_state_inside_the_limit():
+    """dy/dt = 1 with a root at y = 1 and a right-hand side that returns 1 above y = 1.05: CVODE
+    retries shorter steps, finds the root at 1 and evaluates no state above the limit."""
+    seen = []
+
+    def rhs(t, y, ydot):
+        if y[0] > 1.05:
+            return 1
+        seen.append(y[0])
+        ydot[0] = 1.0
+        return 0
+
+    def root(t, y, g):
+        g[0] = y[0] - 1.0
+        return 0
+
+    out = cvode.CVODE(
+        rhs, rtol=1e-8, atol=np.array([1e-10]), rootfn=root, max_step_size=10.0
+    ).solve(np.array([0.0, 3.0]), np.array([0.0]))
+    assert out.flag == 2 and out.roots.t[0] == pytest.approx(1.0, abs=1e-8)
+    assert max(seen) <= 1.05
 
 
 @pytest.mark.parametrize('field', ['s', 'm', 'm_ic'])
