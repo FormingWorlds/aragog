@@ -886,3 +886,92 @@ def test_a_streamed_cvode_call_sees_an_excursion_between_output_points(
         assert moved[0] not in sol.t and sol.t[0] < moved[0] < sol.t[-1]
         assert np.all(sol.y[: s._n_stag] <= hi)  # every output state inside the window
         assert s._eos_domain_failure(sol) is None  # the output states alone show nothing
+
+
+@pytest.mark.parametrize('hot', [False, True])
+@pytest.mark.parametrize('trace', ['stream', 'stored', 'output'])
+@pytest.mark.physics_invariant
+def test_strict_outer_limit_keeps_the_first_excursion(hot, trace):
+    """A local breach followed by recovery precedes a later global breach."""
+    from aragog.eos.domain import TableDomain
+    from aragog.solver.energy_stream import TableGuard
+    from aragog.solver.entropy_solver import AcceptedStateRangeError
+
+    eos = entropy_eos_copy(EOS_DIR)
+    s = _solver(eos, mode='off')
+    s.parameters.solver.strict_accepted_range = True
+    lower, upper = 100.0, 12000.0
+    window = _flat_window([0, 2e11], lower, upper, 10.0)
+    eos.domain = TableDomain(melt=window, solid=window)
+    edge, sign = (upper, 1) if hot else (lower, -1)
+    y = np.full((s._n_stag, 4), edge)
+    times = np.arange(4.0)
+    assert s._eos_table_failure(_two_states(y[:, 0])) is None
+    y[3, 1] += sign * 0.0001
+    y[2, 3] = eos.S_max + 1
+    assert eos.S_min < y[3, 1] < eos.S_max
+    sol = _two_states(y[:, 0])
+    guard = None
+    if trace == 'stream':
+        guard = TableGuard(s)
+        guard.add(times[:2], y[:, :2])
+        guard.add(times[2:], y[:, 2:])
+    elif trace == 'stored':
+        sol.energy_trace = times, y
+    else:
+        sol.t, sol.y = times, y
+    with pytest.raises(AcceptedStateRangeError) as err:
+        s._eos_table_failure(sol, guard)
+    message = str(err.value)
+    assert ('hot liquid' if hot else 'cold solid') in message
+    assert 'staggered node 3' in message and 't=1.000000e+00 yr' in message
+    assert 'Pa' in message and 'J/kg/K' in message and 'limit' in message
+
+
+@pytest.mark.parametrize('node', [0, -1])
+@pytest.mark.parametrize('missing', [False, True])
+@pytest.mark.physics_invariant
+def test_strict_basic_window_at_the_cmb_and_surface(node, missing):
+    """Only the boundary node reaches the last pressure column of the mask."""
+    from aragog.eos.domain import TableDomain
+    from aragog.solver.entropy_solver import AcceptedStateRangeError
+
+    eos = entropy_eos_copy(EOS_DIR)
+    s = _solver(eos)
+    s.parameters.solver.strict_accepted_range = True
+    pressures = np.sort(np.r_[s._P_basic_flat[[0, -1]], s._P_stag_flat])
+    solid = _flat_window(pressures, 0.0, 12000.0, 10.0)
+    liquid = _flat_window(pressures, 0.0, 12000.0, 10.0)
+    eos.domain = TableDomain(melt=liquid, solid=solid)
+    sol = _two_states(np.full(s._n_stag, 100.0))
+    assert s._eos_table_failure(sol) is None
+    k = len(pressures) - 1 if node == 0 else 0
+    solid.lo[k] = np.inf if missing else 101.0
+    if missing:
+        solid.hi[k] = -np.inf
+    with pytest.raises(AcceptedStateRangeError) as err:
+        s._eos_table_failure(sol)
+    assert f'basic node {node % (s._n_stag + 1)} ' in str(err.value)
+    assert ('no window' if missing else 'cold solid') in str(err.value)
+
+
+@pytest.mark.parametrize('method', CVODE_BDF)
+def test_strict_outside_call_restores_the_entry_solution(method):
+    """The failed solve leaves the preceding solution available for a retry."""
+    from aragog.eos.domain import TableDomain
+    from aragog.solver.entropy_solver import AcceptedStateRangeError
+
+    eos = entropy_eos_copy(EOS_DIR)
+    s = _solver(eos, method=method)
+    s.parameters.solver.strict_accepted_range = True
+    s.solve()
+    entry = s._solution
+    before = entry.y.copy()
+    window = _flat_window([0, 2e11], 0.0, 12000.0, 10.0)
+    window.lo[:] = np.inf
+    window.hi[:] = -np.inf
+    eos.domain = TableDomain(melt=window, solid=window)
+    with pytest.raises(AcceptedStateRangeError, match='no window'):
+        s.solve()
+    assert s._solution is entry
+    np.testing.assert_array_equal(entry.y, before)
