@@ -59,6 +59,8 @@ In the rule text, a run is a group of adjacent liquid shells, F is the freezing 
 
 > Each run of liquid shells mixes to one composition before the shells are checked for cold liquid. Liquid below its F crystallises, the iron falls, and the light element stays in the mixed layer. The layer reaches from the cold shell down to the shell with the highest F before F falls downward (the peak; of 2 shells with the same F, the deeper one), and up to the first shell that holds more sulfur than the F of the peak. It ends at the F of the peak, which the peak holds as a zone. Rain melts in the nearest liquid below or joins the inner core. A cold zone whose F falls outward is the base of a layer with the liquid above it. A liquid shell or a zone mixes with the liquid shell or zone directly below it when that one holds more sulfur, and the upper shell is then liquid. After each change the rules apply again, so a peak that becomes solid gives way to a new peak. At the end of a step, no liquid shell or zone holds more sulfur than the liquid shell or zone directly above it.
 
+When the peak lies directly on another zone, the code marks it as liquid. In the tested columns, this label changes neither the inner core, nor the sulfur, nor the heat.
+
 ### Three more rules
 
 The rule text above comes with 3 more rules:
