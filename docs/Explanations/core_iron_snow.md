@@ -71,7 +71,7 @@ The rule text above comes with 3 more rules:
 
 The code applies the rules in passes (`aragog.core.iron_snow.advance`): the step at the inner core, a sweep from the top, the mixing of each run, and the volume rule, which moves liquid to the shells that have room. The sweep mixes each run of liquid shells before it checks the run for cold liquid.
 
-At the end of each step the code checks that every value is finite, that each shell keeps its mass, that iron and sulfur close, that no liquid shell or zone is cold or holds more sulfur than the one above it, that the shell on the inner core is not a zone, and that the liquid on a growing inner core holds no more sulfur than the $F$ that stopped the front. A failed check stops the run with an error.
+At the end of each step the code checks that every value is finite, that each shell keeps its mass, that iron and sulfur close, that no liquid shell or zone is cold or holds more sulfur than the one above it, that the shell on the inner core is not a zone, and that the liquid on a growing inner core holds no more sulfur than the $F$ that stopped the front. A failed check stops the run with an error. The rules assume a column that a step of the model reaches. From other columns, such as liquid over a leaner zone or a zone above its $F$, a step can stop with the check of the front.
 
 The shell on the inner core is the front shell whatever its label: a zone there takes part in the step at the inner core as liquid, so its label never changes the result, and the code ends each step with that shell liquid. For a zone above it, the label is part of the state: a zone and a liquid shell with the same composition can end a step differently.
 
@@ -109,14 +109,13 @@ The table of a call ends 1 step before its last step and holds no value below th
 
 ## Bounds and what happens outside them
 
-- **Eutectic.** A liquid shell at its eutectic composition stops the run with an error: iron and an iron sulfide would crystallise together. The model does not follow a core that freezes completely.
-- **Too little sulfur.** When the lowest live shell (liquid, or a zone, which acts as liquid there) is above the melting point of pure iron, the inner core cannot grow. Each shell must then hold at least its $F$ and no more sulfur than the shell above it, which needs at least $\sum_i (\Delta m_i - \chi_i) \max_{j \le i} F_j$ of sulfur, summed from the lowest live shell up. When the core holds less, the run stops. The message gives the sulfur held and needed.
-- **Density bound.** The core alloy density law holds for $1 - \beta x \geq 0.8$. A bulk composition below it is refused, and a liquid shell that passes it stops the run with an error.
-- **When a stop comes.** The table of a call reaches 50 K below the lowest core temperature, so a step ahead of the core can fail. The eutectic, sulfur and density stops then end the table 2 steps above the step that fails, and the run stops when the core reaches the end of that table. With fewer than 3 valid steps, the run stops when the table is built.
-- **No end state.** Some columns of shells reach no end state: the passes approach a state but never finish. After 200 passes the code solves a block of zones over a run of liquid directly. Other columns stop after 100,000 passes with the message that the rules reach no end state. In a test set of 1,145 columns of 4 shells with hard patterns of $F$, 109 stop with this message. No such stop occurred in the 4 test cores, in 2,240 steps.
-- **Warming.** The model does not melt the crystals or mix the zones when the core warms. A call that starts above the lowest temperature reached gives a warning once per warming and keeps the shells as they are until the core cools below that temperature again.
-- **Bulk composition.** A bulk sulfur mass fraction at or above the lowest eutectic composition of the shells is refused when the budget is built.
-- **Start below the first crystals.** A run that starts below the first crystals has no shell history and stops with an error.
+- **Eutectic.** The budget refuses a bulk sulfur mass fraction at or above the lowest eutectic composition of the shells. A liquid shell that reaches its eutectic composition stops the run: iron and an iron sulfide would crystallise together, and the model does not follow complete freezing.
+- **Too little sulfur.** When the lowest shell that is not solid is above the melting point of pure iron, the inner core cannot grow. Each shell must then hold at least its $F$ and no more sulfur than the shell above it, which needs at least $\sum_i (\Delta m_i - \chi_i) \max_{j \le i} F_j$, summed from that shell up. With less, the run stops and gives the sulfur held and needed.
+- **Density bound.** The core alloy density law holds for $1 - \beta x \geq 0.8$. A bulk composition below it is refused, and a liquid shell that passes it stops the run.
+- **When a stop comes.** The table reaches 50 K below the lowest core temperature, so a step ahead of the core can fail. The table then ends 2 steps above that step, and the run stops when the core reaches that end; with fewer than 3 valid steps, it stops at once.
+- **No end state.** The passes can approach a state without reaching it. After 200 passes the code solves a block of zones over a run of liquid directly; other columns stop after 100,000 passes. In one example set of 1,145 columns of 4 shells with hard patterns of $F$, 109 stopped this way; in the 4 test cores, in 2,240 steps, none did.
+- **Warming.** When the core warms, the crystals do not melt and the zones do not mix: a call that starts above the lowest temperature reached warns once and keeps the shells until the core cools below it again.
+- **Start below the first crystals.** Such a run has no shell history and stops.
 
 ## Limits
 

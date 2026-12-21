@@ -45,7 +45,7 @@ The Gaussian Earth-like core of the path and slow tests has a central density of
 
 **What it tests.** 10,000 columns of 4 shells of equal mass at $x = 0.02$, with $F$ drawn at random between 0 and 0.04. The test pins 3 of them: column 200 (3 zones over a liquid shell that holds more sulfur than its $F$), column 7540 (a peak that freezes and gives way to the next one) and column 8720 (a column that needs more than 600 passes). The end state of the code must equal that of a separate implementation.
 
-**How we know the right answer.** A separate implementation of the rule text, written apart from Aragog. On all 10,000 columns the 2 codes give the same inner core to $7.9 \times 10^{-10}$ and the same $x$ to $3.5 \times 10^{-13}$.
+**How we know the right answer.** A separate implementation of the rule text, written apart from Aragog. In one comparison of all 10,000 columns, the 2 codes gave the same inner core to $8.3 \times 10^{-10}$ and the same $x$ to $3.5 \times 10^{-13}$; the test asserts the 3 pinned columns.
 
 **Why it matters.** The rules can act in many orders, and random patterns of $F$ set up orders that a hand-made column does not.
 
@@ -139,7 +139,7 @@ The Gaussian Earth-like core of the path and slow tests has a central density of
 ![The same for 3 wt% S.](../assets/validation/core_iron_snow_independent_3wt.svg#only-light)
 ![The same for 3 wt% S.](../assets/validation/core_iron_snow_independent_3wt_dark.svg#only-dark)
 
-**How to read the plot.** The top panel shows the inner core as a fraction of the core mass $M$. The lower panel shows the absolute difference in inner core and the relative difference in heat on a log scale, every fourth kelvin; a difference below $10^{-9}$ is drawn at $10^{-9}$. The dashed and dotted lines are the tolerances. The largest differences are $1.6 \times 10^{-12}$ of $M$ in inner core and $3.6 \times 10^{-11}$ in heat. The 2 codes label 706 shells at 2 wt% S and 528 at 3 wt% S differently over the path: Aragog keeps a peak at the base of its liquid run liquid where the program holds it as a zone, and the masses and compositions of these shells agree.
+**How to read the plot.** The top panel shows the inner core as a fraction of the core mass $M$. The lower panel shows the absolute difference in inner core and the relative difference in heat on a log scale, every fourth kelvin; a difference below $10^{-9}$ is drawn at $10^{-9}$. The dashed and dotted lines are the tolerances. In these 2 paths, the largest differences are $3.1 \times 10^{-12}$ of $M$ in inner core and $4.8 \times 10^{-11}$ in heat; the test asserts the tolerances below. The 2 codes label 706 shells at 2 wt% S and 528 at 3 wt% S differently over the path: Aragog keeps a peak at the base of its liquid run liquid where the program holds it as a zone, and the masses and compositions of these shells agree.
 
 ??? info "Test details"
     - Reference: independent program of the rule text, `tests/validation/data/core_iron_snow_independent.csv`.
