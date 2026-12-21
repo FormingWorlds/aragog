@@ -23,16 +23,16 @@ fixed point of 4 rules, applied in passes until no rule acts:
    as a zone. A cold zone whose ``F`` falls outward is the base of a layer with the liquid above
    it. Shed iron falls through zones, melts in the nearest liquid below, or joins the inner
    core. A liquid shell or a zone mixes with the liquid shell or zone directly below it when
-   that one holds more sulfur, and the upper shell is then liquid.
+   that one holds more sulfur, and the upper shell is then liquid. After each change the rules
+   apply again, so a peak that becomes solid gives way to a new peak: a layer whose peak is the
+   lowest live shell goes to the front step, which takes the shells one by one.
 3. Mixing. Each run of liquid shells takes one composition. A mixing step that changes a
    composition counts as an action, so the shells are checked for cold liquid after it.
 4. Volume rule. Liquid above the room of a shell rises to the next shell with liquid: a run of
    liquid shells takes it as a whole and mixes it, a zone takes it alone.
 
 At the end of a knot no liquid shell or zone is below its freezing composition or holds more
-sulfur than the liquid shell or zone directly above it. The passes can freeze iron and melt it
-again before they end; only the end state counts, because the shells of a knot share one
-temperature profile and the latent heat is constant.
+sulfur than the liquid shell or zone directly above it.
 
 The heat that the shells release between knots is ``L dm_ic + beta d(sum_i psi_i s_i)``, with
 ``s_i`` the sulfur mass of shell ``i``, ``psi_i`` its gravitational potential and ``beta`` the
@@ -252,7 +252,9 @@ def _strip(col: Column, f: np.ndarray, i: int) -> bool:
     falls downward, and the layer reaches from the peak to the top of the run; a peak above the
     base of the run becomes a zone. A cold zone is the base of a layer with the run of liquid
     above it, which mixes with it first. The layer sheds the iron that brings it to the highest
-    ``F`` of the walk, and the iron rains below the base of the layer.
+    ``F`` of the walk, and the iron rains below the base of the layer. A cold layer whose peak is
+    the lowest live shell is left to the front step (rule 1), so that a peak that freezes gives
+    way to the next one.
     """
     n = col.mass.size
     if col.kind[i] == ZONE:
@@ -274,6 +276,8 @@ def _strip(col: Column, f: np.ndarray, i: int) -> bool:
             target, base = max(target, f[j]), j
     run = slice(base, hi + 1)
     m_run, s_run = math.fsum(col.m[run]), math.fsum(col.s[run])
+    if col.kind[i] == LIQUID and base == _lowest_live(col) and s_run < (f[base] - TOL) * m_run:
+        return True  # the front step acts on this run at the start of the next pass
     mixed = False
     if col.kind[i] == ZONE and hi > i and m_run > 0.0:
         new = col.m[run] * (s_run / m_run)
