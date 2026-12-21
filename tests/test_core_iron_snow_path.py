@@ -442,6 +442,39 @@ def test_the_table_keeps_the_knots_before_a_stop_until_the_core_reaches_them():
     assert len(path.knots) == 161
 
 
+def test_a_stop_raised_again_keeps_a_short_traceback():
+    """Each later call past a stop raises a new copy of it, so neither the tables built above
+    the stop nor the calls that reach it make the stop hold a longer traceback."""
+    path = _zone_path()
+    far = path.t_first - 200 * path.step
+    depths = []
+    for _ in range(4):
+        table = path.table(far, path.t_first, path.t_first)
+        with pytest.raises(snow.SulfurBudgetError) as info:
+            path.table(far, table.t_end, path.t_first)
+        depths.append(len(info.traceback))
+    assert len(set(depths)) == 1
+
+
+def test_below_its_last_knot_the_table_holds_the_values_of_that_knot():
+    """The table does not extrapolate its last cubic: below the last valid knot the released heat
+    and the capacity equal their values at that knot."""
+    path = _zone_path()
+    table = path.table(path.t_first - 200 * path.step, path.t_first, path.t_first)
+    for t in (table.t_last - 0.01, table.t_last - 0.5, table.t_last - 50.0):
+        assert float(table.released(t)) == float(table.released(table.t_last))
+        assert float(table.capacity(t)) == float(table.capacity(table.t_last))
+
+
+def test_a_density_refusal_prints_a_factor_below_the_bound():
+    """The message gives the density factor to all its digits, so a factor just below the bound
+    does not print as the bound itself."""
+    shells = _path(0.03).shells
+    with pytest.raises(ValueError, match='density factor') as info:
+        snow.SnowPath(shells, 0.03, latent_heat=LATENT, beta=0.2 / 0.03 * (1.0 + 1e-12))
+    assert float(str(info.value).split(' is ')[1].split(',')[0]) < snow.LIN_FACTOR_MIN
+
+
 def test_a_stop_within_2_knots_of_the_first_crystals_raises_at_once(monkeypatch):
     """With fewer than 3 valid knots the table has no interval past its end, so a stop at
     knot 2 raises when the table is built."""

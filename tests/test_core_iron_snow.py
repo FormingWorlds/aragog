@@ -127,6 +127,19 @@ def _strip_column():
 
 
 @pytest.mark.physics_invariant
+def test_a_peak_above_a_zone_holds_its_freezing_composition_as_a_zone():
+    """4 liquid shells at x = 0.02: the first knot leaves a zone on shell 1 over liquid; at the
+    second, shell 2 crystallises at its peak over that zone and holds its F as a zone. Only the
+    shell on the inner core, here shell 0, keeps its label when it is a peak."""
+    col = _column([1.0] * 4, 0.02)
+    snow.advance(col, np.array([0.0, 0.021, 0.010, 0.010]))
+    assert ''.join('SLZ'[k] for k in col.kind) == 'LZLL'
+    snow.advance(col, np.array([0.0, 0.021, 0.025, 0.023]))
+    assert ''.join('SLZ'[k] for k in col.kind) == 'LZZL'
+    np.testing.assert_allclose(col.s / col.m, [0.009, 0.021, 0.025, 0.025], atol=1e-12)
+
+
+@pytest.mark.physics_invariant
 @pytest.mark.reference_pinned
 def test_layer_reaches_down_to_its_peak(validation_plot):
     """The cold top shell starts a layer down to its peak, shell 5 (F 0.040; shell 4 has 0.025),
@@ -441,20 +454,33 @@ def test_the_snow_roots_refuse_a_trial_state_beyond_the_table():
     assert roots.components(0.0, [100.5])[0] == pytest.approx(-0.5)
 
 
+def test_the_snow_roots_stop_on_a_returned_state_that_is_not_a_number():
+    """A returned state below the last knot or with a NaN temperature stops the call, wherever it
+    lies among the returned states; states at or above the last knot pass."""
+    state = snow.CoreSnow.__new__(snow.CoreSnow)
+    roots = snow.SnowRoots(state, lambda y: y[0], None, lambda: _Table)
+    roots.check(np.array([[150.0, 120.0, 100.0]]))
+    for states in ([[math.nan, 150.0]], [[150.0, math.nan]], [[150.0, 99.0]]):
+        with pytest.raises(RuntimeError, match='last knot'):
+            roots.check(np.array(states))
+
+
 @pytest.mark.skipif(not cvode.available(), reason='sundials4py is not installed')
 def test_a_recoverable_return_keeps_every_accepted_state_inside_the_limit():
     """dy/dt = 1 with a root at y = 1 and a right-hand side that returns 1 above y = 1.05: CVODE
     retries shorter steps, finds the root at 1 and evaluates no state above the limit."""
-    seen = []
+    seen, refused, accepted = [], [], []
 
     def rhs(t, y, ydot):
         if y[0] > 1.05:
+            refused.append(y[0])
             return 1
         seen.append(y[0])
         ydot[0] = 1.0
         return 0
 
     def root(t, y, g):
+        accepted.append(y[0])
         g[0] = y[0] - 1.0
         return 0
 
@@ -462,7 +488,26 @@ def test_a_recoverable_return_keeps_every_accepted_state_inside_the_limit():
         rhs, rtol=1e-8, atol=np.array([1e-10]), rootfn=root, max_step_size=10.0
     ).solve(np.array([0.0, 3.0]), np.array([0.0]))
     assert out.flag == 2 and out.roots.t[0] == pytest.approx(1.0, abs=1e-8)
-    assert max(seen) <= 1.05
+    assert refused and max(seen) <= 1.05 and max(accepted) <= 1.05
+
+
+@pytest.mark.parametrize(
+    'field, bad', [('m_ic', math.inf), ('m_ic', math.nan), ('s', math.nan), ('psi', math.nan)]
+)
+def test_a_column_that_is_not_finite_stops_before_the_rules_act(field, bad):
+    """An infinity or a NaN in the column stops the knot before any rule acts and before the
+    round-off of earlier knots goes into the inner core, so that no value is replaced unseen."""
+    col = _column([1.0] * 3, 0.02)
+    if field == 'm_ic':
+        col.m_ic = bad
+    else:
+        setattr(col, field, getattr(col, field).copy())
+        getattr(col, field)[1] = bad
+    m, s = col.m.copy(), col.s.copy()
+    with pytest.raises(RuntimeError, match='not finite'):
+        snow.advance(col, np.zeros(3))
+    np.testing.assert_array_equal(col.m, m)
+    np.testing.assert_array_equal(col.s, s)
 
 
 @pytest.mark.parametrize('field', ['s', 'm', 'm_ic'])
