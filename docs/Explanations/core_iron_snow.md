@@ -55,9 +55,9 @@ Shell $i$ holds the sulfur mass $s_i$ in its liquid, so its composition is $x_i 
 
 The model moves $T_\mathrm{cmb}$ down in steps of 0.125 K, from the temperature where the first shell reaches its freezing composition. At each step it applies these rules to all shells until no rule acts:
 
-> Each run of liquid shells mixes to one composition before the shells are checked for cold liquid. Liquid below its F crystallises, the iron falls, and the light element stays in the mixed layer. The layer reaches from the cold shell down to the shell with the highest F before F falls downward (the peak; of 2 shells with the same F, the deeper one), and up to the first shell that holds more sulfur than the F of the peak. It ends at the F of the peak, which the peak holds as a zone. Rain melts in the nearest liquid below or joins the inner core. A cold zone whose F falls outward is the base of a layer with the liquid above it. A liquid shell or a zone mixes with the liquid shell or zone directly below it when that one holds more sulfur, and the upper shell is then liquid. After each change the rules apply again, so a peak that becomes solid gives way to a new peak. At the end of a step, no liquid shell or zone holds more sulfur than the liquid shell or zone directly above it.
+In the rule text, a run is a group of adjacent liquid shells, F is the freezing composition, and rain is the iron that falls out of a layer.
 
-Here, a run is a group of adjacent liquid shells, and F is the freezing composition.
+> Each run of liquid shells mixes to one composition before the shells are checked for cold liquid. Liquid below its F crystallises, the iron falls, and the light element stays in the mixed layer. The layer reaches from the cold shell down to the shell with the highest F before F falls downward (the peak; of 2 shells with the same F, the deeper one), and up to the first shell that holds more sulfur than the F of the peak. It ends at the F of the peak, which the peak holds as a zone. Rain melts in the nearest liquid below or joins the inner core. A cold zone whose F falls outward is the base of a layer with the liquid above it. A liquid shell or a zone mixes with the liquid shell or zone directly below it when that one holds more sulfur, and the upper shell is then liquid. After each change the rules apply again, so a peak that becomes solid gives way to a new peak. At the end of a step, no liquid shell or zone holds more sulfur than the liquid shell or zone directly above it.
 
 ### Three more rules
 
@@ -89,7 +89,7 @@ $$
 
 ## The heat that the crystals release
 
-Between 2 steps the shells release the heat
+How can falling crystals release heat before the inner core grows? Crystals release latent heat when they form and take it back when they melt deeper down, while sulfur that rises as iron sinks releases gravitational energy. Between 2 steps the shells release the heat
 
 $$
 \Delta H = L \, \Delta m_\mathrm{ic} + \beta \, \Delta \sum_i \psi_i s_i ,
@@ -115,6 +115,7 @@ The table of a call ends 1 step before its last step and holds no value below th
 - **When a stop comes.** The table of a call reaches 50 K below the lowest core temperature, so a step ahead of the core can fail. The eutectic, sulfur and density stops then end the table 2 steps above the step that fails, and the run stops when the core reaches the end of that table. With fewer than 3 valid steps, the run stops when the table is built.
 - **No end state.** Some columns of shells reach no end state: the passes approach a state but never finish. After 200 passes the code solves a block of zones over a run of liquid directly. Other columns stop after 100,000 passes with the message that the rules reach no end state. In a test set of 1,145 columns of 4 shells with hard patterns of $F$, 109 stop with this message. No such stop occurred in the 4 test cores, in 2,240 steps.
 - **Warming.** The model does not melt the crystals or mix the zones when the core warms. A call that starts above the lowest temperature reached gives a warning once per warming and keeps the shells as they are until the core cools below that temperature again.
+- **Bulk composition.** A bulk sulfur mass fraction at or above the lowest eutectic composition of the shells is refused when the budget is built.
 - **Start below the first crystals.** A run that starts below the first crystals has no shell history and stops with an error.
 
 ## Limits

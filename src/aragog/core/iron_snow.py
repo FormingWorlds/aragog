@@ -66,7 +66,8 @@ LOOKAHEAD = 50.0  # K below the lowest core temperature that a call's table reac
 TOL = 1e-13  # composition tolerance of the rules
 GRAD_TOL = 1e-15  # an outward change of F above -GRAD_TOL counts as rising
 ZONE_OPEN = 1e-6  # a zone more than this above F mixes again
-END_TOL = TOL + 2e-15  # the last mixing step of a knot moves a composition by up to 1e-15
+_MIX_TOL = 1e-15  # smallest composition change that counts as a mixing action
+END_TOL = TOL + 2.0 * _MIX_TOL  # the last mixing step of a knot moves x by up to _MIX_TOL
 _BISECT = 64
 _SOLVE_AFTER = 200  # passes before the direct solve
 _MAX_PASSES = 100_000
@@ -301,7 +302,7 @@ def _strip(col: Column, f: np.ndarray, i: int) -> bool:
     mixed = False
     if col.kind[i] == ZONE and hi > i and m_run > 0.0:
         new = col.m[run] * (s_run / m_run)
-        mixed = bool(np.any(np.abs(new - col.s[run]) > 1e-15 * col.m[run]))
+        mixed = bool(np.any(np.abs(new - col.s[run]) > _MIX_TOL * col.m[run]))
         col.s[run] = new
     if target <= 0.0 or m_run <= 0.0 or not s_run < (target - TOL) * m_run:
         return mixed
@@ -362,13 +363,13 @@ def _sweep(col: Column, f: np.ndarray) -> bool:
 
 def _mix_run(col: Column, lo: int, hi: int) -> bool:
     """Mix the liquid shells ``lo`` to ``hi`` to one composition. Returns whether a shell's
-    sulfur moved by more than 1e-15 of its liquid."""
+    sulfur moved by more than ``_MIX_TOL`` of its liquid."""
     run = slice(lo, hi + 1)
     m_run = math.fsum(col.m[run])
     if hi == lo or m_run <= 0.0:
         return False
     new = col.m[run] * (math.fsum(col.s[run]) / m_run)
-    moved = bool(np.any(np.abs(new - col.s[run]) > 1e-15 * col.m[run]))
+    moved = bool(np.any(np.abs(new - col.s[run]) > _MIX_TOL * col.m[run]))
     col.s[run] = new
     return moved
 
@@ -486,7 +487,7 @@ def _check(col: Column, s0: float, m0: float, f: np.ndarray, ic0: float) -> None
     if lo < col.mass.size and col.kind[lo] == ZONE:
         raise RuntimeError('the shell on the inner core ends the knot as a zone')
     if col.m_ic > ic0 + 1e-15 * m0 and lo < col.mass.size:
-        inside = lo == 0 or chi[lo] > 1e-9 * col.mass[lo]
+        inside = lo == 0 or chi[lo] > 1e-9 * col.mass[lo]  # above shell-edge round-off
         if col.s[lo] > ((f[lo] if inside else max(f[lo], f[lo - 1])) + 1e-12) * col.m[lo]:
             raise RuntimeError('the front liquid holds more sulfur than the F that stopped it')
 
@@ -498,7 +499,7 @@ def _pass(col: Column, f: np.ndarray) -> bool:
     swept = _sweep(col, f)
     s = col.s.copy()
     _mix(col)
-    mixed = bool(np.any(np.abs(col.s - s) > 1e-15 * col.m))
+    mixed = bool(np.any(np.abs(col.s - s) > _MIX_TOL * col.m))
     if inside or swept:
         acted |= _displace(col)
     return acted or swept or mixed
@@ -550,8 +551,9 @@ def _sulfur_budget(col: Column, f: np.ndarray) -> None:
     With the lowest live shell (liquid, or a zone, which acts as liquid) at ``F = 0`` (above the
     melting point of iron) the inner core cannot grow, so every live shell must fill its room,
     hold at least its ``F`` and no more sulfur than the shell above it: the core needs
-    ``sum_i room_i max_{j <= i} F_j``. The rules act only on differences above ``TOL``, so the
-    stop needs a deficit above ``TOL`` times the room of each shell and of every shell below it.
+    ``sum_i room_i max_{j <= i} F_j``. The rules act only on differences above ``TOL``, and the
+    tolerance of a shell adds to those of the shells below it, so the stop needs a deficit above
+    ``TOL sum_k (k + 1) room_k``, with ``k = 0`` at the lowest live shell.
     """
     lo = _lowest_live(col)
     if lo == col.mass.size or f[lo] != 0.0:

@@ -168,17 +168,14 @@ def test_single_front_where_the_freezing_composition_falls_outward(validation_pl
             live = col.kind != snow.SOLID
             if np.all(np.diff(x_on[live]) <= 0.0):
                 ref = _position(col.mass, _single_front(col.mass, x_on, sulfur))
-                front = _position(col.mass, col.m_ic)
-                rows.append(
-                    (path.t_first - t, abs(front - ref), ref - math.floor(ref), front, ref)
-                )
+                rows.append((path.t_first - t, _position(col.mass, col.m_ic), ref))
 
         path.extend(path.t_first - 100.0, on_knot=check)
-        cooled, gaps, whole, front, ref = np.array(rows).T
-        assert gaps.size >= 100  # the comparison covers most of the 200 knots
-        assert gaps.max() < 0.02
+        cooled, front, ref = np.array(rows).T
+        assert cooled.size >= 100  # the comparison covers most of the 200 knots
+        assert np.abs(front - ref).max() < 0.02
         # discrimination: a front that freezes whole shells only misses by more than 0.02 shells
-        assert whole.max() > 0.02
+        assert (ref - np.floor(ref)).max() > 0.02
         runs[x0] = cooled, front, ref
 
     def figure():
