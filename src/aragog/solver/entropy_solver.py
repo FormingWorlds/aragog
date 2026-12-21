@@ -109,10 +109,12 @@ def _cvode_newton_defaults(jacfn: 'Callable | None') -> dict:
     dict
         Dimensionless convergence coefficient and step intervals.
     """
+    if jacfn is None:
+        return {}
     return {
         'nonlin_conv_coef': 1e-6,
         'lsetup_frequency': 1,
-        'jac_eval_frequency': 50 if jacfn is None else 1,
+        'jac_eval_frequency': 1,
     }
 
 
