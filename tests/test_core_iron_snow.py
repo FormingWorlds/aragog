@@ -16,7 +16,7 @@ import math
 import jax
 import numpy as np
 import pytest
-from hypothesis import given, settings
+from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
 from aragog.core import iron_snow as snow
@@ -253,19 +253,21 @@ def test_too_little_sulfur_for_any_state_stops_at_once():
     short=st.booleans(),
     bottom_zone=st.booleans(),
 )
+@example(f=[2.225073858507e-311], margin=0.5, short=True, bottom_zone=False)
 def test_the_sulfur_budget_stops_only_where_sulfur_is_short(f, margin, short, bottom_zone):
-    """On liquid columns of unit shells with F = 0 at the centre, the check stops exactly when
-    the sulfur held falls short of the running maximum of F summed over the shells, by any
-    margin from 1e-6 to 50 %. It never stops when the centre shell has
-    F above 0 or is a zone, where the inner core can still grow."""
+    """On liquid columns of unit shells with F = 0 at the centre, the check stops when the
+    sulfur held falls short of the running maximum of F summed over the shells by more than 1e-9,
+    at any margin from 1e-6 to 50 %, and not when it holds enough or falls short by less than
+    1e-13, which lies inside the rule tolerance. It never stops when the centre shell has F above
+    0 or is a zone, where the inner core can still grow."""
     f = np.array([0.0, *f])
     need = float(np.sum(np.maximum.accumulate(f)))
     held = need * (1.0 - margin if short else 1.0 + margin)
     col = _column(np.ones(f.size), held / f.size)
-    if short and need > 0.0:
+    if short and need - held > 1e-9:
         with pytest.raises(RuntimeError, match='no state at this knot'):
             snow._sulfur_budget(col, f)
-    else:
+    elif not short or need - held < 1e-13:
         snow._sulfur_budget(col, f)
     col.kind[0] = snow.ZONE if bottom_zone else snow.LIQUID
     snow._sulfur_budget(col, np.array([1e-3, *f[1:]]))
