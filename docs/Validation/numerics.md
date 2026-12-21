@@ -2,16 +2,10 @@
 
 ## What this page checks
 
-This page checks the numerical solvers and physical conservation laws in Aragog.
-Aragog solves the coupled equations of energy conservation, hydrostatic pressure, and mantle convection to simulate magma-ocean cooling and solid-mantle thermal evolution.
-Validation here means running the solver on cases where another source provides the known answer.
-The test then checks that the code matches that answer inside a stated numerical tolerance.
-Known answers come from analytical limits, physical conservation laws, published benchmark studies, or independent second code paths.
-If these numerical methods are wrong, the mantle calculates incorrect temperatures, melt fractions, and boundary heat fluxes.
-Those errors then propagate directly into atmospheric outgassing, planet contraction, and orbital evolution in PROTEUS.
-The checks cover the entropy limits of the tables, the solvers and conservation laws, the phase-boundary rate controller and the mixing-length law at zero entropy gradient.
-Each case below states why the check exists, what it tests, how we know the right answer, and why it matters.
-The box "Test details" at the end of each case gives the reference, the tolerance, the test id, and the test command.
+This page checks how Aragog computes mantle temperatures, melt fractions and heat fluxes.
+The tests cover the entropy limits of the equation of state tables, time integration, conservation laws, the phase-boundary rate controller and the mixing-length law at zero entropy gradient.
+They compare the results with analytical limits, published benchmarks or independent calculations.
+An error in the surface temperature or heat flux can change the atmosphere that PROTEUS computes.
 
 ## Local entropy limits
 
@@ -22,19 +16,20 @@ A limit displaced by a single table row can admit such a state.
 **What it tests.** The test uses 11 pressure columns from the PALEOS equation of state tables for MgSiO3.
 A [validity mask](../Reference/data.md#validity-masks) marks the rows that contain data for each phase.
 The test supplies the phase and calls the [strict guard](../How-to/solver-method-tuning.md#eos-table-guard) at the lowest valid solid entropy and the highest valid liquid entropy.
-It repeats the check one grid interval outside each limit.
+It repeats the check one table row outside each limit.
 It does not test how the solver chooses the phase.
 
 **How we know the right answer.** In each column, the first pair of unequal temperatures marks the end of the lower plateau.
 The last unequal pair marks the start of the upper plateau.
 The test finds both edges independently of the masks.
 
-**Why it matters.** A wrong limit can stop a valid step or let the atmosphere use a temperature from a padded row.
+**Why it matters.** A wrong limit can stop a valid step or let the atmosphere use a temperature from a row filled with the last valid temperature.
 
 ![Solid and liquid entropy limits against pressure](../assets/validation/eos_local_limits.svg#only-light)
 ![Solid and liquid entropy limits against pressure](../assets/validation/eos_local_limits_dark.svg#only-dark)
 
-**How to read the plot.** Pressure is in GPa and specific entropy in J/(kg K).
+**How to read the plot.** The pressure axis is linear up to 2 GPa and logarithmic above it.
+The vertical axis gives specific entropy in J/(kg K).
 Panel (a) shows the lower solid limit and panel (b) the upper liquid limit.
 Each circle from the temperature scan must lie on the line from the mask at that pressure.
 The lines connect the sampled columns.
