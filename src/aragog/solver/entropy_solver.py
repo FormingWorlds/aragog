@@ -1927,10 +1927,11 @@ class EntropySolver:
 
         Notes
         -----
-        The default convergence coefficient is 1e-6. The solver requests a linear
-        setup every step. The Jacobian update interval is one step for an analytic
-        Jacobian and 50 steps for finite differences. Call without arguments to
-        restore all three defaults.
+        A stratified core uses the CVODE defaults for all three controls.
+        Otherwise the coefficient is 1e-6, with a linear setup every step and
+        a Jacobian update interval of one step for an analytic Jacobian or
+        50 steps for finite differences. Call without arguments to restore
+        the defaults for the current core model.
         """
         self._cvode_newton_options = newton_options(
             nonlin_conv_coef, lsetup_frequency, jac_eval_frequency
@@ -5391,7 +5392,7 @@ class EntropySolver:
             'order': 2,
             'max_nonlin_iters': 10,
             'max_conv_fails': 25,
-            **_cvode_newton_defaults(cvode_jacfn),
+            **({} if self._core_shell() is not None else _cvode_newton_defaults(cvode_jacfn)),
             **getattr(self, '_cvode_newton_options', {}),
         }
         lid_nonlocal = bool(

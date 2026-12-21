@@ -8,7 +8,9 @@ This document explains *why* CVODE+JAX is the production default, *how* the fact
 
 The mantle equations are stiff. Near the rheological transition, at melt fraction $\phi \approx 0.4$, the heat flux can change rapidly. Conductive cells far from the transition can evolve much more slowly.
 
-The Jacobian describes how the rates of change respond to the state of the mantle. The entropy solver requests a linear solver setup every step (`LSetupFrequency = 1`). The dimensionless coefficient for Newton convergence is `NonlinConvCoef = 1e-6`. The requested interval between Jacobian updates (`JacEvalFrequency`) is 1 step for an analytic Jacobian and 50 steps for finite differences. CVODE can request a new Jacobian sooner if convergence fails.
+The Jacobian describes how the rates of change respond to the state of the mantle. For a stratified core, the entropy solver leaves the Newton convergence coefficient and both update intervals at their CVODE defaults. Round-off in neighbouring shell temperatures can change the heat flux enough to keep the Newton correction above a strict convergence threshold. This effect can cause repeated step reductions as the integration tolerances decrease.
+
+Without a stratified core, the entropy solver uses a dimensionless convergence coefficient of `1e-6` (`NonlinConvCoef`) and requests a linear solver setup every step (`LSetupFrequency = 1`). The Jacobian update interval (`JacEvalFrequency`) is 1 step for an analytic Jacobian and 50 steps for finite differences. CVODE can request a new Jacobian sooner if convergence fails.
 
 To request a fresh Jacobian every step, call `solver.set_cvode_newton_options(jac_eval_frequency=1)` before `solve()`. For the three solves in the [solid-state convection tutorial](../Tutorials/solid_state_convection.md) on one CPU, finite differences took 1330 s with an update every step and 100 s with the 50-step interval. Both intervals gave the same 15 lines of output. The 1330 s is about 20 times the 68 s of a separate reference run with native CVODE Newton settings.
 
