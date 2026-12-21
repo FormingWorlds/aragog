@@ -607,6 +607,51 @@ def test_round_off_of_the_liquid_spreads_over_the_live_shells(drift):
     assert fill.max() <= 1e-14
 
 
+_OUTSIDE = {
+    'liquid-over-leaner-zone': (
+        0.0,
+        [0.85397691870545378, 0.8676905175620796, 0.9702565624440197, 1.9787463824632505],
+        [0.02387144251574359, 0.021867273583091606, 0.024185305105926921, 0.034815649397424202],
+        'LZZL',
+        [-3.8142583929101814, -3.230094485204595, -2.3199035809949606, -1.4393873107259911],
+        [
+            0.032278378570369151,
+            0.031872193270572544,
+            0.028704146187068569,
+            0.0064531604356173385,
+        ],
+    ),
+    'zones-above-their-F': (
+        0.04563969623024914,
+        [0.67369101693181932, 1.4963299014468834, 1.9024577474225206, 0.50795580193518175],
+        [0.020410907774971808, 0.0278977497328021, 0.036294448148400972, 0.037790397012530265],
+        'LLZZ',
+        [-3.9418811113570107, -3.1646601866804107, -2.4955678173409428, -1.9333877654995435],
+        [
+            0.032440522632027353,
+            0.032995022288117723,
+            0.034396910102183945,
+            0.018756257693502223,
+        ],
+    ),
+}
+
+
+@pytest.mark.parametrize('case', _OUTSIDE)
+def test_a_start_outside_the_domain_stops_with_the_front_check(case):
+    """2 random starts that no knot reaches: liquid that holds more sulfur than the zone above it,
+    and zones above their F. The rules do not bring them to a valid state; the knot stops with
+    the front check and does not end in a state that breaks the rules unnoticed."""
+    m_ic, mass, x, kinds, psi, f = _OUTSIDE[case]
+    col = snow.Column(np.array(mass), np.array(psi), 0.0)
+    col.m_ic = m_ic
+    col.kind[:] = [{'L': snow.LIQUID, 'Z': snow.ZONE}[k] for k in kinds]
+    col.m[:] = col.mass - col.solid()
+    col.s[:] = col.m * np.array(x)
+    with pytest.raises(RuntimeError, match='the front liquid holds more sulfur than the F'):
+        snow.advance(col, np.array(f))
+
+
 @pytest.mark.physics_invariant
 @settings(max_examples=30, deadline=None)
 @given(seed=st.integers(0, 2**32 - 1))
