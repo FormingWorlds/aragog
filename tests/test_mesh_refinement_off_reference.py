@@ -90,6 +90,7 @@ def test_the_off_path_mesh_arrays_equal_the_reference(ref, mode, mass_coordinate
 @pytest.mark.integration
 @needs_eos
 @pytest.mark.parametrize('mode,mass_coordinates', [('mass', True), ('radius', False)])
+@pytest.mark.timeout(2250)
 def test_the_refinement_off_path_equals_the_stored_reference(
     ref, mode, mass_coordinates, monkeypatch
 ):

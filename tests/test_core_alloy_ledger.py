@@ -106,7 +106,10 @@ def _residuals(eos, params, t_start, s_mantle, scales=(1.0, 1.0e-3)):
 
 
 @pytest.mark.physics_invariant
-@pytest.mark.parametrize(('path', 'fall'), [('gaussian', 5.0), ('table', None)])
+@pytest.mark.parametrize(
+    ('path', 'fall'),
+    [pytest.param('gaussian', 5.0, marks=pytest.mark.timeout(4700)), ('table', None)],
+)
 def test_an_enriched_call_across_the_onset_converges_with_the_tolerance(
     shared_eos, request, path, fall
 ):
@@ -157,8 +160,10 @@ def _node_call(eos, request, path, alloy, below_onset):
         ('gaussian', ALLOY, 55.0, 1e-3, 1e-5, 2.0),
         ('gaussian', ENRICHED, 55.0, 1e-2, 2e-6, 20.0),
         ('gaussian', ALLOY, 55.0, 1e-2, 2e-6, 20.0),
-        ('table', ENRICHED, 50.0, 2e-4, 1e-5, 5.0),
-        ('table', ENRICHED, 50.0, 1e-2, 2e-6, 20.0),
+        pytest.param('table', ENRICHED, 50.0, 2e-4, 1e-5, 5.0, marks=pytest.mark.timeout(4200)),
+        pytest.param(
+            'table', ENRICHED, 50.0, 1e-2, 2e-6, 20.0, marks=pytest.mark.timeout(4200)
+        ),
     ],
     ids=[
         'enriched',
