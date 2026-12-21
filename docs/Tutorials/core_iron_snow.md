@@ -1,0 +1,97 @@
+# Falling iron crystals in a core with sulfur
+
+This tutorial follows a core with 2 wt% S (percent by mass) as it cools below its first crystals, with `freezing = 'fall'`. You need an installed aragog and nothing else: the code needs no EOS tables. The model is explained in [falling iron crystals](../Explanations/core_iron_snow.md).
+
+The steps find where the first crystals form, step the shells down in temperature, and show the configuration for a run.
+
+## 1. The first crystals
+
+This step builds the core budget of the `core_module` boundary condition twice: once with the inner core at the centre, and once, for comparison, with falling crystals.
+
+```python
+import numpy as np
+from aragog.core import build_core_module_budget
+from aragog.core.iron_snow import SnowPath
+
+params = {'melting_curve': 'alloy', 'w_S': 0.02, 'D_S': 0.0, 'beta_S': 0.5, 'latent_heat': 7e5}
+centre = build_core_module_budget(params, r_cmb=3480e3, p_cmb_fallback=136e9)
+fall = build_core_module_budget({**params, 'freezing': 'fall'}, r_cmb=3480e3, p_cmb_fallback=136e9)
+shells = fall.snow
+t_first = shells.first_crystals(0.02)
+print(f'{shells.mass.size} shells; first crystals at T_cmb = {t_first:.1f} K')
+print(f"'centre' onset at T_cmb = {centre.t_onset:.1f} K")
+```
+
+```text
+800 shells; first crystals at T_cmb = 4051.1 K
+'centre' onset at T_cmb = 3948.8 K
+```
+
+`D_S = 0` sets that the iron crystals take no sulfur, which the falling-crystal model needs. `beta_S` is the compositional expansivity of sulfur. It sets the gravitational energy that the core releases when sulfur rises; the default 0 books none, and 0.5 is the value of the tests. `latent_heat` is the latent heat of iron in J/kg.
+
+The core of this budget has 800 shells. Its first crystals form 102 K above the temperature where the `'centre'` model starts its inner core, because they do not form at the centre (step 2).
+
+## 2. Where the crystals form
+
+This step prints the freezing composition $F$ of some shells 5 K below the first crystals. Liquid with less sulfur than $F$ is cold and crystallises.
+
+```python
+r = 0.5 * (shells.faces[1:] + shells.faces[:-1]) / 1e3
+f = shells.x_freeze(t_first - 5.0)
+for i in (0, 200, 400, 600, 799):
+    print(f'shell {i:3d}, r {r[i]:6.0f} km: F = {100 * f[i]:.3f} wt% S')
+cold = np.flatnonzero(f > 0.02)
+print(f'5 K below the first crystals, shells {cold.min()} to {cold.max()} are cold')
+```
+
+```text
+shell   0, r      2 km: F = 1.732 wt% S
+shell 200, r    872 km: F = 1.750 wt% S
+shell 400, r   1742 km: F = 1.811 wt% S
+shell 600, r   2612 km: F = 2.018 wt% S
+shell 799, r   3478 km: F = 1.134 wt% S
+5 K below the first crystals, shells 571 to 656 are cold
+```
+
+$F$ rises from the centre outward, peaks near 2690 km (shell 617) and falls toward the core-mantle boundary (CMB). So the first cold liquid is in the middle of the core, not at the centre. There iron crystallises, falls and melts in the warmer liquid below.
+
+## 3. Cooling through the first 100 K
+
+This step steps the shells down 100 K in steps of 0.125 K and prints the inner core and the released heat. Each step applies the rules until no rule acts. This takes 1 to 2 minutes.
+
+```python
+path = SnowPath(shells, 0.02, latent_heat=7e5, beta=fall.expansivity['S'])
+path.extend(path.t_first - 100.0 - path.step)  # 1 step past 100 K
+M = shells.mass.sum()
+for cooled in (10.0, 25.0, 50.0, 100.0):
+    t = path.t_first - cooled
+    print(f'{cooled:5.0f} K: inner core {path.inner_core_at(t) / M:.4f} M, '
+          f'released {path.released_at(t) / M:.4e} J/kg')
+```
+
+```text
+   10 K: inner core 0.0000 M, released 1.3308e+03 J/kg
+   25 K: inner core 0.0216 M, released 1.9591e+04 J/kg
+   50 K: inner core 0.0725 M, released 6.0174e+04 J/kg
+  100 K: inner core 0.1636 M, released 1.3206e+05 J/kg
+```
+
+$M$ is the core mass. In the first 10 K, no iron reaches the centre: the crystals melt below the layer where they form, and the released heat is only the gravitational energy of the sulfur that stays up. The inner core then grows to 16 % of the core mass at 100 K. The released heat adds to the secular heat that the core loses as it cools.
+
+Between the steps, the path reads its values from the stored steps. So `inner_core_at` and `released_at` need a step on each side, and the call goes 1 step past 100 K.
+
+## 4. Falling crystals in a run
+
+In a configuration file, the same settings go under `[boundary_conditions.core_module_params]`:
+
+```toml
+[boundary_conditions.core_module_params]
+melting_curve = "alloy"
+w_S = 0.02
+D_S = 0.0
+beta_S = 0.5
+latent_heat = 7.0e5
+freezing = "fall"
+```
+
+The run must use the CVODE solver and the NumPy right-hand side: set `solver_method = "cvode"` (with sundials4py installed) and `use_jax_jacobian = false` under `[energy]`. The model takes only sulfur as light element, and the [limits](../Explanations/core_iron_snow.md#limits) list the other settings that it refuses.

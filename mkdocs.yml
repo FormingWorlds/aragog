@@ -39,6 +39,7 @@ nav:
       - Solid-state convection: Tutorials/solid_state_convection.md
       - A crust on the magma ocean: Tutorials/surface_lid.md
       - The melting point of a core alloy: Tutorials/core_alloy_liquidus.md
+      - Falling iron crystals in a core: Tutorials/core_iron_snow.md
       - A core on the PALEOS isentrope: Tutorials/core_tabulated.md
       - The power-law core adiabat: Tutorials/core_power_law.md
       - Closing the core energy at the CMB: Tutorials/cmb_closure.md
@@ -64,6 +65,7 @@ nav:
           - Pressure EOS: Explanations/pressure_eos.md
           - Core BC modes: Explanations/core_bc.md
           - Core alloy liquidus: Explanations/core_alloy_liquidus.md
+          - Falling iron crystals: Explanations/core_iron_snow.md
           - Core on the PALEOS isentrope: Explanations/core_tabulated.md
           - Surface boundary conditions: Explanations/surface_bc.md
           - Surface lid: Explanations/surface_lid.md
@@ -80,6 +82,7 @@ nav:
       - Overview: Validation/index.md
       - Core: Validation/core.md
       - Core alloy liquidus: Validation/core_alloy_liquidus.md
+      - Falling iron crystals: Validation/core_iron_snow.md
       - Tabulated core: Validation/core_tabulated.md
       - Core temperature law: Validation/core_adiabat.md
       - Surface boundary: Validation/surface.md

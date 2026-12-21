@@ -256,7 +256,7 @@ What does `AlloyLiquidus` do outside its valid inputs? It refuses an invalid com
         | Fe-O (FeO) | 59.3 K | 33.0 K | 66.8 K | 137.7 K |
         | Fe-C (Fe$_3$C, Fe$_7$C$_3$ at 330 GPa) | 54.7 K | 65.7 K | 226.9 K | 792.0 K |
 
-- Close to its eutectic the liquidus falls with pressure where the eutectic composition falls fast, down to $-0.64$ K/GPa. A core in this state freezes from the top, which the core module treats as a regime it does not model ([crystallisation regimes](core_bc.md)).
+- Close to its eutectic the liquidus falls with pressure where the eutectic composition falls fast, down to $-0.64$ K/GPa. A core in this state freezes from the top. With `freezing = "centre"` the core module refuses this regime ([crystallisation regimes](core_bc.md)); with `freezing = "fall"` it follows it with [falling iron crystals](core_iron_snow.md).
 
     Near the eutectic, $dT/dP \approx dT_e/dP - |\partial T/\partial w|\,|dw_e/dP|$. The cases where the liquidus falls are listed in [The slope of the liquidus](../Validation/core_alloy_liquidus.md#the-slope-of-the-liquidus).
 
