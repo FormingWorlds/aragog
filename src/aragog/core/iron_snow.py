@@ -10,10 +10,10 @@ the mass below the shell) and the liquid ``dm_i - chi_i``.
 At each knot of the core-mantle boundary temperature, :func:`advance` takes the shells to the
 fixed point of 4 rules, applied in passes until no rule acts:
 
-1. Front step. The lowest liquid shell on the inner core and the run of liquid shells above it
-   mix; while their composition is below the freezing composition of that shell, the inner core
-   takes the iron that brings it there. A shell that freezes whole hands its sulfur to the
-   liquid above for the same mass of iron.
+1. Front step. The lowest live shell on the inner core (a zone there acts as liquid) and the
+   run of liquid shells above it mix; while their composition is below the freezing
+   composition of that shell, the inner core takes the iron that brings it there. A shell that
+   freezes whole hands its sulfur to the liquid above for the same mass of iron.
 2. Sweep from the top. Liquid below its freezing composition ``F`` crystallises, the iron
    falls, and the light element stays in the mixed layer. Where ``F`` rises outward the shell is
    a zone: it holds its ``F`` and sheds the excess iron. Where it falls outward the layer reaches
@@ -67,7 +67,7 @@ TOL = 1e-13  # composition tolerance of the rules
 GRAD_TOL = 1e-15  # an outward change of F above -GRAD_TOL counts as rising
 ZONE_OPEN = 1e-6  # a zone more than this above F mixes again
 _MIX_TOL = 1e-15  # smallest composition change that counts as a mixing action
-END_TOL = TOL + 2.0 * _MIX_TOL  # the last mixing step of a knot moves x by up to _MIX_TOL
+END_TOL = TOL + 2.0 * _MIX_TOL  # the last mix moves each shell by _MIX_TOL (2 in a pair)
 _BISECT = 64
 _SOLVE_AFTER = 200  # passes before the direct solve
 _MAX_PASSES = 100_000
@@ -299,11 +299,7 @@ def _strip(col: Column, f: np.ndarray, i: int) -> bool:
     m_run, s_run = math.fsum(col.m[run]), math.fsum(col.s[run])
     if col.kind[i] == LIQUID and base == _lowest_live(col) and s_run < (f[base] - TOL) * m_run:
         return True  # the front step acts on this run at the start of the next pass
-    mixed = False
-    if col.kind[i] == ZONE and hi > i and m_run > 0.0:
-        new = col.m[run] * (s_run / m_run)
-        mixed = bool(np.any(np.abs(new - col.s[run]) > _MIX_TOL * col.m[run]))
-        col.s[run] = new
+    mixed = col.kind[i] == ZONE and _mix_run(col, i, hi)
     if target <= 0.0 or m_run <= 0.0 or not s_run < (target - TOL) * m_run:
         return mixed
     iron = m_run - s_run / target
@@ -317,15 +313,15 @@ def _strip(col: Column, f: np.ndarray, i: int) -> bool:
 def _sweep(col: Column, f: np.ndarray) -> bool:
     """Sweep from the top (rule 2). Returns whether it acted."""
     n = col.mass.size
-    acted, dirty = False, True
+    acted, unmixed = False, True
     base = _lowest_live(col)  # no rule of the sweep makes a shell solid
     for i in range(n - 1, -1, -1):
         kind = col.kind[i]
         if kind == SOLID or col.m[i] <= 0.0:
             continue
-        if kind == LIQUID and (dirty or i + 1 == n or col.kind[i + 1] != LIQUID):
+        if kind == LIQUID and (unmixed or i + 1 == n or col.kind[i + 1] != LIQUID):
             acted |= _mix_run(col, *_liquid_run(col, i))  # each run mixes before its cold test
-            dirty = False
+            unmixed = False
         x = col.s[i] / col.m[i]
         below = col.kind[i - 1] if i > 0 else SOLID
         if below != SOLID and col.m[i - 1] > 0.0 and col.s[i - 1] / col.m[i - 1] > x + TOL:
@@ -334,16 +330,16 @@ def _sweep(col: Column, f: np.ndarray) -> bool:
                 col.s[i - 1] = col.m[i - 1] * (s_t / m_t)
                 col.s[i] = s_t - col.s[i - 1]
                 col.kind[i] = LIQUID
-                acted = dirty = True
+                acted = unmixed = True
                 continue
             if kind == ZONE:  # the zone opens and mixes with the richer liquid below it
                 col.kind[i] = LIQUID
-                acted = dirty = True
+                acted = unmixed = True
                 continue
         if f[i] <= 0.0 or (kind == ZONE and x > f[i] + ZONE_OPEN):
             if kind == ZONE:
                 col.kind[i] = LIQUID
-                acted = dirty = True
+                acted = unmixed = True
             continue
         if (
             not x < f[i] - TOL or i == base
@@ -355,15 +351,15 @@ def _sweep(col: Column, f: np.ndarray) -> bool:
             col.m[i] -= iron
             col.kind[i] = ZONE
             _rain(col, i, iron)
-            acted = dirty = True
+            acted = unmixed = True
         elif _strip(col, f, i):
-            acted = dirty = True
+            acted = unmixed = True
     return acted
 
 
 def _mix_run(col: Column, lo: int, hi: int) -> bool:
-    """Mix the liquid shells ``lo`` to ``hi`` to one composition. Returns whether a shell's
-    sulfur moved by more than ``_MIX_TOL`` of its liquid."""
+    """Mix the shells ``lo`` to ``hi`` to one composition. Returns whether a shell's sulfur
+    moved by more than ``_MIX_TOL`` of its liquid."""
     run = slice(lo, hi + 1)
     m_run = math.fsum(col.m[run])
     if hi == lo or m_run <= 0.0:
@@ -374,16 +370,18 @@ def _mix_run(col: Column, lo: int, hi: int) -> bool:
     return moved
 
 
-def _mix(col: Column) -> None:
-    """Mixing (rule 3): each run of liquid shells takes one composition."""
-    i, n = 0, col.mass.size
+def _mix(col: Column) -> bool:
+    """Mixing (rule 3): each run of liquid shells takes one composition. Returns whether a
+    shell's sulfur moved by more than ``_MIX_TOL`` of its liquid."""
+    acted, i, n = False, 0, col.mass.size
     while i < n:
         if col.kind[i] != LIQUID:
             i += 1
             continue
         _, hi = _liquid_run(col, i)
-        _mix_run(col, i, hi)
+        acted |= _mix_run(col, i, hi)
         i = hi + 1
+    return acted
 
 
 def _displace(col: Column) -> bool:
@@ -500,9 +498,7 @@ def _pass(col: Column, f: np.ndarray) -> bool:
     composition included."""
     acted, inside = _front(col, f)
     swept = _sweep(col, f)
-    s = col.s.copy()
-    _mix(col)
-    mixed = bool(np.any(np.abs(col.s - s) > _MIX_TOL * col.m))
+    mixed = _mix(col)
     if inside or swept:
         acted |= _displace(col)
     return acted or swept or mixed

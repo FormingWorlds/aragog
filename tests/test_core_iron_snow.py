@@ -12,6 +12,7 @@ and the refusals of the factory.
 from __future__ import annotations
 
 import math
+from types import SimpleNamespace
 
 import jax
 import numpy as np
@@ -329,16 +330,13 @@ def test_the_sulfur_budget_stops_only_where_sulfur_is_short(f, margin, short, bo
     need = float(np.sum(np.maximum.accumulate(f)))
     held = need * (1.0 - margin if short else 1.0 + margin)
     col = _column(np.ones(f.size), held / f.size)
+    col.kind[0] = snow.ZONE if bottom_zone else snow.LIQUID
     if short and need - held > 1e-9:
         with pytest.raises(RuntimeError, match='no state at this knot'):
             snow._sulfur_budget(col, f)
     elif not short or need - held < 1e-13:
         snow._sulfur_budget(col, f)
-    col.kind[0] = snow.ZONE if bottom_zone else snow.LIQUID
     snow._sulfur_budget(col, np.array([1e-3, *f[1:]]))
-    if bottom_zone and short and need - held > 1e-9:
-        with pytest.raises(RuntimeError, match='no state at this knot'):
-            snow._sulfur_budget(col, f)
 
 
 @pytest.mark.physics_invariant
@@ -436,16 +434,15 @@ def test_the_end_state_check_stops_a_front_past_its_freezing_composition():
     assert tie.s[1] / tie.m[1] == pytest.approx(0.025, abs=1e-12)
 
 
-class _Table:
-    t_end, t_last = 101.0, 100.0
+_TABLE = SimpleNamespace(t_end=101.0, t_last=100.0)
 
 
 def test_the_snow_roots_refuse_a_trial_state_beyond_the_table():
     """The right-hand side of the solver returns 1, a recoverable failure that makes CVODE retry
     a shorter step, for a core temperature below the last knot of the table, and runs otherwise."""
-    state = snow.CoreSnow.__new__(snow.CoreSnow)
-    state.t_min = 200.0
-    roots = snow.SnowRoots(state, lambda y: y[0], lambda t, y: -1.0, lambda: _Table)
+    roots = snow.SnowRoots(
+        SimpleNamespace(t_min=200.0), lambda y: y[0], lambda t, y: -1.0, lambda: _TABLE
+    )
     ran = []
 
     def rhs(t, y, ydot):
@@ -461,8 +458,7 @@ def test_the_snow_roots_refuse_a_trial_state_beyond_the_table():
 def test_the_snow_roots_stop_on_a_returned_state_that_is_not_a_number():
     """A returned state below the last knot or with a NaN temperature stops the call, wherever it
     lies among the returned states; states at or above the last knot pass."""
-    state = snow.CoreSnow.__new__(snow.CoreSnow)
-    roots = snow.SnowRoots(state, lambda y: y[0], None, lambda: _Table)
+    roots = snow.SnowRoots(SimpleNamespace(), lambda y: y[0], None, lambda: _TABLE)
     roots.check(np.array([[150.0, 120.0, 100.0]]))
     for states in ([[math.nan, 150.0]], [[150.0, math.nan]], [[150.0, 99.0]]):
         with pytest.raises(RuntimeError, match='last knot'):
