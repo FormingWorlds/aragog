@@ -326,8 +326,8 @@ def test_earth_inner_core_radius_against_the_present_model(validation_plot):
 @pytest.mark.physics_invariant
 def test_path_stops_when_liquid_reaches_the_eutectic():
     """Bulk sulfur 0.9 of the lowest eutectic composition: within 1000 K a liquid shell reaches
-    its eutectic and the path stops with a message that names the shell and the knot; the knots
-    before it stay."""
+    its eutectic. The table ends on the knot before the last valid one, and when the core
+    reaches that end the path stops with a message that names the shell and the knot."""
     prof = _profiles()
     shells = snow.SnowShells.from_profiles(prof, AlloyLiquidus({'S': 0.01}), n_shells=60)
     x0 = 0.9 * float(shells.x_eutectic.min())
@@ -338,9 +338,11 @@ def test_path_stops_when_liquid_reaches_the_eutectic():
         beta=BETA,
         step=0.5,
     )
+    far = path.t_first - 1000.0
+    table = path.table(far, path.t_first, path.t_first)  # the stop waits for the core
+    assert path.knots[-1] > far and table.t_end == path.knots[-2]
     with pytest.raises(snow.EutecticError, match=r'eutectic.*shell \d+.*K') as err:
-        path.extend(path.t_first - 1000.0)
-    assert path.knots[-1] > path.t_first - 1000.0  # it stopped before the end
+        path.table(far, table.t_end, path.t_first)
     assert f'{path.knots[-1] - path.step:.3f} K' in str(err.value)
     assert path.inner_core.size == path.knots.size > 100
 
@@ -394,15 +396,15 @@ def test_released_heat_does_not_depend_on_the_path_length():
         a.released_at(0.5 * (a.knots[-2] + a.knots[-1]))
 
 
-def _zone_path():
-    """0.01 wt% S on a steep adiabat (alpha 3e-5), 64 shells: from about knot 100, 2 zones at the
-    top lie over a run of liquid at F = 0. At knot 160 the shells need 0.99996 of the sulfur on
-    their freezing composition, at knot 161 1.008 of it."""
+def _zone_path(x0=1e-4):
+    """Sulfur mass fraction ``x0`` on a steep adiabat (alpha 3e-5), 64 shells. At 1e-4, from about
+    knot 100, 2 zones at the top lie over a run of liquid at F = 0; at knot 160 the shells need
+    0.99996 of the sulfur on their freezing composition, at knot 161 1.008 of it."""
     prof = GaussianCoreProfiles(
         rho_cen=13000.0, length_scale=8e6, r_cmb=3480e3, p_cmb=136e9, alpha=3e-5, c_p=850.0
     )
-    shells = snow.SnowShells.from_profiles(prof, AlloyLiquidus({'S': 1e-4}), n_shells=64)
-    return snow.SnowPath(shells, 1e-4, latent_heat=7.5e5, beta=0.8)
+    shells = snow.SnowShells.from_profiles(prof, AlloyLiquidus({'S': x0}), n_shells=64)
+    return snow.SnowPath(shells, x0, latent_heat=7.5e5, beta=0.8)
 
 
 @pytest.mark.physics_invariant
@@ -441,6 +443,18 @@ def test_the_table_keeps_the_knots_before_a_stop_until_the_core_reaches_them():
     with pytest.raises(snow.SulfurBudgetError, match='no state at this knot'):
         path.table(far, table.t_end, path.t_first)
     assert len(path.knots) == 161
+
+
+def test_a_path_with_3_valid_knots_builds_its_table():
+    """At 1e-6 S the path stops at knot 3. 3 valid knots are the fewest that build a table: it
+    ends at knot 1, and the stop is raised when the core reaches that end."""
+    path = _zone_path(1e-6)
+    far = path.t_first - 200 * path.step
+    table = path.table(far, path.t_first, path.t_first)
+    assert len(path.knots) == 3
+    assert table.n == 3 and table.t_end == path.knots[1] and table.t_last == path.knots[2]
+    with pytest.raises(snow.SulfurBudgetError, match='no state at this knot'):
+        path.table(far, table.t_end, path.t_first)
 
 
 def test_a_stop_raised_again_keeps_a_short_traceback():
@@ -513,13 +527,15 @@ def test_a_stop_within_2_knots_of_the_first_crystals_raises_at_once(monkeypatch)
 def test_the_path_stops_where_the_liquid_passes_the_density_bound():
     """With beta = 0.2 / 0.031 the bulk factor 1 - beta x0 is 0.806; at knot 30 the richest
     liquid passes 0.031, where the factor falls below 0.8, the bound of the core alloy density
-    law, and the path stops with the knots before it. A bulk factor below the bound is refused
-    when the path is built."""
+    law, and the path stops with the knots before it when the core reaches the end of the
+    table. A bulk factor below the bound is refused when the path is built."""
     shells = _path(0.03).shells
     path = snow.SnowPath(shells, 0.03, latent_heat=LATENT, beta=0.2 / 0.031, step=0.5)
+    far = path.t_first - 60.0
+    table = path.table(far, path.t_first, path.t_first)  # the stop waits for the core
+    assert len(path.knots) == 30 and table.t_end == path.knots[28]
     with pytest.raises(snow.DensityFactorError, match='density factor'):
-        path.extend(path.t_first - 60.0)
-    assert len(path.knots) == 30
+        path.table(far, table.t_end, path.t_first)
     with pytest.raises(ValueError, match='density factor'):
         snow.SnowPath(shells, 0.03, latent_heat=LATENT, beta=0.2 / 0.0299)
 

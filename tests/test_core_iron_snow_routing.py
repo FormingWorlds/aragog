@@ -14,6 +14,7 @@ import json
 import pathlib
 import sys
 
+import jax
 import numpy as np
 import pytest
 
@@ -73,6 +74,20 @@ def test_alloy_budget_is_unchanged(name, extra):
     for key, ref in stored.items():
         _assert_matches(key, got[key], ref)
     assert max(stored['latent_capacity']) > 0.0 and max(stored['r_icb']) > 0.0
+
+
+def test_pure_iron_with_fall_builds_the_present_budget():
+    """Pure iron with ``freezing = 'fall'`` takes the present model: the same leaves, the same
+    rate to the bit, and no shell state."""
+    a = build_core_module_budget(CASES['earth_pure'], **GEOMETRY)
+    b = build_core_module_budget({**CASES['earth_pure'], 'freezing': 'fall'}, **GEOMETRY)
+    leaves_a, leaves_b = jax.tree_util.tree_leaves(a), jax.tree_util.tree_leaves(b)
+    assert len(leaves_a) == len(leaves_b)
+    for x, y in zip(leaves_a, leaves_b):
+        np.testing.assert_array_equal(np.asarray(x), np.asarray(y))
+    for t in (5000.0, 4000.0):
+        assert float(a.dtcmb_dt(t, 1e13)) == float(b.dtcmb_dt(t, 1e13))
+    assert b.snow is None
 
 
 if __name__ == '__main__' and '--write' in sys.argv:

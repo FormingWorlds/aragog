@@ -833,19 +833,6 @@ def test_default_and_centre_build_the_same_budget(extra):
     assert getattr(b, 'snow', None) is None
 
 
-def test_pure_iron_with_fall_builds_the_present_budget():
-    """Pure iron with ``freezing = 'fall'`` takes the present model: the same leaves, the same
-    rate to the bit, and no shell state."""
-    plain = {'melting_curve': 'alloy', 'w_S': 0.0, 'latent_heat': 7.0e5}
-    a = _make({**plain, 'D_S': 0.0})
-    b = _make({**plain, 'freezing': 'fall', 'D_S': 0.0})
-    for x, y in zip(jax.tree_util.tree_leaves(a), jax.tree_util.tree_leaves(b)):
-        np.testing.assert_array_equal(np.asarray(x), np.asarray(y))
-    for t in (5000.0, 4000.0):
-        assert float(a.dtcmb_dt(t, 1e13)) == float(b.dtcmb_dt(t, 1e13))
-    assert getattr(b, 'snow', None) is None
-
-
 def test_fall_builds_the_shell_model():
     """``freezing = 'fall'`` with sulfur builds the shell model on the budget's structure."""
     budget = _make(FALL)
