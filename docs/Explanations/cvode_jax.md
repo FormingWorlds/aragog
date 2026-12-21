@@ -2,7 +2,7 @@
 
 The default integrator in Aragog is SUNDIALS CVODE via [`sundials4py`](https://pypi.org/project/sundials4py/7.9.0/). CVODE uses Newton iteration to solve the implicit equations at each step.
 
-The Jacobian describes how the rates of change respond to the state of the mantle. Aragog can supply an analytic Jacobian through JAX or let CVODE estimate it by finite differences.
+The Jacobian describes how the rates of change respond to changes in the state variables, including mantle entropy and, for a coupled core, core temperature. Aragog can supply an analytic Jacobian through JAX or let CVODE estimate it by finite differences.
 
 ## Why CVODE
 
@@ -10,13 +10,15 @@ The mantle equations are stiff. Near the rheological transition, at melt fractio
 
 ## Newton settings
 
-With finite differences or a stratified core, the entropy solver uses the CVODE defaults for the Newton convergence coefficient, the interval between linear solver setups and the interval between Jacobian updates. With finite differences, a stricter convergence test can force repeated step reductions even as the Newton correction decreases. In a stratified core, round-off in neighbouring shell temperatures can change the heat flux enough to keep the Newton correction above a strict convergence threshold. This effect can cause repeated step reductions as the integration tolerances decrease.
+With finite differences or a stratified core, the entropy solver uses the CVODE defaults for the Newton convergence coefficient, the interval between linear solver setups and the interval between Jacobian updates. For example, in the `abe_mixed_lookup.cfg` run with finite differences, a coefficient of `1e-6` led to repeated convergence failures. The Newton correction decreased but remained too large after 10 iterations. In a stratified core, round-off in neighbouring shell temperatures can change the heat flux enough to keep the Newton correction above a strict convergence threshold. This effect can cause repeated step reductions as the integration tolerances decrease.
 
 With an analytic Jacobian and no stratified core, the entropy solver uses a dimensionless convergence coefficient of `1e-6` (`NonlinConvCoef`) and requests a linear solver setup every step (`LSetupFrequency = 1`). It also requests a fresh Jacobian every step (`JacEvalFrequency = 1`).
 
 CVODE checks the Jacobian interval when it sets up the linear solver. To request a fresh Jacobian at each step with any core model, call `solver.set_cvode_newton_options(lsetup_frequency=1, jac_eval_frequency=1)` before `solve()`.
 
-In the [solid-state convection tutorial](../Tutorials/solid_state_convection.md), the three solves on one CPU used finite differences. With a convergence coefficient of `1e-6` and a linear solver setup every step, they took 1330 s with a Jacobian update every step and 100 s with a 50-step interval. Both runs gave the same 15 lines of output. A separate reference run with the CVODE defaults for all three controls took 68 s. It used a different convection law and differed in the first two lines of output.
+In the [solid-state convection tutorial](../Tutorials/solid_state_convection.md), the three solves on one CPU used finite differences. With a convergence coefficient of `1e-6` and a linear solver setup every step, they took 1330 s with a Jacobian update every step and 100 s with a 50-step interval. Both runs gave the same 15 lines of output. A separate reference run with the CVODE defaults for all three controls took 68 s. The reference used a sharp switch for the onset of convection. Its peak heat fluxes and peak eddy diffusivity differed in the printed output, so its timing cannot isolate the effect of the Newton settings.
+
+## If the CVODE binding is missing
 
 If Aragog cannot import `sundials4py`, the entropy solver uses SciPy `BDF` for a stratified core and `Radau` otherwise. The import warning names Radau in both cases. The next solver message at `INFO` level gives the method in use. A stratified core rejects an explicit request for `energy.solver_method = "radau"`.
 

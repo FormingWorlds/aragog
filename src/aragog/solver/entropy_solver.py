@@ -128,7 +128,9 @@ def _cvode_options(
     banded: bool,
     jacfn: 'Callable | None' = None,
 ) -> dict:
-    """Return CVODE options for an entropy call without a stratified core.
+    """Return base CVODE options for a replay without a stratified core.
+
+    The caller supplies root functions, the Jacobian callback and any overrides separately.
 
     BDF to order 2: orders 1 and 2 are A-stable, while orders 3 to 5 have stability gaps near the
     imaginary axis that the phase-boundary discontinuities of the right-hand side can reach.
