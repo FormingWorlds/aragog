@@ -2,21 +2,19 @@
 
 ## What this page checks
 
-This page checks the model of falling iron crystals in a core with sulfur, `freezing = 'fall'` ([explanation](../Explanations/core_iron_snow.md)). The model decides where iron freezes in the core, how large the inner core grows, and how much heat the crystals release as the core cools.
+This page checks the model of falling iron crystals in a core with sulfur, `freezing = 'fall'` ([explanation](../Explanations/core_iron_snow.md)): where iron freezes in the core, how large the inner core grows, and how much heat the crystals release as the core cools. Validation here means that a test runs the code on a case where the right answer is known from another source, and checks that the code gives that answer. The sources are a hand calculation from the sulfur balance, a second program that implements the same rules apart from Aragog, and the inner-core model that Aragog uses with `freezing = 'centre'`. A wrong rule gives a wrong inner-core size and a wrong heat release, and both change how fast the core cools and the heat flow into the mantle. Each case says why the check exists, what it tests, how we know the right answer and why it matters, then shows a plot and the test details.
 
-Validation here means that a test runs the code on a case where the right answer is known from another source, and checks that the code gives that answer. The sources are a hand calculation from the sulfur balance, a second program that implements the same rules apart from Aragog, and the inner-core model that Aragog uses with `freezing = 'centre'`.
+## The core of the tests
 
-A wrong rule gives a wrong inner-core size and a wrong heat release. Both change how fast the core cools, and so the heat flow into the mantle.
+The tests on columns of a few shells are in `tests/test_core_iron_snow.py`. The tests on a cooling core are in `tests/test_core_iron_snow_path.py`, and the same core at 800 shells is in `tests/test_core_iron_snow_slow.py` (slow tier). That core has a Gaussian density profile and a power-law adiabat:
 
-Each case says why the check exists, what it tests, how we know the right answer and why it matters, then shows a plot and the test details.
+- central density 12,500 kg/m$^3$ and density length scale 7,200 km;
+- core-mantle boundary (CMB) at a radius of 3,480 km and a pressure of 136 GPa;
+- thermal expansivity $1.35 \times 10^{-5}$ K$^{-1}$ and specific heat capacity $c_p = 840$ J/(kg K);
+- latent heat of iron $7 \times 10^5$ J/kg;
+- compositional expansivity of sulfur $\beta_S$ 0.5 in the path tests and 7/13.85 in the slow tests.
 
-Test files:
-
-- `tests/test_core_iron_snow.py`, columns of a few shells
-- `tests/test_core_iron_snow_path.py`, a Gaussian Earth-like core
-- `tests/test_core_iron_snow_slow.py`, the same core at 800 shells (slow tier)
-
-The Gaussian Earth-like core of the path and slow tests has a central density of 12,500 kg/m$^3$, a length scale of 7,200 km, a CMB radius of 3,480 km at 136 GPa, a thermal expansivity of $1.35 \times 10^{-5}$ K$^{-1}$, $c_p = 840$ J/(kg K) and a power-law adiabat. The latent heat is $7 \times 10^5$ J/kg; $\beta_S$ is 0.5 in the path tests and 7/13.85 in the slow tests. The [tutorial](../Tutorials/core_iron_snow.md) uses the default profile (length scale 7,272 km, exact adiabat), so its numbers differ from those of this page.
+The [tutorial](../Tutorials/core_iron_snow.md) uses the default profile (length scale 7,272 km, exact adiabat), so its numbers differ from those of this page.
 
 ## The rule on a column of 7 shells
 
@@ -31,7 +29,7 @@ The Gaussian Earth-like core of the path and slow tests has a central density of
 ![Sulfur mass fraction of shells 1 to 6: start, freezing composition, end state of Aragog and end state from the sulfur balance.](../assets/validation/core_iron_snow_seven_shells.svg#only-light)
 ![Sulfur mass fraction of shells 1 to 6: start, freezing composition, end state of Aragog and end state from the sulfur balance.](../assets/validation/core_iron_snow_seven_shells_dark.svg#only-dark)
 
-**How to read the plot.** Each shell has 4 marks: the start (squares; 0.031 in the zone of shell 1, 0.02 above it), its freezing composition $F$ (triangles), and the end state of the code (dots) and of the sulfur balance (bars). The test asserts the dots and the inner core. A pass puts each dot on its bar.
+**How to read the plot.** The x axis is the shell number and the y axis the sulfur mass fraction. Each shell has 4 marks: the start (squares; 0.031 in the zone of shell 1, 0.02 above it), its freezing composition $F$ (triangles), and the end state of the code (dots) and of the sulfur balance (bars). The test asserts the dots and the inner core. A pass puts each dot on its bar.
 
 ??? info "Test details"
     - Reference: sulfur balance, by hand.
@@ -85,7 +83,7 @@ The Gaussian Earth-like core of the path and slow tests has a central density of
 
 **Why this check exists.** Without sulfur, the shell model must grow the same inner core as the standard model, so a fault in the shell masses or in the step grid shows here first.
 
-**What it tests.** The same core of 160 shells with 0 and $10^{-4}$ wt% S, cooled 100 K. At each step, the inner-core boundary of the shells must lie within 1 shell of the boundary of the `'centre'` model.
+**What it tests.** The same core of 160 shells with 0 and $10^{-4}$ wt% S, cooled 100 K. At each step, the inner-core boundary of the shells must lie within 1 shell of the boundary of the `'centre'` model. The test builds the shell model directly: a run configured with pure iron and `freezing = 'fall'` uses the `'centre'` model.
 
 **How we know the right answer.** The `'centre'` model finds the inner-core boundary as the radius where the adiabat crosses the melting curve, on the continuous profile ([core boundary condition modes](../Explanations/core_bc.md#inner-core-growth-and-the-melting-curve)).
 
@@ -94,7 +92,7 @@ The Gaussian Earth-like core of the path and slow tests has a central density of
 ![Inner-core boundary in shells against cooling for both models, and their difference, for 0 and 0.0001 wt% S.](../assets/validation/core_iron_snow_pure_iron_front.svg#only-light)
 ![Inner-core boundary in shells against cooling for both models, and their difference, for 0 and 0.0001 wt% S.](../assets/validation/core_iron_snow_pure_iron_front_dark.svg#only-dark)
 
-**How to read the plot.** The top panel shows the boundary of both models for pure iron; it passes 71 shells at 100 K. The lower panel shows the difference for both sulfur contents; the 2 lines lie on top of each other. The shells hold the boundary at a shell edge until the next shell freezes, so the difference saws between $-0.5$ and $0.5$ shells. The tolerance is 1 shell.
+**How to read the plot.** The x axis is the cooling below the first crystals in K. The top panel shows the inner-core boundary of both models in shells for pure iron; it passes 71 shells at 100 K. The lower panel shows the difference for both sulfur contents; the 2 lines lie on top of each other. The shells hold the boundary at a shell edge until the next shell freezes, so the difference saws between $-0.5$ and $0.5$ shells. The tolerance is 1 shell.
 
 ??? info "Test details"
     - Reference: inner-core boundary of `freezing = 'centre'` on the continuous profile.
@@ -115,7 +113,7 @@ The Gaussian Earth-like core of the path and slow tests has a central density of
 ![Inner-core radius against cooling for both models, and their relative difference.](../assets/validation/core_iron_snow_earth_inner_core.svg#only-light)
 ![Inner-core radius against cooling for both models, and their relative difference.](../assets/validation/core_iron_snow_earth_inner_core_dark.svg#only-dark)
 
-**How to read the plot.** The top panel shows the radius of both models; at 150 K it is 1,895.3 km in the `'centre'` model and 1,896.1 km in the shells. The lower panel shows the relative difference where the inner core spans 20 shells or more, 298 steps. The largest difference is 1.28 %, at the smallest radii.
+**How to read the plot.** The x axis is the cooling below the first crystals in K. The top panel shows the inner-core radius of both models; at 150 K it is 1,895.3 km in the `'centre'` model and 1,896.1 km in the shells. The lower panel shows the relative difference where the inner core spans 20 shells or more, 298 steps. The largest difference is 1.28 %, at the smallest radii.
 
 ??? info "Test details"
     - Reference: `freezing = 'centre'` with $D_S = 0$.
