@@ -296,6 +296,19 @@ def test_power_law_refuses_the_labrosse_pressure():
         assert prof.pressure_mode == 'labrosse'
 
 
+def test_the_power_law_slope_refuses_the_constant_alpha_modes():
+    """``dlnt_dr`` is the slope of the power law; the other modes get a clear error, and the
+    power law gives the negative slope ``-n rho g / (P + P_h)`` [1/m]."""
+    for mode in ('exact', 'small_radius'):
+        with pytest.raises(ValueError, match="adiabat_mode = 'power_law'"):
+            GaussianCoreProfiles(**EARTH, adiabat_mode=mode).dlnt_dr(1.7e6)
+    prof = _power()
+    r = 1.7e6
+    want = -prof.adiabat_exponent * prof.density(r) * prof.gravity(r)
+    want /= prof.pressure(r) + prof.adiabat_pressure_shift
+    assert float(prof.dlnt_dr(r)) == pytest.approx(float(want), rel=1e-12)
+
+
 def test_tabulated_profile_refuses_a_pressure_shift():
     """A tabulated adiabat cannot use a pressure shift in Pa."""
     with pytest.raises(ValueError, match='adiabat_pressure_shift.*paleos'):

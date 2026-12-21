@@ -35,8 +35,8 @@ def test_the_model_meets_the_printed_entropy_and_heat_capacity():
 
 
 def test_an_isentrope_must_rise_in_pressure():
-    """An end pressure at or below the start pressure [GPa] is refused, not extrapolated."""
-    for p_end in (100.0, 136.0):
+    """An end pressure at or below the start pressure [GPa], or NaN, is refused, not extrapolated."""
+    for p_end in (100.0, 136.0, float('nan')):
         with pytest.raises(ValueError, match='p_end'):
             li.isentrope(136.0, 4000.0, p_end)
 
