@@ -293,20 +293,13 @@ class GaussianCoreProfiles:
         return t_cmb * jnp.exp((self.r_cmb**2 - r**2) / self.d_scale**2)
 
     def dlnt_dr(self, r):
-        """``d ln T / dr`` [1/m] of the adiabat: ``-alpha g / c_p`` with the gravity of the mode,
-        or ``-n_inf rho g / (P + P_h)`` for the power law; independent of ``T_cmb``."""
-        r = jnp.asarray(r)
-        if self.adiabat_mode == 'power_law':
-            return self._power_law(r, 1.0)[1]
-        g = (
-            self.gravity(r)
-            if self.adiabat_mode == 'exact'
-            else 4.0 * jnp.pi / 3.0 * G * self.rho_cen * r
-        )
-        return -self.alpha * g / self.c_p
+        """``d ln T / dr`` [1/m] of the power law, ``-n_inf rho g / (P + P_h)``, independent of
+        ``T_cmb``; only for ``adiabat_mode = 'power_law'``."""
+        return self._power_law(jnp.asarray(r), 1.0)[1]
 
     def adiabat_gradient(self, r, t_cmb):
-        """``dT/dr`` [K/m] of the adiabat, ``T d ln T / dr`` (see ``dlnt_dr``)."""
+        """``dT/dr`` [K/m] of the adiabat, ``-alpha g T / c_p`` with the gravity of the mode, or
+        ``T d ln T / dr`` for the power law."""
         r = jnp.asarray(r)
         if self.adiabat_mode == 'power_law':
             temperature, slope = self._power_law(r, t_cmb)
