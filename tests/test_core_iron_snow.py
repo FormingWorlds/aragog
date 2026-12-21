@@ -645,8 +645,8 @@ def test_fall_builds_the_shell_model():
 
 def test_fall_refuses_the_inner_core_of_the_centre_model():
     """With falling crystals the shells hold the inner core: the budget refuses the radius,
-    onset, freeze-out and nucleation of the centre model and the terms built on them, and
-    CoreModule refuses the budget; the field strength reads only the CMB flow and stays."""
+    onset, freeze-out, superheat and nucleation of the centre model and the terms built on
+    them, and CoreModule refuses the budget; the field strength reads only the CMB flow."""
     from aragog.core import CoreEntropyBudget, crystallization_regime
     from aragog.core.module import CoreModule
 
@@ -659,6 +659,7 @@ def test_fall_refuses_the_inner_core_of_the_centre_model():
         't_onset': lambda: budget.t_onset,
         't_freeze': lambda: budget.t_freeze,
         'nucleation_factor': lambda: budget.nucleation_factor(t),
+        'superheat': lambda: budget.superheat(1000e3, t),
         'latent_capacity': lambda: budget.latent_capacity(t),
         'regime': lambda: crystallization_regime(budget, t),
         'entropy_margin': lambda: entropy.entropy_margin(t, 1e13),
