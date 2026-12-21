@@ -518,6 +518,8 @@ def item9_cvode_onset(output_points: int = 130) -> None:
             cvode_output_points=output_points,
         )
         solver.parameters.solver.rtol = rtol
+        # The heat residual measures the integration error with a fresh Jacobian each step.
+        solver.set_cvode_newton_options(lsetup_frequency=1, jac_eval_frequency=1)
         budget, n = solver._core_module_budget, solver._n_stag
         t_on = float(budget.t_onset)
         solver.set_initial_core_temperature(t_on + 2.0)

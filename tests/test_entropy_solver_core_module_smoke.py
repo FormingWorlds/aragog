@@ -18,7 +18,7 @@ import math
 import numpy as np
 import pytest
 
-from tests.conftest import entropy_eos_copy, needs_eos
+from tests.conftest import entropy_eos_copy, mixing_length_profile_for, needs_eos
 
 pytestmark = [pytest.mark.smoke, needs_eos]
 
@@ -117,7 +117,7 @@ def _build(
         outer_radius=6.371e6,
         inner_radius=3.480e6,
         number_of_nodes=n_nodes,
-        mixing_length_profile='nearest_boundary',
+        mixing_length_profile=mixing_length_profile_for(core_bc),
         core_density=core_density,
         eos_method=1,
         # the uniform mesh by default: the reference numbers of the tests
@@ -404,7 +404,7 @@ def test_core_module_cvode_solve_crosses_the_inner_core_onset(shared_eos):
 
 STRATIFIED_PARAMS = {**CORE_MODULE_PARAMS, 'stratification': True, 'k_core': 130.0}
 needs_cvode = pytest.mark.skipif(
-    importlib.util.find_spec('scikits_odes_sundials') is None, reason='needs CVODE'
+    importlib.util.find_spec('sundials4py') is None, reason='needs CVODE'
 )
 
 
@@ -492,10 +492,14 @@ def _assert_converges(loose, tight, s_loose, s_tight):
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('stratified', [False, True])
 def test_a_call_across_the_onset_converges_with_the_tolerance(shared_eos, stratified):
-    """A 3 yr call of a core 0.05 K above the onset over a liquid base, with the entropy of
-    fusion of the test cores (170 J/kg/K), crosses the onset to 0.039 K below it: its ledger
-    residual falls at least 20 times to below 1e-5 at 1000 times tighter tolerances (measured
-    -1.25e-5 to -1.37e-7, stratified -4.9e-6 to -4.8e-8)."""
+    """Start the core 0.05 K above onset and integrate for 3 yr to about 0.039 K below it.
+
+    The uniform mantle entropy exceeds the liquidus value at the CMB by 300 J/kg/K.
+    Onset is 300 K above the initial mantle base temperature. Fusion entropy is 170 J/kg/K.
+    With NumPy and CVODE finite differences, the signed residuals at the default and
+    1000 times smaller tolerances are -1.32e-5 and -1.36e-7 without a layer (macOS)
+    and -4.84e-6 and -4.81e-8 with a stratified layer (Linux).
+    """
     params = UNENRICHED_PARAMS | dict(
         melting_curve='quadratic', t_m0=1.0, t_m1=2.55e-12, t_m2=0.0
     )
@@ -941,7 +945,7 @@ def test_core_module_solves_through_cvode(shared_eos):
     production path PROTEUS actually runs, which the scipy-only tests
     never touch, including the N+2 sparsity and nondim scales under
     CVODE."""
-    pytest.importorskip('scikits_odes_sundials')
+    pytest.importorskip('sundials4py')
     cv = _build(
         'core_module',
         shared_eos,
@@ -1017,7 +1021,7 @@ def test_core_module_solves_through_cvode_with_jax_jacobian(shared_eos):
     the production path that removes the FD-Jacobian wall-clock penalty;
     a factory rejection would still pass a bare completes-check via the
     fallback, which is why the call counter is asserted."""
-    pytest.importorskip('scikits_odes_sundials')
+    pytest.importorskip('sundials4py')
     pytest.importorskip('equinox')
     import sys
     from pathlib import Path

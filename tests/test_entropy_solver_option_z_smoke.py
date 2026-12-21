@@ -38,8 +38,8 @@ needs_eos = pytest.mark.skipif(
     reason=f'SPIDER P-S tables not found at {EOS_DIR}.',
 )
 needs_cvode = pytest.mark.skipif(
-    not pytest.importorskip('scikits_odes_sundials', reason='scikits_odes_sundials missing'),
-    reason='scikits-odes-sundials missing',
+    not pytest.importorskip('sundials4py', reason='sundials4py missing'),
+    reason='sundials4py missing',
 )
 
 pytestmark = [pytest.mark.smoke, needs_eos]
@@ -79,6 +79,8 @@ def test_solve_with_option_z_factory_registered_completes():
     # PROTEUS's AragogRunner wires this up; here we inline the
     # equivalent so the test is self-contained.
     n_stag = solver._n_stag
+
+    callbacks = []
 
     def factory(scales, core_bc_mode):
         # Build minimal MeshArrays + BoundaryParams matching the
@@ -130,18 +132,20 @@ def test_solve_with_option_z_factory_registered_completes():
         )
         rhs_fn, jac_fn, info = build_jax_rhs_and_jacobian(
             eos_jax=eos_jax,
-            phase_params=PhaseParams(),
+            phase_params=PhaseParams(cmb_from_node_1=True),  # the CMB rule of inner_bc_type 2
             mesh_arrays=mesh_arr,
             boundary_params=bc,
             heating_array=np.zeros(n_stag),
             scales=scales,
             core_bc_mode=core_bc_mode,
         )
+        callbacks.append(info)
         return rhs_fn, jac_fn
 
     solver.set_jax_cvode_factory(factory)
     solver.solve()
 
+    assert callbacks and all(c['rhs_calls'] and c['jac_calls'] for c in callbacks)
     sol = solver._solution
     assert sol is not None
     assert sol.status == 0, f'Option Z solve returned status={sol.status}; expected 0 (success)'

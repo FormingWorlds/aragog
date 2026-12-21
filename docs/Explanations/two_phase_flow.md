@@ -113,7 +113,7 @@ $$
 F_\mathrm{mix} = -\kappa_c\,\rho\,T_\mathrm{fus}\,\Delta S_\mathrm{fus}\,\frac{\partial \phi}{\partial r}.
 $$
 
-- $\kappa_c$ is the chemical eddy diffusivity (m$^2$ s$^{-1}$): the mixing-length $\kappa_h$ before the floor and before the factor `eddy_diffusivity_thermal`, times `eddy_diffusivity_chemical`. Where that setting is negative, $\kappa_c$ is its magnitude on every node.
+- $\kappa_c$ is the chemical eddy diffusivity (m$^2$ s$^{-1}$), set by `eddy_diffusivity_chemical` ([Heat transport](heat_transport.md#phase-modulated-floor)); with $w > 0$ the [switch](mixing_length.md#no-eddy-flux-on-a-stable-face) weights it by $r$, which is 0 on a stable face.
 - $\rho$ is the density (kg m$^{-3}$) and $\Delta S_\mathrm{fus} = S_\mathrm{liq} - S_\mathrm{sol}$ the entropy of fusion (J kg$^{-1}$ K$^{-1}$) at the local pressure.
 - $T_\mathrm{fus}$ is the fusion temperature (K), the mean of the solidus and liquidus temperatures at the pressure of the face. The EOS defines the latent heat as $L = T_\mathrm{fus}\,\Delta S_\mathrm{fus}$, so $\rho\,T_\mathrm{fus}\,\Delta S_\mathrm{fus} = \rho L$, the latent heat per volume.
 
@@ -139,7 +139,7 @@ The cell melt fractions give a flux that is exactly 0 between 2 cells of pure me
 
 - The cell melt fraction lies in $[0, 1]$ and never falls when $g$ grows.
 - The second derivative of the cell melt fraction jumps at $g = -0.02$, $-0.01$, $1.01$ and $1.02$.
-- For a positive `eddy_diffusivity_chemical` and a convective threshold $D > 0$, the flux of a mush jumps where $\partial S/\partial r$ changes sign: on the unstable side the minimum drive keeps $\kappa_c$ at its value for $D$ as $\partial S/\partial r \to 0$, while on the stable side $\kappa_c$ is 0 ([Convection](heat_transport.md#convection-mixing-length-theory)). A [Known limit of the Validation page](../Validation/mixing_flux.md#a-moving-front-under-the-mixing-length-eddy-diffusivity) gives the size of the jump on a test state.
+- For a positive `eddy_diffusivity_chemical` and a convective threshold $D > 0$, the flux of a mush jumps where $\partial S/\partial r$ changes sign: on the unstable side the minimum drive keeps $\kappa_c$ at its value for $D$ as $\partial S/\partial r \to 0$, while on the stable side $\kappa_c$ is 0 ([Convection](heat_transport.md#the-hard-switch-and-the-convective-threshold)). A [Known limit of the Validation page](../Validation/mixing_flux.md#a-moving-front-under-the-mixing-length-eddy-diffusivity) gives the size of the jump on a test state.
 - In one run with the PALEOS MgSiO$_3$ tables, whose liquidus entropy falls above 164.8 GPa, the solve slowed down near the liquidus. The [Known limit](../Validation/mixing_flux.md#known-limit-speed-under-a-falling-liquidus) gives the numbers; the cause is open ([aragog#133](https://github.com/FormingWorlds/aragog/issues/133)).
 
 **Where this is checked.** [Mixing flux](../Validation/mixing_flux.md).

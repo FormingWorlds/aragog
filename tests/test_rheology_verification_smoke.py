@@ -20,6 +20,9 @@ _R = 8.314462618
 def test_0d_stagnant_lid_reference_and_yield_thinning(validation_plot) -> None:
     """Compare 1-D stagnant-lid cooling and yield thinning against the 0-D reference model.
 
+    At 1.5625 Myr, rtol 1e-8 gives an interior temperature about 0.03 K below
+    the result at rtol 1e-10. Both 25 Myr trajectories use rtol 1e-9 and atol scale 0.1.
+
     The comparison fails the derived 0-D reference bounds on both the 4.5 Gyr secular
     cooling trajectory (5 % on T_i, 22 % on d_lid) and the steady-state yield-ceiling
     thinning ratio (11 % at 0.5 * tau_d_lid against 0.5**(1/3) = 0.7937):
@@ -44,7 +47,7 @@ def test_0d_stagnant_lid_reference_and_yield_thinning(validation_plot) -> None:
 
     This test verifies the Korenaga (2009) Table 1 a_nu provenance and published
     Solomatov & Moresi (2000) a_nu = 0.53 reference trajectory, runs a live 25 Myr 1-D
-    trajectory integration against the 5-start round-off spread tolerance, and evaluates
+    trajectory integration against an independent reference, and evaluates
     live 1-D yielded states (E300 N = 100 steady states and the 1601.47 K spherical
     cooling state at 0.5 * tau_d_lid) so loss of lid yielding is caught directly.
     """
@@ -243,7 +246,7 @@ def test_0d_stagnant_lid_reference_and_yield_thinning(validation_plot) -> None:
             cmb_cell_thickness=0.0,
             surface_cell_thickness=0.0,
         ),
-        energy=dataclasses.replace(base_params.energy, kappah_floor=0.0),
+        energy=dataclasses.replace(base_params.energy, kappah_floor=0.0, mlt_switch_width=0.0),
         phase_solid=dataclasses.replace(
             base_params.phase_solid, viscosity=p0d.viscosity_solid, rheology=rheo_cal
         ),
@@ -288,10 +291,13 @@ def test_0d_stagnant_lid_reference_and_yield_thinning(validation_plot) -> None:
 
     params_25m = dataclasses.replace(
         params_1d,
-        solver=dataclasses.replace(params_1d.solver, start_time=0.0, end_time=25.0e6),
+        solver=dataclasses.replace(
+            params_1d.solver, start_time=0.0, end_time=25.0e6, rtol=1.0e-9
+        ),
     )
     sol_25m = EntropySolver(params_25m, entropy_eos=None)
     sol_25m._cvode_output_points = int(seg_spread['n_output_points'])
+    sol_25m._atol_sf = 0.1
     sol_25m.initialize()
     for ph in (sol_25m.state.phase_basic, sol_25m.state.phase_staggered):
         ph.pressure[:] = p0d.p_i_ref
@@ -308,23 +314,11 @@ def test_0d_stagnant_lid_reference_and_yield_thinning(validation_plot) -> None:
         ti_25m.append(float(sol_25m.state._lid_state['T_i']))
         dlid_25m.append(float(sol_25m.state._lid_state['d_lid']))
         ftop_25m.append(float(sol_25m.state._heat_flux[-1]))
-    tr_400 = data['trajectory_calibrated_400Myr']['trajectory']
-    np.testing.assert_allclose(
-        t_25m, np.asarray(tr_400['t_yr'][:17], dtype=float), rtol=1.0e-12
-    )
-    np.testing.assert_allclose(
-        np.asarray(ti_25m), np.asarray(tr_400['T_i_1d_K'][:17], dtype=float), rtol=tol_seg
-    )
-    np.testing.assert_allclose(
-        np.asarray(dlid_25m[1:]),
-        np.asarray(tr_400['d_lid_1d_m'][1:17], dtype=float),
-        rtol=tol_seg,
-    )
-    np.testing.assert_allclose(
-        np.asarray(ftop_25m),
-        np.asarray(tr_400['F_top_1d_W_m2'][:17], dtype=float),
-        rtol=tol_seg,
-    )
+    segment = json.loads(ref_path.with_name('ssc_25Myr.json').read_text(encoding='utf-8'))
+    np.testing.assert_allclose(t_25m, segment['t_yr'], rtol=1.0e-12)
+    np.testing.assert_allclose(ti_25m, segment['T_i_K'], rtol=tol_seg)
+    np.testing.assert_allclose(dlid_25m[1:], segment['d_lid_m'][1:], rtol=tol_seg)
+    np.testing.assert_allclose(ftop_25m, segment['F_top_W_m2'], rtol=tol_seg)
 
     # 4. Pinned and live (E300, N = 100) steady-state yield-ceiling thinning ratios at (0.25, 0.25)
     steady_thinning = data['steady_yield_thinning']
@@ -389,6 +383,7 @@ def test_0d_stagnant_lid_reference_and_yield_thinning(validation_plot) -> None:
                 solver_method='cvode',
                 use_jax_jacobian=False,
                 kappah_floor=0.0,
+                mlt_switch_width=0.0,
             ),
             initial_condition=_InitialConditionParameters(
                 initial_condition=1, surface_temperature=ti_nom_m, basal_temperature=ti_nom_m
@@ -795,10 +790,10 @@ def test_solid_state_convection_tutorial_blocks_run_and_match_page(monkeypatch, 
     captured = capsys.readouterr().out
     expected_lines = [
         'Rheology off: status=0, eta_surf=3.000e+17 Pa s, eta_cmb=1.664e+17 Pa s, '
-        'eta_diff_cmb=3.000e+17 Pa s, max_jconv=161063.04 W/m^2, max_kappah=15.6253 m^2/s, '
+        'eta_diff_cmb=3.000e+17 Pa s, max_jconv=161062.05 W/m^2, max_kappah=15.6251 m^2/s, '
         'T_magma=782.15 K, T_core=3566.07 K',
         'Rheology on: status=0, eta_surf=9.076e+27 Pa s, eta_cmb=1.916e+18 Pa s, '
-        'eta_diff_cmb=3.601e+18 Pa s, max_jconv=534.83 W/m^2, max_kappah=0.0573 m^2/s, '
+        'eta_diff_cmb=3.601e+18 Pa s, max_jconv=534.82 W/m^2, max_kappah=0.0573 m^2/s, '
         'T_magma=782.06 K, T_core=3566.07 K',
         'has_lid:     True',
         'd_lid:       33.11 km',
@@ -820,14 +815,14 @@ def test_solid_state_convection_tutorial_blocks_run_and_match_page(monkeypatch, 
     for token in (
         '3.000e+17',
         '1.664e+17',
-        '161063.04',
-        '15.6253',
+        '161062.05',
+        '15.6251',
         '782.15',
         '3566.07',
         '9.076e+27',
         '1.916e+18',
         '3.601e+18',
-        '534.83',
+        '534.82',
         '0.0573',
         '782.06',
         '33.11',

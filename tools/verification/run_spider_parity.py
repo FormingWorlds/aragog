@@ -345,6 +345,7 @@ def run_aragog():
         eddy_diffusivity_chemical=1.0,
         kappah_floor=0.0,
         convective_threshold=0.0,
+        mlt_switch_width=0.0,  # SPIDER's hard switch
     )
 
     # Initial condition

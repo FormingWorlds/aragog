@@ -225,6 +225,7 @@ tidal = false
 solver_method = "cvode"
 use_jax_jacobian = false
 kappah_floor = 0.0
+mlt_switch_width = 0.0
 
 [initial_condition]
 initial_condition = 1
@@ -510,6 +511,8 @@ half_life_years = 1.0e30
     validation_plot(figure, 'ssc_stagnant_lid_scalings')
 
 
+# The 25 Myr integration can take most of the smoke test timeout under coverage.
+@pytest.mark.timeout(430)
 def test_benchmark_generators_check_mode_passes_on_committed_jsons() -> None:
     """Run --check on all four SSC benchmark generators against the committed JSONs."""
     from tests.conftest import EOS_DIR

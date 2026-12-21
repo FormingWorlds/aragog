@@ -36,8 +36,10 @@ from aragog.config.boundary import (
 from aragog.config.energy import (
     CONVECTIVE_THRESHOLD_DEFAULT,
     EOS_FLOOR_MARGIN_DEFAULT,
+    MLT_SWITCH_WIDTH_DEFAULT,
     check_convective_threshold,
     check_eos_floor_margin,
+    check_mlt_switch_width,
 )
 from aragog.config.mesh import UNIFORM_CELL, check_cell_thickness
 from aragog.config.phases import (
@@ -301,6 +303,9 @@ class _EnergyParameters:
     # Minimum drive gradient on unstable nodes and floor band [J/kg/K/m]; 0.0 gives
     # the dS/dr < 0 switch. See EnergyConfig.convective_threshold.
     convective_threshold: float = CONVECTIVE_THRESHOLD_DEFAULT
+    # Width of the mixing-length switch at dS/dr = 0 [J/kg/K/m]; 0 gives the hard switch.
+    # See EnergyConfig.mlt_switch_width.
+    mlt_switch_width: float = MLT_SWITCH_WIDTH_DEFAULT
 
     # SPIDER bottom-up gate (energy.c:523): Jgrav crosses a face only where the cell below is mush;
     # off, Jgrav drains the CMB cell at first crystallisation (regression tests only).
@@ -308,8 +313,8 @@ class _EnergyParameters:
     # Jgrav smoothing: 'tanh' (default), the SPIDER tanh of width matprop_smooth_width (0.01
     # unset); 'cubic_hermite', the 16 gphi^2 (1 - gphi)^2 weight that damps Jgrav in the mush.
     phase_smoothing: str = 'tanh'
-    # 'cvode' (SUNDIALS CVODE via scikits-odes-sundials, default), 'radau' or 'bdf' (scipy);
-    # without scikits-odes-sundials, 'cvode' falls back to Radau with a warning.
+    # 'cvode' (SUNDIALS CVODE via sundials4py, default), 'radau' or 'bdf' (scipy);
+    # without sundials4py, 'cvode' falls back to Radau with a warning.
     solver_method: str = 'cvode'
 
     # Option Z: when True and solver_method == 'cvode', the ODE integrator
@@ -346,6 +351,7 @@ class _EnergyParameters:
 
     def __post_init__(self):
         check_convective_threshold(self.convective_threshold)
+        check_mlt_switch_width(self.mlt_switch_width, self.convective_threshold)
         if self.phase_boundary_cap not in (None, 'fixed', 'rate'):
             raise ValueError(
                 f'phase_boundary_cap must be fixed or rate, got {self.phase_boundary_cap!r}'
@@ -676,6 +682,9 @@ class _SolverParameters:
     # Maximum internal CVODE steps per output interval (SUNDIALS mxstep); CVODE
     # returns CV_TOO_MUCH_WORK once one interval reaches it.
     max_steps: int = 100000
+    # Maximum CVODE steps of one call over all its output intervals and segments; a call
+    # that takes one step more raises AragogStepBoundError.
+    max_steps_per_call: int = 500000
     # Optional per-solve core-temperature change limit [K]. When set, the
     # solver flags a solve whose core temperature moves by more than this
     # from the solve-entry value at any point on the returned grid. The
@@ -708,12 +717,12 @@ class _SolverParameters:
             raise ValueError(
                 f'cvode_output_points must be >= 2, got {self.cvode_output_points!r}'
             )
-        if isinstance(self.max_steps, bool) or not isinstance(self.max_steps, int):
-            raise TypeError(
-                f'max_steps must be an integer, got {type(self.max_steps).__name__}'
-            )
-        if self.max_steps < 1:
-            raise ValueError(f'max_steps must be >= 1, got {self.max_steps!r}')
+        for name in ('max_steps', 'max_steps_per_call'):
+            value = getattr(self, name)
+            if isinstance(value, bool) or not isinstance(value, int):
+                raise TypeError(f'{name} must be an integer, got {type(value).__name__}')
+            if value < 1:
+                raise ValueError(f'{name} must be >= 1, got {value!r}')
         if self.tcore_change_limit is not None:
             if isinstance(self.tcore_change_limit, bool) or not isinstance(
                 self.tcore_change_limit, (int, float)

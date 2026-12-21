@@ -64,7 +64,7 @@ For other failures, PROTEUS halves the requested interval once per failure of th
 
 If an accepted state lies outside the EOS tables, `solver.solve()` raises `AcceptedStateRangeError`. This counts towards the same interval reductions as other non-stiff failures, but the retry uses the original solver tolerances and step budget. If this error occurs on the last attempt, PROTEUS stops the run with status 21.
 
-For an ordinary integration failure that exhausts the retries, or a `CMBClosureError`, PROTEUS skips the interior step. It keeps the previous interior state, sets the energies of the call to 0 and advances the other modules. The third consecutive skipped step stops the run (`_ARAGOG_MAX_CONSECUTIVE_FAILS` in `proteus/interior_energetics/wrapper.py`). A successful call resets the count to zero.
+For an ordinary integration failure that exhausts the retries, or a `CMBClosureError`, PROTEUS skips the interior step. It keeps the previous interior state, sets the energies of the call to 0 and advances the other modules. On the first call of a fresh start or a resume there is no state to keep, and the run stops with the error. The third consecutive skipped step stops the run (`_ARAGOG_MAX_CONSECUTIVE_FAILS` in `proteus/interior_energetics/wrapper.py`). A successful call resets the count to zero.
 
 ### 4. NetCDF snapshot
 

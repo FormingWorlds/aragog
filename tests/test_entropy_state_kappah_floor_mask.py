@@ -348,6 +348,7 @@ def _build_state(eos, *, kappah_floor: float, convective_threshold=_D, rheology=
         convection=True,
         eddy_diffusivity_thermal=1.0,
         kappah_floor=kappah_floor,
+        mlt_switch_width=0.0,  # these tests pin the hard switch
         **(
             {}
             if convective_threshold is None
@@ -516,6 +517,7 @@ def test_numpy_matches_jax_across_threshold(D, phi):
         phi_rheo=float(pb._phi_rheo),
         phi_width=float(pb._phi_width),
         eddy_diff_thermal=1.0,
+        mlt_switch_width=0.0,
         **({} if D is None else {'convective_threshold': D}),
     )
     assert state._convective_threshold == params.convective_threshold == (D or 0.0)
@@ -534,10 +536,10 @@ def test_numpy_matches_jax_across_threshold(D, phi):
 
 @needs_eos
 @pytest.mark.parametrize('cmb', [-1.0e-6, 1.0e-4])
-def test_numpy_cmb_node_takes_the_mixing_length_of_node_1_and_its_own_floor(cmb):
-    """The CMB node takes the mixing-length kappa_h of node 1 or the floor of node 0 under
-    its own mask (dS/dr[0] < D), whichever is larger, across node 1 at 0 and D, for a
-    convective and a stable CMB gradient; jconv[0] uses that value."""
+def test_numpy_cmb_node_takes_its_own_floor_whatever_node_1(cmb):
+    """With the nearest-boundary mixing length (0 at the CMB) the CMB node takes the floor of
+    node 0 under its own mask (dS/dr[0] < D) and nothing of node 1, across node 1 at 0 and D,
+    for a convective and a stable CMB gradient; jconv[0] uses that value."""
     D = _D
     kh1 = []
     for x in (-1.0e-300, 0.0, np.nextafter(D, 0.0), D):
@@ -547,12 +549,7 @@ def test_numpy_cmb_node_takes_the_mixing_length_of_node_1_and_its_own_floor(cmb)
         rho_t = np.asarray(pb.density()).ravel() * np.asarray(pb.temperature()).ravel()
         phi_0 = float(np.asarray(pb.melt_fraction()).ravel()[0])
         floor_0 = _KAPPAH_FLOOR * float(tanh_weight(phi_0, _PHI_RHEO, _PHI_WIDTH)) * (cmb < D)
-        # Node 1 is on its floor only in the band 0 <= dS/dr < D; there the mixing-length part is 0.
-        kh_mlt_1 = kh[1] if x < 0.0 else 0.0
-        if x < 0.0:  # the drive of D keeps node 1 above its floor, so kh[1] is kh_mlt[1]
-            assert kh[1] > _KAPPAH_FLOOR
-        # 0 and the band keep the numpy drive of x ~ 0 at node 1 (below 1e-18 m^2/s here).
-        assert kh[0] == pytest.approx(max(kh_mlt_1, floor_0), rel=1e-12, abs=1.0e-12)
+        assert kh[0] == pytest.approx(floor_0, rel=1e-12, abs=0.0)
         assert state.jconv[0] == pytest.approx(rho_t[0] * kh[0] * -dSdr[0], rel=1e-12)
         kh1.append(kh[1])
     assert kh1[0] > kh1[1] == kh1[2] > 0.0 == kh1[3]
@@ -561,17 +558,19 @@ def test_numpy_cmb_node_takes_the_mixing_length_of_node_1_and_its_own_floor(cmb)
 @needs_eos
 @pytest.mark.parametrize('cmb', [-1.0e-4, -1.0e-31, 1.0e-31, 1.0e-4])
 @pytest.mark.parametrize('x', [-1.0e-4, -1.0e-31, 0.0, 1.0e-4])
-def test_numpy_cmb_node_without_floor_is_the_copy_of_node_1(cmb, x):
-    """With ``kappah_floor = 0`` the CMB node equals node 1 bit for bit on the numpy path (the
-    SPIDER rule), whatever the gradients of nodes 0 and 1."""
+def test_numpy_cmb_node_without_floor_keeps_its_own_mixing_length_value(cmb, x):
+    """With ``kappah_floor = 0`` the CMB node takes the law of its own face and its mixing length
+    of 1 m (the clamp of _build_state): below 1e-15 m^2/s, 0 on a CMB face with dS/dr >> 1e-30
+    (the smoothing scale of the hard switch), whatever the gradient of node 1."""
     state, _, _ = _update_with_gradients([cmb, x], start=0, kappah_floor=0.0)
-    assert state.eddy_diffusivity[0] == state.eddy_diffusivity[1]
+    assert state.eddy_diffusivity[0] < 1.0e-15
+    assert cmb < 1.0e-20 or state.eddy_diffusivity[0] == 0.0
 
 
 @needs_eos
 def test_numpy_cmb_node_floor_steps_where_the_cmb_gradient_crosses_d():
-    """With D > 0 and node 1 stable, the CMB node holds its own floor just below
-    dS/dr[0] = D and loses it at D, as on the JAX path."""
+    """With D > 0 the CMB node holds its own floor just below dS/dr[0] = D and loses it at D,
+    as on the JAX path."""
     D = _D
     kh0 = []
     for g0 in (np.nextafter(D, 0.0), D):
@@ -584,7 +583,7 @@ def test_numpy_cmb_node_floor_steps_where_the_cmb_gradient_crosses_d():
             )
         )
     assert kh0[0][0] == pytest.approx(kh0[0][1], rel=1e-12) and kh0[0][1] > 1.0
-    assert kh0[1][0] < 1.0e-12  # node 1 stable: only the residual numpy drive remains
+    assert kh0[1][0] < 1.0e-12  # node 0 stable at D: only the residual numpy drive remains
 
 
 @needs_eos
@@ -679,3 +678,31 @@ def test_numpy_floor_with_rheology_on_is_the_zero_anchored_weight_at_a_mushy_nod
     assert kh_raw < 1.0e-3 * _KAPPAH_FLOOR * w_hand
     assert kh == pytest.approx(_KAPPAH_FLOOR * w_hand, rel=1.0e-12)
     assert abs(kh - _KAPPAH_FLOOR * ramp(phi_k)) > 0.05 * kh
+
+
+def _top_kappa_h(monkeypatch, *, kappah_floor: float, w: float, held: bool) -> float:
+    """kappa_h of the top node of a phi_rheo mush at dS/dr = -1e-6, with the surface held
+    at its temperature or not; the gradient match at the surface is switched off."""
+    from aragog.solver.entropy_state import EntropyState
+
+    monkeypatch.setattr(EntropyState, '_match_surface_gradient', lambda self: None)
+    eos = entropy_eos_copy(EOS_DIR)
+    state, mesh = _build_state(eos, kappah_floor=kappah_floor, convective_threshold=0.0)
+    state._mlt_switch_width = w
+    S_sol = np.asarray(eos.solidus_entropy(mesh.staggered.pressure)).ravel()
+    S_liq = np.asarray(eos.liquidus_entropy(mesh.staggered.pressure)).ravel()
+    S = S_sol + _PHI_MUSH * (S_liq - S_sol)
+    if held:
+        state._surface_temperature_bc = (float(S[-1]), 1500.0, 1.0)
+    state.update(S, time=0.0, dSdr=np.full(mesh.N + 1, -1.0e-6))
+    return float(state.eddy_diffusivity[-1])
+
+
+@needs_eos
+@pytest.mark.parametrize('w', [0.0, 1.0e-8], ids=['hard', 'smooth'])
+def test_numpy_surface_held_at_its_temperature_has_no_floor(monkeypatch, w):
+    """A surface held at its temperature keeps the mixing-length kappa_h of the top node at
+    both switch laws; without that condition the floor raises it."""
+    kh = _top_kappa_h(monkeypatch, kappah_floor=_KAPPAH_FLOOR, w=w, held=True)
+    assert kh == _top_kappa_h(monkeypatch, kappah_floor=0.0, w=w, held=True)
+    assert _top_kappa_h(monkeypatch, kappah_floor=_KAPPAH_FLOOR, w=w, held=False) > 10.0 * kh

@@ -107,6 +107,9 @@ def test_core_onset_refuses_bad_first_call_before_record(
     )
     with pytest.raises(RuntimeError, match=error):
         core.item9_cvode_onset(output_points=2)
+    solver.set_cvode_newton_options.assert_called_once_with(
+        lsetup_frequency=1, jac_eval_frequency=1
+    )
     core.record.assert_not_called()
 
 
@@ -120,7 +123,7 @@ def test_mesh_files_allow_missing_energy_only_on_failure(tmp_path, monkeypatch, 
         """Reject the non-standard constants that Python accepts by default."""
         pytest.fail(token)
 
-    pytest.importorskip('scikits_odes_sundials')
+    pytest.importorskip('sundials4py')
     monkeypatch.setattr(sys, 'path', sys.path.copy())
     logger = logging.getLogger('fwl.aragog.solver.entropy_solver')
     monkeypatch.setattr(logger, 'handlers', logger.handlers.copy())
@@ -159,3 +162,40 @@ def test_study_refuses_nonfinite_diagnostics(tmp_path, monkeypatch):
     monkeypatch.setattr(study, 'run_values', lambda *args: dict(commit='abc', Phi=[np.nan]))
     with pytest.raises(ValueError, match='JSON'):
         study.main([str(tmp_path), str(tmp_path / 'study.json'), 'run'])
+
+
+@pytest.mark.unit
+def test_onset_requests_a_fresh_jacobian_before_each_solve(monkeypatch):
+    """Stop at the second solve and check the Newton setting at both tolerances."""
+    monkeypatch.syspath_prepend(str(Path(case.__file__).parent))
+    import run_core_verification as core
+
+    calls = []
+
+    def build(*args, **kwargs):
+        """Record the options in force when each solver starts."""
+        solver = Mock(_n_stag=2)
+        solver._core_module_budget.t_onset = 4000.0
+        solver._solution.t = [0.0, 8.0, 16.0]
+        solver.get_state.return_value = SimpleNamespace(
+            failed=False, step_dE_core_J=-2.0, step_dE_F_cmb_J=2.0
+        )
+
+        def solve():
+            """Check the order before any output can reach the figure."""
+            solver.set_cvode_newton_options.assert_called_once_with(
+                lsetup_frequency=1, jac_eval_frequency=1
+            )
+            calls.append(solver.parameters.solver.rtol)
+            if len(calls) == 2:
+                raise StopIteration
+
+        solver.solve.side_effect = solve
+        return solver
+
+    monkeypatch.setattr(core, '_solver_helpers', lambda: ({}, build, dict))
+    monkeypatch.setattr(core, 'record', Mock())
+    with pytest.raises(StopIteration):
+        core.item9_cvode_onset(output_points=2)
+    assert calls == [1e-8, 1e-10]
+    core.record.assert_called_once_with(9, 'core_vs_cmb_rel_rtol1e-8', 0.0)

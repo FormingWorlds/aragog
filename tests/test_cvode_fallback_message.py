@@ -11,8 +11,8 @@ from tests.test_entropy_solver_core_module_smoke import _build
 pytestmark = [pytest.mark.smoke, pytest.mark.timeout(60), needs_eos]
 
 
-def test_cvode_fallback_names_the_cvode_extra(monkeypatch, caplog):
-    """Without scikits-odes-sundials, a 'cvode' solve runs on scipy Radau and says what to install."""
+def test_cvode_fallback_names_the_wheel(monkeypatch, caplog):
+    """Without sundials4py, a 'cvode' solve runs on scipy Radau and says what to install."""
     monkeypatch.setattr(es, '_CVODE_AVAILABLE', False)
     monkeypatch.setattr(es, '_CVODE_IMPORT_ERROR', 'ImportError: no libsundials', raising=False)
     solver = _build(
@@ -20,9 +20,8 @@ def test_cvode_fallback_names_the_cvode_extra(monkeypatch, caplog):
     )
     with caplog.at_level('WARNING'):
         solver.solve()
+    assert 'Linux ARM64' in caplog.text
     assert solver._solution.status == 0
     assert caplog.text.count('falling back to scipy Radau') == 1
-    assert (
-        'scikits-odes-sundials cannot be imported (ImportError: no libsundials)' in caplog.text
-    )
-    assert 'pip install "fwl-aragog[cvode]"' in caplog.text
+    assert 'sundials4py cannot be imported (ImportError: no libsundials)' in caplog.text
+    assert 'Install sundials4py==7.9.0' in caplog.text

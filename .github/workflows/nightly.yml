@@ -19,9 +19,6 @@ on:
 permissions:
   contents: read
 
-# Nightly: the unit, smoke and slow tiers with coverage in 8 parts and the 90 % gate of
-# [tool.coverage.report] on their combined data; over an hour on a 4-vCPU runner, so not run on
-# push or PR. micromamba with conda-forge provides SUNDIALS, gfortran and scikits-odes prebuilt.
 jobs:
   nightly:
     # The core verification page test runs in one process on its own runner: in an xdist worker
@@ -82,31 +79,25 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Set up conda env (sundials from conda-forge)
+      - name: Set up Python
         uses: mamba-org/setup-micromamba@v2
         with:
           environment-name: aragog-nightly
           create-args: >-
             python=3.12
-            sundials
           condarc: |
             channels:
               - conda-forge
 
-      - name: Install pip-only test deps (scikits-odes-sundials builds against conda SUNDIALS)
+      - name: Install test dependencies
         run: |
           pip install pytest pytest-cov pytest-xdist pytest-dependency pytest-timeout hypothesis "proteus-mpl>=1.5.0"
-          # Direct install of scikits-odes-sundials only; aragog imports
-          # CVODE directly from scikits_odes_sundials.cvode and skips the
-          # daepack-pulling metapackage. See ci_tests.yml for details.
-          # diffrax is the JAX-native ODE solver used by
-          # tests/test_jax_entropy.py::TestJAXSolverIntegration; without
-          # it those 8 smoke tests fail with ModuleNotFoundError.
-          pip install scikits-odes-sundials diffrax
+          pip install diffrax
 
       - name: Install aragog
         run: |
-          pip install -e .
+          pip install --only-binary=sundials4py -e .
+          python -c "from aragog.solver import cvode; assert cvode.available(), cvode.IMPORT_ERROR"
 
       - name: Fetch SPIDER EOS test data
         run: |

@@ -33,7 +33,6 @@ RUN_SPREAD = {f'identity_{t}' for t in FLOWS} | {
     'tcen_max_rtol_noise_K',
     'bdf_restarts',
     'core_vs_cmb_rel',
-    'core_vs_cmb_rel_rtol1e-8',
     'reconstructed_cmb_max_rel',
 }
 # Item 13 differences the page states as present (the unconverged run at rtol 1e-8): at least
@@ -127,7 +126,9 @@ def test_the_values_file_is_the_dump_of_its_values(monkeypatch):
 def _holds(key, value, want):
     """A value in ROUNDING or RUN_SPREAD may not double, one in MIXING_TCEN lies between 0 and
     1 K, one in AT_LEAST_HALF is at least half its value, one in BANDS within its band, every
-    other number holds to 1e-4."""
+    other number holds to 1e-4 except the default core heat residual (5e-4)."""
+    if key == 'core_vs_cmb_rel_rtol1e-8':
+        return value == pytest.approx(want, rel=5e-4, abs=0.0)
     if key in MIXING_TCEN:
         return 0 < value < 1.0
     if key in ROUNDING or key in RUN_SPREAD:
@@ -256,8 +257,8 @@ def test_budget_terms_match_the_thermal_history_table(script):
 @pytest.mark.physics_invariant
 def test_a_cvode_solve_across_the_onset_closes_its_heat(script):
     got = _reproduces(script, 9)
-    # The bound holds at the rtol of the check; the page states the default rtol just above it.
-    assert 0 < got['core_vs_cmb_rel'] < 1e-6 < got['core_vs_cmb_rel_rtol1e-8'] < 1.1e-6
+    assert 0 < got['core_vs_cmb_rel'] < 1e-6
+    assert 0 <= got['core_vs_cmb_rel_rtol1e-8'] < 1e-6
 
 
 @pytest.mark.slow

@@ -331,6 +331,7 @@ def build_korenaga_params(
         solver_method='cvode',
         use_jax_jacobian=False,
         kappah_floor=0.0,
+        mlt_switch_width=0.0,  # the stored states describe the hard switch
     )
     ic = _InitialConditionParameters(
         initial_condition=1, surface_temperature=t_i, basal_temperature=t_i
@@ -548,6 +549,7 @@ def run_deschamps_vilella_row(
             solver_method='cvode',
             use_jax_jacobian=False,
             kappah_floor=0.0,
+            mlt_switch_width=0.0,  # the stored states describe the hard switch
         )
         ic = _InitialConditionParameters(
             initial_condition=1,

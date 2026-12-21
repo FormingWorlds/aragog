@@ -15,6 +15,7 @@ pytestmark = pytest.mark.unit
 REFERENCE_DIR = Path(__file__).resolve().parent / 'reference'
 STORED_FILES = (
     'ssc_0d_reference_benchmarks.json',
+    'ssc_25Myr.json',
     'ssc_mlt_top_slope_calibration.json',
     'ssc_scaling_exponents_benchmarks.json',
     'ssc_solver_wiring_benchmarks.json',
@@ -74,3 +75,16 @@ def test_stored_reference_file_is_compact(name: str, tmp_path: Path) -> None:
     rewritten = tmp_path / name
     write_compact_json(rewritten, json.loads(text))
     assert text == rewritten.read_text(encoding='utf-8')
+
+
+@pytest.mark.parametrize('key', ['t_yr', 'T_i_K', 'd_lid_m', 'F_top_W_m2'])
+def test_segment_detects_a_changed_sample(key):
+    """Reject a displaced time or a changed physical value at 1.5625 Myr."""
+    from tools.verification import generate_ssc_0d_reference_benchmarks as benchmark
+
+    reference = json.loads((REFERENCE_DIR / 'ssc_25Myr.json').read_text())
+    assert reference['metadata']['rtol'] == pytest.approx(1e-9, abs=0)
+    live = {k: v.copy() for k, v in reference.items() if k != 'metadata'}
+    assert not benchmark.segment_mismatches(live, reference)
+    live[key][4] *= 1.000001
+    assert benchmark.segment_mismatches(live, reference) == [f'25 Myr {key} mismatch']

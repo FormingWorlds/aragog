@@ -351,7 +351,7 @@ def test_list_configs_skips_unreadable_entry(monkeypatch, tmp_path):
     ],
 )
 def test_version_message_reads_distribution_metadata(monkeypatch, usable, err, line):
-    """Each version comes from the installed distribution, not an import (scikits-odes-sundials
+    """Each version comes from the installed distribution, not an import (sundials4py
     shows its version without a SUNDIALS library); a missing distribution reads "not installed";
     the last line says whether CVODE imports and, if not, why."""
     import importlib.metadata as md
@@ -365,25 +365,25 @@ def test_version_message_reads_distribution_metadata(monkeypatch, usable, err, l
     def _version(name):
         if name == 'jax':
             raise md.PackageNotFoundError(name)
-        return '9.8.7' if name == 'scikits-odes-sundials' else '1.0'
+        return '9.8.7' if name == 'sundials4py' else '1.0'
 
     monkeypatch.setattr(md, 'version', _version)
     lines = cli_mod._version_message().splitlines()
     assert '  jax: not installed' in lines
-    assert '  scikits-odes-sundials: 9.8.7' in lines
+    assert '  sundials4py: 9.8.7' in lines
     assert '  numpy: 1.0' in lines
     assert lines[-1] == line
 
 
 def test_cvode_import_error_text_is_kept_when_the_package_cannot_import():
-    """With scikits_odes_sundials blocked, a fresh interpreter imports the solver module with
+    """With sundials4py blocked, a fresh interpreter imports the solver module with
     CVODE off and keeps the import error text that --versions and the fallback warning print."""
     import os
     import subprocess
     import sys
 
     code = (
-        "import sys; sys.modules['scikits_odes_sundials'] = None\n"
+        "import sys; sys.modules['sundials4py'] = None\n"
         'import aragog.solver.entropy_solver as es\n'
         'print(es._CVODE_AVAILABLE, es._CVODE_IMPORT_ERROR)'
     )
@@ -401,7 +401,7 @@ def test_a_multi_line_cvode_import_error_is_kept_on_one_line(tmp_path):
     import subprocess
     import sys
 
-    pkg = tmp_path / 'scikits_odes_sundials'
+    pkg = tmp_path / 'sundials4py'
     pkg.mkdir()
     (pkg / '__init__.py').write_text(
         "raise ImportError('dlopen(cvode.so): Library not loaded\\n  Reason: no file')\n"

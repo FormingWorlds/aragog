@@ -78,16 +78,18 @@ The pressure gradient $\partial P/\partial r$ is taken from the configured press
 Convection is parameterised as eddy diffusion of entropy:
 
 $$
-F_\mathrm{conv} = -\rho T \kappa_h \frac{\partial S}{\partial r},
+F_\mathrm{conv} = -\rho T \kappa_h \frac{\partial S}{\partial r}.
 $$
 
-with the mixing-length $\kappa_h > 0$ only where $\partial S/\partial r < 0$, the instability criterion in the entropy formulation (for a positive `eddy_diffusivity_thermal`); for $D > 0$ the drive there uses at least the gradient $D$. The `kappah_floor` acts up to $\partial S/\partial r = D$ (`energy.convective_threshold`, default 0), so with $D > 0$ near-adiabatic liquid nodes keep a floor diffusivity. Both switches are hard masks (see [Heat transport](heat_transport.md#convection-mixing-length-theory)).
+By default the mixing-length $\kappa_h$, the `kappah_floor` and the chemical eddy diffusivity $\kappa_c$ turn on smoothly over a few $w$ around $\partial S/\partial r = 0$, the instability criterion in the entropy formulation. Here $w$ is `energy.mlt_switch_width`, $10^{-8}$ J kg$^{-1}$ K$^{-1}$ m$^{-1}$ by default ([Mixing-length theory](mixing_length.md#the-switch-at-zero-entropy-gradient)). A width $w > 0$ needs the convective threshold $D$ (`energy.convective_threshold`) to be 0.
+
+With $w = 0$ the switches of the mixing-length $\kappa_h$ and of the floor are hard masks, and $\kappa_c$ takes no weight. The mixing-length $\kappa_h$ is above 0 only where $\partial S/\partial r < 0$ (for a positive `eddy_diffusivity_thermal`), and for $D > 0$ the drive there uses at least the gradient $D$. The `kappah_floor` acts up to $\partial S/\partial r = D$ (`energy.convective_threshold`, default 0), so with $D > 0$ near-adiabatic liquid nodes keep a floor diffusivity (see [Heat transport](heat_transport.md#the-hard-switch-and-the-convective-threshold)).
 
 The eddy diffusivity $\kappa_h$ is computed from a mixing length $l(r)$ and a regime-dependent velocity scale. The viscous and inviscid limits of Abe (1993)[^cite-abe1993] are blended via a $\tanh$ on the cell Reynolds number around $Re_\mathrm{crit} = 9/8$, the critical value Aragog inherits via Abe (1995)[^cite-abe1995] and documented in Bower et al. (2018)[^cite-bower2018] §2.1:
 
 $$
-\kappa_h = l\,\Big[(1-w)\,v_\mathrm{visc} + w\,v_\mathrm{inv}\Big],\qquad
-w = \tfrac{1}{2}\Big[1 + \tanh\!\big((\mathrm{Re} - Re_\mathrm{crit})/\Delta\big)\Big],
+\kappa_h = l\,\Big[(1-w_\mathrm{Re})\,v_\mathrm{visc} + w_\mathrm{Re}\,v_\mathrm{inv}\Big],\qquad
+w_\mathrm{Re} = \tfrac{1}{2}\Big[1 + \tanh\!\big((\mathrm{Re} - Re_\mathrm{crit})/\Delta\big)\Big],
 $$
 
 with a narrow blend width $\Delta = 0.01\,Re_\mathrm{crit}$. A configurable floor `kappah_floor` sets a phase-modulated lower bound on $\kappa_h$. Mixing lengths are either the distance to the nearest boundary (`mixing_length_profile = "nearest_boundary"`) or a constant fraction of the mantle thickness.
@@ -186,7 +188,9 @@ Pressure $P(r)$ is treated as time-invariant. Two options are provided:
 
 ### Time integration
 
-The default integrator is SUNDIALS CVODE via `scikits-odes-sundials` (`solver_method = "cvode"`), the same modified-Newton, cached-Jacobian solver SPIDER uses. CVODE is paired by default with the JAX-derived analytic Jacobian (`use_jax_jacobian = true`), built by tracing the pure-functional flux computation in `aragog.jax.phase` with `jax.jacrev`. When `scikits-odes-sundials` is not installed the solver falls back to scipy `Radau` and emits a warning at solve time; scipy `BDF` is also selectable via `solver_method = "bdf"`.
+The default integrator is SUNDIALS CVODE via `sundials4py` (`solver_method = "cvode"`). With `use_jax_jacobian = true` and a registered JAX factory that supports the core boundary condition, Aragog supplies an analytic Jacobian. Without a registered factory, CVODE uses finite differences. The [Newton settings](cvode_jax.md#newton-settings) depend on the Jacobian and on whether the core is stratified.
+
+If Aragog cannot import `sundials4py`, the entropy solver uses SciPy `BDF` for a stratified core and `Radau` otherwise. You can also select SciPy BDF with `solver_method = "bdf"`.
 
 The state and time are nondimensionalised internally before being passed to the integrator (entropy reference $S_\mathrm{ref}$ and time reference $t_\mathrm{ref}$) to avoid precision loss in the BDF tolerance control. Physical units are restored on output.
 

@@ -15,9 +15,7 @@ Tests cover:
 - The rootfn fires (g[0] crosses zero) at the correct ΔΦ_global
 - The event factory (scipy fallback) returns the same value as
   the CVODE rootfn at matching states
-- Source-pattern regression: the rootfn class subclasses
-  ``CV_RootFunction``; ``solve()`` wires it into ``cvode_options``
-  with ``nr_rootfns=1``; ``_solve_cvode`` accepts ``phi_cap_rootfn``
+- CVODE accepts a cap callback when the extension is available.
 - Default None (disabled) keeps existing behaviour: rootfn is never installed.
 """
 
@@ -199,7 +197,7 @@ def test_temperature_and_entropy_step_caps_default_none():
 
 @pytest.mark.skipif(
     not _CV_ROOTFN_AVAILABLE,
-    reason='scikits_odes_sundials.cvode.CV_RootFunction unavailable',
+    reason='CVODE unavailable',
 )
 def test_rootfn_g_at_anchor_state_equals_cap():
     """At y=y0 the cap is fully available: g[0] == cap.
@@ -229,7 +227,7 @@ def test_rootfn_g_at_anchor_state_equals_cap():
 
 @pytest.mark.skipif(
     not _CV_ROOTFN_AVAILABLE,
-    reason='scikits_odes_sundials.cvode.CV_RootFunction unavailable',
+    reason='CVODE unavailable',
 )
 def test_rootfn_g_drops_with_phi_change():
     """g[0] decreases as |Φ_global| moves away from anchor.
@@ -264,7 +262,7 @@ def test_rootfn_g_drops_with_phi_change():
 
 @pytest.mark.skipif(
     not _CV_ROOTFN_AVAILABLE,
-    reason='scikits_odes_sundials.cvode.CV_RootFunction unavailable',
+    reason='CVODE unavailable',
 )
 def test_rootfn_fires_when_change_exceeds_cap():
     """g[0] crosses zero (i.e. goes negative) when |ΔΦ| > cap.
@@ -299,7 +297,7 @@ def test_rootfn_fires_when_change_exceeds_cap():
 
 @pytest.mark.skipif(
     not _CV_ROOTFN_AVAILABLE,
-    reason='scikits_odes_sundials.cvode.CV_RootFunction unavailable',
+    reason='CVODE unavailable',
 )
 def test_rootfn_uses_signed_cap_symmetric_around_anchor():
     """Cap is on |ΔΦ_global|; both directions are bounded equally.
@@ -335,7 +333,7 @@ def test_rootfn_uses_signed_cap_symmetric_around_anchor():
 
 @pytest.mark.skipif(
     not _CV_ROOTFN_AVAILABLE,
-    reason='scikits_odes_sundials.cvode.CV_RootFunction unavailable',
+    reason='CVODE unavailable',
 )
 def test_rootfn_rescales_nondim_y():
     """The rootfn must convert nondim y → physical entropy via state_scale.
@@ -373,7 +371,7 @@ def test_rootfn_evaluate_swallows_eos_exceptions():
     not fire if the EOS lookup fails, but the solve continues.
     """
     if not _CV_ROOTFN_AVAILABLE:
-        pytest.skip('CV_RootFunction unavailable')
+        pytest.skip('CVODE root callback unavailable')
     eos = MagicMock()
     eos.density.side_effect = RuntimeError('synthetic EOS failure')
     cap = 0.05
@@ -450,20 +448,6 @@ def test_event_factory_value_matches_rootfn():
 # ──────────────────────────────────────────────────────────────────────
 #                        Source-pattern regressions
 # ──────────────────────────────────────────────────────────────────────
-
-
-def test_source_defines_rootfn_class():
-    """The rootfn class must be a SUNDIALS CV_RootFunction subclass.
-
-    Using a plain function would skip CVODE's optimised root-finding
-    machinery; subclassing the typed class is the documented path.
-    """
-    src = (REPO_ROOT / 'solver' / 'entropy_solver.py').read_text()
-    assert 'class _PhiCapRootFunction' in src
-    assert '_CV_RootFunction' in src
-    # The fallback when scikits.odes is unavailable must keep imports
-    # working (subclass falls back to ``object``).
-    assert '_CV_RootFunction = object' in src
 
 
 def test_source_anchors_cap_to_phi_global_at_start():
@@ -546,16 +530,6 @@ def test_source_logs_cap_fire_in_physical_time():
     # (the event captures nondim t; physical = t × t_ref).
     assert 'sol.t_events[0][0]' in src
     assert 'event fired at' in src
-
-
-def test_source_subclasses_cv_rootfunction():
-    """``_PhiCapRootFunction`` must inherit from ``_CV_RootFunction``."""
-    src = (REPO_ROOT / 'solver' / 'entropy_solver.py').read_text()
-    m = re.search(
-        r'class\s+_PhiCapRootFunction\s*\(\s*_CV_RootFunction\s*\)',
-        src,
-    )
-    assert m is not None, '_PhiCapRootFunction must subclass _CV_RootFunction'
 
 
 def test_source_phi_global_is_mass_weighted_in_get_state():
@@ -641,20 +615,8 @@ def test_source_no_dt_safe_estimate_remaining():
 
 
 def test_source_solve_cvode_uses_cvode_roots_on_flag_2():
-    """``_solve_cvode`` must read ``cvode_sol.roots.t`` / ``roots.y`` when
-    flag==2, NOT ``cvode_sol.values.t`` (which scikits.odes reduces to
-    just ``[start_time]`` on rootfn fire).
-
-    Verified 2026-05-03 with a synthetic test (y'=1, root at y=5):
-    ``flag=2``, ``values.t=[0.]``, but ``roots.t=[5.]``. Reading from
-    ``values.t`` makes ``dt_actual = sol.t[-1] - sol.t[0] = 0``,
-    causing PROTEUS's wrapper to fall back to ``dtswitch`` while
-    Aragog's state had advanced to the root, locking the coupled run
-    at a fixed point (observed v3.2 / v3.3 in
-    output/verify_dilon_phicap005).
-    """
+    """A root before the first requested output must still advance model time."""
     src = (REPO_ROOT / 'solver' / 'entropy_solver.py').read_text()
-    # The fix must reference cvode_sol.roots and gate on flag == 2.
     assert "getattr(cvode_sol, 'roots'" in src or 'cvode_sol.roots' in src, (
         'cvode_sol.roots not consulted; rootfn-fire path will lose '
         't_root and dt_actual will silently zero out.'
@@ -677,7 +639,7 @@ def test_solve_cvode_uses_cvode_roots_when_flag_2():
     from aragog.solver.entropy_solver import EntropySolver
 
     n_state = 5
-    # values.t reduced to [start] (the scikits.odes idiom on rootfn fire)
+    # The event precedes the first output.
     mock_values = MagicMock()
     mock_values.t = np.array([0.1])
     mock_values.y = np.zeros((1, n_state))
@@ -697,6 +659,7 @@ def test_solve_cvode_uses_cvode_roots_when_flag_2():
     mock_solver = MagicMock()
     mock_solver.solve.return_value = mock_cvode_sol
     mock_solver.get_info.return_value = {}
+    mock_solver.num_steps = 0
 
     start_time = 0.1
     end_time = 1.0
@@ -705,6 +668,7 @@ def test_solve_cvode_uses_cvode_roots_when_flag_2():
     instance.dSdt = lambda t, y: np.zeros_like(y)
     instance._core_bc = 'energy_balance'
     instance._cvode_output_points = 65
+    instance._output_grid = EntropySolver._output_grid.__get__(instance)
     instance._max_steps = 100000
 
     fake_rootfn = MagicMock()
@@ -712,7 +676,7 @@ def test_solve_cvode_uses_cvode_roots_when_flag_2():
     fake_rootfn.cap = 0.05
     fake_rootfn.phi0 = 0.88
 
-    with patch('aragog.solver.entropy_solver._scikits_cvode', return_value=mock_solver):
+    with patch('aragog.solver.entropy_solver._cvode', return_value=mock_solver):
         result = EntropySolver._solve_cvode(
             instance,
             start_time=start_time,
@@ -742,8 +706,6 @@ def test_solve_cvode_uses_cvode_roots_when_flag_2():
 def test_solve_cvode_falls_back_to_values_when_no_roots_on_flag_2():
     """If flag=2 but ``roots`` attribute is missing or empty, the code
     must gracefully fall back to ``values.t`` rather than crashing.
-
-    Defensive against scikits.odes versions that may behave differently.
     """
     from unittest.mock import patch
 
@@ -754,7 +716,6 @@ def test_solve_cvode_falls_back_to_values_when_no_roots_on_flag_2():
     mock_values.t = np.array([0.1, 0.55])
     mock_values.y = np.zeros((2, n_state))
 
-    # roots is None (older scikits.odes or different solver)
     mock_cvode_sol = MagicMock()
     mock_cvode_sol.values = mock_values
     mock_cvode_sol.roots = None
@@ -764,11 +725,13 @@ def test_solve_cvode_falls_back_to_values_when_no_roots_on_flag_2():
     mock_solver = MagicMock()
     mock_solver.solve.return_value = mock_cvode_sol
     mock_solver.get_info.return_value = {}
+    mock_solver.num_steps = 0
 
     instance = MagicMock(spec=EntropySolver)
     instance.dSdt = lambda t, y: np.zeros_like(y)
     instance._core_bc = 'energy_balance'
     instance._cvode_output_points = 65
+    instance._output_grid = EntropySolver._output_grid.__get__(instance)
     instance._max_steps = 100000
 
     fake_rootfn = MagicMock()
@@ -776,7 +739,7 @@ def test_solve_cvode_falls_back_to_values_when_no_roots_on_flag_2():
     fake_rootfn.cap = 0.05
     fake_rootfn.phi0 = 0.88
 
-    with patch('aragog.solver.entropy_solver._scikits_cvode', return_value=mock_solver):
+    with patch('aragog.solver.entropy_solver._cvode', return_value=mock_solver):
         result = EntropySolver._solve_cvode(
             instance,
             start_time=0.1,
@@ -823,14 +786,16 @@ def test_solve_cvode_uses_values_on_normal_completion_flag_0():
     mock_solver = MagicMock()
     mock_solver.solve.return_value = mock_cvode_sol
     mock_solver.get_info.return_value = {}
+    mock_solver.num_steps = 0
 
     instance = MagicMock(spec=EntropySolver)
     instance.dSdt = lambda t, y: np.zeros_like(y)
     instance._core_bc = 'energy_balance'
     instance._cvode_output_points = 65
+    instance._output_grid = EntropySolver._output_grid.__get__(instance)
     instance._max_steps = 100000
 
-    with patch('aragog.solver.entropy_solver._scikits_cvode', return_value=mock_solver):
+    with patch('aragog.solver.entropy_solver._cvode', return_value=mock_solver):
         result = EntropySolver._solve_cvode(
             instance,
             start_time=0.1,
@@ -882,16 +847,19 @@ def test_solve_cvode_reads_step_counts_from_correct_handle():
     mock_solver.solve.return_value = mock_cvode_sol
     # Correct handle carries the true CVODE counters.
     mock_solver.get_info.return_value = {'NumSteps': 1234, 'NumRhsEvals': 5678}
+    mock_solver.num_steps = 1234
     # Wrong handle carries decoy values that must not reach the result.
     mock_solver._integrator.get_info.return_value = {'NumSteps': 11, 'NumRhsEvals': 22}
 
     instance = MagicMock(spec=EntropySolver)
+    instance._call_steps = 0
     instance.dSdt = lambda t, y: np.zeros_like(y)
     instance._core_bc = 'energy_balance'
     instance._cvode_output_points = 65
+    instance._output_grid = EntropySolver._output_grid.__get__(instance)
     instance._max_steps = 100000
 
-    with patch('aragog.solver.entropy_solver._scikits_cvode', return_value=mock_solver):
+    with patch('aragog.solver.entropy_solver._cvode', return_value=mock_solver):
         result = EntropySolver._solve_cvode(
             instance,
             start_time=0.1,
@@ -903,7 +871,7 @@ def test_solve_cvode_reads_step_counts_from_correct_handle():
             phi_cap_rootfn=None,
         )
 
-    assert result.cvode_nst == 1234
+    assert instance._call_steps == result.cvode_nst == 1234
     assert result.cvode_nfe == 5678
 
 
@@ -914,7 +882,7 @@ def test_solve_cvode_reads_step_counts_from_correct_handle():
 
 @pytest.mark.skipif(
     not _CV_ROOTFN_AVAILABLE,
-    reason='scikits_odes_sundials.cvode.CV_RootFunction unavailable',
+    reason='CVODE unavailable',
 )
 def test_rootfn_per_cell_catches_single_deep_cell_crossing():
     """A single deep cell crossing the window fires the cap; the global
@@ -1014,7 +982,7 @@ def test_event_factory_per_cell_mirrors_rootfn():
 
 @pytest.mark.skipif(
     not _CV_ROOTFN_AVAILABLE,
-    reason='scikits_odes_sundials.cvode.CV_RootFunction unavailable',
+    reason='CVODE unavailable',
 )
 def test_rootfn_temperature_cap_catches_jump_phi_cap_misses():
     """The temperature cap fires on a per-cell |ΔT| even when melt fraction

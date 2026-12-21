@@ -291,20 +291,44 @@ def test_the_driver_refuses_to_resume_after_a_part_with_a_negative_status(tmp_pa
     assert isinstance(err.value, SystemExit) and 'did not reach its time' in str(err.value)
 
 
-def test_the_cvode_counters_parse_the_solver_log_line():
-    """The CVODE line built from the solver's own format string is summed by _CvodeStats."""
+def test_the_cvode_counters_parse_the_solver_log_line(monkeypatch, caplog):
+    """Both mesh studies need the step size even when the solver reports extra counters."""
     import logging
-    import re
 
-    src = (_PATH.parents[2] / 'src/aragog/solver/entropy_solver.py').read_text()
-    m = re.search(r"'(CVODE stats: [^']*)'\s*'([^']*)'\s*'([^']*)'", src)
-    assert m, 'no CVODE stats format in the solver'
-    fmt = ''.join(m.groups())
-    args = (12, 34, 5, 6, 3, 2.5e-3, 1.0e-3, 40, 3.3, 0.42)
+    from tests.test_cvode_flag_surface import _FlaggingCVODE, _run_with_flag
+
+    info = dict(
+        NumSteps=12,
+        NumRhsEvals=34,
+        NumErrTestFails=6,
+        LastStep=2.5e-3,
+        NumJacEvals=8,
+        NumNonlinSolvConvFails=7,
+    )
+    monkeypatch.setattr(_FlaggingCVODE, 'get_info', lambda self: info)
+    monkeypatch.setattr(_FlaggingCVODE, 'num_steps', info['NumSteps'])
+    with caplog.at_level(logging.INFO, logger='fwl'):
+        _run_with_flag(0)
+    (record,) = (r for r in caplog.records if r.getMessage().startswith('CVODE stats'))
+    assert 'nje=8 ncf=7' in record.getMessage()
+    assert record.args[3] == info['NumErrTestFails']
+    assert record.args[5] == pytest.approx(info['LastStep'])
     h = case._CvodeStats()
     h.cv = dict(calls=0, nst=0, nfe=0, netf=0, last_step=None)
-    for _ in range(2):
-        h.emit(logging.LogRecord('x', logging.INFO, '', 0, fmt, args, None))
+    h.emit(record)
+    assert h.cv == dict(calls=1, nst=12, nfe=34, netf=6, last_step=2.5e-3)
+
+
+def test_stored_cvode_counters():
+    """Read the step size and error counters from archived solver logs."""
+    import logging
+
+    h = case._CvodeStats()
+    h.cv = dict(calls=0, nst=0, nfe=0, netf=0, last_step=None)
+    for step in ('1.00e-02', '2.50e-03'):
+        line = f'CVODE stats: nst=12 nfe=34 nsetups=5 netf=6 order=2 last_step={step}'
+        h.emit(logging.LogRecord('x', logging.INFO, '', 0, line, (), None))
+    assert h.cv['calls'] == 2
     assert h.cv == dict(calls=2, nst=24, nfe=68, netf=12, last_step=2.5e-3)
 
 

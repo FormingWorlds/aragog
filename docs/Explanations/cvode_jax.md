@@ -1,22 +1,32 @@
 # CVODE with JAX-derived Jacobians
 
-The default integrator in Aragog is SUNDIALS CVODE via [`scikits-odes-sundials`](https://scikits-odes.readthedocs.io/), the same modified-Newton, cached-Jacobian solver SPIDER uses. CVODE is paired by default with a JAX-derived analytic Jacobian, built by tracing the pure-functional flux computation in `aragog.jax.phase` with `jax.jacrev`.
+The default integrator in Aragog is SUNDIALS CVODE via [`sundials4py`](https://pypi.org/project/sundials4py/7.9.0/). CVODE uses Newton iteration to solve the implicit equations at each step.
 
-This document explains *why* CVODE+JAX is the production default, *how* the factory pattern works, and *when* to fall back to the scipy paths.
+The Jacobian describes how the rates of change respond to changes in the state variables, including mantle entropy and, for `core_module`, core temperature. Aragog can supply an analytic Jacobian through JAX or let CVODE estimate it by finite differences.
 
 ## Why CVODE
 
-The mantle ODE is stiff almost everywhere. The mushy band (around the rheological transition at melt fraction $\phi \approx 0.4$) sets the dominant timescale; conductive cells far from it sit at very different timescales. A modified-Newton solver with a cached Jacobian converges in 1-2 iterations on each step, while a finite-difference reconstruction would re-evaluate the RHS $O(N)$ times per step.
+The mantle equations are stiff. Near the rheological transition, at melt fraction $\phi \approx 0.4$, the heat flux can change rapidly. Conductive cells far from the transition can evolve much more slowly.
 
-CVODE applies a frozen-Jacobian strategy: the Jacobian is reused across multiple steps until convergence degrades, at which point it is rebuilt. This is the same strategy SPIDER uses through PETSc TS. With a properly factored Jacobian a 1 $M_\oplus$ Earth-mantle run takes minutes rather than hours.
+## Newton settings
 
-When `scikits-odes-sundials` is not installed at runtime, the solver falls back to scipy `Radau` and emits a warning at solve time. scipy `BDF` is also selectable via `solver.solver_method = "bdf"`; both scipy paths are slower than CVODE but work on platforms where the SUNDIALS bindings are unavailable.
+With finite differences or a stratified core, the entropy solver uses the CVODE defaults for the Newton convergence coefficient, the interval between linear solver setups and the interval between Jacobian updates. For example, in the `abe_mixed_lookup.cfg` run with finite differences, a coefficient of `1e-6` led to repeated convergence failures. In the first 100 failed attempts, the Newton correction decreased but remained too large after 10 iterations. In a stratified core, round-off in neighbouring shell temperatures can change the heat flux enough to keep the Newton correction above a strict convergence threshold. This effect can cause repeated step reductions as the integration tolerances decrease.
+
+With an analytic Jacobian and no stratified core, the entropy solver uses a dimensionless convergence coefficient of `1e-6` (`NonlinConvCoef`) and requests a linear solver setup every step (`LSetupFrequency = 1`). It also requests a fresh Jacobian every step (`JacEvalFrequency = 1`).
+
+CVODE checks the Jacobian interval when it sets up the linear solver. To request a fresh Jacobian at each step with any core model, call `solver.set_cvode_newton_options(lsetup_frequency=1, jac_eval_frequency=1)` before `solve()`.
+
+In the [solid-state convection tutorial](../Tutorials/solid_state_convection.md), the three solves on one CPU used finite differences. With a convergence coefficient of `1e-6` and a linear solver setup every step, they took 1330 s with a Jacobian update every step and 100 s with a 50-step interval. Both runs gave the same 15 lines of output. A separate reference run with the CVODE defaults for all three controls took 68 s. The reference used a sharp switch for the onset of convection. The printed peak convective heat flux differed both with rheology off and with rheology on. The printed peak eddy diffusivity differed only with rheology off. The reference time cannot isolate the effect of the Newton settings.
+
+## If the CVODE binding is missing
+
+If Aragog cannot import `sundials4py`, the entropy solver uses SciPy `BDF` for a stratified core and `Radau` otherwise. The import warning names Radau in both cases. The next solver message at `INFO` level gives the method in use. A stratified core rejects an explicit request for `energy.solver_method = "radau"`.
 
 ## Why JAX
 
-Without a registered JAX factory, CVODE rebuilds its Jacobian by finite-differencing the RHS column by column. The cost is $O(N^2)$ RHS calls per Jacobian and the resulting matrix has finite-difference noise that hurts Newton convergence near the rheological transition.
+Without a registered JAX factory, CVODE computes the dense Jacobian by finite differences. For $N$ state variables it perturbs one variable at a time, so each Jacobian costs $O(N)$ evaluations of the right-hand side.
 
-The JAX path replaces that with one `jax.jacrev` backward pass over the traced flux computation. A single backward pass produces the full analytic Jacobian, exact to machine precision, in time comparable to a few RHS evaluations. Coupled PROTEUS runs that benchmark at 50 minutes with FD Jacobians complete in 5-10 minutes with JAX.
+With a registered factory, Aragog uses `jax.jacrev` to differentiate the right-hand side with respect to the state. This avoids the choice of a finite-difference step for each variable.
 
 ## How the factory plumbing works
 
@@ -47,20 +57,20 @@ solver.set_jax_cvode_factory(factory)
 result = solver.solve()
 ```
 
-`eos_jax`, `phase_params`, `mesh_arrays` and `boundary_params` are the JAX pytrees of the EOS tables, the phase parameters, the mesh and the boundary conditions (`EntropyEOS_JAX`, `PhaseParams`, `MeshArrays`, `BoundaryParams`), `heating` is the internal heating per cell that does not change with time \[W/kg\] (tidal), and `radio` is the 5-tuple `(heat_prod, abundance, concentration, t0_years, half_life_years)` of the isotopes, or `()`, so that the trace evaluates the radiogenic heating at the integrator time; the 3 `core_module` arguments are needed only for `core_bc = "core_module"`. The PROTEUS wrapper rebuilds the mesh and boundary pytrees from the live solver on every call. `solve()` calls `factory(scales, core_bc_mode)` and hands the pair `(rhs, jac)` to CVODE; `build_jax_rhs_and_jacobian` also returns a dict of diagnostics. CVODE calls `rhs(t, y, ydot)` and `jac(t, y, fy, J)` in the scikits-odes-sundials signatures, on nondimensional time and state. Both callables are JIT-compiled on first call; subsequent calls hit the compiled binary directly.
+`eos_jax`, `phase_params`, `mesh_arrays` and `boundary_params` are the JAX pytrees of the EOS tables, the phase parameters, the mesh and the boundary conditions (`EntropyEOS_JAX`, `PhaseParams`, `MeshArrays`, `BoundaryParams`), `heating` is the internal heating per cell that does not change with time \[W/kg\] (tidal), and `radio` is the 5-tuple `(heat_prod, abundance, concentration, t0_years, half_life_years)` of the isotopes, or `()`, so that the trace evaluates the radiogenic heating at the integrator time; the 3 `core_module` arguments are needed only for `core_bc = "core_module"`. The PROTEUS wrapper rebuilds the mesh and boundary pytrees from the live solver on every call. `solve()` calls `factory(scales, core_bc_mode)` and hands the pair `(rhs, jac)` to CVODE; `build_jax_rhs_and_jacobian` also returns a dict of diagnostics. CVODE calls `rhs(t, y, ydot)` and `jac(t, y, fy, J)` on nondimensional time and state. Both callables are JIT-compiled on first call; subsequent calls hit the compiled binary directly.
 
-When `use_jax_jacobian = true` but no factory is registered (e.g. standalone Aragog tests), the solver silently falls back to CVODE's default finite-difference Jacobian. This is intentional: a standalone run needs no factory. A registered factory that raises `UnsupportedCoreBCError` (`core_bc` `bower2018` or `gradient`, which have no JAX right-hand side) gives the same fallback after a warning; any other factory error stops the solve.
+When `use_jax_jacobian = true` but no factory is registered (e.g. standalone Aragog tests), CVODE uses finite differences. The Newton coefficient and both update intervals then take their CVODE defaults. A registered factory that raises `UnsupportedCoreBCError` (`core_bc` `bower2018` or `gradient`, which have no JAX right-hand side) gives the same fallback after a warning; any other factory error stops the solve.
 
 ## When to opt out
 
 Use `use_jax_jacobian = false` when:
 
 - Debugging an integrator divergence and you want a numerical Jacobian as a sanity reference.
-- Reproducing pre-JAX runs bit-for-bit (the FD path is the historical default for older tags).
+- Comparing two runs that both use finite differences. Match the Newton settings and tolerances as well.
 
-Use `solver_method = "radau"` or `"bdf"` when:
+Use `solver_method = "bdf"` (or `"radau"` for a core without a stratified layer) when:
 
-- `scikits-odes-sundials` cannot be installed (uncommon, but the SUNDIALS C bindings sometimes fail to build on rolling-release Linux distributions).
+- `sundials4py` cannot load on the host.
 - Bisecting a regression: scipy paths are simpler to instrument and have fewer hidden caches.
 - Running short pure-numpy unit tests where CVODE setup overhead dominates.
 

@@ -132,12 +132,14 @@ def _benchmark_rheology(**changes) -> Any:
 
 
 def _uniform_mesh_config(cfg_path: Path) -> Any:
-    """The bundled config on the uniform mesh, on which the committed benchmarks were made."""
+    """The bundled config on the uniform mesh and the hard switch, on which the committed
+    benchmarks were made."""
     from aragog.config import Config
 
     cfg = Config.from_file(str(cfg_path))
     cfg.mesh.cmb_cell_thickness = 0.0
     cfg.mesh.surface_cell_thickness = 0.0
+    cfg.energy.mlt_switch_width = 0.0
     return cfg
 
 
@@ -183,6 +185,7 @@ def _build_jax_bundle(solver: Any, eos_jax: Any, rheology_override: Any = None) 
         rheology=(
             rheology_override if rheology_override is not None else params.phase_solid.rheology
         ),
+        mlt_switch_width=float(params.energy.mlt_switch_width),
     )
     r_cmb = float(mesh_jax.radii_basic[0])
     r_next = float(mesh_jax.radii_basic[1])
@@ -1398,12 +1401,11 @@ def _verify_live_fast_subset(data: dict[str, Any], eos_dir: Path) -> list[str]:
     rel_diff_0_eager = float(np.max(np.abs(rhs_np - rhs_jax_eager)) / denom)
 
     kappah_rec = data['rhs_parity_and_activity']['abe_solid_kappah_floor_0']
-    stored_0_jit = float(kappah_rec['rel_rhs_numpy_vs_jax_per_state'][0])
-    tol_0_jit = 1.0e-3 * max(stored_0_jit, 1.0e-16)
-    if rel_diff_0_jit > 1.0e-6 or abs(rel_diff_0_jit - stored_0_jit) > tol_0_jit:
+    # The largest relative error in state 0 is 4.6e-10 across JAX 0.10.2, 0.12.1 and
+    # 0.12.2. Allow twice that error, rounded up, as the peak can move between cells.
+    if not 0.0 <= rel_diff_0_jit <= 1.0e-9:
         failures.append(
-            f'Live state-0 JIT rel_rhs_numpy_vs_jax {rel_diff_0_jit:.6e} vs stored '
-            f'{stored_0_jit:.6e} exceeds tolerance {tol_0_jit:.3e}'
+            f'Live state-0 JIT rel_rhs_numpy_vs_jax {rel_diff_0_jit:.6e} outside [0, 1e-9]'
         )
     stored_0_eager = float(kappah_rec['rel_rhs_numpy_vs_jax_eager_per_state'][0])
     if rel_diff_0_eager > 1.0e-13:

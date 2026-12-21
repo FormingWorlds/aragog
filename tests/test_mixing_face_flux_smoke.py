@@ -18,6 +18,7 @@ from tests.test_entropy_solver_core_module_smoke import _build
 pytestmark = [pytest.mark.smoke, needs_eos, pytest.mark.timeout(60)]
 
 KAPPA_C = 1.0  # fixed chemical eddy diffusivity [m^2/s] (eddy_diffusivity_chemical = -1)
+# a negative eddy_diffusivity_chemical fixes kappa_c on every node at every width
 
 
 def _solver(mixing=True, n_nodes=20):
@@ -25,6 +26,7 @@ def _solver(mixing=True, n_nodes=20):
     s = _build('quasi_steady', entropy_eos_copy(EOS_DIR), n_nodes=n_nodes)
     s.parameters.energy.mixing = mixing
     s.parameters.energy.eddy_diffusivity_chemical = -KAPPA_C
+    s.parameters.energy.mlt_switch_width = 0.0
     s.initialize()
     return s
 
@@ -126,6 +128,7 @@ def test_the_jax_mixing_flux_is_zero_in_pure_melt_and_matches_numpy_in_a_mush():
     cell inside each cubic join, the 2 paths agree."""
     s = _bc5_solver('quasi_steady', t_surf=1445.0)
     s.parameters.energy.eddy_diffusivity_chemical = -KAPPA_C
+    s.parameters.energy.mlt_switch_width = 0.0
     for y in (_profile(s, np.linspace(1.6, 1.03, s._n_stag)), _solid_profile(s)):
         s.parameters.energy.mixing = True
         s.initialize()
@@ -156,6 +159,7 @@ def _parity_solver(cells=(0.0, 0.0), rheology=False, eddy_chem=-KAPPA_C, **energ
     s = _bc5_solver('quasi_steady', t_surf=1445.0, cells=cells)
     e = s.parameters.energy
     e.mixing, e.eddy_diffusivity_chemical = True, eddy_chem
+    e.mlt_switch_width = 0.0 if eddy_chem < 0 else e.mlt_switch_width
     for key, value in energy.items():
         setattr(e, key, value)
     s.parameters.phase_solid.rheology = SolidRheologyParams(enabled=rheology)

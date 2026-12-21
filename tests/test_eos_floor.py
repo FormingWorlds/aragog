@@ -24,8 +24,8 @@ pytestmark = [pytest.mark.smoke, needs_eos]
 _FLUX = 1.0e6  # prescribed surface flux [W/m^2]; drains the top cell of the cold start in ~3 yr
 _UNSET = object()  # _drained leaves eos_floor_margin at the config default
 _TOL = 1.0e-4  # 1e-6 of the tested margin, 100
-# without scikits.odes 'cvode' falls back to Radau, which has no CVODE root or cap label
-needs_cvode = pytest.mark.skipif(not es._CVODE_AVAILABLE, reason='needs scikits.odes CVODE')
+# without sundials4py 'cvode' falls back to Radau, which has no CVODE root or cap label
+needs_cvode = pytest.mark.skipif(not es._CVODE_AVAILABLE, reason='needs sundials4py CVODE')
 CVODE_BDF = [pytest.param('cvode', marks=needs_cvode), 'bdf']
 
 

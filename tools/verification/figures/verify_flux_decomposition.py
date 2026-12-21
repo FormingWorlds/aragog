@@ -115,6 +115,7 @@ def main():
             eddy_diff_chemical=params0.eddy_diff_chemical,
             kappah_floor=params0.kappah_floor,
             convective_threshold=params0.convective_threshold,
+            mlt_switch_width=params0.mlt_switch_width,
             bottom_up_grav_sep=True,
             separation_viscosity='mixture' if params0.separation_viscosity_mixture else 'melt',
             separation_buoyancy='mixture' if params0.separation_buoyancy_mixture else 'solid',

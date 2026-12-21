@@ -1,4 +1,4 @@
-"""The install extras: ``cvode`` brings SUNDIALS CVODE, ``jax`` is its alias."""
+"""The solver wheel is a core dependency."""
 
 from __future__ import annotations
 
@@ -11,9 +11,11 @@ from packaging.requirements import Requirement
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
 
-def test_cvode_extra_holds_the_cvode_package_and_jax_is_its_alias():
-    """The cvode extra holds only scikits-odes-sundials and jax installs fwl-aragog[cvode]."""
+def test_cvode_is_installed_without_extras():
+    """Both extras remain valid when the core package installs the wheel."""
     data = tomllib.loads((Path(__file__).resolve().parents[1] / 'pyproject.toml').read_text())
     extras = data['project']['optional-dependencies']
-    assert [Requirement(d).name for d in extras.get('cvode', [])] == ['scikits-odes-sundials']
+    deps = [Requirement(d) for d in data['project']['dependencies']]
+    assert Requirement('sundials4py==7.9.0') in deps
+    assert extras['cvode'] == []
     assert extras['jax'] == ['fwl-aragog[cvode]']

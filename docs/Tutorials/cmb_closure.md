@@ -42,7 +42,7 @@ core_bc = "energy_balance"          # the default
 outer_radius = 6371000
 inner_radius = 3480000
 number_of_nodes = 15
-mixing_length_profile = "nearest_boundary"
+mixing_length_profile = "constant"  # nearest_boundary is refused with energy_balance and BC 1
 core_density = 10500
 eos_method = 1
 
@@ -152,4 +152,4 @@ ledger miss below 1e-4 of the CMB heat: True
 ledger miss within the solver bound: True
 ```
 
-With $c_p/T$ the same call would miss by about 9 % of $q$ (see [the CMB closure ledger across the melt band](../Validation/core.md#16-the-cmb-closure-ledger-across-the-melt-band)). A miss above the bound logs a warning. This tutorial runs at `rtol = 1e-10`, so a miss above 10 times the bound raises a `CMBLedgerMissError`, a kind of `CMBClosureError`, which ends this script; a coupled PROTEUS run counts that interior step as skipped. At an `rtol` of $10^{-8}$ or above, the solver first solves such a call once more at `rtol = 1e-10`. It keeps that solve only when its check ran and its miss is within 10 times the bounds of both attempts; otherwise it raises (see [what happens after a miss](../Explanations/core_bc.md#what-happens-after-a-miss) and [the error after a refused call](../Explanations/core_bc.md#the-error-after-a-refused-call)).
+With $c_p/T$ the same call would miss by about 9 % of $q$ (see [the CMB closure ledger across the melt band](../Validation/core.md#16-the-cmb-closure-ledger-across-the-melt-band)). A miss above the bound logs a warning. This tutorial runs at `rtol = 1e-10`, so a miss above 10 times the bound raises a `CMBLedgerMissError`, a kind of `CMBClosureError`, which ends this script; a coupled PROTEUS run counts that interior step as skipped. At an `rtol` of $10^{-9}$ or above, the solver first solves such a call once more at `rtol = 1e-10`. It keeps that solve only when its check ran and its miss is within 10 times the bounds of both attempts; otherwise it raises (see [what happens after a miss](../Explanations/core_bc.md#what-happens-after-a-miss) and [the error after a refused call](../Explanations/core_bc.md#the-error-after-a-refused-call)).

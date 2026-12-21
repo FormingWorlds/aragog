@@ -42,8 +42,8 @@ pytestmark = [
         reason=f'SPIDER P-S tables not found at {EOS_DIR}.',
     ),
     pytest.mark.skipif(
-        es._scikits_cvode is None,
-        reason='scikits-odes-sundials not installed',
+        not es._CVODE_AVAILABLE,
+        reason='requires CVODE',
     ),
 ]
 
@@ -196,6 +196,8 @@ def _make_phase_params(params: Parameters) -> PhaseParams:
         bottom_up_grav_sep=params.energy.bottom_up_grav_sep,
         phase_smoothing=params.energy.phase_smoothing,
         separation_viscosity=params.phase_mixed.separation_viscosity,
+        mlt_switch_width=float(params.energy.mlt_switch_width),
+        cmb_from_node_1=params.boundary_conditions.inner_boundary_condition in (2, 3),
     )
 
 

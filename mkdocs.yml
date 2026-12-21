@@ -43,6 +43,7 @@ nav:
       - Closing the core energy at the CMB: Tutorials/cmb_closure.md
       - The CMB law by phase: Tutorials/cmb_law_by_phase.md
       - The eddy diffusivity at the CMB node: Tutorials/cmb_eddy_diffusivity.md
+      - The switch of the mixing-length law: Tutorials/mlt_switch.md
       - The mixing flux at a melting front: Tutorials/mixing_flux.md
 
   - Explanations:

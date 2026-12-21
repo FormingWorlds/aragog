@@ -1,18 +1,4 @@
-"""Exception paths inside ``build_jax_rhs_and_jacobian``'s rhs_fn /
-jacfn callbacks.
-
-The factory's contract is that any uncaught exception inside the
-JAX-traced RHS or Jacobian must be swallowed (logged + return 1) so
-CVODE can fall back to its own finite-difference Jacobian rather
-than aborting the integrator partway through a long solve.
-
-The contract tests in test_cvode_jax_factory.py and the invocation
-tests in test_cvode_jax_factory_invocation.py exercise the happy
-paths but not these except branches (lines 221-223, 235-237 of
-solver/cvode_jax.py). Force the failures by giving the in-place
-output buffers the wrong shape so the trailing ``ydot[:] = ...`` /
-``J[...] = ...`` write raises during numpy broadcast.
-"""
+"""JAX callbacks log exceptions and return a recoverable error to CVODE."""
 
 from __future__ import annotations
 
@@ -131,16 +117,7 @@ def _build_factory(radio_isotope_params=()):
 
 @needs_eos
 def test_factory_rhs_fn_returns_one_on_buffer_shape_mismatch(caplog):
-    """Passing an ``ydot_nd`` whose length disagrees with the JAX
-    output forces the in-place write ``ydot_nd[:] = np.asarray(result)``
-    to raise. The except branch must catch, log an ERROR-level
-    message naming the failure, and return 1 so CVODE drops to its
-    own FD-Jacobian.
-
-    Discriminator: silence + return 0 would let CVODE proceed with
-    a stale ydot, producing a corrupt trajectory. The non-zero
-    return AND the error log are both required.
-    """
+    """A shape mismatch must prevent CVODE from accepting a stale derivative."""
     rhs_fn, _, info, n_stag = _build_factory()
     y_nd = np.full(n_stag, 3050.0 / 3.0e3)
     ydot_nd = np.zeros(n_stag - 3)  # wrong length: 5 vs n_stag=8
@@ -157,11 +134,7 @@ def test_factory_rhs_fn_returns_one_on_buffer_shape_mismatch(caplog):
 
 @needs_eos
 def test_factory_jacfn_returns_one_on_buffer_shape_mismatch(caplog):
-    """Same exception contract for the Jacobian callback. Wrong-shape
-    J buffer forces the in-place write ``J[...] = np.asarray(jac)``
-    to raise. The except branch must catch, log an ERROR, and return
-    1 so CVODE drops to its FD Jacobian.
-    """
+    """A shape mismatch must report the Jacobian error without promising a retry."""
     _, jacfn, info, n_stag = _build_factory()
     y_nd = np.full(n_stag, 3050.0 / 3.0e3)
     fy_nd = np.zeros(n_stag)
@@ -175,6 +148,7 @@ def test_factory_jacfn_returns_one_on_buffer_shape_mismatch(caplog):
     assert any('JAX Jacobian failed' in m for m in err_msgs), (
         f'expected "JAX Jacobian failed" error log; got {err_msgs}'
     )
+    assert all('fall back to FD' not in m for m in err_msgs)
 
 
 @needs_eos

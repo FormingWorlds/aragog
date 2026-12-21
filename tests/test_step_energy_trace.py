@@ -14,7 +14,7 @@ from aragog.solver import entropy_solver as es
 from tests.conftest import needs_eos
 
 pytestmark = [
-    pytest.mark.skipif(es._scikits_cvode is None, reason='scikits-odes-sundials not installed'),
+    pytest.mark.skipif(not es._CVODE_AVAILABLE, reason='sundials4py not installed'),
 ]
 
 AMP, T_PULSE, WIDTH = 3.0, 0.37, 3e-3
@@ -104,9 +104,7 @@ def test_a_never_firing_root_leaves_the_solution_unchanged():
         g[0] = 1.0
 
     def run(**extra):
-        s = es._scikits_cvode(
-            rhs, old_api=False, rtol=1e-10, atol=1e-14, max_step_size=0.01, **extra
-        )
+        s = es._cvode(rhs, rtol=1e-10, atol=1e-14, max_step_size=0.01, **extra)
         return s.solve(np.linspace(0.0, 1.0, 9) ** 2, np.array([0.0])), s.get_info()
 
     (ref, ref_info), (sol, info) = run(), run(rootfn=never, nr_rootfns=1)
@@ -133,9 +131,7 @@ def test_recording_a_firing_root_leaves_the_solution_unchanged():
         return root(t, y, g)
 
     def run(fn):
-        s = es._scikits_cvode(
-            rhs, old_api=False, rtol=1e-10, atol=1e-14, rootfn=fn, nr_rootfns=1
-        )
+        s = es._cvode(rhs, rtol=1e-10, atol=1e-14, rootfn=fn, nr_rootfns=1)
         # Smooth y, so the step that holds the root at pi/6 also holds the output at 0.52.
         return s.solve(np.array([0.0, 0.45, 0.52, 1.0]), np.array([0.0]))
 
@@ -322,7 +318,7 @@ class _Cap:
 @pytest.mark.parametrize('cap', [None, _Cap()])
 def test_recording_leaves_the_solution_bitwise_unchanged(monkeypatch, cap):
     spies = []
-    monkeypatch.setattr(es, '_scikits_cvode', _spy_cvode(es._scikits_cvode, spies))
+    monkeypatch.setattr(es, '_cvode', _spy_cvode(es._cvode, spies))
     res = _solve(n_out=9, rootfn=cap)
     ref = _plain_solve(spies[0], cap)
     if cap is None:
@@ -353,7 +349,7 @@ def _replay_each_call(monkeypatch, cap):
         user.append((kwargs.get('phi_cap_rootfn'), args, kwargs))
         return solve_cvode(self, *args, **kwargs)
 
-    monkeypatch.setattr(es, '_scikits_cvode', _spy_cvode(es._scikits_cvode, calls))
+    monkeypatch.setattr(es, '_cvode', _spy_cvode(es._cvode, calls))
     monkeypatch.setattr(es.EntropySolver, '_solve_cvode', record_rootfn)
     s = TestCvodeEnergyOutputGrid._build_greybody_solver(
         'cvode', n_out=2, core_bc='bower2018', n_nodes=60
@@ -760,6 +756,7 @@ _FIELDS = {
     'F_int': 'step_dE_F_int_J',
     'F_cmb': 'step_dE_F_cmb_J',
     'F_cmb_step_avg': 'F_cmb',
+    'F_cmb_down': 'step_dE_F_cmb_down_J',
     'Q_radio': 'step_dE_Q_radio_J',
     'Q_tidal': 'step_dE_Q_tidal_J',
     'Q_radio_cons': 'step_dE_Q_radio_cons_J',
@@ -929,13 +926,14 @@ def test_zero_span_keeps_zero_integrals():
     solver.solve()
     out = solver.get_state()
     assert not out.failed and out.dt_actual == 0
-    assert out.step_dE_F_cmb_J == out.step_dE_F_int_J == 0
+    assert out.step_dE_F_cmb_J == out.step_dE_F_int_J == out.step_dE_F_cmb_down_J == 0
     np.testing.assert_equal(
         solver.solution.energy_integrals,
         {
             'F_int': 0.0,
             'F_cmb': 0.0,
             'F_cmb_step_avg': None,
+            'F_cmb_down': 0.0,
             'Q_radio': 0.0,
             'Q_tidal': 0.0,
             'Q_radio_cons': 0.0,
