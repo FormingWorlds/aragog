@@ -84,6 +84,7 @@ If the last attempt still leaves the tables, PROTEUS stops with status 21 before
 
 With both [validity masks](../Reference/data.md#validity-masks), strict mode checks each cell and basic node, including both boundaries.
 It interpolates the entropy limits at the node pressure.
+The error names the cell or basic node and, for the default mesh, explains that each basic node takes its entropy from adjacent cells and the top node sets the surface temperature.
 The interpolated limit can lie inside the padded region of one adjacent column.
 The strict test applies to the interpolated limit, even where it coincides with the global table edge.
 A solid below the lower solid limit or a liquid above the upper liquid limit fails.

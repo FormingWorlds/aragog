@@ -266,6 +266,7 @@ class _OuterLimit(NamedTuple):
     message: str
     limit_kind: str
     pressure_pa: float
+    basic_node: int | None
 
 
 def _outer_limit(domain, pressure, entropy, phi, kind):
@@ -290,11 +291,29 @@ def _outer_limit(domain, pressure, entropy, phi, kind):
         cause, reason = 'cold', f'cold solid, limit {lo[node]:.12g} J/kg/K'
     else:
         cause, reason = 'hot', f'hot liquid, limit {hi[node]:.12g} J/kg/K'
+    location = 'basic node' if kind == 'basic' else 'cell'
     message = (
-        f'{kind} node {node} at {pressure[node]:.12g} Pa, '
+        f'{location} {node} at {pressure[node]:.12g} Pa, '
         f'entropy {entropy[row, node]:.12g} J/kg/K, {reason}'
     )
-    return _OuterLimit(int(row), message, cause, float(pressure[node]))
+    basic_node = int(node) if kind == 'basic' else None
+    return _OuterLimit(int(row), message, cause, float(pressure[node]), basic_node)
+
+
+def _basic_node_note(solver, node: int) -> str:
+    """Describe the entropy source at the failed basic node."""
+    surface = node == solver._n_stag
+    if surface and solver._outer_bc_kind == 5:
+        return 'entropy from the prescribed surface temperature'
+    if solver._core_bc == 'gradient':
+        source = 'entropy reconstructed from the gradient state'
+    elif node == 0 and solver._core_bc in ('energy_balance', 'core_module'):
+        source = 'entropy from the bottom cell and the CMB gradient'
+    else:
+        source = 'entropy from adjacent cells'
+    if surface:
+        return f'{source}, this node sets the surface temperature'
+    return source
 
 
 class TableGuard:
@@ -350,6 +369,8 @@ class TableGuard:
             if first and (not cols.size or first.row <= cols[0]):
                 tk = float(t[first.row])
                 msg = f'EOS table guard: {first.message} at t={tk:.6e} yr'
+                if first.basic_node is not None:
+                    msg += f' ({_basic_node_note(self.s, first.basic_node)})'
                 if tk == self.t0:
                     msg += ' at the call start, a shorter step does not help'
                 self.bad = (tk, msg)
