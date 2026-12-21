@@ -588,6 +588,7 @@ def test_round_off_of_the_liquid_spreads_over_the_live_shells(drift):
 @pytest.mark.physics_invariant
 @settings(max_examples=30, deadline=None)
 @given(seed=st.integers(0, 2**32 - 1))
+@example(seed=5900)
 def test_the_volume_rule_keeps_the_liquid_mass_of_a_long_run(seed):
     """Iron that leaves the zones on top of a long liquid run melts in the run, and the volume
     rule lifts the same mass back into the zones. On 800 shells of uneven mass the liquid mass
