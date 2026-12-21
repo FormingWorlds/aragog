@@ -14,16 +14,25 @@ fixed point of 4 rules, applied in passes until no rule acts:
    mix; while their composition is below the freezing composition of that shell, the inner core
    takes the iron that brings it there. A shell that freezes whole hands its sulfur to the
    liquid above for the same mass of iron.
-2. Sweep from the top. Liquid below its freezing composition crystallises. Where the freezing
-   composition rises outward the shell is a zone: it holds its freezing composition and sheds
-   the excess iron. Where it falls outward the run of liquid shells is a mixed layer, which
-   sheds iron until it reaches the highest freezing composition between its base and the first
-   hot shell (the first shell upward whose freezing composition lies below the highest one under
-   it). Shed iron falls through zones, melts in the nearest liquid below, or joins the inner
-   core.
-3. Mixing. Each run of liquid shells takes one composition.
+2. Sweep from the top. Liquid below its freezing composition ``F`` crystallises, the iron
+   falls, and the light element stays in the mixed layer. Where ``F`` rises outward the shell is
+   a zone: it holds its ``F`` and sheds the excess iron. Where it falls outward the layer reaches
+   from the cold shell down to the shell with the highest ``F`` before ``F`` falls downward (the
+   peak; of 2 shells with the same ``F``, the deeper one), and up to the first shell that holds
+   more sulfur than the ``F`` of the peak. It ends at the ``F`` of the peak, which the peak holds
+   as a zone. A cold zone whose ``F`` falls outward is the base of a layer with the liquid above
+   it. Shed iron falls through zones, melts in the nearest liquid below, or joins the inner
+   core. A liquid shell or a zone mixes with the liquid shell or zone directly below it when
+   that one holds more sulfur, and the upper shell is then liquid.
+3. Mixing. Each run of liquid shells takes one composition. A mixing step that changes a
+   composition counts as an action, so the shells are checked for cold liquid after it.
 4. Volume rule. Liquid above the room of a shell rises to the next shell with liquid: a run of
    liquid shells takes it as a whole and mixes it, a zone takes it alone.
+
+At the end of a knot no liquid shell or zone is below its freezing composition or holds more
+sulfur than the liquid shell or zone directly above it. The passes can freeze iron and melt it
+again before they end; only the end state counts, because the shells of a knot share one
+temperature profile and the latent heat is constant.
 
 The heat that the shells release between knots is ``L dm_ic + beta d(sum_i psi_i s_i)``, with
 ``s_i`` the sulfur mass of shell ``i``, ``psi_i`` its gravitational potential and ``beta`` the
@@ -56,8 +65,9 @@ LOOKAHEAD = 50.0  # K below the lowest core temperature that a call's table reac
 TOL = 1e-13  # composition tolerance of the rules
 GRAD_TOL = 1e-15  # an outward change of F above -GRAD_TOL counts as rising
 ZONE_OPEN = 1e-6  # a zone more than this above F mixes again
+END_TOL = TOL + 2e-15  # the last mixing step of a knot moves a composition by up to 1e-15
 _BISECT = 64
-_SOLVE_AFTER = 200  # passes before zones over a liquid run are set on their fixed point
+_SOLVE_AFTER = 200  # passes before the direct solve and the step of the base pair
 _MAX_PASSES = 100_000
 _LIQUIDUS = AlloyLiquidus({'S': 0.0})
 
@@ -236,26 +246,46 @@ def _front(col: Column, f: np.ndarray) -> tuple[bool, bool]:
 
 
 def _strip(col: Column, f: np.ndarray, i: int) -> bool:
-    """Mixed-layer crystallisation (rule 2) of the run of liquid shells that holds shell ``i``."""
-    lo, hi = _liquid_run(col, i)
-    target = f[lo]
-    for j in range(lo + 1, hi + 1):
-        if f[j] < target - TOL:
-            break
-        target = max(target, f[j])
-    run = slice(lo, hi + 1)
+    """Mixed-layer crystallisation (rule 2) from the cold shell ``i``. Returns whether it acted.
+
+    A cold liquid shell walks down its liquid run to the peak, the deepest shell before ``F``
+    falls downward, and the layer reaches from the peak to the top of the run; a peak above the
+    base of the run becomes a zone. A cold zone is the base of a layer with the run of liquid
+    above it, which mixes with it first. The layer sheds the iron that brings it to the highest
+    ``F`` of the walk, and the iron rains below the base of the layer.
+    """
+    n = col.mass.size
+    if col.kind[i] == ZONE:
+        hi = i
+        while hi + 1 < n and col.kind[hi + 1] == LIQUID:
+            hi += 1
+        lo = base = i
+        target = f[i]
+        for j in range(i + 1, hi + 1):
+            if f[j] < target - TOL:
+                break
+            target = max(target, f[j])
+    else:
+        lo, hi = _liquid_run(col, i)
+        target, base = f[i], i
+        for j in range(i - 1, lo - 1, -1):
+            if f[j] < target - TOL:
+                break
+            target, base = max(target, f[j]), j
+    run = slice(base, hi + 1)
     m_run, s_run = math.fsum(col.m[run]), math.fsum(col.s[run])
+    mixed = False
+    if col.kind[i] == ZONE and hi > i and m_run > 0.0:
+        new = col.m[run] * (s_run / m_run)
+        mixed = bool(np.any(np.abs(new - col.s[run]) > 1e-15 * col.m[run]))
+        col.s[run] = new
     if target <= 0.0 or m_run <= 0.0 or not s_run < (target - TOL) * m_run:
-        return False
-    if f[lo] <= 0.0 and not np.any(col.kind[:lo] == LIQUID):
-        raise RuntimeError(
-            f'the mixed layer of shells {lo} to {hi} would send iron to the inner core through '
-            f'liquid above the melting point of iron (shell {lo}); the shell model does not '
-            f'cover this layer'
-        )
+        return mixed
     iron = m_run - s_run / target
     col.m[run] -= iron * col.m[run] / m_run
-    _rain(col, lo, iron)
+    if base > lo:
+        col.kind[base] = ZONE
+    _rain(col, base, iron)
     return True
 
 
@@ -263,12 +293,25 @@ def _sweep(col: Column, f: np.ndarray) -> bool:
     """Sweep from the top (rule 2). Returns whether it acted."""
     n = col.mass.size
     acted = False
-    base = _lowest_live(col)  # only the front step and the volume rule make shells solid
+    base = _lowest_live(col)  # no rule of the sweep makes a shell solid
     for i in range(n - 1, -1, -1):
         kind = col.kind[i]
         if kind == SOLID or col.m[i] <= 0.0:
             continue
         x = col.s[i] / col.m[i]
+        below = col.kind[i - 1] if i > 0 else SOLID
+        if below != SOLID and col.m[i - 1] > 0.0 and col.s[i - 1] / col.m[i - 1] > x + TOL:
+            if below == ZONE:  # the shell mixes with the richer zone below it
+                m_t, s_t = col.m[i - 1] + col.m[i], col.s[i - 1] + col.s[i]
+                col.s[i - 1] = col.m[i - 1] * (s_t / m_t)
+                col.s[i] = s_t - col.s[i - 1]
+                col.kind[i] = LIQUID
+                acted = True
+                continue
+            if kind == ZONE:  # the zone opens and mixes with the richer liquid below it
+                col.kind[i] = LIQUID
+                acted = True
+                continue
         if f[i] <= 0.0 or (kind == ZONE and x > f[i] + ZONE_OPEN):
             if kind == ZONE:
                 col.kind[i] = LIQUID
@@ -277,19 +320,14 @@ def _sweep(col: Column, f: np.ndarray) -> bool:
         if not x < f[i] - TOL:
             continue
         grad = f[i + 1] - f[i] if i + 1 < n else (f[i] - f[i - 1] if i > 0 else 0.0)
-        on_core = i == base
         if grad >= -GRAD_TOL:
             iron = col.m[i] * (1.0 - x / f[i])
             col.m[i] -= iron
             col.kind[i] = ZONE
             _rain(col, i, iron)
             acted = True
-        elif kind == LIQUID and not on_core:
+        elif i != base or kind == ZONE:
             acted |= _strip(col, f, i)
-        elif kind == ZONE and on_core:
-            raise RuntimeError(
-                f'a zone on the inner core is below its freezing composition (shell {i})'
-            )
     return acted
 
 
@@ -370,9 +408,10 @@ def _displace(col: Column) -> bool:
     return acted
 
 
-def _check(col: Column, s0: float, m0: float) -> None:
+def _check(col: Column, s0: float, m0: float, f: np.ndarray) -> None:
     """The invariants of every knot: each shell holds its mass, no liquid lies inside the inner
-    core, and iron and sulfur close."""
+    core, iron and sulfur close, and no liquid shell or zone is below its freezing composition
+    or holds more sulfur than the next one above it (to ``END_TOL``)."""
     chi = col.solid()
     live = col.kind != SOLID
     fill = np.abs(col.m + chi - col.mass)[live]
@@ -392,16 +431,25 @@ def _check(col: Column, s0: float, m0: float) -> None:
         )
     if abs(math.fsum(col.m) + col.m_ic - m0) > 1e-13 * m0:
         raise RuntimeError('mass does not close')
+    held = (col.kind != SOLID) & (col.m > 0.0)
+    x = col.s[held] / col.m[held]
+    if np.any(x < f[held] - END_TOL):
+        raise RuntimeError('a shell ends the knot below its freezing composition')
+    if np.any(x[:-1] - x[1:] > END_TOL):
+        raise RuntimeError('a shell ends the knot with more sulfur than the shell above it')
 
 
 def _pass(col: Column, f: np.ndarray) -> bool:
-    """One pass of the 4 rules; returns whether a rule acted."""
+    """One pass of the 4 rules; returns whether a rule acted, a mixing step that changes a
+    composition included."""
     acted, inside = _front(col, f)
     swept = _sweep(col, f)
+    s = col.s.copy()
     _mix(col)
+    mixed = bool(np.any(np.abs(col.s - s) > 1e-15 * col.m))
     if inside or swept:
         acted |= _displace(col)
-    return acted or swept
+    return acted or swept or mixed
 
 
 def _solve_zones(col: Column, f: np.ndarray) -> Column | None:
@@ -411,12 +459,8 @@ def _solve_zones(col: Column, f: np.ndarray) -> Column | None:
     and the volume rule lifts liquid back into them, so the passes approach the fixed point only
     as 1 / n. At the fixed point each block of zones fills its room on its freezing composition
     and the liquid run directly below it takes the rest of the sulfur. The state is returned
-    only when 1 more pass changes nothing.
-
-    Raises
-    ------
-    RuntimeError
-        When a block of zones needs more sulfur than it and the liquid run below it hold.
+    only when 1 more pass changes nothing; a block that needs more sulfur than it and the liquid
+    run below it hold gives None, and the passes go on.
     """
     out = col.copy()
     room = out.mass - out.solid()
@@ -437,10 +481,7 @@ def _solve_zones(col: Column, f: np.ndarray) -> Column | None:
             s_run = math.fsum(out.s[run]) + math.fsum(out.s[zones])
             s_run -= math.fsum(f[zones] * room[zones])
             if s_run < -TOL * m_run:
-                raise RuntimeError(
-                    f'the zones in shells {hi + 1} to {z - 1} need more sulfur than they and the '
-                    'liquid below them hold; the shell model has no state at this knot'
-                )
+                return None
             x_run = max(s_run, 0.0) / math.fsum(room[run])
             if np.any(x_run < f[run] - TOL):
                 return None
@@ -449,6 +490,61 @@ def _solve_zones(col: Column, f: np.ndarray) -> Column | None:
             changed = True
         i = z
     return out if changed and not _pass(out.copy(), f) else None
+
+
+def _sulfur_budget(col: Column, f: np.ndarray) -> None:
+    """Stop when the core holds too little sulfur for any state at the knot.
+
+    With the lowest live shell liquid at ``F = 0`` (above the melting point of iron) the inner
+    core cannot grow, so every live shell must fill its room, hold at least its ``F`` and no more
+    sulfur than the shell above it: the core needs ``sum_i room_i max_{j <= i} F_j``. The rules
+    act only on differences above ``TOL``, so the stop needs a deficit above ``TOL`` times the
+    room of each shell and of every shell below it.
+    """
+    lo = _lowest_live(col)
+    if lo == col.mass.size or col.kind[lo] != LIQUID or f[lo] != 0.0:
+        return
+    room = (col.mass - col.solid())[lo:]
+    need = math.fsum(room * np.maximum.accumulate(f[lo:]))
+    held = math.fsum(col.s)
+    if need - held > TOL * math.fsum(room * np.arange(1, room.size + 1)):
+        raise RuntimeError(
+            f'the core holds {held:.6e} kg of sulfur and needs {need:.6e} kg: the lowest liquid '
+            f'(shell {lo}) is above the melting point of iron, so the inner core cannot grow, '
+            'and every shell must hold its freezing composition and no more sulfur than the '
+            'shell above it; the shell model has no state at this knot'
+        )
+
+
+def _base_pair(col: Column) -> bool:
+    """Set a zone on the inner core under leaner liquid to the limit of the passes. Returns
+    whether it acted.
+
+    Each pass mixes the liquid down into such a zone and freezes a little iron, so the zone
+    mass falls only as 1 / n. In the limit the liquid holds the zone composition ``x_z`` and the
+    zone keeps ``S / x_z - m_u`` at ``x_z`` (``S`` the sulfur of the pair, ``m_u`` the liquid
+    mass); when that is not positive the zone freezes whole and the liquid takes its sulfur.
+    """
+    acted = False
+    while True:
+        live = np.flatnonzero((col.m > 0.0) & (col.kind != SOLID))
+        if live.size < 2 or col.kind[live[0]] != ZONE or col.kind[live[1]] != LIQUID:
+            return acted
+        z, u = live[0], live[1]
+        x_z = col.s[z] / col.m[z]
+        if col.s[u] / col.m[u] >= x_z:
+            return acted
+        s_pair = col.s[z] + col.s[u]
+        keep = s_pair / x_z - col.m[u]
+        if keep > 0.0:
+            col.m_ic += col.m[z] - keep
+            col.m[z], col.s[z], col.s[u] = keep, s_pair - col.m[u] * x_z, col.m[u] * x_z
+            return True
+        col.m_ic += col.m[z]
+        col.s[u] = s_pair
+        col.m[z] = col.s[z] = 0.0
+        col.kind[z] = SOLID
+        acted = True
 
 
 def advance(col: Column, x_on) -> None:
@@ -466,7 +562,8 @@ def advance(col: Column, x_on) -> None:
     ValueError
         When ``x_on`` does not hold 1 finite value in [0, 1) per shell.
     RuntimeError
-        When the rules reach no fixed point or an invariant fails.
+        When the core holds too little sulfur for any state (:func:`_sulfur_budget`), the rules
+        reach no end state, or an invariant fails.
     """
     f = np.asarray(x_on, dtype=float)
     if f.shape != col.mass.shape:
@@ -478,15 +575,18 @@ def advance(col: Column, x_on) -> None:
     if col.m_ic > 0.0:  # the round-off of earlier knots goes into the inner core
         col.m_ic = max(math.fsum(col.mass) - math.fsum(col.m), 0.0)
     s0, m0 = math.fsum(col.s), math.fsum(col.m) + col.m_ic
+    _sulfur_budget(col, f)
     for n in range(1, _MAX_PASSES + 1):
         if not _pass(col, f):
             break
         if n % _SOLVE_AFTER == 0 and (fixed := _solve_zones(col, f)) is not None:
             col.m, col.s, col.kind, col.m_ic = fixed.m, fixed.s, fixed.kind, fixed.m_ic
             break
+        if n >= _SOLVE_AFTER:
+            _base_pair(col)
     else:
-        raise RuntimeError(f'the shell rules reach no fixed point in {_MAX_PASSES} passes')
-    _check(col, s0, m0)
+        raise RuntimeError(f'the shell rules reach no end state in {_MAX_PASSES} passes')
+    _check(col, s0, m0, f)
 
 
 class SnowShells:
