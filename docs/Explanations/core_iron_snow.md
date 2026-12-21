@@ -49,7 +49,7 @@ Shell $i$ holds the sulfur mass $s_i$ in its liquid, so its composition is $x_i 
 
 - solid: all of it is inner core;
 - liquid: it holds liquid that is not crystallising;
-- zone: it crystallises and holds its liquid at its freezing composition. A zone that gains sulfur stays a zone until it holds $10^{-6}$ more than its $F$, and then mixes again.
+- zone: it crystallises and holds its liquid at its freezing composition. A zone that gains sulfur stays a zone until it holds more than $10^{-6}$ above its $F$, until the shell below it holds more sulfur, or until its $F$ is 0; then it mixes again.
 
 ## The rules of one cooling step
 
@@ -71,7 +71,7 @@ The rule text above comes with 3 more rules:
 
 The code applies the rules in passes (`aragog.core.iron_snow.advance`): the step at the inner core, a sweep from the top, the mixing of each run, and the volume rule, which moves liquid to the shells that have room. The sweep mixes each run of liquid shells before it checks the run for cold liquid.
 
-At the end of each step the code checks that every value is finite, that each shell keeps its mass, that iron and sulfur close, that no liquid shell or zone is cold or holds more sulfur than the one above it, that the shell on the inner core is not a zone, and that the liquid on a growing inner core holds no more sulfur than the $F$ that stopped the front. A failed check stops the run with an error. The rules assume a column that a step of the model reaches. From other columns, such as liquid over a leaner zone or a zone above its $F$, a step can stop with the check of the front.
+At the start of each step the code checks that the liquid, the sulfur, the inner core and the potential hold only finite values. At the end of each step it checks them again, and that each shell keeps its mass, that iron and sulfur close, that no liquid shell or zone is cold or holds more sulfur than the one above it, that the shell on the inner core is not a zone, and that the liquid on a growing inner core holds no more sulfur than the $F$ that stopped the front. A failed check stops the run with an error. The rules assume a column that a step of the model reaches. From other columns, such as liquid over a leaner zone or a zone above its $F$, a step can stop with the check of the front.
 
 The shell on the inner core is the front shell whatever its label: a zone there takes part in the step at the inner core as liquid, so its label never changes the result, and the code ends each step with that shell liquid. For a zone above it, the label is part of the state: a zone and a liquid shell with the same composition can end a step differently.
 
@@ -79,7 +79,7 @@ The shell on the inner core is the front shell whatever its label: a zone there 
 
 Take 7 shells of mass 1, 10, 1, 1, 1, 1 and 1 (any unit). Shell 0 is inner core. Shell 1 is a zone at its F of 0.031. Shells 2 to 6 hold liquid with $x = 0.02$. The freezing compositions of shells 1 to 6 are 0.031, 0.030, 0.031, 0.025, 0.040 and 0.035.
 
-The top shell is cold ($0.02 < 0.035$). Its layer reaches down to the peak, shell 5 with $F = 0.040$, because $F$ falls below it to 0.025. Shells 5 and 6 end at 0.040, and shell 5 holds it as a zone. Their iron melts in the liquid below. That liquid then settles at 0.031, the F of shell 1, because no shell from 1 to 4 has a higher F. The inner core takes the rest of the iron.
+The front step acts first. Shell 1 is the front shell, so it acts as liquid: the liquid of shells 1 to 6 mixes to $0.41 / 15 \approx 0.027$, below the F of shell 1, and iron freezes onto the inner core until the liquid holds 0.031, which takes the inner core from 1 to $1 + 15 - 0.41 / 0.031 \approx 2.774$. The top shell is then cold ($0.031 < 0.035$). Its layer reaches down to the peak, shell 5 with $F = 0.040$, because $F$ falls below it to 0.025. Shells 5 and 6 end at 0.040, and shell 5 holds it as a zone. Their iron melts in the liquid below, which again lies below 0.031, so the front step acts again in the next passes. The liquid settles at 0.031, the F of shell 1, because no shell from 1 to 4 has a higher F. The inner core takes the rest of the iron.
 
 The sulfur balance gives the inner core directly. The core holds $0.31 + 5 \times 0.02 = 0.41$ of sulfur. Shells 5 and 6 keep $2 \times 0.040$, and the liquid at 0.031 holds the rest:
 
@@ -97,7 +97,7 @@ $$
 
 where $L$ \[J/kg\] is the latent heat of iron, and $\beta$ is the compositional expansivity of sulfur. The first term is the latent heat of the iron that joins the inner core. The second term is the gravitational energy that the core releases when sulfur rises and iron sinks.
 
-All new solid sinks out of the layer where it forms within the step and melts below it or joins the inner core, as in the fast-remelting approximation of Davies & Pommier (2018)[^cite-daviespommier2018], after Rückriemen et al. (2015). With a constant latent heat, iron that freezes in a shell and melts again deeper down then adds no net latent heat: the latent heat counts only the iron that reaches the inner core. The secular heat of the cooling core comes on top of $\Delta H$ ([core energy budget](core_bc.md#core-energy-budget)).
+All new solid sinks out of the layer where it forms within the step and melts below it, as in the fast-remelting approximation of Davies & Pommier (2018)[^cite-daviespommier2018], after Rückriemen et al. (2015). In this model, solid that reaches the inner core joins it. With a constant latent heat, iron that freezes in a shell and melts again deeper down then adds no net latent heat: the latent heat counts only the iron that reaches the inner core. The secular heat of the cooling core comes on top of $\Delta H$ ([core energy budget](core_bc.md#core-energy-budget)).
 
 ## The path of steps and the solver
 
@@ -105,7 +105,7 @@ The steps form a fixed grid in $T_\mathrm{cmb}$ that starts at the first crystal
 
 The model keeps the lowest core temperature that a run has reached. Heat is released only below it.
 
-The table of a call ends 1 step before its last step and holds no value below the last step. When the solver tries a state below the last step, the right-hand side returns a recoverable failure, and CVODE retries a shorter step. An accepted state below the last step stops the run with an error.
+The table of a call ends 1 step before its last step. Below the last step it gives the values of that step and does not extrapolate. When the solver tries a state below the last step, the right-hand side returns a recoverable failure and CVODE retries a shorter step, so the heat of every accepted step comes from the table. Only the root function, which finds the end of the table, reads the values below the last step. CVODE does not report its inner steps, so the code checks the states that a call returns: one below the last step stops the run with an error.
 
 ## Bounds and what happens outside them
 
@@ -114,7 +114,7 @@ The table of a call ends 1 step before its last step and holds no value below th
 - **Density bound.** The core alloy density law holds for $1 - \beta x \geq 0.8$. A bulk composition below it is refused, and a liquid shell that passes it stops the run.
 - **When a stop comes.** The table reaches 50 K below the lowest core temperature, so a step ahead of the core can fail. The table then ends 2 steps above that step, and the run stops when the core reaches that end; with fewer than 3 valid steps, it stops at once.
 - **No end state.** The passes can approach a state without reaching it. After 200 passes the code solves a block of zones over a run of liquid directly; other columns stop after 100,000 passes. In one example set of 1,145 columns of 4 shells with hard patterns of $F$, 109 stopped this way; in the 4 test cores, in 2,240 steps, none did.
-- **Warming.** When the core warms, the crystals do not melt and the zones do not mix: a call that starts above the lowest temperature reached warns once and keeps the shells until the core cools below it again.
+- **Warming.** When the core warms, the crystals do not melt and the zones do not mix: a call that starts above the lowest temperature reached keeps the shells until the core cools below it again. The first such call after each new lowest temperature gives a warning.
 - **Start below the first crystals.** Such a run has no shell history and stops.
 
 ## Limits
@@ -123,10 +123,10 @@ The table of a call ends 1 step before its last step and holds no value below th
 - A constant latent heat.
 - No stable layer (`stratification`), and only `capacity_mode = 'profile'` with `profile_source = 'gaussian'`.
 - The model needs the CVODE solver. Set `use_jax_jacobian = false`: the model refuses the JAX right-hand side where one is available.
-- With `w_S = 0`, the run uses the `'centre'` model, and these limits do not apply.
+- With `w_S = 0` and no other light element, the run uses the `'centre'` model with the alloy melting curve, and the other limits of this list do not apply.
 - The shells are built once, from the core structure at the start of the run. A new core structure after the first crystals stops the run.
-- The model keeps the state of the shells in memory. With crystals present, a call must start at the start or the end of the last accepted call, bit for bit, and a start below the lowest temperature reached stops the run, because it would skip the heat of the crystals between them.
-- The shells hold the inner core. So the budget raises an error for the inner-core radius, the onset and freeze-out temperatures, the superheat, the nucleation factor, the regime code and the entropy margin of the inner core at the centre, and `CoreModule` refuses the budget.
+- The model keeps the state of the shells in memory. After a call that grew crystals, the next call must start at the end of that call or at its start, bit for bit. A start below the lowest temperature reached stops the run, because it would skip the heat of the crystals between them.
+- With sulfur, the shells hold the inner core. So the budget raises an error for the inner-core radius, the onset and freeze-out temperatures, the superheat, the nucleation factor, the regime code and the entropy margin of the inner core at the centre, and `CoreModule` refuses the budget.
 - The shells assume that convection keeps each run of liquid shells mixed. Where the core conducts more heat than the CMB removes, this is an assumption.
 
 **Where this is checked.** [Falling iron crystals](../Validation/core_iron_snow.md).

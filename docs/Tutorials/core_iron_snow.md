@@ -53,7 +53,7 @@ shell 799, r   3478 km: F = 1.134 wt% S
 5 K below the first crystals, liquid at 2 wt% S is cold in shells 571 to 656
 ```
 
-$F$ falls slightly from the centre to shell 67 (294 km), from 1.7316 to 1.7313 wt% S, then rises outward, peaks near 2690 km (shell 617) and falls toward the core-mantle boundary (CMB). So the first cold liquid is in the middle of the core, not at the centre. There iron crystallises, falls and melts in the warmer liquid below. The cold shells printed here are those of liquid at the bulk composition; step 3 follows the shells as their liquid changes.
+5 K below the first crystals, $F$ falls slightly from the centre to shell 67 (294 km), from 1.7316 to 1.7313 wt% S, then rises outward, peaks near 2690 km (shell 617) and falls toward the core-mantle boundary (CMB). At the first crystals the peak lies at shell 615 (2677 km), so the first cold liquid is in the middle of the core, not at the centre. There iron crystallises, falls and melts in the warmer liquid below. The cold shells printed here are those of liquid at the bulk composition; step 3 follows the shells as their liquid changes.
 
 ## 3. Cooling through the first 100 K
 
@@ -102,4 +102,4 @@ solver_method = "cvode"
 use_jax_jacobian = false
 ```
 
-These keys replace the values of the same keys in the file; keep the other keys. The model takes only sulfur as light element, and the [limits](../Explanations/core_iron_snow.md#limits) list the other settings that it refuses.
+These keys replace the values of the same keys in the file; keep the other keys. The mantle of this file reaches from 5,371 km to 6,371 km, so the core of the run is smaller than the core of steps 1 to 3: its CMB pressure is 43.4 GPa and its first crystals form at 3,302 K, not 4,051 K. The model takes only sulfur as light element, and the [limits](../Explanations/core_iron_snow.md#limits) list the other settings that it refuses.
