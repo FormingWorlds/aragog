@@ -398,12 +398,8 @@ def test_newton_options(binding, monkeypatch, keys, analytic, core_bc, stratifie
     assert calls == []
     defaults = (
         {}
-        if stratified
-        else {
-            'NonlinConvCoef': 1e-6,
-            'LSetupFrequency': 1,
-            'JacEvalFrequency': 1 if analytic else 50,
-        }
+        if stratified or not analytic
+        else {'NonlinConvCoef': 1e-6, 'LSetupFrequency': 1, 'JacEvalFrequency': 1}
     )
     expected = defaults | dict(_OPTIONS[k] for k in keys)
     for rtol in (1e-8, 1e-7):
