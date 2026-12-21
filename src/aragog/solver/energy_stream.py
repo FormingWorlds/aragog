@@ -315,9 +315,11 @@ class TableGuard:
         solver = self.s
         from aragog.solver.entropy_solver import _eos_domain_of
 
+        if solver.parameters.phase_mixed.const_properties:
+            return None
         eos = solver.entropy_eos
         domain = _eos_domain_of(eos)
-        if domain is None or solver.parameters.phase_mixed.const_properties:
+        if domain is None:
             return None
         basic = _basic_entropies(solver, y, cells)
         first = None
