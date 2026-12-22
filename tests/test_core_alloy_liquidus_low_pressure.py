@@ -23,6 +23,13 @@ DATA = Path(__file__).parent / 'validation' / 'data' / 'core_eutectics' / 'low_p
 T_FE = IronMeltingCurve.t_melt_pure
 MOLAR = {'Fe': 55.845, 'S': 32.06}
 FES, FE3S = (1.0, 1.0), (3.0, 1.0)
+# pressure [GPa], points, RMS and mean misfit [K] of the shipped liquidus to the measured points
+LOW_P_MISFIT = [
+    (0.0, 20, 49.64, 24.24),
+    (6.0, 24, 50.39, -25.49),
+    (10.0, 7, 88.95, -82.55),
+    (14.0, 4, 150.90, -12.45),
+]
 
 
 def _csv(name):
@@ -465,8 +472,7 @@ def test_the_two_reads_of_the_1_bar_points_agree(validation_plot):
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize(
     ('p_gpa', 'n', 'rms', 'mean'),
-    [(0.0, 20, 49.64, 24.24), (6.0, 24, 50.39, -25.49), (10.0, 7, 88.95, -82.55)]
-    + [(14.0, 4, 150.90, -12.45)],
+    LOW_P_MISFIT,
 )
 def test_the_low_pressure_liquidus_misses_the_measured_points_as_stated(p_gpa, n, rms, mean):
     """RMS and mean misfit of the ideal form on FeS units to the measured liquidus
