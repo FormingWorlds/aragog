@@ -171,7 +171,7 @@ def entropy_call(fix, rhs, jac, y0, atol, budget=None):
     solver = es.EntropySolver.__new__(es.EntropySolver)
     solver._core_bc = 'energy_balance' if budget is None else 'core_module'
     solver._core_module_budget = budget
-    solver._max_steps = fix['meta']['max_steps']
+    solver._max_steps, solver._warned = fix['meta']['max_steps'], set()
 
     def jacfn(t, y, fy, J, user_data=None):
         J[...] = jac(t, y)
@@ -203,11 +203,12 @@ def test_finite_differences_meet_both_radau_bounds(call):
 
 
 @pytest.mark.timeout(300)
-def test_the_controls_of_a_stratified_core_keep_a_finite_difference_mantle(call):
-    """The Newton controls of a stratified core, on this mantle without a layer: with finite
-    differences the cells meet their stored bound and the CMB node ends within 1 J/kg/K of its
-    Radau reference. With a Jacobian that serves up to 50 steps the cells end 112 times outside
-    their bound and the node 160 J/kg/K away, with flag 0."""
+def test_the_newton_settings_of_a_stratified_core_on_a_mantle_with_finite_differences(call):
+    """The Newton settings of a stratified core with finite differences, on this mantle without a
+    layer: the cells meet their stored bound and the CMB node ends within 1 J/kg/K of its Radau
+    reference (0.02 J/kg/K is typical, 5 times its stored bound). With a Jacobian that serves up to
+    50 steps the cells end 112 times outside their bound and the node 160 J/kg/K away, with flag 0.
+    Other starts can miss the bounds also with these settings, so the solver logs a warning."""
     fix = call[0]
     rhs = programs(fix['meta']['core_bc'], fix['data'], fix['consts'])[0]
     budget = SimpleNamespace(shell=object())

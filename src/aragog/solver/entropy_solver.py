@@ -107,11 +107,11 @@ def _cvode_newton_defaults(jacfn: 'Callable | None', stratified: bool = False) -
     """Return the Newton controls of a call for its Jacobian and its core.
 
     CVODE scales the Newton correction in its convergence test with an estimate of the convergence
-    rate, which can fall by a factor of 0.3 per iteration until the next setup of the linear
-    solver (20 steps by default). It can then accept a state far from the solution of the implicit
-    step and return flag 0. A setup on every step restarts the estimate at 1. An old Jacobian that
-    is much stiffer than the present one also makes the correction too small; the coefficient and
-    the interval of the Jacobian limit this error, and only a new Jacobian on every step removes it.
+    rate. The estimate can fall by a factor of 0.3 per iteration, and by default up to 20 steps
+    pass before a setup of the linear solver resets it to 1. The iteration can then stop far from
+    the solution of the implicit step, with flag 0. A setup on every step resets the estimate. An
+    old Jacobian that is much stiffer than the present one also makes the correction too small; the
+    coefficient and the interval of the Jacobian limit this error but do not exclude it.
 
     Parameters
     ----------
@@ -127,12 +127,11 @@ def _cvode_newton_defaults(jacfn: 'Callable | None', stratified: bool = False) -
         dimensionless convergence coefficient. An analytic Jacobian is new on every step. A dense
         one by finite differences costs a right-hand side per state variable and serves up to 50
         steps; CVODE replaces it earlier when the iteration does not converge. A stratified core
-        keeps the CVODE coefficient (0.1), since the round-off of its temperatures, about 1e-12 K,
-        can exceed a smaller fraction of their tolerance; its finite-difference Jacobian serves
-        up to 10 steps.
+        keeps the CVODE coefficient (0.1), because calls with an onset or a layer that erodes did
+        not end in time with 1e-6; its finite-difference Jacobian serves up to 10 steps.
     """
-    old = 10 if stratified else 50  # steps that a finite-difference Jacobian serves
-    options = {'lsetup_frequency': 1, 'jac_eval_frequency': old if jacfn is None else 1}
+    interval = 1 if jacfn is not None else 10 if stratified else 50
+    options = {'lsetup_frequency': 1, 'jac_eval_frequency': interval}
     if not stratified:
         options['nonlin_conv_coef'] = 1e-4 if jacfn is None else 1e-6
     return options
@@ -5411,6 +5410,9 @@ class EntropySolver:
             else float(atol)
         )
 
+        stratified = self._core_shell() is not None
+        if stratified and cvode_jacfn is None:
+            self._warn_once('shell_fd_jacobian', _SHELL_FD_WARNING)
         # Only the local, quasi-steady equations admit a banded Jacobian.
         cvode_options = {
             'rtol': float(rtol),
@@ -5419,7 +5421,7 @@ class EntropySolver:
             'order': 2,
             'max_nonlin_iters': 10,
             'max_conv_fails': 25,
-            **_cvode_newton_defaults(cvode_jacfn, self._core_shell() is not None),
+            **_cvode_newton_defaults(cvode_jacfn, stratified),
             **getattr(self, '_cvode_newton_options', {}),
         }
         lid_nonlocal = bool(
@@ -6454,8 +6456,6 @@ class EntropySolver:
 
             if cvode_rhs_override is None:
                 logger.info('EntropySolver: using CVODE (solver_method=cvode)')
-                if self._core_shell() is not None:
-                    self._warn_once('shell_fd_jacobian', _SHELL_FD_WARNING)
             cvode_kw = dict(
                 atol=atol_nd,
                 rtol=rtol,
