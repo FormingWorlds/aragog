@@ -1,18 +1,25 @@
-"""Replay of one stored CVODE call of a coupled run against its Radau reference.
+"""Replay of two stored CVODE calls of coupled runs against a Radau reference.
 
-Module under test: ``aragog.solver.entropy_solver`` (``_cvode_options``, ``_cvode``) with
-the JAX right-hand side and Jacobian of ``aragog.solver.cvode_jax`` for ``core_bc =
-'energy_balance'``. The fixture ``reference/cvode_call_3099.npz``, its provenance (aragog commit,
-PALEOS table record) and its Radau reference come from ``reference/build_cvode_call_3099.py``.
+Module under test: ``aragog.solver.entropy_solver`` (``_cvode_options``, ``_cvode``,
+``EntropySolver._solve_cvode``) with the JAX right-hand side and Jacobian of
+``aragog.solver.cvode_jax``. The fixtures ``reference/cvode_call_3099.npz`` and
+``reference/cvode_call_126106.npz``, their provenance (aragog commit, PALEOS table record) and
+their Radau references come from ``reference/build_cvode_call_3099.py``.
 """
 
 from __future__ import annotations
 
 from pathlib import Path
 
+import jax.numpy as jnp
 import numpy as np
 import pytest
+from scipy.integrate import solve_ivp
 
+import aragog.solver.entropy_solver as es
+from aragog.core import CoreEnergyBudget, GaussianCoreProfiles
+from aragog.core.melting import QuadraticMeltingCurve
+from aragog.jax.nondim import NonDimScales
 from tests.reference import build_cvode_call_3099 as b3099
 from tests.reference.build_cvode_call_3099 import (
     basic,
@@ -156,3 +163,91 @@ def test_a_replay_that_stops_early_returns_only_the_times_it_reached(call):
     y, t, flag, _ = replay(dict(fix, meta=dict(fix['meta'], max_steps=5)))
     assert flag < 0 and 1 <= t.size < fix['tspan'].size and y.shape[0] == t.size
     np.testing.assert_array_equal(t, fix['tspan'][: t.size])
+
+
+def entropy_call(fix, rhs, jac, y0, atol, budget=None):
+    """The stored call with the Newton controls that the entropy solver chooses for it."""
+    solver = es.EntropySolver.__new__(es.EntropySolver)
+    solver._core_bc = 'energy_balance' if budget is None else 'core_module'
+    solver._core_module_budget = budget
+    solver._max_steps = fix['meta']['max_steps']
+
+    def jacfn(t, y, fy, J, user_data=None):
+        J[...] = jac(t, y)
+        return 0
+
+    return solver._solve_cvode(
+        start_time=fix['tspan'][0],
+        end_time=fix['tspan'][-1],
+        y0=y0,
+        atol=atol,
+        rtol=fix['meta']['rtol'],
+        max_step=fix['meta']['max_step'],
+        rhs=rhs,
+        cvode_jacfn=None if jac is None else jacfn,
+        tspan=fix['tspan'],
+    )
+
+
+def test_finite_differences_meet_both_radau_bounds(call):
+    """Without an analytic Jacobian the cells and the CMB node meet the stored bounds too. With the
+    CVODE defaults for the Newton controls the cells end 44 times outside theirs, with flag 0."""
+    fix = call[0]
+    rhs = programs(fix['meta']['core_bc'], fix['data'], fix['consts'])[0]
+    result = entropy_call(fix, rhs, None, fix['y0'], fix['atol'])
+    end = result.y[:, -1] * fix['sc']
+    assert result.cvode_flag == 0
+    assert ratio(fix, end) <= 1.0
+    assert abs(node(fix, end) - node(fix, fix['yr'])) <= fix['tube_node']
+
+
+@pytest.mark.timeout(300)
+def test_a_stratified_core_leaves_the_mantle_at_its_radau_reference():
+    """A mantle whose top cell crosses the rheological transition, over a stratified core that
+    starts 50 K above the mantle base: every cell ends within 1e-3 J/kg/K of a Radau solve with
+    the same Jacobian, in which the top cell cools by 14 J/kg/K. With the CVODE defaults for
+    the Newton controls the top cell warms by 42 J/kg/K instead, with flag 0. Radau takes 1e-4 K as the absolute tolerance of the core states: at
+    1e-8 K its Newton tolerance is below the spacing of doubles near 5000 K."""
+    fix = load_fixture(Path(__file__).parent / 'reference' / 'cvode_call_126106.npz')
+    data, (phase_params, eos, _), n = fix['data'], fix['consts'], fix['meta']['n']
+    mantle, mesh = fix['y0'] * fix['sc'], data[0]
+    r_cmb, p_cmb = (float(np.ravel(x)[0]) for x in (mesh.radii_basic, mesh.P_basic))
+    budget = CoreEnergyBudget(
+        GaussianCoreProfiles(
+            rho_cen=12500.0,
+            length_scale=7272e3,
+            r_cmb=r_cmb,
+            p_cmb=p_cmb,
+            alpha=1.25e-5,
+            c_p=840.0,
+        ),
+        QuadraticMeltingCurve(t_m0=2677.0, t_m1=2.95e-12, t_m2=8.37e-25),
+        ds_fusion=170.0,
+        icn_width=10.0,
+        alpha_c=1.0,
+        c_light=0.05,
+        stratification=True,
+        k_core=130.0,
+    )
+    t_core = 50.0 + float(
+        eos.temperature(jnp.array([p_cmb]), jnp.array([node(fix, mantle)]))[0]
+    )
+    core = np.append(t_core, budget.shell.adiabatic_profile(t_core))
+    offset = np.append(np.zeros(n + 1), core)
+    scale = np.append(fix['sc'], np.full(core.size, 4000.0))
+    atol = np.append(fix['atol'], np.full(core.size, 1e-8 / 4000.0))
+    scales = NonDimScales(state_scale=scale, t_ref=float(data[6]), state_offset=offset)
+    state = (jnp.asarray(scales.state_scale), jnp.asarray(scales.rhs_scale), data[6])
+    zero, unset = jnp.float64(0.0), jnp.float64(jnp.nan)
+    data = (*data[:4], *state, jnp.asarray(offset), zero, unset, unset, zero)
+    rhs, jac = programs('core_module', data, (phase_params, eos, budget))
+    y0 = np.append(fix['y0'], np.zeros(core.size))
+    result = entropy_call(fix, rhs, jac, y0, atol, budget)
+    atol[n + 1 :] *= 1e4
+    span, rtol = fix['tspan'][[0, -1]], fix['meta']['rtol']
+    ref = solve_ivp(rhs, span, y0, method='Radau', jac=jac, rtol=rtol, atol=atol)
+    assert ref.success and result.cvode_flag == 0
+    assert ref.y[n - 1, -1] * scale[n - 1] < mantle[n - 1] - 10.0  # the top cell cools
+    error = (result.y[:, -1] - ref.y[:, -1]) * scale
+    assert np.abs(error[:n]).max() < 1e-3
+    assert np.abs(error[n + 1 :]).max() < 1e-4
