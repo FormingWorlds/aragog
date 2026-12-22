@@ -1,0 +1,5 @@
+mass_M_E,core_state,P_central_GPa,P_CMB_GPa,T_center_K,T_core_K,T_CMB_K
+2.0,frozen,765,272,8931,7409,6198
+2.0,liquid,768,273,9602,8069,6822
+5.0,frozen,1923,672,12442,10642,8983
+5.0,liquid,1997,678,15333,12457,10236
