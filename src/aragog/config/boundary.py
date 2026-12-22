@@ -302,7 +302,8 @@ class BoundaryConfig:
     outer_boundary_value : float
         Value for outer BC (flux in W/m^2 or T in K, depending on type).
     inner_boundary_condition : int
-        1: Core cooling, 2: Prescribed flux, 3: Prescribed T
+        1: Core cooling, 2: Prescribed flux, 3: Flux computed at the CMB face (the entropy
+        solver does not impose a temperature)
     inner_boundary_value : float
         Value for inner BC.
     emissivity : float

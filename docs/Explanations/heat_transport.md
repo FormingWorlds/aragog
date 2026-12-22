@@ -114,7 +114,7 @@ With `inner_boundary_condition = 2` and `3` node 0 takes the mixing-length value
 Bower et al. (2018) do not use the node law at the CMB: they set the CMB flux from the energy balance of the lowest cell.
 
 The eddy diffusivity of node 0 sets the CMB flux with `inner_boundary_condition = 3`, which keeps the computed flux of node 0, and with `inner_boundary_condition = 1` and `core_bc` `energy_balance` or `gradient`.
-With the `nearest_boundary` profile the mixing length is 0 at the CMB, so for the second case Aragog refuses `nearest_boundary` with a `ValueError` when the solver is built; with `inner_boundary_condition = 3` node 0 takes the value of node 1, and both profiles are allowed, except that `outer_boundary_condition = 5` needs the mixing length 0 at the surface node (`nearest_boundary`, or `constant` with `mixing_length_constant_fraction = 0`).
+With the `nearest_boundary` profile the mixing length is 0 at the CMB, so for the second case Aragog refuses `nearest_boundary`, both in `aragog validate` and with a `ValueError` when the solver initialises; with `inner_boundary_condition = 3` node 0 takes the value of node 1, and both profiles are allowed, except that `outer_boundary_condition = 5` needs the mixing length 0 at the surface node (`nearest_boundary`, or `constant` with `mixing_length_constant_fraction = 0`).
 With `quasi_steady` $F_\mathrm{cmb}$ follows the total flux of the node above, scaled by the split of heat capacity between the core and the first cell; with `core_module` and `bower2018` the core model sets $F_\mathrm{cmb}$.
 
 **Where this is checked.** [CMB eddy flux](../Validation/cmb_eddy_flux.md); worked example in the [tutorial](../Tutorials/cmb_eddy_diffusivity.md).

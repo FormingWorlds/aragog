@@ -485,7 +485,7 @@ def _apply_cmb_bc(
         # Prescribed flux
         F_cmb = bc.inner_bc_value
     elif bc.inner_bc_type == 3:
-        # Prescribed T: keep conduction-derived flux from compute_fluxes
+        # Keep the flux that compute_fluxes gives at the CMB face
         F_cmb = heat_flux[0]
     else:
         # Insulating (type 0)

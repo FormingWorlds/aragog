@@ -339,11 +339,11 @@ def test_the_solver_sets_the_cmb_rule_from_the_inner_boundary_condition(inner_bc
     """On a strongly unstable profile of the 15-node test solver, the CMB node takes kappa_h of
     node 1 with inner_boundary_condition 2 and 3, and with 1 the law of its own gradient (its
     floor, as nearest_boundary gives it the mixing length 0). With 3 the solver keeps the CMB
-    flux of node 0, and the JAX right-hand side gives the NumPy CMB flux within 2e-3, the
-    difference of the gradient copy at the CMB node of the 2 paths (9.7e-4 here, also on main);
-    the law of node 0 in JAX would lower that flux by a factor of about 260. JAX
-    ``compute_fluxes`` with ``PhaseParams.from_parameters`` gives the NumPy kappa_h of node 0
-    for each of the 3 conditions."""
+    flux of node 0: the NumPy and the JAX right-hand side both give the flux that
+    ``compute_fluxes`` has at node 0 before any boundary condition. The law of node 0 in JAX
+    would lower that flux by a factor of about 260, and a radial copy of the entropy gradient
+    would change it by 9.7e-4. JAX ``compute_fluxes`` with ``PhaseParams.from_parameters``
+    gives the NumPy kappa_h of node 0 for each of the 3 conditions."""
     import jax.numpy as jnp
 
     from aragog.jax.phase import MeshArrays, PhaseParams, compute_fluxes
@@ -407,7 +407,10 @@ def test_the_solver_sets_the_cmb_rule_from_the_inner_boundary_condition(inner_bc
             _no_radio,
         )
         f_jax = float(_dSdt_parts(0.0, jnp.asarray(S), args).heat_flux[0])
-        assert f_jax == pytest.approx(float(np.ravel(s.state.heat_flux)[0]), rel=2.0e-3)
+        f_face = float(out.heat_flux[0])
+        assert f_face > 1.0e3
+        assert f_jax == pytest.approx(f_face, rel=1.0e-10)
+        assert float(np.ravel(s.state.heat_flux)[0]) == pytest.approx(f_face, rel=1.0e-10)
 
 
 @needs_eos

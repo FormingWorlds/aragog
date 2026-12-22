@@ -4629,7 +4629,7 @@ class EntropySolver:
         elif self._inner_bc_kind == 2:
             self.state._heat_flux[0] = self._inner_bc_value
         elif self._inner_bc_kind == 3:
-            pass  # prescribed T
+            pass  # keep the flux computed at the CMB face
         else:
             self.state._heat_flux[0] = 0.0  # insulating
 

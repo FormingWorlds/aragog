@@ -22,7 +22,7 @@ from tests.test_cmb_closure_ledger import _jax_args, _profile, _solver
 from tests.test_cmb_eddy_diffusivity import _eos
 from tests.test_entropy_solver_integration import _build_parameters
 
-pytestmark = [pytest.mark.smoke, needs_eos, pytest.mark.timeout(60)]
+pytestmark = [pytest.mark.smoke, needs_eos, pytest.mark.timeout(180)]
 
 
 def _conductive_gradient(solver, entropy):
@@ -68,12 +68,32 @@ def test_face_gradient_matches_the_chain_rule(inner, mass, request):
     numpy = np.ravel(s.state._dSdr)
     jax = _conductive_gradient(s, entropy)
     if mass:
-        assert np.all(abs(expected[[0, -1]] / expected[[1, -2]] - 1) > 1e-4)
+        metric = np.ravel(mesh.dxidr)
+        assert np.all(abs(metric[[0, -1]] / metric[[1, -2]] - 1) > 1e-4)
     np.testing.assert_allclose(numpy, expected, rtol=1e-12, atol=0)
     np.testing.assert_allclose(jax, expected, rtol=1e-12, atol=0)
+    if inner == 3:
+        _check_core_flux(s, entropy, expected[0])
     if mass and inner == 3:
         validation_plot = request.getfixturevalue('validation_plot')
         validation_plot(lambda: _plot(expected, numpy, jax), 'entropy_end_faces')
+
+
+def _check_core_flux(solver, entropy, gradient):
+    """Compare the core flux [W/m^2] of the solver with Fourier's law, for two temperatures."""
+    state = solver.state
+    phase = state.phase_basic
+    k, cp, t = (
+        np.ravel(f())[0]
+        for f in (phase.thermal_conductivity, phase.heat_capacity, phase.temperature)
+    )
+    adiabat = np.ravel(phase.dTdPs())[0] * state._dP_dr_basic[0]
+    fourier = -k * (adiabat + t / cp * gradient)
+    assert abs(fourier) > 1e-4
+    for value in (4000.0, 3000.0):
+        solver._inner_bc_value = value
+        solver._dSdt_single(0.0, entropy)
+        np.testing.assert_allclose(np.ravel(state.heat_flux)[0], fourier, rtol=1e-10, atol=0)
 
 
 def _plot(expected, numpy, jax):
@@ -102,6 +122,8 @@ def test_prescribed_core_gradient_and_surface_flux_ignore_end_slopes(outer):
     state = jnp.asarray(solver._S0)
     rates = dSdt_energy_balance(0.0, state, tuple(args))
     assert np.all(np.isfinite(rates))
+    metric = np.ravel(solver.evaluator.mesh.dxidr)
+    assert np.all(abs(metric[[0, -1]] / metric[[1, -2]] - 1) > 1e-4)
     args[2] = dataclasses.replace(args[2], end_gradient_factors=None)
     adjacent = dSdt_energy_balance(0.0, state, tuple(args))
     assert np.asarray(rates).tobytes() == np.asarray(adjacent).tobytes()

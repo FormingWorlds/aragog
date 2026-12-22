@@ -50,13 +50,9 @@ def test_validate_and_initialize_agree_on_the_core_length(tmp_path, example, cor
     assert solver.parameters.boundary_conditions.core_bc == core
     if profile == 'nearest_boundary' and core in ('energy_balance', 'gradient'):
         assert result.exit_code == 1
-        error = None
-        try:
+        with pytest.raises(ValueError, match='nearest_boundary') as error:
             solver.initialize()
-        except ValueError as exc:
-            error = str(exc)
-        assert error and 'nearest_boundary' in error
-        assert error in result.output
+        assert str(error.value) in result.output
     else:
         solver.initialize()
         assert result.exit_code == 0
@@ -69,14 +65,10 @@ def test_core_length_check_is_specific_to_cooling_modes(inner, core):
     """Only the two cooling modes that use the core gradient need a nonzero length."""
     from aragog.config.boundary import check_core_mixing_length
 
-    error = None
-    try:
-        check_core_mixing_length(inner, core, 'nearest_boundary')
-    except (ValueError, RuntimeError) as exc:
-        error = exc
     if inner == 1 and core in ('energy_balance', 'gradient'):
-        assert isinstance(error, ValueError)
-        assert "mixing_length_profile = 'nearest_boundary'" in str(error)
-        assert f"core_bc = '{core}'" in str(error)
+        with pytest.raises(ValueError) as error:
+            check_core_mixing_length(inner, core, 'nearest_boundary')
+        assert "mixing_length_profile = 'nearest_boundary'" in str(error.value)
+        assert f"core_bc = '{core}'" in str(error.value)
     else:
-        assert error is None
+        assert check_core_mixing_length(inner, core, 'nearest_boundary') is None

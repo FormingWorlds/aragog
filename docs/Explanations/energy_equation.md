@@ -32,7 +32,7 @@ with $A_{i\pm 1/2} = 4\pi r_{i\pm 1/2}^2$ and $V_i = \tfrac{4}{3}\pi(r_{i+1/2}^3
 - **Basic nodes** ($N+1$ radial positions, cell faces): hold radial fluxes, pressure, and the entropy gradient $\partial S/\partial r$.
 - **Staggered nodes** ($N$ radial positions, cell centres): hold the prognostic entropy $S$ as well as the diagnostic temperature, density, melt fraction, viscosity, and capacitance.
 
-The entropy gradient at basic nodes is the SPIDER-parity centred difference of the staggered $S$ values in uniform $\xi$-space, then chain-ruled through $d\xi/dr$. Boundary values copy from the nearest interior node; in the `energy_balance` and `core_module` modes the CMB boundary value is overridden by the entropy-gradient state-vector entry on every RHS evaluation.
+At each interior basic node, the entropy gradient is the difference of the two adjacent staggered $S$ values divided by their separation in $\xi$, as in SPIDER. The two boundary nodes use the nearest interior slope $\partial S/\partial\xi$. Each slope is then multiplied by $d\xi/dr$ at its own node. In the `energy_balance` and `core_module` modes the CMB value comes from the state vector on every RHS evaluation, in `gradient` mode the state supplies the gradients at all basic nodes, and a fixed surface temperature sets the surface gradient.
 
 ## Mass coordinate transform
 

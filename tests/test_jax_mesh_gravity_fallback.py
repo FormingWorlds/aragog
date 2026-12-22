@@ -54,6 +54,7 @@ class _StubBasic:
 class _StubStaggered:
     def __init__(self, n: int):
         self.radii = np.linspace(3.5e6, 6.35e6, n)
+        self.mass_radii = self.radii
 
 
 class _StubMesh:
@@ -64,6 +65,7 @@ class _StubMesh:
         self.eos = _StubEOS()
         self.settings = _StubSettings(configured_g)
         self.basic = _StubBasic(n_basic)
+        self.dxidr = np.ones(n_basic)
         self.staggered = _StubStaggered(n_basic - 1)
         self.basic_pressure = np.linspace(1.5e11, 1.0e5, n_basic)
         self.staggered_pressure = np.linspace(1.4e11, 1.1e5, n_basic - 1)
@@ -183,6 +185,7 @@ def test_mesh_gravity_scalar_fallback_prefers_parameters_when_settings_absent():
     mesh_mars.eos = _StubEOS()
     mesh_mars.parameters = types.SimpleNamespace(gravitational_acceleration=3.711)
     mesh_mars.basic = _StubBasic(10)
+    mesh_mars.dxidr = np.ones(10)
     mesh_mars.staggered = _StubStaggered(10 - 1)
     mesh_mars.basic_pressure = np.linspace(1.5e11, 1.0e5, 10)
     mesh_mars.staggered_pressure = np.linspace(1.4e11, 1.1e5, 9)
@@ -278,7 +281,6 @@ def test_scalar_gravity_not_positive_raises(bad):
 def test_mesh_converts_end_gradients_with_the_local_metrics():
     """Each end factor uses its own derivative and the adjacent spacing in metres."""
     mesh = _StubMesh(n_basic=5)
-    assert MeshArrays.from_numpy_mesh(mesh).end_gradient_factors is None
     mesh.dxidr = np.array([0.75, 0.9, 1.0, 1.1, 1.25])
     mesh.staggered.mass_radii = np.array([3.5e6, 4e6, 5e6, 6e6])
     factors = MeshArrays.from_numpy_mesh(mesh).end_gradient_factors

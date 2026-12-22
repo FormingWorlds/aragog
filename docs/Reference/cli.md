@@ -59,7 +59,8 @@ Reads via `importlib.resources`, so it works in both editable and wheel installs
 aragog validate <config>
 ```
 
-Loads the configuration through `Parameters.from_file`, runs `Parameters.__post_init__` (BC normalise, optional EOS file load, ppm-to-mass-fraction conversion for radionuclides), and reports the first parser error.
+Loads the configuration through `Parameters.from_file`, runs `Parameters.__post_init__` (BC normalise, optional EOS file load, ppm-to-mass-fraction conversion for radionuclides), and reports the first error.
+It also refuses `mixing_length_profile = "nearest_boundary"` with `inner_boundary_condition = 1` and `core_bc` `energy_balance` or `gradient`, because the [mixing length](../Explanations/mixing_length.md) is then 0 at the CMB face that sets the core heat flux.
 The EOS tables and the solver are *not* touched.
 Use this before launching a long CHILI run to catch typos, missing files, IBC=99-style dispatch errors, and the `[scalings]` strict-rejection.
 

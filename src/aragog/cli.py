@@ -829,9 +829,9 @@ def validate(config: Path) -> None:
     Loads the TOML/INI through Parameters.from_file, runs
     Parameters.__post_init__ (which dispatches the BC normalise,
     optionally loads an external EOS file, and converts radionuclide
-    concentrations from ppm), and reports the first ValueError or
-    other parser exception. EOS-table loading and the solver are not
-    touched. Use this before launching a long CHILI run to catch
+    concentrations from ppm), checks that the CMB mixing length suits
+    the core boundary condition, and reports the first error.
+    EOS-table loading and the solver are not touched. Use this before launching a long CHILI run to catch
     typos, missing files, IBC=99-style dispatch errors, and the
     [scalings] strict-rejection.
     """

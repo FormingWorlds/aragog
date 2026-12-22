@@ -8,8 +8,8 @@ This page checks the mesh that Aragog refines towards the surface and the core-m
 - how the results change as the top cell gets thinner;
 - how a coarser CMB cell changes the core;
 - how the default CMB cell compares with finer uniform meshes;
-- The uniform mesh with both fields at zero must reproduce its stored results within the tolerance for round-off across platforms.
-- Both boundary faces must use the local conversion from mass coordinate to radius.
+- that the uniform mesh with both fields at zero reproduces its stored results within the tolerance for round-off across platforms;
+- that both boundary faces use the local conversion from mass coordinate to radius.
 
 An incorrect cell size or entropy gradient can change the heat flow at the core or the surface. The runs of the second and third case set `mlt_bottom_slope = 1.0` and their CMB cell in each run. The default-mesh case runs the solid rheology at its default parameters, which also have `mlt_bottom_slope = 1.0`. Each case below says why the check exists, what it tests, how we know the right answer and why it matters, then shows a plot or says why it has none, and the test details.
 
@@ -221,7 +221,7 @@ This case has no plot: it checks that two sets of arrays are equal, which a plot
 
 **Why this check exists.** A step in mass coordinate spans a different radial distance at each face. Copying the radial gradient from the next face can give the wrong heat flux.
 
-**What it tests.** NumPy and JAX evaluate the entropy gradient on 11 faces in radius and in mass coordinate. For core cooling (inner condition 1), the entropy differences at the ends differ from their neighbours. For inner condition 3, entropy falls by 20 J/(kg K) per cell. The entropy solver uses the calculated core flux for this condition. It does not impose the temperature in `inner_boundary_value`.
+**What it tests.** NumPy and JAX evaluate the entropy gradient on 11 faces in radius and in mass coordinate. For core cooling (inner condition 1), the entropy differences at the ends differ from their neighbours. For inner condition 3, entropy falls by 20 J/(kg K) per cell. For this condition the entropy solver uses the calculated core flux and does not impose the temperature in `inner_boundary_value`: the core flux of the solver must equal the flux from the expected gradient, for two values of this temperature.
 
 A separate test uses the `energy_balance` core and two surface conditions available in PROTEUS. The sub-grid lid, mixing flux and gravitational separation are off. The state supplies the core gradient. The surface flux follows the grey-body law (outer condition 1) or a prescribed value (4). For this column, all JAX rates agree bit for bit with a calculation that copies radial gradients.
 

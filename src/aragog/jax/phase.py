@@ -495,13 +495,9 @@ class MeshArrays(eqx.Module):
         r_stag_arr = np.asarray(mesh.staggered.radii).ravel()
         return MeshArrays(
             d_dr_matrix=jnp.asarray(mesh._d_dr_transform),
-            end_gradient_factors=(
-                jnp.asarray(
-                    np.ravel(mesh.dxidr)[[0, -1]]
-                    / np.diff(np.ravel(mesh.staggered.mass_radii))[[0, -1]]
-                )
-                if hasattr(mesh, 'dxidr')
-                else None
+            end_gradient_factors=jnp.asarray(
+                np.ravel(mesh.dxidr)[[0, -1]]
+                / np.diff(np.ravel(mesh.staggered.mass_radii))[[0, -1]]
             ),
             quantity_matrix=jnp.asarray(mesh._quantity_transform),
             area=jnp.asarray(np.asarray(mesh.basic.area).ravel()),
@@ -1131,7 +1127,8 @@ def compute_fluxes(
     surface_temperature : tuple or None
         ``(S_surf, dr_half)`` of a prescribed surface temperature (outer BC 5): the surface
         node takes ``S_surf`` [J/kg/K], which sets its temperature, and the gradient of
-        :func:`_matched_surface_gradient`. When None, the surface copy convention is used.
+        :func:`_matched_surface_gradient`. When None, the nearest interior mass-coordinate
+        slope is converted at the surface face.
 
     Returns
     -------
@@ -1145,13 +1142,16 @@ def compute_fluxes(
     # Copy the adjacent dS/dξ and convert it at the boundary face. A mesh supplied
     # directly in radius can use the adjacent radial slopes.
     factors = mesh.end_gradient_factors
-    surface = dSdr[-2] if factors is None else (S_stag[-1] - S_stag[-2]) * factors[1]
-    dSdr = dSdr.at[-1].set(surface)
+    if factors is None:
+        cmb, surface = dSdr[1], dSdr[-2]
+    else:
+        cmb = (S_stag[1] - S_stag[0]) * factors[0]
+        surface = (S_stag[-1] - S_stag[-2]) * factors[1]
+    if dSdr_cmb_override is not None:
+        cmb = dSdr_cmb_override
+    dSdr = dSdr.at[0].set(cmb).at[-1].set(surface)
     if S_basic_cmb_override is not None:
         S_basic = S_basic.at[0].set(S_basic_cmb_override)
-    if dSdr_cmb_override is None:
-        dSdr_cmb_override = dSdr[1] if factors is None else (S_stag[1] - S_stag[0]) * factors[0]
-    dSdr = dSdr.at[0].set(dSdr_cmb_override)
 
     if surface_temperature is not None:
         S_basic = S_basic.at[-1].set(surface_temperature[0])

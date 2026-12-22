@@ -1596,7 +1596,7 @@ class TestSPIDERConductionDecomposition:
             mixing_length_squared=np.full(n_basic, 1e10),
             mixing_length_cubed=np.full(n_basic, 1e15),
         )
-        staggered = SimpleNamespace(radii=r_stag_np)
+        staggered = SimpleNamespace(radii=r_stag_np, mass_radii=r_stag_np)
         mesh = SimpleNamespace(
             basic=basic,
             staggered=staggered,
@@ -1605,6 +1605,7 @@ class TestSPIDERConductionDecomposition:
             _d_dr_transform=np.zeros((n_basic, n_stag)),
             _quantity_transform=np.zeros((n_basic, n_stag)),
             eos=SimpleNamespace(_gravitational_acceleration=9.81),
+            dxidr=np.ones(n_basic),
         )
         jax_mesh = MeshArrays.from_numpy_mesh(mesh)
         # Field must exist and have the right shape
@@ -1847,9 +1848,10 @@ class TestBoundaryCopies:
             assert np.all(np.isfinite(grad_np)), f'compute_mlt jacobian non-finite in {label}'
 
     def test_compute_fluxes_dSdr_surface_copy(self, jax_eos, default_params):
-        """compute_fluxes must enforce dSdr[-1] = dSdr[-2] before the
-        flux computation (numpy entropy_state.py:390 ``dSdxi[-1] =
-        dSdxi[-2]``).
+        """On a mesh built without end gradient factors, compute_fluxes must
+        enforce dSdr[-1] = dSdr[-2] before the flux computation. A mesh from
+        ``from_numpy_mesh`` has the factors; ``test_entropy_end_faces.py``
+        covers it.
 
         The check: build two d_dr matrices that agree on every interior
         row but disagree on the surface row (one is the conventional
@@ -1954,8 +1956,8 @@ class TestBoundaryCopies:
             rtol=0,
             atol=1e-12,
             err_msg=(
-                'compute_fluxes must overwrite dSdr[-1] with dSdr[-2] '
-                'before the flux computation; the two d_dr surface '
+                'without end gradient factors, compute_fluxes must overwrite '
+                'dSdr[-1] with dSdr[-2] before the flux computation; the two d_dr surface '
                 'rows should produce identical fluxes after the copy.'
             ),
         )

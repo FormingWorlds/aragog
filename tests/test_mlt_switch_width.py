@@ -167,19 +167,13 @@ def test_switch_assignment_keeps_the_last_valid_pair(width, threshold):
     """The first positive setting excludes the other in either order."""
     energy = _energy(mlt_switch_width=width)
 
-    def rejection(field, value):
-        """Return the diagnostic for a rejected assignment, or an empty string on success."""
-        try:
-            setattr(energy, field, value)
-        except ValueError as exc:
-            return str(exc)
-        return ''
-
-    assert 'needs convective_threshold 0' in rejection('convective_threshold', threshold)
+    with pytest.raises(ValueError, match='needs convective_threshold 0'):
+        energy.convective_threshold = threshold
     assert (energy.mlt_switch_width, energy.convective_threshold) == (width, 0.0)
     energy.mlt_switch_width = 0.0
     energy.convective_threshold = threshold
-    assert 'needs convective_threshold 0' in rejection('mlt_switch_width', width)
+    with pytest.raises(ValueError, match='needs convective_threshold 0'):
+        energy.mlt_switch_width = width
     assert (energy.mlt_switch_width, energy.convective_threshold) == (0.0, threshold)
 
 

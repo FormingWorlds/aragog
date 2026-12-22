@@ -710,7 +710,7 @@ class EntropyState:
                 self._convective_threshold * self._is_convective,
             )
         if self._surface_temperature_bc is not None:
-            # The chemical diffusivity still uses the onset weight at this face.
+            # No floor at a held surface. With w > 0, kc_weight is this same array.
             floor_mask = floor_mask.copy()
             floor_mask[-1] = False
 

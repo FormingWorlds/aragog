@@ -249,7 +249,7 @@ class _BoundaryConditionsParameters:
         Equivalent to CORE_BC in C code.
             1: Simple core cooling
             2: Prescribed heat flux
-            3: Prescribed temperature
+            3: Flux computed at the CMB face
         """
         if self.inner_boundary_condition == 1:
             self.inner_boundary_value = 0

@@ -1,4 +1,4 @@
-"""Layout of the stored solid-state convection reference JSON files."""
+"""Stored solid-state convection references: JSON layout and the 25 Myr segment comparison."""
 
 from __future__ import annotations
 
