@@ -303,7 +303,7 @@ def test_too_little_sulfur_for_any_state_stops_at_once():
     match = (
         r'holds 8\.000000e-02 kg .* needs 8\.500000e-02 kg: .* at or above the melting point'
     )
-    with pytest.raises(snow.ShellStateError, match=match):
+    with pytest.raises(snow.SulfurBudgetError, match=match):
         snow.advance(col, f)
     for name in ('m', 's', 'kind', 'm_ic'):
         np.testing.assert_array_equal(getattr(col, name), getattr(before, name))

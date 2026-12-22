@@ -95,8 +95,16 @@ class EutecticError(ValueError):
     """Core liquid at its eutectic composition, where FeS crystallises with the iron."""
 
 
-class SulfurBudgetError(RuntimeError):
+class SulfurBudgetError(ValueError):
     """The core holds too little sulfur for any state of the shells at a knot."""
+
+
+class ShellStateError(ValueError):
+    """The rules reach no end state at a knot, or one that fails a check.
+
+    Each retry of the call meets the same knot, so this is not a ``RuntimeError``, which a caller
+    such as PROTEUS takes for a failed solve and skips.
+    """
 
 
 class DensityFactorError(ValueError):
@@ -505,7 +513,7 @@ def _displace(col: Column) -> bool:
     if parcel_m > 0.0:
         total = col.mass.sum()
         if parcel_m > 1e-12 * total:
-            raise RuntimeError(f'{parcel_m:.6e} kg of liquid has no room in the core')
+            raise ShellStateError(f'{parcel_m:.6e} kg of liquid has no room in the core')
         live = col.kind != SOLID
         share = col.m[live] / col.m[live].sum()
         col.m[live] += parcel_m * share
@@ -516,7 +524,7 @@ def _displace(col: Column) -> bool:
     share = short / r_live if r_live > 0.0 else 0.0
     if np.any(gap > space[live] * share + 4.0 * np.spacing(col.mass.sum())):
         if short > 1e-12 * col.mass.sum():
-            raise RuntimeError(f'{short:.6e} kg of room has no liquid in the core')
+            raise ShellStateError(f'{short:.6e} kg of room has no liquid in the core')
         col.m[live] = space[live] * (1.0 - short / r_live)
     return acted
 
@@ -524,7 +532,7 @@ def _displace(col: Column) -> bool:
 def _finite(col: Column) -> None:
     """Stop on an infinity or a NaN in the liquid, the sulfur, the inner core or the potential."""
     if not all(np.all(np.isfinite(v)) for v in (col.m, col.s, col.m_ic, col.psi)):
-        raise RuntimeError('a shell or the inner core holds a value that is not finite')
+        raise ShellStateError('a shell or the inner core holds a value that is not finite')
 
 
 def _check(col: Column, s0: float, m0: float, f: np.ndarray, ic0: float) -> None:
@@ -538,34 +546,36 @@ def _check(col: Column, s0: float, m0: float, f: np.ndarray, ic0: float) -> None
     live = col.kind != SOLID
     fill = np.abs(col.m + chi - col.mass)[live]
     if fill.size and fill.max() > 1e-12 * col.mass.max():
-        raise RuntimeError(f'a shell misses its mass by {fill.max():.3e} kg')
+        raise ShellStateError(f'a shell misses its mass by {fill.max():.3e} kg')
     if np.any(col.m[~live] != 0.0) or np.any(col.s[~live] != 0.0):
-        raise RuntimeError('liquid lies inside the inner core')
+        raise ShellStateError('liquid lies inside the inner core')
     if (
         np.any(col.m < -1e-12 * col.mass)
         or np.any(col.s < 0.0)
         or np.any(col.s > col.m + 1e-300)
     ):
-        raise RuntimeError('a shell holds a negative mass or more sulfur than liquid')
+        raise ShellStateError('a shell holds a negative mass or more sulfur than liquid')
     if abs(math.fsum(col.s) - s0) > 1e-12 * max(s0, 1e-300):
-        raise RuntimeError(
+        raise ShellStateError(
             f'sulfur does not close: {math.fsum(col.s):.17e} against {s0:.17e} kg'
         )
     if abs(math.fsum(col.m) + col.m_ic - m0) > 1e-13 * m0:
-        raise RuntimeError('mass does not close')
+        raise ShellStateError('mass does not close')
     held = (col.kind != SOLID) & (col.m > 0.0)
     x = col.s[held] / col.m[held]
     if np.any(x < f[held] - END_TOL):
-        raise RuntimeError('a shell ends the knot below its freezing composition')
+        raise ShellStateError('a shell ends the knot below its freezing composition')
     if np.any(x[:-1] - x[1:] > END_TOL):
-        raise RuntimeError('a shell ends the knot with more sulfur than the shell above it')
+        raise ShellStateError('a shell ends the knot with more sulfur than the shell above it')
     lo = _lowest_live(col)
     if lo < col.mass.size and col.kind[lo] == ZONE:
-        raise RuntimeError('the shell on the inner core ends the knot as a zone')
+        raise ShellStateError('the shell on the inner core ends the knot as a zone')
     if col.m_ic > ic0 + 1e-15 * m0 and lo < col.mass.size:
         inside = lo == 0 or chi[lo] > 1e-9 * col.mass[lo]  # above shell-edge round-off
         if col.s[lo] > ((f[lo] if inside else max(f[lo], f[lo - 1])) + 1e-12) * col.m[lo]:
-            raise RuntimeError('the front liquid holds more sulfur than the F that stopped it')
+            raise ShellStateError(
+                'the front liquid holds more sulfur than the F that stopped it'
+            )
 
 
 def _pass(col: Column, f: np.ndarray) -> bool:
@@ -658,9 +668,10 @@ def advance(col: Column, x_on) -> None:
     ------
     ValueError
         When ``x_on`` does not hold 1 finite value in [0, 1) per shell.
-    RuntimeError
-        When the core holds too little sulfur for any state (:func:`_sulfur_budget`), the rules
-        reach no end state, or an invariant fails.
+    SulfurBudgetError
+        When the core holds too little sulfur for any state (:func:`_sulfur_budget`).
+    ShellStateError
+        When the rules reach no end state, or an invariant fails.
     """
     f = np.asarray(x_on, dtype=float)
     if f.shape != col.mass.shape:
@@ -681,7 +692,7 @@ def advance(col: Column, x_on) -> None:
             col.m, col.s, col.kind, col.m_ic = fixed.m, fixed.s, fixed.kind, fixed.m_ic
             break
     else:
-        raise RuntimeError(f'the shell rules reach no end state in {_MAX_PASSES} passes')
+        raise ShellStateError(f'the shell rules reach no end state in {_MAX_PASSES} passes')
     _check(col, s0, m0, f, ic0)
 
 
