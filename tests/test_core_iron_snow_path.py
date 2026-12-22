@@ -461,7 +461,7 @@ def test_zones_that_need_more_sulfur_than_the_liquid_holds_stop():
     the path stops with a message that names both amounts and keeps the knots before it."""
     path = _zone_path()
     with pytest.raises(
-        RuntimeError, match='holds .* kg of sulfur and needs .*no state at this'
+        snow.SulfurBudgetError, match='holds .* kg of sulfur and needs .*no state at this'
     ):
         path.extend(path.t_first - 161 * path.step)
     assert len(path.knots) == 161

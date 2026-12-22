@@ -206,7 +206,7 @@ def test_a_state_the_passes_approach_without_end_stops(monkeypatch):
     no-end message, not with the sulfur budget."""
     monkeypatch.setattr(snow, '_MAX_PASSES', 2000)
     col = _column([1.0, 1.0, 1.0], 0.02)
-    with pytest.raises(RuntimeError, match='no end state in 2000 passes') as err:
+    with pytest.raises(snow.ShellStateError, match='no end state in 2000 passes') as err:
         snow.advance(col, np.array([0.0, 0.03, 0.02]))
     assert 'needs' not in str(err.value)
 
@@ -303,7 +303,7 @@ def test_too_little_sulfur_for_any_state_stops_at_once():
     match = (
         r'holds 8\.000000e-02 kg .* needs 8\.500000e-02 kg: .* at or above the melting point'
     )
-    with pytest.raises(RuntimeError, match=match):
+    with pytest.raises(snow.ShellStateError, match=match):
         snow.advance(col, f)
     for name in ('m', 's', 'kind', 'm_ic'):
         np.testing.assert_array_equal(getattr(col, name), getattr(before, name))
@@ -335,7 +335,7 @@ def test_the_sulfur_budget_stops_only_where_sulfur_is_short(f, margin, short, bo
     col = _column(np.ones(f.size), held / f.size)
     col.kind[0] = snow.ZONE if bottom_zone else snow.LIQUID
     if short and need - held > 1e-9:
-        with pytest.raises(RuntimeError, match='no state at this knot'):
+        with pytest.raises(snow.SulfurBudgetError, match='no state at this knot'):
             snow._sulfur_budget(col, f)
     elif not short or need - held < 1e-13:
         snow._sulfur_budget(col, f)
@@ -431,6 +431,21 @@ def test_a_peak_on_the_inner_core_gives_way_to_the_next_peak():
     _invariants(col, s0, m0)
 
 
+def test_a_knot_without_a_valid_state_stops_the_caller():
+    """A caller such as PROTEUS takes a RuntimeError for a failed solve, keeps the last interior
+    state and goes on. A core with too little sulfur, and a front past the F that stopped it, end
+    in the same error at every retry, so neither is a RuntimeError."""
+    short = _column([1.0] * 3, 0.01)
+    with pytest.raises(ValueError, match='no state at this knot') as budget:
+        snow.advance(short, np.array([0.0, 0.02, 0.02]))
+    past = _column([1.0] * 3, 0.03)
+    past.kind[0], past.m[0], past.s[0], past.m_ic = snow.SOLID, 0.0, 0.0, 1.0
+    with pytest.raises(ValueError, match='the front liquid holds more sulfur') as front:
+        snow._check(past, 0.06, 3.0, np.array([0.024, 0.025, 0.01]), 0.5)
+    assert not isinstance(budget.value, RuntimeError)
+    assert not isinstance(front.value, RuntimeError)
+
+
 def test_the_end_state_check_names_cold_and_inverted_shells():
     """The check of every knot stops on a shell below its F and on a shell with more sulfur than
     the shell above it, also when one of them is a zone."""
@@ -438,10 +453,10 @@ def test_the_end_state_check_names_cold_and_inverted_shells():
     col = _column([1.0] * 3, 0.02)
     col.kind[1] = snow.ZONE
     snow._check(col, 0.06, 3.0, f, 0.0)
-    with pytest.raises(RuntimeError, match='below its freezing composition'):
+    with pytest.raises(snow.ShellStateError, match='below its freezing composition'):
         snow._check(col, 0.06, 3.0, f + np.array([0.0, 1e-12, 0.0]), 0.0)
     col.s[1], col.s[2] = 0.021, 0.019
-    with pytest.raises(RuntimeError, match='more sulfur than the shell above'):
+    with pytest.raises(snow.ShellStateError, match='more sulfur than the shell above'):
         snow._check(col, 0.06, 3.0, np.zeros(3), 0.0)
 
 
@@ -451,13 +466,13 @@ def test_the_end_state_check_stops_a_front_past_its_freezing_composition():
     f = np.array([0.024, 0.025, 0.01])
     col = _column([1.0] * 3, 0.03)
     col.kind[0], col.m[0], col.s[0], col.m_ic = snow.SOLID, 0.0, 0.0, 1.0
-    with pytest.raises(RuntimeError, match='front'):
+    with pytest.raises(snow.ShellStateError, match='front'):
         snow._check(col, 0.06, 3.0, f, 0.5)
     snow._check(col, 0.06, 3.0, f, 1.0)  # the inner core did not grow
     col.s[1:] = 0.025  # a peak at its own F above the lower F of the frozen shell
     snow._check(col, 0.05, 3.0, f, 0.5)
     col.m[1], col.s[1], col.s[2], col.m_ic = 0.5, 0.015, 0.03, 1.5  # the front inside shell 1
-    with pytest.raises(RuntimeError, match='front'):
+    with pytest.raises(snow.ShellStateError, match='front'):
         snow._check(col, 0.045, 3.0, f, 1.0)
     tie = _column([1.0] * 4, 0.02)  # F of shells 0 and 1 differ by 1e-9: shell 1 is the peak
     snow.advance(tie, np.array([0.025 - 1e-9, 0.025, 0.0, 0.03]))
@@ -537,7 +552,7 @@ def test_a_column_that_is_not_finite_stops_before_the_rules_act(field, bad):
         setattr(col, field, getattr(col, field).copy())
         getattr(col, field)[1] = bad
     m, s = col.m.copy(), col.s.copy()
-    with pytest.raises(RuntimeError, match='not finite'):
+    with pytest.raises(snow.ShellStateError, match='not finite'):
         snow.advance(col, np.zeros(3))
     np.testing.assert_array_equal(col.m, m)
     np.testing.assert_array_equal(col.s, s)
@@ -553,7 +568,7 @@ def test_the_end_state_check_stops_on_a_value_that_is_not_finite(field, bad):
         col.m_ic = bad
     else:
         getattr(col, field)[1] = bad
-    with pytest.raises(RuntimeError, match='not finite'):
+    with pytest.raises(snow.ShellStateError, match='not finite'):
         snow._check(col, 0.06, 3.0, np.zeros(3), 0.0)
 
 
@@ -727,7 +742,9 @@ def test_a_start_outside_the_domain_stops_with_the_front_check(case):
     col.kind[:] = [{'L': snow.LIQUID, 'Z': snow.ZONE}[k] for k in kinds]
     col.m[:] = col.mass - col.solid()
     col.s[:] = col.m * np.array(x)
-    with pytest.raises(RuntimeError, match='the front liquid holds more sulfur than the F'):
+    with pytest.raises(
+        snow.ShellStateError, match='the front liquid holds more sulfur than the F'
+    ):
         snow.advance(col, np.array(f))
 
 
