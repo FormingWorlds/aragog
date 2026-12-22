@@ -171,11 +171,11 @@ def test_the_component_joins_the_segment_root_by_name():
     assert plain.fired(2.0 / limit.fraction, y) != 'rate'
 
 
-def _segments(h_events, rate_h, ends, end=1e5):
+def _segments(h_events, rate_h, ends, end=1e5, free=None):
     """Run ``_solve_cvode_segments`` on fake CVODE segments that end at ``ends``.
 
     Returns the segment log, whether each segment had the ``rate`` component, and its
-    ``max_step``.
+    ``max_step``. ``free`` collects whether each segment lets the order change.
     """
     s = EntropySolver.__new__(EntropySolver)
     s._output_grid = lambda t0, t1: np.linspace(t0, t1, 5)
@@ -185,6 +185,8 @@ def _segments(h_events, rate_h, ends, end=1e5):
 
     def fake(**kw):
         steps.append(kw['max_step'])
+        if free is not None:
+            free.append(kw.get('free_order', False))
         roots = kw['phi_cap_rootfn']
         armed.append('rate' in roots.names)
         t1, name = next(marks, (end, None))
@@ -235,6 +237,16 @@ def test_segments_take_the_new_limit_at_a_rate_end_and_the_event_limit_elsewhere
     assert steps == pytest.approx([1.0, 2.0, 4.0, 100.0, 5.0, 10.0])
     assert armed == [True] * 6
     assert [n for _, n, _ in log] == ['start', 'rate', 'rate', 'rate', 'progress', 'rate']
+
+
+def test_only_a_raised_limit_lets_the_order_change():
+    """Order changes are free from a raise to the next event, and never in a call from 90 yr."""
+    free, ends = [], [(800.0, 'rate'), (1600.0, 'rate'), (6e4, 'progress'), (6.4e4, 'rate')]
+    _segments([1.0, 5.0], lambda t, y: 100.0, ends, free=free)
+    assert free == [False, True, True, False, True]
+    free.clear()
+    _segments([90.0, 2.0], lambda t, y: 100.0, [(5e4, 'progress')], free=free)
+    assert free == [False, False]
 
 
 def test_a_solid_column_keeps_its_limit_above_100_yr():

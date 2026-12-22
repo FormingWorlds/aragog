@@ -507,3 +507,57 @@ def test_callback_lifetime(binding):
         integrate()
     gc.collect()
     assert all(ref() is None for ref in references)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('free', [True, False])
+def test_order_can_change_at_the_largest_step(binding, free):
+    """y' = -0.01 (y - sin 0.05 t) with steps held at ``max_step_size``: order 1 or order 2.
+
+    CVODE applies a new order only together with a new step size. A step equal to
+    ``max_step_size`` keeps its size, so a run can stay at order 1 for all its steps.
+    ``free_order`` permits the change: order 2 for nearly all steps, a smaller error and the
+    same number of steps. The solution is ``A (sin wt - w/k cos wt) + (1 + A w/k) exp(-kt)``.
+    """
+    k, w, end = 0.01, 0.05, 5.0
+    A = k**2 / (k**2 + w**2)
+    wave = A * (np.sin(w * end) - w / k * np.cos(w * end))
+    exact = wave + (1.0 + A * w / k) * np.exp(-k * end)
+    low, error, steps = [], [], []
+    for longest in np.random.default_rng(1).uniform(0.002, 0.02, 20):
+        orders = {}
+
+        def rhs(t, y, d):
+            """Relax towards the slow wave."""
+            d[0] = -k * (y[0] - np.sin(w * t))
+
+        def root(t, y, g):
+            """Keep the order of each step; no event."""
+            g[0] = 1.0
+            assert binding._counter(solver._mem, 'LastStep') <= longest * (1.0 + 1e-12)
+            orders[solver.num_steps] = binding._counter(solver._mem, 'LastOrder')
+
+        solver = binding.CVODE(
+            rhs, rtol=1e-6, atol=1e-9, rootfn=root, order=2, max_steps=10**5,
+            max_step_size=longest, free_order=free,
+        )  # fmt: skip
+        result = solver.solve([0.0, end], np.ones(1))
+        assert result.flag == 0
+        low.append(np.mean([q == 1 for q in orders.values()]))
+        error.append(abs(result.values.y[-1, 0] - exact))
+        steps.append(solver.get_info()['NumSteps'] - end / longest)
+    assert max(steps) < 20  # the largest step sets the number of steps in both cases
+    if free:
+        assert max(low) < 0.05 and max(error) < 1e-6
+    else:
+        assert np.median(low) > 0.95 and np.median(error) > 5e-6
+
+
+@pytest.mark.parametrize('lacks', ['rootfn', 'max_step_size'])
+def test_free_order_needs_a_root_function_and_a_largest_step(binding, lacks):
+    """The change of the limit runs in the root callback, on a finite ``max_step_size``."""
+    options = {'rootfn': lambda t, y, g: 0, 'max_step_size': 1.0}
+    binding.CVODE(decay, rtol=1e-6, atol=1e-9, free_order=True, **options)
+    del options[lacks]
+    with pytest.raises(ValueError, match='free_order'):
+        binding.CVODE(decay, rtol=1e-6, atol=1e-9, free_order=True, **options)
