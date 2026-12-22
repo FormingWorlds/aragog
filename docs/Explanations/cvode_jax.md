@@ -23,6 +23,7 @@ Aragog therefore requests a setup on every step (`LSetupFrequency = 1`) in all c
 
 - A Jacobian by finite differences costs one evaluation of the right-hand side per state variable, so CVODE keeps it for up to 50 steps. If the iteration does not converge with an old Jacobian, CVODE computes a new one earlier. The small coefficient makes sure that an old Jacobian leads to such a failure and not to a wrong state.
 - The round-off of the layer temperatures is about $10^{-12}$ K, and their absolute tolerance is $10^{-8}$ K at the default setting. With a coefficient near $10^{-4}$ or below, the largest accepted correction is at the level of the round-off, and the iteration can fail on every step.
+- For a stratified core, use the analytic Jacobian. With finite differences, a 4000 yr call in which the top cell crosses the rheological transition did not end within 900 s, neither with these settings nor with the CVODE defaults.
 
 To use other settings, call `solver.set_cvode_newton_options()` before `solve()`. CVODE checks the Jacobian interval only when it sets up the linear solver, so a fresh Jacobian on every step needs both `lsetup_frequency=1` and `jac_eval_frequency=1`.
 
