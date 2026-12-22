@@ -38,6 +38,14 @@ The heat that the shells release between knots is ``L dm_ic + beta d(sum_i psi_i
 ``s_i`` the sulfur mass of shell ``i``, ``psi_i`` its gravitational potential and ``beta`` the
 compositional expansivity of sulfur: the latent heat of the inner-core growth plus the
 gravitational energy of the sulfur that rises.
+
+A core that warms above the lowest temperature it reached, ``t_min``, keeps its layers of sulfur
+and its solid iron until iron melts at the surface of the inner core (:class:`MeltCurve`). The
+melt is pure iron, denser than the liquid with sulfur above it: it stays below that liquid and no
+shell changes its sulfur, so the melting takes ``L dm_ic`` and no gravitational energy. Above
+``t_min`` the core is a function of its temperature, and freezes again on the same curve. The
+model leaves out the slow dissolution of solid iron below its melting point and any mixing of the
+layers.
 """
 
 from __future__ import annotations
@@ -45,6 +53,7 @@ from __future__ import annotations
 import logging
 import math
 from collections.abc import Callable
+from contextlib import suppress
 from dataclasses import dataclass
 
 import jax
@@ -86,7 +95,11 @@ class DensityFactorError(ValueError):
     """Core liquid past the bound ``1 - beta x >= LIN_FACTOR_MIN`` of the core alloy density law."""
 
 
-_STOPS = (EutecticError, SulfurBudgetError, DensityFactorError)
+class MeltOrderError(ValueError):
+    """Solid iron where a warming core would not melt it from the surface of the inner core."""
+
+
+_STOPS = (EutecticError, SulfurBudgetError, DensityFactorError, MeltOrderError)
 
 
 @jax.jit
@@ -709,6 +722,85 @@ def _positive(name: str, value, zero_ok: bool = False) -> float:
     return value
 
 
+def _first_past(past: Callable, lo: float, hi: float) -> float:
+    """First float in ``(lo, hi]`` where ``past`` holds, by bisection; ``past(lo)`` is false."""
+    while lo < (mid := 0.5 * (lo + hi)) < hi:
+        lo, hi = (lo, mid) if past(mid) else (mid, hi)
+    return hi
+
+
+def _hermite(s, h, y0, y1, d0, d1, slope: bool):
+    """Cubic Hermite value, or its slope, at the fraction ``s`` of an interval of width ``h``."""
+    if slope:
+        return (
+            6.0 * s * (s - 1.0) * (y0 - y1) / h
+            + (3.0 * s - 1.0) * (s - 1.0) * d0
+            + (s * (3.0 * s - 2.0) * d1)
+        )
+    return (
+        (1.0 + 2.0 * s) * (1.0 - s) ** 2 * y0
+        + s * s * (3.0 - 2.0 * s) * y1
+        + h * s * (1.0 - s) * ((1.0 - s) * d0 - s * d1)
+    )
+
+
+@register_pytree
+class MeltCurve:
+    """Mass of the iron that stays solid in a warming core, against the core temperature.
+
+    Solid iron at radius ``r`` melts at the core temperature ``T*(r) = T_Fe(P(r)) / tau(r)``,
+    with ``T_Fe`` the melting point of pure iron and ``tau`` the adiabatic temperature over
+    T_cmb. Where ``T*`` falls outward an inner core melts from its surface, and at ``T`` the
+    iron inside the radius with ``T* = T`` is solid. Neither depends on the state of the shells,
+    so 1 curve serves a core.
+
+    Parameters
+    ----------
+    shells : SnowShells
+        The shells of the core. The curve takes ``T*`` at their centres, with the mass inside
+        them linear in ``r**3`` as in :meth:`SnowShells.radius_of`, and continues it to the
+        centre (``T*`` is even in ``r``) and to the CMB.
+
+    Attributes
+    ----------
+    t, m, d : numpy.ndarray
+        Core temperature [K], rising, the solid mass [kg] and its monotone cubic Hermite slope
+        [kg/K]. The curve ends at the first shell where ``T*`` rises outward; ``m[0]`` is the
+        largest inner core it holds, 0 when ``T*`` rises from the centre.
+    """
+
+    def __init__(self, shells: SnowShells) -> None:
+        cube = shells.faces**3
+        centre = (0.5 * (shells.faces[1:] + shells.faces[:-1])) ** 3
+        below = np.concatenate(([0.0], np.cumsum(shells.mass)))
+        inside = below[:-1] + shells.mass * (centre - cube[:-1]) / np.diff(cube)
+        star = shells.t_iron / shells.ratio
+        mass = np.r_[0.0, inside, below[-1]]
+        star = np.r_[star[0] + (star[0] - star[1]) / 8.0, star, 1.5 * star[-1] - 0.5 * star[-2]]
+        n = int(np.argmin(np.r_[np.diff(star) < 0.0, False])) + 1
+        if n < 3:
+            star, mass, n = star[0] - np.arange(3.0), np.zeros(3), 3
+        self.t, self.m = star[:n][::-1].copy(), mass[:n][::-1].copy()
+        self.d = PchipInterpolator(self.t, self.m)(self.t, 1)
+
+    def mass(self, t, slope: bool = False):
+        """Solid mass [kg] at the core temperature ``t`` [K], or its slope [kg/K]: 0 above the
+        melting point at the centre, ``m[0]`` below the curve."""
+        k = jnp.clip(jnp.searchsorted(self.t, t, side='right') - 1, 0, self.t.shape[0] - 2)
+        h = self.t[k + 1] - self.t[k]
+        s = jnp.clip((t - self.t[k]) / h, 0.0, 1.0)
+        value = _hermite(s, h, self.m[k], self.m[k + 1], self.d[k], self.d[k + 1], slope)
+        return jnp.where((t >= self.t[0]) & (t < self.t[-1]), value, 0.0) if slope else value
+
+    def temperature(self, mass: float) -> float:
+        """Core temperature [K] at which an inner core of ``mass`` [kg] starts to melt."""
+        if mass >= self.m[0]:
+            return float(self.t[0])
+        k = int(np.searchsorted(-self.m, -mass))  # m[k - 1] > mass >= m[k]
+        curve = PchipInterpolator(self.t, self.m)
+        return _first_past(lambda t: curve(t) < mass, float(self.t[k - 1]), float(self.t[k]))
+
+
 class SnowPath:
     """The shell state down a fixed grid of knots that starts at the first crystals.
 
@@ -733,6 +825,8 @@ class SnowPath:
     knots, inner_core, moment, released : numpy.ndarray
         T_cmb [K], inner-core mass [kg], ``sum_i psi_i s_i`` [J] and the heat released since
         knot 0 [J] at each knot.
+    melt : MeltCurve
+        Where the inner core melts when the core warms.
     """
 
     def __init__(self, shells: SnowShells, x0, *, latent_heat, beta, step=STEP):
@@ -751,7 +845,7 @@ class SnowPath:
                 'bound of the core alloy density law'
             )
         self.shells, self.x0, self._stop = shells, x0, None
-        self.t_first = shells.first_crystals(x0)
+        self.t_first, self.melt = shells.first_crystals(x0), MeltCurve(shells)
         self._col = Column(shells.mass, shells.potential, x0)
         self._knots, self._inner, self._moment = [self.t_first], [0.0], [self._col.moment()]
 
@@ -778,10 +872,11 @@ class SnowPath:
 
         Raises
         ------
-        EutecticError, SulfurBudgetError, DensityFactorError
+        EutecticError, SulfurBudgetError, DensityFactorError, MeltOrderError
             When a liquid shell reaches its eutectic composition, when the core holds too little
-            sulfur for any state, or when a liquid shell passes the density bound. The path
-            keeps the knots before it and raises the same stop at every later call past it.
+            sulfur for any state, when a liquid shell passes the density bound, or when solid
+            iron lies where the core could not melt it from its surface. The path keeps the
+            knots before it and raises the same stop at every later call past it.
         """
         k = len(self._knots)
         while (t := self.t_first - k * self.step) >= t_low:
@@ -804,6 +899,7 @@ class SnowPath:
                         f'shell {int(np.argmax(x))} at T_cmb = {t:.3f} K, below '
                         f'{LIN_FACTOR_MIN}, the bound of the core alloy density law'
                     )
+                self._melts_from_its_surface(col, t)
             except _STOPS as stop:
                 self._stop = stop
                 raise
@@ -814,6 +910,19 @@ class SnowPath:
             if on_knot is not None:
                 on_knot(k, t, col)
             k += 1
+
+    def _melts_from_its_surface(self, col: Column, t: float) -> None:
+        """Refuse an inner core past a shell where ``T*`` rises outward, or one that is at the
+        melting point of iron over more than the shell of its surface."""
+        front = min(int(np.searchsorted(col.below, col.m_ic)), col.mass.size) - 1
+        limit = min(float(self.melt.mass(t)) + col.mass[max(front, 0)], self.melt.m[0])
+        if col.m_ic > limit:
+            raise MeltOrderError(
+                f'an inner core of {col.m_ic:.6e} kg at T_cmb = {t:.3f} K holds iron that a warmer '
+                f'core melts from its surface only up to {limit:.6e} kg: further out the core '
+                'temperature at which iron melts rises outward, or iron is liquid; the melting '
+                'of such a core is not modelled'
+            )
 
     def _interp(self, values, t: float) -> float:
         t = float(t)
@@ -835,6 +944,26 @@ class SnowPath:
     def inner_core_at(self, t: float) -> float:
         """Inner-core mass [kg] at ``t`` [K], interpolated as :meth:`released_at`."""
         return self._interp(self.inner_core, t)
+
+    def held(self, t_min: float) -> tuple[float, float, float]:
+        """The inner core of a core whose lowest temperature is ``t_min`` [K].
+
+        Returns
+        -------
+        mass, t_melt, shift : float
+            Its mass [kg] at ``t_min``, the core temperature [K] at which it starts to melt, and
+            the shift [K] of the melting curve that keeps this at or above ``t_min``. The shift
+            is 0 but for a trace of sulfur, where the shells, each of which freezes at the
+            temperature of its centre, can hold up to half a shell more than the curve.
+        """
+        mass = self.inner_core_at(t_min)
+        t_melt = self.melt.temperature(mass)
+        return mass, max(t_melt, float(t_min)), max(float(t_min) - t_melt, 0.0)
+
+    def solid(self, t: float, t_min: float) -> float:
+        """Inner-core mass [kg] at ``t`` [K] after a lowest temperature ``t_min`` [K]."""
+        mass, _, shift = self.held(t_min)
+        return mass if t <= t_min else min(mass, float(self.melt.mass(t - shift)))
 
     def table(self, t_end: float, t_min: float, t_min0: float) -> SnowTable:
         """The released heat for the core rate down to ``t_end`` [K], below the lowest core
@@ -860,26 +989,32 @@ class SnowPath:
         d = PchipInterpolator(u, r)(u, 1)
         size = max(4, 1 << (n - 1).bit_length())
         pad = np.zeros(size - n)
-        return SnowTable(
-            self.t_first, self.step, n, np.r_[r, pad], np.r_[d, pad], t_min, t_min0
-        )
+        path = (self.t_first, self.step, n, np.r_[r, pad], np.r_[d, pad])
+        now, start = self.held(t_min), self.held(t_min0)
+        return SnowTable(*path, t_min, t_min0, self.melt, self.latent_heat, now, start)
 
 
 @register_pytree
 class SnowTable:
-    """Heat released by the path on its knots, for the core rate in a compiled program.
+    """Heat released by the shells, for the core rate in a compiled program.
 
-    ``r`` [J] is the heat released since the first crystals and ``d`` [J/K] its monotone cubic
-    Hermite slope in ``u = t_first - T`` at the knots ``u_k = k step``, both padded with zeros
-    to a power of 2; ``n`` knots are valid and the table ends at ``t_end``, the knot before the
-    last. Cooling below ``t_min`` [K], the lowest core temperature reached, releases the path
-    heat; ``t_min0`` is that temperature at the call start.
+    ``r`` [J] is the heat released on the path since the first crystals and ``d`` [J/K] its
+    monotone cubic Hermite slope in ``u = t_first - T`` at the knots ``u_k = k step``, both
+    padded with zeros to a power of 2; ``n`` knots are valid and the table ends at ``t_end``, the
+    knot before the last. Cooling below ``t_min`` [K], the lowest core temperature reached,
+    releases the path heat; ``t_min0`` is that temperature at the call start. Above ``t_min`` the
+    inner core of mass ``held`` [kg] melts from ``t_melt`` [K] along ``melt``, a
+    :class:`MeltCurve`, with the latent heat ``latent`` [J/kg]; ``held``, ``t_melt`` and
+    ``shift`` are those of :meth:`SnowPath.held`, and with a 0 those of the call start.
     """
 
-    def __init__(self, t_first, step, n, r, d, t_min, t_min0) -> None:
+    def __init__(self, t_first, step, n, r, d, t_min, t_min0, melt, latent, now, start) -> None:
         self.t_first, self.step, self.n = float(t_first), float(step), float(n)
         self.r, self.d = np.asarray(r, dtype=float), np.asarray(d, dtype=float)
         self.t_min, self.t_min0 = float(t_min), float(t_min0)
+        self.melt, self.latent = melt, float(latent)
+        self.held, self.t_melt, self.shift = map(float, now)
+        self.held0, _, self.shift0 = map(float, start)
 
     @property
     def t_end(self) -> float:
@@ -892,37 +1027,43 @@ class SnowTable:
         below it."""
         return self.t_first - (self.n - 1.0) * self.step
 
-    def _hermite(self, t, slope: bool):
+    def _path(self, t, slope: bool):
         h = self.step
         x = jnp.clip(self.t_first - t, 0.0, (self.n - 1.0) * h) / h  # no extrapolation
         k = jnp.clip(jnp.floor(x), 0.0, self.n - 2.0).astype(jnp.int32)
-        s = x - k
-        r0, r1, d0, d1 = self.r[k], self.r[k + 1], self.d[k], self.d[k + 1]
-        if slope:
-            return (
-                6.0 * s * (s - 1.0) * (r0 - r1) / h
-                + (3.0 * s - 1.0) * (s - 1.0) * d0
-                + (s * (3.0 * s - 2.0) * d1)
-            )
-        return (
-            (1.0 + 2.0 * s) * (1.0 - s) ** 2 * r0
-            + s * s * (3.0 - 2.0 * s) * r1
-            + h * s * (1.0 - s) * ((1.0 - s) * d0 - s * d1)
-        )
+        return _hermite(x - k, h, self.r[k], self.r[k + 1], self.d[k], self.d[k + 1], slope)
 
     def released(self, t):
-        """Heat released [J] from the first crystals down to ``t`` [K]."""
-        return self._hermite(t, slope=False)
+        """Heat released [J] on the path from the first crystals down to ``t`` [K]."""
+        return self._path(t, slope=False)
+
+    def heat(self, t, start: bool = False):
+        """Heat [J] the shells have released in a core at ``t`` [K]: ``R_path(t)`` below the
+        lowest temperature and ``R_path(t_min) - L [held - m_ic(t)]`` above it, at the end of the
+        call or, with ``start``, at its start."""
+        t_min, held, shift = (
+            (self.t_min0, self.held0, self.shift0)
+            if start
+            else (self.t_min, self.held, self.shift)
+        )
+        melted = jnp.maximum(held - self.melt.mass(t - shift), 0.0)
+        path = self.released(jnp.minimum(t, t_min))
+        return path - self.latent * jnp.where(t > t_min, melted, 0.0)
 
     def capacity(self, t):
-        """Capacity [J/K] the released heat adds at ``t`` [K]: its slope below ``t_min``."""
-        return jnp.where(t < self.t_min, self._hermite(t, slope=True), 0.0)
+        """Capacity [J/K] the shells add at ``t`` [K], minus the slope of :meth:`heat`: the path
+        below ``t_min``, 0 above it, and the latent heat of the inner core while it melts."""
+        x = t - self.shift
+        melts = -self.latent * self.melt.mass(x, slope=True)
+        above = jnp.where(self.melt.mass(x) < self.held, melts, 0.0)
+        return jnp.where(t < self.t_min, self._path(t, slope=True), above)
 
 
 @dataclass(frozen=True)
 class Mark:
     """Core state of the shells: the core temperature [K] a call starts or ends at, the lowest
-    temperature reached [K] (at most the first crystals) and the inner-core mass [kg]."""
+    temperature reached [K] (at most the first crystals) and the inner-core mass [kg] at the
+    core temperature."""
 
     t_core: float
     t_min: float
@@ -936,7 +1077,8 @@ class CoreSnow:
     starts; ``result`` is the end of the last call that returned. A start takes ``result`` only
     when its core temperature equals the end of that call bit for bit, so a call that the caller
     rejects counts 0 times, unless it ends at its start temperature. ``roots`` names the roots
-    of the last call.
+    of the last call. ``save`` and ``restore`` take the state across a restart: a core above
+    its first crystals that is not restored starts without crystals.
     """
 
     def __init__(self, path: SnowPath) -> None:
@@ -944,13 +1086,85 @@ class CoreSnow:
         self.entry: Mark | None = None
         self.result: Mark | None = None
         self.roots: list[str] = []
-        self.t_min = path.t_first
+        self.t_min = self._first = path.t_first  # _first: the lowest temperature at start 1
         self._warned = False
 
     def _mark(self, t_core: float, t_min: float) -> Mark:
         t_min = min(t_min, self.path.t_first)
-        inner = self.path.inner_core_at(t_min) if t_min < self.path.t_first else 0.0
+        inner = self.path.solid(t_core, t_min) if t_min < self.path.t_first else 0.0
         return Mark(float(t_core), float(t_min), float(inner))
+
+    @property
+    def has_crystals(self) -> bool:
+        """True when crystals grew before the last start or in the last call; their sulfur
+        layers stay when the iron melts."""
+        marks = [m.t_min for m in (self.entry, self.result) if m is not None]
+        return min([self._first, *marks]) < self.path.t_first
+
+    def _history(self, t_min: float) -> dict[str, float]:
+        """``t_min`` [K] with what identifies its path: the first crystals [K], the inner-core
+        mass [kg] and the released heat [J]."""
+        path = self.path
+        with suppress(*_STOPS):  # a t_min past the last valid knot is refused below
+            path.extend(t_min - 2.0 * path.step)
+        return {
+            't_min': float(t_min),
+            't_first': path.t_first,
+            'inner_core': path.inner_core_at(t_min),
+            'released': path.released_at(t_min),
+        }
+
+    def save(self) -> dict[str, float]:
+        """The state at the end of the last call, as 4 numbers for :meth:`restore`."""
+        return self._history(self._first if self.result is None else self.result.t_min)
+
+    def restore(self, saved: dict[str, float]) -> None:
+        """Take the state that :meth:`save` gave before a restart, before the first start.
+
+        The shells follow from the lowest temperature on the same core, so the path is built
+        again to it and must give the saved inner core and heat, to 1e-8 of the heat of a whole
+        molten core.
+
+        Raises
+        ------
+        ValueError
+            After a first start, without a saved state, for a saved value that is no positive
+            finite number (``inner_core`` and ``released`` can be 0), and for a state that
+            belongs to another core: another composition, profile, latent heat or shell count.
+        """
+        if self.entry is not None:
+            raise ValueError(
+                'core_module: a saved state must be restored before the first start'
+            )
+        if not isinstance(saved, dict) or set(saved) != {
+            't_min',
+            't_first',
+            'inner_core',
+            'released',
+        }:
+            raise ValueError(
+                f'core_module: a resumed core with falling crystals needs its saved state, got '
+                f'{saved!r}; without it the core would start with no crystals'
+            )
+        value = {
+            k: _positive(k, v, zero_ok=k in ('inner_core', 'released'))
+            for k, v in saved.items()
+        }
+        first, whole = self.path.t_first, float(self.path.shells.mass.sum())
+        if value['t_min'] > value['t_first']:
+            raise ValueError(f'core_module: the saved t_min lies above t_first in {value}')
+        near = {'t_first': 1e-6, 'inner_core': 1e-8 * whole}
+        near['released'] = near['inner_core'] * self.path.latent_heat
+        own = {'t_first': first}
+        if abs(value['t_first'] - first) <= near['t_first']:
+            own = self._history(min(value['t_min'], first))
+        off = [k for k, v in own.items() if abs(v - value[k]) > near.get(k, near['t_first'])]
+        if off:
+            raise ValueError(
+                f'core_module: the saved state belongs to another core: {off} differ between the '
+                f'saved {value} and {own}'
+            )
+        self._first = own['t_min']
 
     def start(self, t0: float) -> None:
         """Set the state a call starts from, at core temperature ``t0`` [K].
@@ -965,13 +1179,13 @@ class CoreSnow:
         t0, first = float(t0), self.path.t_first
         e, r = self.entry, self.result
         if e is None:
-            if t0 < first:
+            if t0 < self._first:
                 raise ValueError(
-                    f'core_module: the core starts at {t0:.3f} K, below its first crystals '
-                    f'({first:.3f} K), with no shell history to start from'
+                    f'core_module: the core starts at {t0:.3f} K, below its first crystals or its '
+                    f'restored lowest temperature ({self._first:.3f} K), with no shell history to '
+                    'start from'
                 )
-            self.entry = self.result = self._mark(t0, first)
-            return
+            e = self.entry = self.result = r = self._mark(t0, self._first)
         base = e
         if r is not None and r.t_min != e.t_min:
             if t0 == r.t_core:
@@ -993,12 +1207,13 @@ class CoreSnow:
             self._warned = True
             logger.warning(
                 'core_module: the core starts %.1f K above the lowest temperature it reached '
-                '(%.1f K) with falling crystals present; the model does not melt the crystals or '
-                'mix the zones, so they stay as they are until the core cools below it',
+                '(%.1f K) with falling crystals present; its inner core melts from %.1f K, and '
+                'the model does not mix the melt or the layers of sulfur',
                 t0 - base.t_min,
                 base.t_min,
+                self.path.held(base.t_min)[1],
             )
-        self.entry = Mark(t0, base.t_min, base.inner_core)
+        self.entry = self._mark(t0, base.t_min)
         self.result = r if base is r else self.entry
 
     def begin_call(self, t0: float) -> None:
@@ -1031,10 +1246,11 @@ class CoreSnow:
 
 
 class SnowRoots:
-    """CVODE root components of a falling-crystal core, in this order: the end of the table,
-    the core reaching its lowest temperature from above, and the turn of a core that cools
-    below it. A segment that starts cooling at its lowest temperature arms the turn, any other
-    the crossing; an unarmed component is 1.
+    """CVODE root components of a falling-crystal core, in the order of ``names``: the end of
+    the table, the core reaching its lowest temperature from above, the turn of a core that
+    cools below it, the core passing the temperature at which its inner core starts to melt, and
+    a crossing of either temperature inside 1 step. A segment that starts cooling at its lowest temperature arms the
+    turn, any other the crossing; an unarmed component is 1.
 
     Parameters
     ----------
@@ -1046,14 +1262,22 @@ class SnowRoots:
         ``rate(t, y)``, the rate of T_core in any unit; its sign is used.
     table : callable
         ``table() -> SnowTable``, the table of the call.
+
+    Attributes
+    ----------
+    dense : callable or None
+        ``dense(t)``, the solver state at ``t`` inside the last accepted step (None before the
+        first step). CVODE sees a root by the signs at the ends of a step, so without it a core
+        that passes a limit and returns inside 1 step passes unseen.
     """
 
-    names = ('table_end', 'cross', 'turn')
-    n_roots = 3
+    names = ('table_end', 'cross', 'turn', 'melt', 'inside')
+    n_roots = len(names)
 
     def __init__(self, snow, temperature, rate, table) -> None:
         self.snow, self.temperature, self.rate, self.table = snow, temperature, rate, table
-        self.turn, self.rate0 = False, 1.0
+        self.turn, self.above, self.dense = False, False, None
+        self.seen, self.inside = (0.0, 0.0), None
 
     def guard(self, rhs):
         """``rhs`` that returns 1, the recoverable failure of CVODE, for a state below the last
@@ -1080,18 +1304,55 @@ class SnowRoots:
 
     def arm(self, t, y) -> None:
         """Arm the components of a segment that starts at ``(t, y)``."""
-        self.turn = False
-        if self.temperature(y) <= self.snow.t_min:
-            self.rate0 = float(self.rate(t, y))
-            self.turn = self.rate0 < 0.0
+        temp, t_melt = self.temperature(y), self.table().t_melt
+        self.turn = temp <= self.snow.t_min and float(self.rate(t, y)) < 0.0
+        self.above = temp > t_melt or (temp == t_melt and float(self.rate(t, y)) >= 0.0)
+        self.seen, self.inside = (float(t), temp), None
+
+    def _crossing(self, t1: float, temp1: float) -> tuple[float, str] | None:
+        """Time and name of a crossing in the step that ends at ``(t1, temp1)`` with no sign
+        change for CVODE: the core passes a limit and returns, or leaves its lowest temperature
+        upward and ends below it."""
+        t0, temp0 = self.seen
+        if self.turn or self.dense is None or (mid := self.dense(0.5 * (t0 + t1))) is None:
+            return None
+
+        def temp(t):
+            return self.temperature(self.dense(t))
+
+        # extreme of the parabola through 3 points of the step, which CVODE takes at order <= 2
+        slope = 4.0 * self.temperature(mid) - 3.0 * temp0 - temp1
+        curve = 2.0 * (temp0 + temp1 - 2.0 * self.temperature(mid))
+        s = -0.5 * slope / curve if curve != 0.0 else 0.0
+        t_top = t0 + min(max(s, 0.0), 1.0) * (t1 - t0)
+        t_min, t_melt = self.snow.t_min, self.table().t_melt
+        limits = [('cross', lambda x: x < t_min, temp0 <= t_min and temp1 < t_min)]
+        if self.table().held > 0.0:
+            above = self.above
+            limits.append(('melt', lambda x: x != t_melt and (x > t_melt) != above, False))
+        found = []
+        for name, past, starts_at in limits:
+            if starts_at:  # up from the limit, then through it
+                lo, hi = (t_top if not past(temp(t_top)) else t0), t1
+            elif not past(temp1) and past(temp(t_top)):
+                lo, hi = t0, t_top
+            else:
+                continue
+            found.append((_first_past(lambda t: past(temp(t)), lo, hi), name))
+        return min(found, default=None)
 
     def components(self, t, y):
-        temp = self.temperature(y)
+        temp, table = self.temperature(y), self.table()
+        if t > self.seen[0] and self.inside is None:
+            self.inside = self._crossing(float(t), temp)
+            self.seen = (float(t), temp)
         return np.array(
             [
-                temp - self.table().t_end,
+                temp - table.t_end,
                 1.0 if self.turn else temp - self.snow.t_min,
                 float(self.rate(t, y)) if self.turn else 1.0,
+                temp - table.t_melt if table.held > 0.0 else 1.0,
+                1.0 if self.inside is None else self.inside[0] - t,
             ]
         )
 
@@ -1104,11 +1365,15 @@ class SnowRoots:
 
         CVODE returns a root on the far side of its sign change, so the sign decides.
         """
-        temp = self.temperature(y)
-        if temp <= self.table().t_end:
+        temp, table = self.temperature(y), self.table()
+        if temp <= table.t_end:
             return 'table_end'
         if not self.turn and temp <= self.snow.t_min:
             return 'cross'
         if self.turn and float(self.rate(t, y)) >= 0.0:
             return 'turn'
+        if table.held > 0.0 and (temp <= table.t_melt if self.above else temp >= table.t_melt):
+            return 'melt'
+        if self.inside is not None and t >= self.inside[0]:
+            return self.inside[1]
         return None

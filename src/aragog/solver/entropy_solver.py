@@ -4379,11 +4379,10 @@ class EntropySolver:
         return CoreSnow(path)
 
     def _check_snow_structure(self) -> None:
-        """Refuse a new core budget while falling crystals are present, at the last start or at
-        the end of the last call."""
+        """Refuse a new core budget after falling crystals grew, before the last start or in
+        the last call."""
         snow = getattr(self, 'core_snow', None)
-        marks = () if snow is None else (snow.entry, snow.result)
-        if any(m is not None and m.t_min < snow.path.t_first for m in marks):
+        if snow is not None and snow.has_crystals:
             raise ValueError(
                 'core_module: the core structure or its settings change with falling crystals '
                 "present; the shell state does not carry across, so freezing = 'fall' serves "
@@ -5574,6 +5573,8 @@ class EntropySolver:
         cvode_options['nr_rootfns'] = n_snow + (0 if snow_roots is None else snow_roots.n_roots)
 
         solver = _cvode(rhs_fn, **cvode_options)
+        if snow_roots is not None:
+            snow_roots.dense = solver.interpolate
         if not hasattr(EntropySolver, '_cvode_options_logged'):
             EntropySolver._cvode_options_logged = True
             logger.info('CVODE options in use: %s', cvode_options)

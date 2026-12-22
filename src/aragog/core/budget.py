@@ -699,9 +699,7 @@ class CoreEnergyBudget:
                 'only its convecting volume'
             )
         if self.snow is not None:
-            tab = self._table()
-            low = min(float(t_cmb), tab.t_min)
-            return self._secular_content(float(t_cmb)) - float(tab.released(low))
+            return self._secular_content(float(t_cmb)) - float(self._table().heat(float(t_cmb)))
         if self.capacity_mode == 'legacy' or float(t_cmb) >= self.t_onset:
             return self._secular_content(float(t_cmb))
         on_set = self._secular_content(self.t_onset)
@@ -725,7 +723,9 @@ class CoreEnergyBudget:
         :meth:`TabulatedCoreProfiles.secular_heat_change`) and the released energy is
         integrated over ``u = sqrt(T_onset - T)`` with the panel width ``-d_t / (u_0 + u_1)``,
         split at freeze-out by the exact change ``T_freeze - t_cmb`` and at the kinks and steps
-        of the boundary capacity (``_kinks``).
+        of the boundary capacity (``_kinks``). With falling crystals the change is that of the
+        solver call from its start at ``t_cmb`` through the lowest temperature of the call:
+        the difference of the heat the shells have released at its 2 ends.
 
         Parameters
         ----------
@@ -754,8 +754,7 @@ class CoreEnergyBudget:
             return float('nan')
         if self.snow is not None:
             tab = self._table()
-            low = min(t0 + dt, tab.t_min)
-            released = float(tab.released(low)) - float(tab.released(tab.t_min0))
+            released = float(tab.heat(t0 + dt)) - float(tab.heat(t0, start=True))
             return dt * float(self.secular_capacity()) - released
         if self.tabulated:
             secular = self.profiles.secular_heat_change(t0, dt)
