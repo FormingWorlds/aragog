@@ -965,7 +965,7 @@ class SnowPath:
         if t <= t_min:
             return mass
         solid = min(mass, float(self.melt.mass(t - shift)))
-        if solid > 0.0 and (excess := self.melt.excess(t - shift, solid)) > MELT_ORDER:
+        if solid > 0.0 and (excess := self.melt.excess(t, solid)) > MELT_ORDER:
             raise MeltOrderError(
                 f'the core warmed to T_cmb = {t:.3f} K, where its inner core of {solid:.6e} kg '
                 f'melts inside: iron there is {excess:.1f} K above its melting point, which '
