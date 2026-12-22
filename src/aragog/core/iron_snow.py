@@ -60,6 +60,7 @@ import math
 from collections.abc import Callable
 from contextlib import suppress
 from dataclasses import dataclass
+from operator import sub
 
 import jax
 import jax.numpy as jnp
@@ -264,34 +265,42 @@ class Column:
         return math.fsum(self.psi * self.s)
 
 
+def _sum(values: np.ndarray) -> float:
+    """``math.fsum`` of an array, 5 times faster on a list than on numpy scalars."""
+    return math.fsum(values.tolist())
+
+
 def _lowest_live(col: Column) -> int:
     live = np.flatnonzero(col.kind != SOLID)
     return int(live[0]) if live.size else col.mass.size
 
 
 def _liquid_run(col: Column, i: int) -> tuple[int, int]:
-    """First and last shell of the run of liquid shells that holds shell ``i``."""
-    lo = hi = i
-    while lo > 0 and col.kind[lo - 1] == LIQUID:
-        lo -= 1
-    while hi + 1 < col.mass.size and col.kind[hi + 1] == LIQUID:
-        hi += 1
-    return lo, hi
+    """First and last shell of the run of liquid shells that holds the liquid shell ``i``."""
+    ends = np.flatnonzero(col.kind != LIQUID)
+    k = int(np.searchsorted(ends, i))
+    lo = int(ends[k - 1]) + 1 if k else 0
+    return lo, int(ends[k]) - 1 if k < ends.size else col.mass.size - 1
 
 
-def _rain(col: Column, i: int, iron: float) -> None:
-    """Iron shed above shell ``i`` melts in the nearest liquid below it, or joins the inner core."""
-    j = i - 1
-    while j >= 0 and col.kind[j] != LIQUID:
-        j -= 1
-    if j >= 0:
-        lo, hi = _liquid_run(col, j)
-        run = slice(lo, hi + 1)
-        total = col.m[run].sum()
-        if total > 0.0:
-            col.m[run] += iron * col.m[run] / total
-            return
-    col.m_ic += iron
+def _pool(col: Column, i: int) -> slice:
+    """The nearest run of liquid below shell ``i``, where iron shed at ``i`` melts; empty without
+    one."""
+    liquid = np.flatnonzero(col.kind[:i] == LIQUID)
+    if not liquid.size:
+        return slice(0, 0)
+    lo, hi = _liquid_run(col, int(liquid[-1]))
+    return slice(lo, hi + 1)
+
+
+def _rain(col: Column, pool: slice, iron: float) -> None:
+    """Shed iron melts in the liquid run ``pool`` (:func:`_pool`), or joins the inner core."""
+    liquid = col.m[pool]
+    total = np.add.reduce(liquid)
+    if total > 0.0:
+        liquid += iron * liquid / total
+    else:
+        col.m_ic += iron
 
 
 def _front(col: Column, f: np.ndarray) -> tuple[bool, bool]:
@@ -307,7 +316,7 @@ def _front(col: Column, f: np.ndarray) -> tuple[bool, bool]:
             return acted, False
         _, hi = _liquid_run(col, lo)
         run = slice(lo, hi + 1)
-        m_run, s_run = math.fsum(col.m[run]), math.fsum(col.s[run])
+        m_run, s_run = _sum(col.m[run]), _sum(col.s[run])
         if m_run <= 0.0 or not s_run < (f[lo] - TOL) * m_run:
             return acted, False
         need = m_run - s_run / f[lo]
@@ -359,7 +368,7 @@ def _strip(col: Column, f: np.ndarray, i: int) -> bool:
         top += 1
     hi = top
     run = slice(base, hi + 1)
-    m_run, s_run = math.fsum(col.m[run]), math.fsum(col.s[run])
+    m_run, s_run = _sum(col.m[run]), _sum(col.s[run])
     if col.kind[i] == LIQUID and base == _lowest_live(col) and s_run < (f[base] - TOL) * m_run:
         return True  # the front step acts on this run at the start of the next pass
     mixed = col.kind[i] == ZONE and _mix_run(col, i, hi)
@@ -369,54 +378,60 @@ def _strip(col: Column, f: np.ndarray, i: int) -> bool:
     col.m[run] -= iron * col.m[run] / m_run
     if base > lo:
         col.kind[base] = ZONE
-    _rain(col, base, iron)
+    _rain(col, _pool(col, base), iron)
     return True
 
 
 def _sweep(col: Column, f: np.ndarray) -> bool:
-    """Sweep from the top (rule 2). Returns whether it acted."""
-    n = col.mass.size
+    """Sweep from the top (rule 2). Returns whether it acted.
+
+    The loop reads lists, which are 10 times faster than numpy scalars. They are read again after
+    each change below the shell; iron that melts in ``pool`` counts once, at the top of the pool.
+    """
+    n, freeze = col.mass.size, f.tolist()
     acted, unmixed = False, True
     base = _lowest_live(col)  # no rule of the sweep makes a shell solid
+    pool = m = s = kinds = None  # None where the shells changed
     for i in range(n - 1, -1, -1):
-        kind = col.kind[i]
-        if kind == SOLID or col.m[i] <= 0.0:
+        if m is None or (pool is not None and i <= pool.stop):
+            m, s, kinds, pool = col.m.tolist(), col.s.tolist(), col.kind.tolist(), None
+        kind = kinds[i]
+        if kind == SOLID or m[i] <= 0.0:
             continue
-        if kind == LIQUID and (unmixed or i + 1 == n or col.kind[i + 1] != LIQUID):
+        if kind == LIQUID and (unmixed or i + 1 == n or kinds[i + 1] != LIQUID):
             acted |= _mix_run(col, *_liquid_run(col, i))  # each run mixes before its cold test
-            unmixed = False
-        x = col.s[i] / col.m[i]
-        below = col.kind[i - 1] if i > 0 else SOLID
-        if below != SOLID and col.m[i - 1] > 0.0 and col.s[i - 1] / col.m[i - 1] > x + TOL:
-            if below == ZONE:  # the shell mixes with the richer zone below it
-                m_t, s_t = col.m[i - 1] + col.m[i], col.s[i - 1] + col.s[i]
-                col.s[i - 1] = col.m[i - 1] * (s_t / m_t)
-                col.s[i] = s_t - col.s[i - 1]
-                col.kind[i] = LIQUID
-                acted = unmixed = True
+            unmixed, s = False, col.s.tolist()
+        x, x_freeze = s[i] / m[i], freeze[i]
+        below = kinds[i - 1] if i > 0 else SOLID
+        richer = below != SOLID and m[i - 1] > 0.0 and s[i - 1] / m[i - 1] > x + TOL
+        if richer and below == ZONE:  # the shell mixes with the richer zone below it
+            m_t, s_t = m[i - 1] + m[i], s[i - 1] + s[i]
+            col.s[i - 1] = m[i - 1] * (s_t / m_t)
+            col.s[i] = s_t - col.s[i - 1]
+        elif not (richer and kind == ZONE):  # else the zone opens to the richer liquid below it
+            if x_freeze > 0.0 and not (kind == ZONE and x > x_freeze + ZONE_OPEN):
+                if not x < x_freeze - TOL or i == base:
+                    continue  # the front step acts on the shell on the inner core
+                if i + 1 < n:
+                    grad = freeze[i + 1] - x_freeze
+                else:
+                    grad = x_freeze - freeze[i - 1] if i > 0 else 0.0
+                if grad >= -GRAD_TOL:
+                    iron = m[i] * (1.0 - x / x_freeze)
+                    col.m[i] -= iron
+                    col.kind[i] = kinds[i] = ZONE
+                    pool = pool or _pool(col, i)
+                    _rain(col, pool, iron)
+                    acted = unmixed = True
+                else:
+                    stripped, m = _strip(col, f, i), None
+                    acted, unmixed = acted or stripped, unmixed or stripped
                 continue
-            if kind == ZONE:  # the zone opens and mixes with the richer liquid below it
-                col.kind[i] = LIQUID
-                acted = unmixed = True
+            if kind != ZONE:
                 continue
-        if f[i] <= 0.0 or (kind == ZONE and x > f[i] + ZONE_OPEN):
-            if kind == ZONE:
-                col.kind[i] = LIQUID
-                acted = unmixed = True
-            continue
-        if (
-            not x < f[i] - TOL or i == base
-        ):  # the front step acts on the shell on the inner core
-            continue
-        grad = f[i + 1] - f[i] if i + 1 < n else (f[i] - f[i - 1] if i > 0 else 0.0)
-        if grad >= -GRAD_TOL:
-            iron = col.m[i] * (1.0 - x / f[i])
-            col.m[i] -= iron
-            col.kind[i] = ZONE
-            _rain(col, i, iron)
-            acted = unmixed = True
-        elif _strip(col, f, i):
-            acted = unmixed = True
+        col.kind[i] = LIQUID
+        acted = unmixed = True
+        m = None
     return acted
 
 
@@ -424,10 +439,10 @@ def _mix_run(col: Column, lo: int, hi: int) -> bool:
     """Mix the shells ``lo`` to ``hi`` to one composition. Returns whether a shell's sulfur
     moved by more than ``_MIX_TOL`` of its liquid."""
     run = slice(lo, hi + 1)
-    m_run = math.fsum(col.m[run])
+    m_run = _sum(col.m[run])
     if hi == lo or m_run <= 0.0:
         return False
-    new = col.m[run] * (math.fsum(col.s[run]) / m_run)
+    new = col.m[run] * (_sum(col.s[run]) / m_run)
     moved = bool(np.any(np.abs(new - col.s[run]) > _MIX_TOL * col.m[run]))
     col.s[run] = new
     return moved
@@ -436,14 +451,10 @@ def _mix_run(col: Column, lo: int, hi: int) -> bool:
 def _mix(col: Column) -> bool:
     """Mixing (rule 3): each run of liquid shells takes one composition. Returns whether a
     shell's sulfur moved by more than ``_MIX_TOL`` of its liquid."""
-    acted, i, n = False, 0, col.mass.size
-    while i < n:
-        if col.kind[i] != LIQUID:
-            i += 1
-            continue
-        _, hi = _liquid_run(col, i)
-        acted |= _mix_run(col, i, hi)
-        i = hi + 1
+    ends = np.flatnonzero(np.diff(col.kind == LIQUID, prepend=False, append=False))
+    acted = False
+    for lo, stop in zip(ends[::2], ends[1::2]):
+        acted |= _mix_run(col, lo, stop - 1)
     return acted
 
 
@@ -459,37 +470,38 @@ def _displace(col: Column) -> bool:
     core mass exceeds the fill check of :func:`_check`, which can then stop a run on round-off.
     """
     n = col.mass.size
-    room = col.mass - col.solid()
-    full = room <= 1e-12 * col.mass
+    space = col.mass - col.solid()
+    room, full = space.tolist(), (space <= 1e-12 * col.mass).tolist()
+    m, s, kind = col.m.tolist(), col.s.tolist(), col.kind.tolist()
     parcel_m = parcel_s = 0.0
     acted = False
     i = 0
     while i < n:
-        if col.kind[i] == SOLID or full[i]:
-            if col.kind[i] != SOLID:
-                parcel_m, parcel_s = parcel_m + col.m[i], parcel_s + col.s[i]
-                col.m[i] = col.s[i] = 0.0
-                col.kind[i] = SOLID
+        if kind[i] == SOLID or full[i]:
+            if kind[i] != SOLID:
+                parcel_m, parcel_s = parcel_m + m[i], parcel_s + s[i]
+                m[i] = s[i] = 0.0
+                kind[i] = SOLID
                 acted = True
             i += 1
             continue
-        hi = i
-        if col.kind[i] == LIQUID:
-            while hi + 1 < n and col.kind[hi + 1] == LIQUID and not full[hi + 1]:
-                hi += 1
-        unit = slice(i, hi + 1)
-        m_unit = math.fsum(col.m[unit]) + parcel_m
-        s_unit = math.fsum(col.s[unit]) + parcel_s
-        excess = math.fsum([*(col.m[unit] - room[unit]), parcel_m])  # no core-size sum
+        end = i + 1
+        if kind[i] == LIQUID:
+            while end < n and kind[end] == LIQUID and not full[end]:
+                end += 1
+        unit = room[i:end]
+        m_unit = math.fsum(m[i:end]) + parcel_m
+        s_unit = math.fsum(s[i:end]) + parcel_s
+        excess = math.fsum([*map(sub, m[i:end], unit), parcel_m])  # no core-size sum
         x_unit = s_unit / m_unit if m_unit > 0.0 else 0.0
-        if excess >= 0.0:
-            col.m[unit] = room[unit]
-        else:
-            col.m[unit] = room[unit] * (m_unit / math.fsum(room[unit]))
-        col.s[unit] = col.m[unit] * x_unit
+        if excess < 0.0:
+            fill = m_unit / math.fsum(unit)
+            unit = [v * fill for v in unit]
+        m[i:end], s[i:end] = unit, [v * x_unit for v in unit]
         parcel_m = max(excess, 0.0)
         parcel_s = parcel_m * x_unit
-        i = hi + 1
+        i = end
+    col.m[:], col.s[:], col.kind[:] = m, s, kind
     if parcel_m > 0.0:
         total = col.mass.sum()
         if parcel_m > 1e-12 * total:
@@ -499,13 +511,13 @@ def _displace(col: Column) -> bool:
         col.m[live] += parcel_m * share
         col.s[live] += parcel_s * share
     live = col.kind != SOLID
-    gap = room[live] - col.m[live]
-    short, r_live = math.fsum(gap), math.fsum(room[live])
+    gap = space[live] - col.m[live]
+    short, r_live = _sum(gap), _sum(space[live])
     share = short / r_live if r_live > 0.0 else 0.0
-    if np.any(gap > room[live] * share + 4.0 * np.spacing(col.mass.sum())):
+    if np.any(gap > space[live] * share + 4.0 * np.spacing(col.mass.sum())):
         if short > 1e-12 * col.mass.sum():
             raise RuntimeError(f'{short:.6e} kg of room has no liquid in the core')
-        col.m[live] = room[live] * (1.0 - short / r_live)
+        col.m[live] = space[live] * (1.0 - short / r_live)
     return acted
 
 
