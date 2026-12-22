@@ -242,8 +242,11 @@ class AcceptedStateRangeError(RuntimeError):
     pressure_pa gives the node pressure in Pa. Both are None for global errors.
     """
 
-    limit_kind: str | None = None
-    pressure_pa: float | None = None
+    def __init__(
+        self, message: str, limit_kind: str | None = None, pressure_pa: float | None = None
+    ):
+        super().__init__(message)
+        self.limit_kind, self.pressure_pa = limit_kind, pressure_pa
 
 
 class AragogStepBoundError(RuntimeError):
@@ -6916,7 +6919,7 @@ class EntropySolver:
         ------
         AcceptedStateRangeError
             In strict mode, for a global violation or a local outer limit violation
-            on either mesh. Only the global check uses _EOS_TABLE_TOL.
+            on either mesh. The global check allows _EOS_TABLE_TOL, the local one round-off.
         """
         eos = self.entropy_eos
         if (

@@ -88,9 +88,9 @@ A pressure column without a window also fails.
 The solver interpolates the limits in pressure, so a limit can lie among the filled rows of one adjacent column.
 These checks apply even with `eos_domain_check = "off"`.
 
-**Round-off.** A cell exactly at its limit passes.
-Round-off in the mesh transform can put an end node slightly below the cells, enough to fail the check.
-The local limits have no tolerance, even where they coincide with the global table edge.
+**Round-off.** A cell exactly at its limit passes, and so does a uniform state at the limit.
+The scaling of the state for the solver and the mesh transform can move a value a few floating-point numbers outward.
+The local check therefore allows 8 floating-point numbers, 1.5e-11 J/kg/K at an entropy of 12000 J/kg/K, even where the limit is also the global table edge.
 
 **Surface under a lid.** With a prescribed flux and a [surface lid](../Explanations/surface_lid.md) of positive thickness, the top basic node can fall below the cold limit if its temperature is at or below the lid base temperature.
 The open heat flux and the reported magma temperature then use the lid base temperature in its place.

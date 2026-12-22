@@ -259,6 +259,11 @@ def _basic_entropies(s, y, staggered):
     return np.asarray(basic)
 
 
+# Allowance for round-off, in float spacings of the limit: S / S_ref * S_ref is off by less than 2
+# and the mesh transform of a uniform state by at most 3 (measured, 11 to 99 cells).
+_LIMIT_FLOATS = 8
+
+
 class _OuterLimit(NamedTuple):
     """First failed state in a chunk and its node pressure in Pa."""
 
@@ -286,12 +291,14 @@ def _cold_surface_under_lid(solver, entropy):
 def _outer_limit(domain, pressure, entropy, phi, kind, flux_lid=None):
     """First local violation, with pressure in Pa and entropy in J/kg/K.
 
-    For a prescribed flux, ``flux_lid`` pairs the solver with a live-lid flag per state.
+    A state passes up to ``_LIMIT_FLOATS`` floats outside its limit. For a prescribed flux,
+    ``flux_lid`` pairs the solver with a live-lid flag per state.
     """
     lo, _ = domain.solid.ends(pressure)
     _, hi = domain.melt.ends(pressure)
-    cold = (phi <= 0) & (entropy < lo)
-    hot = (phi >= 1) & (entropy > hi)
+    with np.errstate(invalid='ignore'):  # no window: the end is infinite, its spacing NaN
+        cold = (phi <= 0) & (lo - entropy > _LIMIT_FLOATS * np.spacing(np.abs(lo)))
+        hot = (phi >= 1) & (entropy - hi > _LIMIT_FLOATS * np.spacing(np.abs(hi)))
     missing = ~np.isfinite(lo) | ~np.isfinite(hi) | ~np.isfinite(pressure)
     if flux_lid is not None and not missing[-1]:
         solver, live = flux_lid
@@ -383,7 +390,9 @@ class TableGuard:
         return first
 
     def add(self, t, y, change=None) -> None:
-        if self.t0 is None and t.size:
+        if not t.size:
+            return
+        if self.t0 is None:
             self.t0 = float(t[0])
         eos = self.s.entropy_eos
         if self.bad is not None or eos is None:
@@ -406,9 +415,7 @@ class TableGuard:
                 elif first.basic_node is not None:
                     msg += f' ({_basic_node_note(self.s, first.basic_node)})'
                 self.bad = (tk, msg)
-                self.error = AcceptedStateRangeError(msg)
-                self.error.limit_kind = first.limit_kind
-                self.error.pressure_pa = first.pressure_pa
+                self.error = AcceptedStateRangeError(msg, first.limit_kind, first.pressure_pa)
                 return
         if cols.size:
             k = int(cols[0])

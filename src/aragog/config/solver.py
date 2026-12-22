@@ -62,12 +62,12 @@ class SolverConfig:
         also set, independent of this limit, when any sampled core
         temperature is non-finite.
     strict_accepted_range : bool
-        With the rheology off: an accepted state of a call outside the entropy range of the EOS
-        tables raises ``AcceptedStateRangeError`` instead of failing the call. With masks, strict
-        mode also checks the cold solid and hot liquid limits at each node pressure on both
-        meshes and rejects missing pressure windows. Under prescribed flux a live lid can
-        replace a cold top node at or below the lid base temperature unless the stress
-        closure reads the node. Off by default.
+        An accepted state of a call outside the entropy range of the EOS tables raises
+        ``AcceptedStateRangeError`` instead of failing the call; with the rheology on it always
+        raises. With masks, strict mode also checks the cold solid and hot liquid limits at each
+        node pressure on both meshes and rejects missing pressure windows, with the rheology on
+        or off. Under prescribed flux a live lid can replace a cold top node at or below the lid
+        base temperature unless the stress closure reads the node. Off by default.
     eos_domain_check : str
         Check of the EOS lookup points of each call against the valid window of the tables
         (``valid_mask_*.dat``): ``'off'``, ``'warn'`` (1 warning per call, the default) or
