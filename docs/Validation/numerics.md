@@ -231,7 +231,7 @@ The suite asserts the following physical invariants on every solver-driven test 
 
 This section verifies the event-driven phase-boundary rate controller (`phase_boundary_cap = "rate"`).
 The controller regulates time steps in the CVODE solver near phase boundaries (solidus and liquidus) and during solid mantle cooling.
-We verify that rate segmentation maintains temperature accuracy to $1.3 \times 10^{-4}\text{ K}$ against a high-resolution reference ($1\text{ yr}$ steps at rtol $10^{-10}$).
+We verify the temperature accuracy of rate segmentation against a high-resolution reference ($1\text{ yr}$ steps at rtol $10^{-10}$): the bound is $2 \times 10^{-4}\text{ K}$ for the 4 accuracy cases and $1.3 \times 10^{-4}\text{ K}$ for the later cases that compare with this reference.
 Tolerances in this section are given as the relative tolerance rtol.
 The solver keeps the absolute tolerance atol at $10^{-8}$ or above, in the unit of each state entry.
 It multiplies atol by 10 when the mean melt fraction at the start of a call is at most 0.01.
@@ -253,14 +253,14 @@ The test compares the temperature profile $T(r)$ from `phase_boundary_cap = "rat
 
 **How we know the right answer.**
 A $1\text{ yr}$ ceiling on `max_step` at rtol $10^{-10}$ resolves the phase boundaries.
-The `rate` run at rtol $10^{-10}$ ends within $1.1 \times 10^{-6}\text{ K}$ of this reference in every case.
+The `rate` run at rtol $10^{-10}$ ends within $1.7 \times 10^{-6}\text{ K}$ of this reference in every case (3 starts each that differ by a relative $10^{-10}$).
 
 **Why it matters.**
 Accurate temperatures near phase boundaries set the timing and depth of magma ocean crystallization in planetary evolution models.
 
 ??? info "Test details"
     - Reference: $1\text{ yr}$ ceiling on `max_step` at rtol $10^{-10}$
-    - Tolerance: $\max_i |T_{\text{rate}, 10^{-8}, i} - T_{\text{fixed}, 10^{-10}, i}| \le 2 \times 10^{-4}\text{ K}$ (observed: Case A $2.45 \times 10^{-6}\text{ K}$, Case B $1.61 \times 10^{-4}\text{ K}$, Case C $1.47 \times 10^{-6}\text{ K}$, Case D $2.79 \times 10^{-5}\text{ K}$)
+    - Tolerance: $\max_i |T_{\text{rate}, 10^{-8}, i} - T_{\text{fixed}, 10^{-10}, i}| \le 2 \times 10^{-4}\text{ K}$ (observed over 6 starts that differ by a relative $10^{-10}$: Case A $0.24$ to $1.05 \times 10^{-5}\text{ K}$, Case B $1.60$ to $1.61 \times 10^{-4}\text{ K}$, Case C $0.14$ to $2.09 \times 10^{-5}\text{ K}$, Case D $0.26$ to $2.80 \times 10^{-5}\text{ K}$)
     - Test id: V1 (rate segmentation accuracy): the command below; no pytest case runs it
     - Command: `ARAGOG_TEST_EOS_DIR=... python tools/verification/run_phase_boundary_cap_accuracy.py --check`
 
