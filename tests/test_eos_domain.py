@@ -479,7 +479,7 @@ def test_a_mode_that_is_not_a_str_is_refused_even_when_it_compares_equal():
 )
 @pytest.mark.physics_invariant
 def test_outer_entropy_limit_at_intermediate_pressures(column, hot, value):
-    """The linear limits include equality and exclude all non-finite entropies."""
+    """The linear limits include 8 floats of round-off and exclude non-finite entropies."""
     from aragog.eos.domain import PhaseWindow, TableDomain
     from aragog.solver.energy_stream import _outer_limit
 
@@ -495,7 +495,8 @@ def test_outer_entropy_limit_at_intermediate_pressures(column, hot, value):
     entropy = limit + value
     phi = np.array([[float(hot)]])
     result = _outer_limit(domain, pressure, np.array([[entropy]]), phi, 'staggered')
-    valid = math.isfinite(entropy) and (entropy <= limit if hot else entropy >= limit)
+    outward = entropy - limit if hot else limit - entropy
+    valid = math.isfinite(entropy) and outward <= 8 * np.spacing(float(limit))
     assert (result is None) == valid
     if not valid:
         assert result.row == 0 and 'cell 0' in result.message
@@ -504,6 +505,29 @@ def test_outer_entropy_limit_at_intermediate_pressures(column, hot, value):
     pressure[0] = np.nan
     result = _outer_limit(domain, pressure, np.array([[limit]]), phi, 'basic')
     assert result.limit_kind == 'nonfinite' and 'non-finite pressure' in result.message
+
+
+@pytest.mark.parametrize('hot', [False, True])
+@pytest.mark.parametrize('limit', [375.67567567567568, 12051.533795017529])
+def test_outer_entropy_limit_allows_8_floats_of_round_off(hot, limit):
+    """A state 8 floats outside its limit passes and the next float fails, on both sides."""
+    from aragog.eos.domain import PhaseWindow, TableDomain
+    from aragog.solver.energy_stream import _outer_limit
+
+    ends = dict(lo=np.array([1.0]), hi=np.array([2.0e4])) | {
+        'hi' if hot else 'lo': np.array([limit])
+    }
+    window = PhaseWindow(P=np.array([0.0]), dS=10.0, **ends)
+    domain = TableDomain(solid=window, melt=window)
+    step = np.spacing(limit) if hot else -np.spacing(limit)
+    phi = np.array([[float(hot)]])
+
+    def failure(n):
+        state = np.array([[limit + n * step]])
+        return _outer_limit(domain, np.array([0.0]), state, phi, 'staggered')
+
+    assert failure(0) is None and failure(8) is None
+    assert failure(9).limit_kind == ('hot' if hot else 'cold')
 
 
 @pytest.mark.physics_invariant

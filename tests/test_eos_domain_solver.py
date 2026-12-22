@@ -1094,6 +1094,49 @@ def test_local_limit_at_global_edge_takes_priority(offset):
     assert err.value.pressure_pa == s._P_stag_flat[3]
 
 
+@pytest.mark.parametrize('method', CVODE_BDF)
+@pytest.mark.parametrize('hot', [False, True])
+@pytest.mark.physics_invariant
+def test_strict_call_starts_from_a_cell_exactly_at_its_limit(hot, method):
+    """The solver scale moves this cell 1 float past its limit; the call must still run and
+    carry the cell back inside. Both limits [J/kg/K] are values of the PALEOS masks."""
+    from aragog.eos.domain import TableDomain
+
+    eos = entropy_eos_copy(EOS_DIR)
+    s = _solver(eos, method=method, end_time=1.0)
+    s.parameters.solver.strict_accepted_range = True
+    s.parameters.boundary_conditions.outer_boundary_condition = 4  # prescribed flux [W/m^2]
+    s.parameters.boundary_conditions.outer_boundary_value = 1.0e4 if hot else -1.0e4
+    limit = 12051.533795017529 if hot else 375.67567567567568
+    lower, upper = (100.0, limit) if hot else (limit, 12000.0)
+    window = _flat_window([0, 2e11], lower, upper, 10.0)
+    eos.domain = TableDomain(melt=window, solid=window)
+    cells = np.full(s._n_stag, limit + (-50.0 if hot else 50.0))
+    cells[3] = limit
+    s.set_initial_entropy(cells)
+    s.solve()
+    start, end = s._solution.y[3, [0, -1]]
+    outward = (start - limit) if hot else (limit - start)
+    assert 0 < outward <= np.spacing(limit)
+    assert s._solution.status == 0 and s._solution.t[-1] == pytest.approx(1.0)
+    assert (end < limit) if hot else (end > limit)
+
+
+@settings(max_examples=60, deadline=None)
+@given(entropy=st.floats(300.0, 12000.0), hot=st.booleans())
+def test_strict_limits_accept_a_uniform_state_at_the_limit_on_both_meshes(entropy, hot):
+    """Neither the solver scale nor the mesh transform of a uniform state is a violation."""
+    from aragog.eos.domain import TableDomain
+
+    eos = entropy_eos_copy(EOS_DIR)
+    s = _solver(eos)
+    s.parameters.solver.strict_accepted_range = True
+    window = _flat_window([0, 2e11], *((100.0, entropy) if hot else (entropy, 12500.0)), 10.0)
+    eos.domain = TableDomain(melt=window, solid=window)
+    cells = np.full(s._n_stag, entropy) / 2993.025 * 2993.025
+    assert s._eos_table_failure(_two_states(cells)) is None
+
+
 def test_range_error_restores_the_entropy_and_ledger_counts(monkeypatch):
     """A rejected call must leave the entropy and the CMB ledger ready for a retry."""
     from aragog.solver.entropy_solver import AcceptedStateRangeError
