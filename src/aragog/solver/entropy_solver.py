@@ -96,13 +96,22 @@ _CV_ROOTFN_AVAILABLE = _CVODE_AVAILABLE
 SECS_PER_YEAR: float = _sp_constants.Julian_year
 
 
+_SHELL_FD_WARNING = (
+    'EntropySolver: CVODE computes the Jacobian of a call with a stratified core by finite '
+    'differences and by default uses it for several steps; the end state can then be wrong '
+    'without an error flag. Register a JAX CVODE factory and set use_jax_jacobian = true'
+)
+
+
 def _cvode_newton_defaults(jacfn: 'Callable | None', stratified: bool = False) -> dict:
     """Return the Newton controls of a call for its Jacobian and its core.
 
     CVODE scales the Newton correction in its convergence test with an estimate of the convergence
     rate, which can fall by a factor of 0.3 per iteration until the next setup of the linear
     solver (20 steps by default). It can then accept a state far from the solution of the implicit
-    step and return flag 0. A setup on every step restarts the estimate at 1.
+    step and return flag 0. A setup on every step restarts the estimate at 1. An old Jacobian that
+    is much stiffer than the present one also makes the correction too small; the coefficient and
+    the interval of the Jacobian limit this error, and only a new Jacobian on every step removes it.
 
     Parameters
     ----------
@@ -115,13 +124,15 @@ def _cvode_newton_defaults(jacfn: 'Callable | None', stratified: bool = False) -
     -------
     dict
         Step intervals of the setup and of the Jacobian, and without a stratified core the
-        dimensionless convergence coefficient. An analytic Jacobian is new on every step. One by
-        finite differences costs a right-hand side per state variable and serves up to 50 steps;
-        CVODE replaces it earlier when the iteration does not converge. A stratified core keeps
-        the CVODE coefficient (0.1), since the round-off of its temperatures, about 1e-12 K, can
-        exceed a smaller fraction of their absolute tolerance.
+        dimensionless convergence coefficient. An analytic Jacobian is new on every step. A dense
+        one by finite differences costs a right-hand side per state variable and serves up to 50
+        steps; CVODE replaces it earlier when the iteration does not converge. A stratified core
+        keeps the CVODE coefficient (0.1), since the round-off of its temperatures, about 1e-12 K,
+        can exceed a smaller fraction of their tolerance; its finite-difference Jacobian serves
+        up to 10 steps.
     """
-    options = {'lsetup_frequency': 1, 'jac_eval_frequency': 50 if jacfn is None else 1}
+    old = 10 if stratified else 50  # steps that a finite-difference Jacobian serves
+    options = {'lsetup_frequency': 1, 'jac_eval_frequency': old if jacfn is None else 1}
     if not stratified:
         options['nonlin_conv_coef'] = 1e-4 if jacfn is None else 1e-6
     return options
@@ -6443,6 +6454,8 @@ class EntropySolver:
 
             if cvode_rhs_override is None:
                 logger.info('EntropySolver: using CVODE (solver_method=cvode)')
+                if self._core_shell() is not None:
+                    self._warn_once('shell_fd_jacobian', _SHELL_FD_WARNING)
             cvode_kw = dict(
                 atol=atol_nd,
                 rtol=rtol,

@@ -396,7 +396,8 @@ def test_newton_options(binding, monkeypatch, keys, analytic, core_bc, stratifie
         solver.set_cvode_newton_options(**{k: _OPTIONS[k][1] for k in keys})
     integrate(0.0, 1e-8)
     assert calls == []
-    defaults = {'LSetupFrequency': 1, 'JacEvalFrequency': 1 if analytic else 50}
+    old = 10 if stratified else 50
+    defaults = {'LSetupFrequency': 1, 'JacEvalFrequency': 1 if analytic else old}
     if not stratified:
         defaults['NonlinConvCoef'] = 1e-6 if analytic else 1e-4
     expected = defaults | dict(_OPTIONS[k] for k in keys)
