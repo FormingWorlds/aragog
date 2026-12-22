@@ -1847,22 +1847,20 @@ class TestBoundaryCopies:
             )
             assert np.all(np.isfinite(grad_np)), f'compute_mlt jacobian non-finite in {label}'
 
-    def test_compute_fluxes_dSdr_surface_copy(self, jax_eos, default_params):
+    def test_compute_fluxes_copies_the_end_gradients_without_factors(
+        self, jax_eos, default_params
+    ):
         """On a mesh built without end gradient factors, compute_fluxes must
         enforce dSdr[-1] = dSdr[-2] and dSdr[0] = dSdr[1] before the flux
         computation. A mesh from
         ``from_numpy_mesh`` has the factors; ``test_entropy_end_faces.py``
         covers it.
 
-        The check: build two d_dr matrices that agree on every interior
-        row but disagree on the surface row (one is the conventional
-        backward difference, the other has flipped signs). Run
-        compute_fluxes with each and compare the resulting flux arrays.
-        Because the SPIDER copy overwrites whatever d_dr produces at
-        index -1 with the value at index -2, the output flux must be
-        identical between the two runs (basic-node phase properties
-        are identical; only dSdr_raw[-1] differs and that entry is
-        overwritten by the copy).
+        Two d_dr matrices agree on every interior row and disagree on the
+        two end rows. The copy overwrites what the end rows give, so both
+        must give the same fluxes. The reference is a mesh with the end
+        gradient factors 1/dr: on this uniform mesh they give the adjacent
+        interior slopes without the copy.
 
         This is a stronger and cleaner check than comparing sign(F[-1])
         against sign(F[-2]): the conductive flux carries an adiabatic
@@ -1884,14 +1882,14 @@ class TestBoundaryCopies:
         P_stag = 0.5 * (P_basic[1:] + P_basic[:-1])
         dr = float(r_basic[1] - r_basic[0])
 
-        # Two d_dr matrices that share interior rows. The "buggy" one flips
+        # Two d_dr matrices that share interior rows. The one with other ends flips
         # the signs of the surface row and fills the CMB row.
-        def make_ddr(buggy_surface: bool):
+        def make_ddr(other_ends: bool):
             m = jnp.zeros((n_basic, n))
             for i in range(1, n_basic - 1):
                 m = m.at[i, i - 1].set(-1.0 / dr)
                 m = m.at[i, i].set(1.0 / dr)
-            if buggy_surface:
+            if other_ends:
                 m = m.at[-1, -1].set(-1.0 / dr)  # flipped
                 m = m.at[-1, -2].set(+1.0 / dr)
                 m = m.at[0, 0].set(+1.0 / dr)
@@ -1908,9 +1906,9 @@ class TestBoundaryCopies:
         q = q.at[0, 0].set(1.0)
         q = q.at[-1, -1].set(1.0)
 
-        def build_mesh(buggy_surface: bool):
+        def build_mesh(other_ends: bool, factors=None):
             return MeshArrays(
-                d_dr_matrix=make_ddr(buggy_surface),
+                d_dr_matrix=make_ddr(other_ends),
                 quantity_matrix=q,
                 area=jnp.ones(n_basic),
                 volume=jnp.ones(n_basic),
@@ -1923,38 +1921,23 @@ class TestBoundaryCopies:
                 P_basic=P_basic,
                 dP_dr_basic=jnp.gradient(P_basic, r_basic),
                 gravity=jnp.full(n_basic, 9.81),
+                end_gradient_factors=factors,
             )
 
         S = jnp.linspace(2800.0, 3500.0, n)
-        params = default_params
 
-        flux_clean = compute_fluxes(
-            S,
-            0.0,
-            jax_eos,
-            params,
-            build_mesh(buggy_surface=False),
-            jnp.zeros(n),
-        )
-        flux_buggy = compute_fluxes(
-            S,
-            0.0,
-            jax_eos,
-            params,
-            build_mesh(buggy_surface=True),
-            jnp.zeros(n),
-        )
+        def flux(mesh):
+            return np.asarray(
+                compute_fluxes(S, 0.0, jax_eos, default_params, mesh, jnp.zeros(n)).heat_flux
+            )
 
-        F_clean = np.asarray(flux_clean.heat_flux)
-        F_buggy = np.asarray(flux_buggy.heat_flux)
-
-        # The SPIDER copy must make the two runs identical. Use a tight
-        # absolute tolerance because the only difference between the two
-        # cases is the value at d_dr[-1, -2:], which the copy overwrites
-        # before any downstream arithmetic.
+        plain, other = flux(build_mesh(False)), flux(build_mesh(True))
+        reference = flux(build_mesh(False, jnp.full(2, 1.0 / dr)))
+        assert np.all(abs(reference[[0, -1]]) > 1e-6)
+        np.testing.assert_allclose(plain, reference, rtol=1e-9, atol=0)
         np.testing.assert_allclose(
-            F_clean,
-            F_buggy,
+            plain,
+            other,
             rtol=0,
             atol=1e-12,
             err_msg=(

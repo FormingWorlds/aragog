@@ -31,14 +31,19 @@ def _assert_end_metrics_differ(mesh):
     assert np.all(abs(metric[[0, -1]] / metric[[1, -2]] - 1) > 1e-4)
 
 
-def _conductive_gradient(solver, entropy):
-    """Recover dS/dr [J/(kg K m)] from the conductive flux before the boundary flux is set."""
+def _face_phase(solver, entropy):
+    """The JAX mesh, phase parameters and phase at the basic nodes, from the entropy alone."""
     mesh = MeshArrays.from_numpy_mesh(solver.evaluator.mesh)
     params = PhaseParams.from_parameters(solver.parameters)
-    eos = entropy_eos_jax()
+    face = entropy_at_basic_nodes(mesh, jnp.asarray(entropy))
+    return mesh, params, evaluate_phase(entropy_eos_jax(), params, mesh.P_basic, face)
+
+
+def _conductive_gradient(solver, entropy):
+    """Recover dS/dr [J/(kg K m)] from the conductive flux before the boundary flux is set."""
+    mesh, params, phase = _face_phase(solver, entropy)
     y = jnp.asarray(entropy)
-    out = compute_fluxes(y, 0.0, eos, params, mesh, jnp.zeros_like(y))
-    phase = evaluate_phase(eos, params, mesh.P_basic, entropy_at_basic_nodes(mesh, y))
+    out = compute_fluxes(y, 0.0, entropy_eos_jax(), params, mesh, jnp.zeros_like(y))
     assert np.min(phase.heat_capacity) > 100.0
     dtdr = -out.heat_flux / phase.thermal_conductivity
     return np.asarray(
@@ -90,10 +95,7 @@ def _check_core_flux(solver, entropy, gradient):
     The reference takes the phase at the core face from the entropy alone, so a core temperature
     set from ``inner_boundary_value`` changes the flux and not the reference.
     """
-    mesh = MeshArrays.from_numpy_mesh(solver.evaluator.mesh)
-    params = PhaseParams.from_parameters(solver.parameters)
-    face = entropy_at_basic_nodes(mesh, jnp.asarray(entropy))
-    phase = evaluate_phase(entropy_eos_jax(), params, mesh.P_basic, face)
+    mesh, _, phase = _face_phase(solver, entropy)
     slope = phase.dTdPs * mesh.dP_dr_basic + phase.temperature / phase.heat_capacity * gradient
     fourier = float(-(phase.thermal_conductivity * slope)[0])
     assert abs(fourier) > 1e-4

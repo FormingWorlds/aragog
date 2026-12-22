@@ -1124,12 +1124,13 @@ def compute_fluxes(
         basic node (dSdr[0]). Used by the energy_balance and
         core_module core BCs, where dSdr_cmb is a state-tracked variable. When None,
         the first interior mass-coordinate slope is converted at the core face.
+        Without an override, a mesh without ``end_gradient_factors`` copies the nearest
+        radial gradient at each end face.
     surface_temperature : tuple or None
         ``(S_surf, dr_half)`` of a prescribed surface temperature (outer BC 5): the surface
         node takes ``S_surf`` [J/kg/K], which sets its temperature, and the gradient of
         :func:`_matched_surface_gradient`. When None, the nearest interior mass-coordinate
-        slope is converted at the surface face. On a mesh without ``end_gradient_factors``
-        both end faces copy the nearest radial gradient.
+        slope is converted at the surface face.
 
     Returns
     -------

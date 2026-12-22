@@ -236,6 +236,6 @@ A separate test uses the `energy_balance` core and two surface conditions availa
 
 ??? info "Test details"
     - The reference for the gradient is the chain rule for the mesh coordinate. The reference for the core flux is Fourier's law with the conductivity, heat capacity, temperature and adiabatic gradient at the core face.
-    - The gradient comparison uses a relative tolerance of $10^{-12}$ with zero absolute tolerance. The core flux comparison uses a relative tolerance of $10^{-10}$. The separate rate comparison requires identical bytes.
+    - The gradient comparison uses a relative tolerance of $10^{-12}$ with zero absolute tolerance. The core flux comparison uses a relative tolerance of $10^{-10}$ with zero absolute tolerance. The separate rate comparison requires identical bytes.
     - Test ids are `tests/test_entropy_end_faces.py::test_face_gradient_matches_the_chain_rule` and `tests/test_entropy_end_faces.py::test_prescribed_core_gradient_and_surface_flux_ignore_end_slopes`.
     - Run `pytest tests/test_entropy_end_faces.py --validation-plots`.
