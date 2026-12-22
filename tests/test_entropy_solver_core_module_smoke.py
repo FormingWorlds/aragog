@@ -530,7 +530,11 @@ def test_a_call_across_the_onset_converges_with_the_tolerance(shared_eos, strati
 @needs_cvode
 @pytest.mark.parametrize(
     'params, analytic, n_warned',
-    [(CORE_MODULE_PARAMS, False, 0), (STRATIFIED_PARAMS, True, 0), (STRATIFIED_PARAMS, False, 1)],
+    [
+        (CORE_MODULE_PARAMS, False, 0),
+        (STRATIFIED_PARAMS, True, 0),
+        (STRATIFIED_PARAMS, False, 1),
+    ],
     ids=['no layer', 'analytic', 'finite differences'],
 )
 def test_a_finite_difference_jacobian_of_a_stratified_core_warns_once(
