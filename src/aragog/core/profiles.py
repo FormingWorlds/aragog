@@ -317,8 +317,13 @@ class GaussianCoreProfiles:
 
     @functools.cached_property
     def r_peak(self) -> float:
-        """Radius [m] where the heat conducted down the adiabat, ``r^2 g T``, peaks; ``r_cmb``
-        when it rises through the whole core. ``D sqrt(3/2)`` for linear gravity."""
+        """Radius [m] of maximum heat flow along the adiabat.
+
+        At constant conductivity the heat flow is proportional to ``r^2 |dT_a/dr|``.
+        For ``'exact'`` and ``'power_law'`` the maximum is taken over the core, so
+        the result is ``r_cmb`` if the heat flow increases throughout the core.
+        For ``'small_radius'`` the analytic peak ``D sqrt(3/2)`` can lie outside the core.
+        """
         if self.adiabat_mode == 'small_radius':
             return float(self.d_scale * _np.sqrt(1.5))
         with jax.ensure_compile_time_eval():  # concrete even when first read inside a trace
