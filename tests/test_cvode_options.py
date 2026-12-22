@@ -19,9 +19,6 @@ BASE = {
     'order': 2,
     'max_nonlin_iters': 10,
     'max_conv_fails': 25,
-    'nonlin_conv_coef': 1e-6,
-    'lsetup_frequency': 1,
-    'jac_eval_frequency': 50,
 }
 BAND = {'linsolver': 'band', 'lband': 2, 'uband': 2}
 DENSE = {'linsolver': 'dense'}
@@ -53,11 +50,12 @@ def test_the_options_follow_the_solver_and_the_step_cap(atol, max_step, banded, 
 
 
 def test_analytic_jacobian_requests_an_update_on_every_step():
-    """Only the refresh interval changes when a dense Jacobian is supplied."""
+    """Only the analytic Jacobian requests strict convergence and fresh factors."""
     numerical = es._cvode_options(1e-9, 1e-8, 500, None, False)
     analytic = es._cvode_options(1e-9, 1e-8, 500, None, False, jacfn=np.eye)
-    assert numerical['jac_eval_frequency'] == 50
-    assert analytic == {**numerical, 'jac_eval_frequency': 1}
+    strict = {'nonlin_conv_coef': 1e-6, 'lsetup_frequency': 1, 'jac_eval_frequency': 1}
+    assert numerical.keys().isdisjoint(strict)
+    assert analytic == numerical | strict
 
 
 @pytest.mark.skipif(not es._CVODE_AVAILABLE, reason='needs sundials4py')
@@ -76,7 +74,7 @@ def test_the_wrapper_accepts_the_replay_options(banded, analytic):
     callback = jac if analytic else None
     opts = es._cvode_options(1.0e-9, 1.0e-10, 5000, None, banded, jacfn=callback)
     solver = es._cvode(rhs, **opts, jacfn=callback)
-    assert solver.settings['JacEvalFrequency'] == (1 if analytic else 50)
+    assert solver.settings.get('JacEvalFrequency') == (1 if analytic else None)
     assert solver.band == ((2, 2) if banded else None)
     result = solver.solve([0.0, 0.1], np.ones(4))
     assert result.flag == 0

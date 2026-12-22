@@ -309,7 +309,7 @@ with $P$ in GPa, $T_m$ the melting temperature and $P_\mathrm{TP}$ and $T_\mathr
 
 **How we know the right answer.** Energy conservation: the core heat change of the call must equal its CMB heat ([core closure](../Explanations/core_bc.md#energy-conservation-and-core-closure)). The bound is $10^{-6}$ for a core without a layer solved alone.
 
-The core cools from 6414.4<!--k:9.t_core_start--> K to 6411.9<!--k:9.t_core_end--> K, through the onset at 6412.4<!--k:9.t_onset--> K. It grows an inner core of 105<!--k:9.r_icb_end_km--> km. The solver runs at an rtol of $10^{-10}$, with atol at its floor of $10^{-8}$. It books the core heat change as the integral of the effective capacity over the integrated change of the core temperature (`CoreEnergyBudget.heat_change`). That change matches the CMB heat that the solver books to 4.5e-07<!--k:9.core_vs_cmb_rel-->, within the bound.
+The core cools from 6414.4<!--k:9.t_core_start--> K to 6411.9<!--k:9.t_core_end--> K, through the onset at 6412.4<!--k:9.t_onset--> K. It grows an inner core of 105<!--k:9.r_icb_end_km--> km. The solver runs at an rtol of $10^{-10}$, with atol at its floor of $10^{-8}$. It books the core heat change as the integral of the effective capacity over the integrated change of the core temperature (`CoreEnergyBudget.heat_change`). That change matches the CMB heat that the solver books to 4.53e-07<!--k:9.core_vs_cmb_rel-->, within the bound.
 
 The CMB heat reconstructed from the 131<!--k:9.n_outputs--> output times by the trapezoid rule matches to 3.5e-03<!--k:9.reconstructed_cmb_max_rel-->. This is the error of that sampling. It falls with order 1.9, 1.6 and 2.0, close to the order 2 of the trapezoid rule (`item9_cvode_onset(output_points=...)`):
 
@@ -321,12 +321,13 @@ The CMB heat reconstructed from the 131<!--k:9.n_outputs--> output times by the 
 
 ![CVODE solve across the onset](../figures/vv/fig_16_cvode_onset_ledger.png)
 
-**How to read the plot.** Figure 9 is a CVODE solve through the inner-core onset. Panel (a) shows the core temperature against time, which crosses the onset temperature during the call. Panel (b) shows the core heat lost, from the heat-content difference and from the time integral of the CMB heat flow. The 2 curves lie on each other. Panel (c) shows their relative difference, the sampling error of the trapezoid rule over the output times, largest at the first outputs. A core temperature that did not follow the CMB heat flow through the onset would separate the curves in (b).
+**How to read the plot.** Figure 9 shows the solve at rtol $10^{-10}$. The top panel shows core temperature (K) against time (yr). The core cools through the onset temperature. The middle panel shows the core heat lost ($10^{27}$ J), from the heat-content difference and from the time integral of the CMB heat flow. The 2 curves lie on each other. The bottom panel shows their relative difference, the sampling error of the trapezoid rule over the output times, largest at the first outputs. A core temperature that did not follow the CMB heat flow through the onset would separate the curves in the middle panel.
 
-**Known limit.** The two onset integrations in item 9 at relative tolerances of $10^{-8}$ and $10^{-10}$ request a fresh Jacobian every step (`jac_eval_frequency=1`). At the default rtol of $10^{-8}$ the relative difference between the core heat loss and the CMB heat is 8.82e-07<!--k:9.core_vs_cmb_rel_rtol1e-8-->. An rtol of $10^{-9}$ gives 5.6e-7. With atol at its floor the closure stops near $4 \times 10^{-7}$ for any rtol (4.1e-7 at $10^{-12}$); with atol 1000 times tighter it falls to 3.6e-8 at an rtol of $10^{-10}$, so it is integration error set by atol, not round-off (the float spacing of the core heat content is $5 \times 10^{-13}$ of the CMB heat). Panel (c) does not show the closure of the booked ledger, only the sampled reconstruction.
+**Known limit.** With finite differences, the CVODE default convergence coefficient and a [fresh Jacobian every step](../Explanations/cvode_jax.md#newton-settings), the residual is larger at rtol $10^{-8}$ than at $10^{-10}$ in these two solves. At the default rtol of $10^{-8}$, the relative difference between the core heat loss and the CMB heat is 9.77e-07<!--k:9.core_vs_cmb_rel_rtol1e-8-->, close to the bound of $10^{-6}$. This residual compares the two heat integrals that the solver records. The bottom panel shows the separate error of the sampled reconstruction.
 
 ??? info "Test details"
-    - Reference: energy conservation of the core ledger; the quadratic melting curve of section 5 at 1.5 times its $T_{m0}$.
+    - Reference: energy conservation of the core ledger with the quadratic melting curve of section 5 at 1.5 times its $T_{m0}$.
+    - Setup: `python tools/verification/run_core_verification.py --only 9` sets `lsetup_frequency=1` and `jac_eval_frequency=1` at both relative tolerances. The separate smoke test uses the default intervals at rtol $10^{-10}$.
     - Tolerance: the heat residual must be below $10^{-6}$ of the CMB heat at both $10^{-8}$ and $10^{-10}$ rtol. At the default rtol, it must also agree with the recorded value to within 0.05%.
     - Test id: `tests/test_entropy_solver_core_module_smoke.py::test_core_module_cvode_solve_crosses_the_inner_core_onset`, `tests/test_core_verification_page.py::test_a_cvode_solve_across_the_onset_closes_its_heat`
     - Command: `pytest -o "addopts=" tests/test_entropy_solver_core_module_smoke.py tests/test_core_verification_page.py -k "crosses_the_inner_core_onset or onset_closes_its_heat"`
@@ -417,10 +418,12 @@ With the boundary layer's properties at its mean temperature, the `core_module` 
 | 3 (2 to 12 yr) | falls at least 20 times to below $10^{-5}$ | not stated |
 | 4 (12 to 22 yr) | below $2 \times 10^{-6}$ at the default tolerances; falls at least 20 times | $1.3 \times 10^{-7}$; falls 62 times |
 | 5 (22 to 122 yr) | below $2 \times 10^{-6}$ at the default tolerances; falls at least 20 times | $1.6 \times 10^{-6}$; falls 154 times |
-| Across the onset, no layer | falls at least 20 times to below $10^{-5}$ | $-6.2 \times 10^{-6}$ and $-6.3 \times 10^{-8}$ |
-| Across the onset, with a layer | falls at least 20 times to below $10^{-5}$ | $-2.4 \times 10^{-6}$ and $-2.4 \times 10^{-8}$ |
+| Across the onset, no layer | falls at least 20 times to below $10^{-5}$ | $-1.32 \times 10^{-5}$ and $-1.36 \times 10^{-7}$ |
+| Across the onset, with a layer | falls at least 20 times to below $10^{-5}$ | $-4.84 \times 10^{-6}$ and $-4.81 \times 10^{-8}$ |
 
-`::test_a_call_across_the_onset_converges_with_the_tolerance` makes the 2 onset rows. It runs a 3 yr call from 0.5 K above the onset to 0.22 K below it, for a core without and with a stratified layer. It uses the entropy of fusion of the test cores, 170 J kg$^{-1}$ K$^{-1}$, and the finite-difference Jacobian of CVODE.
+`::test_a_call_across_the_onset_converges_with_the_tolerance` starts the core 0.05 K above the temperature at which the inner core first forms. The mantle entropy is uniform, 300 J kg$^{-1}$ K$^{-1}$ above the liquidus entropy at the core-mantle boundary. The onset temperature is 300 K above the initial temperature at the base of the mantle. The entropy of fusion is 170 J kg$^{-1}$ K$^{-1}$. After 3 yr, both cores are about 0.039 K below onset.
+
+The onset rows give the signed residual at the default tolerances and then at the smaller tolerances. Both runs use NumPy and the CVODE finite-difference Jacobian. The measurements without a layer are from macOS and those with a layer are from Linux.
 
 Other tests check the booking itself. `step_core_tol_J` gives the error scale of each call as a diagnostic. These tests check the booking at tolerances 1000 times smaller:
 

@@ -6,6 +6,7 @@ import gc
 import signal
 import sys
 import weakref
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -346,7 +347,11 @@ _OPTIONS = {
 
 @pytest.mark.parametrize('keys', [(), *((k,) for k in _OPTIONS), tuple(_OPTIONS)])
 @pytest.mark.parametrize('analytic', [False, True])
-def test_newton_options(binding, monkeypatch, keys, analytic):
+@pytest.mark.parametrize(
+    'core_bc, stratified',
+    [('quasi_steady', False), ('core_module', False), ('core_module', True)],
+)
+def test_newton_options(binding, monkeypatch, keys, analytic, core_bc, stratified):
     """Observe the native calls on a real integration and on reset."""
     from aragog.solver.entropy_solver import EntropySolver
 
@@ -362,7 +367,10 @@ def test_newton_options(binding, monkeypatch, keys, analytic):
 
         monkeypatch.setattr(binding.cvodes, setter, record)
     solver = EntropySolver.__new__(EntropySolver)
-    solver._core_bc, solver._cvode_output_points, solver._max_steps = 'quasi_steady', 2, 100000
+    solver._core_bc, solver._cvode_output_points, solver._max_steps = core_bc, 2, 100000
+    solver._core_module_budget = SimpleNamespace(
+        shell=SimpleNamespace(n_cells=2) if stratified else None
+    )
 
     def jacobian(t, y, f, matrix):
         """Differentiate the exponential decay law."""
@@ -388,11 +396,11 @@ def test_newton_options(binding, monkeypatch, keys, analytic):
         solver.set_cvode_newton_options(**{k: _OPTIONS[k][1] for k in keys})
     integrate(0.0, 1e-8)
     assert calls == []
-    defaults = {
-        'NonlinConvCoef': 1e-6,
-        'LSetupFrequency': 1,
-        'JacEvalFrequency': 1 if analytic else 50,
-    }
+    defaults = (
+        {}
+        if stratified or not analytic
+        else {'NonlinConvCoef': 1e-6, 'LSetupFrequency': 1, 'JacEvalFrequency': 1}
+    )
     expected = defaults | dict(_OPTIONS[k] for k in keys)
     for rtol in (1e-8, 1e-7):
         integrate(1.0, rtol)

@@ -108,12 +108,16 @@ def _cvode_newton_defaults(jacfn: 'Callable | None') -> dict:
     Returns
     -------
     dict
-        Dimensionless convergence coefficient and step intervals.
+        Dimensionless convergence coefficient and step intervals for an
+        analytic Jacobian. An empty dictionary leaves the CVODE defaults
+        in effect for finite differences.
     """
+    if jacfn is None:
+        return {}
     return {
         'nonlin_conv_coef': 1e-6,
         'lsetup_frequency': 1,
-        'jac_eval_frequency': 50 if jacfn is None else 1,
+        'jac_eval_frequency': 1,
     }
 
 
@@ -125,10 +129,10 @@ def _cvode_options(
     banded: bool,
     jacfn: 'Callable | None' = None,
 ) -> dict:
-    """Return the CVODE options for the entropy replay, before its root functions and Jacobian.
+    """Return the CVODE options of an entropy replay, before its root functions and Jacobian.
 
-    The replay uses the default Newton settings. The evolution solver assembles its own
-    options, including the Newton settings of the call.
+    ``jacfn`` selects the Newton controls of a call without a stratified core. The evolution
+    solver assembles its own options.
 
     BDF to order 2: orders 1 and 2 are A-stable, while orders 3 to 5 have stability gaps near the
     imaginary axis that the phase-boundary discontinuities of the right-hand side can reach.
@@ -152,7 +156,7 @@ def _cvode_options(
     banded : bool
         Use the banded linear solver instead of the dense one.
     jacfn : callable or None
-        Jacobian callback used to select the refresh interval.
+        Analytic Jacobian callback, or None to use the CVODE Newton defaults.
 
     Returns
     -------
@@ -1928,10 +1932,12 @@ class EntropySolver:
 
         Notes
         -----
-        The default convergence coefficient is 1e-6. The solver requests a linear
-        setup every step. The Jacobian update interval is one step for an analytic
-        Jacobian and 50 steps for finite differences. Call without arguments to
-        restore all three defaults.
+        Finite differences and stratified cores use the CVODE defaults for
+        all three controls. With an analytic Jacobian and no stratified core,
+        the coefficient is 1e-6 and both update intervals are one step.
+        CVODE checks the Jacobian interval only at linear solver setup.
+        Set both intervals to one for a fresh Jacobian every step.
+        Call without arguments to restore these defaults.
         """
         self._cvode_newton_options = newton_options(
             nonlin_conv_coef, lsetup_frequency, jac_eval_frequency
@@ -5384,7 +5390,7 @@ class EntropySolver:
             'order': 2,
             'max_nonlin_iters': 10,
             'max_conv_fails': 25,
-            **_cvode_newton_defaults(cvode_jacfn),
+            **({} if self._core_shell() is not None else _cvode_newton_defaults(cvode_jacfn)),
             **getattr(self, '_cvode_newton_options', {}),
         }
         lid_nonlocal = bool(
