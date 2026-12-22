@@ -1150,9 +1150,10 @@ def test_strict_limit_names_the_source_at_the_cmb(core, source):
 
 @pytest.mark.parametrize('conductance', [None, 0.5])
 @pytest.mark.physics_invariant
-def test_strict_flux_lid_checks_the_surface_at_each_state(conductance):
+def test_strict_flux_lid_checks_the_surface_at_each_state(conductance, monkeypatch):
     """Only the extrapolated top node crosses the limit, on both sides of handover."""
     from aragog.eos.domain import TableDomain
+    from aragog.solver.energy_stream import TableGuard
     from aragog.solver.entropy_solver import AcceptedStateRangeError
 
     from .test_lid_open_flux_instep import _open_solver
@@ -1166,13 +1167,24 @@ def test_strict_flux_lid_checks_the_surface_at_each_state(conductance):
     if conductance is not None:
         s._set_lid_open_reference(active)
     basic = _rhs_basic(s, active).ravel()
-    assert s.state.phase_basic.temperature().ravel()[-1] < s._lid_last.T_b
+    node_temperature = s.state.phase_basic.temperature().ravel()[-1]
+    assert node_temperature < s._lid_last.T_b
     lower = basic[-1] + 5.0
     assert active[-2] > 0 and min(basic[:-1]) > lower
     assert min(active[: s._n_stag]) > lower
     window = _flat_window([0, 1e13], lower, eos.S_max, 10.0)
     eos.domain = TableDomain(melt=window, solid=window)
-    assert s._eos_table_failure(_two_states(active)) is None
+    states = _two_states(active)
+    # Pin the base to the measured node temperature, then move it one float lower.
+    with monkeypatch.context() as patch:
+        patch.setattr(s, '_lid_T_sol', node_temperature)
+        guard = TableGuard(s)
+        guard.add(states.t, states.y)
+        assert guard.error is None
+        patch.setattr(s, '_lid_T_sol', np.nextafter(node_temperature, -np.inf))
+        guard.add(states.t, states.y)
+        assert isinstance(guard.error, AcceptedStateRangeError)
+    assert s._eos_table_failure(states) is None
 
     bare = active.copy()
     bare[-2:] = 0.0
