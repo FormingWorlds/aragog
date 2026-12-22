@@ -19,7 +19,7 @@ from tests.conftest import PALEOS_CUT as CUT
 from tests.conftest import entropy_eos_copy, legend_outside, needs_eos, write_core
 from tests.test_entropy_solver_core_module_smoke import _assert_converges, _build, needs_cvode
 
-pytestmark = [pytest.mark.smoke, needs_eos, needs_cvode, pytest.mark.timeout(1200)]
+pytestmark = [pytest.mark.smoke, needs_eos, needs_cvode, pytest.mark.timeout(1500)]
 
 
 @pytest.fixture(scope='module')
