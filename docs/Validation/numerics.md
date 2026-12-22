@@ -253,16 +253,16 @@ The test compares the temperature profile $T(r)$ from `phase_boundary_cap = "rat
 
 **How we know the right answer.**
 A $1\text{ yr}$ ceiling on `max_step` at rtol $10^{-10}$ resolves the phase boundaries.
-The `rate` run at rtol $10^{-10}$ ends within $1.7 \times 10^{-6}\text{ K}$ of this reference in every case (3 starts each that differ by a relative $10^{-10}$).
+The `rate` run at rtol $10^{-10}$ ends within $2.6 \times 10^{-6}\text{ K}$ of this reference in every case (6 starts each that differ by a relative $10^{-10}$).
 
 **Why it matters.**
 Accurate temperatures near phase boundaries set the timing and depth of magma ocean crystallization in planetary evolution models.
 
 ??? info "Test details"
     - Reference: $1\text{ yr}$ ceiling on `max_step` at rtol $10^{-10}$
-    - Tolerance: $\max_i |T_{\text{rate}, 10^{-8}, i} - T_{\text{fixed}, 10^{-10}, i}| \le 2 \times 10^{-4}\text{ K}$ (observed over 6 starts that differ by a relative $10^{-10}$: Case A $0.24$ to $1.05 \times 10^{-5}\text{ K}$, Case B $1.60$ to $1.61 \times 10^{-4}\text{ K}$, Case C $0.14$ to $2.09 \times 10^{-5}\text{ K}$, Case D $0.26$ to $2.80 \times 10^{-5}\text{ K}$)
+    - Tolerance: $\max_i |T_{\text{rate}, 10^{-8}, i} - T_{\text{fixed}, 10^{-10}, i}| \le 2 \times 10^{-4}\text{ K}$ for each of 6 starts that differ by a relative $10^{-10}$ (smallest and largest error observed: Case A $2.4 \times 10^{-6}$ and $1.0 \times 10^{-5}\text{ K}$, Case B $1.6 \times 10^{-4}\text{ K}$ for all starts, Case C $1.5 \times 10^{-6}$ and $2.5 \times 10^{-6}\text{ K}$, Case D $2.4 \times 10^{-6}$ and $2.8 \times 10^{-5}\text{ K}$)
     - Test id: V1 (rate segmentation accuracy): the command below; no pytest case runs it
-    - Command: `ARAGOG_TEST_EOS_DIR=... python tools/verification/run_phase_boundary_cap_accuracy.py --check`
+    - Command: `ARAGOG_TEST_EOS_DIR=... python tools/verification/run_phase_boundary_cap_accuracy.py --check --starts=6`
 
 ### Stiff-zone boundary landing under slow cooling
 

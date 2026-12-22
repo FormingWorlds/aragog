@@ -14,11 +14,13 @@ At each step, CVODE improves its guess of the new state with a series of correct
 
 $$\lVert\delta\rVert\,\min(1, c) \le \frac{\mathtt{NonlinConvCoef}}{C_\mathrm{err}}.$$
 
-The norm $\lVert\delta\rVert$ is the root mean square over all state variables, each divided by its error weight $\mathtt{rtol}\,|y| + \mathtt{atol}$. $C_\mathrm{err}$ is the coefficient of the CVODE test of the local error, which follows the iteration; it depends on the order and on the recent step sizes. $c$ estimates the convergence rate. It is 1 after a setup of the linear solver, and each further iteration replaces it by the larger of $0.3\,c$ and the ratio of the last two corrections.
+The norm $\lVert\delta\rVert$ is the root mean square of the corrections of all state variables, each divided by the tolerance $\mathtt{rtol}\,|y| + \mathtt{atol}$ of its variable. $c$ estimates the convergence rate. A setup of the linear solver resets it to 1. The first iteration of a step keeps its value, and each later iteration replaces it by the larger of $0.3\,c$ and the ratio of the norms of the last two corrections.
 
-Both tests use only the corrections. When these are too small for a wrong reason, CVODE accepts a wrong state and reports success. There are two such reasons:
+After the iteration, CVODE tests the local error of the step: the norm of the sum of the corrections, times $C_\mathrm{err}$, must be at most 1. $C_\mathrm{err}$ depends on the order and on the recent step sizes.
 
-- **The rate estimate is too small.** $c$ can fall by a factor of 0.3 per iteration, and by default up to 20 steps pass before a setup resets it.
+Both tests see only the corrections, not the remaining error of the equations. CVODE can therefore accept a wrong state and report success. There are two ways:
+
+- **The rate estimate is too small.** $c$ can fall by a factor of 0.3 per iteration, and by default up to 20 steps pass before a setup resets it. The iteration then stops too early.
 - **The Jacobian is old and too stiff.** When convection stops at a node, the rates there fall by orders of magnitude, but an old Jacobian still holds the large rates. For one variable that decays at the rate $\lambda$, the correction is too small by the factor $(1 + \gamma\lambda)/(1 + \gamma\lambda_\mathrm{old})$, where $\gamma$ is the step size times a constant of the method.
 
 Aragog therefore requests a setup on every step (`LSetupFrequency = 1`) in all calls. The other two settings depend on the Jacobian and on the core:
@@ -32,12 +34,12 @@ Aragog therefore requests a setup on every step (`LSetupFrequency = 1`) in all c
 
 - **Finite differences.** Each Jacobian costs [several evaluations of the right-hand side](#why-jax), so CVODE keeps it for some steps. If the iteration does not converge with an old Jacobian, CVODE computes a new one earlier.
 - **The coefficient `1e-4`.** A small coefficient limits the error from an old Jacobian but does not exclude it. In a test equation whose rate falls to zero, `1e-4` gave the right result for a stiffness $\gamma\lambda_\mathrm{old}$ of $5 \times 10^{6}$ and a wrong one, with the success flag, for $5 \times 10^{11}$. A smaller coefficient can be very slow: at a relative tolerance of $10^{-9}$, the first 100 yr of `abe_mixed_lookup.cfg` took 3 minutes with `1e-4` and more than 20 minutes with `1e-5`.
-- **A stratified layer.** Aragog keeps the coefficient of 0.1 here, because two tests of a stratified core exceeded their limits of 30 and 45 minutes with `1e-6`. An old Jacobian by finite differences can then give a wrong state. We measured this on two stored calls of a mantle without a layer. With a new Jacobian every 50 steps, all 14 starts of the first call ended outside its error bound of 0.004 to 0.007 J/kg/K. With a new one every 10 steps, most starts of both calls ended inside their bounds, but a few ended with the success flag and an entropy at the core boundary node that was wrong by up to 4 J/kg/K.
+- **A stratified layer.** Aragog keeps the coefficient of 0.1 here, because two tests of a stratified core exceeded their limits of 30 and 45 minutes with `1e-6`. An old Jacobian by finite differences can then give a wrong state. We measured this on two stored calls of a mantle without a layer. With a new Jacobian every 50 steps, all 14 starts of the first call ended outside its error bound of 0.004 to 0.007 J/kg/K. With a new one every 10 steps, the mantle cells of most starts of both calls ended inside their bounds, but a few starts ended with the success flag and an entropy at the core boundary node that was wrong by up to 4.1 J/kg/K.
 
 !!! warning "Use the analytic Jacobian for a stratified core"
-    Aragog logs a warning when a stratified core uses finite differences. In addition to the error of an old Jacobian, the finite-difference increment of a layer temperature can be below the spacing of floating-point numbers near 5000 K, about $10^{-12}$ K. These columns of the Jacobian are then zero or inaccurate. A 4000 yr call over a partially molten mantle did not end within 900 s, neither with these settings nor with the CVODE defaults.
+    Aragog logs a warning when a stratified core uses finite differences. In addition to the error of an old Jacobian, the finite-difference increment of a layer temperature can be too small. Aragog integrates the change of this temperature since the start of the call. While the change is near zero, its increment can be below the spacing of floating-point numbers near 5000 K, about $10^{-12}$ K, and is lost when Aragog adds the start temperature. These columns of the Jacobian are then zero or inaccurate. A 4000 yr call over a partially molten mantle did not end within 900 s, neither with these settings nor with the CVODE defaults.
 
-To use other settings, call `solver.set_cvode_newton_options()` before `solve()`. CVODE checks the Jacobian interval only when it sets up the linear solver, so a new Jacobian on every step needs both `lsetup_frequency=1` and `jac_eval_frequency=1`. With finite differences this removes the error of an old Jacobian, but not the error of the increment, and it is the most expensive setting.
+To use other settings, call `solver.set_cvode_newton_options()` before `solve()`. CVODE checks the Jacobian interval only when it sets up the linear solver, so a new Jacobian on every step needs both `lsetup_frequency=1` and `jac_eval_frequency=1`. After a rejected step, CVODE can still use the Jacobian of the rejected attempt. With finite differences this is the most expensive setting, and it does not correct an increment that is too small.
 
 ## Effect and cost of the Newton settings
 
@@ -51,7 +53,10 @@ If Aragog cannot import `sundials4py`, the entropy solver uses SciPy `BDF` for a
 
 ## Why JAX
 
-Without a registered JAX factory, CVODE computes the dense Jacobian by finite differences. For $N$ state variables it perturbs one variable at a time, so each Jacobian costs $N$ evaluations of the right-hand side. The banded solver of `quasi_steady` perturbs several variables together and needs at most 5. With a sub-grid lid or a lid rheology, `quasi_steady` also uses the dense solver.
+Without an analytic Jacobian, CVODE uses finite differences. The cost depends on the matrix:
+
+- **Banded.** The `quasi_steady` core couples only neighbouring cells. CVODE perturbs several variables together and needs at most 5 evaluations of the right-hand side.
+- **Dense.** The other core boundary conditions, a sub-grid lid and a lid rheology need the full matrix. For $N$ state variables, CVODE perturbs one variable at a time and needs $N$ evaluations.
 
 With a registered factory, Aragog uses `jax.jacrev` to differentiate the right-hand side with respect to the state. This avoids the choice of a finite-difference step for each variable.
 
