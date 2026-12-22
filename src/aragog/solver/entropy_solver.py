@@ -4440,10 +4440,41 @@ class EntropySolver:
 
         return self._lid_handover(part1, run, lambda t, y: y)
 
+    def _check_core_heat(self) -> None:
+        """Refuse a returned call of a falling-crystal core whose heat does not close.
+
+        The heat the core gives up is the difference of a state function, but CVODE integrates
+        T_core with the slope of that function: a step that jumps over a peak of the slope loses
+        its latent heat, and no error test sees it. The core heat must equal the core sources
+        less the CMB heat, to ``HEAT_MISS`` of the 2 flows and 10 times the error scale of
+        T_core (``_core_heat_tolerance``).
+
+        Raises
+        ------
+        CoreHeatError
+            On a larger miss, or one that is not a number.
+        """
+        from aragog.core.iron_snow import HEAT_MISS, CoreHeatError
+
+        sol = self._solution
+        heat = sol.get('energy_integrals')
+        if self.stop_early or not heat or heat['F_cmb_step_avg'] is None:
+            return  # a failed call, or one without an energy ledger
+        source = self._core_module_q_radio * float(sol.t[-1] - sol.t[0]) * SECS_PER_YEAR
+        flow = source - heat['F_cmb']
+        bound = HEAT_MISS * (abs(source) + abs(heat['F_cmb'])) + 10.0 * heat['core_tol']
+        if not abs(heat['core'] - flow) <= bound:
+            raise CoreHeatError(
+                f'core_module: the core heat of the call to t = {float(sol.t[-1]):.6e} yr does '
+                f'not close: the core books {heat["core"]:.6e} J and {flow:.6e} J flowed into it; '
+                'the solver steps miss heat of the falling crystals'
+            )
+
     def _snow_end(self) -> None:
-        """Write the end of a call that returned to the shell state."""
+        """Check the core heat of a call that returned and write its end to the shell state."""
         snow = getattr(self, 'core_snow', None)
         if snow is not None and self._core_bc == 'core_module' and self._solution is not None:
+            self._check_core_heat()
             snow.end_call(self._final_extra_state('T_core'))
 
     def set_initial_core_temperature(self, T_core_init: float | None) -> None:

@@ -81,6 +81,7 @@ TOL = 1e-13  # composition tolerance of the rules
 GRAD_TOL = 1e-15  # an outward change of F above -GRAD_TOL counts as rising
 ZONE_OPEN = 1e-6  # a zone more than this above F mixes again
 MELT_ORDER = 5.0  # K that iron inside the inner core can be above its melting point
+HEAT_MISS = 1e-3  # share of the heat flows of a call that its core heat can miss
 _MIX_TOL = 1e-15  # smallest composition change that counts as a mixing action
 END_TOL = TOL + 2.0 * _MIX_TOL  # the last mix moves each shell by _MIX_TOL (2 in a pair)
 _BISECT = 64
@@ -111,6 +112,14 @@ class MeltOrderError(ValueError):
     boundary, so its inner core would melt from the centre. The solid mass at a temperature is
     right in both cases, only its place is not, and 5 K above its melting point iron holds
     ``c_p 5 K / L``, under 1 % of its latent heat.
+    """
+
+
+class CoreHeatError(ValueError):
+    """A call whose core heat is not the heat that flowed into the core.
+
+    The error test of the integrator sees the core temperature and not the released heat, so a
+    step across a pulse of heat can lose it with no message. ``HEAT_MISS`` is the last guard.
     """
 
 
