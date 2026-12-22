@@ -6887,13 +6887,14 @@ class EntropySolver:
     def _eos_table_failure(
         self, sol, guard: TableGuard | None = None
     ) -> tuple[float, str] | None:
-        """Find the first cell entropy of a call outside the loaded EOS tables.
+        """Find the first cell or basic node outside the applicable EOS limits.
 
         The call's accepted and root-search states count.
 
         The global range applies to staggered cells with a round-off allowance. In strict
         mode, tables with masks also constrain solid and liquid states on both meshes at
-        the local pressure. Phase-boundary lookups retain their separate domain check.
+        the local pressure. An active lid under prescribed flux skips the top basic
+        node unless the open flux can use it. Phase-boundary lookups have a separate check.
         Constant properties and calls without an advance skip the check.
 
         Parameters

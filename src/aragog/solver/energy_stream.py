@@ -269,7 +269,7 @@ class _OuterLimit(NamedTuple):
     basic_node: int | None
 
 
-def _outer_limit(domain, pressure, entropy, phi, kind):
+def _outer_limit(domain, pressure, entropy, phi, kind, skip_surface=None):
     """First state and node beyond a local outer limit, with pressure in Pa and entropy in J/kg/K."""
     lo, _ = domain.solid.ends(pressure)
     _, hi = domain.melt.ends(pressure)
@@ -277,6 +277,8 @@ def _outer_limit(domain, pressure, entropy, phi, kind):
     hot = (phi >= 1) & (entropy > hi)
     missing = ~np.isfinite(lo) | ~np.isfinite(hi) | ~np.isfinite(pressure)
     bad = cold | hot | missing | ~np.isfinite(entropy)
+    if skip_surface is not None:
+        bad[skip_surface, -1] = False
     if not bad.any():
         return None
     row, node = np.unravel_index(bad.argmax(), bad.shape)
@@ -347,7 +349,13 @@ class TableGuard:
             ('basic', solver._P_basic_flat, basic),
         ):
             phi = eos._melt_fraction(pressure, entropy)
-            failure = _outer_limit(domain, pressure, entropy, phi, kind)
+            skip_surface = None
+            if kind == 'basic' and solver._n_lid and solver._outer_bc_kind == 4:
+                # The open heat flux can still depend on the top node. Otherwise the
+                # lid replaces it until the thickness reaches zero at handover.
+                if solver._lid_open_part() is None:
+                    skip_surface = y[-2] != 0
+            failure = _outer_limit(domain, pressure, entropy, phi, kind, skip_surface)
             if failure and (first is None or failure.row < first.row):
                 first = failure
         return first
@@ -369,10 +377,17 @@ class TableGuard:
             if first and (not cols.size or first.row <= cols[0]):
                 tk = float(t[first.row])
                 msg = f'EOS table guard: {first.message} at t={tk:.6e} yr'
-                if first.basic_node is not None:
-                    msg += f' ({_basic_node_note(self.s, first.basic_node)})'
                 if tk == self.t0:
                     msg += ' at the call start, a shorter step does not help'
+                if (
+                    first.basic_node == self.s._n_stag
+                    and self.s._outer_bc_kind == 4
+                    and self.s._n_lid
+                    and y[-2, first.row] != 0
+                ):
+                    msg += ' (entropy from adjacent cells, used for the open part of the lid)'
+                elif first.basic_node is not None:
+                    msg += f' ({_basic_node_note(self.s, first.basic_node)})'
                 self.bad = (tk, msg)
                 self.error = AcceptedStateRangeError(msg)
                 self.error.limit_kind = first.limit_kind
@@ -413,11 +428,11 @@ class DomainCheck:
             return
         s = self.s
         self.n_states += t.size
-        S_s = [s._stag_entropy(col) for col in y.T]
+        S_s = _stag_entropies(s, y).T
         S_b = _basic_entropies(s, y, S_s)
         for kind, P, S, r, width in (
-            ('staggered', s._P_stag_flat, np.array(S_s), s._r_stag_flat, self.widths[0]),
-            ('basic', s._P_basic_flat, np.array(S_b), s._r_basic_flat, self.widths[1]),
+            ('staggered', s._P_stag_flat, S_s, s._r_stag_flat, self.widths[0]),
+            ('basic', s._P_basic_flat, S_b, s._r_basic_flat, self.widths[1]),
         ):
             d, melt, s_look = self.domain.lookup_distances(
                 s.entropy_eos, P, S, smooth_width=width

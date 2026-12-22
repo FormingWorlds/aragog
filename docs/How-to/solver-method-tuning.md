@@ -82,12 +82,16 @@ The solver restores the solution from the start of the call.
 PROTEUS uses this mode and retries with a shorter step.
 If the last attempt still leaves the tables, PROTEUS stops with status 21 before it writes the row.
 
-With both [validity masks](../Reference/data.md#validity-masks), strict mode checks each cell and basic node, including both boundaries.
+With both [validity masks](../Reference/data.md#validity-masks), strict mode checks each cell and basic node.
+At a prescribed flux boundary, an active lid replaces the top basic node unless the open part of the lid uses the node temperature for its heat flux.
+The check uses the lid thickness in each state, so it checks the top node again at zero thickness, even within the same call.
 It interpolates the entropy limits at the node pressure.
 The error identifies a cell or a basic node and gives the source of the node entropy, usually the adjacent cells, with a note when the top node sets the surface temperature.
 The interpolated limit can lie among the filled rows of one adjacent column.
 A solid below the lower solid limit or a liquid above the upper liquid limit fails.
-Equality passes. The local limits have no tolerance, even where they coincide with the global table edge.
+A cell exactly at its limit passes.
+Round-off in the mesh transform can put an end node about $10^{-13}$ J/kg/K below the cells, enough to fail the check.
+The local limits have no tolerance, even where they coincide with the global table edge.
 A pressure column without a window fails.
 These checks apply even with `eos_domain_check = "off"`.
 The [domain check](#lookups-outside-the-valid-window-of-the-tables) covers the other phase limits separately.
