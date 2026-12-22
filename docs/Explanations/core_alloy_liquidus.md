@@ -81,7 +81,7 @@ From 1 bar to 15 GPa the measured Fe-S liquidus is not ideal (Buono & Walker (20
 
 Between 10 and 14 GPa the measured liquidus falls faster than the ideal form at 4 and 8 wt% S. The code also puts the onset of top-down freezing at a higher S content than the data. A non-ideal liquidus below 21 GPa, such as the model of Buono & Walker (2011)[^cite-buono2011], is not implemented.
 
-The form misses the measured points by 79 to 153 K RMS from 1 bar to 14 GPa. The misfit at each pressure and the change of the liquidus from 10 to 14 GPa are in the case [The Fe-S liquidus from 1 bar to 15 GPa](../Validation/core_alloy_liquidus.md#the-fe-s-liquidus-from-1-bar-to-15-gpa).
+The form misses the measured points by 50 to 151 K RMS from 1 bar to 14 GPa. The misfit at each pressure and the change of the liquidus from 10 to 14 GPa are in the case [The Fe-S liquidus from 1 bar to 15 GPa](../Validation/core_alloy_liquidus.md#the-fe-s-liquidus-from-1-bar-to-15-gpa).
 
 **Where this is checked.** [The end points of each binary](../Validation/core_alloy_liquidus.md#the-end-points-of-each-binary), [the Fe-S liquidus curves of Mori et al. (2017)](../Validation/core_alloy_liquidus.md#the-fe-s-liquidus-curves-of-mori-et-al-2017), [the Fe-C liquidus curves of Mashino et al. (2019)](../Validation/core_alloy_liquidus.md#the-fe-c-liquidus-curves-of-mashino-et-al-2019) and [the Fe-S liquidus from 1 bar to 15 GPa](../Validation/core_alloy_liquidus.md#the-fe-s-liquidus-from-1-bar-to-15-gpa).
 
@@ -139,7 +139,7 @@ The composition table is continued below 20 GPa along its first segment. $T_e$, 
 
     The slopes of $T_e$ and $w_e$, and so of the liquidus, have no step at 10 and 14 GPa. A line between the nodes would put a step there with no data behind it (up to 38.6 K/GPa for 12 wt% S at 14 GPa).
 
-    The curve departs from the chord between the nodes. $T_e$ departs by up to $-25.9$ K at 15.91 GPa. $w_e$ departs by up to $-0.52$ wt% at 6.67 GPa. The 6 GPa misfit of the liquidus therefore grows from 142.14 to 153.15 K RMS (22 to 21 points). The eutectic misses Buono & Walker (2011)[^cite-buono2011] at 6 GPa by $-42.2$ K and $-1.44$ wt%, instead of $-45.8$ K and $-0.94$ wt%.
+    The curve departs from the chord between the nodes. $T_e$ departs by up to $-25.9$ K at 15.91 GPa. $w_e$ departs by up to $-0.52$ wt% at 6.67 GPa. At 6 GPa the RMS liquidus misfit over 24 points is 46.45 K for the chord and 50.39 K for the curve. Relative to Buono & Walker (2011)[^cite-buono2011], the eutectic offsets are $-42.2$ K and $+2.28$ wt% S for the curve, and $-45.8$ K and $+2.78$ wt% S for the chord. See the [composition scale](../Validation/core_alloy_liquidus.md#the-fe-s-liquidus-from-1-bar-to-15-gpa).
 
     At 18 GPa $w_e$ is 15.50 wt% S. This is below the 16.06 wt% that Fe$_3$S units hold. $w_e$ crosses that value at 17.14 GPa.
 
@@ -284,7 +284,7 @@ What does `AlloyLiquidus` do outside its valid inputs? It refuses an invalid com
 
     The ranges are listed in [The low-pressure eutectic](../Validation/core_alloy_liquidus.md#the-low-pressure-eutectic).
 
-- Only the end points of each binary are data, and the liquidus between them follows the form: from 1 bar to 15 GPa the form misses the measured Fe-S liquidus by 79 to 153 K RMS (see [One binary](#one-binary)).
+- Only the end points of each binary are data, and the liquidus between them follows the form: from 1 bar to 15 GPa the form misses the measured Fe-S liquidus by 50 to 151 K RMS (see [One binary](#one-binary)).
 - The blend of the FeS and Fe$_3$S units over 18 to 26 GPa has no data behind it. Near 22 GPa it adds up to 81.8 K/GPa to the slope of the liquidus (see [One binary](#one-binary)).
 - Below 5 GPa the Fe-C eutectic has 2 data points, 1 bar and 5 GPa, so the cubic between them is a choice. Lord et al. (2009)[^cite-lord2009], p. 158, give 1420 K at 1 bar, 3.85 K above the value used.
 
