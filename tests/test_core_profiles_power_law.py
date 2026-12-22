@@ -119,6 +119,7 @@ def test_peak_of_the_adiabatic_heat_flow_inside_the_core():
     assert want == pytest.approx(2001.061e3, abs=1.0)
     assert prof.r_peak == pytest.approx(want, abs=5.0)
     assert prof.d_scale * math.sqrt(1.5) > prof.r_cmb  # the small_radius peak is no answer here
+    assert _power().r_peak == EARTH['r_cmb']  # the flow rises through the whole Earth core
 
 
 @pytest.mark.physics_invariant

@@ -5,7 +5,7 @@ at which the whole core is below it, at the CMB heat flow 80 (M/M_E) mW m-2 of K
 (2022), p. 3. The structures are the Zalmoxis cores of zalmoxis_iron_core_pressure.csv; the
 reference is Fig. 3 of Kraus et al. (2022), read twice (kraus2022_fig3.csv). The ratio to the
 Earth value is checked against it at 4 and 5 M_E. At 2, 3, 6 and 8 M_E it lies outside the
-1 sigma band, and a separate regression test pins the model value.
+1 sigma band, and a separate regression test pins these ratios and the time at 1 M_E.
 """
 
 from __future__ import annotations
@@ -73,10 +73,10 @@ def _time_run(row, mass, step_yr):
 @pytest.mark.reference_pinned
 def test_freezing_time_of_pure_iron_cores_against_kraus_fig3(validation_plot):
     """A time run of the core module at the Kraus et al. (2022) CMB heat flow freezes the 1 M_E
-    core in the time that the heat-content drop gives (7.705 Gyr, a value of this model) to
-    1e-4. At 4 and 5 M_E the ratio to the Earth value lies in the 1 sigma band of Fig. 3 of
-    Kraus et al. (2022), widened by the reading error of 0.005: 1.225 to 1.379 and 1.231 to
-    1.388. The ratios at 2, 3, 6 and 8 M_E are plotted here and have no reference check."""
+    core in the time that the heat-content drop gives, to 1e-4. At 4 and 5 M_E the ratio to the
+    Earth value lies in the 1 sigma band of Fig. 3 of Kraus et al. (2022), widened by the reading
+    error of 0.005: 1.225 to 1.379 and 1.231 to 1.388. The ratios at 2, 3, 6 and 8 M_E are plotted
+    here and have no reference check."""
     with (DATA / 'kraus2022_fig3.csv').open() as fh:
         kraus = {float(r['mass_M_E']): r for r in csv.DictReader(fh)}
     for col in ('tau_ratio', 'band_low', 'band_high'):
@@ -85,7 +85,6 @@ def test_freezing_time_of_pure_iron_cores_against_kraus_fig3(validation_plot):
     rows = _structures()
     run, heat = _time_run(rows[1.0], 1.0, 2e8)
     assert run / heat - 1 == pytest.approx(0.0, abs=1e-4)
-    assert heat == pytest.approx(7.705, abs=0.005)
     tau = {m: _freezing(rows[m], m, 'power_law')[2] for m in MASSES}
     ratio = {m: tau[m] / tau[1.0] for m in MASSES}
     for m in (4.0, 5.0):
@@ -118,12 +117,13 @@ def test_freezing_time_of_pure_iron_cores_against_kraus_fig3(validation_plot):
 
 
 def test_regression_of_freezing_time_ratios_without_a_reference():
-    """Regression values of this model, not a reference check: the freezing time relative to the
-    Earth core at 2, 3, 6 and 8 M_E stays at 1.08505, 1.19556, 1.41695 and 1.54747 to a relative
-    1e-3. These values lie outside the 1 sigma band of Fig. 3 of Kraus et al. (2022), so a pass
-    says only that the model has not changed."""
+    """Regression values of this model, not a reference check: the 1 M_E core freezes in
+    7.705 Gyr, and the ratio to it at 2, 3, 6 and 8 M_E stays at 1.08505, 1.19556, 1.41695 and
+    1.54747 to a relative 1e-3. These ratios lie outside the 1 sigma band of Fig. 3 of Kraus et
+    al. (2022), so a pass says only that the model has not changed."""
     rows = _structures()
     earth = _freezing(rows[1.0], 1.0, 'power_law')[2]
+    assert earth == pytest.approx(7.705, abs=0.005)
     pins = ((2.0, 1.08505), (3.0, 1.19556), (6.0, 1.41695), (8.0, 1.54747))
     for mass, pinned in pins:
         ratio = _freezing(rows[mass], mass, 'power_law')[2] / earth
