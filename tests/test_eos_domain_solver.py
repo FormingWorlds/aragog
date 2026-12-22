@@ -1194,12 +1194,25 @@ def test_strict_flux_lid_checks_the_surface_at_each_state():
         assert f't={time:.6e} yr' in str(err.value)
 
 
-@pytest.mark.physics_invariant
-def test_strict_flux_lid_keeps_the_node_that_controls_the_open_flux():
-    """A partly covered surface can read a node warmer than the lid base."""
+def _surface_window_error(s, state):
+    """Refuse the surface node alone when its pressure column has no window."""
     from aragog.eos.domain import TableDomain
     from aragog.solver.entropy_solver import AcceptedStateRangeError
 
+    eos = s.entropy_eos
+    pressures = np.unique(np.r_[s._P_basic_flat, s._P_stag_flat])
+    window = _flat_window(pressures, eos.S_min, eos.S_max, 10.0)
+    window.lo[0], window.hi[0] = np.inf, -np.inf
+    eos.domain = TableDomain(melt=window, solid=window)
+    with pytest.raises(AcceptedStateRangeError, match='no window') as err:
+        s._eos_table_failure(_two_states(state))
+    assert err.value.pressure_pa == s._P_basic_flat[-1]
+    return err.value
+
+
+@pytest.mark.physics_invariant
+def test_strict_flux_lid_keeps_the_node_that_controls_the_open_flux():
+    """A partly covered surface can read a node warmer than the lid base."""
     from .test_lid_open_flux_instep import G_OPEN, _eval, _open_solver, _state
 
     eos = entropy_eos_copy(EOS_DIR)
@@ -1209,11 +1222,18 @@ def test_strict_flux_lid_keeps_the_node_that_controls_the_open_flux():
     s._set_lid_open_reference(state)
     _, _, weight, node, base = _eval(s, state)
     assert node > base and 0 < weight < 1
-    pressures = np.unique(np.r_[s._P_basic_flat, s._P_stag_flat])
-    window = _flat_window(pressures, eos.S_min, eos.S_max, 10.0)
-    window.lo[0], window.hi[0] = np.inf, -np.inf
-    eos.domain = TableDomain(melt=window, solid=window)
-    with pytest.raises(AcceptedStateRangeError, match='no window') as err:
-        s._eos_table_failure(_two_states(state))
-    assert err.value.pressure_pa == s._P_basic_flat[-1]
-    assert 'open' in str(err.value)
+    err = _surface_window_error(s, state)
+    assert 'open' in str(err)
+
+
+@pytest.mark.parametrize('outer', [1, 5])
+def test_strict_lid_keeps_the_surface_for_other_boundary_conditions(outer):
+    """The lid exception applies only to a prescribed flux."""
+    from .test_lid_mush_base import _solver as lid_solver
+
+    eos = entropy_eos_copy(EOS_DIR)
+    s = lid_solver(eos, outer=outer)
+    s.parameters.solver.strict_accepted_range = True
+    assert s._S0[-2] > 0
+    err = _surface_window_error(s, s._S0)
+    assert 'open part' not in str(err)
