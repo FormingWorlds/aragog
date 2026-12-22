@@ -99,8 +99,9 @@ The solver checks the thickness in each state and applies the cold limit again a
 The hot limit and the checks for missing windows and non-finite values still apply.
 The separate [domain check](#lookups-outside-the-valid-window-of-the-tables) still checks every cell and basic node, including the top node under a lid.
 
-**Core boundary layer.** With `core_bc = "core_module"`, the flux from the core also reads the tables at the pressure of the core-mantle boundary, once at the entropy of the bottom cell and once at the mean temperature of the core and that cell.
-Neither the local limits nor the domain check covers these 2 points, so a core much hotter than the mantle can take the second one past the hot limit without an error.
+**Core boundary layer.** With `core_bc = "core_module"`, the flux from the core also reads the tables at the pressure of the core-mantle boundary, once at the entropy of the bottom cell and once at the mean of the temperatures of the core and that cell.
+With `stratification = true`, the temperature of the top shell cell replaces that of the core in this mean.
+Neither the local limits nor the domain check covers these 2 points, so either can lie outside the valid window without an error, for example the second one when the core is much hotter or much colder than the mantle.
 
 **Error message.** The error identifies a cell or a basic node and gives the source of the node entropy, usually the adjacent cells.
 It also says when the top node sets the surface temperature.
