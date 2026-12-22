@@ -34,6 +34,11 @@ fixed point of 4 rules, applied in passes until no rule acts:
 At the end of a knot no liquid shell or zone is below its freezing composition or holds more
 sulfur than the liquid shell or zone directly above it.
 
+The rules freeze a shell at the freezing composition of its centre, so their inner core grows in
+steps of 1 shell. The inner core and the heat that a run uses have the surface where the liquid
+on it is on its liquidus, between the shell centres (:meth:`SnowPath._surface`): they are smooth
+in the core temperature. The state of the shells stays that of the rules.
+
 The heat that the shells release between knots is ``L dm_ic + beta d(sum_i psi_i s_i)``, with
 ``s_i`` the sulfur mass of shell ``i``, ``psi_i`` its gravitational potential and ``beta`` the
 compositional expansivity of sulfur: the latent heat of the inner-core growth plus the
@@ -97,7 +102,16 @@ class DensityFactorError(ValueError):
 
 
 class MeltOrderError(ValueError):
-    """A warm core whose iron melts inside the inner core, not at its surface."""
+    """A warm core whose iron melts inside the inner core, not at its surface.
+
+    The bound ``MELT_ORDER`` of 5 K separates 2 groups of cores. On cores between a small core
+    and that of the Earth, the melting temperature on the adiabat rises outward by 0.1 to 0.9 K
+    near the centre: such a layer is thin and the order in which it melts does not matter. On a
+    small core with a large thermal expansivity it rises by tens of K up to the core-mantle
+    boundary, so its inner core would melt from the centre. The solid mass at a temperature is
+    right in both cases, only its place is not, and 5 K above its melting point iron holds
+    ``c_p 5 K / L``, under 1 % of its latent heat.
+    """
 
 
 _STOPS = (EutecticError, SulfurBudgetError, DensityFactorError)
@@ -119,6 +133,32 @@ def _invert_sulfur(pressure, temperature, w_eutectic):
         0, _BISECT, halve, (jnp.zeros_like(temperature), jnp.asarray(w_eutectic))
     )
     return 0.5 * (lo + hi)
+
+
+@jax.jit
+def _front_mass(t_cmb, sulfur, total, low, high, shells):
+    """Inner-core mass [kg] in ``(low, high)`` whose surface is on the liquidus of the liquid
+    above it, ``T_liq(P, x) = tau t_cmb`` with ``x = sulfur / (total - mass)``, by bisection;
+    ``low`` where the liquid is above its liquidus everywhere.
+
+    ``shells`` holds the mass inside each face [kg] and the cube of its radius [m^3], and per
+    shell centre the radius squared [m^2], the pressure [Pa] and ``tau``: both are even in the
+    radius, so they are taken linear in its square, also past the first and the last centre.
+    """
+    faces, cube, square, pressure, ratio = shells
+
+    def halve(_, bounds):
+        low, high = bounds
+        mass = 0.5 * (low + high)
+        r2 = jnp.interp(mass, faces, cube) ** (2.0 / 3.0)
+        p, tau = (
+            jnp.interp(r2, square, v, left='extrapolate', right='extrapolate')
+            for v in (pressure, ratio)
+        )
+        cold = _LIQUIDUS.t_melt(p, {'S': sulfur / (total - mass)}) > tau * t_cmb
+        return jnp.where(cold, mass, low), jnp.where(cold, high, mass)
+
+    return jax.lax.fori_loop(0, _BISECT, halve, (low, high))[0]  # low itself without a root
 
 
 def freezing_composition(liquidus, pressure, temperature):
@@ -832,7 +872,7 @@ class SnowPath:
     ----------
     knots, inner_core, moment, released : numpy.ndarray
         T_cmb [K], inner-core mass [kg], ``sum_i psi_i s_i`` [J] and the heat released since
-        knot 0 [J] at each knot.
+        knot 0 [J] at each knot, with the surface of the inner core of :meth:`_surface`.
     melt : MeltCurve
         Where the inner core melts when the core warms.
     """
@@ -856,6 +896,9 @@ class SnowPath:
         self.t_first, self.melt = shells.first_crystals(x0), MeltCurve(shells)
         self._col = Column(shells.mass, shells.potential, x0)
         self._knots, self._inner, self._moment = [self.t_first], [0.0], [self._col.moment()]
+        centre = 0.5 * (shells.faces[1:] + shells.faces[:-1])
+        faces = np.r_[0.0, np.cumsum(shells.mass)]
+        self._grid = (faces, shells.faces**3, centre**2, shells.pressure, shells.ratio)
 
     @property
     def knots(self) -> np.ndarray:
@@ -876,7 +919,8 @@ class SnowPath:
         )
 
     def extend(self, t_low: float, on_knot: Callable | None = None) -> None:
-        """Add the knots down to ``t_low`` [K]; ``on_knot(k, t, column)`` sees each new one.
+        """Add the knots down to ``t_low`` [K]; ``on_knot(k, t, column)`` sees each new one, with
+        the shells of the rules.
 
         Raises
         ------
@@ -890,8 +934,9 @@ class SnowPath:
             if self._stop is not None:
                 raise type(self._stop)(*self._stop.args)
             col = self._col.copy()
+            f = self.shells.x_freeze(t)
             try:
-                advance(col, self.shells.x_freeze(t))
+                advance(col, f)
                 x = np.divide(col.s, col.m, out=np.zeros_like(col.m), where=col.m > 0.0)
                 live = (col.kind != SOLID) & (col.m > 0.0)
                 past = live & (x >= self.shells.x_eutectic - TOL)
@@ -911,11 +956,39 @@ class SnowPath:
                 raise
             self._col = col
             self._knots.append(t)
-            self._inner.append(col.m_ic)
-            self._moment.append(col.moment())
+            mass, moment = self._surface(t, col, f)
+            self._inner.append(mass)
+            self._moment.append(moment)
             if on_knot is not None:
                 on_knot(k, t, col)
             k += 1
+
+    def _surface(self, t: float, col: Column, f: np.ndarray) -> tuple[float, float]:
+        """Inner-core mass [kg] and ``sum_i psi_i s_i`` [J] at the knot ``t`` [K], with the
+        surface of the inner core between the shell centres.
+
+        With the freezing composition ``f`` of the shell centres, the inner core of the rules,
+        ``col.m_ic``, grows in steps of 1 shell and its heat comes in pulses, which a solver
+        step can miss. Here the surface lies where the liquid run on it, with its own sulfur,
+        is on its liquidus (:func:`_front_mass`), as in Labrosse (2015, Eqs. 12 to 14,
+        https://doi.org/10.1016/j.pepi.2015.02.002). Both agree when the surface is at a shell
+        centre, so they differ by at most half a shell width. The inner core does not shrink on
+        the path. Where ``f`` rises outward at the front, the liquid above holds zones that set the
+        inner core by their sulfur, with no steps, and the value of the rules stays.
+        """
+        front, mass = _lowest_live(col), col.m_ic
+        if front == f.size:
+            return mass, col.moment()
+        run = slice(max(front - 1, 0), _liquid_run(col, front)[1] + 1)
+        sulfur, total = math.fsum(col.s[run]), math.fsum(col.m[run]) + col.m_ic
+        if front + 1 == f.size or f[front + 1] <= f[front]:
+            low, high = self.melt.inside[front], max(self.melt.inside[front + 1], mass)
+            mass = float(_front_mass(t, sulfur, total, low, high, self._grid))
+        mass = max(mass, self._inner[-1])
+        liquid = (col.mass - np.clip(mass - col.below, 0.0, col.mass))[run]
+        s = col.s.copy()
+        s[run] = liquid * (sulfur / math.fsum(liquid))
+        return mass, math.fsum(col.psi * s)
 
     def _interp(self, values, t: float) -> float:
         t = float(t)
@@ -946,8 +1019,8 @@ class SnowPath:
         mass, t_melt, shift : float
             Its mass [kg] at ``t_min``, the core temperature [K] at which it starts to melt, and
             the shift [K] of the melting curve that keeps this at or above ``t_min``. The shift
-            is 0 but for a trace of sulfur, where the shells, each of which freezes at the
-            temperature of its centre, can hold up to half a shell more than the curve.
+            is 0 but for a trace of sulfur, where the inner core freezes and melts on 1 curve
+            that the path and ``melt`` interpolate apart between the shell centres.
         """
         mass = self.inner_core_at(t_min)
         t_melt = self.melt.temperature(mass)

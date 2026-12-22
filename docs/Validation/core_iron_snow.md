@@ -83,41 +83,41 @@ The [tutorial](../Tutorials/core_iron_snow.md) uses the default profile (length 
 
 **Why this check exists.** Without sulfur, the shell model must grow the same inner core as the standard model, so a fault in the shell masses or in the step grid shows here first.
 
-**What it tests.** The same core of 160 shells with 0 and $10^{-4}$ wt% S, cooled 100 K. At each step, the inner-core boundary of the shells must lie within 1 shell of the boundary of the `'centre'` model. The test builds the shell model directly: a run configured with pure iron and `freezing = 'fall'` uses the `'centre'` model.
+**What it tests.** The same core of 160 shells with 0 and $10^{-4}$ wt% S, cooled 100 K. The rules freeze a shell at the $F$ of its centre, so their inner core grows in steps of 1 shell. Aragog puts the surface of the inner core between the shell centres, where the liquid on it is on its liquidus. At each step, this surface must lie within 0.005 shells of the boundary of the `'centre'` model, and the shells of the rules within 1 shell. The test builds the shell model directly: a run configured with pure iron and `freezing = 'fall'` uses the `'centre'` model.
 
 **How we know the right answer.** The `'centre'` model finds the inner-core boundary as the radius where the adiabat crosses the melting curve, on the continuous profile ([core boundary condition modes](../Explanations/core_bc.md#inner-core-growth-and-the-melting-curve)).
 
 **Why it matters.** It ties the new mode to the inner-core model that the other core validation cases check, so that both modes start from the same physics.
 
-![Inner-core boundary in shells against cooling for both models, and their difference, for 0 and 0.0001 wt% S.](../assets/validation/core_iron_snow_pure_iron_front.svg#only-light)
-![Inner-core boundary in shells against cooling for both models, and their difference, for 0 and 0.0001 wt% S.](../assets/validation/core_iron_snow_pure_iron_front_dark.svg#only-dark)
+![Inner-core boundary in shells against cooling for both models with pure iron, and the difference of the surface and of the shells of the rules.](../assets/validation/core_iron_snow_pure_iron_front.svg#only-light)
+![Inner-core boundary in shells against cooling for both models with pure iron, and the difference of the surface and of the shells of the rules.](../assets/validation/core_iron_snow_pure_iron_front_dark.svg#only-dark)
 
-**How to read the plot.** The x axis is the cooling below the first crystals in K. The top panel shows the inner-core boundary of both models in shells for pure iron; it passes 71 shells at 100 K. The lower panel shows the difference for both sulfur contents; the 2 lines lie on top of each other. The shells hold the boundary at a shell edge until the next shell freezes, so the difference saws between $-0.5$ and $0.5$ shells. The tolerance is 1 shell.
+**How to read the plot.** The x axis is the cooling below the first crystals in K. The top panel shows the inner-core boundary of both models in shells for pure iron; it passes 71 shells at 100 K. The lower panel shows the difference from the `'centre'` model. The rules hold the boundary at a shell edge until the next shell freezes, so their difference saws between $-0.5$ and $0.5$ shells. The surface follows the `'centre'` model; its largest difference is 0.0011 shells, for both sulfur contents.
 
 ??? info "Test details"
     - Reference: inner-core boundary of `freezing = 'centre'` on the continuous profile.
-    - Tolerance: 1 shell at every step; the front must pass 40 shells.
+    - Tolerance: 0.005 shells for the surface and 1 shell for the rules, at every step; the front must pass 40 shells.
     - Test id: `tests/test_core_iron_snow_path.py::test_pure_iron_front_against_the_present_model` (smoke tier)
     - Command: `pytest -o "addopts=" tests/test_core_iron_snow_path.py -k pure_iron_front`
 
 ## An Earth-like core with 1 wt% S
 
-**Why this check exists.** With sulfur, the shells sample $F$ only at shell centres. Too few shells would put the inner-core boundary at the wrong radius.
+**Why this check exists.** With sulfur, the composition of the liquid changes while the inner core grows. An error in the sulfur of the liquid, or in the step from one shell to the next, would put the inner-core boundary at the wrong radius.
 
-**What it tests.** The Earth-like core with 1 wt% S and 400 shells, cooled 150 K. On this profile the core freezes from the centre, and the `'centre'` model with all sulfur rejected into the liquid ($D_S = 0$) applies. On the default profile of the tutorial, the first crystals of a core with 1 wt% S form 1,255 km from the centre, 5 K above the onset at the centre, so this comparison needs the profile of this page. Wherever the inner core spans 20 shells or more, the radii of the 2 models must agree to 1.9 %.
+**What it tests.** The Earth-like core with 1 wt% S and 400 shells, cooled 150 K. On this profile the core freezes from the centre, and the `'centre'` model with all sulfur rejected into the liquid ($D_S = 0$) applies. On the default profile of the tutorial, the first crystals of a core with 1 wt% S form 1,255 km from the centre, 5 K above the onset at the centre, so this comparison needs the profile of this page. Wherever the inner core spans 20 shells or more, the radii of the 2 models must agree to $10^{-5}$.
 
 **How we know the right answer.** The `'centre'` model with $D_S = 0$, the same physics on the continuous profile.
 
-**Why it matters.** It shows the error that the shell count adds.
+**Why it matters.** The growth of the inner core sets the latent heat that the core gives to the mantle. A boundary that moves in steps of 1 shell gives this heat in pulses, and a solver step can miss a pulse.
 
 ![Inner-core radius against cooling for both models, and their relative difference.](../assets/validation/core_iron_snow_earth_inner_core.svg#only-light)
 ![Inner-core radius against cooling for both models, and their relative difference.](../assets/validation/core_iron_snow_earth_inner_core_dark.svg#only-dark)
 
-**How to read the plot.** The x axis is the cooling below the first crystals in K. The top panel shows the inner-core radius of both models; at 150 K it is 1,895.3 km in the `'centre'` model and 1,896.1 km in the shells. The lower panel shows the relative difference where the inner core spans 20 shells or more, 298 steps. The largest difference is 1.28 %, at the smallest radii.
+**How to read the plot.** The x axis is the cooling below the first crystals in K. The top panel shows the inner-core radius of both models; at 150 K it is 1,895.3 km in both. The lower panel shows the relative difference on a log scale where the inner core spans 20 shells or more, 298 steps, of which every third is drawn. The largest difference of the surface is $2.4 \times 10^{-6}$. The shells of the rules alone are up to 1.28 % off, at the smallest radii.
 
 ??? info "Test details"
     - Reference: `freezing = 'centre'` with $D_S = 0$.
-    - Tolerance: 1.9 % in radius where the inner core spans 20 shells or more.
+    - Tolerance: $10^{-5}$ in radius where the inner core spans 20 shells or more. For contrast, the largest difference of the shells of the rules must lie between 1 % and 1.9 %.
     - Test id: `tests/test_core_iron_snow_path.py::test_earth_inner_core_radius_against_the_present_model` (smoke tier)
     - Command: `pytest -o "addopts=" tests/test_core_iron_snow_path.py -k earth_inner_core_radius`
 
@@ -125,7 +125,7 @@ The [tutorial](../Tutorials/core_iron_snow.md) uses the default profile (length 
 
 **Why this check exists.** Over thousands of steps, a small fault in one rule adds up and moves the inner core and the heat. The short columns above do not show such a drift.
 
-**What it tests.** The Earth-like core with 800 shells and 2 and 3 wt% S, cooled 400 K in steps of 0.125 K. At each kelvin, the inner core and the heat must agree with an independent program. The heat is the heat per kg of core that the core loses from the first crystals on: the secular heat $c_p \sum_i \Delta m_i a_i \, \Delta T_\mathrm{cmb} / M$ plus the latent and gravitational heat of the crystals.
+**What it tests.** The Earth-like core with 800 shells and 2 and 3 wt% S, cooled 400 K in steps of 0.125 K. At each kelvin, the inner core and the heat of the shell rules must agree with an independent program. The surface between the shell centres, which a run uses, must lie within half a shell of the rules. The heat is the heat per kg of core that the core loses from the first crystals on: the secular heat $c_p \sum_i \Delta m_i a_i \, \Delta T_\mathrm{cmb} / M$ plus the latent and gravitational heat of the crystals.
 
 **How we know the right answer.** A second program implements the rule text apart from Aragog. It reads the shell masses, potentials, adiabat ratios and freezing compositions that Aragog exports, and steps the same grid. Its output is stored in `tests/validation/data/core_iron_snow_independent.csv`, with the command and the SHA-256 checksums of the program and its input in the header.
 
