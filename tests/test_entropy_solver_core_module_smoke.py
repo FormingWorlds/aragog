@@ -14,10 +14,12 @@ from __future__ import annotations
 import importlib.util
 import itertools
 import math
+from contextlib import nullcontext
 
 import numpy as np
 import pytest
 
+import aragog.solver.entropy_solver as es
 from tests.conftest import entropy_eos_copy, mixing_length_profile_for, needs_eos
 
 pytestmark = [pytest.mark.smoke, needs_eos]
@@ -529,39 +531,49 @@ def test_a_call_across_the_onset_converges_with_the_tolerance(shared_eos, strati
 
 @needs_cvode
 @pytest.mark.parametrize(
-    'params, analytic, n_warned',
+    'params, callbacks, n_warned',
     [
-        (CORE_MODULE_PARAMS, False, 0),
-        (STRATIFIED_PARAMS, True, 0),
-        (STRATIFIED_PARAMS, False, 1),
+        (CORE_MODULE_PARAMS, None, 0),
+        (STRATIFIED_PARAMS, (np.sin, np.cos), 0),
+        (STRATIFIED_PARAMS, (np.sin, None), 1),
+        (STRATIFIED_PARAMS, None, 1),
     ],
-    ids=['no layer', 'analytic', 'finite differences'],
+    ids=['no layer', 'analytic', 'registered rates only', 'no factory'],
 )
+@pytest.mark.parametrize('cap', ['fixed', 'rate'])
 def test_a_finite_difference_jacobian_of_a_stratified_core_warns_once(
-    shared_eos, caplog, monkeypatch, params, analytic, n_warned
+    shared_eos, caplog, monkeypatch, params, callbacks, n_warned, cap
 ):
-    """Two solves of one solver report the possible wrong end state once, before the first step."""
+    """The first integration of a stratified core with a finite-difference Jacobian reports the
+    possible wrong end state, the second does not. A call of zero length reports nothing."""
     solver = _build(
-        'core_module', shared_eos, params, solver_method='cvode', use_jax_jacobian=analytic
+        'core_module',
+        shared_eos,
+        params,
+        solver_method='cvode',
+        use_jax_jacobian=callbacks is not None,
     )
+    solver.parameters.energy.phase_boundary_cap = cap
+    solver.set_jax_cvode_factory(lambda scales, core_bc: callbacks)
 
     class Stop(Exception):
         """End the call where CVODE starts."""
 
-    def stop(*args, **kwargs):
-        assert (kwargs['cvode_jacfn'] is None) is not analytic
+    def stop(rhs, **options):
+        assert ('jacfn' in options) is (callbacks is not None and callbacks[1] is not None)
         raise Stop
 
-    monkeypatch.setattr(solver, '_solve_cvode', stop)
-    monkeypatch.setattr(solver, '_solve_cvode_segments', stop)
-    if analytic:
-        solver.set_jax_cvode_factory(lambda scales, core_bc: (stop, stop))
+    monkeypatch.setattr(es, '_cvode', stop)
+    times = solver.parameters.solver
+    end, counts = times.end_time, []
     with caplog.at_level('WARNING', logger='fwl.aragog.solver.entropy_solver'):
-        for _ in range(2):
-            with pytest.raises(Stop):
+        for times.end_time in (times.start_time, end, end):
+            with pytest.raises(Stop) if times.end_time > times.start_time else nullcontext():
                 solver.solve()
-    hits = [r for r in caplog.records if 'wrong without an error flag' in r.getMessage()]
-    assert len(hits) == n_warned
+            counts.append(
+                sum('without an error flag' in r.getMessage() for r in caplog.records)
+            )
+    assert counts == [0, n_warned, n_warned]
 
 
 @needs_cvode
@@ -612,8 +624,6 @@ def test_a_core_that_freezes_from_the_top_is_refused(shared_eos, monkeypatch):
     """A melting curve that the adiabat meets first at the CMB freezes the core from the top;
     the solve refuses it, since the budget books no latent or gravitational heat there. A
     failed call is not checked: it stops early and books no energy."""
-    import aragog.solver.entropy_solver as es
-
     params = dict(UNENRICHED_PARAMS)
     params |= {'melting_curve': 'quadratic', 't_m0': 5200.0, 't_m1': -1.2e-12, 't_m2': 0.0}
     solver = _build('core_module', shared_eos, params)
