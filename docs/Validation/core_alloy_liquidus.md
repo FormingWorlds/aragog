@@ -312,7 +312,7 @@ Pure iron: the 2 pure-iron points at 1 bar, 1800 and 1809 K, lie 22.4 and 13.4 K
 
 ??? info "Test details"
     - Reference: Buono & Walker (2011[^cite-buono2011]), Fig. 6, p. 2079, 2 reads, and Table 1, p. 2075; Chen et al. (2008[^cite-chen2008]), Fig. 1, 2 reads (`tests/validation/data/core_eutectics/low_pressure/`).
-    - Tolerance: BB-888 to 0.1 wt% S (the last reported digit), the S contents of other papers to the rounding of their printed values (0.5 wt%, 0.1 wt% and 0.5 at% S), RMS and mean to 0.05 K; the 2 reads of the 1 bar points to 0.5 pt, of the Chen et al. points to 0.28 wt% and 3.2 K; slopes to 0.05 K/GPa (code) and 0.005 K/GPa (data).
+    - Tolerance: BB-888 to 0.1 wt% S (the last reported digit), the S contents of other papers to the rounding of their printed values (0.5 wt%, 0.05 wt% and 0.5 at% S), RMS and mean to 0.05 K; the 2 reads of the 1 bar points to 0.5 pt, of the Chen et al. points to 0.28 wt% and 3.2 K; slopes to 0.05 K/GPa (code) and 0.005 K/GPa (data).
     - Test id: `test_core_alloy_liquidus_low_pressure.py::test_the_low_pressure_liquidus_misses_the_measured_points_as_stated`, `::test_bb_888_sulphur_content`, `::test_the_fes_scale_gives_the_sulphur_content_of_other_papers`, `::test_the_two_reads_of_the_1_bar_points_agree`, `::test_the_two_reads_of_the_chen_points_agree`, `::test_from_10_to_14_gpa_the_liquidus_falls_from_a_higher_s_content_than_the_data` (unit tier)
     - Command: `pytest -o "addopts=" tests/test_core_alloy_liquidus_low_pressure.py -k "bb_888 or fes_scale or misses or 1_bar or chen_points or falls_from_a_higher"`; the plots: `pytest -o "addopts=" tests/test_core_alloy_liquidus_low_pressure.py -k "1_bar or falls_from_a_higher" --validation-plots`
 

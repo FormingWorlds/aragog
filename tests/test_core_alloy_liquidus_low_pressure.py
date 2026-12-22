@@ -381,38 +381,44 @@ def test_a_low_pressure_alloy_has_a_nan_free_gradient(comp):
 def test_bb_888_sulphur_content():
     """Buono & Walker (2011, Table 1) and (2015, Table 2) report the same liquid at 6 GPa.
 
-    Compare to one unit of the last reported digit in wt% S. Both the FeS mole
-    fraction and twice the atomic fraction of S give a different composition.
+    Compare to one unit of the last reported digit in wt% S. The FeS mole fraction gives
+    25.75 wt% S and twice the atomic fraction of S gives 19.90 wt% S.
     """
     rows = _csv('buono_walker2011_table1_6GPa.csv')
     (x,) = [float(x) for run, temp, x in rows if run == 'BB-888' and temp == '1273']
     assert 100 * _w_s(x) == pytest.approx(22.1, abs=0.1)
-    assert all(abs(100 * w - 22.1) > 0.1 for w in _w_s_other_scales(x))
+    other = [100 * w for w in _w_s_other_scales(x)]
+    assert other == pytest.approx([25.75, 19.90], abs=0.005)
 
 
 @pytest.mark.reference_pinned
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize(
-    ('p_gpa', 'source', 'w_source', 'tol'),
-    [(0, 'Friedrich 1910', 31.0, 0.5), (6, 'Usselman 1975', 24.4, 0.1)]
-    + [(6, 'Morard et al. 2007', 23.61, 0.40)],
+    ('p_gpa', 'source', 'w_min', 'w_max'),
+    [
+        ('0', 'Friedrich 1910', 30.5, 31.5),
+        ('6', 'Usselman 1975', 24.35, 24.45),
+        ('6', 'Morard et al. 2007', 23.22, 24.01),
+    ],
 )
-def test_the_fes_scale_gives_the_sulphur_content_of_other_papers(p_gpa, source, w_source, tol):
-    """The FeS coordinate of Buono & Walker (2011) gives the S content [wt%] that other papers print.
+def test_the_fes_scale_gives_the_sulphur_content_of_other_papers(p_gpa, source, w_min, w_max):
+    """The FeS coordinate of Buono & Walker (2011) gives the S content that other papers print.
 
-    1 bar: the last point of Fig. 6, at the eutectic, against 31 wt% S in Fei et al. (1997,
+    1 bar: the point of Fig. 6 at the eutectic (1263.2 K) against 31 wt% S in Fei et al. (1997,
     p. 1621). 6 GPa: the eutectics of Table 1 against 24.4 wt% S in Usselman (1975, Table 2,
-    55 kb) and 35 at% S (23.61 wt% S) in Morard et al. (2007, Table 2, 6.1 GPa). Each tolerance is
-    the rounding of the printed value (0.5 at% S for Morard et al.); the FeS mole fraction and
-    twice the atomic fraction of S miss by more.
+    55 kb) and 35 at% S in Morard et al. (2007, Table 2, 6.1 GPa). The limits [wt%] are the
+    rounding interval of the printed value (34.5 to 35.5 at% S for Morard et al.). The FeS mole
+    fraction and twice the atomic fraction of S are outside them.
     """
-    if p_gpa == 0:
-        x = max(float(r[1]) for r in _csv('buono_walker2011_fig6_1bar.csv') if r[0] == source)
+    if p_gpa == '0':
+        rows = _csv('buono_walker2011_fig6_1bar.csv')
+        (x,) = [float(r[1]) for r in rows if r[0] == source and r[2] == '1263.2']
     else:
+        row = [f'{source} via Buono & Walker 2011 Table 1', 'S', p_gpa]
         rows = _csv('low_pressure_eutectic_checks.csv')
-        (x,) = [float(r[5]) for r in rows if r[0].startswith(source) and r[7] == 'w_FeS']
-    assert 100 * _w_s(x) == pytest.approx(w_source, abs=tol)
-    assert all(abs(100 * w - w_source) > tol for w in _w_s_other_scales(x))
+        (x,) = [float(r[5]) for r in rows if r[:3] == row and r[7] == 'w_FeS']
+    assert w_min <= 100 * _w_s(x) <= w_max
+    assert not any(w_min <= 100 * w <= w_max for w in _w_s_other_scales(x))
 
 
 def _liquidus_points():
