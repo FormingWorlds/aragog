@@ -6893,8 +6893,9 @@ class EntropySolver:
 
         The global range applies to staggered cells with a round-off allowance. In strict
         mode, tables with masks also constrain solid and liquid states on both meshes at
-        the local pressure. An active lid under prescribed flux skips the top basic
-        node unless the open flux can use it. Phase-boundary lookups have a separate check.
+        the local pressure. Under prescribed flux a live lid shields a cold top node at
+        or below the lid base temperature unless the stress closure uses the node.
+        Phase-boundary lookups have a separate check.
         Constant properties and calls without an advance skip the check.
 
         Parameters

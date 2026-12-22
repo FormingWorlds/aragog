@@ -269,16 +269,37 @@ class _OuterLimit(NamedTuple):
     basic_node: int | None
 
 
-def _outer_limit(domain, pressure, entropy, phi, kind, skip_surface=None):
-    """First state and node beyond a local outer limit, with pressure in Pa and entropy in J/kg/K."""
+def _cold_surface_under_lid(solver, entropy):
+    """Where the top temperature at the given entropies [J/kg/K] is below the lid base."""
+    from copy import copy
+
+    # Boundary 4 requires the mush base, whose temperature is the top-cell solidus.
+    # Evaluate the same temperature blend as the rates without changing the last state.
+    phase = copy(solver.state.phase_basic)
+    phase.set_pressure(np.full_like(entropy, solver._P_basic_flat[-1]))
+    phase.set_entropy(entropy)
+    phase.update()
+    temperature = phase.temperature()
+    return np.isfinite(temperature) & (temperature <= solver._lid_T_sol)
+
+
+def _outer_limit(domain, pressure, entropy, phi, kind, flux_lid=None):
+    """First local violation, with pressure in Pa and entropy in J/kg/K.
+
+    For a prescribed flux, ``flux_lid`` pairs the solver with a live-lid flag per state.
+    """
     lo, _ = domain.solid.ends(pressure)
     _, hi = domain.melt.ends(pressure)
     cold = (phi <= 0) & (entropy < lo)
     hot = (phi >= 1) & (entropy > hi)
     missing = ~np.isfinite(lo) | ~np.isfinite(hi) | ~np.isfinite(pressure)
+    if flux_lid is not None and not missing[-1]:
+        solver, live = flux_lid
+        rows = live & cold[:, -1] & np.isfinite(entropy[:, -1])
+        # The stagnant-lid stress closure reads the node even below the lid base.
+        if rows.any() and not solver._lid_handover_armed():
+            cold[rows, -1] = ~_cold_surface_under_lid(solver, entropy[rows, -1])
     bad = cold | hot | missing | ~np.isfinite(entropy)
-    if skip_surface is not None:
-        bad[skip_surface, -1] = False
     if not bad.any():
         return None
     row, node = np.unravel_index(bad.argmax(), bad.shape)
@@ -331,6 +352,12 @@ class TableGuard:
         self.bad = None
         self.error: Exception | None = None
 
+    def _flux_lid(self, y):
+        """States with positive lid thickness [m] under a prescribed surface flux."""
+        if self.s._n_lid and self.s._outer_bc_kind == 4:
+            return np.isfinite(y[-2]) & (y[-2] > 0)
+        return np.zeros(y.shape[1], dtype=bool)
+
     def _local_failure(self, y, cells):
         """First outer limit violation across both meshes in this chunk."""
         solver = self.s
@@ -349,13 +376,8 @@ class TableGuard:
             ('basic', solver._P_basic_flat, basic),
         ):
             phi = eos._melt_fraction(pressure, entropy)
-            skip_surface = None
-            if kind == 'basic' and solver._n_lid and solver._outer_bc_kind == 4:
-                # The open heat flux can still depend on the top node. Otherwise the
-                # lid replaces it until the thickness reaches zero at handover.
-                if solver._lid_open_part() is None:
-                    skip_surface = y[-2] != 0
-            failure = _outer_limit(domain, pressure, entropy, phi, kind, skip_surface)
+            flux_lid = (solver, self._flux_lid(y)) if kind == 'basic' else None
+            failure = _outer_limit(domain, pressure, entropy, phi, kind, flux_lid)
             if failure and (first is None or failure.row < first.row):
                 first = failure
         return first
@@ -379,13 +401,8 @@ class TableGuard:
                 msg = f'EOS table guard: {first.message} at t={tk:.6e} yr'
                 if tk == self.t0:
                     msg += ' at the call start, a shorter step does not help'
-                if (
-                    first.basic_node == self.s._n_stag
-                    and self.s._outer_bc_kind == 4
-                    and self.s._n_lid
-                    and y[-2, first.row] != 0
-                ):
-                    msg += ' (entropy from adjacent cells, used for the open part of the lid)'
+                if first.basic_node == self.s._n_stag and self._flux_lid(y)[first.row]:
+                    msg += ' (entropy from adjacent cells, magma temperature limited by the lid base)'
                 elif first.basic_node is not None:
                     msg += f' ({_basic_node_note(self.s, first.basic_node)})'
                 self.bad = (tk, msg)

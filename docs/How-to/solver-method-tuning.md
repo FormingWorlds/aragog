@@ -82,19 +82,25 @@ The solver restores the solution from the start of the call.
 PROTEUS uses this mode and retries with a shorter step.
 If the last attempt still leaves the tables, PROTEUS stops with status 21 before it writes the row.
 
-With both [validity masks](../Reference/data.md#validity-masks), strict mode checks each cell and basic node.
-At a prescribed flux boundary, an active lid replaces the top basic node unless the open part of the lid uses the node temperature for its heat flux.
-The check uses the lid thickness in each state, so it checks the top node again at zero thickness, even within the same call.
-It interpolates the entropy limits at the node pressure.
-The error identifies a cell or a basic node and gives the source of the node entropy, usually the adjacent cells, with a note when the top node sets the surface temperature.
-The interpolated limit can lie among the filled rows of one adjacent column.
+**Local limits.** With both [validity masks](../Reference/data.md#validity-masks), strict mode checks each cell and basic node at its own pressure.
 A solid below the lower solid limit or a liquid above the upper liquid limit fails.
-A cell exactly at its limit passes.
-Round-off in the mesh transform can put an end node about $10^{-13}$ J/kg/K below the cells, enough to fail the check.
-The local limits have no tolerance, even where they coincide with the global table edge.
-A pressure column without a window fails.
+A pressure column without a window also fails.
+The solver interpolates the limits in pressure, so a limit can lie among the filled rows of one adjacent column.
 These checks apply even with `eos_domain_check = "off"`.
-The [domain check](#lookups-outside-the-valid-window-of-the-tables) covers the other phase limits separately.
+
+**Round-off.** A cell exactly at its limit passes.
+Round-off in the mesh transform can put an end node slightly below the cells, enough to fail the check.
+The local limits have no tolerance, even where they coincide with the global table edge.
+
+**Surface under a lid.** With a prescribed flux and a [surface lid](../Explanations/surface_lid.md) of positive thickness, the top basic node can fall below the cold limit if its temperature is at or below the lid base temperature.
+The open heat flux and the reported magma temperature then use the lid base temperature in its place.
+The stagnant-lid stress closure still needs the node temperature, so the cold limit applies with that closure.
+The solver checks the thickness in each state and applies the cold limit again at zero thickness, even within the same call.
+The hot limit and the checks for missing windows and non-finite values still apply.
+The separate [domain check](#lookups-outside-the-valid-window-of-the-tables) still checks all lookup points, including the top node under a lid.
+
+**Error message.** The error identifies a cell or a basic node and gives the source of the node entropy, usually the adjacent cells.
+It also says when the top node sets the surface temperature.
 See the [comparison with temperature plateaux](../Validation/numerics.md#local-entropy-limits).
 
 **Which states count.** The guard checks accepted steps and root-search points, including a brief excursion followed by recovery.
