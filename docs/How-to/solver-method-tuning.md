@@ -97,7 +97,10 @@ The open heat flux and the reported magma temperature then use the lid base temp
 The stagnant-lid stress closure still needs the node temperature, so the cold limit applies with that closure.
 The solver checks the thickness in each state and applies the cold limit again at zero thickness, even within the same call.
 The hot limit and the checks for missing windows and non-finite values still apply.
-The separate [domain check](#lookups-outside-the-valid-window-of-the-tables) still checks all lookup points, including the top node under a lid.
+The separate [domain check](#lookups-outside-the-valid-window-of-the-tables) still checks every cell and basic node, including the top node under a lid.
+
+**Core boundary layer.** With `core_bc = "core_module"`, the flux from the core also reads the tables at the pressure of the core-mantle boundary, once at the entropy of the bottom cell and once at the mean temperature of the core and that cell.
+Neither the local limits nor the domain check covers these 2 points, so a core much hotter than the mantle can take the second one past the hot limit without an error.
 
 **Error message.** The error identifies a cell or a basic node and gives the source of the node entropy, usually the adjacent cells.
 It also says when the top node sets the surface temperature.
@@ -180,6 +183,7 @@ Near the upper edge of a window, 5 cells is a large temperature step. On the PAL
 - A 0 node between 2 valid nodes of a column: it lies inside the window. The EOS logs 1 INFO line with the count of such nodes when it reads the masks.
 - Tables with neither mask file: the check is off, and the EOS logs 1 INFO line when the first call looks for the masks.
 - Runs with constant properties.
+- The 2 table reads of the [core boundary layer](#eos-table-guard) with `core_bc = "core_module"`.
 - Phase-boundary lookups outside the smoothing band of the NumPy phase evaluator: the mixing flux reads them where $S_\mathrm{liq} - S_\mathrm{sol} < 1$ J kg$^{-1}$ K$^{-1}$ (it floors that gap at 1), and the JAX evaluator at its band edge, with a blend weight of at most $4.4 \times 10^{-16}$.
 - A bad mask or setting: each call checks both settings before it integrates, and the first call reads the masks then. With only one of the 2 files it raises `FileNotFoundError`; with a mask that breaks the rules of [Validity masks](../Reference/data.md#validity-masks), or a bad setting, it raises `ValueError` (`TypeError` for a tolerance that is not a number). The solver keeps its last solution. `"off"` does not read the masks unless the strict guard is on.
 - Points closer to the window than the tolerance. The phase boundaries of a table can lie just outside its windows, so the mush lookups of ordinary runs read nodes near the window; the default tolerance leaves these out. Over the mantle pressure range of 13 PROTEUS runs on 2 table sets, the liquidus lies at most 2.29 cells outside the melt window and the solidus at most 1.35 cells outside the solid window (measured outside the test suite; `tests/test_eos_domain.py` pins 2.29 and 1.12 for one set).
