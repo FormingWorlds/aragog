@@ -1924,7 +1924,7 @@ class TestBoundaryCopies:
                 end_gradient_factors=factors,
             )
 
-        S = jnp.linspace(2800.0, 3500.0, n)
+        S = 2800.0 + 700.0 * jnp.linspace(0.0, 1.0, n) ** 2  # no two slopes are equal
 
         def flux(mesh):
             return np.asarray(
