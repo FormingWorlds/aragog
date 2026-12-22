@@ -339,6 +339,21 @@ def test_the_check_reads_the_basic_entropy_of_the_right_hand_side(core, bc, monk
     if bc == 5:
         assert seen[1][0, -1] == s.state._surface_temperature_bc[0]
 
+        from aragog.eos.domain import TableDomain
+        from aragog.solver.entropy_solver import AcceptedStateRangeError
+
+        pressures = np.sort(np.r_[s._P_basic_flat, s._P_stag_flat])
+        window = _flat_window(pressures, 0.0, 12000.0, 10.0)
+        window.lo[0], window.hi[0] = np.inf, -np.inf
+        eos.domain = TableDomain(solid=window, melt=window)
+        s.parameters.solver.strict_accepted_range = True
+        with pytest.raises(
+            AcceptedStateRangeError, match='prescribed surface temperature'
+        ) as err:
+            s._eos_table_failure(_two_states(y))
+        assert err.value.pressure_pa == s._P_basic_flat[-1]
+        assert 'from adjacent cells' not in str(err.value)
+
 
 def _states(*ys, t=None):
     return OptimizeResult(
@@ -886,3 +901,217 @@ def test_a_streamed_cvode_call_sees_an_excursion_between_output_points(
         assert moved[0] not in sol.t and sol.t[0] < moved[0] < sol.t[-1]
         assert np.all(sol.y[: s._n_stag] <= hi)  # every output state inside the window
         assert s._eos_domain_failure(sol) is None  # the output states alone show nothing
+
+
+@pytest.mark.parametrize('hot', [False, True])
+@pytest.mark.parametrize('trace', ['stream', 'stored', 'output'])
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('rheology', [False, True])
+def test_strict_outer_limit_keeps_the_first_excursion(hot, trace, rheology):
+    """A local breach followed by recovery precedes a later global breach."""
+    from aragog.eos.domain import TableDomain
+    from aragog.solver.energy_stream import TableGuard
+    from aragog.solver.entropy_solver import AcceptedStateRangeError
+
+    eos = entropy_eos_copy(EOS_DIR)
+    s = _solver(eos, mode='off')
+    s.parameters.solver.strict_accepted_range = True
+    if rheology:
+        from dataclasses import replace
+
+        from aragog.rheology import SolidRheologyParams
+
+        s.parameters.phase_solid = replace(
+            s.parameters.phase_solid, rheology=SolidRheologyParams(enabled=True)
+        )
+    assert s._rheology_enabled == rheology
+    lower, upper = 100.0, 12000.0
+    window = _flat_window([0, 2e11], lower, upper, 10.0)
+    eos.domain = TableDomain(melt=window, solid=window)
+    edge, sign = (upper, 1) if hot else (lower, -1)
+    y = np.full((s._n_stag, 4), edge)
+    times = np.arange(4.0)
+    assert s._eos_table_failure(_two_states(y[:, 0])) is None
+    y[3, 1] += sign * 0.0001
+    y[2, 3] = eos.S_max + 1
+    assert eos.S_min < y[3, 1] < eos.S_max
+    sol = _two_states(y[:, 0])
+    guard = None
+    if trace == 'stream':
+        guard = TableGuard(s)
+        guard.add(times[:2], y[:, :2])
+        guard.add(times[2:], y[:, 2:])
+    elif trace == 'stored':
+        sol.energy_trace = times, y
+    else:
+        sol.t, sol.y = times, y
+    with pytest.raises(AcceptedStateRangeError) as err:
+        s._eos_table_failure(sol, guard)
+    message = str(err.value)
+    assert ('hot liquid' if hot else 'cold solid') in message
+    assert err.value.limit_kind == ('hot' if hot else 'cold')
+    assert err.value.pressure_pa == s._P_stag_flat[3]
+    assert 'cell 3' in message and 't=1.000000e+00 yr' in message
+    assert 'a shorter step' not in message
+    assert 'Pa' in message and 'J/kg/K' in message and 'limit' in message
+
+
+@pytest.mark.parametrize('node', [0, -1])
+@pytest.mark.parametrize('missing', [False, True])
+@pytest.mark.physics_invariant
+def test_strict_basic_window_at_the_cmb_and_surface(node, missing):
+    """Only the boundary node reaches the last pressure column of the mask."""
+    from aragog.eos.domain import TableDomain
+    from aragog.solver.entropy_solver import AcceptedStateRangeError
+
+    eos = entropy_eos_copy(EOS_DIR)
+    s = _solver(eos)
+    s.parameters.solver.strict_accepted_range = True
+    pressures = np.sort(np.r_[s._P_basic_flat[[0, -1]], s._P_stag_flat])
+    solid = _flat_window(pressures, 0.0, 12000.0, 10.0)
+    liquid = _flat_window(pressures, 0.0, 12000.0, 10.0)
+    eos.domain = TableDomain(melt=liquid, solid=solid)
+    sol = _two_states(np.full(s._n_stag, 100.0))
+    assert s._eos_table_failure(sol) is None
+    k = len(pressures) - 1 if node == 0 else 0
+    solid.lo[k] = np.inf if missing else 101.0
+    if missing:
+        solid.hi[k] = -np.inf
+    with pytest.raises(AcceptedStateRangeError) as err:
+        s._eos_table_failure(sol)
+    assert f'basic node {node % (s._n_stag + 1)} ' in str(err.value)
+    assert ('no window' if missing else 'cold solid') in str(err.value)
+    assert err.value.limit_kind == ('missing' if missing else 'cold')
+    assert err.value.pressure_pa == s._P_basic_flat[node]
+    assert 'at the call start, a shorter step does not help' in str(err.value)
+
+
+@pytest.mark.parametrize('method', CVODE_BDF)
+def test_strict_outside_call_restores_the_entry_solution(method):
+    """The failed solve leaves the preceding solution available for a retry."""
+    from aragog.eos.domain import TableDomain
+    from aragog.solver.entropy_solver import AcceptedStateRangeError
+
+    eos = entropy_eos_copy(EOS_DIR)
+    s = _solver(eos, method=method)
+    s.parameters.solver.strict_accepted_range = True
+    s.solve()
+    entry = s._solution
+    before = entry.y.copy()
+    window = _flat_window([0, 2e11], 0.0, 12000.0, 10.0)
+    window.lo[:] = np.inf
+    window.hi[:] = -np.inf
+    eos.domain = TableDomain(melt=window, solid=window)
+    with pytest.raises(AcceptedStateRangeError, match='no window'):
+        s.solve()
+    assert s._solution is entry
+    np.testing.assert_array_equal(entry.y, before)
+
+
+@pytest.mark.parametrize('method', CVODE_BDF)
+@pytest.mark.parametrize('core', ['quasi_steady', 'gradient'])
+def test_local_guard_preserves_an_in_range_call(method, core):
+    """Check all solution samples and energy integrals with the strict check on and off."""
+    from aragog.eos.domain import TableDomain
+
+    solutions = []
+    for strict in (False, True):
+        eos = entropy_eos_copy(EOS_DIR)
+        window = _flat_window([0, 2e11], eos.S_min, eos.S_max, 10.0)
+        eos.domain = TableDomain(melt=window, solid=window)
+        solver = _solver(eos, core=core, method=method)
+        solver.parameters.solver.strict_accepted_range = strict
+        solver.solve()
+        assert solver._solution.status == 0
+        solutions.append(solver._solution)
+    for field in ('t', 'y', 'energy_integrals'):
+        np.testing.assert_equal(solutions[0][field], solutions[1][field])
+
+
+def test_inner_phase_limits_remain_diagnostic():
+    """A narrow solid upper window does not turn a solidus warning into a cold stop."""
+    eos = entropy_eos_copy(EOS_DIR)
+    s = _solver(eos)
+    s.parameters.solver.strict_accepted_range = True
+    eos.domain = _tight(eos)
+    sol = _two_states(np.full(s._n_stag, 2000.0))
+    assert s._eos_domain_failure(sol)
+    assert s._eos_table_failure(sol) is None
+
+
+@pytest.mark.parametrize('surface', [True, False])
+@pytest.mark.physics_invariant
+def test_strict_limit_identifies_the_only_mesh_outside(surface):
+    """A steep top gradient can put only the surface below the cold limit."""
+    from aragog.eos.domain import TableDomain
+    from aragog.solver.entropy_solver import AcceptedStateRangeError
+
+    eos = entropy_eos_copy(EOS_DIR)
+    s = _solver(eos)
+    s.parameters.solver.strict_accepted_range = True
+    window = _flat_window([0, 2e11], 100.0, 12000.0, 10.0)
+    eos.domain = TableDomain(melt=window, solid=window)
+    cells = np.full(s._n_stag, 110.0)
+    if surface:
+        cells[-1] = 100.0
+    else:
+        cells[3] = 99.0
+    basic = _rhs_basic(s, cells)
+    assert np.flatnonzero(cells < 100).tolist() == ([] if surface else [3])
+    assert np.flatnonzero(basic < 100).tolist() == ([s._n_stag] if surface else [])
+    with pytest.raises(AcceptedStateRangeError, match='cold solid') as err:
+        s._eos_table_failure(_two_states(cells))
+    message = str(err.value)
+    if surface:
+        assert f'basic node {s._n_stag} ' in message
+        assert 'entropy from adjacent cells' in message
+        assert 'sets the surface temperature' in message
+        assert err.value.pressure_pa == s._P_basic_flat[-1]
+    else:
+        assert 'cell 3 ' in message and 'basic node' not in message
+        assert 'surface temperature' not in message
+        assert err.value.pressure_pa == s._P_stag_flat[3]
+
+
+@pytest.mark.parametrize('offset', [0.0001, 1.0])
+def test_local_limit_at_global_edge_takes_priority(offset):
+    """The local pressure and cause survive inside and beyond the global tolerance."""
+    from aragog.eos.domain import TableDomain
+    from aragog.solver.entropy_solver import AcceptedStateRangeError
+
+    eos = entropy_eos_copy(EOS_DIR)
+    s = _solver(eos)
+    s.parameters.solver.strict_accepted_range = True
+    window = _flat_window([0, 2e11], eos.S_min, eos.S_max, 10.0)
+    eos.domain = TableDomain(melt=window, solid=window)
+    cells = np.full(s._n_stag, eos.S_min + 10.0)
+    cells[3] = eos.S_min - offset
+    with pytest.raises(AcceptedStateRangeError, match='cold solid') as err:
+        s._eos_table_failure(_two_states(cells))
+    assert err.value.limit_kind == 'cold'
+    assert err.value.pressure_pa == s._P_stag_flat[3]
+
+
+def test_range_error_restores_the_entropy_and_ledger_counts(monkeypatch):
+    """A rejected call must leave the entropy and the CMB ledger ready for a retry."""
+    from aragog.solver.entropy_solver import AcceptedStateRangeError
+
+    solver = _solver(entropy_eos_copy(EOS_DIR))
+    solver.solve()
+    entry = solver._solution
+    entropy = solver._S0.copy()
+    counts = solver._cmb_ledger_counts.copy()
+
+    def reject(self, floor, start):
+        """Change the call state before the range check fails."""
+        self._solution = None
+        self._S0 += 1.0
+        self._cmb_ledger_counts['missed'] += 1
+        raise AcceptedStateRangeError('outside the EOS table')
+
+    monkeypatch.setattr(EntropySolver, '_solve_call', reject)
+    with pytest.raises(AcceptedStateRangeError, match='outside the EOS table'):
+        solver.solve()
+    assert solver._solution is entry
+    np.testing.assert_array_equal(solver._S0, entropy)
+    assert solver._cmb_ledger_counts == counts
