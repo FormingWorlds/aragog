@@ -663,7 +663,7 @@ def test_check_rheology_invariants_enforces_eos_entropy_range_and_stops_table_ex
     """_check_rheology_invariants requires every accepted state's entropy S to lie inside
     [S_min, S_max] of the loaded EOS table (raising RuntimeError naming node, time, and S),
     and stops the radiative cooling case (abe_solid.toml, T_eqm = 273 K) at 17 to 18 kyr with
-    the solution from before the call."""
+    no solution, as before the call."""
     import re
 
     from aragog.solver.cvode_jax import build_jax_rhs_and_jacobian
@@ -763,7 +763,7 @@ def test_check_rheology_invariants_enforces_eos_entropy_range_and_stops_table_ex
         return rhs_fn, jac_fn
 
     solver_cool.set_jax_cvode_factory(_factory, phase_params=pp)
-    before, entropy_before = solver_cool._solution, solver_cool._S0.copy()
+    entropy_before = solver_cool._S0.copy()
     with pytest.raises(RuntimeError) as exc_cool:
         solver_cool.solve()
     msg_cool = str(exc_cool.value)
@@ -776,8 +776,8 @@ def test_check_rheology_invariants_enforces_eos_entropy_range_and_stops_table_ex
     assert m_s is not None, f'Expected entropy S in error message, got: {msg_cool}'
     s_fail = float(m_s.group(1))
     assert s_fail < s_min
-    # the refused call leaves the solver as it was before the call
-    assert solver_cool._solution is before
+    # the refused first call leaves no solution and the entropy from before the call
+    assert solver_cool._solution is None
     np.testing.assert_array_equal(solver_cool._S0, entropy_before)
 
 
