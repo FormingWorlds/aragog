@@ -1123,14 +1123,14 @@ def compute_fluxes(
         Optional override for the entropy gradient at the CMB
         basic node (dSdr[0]). Used by the energy_balance and
         core_module core BCs, where dSdr_cmb is a state-tracked variable. When None,
-        the first interior mass-coordinate slope is converted at the core face.
-        Without an override, a mesh without ``end_gradient_factors`` copies the nearest
-        radial gradient at each end face.
+        the first interior mass-coordinate slope is converted at the core face, or
+        ``dSdr[1]`` is copied when the mesh has no ``end_gradient_factors``.
     surface_temperature : tuple or None
         ``(S_surf, dr_half)`` of a prescribed surface temperature (outer BC 5): the surface
         node takes ``S_surf`` [J/kg/K], which sets its temperature, and the gradient of
         :func:`_matched_surface_gradient`. When None, the nearest interior mass-coordinate
-        slope is converted at the surface face.
+        slope is converted at the surface face, or ``dSdr[-2]`` is copied when the mesh has no
+        ``end_gradient_factors``.
 
     Returns
     -------

@@ -1882,21 +1882,17 @@ class TestBoundaryCopies:
         P_stag = 0.5 * (P_basic[1:] + P_basic[:-1])
         dr = float(r_basic[1] - r_basic[0])
 
-        # Two d_dr matrices that share interior rows. The one with other ends flips
-        # the signs of the surface row and fills the CMB row.
+        # Two d_dr matrices with equal interior rows; the end rows are zero or have flipped signs.
         def make_ddr(other_ends: bool):
             m = jnp.zeros((n_basic, n))
             for i in range(1, n_basic - 1):
                 m = m.at[i, i - 1].set(-1.0 / dr)
                 m = m.at[i, i].set(1.0 / dr)
             if other_ends:
-                m = m.at[-1, -1].set(-1.0 / dr)  # flipped
+                m = m.at[-1, -1].set(-1.0 / dr)
                 m = m.at[-1, -2].set(+1.0 / dr)
                 m = m.at[0, 0].set(+1.0 / dr)
                 m = m.at[0, 1].set(-1.0 / dr)
-            else:
-                m = m.at[-1, -1].set(+1.0 / dr)  # conventional
-                m = m.at[-1, -2].set(-1.0 / dr)
             return m
 
         q = jnp.zeros((n_basic, n))

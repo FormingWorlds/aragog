@@ -32,7 +32,7 @@ with $A_{i\pm 1/2} = 4\pi r_{i\pm 1/2}^2$ and $V_i = \tfrac{4}{3}\pi(r_{i+1/2}^3
 - **Basic nodes** ($N+1$ radial positions, cell faces): hold radial fluxes, pressure, and the entropy gradient $\partial S/\partial r$.
 - **Staggered nodes** ($N$ radial positions, cell centres): hold the prognostic entropy $S$ as well as the diagnostic temperature, density, melt fraction, viscosity, and capacitance.
 
-At each interior basic node, Aragog first takes the slope $\partial S/\partial\xi$: the difference of the two adjacent staggered $S$ values divided by their separation in $\xi$, as in SPIDER. The two boundary nodes use the nearest interior slope. The entropy gradient $\partial S/\partial r$ is the slope times $d\xi/dr$ at the node. The CMB value comes from the state vector in the `energy_balance` and `core_module` modes, and the values at all basic nodes in the `gradient` mode. A fixed surface temperature (`outer_boundary_condition = 5`, not available in `gradient` mode) sets the surface value.
+At each interior basic node, Aragog first takes the slope $\partial S/\partial\xi$: the difference of the two adjacent staggered $S$ values divided by their separation in $\xi$, as in SPIDER. The two boundary nodes use the nearest interior slope. The entropy gradient $\partial S/\partial r$ is the slope times $d\xi/dr$ at the node. The state vector gives the CMB value in the `energy_balance` and `core_module` modes, and the values at all basic nodes in the `gradient` mode. A fixed surface temperature (`outer_boundary_condition = 5`, not available in `gradient` mode) sets the surface value.
 
 ## Mass coordinate transform
 
