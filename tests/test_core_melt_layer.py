@@ -15,6 +15,7 @@ import logging
 import math
 from types import SimpleNamespace
 
+import jax
 import numpy as np
 import pytest
 from hypothesis import HealthCheck, given, settings
@@ -40,6 +41,11 @@ CORES = {
     'earth_2': (EARTH, 0.02, 30.0),
     'small_10': (SMALL, 0.10, 60.0),
 }
+
+
+def _scaled(size):
+    """A core between the small core (0) and the Earth core (1)."""
+    return {k: SMALL[k] + size * (EARTH[k] - SMALL[k]) for k in EARTH}
 
 
 def _budget(core, x0):
@@ -314,27 +320,65 @@ def test_a_warm_start_names_the_melting_and_the_missing_mixing_once(frozen, capl
     assert '20.0 K' in notes[0] and f'{t_melt:.1f} K' in notes[0] and 'mix' in notes[0]
 
 
+# T* rises 0.9 K from the centre and then falls; T* rises 36 K from the centre to the CMB
+HALF, RISING = _scaled(0.7), {**SMALL, 'alpha': 1.2e-4}
+
+
+@pytest.mark.parametrize(
+    ('core', 'rise'), [(HALF, 0.85), (RISING, 36.55)], ids=['half', 'rising']
+)
+def test_the_solid_mass_is_the_iron_below_its_melting_point(core, rise):
+    """Where ``T*(r)`` rises outward somewhere, the solid mass at ``T`` is still the mass of the
+    iron with ``T*(r) > T``: against a sum over 20000 layers of the profile functions."""
+    budget = _budget(core, 0.02)
+    p = budget.profiles
+    shells = snow.SnowShells.from_profiles(p, budget.melting_curve)
+    melt = snow.MeltCurve(shells)
+    r = np.linspace(0.0, p.r_cmb, 20001)
+    below = np.array([float(m) for m in jax.vmap(p.enclosed_mass)(r)])
+    star = np.asarray(jax.vmap(lambda x: IronMeltingCurve.t_melt_pure(p.pressure(x)))(r))
+    star = star / np.asarray(jax.vmap(lambda x: p.adiabat(x, 1.0))(r))
+    mid, dm = 0.5 * (star[1:] + star[:-1]), np.diff(below)
+    assert star.max() - star[0] == pytest.approx(rise, abs=0.05)
+    for t in np.linspace(star.min(), star.max(), 40)[1:-1]:
+        assert float(melt.mass(t)) == pytest.approx(dm[mid > t].sum(), abs=2e-3 * below[-1])
+    assert float(melt.mass(star.max() + 1e-3)) == 0.0
+
+
 @pytest.mark.physics_invariant
-@pytest.mark.parametrize('shell', [0, 6])
-def test_an_inner_core_past_a_melting_point_that_rises_outward_stops(shell):
-    """Where ``T*(r)`` rises outward the inner core would melt from inside: the path stops with
-    a ValueError when solid iron reaches that shell, and the table of a warmer core ends above
-    the stop."""
-    budget = _budget(EARTH, 0.01)
-    shells = snow.SnowShells.from_profiles(budget.profiles, budget.melting_curve, n_shells=64)
-    shells.t_iron = shells.t_iron.copy()
-    shells.t_iron[shell + 1 :] += 200.0
-    path = snow.SnowPath(shells, 0.01, latent_heat=L, beta=BETA, step=0.5)
-    with pytest.raises(snow.MeltOrderError, match='rise') as stop:
-        path.extend(path.t_first - 60.0)
-    assert isinstance(stop.value, ValueError) and not isinstance(stop.value, RuntimeError)
-    below = np.cumsum(shells.mass)[shell]
-    assert path.inner_core[-1] <= below
-    if shell:
-        assert path.inner_core[-1] > 0.0
-        path.table(path.knots[-1] - 10.0, path.knots[2], path.t_first)
-        with pytest.raises(snow.MeltOrderError):
-            path.table(path.knots[-1] - 10.0, path.knots[-1], path.t_first)
+@pytest.mark.parametrize(
+    ('core', 'drop'), [(HALF, 40.0), (RISING, 60.0)], ids=['half', 'rising']
+)
+def test_a_core_cools_and_melts_where_its_melting_point_rises_outward(core, drop):
+    """Such a core grows its inner core on cooling as any other, and 1 call that melts it whole
+    takes its latent heat and leaves the gravitational heat. A call that ends with solid iron
+    more than ``MELT_ORDER`` above its melting point stops with a ValueError: iron would melt
+    inside the inner core. At a rise of 0.9 K no state is that far."""
+    budget = _budget(core, 0.02)
+    state = _state(budget, 0.02, step=1.0)
+    path = state.path
+    top, t_min = path.t_first + 1.0, path.t_first - drop
+    _call(budget, state, top, t_min)
+    held = state.result.inner_core
+    assert held > 0.02 * path.shells.mass.sum()
+    t_full = float(path.melt.t[-1])
+    taken = _call(budget, state, t_min, t_full + 1.0)
+    secular = float(budget.secular_capacity()) * (t_full + 1.0 - t_min)
+    assert taken == pytest.approx(secular + L * held, rel=1e-11)
+    assert state.result.inner_core == 0.0
+    inside = [t for t in np.linspace(t_min, t_full, 60)[1:-1] if path.melt.mass(t) > 0.0]
+    if core is HALF:
+        assert all(path.solid(t, t_min) >= 0.0 for t in inside)
+        return
+    centre = _t_star(budget.profiles, 0.0)
+    for t in inside:
+        if t < centre + snow.MELT_ORDER - 0.1:
+            assert path.solid(t, t_min) >= 0.0
+        elif t > centre + snow.MELT_ORDER + 0.1:
+            with pytest.raises(snow.MeltOrderError, match='melts inside') as stop:
+                _call(budget, state, t_full + 1.0, t)
+            assert not isinstance(stop.value, RuntimeError)
+    assert t_full > centre + 30.0
 
 
 def _resumed(f, saved, x0=None, **grid):
@@ -471,11 +515,6 @@ def test_the_melt_root_fires_on_the_side_it_leaves(above):
 # -- properties ------------------------------------------------------------------------------
 
 
-def _scaled(size):
-    """A core between the small core (0) and the Earth core (1)."""
-    return {k: SMALL[k] + size * (EARTH[k] - SMALL[k]) for k in EARTH}
-
-
 @pytest.mark.physics_invariant
 @settings(
     max_examples=40,
@@ -503,7 +542,7 @@ def test_the_heat_of_a_core_does_not_depend_on_its_calls(size, log_x, drop, turn
     try:
         path.extend(t_min - snow.LOOKAHEAD - 2.0 * path.step)
     except snow._STOPS:
-        if t_min <= path.knots[-2]:  # the core reaches the stop itself
+        if t_min <= path.knots[-2:][0]:  # the core reaches the stop itself
             return
     t_full = max(float(path.melt.t[-1]), path.t_first)
     temps = [top, t_min] + [t_min + u * (t_full - t_min) for u in turns]
