@@ -200,14 +200,21 @@ def test_iron_of_a_layer_melts_in_liquid_above_the_melting_point_of_iron():
     _invariants(col, 0.06, 3.0)
 
 
-def test_a_state_the_passes_approach_without_end_stops(monkeypatch):
+@pytest.mark.physics_invariant
+def test_a_state_that_the_passes_only_approach_is_solved_directly(monkeypatch):
     """The sulfur just suffices: the only state puts 0.03 in shells 1 and 2 and leaves shell 0
-    without sulfur, which the passes approach as 1 / n. The knot stops at the pass limit with the
-    no-end message, not with the sulfur budget."""
+    without sulfur, which the passes approach as 1 / n. The direct solve finds it; the passes
+    alone stop at their limit with the no-end message, not with the sulfur budget."""
     monkeypatch.setattr(snow, '_MAX_PASSES', 2000)
+    x_on = np.array([0.0, 0.03, 0.02])
     col = _column([1.0, 1.0, 1.0], 0.02)
+    snow.advance(col, x_on)
+    np.testing.assert_allclose(col.s / col.m, [0.0, 0.03, 0.03], rtol=0, atol=1e-15)
+    assert col.m_ic == 0.0 and list(col.kind) == [snow.LIQUID, snow.ZONE, snow.LIQUID]
+    _invariants(col, 0.06, 3.0)
+    monkeypatch.setattr(snow, '_solve_zones', lambda *_: None)
     with pytest.raises(snow.ShellStateError, match='no end state in 2000 passes') as err:
-        snow.advance(col, np.array([0.0, 0.03, 0.02]))
+        snow.advance(_column([1.0, 1.0, 1.0], 0.02), x_on)
     assert 'needs' not in str(err.value)
 
 

@@ -590,43 +590,46 @@ def _pass(col: Column, f: np.ndarray) -> bool:
 
 
 def _solve_zones(col: Column, f: np.ndarray) -> Column | None:
-    """The fixed point of zones over runs of liquid in 1 step, or None.
+    """The fixed point of the present zones and liquid runs in 1 step, or None.
 
-    Zones over liquid hotter than its freezing composition shed iron that melts in the liquid,
-    and the volume rule lifts liquid back into them, so the passes approach the fixed point only
-    as 1 / n. At the fixed point each block of zones fills its room on its freezing composition
-    and the liquid run directly below it takes the rest of the sulfur. The state is returned
-    only when 1 more pass changes nothing; a block that needs more sulfur than it and the liquid
-    run below it hold gives None, and the passes go on.
+    The passes trade iron and sulfur between the inner core, the zones and the runs of liquid, and
+    approach the fixed point slowly where the kinds of the shells no longer change. There each
+    shell fills its room, each zone is on its freezing composition, and a run is at least as rich
+    as the zone directly below it and as the ``F`` of each of its shells. A run takes the sulfur
+    that this needs from the next run below, from the top of the core downward. The run on the
+    inner core has none below: where it is poorer than the ``F`` of its lowest shell, the inner
+    core takes the iron that brings it there, inside that shell. The state is returned only when
+    1 more pass changes nothing.
     """
     out = col.copy()
     room = out.mass - out.solid()
-    n, i, changed = out.mass.size, 0, False
-    while i < n:
-        if out.kind[i] != LIQUID:
-            i += 1
-            continue
-        lo, hi = _liquid_run(out, i)
-        z = hi + 1
-        while z < n and out.kind[z] == ZONE:
-            z += 1
-        if z > hi + 1:
-            run, zones = slice(lo, hi + 1), slice(hi + 1, z)
-            m_run = math.fsum(out.m[run]) + math.fsum(out.m[zones]) - math.fsum(room[zones])
-            if abs(m_run - math.fsum(room[run])) > 1e-12 * out.mass.sum():
+    if abs(math.fsum(out.m) - math.fsum(room[out.kind != SOLID])) > 1e-12 * out.mass.sum():
+        return None
+    front, top, need = _lowest_live(out), out.mass.size, 0.0
+    ends = np.flatnonzero(np.diff(out.kind == LIQUID, prepend=False, append=False))
+    for lo, stop in zip(ends[-2::-2], ends[::-2]):
+        run, zones = slice(lo, stop), slice(stop, top)
+        held = f[zones] * room[zones]
+        s_run = _sum(out.s[lo:top]) - _sum(held) - need
+        limit = f[lo] if lo == front else max(f[lo - 1], f[run].max())
+        need = max(limit * _sum(room[run]) - s_run, 0.0)
+        if lo == front and limit > 0.0:
+            grown = need / limit
+            if grown >= room[lo]:
                 return None
-            s_run = math.fsum(out.s[run]) + math.fsum(out.s[zones])
-            s_run -= math.fsum(f[zones] * room[zones])
-            if s_run < -TOL * m_run:
-                return None
-            x_run = max(s_run, 0.0) / math.fsum(room[run])
-            if np.any(x_run < f[run] - TOL):
-                return None
-            out.m[zones], out.s[zones] = room[zones], f[zones] * room[zones]
-            out.m[run], out.s[run] = room[run], room[run] * x_run
-            changed = True
-        i = z
-    return out if changed and not _pass(out.copy(), f) else None
+            room[lo] -= grown
+            out.m_ic += grown
+        elif lo != front:
+            s_run += need
+        r_run = _sum(room[run])
+        x = max(s_run, 0.0) / r_run
+        if s_run < -TOL * r_run or np.any(x < f[run] - TOL):
+            return None
+        out.s[zones], out.s[run], top = held, room[run] * x, lo
+    if top != front:
+        return None
+    out.m[front:] = room[front:]
+    return out if not _pass(out.copy(), f) else None
 
 
 def _sulfur_budget(col: Column, f: np.ndarray) -> None:
