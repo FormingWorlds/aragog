@@ -17,6 +17,7 @@ from scipy.optimize import brentq
 from aragog.core.budget import CoreEnergyBudget
 from aragog.core.melting import IronMeltingCurve
 from aragog.core.module import build_core_module_budget
+from tests.conftest import assert_figure_legend_below
 from tests.test_core_nimmo_benchmarks import GYR, L_H, MODELS, T_C, _curve, _profiles
 
 pytestmark = pytest.mark.unit
@@ -50,7 +51,7 @@ def _released(capacity, t0, t_onset, n=400):
 
 @pytest.mark.reference_pinned
 @pytest.mark.physics_invariant
-def test_the_published_earth_core_run_backward():
+def test_the_published_earth_core_run_backward(validation_plot):
     """10 TW into the core of ch. 8.02 from today (4180 K) melts its inner core after the printed
     0.73 Gyr and 23e28 J to 5 %, with the printed secular (6 %), latent (2 %) and gravitational
     (2 %) parts; 10 TW out for the same time returns the core to 1e-3 K and 10 m. A core that
@@ -94,9 +95,38 @@ def test_the_published_earth_core_run_backward():
     # wrong cores: no phase change, and no latent heat
     for wrong in (terms['secular'], total - terms['latent']):
         assert wrong / Q_IN / GYR < 0.7 * PRINTED_AGE
-    t_back = float(run(t_top, -Q_IN, age).y[0, -1])
+    cool = run(t_top, -Q_IN, age)
+    t_back = float(cool.y[0, -1])
     assert t_back == pytest.approx(T_C, abs=1e-3)
     assert float(b.r_icb(t_back)) == pytest.approx(float(b.r_icb(T_C)), abs=10.0)
+
+    def figure():
+        import matplotlib.pyplot as plt
+
+        fig, axes = plt.subplots(2, 1, figsize=(5.0, 6.4), sharex=True)
+        radius = jax.vmap(b.r_icb)
+        for sol, start, style, label in (
+            (warm, 0.0, '-', '10 TW into the core'),
+            (cool, age, '--', '10 TW out of the core'),
+        ):
+            years = start + np.linspace(0.0, age, 60)
+            temp = np.interp(years - start, sol.t, sol.y[0])
+            axes[0].plot(years, temp, style, label=label)
+            axes[1].plot(years, np.asarray(radius(temp)) / 1e3, style, label=label)
+        (mark,) = axes[1].plot(PRINTED_AGE, 0.0, 's', label='printed: no inner core')
+        axes[1].plot(0.0, 1220.0, 'o', color=mark.get_color(), label='printed: today')
+        axes[0].set_ylabel(r'$T_\mathrm{cmb}$ (K)')
+        axes[1].set_ylabel('radius (km)')
+        axes[1].set_xlabel('time (Gyr)')
+        handles, labels = axes[1].get_legend_handles_labels()
+        fig.tight_layout(rect=(0.0, 0.1, 1.0, 1.0))
+        fig.legend(handles, labels, loc='lower center', ncol=2, fontsize=8, frameon=False)
+        assert_figure_legend_below(fig)
+        top, low = (ax.yaxis.label.get_window_extent() for ax in axes)
+        assert not top.overlaps(low)
+        return fig
+
+    validation_plot(figure, 'core_melt_earth_backward')
 
 
 CORES = {

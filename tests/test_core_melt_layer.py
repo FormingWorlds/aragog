@@ -27,6 +27,7 @@ from aragog.core import iron_snow as snow
 from aragog.core.melting import IronMeltingCurve
 from aragog.core.module import build_core_module_budget
 from aragog.solver import cvode
+from tests.conftest import assert_figure_legend_below
 
 pytestmark = pytest.mark.unit
 
@@ -122,6 +123,76 @@ def test_the_inner_core_melts_at_the_melting_point_of_iron_at_its_surface(frozen
     fine = snow.SnowShells.from_profiles(p, frozen.budget.melting_curve)
     assert snow.MeltCurve(fine).temperature(mass) == pytest.approx(want, abs=1e-3)
     assert min(want - frozen.path.t_first, want - frozen.t_min) > 50.0
+
+
+@pytest.mark.reference_pinned
+@pytest.mark.physics_invariant
+def test_a_core_with_sulfur_melts_back_on_the_melting_point_of_iron(validation_plot):
+    """An Earth core with 1 wt% S freezes for 60 K and warms until its inner core is gone. The
+    solid stays, bit for bit, until pure iron melts at its surface. Above that it is the mass
+    inside the radius where ``T_Fe(P(r)) = tau(r) T``, from the profile functions, to 1e-3 of
+    the largest inner core, and the core takes ``C_sec dT`` and the latent heat of the melt, to
+    1e-3. Without the latent heat it misses by over 10 %."""
+    core, x0, drop = CORES['earth_1']
+    budget = _budget(core, x0)
+    p, state = budget.profiles, _state(budget, x0, n_shells=200)
+    path, t_min = state.path, state.path.t_first - drop
+    _call(budget, state, path.t_first + 5.0, t_min)
+    held, t_melt, _ = path.held(t_min)
+    total, t_full = float(p.enclosed_mass(p.r_cmb)), float(path.melt.t[-1])
+    temps = np.r_[t_min, 0.5 * (t_min + t_melt), np.linspace(t_melt, t_full + 10.0, 14)]
+    solid, heat = [held], [0.0]
+    for a, b in zip(temps, temps[1:]):
+        heat.append(heat[-1] + _call(budget, state, a, b))
+        solid.append(state.result.inner_core)
+    solid, heat = np.array(solid), np.array(heat)
+    centre = _t_star(p, 1.0)
+    want = [held if t <= t_melt else 0.0 for t in temps]
+    for k in np.flatnonzero((temps > t_melt) & (temps < centre)):
+        r = brentq(lambda x: _t_star(p, x) - temps[k], 1.0, p.r_cmb, xtol=1e-6)
+        want[k] = float(p.enclosed_mass(r))
+    want = np.array(want)
+    assert np.all(solid[temps < t_melt] == held) and held > 0.05 * total and solid[-1] == 0.0
+    assert np.abs(solid - want).max() <= 1e-3 * held
+    secular = float(budget.secular_capacity()) * (temps - t_min)
+    np.testing.assert_allclose(heat[1:], (secular + L * (held - want))[1:], rtol=1e-3)
+    assert secular[-1] < 0.9 * heat[-1]
+
+    def figure():
+        import matplotlib.pyplot as plt
+
+        fig, axes = plt.subplots(2, 1, figsize=(5.0, 6.4), sharex=True)
+        fine = np.linspace(t_min, temps[-1], 120)
+        warm = np.array([path.solid(t, t_min) for t in fine])
+        on = path.knots >= t_min
+        axes[0].plot(path.knots[on], path.inner_core[on] / total, '--', label='cooling')
+        axes[0].plot(fine, warm / total, '-', label='warming')
+        axes[0].plot(temps, want / total, 'o', mfc='none', label='profile functions')
+        axes[0].set_ylabel('inner core / M')
+        rate = float(budget.secular_capacity())
+        axes[1].plot([], [])  # keeps the colour of each kind of line
+        axes[1].plot(fine, (rate * (fine - t_min) + L * (held - warm)) / 1e28, '-')
+        axes[1].plot(temps, (secular + L * (held - want)) / 1e28, 'o', mfc='none')
+        axes[1].plot(temps[[0, -1]], secular[[0, -1]] / 1e28, ':', label='no latent heat')
+        axes[1].set_ylabel(r'heat ($10^{28}$ J)')
+        axes[1].set_xlabel(r'$T_\mathrm{cmb}$ (K)')
+        handles, labels = axes[0].get_legend_handles_labels()
+        more = axes[1].get_legend_handles_labels()
+        fig.tight_layout(rect=(0.0, 0.1, 1.0, 1.0))
+        fig.legend(
+            handles + more[0],
+            labels + more[1],
+            loc='lower center',
+            ncol=2,
+            fontsize=8,
+            frameon=False,
+        )
+        assert_figure_legend_below(fig)
+        top, low = (ax.yaxis.label.get_window_extent() for ax in axes)
+        assert not top.overlaps(low)
+        return fig
+
+    validation_plot(figure, 'core_melt_sulfur_cycle')
 
 
 @pytest.mark.physics_invariant

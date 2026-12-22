@@ -75,7 +75,7 @@ The code applies the rules in passes (`aragog.core.iron_snow.advance`): the step
 
 ### What the code checks in each step
 
-At the start of each step the code checks that the liquid, the sulfur, the inner core and the potential hold only finite values. At the end of each step it checks them again, and that each shell keeps its mass, that iron and sulfur close, that no liquid shell or zone is cold or holds more sulfur than the one above it, that the shell on the inner core is not a zone, and that the liquid on a growing inner core holds no more sulfur than the $F$ that stopped the front. A failed check stops the run with an error. The rules assume a column that a step of the model reaches. From other columns, such as liquid under a leaner zone or a zone above its $F$, a step can stop with the check of the front. It can also end without a stop in a state that passes every check but differs from the end state of the same column with its runs of liquid mixed first, because the sweep can let a zone use a shell of a run of liquid before that run mixes.
+At the start of each step the code checks that the liquid, the sulfur, the inner core and the potential hold only finite values. At the end of each step it checks them again, and that each shell keeps its mass, that iron and sulfur close, that no liquid shell or zone is cold or holds more sulfur than the one above it, that the shell on the inner core is not a zone, and that the liquid on a growing inner core holds no more sulfur than the $F$ that stopped the front. A failed check stops the run with a `ShellStateError`. The rules assume a column that a step of the model reaches. From other columns, such as liquid under a leaner zone or a zone above its $F$, a step can stop with the check of the front. It can also end without a stop in a state that passes every check but differs from the end state of the same column with its runs of liquid mixed first, because the sweep can let a zone use a shell of a run of liquid before that run mixes.
 
 The shell on the inner core is the front shell whatever its label: a zone there takes part in the step at the inner core as liquid, so its label never changes the result, and the code ends each step with that shell liquid. For a zone above it, the label is part of the state: a zone and a liquid shell with the same composition can end a step differently.
 
@@ -107,11 +107,27 @@ All new solid sinks out of the layer where it forms within the step and melts be
 
 The steps form a fixed grid in $T_\mathrm{cmb}$ that starts at the first crystals, so the steps do not depend on where the solver starts or ends a call: 10 short calls build the same steps as 1 long call. The model stores the released heat $H$ at each step. The solver reads it as a smooth table (a monotone cubic interpolant) in the cooling $u = T_\mathrm{first} - T_\mathrm{cmb}$, where $T_\mathrm{first}$ is the temperature of the first crystals. The core heat capacity is the secular capacity plus $\mathrm{d}H/\mathrm{d}u = -\mathrm{d}H/\mathrm{d}T_\mathrm{cmb}$ below the lowest temperature reached, and the secular capacity alone above it.
 
-The model keeps the lowest core temperature that a run has reached. Heat is released only below it.
+The rules freeze a shell at the $F$ of its centre, so their inner core grows in steps of 1 shell. A run uses a smooth surface instead: it lies between the shell centres, where the liquid on it is on its liquidus, as in Labrosse (2015)[^cite-labrosse2015] Eqs. 12 to 14. It is at most half a shell width from the surface of the rules. Where zones lie on the inner core, their sulfur sets its size without steps, and the run uses the inner core of the rules. The heat $H$ belongs to the inner core that the run uses.
+
+After each call the solver compares the heat that the core lost with the heat that flowed out of it. A difference above 0.1 % of the heat flows stops the run with a `CoreHeatError`.
 
 The table of a call ends 1 step before its last step. Below the last step it gives the values of that step and does not extrapolate. When the solver tries a state below the last step, the right-hand side returns a recoverable failure and CVODE retries a shorter step, so the heat of every accepted step comes from the table. Only the root function, which finds the end of the table, reads the values below the last step. The code also checks the states that a call returns: one below the last step stops the run with an error.
 
 The table reaches 50 K below the lowest core temperature, so a step ahead of the core can reach the eutectic, run short of sulfur or pass the density bound (see below). The table then ends 2 steps above that step, and the run stops when the core reaches that end; with fewer than 3 valid steps, it stops at once. A step with no end state stops the run at once.
+
+## When the core warms
+
+What happens to the crystals when the core heats up again? The solid inner core stays until pure iron melts at its surface. Then it shrinks from the surface, and it takes back the latent heat that it released.
+
+Iron at radius $r$ melts when the core temperature reaches
+
+$$
+T^*(r) = \frac{T_\mathrm{Fe}(P(r))}{a(r)},
+$$
+
+where $a(r)$ is the ratio of the adiabatic temperature at $r$ to $T_\mathrm{cmb}$. The inner core at $T_\mathrm{cmb}$ is the iron with $T^*(r) > T_\mathrm{cmb}$, but never more than at the lowest temperature reached. Sulfur lowers the temperature at which the inner core freezes, not the one at which its pure iron melts. So a core with sulfur must warm by a finite interval before its inner core melts. For the core with 2 wt% S of the [tutorial](../Tutorials/core_iron_snow.md#4-the-same-core-when-it-warms), cooled 100 K below its first crystals, this interval is 702 K.
+
+The melt is pure iron. It is denser than the liquid with sulfur above it, so it stays at the bottom and no shell changes its sulfur. The core takes the latent heat $L \, \Delta m_\mathrm{ic}$ and no gravitational energy. Above the lowest temperature reached, the inner core and the heat are functions of $T_\mathrm{cmb}$ alone: a core that cools again freezes on the same curve. A full cycle leaves the gravitational energy of the layered sulfur as the only net heat.
 
 ## Bounds and what happens outside them
 
@@ -119,7 +135,8 @@ The table reaches 50 K below the lowest core temperature, so a step ahead of the
 - **Too little sulfur.** When the lowest shell that is not solid is at or above the melting point of pure iron, its $F$ is 0 and the inner core cannot grow. Each shell must then hold at least its $F$ and no more sulfur than the shell above it, which needs at least $\sum_i (\Delta m_i - \chi_i) \max_{j \le i} F_j$, summed from that shell up. With a shortfall above the summed tolerance of the rules, $10^{-13} \sum_k (k + 1)(\Delta m_k - \chi_k)$ with $k = 0$ at that shell, the run stops and gives the sulfur held and needed. A smaller shortfall can stop it with the closure check of sulfur, or after 100,000 passes.
 - **Density bound.** The core alloy density law holds for $1 - \beta x \geq 0.8$. A bulk composition below it is refused, and a liquid shell that passes it stops the run.
 - **No end state.** The passes can approach a state without reaching it. Every 200 passes the code tries to solve each block of zones over a run of liquid directly; when that gives no state, the passes go on, and a column with no end state stops after 100,000 passes. A check on many columns of 4 shells with hard patterns of $F$ finds such columns, and a test holds one of 3 shells; no core path in the tests stops this way.
-- **Warming.** When the core warms, the crystals do not melt and the zones do not mix: a call that starts above the lowest temperature reached keeps the shells until the core cools below it again. The first such call after each new lowest temperature gives a warning.
+- **Warming.** The first call that starts above the lowest temperature reached gives a warning with the temperature at which the inner core starts to melt. In a small core with a large thermal expansivity, $T^*$ can rise outward, so the centre melts first. A call that ends with iron in the inner core more than 5 K above its melting point stops with a `MeltOrderError`.
+- **Traces of sulfur.** With 0.01 wt% S, a step of 0.125 K changes $F$ by a tenth of itself. In a core whose $T^*$ is almost flat near the centre, the step can then freeze more iron than the front can hold. The check of the front stops such a run with a `ShellStateError`. A smaller step gives the right inner core.
 - **Start below the first crystals.** Such a run has no shell history and stops.
 
 ## Limits
@@ -132,10 +149,12 @@ The table reaches 50 K below the lowest core temperature, so a step ahead of the
 - The shells are built once, from the core structure at the start of the run. A new core structure after the first crystals stops the run.
 - The model keeps the state of the shells in memory. After a call that grew crystals, the next call must start at the end of that call or at its start, bit for bit; when both have the same temperature, it starts from the end. A start below the lowest temperature reached stops the run, because it would skip the heat of the crystals between them.
 - With sulfur, the shells hold the inner core. So the budget raises an error for the inner-core radius, the onset and freeze-out temperatures, the superheat, the nucleation factor, the regime code and the entropy margin of the inner core at the centre, and `CoreModule` refuses the budget.
+- The model leaves out the slow dissolution of solid iron below its melting point and any mixing of the layers while the core is warm.
 - The shells assume that convection keeps each run of liquid shells mixed. Where the core conducts more heat than the CMB removes, this is an assumption.
 
 **Where this is checked.** [Falling iron crystals](../Validation/core_iron_snow.md).
 
 [^cite-breuer2015]: D. Breuer, T. Rueckriemen, T. Spohn, *[Iron snow, crystal floats, and inner-core growth: modes of core solidification and implications for dynamos in terrestrial planets and moons](https://doi.org/10.1186/s40645-015-0069-y)*, Progress in Earth and Planetary Science, 2, 39, 2015. [SciX](https://scixplorer.org/abs/2015PEPS....2...39B/abstract).
 [^cite-ruckriemen2015]: T. Rückriemen, D. Breuer, T. Spohn, *[The Fe snow regime in Ganymede's core: A deep-seated dynamo below a stable snow zone](https://doi.org/10.1002/2014JE004781)*, Journal of Geophysical Research: Planets, 120, 1095-1118, 2015. [SciX](https://scixplorer.org/abs/2015JGRE..120.1095R/abstract).
+[^cite-labrosse2015]: S. Labrosse, *[Thermal evolution of the core with a high thermal conductivity](https://doi.org/10.1016/j.pepi.2015.02.002)*, Physics of the Earth and Planetary Interiors, 247, 36-55, 2015. [SciX](https://scixplorer.org/abs/2015PEPI..247...36L/abstract).
 [^cite-daviespommier2018]: C. J. Davies, A. Pommier, *[Iron snow in the Martian core?](https://doi.org/10.1016/j.epsl.2017.10.026)*, Earth and Planetary Science Letters, 481, 189-200, 2018. [SciX](https://scixplorer.org/abs/2018E%26PSL.481..189D/abstract).

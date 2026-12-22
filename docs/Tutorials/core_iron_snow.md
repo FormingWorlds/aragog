@@ -1,8 +1,8 @@
 # Falling iron crystals in a core with sulfur
 
-This tutorial follows a core with 2 wt% S (percent by mass) as it cools below its first crystals, with `freezing = 'fall'`. Steps 1 to 3 need an installed aragog and nothing else: they use no EOS tables. The model is explained in [falling iron crystals](../Explanations/core_iron_snow.md).
+This tutorial follows a core with 2 wt% S (percent by mass) as it cools below its first crystals, with `freezing = 'fall'`. Steps 1 to 4 need an installed aragog and nothing else: they use no EOS tables. The model is explained in [falling iron crystals](../Explanations/core_iron_snow.md).
 
-The steps find where the first crystals form, step the shells down in temperature, and show the configuration for a run.
+The steps find where the first crystals form, step the shells down in temperature, warm the core again, and show the configuration for a run.
 
 ## 1. The first crystals
 
@@ -80,7 +80,29 @@ $M$ is the core mass. In the first 10 K, no iron reaches the centre: the crystal
 
 Between the steps, the path reads its values from the stored steps. So `inner_core_at` and `released_at` need a step on each side, and the call goes 1 step past 100 K.
 
-## 4. Falling crystals in a run
+## 4. The same core when it warms
+
+This step takes the core at 100 K below its first crystals and warms it. `held` gives the inner core at the lowest temperature reached and the core temperature at which it starts to melt. `solid` gives the inner core at a higher temperature.
+
+```python
+t_min = path.t_first - 100.0
+mass, t_melt, _ = path.held(t_min)
+print(f'lowest T_cmb {t_min:.1f} K: inner core {mass / M:.4f} M, melts above {t_melt:.1f} K')
+for t in (t_melt - 1.0, t_melt + 10.0, t_melt + 25.0, float(path.melt.t[-1])):
+    print(f'T_cmb {t:.1f} K: inner core {path.solid(t, t_min) / M:.4f} M')
+```
+
+```text
+lowest T_cmb 3951.1 K: inner core 0.1636 M, melts above 4653.4 K
+T_cmb 4652.4 K: inner core 0.1636 M
+T_cmb 4663.4 K: inner core 0.1369 M
+T_cmb 4678.4 K: inner core 0.0955 M
+T_cmb 4715.1 K: inner core 0.0000 M
+```
+
+The inner core stays whole while the core warms by 702 K, because its iron is pure and melts at a higher temperature than the liquid with sulfur freezes. Above that temperature it melts from its surface, and it is gone 62 K higher ([when the core warms](../Explanations/core_iron_snow.md#when-the-core-warms)).
+
+## 5. Falling crystals in a run
 
 A run of the mantle with this core needs a full configuration file, for example a copy of the bundled `src/aragog/cfg/abe_solid.toml`, and the EOS tables of that file. In it, select the core module, add the settings of step 1, and select the CVODE solver (with sundials4py installed) with the NumPy right-hand side:
 
@@ -102,4 +124,4 @@ solver_method = "cvode"
 use_jax_jacobian = false
 ```
 
-These keys replace the values of the same keys in the file; keep the other keys. The mantle of this file reaches from 5,371 km to 6,371 km, so the core of the run is larger than the core of steps 1 to 3 and its mantle is thinner: its CMB pressure is 43.4 GPa and its first crystals form at 3,302 K, not 4,051 K. The model takes only sulfur as light element, and the [limits](../Explanations/core_iron_snow.md#limits) list the other settings that it refuses.
+These keys replace the values of the same keys in the file; keep the other keys. The mantle of this file reaches from 5,371 km to 6,371 km, so the core of the run is larger than the core of steps 1 to 4 and its mantle is thinner: its CMB pressure is 43.4 GPa and its first crystals form at 3,302 K, not 4,051 K. The model takes only sulfur as light element, and the [limits](../Explanations/core_iron_snow.md#limits) list the other settings that it refuses.

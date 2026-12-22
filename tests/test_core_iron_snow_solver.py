@@ -296,8 +296,8 @@ def test_the_core_ledger_closes_through_the_first_crystals(eos, centre_end):
 @pytest.mark.physics_invariant
 def test_the_ledger_closes_where_the_sweep_acts(eos, centre_end):
     """A core that freezes from the top in zones, a regime the centre model refuses: the call
-    books the secular heat and the heat of the path, and the ledger closes. The ledger bound is
-    provisional, as in the call through the first crystals."""
+    books the secular heat and the heat of the path, and the ledger closes to twice the miss of
+    the centre model on its 60 yr call (``centre_end``)."""
     s = _solver(eos, 100.0, core=SNOW)
     s.solve()
     out = s.get_state()

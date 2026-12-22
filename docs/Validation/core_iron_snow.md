@@ -2,7 +2,7 @@
 
 ## What this page checks
 
-This page checks the model of falling iron crystals in a core with sulfur, `freezing = 'fall'` ([explanation](../Explanations/core_iron_snow.md)): where iron freezes in the core, how large the inner core grows, and how much heat the crystals release as the core cools. Validation here means that a test runs the code on a case where the right answer is known from another source, and checks that the code gives that answer. The sources are a hand calculation from the sulfur balance, a second program that implements the same rules apart from Aragog, and the inner-core model that Aragog uses with `freezing = 'centre'`. A wrong rule gives a wrong inner-core size and a wrong heat release, and both change how fast the core cools and the heat flow into the mantle. Each case says why the check exists, what it tests, how we know the right answer and why it matters, then shows a plot and the test details.
+This page checks the model of falling iron crystals in a core with sulfur, `freezing = 'fall'` ([explanation](../Explanations/core_iron_snow.md)): where iron freezes in the core, how large the inner core grows, how much heat the crystals release as the core cools, and how the inner core melts when the core warms. Validation here means that a test runs the code on a case where the right answer is known from another source, and checks that the code gives that answer. The sources are a hand calculation from the sulfur balance, a second program that implements the same rules apart from Aragog, the inner-core model that Aragog uses with `freezing = 'centre'`, the melting point of pure iron on the core profile, and a published energy budget of the core of the Earth. A wrong rule gives a wrong inner-core size and a wrong heat release, and both change how fast the core cools and the heat flow into the mantle. Each case says why the check exists, what it tests, how we know the right answer and why it matters, then shows a plot and the test details.
 
 ## The core of the tests
 
@@ -144,3 +144,47 @@ The [tutorial](../Tutorials/core_iron_snow.md) uses the default profile (length 
     - Tolerance: $10^{-6}$ of the core mass in inner core and $10^{-5}$ relative in heat, at each of 400 kelvins.
     - Test id: `tests/test_core_iron_snow_slow.py::test_path_matches_the_independent_program` (slow tier)
     - Command: `pytest -o "addopts=" -m slow tests/test_core_iron_snow_slow.py -k independent_program`
+
+## A core with sulfur that warms
+
+**Why this check exists.** A core that heats up again must melt its inner core at the right temperature and take back the latent heat. A code that melts the inner core at the temperature where it froze, or that leaves the latent heat out, would warm the core at the wrong rate.
+
+**What it tests.** An Earth core with 1 wt% S cools 60 K below its first crystals and then warms until no solid is left. The solid must stay unchanged until pure iron melts at the surface of the inner core. Above that temperature, the solid must be the iron that lies inside the radius $r$ where $T_\mathrm{Fe}(P(r)) = a(r) \, T_\mathrm{cmb}$. Here $T_\mathrm{Fe}$ is the melting point of pure iron, and $a(r)$ is the ratio of the adiabatic temperature to the temperature $T_\mathrm{cmb}$ of the core-mantle boundary. The core must take the secular heat plus the latent heat of the melt.
+
+**How we know the right answer.** The test finds the radius from the pressure, the adiabat and the melting curve of the continuous profile, without the shells. The mass inside this radius gives the solid and the latent heat.
+
+**Why it matters.** The heat that the melting inner core takes slows the warming of the core, and so changes the heat flow into the mantle.
+
+![Inner core and heat taken against the core temperature for a core with 1 wt% S that cools and warms again.](../assets/validation/core_melt_sulfur_cycle.svg#only-light)
+![Inner core and heat taken against the core temperature for a core with 1 wt% S that cools and warms again.](../assets/validation/core_melt_sulfur_cycle_dark.svg#only-dark)
+
+**How to read the plot.** The x axis is the temperature of the core-mantle boundary. The top panel shows the inner core as a fraction of the core mass $M$. Dashed: the inner core that grows while the core cools. Solid: the core that warms; the flat part is the interval in which nothing melts. Circles: the solid from the profile functions, which the test asserts. The lower panel shows the heat that the core takes from its lowest temperature on, and the dotted line leaves out the latent heat. A pass puts the circles on the solid lines.
+
+??? info "Test details"
+    - Reference: melting point of pure iron on the profile functions, by root finding.
+    - Tolerance: the solid to $10^{-3}$ of the largest inner core, and unchanged bit for bit below the melting temperature; the heat to $10^{-3}$.
+    - Test id: `tests/test_core_melt_layer.py::test_a_core_with_sulfur_melts_back_on_the_melting_point_of_iron` (unit tier)
+    - Command: `pytest -o "addopts=" tests/test_core_melt_layer.py -k melts_back`
+
+## A published Earth core run backward
+
+**Why this check exists.** The melting of an inner core must take as much heat as its growth released. The growth of the inner core of the Earth is published, so the same core run backward is a published case of melting.
+
+**What it tests.** The Earth core of Nimmo (2015a)[^cite-nimmo2015a] with its present inner core and the default `freezing = 'centre'`. A constant heat flow of 10 TW into the core warms it until the inner core is gone. Then 10 TW out of the core cools it for the same time.
+
+**How we know the right answer.** Table 5 of the chapter gives the heat from the first solid to today, $23 \times 10^{28}$ J, and the time, 0.73 Gyr. It also gives the secular, latent and gravitational parts of the heat.
+
+**Why it matters.** This ties the melting of the inner core to published energies. The melting of a core with sulfur uses the same latent heat term.
+
+![Core temperature and inner-core radius against time for 10 TW into the core and then 10 TW out of it.](../assets/validation/core_melt_earth_backward.svg#only-light)
+![Core temperature and inner-core radius against time for 10 TW into the core and then 10 TW out of it.](../assets/validation/core_melt_earth_backward_dark.svg#only-dark)
+
+**How to read the plot.** The x axis is the time from today, first with 10 TW into the core (solid) and then with 10 TW out of it (dashed). The top panel shows the temperature of the core-mantle boundary, the lower panel the radius of the inner core. The square is the published time without an inner core, and the circle is the radius of the inner core today, 1,220 km. A pass puts the end of the solid line within 5 % of the time of the square, and the dashed line ends at the radius where the solid line starts.
+
+??? info "Test details"
+    - Reference: Nimmo (2015a), Table 5, p. 46.
+    - Tolerance: 5 % in time and total heat; 6 % (secular), 2 % (latent) and 2 % (gravitational) in the parts; the return to $10^{-3}$ K and 10 m.
+    - Test id: `tests/test_core_warming.py::test_the_published_earth_core_run_backward` (unit tier)
+    - Command: `pytest -o "addopts=" tests/test_core_warming.py -k run_backward`
+
+[^cite-nimmo2015a]: Nimmo, F., *[Energetics of the Core](https://doi.org/10.1016/b978-0-444-53802-4.00139-1)*, in Schubert, G. (ed.), Treatise on Geophysics, 2nd edition, Elsevier, 8, ch. 8.02, 27-55, 2015.
