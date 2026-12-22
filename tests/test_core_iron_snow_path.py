@@ -608,6 +608,50 @@ def test_the_direct_solve_keeps_the_states_the_passes_reach(monkeypatch):
 
 
 @pytest.mark.physics_invariant
+@pytest.mark.timeout(180)
+def test_the_direct_solve_moves_the_inner_core_and_stacked_runs(monkeypatch):
+    """A core with 3 wt% S on 100 shells: at about 73 K below its first crystals, the zones lie
+    over 2 runs of liquid and the inner core grows, and the passes alone need up to about 750
+    passes. The direct solve ends each knot by pass 200, with the same kinds of shell and, from
+    the same start, the same inner core to 1e-11 of the core mass and the same heat to 1e-9."""
+    path = _path(0.03, n_shells=100, step=0.125)
+    solve, rule_pass, count = snow._solve_zones, snow._pass, [0]
+
+    def counted(col, f):
+        count[0] += 1
+        return rule_pass(col, f)
+
+    def knot(col, f, direct):
+        monkeypatch.setattr(snow, '_solve_zones', solve if direct else lambda *_: None)
+        monkeypatch.setattr(snow, '_pass', counted)
+        count[0] = 0
+        advance(col, f)
+        monkeypatch.setattr(snow, '_pass', rule_pass)
+        return count[0]
+
+    def both(col, f):
+        fast = col.copy()
+        n_slow = knot(col, f, False)
+        if n_slow <= snow._SOLVE_AFTER:
+            return
+        rows.append((n_slow, knot(fast, f, True), fast, col.copy()))
+
+    advance, rows, total = snow.advance, [], path.shells.mass.sum()
+    monkeypatch.setattr(snow, 'advance', both)
+    path.extend(path.t_first - 74.0)
+    assert max(n for n, *_ in rows) > 3 * snow._SOLVE_AFTER
+    for _, n_fast, fast, slow in rows:
+        assert n_fast <= snow._SOLVE_AFTER + 1
+        np.testing.assert_array_equal(fast.kind, slow.kind)
+        assert abs(fast.m_ic - slow.m_ic) <= 1e-11 * total
+        heat = [LATENT * c.m_ic + BETA * (c.moment() - path.moment[0]) for c in (fast, slow)]
+        assert heat[0] == pytest.approx(heat[1], rel=1e-9)
+    last = rows[-1][2]
+    runs = np.flatnonzero(np.diff(last.kind == snow.LIQUID, prepend=False)).size
+    assert last.m_ic > 0.0 and runs >= 3  # both ends of the lower run, a start of the upper
+
+
+@pytest.mark.physics_invariant
 def test_table_capacity_integrates_to_the_released_heat():
     """The capacity the core rate takes from the table integrates to the released heat that
     the ledger books, on cubic pieces across many knots, and is 0 above the lowest
