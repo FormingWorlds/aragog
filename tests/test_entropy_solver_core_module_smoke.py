@@ -528,6 +528,39 @@ def test_a_call_across_the_onset_converges_with_the_tolerance(shared_eos, strati
 
 
 @needs_cvode
+@pytest.mark.parametrize(
+    'params, analytic, n_warned',
+    [(CORE_MODULE_PARAMS, False, 0), (STRATIFIED_PARAMS, True, 0), (STRATIFIED_PARAMS, False, 1)],
+    ids=['no layer', 'analytic', 'finite differences'],
+)
+def test_a_finite_difference_jacobian_of_a_stratified_core_warns_once(
+    shared_eos, caplog, monkeypatch, params, analytic, n_warned
+):
+    """Two solves of one solver report the possible wrong end state once, before the first step."""
+    solver = _build(
+        'core_module', shared_eos, params, solver_method='cvode', use_jax_jacobian=analytic
+    )
+
+    class Stop(Exception):
+        """End the call where CVODE starts."""
+
+    def stop(*args, **kwargs):
+        assert (kwargs['cvode_jacfn'] is None) is not analytic
+        raise Stop
+
+    monkeypatch.setattr(solver, '_solve_cvode', stop)
+    monkeypatch.setattr(solver, '_solve_cvode_segments', stop)
+    if analytic:
+        solver.set_jax_cvode_factory(lambda scales, core_bc: (stop, stop))
+    with caplog.at_level('WARNING', logger='fwl.aragog.solver.entropy_solver'):
+        for _ in range(2):
+            with pytest.raises(Stop):
+                solver.solve()
+    hits = [r for r in caplog.records if 'wrong without an error flag' in r.getMessage()]
+    assert len(hits) == n_warned
+
+
+@needs_cvode
 def test_an_atol_below_the_floor_is_reported_once(shared_eos, caplog):
     """The solve keeps the absolute tolerance at 1e-8 at least and says so once."""
     for atol, n_warned in ((1.0e-8, 0), (1.0e-11, 1)):
