@@ -1,7 +1,7 @@
 {
  "source": "Kraus et al. (2022), Science 375, 202-205, Fig. 3 (top right panel), p. 3: solidification time of a pure iron core relative to the Earth value against planet mass, CMB heat flow 80 (M/M_E) mW m-2",
  "doi": "https://doi.org/10.1126/science.abm1472",
- "reads": "2 independent figlab reads of the page image: read1 traces the solid curve (690 points, 1.27-9.97 M_E, interpolated here); read2 samples the solid curve and the dashed band at each mass. The dashed band is read a second time (read1) from the embedded page image: axes from the spines, a local cubic through the dash centres within 45 pixels of each mass. Axis calibration: x from the ticks 6 and 8 M_E and the spines, y from the left ticks; read2 RMS residual 0.0003 in the time ratio",
+ "reads": "2 independent figlab reads of the page image: read1 traces the solid curve (690 points, 1.27-9.97 M_E, interpolated here); read2 samples the solid curve and the dashed band at each mass. The dashed band is read a second time (band read1) with a separate numpy script, not with figlab, from the 685 x 616 pixel figure image embedded in the PDF: axes from the spines, a local cubic through the dash centres within 45 pixels of each mass. Axis calibration: x from the ticks 6 and 8 M_E and the spines, y from the left ticks; read2 RMS residual 0.0003 in the time ratio",
  "agreement": "solid curve: largest difference 0.0030 (at 1.5 M_E), at most 0.0011 from 2 M_E up; dashed band: at most 0.0006 from 2 to 8 M_E, at most 0.0046 at 1.5 and 9 M_E, where a gap between 2 dashes is bridged; stated error 0.005 for both",
  "columns": "planet mass [M_E], solid curve read1 and read2, lower dashed curve read1 and read2, upper dashed curve read1 and read2 (the dashed curves are the 1 sigma uncertainty)"
 }

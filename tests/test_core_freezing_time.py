@@ -77,7 +77,8 @@ def test_freezing_time_of_pure_iron_cores_against_kraus_fig3(validation_plot):
     core in the time that the heat-content drop gives (7.705 Gyr) to 1e-4. At 4 and 5 M_E the
     ratio to the Earth value lies in the 1 sigma band of Fig. 3 of Kraus et al. (2022), widened
     by the reading error of 0.005: 1.225 to 1.379 and 1.231 to 1.388. A constant exponent (no
-    pressure shift) gives 1.39 and 1.48 and fails. The other masses are in the plot only."""
+    pressure shift) gives 1.39 and 1.48 and fails. The ratios at 2, 6 and 8 M_E are plotted here
+    and have no reference check."""
     with (DATA / 'kraus2022_fig3.csv').open() as fh:
         kraus = {float(r['mass_M_E']): r for r in csv.DictReader(fh)}
     for col in ('tau_ratio', 'band_low', 'band_high'):
@@ -125,7 +126,7 @@ def test_freezing_time_of_pure_iron_cores_against_kraus_fig3(validation_plot):
 
 def test_regression_of_freezing_time_ratios_without_a_reference():
     """Regression values of this model, not a reference check: the freezing time relative to the
-    Earth core at 2, 6 and 8 M_E stays at 1.0850, 1.4169 and 1.5475 to a relative 1e-3. These
+    Earth core at 2, 6 and 8 M_E stays at 1.08505, 1.41695 and 1.54747 to a relative 1e-3. These
     values lie outside the 1 sigma band of Fig. 3 of Kraus et al. (2022), for a cause that is
     not known, so a pass says only that the model has not changed."""
     rows = _structures()
