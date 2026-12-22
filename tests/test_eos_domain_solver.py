@@ -1163,8 +1163,9 @@ def test_strict_limit_names_the_source_at_the_cmb(core, source):
     assert source in str(err.value)
 
 
+@pytest.mark.parametrize('conductance', [None, 0.5])
 @pytest.mark.physics_invariant
-def test_strict_flux_lid_checks_the_surface_at_each_state():
+def test_strict_flux_lid_checks_the_surface_at_each_state(conductance):
     """Only the extrapolated top node crosses the limit, on both sides of handover."""
     from aragog.eos.domain import TableDomain
     from aragog.solver.entropy_solver import AcceptedStateRangeError
@@ -1172,12 +1173,15 @@ def test_strict_flux_lid_checks_the_surface_at_each_state():
     from .test_lid_open_flux_instep import _open_solver
 
     eos = entropy_eos_copy(EOS_DIR)
-    s = _open_solver(eos)
+    s = _open_solver(eos, G=conductance)
     s.parameters.solver.strict_accepted_range = True
     active = np.array(s._S0, dtype=float)
     active[: s._n_stag] = 3050.0
     active[s._n_stag - 1] = s._lid_S_sol + 20.0
+    if conductance is not None:
+        s._set_lid_open_reference(active)
     basic = _rhs_basic(s, active).ravel()
+    assert s.state.phase_basic.temperature().ravel()[-1] < s._lid_last.T_b
     lower = basic[-1] + 5.0
     assert active[-2] > 0 and min(basic[:-1]) > lower
     assert min(active[: s._n_stag]) > lower
@@ -1187,11 +1191,41 @@ def test_strict_flux_lid_checks_the_surface_at_each_state():
 
     bare = active.copy()
     bare[-2:] = 0.0
-    for states, time in [((active, bare), 1.0), ((bare, active), 0.0)]:
-        with pytest.raises(AcceptedStateRangeError, match='cold solid') as err:
-            s._eos_table_failure(_states(*states, t=[0.0, 1.0]))
-        assert f'basic node {s._n_stag} ' in str(err.value)
-        assert f't={time:.6e} yr' in str(err.value)
+    with pytest.raises(AcceptedStateRangeError, match='cold solid') as err:
+        s._eos_table_failure(_states(active, bare))
+    assert f'basic node {s._n_stag} ' in str(err.value)
+    assert 't=1.000000e+00 yr' in str(err.value)
+    bare[s._n_stag - 1] = 3050.0
+    assert s._eos_table_failure(_states(bare, active)) is None
+
+
+@pytest.mark.physics_invariant
+def test_strict_flux_lid_checks_a_hot_node_that_sets_the_magma_temperature():
+    """A nonzero lid thickness can coincide with zero surface coverage."""
+    from aragog.eos.domain import TableDomain
+    from aragog.solver.entropy_solver import AcceptedStateRangeError
+
+    from .test_lid_open_flux_instep import _eval, _open_solver
+
+    eos = entropy_eos_copy(EOS_DIR)
+    s = _open_solver(eos)
+    s.parameters.solver.strict_accepted_range = True
+    state = np.array(s._S0, dtype=float)
+    cells = state[: s._n_stag]
+    cells[:] = np.max(eos.liquidus_entropy(s._P_basic_flat)) + 50.0
+    cells[-1] += 100.0
+    _, _, weight, node, base = _eval(s, state)
+    assert state[-2] > 0 and weight == 0 and node > base
+    s._solution = _two_states(state)
+    assert s.get_state().T_magma == node
+    top = s.state._entropy_basic.ravel()[-1]
+    limit = (top + cells[-1]) / 2
+    assert cells.max() < limit < top
+    window = _flat_window([0, 1e13], eos.S_min, limit, 10.0)
+    eos.domain = TableDomain(melt=window, solid=window)
+    with pytest.raises(AcceptedStateRangeError, match='hot liquid') as err:
+        s._eos_table_failure(s._solution)
+    assert err.value.pressure_pa == s._P_basic_flat[-1]
 
 
 def _surface_window_error(s, state):
@@ -1223,7 +1257,7 @@ def test_strict_flux_lid_keeps_the_node_that_controls_the_open_flux():
     _, _, weight, node, base = _eval(s, state)
     assert node > base and 0 < weight < 1
     err = _surface_window_error(s, state)
-    assert 'open' in str(err)
+    assert 'lid base' in str(err)
 
 
 @pytest.mark.parametrize('outer', [1, 5])
