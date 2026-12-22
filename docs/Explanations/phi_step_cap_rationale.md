@@ -139,6 +139,8 @@ An event is the call start, a segment end at one of the roots above, or a fall. 
 
 The term $(t - t_e)/400$ keeps each step below $0.25\,\%$ of the time since the sudden change, because the error of the temperature grows with the step.
 
+After a raise, the steps are as long as the limit. CVODE applies a new order of the method only together with a new step size, so such a segment could stay at order 1, where the error is 10 to 100 times larger. While a raised limit is active, the solver lowers it by a factor of $10^{-6}$ on every second step of order 1 (`free_order` in `src/aragog/solver/cvode.py`). The step size then changes, and the change to order 2 takes effect.
+
 As a worked example, take $H = 1\ \mathrm{yr}$ and a state that soon permits $100\ \mathrm{yr}$. The limit doubles at $800$, $1600$, $3200$, $6400$, $12\,800$ and $25\,600\ \mathrm{yr}$ and reaches $99\ \mathrm{yr}$ at $39\,600\ \mathrm{yr}$. A call of $100\ \mathrm{kyr}$ takes about $3600$ steps in place of $100\,000$.
 
 The update has these bounds:

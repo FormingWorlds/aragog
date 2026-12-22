@@ -5504,7 +5504,8 @@ class EntropySolver:
         # this dispatch via _solve_cvode.
         if max_step is not None and np.isfinite(max_step):
             cvode_options['max_step_size'] = float(max_step)
-            cvode_options['free_order'] = free_order
+            if free_order:
+                cvode_options['free_order'] = True
 
         # Install the per-call ΔΦ_global cap as a SUNDIALS root
         # function. CVODE returns at the exact crossing time t* where
