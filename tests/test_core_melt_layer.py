@@ -1,0 +1,560 @@
+"""Falling-crystal cores that warm: the inner core melts where pure iron melts (``iron_snow``).
+
+Solid iron at radius ``r`` melts at the core temperature ``T*(r) = T_Fe(P(r)) / tau(r)``, with
+``tau`` the adiabatic temperature over T_cmb. Below that temperature the crystals stay; above it
+the inner core shrinks from its surface, its melt stays pure iron under the lighter liquid and
+no shell changes its sulfur. So above the lowest temperature reached, ``t_min``, the core is a
+function of its temperature, and the heat it has released is ``R(T, t_min) = R_path(t_min) -
+L [m_ic(t_min) - m_ic(T, t_min)]``.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import math
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+from hypothesis import HealthCheck, given, settings
+from hypothesis import strategies as st
+from scipy.integrate import quad
+from scipy.optimize import brentq
+
+from aragog.core import iron_snow as snow
+from aragog.core.melting import IronMeltingCurve
+from aragog.core.module import build_core_module_budget
+from aragog.solver import cvode
+
+pytestmark = pytest.mark.unit
+
+L, BETA = 7.5e5, 0.8
+EARTH = dict(
+    rho_cen=13000.0, length_scale=8e6, alpha=1.3e-5, c_p=850.0, r_cmb=3480e3, p_cmb=136e9
+)
+SMALL = dict(rho_cen=7200.0, length_scale=4e6, alpha=4e-5, c_p=850.0, r_cmb=700e3, p_cmb=5e9)
+# name: core, sulfur mass fraction, cooling below the first crystals [K]
+CORES = {
+    'earth_1': (EARTH, 0.01, 60.0),
+    'earth_2': (EARTH, 0.02, 30.0),
+    'small_10': (SMALL, 0.10, 60.0),
+}
+
+
+def _budget(core, x0):
+    cfg = dict(core)
+    r_cmb, p_cmb = cfg.pop('r_cmb'), cfg.pop('p_cmb')
+    cfg |= dict(melting_curve='alloy', w_S=x0, D_S=0.0, beta_S=BETA, latent_heat=L)
+    cfg['freezing'] = 'fall'
+    return build_core_module_budget(cfg, r_cmb=r_cmb, p_cmb_fallback=p_cmb)
+
+
+def _state(budget, x0, n_shells=64, step=0.5):
+    """Shell state on ``n_shells`` shells, as the solver builds it on 800."""
+    shells = snow.SnowShells.from_profiles(
+        budget.profiles, budget.melting_curve, n_shells=n_shells
+    )
+    budget.snow = shells
+    return snow.CoreSnow(snow.SnowPath(shells, x0, latent_heat=L, beta=BETA, step=step))
+
+
+def _call(budget, state, *temps):
+    """1 solver call through the turning points ``temps`` [K]; returns the heat the core took."""
+    state.start(temps[0])
+    state.begin_call(temps[0])
+    budget.snow_table = state.table()
+    for t in temps[1:]:
+        if t < state.t_min:
+            state.root('turn', t)
+            budget.snow_table = state.table()
+    state.end_call(temps[-1])
+    return budget.heat_change(temps[0], temps[-1] - temps[0])
+
+
+@pytest.fixture(scope='module', params=sorted(CORES))
+def frozen(request):
+    """A core cooled from the liquid to the last knot of its cooling: budget, state, ``t_min``."""
+    core, x0, drop = CORES[request.param]
+    budget = _budget(core, x0)
+    state = _state(budget, x0)
+    t_min = state.path.t_first - drop
+    _call(budget, state, state.path.t_first + 5.0, t_min)
+    return SimpleNamespace(budget=budget, state=state, path=state.path, t_min=t_min, x0=x0)
+
+
+def _again(f):
+    """A new state at the lowest temperature of ``f`` on the same path."""
+    state = snow.CoreSnow(f.path)
+    _call(f.budget, state, f.path.t_first + 5.0, f.t_min)
+    state.start(f.t_min)
+    return state
+
+
+def _t_star(profiles, r):
+    """Core temperature [K] at which iron melts at radius ``r`` [m], from the profile functions."""
+    t_fe = float(IronMeltingCurve.t_melt_pure(profiles.pressure(r)))
+    return t_fe / float(profiles.adiabat(r, 1.0))
+
+
+def _radius(profiles, mass):
+    return brentq(
+        lambda r: float(profiles.enclosed_mass(r)) - mass, 0.0, profiles.r_cmb, xtol=1e-6
+    )
+
+
+@pytest.mark.physics_invariant
+def test_the_inner_core_melts_at_the_melting_point_of_iron_at_its_surface(frozen):
+    """The temperature at which the inner core starts to melt is ``T_Fe(P(r_ic)) / tau(r_ic)``
+    with ``r_ic`` from the enclosed mass of the profile: to 0.05 K on 64 shells and to 1e-3 K on
+    800. The first crystals and the liquidus of the bulk are over 50 K below it."""
+    p = frozen.budget.profiles
+    mass, t_melt, shift = frozen.path.held(frozen.t_min)
+    assert mass == frozen.path.inner_core_at(frozen.t_min) > 0.0 and shift == 0.0
+    want = _t_star(p, _radius(p, mass))
+    assert t_melt == pytest.approx(want, abs=0.05)
+    fine = snow.SnowShells.from_profiles(p, frozen.budget.melting_curve)
+    assert snow.MeltCurve(fine).temperature(mass) == pytest.approx(want, abs=1e-3)
+    assert min(want - frozen.path.t_first, want - frozen.t_min) > 50.0
+
+
+@pytest.mark.physics_invariant
+def test_the_melting_curve_holds_the_profile_functions():
+    """Each node of the curve is the closed form at a shell centre (relative 1e-9) with the mass
+    below it, and the curve ends at the centre, where all iron melts, and at the CMB."""
+    budget = _budget(EARTH, 0.01)
+    p = budget.profiles
+    shells = snow.SnowShells.from_profiles(p, budget.melting_curve, n_shells=64)
+    melt = snow.MeltCurve(shells)
+    rc = 0.5 * (shells.faces[1:] + shells.faces[:-1])
+    assert melt.t.size == 66 and np.all(np.diff(melt.t) > 0.0) and np.all(np.diff(melt.m) < 0)
+    want = [_t_star(p, r) for r in rc[::-1]]
+    np.testing.assert_allclose(melt.t[1:-1], want, rtol=1e-9)
+    mass = np.asarray(p.enclosed_mass(rc[::-1]))
+    assert np.abs(melt.m[1:-1] - mass).max() < 2e-4 * melt.m[0]
+    assert melt.m[-1] == 0.0 and melt.m[0] == pytest.approx(float(p.enclosed_mass(p.r_cmb)))
+    assert melt.t[-1] == pytest.approx(_t_star(p, 1.0), abs=1e-3)
+    assert melt.t[0] == pytest.approx(_t_star(p, p.r_cmb), abs=1.0)
+
+
+@pytest.mark.physics_invariant
+def test_the_window_closes_without_sulfur():
+    """The window between the lowest temperature and the start of the melting is the depression
+    of the liquidus: it falls with the sulfur to 0 within the step of the melting point over 1
+    shell. For a trace the shells hold up to half a shell more than the melting curve; the
+    curve then shifts up, so the melting starts at the lowest temperature with no jump."""
+    windows, shifts = [], []
+    for x0 in (1e-2, 1e-3, 1e-4, 1e-7):
+        budget = _budget(EARTH, x0)
+        path = _state(budget, x0).path
+        for t_min in path.t_first - 24.0 - 0.5 * np.arange(12.0):
+            path.table(t_min, t_min, path.t_first)
+            mass, t_melt, shift = path.held(t_min)
+            assert mass > 0.0 and t_melt >= t_min and shift >= 0.0
+            above = path.solid(np.nextafter(t_min, np.inf), t_min)
+            assert above == pytest.approx(mass, rel=1e-9)
+            k = int(np.searchsorted(-path.melt.m, -mass))
+            step = path.melt.t[k] - path.melt.t[k - 1]
+            assert shift < step
+            shifts.append(shift)
+        windows.append(t_melt - t_min)
+    assert windows == sorted(windows, reverse=True)
+    assert windows[0] > 300.0 and windows[-1] < step
+    assert max(shifts[:24]) == 0.0 < max(shifts[-12:])
+
+
+@pytest.mark.physics_invariant
+def test_the_heat_of_the_melt_branch_is_the_latent_heat_of_the_melt(frozen):
+    """At a fixed lowest temperature ``Q - C_sec dT = -L dm_ic`` to 1e-12 between nodes of the
+    melting curve, in both directions, with ``m_ic`` the mass inside the radius where iron melts
+    (closed form, to 1e-3 on 64 shells). The gravitational term is 0."""
+    f = frozen
+    state, budget = _again(f), f.budget
+    c_sec = float(budget.secular_capacity())
+    _, t_melt, _ = f.path.held(f.t_min)
+    nodes = f.path.melt.t[f.path.melt.t > t_melt]
+    masses = f.path.melt.m[f.path.melt.t > t_melt]
+    _call(budget, state, f.t_min, float(nodes[0]))
+    j = nodes.size // 2
+    up = _call(budget, state, float(nodes[0]), float(nodes[j]))
+    down = _call(budget, state, float(nodes[j]), float(nodes[0]))
+    phase = L * (masses[0] - masses[j])
+    dt = float(nodes[j] - nodes[0])
+    assert up - c_sec * dt == pytest.approx(phase, abs=1e-12 * up) and phase > 0.05 * up
+    assert down == pytest.approx(-up, rel=1e-12)
+    p = budget.profiles
+    r = brentq(lambda x: _t_star(p, x) - nodes[j], 1.0, p.r_cmb, xtol=1e-6)
+    assert f.path.solid(nodes[j], f.t_min) == pytest.approx(float(p.enclosed_mass(r)), rel=1e-3)
+
+
+@pytest.mark.physics_invariant
+def test_two_calls_that_meet_on_the_melt_branch_take_the_heat_of_one(frozen):
+    """A call takes the released heat of the shells at both of its ends, so 2 calls that meet
+    half melted take the heat of 1 long call; with the released heat at the lowest temperature
+    in place of the start, the second call would count the melt of the first again."""
+    f = frozen
+    _, t_melt, _ = f.path.held(f.t_min)
+    t_full = float(f.path.melt.t[-1])
+    meet, end = 0.5 * (t_melt + t_full), t_full + 5.0
+    long = _call(f.budget, _again(f), f.t_min, end)
+    state = _again(f)
+    first = _call(f.budget, state, f.t_min, meet)
+    second = _call(f.budget, state, meet, end)
+    assert first + second == pytest.approx(long, rel=1e-12)
+    # the melt of the first call is not small against the whole
+    melted = L * (f.path.inner_core_at(f.t_min) - f.path.solid(meet, f.t_min))
+    assert melted > 0.02 * long
+    assert state.result.inner_core == 0.0
+
+
+@pytest.mark.physics_invariant
+def test_the_capacity_is_the_slope_of_the_heat_on_every_branch(frozen):
+    """The capacity the core rate reads is positive on the path, between the lowest temperature
+    and the melting, on the melting and in the liquid, and integrates to the heat the budget
+    books over the 4 of them, so the solver and the ledger use 1 heat."""
+    f = frozen
+    state = _again(f)
+    cap = lambda t: float(f.budget.effective_capacity(t))  # noqa: E731
+    c_sec = float(f.budget.secular_capacity())
+    _, t_melt, _ = f.path.held(f.t_min)
+    t_full = float(f.path.melt.t[-1])
+    cuts = np.r_[f.t_min, f.path.melt.t[f.path.melt.t > t_melt], t_full + 3.0]
+    cuts = np.sort(np.r_[cuts, t_melt])
+    total = _call(f.budget, state, f.t_min, float(cuts[-1]))
+    values = [cap(t) for t in np.linspace(f.t_min - 20.0, t_full + 20.0, 200)]
+    assert min(values) >= (1.0 - 1e-12) * c_sec > 0.0
+    assert cap(0.5 * (f.t_min + t_melt)) == c_sec == cap(t_full + 1.0)
+    assert cap(f.t_min - 0.1) > c_sec and cap(t_melt + 0.1) > 1.05 * c_sec
+    parts = [quad(cap, a, b, epsrel=1e-10)[0] for a, b in zip(cuts, cuts[1:]) if b > a]
+    assert math.fsum(parts) == pytest.approx(total, rel=1e-9)
+
+
+@pytest.mark.physics_invariant
+def test_a_full_cycle_leaves_the_gravitational_heat_of_the_layers(frozen):
+    """From the liquid down to ``t_min`` and back to the same liquid temperature the core gives
+    off ``G = beta (sum psi_i s_i - the same sum of the uniform liquid) > 0``: the latent heat
+    returns, the sulfur stays layered because the melt does not mix. Warming and cooling again
+    above ``t_min`` takes no net heat."""
+    f = frozen
+    shells = f.path.shells
+    psi_s = []
+    path = snow.SnowPath(shells, f.x0, latent_heat=L, beta=BETA, step=f.path.step)
+    path.extend(f.t_min, on_knot=lambda k, t, col: psi_s.append(math.fsum(col.psi * col.s)))
+    uniform = f.x0 * math.fsum(shells.potential * shells.mass)
+    g = BETA * (psi_s[int(round((f.path.t_first - f.t_min) / f.path.step)) - 1] - uniform)
+    top = float(f.path.melt.t[-1]) + 4.0
+    state = snow.CoreSnow(f.path)
+    down = _call(f.budget, state, top, f.t_min)
+    solid = state.result.inner_core
+    up = _call(f.budget, state, f.t_min, top)
+    assert g > 0.0 and solid > 0.0 and state.result.inner_core == 0.0
+    assert down + up == pytest.approx(-g, abs=1e-12 * up)
+    c_dt = float(f.budget.secular_capacity()) * (top - f.t_min)
+    assert up - c_dt == pytest.approx(L * solid, rel=1e-9)
+    again = _call(f.budget, state, top, f.t_min) + _call(f.budget, state, f.t_min, top)
+    assert abs(again) <= 1e-12 * up
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('rise', [10.0, 100.0, 'window'])
+def test_crystals_below_the_melting_point_stay(frozen, rise):
+    """A core that warms by 10 K, 100 K or to 1 K below the melting of its inner core and cools
+    back holds the same solid, bit for bit, at the turn and at the end; each leg takes
+    ``C_sec dT``, in 1 call or in 2, and the cooling goes on along the same path."""
+    f = frozen
+    _, t_melt, _ = f.path.held(f.t_min)
+    rise = t_melt - f.t_min - 1.0 if rise == 'window' else rise
+    state = _again(f)
+    before = (f.path.inner_core.copy(), f.path.moment.copy(), state.result)
+    c_sec, top = float(f.budget.secular_capacity()), f.t_min + rise
+    up = _call(f.budget, state, f.t_min, top)
+    assert state.result.inner_core == before[2].inner_core > 0.0
+    down = _call(f.budget, state, top, f.t_min)
+    assert up == pytest.approx(c_sec * rise, rel=1e-12)
+    assert down == pytest.approx(-c_sec * rise, rel=1e-12)
+    assert state.result == before[2]
+    np.testing.assert_array_equal(f.path.inner_core[: before[0].size], before[0])
+    np.testing.assert_array_equal(f.path.moment[: before[1].size], before[1])
+    one = _call(f.budget, _again(f), f.t_min, top, f.t_min)
+    assert one == 0.0
+    lower = _call(f.budget, state, f.t_min, f.t_min - 2.0)
+    assert lower == _call(f.budget, _again(f), f.t_min, f.t_min - 2.0) < -2.0 * c_sec
+
+
+@pytest.mark.physics_invariant
+def test_the_melting_starts_at_its_temperature_and_not_below(frozen):
+    """0.001 K below the melting temperature and at it the inner core is whole; 0.001 K above it
+    has lost the mass of the melting curve over 0.001 K. No temperature stops the core, and a
+    core lifted above the melting between 2 calls starts with the melted inner core."""
+    f = frozen
+    held, t_melt, _ = f.path.held(f.t_min)
+    assert f.path.solid(t_melt - 1e-3, f.t_min) == held
+    assert f.path.solid(t_melt, f.t_min) == pytest.approx(held, rel=1e-12)
+    slope = float(f.path.melt.mass(t_melt + 5e-4, slope=True))
+    lost = held - f.path.solid(t_melt + 1e-3, f.t_min)
+    assert slope < 0.0 and lost == pytest.approx(-1e-3 * slope, rel=1e-3)
+    state = _again(f)
+    state.start(t_melt + 3.0)
+    assert state.entry.t_min == f.t_min
+    assert state.entry.inner_core == f.path.solid(t_melt + 3.0, f.t_min) < held
+    _call(f.budget, state, t_melt + 3.0, f.path.melt.t[-1] + 500.0)
+    assert state.result.inner_core == 0.0 and state.result.t_min == f.t_min
+
+
+def test_a_warm_start_names_the_melting_and_the_missing_mixing_once(frozen, caplog):
+    """The first start above the lowest temperature warns once, with the temperature at which
+    the inner core starts to melt and the limit that no layer mixes."""
+    state = _again(frozen)
+    _, t_melt, _ = frozen.path.held(frozen.t_min)
+    with caplog.at_level(logging.WARNING, logger='fwl.aragog'):
+        _call(frozen.budget, state, frozen.t_min + 20.0, frozen.t_min + 30.0)
+        _call(frozen.budget, state, frozen.t_min + 30.0, frozen.t_min + 40.0)
+    notes = [r.getMessage() for r in caplog.records]
+    assert len(notes) == 1
+    assert '20.0 K' in notes[0] and f'{t_melt:.1f} K' in notes[0] and 'mix' in notes[0]
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('shell', [0, 6])
+def test_an_inner_core_past_a_melting_point_that_rises_outward_stops(shell):
+    """Where ``T*(r)`` rises outward the inner core would melt from inside: the path stops with
+    a ValueError when solid iron reaches that shell, and the table of a warmer core ends above
+    the stop."""
+    budget = _budget(EARTH, 0.01)
+    shells = snow.SnowShells.from_profiles(budget.profiles, budget.melting_curve, n_shells=64)
+    shells.t_iron = shells.t_iron.copy()
+    shells.t_iron[shell + 1 :] += 200.0
+    path = snow.SnowPath(shells, 0.01, latent_heat=L, beta=BETA, step=0.5)
+    with pytest.raises(snow.MeltOrderError, match='rise') as stop:
+        path.extend(path.t_first - 60.0)
+    assert isinstance(stop.value, ValueError) and not isinstance(stop.value, RuntimeError)
+    below = np.cumsum(shells.mass)[shell]
+    assert path.inner_core[-1] <= below
+    if shell:
+        assert path.inner_core[-1] > 0.0
+        path.table(path.knots[-1] - 10.0, path.knots[2], path.t_first)
+        with pytest.raises(snow.MeltOrderError):
+            path.table(path.knots[-1] - 10.0, path.knots[-1], path.t_first)
+
+
+def _resumed(f, saved, x0=None, **grid):
+    """A new state for the core of ``f`` that takes ``saved``."""
+    x0 = f.x0 if x0 is None else x0
+    budget = f.budget if x0 == f.x0 else _budget(EARTH, x0)
+    state = _state(budget, x0, **grid)
+    state.restore(saved)
+    return state
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('above', [0.0, 30.0, 'melt'])
+def test_a_resumed_core_goes_on_as_the_core_that_did_not_stop(frozen, above):
+    """The saved state survives JSON; a new core that takes it starts with the same solid and
+    books the same next call, bit for bit, at the lowest temperature, above it and half
+    melted. Without it a warm start holds no solid."""
+    f = frozen
+    _, t_melt, _ = f.path.held(f.t_min)
+    t0 = f.t_min + above if above != 'melt' else 0.5 * (t_melt + float(f.path.melt.t[-1]))
+    state = _again(f)
+    _call(f.budget, state, f.t_min, t0)
+    saved = json.loads(json.dumps(state.save()))
+    want = _call(f.budget, state, t0, t0 + 1.0, f.t_min - 1.5)
+    resumed = _resumed(f, saved)
+    assert resumed.has_crystals
+    got = _call(f.budget, resumed, t0, t0 + 1.0, f.t_min - 1.5)
+    f.budget.snow = f.path.shells
+    assert got == want and resumed.result == state.result
+    if t0 >= f.path.t_first:
+        new = snow.CoreSnow(f.path)
+        new.start(t0)
+        assert new.entry.inner_core == 0.0 < state.entry.inner_core
+
+
+def test_a_resume_that_does_not_fit_its_core_stops():
+    """A resume without a saved lowest temperature, with a value that is no finite number, or on
+    another composition, core or grid stops with a ValueError, and so does one after the start."""
+    x0 = 0.01
+    budget = _budget(EARTH, x0)
+    f = SimpleNamespace(budget=budget, x0=x0)
+    state = _state(budget, x0)
+    _call(budget, state, state.path.t_first + 1.0, state.path.t_first - 40.0)
+    saved = state.save()
+    assert _resumed(f, saved).save() == saved
+    for bad in (None, {}, {k: v for k, v in saved.items() if k != 't_min'}, 5.0):
+        with pytest.raises(ValueError, match='saved'):
+            _resumed(f, bad)
+    for value in (True, None, '4367', math.nan, math.inf, -math.inf, 0.0, -1.0):
+        with pytest.raises(ValueError, match='t_min'):
+            _resumed(f, {**saved, 't_min': value})
+    with pytest.raises(ValueError, match='t_min'):
+        _resumed(f, {**saved, 't_min': state.path.t_first + 1.0})
+    for other in (dict(x0=0.0101), dict(n_shells=65)):
+        with pytest.raises(ValueError, match='another core'):
+            _resumed(f, saved, **other)
+    moved = SimpleNamespace(budget=_budget({**EARTH, 'alpha': 1.31e-5}, x0), x0=x0)
+    with pytest.raises(ValueError, match='another core'):
+        _resumed(moved, saved)
+    with pytest.raises(ValueError, match='start'):
+        state.restore(saved)
+
+
+# -- roots -----------------------------------------------------------------------------------
+
+
+def _roots(temperature, rate, t_min, t_melt, held=1.0):
+    table = SimpleNamespace(t_end=-1e3, t_last=-2e3, t_melt=t_melt, held=held)
+    return snow.SnowRoots(SimpleNamespace(t_min=t_min), temperature, rate, lambda: table)
+
+
+def _solve(roots, temp0, look):
+    """CVODE on the rate of ``roots`` from ``temp0`` over 6 time units, with or without the look
+    inside its steps."""
+
+    def rhs(t, y, ydot):
+        ydot[0] = roots.rate(t, y)
+        return 0
+
+    tol = {'rtol': 1e-3, 'atol': 1e-3}
+    solver = cvode.CVODE(
+        rhs, rootfn=roots.evaluate, nr_rootfns=roots.n_roots, linsolver='dense', **tol
+    )
+    assert solver.interpolate(0.0) is None  # no step yet
+    roots.dense = solver.interpolate if look else None
+    roots.arm(0.0, np.array([temp0]))
+    return solver.solve([0.0, 6.0], np.array([temp0]))
+
+
+@pytest.mark.parametrize(
+    ('t_min', 't_melt', 'top', 'temp0', 'want', 'name'),
+    [
+        (-0.9, 50.0, 3.0, 8.0, 3.0 - math.sqrt(0.1), 'cross'),
+        (-50.0, -0.9, 3.0, 8.0, 3.0 - math.sqrt(0.1), 'melt'),
+        (8.0, 50.0, 0.0, 8.0, 0.0, 'cross'),
+    ],
+    ids=['dip_below_t_min', 'dip_below_t_melt', 'at_rest_at_t_min'],
+)
+@pytest.mark.skipif(not cvode.available(), reason='sundials4py is not installed')
+def test_a_crossing_that_cvode_does_not_see_is_a_root(t_min, t_melt, top, temp0, want, name):
+    """``T = (t - 3)^2 - 1`` dips below a limit at -0.9 inside 1 step that starts and ends above
+    it, and ``T = 8 - t^2`` leaves the limit it starts on with the rate 0, for which CVODE
+    switches the component off. Its own root search sees neither; the look inside the step gives
+    the first crossing."""
+    sign = 1.0 if top > 0.0 else -1.0
+    roots = _roots(lambda y: float(y[0]), lambda t, y: 2.0 * sign * (t - top), t_min, t_melt)
+    assert _solve(roots, temp0, False).flag == 0
+    out = _solve(roots, temp0, True)
+    t, y = float(out.roots.t[0]), out.roots.y[0]
+    assert out.flag == 2 and roots.fired(t, y) == name
+    assert t == pytest.approx(want, abs=5e-2)
+    assert y[0] <= (t_melt if name == 'melt' else t_min) + 1e-9
+
+
+@pytest.mark.parametrize('above', [True, False])
+def test_the_melt_root_fires_on_the_side_it_leaves(above):
+    """The melt component changes sign at the melting temperature; it fires when a segment that
+    started above it is at or below it, and the reverse, and never without solid iron."""
+    sign = 1.0 if above else -1.0
+    roots = _roots(lambda y: y[0], lambda t, y: -sign, 0.0, 100.0)
+    roots.arm(0.0, [100.0 + sign * 5.0])
+    assert roots.components(0.0, [100.0 + sign * 5.0])[3] == sign * 5.0
+    assert roots.fired(1.0, [100.0 + sign * 1.0]) is None
+    assert roots.fired(1.0, [100.0]) == 'melt' == roots.fired(1.0, [100.0 - sign])
+    roots.arm(1.0, [100.0])  # a segment that starts on the root goes on to the side of its rate
+    assert roots.fired(1.5, [100.0 - sign * 1e-9]) is None
+    assert roots.fired(2.0, [100.0 + sign * 1e-9]) == 'melt'
+    none = _roots(lambda y: y[0], lambda t, y: -sign, 0.0, 100.0, held=0.0)
+    none.arm(0.0, [100.0 + sign * 5.0])
+    assert none.components(0.0, [100.0])[3] == 1.0
+    assert none.fired(1.0, [100.0 - sign]) is None
+
+
+# -- properties ------------------------------------------------------------------------------
+
+
+def _scaled(size):
+    """A core between the small core (0) and the Earth core (1)."""
+    return {k: SMALL[k] + size * (EARTH[k] - SMALL[k]) for k in EARTH}
+
+
+@pytest.mark.physics_invariant
+@settings(
+    max_examples=40,
+    deadline=None,
+    suppress_health_check=[HealthCheck.too_slow],
+    derandomize=True,
+)
+@given(
+    size=st.floats(0.0, 1.0),
+    log_x=st.floats(-6.0, -1.3),
+    drop=st.floats(0.0, 25.0),
+    turns=st.lists(st.floats(0.0, 1.3), min_size=1, max_size=4),
+    cut=st.floats(0.01, 0.99),
+)
+def test_the_heat_of_a_core_does_not_depend_on_its_calls(size, log_x, drop, turns, cut):
+    """For any sulfur, core size and history (cool below the first crystals, then turn at
+    temperatures between ``t_min`` and past the full melting), split at any point: the calls
+    add up to the change of ``R`` and the secular heat; the solid lies between 0 and the solid
+    at ``t_min`` and never grows on warming; ``t_min`` never rises; the capacity is positive."""
+    x0 = 10.0**log_x
+    budget = _budget(_scaled(size), x0)
+    state = _state(budget, x0, step=1.0)
+    path = state.path
+    t_min, top = path.t_first - drop, path.t_first + 3.0
+    try:
+        path.extend(t_min - snow.LOOKAHEAD - 2.0 * path.step)
+    except snow._STOPS:
+        if t_min <= path.knots[-2]:  # the core reaches the stop itself
+            return
+    t_full = max(float(path.melt.t[-1]), path.t_first)
+    temps = [top, t_min] + [t_min + u * (t_full - t_min) for u in turns]
+    heat, low = [], state.path.t_first
+    for a, b in zip(temps, temps[1:]):
+        mid = a + cut * (b - a)
+        heat += [_call(budget, state, a, mid), _call(budget, state, mid, b)]
+        assert state.result.t_min <= low
+        low = state.result.t_min
+        assert float(budget.effective_capacity(b)) > 0.0
+    held, t_melt, _ = path.held(low)
+    end = temps[-1]
+    solid = state.result.inner_core
+    assert 0.0 <= solid <= held and t_melt >= low
+    warm = [path.solid(t, low) for t in np.linspace(low, t_full + 5.0, 30)]
+    assert np.all(np.diff(warm) <= 1e-12 * path.shells.mass.sum()) and warm[-1] == 0.0
+    released = path.released_at(low) - L * (held - solid)
+    want = float(budget.secular_capacity()) * (end - top) - released
+    scale = sum(map(abs, heat)) + path.released_at(low)
+    assert math.fsum(heat) == pytest.approx(want, abs=1e-11 * scale + 1e-9 * L)
+
+
+_NOT_A_MARK = st.one_of(
+    st.none(),
+    st.booleans(),
+    st.text(max_size=5),
+    st.lists(st.floats(), max_size=2),
+    st.sampled_from([math.nan, math.inf, -math.inf, 0.0, -0.0, -5e-324]),
+    st.floats(max_value=0.0),
+)
+
+
+@settings(max_examples=60, deadline=None, derandomize=True)
+@given(key=st.sampled_from(['t_min', 't_first', 'inner_core', 'released']), value=_NOT_A_MARK)
+def test_a_saved_state_with_a_wrong_value_is_refused(key, value):
+    """Any value that is not the finite positive number of the core stops the resume with a
+    ValueError, whatever its type."""
+    state = _saved_core()
+    fresh = snow.CoreSnow(state.path)
+    with pytest.raises(ValueError):
+        fresh.restore({**state.save(), key: value})
+    assert not fresh.has_crystals
+
+
+_SAVED = []
+
+
+def _saved_core():
+    if not _SAVED:
+        budget = _budget(EARTH, 0.01)
+        state = _state(budget, 0.01, n_shells=32, step=1.0)
+        _call(budget, state, state.path.t_first + 1.0, state.path.t_first - 40.0)
+        _SAVED.append(state)
+    return _SAVED[0]

@@ -466,7 +466,7 @@ def test_the_end_state_check_stops_a_front_past_its_freezing_composition():
     assert tie.s[1] / tie.m[1] == pytest.approx(0.025, abs=1e-12)
 
 
-_TABLE = SimpleNamespace(t_end=101.0, t_last=100.0)
+_TABLE = SimpleNamespace(t_end=101.0, t_last=100.0, t_melt=300.0, held=0.0)
 
 
 def test_the_snow_roots_refuse_a_trial_state_beyond_the_table():
