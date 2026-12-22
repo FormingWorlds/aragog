@@ -398,7 +398,7 @@ def test_bb_888_sulphur_content():
     [
         ('0', 'Friedrich 1910', 30.5, 31.5),
         ('6', 'Usselman 1975', 24.35, 24.45),
-        ('6', 'Morard et al. 2007', 23.22, 24.01),
+        ('6', 'Morard et al. 2007', 23.217, 24.011),
     ],
 )
 def test_the_fes_scale_gives_the_sulphur_content_of_other_papers(p_gpa, source, w_min, w_max):
@@ -408,7 +408,7 @@ def test_the_fes_scale_gives_the_sulphur_content_of_other_papers(p_gpa, source, 
     p. 1621). 6 GPa: the eutectics of Table 1 against 24.4 wt% S in Usselman (1975, Table 2,
     55 kb) and 35 at% S in Morard et al. (2007, Table 2, 6.1 GPa). The limits [wt%] are the
     rounding interval of the printed value (34.5 to 35.5 at% S for Morard et al.). The FeS mole
-    fraction and twice the atomic fraction of S are outside them.
+    fraction gives more S and twice the atomic fraction of S gives less.
     """
     if p_gpa == '0':
         rows = _csv('buono_walker2011_fig6_1bar.csv')
@@ -418,7 +418,8 @@ def test_the_fes_scale_gives_the_sulphur_content_of_other_papers(p_gpa, source, 
         rows = _csv('low_pressure_eutectic_checks.csv')
         (x,) = [float(r[5]) for r in rows if r[:3] == row and r[7] == 'w_FeS']
     assert w_min <= 100 * _w_s(x) <= w_max
-    assert not any(w_min <= 100 * w <= w_max for w in _w_s_other_scales(x))
+    mole, twice_atomic = _w_s_other_scales(x)
+    assert 0.0 < 100 * twice_atomic < w_min and w_max < 100 * mole < 100.0
 
 
 def _liquidus_points():
