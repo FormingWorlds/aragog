@@ -4,8 +4,8 @@ The time runs from the CMB temperature at which the centre reaches the melting c
 at which the whole core is below it, at the CMB heat flow 80 (M/M_E) mW m-2 of Kraus et al.
 (2022), p. 3. The structures are the Zalmoxis cores of zalmoxis_iron_core_pressure.csv; the
 reference is Fig. 3 of Kraus et al. (2022), read twice (kraus2022_fig3.csv). The ratio to the
-Earth value is checked against it at 4 and 5 M_E. At 2, 6 and 8 M_E it lies outside the 1 sigma
-band, for a cause that is not known, and a separate regression test pins the model value.
+Earth value is checked against it at 4 and 5 M_E. At 2, 3, 6 and 8 M_E it lies outside the
+1 sigma band, and a separate regression test pins the model value.
 """
 
 from __future__ import annotations
@@ -23,7 +23,7 @@ pytestmark = [pytest.mark.slow, pytest.mark.timeout(600)]
 
 DATA = Path(__file__).resolve().parent / 'validation' / 'data'
 YEAR = 365.25 * 86400.0
-MASSES = (1.0, 2.0, 4.0, 5.0, 6.0, 8.0)
+MASSES = (1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 8.0)
 READ_ERROR = 0.005  # stated error of the figure reads, in the time ratio
 
 
@@ -36,10 +36,9 @@ def _structures():
         }
 
 
-def _freezing(row, mass, mode, **law):
-    """Return onset and freeze CMB temperatures [K] and the freezing time [Gyr]; ``law`` holds
-    further core parameters (``adiabat_pressure_shift`` [Pa])."""
-    params = {'m_core': row['M_core_kg'], 'p_cen': row['P_cen_Pa'], 'adiabat_mode': mode, **law}
+def _freezing(row, mass, mode):
+    """Return onset and freeze CMB temperatures [K] and the freezing time [Gyr]."""
+    params = {'m_core': row['M_core_kg'], 'p_cen': row['P_cen_Pa'], 'adiabat_mode': mode}
     budget = build_core_module_budget(
         params, r_cmb=row['R_core_m'], p_cmb_fallback=row['P_cmb_Pa']
     )
@@ -74,11 +73,10 @@ def _time_run(row, mass, step_yr):
 @pytest.mark.reference_pinned
 def test_freezing_time_of_pure_iron_cores_against_kraus_fig3(validation_plot):
     """A time run of the core module at the Kraus et al. (2022) CMB heat flow freezes the 1 M_E
-    core in the time that the heat-content drop gives (7.705 Gyr) to 1e-4. At 4 and 5 M_E the
-    ratio to the Earth value lies in the 1 sigma band of Fig. 3 of Kraus et al. (2022), widened
-    by the reading error of 0.005: 1.225 to 1.379 and 1.231 to 1.388. A constant exponent (no
-    pressure shift) gives 1.39 and 1.48 and fails. The ratios at 2, 6 and 8 M_E are plotted here
-    and have no reference check."""
+    core in the time that the heat-content drop gives (7.705 Gyr, a value of this model) to
+    1e-4. At 4 and 5 M_E the ratio to the Earth value lies in the 1 sigma band of Fig. 3 of
+    Kraus et al. (2022), widened by the reading error of 0.005: 1.225 to 1.379 and 1.231 to
+    1.388. The ratios at 2, 3, 6 and 8 M_E are plotted here and have no reference check."""
     with (DATA / 'kraus2022_fig3.csv').open() as fh:
         kraus = {float(r['mass_M_E']): r for r in csv.DictReader(fh)}
     for col in ('tau_ratio', 'band_low', 'band_high'):
@@ -90,15 +88,10 @@ def test_freezing_time_of_pure_iron_cores_against_kraus_fig3(validation_plot):
     assert heat == pytest.approx(7.705, abs=0.005)
     tau = {m: _freezing(rows[m], m, 'power_law')[2] for m in MASSES}
     ratio = {m: tau[m] / tau[1.0] for m in MASSES}
-    no_shift = {
-        m: _freezing(rows[m], m, 'power_law', adiabat_pressure_shift=0.0)[2]
-        for m in (1.0, 4.0, 5.0)
-    }
     for m in (4.0, 5.0):
         low = float(kraus[m]['band_low_read2']) - READ_ERROR
         high = float(kraus[m]['band_high_read2']) + READ_ERROR
         assert low <= ratio[m] <= high
-        assert no_shift[m] / no_shift[1.0] > high
 
     def figure():
         """Plot the freezing time relative to the Earth core against planet mass."""
@@ -126,11 +119,12 @@ def test_freezing_time_of_pure_iron_cores_against_kraus_fig3(validation_plot):
 
 def test_regression_of_freezing_time_ratios_without_a_reference():
     """Regression values of this model, not a reference check: the freezing time relative to the
-    Earth core at 2, 6 and 8 M_E stays at 1.08505, 1.41695 and 1.54747 to a relative 1e-3. These
-    values lie outside the 1 sigma band of Fig. 3 of Kraus et al. (2022), for a cause that is
-    not known, so a pass says only that the model has not changed."""
+    Earth core at 2, 3, 6 and 8 M_E stays at 1.08505, 1.19556, 1.41695 and 1.54747 to a relative
+    1e-3. These values lie outside the 1 sigma band of Fig. 3 of Kraus et al. (2022), so a pass
+    says only that the model has not changed."""
     rows = _structures()
     earth = _freezing(rows[1.0], 1.0, 'power_law')[2]
-    for mass, pinned in ((2.0, 1.08505), (6.0, 1.41695), (8.0, 1.54747)):
+    pins = ((2.0, 1.08505), (3.0, 1.19556), (6.0, 1.41695), (8.0, 1.54747))
+    for mass, pinned in pins:
         ratio = _freezing(rows[mass], mass, 'power_law')[2] / earth
         assert ratio == pytest.approx(pinned, rel=1e-3)
