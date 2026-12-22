@@ -1185,6 +1185,13 @@ def test_strict_flux_lid_checks_the_surface_at_each_state(conductance):
     bare[s._n_stag - 1] = 3050.0
     assert s._eos_table_failure(_states(bare, active)) is None
 
+    for thickness in (-1.0, np.inf, np.nan):
+        invalid = active.copy()
+        invalid[-2] = thickness
+        with pytest.raises(AcceptedStateRangeError, match='cold solid'):
+            s._eos_table_failure(_two_states(invalid))
+    assert _missing_window_error(s, active, node=-1).limit_kind == 'missing'
+
 
 @pytest.mark.physics_invariant
 def test_strict_flux_lid_checks_a_hot_node_that_sets_the_magma_temperature():

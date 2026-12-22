@@ -590,5 +590,6 @@ def test_empty_pressure_window_fails_for_every_melt_fraction(phase, phi):
     result = _outer_limit(
         domain, pressure, np.full((1, 2), 1000.0), np.full((1, 2), phi), 'basic'
     )
+    assert result is not None
     assert result.limit_kind == 'missing'
     assert f'no window for {phase}' in result.message
