@@ -182,11 +182,17 @@ class CVODE:
         max_nonlin_iters=None,
         max_conv_fails=None,
         max_step_size=None,
+        free_order=False,
         nonlin_conv_coef=None,
         lsetup_frequency=None,
         jac_eval_frequency=None,
     ):
-        """Store the callbacks and check scalar controls in the caller's units."""
+        """Store the callbacks and check scalar controls in the caller's units.
+
+        CVODE applies a new order only together with a new step size (``cvStep`` in cvodes.c),
+        so a run whose steps equal ``max_step_size`` can stay at order 1. ``free_order`` lowers
+        the limit by 1e-6 on every second step of order 1; the order can then change.
+        """
         if not available():
             raise ImportError(IMPORT_ERROR)
         if linsolver not in ('dense', 'band') or (linsolver == 'band' and jacfn is not None):
@@ -216,6 +222,9 @@ class CVODE:
                 self.settings[setter] = _integer(name, value, high=limit)
         if max_step_size is not None:
             self.settings['MaxStep'] = _positive('max_step_size', max_step_size)
+        if free_order and (rootfn is None or max_step_size is None):
+            raise ValueError('free_order needs a root function and max_step_size')
+        self.free_order = free_order
         self._mem = None
         self._info = {}
 
@@ -304,6 +313,10 @@ class CVODE:
         @protect
         def root(t, y, g, user):
             """Evaluate the energy ledger and event functions."""
+            if self.free_order:
+                odd = _counter(mem, 'LastOrder') == 1 and _counter(mem, 'NumSteps') % 2
+                limit = self.settings['MaxStep'] * (1.0 - 1e-6 * odd)
+                _check('CVodeSetMaxStep', cvodes.CVodeSetMaxStep(mem, limit))
             return self.rootfn(t, array(y), g)
 
         _check('CVodeInit', cvodes.CVodeInit(mem, rhs, float(ts[0]), vec))
