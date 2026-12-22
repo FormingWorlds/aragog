@@ -265,6 +265,10 @@ Depression of the alloy under each rule:
 
 **Composition scale.** Buono & Walker (2011[^cite-buono2011]) label $x$ as a mole fraction of FeS, but their run BB-888 gives a direct check on the units. Table 1 gives $x=0.604$ at 6 GPa and 1273 K. For the same liquid, Buono & Walker (2015[^cite-buono2015], Table 2) give 22.1 wt% S. We therefore interpret $x$ in Fig. 6 and Table 1 as the mass fraction of FeS. The sulphur mass fraction is $w_\mathrm{S}=x M_\mathrm{S}/(M_\mathrm{Fe}+M_\mathrm{S})$, where $M$ denotes molar mass. This gives 22.03 wt% S for BB-888. A mole fraction of FeS gives 25.75 wt% S, and twice the atomic fraction of S gives 19.90 wt% S.
 
+Papers that print the S content themselves give the same scale. At 1 bar the Fe-rich liquidus of Fig. 6 ends at the eutectic at $x=0.86$. This is 31.37 wt% S, and Fei et al. (1997[^cite-fei1997], p. 1621) give 31 wt% S. A mole fraction of FeS gives 33.05 wt% S, which is clearly too high. Twice the atomic fraction of S gives 30.22 wt% S, only 0.78 wt% too low, so this point alone is weak evidence against that scale.
+
+Two of the 6 GPa eutectics in Table 1 separate all 3 scales. For Usselman (1975[^cite-usselman1975], Table 2, 55 kb), $x=0.669$ gives the printed 24.4 wt% S. For Morard et al. (2007[^cite-morard2007], Table 2, 6.1 GPa), $x=0.647$ gives 23.60 wt% S, and the printed 35 at% S is 23.61 wt% S. For the eutectic of Ryzhenko & Kennedy (1973[^cite-ryzhenko1973]) we assume that Buono & Walker used the same scale.
+
 ??? note "Details"
     - 1 bar: the points are read twice, from the vector marker centres and from a 600 dpi raster. The second read finds the markers without the first. The 2 reads agree to 0.27 pt of the figure, 1.2 K and 0.0003 in FeS mass fraction, against a bound of 0.5 pt.
     - 6 GPa: run temperatures with $\pm 25$ K and microprobe compositions of the liquid.
@@ -308,9 +312,9 @@ Pure iron: the 2 pure-iron points at 1 bar, 1800 and 1809 K, lie 22.4 and 13.4 K
 
 ??? info "Test details"
     - Reference: Buono & Walker (2011[^cite-buono2011]), Fig. 6, p. 2079, 2 reads, and Table 1, p. 2075; Chen et al. (2008[^cite-chen2008]), Fig. 1, 2 reads (`tests/validation/data/core_eutectics/low_pressure/`).
-    - Tolerance: BB-888 to 0.1 wt% S (the last reported digit), RMS and mean to 0.05 K; the 2 reads of the 1 bar points to 0.5 pt, of the Chen et al. points to 0.28 wt% and 3.2 K; slopes to 0.05 K/GPa (code) and 0.005 K/GPa (data).
-    - Test id: `test_core_alloy_liquidus_low_pressure.py::test_the_low_pressure_liquidus_misses_the_measured_points_as_stated`, `::test_bb_888_sulphur_content`, `::test_the_two_reads_of_the_1_bar_points_agree`, `::test_the_two_reads_of_the_chen_points_agree`, `::test_from_10_to_14_gpa_the_liquidus_falls_from_a_higher_s_content_than_the_data` (unit tier)
-    - Command: `pytest -o "addopts=" tests/test_core_alloy_liquidus_low_pressure.py -k "bb_888 or misses or 1_bar or chen_points or falls_from_a_higher"`; the plots: `pytest -o "addopts=" tests/test_core_alloy_liquidus_low_pressure.py -k "1_bar or falls_from_a_higher" --validation-plots`
+    - Tolerance: BB-888 to 0.1 wt% S (the last reported digit), the S contents of other papers to the rounding of their printed values (0.5 wt%, 0.1 wt% and 0.5 at% S), RMS and mean to 0.05 K; the 2 reads of the 1 bar points to 0.5 pt, of the Chen et al. points to 0.28 wt% and 3.2 K; slopes to 0.05 K/GPa (code) and 0.005 K/GPa (data).
+    - Test id: `test_core_alloy_liquidus_low_pressure.py::test_the_low_pressure_liquidus_misses_the_measured_points_as_stated`, `::test_bb_888_sulphur_content`, `::test_the_fes_scale_gives_the_sulphur_content_of_other_papers`, `::test_the_two_reads_of_the_1_bar_points_agree`, `::test_the_two_reads_of_the_chen_points_agree`, `::test_from_10_to_14_gpa_the_liquidus_falls_from_a_higher_s_content_than_the_data` (unit tier)
+    - Command: `pytest -o "addopts=" tests/test_core_alloy_liquidus_low_pressure.py -k "bb_888 or fes_scale or misses or 1_bar or chen_points or falls_from_a_higher"`; the plots: `pytest -o "addopts=" tests/test_core_alloy_liquidus_low_pressure.py -k "1_bar or falls_from_a_higher" --validation-plots`
 
 ## The low-pressure eutectic
 

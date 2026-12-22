@@ -36,6 +36,12 @@ def _w_s(w_fes):
     return MOLAR['S'] * w_fes / (MOLAR['Fe'] + MOLAR['S'])
 
 
+def _w_s_other_scales(x):
+    """Mass fraction of S if ``x`` were the mole fraction of FeS or twice the atomic fraction of S."""
+    r = MOLAR['Fe'] / MOLAR['S']
+    return x / (r + x), x / (2 * r - (r - 1) * x)
+
+
 def _form(w, p_gpa, unit):
     """Fe-S liquidus [K] of the ideal form on ``unit`` through pure Fe and the shipped eutectic."""
     t_e, w_e = (float(v) for v in eutectic('S', p_gpa * 1e9))
@@ -380,10 +386,33 @@ def test_bb_888_sulphur_content():
     """
     rows = _csv('buono_walker2011_table1_6GPa.csv')
     (x,) = [float(x) for run, temp, x in rows if run == 'BB-888' and temp == '1273']
-    r = MOLAR['Fe'] / MOLAR['S']
     assert 100 * _w_s(x) == pytest.approx(22.1, abs=0.1)
-    assert abs(100 * x / (r + x) - 22.1) > 0.1
-    assert abs(100 * x / (2 * r - (r - 1) * x) - 22.1) > 0.1
+    assert all(abs(100 * w - 22.1) > 0.1 for w in _w_s_other_scales(x))
+
+
+@pytest.mark.reference_pinned
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    ('p_gpa', 'source', 'w_source', 'tol'),
+    [(0, 'Friedrich 1910', 31.0, 0.5), (6, 'Usselman 1975', 24.4, 0.1)]
+    + [(6, 'Morard et al. 2007', 23.61, 0.40)],
+)
+def test_the_fes_scale_gives_the_sulphur_content_of_other_papers(p_gpa, source, w_source, tol):
+    """The FeS coordinate of Buono & Walker (2011) gives the S content [wt%] that other papers print.
+
+    1 bar: the last point of Fig. 6, at the eutectic, against 31 wt% S in Fei et al. (1997,
+    p. 1621). 6 GPa: the eutectics of Table 1 against 24.4 wt% S in Usselman (1975, Table 2,
+    55 kb) and 35 at% S (23.61 wt% S) in Morard et al. (2007, Table 2, 6.1 GPa). Each tolerance is
+    the rounding of the printed value (0.5 at% S for Morard et al.); the FeS mole fraction and
+    twice the atomic fraction of S miss by more.
+    """
+    if p_gpa == 0:
+        x = max(float(r[1]) for r in _csv('buono_walker2011_fig6_1bar.csv') if r[0] == source)
+    else:
+        rows = _csv('low_pressure_eutectic_checks.csv')
+        (x,) = [float(r[5]) for r in rows if r[0].startswith(source) and r[7] == 'w_FeS']
+    assert 100 * _w_s(x) == pytest.approx(w_source, abs=tol)
+    assert all(abs(100 * w - w_source) > tol for w in _w_s_other_scales(x))
 
 
 def _liquidus_points():
