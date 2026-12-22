@@ -20,6 +20,7 @@ import numpy as np
 import pytest
 
 import aragog.solver.entropy_solver as es
+from aragog.solver.cvode_jax import UnsupportedCoreBCError
 from tests.conftest import entropy_eos_copy, mixing_length_profile_for, needs_eos
 
 pytestmark = [pytest.mark.smoke, needs_eos]
@@ -535,17 +536,20 @@ def test_a_call_across_the_onset_converges_with_the_tolerance(shared_eos, strati
     [
         (CORE_MODULE_PARAMS, None, 0),
         (STRATIFIED_PARAMS, (np.sin, np.cos), 0),
+        (STRATIFIED_PARAMS, (None, np.cos), 0),
         (STRATIFIED_PARAMS, (np.sin, None), 1),
+        (STRATIFIED_PARAMS, UnsupportedCoreBCError(), 1),
         (STRATIFIED_PARAMS, None, 1),
     ],
-    ids=['no layer', 'analytic', 'registered rates only', 'no factory'],
+    ids=['no layer', 'both', 'Jacobian only', 'rates only', 'failed factory', 'JAX off'],
 )
 @pytest.mark.parametrize('cap', ['fixed', 'rate'])
 def test_a_finite_difference_jacobian_of_a_stratified_core_warns_once(
     shared_eos, caplog, monkeypatch, params, callbacks, n_warned, cap
 ):
     """The first integration of a stratified core with a finite-difference Jacobian reports the
-    possible wrong end state, the second does not. A call of zero length reports nothing."""
+    possible wrong end state; one with another start time and tolerance does not repeat it. A call
+    of zero length reports nothing."""
     solver = _build(
         'core_module',
         shared_eos,
@@ -554,26 +558,38 @@ def test_a_finite_difference_jacobian_of_a_stratified_core_warns_once(
         use_jax_jacobian=callbacks is not None,
     )
     solver.parameters.energy.phase_boundary_cap = cap
-    solver.set_jax_cvode_factory(lambda scales, core_bc: callbacks)
+
+    def factory(scales, core_bc):
+        if isinstance(callbacks, Exception):
+            raise callbacks
+        return callbacks
+
+    solver.set_jax_cvode_factory(factory)
+    analytic = isinstance(callbacks, tuple) and callbacks[1] is not None
 
     class Stop(Exception):
         """End the call where CVODE starts."""
 
     def stop(rhs, **options):
-        assert ('jacfn' in options) is (callbacks is not None and callbacks[1] is not None)
+        assert ('jacfn' in options) is analytic
         raise Stop
 
     monkeypatch.setattr(es, '_cvode', stop)
-    times = solver.parameters.solver
-    end, counts = times.end_time, []
+    run, counts = solver.parameters.solver, []
     with caplog.at_level('WARNING', logger='fwl.aragog.solver.entropy_solver'):
-        for times.end_time in (times.start_time, end, end):
-            with pytest.raises(Stop) if times.end_time > times.start_time else nullcontext():
+        for run.start_time, run.end_time, run.rtol in (
+            (0, 0, 1e-8),
+            (0, 1, 1e-8),
+            (0.5, 1, 1e-9),
+        ):
+            with pytest.raises(Stop) if run.end_time > run.start_time else nullcontext():
                 solver.solve()
-            counts.append(
-                sum('without an error flag' in r.getMessage() for r in caplog.records)
-            )
+            hits = [
+                r for r in caplog.records if 'wrong without an error flag' in r.getMessage()
+            ]
+            counts.append(len(hits))
     assert counts == [0, n_warned, n_warned]
+    assert all(r.levelname == 'WARNING' for r in hits)
 
 
 @needs_cvode
