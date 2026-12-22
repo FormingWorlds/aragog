@@ -1157,14 +1157,18 @@ def test_rate_cap_includes_the_cmb_entry_at_the_cmb_pressure(shared_eos, monkeyp
 @pytest.mark.smoke
 @pytest.mark.parametrize(
     ('margin', 'names'),
-    [(100.0, ['cap', 'stiff', 'entry', 'progress']), (0.0, ['stiff', 'entry', 'progress'])],
+    [
+        (100.0, ['cap', 'stiff', 'entry', 'progress', 'rate']),
+        (0.0, ['stiff', 'entry', 'progress', 'rate']),
+    ],
     ids=['floor on', 'floor off'],
 )
 def test_rate_mode_starts_inside_the_stiff_zone_when_a_cell_is_within_delta(
     shared_eos, monkeypatch, margin, names
 ):
     """A start with one cell 1 J/kg/K above its liquidus opens an inside segment that watches every
-    other entry; the step-cap root leads it only when a cap, here the EOS floor, is armed."""
+    other entry; the step-cap root leads it only when a cap, here the EOS floor, is armed, and
+    the component of the moving limit follows, because the call starts at 1 yr."""
     s = _solver(shared_eos, 'rate', end_time=2.0, width=0.0, eos_floor_margin=margin)
     S_liq = np.asarray(shared_eos.liquidus_entropy(s._P_stag_flat)).ravel()
     S0 = np.full(s._n_stag, S_liq[5] + 1.0)
