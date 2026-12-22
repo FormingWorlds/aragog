@@ -47,7 +47,7 @@ def test_main_runs_only_the_reference_at_one_year(fake_main):
     """The 'fixed' 1e-10 reference forces max_step 1 yr; the three compared runs do not."""
     calls = []
 
-    def run_case(eos, case, mode, tol, one_year=False):
+    def run_case(eos, case, mode, tol, one_year=False, start=0):
         calls.append((mode, tol, one_year))
         return np.zeros(2), 1, 1
 
@@ -69,10 +69,29 @@ def test_main_check_exits_1_only_when_rate_exceeds_the_bound(
 ):
     """With --check, a 'rate' run at 1e-8 above the bound names its case and returns 1."""
 
-    def run_case(eos, case, mode, tol, one_year=False):
+    def run_case(eos, case, mode, tol, one_year=False, start=0):
         T = np.full(2, v1.RATE_BOUND_K * scale if (mode, tol) == ('rate', 1e-8) else 0.0)
         return T, 1, 1
 
     fake_main(run_case)
     assert v1.main(['A', 'B'], check=check) == code
     assert ('case(s) A, B' in capsys.readouterr().out) == bool(code)
+
+
+def test_main_starts_reports_the_largest_error_and_checks_it(fake_main, capsys):
+    """With 3 starts, each 'rate' run gets starts 0 to 2, and one bad start fails the check."""
+    seen = []
+
+    def run_case(eos, case, mode, tol, one_year=False, start=0):
+        seen.append((mode, tol, start))
+        error = v1.RATE_BOUND_K * (0.25, 2.0, 0.5)[start]
+        return np.full(2, error if (mode, tol) == ('rate', 1e-8) else 0.0), start, 10 + start
+
+    fake_main(run_case)
+    assert v1.main(['A'], check=True, starts=3) == 1
+    assert [k for mode, tol, k in seen if (mode, tol) == ('rate', 1e-8)] == [0, 1, 2]
+    assert [k for mode, _, k in seen if mode == 'fixed'] == [0, 0]
+    row = [c.strip() for c in capsys.readouterr().out.splitlines()[2].strip('|').split('|')]
+    assert row[2] == '0 / 0'
+    assert [float(c.split()[0]) for c in row[4:7]] == pytest.approx([4e-4, 0.0, 5e-5])
+    assert row[7] == '10'

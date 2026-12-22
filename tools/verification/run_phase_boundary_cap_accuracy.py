@@ -22,11 +22,15 @@ parameters are those of ``_build_mushy_parameters`` in
 ``tests/test_phi_step_cap_armed_smoke.py`` with ``phi_step_cap`` off,
 ``max_steps`` 1e7 and ``convective_threshold`` 0, the setting of the table. Run from the repository root::
 
-    ARAGOG_TEST_EOS_DIR=<dir> python tools/verification/run_phase_boundary_cap_accuracy.py [--check] [--width=W] [A B C D]
+    ARAGOG_TEST_EOS_DIR=<dir> python tools/verification/run_phase_boundary_cap_accuracy.py [--check] [--width=W] [--starts=N] [A B C D]
 
-``--check`` exits with status 1 when ``'rate'`` at 1e-8 is more than ``RATE_BOUND_K``
+``--starts=N`` repeats each ``'rate'`` run from N starts, because its error depends on small
+changes of the start: start 0 is that of the reference, and start k changes each cell by a random
+relative 1e-10 at most (seed k). The row gives the largest error, and the smallest of ``'rate'``
+at 1e-8.
+``--check`` exits with status 1 when a ``'rate'`` run at 1e-8 is more than ``RATE_BOUND_K``
 from the reference in any case. ``--width=W`` sets w of every case. The row also prints the
-RHS evaluations of ``'rate'`` at 1e-8.
+RHS evaluations of ``'rate'`` at 1e-8 from start 0.
 """
 
 from __future__ import annotations
@@ -66,8 +70,11 @@ def _one_year_steps(s):
     return calls
 
 
-def run_case(eos, case, mode, tol, one_year=False):
-    """Integrate one call of ``case``; return the end temperatures [K] and the CVODE step count."""
+def run_case(eos, case, mode, tol, one_year=False, start=0):
+    """Integrate one call of ``case`` from start number ``start``.
+
+    Returns the end temperatures [K], the CVODE step count and the RHS evaluations.
+    """
     p = _build_mushy_parameters(solver_method='cvode', n_nodes=case['n'], end_time=case['end'])
     p.energy = dataclasses.replace(
         p.energy, phase_boundary_cap=mode, phi_step_cap=None, convective_threshold=0.0
@@ -85,9 +92,12 @@ def run_case(eos, case, mode, tol, one_year=False):
     s.initialize()
     calls = _one_year_steps(s) if one_year else None
     if case['start'] == 'mushy':
-        s.set_initial_entropy(_pick_mushy_S(eos))
+        S = np.full(s._n_stag, _pick_mushy_S(eos))
     else:
-        s.set_initial_entropy(np.asarray(eos.liquidus_entropy(s._P_stag_flat)).ravel() + 230.0)
+        S = np.asarray(eos.liquidus_entropy(s._P_stag_flat)).ravel() + 230.0
+    if start:
+        S *= 1.0 + 1e-10 * np.random.default_rng(start).uniform(-1.0, 1.0, S.size)
+    s.set_initial_entropy(S)
     s.solve()
     sol = s._solution
     if sol.status != 0:
@@ -98,7 +108,7 @@ def run_case(eos, case, mode, tol, one_year=False):
     return T, int(sol.get('cvode_nst') or 0), int(sol.nfev)
 
 
-def main(names, check=False, width=None):
+def main(names, check=False, width=None, starts=1):
     """Print one markdown table row per case; return 1 when ``check`` and a bound fails."""
     eos_dir = os.environ.get('ARAGOG_TEST_EOS_DIR')
     if not eos_dir:
@@ -108,26 +118,27 @@ def main(names, check=False, width=None):
     eos = EntropyEOS(eos_dir)
     print(
         r'| Case | Call [yr] | steps fixed / rate at 1e-8 | max \|dT\| fixed 1e-8 | rate 1e-8 '
-        '| rate 1e-10 | RHS rate 1e-8 |'
+        '| rate 1e-10 | smallest rate 1e-8 | RHS rate 1e-8 |'
     )
-    print('|---|---|---|---|---|---|---|')
+    print('|---|---|---|---|---|---|---|---|')
     failed = []
     for name in names:
         case = CASES[name] if width is None else dict(CASES[name], width=width)
         T_ref, _, _ = run_case(eos, case, 'fixed', 1e-10, one_year=True)
         dT, nst, nfev = [], [], []
         for mode, tol in RUNS:
-            T, n, f = run_case(eos, case, mode, tol)
-            dT.append(float(np.abs(T - T_ref).max()))
-            nst.append(n)
-            nfev.append(f)
+            n_starts = starts if mode == 'rate' else 1
+            runs = [run_case(eos, case, mode, tol, start=k) for k in range(n_starts)]
+            dT.append([float(np.abs(T - T_ref).max()) for T, _, _ in runs])
+            nst.append(runs[0][1])
+            nfev.append(runs[0][2])
         print(
             f'| {name} | {case["end"]:g} | {nst[0]} / {nst[1]} | '
-            + ' | '.join(f'{d:.3g} K' for d in dT)
-            + f' | {nfev[1]} |',
+            + ' | '.join(f'{max(d):.3g} K' for d in dT)
+            + f' | {min(dT[1]):.3g} K | {nfev[1]} |',
             flush=True,
         )
-        if dT[1] > RATE_BOUND_K:
+        if max(dT[1]) > RATE_BOUND_K:
             failed.append(name)
     if check and failed:
         print(f'rate at 1e-8 exceeds {RATE_BOUND_K:g} K in case(s) {", ".join(failed)}')
@@ -139,7 +150,17 @@ if __name__ == '__main__':
     flags = [a for a in sys.argv[1:] if a.startswith('--')]
     names = [a for a in sys.argv[1:] if not a.startswith('--')]
     widths = [float(a.split('=', 1)[1]) for a in flags if a.startswith('--width=')]
-    unknown = [a for a in flags if a != '--check' and not a.startswith('--width=')]
+    starts = [int(a.split('=', 1)[1]) for a in flags if a.startswith('--starts=')]
+    unknown = [
+        a for a in flags if a != '--check' and a.split('=')[0] not in ('--width', '--starts')
+    ]
     if unknown or set(names) - set(CASES):
         sys.exit(f'unknown option or case: {unknown + sorted(set(names) - set(CASES))}')
-    sys.exit(main(names or list(CASES), check='--check' in flags, width=(widths or [None])[-1]))
+    sys.exit(
+        main(
+            names or list(CASES),
+            '--check' in flags,
+            (widths or [None])[-1],
+            (starts or [1])[-1],
+        )
+    )
