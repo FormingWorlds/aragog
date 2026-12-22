@@ -75,6 +75,7 @@ LOOKAHEAD = 50.0  # K below the lowest core temperature that a call's table reac
 TOL = 1e-13  # composition tolerance of the rules
 GRAD_TOL = 1e-15  # an outward change of F above -GRAD_TOL counts as rising
 ZONE_OPEN = 1e-6  # a zone more than this above F mixes again
+MELT_ORDER = 5.0  # K that iron inside the inner core can be above its melting point
 _MIX_TOL = 1e-15  # smallest composition change that counts as a mixing action
 END_TOL = TOL + 2.0 * _MIX_TOL  # the last mix moves each shell by _MIX_TOL (2 in a pair)
 _BISECT = 64
@@ -96,10 +97,10 @@ class DensityFactorError(ValueError):
 
 
 class MeltOrderError(ValueError):
-    """Solid iron where a warming core would not melt it from the surface of the inner core."""
+    """A warm core whose iron melts inside the inner core, not at its surface."""
 
 
-_STOPS = (EutecticError, SulfurBudgetError, DensityFactorError, MeltOrderError)
+_STOPS = (EutecticError, SulfurBudgetError, DensityFactorError)
 
 
 @jax.jit
@@ -750,9 +751,9 @@ class MeltCurve:
 
     Solid iron at radius ``r`` melts at the core temperature ``T*(r) = T_Fe(P(r)) / tau(r)``,
     with ``T_Fe`` the melting point of pure iron and ``tau`` the adiabatic temperature over
-    T_cmb. Where ``T*`` falls outward an inner core melts from its surface, and at ``T`` the
-    iron inside the radius with ``T* = T`` is solid. Neither depends on the state of the shells,
-    so 1 curve serves a core.
+    T_cmb, so the solid mass at ``T`` is the mass with ``T* > T``. Where ``T*`` falls outward
+    this is the mass inside the radius with ``T* = T``: an inner core melts from its surface.
+    Neither depends on the state of the shells, so 1 curve serves a core.
 
     Parameters
     ----------
@@ -765,8 +766,9 @@ class MeltCurve:
     ----------
     t, m, d : numpy.ndarray
         Core temperature [K], rising, the solid mass [kg] and its monotone cubic Hermite slope
-        [kg/K]. The curve ends at the first shell where ``T*`` rises outward; ``m[0]`` is the
-        largest inner core it holds, 0 when ``T*`` rises from the centre.
+        [kg/K].
+    inside, coldest : numpy.ndarray
+        Mass [kg] inside each node from the centre to the CMB, and the lowest ``T*`` [K] there.
     """
 
     def __init__(self, shells: SnowShells) -> None:
@@ -775,17 +777,18 @@ class MeltCurve:
         below = np.concatenate(([0.0], np.cumsum(shells.mass)))
         inside = below[:-1] + shells.mass * (centre - cube[:-1]) / np.diff(cube)
         star = shells.t_iron / shells.ratio
-        mass = np.r_[0.0, inside, below[-1]]
         star = np.r_[star[0] + (star[0] - star[1]) / 8.0, star, 1.5 * star[-1] - 0.5 * star[-2]]
-        n = int(np.argmin(np.r_[np.diff(star) < 0.0, False])) + 1
-        if n < 3:
-            star, mass, n = star[0] - np.arange(3.0), np.zeros(3), 3
-        self.t, self.m = star[:n][::-1].copy(), mass[:n][::-1].copy()
+        self.inside, self.coldest = np.r_[0.0, inside, below[-1]], np.minimum.accumulate(star)
+        self.t = np.unique(star)
+        low, high = np.minimum(star[1:], star[:-1]), np.maximum(star[1:], star[:-1])
+        width = np.maximum(high - low, np.finfo(float).tiny)
+        solid = np.clip((high - self.t[:, None]) / width, 0.0, 1.0)
+        self.m = solid @ np.diff(self.inside)
         self.d = PchipInterpolator(self.t, self.m)(self.t, 1)
 
     def mass(self, t, slope: bool = False):
         """Solid mass [kg] at the core temperature ``t`` [K], or its slope [kg/K]: 0 above the
-        melting point at the centre, ``m[0]`` below the curve."""
+        curve, the whole core below it."""
         k = jnp.clip(jnp.searchsorted(self.t, t, side='right') - 1, 0, self.t.shape[0] - 2)
         h = self.t[k + 1] - self.t[k]
         s = jnp.clip((t - self.t[k]) / h, 0.0, 1.0)
@@ -799,6 +802,11 @@ class MeltCurve:
         k = int(np.searchsorted(-self.m, -mass))  # m[k - 1] > mass >= m[k]
         curve = PchipInterpolator(self.t, self.m)
         return _first_past(lambda t: curve(t) < mass, float(self.t[k - 1]), float(self.t[k]))
+
+    def excess(self, t: float, mass: float) -> float:
+        """Core temperature ``t`` less the lowest ``T*`` [K] inside an inner core of ``mass``
+        [kg]: above 0 its iron would melt inside it, not at its surface."""
+        return t - float(self.coldest[int(np.searchsorted(self.inside, mass)) - 1])
 
 
 class SnowPath:
@@ -872,11 +880,10 @@ class SnowPath:
 
         Raises
         ------
-        EutecticError, SulfurBudgetError, DensityFactorError, MeltOrderError
+        EutecticError, SulfurBudgetError, DensityFactorError
             When a liquid shell reaches its eutectic composition, when the core holds too little
-            sulfur for any state, when a liquid shell passes the density bound, or when solid
-            iron lies where the core could not melt it from its surface. The path keeps the
-            knots before it and raises the same stop at every later call past it.
+            sulfur for any state, or when a liquid shell passes the density bound. The path
+            keeps the knots before it and raises the same stop at every later call past it.
         """
         k = len(self._knots)
         while (t := self.t_first - k * self.step) >= t_low:
@@ -899,7 +906,6 @@ class SnowPath:
                         f'shell {int(np.argmax(x))} at T_cmb = {t:.3f} K, below '
                         f'{LIN_FACTOR_MIN}, the bound of the core alloy density law'
                     )
-                self._melts_from_its_surface(col, t)
             except _STOPS as stop:
                 self._stop = stop
                 raise
@@ -910,19 +916,6 @@ class SnowPath:
             if on_knot is not None:
                 on_knot(k, t, col)
             k += 1
-
-    def _melts_from_its_surface(self, col: Column, t: float) -> None:
-        """Refuse an inner core past a shell where ``T*`` rises outward, or one that is at the
-        melting point of iron over more than the shell of its surface."""
-        front = min(int(np.searchsorted(col.below, col.m_ic)), col.mass.size) - 1
-        limit = min(float(self.melt.mass(t)) + col.mass[max(front, 0)], self.melt.m[0])
-        if col.m_ic > limit:
-            raise MeltOrderError(
-                f'an inner core of {col.m_ic:.6e} kg at T_cmb = {t:.3f} K holds iron that a warmer '
-                f'core melts from its surface only up to {limit:.6e} kg: further out the core '
-                'temperature at which iron melts rises outward, or iron is liquid; the melting '
-                'of such a core is not modelled'
-            )
 
     def _interp(self, values, t: float) -> float:
         t = float(t)
@@ -961,9 +954,25 @@ class SnowPath:
         return mass, max(t_melt, float(t_min)), max(float(t_min) - t_melt, 0.0)
 
     def solid(self, t: float, t_min: float) -> float:
-        """Inner-core mass [kg] at ``t`` [K] after a lowest temperature ``t_min`` [K]."""
+        """Inner-core mass [kg] at ``t`` [K] after a lowest temperature ``t_min`` [K].
+
+        Raises
+        ------
+        MeltOrderError
+            When iron inside the inner core is more than ``MELT_ORDER`` above its melting point.
+        """
         mass, _, shift = self.held(t_min)
-        return mass if t <= t_min else min(mass, float(self.melt.mass(t - shift)))
+        if t <= t_min:
+            return mass
+        solid = min(mass, float(self.melt.mass(t - shift)))
+        if solid > 0.0 and (excess := self.melt.excess(t - shift, solid)) > MELT_ORDER:
+            raise MeltOrderError(
+                f'the core warmed to T_cmb = {t:.3f} K, where its inner core of {solid:.6e} kg '
+                f'melts inside: iron there is {excess:.1f} K above its melting point, which '
+                'rises outward along the adiabat; only an inner core that melts from its '
+                'surface is modelled'
+            )
+        return solid
 
     def table(self, t_end: float, t_min: float, t_min0: float) -> SnowTable:
         """The released heat for the core rate down to ``t_end`` [K], below the lowest core
