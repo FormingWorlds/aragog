@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import logging
 import math
+import warnings
 from pathlib import Path
 
 import numpy as np
@@ -508,9 +509,12 @@ def test_outer_entropy_limit_at_intermediate_pressures(column, hot, value):
 
 
 @pytest.mark.parametrize('hot', [False, True])
-@pytest.mark.parametrize('limit', [375.67567567567568, 12051.533795017529])
+@pytest.mark.parametrize('limit', [375.67567567567568, 4096.0, 12051.533795017529])
 def test_outer_entropy_limit_allows_8_floats_of_round_off(hot, limit):
-    """A state 8 floats outside its limit passes and the next float fails, on both sides."""
+    """A state 8 floats outside its limit passes and the next float fails, on both sides.
+
+    Below 4096 the floats are half as far apart, so the spacing must be that of the limit.
+    """
     from aragog.eos.domain import PhaseWindow, TableDomain
     from aragog.solver.energy_stream import _outer_limit
 
@@ -529,6 +533,22 @@ def test_outer_entropy_limit_allows_8_floats_of_round_off(hot, limit):
 
     assert failure(0) is None and failure(8) is None
     assert failure(9) == ('hot' if hot else 'cold')
+
+
+def test_a_pressure_without_a_window_gives_no_numpy_warning():
+    """The infinite ends of a missing window give the kind ``missing`` and no warning."""
+    from aragog.eos.domain import PhaseWindow, TableDomain
+    from aragog.solver.energy_stream import _outer_limit
+
+    ends = dict(lo=np.array([np.inf]), hi=np.array([-np.inf]))
+    window = PhaseWindow(P=np.array([0.0]), dS=10.0, **ends)
+    domain = TableDomain(solid=window, melt=window)
+    entropy = np.array([[3000.0]])
+    with warnings.catch_warnings(record=True) as seen:
+        warnings.simplefilter('always')
+        outer = _outer_limit(domain, np.array([0.0]), entropy, np.array([[0.0]]), 'staggered')
+    assert (outer and outer.limit_kind) == 'missing'
+    assert [str(w.message) for w in seen] == []
 
 
 @pytest.mark.physics_invariant
