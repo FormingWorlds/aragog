@@ -10,6 +10,7 @@ their Radau references come from ``reference/build_cvode_call_3099.py``.
 from __future__ import annotations
 
 from pathlib import Path
+from types import SimpleNamespace
 
 import jax.numpy as jnp
 import numpy as np
@@ -202,10 +203,26 @@ def test_finite_differences_meet_both_radau_bounds(call):
 
 
 @pytest.mark.timeout(300)
+def test_the_controls_of_a_stratified_core_keep_a_finite_difference_mantle(call):
+    """The Newton controls of a stratified core, on this mantle without a layer: with finite
+    differences the cells meet their stored bound and the CMB node ends within 1 J/kg/K of its
+    Radau reference. With a Jacobian that serves up to 50 steps the cells end 112 times outside
+    their bound and the node 160 J/kg/K away, with flag 0."""
+    fix = call[0]
+    rhs = programs(fix['meta']['core_bc'], fix['data'], fix['consts'])[0]
+    budget = SimpleNamespace(shell=object())
+    result = entropy_call(fix, rhs, None, fix['y0'], fix['atol'], budget)
+    end = result.y[:, -1] * fix['sc']
+    assert result.cvode_flag == 0
+    assert ratio(fix, end) <= 1.0
+    assert abs(node(fix, end) - node(fix, fix['yr'])) < 1.0
+
+
+@pytest.mark.timeout(300)
 def test_a_stratified_core_leaves_the_mantle_at_its_radau_reference():
-    """A mantle whose top cell crosses the rheological transition, over a stratified core that
-    starts 50 K above the mantle base: every cell ends within 1e-3 J/kg/K of a Radau solve with
-    the same Jacobian, in which the top cell cools by 14 J/kg/K. With the CVODE defaults for the
+    """A partially molten mantle with a molten top cell, over a stratified core that starts 50 K
+    above the mantle base: every cell and the CMB node end within 1e-3 J/kg/K of a Radau solve
+    with the same Jacobian, in which the top cell cools by 14 J/kg/K. With the CVODE defaults for the
     Newton controls the top cell warms by 42 J/kg/K instead, with flag 0. Radau takes 1e-4 K as the
     absolute tolerance of the core states: at 1e-8 K its Newton tolerance is below the spacing of
     doubles near 5000 K."""
@@ -251,4 +268,5 @@ def test_a_stratified_core_leaves_the_mantle_at_its_radau_reference():
     assert ref.y[n - 1, -1] * scale[n - 1] < mantle[n - 1] - 10.0  # the top cell cools
     error = (result.y[:, -1] - ref.y[:, -1]) * scale
     assert np.abs(error[:n]).max() < 1e-3
+    assert abs(error[0] + fix['meta']['off'] * error[n]) < 1e-3  # the CMB node
     assert np.abs(error[n + 1 :]).max() < 1e-4
