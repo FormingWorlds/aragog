@@ -388,7 +388,7 @@ def test_a_low_pressure_alloy_has_a_nan_free_gradient(comp):
 @pytest.mark.parametrize(
     ('p_gpa', 'source', 'w_min', 'w_max', 'mole', 'twice_atomic'),
     [
-        ('0', 'Friedrich 1910', 30.5, 31.5, 33.05, 30.22),
+        ('0', 'Friedrich 1910', 30.5, 31.5, 33.06, 30.22),
         ('6', 'Usselman 1975', 24.35, 24.45, 27.75, 22.39),
         ('6', 'Morard et al. 2007', 23.217, 24.011, 27.08, 21.54),
     ],
@@ -398,11 +398,12 @@ def test_the_fes_scale_gives_the_sulphur_content_of_other_papers(
 ):
     """The FeS coordinate of Buono & Walker (2011) gives the S content that other papers print.
 
-    1 bar: the point of Fig. 6 at the eutectic (1263.2 K) against 31 wt% S in Fei et al. (1997,
-    p. 1621). 6 GPa: the eutectics of Table 1 against 24.4 wt% S in Usselman (1975, Table 2,
-    55 kb) and 35 at% S in Morard et al. (2007, Table 2, 6.1 GPa). The limits [wt%] are the
-    rounding interval of the printed value (34.5 to 35.5 at% S for Morard et al.). The FeS mole
-    fraction and twice the atomic fraction of S give the last 2 values [wt%], outside the limits.
+    6 GPa: the eutectics of Table 1 against 24.4 wt% S in Usselman (1975, Table 2, 55 kb) and
+    35 at% S in Morard et al. (2007, Table 2, 6.1 GPa), the values they are converted from.
+    1 bar: the point of Friedrich (1910) in Fig. 6 at the eutectic (1263.2 K) against a second
+    paper, 31 wt% S in Fei et al. (1997, p. 1621). The limits [wt%] are the rounding interval of
+    the printed value (34.5 to 35.5 at% S for Morard et al.). The FeS mole fraction and twice the
+    atomic fraction of S give the last 2 values [wt%], outside the limits.
     """
     if p_gpa == '0':
         rows = _csv('buono_walker2011_fig6_1bar.csv')
@@ -413,8 +414,8 @@ def test_the_fes_scale_gives_the_sulphur_content_of_other_papers(
         (x,) = [float(r[5]) for r in rows if r[:3] == row and r[7] == 'w_FeS']
     assert w_min <= 100 * _w_s(x) <= w_max
     other = [100 * w for w in _w_s_other_scales(x)]
-    assert other == pytest.approx([mole, twice_atomic], abs=0.01)
-    assert twice_atomic < w_min and w_max < mole
+    assert other == pytest.approx([mole, twice_atomic], abs=0.005)
+    assert other[1] < w_min and w_max < other[0]
 
 
 def _liquidus_points():
