@@ -524,10 +524,11 @@ def test_outer_entropy_limit_allows_8_floats_of_round_off(hot, limit):
 
     def failure(n):
         state = np.array([[limit + n * step]])
-        return _outer_limit(domain, np.array([0.0]), state, phi, 'staggered')
+        outer = _outer_limit(domain, np.array([0.0]), state, phi, 'staggered')
+        return outer and outer.limit_kind
 
     assert failure(0) is None and failure(8) is None
-    assert failure(9).limit_kind == ('hot' if hot else 'cold')
+    assert failure(9) == ('hot' if hot else 'cold')
 
 
 @pytest.mark.physics_invariant
