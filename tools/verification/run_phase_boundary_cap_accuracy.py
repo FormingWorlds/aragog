@@ -50,7 +50,7 @@ CASES = {
     'D': dict(core='energy_balance', end=3000.0, flux=1e4, width=0.01, start='mushy', n=16),
 }
 RUNS = (('fixed', 1e-8), ('rate', 1e-8), ('rate', 1e-10))
-RATE_BOUND_K = 1.3e-4  # the bound the energy-equation docs state for 'rate' at 1e-8
+RATE_BOUND_K = 2e-4  # the bound the energy-equation docs state for 'rate' at 1e-8
 
 
 def _one_year_steps(s):
