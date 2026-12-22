@@ -113,7 +113,7 @@ The [tutorial](../Tutorials/core_iron_snow.md) uses the default profile (length 
 ![Inner-core radius against cooling for both models, and their relative difference.](../assets/validation/core_iron_snow_earth_inner_core.svg#only-light)
 ![Inner-core radius against cooling for both models, and their relative difference.](../assets/validation/core_iron_snow_earth_inner_core_dark.svg#only-dark)
 
-**How to read the plot.** The x axis is the cooling below the first crystals in K. The top panel shows the inner-core radius of both models; at 150 K it is 1,895.3 km in both. The lower panel shows the relative difference on a log scale where the inner core spans 20 shells or more, 298 steps, of which every third is drawn. The largest difference of the surface is $2.4 \times 10^{-6}$. The shells of the rules alone are up to 1.28 % off, at the smallest radii.
+**How to read the plot.** The x axis is the cooling below the first crystals in K. The top panel shows the inner-core radius of both models; at 150 K it is 1,895.3 km in both. The lower panel shows the relative difference on a log scale where the inner core spans 20 shells or more, 298 steps, of which every third is drawn; a difference below $10^{-7}$ is drawn at $10^{-7}$. The largest difference of the surface is $2.4 \times 10^{-6}$. The shells of the rules alone are up to 1.28 % off, at the smallest radii.
 
 ??? info "Test details"
     - Reference: `freezing = 'centre'` with $D_S = 0$.
