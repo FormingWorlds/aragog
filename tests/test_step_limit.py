@@ -105,13 +105,18 @@ def _bounds(limit, h):
 @given(
     H=st.floats(1.0, 89.99),
     walk=st.lists(
-        st.tuples(st.floats(1e-3, 3e4), st.floats(1e-9, 100.0) | st.just(0.0), st.booleans()),
+        st.tuples(
+            st.floats(1e-3, 3e4),
+            st.floats(1e-9, 100.0) | st.sampled_from([0.0, np.inf]),
+            st.booleans(),
+        ),
         min_size=1,
         max_size=60,
     ),
 )
 @example(H=1.0, walk=[(8000.0, 100.0, False), (1.0, 1e-9, False), (4e4, 100.0, False)])
 @example(H=89.99, walk=[(39_700.0, 100.0, False), (1.0, 49.0, True)])
+@example(H=1.0, walk=[(8000.0, np.inf, False), (4e4, np.inf, False), (1.0, 1.0, False)])
 def test_limit_stays_in_range_for_any_rate(H, walk):
     """For any rate cap in time: H <= c <= 100 yr, c <= max(H, h) at a change, few changes.
 
@@ -230,6 +235,13 @@ def test_segments_take_the_new_limit_at_a_rate_end_and_the_event_limit_elsewhere
     assert steps == pytest.approx([1.0, 2.0, 4.0, 100.0, 5.0, 10.0])
     assert armed == [True] * 6
     assert [n for _, n, _ in log] == ['start', 'rate', 'rate', 'rate', 'progress', 'rate']
+
+
+def test_a_solid_column_keeps_its_limit_above_100_yr():
+    """Below the solidus an event can give more than 100 yr: the limit holds, no component."""
+    ends = [(800.0, 'rate'), (3e4, 'progress'), (5e4, 'solidus')]
+    log, armed, steps = _segments([1.0, 500.0, 3.0], lambda t, y: np.inf, ends)
+    assert steps == [1.0, 2.0, 500.0, 3.0] and armed == [True, True, False, True]
 
 
 def test_without_a_rate_the_limit_holds_between_events():

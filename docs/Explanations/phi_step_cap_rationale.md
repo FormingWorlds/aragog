@@ -122,6 +122,33 @@ The controller enforces four bounds and regime transitions:
 
 **Where this is checked.** The controller and its accuracy bounds are checked in `tests/test_phase_boundary_cap.py` and in [Numerical verification](../Validation/numerics.md).
 
+### How the limit follows the state inside a segment
+
+What happens to the step limit when the state changes suddenly at the call start and then calms down? A new surface flux or a new mesh does this in a coupled run. The first limit is then often $1\ \mathrm{yr}$. The segment roots above look at how far a cell has moved, not at its rate, so they can keep this limit for the whole call. The solver therefore also updates the limit between the roots (`_StepLimit` in `src/aragog/solver/entropy_solver.py`).
+
+An event is the call start, a segment end at one of the roots above, or a fall. $t_e$ is the time of the last event and $H$ the limit there. $h(t)$ is $0.1 \min_i t_{c,i}$ of the present state, without the lower bound of $1\ \mathrm{yr}$. The present limit $c$ changes in two ways:
+
+- **Raise.** The limit may grow to
+
+    $$
+    R(t) = \min\!\left(h(t),\; \frac{t - t_e}{400},\; 100\ \mathrm{yr}\right).
+    $$
+
+    Once $R$ reaches $2c$, or $99\ \mathrm{yr}$, a new segment starts with $c = R$.
+- **Fall.** When $h(t)$ drops to half of a raised limit, a new segment starts with $c = \max(H, h)$, and $t_e$ moves to this time.
+
+The term $(t - t_e)/400$ keeps each step below $0.25\,\%$ of the time since the sudden change, because the error of the temperature grows with the step.
+
+As a worked example, take $H = 1\ \mathrm{yr}$ and a state that soon permits $100\ \mathrm{yr}$. The limit doubles at $800$, $1600$, $3200$, $6400$, $12\,800$ and $25\,600\ \mathrm{yr}$ and reaches $99\ \mathrm{yr}$ at $39\,600\ \mathrm{yr}$. A call of $100\ \mathrm{kyr}$ takes about $3600$ steps in place of $100\,000$.
+
+The update has these bounds:
+
+- A limit outside $H$ to $100\ \mathrm{yr}$ stops the run with a `RuntimeError`.
+- A call whose first limit is $90\ \mathrm{yr}$ or more has no update.
+- When $\mathrm{d}S/\mathrm{d}t$ cannot be evaluated, the limit stays as it is and the solver logs one warning.
+
+**Where this is checked.** See [Steps after a sudden change of the state](../Validation/numerics.md#steps-after-a-sudden-change-of-the-state).
+
 ### What the default trades
 
 `rate` is the default because it keeps long runs from stalling near the solidus.

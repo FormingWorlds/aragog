@@ -421,6 +421,44 @@ A pass shows the two lines on top of each other and marks several thousand years
     - Test id: `tests/test_phase_boundary_cap.py::test_rate_mode_takes_long_steps_while_a_cell_heats_to_the_solidus`
     - Command: `ARAGOG_TEST_EOS_DIR=... pytest tests/test_phase_boundary_cap.py -k test_rate_mode_takes_long_steps_while_a_cell_heats_to_the_solidus` (add `--validation-plots` to write the plot pair); the numbers: `python tools/verification/run_subsolidus_heating_cases.py --case long_steps --check`; the stored marks: add `--step-ends tests/validation/data/rate_cap_subsolidus_long_steps.json`
 
+### Steps after a sudden change of the state
+
+**Why this check exists.**
+After a sudden change the rates are high for a short time, and the solver starts with a step limit near $1\text{ yr}$.
+If the limit never grows, a long call takes one step per year.
+If it grows too fast, the temperatures drift away from the right answer.
+
+**What it tests.**
+A 12-node mushy column loses $10^4\text{ W/m}^2$ at its surface.
+Its top cell is then made $5\text{ J/(kg K)}$ colder at once, and the run continues for $4000\text{ yr}$.
+The limit must double at $800$, $1600$ and $3200\text{ yr}$, the times at which $1/400$ of the time since the change reaches $2$, $4$ and $8\text{ yr}$.
+Together these limits need $800 + 400 + 400 + 100 = 1700$ steps instead of $4000$.
+Three more tests check the limit when the cooling speeds up, a thin zone at the solidus that a long step could jump over, and a call that starts at $90\text{ yr}$ or more, which must not change at all.
+
+**How we know the right answer.**
+The times and the step count follow from the rule by hand.
+The temperatures come from the same column with a $1\text{ yr}$ limit for the whole call and an rtol of $10^{-9}$.
+
+**Why it matters.**
+In a coupled PROTEUS run each new mesh or surface flux is such a change, so this limit sets both the cost and the error of the next call.
+
+![CVODE step and temperature error against the time since a sudden change, with a fixed limit and with the limit that follows the state](../assets/validation/rate_cap_steps_after_a_change.svg#only-light){ width="70%" }
+![CVODE step and temperature error against the time since a sudden change, with a fixed limit and with the limit that follows the state](../assets/validation/rate_cap_steps_after_a_change_dark.svg#only-dark){ width="70%" }
+
+**How to read the plot.**
+The horizontal axis is the time since the change in years.
+The upper panel shows the length of the CVODE steps; the dotted line is $1/400$ of the time, or $1\text{ yr}$ if that is larger.
+A pass shows a red staircase that stays below the dotted line.
+The lower panel shows the largest temperature error over the depth, in the same colours.
+Up to $800\text{ yr}$ both runs take the same steps, so the short peak at the start, the sudden change itself, belongs to both.
+From $800\text{ yr}$ on both curves must stay below the dashed tolerance line.
+
+??? info "Test details"
+    - Reference: closed form of the raise times and the step count; $1\text{ yr}$ steps at rtol $10^{-9}$ for the temperatures
+    - Tolerance: raise times $10^{-3}\text{ yr}$, steps saved $2300 \pm 2\,\%$, $\|T - T_{\text{ref}}\|_\infty \le 10^{-5}\text{ K}$ at every output time from $800\text{ yr}$ on, equal states bit by bit before
+    - Test id: `tests/test_step_limit_smoke.py::test_steps_after_a_sudden_change_follow_the_closed_form_count`
+    - Command: `ARAGOG_TEST_EOS_DIR=... pytest tests/test_step_limit_smoke.py` (add `--validation-plots` to write the plot pair)
+
 ### Full solidification without solver stalling
 
 **Why this check exists.**

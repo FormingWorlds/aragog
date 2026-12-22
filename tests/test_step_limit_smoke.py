@@ -9,8 +9,8 @@ import pytest
 
 import aragog.solver.entropy_solver as es
 from aragog.solver.entropy_solver import EntropySolver
-from tests.conftest import entropy_eos_copy
-from tests.test_phase_boundary_cap import _fake_rate, _solver
+from tests.conftest import assert_legend_clear, entropy_eos_copy, opaque_legend
+from tests.test_phase_boundary_cap import _fake_rate, _solver, _step_ends
 from tests.test_phi_step_cap_armed_smoke import (
     EOS_DIR,
     _build_mushy_parameters,
@@ -68,34 +68,83 @@ def _suddenly_cooled(eos, flux, spin=100.0, drop=5.0):
     return S
 
 
-def _temperature(eos, s):
-    return np.ravel(eos.temperature(s._P_stag_flat, s._solution.y[: s._n_stag, -1]))
+def _temperatures(eos, s):
+    S = s._solution.y[: s._n_stag]
+    return np.array([np.ravel(eos.temperature(s._P_stag_flat, x)) for x in S.T]).T
 
 
-def test_steps_after_a_sudden_change_follow_the_closed_form_count(eos):
-    """2,000 yr after a sudden change take 700 steps less than at 1 yr, with the same end state.
+@pytest.mark.reference_pinned
+@pytest.mark.timeout(240, method='signal')
+@pytest.mark.usefixtures('keep_energy_trace')
+def test_steps_after_a_sudden_change_follow_the_closed_form_count(eos, validation_plot):
+    """4,000 yr after a sudden change take 2,300 steps less than at 1 yr, with the same state.
 
-    The limit is 1, 2 and 4 yr up to 800, 1,600 and 2,000 yr: 800 + 400 + 100 steps in place of
-    2,000. Both runs share the short steps right after the change. The end temperatures agree
-    with those at 1 yr steps to 1e-5 K, the accepted error of a call after a sudden change.
+    The limit is 1, 2, 4 and 8 yr up to 800, 1,600, 3,200 and 4,000 yr: 800 + 400 + 400 + 100
+    steps in place of 4,000. Up to 800 yr both runs are equal bit by bit. From 800 yr on the
+    temperatures agree with 1 yr steps at rtol 1e-9 to 1e-5 K at every output time, the
+    accepted error of a call after a sudden change.
     """
-    S = _suddenly_cooled(eos, 1e4)
-    new, old = _column(eos, S, 2000.0, 1e4), _present(_column(eos, S, 2000.0, 1e4))
-    for s in (new, old):  # tight Newton solves, so that the limit sets the step
+    S, end = _suddenly_cooled(eos, 1e4), 4000.0
+    new, old, ref = (_column(eos, S, end, 1e4) for _ in range(3))
+    _present(old), _present(ref)
+    ref.parameters.solver.rtol = 1e-9
+    for s in (new, old, ref):  # tight Newton solves, so that the limit sets the step
         s.set_cvode_newton_options(
             nonlin_conv_coef=1e-4, lsetup_frequency=1, jac_eval_frequency=50
         )
         s.solve()
     log = new._solution.segments
-    assert [n for _, n, _ in log] == ['start', 'rate', 'rate']
-    np.testing.assert_allclose([t for t, _, _ in log], [0.0, 800.0, 1600.0], atol=1e-3)
-    np.testing.assert_allclose([h for _, _, h in log], [1.0, 2.0, 4.0], rtol=1e-6)
+    assert [n for _, n, _ in log] == ['start', 'rate', 'rate', 'rate']
+    np.testing.assert_allclose([t for t, _, _ in log], [0.0, 800.0, 1600.0, 3200.0], atol=1e-3)
+    np.testing.assert_allclose([h for _, _, h in log], [1.0, 2.0, 4.0, 8.0], rtol=1e-6)
     saved = old._solution.cvode_nst - new._solution.cvode_nst
-    assert old._solution.cvode_nst >= 2000 and saved == pytest.approx(700, rel=0.02)
-    assert np.abs(_temperature(eos, new) - _temperature(eos, old)).max() < 1e-5
-    # the call did change the state by far more than this
-    start = np.ravel(eos.temperature(new._P_stag_flat, S))
-    assert np.abs(_temperature(eos, new) - start).max() > 1e-2
+    assert old._solution.cvode_nst >= end and saved == pytest.approx(2300, rel=0.02)
+
+    T_ref, error = _temperatures(eos, ref), {}
+    for name, s in (('new', new), ('old', old)):  # a raise adds an output time to 'new'
+        shared, i, j = np.intersect1d(s._solution.t, ref._solution.t, return_indices=True)
+        assert shared.size >= ref._solution.t.size - 1 and shared[-1] == end
+        error[name] = shared, np.abs(_temperatures(eos, s)[:, i] - T_ref[:, j]).max(axis=0)
+        assert error[name][1][shared >= 800.0].max() < 1e-5
+    first = old._solution.t < 800.0  # no raise yet: the same steps, bit by bit
+    np.testing.assert_array_equal(
+        new._solution.y[:, new._solution.t < 800.0], old._solution.y[:, first]
+    )
+    assert np.abs(T_ref[:, -1] - T_ref[:, 0]).max() > 1e-2  # the call did change the state
+
+    def figure():
+        import matplotlib.pyplot as plt
+
+        fig, (top, low) = plt.subplots(2, 1, figsize=(5.4, 5.2), sharex=True)
+        for s, name, label, color in (
+            (old, 'old', '1 yr limit', 'C0'),
+            (new, 'new', 'limit follows the state', 'C1'),
+        ):
+            ends = _step_ends(s)
+            at = [
+                *np.linspace(1.0, end - 10.0, 45),
+                *(t + d for t, _, _ in log[1:] for d in (-9, 9)),
+            ]
+            some = np.unique(np.searchsorted(ends[:-1], at))
+            top.plot(ends[some], np.diff(ends)[some - 1], color=color, label=label)
+            x, dT = error[name]
+            low.plot(x[x > 0], np.maximum(dT[x > 0], 1e-12), color=color)
+        x = np.linspace(0.0, end, 61)
+        text = plt.rcParams['text.color']
+        top.plot(
+            x, np.maximum(x / 400.0, 1.0), ':', color=text, label='largest permitted limit'
+        )
+        low.axhline(1e-5, ls='--', lw=0.8, color=text, label='tolerance')
+        top.set(ylabel='step [yr]', yscale='log', xlim=(0.0, end), ylim=(0.3, 300.0))
+        low.set(ylabel='error in T [K]', xlabel='time [yr]', yscale='log')
+        low.set_ylim(1e-10, 1e-2)
+        opaque_legend(top, loc='upper left')
+        opaque_legend(low, loc='upper right')
+        fig.tight_layout()
+        assert_legend_clear(fig)
+        return fig
+
+    validation_plot(figure, 'rate_cap_steps_after_a_change')
 
 
 def _cooling(fast, width):
