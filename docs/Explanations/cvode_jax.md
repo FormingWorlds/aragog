@@ -10,13 +10,27 @@ The mantle equations are stiff. Near the rheological transition, at melt fractio
 
 ## Newton settings
 
-With finite differences or a stratified core, the entropy solver uses the CVODE defaults for the Newton convergence coefficient, the interval between linear solver setups and the interval between Jacobian updates. For example, in the `abe_mixed_lookup.cfg` run with finite differences, a coefficient of `1e-6` led to repeated convergence failures. In the first 100 failed attempts, the Newton correction decreased but remained too large after 10 iterations. In a stratified core, round-off in neighbouring shell temperatures can change the heat flux enough to keep the Newton correction above a strict convergence threshold. This effect can cause repeated step reductions as the integration tolerances decrease.
+At each step, CVODE improves its guess of the new state with a series of corrections. It stops when the last correction, multiplied by an estimate of the convergence rate, is below a fraction of the error tolerance. This fraction is the convergence coefficient (`NonlinConvCoef`). The rate estimate can fall by a factor of 0.3 per iteration, and it returns to 1 only when CVODE sets up its linear solver again. By default, up to 20 steps pass before the next setup. The estimate can then become so small that CVODE accepts a large correction and reports success with a wrong state.
 
-With an analytic Jacobian and no stratified core, the entropy solver uses a dimensionless convergence coefficient of `1e-6` (`NonlinConvCoef`) and requests a linear solver setup every step (`LSetupFrequency = 1`). It also requests a fresh Jacobian every step (`JacEvalFrequency = 1`).
+Aragog therefore requests a setup on every step (`LSetupFrequency = 1`) in all calls. The other two settings depend on the Jacobian and on the core:
 
-CVODE checks the Jacobian interval when it sets up the linear solver. To request a fresh Jacobian at each step with any core model, call `solver.set_cvode_newton_options(lsetup_frequency=1, jac_eval_frequency=1)` before `solve()`.
+| Jacobian | Core | Convergence coefficient | Largest number of steps between Jacobians (`JacEvalFrequency`) |
+|----------|------|-------------------------|---------------------------------------------------------------|
+| Analytic | No stratified layer | `1e-6` | 1 |
+| Finite differences | No stratified layer | `1e-4` | 50 |
+| Analytic | Stratified layer | `0.1` (CVODE default) | 1 |
+| Finite differences | Stratified layer | `0.1` (CVODE default) | 50 |
 
-In the [solid-state convection tutorial](../Tutorials/solid_state_convection.md), the three solves on one CPU used finite differences. With a convergence coefficient of `1e-6` and a linear solver setup every step, they took 1330 s with a Jacobian update every step and 100 s with a 50-step interval. Both runs gave the same 15 lines of output. A separate reference run with the CVODE defaults for all three controls took 68 s. The reference used a sharp switch for the onset of convection. The printed peak convective heat flux differed both with rheology off and with rheology on. The printed peak eddy diffusivity differed only with rheology off. The reference time cannot isolate the effect of the Newton settings.
+- A Jacobian by finite differences costs one evaluation of the right-hand side per state variable, so CVODE keeps it for up to 50 steps. If the iteration does not converge with an old Jacobian, CVODE computes a new one earlier. The small coefficient makes sure that an old Jacobian leads to such a failure and not to a wrong state.
+- The round-off of the layer temperatures is about $10^{-12}$ K, and their absolute tolerance is $10^{-8}$ K at the default setting. With a coefficient near $10^{-4}$ or below, the largest accepted correction is at the level of the round-off, and the iteration can fail on every step.
+
+To use other settings, call `solver.set_cvode_newton_options()` before `solve()`. CVODE checks the Jacobian interval only when it sets up the linear solver, so a fresh Jacobian on every step needs both `lsetup_frequency=1` and `jac_eval_frequency=1`.
+
+## Effect and cost of the Newton settings
+
+The 20 yr call of `tests/test_step_bound.py` uses finite differences and starts in a partially molten mantle. We repeated it from 14 starts that differ by a relative $10^{-10}$. With the CVODE defaults, 12 starts ended with the success flag, but the entropy of the lowest cell was 0.6 to 115 J/kg/K away from a solution at a relative tolerance of $10^{-10}$. The other 2 starts did not end within 240 s. With the settings in the table, all 14 starts took 645 steps and ended within 0.02 J/kg/K of that solution.
+
+The cost depends on the state. On one CPU, the three solves of the [solid-state convection tutorial](../Tutorials/solid_state_convection.md) took 17.3 s of CPU time with rheology off and 37.7 s with rheology on, against 12.2 s and 28.5 s with the CVODE defaults. The first 100 yr of the partially molten example `abe_mixed_lookup.cfg` took 131 s, against 532 s with the CVODE defaults.
 
 ## If the CVODE binding is missing
 
@@ -59,7 +73,7 @@ result = solver.solve()
 
 `eos_jax`, `phase_params`, `mesh_arrays` and `boundary_params` are the JAX pytrees of the EOS tables, the phase parameters, the mesh and the boundary conditions (`EntropyEOS_JAX`, `PhaseParams`, `MeshArrays`, `BoundaryParams`), `heating` is the internal heating per cell that does not change with time \[W/kg\] (tidal), and `radio` is the 5-tuple `(heat_prod, abundance, concentration, t0_years, half_life_years)` of the isotopes, or `()`, so that the trace evaluates the radiogenic heating at the integrator time; the 3 `core_module` arguments are needed only for `core_bc = "core_module"`. The PROTEUS wrapper rebuilds the mesh and boundary pytrees from the live solver on every call. `solve()` calls `factory(scales, core_bc_mode)` and hands the pair `(rhs, jac)` to CVODE; `build_jax_rhs_and_jacobian` also returns a dict of diagnostics. CVODE calls `rhs(t, y, ydot)` and `jac(t, y, fy, J)` on nondimensional time and state. Both callables are JIT-compiled on first call; subsequent calls hit the compiled binary directly.
 
-When `use_jax_jacobian = true` but no factory is registered (e.g. standalone Aragog tests), CVODE uses finite differences. The Newton coefficient and both update intervals then take their CVODE defaults. A registered factory that raises `UnsupportedCoreBCError` (`core_bc` `bower2018` or `gradient`, which have no JAX right-hand side) gives the same fallback after a warning; any other factory error stops the solve.
+When `use_jax_jacobian = true` but no factory is registered (e.g. standalone Aragog tests), CVODE uses finite differences with the matching [Newton settings](#newton-settings). A registered factory that raises `UnsupportedCoreBCError` (`core_bc` `bower2018` or `gradient`, which have no JAX right-hand side) gives the same fallback after a warning; any other factory error stops the solve.
 
 ## When to opt out
 

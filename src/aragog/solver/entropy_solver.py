@@ -96,28 +96,35 @@ _CV_ROOTFN_AVAILABLE = _CVODE_AVAILABLE
 SECS_PER_YEAR: float = _sp_constants.Julian_year
 
 
-def _cvode_newton_defaults(jacfn: 'Callable | None') -> dict:
-    """Return Newton controls for the Jacobian supplied to this call.
+def _cvode_newton_defaults(jacfn: 'Callable | None', stratified: bool = False) -> dict:
+    """Return the Newton controls of a call for its Jacobian and its core.
+
+    CVODE scales the Newton correction in its convergence test with an estimate of the convergence
+    rate, which can fall by a factor of 0.3 per iteration until the next setup of the linear
+    solver (20 steps by default). It can then accept a state far from the solution of the implicit
+    step and return flag 0. A setup on every step restarts the estimate at 1.
 
     Parameters
     ----------
     jacfn : callable or None
         Analytic Jacobian callback, or None for finite differences.
+    stratified : bool
+        Whether the state holds the temperatures of a stratified core.
 
     Returns
     -------
     dict
-        Dimensionless convergence coefficient and step intervals for an
-        analytic Jacobian. An empty dictionary leaves the CVODE defaults
-        in effect for finite differences.
+        Step intervals of the setup and of the Jacobian, and without a stratified core the
+        dimensionless convergence coefficient. An analytic Jacobian is new on every step. One by
+        finite differences costs a right-hand side per state variable and serves up to 50 steps;
+        CVODE replaces it earlier when the iteration does not converge. A stratified core keeps
+        the CVODE coefficient (0.1), since the round-off of its temperatures, about 1e-12 K, can
+        exceed a smaller fraction of their absolute tolerance.
     """
-    if jacfn is None:
-        return {}
-    return {
-        'nonlin_conv_coef': 1e-6,
-        'lsetup_frequency': 1,
-        'jac_eval_frequency': 1,
-    }
+    options = {'lsetup_frequency': 1, 'jac_eval_frequency': 50 if jacfn is None else 1}
+    if not stratified:
+        options['nonlin_conv_coef'] = 1e-4 if jacfn is None else 1e-6
+    return options
 
 
 def _cvode_options(
@@ -156,7 +163,7 @@ def _cvode_options(
     banded : bool
         Use the banded linear solver instead of the dense one.
     jacfn : callable or None
-        Analytic Jacobian callback, or None to use the CVODE Newton defaults.
+        Analytic Jacobian callback, or None for finite differences.
 
     Returns
     -------
@@ -1935,11 +1942,11 @@ class EntropySolver:
 
         Notes
         -----
-        Finite differences and stratified cores use the CVODE defaults for
-        all three controls. With an analytic Jacobian and no stratified core,
-        the coefficient is 1e-6 and both update intervals are one step.
+        CVODE sets up the linear solver on every step. An analytic Jacobian is new on
+        every step, one by finite differences after at most 50 steps. The coefficient
+        is 1e-6 with an analytic Jacobian, 1e-4 with finite differences and the CVODE
+        default with a stratified core.
         CVODE checks the Jacobian interval only at linear solver setup.
-        Set both intervals to one for a fresh Jacobian every step.
         Call without arguments to restore these defaults.
         """
         self._cvode_newton_options = newton_options(
@@ -5401,7 +5408,7 @@ class EntropySolver:
             'order': 2,
             'max_nonlin_iters': 10,
             'max_conv_fails': 25,
-            **({} if self._core_shell() is not None else _cvode_newton_defaults(cvode_jacfn)),
+            **_cvode_newton_defaults(cvode_jacfn, self._core_shell() is not None),
             **getattr(self, '_cvode_newton_options', {}),
         }
         lid_nonlocal = bool(

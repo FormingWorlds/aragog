@@ -9,7 +9,7 @@ Use this page to choose an integrator, set its tolerances, get a stalled run mov
 
 | `solver_method` | Solver | When to use |
 |-----------------|---------|-------------|
-| `"cvode"` | SUNDIALS CVODE via `sundials4py` | The default for all normal runs. Finite differences and stratified cores use the [CVODE defaults for the Newton convergence coefficient and the setup and Jacobian intervals](../Explanations/cvode_jax.md#newton-settings). With an analytic Jacobian and no stratified core, Aragog uses a coefficient of `1e-6` and requests a linear solver setup and a new Jacobian each step. Use `EntropySolver.set_cvode_newton_options` to override these settings. Required for the JAX-traced analytic Jacobian path. |
+| `"cvode"` | SUNDIALS CVODE via `sundials4py` | The default for all normal runs. Aragog requests a linear solver setup on every step. The [convergence coefficient and the Jacobian interval](../Explanations/cvode_jax.md#newton-settings) depend on the Jacobian and on the core. Use `EntropySolver.set_cvode_newton_options` to override these settings. Required for the JAX-traced analytic Jacobian path. |
 | `"radau"` | scipy `solve_ivp(method="Radau")` | Fully implicit. Requires a model without a stratified core. Reliable on smooth profiles, but stalls at the rheological transition on long cooling runs. |
 | `"bdf"` | scipy `solve_ivp(method="BDF")` | Use this SciPy method for a stratified core. |
 

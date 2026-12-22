@@ -22,6 +22,9 @@ BASE = {
     'order': 2,
     'max_nonlin_iters': 10,
     'max_conv_fails': 25,
+    'lsetup_frequency': 1,
+    'jac_eval_frequency': 50,
+    'nonlin_conv_coef': 1e-4,
 }
 BAND = {'linsolver': 'band', 'lband': 2, 'uband': 2}
 DENSE = {'linsolver': 'dense'}
@@ -52,10 +55,11 @@ def test_the_options_follow_the_solver_and_the_step_cap(atol, max_step, banded, 
     np.testing.assert_array_equal(atol, given)
 
 
-def test_analytic_jacobian_requests_an_update_on_every_step():
-    """Only the analytic Jacobian requests strict convergence and fresh factors."""
+def test_the_newton_controls_follow_the_jacobian():
+    """Every call sets up its linear solver on each step. The analytic Jacobian is new on each step
+    and takes the smaller coefficient; all other options are equal."""
     numerical = es._cvode_options(1e-9, 1e-8, 500, None, False)
     analytic = es._cvode_options(1e-9, 1e-8, 500, None, False, jacfn=np.eye)
-    strict = {'nonlin_conv_coef': 1e-6, 'lsetup_frequency': 1, 'jac_eval_frequency': 1}
-    assert numerical.keys().isdisjoint(strict)
-    assert analytic == numerical | strict
+    assert analytic == numerical | {'nonlin_conv_coef': 1e-6, 'jac_eval_frequency': 1}
+    assert numerical == analytic | {'nonlin_conv_coef': 1e-4, 'jac_eval_frequency': 50}
+    assert numerical['lsetup_frequency'] == analytic['lsetup_frequency'] == 1

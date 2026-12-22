@@ -23,6 +23,9 @@ BASE = {
     'order': 2,
     'max_nonlin_iters': 10,
     'max_conv_fails': 25,
+    'lsetup_frequency': 1,
+    'jac_eval_frequency': 50,
+    'nonlin_conv_coef': 1e-4,
 }
 SOLVERS = {
     'quasi_steady': {'linsolver': 'band', 'lband': 2, 'uband': 2},
