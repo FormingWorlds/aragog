@@ -62,6 +62,8 @@ _PROFILE_KEYS = frozenset(
         'c_p',
         'pressure_mode',
         'adiabat_mode',
+        'adiabat_exponent',
+        'adiabat_pressure_shift',
         'm_core',
         'p_cen',
         'fit_profile',
@@ -166,7 +168,8 @@ def _equals(value, default: float) -> bool:
 
 def _check_tabulated_params(params: dict) -> None:
     """Refuse an unknown ``profile_source``, table files without ``'paleos'``, a ``'paleos'``
-    source without its files or with a stratified core, and a bad c_p override or grid step."""
+    source without its files, with a stratified core or with an adiabat setting other than
+    ``adiabat_mode = 'exact'``, and a bad c_p override or grid step."""
     source = params.get('profile_source')
     if source is not None and source not in PROFILE_SOURCES:
         raise ValueError(f'profile_source must be one of {PROFILE_SOURCES}, got {source!r}')
@@ -175,6 +178,15 @@ def _check_tabulated_params(params: dict) -> None:
         if given:
             raise ValueError(f"{given} are read only with profile_source = 'paleos'")
         return
+    ignored = [
+        k for k in ('adiabat_exponent', 'adiabat_pressure_shift') if params.get(k) is not None
+    ]
+    if params.get('adiabat_mode') not in (None, 'exact'):
+        ignored.insert(0, 'adiabat_mode')
+    if ignored:
+        raise ValueError(
+            f"{ignored} do not apply to profile_source = 'paleos', whose table sets the adiabat"
+        )
     missing = sorted(set(_TABULATED_FILES) - set(given))
     if missing:
         raise ValueError(f"profile_source = 'paleos' needs {missing}")
@@ -295,7 +307,8 @@ def build_core_module_budget(
     """Build a :class:`CoreEnergyBudget` from a flat config dict.
 
     Recognised keys: profile parameters (``rho_cen``, ``length_scale``,
-    ``p_cmb``, ``alpha``, ``c_p``, ``pressure_mode``, ``adiabat_mode``, ``m_core``,
+    ``p_cmb``, ``alpha``, ``c_p``, ``pressure_mode``, ``adiabat_mode``,
+    ``adiabat_exponent``, ``adiabat_pressure_shift`` [Pa], ``m_core``,
     ``p_cen``, ``fit_profile``), the melting-curve selector
     ``melting_curve`` (``'iron'`` with ``light_element_fraction`` and
     ``depression``, ``'quadratic'`` with ``t_m0``/``t_m1``/``t_m2``, or ``'alloy'``
@@ -314,7 +327,8 @@ def build_core_module_budget(
     ``result['core']``) on the PALEOS liquid iron table ``core_liquid_table``, with the
     secular c_p ``core_cp_override`` (840 J/kg/K by default, ``'table'`` for the table value
     at the CMB) and the CMB temperature grid step ``core_t_cmb_step`` [K] (10 by default).
-    The Gaussian profile keys are then unused; ``m_core`` must equal the mass of the arrays
+    The Gaussian profile keys are then unused and an adiabat setting other than
+    ``adiabat_mode = 'exact'`` is refused; ``m_core`` must equal the mass of the arrays
     to 1e-10 and their last radius the mesh CMB to ``max(1 m, 1e-9 r_cmb)``.
 
     When both ``m_core`` and ``p_cen`` are provided (and ``fit_profile`` is

@@ -38,7 +38,7 @@ P = np.r_[
 ]  # GPa: fine at the low-P blend
 P_CMB, T_CMB, SLOPE, CURV = 136.0, 4500.0, 6.7, 1.28866e-3  # example adiabat: K, K/GPa, K/GPa^2
 DATA_LOW, DATA_HIGH = 15.0, 330.0  # GPa: non-ideal measured liquidus below, no data above
-RMS_LOW, RMS_HIGH = 79, 153  # K, misfit below 15 GPa (docs/Validation/core_alloy_liquidus.md)
+RMS_LOW, RMS_HIGH = 50, 151  # K, misfit below 15 GPa (docs/Validation/core_alloy_liquidus.md)
 FONT = 10  # pt, every text of the figure
 # cycle colours that both themes define: ink, red, orange, green, blue, purple
 INK, CALLOUT, S2, EUTECTIC, ADIABAT, S48 = (f'C{i}' for i in range(6))
