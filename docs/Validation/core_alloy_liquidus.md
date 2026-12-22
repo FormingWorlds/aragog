@@ -256,15 +256,19 @@ Depression of the alloy under each rule:
 **What it tests.** Below 21 GPa the liquidus uses the ideal form on FeS units through measured eutectic points. The measured liquidus at these pressures is not ideal: it has a negative curvature and, at 14 GPa, 2 inflection points (Buono & Walker 2011[^cite-buono2011]; Chen et al. 2008[^cite-chen2008]). The tests state how far the shipped `AlloyLiquidus` is from measured liquidus points and keep the misfit from growing.
 
 ??? note "Details"
-    - The points: 19 at 1 bar (Friedrich 1910[^cite-friedrich1910] and Miyazaki 1928[^cite-miyazaki1928], as compiled by Hansen & Anderko 1958[^cite-hansen1958] and drawn by Buono & Walker 2011[^cite-buono2011], Fig. 6), 21 at 6 GPa (Buono & Walker 2011[^cite-buono2011], Table 1) and 7 and 4 at 10 and 14 GPa (Chen et al. 2008[^cite-chen2008], Fig. 1, read A).
-    - At every pressure the test takes the points with S on the Fe-rich side of the shipped eutectic. This leaves out the 2 pure-iron points and the 2 points past the eutectic at 1 bar. At 6 GPa it leaves out the eutectic run and 2 points past the eutectic.
+    - The points: 20 at 1 bar (Friedrich's triangles and Miyazaki's squares in Buono & Walker 2011[^cite-buono2011], Fig. 6, from the compilation of Hansen & Anderko 1958[^cite-hansen1958], including Miyazaki 1928[^cite-miyazaki1928]), 24 at 6 GPa (Buono & Walker 2011[^cite-buono2011], Table 1) and 7 and 4 at 10 and 14 GPa (Chen et al. 2008[^cite-chen2008], Fig. 1, read A).
+    - At every pressure the test takes the points with S on the Fe-rich side of the shipped eutectic. At 1 bar this excludes pure iron and the point at 31.37 wt% S. At 6 GPa all 24 liquids have less S than the model eutectic, including the experimental eutectic run.
     - The RMS and the mean misfit must equal the stated values to 0.05 K.
     - A second test pins the change of the liquidus from 10 to 14 GPa at 4, 8 and 12 wt% S against the same points. It also pins the S content from which code and data fall from 10 to 14 GPa (to 0.005 wt%).
 
 **How we know the right answer.** Measured liquidus temperatures. None of these points sets a node of the eutectic.
 
+**Composition scale.** Buono & Walker (2011[^cite-buono2011]) print "mole fraction FeS" for their composition $x$. Two of the 6 GPa eutectics in their Table 1 show that $x$ is the mass fraction of FeS, so that $w_\mathrm{S}=x M_\mathrm{S}/(M_\mathrm{Fe}+M_\mathrm{S})$, where $M$ denotes molar mass. For Usselman (1975[^cite-usselman1975], Table 2, 55 kb), $x=0.669$ gives 24.40 wt% S, and the paper prints 24.4 wt% S. For Morard et al. (2007[^cite-morard2007], Table 2, 6.1 GPa), $x=0.647$ gives 23.60 wt% S, and the paper prints 35 at% S, which is 23.61 wt% S. A mole fraction of FeS would give 27.75 and 27.08 wt% S, and twice the atomic fraction of S would give 22.39 and 21.54 wt% S. The runs of Buono & Walker stand in the same column of Table 1, so they share this scale.
+
+We use the same scale for Fig. 6. Its Fe-rich liquidus ends at the 1 bar eutectic at $x=0.8601$, which is 31.37 wt% S, and Fei et al. (1997[^cite-fei1997], p. 1621) give 31 wt% S. A mole fraction of FeS gives 33.06 wt% S, which is clearly too high. Twice the atomic fraction of S gives 30.22 wt% S, only 0.78 wt% too low, so the 1 bar point alone is weak evidence against that scale. For the eutectic of Ryzhenko & Kennedy (1973[^cite-ryzhenko1973]) we assume that Buono & Walker used the same scale.
+
 ??? note "Details"
-    - 1 bar: the points are read twice, from the vector marker centres and from a 600 dpi raster. The second read finds the markers without the first. The 2 reads agree to 0.27 pt of the figure, 1.2 K and 0.0003 in mole fraction, against a bound of 0.5 pt.
+    - 1 bar: the points are read twice, from the vector marker centres and from a 600 dpi raster. The second read finds the markers without the first. The 2 reads agree to 0.27 pt of the figure, 1.2 K and 0.0003 in FeS mass fraction, against a bound of 0.5 pt.
     - 6 GPa: run temperatures with $\pm 25$ K and microprobe compositions of the liquid.
     - 10 and 14 GPa: the points of Chen et al. (2008[^cite-chen2008], Fig. 1) are read twice, from the vector symbols and from a 600 dpi raster. The 2 reads agree to 0.27 wt% and 3.1 K.
 
@@ -272,8 +276,8 @@ Misfit of the shipped liquidus to the measured points:
 
 | Case | Points | RMS | Mean | Largest |
 | --- | --- | --- | --- | --- |
-| 1 bar | 19 | 78.60 K | $-33.32$ K | 135.0 K |
-| 6 GPa | 21 | 153.15 K | $-141.36$ K | 244.0 K |
+| 1 bar | 20 | 49.64 K | $+24.24$ K | 91.6 K |
+| 6 GPa | 24 | 50.39 K | $-25.49$ K | 123.3 K |
 | 10 GPa | 7 | 88.95 K | $-82.55$ K | not stated |
 | 14 GPa | 4 | 150.90 K | $-12.45$ K | not stated |
 
@@ -300,15 +304,15 @@ Pure iron: the 2 pure-iron points at 1 bar, 1800 and 1809 K, lie 22.4 and 13.4 K
 ![Fe-S liquidus at 1 bar against S content, Aragog line and the points of Friedrich 1910 and Miyazaki 1928](../assets/validation/core_alloy_liquidus_one_bar.svg#only-light){ width="70%" }
 ![Fe-S liquidus at 1 bar against S content, Aragog line and the points of Friedrich 1910 and Miyazaki 1928](../assets/validation/core_alloy_liquidus_one_bar_dark.svg#only-dark){ width="70%" }
 
-**How to read the 1 bar plot.** The line is the shipped liquidus from pure iron to the 1 bar eutectic, the triangles and squares the 2 data sets. The line lies above the points up to 11 wt% S (by up to 67 K) and below them from 16 wt% S to the eutectic (by up to 135 K).
+**How to read the 1 bar plot.** The line is the shipped liquidus from pure iron to the 1 bar eutectic, the triangles and squares the 2 data sets. Among the 20 points in the comparison, the line lies furthest above the data at 7.29 wt% S (+91.6 K) and furthest below at 22.37 wt% S (-48.5 K).
 
 **Known limit.** A non-ideal liquidus below 21 GPa, such as the model of Buono & Walker (2011[^cite-buono2011]), is not implemented. The misfit above is the size of that limit. Above 14 GPa the case [The low-pressure eutectic](#the-low-pressure-eutectic) and the fits of Mori et al. (2017[^cite-mori2017]) and Mashino et al. (2019[^cite-mashino2019]) take over.
 
 ??? info "Test details"
     - Reference: Buono & Walker (2011[^cite-buono2011]), Fig. 6, p. 2079, 2 reads, and Table 1, p. 2075; Chen et al. (2008[^cite-chen2008]), Fig. 1, 2 reads (`tests/validation/data/core_eutectics/low_pressure/`).
-    - Tolerance: RMS and mean to 0.05 K; the 2 reads of the 1 bar points to 0.5 pt, of the Chen et al. points to 0.28 wt% and 3.2 K; slopes to 0.05 K/GPa (code) and 0.005 K/GPa (data).
-    - Test id: `test_core_alloy_liquidus_low_pressure.py::test_the_low_pressure_liquidus_misses_the_measured_points_as_stated`, `::test_the_two_reads_of_the_1_bar_points_agree`, `::test_the_two_reads_of_the_chen_points_agree`, `::test_from_10_to_14_gpa_the_liquidus_falls_from_a_higher_s_content_than_the_data` (unit tier)
-    - Command: `pytest -o "addopts=" tests/test_core_alloy_liquidus_low_pressure.py -k "misses or 1_bar or chen_points or falls_from_a_higher"`; the plots: `pytest -o "addopts=" tests/test_core_alloy_liquidus_low_pressure.py -k "1_bar or falls_from_a_higher" --validation-plots`
+    - Tolerance: the S contents to the rounding of the values that Usselman (0.05 wt%) and Morard et al. (0.5 at%) print; at 1 bar, Friedrich's point to the rounding of the value of a second paper, Fei et al. (0.5 wt%), RMS and mean to 0.05 K; the 2 reads of the 1 bar points to 0.5 pt, of the Chen et al. points to 0.28 wt% and 3.2 K; slopes to 0.05 K/GPa (code) and 0.005 K/GPa (data).
+    - Test id: `test_core_alloy_liquidus_low_pressure.py::test_the_low_pressure_liquidus_misses_the_measured_points_as_stated`, `::test_the_fes_scale_gives_the_sulphur_content_of_other_papers`, `::test_the_two_reads_of_the_1_bar_points_agree`, `::test_the_two_reads_of_the_chen_points_agree`, `::test_from_10_to_14_gpa_the_liquidus_falls_from_a_higher_s_content_than_the_data` (unit tier)
+    - Command: `pytest -o "addopts=" tests/test_core_alloy_liquidus_low_pressure.py -k "fes_scale or misses or 1_bar or chen_points or falls_from_a_higher"`; the plots: `pytest -o "addopts=" tests/test_core_alloy_liquidus_low_pressure.py -k "1_bar or falls_from_a_higher" --validation-plots`
 
 ## The low-pressure eutectic
 
@@ -354,10 +358,10 @@ Code minus check point, in composition:
 
 | Case | Pressure | Reference | Difference |
 | --- | --- | --- | --- |
-| Buono & Walker | 6 GPa | measured eutectic | $-1.44$ wt% S |
-| Ryzhenko & Kennedy | 6 GPa | measured eutectic | $-1.32$ wt% S |
-| Usselman | 6 GPa | measured eutectic | $-3.45$ wt% S |
-| Morard et al. | 6 GPa | measured eutectic | $-2.78$ wt% S |
+| Buono & Walker | 6 GPa | measured eutectic | $+2.28$ wt% S |
+| Ryzhenko & Kennedy | 6 GPa | measured eutectic | $+2.42$ wt% S |
+| Usselman | 6 GPa | measured eutectic | $-0.10$ wt% S |
+| Morard et al. | 6 GPa | measured eutectic | $+0.71$ wt% S |
 | Fei et al. (2000[^cite-fei2000]) | 21 GPa | measured eutectic | $-0.67$ wt% |
 | Liquid of Chudinovskikh & Boehler | 21.9 GPa | 13.0 $\pm$ 1.1 wt% S, a lower bound | $+1.68$ wt% above, as it should be |
 | Fei & Brosh | 5 GPa | measured eutectic | $+0.31$ wt% C |
@@ -374,10 +378,10 @@ The 1512 $\pm$ 19 K of the 21.9 GPa liquid lie 55.62 K below the liquidus at 13 
 
 **How to read the plots.** The x-axis is the pressure in GPa. The y-axis is the eutectic temperature in K (first plot) or the S or C content of the eutectic liquid in wt% (second plot). The lines are the shipped eutectic of Fe-S and Fe-C, and the filled circles the Fe-S nodes. The open squares are the check points in the colour of their binary, with their stated temperature errors as bars. The Fe-S line falls to its minimum at 14 GPa and rises into the Simon fit over 18 to 21 GPa.
 
-**Known limit.** The 6 GPa eutectic lies 42 K and 1.4 wt% S below the 6 GPa measurements. The nodes at 1 bar and 10 GPa come from one phase diagram. Buono & Walker (2011[^cite-buono2011]) find the eutectic temperature constant up to 6 GPa, but the curve between the nodes does not hold it constant. The curve also changes the slope of the S liquidus below 26 GPa, as the note below states.
+**Known limit.** At 6 GPa the model eutectic is 42 K cooler and 2.28 percentage points richer in S by mass than the eutectic of Buono & Walker (2011[^cite-buono2011]). The nodes at 1 bar and 10 GPa come from one phase diagram. Buono & Walker (2011[^cite-buono2011]) find the eutectic temperature constant up to 6 GPa, but the curve between the nodes does not hold it constant. The curve also changes the slope of the S liquidus below 26 GPa, as the note below states.
 
 ??? note "Details"
-    The monotone Hermite takes the slope steps at 10 and 14 GPa out of the liquidus. It departs from the chord between the nodes by up to $-25.9$ K in $T_e$ (15.91 GPa) and $-0.52$ wt% in $w_e$ (6.67 GPa). This raises the 6 GPa misfit from 142.14 to 153.15 K RMS.
+    The monotone Hermite takes the slope steps at 10 and 14 GPa out of the liquidus. It departs from the chord between the nodes by up to $-25.9$ K in $T_e$ (15.91 GPa) and $-0.52$ wt% in $w_e$ (6.67 GPa). At 6 GPa the RMS misfit is 46.45 K for the chord and 50.39 K for the curve, both for 24 points.
 
     Below 14 GPa the liquidus of S alloys from about 4 wt% falls with pressure, as the eutectic does:
 
@@ -513,7 +517,6 @@ These cases leave out 3 topics: the partition of light elements between solid an
 [^cite-fei1997]: Fei, Y., Bertka, C.M. & Finger, L.W., *[High-Pressure Iron-Sulfur Compound, Fe$_3$S$_2$, and Melting Relations in the Fe-FeS System](https://doi.org/10.1126/science.275.5306.1621)*, Science, 275, 1621-1623, 1997.
 [^cite-fei2000]: Fei, Y., Li, J., Bertka, C.M. et al., *[Structure type and bulk modulus of Fe$_3$S, a new iron-sulfur compound](https://doi.org/10.2138/am-2000-11-1229)*, American Mineralogist, 85, 1830-1833, 2000. [SciX](https://scixplorer.org/abs/2000AmMin..85.1830F/abstract).
 [^cite-fei2014]: Fei, Y. & Brosh, E., *[Experimental study and thermodynamic calculations of phase relations in the Fe-C system at high pressure](https://doi.org/10.1016/j.epsl.2014.09.044)*, Earth and Planetary Science Letters, 408, 155-162, 2014. [SciX](https://scixplorer.org/abs/2014E%26PSL.408..155F/abstract).
-[^cite-friedrich1910]: Friedrich, K., Metallurgie, 9, 33-48, 1910 (as cited by Buono & Walker 2011, p. 2086, whose printed title is damaged and is not given here; not read here). <!-- docs-check: ignore -->
 [^cite-fritsch1980]: Fritsch, F.N. & Carlson, R.E., *[Monotone Piecewise Cubic Interpolation](https://doi.org/10.1137/0717021)*, SIAM Journal on Numerical Analysis, 17, 238-246, 1980. [SciX](https://scixplorer.org/abs/1980SJNA...17..238F/abstract).
 [^cite-hansen1958]: Hansen, M. & Anderko, K., *Constitution of Binary Alloys*, 2nd edition, McGraw-Hill, New York, 1305 pp., 1958.
 [^cite-hirose2021]: Hirose, K., Wood, B. & Vočadlo, L., *[Light elements in the Earth's core](https://doi.org/10.1038/s43017-021-00203-6)*, Nature Reviews Earth & Environment, 2, 645-658, 2021. [SciX](https://scixplorer.org/abs/2021NRvEE...2..645H/abstract).
