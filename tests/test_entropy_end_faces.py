@@ -25,6 +25,12 @@ from tests.test_entropy_solver_integration import _build_parameters
 pytestmark = [pytest.mark.smoke, needs_eos, pytest.mark.timeout(180)]
 
 
+def _assert_end_metrics_differ(mesh):
+    """Require d(xi)/dr at each end face to differ from the one next to it."""
+    metric = np.ravel(mesh.dxidr)
+    assert np.all(abs(metric[[0, -1]] / metric[[1, -2]] - 1) > 1e-4)
+
+
 def _conductive_gradient(solver, entropy):
     """Recover dS/dr [J/(kg K m)] from the conductive flux before the boundary flux is set."""
     mesh = MeshArrays.from_numpy_mesh(solver.evaluator.mesh)
@@ -68,8 +74,7 @@ def test_face_gradient_matches_the_chain_rule(inner, mass, request):
     numpy = np.ravel(s.state._dSdr)
     jax = _conductive_gradient(s, entropy)
     if mass:
-        metric = np.ravel(mesh.dxidr)
-        assert np.all(abs(metric[[0, -1]] / metric[[1, -2]] - 1) > 1e-4)
+        _assert_end_metrics_differ(mesh)
     np.testing.assert_allclose(numpy, expected, rtol=1e-12, atol=0)
     np.testing.assert_allclose(jax, expected, rtol=1e-12, atol=0)
     if inner == 3:
@@ -80,20 +85,24 @@ def test_face_gradient_matches_the_chain_rule(inner, mass, request):
 
 
 def _check_core_flux(solver, entropy, gradient):
-    """Compare the core flux [W/m^2] of the solver with Fourier's law, for two temperatures."""
-    state = solver.state
-    phase = state.phase_basic
-    k, cp, t = (
-        np.ravel(f())[0]
-        for f in (phase.thermal_conductivity, phase.heat_capacity, phase.temperature)
-    )
-    adiabat = np.ravel(phase.dTdPs())[0] * state._dP_dr_basic[0]
-    fourier = -k * (adiabat + t / cp * gradient)
+    """Compare the core flux [W/m^2] of the solver with Fourier's law, for two temperatures.
+
+    The reference takes the phase at the core face from the entropy alone, so a core temperature
+    set from ``inner_boundary_value`` changes the flux and not the reference.
+    """
+    mesh = MeshArrays.from_numpy_mesh(solver.evaluator.mesh)
+    params = PhaseParams.from_parameters(solver.parameters)
+    face = entropy_at_basic_nodes(mesh, jnp.asarray(entropy))
+    phase = evaluate_phase(entropy_eos_jax(), params, mesh.P_basic, face)
+    slope = phase.dTdPs * mesh.dP_dr_basic + phase.temperature / phase.heat_capacity * gradient
+    fourier = float(-(phase.thermal_conductivity * slope)[0])
     assert abs(fourier) > 1e-4
     for value in (4000.0, 3000.0):
-        solver._inner_bc_value = value
+        solver.parameters.boundary_conditions.inner_boundary_value = value
+        solver.initialize()
         solver._dSdt_single(0.0, entropy)
-        np.testing.assert_allclose(np.ravel(state.heat_flux)[0], fourier, rtol=1e-10, atol=0)
+        flux = np.ravel(solver.state.heat_flux)[0]
+        np.testing.assert_allclose(flux, fourier, rtol=1e-10, atol=0)
 
 
 def _plot(expected, numpy, jax):
@@ -122,8 +131,7 @@ def test_prescribed_core_gradient_and_surface_flux_ignore_end_slopes(outer):
     state = jnp.asarray(solver._S0)
     rates = dSdt_energy_balance(0.0, state, tuple(args))
     assert np.all(np.isfinite(rates))
-    metric = np.ravel(solver.evaluator.mesh.dxidr)
-    assert np.all(abs(metric[[0, -1]] / metric[[1, -2]] - 1) > 1e-4)
+    _assert_end_metrics_differ(solver.evaluator.mesh)
     args[2] = dataclasses.replace(args[2], end_gradient_factors=None)
     adjacent = dSdt_energy_balance(0.0, state, tuple(args))
     assert np.asarray(rates).tobytes() == np.asarray(adjacent).tobytes()

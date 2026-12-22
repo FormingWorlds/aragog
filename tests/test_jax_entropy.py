@@ -1849,7 +1849,8 @@ class TestBoundaryCopies:
 
     def test_compute_fluxes_dSdr_surface_copy(self, jax_eos, default_params):
         """On a mesh built without end gradient factors, compute_fluxes must
-        enforce dSdr[-1] = dSdr[-2] before the flux computation. A mesh from
+        enforce dSdr[-1] = dSdr[-2] and dSdr[0] = dSdr[1] before the flux
+        computation. A mesh from
         ``from_numpy_mesh`` has the factors; ``test_entropy_end_faces.py``
         covers it.
 
@@ -1883,9 +1884,8 @@ class TestBoundaryCopies:
         P_stag = 0.5 * (P_basic[1:] + P_basic[:-1])
         dr = float(r_basic[1] - r_basic[0])
 
-        # Two d_dr matrices that share interior rows and differ only at
-        # the surface row. The "correct" matrix has the conventional
-        # backward-difference signs; the "buggy" one flips them.
+        # Two d_dr matrices that share interior rows. The "buggy" one flips
+        # the signs of the surface row and fills the CMB row.
         def make_ddr(buggy_surface: bool):
             m = jnp.zeros((n_basic, n))
             for i in range(1, n_basic - 1):
@@ -1894,6 +1894,8 @@ class TestBoundaryCopies:
             if buggy_surface:
                 m = m.at[-1, -1].set(-1.0 / dr)  # flipped
                 m = m.at[-1, -2].set(+1.0 / dr)
+                m = m.at[0, 0].set(+1.0 / dr)
+                m = m.at[0, 1].set(-1.0 / dr)
             else:
                 m = m.at[-1, -1].set(+1.0 / dr)  # conventional
                 m = m.at[-1, -2].set(-1.0 / dr)
@@ -1957,7 +1959,7 @@ class TestBoundaryCopies:
             atol=1e-12,
             err_msg=(
                 'without end gradient factors, compute_fluxes must overwrite '
-                'dSdr[-1] with dSdr[-2] before the flux computation; the two d_dr surface '
+                'dSdr[-1] with dSdr[-2] and dSdr[0] with dSdr[1]; the two d_dr end '
                 'rows should produce identical fluxes after the copy.'
             ),
         )

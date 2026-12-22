@@ -221,7 +221,7 @@ This case has no plot: it checks that two sets of arrays are equal, which a plot
 
 **Why this check exists.** A step in mass coordinate spans a different radial distance at each face. Copying the radial gradient from the next face can give the wrong heat flux.
 
-**What it tests.** NumPy and JAX evaluate the entropy gradient on 11 faces in radius and in mass coordinate. For core cooling (inner condition 1), the entropy differences at the ends differ from their neighbours. For inner condition 3, entropy falls by 20 J/(kg K) per cell. For this condition the entropy solver uses the calculated core flux and does not impose the temperature in `inner_boundary_value`: the core flux of the solver must equal the flux from the expected gradient, for two values of this temperature.
+**What it tests.** NumPy and JAX evaluate the entropy gradient on 11 faces in radius and in mass coordinate. For core cooling (inner condition 1), the entropy differences at the ends differ from their neighbours. For inner condition 3, entropy falls by 20 J/(kg K) per cell. For this condition the entropy solver uses the calculated core flux and does not impose the temperature in `inner_boundary_value`. To check this, the test runs the NumPy right-hand side with two values of that temperature. With convection off, the core flux must equal Fourier's law for the chain-rule gradient both times.
 
 A separate test uses the `energy_balance` core and two surface conditions available in PROTEUS. The sub-grid lid, mixing flux and gravitational separation are off. The state supplies the core gradient. The surface flux follows the grey-body law (outer condition 1) or a prescribed value (4). For this column, all JAX rates agree bit for bit with a calculation that copies radial gradients.
 
@@ -235,7 +235,7 @@ A separate test uses the `energy_balance` core and two surface conditions availa
 **How to read the plot.** Face 0 touches the core and face 10 touches the surface. The same entropy difference gives a steeper slope where cell centres are closer together. The vertical axis shows the magnitude of the entropy gradient in J/(kg K m) on a log scale. Both sets of marks must lie on the line from the chain rule. The test checks the values at each face because the log scale can hide small differences at the ends.
 
 ??? info "Test details"
-    - The reference is the chain rule for the mesh coordinate.
-    - The gradient comparison uses a relative tolerance of $10^{-12}$ with zero absolute tolerance. The separate rate comparison requires identical bytes.
+    - The reference for the gradient is the chain rule for the mesh coordinate. The reference for the core flux is Fourier's law with the conductivity, heat capacity, temperature and adiabatic gradient at the core face.
+    - The gradient comparison uses a relative tolerance of $10^{-12}$ with zero absolute tolerance. The core flux comparison uses a relative tolerance of $10^{-10}$. The separate rate comparison requires identical bytes.
     - Test ids are `tests/test_entropy_end_faces.py::test_face_gradient_matches_the_chain_rule` and `tests/test_entropy_end_faces.py::test_prescribed_core_gradient_and_surface_flux_ignore_end_slopes`.
     - Run `pytest tests/test_entropy_end_faces.py --validation-plots`.

@@ -710,7 +710,8 @@ class EntropyState:
                 self._convective_threshold * self._is_convective,
             )
         if self._surface_temperature_bc is not None:
-            # No floor at a held surface. With w > 0, kc_weight is this same array.
+            # No floor at a held surface. Copy first: with w > 0, kc_weight is this same
+            # array, and the chemical diffusivity keeps its surface weight.
             floor_mask = floor_mask.copy()
             floor_mask[-1] = False
 

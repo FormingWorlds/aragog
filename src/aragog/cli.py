@@ -831,9 +831,9 @@ def validate(config: Path) -> None:
     optionally loads an external EOS file, and converts radionuclide
     concentrations from ppm), checks that the CMB mixing length suits
     the core boundary condition, and reports the first error.
-    EOS-table loading and the solver are not touched. Use this before launching a long CHILI run to catch
-    typos, missing files, IBC=99-style dispatch errors, and the
-    [scalings] strict-rejection.
+    EOS-table loading and the solver are not touched. Use this before
+    launching a long CHILI run to catch typos, missing files, IBC=99-style
+    dispatch errors, and the [scalings] strict-rejection.
     """
     from aragog.config.boundary import check_core_mixing_length
     from aragog.parser import Parameters

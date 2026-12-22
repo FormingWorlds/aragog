@@ -1128,7 +1128,8 @@ def compute_fluxes(
         ``(S_surf, dr_half)`` of a prescribed surface temperature (outer BC 5): the surface
         node takes ``S_surf`` [J/kg/K], which sets its temperature, and the gradient of
         :func:`_matched_surface_gradient`. When None, the nearest interior mass-coordinate
-        slope is converted at the surface face.
+        slope is converted at the surface face. On a mesh without ``end_gradient_factors``
+        both end faces copy the nearest radial gradient.
 
     Returns
     -------
