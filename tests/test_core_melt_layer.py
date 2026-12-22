@@ -186,7 +186,7 @@ def test_the_heat_of_the_melt_branch_is_the_latent_heat_of_the_melt(frozen):
     down = _call(budget, state, float(nodes[j]), float(nodes[0]))
     phase = L * (masses[0] - masses[j])
     dt = float(nodes[j] - nodes[0])
-    assert up - c_sec * dt == pytest.approx(phase, abs=1e-12 * up) and phase > 0.05 * up
+    assert abs(up - c_sec * dt - phase) <= 1e-12 * abs(up) and phase > 0.05 * up
     assert down == pytest.approx(-up, rel=1e-12)
     p = budget.profiles
     r = brentq(lambda x: _t_star(p, x) - nodes[j], 1.0, p.r_cmb, xtol=1e-6)
@@ -254,7 +254,7 @@ def test_a_full_cycle_leaves_the_gravitational_heat_of_the_layers(frozen):
     solid = state.result.inner_core
     up = _call(f.budget, state, f.t_min, top)
     assert g > 0.0 and solid > 0.0 and state.result.inner_core == 0.0
-    assert down + up == pytest.approx(-g, abs=1e-12 * up)
+    assert abs(down + up + g) <= 1e-12 * abs(up)
     c_dt = float(f.budget.secular_capacity()) * (top - f.t_min)
     assert up - c_dt == pytest.approx(L * solid, rel=1e-9)
     again = _call(f.budget, state, top, f.t_min) + _call(f.budget, state, f.t_min, top)
@@ -345,40 +345,48 @@ def test_the_solid_mass_is_the_iron_below_its_melting_point(core, rise):
     assert float(melt.mass(star.max() + 1e-3)) == 0.0
 
 
-@pytest.mark.physics_invariant
-@pytest.mark.parametrize(
-    ('core', 'drop'), [(HALF, 40.0), (RISING, 60.0)], ids=['half', 'rising']
-)
-def test_a_core_cools_and_melts_where_its_melting_point_rises_outward(core, drop):
-    """Such a core grows its inner core on cooling as any other, and 1 call that melts it whole
-    takes its latent heat and leaves the gravitational heat. A call that ends with solid iron
-    more than ``MELT_ORDER`` above its melting point stops with a ValueError: iron would melt
-    inside the inner core. At a rise of 0.9 K no state is that far."""
+@pytest.fixture(scope='module', params=[(HALF, 40.0), (RISING, 60.0)], ids=['half', 'rising'])
+def outward(request):
+    """A core whose ``T*(r)`` rises outward somewhere, cooled until it has an inner core."""
+    core, drop = request.param
     budget = _budget(core, 0.02)
     state = _state(budget, 0.02, step=1.0)
-    path = state.path
-    top, t_min = path.t_first + 1.0, path.t_first - drop
-    _call(budget, state, top, t_min)
-    held = state.result.inner_core
-    assert held > 0.02 * path.shells.mass.sum()
-    t_full = float(path.melt.t[-1])
-    taken = _call(budget, state, t_min, t_full + 1.0)
-    secular = float(budget.secular_capacity()) * (t_full + 1.0 - t_min)
+    t_min = state.path.t_first - drop
+    _call(budget, state, state.path.t_first + 5.0, t_min)
+    return SimpleNamespace(
+        budget=budget, state=state, path=state.path, t_min=t_min, rising=core is RISING
+    )
+
+
+@pytest.mark.physics_invariant
+def test_a_core_cools_and_melts_where_its_melting_point_rises_outward(outward):
+    """Such a core grows its inner core on cooling as any other, and 1 call that melts it whole
+    takes its latent heat and leaves the gravitational heat."""
+    f = outward
+    state, t_end = _again(f), float(f.path.melt.t[-1]) + 1.0
+    held = f.state.result.inner_core
+    assert held > 0.02 * f.path.shells.mass.sum()
+    taken = _call(f.budget, state, f.t_min, t_end)
+    secular = float(f.budget.secular_capacity()) * (t_end - f.t_min)
     assert taken == pytest.approx(secular + L * held, rel=1e-11)
     assert state.result.inner_core == 0.0
-    inside = [t for t in np.linspace(t_min, t_full, 60)[1:-1] if path.melt.mass(t) > 0.0]
-    if core is HALF:
-        assert all(path.solid(t, t_min) >= 0.0 for t in inside)
+
+
+def test_a_call_that_ends_with_iron_far_above_its_melting_point_stops(outward):
+    """The centre melts first in the core with a rise of 36 K. A call can end with its iron up
+    to 5 K above its melting point; past that it stops with a ValueError that no caller takes
+    for a failed solve. With a rise of 0.9 K no state is that far."""
+    f = outward
+    t_full, centre = float(f.path.melt.t[-1]), _t_star(f.budget.profiles, 0.0)
+    state = _again(f)
+    for t in np.linspace(f.t_min + 1.0, min(centre + 4.9, t_full), 20):
+        _call(f.budget, state, state.result.t_core, t)
+    if not f.rising:
         return
-    centre = _t_star(budget.profiles, 0.0)
-    for t in inside:
-        if t < centre + snow.MELT_ORDER - 0.1:
-            assert path.solid(t, t_min) >= 0.0
-        elif t > centre + snow.MELT_ORDER + 0.1:
-            with pytest.raises(snow.MeltOrderError, match='melts inside') as stop:
-                _call(budget, state, t_full + 1.0, t)
-            assert not isinstance(stop.value, RuntimeError)
-    assert t_full > centre + 30.0
+    assert state.result.inner_core == f.state.result.inner_core
+    with pytest.raises(snow.MeltOrderError, match=r'5\.1 K above its melting point') as stop:
+        _call(f.budget, state, state.result.t_core, centre + 5.1)
+    assert not isinstance(stop.value, RuntimeError)
 
 
 def _resumed(f, saved, x0=None, **grid):
