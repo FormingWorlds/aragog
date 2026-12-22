@@ -9,7 +9,9 @@ import numpy as np
 import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
+from scipy.constants import G
 from scipy.integrate import quad
+from scipy.optimize import brentq
 
 from aragog.core import CoreEnergyBudget, GaussianCoreProfiles, build_core_module_budget
 from aragog.core.entropy import CoreEntropyBudget
@@ -99,6 +101,35 @@ def test_conduction_sink_and_cmb_heat_flow_take_the_same_law():
     )
     old = _entropy(GaussianCoreProfiles(**EARTH, adiabat_mode='exact'))
     assert abs(float(old.adiabatic_heat_flow(T_CMB)) / qk - 1.0) > 0.1
+
+
+@pytest.mark.physics_invariant
+def test_peak_of_the_adiabatic_heat_flow_inside_the_core():
+    """The heat flow r^2 |dT/dr| peaks where 4 pi G rho/g - 2r/L^2 + (1 - n) rho g/(P + P_h) = 0,
+    its log derivative with hydrostatic balance and dM/dr = 4 pi r^2 rho: at 2001.061 km here."""
+    prof = _power(rho_cen=15000.0, length_scale=2000e3, r_cmb=5500e3, p_cmb=500e9)
+
+    def log_derivative(r):
+        """Return d ln(r^2 |dT/dr|)/dr [1/m]."""
+        rho, g = float(prof.density(r)), float(prof.gravity(r))
+        rise = (1.0 - N) * rho * g / (float(prof.pressure(r)) + SHIFT)
+        return 4.0 * math.pi * G * rho / g - 2.0 * r / prof.length_scale**2 + rise
+
+    want = brentq(log_derivative, 1000e3, 4000e3)
+    assert want == pytest.approx(2001.061e3, abs=1.0)
+    assert prof.r_peak == pytest.approx(want, abs=5.0)
+    assert prof.d_scale * math.sqrt(1.5) > prof.r_cmb  # the small_radius peak is no answer here
+
+
+@pytest.mark.physics_invariant
+def test_efficiency_factor_takes_the_flux_geometry():
+    """With no flux at the outer boundary the coefficient c_F of Christensen et al. (2009) is
+    0.45, not the 0.88 of a constant flux."""
+    prof = _power()
+    ent = CoreEntropyBudget(_entropy(prof).budget, k_core=K_CORE, flux_geometry='zero_outer')
+    rc = prof.r_cmb
+    slope = N * float(prof.density(rc) * prof.gravity(rc)) / (prof.p_cmb + SHIFT)
+    assert float(ent.chr09_efficiency_factor()) == pytest.approx(0.45 * slope * rc, rel=1e-12)
 
 
 @pytest.mark.parametrize('bad', [0.0, -0.35, float('nan'), float('inf'), True, '0.35'])
