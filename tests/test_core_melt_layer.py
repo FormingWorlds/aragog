@@ -183,6 +183,8 @@ def test_the_heat_of_the_melt_branch_is_the_latent_heat_of_the_melt(frozen):
     _call(budget, state, f.t_min, float(nodes[0]))
     j = nodes.size // 2
     up = _call(budget, state, float(nodes[0]), float(nodes[j]))
+    content = budget.heat_content(float(nodes[j])) - budget.heat_content(float(nodes[0]))
+    assert content == pytest.approx(up, rel=1e-9)
     down = _call(budget, state, float(nodes[j]), float(nodes[0]))
     phase = L * (masses[0] - masses[j])
     dt = float(nodes[j] - nodes[0])
