@@ -43,14 +43,17 @@ def _path(x0, n_shells=800, step=0.125):
     return snow.SnowPath(shells, x0, latent_heat=LATENT, beta=BETA, step=step)
 
 
-def _heat(path, cooled):
+def _heat(path, cooled, released=None):
     """Heat per kg of core [J/kg] lost while T_cmb falls ``cooled`` K below the first
-    crystals: the secular part c_p sum(w_i a_i) dT plus the released latent and gravitational."""
+    crystals: the secular part c_p sum(w_i a_i) dT plus the released latent and gravitational
+    heat, ``released`` [J] or that of the path."""
     sh = path.shells
     a = sh.temperature(1.0)
     total = sh.mass.sum()
     secular = C_P * float(np.dot(sh.mass, a)) / total
-    return secular * cooled + path.released_at(path.t_first - cooled) / total
+    if released is None:
+        released = path.released_at(path.t_first - cooled)
+    return secular * cooled + released / total
 
 
 def _rows():
@@ -99,8 +102,7 @@ def test_path_matches_the_independent_program(x0, validation_plot):
     k = np.rint(cooled / path.step).astype(int)
     assert np.array_equal(path.knots[k], path.t_first - k * path.step)
     solid = m_ic[k] / total
-    smooth = np.array([_heat(path, c) for c in cooled])
-    heat = smooth + (released - path.released)[k] / total
+    heat = np.array([_heat(path, c, r) for c, r in zip(cooled, released[k])])
     assert np.abs(path.inner_core - m_ic).max() <= 0.5 * path.shells.mass.max()
     assert np.abs(solid - solid_ref).max() <= 1e-6
     np.testing.assert_allclose(heat, heat_ref, rtol=1e-5)
@@ -108,7 +110,7 @@ def test_path_matches_the_independent_program(x0, validation_plot):
     def figure():
         import matplotlib.pyplot as plt
 
-        floor = 1e-14  # exact agreement is drawn at it
+        floor = 1e-9  # above the round-off, which differs between machines
         fig, (top, low) = plt.subplots(2, 1, figsize=(5.0, 4.8), sharex=True)
         top.plot(cooled[3::4], solid[3::4], '-', label='Aragog')
         top.plot(
@@ -119,7 +121,7 @@ def test_path_matches_the_independent_program(x0, validation_plot):
         low.semilogy(
             cooled[3::4],
             np.maximum(np.abs(solid - solid_ref), floor)[3::4],
-            lw=0.8,
+            lw=3.0,
             label='inner core',
         )
         low.semilogy(
@@ -130,8 +132,8 @@ def test_path_matches_the_independent_program(x0, validation_plot):
         )
         low.axhline(1e-6, ls='--', lw=1.0, label='tolerance, inner core')
         low.axhline(1e-5, ls=':', lw=1.0, label='tolerance, heat')
-        low.set_ylim(3e-15, 1e2)
-        low.set_yticks([1e-14, 1e-11, 1e-8, 1e-5, 1e-2])
+        low.set_ylim(3e-10, 1e-2)
+        low.set_yticks([1e-9, 1e-7, 1e-5, 1e-3])
         low.minorticks_off()
         low.set_xlabel('cooling below the first crystals (K)')
         low.set_ylabel('difference')
