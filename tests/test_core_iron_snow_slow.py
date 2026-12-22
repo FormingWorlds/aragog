@@ -77,22 +77,31 @@ def test_independent_file_names_its_source():
 @pytest.mark.reference_pinned
 @pytest.mark.parametrize('x0', [0.02, 0.03])
 def test_path_matches_the_independent_program(x0, validation_plot):
-    """On the same 800 shells and 0.125 K knots, the inner-core fraction agrees with the
-    independent program to 1e-6 of the core mass and the heat to 1e-5, at every kelvin down
-    to 400 K below the first crystals; the inner core falls between knots by round-off at most."""
+    """On the same 800 shells and 0.125 K knots, the inner-core fraction of the shell rules agrees
+    with the independent program to 1e-6 of the core mass and their heat to 1e-5, at every kelvin
+    down to 400 K below the first crystals; the inner core falls between knots by round-off at
+    most. The surface between the shell centres, which the solver uses, moves the inner core by
+    at most half a shell."""
     _, rows = _rows()
     rows = [r for r in rows if r['x0'] == f'{x0}']
     path = _path(x0)
-    path.extend(path.t_first - 400.0 - path.step)  # 400 K lies 1 knot inside the end
+    rules = [(0.0, path.moment[0])]
+    path.extend(  # 400 K lies 1 knot inside the end
+        path.t_first - 400.0 - path.step, lambda k, t, c: rules.append((c.m_ic, c.moment()))
+    )
     total = path.shells.mass.sum()
+    m_ic, moment = np.array(rules).T
+    released = LATENT * m_ic + BETA * (moment - moment[0])
     assert np.diff(path.inner_core).min() >= -ROUND_OFF * total
     cooled = np.array([float(r['cooled_K']) for r in rows])
     solid_ref = np.array([float(r['solid']) for r in rows])
     heat_ref = np.array([float(r['heat_Jkg']) for r in rows])
     k = np.rint(cooled / path.step).astype(int)
     assert np.array_equal(path.knots[k], path.t_first - k * path.step)
-    solid = path.inner_core[k] / total
-    heat = np.array([_heat(path, c) for c in cooled])
+    solid = m_ic[k] / total
+    smooth = np.array([_heat(path, c) for c in cooled])
+    heat = smooth + (released - path.released)[k] / total
+    assert np.abs(path.inner_core - m_ic).max() <= 0.5 * path.shells.mass.max()
     assert np.abs(solid - solid_ref).max() <= 1e-6
     np.testing.assert_allclose(heat, heat_ref, rtol=1e-5)
 

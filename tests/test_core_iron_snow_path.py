@@ -123,7 +123,13 @@ def test_path_holds_the_rules_at_every_knot(x0):
     t, m_ic = np.array(seen).T
     assert t.size == 200 and np.all(np.diff(t) == -0.5)
     assert np.all(np.diff(m_ic) >= 0.0) and m_ic[-1] > 0.0
-    np.testing.assert_array_equal(path.inner_core[1:], m_ic)
+    far = np.abs(
+        [
+            _position(path.shells.mass, a) - _position(path.shells.mass, b)
+            for a, b in zip(path.inner_core[1:], m_ic)
+        ]
+    )
+    assert far.max() <= 0.5 + 1e-9  # the surface between the shell centres
 
 
 @pytest.mark.physics_invariant
@@ -210,8 +216,9 @@ def test_single_front_where_the_freezing_composition_falls_outward(validation_pl
 @pytest.mark.physics_invariant
 @pytest.mark.reference_pinned
 def test_pure_iron_front_against_the_present_model(validation_plot):
-    """Without sulfur (and at x -> 0) the shell front stays within 1 shell of the inner-core
-    boundary of the present model (root of the superheat on the continuous profile)."""
+    """Without sulfur (and at x -> 0) the surface of the inner core stays within 0.005 shells of
+    the boundary of the present model (root of the superheat on the continuous profile), and
+    the front of the rules, which freeze a shell at its centre, within 1 shell."""
     runs = {}
     for x0 in (0.0, 1e-6):
         path = _path(x0, n_shells=160)
@@ -232,32 +239,32 @@ def test_pure_iron_front_against_the_present_model(validation_plot):
         def check(k, t, col, path=path, present=present, rows=rows):
             m_ref = float(present.profiles.enclosed_mass(float(present.r_icb(t))))
             rows.append(
-                (path.t_first - t, _position(col.mass, col.m_ic), _position(col.mass, m_ref))
+                [path.t_first - t]
+                + [_position(col.mass, m) for m in (path.inner_core[-1], m_ref, col.m_ic)]
             )
 
         path.extend(path.t_first - 100.0, on_knot=check)
-        cooled, front, ref = np.array(rows).T
-        assert cooled.size == 200 and np.abs(front - ref).max() <= 1.0
+        cooled, front, ref, rules = np.array(rows).T
+        assert cooled.size == 200 and np.abs(rules - ref).max() <= 1.0
+        assert np.abs(front - ref).max() <= 5e-3
         assert _position(path.shells.mass, path.inner_core[-1]) > 40.0  # through many shells
-        runs[x0] = cooled, front, ref
+        runs[x0] = cooled, front, ref, rules
 
     def figure():
         import matplotlib.pyplot as plt
 
         fig, (top, low) = plt.subplots(2, 1, figsize=(5.0, 5.2), sharex=True)
-        cooled, front, ref = runs[0.0]
+        cooled, front, ref, rules = runs[0.0]
         top.plot(cooled, ref, '-', label='inner core at the centre')
         top.plot(cooled[4::10], front[4::10], 'o', mfc='none', ms=5, label='falling crystals')
         top.set_ylabel('front (shells)')
         opaque_legend(top, loc='lower right')
-        for (x0, (cooled, front, ref)), lw in zip(runs.items(), (3.0, 1.0)):
-            low.plot(cooled, front - ref, lw=lw, label=f'{100 * x0:g} wt% S')
-        low.axhline(1.0, ls='--', lw=1.0, label='tolerance')
-        low.axhline(-1.0, ls='--', lw=1.0)
-        low.set_ylim(-1.5, 2.5)
+        low.plot(cooled, rules - ref, lw=1.0, label='shells of the rules')
+        low.plot(cooled, front - ref, lw=2.0, label='surface')
+        low.set_ylim(-0.75, 1.25)
         low.set_xlabel('cooling below the first crystals (K)')
         low.set_ylabel('difference (shells)')
-        opaque_legend(low, loc='upper center', ncol=3)
+        opaque_legend(low, loc='upper center', ncol=2)
         fig.tight_layout()
         assert_legend_clear(fig)
         return fig
@@ -270,8 +277,8 @@ def test_pure_iron_front_against_the_present_model(validation_plot):
 def test_earth_inner_core_radius_against_the_present_model(validation_plot):
     """Earth-like core with 1 wt% S, where the present model with full rejection (D_S = 0)
     stays bottom-up for 150 K: the inner-core radius of the falling-crystal model stays within
-    1.9 % of the present one wherever that spans 20 shells or more, so the sampling of the
-    freezing composition at shell centres stays below the limit."""
+    1e-5 of the present one wherever that spans 20 shells or more. The shells of the rules alone
+    miss it by up to 1.9 %."""
     x0 = 0.01
     path = _path(x0, n_shells=400)
     present = build_core_module_budget(
@@ -291,14 +298,20 @@ def test_earth_inner_core_radius_against_the_present_model(validation_plot):
 
     def check(k, t, col):
         rows.append(
-            (path.t_first - t, path.shells.radius_of(col.m_ic), float(present.r_icb(t)))
+            (
+                path.t_first - t,
+                path.shells.radius_of(path.inner_core[-1]),
+                float(present.r_icb(t)),
+                path.shells.radius_of(col.m_ic),
+            )
         )
 
     path.extend(path.t_first - 150.0, on_knot=check)
-    cooled, r_fall, r_ref = np.array(rows).T
+    cooled, r_fall, r_ref, r_rules = np.array(rows).T
     wide = r_ref >= 20 * width
     errors = np.abs(r_fall[wide] / r_ref[wide] - 1.0)
-    assert errors.size > 50 and errors.max() < 0.019
+    stairs = np.abs(r_rules[wide] / r_ref[wide] - 1.0)
+    assert errors.size > 50 and errors.max() < 1e-5 and 0.01 < stairs.max() < 0.019
 
     def figure():
         import matplotlib.pyplot as plt
@@ -310,12 +323,15 @@ def test_earth_inner_core_radius_against_the_present_model(validation_plot):
         )
         top.set_ylabel('radius (km)')
         opaque_legend(top, loc='lower right')
-        low.plot(cooled[wide], 100 * errors, '-', lw=1.0, label='20 shells or more')
-        low.axhline(1.9, ls='--', lw=1.0, label='tolerance')
-        low.set_ylim(0.0, 3.0)
+        low.semilogy(cooled[wide][::3], stairs[::3], '-', lw=0.8, label='shells of the rules')
+        low.semilogy(cooled[wide][::3], errors[::3], '-', lw=0.8, label='surface')
+        low.axhline(1e-5, ls='--', lw=1.0, label='tolerance, surface')
+        low.set_ylim(1e-11, 1e2)
+        low.set_yticks([1e-10, 1e-7, 1e-4, 1e-1])
+        low.minorticks_off()
         low.set_xlabel('cooling below the first crystals (K)')
-        low.set_ylabel('difference (%)')
-        opaque_legend(low, loc='upper right')
+        low.set_ylabel('difference')
+        opaque_legend(low, loc='upper center', ncol=2)
         fig.tight_layout()
         assert_legend_clear(fig)
         return fig

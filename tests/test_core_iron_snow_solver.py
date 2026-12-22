@@ -54,9 +54,10 @@ def eos():
 
 
 @pytest.fixture(scope='module')
-def centre_miss(eos):
-    """Relative CMB ledger miss of the centre model on the 60 yr call from 0.5 K above the
-    first crystals of FALL, which freezes from the centre: the bound of a 'fall' ledger."""
+def centre_end(eos):
+    """The centre model on the 60 yr call from 0.5 K above the first crystals of FALL, which
+    freezes from the centre: its relative CMB ledger miss, the scale of the bound of a 'fall'
+    ledger, and its core temperature [K] at the end."""
     from aragog.solver.entropy_solver import EntropySolver
 
     t0 = _solver(eos, 1.0).core_snow.path.t_first + 0.5
@@ -65,7 +66,7 @@ def centre_miss(eos):
     centre.set_initial_core_temperature(t0)
     centre.set_initial_entropy(np.linspace(7000.0, 6700.0, centre._n_stag))
     centre.solve()
-    return _miss(centre.get_state())
+    return _miss(centre.get_state()), float(_end(centre)[centre._n_stag + 1])
 
 
 def _miss(out):
@@ -224,12 +225,12 @@ def test_a_longer_table_changes_no_bit(eos):
 
 @pytest.mark.physics_invariant
 @pytest.mark.timeout(990)  # 3x the 329 s with its fixture on a slow runner
-def test_the_table_end_root_continues_the_call(monkeypatch, eos, centre_miss):
+def test_the_table_end_root_continues_the_call(monkeypatch, eos):
     """With a look-ahead of 0.25 K the call meets the end of its table many times; at each the
     table grows and the call goes on, to the end the 50 K look-ahead gives within the call
-    tolerance, and the ledger still closes. A table ends at least 0.25 K and less than 0.25 K
-    plus 1 knot below where it is built, which bounds the count by the cooling. The ledger bound
-    is provisional, as in the call through the first crystals."""
+    tolerance, and the ledger closes to twice the miss of that call. A table ends at least 0.25 K
+    and less than 0.25 K plus 1 knot below where it is built, which bounds the count by the
+    cooling."""
     from aragog.core import iron_snow as snow
 
     ref = _solver(eos, 40.0)
@@ -245,7 +246,7 @@ def test_the_table_end_root_continues_the_call(monkeypatch, eos, centre_miss):
     assert s.core_snow.result.inner_core == pytest.approx(
         ref.core_snow.result.inner_core, rel=2e-3
     )
-    assert _miss(out) <= 2.0 * centre_miss
+    assert _miss(out) <= 2.0 * _miss(ref.get_state())
 
 
 @pytest.mark.physics_invariant
@@ -270,19 +271,21 @@ def test_ten_calls_follow_the_knots_of_one_call(eos):
 
 
 @pytest.mark.physics_invariant
-def test_the_core_ledger_closes_through_the_first_crystals(eos, centre_miss):
-    """A call from 0.5 K above the first crystals books the heat the core loses as the heat the
-    mantle takes, as closely as the centre model does on the same call (this core freezes
-    from the centre, where both models apply); the released latent and gravitational heat is
-    a part of it that a ledger without the shells would miss. The bound is provisional: it holds
-    at the default tolerances, and at tighter ones the miss falls more slowly than the centre
-    miss, since the heat the shells release per knot jitters as the front steps by shells."""
+def test_the_core_ledger_closes_through_the_first_crystals(eos, centre_end):
+    """A call from 0.5 K above the first crystals ends at the core temperature of the centre
+    model on the same call to 5e-5 K (this core freezes from the centre, where both models
+    apply), and its ledger misses no more than 1.5 times what that of the centre model does:
+    both are errors of the integrator that fall with rtol. The released latent and
+    gravitational heat is a part of the core heat that a ledger without the shells would miss.
+    """
     s = _solver(eos, 60.0)
     s.solve()
     out = s.get_state()
     res = s.core_snow.result
     assert res.inner_core > 0.0 and res.t_min == res.t_core
-    assert _miss(out) <= centre_miss
+    centre_miss, centre_t = centre_end
+    assert res.t_core == pytest.approx(centre_t, abs=5e-5)
+    assert _miss(out) <= 1.5 * centre_miss
     released = s.core_snow.path.released_at(res.t_min)
     assert 0.05 < released / abs(out.step_dE_core_J) < 0.95
     # the secular heat and the heat the path releases, to the bit of the path table
@@ -291,7 +294,7 @@ def test_the_core_ledger_closes_through_the_first_crystals(eos, centre_miss):
 
 
 @pytest.mark.physics_invariant
-def test_the_ledger_closes_where_the_sweep_acts(eos, centre_miss):
+def test_the_ledger_closes_where_the_sweep_acts(eos, centre_end):
     """A core that freezes from the top in zones, a regime the centre model refuses: the call
     books the secular heat and the heat of the path, and the ledger closes. The ledger bound is
     provisional, as in the call through the first crystals."""
@@ -304,7 +307,7 @@ def test_the_ledger_closes_where_the_sweep_acts(eos, centre_miss):
     assert res.inner_core == 0.0 and released > 0.0
     secular = float(s._core_module_budget.secular_capacity()) * (res.t_core - _end_t0(s))
     assert out.step_dE_core_J == pytest.approx(secular - released, rel=1e-9)
-    assert _miss(out) <= 2.0 * centre_miss
+    assert _miss(out) <= 2.0 * centre_end[0]
 
 
 @pytest.mark.physics_invariant
