@@ -147,13 +147,15 @@ def test_the_melting_curve_holds_the_profile_functions():
 def test_the_window_closes_without_sulfur():
     """The window between the lowest temperature and the start of the melting is the depression
     of the liquidus: it falls with the sulfur to 0 within the step of the melting point over 1
-    shell. For a trace the shells hold up to half a shell more than the melting curve; the
-    curve then shifts up, so the melting starts at the lowest temperature with no jump."""
+    shell. For a trace the inner core freezes and melts on 1 curve, which the path and the
+    melting curve interpolate to 0.02 K; where the path holds more, the melting curve shifts
+    up, so the melting starts at the lowest temperature with no jump."""
     windows, shifts = [], []
-    for x0 in (1e-2, 1e-3, 1e-4, 1e-7):
-        budget = _budget(EARTH, x0)
+    cores = [(EARTH, x0, 24.0) for x0 in (1e-2, 1e-3, 1e-4, 1e-7)]
+    for core, x0, drop in [*cores, (_scaled(0.5), 1e-7, 10.0)]:
+        budget = _budget(core, x0)
         path = _state(budget, x0).path
-        for t_min in path.t_first - 24.0 - 0.5 * np.arange(12.0):
+        for t_min in path.t_first - drop - 0.5 * np.arange(12.0):
             path.table(t_min, t_min, path.t_first)
             mass, t_melt, shift = path.held(t_min)
             assert mass > 0.0 and t_melt >= t_min and shift >= 0.0
@@ -164,9 +166,9 @@ def test_the_window_closes_without_sulfur():
             assert shift < step
             shifts.append(shift)
         windows.append(t_melt - t_min)
-    assert windows == sorted(windows, reverse=True)
-    assert windows[0] > 300.0 and windows[-1] < step
-    assert max(shifts[:24]) == 0.0 < max(shifts[-12:])
+    assert windows[:4] == sorted(windows[:4], reverse=True)
+    assert windows[0] > 300.0 and max(windows[3:]) < step
+    assert max(shifts[:48]) == 0.0 < max(shifts[48:]) < 0.02
 
 
 @pytest.mark.physics_invariant
@@ -247,7 +249,17 @@ def test_a_full_cycle_leaves_the_gravitational_heat_of_the_layers(frozen):
     shells = f.path.shells
     psi_s = []
     path = snow.SnowPath(shells, f.x0, latent_heat=L, beta=BETA, step=f.path.step)
-    path.extend(f.t_min, on_knot=lambda k, t, col: psi_s.append(math.fsum(col.psi * col.s)))
+
+    def layers(k, t, col):
+        if np.any(col.kind == snow.ZONE):
+            psi_s.append(math.fsum(col.psi * col.s))
+            return
+        # 1 liquid above the inner core, with all sulfur of the core
+        room = col.mass - np.clip(path.inner_core[-1] - col.below, 0.0, col.mass)
+        x = f.x0 * math.fsum(shells.mass) / math.fsum(room)
+        psi_s.append(x * math.fsum(col.psi * room))
+
+    path.extend(f.t_min, on_knot=layers)
     uniform = f.x0 * math.fsum(shells.potential * shells.mass)
     g = BETA * (psi_s[int(round((f.path.t_first - f.t_min) / f.path.step)) - 1] - uniform)
     top = float(f.path.melt.t[-1]) + 4.0
