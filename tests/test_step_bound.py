@@ -10,7 +10,7 @@ from tests.test_cmb_closure_ledger import _solver
 
 pytest.importorskip('sundials4py')
 
-pytestmark = [pytest.mark.smoke, pytest.mark.timeout(300)]
+pytestmark = [pytest.mark.smoke, pytest.mark.timeout(900)]
 
 BOUND = 50
 

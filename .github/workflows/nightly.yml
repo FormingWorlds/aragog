@@ -172,7 +172,7 @@ jobs:
       - name: Run the lid grid tests in one process
         if: matrix.part == 'lid-grid'
         run: |
-          # one process: beside the other JAX lid tests its C3 test runs close to the 900 s marker
+          # one process: beside the other JAX lid tests its C3 test takes close to 900 s
           pytest tests/test_surface_lid_v2_grid.py -m "unit or smoke or integration or slow" \
             -p no:xdist -o "addopts=" -ra --timeout-method=thread --durations=10 \
             --cov=aragog --cov-report=term-missing --cov-fail-under=0

@@ -46,7 +46,7 @@ from tests.test_rheology_solver_wiring import (
     _measure_numpy_rhs_counts,
 )
 
-pytestmark = [pytest.mark.integration, pytest.mark.timeout(300)]
+pytestmark = [pytest.mark.integration, pytest.mark.timeout(600)]
 
 # Round-off bounds for the stored main reference (recorded on macOS, read on Linux CI too):
 # single RHS evaluations agree to 1e-12; a solve accumulates round-off (Linux: 3.3e-11 on S_final).

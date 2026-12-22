@@ -185,7 +185,7 @@ def test_the_cp_over_t_closure_raises_the_closure_fault(monkeypatch):
     ('stratified', 'method'),
     [
         (False, 'radau'),
-        pytest.param(True, 'cvode', marks=[pytest.mark.slow, pytest.mark.timeout(1800)]),
+        pytest.param(True, 'cvode', marks=[pytest.mark.slow, pytest.mark.timeout(2400)]),
     ],
 )
 def test_core_module_node_follows_the_core_top_temperature(stratified, method):

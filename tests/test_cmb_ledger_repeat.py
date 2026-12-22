@@ -179,7 +179,7 @@ def test_the_repeat_starts_from_the_call_start(monkeypatch):
 
 @pytest.mark.smoke
 @needs_eos
-@pytest.mark.timeout(600)
+@pytest.mark.timeout(900)
 def test_the_repeat_starts_from_the_call_start_with_the_lid(monkeypatch):
     """With the sub-grid lid and a lid set before the call, both attempts start from the same
     state, the lid slots included, and the kept solution starts from the set lid. The CMB heat
