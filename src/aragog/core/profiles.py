@@ -107,7 +107,8 @@ class GaussianCoreProfiles:
         ``'exact'`` integrates ``d ln T / dr = -alpha g / c_p`` with the exact
         erf gravity; ``'small_radius'`` takes the closed form of linear gravity,
         which raises ``T_cen / T_cmb`` by 2 % for the Earth's core and by more
-        for larger cores. ``'power_law'`` uses the shifted pressure ratio.
+        for larger cores. ``'power_law'`` uses the shifted pressure ratio and needs
+        ``pressure_mode = 'quadrature'``.
     adiabat_exponent : float or None
         High-pressure exponent [dimensionless], finite and positive (default 0.37).
         Applies only to ``'power_law'``.
@@ -121,6 +122,7 @@ class GaussianCoreProfiles:
         If any parameter is non-positive, or ``length_scale`` does not
         exceed zero compression at the CMB (``r_cmb >= 3 L`` would put the
         whole core in the far Gaussian tail, outside the family's regime).
+        Also for ``'power_law'`` with ``pressure_mode = 'labrosse'``.
     """
 
     def __init__(
@@ -141,6 +143,11 @@ class GaussianCoreProfiles:
             raise ValueError(f'unknown pressure_mode {pressure_mode!r}')
         if adiabat_mode not in ADIABAT_MODES:
             raise ValueError(f'unknown adiabat_mode {adiabat_mode!r}')
+        if adiabat_mode == 'power_law' and pressure_mode == 'labrosse':
+            raise ValueError(
+                "adiabat_mode = 'power_law' does not work with pressure_mode = 'labrosse': "
+                'its slope -n rho g / (P + P_h) needs the pressure integral of rho g'
+            )
         self.adiabat_exponent = _adiabat_parameter(
             'adiabat_exponent', adiabat_exponent, DEFAULT_ADIABAT_EXPONENT, adiabat_mode
         )
@@ -286,20 +293,17 @@ class GaussianCoreProfiles:
         return t_cmb * jnp.exp((self.r_cmb**2 - r**2) / self.d_scale**2)
 
     def dlnt_dr(self, r):
-        """``d ln T / dr`` [1/m] of the adiabat: ``-alpha g / c_p`` with the gravity of the mode,
-        or ``-n_inf rho g / (P + P_h)`` for the power law; independent of ``T_cmb``."""
-        r = jnp.asarray(r)
-        if self.adiabat_mode == 'power_law':
-            return self._power_law(r, 1.0)[1]
-        g = (
-            self.gravity(r)
-            if self.adiabat_mode == 'exact'
-            else 4.0 * jnp.pi / 3.0 * G * self.rho_cen * r
-        )
-        return -self.alpha * g / self.c_p
+        """``d ln T / dr`` [1/m] of the power law, ``-n_inf rho g / (P + P_h)``, independent of
+        ``T_cmb``; only for ``adiabat_mode = 'power_law'``."""
+        if self.adiabat_mode != 'power_law':
+            raise ValueError(
+                f"dlnt_dr needs adiabat_mode = 'power_law', not {self.adiabat_mode!r}"
+            )
+        return self._power_law(jnp.asarray(r), 1.0)[1]
 
     def adiabat_gradient(self, r, t_cmb):
-        """``dT/dr`` [K/m] of the adiabat, ``T d ln T / dr`` (see ``dlnt_dr``)."""
+        """``dT/dr`` [K/m] of the adiabat, ``-alpha g T / c_p`` with the gravity of the mode, or
+        ``T d ln T / dr`` for the power law."""
         r = jnp.asarray(r)
         if self.adiabat_mode == 'power_law':
             temperature, slope = self._power_law(r, t_cmb)
@@ -313,8 +317,13 @@ class GaussianCoreProfiles:
 
     @functools.cached_property
     def r_peak(self) -> float:
-        """Radius [m] where the heat conducted down the adiabat, ``r^2 g T``, peaks; ``r_cmb``
-        when it rises through the whole core. ``D sqrt(3/2)`` for linear gravity."""
+        """Radius [m] of maximum heat flow along the adiabat.
+
+        At constant conductivity the heat flow is proportional to ``r^2 |dT_a/dr|``.
+        For ``'exact'`` and ``'power_law'`` the maximum is taken over the core, so
+        the result is ``r_cmb`` if the heat flow increases throughout the core.
+        For ``'small_radius'`` the analytic peak ``D sqrt(3/2)`` can lie outside the core.
+        """
         if self.adiabat_mode == 'small_radius':
             return float(self.d_scale * _np.sqrt(1.5))
         with jax.ensure_compile_time_eval():  # concrete even when first read inside a trace
@@ -368,7 +377,8 @@ class GaussianCoreProfiles:
         pressure_mode : str, optional
             Pressure mode: ``'quadrature'`` (default) or ``'labrosse'``.
         adiabat_mode : str, optional
-            Adiabat mode: ``'exact'`` (default), ``'small_radius'`` or ``'power_law'``.
+            Adiabat mode: ``'exact'`` (default), ``'small_radius'`` or ``'power_law'``, which
+            needs ``pressure_mode = 'quadrature'``.
         adiabat_exponent : float or None, optional
             High-pressure exponent [dimensionless], see the class.
         adiabat_pressure_shift : float or None, optional
@@ -383,8 +393,9 @@ class GaussianCoreProfiles:
         ------
         ValueError
             If parameters are non-positive, if ``p_cen <= p_cmb``, if the
-            central pressure is below the incompressible sphere limit, or if the
-            root solve does not converge within the Gaussian family regime.
+            central pressure is below the incompressible sphere limit, if the
+            root solve does not converge within the Gaussian family regime, or for
+            ``adiabat_mode = 'power_law'`` with ``pressure_mode = 'labrosse'``.
         """
         params = {
             'm_core': m_core,

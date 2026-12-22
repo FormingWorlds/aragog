@@ -9,7 +9,9 @@ import numpy as np
 import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
+from scipy.constants import G
 from scipy.integrate import quad
+from scipy.optimize import brentq
 
 from aragog.core import CoreEnergyBudget, GaussianCoreProfiles, build_core_module_budget
 from aragog.core.entropy import CoreEntropyBudget
@@ -99,6 +101,36 @@ def test_conduction_sink_and_cmb_heat_flow_take_the_same_law():
     )
     old = _entropy(GaussianCoreProfiles(**EARTH, adiabat_mode='exact'))
     assert abs(float(old.adiabatic_heat_flow(T_CMB)) / qk - 1.0) > 0.1
+
+
+@pytest.mark.physics_invariant
+def test_peak_of_the_adiabatic_heat_flow_inside_the_core():
+    """The heat flow r^2 |dT/dr| peaks where 4 pi G rho/g - 2r/L^2 + (1 - n) rho g/(P + P_h) = 0,
+    its log derivative with hydrostatic balance and dM/dr = 4 pi r^2 rho: at 2001.061 km here."""
+    prof = _power(rho_cen=15000.0, length_scale=2000e3, r_cmb=5500e3, p_cmb=500e9)
+
+    def log_derivative(r):
+        """Return d ln(r^2 |dT/dr|)/dr [1/m]."""
+        rho, g = float(prof.density(r)), float(prof.gravity(r))
+        rise = (1.0 - N) * rho * g / (float(prof.pressure(r)) + SHIFT)
+        return 4.0 * math.pi * G * rho / g - 2.0 * r / prof.length_scale**2 + rise
+
+    want = brentq(log_derivative, 1000e3, 4000e3)
+    assert want == pytest.approx(2001.061e3, abs=1.0)
+    assert prof.r_peak == pytest.approx(want, abs=5.0)
+    assert prof.d_scale * math.sqrt(1.5) > prof.r_cmb  # the small_radius peak is no answer here
+    assert _power().r_peak == EARTH['r_cmb']  # the flow rises through the whole Earth core
+
+
+@pytest.mark.physics_invariant
+def test_efficiency_factor_takes_the_flux_geometry():
+    """With no flux at the outer boundary the coefficient c_F of Christensen et al. (2009) is
+    0.45, not the 0.88 of a constant flux."""
+    prof = _power()
+    ent = CoreEntropyBudget(_entropy(prof).budget, k_core=K_CORE, flux_geometry='zero_outer')
+    rc = prof.r_cmb
+    slope = N * float(prof.density(rc) * prof.gravity(rc)) / (prof.p_cmb + SHIFT)
+    assert float(ent.chr09_efficiency_factor()) == pytest.approx(0.45 * slope * rc, rel=1e-12)
 
 
 @pytest.mark.parametrize('bad', [0.0, -0.35, float('nan'), float('inf'), True, '0.35'])
@@ -266,6 +298,47 @@ def test_constant_alpha_refuses_an_unused_shift(mode):
     with pytest.raises(ValueError, match='adiabat_pressure_shift'):
         GaussianCoreProfiles(**EARTH, adiabat_mode=mode, adiabat_pressure_shift=SHIFT)
     assert GaussianCoreProfiles(**EARTH, adiabat_mode=mode).adiabat_mode == mode
+
+
+def test_power_law_refuses_the_labrosse_pressure():
+    """The Labrosse pressure is not the integral of rho g, so the law and its slope would
+    disagree; the constructor, the structure fit and the flat config all refuse the pair."""
+    with pytest.raises(ValueError, match="pressure_mode = 'labrosse'"):
+        _power(pressure_mode='labrosse')
+    with pytest.raises(ValueError, match="pressure_mode = 'labrosse'"):
+        GaussianCoreProfiles.from_structure(
+            m_core=1.94e24,
+            p_cen=367.6e9,
+            r_cmb=3438.7e3,
+            p_cmb=133.3e9,
+            alpha=1.35e-5,
+            c_p=840.0,
+            pressure_mode='labrosse',
+            adiabat_mode='power_law',
+        )
+    params = dict(adiabat_mode='power_law', pressure_mode='labrosse', m_core=1.94e24)
+    with pytest.raises(ValueError, match="pressure_mode = 'labrosse'"):
+        build_core_module_budget(
+            {**params, 'p_cen': 367.6e9, 'melting_curve': 'iron'},
+            r_cmb=3438.7e3,
+            p_cmb_fallback=133.3e9,
+        )
+    for mode in ('exact', 'small_radius'):
+        prof = GaussianCoreProfiles(**EARTH, pressure_mode='labrosse', adiabat_mode=mode)
+        assert prof.pressure_mode == 'labrosse'
+
+
+def test_the_power_law_slope_refuses_the_constant_alpha_modes():
+    """``dlnt_dr`` is the slope of the power law; the other modes get a clear error, and the
+    power law gives the negative slope ``-n rho g / (P + P_h)`` [1/m]."""
+    for mode in ('exact', 'small_radius'):
+        with pytest.raises(ValueError, match="adiabat_mode = 'power_law'"):
+            GaussianCoreProfiles(**EARTH, adiabat_mode=mode).dlnt_dr(1.7e6)
+    prof = _power()
+    r = 1.7e6
+    want = -prof.adiabat_exponent * prof.density(r) * prof.gravity(r)
+    want /= prof.pressure(r) + prof.adiabat_pressure_shift
+    assert float(prof.dlnt_dr(r)) == pytest.approx(float(want), rel=1e-12)
 
 
 def test_tabulated_profile_refuses_a_pressure_shift():

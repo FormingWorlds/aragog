@@ -89,6 +89,10 @@ _GAMMA_JIT = jax.jit(lambda v, t_k: props(v, t_k)['gamma'])
 
 def volume(p_gpa, t_k, lo=2.0, hi=14.0) -> float:
     """Volume [A^3/atom] at ``p_gpa`` [GPa] and ``t_k`` [K], by bisection on the falling P(V)."""
+    if not float(_P_JIT(hi, t_k)) <= p_gpa <= float(_P_JIT(lo, t_k)):
+        raise ValueError(
+            f'{p_gpa} GPa lies outside the volume bracket {lo} to {hi} A^3 at {t_k} K'
+        )
     for _ in range(100):
         mid = 0.5 * (lo + hi)
         lo, hi = (mid, hi) if float(_P_JIT(mid, t_k)) > p_gpa else (lo, mid)
@@ -98,6 +102,8 @@ def volume(p_gpa, t_k, lo=2.0, hi=14.0) -> float:
 def isentrope(p_start, t_start, p_end, n=2000) -> np.ndarray:
     """Rows (P [GPa], T [K], V [A^3/atom]) at constant entropy from (``p_start``, ``t_start``) to
     ``p_end``, RK4 in ln V on d ln T / d ln V = -gamma; the last row is interpolated to ``p_end``."""
+    if not p_end > p_start:  # also refuses NaN
+        raise ValueError(f'p_end ({p_end} GPa) must exceed p_start ({p_start} GPa)')
     v, t_k = volume(p_start, t_start), t_start
     rows = [(p_start, t_k, v)]
     h = np.log(0.55) / n
@@ -116,7 +122,7 @@ def isentrope(p_start, t_start, p_end, n=2000) -> np.ndarray:
         if rows[-1][0] >= p_end:
             break
     a = np.array(rows)
-    if a[-1, 0] < p_end:
+    if not a[-1, 0] >= p_end:  # also a state that turned NaN
         raise ValueError('the volume range does not reach p_end')
     w = (p_end - a[-2, 0]) / (a[-1, 0] - a[-2, 0])
     a[-1] = a[-2] + w * (a[-1] - a[-2])
@@ -160,10 +166,10 @@ def main(out_dir: Path) -> None:
         fh.write(','.join(COLUMNS) + '\n')
         for r in rows:
             fh.write(','.join([r[0], r[1]] + [f'{x:.10g}' for x in r[2:]]) + '\n')
-    commit = subprocess.run(
-        ['git', 'rev-parse', 'HEAD'], capture_output=True, text=True
-    ).stdout.strip()
     here = Path(__file__).resolve()
+    commit = subprocess.run(
+        ['git', 'rev-parse', 'HEAD'], capture_output=True, text=True, cwd=here.parent
+    ).stdout.strip()
     dirty = subprocess.run(
         ['git', 'status', '--porcelain', '--', here.name],
         capture_output=True,

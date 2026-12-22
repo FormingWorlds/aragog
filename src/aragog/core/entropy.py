@@ -7,15 +7,31 @@ directly, and thermal conduction along the adiabat is the sink. The margin
 ``dE = Es + EL + Eg + ER - Ek`` is the entropy production rate available to
 ohmic dissipation; a dynamo requires it positive. Term structures follow
 the Leeds ``thermal_history`` implementation (Gubbins et al. 2003
-formalism) evaluated on the Gaussian profiles. The conduction sink integrates
-``(alpha g / c_p)^2``; on the small-radius adiabat, where ``|dT_a/dr| / T_a = 2 r / D^2``,
-it has the closed form ``Ek = 16 pi k r_cmb^5 / (5 D^4)``.
+formalism) evaluated on the Gaussian profiles.
+
+The adiabatic conduction sink integrates ``k (d ln T_a/dr)^2`` over the
+volume from the centre to ``upper`` (default ``r_cmb``), where ``T_a`` is the
+adiabatic temperature. In a stratified model the integral ends at the
+base of the numerical shell. The shell contributes its own conduction sink.
+
+For the constant-alpha modes ``'exact'`` and ``'small_radius'``,
+``-d ln T_a/dr = alpha g / c_p``.
+The linear gravity in ``'small_radius'`` gives ``-d ln T_a/dr = 2 r / D^2``
+and ``Ek = 16 pi k r_cmb^5 / (5 D^4)`` for the full core, with adiabatic
+length scale ``D``. For ``adiabat_mode = 'power_law'`` the slope is
+``-d ln T_a/dr = n_inf rho g / (P + P_h)`` with exponent ``n_inf`` and
+pressure shift ``P_h``.
 
 Field strength uses the energy-flux scaling of Christensen, Holzwarth &
-Reiners (2009, Nature 457, 167, Eq. 2): ``<B>^2 / (2 mu0) = c f_ohm
-<rho>^{1/3} (F q_o)^{2/3}`` with ``c = 0.63``, and their Earth-core
-efficiency factors ``F = 0.88 alpha g_cmb r_cmb / c_p`` (constant total
-convected flux) or ``0.45 ...`` (flux vanishing at the outer boundary).
+Reiners (2009, Nature 457, 167, Eq. 2), ``<B>^2 / (2 mu0) = c f_ohm
+<rho>^{1/3} (F q_o)^{2/3}`` with ``c = 0.63``. The constant-alpha modes use
+their Earth-core efficiency factor ``F = c_F alpha g_cmb r_cmb / c_p``.
+The coefficient ``c_F`` is 0.88 for constant total convected flux or 0.45
+for flux that vanishes at the outer boundary. Both modes use the gravity
+from the enclosed mass at the CMB, even when the adiabat uses linear
+gravity. For ``'power_law'`` the model uses ``F = -c_F r_cmb d ln T_a/dr``
+at the CMB.
+
 The reference flux ``q_o`` here is the superadiabatic part of the CMB heat
 flow spread over the CMB area; compositional enhancement of the effective
 buoyancy flux is omitted, so subadiabatic compositionally-driven dynamos
@@ -104,9 +120,9 @@ class CoreEntropyBudget:
     def conduction_sink(self, upper=None):
         """Entropy sink of conduction along the adiabat, ``Ek`` [W/K].
 
-        ``4 pi k int (dTa/dr / Ta)^2 r^2 dr`` over the convecting volume (``upper``
-        defaults to the CMB radius), independent of ``T_cmb``: by quadrature, or in the
-        small-radius mode, where the ratio is ``2 r / D^2``, as ``16 pi k upper^5 / (5 D^4)``.
+        Integrate ``4 pi k r^2 (d ln T_a/dr)^2`` from the centre to ``upper`` [m]
+        (default ``r_cmb``). The result is independent of ``T_cmb``. For
+        ``'small_radius'``, ``-d ln T_a/dr = 2 r / D^2`` gives ``16 pi k upper^5 / (5 D^4)``.
         """
         p = self.budget.profiles
         top = p.r_cmb if upper is None else upper
@@ -234,8 +250,13 @@ class CoreEntropyBudget:
         return -4.0 * jnp.pi * p.r_cmb**2 * self.k_core * p.adiabat_gradient(p.r_cmb, t_cmb)
 
     def chr09_efficiency_factor(self):
-        """The printed Earth-core ``F``: ``0.88 (or 0.45) alpha g r / c_p``, that is
-        ``-0.88 r d ln T / dr`` at the CMB for constant total flux."""
+        """Dimensionless Earth-core efficiency factor ``F``.
+
+        For ``'exact'`` and ``'small_radius'``, ``F = c_F alpha g_cmb r_cmb / c_p``
+        with ``g_cmb`` from the enclosed mass. For ``'power_law'``,
+        ``F = -c_F r_cmb d ln T_a/dr`` at the CMB. The coefficient ``c_F`` is
+        0.88 for ``'const_flux'`` and 0.45 for ``'zero_outer'``.
+        """
         p = self.budget.profiles
         if p.adiabat_mode == 'power_law':
             return -_CHR09_F_GEOMETRY[self.flux_geometry] * p.r_cmb * p.dlnt_dr(p.r_cmb)
