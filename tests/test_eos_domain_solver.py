@@ -1066,6 +1066,7 @@ def test_strict_limit_identifies_the_only_mesh_outside(surface):
         assert f'basic node {s._n_stag} ' in message
         assert 'entropy from adjacent cells' in message
         assert 'sets the surface temperature' in message
+        assert 'at the call start, a shorter step does not help' in message[:200]
         assert err.value.pressure_pa == s._P_basic_flat[-1]
     else:
         assert 'cell 3 ' in message and 'basic node' not in message
@@ -1115,3 +1116,104 @@ def test_range_error_restores_the_entropy_and_ledger_counts(monkeypatch):
     assert solver._solution is entry
     np.testing.assert_array_equal(solver._S0, entropy)
     assert solver._cmb_ledger_counts == counts
+
+
+def test_strict_mask_pair_is_read_before_the_first_rate(tmp_path, monkeypatch):
+    """The local limits need both masks even when the lookup diagnostic is off."""
+    table = _masked_dir(tmp_path, entropy_eos_copy(EOS_DIR), slice(0, -1))
+    (table / 'valid_mask_solid.dat').unlink()
+    solver = _solver(EntropyEOS(table), mode='off')
+    solver.parameters.solver.strict_accepted_range = True
+    rates = []
+    original = solver._dSdt_single
+
+    def record(*args):
+        """Count rate evaluations before the mask error."""
+        rates.append(1)
+        return original(*args)
+
+    monkeypatch.setattr(solver, '_dSdt_single', record)
+    with pytest.raises(FileNotFoundError, match='valid_mask_solid.dat is missing'):
+        solver.solve()
+    assert not rates
+
+
+@pytest.mark.parametrize(
+    'core, source',
+    [
+        ('energy_balance', 'bottom cell and the CMB gradient'),
+        ('core_module', 'bottom cell and the CMB gradient'),
+        ('gradient', 'reconstructed from the gradient state'),
+    ],
+)
+def test_strict_limit_names_the_source_at_the_cmb(core, source):
+    """Only the CMB lies in the pressure column without a window."""
+    from aragog.eos.domain import TableDomain
+    from aragog.solver.entropy_solver import AcceptedStateRangeError
+
+    eos = entropy_eos_copy(EOS_DIR)
+    s = _solver(eos, core=core)
+    s.parameters.solver.strict_accepted_range = True
+    pressures = np.unique(np.r_[s._P_basic_flat, s._P_stag_flat])
+    window = _flat_window(pressures, eos.S_min, eos.S_max, 10.0)
+    window.lo[-1], window.hi[-1] = np.inf, -np.inf
+    eos.domain = TableDomain(melt=window, solid=window)
+    with pytest.raises(AcceptedStateRangeError, match='basic node 0 ') as err:
+        s._eos_table_failure(_two_states(np.asarray(s._S0)))
+    assert source in str(err.value)
+
+
+@pytest.mark.physics_invariant
+def test_strict_flux_lid_checks_the_surface_at_each_state():
+    """Only the extrapolated top node crosses the limit, on both sides of handover."""
+    from aragog.eos.domain import TableDomain
+    from aragog.solver.entropy_solver import AcceptedStateRangeError
+
+    from .test_lid_open_flux_instep import _open_solver
+
+    eos = entropy_eos_copy(EOS_DIR)
+    s = _open_solver(eos)
+    s.parameters.solver.strict_accepted_range = True
+    active = np.array(s._S0, dtype=float)
+    active[: s._n_stag] = 3050.0
+    active[s._n_stag - 1] = s._lid_S_sol + 20.0
+    basic = _rhs_basic(s, active).ravel()
+    lower = basic[-1] + 5.0
+    assert active[-2] > 0 and min(basic[:-1]) > lower
+    assert min(active[: s._n_stag]) > lower
+    window = _flat_window([0, 1e13], lower, eos.S_max, 10.0)
+    eos.domain = TableDomain(melt=window, solid=window)
+    assert s._eos_table_failure(_two_states(active)) is None
+
+    bare = active.copy()
+    bare[-2:] = 0.0
+    for states, time in [((active, bare), 1.0), ((bare, active), 0.0)]:
+        with pytest.raises(AcceptedStateRangeError, match='cold solid') as err:
+            s._eos_table_failure(_states(*states, t=[0.0, 1.0]))
+        assert f'basic node {s._n_stag} ' in str(err.value)
+        assert f't={time:.6e} yr' in str(err.value)
+
+
+@pytest.mark.physics_invariant
+def test_strict_flux_lid_keeps_the_node_that_controls_the_open_flux():
+    """A partly covered surface can read a node warmer than the lid base."""
+    from aragog.eos.domain import TableDomain
+    from aragog.solver.entropy_solver import AcceptedStateRangeError
+
+    from .test_lid_open_flux_instep import G_OPEN, _eval, _open_solver, _state
+
+    eos = entropy_eos_copy(EOS_DIR)
+    s = _open_solver(eos, G=G_OPEN)
+    s.parameters.solver.strict_accepted_range = True
+    state = _state(s, 100.0)
+    s._set_lid_open_reference(state)
+    _, _, weight, node, base = _eval(s, state)
+    assert node > base and 0 < weight < 1
+    pressures = np.unique(np.r_[s._P_basic_flat, s._P_stag_flat])
+    window = _flat_window(pressures, eos.S_min, eos.S_max, 10.0)
+    window.lo[0], window.hi[0] = np.inf, -np.inf
+    eos.domain = TableDomain(melt=window, solid=window)
+    with pytest.raises(AcceptedStateRangeError, match='no window') as err:
+        s._eos_table_failure(_two_states(state))
+    assert err.value.pressure_pa == s._P_basic_flat[-1]
+    assert 'open' in str(err.value)
