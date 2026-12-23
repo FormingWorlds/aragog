@@ -2,7 +2,7 @@
 
 ## What this page checks
 
-This page checks the separation flux: the melt that rises and the crystals that sink between 2 cells of a mush, and the latent heat that moves with them ([Settling of crystals](../Explanations/separation_flux.md)).
+This page checks the separation flux: the melt and the crystals that move past each other between 2 cells of a mush, and the latent heat that moves with them ([Settling of crystals](../Explanations/separation_flux.md)). Where the melt is lighter than the crystals, as in all plots of this page, the melt rises and the crystals sink.
 Validation here means that we run the code on a state where we know the right answer and check that the code gives that answer.
 If this part were wrong, a mush could take crystals out of a melt that has none, and the latent heat would warm the clear melt from below.
 The surface of a magma ocean in a PROTEUS run could then heat up while the planet loses heat, and the magma ocean would freeze at the wrong rate.
@@ -12,7 +12,7 @@ Each case below says why the check exists, what it tests, how we know the right 
 
 - $x$ is the melt fraction of a cell, from 0 (solid) to 1 (clear melt). It is $g = (S - S_\mathrm{sol})/(S_\mathrm{liq} - S_\mathrm{sol})$ limited to $[0, 1]$, with $S$ the entropy of the cell and $S_\mathrm{sol}$ and $S_\mathrm{liq}$ the solidus and liquidus entropies at its pressure.
 - $j(x)$ is the flux law at the pressure of a face: the mass flux of rising melt against sinking crystals, in kg m$^{-2}$ s$^{-1}$.
-- The flux at the face state takes $j$ at 1 melt fraction per face, that of the entropy between the 2 cells (at equal pressure the mean melt fraction of the 2 cells), and weights it with the cell below, as SPIDER does ([Aragog vs SPIDER](../Explanations/spider_comparison.md#separation-flux)). Some cases compute it on the same state as the case to compare with; SPIDER itself does not run.
+- The flux at the face state takes $j$ at 1 melt fraction per face, that of the entropy between the 2 cells (for 2 mush cells at equal pressure the mean of their melt fractions), and weights it with the cell below, as SPIDER does ([Aragog vs SPIDER](../Explanations/spider_comparison.md#separation-flux)). Some cases compute it on the same state as the case to compare with; SPIDER itself does not run.
 - All cases use the drag viscosity of the mixture and crystals of 1 mm radius.
 
 ## A cell gives away only a phase that it holds
@@ -36,7 +36,7 @@ Each case below says why the check exists, what it tests, how we know the right 
     - Discrimination: the flux at the face state fails the first test; in the second test it keeps more than a third of its size at a clear upper cell, which the test asserts.
     - Test id: `tests/test_separation_flux_validation.py::test_no_cell_exports_a_phase_that_it_does_not_hold` and `::test_the_flux_out_of_a_mush_stops_as_the_cell_above_clears`
     - Command: `pytest tests/test_separation_flux_validation.py` (add `--validation-plots` to write the plot pair)
-    - Related tests (no plot, they compare the code with itself): `::test_both_paths_take_the_extremum_of_the_law_between_the_cells` compares the flux of both paths with the lowest or highest value of the law at 4,001 melt fractions, to a relative 10⁻⁴; `::test_the_heat_of_the_column_changes_only_through_its_walls` checks that the separation flux moves heat between cells and makes none, to 10⁻¹² of the heat that it moves.
+    - Related tests (no plot, they compare the code with itself): `::test_both_paths_take_the_extremum_of_the_law_between_the_cells` compares the flux of both paths with the lowest or highest value of the law between the 2 cells, from 4,001 melt fractions between 0 and 1, to a relative 10⁻⁴ plus 10⁻⁹ of the largest flux; `::test_the_heat_of_the_column_changes_only_through_its_walls` checks that the separation flux moves heat between cells and makes none, to 10⁻¹² of the heat that it moves.
 
 ## A settling column converges to its exact solution
 
@@ -56,7 +56,7 @@ Each case below says why the check exists, what it tests, how we know the right 
 ![Mean error of the melt fraction against the number of cells for 3 starts, with the error of the flux at the face state on 640 cells](../assets/validation/separation_settling_order.svg#only-light){ width="80%" }
 ![Mean error of the melt fraction against the number of cells for 3 starts, with the error of the flux at the face state on 640 cells](../assets/validation/separation_settling_order_dark.svg#only-dark){ width="80%" }
 
-**How to read the plot.** Both axes are logarithmic. The filled marks are the mean error of the code for the 3 starts. The open marks are the flux at the face state on 640 cells. The horizontal line is the limit of the test for 640 cells. A pass is a set of 3 lines that end below the horizontal line and fall by a factor of at least 2.83 from 80 to 640 cells (order 0.5).
+**How to read the plot.** Both axes are logarithmic. The filled marks are the mean error of the code for the 3 starts. The open marks are the mean error of the flux at the face state on 640 cells. The horizontal line is the limit of the test for 640 cells. A pass is a set of 3 lines that end below the horizontal line and fall by a factor of at least $\sqrt{8}$, about 2.83, from 80 to 640 cells (order 0.5).
 
 ??? info "Test details"
     - Reference: exact solution of Kynch (1952) for the flux law of the code at 5 GPa and 10 m s⁻².

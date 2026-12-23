@@ -300,8 +300,8 @@ Mixed-phase (mushy) parameters and the optional constant-properties analytical m
 | Key | Unit | Default | Description |
 |-----|------|---------|-------------|
 | `latent_heat_of_fusion` | J/kg | -- | Reference latent heat (legacy; production runs use $L(P)$ from the EOS) |
-| `rheological_transition_melt_fraction` | -- | -- | Critical melt fraction for the viscosity transition; finite under `ra_crit_cmb = "phase"` |
-| `rheological_transition_width` | -- | -- | Width of the tanh viscosity blend; finite and above 0 under `ra_crit_cmb = "phase"`; at least 0.002 with `gravitational_separation = true` and `separation_viscosity = "mixture"` ([limits](../Explanations/separation_flux.md#limits)) |
+| `rheological_transition_melt_fraction` | -- | -- | Critical melt fraction for the viscosity transition; finite under `ra_crit_cmb = "phase"`; at most 0.7 with the solid rheology, `gravitational_separation = true` and `separation_viscosity = "mixture"` ([limits](../Explanations/separation_flux.md#which-transitions-give-1-peak)) |
+| `rheological_transition_width` | -- | -- | Width of the tanh viscosity blend; finite and above 0 under `ra_crit_cmb = "phase"`. With tabulated properties, `gravitational_separation = true` and `separation_viscosity = "mixture"` finite and at least 0.002, and 0.05 to 0.2 with the solid rheology ([limits](../Explanations/separation_flux.md#which-transitions-give-1-peak)) |
 | `solidus` | str | -- | Path to a solidus reference (legacy T-based; not consumed by the entropy solver) |
 | `liquidus` | str | -- | Path to a liquidus reference (legacy T-based) |
 | `phase` | str | -- | Phase label |

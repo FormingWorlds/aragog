@@ -154,7 +154,7 @@ Aragog supports two forms:
 | `"tanh"` (default, SPIDER parity) | Two-branch $\mathrm{get\_smoothing}$ with width `matprop_smooth_width = 0.01`; $\mathrm{smth} \approx 1$ in the mush, falling to 0.5 at $\phi = 0$ and $\phi = 1$ over a width of about 0.01 |
 | `"cubic_hermite"` | $\mathrm{smth}(\phi) = 16\,\phi^2(1-\phi)^2$; intermediate-$\phi$ damping, slightly more conservative for residual EOS mismatch |
 
-Here $\phi$ is the melt fraction at which the law is evaluated. `TestJgravSmoothing` in `tests/test_entropy_pytest.py` runs 15 cells that start 10 J kg$^{-1}$ K$^{-1}$ below the liquidus entropy of the CMB cell for 500 yr with the mixing flux on. The crystals have a radius of 0.1 m. With either form the solve succeeds, no cell falls below its solidus entropy by more than 1 % of the melting interval, and the CMB temperature stays above 1500 K.
+Here $\phi$ is the melt fraction at which the law is evaluated. `TestJgravSmoothing` in `tests/test_entropy_pytest.py` runs 15 cells that start 10 J kg$^{-1}$ K$^{-1}$ below the liquidus entropy of the CMB cell for 500 yr with the mixing flux on. The crystals have a radius of 0.1 m. With either form the solve succeeds, no cell falls below its solidus entropy by more than 1 % of the melting interval, and the CMB temperature is above 1500 K at the end.
 
 ## Why this matters: where one-phase models lose physics
 
