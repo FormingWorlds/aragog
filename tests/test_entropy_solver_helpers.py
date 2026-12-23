@@ -345,11 +345,8 @@ def test_step_heat_content_matches_analytic_integral():
 
     from aragog.solver.entropy_solver import EntropySolver
 
-    # Curved T(S) = a + b S + c S^2 so the integrand is
-    # nonlinear in S: the trapezoidal rule is then only approximate and the
-    # test actually exercises quadrature resolution (a linear T would be
-    # integrated exactly at any node count and would not catch a crippled
-    # n_quad).
+    # T(S) = a + b S + c S^2: the trapezoidal rule is exact at any node count for a linear T,
+    # so only a curved one tests the resolution.
     a, b, c = 500.0, 0.5, 2.0e-4
     eos = MagicMock()
     # The pressure term pins the pairing of each cell's pressure with its entropy path.

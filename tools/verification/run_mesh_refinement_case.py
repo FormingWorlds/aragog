@@ -185,7 +185,7 @@ def _record(s, t_yr, y):
     phi = np.asarray(st.phase_staggered.melt_fraction(), float).ravel()
     r_b = np.asarray(s.evaluator.mesh.basic.radii, float).ravel()
     m = (
-        np.asarray(st.phase_staggered.density(), float).ravel()
+        st.cell_density
         * 4
         / 3
         * np.pi

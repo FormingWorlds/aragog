@@ -7643,16 +7643,8 @@ class EntropySolver:
         # grid, with a flag set when it exceeds the configured limit or
         # when any sampled core temperature is non-finite.
         tcore_change_max, tcore_change_exceeded = self._core_temperature_excursion(sol)
-        # Mass-weighted melt fraction = M_mantle_liquid / M_mantle.
-        # MUST be mass-weighted, not volume-weighted, when
-        # ``mass_coordinates = true``: the mesh is uniform in mass
-        # coordinate, so deep high-density cells span small radial
-        # intervals and have small volumes while surface low-density
-        # cells are large. During bottom-up crystallisation the
-        # surface stays liquid longest, so volume-weighted Phi stays
-        # anchored near the surface value while the actual mantle has
-        # crystallised, freezing the helpfile Phi and breaking
-        # PROTEUS's stop-criterion + structure-update bookkeeping.
+        # Mass-weighted, as a volume weight follows the large light cells at the surface, which
+        # stay liquid longest: PROTEUS stops and updates the structure on this value.
         cell_mass_total = float(np.sum(mass_stag))
         Phi_global = float(np.sum(phi_stag * mass_stag) / cell_mass_total)
 

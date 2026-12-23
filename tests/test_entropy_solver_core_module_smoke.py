@@ -1207,7 +1207,7 @@ def test_heat_capacity_is_the_mass_weighted_cell_mean(shared_eos):
     cp = np.asarray(solver.state.phase_staggered.heat_capacity()).ravel()
     mass = out.mass_stag.ravel()
     mean = np.average(cp, weights=mass)
-    mesh_value = np.dot(mass, cp) / out.M_mantle
-    assert abs(mesh_value / mean - 1.0) > 1e-3
+    assert mass.sum() == pytest.approx(out.M_mantle, rel=1e-3)
+    assert abs(np.average(cp, weights=out.vol) / mean - 1.0) > 1e-3
     assert out.Cp_eff == pytest.approx(mean, rel=1e-12)
     assert cp.min() <= out.Cp_eff <= cp.max()

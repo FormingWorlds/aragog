@@ -27,6 +27,7 @@ mesh = MeshArrays(
     quantity_matrix=jnp.zeros((n, n - 1)),
     area=jnp.ones(n),
     volume=jnp.ones(n),
+    cell_density=jnp.full(n - 1, 4500.0),  # kg/m^3
     radii_basic=r,
     radii_stag=0.5 * (r[1:] + r[:-1]),
     mixing_length=jnp.full(n, 1.0e5),  # m
@@ -53,7 +54,6 @@ def phase(phi0, phi1):
         kinematic_viscosity=1.0e12 * ones,  # m^2/s, viscous branch below the floor
         thermal_conductivity=4.0 * ones,  # W/m/K
         latent_heat=4.0e5 * ones,  # J/kg
-        capacitance=4500.0 * 4000.0 * ones,  # rho T, kg K/m^3
     )
 
 

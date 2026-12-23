@@ -67,6 +67,8 @@ class _StubMesh:
         self.staggered = _StubStaggered(n_basic - 1)
         self.basic_pressure = np.linspace(1.5e11, 1.0e5, n_basic)
         self.staggered_pressure = np.linspace(1.4e11, 1.1e5, n_basic - 1)
+        self.staggered_effective_density = np.full(n_basic - 1, 4.0e3)
+        self.silicate_fraction = np.ones(n_basic - 1)
         self._d_dr_transform = np.eye(n_basic, n_basic - 1)
         self._quantity_transform = np.eye(n_basic, n_basic - 1)
 
@@ -186,6 +188,8 @@ def test_mesh_gravity_scalar_fallback_prefers_parameters_when_settings_absent():
     mesh_mars.staggered = _StubStaggered(10 - 1)
     mesh_mars.basic_pressure = np.linspace(1.5e11, 1.0e5, 10)
     mesh_mars.staggered_pressure = np.linspace(1.4e11, 1.1e5, 9)
+    mesh_mars.staggered_effective_density = np.full(9, 4.0e3)
+    mesh_mars.silicate_fraction = np.ones(9)
     mesh_mars._d_dr_transform = np.eye(10, 9)
     mesh_mars._quantity_transform = np.eye(10, 9)
     # No settings attribute; no eos_gravity array either

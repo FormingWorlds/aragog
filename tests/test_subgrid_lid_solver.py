@@ -1698,8 +1698,8 @@ def test_failed_second_solve_keeps_the_accepted_handover_time(eos, monkeypatch, 
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('method', _methods())
 def test_source_total_after_a_hand_over_in_the_call_counts_the_whole_top_cell(eos, method):
-    """After a hand-over inside the call the output tidal power is the heat of the whole cells
-    at the table density, with no lid mass and no fluid fraction of the top cell left."""
+    """After a hand-over inside the call the output tidal power is the heat of the whole
+    cells, with no lid mass and no fluid fraction of the top cell left."""
     s = _top_at(eos, 0.2, heating='tidal')
     if method != 'radau':
         s.parameters.energy.solver_method = 'cvode'
@@ -1708,7 +1708,7 @@ def test_source_total_after_a_hand_over_in_the_call_counts_the_whole_top_cell(eo
     s.solve()
     st = s.get_state()
     assert 0.0 < st.lid_handover_time < 1.0 and st.lid_delta == 0.0
-    mass = eos.density(s._P_stag_flat, s._solution.y[: s._n_stag, -1]).ravel() * s._volume_flat
+    mass = s.state.cell_density.ravel() * s._volume_flat
     want = float(np.dot(np.asarray(s.state.heating_tidal).ravel(), mass))
     assert want > 0.0
     np.testing.assert_allclose(st.Q_tidal_total, want, rtol=1e-13)

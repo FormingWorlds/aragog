@@ -47,7 +47,7 @@ On the assembled $\partial S/\partial t$ the two paths agree to $\sim 10^{-12}$ 
 
 ### `phi_step_cap` (Aragog only)
 
-`energy.phi_step_cap` registers a SUNDIALS root function $g(t, y) = \mathrm{cap} - |\Phi_\mathrm{global}(t,y) - \Phi_\mathrm{global}(t_\mathrm{start})|$ that returns CVODE control at the step where the volume-weighted mean melt fraction first changes by `cap`.
+`energy.phi_step_cap` registers a SUNDIALS root function $g(t, y) = \mathrm{cap} - |\Phi_\mathrm{global}(t,y) - \Phi_\mathrm{global}(t_\mathrm{start})|$ that returns CVODE control at the step where the mass-weighted mean melt fraction first changes by `cap`.
 SPIDER has no equivalent; in SPIDER the step size at the rheological transition is left entirely to CVODE's tolerance-based adaptive control.
 See [Phi step cap](../How-to/phi-step-cap.md) for tuning guidance.
 

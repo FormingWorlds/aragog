@@ -227,8 +227,8 @@ class TestSolver:
         ev = s._lid_last
         F_in = float(s.state._heat_flux[-2])
         assert F_in > 0.0
-        ph = s.state.phase_staggered
-        cap = float(np.ravel(ph.density())[-1] * np.ravel(ph.temperature())[-1]) * ev.V_fluid
+        T_top = float(np.ravel(s.state.phase_staggered.temperature())[-1])
+        cap = float(s.state.cell_density[-1]) * T_top * ev.V_fluid
         mismatch = (s._area_flat[-1] - s._area_flat[-2]) * F_in
         assert abs(dS) / SECS_PER_YEAR * cap < 1.0e-6 * mismatch
 
@@ -258,8 +258,8 @@ class TestSolver:
         ev = s._lid_last
         F_in = float(s.state._heat_flux[-2])
         assert ev.rates.w == pytest.approx(1.0, abs=1e-15)
-        ph = s.state.phase_staggered
-        cap = float(np.ravel(ph.density())[-1] * np.ravel(ph.temperature())[-1]) * ev.V_fluid
+        T_top = float(np.ravel(s.state.phase_staggered.temperature())[-1])
+        cap = float(s.state.cell_density[-1]) * T_top * ev.V_fluid
         gain = F_in * s._area_flat[-2] - ev.rates.F_fluid * s._area_flat[-1]
         if holds:
             mismatch = (s._area_flat[-1] - s._area_flat[-2]) * F_in

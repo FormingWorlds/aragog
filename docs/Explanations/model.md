@@ -14,18 +14,18 @@ $$
 + \int_V \rho H\, dV,
 $$
 
-where $\mathbf{F}$ is the radial heat flux $[\mathrm{W\,m^{-2}}]$ and $H$ is the specific internal heating rate $[\mathrm{W\,kg^{-1}}]$. The capacitance multiplying $\partial S/\partial t$ is $\rho T$, not $\rho c_p$: the thermodynamic identity $T\,dS = c_p\,dT - (\alpha T/\rho)\,dP$ is enforced by the EOS lookups rather than by an explicit $c_p$ in the time-derivative term. Each finite-volume cell coincides with a material volume of constant mass; species fluxes (melt vs solid) may exist internally but their net mass flux through cell faces is zero.
+where $\mathbf{F}$ is the radial heat flux $[\mathrm{W\,m^{-2}}]$, $H$ is the specific internal heating rate $[\mathrm{W\,kg^{-1}}]$ and $\rho$ is the density of the planet structure. The capacitance multiplying $\partial S/\partial t$ is $\rho T$, not $\rho c_p$: the thermodynamic identity $T\,dS = c_p\,dT - (\alpha T/\rho)\,dP$ is enforced by the EOS lookups rather than by an explicit $c_p$ in the time-derivative term. Each finite-volume cell coincides with a material volume of constant mass; species fluxes (melt vs solid) may exist internally but their net mass flux through cell faces is zero.
 
 ### Semi-discrete finite-volume form
 
 Discretising the mantle into $N$ radial shells produces, for each staggered node $i$,
 
 $$
-(\rho T V)_i \left.\frac{\partial S}{\partial t}\right|_i
-= -F_{i+1/2}\,A_{i+1/2} + F_{i-1/2}\,A_{i-1/2} + \rho_i H_i V_i,
+m_i T_i \left.\frac{\partial S}{\partial t}\right|_i
+= -F_{i+1/2}\,A_{i+1/2} + F_{i-1/2}\,A_{i-1/2} + m_i H_i,
 $$
 
-with $A_{i\pm 1/2} = 4\pi r_{i\pm 1/2}^2$ and $V_i = \tfrac{4}{3}\pi(r_{i+1/2}^3 - r_{i-1/2}^3)$. Entropy is held at the $N$ staggered nodes (cell centres), fluxes at the $N+1$ basic nodes (cell faces), and $\rho$, $T$ are read from the EOS at the staggered pressures.
+with $A_{i\pm 1/2} = 4\pi r_{i\pm 1/2}^2$ and $m_i$ the [mass of the cell](energy_equation.md#the-mass-of-a-cell), the integral of the structure density over the cell. Entropy is held at the $N$ staggered nodes (cell centres), fluxes at the $N+1$ basic nodes (cell faces), and $T$ is read from the EOS at the staggered pressures.
 
 For the `quasi_steady` core BC the unknown vector is $[S_0, \ldots, S_{N-1}]$ of length $N$. The `energy_balance` mode appends the boundary entropy gradient $\partial S/\partial r |_\mathrm{cmb}$ as an additional ODE state variable (length $N+1$), the `gradient` mode replaces the entropy block with its gradient and adds the surface entropy as a closure (length $N+2$), and the `core_module` mode appends the boundary entropy gradient and the core temperature (length $N+2$, plus the shell temperatures of a stratified core).
 
@@ -176,7 +176,7 @@ The `core_bc` selector chooses how the core energy balance is closed when `inner
 Pressure $P(r)$ is treated as time-invariant. Two options are provided:
 
 - **Adams-Williamson (`eos_method = 1`).** A pseudo-density $\rho^*(P) = \rho^*_\mathrm{top}\exp(P/K_S)$ closed against $dP/dr = -\rho^*g$ yields a closed-form $P(r)$. The bulk modulus $K_S$ and surface density are configurable.
-- **External mesh file (`eos_method = 2`).** A four-column file (radius $r$, pressure $P$, density $\rho$, gravity $g$) is loaded at construction time and interpolated onto the basic and staggered nodes. This is the path used by PROTEUS for Zalmoxis-derived structure: the per-node gravity profile from the file replaces the scalar `gravitational_acceleration`, and the MLT buoyancy cascade picks up the radial dependence of $g$ automatically.
+- **External mesh file (`eos_method = 2`).** A file with the columns radius $r$, pressure $P$, density $\rho$ and gravity $g$, and optionally the silicate mass fraction ([columns](pressure_eos.md#standalone-use)), is loaded at construction time and interpolated onto the basic and staggered nodes. This is the path used by PROTEUS for Zalmoxis-derived structure: the per-node gravity profile from the file replaces the scalar `gravitational_acceleration`, and the MLT buoyancy cascade picks up the radial dependence of $g$ automatically.
 
 ## Numerical methods
 

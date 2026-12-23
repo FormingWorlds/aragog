@@ -53,13 +53,13 @@ Variables are named verbatim after the `SolverOutput` field names, with their un
 | `S_final` | `S_final` | J kg⁻¹ K⁻¹ | Specific entropy |
 | `T_stag` | `T_stag` | K | Temperature |
 | `phi_stag` | `phi_stag` | -- | Melt mass fraction |
-| `rho_stag` | `rho_stag` | kg m⁻³ | Density |
+| `rho_stag` | `rho_stag` | kg m⁻³ | [Cell mass](../Explanations/energy_equation.md#the-mass-of-a-cell) over cell volume; the table density at a face is `rho_basic` |
 | `visc_stag` | `visc_stag` | Pa s | Mixture viscosity of solid and melt (see [Viscosity of the solid matrix](#viscosity-of-the-solid-matrix)) |
 | `visc_solid_stag` | `visc_solid_stag` | Pa s | Melt-free, unyielded solid viscosity |
 | `vol` | `vol` | m³ | Per-shell volume |
-| `mass_stag` | `mass_stag` | kg | Per-shell mass |
+| `mass_stag` | `mass_stag` | kg | Per-shell mass from the planet structure |
 | `heating` | `heating` | W kg⁻¹ | Internal heating (radiogenic + tidal) |
-| `cap_stag` | `cap_stag` | kg K m⁻³ | Capacitance $\rho T$ |
+| `cap_stag` | `cap_stag` | kg K m⁻³ | Capacitance: `rho_stag` times `T_stag` |
 
 #### Basic-node profiles (length $N+1$)
 
@@ -218,7 +218,7 @@ Always written:
 | `entropy_s` | `S_final` | J kg⁻¹ K⁻¹ | Specific entropy |
 | `temp_s` | `T_stag` | K | Temperature derived from $(P, S)$ |
 | `phi_s` | `phi_stag` | -- | Melt mass fraction |
-| `density_s` | `rho_stag` | kg m⁻³ | Density |
+| `density_s` | `rho_stag` | kg m⁻³ | Cell mass over cell volume |
 | `log10visc_s` | $\log_{10}(\texttt{visc\_stag})$ | $\log_{10}$ Pa s | Base-10 logarithm of the mixture viscosity |
 | `pres_s` | `P_stag / 1e9` | GPa | Pressure (note: GPa, not Pa) |
 | `radius_s` | `r_stag / 1e3` | km | Staggered-node radii (km) |
