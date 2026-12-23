@@ -32,7 +32,7 @@ def _separation_solver(rheology=False, transition=None, solid_viscosity=None, **
     s.parameters.phase_mixed.separation_viscosity = 'mixture'
     for key, value in (transition or {}).items():
         setattr(s.parameters.phase_mixed, f'rheological_transition_{key}', value)
-    if solid_viscosity:
+    if solid_viscosity is not None:
         s.parameters.phase_solid.viscosity = solid_viscosity
     s.initialize()
     return s
@@ -212,6 +212,16 @@ def test_the_setup_refuses_a_transition_that_gives_2_peaks():
     _separation_solver(transition={'width': 0.002})
 
 
+@pytest.mark.parametrize('bad', [0.0, -1.0, np.nan, np.inf, -np.inf])
+def test_the_setup_refuses_a_solid_viscosity_that_is_not_positive_and_finite(bad):
+    """The drag of the mixture reads the fixed viscosity of the solid, so a value of 0, a
+    negative one, NaN or infinity stops the setup by name."""
+    with pytest.raises(ValueError, match='phase_solid.viscosity must be finite and positive'):
+        _separation_solver(solid_viscosity=bad)
+    s = _separation_solver()
+    assert _mass_flux(s, np.full(s._n_stag, 0.5)).max() > 1e-6
+
+
 def test_the_output_refuses_a_law_with_2_peaks_at_the_viscosity_of_its_state():
     """The output of a state with a solid viscosity of about 800 Pa s passes. It raises after the
     rheological transition of the solver goes to a melt fraction of 0.92 and a width of 0.002,
@@ -275,7 +285,8 @@ def test_the_peak_is_searched_again_only_where_the_solid_enters_the_drag(drag, s
 def test_the_jax_path_stores_the_peak_where_the_law_is_fixed(rheology, drag, stored):
     """The factory of the JAX right-hand side stores the peak of the law at each face where the
     solid viscosity of the state does not enter the drag. The flux with the stored peak is that
-    of the search, and the program takes no search. Without separation no peak is stored."""
+    of the search, and the program takes no search. The mesh comes with the peak of the melt drag,
+    which does not stay for another law. Without separation no peak is stored."""
     pytest.importorskip('jax')
     import aragog.jax.phase as module
     from aragog.solver.cvode_jax import build_jax_rhs_and_jacobian, clear_jit_cache
@@ -288,6 +299,9 @@ def test_the_jax_path_stores_the_peak_where_the_law_is_fixed(rheology, drag, sto
     surface.outer_boundary_condition, surface.outer_boundary_value = 4, 100.0
     eos, _, mesh, walls, heating, _ = _jax_args(s)
     params = module.PhaseParams.from_parameters(s.parameters)
+    melt = module.PhaseParams.from_parameters(s.parameters, separation_viscosity='melt')
+    mesh = module.with_separation_peak(mesh, eos, melt)
+    assert mesh.separation_peak is not None
     peak = module.with_separation_peak(mesh, eos, params).separation_peak
     assert (peak is not None) == stored
     if stored:
