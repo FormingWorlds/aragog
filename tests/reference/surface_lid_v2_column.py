@@ -20,6 +20,10 @@ MELT_TIMES_YR = np.geomspace(100.0, 5000.0, 8)
 PHI_0 = 0.2  # start entropy, as a fraction of the way from the solidus to the liquidus
 MOLTEN_0 = 1.1  # molten start, the same fraction past the liquidus
 MOLTEN_TIMES_YR = np.geomspace(100.0, 5000.0, 29)
+DEEP_TIMES_YR = np.geomspace(1.0e4, 5.0e7, 60)
+REMELT_YR = 6000.0  # the crust of the 20-node shell fills the growth stop
+REMELT_TIMES_YR = REMELT_YR + np.geomspace(1.0, 12000.0, 50)
+REMELT_CRUST_M = 1053.0  # crust that the reheat leaves: 0.8 of the 1316 m top cell
 PIN_TIMES_YR = MELT_TIMES_YR[:5]  # the molten shell on the test tables, on real table entries
 
 
@@ -150,7 +154,13 @@ def molten_column(n_nodes: int, lid: bool, times_yr, eos):
 
 
 def permanent_lid_column(
-    n_nodes: int, times_yr, eos, start=None, deep: bool = False, T_eq: float = 255.0
+    n_nodes: int,
+    times_yr,
+    eos,
+    start=None,
+    deep: bool = False,
+    T_eq: float = 255.0,
+    tol: float | None = None,
 ):
     """Chained solves of the shell with the lid of the mush base.
 
@@ -162,20 +172,21 @@ def permanent_lid_column(
         Time [yr] and state (cell entropies, lid thickness and energy) of the start; the molten
         shell at time 0 without it, or a uniform melt fraction of 2 % in the deep column.
     deep : bool
-        A conduction-only column of 406 km depth instead of the convecting 25 km shell.
+        A column of 406 km depth instead of the 25 km shell.
     T_eq : float
         Equilibrium temperature [K] of the grey-body surface.
+    tol : float, optional
+        ``rtol`` and ``atol`` of the solver instead of its test default of 1e-6.
 
     Returns
     -------
     dict of ndarray
         At each time: the surface heat flux ``flux`` [W/m^2], the smallest lid thickness of the
         solve ``thinnest`` and the last one ``delta`` [m], and since the start the heat lost
-        through the surface ``lost`` and the fall of the heat content ``state`` [J/m^2]; and the
-        last state ``y``.
+        through the surface ``lost`` and the fall of the heat content ``state`` [J/m^2]; the
+        last state ``y``, and the width ``h_top`` [m] of the top cell.
     """
-    keys = ('flux', 'thinnest', 'delta', 'lost', 'state')
-    out: dict = {k: [] for k in keys}
+    out: dict = {'flux': [], 'thinnest': [], 'delta': [], 'lost': [], 'state': []}
     t_prev, y = (0.0, None) if start is None else start
     for t in times_yr:
         s = shell(
@@ -185,10 +196,14 @@ def permanent_lid_column(
             float(t),
             t_prev,
             T_eq,
-            convection=not deep,
+            convection=True,
             mush_base=True,
             depth=4.06e5 if deep else 2.5e4,
         )
+        if tol:
+            s.parameters.solver.rtol = s.parameters.solver.atol = tol
+        if deep:  # Radau takes steps of at most 1 yr while a cell holds melt
+            s.parameters.energy.solver_method = 'cvode'
         if y is not None:
             s.set_initial_lid(float(y[-2]), float(y[-1]))
             S = y[: s._n_stag]
@@ -200,17 +215,13 @@ def permanent_lid_column(
         y, t_prev = np.asarray(s._solution.y[:, -1]), float(t)
         st = s.get_state()
         area = 4.0 * np.pi * float(s._r_basic_flat[-1]) ** 2
-        row = (
-            st.heat_flux[-1],
-            np.min(s._solution.y[-2]),
-            y[-2],
-            -st.step_dE_F_int_J / area,
-            -st.step_dE_state_heat_J / area,
-        )
-        for k, v in zip(keys, row):
-            out[k].append(float(v))
+        out['flux'].append(float(st.heat_flux[-1]))
+        out['thinnest'].append(float(np.min(s._solution.y[-2])))
+        out['delta'].append(float(y[-2]))
+        out['lost'].append(float(-st.step_dE_F_int_J / area))
+        out['state'].append(float(-st.step_dE_state_heat_J / area))
     out['lost'], out['state'] = np.cumsum(out['lost']), np.cumsum(out['state'])
-    return {**{k: np.asarray(v) for k, v in out.items()}, 'y': y}
+    return {**{k: np.asarray(v) for k, v in out.items()}, 'y': y, 'h_top': s._lid_h_top}
 
 
 def molten_top_cell(eos, end_yr: float = 100.0) -> tuple[np.ndarray, np.ndarray, float]:

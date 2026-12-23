@@ -1,0 +1,155 @@
+"""Build ``surface_lid_molten_crust.npz``: resolved references of a crust that freezes over mush.
+
+The reference is ``Column``, a planar column of mush and rock that carries no lid and shares
+only the EOS tables and the diffusivity floor with the solver. Its cells grow by 3 % from the
+surface down. The cases are the molten 25 km shell (``shell``), whose stored values also hold a
+400-node Aragog run without the lid (``mesh``), the 406 km column with 2 % melt (``deep``), and
+the shell with 30 % melt set below its crust at 6000 yr (``remelt``).
+
+``ARAGOG_LOWT_EOS_DIR=<table> PYTHONPATH=src:. python <this file> [<case> ...]`` runs the named
+cases, or all of them, and keeps the stored values of the others; each takes 1 to 15 min. The
+``mesh`` values take hours on a cluster and come from its row file: ``mesh=<rows.json>``.
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+import numpy as np
+from scipy.constants import Stefan_Boltzmann
+from scipy.integrate import BDF
+from scipy.sparse import diags
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path[:0] = [str(ROOT / 'src'), str(ROOT)]
+
+from aragog.utilities import tanh_weight, zero_anchored_weight  # noqa: E402
+from tests.reference.surface_lid_v2_column import (  # noqa: E402
+    DEEP_TIMES_YR,
+    REMELT_CRUST_M,
+    REMELT_TIMES_YR,
+    REMELT_YR,
+    shell,
+)
+
+OUT = Path(__file__).with_name('surface_lid_molten_crust.npz')
+YR, K, T_EQ = 3.15576e7, 4.0, 255.0  # s, W/m/K, K
+HEAT_TOL = 1e-4  # heat of the cells against the heat lost through the surface
+TIMES_YR = np.geomspace(100.0, 24000.0, 41)
+
+
+class Column:
+    """Entropy of planar cells [J/kg/K], top cell first, under a grey surface."""
+
+    def __init__(self, eos, depth: float, top: float):
+        s = shell(101, False, eos, 1.0, depth=depth)
+        z_s = s._r_basic_flat[-1] - s._r_stag_flat
+        fit = np.polynomial.Polynomial.fit(z_s, s._P_stag_flat, 3)
+        d = top * 1.03 ** np.arange(np.ceil(np.log(1 + 0.03 * depth / top) / np.log(1.03)))
+        self.d = d * depth / d.sum()
+        self.z = np.r_[0.0, np.cumsum(self.d)]
+        self.zc = 0.5 * (self.z[1:] + self.z[:-1])
+        self.P, self.P_face, self.eos = fit(self.zc), fit(self.z[1:-1]), eos
+        self.kappa = float(s.parameters.energy.kappah_floor)
+        phase = s.state.phase_staggered
+        self.rheo = phase._phi_rheo, phase._phi_width
+        n = self.d.size
+        pattern = diags([1.0] * 3, [-1, 0, 1], shape=(n + 1, n + 1)).tolil()
+        pattern[n, :], pattern[n, 0], pattern[n - 1, n] = 0.0, 1.0, 0.0
+        self.pattern = pattern.tocsc()
+
+    def start(self, fraction: float):
+        """Entropy ``fraction`` of the way from the solidus to the liquidus in each cell."""
+        lo, hi = self.eos.solidus_entropy(self.P), self.eos.liquidus_entropy(self.P)
+        return np.ravel(lo) + fraction * (np.ravel(hi) - np.ravel(lo))
+
+    def rho_T(self, P, S):
+        """Heat per volume and entropy [J/m^3 per J/kg/K]."""
+        return np.ravel(self.eos.density(P, S)) * np.ravel(self.eos.temperature(P, S))
+
+    def surface_flux(self, T_top: float) -> float:
+        """Flux [W/m^2] of the grey surface that the upper half of the top cell feeds."""
+        T, c = T_top, 2.0 * K / self.d[0]
+        for _ in range(60):
+            f = Stefan_Boltzmann * (T**4 - T_EQ**4) - c * (T_top - T)
+            step = f / (4.0 * Stefan_Boltzmann * T**3 + c)
+            T -= step
+            if abs(step) < 1e-11 * T:
+                break
+        return c * (T_top - T)
+
+    def rhs(self, t, y):
+        """Entropy rates [J/kg/K/s], and the surface flux in units of 1e10 J/m^2."""
+        S = y[:-1]
+        T, gap = np.ravel(self.eos.temperature(self.P, S)), np.diff(self.zc)
+        S_face, unstable = 0.5 * (S[1:] + S[:-1]), np.maximum(np.diff(S), 0.0)
+        phi = np.ravel(self.eos.melt_fraction(self.P_face, S_face))
+        weight = self.kappa * zero_anchored_weight(tanh_weight, phi, *self.rheo)
+        F = (K * np.diff(T) + weight * self.rho_T(self.P_face, S_face) * unstable) / gap
+        F = np.r_[self.surface_flux(T[0]), F, 0.0]
+        return np.r_[np.diff(F) / (self.d * self.rho_T(self.P, S)), F[0] / 1e10]
+
+    def run(self, S0, times_yr, t0_yr: float = 0.0):
+        """Flux [W/m^2] and heat lost since the start [J/m^2] at ``times_yr``, and the last
+        entropy. The heat of the cells must fall by the heat lost to ``HEAT_TOL``."""
+        times = np.asarray(times_yr) * YR
+        solver = BDF(
+            self.rhs, t0_yr * YR, np.r_[S0, 0.0], times[-1],
+            rtol=1e-6, atol=1e-6, jac_sparsity=self.pattern, first_step=1e-3,
+        )  # fmt: skip
+        flux, lost, i = [], [], 0
+        while i < times.size:
+            with np.errstate(
+                over='ignore', invalid='ignore'
+            ):  # the Jacobian of the unused state
+                message = solver.step()
+            assert solver.status != 'failed', message
+            f = solver.dense_output()
+            while i < times.size and times[i] <= solver.t:
+                y = f(times[i])
+                flux.append(self.surface_flux(float(self.eos.temperature(self.P[0], y[0]))))
+                lost.append(1e10 * y[-1])
+                i += 1
+        path = np.linspace(S0, solver.y[:-1], 2001)
+        rho_T = np.array([self.rho_T(self.P, S) for S in path])
+        heat = float(np.dot(self.d, np.trapezoid(rho_T, path, axis=0)))
+        miss = -heat / lost[-1] - 1.0
+        print(f'heat of the cells off by {miss:.1e}')
+        assert abs(miss) <= HEAT_TOL
+        return np.array(flux), np.array(lost), solver.y[:-1]
+
+
+def main() -> None:
+    """Run the cases of the command line and store them."""
+    from tests.test_surface_lid_permanent import lowt_eos
+
+    stored = dict(np.load(OUT)) if OUT.exists() else {}
+    eos = lowt_eos()
+    for name in sys.argv[1:] or ['shell', 'deep', 'remelt']:
+        if name.startswith('mesh='):
+            rows = [r for r in json.loads(Path(name[5:]).read_text())['rows'] if r['row']]
+            for key, column in (('t', 't'), ('flux', 'F_s'), ('crust', 'crust_m')):
+                stored[f'mesh_{key}'] = np.array([r[column] for r in rows], dtype=float)
+        elif name == 'deep':
+            c = Column(eos, 4.06e5, 4.0)
+            F, Q, _ = c.run(c.start(0.02), DEEP_TIMES_YR)
+            stored |= {'deep_t': DEEP_TIMES_YR, 'deep_flux': F, 'deep_lost': Q}
+        elif name == 'shell':
+            c = Column(eos, 2.5e4, 0.0625)
+            F, Q, _ = c.run(c.start(1.1), TIMES_YR)
+            stored |= {'column_t': TIMES_YR, 'column_flux': F, 'column_lost': Q}
+        elif name == 'remelt':
+            c = Column(eos, 2.5e4, 0.0625)
+            S = c.run(c.start(1.1), [REMELT_YR])[2]
+            below = c.z[1:] > REMELT_CRUST_M
+            S[below] = c.start(0.3)[below]
+            F, Q, _ = c.run(S, REMELT_TIMES_YR, REMELT_YR)
+            stored |= {'remelt_flux': F, 'remelt_lost': Q}
+        print(name, 'stored')
+        np.savez_compressed(OUT, **stored)
+
+
+if __name__ == '__main__':
+    main()

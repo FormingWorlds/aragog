@@ -17,13 +17,17 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT / 'src'), str(ROOT)]
 
-from tests.reference.surface_lid_v2_column import melt_start, permanent_lid_column, shell  # noqa: E402
+from tests.reference.surface_lid_v2_column import (  # noqa: E402
+    DEEP_TIMES_YR,
+    REMELT_TIMES_YR,
+    REMELT_YR,
+    melt_start,
+    permanent_lid_column,
+    shell,
+)
 from tests.test_surface_lid_permanent import lowt_eos, resolved_crust  # noqa: E402
 
 OUT = Path(__file__).with_name('surface_lid_permanent.npz')
-DEEP_TIMES_YR = np.geomspace(1.0e4, 5.0e7, 60)
-REMELT_YR = 6000.0  # the crust of the 20-node shell fills the growth stop
-REMELT_TIMES_YR = REMELT_YR + np.geomspace(1.0, 12000.0, 50)
 
 
 def molten_shell(n_nodes: int, eos) -> dict:
@@ -32,17 +36,19 @@ def molten_shell(n_nodes: int, eos) -> dict:
 
 
 def deep_column(n_nodes: int, eos) -> dict:
-    """The conduction-only column of 406 km, 2 % melt at the start."""
+    """The column of 406 km, 2 % melt at the start."""
     return permanent_lid_column(n_nodes, DEEP_TIMES_YR, eos, deep=True)
 
 
 def remelted_shell(eos) -> dict:
-    """The 20-node shell grown to ``REMELT_YR``, then with 30 % melt in every cell below its lid."""
+    """The 20-node shell grown to ``REMELT_YR``, then with 30 % melt in every cell below its lid
+    (the state ``start``), at a solver tolerance of 1e-8: the heat balance of the fast melt-back
+    follows it."""
     grown = permanent_lid_column(20, np.geomspace(1.0, REMELT_YR, 12), eos)
     y = grown['y'].copy()
     y[:-2] = melt_start(shell(20, True, eos, 1.0, mush_base=True), eos, 0.3)
-    run = permanent_lid_column(20, REMELT_TIMES_YR, eos, start=(REMELT_YR, y))
-    return {**run, 'delta0': y[-2]}
+    run = permanent_lid_column(20, REMELT_TIMES_YR, eos, start=(REMELT_YR, y), tol=1e-8)
+    return {**run, 'start': y}
 
 
 CASES = {

@@ -18,14 +18,24 @@ from scipy.constants import Stefan_Boltzmann
 from scipy.optimize import brentq
 
 from aragog import surface_lid as sl
-from tests.conftest import entropy_eos_copy
-from tests.reference.surface_lid_v2_column import LOWT_EOS_MD5, permanent_lid_column, shell
+from tests.conftest import assert_legend_clear, entropy_eos_copy, opaque_legend
+from tests.reference.surface_lid_v2_column import (
+    LOWT_EOS_MD5,
+    REMELT_TIMES_YR,
+    REMELT_YR,
+    permanent_lid_column,
+    shell,
+)
 from tests.test_entropy_solver_bc_dispatch_smoke import EOS_DIR, needs_eos
 
 pytestmark = [pytest.mark.smoke, pytest.mark.timeout(1800), needs_eos]
 
 REF = Path(__file__).resolve().parent / 'reference'
 FLUX_TOL, LOST_TOL = 0.10, 0.03  # heat flow and summed heat of the molten shell
+RERUN_TOL = 1e-4  # stored lid run against its repeat
+OVERLAP_TOL = 0.01  # the two references of the molten shell where both hold
+DEEP_TOL = 0.15  # heat flow of the deep column once the crust fills the top cell
+REMELT_TOL = 1e-4  # heat lost against heat content over the melt-back
 LINK_TOL = 1e-3  # steady conduction through the crust
 RESUME_TOL = 1e-6  # state, heat flow and heat of a resumed run
 
@@ -41,8 +51,9 @@ def lowt_eos():
 
 
 def resolved_crust():
-    """Reference of the molten shell at 34 times: the heat flux [W/m^2] of 400 Aragog nodes to
-    5000 yr and of the resolved conduction column after, and the heat [J/m^2] lost since 100 yr."""
+    """Reference of the molten shell at 41 times: the heat flux [W/m^2] of 400 Aragog nodes to
+    5000 yr and of the resolved column after, and the heat [J/m^2] lost since 100 yr. From 2000
+    to 5000 yr, where the crust hides the convection of the melt, the two agree."""
     with np.load(REF / 'surface_lid_molten_crust.npz') as d:
         t, flux, tc, Fc, Qc = (
             d[k] for k in ('mesh_t', 'mesh_flux', 'column_t', 'column_flux', 'column_lost')
@@ -51,27 +62,165 @@ def resolved_crust():
     F = np.exp(np.interp(np.log(fine), np.log(t), np.log(flux)))
     dQ = 0.5 * (F[1:] + F[:-1]) * np.diff(fine) * 365.25 * 86400.0
     lost = np.interp(t, fine, np.r_[0.0, np.cumsum(dQ)])
+    both = t > 2000.0
+    column = np.exp(np.interp(np.log(t[both]), np.log(tc), np.log(Fc)))
+    np.testing.assert_allclose(flux[both], column, rtol=OVERLAP_TOL)
     late = tc > 1.05 * t[-1]
     Q5 = np.interp(t[-1], tc, Qc)
     return np.r_[t, tc[late]], np.r_[flux, Fc[late]], np.r_[lost, lost[-1] + Qc[late] - Q5]
 
 
-def crust_errors(run, times, flux, lost):
+def crust_errors(run, flux, lost):
     """Relative errors of the heat flux and of the heat lost since the first time."""
     dQ = (run['lost'] - run['lost'][0])[1:]
     return run['flux'] / flux - 1.0, dQ / lost[1:] - 1.0
 
 
+def stored_run(name: str) -> dict:
+    """The stored lid run ``name`` of ``build_surface_lid_permanent.py``."""
+    with np.load(REF / 'surface_lid_permanent.npz') as d:
+        run = {k[len(name) + 1 :]: d[k] for k in d.files if k.startswith(name + '_')}
+    assert run, name
+    return run
+
+
 @pytest.mark.reference_pinned
-def test_the_crust_past_the_top_cell_matches_the_resolved_mesh():
-    """A 20-node shell (1.3 km cells) with the lid of the mush base loses heat as the resolved
-    mesh within FLUX_TOL and LOST_TOL from 100 to 24,000 yr, while its crust grows from the top
-    cell into the cells below."""
+@pytest.mark.physics_invariant
+def test_the_crust_past_the_top_cell_matches_the_resolved_mesh(validation_plot):
+    """Shells on 20 and 10 nodes (cells of 1.3 and 2.8 km) with the lid of the mush base lose
+    heat as the resolved mesh within FLUX_TOL and LOST_TOL from 100 to 24,000 yr, while the crust
+    grows from the top cell into the cells below. With ``ARAGOG_LOWT_EOS_DIR`` set, the 10-node
+    run is repeated to 1000 yr."""
     times, flux, lost = resolved_crust()
-    run = permanent_lid_column(20, times, lowt_eos())
-    e_flux, e_lost = crust_errors(run, times, flux, lost)
-    np.testing.assert_allclose(e_flux, 0.0, atol=FLUX_TOL)
-    np.testing.assert_allclose(e_lost[times[1:] >= 500.0], 0.0, atol=LOST_TOL)
+    late, errors = times[1:] >= 500.0, {}
+    for n in (20, 10):
+        run = stored_run(f'shell_{n}')
+        errors[n] = e_flux, e_lost = crust_errors(run, flux, lost)
+        np.testing.assert_allclose(e_flux, 0.0, atol=FLUX_TOL)
+        np.testing.assert_allclose(e_lost[late], 0.0, atol=LOST_TOL)
+        assert run['delta'][-1] == pytest.approx(run['delta'].max(), rel=1e-3)
+    if os.environ.get('ARAGOG_LOWT_EOS_DIR'):
+        live = permanent_lid_column(10, times[times < 1000.0], lowt_eos())
+        n_live = live['flux'].size
+        np.testing.assert_allclose(live['flux'], run['flux'][:n_live], rtol=RERUN_TOL)
+
+    def figure():
+        import matplotlib.pyplot as plt
+
+        fig, (a, b) = plt.subplots(1, 2, figsize=(9.0, 3.8))
+        for ax, tol, title in ((a, FLUX_TOL, '(a)'), (b, LOST_TOL, '(b)')):
+            ax.axhspan(1 - tol, 1 + tol, color='C0', alpha=0.15, label=f'{tol:.0%} band')
+            ax.axhline(1.0, color=plt.rcParams['text.color'], lw=0.8)
+            ax.set(
+                xscale='log',
+                xlabel='time [yr]',
+                title=title,
+                ylim=(1 - 2.2 * tol, 1 + 2.2 * tol),
+            )
+            ax.minorticks_off()
+        for n, ls, color in ((20, '-', 'C1'), (10, '--', 'C2')):
+            a.plot(times, 1 + errors[n][0], ls, color=color, label=f'{n} nodes')
+            b.plot(times[1:][late], 1 + errors[n][1][late], ls, color=color)
+        a.set_ylabel('surface flux / resolved')
+        b.set_ylabel('summed heat / resolved')
+        opaque_legend(a, loc='upper right', ncol=3)
+        fig.tight_layout()
+        assert_legend_clear(fig)
+        return fig
+
+    validation_plot(figure, 'surface_lid_crust_past_the_top_cell')
+
+
+@pytest.mark.reference_pinned
+@pytest.mark.physics_invariant
+def test_a_crust_in_thick_cells_follows_the_resolved_column(validation_plot):
+    """In a column of 406 km with 2 % melt, runs with cells of 10 and 58 km give the flux of the
+    resolved column within DEEP_TOL from the time the crust fills 0.7 of the top cell on."""
+    with np.load(REF / 'surface_lid_molten_crust.npz') as d:
+        times, flux, lost = d['deep_t'], d['deep_flux'], d['deep_lost']
+    ratio = {}
+    for name in ('deep_10km', 'deep_58km'):
+        run = stored_run(name)
+        full = run['delta'] >= 0.7 * run['h_top']
+        assert 5 <= full.sum() < times.size
+        ratio[name] = run['flux'] / flux, full, run['lost'] / lost
+        np.testing.assert_allclose(run['flux'][full], flux[full], rtol=DEEP_TOL)
+
+    def figure():
+        import matplotlib.pyplot as plt
+
+        fig, (a, b) = plt.subplots(1, 2, figsize=(9.0, 3.8))
+        a.axhspan(
+            1 - DEEP_TOL, 1 + DEEP_TOL, color='C0', alpha=0.15, label=f'{DEEP_TOL:.0%} band'
+        )
+        for ax, title in ((a, '(a)'), (b, '(b)')):
+            ax.axhline(1.0, color=plt.rcParams['text.color'], lw=0.8)
+            ax.set(xscale='log', xlabel='time [Myr]', title=title, ylim=(0.0, 1.4))
+            ax.minorticks_off()
+        for (r, full, q), color, label in zip(ratio.values(), ('C1', 'C2'), ('10 km', '58 km')):
+            a.plot(times[full] / 1e6, r[full], color=color, label=f'{label} cells')
+            a.plot(times / 1e6, r, ':', color=color)
+            b.plot(times / 1e6, q, color=color)
+        a.set_ylabel('surface flux / resolved')
+        b.set_ylabel('summed heat / resolved')
+        opaque_legend(a, loc='upper right', ncol=3)
+        fig.tight_layout()
+        assert_legend_clear(fig)
+        return fig
+
+    validation_plot(figure, 'surface_lid_crust_in_thick_cells')
+
+
+@pytest.mark.reference_pinned
+@pytest.mark.physics_invariant
+def test_a_crust_over_new_melt_thins_and_grows_back(validation_plot):
+    """With 30 % melt set in every cell below a crust that fills its top cell, the lid melts back
+    below 0.1 of the cell, then grows to its stop again, and the heat that the shell loses equals
+    the fall of its heat content within REMELT_TOL. With ``ARAGOG_LOWT_EOS_DIR`` set, the
+    melt-back is repeated from its start until the lid is thinnest."""
+    run, times = stored_run('remelt'), REMELT_TIMES_YR - REMELT_YR
+    with np.load(REF / 'surface_lid_molten_crust.npz') as d:
+        flux = d['remelt_flux']
+    delta0 = float(run['start'][-2])
+    assert run['thinnest'].min() < 0.1 * run['h_top']
+    assert run['delta'][-1] == pytest.approx(delta0, rel=1e-3)
+    assert run['state'][-1] == pytest.approx(run['lost'][-1], rel=REMELT_TOL)
+    if os.environ.get('ARAGOG_LOWT_EOS_DIR'):
+        n = int(np.argmin(run['delta'])) + 1
+        start = (REMELT_YR, run['start'])
+        live = permanent_lid_column(20, REMELT_TIMES_YR[:n], lowt_eos(), start=start, tol=1e-8)
+        for key in ('delta', 'lost'):
+            np.testing.assert_allclose(live[key], run[key][:n], rtol=10 * RERUN_TOL)
+
+    def figure():
+        import matplotlib.pyplot as plt
+
+        fig, (a, b) = plt.subplots(1, 2, figsize=(9.0, 3.8))
+        a.plot(times, run['delta'], color='C1')
+        a.set(xscale='log', yscale='log', xlabel='time after the reheat [yr]', title='(a)')
+        a.set_ylabel('lid thickness [m]')
+        b.plot(times, flux, color=plt.rcParams['text.color'], label='resolved column')
+        b.plot(times, run['flux'], 'o', color='C1', ms=3, label='20 nodes with lid')
+        b.set(xscale='log', yscale='log', xlabel='time after the reheat [yr]', title='(b)')
+        b.set_ylabel('surface flux [W/m2]')
+        for ax in (a, b):
+            ax.minorticks_off()
+        opaque_legend(b, loc='upper right')
+        fig.tight_layout()
+        assert_legend_clear(fig)
+        return fig
+
+    validation_plot(figure, 'surface_lid_melt_back')
+
+
+def surface_temperature(k: float, T_b: float, z: float) -> float:
+    """Temperature [K] of the grey surface (500 K equilibrium) over a base ``T_b`` [K] at the
+    depth ``z`` [m] in steady conduction with ``k`` [W/m/K]."""
+
+    def excess(T):
+        return Stefan_Boltzmann * (T**4 - 500.0**4) - k * (T_b - T) / z
+
+    return brentq(excess, 500.0, T_b, xtol=1e-12)
 
 
 def steady_crust(n: int, x: float, delta_frac: float = 0.8):
@@ -93,12 +242,7 @@ def steady_crust(n: int, x: float, delta_frac: float = 0.8):
     T_front = float(np.ravel(s.state.phase_staggered.temperature())[-1 - n])
     z_front = float(rb[-1] - rb[-1 - n] + x * (rb[-1 - n] - rb[-2 - n]))
     k = s._lid_k
-    T_s = brentq(
-        lambda T: Stefan_Boltzmann * (T**4 - 500.0**4) - k * (T_front - T) / z_front,
-        500.0,
-        T_front,
-        xtol=1e-12,
-    )
+    T_s = surface_temperature(k, T_front, z_front)
     q = k * (T_front - T_s) / z_front
     delta = delta_frac * s._lid_h_top
     depth = rb[-1] - r[-n:]
@@ -110,30 +254,51 @@ def steady_crust(n: int, x: float, delta_frac: float = 0.8):
 
 
 @pytest.mark.physics_invariant
-@pytest.mark.parametrize('x', [0.05, 0.3, 0.5, 0.8, 0.95])
-@pytest.mark.parametrize('n', [1, 2, 5])
-def test_steady_crust_conducts_to_the_front_inside_a_cell(n, x):
+@pytest.mark.reference_pinned
+def test_steady_crust_conducts_to_the_front_inside_a_cell(validation_plot):
     """The flux through the surface and through each face of the crust is the steady conduction
-    to the front ``(n + x)`` cells deep; conduction to the centre of the front cell misses it by
-    ``(x - 0.5) / (n + 0.5)`` of the flux, or more."""
-    s, y, q = steady_crust(n, x)
-    s._dSdt_single(0.0, y)
-    faces = s.state.heat_flux[-1 - n :]
-    np.testing.assert_allclose(faces, q, rtol=LINK_TOL)
+    to the front ``(n + x)`` cells deep, for a front in cell ``n + 1`` below ``n`` = 1, 2 and 5
+    solid ones; conduction to the centre of the front cell gives ``(n + x) / (n + 0.5)`` of it."""
+    xs, ratio = np.array([0.05, 0.3, 0.5, 0.8, 0.95]), {}
+    for n in (1, 2, 5):
+        for x in xs:
+            s, y, q = steady_crust(n, float(x))
+            s._dSdt_single(0.0, y)
+            faces = s.state.heat_flux[-1 - n :]
+            np.testing.assert_allclose(faces, q, rtol=LINK_TOL)
+            ratio.setdefault(n, []).append(faces[0] / q)
+
+    def figure():
+        import matplotlib.pyplot as plt
+
+        fig, ax = plt.subplots(figsize=(5.0, 3.8))
+        ax.axhline(1.0, color=plt.rcParams['text.color'], lw=0.8)
+        for i, (n, mark) in enumerate(zip(ratio, 'os^')):
+            ax.plot(xs, (n + xs) / (n + 0.5), '--', color=f'C{i}', lw=1.0)
+            ax.plot(xs, ratio[n], mark, color=f'C{i}', ms=5, label=f'{n} solid')
+        ax.plot([], [], '--', color='0.5', lw=1.0, label='to the cell centre')
+        ax.set(xlabel='frozen fraction x of the cell with the front', ylim=(0.6, 1.75))
+        ax.set_ylabel('flux / steady conduction')
+        opaque_legend(ax, loc='upper left', ncol=2)
+        fig.tight_layout()
+        assert_legend_clear(fig)
+        return fig
+
+    validation_plot(figure, 'surface_lid_front_in_a_cell')
 
 
 def crust_states():
     """Solvers with states of a crust: steady ones on 1, 2 and 5 solid cells, and from each the
-    states with a half-solid rest, a hot rest that melts the lid back, and a thin lid over a
-    solid rest, as ``(solver, state, name)``."""
+    states with a rest halfway to the full rate, a molten rest that melts the lid back, and a
+    thin lid over a solid rest, as ``(solver, state, name)``."""
     for n, x in ((1, 0.3), (2, 0.8), (5, 0.5)):
         s, y, _ = steady_crust(n, x)
         s.set_initial_lid(float(y[-2]), float(y[-1]))
         s.set_initial_entropy(y[:-2])
         yield s, y, 'steady'
         for name, dS, lid in (
-            ('half solid', 0.5 * sl.LID_SOLID_WIDTH, 0.6),
-            ('melts back', 300.0, 0.6),
+            ('grows at half rate', 0.5 * sl.LID_SOLID_WIDTH, 0.6),
+            ('melts back', 10.0, 0.6),
             ('solid rest', -40.0, 0.4),
         ):
             z = y.copy()
@@ -142,14 +307,20 @@ def crust_states():
             yield s, z, name
 
 
-def test_the_crust_law_closes_energy_and_matches_jax():
+@pytest.mark.physics_invariant
+@pytest.mark.reference_pinned
+def test_the_crust_law_closes_energy_and_matches_jax(validation_plot):
     """At each crust state the heat gained by the cells and the lid equals the boundary powers
     to 1e-10, the lid moves in the direction of its state, and the JAX right-hand side equals
-    NumPy to 1e-10 with a Jacobian that equals its central differences to 1e-6."""
+    NumPy to 1e-10 with a Jacobian that equals its central differences to 1e-6. A lid that melts
+    back, with the full weight, takes the surplus heat over the heat from the solidus to 30 %
+    melt, integrated here from the tables. Over the entropy of the rest of the top cell the lid
+    holds, grows and melts back, on both."""
     pytest.importorskip('jax')
     from tests.test_subgrid_lid_jax_rhs import _factory_rhs, _physical
 
     solver, seen = None, set()
+    direction = {'steady': 0, 'grows at half rate': 1, 'melts back': -1, 'solid rest': 0}
     for s, y, name in crust_states():
         if s is not solver:
             solver, scales = s, s._build_nondim_scales()
@@ -157,12 +328,15 @@ def test_the_crust_law_closes_energy_and_matches_jax():
         P = s._step_powers(0.0, y)
         assert abs(P[6]) <= 1e-10 * np.max(np.abs(P[:4])), name
         want, rates = np.asarray(s._dSdt_single(0.0, y), dtype=float), s._lid_last.rates
-        assert (
-            np.sign(np.round(rates.ddelta * 3.156e7, 6))
-            == dict(zip(('steady', 'half solid', 'melts back', 'solid rest'), (0, 1, -1, 0)))[
-                name
-            ]
-        )
+        assert np.sign(np.round(rates.ddelta * 3.156e7, 6)) == direction[name]
+        if name == 'melts back':
+            ev, eos = s._lid_last, s.entropy_eos
+            assert rates.w == pytest.approx(1.0, abs=1e-6)
+            S = s._lid_S_sol + np.linspace(0.0, 0.3 * (s._lid_S_liq - s._lid_S_sol), 2001)
+            P_top = np.full_like(S, s._P_stag_flat[-1])
+            rho_T = np.ravel(eos.density(P_top, S)) * np.ravel(eos.temperature(P_top, S))
+            speed = (ev.surf.q_b - ev.F_b) / np.trapezoid(rho_T, S)
+            assert rates.ddelta == pytest.approx(speed, rel=1e-3)
         got = _physical(rhs_fn, scales)(y)
         # the terms of dE/dt cancel in a steady lid, so its round-off is that of the base flux
         yr, q = 3.15576e7, s._lid_last.surf.q_b
@@ -182,6 +356,39 @@ def test_the_crust_law_closes_energy_and_matches_jax():
         assert np.all(np.abs(J - D) <= 1e-6 * np.max(np.abs(D), axis=1, keepdims=True)), name
         seen.add(name)
     assert len(seen) == 4
+
+    X = np.r_[np.linspace(-1.0, 2.0, 13), np.geomspace(2.5, 300.0, 16)]
+    speed = np.empty((2, X.size))
+    f_jax = _physical(rhs_fn, scales)
+    T_b, delta = float(s.entropy_eos.temperature(s._P_stag_flat[-1], s._lid_S_sol)), 800.0
+    T_s = surface_temperature(s._lid_k, T_b, delta)
+    y[-2:] = delta, delta * s._lid_hv.profile_heat(0.0, T_s, T_b)
+    for j, dS in enumerate(X):
+        y[s._n_stag - 1] = s._lid_S_sol + dS
+        P = s._step_powers(0.0, y)
+        assert abs(P[6]) <= 1e-10 * np.max(np.abs(P[:4]))
+        speed[:, j] = s._dSdt_single(0.0, y)[-2], f_jax(y)[-2]
+    np.testing.assert_allclose(speed[1], speed[0], rtol=1e-10, atol=1e-14)
+    np.testing.assert_array_equal(speed[0][X <= 0.0], 0.0)
+    assert np.all(speed[0][(X > 0.0) & (X <= 1.0)] > 0.0) and speed[0][-1] < 0.0
+
+    def figure():
+        import matplotlib.pyplot as plt
+
+        fig, axes = plt.subplots(1, 2, figsize=(9.0, 3.8))
+        for ax, part, title in zip(axes, (X <= 2.0, X >= 1.0), ('(a)', '(b)')):
+            ax.axhline(0.0, color=plt.rcParams['text.color'], lw=0.8)
+            ax.plot(X[part], speed[0][part], color='C0', label='NumPy')
+            ax.plot(X[part], speed[1][part], 'o', ms=4, mfc='none', color='C1', label='JAX')
+            ax.set(xlabel='entropy above the solidus [J/kg/K]', title=title)
+            ax.set_ylabel('growth of the lid [m/yr]')
+        axes[1].set_xscale('log')
+        opaque_legend(axes[0], loc='upper left')
+        fig.tight_layout()
+        assert_legend_clear(fig)
+        return fig
+
+    validation_plot(figure, 'surface_lid_growth_and_melt_back')
 
 
 def freezing_shell():
@@ -208,6 +415,48 @@ def test_a_resume_before_at_and_after_the_growth_stop_keeps_the_run():
     np.testing.assert_allclose(stops['y'], whole['y'], rtol=RESUME_TOL)
     for key in ('flux', 'lost'):
         assert stops[key][-1] == pytest.approx(whole[key][-1], rel=RESUME_TOL)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(('narrower', 'fall'), [(0.02, 0.021), (0.1, 0.102), (0.2, 0.184)])
+def test_the_fit_to_a_narrower_cell_changes_the_surface_flux_by_about_that_fraction(
+    narrower, fall
+):
+    """A steady lid of 0.8 of a top cell that was wider by ``narrower`` keeps its heat at the fit;
+    its base takes the temperature of the colder rest, and its surface flux falls by ``fall``."""
+    s, y, q = steady_crust(1, 0.5)
+    T_b = float(s.entropy_eos.temperature(s._P_stag_flat[-1], y[s._n_stag - 1]))
+    delta = (1.0 + narrower) * y[-2]
+    y[-2:] = delta, delta * s._lid_hv.profile_heat(0.0, T_b - q * delta / s._lid_k, T_b)
+    fluxes = []
+    for state in (y, s._lid_fit_start(0.0, y)):
+        s._dSdt_single(0.0, state)
+        fluxes.append(s._lid_last.surf.F_s)
+    assert 1.0 - fluxes[1] / fluxes[0] == pytest.approx(fall, abs=2e-3)
+
+
+def test_the_energy_check_reads_every_accepted_state(monkeypatch):
+    """A fault of 1e-5 of the surface power at 1 accepted state inside the call fails it, with
+    the step and the time of that state."""
+    s, y, _ = freezing_shell()
+    s.parameters.solver.end_time = 0.01
+    s.set_initial_lid(float(y[-2]), float(y[-1]))
+    s.set_initial_entropy(y[:-2])
+    s.solve()
+    t_bad = float(s._solution.t[4])
+    assert 4 < s._solution.t.size - 1
+    powers = type(s)._step_powers
+
+    def faulty(self, t, state):
+        P = powers(self, t, state)
+        P[6] += 1e-5 * abs(P[0]) * (t == t_bad)
+        return P
+
+    monkeypatch.setattr(type(s), '_step_powers', faulty)
+    s.set_initial_lid(float(y[-2]), float(y[-1]))
+    s.set_initial_entropy(y[:-2])
+    with pytest.raises(RuntimeError, match=f't={t_bad:.6e} yr: energy residual'):
+        s.solve()
 
 
 def test_the_solve_refuses_a_lid_that_loses_energy(monkeypatch):
