@@ -200,39 +200,46 @@ def test_a_closed_mush_relaxes_to_uniform_entropy(tables, cells, request):
         request.getfixturevalue('validation_plot')(figure, 'mush_closed_column')
 
 
-def _steady_state(s, top_flux) -> dict:
-    """The state that carries ``top_flux`` [W/m2] upward, with the heat content of a uniform start.
+def _march(s, y, target, first) -> None:
+    """Fill the cell entropies ``y`` [J/kg/K] outward from cell ``first`` so that every inner face
+    carries its ``target`` flux [W/m2].
 
-    The flux of a face depends on its 2 cells only, so the state follows from the middle cell
-    outward, one face at a time. The heat content then sets the entropy of the middle cell, and
-    the flux of the whole column has to match to 1e-6."""
+    The flux of a face depends on its 2 cells only and is 0 for equal entropies, so each step has
+    the entropy difference across one face as its only unknown."""
+    step = 1.0
+    pairs = [(k, k + 1) for k in range(first, y.size - 1)]
+    pairs += [(k, k - 1) for k in range(first, 0, -1)]
+    for known, new in pairs:
+
+        def excess(x):
+            y[new] = y[known] + (known - new) * x
+            return _flux(s, y)[max(known, new)] - target[max(known, new)]
+
+        while excess(step) < 0.0:
+            step *= 2.0
+        while excess(step) >= 0.0:
+            step /= 2.0
+        step = brentq(excess, step, 2.0 * step, xtol=1.0e-12 * step, rtol=1.0e-12)
+        excess(step)
+    np.testing.assert_allclose(_flux(s, y)[1:-1], target[1:-1], rtol=1.0e-6)
+
+
+def _steady_state(s, top_flux) -> dict:
+    """The state that carries ``top_flux`` [W/m2] upward, with the heat content of a uniform start;
+    the heat content sets the entropy of the middle cell."""
     r, faces = _radii(s)
     target = top_flux * (faces[-1] / faces) ** 2
     start = np.full(r.size, S_START)
-    y, middle, step = start.copy(), r.size // 2, 1.0
-    pairs = [(k, k + 1) for k in range(middle, r.size - 1)]
-    pairs += [(k, k - 1) for k in range(middle, 0, -1)]
-    for _ in range(3):
-        for known, new in pairs:
-
-            def excess(x):
-                y[new] = y[known] + (known - new) * x
-                return _flux(s, y)[max(known, new)] - target[max(known, new)]
-
-            while excess(step) < 0.0:
-                step *= 2.0
-            while excess(step) >= 0.0:
-                step /= 2.0
-            step = brentq(excess, step, 2.0 * step, xtol=1.0e-11, rtol=1.0e-12)
-            excess(step)
+    y, middle = start.copy(), r.size // 2
+    for _ in range(5):
+        _march(s, y, target, middle)
         mass, heat = _heat_change(s, start, y - start)
-        state, off = (
-            y.copy(),
-            heat.sum() / (mass @ _flat(s.state.phase_staggered.temperature())),
-        )
+        off = heat.sum() / (mass @ _flat(s.state.phase_staggered.temperature()))
+        if abs(off) < 0.1:
+            break
         y[middle] -= off
     assert abs(off) < 0.1
-    np.testing.assert_allclose(_flux(s, state)[1:-1], target[1:-1], rtol=1.0e-6)
+    _flux(s, y)
     return {
         'pressure': _flat(s.state.phase_basic.pressure)[1:-1],
         'flux': target[1:-1],
