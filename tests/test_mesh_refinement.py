@@ -22,7 +22,6 @@ from scipy.interpolate import PchipInterpolator
 import aragog
 import aragog.mesh as mesh_module
 from aragog.mesh import Mesh
-from aragog.mesh.pressure_eos import EOS
 from aragog.mesh.stretching import stretched_unit_grid
 from aragog.parser import Parameters
 from tests.conftest import needs_eos
@@ -49,8 +48,8 @@ def _radii(m):
 @pytest.mark.parametrize('mass_coordinates', [True, False])
 def test_the_default_mesh_does_not_reach_the_refined_path(mass_coordinates, monkeypatch):
     """With both cell thicknesses at 0 the mesh builds without the refined grid, its radii
-    check and, in radius mode, the cell-mass density, and solves every mass-coordinate radius
-    to 1 m; with a 1 km top cell it reaches the refined grid."""
+    check, and solves every mass-coordinate radius to 1 m; with a 1 km top cell it reaches the
+    refined grid."""
 
     def refined(*_):
         raise RuntimeError('refined path')
@@ -63,8 +62,6 @@ def test_the_default_mesh_does_not_reach_the_refined_path(mass_coordinates, monk
     )
     monkeypatch.setattr(Mesh, '_refined_unit_grid', refined)
     monkeypatch.setattr(Mesh, '_check_refined_radii', refined)
-    if not mass_coordinates:
-        monkeypatch.setattr(EOS, 'set_staggered_effective_density', refined)
     try:
         _mesh(mass_coordinates=mass_coordinates)
     except RuntimeError as exc:
@@ -428,22 +425,19 @@ def _cell_density(m):
 @pytest.mark.parametrize('mass_coordinates', [False, True])
 def test_the_staggered_density_is_the_cell_mass_over_volume_on_a_refined_mesh(mass_coordinates):
     """abe_solid with a 1 km top cell and a 2 km CMB cell, both modes: each cell's effective
-    density is its mass over its volume on the refined radii, to 1e-12."""
+    density is its mass over its volume on the refined radii. The closed-form mass difference
+    of the top cell holds 1e-10 of round-off."""
     m = _mesh(1e3, 2e3, mass_coordinates)
     np.testing.assert_allclose(
-        np.ravel(m.staggered_effective_density), _cell_density(m), rtol=1e-12
+        np.ravel(m.staggered_effective_density), _cell_density(m), rtol=1e-9
     )
 
 
 @pytest.mark.physics_invariant
 def test_the_external_eos_staggered_density_follows_the_refined_radii_in_radius_mode(tmp_path):
     """``eos_method = 2`` in radius mode with a 1 km top cell: the effective density of each
-    cell is its mass over its volume on the refined radii, to 1e-12; the uniform radius-mode
-    mesh takes the mean of the two face densities, which differs by less than 1e-4."""
+    cell is its mass over its volume on the refined radii, to 1e-12."""
     m, _ = _external_mesh(tmp_path, False)
-    u, _ = _external_mesh(tmp_path, False, 0.0)
-    d = np.abs(np.ravel(u.staggered_effective_density) / _cell_density(u) - 1).max()
-    assert 1e-5 < d < 1e-4
     assert np.diff(_radii(m))[-1] == pytest.approx(1e3, rel=1e-6)
     np.testing.assert_allclose(
         np.ravel(m.staggered_effective_density), _cell_density(m), rtol=1e-12

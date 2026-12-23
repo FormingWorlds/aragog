@@ -177,7 +177,10 @@ def test_the_cell_masses_stay_while_the_entropy_changes(eos, wet_file):
 def test_the_melt_fraction_and_heat_content_weigh_cells_by_mass(eos, wet_file):
     """The global melt fraction and the heat content change use the structure masses."""
     s = wet_solver(wet_file, eos)
-    s.set_initial_entropy(np.linspace(1800.0, 3000.0, s._n_stag))
+    S_sol, S_liq = (
+        np.ravel(f(s._P_stag_flat)) for f in (eos.solidus_entropy, eos.liquidus_entropy)
+    )
+    s.set_initial_entropy(S_sol + np.linspace(0.2, 0.8, s._n_stag) * (S_liq - S_sol))
     s.solve()
     out, mass = s.get_state(), profile_masses(s)
     assert 0.05 < out.Phi_global < 0.95

@@ -117,18 +117,13 @@ def test_cell_masses_equal_the_shell_integral(mesh):
 
 
 @pytest.mark.parametrize('case', ['aw', 'user'])
-def test_uniform_radius_mesh_keeps_midpoints_and_neighbour_density(case):
-    """Without mass coordinates the staggered radii and densities are unchanged."""
+def test_uniform_radius_mesh_has_midpoints_and_cell_mass_densities(case):
+    """Without mass coordinates the staggered nodes are the midpoints of their cells, and the
+    density is the cell mass over the volume as on the mass-coordinate mesh."""
     mesh = _mesh(case, mass_coordinates=False, n_nodes=20)
     rb = mesh.basic.radii[:, 0]
     np.testing.assert_allclose(mesh.staggered.radii[:, 0], 0.5 * (rb[:-1] + rb[1:]), rtol=1e-14)
-    if case == 'user':
-        rho_b = np.asarray(mesh.eos.basic_density).ravel()
-        np.testing.assert_allclose(
-            np.asarray(mesh.staggered_effective_density).ravel(),
-            0.5 * (rho_b[:-1] + rho_b[1:]),
-            rtol=1e-14,
-        )
+    test_cell_masses_equal_the_shell_integral(mesh)
 
 
 @pytest.mark.parametrize('surface_cell', [0.0, 2e4])

@@ -191,18 +191,6 @@ class TestEntropyPhaseEvaluator:
         # T should increase with P along the isentrope
         assert T[-1] > T[0], 'CMB (high P) should be hotter than surface (low P)'
 
-    def test_capacitance_is_rho_T(self, entropy_eos):
-        """Capacitance = rho * T for entropy formulation."""
-        from aragog.eos.entropy_phase import EntropyPhaseEvaluator
-
-        P = np.array([50e9])
-        phase = EntropyPhaseEvaluator(entropy_eos=entropy_eos, gravitational_acceleration=10.0)
-        phase.set_pressure(P)
-        phase.set_entropy(np.array([3200.0]))
-        phase.update()
-        cap = phase.capacitance()
-        assert cap == pytest.approx(phase.density() * phase.temperature(), rel=1e-10)
-
     def test_set_temperature_raises(self, entropy_eos):
         """set_temperature must raise NotImplementedError."""
         from aragog.eos.entropy_phase import EntropyPhaseEvaluator
@@ -265,6 +253,8 @@ class TestEntropySolverStandalone:
         mesh.basic.mass_radii = r_basic
         mesh.staggered.mass_radii = r_stag
         mesh.dxidr = np.ones_like(r_basic)
+        mesh.staggered_effective_density = np.full(r_stag.size, 4000.0)
+        mesh.silicate_fraction = np.ones(r_stag.size)
 
         def quantity_at_basic_nodes(q):
             q = np.asarray(q).flatten()
@@ -440,6 +430,8 @@ class TestJgravSmoothing:
         mesh.basic.mass_radii = r_basic
         mesh.staggered.mass_radii = r_stag
         mesh.dxidr = np.ones_like(r_basic)
+        mesh.staggered_effective_density = np.full(r_stag.size, 4000.0)
+        mesh.silicate_fraction = np.ones(r_stag.size)
 
         def quantity_at_basic_nodes(q):
             q = np.asarray(q).flatten()
@@ -1147,6 +1139,8 @@ class TestBowerCoreBC:
         mesh.basic.mass_radii = r_basic
         mesh.staggered.mass_radii = r_stag
         mesh.dxidr = np.ones_like(r_basic)
+        mesh.staggered_effective_density = np.full(r_stag.size, 4000.0)
+        mesh.silicate_fraction = np.ones(r_stag.size)
 
         return mesh, r_stag, r_basic, P_stag, P_basic
 
@@ -1317,7 +1311,6 @@ def _wire_cached_constants(
     solver._cmb_dr_cmb = dr_cmb
     solver._cmb_dr_half = 0.5 * dr_cmb
     solver._cmb_area = 4.0 * np.pi * r_cmb**2
-    solver._cmb_vol_first = (4.0 / 3.0) * np.pi * ((r_cmb + dr_cmb) ** 3 - r_cmb**3)
     solver._core_density = core_density
     solver._core_cp = core_cp
     solver._core_M = (4.0 / 3.0) * np.pi * r_cmb**3 * core_density

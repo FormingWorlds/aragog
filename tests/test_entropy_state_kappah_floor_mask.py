@@ -89,6 +89,7 @@ def _mesh(n_basic: int, ml=1.0e2, gravity: float = 9.81) -> MeshArrays:
         quantity_matrix=jnp.zeros((n_basic, n)),
         area=jnp.ones(n_basic),
         volume=jnp.ones(n_basic),
+        cell_density=jnp.full(n_basic, 4000.0),
         radii_basic=r_basic,
         radii_stag=r_stag,
         mixing_length=jnp.ones(n_basic) * ml,
@@ -116,7 +117,6 @@ def _phase(n_basic: int, melt_fraction) -> PhaseProperties:
         kinematic_viscosity=ones * 1.0,
         thermal_conductivity=ones * 4.0,
         latent_heat=ones * 4.0e5,
-        capacitance=ones * 4500.0 * 4000.0,
     )
 
 
@@ -305,6 +305,8 @@ def _build_state(eos, *, kappah_floor: float, convective_threshold=_D, rheology=
     mesh.basic.mass_radii = r_basic
     mesh.staggered.mass_radii = r_stag
     mesh.dxidr = np.ones_like(r_basic)
+    mesh.staggered_effective_density = np.full(r_stag.size, 4000.0)
+    mesh.silicate_fraction = np.ones(r_stag.size)
 
     def quantity_at_basic_nodes(q):
         q = np.asarray(q).flatten()
@@ -509,7 +511,6 @@ def test_numpy_matches_jax_across_threshold(D, phi):
         kinematic_viscosity=col(pb.kinematic_viscosity),
         thermal_conductivity=jnp.ones(n),
         latent_heat=jnp.ones(n),
-        capacitance=jnp.ones(n),
     )
     jmesh = _mesh(n, ml=jnp.asarray(mesh.basic.mixing_length), gravity=10.0)
     params = PhaseParams(

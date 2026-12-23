@@ -53,6 +53,14 @@ class EOS(ABC):
         The result has the same shape as ``radii``.
         """
 
+    def get_cell_mass(self, basic_radii: npt.NDArray) -> npt.NDArray:
+        """Mass [kg] between neighbouring ``basic_radii`` [m]."""
+        return np.diff(self.get_mass_within_radii(basic_radii), axis=0)
+
+    def get_silicate_fraction(self, basic_radii: npt.NDArray) -> npt.NDArray:
+        """Silicate mass fraction of each cell between the ``basic_radii`` [m]: 1 here."""
+        return np.ones_like(basic_radii[1:])
+
     def set_staggered_effective_density(self, basic_radii: npt.NDArray) -> None:
         """Set each cell's effective density to its mass over its volume.
 
@@ -60,8 +68,20 @@ class EOS(ABC):
         ----------
         basic_radii : npt.NDArray
             Basic-node radii [m], shape (n, 1), the faces of the cells.
+
+        Raises
+        ------
+        ValueError
+            When a cell mass is not positive, or the cell masses do not sum to the mantle mass
+            to 0.1 %.
         """
-        mass = np.diff(self.get_mass_within_radii(basic_radii), axis=0)
+        mass = self.get_cell_mass(basic_radii)
+        mantle = float(np.diff(self.get_mass_within_radii(basic_radii[[0, -1]]), axis=0).item())
+        if not (np.all(mass > 0.0) and abs(mass.sum() - mantle) <= 1.0e-3 * mantle):
+            raise ValueError(
+                f'cell masses from {mass.min():.6g} to {mass.max():.6g} kg with the sum '
+                f'{mass.sum():.6g} kg do not fill the mantle mass {mantle:.6g} kg'
+            )
         volume = 4.0 / 3.0 * np.pi * np.diff(np.power(basic_radii, 3.0), axis=0)
         self._staggered_effective_density = mass / volume
 
@@ -113,7 +133,7 @@ class AdamsWilliamsonEOS(EOS):
             )
         self._basic_pressure = self.get_pressure_from_radii(basic_radii)
         self._basic_density = self.get_density_from_radii(basic_radii)
-        self._staggered_effective_density = self.get_effective_density(basic_radii)
+        self.set_staggered_effective_density(basic_radii)
 
     @property
     def basic_pressure(self) -> npt.NDArray:
@@ -160,22 +180,16 @@ class AdamsWilliamsonEOS(EOS):
         """
         self._basic_density = self.get_density_from_radii(basic_radii)
 
-    def get_effective_density(self, radii) -> npt.NDArray:
-        r"""
-        Computes effective density using density rho(r) integration
-        over a spherical shell bounded by radii
-
-        Args:
-            radii: Radii array
-
-        Returns:
-            Effective Density array
-        """
-
-        mass_shell = self.get_mass_within_shell(radii)
-        volume_shell = 4 / 3 * np.pi * (np.power(radii[1:], 3.0) - np.power(radii[:-1], 3.0))
-
-        return mass_shell / volume_shell
+    def get_cell_mass(self, basic_radii: npt.NDArray) -> npt.NDArray:
+        """Mass [kg] between neighbouring ``basic_radii`` [m] by 8-point Gauss-Legendre
+        quadrature of :meth:`get_mass_element`. The closed form of
+        :meth:`get_mass_within_radii` loses the mass of a thin cell to round-off when the
+        density hardly changes with depth."""
+        nodes, weights = np.polynomial.legendre.leggauss(8)
+        faces = np.ravel(basic_radii)
+        half = 0.5 * np.diff(faces)[:, None]
+        element = self.get_mass_element(faces[:-1, None] + half * (1.0 + nodes))
+        return (half * weights * element).sum(axis=1).reshape(basic_radii[1:].shape)
 
     def get_density(self, pressure: FloatOrArray) -> npt.NDArray:
         r"""Computes density from pressure (SPIDER parity):
@@ -275,21 +289,6 @@ class AdamsWilliamsonEOS(EOS):
 
         return mass
 
-    def get_mass_within_shell(self, radii: npt.NDArray) -> npt.NDArray:
-        """Computes the mass within spherical shells bounded by radii.
-
-        Args:
-            radii: Radii
-
-        Returns:
-            Mass within the bounded spherical shells
-        """
-        mass: npt.NDArray = self.get_mass_within_radii(radii[1:]) - self.get_mass_within_radii(
-            radii[:-1]
-        )
-
-        return mass
-
     def get_pressure_from_radii(self, radii: FloatOrArray) -> npt.NDArray:
         r"""Computes pressure from radii using SPIDER-parity exponential form:
 
@@ -384,13 +383,8 @@ class UserDefinedEOS(EOS):
     ):
         self._interp_pressure = PchipInterpolator(settings.eos_radius, settings.eos_pressure)
         self._interp_density = PchipInterpolator(settings.eos_radius, settings.eos_density)
-        self._basic_pressure = self._interp_pressure(basic_radii).reshape(-1, 1)
-        basic_effective_density = self._interp_density(basic_radii).reshape(-1, 1)
-        self._staggered_effective_density = 0.5 * (
-            basic_effective_density[:-1, :] + basic_effective_density[1:, :]
-        )
-        # Assumes density and effective density are the same at basic nodes
-        self._basic_density = basic_effective_density
+        self.set_basic_pressure(basic_radii)
+        self.set_basic_density(basic_radii)
 
         # Cumulative mass M(r) = integral_{r_eos[0]}^{r} 4 pi r^2 rho(r) dr,
         # precomputed on the EOS radius grid so get_mass_within_radii is O(1).
@@ -400,6 +394,12 @@ class UserDefinedEOS(EOS):
         integrand = 4.0 * np.pi * r_eos**2 * rho_eos
         cum_mass = cumulative_trapezoid(integrand, r_eos, initial=0.0)
         self._interp_mass = PchipInterpolator(r_eos, cum_mass)
+        self._interp_silicate_mass = None
+        fraction = getattr(settings, 'eos_silicate_fraction', None)
+        if fraction is not None:
+            silicate = cumulative_trapezoid(integrand * fraction, r_eos, initial=0.0)
+            self._interp_silicate_mass = PchipInterpolator(r_eos, silicate)
+        self.set_staggered_effective_density(basic_radii)
 
     @property
     def basic_pressure(self) -> npt.NDArray:
@@ -466,3 +466,10 @@ class UserDefinedEOS(EOS):
         differences M(r2) - M(r1), so the anchor cancels.
         """
         return np.asarray(self._interp_mass(np.asarray(radii)))
+
+    def get_silicate_fraction(self, basic_radii: npt.NDArray) -> npt.NDArray:
+        """Silicate mass over total mass of each cell between the ``basic_radii`` [m]."""
+        if self._interp_silicate_mass is None:
+            return super().get_silicate_fraction(basic_radii)
+        silicate = np.diff(self._interp_silicate_mass(basic_radii), axis=0)
+        return silicate / self.get_cell_mass(basic_radii)

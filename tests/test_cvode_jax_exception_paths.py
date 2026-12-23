@@ -58,6 +58,7 @@ def _make_const_property_mesh(N: int = 8):
         quantity_matrix=jnp.asarray(q_mat),
         area=jnp.asarray(area),
         volume=jnp.asarray(volume),
+        cell_density=jnp.full_like(jnp.asarray(volume), 4000.0),
         radii_basic=jnp.asarray(r_basic),
         radii_stag=jnp.asarray(r_stag),
         mixing_length=jnp.asarray(ml),

@@ -395,8 +395,8 @@ class Mesh:
         staggered_mass_coordinates: npt.NDArray = (
             self.basic.mass_radii[:-1] + 0.5 * self.basic.delta_mesh
         )
-        if parameters.mesh.mass_coordinates or self._refined:
-            self.eos.set_staggered_effective_density(self.basic.radii)
+        self.eos.set_staggered_effective_density(self.basic.radii)
+        self.silicate_fraction: npt.NDArray = self.eos.get_silicate_fraction(self.basic.radii)
         if parameters.mesh.mass_coordinates:
             rb = self.basic.radii[:, 0]
             staggered_coordinates = np.array(
@@ -437,6 +437,7 @@ class Mesh:
 
     @property
     def staggered_effective_density(self) -> npt.NDArray:
+        """Mass over volume of each cell [kg/m^3], from the structure density profile"""
         return self.eos.staggered_effective_density
 
     @cached_property

@@ -331,7 +331,7 @@ class RhsParts(NamedTuple):
 
 
 class StepPowersAux(NamedTuple):
-    """Auxiliary geometry and structural arrays for step powers.
+    """Boundary areas for step powers.
 
     Parameters
     ----------
@@ -339,19 +339,10 @@ class StepPowersAux(NamedTuple):
         Surface area at basic outer node [m^2].
     A_cmb : float or jax.Array
         Core-mantle boundary area at basic inner node [m^2].
-    volume : jax.Array
-        Cell volume at staggered nodes [m^3].
-    mass_struct : jax.Array
-        Structural mass per cell [kg] (staggered_effective_density * volume).
-    P_stag : jax.Array
-        Pressure at staggered nodes [Pa].
     """
 
     A_int: float | jax.Array
     A_cmb: float | jax.Array
-    volume: jax.Array
-    mass_struct: jax.Array
-    P_stag: jax.Array
 
 
 # ---------------------------------------------------------------------------
@@ -459,7 +450,6 @@ def _apply_cmb_bc(
     heat_flux: jax.Array,
     bc: BoundaryParams,
     mesh: MeshArrays,
-    phase_stag_rho: jax.Array,
     phase_stag_Cp: jax.Array,
     heating_first: jax.Array | float,
 ) -> jax.Array:
@@ -473,14 +463,12 @@ def _apply_cmb_bc(
         # the cell's net power (outflow minus its heating) is split by capacity.
         r_cmb = mesh.radii_basic[0]
         core_cap = 4.0 / 3.0 * jnp.pi * r_cmb**3 * bc.core_density * bc.core_heat_capacity
-        rho_first = phase_stag_rho[0]
-        cp_first = phase_stag_Cp[0]
-        vol_first = mesh.volume[0]
-        cell_cap = vol_first * rho_first * cp_first
+        mass_first = mesh.cell_density[0] * mesh.volume[0]
+        cell_cap = mass_first * phase_stag_Cp[0]
         r_above = mesh.radii_basic[1]
         radius_ratio = r_above / r_cmb
         alpha = radius_ratio**2 / (cell_cap / (core_cap * bc.tfac_core_avg) + 1.0)
-        F_cmb = alpha * (heat_flux[1] - heating_first * rho_first * vol_first / mesh.area[1])
+        F_cmb = alpha * (heat_flux[1] - heating_first * mass_first / mesh.area[1])
     elif bc.inner_bc_type == 2:
         # Prescribed flux
         F_cmb = bc.inner_bc_value
@@ -606,7 +594,7 @@ def _dSdt_parts(
     S, y_lid = _lid_split(S, bc)
 
     # Time-dependent radio heating evaluated at the live integrator time.
-    heating = heating_static + H_radio_fn(t)
+    heating = heating_static + H_radio_fn(t) * mesh.silicate_fraction
 
     # Compute fluxes (conduction, convection, grav sep, mixing).
     flux_out = compute_fluxes(S, t, eos, params, mesh, heating, **_surface_overrides(bc))
@@ -628,7 +616,6 @@ def _dSdt_parts(
         heat_flux,
         bc,
         mesh,
-        phase_stag.density,
         phase_stag.heat_capacity,
         flux_out.heating[0],
     )
@@ -638,8 +625,8 @@ def _dSdt_parts(
             eos, params, mesh, bc, y_lid, S, phase_stag, heat_flux, flux_out, phase_basic_T[-1]
         )
 
-    # Flux divergence at staggered nodes; capacitance rho * T * volume
-    cap = phase_stag.capacitance
+    # Flux divergence at staggered nodes; the capacitance is the cell mass times T
+    cap = mesh.cell_density * phase_stag.temperature
     delta_energy_flux, capacitance = _lid_divergence(heat_flux, mesh, cap, lid_fix)
 
     # dS/dt from flux divergence [J/kg/K/s]
@@ -736,7 +723,7 @@ def _dSdt_energy_balance_parts(
     if bc.inner_bc_type == 2:
         raise ValueError('JAX energy_balance does not support a prescribed CMB flux')
     # Live radio heating, broadcast to per-cell uniform.
-    heating = heating_static + H_radio_fn(t)
+    heating = heating_static + H_radio_fn(t) * mesh.silicate_fraction
     state_ext, y_lid = _lid_split(state_ext, bc)
     n_stag = mesh.P_stag.shape[0]
     S = state_ext[:n_stag]
@@ -792,7 +779,7 @@ def _dSdt_energy_balance_parts(
         )
 
     # Flux divergence (entropy derivatives, same as dSdt).
-    cap = phase_stag.capacitance
+    cap = mesh.cell_density * phase_stag.temperature
     delta_energy_flux, capacitance = _lid_divergence(heat_flux, mesh, cap, lid_fix)
     dSdt_per_s = -delta_energy_flux / capacitance
     dSdt_per_s = dSdt_per_s + flux_out.heating / jnp.maximum(phase_stag.temperature, 1.0)
@@ -887,7 +874,7 @@ def step_powers(
     mode : str
         Solver mode ('quasi_steady', 'energy_balance' or 'core_module').
     aux : StepPowersAux
-        Per-solve geometry and structural mass arrays.
+        Boundary areas.
 
     Returns
     -------
@@ -902,51 +889,29 @@ def step_powers(
             f'one of {list(_PARTS_REGISTRY.keys())}.'
         )
     parts = parts_fn(t, y, args)
-    n_stag = aux.volume.shape[0]
-    S_stag = y[:n_stag]
+    mass = mesh.cell_density * mesh.volume
+    n_stag = mass.shape[0]
     dSdt_stag = parts.rate[:n_stag] / SECS_PER_YEAR
 
     p_int = -parts.heat_flux[-1] * aux.A_int
     p_cmb = parts.heat_flux[0] * aux.A_cmb
 
-    H_radio = H_radio_fn(t)
+    heating_radio = H_radio_fn(t) * mesh.silicate_fraction
+    Q_radio = jnp.dot(heating_radio, mass)
+    Q_tidal = jnp.dot(heating_static, mass)
 
-    Q_radio_cons_i = H_radio * jnp.sum(aux.mass_struct)
-    Q_tidal_cons_i = jnp.dot(heating_static, aux.mass_struct)
-
-    phase_stag = parts.phase_stag
-    cap = phase_stag.capacitance
-    T_phase = phase_stag.temperature
-    rho_phase = phase_stag.density
-    vol = aux.volume
-    lid_power = lid_mass = 0.0
+    T_phase = parts.phase_stag.temperature
+    vol, lid_power = mesh.volume, 0.0
     if parts.lid is not None:
-        # the fluid part of the top cell, the lid energy net of the fluid it takes, its mass
-        V, ddelta, dE, H_f, m_lid, _ = parts.lid
+        # the fluid part of the top cell and the lid energy net of the fluid it takes
+        V, ddelta, dE, H_f, *_ = parts.lid
         vol = vol.at[-1].set(V)
         lid_power = aux.A_int * (dE - H_f * ddelta)
-        lid_mass = aux.A_int * m_lid
-    mass_i = eos.density(aux.P_stag, S_stag) * vol
-    Q_radio_i = H_radio * (jnp.sum(mass_i) + lid_mass)
-    Q_tidal_i = jnp.dot(heating_static, mass_i) + heating_static[-1] * lid_mass
-    heat_mass = rho_phase * vol * (T_phase / jnp.maximum(T_phase, 1.0))
-    lhs = jnp.sum(cap * dSdt_stag * vol) + lid_power
-    Q_radio_resid = H_radio * (jnp.sum(heat_mass) + lid_mass)
-    Q_tidal_resid = jnp.dot(heating_static, heat_mass) + heating_static[-1] * lid_mass
-    rhs = p_int + p_cmb + Q_radio_resid + Q_tidal_resid
-    residual = lhs - rhs
+    lhs = jnp.sum(mesh.cell_density * T_phase * dSdt_stag * vol) + lid_power
+    heat_mass = mass * (T_phase / jnp.maximum(T_phase, 1.0))
+    rhs = p_int + p_cmb + jnp.dot(heating_radio + heating_static, heat_mass)
 
-    return jnp.array(
-        [
-            p_int,
-            p_cmb,
-            Q_radio_i,
-            Q_tidal_i,
-            Q_radio_cons_i,
-            Q_tidal_cons_i,
-            residual,
-        ]
-    )
+    return jnp.array([p_int, p_cmb, Q_radio, Q_tidal, Q_radio, Q_tidal, lhs - rhs])
 
 
 def lid_weight(t: float, y: jax.Array, args: tuple, mode: str) -> jax.Array:
@@ -1035,7 +1000,7 @@ def _dSdt_core_module_parts(t: float, state_ext: jax.Array, args: tuple) -> RhsP
     # 1.0 selects the CMB law by phase (ra_crit_cmb = 'phase', ra_crit NaN as its eq. 16 base).
     phase_law = args[10] if len(args) > 10 else 0.0
     shell = core_budget.stratification
-    heating = heating_static + H_radio_fn(t)
+    heating = heating_static + H_radio_fn(t) * mesh.silicate_fraction
     state_ext, y_lid = _lid_split(state_ext, bc)
     n_stag = mesh.P_stag.shape[0]
     S = state_ext[:n_stag]
@@ -1118,7 +1083,7 @@ def _dSdt_core_module_parts(t: float, state_ext: jax.Array, args: tuple) -> RhsP
             phase_basic.temperature[-1],
         )
 
-    cap = phase_stag.capacitance
+    cap = mesh.cell_density * phase_stag.temperature
     delta_energy_flux, capacitance = _lid_divergence(heat_flux, mesh, cap, lid_fix)
     dSdt_per_s = -delta_energy_flux / capacitance
     dSdt_per_s = dSdt_per_s + flux_out.heating / jnp.maximum(phase_stag.temperature, 1.0)

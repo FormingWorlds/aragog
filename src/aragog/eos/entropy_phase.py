@@ -804,12 +804,3 @@ class EntropyPhaseEvaluator:
         rho_s = self._eos._lookup_at_phase_boundary('density', self.pressure, 'solid')
         rho_l = self._eos._lookup_at_phase_boundary('density', self.pressure, 'melt')
         return 1.0 / np.maximum(rho_l, 1.0) - 1.0 / np.maximum(rho_s, 1.0)
-
-    # ── Entropy-specific methods ─────────────────────────────────────
-
-    def capacitance(self) -> npt.NDArray:
-        """Capacitance for the entropy equation: rho * T [kg K / m^3].
-
-        The entropy equation is rho * T * dS/dt = div(F).
-        """
-        return self._density * self._temperature

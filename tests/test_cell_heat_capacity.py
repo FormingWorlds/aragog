@@ -29,14 +29,3 @@ def test_cell_mass_normalisation_at_zero_duration(uniform_solver):
     assert out.status == 0
     assert np.sum(out.mass_stag) > 1.001 * out.M_mantle
     assert out.Cp_eff == pytest.approx(1000.0, rel=1e-12)
-
-
-@pytest.mark.physics_invariant
-def test_zero_cell_mass_has_no_mean(uniform_solver):
-    """A synthetic zero density in the output calculation leaves no mass to average."""
-    uniform_solver.parameters.phase_mixed.const_rho = 0.0
-    out = uniform_solver.get_state()
-    assert out.status == 0
-    assert np.sum(out.mass_stag) == 0.0
-    assert np.all(np.isfinite(uniform_solver.state.phase_staggered.heat_capacity()))
-    assert np.isnan(out.Cp_eff)

@@ -406,6 +406,29 @@ class _MeshParameters:
         check_cell_thickness(self)
 
 
+def read_structure_file(mesh: _MeshParameters) -> None:
+    """Read the structure profile ``mesh.eos_file`` into the ``eos_*`` arrays of ``mesh``.
+
+    The columns are radius [m], pressure [Pa], density [kg/m^3], gravity [m/s^2], an unread
+    fifth one (temperature) and, optionally, the silicate mass fraction of that density:
+    ``eos_silicate_fraction`` is None without it.
+
+    Raises
+    ------
+    ValueError
+        When a silicate mass fraction is not finite or lies outside (0, 1.01]. The upper bound
+        leaves room for a column scaled to a given silicate mass.
+    """
+    columns = np.loadtxt(mesh.eos_file, ndmin=2).T
+    mesh.eos_radius, mesh.eos_pressure, mesh.eos_density, mesh.eos_gravity = columns[:4]
+    mesh.eos_silicate_fraction = fraction = columns[5] if len(columns) > 5 else None
+    if fraction is not None and not np.all((fraction > 0.0) & (fraction <= 1.01)):
+        raise ValueError(
+            f'{mesh.eos_file}: the silicate mass fraction (column 6) must lie in (0, 1.01], '
+            f'got {fraction.min()} to {fraction.max()}'
+        )
+
+
 @dataclass
 class _PhaseMixedParameters:
     """Stores settings in the phase_mixed section in the configuration data."""
@@ -774,11 +797,7 @@ class Parameters:
         if self.mesh.eos_method == 2:
             if self.mesh.eos_file == '':
                 raise ValueError('you must provide a file for setting up equation of state')
-            arr = np.loadtxt(self.mesh.eos_file)
-            self.mesh.eos_radius = arr[:, 0]
-            self.mesh.eos_pressure = arr[:, 1]
-            self.mesh.eos_density = arr[:, 2]
-            self.mesh.eos_gravity = arr[:, 3]
+            read_structure_file(self.mesh)
             # Validate EOS file radii against mesh bounds with 5% tolerance.
             # Small mismatches arise from Zalmoxis grid vs PROTEUS-passed radii.
             D = self.mesh.outer_radius - self.mesh.inner_radius

@@ -582,7 +582,7 @@ _INSPECT_SCALARS: tuple[tuple[str, str], ...] = (
     ('Q_tidal_total', 'tidal power [W]'),
     ('E_th', 'thermal energy proxy [J]'),
     ('E_state', 'EOS-consistent enthalpy [J]'),
-    ('E_state_cons', 'frozen-mass enthalpy [J]'),
+    ('E_state_cons', 'equal to E_state [J]'),
     ('Cp_eff', 'mass-weighted Cp [J/kg/K]'),
     ('RF_depth', 'rheological-front depth [-]'),
 )

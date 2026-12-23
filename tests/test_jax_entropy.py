@@ -211,16 +211,6 @@ class TestJAXPhaseEvaluator:
         # P increases with index: P[0]=1e9 (surface), P[-1]=135e9 (CMB)
         assert float(props.temperature[-1]) > float(props.temperature[0])
 
-    def test_capacitance_is_rho_times_T(self, jax_eos, default_params):
-        """Capacitance = rho * T for entropy formulation."""
-        from aragog.jax.phase import evaluate_phase
-
-        P = jnp.array([50e9])
-        S = jnp.array([3200.0])
-        props = evaluate_phase(jax_eos, default_params, P, S)
-        expected = props.density * props.temperature
-        assert float(props.capacitance[0]) == pytest.approx(float(expected[0]), rel=1e-10)
-
     def test_viscosity_blend(self, jax_eos, default_params):
         """Viscosity transitions from solid to liquid across mushy zone."""
         from aragog.jax.phase import evaluate_phase
@@ -395,6 +385,7 @@ def _make_jax_mesh_arrays(N=100):
         quantity_matrix=jnp.asarray(q_mat),
         area=jnp.asarray(area),
         volume=jnp.asarray(volume),
+        cell_density=jnp.full_like(jnp.asarray(volume), 4000.0),
         radii_basic=jnp.asarray(r_basic),
         radii_stag=jnp.asarray(r_stag),
         mixing_length=jnp.asarray(ml),
@@ -740,21 +731,18 @@ class TestEnergyConservation:
         )
         assert result.success
 
-        # Compute energy change via entropy capacitance: dE = sum(rho * T * dS * V)
-        # This is the correct energy accounting for the entropy formulation,
-        # where rho*T is the capacitance (not rho*Cp).
+        # Heat change of the cells: dE = sum(m * T * dS), m the fixed mass of a cell
         P = mesh.P_stag
-        vol = np.asarray(mesh.volume)
+        mass = np.asarray(mesh.cell_density * mesh.volume)
         S_init_np = np.asarray(S_init)
         S_final_np = np.asarray(result.S_final)
         dS = S_final_np - S_init_np
 
         # Use midpoint properties for the integral
         S_mid = 0.5 * (S_init_np + S_final_np)
-        rho_mid = np.asarray(jax_eos.density(P, jnp.asarray(S_mid)))
         T_mid = np.asarray(jax_eos.temperature(P, jnp.asarray(S_mid)))
 
-        dE = np.sum(rho_mid * T_mid * dS * vol)
+        dE = np.sum(mass * T_mid * dS)
 
         # Expected energy loss from prescribed surface flux
         A_surf = float(mesh.area[-1])
@@ -804,19 +792,18 @@ class TestEnergyConservation:
         )
         assert result.success
 
-        # Energy change via entropy capacitance: dE = sum(rho * T * dS * V)
+        # Heat change of the cells: dE = sum(m * T * dS), m the fixed mass of a cell
         P = mesh.P_stag
-        vol = np.asarray(mesh.volume)
+        mass = np.asarray(mesh.cell_density * mesh.volume)
         S_init_np = np.asarray(S_init)
         S_final_np = np.asarray(result.S_final)
         dS = S_final_np - S_init_np
 
         S_mid = 0.5 * (S_init_np + S_final_np)
-        rho_mid = np.asarray(jax_eos.density(P, jnp.asarray(S_mid)))
         T_mid = np.asarray(jax_eos.temperature(P, jnp.asarray(S_mid)))
 
-        dE = np.sum(rho_mid * T_mid * dS * vol)
-        E_scale = np.sum(rho_mid * T_mid * np.abs(S_init_np) * vol)
+        dE = np.sum(mass * T_mid * dS)
+        E_scale = np.sum(mass * T_mid * np.abs(S_init_np))
 
         rel_change = abs(dE) / E_scale
         assert rel_change < 0.01, (
@@ -828,9 +815,9 @@ class TestEnergyConservation:
         """With insulating BCs and uniform heating, energy should increase
         by approximately H * M_mantle * dt.
 
-        The entropy-based energy change dE = sum(rho*T*dS*V) should match
-        the total heating input. The heating term in the ODE is dS/dt += H/T,
-        so the energy input is sum(rho*T*(H/T)*dt*V) = H * M * dt.
+        The heat change of the cells dE = sum(m*T*dS), with m the fixed mass of
+        a cell, should match the total heating input. The heating term in the
+        ODE is dS/dt += H/T, so the energy input is sum(m*T*(H/T)*dt) = H * M * dt.
         """
         from aragog.jax.solver import BoundaryParams, solve_entropy
 
@@ -870,19 +857,18 @@ class TestEnergyConservation:
         assert result.success
 
         P = mesh.P_stag
-        vol = np.asarray(mesh.volume)
+        mass = np.asarray(mesh.cell_density * mesh.volume)
         S_init_np = np.asarray(S_init)
         S_final_np = np.asarray(result.S_final)
         dS = S_final_np - S_init_np
 
         S_mid = 0.5 * (S_init_np + S_final_np)
-        rho_mid = np.asarray(jax_eos.density(P, jnp.asarray(S_mid)))
         T_mid = np.asarray(jax_eos.temperature(P, jnp.asarray(S_mid)))
 
-        dE = np.sum(rho_mid * T_mid * dS * vol)
+        dE = np.sum(mass * T_mid * dS)
 
         # Expected: dE = H * M_mantle * dt
-        M_mantle = np.sum(rho_mid * vol)
+        M_mantle = np.sum(mass)
         dE_expected = H * M_mantle * t_end * SECS_PER_YEAR
 
         assert dE > 0, f'Energy should increase with heating, got dE={dE:.2e}'
@@ -920,6 +906,7 @@ class TestSolverParity:
         P_basic = np.asarray(mesh_jax.P_basic)
         area = np.asarray(mesh_jax.area)
         volume = np.asarray(mesh_jax.volume)
+        cell_density = np.asarray(mesh_jax.cell_density)
         d_dr = np.asarray(mesh_jax.d_dr_matrix)
         q_mat = np.asarray(mesh_jax.quantity_matrix)
 
@@ -956,7 +943,7 @@ class TestSolverParity:
             heat_flux[0] = 0.0  # insulating core
 
             energy_flux = heat_flux * area
-            cap = phase_stag.density() * phase_stag.temperature() * volume
+            cap = cell_density * phase_stag.temperature() * volume
             return -np.diff(energy_flux) / cap * SECS_PER_YEAR
 
         t_end = 50.0  # yr
@@ -1601,6 +1588,8 @@ class TestSPIDERConductionDecomposition:
             basic=basic,
             staggered=staggered,
             staggered_pressure=np.linspace(120e9, 5e9, n_stag),
+            staggered_effective_density=np.full(n_stag, 4000.0),
+            silicate_fraction=np.ones(n_stag),
             basic_pressure=P_basic_np,
             _d_dr_transform=np.zeros((n_basic, n_stag)),
             _quantity_transform=np.zeros((n_basic, n_stag)),
@@ -1670,6 +1659,7 @@ class TestSPIDERConductionDecomposition:
             quantity_matrix=q,
             area=jnp.ones(n_basic),
             volume=jnp.ones(n_basic),
+            cell_density=jnp.full(n_basic, 4000.0),
             radii_basic=r_basic,
             radii_stag=r_stag,
             mixing_length=jnp.ones(n_basic) * 1e5,
@@ -1746,6 +1736,7 @@ class TestBoundaryCopies:
             quantity_matrix=jnp.zeros((n_basic, n)),
             area=jnp.ones(n_basic),
             volume=jnp.ones(n_basic),
+            cell_density=jnp.full(n_basic, 4000.0),
             radii_basic=r_basic,
             radii_stag=r_stag,
             mixing_length=jnp.ones(n_basic) * 1e5,
@@ -1806,6 +1797,7 @@ class TestBoundaryCopies:
             quantity_matrix=q,
             area=jnp.ones(n_basic),
             volume=jnp.ones(n_basic),
+            cell_density=jnp.full(n_basic, 4000.0),
             radii_basic=r_basic,
             radii_stag=r_stag,
             mixing_length=jnp.ones(n_basic) * 1e5,
@@ -1910,6 +1902,7 @@ class TestBoundaryCopies:
                 quantity_matrix=q,
                 area=jnp.ones(n_basic),
                 volume=jnp.ones(n_basic),
+                cell_density=jnp.full(n_basic, 4000.0),
                 radii_basic=r_basic,
                 radii_stag=r_stag,
                 mixing_length=jnp.ones(n_basic) * 1e5,

@@ -40,6 +40,7 @@ def _mesh(n_basic: int, ml: float = 1.0e2) -> MeshArrays:
         quantity_matrix=jnp.zeros((n_basic, n)),
         area=jnp.ones(n_basic),
         volume=jnp.ones(n_basic),
+        cell_density=jnp.full(n_basic, 4000.0),
         radii_basic=r_basic,
         radii_stag=r_stag,
         mixing_length=jnp.full(n_basic, ml),
@@ -66,7 +67,6 @@ def _phase(n_basic: int, melt_fraction) -> PhaseProperties:
         kinematic_viscosity=ones * 1.0,
         thermal_conductivity=ones * 4.0,
         latent_heat=ones * 4.0e5,
-        capacitance=ones * 4500.0 * 4000.0,
     )
 
 

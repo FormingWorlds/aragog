@@ -146,15 +146,10 @@ def _spy_step_powers(solver) -> list[int]:
 
 
 def _make_step_powers_aux(mesh) -> StepPowersAux:
-    vol = np.asarray(mesh.basic.volume).ravel()
     r_b = np.asarray(mesh.basic.radii).ravel()
-    mass_struct = np.asarray(mesh.staggered_effective_density).ravel() * vol
     return StepPowersAux(
         A_int=4.0 * np.pi * float(r_b[-1]) ** 2,
         A_cmb=4.0 * np.pi * float(r_b[0]) ** 2,
-        volume=vol,
-        mass_struct=mass_struct,
-        P_stag=np.asarray(mesh.staggered_pressure).ravel(),
     )
 
 
@@ -669,9 +664,6 @@ def test_step_powers_compile_once(eos_jax):
     aux1 = StepPowersAux(
         A_int=float(mesh10.area[-1]),
         A_cmb=float(mesh10.area[0]),
-        volume=mesh10.volume,
-        mass_struct=np.asarray(mesh10.volume * 3300.0),
-        P_stag=mesh10.P_stag,
     )
 
     # 5 solves with different trace lengths, one above C = 512
@@ -779,9 +771,6 @@ def test_step_powers_input_validation(eos_jax):
     aux = StepPowersAux(
         A_int=float(mesh10.area[-1]),
         A_cmb=float(mesh10.area[0]),
-        volume=mesh10.volume,
-        mass_struct=np.asarray(mesh10.volume * 3300.0),
-        P_stag=mesh10.P_stag,
     )
 
     # Missing required aux raises TypeError
@@ -830,26 +819,14 @@ def test_step_powers_input_validation(eos_jax):
 
 
 @pytest.mark.smoke
-def test_step_powers_radio_uses_table_density(eos_jax):
-    """Verify Q_radio integrates raw table density, not smoothed phase density."""
-    from aragog.jax.phase import evaluate_phase
+def test_step_powers_radio_uses_the_cell_mass(eos_jax):
+    """``Q_radio`` is the heating per mass times the cell masses, not the table density times the
+    cell volume."""
     from tests.conftest import make_mesh as _make_mesh
     from tests.test_cvode_jax_cache import _make_bc
 
     params = PhaseParams(matprop_smooth_width=0.05)
     mesh10 = _make_mesh(N=10)
-    P_stag = np.asarray(mesh10.P_stag)
-    S_test = np.full((10, 1), 3153.599)
-
-    # First assert phase density and table density differ by > 1e-6 relative
-    phase = evaluate_phase(eos_jax, params, P_stag, S_test.ravel())
-    rho_phase = np.asarray(phase.density)
-    rho_table = np.asarray(eos_jax.density(P_stag, S_test.ravel()))
-    density_rel_diff = float(np.max(np.abs(rho_phase - rho_table) / rho_table))
-    assert density_rel_diff > 1e-6, (
-        f'Phase and table density must differ by > 1e-6, got {density_rel_diff:.4e}'
-    )
-
     bc = _make_bc(mesh10, outer_type=4, inner_type=2)
     scales = NonDimScales(state_scale=np.full(10, 3000.0), t_ref=100.0)
 
@@ -872,21 +849,18 @@ def test_step_powers_radio_uses_table_density(eos_jax):
     aux = StepPowersAux(
         A_int=float(mesh10.area[-1]),
         A_cmb=float(mesh10.area[0]),
-        volume=mesh10.volume,
-        mass_struct=np.asarray(mesh10.volume * 3300.0),
-        P_stag=P_stag,
     )
 
     out = rhs_fn.step_powers([0.0], S_test, aux=aux)
     Q_radio = float(out[0, 2])
 
-    # Reference Q_radio from table density
     h_radio = r26.heat_production * r26.abundance * r26.concentration
-    mass_ref = eos_jax.density(P_stag, S_test.ravel()) * mesh10.volume
-    Q_radio_ref = float(h_radio * np.sum(mass_ref))
-
-    rel_diff = abs(Q_radio - Q_radio_ref) / Q_radio_ref
-    assert rel_diff <= 1e-12, f'Q_radio relative difference {rel_diff:.4e} exceeds 1e-12'
+    mass, table = (
+        float(np.sum(np.asarray(rho) * np.asarray(mesh10.volume)))
+        for rho in (mesh10.cell_density, eos_jax.density(P_stag, S_test.ravel()))
+    )
+    assert abs(table / mass - 1.0) > 1e-3
+    assert Q_radio == pytest.approx(h_radio * mass, rel=1e-12)
 
 
 @pytest.mark.smoke
@@ -1197,11 +1171,6 @@ def test_step_powers_batch_dispatch_unit(caplog):
         y=np.zeros((2, 2)),
     )
     s._r_basic_flat = np.array([1.0, 2.0])
-    s._volume_flat = np.array([1.0, 1.0])
-    s._P_stag_flat = np.array([1e9, 2e9])
-    s.evaluator = SimpleNamespace(
-        mesh=SimpleNamespace(staggered_effective_density=np.array([3000.0, 3000.0]))
-    )
     s.state = SimpleNamespace(_pb_cache_hits=5, _pb_cache_misses=6)
     s._stag_entropy = lambda y: y
     s._step_heat_content = lambda a, b: 0.0

@@ -351,10 +351,9 @@ def test_user_defined_eos_basic_pressure_matches_input_at_eos_nodes():
     )
 
 
-def test_user_defined_eos_staggered_density_is_neighbour_average():
-    """Property: staggered_effective_density[i] = 0.5 * (basic[i] + basic[i+1]).
-    Catches a regression that swapped the average for a min/max or used
-    only one neighbour.
+def test_user_defined_eos_staggered_density_is_the_cell_mass_over_volume():
+    """The effective density of a cell is its trapezoid mass over its volume, which differs
+    from the mean of the two node densities.
     """
     from aragog.mesh.pressure_eos import UserDefinedEOS
 
@@ -362,7 +361,11 @@ def test_user_defined_eos_staggered_density_is_neighbour_average():
     basic_radii = settings.eos_radius.copy()
     eos = UserDefinedEOS(settings, basic_radii)
     basic_rho = np.asarray(eos.basic_density).ravel()
-    expected_staggered = 0.5 * (basic_rho[:-1] + basic_rho[1:])
+    element = basic_radii**2 * basic_rho
+    mass = 0.5 * (element[:-1] + element[1:]) * np.diff(basic_radii)
+    expected_staggered = 3.0 * mass / np.diff(basic_radii**3)
+    mean = 0.5 * (basic_rho[:-1] + basic_rho[1:])
+    assert np.abs(expected_staggered / mean - 1.0).max() > 1e-6
     np.testing.assert_allclose(
         np.asarray(eos.staggered_effective_density).ravel(),
         expected_staggered,

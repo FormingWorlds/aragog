@@ -2070,7 +2070,7 @@ def test_root_of_a_handed_over_lid_or_a_column_without_crossing(eos, monkeypatch
 
 @pytest.mark.physics_invariant
 def test_mean_specific_heat_uses_full_cells_with_a_live_lid(eos):
-    """The lid changes the heated mass but the mean uses the whole top cell."""
+    """The mean specific heat weighs the whole top cell by its mass, lid included."""
     solver = _solver(eos, end=1e-3)
     solver.set_initial_lid(300.0, 300.0 * float(solver._lid_hv.H(1000.0)))
     solver.solve()
@@ -2079,5 +2079,4 @@ def test_mean_specific_heat_uses_full_cells_with_a_live_lid(eos):
     cp = np.asarray(solver.state.phase_staggered.heat_capacity()).ravel()
     mass = out.mass_stag.ravel()
     mean = np.average(cp, weights=mass)
-    assert np.average(cp, weights=solver._heated_mass(mass)) != pytest.approx(mean, rel=1e-12)
     assert out.Cp_eff == pytest.approx(mean, rel=1e-12)
