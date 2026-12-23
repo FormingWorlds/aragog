@@ -10,6 +10,7 @@ model with full sulfur rejection, the stop at the eutectic, and the grid anchori
 from __future__ import annotations
 
 import math
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -607,6 +608,59 @@ def test_the_direct_solve_keeps_the_states_the_passes_reach(monkeypatch):
     assert 0.0 < np.max(np.abs(fast.released - slow.released)) <= bound
 
 
+def _slow_knots(monkeypatch, path, drop):
+    """Each knot of ``path`` down to ``drop`` [K] below its first crystals that the passes alone
+    end after ``_SOLVE_AFTER`` passes, from 1 start by the passes alone (``slow``) and with the
+    direct solve (``fast``): the columns, their passes, the passes at which the kind of a shell
+    changed (``changes``) and the passes at which the solve ran (``tries``)."""
+    solve, rule_pass, advance = snow._solve_zones, snow._pass, snow.advance
+    rows, total = [], path.shells.mass.sum()
+
+    def knot(col, f, direct):
+        run = SimpleNamespace(col=col, passes=0, changes=[], tries=[], inside=False)
+
+        def counted(c, f):
+            if run.inside:
+                return rule_pass(c, f)
+            kinds, run.passes = c.kind.copy(), run.passes + 1
+            acted = rule_pass(c, f)
+            if (c.kind != kinds).any():
+                run.changes.append(run.passes)
+            return acted
+
+        def tried(c, f):
+            run.tries.append(run.passes)
+            run.inside = True
+            fixed = solve(c, f)
+            run.inside = False
+            return fixed
+
+        with monkeypatch.context() as m:
+            m.setattr(snow, '_pass', counted)
+            m.setattr(snow, '_solve_zones', tried if direct else lambda *_: None)
+            advance(col, f)
+        return run
+
+    def both(col, f):
+        start = col.copy()
+        slow = knot(col, f, False)
+        if slow.passes > snow._SOLVE_AFTER:
+            rows.append(SimpleNamespace(slow=slow, fast=knot(start, f, True)))
+
+    with monkeypatch.context() as m:
+        m.setattr(snow, 'advance', both)
+        path.extend(path.t_first - drop)
+    for r in rows:
+        np.testing.assert_array_equal(r.fast.col.kind, r.slow.col.kind)
+        assert abs(r.fast.col.m_ic - r.slow.col.m_ic) <= 1e-11 * total
+        heat = [
+            LATENT * c.m_ic + BETA * (c.moment() - path.moment[0])
+            for c in (r.fast.col, r.slow.col)
+        ]
+        assert heat[0] == pytest.approx(heat[1], rel=1e-9)
+    return rows
+
+
 @pytest.mark.physics_invariant
 @pytest.mark.timeout(180)
 def test_the_direct_solve_moves_the_inner_core_and_stacked_runs(monkeypatch):
@@ -615,40 +669,30 @@ def test_the_direct_solve_moves_the_inner_core_and_stacked_runs(monkeypatch):
     passes. The direct solve ends each knot by pass 200, with the same kinds of shell and, from
     the same start, the same inner core to 1e-11 of the core mass and the same heat to 1e-9."""
     path = _path(0.03, n_shells=100, step=0.125)
-    solve, rule_pass, count = snow._solve_zones, snow._pass, [0]
-
-    def counted(col, f):
-        count[0] += 1
-        return rule_pass(col, f)
-
-    def knot(col, f, direct):
-        monkeypatch.setattr(snow, '_solve_zones', solve if direct else lambda *_: None)
-        monkeypatch.setattr(snow, '_pass', counted)
-        count[0] = 0
-        advance(col, f)
-        monkeypatch.setattr(snow, '_pass', rule_pass)
-        return count[0]
-
-    def both(col, f):
-        fast = col.copy()
-        n_slow = knot(col, f, False)
-        if n_slow <= snow._SOLVE_AFTER:
-            return
-        rows.append((n_slow, knot(fast, f, True), fast, col.copy()))
-
-    advance, rows, total = snow.advance, [], path.shells.mass.sum()
-    monkeypatch.setattr(snow, 'advance', both)
-    path.extend(path.t_first - 74.0)
-    assert max(n for n, *_ in rows) > 3 * snow._SOLVE_AFTER
-    for _, n_fast, fast, slow in rows:
-        assert n_fast <= snow._SOLVE_AFTER + 1
-        np.testing.assert_array_equal(fast.kind, slow.kind)
-        assert abs(fast.m_ic - slow.m_ic) <= 1e-11 * total
-        heat = [LATENT * c.m_ic + BETA * (c.moment() - path.moment[0]) for c in (fast, slow)]
-        assert heat[0] == pytest.approx(heat[1], rel=1e-9)
-    last = rows[-1][2]
+    rows = _slow_knots(monkeypatch, path, 74.0)
+    assert max(r.slow.passes for r in rows) > 3 * snow._SOLVE_AFTER
+    assert all(r.fast.passes <= snow._SOLVE_AFTER + 1 for r in rows)
+    last = rows[-1].fast.col
     runs = np.flatnonzero(np.diff(last.kind == snow.LIQUID, prepend=False)).size
     assert last.m_ic > 0.0 and runs >= 3  # both ends of the lower run, a start of the upper
+
+
+@pytest.mark.physics_invariant
+def test_the_direct_solve_waits_until_the_shells_keep_their_kinds(monkeypatch):
+    """An Earth core with 2 wt% S on 100 shells: 14.5 K below its first crystals a shell still
+    changes its kind at pass 106. The direct solve must not run at pass 200, where the kinds
+    are 94 passes old, but at pass 400, and it ends where the passes alone end."""
+    core = GaussianCoreProfiles(
+        rho_cen=13000.0, length_scale=8e6, r_cmb=3480e3, p_cmb=136e9, alpha=1.3e-5, c_p=850.0
+    )
+    shells = snow.SnowShells.from_profiles(core, AlloyLiquidus({'S': 0.02}), n_shells=100)
+    path = snow.SnowPath(shells, 0.02, latent_heat=LATENT, beta=BETA)
+    rows = _slow_knots(monkeypatch, path, 14.6)
+    late = [r for r in rows if max(r.slow.changes, default=0) > 100]
+    assert late and all(r.fast.passes < r.slow.passes for r in late)
+    for r in rows:
+        for n in r.fast.tries:
+            assert n >= 200 and not any(n - 100 < c <= n for c in r.fast.changes)
 
 
 @pytest.mark.physics_invariant
