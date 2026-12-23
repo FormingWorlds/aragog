@@ -1262,7 +1262,7 @@ class SolverOutput:
     T_core: float  # CMB temperature [K]
     Phi_global: float  # mass-weighted melt fraction (= M_mantle_liquid / M_mantle)
     Phi_global_vol: float  # porosity-based volumetric melt fraction
-    M_mantle: float  # mantle mass [kg]
+    M_mantle: float  # mantle mass [kg], the sum of mass_stag
     M_mantle_liquid: float  # liquid mantle mass [kg]
     M_mantle_solid: float  # solid mantle mass [kg]
     RF_depth: float  # rheological front depth (dimensionless)
@@ -7648,8 +7648,7 @@ class EntropySolver:
         tcore_change_max, tcore_change_exceeded = self._core_temperature_excursion(sol)
         # Mass-weighted, as a volume weight follows the large light cells at the surface, which
         # stay liquid longest: PROTEUS stops and updates the structure on this value.
-        cell_mass_total = float(np.sum(mass_stag))
-        Phi_global = float(np.sum(phi_stag * mass_stag) / cell_mass_total)
+        Phi_global = float(np.sum(phi_stag * mass_stag) / M_mantle)
 
         # Rheological front depth. ``phi_basic_stag_interp`` is the
         # staggered-phi interpolated to basic nodes -- distinct from the
@@ -7683,7 +7682,7 @@ class EntropySolver:
         E_th = float(np.sum(mass_stag * Cp_stag * T_stag))
 
         # Effective heat capacity (mass-weighted mean Cp)
-        Cp_eff = float(np.sum(mass_stag * Cp_stag)) / cell_mass_total
+        Cp_eff = float(np.sum(mass_stag * Cp_stag)) / M_mantle
 
         # EOS-consistent mantle integrated enthalpy [J]. Falls back
         # to NaN when no entropy EOS is loaded (e.g. const_properties
