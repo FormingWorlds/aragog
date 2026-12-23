@@ -415,18 +415,22 @@ def _external_mesh(tmp_path, mass_coordinates, top=1e3):
 
 
 def _cell_density(m):
-    """Mass over volume of each cell between the basic radii, from the mesh EOS [kg/m^3]."""
-    r = np.asarray(m.basic.radii)
-    mass = np.diff(m.eos.get_mass_within_radii(r), axis=0)
-    return np.ravel(mass / (4.0 / 3.0 * np.pi * np.diff(r**3, axis=0)))
+    """Mass over volume of each cell [kg/m^3]: the density of the mesh EOS by Gauss-Legendre
+    quadrature between the basic radii and the rows of the structure file."""
+    r, x, w = _radii(m), *np.polynomial.legendre.leggauss(8)
+    edges = np.union1d(r, getattr(m.settings, 'eos_radius', r))
+    edges = edges[(edges >= r[0]) & (edges <= r[-1])]
+    half = 0.5 * np.diff(edges)
+    q = 0.5 * (edges[1:] + edges[:-1])[:, None] + half[:, None] * x
+    mass = half * np.sum(w * q**2 * m.eos.get_density_from_radii(q), axis=1)
+    return 3.0 * np.add.reduceat(mass, np.searchsorted(edges, r[:-1])) / np.diff(r**3)
 
 
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('mass_coordinates', [False, True])
 def test_the_staggered_density_is_the_cell_mass_over_volume_on_a_refined_mesh(mass_coordinates):
     """abe_solid with a 1 km top cell and a 2 km CMB cell, both modes: each cell's effective
-    density is its mass over its volume on the refined radii. The closed-form mass difference
-    of the top cell holds 1e-10 of round-off."""
+    density is its mass over its volume on the refined radii."""
     m = _mesh(1e3, 2e3, mass_coordinates)
     np.testing.assert_allclose(
         np.ravel(m.staggered_effective_density), _cell_density(m), rtol=1e-9

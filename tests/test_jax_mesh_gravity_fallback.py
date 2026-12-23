@@ -45,7 +45,7 @@ class _StubBasic:
     def __init__(self, n: int):
         self.radii = np.linspace(3.48e6, 6.37e6, n)
         self.area = np.ones(n)
-        self.volume = np.ones(n)
+        self.volume = np.ones(n - 1)
         self.mixing_length = np.full(n, 9.0e5)
         self.mixing_length_squared = self.mixing_length**2
         self.mixing_length_cubed = self.mixing_length**3
@@ -222,7 +222,7 @@ def test_mesh_gravity_profile_preserved_through_compute_fluxes():
     mesh_stub = _StubMesh(configured_g=9.81, n_basic=n_basic)
     mesh_stub.basic.radii = r_basic
     mesh_stub.basic.area = np.ones(n_basic)
-    mesh_stub.basic.volume = np.ones(n_basic)
+    mesh_stub.basic.volume = np.ones(n)
     mesh_stub.basic.mixing_length = np.full(n_basic, 1e5)
     mesh_stub.basic.mixing_length_squared = mesh_stub.basic.mixing_length**2
     mesh_stub.basic.mixing_length_cubed = mesh_stub.basic.mixing_length**3
