@@ -206,7 +206,8 @@ def test_a_convecting_core_shell_ends_within_its_step_limit(coupled_run_shell, q
     """On its adiabat, which conducts 18.2 TW, the shell takes the CMB heat flow of the coupled run
     (32.1 TW) or one just above the adiabatic flow for 1400 yr: the call ends within 500 steps, and
     the heat flow through every face is then the CMB heat flow. The uppermost pair of cells convects
-    on a departure from the adiabat of 2e-9 K, so a larger Newton error switches it off and on."""
+    on a departure from the adiabat of 6e-10 K (20 TW) and 2e-9 K (32.1 TW), so a larger Newton
+    error switches it off and on."""
     shell = coupled_run_shell[0]
     adiabat = np.asarray(shell.adiabatic_profile(T_CORE))
     end = _shell_call(coupled_run_shell, adiabat, q_cmb, 1400.0, seed)
@@ -244,8 +245,8 @@ def test_an_eroding_core_layer_ends_within_its_step_limit(coupled_run_shell, see
     np.testing.assert_allclose(end - start, reference.y[:, -1], rtol=0.0, atol=1e-4)
 
 
-@pytest.mark.parametrize('atol', [0.0, -1e-8, np.nan])
-def test_a_shell_tolerance_that_is_not_positive_is_refused_by_name(coupled_run_shell, atol):
+@pytest.mark.parametrize('atol', [0.0, -1e-8, np.nan, np.inf])
+def test_a_shell_tolerance_that_cvode_refuses_is_refused_by_name(coupled_run_shell, atol):
     """The coefficient that follows the tolerance does not hide the check of the tolerance."""
     start = np.asarray(coupled_run_shell[0].adiabatic_profile(T_CORE))
     with pytest.raises(ValueError, match='atol must be a positive'):

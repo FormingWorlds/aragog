@@ -596,20 +596,22 @@ def test_a_finite_difference_jacobian_of_a_stratified_core_warns_once(
 @pytest.mark.parametrize(
     'above_solidus, cap, atol_factor, atol_shell, coefficient',
     [
-        (300.0, 'fixed', 1.0, 1e-8, 1e-3),
+        (90.0, 'fixed', 1.0, 1e-8, 1e-3),
+        (70.0, 'fixed', 1.0, 1e-7, 1e-4),
         (-50.0, 'fixed', 1.0, 1e-7, 1e-4),
         (-50.0, 'rate', 1.0, 1e-8, 1e-3),
         (300.0, 'fixed', 10.0, 1e-7, 1e-4),
         (300.0, 'fixed', 1e-3, 1e-11, 1e-2),
     ],
-    ids=['melt', 'solid', 'solid with the rate cap', 'loose retry', 'tight'],
+    ids=['1.2 % melt', '0.9 % melt', 'solid', 'solid with the rate cap', 'loose', 'tight'],
 )
 def test_the_newton_coefficient_of_a_stratified_core_follows_the_tolerance_of_cvode(
     shared_eos, monkeypatch, above_solidus, cap, atol_factor, atol_shell, coefficient
 ):
     """With an analytic Jacobian the coefficient times the absolute tolerance that CVODE gets for
-    the shell cells, in K, is 1e-11 K, and the coefficient is at most 1e-2. A mantle without melt
-    has a 10 times larger tolerance, and the rate cap takes this factor back below the solidus."""
+    the shell cells, in K, is at most 1e-11 K, and the coefficient is at most 1e-2. A mantle with at
+    most 1 % of melt has a 10 times larger tolerance, and the rate cap takes this factor back below
+    the solidus."""
     solver = _build(
         'core_module',
         shared_eos,
@@ -635,10 +637,10 @@ def test_the_newton_coefficient_of_a_stratified_core_follows_the_tolerance_of_cv
     monkeypatch.setattr(es, '_cvode', stop)
     with pytest.raises(Stop):
         solver.solve()
-    shell_start = solver._n_stag + 2  # behind the entropies, the CMB gradient and T_core
-    assert len(seen['atol']) == shell_start + solver._core_module_budget.shell.n_cells
-    actual_atol = seen['atol'][shell_start:] * 4034.0  # K per state unit (Bower et al. 2018)
-    np.testing.assert_allclose(actual_atol, atol_shell, rtol=1e-12)
+    # Behind the entropies, the CMB gradient and T_core; 4034 K per state unit (Bower et al. 2018)
+    shell_atol = seen['atol'][solver._n_stag + 2 :] * 4034.0
+    assert shell_atol.size == solver._core_module_budget.shell.n_cells
+    np.testing.assert_allclose(shell_atol, atol_shell, rtol=1e-12)
     assert seen['nonlin_conv_coef'] == pytest.approx(coefficient, rel=1e-12)
 
 
