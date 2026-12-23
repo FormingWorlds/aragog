@@ -231,10 +231,10 @@ def test_the_newton_settings_of_a_stratified_core_on_a_mantle_with_finite_differ
 def test_a_stratified_core_leaves_the_mantle_at_its_radau_reference():
     """A partially molten mantle with a molten top cell, over a stratified core that starts 50 K
     above the mantle base: every cell and the CMB node end within 1e-3 J/kg/K of a Radau solve
-    with the same Jacobian, in which the top cell cools by 14 J/kg/K. With the CVODE defaults for the
-    Newton controls the top cell warms by 42 J/kg/K instead, with flag 0. Radau takes 1e-4 K as the
-    absolute tolerance of the core states: at 1e-8 K its Newton tolerance is below the spacing of
-    doubles near 5000 K."""
+    with the same Jacobian, in which the top cell cools by 14.08 J/kg/K. With the CVODE defaults
+    for the Newton controls the top cell cools by 11.12 J/kg/K only, with flag 0. Radau takes
+    1e-4 K as the absolute tolerance of the core states: at 1e-8 K its Newton tolerance is below
+    the spacing of doubles near 5000 K."""
     fix = load_fixture(Path(__file__).parent / 'reference' / 'cvode_call_126106.npz')
     data, (phase_params, eos, _), n = fix['data'], fix['consts'], fix['meta']['n']
     mantle, mesh = fix['y0'] * fix['sc'], data[0]
