@@ -605,6 +605,47 @@ def test_the_melt_root_fires_on_the_side_it_leaves(above):
     assert none.fired(1.0, [100.0 - sign]) is None
 
 
+@pytest.mark.parametrize('turn', [0.24, 0.25, 0.26])
+@pytest.mark.skipif(not cvode.available(), reason='sundials4py is not installed')
+def test_a_step_cap_ends_a_call_at_a_crystal_event(monkeypatch, turn):
+    """``dy/dt = 1`` with a step cap at ``y = 0.25``, in a core that cools below its lowest
+    temperature until it turns at ``turn``. The call goes on from the turn and ends at the cap,
+    also when both roots fall on 1 time. A call that goes on there ends at 1, 4 times the cap."""
+    from aragog.solver.entropy_solver import EntropySolver
+
+    def cap(t, y, g):
+        g[0] = 0.25 - y[0]
+        return 0
+
+    cap = SimpleNamespace(evaluate=cap, n_roots=1, binding_cap='phi', cap=0.25, phi0=0.0)
+    seen, solver = [], EntropySolver.__new__(EntropySolver)
+    solver._core_bc, solver._cvode_output_points, solver._max_steps = 'core_module', 2, 10000
+    solver._core_module_budget = SimpleNamespace(shell=None)
+    monkeypatch.setattr(solver, '_set_snow_table', lambda: None)
+    roots = _roots(lambda y: float(y[1]), lambda t, y: 2.0 * (t - turn), 5.0, 50.0, held=0.0)
+
+    def root(name, t_core):
+        seen.append(name)
+        roots.snow.t_min = min(roots.snow.t_min, t_core)
+
+    roots.snow.root, solver.core_snow = root, roots.snow
+    out = solver._solve_cvode(
+        start_time=0.0,
+        end_time=1.0,
+        y0=np.array([0.0, 5.0]),
+        atol=1e-9,
+        rtol=1e-9,
+        max_step=np.inf,
+        rhs=lambda t, y: np.array([1.0, 2.0 * (t - turn)]),
+        phi_cap_rootfn=cap,
+        snow_roots=roots,
+    )
+    assert out.t[-1] == pytest.approx(0.25, abs=1e-9)
+    assert out.y[0, -1] == pytest.approx(0.25, abs=1e-9)
+    assert out.get('cap_fired') is True and out.cap_label == 'phi' and out.status == 0
+    assert seen == (['turn'] if turn <= 0.25 else [])
+
+
 # -- properties ------------------------------------------------------------------------------
 
 
