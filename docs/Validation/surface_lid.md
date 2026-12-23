@@ -81,29 +81,29 @@ The material properties are constant: thermal conductivity $k$ = 4 W/m/K, densit
 
 One run uses 10 nodes (cells of 2.8 km) with the lid; the other uses 4000 nodes (cells of 6.25 m) without the lid. The test compares their surface fluxes at 8 times from 300 to 5000 years. The surface of the fine mesh cools below 300 K, below the floor of the SPIDER test tables (about 320 K), so both runs use the PALEOS table extended to 67 K (md5 of `temperature_solid.dat`: `18d6f9eb5ba654d58fe3fad30ce118f0`).
 
-**How we know the right answer.** At 300 years the cooled layer is about 97 m thick, 15 cells of the fine mesh, so the fine mesh resolves the crust that the lid replaces. Runs on 500, 1000 and 4000 nodes estimate the error of the fine mesh itself: the change from 1000 to 4000 nodes is 1.79 % at 300 years and falls to 0.17 % at 5000 years.
+**How we know the right answer.** At 300 years the cooled layer is about 84 m thick, 13 cells of the fine mesh, so the fine mesh resolves the crust that the lid replaces. Runs on 500, 1000 and 4000 nodes estimate the error of the fine mesh itself: the change from 1000 to 4000 nodes is 2.09 % at 300 years and falls to 0.21 % at 5000 years.
 
 | time (yr) | lid / 4000 nodes | estimated error of the 4000-node mesh |
 |---|---|---|
-| 300 | 1.0046 | 1.79 % |
-| 448 | 1.0038 | 1.30 % |
-| 670 | 1.0036 | 0.92 % |
-| 1002 | 1.0035 | 0.71 % |
-| 1497 | 1.0034 | 0.46 % |
-| 2238 | 1.0034 | 0.36 % |
-| 3345 | 1.0034 | 0.24 % |
-| 5000 | 1.0033 | 0.17 % |
+| 300 | 1.0071 | 2.09 % |
+| 448 | 1.0061 | 1.56 % |
+| 670 | 1.0053 | 1.17 % |
+| 1002 | 1.0051 | 0.82 % |
+| 1497 | 1.0051 | 0.60 % |
+| 2238 | 1.0051 | 0.41 % |
+| 3345 | 1.0051 | 0.31 % |
+| 5000 | 1.0052 | 0.21 % |
 
-**Why it matters.** The lid exists so that a coarse mesh loses heat as a fine one would. Without the lid, the 10-node shell loses only 8 to 30 % of the heat the fine mesh loses over these times.
+**Why it matters.** The lid exists so that a coarse mesh loses heat as a fine one would. Without the lid, the surface flux of the 10-node shell is only 8 to 62 % of that of the fine mesh at these times.
 
 ![Surface flux of the 10-node shell with the lid divided by that of the 4000-node shell, against time, with the estimated error of the fine mesh](../assets/validation/surface_lid_v2_resolved_mesh.svg#only-light){ width="70%" }
 ![Surface flux of the 10-node shell with the lid divided by that of the 4000-node shell, against time, with the estimated error of the fine mesh](../assets/validation/surface_lid_v2_resolved_mesh_dark.svg#only-dark){ width="70%" }
 
-**How to read the plot.** The dots are the surface flux of the shell with the lid divided by that of the fine mesh; the shaded band is the tolerance of ±1 %. The bars show the estimated error of the fine mesh itself: long at early times, when the cooled layer is thin, and short later. The dots sit 0.3 to 0.5 % above 1, inside the band. Until about 2000 years they also lie inside the bars; later the bars are shorter than the offset of 0.3 %, which is then the difference of the lid itself.
+**How to read the plot.** The dots are the surface flux of the shell with the lid divided by that of the fine mesh; the shaded band is the tolerance of ±1 %. The bars show the estimated error of the fine mesh itself: long at early times, when the cooled layer is thin, and short later. The dots sit 0.5 to 0.7 % above 1, inside the band. Until about 1500 years they also lie inside the bars; later the bars are shorter than the offset of 0.5 %, which is then the difference of the lid itself.
 
 ??? info "Test details"
     - Reference: the 4000-node solver run without the lid, stored in `tests/reference/surface_lid_v2_grid.npz` by `tests/reference/build_surface_lid_v2_grid.py`.
-    - Tolerance: relative 10⁻² at each time (measured: 3.3 × 10⁻³ to 4.6 × 10⁻³).
+    - Tolerance: relative 10⁻² at each time (measured: 5.1 × 10⁻³ to 7.1 × 10⁻³).
     - Discrimination: the 10-node shell without the lid misses by more than 10 %.
     - Test id: `tests/test_surface_lid_v2_grid.py::test_v2_lid_matches_the_resolved_mesh`; on the SPIDER test tables `::test_v2_lid_run_on_the_test_tables` reruns the lid shell against a stored pin.
     - Command: `pytest tests/test_surface_lid_v2_grid.py` (set `ARAGOG_LOWT_EOS_DIR` to the extended table to repeat the lid run on it; add `--validation-plots` to write the plot pair)
@@ -114,29 +114,29 @@ One run uses 10 nodes (cells of 2.8 km) with the lid; the other uses 4000 nodes 
 
 **What it tests.** The shell of the case above, 25 km thick, starts in the mush: at every node the entropy lies a fifth of the way from the solidus to the liquidus. The solid rheology is off, so the base of the crust is the solidus. The shell cools by conduction only through a black-body surface that radiates to 255 K, on the same extended PALEOS table. One run uses 10 nodes with the lid; the other uses 4000 nodes (cells of 6.25 m) without the lid. The test compares the surface flux and the crust thickness at 8 times from 100 to 5000 years. For the lid the crust thickness is the thickness of the lid; for the fine mesh it is the depth where the entropy first reaches the solidus.
 
-**How we know the right answer.** At 100 years the crust of the fine mesh is 126 m thick, 20 of its cells, and at 5000 years 890 m. A run on 1000 nodes estimates the error of the fine mesh: the change from 1000 to 4000 nodes is 4.1 % in the flux and 4.6 % in the crust at 100 years, and falls to 0.2 % at 5000 years. Two 1000-node runs whose start entropies differ by one part in 10¹² agree to 1.6 × 10⁻⁶, so round-off does not limit the comparison.
+**How we know the right answer.** At 100 years the crust of the fine mesh is 110 m thick, 18 of its cells, and at 5000 years 774 m. A run on 1000 nodes estimates the error of the fine mesh: the change from 1000 to 4000 nodes is 4.8 % in the flux and 6.4 % in the crust at 100 years, and falls to 0.3 % at 5000 years. Two 1000-node runs whose start entropies differ by one part in 10¹² agree to 1.4 × 10⁻¹¹, so round-off does not limit the comparison.
 
 | time (yr) | crust of the fine mesh (m) | flux, lid / 4000 nodes | crust, lid / 4000 nodes | estimated error of the fine mesh, flux | estimated error of the fine mesh, crust |
 |---|---|---|---|---|---|
-| 100 | 126 | 1.0070 | 0.9920 | 4.11 % | 4.62 % |
-| 175 | 167 | 1.0041 | 0.9899 | 2.72 % | 2.84 % |
-| 306 | 220 | 1.0018 | 0.9933 | 2.14 % | 1.49 % |
-| 535 | 292 | 1.0003 | 0.9926 | 1.40 % | 0.96 % |
-| 935 | 386 | 0.9995 | 0.9939 | 0.94 % | 0.82 % |
-| 1635 | 510 | 0.9989 | 0.9950 | 0.61 % | 0.37 % |
-| 2859 | 674 | 0.9982 | 0.9963 | 0.34 % | 0.02 % |
-| 5000 | 890 | 0.9973 | 0.9978 | 0.23 % | 0.20 % |
+| 100 | 110 | 1.0100 | 0.9853 | 4.77 % | 6.43 % |
+| 175 | 144 | 1.0068 | 0.9955 | 3.51 % | 3.68 % |
+| 306 | 192 | 1.0041 | 0.9925 | 2.29 % | 2.17 % |
+| 535 | 254 | 1.0023 | 0.9935 | 1.62 % | 0.61 % |
+| 935 | 335 | 1.0009 | 0.9950 | 1.15 % | 0.99 % |
+| 1635 | 443 | 1.0005 | 0.9968 | 0.71 % | 0.42 % |
+| 2859 | 586 | 0.9998 | 0.9975 | 0.47 % | 0.28 % |
+| 5000 | 774 | 0.9990 | 0.9989 | 0.29 % | 0.02 % |
 
-**Why it matters.** Where a crust forms at the surface of a magma ocean, it grows this way. In a run on a coarse mesh, the crust thickness and the heat the planet loses through it depend on the Stefan jump of the lid. Without the lid, the 10-node shell misses the flux of the fine mesh by 28 % or more and makes its crust 4.4 to 30 times too thick.
+**Why it matters.** Where a crust forms at the surface of a magma ocean, it grows this way. In a run on a coarse mesh, the crust thickness and the heat the planet loses through it depend on the Stefan jump of the lid. Without the lid, the 10-node shell misses the flux of the fine mesh by 36 % or more and makes its crust 5 to 35 times too thick.
 
 ![Surface flux and crust thickness of the 10-node shell with the lid divided by those of the 4000-node shell, against time, inside a band of plus or minus 2 percent](../assets/validation/surface_lid_v2_melt_resolved_mesh.svg#only-light){ width="70%" }
 ![Surface flux and crust thickness of the 10-node shell with the lid divided by those of the 4000-node shell, against time, inside a band of plus or minus 2 percent](../assets/validation/surface_lid_v2_melt_resolved_mesh_dark.svg#only-dark){ width="70%" }
 
-**How to read the plot.** The horizontal axis is time in years. The circles are the surface flux and the squares the crust thickness of the 10-node shell with the lid, each divided by the value of the 4000-node shell. The shaded band is the tolerance of ±2 %. Early on the lid loses up to 0.7 % more heat and its crust is up to 1.0 % thinner; both ratios approach 1 as the crust grows. All points lie inside the band; the error of the fine mesh itself is in the table above.
+**How to read the plot.** The horizontal axis is time in years. The circles are the surface flux and the squares the crust thickness of the 10-node shell with the lid, each divided by the value of the 4000-node shell. The shaded band is the tolerance of ±2 %. Early on the lid loses up to 1.0 % more heat and its crust is up to 1.5 % thinner; both ratios approach 1 as the crust grows. All points lie inside the band; the error of the fine mesh itself is in the table above.
 
 ??? info "Test details"
     - Reference: the 4000-node solver run without the lid, stored with a 1000-node run and its round-off member in `tests/reference/surface_lid_v2_melt.npz` by `tests/reference/build_surface_lid_v2_melt.py`.
-    - Tolerance: relative 2 × 10⁻² at each time for the flux and the crust (measured: 7.0 × 10⁻³ and 1.0 × 10⁻²); the round-off member within 10⁻⁵ (measured 1.6 × 10⁻⁶).
+    - Tolerance: relative 2 × 10⁻² at each time for the flux and the crust (measured: 1.0 × 10⁻² and 1.5 × 10⁻²); the round-off member within 10⁻⁵ (measured 1.4 × 10⁻¹¹).
     - Discrimination: the 10-node shell without the lid misses both quantities by more than 25 %.
     - Test id: `tests/test_surface_lid_v2_grid.py::test_v2_melt_lid_matches_the_resolved_mesh`; on the SPIDER test tables `::test_v2_melt_lid_run_on_the_test_tables` reruns the lid shell against a stored pin.
     - Command: `pytest tests/test_surface_lid_v2_grid.py -k melt` (set `ARAGOG_LOWT_EOS_DIR` to the extended table to repeat the lid run on it; add `--validation-plots` to write the plot pair)

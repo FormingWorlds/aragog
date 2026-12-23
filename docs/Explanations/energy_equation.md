@@ -48,7 +48,7 @@ Example: the melt of GJ 9827 d at the start holds 4.2 % of water by mass. The ta
 
 - The cell masses must sum to the mantle mass of the structure to 0.1 %. Otherwise the solver stops with an error.
 - Water can leave the mantle between 2 structure updates. The cells keep their mass until the next update. In a run of GJ 9827 d this error is at most 0.18 % of the mantle mass.
-- The analytic structure (`eos_method = 1`) follows the same rule. Its density comes from `surface_density`, 4079 kg/m³ by default, which comes from a fit to the lower mantle of the Earth, solid rock. Partly molten tables are lighter: with `abe_solid.toml` started at 2900 J/kg/K, their mass is 16 % below the mass of the structure. Set `surface_density` to a value that fits the melt state you start from. PROTEUS runs read a structure file (`eos_method = 2`) instead.
+- The analytic structure (`eos_method = 1`) follows the same rule. Its density comes from `surface_density`, 4079 kg/m³ by default, which comes from a fit to the lower mantle of the Earth, solid rock. The tables are lighter: solid rock at 1300 K near the surface has 3062 kg/m³, and with `abe_solid.toml` started at 2900 J/kg/K, partly molten, the mass of the whole mantle in the tables is 16 % below that of the structure. Set `surface_density` to a value that fits the melt state you start from. PROTEUS runs read a structure file (`eos_method = 2`) instead.
 - The constant-property mode has one density, `const_rho`, for both purposes.
 
 ### The mass that the heat sources use

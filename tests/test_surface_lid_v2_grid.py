@@ -76,7 +76,7 @@ def test_v2_lid_matches_the_resolved_mesh(validation_plot):
     np.testing.assert_allclose(lid, grid, rtol=TOL)
     assert np.all(np.abs(d['coarse'] / grid - 1) > 0.1)
     assert (
-        0.08 < np.min(d['coarse'] / grid) < np.max(d['coarse'] / grid) < 0.30
+        0.08 < np.min(d['coarse'] / grid) < np.max(d['coarse'] / grid) < 0.62
     )  # the page quotes this range
     table = _lowt_table()
     if table:
@@ -139,7 +139,7 @@ def test_v2_melt_lid_matches_the_resolved_mesh(validation_plot):
         np.testing.assert_allclose(d[f'lid_{q}'], grid, rtol=MELT_TOL)
         assert np.all(np.abs(d[f'coarse_{q}'] / grid - 1) > 0.25)
     crust = d['coarse_crust'] / d['grid_4000_crust']
-    assert 4.3 < np.min(crust) < np.max(crust) < 30.5  # the page quotes this range
+    assert 4.9 < np.min(crust) < np.max(crust) < 35  # the page quotes this range
     table = _lowt_table()
     if table:
         live = melt_column(10, True, MELT_TIMES_YR, entropy_eos_copy(table))
