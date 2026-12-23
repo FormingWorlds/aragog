@@ -22,6 +22,7 @@ pytestmark = [pytest.mark.smoke, pytest.mark.timeout(600)]
 
 R_CMB, R_SURF = 3.480e6, 6.371e6  # [m]
 SECS_PER_YEAR = 365.25 * 86400.0
+PROFILE = ('eos_radius', 'eos_pressure', 'eos_density', 'eos_gravity', 'eos_silicate_fraction')
 
 
 def silicate_density(r):
@@ -218,6 +219,31 @@ def test_radiogenic_power_stays_when_water_leaves_the_mantle(eos, wet_file):
 
 @needs_eos
 @pytest.mark.physics_invariant
+def test_each_cell_heats_the_silicate_that_it_holds(eos, tmp_path):
+    """With dry rock below and 30 % water above a boundary inside a cell, the radiogenic power
+    of every cell is its own silicate mass times the heating; the mean fraction of the mantle
+    misses by more than 10 %."""
+    path = write_structure(tmp_path / 's.dat')
+    table = np.loadtxt(path)
+    edge = R_CMB + 0.4321 * (R_SURF - R_CMB)
+    table[:, 5] = np.where(table[:, 0] < edge, 1.0, 0.7)
+    np.savetxt(path, table, fmt='%.17e')
+    s = wet_solver(path, eos, heating='radio', mass=False)
+    s._dSdt_single(0.0, s._S0)
+    power = np.ravel(s.state.heating_radio) * s._mass_flat
+    heating = s.evaluator.radionuclides[0].get_heating(0.0)
+
+    def silicate(r, water):
+        return total_density(r, water) * np.interp(r, table[:, 0], table[:, 5])
+
+    expected = heating * profile_masses(s, density=silicate)
+    np.testing.assert_allclose(power, expected, rtol=1e-4)
+    mean = s._mass_flat * expected.sum() / s._mass_flat.sum()
+    assert np.abs(mean / expected - 1.0).max() > 0.1
+
+
+@needs_eos
+@pytest.mark.physics_invariant
 def test_without_the_silicate_column_the_isotopes_fill_the_whole_mass(eos, tmp_path):
     """A structure file without the sixth column heats the total mass."""
     path = write_structure(tmp_path / 's.dat', silicate_column=False)
@@ -257,8 +283,10 @@ def test_the_lid_and_the_fluid_fill_the_mass_of_the_top_cell(eos, wet_file):
 )
 def test_the_jax_rates_equal_the_numpy_rates_on_a_wet_structure(wet_file, core_bc, lid):
     """The JAX right-hand side takes the same cell mass and silicate fraction: every rate agrees
-    with NumPy to 1e-10, with and without the lid and the core module."""
+    with NumPy to 1e-10, and so does every power of the energy ledger, with and without the lid
+    and the core module."""
     pytest.importorskip('jax')
+    from aragog.jax.solver import StepPowersAux
     from tests.test_subgrid_lid_jax_rhs import _factory_rhs, _physical
 
     tables = entropy_eos_copy(EOS_DIR, identity_alpha=core_bc == 'core_module')
@@ -268,6 +296,83 @@ def test_the_jax_rates_equal_the_numpy_rates_on_a_wet_structure(wet_file, core_b
     got = _physical(rhs, s._build_nondim_scales())(y)
     want = np.asarray(s._dSdt_single(0.0, y))
     np.testing.assert_allclose(got, want, rtol=1e-10, atol=1e-13 * np.abs(want).max())
+    powers = s._step_powers(0.0, y)
+    aux = StepPowersAux(
+        A_int=4.0 * np.pi * s._r_basic_flat[-1] ** 2,
+        A_cmb=4.0 * np.pi * s._r_basic_flat[0] ** 2,
+    )
+    batch = rhs.step_powers(np.zeros(1), y[:, None], aux)[0]
+    np.testing.assert_allclose(batch[:6], powers[:6], rtol=1e-10)
+    assert abs(batch[6]) <= 1e-10 * np.abs(powers[:6]).max()
+
+
+@needs_eos
+@pytest.mark.physics_invariant
+def test_the_residual_sees_a_source_that_the_rate_does_not_take(eos, wet_file, monkeypatch):
+    """The energy residual compares the rate with the source powers, so a right-hand side that
+    heats the water too leaves its excess in the residual."""
+    from aragog.solver.entropy_state import EntropyState
+
+    s = wet_solver(wet_file, eos, heating='radio')
+    powers = s._step_powers(0.0, s._S0)
+    assert abs(powers[6]) <= 1e-12 * np.abs(powers[:6]).max()
+    rate = s.evaluator.radionuclides[0].get_heating(0.0)
+    monkeypatch.setattr(EntropyState, 'heating', property(lambda q: np.full(s._n_stag, rate)))
+    excess = rate * s._mass_flat.sum() - powers[2]
+    assert excess > 0.02 * powers[2]
+    assert s._step_powers(0.0, s._S0)[6] == pytest.approx(excess, rel=1e-6)
+
+
+@needs_eos
+def test_the_output_does_not_share_the_cell_volumes(eos, wet_file):
+    """A caller that changes the volumes of an output leaves the solver as it was."""
+    s = wet_solver(wet_file, eos)
+    s.solve()
+    volume = s.get_state().vol
+    before = volume.copy()
+    volume[:] = 0.0
+    np.testing.assert_array_equal(s.get_state().vol, before)
+
+
+@pytest.mark.parametrize('shape', ['column', 'scalar', 'nodes'])
+def test_the_jax_mesh_refuses_a_cell_array_of_another_shape(eos, wet_file, shape):
+    """A cell density that would broadcast against the volumes is refused."""
+    pytest.importorskip('jax')
+    import dataclasses
+
+    from aragog.jax.phase import MeshArrays
+
+    mesh = MeshArrays.from_numpy_mesh(wet_solver(wet_file, eos).evaluator.mesh)
+    fields = {f.name: getattr(mesh, f.name) for f in dataclasses.fields(mesh)}
+    n = fields['volume'].size
+    bad = {'column': np.ones((n, 1)), 'scalar': np.ones(1), 'nodes': np.ones(n + 1)}[shape]
+    for name in ('cell_density', 'silicate_fraction'):
+        with pytest.raises(ValueError, match='one value per cell'):
+            MeshArrays(**fields | {name: bad})
+
+
+@pytest.mark.parametrize('bad', [0.0, -1000.0, float('nan'), float('inf')])
+def test_a_refused_structure_file_leaves_the_settings(tmp_path, bad):
+    """A density that is not positive and finite, or a bad silicate fraction, is refused, and
+    the profile of the last good file stays."""
+    from aragog.parser import read_structure_file
+
+    path = write_structure(tmp_path / 's.dat', n=50)
+    mesh = _build(core_bc='quasi_steady', outer_bc=1, inner_bc=2).mesh
+    mesh = replace(mesh, eos_method=2, eos_file=str(path))
+    read_structure_file(mesh)
+    good = {k: v.copy() for k, v in vars(mesh).items() if k in PROFILE}
+    assert len(good) == 5
+    table = np.loadtxt(path)
+    for column, match in ((2, 'density'), (5, 'silicate mass fraction')):
+        broken = 1.1 * table
+        broken[:, 5] = table[:, 5]
+        broken[20, column] = bad
+        np.savetxt(path, broken, fmt='%.17e')
+        with pytest.raises(ValueError, match=match):
+            read_structure_file(mesh)
+        for name, value in good.items():
+            np.testing.assert_array_equal(getattr(mesh, name), value)
 
 
 @settings(max_examples=60, deadline=None)
