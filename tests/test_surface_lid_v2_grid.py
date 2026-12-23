@@ -45,7 +45,7 @@ C3_HANDOVER_TOL = 3e-4  # hand-over time on the extended table: spread up to 8e-
 # Flux pin of the molten shell on the test tables: 7 starts spread it by 2.3e-6 and 2.1e-6 on
 # 2 CPUs, and the rest is room for a CPU not measured.
 C3_PIN_FLUX_TOL = 3e-5
-C3_CROSSING_TOL = 5e-4  # hand-over against the crossing without the lid: gap at most 3.5e-5
+C3_CROSSING_TOL = 5e-4  # hand-over against the crossing without the lid: gap at most 1.2e-4
 
 
 def _stored(name, times=TIMES_YR):
@@ -236,7 +236,7 @@ def test_c3_molten_lid_matches_the_resolved_mesh(validation_plot):
 def test_c3_molten_lid_run_on_the_test_tables():
     """The molten-start lid run on the SPIDER test tables equals its stored pin and hands over,
     up to 935 yr. Later the top of this shell leaves real table entries: from before 1635 yr its
-    surface lies on the padded rows of the table at about 320.23 K, and from about 2334 yr a
+    surface lies on the padded rows of the table at about 320.23 K, and from about 2460 yr a
     cell lies below the table, which the EOS guard refuses. The pin checks only that the run
     repeats. A solidus shifted by 10 J/kg/K moves these fluxes by at most 2.2e-6, inside their
     round-off, so a shifted hand-over fails only the time checks: the crossing of the solidus by
