@@ -220,7 +220,12 @@ mixing true   top flux   0e+00 W/m^2  146.68 K above the adiabat
 
 With convection alone, the base is 0.20 K hotter than the adiabat at $10^6$ W m$^{-2}$, and equal to it without a heat flow. With the mixing flux it is about 147 K hotter in both runs, also in the one that carries no heat at all, so this excess does not come from the heat that the column must lose. It comes from the second count.
 
-This column has a fixed eddy diffusivity. In a planet the diffusivity follows from the [mixing length](../Explanations/mixing_length.md) and grows with the gradient. The [Validation page](../Validation/mush_heat_flux.md#the-entropy-gradient-of-a-heated-column) shows the same column with that diffusivity.
+This column has a fixed eddy diffusivity. In a planet the diffusivity follows from the [mixing length](../Explanations/mixing_length.md) and grows with the gradient. The [Validation page](../Validation/mush_heat_flux.md#the-entropy-gradient-of-a-heated-column) shows this column with 2 changes:
+
+- **The eddy diffusivity** follows from the mixing length.
+- **The switch from solid-like to liquid-like flow** is at a melt fraction of 0.02 (`rheological_transition_melt_fraction`) with a width of 0.01 (`rheological_transition_width`), in place of 0.4 and 0.15.
+
+To repeat that case, make both changes. With the fixed diffusivity of this tutorial the switch has no effect, but with the mixing length it decides the flux. At 52 GPa, where the melt fraction is 0.24, a gradient of $-10^{-7}$ J kg$^{-1}$ K$^{-1}$ m$^{-1}$ gives an eddy diffusivity of $2 \times 10^6$ m$^2$ s$^{-1}$ with the switch at 0.02, and of $0.002$ m$^2$ s$^{-1}$ with the switch at 0.4.
 
 ## Where next
 

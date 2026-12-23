@@ -92,8 +92,9 @@ class EnergyConfig:
     mixing : bool
         Add the mixing flux of Bower et al. (2018) Eq. 9 [W/m^2] to the convective flux. The
         convective flux -rho T kappa_h dS/dr, with S the entropy of melt plus crystals, already
-        carries the latent heat of a mush, so True counts it a second time. False for a model
-        of a planet; True to compare with that paper or with a SPIDER run that adds the flux.
+        carries the latent heat of a mush. With both fluxes on, that heat counts 2 times, in full
+        only for kappa_c = kappa_h. False for a model of a planet; True to compare with that
+        paper or with a SPIDER run that adds the flux.
     radionuclides : bool
     tidal : bool
     eddy_diffusivity_chemical : float

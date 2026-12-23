@@ -36,12 +36,13 @@ aragog new <name> [--from <template>] [--force]
 Copies a bundled `cfg/abe_*.{toml,cfg}` template to the cwd as `<name>.toml` or `<name>.cfg`, keeping the template's format.
 A relative `eos_file` or `init_file` in the template that names an existing file is written as an absolute path, so the copy runs from any directory. The bundled data files live in the repository's `data/` directory, which is not installed as package data, so this works from a source checkout only.
 Default template is `abe_solid` (the canonical solid-phase cooling smoke); use `--from abe_mixed` (or any other name from `aragog list-configs`) to pick a different starting point.
+`abe_mixed` is a benchmark template: it sets `mixing = True`, and a model of a planet uses `false` ([The heat flux of a mush](../Explanations/mush_heat_flux.md)).
 A `<name>` ending in `.toml` or `.cfg` selects that form of the template; without a suffix, the template's own suffix is appended (`.toml` when both forms exist).
 Refuses to overwrite an existing destination unless `--force` is passed.
 
 ```bash
 aragog new earth_smoke              # writes ./earth_smoke.toml from abe_solid
-aragog new earth_mixed --from abe_mixed
+aragog new abe_benchmark --from abe_mixed    # writes ./abe_benchmark.cfg, with the mixing flux on
 ```
 
 ### `aragog list-configs`

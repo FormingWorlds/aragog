@@ -244,6 +244,7 @@ def _march(s, y, target, first) -> None:
             assert step < 1.0e6, 'no entropy difference carries the target flux'
         while excess(step) >= 0.0:
             step /= 2.0
+            assert step > 1.0e-30, 'the flux of 2 equal entropies is above the target'
         step = brentq(excess, step, 2.0 * step, xtol=1.0e-12 * step, rtol=1.0e-12)
         excess(step)
     np.testing.assert_allclose(_flux(s, y)[1:-1], target[1:-1], rtol=1.0e-6)

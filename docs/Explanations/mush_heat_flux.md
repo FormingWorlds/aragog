@@ -8,7 +8,7 @@ $$
 F_\mathrm{conv} = -\rho\,T\,\kappa\,\frac{\partial S}{\partial r}.
 $$
 
-$S$ already contains the latent heat, so this flux carries it too. No other eddy flux is needed. The mixing flux of Bower et al. (2018)[^cite-bower2018], their Eq. 9, adds the latent heat a second time. The setting `energy.mixing` switches it on or off.
+$S$ already contains the latent heat, so this flux carries it too. No other eddy flux is needed. The mixing flux of Bower et al. (2018)[^cite-bower2018], their Eq. 9, adds the latent heat a second time. So the latent heat counts 2 times when both fluxes are on, in full only if both have the same eddy diffusivity. The setting `energy.mixing` switches the mixing flux on or off.
 
 ## Symbols
 
@@ -61,13 +61,13 @@ $$
 The term $T\,\Delta S\,\phi'$ is in this sum 2 times. For $\kappa > 0$ the sum is 0 at $S' = A/2$. Where $A < 0$, this has 4 effects:
 
 - **The mush becomes too steep.** A convecting mush settles close to $S' = A/2$, also when it carries very little heat. In the example, $A/2$ is 900 times the gradient that carries $10^6$ W m$^{-2}$.
-- **A closed column unmixes itself.** Between $S' = A/2$ and 0 the heat flows down, from cold to hot, and the entropy of the column falls. The second law of thermodynamics does not allow this without power from outside, and the model has no such power.
+- **A closed column unmixes itself.** Between $S' = A/2$ and 0 the heat flows down, from cold to hot, and the entropy of the column falls. The second law of thermodynamics forbids this in a model without power from outside.
 - **Small changes grow.** In a mush of low viscosity, the mixing-length $\kappa$ rises as the square root of $-S'$. For $-S'$ below $|A|/6$, a steeper gradient then carries more heat *down*. This is diffusion with a negative sign, and it grows faster on a finer mesh.
 - **Heat can flow down along an isentrope.** At $S' = 0$ the sum is $\rho\,\kappa\,T\,A$. With a fixed $\kappa$ of $10^6$ m$^2$ s$^{-1}$, this is $-1.8 \times 10^9$ W m$^{-2}$ in the example. The mixing-length $\kappa$ of the default law is 0 on an isentrope, so there both fluxes are 0.
 
 Aragog differs from this calculation in 2 points:
 
-- **The mixing flux.** It has the chemical eddy diffusivity $\kappa_c$ and the mean of the solidus and liquidus temperatures in place of $T$ ([Chemical mixing of melt fraction](two_phase_flow.md#chemical-mixing-of-melt-fraction)). With $\kappa_c = \kappa$, the zero of the sum moves by a few percent from $A/2$.
+- **The mixing flux.** It has the chemical eddy diffusivity $\kappa_c$ and the mean of the solidus and liquidus temperatures in place of $T$ ([Chemical mixing of melt fraction](two_phase_flow.md#chemical-mixing-of-melt-fraction)). With $\kappa_c = \kappa$, the zero of the sum moves by a few percent from $A/2$. Otherwise the second count is about $\kappa_c/\kappa$ times the first.
 - **The eddy diffusivity.** The default [onset law](mixing_length.md#the-switch-at-zero-entropy-gradient) makes $\kappa$ smaller at a small gradient. In a mush of low viscosity it takes away 29 % at $-S' = 10^{-8}$ J kg$^{-1}$ K$^{-1}$ m$^{-1}$, 7.5 % at $5.9 \times 10^{-8}$, and less than 1 % above $5 \times 10^{-7}$.
 
 ## Where the second count comes from
