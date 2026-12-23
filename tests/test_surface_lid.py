@@ -487,7 +487,9 @@ def test_the_crust_link_is_bounded_and_ends_at_the_first_molten_cell(X, frac, T_
     with melt changes. The conduction length lies between the distance from the face to the upper
     centre (or the lid base) and the 2 cells of the face, so the flux has the sign of the
     temperature drop and is 0 without one. The JAX call gives the same numbers."""
-    jnp = pytest.importorskip('jax.numpy')
+    pytest.importorskip('jax')
+    from aragog.jax.surface_lid import jnp  # with 64 bit on
+
     r, r_stag, T, F = _column(T_ends)
     X, h, k = np.array(X), np.diff(r), 4.0
     args = (X, T, r_stag, r, frac * h[-1], k, F)
