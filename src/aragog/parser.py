@@ -433,10 +433,8 @@ def read_structure_file(mesh: _MeshParameters) -> None:
         raise ValueError(
             f'{mesh.eos_file}: the radii (column 1) must be finite and rise over at least 2 rows'
         )
-    if (
-        radius[0] - mesh.inner_radius > spacing[0]
-        or mesh.outer_radius - radius[-1] > spacing[-1]
-    ):
+    limit = (1.0 + 1e-6) * spacing  # a file that lacks its last row misses 1 spacing
+    if radius[0] - mesh.inner_radius > limit[0] or mesh.outer_radius - radius[-1] > limit[-1]:
         raise ValueError(
             f'{mesh.eos_file} from {radius[0]:.9g} m to {radius[-1]:.9g} m does not reach the '
             f'ends of the mantle, {mesh.inner_radius:.9g} m and {mesh.outer_radius:.9g} m, to '

@@ -480,8 +480,18 @@ class UserDefinedEOS(EOS):
         return np.diff(self._mass(basic_radii), axis=0)
 
     def get_silicate_fraction(self, basic_radii: npt.NDArray) -> npt.NDArray:
-        """Silicate mass over total mass of each cell between the ``basic_radii`` [m]."""
+        """Silicate mass over total mass of each cell between the ``basic_radii`` [m].
+
+        Raises ``ValueError`` when the column, continued into a gap at an end of the mantle,
+        leaves its range of (0, 1.01].
+        """
         if self._silicate_mass is None:
             return super().get_silicate_fraction(basic_radii)
         silicate = np.diff(self._silicate_mass(basic_radii), axis=0)
-        return silicate / self.get_cell_mass(basic_radii)
+        fraction = silicate / self.get_cell_mass(basic_radii)
+        if not np.all((fraction > 0.0) & (fraction < 1.01 + 1e-6)):
+            raise ValueError(
+                'the silicate mass fraction of the cells must lie in (0, 1.01] up to the ends '
+                f'of the mantle, got {fraction.min():.6g} to {fraction.max():.6g}'
+            )
+        return fraction

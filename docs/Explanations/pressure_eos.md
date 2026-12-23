@@ -114,6 +114,7 @@ Column 6 gives the silicate mass over the total mass of each layer. Aragog integ
 
 - Without column 6 all of the mass is heated. A melt with 4.2 % of water then makes 4.4 % more heat than its silicate when the heating is given per kg of silicate.
 - Each value must be above 0 and at most 1.01. Otherwise Aragog stops with an error. The upper bound leaves room for a column that is scaled to a given silicate mass.
+- The same range holds for the cells. Where the file stops short of an end of the mantle, a column that changes fast there can continue out of the range; Aragog then stops with an error, because a negative fraction would turn the heating into cooling.
 
 **Where this is checked.** [Radiogenic power when water leaves](../Validation/cell_mass.md#the-radiogenic-power-stays-when-water-leaves).
 
@@ -126,7 +127,7 @@ Aragog refuses a structure file with a `ValueError` when
 
 - the radii are not finite or do not rise from row to row,
 - a density is not positive and finite,
-- the file stops more than one of its row spacings before the core-mantle boundary or before the surface. A file with rows at the cell centres stops a part of one spacing before each end. In such a gap all profiles continue the interval between the last two rows,
+- the file stops more than one of its row spacings before the core-mantle boundary or before the surface. A file with rows at the cell centres stops a part of one spacing before each end. In such a gap all profiles continue the interval between the last two rows. The pressure does so with the cubic of that interval, so keep the gap small where the density changes fast from row to row: the PROTEUS files leave less than 1 mm,
 - the cell masses do not sum to the mantle mass within 0.1 %. The mantle mass of this check is a separate sum over 4000 thin shells.
 
 The first three checks come before the file replaces the last good profile in the settings; `aragog validate` runs them too.
