@@ -1,0 +1,313 @@
+"""The mass of a mantle cell is the integral of the structure density over the cell.
+
+The structure file of these tests holds a wet mantle: silicate of a density that differs from the
+entropy tables by several per cent, plus water. The masses, powers and rates of the solver are
+compared with integrals of the profile written here, not with the mesh of the solver.
+"""
+
+from __future__ import annotations
+
+from dataclasses import replace
+
+import numpy as np
+import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
+
+from tests.conftest import EOS_DIR, entropy_eos_copy, needs_eos
+from tests.test_entropy_solver_bc_dispatch_smoke import _build
+from tests.test_subgrid_lid_solver import _heat
+
+pytestmark = [pytest.mark.smoke, pytest.mark.timeout(600)]
+
+R_CMB, R_SURF = 3.480e6, 6.371e6  # [m]
+SECS_PER_YEAR = 365.25 * 86400.0
+
+
+def silicate_density(r):
+    """Silicate density [kg/m^3] of the structure, curved in radius [m]."""
+    x = (r - R_CMB) / (R_SURF - R_CMB)
+    return 5300.0 - 1100.0 * x**2
+
+
+def water_fraction(r, water):
+    """Water mass fraction at radius ``r`` [m], rising outwards to ``water`` at the surface."""
+    x = (r - R_CMB) / (R_SURF - R_CMB)
+    return water * (0.5 + 0.5 * x)
+
+
+def total_density(r, water):
+    """Density [kg/m^3] of silicate and water together, at fixed silicate mass per volume."""
+    return silicate_density(r) / (1.0 - water_fraction(r, water))
+
+
+def write_structure(path, water=0.05, silicate_column=True, n=400):
+    """Write the structure file: r, P, rho, g, T and, on request, the silicate mass fraction."""
+    r = np.linspace(R_CMB, R_SURF, n)
+    rho, g = total_density(r, water), np.full(n, 9.81)
+    steps = 0.5 * (rho[1:] + rho[:-1]) * 9.81 * np.diff(r)
+    P = 1.0e5 + np.append(np.cumsum(steps[::-1])[::-1], 0.0)
+    columns = [r, P, rho, g, np.full(n, 3000.0)]
+    if silicate_column:
+        columns.append(1.0 - water_fraction(r, water))
+    np.savetxt(path, np.stack(columns, axis=1), fmt='%.17e')
+    return path
+
+
+def profile_masses(solver, water=0.05, density=total_density):
+    """Mass [kg] of each cell of ``solver`` by a fine midpoint sum over the profile."""
+    faces = np.ravel(solver._r_basic_flat)
+    masses = []
+    for lo, hi in zip(faces[:-1], faces[1:]):
+        dr = (hi - lo) / 4000
+        r = lo + dr * (np.arange(4000) + 0.5)
+        masses.append(float(np.sum(4.0 * np.pi * r**2 * density(r, water)) * dr))
+    return np.array(masses)
+
+
+@pytest.fixture(scope='module')
+def eos():
+    return entropy_eos_copy(EOS_DIR)
+
+
+@pytest.fixture
+def wet_file(tmp_path):
+    return write_structure(tmp_path / 'structure.dat')
+
+
+def wet_solver(
+    path, eos, core_bc='quasi_steady', inner_bc=None, heating=None, lid=False, mass=True
+):
+    """A solver of 12 nodes on the structure file ``path``."""
+    from aragog.solver.entropy_solver import EntropySolver
+    from tests.test_entropy_solver_core_module_smoke import CORE_MODULE_PARAMS
+
+    if inner_bc is None:
+        inner_bc = 2 if core_bc == 'quasi_steady' else 1
+    p = _build(core_bc=core_bc, outer_bc=1, inner_bc=inner_bc, n_nodes=12, end_time=1.0)
+    p = replace(
+        p, mesh=replace(p.mesh, eos_method=2, eos_file=str(path), mass_coordinates=mass)
+    )
+    _heat(p, heating)
+    p.boundary_conditions.subgrid_lid = lid
+    if core_bc == 'core_module':
+        p.boundary_conditions.core_module_params = CORE_MODULE_PARAMS
+    p.boundary_conditions.normalize()
+    s = EntropySolver(p, entropy_eos=eos)
+    s.initialize()
+    s.set_initial_entropy(np.linspace(3050.0, 2950.0, s._n_stag))
+    return s
+
+
+def lid_state(s, thickness=300.0):
+    """The start state of ``s`` with a lid of ``thickness`` [m] at the heat content of 1000 K."""
+    y = s._S0.copy()
+    y[-2:] = thickness, thickness * float(s._lid_hv.H(1000.0))
+    return y
+
+
+@needs_eos
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('mass', [True, False], ids=['mass-spaced', 'radius-spaced'])
+def test_the_cell_masses_are_the_integrals_of_the_structure_density(eos, wet_file, mass):
+    """Each cell mass of the output is the profile integral over the cell to 1e-4, and their sum
+    is the mantle mass. The table density gives masses that miss by more than 2 %."""
+    s = wet_solver(wet_file, eos, mass=mass)
+    s.solve()
+    out = s.get_state()
+    expected = profile_masses(s)
+    table = np.asarray(eos.density(s._P_stag_flat, out.S_final)).ravel() * s._volume_flat
+    assert np.abs(table / expected - 1.0).max() > 0.02
+    np.testing.assert_allclose(out.mass_stag, expected, rtol=1e-4)
+    np.testing.assert_allclose(out.rho_stag * out.vol, expected, rtol=1e-4)
+    assert np.sum(out.mass_stag) == pytest.approx(out.M_mantle, rel=1e-10)
+
+
+@needs_eos
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    ('core_bc', 'inner_bc'),
+    [('quasi_steady', 2), ('quasi_steady', 1), ('energy_balance', 1), ('core_module', 1)],
+)
+def test_the_entropy_rate_is_the_cell_power_over_mass_and_temperature(
+    eos, wet_file, core_bc, inner_bc
+):
+    """``m T dS/dt`` of each cell is the net inflow plus the tidal heat of its mass."""
+    s = wet_solver(wet_file, eos, core_bc, inner_bc, heating='tidal')
+    rate = np.asarray(s._dSdt_single(0.0, s._S0))[: s._n_stag] / SECS_PER_YEAR
+    mass = profile_masses(s)
+    T = np.ravel(s.state.phase_staggered.temperature())
+    inflow = -np.diff(np.ravel(s.state.heat_flux) * s._area_flat)
+    np.testing.assert_allclose(mass * T * rate, inflow + 3.0e-7 * mass, rtol=2e-4)
+
+
+@needs_eos
+@pytest.mark.physics_invariant
+def test_the_core_and_the_bottom_cell_share_power_by_the_structure_mass(eos, wet_file):
+    """The core-cooling flux splits the net power by the heat capacities of the core and of the
+    bottom cell, whose capacity is its structure mass times ``c_p``."""
+    s = wet_solver(wet_file, eos, 'quasi_steady', 1, heating='tidal')
+    s._dSdt_single(0.0, s._S0)
+    mass = profile_masses(s)[0]
+    cell = mass * float(np.ravel(s.state.phase_staggered.heat_capacity())[0])
+    area, flux = s._area_flat, np.ravel(s.state.heat_flux)
+    net = flux[1] * area[1] - 3.0e-7 * mass
+    expected = net / (1.0 + cell / (s._core_cap * s._core_tfac)) / area[0]
+    assert flux[0] == pytest.approx(expected, rel=2e-4)
+
+
+@needs_eos
+@pytest.mark.physics_invariant
+def test_the_cell_masses_stay_while_the_entropy_changes(eos, wet_file):
+    """Between two structure updates the masses are fixed; the table density follows entropy."""
+    s = wet_solver(wet_file, eos)
+    masses, tables = [], []
+    for S in (3050.0, 2400.0):
+        s.set_initial_entropy(S)
+        s.solve()
+        out = s.get_state()
+        masses.append(out.mass_stag)
+        tables.append(np.ravel(eos.density(s._P_stag_flat, out.S_final)))
+    assert np.abs(tables[1] / tables[0] - 1.0).max() > 0.02
+    np.testing.assert_array_equal(masses[0], masses[1])
+
+
+@needs_eos
+@pytest.mark.physics_invariant
+def test_the_melt_fraction_and_heat_content_weigh_cells_by_mass(eos, wet_file):
+    """The global melt fraction and the heat content change use the structure masses."""
+    s = wet_solver(wet_file, eos)
+    s.set_initial_entropy(np.linspace(1800.0, 3000.0, s._n_stag))
+    s.solve()
+    out, mass = s.get_state(), profile_masses(s)
+    assert 0.05 < out.Phi_global < 0.95
+    assert out.Phi_global == pytest.approx(np.dot(out.phi_stag, mass) / mass.sum(), rel=1e-4)
+    start, end = np.full(s._n_stag, 3050.0), np.full(s._n_stag, 2950.0)
+    path = np.linspace(3050.0, 2950.0, 4001)
+    T = [
+        np.trapezoid(np.ravel(eos.temperature(np.full(path.size, P), path)), path)
+        for P in s._P_stag_flat
+    ]
+    assert s._step_heat_content(start, end) == pytest.approx(np.dot(mass, T), rel=3e-4)
+
+
+@needs_eos
+@pytest.mark.physics_invariant
+def test_radiogenic_power_stays_when_water_leaves_the_mantle(eos, wet_file):
+    """The isotopes stay in the silicate: after a structure update that removes all water, the
+    radiogenic power differs from the wet one by the decay alone, to 1e-10. The tidal power is
+    per total mass and falls with the water."""
+    s = wet_solver(wet_file, eos, heating='radio_and_tidal')
+    wet = s._step_powers(0.0, s._S0)
+    wet_mass = profile_masses(s).sum()
+    write_structure(wet_file, water=0.0)
+    s.reset()
+    t = 5.0e8  # [yr], half of the half-life of the test isotope
+    dry = s._step_powers(t, s._S0)
+    dry_mass = profile_masses(s, water=0.0).sum()
+    assert dry_mass / wet_mass < 0.98
+    for column in (2, 4):
+        assert dry[column] / wet[column] == pytest.approx(0.5**0.5, rel=1e-10)
+    for column in (3, 5):
+        assert dry[column] == pytest.approx(3.0e-7 * dry_mass, rel=1e-4)
+        assert wet[column] == pytest.approx(3.0e-7 * wet_mass, rel=1e-4)
+
+
+@needs_eos
+@pytest.mark.physics_invariant
+def test_without_the_silicate_column_the_isotopes_fill_the_whole_mass(eos, tmp_path):
+    """A structure file without the sixth column heats the total mass."""
+    path = write_structure(tmp_path / 's.dat', silicate_column=False)
+    s = wet_solver(path, eos, heating='radio')
+    power = s._step_powers(0.0, s._S0)
+    heating = s.evaluator.radionuclides[0].get_heating(0.0)
+    assert power[2] == pytest.approx(heating * profile_masses(s).sum(), rel=1e-4)
+
+
+@needs_eos
+@pytest.mark.physics_invariant
+def test_the_lid_and_the_fluid_fill_the_mass_of_the_top_cell(eos, wet_file):
+    """The lid mass and the fluid mass sum to the top-cell mass at any lid thickness, so the
+    heated mass and the entropy ledger do not depend on the lid."""
+    s = wet_solver(wet_file, eos, heating='tidal', lid=True)
+    mass = profile_masses(s)
+    for thickness in (1.0, 300.0, 3000.0):
+        powers = s._step_powers(0.0, lid_state(s, thickness))
+        lid = s._lid_last
+        fluid = mass[-1] * lid.V_fluid / s._volume_flat[-1]
+        assert fluid + s._lid_area * lid.m_lid == pytest.approx(mass[-1], rel=1e-4)
+        assert powers[3] == pytest.approx(3.0e-7 * mass.sum(), rel=1e-4)
+        assert abs(powers[6]) <= 1e-12 * np.abs(powers[:6]).max()
+
+
+@needs_eos
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    ('core_bc', 'lid'),
+    [
+        ('quasi_steady', False),
+        ('energy_balance', False),
+        ('core_module', False),
+        ('quasi_steady', True),
+        ('core_module', True),
+    ],
+)
+def test_the_jax_rates_equal_the_numpy_rates_on_a_wet_structure(wet_file, core_bc, lid):
+    """The JAX right-hand side takes the same cell mass and silicate fraction: every rate agrees
+    with NumPy to 1e-10, with and without the lid and the core module."""
+    pytest.importorskip('jax')
+    from tests.test_subgrid_lid_jax_rhs import _factory_rhs, _physical
+
+    tables = entropy_eos_copy(EOS_DIR, identity_alpha=core_bc == 'core_module')
+    s = wet_solver(wet_file, tables, core_bc, heating='radio_and_tidal', lid=lid)
+    rhs, _, _ = _factory_rhs(s, s.jax_lid_params() if lid else None)
+    y = lid_state(s) if lid else s._S0.copy()
+    got = _physical(rhs, s._build_nondim_scales())(y)
+    want = np.asarray(s._dSdt_single(0.0, y))
+    np.testing.assert_allclose(got, want, rtol=1e-10, atol=1e-13 * np.abs(want).max())
+
+
+@settings(max_examples=60, deadline=None)
+@given(
+    st.lists(
+        st.one_of(
+            st.floats(0.5, 1.0),
+            st.floats(allow_nan=True, allow_infinity=True),
+            st.sampled_from([0.0, -0.0, 1.0, 1.01, 1.02, float('nan'), float('inf')]),
+        ),
+        min_size=6,
+        max_size=6,
+    )
+)
+def test_the_silicate_column_is_read_or_refused(tmp_path_factory, column):
+    """Any column with a value that is not a mass fraction is refused; a good one is stored."""
+    from aragog.parser import read_structure_file
+
+    path = tmp_path_factory.mktemp('column') / 's.dat'
+    write_structure(path, n=6)
+    table = np.loadtxt(path)
+    table[:, 5] = column
+    np.savetxt(path, table, fmt='%.17e')
+    mesh = _build(core_bc='quasi_steady', outer_bc=1, inner_bc=2).mesh
+    mesh = replace(mesh, eos_method=2, eos_file=str(path))
+    good = np.all(np.isfinite(column)) and min(column) > 0.0 and max(column) <= 1.01
+    if good:
+        read_structure_file(mesh)
+        np.testing.assert_array_equal(mesh.eos_silicate_fraction, column)
+    else:
+        with pytest.raises(ValueError, match='silicate mass fraction'):
+            read_structure_file(mesh)
+
+
+@pytest.mark.parametrize('text', ['true', 'x', ''])
+def test_a_silicate_column_that_is_no_number_is_refused(tmp_path, text):
+    """A word or a missing value in the column stops the read."""
+    from aragog.parser import read_structure_file
+
+    path = write_structure(tmp_path / 's.dat', n=6)
+    rows = path.read_text().splitlines()
+    rows[2] = ' '.join([*rows[2].split()[:5], text])
+    path.write_text('\n'.join(rows))
+    mesh = _build(core_bc='quasi_steady', outer_bc=1, inner_bc=2).mesh
+    with pytest.raises(ValueError):
+        read_structure_file(replace(mesh, eos_method=2, eos_file=str(path)))
