@@ -101,7 +101,7 @@ $$
 
 with $L(P)$ the EOS-tabulated, pressure-dependent latent heat of fusion.
 
-`bottom_up_grav_sep = true` adds a SPIDER-parity gate that disables $j_\mathrm{grav}$ below the rheological transition until the solid fraction is interconnected, reflecting the physical fact that melt cannot drain through a fully molten lower mantle.
+At a face between 2 cells, $j_\mathrm{grav}$ is the smallest or the largest value of this law between the melt fractions of the 2 cells, so a cell gives away only a phase that it holds. [Settling of crystals](separation_flux.md) explains this rule, its limits, and why Aragog lets crystals sink.
 
 ### Chemical mixing of melt fraction
 
@@ -146,7 +146,7 @@ The cell melt fractions give a flux that is exactly 0 between 2 cells of pure me
 
 ### Phase-boundary smoothing
 
-The smoothing function $\mathrm{smth}(\phi)$ keeps the gravitational-separation flux $F_\mathrm{grav}$ differentiable at the solidus and liquidus. It does not act on $F_\mathrm{mix}$.
+The smoothing function $\mathrm{smth}(\phi)$ takes the law of the gravitational-separation flux to 0 at the solidus and at the liquidus. It does not act on $F_\mathrm{mix}$.
 Aragog supports two forms:
 
 | `phase_smoothing` | Formula |
@@ -154,7 +154,7 @@ Aragog supports two forms:
 | `"tanh"` (default, SPIDER parity) | Two-branch $\mathrm{get\_smoothing}$ with width `matprop_smooth_width = 0.01`; $\mathrm{smth} \approx 1$ in the mushy interior except for tanh skirts of width $\sim 0.01$ in $g\phi$ at $g\phi = 0$ and $g\phi = 1$ |
 | `"cubic_hermite"` | $\mathrm{smth}(g\phi) = 16\,g\phi^2(1-g\phi)^2$ for $g\phi \in [0, 1]$; intermediate-$\phi$ damping, slightly more conservative for residual EOS mismatch |
 
-Without smoothing, the raw $\rho\phi(1-\phi)\,v_\mathrm{rel}$ flux drains the CMB cell off the EOS table edge in a single coupling step at first crystallisation; with smoothing, the flux ramps continuously and the JAX Jacobian remains finite across the transition. `TestJgravSmoothing` in `tests/test_entropy_pytest.py` runs 15 cells that start 10 J kg$^{-1}$ K$^{-1}$ below the liquidus entropy of the CMB cell for 500 yr with the mixing flux on: with either form the solve succeeds, every cell stays more than 500 J kg$^{-1}$ K$^{-1}$ above the table minimum and the CMB temperature stays above 1500 K, and without smoothing (`bottom_up_grav_sep = false`) one of these fails (on the SPIDER test tables the CMB cell ends at $-7156$ J kg$^{-1}$ K$^{-1}$, below the table minimum of $-1606$).
+Here $g\phi$ is the melt fraction at which the law is evaluated. `TestJgravSmoothing` in `tests/test_entropy_pytest.py` runs 15 cells that start 10 J kg$^{-1}$ K$^{-1}$ below the liquidus entropy of the CMB cell for 500 yr with the mixing flux on. With either form the solve succeeds, every cell stays more than 500 J kg$^{-1}$ K$^{-1}$ above the table minimum, and the CMB temperature stays above 1500 K.
 
 ## Why this matters: where one-phase models lose physics
 

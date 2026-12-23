@@ -263,7 +263,7 @@ def test_a_settling_column_converges_to_its_exact_solution(store, validation_plo
         ax.set_xticks(grids, [str(n) for n in grids])
         ax.minorticks_off()
         ax.set_xlabel('number of cells')
-        ax.set_ylabel('mean error of melt fraction', fontsize='small')
+        ax.set_ylabel('mean error')
         opaque_legend(ax, loc='center left', bbox_to_anchor=(1.01, 0.5))
         fig.tight_layout()
         assert_legend_clear(fig)
@@ -314,3 +314,100 @@ def test_a_clear_cell_over_a_mush_loses_only_the_surface_flux(store, validation_
         return fig
 
     validation_plot(figure, 'separation_heat_pulse')
+
+
+def _split_cells(monkeypatch, radii, parts):
+    """Give the mesh the faces ``radii`` [m] with cell i cut into ``parts[i]`` equal cells, and
+    return all faces: the mesh reads the structure mass inside each face."""
+    import aragog.mesh as mesh_module
+
+    pieces = zip(radii[:-1], radii[1:], parts, strict=True)
+    faces = np.append(
+        np.concatenate([np.linspace(a, b, n, endpoint=False) for a, b, n in pieces]), radii[-1]
+    )
+
+    def unit_grid(self, *_):
+        mass = np.ravel(self.eos.get_mass_within_radii(faces))
+        cube = faces[0] ** 3 + 3.0 * (mass - mass[0]) / (4.0 * np.pi * self._planet_density)
+        grid = (np.cbrt(cube) - faces[0]) / (faces[-1] - faces[0])
+        grid[[0, -1]] = 0.0, 1.0
+        return grid
+
+    monkeypatch.setattr(mesh_module.Mesh, '_refined_unit_grid', unit_grid)
+    monkeypatch.setattr(mesh_module, 'REFINED_XTOL', 1e-9)
+    return faces
+
+
+def _heat_gap(s, out):
+    """Integral of rho T V dS over the solution of ``s`` minus the heat through its walls, over
+    the surface loss."""
+    y, n = s._solution.y, s._n_stag
+    weight = np.empty((n, y.shape[1]))
+    for i, time in enumerate(s._solution.t):
+        s.dSdt(time, y[:, i])
+        weight[:, i] = np.ravel(s.state.capacitance_staggered()) * s._volume_flat
+    change = np.sum(0.5 * (weight[:, 1:] + weight[:, :-1]) * np.diff(y[:n], axis=1))
+    return (change - out.step_dE_F_cmb_J - out.step_dE_F_int_J) / abs(out.step_dE_F_int_J)
+
+
+@pytest.mark.slow
+@needs_cvode
+@pytest.mark.timeout(900)
+def test_a_settling_interior_has_one_answer_for_its_grid_and_its_start(
+    store, monkeypatch, validation_plot
+):
+    """A clear magma over a mush for 4000 yr on 113 and 182 cells, and on 113 cells from a start
+    with 2 pairs of cells moved apart by up to 2.15 J/kg/K: the magma temperature agrees to 1 K,
+    and the integral of rho T V dS closes against the heat through the walls to 1e-4 of the
+    surface loss."""
+    radii, entropy = store['slab_radii'], store['slab_S']
+    coarse, fine = np.ones(79, int), np.ones(79, int)
+    coarse[45:], fine[44], fine[45:] = 2, 2, 4
+    moved = entropy.copy()
+    mass = np.diff(radii**3)
+    for i, shift in ((59, 2.15), (62, -1.4)):
+        moved[i] += shift * min(1.0, mass[i + 1] / mass[i])
+        moved[i + 1] -= shift * min(1.0, mass[i] / mass[i + 1])
+    magma, curves = {}, {}
+    for name, parts, start in (
+        ('113 cells', coarse, entropy),
+        ('113 cells, moved start', coarse, moved),
+        ('182 cells', fine, entropy),
+    ):
+        faces = _split_cells(monkeypatch, radii, parts)
+        s = _column(
+            store,
+            'slab',
+            np.repeat(start, parts),
+            4000.0,
+            rheology=False,
+            cmb_cell_thickness=float(faces[1] - faces[0]),
+            surface_cell_thickness=0.0,
+        )
+        np.testing.assert_allclose(s._r_basic_flat, faces, rtol=0, atol=1e-3)
+        s.parameters.solver.rtol = 1e-8
+        s.solve()
+        assert s._solution.status == 0
+        out = s.get_state()
+        magma[name] = out.T_magma
+        curves[name] = s._solution.t, s._solution.y[s._n_stag - 1] - start[-1]
+        gap = _heat_gap(s, out)
+        print(name, out.T_magma, f'{gap:.2e}')
+        assert abs(gap) < 1e-4
+    assert np.ptp(list(magma.values())) < 1.0, magma
+
+    def figure():
+        import matplotlib.pyplot as plt
+
+        fig, ax = plt.subplots(figsize=(5.4, 3.9))
+        styles = ({'lw': 3.0}, {'ls': '--'}, {'ls': 'none', 'marker': 'o', 'ms': 3})
+        for (name, curve), style in zip(curves.items(), styles, strict=True):
+            ax.plot(*curve, label=name.replace(', ', ',\n'), **style)
+        ax.set_xlabel('time [yr]')
+        ax.set_ylabel('entropy change [J/kg/K]')
+        opaque_legend(ax, loc='center left', bbox_to_anchor=(1.01, 0.5))
+        fig.tight_layout()
+        assert_legend_clear(fig)
+        return fig
+
+    validation_plot(figure, 'separation_grid_and_start')
