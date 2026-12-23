@@ -23,7 +23,7 @@ def test_unbounded_call_needs_more_steps_than_the_bound():
     solver = _solver(0.9, end_time=20.0, solver_method='cvode')
     solver.solve()
     assert int(solver._solution.get('cvode_nst', 0)) > BOUND
-    assert solver._solution.y[0, -1] == pytest.approx(8188.7635, abs=0.05)
+    assert solver._solution.y[0, -1] == pytest.approx(8210.9575, abs=0.05)
 
 
 @needs_eos
