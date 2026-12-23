@@ -443,3 +443,109 @@ def test_first_knot_of_the_heat_content():
     assert sl.LidEnthalpy.linear(3000.0, 1200.0, 1400.0, 0.0).first_knot == -np.inf
     table = sl.LidEnthalpy.table([300.0, 500.0], [1.0e9, 2.0e9], [3000.0, 3000.0])
     assert table.first_knot == 300.0
+
+
+def _column(n=8, dr=1.0e3):
+    """Radii [m], cell temperature [K] and mesh conduction [W/m^2] of an uneven column."""
+    r = 6.0e6 + np.cumsum(np.r_[0.0, dr * np.linspace(1.4, 0.7, n)])
+    r_stag, T = 0.5 * (r[1:] + r[:-1]), np.linspace(1900.0, 700.0, n)
+    F = np.r_[0.0, 4.0 * -np.diff(T) / np.diff(r_stag), 0.0]
+    return r, r_stag, T, F
+
+
+@pytest.mark.physics_invariant
+def test_the_crust_conducts_to_the_front_and_between_its_solid_cells():
+    """With 2 solid cells below a half-filled top cell, the faces of the crust carry
+    k dT / L with the hand-computed lengths, and the mesh keeps the faces below the front."""
+    r, r_stag, T, F = _column()
+    h, k, delta = np.diff(r), 4.0, 0.5 * (r[-1] - r[-2])
+    X = np.array([90.0, 80.0, 70.0, 40.0, 10.0, -1.0, -5.0, -60.0])
+    F_new = F[2:-1] + sl.crust_link_change(X, T, r_stag, r, delta, k, F)
+    np.testing.assert_array_equal(F_new[:3], F[2:5])
+    x_front = 1.0 - 10.0 / 40.0  # cell 4 keeps a quarter of the entropy of the cell below
+    want = [
+        k * (T[4] - T[5]) / (0.5 * h[5] + x_front * h[4]),
+        k * (T[5] - T[6]) / (0.5 * h[6] + 0.5 * h[5]),
+        k * (T[6] - T[7]) / (h[7] - delta + 0.5 * h[6]),
+    ]
+    np.testing.assert_allclose(F_new[3:], want, rtol=1e-12)
+
+
+@pytest.mark.physics_invariant
+@settings(max_examples=200, deadline=None)
+@given(
+    X=st.lists(st.floats(min_value=-500.0, max_value=500.0), min_size=8, max_size=8),
+    frac=st.floats(min_value=0.0, max_value=1.3),
+)
+def test_the_crust_link_is_bounded_and_ends_at_the_first_molten_cell(X, frac):
+    """For any cell entropies and any lid the change is finite, no face below the first cell
+    with melt changes, no conduction is longer than the 2 cells of the face, and the flux keeps
+    the sign of the temperature drop. The JAX call gives the same numbers."""
+    jnp = pytest.importorskip('jax.numpy')
+    r, r_stag, T, F = _column()
+    X, h, k = np.array(X), np.diff(r), 4.0
+    args = (X, T, r_stag, r, frac * h[-1], k, F)
+    change = sl.crust_link_change(*args)
+    assert np.all(np.isfinite(change))
+    np.testing.assert_allclose(
+        np.asarray(sl.crust_link_change(*args, xp=jnp)), change, rtol=1e-12, atol=1e-12
+    )
+    molten = np.flatnonzero(X >= sl.LID_SOLID_WIDTH)
+    if molten.size:  # face i lies on top of cell i - 1; the crust is above the last molten cell
+        assert np.all(change[: max(molten[-1] - 1, 0)] == 0.0)
+    F_new, dT = F[2:-1] + change, T[1:-1] - T[2:]
+    longest = h[1:-1] + h[2:]
+    assert np.all(F_new >= k * dT / longest * (1.0 - 1e-12))
+
+
+@pytest.mark.physics_invariant
+def test_the_solid_weight_is_continuous_and_reads_the_solidus():
+    """1 at and below the solidus, one half in the middle, 0 from the width on."""
+    got = [float(sl.solid_weight(x * sl.LID_SOLID_WIDTH)) for x in (-9.0, 0.0, 0.5, 1.0, 9.0)]
+    assert got == [1.0, 1.0, 0.5, 0.0, 0.0]
+
+
+@pytest.mark.physics_invariant
+@settings(max_examples=200, deadline=None)
+@given(
+    F_b=st.floats(min_value=0.0, max_value=1.0e4),
+    dh=st.floats(min_value=-1.0e4, max_value=2.0e6),
+    dh_melt=st.floats(min_value=1.0e4, max_value=5.0e5),
+    front=st.floats(min_value=0.0, max_value=1.0),
+)
+def test_the_melt_back_takes_the_melt_heat_and_the_rest_warms_the_fluid(
+    F_b, dh, dh_melt, front
+):
+    """A base that gets more heat than it conducts melts back with the larger of the heat jump
+    and the melt heat per kilogram, one that gets less grows with the heat jump alone, both
+    times ``front``. The fluid flux closes the energy: what the lid gains, the crust it takes
+    and the surface loss equal the flux of the fluid."""
+    hv = sl.LidEnthalpy.linear(3000.0, 1200.0, 1400.0, 0.0)
+    delta, rho, h_top = 100.0, 3000.0, 1.0e3
+    surf = sl.fixed_surface_state(
+        delta, delta * hv.profile_heat(0.0, 600.0, 1400.0), 1400.0, 4.0, 600.0, 0.1, hv
+    )
+    r = sl.lid_rates(
+        delta=delta,
+        E_lid=0.0,
+        surf=surf,
+        F_b=F_b,
+        F_grid=0.0,
+        w=1.0,
+        rho=rho,
+        H_f=dh * rho,
+        T_b=1400.0,
+        H_b=0.0,
+        hv=hv,
+        h_top=h_top,
+        delta_lo=0.1,
+        heating=0.0,
+        front=front,
+        dh_melt=dh_melt,
+    )
+    per_kg = max(dh, sl.LID_DH_MIN, dh_melt if F_b > surf.q_b else 0.0)
+    assert r.ddelta == pytest.approx(front * (surf.q_b - F_b) / (rho * per_kg), rel=1e-12)
+    assert r.F_fluid == pytest.approx(r.F_top + r.dE - dh * rho * r.ddelta, rel=1e-9, abs=1e-6)
+    if F_b > surf.q_b and 0.0 <= dh <= dh_melt and front == 1.0:
+        kept = 1.0 - max(dh, 0.0) / max(dh_melt, sl.LID_DH_MIN)
+        assert F_b - r.F_fluid == pytest.approx(kept * (F_b - surf.q_b), rel=1e-6, abs=1e-6)

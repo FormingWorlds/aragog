@@ -17,6 +17,7 @@ import pytest
 from scipy.constants import Stefan_Boltzmann
 from scipy.optimize import brentq
 
+from aragog import surface_lid as sl
 from tests.conftest import entropy_eos_copy
 from tests.reference.surface_lid_v2_column import LOWT_EOS_MD5, permanent_lid_column, shell
 from tests.test_entropy_solver_bc_dispatch_smoke import EOS_DIR, needs_eos
@@ -26,6 +27,7 @@ pytestmark = [pytest.mark.smoke, pytest.mark.timeout(1800), needs_eos]
 REF = Path(__file__).resolve().parent / 'reference'
 FLUX_TOL, LOST_TOL = 0.10, 0.03  # heat flow and summed heat of the molten shell
 LINK_TOL = 1e-3  # steady conduction through the crust
+RESUME_TOL = 1e-6  # state, heat flow and heat of a resumed run
 
 
 def lowt_eos():
@@ -118,3 +120,117 @@ def test_steady_crust_conducts_to_the_front_inside_a_cell(n, x):
     s._dSdt_single(0.0, y)
     faces = s.state.heat_flux[-1 - n :]
     np.testing.assert_allclose(faces, q, rtol=LINK_TOL)
+
+
+def crust_states():
+    """Solvers with states of a crust: steady ones on 1, 2 and 5 solid cells, and from each the
+    states with a half-solid rest, a hot rest that melts the lid back, and a thin lid over a
+    solid rest, as ``(solver, state, name)``."""
+    for n, x in ((1, 0.3), (2, 0.8), (5, 0.5)):
+        s, y, _ = steady_crust(n, x)
+        s.set_initial_lid(float(y[-2]), float(y[-1]))
+        s.set_initial_entropy(y[:-2])
+        yield s, y, 'steady'
+        for name, dS, lid in (
+            ('half solid', 0.5 * sl.LID_SOLID_WIDTH, 0.6),
+            ('melts back', 300.0, 0.6),
+            ('solid rest', -40.0, 0.4),
+        ):
+            z = y.copy()
+            z[s._n_stag - 1] = s._lid_S_sol + dS
+            z[-2:] *= lid
+            yield s, z, name
+
+
+def test_the_crust_law_closes_energy_and_matches_jax():
+    """At each crust state the heat gained by the cells and the lid equals the boundary powers
+    to 1e-10, the lid moves in the direction of its state, and the JAX right-hand side equals
+    NumPy to 1e-10 with a Jacobian that equals its central differences to 1e-6."""
+    pytest.importorskip('jax')
+    from tests.test_subgrid_lid_jax_rhs import _factory_rhs, _physical
+
+    solver, seen = None, set()
+    for s, y, name in crust_states():
+        if s is not solver:
+            solver, scales = s, s._build_nondim_scales()
+            rhs_fn, jac_fn, _ = _factory_rhs(s, s.jax_lid_params())
+        P = s._step_powers(0.0, y)
+        assert abs(P[6]) <= 1e-10 * np.max(np.abs(P[:4])), name
+        want, rates = np.asarray(s._dSdt_single(0.0, y), dtype=float), s._lid_last.rates
+        assert (
+            np.sign(np.round(rates.ddelta * 3.156e7, 6))
+            == dict(zip(('steady', 'half solid', 'melts back', 'solid rest'), (0, 1, -1, 0)))[
+                name
+            ]
+        )
+        got = _physical(rhs_fn, scales)(y)
+        # the terms of dE/dt cancel in a steady lid, so its round-off is that of the base flux
+        yr, q = 3.15576e7, s._lid_last.surf.q_b
+        atol = np.r_[
+            np.full(s._n_stag, 1e-10 * np.max(np.abs(want[:-2]))), 1e-14, 1e-10 * q * yr
+        ]
+        assert np.all(np.abs(got - want) <= atol + 1e-10 * np.abs(want)), name
+        x = (y - scales.state_offset) / scales.state_scale
+        J, D = np.zeros((x.size, x.size)), np.zeros((x.size, x.size))
+        assert jac_fn(0.0, x, np.zeros(x.size), J) == 0
+        for j in range(x.size):
+            step = np.zeros(x.size)
+            step[j] = 1e-6 * max(abs(x[j]), 1e-3)
+            up, down = np.empty(x.size), np.empty(x.size)
+            assert rhs_fn(0.0, x + step, up) == 0 and rhs_fn(0.0, x - step, down) == 0
+            D[:, j] = (up - down) / (2.0 * step[j])
+        assert np.all(np.abs(J - D) <= 1e-6 * np.max(np.abs(D), axis=1, keepdims=True)), name
+        seen.add(name)
+    assert len(seen) == 4
+
+
+def freezing_shell():
+    """Entropy, lid and times of a 20-node shell 2 J/kg/K above its solidus with a lid of 0.75
+    top cells: the lid passes 0.794 of the cell at 10 yr, stops at 0.8 at 40 yr, and the rest of
+    the cell is solid from 80 yr on."""
+    s, y, _ = steady_crust(1, 0.1, 0.75)
+    y[:-2] = s._lid_S_sol_stag + 2.0
+    return s, y, [10.0, 40.0, 80.0, 160.0]
+
+
+@pytest.mark.physics_invariant
+def test_a_resume_before_at_and_after_the_growth_stop_keeps_the_run():
+    """A run that stops and resumes 10 yr before the growth stop, at it and with a solid rest
+    of the top cell ends as the run without a stop."""
+    s, y, times = freezing_shell()
+    eos = entropy_eos_copy(EOS_DIR)
+    stops = permanent_lid_column(20, times, eos, start=(0.0, y), T_eq=500.0)
+    whole = permanent_lid_column(20, times[-1:], eos, start=(0.0, y), T_eq=500.0)
+    h = s._lid_h_top
+    assert 0.78 * h < stops['delta'][0] < 0.799 * h
+    np.testing.assert_allclose(stops['delta'][1:], sl.LID_CAP_FRAC * h, rtol=1e-5)
+    assert stops['y'][s._n_stag - 1] < s._lid_S_sol - 10.0
+    np.testing.assert_allclose(stops['y'], whole['y'], rtol=RESUME_TOL)
+    for key in ('flux', 'lost'):
+        assert stops[key][-1] == pytest.approx(whole[key][-1], rel=RESUME_TOL)
+
+
+def test_the_solve_refuses_a_lid_that_loses_energy(monkeypatch):
+    """An accepted state whose lid gains 1e-5 of the surface flux from nowhere fails the energy
+    check of the call; without the fault the same call passes."""
+    import dataclasses
+
+    s, y, _ = freezing_shell()
+    s.parameters.solver.end_time = 0.01
+    for fault in (0.0, 1e-5):
+        s.set_initial_lid(float(y[-2]), float(y[-1]))
+        s.set_initial_entropy(y[:-2])
+        rates_of = sl.lid_rates
+
+        def leaky(fault=fault, **kw):
+            r = rates_of(**kw)
+            return dataclasses.replace(r, dE=r.dE + fault * r.F_top)
+
+        monkeypatch.setattr(sl, 'lid_rates', leaky)
+        if fault:
+            with pytest.raises(RuntimeError, match='energy residual'):
+                s.solve()
+        else:
+            s.solve()
+            assert s._solution.status == 0
+        monkeypatch.undo()

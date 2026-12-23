@@ -2911,13 +2911,6 @@ class EntropySolver:
                 'lid_mush_base needs the entropy EOS tables: the constant-property column has no '
                 'solidus for the lid base'
             )
-        T_sol_min = _lid.LID_DH_MIN / _lid.LID_FLOOR_GAP
-        if self._lid_mush and not self._lid_T_sol >= T_sol_min:
-            raise ValueError(
-                f'lid_mush_base needs a solidus of at least {T_sol_min:.6g} K at the top-cell '
-                f'pressure, got {self._lid_T_sol:.6g} K: below it the heat-jump band of the lid start '
-                '(up to about S_sol + LID_DH_MIN / T_sol) reaches past the floor gap of the top cell'
-            )
         self._lid_H = None
         if rheo is not None and rheo.lid_base_mode != 'fixed':
             from aragog.rheology import compute_arrhenius_enthalpy
@@ -3473,16 +3466,15 @@ class EntropySolver:
         """Set the initial lid thickness [m] and energy [J/m^2] (a resume).
 
         It holds in either order with ``set_initial_entropy``, apart from the phantom start of a
-        new solver, which with ``lid_mush_base`` needs the top cell the full floor gap above the
-        solidus and outside the heat-jump band (:meth:`_lid_start`): a resume calls it first. A
-        live lid set after ``set_initial_entropy`` is written into that start and checked when
-        the solve starts; the solve refuses one that is not finite or that the top cell cannot
-        hold, and leaves the state as it was. With the lid enabled, a call to ``solve()`` that
-        raises restores the supplied lid. A call that returns consumes it, even if the
-        integration reports a failure.
+        new solver, which with ``lid_mush_base`` needs the top cell the floor gap above the
+        solidus (:meth:`_lid_start`): a resume calls it first. A live lid set after
+        ``set_initial_entropy`` is written into that start and checked when the solve starts; the
+        solve refuses one that is not finite or whose heat the top cell cannot hold, and leaves
+        the state as it was. With the lid enabled, a call to ``solve()`` that raises restores the
+        supplied lid. A call that returns consumes it, even if the integration reports a failure.
         With ``lid_mush_base`` a lid above the growth stop (0.8 of the top cell) gives its lowest
-        part to the rest of the cell at the call start (:meth:`_lid_fit_start`), and a lid as thick
-        as the cell is refused; without it a lid above the growth stop is refused. ``None``
+        part to the rest of the cell at the call start (:meth:`_lid_fit_start`); without it a lid
+        above the growth stop is refused. ``None``
         clears the stored value: a later start then takes the lid of the previous solution, or
         the phantom lid (``lid_delta_lo``, linear profile). ``(0, 0)`` is a lid handed over to
         the mesh, which does not grow again; ``handover_time`` [yr] is then the
@@ -3565,11 +3557,9 @@ class EntropySolver:
         Raises
         ------
         ValueError
-            For a lid or an entropy that is not finite, and a lid the top cell cannot hold
-            (:meth:`_check_lid_start`). With ``lid_mush_base`` also for the phantom lid over a
-            top cell below ``S_sol + LID_FLOOR_GAP``, or where the heat jump of the lid base
-            ``(W(S_top) - W(S_sol)) / rho_b`` is below ``LID_DH_MIN`` (up to about
-            ``S_sol + LID_DH_MIN / T_sol``): a lid does not grow over a solid cell.
+            For a lid or an entropy that is not finite, and without ``lid_mush_base`` for a lid
+            above the growth stop (:meth:`_check_lid_start`). With it for the phantom lid over a
+            top cell below ``S_sol + LID_FLOOR_GAP``: a new lid does not grow over a solid cell.
         """
         kept = getattr(self, '_lid_init', None) is not None or self._previous_lid() is not None
         start = self._lid_start_values(S_top)
@@ -3580,17 +3570,8 @@ class EntropySolver:
         if not S_top >= floor:
             raise ValueError(
                 f'lid_mush_base: the top cell starts at {S_top:.6g} J/kg/K, below the floor '
-                f'{floor:.6g} J/kg/K; a run that starts solid needs the present lid base'
-            )
-        rho_b = self._lid_base_state(self._lid_T_sol, 0.0, self._lid_S_sol)['rho']
-        dh = float(self._lid_W(S_top) - self._lid_W(self._lid_S_sol)) / rho_b
-        if not dh >= _lid.LID_DH_MIN:
-            raise ValueError(
-                f'lid_mush_base: the top cell starts at {S_top:.6g} J/kg/K, where the heat '
-                f'jump of the lid base is {dh:.6g} J/kg, below LID_DH_MIN = {_lid.LID_DH_MIN} '
-                f'J/kg (the band from the solidus {self._lid_S_sol:.6g} J/kg/K to about '
-                f'{self._lid_S_sol + _lid.LID_DH_MIN / self._lid_T_sol:.6g} J/kg/K); the top '
-                'cell does not hold its entropy there'
+                f'{floor:.6g} J/kg/K, where a new lid does not grow; start warmer, or give the '
+                'crust with set_initial_lid'
             )
         return start
 
@@ -3598,8 +3579,8 @@ class EntropySolver:
         self, S_top: float, start: npt.NDArray, S_cells: npt.NDArray | None = None
     ) -> None:
         """Refuse a live lid ``start`` that is not finite, or over a top cell ``S_top`` or cells
-        ``S_cells`` that are not finite, and a lid the top cell cannot hold: one as thick as the
-        cell with ``lid_mush_base``, one above the growth stop (``LID_CAP_FRAC``) without it."""
+        ``S_cells`` that are not finite; without ``lid_mush_base`` also one above the growth stop
+        (``LID_CAP_FRAC``). With it the solve fits the lid (:meth:`_lid_fit_start`)."""
         if start[0] == 0.0:
             return
         cells_ok = S_cells is None or bool(np.all(np.isfinite(S_cells)))
@@ -3608,13 +3589,7 @@ class EntropySolver:
                 f'the lid start ({float(start[0]):.6g} m, {float(start[1]):.6g} J/m^2) over the '
                 f'top cell {float(S_top):.6g} J/kg/K, or a cell entropy, is not finite'
             )
-        delta, h = float(start[0]), self._lid_h_top
-        if self._lid_mush and delta >= h:
-            raise ValueError(
-                f'the lid ({delta:.6g} m) is as thick as the top cell ({h:.6g} m) or thicker; '
-                'use a thicker top cell or a thinner lid'
-            )
-        cap = _lid.LID_CAP_FRAC * h
+        delta, cap = float(start[0]), _lid.LID_CAP_FRAC * self._lid_h_top
         if not self._lid_mush and delta > cap * (1.0 + _LID_CAP_SLACK):
             raise ValueError(
                 f'the lid ({delta:.6g} m) lies above the growth stop of the top cell ({cap:.6g} m); '
@@ -3628,6 +3603,13 @@ class EntropySolver:
         temperature profile down to the growth stop ``d' = LID_CAP_FRAC h_top``, with the heat
         ``E'`` of that part, and the layer below it joins the rest of the cell:
         ``(V - A d') W(S') = (V - A d) W(S_f) + A (E - E')``, so the heat of the cell is exact.
+        This holds also for a lid thicker than the cell, whose part below the cell is then cold
+        heat of the rest.
+
+        Raises
+        ------
+        ValueError
+            When the rest of the cell would leave the EOS table.
         """
         cap = _lid.LID_CAP_FRAC * self._lid_h_top
         if not self._lid_mush or y[-2] <= cap * (1.0 + _LID_CAP_SLACK):
@@ -4099,16 +4081,24 @@ class EntropySolver:
         return 2.0 * w_active - 1.0, 1.0 - 2.0 * w_phi
 
     def _lid_S_of_heat(self, V: float, heat: float) -> float:
-        """Entropy [J/kg/K] at which the volume ``V`` [m^3] holds ``heat`` [J]: ``V W(S) = heat``."""
+        """Entropy [J/kg/K] at which the volume ``V`` [m^3] of the top cell holds ``heat`` [J]:
+        ``V W(S) = heat``. A heat outside the EOS table raises a ``ValueError``."""
         from scipy.optimize import brentq
 
         if self._lid_const:  # W linear in T: T' = heat / (V rho cp)
             p = self._lid_props
             return float(p.entropy_at_temperature(None, heat / (V * p.rho * p.cp)))
+        S_lo, S_hi = float(self.entropy_eos.S_min), float(self.entropy_eos.S_max)
+        if not V * float(self._lid_W(S_lo)) <= heat <= V * float(self._lid_W(S_hi)):
+            raise ValueError(
+                f'sub-grid lid: the top cell ({self._lid_h_top:.6g} m) with the heat of the lid, '
+                f'{heat / V:.6g} J/m^3 from the solidus, leaves the EOS table; use a thicker top '
+                'cell or a thinner lid'
+            )
         return brentq(
             lambda S: V * float(self._lid_W(S)) - heat,
-            float(self.entropy_eos.S_min),
-            float(self.entropy_eos.S_max),
+            S_lo,
+            S_hi,
             xtol=1e-12,
             rtol=4.0 * np.finfo(float).eps,
         )

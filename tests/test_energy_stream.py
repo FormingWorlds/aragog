@@ -631,16 +631,16 @@ def _lid_nodes(n=80):
 @pytest.mark.parametrize('chunk', [4, 2048])
 @pytest.mark.parametrize('rheo_bad', [None, 50])
 def test_the_checks_raise_in_the_order_of_the_stored_trace(monkeypatch, chunk, rheo_bad):
-    """A thickness fault at step 1 and a floor fault at step 69: the stored trace raised the
-    floor fault, since it checks the floor of every node before the thickness, and so do
-    4-node chunks. With an EOS range fault at step 50 both raise the
+    """A thickness fault at step 1 and a top cell outside the heat table at step 69: the stored
+    trace raises the table fault, since it checks the table at every node before the thickness,
+    and so do 4-node chunks. With an EOS range fault at step 50 both raise the
     ``AcceptedStateRangeError``, which PROTEUS retries with a half step, not the lid
     ``RuntimeError``."""
     monkeypatch.setattr(st, 'CHUNK', chunk)
     s = _lid_batch_solver(rheo_bad)
     t, y = _lid_nodes()
     y[2, 1] = 5.0  # thinner than the stop
-    y[1, 69] = 1990.0  # top cell below the solidus floor
+    y[1, 69] = 900.0  # top cell below the heat table
     s._solution = OptimizeResult(t=t, y=y)
     want = (es.AcceptedStateRangeError, 'step 50') if rheo_bad else (RuntimeError, 'step 69')
     with pytest.raises(want[0], match=want[1]):

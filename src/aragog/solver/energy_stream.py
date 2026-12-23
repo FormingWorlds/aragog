@@ -511,7 +511,11 @@ class CMBLedger:
 
 
 # The checks of a call in the order a stored trace raised them; each keeps its first error.
-_ORDER = ('rheo_range', 'lid_table', 'lid_thickness', 'loop', 'core')
+_ORDER = ('rheo_range', 'lid_table', 'lid_thickness', 'loop', 'lid_energy', 'core')
+
+# Largest power [-] the lid of the mush base can lose or gain at an accepted state, relative to
+# the largest boundary or source power.
+LID_ENERGY_TOL = 1.0e-6
 
 
 class EnergyQuadrature:
@@ -611,6 +615,8 @@ class EnergyQuadrature:
                 P, w = self._loop(t, y, n0)
         finally:
             s.state._pb_cache_hits, s.state._pb_cache_misses = counters
+        if self.n_lid and s._lid_mush and P is not None:
+            self._check_lid_energy(t, P, n0)
         if self.errors:
             return
         c_eff = None
@@ -681,6 +687,21 @@ class EnergyQuadrature:
             self._fail('loop', exc)
             return None, None
         return np.array(rows), np.array(weights)
+
+    def _check_lid_energy(self, t, P, n0) -> None:
+        """The heat gained by the cells and the lid equals the boundary and source powers at
+        each accepted state, within ``LID_ENERGY_TOL`` of the largest of them."""
+        scale = np.maximum(np.max(np.abs(P[:, :4]), axis=1), 1.0)
+        bad = np.flatnonzero(~(np.abs(P[:, 6]) <= LID_ENERGY_TOL * scale))
+        if bad.size:
+            k = int(bad[0])
+            self._fail(
+                'lid_energy',
+                RuntimeError(
+                    f'lid invariant violated at step {n0 + k}, t={t[k]:.6e} yr: energy residual '
+                    f'{P[k, 6]:.6g} W against a power of {scale[k]:.6g} W'
+                ),
+            )
 
     def _batch_checks(self, t, y, n0) -> None:
         """The per-node checks of the batch path (the last-node checks run in ``result``)."""
@@ -782,7 +803,7 @@ class EnergyQuadrature:
             self._raise('rheo_range')
             if self.last_batch:
                 s._dSdt_single(t_last, y_last)
-            self._raise('lid_table', 'lid_thickness', 'loop')
+            self._raise('lid_table', 'lid_thickness', 'loop', 'lid_energy')
             if self.last_batch:
                 if s._n_lid and s._lid_active:
                     s._check_lid_step(self.lid_lo, self.n - 1, t_last)

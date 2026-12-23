@@ -149,7 +149,9 @@ def molten_column(n_nodes: int, lid: bool, times_yr, eos):
     return np.array(flux), t_ho
 
 
-def permanent_lid_column(n_nodes: int, times_yr, eos, start=None, deep: bool = False):
+def permanent_lid_column(
+    n_nodes: int, times_yr, eos, start=None, deep: bool = False, T_eq: float = 255.0
+):
     """Chained solves of the shell with the lid of the mush base.
 
     Parameters
@@ -161,6 +163,8 @@ def permanent_lid_column(n_nodes: int, times_yr, eos, start=None, deep: bool = F
         shell at time 0 without it, or a uniform melt fraction of 2 % in the deep column.
     deep : bool
         A conduction-only column of 406 km depth instead of the convecting 25 km shell.
+    T_eq : float
+        Equilibrium temperature [K] of the grey-body surface.
 
     Returns
     -------
@@ -180,6 +184,7 @@ def permanent_lid_column(n_nodes: int, times_yr, eos, start=None, deep: bool = F
             eos,
             float(t),
             t_prev,
+            T_eq,
             convection=not deep,
             mush_base=True,
             depth=4.06e5 if deep else 2.5e4,
