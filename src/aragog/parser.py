@@ -416,17 +416,24 @@ def read_structure_file(mesh: _MeshParameters) -> None:
     Raises
     ------
     ValueError
-        When a silicate mass fraction is not finite or lies outside (0, 1.01]. The upper bound
-        leaves room for a column scaled to a given silicate mass.
+        When a density is not positive and finite, or a silicate mass fraction is not finite or
+        lies outside (0, 1.01]. The upper bound leaves room for a column scaled to a given
+        silicate mass. ``mesh`` then keeps its arrays.
     """
     columns = np.loadtxt(mesh.eos_file, ndmin=2).T
-    mesh.eos_radius, mesh.eos_pressure, mesh.eos_density, mesh.eos_gravity = columns[:4]
-    mesh.eos_silicate_fraction = fraction = columns[5] if len(columns) > 5 else None
+    density, fraction = columns[2], columns[5] if len(columns) > 5 else None
+    if not np.all((density > 0.0) & (density < np.inf)):
+        raise ValueError(
+            f'{mesh.eos_file}: the density (column 3) must be positive and finite, '
+            f'got {density.min()} to {density.max()} kg/m^3'
+        )
     if fraction is not None and not np.all((fraction > 0.0) & (fraction <= 1.01)):
         raise ValueError(
             f'{mesh.eos_file}: the silicate mass fraction (column 6) must lie in (0, 1.01], '
             f'got {fraction.min()} to {fraction.max()}'
         )
+    mesh.eos_radius, mesh.eos_pressure, mesh.eos_density, mesh.eos_gravity = columns[:4]
+    mesh.eos_silicate_fraction = fraction
 
 
 @dataclass
@@ -476,6 +483,10 @@ class _PhaseMixedParameters:
                 'separation_buoyancy must be one of '
                 f'{SEPARATION_BUOYANCY_MODES}, got {self.separation_buoyancy!r}'
             )
+        rho = self.const_rho  # the mass of every cell in the constant-property mode
+        number = isinstance(rho, (int, float)) and not isinstance(rho, bool)
+        if self.const_properties and not (number and 0.0 < rho < np.inf):
+            raise ValueError(f'const_rho must be a positive finite number, got {rho!r}')
 
 
 _RHEOLOGY_FIELD_NAMES: frozenset[str] = frozenset(f.name for f in fields(SolidRheologyParams))

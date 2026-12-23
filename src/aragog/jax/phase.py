@@ -334,11 +334,12 @@ class MeshArrays(eqx.Module):
     d_dr_matrix: jax.Array  # d/dr transform
     quantity_matrix: jax.Array  # staggered-to-basic interpolation
 
-    # Geometry at basic nodes (N_basic,)
-    area: jax.Array  # [m^2]
+    area: jax.Array  # [m^2], at basic nodes
+    # Cells (N_staggered,)
     volume: jax.Array  # [m^3]
     cell_density: jax.Array  # [kg/m^3], mass over volume of each cell
     silicate_fraction: jax.Array  # [-], silicate mass over total mass of each cell
+    # Geometry at basic nodes (N_basic,)
     radii_basic: jax.Array  # [m]
     mixing_length: jax.Array  # [m]
     mixing_length_sq: jax.Array  # [m^2]
@@ -412,6 +413,9 @@ class MeshArrays(eqx.Module):
             if silicate_fraction is None
             else jnp.asarray(silicate_fraction)
         )
+        for name in ('cell_density', 'silicate_fraction'):
+            if getattr(self, name).shape != jnp.shape(volume):
+                raise ValueError(f'{name} must have one value per cell, like the volume')
         self.radii_basic = radii_basic
         self.mixing_length = mixing_length
         self.mixing_length_sq = mixing_length_sq

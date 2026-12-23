@@ -395,7 +395,10 @@ class Mesh:
         staggered_mass_coordinates: npt.NDArray = (
             self.basic.mass_radii[:-1] + 0.5 * self.basic.delta_mesh
         )
-        self.eos.set_staggered_effective_density(self.basic.radii)
+        if parameters.mesh.mass_coordinates or self._refined:
+            self.eos.set_staggered_effective_density(self.basic.radii)
+        mixed = parameters.phase_mixed
+        self._const_rho: float | None = mixed.const_rho if mixed.const_properties else None
         self.silicate_fraction: npt.NDArray = self.eos.get_silicate_fraction(self.basic.radii)
         if parameters.mesh.mass_coordinates:
             rb = self.basic.radii[:, 0]
@@ -437,8 +440,10 @@ class Mesh:
 
     @property
     def staggered_effective_density(self) -> npt.NDArray:
-        """Mass over volume of each cell [kg/m^3], from the structure density profile"""
-        return self.eos.staggered_effective_density
+        """Mass over volume of each cell [kg/m^3], from the structure density profile; with
+        ``phase_mixed.const_properties`` it is ``const_rho``."""
+        density = self.eos.staggered_effective_density
+        return density if self._const_rho is None else np.full_like(density, self._const_rho)
 
     @cached_property
     def basic_pressure(self) -> npt.NDArray:

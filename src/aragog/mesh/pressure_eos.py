@@ -6,8 +6,7 @@ from abc import ABC, abstractmethod
 
 import numpy as np
 import numpy.typing as npt
-from scipy.integrate import cumulative_trapezoid
-from scipy.interpolate import PchipInterpolator
+from scipy.interpolate import PchipInterpolator, PPoly
 
 from aragog.parser import _MeshParameters
 from aragog.utilities import FloatOrArray, positive_gravity
@@ -57,6 +56,10 @@ class EOS(ABC):
         """Mass [kg] between neighbouring ``basic_radii`` [m]."""
         return np.diff(self.get_mass_within_radii(basic_radii), axis=0)
 
+    @abstractmethod
+    def get_density_from_radii(self, radii: FloatOrArray) -> FloatOrArray:
+        """Density [kg/m^3] of the structure at ``radii`` [m]."""
+
     def get_silicate_fraction(self, basic_radii: npt.NDArray) -> npt.NDArray:
         """Silicate mass fraction of each cell between the ``basic_radii`` [m]: 1 here."""
         return np.ones_like(basic_radii[1:])
@@ -73,10 +76,12 @@ class EOS(ABC):
         ------
         ValueError
             When a cell mass is not positive, or the cell masses do not sum to the mantle mass
-            to 0.1 %.
+            to 0.1 %. The mantle mass here is a midpoint sum of the density over 4000 shells.
         """
         mass = self.get_cell_mass(basic_radii)
-        mantle = float(np.diff(self.get_mass_within_radii(basic_radii[[0, -1]]), axis=0).item())
+        shells, dr = np.linspace(*np.ravel(basic_radii[[0, -1]]), 4001, retstep=True)
+        r = shells[:-1] + 0.5 * dr
+        mantle = float(np.sum(4.0 * np.pi * r**2 * self.get_density_from_radii(r)) * dr)
         if not (np.all(mass > 0.0) and abs(mass.sum() - mantle) <= 1.0e-3 * mantle):
             raise ValueError(
                 f'cell masses from {mass.min():.6g} to {mass.max():.6g} kg with the sum '
@@ -180,17 +185,6 @@ class AdamsWilliamsonEOS(EOS):
         """
         self._basic_density = self.get_density_from_radii(basic_radii)
 
-    def get_cell_mass(self, basic_radii: npt.NDArray) -> npt.NDArray:
-        """Mass [kg] between neighbouring ``basic_radii`` [m] by 8-point Gauss-Legendre
-        quadrature of :meth:`get_mass_element`. The closed form of
-        :meth:`get_mass_within_radii` loses the mass of a thin cell to round-off when the
-        density hardly changes with depth."""
-        nodes, weights = np.polynomial.legendre.leggauss(8)
-        faces = np.ravel(basic_radii)
-        half = 0.5 * np.diff(faces)[:, None]
-        element = self.get_mass_element(faces[:-1, None] + half * (1.0 + nodes))
-        return (half * weights * element).sum(axis=1).reshape(basic_radii[1:].shape)
-
     def get_density(self, pressure: FloatOrArray) -> npt.NDArray:
         r"""Computes density from pressure (SPIDER parity):
 
@@ -264,14 +258,9 @@ class AdamsWilliamsonEOS(EOS):
         m(r) = 4\pi \int r^2 \rho_s \exp(\beta (R_s - r)) dr
         $$
 
-        The antiderivative is (matching SPIDER eos_adamswilliamson.c:191):
-
-        $$
-        M(r) = 4\pi \rho(r) \left( -\frac{2}{\beta^3} - \frac{r^2}{\beta}
-               - \frac{2r}{\beta^2} \right)
-        $$
-
-        where rho(r) = rhos * exp(beta*(R_s - r)).
+        by 16-point Gauss-Legendre quadrature, exact to round-off. The antiderivative that
+        SPIDER uses (eos_adamswilliamson.c:191) has terms in $1/\beta^3$ that cancel, and
+        returns round-off when the density hardly changes with depth.
 
         Args:
             radii: Radii
@@ -279,15 +268,10 @@ class AdamsWilliamsonEOS(EOS):
         Returns:
             Mass within radii (from inner_boundary to radii)
         """
-        beta = self._beta
-
-        def mass_integral(r: FloatOrArray) -> npt.NDArray:
-            rho = self.get_density_from_radii(r)
-            return 4.0 * np.pi * rho * (-2.0 / beta**3 - r**2 / beta - 2.0 * r / beta**2)
-
-        mass: npt.NDArray = mass_integral(radii) - mass_integral(self._inner_boundary)
-
-        return mass
+        nodes, weights = np.polynomial.legendre.leggauss(16)
+        half = 0.5 * (np.asarray(radii)[..., None] - self._inner_boundary)
+        element = self.get_mass_element(self._inner_boundary + half * (1.0 + nodes))
+        return np.sum(half * weights * element, axis=-1)
 
     def get_pressure_from_radii(self, radii: FloatOrArray) -> npt.NDArray:
         r"""Computes pressure from radii using SPIDER-parity exponential form:
@@ -370,11 +354,29 @@ class AdamsWilliamsonEOS(EOS):
         return radii
 
 
+def _shell_mass(radii: npt.NDArray, density: npt.NDArray) -> PPoly:
+    r"""Mass $4\pi\int r^2 \rho\,dr$ [kg] of a density that is linear between ``radii``.
+
+    The integral is exact: with $t = r - r_i$ and the slope $b$ of row $i$ the integrand is
+    $(r_i + t)^2 (\rho_i + b t)$. It is 0 at the second radius, the first row of the file.
+    """
+    r, rho, slope = radii[:-1], density[:-1], np.diff(density) / np.diff(radii)
+    powers = [slope, rho + 2.0 * r * slope, r * (2.0 * rho + r * slope), r**2 * rho]
+    mass = PPoly(4.0 * np.pi * np.array(powers), radii).antiderivative()
+    mass.c[-1] -= mass.c[-1, 1]
+    return mass
+
+
 class UserDefinedEOS(EOS):
     r"""User defined equation of state (EOS).
 
-    Pressure field and effective density field on staggered nodes provided by the user.
+    Pressure field and effective density field on staggered nodes provided by the user. The mass
+    of a cell is the exact integral of a density that is linear between the rows of the file.
     """
+
+    #: Largest part of the mantle thickness that a structure file can leave open at each end,
+    #: where the density and the silicate fraction keep the value of the last row.
+    OPEN_END = 0.01
 
     def __init__(
         self,
@@ -386,19 +388,23 @@ class UserDefinedEOS(EOS):
         self.set_basic_pressure(basic_radii)
         self.set_basic_density(basic_radii)
 
-        # Cumulative mass M(r) = integral_{r_eos[0]}^{r} 4 pi r^2 rho(r) dr,
-        # precomputed on the EOS radius grid so get_mass_within_radii is O(1).
-        # Anchored at r_eos[0]; differences M(r2) - M(r1) cancel the anchor.
         r_eos = np.asarray(settings.eos_radius)
-        rho_eos = np.asarray(settings.eos_density)
-        integrand = 4.0 * np.pi * r_eos**2 * rho_eos
-        cum_mass = cumulative_trapezoid(integrand, r_eos, initial=0.0)
-        self._interp_mass = PchipInterpolator(r_eos, cum_mass)
-        self._interp_silicate_mass = None
+        lo, hi = float(np.min(basic_radii)), float(np.max(basic_radii))
+        margin = self.OPEN_END * (hi - lo)
+        if r_eos[0] > lo + margin or r_eos[-1] < hi - margin:
+            raise ValueError(
+                f'the structure file from {r_eos[0]:.6g} m to {r_eos[-1]:.6g} m does not reach '
+                f'the ends of the mantle, {lo:.6g} m and {hi:.6g} m'
+            )
+        # one more row at each end holds the last value
+        self._radii = np.r_[r_eos[0] - 2.0 * margin, r_eos, r_eos[-1] + 2.0 * margin]
+        self._density = np.pad(np.asarray(settings.eos_density), 1, mode='edge')
+        self._mass = _shell_mass(self._radii, self._density)
+        self._silicate_mass = None
         fraction = getattr(settings, 'eos_silicate_fraction', None)
         if fraction is not None:
-            silicate = cumulative_trapezoid(integrand * fraction, r_eos, initial=0.0)
-            self._interp_silicate_mass = PchipInterpolator(r_eos, silicate)
+            silicate = self._density * np.pad(fraction, 1, mode='edge')
+            self._silicate_mass = _shell_mass(self._radii, silicate)
         self.set_staggered_effective_density(basic_radii)
 
     @property
@@ -459,17 +465,21 @@ class UserDefinedEOS(EOS):
         """
         self._basic_density = self._interp_density(basic_radii).reshape(-1, 1)
 
+    def get_density_from_radii(self, radii: FloatOrArray) -> npt.NDArray:
+        """Density [kg/m^3] at ``radii`` [m], linear between the rows of the file."""
+        return np.interp(radii, self._radii, self._density)
+
     def get_mass_within_radii(self, radii: FloatOrArray) -> npt.NDArray:
         r"""4pi-included cumulative mass M(r), anchored at the inner EOS radius.
 
         Mesh.get_planet_density and the mass-coordinate brentq loop use only
         differences M(r2) - M(r1), so the anchor cancels.
         """
-        return np.asarray(self._interp_mass(np.asarray(radii)))
+        return np.asarray(self._mass(np.asarray(radii)))
 
     def get_silicate_fraction(self, basic_radii: npt.NDArray) -> npt.NDArray:
         """Silicate mass over total mass of each cell between the ``basic_radii`` [m]."""
-        if self._interp_silicate_mass is None:
+        if self._silicate_mass is None:
             return super().get_silicate_fraction(basic_radii)
-        silicate = np.diff(self._interp_silicate_mass(basic_radii), axis=0)
+        silicate = np.diff(self._silicate_mass(basic_radii), axis=0)
         return silicate / self.get_cell_mass(basic_radii)

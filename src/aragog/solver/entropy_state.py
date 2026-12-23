@@ -307,13 +307,8 @@ class EntropyState:
         mesh = evaluator.mesh
         n_basic = mesh.basic.radii.size
         n_staggered = mesh.staggered.radii.size
-        # Mass over volume of each cell [kg/m^3], fixed between structure updates; the
-        # constant-property mode has one density for everything.
-        self.cell_density = (
-            np.full(n_staggered, phase_staggered._const_rho)
-            if phase_staggered._const_properties
-            else np.array(mesh.staggered_effective_density, dtype=float).ravel()
-        )
+        # Mass over volume of each cell [kg/m^3], fixed between structure updates.
+        self.cell_density = np.array(mesh.staggered_effective_density, dtype=float).ravel()
         self._silicate_fraction = np.ravel(mesh.silicate_fraction)
 
         # Cache flattened (1D) mesh arrays to avoid repeated
