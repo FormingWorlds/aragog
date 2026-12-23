@@ -238,6 +238,50 @@ def test_jax_rhs_matches_the_numpy_rhs_with_the_lid(core_bc, rheology, heating):
     )
 
 
+@pytest.mark.physics_invariant
+@pytest.mark.reference_pinned
+@pytest.mark.parametrize(
+    'T_heat, delta', [(None, 1.0), (700.0, 2.0)], ids=['steady', 'warming']
+)
+def test_lid_heat_rate_matches_the_numpy_rate_at_every_lid_weight(T_heat, delta):
+    """dE/dt of the lid agrees on both paths to 1e-12 of the terms it is the sum of, from full to
+    nearly no lid cover. At full cover it is the base flux minus the surface flux: 0 for the
+    steady lid (linear profile, base at the solidus, where the heat content is 0), so both paths
+    give round-off there, and positive for a lid with the heat content of 700 K."""
+    from aragog.solver.entropy_solver import SECS_PER_YEAR
+    from tests.test_lid_mush_base import _solver
+
+    s = _solver(
+        entropy_eos_copy(EOS_DIR),
+        outer=4,
+        F_atm=-200.0,
+        thin=True,
+        lid_delta_on=1.0,
+        surface_temperature=500.0,
+    )
+    f = _physical(_factory_rhs(s, s.jax_lid_params())[0], s._build_nondim_scales())
+    if T_heat is None:
+        heat = s._lid_hv.profile_heat(0.0, 500.0, s._lid_T_sol)
+    else:
+        heat = float(s._lid_hv.H(T_heat))
+    n, weights = s._n_stag, []
+    for dS, cells in ((10.0, 1), (20.0, 1), (60.0, 4), (90.0, 4), (105.0, 4), (130.0, 4)):
+        y = np.full(n + 2, 3050.0)
+        y[n - cells : n] = s._lid_S_sol + dS
+        y[-2:] = (delta, delta * heat)  # thickness [m], heat content [J/m^2]
+        want = float(s._dSdt_single(0.0, y)[-1])
+        w, surf = s._lid_last.rates.w, s._lid_last.surf
+        fluxes = w * (abs(surf.q_b) + abs(surf.F_s)) * SECS_PER_YEAR
+        bound = 1e-12 * (fluxes + abs(want))
+        assert abs(float(f(y)[-1]) - want) <= bound
+        if w == 1.0:
+            gain = (surf.q_b - surf.F_s) * SECS_PER_YEAR
+            assert abs(want - gain) <= bound
+            assert abs(gain) <= bound if T_heat is None else gain > bound
+        weights.append(w)
+    assert weights[0] == 1.0 and min(weights) < 0.1 and any(0.1 < w < 0.9 for w in weights)
+
+
 def test_jax_rhs_matches_the_numpy_rhs_with_the_lid_without_convection():
     """With ``energy.convection`` off neither right-hand side gives the lid base the
     boundary-layer flux: the lid rates agree to relative 1e-12. The top-cell rate is then the

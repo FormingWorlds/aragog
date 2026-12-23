@@ -1,15 +1,19 @@
-"""Build ``tests/reference/cvode_call_3099.npz``: the inputs of one CVODE call of a coupled run,
-with the equation-of-state tables cut to the window the call reaches, and its Radau reference.
+"""Build ``tests/reference/cvode_call_3099.npz`` and ``cvode_call_126106.npz``: each the inputs of
+one CVODE call of a coupled run, with the equation-of-state tables cut to the window the call
+reaches, and its Radau reference.
 
-The call runs from 3099.48 yr to 3132.65 yr of a PROTEUS run of 1 Earth mass (``core_bc =
+The first call runs from 3099.48 yr to 3132.65 yr of a PROTEUS run of 1 Earth mass (``core_bc =
 "energy_balance"``, onset law ``mlt_switch_width = 1e-8``, P-S tables from the PALEOS MgSiO3 unified
-table, record r22776069, 1350 pressures). aragog ebfa40d7 (branch ``tl/probe-133-ledger-c4``) saved
-its inputs as a pickle of the argument tree of ``aragog.solver.cvode_jax``: a dict with ``args =
-(data, (phase_params, eos_jax, None))``, ``t0``, ``t1``, ``y0``, ``tspan``, ``opts``, ``sc = (time
-scale, state scale, state offset)``, ``n`` and ``off``. The right-hand side of the stored tree is
-the same at that commit and at the commit that builds this file, except for the mass of a cell:
-the run took it from the table density of each state, the file holds the table density of the start
-state (:func:`with_cell_mass`), and the reference and the replay both use that constant mass.
+table, record r22776069, 1350 pressures), with inputs saved by aragog ebfa40d7. The second runs
+from 126,106.41 yr to 130,106.41 yr of a similar run with P-S tables from the PALEOS 2-phase MgSiO3
+tables, record r19680050, 1350 pressures, with inputs saved by aragog c56021e8. The input is a
+pickle of the argument tree of ``aragog.solver.cvode_jax``: a dict with ``args = (data,
+(phase_params, eos_jax, None))``, ``t0``, ``t1``, ``y0``, ``tspan``, ``opts``, ``sc = (time scale,
+state scale, state offset)``, ``n``, ``off`` and, for the second call, ``commit`` and ``table``.
+The right-hand side of the stored tree is the same at that commit and at the commit that builds
+this file, except for the mass of a cell: the runs took it from the table density of each state, the
+files hold the table density of the start state (:func:`with_cell_mass`), and the reference and the
+replay both use that constant mass.
 
 The tables keep every pressure up to 3 grid rows above the deepest mesh pressure. A melt table
 keeps the entropies from the liquidus to the cells, a solid table those of the solidus, and in
@@ -445,8 +449,11 @@ def main(src: str, dst: str) -> None:
     meta.update(
         kept_columns={k: int(v.shape[1]) for k, v in kept.items()},
         source_sha256=hashlib.sha256(raw).hexdigest(),
-        source_commit='ebfa40d7',
-        table='PALEOS MgSiO3 unified r22776069, P-S tables 1350 x 280 (melt), 1350 x 281 (solid)',
+        source_commit=c.get('commit', 'ebfa40d7'),
+        table=c.get(
+            'table',
+            'PALEOS MgSiO3 unified r22776069, P-S tables 1350 x 280 (melt), 1350 x 281 (solid)',
+        ),
         built_at_commit=sha,
         t0=t0,
         t1=t1,
