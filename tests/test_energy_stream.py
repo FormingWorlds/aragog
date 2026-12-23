@@ -436,17 +436,24 @@ def test_the_strict_table_guard_keeps_the_first_bad_node_of_a_later_chunk(monkey
         assert guard.error is None
 
 
-def test_the_table_guard_passes_over_an_empty_chunk():
+@pytest.mark.parametrize('strict', [False, True])
+def test_the_table_guard_passes_over_an_empty_chunk(strict):
     """An empty chunk sets neither a start time nor a failure; the next chunk is judged."""
     s = _ledger_solver(None)
     s._n_stag, s.entropy_eos = 2, SimpleNamespace(S_min=100.0, S_max=200.0)
-    s.parameters.solver.strict_accepted_range = False
+    s.parameters.solver.strict_accepted_range = strict
+    s.parameters.phase_mixed = SimpleNamespace(const_properties=False)
     s._stag_entropy = lambda y: np.asarray(y[:2])
     guard = st.TableGuard(s)
-    returns(guard.add, np.empty(0), np.empty((2, 0)))
+    empty = np.empty(0), np.empty((2, 0))
+    returns(guard.add, *empty)
     assert guard.t0 is None and guard.bad is None and guard.error is None
-    guard.add(np.array([3.0]), np.array([[150.0], [250.0]]))
-    assert guard.t0 == guard.bad[0] == 3.0 and 'cell 1 entropy 250' in guard.bad[1]
+    guard.add(np.array([3.0]), np.array([[150.0], [150.0]]))
+    returns(guard.add, *empty)
+    assert guard.t0 == 3.0 and guard.bad is None and guard.error is None
+    guard.add(np.array([4.0]), np.array([[150.0], [250.0]]))
+    assert guard.bad[0] == 4.0 and 'cell 1 entropy 250' in guard.bad[1]
+    assert (guard.error is not None) == strict
 
 
 @pytest.mark.parametrize('local', [('cold', 3.15e9), (None, None)])

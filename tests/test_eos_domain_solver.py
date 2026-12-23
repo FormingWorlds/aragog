@@ -961,7 +961,7 @@ def test_strict_outer_limit_keeps_the_first_excursion(hot, trace, rheology):
 
 
 def test_strict_message_names_only_the_first_state_of_the_call_as_the_call_start():
-    """A breach in the first state of a later chunk does not claim that a shorter step is no help."""
+    """The message and the error say that a shorter step is no help only for the first state."""
     from aragog.eos.domain import TableDomain
     from aragog.solver.energy_stream import TableGuard
 
@@ -976,7 +976,9 @@ def test_strict_message_names_only_the_first_state_of_the_call_as_the_call_start
     later.add(np.array([2.0]), outside)
     first.add(np.array([2.0]), outside)
     assert later.t0 == 1.0 and later.bad[0] == first.bad[0] == 2.0
-    assert 'at the call start' in first.bad[1] and 'at the call start' not in later.bad[1]
+    note = ' at the call start, a shorter step does not help'
+    assert note in first.bad[1] and note not in later.bad[1]
+    assert str(first.error) == first.bad[1] and str(later.error) == later.bad[1]
 
 
 @pytest.mark.parametrize('node', [0, -1])
@@ -1154,10 +1156,10 @@ def test_strict_limits_accept_a_uniform_state_at_the_limit_on_both_meshes(part, 
 
     eos = entropy_eos_copy(EOS_DIR)
     s = _solver(eos, end_cells=1.0e4 if thin_ends else 0.0)
-    assert (np.diff(s._r_basic_flat)[-1] < 2.0e4) == thin_ends
+    assert np.all((np.diff(s._r_basic_flat)[[0, -1]] < 2.0e4) == thin_ends)
     s.parameters.solver.strict_accepted_range = True
     # The cold limit applies to a solid and the hot limit to a liquid.
-    solid = 300.0, float(np.min(eos.solidus_entropy(s._P_basic_flat))) - 2.0
+    solid = float(eos.S_min) + 2.0, float(np.min(eos.solidus_entropy(s._P_basic_flat))) - 2.0
     liquid = float(np.max(eos.liquidus_entropy(s._P_basic_flat))) + 2.0, 12000.0
     lo, hi = liquid if hot else solid
     entropy = lo + part * (hi - lo)
