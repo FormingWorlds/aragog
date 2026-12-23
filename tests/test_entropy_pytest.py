@@ -498,10 +498,11 @@ class TestJgravSmoothing:
         out of the lowest cell stops when its melt is gone, and the Newton iteration of BDF then
         accepts a step that goes on below the solidus.
 
+        No cell may fall below its solidus by more than 1 % of the melting interval in any
+        accepted step: a cell without melt gives none to its neighbours.
+
         After 500 yr the column must have:
           - solver status 0,
-          - no cell below its solidus by more than 1 % of the melting interval: a cell without
-            melt gives none to its neighbours,
           - S_min well inside the table domain (S_min > S_EOS_min + 500 J/kg/K),
           - T_CMB above 1500 K, far above the edge of the tables,
           - no NaN in the final entropy profile,
@@ -555,7 +556,8 @@ class TestJgravSmoothing:
 
         solidus = np.ravel(entropy_eos.solidus_entropy(P_stag))
         interval = np.ravel(entropy_eos.liquidus_entropy(P_stag)) - solidus
-        assert np.all(S_final >= solidus - 0.01 * interval), (S_final - solidus) / interval
+        position = (sol.y - solidus[:, None]) / interval[:, None]
+        assert position.min() >= -0.01, position.min(axis=1)
         assert S_final.min() > entropy_eos.S_min + 500.0, (
             f'S_min {S_final.min():.1f} too close to table floor {entropy_eos.S_min:.1f}'
         )

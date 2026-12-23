@@ -13,6 +13,7 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from aragog.separation import (
+    CHECK_GRID,
     check_no_missing_phase,
     check_single_peak,
     face_flux,
@@ -97,7 +98,7 @@ def test_equal_cells_pass_a_change_on_from_1_side_only(x, scale):
 
     from_below, from_above = jax.grad(between, argnums=(0, 1))(x, x)
     slope = scale * (1.0 - 2.0 * x)
-    if (x < 0.5) == (scale > 0.0):  # the cell below sets the flux
+    if slope > 0.0:  # the cell below sets the flux
         assert (from_below, from_above) == (pytest.approx(slope), 0.0)
     else:
         assert (from_below, from_above) == (0.0, pytest.approx(slope))
@@ -133,8 +134,16 @@ def several_peaks(x):
         several_peaks,
         lambda x: -several_peaks(x),
         lambda x: np.where(x > 0.9, np.nan, x * (1.0 - x)),
+        lambda x: np.where(x == 0.5 + 1 / 8192, np.inf, x * (1.0 - x)),
+        lambda x: np.where(x == 0.5 + 1 / 8192, np.nan, 1e-12 * x * (1.0 - x)),
     ],
-    ids=['second peak', 'second peak, denser melt', 'hole in the table'],
+    ids=[
+        'second peak',
+        'second peak, denser melt',
+        'hole in the table',
+        'infinite where only the search looks',
+        'not a number where only the search looks',
+    ],
 )
 def test_a_law_without_a_single_peak_is_refused(law):
     """A second peak of either sign and a law that is not finite both stop the setup."""
@@ -146,10 +155,10 @@ def test_a_law_without_a_single_peak_is_refused(law):
 @pytest.mark.parametrize('end', [0.0, 1.0], ids=['solid', 'clear melt'])
 def test_a_second_peak_next_to_a_pure_phase_is_refused(end, distance):
     """A drag viscosity that drops within 1e-3 or 1e-5 of the solid or of the clear melt gives a
-    second peak there."""
+    second peak there, at up to half of the height of the main peak."""
 
     def law(x):
-        return x * (1.0 - x) * np.where(np.abs(x - end) < distance, 1e7, 1.0)
+        return x * (1.0 - x) * np.where(np.abs(x - end) < distance, 0.12 / distance, 1.0)
 
     with pytest.raises(ValueError, match='more than 1 peak'):
         check_single_peak(law, PRESSURE, LATENT)
@@ -176,25 +185,31 @@ def test_the_refusal_names_the_face_and_the_setting():
 
 
 @pytest.mark.parametrize('at', [0.25, 0.75], ids=['below the peak', 'above the peak'])
-def test_the_largest_accepted_dip_is_1e_6_of_the_peak(at):
-    """The parabola with a dip at 1 melt fraction, on each side of its peak of 0.25: a dip of
-    5e-7 of the peak passes and one of 2e-6 is refused."""
+def test_a_dip_may_change_the_heat_flux_by_1e_3_w_m2(at):
+    """The parabola with a dip at 1 melt fraction, on each side of its peak of 0.25 kg/m^2/s, at a
+    latent heat of 1e6 J/kg: a dip of 5e-4 W/m^2 passes and one of 2e-3 W/m^2 is refused."""
 
     def dipped(depth):
-        next_value = 255 * 769 / 1024**2  # parabola at the next melt fraction of the check
-        return lambda x: np.where(x == at, next_value - 0.25 * depth, x * (1.0 - x))
+        step = 1.0 / (CHECK_GRID - 1)
+        next_value = (0.25 - step) * (0.75 + step)  # parabola at the next point of the check
+        return lambda x: np.where(x == at, next_value - depth / 1e6, x * (1.0 - x))
 
-    check_single_peak(dipped(5e-7), PRESSURE, LATENT)
-    with pytest.raises(ValueError, match='a dip of 2e-06 of the peak'):
-        check_single_peak(dipped(2e-6), PRESSURE, LATENT)
+    check_single_peak(dipped(5e-4), PRESSURE, LATENT)
+    with pytest.raises(ValueError, match=r'an error of 0.002 W/m\^2'):
+        check_single_peak(dipped(2e-3), PRESSURE, LATENT)
 
 
-def test_a_flux_below_the_heat_floor_is_not_checked():
-    """The same 2 peaks pass where the largest heat flux is 2.5e-4 W/m^2, and fail above
-    1e-3 W/m^2."""
-    check_single_peak(several_peaks, PRESSURE, np.full(2, 1e-3))
-    with pytest.raises(ValueError):
-        check_single_peak(several_peaks, PRESSURE, np.full(2, 1e-2))
+def test_the_search_may_miss_the_peak_by_1e_6_of_its_height():
+    """A law with a flat top of 0.2 kg/m^2/s and 1 higher value on it, which the search does not
+    find: 5e-7 higher passes and 2e-6 higher is refused."""
+
+    def bump(height):
+        at = 0.5 + 5.0 / (CHECK_GRID - 1)
+        return lambda x: np.minimum(x * (1.0 - x), 0.2) * np.where(x == at, 1.0 + height, 1.0)
+
+    check_single_peak(bump(5e-7), PRESSURE, LATENT)
+    with pytest.raises(ValueError, match=r'an error of 0.2 W/m\^2'):
+        check_single_peak(bump(2e-6), PRESSURE, LATENT)
 
 
 def test_a_single_peak_passes():

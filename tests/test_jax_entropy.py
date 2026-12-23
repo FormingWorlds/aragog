@@ -1079,25 +1079,42 @@ class TestSolverParity:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+def test_cubic_hermite_is_16_x2_1_minus_x_2_and_0_in_a_pure_phase():
+    """The JAX cubic weight is 16 g^2 (1 - g)^2 for g in [0, 1] and exactly 0 outside."""
+    from aragog.jax.phase import PhaseParams, phase_boundary_smoothing
+
+    g = np.linspace(-0.5, 1.5, 21)
+    weight = np.asarray(
+        phase_boundary_smoothing(g, PhaseParams(phase_smoothing='cubic_hermite'))
+    )
+    x = np.clip(g, 0.0, 1.0)
+    np.testing.assert_allclose(weight, 16.0 * x**2 * (1.0 - x) ** 2, rtol=1e-13, atol=0.0)
+    assert weight.max() == pytest.approx(1.0, abs=1e-15) and g[weight.argmax()] == 0.5
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+def test_the_tanh_weight_is_half_in_a_pure_phase_and_1_in_the_mush():
+    """The JAX tanh weight is 1/2 at a melt fraction of 0 and of 1, 0.88 at 0.01 from each, and
+    1 to 1e-3 from 0.05 to 0.95, as (1 + tanh(d / 0.01)) / 2 at the distance d."""
+    from aragog.jax.phase import PhaseParams, phase_boundary_smoothing
+
+    x = np.array([0.0, 0.01, 0.05, 0.5, 0.95, 0.99, 1.0])
+    weight = np.asarray(phase_boundary_smoothing(x, PhaseParams(phase_smoothing='tanh')))
+    distance = np.minimum(x, 1.0 - x)
+    np.testing.assert_allclose(weight, 0.5 * (1.0 + np.tanh(distance / 0.01)), rtol=1e-12)
+    assert weight[[0, -1]].tolist() == [0.5, 0.5] and weight[2:5].min() > 0.999
+
+
 @needs_eos
 @pytest.mark.unit
 class TestJAXJgravSmoothing:
-    """Tests for the cubic Hermite Jgrav smoothing in the JAX path.
+    """Separation flux of the JAX path with both forms of the phase-boundary smoothing.
 
-    Mirrors the scipy-path TestJgravSmoothing in test_entropy_pytest.py.
-    A raw gravitational-separation mass flux ``rho * phi * (1-phi) * v_rel``
-    without smoothing drains the CMB cell's entropy off the PALEOS P-S
-    table domain in a single coupling step at first crystallisation.
-    The SPIDER-analogue cubic Hermite smoothing
-        smth = 16 * gphi^2 * (1 - gphi)^2    for gphi in [0, 1]
-    (where gphi is the un-truncated two-phase fraction at the staggered
-    cell below the interface) keeps the flux finite through the
-    transition. These tests lock in that behaviour under the diffrax
-    solvers.
-
-    See ``aragog/src/aragog/jax/phase.py::compute_fluxes`` for the
-    JAX implementation and ``aragog/src/aragog/solver/entropy_state.py``
-    for the scipy twin.
+    Mirrors TestJgravSmoothing of test_entropy_pytest.py. The factor ``x (1 - x)`` of the law makes
+    the flux 0 in a pure phase; the weight lowers it next to the solidus and the liquidus.
     """
 
     @staticmethod
@@ -1157,7 +1174,7 @@ class TestJAXJgravSmoothing:
             tfac_core_avg=1.147,
         )
 
-    def test_smoothing_vanishes_at_pure_phases(self, jax_eos):
+    def test_no_flux_leaves_a_solid_or_enters_a_clear_cell(self, jax_eos):
         """The mass flux is 0 above a solid cell and below a clear cell, and largest in the mush.
 
         The entropy profile goes from pure solid at the CMB (gphi = -0.2) through the mush to
@@ -1232,22 +1249,6 @@ class TestJAXJgravSmoothing:
             flux = compute_fluxes(S_stag, 0.0, jax_eos, params, mesh, jnp.zeros(20))
             total[phase_smoothing] = float(np.sum(np.abs(np.asarray(flux.mass_flux))))
         assert total['tanh'] > 1.05 * total['cubic_hermite'] > 0.0, total
-
-    def test_cubic_hermite_is_16_x2_1_minus_x_2_and_0_in_a_pure_phase(self):
-        """The JAX cubic weight is 16 g^2 (1 - g)^2 for g in [0, 1] and exactly 0 outside."""
-        from aragog.jax.phase import PhaseParams, phase_boundary_smoothing
-
-        g = np.linspace(-0.5, 1.5, 21)
-        weight = np.asarray(
-            phase_boundary_smoothing(g, PhaseParams(phase_smoothing='cubic_hermite'))
-        )
-        outside = (g <= 0.0) | (g >= 1.0)
-        assert np.all(weight[outside] == 0.0)
-        inside = g[~outside]
-        np.testing.assert_allclose(
-            weight[~outside], 16.0 * inside**2 * (1.0 - inside) ** 2, rtol=1e-13
-        )
-        assert weight.max() == pytest.approx(1.0, abs=1e-15) and g[weight.argmax()] == 0.5
 
 
 # ---------------------------------------------------------------------------

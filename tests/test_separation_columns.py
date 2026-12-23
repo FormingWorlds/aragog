@@ -286,11 +286,13 @@ def test_a_clear_cell_over_a_mush_loses_only_the_surface_flux(store, validation_
     s.solve()
     out = s._solution
     assert out.status == 0 and out.t[-1] == pytest.approx(3200.0)
-    for i in (0, -1):
-        s.dSdt(out.t[i], out.y[:, i])
-        from_below = abs(np.ravel(s.state.jgrav_heat)[-2])
-        print('separation heat into the top cell', from_below, 'W/m^2')
-        assert from_below < 1e-4 * store['pulse_scalars'][1]
+    below = np.empty((out.t.size, 2))  # separation and total heat flux below the top cell
+    for i, t in enumerate(out.t):
+        s.dSdt(t, out.y[:, i])
+        below[i] = np.ravel(s.state.jgrav_heat)[-2], np.ravel(s.state.heat_flux)[-2]
+    print('separation and total heat into the top cell', *below[[0, -1]], 'W/m^2')
+    print('largest size of the 2', np.abs(below).max(axis=0), 'W/m^2')
+    assert np.abs(below).max() < 1e-4 * store['pulse_scalars'][1]
     melt = s.entropy_eos.melt_fraction(s._P_stag_flat, out.y[: s._n_stag, 0])
     np.testing.assert_allclose(melt[-2:], [0.471, 0.987], rtol=0, atol=1e-3)
     top = out.y[s._n_stag - 1]
