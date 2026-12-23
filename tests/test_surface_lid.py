@@ -445,20 +445,24 @@ def test_first_knot_of_the_heat_content():
     assert table.first_knot == 300.0
 
 
-def _column(n=8, dr=1.0e3):
-    """Radii [m], cell temperature [K] and mesh conduction [W/m^2] of an uneven column."""
+def _column(T_ends=(1900.0, 700.0), n=8, dr=1.0e3):
+    """Radii [m], cell temperature [K], linear between the lowest and the top cell ``T_ends``,
+    and mesh conduction [W/m^2] of an uneven column."""
     r = 6.0e6 + np.cumsum(np.r_[0.0, dr * np.linspace(1.4, 0.7, n)])
-    r_stag, T = 0.5 * (r[1:] + r[:-1]), np.linspace(1900.0, 700.0, n)
+    r_stag, T = 0.5 * (r[1:] + r[:-1]), np.linspace(*T_ends, n)
     F = np.r_[0.0, 4.0 * -np.diff(T) / np.diff(r_stag), 0.0]
     return r, r_stag, T, F
 
 
 @pytest.mark.physics_invariant
-def test_the_crust_conducts_to_the_front_and_between_its_solid_cells():
-    """With 2 solid cells below a half-filled top cell, the faces of the crust carry
-    k dT / L with the hand-computed lengths, and the mesh keeps the faces below the front."""
-    r, r_stag, T, F = _column()
-    h, k, delta = np.diff(r), 4.0, 0.5 * (r[-1] - r[-2])
+@pytest.mark.parametrize('T_ends', [(1900.0, 700.0), (700.0, 1900.0)], ids=['cooled', 'heated'])
+@pytest.mark.parametrize('frac', [0.2, 0.79])
+def test_the_crust_conducts_to_the_front_and_between_its_solid_cells(frac, T_ends):
+    """With 2 solid cells below a top cell filled to ``frac`` by its lid, the faces of the crust
+    carry k dT / L with the hand-computed lengths, up or down, and the mesh keeps the faces below
+    the front."""
+    r, r_stag, T, F = _column(T_ends)
+    h, k, delta = np.diff(r), 4.0, frac * (r[-1] - r[-2])
     X = np.array([90.0, 80.0, 70.0, 40.0, 10.0, -1.0, -5.0, -60.0])
     F_new = F[2:-1] + sl.crust_link_change(X, T, r_stag, r, delta, k, F)
     np.testing.assert_array_equal(F_new[:3], F[2:5])
@@ -476,13 +480,15 @@ def test_the_crust_conducts_to_the_front_and_between_its_solid_cells():
 @given(
     X=st.lists(st.floats(min_value=-500.0, max_value=500.0), min_size=8, max_size=8),
     frac=st.floats(min_value=0.0, max_value=1.3),
+    T_ends=st.sampled_from([(1900.0, 700.0), (700.0, 1900.0), (900.0, 900.0)]),
 )
-def test_the_crust_link_is_bounded_and_ends_at_the_first_molten_cell(X, frac):
-    """For any cell entropies and any lid the change is finite, no face below the first cell
-    with melt changes, no conduction is longer than the 2 cells of the face, and the flux keeps
-    the sign of the temperature drop. The JAX call gives the same numbers."""
+def test_the_crust_link_is_bounded_and_ends_at_the_first_molten_cell(X, frac, T_ends):
+    """For any cell entropies and any lid the change is finite and no face below the first cell
+    with melt changes. The conduction length lies between the distance from the face to the upper
+    centre (or the lid base) and the 2 cells of the face, so the flux has the sign of the
+    temperature drop and is 0 without one. The JAX call gives the same numbers."""
     jnp = pytest.importorskip('jax.numpy')
-    r, r_stag, T, F = _column()
+    r, r_stag, T, F = _column(T_ends)
     X, h, k = np.array(X), np.diff(r), 4.0
     args = (X, T, r_stag, r, frac * h[-1], k, F)
     change = sl.crust_link_change(*args)
@@ -494,15 +500,20 @@ def test_the_crust_link_is_bounded_and_ends_at_the_first_molten_cell(X, frac):
     if molten.size:  # face i lies on top of cell i - 1; the crust is above the last molten cell
         assert np.all(change[: max(molten[-1] - 1, 0)] == 0.0)
     F_new, dT = F[2:-1] + change, T[1:-1] - T[2:]
-    longest = h[1:-1] + h[2:]
-    assert np.all(F_new >= k * dT / longest * (1.0 - 1e-12))
+    shortest = np.r_[0.5 * h[2:-1], min(max((1.0 - frac) * h[-1], 1.0e-3), 0.5 * h[-1])]
+    flux, up = F_new * np.sign(dT), k * np.abs(dT)
+    assert np.all(flux >= up / (h[1:-1] + h[2:]) * (1.0 - 1e-9))
+    assert np.all(flux <= up / shortest * (1.0 + 1e-9))
+    if T_ends[0] == T_ends[1]:
+        np.testing.assert_array_equal(F_new, 0.0)
 
 
 @pytest.mark.physics_invariant
 def test_the_solid_weight_is_continuous_and_reads_the_solidus():
-    """1 at and below the solidus, one half in the middle, 0 from the width on."""
-    got = [float(sl.solid_weight(x * sl.LID_SOLID_WIDTH)) for x in (-9.0, 0.0, 0.5, 1.0, 9.0)]
-    assert got == [1.0, 1.0, 0.5, 0.0, 0.0]
+    """1 at and below the solidus, linear to 0 at the width, 0 above it."""
+    xs = (-9.0, 0.0, 0.25, 0.5, 0.75, 1.0, 9.0)
+    got = [float(sl.solid_weight(x * sl.LID_SOLID_WIDTH)) for x in xs]
+    assert got == [1.0, 1.0, 0.75, 0.5, 0.25, 0.0, 0.0]
 
 
 @pytest.mark.physics_invariant
@@ -547,5 +558,5 @@ def test_the_melt_back_takes_the_melt_heat_and_the_rest_warms_the_fluid(
     assert r.ddelta == pytest.approx(front * (surf.q_b - F_b) / (rho * per_kg), rel=1e-12)
     assert r.F_fluid == pytest.approx(r.F_top + r.dE - dh * rho * r.ddelta, rel=1e-9, abs=1e-6)
     if F_b > surf.q_b and 0.0 <= dh <= dh_melt and front == 1.0:
-        kept = 1.0 - max(dh, 0.0) / max(dh_melt, sl.LID_DH_MIN)
+        kept = 1.0 - dh / per_kg
         assert F_b - r.F_fluid == pytest.approx(kept * (F_b - surf.q_b), rel=1e-6, abs=1e-6)
