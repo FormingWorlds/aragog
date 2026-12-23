@@ -135,6 +135,8 @@ The law of the first 5 cases is $F = -\rho\,T\,\kappa\,\partial S/\partial r$, w
 4. The 5 temperature profiles agree to 0.01 K.
 5. Melt collects at the top: the largest melt fraction rises from 0.49 to more than 0.99.
 
+The test compares the 5 starts for convection alone only. With the mixing flux on they agree too, because differences this small do not grow: their entropy gradients are far below the one at which eddies start to move heat (`energy.mlt_switch_width`).
+
 **How we know the right answer.** A closed column keeps its heat. The melt is lighter than the crystals at each pressure of this column, so melt carries its latent heat upward, from hot to cold. Convection also carries heat from hot to cold. Heat that moves this way raises the entropy, by the second law of thermodynamics.
 
 **Why it matters.** This is the state of a magma ocean that freezes. The 2 fluxes together decide how fast its top becomes clear melt and how much heat reaches the surface.
