@@ -96,28 +96,64 @@ _CV_ROOTFN_AVAILABLE = _CVODE_AVAILABLE
 SECS_PER_YEAR: float = _sp_constants.Julian_year
 
 
-def _cvode_newton_defaults(jacfn: 'Callable | None') -> dict:
-    """Return Newton controls for the Jacobian supplied to this call.
+_SHELL_FD_WARNING = (
+    'EntropySolver: CVODE computes the Jacobian of a call with a stratified core by finite '
+    'differences and by default uses it for several steps; the end state can then be wrong '
+    'without an error flag. Register a JAX CVODE factory and set use_jax_jacobian = true'
+)
+
+# Largest scale of the Newton error [K] and largest coefficient for the shell of a stratified core.
+_SHELL_NEWTON_ERROR = 1.0e-11
+_SHELL_NEWTON_COEF = 1.0e-2
+
+
+def _cvode_newton_defaults(jacfn: 'Callable | None', shell_atol: float | None = None) -> dict:
+    """Return the Newton controls of a call for its Jacobian and its core.
+
+    CVODE scales the Newton correction in its convergence test with an estimate of the convergence
+    rate. The estimate can fall by a factor of 0.3 per iteration, and by default up to 20 steps
+    pass before a setup of the linear solver resets it to 1. The iteration can then stop far from
+    the solution of the implicit step, with flag 0. A setup on every step resets the estimate. An
+    old Jacobian that is much stiffer than the present one also makes the correction too small; the
+    coefficient and the interval of the Jacobian limit this error but do not exclude it.
 
     Parameters
     ----------
     jacfn : callable or None
         Analytic Jacobian callback, or None for finite differences.
+    shell_atol : float or None
+        Largest absolute tolerance of the shell temperatures of a stratified core [K]; None
+        without a stratified core.
 
     Returns
     -------
     dict
-        Dimensionless convergence coefficient and step intervals for an
-        analytic Jacobian. An empty dictionary leaves the CVODE defaults
-        in effect for finite differences.
+        Step intervals of the setup and of the Jacobian, and the dimensionless convergence
+        coefficient where it is not the CVODE default of 0.1. An analytic Jacobian is new on every
+        step. A dense one by finite differences costs a right-hand side per state variable and
+        serves up to 50 steps; CVODE replaces it earlier when the iteration does not converge.
+
+        With an analytic Jacobian the coefficient of a stratified core is ``min(1e-2, 1e-11 K /
+        shell_atol)``. The iteration stops when the root mean square of its correction, in units
+        of the tolerance, is below a limit proportional to the coefficient. Coefficient times
+        tolerance is thus the scale of the error in a shell temperature, at most 1e-11 K; the error
+        of one cell can be larger. Two cells of the shell can convect on a departure from the
+        adiabat of 6e-10 K: an error of that size switches the convection off and on, and the step
+        size collapses. The upper limit holds because calls at a tolerance of 1e-11 K did not end
+        with 1e-3. CVODE adds to the tolerance ``rtol`` times the change of a temperature since the
+        start of the call, so the scale grows with a change above ``shell_atol / rtol``. With
+        finite differences the coefficient stays 0.1 and the Jacobian serves up to 10 steps.
     """
-    if jacfn is None:
-        return {}
-    return {
-        'nonlin_conv_coef': 1e-6,
-        'lsetup_frequency': 1,
-        'jac_eval_frequency': 1,
-    }
+    stratified = shell_atol is not None
+    interval = 1 if jacfn is not None else 10 if stratified else 50
+    options = {'lsetup_frequency': 1, 'jac_eval_frequency': interval}
+    if not stratified:
+        options['nonlin_conv_coef'] = 1e-4 if jacfn is None else 1e-6
+    elif jacfn is not None:
+        valid = 0.0 < shell_atol < np.inf  # CVODE refuses any other tolerance
+        limit = _SHELL_NEWTON_ERROR / shell_atol if valid else np.inf
+        options['nonlin_conv_coef'] = min(_SHELL_NEWTON_COEF, limit)
+    return options
 
 
 def _cvode_options(
@@ -156,7 +192,7 @@ def _cvode_options(
     banded : bool
         Use the banded linear solver instead of the dense one.
     jacfn : callable or None
-        Analytic Jacobian callback, or None to use the CVODE Newton defaults.
+        Analytic Jacobian callback, or None for finite differences.
 
     Returns
     -------
@@ -1945,11 +1981,13 @@ class EntropySolver:
 
         Notes
         -----
-        Finite differences and stratified cores use the CVODE defaults for
-        all three controls. With an analytic Jacobian and no stratified core,
-        the coefficient is 1e-6 and both update intervals are one step.
+        CVODE sets up the linear solver on every step. An analytic Jacobian is new on
+        every step, one by finite differences after at most 50 steps, or 10 steps with a
+        stratified core. The coefficient is 1e-6 with an analytic Jacobian and 1e-4 with
+        finite differences. With a stratified core it is ``min(1e-2, 1e-11 K / atol)`` with
+        an analytic Jacobian, for the absolute tolerance of the shell temperatures in the call,
+        and the CVODE default of 0.1 with finite differences.
         CVODE checks the Jacobian interval only at linear solver setup.
-        Set both intervals to one for a fresh Jacobian every step.
         Call without arguments to restore these defaults.
         """
         self._cvode_newton_options = newton_options(
@@ -2793,7 +2831,7 @@ class EntropySolver:
                 self._warn_once(
                     'core_stratification',
                     'core_module stratification is experimental: on CVODE an eroding layer '
-                    'stalls the solve, and in the verification against thermal_history the '
+                    'needs the analytic Jacobian, and in the verification against thermal_history the '
                     'centre temperature and the inner-core onset of the layer had not converged '
                     'at a relative tolerance of 1e-8; the solver.rtol a stratified run needs is '
                     'not measured, so compare the run with one at a tenfold tighter solver.rtol '
@@ -4358,6 +4396,27 @@ class EntropySolver:
         shell = self._core_shell()
         return 0 if shell is None else shell.n_cells
 
+    def _shell_atol(
+        self, atol: float | npt.NDArray, size: int, temperature_scale: float
+    ) -> float | None:
+        """Largest absolute tolerance [K] of the shell temperatures, None without a shell.
+
+        Parameters
+        ----------
+        atol : float or ndarray
+            Absolute tolerance in solver units, one value or one per state component.
+        size : int
+            Number of state components; the shell cells come last, before the lid states.
+        temperature_scale : float
+            Kelvin per solver unit of a temperature.
+        """
+        shell = self._core_shell()
+        if shell is None:
+            return None
+        end = size - self._n_lid
+        cells = np.broadcast_to(atol, size)[end - shell.n_cells : end]
+        return float(cells.max()) * temperature_scale
+
     def set_initial_shell_temperature(self, t_shell: npt.NDArray | None) -> None:
         """Set the shell temperatures [K] of a stratified core (a resume).
 
@@ -5289,6 +5348,7 @@ class EntropySolver:
         lid_rootfn: 'Callable | None' = None,
         nodes=None,
         join: bool = False,
+        temperature_scale: float = 1.0,
     ) -> 'OptimizeResult':
         """Integrate the entropy equation using SUNDIALS CVODE.
 
@@ -5335,6 +5395,8 @@ class EntropySolver:
             without it they are collected as ``energy_trace``.
         join : bool
             The call continues the last node of ``nodes``, so its start state is not added.
+        temperature_scale : float
+            Kelvin per unit of the core temperatures in ``y0`` and ``atol``; 1 for a state in K.
 
         Returns
         -------
@@ -5403,6 +5465,9 @@ class EntropySolver:
             else float(atol)
         )
 
+        shell_atol = self._shell_atol(atol_cvode, np.size(y0), temperature_scale)
+        if shell_atol is not None and cvode_jacfn is None:
+            self._warn_once('shell_fd_jacobian', _SHELL_FD_WARNING)
         # Only the local, quasi-steady equations admit a banded Jacobian.
         cvode_options = {
             'rtol': float(rtol),
@@ -5411,7 +5476,7 @@ class EntropySolver:
             'order': 2,
             'max_nonlin_iters': 10,
             'max_conv_fails': 25,
-            **({} if self._core_shell() is not None else _cvode_newton_defaults(cvode_jacfn)),
+            **_cvode_newton_defaults(cvode_jacfn, shell_atol),
             **getattr(self, '_cvode_newton_options', {}),
         }
         lid_nonlocal = bool(
@@ -6462,6 +6527,7 @@ class EntropySolver:
                 cvode_rhs_fn_override=cvode_rhs_override,
                 cvode_jacfn=cvode_jacfn,
                 phi_cap_rootfn=phi_cap_rootfn,
+                temperature_scale=self._T_ref,
             )
             spans = end_time > start_time
             D = self.state._convective_threshold
