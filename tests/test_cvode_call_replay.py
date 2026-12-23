@@ -192,6 +192,8 @@ def entropy_call(fix, rhs, jac, y0, atol, budget=None, temperature_scale=1.0):
     )
 
 
+@pytest.mark.physics_invariant
+@pytest.mark.reference_pinned
 def test_finite_differences_meet_both_radau_bounds(call):
     """Without an analytic Jacobian the cells and the CMB node meet the stored bounds too. With the
     CVODE defaults for the Newton controls the cells end 44 times outside theirs, with flag 0."""
@@ -204,6 +206,8 @@ def test_finite_differences_meet_both_radau_bounds(call):
     assert abs(node(fix, end) - node(fix, fix['yr'])) <= fix['tube_node']
 
 
+@pytest.mark.physics_invariant
+@pytest.mark.reference_pinned
 @pytest.mark.timeout(300)
 def test_the_newton_settings_of_a_stratified_core_on_a_mantle_with_finite_differences(call):
     """The Newton settings of a stratified core with finite differences, on this mantle without a
@@ -221,6 +225,8 @@ def test_the_newton_settings_of_a_stratified_core_on_a_mantle_with_finite_differ
     assert abs(node(fix, end) - node(fix, fix['yr'])) < 1.0
 
 
+@pytest.mark.physics_invariant
+@pytest.mark.reference_pinned
 @pytest.mark.timeout(300)
 def test_a_stratified_core_leaves_the_mantle_at_its_radau_reference():
     """A partially molten mantle with a molten top cell, over a stratified core that starts 50 K

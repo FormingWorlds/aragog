@@ -5,8 +5,12 @@ Module under test: ``aragog.solver.entropy_solver._cvode_options``.
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import numpy as np
 import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
 
 import aragog.solver.entropy_solver as es
 
@@ -46,13 +50,13 @@ def test_the_options_follow_the_solver_and_the_step_cap(atol, max_step, banded, 
     """The fixed BDF and Newton options, rtol, atol of the same shape and values as given (one
     value or one per component) with the given atol unchanged, the step budget, the banded or dense
     solver, and max_step_size only for a finite cap, in this order."""
-    given = np.copy(atol)
+    before = np.copy(atol)
     opts = es._cvode_options(1e-9, atol, 500, max_step, banded)
-    want = {**BASE, 'atol': given, **tail}
+    want = {**BASE, 'atol': before, **tail}
     assert list(opts) == list(want)
-    assert np.shape(opts['atol']) == np.shape(given)
+    assert np.shape(opts['atol']) == np.shape(before)
     np.testing.assert_equal(opts, want)
-    np.testing.assert_array_equal(atol, given)
+    np.testing.assert_array_equal(atol, before)
 
 
 def test_the_newton_controls_follow_the_jacobian():
@@ -63,3 +67,55 @@ def test_the_newton_controls_follow_the_jacobian():
     assert analytic == numerical | {'nonlin_conv_coef': 1e-6, 'jac_eval_frequency': 1}
     assert numerical == analytic | {'nonlin_conv_coef': 1e-4, 'jac_eval_frequency': 50}
     assert numerical['lsetup_frequency'] == analytic['lsetup_frequency'] == 1
+
+
+@pytest.mark.parametrize(
+    'shell_atol, coefficient',
+    [(1e-7, 1e-4), (1e-8, 1e-3), (1e-9, 1e-2), (1e-11, 1e-2)],
+    ids=['solid-mantle', 'melt', 'switch', 'tight'],
+)
+def test_the_coefficient_of_a_stratified_core_keeps_the_newton_error(shell_atol, coefficient):
+    """1e-11 K over the tolerance of the shell cells, and at most 1e-2. Finite differences keep the
+    CVODE default for every tolerance."""
+    analytic = es._cvode_newton_defaults(np.eye, shell_atol)
+    assert analytic['nonlin_conv_coef'] == pytest.approx(coefficient, rel=1e-12)
+    assert analytic['lsetup_frequency'] == analytic['jac_eval_frequency'] == 1
+    numerical = es._cvode_newton_defaults(None, shell_atol)
+    assert numerical == {'lsetup_frequency': 1, 'jac_eval_frequency': 10}
+
+
+@pytest.mark.physics_invariant
+@settings(deadline=None)
+@given(st.floats(1e-16, 1e3), st.floats(1.0, 1e6))
+def test_the_newton_error_of_a_shell_cell_has_a_limit_at_every_tolerance(atol, factor):
+    """The product of coefficient and tolerance is at most 1e-11 K, and one of the two limits holds.
+    A looser tolerance never gives a larger coefficient."""
+    coef = es._cvode_newton_defaults(np.eye, atol)['nonlin_conv_coef']
+    assert 0.0 < coef <= 1e-2
+    assert coef * atol <= 1e-11 * (1 + 1e-12)
+    assert coef == 1e-2 or coef * atol == pytest.approx(1e-11, rel=1e-12)
+    assert es._cvode_newton_defaults(np.eye, atol * factor)['nonlin_conv_coef'] <= coef
+
+
+@settings(deadline=None)
+@given(
+    n_mantle=st.integers(1, 5),
+    n_shell=st.integers(1, 5),
+    n_lid=st.sampled_from([0, 2]),
+    scale=st.floats(1.0, 1e4),
+    data=st.data(),
+)
+def test_the_shell_tolerance_is_the_smallest_of_the_shell_cells_in_kelvin(
+    n_mantle, n_shell, n_lid, scale, data
+):
+    """The entries of the mantle and of the lid states do not count, one value for all components
+    gives that value, and a state in units of ``scale`` kelvin gives ``scale`` times the entry."""
+    shell = data.draw(st.lists(st.floats(1e-14, 1e-3), min_size=n_shell, max_size=n_shell))
+    atol = np.concatenate([np.full(n_mantle, 1e-20), shell, np.full(n_lid, 1e-20)])
+    core = SimpleNamespace(n_cells=n_shell)
+    solver = SimpleNamespace(_core_shell=lambda: core, _n_shell=lambda: n_shell, _n_lid=n_lid)
+    shell_atol = es.EntropySolver._shell_atol
+    assert shell_atol(solver, atol, atol.size, scale) == pytest.approx(min(shell) * scale)
+    assert shell_atol(solver, shell[0], atol.size, scale) == pytest.approx(shell[0] * scale)
+    solver._core_shell = lambda: None
+    assert shell_atol(solver, atol, atol.size, scale) is None
