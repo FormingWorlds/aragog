@@ -256,7 +256,7 @@ def test_lid_heat_rate_matches_the_numpy_rate_at_every_lid_weight(T_heat, delta)
         F_atm=-200.0,
         thin=True,
         lid_delta_on=1.0,
-        lid_surface_temperature=500.0,
+        surface_temperature=500.0,
     )
     f = _physical(_factory_rhs(s, s.jax_lid_params())[0], s._build_nondim_scales())
     if T_heat is None:

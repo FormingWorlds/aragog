@@ -253,7 +253,9 @@ def test_heat_table_resolution(eos, monkeypatch):
     error = np.abs(heat.H(T) - heat_fine.H(T)).max() / np.abs(heat_fine.H(T)).max()
     assert error < 1.2e-3
     ends = (s._lid_S_sol, s._lid_S_liq, float(eos.S_max))
-    for low, high, limit in zip(ends, ends[1:], (6e-8, 4e-7)):
+    for low, high, n, limit in zip(ends, ends[1:], (512, 2048), (6e-8, 4e-7)):
+        intervals = [np.sum((low <= table.x) & (table.x < high)) for table in (W, W_fine)]
+        assert intervals == [n, 4 * n]
         S = np.linspace(low, high, 20001)
         assert np.abs(W(S) - W_fine(S)).max() < limit * np.abs(W_fine(S)).max()
 
