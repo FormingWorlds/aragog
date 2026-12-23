@@ -9,6 +9,7 @@ In this tutorial you switch on the sub-grid surface lid, run a short cooling ste
 - How to read the crust thickness and its temperatures from `SolverOutput`.
 - How the lid runs on a constant-property column under a fixed surface temperature, and how to check its energy.
 - How the open part of the surface follows the atmosphere in a call.
+- How the crust goes on into the mesh once it is thicker than the top cell.
 
 ## What you need
 
@@ -291,7 +292,56 @@ t = 0.3 yr: w = 0.221, dT_m = -0.768 K
 
 What to look at. With the fields, the planet starts the call at $F_\mathrm{atm}$, 5000 W/m². Without them it loses more, because the thin lid conducts 7523 W/m² over its part. The melt at the top then cools by 0.27 K and 0.77 K. The open part of the run equals the formula at both states. Its response is negative and small, -6.4 and -18.2 W/m²: a cooler melt warms the surface less, so the atmosphere takes less. Most of the drop of the open part comes from the term $w L$, which grows as $w$ rises. Without the fields the open part stays at $(1 - w) F_\mathrm{atm}$ and does not see the melt; that run reaches other states, so its weights differ.
 
+## 6. A crust thicker than the top cell
+
+What happens when the crust fills the top cell? With `lid_mush_base` the lid stays in the top cell, and the solid cells below it carry the rest of the crust (see [A crust thicker than the top cell](../Explanations/surface_lid.md#a-crust-thicker-than-the-top-cell)). To see this in a short run, `run_crust` makes the shell 5 km thick, so that a cell is 556 m thick, switches the convection off and starts every cell 2 J/kg/K above its solidus, with almost no melt left to freeze.
+
+The front lies in the first cell from the top that still holds melt. With $X$ the entropy of a cell above its solidus, the frozen fraction of that cell is $x = 1 - X_\mathrm{front} / X_\mathrm{below}$. The code needs melt in the cell below the front to read this fraction, and stops without it.
+
+```python
+def run_crust(end_yr):
+    text = (
+        config.replace('inner_radius = 3480000', 'inner_radius = 6366000')  # a shell 5 km thick
+        .replace('equilibrium_temperature = 255', 'equilibrium_temperature = 500')
+        .replace('convection = true', 'convection = false')
+        .replace('tol = 1e-8', 'tol = 1e-6')
+        .replace('subgrid_lid = true ', 'lid_mush_base = true\nsubgrid_lid = true ')
+    )
+    Path('crust.toml').write_text(text + '\n[phase_solid.rheology]\nenabled = true\n')
+    solver = EntropySolver.from_file(filename='crust.toml', eos_dir=eos_dir)
+    solver.parameters.solver.end_time = end_yr
+    solver.initialize()
+    P = np.ravel(solver.evaluator.mesh.staggered_pressure)
+    S_sol = solver.entropy_eos.solidus_entropy(P)
+    solver.set_initial_entropy(S_sol + 2.0)  # J/kg/K
+    solver.solve()
+    return solver.get_state(), S_sol
+
+
+for t in (200.0, 1000.0):
+    out, S_sol = run_crust(t)
+    X = (out.S_final - S_sol)[::-1]  # J/kg/K above the solidus, top cell first
+    depth = out.r_basic[-1] - out.r_basic[::-1]  # m, cell faces from the surface down
+    n = int(np.flatnonzero(X > 0.0)[0])  # solid cells above the front
+    assert X[n + 1] > 0.0, 'no melt below the front'
+    x = np.clip(1 - X[n] / X[n + 1], 0.0, 1.0)
+    front = depth[n] + x * (depth[n + 1] - depth[n]) if n else out.lid_delta
+    print(f't = {t:.0f} yr: lid {out.lid_delta:.0f} m, solid cells {n}, front {front:.0f} m deep')
+    print(f'  surface flux {out.heat_flux[-1]:.2f} W/m^2, rest of the top cell {out.T_stag[-1]:.0f} K')
+```
+
+The output (about 65 s):
+
+```text
+t = 200 yr: lid 331 m, solid cells 0, front 331 m deep
+  surface flux 28.28 W/m^2, rest of the top cell 1440 K
+t = 1000 yr: lid 444 m, solid cells 1, front 831 m deep
+  surface flux 12.05 W/m^2, rest of the top cell 1401 K
+```
+
+What to look at. At 200 years the crust is the lid alone. The rest of the top cell is at its solidus, 1440 K. At 1000 years the lid stands at its stop, 0.8 of the top cell or 444 m. The rest of the top cell is rock and has cooled to 1401 K, and the front lies in the second cell, 831 m deep. The front has moved 2.5 times deeper in 5 times the time, close to the factor $\sqrt{5}$ = 2.24 of a crust that grows with the square root of time, as in step 3, although it has left the top cell. The flux falls by a factor of 2.3.
+
 ## What next
 
-- [Surface lid](../Explanations/surface_lid.md) explains the two lid states, the profile and the hand-over to the mesh.
+- [Surface lid](../Explanations/surface_lid.md) explains the two lid states, the profile, the hand-over to the mesh and the crust that is thicker than the top cell.
 - [Surface lid validation](../Validation/surface_lid.md) compares the lid with textbook solutions.
