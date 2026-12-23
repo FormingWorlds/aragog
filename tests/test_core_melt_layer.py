@@ -698,25 +698,40 @@ def test_a_call_that_fails_leaves_the_shells_of_its_start(frozen):
     assert state.result == state.entry and state.save() == saved
 
 
+def _check_heat(core, flux, tol):
+    """The check of a call that books the core heat ``core`` [J] while ``flux`` [J] left the core
+    at its top, with the error scale ``tol`` [J] and no heat source in the core."""
+    from aragog.solver.entropy_solver import EntropySolver
+
+    solver = EntropySolver.__new__(EntropySolver)
+    solver.stop_early, solver._core_module_q_radio = False, 0.0
+    heat = dict(core=core, F_cmb=flux, core_tol=tol, F_cmb_step_avg=1.0)
+    solver._solution = OptimizeResult(t=np.array([0.0, 1.0]), energy_integrals=heat)
+    solver._check_core_heat()
+
+
 @pytest.mark.parametrize(
     ('booked', 'scale'), [(math.inf, 0.0), (1.0, math.inf), (1.0, math.nan), (math.nan, 0.0)]
 )
 def test_a_core_heat_that_is_not_finite_does_not_close(booked, scale):
     """The check of the core heat stops on a heat or a tolerance that is not finite, and passes
     a finite call that closes."""
-    from aragog.solver.entropy_solver import EntropySolver
-
-    solver = EntropySolver.__new__(EntropySolver)
-    solver.stop_early, solver._core_module_q_radio = False, 0.0
-
-    def call(core, flux, tol):
-        heat = dict(core=core, F_cmb=flux, core_tol=tol, F_cmb_step_avg=1.0)
-        solver._solution = OptimizeResult(t=np.array([0.0, 1.0]), energy_integrals=heat)
-        solver._check_core_heat()
-
-    call(1.0, -1.0, 0.0)
+    _check_heat(1.0, -1.0, 0.0)
     with pytest.raises(snow.CoreHeatError, match='does not close'):
-        call(booked, -2.0 if math.isinf(scale) else -1.0, scale)
+        _check_heat(booked, -2.0 if math.isinf(scale) else -1.0, scale)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('sign', [-1.0, 1.0])
+def test_the_core_heat_closes_to_a_thousandth_of_the_heat_flows(sign):
+    """A call can miss 0.1 % of the heat that crossed the core-mantle boundary and 10 times the
+    error scale of the core temperature, in each direction, and stops above that."""
+    flux = -4e28
+    _check_heat(-flux * (1.0 + 0.9e-3 * sign), flux, 0.0)
+    _check_heat(-flux * (1.0 + 2.9e-3 * sign), flux, 2e-4 * abs(flux))
+    for miss, tol in ((1.1e-3, 0.0), (3.1e-3, 2e-4 * abs(flux))):
+        with pytest.raises(snow.CoreHeatError, match='does not close'):
+            _check_heat(-flux * (1.0 + miss * sign), flux, tol)
 
 
 # -- roots -----------------------------------------------------------------------------------
