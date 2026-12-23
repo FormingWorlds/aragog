@@ -561,3 +561,57 @@ def test_free_order_needs_a_root_function_and_a_largest_step(binding, lacks):
     del options[lacks]
     with pytest.raises(ValueError, match='free_order'):
         binding.CVODE(decay, rtol=1e-6, atol=1e-9, free_order=True, **options)
+
+
+@pytest.mark.parametrize('highest', [1, 2])
+@pytest.mark.parametrize('stop', [0.0503, 0.1117, 0.7391])
+def test_a_root_search_leaves_the_limit_of_its_step(binding, limits_set, stop, highest):
+    """The limit depends on the step number and the order, not on the number of ``root`` calls.
+
+    CVODE calls ``root`` once per step and several times more in the step that holds the zero
+    at ``stop``. All calls of one step must set the same limit: the full one at order 2, and at
+    order 1 the full and the lowered one in turn, since a constant limit stops the change of
+    order again. A run that ends on a root must leave ``max_step_size`` as it was, so a repeat
+    gives the same steps bit by bit.
+    """
+    longest, by_step = 0.01, {}
+    lowered = longest * (1.0 - 1e-6)
+
+    def root(t, y, g):
+        """Zero at ``stop``; note the order and the limit that this call has just set."""
+        g[0] = np.tanh(40.0 * (stop - t))
+        now = binding._counter(solver._mem, 'LastOrder'), limits_set[-1]
+        by_step.setdefault(solver.num_steps, []).append(now)
+
+    solver = binding.CVODE(
+        decay, rtol=1e-6, atol=1e-9, rootfn=root, order=highest, max_steps=10**4,
+        max_step_size=longest, free_order=True,
+    )  # fmt: skip
+    runs = []
+    for _ in range(2):
+        limits_set.clear(), by_step.clear()
+        result = solver.solve([0.0, 1.0], np.ones(1))
+        assert result.flag == 2 and result.roots.t[0] == pytest.approx(stop, abs=1e-6)
+        assert limits_set[0] == longest
+        runs.append((result.roots.t[0], result.roots.y[0, 0], *limits_set))
+    calls = [len(v) for v in by_step.values()]
+    assert calls[-1] >= 3 and max(calls[1:-1]) == 1  # the search is inside the last step
+    assert all(len(set(v)) == 1 for v in by_step.values())
+    steps = [v[0] for v in by_step.values()]
+    assert {limit for q, limit in steps if q != 1} == {longest}
+    first = [limit for q, limit in steps if q == 1]
+    assert len(first) >= 2 and set(first) == {longest, lowered}
+    assert all(x != y for x, y in zip(first, first[1:]))
+    assert solver.settings['MaxStep'] == longest and runs[0] == runs[1]
+
+
+def test_without_free_order_the_limit_is_set_once(binding, limits_set):
+    """Only the set-up of the run writes the limit: the root callback never does."""
+
+    def root(t, y, g):
+        """No event."""
+        g[0] = 1.0
+
+    solver = binding.CVODE(decay, rtol=1e-6, atol=1e-9, rootfn=root, max_step_size=0.01)
+    assert solver.solve([0.0, 1.0], np.ones(1)).flag == 0 and solver.num_steps >= 100
+    assert limits_set == [0.01]

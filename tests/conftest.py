@@ -354,6 +354,20 @@ def keep_energy_trace(monkeypatch):
     monkeypatch.setattr(EntropySolver, 'keep_energy_trace', True)
 
 
+@pytest.fixture
+def limits_set(monkeypatch):
+    """List of every value that CVODE receives as its largest step, in order."""
+    seen, change = [], cvode.cvodes.CVodeSetMaxStep
+
+    def record(mem, limit):
+        """Note the limit, then set it."""
+        seen.append(limit)
+        return change(mem, limit)
+
+    monkeypatch.setattr(cvode.cvodes, 'CVodeSetMaxStep', record)
+    return seen
+
+
 @pytest.fixture(autouse=True, scope='module')
 def _free_jax_caches_per_file():
     """Free the compiled JAX programs each time a process leaves a test file."""

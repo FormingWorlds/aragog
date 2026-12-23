@@ -270,8 +270,13 @@ def _runs(eos, core_bc, end, flux, S0):
 
 
 @pytest.mark.parametrize('core_bc', ['quasi_steady', 'energy_balance'])
-def test_a_call_that_starts_at_90_yr_or_more_is_unchanged(eos, monkeypatch, core_bc):
-    """A slow start has no ``rate`` component: states, output times and segments are bit-equal."""
+def test_a_call_that_starts_at_90_yr_or_more_is_unchanged(
+    eos, monkeypatch, limits_set, core_bc
+):
+    """A slow start has no ``rate`` component: states, output times and segments are bit-equal.
+
+    CVODE receives its largest step once per segment and never during a run.
+    """
     armed = []
     arm = es._PhaseBoundarySegmentRoot.arm
     monkeypatch.setattr(
@@ -279,7 +284,26 @@ def test_a_call_that_starts_at_90_yr_or_more_is_unchanged(eos, monkeypatch, core
     )
     new, old = _runs(eos, core_bc, 1000.0, 1.0, _pick_mushy_S(eos))
     assert new.segments[0][2] >= 90.0 and not armed
+    assert len(limits_set) == len(new.segments) + len(old.segments)
     np.testing.assert_array_equal(new.t, old.t)
+    np.testing.assert_array_equal(new.y, old.y)
+    assert new.segments == old.segments and new.cvode_nst == old.cvode_nst
+
+
+def test_a_call_without_a_raise_never_changes_the_largest_step(eos, limits_set):
+    """200 yr from a 1 yr limit: ``rate`` is armed but no raise is possible before 800 yr.
+
+    The segment passes its limit to CVODE once, and the run is bit-equal to the present code.
+    """
+    S = _suddenly_cooled(eos, 1e4, spin=20.0)
+    limits_set.clear()
+    runs = _runs(eos, 'energy_balance', 200.0, 1e4, S)
+    new = next(runs)
+    seen = limits_set.copy()
+    old = next(runs)
+    t_ref = new.segments[0][2] / seen[0]  # the first segment sets the time unit
+    assert new.segments[0][2] == pytest.approx(1.0) and new.cvode_nst > 200
+    np.testing.assert_allclose(np.multiply(seen, t_ref), [h for _, _, h in new.segments])
     np.testing.assert_array_equal(new.y, old.y)
     assert new.segments == old.segments and new.cvode_nst == old.cvode_nst
 
