@@ -368,6 +368,7 @@ def test_newton_options(binding, monkeypatch, keys, analytic, core_bc, stratifie
         monkeypatch.setattr(binding.cvodes, setter, record)
     solver = EntropySolver.__new__(EntropySolver)
     solver._core_bc, solver._cvode_output_points, solver._max_steps = core_bc, 2, 100000
+    solver._warned = set()
     solver._core_module_budget = SimpleNamespace(
         shell=SimpleNamespace(n_cells=2) if stratified else None
     )
@@ -396,11 +397,11 @@ def test_newton_options(binding, monkeypatch, keys, analytic, core_bc, stratifie
         solver.set_cvode_newton_options(**{k: _OPTIONS[k][1] for k in keys})
     integrate(0.0, 1e-8)
     assert calls == []
-    defaults = (
-        {}
-        if stratified or not analytic
-        else {'NonlinConvCoef': 1e-6, 'LSetupFrequency': 1, 'JacEvalFrequency': 1}
-    )
+    interval = {(True, True): 1, (True, False): 1, (False, True): 10, (False, False): 50}
+    defaults = {'LSetupFrequency': 1, 'JacEvalFrequency': interval[analytic, stratified]}
+    coefficient = {(True, True): 1e-2, (True, False): 1e-6, (False, False): 1e-4}
+    if (analytic, stratified) in coefficient:
+        defaults['NonlinConvCoef'] = coefficient[analytic, stratified]
     expected = defaults | dict(_OPTIONS[k] for k in keys)
     for rtol in (1e-8, 1e-7):
         integrate(1.0, rtol)

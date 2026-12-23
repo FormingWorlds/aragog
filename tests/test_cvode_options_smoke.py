@@ -23,6 +23,9 @@ BASE = {
     'order': 2,
     'max_nonlin_iters': 10,
     'max_conv_fails': 25,
+    'lsetup_frequency': 1,
+    'jac_eval_frequency': 50,
+    'nonlin_conv_coef': 1e-4,
 }
 SOLVERS = {
     'quasi_steady': {'linsolver': 'band', 'lband': 2, 'uband': 2},
@@ -134,3 +137,117 @@ def test_stratified_shell_newton_failures(monkeypatch):
     default, strict = failures
     assert strict > 0
     assert default == 0
+
+
+T_CORE = 5344.0  # temperature of the convecting core [K], held in these calls
+
+
+@pytest.fixture(scope='module')
+def coupled_run_shell():
+    """Core shell of a coupled run of 1 Earth mass at 598 kyr, with its rates [K/yr] and their
+    derivative [1/yr] as functions of the cell temperatures [K] and the CMB heat flow [W]."""
+    import jax
+
+    from aragog.core import GaussianCoreProfiles
+    from aragog.core.layer import CoreShell
+
+    profiles = GaussianCoreProfiles(
+        rho_cen=13320.53,
+        length_scale=7087.583e3,
+        r_cmb=3416.56e3,
+        p_cmb=120.3684e9,
+        alpha=1.35e-5,
+        c_p=840.0,
+    )
+    shell = CoreShell(profiles, 130.0)
+
+    def rates(temperature, q_cmb):
+        return shell.rates(temperature, T_CORE, q_cmb)[0] * es.SECS_PER_YEAR
+
+    return shell, jax.jit(rates), jax.jit(jax.jacfwd(rates))
+
+
+def _shell_call(shell_programs, start, q_cmb, years, seed, atol=1e-7):
+    """Integrate the shell from the temperatures ``start`` [K], shifted by up to 1e-10 K, with the
+    relative tolerance of the coupled run (1e-8) and by default its absolute one (1e-7 K). The call
+    must end within 500 steps. Returns the end temperatures [K]."""
+    from types import SimpleNamespace
+
+    shell, rates, derivative = shell_programs
+
+    def jacobian(t, y, f, matrix):
+        """Supply the analytic shell Jacobian [1/yr]."""
+        matrix[:] = derivative(y + start, q_cmb)
+        return 0
+
+    solver = es.EntropySolver.__new__(es.EntropySolver)
+    solver._core_bc = 'core_module'
+    solver._core_module_budget = SimpleNamespace(shell=shell)
+    solver._cvode_output_points, solver._max_steps = 2, 500
+    result = solver._solve_cvode(
+        start_time=0.0,
+        end_time=years,
+        y0=1e-10 * np.random.default_rng(seed).uniform(-1.0, 1.0, shell.n_cells),
+        atol=atol,
+        rtol=1e-8,
+        max_step=np.inf,
+        rhs=lambda t, y: rates(y + start, q_cmb),
+        cvode_jacfn=jacobian,
+    )
+    assert result.cvode_flag == 0, result.message
+    assert result.t[-1] == years
+    return result.y[:, -1] + start
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('seed', [1, 3, 4])
+@pytest.mark.parametrize('q_cmb', [20.0e12, 32.1e12], ids=['20 TW', '32.1 TW'])
+def test_a_convecting_core_shell_ends_within_its_step_limit(coupled_run_shell, q_cmb, seed):
+    """On its adiabat, which conducts 18.2 TW, the shell takes the CMB heat flow of the coupled run
+    (32.1 TW) or one just above the adiabatic flow for 1400 yr: the call ends within 500 steps, and
+    the heat flow through every face is then the CMB heat flow. The uppermost pair of cells convects
+    on a departure from the adiabat of 6e-10 K (20 TW) and 2e-9 K (32.1 TW), so a larger Newton
+    error switches it off and on."""
+    shell = coupled_run_shell[0]
+    adiabat = np.asarray(shell.adiabatic_profile(T_CORE))
+    end = _shell_call(coupled_run_shell, adiabat, q_cmb, 1400.0, seed)
+    np.testing.assert_allclose(shell.face_fluxes(end, T_CORE, q_cmb), q_cmb, rtol=1e-2)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.reference_pinned
+@pytest.mark.parametrize('seed', [1, 2])
+def test_an_eroding_core_layer_ends_within_its_step_limit(coupled_run_shell, seed):
+    """A stable layer of 97 km, 16 K warmer than the adiabat at the CMB, takes 32 TW for 10 kyr:
+    the call ends within 500 steps, the layer is then thinner, and every cell is within 1e-4 K of a
+    BDF solution of SciPy at a relative tolerance of 1e-10."""
+    from scipy.integrate import solve_ivp
+
+    shell, rates, derivative = coupled_run_shell
+    depth = shell.profiles.r_cmb - np.asarray(shell.r_cells)
+    excess = 16.0 * np.clip(1.0 - depth / 96.0e3, 0.0, None) ** 2
+    start = np.asarray(shell.adiabatic_profile(T_CORE)) + excess
+    q_cmb, years = 32.0e12, 1.0e4
+    end = _shell_call(coupled_run_shell, start, q_cmb, years, seed)
+    base = [float(shell.layer_base(temperature, T_CORE)) for temperature in (start, end)]
+    assert base[1] - base[0] > 1.0e3
+    reference = solve_ivp(
+        lambda t, y: np.asarray(rates(y + start, q_cmb)),
+        (0.0, years),
+        np.zeros(start.size),
+        method='BDF',
+        jac=lambda t, y: np.asarray(derivative(y + start, q_cmb)),
+        rtol=1e-10,
+        atol=1e-7,
+    )
+    assert reference.success
+    assert reference.y[-1, -1] < -1.0  # the top cell cools
+    np.testing.assert_allclose(end - start, reference.y[:, -1], rtol=0.0, atol=1e-4)
+
+
+@pytest.mark.parametrize('atol', [0.0, -1e-8, np.nan, np.inf])
+def test_a_shell_tolerance_that_cvode_refuses_is_refused_by_name(coupled_run_shell, atol):
+    """The coefficient that follows the tolerance does not hide the check of the tolerance."""
+    start = np.asarray(coupled_run_shell[0].adiabatic_profile(T_CORE))
+    with pytest.raises(ValueError, match='atol must be a positive'):
+        _shell_call(coupled_run_shell, start, 32.1e12, 1.0, 1, atol)
