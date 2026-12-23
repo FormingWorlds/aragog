@@ -610,6 +610,32 @@ def test_a_gap_at_an_end_of_the_mantle_continues_the_profile(end, gap):
 
 
 @pytest.mark.physics_invariant
+@pytest.mark.parametrize('end', ['bottom', 'top'])
+@pytest.mark.parametrize(
+    ('inner', 'last', 'good'),
+    [(1.0, 0.2, False), (0.95, 1.0, False), (1.01, 1.01, True), (0.9, 0.95, True)],
+)
+def test_a_silicate_fraction_continued_out_of_its_range_is_refused(end, inner, last, good):
+    """A silicate column that changes fast at an end continues into the gap there below 0, where
+    the radiogenic heat would be negative, or above 1.01. The mesh refuses it by name; a column
+    that stays in the range up to the end of the mantle is accepted, also at its bound."""
+    from aragog.mesh.pressure_eos import UserDefinedEOS
+
+    lo, hi, n = 3.48e6, 6.371e6, 40
+    rows = lo + (hi - lo) * (np.arange(n) + 0.5 * (end == 'bottom')) / (n - 0.5)
+    fraction = np.full(n, inner)
+    fraction[0 if end == 'bottom' else -1] = last
+    faces = _earth_radii(160).reshape(-1, 1)
+    eos = UserDefinedEOS(_structure(rows, np.full(n, 4200.0), fraction), faces)
+    if good:
+        cells = eos.get_silicate_fraction(faces)
+        assert np.all((cells > 0.0) & (cells <= 1.01 + 1e-9))
+    else:
+        with pytest.raises(ValueError, match='silicate mass fraction'):
+            eos.get_silicate_fraction(faces)
+
+
+@pytest.mark.physics_invariant
 @settings(max_examples=100, deadline=None)
 @given(
     n=st.integers(10, 300),

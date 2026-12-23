@@ -506,6 +506,20 @@ def test_a_structure_file_must_reach_both_ends_of_the_mantle(tmp_path, end, gap,
             np.testing.assert_array_equal(getattr(mesh, name), column)
 
 
+@pytest.mark.parametrize('end', ['bottom', 'top'])
+def test_a_gap_of_exactly_one_row_spacing_is_accepted(tmp_path, end):
+    """Rows that lack exactly the last one leave a gap equal to their spacing. The two numbers
+    then differ by round-off, up or down with the number of rows; every such file is read."""
+    from aragog.parser import read_structure_file
+
+    mesh = _build(core_bc='quasi_steady', outer_bc=1, inner_bc=2).mesh
+    for n in range(10, 60):
+        path = write_structure(tmp_path / f'{n}.dat', r=_rows_with_a_gap(n, end, 1.0, 2.0))
+        mesh = replace(mesh, eos_method=2, eos_file=str(path))
+        read_structure_file(mesh)
+        assert mesh.eos_radius.size == n
+
+
 @pytest.mark.parametrize('row', [0, 20, -1])
 @pytest.mark.parametrize('bad', ['nan', 'inf', '-inf', 'repeated', 'one row'])
 def test_radii_that_are_not_finite_or_do_not_rise_are_refused(tmp_path, row, bad):
