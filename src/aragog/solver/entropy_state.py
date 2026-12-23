@@ -474,13 +474,15 @@ class EntropyState:
 
     def _separation_flux(self, eta_eff: npt.NDArray | None) -> npt.NDArray:
         """Separation mass flux at the interior faces [kg/m^2/s] (:mod:`aragog.separation`)."""
-        gphi = (self._entropy_staggered - self._S_sol_stag) / self._dS_phase_stag
-        self._phi_sep_stag = np.clip(gphi, 0.0, 1.0)
+        # The interval has the floor of EntropyEOS.melt_fraction, so a cell is clear in both.
+        interval = np.maximum(self._S_liq_stag - self._S_sol_stag, 1.0e-10)
+        position = (self._entropy_staggered - self._S_sol_stag) / interval
+        x = self._phi_sep_stag = np.clip(position, 0.0, 1.0)
         law = self.separation_law(None if eta_eff is None else eta_eff[1:-1])
-        peak = self._separation_peak
-        if peak is None or eta_eff is not None:
-            peak = self._separation_peak = peak_melt_fraction(law, gphi.size - 1)
-        return face_flux(law, self._phi_sep_stag[:-1], self._phi_sep_stag[1:], peak)
+        moves = eta_eff is not None and self.phase_basic._separation_viscosity == 'mixture'
+        if self._separation_peak is None or moves:
+            self._separation_peak = peak_melt_fraction(law, x.size - 1)
+        return face_flux(law, x[:-1], x[1:], self._separation_peak)
 
     def _ensure_basic_phase_boundary_cache(self) -> None:
         """Populate or refresh the cached phase-boundary data at basic nodes.
@@ -1026,7 +1028,7 @@ class EntropyState:
         )
 
         # No mass crosses the CMB or the surface, and const_properties has no phase contrast.
-        if self._grav_sep and not getattr(self.phase_basic, '_const_properties', False):
+        if self._grav_sep and not self.phase_basic._const_properties:
             self._mass_flux[1:-1] = self._separation_flux(
                 self._eta_eff_basic if rheo_enabled else None
             )

@@ -81,8 +81,7 @@ class EnergyConfig:
 
     Defaults are aligned with the PROTEUS production path
     (SUNDIALS CVODE + JAX analytic Jacobian + tanh phase smoothing
-    with the bottom-up gravitational-separation gate enabled and a
-    phase-dependent eddy-diffusivity floor of 10 m^2/s).
+    and a phase-dependent eddy-diffusivity floor of 10 m^2/s).
 
     Parameters
     ----------

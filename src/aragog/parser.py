@@ -902,7 +902,7 @@ class Parameters:
                 )
             if dataclass_ is _PhaseParameters:
                 _reject_flat_rheology(section_name, section, f' of {path.name}')
-            if dataclass_ is _EnergyParameters:
+            if dataclass_ is _EnergyParameters and isinstance(section, dict):
                 _reject_removed_energy_keys(section, f' of {path.name}')
             try:
                 if dataclass_ is _BoundaryConditionsParameters:
@@ -964,7 +964,7 @@ class Parameters:
                     f' of {Path(filenames[0]).name}',
                 )
             if dataclass_ is _EnergyParameters and parser.has_section(section_name):
-                keys = [k for k, _ in parser.items(section_name)]
+                keys = parser.options(section_name)
                 _reject_removed_energy_keys(keys, f' of {Path(filenames[0]).name}')
             if dataclass_ is _BoundaryConditionsParameters and parser.has_option(
                 section_name, 'lid_surface_temperature'

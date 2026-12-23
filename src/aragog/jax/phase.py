@@ -1316,7 +1316,7 @@ def compute_fluxes(
         params.grav_sep > 0.0,
         separation_flux,
         lambda x: jnp.zeros(x.size - 1),
-        jnp.clip(gphi_stag, 0.0, 1.0),
+        eos.melt_fraction(mesh.P_stag, S_stag),
     )
     mass_flux = jnp.zeros_like(S_basic).at[1:-1].set(jgrav)
 
