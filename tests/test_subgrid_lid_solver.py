@@ -1420,7 +1420,7 @@ def test_handover_leaves_exact_zero_lid_states(eos):
         sc = build()
         off, ss = sc.state_offset.copy(), sc.state_scale
         for k in range(1, 1000):
-            off[-1] = sc.state_offset[-1] * (1.0 + k * 1e-6)
+            off[-1] = sc.state_offset[-1] * (1.0 + k * 1e-3)
             if (0.0 - off[-1]) / ss[-1] * ss[-1] + off[-1] != 0.0:
                 return NonDimScales(state_scale=ss, t_ref=sc.t_ref, state_offset=off)
         pytest.fail('no energy offset with an inexact round trip of 0')

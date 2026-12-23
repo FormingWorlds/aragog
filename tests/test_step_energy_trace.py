@@ -652,11 +652,12 @@ def _heated_bower_call(tidal_rate=None, **source):
     assert (s.state._pb_cache_hits, s.state._pb_cache_misses) == (0, 0)
     d, t = s._solution.energy_integrals, s._solution.t
     mass = float(np.dot(np.ravel(s.evaluator.mesh.staggered_effective_density), s._volume_flat))
-    # The heat the RHS adds follows the live cell mass, so the budget closes with Q_radio and
-    # Q_tidal (measured 7.1e-5 radiogenic, 6.9e-5 tidal); the source is 6.5x |state_heat|.
+    # The source is over 50 times the net heat change, so the tolerance scales with the source
+    # (measured 8e-6 of it: the table temperature against the blended one of the capacity).
     heat = d['Q_radio'] + d['Q_tidal']
-    assert abs(heat) > 3.0 * abs(d['state_heat'])
-    assert d['F_int'] + d['F_cmb'] + heat == pytest.approx(d['state_heat'], rel=5e-4)
+    assert abs(heat) > 50.0 * abs(d['state_heat'])
+    budget = d['F_int'] + d['F_cmb'] + heat
+    assert budget == pytest.approx(d['state_heat'], rel=0.0, abs=2e-5 * abs(heat))
     assert abs(d['solver_residual']) < 1e-9 * abs(d['F_int'])
     return d, float(t[0]), float(t[-1]), mass
 
@@ -677,7 +678,7 @@ def test_radiogenic_energy_matches_the_decay_integral():
     d, t0, t1, mass = _heated_bower_call(radionuclides=[iso])
     k = np.log(2) / 3e4
     exact = mass * 1e-3 / k * (np.exp(-k * t0) - np.exp(-k * t1)) * es.SECS_PER_YEAR
-    assert d['Q_radio_cons'] == pytest.approx(exact, rel=1e-8)
+    assert d['Q_radio'] == pytest.approx(exact, rel=1e-8)
     assert d['Q_tidal'] == d['Q_tidal_cons'] == 0.0
 
 
@@ -697,7 +698,7 @@ def test_tidal_energy_follows_a_time_varying_rate():
         * ((t1 - t0) + 0.5 * (np.cos(w * t0) - np.cos(w * t1)) / w)
         * es.SECS_PER_YEAR
     )
-    assert d['Q_tidal_cons'] == pytest.approx(exact, rel=1e-5)
+    assert d['Q_tidal'] == pytest.approx(exact, rel=1e-5)
     assert d['Q_radio'] == d['Q_radio_cons'] == 0.0
 
 

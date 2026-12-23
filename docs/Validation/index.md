@@ -2,6 +2,7 @@
 
 This tab lists the tests that compare Aragog with an independent result: a published benchmark, an analytical limit or a second implementation. Each case in the table carries the `reference_pinned` marker. Where a page section exists, the table links it.
 
+- [Mass of a mantle cell](cell_mass.md): the cell masses against the integral of the structure profile, the cooling time of a column of one temperature against the radiation law, the heat of the cells against the heat through the surface, and the radiogenic power when water leaves the mantle.
 - [Core](core.md): the core module against Nimmo (2015a)[^cite-nimmo2015a] and Nimmo (2015b)[^cite-nimmo2015b], the `leeds` and `leeds_thermal` models of thermal_history (Greenwood et al. (2021)[^cite-greenwood2021]) and analytical limits.
 - [Core temperature law](core_adiabat.md) compares temperatures, slopes and heat flow with pure liquid iron data.
 - [Core alloy liquidus](core_alloy_liquidus.md): the liquidus of iron with S, C and O. At high pressure it is checked against the liquidus curves and eutectic points of Mori et al. (2017)[^cite-mori2017], Mashino et al. (2019)[^cite-mashino2019] and Oka et al. (2019)[^cite-oka2019]. From 1 bar to 25 GPa the eutectic is checked against Fei et al. (1997)[^cite-fei1997] and 12 eutectic check points (measured points, fit values and bounds), and the liquidus against Buono & Walker (2011)[^cite-buono2011] and Chen et al. (2008)[^cite-chen2008]. The page also checks the rule for several light elements, the slope of the liquidus against pressure, the 2 reads of every curve taken from a figure and the join of the S and C eutectic compositions to their 330 GPa anchors.
@@ -19,6 +20,10 @@ This tab lists the tests that compare Aragog with an independent result: a publi
 
 | Process | Case | Test | Reference | Tolerance | Page |
 |---|---|---|---|---|---|
+| Mass of a cell | Mass of the structure | `tests/test_cell_mass_validation.py::test_the_cell_masses_close_on_the_mantle_mass_of_the_structure` | Integral of the stored structure profiles | 0.2 % per cell, 0.1 % for the mantle | [Mass of a mantle cell](cell_mass.md#the-cells-hold-the-mass-of-the-structure) |
+| Mass of a cell | Cooling time of a column of one temperature | `tests/test_cell_mass_validation.py::test_a_column_of_one_temperature_cools_at_the_analytic_rate` | Radiation law (analytical) | 0.5 % | [Mass of a mantle cell](cell_mass.md#a-column-of-one-temperature-cools-at-the-rate-of-the-radiation-law) |
+| Mass of a cell | Heat balance of a call | `tests/test_cell_mass_validation.py::test_the_heat_of_the_cells_is_the_heat_through_the_surface` | Conservation of energy, summed from the snapshots | 0.5 % | [Mass of a mantle cell](cell_mass.md#the-heat-of-the-cells-is-the-heat-through-the-surface) |
+| Mass of a cell | Radiogenic power when water leaves | `tests/test_cell_mass_validation.py::test_the_radiogenic_power_stays_when_water_leaves` | Silicate mass of the profile times the heating | $10^{-10}$ between water contents, 0.1 % against the profile | [Mass of a mantle cell](cell_mass.md#the-radiogenic-power-stays-when-water-leaves) |
 | Core adiabat | Local exponent | `tests/test_core_power_law_validation.py::test_local_exponent_fit_to_liquid_iron` | Liquid iron free energy | Maximum slope error 0.00928 within 0.000005 | [Core temperature law](core_adiabat.md) |
 | Core adiabat | Centre temperature | `tests/test_core_power_law_validation.py::test_liquid_iron_centre_temperatures` | Liquid cores of 2 and 5 Earth masses | 5 % | [Core temperature law](core_adiabat.md) |
 | Core adiabat | Temperature ratios | `tests/test_core_power_law_validation.py::test_liquid_iron_isentropes` | Liquid iron isentropes | 3 % | [Core temperature law](core_adiabat.md) |

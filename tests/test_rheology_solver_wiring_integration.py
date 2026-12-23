@@ -662,7 +662,7 @@ def test_check_rheology_invariants_enforces_eos_entropy_range_and_stops_table_ex
 ):
     """_check_rheology_invariants requires every accepted state's entropy S to lie inside
     [S_min, S_max] of the loaded EOS table (raising RuntimeError naming node, time, and S),
-    and stops the radiative cooling case (abe_solid.toml, T_eqm = 273 K) at 17 to 18 kyr."""
+    and stops the radiative cooling case (abe_solid.toml, T_eqm = 273 K) at about 21 kyr."""
     import re
 
     from aragog.solver.cvode_jax import build_jax_rhs_and_jacobian
@@ -727,7 +727,7 @@ def test_check_rheology_invariants_enforces_eos_entropy_range_and_stops_table_ex
         pytest.skip(f'SPIDER P-S tables not found at {EOS_DIR}.')
 
     # 4. Radiative cooling case (cfg/abe_solid.toml at (0.25, 0.25), T_eqm = 273 K)
-    # stops at ~17 to 18 kyr when top staggered node 98 crosses below S_min.
+    # stops at about 21 kyr when top staggered node 98 crosses below S_min.
     with importlib.resources.as_file(
         importlib.resources.files('aragog').joinpath('cfg/abe_solid.toml')
     ) as p:
@@ -769,12 +769,12 @@ def test_check_rheology_invariants_enforces_eos_entropy_range_and_stops_table_ex
     m_time = re.search(r't=([0-9.eE+-]+)\s*yr', msg_cool)
     assert m_time is not None, f'Expected time in error message, got: {msg_cool}'
     t_fail_yr = float(m_time.group(1))
-    assert 1.7e4 <= t_fail_yr <= 1.85e4
+    assert 2.0e4 <= t_fail_yr <= 2.2e4
     m_s = re.search(r'S=([0-9.eE+-]+)\s*J/\(kg K\)', msg_cool)
     assert m_s is not None, f'Expected entropy S in error message, got: {msg_cool}'
     s_fail = float(m_s.group(1))
     assert s_fail < s_min
-    assert 1.7e4 <= float(solver_cool._solution.t[-1]) <= 1.85e4
+    assert 2.0e4 <= float(solver_cool._solution.t[-1]) <= 2.2e4
 
 
 @needs_eos

@@ -42,7 +42,7 @@ The entropy tables give a second density, that of dry silicate at the pressure a
 - **Structure density**: the heat capacity, the heating, the heat content and the mean melt fraction, which count mass.
 - **Table density**: convection, phase separation and the lid closures, which need the local density of the material.
 
-Example: the melt of GJ 9827 d at the start holds 4.2 % of water by mass. The table density would give its mantle 4.5 % too much mass, and the mantle would cool that much more slowly.
+Example: the melt of GJ 9827 d at the start holds 4.2 % of water by mass. The table density would give its mantle 4.7 % too much mass, and the mantle would then cool 4.5 % more slowly.
 
 Rules and limits:
 
@@ -52,7 +52,7 @@ Rules and limits:
 
 Radiogenic heat follows the silicate, because the isotopes do not leave with the water. The [structure file](pressure_eos.md#the-silicate-column) can give the silicate mass fraction of each layer. Tidal heat uses the total cell mass: a tide model computes a power per volume and divides it by the density of the cell.
 
-**Where this is checked.** [The mass of a mantle cell](../Validation/cell_mass.md).
+**Where this is checked.** [The mass of a mantle cell](../Validation/cell_mass.md). The tutorial [The mass of a wet mantle](../Tutorials/cell_mass.md) works through the numbers.
 
 ## Staggered mesh
 
