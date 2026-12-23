@@ -166,8 +166,9 @@ def test_a_replay_that_stops_early_returns_only_the_times_it_reached(call):
     np.testing.assert_array_equal(t, fix['tspan'][: t.size])
 
 
-def entropy_call(fix, rhs, jac, y0, atol, budget=None):
-    """The stored call with the Newton controls that the entropy solver chooses for it."""
+def entropy_call(fix, rhs, jac, y0, atol, budget=None, temperature_scale=1.0):
+    """The stored call with the Newton controls that the entropy solver chooses for it. The core
+    temperatures of ``y0`` and ``atol`` are in units of ``temperature_scale`` [K]."""
     solver = es.EntropySolver.__new__(es.EntropySolver)
     solver._core_bc = 'energy_balance' if budget is None else 'core_module'
     solver._core_module_budget = budget
@@ -187,6 +188,7 @@ def entropy_call(fix, rhs, jac, y0, atol, budget=None):
         rhs=rhs,
         cvode_jacfn=None if jac is None else jacfn,
         tspan=fix['tspan'],
+        temperature_scale=temperature_scale,
     )
 
 
@@ -211,7 +213,7 @@ def test_the_newton_settings_of_a_stratified_core_on_a_mantle_with_finite_differ
     Other starts can miss the bounds also with these settings, so the solver logs a warning."""
     fix = call[0]
     rhs = programs(fix['meta']['core_bc'], fix['data'], fix['consts'])[0]
-    budget = SimpleNamespace(shell=object())
+    budget = SimpleNamespace(shell=SimpleNamespace(n_cells=1))
     result = entropy_call(fix, rhs, None, fix['y0'], fix['atol'], budget)
     end = result.y[:, -1] * fix['sc']
     assert result.cvode_flag == 0
@@ -261,7 +263,7 @@ def test_a_stratified_core_leaves_the_mantle_at_its_radau_reference():
     data = (*data[:4], *state, jnp.asarray(offset), zero, unset, unset, zero)
     rhs, jac = programs('core_module', data, (phase_params, eos, budget))
     y0 = np.append(fix['y0'], np.zeros(core.size))
-    result = entropy_call(fix, rhs, jac, y0, atol, budget)
+    result = entropy_call(fix, rhs, jac, y0, atol, budget, temperature_scale=4000.0)
     atol[n + 1 :] *= 1e4
     span, rtol = fix['tspan'][[0, -1]], fix['meta']['rtol']
     ref = solve_ivp(rhs, span, y0, method='Radau', jac=jac, rtol=rtol, atol=atol)
