@@ -327,7 +327,7 @@ The CMB heat reconstructed from the 131<!--k:9.n_outputs--> output times by the 
 
 ??? info "Test details"
     - Reference: energy conservation of the core ledger with the quadratic melting curve of section 5 at 1.5 times its $T_{m0}$.
-    - Setup: `python tools/verification/run_core_verification.py --only 9` sets `lsetup_frequency=1` and `jac_eval_frequency=1` at both relative tolerances. The separate smoke test uses the default intervals at rtol $10^{-10}$.
+    - Setup: `python tools/verification/run_core_verification.py --only 9` sets `nonlin_conv_coef=0.1`, `lsetup_frequency=1` and `jac_eval_frequency=1` at both relative tolerances. The separate smoke test uses the default settings at rtol $10^{-10}$.
     - Tolerance: the heat residual must be below $10^{-6}$ of the CMB heat at both $10^{-8}$ and $10^{-10}$ rtol. At the default rtol, it must also agree with the recorded value to within 0.05%.
     - Test id: `tests/test_entropy_solver_core_module_smoke.py::test_core_module_cvode_solve_crosses_the_inner_core_onset`, `tests/test_core_verification_page.py::test_a_cvode_solve_across_the_onset_closes_its_heat`
     - Command: `pytest -o "addopts=" tests/test_entropy_solver_core_module_smoke.py tests/test_core_verification_page.py -k "crosses_the_inner_core_onset or onset_closes_its_heat"`
@@ -614,7 +614,7 @@ The two mixing constants are a model uncertainty, not a fitted quantity. Changin
 
 ### Limits and tests of the stable layer
 
-**Limits.** This comparison runs on SciPy BDF; in the solver, an eroding layer stalls CVODE at its default tolerances (see [the core boundary condition](../Explanations/core_bc.md)). The limits of each part are stated with it: the reproducibility of the centre temperatures, the unconverged comparison at the looser tolerance, the CMB temperature during erosion, and the unresolved sensitivity to the mixing constants.
+**Limits.** This comparison runs on SciPy BDF; on CVODE, an eroding layer needs the analytic Jacobian (see [the core boundary condition](../Explanations/core_bc.md#limits-and-energy-closure-with-a-layer)). The limits of each part are stated with it: the reproducibility of the centre temperatures, the unconverged comparison at the looser tolerance, the CMB temperature during erosion, and the unresolved sensitivity to the mixing constants.
 
 **Pinned by** `tests/test_core_verification_page.py::test_the_stable_layer_meets_the_thermal_history_bounds`; the analytic limits of the shell by `tests/test_core_layer.py::test_a_young_layer_follows_the_erfc_solution_of_a_half_space`, `::test_a_steady_layer_reaches_the_quasi_static_depth` and `::test_mixing_keeps_a_superadiabatic_shell_on_the_adiabat`; a resumed solve by `tests/test_entropy_solver_core_module_smoke.py::test_a_resume_restarts_the_shell_where_the_previous_solve_ended`.
 
