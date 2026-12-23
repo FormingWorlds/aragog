@@ -59,6 +59,7 @@ import logging
 import math
 from collections.abc import Callable
 from contextlib import suppress
+from copy import copy
 from dataclasses import dataclass
 from operator import sub
 
@@ -832,8 +833,10 @@ class MeltCurve:
     Solid iron at radius ``r`` melts at the core temperature ``T*(r) = T_Fe(P(r)) / tau(r)``,
     with ``T_Fe`` the melting point of pure iron and ``tau`` the adiabatic temperature over
     T_cmb, so the solid mass at ``T`` is the mass with ``T* > T``. Where ``T*`` falls outward
-    this is the mass inside the radius with ``T* = T``: an inner core melts from its surface.
-    Neither depends on the state of the shells, so 1 curve serves a core.
+    this is the mass inside the radius with ``T* = T``: an inner core melts from its surface, and
+    the curve of a whole solid core serves every inner core. Where ``T*`` rises outward an inner
+    core melts from its centre while iron outside it would still be solid, so it has its own
+    curve (:meth:`within`).
 
     Parameters
     ----------
@@ -847,8 +850,9 @@ class MeltCurve:
     t, m, d : numpy.ndarray
         Core temperature [K], rising, the solid mass [kg] and its monotone cubic Hermite slope
         [kg/K].
-    inside, coldest : numpy.ndarray
-        Mass [kg] inside each node from the centre to the CMB, and the lowest ``T*`` [K] there.
+    inside, star, coldest : numpy.ndarray
+        Mass [kg] inside each node from the centre to the CMB, ``T*`` [K] at the node, and the
+        lowest ``T*`` inside it.
     """
 
     def __init__(self, shells: SnowShells) -> None:
@@ -858,13 +862,29 @@ class MeltCurve:
         inside = below[:-1] + shells.mass * (centre - cube[:-1]) / np.diff(cube)
         star = shells.t_iron / shells.ratio
         star = np.r_[star[0] + (star[0] - star[1]) / 8.0, star, 1.5 * star[-1] - 0.5 * star[-2]]
-        self.inside, self.coldest = np.r_[0.0, inside, below[-1]], np.minimum.accumulate(star)
-        self.t = np.unique(star)
+        self.star, self.coldest = star, np.minimum.accumulate(star)
+        self._fill(np.r_[0.0, inside, below[-1]], star)
+
+    def _fill(self, inside, star) -> None:
+        """Set the curve of the iron between nodes with the mass ``inside`` and ``T* = star``."""
+        self.inside, self.t = inside, np.unique(star)
         low, high = np.minimum(star[1:], star[:-1]), np.maximum(star[1:], star[:-1])
         width = np.maximum(high - low, np.finfo(float).tiny)
         solid = np.clip((high - self.t[:, None]) / width, 0.0, 1.0)
-        self.m = solid @ np.diff(self.inside)
+        self.m = solid @ np.diff(inside)
         self.d = PchipInterpolator(self.t, self.m)(self.t, 1)
+
+    def within(self, held: float) -> MeltCurve:
+        """The curve of an inner core of ``held`` [kg]: this one where no iron outside it melts
+        above the lowest ``T*`` inside it."""
+        k = int(np.searchsorted(self.inside, held))  # inside[k - 1] < held <= inside[k]
+        if held <= 0.0 or self.star[k:].max() <= self.coldest[k - 1]:
+            return self
+        curve, star = copy(self), self.star.copy()
+        part = (held - self.inside[k - 1]) / (self.inside[k] - self.inside[k - 1])
+        star[k] = star[k - 1] + part * (star[k] - star[k - 1])
+        curve._fill(np.minimum(self.inside, held), star)
+        return curve
 
     def mass(self, t, slope: bool = False):
         """Solid mass [kg] at the core temperature ``t`` [K], or its slope [kg/K]: 0 above the
@@ -877,9 +897,10 @@ class MeltCurve:
 
     def temperature(self, mass: float) -> float:
         """Core temperature [K] at which an inner core of ``mass`` [kg] starts to melt."""
+        k = int(np.searchsorted(-self.m, -min(mass, self.m[0]), side='right'))
+        k = min(k, self.m.size - 1)  # m[k - 1] >= mass > m[k], or the last interval for no iron
         if mass >= self.m[0]:
-            return float(self.t[0])
-        k = int(np.searchsorted(-self.m, -mass))  # m[k - 1] > mass >= m[k]
+            return float(self.t[k - 1])
         curve = PchipInterpolator(self.t, self.m)
         return _first_past(lambda t: curve(t) < mass, float(self.t[k - 1]), float(self.t[k]))
 
@@ -1063,7 +1084,7 @@ class SnowPath:
             that the path and ``melt`` interpolate apart between the shell centres.
         """
         mass = self.inner_core_at(t_min)
-        t_melt = self.melt.temperature(mass)
+        t_melt = self.melt.within(mass).temperature(mass)
         return mass, max(t_melt, float(t_min)), max(float(t_min) - t_melt, 0.0)
 
     def solid(self, t: float, t_min: float) -> float:
@@ -1077,7 +1098,7 @@ class SnowPath:
         mass, _, shift = self.held(t_min)
         if t <= t_min:
             return mass
-        solid = min(mass, float(self.melt.mass(t - shift)))
+        solid = min(mass, float(self.melt.within(mass).mass(t - shift)))
         if solid > 0.0 and (excess := self.melt.excess(t, solid)) > MELT_ORDER:
             raise MeltOrderError(
                 f'the core warmed to T_cmb = {t:.3f} K, where its inner core of {solid:.6e} kg '
@@ -1125,18 +1146,19 @@ class SnowTable:
     padded with zeros to a power of 2; ``n`` knots are valid and the table ends at ``t_end``, the
     knot before the last. Cooling below ``t_min`` [K], the lowest core temperature reached,
     releases the path heat; ``t_min0`` is that temperature at the call start. Above ``t_min`` the
-    inner core of mass ``held`` [kg] melts from ``t_melt`` [K] along ``melt``, a
-    :class:`MeltCurve`, with the latent heat ``latent`` [J/kg]; ``held``, ``t_melt`` and
-    ``shift`` are those of :meth:`SnowPath.held`, and with a 0 those of the call start.
+    inner core of mass ``held`` [kg] melts from ``t_melt`` [K] along ``melt``, the
+    :class:`MeltCurve` within it, with the latent heat ``latent`` [J/kg]; ``held``, ``t_melt``
+    and ``shift`` are those of :meth:`SnowPath.held`, and with a 0 those of the call start.
     """
 
     def __init__(self, t_first, step, n, r, d, t_min, t_min0, melt, latent, now, start) -> None:
         self.t_first, self.step, self.n = float(t_first), float(step), float(n)
         self.r, self.d = np.asarray(r, dtype=float), np.asarray(d, dtype=float)
         self.t_min, self.t_min0 = float(t_min), float(t_min0)
-        self.melt, self.latent = melt, float(latent)
+        self.latent = float(latent)
         self.held, self.t_melt, self.shift = map(float, now)
         self.held0, _, self.shift0 = map(float, start)
+        self.melt, self.melt0 = melt.within(self.held), melt.within(self.held0)
 
     @property
     def t_end(self) -> float:
@@ -1163,12 +1185,12 @@ class SnowTable:
         """Heat [J] the shells have released in a core at ``t`` [K]: ``R_path(t)`` below the
         lowest temperature and ``R_path(t_min) - L [held - m_ic(t)]`` above it, at the end of the
         call or, with ``start``, at its start."""
-        t_min, held, shift = (
-            (self.t_min0, self.held0, self.shift0)
+        t_min, held, shift, melt = (
+            (self.t_min0, self.held0, self.shift0, self.melt0)
             if start
-            else (self.t_min, self.held, self.shift)
+            else (self.t_min, self.held, self.shift, self.melt)
         )
-        melted = jnp.maximum(held - self.melt.mass(t - shift), 0.0)
+        melted = jnp.maximum(held - melt.mass(t - shift), 0.0)
         path = self.released(jnp.minimum(t, t_min))
         return path - self.latent * jnp.where(t > t_min, melted, 0.0)
 
