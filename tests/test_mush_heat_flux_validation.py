@@ -6,7 +6,7 @@ the flux of Bower et al. (2018) Eq. 9, which counts the latent heat a second tim
 for the first law and fails with the second flux switched on.
 
 Module under test: ``aragog.solver.entropy_state``. Physics context:
-../docs/Explanations/heat_transport.md, ../docs/Validation/mush_heat_flux.md.
+../docs/Explanations/mush_heat_flux.md, ../docs/Validation/mush_heat_flux.md.
 """
 
 from __future__ import annotations

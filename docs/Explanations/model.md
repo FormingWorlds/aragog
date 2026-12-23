@@ -115,13 +115,13 @@ with $L(P)$ the EOS-tabulated, pressure-dependent latent heat of fusion. When `b
 
 ### Chemical mixing of melt fraction
 
-The chemical mixing flux is Eq. 9 of Bower et al. (2018), with the fusion temperature $T_\mathrm{fus}$ and the chemical eddy diffusivity $\kappa_c$:
+With `energy.mixing = true`, Aragog adds the chemical mixing flux, Eq. 9 of Bower et al. (2018), with the fusion temperature $T_\mathrm{fus}$ and the chemical eddy diffusivity $\kappa_c$:
 
 $$
 F_\mathrm{mix} = -\kappa_c\,\rho\,T_\mathrm{fus}\,\Delta S_\mathrm{fus}\,\frac{\partial\phi}{\partial r},
 $$
 
-with $\partial\phi/\partial r$ at a face from the melt fractions of the 2 cells next to it; 2 cells of pure melt, or 2 cells of pure solid, exchange no mixing heat. See [Chemical mixing of melt fraction](two_phase_flow.md#chemical-mixing-of-melt-fraction).
+with $\partial\phi/\partial r$ at a face from the melt fractions of the 2 cells next to it; 2 cells of pure melt, or 2 cells of pure solid, exchange no mixing heat. See [Chemical mixing of melt fraction](two_phase_flow.md#chemical-mixing-of-melt-fraction). The convective flux already contains this latent heat, so a model of a planet sets `mixing = false` ([The heat flux of a mush](mush_heat_flux.md)).
 
 ## Internal heating
 
@@ -268,5 +268,5 @@ The formulation maps to the following source modules:
 For the package layout in detail, see [Code architecture](code_architecture.md). For the public API, see the [API reference](../Reference/api/index.md).
 
 [^cite-abe1993]: Yutaka Abe, *[Thermal evolution and chemical differentiation of the terrestrial magma ocean](https://doi.org/10.1029/GM074p0041)*, Geophysical Monograph 74, AGU, 41–54, 1993. [SciX](https://scixplorer.org/abs/1993GMS....74...41A/abstract).
-[^cite-abe1995]: Yutaka Abe, *Basic equations for evolution of partially molten mantle and core*, in Yukutake, T. (ed.), The Earth's Central Part: Its Structure and Dynamics, Terra Sci. Pub. Com., 215–230, 1995.
+[^cite-abe1995]: Y. Abe, *Basic equations for the evolution of partially molten mantle and core*, in T. Yukutake (ed.), The Earth's Central Part: Its Structure and Dynamics, Terra Scientific Publishing Company, 215-230, 1995.
 [^cite-bower2018]: D. J. Bower, P. Sanan, A. S. Wolf, *[Numerical solution of a non-linear conservation law applicable to the interior dynamics of partially molten planets](https://doi.org/10.1016/j.pepi.2017.11.004)*, Physics of the Earth and Planetary Interiors, 274, 49–62, 2018. [SciX](https://scixplorer.org/abs/2018PEPI..274...49B/abstract).

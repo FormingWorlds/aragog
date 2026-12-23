@@ -14,11 +14,11 @@ Most of the boundary-layer-theory (BLT) lineage of magma-ocean codes (Elkins-Tan
 
 In a **two-phase** model, both the melt and the solid coexist on the same spatial element, with a melt fraction $\phi(r,t) \in [0,1]$ describing how much of each is present.
 Solid and melt have independent equations of state, blended by the lever rule into composite material properties.
-Solid grains and melt droplets can move with respect to each other in response to gravity (gravitational separation) and chemical diffusion (chemical mixing of melt fraction).
+Solid grains and melt can move with respect to each other in response to gravity (gravitational separation).
 Phase-change latent heat enters the energy budget as a continuous function of $\phi$, not as a delta function at the solidus or liquidus.
 Aragog and [SPIDER](https://github.com/FormingWorlds/SPIDER) (Bower et al. (2018)[^cite-bower2018]) are two-phase magma-ocean codes; this is the second defining feature, alongside [mixing-length theory](mixing_length.md), that distinguishes them from the BLT lineage.
 
-The trade-off is the usual one: the two-phase representation is necessary to capture the partial-melt physics that controls the rheological transition and the late-stage solidification window, but it costs an extra state variable per cell, two phase-boundary lookups per cell per call, and three additional flux contributions on the right-hand side.
+The trade-off is the usual one: the two-phase representation is necessary to capture the partial-melt physics that controls the rheological transition and the late-stage solidification window, but it costs an extra state variable per cell, two phase-boundary lookups per cell per call, and the extra terms below on the right-hand side.
 
 ## How Aragog defines the two-phase state
 
@@ -53,7 +53,8 @@ When solid mantle rheology is enabled (`[phase_solid.rheology]`), $\eta_\mathrm{
 ## Two-phase flow contributions
 
 In a one-phase formulation, the heat flux is conduction plus convection only.
-Two-phase flow adds two additional flux components and one additional source term in the partial-melt regime:
+In a mush, the convective flux $-\rho T \kappa_h\,\partial S/\partial r$ carries the latent heat too, because $S$ is the entropy of melt plus crystals ([The heat flux of a mush](mush_heat_flux.md)).
+Two-phase flow adds the gravitational separation of melt and solid. The chemical mixing flux of Bower et al. (2018) is an option for comparisons:
 
 ### Gravitational separation of melt and solid
 
@@ -105,9 +106,9 @@ with $L(P)$ the EOS-tabulated, pressure-dependent latent heat of fusion.
 
 ### Chemical mixing of melt fraction
 
-How much latent heat does convection move when it mixes melt-rich and melt-poor parcels in a mush?
+Which latent heat flux does `energy.mixing = true` add in a mush?
 
-Convection moves parcels with their melt fraction $\phi$. A parcel that arrives where $\phi$ is different melts or freezes, and takes up or gives off latent heat. Aragog treats this as a diffusion of $\phi$ down its gradient, Eq. 9 of Bower et al. (2018):
+It adds Eq. 9 of Bower et al. (2018), a diffusion of the melt fraction $\phi$. The convective flux already contains this heat, so both together count it 2 times ([The heat flux of a mush](mush_heat_flux.md)). Use it only to compare with that paper or with SPIDER:
 
 $$
 F_\mathrm{mix} = -\kappa_c\,\rho\,T_\mathrm{fus}\,\Delta S_\mathrm{fus}\,\frac{\partial \phi}{\partial r}.
@@ -163,7 +164,7 @@ The lossy regime is the partial-melt phase: the time window between first crysta
 In that window:
 
 - Gravitational separation moves melt up and solid down at speeds comparable to the convective velocity in the lowest-permeability regime, transporting both mass and latent heat that a one-phase model cannot represent.
-- Chemical mixing carries entropy in the *opposite* direction to convection in parts of the mushy band, partially cancelling the convective flux on either side of the rheological transition; this is what produces the multi-component flux structure shown in Figure 2 of [Heat transport](heat_transport.md#decomposition-on-a-fully-mushy-state).
+- An eddy carries melt and crystals together, so the latent heat moves with the entropy of the mixture ([The heat flux of a mush](mush_heat_flux.md)).
 - The relative viscosity rises by $\sim 10^{10}$ across the rheological transition (Costa et al. (2009) Figure 2), well outside any single Ra-Nu fit, so the BLT closure that worked at fully-molten state is no longer accurate.
 - The latent heat of solidification, encoded in Aragog as a continuous function of $\phi$ via the lever rule, becomes a c$_p$ delta function in a one-phase model, which is either ignored (incorrect) or imposed as a global term that misrepresents its spatial distribution.
 
@@ -176,7 +177,7 @@ For the algebraic forms of the four heat-flux components Aragog assembles, see [
 For the closure that determines $\kappa_h$ in the convective flux, see [Mixing-length theory](mixing_length.md).
 For the SPIDER cross-check, see [Aragog vs SPIDER](spider_comparison.md).
 
-[^cite-abe1995]: Yutaka Abe, *Basic equations for evolution of partially molten mantle and core*, in Yukutake, T. (ed.), The Earth's Central Part: Its Structure and Dynamics, Terra Sci. Pub. Com., 215–230, 1995.
+[^cite-abe1995]: Y. Abe, *Basic equations for the evolution of partially molten mantle and core*, in T. Yukutake (ed.), The Earth's Central Part: Its Structure and Dynamics, Terra Scientific Publishing Company, 215-230, 1995.
 [^cite-bower2018]: D. J. Bower, P. Sanan, A. S. Wolf, *[Numerical solution of a non-linear conservation law applicable to the interior dynamics of partially molten planets](https://doi.org/10.1016/j.pepi.2017.11.004)*, Physics of the Earth and Planetary Interiors, 274, 49–62, 2018. [SciX](https://scixplorer.org/abs/2018PEPI..274...49B/abstract).
 [^cite-costa2009]: A. Costa, L. Caricchi, N. Bagdassarov, *[A model for the rheology of particle-bearing suspensions and partially molten rocks](https://doi.org/10.1029/2008GC002138)*, Geochemistry, Geophysics, Geosystems, 10, Q03010, 2009. [SciX](https://scixplorer.org/abs/2009GGG....10.3010C/abstract).
 [^cite-elkinstanton2008]: L. T. Elkins-Tanton, *[Linked magma ocean solidification and atmospheric growth for Earth and Mars](https://doi.org/10.1016/j.epsl.2008.03.062)*, Earth and Planetary Science Letters, 271, 181–191, 2008. [SciX](https://scixplorer.org/abs/2008E%26PSL.271..181E/abstract).

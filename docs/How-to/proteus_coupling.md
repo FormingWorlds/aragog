@@ -24,7 +24,7 @@ rtol             = 1e-8
 trans_conduction = true
 trans_convection = true
 trans_grav_sep   = true
-trans_mixing     = true
+trans_mixing     = false
 heat_radiogenic  = true
 
 [interior_energetics.aragog]
@@ -135,17 +135,19 @@ The `1e-8` temperature-equivalent default mirrors SPIDER's `atol = rtol = 1e-8` 
 
 ## Energy-transport switches
 
-Aragog's RHS is the sum of four transport terms plus radiogenic heating. Each is gated by a boolean flag:
+Aragog's RHS is the sum of 4 transport terms and the internal heating. A boolean flag switches each of them:
 
 ```toml
 [interior_energetics]
 trans_conduction = true     # solid conduction
 trans_convection = true     # mixing-length convection
-trans_mixing     = true     # composition mixing flux (Δh-weighted)
+trans_mixing     = false    # mixing flux of Bower et al. (2018): a 2nd count of the latent heat
 trans_grav_sep   = true     # gravitational separation flux (Δh-weighted)
 heat_radiogenic  = true     # six-isotope Ruedas (2017) cocktail
 heat_tidal       = false    # off by default
 ```
+
+Set `trans_mixing = false` for a planet with Aragog: the convective flux already carries the latent heat of a mush ([The heat flux of a mush](../Explanations/mush_heat_flux.md)). `true` adds Eq. 9 of Bower et al. (2018), to compare with that paper or with SPIDER.
 
 The validator at `proteus.config._interior.valid_aragog` rejects configs that disable all four transport terms. The radiogenic switch toggles whether the Ruedas (2017) six-isotope cocktail (²⁶Al, ⁴⁰K, ⁶⁰Fe, ²³²Th, ²³⁵U, ²³⁸U) feeds into the entropy source term.
 
@@ -229,7 +231,7 @@ rtol             = 1e-8
 trans_conduction = true
 trans_convection = true
 trans_grav_sep   = true
-trans_mixing     = true
+trans_mixing     = false
 heat_radiogenic  = true
 
 [interior_energetics.aragog]

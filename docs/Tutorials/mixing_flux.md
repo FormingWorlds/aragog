@@ -2,6 +2,8 @@
 
 In this tutorial you compute the chemical mixing flux at the top of a mush, while the cell above it cools from pure melt into the mush. You see that the melt fraction that the flux uses is exactly 1 in pure melt and exactly 0 in pure solid, and that the flux at the top face of the mush changes smoothly.
 
+This flux is an option, `energy.mixing = true`, to compare with Bower et al. (2018)[^cite-bower2018] and with SPIDER. It counts the latent heat of a mush a second time, so a model of a planet sets it to `false` ([The heat flux of a mush](../Explanations/mush_heat_flux.md)).
+
 ## What you will learn
 
 - How the cell melt fraction `mixing_melt_fraction` behaves near the solidus and the liquidus.
@@ -164,3 +166,5 @@ The flux at face 9 is downward. From $g = 2$ to $g = 1.02$ the difference of the
 
 - [Chemical mixing of melt fraction](../Explanations/two_phase_flow.md#chemical-mixing-of-melt-fraction) explains the flux and why it uses the cell melt fractions.
 - [Mixing flux](../Validation/mixing_flux.md) shows the checks of the flux against the exact answer.
+
+[^cite-bower2018]: D. J. Bower, P. Sanan, A. S. Wolf, *[Numerical solution of a non-linear conservation law applicable to the interior dynamics of partially molten planets](https://doi.org/10.1016/j.pepi.2017.11.004)*, Physics of the Earth and Planetary Interiors, 274, 49-62, 2018. [SciX](https://scixplorer.org/abs/2018PEPI..274...49B/abstract).

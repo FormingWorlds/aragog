@@ -1,0 +1,97 @@
+# The heat flux of a mush
+
+How much heat do eddies carry through a partly molten mantle, and does the latent heat need a flux of its own?
+
+In a mush, melt and crystals are in the same place. An eddy that rises carries both. Its heat flux follows from 1 quantity, the entropy $S$ of melt plus crystals:
+
+$$
+F_\mathrm{conv} = -\rho\,T\,\kappa\,\frac{\partial S}{\partial r}.
+$$
+
+$S$ already contains the latent heat, so this flux carries it too. No other eddy flux is needed. The mixing flux of Bower et al. (2018)[^cite-bower2018], their Eq. 9, adds the latent heat a second time. The setting `energy.mixing` switches it on or off.
+
+## Symbols
+
+- $S$ is the entropy of melt plus crystals (J kg$^{-1}$ K$^{-1}$), $S_\mathrm{sol}$ that of the solid at the solidus and $S_\mathrm{liq}$ that of the melt at the liquidus. $\Delta S = S_\mathrm{liq} - S_\mathrm{sol}$ is the entropy of melting.
+- $\phi$ is the melt mass fraction, 0 for solid rock and 1 for clear melt.
+- $r$ is the radius (m). A prime is a derivative along $r$: $S' = \partial S/\partial r$.
+- $T$ is the temperature (K) and $\rho$ the density (kg m$^{-3}$).
+- $\kappa$ is the eddy diffusivity (m$^2$ s$^{-1}$): the mean of the speed of a parcel times the distance that it has moved.
+- $A = \phi\,S_\mathrm{liq}' + (1 - \phi)\,S_\mathrm{sol}'$ is the change of the entropy along $r$ at a constant melt fraction. It is negative where the solidus and liquidus entropies fall upward.
+
+## The heat that an eddy carries
+
+A parcel starts at one level and arrives at another one, a distance $\xi$ higher. It exchanges no heat on the way, so it keeps its entropy. At the new level its entropy differs from that of its surroundings by $\delta S = -\xi\,S'$.
+
+The heat flux through a level is the enthalpy that the parcels bring. All parcels at one level have the same pressure. There a small change of the enthalpy $h$ is
+
+$$
+\delta h = T\,\delta S + \mu\,\delta\phi,
+$$
+
+where $\mu$ (J kg$^{-1}$) is the change of the enthalpy with the melt fraction at a constant entropy. Where melt and crystals are in equilibrium, $\mu = 0$. So $\delta h = T\,\delta S$, and the mean over all parcels gives $F_\mathrm{conv} = -\rho\,T\,\kappa\,S'$. This is Eq. 3 of Bower et al. (2018).
+
+It does not matter how much the crystals melt during the rise. A parcel whose crystals do not melt also keeps its entropy, and $\mu = 0$ still holds for its surroundings. To leading order, the 2 cases differ by a term in $\xi^2$. That term is equal for a rising and a sinking parcel of the same size, so it cancels.
+
+## Where the latent heat is
+
+The lever rule gives $S = S_\mathrm{sol} + \phi\,\Delta S$. Its derivative along $r$ is $S' = A + \Delta S\,\phi'$. Put into the flux, this gives
+
+$$
+F_\mathrm{conv} = -\rho\,\kappa\,T\,\Delta S\,\left[\phi' - \phi'_\mathrm{is}\right],
+\qquad \phi'_\mathrm{is} = -\frac{A}{\Delta S}.
+$$
+
+$T\,\Delta S$ is the latent heat (J kg$^{-1}$), and it is in the flux once. $\phi'_\mathrm{is}$ is the gradient of the melt fraction along an isentrope, a profile with 1 entropy.
+
+So a gradient of the melt fraction alone moves no heat. Where $A < 0$, the melt fraction rises upward along an isentrope, because the pressure falls. A parcel that rises there melts by just that amount, and arrives with the melt fraction of its surroundings.
+
+**Example.** Take the column of the [Validation page](../Validation/mush_heat_flux.md), with an entropy of 3500 J kg$^{-1}$ K$^{-1}$. At 51 GPa it has $\phi = 0.24$, $T = 3900$ K, $\rho = 4320$ kg m$^{-3}$, $\Delta S = 1560$ J kg$^{-1}$ K$^{-1}$ and $A = -1.07 \times 10^{-4}$ J kg$^{-1}$ K$^{-1}$ m$^{-1}$. Along the isentrope the melt fraction rises by 0.07 in 1000 km, and the heat flux is 0. For a flux of $10^6$ W m$^{-2}$ at $\kappa = 10^6$ m$^2$ s$^{-1}$, a gradient of $S' = -5.9 \times 10^{-8}$ J kg$^{-1}$ K$^{-1}$ m$^{-1}$ is enough.
+
+## What the mixing flux adds
+
+Eq. 9 of Bower et al. (2018) is a second flux of the same eddies, $F_\mathrm{mix} = -\rho\,\kappa\,T\,\Delta S\,\phi'$. The sum of both is
+
+$$
+F_\mathrm{conv} + F_\mathrm{mix} = -\rho\,\kappa\,T\,(2\,S' - A).
+$$
+
+The term $T\,\Delta S\,\phi'$ is in this sum 2 times. This has 4 effects where $A < 0$:
+
+- **Heat flows down along an isentrope.** There $S' = 0$, and the sum is $\rho\,\kappa\,T\,A$. In the example it is $-1.8 \times 10^9$ W m$^{-2}$ at $\kappa = 10^6$ m$^2$ s$^{-1}$.
+- **The mush becomes too steep.** The sum is 0 at $S' = A/2$. A convecting mush settles close to this gradient, also when it carries very little heat. In the example, $A/2$ is 900 times the gradient that carries $10^6$ W m$^{-2}$.
+- **A closed column unmixes itself.** Between $S' = A/2$ and 0 the heat flows from cold to hot, and the entropy of the column falls. The second law of thermodynamics does not allow this without power from outside, and the model has no such power.
+- **Small changes grow.** The mixing-length $\kappa$ rises with $-S'$. Close to the isentrope a steeper gradient then carries more heat *down*. This is diffusion with a negative sign, and it grows faster on a finer mesh.
+
+Aragog evaluates $F_\mathrm{mix}$ with the chemical eddy diffusivity $\kappa_c$ and with the mean of the solidus and liquidus temperatures in place of $T$ ([Chemical mixing of melt fraction](two_phase_flow.md#chemical-mixing-of-melt-fraction)). With $\kappa_c = \kappa$, the zero of the sum moves by a few percent from $A/2$.
+
+## Where the second count comes from
+
+Abe (1995)[^cite-abe1995] splits the eddy heat flux into 2 parts. The first part is sensible heat: a flux with the heat capacity, against the adiabat of the mush (his Eq. 47 and 53). The second part is the melt that the eddies move, times the latent heat (his Eq. 56 to 58). In this split the latent heat enters 1 time. This reads his heat capacity as the one without melting, as in his Eq. 54.
+
+Bower et al. (2018) write the first part as $-\rho\,T\,\kappa\,S'$ and keep the second part. In a single phase the 2 forms of the first part are equal. In a mush they are not: $S$ contains the latent heat, and the sensible heat does not.
+
+Zhang & Rogers (2022)[^cite-zhangrogers2022] derive the heat flux from the melt fraction of a parcel against that of its surroundings (Eq. B19 and B27 of [their preprint](https://arxiv.org/abs/2208.06523)). They find $-\rho\,T\,\kappa\,S'$, and they add no second flux.
+
+## Which setting to use
+
+- `mixing = false` gives the law of this page. Use it for a model of a planet.
+- `mixing = true` adds Eq. 9 of Bower et al. (2018). Use it to compare with that paper or with a SPIDER run that has the flux on ([Aragog vs SPIDER](spider_comparison.md#mixing-flux)).
+
+In a PROTEUS run, `interior_energetics.trans_mixing` sets this value ([Coupling Aragog to PROTEUS](../How-to/proteus_coupling.md#energy-transport-switches)).
+
+The heat of melt that rises through the crystals, and of crystals that sink, is a different flux. It comes from the motion of one phase against the other, not from eddies that carry both. This setting does not change it ([Gravitational separation of melt](heat_transport.md#gravitational-separation-of-melt)).
+
+## Limits
+
+- **1 eddy diffusivity.** Melt, crystals and heat move with the same eddies.
+- **Equilibrium.** In the mean state, melt and crystals are in equilibrium at each depth.
+- **1 bulk composition.** A gradient of the bulk composition would add a flux of its own. It is not Eq. 9.
+- **Unequal temperatures.** The melt has the liquidus temperature and the crystals the solidus temperature. So $T\,\Delta S$ contains the latent heat and some sensible heat. The flux carries both 1 time.
+- **Stable layers.** Where $S' > 0$, eddies need power from outside. The mixing-length $\kappa$ is 0 there ([No eddy flux on a stable face](mixing_length.md#no-eddy-flux-on-a-stable-face)). A fixed $\kappa$ (a negative `eddy_diffusivity_thermal`) still mixes such a layer.
+
+**Where this is checked.** [Heat flux of a mush](../Validation/mush_heat_flux.md) checks the law and shows how the sum of both fluxes fails. The [tutorial](../Tutorials/mush_heat_flux.md) runs a heated column with each setting.
+
+[^cite-abe1995]: Y. Abe, *Basic equations for the evolution of partially molten mantle and core*, in T. Yukutake (ed.), The Earth's Central Part: Its Structure and Dynamics, Terra Scientific Publishing Company, 215-230, 1995.
+[^cite-bower2018]: D. J. Bower, P. Sanan, A. S. Wolf, *[Numerical solution of a non-linear conservation law applicable to the interior dynamics of partially molten planets](https://doi.org/10.1016/j.pepi.2017.11.004)*, Physics of the Earth and Planetary Interiors, 274, 49-62, 2018. [SciX](https://scixplorer.org/abs/2018PEPI..274...49B/abstract).
+[^cite-zhangrogers2022]: J. Zhang, L. A. Rogers, *[Thermal evolution and magnetic history of rocky planets](https://doi.org/10.3847/1538-4357/ac8e65)*, The Astrophysical Journal, 938, 131, 2022. [SciX](https://scixplorer.org/abs/2022ApJ...938..131Z/abstract).

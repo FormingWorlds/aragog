@@ -53,7 +53,7 @@ eos_file = ""                     # used when eos_method = 2
 conduction = true
 convection = true
 gravitational_separation = true
-mixing = true
+mixing = false                     # true adds Eq. 9 of Bower et al. (2018), a 2nd count of the latent heat
 radionuclides = true
 tidal = false
 eddy_diffusivity_thermal = 1.0
@@ -217,7 +217,7 @@ Heat-transport switches, transport parameters, and integrator selection.
 | `conduction` | bool | -- | Conductive flux $-k\,[(T/c_p)\partial S/\partial r + (\partial T/\partial P)_S\,\partial P/\partial r]$ |
 | `convection` | bool | -- | Convective flux $\rho T\kappa_h(-\partial S/\partial r)$, driven when $\partial S/\partial r < 0$, with the floor up to `convective_threshold` |
 | `gravitational_separation` | bool | -- | Stokes-regime separation of melt and solid; phase-boundary smoothed |
-| `mixing` | bool | -- | Chemical mixing flux, Bower et al. (2018)[^cite-bower2018] Eq. 9 with the gradient of the cell melt fractions ([Two-phase flow](../Explanations/two_phase_flow.md#chemical-mixing-of-melt-fraction)) |
+| `mixing` | bool | -- | `true` adds the chemical mixing flux, Bower et al. (2018)[^cite-bower2018] Eq. 9 with the gradient of the cell melt fractions ([Two-phase flow](../Explanations/two_phase_flow.md#chemical-mixing-of-melt-fraction)). It counts the latent heat of a mush a second time, so a model of a planet uses `false` ([The heat flux of a mush](../Explanations/mush_heat_flux.md)) |
 | `radionuclides` | bool | -- | Internal radiogenic heating from any `[radionuclide_*]` sections |
 | `tidal` | bool | -- | Tidal heating from `tidal_array` |
 | `eddy_diffusivity_thermal` | float | 1.0 | Scalar multiplier on $\kappa_h$. Negative values pin $\kappa_h$ to the absolute value (SPIDER convention); with `outer_boundary_condition = 5`, a negative, NaN or infinite value is refused |
