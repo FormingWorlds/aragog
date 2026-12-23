@@ -651,15 +651,15 @@ In this section $S_b$ is the entropy of the boundary and $\Delta S = S_\mathrm{l
     - Test id: `tests/test_jax_phase_boundary_slope.py::test_jax_lookup_slopes_on_a_phase_boundary_are_those_of_the_raw_table`, `tests/test_jax_phase_boundary_slope.py::test_property_slopes_at_a_phase_boundary_are_those_of_the_pure_phase`, `tests/test_jax_phase_boundary_slope.py::test_core_module_rate_slope_at_a_phase_boundary_is_that_of_the_pure_phase`
     - Command: `ARAGOG_TEST_EOS_DIR=... pytest tests/test_jax_phase_boundary_slope.py`
 
-### The slope that sets the core cooling rate
+### The slope that links the core to its boundary node
 
-**Why this check exists.** The core boundary condition divides the core cooling rate by the slope $(\partial T/\partial S)_P$ of the blended temperature at the CMB node. The slope is a sum of a mixture term and a pure-phase term. If both terms count on a boundary, the sum is too large: 0.2126 instead of 0.1542 K$^2$ kg J$^{-1}$ on the liquidus at 8 GPa, which makes the entropy rate of that node 27 % too small.
+**Why this check exists.** The core-mantle boundary (CMB) node cools at the rate of the core. The core boundary condition divides that rate by the slope $(\partial T/\partial S)_P$ of the blended temperature to get the entropy rate of the node. The slope is a sum of a mixture term and a pure-phase term. If both terms count on a boundary, the sum is too large: 0.2126 instead of 0.1542 K$^2$ kg J$^{-1}$ on the liquidus at 8 GPa, which makes the entropy rate of that node 27 % too small.
 
 **What it tests.** `temperature_slope` of the NumPy evaluator and of the JAX phase state at the exact entropy of the solidus and of the liquidus, at 3, 8 and 140 GPa, with the default width of 0.01. A further test on synthetic tables checks that the slope equals the JAX derivative of the blended temperature on both boundaries, with the default width and with a width of 0.
 
 **How we know the right answer.** On a boundary the blend weight is $\tfrac{1}{2}$, so the limit from the pure side is $\tfrac{1}{2} T/c_p$. The test reads $T$ and $c_p$ from the raw nodes of the pure-phase table.
 
-**Why it matters.** This slope enters the equations themselves, so a wrong value changes the core cooling rate, not only the cost of a step. It acts only while the CMB node is exactly on a boundary, for example in a state that a user or a test sets there.
+**Why it matters.** This slope is part of the equations: a wrong value changes the rate of the entropy gradient at the CMB, and with it the heat flow out of the core in later steps. It acts only while the CMB node is exactly on a boundary, which needs an entropy equal to the boundary value to the last bit.
 
 ![Slope of the blended temperature around the solidus and the liquidus at 8 GPa, in the NumPy and the JAX code, with the raw-table value on the boundary](../assets/validation/phase_boundary_temperature_slope.svg#only-light){ width="80%" }
 ![Slope of the blended temperature around the solidus and the liquidus at 8 GPa, in the NumPy and the JAX code, with the raw-table value on the boundary](../assets/validation/phase_boundary_temperature_slope_dark.svg#only-dark){ width="80%" }

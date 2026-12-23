@@ -14,7 +14,7 @@ with $S_\mathrm{sol}(P)$ and $S_\mathrm{liq}(P)$ the solidus and liquidus entrop
 
 ## Slopes in entropy on the solidus and the liquidus
 
-Which slope does a property have in a cell whose entropy lies exactly on the solidus or the liquidus? The slope from the mushy side and the slope from the pure side differ there. Two parts of the solver need one value: the JAX Jacobian, which CVODE uses to solve its implicit step, and the core boundary condition, which divides the core cooling rate by $(\partial T/\partial S)_P$ of the core-mantle boundary (CMB) node.
+Which slope does a property have in a cell whose entropy lies exactly on the solidus or the liquidus? The slope from the mushy side and the slope from the pure side differ there. Two parts of the solver need one value: the JAX Jacobian, which CVODE uses to solve its implicit step, and the core boundary condition, which divides the core cooling rate by $(\partial T/\partial S)_P$ to get the entropy rate of the core-mantle boundary (CMB) node.
 
 Aragog takes the slope of the pure phase, because the property lookups read the pure-phase table on a boundary:
 

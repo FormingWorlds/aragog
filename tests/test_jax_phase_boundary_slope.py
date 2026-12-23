@@ -253,7 +253,7 @@ def _blend_curves(eos, edge, P):
 @pytest.mark.physics_invariant
 @pytest.mark.reference_pinned
 def test_temperature_slope_on_a_phase_boundary_is_that_of_the_pure_phase_table(validation_plot):
-    """The slope that divides the core cooling rate: exactly on a boundary the blend weight is 1/2
+    """The slope that converts the core rate to that of the CMB node: on a boundary the weight is 1/2
     (SPIDER util.c, get_smoothing), so it is ``T/(2 c_p)`` of the raw pure-phase table to 1e-9
     relative in both codes, the limit from the pure side. The mixture side and the sum of both
     sides miss it by more than 1 %."""
