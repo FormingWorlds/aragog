@@ -149,7 +149,7 @@ The update has these bounds:
 - A call whose first limit is $90\ \mathrm{yr}$ or more has no update.
 - When $\mathrm{d}S/\mathrm{d}t$ cannot be evaluated, the limit stays as it is and the solver logs one warning.
 
-**Where this is checked.** See [Steps after a sudden change of the state](../Validation/numerics.md#steps-after-a-sudden-change-of-the-state).
+**Where this is checked.** See [Steps after a sudden change of the state](../Validation/numerics.md#steps-after-a-sudden-change-of-the-state), which also shows the errors without the change of order, and [Crossing a phase boundary after the limit has grown](../Validation/numerics.md#crossing-a-phase-boundary-after-the-limit-has-grown).
 
 ### What the default trades
 

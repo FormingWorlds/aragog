@@ -174,17 +174,19 @@ def _no_fall(monkeypatch):
     monkeypatch.setattr(es._StepLimit, 'component', component)
 
 
-def _prescribed(eos, monkeypatch, rate, end, share=np.ones_like, above=200.0):
-    """Solver ``above`` J/kg/K over its solidus whose cells lose ``rate(t) share(S - S_sol)``."""
-    s = _solver(eos, 'rate', end_time=end)
-    S_sol = np.ravel(eos.solidus_entropy(s._P_stag_flat))
-    s.set_initial_entropy(S_sol + above)
+def _prescribed(
+    eos, monkeypatch, rate, end, share=np.ones_like, above=200.0, boundary='solidus', tol=None
+):
+    """Solver ``above`` J/kg/K over ``boundary`` whose cells lose ``rate(t) share(S - S_b)``."""
+    s = _solver(eos, 'rate', end_time=end, tol=tol)
+    S_b = np.ravel(getattr(eos, f'{boundary}_entropy')(s._P_stag_flat))
+    s.set_initial_entropy(S_b + above)
     _fake_rate(
         monkeypatch,
         s,
-        lambda t, y: -rate(float(np.ravel(t)[0])) * share(np.ravel(y)[: s._n_stag] - S_sol),
+        lambda t, y: -rate(float(np.ravel(t)[0])) * share(np.ravel(y)[: s._n_stag] - S_b),
     )
-    return s, S_sol
+    return s, S_b
 
 
 def test_the_limit_falls_when_the_cooling_speeds_up(eos, monkeypatch):
@@ -221,35 +223,65 @@ def test_the_limit_falls_when_the_cooling_speeds_up(eos, monkeypatch):
 
 
 def _band(x):
-    """Share of the loss rate near the solidus: 0.05 at S_sol, 1 far from it, 5 J/kg/K wide."""
+    """Share of the loss rate near a boundary: 0.05 at the boundary, 1 far from it, 5 J/kg/K wide."""
     return 1.0 - 0.95 / np.cosh(np.clip(x / 5.0, -300.0, 300.0)) ** 2
 
 
-def test_no_step_jumps_over_a_zone_at_the_solidus(eos, monkeypatch):
-    """The column slows down 20 times in a zone of 5 J/kg/K at the solidus; the run must see it.
+def _blind(monkeypatch):
+    """Take the fall and the phase-boundary components out: only a raise ends a segment."""
+    _no_fall(monkeypatch)
 
-    Exact: the integral of dS / share(S) equals the integral of the loss rate. Without the fall
-    and the phase-boundary components, a step of 99 yr passes the zone in one stride and the
-    entropy is wrong by more than 30 J/kg/K, the delay that the zone causes.
+    def components(self, t, y, full=es._PhaseBoundarySegmentRoot.components):
+        g = full(self, t, y)
+        g[[n != 'rate' for n in self.names]] = 1.0
+        return g
+
+    monkeypatch.setattr(es._PhaseBoundarySegmentRoot, 'components', components)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.reference_pinned
+@pytest.mark.usefixtures('keep_energy_trace')
+def test_no_step_jumps_over_a_zone_at_a_phase_boundary(eos, monkeypatch, validation_plot):
+    """A column crosses the solidus, or the liquidus, after its limit rose to 99 yr.
+
+    From ``T_FAST`` on the column cools 1000 times faster, and it slows down 20 times in a zone
+    of 5 J/kg/K at the boundary. Exact: the integral of dS / share(S) equals the integral of the
+    loss rate. From four start distances the end state stays within 0.1 J/kg/K of it and the
+    crossing within 0.05 yr, as when the limit only changes at a boundary. Without the fall and the
+    events at the boundaries it depends on the start whether a step passes the zone in one
+    stride; the state is then wrong by more than 30 J/kg/K.
     """
     end = T_FAST + 500.0
     rate, lost = _cooling(1.0, 5.0)
-    x = np.linspace(0.0, 600.0, 600_001)
-    dt = 1.0 / _band(200.0 - x)
-    path = np.concatenate(([0.0], np.cumsum(0.5 * (dt[1:] + dt[:-1]) * np.diff(x))))
-    moved = float(np.interp(lost(end), path, x))
-    assert moved > 250.0  # past the solidus and its zone
+    times = np.linspace(T_FAST - 500.0, end, 100_001)
 
-    def error(s, S_sol):
-        s.solve()
-        assert s._solution.status == 0
-        return np.abs(s._solution.y[: s._n_stag, -1] - (S_sol + 200.0 - moved)).max()
+    def path(above):
+        """Exact distance to the boundary [J/kg/K] at ``times``."""
+        x = np.linspace(0.0, 600.0, 600_001)
+        dt = 1.0 / _band(above - x)
+        spent = np.concatenate(([0.0], np.cumsum(0.5 * (dt[1:] + dt[:-1]) * np.diff(x))))
+        return above - np.interp(lost(times), spent, x)
 
-    new = error(*_prescribed(eos, monkeypatch, rate, end, _band))
-    s, S_sol = _prescribed(eos, monkeypatch, rate, end, _band)
-    old = error(_present(s), S_sol)
-    assert new < 0.5 and new < 1.5 * old
+    def runs(boundary, change=lambda s: s, starts=(170.0, 190.0, 210.0, 230.0)):
+        """Per start: error of the end state [J/kg/K], of the crossing [yr], and the steps."""
+        for above in starts:
+            s, S_b = _prescribed(
+                eos, monkeypatch, rate, end, _band, above=above, boundary=boundary, tol=1e-8
+            )
+            change(s).solve()
+            assert s._solution.status == 0
+            t, y = (np.asarray(v, dtype=float) for v in s._solution.energy_trace)
+            S, exact = y[: s._n_stag] - S_b[:, None], path(above)
+            assert exact[-1] < -20.0  # past the boundary and its zone
+            at = np.array([np.interp(0.0, -row, t) for row in S])
+            late = np.abs(at - np.interp(0.0, -exact, times)).max()
+            yield np.abs(S[:, -1] - exact[-1]).max(), late, (t, S[0], exact)
 
+    kept = {b: list(runs(b)) for b in ('solidus', 'liquidus')}
+    for boundary, new in kept.items():
+        for state, late, _ in new + list(runs(boundary, _present, (200.0,))):
+            assert state < 0.1 and late < 0.05
     _no_fall(monkeypatch)
 
     def blind(self, t, y, full=es._PhaseBoundarySegmentRoot.components):
@@ -258,7 +290,33 @@ def test_no_step_jumps_over_a_zone_at_the_solidus(eos, monkeypatch):
         return g
 
     monkeypatch.setattr(es._PhaseBoundarySegmentRoot, 'components', blind)
-    assert error(*_prescribed(eos, monkeypatch, rate, end, _band)) > 30.0
+    worst = {b: max(runs(b), key=lambda r: r[0]) for b in kept}
+    assert max(state for state, _, _ in worst.values()) > 30.0
+
+    def figure():
+        import matplotlib.pyplot as plt
+
+        fig, axes = plt.subplots(2, 1, figsize=(5.4, 6.2), sharex=True)
+        for ax, (boundary, (_, _, (t_no, S_no, exact))) in zip(axes, worst.items()):
+            t, S = next(r[2][:2] for r in kept[boundary] if np.array_equal(r[2][2], exact))
+            ax.plot(times[::400] - T_FAST, exact[::400], '-', lw=1.0, color='C0', label='exact')
+            for t, S, mark, color, label in (
+                (t, S, 'o', 'C1', 'limit follows the state'),
+                (t_no, S_no, 's', 'C2', 'no fall and no events'),
+            ):
+                show = np.unique(np.searchsorted(t, T_FAST + np.arange(-40.0, 450.0, 20.0)))
+                ax.plot(t[show] - T_FAST, S[show], mark, ms=4, color=color, label=label)
+            ax.axhline(0.0, ls='--', lw=0.8, color=plt.rcParams['text.color'])
+            ax.set(ylabel=rf'$S - S_\mathrm{{{boundary[:3]}}}$ [J/kg/K]')
+            ax.set(xlim=(-50, 450), ylim=(-150, 300))
+            ax.minorticks_off()
+        axes[1].set_xlabel('time since the cooling speeds up [yr]')
+        opaque_legend(axes[0], loc='upper right')
+        fig.tight_layout()
+        assert_legend_clear(fig)
+        return fig
+
+    validation_plot(figure, 'rate_cap_crossing_after_a_raise')
 
 
 def _runs(eos, core_bc, end, flux, S0):
