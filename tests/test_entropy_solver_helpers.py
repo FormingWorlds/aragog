@@ -5,9 +5,8 @@ The helper-function and small-method coverage in
 because most existing tests go through the integration path
 (``solve()`` → ``get_state()``). These targeted unit tests exercise:
 
-* ``_phase_prop_float`` — the float / .eval() / default fallback used
-  to coerce viscosity and conductivity strings from legacy .cfg
-  configs into floats. Lines 141-147.
+* ``_phase_prop_float`` and ``_viscosity``: floats, strings and legacy .cfg expressions of the
+  phase properties, and the refusal of a viscosity that is not a number.
 * ``_PhiCapRootFunction.evaluate`` — the ``mass_total <= 0`` branch
   (line 226) and the exception-swallow branch (227-235).
 * ``_phi_cap_event_factory._event`` — same edge cases (lines 265,
@@ -29,6 +28,8 @@ from unittest.mock import MagicMock
 
 import numpy as np
 import pytest
+from hypothesis import example, given
+from hypothesis import strategies as st
 
 pytestmark = pytest.mark.unit
 
@@ -42,8 +43,15 @@ def test_phase_prop_float_converts_plain_float():
     """Numeric input round-trips through ``float()``."""
     from aragog.solver.entropy_solver import _phase_prop_float
 
-    assert _phase_prop_float(1.234, 99.0) == pytest.approx(1.234)
-    assert _phase_prop_float(2, 99.0) == 2.0
+    assert _phase_prop_float(1.234) == pytest.approx(1.234)
+    assert _phase_prop_float(2) == 2.0
+
+
+class _StrExpr:
+    """A string expression of the legacy .cfg parser."""
+
+    def eval(self):
+        return 1.0e21
 
 
 def test_phase_prop_float_evaluates_legacy_string_expression():
@@ -52,27 +60,55 @@ def test_phase_prop_float_evaluates_legacy_string_expression():
     """
     from aragog.solver.entropy_solver import _phase_prop_float
 
-    class _StrExpr:
-        def eval(self):
-            return 1.0e21
-
-    assert _phase_prop_float(_StrExpr(), 99.0) == pytest.approx(1.0e21)
+    assert _phase_prop_float(_StrExpr()) == pytest.approx(1.0e21)
 
 
-def test_phase_prop_float_returns_default_when_neither_works():
-    """When neither ``float()`` nor ``.eval()`` succeed, the supplied
-    default is returned.
-
-    Edge case: passing ``None`` as the default must yield ``None`` so
-    the caller's "thermal_conductivity is None" guard fires (the
-    EntropyPhaseEvaluator default is then used).
-    """
+def test_phase_prop_float_returns_none_when_neither_works():
+    """An object without a float value and without ``.eval()`` gives None, on which the caller
+    keeps the thermal conductivity of the EntropyPhaseEvaluator."""
     from aragog.solver.entropy_solver import _phase_prop_float
 
-    # An object that neither floats nor has .eval(); we expect default.
-    bad = object()
-    assert _phase_prop_float(bad, 1.0) == 1.0
-    assert _phase_prop_float(bad, None) is None
+    assert _phase_prop_float(object()) is None
+
+
+def _is_a_number(text):
+    try:
+        float(text)
+    except ValueError:
+        return False
+    return True
+
+
+@given(
+    raw=st.one_of(
+        st.text().filter(lambda text: not _is_a_number(text)),
+        st.booleans(),
+        st.none(),
+        st.lists(st.floats()),
+        st.dictionaries(st.text(), st.floats()),
+    )
+)
+@example(raw='1e10 Pa s')
+@example(raw='mistyped')
+@example(raw='')
+@example(raw=True)
+def test_a_viscosity_that_is_not_a_number_is_refused_by_name(raw):
+    """Text that is not a number, a TOML ``true``, None, a list and a table are refused with the
+    setting and the value in the message."""
+    from aragog.solver.entropy_solver import _viscosity
+
+    with pytest.raises(ValueError, match=r'phase_solid\.viscosity must be a number') as error:
+        _viscosity(raw, 'phase_solid.viscosity')
+    assert repr(raw) in str(error.value)
+
+
+@given(value=st.floats(allow_nan=False))
+def test_a_viscosity_is_read_from_a_number_and_from_its_text(value):
+    """A float, its text and a legacy expression give the same viscosity in Pa s."""
+    from aragog.solver.entropy_solver import _viscosity
+
+    assert _viscosity(value, 'x') == _viscosity(repr(value), 'x') == value
+    assert _viscosity(_StrExpr(), 'x') == 1.0e21
 
 
 # ──────────────────────────────────────────────────────────────────────

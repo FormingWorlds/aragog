@@ -276,6 +276,15 @@ def test_solid_rheology_refuses_a_solid_that_is_softer_than_the_melt():
         s._check_separation_law(s.state._eta_eff_basic)
 
 
+@pytest.mark.parametrize('phase', ['solid', 'liquid'])
+def test_the_setup_refuses_a_viscosity_that_is_not_a_number(phase):
+    """A mistyped viscosity of either phase stops the setup by name."""
+    s = _parity_solver()
+    getattr(s.parameters, f'phase_{phase}').viscosity = '1e10 Pa s'
+    with pytest.raises(ValueError, match=rf"phase_{phase}\.viscosity .*'1e10 Pa s'"):
+        s.initialize()
+
+
 @pytest.mark.parametrize('bad', [0.0, -1.0, np.nan, np.inf, -np.inf])
 def test_the_setup_refuses_a_solid_viscosity_that_is_not_positive_and_finite(bad):
     """The drag of the mixture reads the fixed viscosity of the solid, so a value of 0, a
