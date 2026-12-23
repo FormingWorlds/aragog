@@ -34,8 +34,8 @@ with np.load('tests/validation/data/paleos_mush_cut.npz') as cut:
             header = f'5 {len(rows)}\n\n\n\n1 1'
         elif cut[name].ndim == 2:  # a property of 1 phase on its P-S grid
             P, S = cut[f'P_{phase}'], cut[f'S_{phase}']
-            s_grid, p_grid = np.meshgrid(S, P, indexing='ij')
-            rows = np.column_stack([p_grid.ravel(), s_grid.ravel(), cut[name].T.ravel()])
+            s, p = np.meshgrid(S, P, indexing='ij')
+            rows = np.column_stack([p.ravel(), s.ravel(), cut[name].T.ravel()])
             header = f'5 {P.size} {S.size}\n\n\n\n1 1 1'
         else:
             continue
@@ -58,7 +58,7 @@ R_TOP, R_CORE = 6.233e6, 3.48e6  # m
 
 
 def config(mixing, top_flux):
-    """The column with the mixing flux on (True) or off (False) and its top flux in W/m^2."""
+    """Settings with the mixing flux on or off and the top flux in W/m^2."""
     return f"""
 [solver]
 start_time = 0
@@ -148,7 +148,8 @@ def steady(mixing, top_flux):
     return solver, solver.get_state()
 
 
-runs = {(mixing, flux): steady(mixing, flux) for flux in (1.0e6, 0.0) for mixing in (False, True)}
+cases = [(False, 1.0e6), (True, 1.0e6), (False, 0.0), (True, 0.0)]
+runs = {case: steady(*case) for case in cases}
 for (mixing, flux), (_, out) in runs.items():
     miss = np.abs(out.heat_flux - flux * (R_TOP / out.r_basic) ** 2).max()
     steady_state = 'steady' if miss < 1.0 else 'not steady'  # W/m^2
@@ -169,7 +170,8 @@ The table shows, at every 2nd inner face, the entropy gradient of both laws and 
 ```python
 off, (solver, on) = runs[False, 1.0e6][1], runs[True, 1.0e6]
 P = np.ravel(solver.state.phase_basic.pressure)
-S_sol, S_liq = solver.entropy_eos.solidus_entropy(on.P_stag), solver.entropy_eos.liquidus_entropy(on.P_stag)
+S_sol = solver.entropy_eos.solidus_entropy(on.P_stag)
+S_liq = solver.entropy_eos.liquidus_entropy(on.P_stag)
 phi = on.phi_basic[1:-1]
 A = (phi * np.diff(S_liq) + (1 - phi) * np.diff(S_sol)) / np.diff(on.r_stag)
 
@@ -203,7 +205,8 @@ An entropy that falls upward means a temperature that falls faster than along th
 for (mixing, flux), (_, out) in runs.items():
     extra = out.T_basic / out.cp_basic * np.abs(out.dSdr_b)  # K/m
     extra = np.trapezoid(extra[1:-1], out.r_basic[1:-1])
-    print(f'mixing {str(mixing).lower():5}  top flux {flux:7.0e} W/m^2  {extra:6.2f} K above the adiabat')
+    label = f'mixing {str(mixing).lower():5}  top flux {flux:7.0e} W/m^2'
+    print(f'{label}  {extra:6.2f} K above the adiabat')
 ```
 
 ```text

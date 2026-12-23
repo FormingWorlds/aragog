@@ -60,14 +60,14 @@ The term $T\,\Delta S\,\phi'$ is in this sum 2 times. This has 4 effects where $
 
 - **Heat flows down along an isentrope.** There $S' = 0$, and the sum is $\rho\,\kappa\,T\,A$. In the example it is $-1.8 \times 10^9$ W m$^{-2}$ at $\kappa = 10^6$ m$^2$ s$^{-1}$.
 - **The mush becomes too steep.** The sum is 0 at $S' = A/2$. A convecting mush settles close to this gradient, also when it carries very little heat. In the example, $A/2$ is 900 times the gradient that carries $10^6$ W m$^{-2}$.
-- **A closed column unmixes itself.** Between $S' = A/2$ and 0 the heat flows from cold to hot, and the entropy of the column falls. The second law of thermodynamics does not allow this without power from outside, and the model has no such power.
+- **A closed column unmixes itself.** Between $S' = A/2$ and 0 the heat flows down, toward the higher entropy, and the entropy of the column falls. The second law of thermodynamics does not allow this without power from outside, and the model has no such power.
 - **Small changes grow.** The mixing-length $\kappa$ rises with $-S'$. Close to the isentrope a steeper gradient then carries more heat *down*. This is diffusion with a negative sign, and it grows faster on a finer mesh.
 
 Aragog evaluates $F_\mathrm{mix}$ with the chemical eddy diffusivity $\kappa_c$ and with the mean of the solidus and liquidus temperatures in place of $T$ ([Chemical mixing of melt fraction](two_phase_flow.md#chemical-mixing-of-melt-fraction)). With $\kappa_c = \kappa$, the zero of the sum moves by a few percent from $A/2$.
 
 ## Where the second count comes from
 
-Abe (1995)[^cite-abe1995] splits the eddy heat flux into 2 parts. The first part is sensible heat: a flux with the heat capacity, against the adiabat of the mush (his Eq. 47 and 53). The second part is the melt that the eddies move, times the latent heat (his Eq. 56 to 58). In this split the latent heat enters 1 time. This reads his heat capacity as the one without melting, as in his Eq. 54.
+Abe (1995)[^cite-abe1995] splits the eddy heat flux into 2 parts. The first part is sensible heat: a flux with the heat capacity, against the adiabat of the mush (Eq. 47 and 53 there). The second part is the melt that the eddies move, times the latent heat (Eq. 56 to 58). In this split the latent heat enters 1 time. This holds when the heat capacity is the one without melting, as in Eq. 54.
 
 Bower et al. (2018) write the first part as $-\rho\,T\,\kappa\,S'$ and keep the second part. In a single phase the 2 forms of the first part are equal. In a mush they are not: $S$ contains the latent heat, and the sensible heat does not.
 

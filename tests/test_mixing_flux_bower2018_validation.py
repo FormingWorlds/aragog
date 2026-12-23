@@ -105,9 +105,9 @@ def test_the_two_reads_of_the_figure_agree():
 @pytest.mark.physics_invariant
 def test_the_mixing_flux_gives_the_gradient_of_bower_2018(tmp_path, validation_plot):
     """With the mixing flux on, the entropy gradient of Aragog is that of Fig. 2b of Bower et al.
-    (2018) to 0.05 dex at 3 to 70 GPa, where the liquidus rises upward less than the entropy can
-    follow, and to 0.2 dex at 95 to 125 GPa, where the slope of the liquidus is small and its read
-    limits the comparison. Without the mixing flux it is off by more than 3 dex in both ranges."""
+    (2018) to 0.05 dex at 3 to 70 GPa, where the liquidus entropy falls upward, and to 0.2 dex at
+    95 to 125 GPa, where it rises upward with a small slope and its read limits the comparison. Without
+    the mixing flux it is off by more than 3 dex in both ranges."""
     folder = _paper_tables(tmp_path)
     both, alone = (_paper_gradient(folder, mixing) for mixing in (True, False))
     for low, high, limit in ((3.0, 70.0, 0.05), (95.0, 125.0, 0.2)):
