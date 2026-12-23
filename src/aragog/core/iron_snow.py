@@ -86,7 +86,7 @@ HEAT_MISS = 1e-3  # share of the heat flows of a call that its core heat can mis
 _MIX_TOL = 1e-15  # smallest composition change that counts as a mixing action
 END_TOL = TOL + 2.0 * _MIX_TOL  # the last mix moves each shell by _MIX_TOL (2 in a pair)
 _BISECT = 64
-_SOLVE_AFTER = 200  # passes before the direct solve
+_SOLVE_AFTER, _STILL = 200, 100  # passes before the direct solve, passes with the same kinds
 _MAX_PASSES = 100_000
 _LIQUIDUS = AlloyLiquidus({'S': 0.0})
 
@@ -688,10 +688,15 @@ def advance(col: Column, x_on) -> None:
         col.m_ic = max(math.fsum(col.mass) - math.fsum(col.m), 0.0)
     s0, m0, ic0 = math.fsum(col.s), math.fsum(col.m) + col.m_ic, col.m_ic
     _sulfur_budget(col, f)
+    kinds, changed = col.kind.copy(), 0
     for n in range(1, _MAX_PASSES + 1):
         if not _pass(col, f):
             break
-        if n % _SOLVE_AFTER == 0 and (fixed := _solve_zones(col, f)) is not None:
+        if (col.kind != kinds).any():
+            kinds, changed = col.kind.copy(), n
+        if n % _SOLVE_AFTER or n - changed < _STILL:
+            continue
+        if (fixed := _solve_zones(col, f)) is not None:
             col.m, col.s, col.kind, col.m_ic = fixed.m, fixed.s, fixed.kind, fixed.m_ic
             break
     else:
