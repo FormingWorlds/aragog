@@ -23,6 +23,7 @@ from tests.conftest import assert_figure_legend_below, write_ps_table
 from tests.test_entropy_solver_bc_dispatch_smoke import _build
 
 pytest.importorskip('jax')
+pytest.importorskip('sundials4py')
 
 pytestmark = [
     pytest.mark.reference_pinned,
@@ -190,13 +191,13 @@ def _mass_figure(calls):
     for ax, c in zip(axes, calls.values()):
         P = c.P / 1.0e9
         for k, style, when in ((0, '-', 'start'), (-1, '--', 'end')):
-            miss = 100.0 * (c.table[:, k] / c.mass - 1.0)
-            ax.plot(P, miss, style, color='C1', label=f'table, {when}')
-        miss = 100.0 * (c.result.mass_stag / c.mass - 1.0)
-        ax.plot(P[::4], miss[::4], 'o', color='C0', ms=4, label='solver')
+            ax.plot(P, c.table[:, k] / c.mass, style, color='C1', label=f'table, {when}')
+        ax.plot(
+            P[::4], (c.result.mass_stag / c.mass)[::4], 'o', color='C0', ms=4, label='solver'
+        )
         ax.set(xlabel='pressure [GPa]', title=c.label)
         ax.locator_params(nbins=3)
-    axes[0].set_ylabel('cell mass minus structure [%]')
+    axes[0].set_ylabel('cell mass / structure mass')
     fig.legend(*axes[0].get_legend_handles_labels(), loc='lower center', ncol=3, frameon=False)
     fig.tight_layout(rect=(0.0, 0.1, 1.0, 1.0))
     return fig
@@ -222,7 +223,7 @@ def test_the_plot_of_the_heat_balance(calls, validation_plot):
 
 
 def _heat_figure(calls):
-    """Error of the heat balance against the number of snapshots, for both densities."""
+    """Heat of the cells over the heat through the surface against the number of snapshots."""
     import matplotlib.pyplot as plt
     from matplotlib.lines import Line2D
 
@@ -231,11 +232,17 @@ def _heat_figure(calls):
     for c, marker in zip(calls.values(), 'osD'):
         n = [np.unique(np.append(np.arange(0, c.t.size, e), c.t.size - 1)).size for e in steps]
         for mass, colour in ((c.mass, 'C0'), (c.table, 'C1')):
-            error = [100.0 * abs(_heat_ratio(c, mass, e)) for e in steps]
-            ax.plot(n, error, marker=marker, color=colour, ms=5)
+            ax.plot(
+                n,
+                [1.0 + _heat_ratio(c, mass, e) for e in steps],
+                marker=marker,
+                color=colour,
+                ms=5,
+            )
     text = plt.rcParams['axes.labelcolor']
-    ax.axhline(0.5, color=text, ls=':')
-    ax.set(xscale='log', yscale='log', xlabel='snapshots', ylabel='heat error [%]')
+    for edge in (0.995, 1.005):
+        ax.axhline(edge, color=text, ls=':')
+    ax.set(xscale='log', xlabel='snapshots', ylabel='heat of the cells / surface heat')
     ax.set_xticks([5, 20, 70], ['5', '20', '70'])
     ax.xaxis.set_minor_locator(plt.NullLocator())
     handles = [
@@ -324,7 +331,7 @@ def _cooling_figure(cooling):
 
     t, T, _ = cooling
     fig, (ax, low) = plt.subplots(2, 1, figsize=(5.6, 5.0), sharex=True, height_ratios=(2, 1))
-    fine = np.linspace(T_START, T[-1], 300)
+    fine = np.linspace(T_START, 1500.0, 300)
     ax.plot(
         cooling_time(fine, RHO_STRUCTURE), fine, color='C0', label='analytic, structure mass'
     )
@@ -333,11 +340,9 @@ def _cooling_figure(cooling):
     ax.set_ylabel('temperature [K]')
     late = t > 0.05 * t[-1]
     exact = cooling_time(T[late], RHO_STRUCTURE)
-    low.plot(
-        t[late][::3], 100.0 * (t[late] / exact - 1.0)[::3], 'o', color='C0', ms=4, mfc='none'
-    )
-    low.axhline(100.0 * (RHO_TABLE / RHO_STRUCTURE - 1.0), color='C1', ls='--')
-    low.set(xlabel='time [yr]', ylabel='time minus\nanalytic [%]', ylim=(-0.8, 5.0))
+    low.plot(t[late][::3], (t[late] / exact)[::3], 'o', color='C0', ms=4, mfc='none')
+    low.axhline(RHO_TABLE / RHO_STRUCTURE, color='C1', ls='--')
+    low.set(xlabel='time [yr]', ylabel='time /\nanalytic time', ylim=(0.99, 1.05))
     handles, labels = ax.get_legend_handles_labels()
     fig.legend(handles, labels, loc='lower center', ncol=2, frameon=False)
     fig.tight_layout(rect=(0.0, 0.12, 1.0, 1.0))

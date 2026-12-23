@@ -44,12 +44,14 @@ The entropy tables give a second density, that of dry silicate at the pressure a
 
 Example: the melt of GJ 9827 d at the start holds 4.2 % of water by mass. The table density would give its mantle 4.7 % too much mass, and the mantle would then cool 4.5 % more slowly.
 
-Rules and limits:
+### Rules and limits of the cell mass
 
 - The cell masses must sum to the mantle mass of the structure to 0.1 %. Otherwise the solver stops with an error.
 - Water can leave the mantle between 2 structure updates. The cells keep their mass until the next update. In a run of GJ 9827 d this error is at most 0.18 % of the mantle mass.
 - The analytic structure (`eos_method = 1`) follows the same rule. Its density comes from `surface_density`, 4079 kg/m³ by default, which comes from a fit to the lower mantle of the Earth, solid rock. Partly molten tables are lighter: with `abe_solid.toml` started at 2900 J/kg/K, their mass is 16 % below the mass of the structure. Set `surface_density` to a value that fits the melt state you start from. PROTEUS runs read a structure file (`eos_method = 2`) instead.
 - The constant-property mode has one density, `const_rho`, for both purposes.
+
+### The mass that the heat sources use
 
 Radiogenic heat follows the silicate, because the isotopes do not leave with the water. The [structure file](pressure_eos.md#the-silicate-column) can give the silicate mass fraction of each layer. Tidal heat uses the total cell mass: a tide model computes a power per volume and divides it by the density of the cell.
 

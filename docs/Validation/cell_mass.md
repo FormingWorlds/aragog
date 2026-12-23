@@ -26,10 +26,10 @@ Each case says why the check exists, what it tests, how we know the right answer
 
 **Why it matters.** The heat capacity of the mantle is proportional to its mass. The table density makes the wet mantle 4.1 to 4.8 % too heavy, and the time to cool grows by the same amount.
 
-![Cell mass minus structure mass against pressure, 3 structures](../assets/validation/cell_mass_closure.svg#only-light)
-![Cell mass minus structure mass against pressure, 3 structures](../assets/validation/cell_mass_closure_dark.svg#only-dark)
+![Cell mass over structure mass against pressure, 3 structures](../assets/validation/cell_mass_closure.svg#only-light)
+![Cell mass over structure mass against pressure, 3 structures](../assets/validation/cell_mass_closure_dark.svg#only-dark)
 
-**How to read the plot.** Each panel shows 1 structure, with the pressure in the mantle from the surface (left) to the CMB (right). The vertical axis shows how much heavier a cell is than the structure says, in per cent. The blue points are the cells of the solver after the call, and they must lie on 0. The orange lines show the mass that the table density would give at the start and at the end of the call. They are context: they show the error that this check excludes.
+**How to read the plot.** Each panel shows 1 structure, with the pressure in the mantle from the surface (left) to the CMB (right). The vertical axis is the mass of a cell divided by the mass that the structure gives it. The points are the cells of the solver after the call, and they must lie on 1. The red lines show the mass that the table density would give at the start and at the end of the call. They are context: they show the error that this check excludes.
 
 ??? info "Test details"
     - Reference: the integral of the stored structure profiles (`tests/validation/data/mantle_structures.npz`, with the source files in `mantle_structures_provenance.json`).
@@ -56,7 +56,7 @@ Here $M$ is the mantle mass, $c = 1200$ J/(kg K) the specific heat, $R$ the plan
 ![Temperature against time for a cooling column, with the radiation law](../assets/validation/cell_mass_cooling_law.svg#only-light)
 ![Temperature against time for a cooling column, with the radiation law](../assets/validation/cell_mass_cooling_law_dark.svg#only-dark)
 
-**How to read the plot.** The upper panel shows the temperature of the mantle against time. The blue line is the law with the mass of the structure, the orange dashed line is the law with the mass of the table density, and the circles are the solver. The lower panel shows how much later the solver reaches a temperature than the law says, in per cent. The circles must lie on 0. A solver with the table density would lie on the orange dashed line, at 4.2 %.
+**How to read the plot.** The upper panel shows the temperature of the mantle against time. The solid line is the law with the mass of the structure, the red dashed line is the law with the mass of the table density, and the circles are the solver. The lower panel shows the time at which the solver reaches a temperature, divided by the time of the law. The circles must lie on 1. A solver with the table density would lie on the red dashed line, at 1.042.
 
 ??? info "Test details"
     - Reference: the solution of the radiation law above.
@@ -77,7 +77,7 @@ Here $M$ is the mantle mass, $c = 1200$ J/(kg K) the specific heat, $R$ the plan
 ![Error of the heat balance against the number of snapshots](../assets/validation/cell_mass_heat_balance.svg#only-light)
 ![Error of the heat balance against the number of snapshots](../assets/validation/cell_mass_heat_balance_dark.svg#only-dark)
 
-**How to read the plot.** The horizontal axis is the number of snapshots in the sum. The vertical axis is the size of the difference between the 2 heats, in per cent, on a logarithmic scale. Each marker shape is 1 structure. The blue lines use the masses of the structure and must lie below the dotted line of the tolerance. The orange lines use the table density: they stay at 1.1 to 4.5 % for any number of snapshots, so more snapshots cannot repair a wrong mass.
+**How to read the plot.** The horizontal axis is the number of snapshots in the sum. The vertical axis is the heat of the cells divided by the heat through the surface. Each marker shape is 1 structure. The black lines (white on a dark page) use the masses of the structure and must lie between the 2 dotted lines of the tolerance. The red lines use the table density: they stay 1.1 to 4.5 % above 1 for any number of snapshots, so more snapshots cannot repair a wrong mass.
 
 ??? info "Test details"
     - Reference: conservation of energy, summed from the snapshots.
