@@ -2407,8 +2407,9 @@ class EntropySolver:
         Raises
         ------
         ValueError
-            From :func:`aragog.separation.check_single_peak`, or for a rheological transition
-            of the mixture drag narrower than 0.002, which that check does not resolve.
+            From :func:`aragog.separation.check_single_peak`. For the mixture drag also if the
+            rheological transition is narrower than 0.002, which that check does not resolve,
+            or the configured viscosity of the solid is not finite and positive.
         """
         phase = self.state.phase_basic
         if not self.state._grav_sep or phase._const_properties:
@@ -2418,6 +2419,11 @@ class EntropySolver:
             raise ValueError(
                 'rheological_transition_width must be at least 0.002 with gravitational '
                 f"separation and separation_viscosity = 'mixture', got {phase._phi_width}"
+            )
+        if mixture and not 0.0 < phase._visc_solid < np.inf:
+            raise ValueError(
+                'phase_solid.viscosity must be finite and positive with gravitational '
+                f"separation and separation_viscosity = 'mixture', got {phase._visc_solid}"
             )
         moves = phase._rheology.enabled and mixture
         if eta_solid is not None:

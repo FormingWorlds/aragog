@@ -923,13 +923,13 @@ def with_separation_peak(
 ) -> MeshArrays:
     """``mesh`` with the peak of the separation law, so that 1 search serves a whole solve.
 
-    Returns ``mesh`` unchanged where the law follows the state (solid rheology with the drag
-    viscosity of the mixture) or separation is off.
+    The peak is None where the law follows the state (solid rheology with the drag viscosity
+    of the mixture) or separation is off, also if ``mesh`` holds the peak of another law.
     """
     follows_state = params.rheology.enabled and params.separation_viscosity_mixture > 0.5
-    if follows_state or not params.grav_sep > 0.0:
-        return mesh
-    peak = peak_melt_fraction(separation_law(eos, params, mesh), mesh.area.size - 2, xp=jnp)
+    peak = None
+    if params.grav_sep > 0.0 and not follows_state:
+        peak = peak_melt_fraction(separation_law(eos, params, mesh), mesh.area.size - 2, xp=jnp)
     return eqx.tree_at(lambda m: m.separation_peak, mesh, peak, is_leaf=lambda x: x is None)
 
 
