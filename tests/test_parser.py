@@ -17,6 +17,7 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
+from aragog.config import Config
 from aragog.config.energy import EnergyConfig
 from aragog.jax.phase import PhaseParams
 from aragog.parser import (
@@ -685,7 +686,6 @@ def test_the_key_bottom_up_grav_sep_is_refused_with_the_reason(tmp_path, kind, v
     import tomllib
 
     from aragog import CFG_DATA
-    from aragog.config import Config
 
     name = 'abe_mixed.cfg' if kind == 'cfg' else 'abe_solid.toml'
     src = Path(str(CFG_DATA.joinpath(name))).read_text(encoding='utf-8')
@@ -700,18 +700,21 @@ def test_the_key_bottom_up_grav_sep_is_refused_with_the_reason(tmp_path, kind, v
             Parameters.from_file(path)
 
 
-@pytest.mark.parametrize('reader', ['Parameters.from_file', 'Config.from_file'])
-@pytest.mark.parametrize('value', ['0', '-1', 'nan', 'true', '"on"'])
-def test_a_scalar_energy_section_names_the_section_and_the_value(tmp_path, reader, value):
+@pytest.mark.parametrize('reader', [Parameters, Config], ids=lambda reader: reader.__name__)
+@pytest.mark.parametrize(
+    ('text', 'value'), [('0', 0), ('-1', -1), ('nan', np.nan), ('true', True), ('"on"', 'on')]
+)
+def test_a_scalar_energy_section_names_the_section_and_the_value(tmp_path, reader, text, value):
     """energy = 0 or another single value in a TOML file is refused with the section and the
     value in the message by both readers; Parameters names the file too."""
     from aragog import CFG_DATA
-    from aragog.config import Config
 
     src = Path(str(CFG_DATA.joinpath('abe_solid.toml'))).read_text(encoding='utf-8')
     before, energy = src.split('[energy]\n')
     path = tmp_path / 'scalar.toml'
-    path.write_text(f'energy = {value}\n' + before + energy[energy.index('\n[') :])
-    source = ' of scalar.toml' if reader == 'Parameters.from_file' else ''
-    with pytest.raises(ValueError, match=rf'error in \[energy\]{source}: not a section'):
-        {'Parameters.from_file': Parameters, 'Config.from_file': Config}[reader].from_file(path)
+    path.write_text(f'energy = {text}\n' + before + energy[energy.index('\n[') :])
+    source = ' of scalar.toml' if reader is Parameters else ''
+    with pytest.raises(
+        ValueError, match=rf'error in \[energy\]{source}: not a section: {value!r}'
+    ):
+        reader.from_file(path)
