@@ -2394,24 +2394,38 @@ class EntropySolver:
         """Refuse a separation flux that has more than 1 peak in the melt fraction.
 
         ``initialize`` checks the tables. Where the solid viscosity of the state enters the drag
-        viscosity (solid rheology with ``separation_viscosity = 'mixture'``) it takes 6
-        viscosities from that of the melt to the ceiling of the rheology, and ``get_state``
+        viscosity (solid rheology with ``separation_viscosity = 'mixture'``) it takes 1 solid
+        viscosity per decade up to 1e12 times that of the melt, where a narrow rheological
+        transition gives a second peak, and the ceiling of the rheology. ``get_state`` then
         checks the law of the output state.
 
         Parameters
         ----------
         eta_solid : ndarray, shape (n_basic,), optional
             Viscosity of the solid in the output state [Pa s]; None for the check at setup.
+
+        Raises
+        ------
+        ValueError
+            From :func:`aragog.separation.check_single_peak`, or for a rheological transition
+            of the mixture drag narrower than 0.002, which that check does not resolve.
         """
         phase = self.state.phase_basic
         if not self.state._grav_sep or phase._const_properties:
             return
-        moves = phase._rheology.enabled and phase._separation_viscosity == 'mixture'
+        mixture = phase._separation_viscosity == 'mixture'
+        if mixture and not phase._phi_width >= 0.002:
+            raise ValueError(
+                'rheological_transition_width must be at least 0.002 with gravitational '
+                f"separation and separation_viscosity = 'mixture', got {phase._phi_width}"
+            )
+        moves = phase._rheology.enabled and mixture
         if eta_solid is not None:
             cases = {'the output state': eta_solid[1:-1]} if moves else {}
         elif moves:
-            top = 10.0**phase._rheology.viscosity_max_log10
-            cases = {f'{eta:.1e} Pa s': eta for eta in np.geomspace(phase._visc_liquid, top, 6)}
+            decades = phase._visc_liquid * 10.0 ** np.arange(0.5, 12.0)
+            solids = [*decades, 10.0**phase._rheology.viscosity_max_log10]
+            cases = {f'{eta:.1e} Pa s': eta for eta in solids}
         else:
             cases = {f'{phase._visc_solid:.1e} Pa s': phase._visc_solid}
         pressure = self._P_basic_flat[1:-1]

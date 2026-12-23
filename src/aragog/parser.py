@@ -467,7 +467,10 @@ def _reject_flat_rheology(section_name: str, keys: Any, source: str = '') -> Non
 
 
 def _reject_removed_energy_keys(keys: Any, source: str = '') -> None:
-    """Raise ``ValueError`` when the energy section holds ``bottom_up_grav_sep``."""
+    """Raise ``ValueError`` when the energy section holds ``bottom_up_grav_sep`` or is a single
+    value."""
+    if not isinstance(keys, Mapping | list):
+        raise ValueError(f'Configuration error in [energy]{source}: not a section: {keys!r}')
     if 'bottom_up_grav_sep' in keys:
         raise ValueError(
             f'Configuration error in [energy]{source}: bottom_up_grav_sep is not a setting; the '
@@ -902,7 +905,7 @@ class Parameters:
                 )
             if dataclass_ is _PhaseParameters:
                 _reject_flat_rheology(section_name, section, f' of {path.name}')
-            if dataclass_ is _EnergyParameters and isinstance(section, dict):
+            if dataclass_ is _EnergyParameters:
                 _reject_removed_energy_keys(section, f' of {path.name}')
             try:
                 if dataclass_ is _BoundaryConditionsParameters:

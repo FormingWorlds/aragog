@@ -241,13 +241,20 @@ def _hard_switch(energy, **changes):
 
 
 def _keep_other_arrays(new, old, commit_sha, prefixes):
-    """The arrays ``old`` with those of ``new`` whose key starts with one of ``prefixes``.
+    """The arrays ``old`` with the right-hand sides of ``new`` whose key starts with one of
+    ``prefixes``.
 
-    ``updated_commit`` and ``updated_arrays`` of the result name the commit and the keys.
+    ``updated_commit`` and ``updated_arrays`` of the result name the commit and the keys. The file
+    holds 1 such commit, so an update must include the arrays of an earlier one.
     """
-    keys = [k for k in old if k.startswith(tuple(prefixes))]
-    if not keys:
-        raise RuntimeError(f'no stored array starts with {prefixes}')
+    rhs = [k for k in new if k.startswith('rhs/') and k in old]
+    keys = [k for k in rhs if k.startswith(tuple(prefixes))]
+    unknown = [p for p in prefixes if not any(k.startswith(p) for k in rhs)]
+    if unknown:
+        raise RuntimeError(f'no stored right-hand side starts with {unknown}')
+    left_out = sorted(set(old.get('updated_arrays', np.array([])).tolist()) - set(keys))
+    if left_out:
+        raise RuntimeError(f'the update must include the arrays of the last one: {left_out}')
     updated = {'updated_commit': np.array(commit_sha), 'updated_arrays': np.array(keys)}
     return {**old, **{k: new[k] for k in keys}, **updated}
 
@@ -441,6 +448,7 @@ def generate_reference(
     for field in _CELL_FIELDS:
         if hasattr(c_solve.mesh, field):
             setattr(c_solve.mesh, field, 0.0)
+    c_solve.energy = _hard_switch(c_solve.energy)
     c_solve.solver.end_time = 100.0
     c_solve.solver.cvode_max_steps = 100
     eos_inst = EntropyEOS(str(eos_dir))

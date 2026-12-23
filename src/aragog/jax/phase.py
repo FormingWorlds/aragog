@@ -365,6 +365,10 @@ class MeshArrays(eqx.Module):
     top_ratio: float
     top_bounds: jax.Array  # [J/kg/K], (S_min, S_max)
 
+    # Melt fraction of the peak of the separation law at the interior faces; None: searched in
+    # each evaluation of the fluxes
+    separation_peak: jax.Array | None
+
     def __init__(
         self,
         d_dr_matrix,
@@ -422,6 +426,7 @@ class MeshArrays(eqx.Module):
         self.gravity_stag = jnp.asarray(gravity_stag)
         self.top_limited, self.top_ratio = bool(top_limited), float(top_ratio)
         self.top_bounds = jnp.asarray(top_bounds, dtype=float)
+        self.separation_peak = None
         if validate_rheology:
             self.validate_for_rheology()
 
@@ -913,6 +918,21 @@ def separation_law(
     return jax.vmap(law)
 
 
+def with_separation_peak(
+    mesh: MeshArrays, eos: EntropyEOS_JAX, params: PhaseParams
+) -> MeshArrays:
+    """``mesh`` with the peak of the separation law, so that 1 search serves a whole solve.
+
+    Returns ``mesh`` unchanged where the law follows the state (solid rheology with the drag
+    viscosity of the mixture) or separation is off.
+    """
+    follows_state = params.rheology.enabled and params.separation_viscosity_mixture > 0.5
+    if follows_state or not params.grav_sep > 0.0:
+        return mesh
+    peak = peak_melt_fraction(separation_law(eos, params, mesh), mesh.area.size - 2, xp=jnp)
+    return eqx.tree_at(lambda m: m.separation_peak, mesh, peak, is_leaf=lambda x: x is None)
+
+
 # ---------------------------------------------------------------------------
 # MLT eddy diffusivity (replaces the MLT block in EntropyState.update)
 # ---------------------------------------------------------------------------
@@ -1309,7 +1329,9 @@ def compute_fluxes(
     )
 
     def separation_flux(x):
-        peak = peak_melt_fraction(law, x.size - 1, xp=jnp)
+        peak = mesh.separation_peak
+        if peak is None:
+            peak = peak_melt_fraction(law, x.size - 1, xp=jnp)
         return face_flux(law, x[:-1], x[1:], peak, xp=jnp)
 
     jgrav = jax.lax.cond(
