@@ -31,7 +31,7 @@ $$
 
 where $\mu$ (J kg$^{-1}$) is the change of the enthalpy with the melt fraction at a constant entropy. Where melt and crystals are in equilibrium, $\mu = 0$. So $\delta h = T\,\delta S$, and the mean over all parcels gives $F_\mathrm{conv} = -\rho\,T\,\kappa\,S'$. This is Eq. 3 of Bower et al. (2018).
 
-To first order in $\xi$, it does not matter how much the crystals melt during the rise. A parcel whose crystals do not melt also keeps its entropy, and $\mu = 0$ still holds for its surroundings. The 2 cases differ by a term in $\xi^2$. That term is equal for a rising and a sinking parcel of the same size, so it cancels.
+To first order in $\xi$, it does not matter how much the crystals melt during the rise. A parcel whose crystals do not melt also keeps its entropy, and $\mu = 0$ still holds for its surroundings. The 2 cases differ by a term in $\xi^2$. For equal masses that change places over the same distance, this term is equal in both parcels, so it cancels.
 
 ## Where the latent heat is
 
@@ -58,14 +58,14 @@ $$
 F_\mathrm{conv} + F_\mathrm{mix} = -\rho\,\kappa\,T\,(2\,S' - A).
 $$
 
-The term $T\,\Delta S\,\phi'$ is in this sum 2 times. The sum is 0 at $S' = A/2$ and not at $S' = 0$. Where $A < 0$, this has 4 effects:
+The term $T\,\Delta S\,\phi'$ is in this sum 2 times. For $\kappa > 0$ the sum is 0 at $S' = A/2$. Where $A < 0$, this has 4 effects:
 
 - **The mush becomes too steep.** A convecting mush settles close to $S' = A/2$, also when it carries very little heat. In the example, $A/2$ is 900 times the gradient that carries $10^6$ W m$^{-2}$.
 - **A closed column unmixes itself.** Between $S' = A/2$ and 0 the heat flows down, from cold to hot, and the entropy of the column falls. The second law of thermodynamics does not allow this without power from outside, and the model has no such power.
 - **Small changes grow.** In a mush of low viscosity, the mixing-length $\kappa$ rises as the square root of $-S'$. For $-S'$ below $|A|/6$, a steeper gradient then carries more heat *down*. This is diffusion with a negative sign, and it grows faster on a finer mesh.
-- **With a fixed $\kappa$, heat flows down along an isentrope.** There $S' = 0$, and the sum is $\rho\,\kappa\,T\,A$. In the example it is $-1.8 \times 10^9$ W m$^{-2}$ at $\kappa = 10^6$ m$^2$ s$^{-1}$. The mixing-length $\kappa$ is 0 on an isentrope, so there both fluxes are 0.
+- **Heat can flow down along an isentrope.** At $S' = 0$ the sum is $\rho\,\kappa\,T\,A$. With a fixed $\kappa$ of $10^6$ m$^2$ s$^{-1}$, this is $-1.8 \times 10^9$ W m$^{-2}$ in the example. The mixing-length $\kappa$ is 0 on an isentrope, so there both fluxes are 0.
 
-Aragog evaluates $F_\mathrm{mix}$ with the chemical eddy diffusivity $\kappa_c$ and with the mean of the solidus and liquidus temperatures in place of $T$ ([Chemical mixing of melt fraction](two_phase_flow.md#chemical-mixing-of-melt-fraction)). With $\kappa_c = \kappa$, the zero of the sum moves by a few percent from $A/2$. The [onset law](mixing_length.md#the-switch-at-zero-entropy-gradient) of Aragog makes $\kappa$ fall faster to 0 than this section assumes, but only at gradients of about $10^{-8}$ J kg$^{-1}$ K$^{-1}$ m$^{-1}$ and less.
+Aragog evaluates $F_\mathrm{mix}$ with the chemical eddy diffusivity $\kappa_c$ and with the mean of the solidus and liquidus temperatures in place of $T$ ([Chemical mixing of melt fraction](two_phase_flow.md#chemical-mixing-of-melt-fraction)). With $\kappa_c = \kappa$, the zero of the sum moves by a few percent from $A/2$. The [onset law](mixing_length.md#the-switch-at-zero-entropy-gradient) of Aragog makes $\kappa$ smaller than this section assumes: by 29 % at a gradient of $10^{-8}$ J kg$^{-1}$ K$^{-1}$ m$^{-1}$, by 7.5 % at $5.9 \times 10^{-8}$, and by less than 1 % above $5 \times 10^{-7}$.
 
 ## Where the second count comes from
 
@@ -74,7 +74,7 @@ Why did a second flux look necessary?
 Abe (1995)[^cite-abe1995] splits the eddy heat flux into 2 parts:
 
 - **Sensible heat.** This part has the heat capacity $C_p$ (J kg$^{-1}$ K$^{-1}$) of the phases, without melting, times the difference between the temperature gradient and the adiabat (Eq. 47).
-- **Latent heat.** This part is the melt that the eddies move, times the latent heat (Eq. 56 to 58). It is $F_\mathrm{mix}$ above.
+- **Latent heat.** This part is the melt that the eddies move, times the latent heat (Eq. 56 to 58). It is $F_\mathrm{mix}$ above. Abe takes $\Delta S$ between melt and solid at the same temperature, so this $T\,\Delta S$ is latent heat only.
 
 The adiabat of the first part decides whether the 2 parts add up. The entropy of a mush changes as
 
@@ -82,7 +82,10 @@ $$
 T\,\mathrm{d}S = C_p\,\mathrm{d}T - \frac{\alpha\,T}{\rho}\,\mathrm{d}P + T\,\Delta S\,\mathrm{d}\phi,
 $$
 
-with the thermal expansivity $\alpha$ (K$^{-1}$) and the pressure $P$ (Pa). The first 2 terms on the right are the sensible heat against the adiabat *without* melting (Eq. 49). With this adiabat, the 2 parts add up to $-\rho\,T\,\kappa\,S'$, the flux of this page. Abe uses the adiabat *with* melting for a mush (Eq. 53 and 54). Then the latent part needs $\phi' - \phi'_\mathrm{is}$ in place of $\phi'$. Without that change, the sum is not 0 on an isentrope.
+with the thermal expansivity $\alpha$ (K$^{-1}$) and the pressure $P$ (Pa). The first 2 terms on the right are the sensible heat. There are 2 choices for the adiabat:
+
+- **Without melting** (Eq. 49). The 2 parts add up to $-\rho\,T\,\kappa\,S'$, the flux of this page.
+- **With melting** (Eq. 53 and 54). Abe uses it for a mush. The sensible part is then 0 on an isentrope, so the latent part must be 0 there too: it needs $\phi' - \phi'_\mathrm{is}$ in place of $\phi'$. With $\phi'$ alone, a latent flux stays on an isentrope as long as $\kappa > 0$. The $\kappa$ of Abe (Eq. 59) is 0 there.
 
 Bower et al. (2018) write the first part as $-\rho\,T\,\kappa\,S'$ and keep the second part. In a single phase, $-\rho\,T\,\kappa\,S'$ is the sensible part. In a mush it is not: $S$ contains the latent heat, and the sensible heat does not. So the sum has the latent heat 2 times.
 

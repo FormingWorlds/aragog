@@ -71,7 +71,7 @@ F_\mathrm{cond}
 = -k\left[\frac{T}{c_p}\,\frac{\partial S}{\partial r} + \left.\frac{\partial T}{\partial P}\right|_S \frac{\partial P}{\partial r}\right].
 $$
 
-The pressure gradient $\partial P/\partial r$ is taken from the configured pressure profile (Adams-Williamson or external mesh file). When the entropy gradient vanishes the conduction flux reduces to the adiabatic part alone.
+The pressure gradient $\partial P/\partial r$ is taken from the configured pressure profile (Adams-Williamson or external mesh file). When the entropy gradient vanishes the conduction flux reduces to the adiabatic part alone. Inside a mush, the slope of the tabulated $T$ with $S$ can differ from the $T/c_p$ used here ([The entropy slope at the CMB node](core_bc.md#the-entropy-slope-at-the-cmb-node)).
 
 ### Convection (mixing-length theory)
 

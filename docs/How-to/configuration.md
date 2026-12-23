@@ -2,7 +2,7 @@
 
 Aragog reads its input from a single configuration file. Two formats are accepted: **TOML** (`.toml`, recommended for new work) and **INI** (`.cfg`).
 
-When Aragog is invoked from PROTEUS the configuration is built programmatically by the PROTEUS wrapper and the file-based path is bypassed; the same key names and value semantics apply in both cases.
+When Aragog is invoked from PROTEUS the configuration is built programmatically by the PROTEUS wrapper and the file-based path is bypassed. PROTEUS has its own names for some keys: `interior_energetics.trans_mixing` sets `energy.mixing`, for example ([Coupling Aragog to PROTEUS](proteus_coupling.md#energy-transport-switches)). The values mean the same in both cases.
 
 ## TOML configuration
 

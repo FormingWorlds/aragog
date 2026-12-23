@@ -5,8 +5,8 @@
 This page checks how much heat eddies carry through a mush, a layer where melt and crystals are in the same place.
 Validation here means that we run the code on a column where we know the right answer from thermodynamics or from a published formula, and check that the code gives that answer.
 If this part were wrong, a magma ocean would lose its heat at the wrong rate, and it would freeze too early or too late.
-4 cases run the column with convection alone and again with the mixing flux of Bower et al. (2018)[^cite-bower2018] Eq. 9 added. That flux counts the latent heat a second time, so the first run must pass and the second one must fail by a wide margin. The last case checks columns of melt or of solid, where the mixing flux must change nothing.
-Each case below says why the check exists, what it tests, how we know the right answer and why it matters; then it shows a plot and the test details.
+4 cases run the column with convection alone and again with the mixing flux of Bower et al. (2018)[^cite-bower2018] Eq. 9 added. That flux counts the latent heat a second time, so the first run must pass and the second one must fail by a wide margin. The last case checks columns that are clearly melt or clearly solid, where the mixing flux must change nothing.
+Each case below says why the check exists, what it tests, how we know the right answer and why it matters. The first 4 cases also have a plot.
 
 ## The column of all cases
 
@@ -41,7 +41,7 @@ The law of the first 4 cases is $F = -\rho\,T\,\kappa\,\partial S/\partial r$, w
 ![Entropy change of each cell against pressure after 10 kyr, and entropy change of the column against time, for convection alone and with the mixing flux](../assets/validation/mush_closed_column.svg#only-light){ width="100%" }
 ![Entropy change of each cell against pressure after 10 kyr, and entropy change of the column against time, for convection alone and with the mixing flux](../assets/validation/mush_closed_column_dark.svg#only-dark){ width="100%" }
 
-**How to read the plot.** Left: the change of the entropy $\Delta S$ of each cell after 10 kyr against its pressure in GPa; the surface is at the top. Right: the change of the entropy of the whole column, per kilogram, against time in years. Both changes are in J kg$^{-1}$ K$^{-1}$. Solid lines are convection alone, dashed lines are with the mixing flux. A pass is a solid line that never falls on the right. The solid line on the left goes from one side of 0 to the other by only 2.7 J kg$^{-1}$ K$^{-1}$, because stirring takes away the small slope of the start. With the mixing flux the cells end 210 J kg$^{-1}$ K$^{-1}$ apart, and the column loses 9.5 J kg$^{-1}$ K$^{-1}$. No process in the model could pay for that loss.
+**How to read the plot.** Left: the change of the entropy $\Delta S$ of each cell after 10 kyr against its pressure in GPa; the surface is at the top. Right: the change of the entropy of the whole column, per kilogram, against time in years. Both changes are in J kg$^{-1}$ K$^{-1}$. Solid lines are convection alone, dashed lines are with the mixing flux. A pass on the right is a solid line that does not fall. The solid line on the left spans only 2.7 J kg$^{-1}$ K$^{-1}$: it is the slope of the start, which stirring removes. The final spread of the entropy is a check of its own and is not in the plot. With the mixing flux the cells end 210 J kg$^{-1}$ K$^{-1}$ apart, and the column loses 9.5 J kg$^{-1}$ K$^{-1}$. No process in the model could pay for that loss.
 
 ??? info "Test details"
     - Reference: second law of thermodynamics; uniform entropy as the end state of a stirred closed column; decay rate from the eigenvalues of the diffusion equation of the cells, built in the test.
@@ -57,14 +57,17 @@ The law of the first 4 cases is $F = -\rho\,T\,\kappa\,\partial S/\partial r$, w
 
 **What it tests.** The column carries a fixed heat flow, $10^4$ or $10^6$ W m$^{-2}$ at the top, in a steady state. The eddy diffusivity comes from the mixing-length law of a run. The test compares $\partial S/\partial r$ at each inner face with the convective law, solved for the gradient in 2 forms. Form 1 uses the thermal expansivity and the heat capacity of Aragog. Form 2 uses the densities of melt and solid, as printed by Zhang & Rogers (2022)[^cite-zhangrogers2022] in Eq. B21 and B30 of [their preprint](https://arxiv.org/abs/2208.06523).
 
-**How we know the right answer.** For convection alone, and without the onset law, the gradient follows by hand from $F = \rho\,T\,l^2\,(g\,a/16)^{1/2}\,x^{3/2}$, with $x = -\partial S/\partial r$, the mixing length $l$ and the gravity $g$. The factor $a$ says how much lighter a parcel becomes with its entropy. Form 2 takes $a = \rho\,(1/\rho_\mathrm{liq} - 1/\rho_\mathrm{sol})/(S_\mathrm{liq} - S_\mathrm{sol})$, from the densities $\rho_\mathrm{liq}$ of the melt and $\rho_\mathrm{sol}$ of the solid. Form 1 takes $a = \alpha\,T/c_p$, with the thermal expansivity $\alpha$ and the heat capacity $c_p$, and it has the [onset law](../Explanations/mixing_length.md#the-switch-at-zero-entropy-gradient) of Aragog.
+**How we know the right answer.** For convection alone, the gradient follows by hand from $F = \rho\,T\,l^2\,(g\,a/16)^{1/2}\,x^{3/2}$, with $x = -\partial S/\partial r$, the mixing length $l$ and the gravity $g$. The factor $a$ says how much lighter a parcel becomes with its entropy:
+
+- **Form 1** takes $a = \alpha\,T/c_p$, with the thermal expansivity $\alpha$ and the heat capacity $c_p$. It also has the [onset law](../Explanations/mixing_length.md#the-switch-at-zero-entropy-gradient) of Aragog.
+- **Form 2** takes $a = \rho\,(1/\rho_\mathrm{liq} - 1/\rho_\mathrm{sol})/(S_\mathrm{liq} - S_\mathrm{sol})$, from the densities $\rho_\mathrm{liq}$ of the melt and $\rho_\mathrm{sol}$ of the solid. It has no onset law.
 
 **Why it matters.** The gradient sets how much hotter than an adiabat the base of a mush is. This decides when the base freezes.
 
 ![Entropy gradient against pressure in a column that carries 1 MW per square metre, for convection alone, with the mixing flux and for the formula of Zhang & Rogers](../assets/validation/mush_imposed_flux.svg#only-light){ width="85%" }
 ![Entropy gradient against pressure in a column that carries 1 MW per square metre, for convection alone, with the mixing flux and for the formula of Zhang & Rogers](../assets/validation/mush_imposed_flux_dark.svg#only-dark){ width="85%" }
 
-**How to read the plot.** The $x$ axis is $-\partial S/\partial r$ in J kg$^{-1}$ K$^{-1}$ m$^{-1}$ on a logarithmic scale; the $y$ axis is the pressure in GPa, with the surface at the top. The top flux is $10^6$ W m$^{-2}$. The solid line is form 2. Circles are the code with convection alone, squares are the code with the mixing flux. A pass is circles on the line. The squares are up to 1800 times too steep. Near the base they come close to the line, because $A$ is almost 0 there and the mixing flux has little effect.
+**How to read the plot.** The $x$ axis is $-\partial S/\partial r$ in J kg$^{-1}$ K$^{-1}$ m$^{-1}$ on a logarithmic scale; the $y$ axis is the pressure in GPa, with the surface at the top. The top flux is $10^6$ W m$^{-2}$. The solid line is form 2. Circles are the code with convection alone, squares are the code with the mixing flux. A pass is circles within 15 % of the line. The check of form 1 to $10^{-6}$ is not in the plot. The squares are up to 1800 times too steep. Near the base they come close to the line, because $A$ is almost 0 there and the mixing flux has little effect.
 
 **Known limit.** The check that the run with the mixing flux fails is weak at one depth. The test asks that every face misses form 1 by more than 1 %. The gradient with the mixing flux crosses form 1 near the base, where $A$ is small. On 80 cells the face at 137 GPa misses by only 1.6 %, and the next smallest miss is 19 %. With another starting entropy, a face can lie closer to the crossing and miss by less than 1 %. The second check does not have this weakness: the median gradient is 165 to 191 times form 2, against a limit of 5 times.
 
@@ -72,7 +75,7 @@ The law of the first 4 cases is $F = -\rho\,T\,\kappa\,\partial S/\partial r$, w
     - Reference: the convective law of Aragog solved for the gradient (form 1); Zhang & Rogers (2022) Eq. B21 and B30 (form 2).
     - Tolerance: form 1 to $10^{-6}$ at both heat flows (measured $2 \times 10^{-9}$ or less); form 2 to 15 % at $10^6$ W m⁻² (measured $-0.4$ to $+11.7$ %). At $10^4$ W m⁻² form 2 is not asserted, because the onset law of Aragog acts there and form 2 does not have it (the gradient is 1.01 to 1.70 times form 2).
     - Discrimination: with the mixing flux on, at $10^6$ W m⁻², the median gradient must exceed 5 times form 2 (measured 191, 186 and 165 times on 20, 40 and 80 cells), and every face must miss form 1 by more than 1 % (smallest miss 31 %, 19 % and 1.6 %).
-    - The steady state: the test finds the entropy of one cell after the other, so that each face carries its share of the heat flow to $10^{-6}$. The heat flows at the 2 ends are the boundary conditions of the run, so no cell gains or loses heat. The entropy of the middle cell follows from the heat content of the column, which is that of the uniform start to 0.1 J kg⁻¹ K⁻¹.
+    - The steady state: the test finds the entropy of one cell after the other, so that each face carries its share of the heat flow to $10^{-6}$. The heat flows at the 2 ends are the boundary conditions of the run, so no cell gains or loses heat. The entropy of the middle cell follows from the heat content of the column, which is that of the uniform start. The heat that is left over, divided by the sum of mass times temperature, is below 0.1 J kg⁻¹ K⁻¹.
     - Test id: `tests/test_mush_heat_flux_validation.py::test_the_gradient_of_a_heated_mush_is_that_of_convection_alone`
     - Command: `pytest tests/test_mush_heat_flux_validation.py -k heated_mush` (add `--validation-plots` to write the plot pair)
 
@@ -80,7 +83,7 @@ The law of the first 4 cases is $F = -\rho\,T\,\kappa\,\partial S/\partial r$, w
 
 **Why this check exists.** The law stands for parcels that change places. If the code carried more heat than the parcels bring, it would move energy that no parcel has.
 
-**What it tests.** We take 2 parcels, one from below a face and one from above it, and let them change places. Their distance is 200, 100, 50, 25 or 12.5 km, with the face in the middle. Each parcel keeps its entropy and takes the pressure of the face. The difference of their enthalpies there, per distance, times $\rho\,\kappa$, is a heat flux. The test compares it with the flux of the code at $\kappa = 10^6$ m$^2$ s$^{-1}$, for a gradient $\partial S/\partial r$ of $-10^{-4}$, $-10^{-5}$ and $+10^{-5}$ J kg$^{-1}$ K$^{-1}$ m$^{-1}$, and for a column with 1 entropy (an isentrope).
+**What it tests.** We take 2 parcels, one from below a face and one from above it, and let them change places. Their distance is 200, 100, 50, 25 or 12.5 km, with the face in the middle. A face is left out where a parcel would start outside the column. Each parcel keeps its entropy and takes the pressure of the face. The difference of their enthalpies there, per distance, times $\rho\,\kappa$, is a heat flux. The test compares it with the flux of the code at $\kappa = 10^6$ m$^2$ s$^{-1}$, for a gradient $\partial S/\partial r$ of $-10^{-4}$, $-10^{-5}$ and $+10^{-5}$ J kg$^{-1}$ K$^{-1}$ m$^{-1}$, and for a column with 1 entropy (an isentrope).
 
 **How we know the right answer.** At a fixed pressure the enthalpy difference of 2 parcels in equilibrium is the integral of $T\,\mathrm{d}S$. The test takes this integral from the temperature table. It uses no flux law. In these tables $T$ changes linearly with $S$ inside the mush, so the answer does not depend on the distance. On an isentrope both parcels arrive with the enthalpy of their surroundings, so the flux must be 0, although their melt fractions differed at the start.
 
@@ -89,12 +92,12 @@ The law of the first 4 cases is $F = -\rho\,T\,\kappa\,\partial S/\partial r$, w
 ![Flux on an isentrope against pressure, and miss of the flux against the distance between the parcels, for convection alone and with the mixing flux](../assets/validation/mush_two_parcels.svg#only-light){ width="100%" }
 ![Flux on an isentrope against pressure, and miss of the flux against the distance between the parcels, for convection alone and with the mixing flux](../assets/validation/mush_two_parcels_dark.svg#only-dark){ width="100%" }
 
-**How to read the plot.** Left: the flux on an isentrope, divided by $\rho\,\kappa\,T\,|A|$, against pressure in GPa. This unit is the size of the latent heat terms. Right, on logarithmic axes: the largest relative miss of the flux against the distance between the parcels in km, for a gradient of $-10^{-5}$ J kg$^{-1}$ K$^{-1}$ m$^{-1}$. Circles and the solid line are convection alone, squares and dashed lines are with the mixing flux. A pass is a line at 0 on the left, and circles below $10^{-3}$ on the right. With the mixing flux, the flux misses by about 120 times its size at this small gradient, and the isentrope carries heat downward at about 1 unit, which is 59 MW m$^{-2}$ to 9.5 GW m$^{-2}$ in this column.
+**How to read the plot.** Left: the flux on an isentrope, divided by $\rho\,\kappa\,T\,|A|$, against pressure in GPa. This unit is the size of the latent heat terms. Right, on logarithmic axes: the largest relative miss of the flux against the distance between the parcels in km, for a gradient of $-10^{-5}$ J kg$^{-1}$ K$^{-1}$ m$^{-1}$. Circles and the solid line are convection alone, squares and dashed lines are with the mixing flux. A pass is a line at 0 on the left, and circles below $10^{-3}$ on the right. With the mixing flux, the flux misses by about 120 times its size at this small gradient. The point at 200 km is lower, because the faces near the ends of the column are left out there. The isentrope carries heat downward at about 1 unit, which is 59 MW m$^{-2}$ to 9.5 GW m$^{-2}$ in this column.
 
 ??? info "Test details"
     - Reference: the enthalpy that 2 parcels in melt-solid equilibrium exchange, from $\int T\,\mathrm{d}S$ on the tables.
     - Tolerance: 0.1 % at each distance (measured 0.0065 % or less on 20, 40 and 80 cells); on an isentrope below $10^{-6}$ of $\rho\,\kappa\,T\,|A|$ (measured exactly 0).
-    - Discrimination: with the mixing flux on, the largest miss must exceed 10 % (measured 490 % or more), and the isentrope must carry less than $-0.5\,\rho\,\kappa\,T\,|A|$ on each face (measured $-1.15$ to $-0.78$).
+    - Discrimination: with the mixing flux on, the largest miss must exceed 10 % (measured 460 % or more), and the isentrope must carry less than $-0.5\,\rho\,\kappa\,T\,|A|$ on each face (measured $-1.15$ to $-0.78$).
     - Test id: `tests/test_mush_heat_flux_validation.py::test_the_mush_flux_is_the_enthalpy_that_two_parcels_carry`
     - Command: `pytest tests/test_mush_heat_flux_validation.py -k two_parcels` (add `--validation-plots` to write the plot pair)
 
@@ -102,16 +105,16 @@ The law of the first 4 cases is $F = -\rho\,T\,\kappa\,\partial S/\partial r$, w
 
 **Why this check exists.** Heat that flows down a gradient evens it out. If the flux fell while the gradient became steeper, small changes would grow. The answer of a run would then depend on its mesh and on rounding errors.
 
-**What it tests.** The column convects with the mixing-length $\kappa$ at a small gradient, $\partial S/\partial r = -10^{-6}$ J kg$^{-1}$ K$^{-1}$ m$^{-1}$. The test changes the entropy of each cell by $10^{-3}$ J kg$^{-1}$ K$^{-1}$ in turn and takes the change of all rates. An eigenvalue of this matrix is the rate at which one pattern of changes grows (above 0) or decays (below 0). The background is held at one instant. The test checks that each pattern with a difference between the cells decays.
+**What it tests.** The column convects with the mixing-length $\kappa$ at a small gradient, $\partial S/\partial r = -10^{-6}$ J kg$^{-1}$ K$^{-1}$ m$^{-1}$. The test changes the entropy of each cell by $10^{-3}$ J kg$^{-1}$ K$^{-1}$ in turn and takes the change of all rates. An eigenvalue of this matrix is the rate at which one pattern of changes grows (above 0) or decays (below 0). The material properties and the column are those of one instant. One pattern is nearly the same change of all cells, and it can change slowly. The test checks that every other pattern decays.
 
-**How we know the right answer.** A flux that rises with $-\partial S/\partial r$ is diffusion, and diffusion lets no difference grow. A change of all cells by the same amount is not a difference: it neither grows nor decays by diffusion. It changes only slowly, with the material properties. A flux that falls with $-\partial S/\partial r$ is diffusion with a negative sign. Its growth rate is 4 times larger for half the cell size.
+**How we know the right answer.** A flux that rises with $-\partial S/\partial r$ is diffusion, and diffusion lets no difference between cells grow. It does not act on a change that is the same in all cells. Such a change grows or decays only slowly, with the material properties. A flux that falls with $-\partial S/\partial r$ is diffusion with a negative sign. Its growth rate is 4 times larger for half the cell size.
 
 **Why it matters.** 2 runs of one planet that differ only in rounding must give the same history. A finer mesh must give a better answer, not a faster growing error.
 
 ![Fastest growth rate against the number of cells for convection alone and with the mixing flux, with a line of slope 2](../assets/validation/mush_growth_rate.svg#only-light){ width="80%" }
 ![Fastest growth rate against the number of cells for convection alone and with the mixing flux, with a line of slope 2](../assets/validation/mush_growth_rate_dark.svg#only-dark){ width="80%" }
 
-**How to read the plot.** Both axes are logarithmic. The $x$ axis is the number of cells; the $y$ axis is the growth rate per year. Circles are convection alone, squares are with the mixing flux. The dotted line shows the slope 2 of a diffusion with a negative sign; only its slope matters, not its height. The circles are the uniform change. A pass is circles below 1 per year. The squares follow the dotted line: a change grows by a factor e in 15 s on 20 cells and in about 1 s on 80 cells.
+**How to read the plot.** Both axes are logarithmic. The $x$ axis is the number of cells; the $y$ axis is the growth rate per year. Circles are convection alone, squares are with the mixing flux. The dotted line shows the slope 2 of a diffusion with a negative sign; only its slope matters, not its height. The plot shows only the fastest pattern. For the circles this is the nearly uniform change, and a pass is circles below 1 per year. The decay of the other patterns is a check of its own. The squares follow the dotted line: a change grows by a factor e in 15 s on 20 cells and in about 1 s on 80 cells.
 
 ??? info "Test details"
     - Reference: sign of the diffusion operator; growth proportional to the square of the number of cells for a negative diffusivity.
@@ -128,7 +131,7 @@ The law of the first 4 cases is $F = -\rho\,T\,\kappa\,\partial S/\partial r$, w
 
 **How we know the right answer.** The melt fraction of the mixing flux is exactly 1 in the melt and exactly 0 in the solid. Its gradient is 0, so the rates must be the same, byte for byte. This is an identity of the code, so the case has no plot.
 
-**Why it matters.** The choice of the setting then acts only on a mantle that contains a mush.
+**Why it matters.** The choice of the setting then acts only on a mush and on the narrow bands next to its 2 boundaries.
 
 **Known limit.** Melt that is only 0.005 to 0.015 of the melting interval above the liquidus does not pass. There the smoothed melt fraction of the mixing flux still changes with the entropy ([The flux at a face](../Explanations/two_phase_flow.md#the-flux-at-a-face)).
 

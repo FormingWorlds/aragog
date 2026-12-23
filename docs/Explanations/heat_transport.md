@@ -19,7 +19,7 @@ F_\mathrm{cond}
 = -k\left[\frac{T}{c_p}\,\frac{\partial S}{\partial r} + \left.\frac{\partial T}{\partial P}\right|_S \frac{\partial P}{\partial r}\right].
 $$
 
-The pressure gradient is the configured profile (Adams-Williamson or external mesh file). When the entropy gradient vanishes (an isentropic profile) the conduction flux reduces to the adiabatic part alone, which is non-zero because the EOS provides $(\partial T/\partial P)_S$ directly. The conductivity $k$ is the blend of `phase_solid.thermal_conductivity` and `phase_liquid.thermal_conductivity` with the melt fraction.
+The pressure gradient is the configured profile (Adams-Williamson or external mesh file). When the entropy gradient vanishes (an isentropic profile) the conduction flux reduces to the adiabatic part alone, which is non-zero because the EOS provides $(\partial T/\partial P)_S$ directly. In a mush, the slope of the tabulated $T$ with $S$ can differ from the $T/c_p$ used here ([The entropy slope at the CMB node](core_bc.md#the-entropy-slope-at-the-cmb-node)). In the two-phase calculation, the conductivity $k$ is the blend of `phase_solid.thermal_conductivity` and `phase_liquid.thermal_conductivity` with the melt fraction.
 
 ## Convection (mixing-length theory)
 

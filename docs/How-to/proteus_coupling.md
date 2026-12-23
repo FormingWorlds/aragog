@@ -149,7 +149,7 @@ heat_tidal       = false    # off by default
 
 For a planet, `trans_mixing = false` is the recommended setting, because the convective flux already carries the latent heat of a mush ([The heat flux of a mush](../Explanations/mush_heat_flux.md)). `true` adds Eq. 9 of Bower et al. (2018), to compare with that paper or with SPIDER.
 
-PROTEUS refuses a configuration in which all 4 transport terms are off (`proteus.config._interior.valid_aragog`). `heat_radiogenic` adds the heat of the 6 isotopes of Ruedas (2017)[^cite-ruedas2017]: ²⁶Al, ⁴⁰K, ⁶⁰Fe, ²³²Th, ²³⁵U and ²³⁸U.
+PROTEUS refuses a configuration in which all 4 transport terms are off (`proteus.config._interior.valid_aragog`). `heat_radiogenic` adds the heat of the isotopes that have an abundance above 0 in the configuration. The rates come from Ruedas (2017)[^cite-ruedas2017] for ²⁶Al, ⁴⁰K, ⁶⁰Fe, ²³²Th, ²³⁵U and ²³⁸U.
 
 ---
 
