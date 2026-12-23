@@ -231,6 +231,31 @@ def test_heat_table_is_zero_at_the_solidus_and_rises(eos):
     assert s._lid_S_sol in knots and s._lid_S_liq in knots
 
 
+def test_heat_table_resolution(eos, monkeypatch):
+    """Against a table with 4 times the intervals, the lid heat H(T) differs by less than 1.2e-3
+    of its maximum (7.7e-4 with the default intervals, 1.8e-3 with half as many below the
+    solidus), and W(S) by less than 6e-8 in the melt band and 4e-7 above it (3.0e-8 and 2.1e-7,
+    with half as many there 9.7e-8 and 8.0e-7). The error of H depends on where the table top lies between two knots, so the numbers
+    belong to the top-cell pressure of this column, 7.794 GPa, where the table ends at 2149 K."""
+    from aragog.solver import entropy_solver
+
+    s, _ = _solver(eos, False, 3000.0)
+    assert s._lid_P == pytest.approx(7.794e9, rel=1e-4)
+    heat, W = s._lid_hv, s._lid_W_of_S
+    fine = tuple(4 * n for n in (2048, 512, 2048))
+    monkeypatch.setattr(entropy_solver, '_LID_TABLE_COUNTS', fine)
+    heat_fine, W_fine = s._lid_enthalpy_table(), s._lid_W_of_S
+
+    T_top = min(heat.data[1][-1], heat_fine.data[1][-1])
+    T = np.r_[np.linspace(400.0, T_top, 20001), T_top - np.geomspace(1e-4, 50.0, 2000)]
+    error = np.abs(heat.H(T) - heat_fine.H(T)).max() / np.abs(heat_fine.H(T)).max()
+    assert error < 1.2e-3
+    ends = (s._lid_S_sol, s._lid_S_liq, float(eos.S_max))
+    for low, high, limit in zip(ends, ends[1:], (6e-8, 4e-7)):
+        S = np.linspace(low, high, 20001)
+        assert np.abs(W(S) - W_fine(S)).max() < limit * np.abs(W_fine(S)).max()
+
+
 @pytest.mark.parametrize('edge', ['solidus below the floor', 'solidus above the liquidus'])
 def test_heat_table_refuses_unordered_edges(eos, edge):
     """The heat table refuses a solidus below the table floor or above the liquidus, where
