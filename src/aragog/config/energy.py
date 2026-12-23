@@ -131,12 +131,6 @@ class EnergyConfig:
         Negative settings specify constant values before the thermal floor acts.
         Default 1e-8. Zero gives the hard switch. A positive width must lie in [1e-30, 1e3]
         and requires convective_threshold 0 at configuration and state initialisation.
-    bottom_up_grav_sep : bool
-        SPIDER-analogue bottom-up gate for the gravitational
-        mass-flux: only allow melt/solid separation across an
-        interface when the staggered cell below is non-pure. Default
-        True; with it off, J_grav drains the CMB cell at first
-        crystallisation, so only regression tests turn it off.
     phase_smoothing : str
         Phase-boundary smoothing of J_grav (the mixing flux has none):
         ``'tanh'`` (SPIDER parity, production default) or
@@ -258,7 +252,6 @@ class EnergyConfig:
             value, inst.convective_threshold
         ),
     )
-    bottom_up_grav_sep: bool = True
     phase_smoothing: str = 'tanh'
     solver_method: str = 'cvode'
     use_jax_jacobian: bool = True

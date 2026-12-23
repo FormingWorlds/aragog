@@ -32,6 +32,10 @@ analytic Jacobian) runs to the end of the call plus 1e-3 of its length. The stor
 cell, and of the CMB node entropy S_0 + off g, is max(1e-3 J/kg/K, change of the 1e-11 reference
 within +-1e-3 of the call length).
 
+The reference holds 1 melt fraction per face in the separation flux. One cell of the call is just
+below its liquidus (melt fraction 0.9987), so the flux between 2 cells of ``aragog.separation``
+moves the replay by at most 2e-6 J/kg/K.
+
 Usage: ``python tests/reference/build_cvode_call_3099.py <call pickle> <out npz>``, from a commit
 with no changes to ``src`` or this script; the script refuses ``python -O``.
 """

@@ -12,6 +12,7 @@ Dependencies: jax, equinox (already in PROTEUS ecosystem via atmodeller).
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any, NamedTuple
 
 import equinox as eqx
@@ -43,6 +44,7 @@ from aragog.config.phases import (
 )
 from aragog.jax.eos import EntropyEOS_JAX
 from aragog.mesh import top_node_entropy
+from aragog.separation import face_flux, peak_melt_fraction
 from aragog.utilities import (
     mixing_melt_fraction,
     onset_ramp,
@@ -157,12 +159,6 @@ class PhaseParams(eqx.Module):
     # Width of the mixing-length switch at dS/dr = 0 [J/kg/K/m]; static: it picks the law.
     mlt_switch_width: float = eqx.field(static=True)
 
-    # SPIDER-analogue bottom-up gate for Jgrav. Stored as float for JAX
-    # tracing (1.0 = smoothing on, 0.0 = raw un-smoothed flux). Keep ON
-    # for production runs; setting this to 0.0 reproduces the pre-fix
-    # CMB drain and is only useful for regression tests.
-    bottom_up_grav_sep: float
-
     # Jgrav smoothing (none on Jmix): phase_smoothing_tanh 1.0 is the SPIDER tanh of width
     # phase_smoothing_width in gphi, 0.0 the cubic Hermite 16 g^2 (1 - g)^2 (no width).
     phase_smoothing_tanh: float
@@ -195,7 +191,6 @@ class PhaseParams(eqx.Module):
         eddy_diff_thermal: float = 1.0,
         eddy_diff_chemical: float = 1.0,
         kappah_floor: float = 0.0,
-        bottom_up_grav_sep: bool = True,
         phase_smoothing: str = 'tanh',
         phase_smoothing_width: float = 0.01,
         separation_viscosity: str = SEPARATION_VISCOSITY_DEFAULT,
@@ -224,7 +219,6 @@ class PhaseParams(eqx.Module):
         self.convective_threshold = float(convective_threshold)
         check_mlt_switch_width(mlt_switch_width, self.convective_threshold)
         self.mlt_switch_width = float(mlt_switch_width)
-        self.bottom_up_grav_sep = float(bottom_up_grav_sep)
         if phase_smoothing not in ('cubic_hermite', 'tanh'):
             raise ValueError(
                 f"phase_smoothing must be 'cubic_hermite' or 'tanh', got {phase_smoothing!r}"
@@ -304,7 +298,6 @@ class PhaseParams(eqx.Module):
             'eddy_diff_thermal': float(parameters.energy.eddy_diffusivity_thermal),
             'eddy_diff_chemical': float(parameters.energy.eddy_diffusivity_chemical),
             'kappah_floor': float(parameters.energy.kappah_floor),
-            'bottom_up_grav_sep': bool(parameters.energy.bottom_up_grav_sep),
             'phase_smoothing': str(parameters.energy.phase_smoothing),
             'phase_smoothing_width': (
                 float(parameters.phase_mixed.matprop_smooth_width) or 1.0e-2
@@ -891,6 +884,35 @@ def relative_velocity(
     return drho * gravity * F / jnp.maximum(eta_l, 1e-10)
 
 
+def separation_law(
+    eos: EntropyEOS_JAX,
+    params: PhaseParams,
+    mesh: MeshArrays,
+    log10_eta_solid: jax.Array | None = None,
+) -> Callable:
+    """Flux law of gravitational separation at the pressures of the interior faces.
+
+    Mirrors ``EntropyState.separation_law``: ``law(x)`` is the mass flux of the melt against the
+    crystals [kg/m^2/s], positive upward, for melt fractions ``x`` in [0, 1] of shape
+    ``(m, n_faces)``. ``log10_eta_solid`` is the log10 viscosity of the solid [Pa s] at each
+    face; the configured one if None.
+    """
+    P, gravity = mesh.P_basic[1:-1], mesh.gravity[1:-1]
+    solidus, liquidus = eos.solidus_entropy(P), eos.liquidus_entropy(P)
+    log10_eta = params.log10_visc_solid if log10_eta_solid is None else log10_eta_solid
+
+    def law(x):
+        phase = evaluate_phase(
+            eos, params, P, solidus + x * (liquidus - solidus), include_rheology=False
+        )
+        eta = blend_viscosity_with_solid_jax(phase.melt_fraction, phase.smth, log10_eta, params)
+        speed = relative_velocity(eos, params, P, phase.density, x, gravity, eta)
+        weight = phase_boundary_smoothing(x, params)
+        return phase.density * x * (1.0 - x) * speed * weight
+
+    return jax.vmap(law)
+
+
 # ---------------------------------------------------------------------------
 # MLT eddy diffusivity (replaces the MLT block in EntropyState.update)
 # ---------------------------------------------------------------------------
@@ -1278,71 +1300,25 @@ def compute_fluxes(
     heat_flux = heat_flux + jcond
     heat_flux = heat_flux + jconv
 
-    # Mass flux for gravitational separation and mixing
-    mass_flux = jnp.zeros_like(S_basic)
-
-    # Gravitational separation.
-    #
-    # Raw Stokes/permeability-driven mass flux:
-    #     jgrav_raw = rho * phi * (1 - phi) * v_rel
-    # SPIDER analogue smoothing (SPIDER/energy.c:523-533,
-    # JGRAV_BOTTOM_UP + get_smoothing): multiply jgrav_raw by a bounded
-    # polynomial of an UN-truncated two-phase fraction
-    #     gphi = (S - S_sol(P)) / (S_liq(P) - S_sol(P))
-    # evaluated at the staggered cell immediately BELOW the interface.
-    # The polynomial `16 * gphi^2 * (1 - gphi)^2` (clipped to [0, 1])
-    # vanishes cleanly at both pure phases and has bounded derivatives
-    # everywhere, unlike SPIDER's tanh smoothing. This is the scipy-
-    # path fix from entropy_state.py mirrored here so the JAX backend
-    # doesn't reproduce the pre-fix CMB drain at first crystallisation.
-    phi_b = phase_basic.melt_fraction
-    v_rel = relative_velocity(
-        eos,
-        params,
-        mesh.P_basic,
-        rho,
-        phi_b,
-        mesh.gravity,
-        phase_basic.viscosity,
-    )
-    jgrav_raw = rho * phi_b * (1.0 - phi_b) * v_rel
-
-    # gphi at STAGGERED nodes (cell below each basic interface)
+    # Gravitational separation (aragog.separation); no mass crosses the CMB or the surface.
     S_sol_stag = eos.solidus_entropy(mesh.P_stag)
-    S_liq_stag = eos.liquidus_entropy(mesh.P_stag)
-    dS_stag = jnp.maximum(S_liq_stag - S_sol_stag, 1.0)
+    dS_stag = jnp.maximum(eos.liquidus_entropy(mesh.P_stag) - S_sol_stag, 1.0)
     gphi_stag = (S_stag - S_sol_stag) / dS_stag
-
-    smth_stag = phase_boundary_smoothing(gphi_stag, params)
-
-    # Map staggered smoothing to basic-node interfaces: interior basic
-    # node i (1..N-2) sees the smoothing of staggered node i-1 (the
-    # cell BELOW). Boundary basic nodes (0 and -1) use smth = 1 as a
-    # placeholder because the mass flux at those indices is zeroed a
-    # few lines below anyway. Lengths: staggered has N entries, basic
-    # has N+1; smth_stag[:-1] supplies the N-1 interior interfaces
-    # plus the two boundaries, totalling N+1.
-    smth_basic = jnp.concatenate(
-        [
-            jnp.array([1.0]),
-            smth_stag[:-1],
-            jnp.array([1.0]),
-        ]
+    law = separation_law(
+        eos, params, mesh, log10_eta_eff[1:-1] if params.rheology.enabled else None
     )
 
-    # `bottom_up_grav_sep = 1.0` selects the smoothed flux, 0.0 selects
-    # the raw flux (for reproducing the pre-fix drain in regression
-    # tests).
-    jgrav_smoothed = jgrav_raw * smth_basic
-    jgrav = (
-        params.bottom_up_grav_sep * jgrav_smoothed
-        + (1.0 - params.bottom_up_grav_sep) * jgrav_raw
-    )
-    mass_flux = mass_flux + params.grav_sep * jgrav
+    def separation_flux(x):
+        peak = peak_melt_fraction(law, x.size - 1, xp=jnp)
+        return face_flux(law, x[:-1], x[1:], peak, xp=jnp)
 
-    # Zero mass fluxes at boundaries (SPIDER convention)
-    mass_flux = mass_flux.at[0].set(0.0)
-    mass_flux = mass_flux.at[-1].set(0.0)
+    jgrav = jax.lax.cond(
+        params.grav_sep > 0.0,
+        separation_flux,
+        lambda x: jnp.zeros(x.size - 1),
+        jnp.clip(gphi_stag, 0.0, 1.0),
+    )
+    mass_flux = jnp.zeros_like(S_basic).at[1:-1].set(jgrav)
 
     # Add latent heat transport from mass flux
     heat_flux = heat_flux + mass_flux * phase_basic.latent_heat

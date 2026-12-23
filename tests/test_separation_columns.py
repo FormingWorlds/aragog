@@ -1,14 +1,16 @@
-"""Validation of the separation flux on the PALEOS P-S tables: a stored interior of a coupled run
-with a nearly clear top cell over a mush.
+"""Validation of the separation flux in columns on the PALEOS P-S tables: a closed column that
+settles, against its exact solution, and 2 stored interiors of coupled runs, one with a clear top
+cell over a mush and one with a clear magma over a mush.
 
-Module under test: the separation flux of ``aragog.solver.entropy_state`` and
-``aragog.jax.phase`` through the CVODE solve of ``aragog.solver.entropy_solver``. Physics context: ../docs/Explanations/two_phase_flow.md,
+Module under test: ``aragog.separation`` through the CVODE solve of
+``aragog.solver.entropy_solver``. Physics context: ../docs/Explanations/two_phase_flow.md,
 ../docs/Validation/separation_flux.md.
 """
 
 from __future__ import annotations
 
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -25,6 +27,7 @@ from aragog.parser import (
     _SolverParameters,
 )
 from aragog.rheology import SolidRheologyParams
+from aragog.separation import face_flux, peak_melt_fraction
 from tests.conftest import (
     assert_legend_clear,
     entropy_eos_copy,
@@ -124,6 +127,150 @@ def _column(store, name, entropy, years, rheology, **mesh):
 
     solver.set_jax_cvode_factory(factory, phase_params=phases)
     return solver
+
+
+PRESSURE, GRAVITY, DEPTH = 5e9, 10.0, 1e5  # settling column [Pa, m/s^2, m]
+STARTS = (0.7, 0.9, 0.97)  # melt fractions of the settling columns before they settle
+
+
+def _exact(law, start, density, end, fraction):
+    """Melt fraction at the heights ``fraction * DEPTH`` after ``end`` seconds of settling from
+    the uniform melt fraction ``start`` (Kynch 1952): in the wave from each wall the melt fraction
+    ``x`` at the speed ``r / t`` minimises ``j(x) - density (r / t) x`` over the states between the
+    wall and the start."""
+    x = np.linspace(0.0, 1.0, 20001)
+    j = np.asarray(law(x[:, None]))[:, 0]
+    k = int(round(start * 20000))
+    out = np.empty(fraction.size)
+    for i, height in enumerate(fraction * DEPTH):
+        bed = np.argmin(j[: k + 1] - density * height / end * x[: k + 1])
+        clear = k + np.argmin(j[k:] - density * (height - DEPTH) / end * x[k:])
+        assert bed == k or clear == k, 'the 2 waves have met'
+        out[i] = x[bed] if bed < k else x[clear]
+    return out
+
+
+def _settle(params, tables, cells, face_state=False):
+    """Melt fractions of closed columns of ``cells`` equal cells, one per start in ``STARTS``,
+    after 0.3 of the time that the fastest wave needs to cross them; the end times [s], the
+    densities [kg/m^3] and the 1-face law. ``face_state`` takes the flux at the mean melt fraction
+    of the 2 cells, weighted by the cell below, instead of the extremum between them."""
+    import jax
+    import jax.numpy as jnp
+
+    from aragog.jax.phase import evaluate_phase, phase_boundary_smoothing, separation_law
+
+    def at(faces):
+        ends = jnp.ones(faces + 2)
+        mesh = SimpleNamespace(P_basic=PRESSURE * ends, gravity=GRAVITY * ends)
+        return separation_law(tables, params, mesh)
+
+    single, law = at(1), at(cells - 1)
+    x = np.linspace(0.0, 1.0, 20001)
+    P, starts = jnp.full(len(STARTS), PRESSURE), jnp.array(STARTS)
+    entropy = (1.0 - starts) * tables.solidus_entropy(P) + starts * tables.liquidus_entropy(P)
+    density = evaluate_phase(tables, params, P, entropy).density
+    slope = np.abs(np.gradient(np.asarray(single(x[:, None]))[:, 0], x)).max()
+    end, steps = 0.3 * DEPTH * density / slope, int(np.ceil(0.75 * cells))
+    peak = peak_melt_fraction(law, cells - 1, xp=jnp)
+
+    def step(x, _):
+        a, b = jnp.clip(x[:-1], 0.0, 1.0), jnp.clip(x[1:], 0.0, 1.0)
+        if face_state:
+            middle = jnp.clip(0.5 * (x[:-1] + x[1:]), 0.0, 1.0)
+            weight = phase_boundary_smoothing(a, params) / phase_boundary_smoothing(
+                middle, params
+            )
+            flux = law(middle[None])[0] * weight
+        else:
+            flux = face_flux(law, a, b, peak, xp=jnp)
+        return x - 0.3 * cells / (steps * slope) * jnp.diff(flux, prepend=0.0, append=0.0), None
+
+    final = jax.jit(jax.vmap(lambda x: jax.lax.scan(step, x, None, length=steps)[0]))(
+        starts[:, None] * jnp.ones(cells)
+    )
+    return np.asarray(final), np.asarray(end), np.asarray(density), single
+
+
+@pytest.mark.smoke
+@pytest.mark.timeout(120)
+def test_a_settling_column_converges_to_its_exact_solution(store, validation_plot):
+    """Crystals that sink in a closed column leave a clear layer on top and a bed below. From 80
+    to 640 cells the mean error falls at order 0.5 or more, to less than 1e-3; the melt mass stays
+    to 1e-12 and no cell leaves [0, 1]. The flux at the face state keeps an error above 1e-2."""
+    from aragog.jax.eos import EntropyEOS_JAX
+    from aragog.jax.phase import PhaseParams
+
+    tables = EntropyEOS_JAX(store['eos_dir'])
+    params = PhaseParams(
+        phi_width=0.2,
+        viscosity_solid=1e22,
+        viscosity_liquid=1e2,
+        matprop_smooth_width=0.01,
+        grav_sep=True,
+        separation_viscosity='mixture',
+    )
+    grids, fine = np.array([80, 160, 320, 640]), (np.arange(5120) + 0.5) / 5120
+    columns = []
+    for cells in grids:
+        x, end, density, law = _settle(params, tables, cells)
+        np.testing.assert_allclose(x.mean(axis=1), STARTS, rtol=1e-12)
+        assert x.min() >= 0.0 and x.max() <= 1.0 + 1e-12
+        columns.append(x)
+    columns.append(_settle(params, tables, 640, face_state=True)[0])
+    exact = np.array(
+        [_exact(law, *case, fine) for case in zip(STARTS, density, end, strict=True)]
+    )
+    np.testing.assert_allclose(exact.mean(axis=1), STARTS, atol=1e-4)
+    errors = np.array(
+        [
+            np.abs(x - exact.reshape(3, x.shape[1], -1).mean(axis=2)).mean(axis=1)
+            for x in columns
+        ]
+    )
+    print(errors)
+    assert np.all(np.log2(errors[0] / errors[3]) / 3.0 >= 0.5)
+    assert np.all(errors[3] < 1e-3)
+    assert np.all(errors[4] > 1e-2)
+
+    def column():
+        import matplotlib.pyplot as plt
+
+        fig, ax = plt.subplots(figsize=(5.4, 3.9))
+        ax.plot(exact[1], fine * DEPTH / 1e3, color='C0', lw=3.0, label='exact')
+        height = (np.arange(640) + 0.5) / 640 * DEPTH / 1e3
+        ax.plot(columns[4][1], height, ':', color='C1', label='flux at the face state')
+        ax.plot(columns[3][1], height, '--', color='C2', label='640 cells')
+        height = (np.arange(80) + 0.5) / 80 * DEPTH / 1e3
+        ax.plot(columns[0][1], height, 'o', color='C3', ms=3, label='80 cells')
+        ax.set_xlabel('melt fraction')
+        ax.set_ylabel('height [km]')
+        opaque_legend(ax, loc='center left', bbox_to_anchor=(1.01, 0.5))
+        fig.tight_layout()
+        assert_legend_clear(fig)
+        return fig
+
+    def order():
+        import matplotlib.pyplot as plt
+
+        fig, ax = plt.subplots(figsize=(5.4, 3.9))
+        for (start, error), mark in zip(zip(STARTS, errors.T, strict=True), 'os^', strict=True):
+            (line,) = ax.loglog(grids, error[:4], f'{mark}-', label=f'start {start}')
+            ax.loglog(
+                640, error[4], mark, color=line.get_color(), mfc='none', label=f'{start}, face'
+            )
+        ax.axhline(1e-3, color=plt.rcParams['text.color'], lw=0.8, alpha=0.5)
+        ax.set_xticks(grids, [str(n) for n in grids])
+        ax.minorticks_off()
+        ax.set_xlabel('number of cells')
+        ax.set_ylabel('mean error of melt fraction', fontsize='small')
+        opaque_legend(ax, loc='center left', bbox_to_anchor=(1.01, 0.5))
+        fig.tight_layout()
+        assert_legend_clear(fig)
+        return fig
+
+    validation_plot(column, 'separation_settling_column')
+    validation_plot(order, 'separation_settling_order')
 
 
 @pytest.mark.slow

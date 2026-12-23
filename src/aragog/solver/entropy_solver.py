@@ -64,6 +64,7 @@ from aragog.eos.entropy import EntropyEOS
 from aragog.eos.entropy_phase import EntropyPhaseEvaluator
 from aragog.parser import Parameters
 from aragog.rheology import R_GAS as _R_GAS
+from aragog.separation import check_no_missing_phase, check_single_peak
 from aragog.solver.boundary import BoundaryConditions
 from aragog.solver.cvode import CVODE as _cvode
 from aragog.solver.cvode import IMPORT_ERROR as _CVODE_IMPORT_ERROR
@@ -2347,7 +2348,6 @@ class EntropySolver:
             mlt_switch_width=energy.mlt_switch_width,
             cmb_from_node_1=self.parameters.boundary_conditions.inner_boundary_condition
             in (2, 3),
-            bottom_up_grav_sep=getattr(energy, 'bottom_up_grav_sep', True),
             phase_smoothing=getattr(energy, 'phase_smoothing', 'tanh'),
         )
         # Store radionuclide data for the state's heating computation.
@@ -2363,6 +2363,7 @@ class EntropySolver:
         # integrand.
         self._check_eos_floors()
         self._validate_rheology_setup()
+        self._check_separation_law()
 
         self._sync_top_node()
 
@@ -2388,6 +2389,27 @@ class EntropySolver:
         self._t_ref_yr = 1e5 / SECS_PER_YEAR  # time0 [yr]; Aragog convention, not SPIDER
         self._r_ref = 6.371e7  # radius0 [m]
         self._dSdr_ref = self._S_ref / self._r_ref  # [J/kg/K/m]
+
+    def _check_separation_law(self) -> None:
+        """Refuse tables whose separation flux has more than 1 peak in the melt fraction.
+
+        Where the solid viscosity of the state enters the drag viscosity (solid rheology with
+        ``separation_viscosity = 'mixture'``) the law is checked at 6 solid viscosities from
+        that of the melt to the ceiling of the rheology.
+        """
+        phase = self.state.phase_basic
+        if not self.state._grav_sep or phase._const_properties:
+            return
+        pressure = self._P_basic_flat[1:-1]
+        latent_heat = np.ravel(phase._eos.latent_heat(pressure))
+        solids = [phase._visc_solid]
+        if phase._rheology.enabled and phase._separation_viscosity == 'mixture':
+            solids = np.geomspace(
+                phase._visc_liquid, 10.0**phase._rheology.viscosity_max_log10, 6
+            )
+        for eta in solids:
+            setting = f', solid viscosity {eta:.1e} Pa s'
+            check_single_peak(self.state.separation_law(eta), pressure, latent_heat, setting)
 
     def _validate_rheology_setup(self) -> None:
         """Validate static mesh and parameter invariants once at solver setup."""
@@ -7755,6 +7777,7 @@ class EntropySolver:
         _check_separation_sign(
             jgrav_b, rho_solid_b - rho_melt_b, ph._separation_viscosity, ph._separation_buoyancy
         )
+        check_no_missing_phase(self.state._mass_flux, self.state._phi_sep_stag)
         self._check_rheology_invariants()
 
         # Scalar quantities. M_mantle is the structural mass between the CMB

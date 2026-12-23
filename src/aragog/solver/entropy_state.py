@@ -11,6 +11,8 @@ applies up to the convective threshold D. No c_p spike at phase boundaries
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
+from copy import copy
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -28,11 +30,11 @@ from aragog.config.phases import (
     _viscous_mixing_length_factor_core,
 )
 from aragog.eos.entropy_phase import EntropyPhaseEvaluator
+from aragog.separation import face_flux, peak_melt_fraction
 from aragog.utilities import (
     FloatOrArray,
     mixing_melt_fraction,
     onset_ramp,
-    smooth_clip,
     tanh_weight,
     zero_anchored_weight,
 )
@@ -268,7 +270,6 @@ class EntropyState:
         eddy_diffusivity_thermal: float = 1.0,
         eddy_diffusivity_chemical: float = 1.0,
         kappah_floor: float = 0.0,
-        bottom_up_grav_sep: bool = True,
         phase_smoothing: str = 'tanh',
         convective_threshold: float = CONVECTIVE_THRESHOLD_DEFAULT,
         mlt_switch_width: float = MLT_SWITCH_WIDTH_DEFAULT,
@@ -295,7 +296,6 @@ class EntropyState:
         self._convective_threshold = float(convective_threshold)
         check_mlt_switch_width(mlt_switch_width, self._convective_threshold)
         self._mlt_switch_width = float(mlt_switch_width)
-        self._bottom_up_grav_sep = bool(bottom_up_grav_sep)
         # Jgrav smoothing (none on Jmix): 'tanh' (default) is SPIDER's get_smoothing of width
         # matprop_smooth_width; 'cubic_hermite' is 16 gphi^2 (1 - gphi)^2 (0.32 at gphi = 0.83).
         if phase_smoothing not in ('cubic_hermite', 'tanh'):
@@ -363,6 +363,8 @@ class EntropyState:
         self._S_sol_stag: npt.NDArray = np.zeros(n_staggered)
         self._phi_mix_stag: npt.NDArray = np.zeros(n_staggered)  # cell fractions of Jmix
         self._S_liq_stag: npt.NDArray = np.zeros(n_staggered)
+        self._phi_sep_stag: npt.NDArray = np.zeros(n_staggered)  # cell fractions of Jgrav
+        self._separation_peak: npt.NDArray | None = None  # melt fraction of the largest Jgrav
         self._dS_phase_stag: npt.NDArray = np.ones(n_staggered)
         self._pb_cache_hits: int = 0
         self._pb_cache_misses: int = 0
@@ -433,6 +435,53 @@ class EntropyState:
         self._dS_phase_stag = np.where(below_floor, 1.0, dS_raw_stag)
         self._P_stag_cached_id = id(pressure_obj)
 
+    def separation_law(self, eta_solid: npt.NDArray | None = None) -> Callable:
+        """Flux law of gravitational separation at the pressures of the interior faces.
+
+        Parameters
+        ----------
+        eta_solid : ndarray, shape (n_faces,), optional
+            Viscosity of the solid in the drag viscosity [Pa s]; the configured one if None.
+
+        Returns
+        -------
+        callable
+            ``law(x)``: mass flux of the melt against the crystals [kg/m^2/s], positive upward,
+            for melt fractions ``x`` in [0, 1] of shape ``(m, n_faces)``.
+        """
+        self._ensure_basic_phase_boundary_cache()
+        phase = copy(self.phase_basic)
+        phase._defer_rheology_viscosity = True
+        phase._g = np.broadcast_to(np.ravel(phase._g), self._mass_flux.shape)[1:-1]
+        pressure = np.ravel(self.phase_basic.pressure)[1:-1]
+        solidus, liquidus = self._S_sol_basic[1:-1], self._S_liq_basic[1:-1]
+        solid = phase._visc_solid if eta_solid is None else eta_solid
+        width = phase._matprop_smooth_width or 1.0e-2
+
+        def law(x):
+            phase.set_pressure(np.broadcast_to(pressure, x.shape))
+            phase.set_entropy(solidus + x * (liquidus - solidus))
+            phase.update()
+            phase._viscosity_val = phase.blend_viscosity_with_solid(solid)
+            phase._rheology_viscosity_dirty = False
+            if self._phase_smoothing == 'tanh':
+                weight = _spider_get_smoothing(x, smooth_width=width)
+            else:
+                weight = 16.0 * x**2 * (1.0 - x) ** 2
+            return phase.density() * x * (1.0 - x) * phase.relative_velocity() * weight
+
+        return law
+
+    def _separation_flux(self, eta_eff: npt.NDArray | None) -> npt.NDArray:
+        """Separation mass flux at the interior faces [kg/m^2/s] (:mod:`aragog.separation`)."""
+        gphi = (self._entropy_staggered - self._S_sol_stag) / self._dS_phase_stag
+        self._phi_sep_stag = np.clip(gphi, 0.0, 1.0)
+        law = self.separation_law(None if eta_eff is None else eta_eff[1:-1])
+        peak = self._separation_peak
+        if peak is None or eta_eff is not None:
+            peak = self._separation_peak = peak_melt_fraction(law, gphi.size - 1)
+        return face_flux(law, self._phi_sep_stag[:-1], self._phi_sep_stag[1:], peak)
+
     def _ensure_basic_phase_boundary_cache(self) -> None:
         """Populate or refresh the cached phase-boundary data at basic nodes.
 
@@ -476,6 +525,7 @@ class EntropyState:
         # EOS's latent_heat(P) returning T_fus * (S_liq - S_sol).
         L_basic = np.asarray(eos.latent_heat(P_basic)).ravel()
         self._T_fus_basic = L_basic / self._dS_phase_basic
+        self._separation_peak = None
         self._P_basic_cached_id = id(pressure_obj)
 
     def _maybe_warn_cp_floor(
@@ -975,40 +1025,11 @@ class EntropyState:
             self._cmb_from_node_1,
         )
 
-        if self._grav_sep:
-            phi_b = np.asarray(self.phase_basic.melt_fraction()).ravel()
-            v_rel = np.asarray(self.phase_basic.relative_velocity()).ravel()
-            jgrav = rho * phi_b * (1.0 - phi_b) * v_rel
-
-            # SPIDER JGRAV_BOTTOM_UP (energy.c:523-533): the weight of the unclipped gphi of the cell
-            # below each face stops Jgrav where that cell is pure melt or solid (no CMB drain).
-            if self._bottom_up_grav_sep:
-                gphi_stag = (self._entropy_staggered - self._S_sol_stag) / self._dS_phase_stag
-
-                if self._phase_smoothing == 'tanh':
-                    # Width from matprop_smooth_width of the evaluator (0.01 when 0), so one
-                    # setting drives both the property blend and the Jgrav smoothing.
-                    smw = (
-                        float(getattr(self.phase_basic, '_matprop_smooth_width', 0.0)) or 1.0e-2
-                    )
-                    smth_stag = _spider_get_smoothing(gphi_stag, smooth_width=smw)
-                else:
-                    gphi_clip = smooth_clip(gphi_stag)
-                    smth_stag = 16.0 * gphi_clip**2 * (1.0 - gphi_clip) ** 2
-
-                # Bottom-up: basic node i (interface between staggered
-                # i-1 and i) sees the smoothing of staggered i-1 (the
-                # cell BELOW).
-                smth_basic = np.ones_like(jgrav)
-                smth_basic[1:-1] = smth_stag[:-1]
-                jgrav = jgrav * smth_basic
-
-            self._mass_flux += jgrav
-
-        # Zero mass fluxes at boundaries (SPIDER convention: no mass
-        # transfer across CMB or surface, energy.c lines 282-285, 423-426)
-        self._mass_flux[0] = 0.0
-        self._mass_flux[-1] = 0.0
+        # No mass crosses the CMB or the surface, and const_properties has no phase contrast.
+        if self._grav_sep and not getattr(self.phase_basic, '_const_properties', False):
+            self._mass_flux[1:-1] = self._separation_flux(
+                self._eta_eff_basic if rheo_enabled else None
+            )
         self._jgrav_heat = self._mass_flux * np.asarray(self.phase_basic.latent_heat()).ravel()
         self._heat_flux += self._jgrav_heat
 
