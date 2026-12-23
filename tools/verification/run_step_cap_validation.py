@@ -57,8 +57,8 @@ import aragog.solver.entropy_solver as es  # noqa: E402
 from aragog.eos.entropy import EntropyEOS  # noqa: E402
 from aragog.solver.entropy_solver import EntropySolver  # noqa: E402
 
-# max_steps: ceiling on the m = 0 rate steps (224 and 1031 measured; 272 and 2669 without the
-# distance floor, 2081 with the 100 yr ceiling kept); inf_cap: a sub-solidus cap must reach inf.
+# max_steps: ceiling on the m = 0 rate steps (224 and 1033 measured; 272 and 2671 without the
+# distance floor, 2083 with the 100 yr ceiling kept); inf_cap: a sub-solidus cap must reach inf.
 V3 = {
     'v3_r3': dict(end=1.5e4, flux=20.0, width=0.0, max_steps=250, inf_cap=False),
     'v3_r4': dict(end=2.0e5, flux=200.0, width=0.0, max_steps=1500, inf_cap=True),

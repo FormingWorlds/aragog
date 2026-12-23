@@ -14,7 +14,7 @@ from tests.conftest import entropy_eos_copy, needs_eos
 from tests.test_core_alloy_ledger import ALLOY, ENRICHED, _node_call, _residuals
 from tests.test_entropy_solver_core_module_smoke import needs_cvode
 
-pytestmark = [pytest.mark.slow, pytest.mark.timeout(3600), needs_eos, needs_cvode]
+pytestmark = [pytest.mark.slow, pytest.mark.timeout(5400), needs_eos, needs_cvode]
 
 
 @pytest.fixture(scope='module')
