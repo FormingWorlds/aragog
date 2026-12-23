@@ -4,7 +4,7 @@ Their simplified model (Eqs. 25 and 26) is a mush in steady state at 1e6 W/m2 wi
 (Eq. 3) and mixing (Eq. 9), constant density, temperature and mixing length, and a liquidus that
 turns over near 80 GPa. The flux code of Aragog runs on tables with these constants, and the test
 finds the entropies at which each inner face carries this flux. With the mixing flux the density
-varies by 3.5 % and the temperature by 0.2 K over the column. The base is at 134 GPa, 66 km above
+of the cells varies by 3 % and the temperature by 0.2 K. The base is at 134 GPa, 66 km above
 the core of the paper, so that it stays inside the tables, which end at 137 GPa.
 
 Module under test: ``aragog.solver.entropy_state`` (convection and mixing blocks). Physics
