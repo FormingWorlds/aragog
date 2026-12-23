@@ -509,11 +509,12 @@ def test_outer_entropy_limit_at_intermediate_pressures(column, hot, value):
 
 
 @pytest.mark.parametrize('hot', [False, True])
-@pytest.mark.parametrize('limit', [375.67567567567568, 4096.0, 12051.533795017529])
+@pytest.mark.parametrize('limit', [-1606.28, 375.67567567567568, 4096.0, 12051.533795017529])
 def test_outer_entropy_limit_allows_8_floats_of_round_off(hot, limit):
-    """A state 8 floats outside its limit passes and the next float fails, on both sides.
+    """A state 8 float spacings of the limit outside it passes and 9 fail, on both sides.
 
-    Below 4096 the floats are half as far apart, so the spacing must be that of the limit.
+    Below 4096 the floats are half as far apart, so the spacing must be that of the limit. The
+    entropy zero is arbitrary, so a limit can be negative.
     """
     from aragog.eos.domain import PhaseWindow, TableDomain
     from aragog.solver.energy_stream import _outer_limit
@@ -523,7 +524,7 @@ def test_outer_entropy_limit_allows_8_floats_of_round_off(hot, limit):
     }
     window = PhaseWindow(P=np.array([0.0]), dS=10.0, **ends)
     domain = TableDomain(solid=window, melt=window)
-    step = np.spacing(limit) if hot else -np.spacing(limit)
+    step = np.spacing(abs(limit)) * (1.0 if hot else -1.0)
     phi = np.array([[float(hot)]])
 
     def failure(n):

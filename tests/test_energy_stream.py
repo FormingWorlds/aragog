@@ -25,6 +25,8 @@ from scipy.optimize import OptimizeResult
 from aragog.solver import energy_stream as st
 from aragog.solver import entropy_solver as es
 
+from .conftest import returns
+
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
 
@@ -441,7 +443,7 @@ def test_the_table_guard_passes_over_an_empty_chunk():
     s.parameters.solver.strict_accepted_range = False
     s._stag_entropy = lambda y: np.asarray(y[:2])
     guard = st.TableGuard(s)
-    guard.add(np.empty(0), np.empty((2, 0)))
+    returns(guard.add, np.empty(0), np.empty((2, 0)))
     assert guard.t0 is None and guard.bad is None and guard.error is None
     guard.add(np.array([3.0]), np.array([[150.0], [250.0]]))
     assert guard.t0 == guard.bad[0] == 3.0 and 'cell 1 entropy 250' in guard.bad[1]

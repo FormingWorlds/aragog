@@ -37,8 +37,11 @@ def _flat_window(P_ax, lo, hi, dS):
     return PhaseWindow(P=np.asarray(P_ax, float), lo=np.full(n, lo), hi=np.full(n, hi), dS=dS)
 
 
-def _solver(eos, *, method='bdf', core='quasi_steady', mode=None, end_time=5.0):
+def _solver(eos, *, method='bdf', core='quasi_steady', mode=None, end_time=5.0, end_cells=0.0):
+    """A solver from a mushy start; ``end_cells`` is the thickness [m] of both end cells, 0 for
+    a mesh without thin ones."""
     p = _build_mushy_parameters(solver_method=method, end_time=end_time)
+    p.mesh.cmb_cell_thickness = p.mesh.surface_cell_thickness = end_cells
     p.boundary_conditions.core_bc = core
     if mode is not None:
         p.solver.eos_domain_check = mode
@@ -957,6 +960,25 @@ def test_strict_outer_limit_keeps_the_first_excursion(hot, trace, rheology):
     assert 'Pa' in message and 'J/kg/K' in message and 'limit' in message
 
 
+def test_strict_message_names_only_the_first_state_of_the_call_as_the_call_start():
+    """A breach in the first state of a later chunk does not claim that a shorter step is no help."""
+    from aragog.eos.domain import TableDomain
+    from aragog.solver.energy_stream import TableGuard
+
+    eos = entropy_eos_copy(EOS_DIR)
+    s = _solver(eos)
+    s.parameters.solver.strict_accepted_range = True
+    window = _flat_window([0, 2e11], 100.0, 12000.0, 10.0)
+    eos.domain = TableDomain(melt=window, solid=window)
+    inside, outside = np.full((s._n_stag, 1), 100.0), np.full((s._n_stag, 1), 99.0)
+    later, first = TableGuard(s), TableGuard(s)
+    later.add(np.array([1.0]), inside)
+    later.add(np.array([2.0]), outside)
+    first.add(np.array([2.0]), outside)
+    assert later.t0 == 1.0 and later.bad[0] == first.bad[0] == 2.0
+    assert 'at the call start' in first.bad[1] and 'at the call start' not in later.bad[1]
+
+
 @pytest.mark.parametrize('node', [0, -1])
 @pytest.mark.parametrize('missing', [False, True])
 @pytest.mark.physics_invariant
@@ -1123,18 +1145,28 @@ def test_strict_call_starts_from_a_cell_exactly_at_its_limit(hot, method):
 
 
 @settings(max_examples=60, deadline=None)
-@given(entropy=st.floats(300.0, 12000.0), hot=st.booleans())
-def test_strict_limits_accept_a_uniform_state_at_the_limit_on_both_meshes(entropy, hot):
-    """Neither the solver scale nor the mesh transform of a uniform state is a violation."""
+@given(part=st.floats(0.0, 1.0), hot=st.booleans(), thin_ends=st.booleans())
+def test_strict_limits_accept_a_uniform_state_at_the_limit_on_both_meshes(part, hot, thin_ends):
+    """Neither the solver scale nor the mesh transform of a uniform state is a violation,
+    with and without thin end cells; a state 1 J/kg/K outside is one."""
     from aragog.eos.domain import TableDomain
+    from aragog.solver.entropy_solver import AcceptedStateRangeError
 
     eos = entropy_eos_copy(EOS_DIR)
-    s = _solver(eos)
+    s = _solver(eos, end_cells=1.0e4 if thin_ends else 0.0)
+    assert (np.diff(s._r_basic_flat)[-1] < 2.0e4) == thin_ends
     s.parameters.solver.strict_accepted_range = True
+    # The cold limit applies to a solid and the hot limit to a liquid.
+    solid = 300.0, float(np.min(eos.solidus_entropy(s._P_basic_flat))) - 2.0
+    liquid = float(np.max(eos.liquidus_entropy(s._P_basic_flat))) + 2.0, 12000.0
+    lo, hi = liquid if hot else solid
+    entropy = lo + part * (hi - lo)
     window = _flat_window([0, 2e11], *((100.0, entropy) if hot else (entropy, 12500.0)), 10.0)
     eos.domain = TableDomain(melt=window, solid=window)
-    cells = np.full(s._n_stag, entropy) / 2993.025 * 2993.025
-    assert s._eos_table_failure(_two_states(cells)) is None
+    cells = np.full(s._n_stag, entropy) / s._S_ref * s._S_ref
+    assert returns(s._eos_table_failure, _two_states(cells)) is None
+    with pytest.raises(AcceptedStateRangeError, match='hot liquid' if hot else 'cold solid'):
+        s._eos_table_failure(_two_states(cells + (1.0 if hot else -1.0)))
 
 
 def test_range_error_restores_the_entropy_and_ledger_counts(monkeypatch):

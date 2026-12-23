@@ -291,14 +291,13 @@ def _cold_surface_under_lid(solver, entropy):
 def _outer_limit(domain, pressure, entropy, phi, kind, flux_lid=None):
     """First local violation, with pressure in Pa and entropy in J/kg/K.
 
-    A state passes up to ``_LIMIT_FLOATS`` floats outside its limit. For a prescribed flux,
+    A state passes up to ``_LIMIT_FLOATS`` float spacings of the limit outside it. For a prescribed flux,
     ``flux_lid`` pairs the solver with a live-lid flag per state.
     """
     lo, _ = domain.solid.ends(pressure)
     _, hi = domain.melt.ends(pressure)
-    with np.errstate(invalid='ignore'):  # no window: the end is infinite, its spacing NaN
-        cold = (phi <= 0) & (lo - entropy > _LIMIT_FLOATS * np.spacing(np.abs(lo)))
-        hot = (phi >= 1) & (entropy - hi > _LIMIT_FLOATS * np.spacing(np.abs(hi)))
+    cold = (phi <= 0) & (lo - entropy > _LIMIT_FLOATS * np.spacing(np.abs(lo)))
+    hot = (phi >= 1) & (entropy - hi > _LIMIT_FLOATS * np.spacing(np.abs(hi)))
     missing = ~np.isfinite(lo) | ~np.isfinite(hi) | ~np.isfinite(pressure)
     if flux_lid is not None and not missing[-1]:
         solver, live = flux_lid
