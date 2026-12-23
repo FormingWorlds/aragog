@@ -869,22 +869,25 @@ class MeltCurve:
         self._fill(np.r_[0.0, inside, below[-1]], star)
 
     def _fill(self, inside, star) -> None:
-        """Set the curve of the iron between nodes with the mass ``inside`` and ``T* = star``."""
+        """Set the curve of the iron between nodes with the mass ``inside`` and ``T* = star``.
+        Nodes past the last iron keep the length of the arrays and hold none."""
         self.inside, self.t = inside, np.unique(star)
+        coldest = star[: int(np.searchsorted(inside, inside[-1])) + 1].min()
         low, high = np.minimum(star[1:], star[:-1]), np.maximum(star[1:], star[:-1])
         width = np.maximum(high - low, np.finfo(float).tiny)
         solid = np.clip((high - self.t[:, None]) / width, 0.0, 1.0)
-        self.m = solid @ np.diff(inside)
+        # the mass of a whole inner core is exact: temperature() looks for the last node with it
+        self.m = np.where(self.t <= coldest, inside[-1], solid @ np.diff(inside))
         self.d = PchipInterpolator(self.t, self.m)(self.t, 1)
 
     def within(self, held: float) -> MeltCurve:
-        """The curve of an inner core of ``held`` [kg]: this one where no iron outside it melts
-        above the lowest ``T*`` inside it or at its surface."""
+        """The curve of an inner core of ``held`` [kg]: this one where ``T*`` at its surface is
+        the lowest inside it and the highest outside it."""
         if held <= 0.0:
             return self
         k = int(np.searchsorted(self.inside, held))  # inside[k - 1] < held <= inside[k]
         surface = float(np.interp(held, self.inside, self.star))
-        if self.star[k:].max() <= min(self.coldest[k - 1], surface):
+        if self.star[k:].max() <= surface <= self.coldest[k - 1]:
             return self
         curve, star = copy(self), self.star.copy()
         star[k] = surface
