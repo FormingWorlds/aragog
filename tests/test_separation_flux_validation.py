@@ -351,7 +351,7 @@ def test_the_jax_factory_replaces_the_peak_of_another_law(rheology, drag, stored
     import jax.numpy as jnp
 
     import aragog.jax.phase as module
-    from aragog.solver.cvode_jax import build_jax_rhs_and_jacobian, clear_jit_cache
+    from aragog.solver.cvode_jax import build_jax_rhs_and_jacobian
     from tests.test_cmb_closure_ledger import _jax_args
 
     s = _parity_solver(rheology=rheology, gravitational_separation=True, mixing=False)
@@ -371,7 +371,6 @@ def test_the_jax_factory_replaces_the_peak_of_another_law(rheology, drag, stored
     scales = s._build_nondim_scales()
     y, rates = entropy / scales.state_scale, np.empty((2, scales.n))
     for rate, start in zip(rates, (mesh, other), strict=True):
-        clear_jit_cache()
         parts = eos, params, start, walls, heating, scales, 'quasi_steady'
         assert build_jax_rhs_and_jacobian(*parts)[0](0.0, y, rate) == 0
     np.testing.assert_array_equal(rates[1], rates[0])
