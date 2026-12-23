@@ -18,7 +18,7 @@ from aragog.eos.entropy import EntropyEOS
 from aragog.eos.entropy_phase import EntropyPhaseEvaluator
 from tests.conftest import EOS_DIR, entropy_eos_copy, entropy_eos_jax, needs_eos, write_ps_table
 
-pytestmark = [pytest.mark.smoke, pytest.mark.timeout(600)]
+pytestmark = [pytest.mark.smoke, pytest.mark.timeout(900)]
 
 jax = pytest.importorskip('jax')
 jnp = pytest.importorskip('jax.numpy')

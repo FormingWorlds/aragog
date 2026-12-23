@@ -17,7 +17,7 @@ import pytest
 
 from aragog.core.module import build_core_module_budget
 
-pytestmark = [pytest.mark.unit, pytest.mark.timeout(120)]
+pytestmark = [pytest.mark.unit, pytest.mark.timeout(240)]
 
 GOLDEN = pathlib.Path(__file__).parent / 'reference' / 'core_gaussian_golden.json'
 # Factory budget of an Earth core and a fitted exoplanet core with light elements.

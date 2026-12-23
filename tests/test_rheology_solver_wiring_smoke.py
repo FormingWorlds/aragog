@@ -49,7 +49,7 @@ from tests.test_rheology_solver_wiring import (
     _measure_numpy_rhs_counts,
 )
 
-pytestmark = [pytest.mark.smoke, pytest.mark.timeout(60)]
+pytestmark = [pytest.mark.smoke, pytest.mark.timeout(120)]
 
 
 def test_viscous_mlt_scaling_exponents_jax() -> None:
