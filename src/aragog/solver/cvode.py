@@ -163,7 +163,11 @@ def _counter(mem, name):
 
 
 class CVODE:
-    """BDF integration with Newton iteration and a direct linear solver."""
+    """BDF integration with Newton iteration and a direct linear solver.
+
+    After a solve that ended at a root, ``fired`` holds a flag per root component; more than 1
+    is True where components change sign at 1 time.
+    """
 
     def __init__(
         self,
@@ -247,7 +251,7 @@ class CVODE:
 
     def solve(self, ts, y0):
         """Integrate to each requested time, stopping at the first event or error."""
-        self._info = {}
+        self._info, self.fired = {}, None
         y0 = np.asarray(y0, dtype=float)
         ts = np.asarray(ts, dtype=float)
         if y0.ndim != 1 or not y0.size or not np.isfinite(y0).all():
@@ -344,6 +348,9 @@ class CVODE:
                     states.append(y)
                 if flag == cvodes.CV_ROOT_RETURN:
                     roots = Samples(np.array([now]), y[None, :])
+                    found = np.zeros(self.nroots, dtype=np.int32)
+                    _check('CVodeGetRootInfo', cvodes.CVodeGetRootInfo(mem, found))
+                    self.fired = found != 0
                 elif flag < 0:
                     errors = Samples(now, y)
                 if flag:

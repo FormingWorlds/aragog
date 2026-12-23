@@ -5409,8 +5409,9 @@ class EntropySolver:
 
         ``snow_roots`` (``SnowRoots``) adds the roots of a falling-crystal core after it. At
         such a root the solver records it, sets the crystal table of the next part and goes on
-        from the same state to the end of the span; the result joins the parts. A root at a lid
-        hand-over is recorded and the caller goes on.
+        from the same state to the end of the span; the result joins the parts. A crystal root at
+        the time of a lid hand-over or of a root of ``phi_cap_rootfn`` is recorded, and the call
+        ends there as without it.
 
         Returns a scipy.integrate.OdeResult-compatible OptimizeResult
         so the downstream extraction code (``sol.y``, ``sol.t``,
@@ -5741,7 +5742,8 @@ class EntropySolver:
             self._snow_step(snow_roots, snow, result.y[:, -1])
             rest = np.asarray(tspan, dtype=float)
             rest = rest[rest > result.t[-1]]
-            if not lid_fired and rest.size:
+            ends = lid_fired or bool(solver.fired[:n_user].any())  # a cap at the same time
+            if not ends and rest.size:
                 return self._snow_join(
                     result,
                     end_time,
@@ -5760,7 +5762,7 @@ class EntropySolver:
                         atol=atol,
                     ),
                 )
-            if not lid_fired:  # the root fell on the span end: the span is complete
+            if not ends:  # the root fell on the span end: the span is complete
                 flag = 0
                 result.cvode_flag, result.cvode_flag_name = 0, _cvode_flag_name(0)
         if flag == 0 or flag == 2:
