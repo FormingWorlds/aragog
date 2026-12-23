@@ -123,6 +123,20 @@ def test_the_refusal_names_the_face_and_the_setting():
         check_single_peak(two_peaks, PRESSURE, LATENT, ', solid 1e19 Pa s')
 
 
+@pytest.mark.parametrize('at', [0.25, 0.75], ids=['below the peak', 'above the peak'])
+def test_the_largest_accepted_dip_is_1e_6_of_the_peak(at):
+    """The parabola with a dip at 1 melt fraction, on each side of its peak of 0.25: a dip of
+    5e-7 of the peak passes and one of 2e-6 is refused."""
+
+    def dipped(depth):
+        next_value = 63 * 193 / 256**2  # parabola at the next melt fraction of the check
+        return lambda x: np.where(x == at, next_value - 0.25 * depth, x * (1.0 - x))
+
+    check_single_peak(dipped(5e-7), PRESSURE, LATENT)
+    with pytest.raises(ValueError, match='a dip of 2e-06 of the peak'):
+        check_single_peak(dipped(2e-6), PRESSURE, LATENT)
+
+
 def test_a_flux_below_the_heat_floor_is_not_checked():
     """The same 2 peaks pass where the largest heat flux is 2.5e-4 W/m^2, and fail above
     1e-3 W/m^2."""
