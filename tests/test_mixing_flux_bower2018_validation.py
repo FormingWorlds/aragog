@@ -2,7 +2,9 @@
 
 Their simplified model (Eqs. 25 and 26) is a mush in steady state at 1e6 W/m2 with convection
 (Eq. 3) and mixing (Eq. 9), constant density, temperature and mixing length, and a liquidus that
-turns over near 80 GPa. The code of Aragog solves the same case on tables with these constants.
+turns over near 80 GPa. The code of Aragog solves the same case on tables with these constants,
+where the density varies by 3 % and the temperature by 0.2 K between solid and melt. The base is at
+134 GPa, 66 km above the core of the paper, so that it stays inside the tables, which end at 137 GPa.
 
 Module under test: ``aragog.solver.entropy_state`` (convection and mixing blocks). Physics
 context: ../docs/Explanations/two_phase_flow.md, ../docs/Validation/mixing_flux.md.
@@ -19,7 +21,7 @@ from scipy.interpolate import PchipInterpolator
 
 from tests.conftest import entropy_eos_copy, opaque_legend, write_ps_table
 from tests.test_entropy_solver_core_module_smoke import _build
-from tests.test_mush_heat_flux_validation import _checked, _flat, _flux, _march
+from tests.test_mush_heat_flux_validation import _checked, _flat, _initialize_mush, _march
 
 pytestmark = [pytest.mark.smoke, pytest.mark.timeout(60)]
 
@@ -76,17 +78,10 @@ def _paper_gradient(folder: Path, mixing: bool) -> tuple[np.ndarray, np.ndarray]
     p.mesh.adams_williamson_beta = 1.112e-7
     p.mesh.mixing_length_profile = 'constant'
     p.mesh.mixing_length_constant_fraction = 0.25 * R0 / (R0 - p.mesh.inner_radius)
-    ends = p.boundary_conditions
-    ends.outer_boundary_condition, ends.outer_boundary_value = 4, 0.0
-    ends.inner_boundary_condition, ends.inner_boundary_value = 2, 0.0
-    p.energy.conduction, p.energy.mixing = False, mixing
-    p.energy.kappah_floor = p.energy.mlt_switch_width = 0.0
-    p.phase_mixed.rheological_transition_melt_fraction = 0.02
-    p.phase_mixed.rheological_transition_width = 0.01
-    s.initialize()
+    p.energy.mlt_switch_width = 0.0
+    _initialize_mush(s, mixing)
     y = np.zeros(40)
     _march(s, y, np.full(41, 1.0e6), 0)
-    _flux(s, y)
     np.testing.assert_allclose(_flat(s.state._mixing_length), R0 / 4.0)
     pressure = _flat(s.state.phase_basic.pressure)[1:-1] / 1e9
     return pressure, np.log10(-_flat(s.state._dSdr)[1:-1])
@@ -106,8 +101,8 @@ def test_the_two_reads_of_the_figure_agree():
 def test_the_mixing_flux_gives_the_gradient_of_bower_2018(tmp_path, validation_plot):
     """With the mixing flux on, the entropy gradient of Aragog is that of Fig. 2b of Bower et al.
     (2018) to 0.05 dex at 3 to 70 GPa, where the liquidus entropy falls upward, and to 0.2 dex at
-    95 to 125 GPa, where it rises upward with a small slope and its read limits the comparison. Without
-    the mixing flux it is off by more than 3 dex in both ranges."""
+    95 to 125 GPa, where it rises upward with a small slope and its read limits the comparison.
+    Without the mixing flux it is off by more than 3 dex in both ranges."""
     folder = _paper_tables(tmp_path)
     both, alone = (_paper_gradient(folder, mixing) for mixing in (True, False))
     for low, high, limit in ((3.0, 70.0, 0.05), (95.0, 125.0, 0.2)):
@@ -121,11 +116,11 @@ def test_the_mixing_flux_gives_the_gradient_of_bower_2018(tmp_path, validation_p
         import matplotlib.pyplot as plt
 
         fig, ax = plt.subplots(figsize=(6.6, 3.9))
-        shown = (
-            (_read('raster', 'b'), 'o', 'Bower et al. (2018)'),
+        for (p, value), style, label in (
+            (_read('vector', 'b'), 'o', 'Bower et al. (2018)'),
             (both, '-', 'with mixing flux'),
-        )
-        for (p, value), style, label in (*shown, (alone, '--', 'convection')):
+            (alone, '--', 'convection'),
+        ):
             ax.semilogy(p, 10.0**value, style, ms=5, label=label)
         ax.set_xlabel('pressure [GPa]')
         ax.set_ylabel(r'$-\partial S/\partial r$ [J kg$^{-1}$ K$^{-1}$ m$^{-1}$]')

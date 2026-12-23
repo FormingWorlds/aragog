@@ -21,7 +21,8 @@ def read(path: Path) -> tuple[list[int], np.ndarray]:
     """Return the grid sizes of a SPIDER-format table and its columns in SI units."""
     with path.open() as f:
         head = [next(f).lstrip('#').split() for _ in range(5)]
-    return [int(n) for n in head[0][1:]], np.loadtxt(path) * [float(x) for x in head[4]]
+    sizes, scales = [int(n) for n in head[0][1:]], [float(x) for x in head[4]]
+    return sizes, np.loadtxt(path) * scales
 
 
 def kept(x: np.ndarray, limits: tuple[float, float], step: int) -> np.ndarray:

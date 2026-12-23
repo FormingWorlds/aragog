@@ -67,23 +67,28 @@ def _checked(fig):
     return fig
 
 
-def _column(tables, mixing, cells, kappa=None):
-    """Solver of a mantle from 5 to 142 GPa without conduction and separation, closed at both ends.
-
-    The rheological transition is at a melt fraction of 0.02, so the mush flows as a liquid.
-    ``kappa`` [m2/s] replaces the mixing-length eddy diffusivity on every face."""
-    s = _build('quasi_steady', entropy_eos_copy(tables), n_nodes=cells + 1)
+def _initialize_mush(s, mixing) -> None:
+    """Initialize ``s`` as a mantle where only eddies move heat, closed at both ends, with a
+    rheological transition at a melt fraction of 0.02, so that the mush flows as a liquid."""
     p = s.parameters
-    p.mesh.surface_pressure, p.mesh.outer_radius = 5.0e9, 6.233e6
     ends = p.boundary_conditions
     ends.outer_boundary_condition, ends.outer_boundary_value = 4, 0.0
     ends.inner_boundary_condition, ends.inner_boundary_value = 2, 0.0
     p.energy.conduction, p.energy.mixing, p.energy.kappah_floor = False, mixing, 0.0
-    if kappa is not None:
-        p.energy.eddy_diffusivity_thermal = p.energy.eddy_diffusivity_chemical = -kappa
     p.phase_mixed.rheological_transition_melt_fraction = 0.02
     p.phase_mixed.rheological_transition_width = 0.01
     s.initialize()
+
+
+def _column(tables, mixing, cells, kappa=None):
+    """Solver of a closed mush column from 5 to 142 GPa on the PALEOS tables; ``kappa`` [m2/s]
+    replaces the mixing-length eddy diffusivity on every face."""
+    s = _build('quasi_steady', entropy_eos_copy(tables), n_nodes=cells + 1)
+    p = s.parameters
+    p.mesh.surface_pressure, p.mesh.outer_radius = 5.0e9, 6.233e6
+    if kappa is not None:
+        p.energy.eddy_diffusivity_thermal = p.energy.eddy_diffusivity_chemical = -kappa
+    _initialize_mush(s, mixing)
     return s
 
 
@@ -112,12 +117,17 @@ def _jacobian(rate, y) -> np.ndarray:
     return np.array([(rate(y + e) - rate(y - e)) / 2.0e-3 for e in steps]).T
 
 
+def _cell_masses(s, entropy) -> np.ndarray:
+    """Mass of each cell [kg] at the cell entropies ``entropy`` [J/kg/K]."""
+    _flux(s, entropy)
+    volume = s.state._evaluator.mesh.basic.volume
+    return _flat(s.state.phase_staggered.density()) * _flat(volume)
+
+
 def _heat_change(s, start, change) -> tuple[np.ndarray, np.ndarray]:
     """Mass of each cell [kg] at the entropies ``start``, and the heat [J] that it takes up when
     its entropy moves by ``change`` [J/kg/K] at its pressure: the integral of m T dS."""
-    phase = s.state.phase_staggered
-    _flux(s, start)
-    mass = _flat(phase.density()) * _flat(s.state._evaluator.mesh.basic.volume)
+    phase, mass = s.state.phase_staggered, _cell_masses(s, start)
     x, w = np.polynomial.legendre.leggauss(20)
     path = []
     for q in x:
@@ -126,14 +136,27 @@ def _heat_change(s, start, change) -> tuple[np.ndarray, np.ndarray]:
     return mass, mass * (w / 2 @ np.array(path)) * change
 
 
-def _relax(s) -> dict:
-    """10 kyr of a closed column whose cells keep their mass and pressure, m T dS/dt = net heat.
+def _diffusion_rates(s, mass, entropy) -> np.ndarray:
+    """Decay rates [1/yr], slowest first, of small changes of a closed column at 1 ``entropy``.
 
-    Then dh = T dS, the enthalpy is constant and the total entropy cannot fall."""
+    The operator is built here, without the flux of Aragog: a face carries rho T KAPPA times the
+    entropy difference of its 2 cells over their distance, and m T dS/dt is the net heat."""
+    _flux(s, np.full(mass.size, entropy))
+    basic, area = s.state.phase_basic, _flat(s.state._evaluator.mesh.basic.area)
+    through = (area * KAPPA * _flat(basic.density()) * _flat(basic.temperature()))[1:-1]
+    step = np.diff(np.eye(mass.size), axis=0)
+    heat = step.T @ (step * (through / np.diff(_radii(s)[0]))[:, None])
+    capacity = mass * _flat(s.state.phase_staggered.temperature())
+    return np.sort(np.linalg.eigvals(heat / capacity[:, None]).real) * SECS_PER_YEAR
+
+
+def _relax(s) -> dict:
+    """10 kyr of a closed column whose cells keep their mass and pressure, m T dS/dt = net heat,
+    with the flux of Aragog. Then dh = T dS, and the enthalpy of the column is constant."""
     area, r = _flat(s.state._evaluator.mesh.basic.area), _radii(s)[0]
     phase = s.state.phase_staggered
     start = S_START - 1.0e-6 * (r - r.mean())
-    mass = _heat_change(s, start, 0.0 * start)[0]
+    mass = _cell_masses(s, start)
 
     def rate(y):
         heat = -np.diff(_flux(s, y) * area)
@@ -152,8 +175,7 @@ def _relax(s) -> dict:
         'change': change,
         'entropy': mass @ (sol.y - start[:, None]) / mass.sum(),
         'enthalpy': _heat_change(s, start, change)[1].sum() / mass.sum(),
-        'rate': rate,
-        'mean': np.full(start.size, np.average(start, weights=mass)),
+        'decay': _diffusion_rates(s, mass, np.average(start, weights=mass)),
     }
 
 
@@ -163,17 +185,17 @@ def _relax(s) -> dict:
 def test_a_closed_mush_relaxes_to_uniform_entropy(tables, cells, request):
     """Second law: stirring a closed mush column at 1e6 m2/s for 10 kyr makes its entropy uniform
     to 1e-3 J/kg/K; the total entropy never falls by more than 1e-6 J/kg/K in an output step, the
-    enthalpy stays to 1e-2 J/kg, and the spread decays at the rate of the slowest decay mode to 1 %.
+    enthalpy stays to 1e-2 J/kg, and the spread decays at the slowest rate of a diffusion operator
+    built in the test, to 1 %.
     With the mixing flux on, the same column unmixes by more than 100 J/kg/K and loses more than
     1 J/kg/K of entropy, which the second law forbids."""
     one = _relax(_column(tables, False, cells, KAPPA))
     assert one['spread'][-1] < 1.0e-3
     assert np.diff(one['entropy']).min() > -1.0e-6 and one['entropy'][-1] > 0.1
     assert abs(one['enthalpy']) < 1.0e-2
-    decay = -np.sort(np.linalg.eigvals(_jacobian(one['rate'], one['mean'])).real)[-2]
     fit = (one['spread'] > 1.0e-4) & (one['spread'] < 1.0) & (one['time'] > 0)
     slope = np.polyfit(one['time'][fit], np.log(one['spread'][fit]), 1)[0]
-    assert -slope == pytest.approx(decay, rel=0.01)
+    assert -slope == pytest.approx(one['decay'][1], rel=0.01)  # [0] is a uniform change
 
     two = _relax(_column(tables, True, cells, KAPPA))
     assert two['spread'][-1] > 100.0 and two['entropy'][-1] < -1.0
@@ -204,8 +226,8 @@ def _march(s, y, target, first) -> None:
     """Fill the cell entropies ``y`` [J/kg/K] outward from cell ``first`` so that every inner face
     carries its ``target`` flux [W/m2].
 
-    The flux of a face depends on its 2 cells only and is 0 for equal entropies, so each step has
-    the entropy difference across one face as its only unknown."""
+    The flux of an inner face depends on its 2 cells only, so each step has 1 unknown: the
+    entropy difference that gives the target flux next to a known cell."""
     step = 1.0
     pairs = [(k, k + 1) for k in range(first, y.size - 1)]
     pairs += [(k, k - 1) for k in range(first, 0, -1)]
@@ -225,10 +247,13 @@ def _march(s, y, target, first) -> None:
 
 
 def _steady_state(s, top_flux) -> dict:
-    """The state that carries ``top_flux`` [W/m2] upward, with the heat content of a uniform start;
-    the heat content sets the entropy of the middle cell."""
+    """The steady state with ``top_flux`` [W/m2] at the top and the same heat flow at the base. The
+    heat content, that of a uniform start to 0.1 J/kg/K, sets the entropy of the middle cell."""
     r, faces = _radii(s)
     target = top_flux * (faces[-1] / faces) ** 2
+    ends = s.parameters.boundary_conditions
+    ends.inner_boundary_value, ends.outer_boundary_value = target[0], target[-1]
+    s.initialize()
     start = np.full(r.size, S_START)
     y, middle = start.copy(), r.size // 2
     for _ in range(5):
@@ -239,7 +264,8 @@ def _steady_state(s, top_flux) -> dict:
             break
         y[middle] -= off
     assert abs(off) < 0.1
-    _flux(s, y)
+    # Each face carries the same heat flow, the 2 ends too, so no cell gains or loses heat.
+    np.testing.assert_allclose(_flux(s, y), target, rtol=1.0e-6)
     return {
         'pressure': _flat(s.state.phase_basic.pressure)[1:-1],
         'flux': target[1:-1],
@@ -277,7 +303,7 @@ def _law_gradients(s, flux) -> tuple[np.ndarray, np.ndarray]:
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('cells', CELLS)
 def test_the_gradient_of_a_heated_mush_is_that_of_convection_alone(tables, cells, request):
-    """A mush column with an imposed heat flow of 1e4 and 1e6 W/m2 has, on every inner face, the
+    """A steady mush column that carries 1e4 or 1e6 W/m2 at its top has, on every inner face, the
     entropy gradient of the convective law with the coefficients of Aragog to 1e-6, and at 1e6 W/m2
     that of Zhang & Rogers (2022) with the phase densities to 15 %. With the mixing flux on at
     1e6 W/m2, every face misses the first form by more than 1 % and the median face carries more
@@ -317,15 +343,14 @@ def test_the_gradient_of_a_heated_mush_is_that_of_convection_alone(tables, cells
 def _parcel_flux(s, slope, distance) -> np.ndarray:
     """Heat flux [W/m2] at the inner faces of 2 parcels that swap places over ``distance`` [m].
 
-    Each parcel keeps its entropy and arrives at the pressure of the face, where its enthalpy
-    differs by the integral of T dS at that pressure; ``slope`` is dS/dr [J/kg/K/m]."""
+    One parcel starts half of ``distance`` below the face, the other one half of it above. Each
+    keeps its entropy. At the pressure of the face their enthalpies differ by the integral of
+    T dS at that pressure; ``slope`` is dS/dr [J/kg/K/m]."""
     r, faces = _radii(s)
     basic = s.state.phase_basic
     p, entropy = _flat(basic.pressure), S_START + slope * (faces - r.mean())
     x, w = np.polynomial.legendre.leggauss(8)
-    path = [
-        _flat(basic._eos.temperature(p, entropy - (q + 1) / 2 * slope * distance)) for q in x
-    ]
+    path = [_flat(basic._eos.temperature(p, entropy + q / 2 * slope * distance)) for q in x]
     enthalpy = -slope * distance * (w / 2 @ path)
     return (_flat(basic.density()) * KAPPA * enthalpy / distance)[1:-1]
 
@@ -334,36 +359,33 @@ def _parcel_flux(s, slope, distance) -> np.ndarray:
 @pytest.mark.physics_invariant
 def test_the_mush_flux_is_the_enthalpy_that_two_parcels_carry(tables, validation_plot):
     """At a prescribed diffusivity the flux of the code is the enthalpy that 2 parcels in
-    melt-solid equilibrium carry over 12.5 km, to 1 %, for dS/dr of -1e-4, -1e-5 and 1e-5
-    J/kg/K/m. On an isentrope the parcels carry nothing and the flux is below 1e-6 of the size
+    melt-solid equilibrium carry over 12.5 to 200 km, to 0.1 %, for dS/dr of -1e-4, -1e-5 and
+    1e-5 J/kg/K/m. On an isentrope the parcels carry nothing and the flux is below 1e-6 of the size
     rho kappa T |A| of the latent heat terms, with A the change of S along r at a constant melt
     fraction. With the mixing flux on, the isentrope carries a downward flux above half that size."""
     distances = np.array([2.0e5, 1.0e5, 5.0e4, 2.5e4, 1.25e4])
+    slopes = (-1.0e-4, -1.0e-5, 1.0e-5)
     errors, still = {}, {}
     for mixing in (False, True):
         for cells in CELLS:
             s = _column(tables, mixing, cells, KAPPA)
             r, faces = _radii(s)
-            for slope in (-1.0e-4, -1.0e-5, 1.0e-5):
+            for slope in slopes:
                 flux = _flux(s, S_START + slope * (r - r.mean()))[1:-1]
                 miss = [np.abs(flux / _parcel_flux(s, slope, d) - 1.0).max() for d in distances]
                 errors[mixing, cells, slope] = np.array(miss)
             flux = _flux(s, np.full(r.size, S_START))
-            p = _flat(s.state.phase_basic.pressure)
+            basic = s.state.phase_basic
+            p = _flat(basic.pressure)
             solidus, melting = _melting_interval(s, p)
             phi = (S_START - solidus) / melting
             along = np.gradient(solidus, faces) + phi * np.gradient(melting, faces)
-            density, temp = (
-                _flat(f())
-                for f in (s.state.phase_basic.density, s.state.phase_basic.temperature)
-            )
-            still[mixing, cells] = (
-                p[1:-1],
-                (flux / (density * KAPPA * temp * np.abs(along)))[1:-1],
-            )
+            size = _flat(basic.density()) * KAPPA * _flat(basic.temperature()) * np.abs(along)
+            still[mixing, cells] = p[1:-1], (flux / size)[1:-1]
     for cells in CELLS:
-        for slope in (-1.0e-4, -1.0e-5, 1.0e-5):
-            assert errors[False, cells, slope][-1] < 0.01
+        for slope in slopes:
+            assert errors[False, cells, slope].max() < 1.0e-3
+            assert errors[True, cells, slope].min() > 0.1
         assert np.abs(still[False, cells][1]).max() < 1.0e-6
         assert still[True, cells][1].max() < -0.5
 
@@ -394,22 +416,29 @@ def test_the_mush_flux_is_the_enthalpy_that_two_parcels_carry(tables, validation
 @pytest.mark.reference_pinned
 @pytest.mark.physics_invariant
 def test_a_small_change_of_a_convecting_mush_does_not_grow(tables, validation_plot):
-    """A flux that rises with -dS/dr diffuses entropy, so no small change of a convecting mush
-    column (dS/dr = -1e-6 J/kg/K/m, mixing-length diffusivity) grows faster than 1 per year. The
-    mixing flux turns the sign: growth above 1e5 per year, 3 to 5 times faster for half the cell
-    size, the law of a negative diffusivity."""
-    growth = {}
-    for mixing in (False, True):
-        for cells in CELLS:
+    """A flux that rises with -dS/dr diffuses entropy, so each small difference between the cells
+    of a convecting mush column (dS/dr = -1e-6 J/kg/K/m, mixing-length diffusivity) decays, by
+    more than 10 per year. Only a change of all cells by the same amount, to 1 %, does not decay:
+    it grows by less than 1 per year. The mixing flux turns the sign: growth above 1e5 per year,
+    3 to 5 times faster for half the cell size, the law of a negative diffusivity."""
+    growth = np.empty((2, len(CELLS)))
+    for i, mixing in enumerate((False, True)):
+        for k, cells in enumerate(CELLS):
             s = _column(tables, mixing, cells)
             r = _radii(s)[0]
             start = S_START - 1.0e-6 * (r - r.mean())
-            matrix = _jacobian(lambda y: _flat(s.dSdt(0.0, y)), start)
-            growth[mixing, cells] = np.linalg.eigvals(matrix).real.max()
-    one, two = (np.array([growth[m, n] for n in CELLS]) for m in (False, True))
+            rates, modes = np.linalg.eig(_jacobian(lambda y: _flat(s.dSdt(0.0, y)), start))
+            order = np.argsort(rates.real)
+            growth[i, k] = rates.real[order[-1]]
+            if not mixing:
+                uniform = modes[:, order[-1]].real
+                assert np.ptp(uniform) < 0.01 * np.abs(uniform).max()
+                assert rates.real[order[-2]] < -10.0
+    one, two = growth
     assert np.all(one < 1.0)
     assert np.all(two > 1.0e5)
-    assert np.all((two[1:] / two[:-1] > 3.0) & (two[1:] / two[:-1] < 5.0))
+    faster = two[1:] / two[:-1]
+    assert np.all((faster > 3.0) & (faster < 5.0))
 
     def figure():
         import matplotlib.pyplot as plt
