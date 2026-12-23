@@ -6133,6 +6133,26 @@ class EntropySolver:
             )
         rtol = self.parameters.solver.rtol
 
+        def hand_over(t, y):
+            """Merge the lid of the state ``y`` into the top cell at time ``t`` [yr]."""
+            y_new, resid = self._lid_merge(y)
+            self._lid_handover_time = float(t)
+            logger.info(
+                'sub-grid lid handed over to the mesh at t=%.6e yr (merge residual %.2e)',
+                t,
+                resid,
+            )
+            return y_new
+
+        # A trigger passed before the call: hand over now, so that every start value below
+        # (tolerance, step limits, EOS floor) is that of the merged state.
+        y_start = self._S0
+        lid_hands_over = self._n_lid and (
+            self._lid_handover_armed() or self._lid_rheo is None or self._lid_mush
+        )
+        if lid_hands_over and self._lid_root_value(start_time, y_start) >= 0.0:
+            y_start = hand_over(start_time, y_start)
+
         # Phase-aware atol: tight during crystallization, relaxed by 10 when fully solid
         # (sub-solidus rate-cap segments clamp it again, see _solve_cvode_segments).
         try:
@@ -6140,13 +6160,13 @@ class EntropySolver:
             if self._core_bc == 'gradient':
                 # Gradient mode: reconstruct S to compute phi0
                 n_basic = n_stag + 1
-                dSdr0 = self._S0[:n_basic]
-                S_surf0 = float(self._S0[n_basic])
+                dSdr0 = y_start[:n_basic]
+                S_surf0 = float(y_start[n_basic])
                 S0_block, _ = self._reconstruct_entropy(dSdr0, S_surf0)
             elif self._state_is_extended:
-                S0_block = self._S0[:n_stag]
+                S0_block = y_start[:n_stag]
             else:
-                S0_block = self._S0
+                S0_block = y_start
             phi0 = float(
                 np.asarray(self.entropy_eos.melt_fraction(self._P_stag_flat, S0_block)).mean()
             )
@@ -6331,7 +6351,7 @@ class EntropySolver:
                 level, refuse = _floor_start_level(
                     floor_w,
                     S_arr_stag,
-                    lambda: np.ravel(self._dSdt_single(start_time, self._S0))[: self._n_stag],
+                    lambda: np.ravel(self._dSdt_single(start_time, y_start))[: self._n_stag],
                     S_tab,
                     floor_margin,
                     end_time - start_time,
@@ -6402,7 +6422,7 @@ class EntropySolver:
         _state_scale = scales.state_scale
         _rhs_scale = scales.rhs_scale
 
-        S0_nd = (self._S0 - _offset) / _state_scale
+        S0_nd = (y_start - _offset) / _state_scale
         start_nd = start_time / t_ref
         end_nd = end_time / t_ref
         max_step_nd = max_step / t_ref if np.isfinite(max_step) else max_step
@@ -6445,25 +6465,14 @@ class EntropySolver:
         # 'lid' closure, the solidus of the top cell without the solid rheology, or 0.7 of the
         # top-cell width with the mush base.
         lid_g = None
-        if self._n_lid and (
-            self._lid_handover_armed() or self._lid_rheo is None or self._lid_mush
-        ):
+        if lid_hands_over:
 
             def lid_g(t_nd, y_nd):
                 return self._lid_root_value(t_nd * t_ref, y_nd * _state_scale + _offset)
 
             def lid_merge_nd(t_nd, y_nd):
-                y_new, resid = self._lid_merge(y_nd * _state_scale + _offset)
-                self._lid_handover_time = float(t_nd * t_ref)
-                logger.info(
-                    'sub-grid lid handed over to the mesh at t=%.6e yr (merge residual %.2e)',
-                    t_nd * t_ref,
-                    resid,
-                )
+                y_new = hand_over(t_nd * t_ref, y_nd * _state_scale + _offset)
                 return (y_new - _offset) / _state_scale
-
-            if lid_g(start_nd, S0_nd) >= 0.0:  # a trigger passed before the call: hand over now
-                S0_nd = lid_merge_nd(start_nd, S0_nd)
 
         # ── melt-fraction cap rootfn / event construction ──
         # Build the SUNDIALS rootfn (CVODE path) and the equivalent
