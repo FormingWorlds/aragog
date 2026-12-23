@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
+import warnings
 
 import numpy as np
 import pytest
@@ -73,6 +74,7 @@ def _temperatures(eos, s):
     return np.array([np.ravel(eos.temperature(s._P_stag_flat, x)) for x in S.T]).T
 
 
+@pytest.mark.physics_invariant
 @pytest.mark.reference_pinned
 @pytest.mark.timeout(240, method='signal')
 @pytest.mark.usefixtures('keep_energy_trace')
@@ -84,8 +86,9 @@ def test_steps_after_a_sudden_change_follow_the_closed_form_count(
     The limit is 1, 2, 4 and 8 yr up to 800, 1,600, 3,200 and 4,000 yr: 800 + 400 + 400 + 100
     steps in place of 4,000. Up to 800 yr both runs are equal bit by bit. From 800 yr on the
     temperatures agree with 1 yr steps at rtol 1e-9 to 1e-5 K at every output time and at each
-    raise, the accepted error of a call after a sudden change. At order 1 the solver lowers a
-    raised limit by up to 4e-6, and the heat of the call closes as well as with 1 yr steps.
+    raise, the accepted error of a call after a sudden change. The solver lowers a raised limit by
+    1e-6 while a step equals it. The surface loses the prescribed flux, 4 pi R^2 F dt, and the
+    heat of the call closes as well as with 1 yr steps.
     """
     S, end = _suddenly_cooled(eos, 1e4), 4000.0
     new, old, ref = (_column(eos, S, end, 1e4) for _ in range(3))
@@ -102,13 +105,13 @@ def test_steps_after_a_sudden_change_follow_the_closed_form_count(
         seen.append(np.array(limits_set))
     log = new._solution.segments
     assert [n for _, n, _ in log] == ['start', 'rate', 'rate', 'rate']
-    raised = [t for t, _, _ in log]
-    np.testing.assert_allclose(raised, [0.0, 800.0, 1600.0, 3200.0], rtol=0.0, atol=1e-3)
+    times = [t for t, _, _ in log]
+    np.testing.assert_allclose(times, [0.0, 800.0, 1600.0, 3200.0], rtol=0.0, atol=1e-3)
     np.testing.assert_allclose([h for _, _, h in log], [1.0, 2.0, 4.0, 8.0], rtol=1e-6)
     assert [x.size for x in seen[1:]] == [1, 1]  # 1 yr limit: set once
     top = seen[1][0] * np.array([1.0, 2.0, 4.0, 8.0])
     lower = 1.0 - seen[0] / top[np.searchsorted(top, seen[0] * (1.0 - 1e-5))]
-    assert set(np.round(lower * 1e6)) >= {0, 1, 3} and lower.max() < 4.5e-6
+    assert set(np.round(lower * 1e6)) == {0, 1} and lower.max() < 1.1e-6
     assert lower[seen[0] < 1.5 * top[0]].max() < 1e-9  # only a raised limit is lowered
     saved = old._solution.cvode_nst - new._solution.cvode_nst
     assert old._solution.cvode_nst >= end and saved == pytest.approx(2300, rel=0.02)
@@ -120,10 +123,11 @@ def test_steps_after_a_sudden_change_follow_the_closed_form_count(
         error[name] = shared, np.abs(_temperatures(eos, s)[:, i] - T_ref[:, j]).max(axis=0)
         assert error[name][1][shared >= 800.0].max() < 1e-5
     t, y = ref._solution.energy_trace  # its steps, at most 1 yr apart: linear in between
-    for raised, _, _ in log[1:]:
+    T_new = _temperatures(eos, new)
+    for raised in times[1:]:
         i = int(np.abs(new._solution.t - raised).argmin())
         S_at = [np.interp(raised, t, row) for row in y[: ref._n_stag]]
-        dT = _temperatures(eos, new)[:, i] - np.ravel(eos.temperature(ref._P_stag_flat, S_at))
+        dT = T_new[:, i] - np.ravel(eos.temperature(ref._P_stag_flat, S_at))
         assert new._solution.t[i] == pytest.approx(raised) and np.abs(dT).max() < 1e-5
     first = old._solution.t < 800.0  # no raise yet: the same steps, bit by bit
     np.testing.assert_array_equal(
@@ -134,10 +138,12 @@ def test_steps_after_a_sudden_change_follow_the_closed_form_count(
     miss = [
         abs(o.step_dE_state_heat_J / (o.step_dE_F_int_J + o.step_dE_F_cmb_J) - 1) for o in out
     ]
-    assert out[0].step_dE_F_int_J == pytest.approx(out[1].step_dE_F_int_J, rel=1e-12)
-    assert miss[0] <= miss[1] + 1e-8 and miss[1] < 1e-6
+    radius = float(np.ravel(new.evaluator.mesh.basic.radii)[-1])
+    loss = -4.0 * np.pi * radius**2 * 1e4 * end * es.SECS_PER_YEAR
+    assert [o.step_dE_F_int_J for o in out] == pytest.approx([loss] * 2, rel=1e-12)
+    assert miss[1] < 5e-8 and miss[0] < miss[1] + 1e-8
 
-    at = [*np.linspace(1.0, end - 10.0, 45), *(t + d for t, _, _ in log[1:] for d in (-9, 9))]
+    at = [*np.linspace(1.0, end - 10.0, 45), *(t + d for t in times[1:] for d in (-9, 9))]
     data = {}
     for name, s in (('old', old), ('new', new)):
         ends, (x, dT) = _step_ends(s), error[name]
@@ -179,7 +185,7 @@ def _cooling(fast, width):
 
     def rate(t):
         up = 0.5 * fast * (1.0 + np.tanh((t - T_FAST) / width))
-        return KICK * np.exp(-t / TAU) + 1e-3 + up
+        return _initial_cooling(t) + up
 
     def lost(t):
         ln = np.logaddexp(x := (t - T_FAST) / width, -x) - T_FAST / width
@@ -216,6 +222,7 @@ def _prescribed(
     return s, S_b
 
 
+@pytest.mark.physics_invariant
 def test_the_limit_falls_when_the_cooling_speeds_up(eos, monkeypatch):
     """The limit rises to 99 yr, then halves four times while the loss rate grows thousands of times.
 
@@ -322,7 +329,9 @@ def test_no_step_jumps_over_a_zone_at_a_phase_boundary(
 
         fig, axes = plt.subplots(2, 1, figsize=(5.4, 6.2), sharex=True)
         for ax, boundary in zip(axes, kept):
-            ax.plot(times[::400] - T_FAST, exact[::400], '-', lw=1.0, color='C0', label='exact')
+            ax.plot(
+                times[::400] - T_FAST, exact[::400], '-', lw=1.0, color='C0', label='integral'
+            )
             for (t, S), mark, color, label in zip(
                 marks[boundary],
                 'os',
@@ -372,6 +381,11 @@ def test_a_call_that_starts_at_90_yr_or_more_is_unchanged(
     assert new.segments == old.segments and new.cvode_nst == old.cvode_nst
 
 
+def _initial_cooling(t):
+    """Loss rate [J/kg/K/yr] of the start pulse and a slow cooling at time t [yr]."""
+    return KICK * np.exp(-t / TAU) + 1e-3
+
+
 def test_a_rate_that_permits_no_raise_leaves_the_run_unchanged(eos, monkeypatch, limits_set):
     """From 800 yr on the time permits a raise, but the cooling is then too fast for it.
 
@@ -385,7 +399,7 @@ def test_a_rate_that_permits_no_raise_leaves_the_run_unchanged(eos, monkeypatch,
     )
 
     def rate(t):
-        return KICK * np.exp(-t / TAU) + 1e-3 + 10.0 * (1.0 + np.tanh(t - 799.0))
+        return _initial_cooling(t) + 10.0 * (1.0 + np.tanh(t - 799.0))
 
     for change in (lambda s: s, _hold_between_events):
         s, _ = _prescribed(eos, monkeypatch, rate, 802.0, above=190.0, tol=1e-8)
@@ -398,24 +412,39 @@ def test_a_rate_that_permits_no_raise_leaves_the_run_unchanged(eos, monkeypatch,
     np.testing.assert_array_equal(sums[0].y, sums[1].y)
 
 
-@pytest.mark.parametrize('cap', [20.0, 0.0])
-def test_a_jump_of_the_rate_is_not_taken_for_another_event(eos, monkeypatch, cap):
+@pytest.mark.parametrize(
+    'cap, above, lid', [(20.0, 600.0, None), (0.0, 350.0, None), (20.0, 600.0, -5e-7)]
+)
+def test_a_jump_of_the_rate_is_not_taken_for_another_event(eos, monkeypatch, cap, above, lid):
     """At 900 yr the cooling jumps to 200 J/kg/K/yr, and the limit of 2 yr falls at once.
 
-    ``rate`` passes zero by a jump, so it is not the component closest to zero there. An entropy
+    ``rate`` passes zero by a jump, so another component is closest to zero there. An entropy
     cap of 20 J/kg/K must still end the call at 20 J/kg/K, after 0.0455 yr of fast cooling:
-    20 = 10 of the start pulse + 0.9 + 200 dt. Without a cap the next segment is a fall.
+    20 = 10 of the start pulse + 0.9 + 200 dt. Without a cap the next segment is a fall. A lid
+    root that stays 5e-7 below its zero is no hand-over and changes nothing.
     """
 
     def rate(t):
-        return KICK * np.exp(-t / TAU) + 1e-3 + 200.0 * (t >= 900.0)
+        return _initial_cooling(t) + 200.0 * (t >= 900.0)
 
-    s, _ = _prescribed(eos, monkeypatch, rate, 900.1, above=600.0, tol=1e-8)
+    s, _ = _prescribed(eos, monkeypatch, rate, 900.1, above=above, tol=1e-8)
     s.parameters.energy.entropy_step_cap = cap
+    nearest, fired, run = [], es._PhaseBoundarySegmentRoot.fired, s._solve_cvode_segments
+
+    def spy(self, t, y, found=None):
+        """Note the component closest to zero, then use the mask of CVODE."""
+        nearest.append(fired(self, t, y))
+        return fired(self, t, y, found)
+
+    monkeypatch.setattr(es._PhaseBoundarySegmentRoot, 'fired', spy)
+    if lid:
+        near = {'lid_rootfn': lambda t, y: lid, 'lid_merge': lambda t, y: y}
+        s._solve_cvode_segments = lambda **kw: run(**{**kw, **near})
     s.solve()
     sol = s._solution
     names = [n for _, n, _ in sol.segments]
     assert names == ['start', 'rate', 'rate'] and sol.segments[2][0] == pytest.approx(900.0)
+    assert nearest[1] != 'rate'
     if cap:
         assert np.abs(sol.y[:, -1] - sol.y[:, 0]).max() == pytest.approx(cap, abs=1e-3)
         assert sol.t[-1] == pytest.approx(900.0 + (cap - 10.9) / 200.0, abs=1e-4)
@@ -424,21 +453,23 @@ def test_a_jump_of_the_rate_is_not_taken_for_another_event(eos, monkeypatch, cap
 
 
 @pytest.mark.parametrize('broken', [np.nan, np.inf])
-def test_a_rate_that_is_not_finite_warns_once_and_keeps_the_limit(
+def test_a_rate_that_is_not_finite_gives_one_warning_per_place(
     eos, monkeypatch, caplog, broken
 ):
-    """A density without a value gives no rate estimate: no raise at 800 yr, and one warning."""
+    """A density without a value gives no rate estimate: 1 yr at the start and no raise at 800 yr.
 
-    def rate(t):
-        return KICK * np.exp(-t / TAU) + 1e-3
-
-    s, _ = _prescribed(eos, monkeypatch, rate, 1000.0, above=600.0, tol=1e-8)
+    Each place warns once. NumPy adds no warning of its own.
+    """
+    s, _ = _prescribed(eos, monkeypatch, _initial_cooling, 1000.0, above=600.0, tol=1e-8)
     monkeypatch.setattr(s.entropy_eos, 'density', lambda P, S: np.full(np.shape(S), broken))
-    with caplog.at_level('WARNING'):
+    with caplog.at_level('WARNING'), warnings.catch_warnings(record=True) as raised:
+        warnings.simplefilter('always')
         s.solve()
     assert s._solution.status == 0 and s._solution.t[-1] == 1000.0
     assert [h for _, _, h in s._solution.segments] == [1.0]
-    assert sum('max_step unchanged' in m for m in caplog.messages) == 1
+    for place in ('no finite rate); max_step 1 yr', 'no finite rate); max_step not raised'):
+        assert sum(place in m for m in caplog.messages) == 1
+    assert not [w for w in raised if issubclass(w.category, RuntimeWarning)]
 
 
 def test_a_call_without_a_raise_never_changes_the_largest_step(eos, limits_set):

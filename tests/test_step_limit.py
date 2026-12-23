@@ -65,15 +65,21 @@ def test_a_failed_rate_gives_no_raise_and_no_fall(failed):
 
 
 @pytest.mark.parametrize('failed', [0.0, np.nan])
-def test_a_rate_that_fails_after_the_root_keeps_the_limit(failed):
-    """A raise or a fall reads the rate again: without a value the limit and its time stay."""
+@pytest.mark.parametrize('after', [100.0, 0.1])
+def test_a_rate_that_fails_after_the_root_starts_from_the_event_limit(failed, after):
+    """A raise or a fall reads the rate again. Without a value the limit goes back to ``H``.
+
+    CVODE only finds a change of sign, so the component must start above zero for every rate cap
+    that is read later. With the raised limit kept, a cap of 0.1 yr would never end a segment.
+    """
     h = 100.0
     limit = es._StepLimit(lambda t, y: h, 0.0, 1.0, LONGEST)
     limit.follow(5000.0, None)
-    before = limit.t_e, limit.H, limit.now
     h = failed
-    assert limit.follow(1e4, None) == pytest.approx(12.5)
-    assert (limit.t_e, limit.H, limit.now) == before
+    assert limit.follow(1e4, None) == 1.0 and (limit.t_e, limit.H) == (1e4, 1.0)
+    h = after
+    assert limit.component(1e4 + 1.0, None) > 0.0
+    assert (limit.component(1e4 + 801.0, None) <= 0.0) == (after == 100.0)
 
 
 def test_a_fall_comes_at_half_the_limit_and_restarts_the_raises():
@@ -159,6 +165,7 @@ def test_limit_stays_in_range_for_any_rate(H, walk):
 
 
 def _roots(y, inside=None, cap=None):
+    """Segment root of two cells and the CMB cell with constant boundaries."""
     return _PhaseBoundarySegmentRoot(
         np.full(3, 1300.0), np.full(3, 1000.0), y, 10.0, inside, np.ones(2), 2, cap
     )

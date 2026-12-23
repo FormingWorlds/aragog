@@ -380,18 +380,29 @@ def stored_marks(request):
     return marks
 
 
+def _recorded(monkeypatch, name):
+    """List of the values that each call of the CVODE function ``name`` passes, in order."""
+    seen, change = [], getattr(cvode.cvodes, name)
+
+    def record(mem, *values):
+        """Note the values, then set them."""
+        seen.append(values if len(values) > 1 else values[0])
+        return change(mem, *values)
+
+    monkeypatch.setattr(cvode.cvodes, name, record)
+    return seen
+
+
 @pytest.fixture
 def limits_set(monkeypatch):
-    """List of every value that CVODE receives as its largest step, in order."""
-    seen, change = [], cvode.cvodes.CVodeSetMaxStep
+    """Every value that CVODE receives as its largest step."""
+    return _recorded(monkeypatch, 'CVodeSetMaxStep')
 
-    def record(mem, limit):
-        """Note the limit, then set it."""
-        seen.append(limit)
-        return change(mem, limit)
 
-    monkeypatch.setattr(cvode.cvodes, 'CVodeSetMaxStep', record)
-    return seen
+@pytest.fixture
+def bounds_set(monkeypatch):
+    """Every pair of growth factors between which CVODE is told to keep its step and order."""
+    return _recorded(monkeypatch, 'CVodeSetEtaFixedStepBounds')
 
 
 @pytest.fixture(autouse=True, scope='module')

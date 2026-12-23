@@ -6,6 +6,7 @@ import gc
 import signal
 import sys
 import weakref
+from functools import partial
 from types import SimpleNamespace
 
 import numpy as np
@@ -553,22 +554,26 @@ def test_order_can_change_at_the_largest_step(binding, free):
         assert np.median(low) > 0.95 and np.median(error) > 5e-6
 
 
-def test_order_changes_for_every_approach_to_the_largest_step(binding, limits_set):
-    """Order 1 ends soon after the steps reach ``max_step_size``, from 200 different starts.
+@pytest.mark.parametrize('highest', [1, 2, 3])
+def test_every_step_sets_the_limit_and_the_growth_bounds(
+    binding, limits_set, bounds_set, highest
+):
+    """The settings at the end of a step, for 200 approaches to ``max_step_size``.
 
-    A small part that follows its target fast sets the first steps, so the steps reach the limit
-    after an even or an odd number of steps. The target jumps at half time, which brings failed
-    steps and order 1 back. CVODE drops a new order when the step equals the limit at its
-    decision, so after a step of order 1 the limit must differ from the step that follows.
+    A part that follows its target fast sets the first steps. The target jumps at half time, which
+    brings failed steps and a lower order back. CVODE drops a new order when the step
+    equals the limit, so the limit is 1e-6 lower while a step equals it. A step at the limit keeps
+    its size and order if the step before it had the highest order; the bounds are otherwise 0
+    and 1.5, the defaults of CVODE.
     """
     rng = np.random.default_rng(3)
     largest = rng.uniform(0.02, 0.06, 200)
     starts = zip(
         largest, 10.0 ** rng.uniform(-6, -3, 200), 10.0 ** rng.uniform(0, 3, 200) / largest
     )
-    stretches, failed, again = [], 0, 0
+    failed, held, lowered, stretches = 0, 0, 0, []
     for longest, part, rate in starts:
-        orders, sizes, limits = {}, {}, {}
+        log = []
 
         def rhs(t, y, d):
             """Relax towards a slow wave, next to a part that follows its target at ``rate``."""
@@ -576,50 +581,68 @@ def test_order_changes_for_every_approach_to_the_largest_step(binding, limits_se
             d[:] = -0.01 * (y[0] - np.sin(0.05 * t)), -rate * (y[1] - target)
 
         def root(t, y, g):
-            """Keep the order, the size and the new limit of each step; no event."""
-            g[0], n = 1.0, solver.num_steps
-            orders[n] = binding._counter(solver._mem, 'LastOrder')
-            sizes[n], limits[n] = binding._counter(solver._mem, 'LastStep'), limits_set[-1]
+            """Keep the order and the size of each step and the last settings; no event."""
+            g[0], count = 1.0, partial(binding._counter, solver._mem)
+            log.append((count('LastOrder'), count('LastStep'), limits_set[-1], *bounds_set[-1]))
 
         solver = binding.CVODE(
-            rhs, rtol=1e-6, atol=1e-9, rootfn=root, order=2, max_steps=10**4,
+            rhs, rtol=1e-6, atol=1e-9, rootfn=root, order=highest, max_steps=10**4,
             max_step_size=longest, keep_high_order=True,
         )  # fmt: skip
         assert solver.solve([0.0, 100 * longest], np.array([1.0, part])).flag == 0
-        at_limit = ''.join(str(orders[n]) for n in orders if sizes[n] > 0.999 * longest)
-        stretches.append(max(map(len, at_limit.split('2'))))
-        steps = range(2, solver.num_steps + 1)
-        equal = [
-            abs(sizes[n] / limits[n - 1] - 1.0) < 5e-7 for n in steps if orders[n - 1] == 1
-        ]
-        assert equal and not any(equal)
+        order, size, limit, low, high = np.array(log).T
+        assert size.size == solver.num_steps + 1 and size.max() <= longest * (1.0 + 1e-12)
+        full = size > longest * (1.0 - 5e-7)
+        np.testing.assert_array_equal(limit, np.where(full, longest * (1.0 - 1e-6), longest))
+        hold = (size[1:] > longest * (1.0 - 1e-5)) & (order[:-1] == highest)
+        np.testing.assert_array_equal(high[1:], np.where(hold, np.inf, 1.5))
+        assert not low.any() and high[0] == 1.5
         failed += solver.get_info()['NumErrTestFails']
-        again += sum(orders[n] < orders[n - 1] for n in steps)
-    assert failed > 200 and again > 100  # both kinds of return to order 1 occur
-    assert max(stretches) <= 6
+        held, lowered = held + hold.sum(), lowered + full.sum()
+        at_limit = ''.join(str(int(q)) for q in order[size > 0.999 * longest])
+        stretches.append(max(map(len, at_limit.split('2'))))
+    assert failed > 200 and held > 5000 and lowered > 200
+    if highest == 2:
+        assert max(stretches) <= 6  # order 1 ends soon after the steps reach the limit
 
 
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize(
-    'a, part, phase, steps, bound',
-    [(2.5e-9, 0.47, 5.0, 300, 2e-8), (8.36e-9, 0.903, 2.136, 150, 3e-8)],
+    'a, part, period, phase, pulse, decay_rate, longest, steps, bound',
+    [
+        (2.5e-9, 0.47, 3.0, 5.0, 0.0, 1.0, 1.0, 300, 2e-8),
+        (8.36e-9, 0.903, 3.0, 2.136, 0.0, 1.0, 1.0, 150, 3e-8),
+        # fmt: off
+        (
+            2.4903449869576194e-9,
+            0.921348402405088,
+            2.0,
+            6.039697777759289,
+            2.4648644232313186e-8,
+            1.6798677741853039,
+            0.8785826288632148,
+            300,
+            1e-8,
+        ),
+        # fmt: on
+    ],
 )
 def test_a_forcing_in_phase_with_the_limit_keeps_order_two(
-    binding, a, part, phase, steps, bound
+    binding, a, part, period, phase, pulse, decay_rate, longest, steps, bound
 ):
-    """y' = a (t + part sin(2 pi t / 3 + phase)), steps of 1: a forcing with a period of 3 steps.
+    """A forcing with a period of 2 or 3 steps shows three ways to lose order 2.
 
-    First case: CVODE asks for order 2 only at the decisions where the forcing favours it. A
-    limit that repeats after 3 steps can equal the step at just these decisions; the run then
-    stays at order 1 with an error of 3.75e-7. Second case: order 1 often permits a longer step
-    than order 2, but the limit allows neither. If CVODE may then go back to order 1, it does so
-    16 times and the error is 2.6e-7. The solution is an elementary integral.
+    y' = a (t + part sin(2 pi t / (period longest) + phase)) + pulse exp(-decay_rate t). A limit
+    that repeats after 3 steps blocks order 2 in the first case (error 3.75e-7). A return to
+    order 1 at the limit happens 16 times in the second case (error 2.6e-7), and in the third at
+    the first step that reaches the limit, for all later steps (error 2.9e-7). Round-off decides
+    this, so the third case needs all its digits.
     """
-    w, log = 2.0 * np.pi / 3.0, []
+    w, log = 2.0 * np.pi / (period * longest), []
 
     def rhs(t, y, d):
-        """Grow with the time, with a wave on top."""
-        d[0] = a * (t + part * np.sin(w * t + phase))
+        """Grow with the time, with a wave and a pulse on top."""
+        d[0] = a * (t + part * np.sin(w * t + phase)) + pulse * np.exp(-decay_rate * t)
 
     def root(t, y, g):
         """Keep the order and the number of failed error tests of each step; no event."""
@@ -627,10 +650,13 @@ def test_a_forcing_in_phase_with_the_limit_keeps_order_two(
         log.append([binding._counter(solver._mem, k) for k in ('LastOrder', 'NumErrTestFails')])
 
     solver = binding.CVODE(
-        rhs, rtol=1e-8, atol=1e-8, rootfn=root, order=2, max_step_size=1.0, keep_high_order=True
+        rhs, rtol=1e-8, atol=1e-8, rootfn=root, order=2, max_step_size=longest,
+        keep_high_order=True,
     )  # fmt: skip
-    result = solver.solve([0.0, steps], np.zeros(1))
-    exact = a * (0.5 * steps**2 + part / w * (np.cos(phase) - np.cos(w * steps + phase)))
+    end = steps * longest
+    result = solver.solve([0.0, end], np.zeros(1))
+    exact = a * (0.5 * end**2 + part / w * (np.cos(phase) - np.cos(w * end + phase)))
+    exact -= pulse / decay_rate * np.expm1(-decay_rate * end)
     orders, fails = np.array(log).T
     assert result.flag == 0 and np.mean(orders == 1) < 0.05
     assert not np.any((np.diff(orders) < 0) & (np.diff(fails) == 0))  # no return to order 1
@@ -639,7 +665,9 @@ def test_a_forcing_in_phase_with_the_limit_keeps_order_two(
 
 @settings(max_examples=60, deadline=None)
 @given(
-    value=st.one_of(st.none(), st.text(), st.integers(), st.floats(), st.lists(st.booleans()))
+    value=st.one_of(
+        st.none(), st.text(), st.integers(), st.floats(), st.lists(st.booleans()).map(np.array)
+    )
 )
 @example(value=1)
 @example(value=float('nan'))
@@ -649,72 +677,70 @@ def test_keep_high_order_takes_only_true_or_false(value):
     from aragog.solver import cvode
 
     with pytest.raises(ValueError, match='keep_high_order'):
-        cvode.CVODE(
-            decay, rtol=1e-6, atol=1e-9, rootfn=lambda t, y, g: 0, max_step_size=1.0,
-            keep_high_order=value,
-        )  # fmt: skip
+        cvode.CVODE(decay, rtol=1e-6, atol=1e-9, max_step_size=1.0, keep_high_order=value)
 
 
-@pytest.mark.parametrize('lacks', ['rootfn', 'max_step_size'])
-def test_keep_high_order_needs_a_root_function_and_a_largest_step(binding, lacks):
-    """The change of the limit runs in the root callback, on a finite ``max_step_size``."""
-    options = {'rootfn': lambda t, y, g: 0, 'max_step_size': 1.0}
-    binding.CVODE(decay, rtol=1e-6, atol=1e-9, keep_high_order=True, **options)
-    del options[lacks]
+def test_keep_high_order_needs_a_largest_step(binding):
+    """The option acts on steps at ``max_step_size``; it needs no root function."""
+    options = {'rtol': 1e-6, 'atol': 1e-9, 'keep_high_order': True}
+    solver = binding.CVODE(decay, max_step_size=0.01, **options)
+    assert solver.solve([0.0, 1.0], np.ones(1)).flag == 0 and solver.num_steps >= 100
     with pytest.raises(ValueError, match='keep_high_order'):
-        binding.CVODE(decay, rtol=1e-6, atol=1e-9, keep_high_order=True, **options)
+        binding.CVODE(decay, **options)
 
 
 @pytest.mark.parametrize('highest', [1, 2])
 @pytest.mark.parametrize('stop', [0.0503, 0.1117, 0.7391])
-def test_a_root_search_leaves_the_limit_of_its_step(binding, limits_set, stop, highest):
-    """The limit depends on the step number and the order, not on the number of ``root`` calls.
+def test_a_root_search_leaves_the_settings_of_its_step(
+    binding, limits_set, bounds_set, stop, highest
+):
+    """No call of ``root`` changes a setting of CVODE, also in the step that holds the zero.
 
-    CVODE calls ``root`` once per step and several times more in the step that holds the zero
-    at ``stop``. All calls of one step must set the same limit: the full one at the highest
-    order, and below it one that is lower by 1e-6 to 4e-6 and differs from step to step. A run
-    that ends on a root must leave ``max_step_size`` as it was, so a repeat gives the same steps
-    bit by bit.
+    CVODE calls ``root`` once per step and several times more in the step with the zero at
+    ``stop``. A second solve must repeat the first bit for bit.
     """
-    longest, by_step = 0.01, {}
+    by_step = {}
 
     def root(t, y, g):
-        """Zero at ``stop``; note the order and the limit that this call has just set."""
+        """Zero at ``stop``; note how many settings came before this call."""
         g[0] = np.tanh(40.0 * (stop - t))
-        now = binding._counter(solver._mem, 'LastOrder'), limits_set[-1]
-        by_step.setdefault(solver.num_steps, []).append(now)
+        by_step.setdefault(solver.num_steps, []).append((len(limits_set), len(bounds_set)))
 
     solver = binding.CVODE(
         decay, rtol=1e-6, atol=1e-9, rootfn=root, order=highest, max_steps=10**4,
-        max_step_size=longest, keep_high_order=True,
+        max_step_size=0.01, keep_high_order=True,
     )  # fmt: skip
     runs = []
     for _ in range(2):
-        limits_set.clear(), by_step.clear()
+        limits_set.clear(), bounds_set.clear(), by_step.clear()
         result = solver.solve([0.0, 1.0], np.ones(1))
         assert result.flag == 2 and result.roots.t[0] == pytest.approx(stop, abs=1e-6)
-        assert limits_set[0] == longest
-        runs.append((result.roots.t[0], result.roots.y[0, 0], *limits_set))
+        runs.append((result.roots.t[0], result.roots.y[0, 0], *limits_set, *bounds_set))
     calls = [len(v) for v in by_step.values()]
     assert calls[-1] >= 3 and max(calls[1:-1]) == 1  # the search is inside the last step
     assert all(len(set(v)) == 1 for v in by_step.values())
-    steps = [v[0] for v in by_step.values()]
-    assert steps[0] == (0, longest) and steps[1][0] == 1  # the call before the first step
-    assert {limit for q, limit in steps if q == highest} == {longest}
-    lower = np.array([1.0 - limit / longest for q, limit in steps if 0 < q < highest])
-    assert (lower.size >= 2) == (highest == 2) and np.all(np.abs(np.diff(lower)) > 5e-7)
-    np.testing.assert_allclose(lower, 1e-6 * np.round(lower * 1e6), atol=1e-12)
-    assert np.all((lower > 0.5e-6) & (lower < 4.5e-6))
-    assert solver.settings['MaxStep'] == longest and runs[0] == runs[1]
+    assert set(limits_set) == {0.01, 0.01 * (1.0 - 1e-6)} or highest == 1
+    assert solver.settings['MaxStep'] == 0.01 and runs[0] == runs[1]
 
 
-def test_without_keep_high_order_the_limit_is_set_once(binding, limits_set):
-    """Only the set-up of the run writes the limit: the root callback never does."""
+def test_without_keep_high_order_the_limit_is_set_once(binding, limits_set, bounds_set):
+    """Only the set-up of the run writes the limit, and nothing changes the growth bounds."""
+    solver = binding.CVODE(decay, rtol=1e-6, atol=1e-9, max_step_size=0.01)
+    assert solver.solve([0.0, 1.0], np.ones(1)).flag == 0 and solver.num_steps >= 100
+    assert limits_set == [0.01] and bounds_set == []
+
+
+def test_a_failed_root_query_keeps_only_the_step_count(binding, monkeypatch):
+    """A native error of ``CVodeGetRootInfo`` leaves ``NumSteps`` and no other counter."""
 
     def root(t, y, g):
-        """No event."""
-        g[0] = 1.0
+        """Zero at 0.5."""
+        g[0] = 0.5 - t
 
-    solver = binding.CVODE(decay, rtol=1e-6, atol=1e-9, rootfn=root, max_step_size=0.01)
-    assert solver.solve([0.0, 1.0], np.ones(1)).flag == 0 and solver.num_steps >= 100
-    assert limits_set == [0.01]
+    solver = binding.CVODE(decay, rtol=1e-6, atol=1e-9, rootfn=root)
+    assert solver.solve([0.0, 1.0], np.ones(1)).flag == 2
+    assert len(solver.get_info()) > 2 and solver.get_info()['RootsFound'] == (-1,)
+    monkeypatch.setattr(binding.cvodes, 'CVodeGetRootInfo', lambda mem, found: -22)
+    with pytest.raises(ValueError, match='CVodeGetRootInfo returned SUNDIALS code -22'):
+        solver.solve([0.0, 1.0], np.ones(1))
+    assert solver.get_info() == {'NumSteps': solver.num_steps} and solver.num_steps > 0
