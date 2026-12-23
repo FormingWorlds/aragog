@@ -399,8 +399,9 @@ def test_newton_options(binding, monkeypatch, keys, analytic, core_bc, stratifie
     assert calls == []
     interval = {(True, True): 1, (True, False): 1, (False, True): 10, (False, False): 50}
     defaults = {'LSetupFrequency': 1, 'JacEvalFrequency': interval[analytic, stratified]}
-    if not stratified:
-        defaults['NonlinConvCoef'] = 1e-6 if analytic else 1e-4
+    coefficient = {(True, True): 1e-2, (True, False): 1e-6, (False, False): 1e-4}
+    if (analytic, stratified) in coefficient:
+        defaults['NonlinConvCoef'] = coefficient[analytic, stratified]
     expected = defaults | dict(_OPTIONS[k] for k in keys)
     for rtol in (1e-8, 1e-7):
         integrate(1.0, rtol)

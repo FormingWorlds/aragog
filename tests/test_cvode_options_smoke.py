@@ -137,3 +137,61 @@ def test_stratified_shell_newton_failures(monkeypatch):
     default, strict = failures
     assert strict > 0
     assert default == 0
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('seed', [1, 2, 3])
+def test_a_convecting_core_shell_ends_within_its_step_limit(seed):
+    """The core of a coupled run of 1 Earth mass at 598 kyr, on its adiabat at 5344 K, under its CMB
+    heat flow of 32.1 TW for 1400 yr with the tolerances of that run: the call ends within 500 steps,
+    and the heat flow through every face is then the CMB heat flow. Convection through the top face
+    runs on a temperature difference of 2e-9 K. A Newton error of 1e-8 K switches it off and on."""
+    from types import SimpleNamespace
+
+    import jax
+
+    from aragog.core import GaussianCoreProfiles
+    from aragog.core.layer import CoreShell
+
+    q_cmb, t_c = 32.1e12, 5344.0
+    shell = CoreShell(
+        GaussianCoreProfiles(
+            rho_cen=13320.53,
+            length_scale=7087.583e3,
+            r_cmb=3416.56e3,
+            p_cmb=120.3684e9,
+            alpha=1.35e-5,
+            c_p=840.0,
+        ),
+        130.0,
+    )
+    adiabat = np.asarray(shell.adiabatic_profile(t_c))
+
+    def rates(y):
+        """Temperature rates [K/yr] for departures from the adiabat [K]."""
+        return shell.rates(y + adiabat, t_c, q_cmb)[0] * es.SECS_PER_YEAR
+
+    rate, derivative = jax.jit(rates), jax.jit(jax.jacfwd(rates))
+
+    def jacobian(t, y, f, matrix):
+        """Supply the analytic shell Jacobian [1/yr]."""
+        matrix[:] = derivative(y)
+        return 0
+
+    solver = es.EntropySolver.__new__(es.EntropySolver)
+    solver._core_bc = 'core_module'
+    solver._core_module_budget = SimpleNamespace(shell=shell)
+    solver._cvode_output_points, solver._max_steps = 2, 500
+    result = solver._solve_cvode(
+        start_time=0.0,
+        end_time=1400.0,
+        y0=1e-10 * np.random.default_rng(seed).uniform(-1.0, 1.0, shell.n_cells),
+        atol=1e-7,
+        rtol=1e-8,
+        max_step=np.inf,
+        rhs=lambda t, y: rate(y),
+        cvode_jacfn=jacobian,
+    )
+    assert result.cvode_flag == 0, result.message
+    flux = np.asarray(shell.face_fluxes(result.y[:, -1] + adiabat, t_c, q_cmb))
+    np.testing.assert_allclose(flux, q_cmb, rtol=1e-2)
