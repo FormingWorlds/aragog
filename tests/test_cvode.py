@@ -730,15 +730,19 @@ def test_the_order_does_not_depend_on_the_start_time(binding, limits_set, start,
     assert times.max() > longest and np.all(limits == longest)
 
 
+HELD, LOWERED = 1.0 - 1e-5, 1.0 - 5e-7  # largest shares without a held order, a lower limit
+
+
 @pytest.mark.parametrize(
     'share, order, limit, high',
     [
         (0.0, 2, 1.0, 1.5),
-        (0.99998, 2, 1.0, 1.5),
-        (0.999992, 2, 1.0, np.inf),
-        (0.999999, 2, 1.0, np.inf),
-        (0.9999997, 2, 0.999999, np.inf),
-        (1.0, 2, 0.999999, np.inf),
+        (np.nextafter(HELD, 0.0), 2, 1.0, 1.5),
+        (HELD, 2, 1.0, 1.5),
+        (np.nextafter(HELD, 1.0), 2, 1.0, np.inf),
+        (np.nextafter(LOWERED, 0.0), 2, 1.0, np.inf),
+        (LOWERED, 2, 1.0, np.inf),
+        (np.nextafter(LOWERED, 1.0), 2, 0.999999, np.inf),
         (1.0, 1, 0.999999, 1.5),
     ],
 )
@@ -758,7 +762,8 @@ def test_the_settings_follow_from_the_size_and_the_order_of_the_step(
         keep_high_order=True,
     )  # fmt: skip
     assert solver.solve([0.0, 1.0], np.ones(1)).flag == 2
-    assert limits_set[0] == 0.5 and set(bounds_set) == {(0.0, high)}
+    assert limits_set[0] == 0.5
+    assert set(bounds_set) == {(0.0, high)}
     np.testing.assert_allclose(limits_set[1:], 0.5 * limit, rtol=1e-12)
 
 

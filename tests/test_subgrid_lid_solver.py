@@ -1296,9 +1296,10 @@ def test_handover_in_the_call(eos, method):
     integrator path (scipy, plain CVODE, CVODE segments); the ledger closes across it.
 
     The trigger is replaced by g = (t - t*) / t* on this mushy column, which has no stagnant
-    lid; the physical trigger has its own test."""
+    lid; the physical trigger has its own test. An entropy cap out of reach is armed."""
     t_star = 0.4
     s = _solver(eos, end=1.0)
+    s.parameters.energy.entropy_step_cap = 500.0
     if method != 'radau':
         s.parameters.energy.solver_method = 'cvode'
         s.parameters.energy.use_jax_jacobian = False
@@ -1311,6 +1312,7 @@ def test_handover_in_the_call(eos, method):
     assert sol.t[-1] == pytest.approx(1.0, rel=1e-12)
     assert np.all(np.diff(sol.t) > 0)
     assert np.all(sol.y[-2:, -1] == 0.0) and sol.y[-2, 0] > 0.0
+    assert not sol.get('cap_fired') and not sol.get('lid_handover')
     tr_t = sol.energy_trace[0]
     assert np.count_nonzero(np.isclose(tr_t, out.lid_handover_time, rtol=0, atol=1e-12)) == 2
     ei = sol.energy_integrals

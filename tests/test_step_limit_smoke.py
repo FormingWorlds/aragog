@@ -462,17 +462,19 @@ def test_a_step_cap_goes_before_the_hand_over_of_the_lid(eos, monkeypatch, mode,
     run, g = s._solve_cvode, np.zeros(1)
 
     def with_lid(**kw):
-        """Add a lid root to the call; ``roots`` holds the step cap."""
+        """Add a lid root to the call; the cap must win on both paths."""
         roots = kw['phi_cap_rootfn']
         cap = getattr(roots, 'step_cap', roots)
         kw['lid_rootfn'] = lambda t, y: -g[0] if tie and not cap.evaluate(t, y, g) else -5e-7
-        return run(**kw)
+        result = run(**kw)
+        assert not result.lid_handover
+        return result
 
     s._solve_cvode = with_lid
     s.solve()
     sol = s._solution
     assert (np.asarray(sol.cvode_roots)[[0, -1]] != 0).tolist() == [True, tie]
-    assert sol.cap_label == 'entropy' and not sol.lid_handover
+    assert sol.cap_label == 'entropy'
     assert np.abs(sol.y[:, -1] - sol.y[:, 0]).max() == pytest.approx(5.0, abs=1e-3)
     assert sol.t[-1] == pytest.approx(TAU * np.log(2.0), rel=1e-4)
 
