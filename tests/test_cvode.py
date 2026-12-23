@@ -611,7 +611,6 @@ def test_every_step_sets_the_limit_and_the_growth_bounds(
     [
         (2.5e-9, 0.47, 3.0, 5.0, 0.0, 1.0, 1.0, 300, 2e-8),
         (8.36e-9, 0.903, 3.0, 2.136, 0.0, 1.0, 1.0, 150, 3e-8),
-        # fmt: off
         (
             2.4903449869576194e-9,
             0.921348402405088,
@@ -623,7 +622,6 @@ def test_every_step_sets_the_limit_and_the_growth_bounds(
             300,
             1e-8,
         ),
-        # fmt: on
     ],
 )
 @pytest.mark.parametrize('change', [1e-7, 1e-6, 1e-5])
@@ -742,10 +740,16 @@ def test_the_settings_follow_from_the_size_and_the_order_of_the_step(
     """The limit is 1e-6 lower for a step at the limit; order 2 is held from 1e-5 below it."""
     monkeypatch.setattr(binding.cvodes, 'CVodeGetCurrentStep', lambda mem: (0, 0.5 * share))
     monkeypatch.setattr(binding.cvodes, 'CVodeGetLastOrder', lambda mem: (0, order))
+
+    def root(t, y, g):
+        """End the run after 5 steps."""
+        g[0] = 4.5 - solver.num_steps
+
     solver = binding.CVODE(
-        decay, rtol=1e-6, atol=1e-9, order=2, max_step_size=0.5, keep_high_order=True
-    )
-    assert solver.solve([0.0, 1.0], np.ones(1)).flag == 0
+        decay, rtol=1e-6, atol=1e-9, rootfn=root, order=2, max_step_size=0.5,
+        keep_high_order=True,
+    )  # fmt: skip
+    assert solver.solve([0.0, 1.0], np.ones(1)).flag == 2
     assert limits_set[0] == 0.5 and set(bounds_set) == {(0.0, high)}
     np.testing.assert_allclose(limits_set[1:], 0.5 * limit, rtol=1e-12)
 

@@ -196,7 +196,7 @@ class CVODE:
         a new step size (``cvStep`` in cvodes.c). When all steps equal ``max_step_size``, round-off
         then decides the order. ``keep_high_order`` prevents this: the limit is lower by
         ``LIMIT_CHANGE`` while a step equals it, so a higher order takes effect, and at the
-        highest order CVODE keeps its order and a step at the limit until an error test fails.
+        highest order CVODE keeps its order and a step at the limit until a step fails.
         """
         if not available():
             raise ImportError(IMPORT_ERROR)
@@ -308,16 +308,10 @@ class CVODE:
 
             return wrapped
 
-        ends = [0, float(ts[0]), float(ts[0])]  # steps done, end of the last one, latest time
-
-        def control_order(t):
-            """Set the longest step and the growth bounds that act at the end of the step to t."""
-            done = _counter(mem, 'NumSteps')
-            if done != ends[0]:
-                ends[:2] = done, ends[2]
-            ends[2] = t
+        def control_order():
+            """Set the longest step and the growth bounds that act at the end of this step."""
             top, highest = self.settings['MaxStep'], self.settings.get('MaxOrd', 5)
-            share = (t - ends[1]) / top
+            share = _counter(mem, 'CurrentStep') / top  # 0 before the first step
             limit = top * (1.0 - LIMIT_CHANGE) if share > 1.0 - 0.5 * LIMIT_CHANGE else top
             _check('CVodeSetMaxStep', cvodes.CVodeSetMaxStep(mem, limit))
             # CVODE keeps step and order while the step may grow by less than this factor
@@ -329,7 +323,7 @@ class CVODE:
         def rhs(t, y, d, user):
             """Fill the derivative vector."""
             if self.keep_high_order:
-                control_order(t)
+                control_order()
             return self.rhs(t, array(y), array(d))
 
         @protect

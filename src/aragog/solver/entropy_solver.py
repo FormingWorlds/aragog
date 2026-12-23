@@ -5688,6 +5688,10 @@ class EntropySolver:
         result.cvode_flag_name = _cvode_flag_name(flag)
         # CVODE flag 0 = success, 2 = root found (tstop), negative = failure.
         lid_fired = flag == 2 and lid_rootfn is not None and bool(result.cvode_roots[n_user])
+        if getattr(phi_cap_rootfn, 'step_cap', phi_cap_rootfn) is not None:
+            lid_fired = (
+                lid_fired and not result.cvode_roots[0]
+            )  # a step cap ends the call first
         result.lid_handover = lid_fired
         if flag == 0 or flag == 2:
             result.status = 0
