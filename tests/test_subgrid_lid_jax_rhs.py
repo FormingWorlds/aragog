@@ -238,6 +238,45 @@ def test_jax_rhs_matches_the_numpy_rhs_with_the_lid(core_bc, rheology, heating):
     )
 
 
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('T_mean', [None, 700.0], ids=['steady', 'warming'])
+def test_lid_heat_rate_matches_the_numpy_rate_at_every_lid_weight(T_mean):
+    """dE/dt of the lid agrees on both paths to 1e-12 of the fluxes that it is the difference of,
+    from full to nearly no lid cover. A steady lid (linear profile, base at the solidus, where
+    the heat content is 0) that covers the whole surface gains the heat it loses, so its exact
+    rate is 0 and both paths give round-off; a lid of the mean temperature 700 K is not steady."""
+    from aragog.solver.entropy_solver import SECS_PER_YEAR
+    from tests.test_lid_mush_base import _solver
+
+    s = _solver(
+        entropy_eos_copy(EOS_DIR),
+        outer=4,
+        F_atm=-200.0,
+        thin=True,
+        lid_delta_on=1.0,
+        lid_surface_temperature=500.0,
+    )
+    f = _physical(_factory_rhs(s, s.jax_lid_params())[0], s._build_nondim_scales())
+    if T_mean is None:
+        heat = s._lid_hv.profile_heat(0.0, 500.0, s._lid_T_sol)
+    else:
+        heat = float(s._lid_hv.H(T_mean))
+    n, weights = s._n_stag, []
+    for dS, cells in ((10.0, 1), (20.0, 1), (60.0, 4), (90.0, 4), (105.0, 4), (130.0, 4)):
+        y = np.full(n + 2, 3050.0)
+        y[n - cells : n] = s._lid_S_sol + dS
+        y[-2:] = (1.0, heat)  # a lid of 1 m
+        want = float(np.asarray(s._dSdt_single(0.0, y))[-1])
+        lid = s._lid_last
+        fluxes = abs(lid.surf.q_b) + abs(lid.surf.F_s) + abs(lid.H_b * lid.rates.ddelta)
+        bound = 1e-12 * fluxes * SECS_PER_YEAR
+        assert abs(float(f(y)[-1]) - want) <= bound
+        if lid.rates.w == 1.0:
+            assert (abs(want) <= bound) == (T_mean is None)
+        weights.append(lid.rates.w)
+    assert weights[0] == 1.0 and min(weights) < 0.1 and any(0.1 < w < 0.9 for w in weights)
+
+
 def test_jax_rhs_matches_the_numpy_rhs_with_the_lid_without_convection():
     """With ``energy.convection`` off neither right-hand side gives the lid base the
     boundary-layer flux: the lid rates agree to relative 1e-12. The top-cell rate is then the
