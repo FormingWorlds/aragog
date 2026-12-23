@@ -89,6 +89,7 @@ END_TOL = TOL + 2.0 * _MIX_TOL  # the last mix moves each shell by _MIX_TOL (2 i
 _BISECT = 64
 _SOLVE_AFTER, _STILL = 200, 100  # passes before the direct solve, passes with the same kinds
 _MAX_PASSES = 100_000
+MAX_ROOTS = 100  # crystal events in 1 call
 _LIQUIDUS = AlloyLiquidus({'S': 0.0})
 
 
@@ -1071,9 +1072,12 @@ class SnowPath:
         return float(PchipInterpolator(self.knots[::-1], np.asarray(values)[::-1])(t))
 
     def released_at(self, t: float) -> float:
-        """Heat released [J] from the first crystals down to ``t`` [K], monotone cubic Hermite
-        between knots."""
-        return self._interp(self.released, t)
+        """Heat released [J] from the first crystals down to ``t`` [K]: the inner core and the
+        moment are monotone cubic Hermite between knots, so melting that inner core takes back
+        its latent heat."""
+        return self.latent_heat * self._interp(self.inner_core - self._inner[0], t) + (
+            self.beta * self._interp(self.moment - self._moment[0], t)
+        )
 
     def inner_core_at(self, t: float) -> float:
         """Inner-core mass [kg] at ``t`` [K], interpolated as :meth:`released_at`."""
@@ -1136,7 +1140,8 @@ class SnowPath:
                 raise
         u = np.arange(n) * self.step
         r = self.released[:n]
-        d = PchipInterpolator(u, r)(u, 1)
+        d = self.latent_heat * PchipInterpolator(u, self.inner_core[:n])(u, 1)
+        d += self.beta * PchipInterpolator(u, self.moment[:n])(u, 1)  # as released_at
         size = max(4, 1 << (n - 1).bit_length())
         pad = np.zeros(size - n)
         path = (self.t_first, self.step, n, np.r_[r, pad], np.r_[d, pad])
@@ -1149,7 +1154,8 @@ class SnowTable:
     """Heat released by the shells, for the core rate in a compiled program.
 
     ``r`` [J] is the heat released on the path since the first crystals and ``d`` [J/K] its
-    monotone cubic Hermite slope in ``u = t_first - T`` at the knots ``u_k = k step``, both
+    slope in ``u = t_first - T`` at the knots ``u_k = k step``, the sum of the monotone cubic
+    Hermite slopes of the latent and the gravitational heat, both
     padded with zeros to a power of 2; ``n`` knots are valid and the table ends at ``t_end``, the
     knot before the last. Cooling below ``t_min`` [K], the lowest core temperature reached,
     releases the path heat; ``t_min0`` is that temperature at the call start. Above ``t_min`` the
@@ -1387,7 +1393,12 @@ class CoreSnow:
         return self.path.table(self.t_min - LOOKAHEAD, self.t_min, self.entry.t_min)
 
     def root(self, name: str, t_core: float) -> None:
-        """Record the root ``name`` of the call at core temperature ``t_core`` [K]."""
+        """Record the root ``name`` of the call at core temperature ``t_core`` [K]; more than
+        ``MAX_ROOTS`` stop, as each starts a solve inside the last one."""
+        if len(self.roots) >= MAX_ROOTS:
+            raise ShellStateError(
+                f'more than {MAX_ROOTS} crystal events in 1 call at {t_core} K'
+            )
         self.t_min = min(self.t_min, float(t_core))
         self.roots.append(name)
 
