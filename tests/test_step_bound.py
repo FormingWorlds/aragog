@@ -88,14 +88,10 @@ def test_call_stops_at_the_step_bound_with_a_clear_error():
     assert err.t_start == pytest.approx(0.0)
     assert err.t_end == pytest.approx(END_TIME)
     assert err.t_start < err.t_stop < err.t_end
-    msg = str(err)
-    for part in (
-        f'{err.t_start:.9g}',
-        f'{err.t_end:.9g}',
-        f'{err.t_stop:.9g}',
-        f'{BOUND + 1} CVODE steps',
-    ):
-        assert part in msg, (part, msg)
+    assert str(err).startswith(
+        f'Aragog call 0 -> {END_TIME:.9g} yr stopped at t = {err.t_stop:.9g} yr '
+        f'after {BOUND + 1} CVODE steps'
+    )
 
 
 @needs_eos
