@@ -1953,9 +1953,9 @@ class EntropySolver:
         Notes
         -----
         CVODE sets up the linear solver on every step. An analytic Jacobian is new on
-        every step, one by finite differences after at most 50 steps. The coefficient
-        is 1e-6 with an analytic Jacobian, 1e-4 with finite differences and the CVODE
-        default with a stratified core.
+        every step, one by finite differences after at most 50 steps, or 10 steps with a
+        stratified core. The coefficient is 1e-6 with an analytic Jacobian, 1e-4 with
+        finite differences and the CVODE default with a stratified core.
         CVODE checks the Jacobian interval only at linear solver setup.
         Call without arguments to restore these defaults.
         """
