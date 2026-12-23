@@ -276,7 +276,7 @@ def test_lid_heat_rate_matches_the_numpy_rate_at_every_lid_weight(T_heat, delta)
         if w == 1.0:
             gain = (surf.q_b - surf.F_s) * SECS_PER_YEAR
             assert abs(want - gain) <= bound
-            assert (gain > bound) == (T_heat is not None)
+            assert abs(gain) <= bound if T_heat is None else gain > bound
         weights.append(w)
     assert weights[0] == 1.0 and min(weights) < 0.1 and any(0.1 < w < 0.9 for w in weights)
 
