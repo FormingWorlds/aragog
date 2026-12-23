@@ -172,6 +172,19 @@ def test_the_surface_stays_within_half_a_shell_of_the_rules(size, log_x, n):
 
 
 @pytest.mark.physics_invariant
+def test_a_knot_below_the_last_inner_core_keeps_it():
+    """The inner core does not shrink on cooling: a knot whose surface lies 0.1 % below the inner
+    core of the last knot takes the mass of that knot, and else its own."""
+    path = _path(0.01)[1]
+    path.extend(path.t_first - 20.0)
+    t, own = path.knots[-1], path.inner_core[-1]
+    f = path.shells.x_freeze(t)
+    assert path._surface(t, path._col, f)[0] == own > 0.0
+    path._inner[-1] = 1.001 * own
+    assert path._surface(t, path._col, f)[0] == 1.001 * own
+
+
+@pytest.mark.physics_invariant
 def test_a_front_under_zones_keeps_the_inner_core_of_the_rules():
     """Where the freezing composition rises outward the liquid above the front holds zones, whose
     sulfur sets the inner core: it is that of the rules bit for bit, and grows with no steps."""
