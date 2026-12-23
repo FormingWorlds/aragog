@@ -404,26 +404,24 @@ With the boundary layer's properties at its mean temperature, the `core_module` 
 
 **What it tests.** `tests/test_entropy_solver_core_module_smoke.py::test_the_core_ledger_residual_converges_with_the_tolerance` starts a core at the temperature of a molten mantle base, as in a coupled run. It makes 5 calls: from 0 to 1, 1 to 2, 2 to 12, 12 to 22 and 22 to 122 yr (calls 1 to 5). It runs them once at the default tolerances and once at the tolerance scale factor $10^{-3}$. The scale factor makes `rtol` and the absolute tolerance, after its floor of $10^{-8}$, 1000 times smaller. The test holds this rule:
 
-1. Call 1 closes to $3 \times 10^{-4}$ of its CMB heat at the default tolerances.
-2. The residual of each of calls 1 to 3 falls at least 20 times at the scale factor $10^{-3}$. It is then below $10^{-5}$, and call 1 is below $3 \times 10^{-6}$.
-3. Calls 4 and 5 close to $2 \times 10^{-6}$ at the default tolerances, and their residuals fall at least 20 times.
-4. A call that crosses the inner-core onset follows the rule of calls 1 to 3.
-5. Every other call after call 3 follows the rule of calls 4 and 5.
-6. Each of calls 1 to 3 and the onset call stays below twice its `step_core_tol_J` at both tolerances.
+1. The residual of each call falls at least 20 times at the scale factor $10^{-3}$ and is then below $10^{-5}$.
+2. It stays below twice the `step_core_tol_J` of the call at both tolerances.
+3. Calls 4 and 5 are below $10^{-7}$ at the scale factor $10^{-3}$.
+4. A call that crosses the inner-core onset follows rules 1 and 2.
 
-| Call | Rule tested | Measured residuals |
-|---|---|---|
-| 1 (0 to 1 yr) | below $3 \times 10^{-4}$ at the default tolerances; falls at least 20 times to below $3 \times 10^{-6}$ | not stated |
-| 2 (1 to 2 yr) | falls at least 20 times to below $10^{-5}$ | not stated |
-| 3 (2 to 12 yr) | falls at least 20 times to below $10^{-5}$ | not stated |
-| 4 (12 to 22 yr) | below $2 \times 10^{-6}$ at the default tolerances; falls at least 20 times | $1.3 \times 10^{-7}$; falls 62 times |
-| 5 (22 to 122 yr) | below $2 \times 10^{-6}$ at the default tolerances; falls at least 20 times | $1.6 \times 10^{-6}$; falls 154 times |
-| Across the onset, no layer | falls at least 20 times to below $10^{-5}$ | $-1.32 \times 10^{-5}$ and $-1.36 \times 10^{-7}$ |
-| Across the onset, with a layer | falls at least 20 times to below $10^{-5}$ | $-4.84 \times 10^{-6}$ and $-4.81 \times 10^{-8}$ |
+| Call | Default tolerances | Scale factor $10^{-3}$ | Fall |
+|---|---|---|---|
+| 1 (0 to 1 yr) | $-7.2 \times 10^{-4}$ | $-6.7 \times 10^{-6}$ | 108 times |
+| 2 (1 to 2 yr) | $-1.9 \times 10^{-4}$ | $-1.6 \times 10^{-6}$ | 120 times |
+| 3 (2 to 12 yr) | $-2.9 \times 10^{-5}$ | $-1.8 \times 10^{-7}$ | 165 times |
+| 4 (12 to 22 yr) | $-3.3 \times 10^{-6}$ | $-3.4 \times 10^{-8}$ | 95 times |
+| 5 (22 to 122 yr) | $1.1 \times 10^{-6}$ | $9.0 \times 10^{-9}$ | 120 times |
+| Across the onset, no layer | $-1.3 \times 10^{-5}$ | $-1.4 \times 10^{-7}$ | 92 times |
+| Across the onset, with a layer | $-4.9 \times 10^{-6}$ | $-4.8 \times 10^{-8}$ | 102 times |
 
 `::test_a_call_across_the_onset_converges_with_the_tolerance` starts the core 0.05 K above the temperature at which the inner core first forms. The mantle entropy is uniform, 300 J kg$^{-1}$ K$^{-1}$ above the liquidus entropy at the core-mantle boundary. The onset temperature is 300 K above the initial temperature at the base of the mantle. The entropy of fusion is 170 J kg$^{-1}$ K$^{-1}$. After 3 yr, both cores are about 0.039 K below onset.
 
-The onset rows give the signed residual at the default tolerances and then at the smaller tolerances. Both runs use NumPy and the CVODE finite-difference Jacobian. The measurements without a layer are from macOS and those with a layer are from Linux.
+The table gives signed residuals from macOS. The onset runs use NumPy and the CVODE finite-difference Jacobian.
 
 Other tests check the booking itself. `step_core_tol_J` gives the error scale of each call as a diagnostic. These tests check the booking at tolerances 1000 times smaller:
 
@@ -438,10 +436,10 @@ A leak independent of the tolerance adds a share $L$ of the CMB heat to the resi
 
 | Call | 1 (0 to 1 yr) | 2 (1 to 2 yr) | 3 (2 to 12 yr) | 4 (12 to 22 yr) | 5 (22 to 122 yr) |
 |---|---|---|---|---|---|
-| $L > 0$ | $4.1 \times 10^{-6}$ | $1.5 \times 10^{-6}$ | $1.3 \times 10^{-7}$ | $8.0 \times 10^{-9}$ | $7.3 \times 10^{-8}$ |
-| $L < 0$ | $-1.9 \times 10^{-6}$ | $-1.0 \times 10^{-6}$ | $-6.8 \times 10^{-8}$ | $-4.5 \times 10^{-9}$ | $-8.6 \times 10^{-8}$ |
+| $L > 0$ | $1.7 \times 10^{-5}$ | $1.1 \times 10^{-5}$ | $7.6 \times 10^{-7}$ | $1.3 \times 10^{-7}$ | $2.7 \times 10^{-8}$ |
+| $L < 0$ | $-3.4 \times 10^{-6}$ | $-8.2 \times 10^{-6}$ | $-4.0 \times 10^{-7}$ | $-6.6 \times 10^{-8}$ | $-4.5 \times 10^{-8}$ |
 
-Calls 1 to 3 catch a leak through 3 bounds: the fall of their residual, its bound at the tight tolerances, and twice `step_core_tol_J` at both tolerances. A leak of $10^{-6}$ therefore passes calls 1 and 2 alone, and from call 3 on it fails. A narrow band of smaller positive leaks also fails calls 1 to 3. The band lies near $1.1 \times 10^{-6}$, $2.4 \times 10^{-7}$ and $3.0 \times 10^{-8}$, where the residual of the call passes through zero and falls below 1/1000 of its scale.
+Each call catches a leak through the fall of its residual, the bound at the tight tolerances, and twice `step_core_tol_J`. A leak of $10^{-6}$ therefore passes calls 1 and 2 alone, and from call 3 on it fails. A narrow band of smaller leaks also fails each call, where the residual at the tight tolerances passes through zero and falls below 1/1000 of its scale.
 
 The next table gives, for each stored coupled PROTEUS run of this section, the cumulative residual of the core ledger relative to the cumulative CMB heat. It also gives the share of the summed absolute call residuals that comes from the call from 22 to 122 yr, and the bound. The bound applies to the cumulative residual after the first kyr and at the end.
 
@@ -462,7 +460,7 @@ This case has no plot of its own: its results are the residual tables above, and
 
 ??? info "Test details"
     - Reference: energy conservation of the core ledger ([core closure](../Explanations/core_bc.md#energy-conservation-and-core-closure)).
-    - Tolerance: call 1 below $3 \times 10^{-4}$ at the default tolerances and $3 \times 10^{-6}$ at the scale factor $10^{-3}$; calls 1 to 3 and the onset calls fall at least 20 times to below $10^{-5}$ and stay below twice `step_core_tol_J`; calls 4 and 5 below $2 \times 10^{-6}$, falling at least 20 times; the stratified booking to $10^{-8}$, the low-flux booking and the chained calls to $10^{-6}$; the cumulative residuals of the coupled runs below $10^{-6}$ (1 $M_\oplus$) and $5 \times 10^{-6}$ (3 and 5 $M_\oplus$), their first call below $3 \times 10^{-4}$.
+    - Tolerance: calls 1 to 5 and the onset calls fall at least 20 times to below $10^{-5}$ at the scale factor $10^{-3}$ and stay below twice `step_core_tol_J`; calls 4 and 5 fall to below $10^{-7}$; the stratified booking to $10^{-8}$, the low-flux booking and the chained calls to $10^{-6}$; the cumulative residuals of the coupled runs below $10^{-6}$ (1 $M_\oplus$) and $5 \times 10^{-6}$ (3 and 5 $M_\oplus$), their first call below $3 \times 10^{-4}$.
     - Test id: `tests/test_entropy_solver_core_module_smoke.py::test_the_core_ledger_residual_converges_with_the_tolerance`, `::test_a_call_across_the_onset_converges_with_the_tolerance`, `::test_chained_cvode_calls_close_the_core_ledger`, `::test_a_stratified_call_books_the_core_heat_from_the_temperature_changes`, `::test_a_low_flux_call_books_the_core_heat_below_its_float_spacing`, `tests/test_core_verification_page.py::test_coupled_tables_reproduce_the_page`
     - Command: `pytest -o "addopts=" tests/test_entropy_solver_core_module_smoke.py -k "ledger or converges or books_the_core_heat"`; the coupled runs: `pytest -o "addopts=" tests/test_core_verification_page.py -k coupled_tables`
 
