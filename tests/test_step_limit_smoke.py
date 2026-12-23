@@ -478,6 +478,55 @@ def test_a_step_cap_goes_before_the_hand_over_of_the_lid(eos, monkeypatch, mode,
     assert sol.t[-1] == pytest.approx(TAU * np.log(2.0), rel=1e-4)
 
 
+def test_a_rate_root_is_no_hand_over_of_an_armed_lid(eos, monkeypatch):
+    """The limit rises at 800 yr while a lid root is armed and far from its zero: no hand-over."""
+    s, _ = _prescribed(eos, monkeypatch, _initial_cooling, 900.0, above=600.0, tol=1e-8)
+    run, merged = s._solve_cvode, []
+
+    def with_lid(**kw):
+        """Add a lid root that never reaches zero."""
+        result = run(**{**kw, 'lid_rootfn': lambda t, y: -0.5})
+        merged.append(bool(result.lid_handover))
+        result.lid_handover = False
+        return result
+
+    s._solve_cvode = with_lid
+    s.solve()
+    assert merged == [False, False] and s._solution.t[-1] == pytest.approx(900.0)
+    assert [n for _, n, _ in s._solution.segments] == ['start', 'rate']
+    # the start pulse permits less than 1 yr, the lower bound at an event
+    assert [h for _, _, h in s._solution.segments] == pytest.approx([1.0, 2.0], rel=1e-6)
+
+
+def test_a_rate_that_fails_for_some_steps_keeps_the_raised_limit(eos, monkeypatch, caplog):
+    """The density has no value from 1,700 to 3,300 yr, after the raises to 2 and 4 yr.
+
+    The limit stays 4 yr there, also at 3,200 yr where the time permits 8 yr. The first step
+    after 3,300 yr raises it to 1/400 of the time.
+    """
+    last = [0.0]
+
+    def rate(t):
+        last[0] = t
+        return _initial_cooling(t)
+
+    s, _ = _prescribed(eos, monkeypatch, rate, 3400.0, above=600.0, tol=1e-8)
+    density = s.entropy_eos.density
+    monkeypatch.setattr(
+        s.entropy_eos,
+        'density',
+        lambda P, S: density(P, S) * (np.nan if 1700.0 < last[0] < 3300.0 else 1.0),
+    )
+    with caplog.at_level('WARNING'):
+        s.solve()
+    times, names, limits = zip(*s._solution.segments)
+    assert names == ('start', 'rate', 'rate', 'rate')
+    assert s._solution.t[-1] == pytest.approx(3400.0)
+    np.testing.assert_allclose(times, [0.0, 800.0, 1600.0, 3302.0], atol=2.01)
+    np.testing.assert_allclose(limits, [1.0, 2.0, 4.0, times[3] / 400.0], rtol=1e-6)
+    assert sum('max_step not raised' in m for m in caplog.messages) == 1
+
+
 @pytest.mark.parametrize('broken', [np.nan, np.inf])
 def test_a_rate_that_is_not_finite_gives_one_warning_per_place(
     eos, monkeypatch, caplog, broken

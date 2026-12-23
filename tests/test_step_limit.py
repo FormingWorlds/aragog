@@ -31,7 +31,7 @@ def test_raise_times_follow_the_closed_form(H):
     while c < 90.0:
         c = min(2.0 * c, 99.0)
         aims.append(c)
-    assert 1 <= len(aims) <= 7
+    assert 1 <= len(aims) <= 7 and limit.moves
     for aim in aims:
         t = 7.0 + 400.0 * aim
         assert limit.component(t * (1.0 - 1e-6), None) > 0.0
@@ -241,7 +241,7 @@ def _segments(h_events, rate_h, ends):
         start_time=0.0,
         end_time=end,
         y0=y0,
-        h_at=lambda t, y: next(reads),
+        h_at=lambda t, y: next(reads, 0.5),  # 0.5 yr shows a read that no test expects
         roots_at=_roots,
         t_ref=1.0,
         h_min=1.0,
@@ -262,6 +262,13 @@ def test_a_call_from_90_yr_never_reads_the_rate_between_events(start):
     log, armed, steps, _ = _segments([start, 2.0], forbidden, [(5e4, 'progress')])
     assert armed == [False, False] and steps == [start, 2.0]
     assert [n for _, n, _ in log] == ['start', 'progress']
+
+
+def test_a_call_just_below_90_yr_can_raise_its_limit():
+    """A first limit of 89.9 yr has the ``rate`` component and rises to 100 yr after 40 kyr."""
+    log, armed, steps, _ = _segments([89.9], lambda t, y: 100.0, [(4e4, 'rate')])
+    assert armed == [True, True] and steps == [89.9, 100.0]
+    assert [n for _, n, _ in log] == ['start', 'rate']
 
 
 def test_segments_take_the_new_limit_at_a_rate_end_and_the_event_limit_elsewhere():
