@@ -10,32 +10,34 @@ from scipy.optimize import OptimizeResult
 
 import aragog.solver.entropy_solver as es
 from aragog.solver.entropy_solver import EntropySolver, _PhaseBoundarySegmentRoot
+from tests.test_phase_boundary_cap import _FakeCap
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
 LONGEST = 100.0  # yr; the unit tests run in years, t_ref = 1
 
 
+@pytest.mark.physics_invariant
 @pytest.mark.reference_pinned
 @pytest.mark.parametrize('H', [1.0, 3.0, 60.0, 89.9])
 def test_raise_times_follow_the_closed_form(H):
-    """With a state that permits 100 yr, raise k comes at t_e + aim / fraction, aim = min(2 c, 99 yr).
+    """With a state that permits 100 yr, raise k comes at t_e + 400 aim, aim = min(2 c, 99 yr).
 
-    Closed form for the limit f (t - t_e): the limit doubles, so the aims are 2 H, 4 H, ... and
-    99 yr last, after which no raise follows.
+    Closed form for the limit (t - t_e) / 400: the limit doubles, so the aims are 2 H, 4 H, ...
+    and 99 yr last. No raise follows from 90 yr on.
     """
     limit = es._StepLimit(lambda t, y: 100.0, 7.0, H, LONGEST)
-    f, aims, c = limit.fraction, [], H
+    aims, c = [], H
     while c < 90.0:
         c = min(2.0 * c, 99.0)
         aims.append(c)
     assert 1 <= len(aims) <= 7
     for aim in aims:
-        t = 7.0 + aim / f
+        t = 7.0 + 400.0 * aim
         assert limit.component(t * (1.0 - 1e-6), None) > 0.0
         assert limit.component(t * (1.0 + 1e-6), None) <= 0.0
         assert limit.follow(t, None) == pytest.approx(aim, rel=1e-12)
-    assert limit.component(1e9, None) == 1.0  # at 99 yr: no further raise, and no fall
+    assert limit.component(1e9, None) == 1.0  # from 90 yr on: no further raise, and no fall
 
 
 def test_no_rate_is_evaluated_before_a_raise_is_possible():
@@ -60,6 +62,18 @@ def test_a_failed_rate_gives_no_raise_and_no_fall(failed):
     assert limit.follow(5000.0, None) == pytest.approx(12.5)
     h = failed
     assert limit.component(5001.0, None) == 1.0 and limit.now == pytest.approx(12.5)
+
+
+@pytest.mark.parametrize('failed', [0.0, np.nan])
+def test_a_rate_that_fails_after_the_root_keeps_the_limit(failed):
+    """A raise or a fall reads the rate again: without a value the limit and its time stay."""
+    h = 100.0
+    limit = es._StepLimit(lambda t, y: h, 0.0, 1.0, LONGEST)
+    limit.follow(5000.0, None)
+    before = limit.t_e, limit.H, limit.now
+    h = failed
+    assert limit.follow(1e4, None) == pytest.approx(12.5)
+    assert (limit.t_e, limit.H, limit.now) == before
 
 
 def test_a_fall_comes_at_half_the_limit_and_restarts_the_raises():
@@ -144,9 +158,9 @@ def test_limit_stays_in_range_for_any_rate(H, walk):
     assert falls <= 7 * raises
 
 
-def _roots(y, inside=None):
+def _roots(y, inside=None, cap=None):
     return _PhaseBoundarySegmentRoot(
-        np.full(3, 1300.0), np.full(3, 1000.0), y, 10.0, inside, np.ones(2), 2
+        np.full(3, 1300.0), np.full(3, 1000.0), y, 10.0, inside, np.ones(2), 2, cap
     )
 
 
@@ -164,6 +178,32 @@ def test_the_component_joins_the_segment_root_by_name():
     assert plain.fired(2.0 / limit.fraction, y) != 'rate'
 
 
+def test_the_roots_that_cvode_found_name_the_event():
+    """A rate that jumps ends a segment far from its zero, where another component can be closer.
+
+    The rate cap drops from 100 to 1 yr, so ``rate`` goes from 1 to -0.8 at once, while a cell is
+    1e-3 of its way from the ``progress`` event. The mask of CVODE decides; of two events that
+    CVODE finds together, the step cap goes first, as it ends the call.
+    """
+    y0 = np.array([1100.0, 1150.0])
+    roots = _roots(y0)
+    h = 100.0
+    limit = es._StepLimit(lambda t, y: h, 0.0, 1.0, LONGEST)
+    limit.follow(4000.0, None)
+    roots.arm(limit)
+    y = y0 - 0.999 * float(np.min(roots.reach))
+    assert roots.components(4001.0, y)[-1] > 0.0
+    h = 1.0
+    assert roots.components(4001.0, y)[-1] == pytest.approx(-0.8)
+    assert roots.fired(4001.0, y) == 'progress'  # by distance only
+    for name in roots.names:
+        assert roots.fired(4001.0, y, [int(n == name) for n in roots.names]) == name
+    assert roots.fired(4001.0, y, [-1] * roots.n_roots) == 'progress'
+    capped = _roots(y0, cap=_FakeCap(0.5))
+    capped.arm(limit)
+    assert capped.fired(4001.0, y, [-1] * capped.n_roots) == 'cap'
+
+
 def _segments(h_events, rate_h, ends):
     """Return the segment log, rate flags, step limits and order flags for simulated segments."""
     end = 1e5
@@ -179,7 +219,7 @@ def _segments(h_events, rate_h, ends):
         roots = kw['phi_cap_rootfn']
         armed.append('rate' in roots.names)
         t1, name = next(marks, (end, None))
-        roots.fired = lambda t, y: name
+        roots.fired = lambda t, y, found=None: name
         res = OptimizeResult(t=np.array([kw['start_time'], t1]), y=np.column_stack([y0, y0]))
         res.nfev = res.cvode_nst = res.cvode_nfe = res.status = 0
         res.cvode_flag = 2 if name else 0

@@ -10,7 +10,7 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
-from hypothesis import example, given
+from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
@@ -553,41 +553,95 @@ def test_order_can_change_at_the_largest_step(binding, free):
         assert np.median(low) > 0.95 and np.median(error) > 5e-6
 
 
-def test_order_changes_for_every_approach_to_the_largest_step(binding):
+def test_order_changes_for_every_approach_to_the_largest_step(binding, limits_set):
     """Order 1 ends soon after the steps reach ``max_step_size``, from 200 different starts.
 
-    A small part that decays fast sets the first steps, so they reach the limit after an even
-    or an odd number of steps. CVODE decides on the order on every second step at order 1. A
-    limit that alternates with the same period can equal the step at each decision, and the
-    run then stays at order 1 to its end; a period of three steps cannot do so twice in a row.
+    A small part that follows its target fast sets the first steps, so the steps reach the limit
+    after an even or an odd number of steps. The target jumps at half time, which brings failed
+    steps and order 1 back. CVODE drops a new order when the step equals the limit at its
+    decision, so after a step of order 1 the limit must differ from the step that follows.
     """
     rng = np.random.default_rng(3)
     largest = rng.uniform(0.02, 0.06, 200)
     starts = zip(
         largest, 10.0 ** rng.uniform(-6, -3, 200), 10.0 ** rng.uniform(0, 3, 200) / largest
     )
-    stretches = []
+    stretches, failed, again = [], 0, 0
     for longest, part, rate in starts:
-        orders = {}
+        orders, sizes, limits = {}, {}, {}
 
         def rhs(t, y, d):
-            """Relax towards a slow wave, next to a part that decays at ``rate``."""
-            d[:] = -0.01 * (y[0] - np.sin(0.05 * t)), -rate * y[1]
+            """Relax towards a slow wave, next to a part that follows its target at ``rate``."""
+            target = part * (t > 50 * longest)
+            d[:] = -0.01 * (y[0] - np.sin(0.05 * t)), -rate * (y[1] - target)
 
         def root(t, y, g):
-            """Keep the order of each step at the limit; no event."""
-            g[0] = 1.0
-            if binding._counter(solver._mem, 'LastStep') > 0.999 * longest:
-                orders[solver.num_steps] = binding._counter(solver._mem, 'LastOrder')
+            """Keep the order, the size and the new limit of each step; no event."""
+            g[0], n = 1.0, solver.num_steps
+            orders[n] = binding._counter(solver._mem, 'LastOrder')
+            sizes[n], limits[n] = binding._counter(solver._mem, 'LastStep'), limits_set[-1]
 
         solver = binding.CVODE(
-            rhs, rtol=1e-6, atol=1e-9, rootfn=root, order=2, max_step_size=longest, free_order=True
+            rhs, rtol=1e-6, atol=1e-9, rootfn=root, order=2, max_steps=10**4,
+            max_step_size=longest, free_order=True,
         )  # fmt: skip
         assert solver.solve([0.0, 100 * longest], np.array([1.0, part])).flag == 0
-        assert len(orders) > 50
-        in_a_row = ''.join(str(q) for q in orders.values()).split('2')
-        stretches.append(max(map(len, in_a_row)))
+        at_limit = ''.join(str(orders[n]) for n in orders if sizes[n] > 0.999 * longest)
+        stretches.append(max(map(len, at_limit.split('2'))))
+        steps = range(2, solver.num_steps + 1)
+        equal = [
+            abs(sizes[n] / limits[n - 1] - 1.0) < 5e-7 for n in steps if orders[n - 1] == 1
+        ]
+        assert equal and not any(equal)
+        failed += solver.get_info()['NumErrTestFails']
+        again += sum(orders[n] < orders[n - 1] for n in steps)
+    assert failed > 200 and again > 100  # both kinds of return to order 1 occur
     assert max(stretches) <= 6
+
+
+def test_order_changes_with_a_forcing_in_phase_with_the_limit(binding):
+    """y' = a (t + 0.47 sin(2 pi t / 3 + 5)), steps of 1: a forcing with a period of 3 steps.
+
+    CVODE asks for order 2 only at the decisions where the forcing favours it. A limit that
+    repeats after 3 steps can equal the step at just these decisions; the run then stays at
+    order 1 with an error 47 times larger. The solution is an elementary integral.
+    """
+    a, w, end, low = 2.5e-9, 2.0 * np.pi / 3.0, 300.0, []
+
+    def rhs(t, y, d):
+        """Grow with the time, with a wave on top."""
+        d[0] = a * (t + 0.47 * np.sin(w * t + 5.0))
+
+    def root(t, y, g):
+        """Keep the order of each step; no event."""
+        g[0] = 1.0
+        low.append(binding._counter(solver._mem, 'LastOrder') == 1)
+
+    solver = binding.CVODE(
+        rhs, rtol=1e-8, atol=1e-8, rootfn=root, order=2, max_step_size=1.0, free_order=True
+    )  # fmt: skip
+    result = solver.solve([0.0, end], np.zeros(1))
+    exact = a * (0.5 * end**2 + 0.47 / w * (np.cos(5.0) - np.cos(w * end + 5.0)))
+    assert result.flag == 0 and np.mean(low) < 0.05
+    assert abs(result.values.y[-1, 0] - exact) < 2e-8  # 3.75e-7 at order 1
+
+
+@settings(max_examples=60, deadline=None)
+@given(
+    value=st.one_of(st.none(), st.text(), st.integers(), st.floats(), st.lists(st.booleans()))
+)
+@example(value=1)
+@example(value=float('nan'))
+@example(value='false')
+def test_free_order_takes_only_true_or_false(value):
+    """A text, a number or a list would switch the change of order on without a message."""
+    from aragog.solver import cvode
+
+    with pytest.raises(ValueError, match='free_order'):
+        cvode.CVODE(
+            decay, rtol=1e-6, atol=1e-9, rootfn=lambda t, y, g: 0, max_step_size=1.0,
+            free_order=value,
+        )  # fmt: skip
 
 
 @pytest.mark.parametrize('lacks', ['rootfn', 'max_step_size'])
@@ -607,9 +661,8 @@ def test_a_root_search_leaves_the_limit_of_its_step(binding, limits_set, stop, h
 
     CVODE calls ``root`` once per step and several times more in the step that holds the zero
     at ``stop``. All calls of one step must set the same limit: the full one at order 2, and at
-    order 1 three limits in turn (0, 1e-6 and 2e-6 lower), since a constant limit stops the
-    change of order again. A run that ends on a root must leave ``max_step_size`` as it was, so
-    a repeat gives the same steps bit by bit.
+    order 1 one that is lower by 0 to 3e-6 and differs from step to step. A run that ends on a
+    root must leave ``max_step_size`` as it was, so a repeat gives the same steps bit by bit.
     """
     longest, by_step = 0.01, {}
 
@@ -635,9 +688,10 @@ def test_a_root_search_leaves_the_limit_of_its_step(binding, limits_set, stop, h
     assert all(len(set(v)) == 1 for v in by_step.values())
     steps = [v[0] for v in by_step.values()]
     assert {limit for q, limit in steps if q != 1} == {longest}
-    lower = [(n % 3, 1.0 - v[0][1] / longest) for n, v in by_step.items() if v[0][0] == 1]
-    assert len(lower) >= 2
-    np.testing.assert_allclose([x for _, x in lower], [1e-6 * n for n, _ in lower], atol=1e-12)
+    lower = np.array([1.0 - limit / longest for q, limit in steps if q == 1])
+    assert len(lower) >= 2 and np.all(np.abs(np.diff(lower)) > 5e-7)
+    np.testing.assert_allclose(lower, 1e-6 * np.round(lower * 1e6), atol=1e-12)
+    assert lower.min() > -1e-12 and lower.max() < 3.5e-6
     assert solver.settings['MaxStep'] == longest and runs[0] == runs[1]
 
 
