@@ -85,7 +85,9 @@ def test_rheology_off_preserves_main_rhs_and_solve(caplog, monkeypatch) -> None:
     all 54 arrays (tolerance 1e-12 per RHS and 1e-9 per solve, relative to each value or to the
     largest value of the array). The energy_balance arrays use the constant mixing-length
     profile; in its melt profile the 2 entries that follow F_cmb take kappa_h of the CMB node
-    itself (inner_boundary_condition = 1) and are asserted apart. The JAX solve, here and in
+    itself (inner_boundary_condition = 1) and are asserted apart. The 4 arrays with the
+    separation flux of a mush come from `updated_commit`, which takes this flux from the melt
+    fractions of the 2 cells at a face. The JAX solve, here and in
     the reference, runs on the JAX RHS with the analytic Jacobian (option Z).
     The stored trajectories use CVODE's native Newton settings for both solves."""
     counts_off = _measure_numpy_rhs_counts(SolidRheologyParams(enabled=False))
@@ -106,8 +108,9 @@ def test_rheology_off_preserves_main_rhs_and_solve(caplog, monkeypatch) -> None:
     ref = np.load(ref_path)
 
     assert 'source_commit' in ref, 'rheology_off_main_reference.npz must record source_commit'
-    source_commit = str(ref['source_commit']).strip()
-    assert re.fullmatch(r'[0-9a-f]{40}', source_commit), f'Invalid commit SHA: {source_commit}'
+    assert set(ref['updated_arrays']) == {
+        f'rhs/{c}/mushy/{path}' for c in ('gravsep', 'gravmix') for path in ('np', 'jax')
+    }
     here = Path(__file__).parent
 
     def git_ok(*args):
@@ -115,11 +118,13 @@ def test_rheology_off_preserves_main_rhs_and_solve(caplog, monkeypatch) -> None:
 
     # a commit in the local history must be on main or on this branch; a squash-merged branch
     # commit is not in any history and passes on its format
-    if git_ok('cat-file', '-e', f'{source_commit}^{{commit}}'):
-        assert any(
-            git_ok('merge-base', '--is-ancestor', source_commit, r)
-            for r in ('origin/main', 'HEAD')
-        ), f'Stored commit {source_commit} is neither on origin/main nor on this branch'
+    for commit in (str(ref[key]).strip() for key in ('source_commit', 'updated_commit')):
+        assert re.fullmatch(r'[0-9a-f]{40}', commit), f'Invalid commit SHA: {commit}'
+        if git_ok('cat-file', '-e', f'{commit}^{{commit}}'):
+            assert any(
+                git_ok('merge-base', '--is-ancestor', commit, r)
+                for r in ('origin/main', 'HEAD')
+            ), f'Stored commit {commit} is neither on origin/main nor on this branch'
 
     with importlib.resources.as_file(
         importlib.resources.files('aragog').joinpath('cfg/abe_solid.toml')
