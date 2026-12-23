@@ -99,13 +99,13 @@ def compute_radio_heating(t_yr, radio_arrays):
 
 
 def make_radio_heating_fn(heat_prod, abundance, concentration, t0_years, half_life_years):
-    """Return a JAX-traceable per-cell radio heating ``H_radio(t_yr)``.
+    """Return a JAX-traceable radio heating per kg of silicate, ``H_radio(t_yr)``.
 
     Implements ``H_radio(t) = sum_i (heat_prod_i · abundance_i ·
     concentration_i · exp(log(2) · (t0_i − t) / half_life_i))``, the JAX form of
     aragog.parser.radionuclide_heating, vectorised across
-    isotopes. The returned scalar is broadcast across the staggered
-    grid by the caller (radio is uniform per cell).
+    isotopes. The caller multiplies the returned scalar by the silicate
+    mass fraction of each cell.
 
     Parameters
     ----------
@@ -581,8 +581,8 @@ def _dSdt_parts(
         - heating_static: jax.Array, time-independent heating [W/kg]
           at staggered nodes (tidal + any other constant source).
         - H_radio_fn: callable(t_yr) -> scalar JAX array [W/kg].
-          Returns the per-cell uniform radiogenic heating evaluated
-          at the live integrator time. Use ``_no_radio`` as the
+          Returns the radiogenic heating per kg of silicate at the
+          live integrator time. Use ``_no_radio`` as the
           callable when the run has no radionuclides.
 
     Returns
@@ -672,8 +672,8 @@ def dSdt(
         - heating_static: jax.Array, time-independent heating [W/kg]
           at staggered nodes (tidal + any other constant source).
         - H_radio_fn: callable(t_yr) -> scalar JAX array [W/kg].
-          Returns the per-cell uniform radiogenic heating evaluated
-          at the live integrator time. Use ``_no_radio`` as the
+          Returns the radiogenic heating per kg of silicate at the
+          live integrator time. Use ``_no_radio`` as the
           callable when the run has no radionuclides.
 
     Returns
@@ -722,7 +722,7 @@ def _dSdt_energy_balance_parts(
     eos, params, mesh, bc, heating_static, H_radio_fn = args
     if bc.inner_bc_type == 2:
         raise ValueError('JAX energy_balance does not support a prescribed CMB flux')
-    # Live radio heating, broadcast to per-cell uniform.
+    # Time-dependent radio heating evaluated at the live integrator time.
     heating = heating_static + H_radio_fn(t) * mesh.silicate_fraction
     state_ext, y_lid = _lid_split(state_ext, bc)
     n_stag = mesh.P_stag.shape[0]

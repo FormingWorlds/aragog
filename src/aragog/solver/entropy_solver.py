@@ -890,9 +890,8 @@ class _PhiCapRootFunction:
     the start-of-solve value crosses the configured cap. CVODE returns
     at the exact crossing time, so the achieved |ΔΦ_global| equals
     the cap to within CVODE's root tolerance and there is no rate
-    estimation involved. Per-cell weights are ρ_i(P, S) · V_i evaluated
-    at the live state, matching the helpfile's mass-weighted Phi_global
-    metric.
+    estimation involved. The weights are the fixed cell masses, as in the
+    helpfile's mass-weighted Phi_global metric.
 
     The integrator passes nondimensional ``t`` and ``y``; this class
     re-scales ``y`` to physical entropy via ``state_scale`` before the
@@ -901,12 +900,11 @@ class _PhiCapRootFunction:
     Parameters
     ----------
     eos : EntropyEOS
-        Source for ρ(P, S) and Φ(P, S) lookups.
+        Source for Φ(P, S) lookups.
     P_stag : np.ndarray
         Pressure at staggered nodes [Pa].
-    volume : np.ndarray
-        Per-cell volume [m^3] at staggered nodes (same length as
-        ``P_stag``).
+    cell_mass : np.ndarray
+        Mass [kg] of each cell (same length as ``P_stag``).
     n_stag : int
         Number of staggered cells. The first ``n_stag`` entries of
         ``y`` are entropy; later entries are the extra states of the
@@ -1893,7 +1891,9 @@ class EntropySolver:
             ``factory(scales, core_bc_mode) -> (rhs_fn, jac_fn)`` where
             ``scales`` is an ``aragog.jax.nondim.NonDimScales`` instance.
             ``rhs_fn`` may optionally carry a ``step_powers(t_nodes, Y_nodes, aux)``
-            attribute for batched per-call energy power evaluation.
+            attribute for batched per-call energy power evaluation. The callbacks
+            keep the mesh arrays they are built from, so after a structure update
+            the factory must build them from the new mesh.
             May be None to disable the Option Z path even if the flag
             is on. A factory that raises
             ``aragog.solver.cvode_jax.UnsupportedCoreBCError`` (bower2018,
@@ -4133,8 +4133,8 @@ class EntropySolver:
     def _lid_heat_change(self, y0: npt.NDArray, y1: npt.NDArray) -> float:
         """Heat content change [J] of the lid between two states, net of the fluid volume
         ``A delta`` the lid takes from the top cell at the fluid heat per volume ``W(S_f)`` (the
-        cell quadrature counts the cell whole). The volume form closes the energy; the lid mass
-        ``rho_lid A delta`` differs from the fluid mass ``rho_f A delta`` it replaces."""
+        cell quadrature counts the cell whole). Lid and fluid have the density of the cell, so
+        the lid takes the mass of the fluid that it replaces."""
 
         def part(y) -> float:
             if float(y[-2]) == 0.0:  # handed over: no lid
@@ -7191,7 +7191,7 @@ class EntropySolver:
             repeats the other one) and the entropy-equation residual (LHS - RHS), which is
             machine-zero at every state; a non-zero value flags a flux-divergence assembly bug.
         """
-        mass, r_basic = self._mass_flat, self._r_basic_flat
+        r_basic = self._r_basic_flat
         A_int = 4.0 * np.pi * float(r_basic[-1]) ** 2
         A_cmb = 4.0 * np.pi * float(r_basic[0]) ** 2
 
@@ -7204,6 +7204,7 @@ class EntropySolver:
         p_int = -float(self.state._heat_flux[-1]) * A_int
         p_cmb = float(self.state._heat_flux[0]) * A_cmb
 
+        mass = self._mass_flat
         Q_radio = float(np.dot(self.state.heating_radio, mass))
         Q_tidal = float(np.dot(self.state.heating_tidal, mass))
 
@@ -7218,7 +7219,8 @@ class EntropySolver:
         lhs_i = float(np.sum(cap_i * dSdt_stag_i * vol)) + lid_power
         # The RHS adds heating as ``H / max(T, 1)``; the weight keeps the identity at the floor.
         heat_mass = mass * (T_phase_i / np.maximum(T_phase_i, 1.0))
-        rhs_i = p_int + p_cmb + float(np.dot(self.state.heating, heat_mass))
+        source = self.state.heating_radio + self.state.heating_tidal
+        rhs_i = p_int + p_cmb + float(np.dot(source, heat_mass))
         return np.array([p_int, p_cmb, Q_radio, Q_tidal, Q_radio, Q_tidal, lhs_i - rhs_i])
 
     def _check_shell_base(self, budget, t_core, layer_base) -> None:
@@ -7748,7 +7750,7 @@ class EntropySolver:
             P_stag=P_stag,
             r_basic=r_basic,
             r_stag=r_stag,
-            vol=vol,
+            vol=vol.copy(),
             mass_stag=mass_stag,
             heat_flux=heat_flux,
             heating=heating,
