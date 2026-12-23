@@ -24,76 +24,109 @@ from tests.conftest import (  # noqa: E402
     needs_eos,
 )
 
-LOOKUPS = ('temperature', 'density', 'heat_capacity', 'dTdPs', 'material_expansivity')
-STATE = ('temperature', 'density', 'heat_capacity', 'dTdPs', 'thermal_expansivity')
-STATE += ('thermal_conductivity', 'melt_fraction', 'smth')
+pytestmark = [pytest.mark.smoke, pytest.mark.timeout(600), needs_eos]
+
+TABLE_LOOKUPS = ('temperature', 'density', 'heat_capacity', 'dTdPs')
+LOOKUPS = (*TABLE_LOOKUPS, 'material_expansivity')
+STATE = (*TABLE_LOOKUPS, 'thermal_expansivity', 'thermal_conductivity', 'melt_fraction', 'smth')
+PRESSURES = (3.0e9, 8.0e9, 1.4e11)  # [Pa]; at 3 GPa no pure-phase slope is 0
+EDGES = {'solidus': 0.0, 'liquidus': 1.0}  # melt fraction on the boundary
 
 
-def _sides(f, S, h):
-    """Left and right difference of ``f`` at ``S`` with the step ``h``."""
-    return (f(S) - f(S - h)) / h, (f(S + h) - f(S)) / h
+def _phase_entropies(eos, P):
+    """Solidus and liquidus entropy [J/kg/K] at the pressure ``P`` [Pa]."""
+    return tuple(
+        float(np.squeeze(f(np.atleast_1d(P))))
+        for f in (eos.solidus_entropy, eos.liquidus_entropy)
+    )
 
 
-@needs_eos
-@pytest.mark.smoke
+def _boundary(eos, edge, P):
+    """Entropy of the boundary, width of the melting interval [J/kg/K] and the pure phase."""
+    S_sol, S_liq = _phase_entropies(eos, P)
+    S, side = (S_sol, 'solid') if edge == 'solidus' else (S_liq, 'melt')
+    return S, S_liq - S_sol, side
+
+
+def _one_sided_slopes(f, eos, edge, P):
+    """Difference quotients of ``f`` in S on the pure and on the mixture side of a boundary."""
+    S, D, _ = _boundary(eos, edge, P)
+    f, h = jax.jit(f), 1e-6 * D
+    left, right = np.asarray((f(S) - f(S - h)) / h), np.asarray((f(S + h) - f(S)) / h)
+    return (left, right) if edge == 'solidus' else (right, left)
+
+
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('pressure', [8.0e9, 1.4e11])
-@pytest.mark.parametrize('edge', ['solidus', 'liquidus'])
+@pytest.mark.parametrize('edge', EDGES)
 def test_property_slopes_at_a_phase_boundary_are_those_of_the_pure_phase(edge, pressure):
     """d/dS of each lookup and of each blended property (width 0.01) equals its difference on the
     pure side to 1e-3 of the larger side. The mixture side differs from it by more than 10 times
     that for the temperature, so the average of both sides fails too."""
     eos, P = entropy_eos_jax(), jnp.asarray(pressure)
-    S_sol, S_liq = (
-        float(np.squeeze(f(P))) for f in (eos.solidus_entropy, eos.liquidus_entropy)
-    )
-    S, h = (S_sol if edge == 'solidus' else S_liq), 1e-6 * (S_liq - S_sol)
 
     def values(s):
         state = eos.compute_phase_state(P, s, 4.0, 2.0, 0.01)
         out = [getattr(eos, name)(P, s) for name in LOOKUPS]
         return jnp.ravel(jnp.stack([*out, *(getattr(state, name) for name in STATE)]))
 
-    left, right = (np.asarray(side) for side in _sides(jax.jit(values), S, h))
-    pure, mixed = (left, right) if edge == 'solidus' else (right, left)
-    size = np.maximum(np.abs(left), np.abs(right))
+    pure, mixed = _one_sided_slopes(values, eos, edge, pressure)
+    size = np.maximum(np.abs(pure), np.abs(mixed))
     assert np.all(np.abs(pure - mixed)[[0, len(LOOKUPS)]] > 1e-2 * size[[0, len(LOOKUPS)]])
-    error = np.abs(np.asarray(jax.jacfwd(values)(S)) - pure)
+    error = np.abs(np.asarray(jax.jacfwd(values)(_boundary(eos, edge, pressure)[0])) - pure)
     names = [*LOOKUPS, *(f'{name} of the phase state' for name in STATE)]
-    wrong = [n for n, e, s in zip(names, error, size) if e > 1e-3 * s]
+    wrong = [n for n, e, s in zip(names, error, size) if not e <= 1e-3 * s]  # NaN is wrong too
     assert not wrong
 
 
-@needs_eos
-@pytest.mark.smoke
-@pytest.mark.physics_invariant
-@pytest.mark.parametrize('edge', ['solidus', 'liquidus'])
-def test_core_module_rate_slope_at_a_phase_boundary_is_that_of_the_pure_phase(edge):
-    """With the bottom cell on a phase boundary at the CMB pressure, the derivative of the core
-    cooling rate and of the cell's entropy rate in the cell entropy is that of the pure side."""
-    from aragog.jax.solver import dSdt_core_module
+def _core_state(edge):
+    """A core-module solver, its JAX arguments and a state with the bottom cell exactly on a
+    boundary at the CMB pressure and the node at the core-mantle boundary at the same entropy."""
     from tests.test_cmb_law_by_phase import _bottom_state, _phase_args, _phase_solver
 
     solver = _phase_solver()
     args = _phase_args(solver)[:10] + (0.0,)  # the eq. 16 law, without the law by phase
-    eos, P, n = args[0], args[2].P_basic[0], solver._n_stag
-    S_sol, S_liq = (
-        float(np.squeeze(f(P))) for f in (eos.solidus_entropy, eos.liquidus_entropy)
-    )
-    S, h = (S_sol if edge == 'solidus' else S_liq), 1e-6 * (S_liq - S_sol)
-    y = jnp.asarray(_bottom_state(solver, 0.0 if edge == 'solidus' else 1.0))
+    solver._core_module_ra_crit_cmb = None  # the same law in the NumPy code
+    y = _bottom_state(solver, EDGES[edge])
+    y[0], y[solver._n_stag] = _boundary(args[0], edge, float(args[2].P_basic[0]))[0], 0.0
+    return solver, args, y
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('edge', EDGES)
+def test_core_module_rate_slope_at_a_phase_boundary_is_that_of_the_pure_phase(edge):
+    """With the bottom cell on a phase boundary at the CMB pressure, the derivative in the cell
+    entropy of the cell's entropy rate, of the rate of the entropy gradient at the core-mantle
+    boundary and of the core cooling rate is that of the pure side."""
+    from aragog.jax.solver import dSdt_core_module
+
+    solver, args, y = _core_state(edge)
+    rows = jnp.asarray([0, solver._n_stag, solver._n_stag + 1])
 
     def rates(s):
-        return dSdt_core_module(0.0, y.at[0].set(s), args)[jnp.asarray([0, n + 1])]
+        return dSdt_core_module(0.0, jnp.asarray(y).at[0].set(s), args)[rows]
 
-    left, right = (np.asarray(side) for side in _sides(jax.jit(rates), S, h))
-    pure, mixed = (left, right) if edge == 'solidus' else (right, left)
-    assert abs(pure[1] - mixed[1]) > 0.5 * max(abs(pure[1]), abs(mixed[1]))
-    np.testing.assert_allclose(np.asarray(jax.jacfwd(rates)(S)), pure, rtol=1e-3)
+    pure, mixed = _one_sided_slopes(rates, args[0], edge, float(args[2].P_basic[0]))
+    assert abs(pure[2] - mixed[2]) > 0.5 * max(abs(pure[2]), abs(mixed[2]))
+    np.testing.assert_allclose(np.asarray(jax.jacfwd(rates)(y[0])), pure, rtol=1e-3)
 
 
-PRESSURES = (3.0e9, 8.0e9, 1.4e11)  # [Pa]; at 3 GPa no pure-phase slope is 0
-EDGES = {'solidus': 0.0, 'liquidus': 1.0}  # melt fraction on the boundary
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('edge', EDGES)
+def test_the_boundary_node_follows_the_core_with_the_pure_phase_slope(edge):
+    """With the node at the core-mantle boundary exactly on a phase boundary, the core cooling rate
+    is ``T/(2 c_p)`` of the raw pure-phase table times the entropy rate of the node, in both codes."""
+    from aragog.jax.solver import dSdt_core_module
+
+    solver, args, y = _core_state(edge)
+    n, P = solver._n_stag, float(args[2].P_basic[0])
+    eos, side = entropy_eos_copy(EOS_DIR), 'solid' if edge == 'solidus' else 'melt'
+    T, cp = (_table_cell(eos, k, side, P, y[0])[0] for k in ('temperature', 'heat_capacity'))
+    half = 0.5 * float(solver._cmb_dr_cmb)  # [m] from the node to the bottom cell
+    for rate in (solver.dSdt(0.0, y), dSdt_core_module(0.0, jnp.asarray(y), args)):
+        rate = np.ravel(rate)
+        node = rate[0] - half * rate[n]  # entropy rate of the node [J/kg/K/yr]
+        assert rate[n + 1] / node == pytest.approx(0.5 * T / cp, rel=1e-5)
 
 
 def _table_cell(eos, name, side, P, S):
@@ -114,27 +147,18 @@ def _table_cell(eos, name, side, P, S):
     return float(value), float(slope if Sg[0] < S < Sg[-1] else 0.0)
 
 
-def _boundary(eos, edge, P):
-    """Entropy of the boundary, width of the melting interval [J/kg/K] and the pure phase."""
-    S_sol, S_liq = (
-        float(np.ravel(f(np.atleast_1d(P)))[0])
-        for f in (eos.solidus_entropy, eos.liquidus_entropy)
-    )
-    return (
-        (S_sol, S_liq - S_sol, 'solid') if edge == 'solidus' else (S_liq, S_liq - S_sol, 'melt')
-    )
-
-
 def _mixture_slope(eos, name, edge, P):
     """d/dS of the two-phase value at the boundary: the lever rule, harmonic for the density."""
-    (S_sol, D, _), (S_liq, _, _) = (_boundary(eos, e, P) for e in ('solidus', 'liquidus'))
+    S_sol, S_liq = _phase_entropies(eos, P)
     solid, melt = (
         _table_cell(eos, name, 'solid', P, S_sol)[0],
         _table_cell(eos, name, 'melt', P, S_liq)[0],
     )
     if name == 'density':
-        return -((solid if edge == 'solidus' else melt) ** 2) * (1 / melt - 1 / solid) / D
-    return (melt - solid) / D
+        solid, melt = (
+            -((solid if edge == 'solidus' else melt) ** 2) / rho for rho in (solid, melt)
+        )
+    return (melt - solid) / (S_liq - S_sol)
 
 
 def _curve(x, y, fmt, color, label, **kwargs):
@@ -193,8 +217,6 @@ def _lookup_curves(eos, eos_jax, edge, P):
     )
 
 
-@needs_eos
-@pytest.mark.smoke
 @pytest.mark.physics_invariant
 @pytest.mark.reference_pinned
 def test_jax_lookup_slopes_on_a_phase_boundary_are_those_of_the_raw_table(validation_plot):
@@ -203,9 +225,9 @@ def test_jax_lookup_slopes_on_a_phase_boundary_are_those_of_the_raw_table(valida
     the pure-phase table, computed in NumPy from the raw nodes, to 1e-9 of the larger side. The
     mixture side and the mean of both sides miss it by more than 0.1 %."""
     eos, eos_jax = entropy_eos_copy(EOS_DIR), entropy_eos_jax()
-    for edge, P, name in itertools.product(EDGES, PRESSURES, LOOKUPS[:4]):
+    for edge, P, name in itertools.product(EDGES, PRESSURES, TABLE_LOOKUPS):
         S, _, side = _boundary(eos, edge, P)
-        assert float(np.squeeze(eos_jax.melt_fraction(jnp.asarray(P), S))) == EDGES[edge]
+        assert _boundary(eos_jax, edge, P)[0] == S  # both codes are exactly on the boundary
         pure = _table_cell(eos, name, side, P, S)[1]
         mixture = _mixture_slope(eos, name, edge, P)
         size = max(abs(pure), abs(mixture))
@@ -220,24 +242,21 @@ def test_jax_lookup_slopes_on_a_phase_boundary_are_those_of_the_raw_table(valida
 
 
 def _blend_slopes(eos, P, S):
-    """``temperature_slope`` and the melt fraction at the entropies ``S``, in NumPy and in JAX."""
+    """``temperature_slope`` at the entropies ``S``, in NumPy and in JAX."""
     P, S = np.full(np.shape(S), P), np.asarray(S, dtype=float)
     ev = EntropyPhaseEvaluator(eos, 10.0, matprop_smooth_width=0.01)
     ev.set_pressure(P)
     ev.set_entropy(S)
     ev.update()
     state = entropy_eos_jax().compute_phase_state(P, S, 4.0, 2.0, 0.01)
-    return (
-        (ev.temperature_slope(), ev.melt_fraction()),
-        (np.asarray(state.temperature_slope), np.asarray(state.melt_fraction)),
-    )
+    return ev.temperature_slope(), np.asarray(state.temperature_slope)
 
 
 def _blend_curves(eos, edge, P):
     """The slope of the blended T within 4 % of a boundary in both codes, and the table value."""
     S, D, side = _boundary(eos, edge, P)
     x = np.linspace(-0.04, 0.04, 41)
-    (numpy_slope, _), (jax_slope, _) = _blend_slopes(eos, P, S + x * D)
+    numpy_slope, jax_slope = _blend_slopes(eos, P, S + x * D)
     mush = x > 0 if side == 'solid' else x < 0
     T, cp = (_table_cell(eos, n, side, P, S)[0] for n in ('temperature', 'heat_capacity'))
     return (
@@ -248,8 +267,6 @@ def _blend_curves(eos, edge, P):
     )
 
 
-@needs_eos
-@pytest.mark.smoke
 @pytest.mark.physics_invariant
 @pytest.mark.reference_pinned
 def test_temperature_slope_on_a_phase_boundary_is_that_of_the_pure_phase_table(validation_plot):
@@ -263,8 +280,8 @@ def test_temperature_slope_on_a_phase_boundary_is_that_of_the_pure_phase_table(v
         T, cp = (_table_cell(eos, n, side, P, S)[0] for n in ('temperature', 'heat_capacity'))
         pure, mixture = 0.5 * T / cp, 0.5 * _mixture_slope(eos, 'temperature', edge, P)
         assert min(abs(mixture - pure), abs(mixture)) > 1e-2 * pure
-        for slope, phi in _blend_slopes(eos, P, [S]):
-            assert phi[0] == EDGES[edge]
+        assert _boundary(entropy_eos_jax(), edge, P)[0] == S  # so the JAX state is on it too
+        for slope in _blend_slopes(eos, P, [S]):
             np.testing.assert_allclose(slope, pure, rtol=1e-9)
     panels = {f'{edge}, 8 GPa': _blend_curves(eos, edge, 8e9) for edge in EDGES}
     _save_figure(validation_plot, panels, 'phase_boundary_temperature_slope')
