@@ -102,7 +102,7 @@ _SHELL_FD_WARNING = (
     'without an error flag. Register a JAX CVODE factory and set use_jax_jacobian = true'
 )
 
-# Scale [K] of the Newton error in the shell cells of a stratified core, largest coefficient.
+# Largest scale of the Newton error [K] and largest coefficient for the shell of a stratified core.
 _SHELL_NEWTON_ERROR = 1.0e-11
 _SHELL_NEWTON_COEF = 1.0e-2
 
@@ -122,8 +122,8 @@ def _cvode_newton_defaults(jacfn: 'Callable | None', shell_atol: float | None = 
     jacfn : callable or None
         Analytic Jacobian callback, or None for finite differences.
     shell_atol : float or None
-        Absolute tolerance of the shell temperatures of a stratified core [K]; None without a
-        stratified core.
+        Largest absolute tolerance of the shell temperatures of a stratified core [K]; None
+        without a stratified core.
 
     Returns
     -------
@@ -135,14 +135,14 @@ def _cvode_newton_defaults(jacfn: 'Callable | None', shell_atol: float | None = 
 
         With an analytic Jacobian the coefficient of a stratified core is ``min(1e-2, 1e-11 K /
         shell_atol)``. The iteration stops when the root mean square of its correction, in units
-        of the tolerance, is about the coefficient. So 1e-11 K is the scale of its error in a
-        shell temperature; the error of one cell can be larger. Two cells of the shell can convect
-        on a departure from the adiabat of 1e-9 K: an error of that size switches the convection
-        off and on, and the step size collapses. At a tolerance of 1e-11 K a coefficient below
-        1e-2 asks for less than the round-off of the rates. CVODE adds to the tolerance ``rtol``
-        times the change of a temperature since the start of the call, so the scale grows with a
-        change above ``shell_atol / rtol``. With finite differences the coefficient stays 0.1 and
-        the Jacobian serves up to 10 steps.
+        of the tolerance, is below a limit proportional to the coefficient. Coefficient times
+        tolerance is thus the scale of the error in a shell temperature, at most 1e-11 K; the error
+        of one cell can be larger. Two cells of the shell can convect on a departure from the
+        adiabat of 6e-10 K: an error of that size switches the convection off and on, and the step
+        size collapses. The upper limit holds because calls at a tolerance of 1e-11 K did not end
+        with 1e-3. CVODE adds to the tolerance ``rtol`` times the change of a temperature since the
+        start of the call, so the scale grows with a change above ``shell_atol / rtol``. With
+        finite differences the coefficient stays 0.1 and the Jacobian serves up to 10 steps.
     """
     stratified = shell_atol is not None
     interval = 1 if jacfn is not None else 10 if stratified else 50
@@ -150,11 +150,9 @@ def _cvode_newton_defaults(jacfn: 'Callable | None', shell_atol: float | None = 
     if not stratified:
         options['nonlin_conv_coef'] = 1e-4 if jacfn is None else 1e-6
     elif jacfn is not None:
-        options['nonlin_conv_coef'] = _SHELL_NEWTON_COEF
-        if shell_atol > 0.0:  # CVODE refuses any other tolerance
-            options['nonlin_conv_coef'] = min(
-                _SHELL_NEWTON_COEF, _SHELL_NEWTON_ERROR / shell_atol
-            )
+        valid = 0.0 < shell_atol < np.inf  # CVODE refuses any other tolerance
+        limit = _SHELL_NEWTON_ERROR / shell_atol if valid else np.inf
+        options['nonlin_conv_coef'] = min(_SHELL_NEWTON_COEF, limit)
     return options
 
 

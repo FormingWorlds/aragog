@@ -114,11 +114,7 @@ def test_the_shell_tolerance_is_the_largest_of_the_shell_cells_in_kelvin(
     core = SimpleNamespace(n_cells=len(shell))
     solver = SimpleNamespace(_core_shell=lambda: core, _n_lid=n_lid)
     shell_atol = es.EntropySolver._shell_atol
-    assert shell_atol(solver, atol, atol.size, scale) == pytest.approx(
-        max(shell) * scale, abs=0.0
-    )
-    assert shell_atol(solver, shell[0], atol.size, scale) == pytest.approx(
-        shell[0] * scale, abs=0.0
-    )
+    assert shell_atol(solver, atol, atol.size, scale) == max(shell) * scale
+    assert shell_atol(solver, shell[0], atol.size, scale) == shell[0] * scale
     solver._core_shell = lambda: None
     assert shell_atol(solver, atol, atol.size, scale) is None
