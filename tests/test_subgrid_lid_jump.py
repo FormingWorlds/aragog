@@ -232,11 +232,12 @@ def test_heat_table_is_zero_at_the_solidus_and_rises(eos):
 
 
 def test_heat_table_resolution(eos, monkeypatch):
-    """Against a table with 4 times the intervals, the lid heat H(T) differs by less than 1.2e-3
-    of its maximum (7.7e-4 with the default intervals, 1.8e-3 with half as many below the
-    solidus), and W(S) by less than 6e-8 in the melt band and 4e-7 above it (3.0e-8 and 2.1e-7,
-    with half as many there 9.7e-8 and 8.0e-7). The error of H depends on where the table top lies between two knots, so the numbers
-    belong to the top-cell pressure of this column, 7.794 GPa, where the table ends at 2149 K."""
+    """The lid heat H(T) differs from that of a table with 4 times the intervals by less than
+    1.2e-3 of its maximum: 7.7e-4 with the default intervals, 1.8e-3 with half as many below the
+    solidus. W(S) differs by less than 6e-8 in the melt band and 4e-7 above it: 3.0e-8 and
+    2.1e-7, and 9.7e-8 and 8.0e-7 with half as many intervals there. The error of H depends on
+    where the table top lies between two knots, so the numbers belong to the top-cell pressure
+    of this column, 7.794 GPa, where the table ends at 2149 K."""
     from aragog.solver import entropy_solver
 
     s, _ = _solver(eos, False, 3000.0)
