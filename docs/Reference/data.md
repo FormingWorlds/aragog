@@ -69,7 +69,7 @@ If a cache file cannot be written due to filesystem permissions or disk limitati
 
 ## External mesh file (`eos_method = 2`)
 
-When the mesh `eos_method` is set to 2, Aragog reads a four-column external file and uses it for the pressure, density, and gravity profiles instead of the analytic Adams-Williamson EOS:
+When the mesh `eos_method` is set to 2, Aragog reads the pressure, density and gravity profiles from an external file instead of the analytic Adams-Williamson EOS. The file has 4 columns, or 6 when it also gives the silicate mass fraction:
 
 | Column | Unit | Description |
 |--------|------|-------------|
@@ -77,12 +77,13 @@ When the mesh `eos_method` is set to 2, Aragog reads a four-column external file
 | `P` | Pa | Pressure at that radius |
 | `rho` | kg/m³ | Density at that radius |
 | `g` | m/s² | Gravitational acceleration at that radius |
+| `T` | K | Temperature; not read, only a place holder before column 6 |
+| silicate mass fraction | 1 | Optional column 6, above 0 and at most 1.01 ([its use](../Explanations/pressure_eos.md#the-silicate-column)) |
 
-The radius column must be monotonically increasing and span at least 75% of the mantle thickness $D = R_\mathrm{outer} - R_\mathrm{inner}$.
-This is a *coverage tolerance* on the external table, not a statement that the structure is only defined over part of the domain.
-Aragog's own mesh always covers the full mantle shell; the 75% guard allows the external EOS table to undershoot the mantle bounds by up to 25% without raising (typical use: a resumed run where the Zalmoxis re-solve disagrees with the saved mesh at the single-ULP level near the outer/inner radii).
-Across that small gap `np.interp` extrapolates linearly from the nearest in-range value.
-A table that covers less than 75% is rejected with `External EOS radius range ... inconsistent with mesh bounds ...` because at that point the disagreement is no longer a numerical-precision artefact.
+The radii must increase from row to row, and every density must be positive and finite.
+The file must reach both ends of the mantle; a gap of at most 1 % of the mantle thickness is allowed at each end, where the value of the last row holds.
+Otherwise Aragog stops with an error. Such a small gap occurs when a run starts again from a stored mesh and the new structure differs from it by round-off.
+[Pressure EOS](../Explanations/pressure_eos.md#standalone-use) explains how Aragog interpolates between the rows.
 
 The PROTEUS wrapper writes this file from the Zalmoxis structure solver into `output/data/zalmoxis_output.dat` (Zalmoxis path) or `output/data/spider_mesh.dat` (SPIDER-static path).
 When `eos_method = 2` the per-node gravity column overrides the scalar `gravitational_acceleration` config key, so the mixing-length theory and the gravitational-separation flux pick up the radial dependence of $g$ automatically.

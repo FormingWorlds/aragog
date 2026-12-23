@@ -12,7 +12,7 @@ $$
 + \int_V \rho H\, dV,
 $$
 
-with $\mathbf{F}$ the radial heat flux $[\mathrm{W\,m^{-2}}]$, $H$ the specific internal heating rate $[\mathrm{W\,kg^{-1}}]$ and $\rho$ the density of the planet structure. The capacitance multiplying $\partial S/\partial t$ is $\rho T$ (not $\rho c_p$): the thermodynamic identity $T\,dS = c_p\,dT - (\alpha T/\rho)\,dP$ is enforced by the EOS lookups rather than by an explicit $c_p$ on the time derivative. The time derivative is taken at constant mass coordinate $\xi$.
+with $\mathbf{F}$ the radial heat flux $[\mathrm{W\,m^{-2}}]$, $H$ the internal heating rate per kilogram of the cell $[\mathrm{W\,kg^{-1}}]$ and $\rho$ the density of the planet structure. The capacitance multiplying $\partial S/\partial t$ is $\rho T$ (not $\rho c_p$): the thermodynamic identity $T\,dS = c_p\,dT - (\alpha T/\rho)\,dP$ is enforced by the EOS lookups rather than by an explicit $c_p$ on the time derivative. The time derivative is taken at constant mass coordinate $\xi$.
 
 Each finite-volume cell coincides with a material volume of constant mass; species fluxes (melt vs solid) may exist internally but their net mass flux through cell faces is zero.
 
@@ -39,7 +39,7 @@ $$
 
 The entropy tables give a second density, that of dry silicate at the pressure and entropy of the cell. In a wet mantle the structure density is lower, because dissolved water makes the melt lighter. Aragog uses each density for one purpose:
 
-- **Structure density**: the heat capacity, the heating, the heat content and the mean melt fraction, which count mass.
+- **Structure density**: the heat that a change of the entropy needs, the heating, the heat content and the mean melt fraction, which count mass.
 - **Table density**: convection, phase separation and the lid closures, which need the local density of the material.
 
 Example: the melt of GJ 9827 d at the start holds 4.2 % of water by mass. The table density would give its mantle 4.7 % too much mass, and the mantle would then cool 4.5 % more slowly.
@@ -53,7 +53,7 @@ Example: the melt of GJ 9827 d at the start holds 4.2 % of water by mass. The ta
 
 ### The mass that the heat sources use
 
-Radiogenic heat follows the silicate, because the isotopes do not leave with the water. The [structure file](pressure_eos.md#the-silicate-column) can give the silicate mass fraction of each layer. Tidal heat uses the total cell mass: a tide model computes a power per volume and divides it by the density of the cell.
+Radiogenic heat follows the silicate, because the isotopes do not leave with the water. The [structure file](pressure_eos.md#the-silicate-column) can give the silicate mass fraction $f_i$ of each cell. In $H_i$ the radiogenic heating per kilogram of silicate is then multiplied by $f_i$. Tidal heat uses the total cell mass: a tide model computes a power per volume and divides it by the density of the cell.
 
 **Where this is checked.** [The mass of a mantle cell](../Validation/cell_mass.md). The tutorial [The mass of a wet mantle](../Tutorials/cell_mass.md) works through the numbers.
 

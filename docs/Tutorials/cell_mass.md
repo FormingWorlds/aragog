@@ -96,25 +96,25 @@ The time is proportional to the mass, so an error of the mass is the same error 
 
 ## 4. Why the radiogenic heat needs the silicate column
 
-The isotopes stay in the silicate when the water leaves. In this step the water leaves and the mantle keeps its silicate. The radiogenic power must stay the same.
+The isotopes stay in the silicate when the water leaves. In this step the water leaves and the mantle keeps its silicate in the same volume, so its density falls by 4 %. This is not the dense dry silicate of section 1. The radiogenic power must stay the same.
 
 ```python
-write('dry.dat', wet * 0.96, 0.0)  # the silicate alone, in the same volume
+write('silicate.dat', wet * 0.96, 0.0)  # the silicate alone, in the same volume
 heating = 5.0e-11  # W per kg of silicate
-for name in ('wet.dat', 'dry.dat'):
+for name in ('wet.dat', 'silicate.dat'):
     m = mesh_on(name)
     cells = np.ravel(m.staggered_effective_density) * volume
     silicate = cells * np.ravel(m.silicate_fraction)
-    print(f'{name}: total mass {heating * cells.sum() / 1e12:.2f} TW, '
-          f'silicate mass {heating * silicate.sum() / 1e12:.2f} TW')
+    print(f'{name}: {heating * cells.sum() / 1e12:.2f} TW with the total mass, '
+          f'{heating * silicate.sum() / 1e12:.2f} TW with the silicate mass')
 ```
 
 ```text
-wet.dat: total mass 183.21 TW, silicate mass 175.88 TW
-dry.dat: total mass 175.88 TW, silicate mass 175.88 TW
+wet.dat: 183.21 TW with the total mass, 175.88 TW with the silicate mass
+silicate.dat: 175.88 TW with the total mass, 175.88 TW with the silicate mass
 ```
 
-The power of the total mass falls by 4 % when the water leaves, although no isotope left. The power of the silicate mass stays. The solver uses the silicate mass when the file has the sixth column. Without the column it uses the total mass.
+The power with the total mass falls by 4 % when the water leaves, although no isotope left. The power with the silicate mass stays. The solver uses the silicate mass when the file has the sixth column. Without the column it uses the total mass.
 
 ## 5. A file with a wrong silicate column
 
@@ -134,12 +134,14 @@ ValueError: percent.dat: the silicate mass fraction (column 6) must lie in (0, 1
 
 ## 6. Use the file in a run
 
-For a config file, name the structure file in the `[mesh]` table:
+Start from a copy of `abe_solid.toml` and put `wet.dat` beside it. Change these keys of the `[mesh]` table, so that the radii are those of the first and the last row of the file:
 
 ```toml
 [mesh]
+inner_radius = 3480000
+outer_radius = 6371000
 eos_method = 2
 eos_file = "wet.dat"
 ```
 
-[The configuration guide](../How-to/configuration.md) lists the other keys of this table. After a run, `solver.get_state()` holds the mass of each cell in `mass_stag` \[kg\] and its density in `rho_stag` \[kg/m³\].
+The radiogenic heat also needs `radionuclides = true` in the `[energy]` table. [The configuration guide](../How-to/configuration.md) lists the other keys. After a run, `solver.get_state()` holds the mass of each cell in `mass_stag` \[kg\] and its density in `rho_stag` \[kg/m³\].

@@ -115,7 +115,7 @@ A coupled run's first iteration is the hardest. Aragog and the structure module 
 
 ## External mesh handover
 
-When `interior_struct.module = "zalmoxis"` and `interior_energetics.module = "aragog"`, Zalmoxis writes a five-column TSV (`r`, `P`, `rho`, `g`, `T`) to `<outdir>/zalmoxis_output.dat` on every successful re-solve. Aragog reads it inside `solver.reset()` to rebuild its mass-coordinate mesh and the [mass of each cell](energy_equation.md#the-mass-of-a-cell). An optional sixth column gives the [silicate mass fraction](pressure_eos.md#the-silicate-column).
+When `interior_struct.module = "zalmoxis"` and `interior_energetics.module = "aragog"`, Zalmoxis writes a five-column TSV (`r`, `P`, `rho`, `g`, `T`) to `<outdir>/data/zalmoxis_output.dat` on every successful re-solve. Aragog reads it inside `solver.reset()` to rebuild its mass-coordinate mesh and the [mass of each cell](energy_equation.md#the-mass-of-a-cell). An optional sixth column gives the [silicate mass fraction](pressure_eos.md#the-silicate-column).
 
 The per-node gravity profile from the file overrides the scalar `gravity` value for `eos_method = 2`. This matters most for super-Earths, where the gravity profile is non-trivial across the mantle: the scalar surface-value override loses up to $\sim 30$% accuracy in the deep-mantle conductive flux estimate.
 

@@ -110,9 +110,9 @@ The thermodynamic $(P, S)$ tables that Aragog uses for the property lookups duri
 
 Which part of a wet mantle layer makes radiogenic heat? Only the silicate does: the isotopes stay in it when water dissolves or leaves.
 
-Column 6 gives the silicate mass over the total mass of each layer. Aragog integrates it over each cell and multiplies the radiogenic heating by the result. The radiogenic power of the mantle is then the silicate mass times the heating, whatever the water content.
+Column 6 gives the silicate mass over the total mass of each layer. Aragog integrates the silicate density, which is the density times this fraction, over each cell and gets the silicate mass of the cell. It multiplies this mass by the radiogenic heating per kg of silicate. The radiogenic power of the mantle is then the silicate mass times the heating, whatever the water content.
 
-- Without column 6 all of the mass is heated. A melt with 4.2 % of water then makes 4.2 % more heat than its silicate when the heating is given per kg of silicate.
+- Without column 6 all of the mass is heated. A melt with 4.2 % of water then makes 4.4 % more heat than its silicate when the heating is given per kg of silicate.
 - Each value must be above 0 and at most 1.01. Otherwise Aragog stops with an error. The upper bound leaves room for a column that is scaled to a given silicate mass.
 
 **Where this is checked.** [Radiogenic power when water leaves](../Validation/cell_mass.md#the-radiogenic-power-stays-when-water-leaves).
@@ -120,11 +120,17 @@ Column 6 gives the silicate mass over the total mass of each layer. Aragog integ
 ### Interpolation and validation
 
 Aragog interpolates pressure, density and gravity onto the basic-node radii using `scipy.interpolate.PchipInterpolator` (shape-preserving cubic).
-The cumulative mass is precomputed via `scipy.integrate.cumulative_trapezoid` and then PCHIP-interpolated as well, so `get_mass_within_radii` is $O(1)$ per call.
+The mass of a cell is the exact integral of $4\pi r^2 \rho$ with a density that is linear between the rows of the file. The silicate mass is the integral of the silicate density, which is the density times the silicate fraction at each row. The fraction of a cell then always lies between the smallest and the largest fraction of the file, and the radiogenic power does not change when water leaves at fixed silicate density.
 
-`EntropySolver._validate_eos_radius_range` (in `solver/entropy_solver.py`) asserts that the file's radius array is strictly monotonic and that its span covers at least 75 % of the mesh's $[R_\mathrm{cmb}, R_\mathrm{surf}]$ range, with a relative tolerance scaled to the mesh span (and a 1 m absolute floor) so that single-ULP drift on a Zalmoxis-resumed mesh does not trip the check.
-Otherwise a `ValueError` is raised.
-This guards against an undersized external mesh silently clamping or extrapolating the deep interior.
+Aragog refuses a structure file with a `ValueError` when
+
+- a density is not positive and finite,
+- the file leaves more than 1 % of the mantle thickness open at the core-mantle boundary or at the surface. In a smaller gap the density and the silicate fraction keep the value of the last row,
+- the cell masses do not sum to the mantle mass within 0.1 %. The mantle mass of this check is a separate sum over 4000 thin shells.
+
+A refused file leaves the profile of the last good file in the settings.
+
+At each structure update, `EntropySolver._validate_eos_radius_range` (in `solver/entropy_solver.py`) also asserts that the radii of the file rise strictly and do not go past the ends of the mesh by more than 1 m or $10^{-9}$ of the mantle thickness. This tolerance passes the round-off between a stored mesh and a resumed run.
 
 ## Mass coordinates
 

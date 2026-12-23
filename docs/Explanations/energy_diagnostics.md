@@ -86,7 +86,7 @@ $$
 = \sum_i m_i \int_{S_i(t_0)}^{S_i(t_f)} T(P_i, S)\,dS,
 $$
 
-with $m_i$ the mass of cell $i$. The integral reads the temperature table along the entropy path of the cell at its fixed pressure $P_i$. This is the **state side** of the conservation budget: the entropy equation transports exactly the heat $m\,T\,dS$, so the coupler compares its cumulative sum with the integrated boundary fluxes and sources. It is not an enthalpy change. The two-phase EOS specific enthalpy does not satisfy $dh = T\,dS$ across the mushy zone, so a difference of 2 enthalpy snapshots cannot close the budget. Sign: negative when the mantle cools.
+with $m_i$ the mass of cell $i$. The integral reads the temperature table along the entropy path of the cell at its fixed pressure $P_i$. With a live [surface lid](surface_lid.md) the code adds the heat change of the crust and takes away the part that the sum counts as melt in the volume of the crust. This is the **state side** of the conservation budget: the entropy equation transports exactly the heat $m\,T\,dS$, so the coupler compares its cumulative sum with the integrated boundary fluxes and sources. It is not an enthalpy change. The two-phase EOS specific enthalpy does not satisfy $dh = T\,dS$ across the mushy zone, so a difference of 2 enthalpy snapshots cannot close the budget. Sign: negative when the mantle cools.
 
 `step_dE_compression_J` compares the enthalpy before and after the structure update that precedes the call,
 
@@ -129,7 +129,7 @@ $$
 + Q_\text{radio} + Q_\text{tidal}.
 $$
 
-A volumetric-work source $\Phi_\text{vol}$ does **not** appear in this budget: the volumetric work done when a melt of different density is transported across a pressure gradient is already implicit in the divergence of the $\Delta h$-weighted mass-flux contributions to `_heat_flux`. By definition $\Delta h = \Delta u + P\,\Delta v$, and on a hydrostatic column $\partial \Delta h/\partial r \supset \Delta v\,\partial P/\partial r = -\rho g\,\Delta v$, so $-\partial/\partial r(j\,\Delta h)$ already carries the volumetric-work term. A separate $\Phi_\text{vol}$ source would double-count (Bower et al. 2018[^cite-bower2018] §3, SPIDER `energy.c`); a negative regression test in `tests/test_jax_no_phi_vol_source.py` enforces the absence.
+A volumetric-work source $\Phi_\text{vol}$ does **not** appear in this budget: the volumetric work done when a melt of different density is transported across a pressure gradient is already implicit in the divergence of the $\Delta h$-weighted mass-flux contributions to `_heat_flux`. By definition $\Delta h = \Delta u + P\,\Delta v$, and on a hydrostatic column $\partial \Delta h/\partial r \supset \Delta v\,\partial P/\partial r = -\rho g\,\Delta v$, so $-\partial/\partial r(j\,\Delta h)$ already carries the volumetric-work term. A separate $\Phi_\text{vol}$ source would double-count (Bower et al. (2018)[^cite-bower2018] §3, SPIDER `energy.c`); a negative regression test in `tests/test_jax_no_phi_vol_source.py` enforces the absence.
 
 ## The enthalpy snapshot
 

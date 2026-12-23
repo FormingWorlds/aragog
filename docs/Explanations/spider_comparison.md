@@ -66,7 +66,7 @@ In `core_bc = energy_balance` mode, with `mlt_switch_width = 0`, `convective_thr
 
 ### Mass of a mantle cell
 
-Both codes divide the heat flow into a cell by the heat capacity $m T$ of the cell, but they take the mass $m$ from different densities.
+Both codes divide the net heating of a cell by $m T$, the mass times the temperature, to get $\partial S/\partial t$. They take the mass $m$ from different densities.
 SPIDER multiplies the volume of the cell with the density of the entropy tables at the current state.
 Aragog integrates the density of the planet structure over the cell and keeps this mass until the next structure update.
 The 2 masses are equal only when the structure uses the density of the tables.
@@ -75,7 +75,7 @@ They differ in 2 cases:
 - a wet mantle, where the tables do not know the dissolved water;
 - a run with the Adams-Williamson profile, which has 1 fixed density curve while the table density changes with the entropy.
 
-The rates $\partial S/\partial t$ of the 2 codes then differ by the ratio of the 2 densities, so a comparison of the 2 codes must use the same mass or state this difference.
+At the same net heating and temperature, the rates $\partial S/\partial t$ of the 2 codes then differ by the ratio of the 2 masses, so a comparison of the 2 codes must use the same mass or state this difference.
 
 ### Convective threshold
 

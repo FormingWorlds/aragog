@@ -14,7 +14,7 @@ $$
 + \int_V \rho H\, dV,
 $$
 
-where $\mathbf{F}$ is the radial heat flux $[\mathrm{W\,m^{-2}}]$, $H$ is the specific internal heating rate $[\mathrm{W\,kg^{-1}}]$ and $\rho$ is the density of the planet structure. The capacitance multiplying $\partial S/\partial t$ is $\rho T$, not $\rho c_p$: the thermodynamic identity $T\,dS = c_p\,dT - (\alpha T/\rho)\,dP$ is enforced by the EOS lookups rather than by an explicit $c_p$ in the time-derivative term. Each finite-volume cell coincides with a material volume of constant mass; species fluxes (melt vs solid) may exist internally but their net mass flux through cell faces is zero.
+where $\mathbf{F}$ is the radial heat flux $[\mathrm{W\,m^{-2}}]$, $H$ is the internal heating rate per kilogram of the cell $[\mathrm{W\,kg^{-1}}]$ and $\rho$ is the density of the planet structure. The entropy tables give a second density, which only the transport terms use ([the mass of a cell](energy_equation.md#the-mass-of-a-cell)). The capacitance multiplying $\partial S/\partial t$ is $\rho T$, not $\rho c_p$: the thermodynamic identity $T\,dS = c_p\,dT - (\alpha T/\rho)\,dP$ is enforced by the EOS lookups rather than by an explicit $c_p$ in the time-derivative term. Each finite-volume cell coincides with a material volume of constant mass; species fluxes (melt vs solid) may exist internally but their net mass flux through cell faces is zero.
 
 ### Semi-discrete finite-volume form
 

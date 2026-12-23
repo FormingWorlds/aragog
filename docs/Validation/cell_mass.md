@@ -2,7 +2,7 @@
 
 ## What this page checks
 
-This page checks the mass that Aragog gives to each cell of the mantle, and the heat that this mass stores and makes. The mass comes from the planet structure, and the solver multiplies it with the temperature to get the heat capacity of the cell ([The mass of a cell](../Explanations/energy_equation.md#the-mass-of-a-cell)). If the mass were wrong by 4 %, the magma ocean would take 4 % longer to cool, and a PROTEUS run would give a wrong time for the end of the magma ocean.
+This page checks the mass that Aragog gives to each cell of the mantle, and the heat that this mass stores and makes. The mass comes from the planet structure. The solver multiplies it with the temperature to get the heat that a change of the entropy needs ([The mass of a cell](../Explanations/energy_equation.md#the-mass-of-a-cell)). If the mass were wrong by 4 %, the magma ocean would take 4 % longer to cool, and a PROTEUS run would give a wrong time for the end of the magma ocean.
 
 Validation here means that we run the code on a case where we know the right answer from another source, and check that the code gives that answer. The source is an integral of the structure profile, a law that can be solved by hand, or a heat balance that we sum up outside the solver.
 
@@ -24,16 +24,16 @@ Each case says why the check exists, what it tests, how we know the right answer
 
 **How we know the right answer.** The test integrates $4\pi r^2 \rho$ over each cell itself, with its own quadrature of the stored profile. This follows from the definition of a mass.
 
-**Why it matters.** The heat capacity of the mantle is proportional to its mass. The table density makes the wet mantle 4.1 to 4.8 % too heavy, and the time to cool grows by the same amount.
+**Why it matters.** The heat that a mantle must lose to cool is proportional to its mass. The table density makes the wet mantle 4.1 to 4.8 % too heavy, so the same heat flow needs a longer time by the same amount.
 
 ![Cell mass over structure mass against pressure, 3 structures](../assets/validation/cell_mass_closure.svg#only-light)
 ![Cell mass over structure mass against pressure, 3 structures](../assets/validation/cell_mass_closure_dark.svg#only-dark)
 
-**How to read the plot.** Each panel shows 1 structure, with the pressure in the mantle from the surface (left) to the CMB (right). The vertical axis is the mass of a cell divided by the mass that the structure gives it. The points are the cells of the solver after the call, and they must lie on 1. The red lines show the mass that the table density would give at the start and at the end of the call. They are context: they show the error that this check excludes.
+**How to read the plot.** Each panel shows 1 structure, with the pressure in the mantle from the surface (left) to the CMB (right). The vertical axis is the mass of a cell divided by the mass that the structure gives it. The points are every 4th cell of the solver after the call, and they must lie on 1; the test checks every cell. The red lines show the mass that the table density would give at the start and at the end of the call. They are context: they show the error that this check excludes.
 
 ??? info "Test details"
     - Reference: the integral of the stored structure profiles (`tests/validation/data/mantle_structures.npz`, with the source files in `mantle_structures_provenance.json`).
-    - Tolerance: 0.2 % for each cell and 0.1 % for the mantle. The measured difference is at most 0.15 % for a cell and 0.011 % for the mantle.
+    - Tolerance: 0.2 % for each cell and 0.1 % for the mantle. The measured difference is at most 0.14 % for a cell and 0.009 % for the mantle.
     - Test id: `tests/test_cell_mass_validation.py::test_the_cell_masses_close_on_the_mantle_mass_of_the_structure`.
     - Command: `pytest tests/test_cell_mass_validation.py -k cell_masses_close`. It needs no downloaded tables.
 
@@ -66,22 +66,22 @@ Here $M$ is the mantle mass, $c = 1200$ J/(kg K) the specific heat, $R$ the plan
 
 ## The heat of the cells is the heat through the surface
 
-**Why this check exists.** Heat that leaves a cell must pass the surface. If the solver and the output disagree about the mass of a cell, heat appears or gets lost, and the energy budget of a run does not close.
+**Why this check exists.** The first case checks the mass that the output reports. The solver could still use another mass when it changes the entropy. The mantle would then cool too fast or too slowly for the heat that leaves its surface.
 
 **What it tests.** In the 3 calls of the first case no heat enters from the core and nothing heats the mantle. The heat that the cells lose must equal the heat that the surface radiates.
 
-**How we know the right answer.** Both sides come from the snapshots of the call, outside the solver. The loss of the cells is the sum of $m_i T_i\,\Delta S_i$ over the cells and snapshots, with the masses of the structure profile. The radiated heat is the integral of the surface flux over time. The conservation of energy makes both equal. The test repeats the sum with fewer snapshots to show that the sum has converged.
+**How we know the right answer.** Both sides come from the snapshots of the call, outside the solver. The loss of the cells is minus the sum of $m_i T_i\,\Delta S_i$ over the cells and snapshots, with the masses of the structure profile and the mean of $T_i$ between 2 snapshots. The radiated heat is the integral of the surface flux times the surface area over time. The conservation of energy makes both equal. The test repeats the sum with fewer snapshots to show that the sum converges.
 
-**Why it matters.** The same sum over the stored output of a PROTEUS run is the way to check the energy budget of a planet. It closes only when the output holds the mass that the solver used.
+**Why it matters.** The mass in the entropy equation sets how fast the magma ocean cools. The same sum over the stored output of a PROTEUS run checks the energy budget of a planet.
 
 ![Error of the heat balance against the number of snapshots](../assets/validation/cell_mass_heat_balance.svg#only-light)
 ![Error of the heat balance against the number of snapshots](../assets/validation/cell_mass_heat_balance_dark.svg#only-dark)
 
-**How to read the plot.** The horizontal axis is the number of snapshots in the sum. The vertical axis is the heat of the cells divided by the heat through the surface. Each marker shape is 1 structure. The black lines (white on a dark page) use the masses of the structure and must lie between the 2 dotted lines of the tolerance. The red lines use the table density: they stay 1.1 to 4.5 % above 1 for any number of snapshots, so more snapshots cannot repair a wrong mass.
+**How to read the plot.** The horizontal axis is the number of snapshots in the sum. The vertical axis is the heat of the cells divided by the heat through the surface. Each marker shape is 1 structure. The black lines (white on a dark page) use the masses of the structure and must lie between the 2 dotted lines, 0.5 % from 1. With every snapshot the test asks for 0.05 %. The red lines use the table density: they stay 1.1 to 4.5 % above 1 for any number of snapshots, so more snapshots cannot repair a wrong mass.
 
 ??? info "Test details"
     - Reference: conservation of energy, summed from the snapshots.
-    - Tolerance: 0.5 % with all snapshots and with every fourth one, and 0.05 % with all of them. The measured difference with all snapshots is 0.007 %, 0.032 % and 0.001 % for the wet molten, wet 80 % and dry structure.
+    - Tolerance: 0.5 % with every snapshot, every 4th and every 16th, and 0.05 % with every one. The difference must not grow with more snapshots. The measured difference with every snapshot is 0.005 %, 0.031 % and 0.001 % for the wet molten, wet 80 % and dry structure.
     - Test id: `tests/test_cell_mass_validation.py::test_the_heat_of_the_cells_is_the_heat_through_the_surface`; the plot comes from `tests/test_cell_mass_validation.py::test_the_plot_of_the_heat_balance`.
     - Command: `pytest tests/test_cell_mass_validation.py -k heat`. It needs no downloaded tables.
 
@@ -102,7 +102,7 @@ Here $M$ is the mantle mass, $c = 1200$ J/(kg K) the specific heat, $R$ the plan
 
 ??? info "Test details"
     - Reference: the silicate mass of the profile times the heating of the isotopes in `abe_solid.toml`.
-    - Tolerance: relative $10^{-10}$ between the water contents, and 0.1 % against the profile integral. The measured differences are 0 and 0.028 %.
+    - Tolerance: relative $10^{-10}$ between the water contents, and 0.1 % against the profile integral. The measured differences are 0 and 0.009 %.
     - Test id: `tests/test_cell_mass_validation.py::test_the_radiogenic_power_stays_when_water_leaves`.
     - Command: `pytest tests/test_cell_mass_validation.py -k radiogenic`. It needs no downloaded tables.
 

@@ -166,7 +166,7 @@ snapshot: out.nc
   tcore_change_exceeded                0  CMB-temperature change over limit or non-finite (0/1)
   Phi_global                      0.4200  mass-weighted melt fraction [-]
   E_state                     4.5000e+30  EOS-consistent enthalpy [J]
-  E_state_cons                4.4900e+30  frozen-mass enthalpy [J]
+  E_state_cons                4.4900e+30  structure-mass enthalpy [J]
   ...
 
   S_final: min=2.9000e+03, max=3.0000e+03 (120/120 finite)

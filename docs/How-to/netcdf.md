@@ -59,7 +59,7 @@ Variables are named verbatim after the `SolverOutput` field names, with their un
 | `vol` | `vol` | m³ | Per-shell volume |
 | `mass_stag` | `mass_stag` | kg | Per-shell mass from the planet structure |
 | `heating` | `heating` | W kg⁻¹ | Internal heating (radiogenic + tidal) |
-| `cap_stag` | `cap_stag` | kg K m⁻³ | Capacitance: `rho_stag` times `T_stag` |
+| `cap_stag` | `cap_stag` | kg K m⁻³ | Capacitance: `rho_stag` times the temperature that the solver blends between the phases; within the blending width of the solidus and the liquidus it differs from `T_stag` |
 
 #### Basic-node profiles (length $N+1$)
 
