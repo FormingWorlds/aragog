@@ -633,13 +633,13 @@ In this section $S_b$ is the entropy of the boundary and $\Delta S = S_\mathrm{l
 
 ### The JAX derivative of the property lookups
 
-**Why this check exists.** The melt fraction is a clip to $[0, 1]$. The JAX derivative of a plain `jnp.clip` is $\tfrac{1}{2}$ at both bounds. The slope of the temperature on a boundary is then wrong: it lies outside the slopes of both sides, and on the solidus it can even have the wrong sign.
+**Why this check exists.** The melt fraction is a clip to $[0, 1]$. The JAX derivative of a plain `jnp.clip` is $\tfrac{1}{2}$ at both bounds. The slope of the temperature on a boundary is then wrong: at the 2 pressures of the plot it lies outside the slopes of both sides, and on the solidus it can even have the wrong sign.
 
 **What it tests.** `jax.grad` in $S$ of 4 lookups of `EntropyEOS_JAX` (temperature, density, heat capacity, $(\partial T/\partial P)_S$) exactly on the solidus and on the liquidus, at 3, 8 and 140 GPa. Two more tests compare JAX derivatives with one-sided differences: one for the lookups and the blended properties at 8 and 140 GPa, and one for the rates of the solver with the bottom cell on a boundary.
 
 **How we know the right answer.** The tables are bilinear in $P$ and $S$. The slope in $S$ inside a table cell therefore follows from its 4 nodes. The test computes it in NumPy from the raw nodes, without the Aragog lookup and without automatic differentiation.
 
-**Why it matters.** CVODE solves each implicit time step with this Jacobian. A wrong slope does not change the equations, but it can cost extra iterations or a smaller step while a cell sits on a boundary.
+**Why it matters.** With the JAX Jacobian in use, CVODE solves each implicit time step with these derivatives. A wrong slope does not change the equations, but it can cost extra iterations or a smaller step while a cell sits on a boundary.
 
 ![Slope of the temperature in entropy around the solidus at 3 GPa and the liquidus at 8 GPa, from the raw tables and from JAX](../assets/validation/jax_phase_boundary_slope.svg#only-light){ width="80%" }
 ![Slope of the temperature in entropy around the solidus at 3 GPa and the liquidus at 8 GPa, from the raw tables and from JAX](../assets/validation/jax_phase_boundary_slope_dark.svg#only-dark){ width="80%" }

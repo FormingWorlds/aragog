@@ -231,8 +231,9 @@ def _bilinear_interp(
 def _melt_fraction_of(gphi: jax.Array, in_band: jax.Array) -> jax.Array:
     """``clip(gphi, 0, 1)`` with slope 1 where ``in_band`` holds and slope 0 elsewhere.
 
-    ``in_band`` decides whether the solidus (``gphi`` 0) and the liquidus (1) take the slope of
-    the mixture or of the pure phase; ``jnp.clip`` alone has slope 1/2 at both.
+    ``in_band``, of the shape of ``gphi``, decides whether the solidus (``gphi`` 0) and the
+    liquidus (1) take the slope of the mixture or of the pure phase; ``jnp.clip`` alone has
+    slope 1/2 at both.
     """
     return jnp.clip(gphi, 0.0, 1.0)
 
