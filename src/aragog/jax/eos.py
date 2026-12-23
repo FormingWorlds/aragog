@@ -227,13 +227,19 @@ def _bilinear_interp(
     return v00 * (1 - tp) * (1 - ts) + v10 * tp * (1 - ts) + v01 * (1 - tp) * ts + v11 * tp * ts
 
 
+@jax.custom_jvp
 def _melt_fraction_of(gphi: jax.Array, in_band: jax.Array) -> jax.Array:
     """``clip(gphi, 0, 1)`` with slope 1 where ``in_band`` holds and slope 0 elsewhere.
 
     ``in_band`` decides whether the solidus (``gphi`` 0) and the liquidus (1) take the slope of
     the mixture or of the pure phase; ``jnp.clip`` alone has slope 1/2 at both.
     """
-    return jnp.where(in_band, gphi, jax.lax.stop_gradient(jnp.clip(gphi, 0.0, 1.0)))
+    return jnp.clip(gphi, 0.0, 1.0)
+
+
+@_melt_fraction_of.defjvp
+def _melt_fraction_slope(primals, tangents):
+    return _melt_fraction_of(*primals), jnp.where(primals[1], tangents[0], 0.0)
 
 
 class StaticArray:
@@ -743,9 +749,8 @@ class EntropyEOS_JAX(eqx.Module):
         dS_phase = jnp.maximum(S_liq - S_sol, 1e-10)
         gphi = (S - S_sol) / dS_phase
 
-        # smth: blend weight (SPIDER util.c:get_smoothing); the width is a static float, so the
-        # if-branch is resolved at trace time. in_band: where the slopes are those of the
-        # mixture; a zero width has weight 1 on both bounds.
+        # smth: SPIDER util.c:get_smoothing; the width is static, so tracing takes the branch.
+        # in_band: where the slope is that of the mixture; zero width has weight 1 on both bounds.
         if matprop_smooth_width > 0:
             in_band = (gphi > 0.0) & (gphi < 1.0)
             smth = jnp.where(
