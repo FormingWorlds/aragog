@@ -743,10 +743,9 @@ class EntropyEOS_JAX(eqx.Module):
         dS_phase = jnp.maximum(S_liq - S_sol, 1e-10)
         gphi = (S - S_sol) / dS_phase
 
-        # smth: matprop_smooth_width blend factor
-        # (SPIDER util.c:get_smoothing). matprop_smooth_width is a static
-        # Python float here, so the if-branch is resolved at trace time.
-        # in_band: where the slopes are those of the mixture; a zero width has weight 1 on the bounds
+        # smth: blend weight (SPIDER util.c:get_smoothing); the width is a static float, so the
+        # if-branch is resolved at trace time. in_band: where the slopes are those of the
+        # mixture; a zero width has weight 1 on both bounds.
         if matprop_smooth_width > 0:
             in_band = (gphi > 0.0) & (gphi < 1.0)
             smth = jnp.where(

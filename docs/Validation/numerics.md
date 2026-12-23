@@ -632,7 +632,7 @@ In this section $S_b$ is the entropy of the boundary and $\Delta S = S_\mathrm{l
 
 ### The JAX derivative of the property lookups
 
-**Why this check exists.** The melt fraction is a clip to $[0, 1]$. Automatic differentiation of a plain `jnp.clip` gives the slope $\tfrac{1}{2}$ at both bounds, and the lookups multiply it by the value of the pure phase alone. The result lies outside both one-sided slopes: $-0.182$ K$^2$ kg J$^{-1}$ for $(\partial T/\partial S)_P$ on the solidus at 3 GPa, where the 2 sides have $+0.026$ and $+0.114$, and $+0.599$ on the liquidus at 8 GPa, where they have $0.117$ and $0.359$.
+**Why this check exists.** The melt fraction is a clip to $[0, 1]$. Automatic differentiation of a plain `jnp.clip` gives the slope $\tfrac{1}{2}$ at both bounds. The temperature lookup then adds $\mp T_b/(2\,\Delta S)$ to the slope of the pure phase (minus on the solidus, plus on the liquidus, $T_b$ the temperature on the boundary), which lies outside both one-sided slopes: $-0.182$ K$^2$ kg J$^{-1}$ for $(\partial T/\partial S)_P$ on the solidus at 3 GPa, where the 2 sides have $+0.026$ and $+0.114$, and $+0.599$ on the liquidus at 8 GPa, where they have $0.117$ and $0.359$.
 
 **What it tests.** `jax.grad` in $S$ of 4 lookups of `EntropyEOS_JAX` (temperature, density, heat capacity, $(\partial T/\partial P)_S$) at the exact entropy of the solidus and of the liquidus, at 3, 8 and 140 GPa. A second test compares the derivative of all lookups and blended properties with a one-sided difference. A third test does the same for the core cooling rate and the entropy rate of the bottom cell, the 2 rates of the Jacobian that see the bottom cell on a boundary.
 

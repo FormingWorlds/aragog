@@ -333,7 +333,7 @@ class EntropyPhaseEvaluator:
 
         # smth: matprop_smooth_width blend factor (SPIDER util.c:get_smoothing)
         smth = blend_weight(gphi, smw)
-        # in_band: where the slope is that of the mixture; a zero width has weight 1 on the bounds
+        # in_band: where the slope is that of the mixture; a zero width has weight 1 on both bounds
         if smw > 0:
             in_band = (gphi > 0.0) & (gphi < 1.0)
             sech2 = 1.0 - np.tanh(np.where(gphi > 0.5, gphi - 1.0, gphi) / smw) ** 2
