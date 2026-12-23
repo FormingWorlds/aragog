@@ -457,10 +457,48 @@ def test_a_core_cools_and_melts_where_its_melting_point_rises_outward(outward):
     assert state.result.inner_core == 0.0
 
 
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(('alpha', 'drop'), [(9e-5, 20.0), (1.2e-4, 60.0)])
+def test_the_iron_outside_the_inner_core_holds_no_iron_solid(alpha, drop):
+    """Where ``T*(r)`` rises outward the inner core melts from its centre, over the range of
+    ``T*`` inside it, while iron nearer to the CMB would still be solid. The solid is the iron
+    of the inner core with ``T* > T``, against a sum over 20000 layers to 2e-3 of the core, and
+    1 call to the highest ``T*`` inside takes ``C_sec dT`` and all its latent heat."""
+    budget = _budget({**SMALL, 'alpha': alpha}, 0.02)
+    p, state = budget.profiles, _state(budget, 0.02, n_shells=200)
+    path, total = state.path, state.path.shells.mass.sum()
+    t_min = path.t_first - drop
+    _call(budget, state, path.t_first + 5.0, t_min)
+    held, t_melt, shift = path.held(t_min)
+    r = np.linspace(0.0, p.r_cmb, 20001)
+    below = np.asarray(jax.vmap(p.enclosed_mass)(r))
+    mid = 0.5 * (r[1:] + r[:-1])
+    star = np.asarray(jax.vmap(lambda x: IronMeltingCurve.t_melt_pure(p.pressure(x)))(mid))
+    star = star / np.asarray(jax.vmap(lambda x: p.adiabat(x, 1.0))(mid))
+    inside = below[1:] <= held
+    low, high = star[inside].min(), star[inside].max()
+    assert held > 0.1 * total and shift == 0.0 and star.max() > high + 0.5 > low + 1.0
+    assert t_melt == pytest.approx(low, abs=0.01)
+    for t in np.linspace(low - 0.5, min(high, low + 4.9), 12):
+        want = np.diff(below)[inside & (star > t)].sum()
+        assert path.solid(t, t_min) == pytest.approx(want, abs=2e-3 * total)
+    end = high + 0.02
+    taken = _call(
+        budget, _again(SimpleNamespace(budget=budget, path=path, t_min=t_min)), t_min, end
+    )
+    secular = float(budget.secular_capacity()) * (end - t_min)
+    assert path.melt.t[-1] > end and taken == pytest.approx(secular + L * held, rel=1e-9)
+    cap = lambda t: float(budget.effective_capacity(t))  # noqa: E731
+    cuts = np.r_[t_min, path.melt.t[(path.melt.t > t_min) & (path.melt.t < end)], end]
+    parts = [quad(cap, a, b, epsrel=1e-9)[0] for a, b in zip(cuts, cuts[1:])]
+    assert math.fsum(parts) == pytest.approx(taken, rel=1e-6)
+
+
 def test_a_call_that_ends_with_iron_far_above_its_melting_point_stops(outward):
-    """The centre melts first in the core with a rise of 36 K. A call can end with its iron up
-    to 5 K above its melting point; past that it stops with a ValueError that no caller takes
-    for a failed solve. With a rise of 0.9 K no state is that far."""
+    """The centre melts first in the core with a rise of 36 K, while the iron of the inner core
+    nearer to its surface stays solid. A call can end with iron at the centre up to 5 K above
+    its melting point; past that it stops with a ValueError that no caller takes for a failed
+    solve. With a rise of 0.9 K no state is that far."""
     f = outward
     t_full, centre = float(f.path.melt.t[-1]), _t_star(f.budget.profiles, 0.0)
     state = _again(f)
@@ -468,7 +506,7 @@ def test_a_call_that_ends_with_iron_far_above_its_melting_point_stops(outward):
         _call(f.budget, state, state.result.t_core, t)
     if not f.rising:
         return
-    assert state.result.inner_core == f.state.result.inner_core
+    assert 0.5 < state.result.inner_core / f.state.result.inner_core < 0.95
     with pytest.raises(snow.MeltOrderError, match=r'5\.1 K above its melting point') as stop:
         _call(f.budget, state, state.result.t_core, centre + 5.1)
     assert not isinstance(stop.value, RuntimeError)
@@ -697,6 +735,43 @@ def test_the_heat_of_a_core_does_not_depend_on_its_calls(size, log_x, drop, turn
     want = float(budget.secular_capacity()) * (end - top) - released
     scale = sum(map(abs, heat)) + path.released_at(low)
     assert math.fsum(heat) == pytest.approx(want, abs=1e-11 * scale + 1e-9 * L)
+
+
+@pytest.mark.physics_invariant
+@settings(max_examples=40, deadline=None, derandomize=True)
+@given(
+    size=st.floats(0.0, 1.0),
+    steep=st.floats(1.0, 3.0),
+    part=st.floats(1e-3, 1.0),
+    at=st.lists(st.floats(0.0, 1.0), min_size=1, max_size=5),
+)
+def test_the_solid_of_an_inner_core_is_its_iron_below_the_melting_point(size, steep, part, at):
+    """For any core size, expansivity up to 3 times that of the core, and inner core: the solid
+    is the mass of the shells inside it with ``T* > T``, to the 2 shells that hold ``T`` and the
+    surface. It is whole up to the start of the melting, 0 above the highest ``T*`` inside, and
+    never grows with ``T``."""
+    core = _scaled(size)
+    budget = _budget({**core, 'alpha': steep * core['alpha']}, 0.02)
+    shells = snow.SnowShells.from_profiles(budget.profiles, budget.melting_curve, n_shells=64)
+    whole, total = snow.MeltCurve(shells), shells.mass.sum()
+    held = part * total
+    melt, star = whole.within(held), shells.t_iron / shells.ratio
+    room = np.clip(held - np.r_[0.0, np.cumsum(shells.mass)[:-1]], 0.0, shells.mass)
+    low, high = float(whole.t[0]), float(whole.t[-1])
+
+    def solid(t):
+        return min(held, float(melt.mass(t)))
+
+    temps = sorted(low + u * (high - low) for u in at)
+    for t in temps:
+        near = np.sum(room[np.abs(star - t) <= np.abs(np.gradient(star))])
+        slack = near + 2.0 * room.max()
+        assert solid(t) == pytest.approx(room[star > t].sum(), abs=slack)
+    assert np.all(np.diff([solid(t) for t in temps]) <= 1e-12 * total)
+    t_melt = melt.temperature(held)
+    assert solid(t_melt) == pytest.approx(held, rel=1e-9)
+    top = float(np.max(whole.star[: int(np.searchsorted(whole.inside, held)) + 1]))
+    assert solid(top + 1e-6) <= 1e-9 * total
 
 
 _NOT_A_MARK = st.one_of(
