@@ -9,7 +9,7 @@ The test then checks that the code matches that answer inside a stated numerical
 Known answers come from analytical limits, physical conservation laws, published benchmark studies, or independent second code paths.
 If these numerical methods are wrong, the mantle calculates incorrect temperatures, melt fractions, and boundary heat fluxes.
 Those errors then propagate directly into atmospheric outgassing, planet contraction, and orbital evolution in PROTEUS.
-The page has 4 groups of checks: the solver and conservation tests, the phase-boundary rate controller, the smooth switch of the mixing-length law at zero entropy gradient, and the slopes in entropy on the solidus and the liquidus.
+The page has 4 groups of checks: the [solver and conservation tests](#test-categories), the [phase-boundary rate controller](#phase-boundary-rate-controller-verification), the [smooth switch of the mixing-length law](#the-switch-at-zero-entropy-gradient) at zero entropy gradient, and the [slopes in entropy on the solidus and the liquidus](#slopes-in-entropy-on-the-solidus-and-the-liquidus).
 Each case below states why the check exists, what it tests, how we know the right answer, and why it matters.
 The box "Test details" at the end of each case gives the reference, the tolerance, the test id, and the test command.
 
@@ -23,7 +23,7 @@ Exercise `EntropyEOS` and `EntropyPhaseEvaluator`:
 
 - Property lookups (temperature, density, heat capacity, thermal expansivity, isentropic temperature gradient) at on-grid and off-grid $(P, S)$ points.
 - Solidus and liquidus entropy lookups against the reference `solidus_P-S.dat` and `liquidus_P-S.dat` files.
-- Melt fraction $\phi(P, S)$: monotone in $S$, clipped to $[0, 1]$, continuous through the solidus and liquidus crossings (its slope in $S$ jumps there).
+- Melt fraction $\phi(P, S)$: inside $[0, 1]$ at the sampled pressures. The slopes of the properties on the solidus and the liquidus have [their own cases](#slopes-in-entropy-on-the-solidus-and-the-liquidus).
 - The two-stage SPIDER-parity blend (cubic-Hermite or tanh smoothing followed by `combine_matprop`) for density, heat capacity, and viscosity.
 - The latent-blend $c_p$ method against the linear blend.
 
@@ -216,10 +216,10 @@ The standard installation includes CVODE. Some tests also require the SPIDER-for
 
 ## Physical constraints checked
 
-The suite asserts the following physical invariants on every solver-driven test run:
+The solver tests assert the following physical invariants:
 
 1. **Temperature positivity.** $T > 0$ everywhere at all integration times. EOS lookups outside the table domain raise rather than silently extrapolating.
-2. **Melt fraction bounds.** $0 \le \phi \le 1$ by the clip; the assertion runs at every staggered node.
+2. **Melt fraction bounds.** $0 \le \phi \le 1$ at every staggered node, by the clip.
 3. **Pressure positivity and monotonicity.** $P(r)$ is positive and decreases monotonically from CMB to surface.
 4. **Entropy gradient continuity.** $\partial S/\partial r$ and the resulting fluxes are $C^0$ through the solidus and liquidus crossings (the smoothing functions enforce this).
 5. **Energy conservation.** Within the integrator tolerance, $\Delta E_\mathrm{th}$ matches the time-integrated boundary fluxes plus internal heating sources.
@@ -626,15 +626,16 @@ In this section $x = -\partial S/\partial r$, and $a$ is the factor of the invis
 ## Slopes in entropy on the solidus and the liquidus
 
 A property of a cell has a kink where the entropy $S$ crosses the solidus or the liquidus: the slope in $S$ on the side of the mixture differs from the slope on the side of the pure phase.
-Exactly on a boundary the code must return one of the two, and [it takes the pure phase](../Explanations/phase_transitions.md#slopes-in-entropy-on-the-solidus-and-the-liquidus).
-The 2 cases below check the JAX derivative of the property lookups and the slope that the core boundary condition uses.
-In this section $S_b$ is the entropy of the boundary and $\Delta S = S_\mathrm{liq} - S_\mathrm{sol}$ the width of the melting interval.
+The solver needs one value exactly on a boundary, and with a positive blend width [it takes the side of the pure phase](../Explanations/phase_transitions.md#slopes-in-entropy-on-the-solidus-and-the-liquidus).
+The first case checks the JAX derivative of the property lookups, which the implicit solver uses.
+The second case checks the slope that turns the cooling rate of the core into the entropy rate of the node at the core-mantle boundary (CMB).
+In this section $S_b$ is the entropy of the boundary and $\Delta S = S_\mathrm{liq} - S_\mathrm{sol}$ the width of the melting interval, both in J kg$^{-1}$ K$^{-1}$.
 
 ### The JAX derivative of the property lookups
 
-**Why this check exists.** The melt fraction is a clip to $[0, 1]$. Automatic differentiation of a plain `jnp.clip` gives the slope $\tfrac{1}{2}$ at both bounds. The temperature lookup then adds $\mp T_b/(2\,\Delta S)$ to the slope of the pure phase (minus on the solidus, plus on the liquidus, $T_b$ the temperature on the boundary), which lies outside both one-sided slopes: $-0.182$ K$^2$ kg J$^{-1}$ for $(\partial T/\partial S)_P$ on the solidus at 3 GPa, where the 2 sides have $+0.026$ and $+0.114$, and $+0.599$ on the liquidus at 8 GPa, where they have $0.117$ and $0.359$.
+**Why this check exists.** The melt fraction is a clip to $[0, 1]$. The JAX derivative of a plain `jnp.clip` is $\tfrac{1}{2}$ at both bounds. The slope of the temperature on a boundary is then wrong: it lies outside the slopes of both sides, and on the solidus it can even have the wrong sign.
 
-**What it tests.** `jax.grad` in $S$ of 4 lookups of `EntropyEOS_JAX` (temperature, density, heat capacity, $(\partial T/\partial P)_S$) at the exact entropy of the solidus and of the liquidus, at 3, 8 and 140 GPa. A second test compares the derivative of all lookups and blended properties with a one-sided difference. A third test does the same for the core cooling rate and the entropy rate of the bottom cell, the 2 rates of the Jacobian that see the bottom cell on a boundary.
+**What it tests.** `jax.grad` in $S$ of 4 lookups of `EntropyEOS_JAX` (temperature, density, heat capacity, $(\partial T/\partial P)_S$) exactly on the solidus and on the liquidus, at 3, 8 and 140 GPa. Two more tests compare JAX derivatives with one-sided differences: one for the lookups and the blended properties at 8 and 140 GPa, and one for the rates of the solver with the bottom cell on a boundary.
 
 **How we know the right answer.** The tables are bilinear in $P$ and $S$. The slope in $S$ inside a table cell therefore follows from its 4 nodes. The test computes it in NumPy from the raw nodes, without the Aragog lookup and without automatic differentiation.
 
@@ -643,34 +644,42 @@ In this section $S_b$ is the entropy of the boundary and $\Delta S = S_\mathrm{l
 ![Slope of the temperature in entropy around the solidus at 3 GPa and the liquidus at 8 GPa, from the raw tables and from JAX](../assets/validation/jax_phase_boundary_slope.svg#only-light){ width="80%" }
 ![Slope of the temperature in entropy around the solidus at 3 GPa and the liquidus at 8 GPa, from the raw tables and from JAX](../assets/validation/jax_phase_boundary_slope_dark.svg#only-dark){ width="80%" }
 
-**How to read the plot.** The x axis is the distance of the entropy from the boundary in thousandths of the melting interval, and the y axis the slope of the temperature lookup. The solid line is the slope of the pure-phase table, the dashed line that of the mixture. The circles are the JAX derivative. At 0 the circle lies on the solid line in both panels.
+**How to read the plot.** The x axis is the distance of the entropy from the boundary in thousandths of the melting interval. The y axis is the slope of the temperature lookup. The solid line is the slope of the pure-phase table, the dashed line that of the mixture. The circles are the JAX derivative. At 0 the circle must lie on the solid line.
 
 ??? info "Test details"
     - Reference: the slope of the bilinear table cell from the 4 raw nodes of the SPIDER-format test tables
-    - Tolerance: $10^{-9}$ of the larger of the 2 one-sided slopes; the slope of the mixture and the mean of both sides miss the pure slope by more than $10^{-3}$. At 8 GPa on the solidus and at 140 GPa on both boundaries the pure-phase table is constant in $S$, so the right slope there is 0. The one-sided differences agree to $10^{-3}$
-    - Test id: `tests/test_jax_phase_boundary_slope.py::test_jax_lookup_slopes_on_a_phase_boundary_are_those_of_the_raw_table`, `tests/test_jax_phase_boundary_slope.py::test_property_slopes_at_a_phase_boundary_are_those_of_the_pure_phase`, `tests/test_jax_phase_boundary_slope.py::test_core_module_rate_slope_at_a_phase_boundary_is_that_of_the_pure_phase`
-    - Command: `ARAGOG_TEST_EOS_DIR=... pytest tests/test_jax_phase_boundary_slope.py`
+    - A plain clip adds $\mp T_b/(2\,\Delta S)$ to the slope of the pure phase (minus on the solidus, plus on the liquidus, $T_b$ the temperature on the boundary in K). For $(\partial T/\partial S)_P$ in K$^2$ kg J$^{-1}$:
+
+        | Boundary | Pressure | Pure side | Mixture side | Plain clip |
+        |---|---|---|---|---|
+        | solidus | 3 GPa | 0.026 | 0.114 | $-0.182$ |
+        | liquidus | 8 GPa | 0.359 | 0.117 | 0.599 |
+
+    - Tolerance: $10^{-9}$ of the larger of the 2 one-sided slopes; the slope of the mixture and the mean of both sides miss the pure slope by more than $10^{-3}$. The one-sided differences agree to $10^{-3}$. At 8 GPa on the solidus and at 140 GPa on both boundaries the cell of the pure-phase table is constant in $S$, so the right slope there is 0
+    - Test id: `tests/test_jax_phase_boundary_slope.py::test_jax_lookup_slopes_on_a_phase_boundary_are_those_of_the_raw_table`, `tests/test_jax_phase_boundary_slope.py::test_property_slopes_at_a_phase_boundary_are_those_of_the_pure_phase`, `tests/test_jax_phase_boundary_slope.py::test_core_module_rate_slope_at_a_phase_boundary_is_that_of_the_pure_phase`, `tests/test_phase_boundary_slope_unit.py::test_the_jax_lookup_has_the_slope_of_the_pure_table_on_a_phase_boundary`
+    - Command: `ARAGOG_TEST_EOS_DIR=... pytest tests/test_jax_phase_boundary_slope.py tests/test_phase_boundary_slope_unit.py`
 
 ### The slope that links the core to its boundary node
 
-**Why this check exists.** The core-mantle boundary (CMB) node cools at the rate of the core. The core boundary condition divides that rate by the slope $(\partial T/\partial S)_P$ of the blended temperature to get the entropy rate of the node. The slope is a sum of a mixture term and a pure-phase term. If both terms count on a boundary, the sum is too large: 0.2126 instead of 0.1542 K$^2$ kg J$^{-1}$ on the liquidus at 8 GPa, which makes the entropy rate of that node 27 % too small.
+**Why this check exists.** The CMB node must cool at the rate of the core. The boundary condition divides that rate by the slope $(\partial T/\partial S)_P$ of the blended temperature to get the entropy rate of the node. The slope is the sum of a mixture term and a pure-phase term. If both terms count on a boundary, the sum is too large: 0.2126 instead of 0.1542 K$^2$ kg J$^{-1}$ on the liquidus at 8 GPa, which makes the entropy rate of the node 27 % too small.
 
-**What it tests.** `temperature_slope` of the NumPy evaluator and of the JAX phase state at the exact entropy of the solidus and of the liquidus, at 3, 8 and 140 GPa, with the default width of 0.01. A further test on synthetic tables checks that the slope equals the JAX derivative of the blended temperature on both boundaries, with the default width and with a width of 0.
+**What it tests.** `temperature_slope` of the NumPy evaluator and of the JAX phase state exactly on the solidus and on the liquidus, at 3, 8 and 140 GPa, with the default blend width of 0.01. A second test puts the CMB node of a solver on each boundary and divides the core cooling rate by the entropy rate of the node. A third test uses synthetic tables and also covers a width of 0.
 
-**How we know the right answer.** On a boundary the blend weight is $\tfrac{1}{2}$, so the limit from the pure side is $\tfrac{1}{2} T/c_p$. The test reads $T$ and $c_p$ from the raw nodes of the pure-phase table.
+**How we know the right answer.** On a boundary the pure phase has the weight $\tfrac{1}{2}$, and the mixture temperature is constant on the pure side. So the limit from the pure side is $T/(2\,c_p)$, with the temperature $T$ in K and the heat capacity $c_p$ in J kg$^{-1}$ K$^{-1}$. The test reads both from the raw nodes of the pure-phase table. On the synthetic tables $T/c_p$, the slope of the table and the slope of the mixture are 3 different known numbers.
 
-**Why it matters.** This slope is part of the equations: a wrong value changes the rate of the entropy gradient at the CMB, and with it the heat flow out of the core in later steps. It acts only while the CMB node is exactly on a boundary, which needs an entropy equal to the boundary value to the last bit.
+**Why it matters.** This slope is part of the equations: a wrong value changes the rate of the entropy gradient at the CMB, and with it the heat flow out of the core in later steps. It acts only while the melt coordinate of the CMB node is exactly 0 or 1.
 
 ![Slope of the blended temperature around the solidus and the liquidus at 8 GPa, in the NumPy and the JAX code, with the raw-table value on the boundary](../assets/validation/phase_boundary_temperature_slope.svg#only-light){ width="80%" }
 ![Slope of the blended temperature around the solidus and the liquidus at 8 GPa, in the NumPy and the JAX code, with the raw-table value on the boundary](../assets/validation/phase_boundary_temperature_slope_dark.svg#only-dark){ width="80%" }
 
-**How to read the plot.** The axes are those of the plot above, over a range of 4 blend widths on each side. The lines are the NumPy slope: one on the side of the mixture, one on the side of the pure phase, with the boundary itself. The circles are the JAX slope. The cross is $\tfrac{1}{2} T/c_p$ from the raw table; the pure-phase line ends in it. The slope rises from there to the full $T/c_p$ within a few widths.
+**How to read the plot.** The x axis is that of the plot above, over 4 blend widths on each side. The y axis is `temperature_slope`. The lines are the NumPy slope: one on the side of the mixture, one on the side of the pure phase, which includes the boundary itself. The circles are the JAX slope. The cross is $T/(2\,c_p)$ from the raw table. At 0 the pure-phase line and the circle must meet the cross. A few widths into the pure phase the slope is close to $T/c_p$.
 
 ??? info "Test details"
-    - Reference: $\tfrac{1}{2} T/c_p$ from the raw nodes of the SPIDER-format test tables; the weight $\tfrac{1}{2}$ is that of SPIDER `get_smoothing` (`util.c`) at $g = 0$ and $g = 1$
-    - Tolerance: relative $10^{-9}$ in both codes; the slope from the side of the mixture and the sum of both sides miss it by more than 1 %
-    - Test id: `tests/test_jax_phase_boundary_slope.py::test_temperature_slope_on_a_phase_boundary_is_that_of_the_pure_phase_table`, `tests/test_cmb_closure_slope.py::test_the_slope_on_a_phase_boundary_is_the_derivative_of_the_blend`
-    - Command: `ARAGOG_TEST_EOS_DIR=... pytest tests/test_jax_phase_boundary_slope.py tests/test_cmb_closure_slope.py -k boundary`
+    - Reference: $T/(2\,c_p)$ from the raw nodes of the SPIDER-format test tables; the weight $\tfrac{1}{2}$ is that of SPIDER `get_smoothing` (`util.c`) at melt coordinates 0 and 1. The synthetic tables have $T = a(P) + k S$ with $k = 0.2$, $c_p = T/0.3$ and a melt that is 1000 K hotter, over a melting interval of 3000 J kg$^{-1}$ K$^{-1}$
+    - Tolerance: relative $10^{-9}$ in both codes, and $10^{-5}$ for the ratio of the 2 rates of the solver; the slope from the side of the mixture and the sum of both sides miss it by more than 1 %
+    - Limit: $T/c_p$ can differ from the slope of the temperature table ([limits of the slope closure](../Explanations/core_bc.md#limits-of-the-slope-closure)). On the liquidus at 8 GPa half the slope of the table is 0.180 and $T/(2\,c_p)$ is 0.154 K$^2$ kg J$^{-1}$
+    - Test id: `tests/test_jax_phase_boundary_slope.py::test_temperature_slope_on_a_phase_boundary_is_that_of_the_pure_phase_table`, `tests/test_jax_phase_boundary_slope.py::test_the_boundary_node_follows_the_core_with_the_pure_phase_slope`, `tests/test_phase_boundary_slope_unit.py::test_the_blend_has_one_slope_on_a_phase_boundary`
+    - Command: `ARAGOG_TEST_EOS_DIR=... pytest tests/test_jax_phase_boundary_slope.py tests/test_phase_boundary_slope_unit.py`
 
 [^cite-ruedas2017]: T. Ruedas, *[Radioactive heat production of six geologically important nuclides](https://doi.org/10.1002/2017GC006997)*, Geochemistry, Geophysics, Geosystems, 18, 3530–3541, 2017. [SciX](https://scixplorer.org/abs/2017GGG....18.3530R/abstract).
 [^cite-jacobsen2008]: B. Jacobsen, Q.-Z. Yin, F. Moynier, Y. Amelin, A. N. Krot, K. Nagashima, I. D. Hutcheon, H. Palme, *[26Al-26Mg and 207Pb-206Pb systematics of Allende CAIs: Canonical solar initial 26Al/27Al ratio reinstated](https://doi.org/10.1016/j.epsl.2008.05.003)*, Earth and Planetary Science Letters, 272, 353-364, 2008. [SciX](https://scixplorer.org/abs/2008E%26PSL.272..353J/abstract).

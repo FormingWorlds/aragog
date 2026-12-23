@@ -128,6 +128,27 @@ g = 0.9: T = 5956 K, c_p/T times the slope = 0.897
 
 Near the solidus $c_p/T$ would make the node cool 13 % too fast, and near the liquidus 10 % too slowly. In the middle of the mush the 2 agree. The closure divides by the slope, so the node cools at the core rate everywhere.
 
+Now put the node exactly on the solidus and on the liquidus. On a boundary the lookups of `eos` read the table of the pure phase, so you can compare the slope with both heat capacities:
+
+```python
+S_edge, P_edge = np.array([S_sol, S_liq]), np.full(2, P_cmb)
+node.set_pressure(P_edge)
+node.set_entropy(S_edge)
+node.update()
+slope = node.temperature_slope()
+blend = node.heat_capacity() / node.temperature() * slope
+pure = eos.heat_capacity(P_edge, S_edge) / eos.temperature(P_edge, S_edge) * slope
+for name, b, p in zip(('solidus', 'liquidus'), blend, pure):
+    print(f'{name}: c_p/T times the slope = {b:.3f}, with c_p of the pure phase {p:.3f}')
+```
+
+```text
+solidus: c_p/T times the slope = 5.775, with c_p of the pure phase 0.500
+liquidus: c_p/T times the slope = 1.150, with c_p of the pure phase 0.500
+```
+
+The slope on a boundary is half of $T/c_p$ of the pure phase, because the pure phase has half of the weight in the blend there ([why the pure side](../Explanations/phase_transitions.md#slopes-in-entropy-on-the-solidus-and-the-liquidus)). The $c_p$ of the blend holds half of the latent heat of the mush, so with it the node would cool almost 6 times too fast on the solidus.
+
 ## 3. Run one call and read the ledger
 
 Every cell starts at $g = 0.9$ at its own pressure. After the call the solver compares the core heat change with the CMB heat $q$ of the call (J), which the explanation calls $\Delta E_\text{cmb}$, and stores the result in `solver.cmb_ledger`: the miss `r`, the bound `bound` from the solver tolerances, `rel`, the largest relative difference of the slope of the tabulated temperature from the closure slope, and `excluded`, true when the call went through a table cell where the temperature does not rise with entropy (a padded cell, for example), so that the check was skipped.

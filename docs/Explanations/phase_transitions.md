@@ -4,36 +4,35 @@ Aragog handles solid, liquid, and mixed (partially molten) phases through the `E
 
 ## Melt fraction
 
-The melt mass fraction in the entropy formulation is
+The melt coordinate $g$ is the position of a cell in the melting interval at its pressure $P$. The melt mass fraction $\phi$ is this coordinate, clipped to $[0, 1]$:
 
 $$
-\phi(P, S) = \mathrm{clip}\!\left(\frac{S - S_\mathrm{sol}(P)}{S_\mathrm{liq}(P) - S_\mathrm{sol}(P)},\ 0,\ 1\right),
+g = \frac{S - S_\mathrm{sol}(P)}{S_\mathrm{liq}(P) - S_\mathrm{sol}(P)}, \qquad \phi(P, S) = \mathrm{clip}(g,\ 0,\ 1),
 $$
 
-with $S_\mathrm{sol}(P)$ and $S_\mathrm{liq}(P)$ the solidus and liquidus entropies. The clip is a hard clip, in the NumPy and in the JAX code. So $\phi$ is continuous in $S$, but its slope jumps at both boundaries: it is $1/(S_\mathrm{liq} - S_\mathrm{sol})$ in the mushy zone and 0 outside it. The smooth step of the properties across a boundary comes from the weight $\mathrm{smth}$ of the [two-stage blend](#two-stage-spider-parity-blend), not from $\phi$. The chemical-mixing flux uses its own smooth clip of the melt coordinate ([Two-phase flow](two_phase_flow.md)).
+with $S$ the entropy of the cell, and $S_\mathrm{sol}$ and $S_\mathrm{liq}$ the solidus and liquidus entropies (all in J kg$^{-1}$ K$^{-1}$). The clip is a hard clip, in the NumPy and in the JAX code. So $\phi$ is continuous in $S$, but its slope jumps at both boundaries: it is $1/(S_\mathrm{liq} - S_\mathrm{sol})$ in the mushy (partly molten) zone and 0 outside it. The smooth step of the properties across a boundary comes from the weight $\mathrm{smth}$ of the [two-stage blend](#two-stage-spider-parity-blend), not from $\phi$. The [chemical-mixing flux](two_phase_flow.md#chemical-mixing-of-melt-fraction) uses its own smooth clip of $g$.
 
 ## Slopes in entropy on the solidus and the liquidus
 
-Which slope does a property have in a cell whose entropy lies exactly on the solidus or the liquidus? The slope from the mushy side and the slope from the pure side differ there. Two parts of the solver need one value: the JAX Jacobian, which CVODE uses to solve its implicit step, and the core boundary condition, which divides the core cooling rate by $(\partial T/\partial S)_P$ to get the entropy rate of the core-mantle boundary (CMB) node.
+Which slope does a property have in a cell that sits exactly on the solidus or the liquidus? The slopes on the mushy side and on the pure side differ. Two parts of the solver need one value, and both take the pure side.
 
-Aragog takes the slope of the pure phase, because the property lookups read the pure-phase table on a boundary:
+**The JAX derivative of the lookups.** CVODE solves each implicit time step with a Jacobian from JAX. On a boundary the derivative of $\phi$ in $S$ is 0, so the temperature, the density, the heat capacity and $(\partial T/\partial P)_S$ have the slope of their pure-phase table.
 
-- **Lookups of `EntropyEOS_JAX`** (temperature, density, heat capacity, $(\partial T/\partial P)_S$, expansivity). The derivative of $\phi$ in $S$ is 0 on both boundaries, so the derivative of the property is the slope of the pure-phase table.
-- **Blended temperature of the phase evaluator** (`temperature_slope` in the NumPy and in the JAX code). The weight $\mathrm{smth}$ is $\tfrac{1}{2}$ on a boundary. From the pure side the two-phase temperature is constant and only the single-phase term changes, so
+**The slope that links the core to the mantle.** The node at the core-mantle boundary (CMB) cools at the rate of the core. The boundary condition divides that rate by [`temperature_slope`](core_bc.md#the-entropy-slope-at-the-cmb-node) to get the entropy rate of the node. For the pure phase it uses the thermodynamic $T/c_p$, which can [differ from the slope of the table](core_bc.md#limits-of-the-slope-closure). On a boundary the pure phase has the weight $\tfrac{1}{2}$, and the two-phase temperature does not change on the pure side, so
 
 $$
-\left(\frac{\partial T}{\partial S}\right)_P = \frac{1}{2}\,\frac{T}{c_p},
+\left(\frac{\partial T}{\partial S}\right)_P = \frac{T}{2\,c_p},
 $$
 
-with $T$ in K and $c_p$ in J kg$^{-1}$ K$^{-1}$ from the pure-phase table on the boundary. A few widths away from the boundary, in the pure phase, the slope is the full $T/c_p$. From the mushy side the limit is $\tfrac{1}{2}(T_\mathrm{liq} - T_\mathrm{sol})/(S_\mathrm{liq} - S_\mathrm{sol})$.
+with $T$ in K and $c_p$ in J kg$^{-1}$ K$^{-1}$ from the pure-phase table. A few blend widths into the pure phase the slope is $T/c_p$. From the mushy side the limit is $\tfrac{1}{2}(T_\mathrm{liq} - T_\mathrm{sol})/(S_\mathrm{liq} - S_\mathrm{sol})$.
 
-Limits:
+**Limits.**
 
-- With a width of 0 the weight is 1 on the closed interval $0 \le g \le 1$, so the blended properties on a boundary, and their slopes, are those of the mixture. A configuration cannot set this width; a direct call can.
-- The rule acts only where the entropy equals the boundary value to the last bit. At every other entropy the slopes do not depend on it.
-- Where the solidus lies exactly on an entropy node of the solid table, the JAX lookups take the slope of the table cell above the node, not that of the pure-phase cell below it. At the edge of a table they take half the slope of the last cell.
+- The rule holds where the computed $g$ is exactly 0 or 1. Rounding can give $g = 1$ also next to the liquidus, and at a few pressures the boundary entropies of the 2 codes differ in the last digit.
+- The slope on a boundary is the same for cooling and for heating. A node that cools through the liquidus has the slope of the mushy side from the next state on.
+- With a blend width of 0, which only a direct call can set, the properties and slopes on a boundary are those of the mixture. At table nodes and edges JAX has [its own rule](../Reference/api/aragog.jax.md#aragogjaxeos).
 
-**Where this is checked.** [Validation: Numerics](../Validation/numerics.md#slopes-in-entropy-on-the-solidus-and-the-liquidus).
+**Where this is checked.** [Validation](../Validation/numerics.md#slopes-in-entropy-on-the-solidus-and-the-liquidus); try it in the [CMB tutorial](../Tutorials/cmb_closure.md).
 
 ## Phase evaluator
 

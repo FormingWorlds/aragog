@@ -214,7 +214,7 @@ Aragog is intended as a fast 1-D mantle thermal evolution model. The core simpli
 - Local thermal equilibrium between solid and melt (single entropy field).
 - Time-invariant pressure and gravity profiles (set at construction; not co-evolved).
 - Parameterised convection via mixing-length eddy diffusion of entropy, not explicit momentum equations.
-- Mixed-phase physics through a melt fraction $\phi(P, S)$ clipped to $[0, 1]$ and the EOS-derived latent heat $L(P)$. The gravitational-separation flux has the phase-boundary smoothing of SPIDER (with the default `tanh` phase smoothing); the mixing flux uses the gradient of the cell melt fractions.
+- Mixed-phase physics through a [melt fraction](phase_transitions.md#melt-fraction) $\phi(P, S)$ clipped to $[0, 1]$ and the EOS-derived latent heat $L(P)$. The gravitational-separation flux has the phase-boundary smoothing of SPIDER (with the default `tanh` phase smoothing); the [chemical-mixing flux](two_phase_flow.md#chemical-mixing-of-melt-fraction) uses the gradient of a separate, smoothly clipped melt fraction of the cells.
 
 ## Symbols and units
 
