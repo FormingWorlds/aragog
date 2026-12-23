@@ -145,7 +145,7 @@ def _evaluate(rhs_fn, jac_fn, y, scales):
     return f, J
 
 
-def _factory_rhs(s, lid_params, bc_lid=None):
+def _factory_rhs(s, lid_params, bc_lid=None, eos_dir=EOS_DIR):
     """The JAX CVODE callbacks of ``s`` from the factory, as PROTEUS builds them."""
     from aragog.jax.phase import MeshArrays, PhaseParams
     from aragog.jax.solver import BoundaryParams
@@ -157,7 +157,7 @@ def _factory_rhs(s, lid_params, bc_lid=None):
     tidal = np.broadcast_to(np.asarray(en.tidal_array, float), n) if en.tidal else np.zeros(n)
     core = s._core_bc == 'core_module'
     return build_jax_rhs_and_jacobian(
-        eos_jax=entropy_eos_jax(EOS_DIR),
+        eos_jax=entropy_eos_jax(eos_dir),
         phase_params=PhaseParams.from_parameters(s.parameters),
         mesh_arrays=MeshArrays.from_numpy_mesh(
             s.evaluator.mesh, validate_rheology=bool(s._rheology_enabled)

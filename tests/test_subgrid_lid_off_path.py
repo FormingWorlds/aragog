@@ -8,11 +8,12 @@ CVODE with the finite-difference Jacobian and with a JAX factory (built with
 rtol 1e-9, above the round-off between the macOS and Linux builds; a JAX case must have called
 the JAX right-hand side. The runs take the cell mass from the table density, as the stored code
 did (``mass_from_tables``). On the quasi_steady and core_module modes a 5-yr NumPy solve also
-matches its end state and its boundary heat to rtol 1e-8, its heat sources to 1e-5 and its state
-heat to 1e-4, with tidal and radiogenic heating; the core_module entries come from the commit in
+matches its end state and its energy integrals to rtol 1e-8, its state heat to 1e-4, with tidal
+and radiogenic heating; the core_module entries come from the commit in
 ``mode_core_module/commit``, which holds the current CMB boundary-layer law. The solver residual
-and the core energy are differences of large terms, so they match to 1e-7 and 1e-12 of the
-surface energy (measured: 1.3e-8 and, between macOS and Linux, 2.2e-14).
+and the core energy are differences of large terms, so they match to 1e-15 and 1e-12 of the
+surface energy (measured between macOS and Linux: 8.2e-17 and 2.2e-14); they act only across
+platforms.
 """
 
 from __future__ import annotations
@@ -91,10 +92,10 @@ def test_lid_off_core_mode_equals_the_base(mass_from_tables, reference, mode):
     assert all(float(stored[k][0]) != 0.0 for k in ('ei/F_int', 'ei/Q_radio', 'ei/Q_tidal'))
     assert integrals <= set(got)
     heat = abs(float(stored['ei/F_int'][0]))
-    # The state heat and its residual take the table mass of the last call for the whole path.
-    limits = {'ei/solver_residual': 1e-7 * heat, 'ei/core': 1e-12 * heat}
-    # The stored source heat reads the table density without the phase blend.
-    rtol = {'ei/Q_radio': 1e-5, 'ei/Q_tidal': 1e-5, 'ei/state_heat': 1e-4}
+    limits = {'ei/solver_residual': 1e-15 * heat, 'ei/core': 1e-12 * heat}
+    # The state heat takes the table mass at the end of the call for the whole entropy path.
+    rtol = {'ei/state_heat': 1e-4}
+    # The stored ``cons`` sources take the structure mass, which the fixture replaces.
     for key in integrals - set(limits) - {'ei/Q_radio_cons', 'ei/Q_tidal_cons'}:
         np.testing.assert_allclose(
             got[key], stored[key], rtol=rtol.get(key, OFF_PATH_RTOL), atol=0, err_msg=key

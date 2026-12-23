@@ -13,6 +13,7 @@ import numpy as np
 import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
+from scipy.constants import Julian_year
 
 from tests.conftest import EOS_DIR, entropy_eos_copy, needs_eos
 from tests.test_entropy_solver_bc_dispatch_smoke import _build
@@ -21,7 +22,6 @@ from tests.test_subgrid_lid_solver import _heat
 pytestmark = [pytest.mark.smoke, pytest.mark.timeout(600)]
 
 R_CMB, R_SURF = 3.480e6, 6.371e6  # [m]
-SECS_PER_YEAR = 365.25 * 86400.0
 PROFILE = ('eos_radius', 'eos_pressure', 'eos_density', 'eos_gravity', 'eos_silicate_fraction')
 
 
@@ -57,13 +57,10 @@ def write_structure(path, water=0.05, silicate_column=True, n=400):
 
 def profile_masses(solver, water=0.05, density=total_density):
     """Mass [kg] of each cell of ``solver`` by a fine midpoint sum over the profile."""
-    faces = np.ravel(solver._r_basic_flat)
-    masses = []
-    for lo, hi in zip(faces[:-1], faces[1:]):
-        dr = (hi - lo) / 4000
-        r = lo + dr * (np.arange(4000) + 0.5)
-        masses.append(float(np.sum(4.0 * np.pi * r**2 * density(r, water)) * dr))
-    return np.array(masses)
+    faces = solver._r_basic_flat
+    dr = np.diff(faces) / 4000
+    r = faces[:-1, None] + dr[:, None] * (np.arange(4000) + 0.5)
+    return np.sum(4.0 * np.pi * r**2 * density(r, water), axis=1) * dr
 
 
 @pytest.fixture(scope='module')
@@ -115,6 +112,7 @@ def test_the_cell_masses_are_the_integrals_of_the_structure_density(eos, wet_fil
     is the mantle mass. The table density gives masses that miss by more than 2 %."""
     s = wet_solver(wet_file, eos, mass=mass)
     s.solve()
+    assert s.solution.status == 0, s.solution.message
     out = s.get_state()
     expected = profile_masses(s)
     table = np.asarray(eos.density(s._P_stag_flat, out.S_final)).ravel() * s._volume_flat
@@ -135,7 +133,7 @@ def test_the_entropy_rate_is_the_cell_power_over_mass_and_temperature(
 ):
     """``m T dS/dt`` of each cell is the net inflow plus the tidal heat of its mass."""
     s = wet_solver(wet_file, eos, core_bc, inner_bc, heating='tidal')
-    rate = np.asarray(s._dSdt_single(0.0, s._S0))[: s._n_stag] / SECS_PER_YEAR
+    rate = np.asarray(s._dSdt_single(0.0, s._S0))[: s._n_stag] / Julian_year
     mass = profile_masses(s)
     T = np.ravel(s.state.phase_staggered.temperature())
     inflow = -np.diff(np.ravel(s.state.heat_flux) * s._area_flat)
@@ -166,11 +164,28 @@ def test_the_cell_masses_stay_while_the_entropy_changes(eos, wet_file):
     for S in (3050.0, 2400.0):
         s.set_initial_entropy(S)
         s.solve()
+        assert s.solution.status == 0, s.solution.message
         out = s.get_state()
         masses.append(out.mass_stag)
         tables.append(np.ravel(eos.density(s._P_stag_flat, out.S_final)))
     assert np.abs(tables[1] / tables[0] - 1.0).max() > 0.02
     np.testing.assert_array_equal(masses[0], masses[1])
+
+
+@needs_eos
+@pytest.mark.physics_invariant
+def test_the_compression_enthalpy_counts_the_masses_before_the_update(eos, wet_file):
+    """A structure update that takes water away sums the enthalpy change over the old masses."""
+    s = wet_solver(wet_file, eos)
+    s.solve()
+    assert s.solution.status == 0, s.solution.message
+    S, P_old, old = s.get_state().S_final, s._P_stag_flat.copy(), profile_masses(s)
+    write_structure(wet_file, water=0.0)
+    s.reset()
+    h_new, h_old = (np.ravel(eos.specific_enthalpy(P, S)) for P in (s._P_stag_flat, P_old))
+    change = s._last_compression_J
+    assert change == pytest.approx(np.dot(old, h_new - h_old), rel=1e-3)
+    assert abs(change / np.dot(profile_masses(s, water=0.0), h_new - h_old) - 1.0) > 0.01
 
 
 @needs_eos
@@ -183,6 +198,7 @@ def test_the_melt_fraction_and_heat_content_weigh_cells_by_mass(eos, wet_file):
     )
     s.set_initial_entropy(S_sol + np.linspace(0.2, 0.8, s._n_stag) * (S_liq - S_sol))
     s.solve()
+    assert s.solution.status == 0, s.solution.message
     out, mass = s.get_state(), profile_masses(s)
     assert 0.05 < out.Phi_global < 0.95
     assert out.Phi_global == pytest.approx(np.dot(out.phi_stag, mass) / mass.sum(), rel=1e-4)
@@ -295,7 +311,10 @@ def test_the_jax_rates_equal_the_numpy_rates_on_a_wet_structure(wet_file, core_b
     y = lid_state(s) if lid else s._S0.copy()
     got = _physical(rhs, s._build_nondim_scales())(y)
     want = np.asarray(s._dSdt_single(0.0, y))
-    np.testing.assert_allclose(got, want, rtol=1e-10, atol=1e-13 * np.abs(want).max())
+    # the cells, and one by one the states of the core and the lid, which have other units
+    for part in (slice(s._n_stag), *range(s._n_stag, y.size)):
+        atol = 1e-13 * np.abs(want[part]).max()
+        np.testing.assert_allclose(got[part], want[part], rtol=1e-10, atol=atol)
     powers = s._step_powers(0.0, y)
     aux = StepPowersAux(
         A_int=4.0 * np.pi * s._r_basic_flat[-1] ** 2,
@@ -328,6 +347,7 @@ def test_the_output_does_not_share_the_cell_volumes(eos, wet_file):
     """A caller that changes the volumes of an output leaves the solver as it was."""
     s = wet_solver(wet_file, eos)
     s.solve()
+    assert s.solution.status == 0, s.solution.message
     volume = s.get_state().vol
     before = volume.copy()
     volume[:] = 0.0

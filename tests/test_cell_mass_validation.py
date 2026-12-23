@@ -25,9 +25,10 @@ from tests.test_entropy_solver_bc_dispatch_smoke import _build
 pytest.importorskip('jax')
 pytest.importorskip('sundials4py')
 
+from tests.test_subgrid_lid_jax_rhs import _factory_rhs  # noqa: E402
+
 pytestmark = [
     pytest.mark.reference_pinned,
-    pytest.mark.physics_invariant,
     pytest.mark.smoke,
     pytest.mark.timeout(600),
 ]
@@ -55,9 +56,7 @@ def stored():
 
 @pytest.fixture(scope='module')
 def eos(stored, tmp_path_factory):
-    """The PALEOS entropy tables of the wet run."""
-    from aragog.eos.entropy import EntropyEOS
-
+    """Folder of the PALEOS entropy tables of the wet run."""
     folder = tmp_path_factory.mktemp('paleos')
     for phase in ('solid', 'melt'):
         for name in TABLES:
@@ -67,17 +66,19 @@ def eos(stored, tmp_path_factory):
             )
     for name in ('solidus', 'liquidus'):
         _write_boundary(folder / f'{name}_P-S.dat', stored['P'], stored[name])
-    return EntropyEOS(folder)
+    return folder
 
 
 def _solver(
     eos, path, columns, nodes, years, emissivity, sky=T_SKY, conductivity=None, isotopes=()
 ):
-    """A solver on the structure ``columns``, with a grey surface and no heat from the core.
+    """A solver on the structure ``columns`` and the tables in the folder ``eos``, with a grey
+    surface and no heat from the core, on the JAX right-hand side that PROTEUS uses.
 
     ``conductivity`` [W/m/K] replaces convection, for a column of one temperature;
     ``isotopes`` heat the mantle.
     """
+    from aragog.eos.entropy import EntropyEOS
     from aragog.solver.entropy_solver import EntropySolver
 
     np.savetxt(path, columns, fmt='%.17e')
@@ -108,19 +109,31 @@ def _solver(
     p.boundary_conditions.emissivity = emissivity
     p.boundary_conditions.equilibrium_temperature = sky
     p.boundary_conditions.normalize()
-    s = EntropySolver(p, entropy_eos=eos)
+    s = EntropySolver(p, entropy_eos=EntropyEOS(eos))
     s.initialize()
+    s.set_jax_cvode_factory(lambda *_: _factory_rhs(s, None, eos_dir=eos)[:2])
     return s
 
 
+def _solve(s):
+    """Solve on the JAX path and return the output."""
+    s.solve()
+    result = s.get_state()
+    assert result.status == 0 and s._cvode_step_powers_batch is not None
+    return result
+
+
 def profile_masses(columns, faces, weight=None):
-    """Mass [kg] of the cells between ``faces`` [m]: 8-point Gauss-Legendre of ``4 pi r^2 rho``."""
+    """Mass [kg] of the cells between ``faces`` [m]: the integral of ``4 pi r^2 rho`` with a
+    cubic density between the rows, exact by 3 Gauss-Legendre points between rows and faces."""
     rho = columns[:, 2] if weight is None else columns[:, 2] * weight
     density = PchipInterpolator(columns[:, 0], rho)
-    x, w = np.polynomial.legendre.leggauss(8)
-    half = 0.5 * np.diff(faces)
-    r = 0.5 * (faces[1:] + faces[:-1])[:, None] + half[:, None] * x
-    return 4.0 * np.pi * half * np.sum(w * r**2 * density(r), axis=1)
+    x, w = np.polynomial.legendre.leggauss(3)
+    edges = np.union1d(columns[:, 0], faces)
+    half = 0.5 * np.diff(edges)
+    r = 0.5 * (edges[1:] + edges[:-1])[:, None] + half[:, None] * x
+    inside = np.append(0.0, np.cumsum(4.0 * np.pi * half * np.sum(w * r**2 * density(r), 1)))
+    return np.diff(inside[np.searchsorted(edges, faces)])
 
 
 @pytest.fixture(scope='module')
@@ -133,9 +146,7 @@ def calls(stored, eos, tmp_path_factory):
         s = _solver(eos, folder / f'{name}.dat', columns, nodes, years, emissivity)
         cells = stored[f'{name}_cells'][np.argsort(stored[f'{name}_cells'][:, 0])]
         s.set_initial_entropy(np.interp(s._P_stag_flat, cells[:, 0], cells[:, 1]))
-        s.solve()
-        result = s.get_state()
-        assert result.status == 0
+        result = _solve(s)
         S, t = s.entropy_staggered, s._solution.t * Julian_year
         T, rho, T_top = [], [], []
         for column in S.T:
@@ -155,20 +166,22 @@ def calls(stored, eos, tmp_path_factory):
             mass=profile_masses(columns, faces),
             table=np.array(rho).T * result.vol[:, None],
             P=np.asarray(s._P_stag_flat),
+            # every snapshot, every 4th and every 16th, always with the last one
+            samples=[np.union1d(np.arange(0, t.size, n), t.size - 1) for n in (1, 4, 16)],
         )
     return out
 
 
-def _heat_ratio(c, mass, every=1):
+def _heat_error(c, mass, k):
     """Heat ``sum(m T dS)`` that left the cells over the heat through the surface, minus 1, from
-    every ``every``-th snapshot; ``mass`` [kg] is one column or one per snapshot."""
-    k = np.unique(np.append(np.arange(0, c.t.size, every), c.t.size - 1))
+    the snapshots ``k``; ``mass`` [kg] is one column or one per snapshot."""
     mass = np.broadcast_to(mass.reshape(mass.shape[0], -1), c.S.shape)[:, k]
     mean = lambda q: 0.5 * (q[:, 1:] + q[:, :-1])  # noqa: E731
     heat = -np.sum(mean(mass) * mean(c.T[:, k]) * np.diff(c.S[:, k], axis=1))
     return heat / np.trapezoid(c.power[k], c.t[k]) - 1.0
 
 
+@pytest.mark.physics_invariant
 def test_the_cell_masses_close_on_the_mantle_mass_of_the_structure(calls, validation_plot):
     """After the entropy has changed for a call, each cell still holds the mass of the structure
     to 0.2 % and the mantle to 0.1 %. In the wet mantle the table density misses by over 3 %."""
@@ -203,17 +216,20 @@ def _mass_figure(calls):
     return fig
 
 
+@pytest.mark.physics_invariant
 @pytest.mark.parametrize('name', CALLS)
 def test_the_heat_of_the_cells_is_the_heat_through_the_surface(calls, name):
     """``sum(m T dS)`` over the snapshots equals the radiated heat to 0.5 % with the masses of the
     structure, and converges with the number of snapshots. With the table density the wet
     mantle misses by over 2 %."""
     c = calls[name]
-    errors = [abs(_heat_ratio(c, c.mass, every)) for every in (1, 4, 16)]
-    assert max(errors[:2]) < 5.0e-3
+    errors = [abs(_heat_error(c, c.mass, k)) for k in c.samples]
+    assert max(errors) < 5.0e-3
     assert errors[0] < 5.0e-4
+    # more snapshots never make the sum worse; 1e-6 is above the spread between machines
+    assert np.all(np.diff(errors) > -1.0e-6) and errors[2] > 1.1 * errors[0]
     if name.startswith('wet'):
-        assert _heat_ratio(c, c.table) > 0.02
+        assert _heat_error(c, c.table, c.samples[0]) > 0.02
 
 
 def test_the_plot_of_the_heat_balance(calls, validation_plot):
@@ -228,14 +244,13 @@ def _heat_figure(calls):
     from matplotlib.lines import Line2D
 
     fig, ax = plt.subplots(figsize=(6.4, 4.6))
-    steps = (1, 4, 16)
     for c, marker in zip(calls.values(), 'osD'):
-        n = [np.unique(np.append(np.arange(0, c.t.size, e), c.t.size - 1)).size for e in steps]
+        n = [k.size for k in c.samples]
         for mass, colour in ((c.mass, 'C0'), (c.table, 'C1')):
             ax.plot(
                 n,
                 # 4 decimals: the ratio differs by up to 2.5e-7 between macOS and Linux
-                np.round([1.0 + _heat_ratio(c, mass, e) for e in steps], 4),
+                np.round([1.0 + _heat_error(c, mass, k) for k in c.samples], 4),
                 marker=marker,
                 color=colour,
                 ms=5,
@@ -274,8 +289,6 @@ def cooling_time(T, density):
 @pytest.fixture(scope='module')
 def cooling(tmp_path_factory):
     """Time [yr] and surface temperature [K] of the column, and its largest temperature range."""
-    from aragog.eos.entropy import EntropyEOS
-
     folder = tmp_path_factory.mktemp('one_temperature')
     P, S = np.linspace(1.0e5, 2.0e11, 5), np.linspace(100.0, 3600.0, 701)
     columns = {
@@ -291,13 +304,10 @@ def cooling(tmp_path_factory):
     _write_boundary(folder / 'solidus_P-S.dat', P, np.full(P.size, 200.0))
     _write_boundary(folder / 'liquidus_P-S.dat', P, np.full(P.size, 300.0))
     r = np.linspace(R_CMB, R_SURF, 200)
-    full = np.full(r.size, 1.0)
     pressure = 1.0e5 + RHO_STRUCTURE * 10.0 * (R_SURF - r)
-    structure = np.stack(
-        [r, pressure, RHO_STRUCTURE * full, 10.0 * full, 3000.0 * full], axis=1
-    )
+    structure = np.column_stack(np.broadcast_arrays(r, pressure, RHO_STRUCTURE, 10.0, T_START))
     s = _solver(
-        EntropyEOS(folder),
+        folder,
         folder / 's.dat',
         structure,
         20,
@@ -306,13 +316,13 @@ def cooling(tmp_path_factory):
         0.0,
         conductivity=5.0e13,
     )
-    s.set_initial_entropy(np.full(s._n_stag, S_START))
-    s.solve()
-    assert s.get_state().status == 0
+    s.set_initial_entropy(S_START)
+    _solve(s)
     T = T_START * np.exp((s.entropy_staggered - S_START) / C_P)
     return s._solution.t, T[-1], np.ptp(T, axis=0).max()
 
 
+@pytest.mark.physics_invariant
 def test_a_column_of_one_temperature_cools_at_the_analytic_rate(cooling, validation_plot):
     """The time to each temperature follows the radiation law to 0.5 % with the mass of the
     structure; the mass of the table density, 4.2 % larger, lies outside this."""
@@ -375,7 +385,7 @@ def radiogenic(stored, eos, tmp_path_factory):
             s = _solver(
                 eos, folder / f'{path}{i}.dat', rows, 30, 1.0, 1.0, isotopes=_isotopes()
             )
-            s.set_initial_entropy(np.full(s._n_stag, 4774.0))
+            s.set_initial_entropy(4774.0)
             powers.append(s._step_powers(0.0, s._S0)[2])
         out.append((water, *powers))
     mass = profile_masses(base, base[[0, -1], 0], weight=1.0 - 0.0421).item()
@@ -383,6 +393,7 @@ def radiogenic(stored, eos, tmp_path_factory):
     return np.array(out), mass * heating
 
 
+@pytest.mark.physics_invariant
 def test_the_radiogenic_power_stays_when_water_leaves(radiogenic, validation_plot):
     """The isotopes stay in the silicate, so the power is the silicate mass times the heating at
     any water content: constant to 1e-10 and equal to the profile integral to 0.1 %. A heating of

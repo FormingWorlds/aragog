@@ -549,8 +549,8 @@ def test_the_cells_keep_the_range_of_the_structure_file(data):
         shell = 4.0 * np.pi * r**2 * np.interp(r, radii, rho) * dr
         mass = density[i] * _shell_volume([lo, hi]).item()
         assert mass == pytest.approx(shell.sum(), rel=1e-6)
-        expected = np.dot(shell, np.interp(r, radii, fraction))
-        assert mass * silicate[i] == pytest.approx(expected, rel=1e-6)
+        shell = 4.0 * np.pi * r**2 * np.interp(r, radii, rho * fraction) * dr
+        assert mass * silicate[i] == pytest.approx(shell.sum(), rel=1e-6)
 
 
 @pytest.mark.physics_invariant

@@ -391,16 +391,22 @@ def mass_from_tables(monkeypatch):
         return
 
     def with_table_mass(parts):
-        def rates(t, y, args):
+        def rates(t, y, args, *mode_and_areas):
             eos, params, mesh, *rest = args
             S = y[: mesh.P_stag.shape[0]]
             phase = jax_solver.evaluate_phase(eos, params, mesh.P_stag, S)
             mesh = eqx.tree_at(lambda m: m.cell_density, mesh, phase.density)
-            return parts(t, y, (eos, params, mesh, *rest))
+            return parts(t, y, (eos, params, mesh, *rest), *mode_and_areas)
 
         return rates
 
-    for name in ('_dSdt_parts', '_dSdt_energy_balance_parts'):
+    # the mode functions of the powers come from a registry, so ``step_powers`` has its own
+    for name in (
+        '_dSdt_parts',
+        '_dSdt_energy_balance_parts',
+        '_dSdt_core_module_parts',
+        'step_powers',
+    ):
         monkeypatch.setattr(jax_solver, name, with_table_mass(getattr(jax_solver, name)))
     jax.clear_caches()
     yield

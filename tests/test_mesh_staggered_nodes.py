@@ -53,7 +53,8 @@ def _mesh(case, mass_coordinates=True, n_nodes=60, **settings_kw):
         settings.eos_method = 2
         settings.eos_radius, settings.eos_pressure = r, pressure
         settings.eos_density, settings.eos_gravity = _rho(r), np.full_like(r, 9.81)
-    return Mesh(SimpleNamespace(mesh=settings))
+    mixed = SimpleNamespace(const_properties=False)
+    return Mesh(SimpleNamespace(mesh=settings, phase_mixed=mixed))
 
 
 @pytest.fixture(scope='module', params=['aw', 'user', 'user_below_cmb'])

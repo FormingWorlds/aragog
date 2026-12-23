@@ -7,8 +7,6 @@ right-hand side imposes (it does not impose inner BC 3 or outer BC 5).
 
 from __future__ import annotations
 
-import dataclasses
-
 import numpy as np
 import pytest
 from scipy.constants import Stefan_Boltzmann
@@ -142,11 +140,7 @@ def test_jax_boundary_conditions_give_the_output_fluxes(outer, utbl):
         param_utbl=utbl,
         param_utbl_const=B_UTBL if utbl else 0.0,
     )
-    # the constant-property problem gives a cell the constant density
-    mesh = dataclasses.replace(
-        MeshArrays.from_numpy_mesh(s.evaluator.mesh),
-        cell_density=jnp.asarray(s._mass_flat / s._volume_flat),
-    )
+    mesh = MeshArrays.from_numpy_mesh(s.evaluator.mesh)
     cp = jnp.asarray(np.asarray(s.state.phase_staggered.heat_capacity()).ravel())
     flux = jnp.asarray(np.asarray(out.heat_flux).ravel())
     T_basic = jnp.asarray(np.asarray(out.T_basic).ravel())
