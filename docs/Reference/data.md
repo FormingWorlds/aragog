@@ -69,7 +69,7 @@ If a cache file cannot be written due to filesystem permissions or disk limitati
 
 ## External mesh file (`eos_method = 2`)
 
-When the mesh `eos_method` is set to 2, Aragog reads the pressure, density and gravity profiles from an external file instead of the analytic Adams-Williamson EOS. The file has 4 columns, or 6 when it also gives the silicate mass fraction:
+When the mesh `eos_method` is set to 2, Aragog reads the pressure, density and gravity profiles from an external file instead of the analytic Adams-Williamson EOS. It has 4 columns; the 5th and 6th are optional, and column 6 needs column 5 before it:
 
 | Column | Unit | Description |
 |--------|------|-------------|

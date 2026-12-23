@@ -17,6 +17,7 @@ import tomllib  # noqa: F401
 import warnings
 from collections.abc import Mapping
 from dataclasses import dataclass, field, fields
+from numbers import Real
 from pathlib import Path
 from typing import Any, Self
 
@@ -406,6 +407,11 @@ class _MeshParameters:
         check_cell_thickness(self)
 
 
+# Largest part of the mantle thickness that a structure file can leave open at each end, where
+# the pressure, the density and the silicate fraction keep the value of the last row.
+STRUCTURE_OPEN_END = 0.01
+
+
 def read_structure_file(mesh: _MeshParameters) -> None:
     """Read the structure profile ``mesh.eos_file`` into the ``eos_*`` arrays of ``mesh``.
 
@@ -416,12 +422,22 @@ def read_structure_file(mesh: _MeshParameters) -> None:
     Raises
     ------
     ValueError
-        When a density is not positive and finite, or a silicate mass fraction is not finite or
-        lies outside (0, 1.01]. The upper bound leaves room for a column scaled to a given
-        silicate mass. ``mesh`` then keeps its arrays.
+        When the file has fewer than 4 columns, leaves more than ``STRUCTURE_OPEN_END`` of the
+        mantle thickness open at one end, or has a density that is not positive and finite or
+        a silicate mass fraction that is not finite or lies outside (0, 1.01]. The upper bound
+        leaves room for a column scaled to a given silicate mass. ``mesh`` then keeps its
+        arrays.
     """
     columns = np.loadtxt(mesh.eos_file, ndmin=2).T
-    density, fraction = columns[2], columns[5] if len(columns) > 5 else None
+    if len(columns) < 4:
+        raise ValueError(f'{mesh.eos_file} needs at least 4 columns, got {len(columns)}')
+    radius, density, fraction = columns[0], columns[2], columns[5] if len(columns) > 5 else None
+    margin = STRUCTURE_OPEN_END * (mesh.outer_radius - mesh.inner_radius)
+    if radius[0] > mesh.inner_radius + margin or radius[-1] < mesh.outer_radius - margin:
+        raise ValueError(
+            f'{mesh.eos_file} from {radius[0]:.6g} m to {radius[-1]:.6g} m does not reach the '
+            f'ends of the mantle, {mesh.inner_radius:.6g} m and {mesh.outer_radius:.6g} m'
+        )
     if not np.all((density > 0.0) & (density < np.inf)):
         raise ValueError(
             f'{mesh.eos_file}: the density (column 3) must be positive and finite, '
@@ -483,8 +499,8 @@ class _PhaseMixedParameters:
                 'separation_buoyancy must be one of '
                 f'{SEPARATION_BUOYANCY_MODES}, got {self.separation_buoyancy!r}'
             )
-        rho = self.const_rho  # the mass of every cell in the constant-property mode
-        number = isinstance(rho, (int, float)) and not isinstance(rho, bool)
+        rho = self.const_rho  # density of every cell in the constant-property mode
+        number = isinstance(rho, Real) and not isinstance(rho, bool)
         if self.const_properties and not (number and 0.0 < rho < np.inf):
             raise ValueError(f'const_rho must be a positive finite number, got {rho!r}')
 
@@ -813,10 +829,8 @@ class Parameters:
             # Small mismatches arise from Zalmoxis grid vs PROTEUS-passed radii.
             D = self.mesh.outer_radius - self.mesh.inner_radius
             tol = 0.05 * D if D > 0 else 1e3  # 5% of shell thickness
-            if (
-                (self.mesh.eos_radius[0] < self.mesh.inner_radius - tol)
-                or (self.mesh.eos_radius[-1] > self.mesh.outer_radius + tol)
-                or (self.mesh.eos_radius[-1] - self.mesh.eos_radius[0]) < 0.50 * max(D, 1.0)
+            if (self.mesh.eos_radius[0] < self.mesh.inner_radius - tol) or (
+                self.mesh.eos_radius[-1] > self.mesh.outer_radius + tol
             ):
                 raise ValueError(
                     f'Radius array in EOS file: Values out of range. '

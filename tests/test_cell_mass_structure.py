@@ -230,19 +230,37 @@ def test_the_melt_fraction_limit_starts_from_the_mass_weighted_mean(eos, wet_fil
     assert np.abs(out.phi_stag - start).max() == pytest.approx(cap, rel=0.02)
 
 
+def _jax_powers(s, rhs, t, y):
+    """Powers [W] of the JAX callbacks ``rhs`` of ``s`` at ``t`` [yr] and the state ``y``."""
+    from aragog.jax.solver import StepPowersAux
+
+    aux = StepPowersAux(A_int=s._area_flat[-1], A_cmb=s._area_flat[0])
+    return rhs.step_powers(np.array([t]), y[:, None], aux)[0]
+
+
 @needs_eos
 @pytest.mark.physics_invariant
-def test_radiogenic_power_stays_when_water_leaves_the_mantle(eos, wet_file):
+@pytest.mark.parametrize('path', ['numpy', 'jax'])
+def test_radiogenic_power_stays_when_water_leaves_the_mantle(eos, wet_file, path):
     """The isotopes stay in the silicate: after a structure update that removes all water, the
     radiogenic power differs from the wet one by the decay alone, to 1e-10. The tidal power is
     per total mass and falls with the water."""
+    if path == 'jax':
+        pytest.importorskip('jax')
+        from tests.test_subgrid_lid_jax_rhs import _factory_rhs
+
+    def powers(t):
+        if path == 'numpy':
+            return s._step_powers(t, s._S0)
+        return _jax_powers(s, _factory_rhs(s, None)[0], t, s._S0)
+
     s = wet_solver(wet_file, eos, heating='radio_and_tidal')
-    wet = s._step_powers(0.0, s._S0)
+    wet = powers(0.0)
     wet_mass = profile_masses(s).sum()
     write_structure(wet_file, water=0.0)
     s.reset()
     t = 5.0e8  # [yr], half of the half-life of the test isotope
-    dry = s._step_powers(t, s._S0)
+    dry = powers(t)
     dry_mass = profile_masses(s, water=0.0).sum()
     assert dry_mass / wet_mass < 0.98
     for column in (2, 4):
@@ -321,7 +339,6 @@ def test_the_jax_rates_equal_the_numpy_rates_on_a_wet_structure(wet_file, core_b
     with NumPy to 1e-10, and so does every power of the energy ledger, with and without the lid
     and the core module."""
     pytest.importorskip('jax')
-    from aragog.jax.solver import StepPowersAux
     from tests.test_subgrid_lid_jax_rhs import _factory_rhs, _physical
 
     tables = entropy_eos_copy(EOS_DIR, identity_alpha=core_bc == 'core_module')
@@ -334,9 +351,7 @@ def test_the_jax_rates_equal_the_numpy_rates_on_a_wet_structure(wet_file, core_b
     for part in (slice(s._n_stag), *range(s._n_stag, y.size)):
         atol = 1e-13 * np.abs(want[part]).max()
         np.testing.assert_allclose(got[part], want[part], rtol=1e-10, atol=atol)
-    powers = s._step_powers(0.0, y)
-    aux = StepPowersAux(A_int=s._area_flat[-1], A_cmb=s._area_flat[0])
-    batch = rhs.step_powers(np.zeros(1), y[:, None], aux)[0]
+    powers, batch = s._step_powers(0.0, y), _jax_powers(s, rhs, 0.0, y)
     np.testing.assert_allclose(batch[:6], powers[:6], rtol=1e-10)
     assert abs(batch[6]) <= 1e-10 * np.abs(powers[:6]).max()
 
@@ -401,7 +416,7 @@ def test_a_refused_structure_file_leaves_the_settings(tmp_path, bad):
     table = np.loadtxt(path)
     for column, match in ((2, 'density'), (5, 'silicate mass fraction')):
         broken = 1.1 * table
-        broken[:, 5] = table[:, 5]
+        broken[:, [0, 5]] = table[:, [0, 5]]
         broken[20, column] = bad
         np.savetxt(path, broken, fmt='%.17e')
         with pytest.raises(ValueError, match=match):
@@ -440,6 +455,31 @@ def test_the_silicate_column_is_read_or_refused(tmp_path_factory, column):
     else:
         with pytest.raises(ValueError, match='silicate mass fraction'):
             read_structure_file(mesh)
+
+
+@pytest.mark.parametrize('end', ['bottom', 'top'])
+@pytest.mark.parametrize(('gap', 'refused'), [(0.0, False), (0.0099, False), (0.0101, True)])
+def test_a_structure_file_must_reach_both_ends_of_the_mantle(tmp_path, end, gap, refused):
+    """A file that leaves more than 1 % of the mantle thickness open is refused before any
+    solve, and the profile of the last good file stays."""
+    from aragog.parser import read_structure_file
+
+    path = write_structure(tmp_path / 's.dat', n=50)
+    mesh = _build(core_bc='quasi_steady', outer_bc=1, inner_bc=2).mesh
+    mesh = replace(mesh, eos_method=2, eos_file=str(path))
+    read_structure_file(mesh)
+    good, table = mesh.eos_radius, np.loadtxt(path)
+    open_part = gap * (R_SURF - R_CMB)
+    ends = (R_CMB + open_part, R_SURF) if end == 'bottom' else (R_CMB, R_SURF - open_part)
+    table[:, 0] = np.linspace(*ends, 50)
+    np.savetxt(path, table, fmt='%.17e')
+    if refused:
+        with pytest.raises(ValueError, match='does not reach'):
+            read_structure_file(mesh)
+        np.testing.assert_array_equal(mesh.eos_radius, good)
+    else:
+        read_structure_file(mesh)
+        np.testing.assert_array_equal(mesh.eos_radius, table[:, 0])
 
 
 def test_a_structure_file_with_three_columns_is_refused(tmp_path):

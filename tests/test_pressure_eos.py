@@ -569,10 +569,10 @@ def test_the_cells_keep_the_range_of_the_structure_file(data):
 
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('end', ['bottom', 'top'])
-@pytest.mark.parametrize(('gap', 'refused'), [(0.0, False), (0.0099, False), (0.0101, True)])
-def test_a_structure_file_must_reach_both_ends_of_the_mantle(end, gap, refused):
-    """A file that leaves more than 1 % of the mantle thickness open is refused; a smaller gap
-    holds the density, the silicate fraction and the pressure of the last row."""
+@pytest.mark.parametrize('gap', [0.0, 0.0099, 0.05])
+def test_a_gap_at_an_end_of_the_mantle_holds_the_last_row(end, gap):
+    """Where the rows end inside the mantle, the density, the silicate fraction and the
+    pressure keep the value of the last row."""
     from aragog.mesh.pressure_eos import UserDefinedEOS
 
     lo, hi = 3.48e6, 6.371e6
@@ -582,10 +582,6 @@ def test_a_structure_file_must_reach_both_ends_of_the_mantle(end, gap, refused):
     )
     rho, fraction = np.linspace(5300.0, 4200.0, 200), np.linspace(0.98, 0.95, 200)
     settings, faces = _structure(radii, rho, fraction), _earth_radii(400).reshape(-1, 1)
-    if refused:
-        with pytest.raises(ValueError, match='does not reach'):
-            UserDefinedEOS(settings, faces)
-        return
     eos = UserDefinedEOS(settings, faces)
     density, silicate = eos.staggered_effective_density, eos.get_silicate_fraction(faces)
     assert density.max() <= 5300.0 * (1.0 + 1e-9) and density.min() >= 4200.0 * (1.0 - 1e-9)

@@ -125,10 +125,10 @@ The mass of a cell is the exact integral of $4\pi r^2 \rho$ with a density that 
 Aragog refuses a structure file with a `ValueError` when
 
 - a density is not positive and finite,
-- the file leaves more than 1 % of the mantle thickness open at the core-mantle boundary or at the surface. In a smaller gap the density and the silicate fraction keep the value of the last row,
+- the file leaves more than 1 % of the mantle thickness open at the core-mantle boundary or at the surface. In a smaller gap the pressure, the density and the silicate fraction keep the value of the last row,
 - the cell masses do not sum to the mantle mass within 0.1 %. The mantle mass of this check is a separate sum over 4000 thin shells.
 
-A refused file leaves the profile of the last good file in the settings.
+The first two checks come before the file replaces the last good profile in the settings; `aragog validate` runs them too.
 
 At each structure update, `EntropySolver._validate_eos_radius_range` (in `solver/entropy_solver.py`) also asserts that the radii of the file rise strictly and do not go past the ends of the mesh by more than 1 m or $10^{-9}$ of the mantle thickness. This tolerance passes the round-off between a stored mesh and a resumed run.
 
@@ -143,17 +143,16 @@ $$
 
 with $m(r)$ the cumulative mass enclosed by radius $r$ and $\bar{\rho}$ the mean mantle density, so $\xi$ runs from $R_\mathrm{cmb}$ to $R_\mathrm{surf}$.
 The mass of a shell is linear in $\xi^3$, so cells of equal $\xi$ width are not cells of equal mass.
-For the Adams-Williamson EOS the antiderivative is closed-form:
+For the Adams-Williamson EOS Aragog integrates $4\pi r^2 \rho$ from $R_\mathrm{cmb}$ to $r$ with a 16-point Gauss-Legendre rule. SPIDER (`eos_adamswilliamson.c`, line 191) uses the antiderivative
 
 $$
-M(r) = 4\pi \rho(r) \left( -\frac{2}{\beta^3} - \frac{r^2}{\beta} - \frac{2r}{\beta^2} \right) + C,
+M(r) = 4\pi \rho(r) \left( -\frac{2}{\beta^3} - \frac{r^2}{\beta} - \frac{2r}{\beta^2} \right) + C.
 $$
 
-matching SPIDER's `eos_adamswilliamson.c` line 191.
-The constant $C$ cancels in any difference $M(r_2) - M(r_1)$, so anchoring at $r_\mathrm{cmb}$ is sufficient.
+Both agree to $10^{-10}$ at the compression of the Earth. When the density hardly changes with depth, $\beta$ is small and the terms of the antiderivative cancel to round-off; the quadrature keeps its digits. The mass of a cell is the same quadrature over that cell alone.
 
-For uniformly spaced $\xi$, the corresponding $r$ values are found by inverting $M(r)$ via `scipy.optimize.brentq`, bracketed between the surface and CMB.
-brentq is preferred over Newton because $M(r)$ is strictly monotonic and the bracketed root is guaranteed.
+For uniformly spaced $\xi$, the corresponding $r$ values are found by inverting $m(r)$ via `scipy.optimize.brentq`, bracketed between the surface and CMB.
+brentq is preferred over Newton because $m(r)$ is strictly monotonic and the bracketed root is guaranteed.
 
 For the user-defined path (`eos_method = 2`) the cumulative mass is built from the supplied $\rho(r)$ via `cumulative_trapezoid`, then PCHIP-interpolated; the same brentq inversion gives uniformly $\xi$-spaced radii. This mass only places the nodes. The mass of a cell is the exact integral between its faces.
 

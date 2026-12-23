@@ -12,6 +12,8 @@ from scipy.interpolate import PchipInterpolator, PPoly
 from aragog.parser import _MeshParameters
 from aragog.utilities import FloatOrArray, positive_gravity
 
+_GAUSS_NODES, _GAUSS_WEIGHTS = np.polynomial.legendre.leggauss(16)
+
 
 class EOS(ABC):
     """Generic EOS class"""
@@ -269,10 +271,17 @@ class AdamsWilliamsonEOS(EOS):
         Returns:
             Mass within radii (from inner_boundary to radii)
         """
-        nodes, weights = np.polynomial.legendre.leggauss(16)
-        half = 0.5 * (np.asarray(radii)[..., None] - self._inner_boundary)
-        element = self.get_mass_element(self._inner_boundary + half * (1.0 + nodes))
-        return np.sum(half * weights * element, axis=-1)
+        return self._mass_between(self._inner_boundary, np.asarray(radii))
+
+    def get_cell_mass(self, basic_radii: npt.NDArray) -> npt.NDArray:
+        """Mass [kg] between neighbouring ``basic_radii`` [m], integrated over each cell."""
+        return self._mass_between(basic_radii[:-1], basic_radii[1:])
+
+    def _mass_between(self, lower: FloatOrArray, upper: npt.NDArray) -> npt.NDArray:
+        """Mass [kg] from ``lower`` to ``upper`` [m] by Gauss-Legendre quadrature."""
+        half = 0.5 * (upper - lower)[..., None]
+        element = self.get_mass_element(upper[..., None] - half * (1.0 - _GAUSS_NODES))
+        return np.sum(half * _GAUSS_WEIGHTS * element, axis=-1)
 
     def get_pressure_from_radii(self, radii: FloatOrArray) -> npt.NDArray:
         r"""Computes pressure from radii using SPIDER-parity exponential form:
@@ -371,11 +380,8 @@ class UserDefinedEOS(EOS):
 
     Pressure field and effective density field on staggered nodes provided by the user. The mass
     of a cell is the exact integral of a density that is linear between the rows of the file.
+    Below the first row and above the last one the profile keeps the value of that row.
     """
-
-    #: Largest part of the mantle thickness that a structure file can leave open at each end,
-    #: where the density and the silicate fraction keep the value of the last row.
-    OPEN_END = 0.01
 
     def __init__(
         self,
@@ -384,22 +390,17 @@ class UserDefinedEOS(EOS):
     ):
         self._interp_pressure = PchipInterpolator(settings.eos_radius, settings.eos_pressure)
         self._interp_density = PchipInterpolator(settings.eos_radius, settings.eos_density)
+        self._ends = settings.eos_radius[0], settings.eos_radius[-1]
         self.set_basic_pressure(basic_radii)
         self.set_basic_density(basic_radii)
 
         r_eos = np.asarray(settings.eos_radius)
-        lo, hi = float(np.min(basic_radii)), float(np.max(basic_radii))
-        margin = self.OPEN_END * (hi - lo)
-        if r_eos[0] > lo + margin or r_eos[-1] < hi - margin:
-            raise ValueError(
-                f'the structure file from {r_eos[0]:.6g} m to {r_eos[-1]:.6g} m does not reach '
-                f'the ends of the mantle, {lo:.6g} m and {hi:.6g} m'
-            )
         integrand = 4.0 * np.pi * r_eos**2 * np.asarray(settings.eos_density)
         cum_mass = cumulative_trapezoid(integrand, r_eos, initial=0.0)
         self._interp_mass = PchipInterpolator(r_eos, cum_mass)
-        # one more row at each end holds the last value
-        self._radii = np.r_[r_eos[0] - 2.0 * margin, r_eos, r_eos[-1] + 2.0 * margin]
+        # one more row below and above the mantle holds the last value
+        below, above = min(r_eos[0], np.min(basic_radii)), max(r_eos[-1], np.max(basic_radii))
+        self._radii = np.r_[below - 1.0, r_eos, above + 1.0]
         self._density = np.pad(np.asarray(settings.eos_density), 1, mode='edge')
         self._mass = _shell_mass(self._radii, self._density)
         self._silicate_mass = None
@@ -434,7 +435,7 @@ class UserDefinedEOS(EOS):
         staggered_radii: npt.NDArray,
     ) -> None:
         """Set staggered pressure based on staggered radii."""
-        self._staggered_pressure = self._interp_pressure(staggered_radii).reshape(-1, 1)
+        self._staggered_pressure = self.get_pressure_from_radii(staggered_radii)
 
     def get_pressure_from_radii(self, radii: FloatOrArray) -> npt.NDArray:
         """Computes pressure from radii by interpolating the user-supplied EOS table.
@@ -445,6 +446,7 @@ class UserDefinedEOS(EOS):
         Returns:
             Pressure at the given radii.
         """
+        radii = np.clip(radii, *self._ends)
         pressure: npt.NDArray = self._interp_pressure(radii).reshape(-1, 1)
 
         return pressure
@@ -465,7 +467,8 @@ class UserDefinedEOS(EOS):
         Interpolate the user density table at the post-mass-coordinate basic
         radii so get_dxidr_basic reads density on the solved mesh.
         """
-        self._basic_density = self._interp_density(basic_radii).reshape(-1, 1)
+        radii = np.clip(basic_radii, *self._ends)
+        self._basic_density = self._interp_density(radii).reshape(-1, 1)
 
     def get_density_from_radii(self, radii: FloatOrArray) -> npt.NDArray:
         """Density [kg/m^3] at ``radii`` [m], linear between the rows of the file."""
@@ -474,8 +477,8 @@ class UserDefinedEOS(EOS):
     def get_mass_within_radii(self, radii: FloatOrArray) -> npt.NDArray:
         r"""Mass [kg] below ``radii`` [m] that places the nodes in the mass coordinate.
 
-        It interpolates a trapezoid sum over the rows of the file, zero at the first row. The
-        mass of a cell is the exact integral of ``get_cell_mass``.
+        It interpolates a trapezoid sum over the rows of the file, zero at the first row. For
+        the exact mass between two faces use ``get_cell_mass``.
         """
         return np.asarray(self._interp_mass(np.asarray(radii)))
 

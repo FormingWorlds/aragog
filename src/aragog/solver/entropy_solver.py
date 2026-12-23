@@ -6248,7 +6248,8 @@ class EntropySolver:
                 )
                 return (y_new - _offset) / _state_scale
 
-            if lid_g(start_nd, S0_nd) >= 0.0:  # a trigger passed before the call: hand over now
+            # a trigger passed before the call: hand over now (state without scaling round-off)
+            if self._lid_root_value(start_time, self._S0) >= 0.0:
                 S0_nd = lid_merge_nd(start_nd, S0_nd)
 
         # ── melt-fraction cap rootfn / event construction ──
@@ -7620,10 +7621,8 @@ class EntropySolver:
         )
         self._check_rheology_invariants()
 
-        # Scalar quantities. M_mantle is the structural mass between the CMB
-        # and the surface from the EOS mass integral.
-        M_mantle = float(mesh.eos.get_cell_mass(self._r_basic_flat[[0, -1]])[0])
         mass_stag = self._mass_flat.copy()
+        M_mantle = float(mass_stag.sum())
         # T_magma = top basic-node temperature at the outer boundary (SPIDER's
         # atmosphere/temperature_surface); with the mush base and a live lid, the blend
         # w T_b + (1 - w) max(T_node, T_b), the melt side of the crust that outgassing reads.
