@@ -234,7 +234,8 @@ def _heat_figure(calls):
         for mass, colour in ((c.mass, 'C0'), (c.table, 'C1')):
             ax.plot(
                 n,
-                [1.0 + _heat_ratio(c, mass, e) for e in steps],
+                # 4 decimals: the ratio differs by up to 2.5e-7 between macOS and Linux
+                np.round([1.0 + _heat_ratio(c, mass, e) for e in steps], 4),
                 marker=marker,
                 color=colour,
                 ms=5,
