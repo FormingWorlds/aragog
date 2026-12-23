@@ -11,7 +11,7 @@ If these numerical methods are wrong, the mantle calculates incorrect temperatur
 Those errors then propagate directly into atmospheric outgassing, planet contraction, and orbital evolution in PROTEUS.
 The page has 3 groups of checks: the solver and conservation tests, the phase-boundary rate controller, and the smooth switch of the mixing-length law at zero entropy gradient.
 Each case below states why the check exists, what it tests, how we know the right answer, and why it matters.
-The box "Test details" at the end of each case gives the reference, the tolerance, the test id, and the test command.
+The box "Test details", at the end of a case that has one, gives the reference, the tolerance, the test id, and the test command.
 
 ## Test categories
 
@@ -439,6 +439,7 @@ More tests in the same file check the limit when the cooling speeds up, and 3 ki
 **How we know the right answer.**
 The times and the number of saved steps follow from the rule by hand.
 The temperatures come from the same column with a $1\text{ yr}$ limit for the whole call and an rtol of $10^{-9}$.
+The surface flux is prescribed, so the column must lose $4 \pi R^2 F t$ through its surface.
 
 **Why it matters.**
 In a coupled PROTEUS run each new mesh or surface flux is such a change, so this limit sets both the cost and the error of the next call.
@@ -448,16 +449,16 @@ In a coupled PROTEUS run each new mesh or surface flux is such a change, so this
 
 **How to read the plot.**
 The horizontal axis is the time since the change in years.
-The upper panel shows the length of the CVODE steps; the dotted line is $1/400$ of the time, or $1\text{ yr}$ if that is larger.
+The upper panel shows the length of the CVODE steps in years; the dotted line is $1/400$ of the time, or $1\text{ yr}$ if that is larger.
 A pass shows a red staircase that stays below the dotted line.
-The lower panel shows the largest temperature error over the depth, in the same colours.
+The lower panel shows the largest temperature error over the depth in kelvin, in the same colours.
 Up to $800\text{ yr}$ both runs take the same steps, so the short peak at the start, the sudden change itself, belongs to both.
-From $800\text{ yr}$ on both curves must stay below the dashed tolerance line.
+From $800\text{ yr}$ on both curves must stay below the dashed tolerance line. The test also checks the error at the 3 raises, which the plot does not mark.
 The drawn points come from a stored run, because the step positions and errors near round-off differ between platforms; the test itself checks the live run.
 
 ??? info "Test details"
     - Reference: closed form of the raise times and the saved steps; $1\text{ yr}$ steps at rtol $10^{-9}$ for the temperatures. The 2 compared runs use rtol $10^{-6}$. All 3 runs use a Newton coefficient of $10^{-4}$ and a new linear solver setup in each step, so that the limit sets the step
-    - Tolerance: raise times $10^{-3}\text{ yr}$, steps saved $2300 \pm 2\,\%$, $\|T - T_{\text{ref}}\|_\infty < 10^{-5}\text{ K}$ at the 3 raises and at the output times from $800\text{ yr}$ on, equal states bit by bit before; the heat of the call closes to $10^{-8}$ of the surface heat as well as with $1\text{ yr}$ steps
+    - Tolerance: raise times $10^{-3}\text{ yr}$, steps saved $2300 \pm 2\,\%$, $\|T - T_{\text{ref}}\|_\infty < 10^{-5}\text{ K}$ at the 3 raises and at the output times from $800\text{ yr}$ on, equal states bit by bit before. The surface heat equals $4 \pi R^2 F t$ to $10^{-12}$. The heat error is the difference between the change of the heat content and this heat, divided by this heat. With $1\text{ yr}$ steps it is below $5 \times 10^{-8}$ (observed $3.3 \times 10^{-8}$). With the growing limit it can be at most $10^{-8}$ larger than with $1\text{ yr}$ steps (observed $9.4 \times 10^{-9}$, which is smaller)
     - Test id: `tests/test_step_limit_smoke.py::test_steps_after_a_sudden_change_follow_the_closed_form_count`
     - Command: `ARAGOG_TEST_EOS_DIR=... pytest tests/test_step_limit_smoke.py` (add `--validation-plots` to write the plot pair and the drawn solver points in `tests/validation/data/rate_cap_steps_after_a_change.json`)
 
@@ -467,16 +468,16 @@ The first part alone is not accurate enough.
 The steps then have the same length, and round-off decides whether CVODE takes them at order 1 or at order 2.
 Runs that start from almost the same state can then end with very different errors.
 The table shows this for 3 stored calls of coupled PROTEUS runs, each repeated from 5 starts that differ only by round-off.
-The error is the largest temperature difference from the same call with $1\text{ yr}$ steps and 10 times smaller tolerances.
+The error is the largest temperature difference from the same call with $1\text{ yr}$ steps and 10 times smaller tolerances. The table gives the smallest and largest value over the 5 starts, and in the last column the steps of the unchanged start with a $1\text{ yr}$ limit at the tolerances of the run.
 The accepted error for these calls is $2 \times 10^{-6}\text{ K}$.
 
-| Stored call | Growing limit alone [K] | With order 2 kept [K] | Steps |
-|---|---|---|---|
-| GJ 9827 d, $100\text{ kyr}$ | $1.5 \times 10^{-6}$ to $7.5 \times 10^{-6}$ | $3.5 \times 10^{-8}$ to $4.4 \times 10^{-8}$ | 3984 in place of 100 342 |
-| 1 Earth mass, $4\text{ kyr}$ | $3.6 \times 10^{-7}$ to $3.2 \times 10^{-5}$ | $3.5 \times 10^{-7}$ to $4.8 \times 10^{-7}$ | 1833 in place of 4117 |
-| 1 Earth mass, $58.6\text{ kyr}$ | $2.2 \times 10^{-7}$ to $2.1 \times 10^{-5}$ | $5.6 \times 10^{-8}$ to $9.3 \times 10^{-8}$ | 3365 in place of 58 717 |
+| Stored call | Error with the growing limit alone [K] | Error with order 2 kept [K] | Steps with order 2 kept | Steps with the $1\text{ yr}$ limit |
+|---|---|---|---|---|
+| GJ 9827 d, $100\text{ kyr}$ | $1.5 \times 10^{-6}$ to $7.5 \times 10^{-6}$ | $3.3 \times 10^{-8}$ to $4.7 \times 10^{-8}$ | 3981 to 3984 | 100 342 |
+| 1 Earth mass, $4\text{ kyr}$ | $3.6 \times 10^{-7}$ to $3.2 \times 10^{-5}$ | $3.4 \times 10^{-7}$ to $4.1 \times 10^{-7}$ | 1831 to 1833 | 4117 |
+| 1 Earth mass, $58.6\text{ kyr}$ | $2.2 \times 10^{-7}$ to $2.1 \times 10^{-5}$ | $5.7 \times 10^{-8}$ to $6.1 \times 10^{-8}$ | 3363 to 3364 | 58 717 |
 
-The stored states are not part of the test suite. Three tests in `tests/test_cvode.py` check the order: `test_order_can_change_at_the_largest_step` and `test_a_forcing_in_phase_with_the_limit_keeps_order_two` on equations with a known solution, and `test_order_changes_for_every_approach_to_the_largest_step` from 200 different starts.
+The stored states are not part of the test suite. Three tests in `tests/test_cvode.py` check the order: `test_order_can_change_at_the_largest_step` and `test_a_forcing_in_phase_with_the_limit_keeps_order_two` on equations with a known solution, and `test_every_step_sets_the_limit_and_the_growth_bounds` from 200 different starts.
 
 ### Crossing a phase boundary after the limit has grown
 
@@ -485,13 +486,13 @@ The rates change sharply where a cell starts or stops melting.
 A step of up to $100\text{ yr}$ could pass such a zone in one stride, and the solver would never see it.
 
 **What it tests.**
-A 12-node column cools slowly for $42\text{ kyr}$, so its limit grows to $99\text{ yr}$.
-Then it cools 1000 times faster and crosses the solidus, or in a second run the liquidus.
+A 12-node column gets a short cooling pulse, so the call starts with a $1\text{ yr}$ limit. It then cools slowly for $42\text{ kyr}$, and the limit grows to $99\text{ yr}$.
+Around this time the cooling speeds up smoothly, to about 1000 times its former rate, and the column crosses the solidus, or in a second run the liquidus.
 Near the boundary the cooling slows down smoothly, over a scale of $5\text{ J/(kg K)}$, and is 20 times slower at the boundary itself; this holds the column there for some decades.
 The test uses 4 start distances for each boundary, because the steps then land at different places.
 
 **How we know the right answer.**
-The cooling is prescribed: $\mathrm{d}S/\mathrm{d}t = -r(t)\, w(S - S_b)$, with the loss rate $r > 0$ and its share $w$ at the distance $S - S_b$ from the boundary.
+The cooling is prescribed: $\mathrm{d}S/\mathrm{d}t = -r(t)\, w(S - S_b)$. Here $S_b$ is the entropy of a cell at the boundary, $r > 0$ is the loss rate in J/(kg K) per year, and $w$ is the share of this rate at the distance $S - S_b$ from the boundary.
 Time and entropy separate, so
 
 $$
@@ -504,18 +505,22 @@ The test sums the left side on a grid of $0.001\text{ J/(kg K)}$ and reads $S(t)
 **Why it matters.**
 A run that misses such a zone solidifies too early, and its heat loss is wrong from there on.
 
-![Entropy above the solidus and above the liquidus against time, exact and from CVODE with and without the events that end a segment](../assets/validation/rate_cap_crossing_after_a_raise.svg#only-light){ width="70%" }
-![Entropy above the solidus and above the liquidus against time, exact and from CVODE with and without the events that end a segment](../assets/validation/rate_cap_crossing_after_a_raise_dark.svg#only-dark){ width="70%" }
+![Entropy above the solidus and above the liquidus against time, from the integral and from CVODE with and without the events that end a segment](../assets/validation/rate_cap_crossing_after_a_raise.svg#only-light){ width="70%" }
+![Entropy above the solidus and above the liquidus against time, from the integral and from CVODE with and without the events that end a segment](../assets/validation/rate_cap_crossing_after_a_raise_dark.svg#only-dark){ width="70%" }
 
 **How to read the plot.**
-The horizontal axis is the time since the cooling speeds up.
-The vertical axis is the entropy above the solidus (top) and above the liquidus (bottom); the dashed line is the boundary.
-The start is $230\text{ J/(kg K)}$ above the boundary in both panels.
-The line is the exact answer, with an almost flat part where the cooling is slow.
-A pass shows all red points on the line.
+The horizontal axis is the time in years since the cooling speeds up.
+The vertical axis is the entropy above the solidus (top) and above the liquidus (bottom) in J/(kg K); the dashed line is the boundary.
+The calls start $42\text{ kyr}$ earlier, $230\text{ J/(kg K)}$ above the boundary in both panels.
+The line is the integral above, with an almost flat part where the cooling is slow.
+The red points should lie on the line. The test checks the end state and the time of the crossing for every cell and all 4 start distances; the plot shows one of them.
 The yellow squares show the same run when the limit cannot fall and no segment ends near a boundary: a long step jumps over the flat part, and the column is then about $59\text{ J/(kg K)}$ too cold.
 Whether this happens depends on where the steps land, so only some start distances give the jump; the test runs 8 of them for each boundary without the events.
 The drawn points come from a stored run; the test itself checks the live run.
+
+**Known limit.**
+A layer of slow cooling that is much narrower than the stiff zone fits inside one step, with or without the growing limit.
+At the default smoothing width, a layer with a half-width of $2.5\text{ J/(kg K)}$ was passed in one step in tests, and one of $5\text{ J/(kg K)}$ was not.
 
 ??? info "Test details"
     - Reference: the prescribed cooling above, with a closed form in time and a numerical integral in entropy
