@@ -105,13 +105,13 @@ j_\mathrm{grav} = \rho\,\phi(1-\phi)\,v_\mathrm{rel}\,\mathrm{smth}(\phi),\qquad
 v_\mathrm{rel} = \frac{(\rho_s - \rho_m)\,g\,F(\phi)}{\eta_m},
 $$
 
-with $g > 0$, so a denser melt sinks, and where $F(\phi)$ is the melt-solid mobility (the permeability over porosity) set by the configured `grain_size` and `separation_buoyancy`, and $\mathrm{smth}(\phi)$ is a smoothing function that vanishes outside the mushy band. Two forms are configurable: the production setting is `phase_smoothing = "tanh"` (SPIDER's two-branch `get_smoothing` of width `matprop_smooth_width = 0.01`); the fallback is `phase_smoothing = "cubic_hermite"` ($16\,g\phi^2(1-g\phi)^2$), kept for residual-EOS-mismatch debugging. The corresponding heat flux is
+with $g > 0$, so a denser melt sinks, and where $F(\phi)$ is the melt-solid mobility (the permeability over porosity) set by the configured `grain_size` and `separation_buoyancy`, and $\mathrm{smth}(\phi)$ is a smoothing function that weakens the flux next to the solidus and the liquidus. Two forms are configurable: the production setting is `phase_smoothing = "tanh"` (SPIDER's two-branch `get_smoothing` of width `matprop_smooth_width = 0.01`); the fallback is `phase_smoothing = "cubic_hermite"` ($16\,\phi^2(1-\phi)^2$), kept for residual-EOS-mismatch debugging. The corresponding heat flux is
 
 $$
 F_\mathrm{grav} = j_\mathrm{grav}\,L(P),
 $$
 
-with $L(P)$ the EOS-tabulated, pressure-dependent latent heat of fusion. When `bottom_up_grav_sep = true`, a SPIDER-parity bottom-up gating disables the separation flux below the rheological transition until the solid fraction is interconnected.
+with $L(P)$ the EOS-tabulated, pressure-dependent latent heat of fusion. At a face the flux follows from the melt fractions of both cells, so a cell gives away only a phase that it holds ([Settling of crystals](separation_flux.md)).
 
 ### Chemical mixing of melt fraction
 
@@ -184,7 +184,7 @@ Pressure $P(r)$ is treated as time-invariant. Two options are provided:
 
 - Staggered finite-volume mesh on $N+1$ basic nodes and $N$ staggered nodes.
 - The entropy gradient at basic nodes is the SPIDER-parity centred difference of staggered $S$ in uniform $\xi$-space, then chain-ruled through $d\xi/dr$. Boundary values copy from the nearest interior node; in the `energy_balance` and `core_module` modes the CMB boundary value is overridden by the state-vector entry.
-- A configurable phase-boundary smoothing function switches off the gravitational-separation flux outside the mushy band. The default is `phase_smoothing = "tanh"` (SPIDER-parity, two-branch tanh of width `matprop_smooth_width`); `phase_smoothing = "cubic_hermite"` is available as an alternative.
+- The gravitational-separation flux at a face is the smallest or the largest value of its law between the melt fractions of the 2 cells ([Settling of crystals](separation_flux.md)). The law is 0 in solid rock and in clear melt, and a configurable smoothing function weakens it next to these 2 ends. The default is `phase_smoothing = "tanh"` (SPIDER-parity, two-branch tanh of width `matprop_smooth_width`); `phase_smoothing = "cubic_hermite"` is available as an alternative.
 
 ### Time integration
 

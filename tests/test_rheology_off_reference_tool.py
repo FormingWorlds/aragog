@@ -8,6 +8,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 pytestmark = pytest.mark.unit
@@ -156,3 +157,38 @@ def test_the_reference_meshes_are_uniform_with_or_without_the_cell_fields():
         number_of_nodes: int = 100
 
     assert gen._uniform_mesh(OldMesh(), number_of_nodes=20) == OldMesh(number_of_nodes=20)
+
+
+STORED = {
+    k: np.zeros(1) for k in ('source_commit', 'rhs/a/np', 'rhs/a/jax', 'rhs/b/np', 'solve')
+}
+NEW = {k: np.ones(1) for k in ('source_commit', 'rhs/a/np', 'rhs/a/jax', 'rhs/b/np')}
+
+
+def test_an_update_replaces_the_named_right_hand_sides_and_records_its_commit() -> None:
+    """The arrays of the prefix come from the new tree, all others stay, and the file names the
+    commit and the keys. A later update of the same arrays is accepted."""
+    kept = gen._keep_other_arrays(NEW, STORED, 'c1', ['rhs/a'])
+    assert {k for k in STORED if kept[k] == 1.0} == {'rhs/a/np', 'rhs/a/jax'}
+    assert kept['updated_commit'] == 'c1' and set(kept['updated_arrays']) == {
+        'rhs/a/np',
+        'rhs/a/jax',
+    }
+    assert gen._keep_other_arrays(NEW, kept, 'c2', ['rhs/'])['updated_commit'] == 'c2'
+
+
+@pytest.mark.parametrize(
+    ('prefixes', 'message'),
+    [
+        (['rhs/a', 'rhs/typo'], r"starts with \['rhs/typo'\]"),
+        (['solve'], r"starts with \['solve'\]"),
+        (['source_commit'], r"starts with \['source_commit'\]"),
+        (['rhs/b'], r"arrays of the last one: \['rhs/a/jax', 'rhs/a/np'\]"),
+    ],
+)
+def test_an_update_that_loses_the_source_of_an_array_is_refused(prefixes, message) -> None:
+    """A prefix without a right-hand side and an update that leaves out the arrays of an earlier
+    update are refused."""
+    stored = gen._keep_other_arrays(NEW, STORED, 'c1', ['rhs/a'])
+    with pytest.raises(RuntimeError, match=message):
+        gen._keep_other_arrays(NEW, stored, 'c2', prefixes)

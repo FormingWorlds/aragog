@@ -77,6 +77,15 @@ At the CMB node SPIDER takes the mixing-length eddy diffusivity of the node abov
 At the surface node SPIDER takes the eddy diffusivity of the node below, and Aragog evaluates the law at the surface node itself.
 With $w = 0$ and the default $D = 0$, Aragog has the SPIDER switch except at the 2 boundary nodes; see [Heat transport](heat_transport.md#the-hard-switch-and-the-convective-threshold).
 
+### Separation flux
+
+Both codes use the same law for the flux of melt against crystals. They evaluate it differently at the face between 2 cells:
+
+- **SPIDER** (`GetGravitationalHeatFlux`, `energy.c:512-533`) takes the law at the melt fraction of the face and multiplies it by the phase-boundary weight of the cell below. The comment in its source says that this weight is "only appropriate for bottom-up crystallisation".
+- **Aragog** takes the smallest or the largest value of the law between the melt fractions of the 2 cells ([Settling of crystals](separation_flux.md)).
+
+The 2 codes therefore differ at the top of a mush below clear melt. SPIDER still sends crystals down out of the clear melt, and the latent heat goes up into it. In Aragog the flux at this face is 0.
+
 ### Mixing flux
 
 SPIDER with its option `-MIXING 1` and Aragog with `energy.mixing = true` add Eq. 9 of Bower et al. (2018)[^cite-bower2018] to the convective flux. This counts the latent heat of a mush 2 times ([The heat flux of a mush](mush_heat_flux.md)). To compare the 2 codes, use the same setting in both.

@@ -30,7 +30,7 @@ $$
 g\phi = \frac{S - S_\mathrm{sol}(P)}{S_\mathrm{liq}(P) - S_\mathrm{sol}(P)},\qquad \phi = \mathrm{clip}(g\phi,\ 0,\ 1).
 $$
 
-The clipped $\phi$ is the physical melt fraction; the un-truncated $g\phi$ is retained for the smoothing functions that gate the two-phase fluxes (see below).
+The clipped $\phi$ is the physical melt fraction; the un-truncated $g\phi$ enters the smoothing of the material properties at the 2 phase boundaries and the melt fraction of the mixing flux (see below).
 This single ratio determines how all the other material properties are blended.
 
 | Property | Two-phase blending rule |
@@ -102,7 +102,7 @@ $$
 
 with $L(P)$ the EOS-tabulated, pressure-dependent latent heat of fusion.
 
-`bottom_up_grav_sep = true` adds a SPIDER-parity gate that disables $j_\mathrm{grav}$ below the rheological transition until the solid fraction is interconnected, reflecting the physical fact that melt cannot drain through a fully molten lower mantle.
+At a face between 2 cells, $j_\mathrm{grav}$ is the smallest or the largest value of this law between the melt fractions of the 2 cells, so a cell gives away only a phase that it holds. [Settling of crystals](separation_flux.md) explains this rule, its limits, and why Aragog lets crystals sink.
 
 ### Chemical mixing of melt fraction
 
@@ -147,15 +147,15 @@ The cell melt fractions give a flux that is exactly 0 between 2 cells of pure me
 
 ### Phase-boundary smoothing
 
-The smoothing function $\mathrm{smth}(\phi)$ keeps the gravitational-separation flux $F_\mathrm{grav}$ differentiable at the solidus and liquidus. It does not act on $F_\mathrm{mix}$.
+The factor $\phi(1 - \phi)$ makes the gravitational-separation flux 0 at the solidus and at the liquidus. The smoothing function $\mathrm{smth}(\phi)$ weakens the flux next to these 2 ends. It does not act on $F_\mathrm{mix}$.
 Aragog supports two forms:
 
 | `phase_smoothing` | Formula |
 |---|---|
-| `"tanh"` (default, SPIDER parity) | Two-branch $\mathrm{get\_smoothing}$ with width `matprop_smooth_width = 0.01`; $\mathrm{smth} \approx 1$ in the mushy interior except for tanh skirts of width $\sim 0.01$ in $g\phi$ at $g\phi = 0$ and $g\phi = 1$ |
-| `"cubic_hermite"` | $\mathrm{smth}(g\phi) = 16\,g\phi^2(1-g\phi)^2$ for $g\phi \in [0, 1]$; intermediate-$\phi$ damping, slightly more conservative for residual EOS mismatch |
+| `"tanh"` (default, SPIDER parity) | Two-branch $\mathrm{get\_smoothing}$ with width `matprop_smooth_width = 0.01`; $\mathrm{smth} \approx 1$ in the mush, falling to 0.5 at $\phi = 0$ and $\phi = 1$ over a width of about 0.01 |
+| `"cubic_hermite"` | $\mathrm{smth}(\phi) = 16\,\phi^2(1-\phi)^2$; intermediate-$\phi$ damping, slightly more conservative for residual EOS mismatch |
 
-Without smoothing, the raw $\rho\phi(1-\phi)\,v_\mathrm{rel}$ flux drains the CMB cell off the EOS table edge in a single coupling step at first crystallisation; with smoothing, the flux ramps continuously and the JAX Jacobian remains finite across the transition. `TestJgravSmoothing` in `tests/test_entropy_pytest.py` runs 15 cells that start 10 J kg$^{-1}$ K$^{-1}$ below the liquidus entropy of the CMB cell for 500 yr with the mixing flux on: with either form the solve succeeds, every cell stays more than 500 J kg$^{-1}$ K$^{-1}$ above the table minimum and the CMB temperature stays above 1500 K, and without smoothing (`bottom_up_grav_sep = false`) one of these fails (on the SPIDER test tables the CMB cell ends at $-7156$ J kg$^{-1}$ K$^{-1}$, below the table minimum of $-1606$).
+Here $\phi$ is the melt fraction at which the law is evaluated. `TestJgravSmoothing` in `tests/test_entropy_pytest.py` runs 15 cells that start 10 J kg$^{-1}$ K$^{-1}$ below the liquidus entropy of the CMB cell for 500 yr with the mixing flux on. The crystals have a radius of 0.1 m. With either form the solve succeeds, no cell falls below its solidus entropy by more than 1 % of the melting interval, and the CMB temperature stays above 1500 K.
 
 ## Why this matters: where one-phase models lose physics
 
@@ -184,4 +184,4 @@ For the SPIDER cross-check, see [Aragog vs SPIDER](spider_comparison.md).
 [^cite-hamano2013]: K. Hamano, Y. Abe, H. Genda, *[Emergence of two types of terrestrial planet on solidification of magma ocean](https://doi.org/10.1038/nature12163)*, Nature, 497, 607–610, 2013. [SciX](https://scixplorer.org/abs/2013Natur.497..607H/abstract).
 [^cite-mckenzie1984]: Dan McKenzie, *[The generation and compaction of partially molten rock](https://doi.org/10.1093/petrology/25.3.713)*, Journal of Petrology, 25, 713–765, 1984.
 [^cite-rumpfgupte1971]: H. C. H. Rumpf; A. R. Gupte, *[Einflüsse der Porosität und Korngrößenverteilung im Widerstandsgesetz der Porenströmung](https://doi.org/10.1002/cite.330430610)*, Chemie Ingenieur Technik, 43, 367–375, 1971.
-[^cite-schaefer2016]: L. Schaefer, et al., *[Predictions of the atmospheric composition of GJ 1132b](https://doi.org/10.3847/0004-637X/829/1/63)*, The Astrophysical Journal, 829, 63, 2016. [SciX](https://scixplorer.org/abs/2016ApJ...829...63S/abstract).
+[^cite-schaefer2016]: L. Schaefer, R. D. Wordsworth, Z. Berta-Thompson, D. Sasselov, *[Predictions of the atmospheric composition of GJ 1132b](https://doi.org/10.3847/0004-637X/829/2/63)*, The Astrophysical Journal, 829, 63, 2016. [SciX](https://scixplorer.org/abs/2016ApJ...829...63S/abstract).

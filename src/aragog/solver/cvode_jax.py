@@ -554,6 +554,11 @@ def build_jax_rhs_and_jacobian(
         radio_arrays = checked if checked[0].size > 0 else ()
     use_radio = bool(radio_arrays)
 
+    if phase_params is not None:  # None: a caller that checks only the shapes
+        from aragog.jax.phase import with_separation_peak
+
+        mesh_arrays = with_separation_peak(mesh_arrays, eos_jax, phase_params)
+
     data = (
         mesh_arrays,
         boundary_params,

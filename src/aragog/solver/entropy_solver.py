@@ -64,6 +64,7 @@ from aragog.eos.entropy import EntropyEOS
 from aragog.eos.entropy_phase import EntropyPhaseEvaluator
 from aragog.parser import Parameters
 from aragog.rheology import R_GAS as _R_GAS
+from aragog.separation import check_no_missing_phase, check_single_peak
 from aragog.solver.boundary import BoundaryConditions
 from aragog.solver.cvode import CVODE as _cvode
 from aragog.solver.cvode import IMPORT_ERROR as _CVODE_IMPORT_ERROR
@@ -2347,7 +2348,6 @@ class EntropySolver:
             mlt_switch_width=energy.mlt_switch_width,
             cmb_from_node_1=self.parameters.boundary_conditions.inner_boundary_condition
             in (2, 3),
-            bottom_up_grav_sep=getattr(energy, 'bottom_up_grav_sep', True),
             phase_smoothing=getattr(energy, 'phase_smoothing', 'tanh'),
         )
         # Store radionuclide data for the state's heating computation.
@@ -2363,6 +2363,7 @@ class EntropySolver:
         # integrand.
         self._check_eos_floors()
         self._validate_rheology_setup()
+        self._check_separation_law()
 
         self._sync_top_node()
 
@@ -2388,6 +2389,56 @@ class EntropySolver:
         self._t_ref_yr = 1e5 / SECS_PER_YEAR  # time0 [yr]; Aragog convention, not SPIDER
         self._r_ref = 6.371e7  # radius0 [m]
         self._dSdr_ref = self._S_ref / self._r_ref  # [J/kg/K/m]
+
+    def _check_separation_law(self, eta_solid: npt.NDArray | None = None) -> None:
+        """Refuse a separation flux that has more than 1 peak in the melt fraction.
+
+        ``initialize`` checks the tables. Where the solid viscosity of the state enters the drag
+        viscosity (solid rheology with ``separation_viscosity = 'mixture'``) it takes 1 solid
+        viscosity per decade up to 1e12 times that of the melt, where a narrow rheological
+        transition gives a second peak, and the ceiling of the rheology. ``get_state`` then
+        checks the law of the output state.
+
+        Parameters
+        ----------
+        eta_solid : ndarray, shape (n_basic,), optional
+            Viscosity of the solid in the output state [Pa s]; None for the check at setup.
+
+        Raises
+        ------
+        ValueError
+            From :func:`aragog.separation.check_single_peak`. For the mixture drag also if the
+            rheological transition is narrower than 0.002, which that check does not resolve,
+            or the configured viscosity of the solid is not finite and positive.
+        """
+        phase = self.state.phase_basic
+        if not self.state._grav_sep or phase._const_properties:
+            return
+        mixture = phase._separation_viscosity == 'mixture'
+        if mixture and not phase._phi_width >= 0.002:
+            raise ValueError(
+                'rheological_transition_width must be at least 0.002 with gravitational '
+                f"separation and separation_viscosity = 'mixture', got {phase._phi_width}"
+            )
+        if mixture and not 0.0 < phase._visc_solid < np.inf:
+            raise ValueError(
+                'phase_solid.viscosity must be finite and positive with gravitational '
+                f"separation and separation_viscosity = 'mixture', got {phase._visc_solid}"
+            )
+        moves = phase._rheology.enabled and mixture
+        if eta_solid is not None:
+            cases = {'the output state': eta_solid[1:-1]} if moves else {}
+        elif moves:
+            decades = phase._visc_liquid * 10.0 ** np.arange(0.5, 12.0)
+            solids = [*decades, 10.0**phase._rheology.viscosity_max_log10]
+            cases = {f'{eta:.1e} Pa s': eta for eta in solids}
+        else:
+            cases = {f'{phase._visc_solid:.1e} Pa s': phase._visc_solid}
+        pressure = self._P_basic_flat[1:-1]
+        latent_heat = np.ravel(phase._eos.latent_heat(pressure))
+        for name, eta in cases.items():
+            law = self.state.separation_law(eta)
+            check_single_peak(law, pressure, latent_heat, f', solid viscosity of {name}')
 
     def _validate_rheology_setup(self) -> None:
         """Validate static mesh and parameter invariants once at solver setup."""
@@ -7755,6 +7806,8 @@ class EntropySolver:
         _check_separation_sign(
             jgrav_b, rho_solid_b - rho_melt_b, ph._separation_viscosity, ph._separation_buoyancy
         )
+        check_no_missing_phase(self.state._mass_flux, self.state._phi_sep_stag)
+        self._check_separation_law(self.state._eta_eff_basic)
         self._check_rheology_invariants()
 
         # Scalar quantities. M_mantle is the structural mass between the CMB
