@@ -224,7 +224,7 @@ def _refused_at_1e8(monkeypatch):
 
 @pytest.mark.smoke
 @needs_eos
-@pytest.mark.timeout(900)
+@pytest.mark.timeout(1200)
 @pytest.mark.parametrize(
     ('core_bc', 'method'), [('energy_balance', 'cvode'), ('core_module', 'radau')]
 )

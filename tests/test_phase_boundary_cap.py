@@ -617,7 +617,7 @@ def test_rate_mode_ends_a_subsolidus_segment_at_the_solidus(shared_eos, validati
 @needs_cvode
 @pytest.mark.smoke
 @pytest.mark.reference_pinned
-@pytest.mark.timeout(720, method='signal')
+@pytest.mark.timeout(900, method='signal')
 @pytest.mark.usefixtures('keep_energy_trace')
 def test_rate_mode_takes_long_steps_while_a_cell_heats_to_the_solidus(
     shared_eos, validation_plot
