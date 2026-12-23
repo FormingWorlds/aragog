@@ -2,8 +2,9 @@
 
 While melt and crystals stay in equilibrium, turbulent mixing carries F = -rho T kappa dS/dr, with
 S the entropy of melt plus crystals: the latent heat is inside dS/dr. ``energy.mixing = true`` adds
-the flux of Bower et al. (2018) Eq. 9, which counts the latent heat a second time. Each case holds
-for the first law and fails with the second flux switched on.
+the flux of Bower et al. (2018) Eq. 9, which counts the latent heat a second time. The 4 cases with
+a mush hold for the first law and fail with the second flux switched on; in a column of 1 phase the
+second flux changes nothing.
 
 Module under test: ``aragog.solver.entropy_state``. Physics context:
 ../docs/Explanations/mush_heat_flux.md, ../docs/Validation/mush_heat_flux.md.
@@ -119,7 +120,7 @@ def _jacobian(rate, y) -> np.ndarray:
 
 def _cell_masses(s, entropy) -> np.ndarray:
     """Mass of each cell [kg] at the cell entropies ``entropy`` [J/kg/K]."""
-    _flux(s, entropy)
+    s.dSdt(0.0, entropy)
     volume = s.state._evaluator.mesh.basic.volume
     return _flat(s.state.phase_staggered.density()) * _flat(volume)
 
@@ -137,11 +138,12 @@ def _heat_change(s, start, change) -> tuple[np.ndarray, np.ndarray]:
 
 
 def _diffusion_rates(s, mass, entropy) -> np.ndarray:
-    """Decay rates [1/yr], slowest first, of small changes of a closed column at 1 ``entropy``.
+    """Decay rates [1/yr], slowest first, of small changes of a column at 1 ``entropy`` [J/kg/K].
 
-    The operator is built here, without the flux of Aragog: a face carries rho T KAPPA times the
-    entropy difference of its 2 cells over their distance, and m T dS/dt is the net heat."""
-    _flux(s, np.full(mass.size, entropy))
+    The operator is built here, without the flux of Aragog. Each row of ``step`` takes the entropy
+    difference across 1 inner face; times area rho T KAPPA over the cell distance it is the heat
+    through the face. ``step.T`` turns these heats into the net heat loss of the cells, m T dS/dt."""
+    s.dSdt(0.0, np.full(mass.size, entropy))
     basic, area = s.state.phase_basic, _flat(s.state._evaluator.mesh.basic.area)
     through = (area * KAPPA * _flat(basic.density()) * _flat(basic.temperature()))[1:-1]
     step = np.diff(np.eye(mass.size), axis=0)
@@ -239,6 +241,7 @@ def _march(s, y, target, first) -> None:
 
         while excess(step) < 0.0:
             step *= 2.0
+            assert step < 1.0e6, 'no entropy difference carries the target flux'
         while excess(step) >= 0.0:
             step /= 2.0
         step = brentq(excess, step, 2.0 * step, xtol=1.0e-12 * step, rtol=1.0e-12)
@@ -248,7 +251,8 @@ def _march(s, y, target, first) -> None:
 
 def _steady_state(s, top_flux) -> dict:
     """The steady state with ``top_flux`` [W/m2] at the top and the same heat flow at the base. The
-    heat content, that of a uniform start to 0.1 J/kg/K, sets the entropy of the middle cell."""
+    heat content is that of a uniform start and sets the entropy of the middle cell; the heat that
+    is left over is below 0.1 J/kg/K times the sum of m T."""
     r, faces = _radii(s)
     target = top_flux * (faces[-1] / faces) ** 2
     ends = s.parameters.boundary_conditions
@@ -343,7 +347,8 @@ def test_the_gradient_of_a_heated_mush_is_that_of_convection_alone(tables, cells
 def _parcel_flux(s, slope, distance) -> np.ndarray:
     """Heat flux [W/m2] at the inner faces of 2 parcels that swap places over ``distance`` [m].
 
-    One parcel starts half of ``distance`` below the face, the other one half of it above. Each
+    One parcel starts half of ``distance`` below the face, the other one half of it above; a face
+    closer than that to an end of the column gives NaN. Each
     keeps its entropy. At the pressure of the face their enthalpies differ by the integral of
     T dS at that pressure; ``slope`` is dS/dr [J/kg/K/m]."""
     r, faces = _radii(s)
@@ -352,7 +357,9 @@ def _parcel_flux(s, slope, distance) -> np.ndarray:
     x, w = np.polynomial.legendre.leggauss(8)
     path = [_flat(basic._eos.temperature(p, entropy + q / 2 * slope * distance)) for q in x]
     enthalpy = -slope * distance * (w / 2 @ path)
-    return (_flat(basic.density()) * KAPPA * enthalpy / distance)[1:-1]
+    room = np.minimum(faces - faces[0], faces[-1] - faces)
+    flux = _flat(basic.density()) * KAPPA * enthalpy / distance
+    return np.where(room >= distance / 2, flux, np.nan)[1:-1]
 
 
 @pytest.mark.reference_pinned
@@ -372,7 +379,9 @@ def test_the_mush_flux_is_the_enthalpy_that_two_parcels_carry(tables, validation
             r, faces = _radii(s)
             for slope in slopes:
                 flux = _flux(s, S_START + slope * (r - r.mean()))[1:-1]
-                miss = [np.abs(flux / _parcel_flux(s, slope, d) - 1.0).max() for d in distances]
+                miss = [
+                    np.nanmax(np.abs(flux / _parcel_flux(s, slope, d) - 1.0)) for d in distances
+                ]
                 errors[mixing, cells, slope] = np.array(miss)
             flux = _flux(s, np.full(r.size, S_START))
             basic = s.state.phase_basic
@@ -428,12 +437,12 @@ def test_a_small_change_of_a_convecting_mush_does_not_grow(tables, validation_pl
             r = _radii(s)[0]
             start = S_START - 1.0e-6 * (r - r.mean())
             rates, modes = np.linalg.eig(_jacobian(lambda y: _flat(s.dSdt(0.0, y)), start))
-            order = np.argsort(rates.real)
-            growth[i, k] = rates.real[order[-1]]
+            second, fastest = np.argsort(rates.real)[-2:]
+            growth[i, k] = rates.real[fastest]
             if not mixing:
-                uniform = modes[:, order[-1]].real
+                uniform = modes[:, fastest].real
                 assert np.ptp(uniform) < 0.01 * np.abs(uniform).max()
-                assert rates.real[order[-2]] < -10.0
+                assert rates.real[second] < -10.0
     one, two = growth
     assert np.all(one < 1.0)
     assert np.all(two > 1.0e5)
