@@ -26,8 +26,8 @@ def shared_eos():
 @pytest.mark.parametrize('alloy', [ENRICHED, ALLOY], ids=['enriched', 'fixed'])
 def test_a_call_across_a_node_converges_at_tighter_tolerances(shared_eos, request, alloy):
     """The node calls of the solver core at the default and at 1e4 times tighter tolerances: the
-    residual falls below 2e-7, so a heat leak of that size does not hide behind the step of the
-    capacity at the node (measured at most 3.0e-8, over starts 5 and 10 % of the offset apart)."""
+    residual falls below 2e-7 (measured at most 3.0e-8, over starts 5 and 10 % of the offset
+    apart), so a constant heat leak above 4e-7 cannot hide behind the step of the capacity."""
     params, s_mantle, t_node = _node_call(shared_eos, request, 'gaussian', alloy, 55.0)
     (loose, tightest), ends = _residuals(
         shared_eos, params, t_node + 1e-3, s_mantle, (1.0, 1e-4)
