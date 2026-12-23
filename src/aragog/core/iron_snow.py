@@ -202,11 +202,15 @@ def freezing_composition(liquidus, pressure, temperature):
     ------
     TypeError
         When ``liquidus`` is not an :class:`AlloyLiquidus`.
+    ValueError
+        When a pressure or temperature is not finite.
     """
     if not isinstance(liquidus, AlloyLiquidus):
         raise TypeError(f'the freezing composition needs an AlloyLiquidus, got {liquidus!r}')
     p = np.atleast_1d(np.asarray(pressure, dtype=float))
     t = np.broadcast_to(np.asarray(temperature, dtype=float), p.shape)
+    if not np.all(np.isfinite(p) & np.isfinite(t)):
+        raise ValueError('the freezing composition needs a finite pressure and temperature')
     t_fe = np.asarray(IronMeltingCurve.t_melt_pure(p))
     t_e, w_e = (np.asarray(v, dtype=float) for v in eutectic('S', p))
     w = np.asarray(_invert_sulfur(p, t, w_e))
@@ -998,7 +1002,7 @@ class SnowPath:
             f = self.shells.x_freeze(t)
             try:
                 advance(col, f)
-                x = np.divide(col.s, col.m, out=np.zeros_like(col.m), where=col.m > 0.0)
+                mass, moment, x = self._surface(t, col, f)
                 live = (col.kind != SOLID) & (col.m > 0.0)
                 past = live & (x >= self.shells.x_eutectic - TOL)
                 if past.any():
@@ -1017,16 +1021,16 @@ class SnowPath:
                 raise
             self._col = col
             self._knots.append(t)
-            mass, moment = self._surface(t, col, f)
             self._inner.append(mass)
             self._moment.append(moment)
             if on_knot is not None:
                 on_knot(k, t, col)
             k += 1
 
-    def _surface(self, t: float, col: Column, f: np.ndarray) -> tuple[float, float]:
+    def _surface(self, t: float, col: Column, f: np.ndarray) -> tuple:
         """Inner-core mass [kg] and ``sum_i psi_i s_i`` [J] at the knot ``t`` [K], with the
-        surface of the inner core between the shell centres.
+        surface of the inner core between the shell centres, and the largest sulfur mass fraction
+        of the liquid in each shell, with the surface of the rules and with this one.
 
         With the freezing composition ``f`` of the shell centres, the inner core of the rules,
         ``col.m_ic``, grows in steps of 1 shell and its heat comes in pulses, which a solver
@@ -1038,18 +1042,21 @@ class SnowPath:
         inner core by their sulfur, with no steps, and the value of the rules stays.
         """
         front, mass = _lowest_live(col), col.m_ic
+        x = np.divide(col.s, col.m, out=np.zeros_like(col.m), where=col.m > 0.0)
         if front == f.size:
-            return mass, col.moment()
-        run = slice(max(front - 1, 0), _liquid_run(col, front)[1] + 1)
+            return mass, col.moment(), x
+        end = _liquid_run(col, front)[1] + 1
+        run = slice(max(front - 1, 0), end)
         sulfur, total = math.fsum(col.s[run]), math.fsum(col.m[run]) + col.m_ic
         if front + 1 == f.size or f[front + 1] <= f[front]:
             low, high = self.melt.inside[front], max(self.melt.inside[front + 1], mass)
             mass = float(_front_mass(t, sulfur, total, low, high, self._grid))
         mass = max(mass, self._inner[-1])
         liquid = (col.mass - np.clip(mass - col.below, 0.0, col.mass))[run]
-        s = col.s.copy()
-        s[run] = liquid * (sulfur / math.fsum(liquid))
-        return mass, math.fsum(col.psi * s)
+        s, x_run = col.s.copy(), sulfur / math.fsum(liquid)
+        s[run] = liquid * x_run
+        x[front:end] = np.maximum(x[front:end], x_run)
+        return mass, math.fsum(col.psi * s), x
 
     def _interp(self, values, t: float) -> float:
         t = float(t)
@@ -1218,9 +1225,9 @@ class CoreSnow:
     """The shell state of a solver core with falling crystals, from call to call.
 
     ``entry`` is the state at the last start (``set_initial_entropy``), from which every call
-    starts; ``result`` is the end of the last call that returned. A start takes ``result`` only
-    when its core temperature equals the end of that call bit for bit, so a call that the caller
-    rejects counts 0 times, unless it ends at its start temperature. ``roots`` names the roots
+    starts; ``result`` is the end of the last call, or ``entry`` when it failed. A start takes
+    ``result`` only when its core temperature equals the end of that call bit for bit, so a call
+    that the caller rejects counts 0 times, unless it ends at its start temperature. ``roots`` names the roots
     of the last call. ``save`` and ``restore`` take the state across a restart: a core above
     its first crystals that is not restored starts without crystals.
     """
@@ -1247,7 +1254,7 @@ class CoreSnow:
 
     def _history(self, t_min: float) -> dict[str, float]:
         """``t_min`` [K] with what identifies its path: the first crystals [K], the inner-core
-        mass [kg] and the released heat [J]."""
+        mass [kg], the released heat [J], the latent heat [J/kg] and the expansivity."""
         path = self.path
         with suppress(*_STOPS):  # a t_min past the last valid knot is refused below
             path.extend(t_min - 2.0 * path.step)
@@ -1256,10 +1263,12 @@ class CoreSnow:
             't_first': path.t_first,
             'inner_core': path.inner_core_at(t_min),
             'released': path.released_at(t_min),
+            'latent_heat': path.latent_heat,
+            'beta': path.beta,
         }
 
     def save(self) -> dict[str, float]:
-        """The state at the end of the last call, as 4 numbers for :meth:`restore`."""
+        """The state at the end of the last call, as numbers for :meth:`restore`."""
         return self._history(self._first if self.result is None else self.result.t_min)
 
     def restore(self, saved: dict[str, float]) -> None:
@@ -1273,25 +1282,21 @@ class CoreSnow:
         ------
         ValueError
             After a first start, without a saved state, for a saved value that is no positive
-            finite number (``inner_core`` and ``released`` can be 0), and for a state that
+            finite number (``inner_core``, ``released`` and ``beta`` can be 0), and for a state that
             belongs to another core: another composition, profile, latent heat or shell count.
         """
         if self.entry is not None:
             raise ValueError(
                 'core_module: a saved state must be restored before the first start'
             )
-        if not isinstance(saved, dict) or set(saved) != {
-            't_min',
-            't_first',
-            'inner_core',
-            'released',
-        }:
+        keys = {'t_min', 't_first', 'inner_core', 'released', 'latent_heat', 'beta'}
+        if not isinstance(saved, dict) or set(saved) != keys:
             raise ValueError(
                 f'core_module: a resumed core with falling crystals needs its saved state, got '
                 f'{saved!r}; without it the core would start with no crystals'
             )
         value = {
-            k: _positive(k, v, zero_ok=k in ('inner_core', 'released'))
+            k: _positive(k, v, zero_ok=k in ('inner_core', 'released', 'beta'))
             for k, v in saved.items()
         }
         first, whole = self.path.t_first, float(self.path.shells.mass.sum())
@@ -1316,11 +1321,13 @@ class CoreSnow:
         Raises
         ------
         ValueError
-            For a first start below the first crystals, a start that matches neither the end
-            nor the start of a call that grew crystals, and a start below the lowest temperature
-            reached, which would skip the heat of the crystals between them.
+            For a start that is not finite, a first start below the first crystals, a start that
+            matches neither the end nor the start of a call that grew crystals, and a start below
+            the lowest temperature reached, which would skip the heat of the crystals between.
         """
         t0, first = float(t0), self.path.t_first
+        if not math.isfinite(t0):
+            raise ValueError(f'core_module: the start T_core must be finite, got {t0} K')
         e, r = self.entry, self.result
         if e is None:
             if t0 < self._first:
@@ -1373,7 +1380,7 @@ class CoreSnow:
                 f'core_module: the call starts at {float(t0):.3f} K, below the lowest '
                 f'temperature the core reached ({self.entry.t_min:.3f} K)'
             )
-        self.t_min, self.roots = self.entry.t_min, []
+        self.t_min, self.roots, self.result = self.entry.t_min, [], self.entry
 
     def table(self) -> SnowTable:
         """The table of the call down to ``LOOKAHEAD`` below its lowest temperature."""
@@ -1439,7 +1446,7 @@ class SnowRoots:
         """Stop when a returned state (a column of ``states``) lies below the last knot or has
         no finite temperature."""
         temp = np.array([self.temperature(y) for y in np.asarray(states).T], dtype=float)
-        bad = ~(temp >= self.table().t_last)
+        bad = ~((temp >= self.table().t_last) & (temp < math.inf))
         if bad.any():
             raise RuntimeError(
                 f'core_module: a returned state at T_core = {temp[bad][0]:.6f} K is not at or '

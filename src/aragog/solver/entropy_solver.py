@@ -4458,12 +4458,12 @@ class EntropySolver:
 
         sol = self._solution
         heat = sol.get('energy_integrals')
-        if self.stop_early or not heat or heat['F_cmb_step_avg'] is None:
-            return  # a failed call, or one without an energy ledger
+        if not heat or heat['F_cmb_step_avg'] is None:
+            return  # a call without an energy ledger
         source = self._core_module_q_radio * float(sol.t[-1] - sol.t[0]) * SECS_PER_YEAR
         flow = source - heat['F_cmb']
         bound = HEAT_MISS * (abs(source) + abs(heat['F_cmb'])) + 10.0 * heat['core_tol']
-        if not abs(heat['core'] - flow) <= bound:
+        if not abs(heat['core'] - flow) <= bound < math.inf:
             raise CoreHeatError(
                 f'core_module: the core heat of the call to t = {float(sol.t[-1]):.6e} yr does '
                 f'not close: the core books {heat["core"]:.6e} J and {flow:.6e} J flowed into it; '
@@ -4471,9 +4471,12 @@ class EntropySolver:
             )
 
     def _snow_end(self) -> None:
-        """Check the core heat of a call that returned and write its end to the shell state."""
+        """Check the core heat of a call and write its end to the shell state; a failed call
+        leaves that of its start."""
         snow = getattr(self, 'core_snow', None)
-        if snow is not None and self._core_bc == 'core_module' and self._solution is not None:
+        if self.stop_early or self._solution is None or self._core_bc != 'core_module':
+            return
+        if snow is not None:
             self._check_core_heat()
             snow.end_call(self._final_extra_state('T_core'))
 
@@ -5991,7 +5994,8 @@ class EntropySolver:
         With the surface lid enabled, the hand-over time records the transfer to the mesh.
         If ``solve()`` raises, including on an interrupt or a failed repeat, the solver
         restores the solution, hand-over time (yr), reference temperature of the open part
-        (K) and any supplied initial lid that it held at the start of the call.
+        (K) and any supplied initial lid that it held at the start of the call. A core with
+        falling crystals restores the solution too.
 
         Raises
         ------
@@ -6038,8 +6042,9 @@ class EntropySolver:
                 self._solution.cmb_ledger_repeat = False
             self._snow_end()
         except BaseException:
-            if _lid_slots(self):
+            if _lid_slots(self) or getattr(self, 'core_snow', None) is not None:
                 self._solution = start
+            if _lid_slots(self):
                 self._lid_handover_time = handover
                 self._lid_T_m0 = lid_reference
                 self._lid_init = lid_init

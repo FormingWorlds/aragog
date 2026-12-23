@@ -85,7 +85,7 @@ def test_a_call_that_loses_heat_stops(eos, monkeypatch):
     a failed solve and skips. The solver then holds no solution and no crystals of that call."""
     seen = []
     monkeypatch.setattr(
-        snow.SnowPath, '_surface', lambda self, t, col, f: (col.m_ic, col.moment())
+        snow.SnowPath, '_surface', lambda self, t, col, f: (col.m_ic, col.moment(), 0.0 * f)
     )
     with pytest.raises(snow.CoreHeatError, match='does not close') as stop:
         _cool(eos, 3e-3, 25.0, seen=seen)
