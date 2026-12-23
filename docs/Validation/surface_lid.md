@@ -284,7 +284,7 @@ The first century differs. The column gives its crust only the heat of conductio
 
 **How we know the right answer.** The reference is the resolved column of the first case, with a top cell of 4 m. Its heat content changes by the heat it loses to 5 × 10⁻⁶.
 
-On 58 km cells the lid fills 0.7 of its cell after 5 Myr. From then on the flux lies below the reference: 7 % at first, 12.5 % at 12 Myr, 5 Myr after the lid has reached its growth stop, and 8 to 10 % after 18 Myr. Before that the run is far off. The flux swings between 0.2 and 1 times the reference while the lid thins and grows several times, and after 1 Myr the column has lost 37 % less heat than the reference.
+On 58 km cells the lid fills 0.7 of its cell after 5 Myr. From then on the flux lies below the reference: 7 % at first, 12.3 % at 12 Myr, 5 Myr after the lid has reached its growth stop, and 8 to 10 % after 18 Myr. Before that the run is far off. The flux swings between 0.2 and 1 times the reference while the lid thins and grows several times, and after 1 Myr the column has lost 37 % less heat than the reference.
 
 We infer the cause from the law. In the resolved column a layer that is thin against a 58 km cell brings the heat of the mush to the crust. The lid takes that heat over half the free width of its cell, so it gets too little, grows too fast and insulates too early. This error belongs to the growth inside 1 cell. The rule for the crust past the top cell does not change it.
 
@@ -297,7 +297,7 @@ We infer the cause from the law. In the resolved column a layer that is thin aga
 
 ??? info "Test details"
     - Reference: `deep_flux` and `deep_lost` in `tests/reference/surface_lid_molten_crust.npz`; the lid runs in `tests/reference/surface_lid_permanent.npz`.
-    - Tolerance: 15 % in the flux from the time the lid fills 0.7 of the top cell on (measured at most 12.5 % on 58 km cells). The flux before that time and the summed heat have no tolerance.
+    - Tolerance: 15 % in the flux from the time the lid fills 0.7 of the top cell on (measured at most 12.3 % on 58 km cells). The flux before that time and the summed heat have no tolerance.
     - Test id: `tests/test_surface_lid_permanent.py::test_a_crust_in_thick_cells_follows_the_resolved_column`
     - Command: `pytest tests/test_surface_lid_permanent.py -k in_thick_cells` (add `--validation-plots` to write the plot pair)
 
