@@ -691,8 +691,8 @@ class _SolverParameters:
     # flag is also set, independent of this limit, whenever any sampled
     # core temperature is non-finite; the measured change is always reported.
     tcore_change_limit: float | None = None
-    # Raise AcceptedStateRangeError, in place of a failed call, when an accepted state of a
-    # call leaves the entropy range of the EOS tables (rheology off; on, it always raises).
+    # Check global cell limits and, with masks, local limits and missing windows on both
+    # meshes. A flux lid can shield a cold top node unused by the stress closure.
     strict_accepted_range: bool = False
     # EOS lookup points of a call outside the valid window of the tables (valid_mask files) by
     # more than the tolerance in table S cells: 'off', 'warn' or 'raise' (EOSDomainError).
