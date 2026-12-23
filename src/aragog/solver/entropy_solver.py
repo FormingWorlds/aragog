@@ -419,20 +419,14 @@ def _validate_eos_radius_range(mesh_params) -> None:
         )
 
 
-def _phase_prop_float(raw, default):
-    """Convert a phase-property config value to float.
+def _phase_prop_float(raw) -> float | None:
+    """Convert a phase-property config value to float, or return None if that fails.
 
     Parameters
     ----------
     raw
         Value from _PhaseParameters: a plain float (from PROTEUS) or
         a string expression with an .eval() method (legacy .cfg parser).
-    default
-        Fallback if conversion fails entirely.  None means no fallback.
-
-    Returns
-    -------
-    float or None
     """
     try:
         return float(raw)
@@ -441,8 +435,15 @@ def _phase_prop_float(raw, default):
     try:
         return float(raw.eval())
     except Exception:
-        pass
-    return default
+        return None
+
+
+def _viscosity(raw, setting: str) -> float:
+    """Configured viscosity [Pa s]; a ``ValueError`` names ``setting`` if it is not a number."""
+    value = None if isinstance(raw, bool) else _phase_prop_float(raw)
+    if value is None:
+        raise ValueError(f'{setting} must be a number in Pa s, got {raw!r}')
+    return value
 
 
 def _resolve_step_cap(raw: float | None) -> float:
@@ -2303,11 +2304,11 @@ class EntropySolver:
         # Values can be plain floats (from PROTEUS) or string expressions
         # (from Aragog's legacy .cfg parser with .eval()).  Try float()
         # first; fall back to .eval() for legacy strings.
-        phase_kwargs['viscosity_solid'] = _phase_prop_float(
-            self.parameters.phase_solid.viscosity, 1e21
+        phase_kwargs['viscosity_solid'] = _viscosity(
+            self.parameters.phase_solid.viscosity, 'phase_solid.viscosity'
         )
-        phase_kwargs['viscosity_liquid'] = _phase_prop_float(
-            self.parameters.phase_liquid.viscosity, 1e-1
+        phase_kwargs['viscosity_liquid'] = _viscosity(
+            self.parameters.phase_liquid.viscosity, 'phase_liquid.viscosity'
         )
         # Width of the property blend at the solidus and liquidus (SPIDER get_smoothing).
         phase_kwargs['matprop_smooth_width'] = float(
@@ -2317,10 +2318,10 @@ class EntropySolver:
                 MATPROP_SMOOTH_WIDTH_DEFAULT,
             )
         )
-        cond_s = _phase_prop_float(self.parameters.phase_solid.thermal_conductivity, None)
+        cond_s = _phase_prop_float(self.parameters.phase_solid.thermal_conductivity)
         if cond_s is not None:
             phase_kwargs['thermal_conductivity_solid'] = cond_s
-        cond_l = _phase_prop_float(self.parameters.phase_liquid.thermal_conductivity, None)
+        cond_l = _phase_prop_float(self.parameters.phase_liquid.thermal_conductivity)
         if cond_l is not None:
             phase_kwargs['thermal_conductivity_liquid'] = cond_l
 
