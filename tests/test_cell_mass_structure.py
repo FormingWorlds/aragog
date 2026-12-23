@@ -469,10 +469,13 @@ def test_the_silicate_column_is_read_or_refused(tmp_path_factory, column):
             read_structure_file(mesh)
 
 
-def _rows_with_a_gap(n, end, gap):
-    """``n`` radii [m] of the mantle that stop ``gap`` row spacings before its ``end``."""
-    rows = np.arange(n) + gap * (end == 'bottom')
-    return R_CMB + (R_SURF - R_CMB) * rows / (n - 1 + gap)
+def _rows_with_a_gap(n, end, gap, stretch=1.0):
+    """``n`` radii [m] of the mantle that stop ``gap`` times the row spacing at its ``end`` before
+    that end. The lowest spacing is ``stretch`` times the highest."""
+    steps = np.linspace(stretch, 1.0, n - 1)
+    below, above = gap * steps[0] * (end == 'bottom'), gap * steps[-1] * (end == 'top')
+    rows = below + np.append(0.0, np.cumsum(steps))
+    return R_CMB + (R_SURF - R_CMB) * rows / (rows[-1] + above)
 
 
 @pytest.mark.parametrize('end', ['bottom', 'top'])
@@ -480,8 +483,9 @@ def _rows_with_a_gap(n, end, gap):
     ('gap', 'refused'), [(0.0, False), (0.5, False), (0.999, False), (1.001, True), (5.0, True)]
 )
 def test_a_structure_file_must_reach_both_ends_of_the_mantle(tmp_path, end, gap, refused):
-    """A file that stops more than 1 of its row spacings before an end of the mantle is refused
-    before any solve, and the profile of the last good file stays."""
+    """A file that stops more than 1 of its row spacings at an end of the mantle before that end
+    is refused before any solve, and the profile of the last good file stays. The rows here are
+    twice as far apart at the bottom as at the top."""
     from aragog.parser import read_structure_file
 
     path = write_structure(tmp_path / 's.dat', n=50)
@@ -490,7 +494,7 @@ def test_a_structure_file_must_reach_both_ends_of_the_mantle(tmp_path, end, gap,
     read_structure_file(mesh)
     good = {name: getattr(mesh, name) for name in PROFILE}
     table = 0.99 * np.loadtxt(path)
-    table[:, 0] = _rows_with_a_gap(len(table), end, gap)
+    table[:, 0] = _rows_with_a_gap(len(table), end, gap, stretch=2.0)
     np.savetxt(path, table, fmt='%.17e')
     if refused:
         with pytest.raises(ValueError, match='does not reach'):
