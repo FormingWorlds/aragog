@@ -6,6 +6,7 @@ from abc import ABC, abstractmethod
 
 import numpy as np
 import numpy.typing as npt
+from scipy.integrate import cumulative_trapezoid
 from scipy.interpolate import PchipInterpolator, PPoly
 
 from aragog.parser import _MeshParameters
@@ -396,6 +397,9 @@ class UserDefinedEOS(EOS):
                 f'the structure file from {r_eos[0]:.6g} m to {r_eos[-1]:.6g} m does not reach '
                 f'the ends of the mantle, {lo:.6g} m and {hi:.6g} m'
             )
+        integrand = 4.0 * np.pi * r_eos**2 * np.asarray(settings.eos_density)
+        cum_mass = cumulative_trapezoid(integrand, r_eos, initial=0.0)
+        self._interp_mass = PchipInterpolator(r_eos, cum_mass)
         # one more row at each end holds the last value
         self._radii = np.r_[r_eos[0] - 2.0 * margin, r_eos, r_eos[-1] + 2.0 * margin]
         self._density = np.pad(np.asarray(settings.eos_density), 1, mode='edge')
@@ -470,12 +474,16 @@ class UserDefinedEOS(EOS):
         return np.interp(radii, self._radii, self._density)
 
     def get_mass_within_radii(self, radii: FloatOrArray) -> npt.NDArray:
-        r"""4pi-included cumulative mass M(r), anchored at the inner EOS radius.
+        r"""Mass [kg] below ``radii`` [m] that places the nodes in the mass coordinate.
 
-        Mesh.get_planet_density and the mass-coordinate brentq loop use only
-        differences M(r2) - M(r1), so the anchor cancels.
+        It interpolates a trapezoid sum over the rows of the file, zero at the first row. The
+        mass of a cell is the exact integral of ``get_cell_mass``.
         """
-        return np.asarray(self._mass(np.asarray(radii)))
+        return np.asarray(self._interp_mass(np.asarray(radii)))
+
+    def get_cell_mass(self, basic_radii: npt.NDArray) -> npt.NDArray:
+        """Mass [kg] between neighbouring ``basic_radii`` [m], exact for the linear density."""
+        return np.diff(self._mass(basic_radii), axis=0)
 
     def get_silicate_fraction(self, basic_radii: npt.NDArray) -> npt.NDArray:
         """Silicate mass over total mass of each cell between the ``basic_radii`` [m]."""

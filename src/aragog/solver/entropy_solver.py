@@ -7622,9 +7622,7 @@ class EntropySolver:
 
         # Scalar quantities. M_mantle is the structural mass between the CMB
         # and the surface from the EOS mass integral.
-        M_mantle = float(
-            np.diff(mesh.eos.get_mass_within_radii(self._r_basic_flat[[0, -1]]))[0]
-        )
+        M_mantle = float(mesh.eos.get_cell_mass(self._r_basic_flat[[0, -1]])[0])
         mass_stag = self._mass_flat.copy()
         # T_magma = top basic-node temperature at the outer boundary (SPIDER's
         # atmosphere/temperature_surface); with the mush base and a live lid, the blend

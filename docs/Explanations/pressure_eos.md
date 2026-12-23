@@ -155,7 +155,7 @@ The constant $C$ cancels in any difference $M(r_2) - M(r_1)$, so anchoring at $r
 For uniformly spaced $\xi$, the corresponding $r$ values are found by inverting $M(r)$ via `scipy.optimize.brentq`, bracketed between the surface and CMB.
 brentq is preferred over Newton because $M(r)$ is strictly monotonic and the bracketed root is guaranteed.
 
-For the user-defined path (`eos_method = 2`) the cumulative mass is built from the supplied $\rho(r)$ via `cumulative_trapezoid`, then PCHIP-interpolated; the same brentq inversion gives uniformly $\xi$-spaced radii.
+For the user-defined path (`eos_method = 2`) the cumulative mass is built from the supplied $\rho(r)$ via `cumulative_trapezoid`, then PCHIP-interpolated; the same brentq inversion gives uniformly $\xi$-spaced radii. This mass only places the nodes. The mass of a cell is the exact integral between its faces.
 
 Each staggered node is at the $\xi$ midpoint of its cell, and its radius comes from the same brentq inversion, bracketed by the two basic nodes of that cell.
 The effective density of a cell is its mass over its volume between the final basic radii. The cell masses must sum to the mantle mass to 0.1 %, otherwise a `ValueError` is raised.

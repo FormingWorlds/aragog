@@ -583,8 +583,7 @@ def test_a_structure_file_must_reach_both_ends_of_the_mantle(end, gap, refused):
 @pytest.mark.parametrize('method', [1, 2])
 def test_cell_masses_that_do_not_fill_the_mantle_are_refused(monkeypatch, change, method):
     """The cell masses must be positive and sum to the integral of the density over the mantle
-    within 0.1 %, also when the mass function itself is wrong. One negative cell is refused
-    also when the sum is right."""
+    within 0.1 %. One negative cell is refused also when the sum is right."""
     from aragog.mesh.pressure_eos import UserDefinedEOS
 
     radii = _earth_radii().reshape(-1, 1)
@@ -592,20 +591,15 @@ def test_cell_masses_that_do_not_fill_the_mantle_are_refused(monkeypatch, change
         eos = AdamsWilliamsonEOS(_earth_settings(), radii)
     else:
         eos = UserDefinedEOS(_structure(radii.ravel(), np.linspace(5e3, 4e3, 32)), radii)
-    right = eos.get_mass_within_radii
     factor = {'0.05 % high': 1.0005, '0.5 % high': 1.005, 'nan': np.nan}.get(change, 1.0)
-
-    def wrong(r):
-        mass = factor * np.array(right(r), dtype=float)
-        if change == 'sign' and mass.size > 2:
-            mass[1] = mass[0] - 1.0e20
-        return mass
-
-    monkeypatch.setattr(eos, 'get_mass_within_radii', wrong)
+    wrong = factor * eos.get_cell_mass(radii)
+    if change == 'sign':
+        wrong[:2, 0] = wrong[:2].sum() + 1.0e20, -1.0e20
+    monkeypatch.setattr(eos, 'get_cell_mass', lambda _: wrong)
     if change in ('0.5 % high', 'sign', 'nan'):
         with pytest.raises(ValueError, match='do not fill the mantle mass'):
             eos.set_staggered_effective_density(radii)
     else:
         eos.set_staggered_effective_density(radii)
         mass = eos.staggered_effective_density.ravel() * _shell_volume(radii)
-        np.testing.assert_allclose(mass, np.diff(wrong(radii), axis=0).ravel(), rtol=1e-12)
+        np.testing.assert_allclose(mass, wrong.ravel(), rtol=1e-12)
