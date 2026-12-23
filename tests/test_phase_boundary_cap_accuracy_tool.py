@@ -95,3 +95,57 @@ def test_main_starts_reports_the_largest_error_and_checks_it(fake_main, capsys):
     assert row[2] == '0 / 0'
     assert [float(c.split()[0]) for c in row[4:7]] == pytest.approx([4e-4, 0.0, 5e-5])
     assert row[7] == '10'
+
+
+@pytest.mark.parametrize('value', [np.nan, np.inf])
+@pytest.mark.parametrize(
+    'run',
+    [
+        ('fixed', 1e-10, 0),
+        ('fixed', 1e-8, 0),
+        ('rate', 1e-8, 0),
+        ('rate', 1e-8, 2),
+        ('rate', 1e-10, 1),
+    ],
+)
+def test_main_check_fails_on_a_temperature_that_is_not_finite(fake_main, capsys, run, value):
+    """One cell without a finite temperature, in the reference or in any start, fails the check."""
+
+    def run_case(eos, case, mode, tol, one_year=False, start=0):
+        return np.array([1.0, value if (mode, tol, start) == run else 1.0]), 1, 1
+
+    fake_main(run_case)
+    assert v1.main(['A'], check=True, starts=3) == 1
+    assert 'case(s) A' in capsys.readouterr().out
+    assert v1.main(['A'], starts=3) == 0
+
+
+def test_cli_passes_each_option_to_main(monkeypatch):
+    """The options reach ``main``; without a case name all cases run once at their own width."""
+    seen = []
+    monkeypatch.setattr(v1, 'main', lambda *args: seen.append(args) or 3)
+    assert v1.cli(['--check', '--width=0', '--starts=6', 'B', 'A']) == 3
+    assert v1.cli([]) == 3
+    assert seen == [(['B', 'A'], True, 0.0, 6), (list('ABCD'), False, None, 1)]
+
+
+@pytest.mark.parametrize(
+    'argv',
+    [
+        ['--starts=0'],
+        ['--starts=-1'],
+        ['--starts'],
+        ['--starts=1.5'],
+        ['--width'],
+        ['--chek'],
+        ['E'],
+    ],
+    ids=' '.join,
+)
+def test_cli_refuses_a_wrong_option_before_any_run(monkeypatch, capsys, argv):
+    """A start count below 1, an option without its value and an unknown name end with status 2."""
+    monkeypatch.setattr(v1, 'main', lambda *args: pytest.fail('a run started'))
+    with pytest.raises(SystemExit) as stop:
+        v1.cli(argv)
+    assert stop.value.code == 2
+    assert argv[0].split('=')[0] in capsys.readouterr().err
