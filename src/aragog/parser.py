@@ -407,11 +407,6 @@ class _MeshParameters:
         check_cell_thickness(self)
 
 
-# Largest part of the mantle thickness that a structure file can leave open at each end, where
-# the pressure, the density and the silicate fraction keep the value of the last row.
-STRUCTURE_OPEN_END = 0.01
-
-
 def read_structure_file(mesh: _MeshParameters) -> None:
     """Read the structure profile ``mesh.eos_file`` into the ``eos_*`` arrays of ``mesh``.
 
@@ -422,9 +417,10 @@ def read_structure_file(mesh: _MeshParameters) -> None:
     Raises
     ------
     ValueError
-        When the file has fewer than 4 columns, leaves more than ``STRUCTURE_OPEN_END`` of the
-        mantle thickness open at one end, or has a density that is not positive and finite or
-        a silicate mass fraction that is not finite or lies outside (0, 1.01]. The upper bound
+        When the file has fewer than 4 columns or 2 rows, its radii are not finite or do not
+        rise from row to row, or it stops more than 1 of its row spacings before an end of the
+        mantle (rows at the cell centres leave a part of 1 spacing). Also for a density that is
+        not positive and finite, and a silicate mass fraction outside (0, 1.01], a bound that
         leaves room for a column scaled to a given silicate mass. ``mesh`` then keeps its
         arrays.
     """
@@ -432,11 +428,19 @@ def read_structure_file(mesh: _MeshParameters) -> None:
     if len(columns) < 4:
         raise ValueError(f'{mesh.eos_file} needs at least 4 columns, got {len(columns)}')
     radius, density, fraction = columns[0], columns[2], columns[5] if len(columns) > 5 else None
-    margin = STRUCTURE_OPEN_END * (mesh.outer_radius - mesh.inner_radius)
-    if radius[0] > mesh.inner_radius + margin or radius[-1] < mesh.outer_radius - margin:
+    spacing = np.diff(radius)
+    if not (spacing.size and np.all(np.isfinite(radius)) and np.all(spacing > 0.0)):
         raise ValueError(
-            f'{mesh.eos_file} from {radius[0]:.6g} m to {radius[-1]:.6g} m does not reach the '
-            f'ends of the mantle, {mesh.inner_radius:.6g} m and {mesh.outer_radius:.6g} m'
+            f'{mesh.eos_file}: the radii (column 1) must be finite and rise over at least 2 rows'
+        )
+    if (
+        radius[0] - mesh.inner_radius > spacing[0]
+        or mesh.outer_radius - radius[-1] > spacing[-1]
+    ):
+        raise ValueError(
+            f'{mesh.eos_file} from {radius[0]:.9g} m to {radius[-1]:.9g} m does not reach the '
+            f'ends of the mantle, {mesh.inner_radius:.9g} m and {mesh.outer_radius:.9g} m, to '
+            f'1 row spacing ({spacing[0]:.6g} m and {spacing[-1]:.6g} m)'
         )
     if not np.all((density > 0.0) & (density < np.inf)):
         raise ValueError(

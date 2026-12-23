@@ -81,8 +81,8 @@ When the mesh `eos_method` is set to 2, Aragog reads the pressure, density and g
 | silicate mass fraction | 1 | Optional column 6, above 0 and at most 1.01 ([its use](../Explanations/pressure_eos.md#the-silicate-column)) |
 
 The radii must increase from row to row, and every density must be positive and finite.
-The file must reach both ends of the mantle; a gap of at most 1 % of the mantle thickness is allowed at each end, where the value of the last row holds.
-Otherwise Aragog stops with an error. Such a small gap occurs when a run starts again from a stored mesh and the new structure differs from it by round-off.
+The file must reach both ends of the mantle, to at most one of its row spacings: rows at the cell centres are allowed, and Aragog then continues each profile to the end of the mantle.
+Otherwise Aragog stops with an error.
 [Pressure EOS](../Explanations/pressure_eos.md#standalone-use) explains how Aragog interpolates between the rows.
 
 The PROTEUS wrapper writes this file from the Zalmoxis structure solver into `output/data/zalmoxis_output.dat` (Zalmoxis path) or `output/data/spider_mesh.dat` (SPIDER-static path).

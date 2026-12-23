@@ -120,17 +120,18 @@ Column 6 gives the silicate mass over the total mass of each layer. Aragog integ
 ### Interpolation and validation
 
 Aragog interpolates pressure, density and gravity onto the basic-node radii using `scipy.interpolate.PchipInterpolator` (shape-preserving cubic).
-The mass of a cell is the exact integral of $4\pi r^2 \rho$ with a density that is linear between the rows of the file. The silicate mass is the integral of the silicate density, which is the density times the silicate fraction at each row. The fraction of a cell then always lies between the smallest and the largest fraction of the file, and the radiogenic power does not change when water leaves at fixed silicate density.
+The mass of a cell is the exact integral of $4\pi r^2 \rho$ with a density that is linear between the rows of the file. The silicate mass is the integral of the silicate density, which is the density times the silicate fraction at each row. The fraction of a cell between the first and the last row then always lies between the smallest and the largest fraction of the file, and the radiogenic power does not change when water leaves at fixed silicate density.
 
 Aragog refuses a structure file with a `ValueError` when
 
+- the radii are not finite or do not rise from row to row,
 - a density is not positive and finite,
-- the file leaves more than 1 % of the mantle thickness open at the core-mantle boundary or at the surface. In a smaller gap the pressure, the density and the silicate fraction keep the value of the last row,
+- the file stops more than one of its row spacings before the core-mantle boundary or before the surface. A file with rows at the cell centres stops a part of one spacing before each end. In such a gap all profiles continue the interval between the last two rows,
 - the cell masses do not sum to the mantle mass within 0.1 %. The mantle mass of this check is a separate sum over 4000 thin shells.
 
-The first two checks come before the file replaces the last good profile in the settings; `aragog validate` runs them too.
+The first three checks come before the file replaces the last good profile in the settings; `aragog validate` runs them too.
 
-At each structure update, `EntropySolver._validate_eos_radius_range` (in `solver/entropy_solver.py`) also asserts that the radii of the file rise strictly and do not go past the ends of the mesh by more than 1 m or $10^{-9}$ of the mantle thickness. This tolerance passes the round-off between a stored mesh and a resumed run.
+At each structure update, `_validate_eos_radius_range` (in `solver/entropy_solver.py`) also asserts that the file does not go past the ends of the mantle by more than 1 m or $10^{-9}$ of the mantle thickness. This tolerance passes the round-off between a stored mesh and a resumed run.
 
 ## Mass coordinates
 

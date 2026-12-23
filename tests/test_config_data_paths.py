@@ -255,7 +255,12 @@ def test_absolute_template_paths_rewrites_only_existing_relative_data_files(tmp_
 
 @pytest.mark.parametrize(
     ('row', 'message'),
-    [(None, 'OK'), (-1, 'the radii (column 1)'), (0, 'the radii (column 1)'), (slice(-2, None), 'does not reach')],
+    [
+        (None, 'OK'),
+        (-1, 'the radii (column 1)'),
+        (0, 'the radii (column 1)'),
+        (slice(-2, None), 'does not reach'),
+    ],
     ids=['whole file', 'last radius nan', 'first radius nan', 'last 2 rows missing'],
 )
 def test_validate_reads_the_structure_file(tmp_path, row, message):

@@ -413,15 +413,16 @@ class MeshArrays(eqx.Module):
             if silicate_fraction is None
             else jnp.asarray(silicate_fraction)
         )
-        for name in ('volume', 'cell_density', 'silicate_fraction'):
-            if jnp.shape(getattr(self, name)) != jnp.shape(P_stag):
-                raise ValueError(f'{name} must have one value per cell, like P_stag')
         self.radii_basic = radii_basic
         self.mixing_length = mixing_length
         self.mixing_length_sq = mixing_length_sq
         self.mixing_length_cu = mixing_length_cu
         self.radii_stag = radii_stag
         self.P_stag = P_stag
+        cells = (jnp.size(radii_basic) - 1,)
+        for name in ('radii_stag', 'P_stag', 'volume', 'cell_density', 'silicate_fraction'):
+            if jnp.shape(getattr(self, name)) != cells:
+                raise ValueError(f'{name} must have one value per cell, shape {cells}')
         self.P_basic = P_basic
         self.gravity = gravity
         if dP_dr_basic is None:

@@ -380,7 +380,7 @@ class UserDefinedEOS(EOS):
 
     Pressure field and effective density field on staggered nodes provided by the user. The mass
     of a cell is the exact integral of a density that is linear between the rows of the file.
-    Below the first row and above the last one the profile keeps the value of that row.
+    Below the first row and above the last one each profile continues its end interval.
     """
 
     def __init__(
@@ -390,24 +390,19 @@ class UserDefinedEOS(EOS):
     ):
         self._interp_pressure = PchipInterpolator(settings.eos_radius, settings.eos_pressure)
         self._interp_density = PchipInterpolator(settings.eos_radius, settings.eos_density)
-        self._ends = settings.eos_radius[0], settings.eos_radius[-1]
         self.set_basic_pressure(basic_radii)
         self.set_basic_density(basic_radii)
 
-        r_eos = np.asarray(settings.eos_radius)
-        integrand = 4.0 * np.pi * r_eos**2 * np.asarray(settings.eos_density)
+        r_eos, density = np.asarray(settings.eos_radius), np.asarray(settings.eos_density)
+        integrand = 4.0 * np.pi * r_eos**2 * density
         cum_mass = cumulative_trapezoid(integrand, r_eos, initial=0.0)
         self._interp_mass = PchipInterpolator(r_eos, cum_mass)
-        # one more row below and above the mantle holds the last value
-        below, above = min(r_eos[0], np.min(basic_radii)), max(r_eos[-1], np.max(basic_radii))
-        self._radii = np.r_[below - 1.0, r_eos, above + 1.0]
-        self._density = np.pad(np.asarray(settings.eos_density), 1, mode='edge')
-        self._mass = _shell_mass(self._radii, self._density)
+        self._density = PPoly([np.diff(density) / np.diff(r_eos), density[:-1]], r_eos)
+        self._mass = _shell_mass(r_eos, density)
         self._silicate_mass = None
         fraction = getattr(settings, 'eos_silicate_fraction', None)
         if fraction is not None:
-            silicate = self._density * np.pad(fraction, 1, mode='edge')
-            self._silicate_mass = _shell_mass(self._radii, silicate)
+            self._silicate_mass = _shell_mass(r_eos, density * fraction)
         self.set_staggered_effective_density(basic_radii)
 
     @property
@@ -446,7 +441,6 @@ class UserDefinedEOS(EOS):
         Returns:
             Pressure at the given radii.
         """
-        radii = np.clip(radii, *self._ends)
         pressure: npt.NDArray = self._interp_pressure(radii).reshape(-1, 1)
 
         return pressure
@@ -467,12 +461,11 @@ class UserDefinedEOS(EOS):
         Interpolate the user density table at the post-mass-coordinate basic
         radii so get_dxidr_basic reads density on the solved mesh.
         """
-        radii = np.clip(basic_radii, *self._ends)
-        self._basic_density = self._interp_density(radii).reshape(-1, 1)
+        self._basic_density = self._interp_density(basic_radii).reshape(-1, 1)
 
     def get_density_from_radii(self, radii: FloatOrArray) -> npt.NDArray:
         """Density [kg/m^3] at ``radii`` [m], linear between the rows of the file."""
-        return np.interp(radii, self._radii, self._density)
+        return self._density(radii)
 
     def get_mass_within_radii(self, radii: FloatOrArray) -> npt.NDArray:
         r"""Mass [kg] below ``radii`` [m] that places the nodes in the mass coordinate.

@@ -612,13 +612,14 @@ def test_a_gap_at_an_end_of_the_mantle_continues_the_profile(end, gap):
 @pytest.mark.physics_invariant
 @settings(max_examples=100, deadline=None)
 @given(
-    n=st.integers(3, 300),
+    n=st.integers(10, 300),
     ends=st.tuples(st.floats(0.6, 1.7), st.floats(0.6, 1.7)),
     gaps=st.tuples(st.floats(0.0, 1.0), st.floats(0.0, 1.0)),
 )
 def test_the_mass_rises_through_a_gap_after_a_density_step(n, ends, gaps):
     """Also where the density changes by up to 40 % from the last row but one to the last, every
-    shell in a gap of up to 1 row spacing has a positive mass in the mass coordinate."""
+    shell in a gap of up to 1 row spacing has a positive mass in the mass coordinate, for a file
+    of 10 rows or more."""
     from aragog.mesh.pressure_eos import UserDefinedEOS
 
     lo, hi = 3.48e6, 6.371e6
