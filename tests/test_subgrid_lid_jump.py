@@ -246,6 +246,7 @@ def test_heat_table_resolution(eos, monkeypatch):
     fine = tuple(4 * n for n in (2048, 512, 2048))
     monkeypatch.setattr(entropy_solver, '_LID_TABLE_COUNTS', fine)
     heat_fine, W_fine = s._lid_enthalpy_table(), s._lid_W_of_S
+    assert len(heat_fine.data[1]) > 3 * len(heat.data[1])
 
     T_top = min(heat.data[1][-1], heat_fine.data[1][-1])
     T = np.r_[np.linspace(400.0, T_top, 20001), T_top - np.geomspace(1e-4, 50.0, 2000)]
