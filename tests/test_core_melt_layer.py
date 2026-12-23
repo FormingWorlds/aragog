@@ -512,6 +512,30 @@ def test_the_iron_outside_the_inner_core_holds_no_iron_solid(alpha, drop):
     assert math.fsum(parts) == pytest.approx(taken, rel=1e-6)
 
 
+@pytest.mark.physics_invariant
+def test_iron_beyond_a_minimum_of_the_melting_point_is_not_inner_core():
+    """In a core whose ``T*`` falls outward to a minimum and rises again to the CMB, the solid of
+    an inner core whose surface lies above, at or past the minimum is its own iron with ``T* >
+    T``, to 5e-3 of the core. ``T*`` is linear in the mass between the nodes of 64 shells, each
+    3e-2 of the core."""
+    core = dict(rho_cen=9937.0, length_scale=5.5826e6, alpha=1.02e-5, c_p=850.0)
+    budget = _budget({**core, 'r_cmb': 5.506e6, 'p_cmb': 1.28575e11}, 0.02)
+    shells = snow.SnowShells.from_profiles(budget.profiles, budget.melting_curve, n_shells=64)
+    whole = snow.MeltCurve(shells)
+    inside, star, total = whole.inside, whole.star, shells.mass.sum()
+    low = int(star.argmin())
+    assert 50 < low < 63 and star[0] - 100.0 > star[-1] > star[low] + 2.0
+    for k in range(low - 6, 64):
+        held = inside[k - 1] + 0.99 * (inside[k] - inside[k - 1])
+        x = np.r_[inside[:k], held]
+        t_star = np.interp(x, inside, star)
+        high, cold = np.maximum(t_star[1:], t_star[:-1]), np.minimum(t_star[1:], t_star[:-1])
+        for t in np.linspace(t_star[-1] - 0.5, star[-1] + 0.5, 25):
+            want = np.sum(np.diff(x) * np.clip((high - t) / (high - cold), 0.0, 1.0))
+            got = min(held, float(whole.within(held).mass(t)))
+            assert got == pytest.approx(want, abs=5e-3 * total)
+
+
 def test_a_call_that_ends_with_iron_far_above_its_melting_point_stops(outward):
     """The centre melts first in the core with a rise of 36 K, while the iron of the inner core
     nearer to its surface stays solid. A call can end with iron at the centre up to 5 K above
