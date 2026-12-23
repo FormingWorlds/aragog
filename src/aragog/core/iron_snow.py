@@ -516,20 +516,19 @@ def _displace(col: Column) -> bool:
         parcel_s = parcel_m * x_unit
         i = end
     col.m[:], col.s[:], col.kind[:] = m, s, kind
+    live = col.kind != SOLID
+    total = col.mass.sum()
     if parcel_m > 0.0:
-        total = col.mass.sum()
         if parcel_m > 1e-12 * total:
             raise ShellStateError(f'{parcel_m:.6e} kg of liquid has no room in the core')
-        live = col.kind != SOLID
         share = col.m[live] / col.m[live].sum()
         col.m[live] += parcel_m * share
         col.s[live] += parcel_s * share
-    live = col.kind != SOLID
     gap = space[live] - col.m[live]
     short, r_live = _sum(gap), _sum(space[live])
     share = short / r_live if r_live > 0.0 else 0.0
-    if np.any(gap > space[live] * share + 4.0 * np.spacing(col.mass.sum())):
-        if short > 1e-12 * col.mass.sum():
+    if np.any(gap > space[live] * share + 4.0 * np.spacing(total)):
+        if short > 1e-12 * total:
             raise ShellStateError(f'{short:.6e} kg of room has no liquid in the core')
         col.m[live] = space[live] * (1.0 - short / r_live)
     return acted
@@ -561,13 +560,12 @@ def _check(col: Column, s0: float, m0: float, f: np.ndarray, ic0: float) -> None
         or np.any(col.s > col.m + 1e-300)
     ):
         raise ShellStateError('a shell holds a negative mass or more sulfur than liquid')
-    if abs(math.fsum(col.s) - s0) > 1e-12 * max(s0, 1e-300):
-        raise ShellStateError(
-            f'sulfur does not close: {math.fsum(col.s):.17e} against {s0:.17e} kg'
-        )
+    sulfur = math.fsum(col.s)
+    if abs(sulfur - s0) > 1e-12 * max(s0, 1e-300):
+        raise ShellStateError(f'sulfur does not close: {sulfur:.17e} against {s0:.17e} kg')
     if abs(math.fsum(col.m) + col.m_ic - m0) > 1e-13 * m0:
         raise ShellStateError('mass does not close')
-    held = (col.kind != SOLID) & (col.m > 0.0)
+    held = live & (col.m > 0.0)
     x = col.s[held] / col.m[held]
     if np.any(x < f[held] - END_TOL):
         raise ShellStateError('a shell ends the knot below its freezing composition')

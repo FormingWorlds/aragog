@@ -165,15 +165,17 @@ def _check_budget_params(params: dict) -> str:
     return curve_kind
 
 
-def _check_freezing(params: dict, curve_kind: str) -> bool:
-    """Refuse a ``freezing`` other than ``'centre'`` and ``'fall'``, and with ``'fall'`` every
-    setting the falling-crystal model does not cover; return whether it builds that model, which
-    an alloy with sulfur does (pure iron with ``'fall'`` takes the present model)."""
+def _has_sulfur(params: dict) -> bool:
+    return params.get('w_S') is not None and not _equals(params['w_S'], 0.0)
+
+
+def _check_freezing(params: dict, curve_kind: str) -> None:
+    """Check the freezing mode and its restrictions. Pure iron uses the centre model."""
     mode = params.get('freezing', 'centre')
     if not isinstance(mode, str) or mode not in FREEZING_MODES:
         raise ValueError(f'freezing must be one of {FREEZING_MODES}, got {mode!r}')
     if mode == 'centre':
-        return False
+        return
     if curve_kind != 'alloy':
         raise ValueError(f"freezing = 'fall' needs melting_curve = 'alloy', got {curve_kind!r}")
     off = sorted(
@@ -183,10 +185,10 @@ def _check_freezing(params: dict, curve_kind: str) -> bool:
     )
     if off:
         raise ValueError(f"freezing = 'fall' models only S as light element, got {off}")
-    if params.get('w_S') is None or _equals(params['w_S'], 0.0):
-        return False
+    if not _has_sulfur(params):
+        return
     d_s = params.get('D_S')
-    if d_s is None or not _equals(d_s, 0.0):
+    if not _equals(d_s, 0.0):
         raise ValueError(
             f"freezing = 'fall' needs D_S = 0 (iron crystals take no S), got {d_s}"
         )
@@ -203,7 +205,6 @@ def _check_freezing(params: dict, curve_kind: str) -> bool:
             f"freezing = 'fall' needs a constant latent_heat, a positive number [J/kg], got "
             f'{params.get("latent_heat")!r}'
         )
-    return True
 
 
 def _equals(value, default: float) -> bool:
@@ -402,9 +403,8 @@ def build_core_module_budget(
     """
     params = {**_FACTORY_DEFAULTS, **params}
     curve_kind = _check_budget_params(params)
-    fall = _check_freezing(params, curve_kind)
     params.pop('melting_curve', None)
-    params.pop('freezing', None)
+    fall = params.pop('freezing', 'centre') == 'fall' and _has_sulfur(params)
     cfg = {k: params.pop(k, None) for k in ('m_core', 'p_cen', 'fit_profile')}
     m_core = cfg['m_core'] if m_core is None else m_core
     p_cen = cfg['p_cen'] if p_cen is None else p_cen

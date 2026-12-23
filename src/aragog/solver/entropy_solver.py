@@ -4422,13 +4422,6 @@ class EntropySolver:
             lambda: self._core_module_budget.snow_table,
         )
 
-    def _snow_step(self, roots, name: str, y_nd) -> npt.NDArray:
-        """Record the root ``name`` that ended a part of the call at ``y_nd`` and set the
-        table for the next part; the state goes on unchanged."""
-        self.core_snow.root(name, roots.temperature(y_nd))
-        self._set_snow_table()
-        return y_nd
-
     def _snow_join(self, part1, end_time: float, rest, kw: dict):
         """Go on from the crystal root that ended ``part1`` to ``end_time`` on the outputs
         ``rest`` with the CVODE settings ``kw`` and join the parts (as ``_lid_handover``)."""
@@ -5578,8 +5571,8 @@ class EntropySolver:
         user_rootfn = cvode_options.get('rootfn')
         user_rootfn = getattr(user_rootfn, 'evaluate', user_rootfn)
         n_user = int(cvode_options.get('nr_rootfns', 1)) if user_rootfn is not None else 1
-        n_snow = n_user + (lid_rootfn is not None)
-        more = n_snow + (0 if snow_roots is None else snow_roots.n_roots) > n_user
+        snow_start = n_user + (lid_rootfn is not None)
+        n_total = snow_start + (0 if snow_roots is None else snow_roots.n_roots)
         if snow_roots is not None:
             snow_roots.arm(float(start_time), np.asarray(y0, dtype=float).ravel())
 
@@ -5597,15 +5590,15 @@ class EntropySolver:
                 g[0] = 1.0
                 rc = 0
             else:
-                rc = user_rootfn(t, y, g[:n_user] if more else g)
+                rc = user_rootfn(t, y, g[:n_user] if n_total > n_user else g)
             if lid_rootfn is not None:
                 g[n_user] = lid_rootfn(t, y)
             if snow_roots is not None:
-                g[n_snow:] = snow_roots.components(t, y)
+                g[snow_start:] = snow_roots.components(t, y)
             return rc
 
         cvode_options['rootfn'] = rootfn
-        cvode_options['nr_rootfns'] = n_snow + (0 if snow_roots is None else snow_roots.n_roots)
+        cvode_options['nr_rootfns'] = n_total
 
         solver = _cvode(rhs_fn, **cvode_options)
         if snow_roots is not None:
@@ -5742,7 +5735,8 @@ class EntropySolver:
         if flag == 2 and snow_roots is not None:
             snow = snow_roots.fired(float(result.t[-1]), result.y[:, -1])
         if snow is not None:
-            self._snow_step(snow_roots, snow, result.y[:, -1])
+            self.core_snow.root(snow, snow_roots.temperature(result.y[:, -1]))
+            self._set_snow_table()
             rest = np.asarray(tspan, dtype=float)
             rest = rest[rest > result.t[-1]]
             ends = lid_fired or bool(solver.fired[:n_user].any())  # a cap at the same time
