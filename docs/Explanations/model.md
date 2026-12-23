@@ -64,14 +64,14 @@ $$
 
 ### Conduction
 
-The Fourier flux is rewritten in entropy-gradient form using $(\partial T/\partial S)_P = T/c_p$ and the EOS-tabulated isentropic temperature gradient $\partial T/\partial P |_S$:
+Aragog writes the Fourier flux with the entropy gradient. It uses $T/c_p$ for $(\partial T/\partial S)_P$ and the isentropic temperature gradient $\partial T/\partial P |_S$ of the EOS:
 
 $$
 F_\mathrm{cond}
 = -k\left[\frac{T}{c_p}\,\frac{\partial S}{\partial r} + \left.\frac{\partial T}{\partial P}\right|_S \frac{\partial P}{\partial r}\right].
 $$
 
-The pressure gradient $\partial P/\partial r$ is taken from the configured pressure profile (Adams-Williamson or external mesh file). When the entropy gradient vanishes the conduction flux reduces to the adiabatic part alone. Inside a mush, the slope of the tabulated $T$ with $S$ can differ from the $T/c_p$ used here ([The entropy slope at the CMB node](core_bc.md#the-entropy-slope-at-the-cmb-node)).
+The pressure gradient $\partial P/\partial r$ is taken from the configured pressure profile (Adams-Williamson or external mesh file). When the entropy gradient vanishes the conduction flux reduces to the adiabatic part alone. Inside a mush, Aragog builds both slopes from the properties of melt and solid at the phase boundaries. They can differ from the slopes of the temperature that Aragog uses there ([The entropy slope at the CMB node](core_bc.md#the-entropy-slope-at-the-cmb-node)).
 
 ### Convection (mixing-length theory)
 

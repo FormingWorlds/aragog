@@ -167,7 +167,7 @@ mixing true   top flux   0e+00 W/m^2  steady
 
 The table shows every 2nd inner face: the entropy gradient of both laws in J kg$^{-1}$ K$^{-1}$ m$^{-1}$, and the 2 fluxes of the second law in W m$^{-2}$.
 
-The last column is $A/2$, in the unit of the gradients. For very small cells and one temperature in both fluxes, they cancel at this gradient. $A = \phi\,\mathrm{d}S_\mathrm{liq}/\mathrm{d}r + (1 - \phi)\,\mathrm{d}S_\mathrm{sol}/\mathrm{d}r$ is the change of the entropy along $r$ at a constant melt fraction $\phi$. It follows from the solidus entropy $S_\mathrm{sol}$ and the liquidus entropy $S_\mathrm{liq}$ of the 2 cells at the face.
+The last column is $A/2$, in the unit of the gradients. Inside the mush, the 2 fluxes cancel close to this gradient. $A = \phi\,\mathrm{d}S_\mathrm{liq}/\mathrm{d}r + (1 - \phi)\,\mathrm{d}S_\mathrm{sol}/\mathrm{d}r$ is the change of the entropy along $r$ at a constant melt fraction $\phi$. It follows from the solidus entropy $S_\mathrm{sol}$ and the liquidus entropy $S_\mathrm{liq}$ of the 2 cells at the face.
 
 ```python
 off, (solver, on) = runs[False, 1.0e6][1], runs[True, 1.0e6]
@@ -201,7 +201,7 @@ With convection alone, a gradient near $10^{-7}$ J kg$^{-1}$ K$^{-1}$ m$^{-1}$ c
 
 ## 5. What it means for the temperature
 
-An entropy that falls upward makes the base of the mush hotter than an adiabat. To see by how much, take the entropy of the highest cell down to the pressure of the lowest cell and look up the temperature there, which is the temperature of an adiabat through the highest cell. The block prints how much hotter the lowest cell is. Each run has its own adiabat. So the number does not compare 2 runs.
+How much hotter is the base of the mush than an adiabat? Take the entropy of the highest cell down to the pressure of the lowest cell and look up the temperature there, which is the temperature of an adiabat through the highest cell. The block prints how much hotter the lowest cell is than this adiabat. Each run has its own adiabat. So the numbers do not say how much the lowest cells of 2 runs differ.
 
 ```python
 for (mixing, flux), (solver, out) in runs.items():

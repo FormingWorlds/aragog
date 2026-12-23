@@ -3,8 +3,8 @@
 While melt and crystals stay in equilibrium, turbulent mixing carries F = -rho T kappa dS/dr, with
 S the entropy of melt plus crystals: the latent heat is inside dS/dr. ``energy.mixing = true`` adds
 the flux of Bower et al. (2018) Eq. 9, which counts the latent heat a second time. The 4 cases with
-a mush hold for the first law and fail with the second flux switched on; in a column of 1 phase the
-second flux changes nothing.
+a mush hold for the first law and fail with the second flux switched on. Away from the smoothing
+bands of the phase boundaries, the second flux changes nothing in a column of 1 phase.
 
 Module under test: ``aragog.solver.entropy_state``. Physics context:
 ../docs/Explanations/mush_heat_flux.md, ../docs/Validation/mush_heat_flux.md.
@@ -142,7 +142,7 @@ def _diffusion_rates(s, mass, entropy) -> np.ndarray:
 
     The operator is built here, without the flux of Aragog. Each row of ``step`` takes the entropy
     difference across 1 inner face; times area rho T KAPPA over the cell distance it is the heat
-    through the face. ``step.T`` turns these heats into the net heat loss of the cells, m T dS/dt."""
+    through the face [W]. ``step.T`` turns it into the heat loss of each cell, -m T dS/dt."""
     s.dSdt(0.0, np.full(mass.size, entropy))
     basic, area = s.state.phase_basic, _flat(s.state._evaluator.mesh.basic.area)
     through = (area * KAPPA * _flat(basic.density()) * _flat(basic.temperature()))[1:-1]
@@ -251,8 +251,8 @@ def _march(s, y, target, first) -> None:
 
 def _steady_state(s, top_flux) -> dict:
     """The steady state with ``top_flux`` [W/m2] at the top and the same heat flow at the base. The
-    heat content is that of a uniform start and sets the entropy of the middle cell; the heat that
-    is left over is below 0.1 J/kg/K times the sum of m T."""
+    heat content is that of a uniform start and sets the entropy of the middle cell. The rest of the
+    heat, divided by the sum of m T, must be below 0.1 J/kg/K."""
     r, faces = _radii(s)
     target = top_flux * (faces[-1] / faces) ** 2
     ends = s.parameters.boundary_conditions
@@ -347,8 +347,7 @@ def test_the_gradient_of_a_heated_mush_is_that_of_convection_alone(tables, cells
 def _parcel_flux(s, slope, distance) -> np.ndarray:
     """Heat flux [W/m2] at the inner faces of 2 parcels that swap places over ``distance`` [m].
 
-    One parcel starts half of ``distance`` below the face, the other one half of it above; a face
-    closer than that to an end of the column gives NaN. Each
+    One parcel starts half of ``distance`` below the face, the other one half of it above. Each
     keeps its entropy. At the pressure of the face their enthalpies differ by the integral of
     T dS at that pressure; ``slope`` is dS/dr [J/kg/K/m]."""
     r, faces = _radii(s)
@@ -357,9 +356,7 @@ def _parcel_flux(s, slope, distance) -> np.ndarray:
     x, w = np.polynomial.legendre.leggauss(8)
     path = [_flat(basic._eos.temperature(p, entropy + q / 2 * slope * distance)) for q in x]
     enthalpy = -slope * distance * (w / 2 @ path)
-    room = np.minimum(faces - faces[0], faces[-1] - faces)
-    flux = _flat(basic.density()) * KAPPA * enthalpy / distance
-    return np.where(room >= distance / 2, flux, np.nan)[1:-1]
+    return (_flat(basic.density()) * KAPPA * enthalpy / distance)[1:-1]
 
 
 @pytest.mark.reference_pinned
@@ -377,11 +374,12 @@ def test_the_mush_flux_is_the_enthalpy_that_two_parcels_carry(tables, validation
         for cells in CELLS:
             s = _column(tables, mixing, cells, KAPPA)
             r, faces = _radii(s)
+            # Both parcels must start inside the column
+            room = np.minimum(faces - faces[0], faces[-1] - faces)[1:-1]
             for slope in slopes:
                 flux = _flux(s, S_START + slope * (r - r.mean()))[1:-1]
-                miss = [
-                    np.nanmax(np.abs(flux / _parcel_flux(s, slope, d) - 1.0)) for d in distances
-                ]
+                miss = [np.abs(flux / _parcel_flux(s, slope, d) - 1.0) for d in distances]
+                miss = [m[room >= d / 2].max() for m, d in zip(miss, distances)]
                 errors[mixing, cells, slope] = np.array(miss)
             flux = _flux(s, np.full(r.size, S_START))
             basic = s.state.phase_basic

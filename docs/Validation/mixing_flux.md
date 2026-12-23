@@ -8,7 +8,7 @@ Validation here means that we run the code on a state where we know the right an
 If this part were wrong, a run with the option on would differ from the paper or from a SPIDER run for a wrong reason. The cases look for 4 faults:
 
 - The gradient of a mush does not agree with the published one.
-- The flux switches on and off at the top of a freezing mush, so that the cooling rate of the surface changes in steps.
+- The flux switches on and off at the top of a freezing mush, so that the cooling rates of the cells next to it change in steps.
 - Heat flows between cells of pure melt or of pure solid.
 - A stable layer mixes latent heat, although the switch of the mixing-length law turns the eddies off there.
 
@@ -156,7 +156,7 @@ Each case below says why the check exists, what it tests, how we know the right 
 
 **Why this check exists.** The option is there to compare with published work. If a factor or a sign of the flux were wrong, the comparison would blame the wrong part of the model.
 
-**What it tests.** Bower et al. (2018)[^cite-bower2018] solve a simplified mantle almost by hand (their Eq. 25 and 26). It is a mush in a steady state that carries $10^6$ W m$^{-2}$ by convection and mixing. The density, the temperature and the mixing length are constant, and the liquidus entropy has its highest value near 80 GPa. The test gives Aragog tables with the constants of the paper and the liquidus of its Fig. 2d. With the mixing flux the density still changes by 3 % and the temperature by 0.2 K over the column. The paper leaves out the curvature of the planet, so the heat flux is the same at each depth. The test finds the entropies of 40 cells, from the base at 134 GPa to the surface, for which the flux code of Aragog gives $10^6$ W m$^{-2}$ at each inner face. It compares their gradient with Fig. 2b.
+**What it tests.** Bower et al. (2018)[^cite-bower2018] solve a simplified mantle almost by hand (their Eq. 25 and 26). It is a mush in a steady state that carries $10^6$ W m$^{-2}$ by convection and mixing. The density, the temperature and the mixing length are constant, and the liquidus entropy has its highest value near 80 GPa. The test gives Aragog tables with the constants of the paper and the liquidus of its Fig. 2d. With the mixing flux the density of the cells still varies by 3 % and the temperature by 0.2 K. The simplified model leaves out the curvature of the planet, so the heat flux is the same at each depth. The test finds the entropies of 40 cells, from the base at 134 GPa to the surface, for which the flux code of Aragog gives $10^6$ W m$^{-2}$ at each inner face. It compares their gradient with Fig. 2b.
 
 **How we know the right answer.** Fig. 2b shows the published gradient. We read both panels of the figure 2 times and independently: once from the vector paths of the PDF, once from the pixels of an image. The 2 reads agree to 0.069 in $\log_{10}(-\partial S/\partial r)$ and to 12.6 J kg$^{-1}$ K$^{-1}$ in the liquidus. No parameter is fitted.
 
@@ -167,7 +167,7 @@ Each case below says why the check exists, what it tests, how we know the right 
 
 **How to read the plot.** The $x$ axis is the pressure in GPa; the $y$ axis is $-\partial S/\partial r$ in J kg$^{-1}$ K$^{-1}$ m$^{-1}$ on a logarithmic scale. Circles are the figure of the paper (the vector read, which the test uses). The solid line is Aragog with the mixing flux, the dashed line Aragog with convection alone. A pass is a solid line through the circles at 3 to 70 GPa and at 95 to 125 GPa. The step near 80 GPa is where the slope of the liquidus changes its sign; the test leaves it out. The dashed line misses the circles by a factor of more than 1000 in both ranges. At less than 80 GPa the liquidus entropy falls upward: the mixing flux carries heat down, and convection needs a steep gradient against it. At more than 80 GPa the liquidus entropy rises upward: the mixing flux carries the heat up with almost no gradient.
 
-**Known limit.** The input of this case is itself a read of a figure. Where the liquidus is almost flat, the gradient depends strongly on its slope, and a small error of the read changes the result. With the liquidus of the pixel read, and the vector read only at the pressures that the pixel read does not reach, Aragog misses Fig. 2b by up to 0.28 at 3 to 70 GPa and by more than 2 at 95 to 125 GPa (in $\log_{10}$). So the agreement rests on the vector read, which has the smaller error. The curve of the paper turns once more near 132 GPa; the test stops at 125 GPa.
+**Known limit.** The input of this case is itself a read of a figure. Where the liquidus is almost flat, the gradient depends strongly on its slope, and a small error of the read changes the result. We also ran the case with the liquidus of the pixel read, and with the vector read only where the pixel read has no points. Aragog then misses Fig. 2b by up to 0.28 at 3 to 70 GPa and by more than 2 at 95 to 125 GPa (in $\log_{10}$). So the agreement rests on the vector read, which has the smaller error. The curve of the paper turns once more near 132 GPa; the test stops at 125 GPa.
 
 This case shows that the code has the law of the paper. It does not show that the law is right: [The heat flux of a mush](../Explanations/mush_heat_flux.md) explains why it is not.
 
