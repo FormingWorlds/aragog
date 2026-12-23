@@ -21,7 +21,7 @@ $S$ already contains the latent heat, so this flux carries it too. No other eddy
 
 ## The heat that an eddy carries
 
-A parcel starts at one level and arrives at another one, a distance $\xi$ higher. It exchanges no heat on the way, so it keeps its entropy. At the new level its entropy differs from that of its surroundings by $\delta S = -\xi\,S'$.
+A parcel starts at one level and arrives at another one, a distance $\xi$ higher. It exchanges no heat and has no friction on the way, so it keeps its entropy. At the new level its entropy differs from that of its surroundings by $\delta S = -\xi\,S'$.
 
 The heat flux through a level is the enthalpy that the parcels bring. All parcels at one level have the same pressure. There a small change of the enthalpy $h$ is
 
@@ -31,7 +31,7 @@ $$
 
 where $\mu$ (J kg$^{-1}$) is the change of the enthalpy with the melt fraction at a constant entropy. Where melt and crystals are in equilibrium, $\mu = 0$. So $\delta h = T\,\delta S$, and the mean over all parcels gives $F_\mathrm{conv} = -\rho\,T\,\kappa\,S'$. This is Eq. 3 of Bower et al. (2018).
 
-It does not matter how much the crystals melt during the rise. A parcel whose crystals do not melt also keeps its entropy, and $\mu = 0$ still holds for its surroundings. To leading order, the 2 cases differ by a term in $\xi^2$. That term is equal for a rising and a sinking parcel of the same size, so it cancels.
+To first order in $\xi$, it does not matter how much the crystals melt during the rise. A parcel whose crystals do not melt also keeps its entropy, and $\mu = 0$ still holds for its surroundings. The 2 cases differ by a term in $\xi^2$. That term is equal for a rising and a sinking parcel of the same size, so it cancels.
 
 ## Where the latent heat is
 
@@ -42,34 +42,49 @@ F_\mathrm{conv} = -\rho\,\kappa\,T\,\Delta S\,\left[\phi' - \phi'_\mathrm{is}\ri
 \qquad \phi'_\mathrm{is} = -\frac{A}{\Delta S}.
 $$
 
-$T\,\Delta S$ is the latent heat (J kg$^{-1}$), and it is in the flux once. $\phi'_\mathrm{is}$ is the gradient of the melt fraction along an isentrope, a profile with 1 entropy.
+$T\,\Delta S$ is the latent heat (J kg$^{-1}$; in Aragog it contains some sensible heat too, see [Limits](#limits)). It is in the flux once. $\phi'_\mathrm{is}$ is the gradient of the melt fraction along an isentrope, a profile with 1 entropy.
 
 So a gradient of the melt fraction alone moves no heat. Where $A < 0$, the melt fraction rises upward along an isentrope, because the pressure falls. A parcel that rises there melts by just that amount, and arrives with the melt fraction of its surroundings.
 
-**Example.** Take the column of the [Validation page](../Validation/mush_heat_flux.md), with an entropy of 3500 J kg$^{-1}$ K$^{-1}$. At 51 GPa it has $\phi = 0.24$, $T = 3900$ K, $\rho = 4320$ kg m$^{-3}$, $\Delta S = 1560$ J kg$^{-1}$ K$^{-1}$ and $A = -1.07 \times 10^{-4}$ J kg$^{-1}$ K$^{-1}$ m$^{-1}$. Along the isentrope the melt fraction rises by 0.07 in 1000 km, and the heat flux is 0. For a flux of $10^6$ W m$^{-2}$ at $\kappa = 10^6$ m$^2$ s$^{-1}$, a gradient of $S' = -5.9 \times 10^{-8}$ J kg$^{-1}$ K$^{-1}$ m$^{-1}$ is enough.
+**Example.** Take the column of the [Validation page](../Validation/mush_heat_flux.md), with an entropy of 3500 J kg$^{-1}$ K$^{-1}$ at all depths. At 51 GPa it has $\phi = 0.24$, $T = 3900$ K, $\rho = 4320$ kg m$^{-3}$, $\Delta S = 1560$ J kg$^{-1}$ K$^{-1}$ and $A = -1.07 \times 10^{-4}$ J kg$^{-1}$ K$^{-1}$ m$^{-1}$. The melt fraction there rises upward, with a local gradient of 0.07 per 1000 km, and the heat flux is 0. For a flux of $10^6$ W m$^{-2}$ at $\kappa = 10^6$ m$^2$ s$^{-1}$, a gradient of $S' = -5.9 \times 10^{-8}$ J kg$^{-1}$ K$^{-1}$ m$^{-1}$ is enough.
 
 ## What the mixing flux adds
 
-Eq. 9 of Bower et al. (2018) is a second flux of the same eddies, $F_\mathrm{mix} = -\rho\,\kappa\,T\,\Delta S\,\phi'$. The sum of both is
+What changes when the mixing flux is added to the convective flux?
+
+Take both fluxes with the same $\kappa$ and the same $T$. Eq. 9 of Bower et al. (2018) is a second flux of the same eddies, $F_\mathrm{mix} = -\rho\,\kappa\,T\,\Delta S\,\phi'$. The sum of both is
 
 $$
 F_\mathrm{conv} + F_\mathrm{mix} = -\rho\,\kappa\,T\,(2\,S' - A).
 $$
 
-The term $T\,\Delta S\,\phi'$ is in this sum 2 times. This has 4 effects where $A < 0$:
+The term $T\,\Delta S\,\phi'$ is in this sum 2 times. The sum is 0 at $S' = A/2$ and not at $S' = 0$. Where $A < 0$, this has 4 effects:
 
-- **Heat flows down along an isentrope.** There $S' = 0$, and the sum is $\rho\,\kappa\,T\,A$. In the example it is $-1.8 \times 10^9$ W m$^{-2}$ at $\kappa = 10^6$ m$^2$ s$^{-1}$.
-- **The mush becomes too steep.** The sum is 0 at $S' = A/2$. A convecting mush settles close to this gradient, also when it carries very little heat. In the example, $A/2$ is 900 times the gradient that carries $10^6$ W m$^{-2}$.
-- **A closed column unmixes itself.** Between $S' = A/2$ and 0 the heat flows down, toward the higher entropy, and the entropy of the column falls. The second law of thermodynamics does not allow this without power from outside, and the model has no such power.
-- **Small changes grow.** The mixing-length $\kappa$ rises with $-S'$. Close to the isentrope a steeper gradient then carries more heat *down*. This is diffusion with a negative sign, and it grows faster on a finer mesh.
+- **The mush becomes too steep.** A convecting mush settles close to $S' = A/2$, also when it carries very little heat. In the example, $A/2$ is 900 times the gradient that carries $10^6$ W m$^{-2}$.
+- **A closed column unmixes itself.** Between $S' = A/2$ and 0 the heat flows down, from cold to hot, and the entropy of the column falls. The second law of thermodynamics does not allow this without power from outside, and the model has no such power.
+- **Small changes grow.** In a mush of low viscosity, the mixing-length $\kappa$ rises as the square root of $-S'$. For $-S'$ below $|A|/6$, a steeper gradient then carries more heat *down*. This is diffusion with a negative sign, and it grows faster on a finer mesh.
+- **With a fixed $\kappa$, heat flows down along an isentrope.** There $S' = 0$, and the sum is $\rho\,\kappa\,T\,A$. In the example it is $-1.8 \times 10^9$ W m$^{-2}$ at $\kappa = 10^6$ m$^2$ s$^{-1}$. The mixing-length $\kappa$ is 0 on an isentrope, so there both fluxes are 0.
 
-Aragog evaluates $F_\mathrm{mix}$ with the chemical eddy diffusivity $\kappa_c$ and with the mean of the solidus and liquidus temperatures in place of $T$ ([Chemical mixing of melt fraction](two_phase_flow.md#chemical-mixing-of-melt-fraction)). With $\kappa_c = \kappa$, the zero of the sum moves by a few percent from $A/2$.
+Aragog evaluates $F_\mathrm{mix}$ with the chemical eddy diffusivity $\kappa_c$ and with the mean of the solidus and liquidus temperatures in place of $T$ ([Chemical mixing of melt fraction](two_phase_flow.md#chemical-mixing-of-melt-fraction)). With $\kappa_c = \kappa$, the zero of the sum moves by a few percent from $A/2$. The [onset law](mixing_length.md#the-switch-at-zero-entropy-gradient) of Aragog makes $\kappa$ fall faster to 0 than this section assumes, but only at gradients of about $10^{-8}$ J kg$^{-1}$ K$^{-1}$ m$^{-1}$ and less.
 
 ## Where the second count comes from
 
-Abe (1995)[^cite-abe1995] splits the eddy heat flux into 2 parts. The first part is sensible heat: a flux with the heat capacity, against the adiabat of the mush (Eq. 47 and 53 there). The second part is the melt that the eddies move, times the latent heat (Eq. 56 to 58). In this split the latent heat enters 1 time, if the heat capacity $C_p$ is the one without melting, as in Eq. 54. With the adiabat without melting (Eq. 49) in the first part, the 2 parts add up to the flux of this page, because $T\,\mathrm{d}S = C_p\,\mathrm{d}T - (\alpha T/\rho)\,\mathrm{d}P + T\,\Delta S\,\mathrm{d}\phi$, with the thermal expansivity $\alpha$ and the pressure $P$.
+Why did a second flux look necessary?
 
-Bower et al. (2018) write the first part as $-\rho\,T\,\kappa\,S'$ and keep the second part. In a single phase the 2 forms of the first part are equal. In a mush they are not: $S$ contains the latent heat, and the sensible heat does not.
+Abe (1995)[^cite-abe1995] splits the eddy heat flux into 2 parts:
+
+- **Sensible heat.** This part has the heat capacity $C_p$ (J kg$^{-1}$ K$^{-1}$) of the phases, without melting, times the difference between the temperature gradient and the adiabat (Eq. 47).
+- **Latent heat.** This part is the melt that the eddies move, times the latent heat (Eq. 56 to 58). It is $F_\mathrm{mix}$ above.
+
+The adiabat of the first part decides whether the 2 parts add up. The entropy of a mush changes as
+
+$$
+T\,\mathrm{d}S = C_p\,\mathrm{d}T - \frac{\alpha\,T}{\rho}\,\mathrm{d}P + T\,\Delta S\,\mathrm{d}\phi,
+$$
+
+with the thermal expansivity $\alpha$ (K$^{-1}$) and the pressure $P$ (Pa). The first 2 terms on the right are the sensible heat against the adiabat *without* melting (Eq. 49). With this adiabat, the 2 parts add up to $-\rho\,T\,\kappa\,S'$, the flux of this page. Abe uses the adiabat *with* melting for a mush (Eq. 53 and 54). Then the latent part needs $\phi' - \phi'_\mathrm{is}$ in place of $\phi'$. Without that change, the sum is not 0 on an isentrope.
+
+Bower et al. (2018) write the first part as $-\rho\,T\,\kappa\,S'$ and keep the second part. In a single phase, $-\rho\,T\,\kappa\,S'$ is the sensible part. In a mush it is not: $S$ contains the latent heat, and the sensible heat does not. So the sum has the latent heat 2 times.
 
 Zhang & Rogers (2022)[^cite-zhangrogers2022] derive the heat flux from the melt fraction of a parcel against that of its surroundings (Eq. B19 and B27 of [their preprint](https://arxiv.org/abs/2208.06523)). They find $-\rho\,T\,\kappa\,S'$, and they add no second flux.
 

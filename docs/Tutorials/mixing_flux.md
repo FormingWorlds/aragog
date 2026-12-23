@@ -1,6 +1,8 @@
 # The mixing flux at a melting front
 
-In this tutorial you compute the chemical mixing flux at the top of a mush, while the cell above it cools from pure melt into the mush. You see that the melt fraction that the flux uses is exactly 1 in pure melt and exactly 0 in pure solid, and that the flux at the top face of the mush changes smoothly.
+What happens to the mixing flux at the top of a mush while the cell above it cools from melt into the mush?
+
+In this tutorial you compute this flux and see that it changes smoothly. You also find where the melt fraction that the flux uses becomes exactly 1 in melt and exactly 0 in solid.
 
 This flux is an option, `energy.mixing = true`, to compare with Bower et al. (2018)[^cite-bower2018] and with SPIDER. It counts the latent heat of a mush a second time, so a model of a planet sets it to `false` ([The heat flux of a mush](../Explanations/mush_heat_flux.md)).
 

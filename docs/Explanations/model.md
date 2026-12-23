@@ -64,7 +64,7 @@ $$
 
 ### Conduction
 
-The Fourier flux is rewritten in entropy-gradient form using the thermodynamic identity $\partial T/\partial r |_S = (T/c_p)\,\partial S/\partial r$ and the EOS-tabulated isentropic temperature gradient $\partial T/\partial P |_S$:
+The Fourier flux is rewritten in entropy-gradient form using $(\partial T/\partial S)_P = T/c_p$ and the EOS-tabulated isentropic temperature gradient $\partial T/\partial P |_S$:
 
 $$
 F_\mathrm{cond}
@@ -121,7 +121,7 @@ $$
 F_\mathrm{mix} = -\kappa_c\,\rho\,T_\mathrm{fus}\,\Delta S_\mathrm{fus}\,\frac{\partial\phi}{\partial r},
 $$
 
-with $\partial\phi/\partial r$ at a face from the melt fractions of the 2 cells next to it; 2 cells of pure melt, or 2 cells of pure solid, exchange no mixing heat. See [Chemical mixing of melt fraction](two_phase_flow.md#chemical-mixing-of-melt-fraction). The convective flux already contains this latent heat, so a model of a planet sets `mixing = false` ([The heat flux of a mush](mush_heat_flux.md)).
+with $\partial\phi/\partial r$ at a face from the melt fractions of the 2 cells next to it; 2 cells of melt, or 2 cells of solid, exchange no mixing heat once both are more than 0.02 of the melting interval away from the mush ([The flux at a face](two_phase_flow.md#the-flux-at-a-face)). The convective flux already contains this latent heat, so a model of a planet sets `mixing = false` ([The heat flux of a mush](mush_heat_flux.md)).
 
 ## Internal heating
 

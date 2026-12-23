@@ -36,7 +36,7 @@ atol_temperature_equivalent = 1e-8
 phi_step_cap                = 0.05
 ```
 
-This is the production-default pairing: SUNDIALS CVODE with the JAX-derived analytic Jacobian, the `energy_balance` core BC (SPIDER's formula with the entropy slope of the CMB node), mass coordinates for SPIDER-equivalent meshing, and a per-call $|\Delta\Phi|$ cap of 0.05.
+This is the recommended pairing for a coupled run: SUNDIALS CVODE with the JAX-derived analytic Jacobian, the `energy_balance` core BC (SPIDER's formula with the entropy slope of the CMB node), mass coordinates for SPIDER-equivalent meshing, and a per-call $|\Delta\Phi|$ cap of 0.05.
 
 !!! tip "EOS table provenance"
     When `interior_struct.module = "zalmoxis"`, Aragog's P-T tables are written by Zalmoxis on the fly from the active PALEOS EOS into `<outdir>/data/aragog_pt/`.
@@ -100,8 +100,8 @@ at every internal step and returns at the exact zero-crossing (`flag = CV_ROOT_R
 
 ```toml
 [interior_energetics.aragog]
-phi_step_cap = 0.05      # production default
-# phi_step_cap = 0.0     # disabled; native CVODE step control
+phi_step_cap = 0.05      # recommended for a coupled run
+# phi_step_cap = 0.0     # the default: no cap, native CVODE step control
 # phi_step_cap = 0.001   # very tight; only when oscillations show up early
 ```
 
@@ -135,7 +135,7 @@ The `1e-8` temperature-equivalent default mirrors SPIDER's `atol = rtol = 1e-8` 
 
 ## Energy-transport switches
 
-Aragog's RHS is the sum of 4 transport terms and the internal heating. A boolean flag switches each of them:
+Which heat transport processes should a coupled run have? In `[interior_energetics]` you switch each of the 4 transport terms and each source of internal heating on or off:
 
 ```toml
 [interior_energetics]
@@ -147,9 +147,9 @@ heat_radiogenic  = true     # six-isotope Ruedas (2017) cocktail
 heat_tidal       = false    # off by default
 ```
 
-Set `trans_mixing = false` for a planet with Aragog: the convective flux already carries the latent heat of a mush ([The heat flux of a mush](../Explanations/mush_heat_flux.md)). `true` adds Eq. 9 of Bower et al. (2018), to compare with that paper or with SPIDER.
+For a planet, `trans_mixing = false` is the recommended setting, because the convective flux already carries the latent heat of a mush ([The heat flux of a mush](../Explanations/mush_heat_flux.md)). `true` adds Eq. 9 of Bower et al. (2018), to compare with that paper or with SPIDER.
 
-The validator at `proteus.config._interior.valid_aragog` rejects configs that disable all four transport terms. The radiogenic switch toggles whether the Ruedas (2017) six-isotope cocktail (²⁶Al, ⁴⁰K, ⁶⁰Fe, ²³²Th, ²³⁵U, ²³⁸U) feeds into the entropy source term.
+PROTEUS refuses a configuration in which all 4 transport terms are off (`proteus.config._interior.valid_aragog`). `heat_radiogenic` adds the heat of the 6 isotopes of Ruedas (2017)[^cite-ruedas2017]: ²⁶Al, ⁴⁰K, ⁶⁰Fe, ²³²Th, ²³⁵U and ²³⁸U.
 
 ---
 
