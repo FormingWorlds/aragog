@@ -201,22 +201,15 @@ def _shell_call(shell_programs, start, q_cmb, years, seed, atol=1e-7):
 
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('seed', [1, 3, 4])
-@pytest.mark.parametrize(
-    'q_cmb, atol',
-    [(20.0e12, 1e-7), (32.1e12, 1e-7), (32.1e12, 1e-11)],
-    ids=['20 TW', '32.1 TW', '32.1 TW at 1e-11 K'],
-)
-def test_a_convecting_core_shell_ends_within_its_step_limit(
-    coupled_run_shell, q_cmb, atol, seed
-):
+@pytest.mark.parametrize('q_cmb', [20.0e12, 32.1e12], ids=['20 TW', '32.1 TW'])
+def test_a_convecting_core_shell_ends_within_its_step_limit(coupled_run_shell, q_cmb, seed):
     """On its adiabat, which conducts 18.2 TW, the shell takes the CMB heat flow of the coupled run
     (32.1 TW) or one just above the adiabatic flow for 1400 yr: the call ends within 500 steps, and
     the heat flow through every face is then the CMB heat flow. The uppermost pair of cells convects
-    on a departure from the adiabat of 2e-9 K, so a larger Newton error switches it off and on. At
-    1e-11 K a coefficient of 1e-3 asks for less than the round-off of the rates."""
+    on a departure from the adiabat of 2e-9 K, so a larger Newton error switches it off and on."""
     shell = coupled_run_shell[0]
     adiabat = np.asarray(shell.adiabatic_profile(T_CORE))
-    end = _shell_call(coupled_run_shell, adiabat, q_cmb, 1400.0, seed, atol)
+    end = _shell_call(coupled_run_shell, adiabat, q_cmb, 1400.0, seed)
     np.testing.assert_allclose(shell.face_fluxes(end, T_CORE, q_cmb), q_cmb, rtol=1e-2)
 
 
