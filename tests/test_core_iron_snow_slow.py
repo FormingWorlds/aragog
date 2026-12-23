@@ -27,6 +27,8 @@ INDEPENDENT = (
 )
 LATENT, BETA, C_P = 7.0e5, 7.0 / 13.85, 840.0
 ROUND_OFF = 1e-14  # largest fall of the inner core between knots, per core mass
+# largest differences from the independent program: inner core per core mass, heat relative
+RULES, SURFACE = (1e-6, 1e-5), (2e-5, 1e-3)
 
 
 def _path(x0, n_shells=800, step=0.125):
@@ -64,6 +66,41 @@ def _rows():
     return header, list(csv.DictReader(rows))
 
 
+def _figure(cooled, solid, solid_ref, differences):
+    """The inner core of Aragog and of the independent program against cooling [K], and the
+    largest differences in each 10 K of the shell rules and of the surface of a run, with their
+    tolerances."""
+    import matplotlib.pyplot as plt
+
+    floor, tens = 1e-9, slice(9, None, 10)  # floor above the round-off between machines
+    fig, axes = plt.subplots(3, 1, figsize=(5.0, 6.6), sharex=True)
+    axes[0].plot(cooled[tens], solid[tens], '-', label='Aragog')
+    axes[0].plot(
+        cooled[9::40], solid_ref[9::40], 'o', mfc='none', ms=6, label='independent program'
+    )
+    axes[0].set_ylabel('inner core / M')
+    for i, label in enumerate(('inner core', 'heat')):
+        ax = axes[i + 1]
+        styles = (
+            (RULES, '--', 3.5),
+            (SURFACE, ':', 1.5),
+        )  # the thin line lies on the thick one
+        for (name, d), (tol, ls, lw) in zip(differences.items(), styles):
+            largest = np.maximum(d[i].reshape(-1, 10).max(axis=1), floor)  # of each 10 K
+            (line,) = ax.semilogy(cooled[tens] - 4.5, largest, lw=lw, label=name)
+            ax.axhline(tol[i], ls=ls, lw=1.0, color=line.get_color())
+        ax.set_ylim(3e-10, 3e-3 if i else 3e-2)
+        ax.set_yticks([1e-9, 1e-6, 1e-3])
+        ax.minorticks_off()
+        ax.set_ylabel(rf'$\Delta$ {label}')
+    opaque_legend(axes[0], loc='lower right')
+    opaque_legend(axes[1], loc='upper right', ncol=2)
+    axes[-1].set_xlabel('cooling below the first crystals (K)')
+    fig.tight_layout()
+    assert_legend_clear(fig)
+    return fig
+
+
 def test_independent_file_names_its_source():
     """The stored file gives the command, the SHA-256 of the program and of each input, and
     rows for both sulfur contents down to 400 K below the first crystals."""
@@ -83,8 +120,9 @@ def test_path_matches_the_independent_program(x0, validation_plot):
     """On the same 800 shells and 0.125 K knots, the inner-core fraction of the shell rules agrees
     with the independent program to 1e-6 of the core mass and their heat to 1e-5, at every kelvin
     down to 400 K below the first crystals; the inner core falls between knots by round-off at
-    most. The surface between the shell centres, which the solver uses, moves the inner core by
-    at most half a shell."""
+    most. The surface between the shell centres, which the solver uses and the program does not
+    have, moves the inner core by at most half a shell and agrees to 2e-5 of the core mass and
+    1e-3 in heat."""
     _, rows = _rows()
     rows = [r for r in rows if r['x0'] == f'{x0}']
     path = _path(x0)
@@ -102,47 +140,22 @@ def test_path_matches_the_independent_program(x0, validation_plot):
     k = np.rint(cooled / path.step).astype(int)
     assert np.array_equal(path.knots[k], path.t_first - k * path.step)
     solid = m_ic[k] / total
-    heat = np.array([_heat(path, c, r) for c, r in zip(cooled, released[k])])
     assert np.abs(path.inner_core - m_ic).max() <= 0.5 * path.shells.mass.max()
-    assert np.abs(solid - solid_ref).max() <= 1e-6
-    np.testing.assert_allclose(heat, heat_ref, rtol=1e-5)
+    differences = {}
+    for name, mass, heat, (tol_mass, tol_heat) in (
+        ('shell rules', solid, released[k], RULES),
+        ('surface of a run', path.inner_core[k] / total, np.array(path.released)[k], SURFACE),
+    ):
+        lost = np.array([_heat(path, c, r) for c, r in zip(cooled, heat)])
+        difference = np.abs(mass - solid_ref), np.abs(lost / heat_ref - 1.0)
+        assert difference[0].max() <= tol_mass, name
+        assert difference[1].max() <= tol_heat, name
+        differences[name] = difference
 
-    def figure():
-        import matplotlib.pyplot as plt
-
-        floor = 1e-9  # above the round-off, which differs between machines
-        fig, (top, low) = plt.subplots(2, 1, figsize=(5.0, 4.8), sharex=True)
-        top.plot(cooled[3::4], solid[3::4], '-', label='Aragog')
-        top.plot(
-            cooled[9::20], solid_ref[9::20], 'o', mfc='none', ms=6, label='independent program'
-        )
-        top.set_ylabel('inner core / M')
-        opaque_legend(top, loc='lower right')
-        low.semilogy(
-            cooled[3::4],
-            np.maximum(np.abs(solid - solid_ref), floor)[3::4],
-            lw=3.0,
-            label='inner core',
-        )
-        low.semilogy(
-            cooled[3::4],
-            np.maximum(np.abs(heat / heat_ref - 1), floor)[3::4],
-            lw=0.8,
-            label='heat',
-        )
-        low.axhline(1e-6, ls='--', lw=1.0, label='tolerance, inner core')
-        low.axhline(1e-5, ls=':', lw=1.0, label='tolerance, heat')
-        low.set_ylim(3e-10, 1e-2)
-        low.set_yticks([1e-9, 1e-7, 1e-5, 1e-3])
-        low.minorticks_off()
-        low.set_xlabel('cooling below the first crystals (K)')
-        low.set_ylabel('difference')
-        opaque_legend(low, loc='upper center', ncol=2)
-        fig.tight_layout()
-        assert_legend_clear(fig)
-        return fig
-
-    validation_plot(figure, f'core_iron_snow_independent_{round(100 * x0)}wt')
+    validation_plot(
+        lambda: _figure(cooled, solid, solid_ref, differences),
+        f'core_iron_snow_independent_{round(100 * x0)}wt',
+    )
     # discrimination: the secular heat alone misses the stored heat by far more than 1e-5
     last = rows[-1]
     secular = _heat(path, 400.0) - path.released_at(path.t_first - 400.0) / total

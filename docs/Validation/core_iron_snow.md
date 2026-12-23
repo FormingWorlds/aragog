@@ -6,7 +6,7 @@ This page checks the model of falling iron crystals in a core with sulfur, `free
 
 ## The core of the tests
 
-The tests on columns of a few shells are in `tests/test_core_iron_snow.py`. The tests on a cooling core are in `tests/test_core_iron_snow_path.py`, and the same core at 800 shells is in `tests/test_core_iron_snow_slow.py` (slow tier). That core has a Gaussian density profile and a power-law adiabat:
+The tests on columns of a few shells are in `tests/test_core_iron_snow.py`. The tests on a cooling core are in `tests/test_core_iron_snow_path.py`, and the same core at 800 shells is in `tests/test_core_iron_snow_slow.py` (slow tier). The 2 warming cases at the end of the page use other cores, given in their sections. The cooling core has a Gaussian density profile and a power-law adiabat:
 
 - central density 12,500 kg/m$^3$ and density length scale 7,200 km;
 - core-mantle boundary (CMB) at a radius of 3,480 km and a pressure of 136 GPa;
@@ -29,7 +29,7 @@ The [tutorial](../Tutorials/core_iron_snow.md) uses the default profile (length 
 ![Sulfur mass fraction of shells 1 to 6: start, freezing composition, end state of Aragog and end state from the sulfur balance.](../assets/validation/core_iron_snow_seven_shells.svg#only-light)
 ![Sulfur mass fraction of shells 1 to 6: start, freezing composition, end state of Aragog and end state from the sulfur balance.](../assets/validation/core_iron_snow_seven_shells_dark.svg#only-dark)
 
-**How to read the plot.** The x axis is the shell number and the y axis the sulfur mass fraction. Each shell has 4 marks: the start (squares; 0.031 in the zone of shell 1, 0.02 above it), its freezing composition $F$ (triangles), and the end state of the code (dots) and of the sulfur balance (bars). The test asserts the dots and the inner core. A pass puts each dot on its bar.
+**How to read the plot.** The x axis is the shell number, and the y axis is the sulfur mass fraction. Each shell has 4 marks: the start (squares; 0.031 in the zone of shell 1, 0.02 above it), its freezing composition $F$ (triangles), and the end state of the code (dots) and of the sulfur balance (bars). The test asserts the dots and the inner core. A pass puts each dot on its bar.
 
 ??? info "Test details"
     - Reference: sulfur balance, by hand.
@@ -50,7 +50,7 @@ The [tutorial](../Tutorials/core_iron_snow.md) uses the default profile (length 
 ![End states of 3 random columns of 4 shells: freezing composition, end state of the separate implementation and of Aragog.](../assets/validation/core_iron_snow_random_columns.svg#only-light)
 ![End states of 3 random columns of 4 shells: freezing composition, end state of the separate implementation and of Aragog.](../assets/validation/core_iron_snow_random_columns_dark.svg#only-dark)
 
-**How to read the plot.** Each panel is one column, and a solid shell has no liquid, so it has no dot. The inner cores are 0, 1 and 1.0042 shell masses. A pass puts each dot on its bar; the largest difference is $4.5 \times 10^{-14}$.
+**How to read the plot.** Each panel is one column, with the shell number on the x axis and the sulfur mass fraction on the y axis. Triangles show the freezing composition $F$, dots the end state of Aragog, and bars the end state of the separate implementation. A solid shell has no liquid, so it has no dot. The inner cores are 0, 1 and 1.0042 shell masses. A pass puts each dot on its bar; the largest difference is $4.5 \times 10^{-14}$.
 
 ??? info "Test details"
     - Reference: separate implementation of the rule text; end states stored in the test.
@@ -81,13 +81,13 @@ The [tutorial](../Tutorials/core_iron_snow.md) uses the default profile (length 
 
 ## Pure iron against the inner core at the centre
 
-**Why this check exists.** Without sulfur, the shell model must grow the same inner core as the standard model, so a fault in the shell masses or in the step grid shows here first.
+**Why this check exists.** Without sulfur, the shell model must grow the same inner core as the standard model. The rules freeze whole shells, so only the surface between the shell centres can follow the standard model at every step.
 
 **What it tests.** The same core of 160 shells with 0 and $10^{-4}$ wt% S, cooled 100 K. The rules freeze a shell at the $F$ of its centre, so their inner core grows in steps of 1 shell. Aragog puts the surface of the inner core between the shell centres, where the liquid on it is on its liquidus. At each step, this surface must lie within 0.005 shells of the boundary of the `'centre'` model, and the shells of the rules within 1 shell. The test builds the shell model directly: a run configured with pure iron and `freezing = 'fall'` uses the `'centre'` model.
 
 **How we know the right answer.** The `'centre'` model finds the inner-core boundary as the radius where the adiabat crosses the melting curve, on the continuous profile ([core boundary condition modes](../Explanations/core_bc.md#inner-core-growth-and-the-melting-curve)).
 
-**Why it matters.** It ties the new mode to the inner-core model that the other core validation cases check, so that both modes start from the same physics.
+**Why it matters.** It ties the new mode to the inner-core model that the other core validation cases check, so that both modes start from the same physics. Both sides use the shell masses and the temperatures of the steps, so this case does not check those inputs.
 
 ![Inner-core boundary in shells against cooling for both models with pure iron, and the difference of the surface and of the shells of the rules.](../assets/validation/core_iron_snow_pure_iron_front.svg#only-light)
 ![Inner-core boundary in shells against cooling for both models with pure iron, and the difference of the surface and of the shells of the rules.](../assets/validation/core_iron_snow_pure_iron_front_dark.svg#only-dark)
@@ -125,23 +125,30 @@ The [tutorial](../Tutorials/core_iron_snow.md) uses the default profile (length 
 
 **Why this check exists.** Over thousands of steps, a small fault in one rule adds up and moves the inner core and the heat. The short columns above do not show such a drift.
 
-**What it tests.** The Earth-like core with 800 shells and 2 and 3 wt% S, cooled 400 K in steps of 0.125 K. At each kelvin, the inner core and the heat of the shell rules must agree with an independent program. The surface between the shell centres, which a run uses, must lie within half a shell of the rules. The heat is the heat per kg of core that the core loses from the first crystals on: the secular heat $c_p \sum_i \Delta m_i a_i \, \Delta T_\mathrm{cmb} / M$ plus the latent and gravitational heat of the crystals.
+**What it tests.** The Earth-like core with 800 shells and 2 and 3 wt% S, cooled 400 K in steps of 0.125 K. At each kelvin, the inner core and the heat of the shell rules must agree with an independent program, which freezes whole shells too. A run uses the surface between the shell centres instead, which that program does not have. So the test also compares the inner core and the heat of this surface with the program, with a wider tolerance, and its inner core must lie within half the mass of the largest shell of that of the rules. The heat is the heat per kg of core that the core loses from the first crystals on: the secular heat $c_p \sum_i \Delta m_i a_i \, \Delta T_\mathrm{cmb} / M$ plus the latent and gravitational heat of the crystals.
 
-**How we know the right answer.** A second program implements the rule text apart from Aragog. It reads the shell masses, potentials, adiabat ratios and freezing compositions that Aragog exports, and steps the same grid. Its output is stored in `tests/validation/data/core_iron_snow_independent.csv`, with the command and the SHA-256 checksums of the program and its input in the header.
+**How we know the right answer.** A second program implements the rule text apart from Aragog. It reads the shell masses, potentials, adiabat ratios and freezing compositions that Aragog exports, and steps the same grid. So this case checks the rules, not these inputs. Its output is stored in `tests/validation/data/core_iron_snow_independent.csv`, with the command and the SHA-256 checksums of the program and its input in the header.
 
 **Why it matters.** The heat that the crystals release changes how fast a core with sulfur cools, and so how much heat the mantle receives from below while the inner core grows.
 
-![Inner core against cooling for 2 wt% S from Aragog and the independent program, and their differences in inner core and heat.](../assets/validation/core_iron_snow_independent_2wt.svg#only-light)
-![Inner core against cooling for 2 wt% S from Aragog and the independent program, and their differences in inner core and heat.](../assets/validation/core_iron_snow_independent_2wt_dark.svg#only-dark)
+![Inner core against cooling for 2 wt% S from Aragog and the independent program, and the differences of the shell rules and of the surface of a run.](../assets/validation/core_iron_snow_independent_2wt.svg#only-light)
+![Inner core against cooling for 2 wt% S from Aragog and the independent program, and the differences of the shell rules and of the surface of a run.](../assets/validation/core_iron_snow_independent_2wt_dark.svg#only-dark)
 
-![The same for 3 wt% S.](../assets/validation/core_iron_snow_independent_3wt.svg#only-light)
-![The same for 3 wt% S.](../assets/validation/core_iron_snow_independent_3wt_dark.svg#only-dark)
+![Inner core against cooling for 3 wt% S from Aragog and the independent program, and the differences of the shell rules and of the surface of a run.](../assets/validation/core_iron_snow_independent_3wt.svg#only-light)
+![Inner core against cooling for 3 wt% S from Aragog and the independent program, and the differences of the shell rules and of the surface of a run.](../assets/validation/core_iron_snow_independent_3wt_dark.svg#only-dark)
 
-**How to read the plot.** The top panel shows the inner core as a fraction of the core mass $M$. The lower panel shows the absolute difference in inner core and the relative difference in heat on a log scale, every fourth kelvin; a difference below $10^{-9}$ is drawn at $10^{-9}$, because the round-off of the 2 programs differs between machines. The dashed and dotted lines are the tolerances. In these 2 paths, both curves lie at this floor: the largest differences are about $3 \times 10^{-12}$ of $M$ in inner core and $5 \times 10^{-11}$ in heat. The test asserts the tolerances below. The 2 codes label some shells differently: Aragog keeps a peak at the base of its liquid run liquid where the program holds it as a zone. The test compares the inner core and the heat.
+**How to read the plot.** The x axis is the cooling below the first crystals in K. The top panel shows the inner core as a fraction of the core mass $M$. The other panels show the absolute difference from the independent program on a log scale, the largest one in each 10 K: the inner core as a fraction of $M$ in the middle, and the heat as a fraction of the heat at the bottom. Each has 1 curve for the shell rules and 1 for the surface that a run uses, each with its tolerance in the same colour (dashed for the rules, dotted for the surface). A pass keeps each curve below the line of its colour. A difference below $10^{-9}$ is drawn at $10^{-9}$, because the round-off of the 2 programs differs between machines. The curves of the rules lie at this floor. The largest differences are:
+
+| | Shell rules, inner core | Shell rules, heat | Surface of a run, inner core | Surface of a run, heat |
+|---|---|---|---|---|
+| 2 wt% S | $1 \times 10^{-12}$ | $3 \times 10^{-11}$ | $1.4 \times 10^{-5}$ | $6.0 \times 10^{-4}$ |
+| 3 wt% S | $7 \times 10^{-13}$ | $7 \times 10^{-12}$ | $2.8 \times 10^{-6}$ | $1.1 \times 10^{-5}$ |
+
+The inner core is given as a fraction of $M$ and the heat as a relative difference. The agreement near round-off holds for the rules only. The surface differs because it grows without the steps of whole shells; with 2 wt% S the difference in heat is largest 8 K below the first crystals, where the inner core is a thousandth of $M$. Where zones lie on the inner core, the run uses the inner core of the rules: with 2 wt% S, both curves lie at the floor from about 85 K on. The 2 codes label some shells differently: Aragog keeps a peak at the base of its liquid run liquid where the program holds it as a zone. The test compares the inner core and the heat.
 
 ??? info "Test details"
     - Reference: independent program of the rule text, `tests/validation/data/core_iron_snow_independent.csv`.
-    - Tolerance: $10^{-6}$ of the core mass in inner core and $10^{-5}$ relative in heat, at each of 400 kelvins.
+    - Tolerance, at each of 400 kelvins: $10^{-6}$ of the core mass in inner core and $10^{-5}$ relative in heat for the shell rules; $2 \times 10^{-5}$ and $10^{-3}$ for the surface of a run. At each step, the inner core of the surface lies within half the mass of the largest shell of that of the rules.
     - Test id: `tests/test_core_iron_snow_slow.py::test_path_matches_the_independent_program` (slow tier)
     - Command: `pytest -o "addopts=" -m slow tests/test_core_iron_snow_slow.py -k independent_program`
 
@@ -149,7 +156,7 @@ The [tutorial](../Tutorials/core_iron_snow.md) uses the default profile (length 
 
 **Why this check exists.** A core that heats up again must melt its inner core at the right temperature and take back the latent heat. A code that melts the inner core at the temperature where it froze, or that leaves the latent heat out, would warm the core at the wrong rate.
 
-**What it tests.** An Earth core with 1 wt% S cools 60 K below its first crystals and then warms until no solid is left. The solid must stay unchanged until pure iron melts at the surface of the inner core. Above that temperature, the solid must be the iron that lies inside the radius $r$ where $T_\mathrm{Fe}(P(r)) = a(r) \, T_\mathrm{cmb}$. Here $T_\mathrm{Fe}$ is the melting point of pure iron, and $a(r)$ is the ratio of the adiabatic temperature to the temperature $T_\mathrm{cmb}$ of the core-mantle boundary. The core must take the secular heat plus the latent heat of the melt.
+**What it tests.** An Earth-like core with 1 wt% S and 200 shells cools 60 K below its first crystals and then warms until no solid is left. Its central density is 13,000 kg/m$^3$, its density length scale 8,000 km, its thermal expansivity $1.3 \times 10^{-5}$ K$^{-1}$ and its specific heat capacity 850 J/(kg K), with a latent heat of $7.5 \times 10^5$ J/kg and $\beta_S = 0.8$. Its CMB lies at 3,480 km and 136 GPa. The solid must stay unchanged until pure iron melts at the surface of the inner core. Above that temperature, the solid must be the iron that lies inside the radius $r$ where $T_\mathrm{Fe}(P(r)) = a(r) \, T_\mathrm{cmb}$. Here $T_\mathrm{Fe}$ is the melting point of pure iron, and $a(r)$ is the ratio of the adiabatic temperature to the temperature $T_\mathrm{cmb}$ of the core-mantle boundary. The core must take the secular heat plus the latent heat of the melt.
 
 **How we know the right answer.** The test finds the radius from the pressure, the adiabat and the melting curve of the continuous profile, without the shells. The mass inside this radius gives the solid and the latent heat.
 
@@ -158,7 +165,7 @@ The [tutorial](../Tutorials/core_iron_snow.md) uses the default profile (length 
 ![Inner core and heat taken against the core temperature for a core with 1 wt% S that cools and warms again.](../assets/validation/core_melt_sulfur_cycle.svg#only-light)
 ![Inner core and heat taken against the core temperature for a core with 1 wt% S that cools and warms again.](../assets/validation/core_melt_sulfur_cycle_dark.svg#only-dark)
 
-**How to read the plot.** The x axis is the temperature of the core-mantle boundary. The top panel shows the inner core as a fraction of the core mass $M$. Dashed: the inner core that grows while the core cools. Solid: the core that warms; the flat part is the interval in which nothing melts. Circles: the solid from the profile functions, which the test asserts. The lower panel shows the heat that the core takes from its lowest temperature on, and the dotted line leaves out the latent heat. A pass puts the circles on the solid lines.
+**How to read the plot.** The x axis is the temperature of the core-mantle boundary in K. The top panel shows the inner core as a fraction of the core mass $M$. Dashed: the inner core that grows while the core cools. Solid: the core that warms; the flat part is the interval in which nothing melts. Circles: the solid from the profile functions, which the test asserts. The lower panel shows the heat that the core takes from its lowest temperature on, in $10^{28}$ J, and the dotted line leaves out the latent heat. A pass puts the circles on the solid lines.
 
 ??? info "Test details"
     - Reference: melting point of pure iron on the profile functions, by root finding.
@@ -179,7 +186,7 @@ The [tutorial](../Tutorials/core_iron_snow.md) uses the default profile (length 
 ![Core temperature and inner-core radius against time for 10 TW into the core and then 10 TW out of it.](../assets/validation/core_melt_earth_backward.svg#only-light)
 ![Core temperature and inner-core radius against time for 10 TW into the core and then 10 TW out of it.](../assets/validation/core_melt_earth_backward_dark.svg#only-dark)
 
-**How to read the plot.** The x axis is the time from today, first with 10 TW into the core (solid) and then with 10 TW out of it (dashed). The top panel shows the temperature of the core-mantle boundary, the lower panel the radius of the inner core. The square is the published time without an inner core, and the circle is the radius of the inner core today, 1,220 km. A pass puts the end of the solid line within 5 % of the time of the square, and the dashed line ends at the radius where the solid line starts.
+**How to read the plot.** The x axis is the time from today in Gyr, first with 10 TW into the core (solid) and then with 10 TW out of it (dashed). The top panel shows the temperature of the core-mantle boundary in K, the lower panel the radius of the inner core in km. The square is the published time without an inner core, and the circle is the radius of the inner core today, 1,220 km. A pass puts the end of the solid line within 5 % of the time of the square, and the dashed line ends at the radius where the solid line starts.
 
 ??? info "Test details"
     - Reference: Nimmo (2015a), Table 5, p. 46.
@@ -187,4 +194,4 @@ The [tutorial](../Tutorials/core_iron_snow.md) uses the default profile (length 
     - Test id: `tests/test_core_warming.py::test_the_published_earth_core_run_backward` (unit tier)
     - Command: `pytest -o "addopts=" tests/test_core_warming.py -k run_backward`
 
-[^cite-nimmo2015a]: Nimmo, F., *[Energetics of the Core](https://doi.org/10.1016/b978-0-444-53802-4.00139-1)*, in Schubert, G. (ed.), Treatise on Geophysics, 2nd edition, Elsevier, 8, ch. 8.02, 27-55, 2015.
+[^cite-nimmo2015a]: F. Nimmo, *[Energetics of the Core](https://doi.org/10.1016/b978-0-444-53802-4.00139-1)*, in G. Schubert (ed.), Treatise on Geophysics, 2nd edition, Elsevier, 8, ch. 8.02, 27-55, 2015.
