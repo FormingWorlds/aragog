@@ -495,14 +495,15 @@ The first part alone is not accurate enough.
 The steps then have the same length, and round-off decides whether CVODE takes them at order 1 or at order 2.
 Runs that start from almost the same state can then end with very different errors.
 The table shows this for 3 stored calls of coupled PROTEUS runs, each repeated from 5 starts that differ only by round-off.
-The error is the largest temperature difference from the same call with $1\text{ yr}$ steps and 10 times smaller tolerances. The table gives the smallest and largest value over the 5 starts, and in the last column the steps of the unchanged start with a $1\text{ yr}$ limit at the tolerances of the run.
+The error is the largest absolute difference over the cells between the cell temperatures at the end of the call and those of the same call with $1\text{ yr}$ steps and 10 times smaller tolerances. The table gives the smallest and largest value over the 5 starts.
+The last column gives the steps with a $1\text{ yr}$ limit at the tolerances of the run: for the first 2 calls from the unchanged start, for the third the range of this call in 5 coupled runs that differ only by round-off.
 The accepted error for these calls is $2 \times 10^{-6}\text{ K}$.
 
 | Stored call | Error with the growing limit alone [K] | Error with order 2 kept [K] | Steps with order 2 kept | Steps with the $1\text{ yr}$ limit |
 |---|---|---|---|---|
 | GJ 9827 d, $100\text{ kyr}$ | $1.5 \times 10^{-6}$ to $7.5 \times 10^{-6}$ | $3.3 \times 10^{-8}$ to $4.7 \times 10^{-8}$ | 3981 to 3984 | 100 342 |
 | 1 Earth mass, $4\text{ kyr}$ | $3.6 \times 10^{-7}$ to $3.2 \times 10^{-5}$ | $3.4 \times 10^{-7}$ to $4.1 \times 10^{-7}$ | 1831 to 1833 | 4117 |
-| 1 Earth mass, $58.6\text{ kyr}$ | $2.2 \times 10^{-7}$ to $2.1 \times 10^{-5}$ | $5.7 \times 10^{-8}$ to $6.1 \times 10^{-8}$ | 3363 to 3364 | 58 717 |
+| 1 Earth mass, $58.6\text{ kyr}$ | $2.2 \times 10^{-7}$ to $2.1 \times 10^{-5}$ | $5.7 \times 10^{-8}$ to $6.1 \times 10^{-8}$ | 3363 to 3364 | 58 717 to 58 726 |
 
 The limit also grows in 4 more stored calls of $4\text{ kyr}$, repeated from 3 starts each.
 Their accepted error is $10^{-5}\text{ K}$, the tolerance of the test above. In 3 of them it is met:
