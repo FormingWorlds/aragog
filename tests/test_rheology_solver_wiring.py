@@ -1083,9 +1083,8 @@ def test_mesh_arrays_invariant_validation() -> None:
         )
 
     # Node count < 3: accepted when validate_rheology=False, rejected when True
-    kw_size = _valid_kwargs()
-    kw_size['radii_basic'] = jnp.array([1.0e6, 2.0e6])
-    kw_size['P_basic'] = jnp.ones(2)
+    cells = ('volume', 'cell_density', 'radii_stag', 'P_stag')
+    kw_size = {k: v[:1] if k in cells else v[:2] for k, v in _valid_kwargs().items()}
     m_size = MeshArrays(**kw_size)
     with pytest.raises(ValueError, match='radii'):
         m_size.validate_for_rheology()
