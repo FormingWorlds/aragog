@@ -779,30 +779,23 @@ class _PhaseBoundarySegmentRoot:
 
 
 class _StepLimit:
-    """``max_step`` of a rate-cap call that starts below 90 yr, updated between its events.
+    """Track the step limit between events for calls starting below 90 yr.
 
-    An event is the call start, the end of a segment at a phase boundary, a cap or the lid, or
-    a fall. At an event the limit is the rate cap ``H``, at least 1 yr. After it, at time ``t``:
+    The call start and phase, cap or lid events set the floor ``H`` and origin ``t_e``.
+    Below 90 yr, raise ``c = self.now`` to ``min(h, (t - t_e) / 400, 100 yr)`` when that
+    minimum reaches ``min(2 c, 99 yr)``. When ``h`` falls to half a raised limit, restart
+    the clock and set ``c = max(H, h)``, keeping the same floor.
 
-    - raise: ``R = min(h, fraction * (t - t_e), 100 yr)`` reaches ``min(2 c, 99 yr)``. The new
-      limit is ``R``. No raise from 90 yr on.
-    - fall: a limit above ``H`` is twice the rate cap ``h``. The new limit is ``max(H, h)`` and
-      the raises start again from this time.
-
-    Here ``c`` is the present limit, ``t_e`` the time of the last event and ``h(t, y)`` the rate
-    cap of the state without its lower bound of 1 yr. A step is then at most ``fraction`` of the
-    time since the event, so its error stays small after a sudden change of the state, and a
-    raised limit is at most twice the rate cap. ``H <= c <= 100 yr`` holds always. All times are
-    in the time unit of the caller.
+    All times use the caller's time unit. A solid segment can start above 100 yr.
 
     Parameters
     ----------
     rate_h : callable
-        ``rate_h(t, y) -> h``; 0 marks a failed evaluation, which gives no raise and no fall.
+        Return the rate cap ``h`` without the 1 yr floor, or 0 on failure to skip the update.
     t, H : float
         Time of the call start and limit there.
     longest : float
-        100 yr, the largest limit.
+        100 yr in the caller's units, the ceiling for raises.
     """
 
     fraction = 1.0 / 400.0  # limit over the time since the event
@@ -816,13 +809,18 @@ class _StepLimit:
         self.t_e, self.H, self.now = t, H, H
 
     @property
+    def raised(self) -> bool:
+        """Whether the current limit exceeds the event floor."""
+        return self.now > self.H
+
+    @property
     def moves(self) -> bool:
         """Whether the present limit can rise or fall."""
-        return self.now < 0.9 * self.longest or self.now > self.H
+        return self.now < 0.9 * self.longest or self.raised
 
     def component(self, t, y) -> float:
         """Root component: 1 at an event, zero at a raise or a fall."""
-        raised = self.now > self.H
+        raised = self.raised
         grown = self.fraction * (t - self.t_e)
         aim = np.inf
         if self.now < 0.9 * self.longest:
@@ -5839,7 +5837,7 @@ class EntropySolver:
                 end_time=end_time,
                 y0=y,
                 max_step=h,
-                free_order=limit is not None and limit.now > limit.H and not last,
+                free_order=limit is not None and limit.raised,
                 phi_cap_rootfn=cap if last else roots,
                 tspan=tspan,
                 keep_points_before_root=True,

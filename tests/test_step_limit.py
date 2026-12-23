@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from unittest.mock import MagicMock
-
 import numpy as np
 import pytest
 from hypothesis import example, given, settings
@@ -55,50 +53,45 @@ def test_no_rate_is_evaluated_before_a_raise_is_possible():
 @pytest.mark.parametrize('failed', [0.0, np.nan])
 def test_a_failed_rate_gives_no_raise_and_no_fall(failed):
     """A rate cap of 0 or NaN leaves the limit as it is, before and after a raise."""
-    h = [failed]
-    limit = es._StepLimit(lambda t, y: h[0], 0.0, 1.0, LONGEST)
+    h = failed
+    limit = es._StepLimit(lambda t, y: h, 0.0, 1.0, LONGEST)
     assert limit.component(5000.0, None) == 1.0
-    h[0] = 100.0
+    h = 100.0
     assert limit.follow(5000.0, None) == pytest.approx(12.5)
-    h[0] = failed
+    h = failed
     assert limit.component(5001.0, None) == 1.0 and limit.now == pytest.approx(12.5)
 
 
 def test_a_fall_comes_at_half_the_limit_and_restarts_the_raises():
     """A limit of 12.5 yr falls when the rate cap reaches 6.25 yr; the next raise counts from there."""
-    h = [100.0]
-    limit = es._StepLimit(lambda t, y: h[0], 0.0, 1.0, LONGEST)
+    h = 100.0
+    limit = es._StepLimit(lambda t, y: h, 0.0, 1.0, LONGEST)
     limit.follow(5000.0, None)
-    h[0] = 6.26
+    h = 6.26
     assert limit.component(5010.0, None) > 0.0
-    h[0] = 6.24
+    h = 6.24
     assert limit.component(5010.0, None) < 0.0
     assert limit.follow(5010.0, None) == 6.24 and limit.t_e == 5010.0
-    h[0] = 100.0
+    h = 100.0
     assert limit.component(5010.0 + 0.999 * 12.48 / limit.fraction, None) > 0.0
     assert limit.component(5010.0 + 1.001 * 12.48 / limit.fraction, None) < 0.0
 
 
 def test_a_fall_never_goes_below_the_limit_of_the_event():
     """The limit read at the event is the floor: the present 1 yr rule stays the shortest step."""
-    h = [100.0]
-    limit = es._StepLimit(lambda t, y: h[0], 0.0, 3.0, LONGEST)
+    h = 100.0
+    limit = es._StepLimit(lambda t, y: h, 0.0, 3.0, LONGEST)
     limit.follow(8000.0, None)
-    h[0] = 1e-3
+    h = 1e-3
     assert limit.component(8001.0, None) < 0.0 and limit.follow(8001.0, None) == 3.0
     assert limit.component(8002.0, None) > 0.0  # at the floor a small rate cap ends nothing
 
 
 def test_a_limit_outside_its_range_raises():
-    """Time that runs backwards gives a limit below H: a RuntimeError, not a wrong step."""
+    """Calling follow after only 0.5 yr gives a limit below H and raises RuntimeError."""
     limit = es._StepLimit(lambda t, y: 100.0, 1000.0, 2.0, LONGEST)
     with pytest.raises(RuntimeError, match='outside'):
         limit.follow(1000.5, None)
-
-
-def _bounds(limit, h):
-    assert limit.H <= limit.now <= LONGEST
-    assert limit.now <= max(limit.H, h) * (1.0 + 1e-12)
 
 
 @settings(max_examples=200, deadline=None)
@@ -122,11 +115,11 @@ def test_limit_stays_in_range_for_any_rate(H, walk):
 
     The number of raises is at most fraction * T / 2 yr and each raise pays for at most 7 falls.
     """
-    now = [100.0]
-    limit = es._StepLimit(lambda t, y: now[0], 0.0, H, LONGEST)
+    h = 100.0
+    limit = es._StepLimit(lambda t, y: h, 0.0, H, LONGEST)
     t, raises, falls = 0.0, 0, 0
     for dt, h, event in walk:
-        t, now[0] = t + dt, h
+        t += dt
         g = limit.component(t, None)
         assert np.isfinite(g) and g <= 1.0
         if h == 0.0:
@@ -137,7 +130,8 @@ def test_limit_stays_in_range_for_any_rate(H, walk):
         elif g <= 0.0:
             before = limit.now
             after = limit.follow(t, None)
-            _bounds(limit, h)
+            assert limit.H <= limit.now <= LONGEST
+            assert limit.now <= max(limit.H, h) * (1.0 + 1e-12)
             if after > before:
                 raises += 1
                 assert after >= min(2.0 * before, 0.99 * LONGEST) * (1.0 - 1e-12)
@@ -160,8 +154,7 @@ def test_the_component_joins_the_segment_root_by_name():
     """``arm`` adds ``rate`` as the last component; ``fired`` names it when it is the zero."""
     y = np.array([1100.0, 1150.0])
     roots, plain = _roots(y), _roots(y)
-    h = [100.0]
-    limit = es._StepLimit(lambda t, y: h[0], 0.0, 1.0, LONGEST)
+    limit = es._StepLimit(lambda t, y: 100.0, 0.0, 1.0, LONGEST)
     roots.arm(limit)
     assert roots.names == [*plain.names, 'rate'] and roots.n_roots == plain.n_roots + 1
     g = roots.components(400.0, y)
@@ -171,22 +164,18 @@ def test_the_component_joins_the_segment_root_by_name():
     assert plain.fired(2.0 / limit.fraction, y) != 'rate'
 
 
-def _segments(h_events, rate_h, ends, end=1e5, free=None):
-    """Run ``_solve_cvode_segments`` on fake CVODE segments that end at ``ends``.
-
-    Returns the segment log, whether each segment had the ``rate`` component, and its
-    ``max_step``. ``free`` collects whether each segment lets the order change.
-    """
+def _segments(h_events, rate_h, ends):
+    """Return the segment log, rate flags, step limits and order flags for simulated segments."""
+    end = 1e5
     s = EntropySolver.__new__(EntropySolver)
     s._output_grid = lambda t0, t1: np.linspace(t0, t1, 5)
-    s._build_nondim_scales = lambda: MagicMock(state_scale=np.ones(2))
-    armed, steps, y0 = [], [], np.array([1100.0, 1150.0])
+    armed, steps, free = [], [], []
+    y0 = np.array([1100.0, 1150.0])
     marks, reads = iter(ends), iter(h_events)
 
     def fake(**kw):
         steps.append(kw['max_step'])
-        if free is not None:
-            free.append(kw.get('free_order', False))
+        free.append(kw['free_order'])
         roots = kw['phi_cap_rootfn']
         armed.append('rate' in roots.names)
         t1, name = next(marks, (end, None))
@@ -209,7 +198,7 @@ def _segments(h_events, rate_h, ends, end=1e5, free=None):
         rtol=1e-8,
         atol=1e-8,
     )
-    return res.segments, armed, steps
+    return res.segments, armed, steps, free
 
 
 @pytest.mark.parametrize('start', [90.0, 99.0, 100.0])
@@ -219,13 +208,13 @@ def test_a_call_from_90_yr_never_reads_the_rate_between_events(start):
     def forbidden(t, y):
         raise AssertionError('rate read between events')
 
-    log, armed, steps = _segments([start, 2.0], forbidden, [(5e4, 'progress')])
+    log, armed, steps, _ = _segments([start, 2.0], forbidden, [(5e4, 'progress')])
     assert armed == [False, False] and steps == [start, 2.0]
     assert [n for _, n, _ in log] == ['start', 'progress']
 
 
 def test_segments_take_the_new_limit_at_a_rate_end_and_the_event_limit_elsewhere():
-    """Rate ends give 2, 4 and 99 yr; a phase-boundary event reads its own limit and starts again."""
+    """A late rate update reaches 100 yr. A progress event resets the limit and clock."""
     ends = [
         (800.0, 'rate'),
         (1600.0, 'rate'),
@@ -233,7 +222,7 @@ def test_segments_take_the_new_limit_at_a_rate_end_and_the_event_limit_elsewhere
         (6e4, 'progress'),
         (6.4e4, 'rate'),
     ]
-    log, armed, steps = _segments([1.0, 5.0], lambda t, y: 100.0, ends)
+    log, armed, steps, _ = _segments([1.0, 5.0], lambda t, y: 100.0, ends)
     assert steps == pytest.approx([1.0, 2.0, 4.0, 100.0, 5.0, 10.0])
     assert armed == [True] * 6
     assert [n for _, n, _ in log] == ['start', 'rate', 'rate', 'rate', 'progress', 'rate']
@@ -241,22 +230,21 @@ def test_segments_take_the_new_limit_at_a_rate_end_and_the_event_limit_elsewhere
 
 def test_only_a_raised_limit_lets_the_order_change():
     """Order changes are free from a raise to the next event, and never in a call from 90 yr."""
-    free, ends = [], [(800.0, 'rate'), (1600.0, 'rate'), (6e4, 'progress'), (6.4e4, 'rate')]
-    _segments([1.0, 5.0], lambda t, y: 100.0, ends, free=free)
+    ends = [(800.0, 'rate'), (1600.0, 'rate'), (6e4, 'progress'), (6.4e4, 'rate')]
+    _, _, _, free = _segments([1.0, 5.0], lambda t, y: 100.0, ends)
     assert free == [False, True, True, False, True]
-    free.clear()
-    _segments([90.0, 2.0], lambda t, y: 100.0, [(5e4, 'progress')], free=free)
+    _, _, _, free = _segments([90.0, 2.0], lambda t, y: 100.0, [(5e4, 'progress')])
     assert free == [False, False]
 
 
 def test_a_solid_column_keeps_its_limit_above_100_yr():
     """Below the solidus an event can give more than 100 yr: the limit holds, no component."""
     ends = [(800.0, 'rate'), (3e4, 'progress'), (5e4, 'solidus')]
-    log, armed, steps = _segments([1.0, 500.0, 3.0], lambda t, y: np.inf, ends)
+    _, armed, steps, _ = _segments([1.0, 500.0, 3.0], lambda t, y: np.inf, ends)
     assert steps == [1.0, 2.0, 500.0, 3.0] and armed == [True, True, False, True]
 
 
 def test_without_a_rate_the_limit_holds_between_events():
     """``rate_h=None`` gives the fixed limit: no ``rate`` component in any segment."""
-    _, armed, steps = _segments([1.0, 5.0], None, [(6e4, 'progress')])
+    _, armed, steps, _ = _segments([1.0, 5.0], None, [(6e4, 'progress')])
     assert armed == [False, False] and steps == [1.0, 5.0]

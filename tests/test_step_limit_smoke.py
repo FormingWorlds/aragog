@@ -34,8 +34,8 @@ def eos():
     return entropy_eos_copy(EOS_DIR)
 
 
-def _present(s):
-    """Let ``s`` keep each limit until the next phase-boundary event (no ``rate_h``)."""
+def _hold_between_events(s):
+    """Disable rate updates between phase-boundary events."""
     run = s._solve_cvode_segments
     s._solve_cvode_segments = lambda **kw: run(**{**kw, 'rate_h': None})
     return s
@@ -88,7 +88,8 @@ def test_steps_after_a_sudden_change_follow_the_closed_form_count(
     """
     S, end = _suddenly_cooled(eos, 1e4), 4000.0
     new, old, ref = (_column(eos, S, end, 1e4) for _ in range(3))
-    _present(old), _present(ref)
+    for s in (old, ref):
+        _hold_between_events(s)
     ref.parameters.solver.rtol = 1e-9
     for s in (new, old, ref):  # tight Newton solves, so that the limit sets the step
         s.set_cvode_newton_options(
@@ -231,18 +232,6 @@ def _band(x):
     return 1.0 - 0.95 / np.cosh(np.clip(x / 5.0, -300.0, 300.0)) ** 2
 
 
-def _blind(monkeypatch):
-    """Take the fall and the phase-boundary components out: only a raise ends a segment."""
-    _no_fall(monkeypatch)
-
-    def components(self, t, y, full=es._PhaseBoundarySegmentRoot.components):
-        g = full(self, t, y)
-        g[[n != 'rate' for n in self.names]] = 1.0
-        return g
-
-    monkeypatch.setattr(es._PhaseBoundarySegmentRoot, 'components', components)
-
-
 @pytest.mark.physics_invariant
 @pytest.mark.reference_pinned
 @pytest.mark.usefixtures('keep_energy_trace')
@@ -286,7 +275,7 @@ def test_no_step_jumps_over_a_zone_at_a_phase_boundary(
 
     kept = {b: list(runs(b)) for b in ('solidus', 'liquidus')}
     for boundary, new in kept.items():
-        for state, late, _ in new + list(runs(boundary, _present, (200.0,))):
+        for state, late, _ in new + list(runs(boundary, _hold_between_events, (200.0,))):
             assert state < 0.1 and late < 0.05
     _no_fall(monkeypatch)
 
@@ -333,8 +322,8 @@ def test_no_step_jumps_over_a_zone_at_a_phase_boundary(
 
 
 def _runs(eos, core_bc, end, flux, S0):
-    """The solutions of one call from ``S0`` with the new and the present code."""
-    for change in (lambda s: s, _present):
+    """Solve from S0 with and without limit updates between events."""
+    for change in (lambda s: s, _hold_between_events):
         s = change(_column(eos, S0, end, flux, core_bc))
         s.solve()
         yield s._solution
@@ -364,7 +353,7 @@ def test_a_call_that_starts_at_90_yr_or_more_is_unchanged(
 def test_a_call_without_a_raise_never_changes_the_largest_step(eos, limits_set):
     """200 yr from a 1 yr limit: ``rate`` is armed but no raise is possible before 800 yr.
 
-    The segment passes its limit to CVODE once, and the run is bit-equal to the present code.
+    The segment sets the limit once and matches the run with updates disabled bit for bit.
     """
     S = _suddenly_cooled(eos, 1e4, spin=20.0)
     limits_set.clear()
