@@ -367,7 +367,7 @@ class MeshArrays(eqx.Module):
 
     # Melt fraction of the peak of the separation law at the interior faces; None: searched in
     # each evaluation of the fluxes
-    separation_peak: jax.Array | None
+    separation_peak: jax.Array | None = eqx.field(init=False)
 
     def __init__(
         self,
