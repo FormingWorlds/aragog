@@ -23,11 +23,16 @@ pytestmark = [pytest.mark.smoke, needs_eos, pytest.mark.timeout(60)]
 G_CELLS = (-1.0, -0.1, 0.0, 1e-9, 0.05, 0.3, 0.6, 0.8, 0.95, 1.0 - 1e-9, 1.0, 1.1, 2.0)
 
 
-def _separation_solver(rheology=False, **energy):
-    """The BC 5 table solver with separation on, mixing off and the drag of the mixture."""
+def _separation_solver(rheology=False, transition=None, solid_viscosity=None, **energy):
+    """The BC 5 table solver with separation on, mixing off and the drag of the mixture; the
+    rheological transition and the solid viscosity [Pa s] of the solver if not given."""
     energy = {'gravitational_separation': True, 'mixing': False} | energy
     s = _parity_solver(rheology=rheology, **energy)
     s.parameters.phase_mixed.separation_viscosity = 'mixture'
+    for key, value in (transition or {}).items():
+        setattr(s.parameters.phase_mixed, f'rheological_transition_{key}', value)
+    if solid_viscosity:
+        s.parameters.phase_solid.viscosity = solid_viscosity
     s.initialize()
     return s
 
@@ -197,10 +202,27 @@ def test_the_setup_refuses_a_law_with_2_peaks(monkeypatch, rheology, reach):
         s.initialize()
 
 
+def test_the_output_refuses_a_law_with_2_peaks_at_the_viscosity_of_its_state():
+    """At a solid viscosity of about 800 Pa s, between 2 viscosities of the setup check, a
+    rheological transition of width 0.002 at a melt fraction of 0.92 gives the law a second
+    peak. The output of a state with this viscosity raises, and passes with the default
+    transition."""
+    for transition in ({}, {'width': 0.002, 'melt_fraction': 0.92}):
+        s = _separation_solver(True, transition, solid_viscosity=1e4)
+        s.solve()
+        x = np.where(np.arange(s._n_stag) % 2 == 0, 0.81, 0.9)
+        s._solution.y[:, -1] = _profile(s, x)
+        if transition:
+            with pytest.raises(ValueError, match='more than 1 peak.*of the output state'):
+                s.get_state()
+        else:
+            assert s.get_state().jgrav_b.max() > 1.0
+
+
 @pytest.mark.physics_invariant
 def test_a_clear_cell_gives_no_crystals_where_the_melting_interval_is_narrow(monkeypatch):
     """With a melting interval of 0.8 J/kg/K everywhere, a cell 0.008 J/kg/K above its liquidus
-    is clear and gives no crystals to the solid cell below it."""
+    is clear and gives no crystals to the half-molten cell below it."""
     s = _separation_solver()
     eos, liquidus = s.entropy_eos, s.entropy_eos.liquidus_entropy
     monkeypatch.setattr(eos, 'solidus_entropy', lambda P: liquidus(P) - 0.8)
