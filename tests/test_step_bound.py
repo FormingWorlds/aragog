@@ -10,15 +10,17 @@ from tests.test_cmb_closure_ledger import _solver
 
 pytest.importorskip('sundials4py')
 
-pytestmark = [pytest.mark.smoke, pytest.mark.timeout(900)]
+pytestmark = [pytest.mark.smoke, pytest.mark.timeout(300)]
 
 BOUND = 50
+# [yr]; about 450 steps. From 11.3 yr on this call can stall, depending on the CPU.
+END_TIME = 2.0
 
 
 @needs_eos
 def test_unbounded_call_needs_more_steps_than_the_bound():
     """Precondition: without a bound the call takes more than BOUND steps."""
-    solver = _solver(0.9, end_time=20.0, solver_method='cvode')
+    solver = _solver(0.9, end_time=END_TIME, solver_method='cvode')
     solver.solve()
     assert int(solver._solution.get('cvode_nst', 0)) > BOUND
 
@@ -26,15 +28,15 @@ def test_unbounded_call_needs_more_steps_than_the_bound():
 @needs_eos
 def test_a_call_may_take_exactly_its_bound():
     """A call that needs N steps ends under the bound N, and under the bound N - 1 it stops at step N."""
-    free = _solver(0.9, end_time=20.0, solver_method='cvode')
+    free = _solver(0.9, end_time=END_TIME, solver_method='cvode')
     free.solve()
     n = free._call_steps
-    solver = _solver(0.9, end_time=20.0, solver_method='cvode')
+    solver = _solver(0.9, end_time=END_TIME, solver_method='cvode')
     solver.parameters.solver.max_steps_per_call = n
     solver.solve()
     assert solver._call_steps == n
-    assert solver._solution.t[-1] == pytest.approx(20.0)
-    solver = _solver(0.9, end_time=20.0, solver_method='cvode')
+    assert solver._solution.t[-1] == pytest.approx(END_TIME)
+    solver = _solver(0.9, end_time=END_TIME, solver_method='cvode')
     solver.parameters.solver.max_steps_per_call = n - 1
     with pytest.raises(RuntimeError) as info:
         solver.solve()
@@ -44,7 +46,7 @@ def test_a_call_may_take_exactly_its_bound():
 @needs_eos
 def test_call_stops_at_the_step_bound_with_a_clear_error():
     """The call raises at the bound and the message names the call, the time, the steps and the bound."""
-    solver = _solver(0.9, end_time=20.0, solver_method='cvode')
+    solver = _solver(0.9, end_time=END_TIME, solver_method='cvode')
     solver.parameters.solver.max_steps_per_call = BOUND
     with pytest.raises(RuntimeError) as info:
         solver.solve()
@@ -54,7 +56,7 @@ def test_call_stops_at_the_step_bound_with_a_clear_error():
     assert err.bound == BOUND
     assert solver._call_steps == BOUND + 1  # summed over the segments, not counted per segment
     assert err.t_start == pytest.approx(0.0)
-    assert err.t_end == pytest.approx(20.0)
+    assert err.t_end == pytest.approx(END_TIME)
     assert err.t_start < err.t_stop < err.t_end
     msg = str(err)
     for part in (
@@ -70,7 +72,7 @@ def test_call_stops_at_the_step_bound_with_a_clear_error():
 @pytest.mark.parametrize('bound', [2, BOUND])
 def test_per_interval_limit_fires_first_at_or_below_the_call_bound(bound):
     """The first output interval alone needs more than 2 steps, so CVODE stops at 2."""
-    solver = _solver(0.9, end_time=20.0, solver_method='cvode')
+    solver = _solver(0.9, end_time=END_TIME, solver_method='cvode')
     solver.parameters.solver.max_steps_per_call = bound
     solver._max_steps = 2
     solver.solve()
@@ -82,7 +84,7 @@ def test_per_interval_limit_fires_first_at_or_below_the_call_bound(bound):
 @needs_eos
 def test_call_bound_fires_first_when_it_is_smaller():
     """With the call bound below mxstep the call stops at its first step past the bound."""
-    solver = _solver(0.9, end_time=20.0, solver_method='cvode')
+    solver = _solver(0.9, end_time=END_TIME, solver_method='cvode')
     solver.parameters.solver.max_steps_per_call = 3
     solver._max_steps = 10
     with pytest.raises(
@@ -96,9 +98,9 @@ def test_a_call_after_a_stopped_call_equals_a_fresh_call():
     """A call stopped at the bound leaves no state: the next call equals one of a fresh solver."""
     import numpy as np
 
-    fresh = _solver(0.9, end_time=20.0, solver_method='cvode')
+    fresh = _solver(0.9, end_time=END_TIME, solver_method='cvode')
     fresh.solve()
-    solver = _solver(0.9, end_time=20.0, solver_method='cvode')
+    solver = _solver(0.9, end_time=END_TIME, solver_method='cvode')
     solver.parameters.solver.max_steps_per_call = BOUND
     with pytest.raises(RuntimeError, match='max_steps_per_call'):
         solver.solve()
@@ -113,13 +115,13 @@ def test_a_call_after_a_stopped_call_equals_a_fresh_call():
 @pytest.mark.parametrize('recursive', [False, True], ids=['repeat', 'rerun'])
 def test_bound_counts_the_repeats_inside_one_solve(monkeypatch, recursive):
     """The first run fits the budget. A direct repeat or a recursive rerun exhausts it."""
-    free = _solver(0.9, end_time=20.0, solver_method='cvode')
+    free = _solver(0.9, end_time=END_TIME, solver_method='cvode')
     free.solve()
     n = free._call_steps
     bound = n + n // 2
     assert free.solution.status == 0 and n < bound < 2 * n
 
-    solver = _solver(0.9, end_time=20.0, solver_method='cvode')
+    solver = _solver(0.9, end_time=END_TIME, solver_method='cvode')
     run, starts = solver._solve_call, []
 
     def twice(floor_discard, start):

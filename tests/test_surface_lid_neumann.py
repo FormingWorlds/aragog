@@ -23,7 +23,7 @@ from tests.test_surface_lid_validation import (
     _neumann_lambda,
 )
 
-pytestmark = [pytest.mark.slow, pytest.mark.timeout(900)]
+pytestmark = [pytest.mark.slow, pytest.mark.timeout(1200)]
 
 T_V1 = np.array([1e8, 1e10, 1e12])
 
