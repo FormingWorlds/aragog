@@ -196,3 +196,43 @@ def test_the_sulfur_of_the_smooth_front_closes(core):
     assert path.inner_core[-1] > 0.0
     want = 2.5e7 * x0 * math.fsum(path.shells.mass)
     np.testing.assert_allclose(path.moment[1:], want, rtol=1e-12)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('limit', ['density', 'eutectic'])
+def test_the_liquid_on_the_smooth_surface_keeps_the_limits(limit):
+    """Between shell centres the smooth inner core can be larger than that of the rules, so its
+    liquid is richer: ``x0 M / (M - m_ic)`` for a core whose liquid is 1 mixed run. A limit that
+    lies between the 2 compositions of a knot stops the path before that knot."""
+    x0, rules = 0.01, []
+
+    def liquid(k, t, col):
+        assert np.all(col.kind[col.kind != snow.SOLID] == snow.LIQUID)
+        rules.append(col.s.max() / col.m[np.argmax(col.s)])
+
+    free = _path(x0)[1]
+    free.extend(free.t_first - 60.0, on_knot=liquid)
+    total = free.shells.mass.sum()
+    smooth = x0 * total / (total - free.inner_core[1:])
+    gap = smooth - np.maximum.accumulate(rules)
+    before = np.maximum.accumulate(np.r_[0.0, smooth[:-1]])
+    k = int(np.argmax(gap * (smooth > before)))
+    bound = max(rules[k], before[k])
+    assert smooth[k] - bound > 1e-6
+    bound = 0.5 * (bound + smooth[k])
+    path, stop = _path(x0)[1], snow.EutecticError
+    if limit == 'density':
+        stop = snow.DensityFactorError
+        path = snow.SnowPath(
+            path.shells,
+            x0,
+            latent_heat=LATENT,
+            beta=(1.0 - snow.LIN_FACTOR_MIN) / bound,
+            step=0.5,
+        )
+    else:
+        path.shells.x_eutectic = np.full_like(path.shells.x_eutectic, bound)
+    with pytest.raises(stop):
+        path.extend(path.t_first - 60.0)
+    assert path.knots.size == k + 1  # knot 0 and the k knots before the limit
+    np.testing.assert_array_equal(path.inner_core, free.inner_core[: k + 1])

@@ -24,9 +24,10 @@ YEARS = 10.0
 MISS = 1e-4  # relative difference of the booked heat and the heat that flowed
 
 
-def _cool(eos, sulfur, drop, calls=1):
+def _cool(eos, sulfur, drop, calls=1, seen=None):
     """The core that loses the heat of cooling ``drop`` [K] below its first crystals in ``calls``
-    equal calls: the solver and, per call, the booked heat and the heat that flowed [J]."""
+    equal calls: the solver and, per call, the booked heat and the heat that flowed [J]. The list
+    ``seen`` takes the solver before the first call."""
     core = {**FALL, 'w_S': sulfur}
     probe = _solver(eos, YEARS, core=core)
     path = probe.core_snow.path
@@ -37,6 +38,8 @@ def _cool(eos, sulfur, drop, calls=1):
     span = YEARS / calls
     s = _solver(eos, span, core=core)
     s.core_snow.path = path  # built once
+    if seen is not None:
+        seen.append(s)
     heat = []
     for k in range(calls):
         if k:
@@ -79,10 +82,13 @@ def test_five_fast_calls_end_where_one_call_ends(eos):
 def test_a_call_that_loses_heat_stops(eos, monkeypatch):
     """With the inner core that grows by whole shells the call jumps over the heat of some of them:
     it stops with a message that gives both heats, not a RuntimeError, which a caller takes for
-    a failed solve and skips."""
+    a failed solve and skips. The solver then holds no solution and no crystals of that call."""
+    seen = []
     monkeypatch.setattr(
         snow.SnowPath, '_surface', lambda self, t, col, f: (col.m_ic, col.moment())
     )
     with pytest.raises(snow.CoreHeatError, match='does not close') as stop:
-        _cool(eos, 3e-3, 25.0)
+        _cool(eos, 3e-3, 25.0, seen=seen)
     assert not isinstance(stop.value, RuntimeError)
+    assert seen[0]._solution is None
+    assert seen[0].core_snow.result == seen[0].core_snow.entry

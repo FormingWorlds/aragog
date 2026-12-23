@@ -21,7 +21,7 @@ import pytest
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 from scipy.integrate import quad
-from scipy.optimize import brentq
+from scipy.optimize import OptimizeResult, brentq
 
 from aragog.core import iron_snow as snow
 from aragog.core.melting import IronMeltingCurve
@@ -552,6 +552,7 @@ def test_a_resume_that_does_not_fit_its_core_stops():
     budget = _budget(EARTH, x0)
     f = SimpleNamespace(budget=budget, x0=x0)
     state = _state(budget, x0)
+    new = state.save()  # no crystals yet
     _call(budget, state, state.path.t_first + 1.0, state.path.t_first - 40.0)
     saved = state.save()
     assert _resumed(f, saved).save() == saved
@@ -566,11 +567,68 @@ def test_a_resume_that_does_not_fit_its_core_stops():
     for other in (dict(x0=0.0101), dict(n_shells=65)):
         with pytest.raises(ValueError, match='another core'):
             _resumed(f, saved, **other)
+    for name in ('latent_heat', 'beta'):  # they act on the saved heat only once iron settles
+        kept = dict(latent_heat=L, beta=BETA)
+        path = snow.SnowPath(
+            state.path.shells, x0, step=0.5, **{**kept, name: 0.5 * kept[name]}
+        )
+        with pytest.raises(ValueError, match=f'another core.*{name}'):
+            snow.CoreSnow(path).restore(new)
     moved = SimpleNamespace(budget=_budget({**EARTH, 'alpha': 1.31e-5}, x0), x0=x0)
     with pytest.raises(ValueError, match='another core'):
         _resumed(moved, saved)
     with pytest.raises(ValueError, match='start'):
         state.restore(saved)
+
+
+@pytest.mark.parametrize('bad', [math.nan, math.inf, -math.inf])
+def test_a_start_at_a_temperature_that_is_not_finite_stops(frozen, bad):
+    """A start needs a finite core temperature, at the first start and after a call."""
+    for state in (snow.CoreSnow(frozen.path), _again(frozen)):
+        entry = state.entry
+        with pytest.raises(ValueError, match='finite'):
+            state.start(bad)
+        assert state.entry == entry
+
+
+def test_a_call_that_fails_leaves_the_shells_of_its_start(frozen):
+    """A call that ends with an error or a failed solve grew no crystals: the state, what a
+    restart saves and the next start are those of its start, also after an earlier call from
+    the same start that returned."""
+    from aragog.solver.entropy_solver import EntropySolver
+
+    state = _again(frozen)
+    saved, low = state.save(), frozen.t_min - 3.0
+    state.path.table(low - 60.0, low, frozen.t_min)
+    state.begin_call(frozen.t_min)
+    state.end_call(low)  # a call that returned
+    state.begin_call(frozen.t_min)  # the caller repeats it from the same start, and it fails
+    solver = EntropySolver.__new__(EntropySolver)
+    solver.core_snow, solver._core_bc, solver.stop_early = state, 'core_module', True
+    solver._solution, solver._final_extra_state = OptimizeResult(), lambda name: low
+    solver._snow_end()
+    assert state.result == state.entry and state.save() == saved
+
+
+@pytest.mark.parametrize(
+    ('booked', 'scale'), [(math.inf, 0.0), (1.0, math.inf), (1.0, math.nan), (math.nan, 0.0)]
+)
+def test_a_core_heat_that_is_not_finite_does_not_close(booked, scale):
+    """The check of the core heat stops on a heat or a tolerance that is not finite, and passes
+    a finite call that closes."""
+    from aragog.solver.entropy_solver import EntropySolver
+
+    solver = EntropySolver.__new__(EntropySolver)
+    solver.stop_early, solver._core_module_q_radio = False, 0.0
+
+    def call(core, flux, tol):
+        heat = dict(core=core, F_cmb=flux, core_tol=tol, F_cmb_step_avg=1.0)
+        solver._solution = OptimizeResult(t=np.array([0.0, 1.0]), energy_integrals=heat)
+        solver._check_core_heat()
+
+    call(1.0, -1.0, 0.0)
+    with pytest.raises(snow.CoreHeatError, match='does not close'):
+        call(booked, -2.0 if math.isinf(scale) else -1.0, scale)
 
 
 # -- roots -----------------------------------------------------------------------------------

@@ -514,7 +514,7 @@ def test_the_snow_roots_stop_on_a_returned_state_that_is_not_a_number():
     lies among the returned states; states at or above the last knot pass."""
     roots = snow.SnowRoots(SimpleNamespace(), lambda y: y[0], None, lambda: _TABLE)
     roots.check(np.array([[150.0, 120.0, 100.0]]))
-    bad = ([[math.nan, 150.0]], [[150.0, math.nan]], [[150.0, 99.0]], [[99.0, 150.0]])
+    bad = ([[math.nan, 150.0]], [[150.0, math.inf]], [[150.0, 99.0]], [[99.0, 150.0]])
     for states in (*bad, [[150.0, 99.0, 150.0]], [[150.0, math.nan, 150.0]]):
         with pytest.raises(RuntimeError, match='last knot'):
             roots.check(np.array(states))
@@ -871,6 +871,9 @@ def test_freezing_composition_inverts_the_liquidus(p_gpa):
     assert np.all(np.diff(w[1:6]) > 0)  # colder liquid needs more sulfur
     assert w[5] == pytest.approx(w_e, rel=1e-12) and not past[5]
     assert past[6] and w[6] == pytest.approx(w_e, rel=1e-12)
+    for bad in ((ps, np.where(np.arange(7) == 2, math.nan, temps)), (ps * math.inf, temps)):
+        with pytest.raises(ValueError, match='finite'):
+            snow.freezing_composition(curve, *bad)
 
 
 @pytest.mark.parametrize('extra', [{}, {'freezing': 'centre'}])
