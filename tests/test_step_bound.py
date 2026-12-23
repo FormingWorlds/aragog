@@ -45,25 +45,29 @@ def test_a_call_may_take_exactly_its_bound():
 
 @needs_eos
 def test_the_bound_counts_the_steps_of_all_rate_segments(monkeypatch):
-    """No rate segment alone passes the bound, but their summed steps do, and the call stops."""
-    free, bounded = (_solver(0.9, end_time=END_TIME, solver_method='cvode') for _ in range(2))
+    """The call count is the sum of the CVODE steps per rate segment. The call stops 1 step past
+    the bound, both in the second segment and where no segment alone has more steps."""
+    free = _solver(0.9, end_time=END_TIME, solver_method='cvode')
     run, steps = free._solve_cvode, []
 
     def segment(*args, **kwargs):
-        before = free._call_steps
         out = run(*args, **kwargs)
-        steps.append(free._call_steps - before)
+        steps.append(out.cvode_nst)
+        assert free._call_steps == sum(steps)
         return out
 
     monkeypatch.setattr(free, '_solve_cvode', segment)
     free.solve()
     assert len(steps) == len(free._solution.segments) >= 2
-    assert sum(steps) == free._call_steps
+    assert max(steps) < sum(steps) == free._call_steps
 
-    bounded.parameters.solver.max_steps_per_call = bound = max(steps)
-    with pytest.raises(AragogStepBoundError) as error:
-        bounded.solve()
-    assert (error.value.steps, error.value.bound) == (bound + 1, bound)
+    for bound in (steps[0], max(steps)):
+        solver = _solver(0.9, end_time=END_TIME, solver_method='cvode')
+        solver.parameters.solver.max_steps_per_call = bound
+        with pytest.raises(AragogStepBoundError) as error:
+            solver.solve()
+        assert (error.value.steps, error.value.bound) == (bound + 1, bound)
+        assert solver._call_steps == bound + 1
 
 
 @needs_eos
