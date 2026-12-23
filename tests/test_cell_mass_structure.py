@@ -202,6 +202,8 @@ def test_the_melt_fraction_and_heat_content_weigh_cells_by_mass(eos, wet_file):
     out, mass = s.get_state(), profile_masses(s)
     assert 0.05 < out.Phi_global < 0.95
     assert out.Phi_global == pytest.approx(np.dot(out.phi_stag, mass) / mass.sum(), rel=1e-4)
+    h = np.ravel(eos.specific_enthalpy(s._P_stag_flat, out.S_final))
+    assert out.E_state == out.E_state_cons == pytest.approx(np.dot(mass, h), rel=1e-4)
     start, end = np.full(s._n_stag, 3050.0), np.full(s._n_stag, 2950.0)
     path = np.linspace(3050.0, 2950.0, 4001)
     T = [
@@ -209,6 +211,23 @@ def test_the_melt_fraction_and_heat_content_weigh_cells_by_mass(eos, wet_file):
         for P in s._P_stag_flat
     ]
     assert s._step_heat_content(start, end) == pytest.approx(np.dot(mass, T), rel=3e-4)
+
+
+@needs_eos
+def test_the_melt_fraction_limit_starts_from_the_mass_weighted_mean(eos, wet_file):
+    """A step with ``phi_step_cap`` ends when 1 cell has changed by the limit. The start mean of
+    the mantle has mass weights: the plain mean of the cells is off by more than the limit."""
+    s = wet_solver(wet_file, eos)
+    cap = s.parameters.energy.phi_step_cap = 0.01
+    S_sol, S_liq = (
+        np.ravel(f(s._P_stag_flat)) for f in (eos.solidus_entropy, eos.liquidus_entropy)
+    )
+    s.set_initial_entropy(S_sol + np.linspace(0.2, 0.8, s._n_stag) * (S_liq - S_sol))
+    start, mass = np.ravel(eos.melt_fraction(s._P_stag_flat, s._S0)), profile_masses(s)
+    assert abs(start.mean() - np.average(start, weights=mass)) > cap
+    s.solve()
+    out = s.get_state()
+    assert np.abs(out.phi_stag - start).max() == pytest.approx(cap, rel=0.02)
 
 
 @needs_eos
