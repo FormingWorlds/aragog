@@ -37,8 +37,8 @@ pytestmark = [pytest.mark.slow, needs_eos, pytest.mark.timeout(1800)]
 
 # the melt starts stay above the flat (padded) table cell at g 1 to 1.0075, which has its own test
 G0 = [-0.04, -0.02, 0.02, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 0.95, 0.99, 1.1, 1.15]
-# the call from 1.1 crosses the smoothing tail of the blend above the liquidus: miss 8.0e-5, c_p/T
-# -1.2e-2; starts x(1 +- 1e-14 to 1e-11) and tolerances x0.99, x1.01 move its row by up to 7.7e-5,
+# the call from 1.1 crosses the smoothing tail of the blend above the liquidus: miss 7.1e-5, c_p/T
+# -1.9e-2; starts x(1 +- 1e-14 to 1e-11) and tolerances x0.99, x1.01 move its row by up to 7.7e-5,
 # its miss by up to 9.1e-7 (macOS), so TAIL_TOL is 12x the largest perturbed miss
 TAIL_G0, TAIL_TOL = 1.1, 1.0e-3
 PREDICTION_TOL = 1.0e-3  # quadrature of E over the accepted steps

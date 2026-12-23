@@ -127,6 +127,8 @@ At 3e5 yr the step from 200 to 400 nodes stays below 1.2 (1.024), at 4e5 yr both
 
 `tests/test_cmb_ledger_repeat_runs.py::test_every_refused_call_passes_on_its_repeat_and_no_run_stops` reads 4 stored coupled PROTEUS runs whose calls the CMB ledger check refuses at `rtol = 1e-8`: every repeat at `rtol = 1e-10` misses by at most the bound $B$, and every run reaches its end, while the run of the same first start without the repeat stops ([Core](core.md#19-the-repeat-of-a-call-that-the-ledger-refuses)). `pytest tests/test_cmb_ledger_repeat_runs.py --validation-plots` writes its plot pair.
 
+**Cell mass of the stored runs.** The solver takes the mass of a cell from the structure ([Mass of a mantle cell](cell_mass.md)). The stored runs and arrays of this tab used the table density times the volume of the cell instead, with 3 exceptions: the rows of the [CMB ledger](core.md#16-the-cmb-closure-ledger-across-the-melt-band), the [solver-wiring benchmarks](numerics.md) and the stored CVODE call of `tests/test_cvode_call_replay.py`. Each comparison between stored runs has the same rule on both sides. A test that repeats a stored run or array sets the table mass first, with the fixture `mass_from_tables` of `tests/conftest.py`; all other parts of the code then compare unchanged.
+
 ## Plots written by the tests
 
 A case with a plot pair shows the tested values against their reference in a light and a dark version. The test writes the pair with the same numbers it asserts, through the `validation_plot` fixture of proteus-mpl. This command writes the pairs of the table to `docs/assets/validation/`; the pairs of the checks on stored runs come from the command above:
