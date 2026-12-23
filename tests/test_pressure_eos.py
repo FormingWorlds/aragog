@@ -435,3 +435,48 @@ def test_get_density_from_pressure_matches_spider_linear_form():
     rho = eos.get_density(P)
     expected = settings.surface_density + P * eos._beta / settings.gravitational_acceleration
     np.testing.assert_allclose(rho, expected, rtol=1e-12)
+
+
+# ---- Mass of a cell --------------------------------------------------------
+
+
+@pytest.mark.physics_invariant
+def test_the_mass_of_a_thin_cell_survives_an_almost_uniform_density():
+    """Cells of 1 m in a mantle whose density hardly changes with depth hold the density at
+    their centre times their volume, to 1e-9. A difference of the closed-form masses at the 2
+    faces is round-off there."""
+    settings = _earth_settings(beta_override=1.0e-10)
+    eos = AdamsWilliamsonEOS(settings, _earth_radii())
+    faces = 5.0e6 + np.arange(6.0).reshape(-1, 1)
+    centre = 0.5 * (faces[:-1] + faces[1:])
+    expected = eos.get_density_from_radii(centre) * 4.0 * np.pi * (centre**2 + 1.0 / 12.0)
+    np.testing.assert_allclose(eos.get_cell_mass(faces), expected, rtol=1e-9)
+    difference = np.diff(eos.get_mass_within_radii(faces), axis=0)
+    assert np.abs(difference / expected - 1.0).max() > 0.01
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    ('change', 'refused'),
+    [('none', False), ('sum 0.05 % high', False), ('sum 0.5 % high', True), ('sign', True)],
+)
+def test_cell_masses_that_do_not_fill_the_mantle_are_refused(monkeypatch, change, refused):
+    """The cell masses must be positive and sum to the mantle mass within 0.1 %. One negative
+    cell is refused also when the sum is right."""
+    radii = _earth_radii().reshape(-1, 1)
+    eos = AdamsWilliamsonEOS(_earth_settings(), radii)
+    mass = eos.get_cell_mass(radii)
+    if change.startswith('sum'):
+        mass = mass * (1.005 if '0.5' in change else 1.0005)
+    elif change == 'sign':
+        mass[1] += 2.0 * mass[0]
+        mass[0] = -mass[0]
+        assert mass.sum() == pytest.approx(eos.get_cell_mass(radii).sum(), rel=1e-12)
+    monkeypatch.setattr(eos, 'get_cell_mass', lambda _: mass)
+    if refused:
+        with pytest.raises(ValueError, match='do not fill the mantle mass'):
+            eos.set_staggered_effective_density(radii)
+    else:
+        eos.set_staggered_effective_density(radii)
+        volume = 4.0 / 3.0 * np.pi * np.diff(radii**3, axis=0)
+        np.testing.assert_allclose(eos.staggered_effective_density * volume, mass, rtol=1e-12)
