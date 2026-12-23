@@ -8,12 +8,16 @@ Module under test: ``aragog.separation`` through the separation blocks of
 
 from __future__ import annotations
 
+import functools
 import itertools
 from unittest.mock import patch
 
 import numpy as np
 import pytest
+from hypothesis import example, given, settings
+from hypothesis import strategies as st
 
+from aragog.separation import check_single_peak
 from aragog.solver.entropy_solver import SECS_PER_YEAR
 from aragog.solver.entropy_state import _spider_get_smoothing
 from tests.conftest import assert_legend_clear, entropy_eos_jax, needs_eos, opaque_legend
@@ -176,40 +180,100 @@ def test_no_path_moves_mass_when_separation_is_off():
             assert flux.max() > 1e-6 if on else np.all(flux == 0.0)
 
 
-@pytest.mark.parametrize(
-    ('rheology', 'reach'), [(False, (0.0, np.inf)), (True, (1e6, 1e15))], ids=['fixed', 'solid']
-)
-def test_the_setup_refuses_a_law_with_2_peaks(monkeypatch, rheology, reach):
-    """A law with 2 peaks stops the setup of the solver, also when it has them only at solid
-    viscosities that the solid rheology can reach and the configured viscosity is outside."""
+def test_the_setup_refuses_a_law_with_2_peaks(monkeypatch):
+    """A law with 2 peaks stops the setup of the solver, with and without solid rheology."""
     from aragog.solver.entropy_state import EntropyState
 
-    one_peak = EntropyState.separation_law
-
-    def law_with_2_peaks(self, eta_solid=None):
-        if not reach[0] < eta_solid < reach[1]:
-            return one_peak(self, eta_solid)
-        return lambda x: np.sin(2.0 * np.pi * x) ** 2
-
-    s = _separation_solver(rheology)
-    if rheology:
-        assert not reach[0] < s.state.phase_basic._visc_solid < reach[1]
-    monkeypatch.setattr(EntropyState, 'separation_law', law_with_2_peaks)
-    with pytest.raises(ValueError, match='more than 1 peak.*solid viscosity'):
-        s.initialize()
+    for rheology in (False, True):
+        s = _separation_solver(rheology)
+        with monkeypatch.context() as patched:
+            law = lambda self, eta_solid=None: lambda x: np.sin(2.0 * np.pi * x) ** 2  # noqa: E731
+            patched.setattr(EntropyState, 'separation_law', law)
+            with pytest.raises(ValueError, match='more than 1 peak'):
+                s.initialize()
 
 
-def test_the_setup_refuses_a_transition_that_gives_2_peaks():
-    """With the solid rheology a rheological transition of width 0.01 at a melt fraction of 0.9
-    gives the law of the EOS tables a second peak at solid viscosities of up to about 1e6 times
-    that of the melt. The transition at 0.4 of the same width passes. A width below 0.002, which
-    the check does not resolve, is refused by name for the drag of the mixture."""
-    with pytest.raises(ValueError, match='more than 1 peak.*solid viscosity of'):
-        _separation_solver(True, {'width': 0.01, 'melt_fraction': 0.9})
-    _separation_solver(True, {'width': 0.01, 'melt_fraction': 0.4})
-    with pytest.raises(ValueError, match='rheological_transition_width must be at least 0.002'):
-        _separation_solver(transition={'width': 0.0019})
-    _separation_solver(transition={'width': 0.002})
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('smoothing', ['tanh', 'cubic_hermite'])
+@pytest.mark.parametrize('buoyancy', ['mixture', 'solid'])
+def test_the_transition_limits_give_1_peak_at_every_solid_viscosity(smoothing, buoyancy):
+    """Solid rheology with the mixture drag allows a rheological transition with its centre at a
+    melt fraction of at most 0.7 and a width of 0.05 to 0.2. At the corners of these limits the
+    law of the EOS tables has 1 peak at 57 solid viscosities from that of the melt to 1e40 times
+    it, to a dip of 1e-12 kg/m^2/s. A centre of 0.9 at a width of 0.05 and a width of 0.3 at a
+    centre of 0.7 give 2 peaks."""
+    s = _separation_solver(phase_smoothing=smoothing)
+    phase, pressure = s.state.phase_basic, s._P_basic_flat[1:-1]
+    phase._separation_buoyancy, phase._matprop_smooth_width = buoyancy, 0.01
+    decades = np.append(np.arange(0.0, 4.0, 0.2), np.arange(4.0, 41.0))
+    solids = phase._visc_liquid * 10.0**decades
+
+    def refused(centre, width):
+        phase._phi_rheo, phase._phi_width = centre, width
+        for solid in solids:
+            try:
+                check_single_peak(
+                    s.state.separation_law(solid), pressure, np.full(pressure.size, 1e9)
+                )
+            except ValueError:
+                return True
+        return False
+
+    assert not any(refused(c, w) for c in (0.2, 0.7) for w in (0.05, 0.2))
+    assert refused(0.9, 0.05) and refused(0.7, 0.3)
+
+
+@settings(max_examples=60, deadline=None)
+@given(centre=st.floats(), width=st.floats(), rheology=st.booleans())
+@example(centre=0.7, width=0.05, rheology=True)
+@example(centre=0.7, width=0.2, rheology=True)
+@example(centre=0.7 + 1e-9, width=0.2, rheology=True)
+@example(centre=0.4, width=0.05 - 1e-9, rheology=True)
+@example(centre=0.4, width=0.2 + 1e-9, rheology=True)
+@example(centre=0.4, width=0.002, rheology=False)
+@example(centre=0.4, width=0.002 - 1e-9, rheology=False)
+@example(centre=0.4, width=np.inf, rheology=False)
+def test_the_drag_of_the_mixture_refuses_a_transition_outside_its_limits(
+    centre, width, rheology
+):
+    """With solid rheology any centre above 0.7 and any width outside 0.05 to 0.2 is refused by
+    name, also NaN and infinity. At a fixed viscosity the width must be finite and at least 0.002,
+    which the check of the law resolves; there the law itself decides on the centre."""
+    s = _limits_solver(rheology)
+    phase = s.state.phase_basic
+    phase._phi_rheo, phase._phi_width = centre, width
+    low, high = (0.05, 0.2) if rheology else (0.002, np.finfo(float).max)
+    valid = low <= width <= high and (centre <= 0.7 or not rheology)
+    with patch('aragog.solver.entropy_solver.check_single_peak'):
+        if valid:
+            s._check_separation_law()
+        else:
+            with pytest.raises(ValueError, match='rheological_transition_'):
+                s._check_separation_law()
+
+
+@functools.lru_cache(maxsize=2)
+def _limits_solver(rheology):
+    return _separation_solver(rheology)
+
+
+def test_solid_rheology_refuses_a_solid_that_is_softer_than_the_melt():
+    """With the solid viscosity of the state in the drag, a configured solid viscosity below that
+    of the melt stops the setup and one in the output state stops ``get_state``. A solid with the
+    viscosity of the melt passes the setup. The drag of the melt does not read the solid."""
+    melt = _limits_solver(True).state.phase_basic._visc_liquid
+    with pytest.raises(ValueError, match=r'phase_solid\.viscosity .*softer than the melt'):
+        _separation_solver(True, solid_viscosity=0.99 * melt)
+    _separation_solver(True, solid_viscosity=melt)
+    s = _separation_solver(True, solid_viscosity=1e4)
+    s.solve()
+    assert s.get_state().jgrav_b.size == s._n_stag + 1
+    s.state.phase_basic._visc_liquid = 1.01 * s.state._eta_eff_basic[1:-1].min()
+    s.state.phase_basic._separation_viscosity = 'melt'
+    s._check_separation_law(s.state._eta_eff_basic)
+    s.state.phase_basic._separation_viscosity = 'mixture'
+    with pytest.raises(ValueError, match='output state .*softer than the melt'):
+        s._check_separation_law(s.state._eta_eff_basic)
 
 
 @pytest.mark.parametrize('bad', [0.0, -1.0, np.nan, np.inf, -np.inf])
@@ -220,20 +284,6 @@ def test_the_setup_refuses_a_solid_viscosity_that_is_not_positive_and_finite(bad
         _separation_solver(solid_viscosity=bad)
     s = _separation_solver()
     assert _mass_flux(s, np.full(s._n_stag, 0.5)).max() > 1e-6
-
-
-def test_the_output_refuses_a_law_with_2_peaks_at_the_viscosity_of_its_state():
-    """The output of a state with a solid viscosity of about 800 Pa s passes. It raises after the
-    rheological transition of the solver goes to a melt fraction of 0.92 and a width of 0.002,
-    where the law has 2 peaks at this viscosity."""
-    s = _separation_solver(True, solid_viscosity=1e4)
-    s.solve()
-    x = np.where(np.arange(s._n_stag) % 2 == 0, 0.81, 0.9)
-    s._solution.y[:, -1] = _profile(s, x)
-    assert s.get_state().jgrav_b.max() > 1.0
-    s.state.phase_basic._phi_rheo, s.state.phase_basic._phi_width = 0.92, 0.002
-    with pytest.raises(ValueError, match='more than 1 peak.*of the output state'):
-        s.get_state()
 
 
 @pytest.mark.physics_invariant
@@ -304,7 +354,10 @@ def test_the_jax_factory_replaces_the_peak_of_another_law(rheology, drag, stored
     params = module.PhaseParams.from_parameters(s.parameters)
     entropy = _profile(s, np.where(np.arange(s._n_stag) % 2 == 0, 0.95, 0.6))
     other = eqx.tree_at(
-        lambda m: m.separation_peak, mesh, jnp.full(s._n_stag - 1, 0.3), is_leaf=lambda x: x is None
+        lambda m: m.separation_peak,
+        mesh,
+        jnp.full(s._n_stag - 1, 0.3),
+        is_leaf=lambda x: x is None,
     )
     scales = s._build_nondim_scales()
     y, rates = entropy / scales.state_scale, np.empty((2, scales.n))
