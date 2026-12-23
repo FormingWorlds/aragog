@@ -123,17 +123,23 @@ def _cvode_newton_defaults(jacfn: 'Callable | None', stratified: bool = False) -
     Returns
     -------
     dict
-        Step intervals of the setup and of the Jacobian, and without a stratified core the
-        dimensionless convergence coefficient. An analytic Jacobian is new on every step. A dense
-        one by finite differences costs a right-hand side per state variable and serves up to 50
-        steps; CVODE replaces it earlier when the iteration does not converge. A stratified core
-        keeps the CVODE coefficient (0.1), because calls with an onset or a layer that erodes did
-        not end in time with 1e-6; its finite-difference Jacobian serves up to 10 steps.
+        Step intervals of the setup and of the Jacobian, and the dimensionless convergence
+        coefficient where it is not the CVODE default of 0.1. An analytic Jacobian is new on every
+        step. A dense one by finite differences costs a right-hand side per state variable and
+        serves up to 50 steps; CVODE replaces it earlier when the iteration does not converge.
+
+        A stratified core has a coefficient of 1e-2 with an analytic Jacobian. Convection between
+        two cells of the shell can run on a temperature difference of 1e-9 K. A larger error of the
+        iteration switches it off and on, and the step size collapses. A much smaller coefficient
+        asks for less than the round-off of the rates at tight tolerances. With finite differences
+        the coefficient stays 0.1 and the Jacobian serves up to 10 steps.
     """
     interval = 1 if jacfn is not None else 10 if stratified else 50
     options = {'lsetup_frequency': 1, 'jac_eval_frequency': interval}
     if not stratified:
         options['nonlin_conv_coef'] = 1e-4 if jacfn is None else 1e-6
+    elif jacfn is not None:
+        options['nonlin_conv_coef'] = 1e-2
     return options
 
 
@@ -1954,8 +1960,8 @@ class EntropySolver:
         -----
         CVODE sets up the linear solver on every step. An analytic Jacobian is new on
         every step, one by finite differences after at most 50 steps, or 10 steps with a
-        stratified core. The coefficient is 1e-6 with an analytic Jacobian, 1e-4 with
-        finite differences and the CVODE default with a stratified core.
+        stratified core. The coefficient is 1e-6 with an analytic Jacobian and 1e-4 with
+        finite differences; with a stratified core it is 1e-2 and the CVODE default of 0.1.
         CVODE checks the Jacobian interval only at linear solver setup.
         Call without arguments to restore these defaults.
         """
