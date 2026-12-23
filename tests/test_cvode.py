@@ -692,6 +692,14 @@ def test_keep_high_order_takes_only_true_or_false(value):
         cvode.CVODE(decay, rtol=1e-6, atol=1e-9, max_step_size=1.0, keep_high_order=value)
 
 
+def test_keep_high_order_needs_a_largest_step(binding):
+    """Without ``max_step_size`` no step can equal the limit, so the option has no meaning."""
+    with pytest.raises(ValueError, match='needs max_step_size'):
+        binding.CVODE(decay, rtol=1e-6, atol=1e-9, keep_high_order=True)
+    solver = binding.CVODE(decay, rtol=1e-6, atol=1e-9, keep_high_order=False)
+    assert 'MaxStep' not in solver.settings and not solver.keep_high_order
+
+
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('start', [0.0, 14e9])
 @pytest.mark.parametrize('keep', [True, False])
