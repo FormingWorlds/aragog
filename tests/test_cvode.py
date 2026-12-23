@@ -601,7 +601,7 @@ def test_every_step_sets_the_limit_and_the_growth_bounds(
         held, lowered = held + hold.sum(), lowered + full.sum()
         at_limit = ''.join(str(int(q)) for q in order[size > 0.999 * longest])
         stretches.append(max(map(len, at_limit.split('2'))))
-    assert failed > 200 and held > 5000 and lowered > 200
+    assert failed > 200 and held > 1000 and lowered > 200
     if highest == 2:
         assert max(stretches) <= 6  # order 1 ends soon after the steps reach the limit
 

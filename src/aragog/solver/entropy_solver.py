@@ -583,7 +583,8 @@ def _rate_phase_boundary_times(
     """
     dist = _boundary_distance(S, S_liq, S_sol)
     rate = np.abs(dSdt)
-    floor = float(np.sum(mass * rate) / np.sum(mass)) if rate_floor else 0.0
+    with np.errstate(invalid='ignore'):  # the check below refuses a mass that is not finite
+        floor = float(np.sum(mass * rate) / np.sum(mass)) if rate_floor else 0.0
     if not all(np.isfinite(a).all() for a in (S, rate, floor, S_liq, S_sol)):
         return None
     down = np.where(S > S_liq, S_liq, np.where(S > S_sol, S_sol, np.nan))
@@ -634,7 +635,7 @@ def _rate_phase_boundary_max_step(
     fraction : float, default 0.1
         Fraction of the shortest time to a boundary used as ``max_step``, in ``(0, 1]``.
     bounds : tuple[float, float], default (1.0, 100.0)
-        Lower and molten/mushy upper clip [yr], ``0 < bounds[0] <= bounds[1]``.
+        Lower and molten/mushy upper clip [yr], ``0 <= bounds[0] <= bounds[1]``.
     rate_floor : bool, default True
         Whether to apply the mass-weighted mean ``|dS/dt|`` rate floor.
 
@@ -760,12 +761,12 @@ class _PhaseBoundarySegmentRoot:
         for each component that CVODE found) decides. If it names several, ``cap`` comes first,
         then the component closest to zero, which also decides without ``found``.
         """
-        found = np.zeros(1) if found is None else np.asarray(found[: self.n_roots])
-        if not found.any():
-            found = np.ones(self.n_roots)
-        elif self.step_cap is not None and found[0]:
+        found = () if found is None else found[: self.n_roots]
+        if self.step_cap is not None and any(found[:1]):
             return 'cap'
-        g = np.where(found, np.abs(self.components(t, y)), np.inf)
+        g = np.abs(self.components(t, y))
+        if any(found):
+            g = np.where(found, g, np.inf)
         scale = {'stiff': self.delta, 'entry': self.delta, 'solidus': self.delta, 'rate': 1.0}
         if self.step_cap is not None:
             c = self.step_cap  # scaled by the cap that binds, in that cap's own unit
@@ -801,7 +802,7 @@ class _StepLimit:
     Parameters
     ----------
     rate_h : callable
-        Return the rate cap ``h`` without the 1 yr floor, or 0 on failure to skip the update.
+        Return the rate cap ``h`` without the 1 yr floor, or 0 if it cannot be read.
     t, H : float
         Time of the call start and limit there.
     longest : float
@@ -844,12 +845,12 @@ class _StepLimit:
         return min(rise, 2.0 * h / self.now - 1.0) if raised else rise
 
     def follow(self, t, y) -> float:
-        """Return the limit after a zero of ``component`` at ``(t, y)``, the same one if the
-        rate cannot be read there."""
+        """Return the limit after a zero of ``component`` at ``(t, y)``, or the floor ``H`` if
+        the rate cannot be read there."""
         h = self.rate_h(t, y)
         if not h > 0.0:
-            return self.now
-        if h < self.now:
+            self.event(t, self.H)
+        elif h < self.now:
             self.t_e, self.now = t, max(self.H, h)
         else:
             self.now = min(h, self.fraction * (t - self.t_e), self.longest)
@@ -5686,11 +5687,7 @@ class EntropySolver:
         result.cvode_flag = flag
         result.cvode_flag_name = _cvode_flag_name(flag)
         # CVODE flag 0 = success, 2 = root found (tstop), negative = failure.
-        lid_fired = (
-            flag == 2
-            and lid_rootfn is not None
-            and lid_rootfn(float(result.t[-1]), result.y[:, -1]) >= -1e-6
-        )
+        lid_fired = flag == 2 and lid_rootfn is not None and bool(result.cvode_roots[n_user])
         result.lid_handover = lid_fired
         if flag == 0 or flag == 2:
             result.status = 0
@@ -6622,10 +6619,11 @@ class EntropySolver:
                             rate_sol,
                             np.append(rho * self._volume_flat, 0.0),
                             rate_delta,
-                            bounds=(lowest, 100.0),
+                            bounds=(0.0, 100.0),
                         )
                         if not h > 0.0:
                             raise ValueError('no finite rate')
+                        h = max(h, lowest)
                     except _RHS_FAULTS:
                         raise
                     except Exception as exc:
@@ -6633,7 +6631,7 @@ class EntropySolver:
                         if lowest:
                             logger.warning(failed + '1 yr')
                         else:  # read at every step of a raised limit
-                            self._warn_once('rate_between', failed + 'unchanged')
+                            self._warn_once('rate_between', failed + 'not raised')
                         h = lowest
                     return h / t_ref
 

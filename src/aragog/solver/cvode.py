@@ -189,12 +189,11 @@ class CVODE:
     ):
         """Store the callbacks and check scalar controls in the caller's units.
 
-        CVODE applies a new order only together with a new step size (``cvStep`` in cvodes.c), and
-        it prefers the order that permits the longest step, also where ``max_step_size`` permits
-        none of them. Round-off then decides whether a run whose steps equal the limit stays at
-        order 1. ``keep_high_order`` prevents this. Below the highest order the limit is lower by
-        1 to 4 parts in 1e6, so that it equals neither the last step nor the limit before it. At
-        the highest order CVODE keeps its order and a step at the limit until an error test fails.
+        CVODE chooses the order that permits the longest step, but applies it only together with
+        a new step size (``cvStep`` in cvodes.c). When all steps equal ``max_step_size``, round-off
+        then decides the order. ``keep_high_order`` prevents this: the limit is 1e-6 lower while a
+        step equals it, so a higher order takes effect, and at the highest order CVODE keeps its
+        order and a step at the limit until an error test fails.
         """
         if not available():
             raise ImportError(IMPORT_ERROR)
@@ -225,10 +224,10 @@ class CVODE:
                 self.settings[setter] = _integer(name, value, high=limit)
         if max_step_size is not None:
             self.settings['MaxStep'] = _positive('max_step_size', max_step_size)
-        if keep_high_order and (rootfn is None or max_step_size is None):
-            raise ValueError('keep_high_order needs a root function and max_step_size')
         if not isinstance(keep_high_order, (bool, np.bool_)):
-            raise ValueError(f'keep_high_order must be True or False, got {keep_high_order!r}')
+            raise ValueError(f'keep_high_order must be a bool, got {type(keep_high_order)}')
+        if keep_high_order and max_step_size is None:
+            raise ValueError('keep_high_order needs max_step_size')
         self.keep_high_order = keep_high_order
         self._mem = None
         self._info = {}
@@ -306,9 +305,28 @@ class CVODE:
 
             return wrapped
 
+        ends = [0, float(ts[0]), float(ts[0])]  # steps done, end of the last one, latest time
+
+        def control_order(t):
+            """Set the longest step and the growth bounds that act at the end of the step to t."""
+            done = _counter(mem, 'NumSteps')
+            if done != ends[0]:
+                ends[:2] = done, ends[2]
+            ends[2] = t
+            top, highest = self.settings['MaxStep'], self.settings.get('MaxOrd', 5)
+            share = (t - ends[1]) / top
+            limit = top * (1.0 - 1e-6) if share > 1.0 - 5e-7 else top
+            _check('CVodeSetMaxStep', cvodes.CVodeSetMaxStep(mem, limit))
+            # CVODE keeps step and order while the step may grow by less than this factor
+            hold = share > 1.0 - 1e-5 and _counter(mem, 'LastOrder') == highest
+            code = cvodes.CVodeSetEtaFixedStepBounds(mem, 0.0, np.inf if hold else 1.5)
+            _check('CVodeSetEtaFixedStepBounds', code)
+
         @protect
         def rhs(t, y, d, user):
             """Fill the derivative vector."""
+            if self.keep_high_order:
+                control_order(t)
             return self.rhs(t, array(y), array(d))
 
         @protect
@@ -319,18 +337,6 @@ class CVODE:
         @protect
         def root(t, y, g, user):
             """Evaluate the energy ledger and event functions."""
-            if self.keep_high_order:
-                top, low = self.settings['MaxStep'], 0
-                q, step = _counter(mem, 'LastOrder'), _counter(mem, 'LastStep') / top
-                highest = self.settings.get('MaxOrd', 5)
-                if 0 < q < highest:
-                    low = 1 + 2 * (_counter(mem, 'NumSteps') % 2)
-                    low += abs(step - 1.0 + 1e-6 * low) < 5e-7
-                _check('CVodeSetMaxStep', cvodes.CVodeSetMaxStep(mem, top * (1.0 - 1e-6 * low)))
-                # CVODE keeps step and order while the step may grow by less than this factor
-                keep = np.inf if q == highest and step > 1.0 - 1e-5 else 1.5
-                code = cvodes.CVodeSetEtaFixedStepBounds(mem, 0.0, keep)
-                _check('CVodeSetEtaFixedStepBounds', code)
             return self.rootfn(t, array(y), g)
 
         _check('CVodeInit', cvodes.CVodeInit(mem, rhs, float(ts[0]), vec))
@@ -365,7 +371,7 @@ class CVODE:
                     errors = Samples(now, y)
                 if flag:
                     break
-            self._info = {
+            info = {
                 name: _counter(mem, name)
                 for name in (
                     'NumSteps',
@@ -384,7 +390,8 @@ class CVODE:
             if flag == cvodes.CV_ROOT_RETURN:
                 found = np.zeros(self.nroots, dtype=np.int32)
                 _check('CVodeGetRootInfo', cvodes.CVodeGetRootInfo(mem, found))
-                self._info['RootsFound'] = tuple(found.tolist())
+                info['RootsFound'] = tuple(found.tolist())
+            self._info = info
         except BaseException:
             # A failed counter query must not replace the callback error.
             with suppress(Exception):
