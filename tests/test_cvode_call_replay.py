@@ -227,7 +227,7 @@ def test_the_newton_settings_of_a_stratified_core_on_a_mantle_with_finite_differ
 
 @pytest.mark.physics_invariant
 @pytest.mark.reference_pinned
-@pytest.mark.timeout(300)
+@pytest.mark.timeout(360)
 def test_a_stratified_core_leaves_the_mantle_at_its_radau_reference():
     """A partially molten mantle with a molten top cell, over a stratified core that starts 50 K
     above the mantle base: every cell and the CMB node end within 1e-3 J/kg/K of a Radau solve

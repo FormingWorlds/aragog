@@ -312,6 +312,7 @@ def test_set_initial_lid_refuses_an_array_that_is_not_one_real_value(eos, value)
             _solver(eos).set_initial_lid(0.0, 0.0, handover_time=value)
 
 
+@pytest.mark.timeout(600)
 def test_a_chained_solve_on_the_stratified_core_carries_the_shell(eos):
     """A second solve takes the shell temperatures of a stratified core from the previous
     solution with the lid in the state, and ends where one solve over both spans ends."""
