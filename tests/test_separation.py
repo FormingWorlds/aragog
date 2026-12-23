@@ -164,6 +164,18 @@ def test_a_second_peak_next_to_a_pure_phase_is_refused(end, distance):
         check_single_peak(law, PRESSURE, LATENT)
 
 
+def test_a_narrow_dip_anywhere_on_the_law_is_refused():
+    """The check misses only what is narrower than 0.001: a dip to half of the flux over 0.0011
+    of the melt fraction is refused at each of 40 places, away from the ends and the peak."""
+    for at in np.concatenate([np.linspace(0.05, 0.45, 20), np.linspace(0.55, 0.95, 20)]):
+
+        def law(x, at=at):
+            return x * (1.0 - x) * np.where(np.abs(x - at) < 0.00055, 0.5, 1.0)
+
+        with pytest.raises(ValueError, match='more than 1 peak'):
+            check_single_peak(law, PRESSURE, LATENT)
+
+
 def test_a_peak_that_the_search_does_not_find_is_refused():
     """A peak between 2 melt fractions of the first search round gives a flux of 0 there, so the
     law is refused; a peak that one of them touches is found."""
