@@ -359,13 +359,11 @@ def _shell_mass(radii: npt.NDArray, density: npt.NDArray) -> PPoly:
     r"""Mass $4\pi\int r^2 \rho\,dr$ [kg] of a density that is linear between ``radii``.
 
     The integral is exact: with $t = r - r_i$ and the slope $b$ of row $i$ the integrand is
-    $(r_i + t)^2 (\rho_i + b t)$. It is 0 at the second radius, the first row of the file.
+    $(r_i + t)^2 (\rho_i + b t)$.
     """
     r, rho, slope = radii[:-1], density[:-1], np.diff(density) / np.diff(radii)
     powers = [slope, rho + 2.0 * r * slope, r * (2.0 * rho + r * slope), r**2 * rho]
-    mass = PPoly(4.0 * np.pi * np.array(powers), radii).antiderivative()
-    mass.c[-1] -= mass.c[-1, 1]
-    return mass
+    return PPoly(4.0 * np.pi * np.array(powers), radii).antiderivative()
 
 
 class UserDefinedEOS(EOS):
