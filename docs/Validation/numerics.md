@@ -477,10 +477,15 @@ The accepted error for these calls is $2 \times 10^{-6}\text{ K}$.
 | 1 Earth mass, $4\text{ kyr}$ | $3.6 \times 10^{-7}$ to $3.2 \times 10^{-5}$ | $3.4 \times 10^{-7}$ to $4.1 \times 10^{-7}$ | 1831 to 1833 | 4117 |
 | 1 Earth mass, $58.6\text{ kyr}$ | $2.2 \times 10^{-7}$ to $2.1 \times 10^{-5}$ | $5.7 \times 10^{-8}$ to $6.1 \times 10^{-8}$ | 3363 to 3364 | 58 717 |
 
-The limit also grows in 3 more stored calls of $4\text{ kyr}$, repeated from 3 starts each.
-Their accepted error is $10^{-5}\text{ K}$, the tolerance of the test above.
-With order 2 kept, the error is $7.5 \times 10^{-8}$ to $9.2 \times 10^{-8}\text{ K}$ for 0.5 Earth masses and $1.8 \times 10^{-7}$ to $2.4 \times 10^{-7}\text{ K}$ for 1 Earth mass, both at a mean melt fraction of $0.05$.
-It is largest, $2.4 \times 10^{-6}$ to $5.0 \times 10^{-6}\text{ K}$, for 1 Earth mass with melt at every depth and a mean melt fraction of $0.17$; the $1\text{ yr}$ limit gives $8.5 \times 10^{-7}$ to $9.4 \times 10^{-7}\text{ K}$ there.
+The limit also grows in 4 more stored calls of $4\text{ kyr}$, repeated from 3 starts each.
+Their accepted error is $10^{-5}\text{ K}$, the tolerance of the test above. In 3 of them it is met:
+
+- 0.5 Earth masses, mean melt fraction $0.05$: $7.5 \times 10^{-8}$ to $9.2 \times 10^{-8}\text{ K}$.
+- 1 Earth mass, mean melt fraction $0.05$: $1.8 \times 10^{-7}$ to $2.4 \times 10^{-7}\text{ K}$.
+- 1 Earth mass, mean melt fraction $0.17$ with melt at every depth: $2.4 \times 10^{-6}$ to $5.0 \times 10^{-6}\text{ K}$. The $1\text{ yr}$ limit gives $8.5 \times 10^{-7}$ to $9.4 \times 10^{-7}\text{ K}$ there.
+
+The fourth call, 10 Earth masses at a mean melt fraction of $0.76$, does not meet it, with or without the growing limit: the error is $3.8 \times 10^{-2}$ to $4.0 \times 10^{-2}\text{ K}$ with it and $3.7 \times 10^{-2}$ to $5.7 \times 10^{-2}\text{ K}$ without it.
+Without the growing limit the error is still small when the first segment ends at $1342\text{ yr}$; it builds up afterwards, where the rates permit steps of up to $100\text{ yr}$.
 
 The stored states are not part of the test suite. Three tests in `tests/test_cvode.py` check the order: `test_order_can_change_at_the_largest_step` and `test_a_forcing_in_phase_with_the_limit_keeps_order_two` on equations with a known solution, and `test_every_step_sets_the_limit_and_the_growth_bounds` from 200 different starts.
 
