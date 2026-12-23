@@ -94,6 +94,9 @@ FAILURE_REASONS = {
 }
 
 
+LIMIT_CHANGE = 1e-6  # relative change of the longest step that lets CVODE apply a new order
+
+
 def available() -> bool:
     """Return whether the required SUNDIALS extension loaded."""
     return IMPORT_ERROR is None
@@ -191,9 +194,9 @@ class CVODE:
 
         CVODE chooses the order that permits the longest step, but applies it only together with
         a new step size (``cvStep`` in cvodes.c). When all steps equal ``max_step_size``, round-off
-        then decides the order. ``keep_high_order`` prevents this: the limit is 1e-6 lower while a
-        step equals it, so a higher order takes effect, and at the highest order CVODE keeps its
-        order and a step at the limit until an error test fails.
+        then decides the order. ``keep_high_order`` prevents this: the limit is lower by
+        ``LIMIT_CHANGE`` while a step equals it, so a higher order takes effect, and at the
+        highest order CVODE keeps its order and a step at the limit until an error test fails.
         """
         if not available():
             raise ImportError(IMPORT_ERROR)
@@ -315,10 +318,10 @@ class CVODE:
             ends[2] = t
             top, highest = self.settings['MaxStep'], self.settings.get('MaxOrd', 5)
             share = (t - ends[1]) / top
-            limit = top * (1.0 - 1e-6) if share > 1.0 - 5e-7 else top
+            limit = top * (1.0 - LIMIT_CHANGE) if share > 1.0 - 0.5 * LIMIT_CHANGE else top
             _check('CVodeSetMaxStep', cvodes.CVodeSetMaxStep(mem, limit))
             # CVODE keeps step and order while the step may grow by less than this factor
-            hold = share > 1.0 - 1e-5 and _counter(mem, 'LastOrder') == highest
+            hold = share > 1.0 - 10.0 * LIMIT_CHANGE and _counter(mem, 'LastOrder') == highest
             code = cvodes.CVodeSetEtaFixedStepBounds(mem, 0.0, np.inf if hold else 1.5)
             _check('CVodeSetEtaFixedStepBounds', code)
 

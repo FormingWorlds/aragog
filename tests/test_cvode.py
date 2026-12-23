@@ -627,8 +627,20 @@ def test_every_step_sets_the_limit_and_the_growth_bounds(
         # fmt: on
     ],
 )
+@pytest.mark.parametrize('change', [1e-7, 1e-6, 1e-5])
 def test_a_forcing_in_phase_with_the_limit_keeps_order_two(
-    binding, a, part, period, phase, pulse, decay_rate, longest, steps, bound
+    binding,
+    monkeypatch,
+    change,
+    a,
+    part,
+    period,
+    phase,
+    pulse,
+    decay_rate,
+    longest,
+    steps,
+    bound,
 ):
     """A forcing with a period of 2 or 3 steps shows three ways to lose order 2.
 
@@ -636,8 +648,9 @@ def test_a_forcing_in_phase_with_the_limit_keeps_order_two(
     that repeats after 3 steps blocks order 2 in the first case (error 3.75e-7). A return to
     order 1 at the limit happens 16 times in the second case (error 2.6e-7), and in the third at
     the first step that reaches the limit, for all later steps (error 2.9e-7). Round-off decides
-    this, so the third case needs all its digits.
+    this, so the third case needs all its digits. The size of the change of the limit has no effect.
     """
+    monkeypatch.setattr(binding, 'LIMIT_CHANGE', change)
     w, log = 2.0 * np.pi / (period * longest), []
 
     def rhs(t, y, d):
