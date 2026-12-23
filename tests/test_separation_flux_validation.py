@@ -282,12 +282,15 @@ def test_the_peak_is_searched_again_only_where_the_solid_enters_the_drag(drag, s
     ('rheology', 'drag', 'stored'),
     [(False, 'mixture', True), (True, 'melt', True), (True, 'mixture', False)],
 )
-def test_the_jax_path_stores_the_peak_where_the_law_is_fixed(rheology, drag, stored):
-    """The factory of the JAX right-hand side stores the peak of the law at each face where the
-    solid viscosity of the state does not enter the drag. The flux with the stored peak is that
-    of the search, and the program takes no search. The mesh comes with the peak of the melt drag,
-    which does not stay for another law. Without separation no peak is stored."""
+def test_the_jax_factory_replaces_the_peak_of_another_law(rheology, drag, stored):
+    """The factory of the JAX right-hand side stores the peak of its own law where the solid
+    viscosity of the state does not enter the drag, and no peak where it does. A mesh that comes
+    with the peak of a pressure-independent law at a melt fraction of 0.3 gives the rates of a
+    mesh without a peak bit for bit. The flux with a stored peak is that of the search."""
     pytest.importorskip('jax')
+    import equinox as eqx
+    import jax.numpy as jnp
+
     import aragog.jax.phase as module
     from aragog.solver.cvode_jax import build_jax_rhs_and_jacobian, clear_jit_cache
     from tests.test_cmb_closure_ledger import _jax_args
@@ -299,27 +302,30 @@ def test_the_jax_path_stores_the_peak_where_the_law_is_fixed(rheology, drag, sto
     surface.outer_boundary_condition, surface.outer_boundary_value = 4, 100.0
     eos, _, mesh, walls, heating, _ = _jax_args(s)
     params = module.PhaseParams.from_parameters(s.parameters)
-    melt = module.PhaseParams.from_parameters(s.parameters, separation_viscosity='melt')
-    mesh = module.with_separation_peak(mesh, eos, melt)
-    assert mesh.separation_peak is not None
-    peak = module.with_separation_peak(mesh, eos, params).separation_peak
-    assert (peak is not None) == stored
-    if stored:
-        entropy = _profile(s, np.where(np.arange(s._n_stag) % 2 == 0, 0.95, 0.6))
-        searched = _jax_mass_flux(s, entropy)
-        assert np.abs(searched).max() > 1e-6
-        scales = s._build_nondim_scales()
+    entropy = _profile(s, np.where(np.arange(s._n_stag) % 2 == 0, 0.95, 0.6))
+    other = eqx.tree_at(
+        lambda m: m.separation_peak, mesh, jnp.full(s._n_stag - 1, 0.3), is_leaf=lambda x: x is None
+    )
+    scales = s._build_nondim_scales()
+    y, rates = entropy / scales.state_scale, np.empty((2, scales.n))
+    for rate, start in zip(rates, (mesh, other), strict=True):
         clear_jit_cache()
-        parts = eos, params, mesh, walls, heating, scales, 'quasi_steady'
-        rhs = build_jax_rhs_and_jacobian(*parts)[0]
-        y, rate = entropy / scales.state_scale, np.empty(scales.n)
+        parts = eos, params, start, walls, heating, scales, 'quasi_steady'
+        assert build_jax_rhs_and_jacobian(*parts)[0](0.0, y, rate) == 0
+    np.testing.assert_array_equal(rates[1], rates[0])
+    assert np.abs(rates[0]).max() > 0.0
+
+    peak = module.with_separation_peak(other, eos, params).separation_peak
+    assert (peak is not None) == stored
+    searched = _jax_mass_flux(s, entropy)
+    wrong = _jax_mass_flux(s, entropy, separation_peak=other.separation_peak)
+    assert np.abs(wrong - searched).max() > 0.1 * np.abs(searched).max() > 1e-7
+    if stored:
         with patch.object(module, 'peak_melt_fraction', side_effect=AssertionError):
             found = _jax_mass_flux(s, entropy, separation_peak=peak)
-            assert rhs(0.0, y, rate) == 0
         np.testing.assert_array_equal(found, searched)
-    s.parameters.energy.gravitational_separation = False
-    off = module.PhaseParams.from_parameters(s.parameters)
-    assert module.with_separation_peak(mesh, eos, off).separation_peak is None
+    off = module.PhaseParams.from_parameters(s.parameters, grav_sep=False)
+    assert module.with_separation_peak(other, eos, off).separation_peak is None
 
 
 @pytest.mark.reference_pinned

@@ -1179,7 +1179,8 @@ class TestJAXJgravSmoothing:
 
         The entropy profile goes from pure solid at the CMB (gphi = -0.2) through the mush to
         pure melt at the top (gphi = 1.2). A solid cell below a face has no melt to give and a
-        clear cell above it has no crystals to give, so both faces carry nothing.
+        clear cell above it has no crystals to give, so these faces carry nothing, also where the
+        cell on the other side is a mush.
         """
         from aragog.jax.phase import compute_fluxes
 
@@ -1217,6 +1218,10 @@ class TestJAXJgravSmoothing:
 
         gphi_np = np.asarray(gphi_target)
         assert mass_flux[1] == 0.0 and mass_flux[N - 1] == 0.0
+        # The solid cell below the first mush cell and the clear cell above the last one.
+        solid, clear = np.flatnonzero(gphi_np <= 0.0)[-1], np.flatnonzero(gphi_np >= 1.0)[0]
+        assert 0.0 < gphi_np[solid + 1] < 1.0 and 0.0 < gphi_np[clear - 1] < 1.0
+        assert mass_flux[solid + 1] == 0.0 and mass_flux[clear] == 0.0
         # The face above the cell whose gphi is closest to 0.5 carries a flux.
         i_mid_stag = int(np.argmin(np.abs(gphi_np - 0.5)))
         # basic node index for that "cell below" is i_mid_stag + 1
