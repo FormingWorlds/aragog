@@ -554,11 +554,12 @@ def test_a_bulk_factor_on_the_bound_builds_the_path():
         snow.SnowPath(shells, 0.03, latent_heat=LATENT, beta=float(np.nextafter(beta, np.inf)))
 
 
-def test_a_trace_of_sulfur_needs_fine_steps_where_the_melting_line_is_flat():
-    """A core of 2368 km with 0.01 wt% S and 800 shells stops at the step of a run and at 1/8 of
-    it, with an error that no caller takes for a failed solve. With steps of 0.0078 K it freezes,
-    and 0.5 K below the first crystals its inner core ends where the freezing composition of the
-    shells equals that of the mixed liquid, to 2e-4 of the core mass."""
+def test_a_trace_of_sulfur_freezes_right_or_stops_where_the_melting_line_is_flat():
+    """A core of 2368 km with 0.01 wt% S and 800 shells: at the step of a run and at 1/8 of it,
+    round-off in the shell masses decides whether the front runs too far, and the check then
+    stops the path. A path that does not stop, and every path with steps of 0.0078 K, ends 0.5 K
+    below the first crystals where the freezing composition of the shells equals that of the
+    mixed liquid, to 2e-4 of the core mass."""
     core = GaussianCoreProfiles(
         rho_cen=10680.0,
         length_scale=6.4e6,
@@ -568,23 +569,23 @@ def test_a_trace_of_sulfur_needs_fine_steps_where_the_melting_line_is_flat():
         p_cmb=83.6e9,
     )
     shells = snow.SnowShells.from_profiles(core, AlloyLiquidus({'S': 1e-4}), n_shells=800)
-
-    def path(step):
-        return snow.SnowPath(shells, 1e-4, latent_heat=7.5e5, beta=0.8, step=step)
-
-    for step in (snow.STEP, snow.STEP / 8):
-        coarse = path(step)
-        with pytest.raises(snow.ShellStateError, match='front liquid holds more sulfur'):
-            coarse.extend(coarse.t_first - 0.5)
-    fine = path(snow.STEP / 16)
-    fine.extend(fine.t_first - 0.5)
-    total, x_on = shells.mass.sum(), shells.x_freeze(fine.t_first - 0.5)
+    total, ends = shells.mass.sum(), {}
+    for part in (1, 8, 16):
+        path = snow.SnowPath(shells, 1e-4, latent_heat=7.5e5, beta=0.8, step=snow.STEP / part)
+        try:
+            path.extend(path.t_first - 0.5)
+        except snow.ShellStateError as stop:
+            assert part < 16 and 'front liquid holds more sulfur' in str(stop)
+        else:
+            ends[part] = path.inner_core[-1]
+    x_on = shells.x_freeze(path.t_first - 0.5)
     inside = np.cumsum(shells.mass) - 0.5 * shells.mass
     excess = x_on - 1e-4 * total / (total - inside)
-    k = int(np.argmax(x_on)) + int(np.argmax(excess[int(np.argmax(x_on)) :] < 0.0))
+    top = int(np.argmax(x_on))
+    k = top + int(np.argmax(excess[top:] < 0.0))
     want = inside[k - 1] + shells.mass[k] * excess[k - 1] / (excess[k - 1] - excess[k])
-    assert 0.05 * total < want < 0.07 * total
-    assert fine.inner_core[-1] == pytest.approx(want, abs=2e-4 * total)
+    assert 0.05 * total < want < 0.07 * total and 16 in ends
+    np.testing.assert_allclose(list(ends.values()), want, rtol=0.0, atol=2e-4 * total)
 
 
 def test_a_stop_within_2_knots_of_the_first_crystals_raises_at_once(monkeypatch):
