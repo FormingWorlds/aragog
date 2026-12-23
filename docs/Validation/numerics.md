@@ -324,7 +324,7 @@ A segment that starts with a cell heating within $\delta$ of the solidus. No seg
 
 ??? info "Test details"
     - Reference: $1\text{ yr}$ steps at rtol $10^{-10}$ and physical atol at most $10^{-10}$; 5 round-off starts
-    - Tolerance: $\|T_{\text{rate}}^{(0)} - T_{\text{fixed}, 10^{-10}}\|_\infty \le 1.3 \times 10^{-4}\text{ K}$ (observed: $7.50 \times 10^{-5}\text{ K}$ in 1033 steps, with 11 sub-solidus segments; the reference takes 200001 steps; envelope $\Delta_{\text{pert}} = 1.03 \times 10^{-6}\text{ K}$, where 2 of the 5 starts take one sub-solidus segment less and 1030 steps). With `--check` the case also fails above 1500 steps or without a segment with an infinite step bound: without the distance floor it takes 2669 steps, with the $100\text{ yr}$ ceiling kept 2081 steps and no infinite bound
+    - Tolerance: $\|T_{\text{rate}}^{(0)} - T_{\text{fixed}, 10^{-10}}\|_\infty \le 1.3 \times 10^{-4}\text{ K}$ (observed: $7.50 \times 10^{-5}\text{ K}$ in 1033 steps, with 11 sub-solidus segments; the reference takes 200001 steps; envelope $\Delta_{\text{pert}} = 1.03 \times 10^{-6}\text{ K}$, where 2 of the 5 starts take one sub-solidus segment less and 1030 steps). With `--check` the case also fails above 1500 steps or without a segment with an infinite step bound: without the distance floor it takes 2671 steps, with the $100\text{ yr}$ ceiling kept 2083 steps and no infinite bound
     - Test id: V3-R4 (sub-solidus relaxation): the command below; `tests/test_step_cap_validation_runs.py::test_v3_rate_run_counts_its_segments_inside_the_step_ceiling[v3_r4]` runs the rate run at $m = 0$
     - Command: `ARAGOG_TEST_EOS_DIR=... python tools/verification/run_step_cap_validation.py --case v3_r4 --check`
 
