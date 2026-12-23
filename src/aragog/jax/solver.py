@@ -504,15 +504,30 @@ def _lid_split(state: jax.Array, bc: BoundaryParams) -> tuple:
 def _lid_apply(eos, params, mesh, bc, y_lid, S, phase_stag, heat_flux, flux_out, T_node):
     """The lid at the top cell, as the NumPy RHS: the surface loss in ``heat_flux[-1]``, and
     the top-face energy flux [W] and top-cell capacitance volume [m^3] of the fluid under the
-    lid. ``T_node`` is the top basic node [K] of the open-part response. A handed-over lid
-    (thickness 0) leaves the mesh as it is and has zero rates. For one column it
-    does not evaluate ``lid_top``; under ``vmap`` the cond is a select and both branches run.
+    lid. With the mush base the solid cells below the lid conduct to the crystallisation front
+    (:func:`aragog.surface_lid.crust_link_change`). ``T_node`` is the top basic node [K] of the
+    open-part response. A handed-over lid (thickness 0) leaves the mesh as it is and has zero
+    rates. For one column it does not evaluate ``lid_top``; under ``vmap`` the cond is a select
+    and both branches run.
 
     Returns ``(heat_flux, top_energy_flux, top_volume, lid_terms)``.
     """
     from aragog.jax import surface_lid as jl
+    from aragog.surface_lid import crust_link_change
 
-    F_grid = heat_flux[-1]
+    F_grid, lp = heat_flux[-1], bc.lid
+    link = crust_link_change(
+        S - lp.S_sol_cells,
+        phase_stag.temperature,
+        mesh.radii_stag,
+        mesh.radii_basic,
+        y_lid[0],
+        lp.k_crust,
+        flux_out.jcond,
+        jnp,
+    )
+    linked = (lp.mush > 0.5) & (y_lid[0] != 0.0)
+    heat_flux = heat_flux.at[2:-1].add(jnp.where(linked, link, 0.0))
 
     def live():
         top = dict(
@@ -529,7 +544,7 @@ def _lid_apply(eos, params, mesh, bc, y_lid, S, phase_stag, heat_flux, flux_out,
             top['eta'] = evaluate_phase(eos, params, mesh.P_stag[-1:], S[-1:]).viscosity[0]
         T_iso = flux_out.T_lid_iso if flux_out.T_lid_iso is not None else jnp.nan
         F_top, F_fluid, V, ddelta, dE, (H_f, m_lid), w = jl.lid_top(
-            bc.lid,
+            lp,
             eos,
             y_lid,
             S[-1],

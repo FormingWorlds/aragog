@@ -109,6 +109,7 @@ class FluxOutput(NamedTuple):
     # contribution independently of whether
     # the integrator's RHS includes it.
     T_lid_iso: jax.Array | None = None  # lid-base isotherm [K] of the 'lid' stress closure
+    jcond: jax.Array | None = None  # conductive part of heat_flux [W/m^2]
 
 
 # ---------------------------------------------------------------------------
@@ -1363,4 +1364,5 @@ def compute_fluxes(
         heating=heating_rate,
         jmix_heat=jmix_heat,
         T_lid_iso=lid_state['T_lid_iso'] if lid_state is not None else None,
+        jcond=jcond,
     )

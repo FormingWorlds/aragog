@@ -511,7 +511,7 @@ class CMBLedger:
 
 
 # The checks of a call in the order a stored trace raised them; each keeps its first error.
-_ORDER = ('rheo_range', 'lid_table', 'lid_floor', 'lid_thickness', 'loop', 'core')
+_ORDER = ('rheo_range', 'lid_table', 'lid_thickness', 'loop', 'core')
 
 
 class EnergyQuadrature:
@@ -710,19 +710,6 @@ class EnergyQuadrature:
                     f'S_f {S_f[k]:.6g} J/kg/K outside the lid heat table'
                 ),
             )
-        if s._lid_mush and self._want('lid_floor'):  # _check_lid_step's floor at every node
-            floor = s._lid_S_sol + _lid.LID_FLOOR_SLACK
-            bad = np.flatnonzero((d != 0.0) & (S_f < floor))
-            if bad.size:
-                k = int(bad[0])
-                self._fail(
-                    'lid_floor',
-                    RuntimeError(
-                        f'lid invariant violated at step {n0 + k}, t={t[k]:.6e} yr: top '
-                        f'cell entropy {S_f[k]:.6g} J/kg/K below the floor, solidus '
-                        f'{s._lid_S_sol:.6g} J/kg/K'
-                    ),
-                )
         cap, lo_bound = self.cap, s._lid_lo_bound(self.lid_lo)
         thin = (d != 0.0) & (d < lo_bound)
         bad = np.flatnonzero((d > cap * (1.0 + _LID_CAP_SLACK)) | thin)
@@ -795,7 +782,7 @@ class EnergyQuadrature:
             self._raise('rheo_range')
             if self.last_batch:
                 s._dSdt_single(t_last, y_last)
-            self._raise('lid_table', 'lid_floor', 'lid_thickness', 'loop')
+            self._raise('lid_table', 'lid_thickness', 'loop')
             if self.last_batch:
                 if s._n_lid and s._lid_active:
                     s._check_lid_step(self.lid_lo, self.n - 1, t_last)

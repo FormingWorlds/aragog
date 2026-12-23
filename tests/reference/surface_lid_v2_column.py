@@ -33,17 +33,18 @@ def shell(
     rheology: bool = True,
     convection: bool = False,
     mush_base: bool = False,
+    depth: float = 2.5e4,
 ):
     """The initialized solver of the shell (entropy not yet set); ``rheology=False`` turns the
     solid rheology off, which puts the lid base at the solidus; ``mush_base`` sets
-    ``lid_mush_base``."""
+    ``lid_mush_base``, and ``depth`` [m] is that of the column."""
     from aragog.parser import SolidRheologyParams
     from aragog.solver.entropy_solver import EntropySolver
     from tests.test_entropy_solver_bc_dispatch_smoke import _build
 
     p = _build(core_bc='quasi_steady', outer_bc=1, inner_bc=2, n_nodes=n_nodes, end_time=end_yr)
     p.solver.start_time = start_yr
-    p.mesh.inner_radius = 6.346e6
+    p.mesh.inner_radius = p.mesh.outer_radius - depth
     p.energy.convection = convection
     p.boundary_conditions.equilibrium_temperature = T_eq
     p.boundary_conditions.subgrid_lid = lid
@@ -109,13 +110,19 @@ def melt_column(n_nodes: int, lid: bool, times_yr, eos, perturb: float = 0.0):
     return np.array(flux), np.array(crust)
 
 
-def molten_start(s, eos):
-    """Start entropy of the molten shell ``s``, ``MOLTEN_0`` of the way from the solidus to the
-    liquidus entropy at each node."""
+def melt_start(s, eos, fraction: float):
+    """Start entropy of the shell ``s``, ``fraction`` of the way from the solidus to the liquidus
+    entropy at each node."""
     P = np.asarray(s._P_stag_flat)
     S_sol = np.asarray(eos.solidus_entropy(P), dtype=float).ravel()
     S_liq = np.asarray(eos.liquidus_entropy(P), dtype=float).ravel()
-    return S_sol + MOLTEN_0 * (S_liq - S_sol)
+    return S_sol + fraction * (S_liq - S_sol)
+
+
+def molten_start(s, eos):
+    """Start entropy of the molten shell ``s``, ``MOLTEN_0`` of the way from the solidus to the
+    liquidus entropy at each node."""
+    return melt_start(s, eos, MOLTEN_0)
 
 
 def molten_column(n_nodes: int, lid: bool, times_yr, eos):
@@ -142,33 +149,63 @@ def molten_column(n_nodes: int, lid: bool, times_yr, eos):
     return np.array(flux), t_ho
 
 
-def permanent_lid_column(n_nodes: int, times_yr, eos) -> dict[str, np.ndarray]:
-    """Chained solves of the molten shell with the mush base, the solid rheology and convection.
+def permanent_lid_column(n_nodes: int, times_yr, eos, start=None, deep: bool = False):
+    """Chained solves of the shell with the lid of the mush base.
+
+    Parameters
+    ----------
+    times_yr : sequence of float
+        End time [yr] of each solve.
+    start : tuple of (float, array), optional
+        Time [yr] and state (cell entropies, lid thickness and energy) of the start; the molten
+        shell at time 0 without it, or a uniform melt fraction of 2 % in the deep column.
+    deep : bool
+        A conduction-only column of 406 km depth instead of the convecting 25 km shell.
 
     Returns
     -------
     dict of ndarray
-        At each time of ``times_yr``: the surface heat flux ``flux`` [W/m^2], the lid thickness
-        ``delta`` [m], and since the start the heat lost through the surface ``lost`` and the
-        fall of the heat content ``state``, both per surface area [J/m^2].
+        At each time: the surface heat flux ``flux`` [W/m^2], the smallest lid thickness of the
+        solve ``thinnest`` and the last one ``delta`` [m], and since the start the heat lost
+        through the surface ``lost`` and the fall of the heat content ``state`` [J/m^2]; and the
+        last state ``y``.
     """
-    out, y, t_prev = {k: [] for k in ('flux', 'delta', 'lost', 'state')}, None, 0.0
+    keys = ('flux', 'thinnest', 'delta', 'lost', 'state')
+    out: dict = {k: [] for k in keys}
+    t_prev, y = (0.0, None) if start is None else start
     for t in times_yr:
-        s = shell(n_nodes, True, eos, float(t), t_prev, convection=True, mush_base=True)
+        s = shell(
+            n_nodes,
+            True,
+            eos,
+            float(t),
+            t_prev,
+            convection=not deep,
+            mush_base=True,
+            depth=4.06e5 if deep else 2.5e4,
+        )
         if y is not None:
             s.set_initial_lid(float(y[-2]), float(y[-1]))
-        s.set_initial_entropy(molten_start(s, eos) if y is None else y[: s._n_stag])
+            S = y[: s._n_stag]
+        else:
+            S = melt_start(s, eos, 0.02 if deep else MOLTEN_0)
+        s.set_initial_entropy(np.asarray(S))
         s.solve()
-        assert s._solution.status == 0
+        assert s._solution.status == 0, s._solution.message
         y, t_prev = np.asarray(s._solution.y[:, -1]), float(t)
         st = s.get_state()
-        area = 4.0 * np.pi * float(np.ravel(s.evaluator.mesh.basic.radii)[-1]) ** 2
-        out['flux'].append(float(st.heat_flux[-1]))
-        out['delta'].append(float(y[-2]))
-        out['lost'].append(-float(st.step_dE_F_int_J) / area)
-        out['state'].append(-float(st.step_dE_state_heat_J) / area)
+        area = 4.0 * np.pi * float(s._r_basic_flat[-1]) ** 2
+        row = (
+            st.heat_flux[-1],
+            np.min(s._solution.y[-2]),
+            y[-2],
+            -st.step_dE_F_int_J / area,
+            -st.step_dE_state_heat_J / area,
+        )
+        for k, v in zip(keys, row):
+            out[k].append(float(v))
     out['lost'], out['state'] = np.cumsum(out['lost']), np.cumsum(out['state'])
-    return {k: np.asarray(v) for k, v in out.items()}
+    return {**{k: np.asarray(v) for k, v in out.items()}, 'y': y}
 
 
 def molten_top_cell(eos, end_yr: float = 100.0) -> tuple[np.ndarray, np.ndarray, float]:

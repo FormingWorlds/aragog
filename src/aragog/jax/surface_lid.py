@@ -28,6 +28,7 @@ from aragog.surface_lid import (
     LID_TAU_HIDDEN,
     LID_WEIGHT_FLOOR,
     PROFILE_PANELS,
+    solid_weight,
 )
 
 jax.config.update('jax_enable_x64', True)
@@ -400,6 +401,8 @@ def lid_rates(
     delta_lo,
     heating,
     F_open_total=None,
+    front=1.0,
+    dh_melt=0.0,
 ):
     """Lid rates and the fluid flux, as :func:`aragog.surface_lid.lid_rates`; ``surf`` is the
     tuple of :func:`surface_state`. With ``F_open_total`` [W/m^2] the surface loses
@@ -411,7 +414,10 @@ def lid_rates(
         ``(ddelta, dE, F_top, F_fluid, w, stop, H_lid)`` as ``LidRates``.
     """
     T_s, F_s, q_b, s = surf[0], surf[1], surf[2], surf[3]
-    r, stop = stefan_rate(q_b, F_b, rho, (H_f - H_b) / rho, delta, h_top, delta_lo)
+    dh = (H_f - H_b) / rho
+    dh = jnp.where(F_b > q_b, jnp.maximum(dh, dh_melt), dh)
+    r, stop = stefan_rate(q_b, F_b, rho, dh, delta, h_top, delta_lo)
+    r = r * front
     E_ph = delta_lo * profile_heat(e, 0.0, T_s, T_b)
     relax = (1.0 - w) / LID_TAU_HIDDEN
     ddelta = w * r - relax * (delta - delta_lo)
@@ -427,7 +433,9 @@ class LidParams(NamedTuple):
     """Sub-grid lid data of one solver for the JAX right-hand side (SI units).
 
     ``e`` is the heat content per volume of the solid in temperature and ``hs`` the same in
-    entropy, both at the top-cell pressure ``P``; ``convection`` is the 0/1 flag of
+    entropy, both at the top-cell pressure ``P``. ``dh_melt`` [J/kg] is the melt-back heat of
+    the mush base, ``k_crust`` the conductivity of the crust below the lid (0 without conduction)
+    and ``S_sol_cells`` the solidus entropy of each cell. ``convection`` is the 0/1 flag of
     ``energy.convection``; ``rheo``, ``closure_lid`` and ``fixed`` are 0/1 flags of the solid
     rheology, its 'lid' stress closure and its 'fixed' lid-base mode.
     """
@@ -456,6 +464,9 @@ class LidParams(NamedTuple):
     rheo: float
     closure_lid: float
     mush: float
+    dh_melt: float
+    k_crust: float
+    S_sol_cells: jax.Array
     flux: float
     phi_k: Enthalpy
     fixed: float
@@ -495,9 +506,12 @@ def flux_weight(F_b, T_b, T_s, k, emissivity, T_eq, delta_on):
 
 
 def lid_base(lp: LidParams, eos, S_f, T_f, phi_f, T_lid_iso):
-    """Lid-base entropy, temperature and density, as the NumPy ``_lid_base_state``: the
-    solidus above the rheological transition, below it the rheological lid-base temperature on
-    the EOS, capped at the solidus and at the fluid entropy ``S_f``, blended in entropy."""
+    """Lid-base entropy, temperature and density, as the NumPy ``_lid_base_state``.
+
+    With the mush base it is the smaller of the solidus and the fluid entropy ``S_f``. Else it is
+    the solidus above the rheological transition and below it the rheological lid-base
+    temperature on the EOS, capped at the solidus and at ``S_f``, blended in entropy.
+    """
     from aragog.rheology import R_GAS
     from aragog.rheology_lid import _melt_ramp
 
@@ -511,10 +525,9 @@ def lid_base(lp: LidParams, eos, S_f, T_f, phi_f, T_lid_iso):
     S_rh = eos.entropy_at_temperature(lp.P, jnp.where(capped, lp.T_sol - 1.0, T_rh))
     S_rh = jnp.minimum(jnp.minimum(jnp.where(capped, lp.S_sol, S_rh), lp.S_sol), S_f)
     S_b = jnp.where(
-        (lp.rheo > 0.5) & (lp.mush < 0.5) & (w_phi < 1.0),
-        w_phi * lp.S_sol + (1.0 - w_phi) * S_rh,
-        lp.S_sol,
+        (lp.rheo > 0.5) & (w_phi < 1.0), w_phi * lp.S_sol + (1.0 - w_phi) * S_rh, lp.S_sol
     )
+    S_b = jnp.where(lp.mush > 0.5, jnp.minimum(lp.S_sol, S_f), S_b)
     return dict(
         S_b=S_b,
         T_b=eos.temperature(lp.P, S_b),
@@ -610,6 +623,8 @@ def lid_top(
         delta_lo=lp.delta_lo,
         heating=heating,
         F_open_total=jnp.where(lp.open_on > 0.5, A_open, (1.0 - w) * F_grid),
+        front=jnp.where(mush, 1.0 - solid_weight(S_f - lp.S_sol, jnp), 1.0),
+        dh_melt=lp.dh_melt,
     )
     m_lid = delta * profile_density(lp.e, surf[3], surf[0], base['T_b'])
     ledger = (H_f, m_lid)

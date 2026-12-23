@@ -87,7 +87,8 @@ def steady_crust(n: int, x: float, delta_frac: float = 0.8):
     X = np.full(s._n_stag, 20.0)
     X[-1 - n] = 20.0 * (1.0 - x)
     y[:-2] = np.asarray(eos.solidus_entropy(P), dtype=float).ravel() + X
-    T_front = float(np.ravel(eos.temperature(P, y[:-2]))[-1 - n])
+    s.state.update(y[:-2], 0.0)  # the front temperature with the phase blend of the solver
+    T_front = float(np.ravel(s.state.phase_staggered.temperature())[-1 - n])
     z_front = float(rb[-1] - rb[-1 - n] + x * (rb[-1 - n] - rb[-2 - n]))
     k = s._lid_k
     T_s = brentq(

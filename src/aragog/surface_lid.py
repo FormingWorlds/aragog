@@ -47,13 +47,13 @@ from scipy.special import dawsn, erf
 # The lid stops growing over [CAP_FRAC - CAP_WIDTH, CAP_FRAC] of the top-cell width.
 LID_CAP_FRAC: float = 0.8
 LID_CAP_WIDTH: float = 0.02
-# With the mush base the lid hands over to the mesh at this fraction of the top-cell width.
-LID_HANDOVER_FRAC: float = 0.7
 # Floor ramp of the mush base [J/kg/K]: weight 0 up to S_sol + GAP, 1 from S_sol + GAP + WIDTH.
 LID_FLOOR_GAP: float = 1.0
 LID_FLOOR_WIDTH: float = 5.0
-# Floor of an accepted state and of a kept lid at the call start: S_sol plus half the gap.
-LID_FLOOR_SLACK: float = 0.5 * LID_FLOOR_GAP
+# A cell counts as solid at its solidus and as mush from this entropy above it [J/kg/K].
+LID_SOLID_WIDTH: float = 0.5
+# Melt fraction of the rock a melting lid base gives to the mush: a choice, not a measured value.
+LID_MELT_BACK_FRACTION: float = 0.3
 # Lowest lid surface temperature [K], and smallest drop [K] of the surface below the base.
 LID_T_S_MIN: float = 1.0
 LID_DT_MIN: float = 1.0
@@ -220,10 +220,11 @@ class LidEnthalpy:
 
         return cls(H=H_of, rho=lambda t: np.interp(t, T, rho), data=('table', T, H, rho))
 
-    def profile_heat(self, s: float, T_s: float, T_b: float) -> float:
-        """Mean heat content [J/m^3] of a lid with shape ``s`` from ``T_s`` to ``T_b``."""
+    def profile_heat(self, s: float, T_s: float, T_b: float, x_end: float = 1.0) -> float:
+        """Mean heat content [J/m^3] of a lid with shape ``s`` from ``T_s`` to ``T_b``, over the
+        part from the surface to the fraction ``x_end`` of its thickness."""
         x, w = profile_nodes(s)
-        return float(np.dot(w, self.H(T_s + (T_b - T_s) * profile(s, x))))
+        return float(np.dot(w, self.H(T_s + (T_b - T_s) * profile(s, x_end * x))))
 
     def profile_density(self, s: float, T_s: float, T_b: float) -> float:
         """Mean density [kg/m^3] of a lid with shape ``s`` from ``T_s`` to ``T_b``."""
@@ -511,6 +512,57 @@ def mush_base_flux(
     return F_in + g * (floor_flux(phi_integral, h_top, delta) + q_conv - F_in)
 
 
+def solid_weight(X, xp=np):
+    """1 for a cell at or below its solidus, 0 from ``LID_SOLID_WIDTH`` above it, linear between;
+    ``X = S - S_sol`` [J/kg/K]."""
+    return 1.0 - xp.clip(X / LID_SOLID_WIDTH, 0.0, 1.0)
+
+
+def crust_link_change(X, T, r_stag, r_basic, delta, k, F_cond, xp=np):
+    """Change [W/m^2] of the flux at the interior faces from the conduction inside the crust.
+
+    The crust is the lid and the solid cells below it. A solid cell conducts to the centre of a
+    solid cell below it, and to the crystallisation front inside a cell that still holds melt:
+    ``F = k (T_low - T_up) / L`` with ``L = up + x h_low``. ``up`` is the distance from the face
+    to the centre of the upper cell, or to the lid base in the top cell, and
+    ``x = 1 - X_i / X_(i-1)`` is the frozen fraction of the cell ``i`` with the front, from its
+    entropy above the solidus and that of the cell below it. The result replaces the conduction
+    ``F_cond`` of the mesh at each face of the crust; the bottom two cells keep theirs.
+
+    Parameters
+    ----------
+    X : array, shape (N,)
+        Cell entropy above the solidus at the cell pressure [J/kg/K], from the bottom up.
+    T, r_stag : array, shape (N,)
+        Cell temperature [K] and centre radius [m].
+    r_basic : array, shape (N + 1,)
+        Face radii [m].
+    delta : float
+        Lid thickness [m].
+    k : float
+        Conductivity of the crust [W/m/K].
+    F_cond : array, shape (N + 1,)
+        Conductive flux of the mesh at the faces [W/m^2].
+    xp : module
+        ``numpy`` or ``jax.numpy``.
+
+    Returns
+    -------
+    array, shape (N - 2,)
+        The change at the faces 2 to N - 1.
+    """
+    solid = solid_weight(X, xp)
+    crust = xp.cumprod(solid[::-1])[::-1]  # solid without a gap up to the surface
+    X = xp.maximum(X, 0.0)
+    x = 1.0 - xp.clip(X[1:-1] / xp.maximum(X[:-2], 1.0e-3), 0.0, 1.0)
+    dr = xp.diff(r_basic)
+    up = r_stag[2:] - r_basic[2:-1]
+    up = xp.append(up[:-1], xp.maximum(dr[-1] - delta, 1.0e-3))
+    low = r_basic[2:-1] - r_stag[1:-1]
+    per_length = solid[1:-1] / (up + low) + (1.0 - solid[1:-1]) / (up + x * dr[1:-1])
+    return crust[2:] * (k * (T[1:-1] - T[2:]) * per_length - F_cond[2:-1])
+
+
 def stefan_rate(
     q_b: float, F_b: float, rho: float, dh: float, delta: float, h_top: float, delta_lo: float
 ) -> tuple[float, float]:
@@ -667,6 +719,8 @@ def lid_rates(
     delta_lo: float,
     heating: float,
     F_open_total: float | None = None,
+    front: float = 1.0,
+    dh_melt: float = 0.0,
 ) -> LidRates:
     """Assemble the lid rates and the fluid flux at one state.
 
@@ -685,8 +739,17 @@ def lid_rates(
     F_open_total : float or None
         Open part of the surface loss per total area [W/m^2] (:func:`open_part_total`):
         ``F_top = w F_s + F_open_total``. None: ``F_top = w F_s + (1 - w) F_grid``.
+    front : float
+        Factor [0, 1] of the rate: 0 over a solid cell, which has no front to move.
+    dh_melt : float
+        Least heat [J/kg] a melting lid base takes from the surplus ``F_b - q_b``. The part that
+        the base does not take, ``1 - (H_f - H_b) / (rho dh_melt)``, warms the fluid.
     """
-    r, stop = stefan_rate(surf.q_b, F_b, rho, (H_f - H_b) / rho, delta, h_top, delta_lo)
+    dh = (H_f - H_b) / rho
+    if F_b > surf.q_b:
+        dh = max(dh, dh_melt)
+    r, stop = stefan_rate(surf.q_b, F_b, rho, dh, delta, h_top, delta_lo)
+    r *= front
     E_ph = delta_lo * hv.profile_heat(0.0, surf.T_s, T_b)
     relax = (1.0 - w) / LID_TAU_HIDDEN
     ddelta = w * r - relax * (delta - delta_lo)
