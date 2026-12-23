@@ -599,31 +599,42 @@ def test_order_changes_for_every_approach_to_the_largest_step(binding, limits_se
     assert max(stretches) <= 6
 
 
-def test_order_changes_with_a_forcing_in_phase_with_the_limit(binding):
-    """y' = a (t + 0.47 sin(2 pi t / 3 + 5)), steps of 1: a forcing with a period of 3 steps.
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    'a, part, phase, steps, bound',
+    [(2.5e-9, 0.47, 5.0, 300, 2e-8), (8.36e-9, 0.903, 2.136, 150, 3e-8)],
+)
+def test_a_forcing_in_phase_with_the_limit_keeps_order_two(
+    binding, a, part, phase, steps, bound
+):
+    """y' = a (t + part sin(2 pi t / 3 + phase)), steps of 1: a forcing with a period of 3 steps.
 
-    CVODE asks for order 2 only at the decisions where the forcing favours it. A limit that
-    repeats after 3 steps can equal the step at just these decisions; the run then stays at
-    order 1 with an error 47 times larger. The solution is an elementary integral.
+    First case: CVODE asks for order 2 only at the decisions where the forcing favours it. A
+    limit that repeats after 3 steps can equal the step at just these decisions; the run then
+    stays at order 1 with an error of 3.75e-7. Second case: order 1 often permits a longer step
+    than order 2, but the limit allows neither. If CVODE may then go back to order 1, it does so
+    16 times and the error is 2.6e-7. The solution is an elementary integral.
     """
-    a, w, end, low = 2.5e-9, 2.0 * np.pi / 3.0, 300.0, []
+    w, log = 2.0 * np.pi / 3.0, []
 
     def rhs(t, y, d):
         """Grow with the time, with a wave on top."""
-        d[0] = a * (t + 0.47 * np.sin(w * t + 5.0))
+        d[0] = a * (t + part * np.sin(w * t + phase))
 
     def root(t, y, g):
-        """Keep the order of each step; no event."""
+        """Keep the order and the number of failed error tests of each step; no event."""
         g[0] = 1.0
-        low.append(binding._counter(solver._mem, 'LastOrder') == 1)
+        log.append([binding._counter(solver._mem, k) for k in ('LastOrder', 'NumErrTestFails')])
 
     solver = binding.CVODE(
         rhs, rtol=1e-8, atol=1e-8, rootfn=root, order=2, max_step_size=1.0, free_order=True
     )  # fmt: skip
-    result = solver.solve([0.0, end], np.zeros(1))
-    exact = a * (0.5 * end**2 + 0.47 / w * (np.cos(5.0) - np.cos(w * end + 5.0)))
-    assert result.flag == 0 and np.mean(low) < 0.05
-    assert abs(result.values.y[-1, 0] - exact) < 2e-8  # 3.75e-7 at order 1
+    result = solver.solve([0.0, steps], np.zeros(1))
+    exact = a * (0.5 * steps**2 + part / w * (np.cos(phase) - np.cos(w * steps + phase)))
+    orders, fails = np.array(log).T
+    assert result.flag == 0 and np.mean(orders == 1) < 0.05
+    assert not np.any((np.diff(orders) < 0) & (np.diff(fails) == 0))  # no return to order 1
+    assert abs(result.values.y[-1, 0] - exact) < bound
 
 
 @settings(max_examples=60, deadline=None)
