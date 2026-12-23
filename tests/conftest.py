@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import gc
 import importlib.resources
+import json
 import logging
 import os
+import platform
 import sys
 import warnings
 from contextlib import AbstractContextManager, contextmanager
@@ -352,6 +354,30 @@ def keep_energy_trace(monkeypatch):
     from aragog.solver.entropy_solver import EntropySolver
 
     monkeypatch.setattr(EntropySolver, 'keep_energy_trace', True)
+
+
+@pytest.fixture
+def stored_marks(request):
+    """Return ``marks(name, data)``, the solver points that a validation plot draws.
+
+    Step positions and errors near round-off differ between platforms, so the plot reads them
+    from ``tests/validation/data/<name>.json``. With ``--validation-plots`` the file is first
+    written from ``data``, the points of this run (lists of numbers, kept to 4 digits).
+    """
+
+    def short(x):
+        return [short(v) for v in x] if hasattr(x, '__len__') else float(f'{x:.4g}')
+
+    def marks(name, data):
+        path = Path(__file__).parent / 'validation' / 'data' / f'{name}.json'
+        if request.config.getoption('--validation-plots') is not None:
+            rows = {'platform': f'{platform.system()} {platform.machine()}'}
+            rows |= {k: short(v) for k, v in data.items()}
+            body = ',\n'.join(f'{json.dumps(k)}: {json.dumps(v)}' for k, v in rows.items())
+            path.write_text('{\n' + body + '\n}\n')
+        return json.loads(path.read_text())
+
+    return marks
 
 
 @pytest.fixture

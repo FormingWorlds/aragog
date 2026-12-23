@@ -76,7 +76,9 @@ def _temperatures(eos, s):
 @pytest.mark.reference_pinned
 @pytest.mark.timeout(240, method='signal')
 @pytest.mark.usefixtures('keep_energy_trace')
-def test_steps_after_a_sudden_change_follow_the_closed_form_count(eos, validation_plot):
+def test_steps_after_a_sudden_change_follow_the_closed_form_count(
+    eos, validation_plot, stored_marks
+):
     """4,000 yr after a sudden change take 2,300 steps less than at 1 yr, with the same state.
 
     The limit is 1, 2, 4 and 8 yr up to 800, 1,600, 3,200 and 4,000 yr: 800 + 400 + 400 + 100
@@ -112,23 +114,25 @@ def test_steps_after_a_sudden_change_follow_the_closed_form_count(eos, validatio
     )
     assert np.abs(T_ref[:, -1] - T_ref[:, 0]).max() > 1e-2  # the call did change the state
 
+    at = [*np.linspace(1.0, end - 10.0, 45), *(t + d for t, _, _ in log[1:] for d in (-9, 9))]
+    data = {}
+    for name, s in (('old', old), ('new', new)):
+        ends, (x, dT) = _step_ends(s), error[name]
+        some = np.unique(np.searchsorted(ends[:-1], at))
+        data[f'{name}_step'] = ends[some], np.diff(ends)[some - 1]
+        data[f'{name}_error'] = x[x > 0], np.maximum(dT[x > 0], 1e-12)
+    marks = stored_marks('rate_cap_steps_after_a_change', data)
+
     def figure():
         import matplotlib.pyplot as plt
 
         fig, (top, low) = plt.subplots(2, 1, figsize=(5.4, 5.2), sharex=True)
-        for s, name, label, color in (
-            (old, 'old', '1 yr limit', 'C0'),
-            (new, 'new', 'limit follows the state', 'C1'),
+        for name, label, color in (
+            ('old', '1 yr limit', 'C0'),
+            ('new', 'limit follows the state', 'C1'),
         ):
-            ends = _step_ends(s)
-            at = [
-                *np.linspace(1.0, end - 10.0, 45),
-                *(t + d for t, _, _ in log[1:] for d in (-9, 9)),
-            ]
-            some = np.unique(np.searchsorted(ends[:-1], at))
-            top.plot(ends[some], np.diff(ends)[some - 1], color=color, label=label)
-            x, dT = error[name]
-            low.plot(x[x > 0], np.maximum(dT[x > 0], 1e-12), color=color)
+            top.plot(*marks[f'{name}_step'], color=color, label=label)
+            low.plot(*marks[f'{name}_error'], color=color)
         x = np.linspace(0.0, end, 61)
         text = plt.rcParams['text.color']
         top.plot(
@@ -242,7 +246,9 @@ def _blind(monkeypatch):
 @pytest.mark.physics_invariant
 @pytest.mark.reference_pinned
 @pytest.mark.usefixtures('keep_energy_trace')
-def test_no_step_jumps_over_a_zone_at_a_phase_boundary(eos, monkeypatch, validation_plot):
+def test_no_step_jumps_over_a_zone_at_a_phase_boundary(
+    eos, monkeypatch, validation_plot, stored_marks
+):
     """A column crosses the solidus, or the liquidus, after its limit rose to 99 yr.
 
     From ``T_FAST`` on the column cools 1000 times faster, and it slows down 20 times in a zone
@@ -290,22 +296,29 @@ def test_no_step_jumps_over_a_zone_at_a_phase_boundary(eos, monkeypatch, validat
         return g
 
     monkeypatch.setattr(es._PhaseBoundarySegmentRoot, 'components', blind)
-    worst = {b: max(runs(b), key=lambda r: r[0]) for b in kept}
-    assert max(state for state, _, _ in worst.values()) > 30.0
+    jumps = {b: list(runs(b)) for b in kept}
+    assert max(state for b in jumps for state, _, _ in jumps[b]) > 30.0
+
+    def shown(t, S):
+        i = np.unique(np.searchsorted(t, T_FAST + np.arange(-40.0, 450.0, 20.0)))
+        return t[i] - T_FAST, S[i]
+
+    data = {b: [shown(*r[b][-1][2][:2]) for r in (kept, jumps)] for b in kept}  # start 230
+    marks, exact = stored_marks('rate_cap_crossing_after_a_raise', data), path(230.0)
 
     def figure():
         import matplotlib.pyplot as plt
 
         fig, axes = plt.subplots(2, 1, figsize=(5.4, 6.2), sharex=True)
-        for ax, (boundary, (_, _, (t_no, S_no, exact))) in zip(axes, worst.items()):
-            t, S = next(r[2][:2] for r in kept[boundary] if np.array_equal(r[2][2], exact))
+        for ax, boundary in zip(axes, kept):
             ax.plot(times[::400] - T_FAST, exact[::400], '-', lw=1.0, color='C0', label='exact')
-            for t, S, mark, color, label in (
-                (t, S, 'o', 'C1', 'limit follows the state'),
-                (t_no, S_no, 's', 'C2', 'no fall and no events'),
+            for (t, S), mark, color, label in zip(
+                marks[boundary],
+                'os',
+                ('C1', 'C2'),
+                ('limit follows the state', 'no fall and no events'),
             ):
-                show = np.unique(np.searchsorted(t, T_FAST + np.arange(-40.0, 450.0, 20.0)))
-                ax.plot(t[show] - T_FAST, S[show], mark, ms=4, color=color, label=label)
+                ax.plot(t, S, mark, ms=4, color=color, label=label)
             ax.axhline(0.0, ls='--', lw=0.8, color=plt.rcParams['text.color'])
             ax.set(ylabel=rf'$S - S_\mathrm{{{boundary[:3]}}}$ [J/kg/K]')
             ax.set(xlim=(-50, 450), ylim=(-150, 300))

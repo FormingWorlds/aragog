@@ -457,7 +457,7 @@ From $800\text{ yr}$ on both curves must stay below the dashed tolerance line.
     - Reference: closed form of the raise times and the step count; $1\text{ yr}$ steps at rtol $10^{-9}$ for the temperatures
     - Tolerance: raise times $10^{-3}\text{ yr}$, steps saved $2300 \pm 2\,\%$, $\|T - T_{\text{ref}}\|_\infty \le 10^{-5}\text{ K}$ at every output time from $800\text{ yr}$ on, equal states bit by bit before
     - Test id: `tests/test_step_limit_smoke.py::test_steps_after_a_sudden_change_follow_the_closed_form_count`
-    - Command: `ARAGOG_TEST_EOS_DIR=... pytest tests/test_step_limit_smoke.py` (add `--validation-plots` to write the plot pair)
+    - Command: `ARAGOG_TEST_EOS_DIR=... pytest tests/test_step_limit_smoke.py` (add `--validation-plots` to write the plot pair and the drawn solver points in `tests/validation/data/rate_cap_steps_after_a_change.json`)
 
 **Why the growing limit needs the change of order.**
 The rule has two parts: the limit grows with the time since the change, and CVODE gets a slightly different step length on every second step while it is at order 1 ([How the limit follows the state](../Explanations/phi_step_cap_rationale.md#how-the-limit-follows-the-state-inside-a-segment)).
@@ -510,7 +510,7 @@ Whether this happens depends on where the steps land: 8 of 16 start distances ga
     - Reference: closed form $\int \mathrm{d}S / w(S - S_b) = \int r(t)\,\mathrm{d}t$, with the loss rate $r(t)$ and its share $w$ near the boundary $S_b$
     - Tolerance: end state $0.1\text{ J/(kg K)}$ (observed $0.011$ at the solidus, $0.035$ at the liquidus), time of the crossing $0.05\text{ yr}$ (observed $0.006$ and $0.015\text{ yr}$); at least 1 run without the events must be wrong by more than $30\text{ J/(kg K)}$
     - Test id: `tests/test_step_limit_smoke.py::test_no_step_jumps_over_a_zone_at_a_phase_boundary`
-    - Command: `ARAGOG_TEST_EOS_DIR=... pytest tests/test_step_limit_smoke.py -k jumps_over` (add `--validation-plots` to write the plot pair)
+    - Command: `ARAGOG_TEST_EOS_DIR=... pytest tests/test_step_limit_smoke.py -k jumps_over` (add `--validation-plots` to write the plot pair and the drawn solver points in `tests/validation/data/rate_cap_crossing_after_a_raise.json`)
 
 ### Full solidification without solver stalling
 
