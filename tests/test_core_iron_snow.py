@@ -470,10 +470,10 @@ def test_the_end_state_check_names_cold_and_inverted_shells():
 @pytest.mark.physics_invariant
 def test_the_end_state_check_closes_sulfur_and_mass():
     """The check of every knot stops when the sulfur of the shells differs from that of the start
-    by 1e-11 of it, or the mass of the core by 1e-12."""
+    by 2e-12 of it, or the mass of the core by 2e-13."""
     col, f = _column([1.0] * 3, 0.02), np.zeros(3)
     snow._check(col, 0.06, 3.0, f, 0.0)
-    for share in (-1e-11, 1e-11):
+    for share in (-2e-12, 2e-12):
         with pytest.raises(snow.ShellStateError, match='sulfur does not close'):
             snow._check(col, 0.06 * (1.0 + share), 3.0, f, 0.0)
         with pytest.raises(snow.ShellStateError, match='mass does not close'):
