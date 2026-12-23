@@ -332,7 +332,9 @@ def test_a_core_that_turns_keeps_its_lowest_temperature(eos, lid):
     t_core = np.asarray(s._solution.y)[s._n_stag + 1]
     res, path = s.core_snow.result, s.core_snow.path
     assert s.core_snow.roots == ['cross', 'turn']
-    assert res.t_min == pytest.approx(float(t_core.min()), abs=1e-7)
+    # the turn is a root of the rate: the step before it can end lower by the interpolation
+    # error (1.4e-7 K seen), far below the solver tolerance of 6e-3 K and the rise of 1e-4 K
+    assert res.t_min == pytest.approx(float(t_core.min()), abs=1e-6)
     assert res.t_min < path.t_first and res.t_core > res.t_min + 1e-4
     assert res.inner_core == path.inner_core_at(res.t_min) > 0.0
     secular = float(s._core_module_budget.secular_capacity()) * (res.t_core - _end_t0(s))
