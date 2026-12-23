@@ -1591,6 +1591,53 @@ class TestLidStart:
         want = float(np.trapezoid(np.asarray(s._lid_hv.H(T)), z))
         assert got[-1] == pytest.approx(want, rel=1e-4, abs=1e-4 * abs(y[-1]))
 
+    @pytest.mark.parametrize('open_part', [False, True], ids=['closed', 'open part'])
+    def test_a_fitted_start_runs_as_the_fitted_state_itself(self, open_part):
+        """The step limits and the reference of the open part read the start after the fit: a
+        solve from a lid of 0.92 top cells ends at the same time and state, and with the same
+        reference temperature, as one from the fitted state, with an entropy cap of 0.01."""
+        ends, kw = [], {}
+        if open_part:
+            kw = dict(outer=4, F_atm=5.0e3, surface_temperature=900.0)
+            kw |= dict(open_lid_flux=5.0e3, open_surface_slope=200.0)
+            kw |= dict(open_skin_conductance=200.0, open_lid_conductance=200.0)
+        for fit_first in (False, True):
+            s = _solver(entropy_eos_copy(EOS_DIR), end=1.0, thin=True, **kw)
+            s.parameters.energy.entropy_step_cap = 0.01
+            S, h = s._lid_S_sol + 60.0, s._lid_h_top
+            s.set_initial_lid(0.92 * h, _lid_E(s, 0.92 * h))
+            s.set_initial_entropy(S)
+            if fit_first:
+                if open_part:
+                    s._set_lid_open_reference(s._S0)
+                y = s._lid_fit_start(0.0, s._S0)
+                s.set_initial_lid(float(y[-2]), float(y[-1]))
+                s.set_initial_entropy(y[:-2])
+            given = s._S0.copy()
+            s.solve()
+            np.testing.assert_array_equal(s._S0, given)
+            ends.append((s._solution.t[-1], s._solution.y[:, -1], s._lid_T_m0))
+        assert ends[0][0] == pytest.approx(ends[1][0], rel=1e-6, abs=0.0) and ends[0][0] < 1.0
+        np.testing.assert_allclose(ends[0][1], ends[1][1], rtol=1e-9)
+        assert ends[0][2] == ends[1][2]
+
+    def test_a_fit_that_leaves_the_top_node_outside_the_table_is_refused(self):
+        """A lid of 1 top cell with a 300 K surface leaves so cold a rest that the surface node
+        lies below the EOS table: the solve refuses it."""
+        s = _solver(entropy_eos_copy(EOS_DIR), end=1.0)
+        s.set_initial_lid(s._lid_h_top, _lid_E(s, s._lid_h_top, 300.0))
+        s.set_initial_entropy(3050.0)
+        with pytest.raises(ValueError, match='leaves the EOS table'):
+            s.solve()
+
+    def test_a_top_cell_without_room_below_the_growth_stop_is_refused(self):
+        """On cells so thick that the lid at its growth stop holds the whole spherical volume of
+        the top cell, the setup refuses the lid."""
+        s = _solver(entropy_eos_copy(EOS_DIR), n_nodes=4, lid_handover_cells=1)
+        s.parameters.mesh.inner_radius = 2.5e6
+        with pytest.raises(ValueError, match='no room below the growth stop'):
+            s.reset()
+
     def test_a_lid_at_or_below_the_growth_stop_is_not_changed(self, fitted):
         """The start state is returned as it is up to the growth stop."""
         s = fitted
@@ -1685,3 +1732,30 @@ class TestLidStart:
         s.set_initial_lid(delta, _lid_E(s, delta))
         with pytest.raises(ValueError, match='growth stop'):
             s.set_initial_entropy(3050.0)
+
+
+@pytest.mark.smoke
+@needs_eos
+@pytest.mark.parametrize('fault', [0.0, 1e-9])
+def test_the_energy_check_of_an_insulated_column_allows_only_round_off(monkeypatch, fault):
+    """A column with no heat at its boundaries that moves heat inside has a residual of
+    round-off, far above 1e-6 of its boundary powers: the check passes it, and still refuses
+    1e-9 of the inner heat flow."""
+    s = _solver(entropy_eos_copy(EOS_DIR), end=0.01, outer=4, F_atm=0.0, thin=True)
+    s.set_initial_lid(0.5, _lid_E(s, 0.5))
+    s.set_initial_entropy(s._lid_S_sol + np.linspace(61.0, 60.0, s._n_stag))
+    powers = type(s)._step_powers
+
+    def faulty(self, t, state):
+        P = powers(self, t, state)
+        P[6] += fault * np.max(np.abs(self.state._heat_flux)) * self._lid_area
+        return P
+
+    monkeypatch.setattr(type(s), '_step_powers', faulty)
+    if fault:
+        with pytest.raises(RuntimeError, match='energy residual'):
+            s.solve()
+    else:
+        s.solve()
+        ei = s._solution.energy_integrals
+        assert s._solution.status == 0 and ei['F_int'] == 0.0
