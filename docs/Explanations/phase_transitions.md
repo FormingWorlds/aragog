@@ -31,6 +31,7 @@ Limits:
 
 - With a width of 0 the weight is 1 on the closed interval $0 \le g \le 1$, so the blended properties on a boundary, and their slopes, are those of the mixture. A configuration cannot set this width; a direct call can.
 - The rule acts only where the entropy equals the boundary value to the last bit. At every other entropy the slopes do not depend on it.
+- Where the solidus lies exactly on an entropy node of the solid table, the JAX lookups take the slope of the table cell above the node, not that of the pure-phase cell below it. At the edge of a table they take half the slope of the last cell.
 
 **Where this is checked.** [Validation: Numerics](../Validation/numerics.md#slopes-in-entropy-on-the-solidus-and-the-liquidus).
 
