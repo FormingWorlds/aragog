@@ -105,7 +105,7 @@ Without the width line, the script runs at the default width 0.01 and prints `st
 ### The step limit after a sudden change
 
 The same script shows [how the limit follows the state](../Explanations/phi_step_cap_rationale.md#how-the-limit-follows-the-state-inside-a-segment) after a sudden change.
-Set `end_time=4.0e3`, `max_steps=5000` and `outer_boundary_value=1.0e4`, and replace the lines from `solver.set_initial_entropy(...)` on with a mushy start whose top cell is $60\ \mathrm{J\,kg^{-1}\,K^{-1}}$ colder:
+Set `end_time=4.0e3`, `max_steps=5000` and `outer_boundary_value=1.0e4`, and replace the lines from `solver.set_initial_entropy(...)` on with a mushy start whose top cell has $60\ \mathrm{J\,kg^{-1}\,K^{-1}}$ less entropy than the others:
 
 ```python
 s_liq = np.asarray(eos.liquidus_entropy(p_stag)).ravel()
@@ -115,11 +115,11 @@ solver.set_initial_entropy(s_0)
 solver.solve()
 sol = solver.solution
 print(f'steps={sol.get("cvode_nst")}')
-for time, event, limit in sol.segments:
+for time, event, limit in sol.get('segments', []):
     print(f'{time:7.1f} yr  {event:8s}  step limit {limit:.1f} yr')
 ```
 
-It prints 2105 steps and the segments below; with `phase_boundary_cap='fixed'` the same call takes 4399 steps of at most $1\ \mathrm{yr}$.
+It prints 2105 steps and the segments below; with `phase_boundary_cap='fixed'` the same call takes 4399 steps of at most $1\ \mathrm{yr}$ and has no segments.
 The name `rate` marks a segment that starts because the limit has changed.
 
 ```text

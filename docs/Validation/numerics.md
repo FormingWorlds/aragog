@@ -429,14 +429,15 @@ If the limit never grows, a long call takes one step per year.
 If it grows too fast, the temperatures drift away from the right answer.
 
 **What it tests.**
-A 12-node mushy column loses $10^4\text{ W/m}^2$ at its surface.
-Its top cell is then made $5\text{ J/(kg K)}$ colder at once, and the run continues for $4000\text{ yr}$.
+A 12-node mushy column loses $10^4\text{ W/m}^2$ at its surface for $100\text{ yr}$.
+Then the entropy of its top cell drops by $5\text{ J/(kg K)}$ at once, and the run continues for $4000\text{ yr}$.
 The limit must double at $800$, $1600$ and $3200\text{ yr}$, the times at which $1/400$ of the time since the change reaches $2$, $4$ and $8\text{ yr}$.
-Together these limits need $800 + 400 + 400 + 100 = 1700$ steps instead of $4000$.
+Steps as long as the limit would number $800 + 400 + 400 + 100 = 1700$ instead of $4000$.
+CVODE takes some shorter steps in both runs, so the test checks the difference of $2300$.
 More tests in the same file check the limit when the cooling speeds up, and 2 kinds of calls that must not change at all: a call that starts at $90\text{ yr}$ or more, and a call that ends before the first raise.
 
 **How we know the right answer.**
-The times and the step count follow from the rule by hand.
+The times and the number of saved steps follow from the rule by hand.
 The temperatures come from the same column with a $1\text{ yr}$ limit for the whole call and an rtol of $10^{-9}$.
 
 **Why it matters.**
@@ -452,18 +453,19 @@ A pass shows a red staircase that stays below the dotted line.
 The lower panel shows the largest temperature error over the depth, in the same colours.
 Up to $800\text{ yr}$ both runs take the same steps, so the short peak at the start, the sudden change itself, belongs to both.
 From $800\text{ yr}$ on both curves must stay below the dashed tolerance line.
+The drawn points come from a stored run, because the step positions and errors near round-off differ between platforms; the test itself checks the live run.
 
 ??? info "Test details"
-    - Reference: closed form of the raise times and the step count; $1\text{ yr}$ steps at rtol $10^{-9}$ for the temperatures
-    - Tolerance: raise times $10^{-3}\text{ yr}$, steps saved $2300 \pm 2\,\%$, $\|T - T_{\text{ref}}\|_\infty \le 10^{-5}\text{ K}$ at every output time from $800\text{ yr}$ on, equal states bit by bit before
+    - Reference: closed form of the raise times and the saved steps; $1\text{ yr}$ steps at rtol $10^{-9}$ for the temperatures. The 2 compared runs use rtol $10^{-6}$. All 3 runs use a Newton coefficient of $10^{-4}$ and a new linear solver setup in each step, so that the limit sets the step
+    - Tolerance: raise times $10^{-3}\text{ yr}$, steps saved $2300 \pm 2\,\%$, $\|T - T_{\text{ref}}\|_\infty < 10^{-5}\text{ K}$ at the output times from $800\text{ yr}$ on that the runs share, equal states bit by bit before
     - Test id: `tests/test_step_limit_smoke.py::test_steps_after_a_sudden_change_follow_the_closed_form_count`
     - Command: `ARAGOG_TEST_EOS_DIR=... pytest tests/test_step_limit_smoke.py` (add `--validation-plots` to write the plot pair and the drawn solver points in `tests/validation/data/rate_cap_steps_after_a_change.json`)
 
 **Why the growing limit needs the change of order.**
 The rule has two parts: the limit grows with the time since the change, and CVODE gets a slightly different largest step after each step while it is at order 1 ([How the limit follows the state](../Explanations/phi_step_cap_rationale.md#how-the-limit-follows-the-state-inside-a-segment)).
 The first part alone is not accurate enough.
-All steps then have exactly the same length, and CVODE uses a new order only when the step length changes.
-Round-off decides whether it stays at order 1, so runs that start from almost the same state end with very different errors.
+The steps then have the same length, and CVODE uses a new order only when the step length changes.
+Round-off decides whether it stays at order 1, so runs that start from almost the same state can end with very different errors.
 The table shows this for 3 stored calls of coupled PROTEUS runs, each repeated from 5 starts that differ only by round-off.
 The error is the largest temperature difference from the same call with $1\text{ yr}$ steps and 10 times smaller tolerances.
 The accepted error for these calls is $2 \times 10^{-6}\text{ K}$.
@@ -485,12 +487,19 @@ A step of up to $100\text{ yr}$ could pass such a zone in one stride, and the so
 **What it tests.**
 A 12-node column cools slowly for $42\text{ kyr}$, so its limit grows to $99\text{ yr}$.
 Then it cools 1000 times faster and crosses the solidus, or in a second run the liquidus.
-In a zone $5\text{ J/(kg K)}$ wide at the boundary the cooling is 20 times slower, which holds the column there for some decades.
+Near the boundary the cooling slows down smoothly, over a scale of $5\text{ J/(kg K)}$, and is 20 times slower at the boundary itself; this holds the column there for some decades.
 The test uses 4 start distances for each boundary, because the steps then land at different places.
 
 **How we know the right answer.**
-The cooling rate is a prescribed function of time and of the distance to the boundary.
-The two parts separate, so the distance at each time follows from two integrals without the solver.
+The cooling is prescribed: $\mathrm{d}S/\mathrm{d}t = -r(t)\, w(S - S_b)$, with the loss rate $r > 0$ and its share $w$ at the distance $S - S_b$ from the boundary.
+Time and entropy separate, so
+
+$$
+\int_{S(t)}^{S(0)} \frac{\mathrm{d}S}{w(S - S_b)} = \int_0^t r(u)\,\mathrm{d}u .
+$$
+
+The right side is known in closed form.
+The test sums the left side on a grid of $0.001\text{ J/(kg K)}$ and reads $S(t)$ from it, without the solver.
 
 **Why it matters.**
 A run that misses such a zone solidifies too early, and its heat loss is wrong from there on.
@@ -501,13 +510,15 @@ A run that misses such a zone solidifies too early, and its heat loss is wrong f
 **How to read the plot.**
 The horizontal axis is the time since the cooling speeds up.
 The vertical axis is the entropy above the solidus (top) and above the liquidus (bottom); the dashed line is the boundary.
-The line is the exact answer, with a flat part where the column waits in the slow zone.
+The start is $230\text{ J/(kg K)}$ above the boundary in both panels.
+The line is the exact answer, with an almost flat part where the cooling is slow.
 A pass shows all red points on the line.
 The yellow squares show the same run when the limit cannot fall and no segment ends near a boundary: a long step jumps over the flat part, and the column is then about $59\text{ J/(kg K)}$ too cold.
-Whether this happens depends on where the steps land: 8 of 16 start distances gave the jump.
+Whether this happens depends on where the steps land, so only some of the 4 start distances give the jump.
+The drawn points come from a stored run; the test itself checks the live run.
 
 ??? info "Test details"
-    - Reference: closed form $\int \mathrm{d}S / w(S - S_b) = \int r(t)\,\mathrm{d}t$, with the loss rate $r(t)$ and its share $w$ near the boundary $S_b$
+    - Reference: the prescribed cooling above, with a closed form in time and a numerical integral in entropy
     - Tolerance: end state $0.1\text{ J/(kg K)}$ (observed $0.011$ at the solidus, $0.035$ at the liquidus), time of the crossing $0.05\text{ yr}$ (observed $0.006$ and $0.015\text{ yr}$); at least 1 run without the events must be wrong by more than $30\text{ J/(kg K)}$
     - Test id: `tests/test_step_limit_smoke.py::test_no_step_jumps_over_a_zone_at_a_phase_boundary`
     - Command: `ARAGOG_TEST_EOS_DIR=... pytest tests/test_step_limit_smoke.py -k jumps_over` (add `--validation-plots` to write the plot pair and the drawn solver points in `tests/validation/data/rate_cap_crossing_after_a_raise.json`)

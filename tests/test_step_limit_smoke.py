@@ -98,7 +98,8 @@ def test_steps_after_a_sudden_change_follow_the_closed_form_count(
         s.solve()
     log = new._solution.segments
     assert [n for _, n, _ in log] == ['start', 'rate', 'rate', 'rate']
-    np.testing.assert_allclose([t for t, _, _ in log], [0.0, 800.0, 1600.0, 3200.0], atol=1e-3)
+    raised = [t for t, _, _ in log]
+    np.testing.assert_allclose(raised, [0.0, 800.0, 1600.0, 3200.0], rtol=0.0, atol=1e-3)
     np.testing.assert_allclose([h for _, _, h in log], [1.0, 2.0, 4.0, 8.0], rtol=1e-6)
     saved = old._solution.cvode_nst - new._solution.cvode_nst
     assert old._solution.cvode_nst >= end and saved == pytest.approx(2300, rel=0.02)

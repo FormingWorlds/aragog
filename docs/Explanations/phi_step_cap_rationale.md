@@ -1,6 +1,6 @@
 # Why `phi_step_cap` is a SUNDIALS root function
 
-The `phi_step_cap` parameter limits the per-call change in the mass-weighted mean melt fraction $\Phi_\mathrm{global}$. The user-facing description and configuration recipe are in [How-to: phi_step_cap](../How-to/phi-step-cap.md). This page covers the *design choice*: why a SUNDIALS root function is the right tool for this and what alternatives were considered.
+The `phi_step_cap` parameter limits the per-call change in the mass-weighted mean melt fraction $\Phi_\mathrm{global}$. The user-facing description and configuration recipe are in [How-to: phi_step_cap](../How-to/phi-step-cap.md). This page covers the *design choice*: why a SUNDIALS root function is the right tool for this and what alternatives were considered. It also explains `phase_boundary_cap`, which limits the single steps inside a call close to melting and solidification.
 
 ## The problem
 
@@ -124,30 +124,34 @@ The controller enforces four bounds and regime transitions:
 
 ### How the limit follows the state inside a segment
 
-What happens to the step limit when the state changes suddenly at the call start and then calms down? A new surface flux or a new mesh does this in a coupled run. The first limit is then often $1\ \mathrm{yr}$. The segment roots above look at how far a cell has moved, not at its rate, so they can keep this limit for the whole call. The solver therefore also updates the limit between the roots (`_StepLimit` in `src/aragog/solver/entropy_solver.py`).
+What happens to the step limit when the state changes suddenly at the call start and then calms down? A new surface flux or a new mesh does this in a coupled run. The first limit is then often $1\ \mathrm{yr}$. The segment roots above look at how far a cell has moved, not at its rate, so they can keep this limit for the whole call. In a call whose first limit is below $90\ \mathrm{yr}$, the solver therefore also updates the limit between the roots (`_StepLimit` in `src/aragog/solver/entropy_solver.py`).
 
-An event is the call start, a segment end at one of the roots above, or a fall. $t_e$ is the time of the last event and $H$ the limit there. $h(t)$ is $0.1 \min_i t_{c,i}$ of the present state, without the lower bound of $1\ \mathrm{yr}$. The present limit $c$ changes in two ways:
+$H$ is the limit at the call start or at the last segment end that one of the roots above caused. $c$ is the present limit. $t_e$ is the time of the last such end or of the last fall, whichever is later. $h(t)$ is $0.1 \min_i t_{c,i}$ of the present state, without the lower bound of $1\ \mathrm{yr}$. The limit changes in two ways:
 
-- **Raise.** The limit may grow to
+- **Raise.** While $c < 90\ \mathrm{yr}$, the limit may grow to
 
     $$
     R(t) = \min\!\left(h(t),\; \frac{t - t_e}{400},\; 100\ \mathrm{yr}\right).
     $$
 
-    Once $R$ reaches $2c$, or $99\ \mathrm{yr}$, a new segment starts with $c = R$.
-- **Fall.** When $h(t)$ drops to half of a raised limit, a new segment starts with $c = \max(H, h)$, and $t_e$ moves to this time.
-
-The term $(t - t_e)/400$ keeps each step below $0.25\,\%$ of the time since the sudden change, because the error of the temperature grows with the step.
-
-After a raise, the steps are as long as the limit. CVODE applies a new order of the method only together with a new step size, so such a segment could stay at order 1, where the error is at least ten times larger. While a raised limit is active and the order is 1, the solver lowers it by 0, $10^{-6}$ and $2 \times 10^{-6}$ of its value in turn, one after each step (`free_order` in `src/aragog/solver/cvode.py`). The step size then changes, and the change to order 2 takes effect. The cycle has three steps because CVODE decides on the order on every second step at order 1: a cycle of two could show the same limit at each decision.
+    Once $R$ reaches $2c$, or $99\ \mathrm{yr}$, a new segment starts with $c = R$. The term $(t - t_e)/400$ keeps the raised limit small soon after a sudden change, because the error of the temperature grows with the step.
+- **Fall.** When $h(t)$ drops to half of a raised limit, a new segment starts with $c = \max(H, h)$. $H$ stays as it is, and the time for the next raise counts from here.
 
 As a worked example, take $H = 1\ \mathrm{yr}$ and a state that soon permits $100\ \mathrm{yr}$. The limit doubles at $800$, $1600$, $3200$, $6400$, $12\,800$ and $25\,600\ \mathrm{yr}$ and reaches $99\ \mathrm{yr}$ at $39\,600\ \mathrm{yr}$. A call of $100\ \mathrm{kyr}$ takes about $3600$ steps in place of $100\,000$.
 
 The update has these bounds:
 
-- A limit outside $H$ to $100\ \mathrm{yr}$ stops the run with a `RuntimeError`.
+- A new limit outside $H$ to $100\ \mathrm{yr}$ stops the run with a `RuntimeError`.
 - A call whose first limit is $90\ \mathrm{yr}$ or more has no update.
 - When $\mathrm{d}S/\mathrm{d}t$ cannot be evaluated, the limit stays as it is and the solver logs one warning.
+
+#### Why the largest step changes a little at order 1
+
+How can a constant limit hurt the accuracy? CVODE applies a new order of the method only together with a new step size. When all steps are as long as the limit, the step size does not change, and the method can stay at order 1, whose error is larger. Round-off decides whether this happens.
+
+While a raised limit is active and the last step had order 1, the solver lowers the limit by 0, $10^{-6}$ or $2 \times 10^{-6}$ of its value, in turn from step to step (`free_order` in `src/aragog/solver/cvode.py`). The step size then changes a little, and CVODE can apply the order that its error estimate asks for.
+
+The cycle has three steps for a reason. At order 1, CVODE decides on the order on every second step. A cycle of two could show the same limit at each decision; with three, two decisions in a row see different limits.
 
 **Where this is checked.** See [Steps after a sudden change of the state](../Validation/numerics.md#steps-after-a-sudden-change-of-the-state), which also shows the errors without the change of order, and [Crossing a phase boundary after the limit has grown](../Validation/numerics.md#crossing-a-phase-boundary-after-the-limit-has-grown).
 
