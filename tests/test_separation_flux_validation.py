@@ -25,7 +25,8 @@ G_CELLS = (-1.0, -0.1, 0.0, 1e-9, 0.05, 0.3, 0.6, 0.8, 0.95, 1.0 - 1e-9, 1.0, 1.
 
 def _separation_solver(rheology=False, **energy):
     """The BC 5 table solver with separation on, mixing off and the drag of the mixture."""
-    s = _parity_solver(rheology=rheology, gravitational_separation=True, mixing=False, **energy)
+    energy = {'gravitational_separation': True, 'mixing': False} | energy
+    s = _parity_solver(rheology=rheology, **energy)
     s.parameters.phase_mixed.separation_viscosity = 'mixture'
     s.initialize()
     return s
@@ -153,6 +154,47 @@ def test_the_flux_of_both_paths_scales_with_the_gravity_of_its_own_face():
     s.state.phase_basic._g = gravity
     np.testing.assert_allclose(_mass_flux(s, mush), expected, rtol=1e-12)
     np.testing.assert_allclose(on_jax[1:-1], expected, rtol=1e-9)
+
+
+@pytest.mark.physics_invariant
+def test_no_path_moves_mass_when_separation_is_off():
+    """On a mush whose flux is above 1e-6 kg/m^2/s with gravitational_separation = true, the
+    numpy and the JAX flux are exactly 0 at every node with false."""
+    jax = pytest.importorskip('jax')
+    from aragog.jax.phase import MeshArrays, PhaseParams, compute_fluxes
+
+    for on in (True, False):
+        s = _separation_solver(gravitational_separation=on)
+        mush = np.linspace(0.7, 0.6, s._n_stag)
+        mesh = MeshArrays.from_numpy_mesh(s.evaluator.mesh)
+        args = entropy_eos_jax(), PhaseParams.from_parameters(s.parameters), mesh
+        entropy = jax.numpy.asarray(_profile(s, mush))
+        on_jax = compute_fluxes(entropy, 0.0, *args, jax.numpy.zeros(s._n_stag)).mass_flux
+        for flux in (_mass_flux(s, mush), np.asarray(on_jax)):
+            assert flux.max() > 1e-6 if on else np.all(flux == 0.0)
+
+
+@pytest.mark.parametrize(
+    ('rheology', 'reach'), [(False, (0.0, np.inf)), (True, (1e6, 1e15))], ids=['fixed', 'solid']
+)
+def test_the_setup_refuses_a_law_with_2_peaks(monkeypatch, rheology, reach):
+    """A law with 2 peaks stops the setup of the solver, also when it has them only at solid
+    viscosities that the solid rheology can reach and the configured viscosity is outside."""
+    from aragog.solver.entropy_state import EntropyState
+
+    one_peak = EntropyState.separation_law
+
+    def law_with_2_peaks(self, eta_solid=None):
+        if not reach[0] < eta_solid < reach[1]:
+            return one_peak(self, eta_solid)
+        return lambda x: np.sin(2.0 * np.pi * x) ** 2
+
+    s = _separation_solver(rheology)
+    if rheology:
+        assert not reach[0] < s.state.phase_basic._visc_solid < reach[1]
+    monkeypatch.setattr(EntropyState, 'separation_law', law_with_2_peaks)
+    with pytest.raises(ValueError, match='more than 1 peak.*solid viscosity'):
+        s.initialize()
 
 
 @pytest.mark.physics_invariant
