@@ -347,6 +347,24 @@ def test_a_full_cycle_leaves_the_gravitational_heat_of_the_layers(frozen):
 
 
 @pytest.mark.physics_invariant
+def test_the_heat_of_a_full_cycle_does_not_depend_on_the_latent_heat():
+    """The core gives off as much latent heat on cooling as it takes on melting, also from a
+    lowest temperature between 2 knots: twice the latent heat changes the heat that a full cycle
+    leaves, the gravitational heat of the layers, by under 1e-9 of the latent heat."""
+    budget, left = _budget(EARTH, 0.02), []
+    shells = snow.SnowShells.from_profiles(budget.profiles, budget.melting_curve, n_shells=64)
+    for latent in (L, 2.0 * L):
+        path = snow.SnowPath(shells, 0.02, latent_heat=latent, beta=BETA, step=0.5)
+        t_min = path.t_first - 6.75  # the first iron settles in this interval
+        table = path.table(t_min, t_min, path.t_first)
+        warm = float(path.melt.t[-1]) + 1.0
+        left.append(float(table.heat(warm)) / shells.mass.sum())
+        want = path.released_at(t_min) - latent * path.inner_core_at(t_min)
+        assert left[-1] == pytest.approx(want / shells.mass.sum(), abs=1e-9 * latent)
+    assert left[0] > 100.0 and left[1] == pytest.approx(left[0], abs=1e-9 * L)
+
+
+@pytest.mark.physics_invariant
 @pytest.mark.parametrize('rise', [10.0, 100.0, 'window'])
 def test_crystals_below_the_melting_point_stay(frozen, rise):
     """A core that warms by 10 K, 100 K or to 1 K below the melting of its inner core and cools
@@ -579,6 +597,19 @@ def test_a_resume_that_does_not_fit_its_core_stops():
         _resumed(moved, saved)
     with pytest.raises(ValueError, match='start'):
         state.restore(saved)
+
+
+def test_a_call_with_too_many_crystal_events_stops(frozen):
+    """Each crystal event starts a new part of the call inside the last one, so a call with more
+    than 100 stops with a ValueError before Python ends it with a RecursionError, which is a
+    RuntimeError that a caller takes for a failed solve and repeats."""
+    state = _again(frozen)
+    state.begin_call(frozen.t_min)
+    for _ in range(100):
+        state.root('turn', frozen.t_min)
+    with pytest.raises(ValueError, match='100 crystal events') as stop:
+        state.root('turn', frozen.t_min)
+    assert not isinstance(stop.value, RuntimeError)
 
 
 @pytest.mark.parametrize('bad', [math.nan, math.inf, -math.inf])
