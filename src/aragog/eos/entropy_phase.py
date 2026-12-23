@@ -664,6 +664,8 @@ class EntropyPhaseEvaluator:
         The derivative of :meth:`temperature` in S at fixed P, with the pure-phase slope
         ``T/Cp`` of the single-phase table in place of the bilinear table slope (which is 0
         in a padded or clamped cell). Positive where the single-phase tables increase with S.
+        On the solidus and the liquidus it is the limit from the pure phase, ``T/(2 Cp)``, or
+        that of the mixture at zero smoothing width.
         The CMB closure divides the core cooling rate by it.
         """
         return self._temperature_slope

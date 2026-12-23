@@ -10,13 +10,29 @@ $$
 \phi(P, S) = \mathrm{clip}\!\left(\frac{S - S_\mathrm{sol}(P)}{S_\mathrm{liq}(P) - S_\mathrm{sol}(P)},\ 0,\ 1\right),
 $$
 
-with $S_\mathrm{sol}(P)$ and $S_\mathrm{liq}(P)$ the solidus and liquidus entropies. The clip is implemented as a smooth (rather than hard) transition so that the BDF Jacobian remains continuous through the solidus and liquidus crossings; the analytic clip is
+with $S_\mathrm{sol}(P)$ and $S_\mathrm{liq}(P)$ the solidus and liquidus entropies. The clip is a hard clip, in the NumPy and in the JAX code. So $\phi$ is continuous in $S$, but its slope jumps at both boundaries: it is $1/(S_\mathrm{liq} - S_\mathrm{sol})$ in the mushy zone and 0 outside it. The smooth step of the properties across a boundary comes from the weight $\mathrm{smth}$ of the [two-stage blend](#two-stage-spider-parity-blend), not from $\phi$. The chemical-mixing flux uses its own smooth clip of the melt coordinate ([Two-phase flow](two_phase_flow.md)).
+
+## Slopes in entropy on the solidus and the liquidus
+
+Which slope does a property have in a cell whose entropy lies exactly on the solidus or the liquidus? The slope from the mushy side and the slope from the pure side differ there. Two parts of the solver need one value: the JAX Jacobian, which CVODE uses to solve its implicit step, and the core boundary condition, which divides the core cooling rate by $(\partial T/\partial S)_P$ of the core-mantle boundary (CMB) node.
+
+Aragog takes the slope of the pure phase, because the property lookups read the pure-phase table on a boundary:
+
+- **Lookups of `EntropyEOS_JAX`** (temperature, density, heat capacity, $(\partial T/\partial P)_S$, expansivity). The derivative of $\phi$ in $S$ is 0 on both boundaries, so the derivative of the property is the slope of the pure-phase table.
+- **Blended temperature of the phase evaluator** (`temperature_slope` in the NumPy and in the JAX code). The weight $\mathrm{smth}$ is $\tfrac{1}{2}$ on a boundary. From the pure side the two-phase temperature is constant and only the single-phase term changes, so
 
 $$
-\mathrm{clip}_\mathrm{smooth}(x) = \tfrac{1}{2}\left[\mathrm{softplus}_\beta(x) - \mathrm{softplus}_\beta(x - 1) - 1\right] + \tfrac{1}{2},
+\left(\frac{\partial T}{\partial S}\right)_P = \frac{1}{2}\,\frac{T}{c_p},
 $$
 
-with a sharpness parameter $\beta$ chosen so the smooth and hard clips agree to better than $10^{-3}$ in $\phi$ except in a narrow band of width $\sim 1/\beta$ around 0 and 1.
+with $T$ in K and $c_p$ in J kg$^{-1}$ K$^{-1}$ from the pure-phase table on the boundary. A few widths away from the boundary, in the pure phase, the slope is the full $T/c_p$. From the mushy side the limit is $\tfrac{1}{2}(T_\mathrm{liq} - T_\mathrm{sol})/(S_\mathrm{liq} - S_\mathrm{sol})$.
+
+Limits:
+
+- With a width of 0 the weight is 1 on the closed interval $0 \le g \le 1$, so the blended properties on a boundary, and their slopes, are those of the mixture. A configuration cannot set this width; a direct call can.
+- The rule acts only where the entropy equals the boundary value to the last bit. At every other entropy the slopes do not depend on it.
+
+**Where this is checked.** [Validation: Numerics](../Validation/numerics.md#slopes-in-entropy-on-the-solidus-and-the-liquidus).
 
 ## Phase evaluator
 
