@@ -129,6 +129,32 @@ def test_the_cubic_law_is_the_tanh_law_with_the_weight_16_x2_1_minus_x_2():
     )
 
 
+def test_the_flux_of_both_paths_scales_with_the_gravity_of_its_own_face():
+    """With a gravity that rises from 8 to 12 m/s^2 along the nodes, the numpy and the JAX flux
+    change at each face by the gravity of this face over the constant one."""
+    jax = pytest.importorskip('jax')
+    import equinox as eqx
+
+    from aragog.jax.phase import MeshArrays, PhaseParams, compute_fluxes
+
+    s = _separation_solver()
+    n = s._n_stag
+    mush = np.linspace(0.7, 0.6, n)
+    constant = _mass_flux(s, mush)
+    gravity = np.linspace(8.0, 12.0, n + 1)
+    expected = constant * (gravity / np.ravel(s.state.phase_basic._g))[1:-1]
+    assert np.abs(constant).max() > 1e-6
+
+    mesh = MeshArrays.from_numpy_mesh(s.evaluator.mesh)
+    mesh = eqx.tree_at(lambda m: m.gravity, mesh, jax.numpy.asarray(gravity))
+    args = entropy_eos_jax(), PhaseParams.from_parameters(s.parameters), mesh
+    entropy = jax.numpy.asarray(_profile(s, mush))
+    on_jax = compute_fluxes(entropy, 0.0, *args, jax.numpy.zeros(n)).mass_flux
+    s.state.phase_basic._g = gravity
+    np.testing.assert_allclose(_mass_flux(s, mush), expected, rtol=1e-12)
+    np.testing.assert_allclose(on_jax[1:-1], expected, rtol=1e-9)
+
+
 @pytest.mark.physics_invariant
 def test_a_clear_cell_gives_no_crystals_where_the_melting_interval_is_narrow(monkeypatch):
     """With a melting interval of 0.8 J/kg/K everywhere, a cell 0.008 J/kg/K above its liquidus
