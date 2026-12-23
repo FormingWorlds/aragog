@@ -3088,7 +3088,11 @@ class EntropySolver:
         try:
             S_block = self.entropy_staggered
             S_old = (S_block[:, -1] if S_block.ndim > 1 else S_block).ravel()
-            mass_old = self._mass_flat
+            mesh = self.evaluator.mesh
+            mass_old = (
+                np.asarray(mesh.staggered_effective_density).ravel()
+                * np.asarray(self._volume_flat).ravel()
+            )
         except (AttributeError, TypeError, IndexError):
             return None, None, None
         return (
