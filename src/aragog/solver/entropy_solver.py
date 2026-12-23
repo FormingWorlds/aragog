@@ -4467,9 +4467,9 @@ class EntropySolver:
         """Check the core heat of a call and write its end to the shell state; a failed call
         leaves that of its start."""
         snow = getattr(self, 'core_snow', None)
-        if self.stop_early or self._solution is None or self._core_bc != 'core_module':
+        if snow is None or self.stop_early or self._solution is None:
             return
-        if snow is not None:
+        if self._core_bc == 'core_module':
             self._check_core_heat()
             snow.end_call(self._final_extra_state('T_core'))
 
