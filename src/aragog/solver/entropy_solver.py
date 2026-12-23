@@ -4397,10 +4397,11 @@ class EntropySolver:
         temperature_scale : float
             Kelvin per solver unit of a temperature.
         """
-        if self._core_shell() is None:
+        shell = self._core_shell()
+        if shell is None:
             return None
         end = size - self._n_lid
-        cells = np.broadcast_to(atol, size)[end - self._n_shell() : end]
+        cells = np.broadcast_to(atol, size)[end - shell.n_cells : end]
         return float(cells.min()) * temperature_scale
 
     def set_initial_shell_temperature(self, t_shell: npt.NDArray | None) -> None:
