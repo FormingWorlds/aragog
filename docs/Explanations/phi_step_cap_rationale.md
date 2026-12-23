@@ -143,15 +143,20 @@ The update has these bounds:
 
 - A new limit outside $H$ to $100\ \mathrm{yr}$ stops the run with a `RuntimeError`.
 - A call whose first limit is $90\ \mathrm{yr}$ or more has no update.
-- When $\mathrm{d}S/\mathrm{d}t$ cannot be evaluated, the limit stays as it is and the solver logs one warning.
+- A call without a raise takes the same steps as without the update, unless another event ends it in the very step in which the time first permits a raise.
+- When $\mathrm{d}S/\mathrm{d}t$ or the density cannot be evaluated, the limit stays as it is and the solver logs one warning.
+- Inside the stiff zone $h$ counts a distance of at least $\delta/2$, so it does not see a much narrower layer in which the cooling slows down. Such a layer can be passed in one step, with or without the update. At the default smoothing width, a layer with a half-width of $2.5\ \mathrm{J\,kg^{-1}\,K^{-1}}$ was passed in tests, and one of $5\ \mathrm{J\,kg^{-1}\,K^{-1}}$ was not.
 
-#### Why the largest step changes a little at order 1
+#### Why the solver keeps order 2 at the limit
 
-How can a constant limit hurt the accuracy? CVODE applies a new order of the method only together with a new step size. When all steps are as long as the limit, the step size does not change, and the method can stay at order 1, whose error is larger. Round-off decides whether this happens.
+How can a constant limit hurt the accuracy? CVODE chooses the order that would allow the longest step. When the limit is far below the steps that both orders allow, this choice says nothing about the error, and at the same step order 1 has the larger error. CVODE also uses a new order only together with a new step size. When all steps are as long as the limit, round-off therefore decides which order the run keeps.
 
-While a raised limit is active and the last step had order 1, the solver lowers the limit by 0, $10^{-6}$ or $2 \times 10^{-6}$ of its value, in turn from step to step (`keep_high_order` in `src/aragog/solver/cvode.py`). The step size then changes a little, and CVODE can apply the order that its error estimate asks for.
+While a raised limit is active, the solver removes this chance (`keep_high_order` in `src/aragog/solver/cvode.py`):
 
-The cycle has three steps for a reason. At order 1, CVODE decides on the order on every second step. A cycle of two could show the same limit at each decision; with three, two decisions in a row see different limits.
+- **At order 1** it lowers the limit by 1 to 4 parts in $10^6$, so that the limit never equals the next step. CVODE can then change to order 2 when it asks for it.
+- **At order 2** CVODE keeps its order and its step until a step fails the error test.
+
+The amount at order 1 changes from step to step for a reason. The next step can be as long as the last one, or as long as the limit was one step earlier, and the limit must differ from both.
 
 **Where this is checked.** See [Steps after a sudden change of the state](../Validation/numerics.md#steps-after-a-sudden-change-of-the-state), which also shows the errors without the change of order, and [Crossing a phase boundary after the limit has grown](../Validation/numerics.md#crossing-a-phase-boundary-after-the-limit-has-grown).
 

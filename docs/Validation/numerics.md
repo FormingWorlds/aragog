@@ -434,7 +434,7 @@ Then the entropy of its top cell drops by $5\text{ J/(kg K)}$ at once, and the r
 The limit must double at $800$, $1600$ and $3200\text{ yr}$, the times at which $1/400$ of the time since the change reaches $2$, $4$ and $8\text{ yr}$.
 Steps as long as the limit would number $800 + 400 + 400 + 100 = 1700$ instead of $4000$.
 CVODE takes some shorter steps in both runs, so the test checks the difference of $2300$.
-More tests in the same file check the limit when the cooling speeds up, and 2 kinds of calls that must not change at all: a call that starts at $90\text{ yr}$ or more, and a call that ends before the first raise.
+More tests in the same file check the limit when the cooling speeds up, and 3 kinds of calls that must not change at all: a call that starts at $90\text{ yr}$ or more, a call that ends before the first raise, and a call whose rates permit no raise.
 
 **How we know the right answer.**
 The times and the number of saved steps follow from the rule by hand.
@@ -457,26 +457,26 @@ The drawn points come from a stored run, because the step positions and errors n
 
 ??? info "Test details"
     - Reference: closed form of the raise times and the saved steps; $1\text{ yr}$ steps at rtol $10^{-9}$ for the temperatures. The 2 compared runs use rtol $10^{-6}$. All 3 runs use a Newton coefficient of $10^{-4}$ and a new linear solver setup in each step, so that the limit sets the step
-    - Tolerance: raise times $10^{-3}\text{ yr}$, steps saved $2300 \pm 2\,\%$, $\|T - T_{\text{ref}}\|_\infty < 10^{-5}\text{ K}$ at the output times from $800\text{ yr}$ on that the runs share, equal states bit by bit before
+    - Tolerance: raise times $10^{-3}\text{ yr}$, steps saved $2300 \pm 2\,\%$, $\|T - T_{\text{ref}}\|_\infty < 10^{-5}\text{ K}$ at the 3 raises and at the output times from $800\text{ yr}$ on, equal states bit by bit before; the heat of the call closes to $10^{-8}$ of the surface heat as well as with $1\text{ yr}$ steps
     - Test id: `tests/test_step_limit_smoke.py::test_steps_after_a_sudden_change_follow_the_closed_form_count`
     - Command: `ARAGOG_TEST_EOS_DIR=... pytest tests/test_step_limit_smoke.py` (add `--validation-plots` to write the plot pair and the drawn solver points in `tests/validation/data/rate_cap_steps_after_a_change.json`)
 
-**Why the growing limit needs the change of order.**
-The rule has two parts: the limit grows with the time since the change, and CVODE gets a slightly different largest step after each step while it is at order 1 ([How the limit follows the state](../Explanations/phi_step_cap_rationale.md#how-the-limit-follows-the-state-inside-a-segment)).
+**Why the growing limit needs order 2.**
+The rule has two parts: the limit grows with the time since the change, and the solver keeps CVODE at order 2 while the limit sets the steps ([Why the solver keeps order 2 at the limit](../Explanations/phi_step_cap_rationale.md#why-the-solver-keeps-order-2-at-the-limit)).
 The first part alone is not accurate enough.
-The steps then have the same length, and CVODE uses a new order only when the step length changes.
-Round-off decides whether it stays at order 1, so runs that start from almost the same state can end with very different errors.
+The steps then have the same length, and round-off decides whether CVODE takes them at order 1 or at order 2.
+Runs that start from almost the same state can then end with very different errors.
 The table shows this for 3 stored calls of coupled PROTEUS runs, each repeated from 5 starts that differ only by round-off.
 The error is the largest temperature difference from the same call with $1\text{ yr}$ steps and 10 times smaller tolerances.
 The accepted error for these calls is $2 \times 10^{-6}\text{ K}$.
 
-| Stored call | Growing limit alone [K] | With the change of order [K] | Steps |
+| Stored call | Growing limit alone [K] | With order 2 kept [K] | Steps |
 |---|---|---|---|
 | GJ 9827 d, $100\text{ kyr}$ | $1.5 \times 10^{-6}$ to $7.5 \times 10^{-6}$ | $3.5 \times 10^{-8}$ to $4.4 \times 10^{-8}$ | 3984 in place of 100 342 |
 | 1 Earth mass, $4\text{ kyr}$ | $3.6 \times 10^{-7}$ to $3.2 \times 10^{-5}$ | $3.5 \times 10^{-7}$ to $4.8 \times 10^{-7}$ | 1833 in place of 4117 |
-| 1 Earth mass, $58.6\text{ kyr}$ | $2.2 \times 10^{-7}$ to $2.1 \times 10^{-5}$ | $5.6 \times 10^{-8}$ to $9.3 \times 10^{-8}$ | 3365 in place of 59 246 |
+| 1 Earth mass, $58.6\text{ kyr}$ | $2.2 \times 10^{-7}$ to $2.1 \times 10^{-5}$ | $5.6 \times 10^{-8}$ to $9.3 \times 10^{-8}$ | 3365 in place of 58 717 |
 
-The stored states are not part of the test suite. Two tests in `tests/test_cvode.py` check the change of order: `test_order_can_change_at_the_largest_step` on an equation with a known solution, and `test_order_changes_for_every_approach_to_the_largest_step` from 200 different starts.
+The stored states are not part of the test suite. Three tests in `tests/test_cvode.py` check the order: `test_order_can_change_at_the_largest_step` and `test_a_forcing_in_phase_with_the_limit_keeps_order_two` on equations with a known solution, and `test_order_changes_for_every_approach_to_the_largest_step` from 200 different starts.
 
 ### Crossing a phase boundary after the limit has grown
 
@@ -514,12 +514,12 @@ The start is $230\text{ J/(kg K)}$ above the boundary in both panels.
 The line is the exact answer, with an almost flat part where the cooling is slow.
 A pass shows all red points on the line.
 The yellow squares show the same run when the limit cannot fall and no segment ends near a boundary: a long step jumps over the flat part, and the column is then about $59\text{ J/(kg K)}$ too cold.
-Whether this happens depends on where the steps land, so only some of the 4 start distances give the jump.
+Whether this happens depends on where the steps land, so only some start distances give the jump; the test runs 8 of them for each boundary without the events.
 The drawn points come from a stored run; the test itself checks the live run.
 
 ??? info "Test details"
     - Reference: the prescribed cooling above, with a closed form in time and a numerical integral in entropy
-    - Tolerance: end state $0.1\text{ J/(kg K)}$ (observed $0.011$ at the solidus, $0.035$ at the liquidus), time of the crossing $0.05\text{ yr}$ (observed $0.006$ and $0.015\text{ yr}$); at least 1 run without the events must be wrong by more than $30\text{ J/(kg K)}$
+    - Tolerance: end state $0.1\text{ J/(kg K)}$ (observed $0.011$ at the solidus, $0.035$ at the liquidus), time of the crossing $0.05\text{ yr}$ (observed $0.006$ and $0.015\text{ yr}$); at each boundary at least 1 run without the events must be wrong by more than $30\text{ J/(kg K)}$
     - Test id: `tests/test_step_limit_smoke.py::test_no_step_jumps_over_a_zone_at_a_phase_boundary`
     - Command: `ARAGOG_TEST_EOS_DIR=... pytest tests/test_step_limit_smoke.py -k jumps_over` (add `--validation-plots` to write the plot pair and the drawn solver points in `tests/validation/data/rate_cap_crossing_after_a_raise.json`)
 
