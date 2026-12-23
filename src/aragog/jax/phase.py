@@ -925,6 +925,8 @@ def with_separation_peak(
 
     The peak is None where the law follows the state (solid rheology with the drag viscosity
     of the mixture) or separation is off, also if ``mesh`` holds the peak of another law.
+    ``EntropySolver`` checks that the law has 1 peak; the JAX path does not, so ``params`` must
+    hold the settings that the solver has accepted.
     """
     follows_state = params.rheology.enabled and params.separation_viscosity_mixture > 0.5
     peak = None

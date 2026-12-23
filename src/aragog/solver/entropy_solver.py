@@ -2431,11 +2431,11 @@ class EntropySolver:
     def _check_separation_law(self, eta_solid: npt.NDArray | None = None) -> None:
         """Refuse a separation flux that has more than 1 peak in the melt fraction.
 
-        ``initialize`` checks the tables. Where the solid viscosity of the state enters the drag
-        viscosity (solid rheology with ``separation_viscosity = 'mixture'``) it takes 1 solid
-        viscosity per decade up to 1e12 times that of the melt, where a narrow rheological
-        transition gives a second peak, and the ceiling of the rheology. ``get_state`` then
-        checks the law of the output state.
+        ``initialize`` checks the law of the tables at the configured viscosities. With solid
+        rheology and ``separation_viscosity = 'mixture'`` the law follows the solid viscosity of
+        the state. It keeps 1 peak for every solid that is not softer than the melt if the
+        rheological transition has its centre at a melt fraction of at most 0.7 and a width of
+        0.05 to 0.2, so ``initialize`` checks these limits and ``get_state`` the output state.
 
         Parameters
         ----------
@@ -2445,38 +2445,45 @@ class EntropySolver:
         Raises
         ------
         ValueError
-            From :func:`aragog.separation.check_single_peak`. For the mixture drag also if the
-            rheological transition is narrower than 0.002, which that check does not resolve,
-            or the configured viscosity of the solid is not finite and positive.
+            From :func:`aragog.separation.check_single_peak`; with the mixture drag also for a
+            transition width that is below 0.002 or not finite, for a configured solid viscosity
+            that is not finite and positive, and for a state or a setting outside the limits above.
         """
         phase = self.state.phase_basic
         if not self.state._grav_sep or phase._const_properties:
             return
         mixture = phase._separation_viscosity == 'mixture'
-        if mixture and not phase._phi_width >= 0.002:
-            raise ValueError(
-                'rheological_transition_width must be at least 0.002 with gravitational '
-                f"separation and separation_viscosity = 'mixture', got {phase._phi_width}"
-            )
+        follows_state = mixture and phase._rheology.enabled
+        drag = "gravitational separation and separation_viscosity = 'mixture'"
         if mixture and not 0.0 < phase._visc_solid < np.inf:
             raise ValueError(
-                'phase_solid.viscosity must be finite and positive with gravitational '
-                f"separation and separation_viscosity = 'mixture', got {phase._visc_solid}"
+                f'phase_solid.viscosity must be finite and positive with {drag}, '
+                f'got {phase._visc_solid}'
             )
-        moves = phase._rheology.enabled and mixture
+        solid = phase._visc_solid if eta_solid is None else np.min(eta_solid[1:-1])
+        if follows_state and not solid >= phase._visc_liquid:
+            source = 'phase_solid.viscosity' if eta_solid is None else 'output state'
+            raise ValueError(
+                f'{source} has a solid of {solid:.3g} Pa s, softer than the melt of '
+                f'{phase._visc_liquid:.3g} Pa s; solid rheology with {drag} needs a stiffer solid'
+            )
         if eta_solid is not None:
-            cases = {'the output state': eta_solid[1:-1]} if moves else {}
-        elif moves:
-            decades = phase._visc_liquid * 10.0 ** np.arange(0.5, 12.0)
-            solids = [*decades, 10.0**phase._rheology.viscosity_max_log10]
-            cases = {f'{eta:.1e} Pa s': eta for eta in solids}
-        else:
-            cases = {f'{phase._visc_solid:.1e} Pa s': phase._visc_solid}
+            return
+        narrowest, widest = (0.05, 0.2) if follows_state else (0.002, np.finfo(float).max)
+        if mixture and not narrowest <= phase._phi_width <= widest:
+            raise ValueError(
+                f'rheological_transition_width must be {narrowest} to {widest:.3g} with {drag}'
+                f'{" and solid rheology" * follows_state}, got {phase._phi_width}'
+            )
+        if follows_state and not phase._phi_rheo <= 0.7:
+            raise ValueError(
+                f'rheological_transition_melt_fraction must be at most 0.7 with {drag} and '
+                f'solid rheology, got {phase._phi_rheo}'
+            )
         pressure = self._P_basic_flat[1:-1]
-        latent_heat = np.ravel(phase._eos.latent_heat(pressure))
-        for name, eta in cases.items():
-            law = self.state.separation_law(eta)
-            check_single_peak(law, pressure, latent_heat, f', solid viscosity of {name}')
+        check_single_peak(
+            self.state.separation_law(), pressure, np.ravel(phase._eos.latent_heat(pressure))
+        )
 
     def _validate_rheology_setup(self) -> None:
         """Validate static mesh and parameter invariants once at solver setup."""

@@ -190,10 +190,10 @@ def test_a_peak_that_the_search_does_not_find_is_refused():
     check_single_peak(peak_at(0.88), PRESSURE, LATENT)
 
 
-def test_the_refusal_names_the_face_and_the_setting():
-    """The message gives the pressure of the first bad face and the setting under test."""
-    with pytest.raises(ValueError, match=r'at 1 face\(s\), first at 5 GPa.*, solid 1e19 Pa s'):
-        check_single_peak(several_peaks, PRESSURE, LATENT, ', solid 1e19 Pa s')
+def test_the_refusal_names_the_face():
+    """The message gives the number of bad faces and the pressure of the first one."""
+    with pytest.raises(ValueError, match=r'at 1 face\(s\), first at 5 GPa'):
+        check_single_peak(several_peaks, PRESSURE, LATENT)
 
 
 @pytest.mark.parametrize('at', [0.25, 0.75], ids=['below the peak', 'above the peak'])

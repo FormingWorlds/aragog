@@ -94,15 +94,13 @@ def face_flux(law: Callable, below: Any, above: Any, peak: Any, xp: Any = np) ->
     return xp.where(rises, xp.minimum(supply, intake), xp.maximum(supply, intake))
 
 
-def check_single_peak(
-    law: Callable, pressure: npt.NDArray, latent_heat: npt.NDArray, setting: str = ''
-) -> None:
+def check_single_peak(law: Callable, pressure: npt.NDArray, latent_heat: npt.NDArray) -> None:
     """Raise when :func:`face_flux` gives a wrong heat flux at a face, because ``|law|`` has a
     second peak or because :func:`peak_melt_fraction` does not find its peak.
 
     A dip between 2 peaks is the largest error of the flux between 2 cells. The check takes 1025
-    evenly spaced melt fractions and more next to the solid and to the clear melt, so it can miss
-    a peak that is narrower than 0.001 between them.
+    evenly spaced melt fractions and more next to the solid and to the clear melt. Both errors
+    below are those at these melt fractions; a peak or a dip between 2 of them is not seen.
 
     Parameters
     ----------
@@ -110,14 +108,12 @@ def check_single_peak(
         Flux law, see the module docstring.
     pressure, latent_heat : ndarray, shape (n_faces,)
         Pressure [Pa] and latent heat [J/kg] at the faces.
-    setting : str
-        Text for the message that names the setting under test.
 
     Raises
     ------
     ValueError
-        If the error of the heat flux is above 1e-3 W/m^2, on top of an accepted error of 1e-6
-        of the largest flux at the peak, or if the law is not finite.
+        If a dip changes the heat flux by more than 1e-3 W/m^2, if the search misses the peak by
+        more than 1e-6 of its heat flux plus 1e-3 W/m^2, or if the law is not finite.
     """
     ends = 0.5 ** np.arange(11, 25)  # distances from the solid and from the clear melt
     x = np.sort(np.concatenate([np.linspace(0.0, 1.0, CHECK_GRID), ends, 1.0 - ends]))
@@ -128,14 +124,15 @@ def check_single_peak(
     peak = np.maximum(highest_before[-1], found)
     dip = (np.minimum(highest_before, highest_after) - flux).max(axis=0)
     with np.errstate(invalid='ignore'):
-        error = latent_heat * np.maximum(dip, (1.0 - PEAK_ERROR) * peak - found)
+        peak_shortfall = (1.0 - PEAK_ERROR) * peak - found
+        error = latent_heat * np.maximum(dip, peak_shortfall)
     bad = np.flatnonzero(~(error <= HEAT_ERROR))  # NaN counts as bad
     if bad.size:
         k = bad[0]
         raise ValueError(
             f'the separation flux has more than 1 peak, a peak that is too narrow or a value '
             f'that is not finite over the melt fraction at {bad.size} face(s), first at '
-            f'{pressure[k] / 1e9:.4g} GPa: an error of {error[k]:.3g} W/m^2{setting}. '
+            f'{pressure[k] / 1e9:.4g} GPa: an error of {error[k]:.3g} W/m^2. '
             'The flux between 2 cells needs 1 peak; check the density and phase-boundary tables '
             'and the width of the rheological transition, or set gravitational_separation = false'
         )
