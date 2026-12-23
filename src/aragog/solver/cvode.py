@@ -191,7 +191,8 @@ class CVODE:
 
         CVODE applies a new order only together with a new step size (``cvStep`` in cvodes.c),
         so a run whose steps equal ``max_step_size`` can stay at order 1. ``free_order`` lowers
-        the limit by 1e-6 on every second step of order 1; the order can then change.
+        the limit by 0, 1e-6 and 2e-6 in turn while the order is 1. CVODE decides on the order
+        on every second step there, so two decisions in a row never see the same limit.
         """
         if not available():
             raise ImportError(IMPORT_ERROR)
@@ -314,8 +315,8 @@ class CVODE:
         def root(t, y, g, user):
             """Evaluate the energy ledger and event functions."""
             if self.free_order:
-                odd = _counter(mem, 'LastOrder') == 1 and _counter(mem, 'NumSteps') % 2
-                limit = self.settings['MaxStep'] * (1.0 - 1e-6 * odd)
+                turn = _counter(mem, 'NumSteps') % 3 if _counter(mem, 'LastOrder') == 1 else 0
+                limit = self.settings['MaxStep'] * (1.0 - 1e-6 * turn)
                 _check('CVodeSetMaxStep', cvodes.CVodeSetMaxStep(mem, limit))
             return self.rootfn(t, array(y), g)
 

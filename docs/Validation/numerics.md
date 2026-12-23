@@ -460,7 +460,7 @@ From $800\text{ yr}$ on both curves must stay below the dashed tolerance line.
     - Command: `ARAGOG_TEST_EOS_DIR=... pytest tests/test_step_limit_smoke.py` (add `--validation-plots` to write the plot pair and the drawn solver points in `tests/validation/data/rate_cap_steps_after_a_change.json`)
 
 **Why the growing limit needs the change of order.**
-The rule has two parts: the limit grows with the time since the change, and CVODE gets a slightly different step length on every second step while it is at order 1 ([How the limit follows the state](../Explanations/phi_step_cap_rationale.md#how-the-limit-follows-the-state-inside-a-segment)).
+The rule has two parts: the limit grows with the time since the change, and CVODE gets a slightly different largest step after each step while it is at order 1 ([How the limit follows the state](../Explanations/phi_step_cap_rationale.md#how-the-limit-follows-the-state-inside-a-segment)).
 The first part alone is not accurate enough.
 All steps then have exactly the same length, and CVODE uses a new order only when the step length changes.
 Round-off decides whether it stays at order 1, so runs that start from almost the same state end with very different errors.
@@ -474,7 +474,7 @@ The accepted error for these calls is $2 \times 10^{-6}\text{ K}$.
 | 1 Earth mass, $4\text{ kyr}$ | $3.6 \times 10^{-7}$ to $3.2 \times 10^{-5}$ | $3.5 \times 10^{-7}$ to $4.8 \times 10^{-7}$ | 1833 in place of 4117 |
 | 1 Earth mass, $58.6\text{ kyr}$ | $2.2 \times 10^{-7}$ to $2.1 \times 10^{-5}$ | $5.6 \times 10^{-8}$ to $9.3 \times 10^{-8}$ | 3365 in place of 59 246 |
 
-The stored states are not part of the test suite; `tests/test_cvode.py::test_order_can_change_at_the_largest_step` checks the change of order on an equation with a known solution.
+The stored states are not part of the test suite. Two tests in `tests/test_cvode.py` check the change of order: `test_order_can_change_at_the_largest_step` on an equation with a known solution, and `test_order_changes_for_every_approach_to_the_largest_step` from 200 different starts.
 
 ### Crossing a phase boundary after the limit has grown
 
