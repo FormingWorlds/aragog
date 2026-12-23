@@ -41,7 +41,7 @@ Symbols: $r$ is the radius (m), $\kappa$ the eddy diffusivity (m$^2$ s$^{-1}$), 
 
 ??? info "Test details"
     - Reference: second law of thermodynamics; uniform entropy as the end state of a stirred closed column; decay rate from the eigenvalues of the Jacobian at the uniform state.
-    - Tolerance: spread below $10^{-3}$ J kg⁻¹ K⁻¹ (measured 0); entropy change per output step above $-10^{-6}$ J kg⁻¹ K⁻¹ (measured $-2.1 \times 10^{-9}$ or higher; rise over the run 0.13); enthalpy to $10^{-2}$ J kg⁻¹ (measured $4 \times 10^{-7}$ or less); decay rate to 1 % (measured 0.05 % or less, at 47 yr⁻¹).
+    - Tolerance: spread below $10^{-3}$ J kg⁻¹ K⁻¹ (measured 0); entropy change per output step above $-10^{-6}$ J kg⁻¹ K⁻¹ (measured $-2.2 \times 10^{-9}$ or higher; rise over the run 0.13); enthalpy to $10^{-2}$ J kg⁻¹ (measured $4 \times 10^{-7}$ or less); decay rate to 1 % (measured 0.051 % or less, at 47 yr⁻¹).
     - Discrimination: with the mixing flux on, the spread must exceed 100 J kg⁻¹ K⁻¹ (measured 189, 210 and 229 on 20, 40 and 80 cells) and the entropy must fall by more than 1 J kg⁻¹ K⁻¹ (measured 9.4, 9.5 and 9.6).
     - Test id: `tests/test_mush_heat_flux_validation.py::test_a_closed_mush_relaxes_to_uniform_entropy`
     - Command: `pytest tests/test_mush_heat_flux_validation.py -k closed_mush` (add `--validation-plots` to write the plot pair)
@@ -84,7 +84,7 @@ Symbols: $r$ is the radius (m), $\kappa$ the eddy diffusivity (m$^2$ s$^{-1}$), 
 ![Flux on an isentrope against pressure, and miss of the flux against the distance between the parcels, for convection alone and with the mixing flux](../assets/validation/mush_two_parcels.svg#only-light){ width="100%" }
 ![Flux on an isentrope against pressure, and miss of the flux against the distance between the parcels, for convection alone and with the mixing flux](../assets/validation/mush_two_parcels_dark.svg#only-dark){ width="100%" }
 
-**How to read the plot.** Left: the flux on an isentrope, divided by $\rho\,\kappa\,T\,|A|$, against pressure. This unit is the size of the latent heat terms. Right: the largest relative miss of the flux against the distance between the parcels, for a gradient of $-10^{-5}$ J kg$^{-1}$ K$^{-1}$ m$^{-1}$. Circles and the solid line are convection alone, squares and dashed lines are with the mixing flux. A pass is a line at 0 on the left, and circles that fall with the distance on the right. With the mixing flux the isentrope carries heat downward at about 1 unit, which is 60 MW m$^{-2}$ to 10 GW m$^{-2}$ in this column.
+**How to read the plot.** Left: the flux on an isentrope, divided by $\rho\,\kappa\,T\,|A|$, against pressure. This unit is the size of the latent heat terms. Right: the largest relative miss of the flux against the distance between the parcels, for a gradient of $-10^{-5}$ J kg$^{-1}$ K$^{-1}$ m$^{-1}$. Circles and the solid line are convection alone, squares and dashed lines are with the mixing flux. A pass is a line at 0 on the left, and circles that fall with the distance on the right. With the mixing flux the isentrope carries heat downward at about 1 unit, which is 60 MW m$^{-2}$ to 14 GW m$^{-2}$ in this column.
 
 ??? info "Test details"
     - Reference: the enthalpy that 2 parcels in melt-solid equilibrium exchange, from $\int T\,\mathrm{d}S$ on the tables.
