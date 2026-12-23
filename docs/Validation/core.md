@@ -309,13 +309,13 @@ with $P$ in GPa, $T_m$ the melting temperature and $P_\mathrm{TP}$ and $T_\mathr
 
 **How we know the right answer.** Energy conservation: the core heat change of the call must equal its CMB heat ([core closure](../Explanations/core_bc.md#energy-conservation-and-core-closure)). The bound is $10^{-6}$ for a core without a layer solved alone.
 
-The core cools from 6414.4<!--k:9.t_core_start--> K to 6411.9<!--k:9.t_core_end--> K, through the onset at 6412.4<!--k:9.t_onset--> K. It grows an inner core of 105<!--k:9.r_icb_end_km--> km. The solver runs at an rtol of $10^{-10}$, with atol at its floor of $10^{-8}$. It books the core heat change as the integral of the effective capacity over the integrated change of the core temperature (`CoreEnergyBudget.heat_change`). That change matches the CMB heat that the solver books to 4.53e-07<!--k:9.core_vs_cmb_rel-->, within the bound.
+The core cools from 6414.4<!--k:9.t_core_start--> K to 6411.9<!--k:9.t_core_end--> K, through the onset at 6412.4<!--k:9.t_onset--> K. It grows an inner core of 105<!--k:9.r_icb_end_km--> km. The solver runs at an rtol of $10^{-10}$, with atol at its floor of $10^{-8}$. It books the core heat change as the integral of the effective capacity over the integrated change of the core temperature (`CoreEnergyBudget.heat_change`). That change matches the CMB heat that the solver books to 4.66e-07<!--k:9.core_vs_cmb_rel-->, within the bound.
 
-The CMB heat reconstructed from the 131<!--k:9.n_outputs--> output times by the trapezoid rule matches to 3.5e-03<!--k:9.reconstructed_cmb_max_rel-->. This is the error of that sampling. It falls with order 1.9, 1.6 and 2.0, close to the order 2 of the trapezoid rule (`item9_cvode_onset(output_points=...)`):
+The CMB heat reconstructed from the 131<!--k:9.n_outputs--> output times by the trapezoid rule matches to 3.2e-03<!--k:9.reconstructed_cmb_max_rel-->. This is the error of that sampling. It falls with order 1.6, 1.9 and 2.0, close to the order 2 of the trapezoid rule (`item9_cvode_onset(output_points=...)`):
 
 | Output intervals | 65 | 130 | 260 | 520 |
 |---|---|---|---|---|
-| Error of the reconstructed CMB heat | 1.3e-2 | 3.5e-3 | 1.2e-3 | 2.9e-4 |
+| Error of the reconstructed CMB heat | 9.4e-3 | 3.2e-3 | 8.5e-4 | 2.2e-4 |
 
 **Why it matters.** The core energy ledger of a `core_module` run rests on this closure.
 
@@ -323,7 +323,7 @@ The CMB heat reconstructed from the 131<!--k:9.n_outputs--> output times by the 
 
 **How to read the plot.** Figure 9 shows the solve at rtol $10^{-10}$. The top panel shows core temperature (K) against time (yr). The core cools through the onset temperature. The middle panel shows the core heat lost ($10^{27}$ J), from the heat-content difference and from the time integral of the CMB heat flow. The 2 curves lie on each other. The bottom panel shows their relative difference, the sampling error of the trapezoid rule over the output times, largest at the first outputs. A core temperature that did not follow the CMB heat flow through the onset would separate the curves in the middle panel.
 
-**Known limit.** With finite differences, the CVODE default convergence coefficient and a [fresh Jacobian every step](../Explanations/cvode_jax.md#newton-settings), the residual is larger at rtol $10^{-8}$ than at $10^{-10}$ in these two solves. At the default rtol of $10^{-8}$, the relative difference between the core heat loss and the CMB heat is 9.77e-07<!--k:9.core_vs_cmb_rel_rtol1e-8-->, close to the bound of $10^{-6}$. This residual compares the two heat integrals that the solver records. The bottom panel shows the separate error of the sampled reconstruction.
+**Known limit.** With finite differences, the CVODE default convergence coefficient and a [fresh Jacobian every step](../Explanations/cvode_jax.md#newton-settings), the residual is larger at rtol $10^{-8}$ than at $10^{-10}$ in these two solves. At the default rtol of $10^{-8}$, the relative difference between the core heat loss and the CMB heat is 8.88e-07<!--k:9.core_vs_cmb_rel_rtol1e-8-->, close to the bound of $10^{-6}$. This residual compares the two heat integrals that the solver records. The bottom panel shows the separate error of the sampled reconstruction.
 
 ??? info "Test details"
     - Reference: energy conservation of the core ledger with the quadratic melting curve of section 5 at 1.5 times its $T_{m0}$.
