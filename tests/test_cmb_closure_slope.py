@@ -188,3 +188,28 @@ def test_the_sharp_blend_has_the_mush_slope_at_the_phase_boundaries(consistent_d
     eos_jax = EntropyEOS_JAX(consistent_dir)
     slope, _ = _jax_slope_and_jvp(eos_jax, 1.0e11, _g_to_S(eos_jax, 1.0e11, g), 0.0)
     assert slope == pytest.approx(K_SLOPE, rel=1.0e-12)
+
+
+def _boundary_entropy(eos, P, edge):
+    """The solidus or liquidus entropy at ``P`` as the evaluators compute it: g is exactly 0 or 1."""
+    curve = eos.solidus_entropy if edge == 'solidus' else eos.liquidus_entropy
+    return float(np.ravel(curve(np.atleast_1d(P)))[0])
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('width', [0.0, 0.01])
+@pytest.mark.parametrize('edge', ['solidus', 'liquidus'])
+def test_the_slope_on_a_phase_boundary_is_the_derivative_of_the_blend(
+    consistent_dir, edge, width
+):
+    """Exactly on a boundary the slope and the JAX derivative of the temperature agree: half of
+    ``T/c_p = k`` with smoothing (weight 1/2, the mixture is constant on the pure side), and the
+    mush slope ``k`` at zero width. The sum of both sides is ``k`` at every width."""
+    from aragog.jax.eos import EntropyEOS_JAX
+
+    eos_jax = EntropyEOS_JAX(consistent_dir)
+    S = _boundary_entropy(eos_jax, 1.0e11, edge)
+    slope, dT = _jax_slope_and_jvp(eos_jax, 1.0e11, S, width)
+    expected = K_SLOPE if width == 0.0 else 0.5 * K_SLOPE
+    assert slope == pytest.approx(expected, rel=1.0e-9)
+    assert dT == pytest.approx(expected, rel=1.0e-9)
