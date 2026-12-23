@@ -1899,6 +1899,35 @@ class TestHandOverAtTheStart:
         assert s._lid_init == (2.0, 1.0e6)
 
 
+@needs_eos
+@pytest.mark.smoke
+def test_every_step_limit_starts_from_a_lid_merged_at_the_call_start(monkeypatch):
+    """The start values of the melt fraction, temperature and entropy caps are those of the
+    merged state, here a top cell that the merge freezes."""
+    from aragog.solver import entropy_solver as es
+
+    eos, root, starts = entropy_eos_copy(EOS_DIR), es._PhiCapRootFunction, []
+    monkeypatch.setattr(es, '_PhiCapRootFunction', lambda **kw: starts.append(kw) or root(**kw))
+    for merged in (False, True):
+        s = _solver(eos)
+        n = s._n_stag
+        S = np.append(np.full(n - 1, 3050.0), eos.solidus_entropy(s._P_stag_flat[-1:]) + 60.0)
+        s.set_initial_entropy(S)
+        delta = 0.8 * s._lid_h_top
+        s.set_initial_lid(delta, delta * float(s._lid_hv.H(1200.0)))
+        assert s._lid_root_value(0.0, s._S0) > 0.0
+        if merged:
+            s.set_initial_entropy(s._lid_merge(s._S0)[0][:n])
+            s.set_initial_lid(0.0, 0.0, handover_time=0.0)
+        for cap in ('phi_step_cap', 'temperature_step_cap', 'entropy_step_cap'):
+            setattr(s.parameters.energy, cap, 0.1)
+        s.solve()
+    first, second = starts
+    for name in ('phi0_global', 'phi0_per_cell', 'T0_per_cell', 'S0_per_cell'):
+        np.testing.assert_array_equal(first[name], second[name], err_msg=name)
+    assert first['S0_per_cell'][-1] < S[-1] - 100.0 and first['phi0_per_cell'][-1] == 0.0
+
+
 @pytest.mark.smoke
 @needs_eos
 def test_the_merge_limit_keeps_the_top_cell_above_the_floor_margin():
