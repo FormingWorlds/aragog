@@ -120,8 +120,8 @@ def test_each_face_has_its_own_peak():
 PRESSURE, LATENT = np.array([1e9, 5e9]), np.array([1e6, 1e6])
 
 
-def two_peaks(x):
-    """1 peak on the first face, a second peak of 40 % of the first on the second face."""
+def several_peaks(x):
+    """1 peak on the first face and 3 on the second, with dips of about 20 % between them."""
     j = x * (1.0 - x)
     j[:, 1] *= 0.6 + 0.4 * np.cos(4.0 * np.pi * x[:, 1]) ** 2 + 0.3 * x[:, 1]
     return j
@@ -129,7 +129,11 @@ def two_peaks(x):
 
 @pytest.mark.parametrize(
     'law',
-    [two_peaks, lambda x: -two_peaks(x), lambda x: np.where(x > 0.9, np.nan, x * (1.0 - x))],
+    [
+        several_peaks,
+        lambda x: -several_peaks(x),
+        lambda x: np.where(x > 0.9, np.nan, x * (1.0 - x)),
+    ],
     ids=['second peak', 'second peak, denser melt', 'hole in the table'],
 )
 def test_a_law_without_a_single_peak_is_refused(law):
@@ -168,7 +172,7 @@ def test_a_peak_that_the_search_does_not_find_is_refused():
 def test_the_refusal_names_the_face_and_the_setting():
     """The message gives the pressure of the first bad face and the setting under test."""
     with pytest.raises(ValueError, match=r'at 1 face\(s\), first at 5 GPa.*, solid 1e19 Pa s'):
-        check_single_peak(two_peaks, PRESSURE, LATENT, ', solid 1e19 Pa s')
+        check_single_peak(several_peaks, PRESSURE, LATENT, ', solid 1e19 Pa s')
 
 
 @pytest.mark.parametrize('at', [0.25, 0.75], ids=['below the peak', 'above the peak'])
@@ -188,9 +192,9 @@ def test_the_largest_accepted_dip_is_1e_6_of_the_peak(at):
 def test_a_flux_below_the_heat_floor_is_not_checked():
     """The same 2 peaks pass where the largest heat flux is 2.5e-4 W/m^2, and fail above
     1e-3 W/m^2."""
-    check_single_peak(two_peaks, PRESSURE, np.full(2, 1e-3))
+    check_single_peak(several_peaks, PRESSURE, np.full(2, 1e-3))
     with pytest.raises(ValueError):
-        check_single_peak(two_peaks, PRESSURE, np.full(2, 1e-2))
+        check_single_peak(several_peaks, PRESSURE, np.full(2, 1e-2))
 
 
 def test_a_single_peak_passes():

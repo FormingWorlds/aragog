@@ -12,7 +12,7 @@ Each case below says why the check exists, what it tests, how we know the right 
 
 - $x$ is the melt fraction of a cell, from 0 (solid) to 1 (clear melt). It is $g = (S - S_\mathrm{sol})/(S_\mathrm{liq} - S_\mathrm{sol})$ limited to $[0, 1]$, with $S$ the entropy of the cell and $S_\mathrm{sol}$ and $S_\mathrm{liq}$ the solidus and liquidus entropies at its pressure.
 - $j(x)$ is the flux law at the pressure of a face: the mass flux of rising melt against sinking crystals, in kg m$^{-2}$ s$^{-1}$.
-- The flux at the face state takes $j$ at the mean melt fraction of the 2 cells and weights it with the cell below, as SPIDER does ([Aragog vs SPIDER](../Explanations/spider_comparison.md#separation-flux)). Some cases compute it on the same state as the case to compare with; SPIDER itself does not run.
+- The flux at the face state takes $j$ at 1 melt fraction per face, that of the entropy between the 2 cells (at equal pressure the mean melt fraction of the 2 cells), and weights it with the cell below, as SPIDER does ([Aragog vs SPIDER](../Explanations/spider_comparison.md#separation-flux)). Some cases compute it on the same state as the case to compare with; SPIDER itself does not run.
 - All cases use the drag viscosity of the mixture and crystals of 1 mm radius.
 
 ## A cell gives away only a phase that it holds

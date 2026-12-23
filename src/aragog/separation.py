@@ -100,8 +100,9 @@ def check_single_peak(
     a peak that :func:`peak_melt_fraction` does not find.
 
     The check takes 1025 evenly spaced melt fractions and more next to the solid and to the clear
-    melt. Faces whose largest heat flux is below 1e-3 W/m^2 are not checked: where the melt is
-    denser than the crystals the porosity is close to 0 and the flux is about 1e-9 W/m^2.
+    melt, so it can miss a peak that is narrower than 0.001 between them. Faces whose largest heat
+    flux is below 1e-3 W/m^2 are not checked: where the melt is denser than the crystals the
+    porosity is close to 0 and the flux is about 1e-9 W/m^2.
 
     Parameters
     ----------

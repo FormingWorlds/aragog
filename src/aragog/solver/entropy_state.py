@@ -474,10 +474,7 @@ class EntropyState:
 
     def _separation_flux(self, eta_eff: npt.NDArray | None) -> npt.NDArray:
         """Separation mass flux at the interior faces [kg/m^2/s] (:mod:`aragog.separation`)."""
-        # The interval has the floor of EntropyEOS.melt_fraction, so a cell is clear in both.
-        interval = np.maximum(self._S_liq_stag - self._S_sol_stag, 1.0e-10)
-        position = (self._entropy_staggered - self._S_sol_stag) / interval
-        x = self._phi_sep_stag = np.clip(position, 0.0, 1.0)
+        x = self._phi_sep_stag = np.ravel(self.phase_staggered.melt_fraction())
         law = self.separation_law(None if eta_eff is None else eta_eff[1:-1])
         moves = eta_eff is not None and self.phase_basic._separation_viscosity == 'mixture'
         if self._separation_peak is None or moves:
