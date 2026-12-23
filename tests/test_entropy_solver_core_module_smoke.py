@@ -635,13 +635,10 @@ def test_the_newton_coefficient_of_a_stratified_core_follows_the_tolerance_of_cv
     monkeypatch.setattr(es, '_cvode', stop)
     with pytest.raises(Stop):
         solver.solve()
-    first = (
-        solver._n_stag + 2
-    )  # behind the entropies, the CMB gradient and the core temperature
-    n_shell = solver._core_module_budget.shell.n_cells
-    assert len(seen['atol']) == first + n_shell
-    shell_atol = seen['atol'][first:] * 4034.0  # K per unit of the state (Bower et al. 2018)
-    np.testing.assert_allclose(shell_atol, atol_shell, rtol=1e-12)
+    shell_start = solver._n_stag + 2  # behind the entropies, the CMB gradient and T_core
+    assert len(seen['atol']) == shell_start + solver._core_module_budget.shell.n_cells
+    actual_atol = seen['atol'][shell_start:] * 4034.0  # K per state unit (Bower et al. 2018)
+    np.testing.assert_allclose(actual_atol, atol_shell, rtol=1e-12)
     assert seen['nonlin_conv_coef'] == pytest.approx(coefficient, rel=1e-12)
 
 

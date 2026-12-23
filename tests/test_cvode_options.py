@@ -74,7 +74,7 @@ def test_the_newton_controls_follow_the_jacobian():
     [(1e-7, 1e-4), (1e-8, 1e-3), (1e-9, 1e-2), (1e-11, 1e-2)],
     ids=['solid-mantle', 'melt', 'switch', 'tight'],
 )
-def test_the_coefficient_of_a_stratified_core_keeps_the_newton_error(shell_atol, coefficient):
+def test_the_coefficient_of_a_stratified_core_follows_its_tolerance(shell_atol, coefficient):
     """1e-11 K over the tolerance of the shell cells, and at most 1e-2. Finite differences keep the
     CVODE default for every tolerance."""
     analytic = es._cvode_newton_defaults(np.eye, shell_atol)
@@ -87,35 +87,38 @@ def test_the_coefficient_of_a_stratified_core_keeps_the_newton_error(shell_atol,
 @pytest.mark.physics_invariant
 @settings(deadline=None)
 @given(st.floats(1e-16, 1e3), st.floats(1.0, 1e6))
-def test_the_newton_error_of_a_shell_cell_has_a_limit_at_every_tolerance(atol, factor):
+def test_the_coefficient_times_the_tolerance_has_a_limit_at_every_tolerance(atol, factor):
     """The product of coefficient and tolerance is at most 1e-11 K, and one of the two limits holds.
     A looser tolerance never gives a larger coefficient."""
     coef = es._cvode_newton_defaults(np.eye, atol)['nonlin_conv_coef']
     assert 0.0 < coef <= 1e-2
     assert coef * atol <= 1e-11 * (1 + 1e-12)
-    assert coef == 1e-2 or coef * atol == pytest.approx(1e-11, rel=1e-12)
+    assert coef == 1e-2 or coef * atol == pytest.approx(1e-11, rel=1e-12, abs=0.0)
     assert es._cvode_newton_defaults(np.eye, atol * factor)['nonlin_conv_coef'] <= coef
 
 
 @settings(deadline=None)
 @given(
     n_mantle=st.integers(1, 5),
-    n_shell=st.integers(1, 5),
+    shell=st.lists(st.floats(1e-14, 1e-3), min_size=1, max_size=5),
     n_lid=st.sampled_from([0, 2]),
     scale=st.floats(1.0, 1e4),
-    data=st.data(),
 )
-def test_the_shell_tolerance_is_the_smallest_of_the_shell_cells_in_kelvin(
-    n_mantle, n_shell, n_lid, scale, data
+def test_the_shell_tolerance_is_the_largest_of_the_shell_cells_in_kelvin(
+    n_mantle, shell, n_lid, scale
 ):
     """The entries of the mantle and of the lid states do not count, one value for all components
-    gives that value, and a state in units of ``scale`` kelvin gives ``scale`` times the entry."""
-    shell = data.draw(st.lists(st.floats(1e-14, 1e-3), min_size=n_shell, max_size=n_shell))
-    atol = np.concatenate([np.full(n_mantle, 1e-20), shell, np.full(n_lid, 1e-20)])
-    core = SimpleNamespace(n_cells=n_shell)
-    solver = SimpleNamespace(_core_shell=lambda: core, _n_shell=lambda: n_shell, _n_lid=n_lid)
+    gives that value, and a state in units of ``scale`` kelvin gives ``scale`` times the entry. With
+    the largest entry the coefficient times the tolerance keeps its limit in every shell cell."""
+    atol = np.concatenate([np.full(n_mantle, 1.0), shell, np.full(n_lid, 1.0)])
+    core = SimpleNamespace(n_cells=len(shell))
+    solver = SimpleNamespace(_core_shell=lambda: core, _n_lid=n_lid)
     shell_atol = es.EntropySolver._shell_atol
-    assert shell_atol(solver, atol, atol.size, scale) == pytest.approx(min(shell) * scale)
-    assert shell_atol(solver, shell[0], atol.size, scale) == pytest.approx(shell[0] * scale)
+    assert shell_atol(solver, atol, atol.size, scale) == pytest.approx(
+        max(shell) * scale, abs=0.0
+    )
+    assert shell_atol(solver, shell[0], atol.size, scale) == pytest.approx(
+        shell[0] * scale, abs=0.0
+    )
     solver._core_shell = lambda: None
     assert shell_atol(solver, atol, atol.size, scale) is None

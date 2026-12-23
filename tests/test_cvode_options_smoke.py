@@ -167,10 +167,10 @@ def coupled_run_shell():
     return shell, jax.jit(rates), jax.jit(jax.jacfwd(rates))
 
 
-def _shell_call(shell_programs, start, q_cmb, years, seed):
+def _shell_call(shell_programs, start, q_cmb, years, seed, atol=1e-7):
     """Integrate the shell from the temperatures ``start`` [K], shifted by up to 1e-10 K, with the
-    tolerances of the coupled run (1e-7 K, relative 1e-8) and a limit of 500 steps. Returns the
-    result of the call and the end temperatures [K]."""
+    relative tolerance of the coupled run (1e-8) and by default its absolute one (1e-7 K). The call
+    must end within 500 steps. Returns the end temperatures [K]."""
     from types import SimpleNamespace
 
     shell, rates, derivative = shell_programs
@@ -188,31 +188,40 @@ def _shell_call(shell_programs, start, q_cmb, years, seed):
         start_time=0.0,
         end_time=years,
         y0=1e-10 * np.random.default_rng(seed).uniform(-1.0, 1.0, shell.n_cells),
-        atol=1e-7,
+        atol=atol,
         rtol=1e-8,
         max_step=np.inf,
         rhs=lambda t, y: rates(y + start, q_cmb),
         cvode_jacfn=jacobian,
     )
-    return result, result.y[:, -1] + start
+    assert result.cvode_flag == 0, result.message
+    assert result.t[-1] == years
+    return result.y[:, -1] + start
 
 
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('seed', [1, 3, 4])
-@pytest.mark.parametrize('q_cmb', [20.0e12, 32.1e12], ids=['20 TW', '32.1 TW'])
-def test_a_convecting_core_shell_ends_within_its_step_limit(coupled_run_shell, q_cmb, seed):
+@pytest.mark.parametrize(
+    'q_cmb, atol',
+    [(20.0e12, 1e-7), (32.1e12, 1e-7), (32.1e12, 1e-11)],
+    ids=['20 TW', '32.1 TW', '32.1 TW at 1e-11 K'],
+)
+def test_a_convecting_core_shell_ends_within_its_step_limit(
+    coupled_run_shell, q_cmb, atol, seed
+):
     """On its adiabat, which conducts 18.2 TW, the shell takes the CMB heat flow of the coupled run
     (32.1 TW) or one just above the adiabatic flow for 1400 yr: the call ends within 500 steps, and
-    the heat flow through every face is then the CMB heat flow. Convection runs on a temperature
-    difference of 2e-9 K at the top face, so a larger Newton error switches it off and on."""
+    the heat flow through every face is then the CMB heat flow. The uppermost pair of cells convects
+    on a departure from the adiabat of 2e-9 K, so a larger Newton error switches it off and on. At
+    1e-11 K a coefficient of 1e-3 asks for less than the round-off of the rates."""
     shell = coupled_run_shell[0]
     adiabat = np.asarray(shell.adiabatic_profile(T_CORE))
-    result, end = _shell_call(coupled_run_shell, adiabat, q_cmb, 1400.0, seed)
-    assert result.cvode_flag == 0, result.message
+    end = _shell_call(coupled_run_shell, adiabat, q_cmb, 1400.0, seed, atol)
     np.testing.assert_allclose(shell.face_fluxes(end, T_CORE, q_cmb), q_cmb, rtol=1e-2)
 
 
 @pytest.mark.physics_invariant
+@pytest.mark.reference_pinned
 @pytest.mark.parametrize('seed', [1, 2])
 def test_an_eroding_core_layer_ends_within_its_step_limit(coupled_run_shell, seed):
     """A stable layer of 97 km, 16 K warmer than the adiabat at the CMB, takes 32 TW for 10 kyr:
@@ -225,8 +234,7 @@ def test_an_eroding_core_layer_ends_within_its_step_limit(coupled_run_shell, see
     excess = 16.0 * np.clip(1.0 - depth / 96.0e3, 0.0, None) ** 2
     start = np.asarray(shell.adiabatic_profile(T_CORE)) + excess
     q_cmb, years = 32.0e12, 1.0e4
-    result, end = _shell_call(coupled_run_shell, start, q_cmb, years, seed)
-    assert result.cvode_flag == 0, result.message
+    end = _shell_call(coupled_run_shell, start, q_cmb, years, seed)
     base = [float(shell.layer_base(temperature, T_CORE)) for temperature in (start, end)]
     assert base[1] - base[0] > 1.0e3
     reference = solve_ivp(
@@ -241,3 +249,11 @@ def test_an_eroding_core_layer_ends_within_its_step_limit(coupled_run_shell, see
     assert reference.success
     assert reference.y[-1, -1] < -1.0  # the top cell cools
     np.testing.assert_allclose(end - start, reference.y[:, -1], rtol=0.0, atol=1e-4)
+
+
+@pytest.mark.parametrize('atol', [0.0, -1e-8, np.nan])
+def test_a_shell_tolerance_that_is_not_positive_is_refused_by_name(coupled_run_shell, atol):
+    """The coefficient that follows the tolerance does not hide the check of the tolerance."""
+    start = np.asarray(coupled_run_shell[0].adiabatic_profile(T_CORE))
+    with pytest.raises(ValueError, match='atol must be a positive'):
+        _shell_call(coupled_run_shell, start, 32.1e12, 1.0, 1, atol)

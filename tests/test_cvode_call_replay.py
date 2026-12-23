@@ -269,7 +269,7 @@ def test_a_stratified_core_leaves_the_mantle_at_its_radau_reference():
     data = (*data[:4], *state, jnp.asarray(offset), zero, unset, unset, zero)
     rhs, jac = programs('core_module', data, (phase_params, eos, budget))
     y0 = np.append(fix['y0'], np.zeros(core.size))
-    result = entropy_call(fix, rhs, jac, y0, atol, budget, temperature_scale=4000.0)
+    result = entropy_call(fix, rhs, jac, y0, atol, budget, temperature_scale=float(scale[-1]))
     atol[n + 1 :] *= 1e4
     span, rtol = fix['tspan'][[0, -1]], fix['meta']['rtol']
     ref = solve_ivp(rhs, span, y0, method='Radau', jac=jac, rtol=rtol, atol=atol)
