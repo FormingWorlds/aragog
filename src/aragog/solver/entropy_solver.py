@@ -753,9 +753,19 @@ class _PhaseBoundarySegmentRoot:
         g[:] = self.components(t, y)
         return 0
 
-    def fired(self, t, y):
-        """Name of the component closest to zero at the root ``(t, y)``."""
-        g = np.abs(self.components(t, y))
+    def fired(self, t, y, found=None):
+        """Name of the component that CVODE found at the root ``(t, y)``.
+
+        A component that jumps through zero is not near zero at its root, so ``found`` (nonzero
+        for each component that CVODE found) decides. If it names several, ``cap`` comes first,
+        then the component closest to zero, which also decides without ``found``.
+        """
+        found = np.zeros(1) if found is None else np.asarray(found[: self.n_roots])
+        if not found.any():
+            found = np.ones(self.n_roots)
+        elif self.step_cap is not None and found[0]:
+            return 'cap'
+        g = np.where(found, np.abs(self.components(t, y)), np.inf)
         scale = {'stiff': self.delta, 'entry': self.delta, 'solidus': self.delta, 'rate': 1.0}
         if self.step_cap is not None:
             c = self.step_cap  # scaled by the cap that binds, in that cap's own unit
@@ -834,8 +844,11 @@ class _StepLimit:
         return min(rise, 2.0 * h / self.now - 1.0) if raised else rise
 
     def follow(self, t, y) -> float:
-        """Return the limit after a zero of ``component`` at ``(t, y)``."""
+        """Return the limit after a zero of ``component`` at ``(t, y)``, the same one if the
+        rate cannot be read there."""
         h = self.rate_h(t, y)
+        if not h > 0.0:
+            return self.now
         if h < self.now:
             self.t_e, self.now = t, max(self.H, h)
         else:
@@ -5603,6 +5616,7 @@ class EntropySolver:
         if cvode_info is not None and 'NumSteps' in cvode_info and 'NumRhsEvals' in cvode_info:
             result.cvode_nst = int(cvode_info['NumSteps'])
             result.cvode_nfe = int(cvode_info['NumRhsEvals'])
+        result.cvode_roots = (cvode_info or {}).get('RootsFound')
         # When the root function fires (flag 2), ``cvode_sol.values`` holds only the outputs
         # before the root and the root is in ``cvode_sol.roots``, so the result is
         # [start, root] and ``dt_actual`` covers the integration up to the root.
@@ -5861,7 +5875,7 @@ class EntropySolver:
                 continue
             if last:
                 break
-            trigger = roots.fired(t, y)
+            trigger = roots.fired(t, y, res.get('cvode_roots'))
             if trigger == 'cap':
                 break
             for key in ('cap_fired', 'cap_evals', 'cap_label', 'cap_value', 'cap_phi0'):
@@ -6610,6 +6624,8 @@ class EntropySolver:
                             rate_delta,
                             bounds=(lowest, 100.0),
                         )
+                        if not h > 0.0:
+                            raise ValueError('no finite rate')
                     except _RHS_FAULTS:
                         raise
                     except Exception as exc:

@@ -190,9 +190,9 @@ class CVODE:
         """Store the callbacks and check scalar controls in the caller's units.
 
         CVODE applies a new order only together with a new step size (``cvStep`` in cvodes.c),
-        so a run whose steps equal ``max_step_size`` can stay at order 1. ``free_order`` lowers
-        the limit by 0, 1e-6 and 2e-6 in turn while the order is 1. CVODE decides on the order
-        on every second step there, so two decisions in a row never see the same limit.
+        so a run whose steps equal ``max_step_size`` can stay at order 1. While the order is 1,
+        ``free_order`` lowers the limit by 1 to 4 parts in 1e6, so that it equals neither the
+        last step nor the limit before it.
         """
         if not available():
             raise ImportError(IMPORT_ERROR)
@@ -225,6 +225,8 @@ class CVODE:
             self.settings['MaxStep'] = _positive('max_step_size', max_step_size)
         if free_order and (rootfn is None or max_step_size is None):
             raise ValueError('free_order needs a root function and max_step_size')
+        if not isinstance(free_order, (bool, np.bool_)):
+            raise ValueError(f'free_order must be True or False, got {free_order!r}')
         self.free_order = free_order
         self._mem = None
         self._info = {}
@@ -237,7 +239,8 @@ class CVODE:
         return self._info.get('NumSteps', 0)
 
     def get_info(self):
-        """Return the counters for the most recent solve.
+        """Return the counters for the most recent solve, and after a root ``RootsFound``: for
+        each root component whether CVODE found it (nonzero) or not (0).
 
         An input or setup error leaves no counters. If integration or a native
         counter query raises, only NumSteps is available, and only if its query
@@ -315,9 +318,11 @@ class CVODE:
         def root(t, y, g, user):
             """Evaluate the energy ledger and event functions."""
             if self.free_order:
-                turn = _counter(mem, 'NumSteps') % 3 if _counter(mem, 'LastOrder') == 1 else 0
-                limit = self.settings['MaxStep'] * (1.0 - 1e-6 * turn)
-                _check('CVodeSetMaxStep', cvodes.CVodeSetMaxStep(mem, limit))
+                top, low = self.settings['MaxStep'], 0
+                if _counter(mem, 'LastOrder') == 1:
+                    low = 1 + 2 * (_counter(mem, 'NumSteps') % 2)
+                    low += abs(_counter(mem, 'LastStep') / top - 1.0 + 1e-6 * low) < 5e-7
+                _check('CVodeSetMaxStep', cvodes.CVodeSetMaxStep(mem, top * (1.0 - 1e-6 * low)))
             return self.rootfn(t, array(y), g)
 
         _check('CVodeInit', cvodes.CVodeInit(mem, rhs, float(ts[0]), vec))
@@ -368,6 +373,10 @@ class CVODE:
                     'NumNonlinSolvConvFails',
                 )
             }
+            if flag == cvodes.CV_ROOT_RETURN:
+                found = np.zeros(self.nroots, dtype=np.int32)
+                _check('CVodeGetRootInfo', cvodes.CVodeGetRootInfo(mem, found))
+                self._info['RootsFound'] = tuple(found.tolist())
         except BaseException:
             # A failed counter query must not replace the callback error.
             with suppress(Exception):

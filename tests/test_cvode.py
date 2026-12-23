@@ -661,7 +661,7 @@ def test_a_root_search_leaves_the_limit_of_its_step(binding, limits_set, stop, h
 
     CVODE calls ``root`` once per step and several times more in the step that holds the zero
     at ``stop``. All calls of one step must set the same limit: the full one at order 2, and at
-    order 1 one that is lower by 0 to 3e-6 and differs from step to step. A run that ends on a
+    order 1 one that is lower by 1e-6 to 4e-6 and differs from step to step. A run that ends on a
     root must leave ``max_step_size`` as it was, so a repeat gives the same steps bit by bit.
     """
     longest, by_step = 0.01, {}
@@ -691,7 +691,7 @@ def test_a_root_search_leaves_the_limit_of_its_step(binding, limits_set, stop, h
     lower = np.array([1.0 - limit / longest for q, limit in steps if q == 1])
     assert len(lower) >= 2 and np.all(np.abs(np.diff(lower)) > 5e-7)
     np.testing.assert_allclose(lower, 1e-6 * np.round(lower * 1e6), atol=1e-12)
-    assert lower.min() > -1e-12 and lower.max() < 3.5e-6
+    assert lower.min() > -1e-12 and lower.max() < 4.5e-6
     assert solver.settings['MaxStep'] == longest and runs[0] == runs[1]
 
 

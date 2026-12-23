@@ -85,7 +85,7 @@ def test_steps_after_a_sudden_change_follow_the_closed_form_count(
     steps in place of 4,000. Up to 800 yr both runs are equal bit by bit. From 800 yr on the
     temperatures agree with 1 yr steps at rtol 1e-9 to 1e-5 K at every output time and at each
     raise, the accepted error of a call after a sudden change. At order 1 the solver lowers a
-    raised limit by up to 3e-6, and the heat of the call closes as well as with 1 yr steps.
+    raised limit by up to 4e-6, and the heat of the call closes as well as with 1 yr steps.
     """
     S, end = _suddenly_cooled(eos, 1e4), 4000.0
     new, old, ref = (_column(eos, S, end, 1e4) for _ in range(3))
@@ -108,7 +108,7 @@ def test_steps_after_a_sudden_change_follow_the_closed_form_count(
     assert [x.size for x in seen[1:]] == [1, 1]  # 1 yr limit: set once
     top = seen[1][0] * np.array([1.0, 2.0, 4.0, 8.0])
     lower = 1.0 - seen[0] / top[np.searchsorted(top, seen[0] * (1.0 - 1e-5))]
-    assert set(np.round(lower * 1e6)) >= {0, 1, 2, 3} and lower.max() < 3.5e-6
+    assert set(np.round(lower * 1e6)) >= {0, 1, 3} and lower.max() < 4.5e-6
     assert lower[seen[0] < 1.5 * top[0]].max() < 1e-9  # only a raised limit is lowered
     saved = old._solution.cvode_nst - new._solution.cvode_nst
     assert old._solution.cvode_nst >= end and saved == pytest.approx(2300, rel=0.02)
