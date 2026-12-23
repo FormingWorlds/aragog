@@ -32,9 +32,11 @@ def shell(
     T_eq: float = 255.0,
     rheology: bool = True,
     convection: bool = False,
+    mush_base: bool = False,
 ):
     """The initialized solver of the shell (entropy not yet set); ``rheology=False`` turns the
-    solid rheology off, which puts the lid base at the solidus."""
+    solid rheology off, which puts the lid base at the solidus; ``mush_base`` sets
+    ``lid_mush_base``."""
     from aragog.parser import SolidRheologyParams
     from aragog.solver.entropy_solver import EntropySolver
     from tests.test_entropy_solver_bc_dispatch_smoke import _build
@@ -45,6 +47,7 @@ def shell(
     p.energy.convection = convection
     p.boundary_conditions.equilibrium_temperature = T_eq
     p.boundary_conditions.subgrid_lid = lid
+    p.boundary_conditions.lid_mush_base = lid and mush_base
     p.boundary_conditions.normalize()
     p.phase_solid.rheology = SolidRheologyParams(
         enabled=rheology,
@@ -137,6 +140,35 @@ def molten_column(n_nodes: int, lid: bool, times_yr, eos):
         if lid and np.isnan(t_ho):
             t_ho = float(st.lid_handover_time)
     return np.array(flux), t_ho
+
+
+def permanent_lid_column(n_nodes: int, times_yr, eos) -> dict[str, np.ndarray]:
+    """Chained solves of the molten shell with the mush base, the solid rheology and convection.
+
+    Returns
+    -------
+    dict of ndarray
+        At each time of ``times_yr``: the surface heat flux ``flux`` [W/m^2], the lid thickness
+        ``delta`` [m], and since the start the heat lost through the surface ``lost`` and the
+        fall of the heat content ``state``, both per surface area [J/m^2].
+    """
+    out, y, t_prev = {k: [] for k in ('flux', 'delta', 'lost', 'state')}, None, 0.0
+    for t in times_yr:
+        s = shell(n_nodes, True, eos, float(t), t_prev, convection=True, mush_base=True)
+        if y is not None:
+            s.set_initial_lid(float(y[-2]), float(y[-1]))
+        s.set_initial_entropy(molten_start(s, eos) if y is None else y[: s._n_stag])
+        s.solve()
+        assert s._solution.status == 0
+        y, t_prev = np.asarray(s._solution.y[:, -1]), float(t)
+        st = s.get_state()
+        area = 4.0 * np.pi * float(np.ravel(s.evaluator.mesh.basic.radii)[-1]) ** 2
+        out['flux'].append(float(st.heat_flux[-1]))
+        out['delta'].append(float(y[-2]))
+        out['lost'].append(-float(st.step_dE_F_int_J) / area)
+        out['state'].append(-float(st.step_dE_state_heat_J) / area)
+    out['lost'], out['state'] = np.cumsum(out['lost']), np.cumsum(out['state'])
+    return {k: np.asarray(v) for k, v in out.items()}
 
 
 def molten_top_cell(eos, end_yr: float = 100.0) -> tuple[np.ndarray, np.ndarray, float]:
