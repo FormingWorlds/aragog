@@ -108,7 +108,8 @@ def test_core_module_rate_slope_at_a_phase_boundary_is_that_of_the_pure_phase(ed
 
     pure, mixed = _one_sided_slopes(rates, args[0], edge, float(args[2].P_basic[0]))
     assert abs(pure[2] - mixed[2]) > 0.5 * max(abs(pure[2]), abs(mixed[2]))
-    np.testing.assert_allclose(np.asarray(jax.jacfwd(rates)(y[0])), pure, rtol=1e-3)
+    slopes = np.asarray(jax.jacfwd(rates)(y[0]))
+    np.testing.assert_allclose(slopes, pure, rtol=1e-3, equal_nan=False)
 
 
 @pytest.mark.physics_invariant
@@ -127,6 +128,29 @@ def test_the_boundary_node_follows_the_core_with_the_pure_phase_slope(edge):
         rate = np.ravel(rate)
         node = rate[0] - half * rate[n]  # entropy rate of the node [J/kg/K/yr]
         assert rate[n + 1] / node == pytest.approx(0.5 * T / cp, rel=1e-5)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('edge', EDGES)
+def test_the_jacobian_holds_the_change_of_the_closure_slope_of_the_pure_phase(edge):
+    """With the bottom cell and the core held, the derivative of (core cooling rate)/(entropy rate
+    of the node) in the entropy of the node on a boundary is the one-sided difference of
+    ``temperature_slope`` on the pure side. A closure slope held constant gives 0."""
+    from aragog.jax.solver import dSdt_core_module
+
+    solver, args, y = _core_state(edge)
+    n, P, half = solver._n_stag, args[2].P_basic[0], 0.5 * float(solver._cmb_dr_cmb)
+
+    def closure(s):  # the entropy gradient that puts the node at ``s``
+        rate = dSdt_core_module(0.0, jnp.asarray(y).at[n].set((y[0] - s) / half), args)
+        return rate[n + 1] / (rate[0] - half * rate[n])
+
+    def slope(s):
+        return args[0].compute_phase_state(P, s, 4.0, 2.0, 0.01).temperature_slope
+
+    pure, mixed = _one_sided_slopes(slope, args[0], edge, float(P))
+    assert abs(pure - mixed) > 0.1 * abs(pure) > 0.0
+    assert float(jax.jacfwd(closure)(y[0])) == pytest.approx(float(np.squeeze(pure)), rel=1e-3)
 
 
 def _table_cell(eos, name, side, P, S):

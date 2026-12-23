@@ -40,19 +40,25 @@ def eos_pair(tmp_path_factory):
 
 
 @pytest.mark.physics_invariant
-@pytest.mark.parametrize('g', [0.0, 1.0], ids=['solidus', 'liquidus'])
-def test_the_jax_lookup_has_the_slope_of_the_pure_table_on_a_phase_boundary(eos_pair, g):
-    """``jax.grad`` of the temperature and of the melt fraction is that of the pure phase. With a
-    plain clip the melt fraction has half its slope in the mush, and dT/dS is off by T/6000."""
-    eos = eos_pair[1]
+@pytest.mark.parametrize('derivative', [jax.grad, jax.jacfwd], ids=['reverse', 'forward'])
+@pytest.mark.parametrize('g', [-0.2, 0.0, 0.25, 0.5, 0.75, 1.0, 1.2])
+def test_the_jax_lookup_has_the_slope_of_the_pure_table_on_a_phase_boundary(
+    eos_pair, g, derivative
+):
+    """The JAX derivative of the temperature and of the melt fraction is that of the mixture inside
+    the mush and that of the pure phase outside it and on both boundaries (``g`` 0 and 1). With a
+    plain clip the melt fraction has half its mush slope there, and dT/dS is off by T/6000."""
+    eos, mush = eos_pair[1], 0.0 < g < 1.0
     S = _g_to_S(eos, P, g)
-    assert float(eos.melt_fraction(P, S).squeeze()) == pytest.approx(g, abs=0.0)
+    assert float(eos.melt_fraction(P, S).squeeze()) == pytest.approx(
+        np.clip(g, 0, 1), rel=1e-12
+    )
     dT, dphi = (
-        float(jax.grad(lambda s: jnp.squeeze(f(P, s)))(S))
+        float(derivative(lambda s: jnp.squeeze(f(P, s)))(S))
         for f in (eos.temperature, eos.melt_fraction)
     )
-    assert dT == pytest.approx(K_SLOPE, rel=1.0e-9)
-    assert dphi == pytest.approx(0.0, abs=0.0)
+    assert dT == pytest.approx(MUSH_SLOPE if mush else K_SLOPE, rel=1.0e-9)
+    assert dphi == pytest.approx(1.0 / 3000.0 if mush else 0.0, rel=1.0e-9, abs=0.0)
 
 
 @pytest.mark.physics_invariant
