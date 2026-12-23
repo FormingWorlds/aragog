@@ -1610,12 +1610,12 @@ class TestMassCoordinates:
         Discriminating: a transform that ignored the density would give the
         same mesh at all K. The L_inf node offset decreases with K, and in
         the weakly compressible limit it falls as 1/K: K times the offset
-        agrees to 2 % at 1e12 and 1e13 Pa (measured 0.2 %).
+        agrees to 2 % from 1e12 to 1e15 Pa (measured 0.3 %).
         """
         from aragog.mesh import Mesh
 
         offsets = []
-        K_values = [260e9, 1e12, 1e13]
+        K_values = [260e9, 1e12, 1e13, 1e15]
         for K in K_values:
             params_uni = self._build_parameters(mass_coordinates=False, K_S=K, N=20)
             params_xi = self._build_parameters(mass_coordinates=True, K_S=K, N=20)
@@ -1627,12 +1627,12 @@ class TestMassCoordinates:
             offsets.append(float(np.max(np.abs(r_xi - r_uni)) / mantle_thick))
 
         # Monotone trend toward identity (transform recovers no-op limit)
-        assert offsets[-1] < offsets[0], (
+        assert np.all(np.diff(offsets) < 0.0), (
             f'Mass-coord mesh did not approach uniform-r mesh as K→∞: '
             f'offsets {offsets} should be monotonically decreasing.'
         )
-        linear = offsets[2] * K_values[2] / (offsets[1] * K_values[1])
-        assert abs(linear - 1.0) < 0.02, f'offset does not fall as 1/K: {offsets}'
+        linear = np.multiply(offsets, K_values)[2:] / (offsets[1] * K_values[1])
+        assert np.abs(linear - 1.0).max() < 0.02, f'offset does not fall as 1/K: {offsets}'
 
     def test_the_default_mesh_builds_in_the_incompressible_limit(self):
         """The mass integral keeps its digits without compression: up to K_S = 1e17 Pa the

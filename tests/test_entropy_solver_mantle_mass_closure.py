@@ -1,13 +1,10 @@
 """Mass-closure invariant for the melt/solid mantle mass split.
 
 ``EntropySolver.get_state()`` splits ``M_mantle`` into ``M_mantle_liquid`` and
-``M_mantle_solid``. A split over another mass field than the one that ``M_mantle`` sums
-can violate ``0 <= M_mantle_liquid <= M_mantle`` while the sum of the two parts still
-equals ``M_mantle``.
-
-This test makes two mass fields disagree at every node with a low ``surface_density``
+``M_mantle_solid``. When the liquid and the total use different densities, one part can be
+wrong or negative while the two still sum to ``M_mantle``. A low ``surface_density``
 (Adams-Williamson) against a higher ``const_rho``, the density of every cell in the
-constant-property mode.
+constant-property mode, shows such a mix.
 """
 
 from __future__ import annotations
@@ -125,13 +122,11 @@ def _build_mismatched_density_parameters(*, n_nodes: int = 10, end_time: float =
 
 @pytest.mark.physics_invariant
 def test_mantle_liquid_solid_split_conserves_against_reported_m_mantle():
-    """The melt/solid split must stay within ``[0, M_mantle]`` and sum
-    back to the SAME ``M_mantle`` the helpfile reports, and that is the sum of
-    the cell masses that the solver integrates.
+    """Melt and solid are the cell masses weighted by the melt fraction, and they sum to the
+    ``M_mantle`` of the output, the sum of the cell masses.
 
-    Discriminator: with ``surface_density`` well below ``const_rho``, the
-    Adams-Williamson mass of the mantle is less than 80 % of the mass of its
-    cells. A split or a total from it misses by more than that.
+    The mantle here is fully molten, and its Adams-Williamson mass is over 20 % below the sum
+    of the cell masses: a melt mass from it leaves a solid part.
     """
     from aragog.solver.entropy_solver import EntropySolver
 
@@ -148,6 +143,10 @@ def test_mantle_liquid_solid_split_conserves_against_reported_m_mantle():
     structure = solver.evaluator.mesh.eos.get_cell_mass(ends).item()
     assert structure < 0.8 * out.M_mantle
 
+    melt = np.dot(out.phi_stag, out.mass_stag)
+    assert melt == pytest.approx(out.M_mantle, rel=1e-12)
+    assert out.M_mantle_liquid == pytest.approx(melt, rel=1e-12)
+    assert abs(out.M_mantle_solid) <= 1e-12 * out.M_mantle
     assert 0.0 <= out.M_mantle_liquid <= out.M_mantle, (
         f'M_mantle_liquid={out.M_mantle_liquid:.6e} escaped [0, M_mantle='
         f'{out.M_mantle:.6e}]; the melt split used a mass field '

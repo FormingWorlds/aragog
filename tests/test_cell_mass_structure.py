@@ -42,13 +42,15 @@ def total_density(r, water):
     return silicate_density(r) / (1.0 - water_fraction(r, water))
 
 
-def write_structure(path, water=0.05, silicate_column=True, n=400):
-    """Write the structure file: r, P, rho, g, T and, on request, the silicate mass fraction."""
-    r = np.linspace(R_CMB, R_SURF, n)
-    rho, g = total_density(r, water), np.full(n, 9.81)
-    steps = 0.5 * (rho[1:] + rho[:-1]) * 9.81 * np.diff(r)
-    P = 1.0e5 + np.append(np.cumsum(steps[::-1])[::-1], 0.0)
-    columns = [r, P, rho, g, np.full(n, 3000.0)]
+def write_structure(path, water=0.05, silicate_column=True, n=400, r=None):
+    """Write the structure file: r, P, rho, g, T and, on request, the silicate mass fraction. The
+    rows are at the radii ``r`` [m], or ``n`` equally spaced ones over the whole mantle."""
+    r = np.linspace(R_CMB, R_SURF, n) if r is None else r
+    fine = np.linspace(R_CMB, R_SURF, 20001)
+    rho = total_density(fine, water)
+    steps = 0.5 * (rho[1:] + rho[:-1]) * 9.81 * np.diff(fine)
+    P = np.interp(r, fine, 1.0e5 + np.append(np.cumsum(steps[::-1])[::-1], 0.0))
+    columns = [r, P, total_density(r, water), np.full(r.size, 9.81), np.full(r.size, 3000.0)]
     if silicate_column:
         columns.append(1.0 - water_fraction(r, water))
     np.savetxt(path, np.stack(columns, axis=1), fmt='%.17e')
@@ -74,15 +76,22 @@ def wet_file(tmp_path):
 
 
 def wet_solver(
-    path, eos, core_bc='quasi_steady', inner_bc=None, heating=None, lid=False, mass=True
+    path,
+    eos,
+    core_bc='quasi_steady',
+    inner_bc=None,
+    heating=None,
+    lid=False,
+    mass=True,
+    n_nodes=12,
 ):
-    """A solver of 12 nodes on the structure file ``path``."""
+    """A solver of ``n_nodes`` nodes on the structure file ``path``."""
     from aragog.solver.entropy_solver import EntropySolver
     from tests.test_entropy_solver_core_module_smoke import CORE_MODULE_PARAMS
 
     if inner_bc is None:
         inner_bc = 2 if core_bc == 'quasi_steady' else 1
-    p = _build(core_bc=core_bc, outer_bc=1, inner_bc=inner_bc, n_nodes=12, end_time=1.0)
+    p = _build(core_bc=core_bc, outer_bc=1, inner_bc=inner_bc, n_nodes=n_nodes, end_time=1.0)
     p = replace(
         p, mesh=replace(p.mesh, eos_method=2, eos_file=str(path), mass_coordinates=mass)
     )
@@ -386,17 +395,20 @@ def test_the_output_does_not_share_the_cell_volumes(eos, wet_file):
 
 
 @needs_eos
-@pytest.mark.parametrize('shape', ['column', 'scalar', 'nodes'])
+@pytest.mark.parametrize('shape', ['column', 'one', 'scalar', 'nodes'])
 def test_the_jax_mesh_refuses_a_cell_array_of_another_shape(eos, wet_file, shape):
-    """A cell array that would broadcast is refused, alone and when all have the same shape."""
+    """A cell array that would broadcast is refused, alone and when all have the same shape. The
+    number of cells comes from the radii of the faces."""
     pytest.importorskip('jax')
     from aragog.jax.phase import MeshArrays
 
     mesh = MeshArrays.from_numpy_mesh(wet_solver(wet_file, eos).evaluator.mesh)
     n = mesh.volume.size
-    bad = np.ones({'column': (n, 1), 'scalar': 1, 'nodes': n + 1}[shape])
-    names = ('volume', 'cell_density', 'silicate_fraction')
-    for change in (*({name: bad} for name in names), dict.fromkeys(names, bad)):
+    bad = np.ones({'column': (n, 1), 'one': 1, 'scalar': (), 'nodes': n + 1}[shape])
+    names = ('radii_stag', 'P_stag', 'volume', 'cell_density', 'silicate_fraction')
+    changes = [{name: bad} for name in names]
+    changes.append(dict.fromkeys(names, bad))
+    for change in changes:
         with pytest.raises(ValueError, match='one value per cell'):
             replace(mesh, **change)
 
@@ -457,11 +469,44 @@ def test_the_silicate_column_is_read_or_refused(tmp_path_factory, column):
             read_structure_file(mesh)
 
 
+def _rows_with_a_gap(n, end, gap):
+    """``n`` radii [m] of the mantle that stop ``gap`` row spacings before its ``end``."""
+    rows = np.arange(n) + gap * (end == 'bottom')
+    return R_CMB + (R_SURF - R_CMB) * rows / (n - 1 + gap)
+
+
 @pytest.mark.parametrize('end', ['bottom', 'top'])
-@pytest.mark.parametrize(('gap', 'refused'), [(0.0, False), (0.0099, False), (0.0101, True)])
+@pytest.mark.parametrize(
+    ('gap', 'refused'), [(0.0, False), (0.5, False), (0.999, False), (1.001, True), (5.0, True)]
+)
 def test_a_structure_file_must_reach_both_ends_of_the_mantle(tmp_path, end, gap, refused):
-    """A file that leaves more than 1 % of the mantle thickness open is refused before any
-    solve, and the profile of the last good file stays."""
+    """A file that stops more than 1 of its row spacings before an end of the mantle is refused
+    before any solve, and the profile of the last good file stays."""
+    from aragog.parser import read_structure_file
+
+    path = write_structure(tmp_path / 's.dat', n=50)
+    mesh = _build(core_bc='quasi_steady', outer_bc=1, inner_bc=2).mesh
+    mesh = replace(mesh, eos_method=2, eos_file=str(path))
+    read_structure_file(mesh)
+    good = {name: getattr(mesh, name) for name in PROFILE}
+    table = 0.99 * np.loadtxt(path)
+    table[:, 0] = _rows_with_a_gap(len(table), end, gap)
+    np.savetxt(path, table, fmt='%.17e')
+    if refused:
+        with pytest.raises(ValueError, match='does not reach'):
+            read_structure_file(mesh)
+        assert all(getattr(mesh, name) is value for name, value in good.items())
+    else:
+        read_structure_file(mesh)
+        for name, column in zip(PROFILE, table[:, [0, 1, 2, 3, 5]].T):
+            np.testing.assert_array_equal(getattr(mesh, name), column)
+
+
+@pytest.mark.parametrize('row', [0, 20, -1])
+@pytest.mark.parametrize('bad', ['nan', 'inf', '-inf', 'repeated', 'one row'])
+def test_radii_that_are_not_finite_or_do_not_rise_are_refused(tmp_path, row, bad):
+    """A radius that is no finite number or repeats another row is refused by name, as is a file
+    of 1 row, and the profile of the last good file stays."""
     from aragog.parser import read_structure_file
 
     path = write_structure(tmp_path / 's.dat', n=50)
@@ -469,17 +514,51 @@ def test_a_structure_file_must_reach_both_ends_of_the_mantle(tmp_path, end, gap,
     mesh = replace(mesh, eos_method=2, eos_file=str(path))
     read_structure_file(mesh)
     good, table = mesh.eos_radius, np.loadtxt(path)
-    open_part = gap * (R_SURF - R_CMB)
-    ends = (R_CMB + open_part, R_SURF) if end == 'bottom' else (R_CMB, R_SURF - open_part)
-    table[:, 0] = np.linspace(*ends, 50)
-    np.savetxt(path, table, fmt='%.17e')
-    if refused:
-        with pytest.raises(ValueError, match='does not reach'):
-            read_structure_file(mesh)
-        np.testing.assert_array_equal(mesh.eos_radius, good)
+    if bad == 'one row':
+        table = table[[row]]
     else:
+        table[row, 0] = table[row - 1, 0] if bad == 'repeated' else float(bad)
+    np.savetxt(path, table, fmt='%.17e')
+    with pytest.raises(ValueError, match=r'the radii \(column 1\)'):
         read_structure_file(mesh)
-        np.testing.assert_array_equal(mesh.eos_radius, table[:, 0])
+    assert mesh.eos_radius is good
+
+
+@needs_eos
+@pytest.mark.parametrize('bad', ['gap', 'nan', 'three columns'])
+def test_a_structure_update_with_a_bad_file_keeps_the_last_profile(eos, wet_file, bad):
+    """``reset`` refuses the file, and all profile arrays of the settings stay."""
+    s = wet_solver(wet_file, eos)
+    good = {name: getattr(s.parameters.mesh, name) for name in PROFILE}
+    table = np.loadtxt(wet_file)
+    if bad == 'gap':
+        table[:, 0] = _rows_with_a_gap(len(table), 'top', 1.5)
+    elif bad == 'nan':
+        table[-1, 0] = np.nan
+    else:
+        table = table[:, :3]
+    np.savetxt(wet_file, table, fmt='%.17e')
+    with pytest.raises(ValueError, match='structure.dat'):
+        s.reset()
+    assert all(getattr(s.parameters.mesh, name) is value for name, value in good.items())
+
+
+@needs_eos
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('end', ['bottom', 'top'])
+def test_rows_at_the_cell_centres_book_no_compression(eos, tmp_path, end):
+    """The same planet written with rows that stop half a row spacing before an end: the update
+    keeps the pressures and books no compression energy. An end pressure held at the last row
+    books over 1e27 J."""
+    path = write_structure(tmp_path / 's.dat', n=40)
+    s = wet_solver(path, eos, n_nodes=60)
+    s.solve()
+    assert s.solution.status == 0, s.solution.message
+    before = s._P_basic_flat.copy()
+    write_structure(path, r=_rows_with_a_gap(40, end, 0.5))
+    s.reset()
+    np.testing.assert_allclose(s._P_basic_flat, before, atol=2e7)
+    assert abs(s._last_compression_J) < 1e26
 
 
 def test_a_structure_file_with_three_columns_is_refused(tmp_path):

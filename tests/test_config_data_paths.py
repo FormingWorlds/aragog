@@ -251,3 +251,22 @@ def test_absolute_template_paths_rewrites_only_existing_relative_data_files(tmp_
         f'init_file = "{target}"',
         'solidus = "a.dat"',
     ]
+
+
+@pytest.mark.parametrize(
+    ('row', 'message'),
+    [(None, 'OK'), (-1, 'the radii (column 1)'), (0, 'the radii (column 1)'), (slice(-2, None), 'does not reach')],
+    ids=['whole file', 'last radius nan', 'first radius nan', 'last 2 rows missing'],
+)
+def test_validate_reads_the_structure_file(tmp_path, row, message):
+    """``aragog validate`` refuses a structure file with a radius that is no number or with rows
+    that stop early, and passes the stored file, whose rows are at the cell centres."""
+    table = np.loadtxt(EOS_TEST)
+    if isinstance(row, slice):
+        table = np.delete(table, row, axis=0)
+    elif row is not None:
+        table[row, 0] = np.nan
+    np.savetxt(tmp_path / 'eos.dat', table, fmt='%.17e')
+    result = CliRunner().invoke(cli, ['validate', str(_ini_with(tmp_path, 'eos.dat'))])
+    assert (result.exit_code == 0) == (row is None), result.output
+    assert message in result.output

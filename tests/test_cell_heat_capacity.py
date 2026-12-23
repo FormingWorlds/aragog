@@ -29,6 +29,7 @@ def test_cell_mass_normalisation_at_zero_duration(uniform_solver):
     assert out.status == 0
     mesh = uniform_solver.evaluator.mesh
     structure = mesh.eos.get_cell_mass(mesh.basic.radii[[0, -1]]).item()
-    assert np.sum(out.mass_stag) > 1.2 * structure
-    assert out.M_mantle == pytest.approx(np.sum(out.mass_stag), rel=1e-12)
+    cells = np.sum(out.mass_stag)
+    assert cells > 1.2 * structure
+    assert out.M_mantle == pytest.approx(cells, rel=1e-12)
     assert out.Cp_eff == pytest.approx(1000.0, rel=1e-12)
