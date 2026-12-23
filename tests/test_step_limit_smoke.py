@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import dataclasses
-import warnings
 
 import numpy as np
 import pytest
@@ -485,18 +484,16 @@ def test_a_rate_that_is_not_finite_gives_one_warning_per_place(
 ):
     """A density without a value gives no rate estimate: 1 yr at the start and no raise at 800 yr.
 
-    Each place warns once. NumPy adds no warning of its own.
+    Each place warns once.
     """
     s, _ = _prescribed(eos, monkeypatch, _initial_cooling, 1000.0, above=600.0, tol=1e-8)
     monkeypatch.setattr(s.entropy_eos, 'density', lambda P, S: np.full(np.shape(S), broken))
-    with caplog.at_level('WARNING'), warnings.catch_warnings(record=True) as raised:
-        warnings.simplefilter('always')
+    with caplog.at_level('WARNING'):
         s.solve()
     assert s._solution.status == 0 and s._solution.t[-1] == 1000.0
     assert [h for _, _, h in s._solution.segments] == [1.0]
     for place in ('no finite rate); max_step 1 yr', 'no finite rate); max_step not raised'):
         assert sum(place in m for m in caplog.messages) == 1
-    assert not [w for w in raised if issubclass(w.category, RuntimeWarning)]
 
 
 def test_a_call_without_a_raise_never_changes_the_largest_step(eos, limits_set):

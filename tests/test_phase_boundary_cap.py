@@ -168,6 +168,18 @@ def test_rate_times_of_a_vanishing_rate_are_inf_without_a_warning(rate):
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize('broken', [np.nan, np.inf])
+def test_rate_times_need_a_finite_mass_and_add_no_warning(broken):
+    """A mass that is not finite gives no rate floor and so no times; NumPy adds no warning."""
+    args = [np.array(a) for a in ([950.0, 990.0], [-1.0, 0.0], [1300.0] * 2, [1000.0] * 2)]
+    with warnings.catch_warnings(record=True) as raised:
+        warnings.simplefilter('always')
+        got = es._rate_phase_boundary_times(*args, np.full(2, broken), DELTA)
+    assert got is None and not raised
+    assert es._rate_phase_boundary_times(*args, np.ones(2), DELTA) is not None
+
+
+@pytest.mark.unit
 def test_rate_cap_applies_fraction_and_clip():
     assert _cap([1200.0], [-1.0]) == pytest.approx(20.0)
     assert _cap([1350.0], [-10.0]) == 1.0
