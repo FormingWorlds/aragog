@@ -67,7 +67,7 @@ Aragog evaluates $F_\mathrm{mix}$ with the chemical eddy diffusivity $\kappa_c$ 
 
 ## Where the second count comes from
 
-Abe (1995)[^cite-abe1995] splits the eddy heat flux into 2 parts. The first part is sensible heat: a flux with the heat capacity, against the adiabat of the mush (Eq. 47 and 53 there). The second part is the melt that the eddies move, times the latent heat (Eq. 56 to 58). In this split the latent heat enters 1 time. This holds when the heat capacity is the one without melting, as in Eq. 54.
+Abe (1995)[^cite-abe1995] splits the eddy heat flux into 2 parts. The first part is sensible heat: a flux with the heat capacity, against the adiabat of the mush (Eq. 47 and 53 there). The second part is the melt that the eddies move, times the latent heat (Eq. 56 to 58). In this split the latent heat enters 1 time, if the heat capacity $C_p$ is the one without melting, as in Eq. 54. With the adiabat without melting (Eq. 49) in the first part, the 2 parts add up to the flux of this page, because $T\,\mathrm{d}S = C_p\,\mathrm{d}T - (\alpha T/\rho)\,\mathrm{d}P + T\,\Delta S\,\mathrm{d}\phi$, with the thermal expansivity $\alpha$ and the pressure $P$.
 
 Bower et al. (2018) write the first part as $-\rho\,T\,\kappa\,S'$ and keep the second part. In a single phase the 2 forms of the first part are equal. In a mush they are not: $S$ contains the latent heat, and the sensible heat does not.
 
