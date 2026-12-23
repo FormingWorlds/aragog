@@ -215,7 +215,7 @@ def _segments(h_events, rate_h, ends):
 
     def fake(**kw):
         steps.append(kw['max_step'])
-        free.append(kw['free_order'])
+        free.append(kw['keep_high_order'])
         roots = kw['phi_cap_rootfn']
         armed.append('rate' in roots.names)
         t1, name = next(marks, (end, None))

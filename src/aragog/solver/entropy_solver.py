@@ -5370,7 +5370,7 @@ class EntropySolver:
         lid_rootfn: 'Callable | None' = None,
         nodes=None,
         join: bool = False,
-        free_order: bool = False,
+        keep_high_order: bool = False,
     ) -> 'OptimizeResult':
         """Integrate the entropy equation using SUNDIALS CVODE.
 
@@ -5417,8 +5417,8 @@ class EntropySolver:
             without it they are collected as ``energy_trace``.
         join : bool
             The call continues the last node of ``nodes``, so its start state is not added.
-        free_order : bool
-            Let the BDF order change while the steps equal ``max_step`` (see ``CVODE``).
+        keep_high_order : bool
+            Keep the highest BDF order while the steps equal ``max_step`` (see ``CVODE``).
 
         Returns
         -------
@@ -5515,8 +5515,8 @@ class EntropySolver:
         # this dispatch via _solve_cvode.
         if max_step is not None and np.isfinite(max_step):
             cvode_options['max_step_size'] = float(max_step)
-            if free_order:
-                cvode_options['free_order'] = True
+            if keep_high_order:
+                cvode_options['keep_high_order'] = True
 
         # Install the per-call ΔΦ_global cap as a SUNDIALS root
         # function. CVODE returns at the exact crossing time t* where
@@ -5740,7 +5740,7 @@ class EntropySolver:
         the call end, at a ``_PhaseBoundarySegmentRoot`` component, or at the step cap, which
         ends the call. In a call whose first ``max_step`` is below 90 yr, a segment also ends
         where ``rate_h`` permits a longer step or needs a shorter one (``_StepLimit``). A segment
-        with a raised limit keeps the order of CVODE free to change (``free_order``). The
+        with a raised limit keeps CVODE at its highest order (``keep_high_order``). The
         segments' trajectories and energy traces are joined. Segments starting with every entry
         at or below the solidus (``np.all(S <= S_sol)``) end where an entry passes its solidus
         (the ``solidus`` component), and they use
@@ -5851,7 +5851,7 @@ class EntropySolver:
                 end_time=end_time,
                 y0=y,
                 max_step=h,
-                free_order=limit is not None and limit.raised,
+                keep_high_order=limit is not None and limit.raised,
                 phi_cap_rootfn=cap if last else roots,
                 tspan=tspan,
                 keep_points_before_root=True,

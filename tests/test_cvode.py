@@ -516,7 +516,7 @@ def test_order_can_change_at_the_largest_step(binding, free):
 
     CVODE applies a new order only together with a new step size. A step equal to
     ``max_step_size`` keeps its size, so a run can stay at order 1 for all its steps.
-    ``free_order`` permits the change: order 2 for nearly all steps, a smaller error and the
+    ``keep_high_order`` permits the change: order 2 for nearly all steps, a smaller error and the
     same number of steps. The solution is ``A (sin wt - w/k cos wt) + (1 + A w/k) exp(-kt)``.
     """
     k, w, end = 0.01, 0.05, 5.0
@@ -539,7 +539,7 @@ def test_order_can_change_at_the_largest_step(binding, free):
 
         solver = binding.CVODE(
             rhs, rtol=1e-6, atol=1e-9, rootfn=root, order=2, max_steps=10**5,
-            max_step_size=longest, free_order=free,
+            max_step_size=longest, keep_high_order=free,
         )  # fmt: skip
         result = solver.solve([0.0, end], np.ones(1))
         assert result.flag == 0
@@ -583,7 +583,7 @@ def test_order_changes_for_every_approach_to_the_largest_step(binding, limits_se
 
         solver = binding.CVODE(
             rhs, rtol=1e-6, atol=1e-9, rootfn=root, order=2, max_steps=10**4,
-            max_step_size=longest, free_order=True,
+            max_step_size=longest, keep_high_order=True,
         )  # fmt: skip
         assert solver.solve([0.0, 100 * longest], np.array([1.0, part])).flag == 0
         at_limit = ''.join(str(orders[n]) for n in orders if sizes[n] > 0.999 * longest)
@@ -627,7 +627,7 @@ def test_a_forcing_in_phase_with_the_limit_keeps_order_two(
         log.append([binding._counter(solver._mem, k) for k in ('LastOrder', 'NumErrTestFails')])
 
     solver = binding.CVODE(
-        rhs, rtol=1e-8, atol=1e-8, rootfn=root, order=2, max_step_size=1.0, free_order=True
+        rhs, rtol=1e-8, atol=1e-8, rootfn=root, order=2, max_step_size=1.0, keep_high_order=True
     )  # fmt: skip
     result = solver.solve([0.0, steps], np.zeros(1))
     exact = a * (0.5 * steps**2 + part / w * (np.cos(phase) - np.cos(w * steps + phase)))
@@ -644,25 +644,25 @@ def test_a_forcing_in_phase_with_the_limit_keeps_order_two(
 @example(value=1)
 @example(value=float('nan'))
 @example(value='false')
-def test_free_order_takes_only_true_or_false(value):
+def test_keep_high_order_takes_only_true_or_false(value):
     """A text, a number or a list would switch the change of order on without a message."""
     from aragog.solver import cvode
 
-    with pytest.raises(ValueError, match='free_order'):
+    with pytest.raises(ValueError, match='keep_high_order'):
         cvode.CVODE(
             decay, rtol=1e-6, atol=1e-9, rootfn=lambda t, y, g: 0, max_step_size=1.0,
-            free_order=value,
+            keep_high_order=value,
         )  # fmt: skip
 
 
 @pytest.mark.parametrize('lacks', ['rootfn', 'max_step_size'])
-def test_free_order_needs_a_root_function_and_a_largest_step(binding, lacks):
+def test_keep_high_order_needs_a_root_function_and_a_largest_step(binding, lacks):
     """The change of the limit runs in the root callback, on a finite ``max_step_size``."""
     options = {'rootfn': lambda t, y, g: 0, 'max_step_size': 1.0}
-    binding.CVODE(decay, rtol=1e-6, atol=1e-9, free_order=True, **options)
+    binding.CVODE(decay, rtol=1e-6, atol=1e-9, keep_high_order=True, **options)
     del options[lacks]
-    with pytest.raises(ValueError, match='free_order'):
-        binding.CVODE(decay, rtol=1e-6, atol=1e-9, free_order=True, **options)
+    with pytest.raises(ValueError, match='keep_high_order'):
+        binding.CVODE(decay, rtol=1e-6, atol=1e-9, keep_high_order=True, **options)
 
 
 @pytest.mark.parametrize('highest', [1, 2])
@@ -671,9 +671,10 @@ def test_a_root_search_leaves_the_limit_of_its_step(binding, limits_set, stop, h
     """The limit depends on the step number and the order, not on the number of ``root`` calls.
 
     CVODE calls ``root`` once per step and several times more in the step that holds the zero
-    at ``stop``. All calls of one step must set the same limit: the full one at order 2, and at
-    order 1 one that is lower by 1e-6 to 4e-6 and differs from step to step. A run that ends on a
-    root must leave ``max_step_size`` as it was, so a repeat gives the same steps bit by bit.
+    at ``stop``. All calls of one step must set the same limit: the full one at the highest
+    order, and below it one that is lower by 1e-6 to 4e-6 and differs from step to step. A run
+    that ends on a root must leave ``max_step_size`` as it was, so a repeat gives the same steps
+    bit by bit.
     """
     longest, by_step = 0.01, {}
 
@@ -685,7 +686,7 @@ def test_a_root_search_leaves_the_limit_of_its_step(binding, limits_set, stop, h
 
     solver = binding.CVODE(
         decay, rtol=1e-6, atol=1e-9, rootfn=root, order=highest, max_steps=10**4,
-        max_step_size=longest, free_order=True,
+        max_step_size=longest, keep_high_order=True,
     )  # fmt: skip
     runs = []
     for _ in range(2):
@@ -698,15 +699,16 @@ def test_a_root_search_leaves_the_limit_of_its_step(binding, limits_set, stop, h
     assert calls[-1] >= 3 and max(calls[1:-1]) == 1  # the search is inside the last step
     assert all(len(set(v)) == 1 for v in by_step.values())
     steps = [v[0] for v in by_step.values()]
-    assert {limit for q, limit in steps if q != 1} == {longest}
-    lower = np.array([1.0 - limit / longest for q, limit in steps if q == 1])
-    assert len(lower) >= 2 and np.all(np.abs(np.diff(lower)) > 5e-7)
+    assert steps[0] == (0, longest) and steps[1][0] == 1  # the call before the first step
+    assert {limit for q, limit in steps if q == highest} == {longest}
+    lower = np.array([1.0 - limit / longest for q, limit in steps if 0 < q < highest])
+    assert (lower.size >= 2) == (highest == 2) and np.all(np.abs(np.diff(lower)) > 5e-7)
     np.testing.assert_allclose(lower, 1e-6 * np.round(lower * 1e6), atol=1e-12)
-    assert lower.min() > -1e-12 and lower.max() < 4.5e-6
+    assert np.all((lower > 0.5e-6) & (lower < 4.5e-6))
     assert solver.settings['MaxStep'] == longest and runs[0] == runs[1]
 
 
-def test_without_free_order_the_limit_is_set_once(binding, limits_set):
+def test_without_keep_high_order_the_limit_is_set_once(binding, limits_set):
     """Only the set-up of the run writes the limit: the root callback never does."""
 
     def root(t, y, g):

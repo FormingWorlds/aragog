@@ -149,7 +149,7 @@ The update has these bounds:
 
 How can a constant limit hurt the accuracy? CVODE applies a new order of the method only together with a new step size. When all steps are as long as the limit, the step size does not change, and the method can stay at order 1, whose error is larger. Round-off decides whether this happens.
 
-While a raised limit is active and the last step had order 1, the solver lowers the limit by 0, $10^{-6}$ or $2 \times 10^{-6}$ of its value, in turn from step to step (`free_order` in `src/aragog/solver/cvode.py`). The step size then changes a little, and CVODE can apply the order that its error estimate asks for.
+While a raised limit is active and the last step had order 1, the solver lowers the limit by 0, $10^{-6}$ or $2 \times 10^{-6}$ of its value, in turn from step to step (`keep_high_order` in `src/aragog/solver/cvode.py`). The step size then changes a little, and CVODE can apply the order that its error estimate asks for.
 
 The cycle has three steps for a reason. At order 1, CVODE decides on the order on every second step. A cycle of two could show the same limit at each decision; with three, two decisions in a row see different limits.
 

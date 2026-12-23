@@ -182,17 +182,19 @@ class CVODE:
         max_nonlin_iters=None,
         max_conv_fails=None,
         max_step_size=None,
-        free_order=False,
+        keep_high_order=False,
         nonlin_conv_coef=None,
         lsetup_frequency=None,
         jac_eval_frequency=None,
     ):
         """Store the callbacks and check scalar controls in the caller's units.
 
-        CVODE applies a new order only together with a new step size (``cvStep`` in cvodes.c),
-        so a run whose steps equal ``max_step_size`` can stay at order 1. While the order is 1,
-        ``free_order`` lowers the limit by 1 to 4 parts in 1e6, so that it equals neither the
-        last step nor the limit before it.
+        CVODE applies a new order only together with a new step size (``cvStep`` in cvodes.c), and
+        it prefers the order that permits the longest step, also where ``max_step_size`` permits
+        none of them. Round-off then decides whether a run whose steps equal the limit stays at
+        order 1. ``keep_high_order`` prevents this. Below the highest order the limit is lower by
+        1 to 4 parts in 1e6, so that it equals neither the last step nor the limit before it. At
+        the highest order CVODE keeps its order and a step at the limit until an error test fails.
         """
         if not available():
             raise ImportError(IMPORT_ERROR)
@@ -223,11 +225,11 @@ class CVODE:
                 self.settings[setter] = _integer(name, value, high=limit)
         if max_step_size is not None:
             self.settings['MaxStep'] = _positive('max_step_size', max_step_size)
-        if free_order and (rootfn is None or max_step_size is None):
-            raise ValueError('free_order needs a root function and max_step_size')
-        if not isinstance(free_order, (bool, np.bool_)):
-            raise ValueError(f'free_order must be True or False, got {free_order!r}')
-        self.free_order = free_order
+        if keep_high_order and (rootfn is None or max_step_size is None):
+            raise ValueError('keep_high_order needs a root function and max_step_size')
+        if not isinstance(keep_high_order, (bool, np.bool_)):
+            raise ValueError(f'keep_high_order must be True or False, got {keep_high_order!r}')
+        self.keep_high_order = keep_high_order
         self._mem = None
         self._info = {}
 
@@ -317,12 +319,18 @@ class CVODE:
         @protect
         def root(t, y, g, user):
             """Evaluate the energy ledger and event functions."""
-            if self.free_order:
+            if self.keep_high_order:
                 top, low = self.settings['MaxStep'], 0
-                if _counter(mem, 'LastOrder') == 1:
+                q, step = _counter(mem, 'LastOrder'), _counter(mem, 'LastStep') / top
+                highest = self.settings.get('MaxOrd', 5)
+                if 0 < q < highest:
                     low = 1 + 2 * (_counter(mem, 'NumSteps') % 2)
-                    low += abs(_counter(mem, 'LastStep') / top - 1.0 + 1e-6 * low) < 5e-7
+                    low += abs(step - 1.0 + 1e-6 * low) < 5e-7
                 _check('CVodeSetMaxStep', cvodes.CVodeSetMaxStep(mem, top * (1.0 - 1e-6 * low)))
+                # CVODE keeps step and order while the step may grow by less than this factor
+                keep = np.inf if q == highest and step > 1.0 - 1e-5 else 1.5
+                code = cvodes.CVodeSetEtaFixedStepBounds(mem, 0.0, keep)
+                _check('CVodeSetEtaFixedStepBounds', code)
             return self.rootfn(t, array(y), g)
 
         _check('CVodeInit', cvodes.CVodeInit(mem, rhs, float(ts[0]), vec))
