@@ -239,6 +239,7 @@ def test_jax_rhs_matches_the_numpy_rhs_with_the_lid(core_bc, rheology, heating):
 
 
 @pytest.mark.physics_invariant
+@pytest.mark.reference_pinned
 @pytest.mark.parametrize(
     'T_heat, delta', [(None, 1.0), (700.0, 2.0)], ids=['steady', 'warming']
 )
