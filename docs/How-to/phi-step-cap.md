@@ -102,6 +102,33 @@ The script sets `matprop_smooth_width = 0`, so the stiff zone around each bounda
 Running this script prints `status=0, steps=1034, segments=12`, with `first_cap=100.0 yr` in the initial segment (while the top cell is still above its solidus, $\phi_{\max} = 0.000896$), `second_cap=163.77 yr` at $t = 1611.87\ \mathrm{yr}$ once the top cell crosses the solidus ($\phi_{\max} = 0.0$) and the $100\ \mathrm{yr}$ ceiling relaxes inside the solidus stiff zone, and `final_cap=inf` over the final 9 sub-solidus segments (ending with $S_{\mathrm{end}} \in [587.31,\; 880.39]\ \mathrm{J\,kg^{-1}\,K^{-1}}$ and $T_{\mathrm{end}} \in [1735.27,\; 3316.24]\ \mathrm{K}$).
 Without the width line, the script runs at the default width 0.01 and prints `status=0, steps=1139, segments=3`, `second_cap=7935.67 yr` and a finite `final_cap=23453.14`: the ceiling is lifted, but the last segment still has a finite step limit.
 
+### The step limit after a sudden change
+
+The same script shows [how the limit follows the state](../Explanations/phi_step_cap_rationale.md#how-the-limit-follows-the-state-inside-a-segment) after a sudden change.
+Set `end_time=4.0e3`, `max_steps=5000` and `outer_boundary_value=1.0e4`, and replace the lines from `solver.set_initial_entropy(...)` on with a mushy start whose top cell is $60\ \mathrm{J\,kg^{-1}\,K^{-1}}$ colder:
+
+```python
+s_liq = np.asarray(eos.liquidus_entropy(p_stag)).ravel()
+s_0 = np.full_like(s_sol, 0.5 * float(s_sol[-1] + s_liq[-1]))
+s_0[-1] -= 60.0
+solver.set_initial_entropy(s_0)
+solver.solve()
+sol = solver.solution
+print(f'steps={sol.get("cvode_nst")}')
+for time, event, limit in sol.segments:
+    print(f'{time:7.1f} yr  {event:8s}  step limit {limit:.1f} yr')
+```
+
+It prints 2105 steps and the segments below; with `phase_boundary_cap='fixed'` the same call takes 4399 steps of at most $1\ \mathrm{yr}$.
+The name `rate` marks a segment that starts because the limit has changed.
+
+```text
+    0.0 yr  start     step limit 1.0 yr
+  800.0 yr  rate      step limit 2.0 yr
+ 1600.0 yr  rate      step limit 4.0 yr
+ 3200.0 yr  rate      step limit 8.0 yr
+```
+
 ## Cross-references
 
 - [Solver method tuning](solver-method-tuning.md): the integrator selection that determines which rootfn / event backend is used.
