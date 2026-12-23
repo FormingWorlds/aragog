@@ -1610,9 +1610,7 @@ class TestMassCoordinates:
         Discriminating: a transform that ignored the density would give the
         same mesh at all K. The L_inf node offset decreases with K, and in
         the weakly compressible limit it falls as 1/K: K times the offset
-        agrees to 2 % at 1e12 and 1e13 Pa (measured 0.2 %). K stays at or
-        below 1e13 Pa: above about 1e14 Pa the closed-form AW mass integral
-        cancels to round-off and the mesh refuses the solved radii.
+        agrees to 2 % at 1e12 and 1e13 Pa (measured 0.2 %).
         """
         from aragog.mesh import Mesh
 
@@ -1636,24 +1634,16 @@ class TestMassCoordinates:
         linear = offsets[2] * K_values[2] / (offsets[1] * K_values[1])
         assert abs(linear - 1.0) < 0.02, f'offset does not fall as 1/K: {offsets}'
 
-    def test_the_default_mesh_refuses_the_incompressible_limit_and_names_the_cause(self):
-        """At K_S = 1e15 Pa the closed-form AW mass integral cancels to round-off near the core,
-        so the 3000 m CMB cell of the default mesh is not met and the mesh refuses, naming the
-        bulk modulus; at 1e13 Pa the same mesh builds its 3000 m cell."""
+    def test_the_default_mesh_builds_in_the_incompressible_limit(self):
+        """The mass integral keeps its digits without compression: up to K_S = 1e17 Pa the
+        default mesh has its 3000 m cell at the core."""
         from aragog.mesh import Mesh
 
-        def default_mesh(K):
+        for K in (1e13, 1e15, 1e17):
             p = self._build_parameters(mass_coordinates=True, K_S=K, N=20)
             p.mesh.cmb_cell_thickness, p.mesh.surface_cell_thickness = 3000.0, 'uniform'
-            return p
-
-        with pytest.raises(
-            ValueError, match=r'likely cause: adiabatic_bulk_modulus = 1e\+15 Pa'
-        ) as err:
-            Mesh(default_mesh(1e15))
-        assert 'cmb_cell_thickness = 0 and mesh.surface_cell_thickness = 0' in str(err.value)
-        r = np.asarray(Mesh(default_mesh(1e13)).basic.radii).ravel()
-        assert abs(r[1] - r[0] - 3000.0) <= 2e-3
+            r = np.asarray(Mesh(p).basic.radii).ravel()
+            assert abs(r[1] - r[0] - 3000.0) <= 2e-3
 
     def test_xi_grid_concentrates_at_cmb(self):
         """Adams-Williamson with realistic K_S (260 GPa): ρ*(P) increases

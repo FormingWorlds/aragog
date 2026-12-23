@@ -17,6 +17,7 @@ matching ``EntropyPhaseEvaluator._update_const`` body in entropy_phase.py
 from __future__ import annotations
 
 from dataclasses import replace
+from numbers import Real
 
 import numpy as np
 import pytest
@@ -221,12 +222,13 @@ def test_the_constant_density_is_the_cell_mass_of_both_paths():
     st.one_of(
         st.floats(allow_nan=True, allow_infinity=True),
         st.sampled_from([0.0, -4000.0, True, '4000', None, 4000, 4000.0]),
+        st.sampled_from([np.float32(4000.0), np.int64(4000), np.float64('nan'), np.bool_(1)]),
     )
 )
 def test_the_constant_density_is_a_positive_number(rho):
     """With constant properties a density that is no positive finite number is refused."""
     mixed = _build_const_properties_parameters().phase_mixed
-    number = isinstance(rho, (int, float)) and not isinstance(rho, bool)
+    number = isinstance(rho, Real) and not isinstance(rho, bool)
     if number and 0.0 < rho < float('inf'):
         assert replace(mixed, const_rho=rho).const_rho == rho
     else:

@@ -1,20 +1,13 @@
 """Mass-closure invariant for the melt/solid mantle mass split.
 
-``EntropySolver.get_state()`` reports ``M_mantle`` from the structural
-(Adams-Williamson or discrete) density field, but historically split it
-into ``M_mantle_liquid`` / ``M_mantle_solid`` using a separate PALEOS
-density field (``mass_stag = rho_stag * vol``). When the two density
-fields disagree, the split can violate the individual bounds
-``0 <= M_mantle_liquid <= M_mantle`` (equivalently ``M_mantle_solid``
-goes negative), even though the sum ``M_mantle_liquid + M_mantle_solid``
-always equals ``M_mantle`` by construction and cannot itself detect
-this failure mode.
+``EntropySolver.get_state()`` splits ``M_mantle`` into ``M_mantle_liquid`` and
+``M_mantle_solid``. A split over another mass field than the one that ``M_mantle`` sums
+can violate ``0 <= M_mantle_liquid <= M_mantle`` while the sum of the two parts still
+equals ``M_mantle``.
 
-This test forces that density disagreement deterministically via a low
-``surface_density`` (Adams-Williamson) against a higher ``const_rho``
-(PALEOS), rather than relying on a solve running long enough to drift
-there naturally, so the regression is fast and does not depend on
-integration length.
+This test makes two mass fields disagree at every node with a low ``surface_density``
+(Adams-Williamson) against a higher ``const_rho``, the density of every cell in the
+constant-property mode.
 """
 
 from __future__ import annotations
@@ -133,15 +126,12 @@ def _build_mismatched_density_parameters(*, n_nodes: int = 10, end_time: float =
 @pytest.mark.physics_invariant
 def test_mantle_liquid_solid_split_conserves_against_reported_m_mantle():
     """The melt/solid split must stay within ``[0, M_mantle]`` and sum
-    back to the SAME ``M_mantle`` the helpfile reports, even when the
-    AW structural density and the PALEOS density disagree.
+    back to the SAME ``M_mantle`` the helpfile reports, and that is the sum of
+    the cell masses that the solver integrates.
 
-    Discriminator: with ``surface_density`` well below ``const_rho``,
-    the PALEOS-weighted mass sum exceeds the AW ``M_mantle`` at every
-    node. A split that computes ``M_mantle_liquid`` from the PALEOS
-    field independently of ``M_mantle`` produces ``M_mantle_liquid >
-    M_mantle`` and a negative ``M_mantle_solid``; a split derived from
-    ``Phi_global * M_mantle`` cannot.
+    Discriminator: with ``surface_density`` well below ``const_rho``, the
+    Adams-Williamson mass of the mantle is less than 80 % of the mass of its
+    cells. A split or a total from it misses by more than that.
     """
     from aragog.solver.entropy_solver import EntropySolver
 
@@ -153,6 +143,10 @@ def test_mantle_liquid_solid_split_conserves_against_reported_m_mantle():
     out = solver.get_state()
 
     assert out.M_mantle > 0.0, 'M_mantle must be positive for this check to be meaningful'
+    assert out.M_mantle == pytest.approx(out.mass_stag.sum(), rel=1e-12)
+    ends = solver.evaluator.mesh.basic.radii[[0, -1]]
+    structure = solver.evaluator.mesh.eos.get_cell_mass(ends).item()
+    assert structure < 0.8 * out.M_mantle
 
     assert 0.0 <= out.M_mantle_liquid <= out.M_mantle, (
         f'M_mantle_liquid={out.M_mantle_liquid:.6e} escaped [0, M_mantle='

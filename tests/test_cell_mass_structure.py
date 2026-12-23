@@ -179,13 +179,13 @@ def test_the_compression_enthalpy_counts_the_masses_before_the_update(eos, wet_f
     s = wet_solver(wet_file, eos)
     s.solve()
     assert s.solution.status == 0, s.solution.message
-    S, P_old, old = s.get_state().S_final, s._P_stag_flat.copy(), profile_masses(s)
+    S, P_old, old_mass = s.get_state().S_final, s._P_stag_flat.copy(), profile_masses(s)
     write_structure(wet_file, water=0.0)
     s.reset()
     h_new, h_old = (np.ravel(eos.specific_enthalpy(P, S)) for P in (s._P_stag_flat, P_old))
-    change = s._last_compression_J
-    assert change == pytest.approx(np.dot(old, h_new - h_old), rel=1e-3)
-    assert abs(change / np.dot(profile_masses(s, water=0.0), h_new - h_old) - 1.0) > 0.01
+    change, delta_h = s._last_compression_J, h_new - h_old
+    assert change == pytest.approx(np.dot(old_mass, delta_h), rel=1e-3)
+    assert abs(change / np.dot(profile_masses(s, water=0.0), delta_h) - 1.0) > 0.01
 
 
 @needs_eos
@@ -335,10 +335,7 @@ def test_the_jax_rates_equal_the_numpy_rates_on_a_wet_structure(wet_file, core_b
         atol = 1e-13 * np.abs(want[part]).max()
         np.testing.assert_allclose(got[part], want[part], rtol=1e-10, atol=atol)
     powers = s._step_powers(0.0, y)
-    aux = StepPowersAux(
-        A_int=4.0 * np.pi * s._r_basic_flat[-1] ** 2,
-        A_cmb=4.0 * np.pi * s._r_basic_flat[0] ** 2,
-    )
+    aux = StepPowersAux(A_int=s._area_flat[-1], A_cmb=s._area_flat[0])
     batch = rhs.step_powers(np.zeros(1), y[:, None], aux)[0]
     np.testing.assert_allclose(batch[:6], powers[:6], rtol=1e-10)
     assert abs(batch[6]) <= 1e-10 * np.abs(powers[:6]).max()
@@ -373,21 +370,20 @@ def test_the_output_does_not_share_the_cell_volumes(eos, wet_file):
     np.testing.assert_array_equal(s.get_state().vol, before)
 
 
+@needs_eos
 @pytest.mark.parametrize('shape', ['column', 'scalar', 'nodes'])
 def test_the_jax_mesh_refuses_a_cell_array_of_another_shape(eos, wet_file, shape):
-    """A cell density that would broadcast against the volumes is refused."""
+    """A cell array that would broadcast is refused, alone and when all have the same shape."""
     pytest.importorskip('jax')
-    import dataclasses
-
     from aragog.jax.phase import MeshArrays
 
     mesh = MeshArrays.from_numpy_mesh(wet_solver(wet_file, eos).evaluator.mesh)
-    fields = {f.name: getattr(mesh, f.name) for f in dataclasses.fields(mesh)}
-    n = fields['volume'].size
-    bad = {'column': np.ones((n, 1)), 'scalar': np.ones(1), 'nodes': np.ones(n + 1)}[shape]
-    for name in ('cell_density', 'silicate_fraction'):
+    n = mesh.volume.size
+    bad = np.ones({'column': (n, 1), 'scalar': 1, 'nodes': n + 1}[shape])
+    names = ('volume', 'cell_density', 'silicate_fraction')
+    for change in (*({name: bad} for name in names), dict.fromkeys(names, bad)):
         with pytest.raises(ValueError, match='one value per cell'):
-            MeshArrays(**fields | {name: bad})
+            replace(mesh, **change)
 
 
 @pytest.mark.parametrize('bad', [0.0, -1000.0, float('nan'), float('inf')])
@@ -444,6 +440,17 @@ def test_the_silicate_column_is_read_or_refused(tmp_path_factory, column):
     else:
         with pytest.raises(ValueError, match='silicate mass fraction'):
             read_structure_file(mesh)
+
+
+def test_a_structure_file_with_three_columns_is_refused(tmp_path):
+    """A file without the gravity column is refused by name."""
+    from aragog.parser import read_structure_file
+
+    path = write_structure(tmp_path / 's.dat', n=6)
+    np.savetxt(path, np.loadtxt(path)[:, :3])
+    mesh = _build(core_bc='quasi_steady', outer_bc=1, inner_bc=2).mesh
+    with pytest.raises(ValueError, match='at least 4 columns'):
+        read_structure_file(replace(mesh, eos_method=2, eos_file=str(path)))
 
 
 @pytest.mark.parametrize('text', ['true', 'x', ''])

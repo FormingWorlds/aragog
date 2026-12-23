@@ -25,6 +25,7 @@ import numpy as np
 import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
+from scipy.integrate import quad
 
 from aragog.mesh.pressure_eos import AdamsWilliamsonEOS
 from aragog.parser import _MeshParameters
@@ -492,14 +493,30 @@ def test_the_analytic_mass_is_the_closed_form():
     )
 
 
+@pytest.mark.physics_invariant
+def test_the_mass_of_a_cell_does_not_depend_on_the_mantle_below_it():
+    """Each cell is integrated by itself: with a density that falls by e^29 over the mantle,
+    the cells of a planet and cells of 1 cm keep their mass to 1e-9."""
+    beta = 1.0e-5
+    eos = AdamsWilliamsonEOS(_earth_settings(beta_override=beta), _earth_radii())
+
+    def shell(r):
+        return 4.0 * np.pi * r**2 * 4000.0 * np.exp(beta * (6.371e6 - r))
+
+    for faces in (_earth_radii(), 6.370e6 + 0.01 * np.arange(6.0)):
+        expected = [quad(shell, *ends, epsrel=1e-12)[0] for ends in zip(faces, faces[1:])]
+        cells = eos.get_cell_mass(faces.reshape(-1, 1)).ravel()
+        np.testing.assert_allclose(cells, expected, rtol=1e-9)
+
+
 def _structure(radii, density, fraction=None):
     """Settings with the structure profile of a file."""
     settings = _earth_settings()
     settings.eos_method = 2
-    settings.eos_radius, settings.eos_density = np.asarray(radii), np.asarray(density)
+    settings.eos_radius, settings.eos_density = radii, density
     settings.eos_pressure = np.linspace(1.36e11, 0.0, settings.eos_radius.size)
     settings.eos_gravity = np.full(settings.eos_radius.size, 9.81)
-    settings.eos_silicate_fraction = None if fraction is None else np.asarray(fraction)
+    settings.eos_silicate_fraction = fraction
     return settings
 
 
@@ -510,14 +527,10 @@ def test_a_uniform_structure_gives_the_shell_masses_at_any_number_of_rows(rows):
     volume to 1e-12, also with 2 rows."""
     from aragog.mesh.pressure_eos import UserDefinedEOS
 
-    faces = _earth_radii(13)
-    settings = _structure(np.linspace(faces[0], faces[-1], rows), np.full(rows, 4000.0))
-    eos = UserDefinedEOS(settings, faces.reshape(-1, 1))
-    np.testing.assert_allclose(
-        eos.get_cell_mass(faces.reshape(-1, 1)).ravel(),
-        4000.0 * _shell_volume(faces),
-        rtol=1e-12,
-    )
+    faces = _earth_radii(13).reshape(-1, 1)
+    settings = _structure(_earth_radii(rows), np.full(rows, 4000.0))
+    cells = UserDefinedEOS(settings, faces).get_cell_mass(faces).ravel()
+    np.testing.assert_allclose(cells, 4000.0 * _shell_volume(faces), rtol=1e-12)
 
 
 @pytest.mark.physics_invariant
@@ -543,22 +556,23 @@ def test_the_cells_keep_the_range_of_the_structure_file(data):
     for cells, rows in ((density, rho), (silicate, fraction)):
         assert np.all(cells >= rows.min() * (1.0 - 1e-9))
         assert np.all(cells <= rows.max() * (1.0 + 1e-9))
+    mass = density * _shell_volume(faces)
     for i, (lo, hi) in enumerate(zip(faces[:-1], faces[1:])):
-        dr = (hi - lo) / 4000
-        r = lo + dr * (np.arange(4000) + 0.5)
-        shell = 4.0 * np.pi * r**2 * np.interp(r, radii, rho) * dr
-        mass = density[i] * _shell_volume([lo, hi]).item()
-        assert mass == pytest.approx(shell.sum(), rel=1e-6)
-        shell = 4.0 * np.pi * r**2 * np.interp(r, radii, rho * fraction) * dr
-        assert mass * silicate[i] == pytest.approx(shell.sum(), rel=1e-6)
+        # Simpson's rule is exact for the cubic r^2 rho(r) between two rows
+        ends = np.array([lo, *radii[(radii > lo) & (radii < hi)], hi])
+        points = np.array([ends[:-1], 0.5 * (ends[:-1] + ends[1:]), ends[1:]])
+        shells = 4.0 * np.pi * points**2 * np.diff(ends) / 6.0
+        for actual, rows in ((mass[i], rho), (mass[i] * silicate[i], rho * fraction)):
+            expected = np.sum([[1.0], [4.0], [1.0]] * shells * np.interp(points, radii, rows))
+            assert actual == pytest.approx(expected, rel=1e-9)
 
 
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('end', ['bottom', 'top'])
-@pytest.mark.parametrize(('gap', 'refused'), [(0.0, False), (0.009, False), (0.02, True)])
+@pytest.mark.parametrize(('gap', 'refused'), [(0.0, False), (0.0099, False), (0.0101, True)])
 def test_a_structure_file_must_reach_both_ends_of_the_mantle(end, gap, refused):
     """A file that leaves more than 1 % of the mantle thickness open is refused; a smaller gap
-    takes the density and the silicate fraction of the last row."""
+    holds the density, the silicate fraction and the pressure of the last row."""
     from aragog.mesh.pressure_eos import UserDefinedEOS
 
     lo, hi = 3.48e6, 6.371e6
@@ -576,6 +590,13 @@ def test_a_structure_file_must_reach_both_ends_of_the_mantle(end, gap, refused):
     density, silicate = eos.staggered_effective_density, eos.get_silicate_fraction(faces)
     assert density.max() <= 5300.0 * (1.0 + 1e-9) and density.min() >= 4200.0 * (1.0 - 1e-9)
     assert silicate.max() <= 0.98 + 1e-9 and silicate.min() >= 0.95 - 1e-9
+    at, last = (0, 0) if end == 'bottom' else (-1, -1)
+    assert eos.basic_density[at, 0] == pytest.approx(rho[last], rel=1e-12)
+    pressure = settings.eos_pressure[last]
+    assert eos.basic_pressure[at, 0] == pytest.approx(pressure, rel=1e-12, abs=1e-3)
+    if gap:
+        assert density[at, 0] == pytest.approx(rho[last], rel=1e-9)
+        assert silicate[at, 0] == pytest.approx(fraction[last], rel=1e-9)
 
 
 @pytest.mark.physics_invariant

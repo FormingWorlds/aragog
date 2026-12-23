@@ -1759,11 +1759,10 @@ def test_handover_in_the_last_rate_cap_segment_merges_and_completes_the_call(eos
 
 
 @pytest.mark.physics_invariant
-@pytest.mark.parametrize(('dS', 'hands_over'), [(-5.0, True), (-1e-9, True), (5.0, False)])
-def test_top_cell_below_the_solidus_hands_over_at_the_start(eos, dS, hands_over):
-    """Without the solid rheology a top cell below its solidus at the call start hands the lid
-    over before the run (lid states 0 from the first output); above it, it does not. 1e-9
-    J/kg/K is far above the round-off of the scaled entropy, 1e-12 J/kg/K."""
+@pytest.mark.parametrize(('dS', 'hands_over'), [(-5.0, True), (0.0, True), (5.0, False)])
+def test_top_cell_at_or_below_the_solidus_hands_over_at_the_start(eos, dS, hands_over):
+    """Without the solid rheology a top cell at or below its solidus at the call start hands
+    the lid over before the run (lid states 0 from the first output); above it, it does not."""
     s = _top_at(eos, dS, end=0.01)
     s.solve()
     y0 = s._solution.y[-2:, 0]
