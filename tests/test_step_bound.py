@@ -17,10 +17,13 @@ BOUND = 50
 
 @needs_eos
 def test_unbounded_call_needs_more_steps_than_the_bound():
-    """Precondition: without a bound the call takes more than BOUND steps."""
+    """Precondition: without a bound the call takes more than BOUND steps and ends at the entropy
+    [J/kg/K] that Radau gives for the lowest cell at a relative tolerance of 1e-8. With the CVODE
+    defaults for the Newton controls it ends 0.6 to 115 J/kg/K away, by round-off in the start."""
     solver = _solver(0.9, end_time=20.0, solver_method='cvode')
     solver.solve()
     assert int(solver._solution.get('cvode_nst', 0)) > BOUND
+    assert solver._solution.y[0, -1] == pytest.approx(8188.7635, abs=0.05)
 
 
 @needs_eos
