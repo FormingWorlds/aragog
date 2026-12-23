@@ -63,9 +63,12 @@ The term $T\,\Delta S\,\phi'$ is in this sum 2 times. For $\kappa > 0$ the sum i
 - **The mush becomes too steep.** A convecting mush settles close to $S' = A/2$, also when it carries very little heat. In the example, $A/2$ is 900 times the gradient that carries $10^6$ W m$^{-2}$.
 - **A closed column unmixes itself.** Between $S' = A/2$ and 0 the heat flows down, from cold to hot, and the entropy of the column falls. The second law of thermodynamics does not allow this without power from outside, and the model has no such power.
 - **Small changes grow.** In a mush of low viscosity, the mixing-length $\kappa$ rises as the square root of $-S'$. For $-S'$ below $|A|/6$, a steeper gradient then carries more heat *down*. This is diffusion with a negative sign, and it grows faster on a finer mesh.
-- **Heat can flow down along an isentrope.** At $S' = 0$ the sum is $\rho\,\kappa\,T\,A$. With a fixed $\kappa$ of $10^6$ m$^2$ s$^{-1}$, this is $-1.8 \times 10^9$ W m$^{-2}$ in the example. The mixing-length $\kappa$ is 0 on an isentrope, so there both fluxes are 0.
+- **Heat can flow down along an isentrope.** At $S' = 0$ the sum is $\rho\,\kappa\,T\,A$. With a fixed $\kappa$ of $10^6$ m$^2$ s$^{-1}$, this is $-1.8 \times 10^9$ W m$^{-2}$ in the example. The mixing-length $\kappa$ of the default law is 0 on an isentrope, so there both fluxes are 0.
 
-Aragog evaluates $F_\mathrm{mix}$ with the chemical eddy diffusivity $\kappa_c$ and with the mean of the solidus and liquidus temperatures in place of $T$ ([Chemical mixing of melt fraction](two_phase_flow.md#chemical-mixing-of-melt-fraction)). With $\kappa_c = \kappa$, the zero of the sum moves by a few percent from $A/2$. The [onset law](mixing_length.md#the-switch-at-zero-entropy-gradient) of Aragog makes $\kappa$ smaller than this section assumes: by 29 % at a gradient of $10^{-8}$ J kg$^{-1}$ K$^{-1}$ m$^{-1}$, by 7.5 % at $5.9 \times 10^{-8}$, and by less than 1 % above $5 \times 10^{-7}$.
+Aragog differs from this calculation in 2 points:
+
+- **The mixing flux.** It has the chemical eddy diffusivity $\kappa_c$ and the mean of the solidus and liquidus temperatures in place of $T$ ([Chemical mixing of melt fraction](two_phase_flow.md#chemical-mixing-of-melt-fraction)). With $\kappa_c = \kappa$, the zero of the sum moves by a few percent from $A/2$.
+- **The eddy diffusivity.** The default [onset law](mixing_length.md#the-switch-at-zero-entropy-gradient) makes $\kappa$ smaller at a small gradient. In a mush of low viscosity it takes away 29 % at $-S' = 10^{-8}$ J kg$^{-1}$ K$^{-1}$ m$^{-1}$, 7.5 % at $5.9 \times 10^{-8}$, and less than 1 % above $5 \times 10^{-7}$.
 
 ## Where the second count comes from
 
@@ -74,7 +77,7 @@ Why did a second flux look necessary?
 Abe (1995)[^cite-abe1995] splits the eddy heat flux into 2 parts:
 
 - **Sensible heat.** This part has the heat capacity $C_p$ (J kg$^{-1}$ K$^{-1}$) of the phases, without melting, times the difference between the temperature gradient and the adiabat (Eq. 47).
-- **Latent heat.** This part is the melt that the eddies move, times the latent heat (Eq. 56 to 58). It is $F_\mathrm{mix}$ above. Abe takes $\Delta S$ between melt and solid at the same temperature, so this $T\,\Delta S$ is latent heat only.
+- **Latent heat.** This part is the melt that the eddies move, times the enthalpy difference of melt and solid (Eq. 56 to 58). For melt and solid of 1 composition and 1 temperature in equilibrium, this difference is $T\,\Delta S$, and the part is $F_\mathrm{mix}$ above.
 
 The adiabat of the first part decides whether the 2 parts add up. The entropy of a mush changes as
 
@@ -85,7 +88,7 @@ $$
 with the thermal expansivity $\alpha$ (K$^{-1}$) and the pressure $P$ (Pa). The first 2 terms on the right are the sensible heat. There are 2 choices for the adiabat:
 
 - **Without melting** (Eq. 49). The 2 parts add up to $-\rho\,T\,\kappa\,S'$, the flux of this page.
-- **With melting** (Eq. 53 and 54). Abe uses it for a mush. The sensible part is then 0 on an isentrope, so the latent part must be 0 there too: it needs $\phi' - \phi'_\mathrm{is}$ in place of $\phi'$. With $\phi'$ alone, a latent flux stays on an isentrope as long as $\kappa > 0$. The $\kappa$ of Abe (Eq. 59) is 0 there.
+- **With melting** (Eq. 53 and 54). Abe uses it for a mush. The sensible part is then 0 on an isentrope, so the latent part must be 0 there too. For this it needs $\phi' - \phi'_\mathrm{is}$ in place of $\phi'$. With $\phi'$ alone, a latent flux stays on an isentrope as long as $\kappa > 0$. The $\kappa$ of Abe (Eq. 59) is 0 there.
 
 Bower et al. (2018) write the first part as $-\rho\,T\,\kappa\,S'$ and keep the second part. In a single phase, $-\rho\,T\,\kappa\,S'$ is the sensible part. In a mush it is not: $S$ contains the latent heat, and the sensible heat does not. So the sum has the latent heat 2 times.
 

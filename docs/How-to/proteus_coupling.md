@@ -143,13 +143,13 @@ trans_conduction = true     # solid conduction
 trans_convection = true     # mixing-length convection
 trans_mixing     = false    # mixing flux of Bower et al. (2018): a 2nd count of the latent heat
 trans_grav_sep   = true     # gravitational separation flux (Δh-weighted)
-heat_radiogenic  = true     # six-isotope Ruedas (2017) cocktail
+heat_radiogenic  = true     # heat of the isotopes of Ruedas (2017)
 heat_tidal       = false    # off by default
 ```
 
 For a planet, `trans_mixing = false` is the recommended setting, because the convective flux already carries the latent heat of a mush ([The heat flux of a mush](../Explanations/mush_heat_flux.md)). `true` adds Eq. 9 of Bower et al. (2018), to compare with that paper or with SPIDER.
 
-PROTEUS refuses a configuration in which all 4 transport terms are off (`proteus.config._interior.valid_aragog`). `heat_radiogenic` adds the heat of the isotopes that have an abundance above 0 in the configuration. The rates come from Ruedas (2017)[^cite-ruedas2017] for ²⁶Al, ⁴⁰K, ⁶⁰Fe, ²³²Th, ²³⁵U and ²³⁸U.
+PROTEUS refuses a configuration in which all 4 transport terms are off (`proteus.config._interior.valid_aragog`). `heat_radiogenic` adds the heat of each isotope for which the concentration of the element and the mass ratio of the isotope are both above 0. The rates come from Ruedas (2017)[^cite-ruedas2017] for ²⁶Al, ⁴⁰K, ⁶⁰Fe, ²³²Th, ²³⁵U and ²³⁸U.
 
 ---
 
@@ -160,12 +160,12 @@ When `heat_radiogenic = true`, Aragog reads abundances from the four PROTEUS-sid
 ```toml
 [interior_energetics]
 radio_tref = 4.567      # reference age [Gyr]; Earth formation (matches the schema default in proteus.config._interior)
-radio_K    = 310        # K-40 concentration at t = radio_tref [ppmw]
+radio_K    = 310        # K (all isotopes) at t = radio_tref [ppmw]
 radio_U    = 0.031      # U (²³⁵+²³⁸) [ppmw]
 radio_Th   = 0.124      # Th-232 [ppmw]
 ```
 
-Aluminium-26 and iron-60 are exposed at the Aragog-side `cfg/` defaults (zero-concentration entries that activate only if you override them). For PROTEUS coupled runs, the four-isotope $K/U/U/Th$ subset is sufficient unless you are modelling a $< 5$ Myr post-formation epoch where ²⁶Al matters.
+²⁶Al and ⁶⁰Fe are off by default, because `radio_Al26_abund` and `radio_Fe60_abund` (kg of the isotope per kg of the element) are 0. For PROTEUS coupled runs, the four-isotope $K/U/U/Th$ subset is sufficient unless you are modelling a $< 5$ Myr post-formation epoch where ²⁶Al matters.
 
 The decay constants and specific-heat-production rates come from Ruedas (2017)[^cite-ruedas2017].
 
