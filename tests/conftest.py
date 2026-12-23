@@ -394,7 +394,9 @@ def mass_from_tables(monkeypatch):
         def rates(t, y, args, *mode_and_areas):
             eos, params, mesh, *rest = args
             S = y[: mesh.P_stag.shape[0]]
-            phase = jax_solver.evaluate_phase(eos, params, mesh.P_stag, S)
+            phase = jax_solver.evaluate_phase(
+                eos, params, mesh.P_stag, S, include_rheology=False
+            )
             mesh = eqx.tree_at(lambda m: m.cell_density, mesh, phase.density)
             return parts(t, y, (eos, params, mesh, *rest), *mode_and_areas)
 

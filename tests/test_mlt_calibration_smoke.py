@@ -5,6 +5,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
+from tests.conftest import EOS_DIR, needs_eos
 from tools.verification._ssc_helpers import (
     korenaga_ti_fixed_point as _korenaga_ti_fixed_point,
 )
@@ -514,8 +515,7 @@ half_life_years = 1.0e30
 # The 25 Myr integration can take most of the smoke test timeout under coverage.
 @pytest.mark.timeout(430)
 def test_benchmark_generators_check_mode_passes_on_committed_jsons() -> None:
-    """Run --check on all four SSC benchmark generators against the committed JSONs."""
-    from tests.conftest import EOS_DIR
+    """Run --check on the three SSC benchmark generators that need no entropy tables."""
     from tools.verification import (
         evaluate_mlt_top_slope_calibration as mlt_cal_mod,
     )
@@ -525,13 +525,18 @@ def test_benchmark_generators_check_mode_passes_on_committed_jsons() -> None:
     from tools.verification import (
         generate_ssc_scaling_exponents_benchmarks as scaling_mod,
     )
-    from tools.verification import (
-        generate_ssc_solver_wiring_benchmarks as wiring_mod,
-    )
 
     assert mlt_cal_mod.main(['--check']) == 0
     assert ref0d_mod.main(['--check']) == 0
     assert scaling_mod.main(['--check']) == 0
-    if not EOS_DIR.exists():
-        pytest.skip(f'SPIDER P-S tables not found at {EOS_DIR}.')
+
+
+@needs_eos
+@pytest.mark.timeout(430)
+def test_solver_wiring_check_mode_passes_with_the_stored_cell_mass(mass_from_tables) -> None:
+    """Run --check on the solver-wiring generator with the cell mass that its file holds."""
+    from tools.verification import (
+        generate_ssc_solver_wiring_benchmarks as wiring_mod,
+    )
+
     assert wiring_mod.main(['--check', '--eos-dir', str(EOS_DIR)]) == 0
