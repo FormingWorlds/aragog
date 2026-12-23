@@ -454,10 +454,13 @@ def test_the_jax_factory_applies_the_bc5_refusals_only_to_type_5():
     from aragog.jax.nondim import NonDimScales
     from aragog.solver.cvode_jax import build_jax_rhs_and_jacobian
 
+    off = SimpleNamespace(enabled=False)
     try:
         build_jax_rhs_and_jacobian(
             eos_jax=None,
-            phase_params=SimpleNamespace(conduction=0.0, eddy_diff_thermal=-1e3),
+            phase_params=SimpleNamespace(
+                conduction=0.0, eddy_diff_thermal=-1e3, grav_sep=0.0, rheology=off
+            ),
             mesh_arrays=SimpleNamespace(mixing_length=np.array([0.0, 7.2e5, 7.2e5])),
             boundary_params=SimpleNamespace(outer_bc_type=4),
             heating_array=np.zeros(4),
