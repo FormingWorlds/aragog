@@ -13,8 +13,8 @@ Each case below says why the check exists, what it tests, how we know the right 
 - The column is the mantle of an Earth-size planet, from 5 to 142 GPa. Its bottom is the core-mantle boundary.
 - The equation of state is a part of the PALEOS tables of MgSiO$_3$ (Attia et al. (2026)[^cite-attia2026]), stored in `tests/validation/data/paleos_mush_cut.npz`.
 - The entropy starts at 3500 J kg$^{-1}$ K$^{-1}$. There the column is a mush at each pressure, with a melt fraction $\phi$ from 0.65 at 5 GPa to 0.22 at 142 GPa.
-- Conduction, separation of melt and crystals, and the floor of the eddy diffusivity are off. So only eddies move heat.
-- The switch from solid-like to liquid-like flow is at a melt fraction of 0.02. So the whole mush flows like a liquid.
+- Conduction, separation of melt and crystals, and the floor of the eddy diffusivity are off. So only eddies move heat. The case [Convection and separation together](#convection-and-separation-together) turns separation on.
+- The switch from solid-like to liquid-like flow is at a melt fraction of 0.02, so the whole mush flows like a liquid. In the case with separation it is at 0.4.
 - The mesh has 20, 40 or 80 cells. The plots show 40 cells, unless the $x$ axis is the number of cells.
 
 Symbols: $r$ is the radius (m), $\kappa$ the eddy diffusivity (m$^2$ s$^{-1}$), $\rho$ the density (kg m$^{-3}$) and $T$ the temperature (K). $S_\mathrm{sol}$ and $S_\mathrm{liq}$ are the entropies of the solidus and of the liquidus, and $A = \phi\,\mathrm{d}S_\mathrm{liq}/\mathrm{d}r + (1 - \phi)\,\mathrm{d}S_\mathrm{sol}/\mathrm{d}r$ is the change of the entropy along $r$ at a constant melt fraction. $A$ is negative in this column.
@@ -114,6 +114,34 @@ Symbols: $r$ is the radius (m), $\kappa$ the eddy diffusivity (m$^2$ s$^{-1}$), 
     - Discrimination: with the mixing flux on, growth above $10^5$ yr⁻¹ (measured $2.1 \times 10^6$, $8.9 \times 10^6$ and $3.7 \times 10^7$) and 3 to 5 times faster per halved cell (measured 4.19 and 4.12).
     - Test id: `tests/test_mush_heat_flux_validation.py::test_a_small_change_of_a_convecting_mush_does_not_grow`
     - Command: `pytest tests/test_mush_heat_flux_validation.py -k small_change` (add `--validation-plots` to write the plot pair)
+
+## Convection and separation together
+
+**Why this check exists.** In a planet, eddies stir the mush while melt rises and crystals sink. Each flux can be right alone and still give a wrong result together with the other one.
+
+**What it tests.** The column is closed and has 20 cells. Convection and [separation](../Explanations/separation_flux.md) act for 10 kyr. The switch from solid-like to liquid-like flow is at a melt fraction of 0.4, so the deep mush is stiff. The test runs 5 starts that differ by at most 1 part in $10^{12}$ in the entropy of each cell. It checks 5 things:
+
+1. No cell gives away a phase that it does not hold.
+2. The heat that the cells gain and lose sums to 0, to $10^{-8}$ of the heat that they exchange.
+3. The entropy of the column rises at each output time.
+4. The 5 temperature profiles agree to 0.01 K.
+5. Melt collects at the top: the largest melt fraction rises from 0.49 to more than 0.99.
+
+**How we know the right answer.** A closed column keeps its heat. The melt is lighter than the crystals at each pressure of this column, so melt carries its latent heat upward, from hot to cold. Convection also carries heat from hot to cold. Heat that moves this way raises the entropy, by the second law of thermodynamics.
+
+**Why it matters.** This is the state of a magma ocean that freezes. The 2 fluxes together decide how fast its top becomes clear melt and how much heat reaches the surface.
+
+![Melt fraction against pressure at the start and after 10 kyr, and entropy change of the column against time, for convection alone and with the mixing flux](../assets/validation/mush_separation_closed_column.svg#only-light){ width="100%" }
+![Melt fraction against pressure at the start and after 10 kyr, and entropy change of the column against time, for convection alone and with the mixing flux](../assets/validation/mush_separation_closed_column_dark.svg#only-dark){ width="100%" }
+
+**How to read the plot.** Left: the melt fraction against pressure, with the surface at the top. The dashed line is the start, the solid line the state after 10 kyr, for convection alone. The top cell becomes clear melt, and the base loses melt. Right: the change of the entropy of the column, per kilogram, against time, on an axis that is linear below $10^{-3}$. Separation acts in both runs. A pass is a solid line that always rises. With the mixing flux (dotted line, 100 yr) the entropy falls between 3 and 8 yr: the mixing flux then carries heat from cold to hot.
+
+??? info "Test details"
+    - Reference: conservation of heat and second law of thermodynamics in a closed column; a cell cannot give away a phase that it does not hold.
+    - Tolerance: 0 faces with a missing phase at 61 output times; heat to $10^{-8}$ (measured $2.7 \times 10^{-9}$); entropy change per output step above 0 (smallest step $2.0 \times 10^{-7}$ J kg⁻¹ K⁻¹, rise over the run 16.7); temperatures of the 5 starts to 0.01 K (measured $8 \times 10^{-9}$ K).
+    - Discrimination: with the mixing flux on, the entropy must fall by more than 0.01 J kg⁻¹ K⁻¹ in 1 output step (measured 0.023).
+    - Test id: `tests/test_mush_separation_validation.py::test_a_closed_separating_mush_keeps_its_heat_and_its_result`
+    - Command: `pytest tests/test_mush_separation_validation.py` (add `--validation-plots` to write the plot pair)
 
 ## Columns of 1 phase
 
