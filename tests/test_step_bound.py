@@ -13,16 +13,19 @@ pytest.importorskip('sundials4py')
 pytestmark = [pytest.mark.smoke, pytest.mark.timeout(300)]
 
 BOUND = 50
-# [yr]; about 450 steps. From 11.3 yr on this call can stall, depending on the CPU.
+# [yr]; about 465 steps, 9 times BOUND. A 20 yr call takes twice the time for the same check.
 END_TIME = 2.0
 
 
 @needs_eos
 def test_unbounded_call_needs_more_steps_than_the_bound():
-    """Precondition: without a bound the call takes more than BOUND steps."""
-    solver = _solver(0.9, end_time=END_TIME, solver_method='cvode')
+    """Precondition: without a bound the call takes more than BOUND steps and ends at the entropy
+    [J/kg/K] that Radau gives for the lowest cell at a relative tolerance of 1e-8. With the CVODE
+    defaults for the Newton controls it ends 0.6 to 115 J/kg/K away, by round-off in the start."""
+    solver = _solver(0.9, end_time=20.0, solver_method='cvode')
     solver.solve()
     assert int(solver._solution.get('cvode_nst', 0)) > BOUND
+    assert solver._solution.y[0, -1] == pytest.approx(8188.7635, abs=0.05)
 
 
 @needs_eos
