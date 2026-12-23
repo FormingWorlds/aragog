@@ -945,6 +945,60 @@ def test_jax_path_records_the_largest_lid_excess_of_the_call():
     assert sol.lid_cap_excess == pytest.approx(5e-4, rel=1e-9)
 
 
+def _batch_states(s, n):
+    """``n`` states with a live lid but the last, which is handed over, and their times."""
+    return np.zeros(n), np.stack(list(_lid_states(s, seed=5, n=n - 1)), axis=1)
+
+
+def test_a_batch_with_the_lid_holds_no_table_per_state(monkeypatch):
+    """XLA plans less than 16 MB of temporary memory for one batch call of the step powers and
+    of the lid weights over 512 states (measured: 1.2 and 0.9 MB). A copy of the EOS tables or
+    of the profile sums for each state needs more than 1000 MB."""
+    from aragog.solver import cvode_jax as cj
+    from tests.test_step_powers_batch import _make_step_powers_aux
+
+    *others, powers, weight = cj._programs()
+    planned = {}
+
+    def plan(name, program, shape):
+        def call(*args):
+            memory = program.lower(*args).compile().memory_analysis()
+            planned[name] = memory.temp_size_in_bytes / 1e6
+            return np.zeros((args[2].size, *shape))
+
+        return call
+
+    programs = (*others, plan('powers', powers, (7,)), plan('weight', weight, ()))
+    monkeypatch.setattr(cj, '_programs', lambda: programs)
+    s = _lid_solver('energy_balance')
+    rhs_fn = _factory_rhs(s, s.jax_lid_params())[0]
+    t, Y = _batch_states(s, 512)
+    rhs_fn.step_powers(t, Y, _make_step_powers_aux(s.evaluator.mesh))
+    rhs_fn.lid_weights(t, Y)
+    assert set(planned) == {'powers', 'weight'}
+    assert max(planned.values()) < 16.0, planned
+
+
+def test_a_batch_with_the_lid_gives_the_values_of_each_state_alone():
+    """The powers and lid weights of 70 states, live and handed over, have the bits of a call
+    with one state, and match the NumPy energy powers to 1e-12 of the largest power."""
+    from tests.test_step_powers_batch import _make_step_powers_aux
+
+    s = _lid_solver('energy_balance')
+    rhs_fn = _factory_rhs(s, s.jax_lid_params())[0]
+    aux = _make_step_powers_aux(s.evaluator.mesh)
+    t, Y = _batch_states(s, 70)
+    Y = Y[:, ::-1]  # the handed-over state comes first
+    P, w = rhs_fn.step_powers(t, Y, aux), rhs_fn.lid_weights(t, Y)
+    assert P.shape == (70, 7) and w.shape == (70,)
+    assert w[0] == 0.0 and np.ptp(P[:, 0]) > 0.0
+    for k in (0, 1, 63, 64, 69):
+        np.testing.assert_array_equal(rhs_fn.step_powers(t[k : k + 1], Y[:, [k]], aux)[0], P[k])
+        assert rhs_fn.lid_weights(t[k : k + 1], Y[:, [k]])[0] == w[k]
+        want = np.asarray(s._step_powers(0.0, Y[:, k]), dtype=float)
+        np.testing.assert_allclose(P[k], want, rtol=0.0, atol=1e-12 * np.abs(want).max())
+
+
 def test_lid_params_follows_the_positional_arguments_of_main():
     """A caller that passes ``start_time`` by position, as the signature of main allows, still
     binds it to ``start_time``: the lid argument comes last and has a keyword only."""
