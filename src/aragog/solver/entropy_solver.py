@@ -102,7 +102,7 @@ _SHELL_FD_WARNING = (
     'without an error flag. Register a JAX CVODE factory and set use_jax_jacobian = true'
 )
 
-# Newton error [K] allowed in a shell cell of a stratified core, and the largest coefficient.
+# Scale [K] of the Newton error in the shell cells of a stratified core, largest coefficient.
 _SHELL_NEWTON_ERROR = 1.0e-11
 _SHELL_NEWTON_COEF = 1.0e-2
 
@@ -122,8 +122,8 @@ def _cvode_newton_defaults(jacfn: 'Callable | None', shell_atol: float | None = 
     jacfn : callable or None
         Analytic Jacobian callback, or None for finite differences.
     shell_atol : float or None
-        Absolute tolerance of the shell temperatures of a stratified core [K], above zero; None
-        without a stratified core.
+        Absolute tolerance of the shell temperatures of a stratified core [K]; None without a
+        stratified core.
 
     Returns
     -------
@@ -134,14 +134,15 @@ def _cvode_newton_defaults(jacfn: 'Callable | None', shell_atol: float | None = 
         serves up to 50 steps; CVODE replaces it earlier when the iteration does not converge.
 
         With an analytic Jacobian the coefficient of a stratified core is ``min(1e-2, 1e-11 K /
-        shell_atol)``. The iteration stops at an error of about the coefficient times the
-        tolerance, so 1e-11 K is the largest error that it leaves in a shell temperature.
-        Convection between two cells of the shell can run on a difference of 1e-9 K: an error of
-        that size switches it off and on, and the step size collapses. Below a tolerance of 1e-9 K
-        the limit of 1e-2 keeps the error above the round-off of the rates. CVODE adds a relative
-        part to the tolerance, so the error is larger in a cell whose temperature changes by more
-        than ``shell_atol / rtol`` in the call. With finite differences the coefficient stays 0.1
-        and the Jacobian serves up to 10 steps.
+        shell_atol)``. The iteration stops when the root mean square of its correction, in units
+        of the tolerance, is about the coefficient. So 1e-11 K is the scale of its error in a
+        shell temperature; the error of one cell can be larger. Two cells of the shell can convect
+        on a departure from the adiabat of 1e-9 K: an error of that size switches the convection
+        off and on, and the step size collapses. At a tolerance of 1e-11 K a coefficient below
+        1e-2 asks for less than the round-off of the rates. CVODE adds to the tolerance ``rtol``
+        times the change of a temperature since the start of the call, so the scale grows with a
+        change above ``shell_atol / rtol``. With finite differences the coefficient stays 0.1 and
+        the Jacobian serves up to 10 steps.
     """
     stratified = shell_atol is not None
     interval = 1 if jacfn is not None else 10 if stratified else 50
@@ -149,7 +150,11 @@ def _cvode_newton_defaults(jacfn: 'Callable | None', shell_atol: float | None = 
     if not stratified:
         options['nonlin_conv_coef'] = 1e-4 if jacfn is None else 1e-6
     elif jacfn is not None:
-        options['nonlin_conv_coef'] = min(_SHELL_NEWTON_COEF, _SHELL_NEWTON_ERROR / shell_atol)
+        options['nonlin_conv_coef'] = _SHELL_NEWTON_COEF
+        if shell_atol > 0.0:  # CVODE refuses any other tolerance
+            options['nonlin_conv_coef'] = min(
+                _SHELL_NEWTON_COEF, _SHELL_NEWTON_ERROR / shell_atol
+            )
     return options
 
 
@@ -2817,8 +2822,8 @@ class EntropySolver:
             if self._core_module_budget.stratification:
                 self._warn_once(
                     'core_stratification',
-                    'core_module stratification is experimental: an eroding layer needs the '
-                    'analytic Jacobian, and in the verification against thermal_history the '
+                    'core_module stratification is experimental: on CVODE an eroding layer '
+                    'needs the analytic Jacobian, and in the verification against thermal_history the '
                     'centre temperature and the inner-core onset of the layer had not converged '
                     'at a relative tolerance of 1e-8; the solver.rtol a stratified run needs is '
                     'not measured, so compare the run with one at a tenfold tighter solver.rtol '
@@ -4386,7 +4391,7 @@ class EntropySolver:
     def _shell_atol(
         self, atol: float | npt.NDArray, size: int, temperature_scale: float
     ) -> float | None:
-        """Smallest absolute tolerance [K] of the shell temperatures, None without a shell.
+        """Largest absolute tolerance [K] of the shell temperatures, None without a shell.
 
         Parameters
         ----------
@@ -4402,7 +4407,7 @@ class EntropySolver:
             return None
         end = size - self._n_lid
         cells = np.broadcast_to(atol, size)[end - shell.n_cells : end]
-        return float(cells.min()) * temperature_scale
+        return float(cells.max()) * temperature_scale
 
     def set_initial_shell_temperature(self, t_shell: npt.NDArray | None) -> None:
         """Set the shell temperatures [K] of a stratified core (a resume).
