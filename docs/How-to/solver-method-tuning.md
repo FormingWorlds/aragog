@@ -9,7 +9,7 @@ Use this page to choose an integrator, set its tolerances, get a stalled run mov
 
 | `solver_method` | Solver | When to use |
 |-----------------|---------|-------------|
-| `"cvode"` | SUNDIALS CVODE via `sundials4py` | The default for all normal runs. Finite differences and stratified cores use the [CVODE defaults for the Newton convergence coefficient and the setup and Jacobian intervals](../Explanations/cvode_jax.md#newton-settings). With an analytic Jacobian and no stratified core, Aragog uses a coefficient of `1e-6` and requests a linear solver setup and a new Jacobian each step. Use `EntropySolver.set_cvode_newton_options` to override these settings. Required for the JAX-traced analytic Jacobian path. |
+| `"cvode"` | SUNDIALS CVODE via `sundials4py` | The default for all normal runs. Aragog requests a linear solver setup on every step. The [convergence coefficient and the Jacobian interval](../Explanations/cvode_jax.md#newton-settings) depend on the Jacobian and on the core. Use `EntropySolver.set_cvode_newton_options` to override these settings. Required for the JAX-traced analytic Jacobian path. |
 | `"radau"` | scipy `solve_ivp(method="Radau")` | Fully implicit. Requires a model without a stratified core. Reliable on smooth profiles, but stalls at the rheological transition on long cooling runs. |
 | `"bdf"` | scipy `solve_ivp(method="BDF")` | Use this SciPy method for a stratified core. |
 
@@ -51,7 +51,7 @@ The measured counts behind this advice are in [Lock measurements](#lock-measurem
 ## CVODE
 
 - CVODE is the default and the only path that supports the JAX-traced analytic Jacobian (`use_jax_jacobian = true`).
-- With no JAX CVODE factory registered, CVODE uses a finite-difference Jacobian. It is correct, but takes $O(N)$ RHS evaluations per Jacobian build and is noisier on stiff profiles. See the [CVODE and JAX explainer](../Explanations/cvode_jax.md).
+- Without an analytic Jacobian, CVODE uses a finite-difference Jacobian. It costs [several RHS evaluations](../Explanations/cvode_jax.md#why-jax), serves several steps, and is noisier on stiff profiles.
 - The tolerance warning also names a configured `atol` above `1e-8`, but only on the `energy_balance` core, the one setup whose lock data show a loose `atol` adding to the lock. No lock data exist for the other core boundary conditions, `core_module` included, so the warning makes no `atol` claim for them.
 - CVODE accepts a SUNDIALS root function for melt-fraction step capping; see the [`phi_step_cap` how-to](phi-step-cap.md).
 
