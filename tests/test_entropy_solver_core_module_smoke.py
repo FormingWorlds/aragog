@@ -593,6 +593,59 @@ def test_a_finite_difference_jacobian_of_a_stratified_core_warns_once(
 
 
 @needs_cvode
+@pytest.mark.parametrize(
+    'above_solidus, cap, atol_factor, atol_shell, coefficient',
+    [
+        (300.0, 'fixed', 1.0, 1e-8, 1e-3),
+        (-50.0, 'fixed', 1.0, 1e-7, 1e-4),
+        (-50.0, 'rate', 1.0, 1e-8, 1e-3),
+        (300.0, 'fixed', 10.0, 1e-7, 1e-4),
+        (300.0, 'fixed', 1e-3, 1e-11, 1e-2),
+    ],
+    ids=['melt', 'solid', 'solid with the rate cap', 'loose retry', 'tight'],
+)
+def test_the_newton_coefficient_of_a_stratified_core_follows_the_tolerance_of_cvode(
+    shared_eos, monkeypatch, above_solidus, cap, atol_factor, atol_shell, coefficient
+):
+    """With an analytic Jacobian the coefficient times the absolute tolerance that CVODE gets for
+    the shell cells, in K, is 1e-11 K, and the coefficient is at most 1e-2. A mantle without melt
+    has a 10 times larger tolerance, and the rate cap takes this factor back below the solidus."""
+    solver = _build(
+        'core_module',
+        shared_eos,
+        STRATIFIED_PARAMS,
+        solver_method='cvode',
+        use_jax_jacobian=True,
+    )
+    solver.parameters.energy.phase_boundary_cap = cap
+    solver.set_jax_cvode_factory(lambda scales, core_bc: (np.sin, np.cos))
+    solidus = np.asarray(shared_eos.solidus_entropy(solver._P_stag_flat)).ravel()
+    solver.set_initial_entropy(solidus + above_solidus)
+    solver._atol_sf = atol_factor
+
+    class Stop(Exception):
+        """End the call where CVODE starts."""
+
+    seen = {}
+
+    def stop(rhs, **options):
+        seen.update(options)
+        raise Stop
+
+    monkeypatch.setattr(es, '_cvode', stop)
+    with pytest.raises(Stop):
+        solver.solve()
+    first = (
+        solver._n_stag + 2
+    )  # behind the entropies, the CMB gradient and the core temperature
+    n_shell = solver._core_module_budget.shell.n_cells
+    assert len(seen['atol']) == first + n_shell
+    shell_atol = seen['atol'][first:] * 4034.0  # K per unit of the state (Bower et al. 2018)
+    np.testing.assert_allclose(shell_atol, atol_shell, rtol=1e-12)
+    assert seen['nonlin_conv_coef'] == pytest.approx(coefficient, rel=1e-12)
+
+
+@needs_cvode
 def test_an_atol_below_the_floor_is_reported_once(shared_eos, caplog):
     """The solve keeps the absolute tolerance at 1e-8 at least and says so once."""
     for atol, n_warned in ((1.0e-8, 0), (1.0e-11, 1)):
