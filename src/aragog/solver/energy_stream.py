@@ -511,11 +511,14 @@ class CMBLedger:
 
 
 # The checks of a call in the order a stored trace raised them; each keeps its first error.
-_ORDER = ('rheo_range', 'lid_table', 'lid_thickness', 'loop', 'lid_energy', 'core')
+_STEP_CHECKS = ('lid_table', 'lid_thickness', 'loop', 'lid_energy')
+_ORDER = ('rheo_range', *_STEP_CHECKS, 'core')
 
 # Largest power [-] the lid of the mush base can lose or gain at an accepted state, relative to
 # the largest boundary or source power.
 LID_ENERGY_TOL = 1.0e-6
+# Round-off [-] of that balance relative to the sum of the heat flows through all nodes.
+_ROUND_OFF = 16.0 * np.finfo(float).eps
 
 
 class EnergyQuadrature:
@@ -616,7 +619,7 @@ class EnergyQuadrature:
         finally:
             s.state._pb_cache_hits, s.state._pb_cache_misses = counters
         if self.n_lid and s._lid_mush and P is not None:
-            self._check_lid_energy(t, P, n0)
+            self._check_lid_energy(t, y, P, n0)
         if self.errors:
             return
         c_eff = None
@@ -688,20 +691,24 @@ class EnergyQuadrature:
             return None, None
         return np.array(rows), np.array(weights)
 
-    def _check_lid_energy(self, t, P, n0) -> None:
+    def _check_lid_energy(self, t, y, P, n0) -> None:
         """The heat gained by the cells and the lid equals the boundary and source powers at
-        each accepted state, within ``LID_ENERGY_TOL`` of the largest of them."""
+        each accepted state, within ``LID_ENERGY_TOL`` of the largest of them, or within the
+        round-off of the heat flows inside the column where the boundaries carry almost none."""
+        s = self.s
         scale = np.maximum(np.max(np.abs(P[:, :4]), axis=1), 1.0)
-        bad = np.flatnonzero(~(np.abs(P[:, 6]) <= LID_ENERGY_TOL * scale))
-        if bad.size:
-            k = int(bad[0])
-            self._fail(
-                'lid_energy',
-                RuntimeError(
-                    f'lid invariant violated at step {n0 + k}, t={t[k]:.6e} yr: energy residual '
-                    f'{P[k, 6]:.6g} W against a power of {scale[k]:.6g} W'
-                ),
-            )
+        for k in np.flatnonzero(~(np.abs(P[:, 6]) <= LID_ENERGY_TOL * scale)):
+            s._dSdt_single(float(t[k]), y[:, k])
+            inner = float(np.sum(np.abs(np.ravel(s.state._heat_flux) * s._area_flat)))
+            if not abs(P[k, 6]) <= _ROUND_OFF * inner:
+                self._fail(
+                    'lid_energy',
+                    RuntimeError(
+                        f'lid invariant violated at step {n0 + k}, t={t[k]:.6e} yr: energy '
+                        f'residual {P[k, 6]:.6g} W against a power of {scale[k]:.6g} W'
+                    ),
+                )
+                return
 
     def _batch_checks(self, t, y, n0) -> None:
         """The per-node checks of the batch path (the last-node checks run in ``result``)."""
@@ -803,7 +810,7 @@ class EnergyQuadrature:
             self._raise('rheo_range')
             if self.last_batch:
                 s._dSdt_single(t_last, y_last)
-            self._raise('lid_table', 'lid_thickness', 'loop', 'lid_energy')
+            self._raise(*_STEP_CHECKS)
             if self.last_batch:
                 if s._n_lid and s._lid_active:
                     s._check_lid_step(self.lid_lo, self.n - 1, t_last)

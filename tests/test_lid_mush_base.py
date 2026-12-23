@@ -1576,19 +1576,35 @@ class TestLidStart:
     def test_the_fit_keeps_the_heat_and_the_lid_profile(self, fitted, frac, T_s, dS):
         """For any lid above the growth stop, also one thicker than the cell, the start has a lid
         of 0.8 top cells, the heat of the cell to 1e-12, and the heat of its profile cut at that
-        depth."""
+        depth. It is refused exactly when that heat puts the rest of the cell or the surface
+        node outside the EOS table."""
         s, h = fitted, fitted._lid_h_top
         y = np.full(s._n_stag + 2, 3050.0)
         y[s._n_stag - 1] = s._lid_S_sol + dS
         y[-2:] = frac * h, _lid_E(s, frac * h, T_s)
-        got = s._lid_fit_start(0.0, y)
         cap = sl.LID_CAP_FRAC * h
-        assert got[-2] == cap and np.array_equal(got[: s._n_stag - 1], y[: s._n_stag - 1])
-        scale = abs(_merge_energy(s, y)) + abs(y[-1])
-        assert abs(_merge_energy(s, got) - _merge_energy(s, y)) <= 1e-12 * scale
+        try:
+            got = s._lid_fit_start(0.0, y)
+        except ValueError as exc:
+            assert 'leaves the EOS table' in str(exc)
+            got = None
         surf, T_b, z = s._lid_last.surf, s._lid_last.T_b, np.linspace(0.0, cap, 4001)
         T = surf.T_s + (T_b - surf.T_s) * sl.profile(surf.s, z / (frac * h))
         want = float(np.trapezoid(np.asarray(s._lid_hv.H(T)), z))
+        lo, hi, before = s.entropy_eos.S_min, s.entropy_eos.S_max, _merge_energy(s, y)
+
+        def miss(S):
+            return _merge_energy(s, np.r_[y[: s._n_stag - 1], S, cap, want]) - before
+
+        holds = miss(lo) <= 0.0 <= miss(hi)
+        node = s._top_node_weights()[-2:] @ [3050.0, brentq(miss, lo, hi) if holds else np.inf]
+        if got is None:
+            assert not lo <= node <= hi
+            return
+        assert lo <= node <= hi
+        assert got[-2] == cap and np.array_equal(got[: s._n_stag - 1], y[: s._n_stag - 1])
+        scale = abs(before) + abs(y[-1])
+        assert abs(_merge_energy(s, got) - before) <= 1e-12 * scale
         assert got[-1] == pytest.approx(want, rel=1e-4, abs=1e-4 * abs(y[-1]))
 
     @pytest.mark.parametrize('open_part', [False, True], ids=['closed', 'open part'])

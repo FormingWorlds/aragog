@@ -2881,6 +2881,13 @@ class EntropySolver:
                 f'{_lid.LID_CAP_FRAC} x the top-cell width {self._lid_h_top:.6g} m '
                 f'= {_lid.LID_CAP_FRAC * self._lid_h_top:.6g} m'
             )
+        V_top = float(self._volume_flat[-1])
+        if _lid.LID_CAP_FRAC * self._lid_h_top * self._lid_area >= V_top:
+            raise ValueError(
+                f'the top cell ({self._lid_h_top:.6g} m) has no room below the growth stop of the '
+                f'lid: {_lid.LID_CAP_FRAC} of its width times the surface area is above its volume '
+                f'{V_top:.6g} m^3; use a thinner top cell'
+            )
         eos, P, ph = self.entropy_eos, float(self._P_stag_flat[-1]), self.state.phase_staggered
         self._lid_P = P
         if self._lid_const:  # no solidus: the values below are not read in this mode
@@ -3596,31 +3603,50 @@ class EntropySolver:
                 'use a thicker top cell or a thinner lid'
             )
 
+    def _top_node_weights(self) -> npt.NDArray:
+        """Weights of the cell entropies in the entropy of the top basic node, or of the top cell
+        alone: a limited node stays in the table with its cells, and BC 5 holds it at S_surf."""
+        mesh = self.evaluator.mesh
+        w = np.asarray(mesh._quantity_transform)[-1]
+        if mesh.top_node == 'limited' or self._outer_bc_kind == 5:
+            w = np.eye(1, w.size, w.size - 1).ravel()
+        return w
+
     def _lid_fit_start(self, t_yr: float, y: npt.NDArray) -> npt.NDArray:
         """The start state ``y`` with the lid of the mush base inside the growth stop.
 
-        A top cell that got thinner since the last call holds less of the lid. The lid keeps its
-        temperature profile down to the growth stop ``d' = LID_CAP_FRAC h_top``, with the heat
-        ``E'`` of that part, and the layer below it joins the rest of the cell:
-        ``(V - A d') W(S') = (V - A d) W(S_f) + A (E - E')``, so the heat of the cell is exact.
-        This holds also for a lid thicker than the cell, whose part below the cell is then cold
-        heat of the rest.
+        A top cell that got thinner since the last call can hold less of the lid. The lid keeps
+        its profile down to the growth stop ``d' = LID_CAP_FRAC h_top``, with the heat ``E'`` of
+        that part, and the layer below it, also one deeper than the cell, joins the rest of the
+        cell: ``(V - A d') W(S') = (V - A d) W(S_f) + A (E - E')``. The heat of the cell is exact;
+        the base then takes the temperature of the colder rest, which changes the surface flux.
 
         Raises
         ------
         ValueError
-            When the rest of the cell would leave the EOS table.
+            When the rest of the cell or the top basic node would leave the EOS table.
         """
         cap = _lid.LID_CAP_FRAC * self._lid_h_top
         if not self._lid_mush or y[-2] <= cap * (1.0 + _LID_CAP_SLACK):
             return y
         y = np.array(y, dtype=float)
-        self._dSdt_single(t_yr, y)  # the profile of the lid as it is
+        if self._lid_open_part() is not None:
+            self._set_lid_open_reference(y)
+        # only the profile is read: the rates of a lid thicker than its cell have no meaning
+        with np.errstate(all='ignore'):
+            self._dSdt_single(t_yr, y)
         ev, V, A = self._lid_last, float(self._volume_flat[-1]), self._lid_area
         E = cap * self._lid_hv.profile_heat(ev.surf.s, ev.surf.T_s, ev.T_b, cap / ev.delta)
         rest = (V - A * ev.delta) * ev.H_f + A * (ev.E - E)
         y[self._n_stag - 1] = self._lid_S_of_heat(V - A * cap, rest)
         y[-2:] = cap, E
+        S_node = float(self._top_node_weights() @ y[: self._n_stag])
+        if not self.entropy_eos.S_min <= S_node <= self.entropy_eos.S_max:
+            raise ValueError(
+                f'sub-grid lid: with the lid of {ev.delta:.6g} m in the top cell of '
+                f'{self._lid_h_top:.6g} m the entropy of the surface node, {S_node:.6g} J/kg/K, '
+                'leaves the EOS table; use a thicker top cell or a thinner lid'
+            )
         logger.info(
             'sub-grid lid: the lid of %.6g m is thicker than the growth stop of the top cell; '
             'it starts at %.6g m and its lowest part joins the rest of the cell',
@@ -4215,9 +4241,9 @@ class EntropySolver:
             F_lo = F_in * float(self._area_flat[-2]) / self._lid_area
             F_b = _lid.mush_base_flux(Phi, self._lid_h_top, delta, F_lo, g, q_conv)
             front = 1.0 - float(_lid.solid_weight(float(entropy[-1]) - self._lid_S_sol))
-            mush = dict(front=front, dh_melt=self._lid_dh_melt)
+            dh_melt = self._lid_dh_melt
         else:
-            F_b, mush = max(q_conv, F_in, 0.0), {}
+            F_b, front, dh_melt = max(q_conv, F_in, 0.0), 1.0, 0.0
         floor, k, T_b = _lid.LID_DELTA_FLOOR, self._lid_k, base['T_b']
         if self._outer_bc_kind == 4:
             bc = self.evaluator.boundary_conditions._settings
@@ -4261,7 +4287,8 @@ class EntropySolver:
             delta_lo=self._lid_delta_lo,
             heating=heating,
             F_open_total=F_open,
-            **mush,
+            front=front,
+            dh_melt=dh_melt,
         )
         self.state._heat_flux[-1] = rates.F_top
         ev = _LidEval(
@@ -5956,8 +5983,21 @@ class EntropySolver:
         )
         check_surface_temperature(bc_s.surface_temperature)
         self._lid_T_m0 = None
-        if _lid_slots(self) and self._lid_open_part() is not None:
-            self._set_lid_open_reference(self._S0)
+        given = self._S0
+        try:
+            if _lid_slots(self):  # the step limits and the integration read the fitted start
+                self._S0 = self._lid_fit_start(self.parameters.solver.start_time, given)
+                if self._lid_open_part() is not None:
+                    self._set_lid_open_reference(self._S0)
+            self._integrate_call(wall_start, _floor_discard, last_accepted)
+        finally:
+            self._S0 = given
+
+    def _integrate_call(
+        self, wall_start: float, _floor_discard: str | None, last_accepted: object
+    ) -> None:
+        """Integrate the call from ``_S0`` and store its solution and energy integrals; the
+        arguments are those of :meth:`_solve_call`, with its wall-clock start [s]."""
         start_time = self.parameters.solver.start_time
         end_time = self.parameters.solver.end_time
         # Absolute tolerance floor (1e-8) matches SPIDER's atol=rtol.
@@ -6163,11 +6203,7 @@ class EntropySolver:
                 floor_refused, end_time = True, start_time
                 logger.warning(_floor_discard)
             elif floor_margin > 0.0 and not gradient_mode and end_time > start_time:
-                mesh = self.evaluator.mesh
-                floor_w = np.asarray(mesh._quantity_transform)[-1]
-                # a limited node stays in the table with its cells; BC 5 holds it at S_surf
-                if mesh.top_node == 'limited' or self._outer_bc_kind == 5:
-                    floor_w = np.eye(1, floor_w.size, floor_w.size - 1).ravel()
+                floor_w = self._top_node_weights()
                 level, refuse = _floor_start_level(
                     floor_w,
                     S_arr_stag,
@@ -6242,8 +6278,7 @@ class EntropySolver:
         _state_scale = scales.state_scale
         _rhs_scale = scales.rhs_scale
 
-        S0 = self._S0 if not self._n_lid else self._lid_fit_start(start_time, self._S0)
-        S0_nd = (S0 - _offset) / _state_scale
+        S0_nd = (self._S0 - _offset) / _state_scale
         start_nd = start_time / t_ref
         end_nd = end_time / t_ref
         max_step_nd = max_step / t_ref if np.isfinite(max_step) else max_step
