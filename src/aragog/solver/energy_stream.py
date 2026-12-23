@@ -296,8 +296,9 @@ def _outer_limit(domain, pressure, entropy, phi, kind, flux_lid=None):
     """
     lo, _ = domain.solid.ends(pressure)
     _, hi = domain.melt.ends(pressure)
-    cold = (phi <= 0) & (lo - entropy > _LIMIT_FLOATS * np.spacing(np.abs(lo)))
-    hot = (phi >= 1) & (entropy - hi > _LIMIT_FLOATS * np.spacing(np.abs(hi)))
+    with np.errstate(invalid='ignore'):  # inf - inf: infinite entropy where no window exists
+        cold = (phi <= 0) & (lo - entropy > _LIMIT_FLOATS * np.spacing(np.abs(lo)))
+        hot = (phi >= 1) & (entropy - hi > _LIMIT_FLOATS * np.spacing(np.abs(hi)))
     missing = ~np.isfinite(lo) | ~np.isfinite(hi) | ~np.isfinite(pressure)
     if flux_lid is not None and not missing[-1]:
         solver, live = flux_lid
