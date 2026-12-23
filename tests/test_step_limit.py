@@ -66,20 +66,24 @@ def test_a_failed_rate_gives_no_raise_and_no_fall(failed):
 
 @pytest.mark.parametrize('failed', [0.0, np.nan])
 @pytest.mark.parametrize('after', [100.0, 0.1])
-def test_a_rate_that_fails_after_the_root_starts_from_the_event_limit(failed, after):
+@pytest.mark.parametrize('yr', [1.0, 1.0 / 315.0])
+def test_a_rate_that_fails_after_the_root_starts_from_the_event_limit(failed, after, yr):
     """A raise or a fall reads the rate again. Without a value the limit goes back to ``H``.
 
     CVODE only finds a change of sign, so the component must start above zero for every rate cap
     that is read later. With the raised limit kept, a cap of 0.1 yr would never end a segment.
+    The solver passes its own time unit, in which 1 yr is ``yr``.
     """
-    h = 100.0
-    limit = es._StepLimit(lambda t, y: h, 0.0, 1.0, LONGEST)
-    limit.follow(5000.0, None)
+    h, H = 100.0 * yr, 3.0 * yr
+    limit = es._StepLimit(lambda t, y: h, 0.0, H, LONGEST * yr)
+    limit.follow(5000.0 * yr, None)
+    assert limit.raised
     h = failed
-    assert limit.follow(1e4, None) == 1.0 and (limit.t_e, limit.H) == (1e4, 1.0)
-    h = after
-    assert limit.component(1e4 + 1.0, None) > 0.0
-    assert (limit.component(1e4 + 801.0, None) <= 0.0) == (after == 100.0)
+    assert limit.follow(1e4 * yr, None) == H and (limit.t_e, limit.H) == (1e4 * yr, H)
+    assert not limit.raised
+    h = after * yr
+    assert limit.component((1e4 + 1.0) * yr, None) > 0.0
+    assert (limit.component((1e4 + 2401.0) * yr, None) <= 0.0) == (after == 100.0)
 
 
 def test_a_fall_comes_at_half_the_limit_and_restarts_the_raises():

@@ -571,7 +571,7 @@ def test_every_step_sets_the_limit_and_the_growth_bounds(
     starts = zip(
         largest, 10.0 ** rng.uniform(-6, -3, 200), 10.0 ** rng.uniform(0, 3, 200) / largest
     )
-    failed, held, lowered, stretches = 0, 0, 0, []
+    failed = held = lowered = 0
     for longest, part, rate in starts:
         log = []
 
@@ -599,11 +599,10 @@ def test_every_step_sets_the_limit_and_the_growth_bounds(
         assert not low.any() and high[0] == 1.5
         failed += solver.get_info()['NumErrTestFails']
         held, lowered = held + hold.sum(), lowered + full.sum()
-        at_limit = ''.join(str(int(q)) for q in order[size > 0.999 * longest])
-        stretches.append(max(map(len, at_limit.split('2'))))
+        if highest == 2:  # order 1 ends soon after the steps reach the limit
+            at_limit = ''.join(str(int(q)) for q in order[size > 0.999 * longest])
+            assert max(map(len, at_limit.split('2'))) <= 6
     assert failed > 200 and held > 1000 and lowered > 200
-    if highest == 2:
-        assert max(stretches) <= 6  # order 1 ends soon after the steps reach the limit
 
 
 @pytest.mark.physics_invariant
@@ -631,6 +630,7 @@ def test_every_step_sets_the_limit_and_the_growth_bounds(
 def test_a_forcing_in_phase_with_the_limit_keeps_order_two(
     binding,
     monkeypatch,
+    limits_set,
     change,
     a,
     part,
@@ -672,6 +672,7 @@ def test_a_forcing_in_phase_with_the_limit_keeps_order_two(
     exact -= pulse / decay_rate * np.expm1(-decay_rate * end)
     orders, fails = np.array(log).T
     assert result.flag == 0 and np.mean(orders == 1) < 0.05
+    assert min(limits_set) == pytest.approx(longest * (1.0 - change), rel=1e-12)
     assert not np.any((np.diff(orders) < 0) & (np.diff(fails) == 0))  # no return to order 1
     assert abs(result.values.y[-1, 0] - exact) < bound
 
@@ -693,13 +694,90 @@ def test_keep_high_order_takes_only_true_or_false(value):
         cvode.CVODE(decay, rtol=1e-6, atol=1e-9, max_step_size=1.0, keep_high_order=value)
 
 
-def test_keep_high_order_needs_a_largest_step(binding):
-    """The option acts on steps at ``max_step_size``; it needs no root function."""
-    options = {'rtol': 1e-6, 'atol': 1e-9, 'keep_high_order': True}
-    solver = binding.CVODE(decay, max_step_size=0.01, **options)
-    assert solver.solve([0.0, 1.0], np.ones(1)).flag == 0 and solver.num_steps >= 100
-    with pytest.raises(ValueError, match='keep_high_order'):
-        binding.CVODE(decay, **options)
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('start', [0.0, 14e9])
+@pytest.mark.parametrize('keep', [True, False])
+def test_the_order_does_not_depend_on_the_start_time(binding, limits_set, start, keep):
+    """y' = a (t - start) over 300 steps at a limit of 2.0002 yr, from 0 and from 14 Gyr.
+
+    Order 1 misses y = a (t - start)^2 / 2 by 1.5e-7, order 2 by 1.3e-9. A time of 14e9 yr has a
+    round-off of 1e-6 of the limit, so the size of a step cannot come from two times. CVODE
+    also evaluates y' at times beyond the limit to estimate its first step; that is no step yet.
+    """
+    longest = 2.0002
+    a, estimate = 1e-9 / longest**2, []
+
+    def rhs(t, y, d):
+        """Grow with the time since the start; keep the evaluations before the first step."""
+        d[0] = a * (t - start)
+        if binding._counter(solver._mem, 'CurrentStep') == 0.0:
+            estimate.append((t - start, limits_set[-1]))
+
+    solver = binding.CVODE(
+        rhs, rtol=1e-8, atol=1e-8, order=2, max_step_size=longest, keep_high_order=keep
+    )
+    result = solver.solve([start, start + 300 * longest], np.zeros(1))
+    error = abs(result.values.y[-1, 0] - a * (300 * longest) ** 2 / 2.0)
+    assert result.flag == 0 and 300 <= solver.num_steps < 310
+    assert error < 5e-9 if keep else 1e-7 < error < 2e-7
+    times, limits = np.array(estimate).T
+    assert times.max() > longest and np.all(limits == longest)
+
+
+@pytest.mark.parametrize(
+    'share, order, limit, high',
+    [
+        (0.0, 2, 1.0, 1.5),
+        (0.99998, 2, 1.0, 1.5),
+        (0.999992, 2, 1.0, np.inf),
+        (0.999999, 2, 1.0, np.inf),
+        (0.9999997, 2, 0.999999, np.inf),
+        (1.0, 2, 0.999999, np.inf),
+        (1.0, 1, 0.999999, 1.5),
+    ],
+)
+def test_the_settings_follow_from_the_size_and_the_order_of_the_step(
+    binding, monkeypatch, limits_set, bounds_set, share, order, limit, high
+):
+    """The limit is 1e-6 lower for a step at the limit; order 2 is held from 1e-5 below it."""
+    monkeypatch.setattr(binding.cvodes, 'CVodeGetCurrentStep', lambda mem: (0, 0.5 * share))
+    monkeypatch.setattr(binding.cvodes, 'CVodeGetLastOrder', lambda mem: (0, order))
+    solver = binding.CVODE(
+        decay, rtol=1e-6, atol=1e-9, order=2, max_step_size=0.5, keep_high_order=True
+    )
+    assert solver.solve([0.0, 1.0], np.ones(1)).flag == 0
+    assert limits_set[0] == 0.5 and set(bounds_set) == {(0.0, high)}
+    np.testing.assert_allclose(limits_set[1:], 0.5 * limit, rtol=1e-12)
+
+
+def test_a_step_that_newton_cannot_solve_is_cut_and_grows_again(binding, bounds_set):
+    """A right-hand side that fails once at the limit cuts the step by 4, with no failed error test.
+
+    The second try has the default bounds, and the steps then come back to the limit at order 2.
+    """
+    log, tries = [], []
+
+    def rhs(t, y, d):
+        """Solve exponential decay; ask for a shorter step once, at the first try of step 41."""
+        d[:] = -1e-3 * y
+        if solver.num_steps == 40:
+            tries.append(bounds_set[-1][1])
+            return len(tries) == 1
+
+    def root(t, y, g):
+        """Keep the size and the order of each step; no event."""
+        g[0] = 1.0
+        log.append([binding._counter(solver._mem, k) for k in ('LastStep', 'LastOrder')])
+
+    solver = binding.CVODE(
+        rhs, rtol=1e-6, atol=1e-9, rootfn=root, order=2, max_step_size=1.0,
+        keep_high_order=True,
+    )  # fmt: skip
+    assert solver.solve([0.0, 100.0], np.ones(1)).flag == 0
+    size, order = np.array(log)[1:].T
+    assert tries[:2] == [np.inf, 1.5] and solver.get_info()['NumErrTestFails'] == 0
+    assert size[40] == pytest.approx(0.25, rel=1e-5) and np.all(order[30:] == 2)
+    assert size[39] == pytest.approx(1.0, rel=1e-5) == size[-2]
 
 
 @pytest.mark.parametrize('highest', [1, 2])

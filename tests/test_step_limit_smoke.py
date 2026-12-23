@@ -374,7 +374,7 @@ def test_a_call_that_starts_at_90_yr_or_more_is_unchanged(
         es._PhaseBoundarySegmentRoot, 'arm', lambda self, x: armed.append(x) or arm(self, x)
     )
     new, old = _runs(eos, core_bc, 1000.0, 1.0, _pick_mushy_S(eos))
-    assert new.segments[0][2] >= 90.0 and not armed
+    assert new.segments[0][2] == 100.0 and not armed
     assert len(limits_set) == len(new.segments) + len(old.segments)
     np.testing.assert_array_equal(new.t, old.t)
     np.testing.assert_array_equal(new.y, old.y)
@@ -389,13 +389,15 @@ def _initial_cooling(t):
 def test_a_rate_that_permits_no_raise_leaves_the_run_unchanged(eos, monkeypatch, limits_set):
     """From 800 yr on the time permits a raise, but the cooling is then too fast for it.
 
-    The rate is read at each step from there, and the run is still equal bit by bit to the run
-    without updates, with one largest step.
+    The rate cap is read at each step from there and never reaches 2 yr. The run is still equal
+    bit by bit to the run without updates, with one largest step.
     """
     reads, sums = [], []
-    component = es._StepLimit.component
+    cap = es._rate_phase_boundary_max_step
     monkeypatch.setattr(
-        es._StepLimit, 'component', lambda *a: reads.append(component(*a)) or reads[-1]
+        es,
+        '_rate_phase_boundary_max_step',
+        lambda *a, **kw: reads.append(cap(*a, **kw)) or reads[-1],
     )
 
     def rate(t):
@@ -407,21 +409,18 @@ def test_a_rate_that_permits_no_raise_leaves_the_run_unchanged(eos, monkeypatch,
         change(s).solve()
         assert len(limits_set) == len(s._solution.segments) == 1
         sums.append(s._solution)
-    assert len(reads) > 850 and 0.0 < min(reads[-50:]) < max(reads[-50:]) < 1.0
+    assert len(reads) > 100 and 0.0 < min(reads) < max(reads) < 2.0
     np.testing.assert_array_equal(sums[0].t, sums[1].t)
     np.testing.assert_array_equal(sums[0].y, sums[1].y)
 
 
-@pytest.mark.parametrize(
-    'cap, above, lid', [(20.0, 600.0, None), (0.0, 350.0, None), (20.0, 600.0, -5e-7)]
-)
-def test_a_jump_of_the_rate_is_not_taken_for_another_event(eos, monkeypatch, cap, above, lid):
+@pytest.mark.parametrize('cap, above', [(20.0, 600.0), (0.0, 350.0)])
+def test_a_jump_of_the_rate_is_not_taken_for_another_event(eos, monkeypatch, cap, above):
     """At 900 yr the cooling jumps to 200 J/kg/K/yr, and the limit of 2 yr falls at once.
 
     ``rate`` passes zero by a jump, so another component is closest to zero there. An entropy
     cap of 20 J/kg/K must still end the call at 20 J/kg/K, after 0.0455 yr of fast cooling:
-    20 = 10 of the start pulse + 0.9 + 200 dt. Without a cap the next segment is a fall. A lid
-    root that stays 5e-7 below its zero is no hand-over and changes nothing.
+    20 = 10 of the start pulse + 0.9 + 200 dt. Without a cap the next segment is a fall.
     """
 
     def rate(t):
@@ -429,7 +428,7 @@ def test_a_jump_of_the_rate_is_not_taken_for_another_event(eos, monkeypatch, cap
 
     s, _ = _prescribed(eos, monkeypatch, rate, 900.1, above=above, tol=1e-8)
     s.parameters.energy.entropy_step_cap = cap
-    nearest, fired, run = [], es._PhaseBoundarySegmentRoot.fired, s._solve_cvode_segments
+    nearest, fired = [], es._PhaseBoundarySegmentRoot.fired
 
     def spy(self, t, y, found=None):
         """Note the component closest to zero, then use the mask of CVODE."""
@@ -437,9 +436,6 @@ def test_a_jump_of_the_rate_is_not_taken_for_another_event(eos, monkeypatch, cap
         return fired(self, t, y, found)
 
     monkeypatch.setattr(es._PhaseBoundarySegmentRoot, 'fired', spy)
-    if lid:
-        near = {'lid_rootfn': lambda t, y: lid, 'lid_merge': lambda t, y: y}
-        s._solve_cvode_segments = lambda **kw: run(**{**kw, **near})
     s.solve()
     sol = s._solution
     names = [n for _, n, _ in sol.segments]
@@ -450,6 +446,35 @@ def test_a_jump_of_the_rate_is_not_taken_for_another_event(eos, monkeypatch, cap
         assert sol.t[-1] == pytest.approx(900.0 + (cap - 10.9) / 200.0, abs=1e-4)
     else:
         assert sol.t[-1] == 900.1
+
+
+@pytest.mark.parametrize('mode', ['fixed', 'rate'])
+@pytest.mark.parametrize('tie', [False, True])
+def test_a_step_cap_goes_before_the_hand_over_of_the_lid(eos, monkeypatch, mode, tie):
+    """An entropy cap of 5 J/kg/K ends the call after ln(2) decay times of the start pulse.
+
+    The lid root is 5e-7 below its zero, or it passes zero at the same time as the cap. In both
+    cases the call must stop at the cap: a hand-over would let it run on to 1 yr.
+    """
+    s, _ = _prescribed(eos, monkeypatch, _initial_cooling, 1.0, above=600.0, tol=1e-8)
+    s.parameters.energy.phase_boundary_cap = mode
+    s.parameters.energy.entropy_step_cap = 5.0
+    run, g = s._solve_cvode, np.zeros(1)
+
+    def with_lid(**kw):
+        """Add a lid root to the call; ``roots`` holds the step cap."""
+        roots = kw['phi_cap_rootfn']
+        cap = getattr(roots, 'step_cap', roots)
+        kw['lid_rootfn'] = lambda t, y: -g[0] if tie and not cap.evaluate(t, y, g) else -5e-7
+        return run(**kw)
+
+    s._solve_cvode = with_lid
+    s.solve()
+    sol = s._solution
+    assert (np.asarray(sol.cvode_roots)[[0, -1]] != 0).tolist() == [True, tie]
+    assert sol.cap_label == 'entropy' and not sol.lid_handover
+    assert np.abs(sol.y[:, -1] - sol.y[:, 0]).max() == pytest.approx(5.0, abs=1e-3)
+    assert sol.t[-1] == pytest.approx(TAU * np.log(2.0), rel=1e-4)
 
 
 @pytest.mark.parametrize('broken', [np.nan, np.inf])
