@@ -44,6 +44,29 @@ def test_a_call_may_take_exactly_its_bound():
 
 
 @needs_eos
+def test_the_bound_counts_the_steps_of_all_rate_segments(monkeypatch):
+    """No rate segment alone passes the bound, but their summed steps do, and the call stops."""
+    free, bounded = (_solver(0.9, end_time=END_TIME, solver_method='cvode') for _ in range(2))
+    run, steps = free._solve_cvode, []
+
+    def segment(*args, **kwargs):
+        before = free._call_steps
+        out = run(*args, **kwargs)
+        steps.append(free._call_steps - before)
+        return out
+
+    monkeypatch.setattr(free, '_solve_cvode', segment)
+    free.solve()
+    assert len(steps) == len(free._solution.segments) >= 2
+    assert sum(steps) == free._call_steps
+
+    bounded.parameters.solver.max_steps_per_call = bound = max(steps)
+    with pytest.raises(AragogStepBoundError) as error:
+        bounded.solve()
+    assert (error.value.steps, error.value.bound) == (bound + 1, bound)
+
+
+@needs_eos
 def test_call_stops_at_the_step_bound_with_a_clear_error():
     """The call raises at the bound and the message names the call, the time, the steps and the bound."""
     solver = _solver(0.9, end_time=END_TIME, solver_method='cvode')
