@@ -553,6 +553,43 @@ def test_order_can_change_at_the_largest_step(binding, free):
         assert np.median(low) > 0.95 and np.median(error) > 5e-6
 
 
+def test_order_changes_for_every_approach_to_the_largest_step(binding):
+    """Order 1 ends soon after the steps reach ``max_step_size``, from 200 different starts.
+
+    A small part that decays fast sets the first steps, so they reach the limit after an even
+    or an odd number of steps. CVODE decides on the order on every second step at order 1. A
+    limit that alternates with the same period can equal the step at each decision, and the
+    run then stays at order 1 to its end; a period of three steps cannot do so twice in a row.
+    """
+    rng = np.random.default_rng(3)
+    largest = rng.uniform(0.02, 0.06, 200)
+    starts = zip(
+        largest, 10.0 ** rng.uniform(-6, -3, 200), 10.0 ** rng.uniform(0, 3, 200) / largest
+    )
+    stretches = []
+    for longest, part, rate in starts:
+        orders = {}
+
+        def rhs(t, y, d):
+            """Relax towards a slow wave, next to a part that decays at ``rate``."""
+            d[:] = -0.01 * (y[0] - np.sin(0.05 * t)), -rate * y[1]
+
+        def root(t, y, g):
+            """Keep the order of each step at the limit; no event."""
+            g[0] = 1.0
+            if binding._counter(solver._mem, 'LastStep') > 0.999 * longest:
+                orders[solver.num_steps] = binding._counter(solver._mem, 'LastOrder')
+
+        solver = binding.CVODE(
+            rhs, rtol=1e-6, atol=1e-9, rootfn=root, order=2, max_step_size=longest, free_order=True
+        )  # fmt: skip
+        assert solver.solve([0.0, 100 * longest], np.array([1.0, part])).flag == 0
+        assert len(orders) > 50
+        in_a_row = ''.join(str(q) for q in orders.values()).split('2')
+        stretches.append(max(map(len, in_a_row)))
+    assert max(stretches) <= 6
+
+
 @pytest.mark.parametrize('lacks', ['rootfn', 'max_step_size'])
 def test_free_order_needs_a_root_function_and_a_largest_step(binding, lacks):
     """The change of the limit runs in the root callback, on a finite ``max_step_size``."""
