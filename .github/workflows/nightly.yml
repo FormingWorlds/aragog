@@ -144,8 +144,8 @@ jobs:
             core-alloy-slow) sel=(tests/test_core_alloy_ledger_slow.py "$CORE_ALLOY_ONSET") ;;
             *) echo "no test selection for part ${{ matrix.part }}"; exit 1 ;;
           esac
-          # 4500 s per test: the longest takes 2309 s on EPYC 7763. A second test of a worker that hangs
-          # is then still reported inside the job limit.
+          # Tests without a timeout marker take up to 2309 s on EPYC 7763. A 4500 s timeout
+          # fits the 9000 s job even after a 3706 s slow test with a 5400 s marker.
           pytest "${sel[@]}" -m "unit or smoke or integration or slow" -n 3 -o "addopts=" -ra \
             --timeout=4500 --timeout-method=thread --durations=30 \
             --cov=aragog --cov-report=term-missing --cov-fail-under=0
@@ -167,9 +167,9 @@ jobs:
           all="$(ids tests)"; kept="$(ids tests $(printf -- '--deselect=%s ' $CORE_SOLVES))"; core="$(ids $CORE_SOLVES)"
           dropped="$(comm -23 <(echo "$all") <(echo "$kept"))"
           test -n "$core" && test "$dropped" = "$core" || { printf 'main deselects:\n%s\nthis job runs:\n%s\n' "$dropped" "$core"; exit 1; }
-          # 3900 s per test: 3 times the longest solve (1295 s)
+          # 4350 s per test covers 3 times the longest core solve (1449 s in run 51291923153).
           pytest $CORE_SOLVES -m "unit or smoke or integration or slow" \
-            -p no:xdist -o "addopts=" -ra --timeout=3900 --timeout-method=thread --durations=10 \
+            -p no:xdist -o "addopts=" -ra --timeout=4350 --timeout-method=thread --durations=10 \
             --cov=aragog --cov-report=term-missing --cov-fail-under=0
 
       - name: Run the lid grid tests in one process
