@@ -105,7 +105,7 @@ j_\mathrm{grav} = \rho\,\phi(1-\phi)\,v_\mathrm{rel}\,\mathrm{smth}(\phi),\qquad
 v_\mathrm{rel} = \frac{(\rho_s - \rho_m)\,g\,F(\phi)}{\eta_m},
 $$
 
-with $g > 0$, so a denser melt sinks, and where $F(\phi)$ is the melt-solid mobility (the permeability over porosity) set by the configured `grain_size` and `separation_buoyancy`, and $\mathrm{smth}(\phi)$ is a smoothing function that weakens the flux next to the solidus and the liquidus. Two forms are configurable: the production setting is `phase_smoothing = "tanh"` (SPIDER's two-branch `get_smoothing` of width `matprop_smooth_width = 0.01`); the fallback is `phase_smoothing = "cubic_hermite"` ($16\,g\phi^2(1-g\phi)^2$), kept for residual-EOS-mismatch debugging. The corresponding heat flux is
+with $g > 0$, so a denser melt sinks, and where $F(\phi)$ is the melt-solid mobility (the permeability over porosity) set by the configured `grain_size` and `separation_buoyancy`, and $\mathrm{smth}(\phi)$ is a smoothing function that weakens the flux next to the solidus and the liquidus. Two forms are configurable: the production setting is `phase_smoothing = "tanh"` (SPIDER's two-branch `get_smoothing` of width `matprop_smooth_width = 0.01`); the fallback is `phase_smoothing = "cubic_hermite"` ($16\,\phi^2(1-\phi)^2$), kept for residual-EOS-mismatch debugging. The corresponding heat flux is
 
 $$
 F_\mathrm{grav} = j_\mathrm{grav}\,L(P),

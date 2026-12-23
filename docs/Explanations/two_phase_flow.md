@@ -30,7 +30,7 @@ $$
 g\phi = \frac{S - S_\mathrm{sol}(P)}{S_\mathrm{liq}(P) - S_\mathrm{sol}(P)},\qquad \phi = \mathrm{clip}(g\phi,\ 0,\ 1).
 $$
 
-The clipped $\phi$ is the physical melt fraction; the un-truncated $g\phi$ is retained for the smoothing functions that gate the two-phase fluxes (see below).
+The clipped $\phi$ is the physical melt fraction; the un-truncated $g\phi$ enters the smoothing of the material properties at the 2 phase boundaries and the melt fraction of the mixing flux (see below).
 This single ratio determines how all the other material properties are blended.
 
 | Property | Two-phase blending rule |
@@ -151,10 +151,10 @@ Aragog supports two forms:
 
 | `phase_smoothing` | Formula |
 |---|---|
-| `"tanh"` (default, SPIDER parity) | Two-branch $\mathrm{get\_smoothing}$ with width `matprop_smooth_width = 0.01`; $\mathrm{smth} \approx 1$ in the mush, falling to 0.5 at $g\phi = 0$ and $g\phi = 1$ over a width of about 0.01 |
-| `"cubic_hermite"` | $\mathrm{smth}(g\phi) = 16\,g\phi^2(1-g\phi)^2$ for $g\phi \in [0, 1]$; intermediate-$\phi$ damping, slightly more conservative for residual EOS mismatch |
+| `"tanh"` (default, SPIDER parity) | Two-branch $\mathrm{get\_smoothing}$ with width `matprop_smooth_width = 0.01`; $\mathrm{smth} \approx 1$ in the mush, falling to 0.5 at $\phi = 0$ and $\phi = 1$ over a width of about 0.01 |
+| `"cubic_hermite"` | $\mathrm{smth}(\phi) = 16\,\phi^2(1-\phi)^2$; intermediate-$\phi$ damping, slightly more conservative for residual EOS mismatch |
 
-Here $g\phi$ is the melt fraction at which the law is evaluated. `TestJgravSmoothing` in `tests/test_entropy_pytest.py` runs 15 cells that start 10 J kg$^{-1}$ K$^{-1}$ below the liquidus entropy of the CMB cell for 500 yr with the mixing flux on. The crystals have a radius of 0.1 m. With either form the solve succeeds, no cell falls below its solidus entropy by more than 1 % of the melting interval, and the CMB temperature stays above 1500 K.
+Here $\phi$ is the melt fraction at which the law is evaluated. `TestJgravSmoothing` in `tests/test_entropy_pytest.py` runs 15 cells that start 10 J kg$^{-1}$ K$^{-1}$ below the liquidus entropy of the CMB cell for 500 yr with the mixing flux on. The crystals have a radius of 0.1 m. With either form the solve succeeds, no cell falls below its solidus entropy by more than 1 % of the melting interval, and the CMB temperature stays above 1500 K.
 
 ## Why this matters: where one-phase models lose physics
 

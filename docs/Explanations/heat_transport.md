@@ -168,10 +168,10 @@ The factor $\phi(1 - \phi)$ makes the gravitational-separation flux 0 at the sol
 
 | `phase_smoothing` | Formula |
 |-------------------|---------|
-| `"tanh"` (default) | SPIDER-style two-branch $\mathrm{get\_smoothing}$ with width `matprop_smooth_width = 0.01`; $\mathrm{smth}(g\phi) \approx 1$ across $[0.05, 0.95]$ and 0.5 at the solidus and at the liquidus |
-| `"cubic_hermite"` | $\mathrm{smth}(g\phi) = 16\,g\phi^2(1 - g\phi)^2$ for $g\phi \in [0, 1]$ (intermediate-$\phi$ damping; fallback for residual EoS mismatch) |
+| `"tanh"` (default) | SPIDER-style two-branch $\mathrm{get\_smoothing}$ with width `matprop_smooth_width = 0.01`; $\mathrm{smth}(\phi) \approx 1$ across $[0.05, 0.95]$ and 0.5 at the solidus and at the liquidus |
+| `"cubic_hermite"` | $\mathrm{smth}(\phi) = 16\,\phi^2(1 - \phi)^2$ (intermediate-$\phi$ damping; fallback for residual EoS mismatch) |
 
-Here $g\phi$ is the melt fraction at which the law is evaluated.
+Here $\phi$ is the melt fraction at which the law is evaluated.
 
 ### The flux between 2 cells
 

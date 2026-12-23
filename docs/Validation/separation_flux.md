@@ -36,7 +36,7 @@ Each case below says why the check exists, what it tests, how we know the right 
     - Discrimination: the flux at the face state fails the first test; in the second test it keeps more than a third of its size at a clear upper cell, which the test asserts.
     - Test id: `tests/test_separation_flux_validation.py::test_no_cell_exports_a_phase_that_it_does_not_hold` and `::test_the_flux_out_of_a_mush_stops_as_the_cell_above_clears`
     - Command: `pytest tests/test_separation_flux_validation.py` (add `--validation-plots` to write the plot pair)
-    - Related test (no plot, an exact identity of the code): `::test_the_heat_of_the_column_changes_only_through_its_walls` checks that the separation flux moves heat between cells and makes none, to 10⁻¹² of the heat that it moves.
+    - Related tests (no plot, they compare the code with itself): `::test_both_paths_take_the_extremum_of_the_law_between_the_cells` compares the flux of both paths with the lowest or highest value of the law at 4,001 melt fractions, to a relative 10⁻⁴; `::test_the_heat_of_the_column_changes_only_through_its_walls` checks that the separation flux moves heat between cells and makes none, to 10⁻¹² of the heat that it moves.
 
 ## A settling column converges to its exact solution
 
@@ -56,7 +56,7 @@ Each case below says why the check exists, what it tests, how we know the right 
 ![Mean error of the melt fraction against the number of cells for 3 starts, with the error of the flux at the face state on 640 cells](../assets/validation/separation_settling_order.svg#only-light){ width="80%" }
 ![Mean error of the melt fraction against the number of cells for 3 starts, with the error of the flux at the face state on 640 cells](../assets/validation/separation_settling_order_dark.svg#only-dark){ width="80%" }
 
-**How to read the plot.** Both axes are logarithmic. The filled marks are the mean error of the code for the 3 starts. The open marks are the flux at the face state on 640 cells. The horizontal line is the limit of the test for 640 cells. A pass is a set of 3 lines that end below the horizontal line and fall by a factor of at least 2.8 from 80 to 640 cells (order 0.5).
+**How to read the plot.** Both axes are logarithmic. The filled marks are the mean error of the code for the 3 starts. The open marks are the flux at the face state on 640 cells. The horizontal line is the limit of the test for 640 cells. A pass is a set of 3 lines that end below the horizontal line and fall by a factor of at least 2.83 from 80 to 640 cells (order 0.5).
 
 ??? info "Test details"
     - Reference: exact solution of Kynch (1952) for the flux law of the code at 5 GPa and 10 m s⁻².
@@ -71,7 +71,7 @@ Each case below says why the check exists, what it tests, how we know the right 
 
 **What it tests.** The start is a stored interior of a coupled run of an Earth-mass planet, on 79 cells: a top cell with a melt fraction of 0.987 over a mush. The solver runs it for 3,200 yr with a constant surface heat loss of 220 W m$^{-2}$ and the solid rheology. The entropy of the top cell must fall by what the surface takes.
 
-**How we know the right answer.** The cell below the top cell holds a melt fraction of 0.47. This mush is almost locked and can supply almost no melt, so almost no heat enters the top cell from below: 1.6 × 10⁻⁴ W m$^{-2}$ at the start and 1.4 × 10⁻³ W m$^{-2}$ at the end, against 220 W m$^{-2}$ at the surface. So the entropy of the top cell changes at the rate $-F A/(\rho V T)$, with $F$ the surface heat loss, $A$ the surface area, and $\rho$, $V$ and $T$ the density, volume and temperature of the cell. The test integrates this rate over the run.
+**How we know the right answer.** The cell below the top cell holds a melt fraction of 0.47. This mush is almost locked and can supply almost no melt. So separation brings almost no heat into the top cell from below: 1.6 × 10⁻⁴ W m$^{-2}$ at the start and 1.4 × 10⁻³ W m$^{-2}$ at the end, against 220 W m$^{-2}$ at the surface. The total heat flux at this face, with conduction, has a size of at most 3.2 × 10⁻³ W m$^{-2}$. So the entropy of the top cell changes at the rate $-F A/(\rho V T)$, with $F$ the surface heat loss, $A$ the surface area, and $\rho$, $V$ and $T$ the density, volume and temperature of the cell. The test integrates this rate over the run.
 
 **Why it matters.** The top cell sets the surface temperature, and through it the outgassing and the climate of the planet.
 
@@ -82,7 +82,7 @@ Each case below says why the check exists, what it tests, how we know the right 
 
 ??? info "Test details"
     - Reference: integral of $-F A/(\rho V T)$ over the run, with the density and the temperature of the EOS tables.
-    - Tolerance: heat into the top cell from below under 10⁻⁴ of the surface loss; entropy to 10⁻³ of the final change at every output time (measured −70.8657 J kg⁻¹ K⁻¹ for the code and for the surface loss alone).
+    - Tolerance: size of the separation and of the total heat flux at the lower face of the top cell under 10⁻⁴ of the surface loss at every output time; entropy to 10⁻³ of the final change at every output time (measured −70.8657 J kg⁻¹ K⁻¹ for the code and for the surface loss alone).
     - Discrimination: with the flux at the face state the entropy of the cell rises by 309 J kg⁻¹ K⁻¹ (test: more than 300).
     - Test id: `tests/test_separation_columns.py::test_a_clear_cell_over_a_mush_loses_only_the_surface_flux`
     - Command: `pytest tests/test_separation_columns.py -k clear_cell` (add `--validation-plots` to write the plot pair)
@@ -91,7 +91,7 @@ Each case below says why the check exists, what it tests, how we know the right 
 
 **Why this check exists.** A flux that jumps when a cell crosses a phase boundary can give a different answer for each grid, or for 2 starts that are almost the same. A result then depends on the number of cells.
 
-**What it tests.** The start is a stored interior with clear magma over a mush. The solver runs it for 4,000 yr on 113 cells, on 182 cells, and on 113 cells from a start in which 4 cells near the top of the mush have entropies moved by up to 2.15 J kg$^{-1}$ K$^{-1}$. The 3 magma temperatures must agree to 1 K. The heat content of the column must change by the heat through its 2 walls.
+**What it tests.** The start is a stored interior with clear magma over a mush. The solver runs it for 4,000 yr on 113 cells, on 182 cells, and on 113 cells from a moved start: 4 entropies of the stored profile near the top of the mush, which 8 of the 113 cells take, move by up to 2.15 J kg$^{-1}$ K$^{-1}$. The 3 magma temperatures must agree to 1 K. The heat content of the column must change by the heat through its 2 walls.
 
 **How we know the right answer.** The 3 runs describe the same planet, so they must give the same temperature apart from the error of the grid. The heat budget follows from the conservation of energy. The flux at the face state passes this case too, so it checks the solution and not the choice of the flux.
 
@@ -100,7 +100,7 @@ Each case below says why the check exists, what it tests, how we know the right 
 ![Entropy change of the magma against time for 113 cells, for 113 cells from a moved start and for 182 cells](../assets/validation/separation_grid_and_start.svg#only-light){ width="80%" }
 ![Entropy change of the magma against time for 113 cells, for 113 cells from a moved start and for 182 cells](../assets/validation/separation_grid_and_start_dark.svg#only-dark){ width="80%" }
 
-**How to read the plot.** The x axis is the time; the y axis is the entropy of the top cell minus its start value. The 3 curves are the 3 runs, and they lie on one line. The test compares the magma temperatures at the end and the heat budgets, not these curves. The jump at the start is the adjustment of the stored state, which comes from a run with other settings. After it the entropy rises although the planet loses heat, and this is right: crystals sink out of the top of the mush, so the clear layer grows down to a depth where the liquidus entropy is higher.
+**How to read the plot.** The x axis is the time; the y axis is the entropy of the top cell minus its start value. The 3 curves are the 3 runs, and they almost lie on one line. The test compares the magma temperatures at the end and the heat budgets, not these curves. The jump at the start is the adjustment of the stored state, which comes from a run with other settings. After it the entropy rises although the planet loses heat, and this is right: crystals sink out of the top of the mush, so the clear layer grows down to a depth where the liquidus entropy is higher.
 
 ??? info "Test details"
     - Reference: the code itself on the other grid and from the other start.
