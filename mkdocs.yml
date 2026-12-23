@@ -104,6 +104,7 @@ nav:
           - Output: Reference/api/aragog.output.md
           - JAX backend: Reference/api/aragog.jax.md
           - Core evolution: Reference/api/aragog.core.md
+          - Falling iron crystals: Reference/api/aragog.core.iron_snow.md
           - Rheology: Reference/api/aragog.rheology.md
           - Stagnant-lid rheology: Reference/api/aragog.rheology_lid.md
           - Surface lid: Reference/api/aragog.surface_lid.md

@@ -1,6 +1,6 @@
 # Falling iron crystals in a core with sulfur
 
-This tutorial follows a core with 2 wt% S (percent by mass) as it cools below its first crystals, with `freezing = 'fall'`. Steps 1 to 4 need an installed aragog and nothing else: they use no EOS tables. The model is explained in [falling iron crystals](../Explanations/core_iron_snow.md).
+This tutorial follows a core with 2 wt% S (percent by mass) as it cools below its first crystals, with `freezing = 'fall'`. Steps 1 to 4 need an installed aragog and nothing else; step 5, a run of the mantle with this core, also needs equation-of-state (EOS) tables and sundials4py. Run the Python blocks in order in 1 session. The model is explained in [falling iron crystals](../Explanations/core_iron_snow.md).
 
 The steps find where the first crystals form, step the shells down in temperature, warm the core again, and show the configuration for a run.
 
@@ -57,7 +57,7 @@ shell 799, r   3478 km: F = 1.134 wt% S
 
 ## 3. Cooling through the first 100 K
 
-This step steps the shells down 100 K in steps of 0.125 K and prints the inner core and the released heat. Each step applies the rules until no rule acts. This takes a few minutes.
+This step cools the core by 100 K in steps of 0.125 K and prints the inner core and the released heat. Each step applies the rules until no rule acts. This takes a few minutes.
 
 ```python
 path = SnowPath(shells, 0.02, latent_heat=7e5, beta=fall.expansivity['S'])
@@ -104,7 +104,13 @@ The inner core stays whole while the core warms by 702 K, because its iron is pu
 
 ## 5. Falling crystals in a run
 
-A run of the mantle with this core needs a full configuration file, for example a copy of the bundled `src/aragog/cfg/abe_solid.toml`, and the EOS tables of that file. In it, select the core module, add the settings of step 1, and select the CVODE solver (with sundials4py installed) with the NumPy right-hand side:
+A run of the mantle with this core needs a full configuration file, the pressure-entropy tables of the mantle in SPIDER format ([first run](firstrun.md)), and sundials4py for the CVODE solver. Copy a bundled configuration:
+
+```bash
+aragog new fall --from abe_solid    # writes ./fall.toml
+```
+
+In it, select the core module, add the settings of step 1, and select the CVODE solver with the NumPy right-hand side:
 
 ```toml
 [boundary_conditions]
@@ -125,3 +131,13 @@ use_jax_jacobian = false
 ```
 
 These keys replace the values of the same keys in the file; keep the other keys. The mantle of this file reaches from 5,371 km to 6,371 km, so the core of the run is larger than the core of steps 1 to 4 and its mantle is thinner: its CMB pressure is 43.4 GPa and its first crystals form at 3,302 K, not 4,051 K. The model takes only sulfur as light element, and the [limits](../Explanations/core_iron_snow.md#limits) list the other settings that it refuses.
+
+Start with a short run of 100 yr at a loose tolerance, with the folder of your tables:
+
+```bash
+aragog run fall.toml --eos-dir $FWL_DATA/spider/lookup-fs \
+    --set solver.end_time=100 --set solver.rtol=1e-6 --set solver.atol=1e-6
+aragog inspect fall.nc
+```
+
+The run takes a few minutes and writes `fall.nc`. The core starts at 4,473 K in this file, and `inspect` gives `T_core` after 100 yr: 4,472.3 K with the tables of the Aragog tests. That is far above the first crystals at 3,302 K, so this run checks the setup and forms no crystals. A run through the first crystals needs a longer `end_time`.

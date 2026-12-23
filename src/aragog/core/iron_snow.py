@@ -1409,8 +1409,8 @@ class SnowRoots:
     """CVODE root components of a falling-crystal core, in the order of ``names``: the end of
     the table, the core reaching its lowest temperature from above, the turn of a core that
     cools below it, the core passing the temperature at which its inner core starts to melt, and
-    a crossing of either temperature inside 1 step. A segment that starts cooling at its lowest temperature arms the
-    turn, any other the crossing; an unarmed component is 1.
+    a crossing of either temperature inside 1 step. A segment that starts cooling at its lowest
+    temperature arms the turn, any other the crossing; an unarmed component is 1.
 
     Parameters
     ----------
