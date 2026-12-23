@@ -355,6 +355,58 @@ def keep_energy_trace(monkeypatch):
     monkeypatch.setattr(EntropySolver, 'keep_energy_trace', True)
 
 
+@pytest.fixture
+def mass_from_tables(monkeypatch):
+    """Take the cell mass of the right-hand side from the table density on both paths.
+
+    Arrays stored with that mass then compare every other part of the current code. With equal
+    densities the structure mass gives the same result, so this is also the check that only
+    the mass differs.
+    """
+    from aragog.solver.entropy_solver import EntropySolver
+    from aragog.solver.entropy_state import EntropyState
+
+    def density(state):
+        rho = np.ravel(state.phase_staggered.density())
+        return rho if rho.size else state.__dict__['cell_density']  # empty before an update
+
+    def keep(state, value):
+        state.__dict__['cell_density'] = value
+
+    def mass(solver):
+        return solver.state.cell_density * solver._volume_flat
+
+    def ignore(*_):
+        """The live mass replaces the one that the solver sets at its start."""
+
+    monkeypatch.setattr(EntropyState, 'cell_density', property(density, keep), raising=False)
+    monkeypatch.setattr(EntropySolver, '_mass_flat', property(mass, ignore), raising=False)
+    try:
+        import equinox as eqx
+        import jax
+
+        from aragog.jax import solver as jax_solver
+    except ImportError:
+        yield
+        return
+
+    def with_table_mass(parts):
+        def rates(t, y, args):
+            eos, params, mesh, *rest = args
+            S = y[: mesh.P_stag.shape[0]]
+            phase = jax_solver.evaluate_phase(eos, params, mesh.P_stag, S)
+            mesh = eqx.tree_at(lambda m: m.cell_density, mesh, phase.density)
+            return parts(t, y, (eos, params, mesh, *rest))
+
+        return rates
+
+    for name in ('_dSdt_parts', '_dSdt_energy_balance_parts'):
+        monkeypatch.setattr(jax_solver, name, with_table_mass(getattr(jax_solver, name)))
+    jax.clear_caches()
+    yield
+    jax.clear_caches()
+
+
 @pytest.fixture(autouse=True, scope='module')
 def _free_jax_caches_per_file():
     """Free the compiled JAX programs each time a process leaves a test file."""

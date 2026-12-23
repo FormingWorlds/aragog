@@ -20,6 +20,7 @@ This page summarises the points of agreement and divergence and gives guidance o
 | Default core BC | `bc.c:76-131` $dS/dr$ ODE | `core_bc = energy_balance` (SPIDER's formula; equal to SPIDER while the CMB node is in a single phase outside the melt band and its smoothing bands); `quasi_steady` for fast standalone exploration |
 | Step-size control during phase change | CVODE adaptive control with user tolerances | CVODE adaptive control plus an Aragog-only SUNDIALS root function `phi_step_cap` that bounds $\lvert\Delta\Phi_\mathrm{global}\rvert$ per call |
 | Atmosphere coupling | Built-in atmosphere module: grey-body, Zahnle steam, Jeans/Zahnle escape, volatile speciation (`atmosphere.c`) | Surface BC modes 1, 4, 5 only (grey-body, prescribed flux, prescribed temperature); volatile chemistry handled by JANUS / AGNI / Atmodeller through PROTEUS |
+| Mass of a mantle cell | Table density at the current state times the cell volume (`matprop.c`) | Integral of the structure density over the cell, fixed between 2 structure updates ([The mass of a cell](energy_equation.md#the-mass-of-a-cell)) |
 | Mass-coordinate option | `MASS_COORDINATES` flag (`mesh.c`) | `mass_coordinates = true` |
 | Output format | JSON timesteps via cJSON (`monitor.c`) | NetCDF via xarray (PROTEUS-side writer in `proteus/interior_energetics/aragog.py`) |
 | Restart from checkpoint | `IC_INTERIOR = 2`, `restart.json` | `EntropySolver.set_initial_entropy`, NetCDF reload via the wrapper |
@@ -62,6 +63,19 @@ In `core_bc = energy_balance` mode, with `mlt_switch_width = 0`, `convective_thr
 - Per-component heat fluxes ($F_\mathrm{cond}$, $F_\mathrm{conv}$, $F_\mathrm{grav}$, $F_\mathrm{mix}$) reconstruct the total to floating-point round-off in Aragog (Figure 2 of [Heat transport](heat_transport.md#decomposition-on-a-fully-mushy-state)), which is the same numerical relation SPIDER enforces in `energy.c`.
 
 ## Where they intentionally diverge
+
+### Mass of a mantle cell
+
+Both codes divide the heat flow into a cell by the heat capacity $m T$ of the cell, but they take the mass $m$ from different densities.
+SPIDER multiplies the volume of the cell with the density of the entropy tables at the current state.
+Aragog integrates the density of the planet structure over the cell and keeps this mass until the next structure update.
+The 2 masses are equal only when the structure uses the density of the tables.
+They differ in 2 cases:
+
+- a wet mantle, where the tables do not know the dissolved water;
+- a run with the Adams-Williamson profile, which has 1 fixed density curve while the table density changes with the entropy.
+
+The rates $\partial S/\partial t$ of the 2 codes then differ by the ratio of the 2 densities, so a comparison of the 2 codes must use the same mass or state this difference.
 
 ### Convective threshold
 

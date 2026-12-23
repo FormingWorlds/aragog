@@ -2,6 +2,10 @@
 
 Scripts that build stored references, run verification cases and make figures. Each script states its inputs and outputs in its module docstring.
 
+## Cell mass in stored references
+
+The files `subgrid_lid_v0_reference.npz`, `mesh_refinement_off_reference.npz`, `mlt_switch_width_w0.npz` and `rheology_off_main_reference.npz` in `tests/reference/` hold rates in which the mass of a cell is its volume times the density of the entropy tables. The solver takes that mass from the structure. Tests that read these files use the `mass_from_tables` fixture of `tests/conftest.py`, which puts the table density in place of the structure density, so they compare every other term of the rates.
+
 ## Switch width in stored references
 
 The width $w$ of the mixing-length switch (`mlt_switch_width`) changes the eddy diffusivity near $\partial S/\partial r = 0$, so each stored reference holds one width:

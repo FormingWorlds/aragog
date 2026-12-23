@@ -125,7 +125,7 @@ The relevant configuration keys are summarised here for cross-reference; the ful
 |-----|---------|------|
 | `eos_dir` (constructor argument) | -- | Directory containing the P-S tables |
 | `eos_method` | `[mesh]` | `1` = Adams-Williamson; `2` = external file |
-| `eos_file` | `[mesh]` | Path to the four-column external mesh file |
+| `eos_file` | `[mesh]` | Path to the structure file: radius, pressure, density, gravity and, optionally, temperature and silicate mass fraction ([columns](../Explanations/pressure_eos.md)) |
 | `surface_density`, `adiabatic_bulk_modulus`, `adams_williamson_beta`, `gravitational_acceleration`, `surface_pressure` | `[mesh]` | Adams-Williamson parameters |
 | `profile_source` | `[boundary_conditions.core_module_params]` | `"gaussian"` (default) or `"paleos"` |
 | `core_liquid_table` | `[boundary_conditions.core_module_params]` | Path of the liquid iron table (`.dat` or `.npz`) |

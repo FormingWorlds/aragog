@@ -147,7 +147,7 @@ print(f'ledger miss within the solver bound: {abs(check["r"]) <= check["bound"]}
 ```
 
 ```text
-CMB heat of the call: 2.15e+29 J
+CMB heat of the call: 2.17e+29 J
 ledger miss below 1e-4 of the CMB heat: True
 ledger miss within the solver bound: True
 ```

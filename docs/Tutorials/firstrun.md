@@ -132,7 +132,7 @@ print(f"Cp_eff:       {out.Cp_eff:.0f} J/kg/K")
 
 `Cp_eff` is the mean specific heat of the mantle cells, weighted by cell mass.
 In partly molten cells, the default blend includes the latent heat of melting.
-The [cell mean check](../Validation/numerics.md#mean-specific-heat-of-the-mantle) shows why the sum of `out.mass_stag` can differ from `out.M_mantle`.
+`out.mass_stag` holds the mass of each cell; the masses add up to `out.M_mantle` ([The mass of a wet mantle](cell_mass.md)).
 
 Run it:
 
@@ -162,7 +162,7 @@ fig.savefig("first_profiles.pdf")
 
 ## 6. Use Aragog inside PROTEUS
 
-For a coupled atmosphere-interior simulation the configuration is built programmatically by the PROTEUS wrapper at `src/proteus/interior_energetics/aragog.py`. The wrapper drives `EntropySolver.set_initial_entropy()` from the previous step's profile, supplies the four-column external mesh file from Zalmoxis when `eos_method = 2`, and reads `SolverOutput` back into the PROTEUS `Interior_t` state. See [Standalone vs PROTEUS-integrated usage](../How-to/usage-paths.md) for the path comparison.
+For a coupled atmosphere-interior simulation the configuration is built programmatically by the PROTEUS wrapper at `src/proteus/interior_energetics/aragog.py`. The wrapper drives `EntropySolver.set_initial_entropy()` from the previous step's profile, supplies the structure file from Zalmoxis when `eos_method = 2`, and reads `SolverOutput` back into the PROTEUS `Interior_t` state. See [Standalone vs PROTEUS-integrated usage](../How-to/usage-paths.md) for the path comparison.
 
 For a coupled walkthrough (atmosphere + interior + outgassing), see the PROTEUS [usage guide](https://proteus-framework.org/PROTEUS/How-to/usage.html).
 
