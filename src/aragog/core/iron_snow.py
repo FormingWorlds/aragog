@@ -1231,9 +1231,9 @@ class CoreSnow:
     ``entry`` is the state at the last start (``set_initial_entropy``), from which every call
     starts; ``result`` is the end of the last call, or ``entry`` when it failed. A start takes
     ``result`` only when its core temperature equals the end of that call bit for bit, so a call
-    that the caller rejects counts 0 times, unless it ends at its start temperature. ``roots`` names the roots
-    of the last call. ``save`` and ``restore`` take the state across a restart: a core above
-    its first crystals that is not restored starts without crystals.
+    that the caller rejects counts 0 times, unless it ends at its start temperature. ``roots``
+    names the roots of the last call. ``save`` and ``restore`` take the state across a restart:
+    a core above its first crystals that is not restored starts without crystals.
     """
 
     def __init__(self, path: SnowPath) -> None:
