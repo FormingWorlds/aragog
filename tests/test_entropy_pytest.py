@@ -493,19 +493,17 @@ class TestJgravSmoothing:
         """First crystallization step with Jgrav must keep S and T bounded, with the tanh and
         with the cubic Hermite weight on Jgrav (the mixing flux has no smoothing in either).
 
-        Picks an initial entropy `S_init = S_liq(P_CMB) - 10` so the
-        CMB cell sits just below its liquidus. Pre-fix this IC drove
-        S at the CMB to -15 J/kg/K (off the PALEOS P-S table domain
-        [-85, 3236]) and T_CMB to ~500 K inside a single coupling
-        step, with the solver silently reporting `status = 0`.
+        The column starts at `S_init = S_liq(P_CMB) - 10`, so the lowest cell is just below
+        its liquidus. An absolute tolerance of 1 J/kg/K is too loose here: the separation flux
+        out of the lowest cell stops when its melt is gone, and the Newton iteration of BDF then
+        accepts a step that goes on below the solidus.
 
-        With the fix in place, one short BDF step must keep:
+        After 500 yr the column must have:
           - solver status 0,
-          - S_min well inside the PALEOS table domain
-            (S_min > S_EOS_min + 500 J/kg/K),
-          - T_CMB above 1500 K (far above pre-fix ~500 K, loose
-            enough not to over-constrain the physics — a cold solid
-            at 135 GPa is allowed, just not a table-edge collapse),
+          - no cell below its solidus by more than 1 % of the melting interval: a cell without
+            melt gives none to its neighbours,
+          - S_min well inside the table domain (S_min > S_EOS_min + 500 J/kg/K),
+          - T_CMB above 1500 K, far above the edge of the tables,
           - no NaN in the final entropy profile,
           - thermal energy decreases (E_final < E_init).
         """
@@ -548,33 +546,25 @@ class TestJgravSmoothing:
         # Short integration: 500 yr. Enough for the first mushy
         # cell to transition but not enough to fully crystallize
         # the bottom half of the mantle on a coarse mesh.
-        sol = solve_ivp(dSdt, (0.0, 500.0), S0, method='BDF', atol=1.0, rtol=1e-6)
+        sol = solve_ivp(dSdt, (0.0, 500.0), S0, method='BDF', atol=1e-2, rtol=1e-6)
 
         assert sol.status == 0, f'Solver failed: {sol.message}'
 
         S_final = sol.y[:, -1]
         assert not np.any(np.isnan(S_final)), 'NaN in final entropy'
 
-        # Pre-fix A-variant reproducer result was S_min = -15 J/kg/K
-        # (off-table). Post-fix it stays well above the table floor.
+        solidus = np.ravel(entropy_eos.solidus_entropy(P_stag))
+        interval = np.ravel(entropy_eos.liquidus_entropy(P_stag)) - solidus
+        assert np.all(S_final >= solidus - 0.01 * interval), (S_final - solidus) / interval
         assert S_final.min() > entropy_eos.S_min + 500.0, (
             f'S_min {S_final.min():.1f} too close to table floor {entropy_eos.S_min:.1f}'
         )
 
-        # T_CMB must be far above the pre-fix ~500 K collapse value.
-        # Loose bound: 1500 K. A cold solid at 135 GPa still exceeds
-        # this; only the table-clipping artifact dropped this low.
+        # A cold solid at 135 GPa is hotter than 1500 K; the edge of the tables is colder.
         T_cmb_final = _scalar(entropy_eos.temperature(P_stag[0], S_final[0]))
-        assert T_cmb_final > 1500.0, (
-            f'CMB temperature collapsed: T_CMB={T_cmb_final:.0f} K. '
-            f'Pre-fix failure mode (~500 K at CMB).'
-        )
+        assert T_cmb_final > 1500.0, f'CMB temperature collapsed: T_CMB={T_cmb_final:.0f} K'
 
-        # Energy must DECREASE (cooling). The pre-fix artifact
-        # dropped T_CMB but raised E_th because the clipped T(P, S)
-        # lookup returned an inflated edge value for cells whose
-        # S had escaped the table domain. This is the discriminating
-        # "wrong answer" the test must rule out.
+        # A temperature lookup at the edge of the tables would raise the thermal energy here.
         state.update(S_final, 500.0)
         T_final = np.asarray(state.phase_staggered.temperature()).ravel()
         rho_final = np.asarray(state.phase_staggered.density()).ravel()
@@ -639,7 +629,7 @@ class TestJgravSmoothing:
             # 200 yr: short enough that both variants stay in the
             # transient regime, long enough that Jgrav has time to
             # move CMB entropy around.
-            sol = solve_ivp(dSdt, (0.0, 200.0), S0, method='BDF', atol=1.0, rtol=1e-6)
+            sol = solve_ivp(dSdt, (0.0, 200.0), S0, method='BDF', atol=1e-2, rtol=1e-6)
             assert sol.status == 0, f'Solver failed: {sol.message}'
             return sol.y[:, -1]
 

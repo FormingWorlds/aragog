@@ -698,3 +698,15 @@ def test_the_key_bottom_up_grav_sep_is_refused_with_the_reason(tmp_path, kind, v
             Config.from_dict(tomllib.loads(text))
         else:
             Parameters.from_file(path)
+
+
+def test_a_scalar_energy_section_names_the_section_and_the_file(tmp_path):
+    """energy = 0 in a TOML file is refused with the section and the file in the message."""
+    from aragog import CFG_DATA
+
+    src = Path(str(CFG_DATA.joinpath('abe_solid.toml'))).read_text(encoding='utf-8')
+    before, energy = src.split('[energy]\n')
+    path = tmp_path / 'scalar.toml'
+    path.write_text('energy = 0\n' + before + energy[energy.index('\n[') :])
+    with pytest.raises(ValueError, match=r'Configuration error in \[energy\] of scalar.toml'):
+        Parameters.from_file(path)

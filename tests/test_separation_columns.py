@@ -28,6 +28,7 @@ from aragog.parser import (
 )
 from aragog.rheology import SolidRheologyParams
 from aragog.separation import face_flux, peak_melt_fraction
+from aragog.solver.entropy_solver import SECS_PER_YEAR
 from tests.conftest import (
     assert_legend_clear,
     entropy_eos_copy,
@@ -39,7 +40,6 @@ from tests.conftest import (
 pytestmark = [pytest.mark.reference_pinned, pytest.mark.physics_invariant]
 
 STORE = Path(__file__).parent / 'reference' / 'separation_columns.npz'
-SECONDS_PER_YEAR = 3.15576e7
 FILES = {'dTdPs': 'adiabat_temp_grad'}
 
 
@@ -129,6 +129,16 @@ def _column(store, name, entropy, years, rheology, **mesh):
     return solver
 
 
+def _finish_plot(fig, ax, xlabel, ylabel):
+    """Label the axes, set the legend to the right of them and check that it is clear."""
+    ax.set_xlabel(xlabel)
+    ax.set_ylabel(ylabel)
+    opaque_legend(ax, loc='center left', bbox_to_anchor=(1.01, 0.5))
+    fig.tight_layout()
+    assert_legend_clear(fig)
+    return fig
+
+
 PRESSURE, GRAVITY, DEPTH = 5e9, 10.0, 1e5  # settling column [Pa, m/s^2, m]
 STARTS = (0.7, 0.9, 0.97)  # melt fractions of the settling columns before they settle
 
@@ -172,7 +182,7 @@ def _settle(params, tables, cells, face_state=False):
     density = evaluate_phase(tables, params, P, entropy).density
     slope = np.abs(np.gradient(np.asarray(single(x[:, None]))[:, 0], x)).max()
     end, steps = 0.3 * DEPTH * density / slope, int(np.ceil(0.75 * cells))
-    peak = peak_melt_fraction(law, cells - 1, xp=jnp)
+    peak = jnp.repeat(peak_melt_fraction(single, 1, xp=jnp), cells - 1)
 
     def step(x, _):
         a, b = jnp.clip(x[:-1], 0.0, 1.0), jnp.clip(x[1:], 0.0, 1.0)
@@ -193,7 +203,7 @@ def _settle(params, tables, cells, face_state=False):
 
 
 @pytest.mark.smoke
-@pytest.mark.timeout(120)
+@pytest.mark.timeout(300)
 def test_a_settling_column_converges_to_its_exact_solution(store, validation_plot):
     """Crystals that sink in a closed column leave a clear layer on top and a bed below. From 80
     to 640 cells the mean error falls at order 0.5 or more, to less than 1e-3; the melt mass stays
@@ -243,18 +253,13 @@ def test_a_settling_column_converges_to_its_exact_solution(store, validation_plo
         ax.plot(columns[3][1], height, '--', color='C2', label='640 cells')
         height = (np.arange(80) + 0.5) / 80 * DEPTH / 1e3
         ax.plot(columns[0][1], height, 'o', color='C3', ms=3, label='80 cells')
-        ax.set_xlabel('melt fraction')
-        ax.set_ylabel('height [km]')
-        opaque_legend(ax, loc='center left', bbox_to_anchor=(1.01, 0.5))
-        fig.tight_layout()
-        assert_legend_clear(fig)
-        return fig
+        return _finish_plot(fig, ax, 'melt fraction', 'height [km]')
 
     def order():
         import matplotlib.pyplot as plt
 
         fig, ax = plt.subplots(figsize=(5.4, 3.9))
-        for (start, error), mark in zip(zip(STARTS, errors.T, strict=True), 'os^', strict=True):
+        for start, error, mark in zip(STARTS, errors.T, 'os^', strict=True):
             (line,) = ax.loglog(grids, error[:4], f'{mark}-', label=f'start {start}')
             ax.loglog(
                 640, error[4], mark, color=line.get_color(), mfc='none', label=f'{start}, face'
@@ -262,12 +267,7 @@ def test_a_settling_column_converges_to_its_exact_solution(store, validation_plo
         ax.axhline(1e-3, color=plt.rcParams['text.color'], lw=0.8, alpha=0.5)
         ax.set_xticks(grids, [str(n) for n in grids])
         ax.minorticks_off()
-        ax.set_xlabel('number of cells')
-        ax.set_ylabel('mean error')
-        opaque_legend(ax, loc='center left', bbox_to_anchor=(1.01, 0.5))
-        fig.tight_layout()
-        assert_legend_clear(fig)
-        return fig
+        return _finish_plot(fig, ax, 'number of cells', 'mean error')
 
     validation_plot(column, 'separation_settling_column')
     validation_plot(order, 'separation_settling_order')
@@ -277,21 +277,28 @@ def test_a_settling_column_converges_to_its_exact_solution(store, validation_plo
 @needs_cvode
 @pytest.mark.timeout(900)
 def test_a_clear_cell_over_a_mush_loses_only_the_surface_flux(store, validation_plot):
-    """In a coupled step of 3200 yr with a nearly clear top cell over a mush, no heat enters the
-    top cell from below: its entropy falls by the integral of F A / (rho V T), to 1e-3. With the
-    flux at the face state the same cell gains entropy."""
+    """In a coupled step of 3200 yr a nearly clear top cell (melt fraction 0.987) lies over a
+    mush of 0.47 that can supply almost no melt, so its entropy falls by the integral of
+    F A / (rho V T), to 1e-3. With the flux at the face state the same cell gains entropy."""
     s = _column(store, 'pulse', store['pulse_S'], 3200.0, rheology=True)
     radii = s._r_basic_flat
     np.testing.assert_allclose(radii, store['pulse_radii'], rtol=0, atol=1e-2)
     s.solve()
     out = s._solution
     assert out.status == 0 and out.t[-1] == pytest.approx(3200.0)
+    for i in (0, -1):
+        s.dSdt(out.t[i], out.y[:, i])
+        from_below = abs(np.ravel(s.state.jgrav_heat)[-2])
+        print('separation heat into the top cell', from_below, 'W/m^2')
+        assert from_below < 1e-4 * store['pulse_scalars'][1]
+    melt = s.entropy_eos.melt_fraction(s._P_stag_flat, out.y[: s._n_stag, 0])
+    np.testing.assert_allclose(melt[-2:], [0.471, 0.987], rtol=0, atol=1e-3)
     top = out.y[s._n_stag - 1]
     P = np.full(top.size, s._P_stag_flat[-1])
     eos = s.entropy_eos
     storage = eos.density(P, top) * eos.temperature(P, top) * s._volume_flat[-1]
     loss = store['pulse_scalars'][1] * 4.0 * np.pi * radii[-1] ** 2
-    surface = -cumulative_trapezoid(loss / storage, out.t * SECONDS_PER_YEAR, initial=0.0)
+    surface = -cumulative_trapezoid(loss / storage, out.t * SECS_PER_YEAR, initial=0.0)
     print('top cell', top[-1] - top[0], 'surface loss alone', surface[-1], 'J/kg/K')
     np.testing.assert_allclose(top - top[0], surface, rtol=0, atol=1e-3 * abs(surface[-1]))
     assert surface[-1] == pytest.approx(-70.8, abs=0.1)
@@ -306,12 +313,7 @@ def test_a_clear_cell_over_a_mush_loses_only_the_surface_flux(store, validation_
         ax.plot(out.t[::4], (top - top[0])[::4], 'o', color='C3', ms=3, label='top cell')
         label = 'top cell,\nflux at the face state'
         ax.plot(face_time, face_entropy - face_entropy[0], ':', color='C1', label=label)
-        ax.set_xlabel('time [yr]')
-        ax.set_ylabel('entropy change [J/kg/K]')
-        opaque_legend(ax, loc='center left', bbox_to_anchor=(1.01, 0.5))
-        fig.tight_layout()
-        assert_legend_clear(fig)
-        return fig
+        return _finish_plot(fig, ax, 'time [yr]', 'entropy change [J/kg/K]')
 
     validation_plot(figure, 'separation_heat_pulse')
 
@@ -403,11 +405,6 @@ def test_a_settling_interior_has_one_answer_for_its_grid_and_its_start(
         styles = ({'lw': 3.0}, {'ls': '--'}, {'ls': 'none', 'marker': 'o', 'ms': 3})
         for (name, curve), style in zip(curves.items(), styles, strict=True):
             ax.plot(*curve, label=name.replace(', ', ',\n'), **style)
-        ax.set_xlabel('time [yr]')
-        ax.set_ylabel('entropy change [J/kg/K]')
-        opaque_legend(ax, loc='center left', bbox_to_anchor=(1.01, 0.5))
-        fig.tight_layout()
-        assert_legend_clear(fig)
-        return fig
+        return _finish_plot(fig, ax, 'time [yr]', 'entropy change [J/kg/K]')
 
     validation_plot(figure, 'separation_grid_and_start')

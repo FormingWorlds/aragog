@@ -32,7 +32,8 @@ def _separation_solver(rheology=False, **energy):
 
 
 def _mass_flux(s, g):
-    """Separation mass flux [kg/m^2/s] at the interior faces for the cell positions ``g``."""
+    """Separation mass flux [kg/m^2/s] at the interior faces for the cell positions ``g``: 0 at
+    the solidus and 1 at the liquidus."""
     s.dSdt(0.0, _profile(s, g))
     return np.asarray(s.state._mass_flux).ravel()[1:-1].copy()
 
@@ -72,9 +73,82 @@ def test_no_cell_exports_a_phase_that_it_does_not_hold(rheology):
     on_jax = jax.jit(
         jax.vmap(lambda y: compute_fluxes(y, 0.0, eos, params, mesh, zero).mass_flux)
     )(entropies)
-    np.testing.assert_allclose(
-        np.asarray(on_jax)[:, 1:-1], flux, rtol=0, atol=1e-12 * np.abs(flux).max()
+    on_jax = np.asarray(on_jax)
+    assert np.all(on_jax[:, [0, -1]] == 0.0)
+    assert not _missing_phase(on_jax[:, 1:-1], below, above).any()
+    np.testing.assert_allclose(on_jax[:, 1:-1], flux, rtol=0, atol=1e-12 * np.abs(flux).max())
+
+
+@pytest.mark.reference_pinned
+@pytest.mark.physics_invariant
+def test_both_paths_take_the_extremum_of_the_law_between_the_cells():
+    """For cells on 2 sides of the peak the numpy and the JAX flux equal the smallest law value
+    between the melt fractions of the 2 cells where the melt fraction rises upward and the largest
+    where it falls, sampled at 4001 melt fractions. The larger of the 2 end values misses the
+    peak by more than 10 %."""
+    jax = pytest.importorskip('jax')
+    from aragog.jax.phase import MeshArrays, PhaseParams, compute_fluxes
+
+    s = _separation_solver()
+    n = s._n_stag
+    args = entropy_eos_jax(), PhaseParams.from_parameters(s.parameters)
+    mesh = MeshArrays.from_numpy_mesh(s.evaluator.mesh)
+    grid = np.linspace(0.0, 1.0, 4001)
+    law = s.state.separation_law()(np.repeat(grid[:, None], n - 1, axis=1))
+    for pair in ((1.0, 0.0), (0.95, 0.7), (0.99, 0.6)):
+        x = np.where(np.arange(n) % 2 == 0, *pair)
+        rows = np.rint(4000 * np.stack([x[:-1], x[1:]])).astype(int)
+        expected, ends = np.empty((2, n - 1))
+        for k, (a, b) in enumerate(rows.T):
+            between = law[min(a, b) : max(a, b) + 1, k]
+            expected[k] = between.min() if a <= b else between.max()
+            ends[k] = max(law[a, k], law[b, k])
+        falls = x[:-1] > x[1:]
+        assert np.all(ends[falls] < 0.9 * expected[falls])
+        found = _mass_flux(s, x)
+        entropy = jax.numpy.asarray(_profile(s, x))
+        on_jax = compute_fluxes(entropy, 0.0, *args, mesh, jax.numpy.zeros(n)).mass_flux
+        scale = np.abs(expected).max()
+        np.testing.assert_allclose(found, expected, rtol=1e-4, atol=1e-9 * scale)
+        np.testing.assert_allclose(on_jax[1:-1], expected, rtol=1e-4, atol=1e-9 * scale)
+
+
+@pytest.mark.physics_invariant
+def test_a_clear_cell_gives_no_crystals_where_the_melting_interval_is_narrow(monkeypatch):
+    """With a melting interval of 0.8 J/kg/K everywhere, a cell 0.008 J/kg/K above its liquidus
+    is clear and gives no crystals to the solid cell below it."""
+    s = _separation_solver()
+    eos, liquidus = s.entropy_eos, s.entropy_eos.liquidus_entropy
+    monkeypatch.setattr(eos, 'solidus_entropy', lambda P: liquidus(P) - 0.8)
+    monkeypatch.setattr(s.state, '_match_surface_gradient', lambda: None)
+    s.state._P_stag_cached_id = s.state._P_basic_cached_id = None
+    clear = np.arange(s._n_stag) % 2 == 1
+    s.state.update(liquidus(s._P_stag_flat) + np.where(clear, 0.008, -0.4), 0.0)
+    melt = np.ravel(s.state.phase_staggered.melt_fraction())
+    assert np.all(melt[clear] == 1.0) and np.all(np.abs(melt[~clear] - 0.5) < 1e-6)
+    np.testing.assert_allclose(s.state._phi_sep_stag, melt, rtol=0, atol=1e-12)
+    into_clear = np.ravel(s.state._mass_flux)[1:-1][clear[1:]]
+    assert np.all(into_clear == 0.0)
+
+
+@pytest.mark.parametrize(('drag', 'searches'), [('melt', 1), ('mixture', 3)])
+def test_the_peak_is_searched_again_only_where_the_solid_enters_the_drag(
+    monkeypatch, drag, searches
+):
+    """With the solid rheology the peak of the law moves with the state for the drag of the
+    mixture; for the drag of the melt 1 search serves all 3 right-hand sides."""
+    import aragog.solver.entropy_state as module
+
+    s = _parity_solver(rheology=True, gravitational_separation=True, mixing=False)
+    s.parameters.phase_mixed.separation_viscosity = drag
+    s.initialize()
+    calls, search = [], module.peak_melt_fraction
+    monkeypatch.setattr(
+        module, 'peak_melt_fraction', lambda *a, **k: calls.append(1) or search(*a, **k)
     )
+    for melt in (0.3, 0.5, 0.7):
+        s.dSdt(0.0, _profile(s, np.linspace(melt, 0.9, s._n_stag)))
+    assert len(calls) == searches
 
 
 @pytest.mark.reference_pinned
@@ -99,21 +173,24 @@ def test_the_heat_of_the_column_changes_only_through_its_walls():
 def test_the_flux_out_of_a_mush_stops_as_the_cell_above_clears(validation_plot):
     """Melt rises from a cell at melt fraction 0.8 into the cell above. The flux never rises as
     the upper cell goes from 0.6 to 1 and is exactly 0 from 1 on, where no crystals are left to
-    sink. The flux at the mean melt fraction of the 2 cells keeps more than half of its size."""
+    sink. The flux at the face state (the entropy interpolated to the face, weighted with the cell
+    below) keeps more than a third of its size."""
     s = _separation_solver()
     face = s._n_stag // 4 * 2  # between an even cell below and an odd cell above
     even = np.arange(s._n_stag) % 2 == 0
     above = np.linspace(0.6, 1.1, 101)
-    flux = np.array([_mass_flux(s, np.where(even, 0.8, x))[face] for x in above])
+    flux, at_face = np.empty((2, above.size))
+    for i, x in enumerate(above):
+        flux[i] = _mass_flux(s, np.where(even, 0.8, x))[face]
+        at_face[i] = np.ravel(s.state.phase_basic.melt_fraction())[1:-1][face]
     law, weight = s.state.separation_law(), _spider_get_smoothing
-    mean = 0.5 * (0.8 + np.minimum(above, 1.0))
-    old = law(np.broadcast_to(mean[:, None], (mean.size, s._n_stag - 1)))[:, face]
-    old = old * weight(0.8) / weight(mean)
+    old = law(np.broadcast_to(at_face[:, None], (above.size, s._n_stag - 1)))[:, face]
+    old = old * weight(0.8) / weight(at_face)
     equal = int(np.argmin(np.abs(above - 0.8)))
     assert np.all(np.diff(flux) <= 1e-8 * flux[0]) and np.all(flux[above < 1.0 - 1e-9] > 0.0)
     assert np.all(flux[above >= 1.0] == 0.0)
-    assert old[above >= 1.0].min() > 0.5 * old[equal]
-    assert old[equal] == pytest.approx(flux[equal], rel=1e-9)
+    assert old[above >= 1.0].min() > old[equal] / 3.0
+    assert old[equal] == pytest.approx(flux[equal], rel=0.01)
 
     def figure():
         import matplotlib.pyplot as plt

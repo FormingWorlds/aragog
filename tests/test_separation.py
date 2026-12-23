@@ -82,6 +82,27 @@ def test_the_flux_is_monotone_in_both_cells(a, b, c, rise, fall, scale):
     assert flux(law, c, low) >= flux(law, c, high) - 1e-8
 
 
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('scale', [1.0, -1.0], ids=['light melt', 'dense melt'])
+@pytest.mark.parametrize('x', [0.3, 0.7], ids=['below the peak', 'above the peak'])
+def test_equal_cells_pass_a_change_on_from_1_side_only(x, scale):
+    """Between 2 cells of equal melt fraction the flux changes with the giving cell below the
+    peak of the law and with the taking cell above it, by the slope of the law."""
+    jax = pytest.importorskip('jax')
+    jnp, law = jax.numpy, power_law(1.0, 1.0, scale)
+
+    def between(below, above):
+        cells = jnp.atleast_1d(below), jnp.atleast_1d(above)
+        return face_flux(law, *cells, jnp.array([0.5]), xp=jnp)[0]
+
+    from_below, from_above = jax.grad(between, argnums=(0, 1))(x, x)
+    slope = scale * (1.0 - 2.0 * x)
+    if (x < 0.5) == (scale > 0.0):  # the cell below sets the flux
+        assert (from_below, from_above) == (pytest.approx(slope), 0.0)
+    else:
+        assert (from_below, from_above) == (0.0, pytest.approx(slope))
+
+
 @pytest.mark.parametrize('cells', [(np.nan, 0.5), (0.5, np.nan), (np.nan, np.nan)])
 def test_a_melt_fraction_that_is_not_a_number_gives_no_flux_value(cells):
     """NaN in either cell gives NaN, never a finite flux."""
@@ -113,8 +134,35 @@ def two_peaks(x):
 )
 def test_a_law_without_a_single_peak_is_refused(law):
     """A second peak of either sign and a law that is not finite both stop the setup."""
-    with pytest.raises(ValueError, match='more than 1 peak or is not finite'):
+    with pytest.raises(ValueError, match='more than 1 peak'):
         check_single_peak(law, PRESSURE, LATENT)
+
+
+@pytest.mark.parametrize('distance', [1e-3, 1e-5])
+@pytest.mark.parametrize('end', [0.0, 1.0], ids=['solid', 'clear melt'])
+def test_a_second_peak_next_to_a_pure_phase_is_refused(end, distance):
+    """A drag viscosity that drops within 1e-3 or 1e-5 of the solid or of the clear melt gives a
+    second peak there."""
+
+    def law(x):
+        return x * (1.0 - x) * np.where(np.abs(x - end) < distance, 1e7, 1.0)
+
+    with pytest.raises(ValueError, match='more than 1 peak'):
+        check_single_peak(law, PRESSURE, LATENT)
+
+
+def test_a_peak_that_the_search_does_not_find_is_refused():
+    """A peak between 2 melt fractions of the first search round gives a flux of 0 there, so the
+    law is refused; a peak that one of them touches is found."""
+
+    def peak_at(middle):
+        return lambda x: np.maximum(0.0, 1.0 - ((x - middle) / 0.012) ** 2) ** 2
+
+    assert flux(peak_at(0.84), 1.0, 0.2) == 0.0
+    with pytest.raises(ValueError, match='a peak that is too narrow'):
+        check_single_peak(peak_at(0.84), PRESSURE, LATENT)
+    assert flux(peak_at(0.88), 1.0, 0.2) == pytest.approx(1.0, rel=1e-5)
+    check_single_peak(peak_at(0.88), PRESSURE, LATENT)
 
 
 def test_the_refusal_names_the_face_and_the_setting():
@@ -129,7 +177,7 @@ def test_the_largest_accepted_dip_is_1e_6_of_the_peak(at):
     5e-7 of the peak passes and one of 2e-6 is refused."""
 
     def dipped(depth):
-        next_value = 63 * 193 / 256**2  # parabola at the next melt fraction of the check
+        next_value = 255 * 769 / 1024**2  # parabola at the next melt fraction of the check
         return lambda x: np.where(x == at, next_value - 0.25 * depth, x * (1.0 - x))
 
     check_single_peak(dipped(5e-7), PRESSURE, LATENT)

@@ -1233,43 +1233,21 @@ class TestJAXJgravSmoothing:
             total[phase_smoothing] = float(np.sum(np.abs(np.asarray(flux.mass_flux))))
         assert total['tanh'] > 1.05 * total['cubic_hermite'] > 0.0, total
 
-    def test_cubic_hermite_matches_scipy_path(self, jax_eos):
-        """The JAX cubic Hermite smoothing must match the scipy path.
+    def test_cubic_hermite_is_16_x2_1_minus_x_2_and_0_in_a_pure_phase(self):
+        """The JAX cubic weight is 16 g^2 (1 - g)^2 for g in [0, 1] and exactly 0 outside."""
+        from aragog.jax.phase import PhaseParams, phase_boundary_smoothing
 
-        Checks that
-            smth = 16 * gphi^2 * (1 - gphi)^2
-        is applied with the same clip semantics
-        (gphi < 0 -> 0, gphi > 1 -> 0) as the scipy twin in
-        aragog/src/aragog/solver/entropy_state.py:256-260.
-        """
-        import numpy as _np
-
-        # Manual reference implementation
-        def smth_ref(gphi):
-            g = _np.clip(gphi, 0.0, 1.0)
-            return 16.0 * g**2 * (1.0 - g) ** 2
-
-        # Sample gphi values spanning the domain
-        gphi_samples = _np.linspace(-0.5, 1.5, 21)
-        smth_ref(gphi_samples)
-
-        # Hard-coded expected peak at gphi=0.5
-        assert abs(smth_ref(0.5) - 1.0) < 1e-12
-        # Zero at the pure-phase boundaries
-        assert smth_ref(0.0) == 0.0
-        assert smth_ref(1.0) == 0.0
-        # Zero outside [0, 1] (clip behaviour)
-        assert smth_ref(-0.1) == 0.0
-        assert smth_ref(1.1) == 0.0
-        # Symmetry about gphi=0.5
-        for g in [0.1, 0.25, 0.4]:
-            assert abs(smth_ref(g) - smth_ref(1.0 - g)) < 1e-12
-
-        # Monotone on each half of [0, 1]
-        g1 = _np.linspace(0.0, 0.5, 10)
-        g2 = _np.linspace(0.5, 1.0, 10)
-        assert _np.all(_np.diff(smth_ref(g1)) >= -1e-15)
-        assert _np.all(_np.diff(smth_ref(g2)) <= 1e-15)
+        g = np.linspace(-0.5, 1.5, 21)
+        weight = np.asarray(
+            phase_boundary_smoothing(g, PhaseParams(phase_smoothing='cubic_hermite'))
+        )
+        outside = (g <= 0.0) | (g >= 1.0)
+        assert np.all(weight[outside] == 0.0)
+        inside = g[~outside]
+        np.testing.assert_allclose(
+            weight[~outside], 16.0 * inside**2 * (1.0 - inside) ** 2, rtol=1e-13
+        )
+        assert weight.max() == pytest.approx(1.0, abs=1e-15) and g[weight.argmax()] == 0.5
 
 
 # ---------------------------------------------------------------------------
