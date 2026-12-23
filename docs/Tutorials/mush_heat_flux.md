@@ -13,7 +13,7 @@ How steep must the entropy profile of a mush be to carry a given heat flow? In t
 ## What you need
 
 - Aragog installed (see [Installation](../How-to/installation.md)) with its JAX extra.
-- A clone of the Aragog repository. Run the blocks in one Python session from its root. The tables come from the file `tests/validation/data/paleos_mush_cut.npz`: a part of the PALEOS tables of MgSiO$_3$, from 4 to 145 GPa and from 2300 to 5200 J kg$^{-1}$ K$^{-1}$.
+- A clone of the Aragog repository. Run the blocks in one Python session from its root. The tables come from the file `tests/validation/data/paleos_mush_cut.npz`: a part of the PALEOS tables of MgSiO$_3$, from 4.2 to 143 GPa.
 
 ## 1. Write the tables
 
@@ -165,7 +165,9 @@ mixing true   top flux   0e+00 W/m^2  steady
 
 ## 4. Compare the 2 laws at the same heat flow
 
-The table shows, at every 2nd inner face, the entropy gradient of both laws and the 2 fluxes of the second one. The last column is $A/2$. Here $A = \phi\,\mathrm{d}S_\mathrm{liq}/\mathrm{d}r + (1 - \phi)\,\mathrm{d}S_\mathrm{sol}/\mathrm{d}r$ is the change of the entropy along $r$ at a constant melt fraction $\phi$, from the solidus entropy $S_\mathrm{sol}$ and the liquidus entropy $S_\mathrm{liq}$ of the 2 cells at the face.
+The table shows every 2nd inner face: the entropy gradient of both laws in J kg$^{-1}$ K$^{-1}$ m$^{-1}$, and the 2 fluxes of the second law in W m$^{-2}$.
+
+The last column is $A/2$, in the unit of the gradients. If both fluxes use the same temperature, they cancel at this gradient. $A = \phi\,\mathrm{d}S_\mathrm{liq}/\mathrm{d}r + (1 - \phi)\,\mathrm{d}S_\mathrm{sol}/\mathrm{d}r$ is the change of the entropy along $r$ at a constant melt fraction $\phi$. It follows from the solidus entropy $S_\mathrm{sol}$ and the liquidus entropy $S_\mathrm{liq}$ of the 2 cells at the face.
 
 ```python
 off, (solver, on) = runs[False, 1.0e6][1], runs[True, 1.0e6]
@@ -195,28 +197,28 @@ for i in range(1, 20, 2):
      11.6    -1.16e-07    -2.89e-04     2.58e+09    -2.57e+09    -2.74e-04
 ```
 
-With convection alone, a gradient near $10^{-7}$ J kg$^{-1}$ K$^{-1}$ m$^{-1}$ carries all the heat. With the mixing flux on, the gradient is 13 to 2500 times larger. The 2 fluxes are then up to 2500 times larger than the heat flow, and they almost cancel. The gradient lies within 8 % of $A/2$, where they cancel exactly if the 2 fluxes use the same temperature.
+With convection alone, a gradient near $10^{-7}$ J kg$^{-1}$ K$^{-1}$ m$^{-1}$ carries all the heat. With the mixing flux on, the gradient at the faces of this table is 13 to 2500 times larger. The 2 fluxes are then up to 2500 times larger than the heat flow, and they almost cancel: the gradient lies within 8 % of $A/2$.
 
 ## 5. What it means for the temperature
 
-An entropy that falls upward means a temperature that falls faster than along the adiabat, by $(T/c_p)\,|\partial S/\partial r|$. The sum over the column is the extra temperature difference between its lowest and its highest inner face.
+An entropy that falls upward makes the base of the mush hotter. To see by how much, take the entropy of the highest cell down to the pressure of the lowest cell and look up the temperature there, which is the temperature of an adiabat through the highest cell. The block prints how much hotter the lowest cell is.
 
 ```python
-for (mixing, flux), (_, out) in runs.items():
-    extra = out.T_basic / out.cp_basic * np.abs(out.dSdr_b)  # K/m
-    extra = np.trapezoid(extra[1:-1], out.r_basic[1:-1])
+for (mixing, flux), (solver, out) in runs.items():
+    adiabat = solver.entropy_eos.temperature(out.P_stag[:1], out.S_final[-1:])
+    extra = (out.T_stag[:1] - adiabat).item()  # K
     label = f'mixing {str(mixing).lower():5}  top flux {flux:7.0e} W/m^2'
     print(f'{label}  {extra:6.2f} K above the adiabat')
 ```
 
 ```text
-mixing false  top flux   1e+06 W/m^2    0.14 K above the adiabat
-mixing true   top flux   1e+06 W/m^2   85.91 K above the adiabat
+mixing false  top flux   1e+06 W/m^2    0.20 K above the adiabat
+mixing true   top flux   1e+06 W/m^2  146.77 K above the adiabat
 mixing false  top flux   0e+00 W/m^2    0.00 K above the adiabat
-mixing true   top flux   0e+00 W/m^2   85.85 K above the adiabat
+mixing true   top flux   0e+00 W/m^2  146.68 K above the adiabat
 ```
 
-With convection alone, the column without a heat flow is isentropic, and $10^6$ W m$^{-2}$ need 0.14 K above the adiabat. With the mixing flux on, the base is 86 K hotter than the adiabat gives, with a heat flow and without one. So these 86 K do not come from the heat flow. They come from the second count of the latent heat.
+With convection alone, the base is 0.20 K hotter than the adiabat at $10^6$ W m$^{-2}$, and equal to it without a heat flow. With the mixing flux it is about 147 K hotter in both runs, also in the one that carries no heat at all, so this excess does not come from the heat that the column must lose. It comes from the second count.
 
 This column has a fixed eddy diffusivity. In a planet the diffusivity follows from the [mixing length](../Explanations/mixing_length.md) and grows with the gradient. The [Validation page](../Validation/mush_heat_flux.md#the-entropy-gradient-of-a-heated-column) shows the same column with that diffusivity.
 

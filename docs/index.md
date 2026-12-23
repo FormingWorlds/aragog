@@ -11,7 +11,7 @@
 Two design choices define Aragog's approach:
 
 - **[Mixing-length theory](Explanations/mixing_length.md) (MLT)** closes the convective heat flux *locally* at every radial node. The full radial entropy profile $S(r,t)$ is the prognostic variable, so solidification fronts, retained melt pockets, and EOS-resolved adiabats are recovered without an assumed reference state.
-- **[Two-phase flow](Explanations/two_phase_flow.md)** represents the mushy mantle as a coexisting solid + melt mixture at every node. This activates gravitational separation of melt and solid, chemical mixing of melt fraction across the rheological transition, and a continuous (lever-rule) treatment of latent heat through the partial-melt regime.
+- **[Two-phase flow](Explanations/two_phase_flow.md)** represents the mushy mantle as a coexisting solid + melt mixture at every node. Gravity can separate melt and solid there, and the lever rule includes the latent heat continuously through the partial-melt regime. The convective flux carries this latent heat too ([The heat flux of a mush](Explanations/mush_heat_flux.md)).
 
 Together, MLT and two-phase flow let Aragog resolve the partial-melt window between first crystallisation and final solidification, where atmospheric outgassing, surface volatile budgets, and the timing of solidification are shaped by the coupled mantle-atmosphere evolution.
 The mantle is integrated as a stiff initial-value problem with SUNDIALS CVODE (default) plus a JAX-derived analytic Jacobian, with scipy `Radau` and `BDF` available as fall-backs; conduction, convection (MLT), gravitational separation, radiogenic heating, and tidal heating each contribute as configurable flux or source terms.

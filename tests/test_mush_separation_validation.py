@@ -14,6 +14,7 @@ from aragog.solver.entropy_solver import SECS_PER_YEAR
 from tests.conftest import opaque_legend
 from tests.test_mush_heat_flux_validation import (
     S_START,
+    _cell_masses,
     _checked,
     _column,
     _flat,
@@ -60,8 +61,7 @@ def _separate(s, years, seed=0) -> dict:
     noise = np.random.default_rng(seed).uniform(-1.0e-12, 1.0e-12, CELLS) if seed else 0.0
     start = S_START * (1.0 + noise * np.ones(CELLS))
     phase, mesh = s.state.phase_staggered, s.state._evaluator.mesh.basic
-    _flux(s, start)
-    mass = _flat(phase.density()) * _flat(mesh.volume)
+    mass = _cell_masses(s, start)
     pressure = _flat(phase.pressure)
     solidus, melting = _melting_interval(s, pressure)
 

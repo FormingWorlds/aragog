@@ -5,8 +5,13 @@
 This page checks the chemical mixing flux of Bower et al. (2018)[^cite-bower2018], which `energy.mixing = true` adds in a mush ([Chemical mixing of melt fraction](../Explanations/two_phase_flow.md#chemical-mixing-of-melt-fraction)).
 This flux counts the latent heat of a mush a second time, so a model of a planet switches it off ([The heat flux of a mush](../Explanations/mush_heat_flux.md); [Heat flux of a mush](mush_heat_flux.md) checks that law). The option stays for comparisons with Bower et al. (2018) and with SPIDER, so it must give their flux.
 Validation here means that we run the code on a state where we know the right answer and check that the code gives that answer.
-If this part were wrong, the gradient of a mush would not agree with the published one, the flux could switch on and off at the top of a freezing mush, heat could flow between cells of pure melt or of pure solid, or a stable layer could mix latent heat that the switch of the mixing-length law weights toward 0.
-A run with the option on would then differ from a SPIDER run for a wrong reason, and its surface temperature could change in steps.
+If this part were wrong, a run with the option on would differ from the paper or from a SPIDER run for a wrong reason. The cases look for 4 faults:
+
+- The gradient of a mush does not agree with the published one.
+- The flux switches on and off at the top of a freezing mush, so that the surface temperature changes in steps.
+- Heat flows between cells of pure melt or of pure solid.
+- A stable layer mixes latent heat, although the switch of the mixing-length law turns the eddies off there.
+
 Each case below says why the check exists, what it tests, how we know the right answer and why it matters; then it shows a plot and the test details.
 
 ## Symbols and terms
@@ -14,9 +19,9 @@ Each case below says why the check exists, what it tests, how we know the right 
 - $g = (S - S_\mathrm{sol})/(S_\mathrm{liq} - S_\mathrm{sol})$ is the position of the entropy $S$ of a cell between the solidus entropy $S_\mathrm{sol}$ and the liquidus entropy $S_\mathrm{liq}$ at its pressure. $g < 0$ is solid, $0 \le g \le 1$ is mush, $g > 1$ is melt.
 - $\phi$ is the cell melt fraction that the mixing flux uses: $g$ smoothly clipped to $[0, 1]$, exactly 0 for $g \le -0.02$ and exactly 1 for $g \ge 1.02$.
 - $J_\mathrm{mix}$ is the mixing heat flux at a face between 2 cells, in W m$^{-2}$; negative is downward.
-- The bracket form is the SPIDER form of the same flux (`GetMixingHeatFlux` in SPIDER; [SPIDER comparison](../Explanations/spider_comparison.md#mixing-flux) gives the file and lines), which takes $\phi$ at the face and multiplies the flux by a tanh weight of the face value of $g$. Each test computes it on the same state with a Python transcription of that form (`_bracket_jmix` in `tests/test_mixing_production_front.py`), as the case to compare with; SPIDER itself does not run.
+- The bracket form is the SPIDER form of the same flux (`GetMixingHeatFlux` in SPIDER; [SPIDER comparison](../Explanations/spider_comparison.md#mixing-flux) gives the file and lines), which takes $\phi$ at the face and multiplies the flux by a tanh weight of the face value of $g$. The first 4 cases compute it on the same state with a Python transcription of that form (`_bracket_jmix` in `tests/test_mixing_production_front.py`), as the case to compare with; SPIDER itself does not run.
 - $w$ is the width of the switch of the mixing-length law at $\partial S/\partial r = 0$ (`energy.mlt_switch_width`, default $10^{-8}$ J kg$^{-1}$ K$^{-1}$ m$^{-1}$); $w = 0$ is the hard switch. $u = (\partial S/\partial r)/w$; $u > 0$ is a stable face.
-- The first 5 cases use the SPIDER test tables. The first 3 cases use a fixed chemical eddy diffusivity $\kappa_c = 1$ m$^2$ s$^{-1}$ and the hard switch ($w = 0$), because the default switch weights $\kappa_c$; the flux then depends on the state through $\rho$, $T_\mathrm{fus}\,\Delta S_\mathrm{fus}$ and the cell melt fractions. The 4th case uses the mixing-length $\kappa_c$ of a run (`eddy_diffusivity_chemical` = 1), which also depends on the entropy gradient. The 5th case compares the default $w$ with $w = 0$.
+- The first 5 cases use the SPIDER test tables. The first 3 cases use a fixed chemical eddy diffusivity $\kappa_c = 1$ m$^2$ s$^{-1}$ and the hard switch ($w = 0$). A fixed $\kappa_c$ has no onset weight, so the flux depends on the state through $\rho$, $T_\mathrm{fus}\,\Delta S_\mathrm{fus}$ and the cell melt fractions. The 4th case uses the mixing-length $\kappa_c$ of a run (`eddy_diffusivity_chemical` = 1), which also depends on the entropy gradient. The 5th case compares the default $w$ with $w = 0$.
 
 ## No step in the flux while the cell above a mush melts out
 
@@ -151,7 +156,7 @@ Each case below says why the check exists, what it tests, how we know the right 
 
 **Why this check exists.** The option is there to compare with published work. If a factor or a sign of the flux were wrong, the comparison would blame the wrong part of the model.
 
-**What it tests.** Bower et al. (2018)[^cite-bower2018] solve a simplified mantle in closed form (their Eq. 25 and 26). It is a mush in a steady state that carries $10^6$ W m$^{-2}$ by convection and mixing. The density, the temperature and the mixing length are constant, and the liquidus entropy has its highest value near 80 GPa. The test gives Aragog tables with these constants and the liquidus of their Fig. 2d. The full code then finds the entropy gradient of 40 cells, from the base to the surface. The test compares it with their Fig. 2b.
+**What it tests.** Bower et al. (2018)[^cite-bower2018] solve a simplified mantle almost by hand (their Eq. 25 and 26). It is a mush in a steady state that carries $10^6$ W m$^{-2}$ by convection and mixing. The density, the temperature and the mixing length are constant, and the liquidus entropy has its highest value near 80 GPa. The test gives Aragog tables with the constants of the paper and the liquidus of its Fig. 2d. In these tables the density still changes by 3 % and the temperature by 0.2 K over the column. The full code then finds the entropy gradient of 40 cells, from the base at 134 GPa to the surface. The test compares it with Fig. 2b.
 
 **How we know the right answer.** Fig. 2b shows the published gradient. We read both panels of the figure 2 times and independently: once from the vector paths of the PDF, once from the pixels of an image. The 2 reads agree to 0.069 in $\log_{10}(-\partial S/\partial r)$ and to 12.6 J kg$^{-1}$ K$^{-1}$ in the liquidus. No parameter is fitted.
 
@@ -160,7 +165,9 @@ Each case below says why the check exists, what it tests, how we know the right 
 ![Entropy gradient against pressure from Fig. 2b of Bower et al. (2018), from Aragog with the mixing flux and from Aragog with convection alone](../assets/validation/mixing_bower2018_fig2.svg#only-light){ width="85%" }
 ![Entropy gradient against pressure from Fig. 2b of Bower et al. (2018), from Aragog with the mixing flux and from Aragog with convection alone](../assets/validation/mixing_bower2018_fig2_dark.svg#only-dark){ width="85%" }
 
-**How to read the plot.** The $x$ axis is the pressure; the $y$ axis is $-\partial S/\partial r$ on a logarithmic scale. Circles are the figure of the paper (the pixel read). The solid line is Aragog with the mixing flux, the dashed line Aragog with convection alone. A pass is a solid line through the circles at 3 to 70 GPa and at 95 to 125 GPa. The step near 80 GPa is where the slope of the liquidus changes its sign; the test leaves it out. The dashed line misses the circles by a factor of more than 1000 in both ranges. At less than 80 GPa the liquidus entropy falls upward: the mixing flux carries heat down, and convection needs a steep gradient against it. At more than 80 GPa the liquidus entropy rises upward: the mixing flux carries the heat up with almost no gradient.
+**How to read the plot.** The $x$ axis is the pressure in GPa; the $y$ axis is $-\partial S/\partial r$ in J kg$^{-1}$ K$^{-1}$ m$^{-1}$ on a logarithmic scale. Circles are the figure of the paper (the vector read, which the test uses). The solid line is Aragog with the mixing flux, the dashed line Aragog with convection alone. A pass is a solid line through the circles at 3 to 70 GPa and at 95 to 125 GPa. The step near 80 GPa is where the slope of the liquidus changes its sign; the test leaves it out. The dashed line misses the circles by a factor of more than 1000 in both ranges. At less than 80 GPa the liquidus entropy falls upward: the mixing flux carries heat down, and convection needs a steep gradient against it. At more than 80 GPa the liquidus entropy rises upward: the mixing flux carries the heat up with almost no gradient.
+
+**Known limit.** The input of this case is itself a read of a figure. Where the liquidus is almost flat, the gradient depends strongly on its slope, and a small error of the read changes the result. With the liquidus of the pixel read, Aragog misses Fig. 2b by up to 0.28 at 3 to 70 GPa and by up to 2.2 at 95 to 125 GPa (in $\log_{10}$). So the agreement rests on the vector read, which has the smaller error. The curve of the paper turns once more near 132 GPa; the test stops at 125 GPa.
 
 This case shows that the code has the law of the paper. It does not show that the law is right: [The heat flux of a mush](../Explanations/mush_heat_flux.md) explains why it is not.
 
