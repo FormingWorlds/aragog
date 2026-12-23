@@ -536,6 +536,39 @@ def test_iron_beyond_a_minimum_of_the_melting_point_is_not_inner_core():
             assert got == pytest.approx(want, abs=5e-3 * total)
 
 
+_WARM_CENTRES = [
+    dict(rho_cen=11778.0, length_scale=5.554e6, alpha=2.105e-5, r_cmb=4.397e6, p_cmb=2.021e10),
+    dict(rho_cen=12290.0, length_scale=4.879e6, alpha=4.936e-5, r_cmb=2.180e6, p_cmb=5.000e9),
+    dict(rho_cen=7200.0, length_scale=4e6, alpha=9e-5, r_cmb=700e3, p_cmb=5e9),
+]
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('core', _WARM_CENTRES)
+def test_an_inner_core_starts_to_melt_at_its_coldest_iron(core):
+    """Where ``T*`` rises outward an inner core starts to melt at the lowest ``T*`` inside it,
+    for 1000 inner cores up to half of the core, and it is whole there and not 1 K above. Where
+    ``T*`` is lowest at its surface the start lies between the 2 nodes next to it."""
+    budget = _budget({**core, 'c_p': 850.0}, 0.02)
+    shells = snow.SnowShells.from_profiles(budget.profiles, budget.melting_curve, n_shells=200)
+    whole = snow.MeltCurve(shells)
+    rises = int(whole.star.argmax())
+    assert whole.star[rises] > whole.star[0] + 1.0
+    for held in np.linspace(1e-3, 0.5, 1000) * shells.mass.sum():
+        nodes = whole.star[whole.inside < held]
+        surface = np.interp(held, whole.inside, whole.star)
+        coldest = min(nodes.min(), surface)
+        melt = whole.within(held)
+        start = melt.temperature(held)
+        if surface > coldest:
+            assert start == coldest
+        else:
+            assert whole.star[nodes.size] - 1e-9 <= start <= nodes[-1] + 1e-9
+        assert float(melt.mass(start)) == pytest.approx(held, rel=1e-9)
+        if nodes.max() > coldest + 1.0:
+            assert float(melt.mass(start + 1.0)) < held * (1.0 - 1e-6)
+
+
 def test_a_call_that_ends_with_iron_far_above_its_melting_point_stops(outward):
     """The centre melts first in the core with a rise of 36 K, while the iron of the inner core
     nearer to its surface stays solid. A call can end with iron at the centre up to 5 K above
