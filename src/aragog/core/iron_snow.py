@@ -879,13 +879,15 @@ class MeltCurve:
 
     def within(self, held: float) -> MeltCurve:
         """The curve of an inner core of ``held`` [kg]: this one where no iron outside it melts
-        above the lowest ``T*`` inside it."""
+        above the lowest ``T*`` inside it or at its surface."""
+        if held <= 0.0:
+            return self
         k = int(np.searchsorted(self.inside, held))  # inside[k - 1] < held <= inside[k]
-        if held <= 0.0 or self.star[k:].max() <= self.coldest[k - 1]:
+        surface = float(np.interp(held, self.inside, self.star))
+        if self.star[k:].max() <= min(self.coldest[k - 1], surface):
             return self
         curve, star = copy(self), self.star.copy()
-        part = (held - self.inside[k - 1]) / (self.inside[k] - self.inside[k - 1])
-        star[k] = star[k - 1] + part * (star[k] - star[k - 1])
+        star[k] = surface
         curve._fill(np.minimum(self.inside, held), star)
         return curve
 
