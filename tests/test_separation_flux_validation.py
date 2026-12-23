@@ -113,6 +113,22 @@ def test_both_paths_take_the_extremum_of_the_law_between_the_cells():
         np.testing.assert_allclose(on_jax[1:-1], expected, rtol=1e-4, atol=1e-9 * scale)
 
 
+def test_the_cubic_law_is_the_tanh_law_with_the_weight_16_x2_1_minus_x_2():
+    """The 2 forms of phase_smoothing give flux laws that differ only by their weights. A weight
+    4 x (1 - x) misses by more than 50 % at a melt fraction of 0.1."""
+    x = np.array([0.1, 0.3, 0.5, 0.9])
+    law = {}
+    for form in ('tanh', 'cubic_hermite'):
+        s = _separation_solver(phase_smoothing=form)
+        law[form] = s.state.separation_law()(np.repeat(x[:, None], s._n_stag - 1, axis=1))
+    tanh, cubic = _spider_get_smoothing(x), 16.0 * x**2 * (1.0 - x) ** 2
+    assert abs(4.0 * x[0] * (1.0 - x[0]) / cubic[0] - 1.0) > 0.5
+    assert np.abs(law['tanh']).max() > 1e-6
+    np.testing.assert_allclose(
+        law['cubic_hermite'], law['tanh'] * (cubic / tanh)[:, None], rtol=1e-12
+    )
+
+
 @pytest.mark.physics_invariant
 def test_a_clear_cell_gives_no_crystals_where_the_melting_interval_is_narrow(monkeypatch):
     """With a melting interval of 0.8 J/kg/K everywhere, a cell 0.008 J/kg/K above its liquidus
