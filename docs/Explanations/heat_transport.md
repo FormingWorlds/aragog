@@ -164,11 +164,11 @@ Figure 1 plots the dimensionless mobility $F(\zeta)/a^2$: the three individual b
 
 ### Phase-boundary smoothing
 
-The smoothing function $\mathrm{smth}(\phi)$ vanishes outside the mushy band, so the law of the gravitational-separation flux is 0 at the solidus and at the liquidus. It does not act on the [mixing flux](#chemical-mixing-of-melt-fraction). Two forms are configurable:
+The factor $\phi(1 - \phi)$ makes the gravitational-separation flux 0 at the solidus and at the liquidus. The smoothing function $\mathrm{smth}(\phi)$ weakens the flux next to these 2 ends. It does not act on the [mixing flux](#chemical-mixing-of-melt-fraction). Two forms are configurable:
 
 | `phase_smoothing` | Formula |
 |-------------------|---------|
-| `"tanh"` (default) | SPIDER-style two-branch $\mathrm{get\_smoothing}$ with width `matprop_smooth_width = 0.01`; $\mathrm{smth}(g\phi) \approx 1$ across $[0.05, 0.95]$ and ramps to 0 in narrow skirts at the solidus and liquidus |
+| `"tanh"` (default) | SPIDER-style two-branch $\mathrm{get\_smoothing}$ with width `matprop_smooth_width = 0.01`; $\mathrm{smth}(g\phi) \approx 1$ across $[0.05, 0.95]$ and 0.5 at the solidus and at the liquidus |
 | `"cubic_hermite"` | $\mathrm{smth}(g\phi) = 16\,g\phi^2(1 - g\phi)^2$ for $g\phi \in [0, 1]$ (intermediate-$\phi$ damping; fallback for residual EoS mismatch) |
 
 Here $g\phi$ is the melt fraction at which the law is evaluated.

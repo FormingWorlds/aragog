@@ -146,15 +146,15 @@ The cell melt fractions give a flux that is exactly 0 between 2 cells of pure me
 
 ### Phase-boundary smoothing
 
-The smoothing function $\mathrm{smth}(\phi)$ takes the law of the gravitational-separation flux to 0 at the solidus and at the liquidus. It does not act on $F_\mathrm{mix}$.
+The factor $\phi(1 - \phi)$ makes the gravitational-separation flux 0 at the solidus and at the liquidus. The smoothing function $\mathrm{smth}(\phi)$ weakens the flux next to these 2 ends. It does not act on $F_\mathrm{mix}$.
 Aragog supports two forms:
 
 | `phase_smoothing` | Formula |
 |---|---|
-| `"tanh"` (default, SPIDER parity) | Two-branch $\mathrm{get\_smoothing}$ with width `matprop_smooth_width = 0.01`; $\mathrm{smth} \approx 1$ in the mushy interior except for tanh skirts of width $\sim 0.01$ in $g\phi$ at $g\phi = 0$ and $g\phi = 1$ |
+| `"tanh"` (default, SPIDER parity) | Two-branch $\mathrm{get\_smoothing}$ with width `matprop_smooth_width = 0.01`; $\mathrm{smth} \approx 1$ in the mush, falling to 0.5 at $g\phi = 0$ and $g\phi = 1$ over a width of about 0.01 |
 | `"cubic_hermite"` | $\mathrm{smth}(g\phi) = 16\,g\phi^2(1-g\phi)^2$ for $g\phi \in [0, 1]$; intermediate-$\phi$ damping, slightly more conservative for residual EOS mismatch |
 
-Here $g\phi$ is the melt fraction at which the law is evaluated. `TestJgravSmoothing` in `tests/test_entropy_pytest.py` runs 15 cells that start 10 J kg$^{-1}$ K$^{-1}$ below the liquidus entropy of the CMB cell for 500 yr with the mixing flux on. With either form the solve succeeds, every cell stays more than 500 J kg$^{-1}$ K$^{-1}$ above the table minimum, and the CMB temperature stays above 1500 K.
+Here $g\phi$ is the melt fraction at which the law is evaluated. `TestJgravSmoothing` in `tests/test_entropy_pytest.py` runs 15 cells that start 10 J kg$^{-1}$ K$^{-1}$ below the liquidus entropy of the CMB cell for 500 yr with the mixing flux on. The crystals have a radius of 0.1 m. With either form the solve succeeds, no cell falls below its solidus entropy by more than 1 % of the melting interval, and the CMB temperature stays above 1500 K.
 
 ## Why this matters: where one-phase models lose physics
 
@@ -183,4 +183,4 @@ For the SPIDER cross-check, see [Aragog vs SPIDER](spider_comparison.md).
 [^cite-hamano2013]: K. Hamano, Y. Abe, H. Genda, *[Emergence of two types of terrestrial planet on solidification of magma ocean](https://doi.org/10.1038/nature12163)*, Nature, 497, 607–610, 2013. [SciX](https://scixplorer.org/abs/2013Natur.497..607H/abstract).
 [^cite-mckenzie1984]: Dan McKenzie, *[The generation and compaction of partially molten rock](https://doi.org/10.1093/petrology/25.3.713)*, Journal of Petrology, 25, 713–765, 1984.
 [^cite-rumpfgupte1971]: H. C. H. Rumpf; A. R. Gupte, *[Einflüsse der Porosität und Korngrößenverteilung im Widerstandsgesetz der Porenströmung](https://doi.org/10.1002/cite.330430610)*, Chemie Ingenieur Technik, 43, 367–375, 1971.
-[^cite-schaefer2016]: L. Schaefer, et al., *[Predictions of the atmospheric composition of GJ 1132b](https://doi.org/10.3847/0004-637X/829/1/63)*, The Astrophysical Journal, 829, 63, 2016. [SciX](https://scixplorer.org/abs/2016ApJ...829...63S/abstract).
+[^cite-schaefer2016]: L. Schaefer, R. D. Wordsworth, Z. Berta-Thompson, D. Sasselov, *[Predictions of the atmospheric composition of GJ 1132b](https://doi.org/10.3847/0004-637X/829/2/63)*, The Astrophysical Journal, 829, 63, 2016. [SciX](https://scixplorer.org/abs/2016ApJ...829...63S/abstract).

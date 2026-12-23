@@ -31,7 +31,7 @@ J = \begin{cases}
 \end{cases}
 $$
 
-This is Eq. 9 of Bürger et al. (2012)[^cite-burger2012], who use it for settling tanks. Because $j$ has 1 peak, the smallest or largest value is at $a$, at $b$ or at the peak. Aragog finds the peak with a search and takes the best of these 3 points. The heat flux is $J\,L(P)$, with $L$ the latent heat at the pressure of the face (J kg$^{-1}$).
+This is Eq. 9 of Bürger et al. (2012)[^cite-burger2012], who use it for settling tanks. Because $j$ has 1 peak, the smallest or largest value is at $a$, at $b$ or at the peak. Aragog finds the peak of $|j|$ with a search and compares the 2 ends with the peak, where the peak lies between them. The heat flux is $J\,L(P)$, with $L$ the latent heat at the pressure of the face (J kg$^{-1}$).
 
 Four cases show what the rule does when melt is the lighter phase:
 
@@ -44,9 +44,16 @@ No mass crosses the core-mantle boundary or the surface.
 
 ## A worked example
 
-The [tutorial](../Tutorials/separation_flux.md) puts a mush with a melt fraction of 0.8 below one cell and raises the melt fraction of that cell. The heat flux at the face between them is $4.9 \times 10^5$ W m$^{-2}$ while the upper cell holds 0.6 or 0.8, $1.8 \times 10^5$ W m$^{-2}$ at 0.95, and exactly 0 at 1.
+The [tutorial](../Tutorials/separation_flux.md) puts a mush with a melt fraction of 0.8 below one cell and raises the melt fraction of that cell. The heat flux of separation at the face between them is:
 
-A flux that takes 1 melt fraction at the face, the mean of the 2 cells, does not stop. At a clear upper cell the mean is 0.9, so such a flux still takes crystals out of a melt that has none. The latent heat then warms the clear melt from below. In one stored step of a coupled run this raises the entropy of the top cell by 304 J kg$^{-1}$ K$^{-1}$ in 3,200 yr, although the planet loses heat at the surface. With the rule above, the same cell loses 70.9 J kg$^{-1}$ K$^{-1}$, which is the surface loss alone ([Validation](../Validation/separation_flux.md#a-clear-cell-over-a-mush-loses-only-the-surface-flux)).
+| Melt fraction of the upper cell | Heat flux (W m$^{-2}$) |
+|---|---|
+| 0.6 | $4.9 \times 10^5$ |
+| 0.8 | $4.9 \times 10^5$ |
+| 0.95 | $1.8 \times 10^5$ |
+| 1 | 0 |
+
+A flux that takes 1 melt fraction at the face, the mean of the 2 cells, does not stop. At a clear upper cell the mean is 0.9, so such a flux still takes crystals out of a melt that has none. The latent heat then warms the clear melt from below. In one stored step of a coupled run, with a nearly clear top cell over a mush with a melt fraction of 0.47, this raises the entropy of the top cell by 309 J kg$^{-1}$ K$^{-1}$ in 3,200 yr, although the planet loses heat at the surface. With the rule above, the same cell loses 70.9 J kg$^{-1}$ K$^{-1}$, which agrees with the surface loss alone to 1 part in 1,000 ([Validation](../Validation/separation_flux.md#a-nearly-clear-cell-over-a-mush-loses-only-the-surface-flux)).
 
 ## Do crystals sink or stay suspended?
 
@@ -66,12 +73,13 @@ The settling speed grows with the square of the crystal radius `grain_size`. So 
 
 ## Limits
 
-- **Accuracy.** The flux is first order in the cell size where the melt fraction is smooth. The mean error of a settling column falls at an order of 0.6 to 0.75 between 80 and 640 cells, because the exact solution has jumps ([Validation](../Validation/separation_flux.md#a-settling-column-converges-to-its-exact-solution)).
-- **1 peak.** At setup the solver checks the law at each face. A law with 2 peaks, or with a value that is not finite, stops the setup with a `ValueError` that names the pressure. The check skips faces where the largest heat flux is below $10^{-3}$ W m$^{-2}$, which happens where the melt is the denser phase.
+- **Accuracy.** The flux is first order in the cell size where the melt fraction is smooth. The mean error of a settling column falls at an order of 0.6 to 0.75, because the exact solution has jumps ([Validation](../Validation/separation_flux.md#a-settling-column-converges-to-its-exact-solution)).
+- **1 peak.** At setup the solver checks the law at each face. A law with 2 peaks, or with a value that is not finite, stops the setup with a `ValueError` that names the pressure. The check skips faces with a largest heat flux below $10^{-3}$ W m$^{-2}$, which happens where the melt is the denser phase.
+- **Large crystals.** With crystals of 0.1 m a cell can lose its last melt within 1 step of the time integration, and a loose tolerance then accepts a step below the solidus. A column of 15 cells reached $g = -0.57$ with `rtol` $10^{-4}$, and stayed at $g \ge 0$ with $10^{-6}$. Keep `rtol` at $10^{-6}$ or below for crystals of centimetres or more.
 - **Missing phase.** `get_state` raises a `RuntimeError` if a face takes a phase out of a cell that holds none, or if mass crosses a wall.
-- **Entropy.** At 1 pressure the temperature of a mush rises from the solidus to the liquidus temperature with its melt fraction. At a face between 2 mush cells, the upper cell can therefore be the warmer one, and rising melt then moves heat from cold to warm. This comes from the tables, not from the rule. It cannot happen at a face next to a solid or a clear melt. The solver does not check the entropy of the column.
-- **Continued runs.** A run that continues from a snapshot with another separation flux takes this flux from its first step. The flux from the mush can then change at the step where the run continues.
-- **SPIDER.** SPIDER takes the flux at the melt fraction of the face ([Aragog vs SPIDER](spider_comparison.md#separation-flux)), so the 2 codes differ at the top of a mush.
+- **Entropy.** At a face between 2 mush cells the upper cell can be the warmer one, because the temperature of a mush rises with its melt fraction. Rising melt then moves heat from cold to warm. This comes from the tables and not from the rule, and the solver does not check for it. It cannot happen next to a solid or a clear melt.
+- **Continued runs.** A run that continues from a snapshot with another separation flux takes this flux from its first step, so the flux from the mush can change there.
+- **SPIDER.** The 2 codes differ at the top of a mush ([Aragog vs SPIDER](spider_comparison.md#separation-flux)).
 
 **Where this is checked.** [Separation flux](../Validation/separation_flux.md).
 
@@ -80,4 +88,4 @@ The settling speed grows with the square of the crystal radius `grain_size`. So 
 [^cite-burger2012]: R. Bürger, S. Diehl, S. Farås, I. Nopens, *[On reliable and unreliable numerical methods for the simulation of secondary settling tanks in wastewater treatment](https://doi.org/10.1016/j.compchemeng.2012.02.016)*, Computers & Chemical Engineering, 41, 93-105, 2012.
 [^cite-kynch1952]: G. J. Kynch, *[A theory of sedimentation](https://doi.org/10.1039/TF9524800166)*, Transactions of the Faraday Society, 48, 166-176, 1952.
 [^cite-patocka2020]: V. Patočka, E. Calzavarini, N. Tosi, *[Settling of inertial particles in turbulent Rayleigh-Bénard convection](https://doi.org/10.1103/PhysRevFluids.5.114304)*, Physical Review Fluids, 5, 114304, 2020.
-[^cite-solomatov1993]: V. S. Solomatov, D. J. Stevenson, *[Suspension in convective layers and style of differentiation of a terrestrial magma ocean](https://doi.org/10.1029/92JE02948)*, Journal of Geophysical Research: Planets, 98, 5375-5390, 1993.
+[^cite-solomatov1993]: V. S. Solomatov, D. J. Stevenson, *[Suspension in convective layers and style of differentiation of a terrestrial magma ocean](https://doi.org/10.1029/92JE02948)*, Journal of Geophysical Research: Planets, 98, 5375-5390, 1993. [SciX](https://scixplorer.org/abs/1993JGR....98.5375S/abstract).

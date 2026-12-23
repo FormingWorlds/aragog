@@ -79,7 +79,12 @@ With $w = 0$ and the default $D = 0$, Aragog has the SPIDER switch except at the
 
 ### Separation flux
 
-Both codes use the same law for the flux of melt against crystals (`GetGravitationalHeatFlux`, `energy.c:512-533` in SPIDER). SPIDER evaluates it at the melt fraction of the face and multiplies it by the phase-boundary weight of the cell below the face. The comment in its source says that this weight is "only appropriate for bottom-up crystallisation". A mush below clear melt then still sends crystals down out of the clear melt, and the latent heat goes up into it. Aragog takes the smallest or the largest value of the law between the melt fractions of the 2 cells ([Settling of crystals](separation_flux.md)), which is 0 at this face. The 2 codes therefore differ at the top of a mush, and SPIDER moves more heat there.
+Both codes use the same law for the flux of melt against crystals. They evaluate it differently at the face between 2 cells:
+
+- **SPIDER** (`GetGravitationalHeatFlux`, `energy.c:512-533`) takes the law at the melt fraction of the face and multiplies it by the phase-boundary weight of the cell below. The comment in its source says that this weight is "only appropriate for bottom-up crystallisation".
+- **Aragog** takes the smallest or the largest value of the law between the melt fractions of the 2 cells ([Settling of crystals](separation_flux.md)).
+
+The 2 codes therefore differ at the top of a mush below clear melt. SPIDER still sends crystals down out of the clear melt, and the latent heat goes up into it. In Aragog the flux at this face is 0.
 
 ### Mixing flux
 

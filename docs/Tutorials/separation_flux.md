@@ -11,7 +11,8 @@ In this tutorial you let crystals settle in a closed column, and you read the se
 ## What you need
 
 - Aragog installed (see [Installation](../How-to/installation.md)).
-- For step 2 and 3, the SPIDER P-S test tables, with `ARAGOG_TEST_EOS_DIR` set to their folder (see [Build tests](../How-to/build_tests.md)): the `spider_eos` folder of the release asset [`spider_eos_test_data.tar.gz`](https://github.com/FormingWorlds/aragog/releases/download/test-data-v1/spider_eos_test_data.tar.gz) (release `test-data-v1`), which the CI uses too. The printed numbers of step 3 come from these tables.
+- For step 3, the SPIDER P-S test tables, with `ARAGOG_TEST_EOS_DIR` set to their folder (see [Build tests](../How-to/build_tests.md)): the `spider_eos` folder of the release asset [`spider_eos_test_data.tar.gz`](https://github.com/FormingWorlds/aragog/releases/download/test-data-v1/spider_eos_test_data.tar.gz) (release `test-data-v1`), which the CI uses too. The printed numbers of step 3 come from these tables.
+- The 3 steps in order, in 1 Python session.
 
 ## 1. Settle a column with a law of your own
 
@@ -52,9 +53,11 @@ melt fraction from 0.010 at the base to 1.000 at the top
 mean melt fraction 0.700000000000
 ```
 
+The edge is the first cell with a melt fraction above 0.85. The mean melt fraction does not change, because no mass crosses the walls.
+
 ## 2. Write a configuration with separation on
 
-The configuration has 20 nodes, so 19 cells, with separation on and the mixing flux off. `separation_viscosity = "mixture"` lets a mush with few melt lock up, and `grain_size` is the radius of the crystals in metres.
+The configuration has 20 nodes, so 19 cells, with separation on and the mixing flux off. `separation_viscosity = "mixture"` lets a mush with little melt lock up, and `grain_size` is the radius of the crystals in metres.
 
 ```python
 from pathlib import Path

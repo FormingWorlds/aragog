@@ -19,7 +19,7 @@ Each case below says why the check exists, what it tests, how we know the right 
 
 **Why this check exists.** A flux that looks at 1 melt fraction per face can take crystals out of clear melt, or melt out of a solid. The heat of this flux goes into a cell that should only cool.
 
-**What it tests.** The test sets the cells of an Earth-size column to every pair of 13 values of $g$ from $-1$ (solid) to 2 (melt), in both orders, and takes the flux at every face. Where the phase that would leave a cell is missing, the flux must be exactly 0. The NumPy and the JAX path must give the same flux. Both tests run with a fixed viscosity of the solid and with the solid rheology. A second test holds the cell below a face at a melt fraction of 0.8 and clears the cell above it.
+**What it tests.** The test sets the cells of an Earth-size column to every pair of 13 values of $g$ from $-1$ (solid) to 2 (melt), in both orders, and takes the flux at every face. Where the phase that would leave a cell is missing, the flux must be exactly 0. The NumPy and the JAX path must give the same flux. This test runs with a fixed viscosity of the solid and with the solid rheology. A second test, with the fixed viscosity, holds the cell below a face at a melt fraction of 0.8 and clears the cell above it.
 
 **How we know the right answer.** A solid has no melt that can rise, and clear melt has no crystals that can sink. So the flux out of such a cell is 0, whatever the flux law is.
 
@@ -28,12 +28,12 @@ Each case below says why the check exists, what it tests, how we know the right 
 ![Separation mass flux at a face above a cell with a melt fraction of 0.8, against the melt fraction of the cell above, for the code and for the flux at the face state](../assets/validation/separation_face_flux.svg#only-light){ width="80%" }
 ![Separation mass flux at a face above a cell with a melt fraction of 0.8, against the melt fraction of the cell above, for the code and for the flux at the face state](../assets/validation/separation_face_flux_dark.svg#only-dark){ width="80%" }
 
-**How to read the plot.** The x axis is $g$ of the cell above the face; the vertical line marks its liquidus. The y axis is the mass flux of melt. The solid line is the code; the dotted line is the flux at the face state. To the left the upper cell holds more crystals than the lower one, and the flux stays at the value of the lower cell. A pass is a solid line that never rises and is exactly 0 from $g = 1$ on. The dotted line keeps more than half of its height there.
+**How to read the plot.** The x axis is $g$ of the cell above the face; the vertical line marks its liquidus. The y axis is the mass flux of melt. The solid line is the code; the dotted line is the flux at the face state. To the left of $g = 0.8$ the upper cell holds more crystals than the lower one, and the flux stays at the value of the lower cell. A pass is a solid line that never rises and is exactly 0 from $g = 1$ on. The dotted line keeps more than a third of its height there.
 
 ??? info "Test details"
     - Reference: $j = 0$ at $x = 0$ and at $x = 1$ (exact identity).
-    - Tolerance: exactly 0 on all faces where a phase is missing; NumPy against JAX to 10⁻¹² of the largest flux; for the second test, no rise above 10⁻⁸ of the flux.
-    - Discrimination: the flux at the face state fails the first test; in the second test it keeps more than half of its size at a clear upper cell, which the test asserts.
+    - Tolerance: exactly 0 on all faces where a phase is missing; NumPy against JAX to 10⁻¹² of the largest flux; for the second test, no rise between 2 neighbouring points above 10⁻⁸ of the first flux.
+    - Discrimination: the flux at the face state fails the first test; in the second test it keeps more than a third of its size at a clear upper cell, which the test asserts.
     - Test id: `tests/test_separation_flux_validation.py::test_no_cell_exports_a_phase_that_it_does_not_hold` and `::test_the_flux_out_of_a_mush_stops_as_the_cell_above_clears`
     - Command: `pytest tests/test_separation_flux_validation.py` (add `--validation-plots` to write the plot pair)
     - Related test (no plot, an exact identity of the code): `::test_the_heat_of_the_column_changes_only_through_its_walls` checks that the separation flux moves heat between cells and makes none, to 10⁻¹² of the heat that it moves.
@@ -56,7 +56,7 @@ Each case below says why the check exists, what it tests, how we know the right 
 ![Mean error of the melt fraction against the number of cells for 3 starts, with the error of the flux at the face state on 640 cells](../assets/validation/separation_settling_order.svg#only-light){ width="80%" }
 ![Mean error of the melt fraction against the number of cells for 3 starts, with the error of the flux at the face state on 640 cells](../assets/validation/separation_settling_order_dark.svg#only-dark){ width="80%" }
 
-**How to read the plot.** Both axes are logarithmic. The filled marks are the mean error of the code for the 3 starts. The open marks are the flux at the face state on 640 cells. The horizontal line is the limit of the test for 640 cells. A pass is a set of 3 lines that fall and end below the horizontal line.
+**How to read the plot.** Both axes are logarithmic. The filled marks are the mean error of the code for the 3 starts. The open marks are the flux at the face state on 640 cells. The horizontal line is the limit of the test for 640 cells. A pass is a set of 3 lines that end below the horizontal line and fall by a factor of at least 2.8 from 80 to 640 cells (order 0.5).
 
 ??? info "Test details"
     - Reference: exact solution of Kynch (1952) for the flux law of the code at 5 GPa and 10 m s⁻².
@@ -65,13 +65,13 @@ Each case below says why the check exists, what it tests, how we know the right 
     - Test id: `tests/test_separation_columns.py::test_a_settling_column_converges_to_its_exact_solution`
     - Command: `pytest tests/test_separation_columns.py -k settling_column` (add `--validation-plots` to write the 2 plot pairs)
 
-## A clear cell over a mush loses only the surface flux
+## A nearly clear cell over a mush loses only the surface flux
 
-**Why this check exists.** A small flux of heat into a clear cell makes more melt at the face below it, and more melt gives more flux. In a coupled run such a flux can grow into a pulse that heats the surface by hundreds of kelvin.
+**Why this check exists.** A small flux of heat into a nearly clear cell makes more melt at the face below it, and more melt gives more flux. In a coupled run such a flux can grow into a pulse that heats the surface by hundreds of kelvin.
 
-**What it tests.** The start is a stored interior of a coupled run of an Earth-mass planet, on 79 cells: a nearly clear top cell over a mush. The solver runs it for 3,200 yr with a constant surface heat loss of 220 W m$^{-2}$ and the solid rheology. The entropy of the top cell must fall by exactly what the surface takes.
+**What it tests.** The start is a stored interior of a coupled run of an Earth-mass planet, on 79 cells: a top cell with a melt fraction of 0.987 over a mush. The solver runs it for 3,200 yr with a constant surface heat loss of 220 W m$^{-2}$ and the solid rheology. The entropy of the top cell must fall by what the surface takes.
 
-**How we know the right answer.** No heat enters the top cell from below, because it has no crystals to give. So its entropy changes at the rate $-F A/(\rho V T)$, with $F$ the surface heat loss, $A$ the surface area, and $\rho$, $V$ and $T$ the density, volume and temperature of the cell. The test integrates this rate over the run.
+**How we know the right answer.** The cell below the top cell holds a melt fraction of 0.47. This mush is almost locked and can supply almost no melt, so almost no heat enters the top cell from below: 1.6 × 10⁻⁴ W m$^{-2}$ at the start and 1.4 × 10⁻³ W m$^{-2}$ at the end, against 220 W m$^{-2}$ at the surface. So the entropy of the top cell changes at the rate $-F A/(\rho V T)$, with $F$ the surface heat loss, $A$ the surface area, and $\rho$, $V$ and $T$ the density, volume and temperature of the cell. The test integrates this rate over the run.
 
 **Why it matters.** The top cell sets the surface temperature, and through it the outgassing and the climate of the planet.
 
@@ -82,8 +82,8 @@ Each case below says why the check exists, what it tests, how we know the right 
 
 ??? info "Test details"
     - Reference: integral of $-F A/(\rho V T)$ over the run, with the density and the temperature of the EOS tables.
-    - Tolerance: 10⁻³ of the final change at every output time (measured −70.8657 J kg⁻¹ K⁻¹ for the code and for the surface loss alone).
-    - Discrimination: with the flux at the face state the entropy of the cell rises by 304 J kg⁻¹ K⁻¹.
+    - Tolerance: heat into the top cell from below under 10⁻⁴ of the surface loss; entropy to 10⁻³ of the final change at every output time (measured −70.8657 J kg⁻¹ K⁻¹ for the code and for the surface loss alone).
+    - Discrimination: with the flux at the face state the entropy of the cell rises by 309 J kg⁻¹ K⁻¹ (test: more than 300).
     - Test id: `tests/test_separation_columns.py::test_a_clear_cell_over_a_mush_loses_only_the_surface_flux`
     - Command: `pytest tests/test_separation_columns.py -k clear_cell` (add `--validation-plots` to write the plot pair)
 
@@ -93,19 +93,19 @@ Each case below says why the check exists, what it tests, how we know the right 
 
 **What it tests.** The start is a stored interior with clear magma over a mush. The solver runs it for 4,000 yr on 113 cells, on 182 cells, and on 113 cells from a start in which 4 cells near the top of the mush have entropies moved by up to 2.15 J kg$^{-1}$ K$^{-1}$. The 3 magma temperatures must agree to 1 K. The heat content of the column must change by the heat through its 2 walls.
 
-**How we know the right answer.** The 3 runs describe the same planet, so they must give the same temperature apart from the error of the grid. The heat budget follows from the conservation of energy.
+**How we know the right answer.** The 3 runs describe the same planet, so they must give the same temperature apart from the error of the grid. The heat budget follows from the conservation of energy. The flux at the face state passes this case too, so it checks the solution and not the choice of the flux.
 
 **Why it matters.** The magma temperature of a PROTEUS run must not depend on the number of cells or on small changes of its start.
 
 ![Entropy change of the magma against time for 113 cells, for 113 cells from a moved start and for 182 cells](../assets/validation/separation_grid_and_start.svg#only-light){ width="80%" }
 ![Entropy change of the magma against time for 113 cells, for 113 cells from a moved start and for 182 cells](../assets/validation/separation_grid_and_start_dark.svg#only-dark){ width="80%" }
 
-**How to read the plot.** The x axis is the time; the y axis is the entropy of the top cell minus its start value. The 3 curves are the 3 runs. A pass is 3 curves on one line. The jump at the start is the adjustment of the stored state, which comes from a run with other settings. After it the entropy rises although the planet loses heat, and this is right: crystals sink out of the top of the mush, so the clear layer grows down to a depth where the liquidus entropy is higher.
+**How to read the plot.** The x axis is the time; the y axis is the entropy of the top cell minus its start value. The 3 curves are the 3 runs, and they lie on one line. The test compares the magma temperatures at the end and the heat budgets, not these curves. The jump at the start is the adjustment of the stored state, which comes from a run with other settings. After it the entropy rises although the planet loses heat, and this is right: crystals sink out of the top of the mush, so the clear layer grows down to a depth where the liquidus entropy is higher.
 
 ??? info "Test details"
     - Reference: the code itself on the other grid and from the other start.
     - Tolerance: 1 K between the 3 magma temperatures (measured 0.0004 K between the starts and 0.22 K between the grids); heat budget to 10⁻⁴ of the surface loss (measured at most 1.3 × 10⁻⁵, at a relative solver tolerance of 10⁻⁸).
-    - Discrimination: a solution at a relative tolerance of 10⁻⁶ misses the heat budget by 1.6 × 10⁻⁴ and fails. This case does not separate the 2 forms of the flux: the flux at the face state also gives 1 answer for each start.
+    - Discrimination: a solution at a relative tolerance of 10⁻⁶ misses the heat budget by 1.6 × 10⁻⁴ and fails.
     - Test id: `tests/test_separation_columns.py::test_a_settling_interior_has_one_answer_for_its_grid_and_its_start`
     - Command: `pytest tests/test_separation_columns.py -k settling_interior` (add `--validation-plots` to write the plot pair)
 

@@ -4,10 +4,10 @@ The `aragog.separation` module gives the flux of rising melt and sinking crystal
 
 | Name | Role |
 |------|------|
-| `peak_melt_fraction` | Melt fraction of the largest flux at each face. |
-| `face_flux` | Mass flux between the cell below and the cell above each face. |
-| `check_single_peak` | Refuses a law with more than 1 peak or a value that is not finite; `EntropySolver.initialize` calls it. |
-| `check_no_missing_phase` | Refuses a flux that takes a phase out of a cell that holds none; `EntropySolver.get_state` calls it. |
+| `peak_melt_fraction` | Melt fraction at which the size of the flux is largest, at each face. |
+| `face_flux` | Signed mass flux between the cell below and the cell above each face, positive for melt that rises. |
+| `check_single_peak` | Refuses a law with more than 1 peak, a peak that is too narrow or a value that is not finite; `EntropySolver.initialize` calls it. |
+| `check_no_missing_phase` | Refuses a flux that takes a phase out of a cell that holds none, or that crosses a wall; `EntropySolver.get_state` calls it. |
 
 For the physics, see [Settling of crystals](../../Explanations/separation_flux.md).
 
