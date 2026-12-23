@@ -952,8 +952,8 @@ def _batch_states(s, n):
 
 def test_a_batch_with_the_lid_holds_no_table_per_state(monkeypatch):
     """XLA plans less than 16 MB of temporary memory for one batch call of the step powers and
-    of the lid weights over 512 states (measured: 1.2 and 0.9 MB). A copy of the EOS tables or
-    of the profile sums for each state needs more than 1000 MB."""
+    of the lid weights over 512 states (measured: 1.2 and 0.9 MB; 1302 and 1277 MB with all
+    states under ``vmap``)."""
     from aragog.solver import cvode_jax as cj
     from tests.test_step_powers_batch import _make_step_powers_aux
 

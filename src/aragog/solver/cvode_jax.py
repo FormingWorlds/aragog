@@ -272,7 +272,8 @@ def _over_states(node, t_chunk, Y_chunk, lid):
     """``node(t, y)`` at each state of a chunk, the columns of ``Y_chunk``.
 
     With the lid the states run one after the other. Under ``vmap`` the ``lax.cond`` of the lid
-    is a selection: both sides run, and each state gets its own copy of the EOS tables.
+    is a selection, so both sides run and each state gets its own copy of the EOS tables, and
+    the sums over the lid profile of all states are in memory at once.
     """
     import jax
 
