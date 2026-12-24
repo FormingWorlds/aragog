@@ -272,7 +272,17 @@ _LID_OUTPUT_FIELDS = (
 
 
 class AcceptedStateRangeError(RuntimeError):
-    """An accepted state of a call has a cell entropy outside the EOS tables."""
+    """An accepted EOS state fails a range check at a cell or a basic node.
+
+    For a local violation, limit_kind is cold, hot, missing or nonfinite.
+    pressure_pa gives the node pressure in Pa. Both are None for global errors.
+    """
+
+    def __init__(
+        self, message: str, limit_kind: str | None = None, pressure_pa: float | None = None
+    ):
+        super().__init__(message)
+        self.limit_kind, self.pressure_pa = limit_kind, pressure_pa
 
 
 class AragogStepBoundError(RuntimeError):
@@ -5883,6 +5893,9 @@ class EntropySolver:
         of the refused attempt. ``cmb_ledger`` holds the refused terms with the repeat's
         (or None) under ``'repeat'``.
 
+        An accepted-state range error restores the solution, initial entropy profile
+        and CMB ledger counts from the start of the call, with or without a surface lid.
+
         With the surface lid enabled, the hand-over time records the transfer to the mesh.
         If ``solve()`` raises, including on an interrupt or a failed repeat, the solver
         restores the solution, hand-over time (yr), reference temperature of the open part
@@ -5890,6 +5903,8 @@ class EntropySolver:
 
         Raises
         ------
+        AcceptedStateRangeError
+            When an accepted state violates a strict table limit or the rheology invariant.
         ValueError
             When the JAX CVODE factory disagrees with the initialised onset law or CMB
             rule, or uses a prescribed CMB flux with energy_balance.
@@ -5930,7 +5945,11 @@ class EntropySolver:
                 return
             if self._solution is not None:
                 self._solution.cmb_ledger_repeat = False
-        except BaseException:
+        except BaseException as exc:
+            if isinstance(exc, AcceptedStateRangeError):
+                self._solution = start
+                self._S0 = s0
+                self._cmb_ledger_counts = counts
             if _lid_slots(self):
                 self._solution = start
                 self._lid_handover_time = handover
@@ -6937,15 +6956,16 @@ class EntropySolver:
     def _eos_table_failure(
         self, sol, guard: TableGuard | None = None
     ) -> tuple[float, str] | None:
-        """Find the first cell entropy of a call outside the loaded EOS tables.
+        """Find the first cell or basic node outside the applicable EOS limits.
 
         The call's accepted and root-search states count.
 
-        A safety net with the rheology off, where a table lookup clamps to the table edge and the
-        run would go on at that edge temperature. It judges the global entropy range of the
-        tables, not the padded rows of a pressure column, and not the extrapolated basic nodes.
-        The rheology-on path raises at its own check. A call that does not advance (a floor
-        refusal, a zero span) and a run with constant properties are not judged.
+        The global range applies to staggered cells with a round-off allowance. In strict
+        mode, tables with masks also constrain solid and liquid states on both meshes at
+        the local pressure. Under prescribed flux a live lid shields a cold top node at
+        or below the lid base temperature unless the stress closure uses the node.
+        Phase-boundary lookups have a separate check.
+        Constant properties and calls without an advance skip the check.
 
         Parameters
         ----------
@@ -6958,14 +6978,19 @@ class EntropySolver:
         Returns
         -------
         tuple of (float, str), or None
-            Time [yr] of the first state outside and the failure message; None when every state
-            lies inside ``[S_min, S_max]`` of the tables, within ``_EOS_TABLE_TOL``, and for a
-            call the guard does not judge.
+            Time [yr] and message of the first global violation in non-strict mode.
+            None if all states pass or the guard does not apply.
+
+        Raises
+        ------
+        AcceptedStateRangeError
+            In strict mode, for a global violation or a local outer limit violation
+            on either mesh. The global check allows _EOS_TABLE_TOL, the local one round-off.
         """
         eos = self.entropy_eos
         if (
             eos is None
-            or self._rheology_enabled
+            or (self._rheology_enabled and not self.parameters.solver.strict_accepted_range)
             or self.parameters.phase_mixed.const_properties
             or sol.t.size < 2
             or not sol.t[-1] > sol.t[0]
@@ -6984,7 +7009,9 @@ class EntropySolver:
         cfg = self.parameters.solver
         check_eos_domain_mode(cfg.eos_domain_check)
         check_eos_domain_tolerance(cfg.eos_domain_tolerance_cells)
-        if cfg.eos_domain_check != 'off' and not self.parameters.phase_mixed.const_properties:
+        if (
+            cfg.eos_domain_check != 'off' or cfg.strict_accepted_range
+        ) and not self.parameters.phase_mixed.const_properties:
             _eos_domain_of(self.entropy_eos)
 
     def _eos_domain_check(self) -> DomainCheck | None:
@@ -6998,9 +7025,7 @@ class EntropySolver:
         if domain is None:
             return None
         tol = check_eos_domain_tolerance(cfg.eos_domain_tolerance_cells)
-        slots = EXTRA_STATE_SLOTS.get(self._core_bc, ())
-        k_cmb = self._n_stag + slots.index('dSdr_cmb') if 'dSdr_cmb' in slots else None
-        return DomainCheck(self, domain, tol, k_cmb)
+        return DomainCheck(self, domain, tol)
 
     def _eos_domain_failure(self, sol, check: DomainCheck | None = None) -> str | None:
         """Judge the EOS lookup points of a call's accepted states against the valid table window.
