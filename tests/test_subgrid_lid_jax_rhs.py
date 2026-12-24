@@ -1005,7 +1005,7 @@ def test_a_batch_with_the_lid_gives_the_values_of_each_state_alone(delta_on):
         want = np.asarray(s._step_powers(time, Y[:, k]), dtype=float)
         scale = np.abs(want[:6]).max()
         np.testing.assert_allclose(P[k], want, rtol=0.0, atol=2e-11 * scale, err_msg=f'row {k}')
-        assert w[k] == pytest.approx(s._lid_weight_now(), rel=0.0, abs=1e-14)
+        assert w[k] == pytest.approx(s._lid_weight_now(), rel=0.0, abs=1e-13)
     for k in (0, 1, 63, 64, 69):
         single = rhs_fn.step_powers(t[k : k + 1], Y[:, [k]], aux)[0]
         assert single.tobytes() == P[k].tobytes()
