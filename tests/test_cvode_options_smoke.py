@@ -6,6 +6,8 @@ Module under test: ``aragog.solver.entropy_solver`` (``EntropySolver._solve_cvod
 from __future__ import annotations
 
 import inspect
+import json
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -140,10 +142,11 @@ def test_stratified_shell_newton_failures(monkeypatch):
 
 
 T_CORE = 5344.0  # temperature of the convecting core [K], held in these calls
+EROSION = {'q_cmb': 32.0e12, 'years': 1.0e4}  # CMB heat flow [W] and length of the erosion call
+EROSION_REFERENCE = Path(__file__).parent / 'reference' / 'core_layer_erosion.json'
 
 
-@pytest.fixture(scope='module')
-def coupled_run_shell():
+def core_shell():
     """Core shell of a coupled run of 1 Earth mass at 598 kyr, with its rates [K/yr] and their
     derivative [1/yr] as functions of the cell temperatures [K] and the CMB heat flow [W]."""
     import jax
@@ -165,6 +168,19 @@ def coupled_run_shell():
         return shell.rates(temperature, T_CORE, q_cmb)[0] * es.SECS_PER_YEAR
 
     return shell, jax.jit(rates), jax.jit(jax.jacfwd(rates))
+
+
+@pytest.fixture(scope='module')
+def coupled_run_shell():
+    """The shell of :func:`core_shell`, compiled once for all tests."""
+    return core_shell()
+
+
+def eroding_start(shell):
+    """Cell temperatures [K] with a stable layer of 97 km, 16 K above the adiabat at the CMB."""
+    depth = shell.profiles.r_cmb - np.asarray(shell.r_cells)
+    excess = 16.0 * np.clip(1.0 - depth / 96.0e3, 0.0, None) ** 2
+    return np.asarray(shell.adiabatic_profile(T_CORE)) + excess
 
 
 def _shell_call(shell_programs, start, q_cmb, years, seed, atol=1e-7):
@@ -220,29 +236,20 @@ def test_a_convecting_core_shell_ends_within_its_step_limit(coupled_run_shell, q
 def test_an_eroding_core_layer_ends_within_its_step_limit(coupled_run_shell, seed):
     """A stable layer of 97 km, 16 K warmer than the adiabat at the CMB, takes 32 TW for 10 kyr:
     the call ends within 500 steps, the layer is then thinner, and every cell is within 1e-4 K of a
-    BDF solution of SciPy at a relative tolerance of 1e-10."""
-    from scipy.integrate import solve_ivp
+    stored Radau solution of SciPy at a relative tolerance of 3e-11 and an absolute one of 3e-9 K.
 
-    shell, rates, derivative = coupled_run_shell
-    depth = shell.profiles.r_cmb - np.asarray(shell.r_cells)
-    excess = 16.0 * np.clip(1.0 - depth / 96.0e3, 0.0, None) ** 2
-    start = np.asarray(shell.adiabatic_profile(T_CORE)) + excess
-    q_cmb, years = 32.0e12, 1.0e4
-    end = _shell_call(coupled_run_shell, start, q_cmb, years, seed)
+    The cell below the layer convects while it departs from the adiabat by only 2e-10 K more than
+    the cell below it. With an absolute tolerance of 1e-7 K, round-off in the start can move its
+    temperature by 5e-3 K in a SciPy solution. After a change of the shell equations, build the
+    reference again with ``tests/reference/build_core_layer_erosion.py``."""
+    shell = coupled_run_shell[0]
+    start = eroding_start(shell)
+    end = _shell_call(coupled_run_shell, start, seed=seed, **EROSION)
     base = [float(shell.layer_base(temperature, T_CORE)) for temperature in (start, end)]
     assert base[1] - base[0] > 1.0e3
-    reference = solve_ivp(
-        lambda t, y: np.asarray(rates(y + start, q_cmb)),
-        (0.0, years),
-        np.zeros(start.size),
-        method='BDF',
-        jac=lambda t, y: np.asarray(derivative(y + start, q_cmb)),
-        rtol=1e-10,
-        atol=1e-7,
-    )
-    assert reference.success
-    assert reference.y[-1, -1] < -1.0  # the top cell cools
-    np.testing.assert_allclose(end - start, reference.y[:, -1], rtol=0.0, atol=1e-4)
+    change = np.array(json.loads(EROSION_REFERENCE.read_text())['temperature_change_k'])
+    assert change[-1] < -1.0  # the top cell cools
+    np.testing.assert_allclose(end - start, change, rtol=0.0, atol=1e-4)
 
 
 @pytest.mark.parametrize('atol', [0.0, -1e-8, np.nan, np.inf])

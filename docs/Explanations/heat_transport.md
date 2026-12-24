@@ -1,25 +1,27 @@
 # Heat transport
 
-Aragog assembles the total radial heat flux at each basic node from four independently configurable contributions:
+Aragog assembles the total radial heat flux at each basic node from 4 contributions that the configuration switches on or off:
 
 $$
 F_\mathrm{tot} = F_\mathrm{cond} + F_\mathrm{conv} + F_\mathrm{grav} + F_\mathrm{mix}.
 $$
 
-Each term is switched on or off by a boolean in the `[energy]` section (`conduction`, `convection`, `gravitational_separation`, `mixing`); a flux that is switched off is exactly zero. Internal heating sources (radiogenic, tidal) are documented separately in [Energy equation](energy_equation.md).
+Each term is switched on or off by a boolean in the `[energy]` section (`conduction`, `convection`, `gravitational_separation`, `mixing`); a flux that is switched off is exactly zero. A model of a planet uses the first 3 terms: $F_\mathrm{mix}$ counts the latent heat of a mush a second time ([The heat flux of a mush](mush_heat_flux.md)). Internal heating sources (radiogenic, tidal) are documented separately in [Energy equation](energy_equation.md).
 
 The conduction and convection fluxes use the entropy gradient $\partial S/\partial r$ as their driver. The gravitational-separation and mixing fluxes depend on the melt fraction $\phi$ (see their sections). Temperature, density, heat capacity, thermal expansivity, and the isentropic temperature gradient $(\partial T/\partial P)_S$ are looked up from the EOS at $(P, S)$ on every RHS evaluation.
 
 ## Conduction
 
-The Fourier flux is rewritten in entropy form using the thermodynamic identity $\partial T/\partial r |_S = (T/c_p)\,\partial S/\partial r$ and the EOS-tabulated isentropic temperature gradient:
+Aragog writes the Fourier flux with the entropy gradient. It uses $T/c_p$ for $(\partial T/\partial S)_P$ and the isentropic temperature gradient of the EOS:
 
 $$
 F_\mathrm{cond}
 = -k\left[\frac{T}{c_p}\,\frac{\partial S}{\partial r} + \left.\frac{\partial T}{\partial P}\right|_S \frac{\partial P}{\partial r}\right].
 $$
 
-The pressure gradient is the configured profile (Adams-Williamson or external mesh file). When the entropy gradient vanishes (an isentropic profile) the conduction flux reduces to the adiabatic part alone, which is non-zero because the EOS provides $(\partial T/\partial P)_S$ directly. In the production path with PALEOS tables, $k$ is read from the EOS as a function of $(P, S)$; the `phase_solid.thermal_conductivity` and `phase_liquid.thermal_conductivity` config keys are kept only for the constant-properties analytical mode.
+The pressure gradient is the configured profile (Adams-Williamson or external mesh file). When the entropy gradient vanishes (an isentropic profile) the conduction flux reduces to the adiabatic part alone, which is non-zero because the EOS provides $(\partial T/\partial P)_S$ directly. Inside a mush, Aragog builds both slopes from the properties of melt and solid at the phase boundaries. They can differ from the slopes of the temperature that Aragog uses there ([The entropy slope at the CMB node](core_bc.md#the-entropy-slope-at-the-cmb-node)).
+
+Inside a mush, the conductivity $k$ is the blend of `phase_solid.thermal_conductivity` and `phase_liquid.thermal_conductivity` with the melt fraction. Next to a phase boundary, the [smoothing weight](two_phase_flow.md#phase-boundary-smoothing) blends this value with the conductivity of the pure phase.
 
 ## Convection (mixing-length theory)
 
@@ -28,6 +30,8 @@ Convection is parameterised as eddy diffusion of entropy:
 $$
 F_\mathrm{conv} = -\rho T \kappa_h \tfrac{\partial S}{\partial r}.
 $$
+
+In a mush, $S$ is the entropy of melt plus crystals, so this flux carries the latent heat too ([The heat flux of a mush](mush_heat_flux.md)).
 
 There is no explicit "superadiabatic gradient" subtraction in the entropy formulation: the adiabat corresponds to $\partial S/\partial r = 0$, so the entropy gradient itself measures departures from the adiabat.
 
@@ -182,13 +186,15 @@ This prevents spurious upward percolation of the first solid grains and reflects
 
 ## Chemical mixing of melt fraction
 
-Convection mixes parcels with different melt fractions in a mush, and the latent heat that they take up or give off moves with them. Aragog uses Eq. 9 of Bower et al. (2018)[^cite-bower2018]:
+With `energy.mixing = true`, Aragog adds a flux of latent heat for the parcels that convection mixes in a mush, Eq. 9 of Bower et al. (2018)[^cite-bower2018]:
 
 $$
 F_\mathrm{mix} = -\kappa_c\,\rho\,T_\mathrm{fus}\,\Delta S_\mathrm{fus}\,\frac{\partial \phi}{\partial r},
 $$
 
 with $\partial\phi/\partial r$ at a face from the melt fractions of the 2 cells next to it. Here $\kappa_c$ is the chemical eddy diffusivity (m$^2$ s$^{-1}$; `eddy_diffusivity_chemical` in the [table](#phase-modulated-floor)), $\rho$ the density (kg m$^{-3}$) and $\Delta S_\mathrm{fus}$ the entropy of fusion (J kg$^{-1}$ K$^{-1}$). $T_\mathrm{fus}$ (K) is the mean of the solidus and liquidus temperatures; the EOS defines the latent heat $L = T_\mathrm{fus}\,\Delta S_\mathrm{fus}$. The cell melt fraction and the reason for the cell form are in [Chemical mixing of melt fraction](two_phase_flow.md#chemical-mixing-of-melt-fraction).
+
+The convective flux already contains this latent heat, so the sum of both fluxes counts it 2 times. The option is there to compare with Bower et al. (2018) and with SPIDER; `mixing = false` gives the physical law ([The heat flux of a mush](mush_heat_flux.md)).
 
 **Where this is checked.** [Mixing flux](../Validation/mixing_flux.md); worked example in the [tutorial](../Tutorials/mixing_flux.md).
 
@@ -223,5 +229,5 @@ Per-staggered-node heating is in `heating` (sum of the two contributions); per-c
 **Figure 2.** (a) Magnitude of the four heat-flux components $F_\text{cond}$, $F_\text{conv}$, $F_\text{grav}$, $F_\text{mix}$ and their sum on an 80-cell Earth mesh, evaluated at a fully-mushy state where the entropy on each cell is the midpoint of the local solidus and liquidus values plus a small surface-ward gradient. Open triangles mark cells where the signed flux is negative. The four components reconstruct $F_\text{tot}$ to floating-point round-off ($\max|F_\text{tot}-\sum F_i|/|F_\text{tot}| < 10^{-15}$). (b) Internal volumetric heating sources $H_\text{radio}$, $H_\text{tidal}$ at the staggered nodes for the same state, with the bundled radionuclide cocktail at $t=0$.
 
 [^cite-abe1993]: Yutaka Abe, *[Thermal evolution and chemical differentiation of the terrestrial magma ocean](https://doi.org/10.1029/GM074p0041)*, Geophysical Monograph 74, AGU, 41–54, 1993. [SciX](https://scixplorer.org/abs/1993GMS....74...41A/abstract).
-[^cite-abe1995]: Yutaka Abe, *Basic equations for evolution of partially molten mantle and core*, in Yukutake, T. (ed.), The Earth's Central Part: Its Structure and Dynamics, Terra Sci. Pub. Com., 215–230, 1995.
+[^cite-abe1995]: Y. Abe, *Basic equations for the evolution of partially molten mantle and core*, in T. Yukutake (ed.), The Earth's Central Part: Its Structure and Dynamics, Terra Scientific Publishing Company, 215-230, 1995.
 [^cite-bower2018]: D. J. Bower, P. Sanan, A. S. Wolf, *[Numerical solution of a non-linear conservation law applicable to the interior dynamics of partially molten planets](https://doi.org/10.1016/j.pepi.2017.11.004)*, Physics of the Earth and Planetary Interiors, 274, 49–62, 2018. [SciX](https://scixplorer.org/abs/2018PEPI..274...49B/abstract).

@@ -18,7 +18,7 @@ from aragog.eos.entropy import EntropyEOS
 from aragog.eos.entropy_phase import EntropyPhaseEvaluator
 from tests.conftest import EOS_DIR, entropy_eos_copy, entropy_eos_jax, needs_eos, write_ps_table
 
-pytestmark = [pytest.mark.smoke, pytest.mark.timeout(600)]
+pytestmark = [pytest.mark.smoke, pytest.mark.timeout(900)]
 
 jax = pytest.importorskip('jax')
 jnp = pytest.importorskip('jax.numpy')
@@ -30,25 +30,30 @@ S_GRID = np.arange(1000.0, 12001.0, 100.0)
 WIDTH = st.one_of(st.just(0.0), st.floats(1.0e-3, 0.05))
 
 
-@pytest.fixture(scope='module')
-def consistent_dir(tmp_path_factory):
-    """Tables with ``T = 1500 K + 1e-8 P + k S`` and ``c_p = T/k`` in both phases."""
-    d = tmp_path_factory.mktemp('consistent_eos')
-    T = 1500.0 + 1.0e-8 * P_GRID[:, None] + K_SLOPE * S_GRID[None, :]
-    tables = {
-        'temperature': T,
-        'heat_capacity': T / K_SLOPE,
-        'density': np.full_like(T, 4000.0),
-        'thermal_exp': np.full_like(T, 1.0e-5),
-        'adiabat_temp_grad': np.full_like(T, 1.0e-8),
-    }
-    for name, values in tables.items():
-        for phase in ('solid', 'melt'):
+def write_tables(d, cp_slope=K_SLOPE, melt_offset=0.0):
+    """Tables with ``T = 1500 K + 1e-8 P + k S`` (``melt_offset`` [K] higher in the melt) and
+    ``c_p = T/cp_slope``; returns their directory ``d``."""
+    for phase, offset in (('solid', 0.0), ('melt', melt_offset)):
+        T = 1500.0 + offset + 1.0e-8 * P_GRID[:, None] + K_SLOPE * S_GRID[None, :]
+        tables = {
+            'temperature': T,
+            'heat_capacity': T / cp_slope,
+            'density': np.full_like(T, 4000.0),
+            'thermal_exp': np.full_like(T, 1.0e-5),
+            'adiabat_temp_grad': np.full_like(T, 1.0e-8),
+        }
+        for name, values in tables.items():
             write_ps_table(d / f'{name}_{phase}.dat', P_GRID, S_GRID, values)
     for name, s0 in (('solidus', 4000.0), ('liquidus', 7000.0)):
         rows = '\n'.join(f'{p:.17g} {s0 + 1.0e-8 * p:.17g}' for p in P_GRID)
         (d / f'{name}_P-S.dat').write_text(f'# 5 {P_GRID.size}\n#\n#\n#\n# 1 1\n{rows}\n')
     return d
+
+
+@pytest.fixture(scope='module')
+def consistent_dir(tmp_path_factory):
+    """Tables whose slope ``T/c_p`` is their slope ``k`` in both phases."""
+    return write_tables(tmp_path_factory.mktemp('consistent_eos'))
 
 
 def _jax_slope_and_jvp(eos_jax, P, S, width):

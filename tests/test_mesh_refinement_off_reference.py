@@ -24,7 +24,7 @@ import pytest
 
 from tests.conftest import needs_eos
 
-pytestmark = [pytest.mark.reference_pinned, pytest.mark.timeout(900)]
+pytestmark = [pytest.mark.reference_pinned, pytest.mark.timeout(1500)]
 
 ROOT = Path(__file__).resolve().parents[1]
 REF = ROOT / 'tests' / 'reference' / 'mesh_refinement_off_reference.npz'

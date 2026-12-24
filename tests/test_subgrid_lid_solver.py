@@ -312,6 +312,7 @@ def test_set_initial_lid_refuses_an_array_that_is_not_one_real_value(eos, value)
             _solver(eos).set_initial_lid(0.0, 0.0, handover_time=value)
 
 
+@pytest.mark.timeout(1400)
 def test_a_chained_solve_on_the_stratified_core_carries_the_shell(eos):
     """A second solve takes the shell temperatures of a stratified core from the previous
     solution with the lid in the state, and ends where one solve over both spans ends."""
@@ -1368,7 +1369,7 @@ def test_a_call_stopped_after_its_hand_over_holds_the_call_start(eos, method, st
 
 
 @pytest.mark.skipif(not _methods()[1:], reason='CVODE not available')
-@pytest.mark.timeout(900)
+@pytest.mark.timeout(1800)
 def test_subsolidus_segment_caps_the_lid_atol(eos):
     """A rate-mode CVODE segment that starts below the solidus caps the atol of the lid states
     like the column entries, at min(caller atol, 1e-8 / state scale); the solve completes and

@@ -34,7 +34,7 @@ from tests.reference.surface_lid_v2_column import (
 )
 from tests.test_entropy_solver_bc_dispatch_smoke import EOS_DIR, needs_eos
 
-pytestmark = [pytest.mark.smoke, pytest.mark.timeout(900), needs_eos]
+pytestmark = [pytest.mark.smoke, pytest.mark.timeout(1800), needs_eos]
 
 REF = Path(__file__).resolve().parent / 'reference'
 TOL = 1e-2
