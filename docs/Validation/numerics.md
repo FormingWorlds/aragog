@@ -555,7 +555,7 @@ The 2 cases below check that the start time does not change the result of a call
 
 The table gives the calls on the absolute clock. The energy gap is the change of the mantle heat minus the heat through its 2 boundaries, divided by the heat through the surface.
 
-| Start time [yr] | Steps at a repeated time, of all steps (0.016 yr) | Largest $\lvert\Delta T\rvert$ after 0.016 yr [K] | Largest $\lvert\Delta T\rvert$ after 16 yr [K] | Energy gap after 0.016 yr | Energy gap after 16 yr |
+| Start time \[yr\] | Steps at a repeated time, of all steps (0.016 yr) | Largest $\lvert\Delta T\rvert$ after 0.016 yr \[K\] | Largest $\lvert\Delta T\rvert$ after 16 yr \[K\] | Energy gap after 0.016 yr | Energy gap after 16 yr |
 |---|---|---|---|---|---|
 | $10^5$ | 0 of 323 | $1.6 \times 10^{-7}$ | $3.7 \times 10^{-11}$ | $1.30 \times 10^{-4}$ | $1.52 \times 10^{-6}$ |
 | $10^7$ | 2 of 323 | $3.6 \times 10^{-6}$ | $3.5 \times 10^{-9}$ | $1.41 \times 10^{-4}$ | $1.52 \times 10^{-6}$ |
