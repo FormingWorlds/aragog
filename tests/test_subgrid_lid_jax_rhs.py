@@ -114,7 +114,15 @@ def lid_top_against_numpy(s, y):
     return np.array([*got[:5], *got[5]], dtype=float), np.array(want, dtype=float)
 
 
-def _lid_solver(core_bc='quasi_steady', rheology=None, heating=None, lid=True, convection=True):
+def _lid_solver(
+    core_bc='quasi_steady',
+    rheology=None,
+    heating=None,
+    lid=True,
+    convection=True,
+    *,
+    delta_on=1.0,
+):
     from aragog.solver.entropy_solver import EntropySolver
     from tests.test_entropy_solver_core_module_smoke import CORE_MODULE_PARAMS
     from tests.test_subgrid_lid_solver import _heat
@@ -123,6 +131,7 @@ def _lid_solver(core_bc='quasi_steady', rheology=None, heating=None, lid=True, c
     p = _build(core_bc=core_bc, outer_bc=1, inner_bc=inner, n_nodes=10, end_time=1.0)
     _heat(p, heating)
     p.boundary_conditions.subgrid_lid = lid
+    p.boundary_conditions.lid_delta_on = delta_on
     if core_bc == 'core_module':
         p.boundary_conditions.core_module_params = CORE_MODULE_PARAMS
     p.boundary_conditions.normalize()
@@ -924,6 +933,106 @@ def test_jax_path_records_the_largest_lid_excess_of_the_call():
     assert s._batch_powers_calls >= 1
     assert sol.lid_cap_excess == np.max(d[d > 0.0]) / cap - 1.0
     assert sol.lid_cap_excess == pytest.approx(5e-4, rel=1e-9)
+
+
+def _batch_states(s, n):
+    """Return n profiles with a live lid except at the last state."""
+    return np.stack(tuple(_lid_states(s, seed=5, n=n - 1)), axis=1)
+
+
+def test_a_batch_with_the_lid_holds_no_table_per_state(monkeypatch):
+    """Each program handles 512 states in eight calls. XLA plans less than 16 MB of
+    temporary storage per call on the SPIDER test tables."""
+    from aragog.solver import cvode_jax as cj
+    from tests.test_step_powers_batch import _make_step_powers_aux
+
+    *others, powers, weight = cj._programs()
+    planned = {}
+    calls = {'powers': 0, 'weight': 0}
+
+    def plan(name, program, shape):
+        """Inspect the executable once and count all dispatches."""
+
+        def call(*args):
+            """Check both input lengths, then return a result of the expected shape."""
+            assert args[2].shape == (64,)
+            assert args[3].shape[1] == 64
+            calls[name] += 1
+            if name not in planned:
+                memory = program.lower(*args).compile().memory_analysis()
+                planned[name] = getattr(memory, 'temp_size_in_bytes', None)
+            return np.zeros((args[2].size, *shape))
+
+        return call
+
+    programs = (*others, plan('powers', powers, (7,)), plan('weight', weight, ()))
+    monkeypatch.setattr(cj, '_FORMS', set())
+    monkeypatch.setattr(cj, '_programs', lambda: programs)
+    s = _lid_solver('energy_balance')
+    rhs_fn = _factory_rhs(s, s.jax_lid_params())[0]
+    t, Y = np.zeros(512), _batch_states(s, 512)
+    rhs_fn.step_powers(t, Y, _make_step_powers_aux(s.evaluator.mesh))
+    rhs_fn.lid_weights(t, Y)
+    assert calls == {'powers': 8, 'weight': 8}
+    if None in planned.values():
+        pytest.skip('XLA does not report temporary storage on this platform')
+    assert max(planned.values()) < 16_000_000, planned
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.reference_pinned
+@pytest.mark.parametrize('delta_on', [1.0, 6.0], ids=['near-full', 'partial'])
+def test_a_batch_with_the_lid_gives_the_values_of_each_state_alone(delta_on):
+    """Compare every power, residual and weight with the NumPy entropy solver.
+
+    Near full cover, one last digit in the weight w changes the open surface term
+    (1 - w) F_grid by about 3e4 W at a power of 3e15 W, hence the 2e-11 allowance.
+    """
+    from tests.test_step_powers_batch import _make_step_powers_aux
+
+    s = _lid_solver('energy_balance', heating='radio', delta_on=delta_on)
+    rhs_fn = _factory_rhs(s, s.jax_lid_params())[0]
+    aux = _make_step_powers_aux(s.evaluator.mesh)
+    t = np.linspace(0.0, 0.5 * s.parameters.radionuclides[0].half_life_years, 70)
+    Y = _batch_states(s, t.size)[:, ::-1]
+    P, w = rhs_fn.step_powers(t, Y, aux), rhs_fn.lid_weights(t, Y)
+    assert P.shape == (70, 7) and w.shape == (70,)
+    assert w[0] == 0.0 and np.any((w > 0) & (w < 1))
+    if delta_on > 1.0:
+        assert np.any((w > 0.1) & (w < 0.9))
+    assert P[0, 4] > P[-1, 4] > 0
+    for k, time in enumerate(t):
+        want = np.asarray(s._step_powers(time, Y[:, k]), dtype=float)
+        scale = np.abs(want[:6]).max()
+        np.testing.assert_allclose(P[k], want, rtol=0.0, atol=2e-11 * scale, err_msg=f'row {k}')
+        assert w[k] == pytest.approx(s._lid_weight_now(), rel=0.0, abs=1e-14)
+    for k in (0, 1, 63, 64, 69):
+        single = rhs_fn.step_powers(t[k : k + 1], Y[:, [k]], aux)[0]
+        assert single.tobytes() == P[k].tobytes()
+        assert rhs_fn.lid_weights(t[k : k + 1], Y[:, [k]]).tobytes() == w[k].tobytes()
+
+
+def test_a_batch_with_the_lid_stops_at_the_first_conversion_error():
+    """A failed host transfer must stop the next chunk before dispatch."""
+    from aragog.solver.cvode_jax import _in_chunks
+
+    calls = []
+
+    class FailedTransfer:
+        """Model a device result whose error appears on host access."""
+
+        def __array__(self, *args, **kwargs):
+            """Fail when NumPy requests the first result."""
+            raise RuntimeError('first transfer')
+
+    def program(t, Y):
+        """Record the start time of each submitted chunk."""
+        calls.append(t[0])
+        return FailedTransfer()
+
+    with pytest.raises(RuntimeError, match='first transfer'):
+        _in_chunks(program, 64, np.arange(65), np.ones((1, 65)))
+    assert calls == [0]
 
 
 def test_lid_params_follows_the_positional_arguments_of_main():

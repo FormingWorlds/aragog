@@ -46,8 +46,9 @@ from aragog.config.boundary import CORE_BC_MODES
 
 logger = logging.getLogger('fwl.' + __name__)
 
-# Fixed chunk length for batched per-call energy power evaluation.
+# Fixed lengths avoid retracing. With a lid, padded states run serially.
 C: int = 512
+C_LID: int = 64
 
 # The core_bc modes with a JAX RHS, each with its count of state entries after the entropies.
 _JAX_N_EXTRA = {'quasi_steady': 0, 'energy_balance': 1, 'core_module': 2}
@@ -266,9 +267,37 @@ def _jac_program(core_bc_mode, use_radio, held, layout, t_nd, y_nd, *leaves):
     return _flat_core(core_bc_mode, use_radio, held, layout, t_nd, y_nd, leaves)
 
 
-def _powers_program(core_bc_mode, use_radio, t_chunk, Y_chunk, data, aux, consts):
+def _over_states(node, t_chunk, Y_chunk, lid):
+    """``node(t, y)`` at each state of a chunk, the columns of ``Y_chunk``.
+
+    With the lid the states run one after the other. Under ``vmap`` the ``lax.cond`` of the lid
+    is a selection, so both sides run and each state gets its own copy of the EOS tables, and
+    the sums over the lid profile of all states are in memory at once.
+    """
     import jax
 
+    if lid:
+        return jax.lax.map(lambda state: node(*state), (t_chunk, Y_chunk.T))
+    return jax.vmap(node, in_axes=(0, 1))(t_chunk, Y_chunk)
+
+
+def _in_chunks(program, size, t, Y):
+    """Evaluate nonempty batches, repeat the last state for padding and trim the result.
+
+    Convert each result on the host before dispatching the next chunk so a failed
+    transfer raises at the chunk that produced it.
+    """
+    n = t.size
+    pad = -n % size
+    t = np.pad(t, (0, pad), mode='edge')
+    Y = np.pad(Y, ((0, 0), (0, pad)), mode='edge')
+    chunks = []
+    for k in range(0, t.size, size):
+        chunks.append(np.asarray(program(t[k : k + size], Y[:, k : k + size])))
+    return np.concatenate(chunks)[:n]
+
+
+def _powers_program(core_bc_mode, use_radio, t_chunk, Y_chunk, data, aux, consts):
     from aragog.jax import solver as js
 
     _TRACE_COUNTERS['powers'] += 1
@@ -278,12 +307,11 @@ def _powers_program(core_bc_mode, use_radio, t_chunk, Y_chunk, data, aux, consts
         args_tuple = _args_from_data(data, phase_params, eos_jax, use_radio, budget)
         return js.step_powers(t_phys, y_phys, args_tuple, core_bc_mode, aux)
 
-    return jax.vmap(_eval_node, in_axes=(0, 1))(t_chunk, Y_chunk)
+    boundary_params = data[1]
+    return _over_states(_eval_node, t_chunk, Y_chunk, lid=boundary_params.lid is not None)
 
 
 def _lid_weight_program(core_bc_mode, use_radio, t_chunk, Y_chunk, data, consts):
-    import jax
-
     from aragog.jax import solver as js
 
     phase_params, eos_jax, budget = consts
@@ -292,7 +320,7 @@ def _lid_weight_program(core_bc_mode, use_radio, t_chunk, Y_chunk, data, consts)
         args_tuple = _args_from_data(data, phase_params, eos_jax, use_radio, budget)
         return js.lid_weight(t_phys, y_phys, args_tuple, core_bc_mode)
 
-    return jax.vmap(_eval_node, in_axes=(0, 1))(t_chunk, Y_chunk)
+    return _over_states(_eval_node, t_chunk, Y_chunk, lid=True)
 
 
 @functools.cache
@@ -699,22 +727,10 @@ def build_jax_rhs_and_jacobian(
             if n == 0:
                 return np.empty((0, 7), dtype=np.float64)
 
-            pad_len = -n % C
-            t_pad = np.pad(t_arr, (0, pad_len), mode='edge')
-            Y_pad = np.pad(Y_arr, ((0, 0), (0, pad_len)), mode='edge')
-            chunks = [
-                powers_program(
-                    core_bc_mode,
-                    use_radio,
-                    t_pad[k : k + C],
-                    Y_pad[:, k : k + C],
-                    data,
-                    aux,
-                    consts,
-                )
-                for k in range(0, t_pad.size, C)
-            ]
-            return np.concatenate(chunks)[:n]
+            def program(t, Y):
+                return powers_program(core_bc_mode, use_radio, t, Y, data, aux, consts)
+
+            return _in_chunks(program, C if lid_params is None else C_LID, t_arr, Y_arr)
 
         rhs_fn.step_powers = step_powers
 
@@ -730,23 +746,11 @@ def build_jax_rhs_and_jacobian(
                     )
                 if t_arr.size == 0:
                     return np.empty(0, dtype=np.float64)
-                pad_len = -t_arr.size % C
-                t_pad = np.pad(t_arr, (0, pad_len), mode='edge')
-                Y_pad = np.pad(Y_arr, ((0, 0), (0, pad_len)), mode='edge')
-                chunks = [
-                    np.asarray(
-                        weights_program(
-                            core_bc_mode,
-                            use_radio,
-                            t_pad[k : k + C],
-                            Y_pad[:, k : k + C],
-                            data,
-                            consts,
-                        )
-                    )
-                    for k in range(0, t_pad.size, C)
-                ]
-                return np.concatenate(chunks)[: t_arr.size]
+
+                def program(t, Y):
+                    return weights_program(core_bc_mode, use_radio, t, Y, data, consts)
+
+                return _in_chunks(program, C_LID, t_arr, Y_arr)
 
             rhs_fn.lid_weights = lid_weights
 
