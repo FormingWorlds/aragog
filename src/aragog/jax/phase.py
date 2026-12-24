@@ -30,6 +30,7 @@ from aragog.config.energy import (
     check_mlt_switch_width,
 )
 from aragog.config.phases import (
+    MATPROP_SMOOTH_WIDTH_WARN_MAX,
     R_GAS,
     SEPARATION_BUOYANCY_DEFAULT,
     SEPARATION_BUOYANCY_MODES,
@@ -939,7 +940,7 @@ def _flux_between_cells(cells, peak, eos, params, mesh) -> jax.Array:
         lambda: face_flux(
             separation_law(eos, params, mesh, *solid), below, above, peak, xp=jnp
         ),
-        lambda: jnp.zeros_like(below),
+        lambda: jnp.zeros_like(peak),
     )
 
 
@@ -1032,14 +1033,17 @@ def peak_of_stored_law(stored: jax.Array, log10_eta_solid: jax.Array) -> jax.Arr
 
 @jax.jit
 def _find_peak(
-    eos: EntropyEOS_JAX, params: PhaseParams, mesh: MeshArrays, *log10_eta_solid: jax.Array
+    eos: EntropyEOS_JAX,
+    params: PhaseParams,
+    mesh: MeshArrays,
+    log10_eta_solid: jax.Array | None = None,
 ) -> jax.Array:
     """Peak of :func:`separation_law`; 0 with separation off."""
     n_faces = mesh.area.size - 2
     return jax.lax.cond(
         params.grav_sep > 0.0,
         lambda: peak_melt_fraction(
-            separation_law(eos, params, mesh, *log10_eta_solid), n_faces, xp=jnp
+            separation_law(eos, params, mesh, log10_eta_solid), n_faces, xp=jnp
         ),
         lambda: jnp.zeros(n_faces),
     )
@@ -1057,9 +1061,10 @@ def with_separation_peak(
     Where the law follows the state (solid rheology with the drag viscosity of the mixture) the
     mesh gets the stored law instead, and each evaluation searches its peak. Both are None with
     separation off, also if ``mesh`` holds those of another law, and where the stored form does
-    not hold: a melt below ``VISCOSITY_FLOOR``, or a viscosity switch above a melt fraction of
-    0.5, which can step at the peak. ``EntropySolver`` checks that the law has 1 peak; the JAX
-    path does not, so ``params`` must hold the settings that the solver has accepted.
+    not hold: a melt below ``VISCOSITY_FLOOR``, or a viscosity that can step at the peak, from a
+    switch above a melt fraction of 0.5 or a smoothing so broad that the 2 sides of 0.5 differ
+    (above ``MATPROP_SMOOTH_WIDTH_WARN_MAX``). ``EntropySolver`` checks that the law has 1 peak;
+    the JAX path does not, so ``params`` must hold the settings that the solver has accepted.
     """
 
     def with_values(peak, table):
@@ -1077,6 +1082,7 @@ def with_separation_peak(
         holds = (
             10.0**params.log10_visc_liquid >= VISCOSITY_FLOOR
             and params.rheology.visc_single_threshold <= 0.5
+            and params.matprop_smooth_width <= MATPROP_SMOOTH_WIDTH_WARN_MAX
         )
         return with_values(None, stored_separation_law(eos, params, mesh) if holds else None)
     return with_values(_find_peak(eos, params, mesh), None)
