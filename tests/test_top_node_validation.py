@@ -269,6 +269,7 @@ def test_a_conductive_shell_in_mode_1_settles_with_a_warm_top_cell(constant_prop
     """The grey body brings the surface back to the temperature of the surroundings, so the error
     of the surface node moves to the top cell, which ends too warm by the same amount."""
     s, S = _shell(constant_property_eos, 4, DEPTH, years=100.0)
+    s.parameters.solver.rtol, s.parameters.solver.atol = 1e-9, 1e-8  # for the last heat flow
     s.set_initial_entropy(S)
     s.solve()
     out = s.get_state()
@@ -277,6 +278,8 @@ def test_a_conductive_shell_in_mode_1_settles_with_a_warm_top_cell(constant_prop
     T_cell = _at(constant_property_eos.temperature, s._P_stag_flat[-1], out.S_final[-1])
     assert out.T_magma == pytest.approx(T_SHELL, abs=0.01)
     assert T_cell - T_SHELL == pytest.approx(warm, rel=0.01)
+    # Heat still flows in; the grey body gives it from the last 1.6e-4 K.
+    assert np.ravel(s.state.heat_flux)[-1] == pytest.approx(-0.15, abs=0.02)
 
 
 @pytest.mark.physics_invariant
@@ -299,7 +302,7 @@ def test_heat_into_a_conductive_shell_leaves_a_cold_surface_of_first_order(
         error.append(out.T_magma - T_SHELL - exact)
         largest = flux * L / k + (T_SHELL + exact) * ALPHA * G * L / C_P
         assert -largest < error[-1] < -0.8 * largest
-        # The entropy of the top cell at the surface pressure; its own pressure gives 0.08 K more.
+        # The entropy of the top cell at the surface pressure; its own pressure adds 0.08 K or more.
         T_cell = T_SHELL * np.exp((out.S_final[-1] - _shell_entropy(0.0)) / C_P)
         assert out.T_magma == pytest.approx(T_cell, abs=0.01)
         assert (T_SHELL + exact) * ALPHA * G * L / C_P > 0.05

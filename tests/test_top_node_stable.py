@@ -12,6 +12,7 @@ from hypothesis import strategies as st
 from aragog.mesh import Mesh
 from aragog.solver.entropy_solver import EntropySolver
 
+from .conftest import needs_cvode
 from .test_entropy_solver_const_properties_smoke import _build_const_properties_parameters
 from .test_entropy_solver_helpers import _build_minimal_solver
 
@@ -161,16 +162,19 @@ def test_the_gradient_core_equals_the_other_cores_on_a_linear_profile(gradient_s
     assert nodes[-1] == pytest.approx(mesh.entropy_at_basic_nodes(S)[-1], rel=1e-12)
 
 
-def test_the_gradient_core_keeps_a_nan_gradient(gradient_solver):
-    """A NaN surface gradient gives a NaN node, not the entropy of the top cell."""
+@pytest.mark.parametrize('slope', [-1e-5, 0.0, 1e-5])
+def test_the_gradient_core_keeps_a_nan_gradient(gradient_solver, slope):
+    """A NaN surface gradient gives a NaN node, not the entropy of the top cell, for a top cell
+    below, at and above its neighbour."""
     dSdr = np.zeros(gradient_solver._n_stag + 1)
+    dSdr[-2] = slope  # [J/kg/K/m]
     assert gradient_solver._reconstruct_entropy(dSdr, 2500.0)[1][-1] == 2500.0
     dSdr[-1] = np.nan
     assert np.isnan(gradient_solver._reconstruct_entropy(dSdr, 2500.0)[1][-1])
 
 
 @pytest.mark.physics_invariant
-@pytest.mark.parametrize('method', ['radau', 'cvode'])
+@pytest.mark.parametrize('method', ['radau', pytest.param('cvode', marks=needs_cvode)])
 def test_the_gradient_core_solves_a_top_cell_near_its_neighbour(method):
     """A top cell 1 J/kg/K above its neighbour, a falling surface gradient in the state, and
     surroundings between the 2 temperatures these give: a surface node that jumped where the 2
@@ -186,6 +190,7 @@ def test_the_gradient_core_solves_a_top_cell_near_its_neighbour(method):
     s.solve()
     out, slope = s.get_state(), float(s.solution.y[-2, -1])
     assert s.solution.t[-1] == pytest.approx(5.0) and slope < 0.0
+    assert (getattr(s.solution, 'cvode_nst', 0) > 0) == (method == 'cvode')
     node = out.S_final[-1] + slope * (s._r_basic_flat[-1] - s._r_stag_flat[-1])
     assert out.T_magma == pytest.approx(3000.0 * np.exp((node - 3000.0) / 1000.0), rel=1e-9)
     assert out.T_magma < 2990.0 < 3000.0 * np.exp((out.S_final[-1] - 3000.0) / 1000.0)

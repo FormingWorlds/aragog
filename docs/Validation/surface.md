@@ -106,7 +106,7 @@ and all heat made in the shell leaves through the surface: the surface heat flux
 
 **Why this check exists.** The case above uses a made-up cooling rate. In a coupled run the melt and the crystals separate, the atmosphere changes the flux, and the mesh follows the mass. This case shows that the rule also holds there.
 
-**What it tests.** A PROTEUS run of an Earth-mass planet at 1 au from its star develops a stable layer below its top cell just after 565,600 years. The run was repeated from there for 34,400 years, once with Aragog as it is and once with a line through the top 2 cells. The test reads the stored entropy of all 79 cells of both runs. It builds the mesh of the run and the part of its entropy tables near the surface, and computes the surface temperature with the Aragog functions.
+**What it tests.** A PROTEUS run of an Earth-mass planet at 1 au from its star develops a stable layer below its top cell between 565,594 and 569,594 years. The run was repeated from the first of these times for 34,400 years, once with Aragog as it is and once with a line through the top 2 cells. The test reads the stored entropy of all 79 cells of both runs. It builds the mesh of the run and the part of its entropy tables near the surface, and computes the surface temperature with the Aragog functions.
 
 **How we know the right answer.** The surface must change its temperature as the top cell does at the surface pressure, $T(P_s, S)$ with $S$ the entropy of the top cell.
 
@@ -143,7 +143,7 @@ The energy balance of the solver closed to rounding in both runs. Its stored res
 
 **How to read the plot.** The vertical axis is the surface temperature minus 1600 K, whose true value is 0; the horizontal axis is the depth $L$ of the top cell centre. The line ("exact law") is the error that the rule must give, and the Aragog points must lie on it. They approach 0 as the cells get smaller. The open squares are the surface from a line through the top 2 cells, which is exact in this state.
 
-**Known limit.** The surface is 19.5 K too cold for $L$ = 31.25 km. The error halves with the cell. It needs a surface flux below about 0.003 W/m²; at larger fluxes the entropy falls towards the surface. A cold surface in mode 1 also takes up heat: 17.8 kW/m² at the start on 4 cells. After 100 yr the surface is back at 1600 K to 10⁻³ K, 0.1 W/m² still flows out, and the top cell stays 19.7 K too warm.
+**Known limit.** The surface is 19.5 K too cold for $L$ = 31.25 km. The error halves with the cell. It needs a surface flux below about 0.003 W/m²; at larger fluxes the entropy falls towards the surface. A cold surface in mode 1 also takes up heat: 17.8 kW/m² at the start on 4 cells. After 100 yr the surface is back at 1600 K to 10⁻³ K, 0.15 W/m² still flows in, and the top cell stays 19.7 K too warm.
 
 The error is larger when heat flows into the shell. A second test puts 0.1 W/m² into the outer 100 km of the same shell for 10⁵ yr. Heat conducted into a half space raises its surface by $2 F \sqrt{\kappa t / \pi} / k$, 50.1 K here, with $k$ = 4 W/m/K the conductivity and $\kappa = k / (\rho c_p)$ the diffusivity. This follows from the half-space flux above by superposition. The surface node is 11.8, 6.1 and 3.1 K too cold on cells of 1000, 500 and 250 m. This error halves with the cell and stays below $F \Delta r / (2 k)$, with $\Delta r$ the cell width, plus the error of the isothermal shell.
 
