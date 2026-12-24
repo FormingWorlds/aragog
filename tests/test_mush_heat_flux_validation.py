@@ -481,8 +481,8 @@ def test_two_parcels_in_the_spider_mush(validation_plot):
 def test_a_small_change_of_a_convecting_mush_does_not_grow(tables, validation_plot):
     """A flux that rises with -dS/dr diffuses entropy, so each small difference between the cells
     of a convecting mush column (dS/dr = -1e-6 J/kg/K/m, mixing-length diffusivity) decays, by
-    more than 10 per year. Only a change of all cells by the same amount, to 1 %, does not decay:
-    it grows by less than 1 per year. The mixing flux turns the sign: growth above 1e5 per year,
+    more than 10 per year. Only a change of all cells by the same amount, to 1 %, can be slower:
+    it grows or decays by less than 1 per year. The mixing flux turns the sign: growth above 1e5 per year,
     3 to 5 times faster for half the cell size, the law of a negative diffusivity."""
     growth = np.empty((2, len(CELLS)))
     for i, mixing in enumerate((False, True)):
@@ -498,7 +498,7 @@ def test_a_small_change_of_a_convecting_mush_does_not_grow(tables, validation_pl
                 assert np.ptp(uniform) < 0.01 * np.abs(uniform).max()
                 assert rates.real[second] < -10.0
     one, two = growth
-    assert np.all(one < 1.0)
+    assert np.all(np.abs(one) < 1.0)
     assert np.all(two > 1.0e5)
     faster = two[1:] / two[:-1]
     assert np.all((faster > 3.0) & (faster < 5.0))
@@ -507,9 +507,12 @@ def test_a_small_change_of_a_convecting_mush_does_not_grow(tables, validation_pl
         import matplotlib.pyplot as plt
 
         fig, ax = plt.subplots(figsize=(5.4, 3.9))
-        ax.loglog(CELLS, one, 'o-', label='convection')
-        ax.loglog(CELLS, two, 's--', label='with mixing flux')
-        ax.loglog(CELLS, two[0] / 30 * (np.array(CELLS) / 20.0) ** 2, ':', label='slope 2')
+        ax.set_xscale('log')
+        ax.set_yscale('symlog', linthresh=1.0)  # a uniform pattern can decay: rate below 0
+        ax.plot(CELLS, one, 'o-', label='convection')
+        ax.plot(CELLS, two, 's--', label='with mixing flux')
+        ax.plot(CELLS, two[0] / 30 * (np.array(CELLS) / 20.0) ** 2, ':', label='slope 2')
+        ax.set_ylim(-3.0, 3.0e8)
         ax.set_xticks(CELLS, [str(n) for n in CELLS])
         ax.minorticks_off()
         ax.set_xlabel('number of cells')
