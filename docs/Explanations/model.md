@@ -64,14 +64,14 @@ $$
 
 ### Conduction
 
-The Fourier flux is rewritten in entropy-gradient form using the thermodynamic identity $\partial T/\partial r |_S = (T/c_p)\,\partial S/\partial r$ and the EOS-tabulated isentropic temperature gradient $\partial T/\partial P |_S$:
+Aragog writes the Fourier flux with the entropy gradient. It uses $T/c_p$ for $(\partial T/\partial S)_P$ and the isentropic temperature gradient $\partial T/\partial P |_S$ of the EOS:
 
 $$
 F_\mathrm{cond}
 = -k\left[\frac{T}{c_p}\,\frac{\partial S}{\partial r} + \left.\frac{\partial T}{\partial P}\right|_S \frac{\partial P}{\partial r}\right].
 $$
 
-The pressure gradient $\partial P/\partial r$ is taken from the configured pressure profile (Adams-Williamson or external mesh file). When the entropy gradient vanishes the conduction flux reduces to the adiabatic part alone.
+The pressure gradient $\partial P/\partial r$ is taken from the configured pressure profile (Adams-Williamson or external mesh file). When the entropy gradient vanishes the conduction flux reduces to the adiabatic part alone. Inside a mush, Aragog builds both slopes from the properties of melt and solid at the phase boundaries. They can differ from the slopes of the temperature that Aragog uses there ([The entropy slope at the CMB node](core_bc.md#the-entropy-slope-at-the-cmb-node)).
 
 ### Convection (mixing-length theory)
 
@@ -115,13 +115,13 @@ with $L(P)$ the EOS-tabulated, pressure-dependent latent heat of fusion. When `b
 
 ### Chemical mixing of melt fraction
 
-The chemical mixing flux is Eq. 9 of Bower et al. (2018), with the fusion temperature $T_\mathrm{fus}$ and the chemical eddy diffusivity $\kappa_c$:
+With `energy.mixing = true`, Aragog adds the chemical mixing flux, Eq. 9 of Bower et al. (2018), with the fusion temperature $T_\mathrm{fus}$ and the chemical eddy diffusivity $\kappa_c$:
 
 $$
 F_\mathrm{mix} = -\kappa_c\,\rho\,T_\mathrm{fus}\,\Delta S_\mathrm{fus}\,\frac{\partial\phi}{\partial r},
 $$
 
-with $\partial\phi/\partial r$ at a face from the melt fractions of the 2 cells next to it; 2 cells of pure melt, or 2 cells of pure solid, exchange no mixing heat. See [Chemical mixing of melt fraction](two_phase_flow.md#chemical-mixing-of-melt-fraction).
+with $\partial\phi/\partial r$ at a face from the melt fractions of the 2 cells next to it; 2 cells of melt, or 2 cells of solid, exchange no mixing heat once both are more than 0.02 of the melting interval away from the mush ([The flux at a face](two_phase_flow.md#the-flux-at-a-face)). The convective flux already contains this latent heat, so a model of a planet sets `mixing = false` ([The heat flux of a mush](mush_heat_flux.md)).
 
 ## Internal heating
 
@@ -214,7 +214,7 @@ Aragog is intended as a fast 1-D mantle thermal evolution model. The core simpli
 - Local thermal equilibrium between solid and melt (single entropy field).
 - Time-invariant pressure and gravity profiles (set at construction; not co-evolved).
 - Parameterised convection via mixing-length eddy diffusion of entropy, not explicit momentum equations.
-- Mixed-phase physics through a smooth-clipped melt fraction $\phi(P, S)$ and the EOS-derived latent heat $L(P)$. The gravitational-separation flux has the phase-boundary smoothing of SPIDER (with the default `tanh` phase smoothing); the mixing flux uses the gradient of the cell melt fractions.
+- Mixed-phase physics through a [melt fraction](phase_transitions.md#melt-fraction) $\phi(P, S)$ clipped to $[0, 1]$ and the EOS-derived latent heat $L(P)$. The gravitational-separation flux has the phase-boundary smoothing of SPIDER (with the default `tanh` phase smoothing); the [chemical-mixing flux](two_phase_flow.md#chemical-mixing-of-melt-fraction) uses the gradient of a separate, smoothly clipped melt fraction of the cells.
 
 ## Symbols and units
 
@@ -268,5 +268,5 @@ The formulation maps to the following source modules:
 For the package layout in detail, see [Code architecture](code_architecture.md). For the public API, see the [API reference](../Reference/api/index.md).
 
 [^cite-abe1993]: Yutaka Abe, *[Thermal evolution and chemical differentiation of the terrestrial magma ocean](https://doi.org/10.1029/GM074p0041)*, Geophysical Monograph 74, AGU, 41–54, 1993. [SciX](https://scixplorer.org/abs/1993GMS....74...41A/abstract).
-[^cite-abe1995]: Yutaka Abe, *Basic equations for evolution of partially molten mantle and core*, in Yukutake, T. (ed.), The Earth's Central Part: Its Structure and Dynamics, Terra Sci. Pub. Com., 215–230, 1995.
+[^cite-abe1995]: Y. Abe, *Basic equations for the evolution of partially molten mantle and core*, in T. Yukutake (ed.), The Earth's Central Part: Its Structure and Dynamics, Terra Scientific Publishing Company, 215-230, 1995.
 [^cite-bower2018]: D. J. Bower, P. Sanan, A. S. Wolf, *[Numerical solution of a non-linear conservation law applicable to the interior dynamics of partially molten planets](https://doi.org/10.1016/j.pepi.2017.11.004)*, Physics of the Earth and Planetary Interiors, 274, 49–62, 2018. [SciX](https://scixplorer.org/abs/2018PEPI..274...49B/abstract).

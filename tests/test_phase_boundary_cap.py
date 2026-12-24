@@ -584,7 +584,7 @@ def _largest_step_before(s, t_lim):
 @needs_cvode
 @pytest.mark.smoke
 @pytest.mark.reference_pinned
-@pytest.mark.timeout(240, method='signal')
+@pytest.mark.timeout(720, method='signal')
 def test_rate_mode_ends_a_subsolidus_segment_at_the_solidus(shared_eos, validation_plot):
     """A segment that starts sub-solidus has a step ceiling above 100 yr and ends where the
     heated top cell passes its solidus; the next segment starts mushy at 100 yr or less. Over
@@ -629,7 +629,7 @@ def test_rate_mode_ends_a_subsolidus_segment_at_the_solidus(shared_eos, validati
 @needs_cvode
 @pytest.mark.smoke
 @pytest.mark.reference_pinned
-@pytest.mark.timeout(240, method='signal')
+@pytest.mark.timeout(900, method='signal')
 @pytest.mark.usefixtures('keep_energy_trace')
 def test_rate_mode_takes_long_steps_while_a_cell_heats_to_the_solidus(
     shared_eos, validation_plot

@@ -14,11 +14,11 @@ Most of the boundary-layer-theory (BLT) lineage of magma-ocean codes (Elkins-Tan
 
 In a **two-phase** model, both the melt and the solid coexist on the same spatial element, with a melt fraction $\phi(r,t) \in [0,1]$ describing how much of each is present.
 Solid and melt have independent equations of state, blended by the lever rule into composite material properties.
-Solid grains and melt droplets can move with respect to each other in response to gravity (gravitational separation) and chemical diffusion (chemical mixing of melt fraction).
+Solid grains and melt can move with respect to each other in response to gravity (gravitational separation).
 Phase-change latent heat enters the energy budget as a continuous function of $\phi$, not as a delta function at the solidus or liquidus.
 Aragog and [SPIDER](https://github.com/FormingWorlds/SPIDER) (Bower et al. (2018)[^cite-bower2018]) are two-phase magma-ocean codes; this is the second defining feature, alongside [mixing-length theory](mixing_length.md), that distinguishes them from the BLT lineage.
 
-The trade-off is the usual one: the two-phase representation is necessary to capture the partial-melt physics that controls the rheological transition and the late-stage solidification window, but it costs an extra state variable per cell, two phase-boundary lookups per cell per call, and three additional flux contributions on the right-hand side.
+The trade-off is the usual one: the two-phase representation is necessary to capture the partial-melt physics that controls the rheological transition and the late-stage solidification window, but it costs two phase-boundary lookups per cell per call and the extra terms below on the right-hand side.
 
 ## How Aragog defines the two-phase state
 
@@ -53,7 +53,8 @@ When solid mantle rheology is enabled (`[phase_solid.rheology]`), $\eta_\mathrm{
 ## Two-phase flow contributions
 
 In a one-phase formulation, the heat flux is conduction plus convection only.
-Two-phase flow adds two additional flux components and one additional source term in the partial-melt regime:
+In a mush, the convective flux $-\rho T \kappa_h\,\partial S/\partial r$ carries the latent heat too, because $S$ is the entropy of melt plus crystals ([The heat flux of a mush](mush_heat_flux.md)).
+Two-phase flow adds the gravitational separation of melt and solid. The chemical mixing flux of Bower et al. (2018) is an option for comparisons:
 
 ### Gravitational separation of melt and solid
 
@@ -79,7 +80,7 @@ PROTEUS defaults `separation_viscosity` to `"mixture"` for this reason; Aragog's
 The mobility factor $F(\phi)$ (the permeability $K(\phi)$ divided by porosity) spans three asymptotic regimes (Bower et al. (2018) §2.1):
 
 - **Stokes settling** at high $\phi$: melt is the matrix and solid grains settle as isolated spheres, derived from Stokes' law (Bower et al. (2018) Eq. 13a).
-- **Rumpf-Gupte** at intermediate $\phi$: power-law permeability fit to particle-bed measurements (Rumpf & Gupte, 1971, Chem. Ing. Tech. 43, 367)[^cite-rumpfgupte1971].
+- **Rumpf-Gupte** at intermediate $\phi$: power-law permeability fit to particle-bed measurements of Rumpf & Gupte (1971)[^cite-rumpfgupte1971].
 - **Blake-Kozeny-Carman** at low $\phi$: melt as a percolating fluid through a near-rigid solid matrix.
 
 The two regime boundaries, $\zeta_1 = 0.0769452$ and $\zeta_2 = 0.771462$, are the porosities at which Aragog switches between adjacent permeability laws, placed at their crossings: Blake-Kozeny-Carman with Rumpf-Gupte at $\zeta_1$, Rumpf-Gupte with Stokes settling at $\zeta_2$ (Bower et al. (2018)[^cite-bower2018] §2.1, Eqs. 13a to 13c). For the coded forms, $\zeta_2$ is the exact crossing and $\zeta_1$ sits $1.7 \times 10^{-5}$ below it in porosity (0.02 percent; exact value 0.0769618), far inside the blend width of 0.02. The boundaries follow from the functional forms of the three laws.
@@ -88,7 +89,7 @@ Aragog hard-codes fixed porosity thresholds, $\zeta_1 = 0.0769452$ (BKC to RG) a
 `separation_buoyancy` sets the buoyancy that drives the separation.
 The default, `"mixture"`, takes it against the mixture as McKenzie (1984)[^cite-mckenzie1984] Eq. 3.7 does, $w_0 = (k_\phi/\mu)\,((1-\phi)/\phi)\,(\rho_\mathrm{sol} - \rho_\mathrm{liq})\,g$, which puts a factor $1-\phi$ on the Blake-Kozeny-Carman and Rumpf-Gupte terms of $F$.
 The Stokes term keeps the plain contrast, as under `"solid"`: the dilute limit of a grain settling alone, so it has no factor; McKenzie's derivation is for a matrix of touching grains, which the Stokes regime is not.
-His matrix solution holds below a porosity of about 0.2 (McKenzie 1984, p. 722); above it, through most of the Rumpf-Gupte range, the factor is an extrapolation of that solution.
+His matrix solution holds below a porosity of about 0.2 (McKenzie (1984), p. 722); above it, through most of the Rumpf-Gupte range, the factor is an extrapolation of that solution.
 Under `"mixture"` the Rumpf-Gupte term never reaches the Stokes value: $(1-\phi)\,F_\mathrm{RG}$ peaks at $0.0526\,a^2$ near $\phi = 0.818$, while $F_\mathrm{Stokes} = 0.2222\,a^2$, so $\zeta_2$ is no longer a crossing and the mobility rises by a factor of about 3 between porosities 0.72 and 0.82.
 The tanh blend keeps $F$ smooth through that step.
 The alternative, `"solid"`, takes the buoyancy against the solid as Abe (1995)[^cite-abe1995] Eq. 40 and SPIDER do; the bundled Abe benchmark `abe_mixed.cfg` sets it.
@@ -105,15 +106,15 @@ with $L(P)$ the EOS-tabulated, pressure-dependent latent heat of fusion.
 
 ### Chemical mixing of melt fraction
 
-How much latent heat does convection move when it mixes melt-rich and melt-poor parcels in a mush?
+Which latent heat flux does `energy.mixing = true` add in a mush?
 
-Convection moves parcels with their melt fraction $\phi$. A parcel that arrives where $\phi$ is different melts or freezes, and takes up or gives off latent heat. Aragog treats this as a diffusion of $\phi$ down its gradient, Eq. 9 of Bower et al. (2018):
+It adds Eq. 9 of Bower et al. (2018), a diffusion of the melt fraction $\phi$. The convective flux already contains this heat, so both together count it 2 times ([The heat flux of a mush](mush_heat_flux.md)). Use it only to compare with that paper or with SPIDER:
 
 $$
 F_\mathrm{mix} = -\kappa_c\,\rho\,T_\mathrm{fus}\,\Delta S_\mathrm{fus}\,\frac{\partial \phi}{\partial r}.
 $$
 
-- $\kappa_c$ is the chemical eddy diffusivity (m$^2$ s$^{-1}$), set by `eddy_diffusivity_chemical` ([Heat transport](heat_transport.md#phase-modulated-floor)); with $w > 0$ the [switch](mixing_length.md#no-eddy-flux-on-a-stable-face) weights it by $r$, which is 0 on a stable face.
+- $\kappa_c$ is the chemical eddy diffusivity (m$^2$ s$^{-1}$), set by `eddy_diffusivity_chemical` ([Heat transport](heat_transport.md#phase-modulated-floor)); with $w > 0$ and a positive setting, the [switch](mixing_length.md#no-eddy-flux-on-a-stable-face) weights it by $r$, which is 0 on a stable face.
 - $\rho$ is the density (kg m$^{-3}$) and $\Delta S_\mathrm{fus} = S_\mathrm{liq} - S_\mathrm{sol}$ the entropy of fusion (J kg$^{-1}$ K$^{-1}$) at the local pressure.
 - $T_\mathrm{fus}$ is the fusion temperature (K), the mean of the solidus and liquidus temperatures at the pressure of the face. The EOS defines the latent heat as $L = T_\mathrm{fus}\,\Delta S_\mathrm{fus}$, so $\rho\,T_\mathrm{fus}\,\Delta S_\mathrm{fus} = \rho L$, the latent heat per volume.
 
@@ -133,7 +134,7 @@ Each join starts at a distance `MIX_TAIL_START` = 0.01 beyond its phase boundary
 
 #### Why the flux uses the cell melt fractions
 
-The cell melt fractions give a flux that is exactly 0 between 2 cells of pure melt and that follows the melt fraction of each cell. The bracket form of SPIDER is continuous too, because its weight at the face is a tanh, but it carries a flux between 2 cells of pure melt, and it rises steeply at the face below a cell that is still melt. In the continuum the 2 forms are equal, because $\partial\phi/\partial r = [\partial S/\partial r - (\phi\,\partial S_\mathrm{liq}/\partial r + (1-\phi)\,\partial S_\mathrm{sol}/\partial r)]/\Delta S_\mathrm{fus}$. The bracket form takes $\phi$ at the face and multiplies the flux by the phase-boundary weight $\mathrm{smth}$ of the face. At the face between the top mush cell ($g = 0.5$) and the melt cell above it, that weight turns the flux on as the face value of $g$ falls to 1, while the cell above is still melt. The first case of the [Validation page](../Validation/mixing_flux.md#no-step-in-the-flux-while-the-cell-above-a-mush-melts-out) gives the size of that rise and the flux of the cell form at the same face on 19 cells. The size depends on the mesh; the [tutorial](../Tutorials/mixing_flux.md) shows the same face on a mesh with a refined cell at the core-mantle boundary.
+The cell melt fractions give a flux that is exactly 0 between 2 cells of pure melt and that follows the melt fraction of each cell. The bracket form of SPIDER is continuous too, because its weight at the face is a tanh, but it carries a flux between 2 cells of pure melt, and it rises steeply at the face below a cell that is still melt. Without the smoothing, the 2 forms are equal inside a mush in the continuum, because $\partial\phi/\partial r = [\partial S/\partial r - (\phi\,\partial S_\mathrm{liq}/\partial r + (1-\phi)\,\partial S_\mathrm{sol}/\partial r)]/\Delta S_\mathrm{fus}$. The bracket form takes $\phi$ at the face and multiplies the flux by the phase-boundary weight $\mathrm{smth}$ of the face. At the face between the top mush cell ($g = 0.5$) and the melt cell above it, that weight turns the flux on as the face value of $g$ falls to 1, while the cell above is still melt. The first case of the [Validation page](../Validation/mixing_flux.md#no-step-in-the-flux-while-the-cell-above-a-mush-melts-out) gives the size of that rise and the flux of the cell form at the same face on 19 cells. The size depends on the mesh; the [tutorial](../Tutorials/mixing_flux.md) shows the same face on a mesh with a refined cell at the core-mantle boundary.
 
 #### Limits
 
@@ -163,7 +164,7 @@ The lossy regime is the partial-melt phase: the time window between first crysta
 In that window:
 
 - Gravitational separation moves melt up and solid down at speeds comparable to the convective velocity in the lowest-permeability regime, transporting both mass and latent heat that a one-phase model cannot represent.
-- Chemical mixing carries entropy in the *opposite* direction to convection in parts of the mushy band, partially cancelling the convective flux on either side of the rheological transition; this is what produces the multi-component flux structure shown in Figure 2 of [Heat transport](heat_transport.md#decomposition-on-a-fully-mushy-state).
+- An eddy carries melt and crystals together, so the latent heat moves with the entropy of the mixture ([The heat flux of a mush](mush_heat_flux.md)).
 - The relative viscosity rises by $\sim 10^{10}$ across the rheological transition (Costa et al. (2009) Figure 2), well outside any single Ra-Nu fit, so the BLT closure that worked at fully-molten state is no longer accurate.
 - The latent heat of solidification, encoded in Aragog as a continuous function of $\phi$ via the lever rule, becomes a c$_p$ delta function in a one-phase model, which is either ignored (incorrect) or imposed as a global term that misrepresents its spatial distribution.
 
@@ -176,11 +177,11 @@ For the algebraic forms of the four heat-flux components Aragog assembles, see [
 For the closure that determines $\kappa_h$ in the convective flux, see [Mixing-length theory](mixing_length.md).
 For the SPIDER cross-check, see [Aragog vs SPIDER](spider_comparison.md).
 
-[^cite-abe1995]: Yutaka Abe, *Basic equations for evolution of partially molten mantle and core*, in Yukutake, T. (ed.), The Earth's Central Part: Its Structure and Dynamics, Terra Sci. Pub. Com., 215–230, 1995.
+[^cite-abe1995]: Y. Abe, *Basic equations for the evolution of partially molten mantle and core*, in T. Yukutake (ed.), The Earth's Central Part: Its Structure and Dynamics, Terra Scientific Publishing Company, 215-230, 1995.
 [^cite-bower2018]: D. J. Bower, P. Sanan, A. S. Wolf, *[Numerical solution of a non-linear conservation law applicable to the interior dynamics of partially molten planets](https://doi.org/10.1016/j.pepi.2017.11.004)*, Physics of the Earth and Planetary Interiors, 274, 49–62, 2018. [SciX](https://scixplorer.org/abs/2018PEPI..274...49B/abstract).
 [^cite-costa2009]: A. Costa, L. Caricchi, N. Bagdassarov, *[A model for the rheology of particle-bearing suspensions and partially molten rocks](https://doi.org/10.1029/2008GC002138)*, Geochemistry, Geophysics, Geosystems, 10, Q03010, 2009. [SciX](https://scixplorer.org/abs/2009GGG....10.3010C/abstract).
 [^cite-elkinstanton2008]: L. T. Elkins-Tanton, *[Linked magma ocean solidification and atmospheric growth for Earth and Mars](https://doi.org/10.1016/j.epsl.2008.03.062)*, Earth and Planetary Science Letters, 271, 181–191, 2008. [SciX](https://scixplorer.org/abs/2008E%26PSL.271..181E/abstract).
 [^cite-hamano2013]: K. Hamano, Y. Abe, H. Genda, *[Emergence of two types of terrestrial planet on solidification of magma ocean](https://doi.org/10.1038/nature12163)*, Nature, 497, 607–610, 2013. [SciX](https://scixplorer.org/abs/2013Natur.497..607H/abstract).
 [^cite-mckenzie1984]: Dan McKenzie, *[The generation and compaction of partially molten rock](https://doi.org/10.1093/petrology/25.3.713)*, Journal of Petrology, 25, 713–765, 1984.
 [^cite-rumpfgupte1971]: H. C. H. Rumpf; A. R. Gupte, *[Einflüsse der Porosität und Korngrößenverteilung im Widerstandsgesetz der Porenströmung](https://doi.org/10.1002/cite.330430610)*, Chemie Ingenieur Technik, 43, 367–375, 1971.
-[^cite-schaefer2016]: L. Schaefer, et al., *[Predictions of the atmospheric composition of GJ 1132b](https://doi.org/10.3847/0004-637X/829/1/63)*, The Astrophysical Journal, 829, 63, 2016. [SciX](https://scixplorer.org/abs/2016ApJ...829...63S/abstract).
+[^cite-schaefer2016]: L. Schaefer, R. D. Wordsworth, Z. Berta-Thompson, D. Sasselov, *[Predictions of the atmospheric composition of GJ 1132b](https://doi.org/10.3847/0004-637X/829/2/63)*, The Astrophysical Journal, 829, 63, 2016. [SciX](https://scixplorer.org/abs/2016ApJ...829...63S/abstract).

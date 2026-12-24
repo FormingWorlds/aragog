@@ -1,6 +1,10 @@
 # The mixing flux at a melting front
 
-In this tutorial you compute the chemical mixing flux at the top of a mush, while the cell above it cools from pure melt into the mush. You see that the melt fraction that the flux uses is exactly 1 in pure melt and exactly 0 in pure solid, and that the flux at the top face of the mush changes smoothly.
+What happens to the mixing flux at the top of a mush while the cell above it cools from melt into the mush?
+
+In this tutorial you compute this flux and see that it changes smoothly. You also find where the melt fraction that the flux uses becomes exactly 1 in melt and exactly 0 in solid.
+
+This flux is an option, `energy.mixing = true`, to compare with Bower et al. (2018)[^cite-bower2018] and with SPIDER. It counts the latent heat of a mush a second time, so a model of a planet sets it to `false` ([The heat flux of a mush](../Explanations/mush_heat_flux.md)).
 
 ## What you will learn
 
@@ -39,7 +43,7 @@ g =  1.015: phi = 1.00e+00, 1 - phi = 8.32e-06
 g =  1.030: phi = 1.00e+00, 1 - phi = 0.00e+00
 ```
 
-Just above the liquidus the smooth clip keeps the fraction a little below 1, and just below the solidus a little above 0. Between $g = 1.01$ and $1.02$ a cubic join takes it to exactly 1, and between $g = -0.01$ and $-0.02$ to exactly 0. So 2 cells of pure melt, or 2 cells of pure solid, have the same fraction, and no mixing heat flows between them.
+Just above the liquidus the smooth clip keeps the fraction a little below 1, and just below the solidus a little above 0. Between $g = 1.01$ and $1.02$ a cubic join takes it to exactly 1, and between $g = -0.01$ and $-0.02$ to exactly 0. So 2 cells of pure melt ($g \ge 1.02$), or 2 cells of pure solid ($g \le -0.02$), have the same fraction, and no mixing heat flows between them.
 
 ## 2. Write a configuration with mixing on
 
@@ -158,9 +162,11 @@ g of cell 9 = 1.02: J_mix at face 9 = -9.020e+05 W/m^2, largest |J_mix| above it
 g of cell 9 = 0.90: J_mix at face 9 = -7.287e+05 W/m^2, largest |J_mix| above it = 9.9e+04 W/m^2
 ```
 
-The flux at face 9 is downward. From $g = 2$ to $g = 1.02$ the difference of the 2 cell melt fractions stays 0.5; the flux grows by 10.5 % because the density at the face rises from 4061 to 4489 kg m$^{-3}$ as cell 9 cools. The faces above carry no flux while cell 9 is melt. At $g = 0.9$ cell 9 is mush, and the face above it now has a flux too. These values are about twice those of the first case of the [Validation page](../Validation/mixing_flux.md). This configuration keeps the default refined cell at the core-mantle boundary, `cmb_cell_thickness` = 3000 m. The mesh then refines toward the core-mantle boundary with the same number of nodes, so the cells near the core are thinner and face 9 lies deeper. It is at 130 GPa, and the centres of its 2 cells are 108 km apart. The mesh of the Validation test has no refined cell (its cells are equal in mass coordinate), with face 9 at 76 GPa and the cell centres 151 km apart.
+The flux at face 9 is downward. From $g = 2$ to $g = 1.02$ the difference of the 2 cell melt fractions stays 0.5; the flux grows by 10.5 % because the density at the face rises from 4061 to 4489 kg m$^{-3}$ as cell 9 cools. The faces above carry no flux while cell 9 has $g \ge 1.02$. Closer to the liquidus they do. There the fraction of cell 9 is a little below 1, which gives a small flux at face 10 ($-47$ W m$^{-2}$ at $g = 1.005$). At $g = 0.9$ cell 9 is mush, and the face above it now has a flux too. These values are about twice those of the first case of the [Validation page](../Validation/mixing_flux.md). This configuration keeps the default refined cell at the core-mantle boundary, `cmb_cell_thickness` = 3000 m. The mesh then refines toward the core-mantle boundary with the same number of nodes, so the cells near the core are thinner and face 9 lies deeper. It is at 130 GPa, and the centres of its 2 cells are 108 km apart. The mesh of the Validation test has no refined cell (its cells are equal in mass coordinate), with face 9 at 76 GPa and the cell centres 151 km apart.
 
 ## Where next
 
 - [Chemical mixing of melt fraction](../Explanations/two_phase_flow.md#chemical-mixing-of-melt-fraction) explains the flux and why it uses the cell melt fractions.
 - [Mixing flux](../Validation/mixing_flux.md) shows the checks of the flux against the exact answer.
+
+[^cite-bower2018]: D. J. Bower, P. Sanan, A. S. Wolf, *[Numerical solution of a non-linear conservation law applicable to the interior dynamics of partially molten planets](https://doi.org/10.1016/j.pepi.2017.11.004)*, Physics of the Earth and Planetary Interiors, 274, 49-62, 2018. [SciX](https://scixplorer.org/abs/2018PEPI..274...49B/abstract).

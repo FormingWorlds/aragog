@@ -30,7 +30,7 @@ jobs:
       matrix:
         part: [main-1, main-2, core-verification, core-solves, core-alloy-ledger, core-alloy-slow, lid-grid, lid-jax]
     # Job time in recent runs: core solves 26-66 min, core verification 11-29, lid grid 15-33, lid jax 13-25, alloy
-    # jobs up to 59 on EPYC 7763 (docs/Explanations/testing.md), the undivided main part 69-148 (tests 144-147 min on
+    # jobs up to 87 on EPYC 7763 (docs/Explanations/testing.md), the undivided main part 69-148 (tests 144-147 min on
     # EPYC 7763, 69-96 on the others), which runs in 2 halves. 150 min leaves headroom for JAX warmup and conda caches.
     timeout-minutes: 150
     env:
@@ -144,8 +144,10 @@ jobs:
             core-alloy-slow) sel=(tests/test_core_alloy_ledger_slow.py "$CORE_ALLOY_ONSET") ;;
             *) echo "no test selection for part ${{ matrix.part }}"; exit 1 ;;
           esac
+          # Tests without a timeout marker take up to 2309 s on EPYC 7763. A 4500 s timeout
+          # fits the 9000 s job even after a 3706 s slow test with a 5400 s marker.
           pytest "${sel[@]}" -m "unit or smoke or integration or slow" -n 3 -o "addopts=" -ra \
-            --timeout=2700 --timeout-method=thread --durations=30 \
+            --timeout=4500 --timeout-method=thread --durations=30 \
             --cov=aragog --cov-report=term-missing --cov-fail-under=0
 
       - name: Run the core verification page test in one process
@@ -165,14 +167,15 @@ jobs:
           all="$(ids tests)"; kept="$(ids tests $(printf -- '--deselect=%s ' $CORE_SOLVES))"; core="$(ids $CORE_SOLVES)"
           dropped="$(comm -23 <(echo "$all") <(echo "$kept"))"
           test -n "$core" && test "$dropped" = "$core" || { printf 'main deselects:\n%s\nthis job runs:\n%s\n' "$dropped" "$core"; exit 1; }
+          # 4350 s per test covers 3 times the longest core solve (1449 s in run 51291923153).
           pytest $CORE_SOLVES -m "unit or smoke or integration or slow" \
-            -p no:xdist -o "addopts=" -ra --timeout=2700 --timeout-method=thread --durations=10 \
+            -p no:xdist -o "addopts=" -ra --timeout=4350 --timeout-method=thread --durations=10 \
             --cov=aragog --cov-report=term-missing --cov-fail-under=0
 
       - name: Run the lid grid tests in one process
         if: matrix.part == 'lid-grid'
         run: |
-          # one process: beside the other JAX lid tests its C3 test runs close to the 900 s marker
+          # one process: beside the other JAX lid tests its C3 test takes close to 900 s
           pytest tests/test_surface_lid_v2_grid.py -m "unit or smoke or integration or slow" \
             -p no:xdist -o "addopts=" -ra --timeout-method=thread --durations=10 \
             --cov=aragog --cov-report=term-missing --cov-fail-under=0
