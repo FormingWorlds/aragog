@@ -65,18 +65,23 @@ def _use(s, path):
 
 
 def _on_the_absolute_clock(s):
-    """Let CVODE count time from 0 yr: the fault that the call clock removes. The right-hand
-    side of ``s`` must not depend on time."""
+    """Let CVODE count time from 0 yr: the fault that the call clock removes. The root function
+    of the caps keeps the call clock; the right-hand side of ``s`` must not depend on time."""
     solve, t0 = s._solve_cvode, s.parameters.solver.start_time / s._build_nondim_scales().t_ref
 
-    def shifted(start_time, end_time, nodes, tspan, **kw):
-        res = solve(
-            start_time=t0 + start_time,
-            end_time=t0 + end_time,
-            nodes=SimpleNamespace(add=lambda t, y: nodes.add(t - t0, y)),
-            tspan=t0 + tspan,
-            **kw,
-        )
+    def shifted(start_time, end_time, nodes, tspan, phi_cap_rootfn=None, **kw):
+        with pytest.MonkeyPatch.context() as patch:
+            if phi_cap_rootfn is not None:
+                roots = phi_cap_rootfn.evaluate
+                patch.setattr(phi_cap_rootfn, 'evaluate', lambda t, *a: roots(t - t0, *a))
+            res = solve(
+                start_time=t0 + start_time,
+                end_time=t0 + end_time,
+                nodes=SimpleNamespace(add=lambda t, y: nodes.add(t - t0, y)),
+                tspan=t0 + tspan,
+                phi_cap_rootfn=phi_cap_rootfn,
+                **kw,
+            )
         res.t = res.t - t0
         return res
 
