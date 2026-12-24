@@ -3675,13 +3675,15 @@ class EntropySolver:
             if delta < _lid.LID_HANDOVER_FRAC * h:
                 return
             S_lo, S_hi = self._lid_merge_bounds()
-            node = self._lid_top_node(S_cells)
-            if node is not None and not S_lo <= node[0] @ np.asarray(S_cells) <= S_hi:
-                raise ValueError(
-                    f'lid_mush_base: the top node ({float(node[0] @ np.asarray(S_cells)):.6g} '
-                    f'J/kg/K) lies outside [{S_lo:.6g}, {S_hi:.6g}] J/kg/K (the EOS table, above '
-                    f'eos_floor_margin) before the lid ({delta:.6g} m) hands over'
-                )
+            linear = self._lid_top_node(S_cells)
+            if linear is not None:
+                node = min(float(linear[0] @ np.asarray(S_cells)), float(S_cells[-1]))
+                if not S_lo <= node <= S_hi:
+                    raise ValueError(
+                        f'lid_mush_base: the top node ({node:.6g} J/kg/K) lies outside '
+                        f'[{S_lo:.6g}, {S_hi:.6g}] J/kg/K (the EOS table, above '
+                        f'eos_floor_margin) before the lid ({delta:.6g} m) hands over'
+                    )
             limit = self._lid_merge_limit(S_top, delta, E, S_cells)
             if not delta <= limit:
                 raise ValueError(
@@ -3707,9 +3709,9 @@ class EntropySolver:
         return float(self.entropy_eos.S_min) + max(margin, 0.0), float(self.entropy_eos.S_max)
 
     def _lid_top_node(self, S_cells: npt.NDArray | None) -> tuple[npt.NDArray, float] | None:
-        """Weights of the top basic node on the cell entropies and the part of the node from the
-        cells below the top one, or None without ``S_cells``, with ``top_node = 'limited'`` or
-        on outer boundary 5 (the node is then the top cell)."""
+        """Weights of the linear top node on the cell entropies and its part from the cells below
+        the top one, or None without ``S_cells``, with ``top_node = 'limited'`` or on outer
+        boundary 5. The surface node is the smaller of the linear node and the top cell."""
         mesh = self.evaluator.mesh
         if S_cells is None or mesh.top_node == 'limited' or self._outer_bc_kind == 5:
             return None
@@ -3721,16 +3723,16 @@ class EntropySolver:
     ) -> float:
         """Largest lid thickness [m] at the heat per thickness ``E / delta`` whose merge into a
         top cell at ``S_top`` (:meth:`_lid_merge`) keeps the top cell inside the band of
-        :meth:`_lid_merge_bounds`; with the cell entropies ``S_cells`` also the extrapolated top
-        basic node; inf without a limit. The merged heat ``V W_f + A d (E / delta - W_f)`` is
-        linear in the thickness d, and the top node is linear in the merged top-cell entropy."""
+        :meth:`_lid_merge_bounds`; with the cell entropies ``S_cells`` also the top basic node,
+        which is at most the top cell and needs only the lower bound; inf without a limit. The
+        merged heat ``V W_f + A d (E / delta - W_f)`` is linear in the thickness d, and the linear
+        top node is linear in the merged top-cell entropy."""
         V, A = float(self._volume_flat[-1]), float(self._lid_area)
         W_f, W_lid = float(self._lid_W(S_top)), E / delta
         S_lo, S_hi = self._lid_merge_bounds()
         node = self._lid_top_node(S_cells)
         if node is not None and node[0][-1] > 0.0:  # the top node rises with the top cell
-            w_N, rest = float(node[0][-1]), node[1]
-            S_lo, S_hi = max(S_lo, (S_lo - rest) / w_N), min(S_hi, (S_hi - rest) / w_N)
+            S_lo = max(S_lo, (S_lo - node[1]) / float(node[0][-1]))
         if W_lid < W_f:
             return V * (W_f - float(self._lid_W(S_lo))) / (A * (W_f - W_lid))
         if W_lid > W_f:
@@ -5102,7 +5104,8 @@ class EntropySolver:
         S_stag : array, shape (N,)
             Reconstructed entropy at staggered nodes.
         S_basic : array, shape (N+1,)
-            Reconstructed entropy at basic nodes.
+            Reconstructed entropy at basic nodes; the surface node is at most the top cell, as
+            in ``aragog.mesh.top_node_entropy``.
         """
         r_basic = self._r_basic_flat
         r_stag = self._r_stag_flat
@@ -5124,7 +5127,8 @@ class EntropySolver:
             S_basic[i] = S_stag[i - 1] + dSdr_basic[i] * (r_basic[i] - r_stag[i - 1])
         # Boundary extrapolation
         S_basic[0] = S_stag[0] + dSdr_basic[0] * (r_basic[0] - r_stag[0])
-        S_basic[-1] = S_stag[-1] + dSdr_basic[-1] * (r_basic[-1] - r_stag[-1])
+        half_step = dSdr_basic[-1] * (r_basic[-1] - r_stag[-1])
+        S_basic[-1] = S_stag[-1] + np.minimum(half_step, 0.0)  # keeps a NaN
 
         return S_stag, S_basic
 
@@ -7683,6 +7687,17 @@ class EntropySolver:
         exceeded = bool(limit is not None and tcore_change_max > limit)
         return float(tcore_change_max), exceeded
 
+    def _check_surface_node(self) -> None:
+        """Raise ``RuntimeError`` if the surface node of ``self.state`` lies above the top cell in
+        entropy by more than the rounding of the linear row (4 ulp); a prescribed surface
+        temperature (outer BC 5) sets the node and is not checked."""
+        node = float(self.state._entropy_basic[-1])
+        top = float(self.state._entropy_staggered[-1])
+        if self._outer_bc_kind != 5 and node > top + 4 * np.spacing(abs(top)):
+            raise RuntimeError(
+                f'surface node {node!r} J/kg/K lies above the top cell {top!r} J/kg/K'
+            )
+
     def get_state(self) -> SolverOutput:
         """Extract the solver state as a clean output dataclass.
 
@@ -7746,6 +7761,7 @@ class EntropySolver:
         if self._core_bc == 'core_module':
             y_diag[n_stag] = 0.0
         self._dSdt_single(sol.t[-1], y_diag)
+        self._check_surface_node()
         lid_out = {}
         if self._n_lid:
             lid_out['lid_handover_time'] = getattr(self, '_lid_handover_time', float('nan'))

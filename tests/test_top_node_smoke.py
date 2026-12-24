@@ -59,7 +59,7 @@ def test_a_cold_top_cell_solves_with_the_limited_node_inside_the_table(shared_eo
     out = s.get_state()
     assert s._solution.status >= 0 and out.dt_actual > 0.0
     mesh, S_end = s.evaluator.mesh, np.asarray(out.S_final, dtype=float)
-    node = top_node_entropy(S_end, _ratio(mesh), S_min, float(shared_eos.S_max))
+    node = top_node_entropy(S_end, _ratio(mesh), S_min)
     assert S_min <= node and s.state._entropy_basic[-1] == pytest.approx(node, abs=1e-9)
     P_top = float(np.ravel(mesh.basic_pressure)[-1])
     assert out.T_magma == pytest.approx(float(np.ravel(shared_eos.temperature(P_top, node))[0]))
@@ -173,7 +173,7 @@ def test_the_limited_mode_is_logged_once_per_solver(shared_eos, caplog):
 )  # fmt: skip
 def test_the_jax_rhs_matches_numpy_on_every_side_of_the_node(edge, top3):
     """Top cells relative to ``edge``: the JAX top-cell rate under the grey-body surface matches
-    the numpy one where the node is reduced near either edge, at a zero step and on a rise."""
+    the numpy one where the node is reduced near S_min, at a zero step and on a rise."""
     f_jax, f_np = _top_cell_rates('quasi_steady', 'limited', edge, top3)
     assert f_jax == pytest.approx(f_np, rel=1e-8)
 
@@ -213,6 +213,6 @@ def test_get_state_takes_the_bounds_of_a_new_eos(shared_eos):
     out = s.get_state()
     mesh, S_end = s.evaluator.mesh, np.asarray(out.S_final, dtype=float)
     assert mesh.top_bounds == (other.S_min, other.S_max)
-    want = top_node_entropy(S_end, mesh.top_ratio, other.S_min, other.S_max)
+    want = top_node_entropy(S_end, mesh.top_ratio, other.S_min)
     assert s.state._entropy_basic[-1] == pytest.approx(want, rel=1e-12)
-    assert want != pytest.approx(top_node_entropy(S_end, mesh.top_ratio, S_min, other.S_max))
+    assert want != pytest.approx(top_node_entropy(S_end, mesh.top_ratio, S_min))

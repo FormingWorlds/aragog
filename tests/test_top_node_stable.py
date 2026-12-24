@@ -103,6 +103,8 @@ def jax_nodes(meshes):
         arrays = MeshArrays.from_numpy_mesh(mesh)
         node = lambda S, a=arrays: entropy_at_basic_nodes(a, S)[-1]  # noqa: E731
         out[mode] = jax.jit(node), jax.jit(jax.jacrev(node))
+        for f in out[mode]:
+            f(_column(mesh, 2.5e3, 2.4e3))  # compiled here, outside the Hypothesis deadline
     return out
 
 
