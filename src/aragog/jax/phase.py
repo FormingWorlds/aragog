@@ -922,6 +922,7 @@ def separation_law(
     return jax.vmap(law)
 
 
+@jax.jit
 def _flux_between_cells(cells, peak, eos, params, mesh) -> jax.Array:
     """Separation flux [kg/m^2/s] at the interior faces; ``cells`` holds the melt fraction below
     and above each face and, where the law follows the state, log10 of the solid viscosity."""
@@ -1006,14 +1007,23 @@ def peak_of_stored_law(stored: jax.Array, log10_eta_solid: jax.Array) -> jax.Arr
 
 
 @jax.jit
-def _find_peak(eos: EntropyEOS_JAX, params: PhaseParams, mesh: MeshArrays) -> jax.Array:
-    """Peak of the separation law at the configured viscosities."""
-    return peak_melt_fraction(separation_law(eos, params, mesh), mesh.area.size - 2, xp=jnp)
+def _find_peak(
+    eos: EntropyEOS_JAX, params: PhaseParams, mesh: MeshArrays, *log10_eta_solid: jax.Array
+) -> jax.Array:
+    """Peak of :func:`separation_law`; 0 with separation off."""
+    n_faces = mesh.area.size - 2
+    return jax.lax.cond(
+        params.grav_sep > 0.0,
+        lambda: peak_melt_fraction(
+            separation_law(eos, params, mesh, *log10_eta_solid), n_faces, xp=jnp
+        ),
+        lambda: jnp.zeros(n_faces),
+    )
 
 
 _store_law = jax.jit(stored_separation_law)
 # compiled once per shape of the inputs; cvode_jax.clear_jit_cache drops them
-SEPARATION_PROGRAMS = (_find_peak, _store_law)
+SEPARATION_PROGRAMS = (_find_peak, _store_law, _flux_between_cells)
 
 
 def with_separation_peak(
@@ -1440,13 +1450,7 @@ def compute_fluxes(
     if mesh.separation_table is not None:
         peak = peak_of_stored_law(mesh.separation_table, *solid)
     elif peak is None:
-        peak = jax.lax.cond(
-            params.grav_sep > 0.0,
-            lambda: peak_melt_fraction(
-                separation_law(eos, params, mesh, *solid), S_stag.size - 1, xp=jnp
-            ),
-            lambda: jnp.zeros(S_stag.size - 1),
-        )
+        peak = _find_peak(eos, params, mesh, *solid)
     melt = eos.melt_fraction(mesh.P_stag, S_stag)
     # indices, not slices: the transpose of a slice keeps the Jacobian loop from vector code
     cell_below = jnp.arange(melt.size - 1)
