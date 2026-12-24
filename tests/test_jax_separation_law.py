@@ -60,17 +60,28 @@ def test_a_stored_law_has_the_peak_of_the_search(centre):
 
 @pytest.mark.parametrize(
     'extreme',
-    [{'viscosity_liquid': 1e-12}, {'phi_visc_single': 0.94}],
-    ids=['thin melt', 'viscosity switch near the liquidus'],
+    [
+        {'viscosity_liquid': 0.99e-10},
+        {'phi_visc_single': np.nextafter(0.5, 1.0)},
+        {'matprop_smooth_width': 0.051},
+    ],
+    ids=['thin melt', 'viscosity switch above 0.5', 'broad smoothing'],
 )
 def test_a_law_that_the_stored_form_does_not_hold_is_searched_in_full(extreme):
     """The stored law needs a viscosity above the floor of the settling speed (1e-10 Pa s) and no
-    step of the viscosity near the peak, so ``phi_visc_single`` must be at most 0.5. Outside these
-    limits the mesh gets no stored law, and each evaluation searches the full one."""
+    step of the viscosity near the peak: ``phi_visc_single`` is at most 0.5 and the smoothing
+    width at most 0.05. Outside these limits the mesh gets no stored law, and each evaluation
+    searches the full one."""
     eos, mesh = entropy_eos_jax(), make_mesh(N=N)
-    assert phase.with_separation_peak(mesh, eos, _params()).separation_table is not None
-    found = phase.with_separation_peak(mesh, eos, _params(**extreme))
+    limits = _params(viscosity_liquid=1e-10, phi_visc_single=0.5, matprop_smooth_width=0.05)
+    assert phase.with_separation_peak(mesh, eos, limits).separation_table is not None
+    params = _params(**extreme)
+    found = phase.with_separation_peak(mesh, eos, params)
     assert found.separation_table is None and found.separation_peak is None
+    law = phase.separation_law(eos, params, mesh, SOLID)
+    peak = phase._find_peak(eos, params, mesh, SOLID)
+    np.testing.assert_allclose(peak, peak_melt_fraction(law, N - 1, xp=jnp), rtol=1e-12)
+    assert np.all(np.asarray(peak) > 0.4)
 
 
 @pytest.mark.physics_invariant
@@ -98,9 +109,40 @@ def test_the_flux_has_the_slopes_of_its_law_in_every_argument():
             assert np.count_nonzero(exact) >= 3
 
 
+@pytest.mark.physics_invariant
+def test_the_flux_has_the_slopes_of_each_other_argument_alone():
+    """The slopes in a common factor on the peak, on the tables, on the parameters or on the mesh
+    equal those of the flux function without its own rule, also when nothing else changes. The
+    flux goes with the square of the grain size."""
+    eos, params, mesh = entropy_eos_jax(), _params(), make_mesh(N=N)
+    cells = [jnp.full(N - 1, 0.9), jnp.full(N - 1, 0.2), SOLID]
+    fixed = (jnp.full(N - 1, 0.7), eos, params, mesh)
+
+    def slope(flux, i):
+        def scaled(factor):
+            by_factor = jax.tree.map(lambda x: x * factor, fixed[i])
+            return flux(cells, *fixed[:i], by_factor, *fixed[i + 1 :])
+
+        return np.asarray(jax.jacfwd(scaled)(1.0))
+
+    for i in range(len(fixed)):
+        exact = slope(phase._flux_between_cells, i)
+        np.testing.assert_allclose(slope(phase._separation_flux, i), exact, rtol=1e-10)
+        assert np.count_nonzero(exact) >= 3
+
+    def by_grain(size):
+        grains = eqx.tree_at(lambda p: p.grain_size, params, size)
+        return phase._separation_flux(cells, fixed[0], eos, grains, mesh)
+
+    size = params.grain_size
+    np.testing.assert_allclose(
+        jax.jacfwd(by_grain)(size), 2.0 * by_grain(size) / size, rtol=1e-10
+    )
+
+
 def test_without_separation_the_flux_and_its_slopes_are_0():
     """With separation off the flux is 0 with slopes of 0, also at a solid viscosity that is not
-    finite, where the law has none."""
+    finite, where the law has none, and for cells in single precision."""
     eos, mesh, x = entropy_eos_jax(), make_mesh(N=N), jnp.full(N - 1, 0.5)
     cells = [x, 0.9 * x, jnp.full(N - 1, jnp.nan)]
 
@@ -111,6 +153,8 @@ def test_without_separation_the_flux_and_its_slopes_are_0():
     assert np.all(np.asarray(flux(cells, off)) == 0.0)
     assert all(np.all(np.asarray(s) == 0.0) for s in jax.jacrev(flux)(cells, off))
     assert np.all(np.isnan(flux(cells, _params())))
+    single = [c.astype(jnp.float32) for c in cells]
+    assert np.all(np.asarray(flux(single, off)) == 0.0)
 
 
 def test_a_clear_drops_the_programs_of_the_separation_law():
