@@ -6715,7 +6715,7 @@ class EntropySolver:
         if sol.t is not None:
             sol.tau = np.asarray(sol.t, dtype=float) * t_ref  # yr after the call start
             sol.t = start_time + sol.tau
-        if 'segments' in sol:
+        if sol.get('segments'):
             sol.segments = [(start_time + t, *rest) for t, *rest in sol.segments]
         if sol.y is not None:
             sol_y = np.asarray(sol.y, dtype=float)

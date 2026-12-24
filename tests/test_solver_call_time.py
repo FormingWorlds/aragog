@@ -8,6 +8,7 @@ the events and the returned times keep the absolute time.
 from __future__ import annotations
 
 import math
+import re
 from types import SimpleNamespace
 
 import numpy as np
@@ -228,7 +229,7 @@ def test_a_burst_of_short_steps_is_the_same_at_each_start_time(
 @pytest.mark.smoke
 @pytest.mark.reference_pinned
 @pytest.mark.parametrize('path', PATHS)
-def test_decay_heat_sets_the_absolute_time_of_an_entropy_cap(eos, path):
+def test_decay_heat_sets_the_absolute_time_of_an_entropy_cap(eos, path, caplog):
     """Without transport each cell obeys ``T dS = H(t) dt``, so the cap of 50 J/kg/K fires at the
     time when the decay heat since 4.5e9 yr equals ``int T dS`` of the coldest cell. The heat has
     a half-life of 1e3 yr: heating that counts from the call start overflows, and heating held
@@ -252,8 +253,10 @@ def test_decay_heat_sets_the_absolute_time_of_an_entropy_cap(eos, path):
     s = es.EntropySolver(p, entropy_eos=eos)
     s.initialize()
     s.set_initial_entropy(S0)
-    _use(s, path).solve()
+    with caplog.at_level('INFO'):
+        _use(s, path).solve()
     sol, out = s._solution, s.get_state()
+    assert re.search(r'fired at t=4\.500e\+09 yr', caplog.text)
 
     def heat(P):  # int T dS [J/kg] of a cell from S0 to the cap
         T = lambda S: float(np.ravel(eos.temperature(np.array([P]), np.array([S])))[0])  # noqa: E731

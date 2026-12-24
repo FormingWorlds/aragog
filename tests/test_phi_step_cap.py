@@ -520,14 +520,14 @@ def test_source_logs_cap_fire_in_physical_time():
     src = (REPO_ROOT / 'solver' / 'entropy_solver.py').read_text()
     # The marker lives on the result object.
     assert "getattr(sol, 'cap_fired'" in src
-    # The log uses ``sol.t[-1]`` AFTER the ``sol.t * t_ref`` rescale.
-    rescale_idx = src.find('sol.t = np.asarray(sol.t, dtype=float) * t_ref')
+    # The log uses ``sol.t[-1]`` AFTER the rescale to the absolute time in years.
+    rescale_idx = src.find('sol.t = start_time + sol.tau')
     log_idx = src.find("'%s cap: CVODE rootfn fired")
     assert rescale_idx > 0, 't_ref rescale not found'
     assert log_idx > 0, 'physical-time cap-fire log not found'
     assert log_idx > rescale_idx, 'cap-fire log must come AFTER the nondim->physical rescale'
     # The scipy fallback path also rescales its event time via t_ref
-    # (the event captures nondim t; physical = t × t_ref).
+    # (the event captures nondim t after the call start; physical = start_time + t × t_ref).
     assert 'sol.t_events[0][0]' in src
     assert 'event fired at' in src
 
