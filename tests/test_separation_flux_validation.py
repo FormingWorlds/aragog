@@ -397,8 +397,9 @@ def test_the_jax_factory_replaces_the_peak_of_another_law(rheology, drag, stored
     ('rheology', 'drag'), [(False, 'mixture'), (True, 'melt'), (True, 'mixture')]
 )
 def test_a_rate_takes_3_values_of_the_law_at_each_face(rheology, drag):
-    """A rate and a Jacobian of the CVODE path evaluate the law of a face at the peak and at the
-    2 cells only, also where the law follows the solid viscosity of the state."""
+    """A rate of the CVODE path evaluates the law of a face at the peak and at the 2 cells only,
+    also where the law follows the solid viscosity of the state. A Jacobian does this twice, for
+    the slopes in the cells and in the tables, whatever its number of rows."""
     pytest.importorskip('jax')
     import aragog.jax.phase as module
     from aragog.solver.cvode_jax import build_jax_rhs_and_jacobian, clear_jit_cache
@@ -426,7 +427,7 @@ def test_a_rate_takes_3_values_of_the_law_at_each_face(rheology, drag):
         assert rhs(0.0, y, np.empty(n)) == 0
         assert sum(values) == 3
         assert jac(0.0, y, None, np.empty((n, n))) == 0
-    assert sum(values) == 6
+    assert sum(values) == 3 + 6
 
 
 @pytest.mark.parametrize(
