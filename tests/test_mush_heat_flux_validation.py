@@ -469,7 +469,7 @@ def test_two_parcels_in_the_spider_mush(validation_plot):
         ax.plot(x, both / scale, '--', label=r'$J_q + T\,\Delta S\,J_{cm}$')
         ax.plot(x, parcels / scale, 'o', fillstyle='none', label='parcels')
         ax.set_xlabel(r'entropy gradient $S^\prime / |A|$')
-        ax.set_ylabel(r'upward heat flux $F / (\rho\,\kappa\,T\,|A|)$')
+        ax.set_ylabel(r'upward flux / $\rho\,\kappa\,T\,|A|$')
         opaque_legend(ax, loc='upper right')
         return _checked(fig)
 
