@@ -106,11 +106,13 @@ and all heat made in the shell leaves through the surface: the surface heat flux
 
 **Why this check exists.** The case above uses a made-up cooling rate. In a coupled run the melt and the crystals separate, the atmosphere changes the flux, and the mesh follows the mass. This case shows that the rule also holds there.
 
-**What it tests.** A PROTEUS run of an Earth-mass planet at 1 au from its star develops a stable layer below its top cell between 565,594 and 569,594 years. The run was repeated from the first of these times for 34,400 years, once with Aragog as it is and once with a line through the top 2 cells. The test reads the stored entropy of all 79 cells of both runs. It builds the mesh of the run and the part of its entropy tables near the surface, and computes the surface temperature with the Aragog functions.
+**What it tests.** A PROTEUS run of an Earth-mass planet at 1 au from its star develops a stable layer below its top cell between 565,594 and 569,594 years. The run was repeated from the first of these times for 34,400 years with 2 builds of Aragog. Both builds contain the flux that separates melt and crystals, in the form where a cell gives away only a phase that it holds. The builds differ only in the surface node: one follows the rule, the other extends the line through the top 2 cells. The test reads the stored entropy of all 79 cells of both runs. It builds the mesh of the run and the part of its entropy tables near the surface, and computes the surface temperature with the Aragog functions.
 
 **How we know the right answer.** The surface must change its temperature as the top cell does at the surface pressure, $T(P_s, S)$ with $S$ the entropy of the top cell.
 
 **Why it matters.** The atmosphere module reads this temperature in each step, so an error here changes the heat loss of the planet.
+
+**What this check does not show.** The test takes the stored entropy and checks the surface temperature that follows from it. It does not check the solver that made the entropy.
 
 ![Change of the surface temperature in 2 coupled runs from the same start, and of the temperature of the top cell, against time](../assets/validation/surface_node_coupled_run.svg#only-light){ width="80%" }
 ![Change of the surface temperature in 2 coupled runs from the same start, and of the temperature of the top cell, against time](../assets/validation/surface_node_coupled_run_dark.svg#only-dark){ width="80%" }
@@ -124,6 +126,7 @@ The energy balance of the solver closed to rounding in both runs. Its stored res
     - Tolerance: 0.1 K for the change of the surface temperature; 10⁻³ K between the computed surface temperature and the `T_magma` of each run.
     - Energy (stored values, not a new solve): the summed solver residual with the rule is not larger than with the line, and that is below 10⁻¹⁵ of the heat loss.
     - Discrimination: the run with the extended line leaves the top cell by more than 0.1 K in every row after the start.
+    - Builds: the line is commit [d23f0797](https://github.com/FormingWorlds/aragog/commit/d23f0797af7fdd698d32d0a2e4cd17a8b31c299d); the rule is the same commit merged with [94db7f69](https://github.com/FormingWorlds/aragog/commit/94db7f69bde691477187ab1204a0ef4a089e94c9), a merge without conflicts.
     - Data: `tests/validation/data/surface_node_stable_layer_run.npz`, with its provenance beside it.
     - Test id: `tests/test_top_node_validation.py::test_the_surface_of_a_coupled_run_follows_its_top_cell`
     - Command: `pytest tests/test_top_node_validation.py -k coupled_run` (add `--validation-plots` to write the plot pair)

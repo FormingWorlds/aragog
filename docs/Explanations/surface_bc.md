@@ -36,7 +36,7 @@ With `top_node = "limited"` a falling line is shortened near the lower edge of t
 
 The entropy rises towards the surface when a stable layer lies below the top cell. When the cells below cool, the line gets steeper, and it would warm the surface by $D\,T / c_p$ although no cell warms ($T$ \[K\] the temperature, $c_p$ \[J/kg/K\] the heat capacity). But a top cell that loses its heat at the surface mixes, so its surface cannot have a higher entropy than the cell. The rule does not read the sign of the surface flux.
 
-In mode 4 the surface node sets `T_magma`, which PROTEUS gives to the atmosphere module; the flux stays the prescribed one. A live [surface lid](surface_lid.md) changes both: on a mush base `T_magma` is a blend with the temperature of the lid base, and under a held surface temperature the lid computes its own heat loss. In mode 1 it also sets the grey-body flux. The stagnant-lid parameters of the [solid rheology](solid_state_convection.md) read the same temperature.
+In mode 4 the surface node sets `T_magma`, which PROTEUS gives to the atmosphere module; the flux stays the prescribed one. In mode 1 the surface node sets `T_magma` and also the grey-body flux. A live [surface lid](surface_lid.md) changes both the temperature and the flux: on a mush base `T_magma` is a blend with the temperature of the lid base, and under a held surface temperature the lid computes its own heat loss. The stagnant-lid parameters of the [solid rheology](solid_state_convection.md) read the same temperature.
 
 ### Known limit
 

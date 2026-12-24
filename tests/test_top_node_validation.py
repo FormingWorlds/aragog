@@ -274,7 +274,7 @@ def test_a_conductive_shell_in_mode_1_settles_with_a_warm_top_cell(constant_prop
     s.solve()
     out = s.get_state()
     L = R_OUT - float(s._r_stag_flat[-1])
-    warm = T_SHELL * np.expm1(ALPHA * G * L / C_P)  # 19.8 K
+    warm = T_SHELL * np.expm1(ALPHA * G * L / C_P)  # 19.7 K
     T_cell = _at(constant_property_eos.temperature, s._P_stag_flat[-1], out.S_final[-1])
     assert out.T_magma == pytest.approx(T_SHELL, abs=0.01)
     assert T_cell - T_SHELL == pytest.approx(warm, rel=0.01)
