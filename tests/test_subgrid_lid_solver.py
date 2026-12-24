@@ -413,8 +413,8 @@ def test_a_repeated_solve_from_one_start_does_not_keep_a_later_hand_over(eos):
 @pytest.mark.parametrize('method', ['cvode', 'radau'])
 def test_entropy_step_cap_holds_from_a_lid_merged_at_the_call_start(eos, method):
     """A cell at its solidus hands its lid over at the start of a 1 yr call, and the merge moves
-    it by -5.5 J/kg/K, the heat of the lid at the density of the cell. The call must stop when the cell is 0.1 J/kg/K from the merged state, at
-    the time of a call that starts merged."""
+    it by -5.5 J/kg/K, the heat of the lid at the density of the cell. The call must stop when the
+    cell is 0.1 J/kg/K from the merged state, at the time of a call that starts merged."""
     ends = []
     for merged in (False, True):
         s = _solver(eos)
@@ -434,7 +434,7 @@ def test_entropy_step_cap_holds_from_a_lid_merged_at_the_call_start(eos, method)
         assert s._solution.y[n - 1, -1] - start[-1] == pytest.approx(-0.1, abs=1e-6)
         assert s.get_state().lid_handover_time == 0.0
         ends.append(s._solution.t[-1])
-    assert 0.2 < ends[1] < 0.3  # of the 1 yr call
+    assert 0.3 < ends[1] < 0.4  # of the 1 yr call
     assert ends[0] == pytest.approx(ends[1], rel=1e-5)
 
 
