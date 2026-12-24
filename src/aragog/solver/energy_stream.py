@@ -220,11 +220,11 @@ def feed(consumers, t_pts, y_pts, change=None, tau=None) -> None:
     if y_pts.ndim == 1:
         y_pts = y_pts.reshape(-1, 1)
     for a in range(0, t_pts.size, CHUNK):
-        b = a + CHUNK
-        c = None if change is None else change[:, a:b]
-        d = None if tau is None else tau[a:b]
+        chunk = slice(a, a + CHUNK)
+        delta = None if change is None else change[:, chunk]
+        elapsed = None if tau is None else tau[chunk]
         for consumer in consumers:
-            consumer.add(t_pts[a:b], y_pts[:, a:b], c, d)
+            consumer.add(t_pts[chunk], y_pts[:, chunk], delta, elapsed)
 
 
 def stored_errors(stream) -> list[tuple[str, Exception]]:
@@ -257,19 +257,21 @@ def _stag_entropies(s: EntropySolver, y: npt.NDArray) -> npt.NDArray:
 class TableGuard:
     """First node with a cell entropy outside the EOS tables (``EntropySolver._eos_table_failure``).
 
-    ``bad`` holds its time [yr] and message; with ``strict_accepted_range`` on, ``error`` also
-    holds the ``AcceptedStateRangeError`` the solve raises.
+    ``bad`` holds its time [yr] after the call start and its message; with
+    ``strict_accepted_range`` on, ``error`` also holds the ``AcceptedStateRangeError`` the solve
+    raises.
     """
 
     def __init__(self, solver: EntropySolver):
         self.s = solver
-        self.t0 = None
+        self.tau0 = None
         self.bad = None
         self.error: Exception | None = None
 
     def add(self, t, y, change=None, tau=None) -> None:
-        if self.t0 is None and t.size:
-            self.t0 = float(t[0])
+        tau = t if tau is None else tau
+        if self.tau0 is None and t.size:
+            self.tau0 = float(tau[0])
         eos = self.s.entropy_eos
         if self.bad is not None or eos is None:
             return
@@ -282,13 +284,13 @@ class TableGuard:
         if cols.size:
             k = int(cols[0])
             node = int(np.flatnonzero(bad[:, k])[0])
-            tk = float(t[k])
-            where = 'at the call start, a shorter step does not help' if tk == self.t0 else ''
+            at_start = tau[k] == self.tau0
+            where = 'at the call start, a shorter step does not help' if at_start else ''
             msg = (
                 f'EOS table guard: cell {node} entropy {S[node, k]:.6g} J/kg/K outside the EOS '
-                f'tables [{s_min:.3f}, {s_max:.3f}] J/kg/K at t={tk:.6e} yr {where}'
+                f'tables [{s_min:.3f}, {s_max:.3f}] J/kg/K at t={t[k]:.6e} yr {where}'
             ).rstrip()
-            self.bad = (tk, msg)
+            self.bad = (float(tau[k]), msg)
             if self.s.parameters.solver.strict_accepted_range:
                 self.error = AcceptedStateRangeError(msg)
 
@@ -387,7 +389,7 @@ class CMBLedger:
         self.tol = getattr(solver, '_call_tol', None)  # set by solve()
         self.error: Exception | None = None
         self.n = self.n_slots = 0
-        self.t0 = self.t1 = self.T0 = self.T1 = math.nan
+        self.t1 = self.tau0 = self.tau1 = self.T0 = self.T1 = math.nan
         self.sw_max = self.rel = -math.inf
         self.excluded = False
         self.scale = self.q2 = self.d_max = 0.0
@@ -405,11 +407,13 @@ class CMBLedger:
             return
         from aragog.solver.entropy_solver import CMBClosureError
 
+        tau = t if tau is None else tau
         n0 = self.n
         self.n += t.size
         if n0 == 0:
-            self.t0, self.n_slots = float(t[0]), y.shape[0]
-        self.t1 = float(t[-1])  # the call span counts every node, also after a slope fault
+            self.tau0, self.n_slots = float(tau[0]), y.shape[0]
+        # the call span counts every node, also after a slope fault
+        self.t1, self.tau1 = float(t[-1]), float(tau[-1])
         if self.error is not None:
             return
 
@@ -453,8 +457,7 @@ class CMBLedger:
             self.d_max = max(self.d_max, float(np.max(np.abs(d - self.d0))))
             self.d1 = float(d[-1])
         else:
-            t_s = (t if tau is None else tau) * SECS_PER_YEAR
-            p = np.asarray(p, dtype=float)
+            t_s, p = tau * SECS_PER_YEAR, np.asarray(p, dtype=float)
             even = (np.arange(n0, n0 + t.size) % 2) == 0
             te, pe = t_s[even], p[even]
             ts_all, p_all = t_s, p
@@ -474,7 +477,7 @@ class CMBLedger:
 
         s = self.s
         s.cmb_ledger = None
-        if self.ev is None or self.tol is None or self.n < 2 or not self.t1 > self.t0:
+        if self.ev is None or self.tol is None or self.n < 2 or not self.tau1 > self.tau0:
             return
         if self.error is not None:
             raise self.error
@@ -636,7 +639,7 @@ class EnergyQuadrature:
         if self.ledger is not None:
             if self.core:
                 d = change[self.top] - self.first[2][self.top]
-                self.ledger.add(t, y, d=d)
+                self.ledger.add(t, y, d=d, tau=tau)
             else:
                 self.ledger.add(t, y, p=P[:, 1], tau=tau)
         self._sum(t if tau is None else tau, change, P, c_eff)

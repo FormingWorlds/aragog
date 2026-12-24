@@ -1413,7 +1413,7 @@ class SolverOutput:
     # when the mantle is cooling.
     step_dE_state_heat_J: float
 
-    dt_actual: float  # actual integration time [yr]
+    dt_actual: float  # integration time [yr]; 0 when the end rounds to the start time
     time: float  # absolute time of the returned state [yr], the last output time reached
     status: int  # 0 success, 1 stop at a step-cap event, any other value failure
 
@@ -5143,6 +5143,11 @@ class EntropySolver:
         the scipy ``EntropySolver`` lives only to hold Parameters / BC
         state — its ``solve()`` is never invoked, so ``_solution`` is
         never set. Callers already handle ``sol is None``.
+
+        The times ``t`` and those in ``energy_trace``, ``segments`` and ``t_events`` are
+        absolute [yr]. ``tau`` and ``trace_tau`` hold the times of ``t`` and ``energy_trace``
+        after the call start [yr], which stay distinct where the float spacing of the absolute
+        time is larger than a step.
         """
         return getattr(self, '_solution', None)
 
@@ -5898,8 +5903,9 @@ class EntropySolver:
         Raises
         ------
         ValueError
-            When the JAX CVODE factory disagrees with the initialised onset law or CMB
-            rule, or uses a prescribed CMB flux with energy_balance.
+            When the start or end time is not finite, or the JAX CVODE factory disagrees with
+            the initialised onset law or CMB rule, or uses a prescribed CMB flux with
+            energy_balance.
         CMBLedgerMissError
             When the call misses the ledger at an rtol below 10 times the repeat rtol, or its
             repeat is not kept.
@@ -6056,8 +6062,10 @@ class EntropySolver:
         self._lid_T_m0 = None
         if _lid_slots(self) and self._lid_open_part() is not None:
             self._set_lid_open_reference(self._S0)
-        start_time = self.parameters.solver.start_time
-        end_time = self.parameters.solver.end_time
+        start_time = float(self.parameters.solver.start_time)
+        end_time = float(self.parameters.solver.end_time)
+        if not math.isfinite(end_time - start_time):
+            raise ValueError(f'start_time {start_time} and end_time {end_time} must be finite')
         # Absolute tolerance floor (1e-8) matches SPIDER's atol=rtol.
         # Tight tolerance is necessary to resolve the crystallisation
         # front and prevent cumulative integration error during long
@@ -6358,12 +6366,13 @@ class EntropySolver:
         # solidification.
         atol_nd = atol / _state_scale
 
+        def absolute(t_nd):
+            """Absolute time [yr] of a nondimensional time after the call start."""
+            return start_time + t_nd * t_ref
+
         def _rhs_nondim(t_nd, y_nd):
             """Nondim wrapper: scale state to physical, call physics, scale RHS back."""
-            dydt_phys = self._dSdt_single(
-                start_time + t_nd * t_ref,
-                y_nd * _state_scale + _offset,
-            )
+            dydt_phys = self._dSdt_single(absolute(t_nd), y_nd * _state_scale + _offset)
             return dydt_phys * _rhs_scale
 
         logger.info(
@@ -6389,13 +6398,11 @@ class EntropySolver:
         ):
 
             def lid_g(t_nd, y_nd):
-                return self._lid_root_value(
-                    start_time + t_nd * t_ref, y_nd * _state_scale + _offset
-                )
+                return self._lid_root_value(absolute(t_nd), y_nd * _state_scale + _offset)
 
             def lid_merge_nd(t_nd, y_nd):
                 y_new, resid = self._lid_merge(y_nd * _state_scale + _offset)
-                self._lid_handover_time = float(start_time + t_nd * t_ref)
+                self._lid_handover_time = float(absolute(t_nd))
                 logger.info(
                     'sub-grid lid handed over to the mesh at t=%.6e yr (merge residual %.2e)',
                     self._lid_handover_time,
@@ -6578,8 +6585,7 @@ class EntropySolver:
                     try:
                         y = np.asarray(y_nd, dtype=float) * _state_scale + _offset
                         S = y[:n_s]
-                        dSdt = np.asarray(self._dSdt_single(start_time + t_nd * t_ref, y))
-                        dSdt = dSdt.ravel()[:n_s]
+                        dSdt = np.asarray(self._dSdt_single(absolute(t_nd), y)).ravel()[:n_s]
                         rho = np.asarray(self.entropy_eos.density(self._P_stag_flat, S)).ravel()
                         h = _rate_phase_boundary_max_step(
                             np.append(S, S[0]),
@@ -6715,8 +6721,12 @@ class EntropySolver:
         if sol.t is not None:
             sol.tau = np.asarray(sol.t, dtype=float) * t_ref  # yr after the call start
             sol.t = start_time + sol.tau
+            if sol.status == 0 and sol.t.size and sol.tau[-1] > 0.0 and sol.t[-1] == start_time:
+                sol.status = 1  # a root that rounds to the start: no advance for the caller
         if sol.get('segments'):
             sol.segments = [(start_time + t, *rest) for t, *rest in sol.segments]
+        if sol.get('t_events') is not None:
+            sol.t_events = [absolute(t) for t in sol.t_events]
         if sol.y is not None:
             sol_y = np.asarray(sol.y, dtype=float)
             if sol_y.ndim == 2:
@@ -6763,9 +6773,9 @@ class EntropySolver:
                 return self.solve(
                     _start=last_accepted,
                     _floor_discard=(
-                        f'EOS floor: the root of level S_min {floor["floor_level"] - S_tab:+.3e} '
-                        f'J/kg/K fell at the call start t={start_time:.9g} yr; the call does not '
-                        'advance'
+                        f'EOS floor: with level S_min {floor["floor_level"] - S_tab:+.3e} '
+                        f'J/kg/K the call stopped {sol.tau[-1]:.6g} yr after its start, which '
+                        f'rounds to the start time {start_time:.9g} yr; the call does not advance'
                     ),
                 )
 
@@ -6821,7 +6831,7 @@ class EntropySolver:
             and len(sol.t_events) > 0
             and len(sol.t_events[0]) > 0
         ):
-            t_event_phys = start_time + float(sol.t_events[0][0]) * t_ref
+            t_event_phys = float(sol.t_events[0][0])
             event_label = getattr(events[0], 'binding_cap', None) if events else None
             if event_label is None:
                 logger.info(
@@ -6874,12 +6884,12 @@ class EntropySolver:
 
         guard = None if stream is None else stream.guard
         if not _status_failed(sol.status) and (bad := self._eos_table_failure(sol, guard)):
-            t_bad, sol.message = bad
-            keep = sol.t < t_bad
+            tau_bad, sol.message = bad
+            keep = sol.tau < tau_bad
             keep[0] = True  # a failed call holds the states before the first one outside
             sol.t, sol.tau, sol.y = sol.t[keep], sol.tau[keep], sol.y[:, keep]
-            sol.pop('energy_trace', None)
-            sol.pop('energy_change', None)
+            for name in ('energy_trace', 'energy_change', 'trace_tau'):
+                sol.pop(name, None)
             sol.status, sol.success, sol.cvode_flag_name = -1, False, 'EOS_TABLE_GUARD'
             # the cut removed any hand-over of this call
             if self._n_lid and sol.y[-2, -1] != 0.0:
@@ -6981,9 +6991,10 @@ class EntropySolver:
         Returns
         -------
         tuple of (float, str), or None
-            Time [yr] of the first state outside and the failure message; None when every state
-            lies inside ``[S_min, S_max]`` of the tables, within ``_EOS_TABLE_TOL``, and for a
-            call the guard does not judge.
+            Time [yr] after the call start of the first state outside (absolute for a result
+            without ``tau``) and the failure message; None when every state lies inside
+            ``[S_min, S_max]`` of the tables, within ``_EOS_TABLE_TOL``, and for a call the
+            guard does not judge.
         """
         eos = self.entropy_eos
         tau = sol.get('tau', sol.t)
@@ -6997,7 +7008,9 @@ class EntropySolver:
             return None
         if guard is None:
             guard = TableGuard(self)
-            feed([guard], *(sol.get('energy_trace') or (sol.t, sol.y)))
+            trace = sol.get('energy_trace')
+            taus = sol.get('trace_tau' if trace else 'tau')
+            feed([guard], *(trace or (sol.t, sol.y)), tau=taus)
         if guard.error is not None:
             raise guard.error
         return guard.bad
@@ -8049,7 +8062,7 @@ class EntropySolver:
             # comments and docs/Explanations/energy_diagnostics.md).
             step_dE_compression_J=float(getattr(self, '_last_compression_J', 0.0)),
             step_dE_state_heat_J=step_integrals['state_heat'],
-            dt_actual=float(tau[-1] - tau[0]),
+            dt_actual=float(tau[-1] - tau[0]) if sol.t[-1] > sol.t[0] else 0.0,
             time=float(sol.t[-1]),
             status=sol.status,
             cvode_flag=int(getattr(sol, 'cvode_flag', 0)),
