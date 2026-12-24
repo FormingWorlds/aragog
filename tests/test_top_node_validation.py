@@ -1,11 +1,11 @@
 """Validation of the surface temperature above a stable layer: a top cell of constant entropy over
-cooling cells, and a conductive shell in radiative balance."""
+cooling cells, 35,000 yr of a coupled run, and a conductive shell in radiative balance."""
 
 from __future__ import annotations
 
 import numpy as np
 import pytest
-from scipy.constants import Julian_year
+from scipy.constants import Julian_year, Stefan_Boltzmann
 
 from aragog.eos.entropy import EntropyEOS
 from aragog.solver.entropy_solver import EntropySolver
@@ -22,11 +22,6 @@ TOL = 1.0e-3  # [K]
 
 def _at(table, P, S):
     return float(np.ravel(table(P, S))[0])
-
-
-def _extrapolated(mesh, S):
-    """Surface entropy from a line through the top 2 cells [J/kg/K]."""
-    return S[-1] + 0.5 * mesh.top_ratio * (S[-1] - S[-2])
 
 
 def _cooled_below(eos, years):
@@ -65,7 +60,7 @@ def test_the_surface_keeps_its_temperature_while_the_cell_below_cools(validation
         assert S[-2] - S_0 == pytest.approx(-RATE * years, rel=1e-2)
         assert out.T_magma == pytest.approx(T_0, abs=TOL)
         # The extrapolated surface misses the target by D T / c_p.
-        S_x = _extrapolated(mesh, S)
+        S_x = float(mesh.quantity_at_basic_nodes(S)[-1])
         warm = _at(eos.temperature, P, S_x) - T_0
         assert warm == pytest.approx((S_x - S_0) * T_0 / c_p, rel=0.01)
         assert warm > 100 * TOL
@@ -89,13 +84,26 @@ def test_the_surface_keeps_its_temperature_while_the_cell_below_cools(validation
     validation_plot(figure, 'surface_node_stable_layer')
 
 
-T_SHELL, ALPHA, C_P, RHO, G = (
-    1600.0,
-    4.0e-5,
-    1000.0,
-    4000.0,
-    9.81,
-)  # K, 1/K, J/kg/K, kg/m3, m/s2
+PROPERTIES = ('temperature', 'heat_capacity', 'density', 'thermal_exp', 'adiabat_temp_grad')
+
+
+def _write_tables(folder, P, phases, boundaries):
+    """Tables of the 2 ``phases`` (name: entropy grid, values per property) and the phase
+    ``boundaries`` (name: pressure, entropy) in the layout that ``EntropyEOS`` reads."""
+    for phase, (S, values) in phases.items():
+        for name in PROPERTIES:
+            write_ps_table(folder / f'{name}_{phase}.dat', P, S, values[name])
+    for name, (P_b, S_b) in boundaries.items():
+        rows = '\n'.join(f'{p:.17g} {s:.17g}' for p, s in zip(P_b, S_b))
+        (folder / f'{name}_P-S.dat').write_text(f'# 5 {len(P_b)}\n#\n#\n#\n# 1 1\n{rows}\n')
+    return EntropyEOS(folder)
+
+
+T_SHELL = 1600.0  # [K]
+ALPHA = 4.0e-5  # thermal expansivity [1/K]
+C_P = 1000.0  # [J/kg/K]
+RHO = 4000.0  # [kg/m^3]
+G = 9.81  # gravity [m/s^2]
 R_OUT, DEPTH = 6.371e6, 2.5e5  # outer radius and thickness of the shell [m]
 
 
@@ -118,13 +126,26 @@ def constant_property_eos(tmp_path_factory):
         'thermal_exp': np.full_like(T, ALPHA),
         'adiabat_temp_grad': ALPHA * T / (RHO * C_P),
     }
-    for phase in ('solid', 'melt'):
-        for name, values in tables.items():
-            write_ps_table(d / f'{name}_{phase}.dat', P, S, values)
-    for name, s0 in (('solidus', 3000.0), ('liquidus', 4000.0)):
-        rows = '\n'.join(f'{p:.17g} {s0:.17g}' for p in P)
-        (d / f'{name}_P-S.dat').write_text(f'# 5 {P.size}\n#\n#\n#\n# 1 1\n{rows}\n')
-    return EntropyEOS(d)
+    edges = {'solidus': (P, np.full(P.size, 3000.0)), 'liquidus': (P, np.full(P.size, 4000.0))}
+    return _write_tables(d, P, {phase: (S, tables) for phase in ('solid', 'melt')}, edges)
+
+
+def _shell(eos, n_cells, depth, years=1.0, inflow=None):
+    """A conductive shell of the thickness ``depth`` [m] at T_SHELL and its start entropy; mode 1
+    with surroundings at T_SHELL, or mode 4 with the ``inflow`` [W/m^2] of heat."""
+    p = _build_mushy_parameters(solver_method='cvode', n_nodes=n_cells + 1, end_time=years)
+    p.mesh.outer_radius, p.mesh.inner_radius = R_OUT, R_OUT - depth
+    p.mesh.mass_coordinates = False
+    p.mesh.surface_density, p.mesh.gravitational_acceleration = RHO, G
+    p.mesh.adiabatic_bulk_modulus = 1.0e15  # [Pa]; constant density to 1e-5
+    bc = p.boundary_conditions
+    bc.equilibrium_temperature = T_SHELL
+    if inflow is not None:
+        bc.outer_boundary_condition, bc.outer_boundary_value = 4, -inflow
+    p.energy.convection, p.energy.phi_step_cap = False, 0.0
+    s = EntropySolver(p, entropy_eos=eos)
+    s.initialize()
+    return s, _shell_entropy(s._P_stag_flat)
 
 
 @pytest.mark.physics_invariant
@@ -138,16 +159,7 @@ def test_a_conductive_shell_in_radiative_balance_has_a_cold_surface_of_first_ord
     through the top 2 cells is exact here."""
     rows = []
     for n_cells in (4, 8, 16, 32):
-        p = _build_mushy_parameters(solver_method='cvode', n_nodes=n_cells + 1)
-        p.mesh.outer_radius, p.mesh.inner_radius = R_OUT, R_OUT - DEPTH
-        p.mesh.mass_coordinates = False
-        p.mesh.surface_density, p.mesh.gravitational_acceleration = RHO, G
-        p.mesh.adiabatic_bulk_modulus = 1.0e15  # [Pa]; constant density to 1e-5
-        p.boundary_conditions.equilibrium_temperature = T_SHELL
-        p.energy.convection = False
-        s = EntropySolver(p, entropy_eos=constant_property_eos)
-        s.initialize()
-        S = _shell_entropy(s._P_stag_flat)
+        s, S = _shell(constant_property_eos, n_cells, DEPTH)
         assert np.ravel(constant_property_eos.temperature(s._P_stag_flat, S)) == pytest.approx(
             T_SHELL, abs=0.05
         )
@@ -156,10 +168,10 @@ def test_a_conductive_shell_in_radiative_balance_has_a_cold_surface_of_first_ord
         L = R_OUT - float(s._r_stag_flat[-1])
         exact = T_SHELL * np.exp(-ALPHA * G * L / C_P)
         assert T_s - T_SHELL == pytest.approx(exact - T_SHELL, rel=0.01)
-        assert (
-            float(np.ravel(s.state.heat_flux)[-1]) < 0.0
-        )  # the balance is lost: heat flows in
-        T_x = _at(constant_property_eos.temperature, 0.0, _extrapolated(s.evaluator.mesh, S))
+        grey_body = Stefan_Boltzmann * (exact**4 - T_SHELL**4)  # heat flows in [W/m^2]
+        assert np.ravel(s.state.heat_flux)[-1] == pytest.approx(grey_body, rel=0.01)
+        S_x = float(s.evaluator.mesh.quantity_at_basic_nodes(S)[-1])
+        T_x = _at(constant_property_eos.temperature, 0.0, S_x)
         assert T_x == pytest.approx(T_SHELL, abs=0.01)
         rows.append((L, T_s - T_SHELL, T_x - T_SHELL))
     L, error, _ = np.array(rows).T
@@ -179,3 +191,46 @@ def test_a_conductive_shell_in_radiative_balance_has_a_cold_surface_of_first_ord
         return fig
 
     validation_plot(figure, 'surface_node_conductive_shell')
+
+
+@pytest.mark.physics_invariant
+def test_a_conductive_shell_in_mode_1_settles_with_a_warm_top_cell(constant_property_eos):
+    """The grey body brings the surface back to the temperature of the surroundings, so the error
+    of the surface node moves to the top cell, which ends too warm by the same amount."""
+    s, S = _shell(constant_property_eos, 4, DEPTH, years=100.0)
+    s.set_initial_entropy(S)
+    s.solve()
+    out = s.get_state()
+    L = R_OUT - float(s._r_stag_flat[-1])
+    warm = T_SHELL * np.expm1(ALPHA * G * L / C_P)  # 19.8 K
+    T_cell = _at(constant_property_eos.temperature, s._P_stag_flat[-1], out.S_final[-1])
+    assert out.T_magma == pytest.approx(T_SHELL, abs=0.01)
+    assert T_cell - T_SHELL == pytest.approx(warm, rel=0.01)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.reference_pinned
+def test_heat_into_a_conductive_shell_leaves_a_cold_surface_of_first_order(
+    constant_property_eos,
+):
+    """A constant flux F into a half space warms its surface by 2 F sqrt(kappa t / pi) / k, the
+    superposition of the flux k dT / sqrt(pi kappa t) after a step dT of the surface temperature
+    (Turcotte and Schubert 2014, eq. 4.116). The surface node lacks the temperature step over
+    half a cell, at most F dr / (2 k) plus that of the isothermal shell, and the error halves with
+    the cell. The line through the top 2 cells is of second order."""
+    flux, k, years, depth = 0.1, 4.0, 1.0e5, 1.0e5  # [W/m^2], [W/m/K], [yr], [m]
+    exact = 2.0 * flux / k * np.sqrt(k / (RHO * C_P) * years * Julian_year / np.pi)
+    error, line = [], []
+    for n_cells in (100, 200, 400):
+        s, S = _shell(constant_property_eos, n_cells, depth, years, inflow=flux)
+        s.set_initial_entropy(S)
+        s.solve()
+        out, L = s.get_state(), 0.5 * depth / n_cells
+        error.append(out.T_magma - T_SHELL - exact)
+        largest = flux * L / k + (T_SHELL + exact) * ALPHA * G * L / C_P
+        assert -largest < error[-1] < -0.8 * largest
+        S_x = float(s.evaluator.mesh.quantity_at_basic_nodes(out.S_final)[-1])
+        line.append(_at(constant_property_eos.temperature, 0.0, S_x) - T_SHELL - exact)
+    print('errors', error, line)
+    assert np.divide(error[:-1], error[1:]) == pytest.approx(2.0, abs=0.2)
+    assert np.divide(line[:-1], line[1:]) == pytest.approx(4.0, abs=0.6)

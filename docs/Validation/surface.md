@@ -140,14 +140,17 @@ and all heat made in the shell leaves through the surface: the surface heat flux
 
 **How to read the plot.** The vertical axis is the surface temperature minus 1600 K, whose true value is 0; the horizontal axis is the depth $L$ of the top cell centre. The line ("exact law") is the error that the rule must give, and the Aragog points must lie on it. They approach 0 as the cells get smaller. The open squares are the surface from a line through the top 2 cells, which is exact in this state.
 
-**Known limit.** The surface is 19.5 K too cold for $L$ = 31.25 km. The error halves with the cell. It needs a surface flux below about 0.003 W/m²; at larger fluxes the entropy falls towards the surface.
+**Known limit.** The surface is 19.5 K too cold for $L$ = 31.25 km. The error halves with the cell. It needs a surface flux below about 0.003 W/m²; at larger fluxes the entropy falls towards the surface. A cold surface in mode 1 also takes up heat: 17.8 kW/m² at the start on 4 cells. After 100 yr the surface is back at 1600 K, no heat flows, and the top cell stays 19.7 K too warm.
+
+The error is larger when heat flows into the shell. A second test puts 0.1 W/m² into the outer 100 km of the same shell for 10⁵ yr. Heat conducted into a half space raises its surface by $2 F \sqrt{\kappa t / \pi} / k$, 50.1 K here, with $k$ = 4 W/m/K the conductivity and $\kappa = k / (\rho c_p)$ the diffusivity. This follows from the half-space flux above by superposition. The surface node is 11.8, 6.1 and 3.1 K too cold on cells of 1000, 500 and 250 m. This error halves with the cell and stays below $F \Delta r / (2 k)$ plus the error of the isothermal shell.
 
 ??? info "Test details"
     - Reference: closed form $T \exp(-\alpha g L / c_p)$ for an isothermal hydrostatic shell with constant properties.
     - Tolerance: 1 % of the error on each grid; ratio of the errors 2.00 ± 2 % for each halving of the cell.
     - Discrimination: a line through the top 2 cells gives the shell temperature to 0.01 K, outside the tolerance of the law by a factor of at least 90.
     - Test id: `tests/test_top_node_validation.py::test_a_conductive_shell_in_radiative_balance_has_a_cold_surface_of_first_order`
-    - Command: `pytest tests/test_top_node_validation.py -k radiative_balance` (add `--validation-plots` to write the plot pair)
+    - Heat into the shell: `tests/test_top_node_validation.py::test_heat_into_a_conductive_shell_leaves_a_cold_surface_of_first_order`; half space with a constant flux, by superposition from Turcotte & Schubert (2014), eq. 4.116 (p. 189); ratio of the errors between 1.8 and 2.1 for each halving of the cell
+    - Command: `pytest tests/test_top_node_validation.py -k conductive_shell` (add `--validation-plots` to write the plot pair)
 
 ## Note: stagnant-lid benchmark states
 

@@ -177,8 +177,8 @@ def top_node_entropy(S, ratio: float, S_min: float = -np.inf, xp=np, linear=None
     is never above its cell: for ``D > 0`` (a cell below that is lower in entropy) the node is
     ``S_N``. A top cell that loses its heat at the surface mixes, so a stable layer below it
     says nothing about its upper half. In a conductive top cell near radiative balance, or with an
-    inward flux, the entropy does rise to the surface, and the node is too cold by up to
-    ``D T / c_p`` (docs/Explanations/surface_bc.md).
+    inward flux, the entropy does rise to the surface and the node is too cold, by an error of
+    first order in the cell width (docs/Explanations/surface_bc.md).
 
     For ``D <= 0`` the node is ``S_N - M(|D|, b)``, with ``b = c (S_N - S_min)`` (0 below the
     table) and the smooth minimum ``M(a, b) = a b / (a^p + b^p)^(1/p)``, ``c = TOP_NODE_SCALE``,

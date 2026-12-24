@@ -36,14 +36,14 @@ With `top_node = "limited"` a falling line is shortened near the lower edge of t
 
 The entropy rises towards the surface when a stable layer lies below the top cell. When the cells below cool, the line gets steeper, and it would warm the surface by $D\,T / c_p$ although no cell warms ($T$ \[K\] the temperature, $c_p$ \[J/kg/K\] the heat capacity). But a top cell that loses its heat at the surface mixes, so its surface cannot have a higher entropy than the cell. The rule does not read the sign of the surface flux.
 
-In mode 4 the surface node sets `T_magma`, which PROTEUS gives to the atmosphere module; the flux stays the prescribed one. In mode 1 it also sets the grey-body flux.
+In mode 4 the surface node sets `T_magma`, which PROTEUS gives to the atmosphere module; the flux stays the prescribed one. In mode 1 it also sets the grey-body flux. The stagnant-lid parameters of the [solid rheology](solid_state_convection.md) read the same temperature.
 
 ### Known limit
 
 The rule assumes that the top cell mixes. In a cell that only conducts the entropy can rise to the surface, and the surface node is then too cold:
 
-- Close to radiative balance the error is $T\,[1 - \exp(-\alpha g L / c_p)]$, with $\alpha$ \[1/K\] the thermal expansivity, $g$ \[m/s²\] the gravity and $L$ \[m\] the depth of the top cell centre. For $T$ = 1600 K, $L$ = 31.25 km, $g$ = 9.81 m/s² and $c_p$ = 1000 J/kg/K it is 19.5 K at $\alpha$ = 4 × 10⁻⁵ 1/K and 24 K at 5 × 10⁻⁵ 1/K. It halves when the cell is half as thick. It needs a surface flux below $k \alpha g T / c_p$, about 0.003 W/m² for a conductivity $k$ of 4 W/m/K.
-- When heat flows into the mantle through the surface, the top cell does not mix either. The error then grows with the flux $F$ \[W/m²\] towards $|F| L / k$, the temperature step of steady conduction through the upper half of the cell. For $F$ = -0.1 W/m² and the same cell this is 780 K. The line through the 2 cells does not resolve this layer either; thinner top cells do.
+- Close to radiative balance the error is $T\,[1 - \exp(-\alpha g L / c_p)]$, with $\alpha$ \[1/K\] the thermal expansivity, $g$ \[m/s²\] the gravity and $L$ \[m\] the depth of the top cell centre. For $T$ = 1600 K, $L$ = 31.25 km, $g$ = 9.81 m/s² and $c_p$ = 1000 J/kg/K it is 19.5 K at $\alpha$ = 4 × 10⁻⁵ 1/K and 24 K at 5 × 10⁻⁵ 1/K. It halves when the cell is half as thick. It needs a surface flux below $k \alpha g T / c_p$, about 0.003 W/m² for a conductivity $k$ of 4 W/m/K. In mode 1 the grey body turns this error into a flux: a shell in balance takes up heat, 17.8 kW/m² at the start for 1600 K and the first value of $\alpha$, until its surface is back at $T_\mathrm{eq}$. The surface is then right, and the top cell stays too warm by the same 20 K.
+- When heat flows into the mantle through the surface, the top cell does not mix either. The error then grows with the flux $F$ \[W/m²\] towards $|F| L / k$, the temperature step of steady conduction through the upper half of the cell. For $F$ = -0.1 W/m² and the same cell this is 780 K. Only thinner top cells reduce it, in proportion to their width. For $10^5$ yr of this flux into a conductive shell, top cells of 1000, 500 and 250 m give a surface that is 11.8, 6.1 and 3.1 K too cold; the line through the 2 cells misses by 2.8, 0.7 and 0.2 K there.
 
 ### Other codes
 
