@@ -42,7 +42,7 @@ def _basic(s):
     """Basic-node entropies above the CMB node (not watched by the floor) of every state after
     the call start of the last solve."""
     sol = s._solution
-    S = np.asarray(sol.y, dtype=float)[: s._n_stag, np.asarray(sol.t) > sol.t[0]]
+    S = np.asarray(sol.y, dtype=float)[: s._n_stag, sol.tau > 0.0]
     return np.asarray(s.evaluator.mesh.quantity_at_basic_nodes(S))[1:]
 
 
@@ -84,10 +84,13 @@ def _drained(
     if margin is not _UNSET and margin is not None and margin > 0.0:
         # the floor keeps basic nodes and cells in the table
         sol, S_min = s._solution, float(eos.S_min)
-        tt, ty = sol.energy_trace if method == 'cvode' else (sol.t, sol.y)
-        after = np.asarray(tt) > sol.t[0]  # the call start is the previous call's end
-        assert np.all(_basic(s) >= S_min) and np.all(_cells(s)[:, sol.t > sol.t[0]] >= S_min)
-        ty = np.asarray(ty)[: s._n_stag, after]
+        tau, ty = (
+            (sol.trace_tau, sol.energy_trace[1]) if method == 'cvode' else (sol.tau, sol.y)
+        )
+        # without the call start, the end of the previous call
+        assert np.all(_basic(s) >= S_min) and np.all(_cells(s)[:, sol.tau > 0.0] >= S_min)
+        ty = np.asarray(ty)[: s._n_stag, tau > 0.0]
+        assert ty.shape[1] > 0 or sol.tau[-1] == 0.0
         assert np.all(ty >= S_min)
         assert np.all(np.asarray(s.evaluator.mesh.quantity_at_basic_nodes(ty))[1:] >= S_min)
     return s, _floor_series(s)
@@ -590,7 +593,8 @@ def test_a_discarded_call_keeps_the_start_state_time_and_energy_ledger(
     assert len(passes) == 2 and passes[0] is None and 'discarded' in passes[1]
     z, _ = _drained(shared_eos, S0, method=method, start_time=start_time, end_time=0.0)
     assert 'put the floor entropy at S_min -' in caplog.text
-    assert re.search(r'at [0-9.e+-]+ yr after the call start', caplog.text)
+    stop = re.search(r'at ([0-9.e+-]+) yr after the call start', caplog.text)
+    assert 1.0 < float(stop.group(1)) <= 10.0
     sol, st, zt = s._solution, s.get_state(), z.get_state()
     assert sol.status == 1 and st.dt_actual == 0.0 and 'discarded' in caplog.text
     assert np.array_equal(_cells(s)[:, -1], S0) and np.all(np.asarray(sol.t) == sol.t[0])
@@ -603,30 +607,21 @@ def test_a_discarded_call_keeps_the_start_state_time_and_energy_ledger(
 def test_a_floor_stop_at_the_call_start_is_a_refusal(
     shared_eos, caplog, monkeypatch, start_time
 ):
-    """A level 1e-12 below a draining start at 1e8 yr, or at 54522722 yr, which comes back one
-    ulp later through the time scale: the scipy event stops the call at its start, which is
-    logged and returned as a refusal, not as a silent zero step. A stub moves the stopped state,
-    as a stop a few scaled-time steps after the start would: the refusal still returns the start
-    state, times and per-call energy ledger of a call with no span."""
+    """A level 1e-12 below a draining start: the scipy event stops the call less than 1e-14 yr
+    after its start, which rounds to the start time at 1e8 and 54522722 yr. That is logged and
+    returned as a refusal, not as a silent zero step: the start state, times and per-call energy
+    ledger of a call with no span."""
     monkeypatch.setattr(
         es, '_floor_start_level', lambda w, S, *_: (es._floor_entropy(w, S) - 1e-12, False)
     )
-    real = es.solve_ivp
-
-    def moved(fun, t_span, y0, **kwargs):
-        res = real(fun, t_span, y0, **kwargs)
-        if res.status == 1 and res.t[-1] == res.t[0]:
-            res.y[5, -1] += 1e-3  # the state moved while the time did not
-        return res
-
-    monkeypatch.setattr(es, 'solve_ivp', moved)
     S0 = float(shared_eos.S_min) + 400.0
     with caplog.at_level(logging.INFO):
         s, _ = _drained(shared_eos, S0, method='bdf', start_time=start_time)
     z, _ = _drained(shared_eos, S0, method='bdf', start_time=start_time, end_time=0.0)
     refusals = [r for r in caplog.records if 'the call does not advance' in r.getMessage()]
     assert s._solution.status == 1 and s.get_state().dt_actual == 0.0 and len(refusals) == 1
-    assert 'fell at the call start' in refusals[0].getMessage()
+    stop = re.search(r'stopped ([0-9.e+-]+) yr after its start', refusals[0].getMessage())
+    assert 0.0 < float(stop.group(1)) < 1e-14
     sol, st, zt = s._solution, s.get_state(), z.get_state()
     assert np.all(_cells(s)[:, -1] == S0) and np.all(np.asarray(sol.t) == sol.t[0])
     ledger = [k for k in vars(st) if k.startswith('step_dE_')]

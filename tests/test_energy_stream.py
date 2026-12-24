@@ -20,6 +20,8 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
+from hypothesis import example, given, settings
+from hypothesis import strategies as hst
 from scipy.optimize import OptimizeResult
 
 from aragog.solver import energy_stream as st
@@ -765,3 +767,30 @@ def test_stored_errors_lists_every_check_of_the_call_once():
     stream.regime = SimpleNamespace(error=err[4])
     names = ['energy replay (loop)', 'energy replay (core)', 'CMB ledger', 'table guard']
     assert st.stored_errors(stream) == list(zip([*names, 'regime check'], err))
+
+
+@settings(max_examples=200, deadline=None)
+@example(start=4.5e9, steps=[1000.0] * 17 + [1e-12], chunk=3)
+@given(
+    start=hst.floats(0.0, 1e10),
+    steps=hst.lists(hst.floats(1e-12, 1e3), min_size=2, max_size=20),
+    chunk=hst.integers(1, 8),
+)
+def test_the_node_stream_keeps_every_step_at_each_start_time(start, steps, chunk):
+    """The nodes and their times after the call start do not depend on the start time, so the
+    trapezoid weights do not either; the absolute time is the start time plus that time."""
+    t_ref, got = 0.003168808781402895, {}
+    t_nd = np.unique(np.concatenate(([0.0], np.cumsum(steps))))  # equal times mark a lid merge
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(st, 'CHUNK', chunk)
+        for t0 in (0.0, start):
+            nodes = st.SolveNodes([], t_ref, np.ones(2), np.zeros(2), 2, keep=True, t_start=t0)
+            for t in t_nd:
+                nodes.add(float(t), np.array([t, 1.0]))
+            nodes.close()
+            (t_abs, y), _, tau = nodes.kept()
+            np.testing.assert_array_equal(t_abs, t0 + tau)
+            got[t0] = (tau, y)
+    np.testing.assert_array_equal(got[start][0], got[0.0][0])
+    np.testing.assert_array_equal(got[start][1], got[0.0][1])
+    np.testing.assert_array_equal(got[0.0][0], np.unique(t_nd * t_ref))

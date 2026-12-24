@@ -814,8 +814,9 @@ def test_rate_mode_zero_span_call_returns_the_start_state(shared_eos):
 @needs_eos
 @pytest.mark.smoke
 def test_rate_mode_short_call_matches_fixed_over_the_same_span(shared_eos):
-    """A call of 1e-4 yr at 1 Gyr, whose output times are 13 float spacings of the absolute time
-    apart, completes in both modes with the same end state."""
+    """A call of 1e-4 yr at 1 Gyr, whose first output times lie at most 1 float spacing of the
+    absolute time apart, completes in both modes with the same end state after the exact
+    difference of its end and start times."""
     ends = {}
     for mode in ('fixed', 'rate'):
         s = _solver(shared_eos, mode)
@@ -823,7 +824,8 @@ def test_rate_mode_short_call_matches_fixed_over_the_same_span(shared_eos):
         S0 = np.array(s._S0, dtype=float)
         s.solve()
         assert s._solution.status == 0 and s._solution.tau.size == 65
-        assert s._solution.tau[-1] == pytest.approx(1.0e-4, abs=1.2e-7)
+        assert s._solution.tau[-1] == pytest.approx((1.0e9 + 1.0e-4) - 1.0e9, rel=1e-12)
+        assert np.diff(s._solution.t)[0] == 0.0  # the absolute times cannot resolve the grid
         ends[mode] = np.asarray(s._solution.y)[: S0.size, -1]
     np.testing.assert_array_equal(ends['rate'], ends['fixed'])
     assert np.max(np.abs(ends['rate'] - S0)) > 0.0

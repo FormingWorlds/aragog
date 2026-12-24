@@ -7,23 +7,34 @@ the events and the returned times keep the absolute time.
 
 from __future__ import annotations
 
+import json
 import math
+import platform
 import re
+from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
 import pytest
-from hypothesis import given, settings
-from hypothesis import strategies as hst
 from scipy.integrate import quad
 
 from aragog.solver import energy_stream as st
 from aragog.solver import entropy_solver as es
-from tests.conftest import EOS_DIR, entropy_eos_copy, needs_eos
+from tests.conftest import (
+    EOS_DIR,
+    assert_legend_clear,
+    entropy_eos_copy,
+    needs_eos,
+    opaque_legend,
+)
+
+pytestmark = [pytest.mark.smoke, pytest.mark.timeout(300), needs_eos]
 
 GYR = 4.5e9  # start time [yr] with a float spacing of 9.5e-7 yr
+BURST = Path(__file__).parent / 'validation/data/solver_call_time_burst.json'
 LENGTHS = (2.0**-6, 16.0)  # call lengths [yr] that add exactly to each start time
-PATHS = ['radau', *(['cvode-fixed', 'cvode-rate', 'cvode-jax'] if es._CVODE_AVAILABLE else [])]
+NUMPY_PATHS = ['radau', *(['cvode-fixed', 'cvode-rate'] if es._CVODE_AVAILABLE else [])]
+PATHS = [*NUMPY_PATHS, *(['cvode-jax'] if es._CVODE_AVAILABLE else [])]
 
 
 @pytest.fixture(scope='module')
@@ -32,7 +43,8 @@ def eos():
 
 
 def _use(s, path):
-    """Select the integrator path of ``s``; ``cvode-jax`` has the JAX callbacks of PROTEUS."""
+    """Select the integrator path of ``s``; ``cvode-jax`` has the JAX callbacks of PROTEUS, and
+    ``s.jac_times`` then holds the times [yr] at which CVODE called the JAX Jacobian."""
     en = s.parameters.energy
     en.solver_method = path.split('-')[0]
     en.use_jax_jacobian = path == 'cvode-jax'
@@ -40,7 +52,12 @@ def _use(s, path):
     if en.use_jax_jacobian:
         from tests.test_subgrid_lid_jax_rhs import _factory_rhs
 
-        s.set_jax_cvode_factory(lambda scales, core_bc: _factory_rhs(s, None)[:2])
+        def factory(scales, core_bc):
+            rhs, jac = _factory_rhs(s, None)[:2]
+            s.jac_times = []
+            return rhs, lambda t, *a: s.jac_times.append(t * scales.t_ref) or jac(t, *a)
+
+        s.set_jax_cvode_factory(factory)
     s.keep_energy_trace = True
     return s
 
@@ -86,6 +103,8 @@ def _mush(eos, path, start, length, S0, n_nodes=8, absolute=False):
     if absolute:
         _on_the_absolute_clock(s)
     s.solve()
+    if path == 'cvode-jax' and not absolute:
+        assert start <= min(s.jac_times) <= start + length
     return s
 
 
@@ -101,37 +120,48 @@ def _burst_start(eos, path, n_nodes):
 
 @pytest.fixture
 def step_times(monkeypatch):
-    """The nondimensional times of the states CVODE accepts, in the order it reaches them."""
-    seen, record = [], st.CallNodes.record
-    monkeypatch.setattr(
-        st.CallNodes, 'record', lambda c, t, y: (seen.append(float(t)), record(c, t, y))[1]
-    )
+    """The nondimensional time of the start and of each step CVODE accepts, by (CVODE solve, step
+    number). CVODE shows a step that passes an output first at the output time, then at its end."""
+    seen, solvers, record, cvode = {}, [], st.CallNodes.record, es._cvode
+
+    def create(*args, **options):
+        solvers.append(cvode(*args, **options))
+        return solvers[-1]
+
+    def record_step(call, t, y):
+        seen[len(solvers), solvers[-1].num_steps] = float(t)
+        record(call, t, y)
+
+    monkeypatch.setattr(es, '_cvode', create)
+    monkeypatch.setattr(st.CallNodes, 'record', record_step)
     return seen
 
 
 def _repeated(times):
-    """Number of states whose time equals the largest time before it."""
+    """Number of steps that end at the largest time before them."""
     t = np.asarray(times)
     return int(np.count_nonzero(t[1:] == np.maximum.accumulate(t)[:-1]))
 
 
-@needs_eos
-@pytest.mark.smoke
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('path', PATHS)
-def test_a_restart_gives_the_same_bits_at_each_start_time(eos, path, step_times):
+def test_a_restart_gives_the_same_bits_at_each_start_time(eos, path, step_times, caplog):
     """A call from the state a first call reached, with the top cell cooled at once by
     50 J/kg/K, gives the same end state, steps and step energies when it starts at 0, at the
     restart time and at 4.5e9 yr, and no 2 successive accepted steps have the same time."""
     n_nodes = 8 if path == 'radau' else 40
-    y1, runs = _burst_start(eos, path, n_nodes), []
+    y1, runs, logs = _burst_start(eos, path, n_nodes), [], []
     for start in (0.0, 2.0, GYR):
         step_times.clear()
-        s = _mush(eos, path, start, 3.0, y1, n_nodes)
-        repeated = _repeated(step_times) if step_times else 0
+        caplog.clear()
+        with caplog.at_level('INFO'):
+            s = _mush(eos, path, start, 3.0, y1, n_nodes)
+        logs.append([m for m in caplog.messages if 'internal steps' in m])
+        repeated = _repeated(list(step_times.values()))
         runs.append((start, s._solution, s.get_state(), repeated))
     assert path == 'radau' or len(step_times) > 50
     assert [repeated for *_, repeated in runs] == [0, 0, 0]
+    assert len(logs[0]) == 1 and logs[0] == logs[1] == logs[2]  # with the step statistics
     _, zero, out0, _ = runs[0]
     assert np.abs(zero.y[:, -1] - y1).max() > 1e-3  # the call changes the state
     for _, sol, _, _ in runs:
@@ -151,19 +181,18 @@ def test_a_restart_gives_the_same_bits_at_each_start_time(eos, path, step_times)
             assert sol.segments == [(start + t, *rest) for t, *rest in zero.segments]
 
 
-@needs_eos
-@pytest.mark.smoke
+@pytest.mark.physics_invariant
 @pytest.mark.reference_pinned
 @pytest.mark.skipif(not es._CVODE_AVAILABLE, reason='requires sundials4py')
 def test_a_burst_of_short_steps_is_the_same_at_each_start_time(
-    eos, step_times, validation_plot
+    eos, step_times, validation_plot, request
 ):
     """The call of a mushy mantle whose top cell cools at once by 50 J/kg/K gives the end state
     of the call from 0 yr at each start time up to 4.5e9 yr, to the last bit. With the solver on
     the absolute clock the same call repeats times and ends more than 100 round-off spreads
-    away from it, so the check would find a clock that counts from 0 yr."""
+    away from it, so the check would find a clock that counts from 0 yr. The figure shows the
+    stored values of one platform, which ``--validation-plots`` measures again."""
     starts, y0 = (1e5, 1e7, 1e8, 1e9, GYR), _burst_start(eos, 'cvode-jax', 60)
-    result = {}
 
     def run(start, length, y, absolute=False):
         step_times.clear()
@@ -172,64 +201,68 @@ def test_a_burst_of_short_steps_is_the_same_at_each_start_time(
         assert sol.status == 0
         T = np.ravel(eos.temperature(s._P_stag_flat, sol.y[: s._n_stag, -1]))
         gap = (e['state_heat'] - e['F_int'] - e['F_cmb']) / abs(e['F_int'])
-        t_ref = s._build_nondim_scales().t_ref
-        t = np.array(step_times) * t_ref
+        assert len(step_times) == sol.cvode_nst + 1  # each step and the start
+        t = np.array(list(step_times.values())) * s._build_nondim_scales().t_ref
         return SimpleNamespace(
             T=T, y=sol.y[:, -1], t=t, nst=sol.cvode_nst, rep=_repeated(t), gap=gap
         )
 
     rng = np.random.default_rng(1)
+    data = {'platform': f'{platform.system()} {platform.machine()}', 'call_clock': []}
+    data |= {'columns': ['length', 'start', 'repeated', 'steps', 'dT', 'gap'], 'rows': []}
     for length in LENGTHS:
         zero = run(0.0, length, y0)
         ulps = [rng.integers(-2, 3, y0.size) * np.spacing(y0) for _ in range(3)]
         noise = max(np.abs(run(0.0, length, y0 + d).T - zero.T).max() for d in ulps)
+        data['call_clock'].append([length, zero.nst, noise, zero.gap])
         for start in starts:
             call, fault = run(start, length, y0), run(start, length, y0, absolute=True)
             np.testing.assert_array_equal(call.y, zero.y)
             assert (call.nst, call.rep, call.gap) == (zero.nst, 0, zero.gap)
-            fault.dT = np.abs(fault.T - zero.T).max()
-            result[length, start] = call, fault
-            print(
-                f'{length:g} yr from {start:.3g} yr: {fault.rep} of {fault.nst} steps repeat, '
-                f'dT {fault.dT:.2e} K, noise {noise:.1e} K, '
-                f'energy gap {call.gap:.6e} and {fault.gap:.6e}'
-            )
-        assert fault.rep > 100 and fault.dT > 100.0 * noise  # at 4.5e9 yr
-        result[length] = noise
+            dT = np.abs(fault.T - zero.T).max()
+            data['rows'].append([length, start, fault.rep, fault.nst, dT, fault.gap])
+        assert fault.rep > 100 and dT > 100.0 * noise  # at 4.5e9 yr
+        if length == LENGTHS[0]:
+            clocks = (fault.t - GYR, call.t)
+            data['elapsed'] = [np.maximum.accumulate(t)[:260].tolist() for t in clocks]
+
+    if request.config.getoption('validation_plots') is not None:
+        lines = [f'{json.dumps(k)}: {json.dumps(v)}' for k, v in data.items()]
+        BURST.write_text('{\n' + ',\n'.join(lines) + '\n}\n')
+    stored = json.loads(BURST.read_text())
+    assert [r[:2] for r in stored['rows']] == [r[:2] for r in data['rows']]
 
     def figure():
         import matplotlib.pyplot as plt
 
         fig, (a, b) = plt.subplots(2, 1, figsize=(5.8, 6.0))
-        call, fault = result[LENGTHS[0], GYR]
-        for r, t0, label in (
-            (fault, GYR, 'absolute time'),
-            (call, 0.0, 'time from the call start'),
-        ):
-            t = np.maximum.accumulate(r.t - t0)[:260]
+        labels = 'absolute time', 'time from the call start'
+        for t, label in zip(np.array(stored['elapsed']), labels, strict=True):
             a.semilogy(np.flatnonzero(t > 0.0), t[t > 0.0], label=label)
         a.set(xlabel='accepted step', ylabel='elapsed time [yr]')
-        a.legend(fontsize='small', loc='lower right')
-        for i, length in enumerate(LENGTHS):
-            dT = [result[length, x][1].dT for x in starts]
+        opaque_legend(a, fontsize='small', loc='lower right')
+        for i, (length, _, noise, _) in enumerate(stored['call_clock']):
+            dT = [r[4] for r in stored['rows'] if r[0] == length]
             b.loglog(starts, dT, 'o-', color=f'C{i + 2}', label=f'after {length:.2g} yr')
-            b.axhline(result[length], color=f'C{i + 2}', ls=':')
+            b.axhline(noise, color=f'C{i + 2}', ls=':')
         b.set(xlabel='start time of the call [yr]', ylabel=r'largest $|\Delta T|$ [K]')
         b.set_ylim(1e-11, 0.1)
-        b.legend(fontsize='small', loc='upper left')
+        opaque_legend(b, fontsize='small', loc='upper left')
         for ax in (a, b):
             ax.minorticks_off()  # they fill most of the file on log axes
         fig.tight_layout()
+        assert_legend_clear(fig)
         return fig
 
     validation_plot(figure, 'solver_call_time_burst')
 
 
-@needs_eos
-@pytest.mark.smoke
+@pytest.mark.physics_invariant
 @pytest.mark.reference_pinned
 @pytest.mark.parametrize('path', PATHS)
-def test_decay_heat_sets_the_absolute_time_of_an_entropy_cap(eos, path, caplog):
+def test_decay_heat_sets_the_absolute_time_of_an_entropy_cap(
+    eos, path, caplog, monkeypatch, request
+):
     """Without transport each cell obeys ``T dS = H(t) dt``, so the cap of 50 J/kg/K fires at the
     time when the decay heat since 4.5e9 yr equals ``int T dS`` of the coldest cell. The heat has
     a half-life of 1e3 yr: heating that counts from the call start overflows, and heating held
@@ -253,10 +286,21 @@ def test_decay_heat_sets_the_absolute_time_of_an_entropy_cap(eos, path, caplog):
     s = es.EntropySolver(p, entropy_eos=eos)
     s.initialize()
     s.set_initial_entropy(S0)
+    limit, rates = es._rate_phase_boundary_max_step, []  # dS/dt that sets the step limit
+    monkeypatch.setattr(
+        es,
+        '_rate_phase_boundary_max_step',
+        lambda S, dSdt, *a, **kw: rates.append(dSdt) or limit(S, dSdt, *a, **kw),
+    )
     with caplog.at_level('INFO'):
         _use(s, path).solve()
     sol, out = s._solution, s.get_state()
+    if path in ('cvode-rate', 'cvode-jax'):
+        T0 = np.ravel(eos.temperature(s._P_stag_flat, np.full(s._n_stag, S0)))
+        np.testing.assert_allclose(rates[0][:-1], H0 * es.SECS_PER_YEAR / T0, rtol=1e-6)
+    assert path != 'radau' or sol.t_events[0][0] == sol.t[-1]
     assert re.search(r'fired at t=4\.500e\+09 yr', caplog.text)
+    assert path != 'cvode-jax' or GYR <= min(s.jac_times) <= sol.t[-1]
 
     def heat(P):  # int T dS [J/kg] of a cell from S0 to the cap
         T = lambda S: float(np.ravel(eos.temperature(np.array([P]), np.array([S])))[0])  # noqa: E731
@@ -273,54 +317,158 @@ def test_decay_heat_sets_the_absolute_time_of_an_entropy_cap(eos, path, caplog):
     released = mass * H0 * (1.0 - math.exp(-rate * tau)) / rate * es.SECS_PER_YEAR
     assert out.step_dE_Q_radio_cons_J == pytest.approx(released, rel=2e-3)
 
+    def figure():
+        import matplotlib.pyplot as plt
 
-@needs_eos
-@pytest.mark.smoke
-@pytest.mark.parametrize('path', [p for p in PATHS if p != 'cvode-jax'])
+        k = int(np.argmin([heat(P) for P in s._P_stag_flat]))  # the coldest cell stops the call
+        dS = np.linspace(0.0, cap, 60)
+        T = np.ravel(eos.temperature(np.full(60, s._P_stag_flat[k]), S0 + dS))
+        H = H0 * es.SECS_PER_YEAR
+        t = np.r_[0.0, np.cumsum(0.5 * (T[1:] + T[:-1]) * np.diff(dS))] / H  # at constant H0
+        fig, ax = plt.subplots(figsize=(5.8, 3.8))
+        ax.plot(sol.tau, sol.y[k] - S0, 'o', ms=4, zorder=3, label='solver')
+        ax.plot(
+            -np.log(1.0 - rate * t) / rate,
+            dS,
+            label=r'$\int T\,dS=\int H_0e^{-\lambda\tau}d\tau$',
+        )
+        ax.plot(t, dS, '--', label=r'$H$ held at $H_0$')
+        ax.axhline(cap, ls=':', color='C3', label='entropy cap')
+        ax.set(
+            xlabel='time after the call start [yr]', ylabel=r'$\Delta S$ [J kg$^{-1}$ K$^{-1}$]'
+        )
+        opaque_legend(ax, fontsize='small', loc='lower right')
+        fig.tight_layout()
+        assert_legend_clear(fig)
+        return fig
+
+    if path == 'cvode-jax':
+        request.getfixturevalue('validation_plot')(figure, 'solver_call_time_decay')
+
+
+@pytest.mark.parametrize('path', NUMPY_PATHS)
 def test_the_lid_hands_over_at_its_absolute_time(eos, path):
-    """A hand-over trigger at 4.5e9 + 0.4 yr merges the lid at that time; the 2 states of the
-    merge are 2 nodes at the same time after the call start."""
+    """A hand-over trigger at 4.5e9 + 0.5 yr merges the lid at that time, with the energies of a
+    trigger at 0.5 yr in a call from 0. The 2 states of the merge are 2 nodes at one time."""
     from tests.test_subgrid_lid_solver import _solver
 
-    s = _solver(eos, end=GYR + 1.0)
-    s.parameters.solver.start_time = GYR
-    _use(s, path)
-    s._lid_handover_armed = lambda: True
-    s._lid_root_value = lambda t, y: -1.0 if y[-2] == 0.0 else t - (GYR + 0.4)
+    energies = []
+    for start in (0.0, GYR):
+        s = _solver(eos, end=start + 1.0)
+        s.parameters.solver.start_time = start
+        _use(s, path)
+        s._lid_handover_armed = lambda: True
+        s._lid_root_value = lambda t, y, at=start + 0.5: -1.0 if y[-2] == 0.0 else t - at
+        s.solve()
+        sol, out = s._solution, s.get_state()
+        assert out.lid_handover_time == pytest.approx(start + 0.5, abs=4e-6)
+        assert sol.t[-1] == start + 1.0 and np.all(sol.y[-2:, -1] == 0.0)
+        merge = out.lid_handover_time - start
+        assert np.count_nonzero(np.isclose(sol.trace_tau, merge, rtol=0, atol=2e-6)) >= 2
+        assert np.count_nonzero(np.diff(sol.trace_tau) == 0.0) == 1
+        np.testing.assert_array_equal(sol.energy_trace[0], start + sol.trace_tau)
+        if path == 'cvode-rate':
+            assert [g[0] for g in sol.segments if g[1] == 'lid'] == [out.lid_handover_time]
+        energies.append([sol.energy_integrals[k] for k in ('F_int', 'F_cmb', 'state_heat')])
+    np.testing.assert_allclose(energies[1], energies[0], rtol=1e-5)
+
+
+@pytest.mark.parametrize(('heating', 'length'), [(1e-2, 0.0625), (100.0, 2.0**-18)])
+@pytest.mark.parametrize('path', NUMPY_PATHS)
+def test_a_table_guard_cut_keeps_the_states_before_it(eos, path, heating, length):
+    """A cell heated at 0.01 or 100 W/kg leaves the EOS tables 1.5e-3 or 1.6e-7 yr after the
+    call start, the second below the float spacing of the absolute time. The failed call keeps
+    the same states before that point at 0 and at 4.5e9 yr and does not blame the start state."""
+    from tests.test_subgrid_lid_solver import _solver
+
+    runs = []
+    for start in (0.0, GYR):
+        s = _solver(eos, lid=False, end=start + length, heating='bottom_cell')
+        s.parameters.solver.start_time = start
+        s.parameters.energy.tidal_array = np.eye(1, 9).ravel() * heating
+        s.initialize()
+        S = np.full(s._n_stag, 3050.0)
+        S[0] = float(eos.S_max) - 0.02
+        s.set_initial_entropy(S)
+        _use(s, path).solve()
+        sol, message = s._solution, str(s._solution.message)
+        assert sol.status == -1 and 'at the call start' not in message
+        assert start == 0.0 or f't={GYR:.6e} yr' in message
+        assert not {'energy_trace', 'energy_change', 'trace_tau'} & set(sol)
+        np.testing.assert_array_equal(sol.t, start + sol.tau)
+        assert s.get_state().dt_actual == (sol.tau[-1] if sol.t[-1] > start else 0.0)
+        runs.append(sol)
+    zero, late = runs
+    np.testing.assert_array_equal(late.tau, zero.tau)
+    np.testing.assert_array_equal(late.y, zero.y)
+    if path != 'radau':  # whose first step can pass the table edge
+        assert zero.tau.size > 1 and 0.0 < zero.tau[-1] < 1.6e-5 / heating
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('core_bc', ['energy_balance', 'core_module'])
+@pytest.mark.parametrize('path', NUMPY_PATHS)
+def test_a_stop_below_the_float_spacing_keeps_its_result_and_its_checks(eos, path, core_bc):
+    """An entropy cap that stops a call about 1e-7 yr after its start gives the same states, step
+    energies and CMB closure check at 0 and at 4.5e9 yr, where its end rounds to the start time.
+    ``dt_actual`` is then 0 and the status 1, an event without an advance that PROTEUS retries;
+    with an armed EOS floor the call is refused and returns the start state."""
+    from tests.test_entropy_solver_core_module_smoke import CORE_MODULE_PARAMS, _build
+
+    params, runs = CORE_MODULE_PARAMS if core_bc == 'core_module' else None, []
+    for start, margin in ((0.0, 0.0), (GYR, 0.0), (GYR, 100.0)):
+        s = _build(core_bc, eos, params, end_time=start + 1.0)
+        bc, en = s.parameters.boundary_conditions, s.parameters.energy
+        bc.outer_boundary_condition, bc.outer_boundary_value = 4, 1.0e6
+        en.entropy_step_cap, en.eos_floor_margin = 2e-6, margin
+        s.parameters.solver.start_time = start
+        s.initialize()
+        s.set_initial_entropy(3050.0)
+        _use(s, path).solve()
+        assert s._solution.status == (1 if path == 'radau' or start else 0)
+        runs.append((s, s._solution, vars(s.get_state())))
+    (zero_s, zero, zero_out), (late_s, late, late_out), (_, refused, refused_out) = runs
+    assert 0.0 < zero.tau[-1] < 4e-7 and zero.tau[-1] == zero_out['dt_actual']
+    assert late.t[-1] == late.t[0] == GYR and late_out['dt_actual'] == 0.0
+    np.testing.assert_array_equal(late.tau, zero.tau)
+    np.testing.assert_array_equal(late.y, zero.y)
+    for name in set(zero_out) - {'time', 'dt_actual', 'status'}:
+        np.testing.assert_equal(late_out[name], zero_out[name], err_msg=name)
+    assert zero_s.cmb_ledger is not None and late_s.cmb_ledger == zero_s.cmb_ledger
+    if path == 'radau':  # the event record holds the times of the result
+        assert [sol.t_events[0][0] for sol in (zero, late)] == [zero.t[-1], GYR]
+    assert 'does not advance' in refused.message and refused_out['dt_actual'] == 0.0
+    assert np.all(refused.y == zero.y[:, :1]) and refused_out['step_dE_F_int_J'] == 0.0
+
+
+@pytest.mark.parametrize('path', NUMPY_PATHS)
+def test_the_call_length_does_not_depend_on_the_number_type(eos, path):
+    """Start and end times that are NumPy scalars of 32 bits give the call length of the exact
+    difference, not of 32-bit arithmetic, where 1e9 + 3 rounds to 1e9."""
+    S0 = np.full(7, 3050.0)
+    s = _mush(eos, path, 0.0, 3.0, S0)
+    s.parameters.solver.start_time, s.parameters.solver.end_time = np.float32(1e9), 1e9 + 3.0
+    s.set_initial_entropy(S0)
     s.solve()
-    sol, out = s._solution, s.get_state()
-    assert out.lid_handover_time == pytest.approx(GYR + 0.4, abs=4e-6)
-    assert sol.t[-1] == GYR + 1.0 and np.all(sol.y[-2:, -1] == 0.0)
-    merge = out.lid_handover_time - GYR
-    assert np.count_nonzero(np.isclose(sol.trace_tau, merge, rtol=0, atol=2e-6)) >= 2
-    assert np.count_nonzero(np.diff(sol.trace_tau) == 0.0) == 1
-    if path == 'cvode-rate':
-        assert [seg[0] for seg in sol.segments if seg[1] == 'lid'] == [out.lid_handover_time]
+    assert s.get_state().dt_actual == pytest.approx(3.0, rel=1e-12)
+    assert type(s._solution.t[-1]) is np.float64
 
 
-@needs_eos
-@pytest.mark.smoke
-@pytest.mark.parametrize('path', [p for p in PATHS if p != 'cvode-jax'])
-def test_a_table_guard_cut_keeps_both_times(eos, path):
-    """A cell that leaves the EOS tables 1.5e-3 yr after 4.5e9 yr ends the result there; the
-    duration stays exact below the float spacing of the absolute time."""
-    from tests.test_subgrid_lid_solver import _solver
-
-    s = _solver(eos, lid=False, end=GYR + 0.05, heating='bottom_cell')
-    s.parameters.solver.start_time = GYR
-    S = np.full(s._n_stag, 3050.0)
-    S[0] = float(eos.S_max) - 0.02
-    s.set_initial_entropy(S)
-    _use(s, path).solve()
-    sol, out = s._solution, s.get_state()
-    assert sol.status == -1 and f't={GYR:.6e} yr' in str(sol.message)
-    assert sol.t.size == sol.tau.size == sol.y.shape[1] >= 2
-    np.testing.assert_array_equal(sol.t, GYR + sol.tau)
-    assert 0.0 < out.dt_actual == sol.tau[-1] < 2e-3
+@pytest.mark.parametrize(
+    'times',
+    [(math.nan, 1.0), (0.0, math.nan), (math.inf, 1.0), (0.0, math.inf), (-math.inf, 1.0)],
+)
+def test_a_call_with_a_time_that_is_not_finite_is_refused(eos, times):
+    """Start and end times that are not finite raise before the solver runs and leave the
+    solution of the last call in place."""
+    s = _mush(eos, NUMPY_PATHS[-1], 0.0, 1e-3, np.full(7, 3050.0))
+    before = s._solution
+    s.parameters.solver.start_time, s.parameters.solver.end_time = times
+    with pytest.raises(ValueError, match='must be finite'):
+        s.solve()
+    assert s._solution is before
 
 
-@needs_eos
-@pytest.mark.smoke
 @pytest.mark.skipif(not es._CVODE_AVAILABLE, reason='requires sundials4py')
 def test_the_step_bound_error_holds_the_absolute_stop_time(eos):
     """A call from 1e9 yr that passes its step bound names a stop time inside the call."""
@@ -332,47 +480,3 @@ def test_the_step_bound_error_holds_the_absolute_stop_time(eos):
     with pytest.raises(es.AragogStepBoundError) as error:
         _use(s, 'cvode-fixed').solve()
     assert 1e9 < error.value.t_stop < 1e9 + 100.0
-
-
-@pytest.mark.unit
-@settings(max_examples=200, deadline=None)
-@given(
-    start=hst.floats(0.0, 1e10),
-    steps=hst.lists(hst.floats(1e-12, 1e3), min_size=2, max_size=20),
-    chunk=hst.integers(1, 8),
-)
-def test_the_node_stream_keeps_every_step_at_each_start_time(start, steps, chunk):
-    """The nodes and their times after the call start do not depend on the start time, so the
-    trapezoid weights do not either; the absolute time is the start time plus that time."""
-    t_ref, got = 0.003168808781402895, {}
-    t_nd = np.concatenate(([0.0], np.cumsum(steps)))
-    old, st.CHUNK = st.CHUNK, chunk
-    try:
-        for t0 in (0.0, start):
-            nodes = st.SolveNodes([], t_ref, np.ones(2), np.zeros(2), 2, keep=True, t_start=t0)
-            for t in t_nd:
-                nodes.add(float(t), np.array([t, 1.0]))
-            nodes.close()
-            (t_abs, y), _, tau = nodes.kept()
-            np.testing.assert_array_equal(t_abs, t0 + tau)
-            got[t0] = (tau, y)
-    finally:
-        st.CHUNK = old
-    np.testing.assert_array_equal(got[start][0], got[0.0][0])
-    np.testing.assert_array_equal(got[start][1], got[0.0][1])
-    np.testing.assert_array_equal(got[0.0][0], np.unique(t_nd * t_ref))
-
-
-@pytest.mark.unit
-def test_a_callback_from_the_call_start_gets_the_absolute_time():
-    """The wrapped callback gets the start time added, passes its other arguments on and returns
-    the code of the callback; without a Jacobian there is nothing to wrap."""
-    seen = []
-
-    def callback(t, *args):
-        seen.append((t, args))
-        return 7
-
-    assert es._from_call_start(callback, 3.0)(0.5, 'y', 'out') == 7
-    assert seen == [(3.5, ('y', 'out'))]
-    assert es._from_call_start(None, 3.0) is None

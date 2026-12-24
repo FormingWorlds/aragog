@@ -1489,3 +1489,19 @@ def test_the_padded_call_pads_to_a_power_of_2_and_keeps_each_value(n_nodes, padd
     np.testing.assert_array_equal(pa[:n_nodes], a)
     np.testing.assert_array_equal(pb[:n_nodes], b)
     assert np.all(pa[n_nodes:] == a[-1]) and np.all(pb[n_nodes:] == b[-1])
+
+
+def test_a_callback_from_the_call_start_gets_the_absolute_time():
+    """The wrapped callback gets the start time added, passes its other arguments on and returns
+    the code of the callback; without a Jacobian there is nothing to wrap."""
+    from aragog.solver import entropy_solver as es
+
+    seen = []
+
+    def callback(t, *args):
+        seen.append((t, args))
+        return 7
+
+    assert es._from_call_start(callback, 3.0)(0.5, 'y', 'out') == 7
+    assert seen == [(3.5, ('y', 'out'))]
+    assert es._from_call_start(None, 3.0) is None

@@ -501,7 +501,7 @@ def test_a_failed_call_logs_each_error_its_checks_stored(replay, monkeypatch, ca
         seen.append(np.array(S))
         return S, -np.ones_like(S)
 
-    def guard_add(self, t, y, change=None):
+    def guard_add(self, t, y, change=None, tau=None):
         self.error = es.AcceptedStateRangeError(guard)
 
     monkeypatch.setattr(es.EntropySolver, '_solve_cvode', fail_late)
