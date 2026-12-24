@@ -173,7 +173,7 @@ The decay constants and specific-heat-production rates come from Ruedas (2017)[^
 
 ## External mesh handover (Zalmoxis)
 
-When `interior_struct.module = "zalmoxis"`, Zalmoxis writes a five-column TSV (`r, P, rho, g, T`) to `<outdir>/data/zalmoxis_output.dat` on every successful re-solve. Aragog reads it inside `solver.reset()` to rebuild its mass-coordinate mesh; only the first four columns are consumed, the temperature column is a Zalmoxis diagnostic and is ignored on the Aragog side.
+When `interior_struct.module = "zalmoxis"`, Zalmoxis writes a five-column TSV (`r, P, rho, g, T`) to `<outdir>/data/zalmoxis_output.dat` on every successful re-solve. Aragog reads it inside `solver.reset()` to rebuild its mass-coordinate mesh; Aragog reads the first four columns and ignores the temperature column. An optional sixth column, the silicate mass fraction, limits the radiogenic heat to the silicate ([columns](../Explanations/pressure_eos.md#standalone-use)).
 
 The handover is enforced by a schema check in `proteus.interior_struct.zalmoxis.validate_zalmoxis_output_schema`: top-of-mantle radius equality to relative tolerance $10^{-6}$, and mantle mass conservation to $5 \times 10^{-2}$. Per-call radius shifts above `interior_struct.zalmoxis.mesh_max_shift` are blended in `proteus.interior_energetics.spider.blend_mesh_files` (shared between the Aragog and SPIDER paths) to keep the mesh transition trackable.
 

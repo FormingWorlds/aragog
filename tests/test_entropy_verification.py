@@ -84,6 +84,8 @@ def make_mesh(N=50, R_cmb=3480e3, R_surf=6371e3, P_cmb=135e9, P_surf=1e5):
     mesh.basic.mass_radii = r_basic
     mesh.staggered.mass_radii = r_stag
     mesh.dxidr = np.ones_like(r_basic)
+    mesh.staggered_effective_density = np.linspace(5600.0, 3900.0, r_stag.size)
+    mesh.silicate_fraction = np.ones(r_stag.size)
 
     def quantity_at_basic_nodes(q):
         q = np.asarray(q).flatten()
@@ -135,29 +137,29 @@ def make_state(mesh, entropy_eos, conduction=True, convection=True):
     )
 
 
-def compute_thermal_energy(S, mesh, entropy_eos):
-    """Compute total thermal energy E_th = sum(rho * Cp * T * V)."""
-    P = mesh.staggered.pressure
-    T = entropy_eos.temperature(P, S)
-    rho = entropy_eos.density(P, S)
-    Cp = entropy_eos.heat_capacity(P, S)
-    V = mesh.basic.volume
-    return np.sum(rho * Cp * T * V)
+def cell_heat_change(S0, S1, mesh, entropy_eos, density=None):
+    """Heat [J] that each cell takes up between two entropy profiles, ``m integral of T dS``.
 
-
-def compute_enthalpy_integral(S, mesh, entropy_eos):
-    """Compute total enthalpy-like integral H = sum(rho * T * S * V).
-
-    This is the conserved quantity for the entropy equation
-    rho * T * dS/dt = -div(F) with zero-flux BCs. When div(F) integrates
-    to zero over the domain (zero-flux BCs), d/dt sum(rho*T*S*V) = 0 to
-    leading order for small dS.
+    The mass is the cell density of the mesh times the volume, or the table density along the
+    path when ``density='table'``. 32-point Gauss-Legendre in entropy.
     """
-    P = mesh.staggered.pressure
-    T = entropy_eos.temperature(P, S)
-    rho = entropy_eos.density(P, S)
-    V = mesh.basic.volume
-    return np.sum(rho * T * S * V)
+    P, V = mesh.staggered.pressure, mesh.basic.volume
+    x, w = np.polynomial.legendre.leggauss(32)
+    half = 0.5 * (S1 - S0)
+    heat = np.zeros_like(S0)
+    for xi, wi in zip(x, w):
+        S = 0.5 * (S0 + S1) + half * xi
+        rho = mesh.staggered_effective_density
+        if density == 'table':
+            rho = np.ravel(entropy_eos.density(P, S))
+        heat += wi * rho * np.ravel(entropy_eos.temperature(P, S))
+    return heat * half * V
+
+
+def heat_imbalance(S0, S1, mesh, entropy_eos, density=None):
+    """Net heat over the exchanged heat of a closed box; zero when the heat is conserved."""
+    heat = cell_heat_change(S0, S1, mesh, entropy_eos, density)
+    return abs(np.sum(heat)) / np.sum(np.abs(heat))
 
 
 # -- Test 1: Entropy conservation ---------------------------------------------
@@ -170,13 +172,13 @@ class TestEntropyConservation:
 
     def test_entropy_redistribution_conserves_enthalpy(self):
         """Non-uniform S with zero-flux BCs and conduction: entropy redistributes
-        but total enthalpy integral is conserved.
+        but the total heat is conserved.
 
         Uses a linear S profile (high at CMB, low at surface) with conduction
         enabled and zero-flux BCs. Conduction drives heat from hot to cold,
         redistributing entropy. The test verifies:
         (a) the entropy profile actually changes (not a zero-RHS test),
-        (b) the mass-weighted enthalpy integral sum(rho*T*S*V) is conserved.
+        (b) the heat sum(m * integral of T dS) that the cells exchange cancels.
         """
         eos = entropy_eos_copy(EOS_DIR)
         N = 30
@@ -185,7 +187,6 @@ class TestEntropyConservation:
 
         # Non-uniform initial entropy: linear gradient (superadiabatic at surface)
         S0 = np.linspace(3400.0, 3000.0, N)
-        H0 = compute_enthalpy_integral(S0, mesh, eos)
 
         def dSdt(t, S):
             state.update(S, t)
@@ -208,21 +209,16 @@ class TestEntropyConservation:
             f'The test must exercise the solver with nontrivial dynamics.'
         )
 
-        # (b) Total enthalpy integral must be conserved
-        H_final = compute_enthalpy_integral(S_final, mesh, eos)
-        rel_change = abs(H_final - H0) / abs(H0)
-        assert rel_change < 2e-3, (
-            f'Enthalpy integral changed by {rel_change:.2e} (should be < 0.2%)'
-        )
+        # (b) The heat that the cells exchange cancels
+        assert heat_imbalance(S0, S_final, mesh, eos) < 1e-6
 
     def test_nonuniform_entropy_no_conduction(self):
         """Non-uniform S with zero flux and no conduction: only convection acts.
 
         Convection should homogenize entropy (dS/dr -> 0), not create it.
-        The correct conserved quantity for the entropy equation
-        rho*T*dS/dt = -div(F) with zero-flux BCs is sum(rho*T*S*V),
-        NOT sum(S*V). We check both the correct integral and that
-        the profile homogenizes.
+        The entropy equation m*T*dS/dt = -div(F) with zero-flux BCs conserves the
+        heat sum(m * integral of T dS), NOT sum(m*S). We check both the heat and
+        that the profile homogenizes.
         """
         eos = entropy_eos_copy(EOS_DIR)
         N = 30
@@ -231,7 +227,6 @@ class TestEntropyConservation:
 
         # Linear entropy gradient (unstable: dS/dr < 0 from CMB to surface)
         S0 = np.linspace(3400.0, 3000.0, N)
-        H0 = compute_enthalpy_integral(S0, mesh, eos)
 
         def dSdt(t, S):
             state.update(S, t)
@@ -246,12 +241,7 @@ class TestEntropyConservation:
 
         S_final = sol.y[:, -1]
 
-        # Check the CORRECT conserved quantity: sum(rho * T * S * V)
-        H_final = compute_enthalpy_integral(S_final, mesh, eos)
-        rel_change = abs(H_final - H0) / abs(H0)
-        assert rel_change < 5e-3, (
-            f'Enthalpy integral sum(rho*T*S*V) changed by {rel_change:.4f} (should be < 0.5%)'
-        )
+        assert heat_imbalance(S0, S_final, mesh, eos) < 1e-5
 
         # Entropy should homogenize (spread decreases)
         spread_0 = np.max(S0) - np.min(S0)
@@ -269,27 +259,19 @@ class TestEntropyConservation:
 class TestEnergyConservation:
     """Total thermal energy change must match integrated surface flux."""
 
-    def test_closed_box_conserved_vs_nonconserved(self):
-        """Closed box: enthalpy integral IS conserved, thermal energy is NOT.
+    def test_closed_box_conserves_heat_with_the_cell_mass(self):
+        """Closed box: the exchanged heat cancels with the mass of the cells.
 
-        The entropy equation rho*T*dS/dt = -div(F) conserves sum(rho*T*S*V)
-        when boundary fluxes are zero. But sum(rho*Cp*T*V) (thermal energy)
-        is NOT a conserved quantity of this equation because rho, Cp, T all
-        depend nonlinearly on S.
-
-        This test verifies that the solver correctly preserves the RIGHT
-        integral while the WRONG integral drifts, confirming the entropy
-        formulation is working as intended.
+        The masses are fixed, so ``sum(m T dS/dt) = 0`` at every instant and the heat
+        ``sum(m * integral of T dS)`` cancels to the tolerance of the integrator. The same
+        trajectory weighted with the table density, which differs from the cell density by up
+        to tens of percent, leaves a net heat of a few percent of the exchange.
         """
         eos = entropy_eos_copy(EOS_DIR)
         N = 30
         mesh = make_mesh(N=N)
         state = make_state(mesh, eos, conduction=True, convection=True)
-
-        # Non-uniform initial profile: linear gradient
         S0 = np.linspace(3400.0, 3000.0, N)
-        E0 = compute_thermal_energy(S0, mesh, eos)
-        H0 = compute_enthalpy_integral(S0, mesh, eos)
 
         def dSdt(t, S):
             state.update(S, t)
@@ -301,33 +283,10 @@ class TestEnergyConservation:
 
         sol = solve_ivp(dSdt, (0, 5000), S0, method='BDF', atol=0.01, rtol=1e-8)
         assert sol.status == 0
-
         S_final = sol.y[:, -1]
-
-        # Verify the system actually evolved
-        max_dS = np.max(np.abs(S_final - S0))
-        assert max_dS > 1.0, (
-            f'Entropy barely changed (max dS={max_dS:.2f} J/kg/K). '
-            f'Test must exercise nontrivial dynamics.'
-        )
-
-        # The CORRECT conserved quantity must be conserved
-        H_final = compute_enthalpy_integral(S_final, mesh, eos)
-        rel_H = abs(H_final - H0) / abs(H0)
-        assert rel_H < 5e-3, (
-            f'Enthalpy integral sum(rho*T*S*V) changed by {rel_H:.2e} (should be < 0.5%)'
-        )
-
-        # The WRONG measure (thermal energy) should NOT be conserved
-        # This validates the key insight: rho*Cp*T*V is not the right
-        # conserved quantity for the entropy equation.
-        E_final = compute_thermal_energy(S_final, mesh, eos)
-        rel_E = abs(E_final - E0) / abs(E0)
-        assert rel_E > rel_H, (
-            f'Thermal energy sum(rho*Cp*T*V) changed by {rel_E:.2e}, '
-            f'but enthalpy integral changed by {rel_H:.2e}. '
-            f'Thermal energy should drift MORE than the conserved integral.'
-        )
+        assert np.max(np.abs(S_final - S0)) > 1.0
+        assert heat_imbalance(S0, S_final, mesh, eos) < 1e-6
+        assert heat_imbalance(S0, S_final, mesh, eos, density='table') > 5e-3
 
     def test_cooling_energy_budget(self):
         """Grey-body cooling: integrated entropy power balance must match
@@ -1651,14 +1610,12 @@ class TestMassCoordinates:
         Discriminating: a transform that ignored the density would give the
         same mesh at all K. The L_inf node offset decreases with K, and in
         the weakly compressible limit it falls as 1/K: K times the offset
-        agrees to 2 % at 1e12 and 1e13 Pa (measured 0.2 %). K stays at or
-        below 1e13 Pa: above about 1e14 Pa the closed-form AW mass integral
-        cancels to round-off and the mesh refuses the solved radii.
+        agrees to 2 % from 1e12 to 1e15 Pa (measured 0.3 %).
         """
         from aragog.mesh import Mesh
 
         offsets = []
-        K_values = [260e9, 1e12, 1e13]
+        K_values = [260e9, 1e12, 1e13, 1e15]
         for K in K_values:
             params_uni = self._build_parameters(mass_coordinates=False, K_S=K, N=20)
             params_xi = self._build_parameters(mass_coordinates=True, K_S=K, N=20)
@@ -1670,31 +1627,23 @@ class TestMassCoordinates:
             offsets.append(float(np.max(np.abs(r_xi - r_uni)) / mantle_thick))
 
         # Monotone trend toward identity (transform recovers no-op limit)
-        assert offsets[-1] < offsets[0], (
+        assert np.all(np.diff(offsets) < 0.0), (
             f'Mass-coord mesh did not approach uniform-r mesh as K→∞: '
             f'offsets {offsets} should be monotonically decreasing.'
         )
-        linear = offsets[2] * K_values[2] / (offsets[1] * K_values[1])
-        assert abs(linear - 1.0) < 0.02, f'offset does not fall as 1/K: {offsets}'
+        linear = np.multiply(offsets, K_values)[2:] / (offsets[1] * K_values[1])
+        assert np.abs(linear - 1.0).max() < 0.02, f'offset does not fall as 1/K: {offsets}'
 
-    def test_the_default_mesh_refuses_the_incompressible_limit_and_names_the_cause(self):
-        """At K_S = 1e15 Pa the closed-form AW mass integral cancels to round-off near the core,
-        so the 3000 m CMB cell of the default mesh is not met and the mesh refuses, naming the
-        bulk modulus; at 1e13 Pa the same mesh builds its 3000 m cell."""
+    def test_the_default_mesh_builds_in_the_incompressible_limit(self):
+        """The mass integral keeps its digits without compression: up to K_S = 1e17 Pa the
+        default mesh has its 3000 m cell at the core."""
         from aragog.mesh import Mesh
 
-        def default_mesh(K):
+        for K in (1e13, 1e15, 1e17):
             p = self._build_parameters(mass_coordinates=True, K_S=K, N=20)
             p.mesh.cmb_cell_thickness, p.mesh.surface_cell_thickness = 3000.0, 'uniform'
-            return p
-
-        with pytest.raises(
-            ValueError, match=r'likely cause: adiabatic_bulk_modulus = 1e\+15 Pa'
-        ) as err:
-            Mesh(default_mesh(1e15))
-        assert 'cmb_cell_thickness = 0 and mesh.surface_cell_thickness = 0' in str(err.value)
-        r = np.asarray(Mesh(default_mesh(1e13)).basic.radii).ravel()
-        assert abs(r[1] - r[0] - 3000.0) <= 2e-3
+            r = np.asarray(Mesh(p).basic.radii).ravel()
+            assert abs(r[1] - r[0] - 3000.0) <= 2e-3
 
     def test_xi_grid_concentrates_at_cmb(self):
         """Adams-Williamson with realistic K_S (260 GPa): ρ*(P) increases

@@ -81,29 +81,29 @@ The material properties are constant: thermal conductivity $k$ = 4 W/m/K, densit
 
 One run uses 10 nodes (cells of 2.8 km) with the lid; the other uses 4000 nodes (cells of 6.25 m) without the lid. The test compares their surface fluxes at 8 times from 300 to 5000 years. The surface of the fine mesh cools below 300 K, below the floor of the SPIDER test tables (about 320 K), so both runs use the PALEOS table extended to 67 K (md5 of `temperature_solid.dat`: `18d6f9eb5ba654d58fe3fad30ce118f0`).
 
-**How we know the right answer.** At 300 years the cooled layer is about 97 m thick, 15 cells of the fine mesh, so the fine mesh resolves the crust that the lid replaces. Runs on 500, 1000 and 4000 nodes estimate the error of the fine mesh itself: the change from 1000 to 4000 nodes is 1.79 % at 300 years and falls to 0.17 % at 5000 years.
+**How we know the right answer.** At 300 years the cooled layer is about 84 m thick, 13 cells of the fine mesh, so the fine mesh resolves the crust that the lid replaces. Runs on 500, 1000 and 4000 nodes estimate the error of the fine mesh itself: the change from 1000 to 4000 nodes is 2.09 % at 300 years and falls to 0.21 % at 5000 years.
 
 | time (yr) | lid / 4000 nodes | estimated error of the 4000-node mesh |
 |---|---|---|
-| 300 | 1.0046 | 1.79 % |
-| 448 | 1.0038 | 1.30 % |
-| 670 | 1.0036 | 0.92 % |
-| 1002 | 1.0035 | 0.71 % |
-| 1497 | 1.0034 | 0.46 % |
-| 2238 | 1.0034 | 0.36 % |
-| 3345 | 1.0034 | 0.24 % |
-| 5000 | 1.0033 | 0.17 % |
+| 300 | 1.0071 | 2.09 % |
+| 448 | 1.0061 | 1.56 % |
+| 670 | 1.0053 | 1.17 % |
+| 1002 | 1.0051 | 0.82 % |
+| 1497 | 1.0051 | 0.60 % |
+| 2238 | 1.0051 | 0.41 % |
+| 3345 | 1.0051 | 0.31 % |
+| 5000 | 1.0052 | 0.21 % |
 
-**Why it matters.** The lid exists so that a coarse mesh loses heat as a fine one would. Without the lid, the 10-node shell loses only 8 to 30 % of the heat the fine mesh loses over these times.
+**Why it matters.** The lid exists so that a coarse mesh loses heat as a fine one would. Without the lid, the surface flux of the 10-node shell is only 8 to 62 % of that of the fine mesh at these times.
 
 ![Surface flux of the 10-node shell with the lid divided by that of the 4000-node shell, against time, with the estimated error of the fine mesh](../assets/validation/surface_lid_v2_resolved_mesh.svg#only-light){ width="70%" }
 ![Surface flux of the 10-node shell with the lid divided by that of the 4000-node shell, against time, with the estimated error of the fine mesh](../assets/validation/surface_lid_v2_resolved_mesh_dark.svg#only-dark){ width="70%" }
 
-**How to read the plot.** The dots are the surface flux of the shell with the lid divided by that of the fine mesh; the shaded band is the tolerance of ±1 %. The bars show the estimated error of the fine mesh itself: long at early times, when the cooled layer is thin, and short later. The dots sit 0.3 to 0.5 % above 1, inside the band. Until about 2000 years they also lie inside the bars; later the bars are shorter than the offset of 0.3 %, which is then the difference of the lid itself.
+**How to read the plot.** The dots are the surface flux of the shell with the lid divided by that of the fine mesh; the shaded band is the tolerance of ±1 %. The bars show the estimated error of the fine mesh itself: long at early times, when the cooled layer is thin, and short later. The dots sit 0.5 to 0.7 % above 1, inside the band. Until about 1500 years they also lie inside the bars; later the bars are shorter than the offset of 0.5 %, which is then the difference of the lid itself.
 
 ??? info "Test details"
     - Reference: the 4000-node solver run without the lid, stored in `tests/reference/surface_lid_v2_grid.npz` by `tests/reference/build_surface_lid_v2_grid.py`.
-    - Tolerance: relative 10⁻² at each time (measured: 3.3 × 10⁻³ to 4.6 × 10⁻³).
+    - Tolerance: relative 10⁻² at each time (measured: 5.1 × 10⁻³ to 7.1 × 10⁻³).
     - Discrimination: the 10-node shell without the lid misses by more than 10 %.
     - Test id: `tests/test_surface_lid_v2_grid.py::test_v2_lid_matches_the_resolved_mesh`; on the SPIDER test tables `::test_v2_lid_run_on_the_test_tables` reruns the lid shell against a stored pin.
     - Command: `pytest tests/test_surface_lid_v2_grid.py` (set `ARAGOG_LOWT_EOS_DIR` to the extended table to repeat the lid run on it; add `--validation-plots` to write the plot pair)
@@ -114,57 +114,57 @@ One run uses 10 nodes (cells of 2.8 km) with the lid; the other uses 4000 nodes 
 
 **What it tests.** The shell of the case above, 25 km thick, starts in the mush: at every node the entropy lies a fifth of the way from the solidus to the liquidus. The solid rheology is off, so the base of the crust is the solidus. The shell cools by conduction only through a black-body surface that radiates to 255 K, on the same extended PALEOS table. One run uses 10 nodes with the lid; the other uses 4000 nodes (cells of 6.25 m) without the lid. The test compares the surface flux and the crust thickness at 8 times from 100 to 5000 years. For the lid the crust thickness is the thickness of the lid; for the fine mesh it is the depth where the entropy first reaches the solidus.
 
-**How we know the right answer.** At 100 years the crust of the fine mesh is 126 m thick, 20 of its cells, and at 5000 years 890 m. A run on 1000 nodes estimates the error of the fine mesh: the change from 1000 to 4000 nodes is 4.1 % in the flux and 4.6 % in the crust at 100 years, and falls to 0.2 % at 5000 years. Two 1000-node runs whose start entropies differ by one part in 10¹² agree to 1.6 × 10⁻⁶, so round-off does not limit the comparison.
+**How we know the right answer.** At 100 years the crust of the fine mesh is 110 m thick, 18 of its cells, and at 5000 years 774 m. A run on 1000 nodes estimates the error of the fine mesh: the change from 1000 to 4000 nodes is 4.8 % in the flux and 6.4 % in the crust at 100 years, and falls to 0.3 % at 5000 years. Two 1000-node runs whose start entropies differ by one part in 10¹² agree to 1.4 × 10⁻¹¹, so round-off does not limit the comparison.
 
 | time (yr) | crust of the fine mesh (m) | flux, lid / 4000 nodes | crust, lid / 4000 nodes | estimated error of the fine mesh, flux | estimated error of the fine mesh, crust |
 |---|---|---|---|---|---|
-| 100 | 126 | 1.0070 | 0.9920 | 4.11 % | 4.62 % |
-| 175 | 167 | 1.0041 | 0.9899 | 2.72 % | 2.84 % |
-| 306 | 220 | 1.0018 | 0.9933 | 2.14 % | 1.49 % |
-| 535 | 292 | 1.0003 | 0.9926 | 1.40 % | 0.96 % |
-| 935 | 386 | 0.9995 | 0.9939 | 0.94 % | 0.82 % |
-| 1635 | 510 | 0.9989 | 0.9950 | 0.61 % | 0.37 % |
-| 2859 | 674 | 0.9982 | 0.9963 | 0.34 % | 0.02 % |
-| 5000 | 890 | 0.9973 | 0.9978 | 0.23 % | 0.20 % |
+| 100 | 110 | 1.0100 | 0.9853 | 4.77 % | 6.43 % |
+| 175 | 144 | 1.0068 | 0.9955 | 3.51 % | 3.68 % |
+| 306 | 192 | 1.0041 | 0.9925 | 2.29 % | 2.17 % |
+| 535 | 254 | 1.0023 | 0.9935 | 1.62 % | 0.61 % |
+| 935 | 335 | 1.0009 | 0.9950 | 1.15 % | 0.99 % |
+| 1635 | 443 | 1.0005 | 0.9968 | 0.71 % | 0.42 % |
+| 2859 | 586 | 0.9998 | 0.9975 | 0.47 % | 0.28 % |
+| 5000 | 774 | 0.9990 | 0.9989 | 0.29 % | 0.02 % |
 
-**Why it matters.** Where a crust forms at the surface of a magma ocean, it grows this way. In a run on a coarse mesh, the crust thickness and the heat the planet loses through it depend on the Stefan jump of the lid. Without the lid, the 10-node shell misses the flux of the fine mesh by 28 % or more and makes its crust 4.4 to 30 times too thick.
+**Why it matters.** Where a crust forms at the surface of a magma ocean, it grows this way. In a run on a coarse mesh, the crust thickness and the heat the planet loses through it depend on the Stefan jump of the lid. Without the lid, the 10-node shell misses the flux of the fine mesh by 36 % or more and makes its crust 5 to 35 times too thick.
 
 ![Surface flux and crust thickness of the 10-node shell with the lid divided by those of the 4000-node shell, against time, inside a band of plus or minus 2 percent](../assets/validation/surface_lid_v2_melt_resolved_mesh.svg#only-light){ width="70%" }
 ![Surface flux and crust thickness of the 10-node shell with the lid divided by those of the 4000-node shell, against time, inside a band of plus or minus 2 percent](../assets/validation/surface_lid_v2_melt_resolved_mesh_dark.svg#only-dark){ width="70%" }
 
-**How to read the plot.** The horizontal axis is time in years. The circles are the surface flux and the squares the crust thickness of the 10-node shell with the lid, each divided by the value of the 4000-node shell. The shaded band is the tolerance of ±2 %. Early on the lid loses up to 0.7 % more heat and its crust is up to 1.0 % thinner; both ratios approach 1 as the crust grows. All points lie inside the band; the error of the fine mesh itself is in the table above.
+**How to read the plot.** The horizontal axis is time in years. The circles are the surface flux and the squares the crust thickness of the 10-node shell with the lid, each divided by the value of the 4000-node shell. The shaded band is the tolerance of ±2 %. Early on the lid loses up to 1.0 % more heat and its crust is up to 1.5 % thinner; both ratios approach 1 as the crust grows. All points lie inside the band; the error of the fine mesh itself is in the table above.
 
 ??? info "Test details"
     - Reference: the 4000-node solver run without the lid, stored with a 1000-node run and its round-off member in `tests/reference/surface_lid_v2_melt.npz` by `tests/reference/build_surface_lid_v2_melt.py`.
-    - Tolerance: relative 2 × 10⁻² at each time for the flux and the crust (measured: 7.0 × 10⁻³ and 1.0 × 10⁻²); the round-off member within 10⁻⁵ (measured 1.6 × 10⁻⁶).
+    - Tolerance: relative 2 × 10⁻² at each time for the flux and the crust (measured: 1.0 × 10⁻² and 1.5 × 10⁻²); the round-off member within 10⁻⁵ (measured 1.4 × 10⁻¹¹).
     - Discrimination: the 10-node shell without the lid misses both quantities by more than 25 %.
     - Test id: `tests/test_surface_lid_v2_grid.py::test_v2_melt_lid_matches_the_resolved_mesh`; on the SPIDER test tables `::test_v2_melt_lid_run_on_the_test_tables` reruns the lid shell against a stored pin.
     - Command: `pytest tests/test_surface_lid_v2_grid.py -k melt` (set `ARAGOG_LOWT_EOS_DIR` to the extended table to repeat the lid run on it; add `--validation-plots` to write the plot pair)
 
 ## A molten shell freezing through on a fine mesh
 
-**Why this check exists.** A shell that starts fully molten cools fast at its surface. On a coarse mesh the top cell freezes through within a few years, long before a resolved crust would be thick. Without the solid rheology the lid base is the solidus, so once the top cell is at the solidus no melt is left below the lid to freeze. A lid kept past that point keeps a crust the mesh no longer has: with the hand-over held off, the lid gives between 0.26 and 50 times the surface flux of the fine mesh. The test runs the 10-node shell again, with and without the lid, only with the extended table.
+**Why this check exists.** A shell that starts fully molten cools fast at its surface. On a coarse mesh the top cell freezes through within a few years, long before a resolved crust would be thick. Without the solid rheology the lid base is the solidus, so once the top cell is at the solidus no melt is left below the lid to freeze. A lid kept past that point keeps a crust the mesh no longer has: with the hand-over held off, the lid gives between 0.27 and 11 times the surface flux of the fine mesh. The test runs the 10-node shell again, with and without the lid, only with the extended table.
 
 **What it tests.** The shell of the cases above, 25 km thick, starts molten: at every node the entropy lies 1.1 times the way from the solidus to the liquidus. It convects, the solid rheology is off, and it cools through a black-body surface that radiates to 255 K, on the extended PALEOS table. One run uses 10 nodes (top cell 2.8 km) with the lid; the reference uses 800 nodes without the lid, with a top cell of 0.125 m. The test compares their surface fluxes at 29 times from 100 to 5000 years.
 
-The 10-node lid hands over to the mesh at 7.9 years, when its top cell cools through the solidus; from then on it equals the 10-node shell without the lid to 3.0 × 10⁻⁶. So this case checks the hand-over and the coarse mesh after it, not a lid that lives long: the first comparison comes after the hand-over, so the lid itself has no measured error before 7.9 years.
+The 10-node lid hands over to the mesh at 9.7 years, when its top cell cools through the solidus; from then on it equals the 10-node shell without the lid to 3.9 × 10⁻⁶. So this case checks the hand-over and the coarse mesh after it, not a lid that lives long: the first comparison comes after the hand-over, so the lid itself has no measured error before 9.7 years.
 
-The criterion of the hand-over is tested in `tests/test_subgrid_lid_solver.py::test_lid_hands_over_where_the_top_cell_freezes`. The hand-over time also has its own check: the top cell of the stored 10-node run without the lid, which does not use the lid code, cools through the solidus 3.5 × 10⁻⁵ later on the extended table (2.5 × 10⁻⁵ on the test tables), well inside the tolerance of 5 × 10⁻⁴. The flux of this case does not see the heat content of the merge; `tests/test_subgrid_lid_solver.py::test_merge_is_energy_exact` checks that.
+The criterion of the hand-over is tested in `tests/test_subgrid_lid_solver.py::test_lid_hands_over_where_the_top_cell_freezes`. The hand-over time also has its own check: the top cell of the stored 10-node run without the lid, which does not use the lid code, cools through the solidus 1.1 × 10⁻⁴ later on the extended table (1.2 × 10⁻⁴ on the test tables), well inside the tolerance of 5 × 10⁻⁴. The flux of this case does not see the heat content of the merge; `tests/test_subgrid_lid_solver.py::test_merge_is_energy_exact` checks that.
 
-**How we know the right answer.** The reference mesh is refined towards the surface in radius coordinates. A run on 400 nodes with a top cell of 0.25 m agrees with it to 5.7 × 10⁻⁵ at all 29 times, which estimates the error of the reference. A run on 1000 nodes with uniform cells of 25 m is not the reference, because its value at 5000 years changes when its start entropy changes by one part in 10¹². Runs on 2000 and 4000 nodes with uniform cells did not reach their first output at 100 years.
+**How we know the right answer.** The reference mesh is refined towards the surface in radius coordinates. A run on 400 nodes with a top cell of 0.25 m agrees with it to 5.1 × 10⁻⁵ at all 29 times, which estimates the error of the reference. A run on 1000 nodes with uniform cells of 25 m is not the reference, because its value at 5000 years changes when its start entropy changes by one part in 10¹². Runs on 2000 and 4000 nodes with uniform cells did not reach their first output at 100 years.
 
-The 10-node lid lies within 3 % of the reference at every time: 0.95 % above it at 100 years, and 2.1 % below it at 5000 years. With the solid rheology off, the floor of the eddy diffusivity sets $\kappa_h$ = 0.048 m²/s at every node of the 10-node shell at 5000 years, so the floor carries its heat flux.
+The 10-node lid lies within 3 % of the reference at every time: 1.3 % above it at 100 years, and 1.8 % below it at 5000 years. With the solid rheology off, the floor of the eddy diffusivity sets $\kappa_h$ = 0.048 m²/s at every node of the 10-node shell at 5000 years, so the floor carries its heat flux.
 
-**Why it matters.** A run from a molten start whose surface freezes on a coarse mesh passes through this stage. The lid must step aside once the coarse mesh can carry the cold top cell; otherwise it keeps a crust that is no longer there, and in this case the surface flux at 5000 years is 50 times that of the fine mesh.
+**Why it matters.** A run from a molten start whose surface freezes on a coarse mesh passes through this stage. The lid must step aside once the coarse mesh can carry the cold top cell; otherwise it keeps a crust that is no longer there, and in this case the surface flux at 5000 years is 11 times that of the fine mesh.
 
 ![Surface flux of the 10-node shell with the lid divided by that of the 800-node reference against time from 100 to 5000 years, on a log time axis, with a band of 3 %](../assets/validation/surface_lid_c3_molten_resolved_mesh.svg#only-light){ width="70%" }
 ![Surface flux of the 10-node shell with the lid divided by that of the 800-node reference against time from 100 to 5000 years, on a log time axis, with a band of 3 %](../assets/validation/surface_lid_c3_molten_resolved_mesh_dark.svg#only-dark){ width="70%" }
 
-**How to read the plot.** The horizontal axis is time in years. The dots are the surface flux of the 10-node shell with the lid divided by that of the 800-node reference. The shaded band is the tolerance of ±3 %. The dots start 1 % above the reference and fall slowly to 2 % below it; all lie inside the band. The estimated error of the reference, 5.7 × 10⁻⁵, is too small to show.
+**How to read the plot.** The horizontal axis is time in years. The dots are the surface flux of the 10-node shell with the lid divided by that of the 800-node reference. The shaded band is the tolerance of ±3 %. The dots start 1 % above the reference and fall slowly to 2 % below it; all lie inside the band. The estimated error of the reference, 5.1 × 10⁻⁵, is too small to show.
 
 ??? info "Test details"
     - Reference: the 800-node run without the lid (top cell 0.125 m) and the 400-node run (top cell 0.25 m), stored from their row files with md5 and code commit, with the 10-node runs with and without the lid and the 10-node lid with its hand-over held off, in `tests/reference/surface_lid_c3_molten.npz` by `tests/reference/build_surface_lid_c3_molten.py`.
-    - Tolerance: relative 3 × 10⁻² at each time against the 800-node run (measured 2.1 × 10⁻²); the 400-node run against it within 10⁻⁴ (measured 5.7 × 10⁻⁵); the lid against the 10-node run without the lid within 10⁻⁵ (measured 3.0 × 10⁻⁶); the hand-over time within 5 × 10⁻⁴ of the crossing of the solidus without the lid (measured 3.5 × 10⁻⁵).
+    - Tolerance: relative 3 × 10⁻² at each time against the 800-node run (measured 1.8 × 10⁻²); the 400-node run against it within 10⁻⁴ (measured 5.1 × 10⁻⁵); the lid against the 10-node run without the lid within 10⁻⁵ (measured 3.9 × 10⁻⁶); the hand-over time within 5 × 10⁻⁴ of the crossing of the solidus without the lid (measured 1.2 × 10⁻⁴).
     - Reruns: on the test tables the flux pin holds to 3 × 10⁻⁵ and the hand-over time to 10⁻⁵. Seven starts spread that flux by 2.3 × 10⁻⁶ on Apple M1 Ultra and 2.1 × 10⁻⁶ on AMD EPYC 7763; the rest of its tolerance is room for a CPU not measured; on the extended table the rerun holds the flux to 10⁻⁵ and the hand-over time to 3 × 10⁻⁴.
     - Solver tolerance: three starts that differ by a relative 10⁻¹³ spread the hand-over time by the values below, at the default tolerance of the pins and at `rtol` = `atol` = 10⁻⁸.
 
@@ -175,7 +175,7 @@ The 10-node lid lies within 3 % of the reference at every time: 0.95 % above it 
         | extended | Apple M1 Ultra | 7.9 × 10⁻⁵ | 4.8 × 10⁻⁹ |
         | extended | AMD EPYC 7763 | 2.4 × 10⁻⁶ | 1.9 × 10⁻⁸ |
 
-    - Sample: the values depend on the machine and on the size of the sample. The first two of these starts alone give 1.3 × 10⁻⁷ and 1.1 × 10⁻⁸ on the test tables at the default tolerance, on the same two machines. `tests/reference/surface_lid_c3_handover_spread.json` stores these runs, with eight starts each.
+    - Sample: the values depend on the machine and on the size of the sample. The first two of these starts alone give 1.3 × 10⁻⁷ and 1.1 × 10⁻⁸ on the test tables at the default tolerance, on the same two machines. `tests/reference/surface_lid_c3_handover_spread.json` stores these runs, with eight starts each. They used the table mass of the cells, with which the lid hands over at 7.9 and 25.7 years, and so did the seven starts of the flux above.
     - Spread test: `::test_c3_handover_spread_at_two_solver_tolerances` prints these values. It holds bounds: 10⁻⁵ and 10⁻⁷ on the test tables, 3 × 10⁻⁴ and 10⁻⁶ on the extended table. It also holds that the default spread is above 0 and that the two tolerances differ by more than 10⁻¹⁰ in at least one of the three times; it does not hold the order of the two spreads.
     - Cause: we infer that the start shift changes the step sequence of the solver; no run shows this.
     - Discrimination: with the hand-over held off, the lid misses the reference flux by more than 50 % at some time.

@@ -323,34 +323,3 @@ def test_solve_with_fully_solid_initial_state_uses_relaxed_atol(caplog):
     assert float(out.RF_depth) < 0.01, (
         f'RF_depth = {float(out.RF_depth):.4f}; expected near zero in fully-solid regime'
     )
-
-
-@needs_eos
-def test_phi_global_falls_back_to_mean_when_mass_total_zero():
-    """When ``mass_total_for_phi <= 0`` the helper falls back to
-    ``np.mean(phi_stag)`` (line 2885). This is a pathological edge
-    case in production but a known synthetic input. Patch
-    ``rho_stag`` to all-zero via a monkey-patched EOS density to
-    drive the branch.
-
-    Discriminator: a regression that propagated div-by-zero would
-    surface here as a ``RuntimeWarning`` plus NaN in Phi_global.
-    The fallback returns a finite mean instead.
-    """
-    from aragog.solver.entropy_solver import EntropySolver
-
-    parameters = _build_params(inner_bc=2, core_bc='quasi_steady')
-    eos = entropy_eos_copy(EOS_DIR)
-    solver = EntropySolver(parameters, entropy_eos=eos)
-    solver.initialize()
-    solver.set_initial_entropy(3050.0)
-    solver.solve()
-
-    # Force the fallback by stubbing eos.density to return zeros.
-    orig_density = solver.entropy_eos.density
-    solver.entropy_eos.density = lambda P, S: np.zeros_like(np.asarray(P, dtype=float))
-    try:
-        out = solver.get_state()
-    finally:
-        solver.entropy_eos.density = orig_density
-    assert np.isfinite(out.Phi_global)

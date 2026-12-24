@@ -145,7 +145,7 @@ def _evaluate(rhs_fn, jac_fn, y, scales):
     return f, J
 
 
-def _factory_rhs(s, lid_params, bc_lid=None):
+def _factory_rhs(s, lid_params, bc_lid=None, eos_dir=EOS_DIR):
     """The JAX CVODE callbacks of ``s`` from the factory, as PROTEUS builds them."""
     from aragog.jax.phase import MeshArrays, PhaseParams
     from aragog.jax.solver import BoundaryParams
@@ -157,7 +157,7 @@ def _factory_rhs(s, lid_params, bc_lid=None):
     tidal = np.broadcast_to(np.asarray(en.tidal_array, float), n) if en.tidal else np.zeros(n)
     core = s._core_bc == 'core_module'
     return build_jax_rhs_and_jacobian(
-        eos_jax=entropy_eos_jax(EOS_DIR),
+        eos_jax=entropy_eos_jax(eos_dir),
         phase_params=PhaseParams.from_parameters(s.parameters),
         mesh_arrays=MeshArrays.from_numpy_mesh(
             s.evaluator.mesh, validate_rheology=bool(s._rheology_enabled)
@@ -507,13 +507,10 @@ def test_jax_step_powers_match_the_numpy_ledger_with_the_lid(core_bc, rheology, 
 
     s = _lid_solver(core_bc, rheology, heating)
     rhs_fn, _, _ = _factory_rhs(s, s.jax_lid_params())
-    vol, rb = s._volume_flat, s._r_basic_flat
+    rb = s._r_basic_flat
     aux = StepPowersAux(
         A_int=4.0 * np.pi * float(rb[-1]) ** 2,
         A_cmb=4.0 * np.pi * float(rb[0]) ** 2,
-        volume=vol,
-        mass_struct=np.asarray(s.evaluator.mesh.staggered_effective_density).ravel() * vol,
-        P_stag=s._P_stag_flat,
     )
     Y = np.array(list(_lid_states(s))).T
     got = np.asarray(rhs_fn.step_powers(np.zeros(Y.shape[1]), Y, aux))
@@ -564,52 +561,37 @@ def test_a_handed_over_lid_skips_the_lid_and_equals_the_rhs_without_it(monkeypat
 CLOSURE_BOUND = 1.0e-9  # measured 5.9e-12 on Radau, 6.2e-11 on the JAX path
 
 
-def _heat_of_the_residual(s, source, entropy):
-    """Power [W] of a heating array as the entropy residual has it after an RHS of ``s``. It
-    holds a state where the table density equals the phase density; in the mush the output
-    totals differ from it."""
-    rho = np.asarray(s.state.phase_staggered.density()).ravel()
-    table = np.asarray(s.entropy_eos.density(s._P_stag_flat, entropy)).ravel()
-    np.testing.assert_allclose(rho, table, rtol=1e-12)
-    vol = s._volume_flat.copy()
-    vol[-1] = s._lid_last.V_fluid
-    return float(np.dot(source, rho * vol)) + source[-1] * s._lid_area * s._lid_last.m_lid
+def _heat_of_the_residual(s, source):
+    """Power [W] of a heating array [W/kg] in the cells, with the top cell as its fluid part
+    plus the lid mass."""
+    mass = np.ravel(s.evaluator.mesh.staggered_effective_density) * s._volume_flat
+    mass[-1] *= s._lid_last.V_fluid / s._volume_flat[-1]
+    return float(np.dot(source, mass)) + source[-1] * s._lid_area * s._lid_last.m_lid
 
 
 @pytest.mark.parametrize(('heating', 'column'), [('radio', 2), ('tidal', 3)])
 def test_source_powers_with_a_live_lid_are_the_heating_of_the_residual(heating, column):
-    """With a live lid the top cell is heated through its fluid volume plus the lid mass. The
-    NumPy and JAX source powers report that heating, not the whole top cell at the fluid
-    density, and the frozen-mass powers stay the structural mass."""
+    """With a live lid the top cell is heated through its fluid volume plus the lid mass, which
+    fill the mass of the cell. The NumPy and JAX source powers report that heating."""
     from aragog.jax.solver import StepPowersAux
 
     s = _lid_solver('quasi_steady', None, heating)
     rhs_fn, _, _ = _factory_rhs(s, s.jax_lid_params())
-    vol = s._volume_flat
-    mass_struct = np.asarray(s.evaluator.mesh.staggered_effective_density).ravel() * vol
     aux = StepPowersAux(
         A_int=4.0 * np.pi * float(s._r_basic_flat[-1]) ** 2,
         A_cmb=4.0 * np.pi * float(s._r_basic_flat[0]) ** 2,
-        volume=vol,
-        mass_struct=mass_struct,
-        P_stag=s._P_stag_flat,
     )
     y = s._S0.copy()
     y[-2:] = 300.0, 300.0 * float(s._lid_hv.H(1000.0))
     numpy_powers = s._step_powers(0.0, y)
     name = 'heating_radio' if heating == 'radio' else 'heating_tidal'
     source = np.asarray(getattr(s.state, name)).ravel()
-    want = _heat_of_the_residual(s, source, y[: s._n_stag])
-    whole_cell = float(
-        np.dot(source, np.asarray(s.state.phase_staggered.density()).ravel() * vol)
-    )
-    assert abs(want / whole_cell - 1.0) > 1e-7
+    want = _heat_of_the_residual(s, source)
     np.testing.assert_allclose(numpy_powers[column], want, rtol=1e-13)
     jax_powers = np.asarray(rhs_fn.step_powers(np.zeros(1), y[:, None], aux))[0]
     np.testing.assert_allclose(jax_powers[column], want, rtol=1e-10)
-    frozen = float(np.dot(source, mass_struct))
-    assert numpy_powers[column + 2] == frozen
-    np.testing.assert_allclose(jax_powers[column + 2], frozen, rtol=1e-12)
+    assert numpy_powers[column + 2] == numpy_powers[column]
+    assert jax_powers[column + 2] == jax_powers[column]
 
 
 @pytest.mark.parametrize('heating', ['tidal', 'radio', 'radio_and_tidal'])
@@ -629,9 +611,8 @@ def test_output_source_totals_with_a_live_lid_are_the_heating_of_the_residual(me
     assert s._solution.status == 0
     out = s.get_state()
     assert out.lid_delta > 0.0
-    entropy = s._solution.y[: s._n_stag, -1]
-    radio = _heat_of_the_residual(s, np.asarray(s.state.heating_radio).ravel(), entropy)
-    tidal = _heat_of_the_residual(s, np.asarray(s.state.heating_tidal).ravel(), entropy)
+    radio = _heat_of_the_residual(s, np.asarray(s.state.heating_radio).ravel())
+    tidal = _heat_of_the_residual(s, np.asarray(s.state.heating_tidal).ravel())
     assert (radio > 0.0) == ('radio' in heating) and (tidal > 0.0) == ('tidal' in heating)
     np.testing.assert_allclose(out.Q_radio_total, radio, rtol=1e-13)
     np.testing.assert_allclose(out.Q_tidal_total, tidal, rtol=1e-13)

@@ -11,7 +11,9 @@ pickle of the argument tree of ``aragog.solver.cvode_jax``: a dict with ``args =
 (phase_params, eos_jax, None))``, ``t0``, ``t1``, ``y0``, ``tspan``, ``opts``, ``sc = (time scale,
 state scale, state offset)``, ``n``, ``off`` and, for the second call, ``commit`` and ``table``.
 The right-hand side of the stored tree is the same at that commit and at the commit that builds
-this file.
+this file, except for the mass of a cell: the runs took it from the table density of each state, the
+files hold the table density of the start state (:func:`with_cell_mass`), and the reference and the
+replay both use that constant mass.
 
 The tables keep every pressure up to 3 grid rows above the deepest mesh pressure. A melt table
 keeps the entropies from the liquidus to the cells, a solid table those of the solidus, and in
@@ -335,6 +337,18 @@ def commit() -> str:
     return sha
 
 
+def with_cell_mass(mesh, params, eos: EntropyEOS_JAX, s_cells: np.ndarray):
+    """``mesh`` of the saved call with the fields the run did not save: the table density at the
+    cell entropies ``s_cells`` [J/kg/K] as the cell density [kg/m^3], and silicate only."""
+    from aragog.jax.phase import evaluate_phase
+
+    out = copy.copy(mesh)
+    rho = evaluate_phase(eos, params, mesh.P_stag, jnp.asarray(s_cells)).density
+    object.__setattr__(out, 'cell_density', rho)
+    object.__setattr__(out, 'silicate_fraction', jnp.ones_like(rho))
+    return out
+
+
 def main(src: str, dst: str) -> None:
     if not __debug__:
         raise SystemExit('the checks of this script are asserts: run it without -O')
@@ -353,6 +367,7 @@ def main(src: str, dst: str) -> None:
     assert np.all(off0 == 0.0), 'the stored calls have no state offset'
     n, y0 = int(c['n']), np.asarray(c['y0'], dtype=float)
     s_cmb = y0[0] * sc[0] + float(c['off']) * y0[n] * sc[n]
+    data = (with_cell_mass(data[0], pp, eos, y0[:n] * sc[:n]), *data[1:])
     small, kept = cut_eos(eos, *windows(data, eos, y0, sc, float(c['off'])))
     win = s_window(small)
 

@@ -20,7 +20,11 @@ pytestmark = [pytest.mark.smoke, needs_eos, pytest.mark.timeout(600)]
 
 # Tight tolerances, so the solver error floor sits far below the closure bias (about 0.1);
 # the gradient layout sums the node entropy over all gradient states and needs the tighter one.
-RTOL = {'energy_balance': 1.0e-10, 'gradient': 1.0e-12}
+RTOL = {
+    ('energy_balance', 'cvode'): 1.0e-10,
+    ('energy_balance', 'radau'): 1.0e-11,
+    ('gradient', 'radau'): 1.0e-12,
+}
 LEDGER_TOL = 1.0e-4
 
 
@@ -111,7 +115,7 @@ def _ledger(core_bc, method, g0, jax_rhs=False, end_time=20.0):
     solver = _solver(
         g0,
         core_bc,
-        RTOL[core_bc],
+        RTOL[core_bc, method],
         end_time=end_time,
         solver_method=method,
         use_jax_jacobian=jax_rhs,

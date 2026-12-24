@@ -175,7 +175,7 @@ def test_width_default_is_shared():
 @pytest.mark.physics_invariant
 @pytest.mark.reference_pinned
 @needs_eos
-def test_zero_width_is_the_stored_law_except_at_the_cmb_node(validation_plot):
+def test_zero_width_is_the_stored_law_except_at_the_cmb_node(mass_from_tables, validation_plot):
     """Compare both paths at w = 0 with REF_COMMIT, allowing only the CMB_NODE_KH exceptions;
     with inner boundary condition 3 (``np_bc3_``) the CMB node has the rule of REF_COMMIT."""
     ref = np.load(REF)

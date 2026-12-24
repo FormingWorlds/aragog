@@ -86,70 +86,6 @@ def test_phase_prop_float_returns_default_when_neither_works():
     )._CV_ROOTFN_AVAILABLE,
     reason='CVODE unavailable',
 )
-def test_phi_cap_rootfn_zero_total_mass_falls_back_to_anchor_phi():
-    """When the EOS-derived per-cell mass sums to zero (degenerate
-    state), the rootfn must fall back to ``phi0`` rather than divide
-    by zero.
-
-    Discriminator: ``g[0] = cap - |phi_global - phi0|``. If the fallback
-    set ``phi_global = 0`` instead of ``phi0``, ``g[0]`` would equal
-    ``cap - phi0`` and the cap would fire spuriously at IC. Setting
-    ``phi_global = phi0`` keeps ``g[0] = cap`` (the cap is fully
-    available, no fire).
-    """
-    from aragog.solver.entropy_solver import _PhiCapRootFunction
-
-    n_stag = 5
-    eos = MagicMock()
-    eos.density.return_value = np.zeros(n_stag)  # zero mass
-    eos.melt_fraction.return_value = np.full(n_stag, 0.7)
-    P_stag = np.full(n_stag, 5.0e10)
-    volume = np.full(n_stag, 1.0e18)
-    state_scale = np.ones(n_stag)
-    rootfn = _PhiCapRootFunction(
-        eos=eos,
-        P_stag=P_stag,
-        volume=volume,
-        n_stag=n_stag,
-        phi0_global=0.42,
-        cap=0.05,
-        state_scale=state_scale,
-    )
-    g = np.zeros(1)
-    rc = rootfn.evaluate(0.0, np.zeros(n_stag), g)
-    assert rc == 0
-    assert float(g[0]) == pytest.approx(0.05, rel=1e-12), (
-        f'g[0]={float(g[0]):.3e} != cap=0.05; mass_total<=0 fallback is broken'
-    )
-
-
-def test_phi_cap_event_factory_zero_total_mass_falls_back_to_anchor_phi():
-    """Same fallback for the scipy ``solve_ivp`` event factory."""
-    from aragog.solver.entropy_solver import _phi_cap_event_factory
-
-    n_stag = 4
-    eos = MagicMock()
-    eos.density.return_value = np.zeros(n_stag)
-    eos.melt_fraction.return_value = np.full(n_stag, 0.7)
-    event = _phi_cap_event_factory(
-        eos=eos,
-        P_stag=np.full(n_stag, 5.0e10),
-        volume=np.full(n_stag, 1.0e18),
-        n_stag=n_stag,
-        phi0_global=0.30,
-        cap=0.10,
-        state_scale=np.ones(n_stag),
-    )
-    val = event(0.0, np.zeros(n_stag))
-    assert val == pytest.approx(0.10), (
-        f'event value {val:.3e} != cap=0.10; mass_total<=0 fallback returns wrong value'
-    )
-    # The event must be flagged terminal with negative direction so
-    # solve_ivp only fires on the cap-crossing direction.
-    assert event.terminal is True
-    assert event.direction == pytest.approx(-1.0)
-
-
 def test_phi_cap_event_factory_eos_raises_falls_back_to_cap():
     """Exceptions inside the event callback must be swallowed, returning
     ``cap`` so the integrator continues without firing.
@@ -160,11 +96,11 @@ def test_phi_cap_event_factory_eos_raises_falls_back_to_cap():
     from aragog.solver.entropy_solver import _phi_cap_event_factory
 
     eos = MagicMock()
-    eos.density.side_effect = RuntimeError('intentional EOS failure')
+    eos.melt_fraction.side_effect = RuntimeError('intentional EOS failure')
     event = _phi_cap_event_factory(
         eos=eos,
         P_stag=np.full(3, 5.0e10),
-        volume=np.full(3, 1.0e18),
+        cell_mass=np.full(3, 4.0e21),
         n_stag=3,
         phi0_global=0.25,
         cap=0.07,
@@ -396,47 +332,41 @@ def test_get_current_dsdr_cmb_returns_last_column_value_when_state_extended():
 
 
 def test_step_heat_content_matches_analytic_integral():
-    """``_step_heat_content`` integrates ``rho T dS`` per cell to the
+    """``_step_heat_content`` integrates ``m T dS`` per cell to the
     analytic value, not an endpoint estimate.
 
-    With a constant EOS density and a temperature linear in entropy,
-    ``integral rho T dS`` has the closed form ``rho (a dS + b (Sf^2 - S0^2)/2)``
-    per cell, which is computed here independently of the trapezoidal
+    With a temperature quadratic in entropy the integral has the closed form
+    below, which is computed here independently of the trapezoidal
     quadrature in the method. The discrimination guard asserts the result
-    differs from the naive endpoint estimate ``rho T(Sf) dS`` by more than
+    differs from the naive endpoint estimate ``m T(Sf) dS`` by more than
     rounding, so a regression to an endpoint formula is caught.
     """
     from types import SimpleNamespace
 
     from aragog.solver.entropy_solver import EntropySolver
 
-    # Curved T(S) = a + b S + c S^2 so the integrand rho*T is genuinely
-    # nonlinear in S: the trapezoidal rule is then only approximate and the
-    # test actually exercises quadrature resolution (a linear T would be
-    # integrated exactly at any node count and would not catch a crippled
-    # n_quad).
-    rho0, a, b, c = 4000.0, 500.0, 0.5, 2.0e-4
+    # T(S) = a + b S + c S^2: the trapezoidal rule is exact at any node count for a linear T,
+    # so only a curved one tests the resolution.
+    a, b, c = 500.0, 0.5, 2.0e-4
     eos = MagicMock()
-    eos.density.side_effect = lambda P, S: np.full(np.asarray(S, float).shape, rho0)
     # The pressure term pins the pairing of each cell's pressure with its entropy path.
     eos.temperature.side_effect = lambda P, S: (
         a + b * np.asarray(S, float) + c * np.asarray(S, float) ** 2 + 1.0e-9 * np.asarray(P)
     )
 
     P = np.array([1.0e10, 5.0e10, 1.0e11])
-    V = np.array([1.0e18, 2.0e18, 1.5e18])
+    mass = np.array([4.0e21, 8.0e21, 6.0e21])
     S0 = np.array([3000.0, 2800.0, 2600.0])
     Sf = np.array([2500.0, 2700.0, 2000.0])  # cooling: Sf < S0
-    fake = SimpleNamespace(entropy_eos=eos, _P_stag_flat=P, _volume_flat=V)
+    fake = SimpleNamespace(entropy_eos=eos, _P_stag_flat=P, _mass_flat=mass)
 
     got = EntropySolver._step_heat_content(fake, S0, Sf, n_quad=16)
 
     dS = Sf - S0
     analytic = float(
         np.sum(
-            rho0
+            mass
             * ((a + 1.0e-9 * P) * dS + 0.5 * b * (Sf**2 - S0**2) + c / 3.0 * (Sf**3 - S0**3))
-            * V
         )
     )
     # 16-point trapezoid on a quadratic integrand: close but not exact.
@@ -453,9 +383,9 @@ def test_step_heat_content_matches_analytic_integral():
     # ...and 16 points must be much closer to the analytic value than 2.
     assert abs(got - analytic) < abs(coarse - analytic)
 
-    # Discrimination 2: the endpoint estimate rho T(Sf) dS is a different
+    # Discrimination 2: the endpoint estimate m T(Sf) dS is a different
     # number, so the test fails if the integral degrades to an endpoint read.
-    endpoint = float(np.sum(rho0 * (a + b * Sf + c * Sf**2 + 1.0e-9 * P) * dS * V))
+    endpoint = float(np.sum(mass * (a + b * Sf + c * Sf**2 + 1.0e-9 * P) * dS))
     assert abs(got - endpoint) > 1e-3 * abs(got)
 
 
@@ -468,7 +398,7 @@ def test_step_heat_content_zero_when_no_eos():
     fake = SimpleNamespace(
         entropy_eos=None,
         _P_stag_flat=np.ones(3),
-        _volume_flat=np.ones(3),
+        _mass_flat=np.ones(3),
     )
     assert EntropySolver._step_heat_content(fake, np.ones(3), np.zeros(3)) == 0.0
 
@@ -482,10 +412,9 @@ def test_step_heat_content_default_quadrature_points(core_bc, n_quad):
     from aragog.solver.entropy_solver import EntropySolver
 
     eos = MagicMock()
-    eos.density.side_effect = lambda P, S: np.full(np.asarray(S).shape, 4000.0)
     eos.temperature.side_effect = lambda P, S: 500.0 + 2.0e-4 * np.asarray(S, float) ** 2
     fake = SimpleNamespace(
-        entropy_eos=eos, _P_stag_flat=np.ones(2), _volume_flat=np.ones(2), _core_bc=core_bc
+        entropy_eos=eos, _P_stag_flat=np.ones(2), _mass_flat=np.ones(2), _core_bc=core_bc
     )
     S0, Sf = np.array([3000.0, 2800.0]), np.array([2500.0, 2700.0])
     got = EntropySolver._step_heat_content(fake, S0, Sf)

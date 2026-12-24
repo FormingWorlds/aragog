@@ -1071,6 +1071,7 @@ def test_mesh_arrays_invariant_validation() -> None:
             quantity_matrix=jnp.zeros((3, 2)),
             area=jnp.ones(3),
             volume=jnp.ones(2),
+            cell_density=jnp.full(2, 4000.0),
             radii_basic=jnp.array([1.0e6, 2.0e6, 3.0e6]),
             mixing_length=jnp.ones(3),
             mixing_length_sq=jnp.ones(3),
@@ -1082,9 +1083,8 @@ def test_mesh_arrays_invariant_validation() -> None:
         )
 
     # Node count < 3: accepted when validate_rheology=False, rejected when True
-    kw_size = _valid_kwargs()
-    kw_size['radii_basic'] = jnp.array([1.0e6, 2.0e6])
-    kw_size['P_basic'] = jnp.ones(2)
+    cells = ('volume', 'cell_density', 'radii_stag', 'P_stag')
+    kw_size = {k: v[:1] if k in cells else v[:2] for k, v in _valid_kwargs().items()}
     m_size = MeshArrays(**kw_size)
     with pytest.raises(ValueError, match='radii'):
         m_size.validate_for_rheology()
@@ -1465,6 +1465,7 @@ def test_mesh_arrays_rejects_negative_staggered_pressure() -> None:
         quantity_matrix=jnp.zeros((3, 2)),
         area=jnp.ones(3),
         volume=jnp.ones(2),
+        cell_density=jnp.full(2, 4000.0),
         radii_basic=jnp.array([1.0e6, 2.0e6, 3.0e6]),
         mixing_length=jnp.ones(3),
         mixing_length_sq=jnp.ones(3),

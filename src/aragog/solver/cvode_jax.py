@@ -668,7 +668,7 @@ def build_jax_rhs_and_jacobian(
                 State at evaluation nodes in physical units (entropy [J/kg/K],
                 plus the extra slots of energy_balance and core_module).
             aux : StepPowersAux
-                Per-solve geometry and mass structure.
+                Boundary areas.
 
             Returns
             -------

@@ -17,6 +17,7 @@ import tomllib  # noqa: F401
 import warnings
 from collections.abc import Mapping
 from dataclasses import dataclass, field, fields
+from numbers import Real
 from pathlib import Path
 from typing import Any, Self
 
@@ -406,6 +407,53 @@ class _MeshParameters:
         check_cell_thickness(self)
 
 
+def read_structure_file(mesh: _MeshParameters) -> None:
+    """Read the structure profile ``mesh.eos_file`` into the ``eos_*`` arrays of ``mesh``.
+
+    The columns are radius [m], pressure [Pa], density [kg/m^3], gravity [m/s^2], an unread
+    fifth one (temperature) and, optionally, the silicate mass fraction of that density:
+    ``eos_silicate_fraction`` is None without it.
+
+    Raises
+    ------
+    ValueError
+        When the file has fewer than 4 columns or 2 rows, its radii are not finite or do not
+        rise from row to row, or it stops more than 1 of its row spacings before an end of the
+        mantle (rows at the cell centres leave a part of 1 spacing). Also for a density that is
+        not positive and finite, and a silicate mass fraction outside (0, 1.01], a bound that
+        leaves room for a column scaled to a given silicate mass. ``mesh`` then keeps its
+        arrays.
+    """
+    columns = np.loadtxt(mesh.eos_file, ndmin=2).T
+    if len(columns) < 4:
+        raise ValueError(f'{mesh.eos_file} needs at least 4 columns, got {len(columns)}')
+    radius, density, fraction = columns[0], columns[2], columns[5] if len(columns) > 5 else None
+    spacing = np.diff(radius)
+    if not (spacing.size and np.all(np.isfinite(radius)) and np.all(spacing > 0.0)):
+        raise ValueError(
+            f'{mesh.eos_file}: the radii (column 1) must be finite and rise over at least 2 rows'
+        )
+    limit = (1.0 + 1e-6) * spacing  # a file that lacks its last row misses 1 spacing
+    if radius[0] - mesh.inner_radius > limit[0] or mesh.outer_radius - radius[-1] > limit[-1]:
+        raise ValueError(
+            f'{mesh.eos_file} from {radius[0]:.9g} m to {radius[-1]:.9g} m does not reach the '
+            f'ends of the mantle, {mesh.inner_radius:.9g} m and {mesh.outer_radius:.9g} m, to '
+            f'1 row spacing ({spacing[0]:.6g} m and {spacing[-1]:.6g} m)'
+        )
+    if not np.all((density > 0.0) & (density < np.inf)):
+        raise ValueError(
+            f'{mesh.eos_file}: the density (column 3) must be positive and finite, '
+            f'got {density.min()} to {density.max()} kg/m^3'
+        )
+    if fraction is not None and not np.all((fraction > 0.0) & (fraction <= 1.01)):
+        raise ValueError(
+            f'{mesh.eos_file}: the silicate mass fraction (column 6) must lie in (0, 1.01], '
+            f'got {fraction.min()} to {fraction.max()}'
+        )
+    mesh.eos_radius, mesh.eos_pressure, mesh.eos_density, mesh.eos_gravity = columns[:4]
+    mesh.eos_silicate_fraction = fraction
+
+
 @dataclass
 class _PhaseMixedParameters:
     """Stores settings in the phase_mixed section in the configuration data."""
@@ -453,6 +501,10 @@ class _PhaseMixedParameters:
                 'separation_buoyancy must be one of '
                 f'{SEPARATION_BUOYANCY_MODES}, got {self.separation_buoyancy!r}'
             )
+        rho = self.const_rho  # density of every cell in the constant-property mode
+        number = isinstance(rho, Real) and not isinstance(rho, bool)
+        if self.const_properties and not (number and 0.0 < rho < np.inf):
+            raise ValueError(f'const_rho must be a positive finite number, got {rho!r}')
 
 
 _RHEOLOGY_FIELD_NAMES: frozenset[str] = frozenset(f.name for f in fields(SolidRheologyParams))
@@ -774,19 +826,13 @@ class Parameters:
         if self.mesh.eos_method == 2:
             if self.mesh.eos_file == '':
                 raise ValueError('you must provide a file for setting up equation of state')
-            arr = np.loadtxt(self.mesh.eos_file)
-            self.mesh.eos_radius = arr[:, 0]
-            self.mesh.eos_pressure = arr[:, 1]
-            self.mesh.eos_density = arr[:, 2]
-            self.mesh.eos_gravity = arr[:, 3]
+            read_structure_file(self.mesh)
             # Validate EOS file radii against mesh bounds with 5% tolerance.
             # Small mismatches arise from Zalmoxis grid vs PROTEUS-passed radii.
             D = self.mesh.outer_radius - self.mesh.inner_radius
             tol = 0.05 * D if D > 0 else 1e3  # 5% of shell thickness
-            if (
-                (self.mesh.eos_radius[0] < self.mesh.inner_radius - tol)
-                or (self.mesh.eos_radius[-1] > self.mesh.outer_radius + tol)
-                or (self.mesh.eos_radius[-1] - self.mesh.eos_radius[0]) < 0.50 * max(D, 1.0)
+            if (self.mesh.eos_radius[0] < self.mesh.inner_radius - tol) or (
+                self.mesh.eos_radius[-1] > self.mesh.outer_radius + tol
             ):
                 raise ValueError(
                     f'Radius array in EOS file: Values out of range. '

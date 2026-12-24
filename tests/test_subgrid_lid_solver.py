@@ -1421,7 +1421,7 @@ def test_handover_leaves_exact_zero_lid_states(eos):
         sc = build()
         off, ss = sc.state_offset.copy(), sc.state_scale
         for k in range(1, 1000):
-            off[-1] = sc.state_offset[-1] * (1.0 + k * 1e-6)
+            off[-1] = sc.state_offset[-1] * (1.0 + k * 1e-3)
             if (0.0 - off[-1]) / ss[-1] * ss[-1] + off[-1] != 0.0:
                 return NonDimScales(state_scale=ss, t_ref=sc.t_ref, state_offset=off)
         pytest.fail('no energy offset with an inexact round trip of 0')
@@ -1699,8 +1699,8 @@ def test_failed_second_solve_keeps_the_accepted_handover_time(eos, monkeypatch, 
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('method', _methods())
 def test_source_total_after_a_hand_over_in_the_call_counts_the_whole_top_cell(eos, method):
-    """After a hand-over inside the call the output tidal power is the heat of the whole cells
-    at the table density, with no lid mass and no fluid fraction of the top cell left."""
+    """After a hand-over inside the call the output tidal power is the heat of the whole
+    cells, with no lid mass and no fluid fraction of the top cell left."""
     s = _top_at(eos, 0.2, heating='tidal')
     if method != 'radau':
         s.parameters.energy.solver_method = 'cvode'
@@ -1709,7 +1709,7 @@ def test_source_total_after_a_hand_over_in_the_call_counts_the_whole_top_cell(eo
     s.solve()
     st = s.get_state()
     assert 0.0 < st.lid_handover_time < 1.0 and st.lid_delta == 0.0
-    mass = eos.density(s._P_stag_flat, s._solution.y[: s._n_stag, -1]).ravel() * s._volume_flat
+    mass = s.state.cell_density.ravel() * s._volume_flat
     want = float(np.dot(np.asarray(s.state.heating_tidal).ravel(), mass))
     assert want > 0.0
     np.testing.assert_allclose(st.Q_tidal_total, want, rtol=1e-13)
@@ -2071,7 +2071,7 @@ def test_root_of_a_handed_over_lid_or_a_column_without_crossing(eos, monkeypatch
 
 @pytest.mark.physics_invariant
 def test_mean_specific_heat_uses_full_cells_with_a_live_lid(eos):
-    """The lid changes the heated mass but the mean uses the whole top cell."""
+    """The mean specific heat weighs the whole top cell by its mass, lid included."""
     solver = _solver(eos, end=1e-3)
     solver.set_initial_lid(300.0, 300.0 * float(solver._lid_hv.H(1000.0)))
     solver.solve()
@@ -2080,5 +2080,4 @@ def test_mean_specific_heat_uses_full_cells_with_a_live_lid(eos):
     cp = np.asarray(solver.state.phase_staggered.heat_capacity()).ravel()
     mass = out.mass_stag.ravel()
     mean = np.average(cp, weights=mass)
-    assert np.average(cp, weights=solver._heated_mass(mass)) != pytest.approx(mean, rel=1e-12)
     assert out.Cp_eff == pytest.approx(mean, rel=1e-12)
