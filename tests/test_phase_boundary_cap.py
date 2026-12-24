@@ -814,21 +814,19 @@ def test_rate_mode_zero_span_call_returns_the_start_state(shared_eos):
 @needs_eos
 @pytest.mark.smoke
 def test_rate_mode_short_call_matches_fixed_over_the_same_span(shared_eos):
-    """A call shorter than the grid tolerance (1e-4 yr at 1 Gyr) completes in rate mode and
-    equals 'fixed' on a 2-point grid; 'fixed' on its default grid stops with status -1."""
+    """A call of 1e-4 yr at 1 Gyr, whose output times are 13 float spacings of the absolute time
+    apart, completes in both modes with the same end state."""
     ends = {}
-    for mode, n_out, status in (('fixed', None, -1), ('fixed', 2, 0), ('rate', None, 0)):
+    for mode in ('fixed', 'rate'):
         s = _solver(shared_eos, mode)
         s.parameters.solver.start_time, s.parameters.solver.end_time = 1.0e9, 1.0e9 + 1.0e-4
-        if n_out:
-            s._cvode_output_points = n_out
         S0 = np.array(s._S0, dtype=float)
         s.solve()
-        assert s._solution.status == status
-        ends[(mode, n_out)] = np.asarray(s._solution.y)[: S0.size, -1]
-    np.testing.assert_array_equal(ends[('fixed', None)], S0)
-    np.testing.assert_array_equal(ends[('rate', None)], ends[('fixed', 2)])
-    assert np.max(np.abs(ends[('rate', None)] - S0)) > 0.0
+        assert s._solution.status == 0 and s._solution.tau.size == 65
+        assert s._solution.tau[-1] == pytest.approx(1.0e-4, abs=1.2e-7)
+        ends[mode] = np.asarray(s._solution.y)[: S0.size, -1]
+    np.testing.assert_array_equal(ends['rate'], ends['fixed'])
+    assert np.max(np.abs(ends['rate'] - S0)) > 0.0
 
 
 @pytest.mark.unit

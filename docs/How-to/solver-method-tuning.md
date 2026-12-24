@@ -188,17 +188,17 @@ Near the upper edge of a window, 5 cells is a large temperature step. On the PAL
 ### Root location limits
 
 ??? note "How exactly a stop lands on its level"
-    CVODE locates a root to a time tolerance of about $100\,u\,(|t| + |h|)$, with $u$ the unit roundoff, $t$ the absolute call time and $h$ the step. A stop can lie below its level by up to about $|dS/dt| \times 2.2 \times 10^{-14} \times (|t| + |h|)$, with $t$ and $h$ in yr. For steps much shorter than $t$ that is about $|dS/dt| \times 2.2 \times 10^{-14} \times t$.
+    CVODE locates a root to a time tolerance of about $100\,u\,(|t| + |h|)$, with $u$ the unit roundoff, $t$ the time since the start of the call and $h$ the step. A stop can lie below its level by up to about $|dS/dt| \times 2.2 \times 10^{-14} \times (|t| + |h|)$, with $t$ and $h$ in yr. The start time of the call has no effect on it.
 
-    scipy event location also loses precision with $t$, more slowly, and a scipy event can stop on either side of its level.
+    A scipy event can stop on either side of its level.
 
-    For the 11-cell state of the floor tests under $10^6$ W m$^{-2}$, a stop at $10^9$ yr lay:
+    For the 11-cell state of the floor tests under $10^6$ W m$^{-2}$, a stop 2.1 yr after the start of a call lay at these distances. They are the same for calls from 0, $10^9$ and $4.5 \times 10^9$ yr:
 
     | Integrator | Distance from the level (J kg$^{-1}$ K$^{-1}$) |
     |---|---|
-    | CVODE | $1.6 \times 10^{-3}$ below |
-    | Radau | $6 \times 10^{-6}$ below |
-    | BDF | $9 \times 10^{-6}$ above |
+    | CVODE | $3.0 \times 10^{-12}$ below |
+    | Radau | $2.3 \times 10^{-13}$ below |
+    | BDF | $2.3 \times 10^{-13}$ above |
 
 ### Lock measurements
 

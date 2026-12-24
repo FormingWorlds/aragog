@@ -84,9 +84,14 @@ def test_a_late_step_outside_the_table_fails_even_if_the_end_state_is_inside(sol
 
 
 def test_no_failure_for_a_call_that_does_not_advance_or_holds_no_table(solver, eos):
-    """A refused or zero-span call, the rheology-on path and a run without tables stay as they are."""
+    """A refused or zero-span call, the rheology-on path and a run without tables stay as they are.
+    A call shorter than the float spacing of its absolute time does advance."""
     bad = np.full(_N_CELLS, float(eos.S_min) - 50.0)
     assert solver._eos_table_failure(_sol(bad, t=(3.0, 3.0))) is None
+    short = _sol(bad, t=(4.5e9, 4.5e9))
+    for tau, fails in (([0.0, 0.0], False), ([0.0, 1e-8], True)):
+        short.tau = np.array(tau)
+        assert (solver._eos_table_failure(short) is not None) == fails
     assert solver._eos_table_failure(OptimizeResult(t=np.array([1.0]), y=bad[:, None])) is None
     empty = OptimizeResult(t=np.array([]), y=bad[:, None][:, :0])
     assert returns(solver._eos_table_failure, empty) is None

@@ -5776,7 +5776,7 @@ class EntropySolver:
                 if res is not None:  # a root at the call end: complete
                     res.cvode_flag, res.cvode_flag_name = 0, _cvode_flag_name(0)
                     break
-                tspan = np.array([t, end_time])  # a call shorter than the grid tolerance
+                tspan = np.array([t, end_time])  # no span, or less than the grid tolerance
             last = k >= max_segments
             roots = None if last else roots_at(y, inside)
             inside = False if last else roots.inside
@@ -6986,12 +6986,13 @@ class EntropySolver:
             call the guard does not judge.
         """
         eos = self.entropy_eos
+        tau = sol.get('tau', sol.t)
         if (
             eos is None
             or self._rheology_enabled
             or self.parameters.phase_mixed.const_properties
-            or sol.t.size < 2
-            or not sol.t[-1] > sol.t[0]
+            or tau.size < 2
+            or not tau[-1] > tau[0]
         ):
             return None
         if guard is None:

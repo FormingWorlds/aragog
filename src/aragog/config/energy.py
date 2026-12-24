@@ -188,7 +188,7 @@ class EnergyConfig:
         and a start at or below S_min, also of the extrapolated top node alone, or
         with no level between it and S_min, does not advance at all. A call
         whose stop lands below S_min through the root location error, which
-        grows with the call time, is discarded as a refusal. A call with no
+        grows with the time since the call start, is discarded as a refusal. A call with no
         span skips the floor. Default 0: the floor is off. A drain past S_min
         then meets the EOS table guard, the safety net of the solver: with
         the rheology off, a call with a cell entropy outside the
