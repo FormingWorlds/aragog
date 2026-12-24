@@ -311,8 +311,11 @@ def test_a_clear_cell_over_a_mush_loses_only_the_surface_flux(store, validation_
         import matplotlib.pyplot as plt
 
         fig, ax = plt.subplots(figsize=(5.4, 3.9))
-        ax.plot(out.t, surface, color='C0', lw=3.0, label='surface loss alone')
-        ax.plot(out.t[::4], (top - top[0])[::4], 'o', color='C3', ms=3, label='top cell')
+        # fixed times: the output times of the solver include its step-limit events
+        times = np.linspace(0.0, 3200.0, 17)
+        loss_alone, cell = (np.interp(times, out.t, y) for y in (surface, top - top[0]))
+        ax.plot(times, loss_alone, color='C0', lw=3.0, label='surface loss alone')
+        ax.plot(times, cell, 'o', color='C3', ms=3, label='top cell')
         label = 'top cell,\nflux at the face state'
         ax.plot(face_time, face_entropy - face_entropy[0], ':', color='C1', label=label)
         return _finish_plot(fig, ax, 'time [yr]', 'entropy change [J/kg/K]')
@@ -373,6 +376,7 @@ def test_a_settling_interior_has_one_answer_for_its_grid_and_its_start(
         moved[i] += shift * min(1.0, mass[i + 1] / mass[i])
         moved[i + 1] -= shift * min(1.0, mass[i] / mass[i + 1])
     magma, curves = {}, {}
+    times = 4000.0 * np.linspace(0.0, 1.0, 33) ** 2  # fixed, and dense at the jump of the start
     for name, parts, start in (
         ('113 cells', coarse, entropy),
         ('113 cells, moved start', coarse, moved),
@@ -394,7 +398,7 @@ def test_a_settling_interior_has_one_answer_for_its_grid_and_its_start(
         assert s._solution.status == 0
         out = s.get_state()
         magma[name] = out.T_magma
-        curves[name] = s._solution.t, s._solution.y[s._n_stag - 1] - start[-1]
+        curves[name] = np.interp(times, s._solution.t, s._solution.y[s._n_stag - 1] - start[-1])
         gap = _heat_gap(s, out)
         print(name, out.T_magma, f'{gap:.2e}')
         assert abs(gap) < 1e-4
@@ -406,7 +410,7 @@ def test_a_settling_interior_has_one_answer_for_its_grid_and_its_start(
         fig, ax = plt.subplots(figsize=(5.4, 3.9))
         styles = ({'lw': 3.0}, {'ls': '--'}, {'ls': 'none', 'marker': 'o', 'ms': 3})
         for (name, curve), style in zip(curves.items(), styles, strict=True):
-            ax.plot(*curve, label=name.replace(', ', ',\n'), **style)
+            ax.plot(times, curve, label=name.replace(', ', ',\n'), **style)
         return _finish_plot(fig, ax, 'time [yr]', 'entropy change [J/kg/K]')
 
     validation_plot(figure, 'separation_grid_and_start')
