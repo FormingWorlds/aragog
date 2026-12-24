@@ -114,7 +114,15 @@ def lid_top_against_numpy(s, y):
     return np.array([*got[:5], *got[5]], dtype=float), np.array(want, dtype=float)
 
 
-def _lid_solver(core_bc='quasi_steady', rheology=None, heating=None, lid=True, convection=True):
+def _lid_solver(
+    core_bc='quasi_steady',
+    rheology=None,
+    heating=None,
+    lid=True,
+    convection=True,
+    *,
+    delta_on=1.0,
+):
     from aragog.solver.entropy_solver import EntropySolver
     from tests.test_entropy_solver_core_module_smoke import CORE_MODULE_PARAMS
     from tests.test_subgrid_lid_solver import _heat
@@ -123,6 +131,7 @@ def _lid_solver(core_bc='quasi_steady', rheology=None, heating=None, lid=True, c
     p = _build(core_bc=core_bc, outer_bc=1, inner_bc=inner, n_nodes=10, end_time=1.0)
     _heat(p, heating)
     p.boundary_conditions.subgrid_lid = lid
+    p.boundary_conditions.lid_delta_on = delta_on
     if core_bc == 'core_module':
         p.boundary_conditions.core_module_params = CORE_MODULE_PARAMS
     p.boundary_conditions.normalize()
@@ -991,7 +1000,8 @@ def test_a_batch_with_the_lid_holds_no_table_per_state(monkeypatch):
 
 @pytest.mark.physics_invariant
 @pytest.mark.reference_pinned
-def test_a_batch_with_the_lid_gives_the_values_of_each_state_alone():
+@pytest.mark.parametrize('delta_on', [1.0, 6.0], ids=['near-full', 'partial'])
+def test_a_batch_with_the_lid_gives_the_values_of_each_state_alone(delta_on):
     """Compare every power, residual and weight with the NumPy entropy solver.
 
     Near full cover, one last digit in the weight w changes the open surface term
@@ -999,7 +1009,7 @@ def test_a_batch_with_the_lid_gives_the_values_of_each_state_alone():
     """
     from tests.test_step_powers_batch import _make_step_powers_aux
 
-    s = _lid_solver('energy_balance', heating='radio')
+    s = _lid_solver('energy_balance', heating='radio', delta_on=delta_on)
     rhs_fn = _factory_rhs(s, s.jax_lid_params())[0]
     aux = _make_step_powers_aux(s.evaluator.mesh)
     t = np.linspace(0.0, 0.5 * s.parameters.radionuclides[0].half_life_years, 70)
@@ -1007,6 +1017,8 @@ def test_a_batch_with_the_lid_gives_the_values_of_each_state_alone():
     P, w = rhs_fn.step_powers(t, Y, aux), rhs_fn.lid_weights(t, Y)
     assert P.shape == (70, 7) and w.shape == (70,)
     assert w[0] == 0.0 and np.any((w > 0) & (w < 1))
+    if delta_on > 1.0:
+        assert np.any((w > 0.1) & (w < 0.9))
     assert P[0, 4] > P[-1, 4] > 0
     for k, time in enumerate(t):
         want = np.asarray(s._step_powers(time, Y[:, k]), dtype=float)

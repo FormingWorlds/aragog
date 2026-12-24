@@ -46,8 +46,7 @@ from aragog.config.boundary import CORE_BC_MODES
 
 logger = logging.getLogger('fwl.' + __name__)
 
-# States per batch call of the energy powers and lid weights, without and with the lid. A last
-# chunk is padded to this length, which costs time only with the lid (see _over_states).
+# Fixed lengths avoid retracing. With a lid, padded states run serially.
 C: int = 512
 C_LID: int = 64
 
@@ -283,12 +282,18 @@ def _over_states(node, t_chunk, Y_chunk, lid):
 
 
 def _in_chunks(program, size, t, Y):
-    """``program(t_chunk, Y_chunk)`` over all states in chunks of ``size``, the last one padded
-    with its last state."""
+    """Evaluate nonempty batches, repeat the last state for padding and trim the result.
+
+    Convert each result on the host before dispatching the next chunk so a failed
+    transfer raises at the chunk that produced it.
+    """
     n = t.size
-    t = np.pad(t, (0, -n % size), mode='edge')
-    Y = np.pad(Y, ((0, 0), (0, -n % size)), mode='edge')
-    chunks = [program(t[k : k + size], Y[:, k : k + size]) for k in range(0, t.size, size)]
+    pad = -n % size
+    t = np.pad(t, (0, pad), mode='edge')
+    Y = np.pad(Y, ((0, 0), (0, pad)), mode='edge')
+    chunks = []
+    for k in range(0, t.size, size):
+        chunks.append(np.asarray(program(t[k : k + size], Y[:, k : k + size])))
     return np.concatenate(chunks)[:n]
 
 
