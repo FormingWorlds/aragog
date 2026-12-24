@@ -1,9 +1,9 @@
-"""Validation of the convective heat flux of a mush on PALEOS tables of an Earth-size mantle.
+"""Validation of the convective heat flux of a mush on PALEOS tables and in the SPIDER notes.
 
 While melt and crystals stay in equilibrium, turbulent mixing carries F = -rho T kappa dS/dr, with
 S the entropy of melt plus crystals: the latent heat is inside dS/dr. ``energy.mixing = true`` adds
-the flux of Bower et al. (2018) Eq. 9, which counts the latent heat a second time. The 4 cases with
-a mush hold for the first law and fail with the second flux switched on. Away from the smoothing
+the flux of Bower et al. (2018) Eq. 9, which counts the latent heat a second time. The 4 PALEOS cases
+with a mush hold for the first law and fail with the second flux switched on. Away from the smoothing
 bands of the phase boundaries, the second flux changes nothing in a column of 1 phase.
 
 Module under test: ``aragog.solver.entropy_state``. Physics context:
@@ -419,6 +419,61 @@ def test_the_mush_flux_is_the_enthalpy_that_two_parcels_carry(tables, validation
         return _checked(fig)
 
     validation_plot(figure, 'mush_two_parcels')
+
+
+@pytest.mark.reference_pinned
+@pytest.mark.physics_invariant
+def test_two_parcels_in_the_spider_mush(validation_plot):
+    """Compare the eddy flux in the SPIDER notes with the enthalpy flux of 2 parcels.
+
+    In notes/input/material_properties.tex the melting curves (eqn:fusion_curve) are
+    linear here with constant widths in entropy and temperature. At the face the melt
+    fraction is 1/2, so T = T_fus. Keep the eddy diffusivity fixed even on an isentrope.
+    """
+    distance, rho = 1.0e5, 4000.0  # m, kg/m3
+    s_fus, ds = 3200.0, 800.0  # midpoint and width [J/kg/K]
+    t_fus, dt = 2400.0, 400.0  # midpoint and width [K]
+    a, t_prime = -1.0e-4, -4.0e-4  # radial slopes of the midpoints [J/kg/K/m, K/m]
+    radius = np.array([-0.5, 0.5]) * distance
+    slopes = np.arange(-8, 5) * abs(a) / 4
+    entropy = s_fus + slopes[:, None] * radius
+
+    # At the face each parcel keeps its starting entropy. The trapezoid integrates
+    # T dS exactly since T is linear in S at fixed pressure (eqn:temperature_agg).
+    arrival = t_fus + (entropy - s_fus) * dt / ds
+    delta_h = arrival.mean(axis=1) * (entropy[:, 0] - entropy[:, 1])
+    parcels = rho * KAPPA * delta_h / distance
+
+    # At the starting levels both melting curves vary with radius.
+    phi = (entropy - (s_fus + a * radius - ds / 2)) / ds
+    temperature = t_fus + t_prime * radius + (phi - 0.5) * dt
+    cp = t_fus * ds / dt  # material_properties.tex, eqn:heat_capacity_agg
+    adiabat = t_prime - dt / ds * a  # eqn:adiabatic_temp_grad, times dP/dr
+    gradient = (temperature[:, 1] - temperature[:, 0]) / distance
+    jq = -rho * KAPPA * cp * (gradient - adiabat)  # parameterised_fluxes.tex, eqn:Jq
+    jcm = -rho * KAPPA * (phi[:, 1] - phi[:, 0]) / distance  # transport.tex, Energy transport
+    both = jq + t_fus * ds * jcm
+
+    scale = rho * KAPPA * t_fus * abs(a)  # W/m2
+    x = slopes / abs(a)
+    assert parcels[slopes == 0].item() == 0
+    assert np.max(np.abs(jq - parcels)) < 1.0e-12 * scale
+    assert np.max(np.abs(both / scale + 2 * x + 1)) < 1.0e-12
+
+    def figure():
+        """Plot the two flux laws and the independent parcel values."""
+        import matplotlib.pyplot as plt
+
+        fig, ax = plt.subplots(figsize=(6.6, 4.0))
+        ax.plot(x, jq / scale, label=r'$J_q$')
+        ax.plot(x, both / scale, '--', label=r'$J_q + T\,\Delta S\,J_{cm}$')
+        ax.plot(x, parcels / scale, 'o', fillstyle='none', label='parcels')
+        ax.set_xlabel(r'entropy gradient $S^\prime / |A|$')
+        ax.set_ylabel(r'upward heat flux $F / (\rho\,\kappa\,T\,|A|)$')
+        opaque_legend(ax, loc='upper right')
+        return _checked(fig)
+
+    validation_plot(figure, 'mush_spider_parcels')
 
 
 @pytest.mark.reference_pinned

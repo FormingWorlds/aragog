@@ -5,10 +5,10 @@
 This page checks how much heat eddies carry through a mush, a layer where melt and crystals are in the same place.
 Validation here means that we run the code on a column where we know the right answer from thermodynamics or from a published formula, and check that the code gives that answer.
 If this part were wrong, a magma ocean would lose its heat at the wrong rate, and it would freeze too early or too late.
-4 cases run the column with convection alone and again with the mixing flux of Bower et al. (2018)[^cite-bower2018] Eq. 9 added. That flux counts the latent heat a second time, so the first run must pass and the second one must fail by a wide margin. The last case checks columns of melt and of solid away from the phase boundaries, where the mixing flux must change nothing.
-Each case below says why the check exists, what it tests, how we know the right answer and why it matters. The first 4 cases also have a plot.
+4 cases run the column with convection alone and again with the mixing flux of Bower et al. (2018)[^cite-bower2018] Eq. 9 added. That flux counts the latent heat a second time, so the first run must pass and the second one must fail by a wide margin. A fifth case checks columns of melt and of solid away from the phase boundaries, where the mixing flux must change nothing.
+Each case below says why the check exists, what it tests, how we know the right answer and why it matters. The first 4 cases also have a plot. The final case uses the equations of the SPIDER notes directly and has its own plot.
 
-## The column of all cases
+## The column of the first 5 cases
 
 - The column is the mantle of an Earth-size planet, from 5 to 142 GPa. Its bottom is the core-mantle boundary.
 - The equation of state is a part of the PALEOS tables of MgSiO$_3$ (Attia et al. (2026)[^cite-attia2026]), stored in `tests/validation/data/paleos_mush_cut.npz`.
@@ -141,6 +141,29 @@ The law of the first 4 cases is $F = -\rho\,T\,\kappa\,\partial S/\partial r$, w
     - Discrimination: melt at 0.005 to 0.015 of the melting interval above the liquidus must change its rates by more than 1 % in one cell.
     - Test id: `tests/test_mush_heat_flux_validation.py::test_the_mixing_flux_does_not_reach_a_column_of_one_phase`
     - Command: `pytest tests/test_mush_heat_flux_validation.py -k column_of_one_phase`
+
+## Two parcels in the SPIDER mush
+
+**Why this check exists.** The SPIDER notes call $J_q$ the sensible heat flux. The name suggests that a separate flux must carry the latent heat. We can check this by following the parcels.
+
+**What it tests.** Two parcels start 100 km apart and exchange places without heat exchange. The solidus and liquidus are parallel straight lines in entropy and in temperature. Halfway between the parcels the melt fraction is 0.5. We prescribe the same positive diffusivity for heat and melt and omit conduction.
+
+**How we know the right answer.** Each parcel keeps its entropy. At the pressure where they meet, the integral of $T\,\mathrm{d}S$ gives their enthalpy difference. The mean of their arrival temperatures times their entropy difference gives that integral exactly because $T$ is linear in $S$. We calculate $J_q$ separately from the heat capacity and the difference between the temperature gradient and the adiabat.
+
+**Why it matters.** On an isentrope the parcels arrive at the same temperature. They carry no net heat, even where the melt fraction changes with depth.
+
+![Heat flux from the SPIDER equations and from two parcels against entropy gradient](../assets/validation/mush_spider_parcels.svg#only-light){ width="80%" }
+![Heat flux from the SPIDER equations and from two parcels against entropy gradient](../assets/validation/mush_spider_parcels_dark.svg#only-dark){ width="80%" }
+
+**How to read the plot.** The horizontal axis is the entropy gradient in units of $|A|$. The vertical axis is the upward heat flux in units of $\rho\,\kappa\,T\,|A|$. The circles lie on the solid line ($J_q$). At zero gradient both give zero. The dashed line adds the mixing flux $T\,\Delta S\,J_{cm}$ and gives $-1$ there, a downward flux.
+
+**Known limit.** The parcels stay in equilibrium at one bulk composition. This check uses the equations alone. It leaves out the separation flux of melt relative to crystals.
+
+??? info "Test details"
+    - Reference: [SPIDER derivation notes](https://github.com/djbower/spider/tree/7324dc2e700f02aa7508a119bf41fdb84eacf29a/notes/input), `material_properties.tex` (`eqn:temperature_agg`, `eqn:heat_capacity_agg`, `eqn:adiabatic_temp_grad`), `parameterised_fluxes.tex` (`eqn:Jq`) and `transport.tex` (Energy transport).
+    - Tolerance: $10^{-12}$ in the plotted flux units for the linear profiles, to allow for roundoff. The parcel flux must be exactly zero on the isentrope. With the extra flux the test requires $-2 S'/|A| - 1$ across the full range.
+    - Test id: `tests/test_mush_heat_flux_validation.py::test_two_parcels_in_the_spider_mush`
+    - Command: `pytest tests/test_mush_heat_flux_validation.py -k spider_mush --validation-plots`
 
 [^cite-attia2026]: M. Attia, T. Lichtenberg, E. Jungová, M. Sastre, *[PALEOS: Multiphase equations of state and mass-radius relations for exoplanet interiors](https://doi.org/10.1051/0004-6361/202660790)*, Astronomy & Astrophysics, 713, A225, 2026. [arXiv:2605.03741](https://arxiv.org/abs/2605.03741). [SciX](https://scixplorer.org/abs/2026A%26A...713A.225A/abstract).
 [^cite-bower2018]: D. J. Bower, P. Sanan, A. S. Wolf, *[Numerical solution of a non-linear conservation law applicable to the interior dynamics of partially molten planets](https://doi.org/10.1016/j.pepi.2017.11.004)*, Physics of the Earth and Planetary Interiors, 274, 49-62, 2018. [SciX](https://scixplorer.org/abs/2018PEPI..274...49B/abstract).

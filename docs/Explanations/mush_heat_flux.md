@@ -90,7 +90,11 @@ with the thermal expansivity $\alpha$ (K$^{-1}$) and the pressure $P$ (Pa). The 
 - **Without melting** (Eq. 49). The 2 parts add up to $-\rho\,T\,\kappa\,S'$, the flux of this page.
 - **With melting** (Eq. 53 and 54). Abe uses it for a mush. The sensible part is then 0 on an isentrope, so the latent part must be 0 there too. For this it needs $\phi' - \phi'_\mathrm{is}$ in place of $\phi'$. With $\phi'$ alone, a latent flux stays on an isentrope as long as $\kappa > 0$. The $\kappa$ of Abe (Eq. 59) is 0 there.
 
+### The entropy gradient in the heat flux
+
 Bower et al. (2018) write the first part as $-\rho\,T\,\kappa\,S'$ and keep the second part. In a single phase, $-\rho\,T\,\kappa\,S'$ is the sensible part. In a mush it is not: $S$ contains the latent heat, and the sensible heat does not. So the sum has the latent heat 2 times.
+
+The [derivation notes of SPIDER](https://github.com/djbower/spider/tree/7324dc2e700f02aa7508a119bf41fdb84eacf29a/notes) show the same step in detail. They call $J_q$ the sensible heat flux and write it with the heat capacity $c_p$ and the adiabat of the mush. In their mush, $c_p = T_\mathrm{fus}\,\Delta S/(T_\mathrm{liq} - T_\mathrm{sol})$, the latent heat divided by the melting interval, with $T_\mathrm{fus}$ the temperature halfway between solidus and liquidus. Their adiabat contains the heat of fusion too. With $T$ in place of $T_\mathrm{fus}$ these definitions give $J_q = -\rho\,\kappa\,T\,\Delta S\,[\phi' - \phi'_\mathrm{is}]$: in the mush, all of $J_q$ is latent heat. The sensible flux that belongs to the mixing flux is $-\rho\,\kappa\,T\,A$.
 
 Zhang & Rogers (2022)[^cite-zhangrogers2022] derive the heat flux from the melt fraction of a parcel against that of its surroundings (Eq. B19 and B27 of [their preprint](https://arxiv.org/abs/2208.06523)). They find $-\rho\,T\,\kappa\,S'$, and they add no second flux.
 
