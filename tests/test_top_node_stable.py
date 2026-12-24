@@ -130,23 +130,36 @@ def test_the_jax_node_keeps_a_nan(meshes, jax_nodes, mode):
         assert np.isnan(float(jax_nodes[mode][0](_column(meshes[mode], *cells))))
 
 
+@pytest.mark.physics_invariant
 @given(below=_CELL, top=_CELL)
 @example(below=2000.0, top=3000.0)
 @example(below=3000.0, top=2000.0)
-def test_the_gradient_core_has_the_same_surface_as_the_other_cores(gradient_solver, below, top):
-    """The 'gradient' state holds dS/dr at the nodes. With the surface gradient copied from the
-    face below, its reconstruction gives the cells and the surface node of the mesh."""
+@example(below=2495.0, top=2500.0)
+@example(below=2499.0, top=2498.0)
+def test_the_gradient_core_has_the_rule_on_its_own_start_state(gradient_solver, below, top):
+    """The start state of the 'gradient' core holds a surface gradient from the top 3 cells, which
+    can have the other sign than the top 2 cells. Over a cooler cell the surface node is the top
+    cell; else it follows that gradient, but never above the cell."""
     s, mesh = gradient_solver, gradient_solver.evaluator.mesh
     S = _column(mesh, below, top)
     dSdr = mesh.d_dr_at_basic_nodes(S).ravel()
-    dSdr[-1] = dSdr[-2]
     cells, nodes = s._reconstruct_entropy(dSdr, S[-1])
     assert cells == pytest.approx(S, rel=1e-12)
-    assert nodes[-1] == pytest.approx(mesh.entropy_at_basic_nodes(S)[-1], rel=1e-12)
+    half_step = dSdr[-1] * (s._r_basic_flat[-1] - s._r_stag_flat[-1])
+    if top > below + 1e-6:
+        assert nodes[-1] == top
+    elif top < below:
+        assert nodes[-1] == (top + half_step if half_step < 0 else top)
     assert nodes[-1] <= top
-    if top <= below:
-        dr = s._r_basic_flat[-1] - s._r_stag_flat[-1]
-        assert nodes[-1] == top + dSdr[-1] * dr
+
+
+@given(drop=st.floats(0.0, 100.0))
+def test_the_gradient_core_equals_the_other_cores_on_a_linear_profile(gradient_solver, drop):
+    """Where the entropy falls linearly with the radius the 2 surface gradients agree."""
+    mesh, r = gradient_solver.evaluator.mesh, gradient_solver._r_stag_flat
+    S = 4000.0 - drop * (r - r[0]) / (r[-1] - r[-2])
+    nodes = gradient_solver._reconstruct_entropy(mesh.d_dr_at_basic_nodes(S).ravel(), S[-1])[1]
+    assert nodes[-1] == pytest.approx(mesh.entropy_at_basic_nodes(S)[-1], rel=1e-12)
 
 
 def test_the_gradient_core_keeps_a_nan_gradient(gradient_solver):
