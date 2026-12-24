@@ -188,8 +188,8 @@ def _bound_forms(core_bc_mode, use_radio, data, consts) -> None:
     by value, not identity. Outside the bound:
 
     - the programs of ``aragog.jax.phase.SEPARATION_PROGRAMS``: 1 of each per shape of the mesh
-      and of the tables and per value of the static fields (the EOS grid axes, the solid
-      rheology, ``matprop_smooth_width``);
+      and of the tables and per value of the static fields of the 3 inputs, such as
+      the EOS grid axes, the solid rheology and ``matprop_smooth_width``;
     - the budget programs of ``aragog.core.budget``: their batch calls are padded to a power-of-2
       length, so they compile once per length class and budget form; a tabulated core whose grid
       length follows ``r_cmb`` is a new budget form, so it compiles them again at each structure
