@@ -117,9 +117,12 @@ and all heat made in the shell leaves through the surface: the surface heat flux
 
 **How to read the plot.** The change of the surface temperature since the start. The Aragog points must lie on the crosses, which show the top cell. The dashed curve ("extrapolated") is the run with the extended line. Its surface is 2.8 K warmer at the end, although its top cell is 0.04 K colder than at the start.
 
+The energy balance of the solver closes to rounding in both runs. Its residual, summed over the 9 rows after the start, is 1.5 × 10¹³ J with the rule and 1.9 × 10¹³ J with the extended line, for a heat loss of 1.1 × 10²⁹ J. The PROTEUS column `E_residual_cons_J` averages the density of a partly molten cell in another way than the solver, so it does not close to rounding. Over the same span it changes by -2.5 × 10²¹ J with the rule and by -0.9 × 10²¹ J with the line, 2 × 10⁻⁸ and 1 × 10⁻⁸ of the heat loss.
+
 ??? info "Test details"
     - Reference: $T(P_s, S)$ of the top cell from the entropy tables of the run (PALEOS MgSiO₃).
     - Tolerance: 0.1 K for the change of the surface temperature; 10⁻³ K between the computed surface temperature and the `T_magma` of each run.
+    - Energy: the summed solver residual with the rule is not larger than with the line, and that is below 10⁻¹⁵ of the heat loss.
     - Discrimination: the run with the extended line leaves the top cell by more than 0.1 K in every row after the start.
     - Data: `tests/validation/data/surface_node_stable_layer_run.npz`, with its provenance beside it.
     - Test id: `tests/test_top_node_validation.py::test_the_surface_of_a_coupled_run_follows_its_top_cell`

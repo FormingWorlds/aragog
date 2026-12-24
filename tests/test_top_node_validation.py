@@ -3,11 +3,14 @@ cooling cells, 35,000 yr of a coupled run, and a conductive shell in radiative b
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import numpy as np
 import pytest
 from scipy.constants import Julian_year, Stefan_Boltzmann
 
 from aragog.eos.entropy import EntropyEOS
+from aragog.mesh import Mesh
 from aragog.solver.entropy_solver import EntropySolver
 
 from .conftest import EOS_DIR, entropy_eos_copy, legend_outside, needs_eos, write_ps_table
@@ -69,7 +72,8 @@ def test_the_surface_keeps_its_temperature_while_the_cell_below_cools(validation
     def figure():
         import matplotlib.pyplot as plt
 
-        t, top_cell, below, T_s, T_x = np.array([(0.0,) * 5, *rows]).T
+        # Differences at round-off depend on the platform; the plot shows 1e-5 J/kg/K and K.
+        t, top_cell, below, T_s, T_x = np.round([(0.0,) * 5, *rows], 5).T + 0.0
         fig, (top, bottom) = plt.subplots(2, 1, figsize=(8.0, 6.0), sharex=True)
         top.plot(t, top_cell, 'o-', ms=4, label='top cell')
         top.plot(t, below, 's-', ms=4, label='cell below')
@@ -84,6 +88,7 @@ def test_the_surface_keeps_its_temperature_while_the_cell_below_cools(validation
     validation_plot(figure, 'surface_node_stable_layer')
 
 
+RUN = Path(__file__).parent / 'validation' / 'data' / 'surface_node_stable_layer_run.npz'
 PROPERTIES = ('temperature', 'heat_capacity', 'density', 'thermal_exp', 'adiabat_temp_grad')
 
 
@@ -97,6 +102,72 @@ def _write_tables(folder, P, phases, boundaries):
         rows = '\n'.join(f'{p:.17g} {s:.17g}' for p, s in zip(P_b, S_b))
         (folder / f'{name}_P-S.dat').write_text(f'# 5 {len(P_b)}\n#\n#\n#\n# 1 1\n{rows}\n')
     return EntropyEOS(folder)
+
+
+def _run_mesh(run):
+    """The mesh of the coupled run, from its structure file (radius, pressure, density, g)."""
+    p = _build_mushy_parameters(solver_method='cvode', n_nodes=80, end_time=1.0)
+    m, profile = p.mesh, run['structure'].T
+    m.eos_method, m.eos_file, m.mass_coordinates = 2, 'structure', True
+    m.eos_radius, m.eos_pressure, m.eos_density, m.eos_gravity = profile
+    m.inner_radius, m.outer_radius = float(run['r_cmb']), float(profile[0, -1])
+    m.surface_cell_thickness, m.cmb_cell_thickness = 'uniform', 3000.0
+    return Mesh(p)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.reference_pinned
+def test_the_surface_of_a_coupled_run_follows_its_top_cell(tmp_path, validation_plot):
+    """35,000 yr of a PROTEUS run in which melt and crystals separate below the top cell, from
+    the same start with this rule and with a line through the top 2 cells. The stored entropy of
+    every cell, the mesh of the run and the corner of its entropy tables give the T_magma of both
+    runs, and only the run with the rule changes its surface as T(P_s, S) of the top cell."""
+    run = np.load(RUN)
+    eos = _write_tables(
+        tmp_path,
+        run['P'],
+        {
+            phase: (run[f'S_{phase}'], {name: run[f'{name}_{phase}'] for name in PROPERTIES})
+            for phase in ('solid', 'melt')
+        },
+        {name: (run[f'{name}_P'], run[f'{name}_S']) for name in ('solidus', 'liquidus')},
+    )
+    mesh = _run_mesh(run)
+    P = float(np.ravel(mesh.basic_pressure)[-1])
+    assert mesh.top_ratio == pytest.approx(0.9751, abs=1e-4)
+    surface = {
+        'rule': lambda S: mesh.entropy_at_basic_nodes(S)[-1],
+        'line': lambda S: mesh.quantity_at_basic_nodes(S)[-1],
+    }
+    change, cell = {}, {}
+    for arm, node in surface.items():
+        S, T_run = run[f'{arm}_S'], run[f'{arm}_T_magma']
+        T = np.array([_at(eos.temperature, P, node(row)) for row in S])
+        np.testing.assert_allclose(T, T_run, atol=1e-3)
+        T_cell = np.array([_at(eos.temperature, P, row[-1]) for row in S])
+        change[arm], cell[arm] = T_run - T_run[0], T_cell - T_cell[0]
+    np.testing.assert_allclose(change['rule'], cell['rule'], atol=0.1)
+    # The line warms the surface although its top cell cools.
+    assert np.all(change['line'][1:] - cell['line'][1:] > 0.1)
+    assert change['line'][-1] > 2.0 and cell['line'][-1] < 0.0
+    # The rule does not add to the solver's own energy residual, summed over the rows.
+    residual = {arm: np.abs(run[f'{arm}_step_residual'][1:]).sum() for arm in surface}
+    assert residual['rule'] <= residual['line'] < 1e-15 * np.abs(run['line_dE'][1:]).sum()
+
+    def figure():
+        import matplotlib.pyplot as plt
+
+        fig, ax = plt.subplots(figsize=(8.0, 4.0))
+        for arm, style, label in (('rule', 'o-', 'Aragog'), ('line', 's--', 'extrapolated')):
+            t = (run[f'{arm}_time'] - run[f'{arm}_time'][0]) / 1e3
+            ax.plot(t, change[arm], style, ms=4, label=label)
+        t = (run['rule_time'] - run['rule_time'][0]) / 1e3
+        ax.plot(t, cell['rule'], 'x', ms=8, label='top cell')
+        ax.set(xlabel='time [kyr]', ylabel=r'surface $\Delta T$ [K]')
+        legend_outside(fig, ax)
+        return fig
+
+    validation_plot(figure, 'surface_node_coupled_run')
 
 
 T_SHELL = 1600.0  # [K]

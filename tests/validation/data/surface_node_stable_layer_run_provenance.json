@@ -1,0 +1,7 @@
+{
+"runs": {"rule": "aragog cd54934c (d23f0797 with the surface node of this branch)", "line": "aragog d23f0797 (line through the top 2 cells)"},
+"config": "PROTEUS be55b2010, flux mode, 1 M_earth, AGNI atmosphere, PALEOS-2phase:MgSiO3 mantle, PALEOS:iron core, 80 levels, mass coordinates, core_module",
+"start": "both runs resume 1 run at 565,593.53 yr and end at 600,000 yr",
+"arrays": "rule_ and line_: time [yr], S [J/kg/K] of the 79 cells, T_magma [K], E_residual (E_residual_cons_J), step_residual (step_solver_residual_J), dE (step_dE_state_heat_J) [J]; structure: radius [m], pressure [Pa], density [kg/m3], gravity [m/s2]; r_cmb [m]; the entropy tables below 1.3 GPa and between 3150 and 3450 J/kg/K",
+"sha256": {"temperature_melt.dat": "4f568103d50252fe9eba78527c5f604a362069acedd8e7573247b8e05b364b3d", "temperature_solid.dat": "f0d90a3a1a566654905587b0a7f606cf964abde73cb3ca707a8289b6c3edf19f", "heat_capacity_melt.dat": "8281bcd54f195d9aba11b37b91173f6ac54752f25a02bc324a22ab1e20e11e9a", "solidus_P-S.dat": "93ea1942efef6051c6aca7c9dfa491c9d46dceb1e982032db9a1ba3deba25358", "liquidus_P-S.dat": "6ee7a87375fa1d0cf80faf5d386cb2f6f4c335746b7f6213e3af7d882bf5528e", "zalmoxis_output.dat": "68114a0483898e4623fe40cf7511795a16e4c2b93fd9289d3cb6e53d38314738", "rule/runtime_helpfile.csv": "00d5f6e918116ba1ec69b878c4e813ac06f9f28ef67c67f97b6aa76b1ac8cc66", "line/runtime_helpfile.csv": "aa6fdb7ddd500011a21e72474870be0859132c8f7a399368d36cdde28f4f8646"}
+}
