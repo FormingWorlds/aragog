@@ -104,7 +104,7 @@ Each case below says why the check exists, what it tests, how we know the right 
 
 ??? info "Test details"
     - Reference: the code itself on the other grid and from the other start.
-    - Tolerance: 1 K between the 3 magma temperatures (measured 0.0004 K between the starts and 0.22 K between the grids); heat budget to 10⁻⁴ of the surface loss (measured at most 1.3 × 10⁻⁵, at a relative solver tolerance of 10⁻⁸).
+    - Tolerance: 1 K between the 3 magma temperatures (measured 0.0004 K between the starts and 0.22 K between the grids); heat budget to 10⁻⁴ of the surface loss (measured at most 1.2 × 10⁻⁵, at a relative solver tolerance of 10⁻⁸).
     - Discrimination: a solution at a relative tolerance of 10⁻⁶ misses the heat budget by 1.6 × 10⁻⁴ and fails.
     - Test id: `tests/test_separation_columns.py::test_a_settling_interior_has_one_answer_for_its_grid_and_its_start`
     - Command: `pytest tests/test_separation_columns.py -k settling_interior` (add `--validation-plots` to write the plot pair)
