@@ -193,6 +193,24 @@ def test_a_new_structure_runs_the_compiled_peak_search(eos, rheology, drag):
     assert np.abs(f[1] - f[0]).max() > 1e-6 * np.abs(f[0]).max() > 0.0
 
 
+def test_a_form_beyond_the_bound_keeps_the_program_of_its_peak_search(eos, monkeypatch):
+    """A set-up whose form clears the CVODE programs keeps the search of the separation peak that
+    it has just compiled, so the same set-up again compiles nothing."""
+    from aragog.solver import cvode_jax
+
+    clear_jit_cache()
+    monkeypatch.setattr(cvode_jax, 'MAX_FORMS', 1)
+    mesh, params = _make_mesh(N=N), PhaseParams(grav_sep=True)
+    walls, scales = _make_bc(mesh, outer_type=4, inner_type=2), _scales('quasi_steady')
+    bare = PhaseParams()
+    for new in (bare, params):
+        build_jax_rhs_and_jacobian(eos, new, mesh, walls, np.zeros(N), scales)
+    assert len(cvode_jax._FORMS) == 1
+    _SEEN.clear()
+    build_jax_rhs_and_jacobian(eos, params, mesh, walls, np.zeros(N), scales)
+    assert len(_SEEN) == 0
+
+
 @pytest.mark.parametrize('source', ['copy', 'disk'])
 @pytest.mark.parametrize('mode', ['energy_balance', 'core_module'])
 def test_a_second_build_calls_the_programs_by_identity(eos, mode, source, monkeypatch):

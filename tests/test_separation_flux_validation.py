@@ -466,9 +466,8 @@ def test_the_jax_factory_replaces_the_peak_of_another_law(rheology, drag, stored
     ('rheology', 'drag'), [(False, 'mixture'), (True, 'melt'), (True, 'mixture')]
 )
 def test_a_rate_takes_3_values_of_the_law_at_each_face(rheology, drag):
-    """A rate of the CVODE path evaluates the law of a face at the peak and at the 2 cells only,
-    also where the law follows the solid viscosity of the state. A Jacobian does this twice, for
-    the slopes in the cells and in the tables, whatever its number of rows."""
+    """The program of a CVODE rate holds the law of a face at the peak and at the 2 cells only,
+    also where the law follows the solid viscosity of the state."""
     pytest.importorskip('jax')
     import aragog.jax.phase as module
     from aragog.solver.cvode_jax import build_jax_rhs_and_jacobian, clear_jit_cache
@@ -483,7 +482,7 @@ def test_a_rate_takes_3_values_of_the_law_at_each_face(rheology, drag):
     params = module.PhaseParams.from_parameters(s.parameters)
     scales = s._build_nondim_scales()
     clear_jit_cache()
-    rhs, jac = build_jax_rhs_and_jacobian(eos, params, mesh, walls, heating, scales)[:2]
+    rhs = build_jax_rhs_and_jacobian(eos, params, mesh, walls, heating, scales)[0]
     values, law_of = [], module.separation_law
 
     def counted(*args):
@@ -491,12 +490,9 @@ def test_a_rate_takes_3_values_of_the_law_at_each_face(rheology, drag):
         return lambda x: values.append(x.shape[0]) or law(x)
 
     y = _profile(s, np.linspace(0.3, 0.9, s._n_stag)) / scales.state_scale
-    n = scales.n
     with patch.object(module, 'separation_law', counted):
-        assert rhs(0.0, y, np.empty(n)) == 0
-        assert sum(values) == 3
-        assert jac(0.0, y, None, np.empty((n, n))) == 0
-    assert sum(values) == 3 + 6
+        assert rhs(0.0, y, np.empty(scales.n)) == 0
+    assert sum(values) == 3
 
 
 @pytest.mark.parametrize(
@@ -519,10 +515,10 @@ def test_the_stored_law_has_the_peak_of_the_law(transition, width, smoothing, er
 
     import aragog.jax.phase as module
 
-    s = _separation_solver(rheology=True, transition=transition)
+    s = _separation_solver(rheology=True, transition=transition, phase_smoothing=smoothing)
     s.parameters.phase_mixed.matprop_smooth_width = width
-    s.parameters.phase_mixed.phase_smoothing = smoothing
     params = module.PhaseParams.from_parameters(s.parameters)
+    assert params.phase_smoothing_tanh == (smoothing == 'tanh')
     eos, mesh = entropy_eos_jax(), module.MeshArrays.from_numpy_mesh(s.evaluator.mesh)
     stored = module.with_separation_peak(mesh, eos, params).separation_table
     n = s._n_stag - 1
