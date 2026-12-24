@@ -504,6 +504,26 @@ def test_a_top_cell_on_or_next_to_an_edge_keeps_the_node_in_the_table():
     assert bad == 0
 
 
+def test_a_linear_row_a_few_ulp_below_the_edge_is_accepted(monkeypatch):
+    """Rounding of the matrix row can put the node of a flat column on the lower table edge up to
+    4 ulp below that edge: the mesh takes the row as the node, and refuses a row 8 ulp below."""
+    edge = 1234.5
+    mesh = _ratio_mesh((edge, 3999.0))
+    S = np.full(mesh._quantity_transform.shape[1], edge)
+    basic = mesh.quantity_at_basic_nodes(S)
+    monkeypatch.setattr(mesh, 'quantity_at_basic_nodes', lambda _: basic.copy())
+    for ulps in (0, 1, 4):
+        basic[-1] = edge - ulps * np.spacing(edge)
+        try:
+            node = mesh.entropy_at_basic_nodes(S)[-1]
+        except RuntimeError:
+            node = np.nan
+        assert node == basic[-1]
+    basic[-1] = edge - 8 * np.spacing(edge)
+    with pytest.raises(RuntimeError, match='below the table minimum'):
+        mesh.entropy_at_basic_nodes(S)
+
+
 def test_the_limited_node_rises_with_the_top_cell_ulp_by_ulp():
     """With the limiter acting, a rise of the top cell by 1 ulp never lowers the node."""
     mesh = _ratio_mesh((100.0, 3999.123))
