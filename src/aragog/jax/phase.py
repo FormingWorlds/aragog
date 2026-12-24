@@ -940,7 +940,7 @@ def _flux_between_cells(cells, peak, eos, params, mesh) -> jax.Array:
         lambda: face_flux(
             separation_law(eos, params, mesh, *solid), below, above, peak, xp=jnp
         ),
-        lambda: jnp.zeros_like(peak),
+        lambda: jnp.zeros(peak.shape),
     )
 
 
@@ -1061,10 +1061,11 @@ def with_separation_peak(
     Where the law follows the state (solid rheology with the drag viscosity of the mixture) the
     mesh gets the stored law instead, and each evaluation searches its peak. Both are None with
     separation off, also if ``mesh`` holds those of another law, and where the stored form does
-    not hold: a melt below ``VISCOSITY_FLOOR``, or a viscosity that can step at the peak, from a
-    switch above a melt fraction of 0.5 or a smoothing so broad that the 2 sides of 0.5 differ
-    (above ``MATPROP_SMOOTH_WIDTH_WARN_MAX``). ``EntropySolver`` checks that the law has 1 peak;
-    the JAX path does not, so ``params`` must hold the settings that the solver has accepted.
+    not hold: a melt below ``VISCOSITY_FLOOR``, a solid that can exceed 1e50 Pa s (its peak can be
+    too narrow for the stored values), or a viscosity that can step at the peak, from a switch
+    above a melt fraction of 0.5 or a smoothing so broad that the 2 sides of 0.5 differ (above
+    ``MATPROP_SMOOTH_WIDTH_WARN_MAX``). ``EntropySolver`` checks that the law has 1 peak; the JAX
+    path does not, so ``params`` must hold the settings that the solver has accepted.
     """
 
     def with_values(peak, table):
@@ -1081,10 +1082,11 @@ def with_separation_peak(
     if params.rheology.enabled and params.separation_viscosity_mixture > 0.5:
         holds = (
             10.0**params.log10_visc_liquid >= VISCOSITY_FLOOR
+            and params.rheology.viscosity_max_log10 <= 50.0
             and params.rheology.visc_single_threshold <= 0.5
             and params.matprop_smooth_width <= MATPROP_SMOOTH_WIDTH_WARN_MAX
         )
-        return with_values(None, stored_separation_law(eos, params, mesh) if holds else None)
+        return with_values(None, stored_separation_law(eos, params, mesh)) if holds else mesh
     return with_values(_find_peak(eos, params, mesh), None)
 
 
