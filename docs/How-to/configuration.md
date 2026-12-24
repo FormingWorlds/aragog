@@ -2,7 +2,7 @@
 
 Aragog reads its input from a single configuration file. Two formats are accepted: **TOML** (`.toml`, recommended for new work) and **INI** (`.cfg`).
 
-When Aragog is invoked from PROTEUS the configuration is built programmatically by the PROTEUS wrapper and the file-based path is bypassed; the same key names and value semantics apply in both cases.
+When Aragog is invoked from PROTEUS the configuration is built programmatically by the PROTEUS wrapper and the file-based path is bypassed. PROTEUS has its own names for some keys: `interior_energetics.trans_mixing` sets `energy.mixing`, for example ([Coupling Aragog to PROTEUS](proteus_coupling.md#energy-transport-switches)). The values mean the same in both cases.
 
 ## TOML configuration
 
@@ -53,7 +53,7 @@ eos_file = ""                     # used when eos_method = 2
 conduction = true
 convection = true
 gravitational_separation = true
-mixing = true
+mixing = false                     # true adds Eq. 9 of Bower et al. (2018), a 2nd count of the latent heat
 radionuclides = true
 tidal = false
 eddy_diffusivity_thermal = 1.0
@@ -166,7 +166,7 @@ Thermal boundary conditions at the surface and CMB.
 | `emissivity` | -- | Surface emissivity (used in mode `1`) |
 | `equilibrium_temperature` | K | Radiative equilibrium temperature (mode `1`) |
 | `core_heat_capacity` | J/kg/K | Core specific heat capacity; not used with `core_bc = "core_module"`, which takes `c_p`, or `core_cp_override` with `profile_source = "paleos"`, from `core_module_params` ([parameters](../Explanations/core_bc.md#parameters)) |
-| `tfac_core_avg` | -- | Core adiabat correction factor (default 1.147; Bower+2018 Table 2) |
+| `tfac_core_avg` | -- | Core adiabat correction factor (default 1.147; Bower et al. (2018)[^cite-bower2018] Table 2) |
 | `param_utbl` | bool | Enable upper-thermal-boundary-layer parameterisation (default false) |
 | `param_utbl_const` | K⁻² | UTBL constant in $\Delta T = b\,T^3$ |
 | `core_bc` | str | CMB BC mode. `energy_balance` (SPIDER's formula with the entropy slope of the CMB node, length $N+1$, **default and PROTEUS production**), `quasi_steady` (alpha-factor, state length $N$), `gradient` (entropy gradient as state, length $N+2$, experimental), `bower2018` (parity-only, not recommended), or `core_module` (the core evolution module, length $N+2$ plus the shell cells with `stratification = true`, needs `inner_boundary_condition = 1`). Any other value is refused. |
@@ -217,7 +217,7 @@ Heat-transport switches, transport parameters, and integrator selection.
 | `conduction` | bool | -- | Conductive flux $-k\,[(T/c_p)\partial S/\partial r + (\partial T/\partial P)_S\,\partial P/\partial r]$ |
 | `convection` | bool | -- | Convective flux $\rho T\kappa_h(-\partial S/\partial r)$, driven when $\partial S/\partial r < 0$, with the floor up to `convective_threshold` |
 | `gravitational_separation` | bool | -- | Stokes-regime separation of melt and solid; phase-boundary smoothed |
-| `mixing` | bool | -- | Chemical mixing flux, Bower et al. (2018)[^cite-bower2018] Eq. 9 with the gradient of the cell melt fractions ([Two-phase flow](../Explanations/two_phase_flow.md#chemical-mixing-of-melt-fraction)) |
+| `mixing` | bool | -- | `true` adds the chemical mixing flux, Bower et al. (2018)[^cite-bower2018] Eq. 9 with the gradient of the cell melt fractions ([Two-phase flow](../Explanations/two_phase_flow.md#chemical-mixing-of-melt-fraction)). It counts the latent heat of a mush a second time, so a model of a planet uses `false` ([The heat flux of a mush](../Explanations/mush_heat_flux.md)) |
 | `radionuclides` | bool | -- | Internal radiogenic heating from any `[radionuclide_*]` sections |
 | `tidal` | bool | -- | Tidal heating from `tidal_array` |
 | `eddy_diffusivity_thermal` | float | 1.0 | Scalar multiplier on $\kappa_h$. Negative values pin $\kappa_h$ to the absolute value (SPIDER convention); with `outer_boundary_condition = 5`, a negative, NaN or infinite value is refused |
@@ -350,7 +350,7 @@ Use the format matching the file you are writing: a `.toml` file must use TOML c
 
 The legacy `.cfg` format is still parsed. Example files live under `src/aragog/cfg/`. Keys and section names match the TOML schema; only the surface syntax differs (no quotes around strings, no `#` inline comments).
 
-[^cite-abe1995]: Yutaka Abe, *Basic equations for evolution of partially molten mantle and core*, in Yukutake, T. (ed.), The Earth's Central Part: Its Structure and Dynamics, Terra Sci. Pub. Com., 215–230, 1995.
+[^cite-abe1995]: Y. Abe, *Basic equations for the evolution of partially molten mantle and core*, in T. Yukutake (ed.), The Earth's Central Part: Its Structure and Dynamics, Terra Scientific Publishing Company, 215-230, 1995.
 
 [^cite-mckenzie1984]: Dan McKenzie, *[The generation and compaction of partially molten rock](https://doi.org/10.1093/petrology/25.3.713)*, Journal of Petrology, 25, 713–765, 1984.
 
