@@ -6,8 +6,8 @@ fired root, the root-search points below the root. They pass through three stage
 1. ``CallNodes`` filters the nodes of one CVODE call to increasing times up to the call end
    and brackets them by the start and end states.
 2. ``SolveNodes`` joins the calls of one solve, keeps the last of each run of nodes that
-   round to the same physical time, converts them to physical units and collects them in
-   chunks of ``CHUNK`` nodes.
+   round to the same physical time after the call start, converts them to physical units and
+   collects them in chunks of ``CHUNK`` nodes.
 3. The consumers (``EnergyQuadrature``, ``TableGuard``, ``DomainCheck``, ``FloorMin``,
    ``RegimeCheck``) take one chunk at a time and keep only running sums, extremes and the
    last node.
@@ -121,8 +121,9 @@ class CallNodes:
 class SolveNodes:
     """Joined nodes of one solve, in physical units, handed to the consumers in chunks.
 
-    Of each run of nondimensional times that round to the same year the last node is kept;
-    nodes at an equal nondimensional time (the two states of a lid hand-over) are all kept.
+    The nondimensional times count from the call start. Of each run of times that round to the
+    same year the last node is kept; nodes at an equal nondimensional time (the two states of
+    a lid hand-over) are all kept.
     Each state becomes ``y_nd * scale + offset``; the rows from ``change_from`` on are also
     passed as ``y_nd * scale``, their change from the call start. With a sub-grid lid the lid
     energy is set to 0 where the lid thickness is 0.
@@ -130,7 +131,8 @@ class SolveNodes:
     Parameters
     ----------
     consumers : list
-        Objects with ``add(t, y, change)``.
+        Objects with ``add(t, y, change, tau)``: the absolute time ``t`` [yr] and ``tau``
+        [yr] after the call start, which resolves steps below the float spacing of ``t``.
     t_ref : float
         Time scale [yr].
     scale, offset : ndarray
@@ -141,11 +143,15 @@ class SolveNodes:
         The state ends with the lid thickness and energy.
     keep : bool
         Also keep every node (for tests); see ``kept``.
+    t_start : float
+        Absolute time [yr] of the call start.
     """
 
-    def __init__(self, consumers, t_ref, scale, offset, change_from, lid=False, keep=False):
+    def __init__(
+        self, consumers, t_ref, scale, offset, change_from, lid=False, keep=False, t_start=0.0
+    ):
         self.consumers = consumers
-        self.t_ref = float(t_ref)
+        self.t_ref, self.t_start = float(t_ref), float(t_start)
         self.scale = np.reshape(np.asarray(scale, dtype=float), (-1, 1))
         self.offset = np.reshape(np.asarray(offset, dtype=float), (-1, 1))
         self.change_from, self.lid, self.keep = change_from, lid, keep
@@ -171,7 +177,8 @@ class SolveNodes:
     def _flush(self) -> None:
         if not self._t:
             return
-        t = np.array(self._t) * self.t_ref
+        tau = np.array(self._t) * self.t_ref
+        t = self.t_start + tau
         y_nd = np.array(self._y).T
         self._t.clear()
         self._y.clear()
@@ -183,9 +190,9 @@ class SolveNodes:
             y[-1] = np.where(y[-2] == 0.0, 0.0, y[-1])
         self.n += t.size
         if self.keep:
-            self._kept.append((t, y, scaled))
+            self._kept.append((t, y, scaled, tau))
         for c in self.consumers:
-            c.add(t, y, change)
+            c.add(t, y, change, tau)
 
     def close(self) -> None:
         """Pass on the last node and the partial chunk."""
@@ -194,25 +201,30 @@ class SolveNodes:
             self._prev = None
         self._flush()
 
-    def kept(self) -> tuple[tuple[npt.NDArray, npt.NDArray], npt.NDArray]:
-        """The kept nodes ``(t, y)`` and their states times the scale, without the offset."""
+    def kept(self) -> tuple[tuple[npt.NDArray, npt.NDArray], npt.NDArray, npt.NDArray]:
+        """The kept nodes ``(t, y)``, their states times the scale, without the offset, and
+        their times after the call start."""
         if not self._kept:
             w = self.scale.shape[0]
-            return (np.empty(0), np.empty((w, 0))), np.empty((w, 0))
-        t, y, c = zip(*self._kept, strict=True)
-        return (np.concatenate(t), np.concatenate(y, axis=1)), np.concatenate(c, axis=1)
+            return (np.empty(0), np.empty((w, 0))), np.empty((w, 0)), np.empty(0)
+        t, y, c, tau = zip(*self._kept, strict=True)
+        trace = (np.concatenate(t), np.concatenate(y, axis=1))
+        return trace, np.concatenate(c, axis=1), np.concatenate(tau)
 
 
-def feed(consumers, t_pts, y_pts, change=None) -> None:
-    """Pass a stored trace ``(t_pts, y_pts)`` (physical) to ``consumers`` chunk by chunk."""
+def feed(consumers, t_pts, y_pts, change=None, tau=None) -> None:
+    """Pass a stored trace ``(t_pts, y_pts)`` (physical) to ``consumers`` chunk by chunk, with
+    the node times ``tau`` after the call start (default ``t_pts``)."""
     t_pts = np.atleast_1d(np.asarray(t_pts, dtype=float))
     y_pts = np.asarray(y_pts, dtype=float)
     if y_pts.ndim == 1:
         y_pts = y_pts.reshape(-1, 1)
     for a in range(0, t_pts.size, CHUNK):
-        c = None if change is None else change[:, a : a + CHUNK]
+        b = a + CHUNK
+        c = None if change is None else change[:, a:b]
+        d = None if tau is None else tau[a:b]
         for consumer in consumers:
-            consumer.add(t_pts[a : a + CHUNK], y_pts[:, a : a + CHUNK], c)
+            consumer.add(t_pts[a:b], y_pts[:, a:b], c, d)
 
 
 def stored_errors(stream) -> list[tuple[str, Exception]]:
@@ -255,7 +267,7 @@ class TableGuard:
         self.bad = None
         self.error: Exception | None = None
 
-    def add(self, t, y, change=None) -> None:
+    def add(self, t, y, change=None, tau=None) -> None:
         if self.t0 is None and t.size:
             self.t0 = float(t[0])
         eos = self.s.entropy_eos
@@ -305,7 +317,7 @@ class DomainCheck:
             return s.state.basic_entropy(S_s, entropy_basic=S_b)
         return s.state.basic_entropy(S_s, None if self.k_cmb is None else y[self.k_cmb])
 
-    def add(self, t, y, change=None) -> None:
+    def add(self, t, y, change=None, tau=None) -> None:
         if not t.size:
             return
         s = self.s
@@ -336,7 +348,7 @@ class FloorMin:
         self.n_s, self.w = solver._n_stag, weights
         self.low = math.inf
 
-    def add(self, t, y, change=None) -> None:
+    def add(self, t, y, change=None, tau=None) -> None:
         if t.size:
             S = y[: self.n_s]
             self.low = min(self.low, float(np.min(self.w @ S)), float(S.min()))
@@ -349,7 +361,7 @@ class RegimeCheck:
         self.row, self.budget = solver._n_stag + 1, budget
         self.error = None
 
-    def add(self, t, y, change=None) -> None:
+    def add(self, t, y, change=None, tau=None) -> None:
         if self.error is None and t.size:
             from aragog.core.regime import refuse_unmodelled_regime
 
@@ -388,7 +400,7 @@ class CMBLedger:
         ev.update()
         return np.ravel(ev.temperature()), np.ravel(ev.temperature_slope())
 
-    def add(self, t, y, p=None, d=None) -> None:
+    def add(self, t, y, p=None, d=None, tau=None) -> None:
         if self.ev is None or self.tol is None or not t.size:
             return
         from aragog.solver.entropy_solver import CMBClosureError
@@ -441,7 +453,8 @@ class CMBLedger:
             self.d_max = max(self.d_max, float(np.max(np.abs(d - self.d0))))
             self.d1 = float(d[-1])
         else:
-            t_s, p = t * SECS_PER_YEAR, np.asarray(p, dtype=float)
+            t_s = (t if tau is None else tau) * SECS_PER_YEAR
+            p = np.asarray(p, dtype=float)
             even = (np.arange(n0, n0 + t.size) % 2) == 0
             te, pe = t_s[even], p[even]
             ts_all, p_all = t_s, p
@@ -537,7 +550,7 @@ class EnergyQuadrature:
         self.n = 0
         self.errors: dict[str, Exception] = {}
         self.batch_fn = None
-        self.prev = None  # (t, powers, C_eff, d_core) of the last node
+        self.prev = None  # (tau, powers, C_eff, d_core) of the last node
         self.sums = np.zeros(7)
         self.cmb_down = 0.0  # negative part of the linear P_cmb: CMB heat into the core
         self.span_s = 0.0
@@ -580,7 +593,7 @@ class EnergyQuadrature:
     def _fail(self, kind: str, exc: Exception) -> None:
         self.errors.setdefault(kind, exc)
 
-    def add(self, t, y, change=None) -> None:
+    def add(self, t, y, change=None, tau=None) -> None:
         if not t.size:
             return
         if self.first is None:
@@ -625,8 +638,8 @@ class EnergyQuadrature:
                 d = change[self.top] - self.first[2][self.top]
                 self.ledger.add(t, y, d=d)
             else:
-                self.ledger.add(t, y, p=P[:, 1])
-        self._sum(t, change, P, c_eff)
+                self.ledger.add(t, y, p=P[:, 1], tau=tau)
+        self._sum(t if tau is None else tau, change, P, c_eff)
         if w is not None:
             self.w_max = max(self.w_max, float(np.max(w)))
 
@@ -738,19 +751,19 @@ class EnergyQuadrature:
                 ),
             )
 
-    def _sum(self, t, change, P, c_eff) -> None:
+    def _sum(self, tau, change, P, c_eff) -> None:
         s = self.s
         d_core = None
         if self.core:
             d_core = change[0] - self.first[2][0]
         if self.prev is not None:
-            t = np.r_[self.prev[0], t]
+            tau = np.r_[self.prev[0], tau]
             P = np.vstack([self.prev[1], P])
             if self.core:
                 c_eff = np.r_[self.prev[2], c_eff]
                 d_core = np.r_[self.prev[3], d_core]
-        if t.size > 1:
-            dt_s = np.diff(t) * SECS_PER_YEAR
+        if tau.size > 1:
+            dt_s = np.diff(tau) * SECS_PER_YEAR
             for j in range(7):
                 self.sums[j] += float(np.sum(0.5 * (P[:-1, j] + P[1:, j]) * dt_s))
             self.cmb_down += float(np.sum(_negative_part(P[:-1, 1], P[1:, 1]) * dt_s))
@@ -764,7 +777,7 @@ class EnergyQuadrature:
                 self.core_tol += s._core_heat_tolerance(
                     np.r_[0.0, d_core[1:]], np.r_[0.0, c_eff[1:]]
                 )
-        self.prev = (t[-1], P[-1], *((c_eff[-1], d_core[-1]) if self.core else (None, None)))
+        self.prev = (tau[-1], P[-1], *((c_eff[-1], d_core[-1]) if self.core else (None, None)))
 
     def _raise(self, *kinds: str) -> None:
         for kind in kinds:
@@ -821,7 +834,7 @@ class EnergyQuadrature:
 
         step_dE_core, step_core_tol = 0.0, float('nan')
         n_stag = getattr(s, '_n_stag', 0)
-        t_first, y_first, c_first = self.first
+        _, y_first, c_first = self.first
         if self.core:
             self._raise('core')
             d_last = self.last[2] - c_first
@@ -832,7 +845,7 @@ class EnergyQuadrature:
                 )
             else:
                 step_dE_core = self.budget.heat_change(float(y_first[n_stag + 1]), d_last[0])
-            if t_last > t_first:  # a call that does not advance has no scale
+            if self.span_s > 0.0:  # a call that does not advance has no scale
                 step_core_tol = self.core_tol
             s._check_cmb_ledger(q=step_dE_F_cmb, ledger=self.ledger)
         elif self.core_bc == 'bower2018':

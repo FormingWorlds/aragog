@@ -122,7 +122,7 @@ class _Collect:
     def __init__(self):
         self.chunks = []
 
-    def add(self, t, y, change=None):
+    def add(self, t, y, change=None, tau=None):
         self.chunks.append((t.copy(), y.copy(), change.copy()))
 
 
@@ -157,7 +157,7 @@ def test_solve_nodes_deduplicate_convert_and_chunk_as_the_stored_trace(monkeypat
     np.testing.assert_array_equal(change, y_nd[3:, keep] * scale[3:, None])
     assert y[-1, 4] == 0.0 and y_nd[-1, 5] * 5.0 + 7.0 != 0.0  # the zeroing acted
     assert [c[0].size for c in sink.chunks] == [3, 3] and nodes.n == 6
-    (t_kept, y_kept), scaled = nodes.kept()
+    (t_kept, y_kept), scaled, _ = nodes.kept()
     np.testing.assert_array_equal(t_kept, t)
     np.testing.assert_array_equal(scaled, y_nd[:, keep] * scale[:, None])
 
@@ -300,7 +300,7 @@ def test_streamed_recording_memory_does_not_grow_with_the_node_count():
     y = np.linspace(1.0, 2.0, n_state)
     counter = SimpleNamespace(n=0, add=None)
 
-    def count(t, ys, change=None):
+    def count(t, ys, change=None, tau=None):
         counter.n += t.size
 
     counter.add = count

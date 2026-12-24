@@ -219,6 +219,12 @@ def _cvode_options(
     return opts
 
 
+def _from_call_start(fn: 'Callable | None', t0_nd: float) -> 'Callable | None':
+    """CVODE callback ``fn(t, ...)`` of the absolute time, for a time counted from the call
+    start ``t0_nd`` (nondimensional)."""
+    return None if fn is None else lambda t, *args: fn(t0_nd + t, *args)
+
+
 def _cvode_flag_name(flag: int) -> str:
     """Map a raw CVODE return flag to its status-enum name.
 
@@ -5297,9 +5303,9 @@ class EntropySolver:
     ) -> tuple[npt.NDArray, npt.NDArray]:
         """Energy quadrature nodes in years and scaled states, strictly increasing in time.
 
-        Distinct nondimensional times can round to the same year at large t; of each run of
-        equal times the last node is kept, so the call's end state stays the last node. Nodes
-        at an equal nondimensional time (the two states of a lid hand-over) are all kept.
+        The times count from the call start. Of each run of times that round to the same year
+        the last node is kept, so the call's end state stays the last node. Nodes at an equal
+        nondimensional time (the two states of a lid hand-over) are all kept.
 
         Parameters
         ----------
@@ -5313,8 +5319,9 @@ class EntropySolver:
         Returns
         -------
         tuple of ndarray
-            Node times [yr] and node states times their scale, without the state offset: the
-            change from the call start of an offset row (add the offset for the state).
+            Node times [yr] after the call start and node states times their scale, without
+            the state offset: the change from the call start of an offset row (add the offset
+            for the state).
         """
         t = trace[0] * t_ref
         y = trace[1] * np.reshape(state_scale, (-1, 1))
@@ -5521,7 +5528,7 @@ class EntropySolver:
                 steps = steps0 + solver.num_steps
                 if steps > bound[0]:
                     b, t0, t1, t_ref = bound
-                    raise AragogStepBoundError(t0, t1, float(t) * t_ref, steps, b)
+                    raise AragogStepBoundError(t0, t1, t0 + float(t) * t_ref, steps, b)
             if user_rootfn is None:
                 g[0] = 1.0
                 rc = 0
@@ -5746,8 +5753,8 @@ class EntropySolver:
         Returns
         -------
         OptimizeResult
-            As ``_solve_cvode``, plus ``segments``: ``(t [yr], trigger,
-            max_step [yr])`` per segment.
+            As ``_solve_cvode``, plus ``segments``: ``(t [yr] after the call start,
+            trigger, max_step [yr])`` per segment.
         """
         grid = self._output_grid(start_time, end_time)
         cap = cvode_kw.pop('phi_cap_rootfn', None)
@@ -5785,7 +5792,7 @@ class EntropySolver:
                 }
             log.append((t * t_ref, trigger, h * t_ref))
             logger.debug(
-                'rate cap segment %d: t=%.6e yr trigger=%s max_step=%.3g yr',
+                'rate cap segment %d: %.6e yr after the call start, trigger=%s max_step=%.3g yr',
                 k,
                 t * t_ref,
                 trigger,
@@ -6334,8 +6341,9 @@ class EntropySolver:
         _rhs_scale = scales.rhs_scale
 
         S0_nd = (self._S0 - _offset) / _state_scale
-        start_nd = start_time / t_ref
-        end_nd = end_time / t_ref
+        # The integrators count time from the call start: at 1e9 yr the spacing of the absolute
+        # time is 1.2e-7 yr, more than a step at a phase boundary.
+        start_nd, end_nd = 0.0, (end_time - start_time) / t_ref
         max_step_nd = max_step / t_ref if np.isfinite(max_step) else max_step
 
         # Per-component atol in nondim units. Each state component
@@ -6353,7 +6361,7 @@ class EntropySolver:
         def _rhs_nondim(t_nd, y_nd):
             """Nondim wrapper: scale state to physical, call physics, scale RHS back."""
             dydt_phys = self._dSdt_single(
-                t_nd * t_ref,
+                start_time + t_nd * t_ref,
                 y_nd * _state_scale + _offset,
             )
             return dydt_phys * _rhs_scale
@@ -6381,14 +6389,16 @@ class EntropySolver:
         ):
 
             def lid_g(t_nd, y_nd):
-                return self._lid_root_value(t_nd * t_ref, y_nd * _state_scale + _offset)
+                return self._lid_root_value(
+                    start_time + t_nd * t_ref, y_nd * _state_scale + _offset
+                )
 
             def lid_merge_nd(t_nd, y_nd):
                 y_new, resid = self._lid_merge(y_nd * _state_scale + _offset)
-                self._lid_handover_time = float(t_nd * t_ref)
+                self._lid_handover_time = float(start_time + t_nd * t_ref)
                 logger.info(
                     'sub-grid lid handed over to the mesh at t=%.6e yr (merge residual %.2e)',
-                    t_nd * t_ref,
+                    self._lid_handover_time,
                     resid,
                 )
                 return (y_new - _offset) / _state_scale
@@ -6445,7 +6455,7 @@ class EntropySolver:
         self._cvode_step_powers_batch = self._cvode_lid_weights_batch = None
         stream = None
         if use_cvode:
-            stream = self._energy_stream(scales, floor)
+            stream = self._energy_stream(scales, floor, start_time)
             # Build JAX-derived CVODE callbacks when the factory is registered
             # and use_jax_jacobian is active. Callbacks reuse cached functions.
             cvode_rhs_override = None
@@ -6494,6 +6504,11 @@ class EntropySolver:
                     self._cvode_lid_weights_batch = getattr(
                         cvode_rhs_override, 'lid_weights', None
                     )
+                    if start_time:  # the decay heat needs the absolute time
+                        cvode_rhs_override = _from_call_start(
+                            cvode_rhs_override, start_time / t_ref
+                        )
+                        cvode_jacfn = _from_call_start(cvode_jacfn, start_time / t_ref)
                     logger.info(
                         'EntropySolver: option Z active '
                         '(JAX analytic Jacobian + JAX RHS via sundials4py)'
@@ -6563,7 +6578,8 @@ class EntropySolver:
                     try:
                         y = np.asarray(y_nd, dtype=float) * _state_scale + _offset
                         S = y[:n_s]
-                        dSdt = np.asarray(self._dSdt_single(t_nd * t_ref, y)).ravel()[:n_s]
+                        dSdt = np.asarray(self._dSdt_single(start_time + t_nd * t_ref, y))
+                        dSdt = dSdt.ravel()[:n_s]
                         rho = np.asarray(self.entropy_eos.density(self._P_stag_flat, S)).ravel()
                         h = _rate_phase_boundary_max_step(
                             np.append(S, S[0]),
@@ -6697,7 +6713,10 @@ class EntropySolver:
         # ── Restore physical units ──
         sol = self._solution
         if sol.t is not None:
-            sol.t = np.asarray(sol.t, dtype=float) * t_ref
+            sol.tau = np.asarray(sol.t, dtype=float) * t_ref  # yr after the call start
+            sol.t = start_time + sol.tau
+        if 'segments' in sol:
+            sol.segments = [(start_time + t, *rest) for t, *rest in sol.segments]
         if sol.y is not None:
             sol_y = np.asarray(sol.y, dtype=float)
             if sol_y.ndim == 2:
@@ -6708,10 +6727,13 @@ class EntropySolver:
         trace = sol.get('energy_trace')
         if trace is not None:
             # the integrated temperatures without their start offset, for the core heat change
-            t_trace, sol.energy_change = self._physical_trace(trace, t_ref, _state_scale)
-            sol.energy_trace = (t_trace, sol.energy_change + np.reshape(_offset, (-1, 1)))
+            sol.trace_tau, sol.energy_change = self._physical_trace(trace, t_ref, _state_scale)
+            sol.energy_trace = (
+                start_time + sol.trace_tau,
+                sol.energy_change + np.reshape(_offset, (-1, 1)),
+            )
         elif stream is not None and stream.nodes.keep:
-            sol.energy_trace, sol.energy_change = stream.nodes.kept()
+            sol.energy_trace, sol.energy_change, sol.trace_tau = stream.nodes.kept()
         # a handed-over lid (thickness 0) has energy 0, not the round-off of its offset
         if self._n_lid:
             for y in (sol.y, *(() if trace is None else sol.energy_trace[1:])):
@@ -6732,7 +6754,7 @@ class EntropySolver:
                     _floor_discard=(
                         f'EOS floor: the call with level S_min {floor["floor_level"] - S_tab:+.3e} '
                         f'J/kg/K put the floor entropy at S_min {low - S_tab:+.3e} J/kg/K at '
-                        f'{t_end - start_time:.6g} yr after the call start {start_time:.9g} yr '
+                        f'{sol.tau[-1]:.6g} yr after the call start {start_time:.9g} yr '
                         f'(table minimum {S_tab:.9g} J/kg/K); the call is discarded and does not '
                         'advance'
                     ),
@@ -6799,7 +6821,7 @@ class EntropySolver:
             and len(sol.t_events) > 0
             and len(sol.t_events[0]) > 0
         ):
-            t_event_phys = float(sol.t_events[0][0]) * t_ref
+            t_event_phys = start_time + float(sol.t_events[0][0]) * t_ref
             event_label = getattr(events[0], 'binding_cap', None) if events else None
             if event_label is None:
                 logger.info(
@@ -6819,7 +6841,7 @@ class EntropySolver:
 
         # Diagnostic logging: internal BDF step statistics (in physical yr)
         if sol.t is not None and len(sol.t) > 1:
-            dt_internal = np.diff(sol.t)
+            dt_internal = np.diff(sol.tau)
             cvode_nst = getattr(sol, 'cvode_nst', None)
             cvode_nfe = getattr(sol, 'cvode_nfe', None)
             if use_cvode and cvode_nst is not None:
@@ -6855,7 +6877,7 @@ class EntropySolver:
             t_bad, sol.message = bad
             keep = sol.t < t_bad
             keep[0] = True  # a failed call holds the states before the first one outside
-            sol.t, sol.y = sol.t[keep], sol.y[:, keep]
+            sol.t, sol.tau, sol.y = sol.t[keep], sol.tau[keep], sol.y[:, keep]
             sol.pop('energy_trace', None)
             sol.pop('energy_change', None)
             sol.status, sol.success, sol.cvode_flag_name = -1, False, 'EOS_TABLE_GUARD'
@@ -6908,7 +6930,7 @@ class EntropySolver:
             t_solved - wall_start,
         )
 
-    def _energy_stream(self, scales, floor) -> SimpleNamespace:
+    def _energy_stream(self, scales, floor, start_time: float) -> SimpleNamespace:
         """Consumers of the quadrature nodes of one CVODE solve and the node stream feeding
         them (``aragog.solver.energy_stream``)."""
         quad, guard, domain = EnergyQuadrature(self), TableGuard(self), self._eos_domain_check()
@@ -6929,6 +6951,7 @@ class EntropySolver:
             self._n_stag + 1,
             lid=bool(self._n_lid),
             keep=self.keep_energy_trace,
+            t_start=start_time,
         )
         return SimpleNamespace(
             nodes=nodes, quad=quad, guard=guard, domain=domain, floor=floor_min, regime=regime
@@ -7145,7 +7168,9 @@ class EntropySolver:
             return dict(_ZERO_ENERGY_INTEGRALS)
 
         if quad is None:  # a stored trace: on the scipy path the accepted steps are sol.t
-            t_pts, y_pts = sol.get('energy_trace') or (sol.t, sol.y)
+            stored = sol.get('energy_trace')
+            t_pts, y_pts = stored or (sol.t, sol.y)
+            tau = sol.get('trace_tau' if stored else 'tau')
             y_pts = np.atleast_2d(np.asarray(y_pts, dtype=float))
             change = None
             budget = getattr(self, '_core_module_budget', None)
@@ -7162,7 +7187,7 @@ class EntropySolver:
                     change = y_pts
                 change = change[self._n_stag + 1 :]
             quad = EnergyQuadrature(self)
-            feed([quad], t_pts, y_pts, change)
+            feed([quad], t_pts, y_pts, change, tau)
         return quad.result(sol)
 
     def _check_cmb_ledger(
@@ -7709,6 +7734,7 @@ class EntropySolver:
         # solve() stores the integrals; a result set without solve() gets them here, before
         # the final-state refresh below that the rest of get_state() reads.
         step_integrals = sol.get('energy_integrals') or self._compute_step_energy_integrals()
+        tau = sol.get('tau', sol.t)  # a result set without solve() has absolute times only
 
         # Slice the final state vector.
         if gradient_mode:
@@ -8022,7 +8048,7 @@ class EntropySolver:
             # comments and docs/Explanations/energy_diagnostics.md).
             step_dE_compression_J=float(getattr(self, '_last_compression_J', 0.0)),
             step_dE_state_heat_J=step_integrals['state_heat'],
-            dt_actual=float(sol.t[-1] - sol.t[0]),
+            dt_actual=float(tau[-1] - tau[0]),
             time=float(sol.t[-1]),
             status=sol.status,
             cvode_flag=int(getattr(sol, 'cvode_flag', 0)),
