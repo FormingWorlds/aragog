@@ -1,0 +1,14 @@
+{
+"source": "P-S tables of a PROTEUS run of a 1 Earth mass planet (data/spider_eos)",
+"source_equation_of_state": "PALEOS-2phase-MgSiO3 (separate solid and liquid tables), Attia et al. (2026), arXiv:2605.03741",
+"source_key": "P_max=3.500000e+11_nP=1350_nS=280_mzf=0.8_layout=2phase_eos=PALEOS-2phase-MgSiO3-3f98d3f59c65_gen=26-12-10-post1-dev1-g28321c09d-b3cb967c04f2",
+"source_grid": "1350 pressures to 350 GPa, 280 entropies per phase",
+"solidus": "0.8 times the liquidus temperature (mushy_zone_factor)",
+"cut": "every 4th pressure from 4 to 145 GPa, every 2nd entropy from 2300 to 5200 J/kg/K; phase boundaries every 4th pressure of their own grid",
+"units": "SI: Pa, J/kg/K, K, kg/m^3, J/kg/K, K/Pa",
+"layout": "each property is [pressure index, entropy index] in float32; the phase boundaries are [pressure, entropy] rows",
+"source_md5": {"solidus_P-S": "5d215565adacb303651424be3c24d9c8", "liquidus_P-S": "b593dec80de39a6e280d1604d8a2f6a6", "temperature_solid": "8bcd60fc5af64338b42f74d76eb31001", "density_solid": "4b995ee54be557e0575288f5613a1c92", "heat_capacity_solid": "b6446f0c222caf6c51ab8f8fb3122a06", "adiabat_temp_grad_solid": "4b4e9c80cc4aef5f5d279ff505969f91", "temperature_melt": "7aeabe31de343e7a986b7b6c5ec29877", "density_melt": "00614558e83a5577fcf3385a49b38d5c", "heat_capacity_melt": "eba8ebeee685004eb4ccd328eaa8f4d0", "adiabat_temp_grad_melt": "97ed274f7773b6f10af623990f125d94"},
+"builder": "tests/reference/build_paleos_mush_cut.py",
+"npz_md5": "185c0160aead1b4b5072dff5f8ea48c0",
+"npz_bytes": 87791
+}

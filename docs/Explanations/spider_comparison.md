@@ -83,7 +83,14 @@ SPIDER (`bc.c`, `energy.c`) extends the line through the top 2 cells to the surf
 
 ### Mixing flux
 
-Both codes use Eq. 9 of Bower et al. (2018)[^cite-bower2018] with the temperature of the fusion curve, the mean of the solidus and liquidus temperatures. SPIDER (`GetMixingHeatFlux`, `energy.c:267-328`) writes $\Delta S_\mathrm{fus}\,\partial\phi/\partial r$ as the bracket $\partial S/\partial r - (\phi\,\partial S_\mathrm{liq}/\partial P + (1-\phi)\,\partial S_\mathrm{sol}/\partial P)\,\partial P/\partial r$, with $\phi$ at the face, and multiplies the flux by the phase-boundary weight $\mathrm{smth}$ of the face. Aragog takes $\partial\phi/\partial r$ from the melt fractions of the 2 cells next to the face and applies no phase-boundary weight; at $w > 0$ its $\kappa_c$ carries only the onset weight $r$ of the [switch](mixing_length.md#no-eddy-flux-on-a-stable-face). The 2 forms are equal in the continuum; on a mesh they differ next to a phase boundary, where the tanh weight of the bracket form turns the flux on at a face while the cell above is still melt, and it carries a flux between 2 cells of pure melt ($g \ge 1.02$) ([Why the flux uses the cell melt fractions](two_phase_flow.md#why-the-flux-uses-the-cell-melt-fractions)).
+SPIDER with its option `-MIXING 1` and Aragog with `energy.mixing = true` add Eq. 9 of Bower et al. (2018)[^cite-bower2018] to the convective flux. This counts the latent heat of a mush 2 times ([The heat flux of a mush](mush_heat_flux.md)). To compare the 2 codes, use the same setting in both.
+
+Both codes evaluate Eq. 9 with the mean of the solidus and liquidus temperatures. They calculate the gradient of the melt fraction in 2 ways:
+
+- **SPIDER** (`GetMixingHeatFlux`, `energy.c:267-328`) writes $\Delta S_\mathrm{fus}\,\partial\phi/\partial r$ as the bracket $\partial S/\partial r - (\phi\,\partial S_\mathrm{liq}/\partial P + (1-\phi)\,\partial S_\mathrm{sol}/\partial P)\,\partial P/\partial r$, with the melt fraction $\phi$ at the face. It multiplies the flux by the phase-boundary weight $\mathrm{smth}$ of the face.
+- **Aragog** takes $\partial\phi/\partial r$ from the melt fractions of the 2 cells next to the face, without a phase-boundary weight. With `mlt_switch_width` $w > 0$, a positive `eddy_diffusivity_chemical` gives a $\kappa_c$ with the onset weight $r$ of the [switch](mixing_length.md#no-eddy-flux-on-a-stable-face).
+
+Inside a mush, the 2 gradients are equal in the continuum when the phase boundaries are not smoothed. Next to a phase boundary they differ. The tanh weight of SPIDER turns the flux on at a face while the cell above is still melt, and it carries a flux between 2 cells of pure melt ([Why the flux uses the cell melt fractions](two_phase_flow.md#why-the-flux-uses-the-cell-melt-fractions)).
 
 ### CMB closure in the melt band
 
@@ -119,7 +126,7 @@ SPIDER models mantle viscosity using a constant solid end-member viscosity. Arag
 
 For the configuration details that map between the two codes, see [Configuration](../How-to/configuration.md) and [Standalone vs PROTEUS-integrated](../How-to/usage-paths.md).
 
-[^cite-attia2026]: M. Attia, T. Lichtenberg, E. Jungová, M. Sastre, *[PALEOS: Multiphase equations of state and mass-radius relations for exoplanet interiors](https://doi.org/10.1051/0004-6361/202660790)*, Astronomy & Astrophysics, 713, A225, 2026. [arXiv:2605.03741](https://arxiv.org/abs/2605.03741).
+[^cite-attia2026]: M. Attia, T. Lichtenberg, E. Jungová, M. Sastre, *[PALEOS: Multiphase equations of state and mass-radius relations for exoplanet interiors](https://doi.org/10.1051/0004-6361/202660790)*, Astronomy & Astrophysics, 713, A225, 2026. [arXiv:2605.03741](https://arxiv.org/abs/2605.03741). [SciX](https://scixplorer.org/abs/2026A%26A...713A.225A/abstract).
 [^cite-bower2018]: D. J. Bower, P. Sanan, A. S. Wolf, *[Numerical solution of a non-linear conservation law applicable to the interior dynamics of partially molten planets](https://doi.org/10.1016/j.pepi.2017.11.004)*, Physics of the Earth and Planetary Interiors, 274, 49–62, 2018. [SciX](https://scixplorer.org/abs/2018PEPI..274...49B/abstract).
 [^cite-ruedas2017]: T. Ruedas, *[Radioactive heat production of six geologically important nuclides](https://doi.org/10.1002/2017GC006997)*, Geochemistry, Geophysics, Geosystems, 18, 3530–3541, 2017. [SciX](https://scixplorer.org/abs/2017GGG....18.3530R/abstract).
 [^cite-wolfbower2018]: A. S. Wolf, D. J. Bower, *[An equation of state for high pressure-temperature liquids (RTpress) with application to MgSiO3 melt](https://doi.org/10.1016/j.pepi.2018.02.004)*, Physics of the Earth and Planetary Interiors, 278, 59–74, 2018. [SciX](https://scixplorer.org/abs/2018PEPI..278...59W/abstract).
