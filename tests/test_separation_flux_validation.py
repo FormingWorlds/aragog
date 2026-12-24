@@ -320,7 +320,8 @@ def test_a_clear_cell_gives_no_crystals_where_the_melting_interval_is_narrow(
     melt = np.ravel(s.state.phase_staggered.melt_fraction())
     assert np.all(melt[clear] == 1.0) and np.all(np.abs(melt[~clear] - lower) < 1e-6)
     tables = entropy_eos_jax()
-    narrow = eqx.tree_at(lambda e: e._solidus, tables, lambda P: tables._liquidus(P) - 0.8)
+    solidus = eqx.tree_at(lambda curve: curve._S, tables._liquidus, tables._liquidus._S - 0.8)
+    narrow = eqx.tree_at(lambda e: e._solidus, tables, solidus)
     on_jax = _jax_mass_flux(s, entropy, eos=narrow)
     for flux in (np.ravel(s.state._mass_flux), on_jax):
         assert np.all(flux[1:-1][clear[1:]] == 0.0)
