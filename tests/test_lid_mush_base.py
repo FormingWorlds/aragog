@@ -1902,12 +1902,20 @@ class TestHandOverAtTheStart:
 @needs_eos
 @pytest.mark.smoke
 def test_every_step_limit_starts_from_a_lid_merged_at_the_call_start(monkeypatch):
-    """The start values of the melt fraction, temperature and entropy caps are those of the
-    merged state, here a top cell that the merge freezes."""
+    """The start values of the melt fraction, temperature and entropy caps and the rates that
+    the EOS floor check reads are those of the merged state, here a top cell that the merge
+    freezes."""
     from aragog.solver import entropy_solver as es
 
     eos, root, starts = entropy_eos_copy(EOS_DIR), es._PhiCapRootFunction, []
     monkeypatch.setattr(es, '_PhiCapRootFunction', lambda **kw: starts.append(kw) or root(**kw))
+    floor, rates = es._floor_start_level, []
+
+    def floor_spy(weights, S, rate_fn, *a):
+        rates.append(rate_fn())
+        return floor(weights, S, rate_fn, *a)
+
+    monkeypatch.setattr(es, '_floor_start_level', floor_spy)
     for merged in (False, True):
         s = _solver(eos)
         n = s._n_stag
@@ -1921,7 +1929,9 @@ def test_every_step_limit_starts_from_a_lid_merged_at_the_call_start(monkeypatch
             s.set_initial_lid(0.0, 0.0, handover_time=0.0)
         for cap in ('phi_step_cap', 'temperature_step_cap', 'entropy_step_cap'):
             setattr(s.parameters.energy, cap, 0.1)
+        s.parameters.energy.eos_floor_margin = 100.0
         s.solve()
+    np.testing.assert_array_equal(*rates)
     first, second = starts
     for name in ('phi0_global', 'phi0_per_cell', 'T0_per_cell', 'S0_per_cell'):
         np.testing.assert_array_equal(first[name], second[name], err_msg=name)
