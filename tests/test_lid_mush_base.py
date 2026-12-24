@@ -2089,7 +2089,11 @@ class TestMergeLimitTopNodeCases:
         assert w @ S > float(s.entropy_eos.S_max)
         delta = 0.75 * s._lid_h_top
         lid = np.array([delta, _lid_E(s, delta, T_s=300.0)])
-        assert s._check_lid_size(S[-1], lid, S) is None
+        try:
+            refused = s._check_lid_size(S[-1], lid, S)
+        except ValueError as err:
+            refused = err
+        assert refused is None
 
     def test_a_lid_set_after_the_entropy_is_bounded_by_the_node_at_the_solve(self):
         """Entropy first, then a lid of one top cell with its surface at 300 K: the solve refuses

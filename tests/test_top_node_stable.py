@@ -211,6 +211,14 @@ def _solved(bc, value):
     return s
 
 
+def _accepted(solver):
+    """The result of the solver, or None where get_state refuses it."""
+    try:
+        return solver.get_state()
+    except RuntimeError:
+        return None
+
+
 @pytest.mark.physics_invariant
 def test_an_accepted_result_with_a_surface_above_its_cell_is_refused(monkeypatch):
     """The surface of the result has the entropy of the top cell; a node 1e-6 J/kg/K above it
@@ -231,11 +239,14 @@ def test_an_accepted_result_with_a_surface_above_its_cell_is_refused(monkeypatch
     with pytest.raises(RuntimeError, match='surface node'):
         s.get_state()
     shift.value = np.spacing(top)
-    assert s.get_state().T_magma == pytest.approx(out.T_magma, rel=1e-12)
+    again = _accepted(s)
+    assert again is not None
+    assert again.T_magma == pytest.approx(out.T_magma, rel=1e-12)
 
 
 def test_a_prescribed_surface_temperature_may_be_above_the_top_cell():
     """Boundary condition 5 sets the node, so a surface hotter than its cell is accepted."""
-    out = _solved(5, 3500.0).get_state()
+    out = _accepted(_solved(5, 3500.0))
+    assert out is not None
     assert out.T_magma == pytest.approx(3500.0, rel=1e-9)
     assert np.asarray(out.S_final)[-1] < 3000.0 + 1000.0 * np.log(3500.0 / 3000.0)
