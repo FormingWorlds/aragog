@@ -175,7 +175,8 @@ def test_width_default_is_shared():
 def _surface_flux_ratio(d):
     """Grey-body flux of a surface at the entropy of the top cell over that of a surface on the
     line through the top 2 cells, which the stored code used, for the rising profile
-    ``mean(S0) + d k``. The flux alone sets the rate of the top cell."""
+    ``mean(S0) + d k``. The rate of the top cell follows it: the flux through its lower
+    face is below 1e-8 of the surface flux."""
     from tests.test_cmb_closure_ledger import _solver
 
     s = _solver(0.9, core_bc='quasi_steady', solver_method='cvode')

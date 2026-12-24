@@ -5103,9 +5103,8 @@ class EntropySolver:
         S_stag : array, shape (N,)
             Reconstructed entropy at staggered nodes.
         S_basic : array, shape (N+1,)
-            Reconstructed entropy at basic nodes. The surface node is the top cell where that is
-            above the cell below it, as in ``aragog.mesh.top_node_entropy``; else it follows the
-            surface gradient of the state, but not above the top cell.
+            Reconstructed entropy at basic nodes. The surface node follows the surface gradient of
+            the state where it falls, and is the top cell where it rises.
         """
         r_basic = self._r_basic_flat
         r_stag = self._r_stag_flat
@@ -5127,12 +5126,8 @@ class EntropySolver:
             S_basic[i] = S_stag[i - 1] + dSdr_basic[i] * (r_basic[i] - r_stag[i - 1])
         # Boundary extrapolation
         S_basic[0] = S_stag[0] + dSdr_basic[0] * (r_basic[0] - r_stag[0])
-        # The sign comes from the top 2 cells: the surface gradient of the state is its own number.
-        rising = S_stag[-1] > S_stag[-2]
         half_step = dSdr_basic[-1] * (r_basic[-1] - r_stag[-1])
-        S_basic[-1] = S_stag[-1] + (
-            0.0 if rising else np.minimum(half_step, 0.0)
-        )  # keeps a NaN
+        S_basic[-1] = S_stag[-1] + np.minimum(half_step, 0.0)  # keeps a NaN
 
         return S_stag, S_basic
 

@@ -84,7 +84,7 @@ and all heat made in the shell leaves through the surface: the surface heat flux
 
 **Why this check exists.** The surface temperature could follow the cell below the top one. This happens if the line through the entropies of the top 2 cells is extended to the surface while only the lower cell cools. The atmosphere would then read a rising `T_magma` above a cooling mantle.
 
-**What it tests.** A mantle column of 23 cells starts at the entropy $S$ = 3300 J/kg/K everywhere, which is partly molten at the surface. Every cell below the top one then loses heat, so that its entropy falls by 5 × 10⁻³ J/kg/K per year. The top cell exchanges no heat: there is no surface flux and no conduction, and convection stops because the layer below is stable. The test runs the solver for 8 durations up to 2000 years on the SPIDER P-S test tables and reads `T_magma`.
+**What it tests.** A mantle column of 23 cells starts at the entropy $S$ = 3300 J/kg/K everywhere, which is partly molten at the top cell centre (3.0 GPa, melt fraction 0.62) and liquid at the surface. Every cell below the top one then loses heat, so that its entropy falls by 5 × 10⁻³ J/kg/K per year. The top cell exchanges no heat: there is no surface flux and no conduction, and convection stops because the layer below is stable. The test runs the solver for 8 durations up to 2000 years on the SPIDER P-S test tables and reads `T_magma`.
 
 **How we know the right answer.** At fixed pressure the temperature changes only with the entropy, $dT = (T/c_p)\,dS$, with $c_p$ the heat capacity. The top cell keeps its entropy, so its surface keeps its temperature.
 
@@ -106,7 +106,7 @@ and all heat made in the shell leaves through the surface: the surface heat flux
 
 **Why this check exists.** The case above uses a made-up cooling rate. In a coupled run the melt and the crystals separate, the atmosphere changes the flux, and the mesh follows the mass. This case shows that the rule also holds there.
 
-**What it tests.** A PROTEUS run of an Earth-mass planet at 1 au from its star has a stable layer below its top cell from 566,000 years on. The run was repeated from there for 34,400 years, once with Aragog as it is and once with a line through the top 2 cells. The test reads the stored entropy of all 79 cells of both runs. It builds the mesh of the run and the part of its entropy tables near the surface, and computes the surface temperature with the Aragog functions.
+**What it tests.** A PROTEUS run of an Earth-mass planet at 1 au from its star develops a stable layer below its top cell just after 565,600 years. The run was repeated from there for 34,400 years, once with Aragog as it is and once with a line through the top 2 cells. The test reads the stored entropy of all 79 cells of both runs. It builds the mesh of the run and the part of its entropy tables near the surface, and computes the surface temperature with the Aragog functions.
 
 **How we know the right answer.** The surface must change its temperature as the top cell does at the surface pressure, $T(P_s, S)$ with $S$ the entropy of the top cell.
 
@@ -117,12 +117,12 @@ and all heat made in the shell leaves through the surface: the surface heat flux
 
 **How to read the plot.** The change of the surface temperature since the start. The Aragog points must lie on the crosses, which show the top cell. The dashed curve ("extrapolated") is the run with the extended line. Its surface is 2.8 K warmer at the end, although its top cell is 0.04 K colder than at the start.
 
-The energy balance of the solver closes to rounding in both runs. Its residual, summed over the 9 rows after the start, is 1.5 × 10¹³ J with the rule and 1.9 × 10¹³ J with the extended line, for a heat loss of 1.1 × 10²⁹ J. The PROTEUS column `E_residual_cons_J` averages the density of a partly molten cell in another way than the solver, so it does not close to rounding. Over the same span it changes by -2.5 × 10²¹ J with the rule and by -0.9 × 10²¹ J with the line, 2 × 10⁻⁸ and 1 × 10⁻⁸ of the heat loss.
+The energy balance of the solver closed to rounding in both runs. Its stored residual, summed over the 9 rows after the start, is 1.5 × 10¹³ J with the rule and 1.9 × 10¹³ J with the extended line, for a heat loss of 1.1 × 10²⁹ J. The PROTEUS column `E_residual_cons_J` averages the density of a partly molten cell in another way than the solver, so it does not close to rounding. Over the same span it changes by -2.5 × 10²¹ J with the rule and by -0.9 × 10²¹ J with the line, 2 × 10⁻⁸ and 1 × 10⁻⁸ of the heat loss.
 
 ??? info "Test details"
     - Reference: $T(P_s, S)$ of the top cell from the entropy tables of the run (PALEOS MgSiO₃).
     - Tolerance: 0.1 K for the change of the surface temperature; 10⁻³ K between the computed surface temperature and the `T_magma` of each run.
-    - Energy: the summed solver residual with the rule is not larger than with the line, and that is below 10⁻¹⁵ of the heat loss.
+    - Energy (stored values, not a new solve): the summed solver residual with the rule is not larger than with the line, and that is below 10⁻¹⁵ of the heat loss.
     - Discrimination: the run with the extended line leaves the top cell by more than 0.1 K in every row after the start.
     - Data: `tests/validation/data/surface_node_stable_layer_run.npz`, with its provenance beside it.
     - Test id: `tests/test_top_node_validation.py::test_the_surface_of_a_coupled_run_follows_its_top_cell`
@@ -143,9 +143,9 @@ The energy balance of the solver closes to rounding in both runs. Its residual, 
 
 **How to read the plot.** The vertical axis is the surface temperature minus 1600 K, whose true value is 0; the horizontal axis is the depth $L$ of the top cell centre. The line ("exact law") is the error that the rule must give, and the Aragog points must lie on it. They approach 0 as the cells get smaller. The open squares are the surface from a line through the top 2 cells, which is exact in this state.
 
-**Known limit.** The surface is 19.5 K too cold for $L$ = 31.25 km. The error halves with the cell. It needs a surface flux below about 0.003 W/m²; at larger fluxes the entropy falls towards the surface. A cold surface in mode 1 also takes up heat: 17.8 kW/m² at the start on 4 cells. After 100 yr the surface is back at 1600 K, no heat flows, and the top cell stays 19.7 K too warm.
+**Known limit.** The surface is 19.5 K too cold for $L$ = 31.25 km. The error halves with the cell. It needs a surface flux below about 0.003 W/m²; at larger fluxes the entropy falls towards the surface. A cold surface in mode 1 also takes up heat: 17.8 kW/m² at the start on 4 cells. After 100 yr the surface is back at 1600 K to 10⁻³ K, 0.1 W/m² still flows out, and the top cell stays 19.7 K too warm.
 
-The error is larger when heat flows into the shell. A second test puts 0.1 W/m² into the outer 100 km of the same shell for 10⁵ yr. Heat conducted into a half space raises its surface by $2 F \sqrt{\kappa t / \pi} / k$, 50.1 K here, with $k$ = 4 W/m/K the conductivity and $\kappa = k / (\rho c_p)$ the diffusivity. This follows from the half-space flux above by superposition. The surface node is 11.8, 6.1 and 3.1 K too cold on cells of 1000, 500 and 250 m. This error halves with the cell and stays below $F \Delta r / (2 k)$ plus the error of the isothermal shell.
+The error is larger when heat flows into the shell. A second test puts 0.1 W/m² into the outer 100 km of the same shell for 10⁵ yr. Heat conducted into a half space raises its surface by $2 F \sqrt{\kappa t / \pi} / k$, 50.1 K here, with $k$ = 4 W/m/K the conductivity and $\kappa = k / (\rho c_p)$ the diffusivity. This follows from the half-space flux above by superposition. The surface node is 11.8, 6.1 and 3.1 K too cold on cells of 1000, 500 and 250 m. This error halves with the cell and stays below $F \Delta r / (2 k)$, with $\Delta r$ the cell width, plus the error of the isothermal shell.
 
 ??? info "Test details"
     - Reference: closed form $T \exp(-\alpha g L / c_p)$ for an isothermal hydrostatic shell with constant properties.

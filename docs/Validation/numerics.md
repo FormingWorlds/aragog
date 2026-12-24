@@ -586,7 +586,7 @@ In this section $x = -\partial S/\partial r$, and $a$ is the factor of the invis
 | $-2 \times 10^{-2}$ | 81.6 | 9.97 |
 | $-20$ | 2581 | 9.97 |
 
-The surface node also differs where the entropy rises towards the surface ($d$ = 2 × 10⁻³ and 2 × 10⁻²). This code gives it the entropy of the top cell, and the stored code extends the line through the top 2 cells ([The surface node in modes 1 and 4](../Explanations/surface_bc.md#the-surface-node-in-modes-1-and-4)). The grey-body flux is then lower by a relative 4.5 × 10⁻⁷ and 4.5 × 10⁻⁶, and so is the rate of the top cell; the test expects the stored rate times the ratio of the 2 fluxes.
+The surface node also differs where the entropy rises towards the surface ($d$ = 2 × 10⁻³ and 2 × 10⁻²). This code gives it the entropy of the top cell, and the stored code extends the line through the top 2 cells ([The surface node in modes 1 and 4](../Explanations/surface_bc.md#the-surface-node-in-modes-1-and-4)). The grey-body flux is then lower by a relative 4.5 × 10⁻⁷ and 4.5 × 10⁻⁶, and so is the rate of the top cell, because the flux through its lower face is below 10⁻⁸ of the surface flux; the test expects the stored rate times the ratio of the 2 surface fluxes.
 
 **Why it matters.** The hard switch stays available for comparisons with SPIDER and for runs that set `convective_threshold`.
 

@@ -171,9 +171,10 @@ def test_the_gradient_core_keeps_a_nan_gradient(gradient_solver):
 
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('method', ['radau', 'cvode'])
-def test_the_gradient_core_passes_a_flat_top(method):
-    """A top cell above its neighbour cools through it while the surface gradient of the state
-    falls: a surface node that jumped there would hold both solvers at the crossing."""
+def test_the_gradient_core_solves_a_top_cell_near_its_neighbour(method):
+    """A top cell 1 J/kg/K above its neighbour, a falling surface gradient in the state, and
+    surroundings between the 2 temperatures these give: a surface node that jumped where the 2
+    cells are equal would drive the cell back there from both sides and stop both solvers."""
     p = _build_const_properties_parameters(n_nodes=8, end_time=5)
     p.mesh.mass_coordinates, p.energy.convection = False, False
     p.energy.solver_method, p.solver.max_steps_per_call = method, 1000
@@ -183,9 +184,11 @@ def test_the_gradient_core_passes_a_flat_top(method):
     s.initialize()
     s.set_initial_entropy(np.array([2980.0] * 5 + [3000.0, 3001.0]))
     s.solve()
-    S = s.get_state().S_final
-    assert s.solution.t[-1] == pytest.approx(5.0)
-    assert S[-1] < S[-2] and S[-2] == pytest.approx(3000.0, abs=0.1)
+    out, slope = s.get_state(), float(s.solution.y[-2, -1])
+    assert s.solution.t[-1] == pytest.approx(5.0) and slope < 0.0
+    node = out.S_final[-1] + slope * (s._r_basic_flat[-1] - s._r_stag_flat[-1])
+    assert out.T_magma == pytest.approx(3000.0 * np.exp((node - 3000.0) / 1000.0), rel=1e-9)
+    assert out.T_magma < 2990.0 < 3000.0 * np.exp((out.S_final[-1] - 3000.0) / 1000.0)
 
 
 def _solved(bc, value):

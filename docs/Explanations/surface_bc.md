@@ -26,17 +26,17 @@ The mantle has $N$ cells, numbered from 0 at the bottom, and the solver keeps th
 
 $$D = \frac{r}{2}\,(S_{N-1} - S_{N-2})$$
 
-from the top cell centre to the surface. Here $r$ is the width of the top cell divided by the distance between the 2 centres. The entropy of the surface node is
+from the top cell centre to the surface. Here $r$ is the width of the top cell divided by the distance between the 2 centres, both in the coordinate of the mesh. This is the radius or, with `mass_coordinates = true`, the [mass coordinate](model.md). The entropy of the surface node is
 
 $$S_s = S_{N-1} + \min(D, 0).$$
 
-With `top_node = "limited"` a falling line is shortened near the lower edge of the entropy table ([Configuration](../How-to/configuration.md)). With `core_bc = "gradient"` the state holds its own surface gradient, which replaces the falling line. In every case the surface node is the top cell where the entropy rises, and never above it. `get_state` stops with a `RuntimeError` if the surface node of a result lies above its cell.
+With `top_node = "limited"` a falling line is shortened near the lower edge of the entropy table ([Configuration](../How-to/configuration.md)). In no case is the surface node above its cell. With `core_bc = "gradient"` the state holds its own surface gradient, and $D$ is the step of this gradient over the half cell. It starts from the top 3 cells and can keep an offset from the 2-cell line for the whole run, so on this core the surface can also be below a top cell that is above its neighbour. `get_state` stops with a `RuntimeError` if the surface node of a result lies above its cell.
 
 ### Why the surface is never above its cell
 
 The entropy rises towards the surface when a stable layer lies below the top cell. When the cells below cool, the line gets steeper, and it would warm the surface by $D\,T / c_p$ although no cell warms ($T$ \[K\] the temperature, $c_p$ \[J/kg/K\] the heat capacity). But a top cell that loses its heat at the surface mixes, so its surface cannot have a higher entropy than the cell. The rule does not read the sign of the surface flux.
 
-In mode 4 the surface node sets `T_magma`, which PROTEUS gives to the atmosphere module; the flux stays the prescribed one. In mode 1 it also sets the grey-body flux. The stagnant-lid parameters of the [solid rheology](solid_state_convection.md) read the same temperature.
+In mode 4 the surface node sets `T_magma` (with a live lid on a mush base, a blend with the lid base; see [Surface lid](surface_lid.md)), which PROTEUS gives to the atmosphere module; the flux stays the prescribed one. In mode 1 it also sets the grey-body flux. The stagnant-lid parameters of the [solid rheology](solid_state_convection.md) read the same temperature.
 
 ### Known limit
 

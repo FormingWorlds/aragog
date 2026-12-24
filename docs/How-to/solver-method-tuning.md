@@ -109,7 +109,7 @@ Turn the floor on in a standalone run when a drain must stop at a known entropy,
 **What it does.** The floor is one more component of the step-cap root function. It ends the call when the entropy it watches reaches $S_\mathrm{min} + m$, or $S_\mathrm{min} + m/2$ when the call starts below $S_\mathrm{min} + m$.
 
 - It watches the smaller of the top basic-node entropy, which sets the surface temperature, and the smallest cell entropy. The CMB basic node is not watched.
-- With `top_node = 'limited'` and with a prescribed surface temperature (`outer_boundary_condition = 5`), the top basic node is not the linear extrapolation of the cells, so the floor watches the top cell in its place. Where the entropy rises towards the surface, the node is the top cell, which the floor watches in every mode.
+- With `top_node = 'limited'` and with a prescribed surface temperature (`outer_boundary_condition = 5`), the top basic node is not the linear extrapolation of the cells, so the floor watches the top cell in its place. Where the entropy rises towards the surface in modes 1 and 4, the node is the top cell, which the floor watches too.
 
 **What you see.**
 

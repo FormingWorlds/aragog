@@ -1,5 +1,5 @@
 """Validation of the surface temperature above a stable layer: a top cell of constant entropy over
-cooling cells, 35,000 yr of a coupled run, and a conductive shell in radiative balance."""
+cooling cells, 34,400 yr of a coupled run, and a conductive shell in radiative balance."""
 
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ from .test_phi_step_cap_armed_smoke import _build_mushy_parameters
 
 pytestmark = [pytest.mark.smoke, pytest.mark.timeout(300)]
 
-S_0 = 3300.0  # entropy of the column at the start [J/kg/K]; mush at the surface pressure
+S_0 = 3300.0  # entropy of the column at the start [J/kg/K]; mush at the centre of the top cell
 RATE = 5.0e-3  # fall of the entropy below the top cell [J/kg/K/yr]
 TOL = 1.0e-3  # [K]
 
@@ -118,7 +118,7 @@ def _run_mesh(run):
 @pytest.mark.physics_invariant
 @pytest.mark.reference_pinned
 def test_the_surface_of_a_coupled_run_follows_its_top_cell(tmp_path, validation_plot):
-    """35,000 yr of a PROTEUS run in which melt and crystals separate below the top cell, from
+    """34,400 yr of a PROTEUS run in which melt and crystals separate below the top cell, from
     the same start with this rule and with a line through the top 2 cells. The stored entropy of
     every cell, the mesh of the run and the corner of its entropy tables give the T_magma of both
     runs, and only the run with the rule changes its surface as T(P_s, S) of the top cell."""
@@ -143,14 +143,14 @@ def test_the_surface_of_a_coupled_run_follows_its_top_cell(tmp_path, validation_
     for arm, node in surface.items():
         S, T_run = run[f'{arm}_S'], run[f'{arm}_T_magma']
         T = np.array([_at(eos.temperature, P, node(row)) for row in S])
-        np.testing.assert_allclose(T, T_run, atol=1e-3)
+        np.testing.assert_allclose(T, T_run, rtol=0.0, atol=1e-3)
         T_cell = np.array([_at(eos.temperature, P, row[-1]) for row in S])
         change[arm], cell[arm] = T_run - T_run[0], T_cell - T_cell[0]
-    np.testing.assert_allclose(change['rule'], cell['rule'], atol=0.1)
+    np.testing.assert_allclose(change['rule'], cell['rule'], rtol=0.0, atol=0.1)
     # The line warms the surface although its top cell cools.
     assert np.all(change['line'][1:] - cell['line'][1:] > 0.1)
     assert change['line'][-1] > 2.0 and cell['line'][-1] < 0.0
-    # The rule does not add to the solver's own energy residual, summed over the rows.
+    # Stored values: the solver residual of the run with the rule is not the larger one.
     residual = {arm: np.abs(run[f'{arm}_step_residual'][1:]).sum() for arm in surface}
     assert residual['rule'] <= residual['line'] < 1e-15 * np.abs(run['line_dE'][1:]).sum()
 
@@ -280,7 +280,6 @@ def test_a_conductive_shell_in_mode_1_settles_with_a_warm_top_cell(constant_prop
 
 
 @pytest.mark.physics_invariant
-@pytest.mark.reference_pinned
 def test_heat_into_a_conductive_shell_leaves_a_cold_surface_of_first_order(
     constant_property_eos,
 ):
@@ -300,8 +299,12 @@ def test_heat_into_a_conductive_shell_leaves_a_cold_surface_of_first_order(
         error.append(out.T_magma - T_SHELL - exact)
         largest = flux * L / k + (T_SHELL + exact) * ALPHA * G * L / C_P
         assert -largest < error[-1] < -0.8 * largest
+        # The entropy of the top cell at the surface pressure; its own pressure gives 0.08 K more.
+        T_cell = T_SHELL * np.exp((out.S_final[-1] - _shell_entropy(0.0)) / C_P)
+        assert out.T_magma == pytest.approx(T_cell, abs=0.01)
+        assert (T_SHELL + exact) * ALPHA * G * L / C_P > 0.05
         S_x = float(s.evaluator.mesh.quantity_at_basic_nodes(out.S_final)[-1])
         line.append(_at(constant_property_eos.temperature, 0.0, S_x) - T_SHELL - exact)
-    print('errors', error, line)
-    assert np.divide(error[:-1], error[1:]) == pytest.approx(2.0, abs=0.2)
+    ratio = np.divide(error[:-1], error[1:])
+    assert np.all((ratio > 1.8) & (ratio < 2.1))
     assert np.divide(line[:-1], line[1:]) == pytest.approx(4.0, abs=0.6)
