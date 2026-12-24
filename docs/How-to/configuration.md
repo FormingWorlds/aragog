@@ -252,7 +252,7 @@ End-member phase properties. Float values mean a constant; string values are fil
 | Key | Unit | Description |
 |-----|------|-------------|
 | `density` | kg/m³ | Reference density (or path to lookup) |
-| `viscosity` | Pa·s | Dynamic viscosity (or path) |
+| `viscosity` | Pa·s | Dynamic viscosity (or path); a number must be finite and above 0 |
 | `heat_capacity` | J/kg/K | Specific heat capacity |
 | `melt_fraction` | -- | Reference melt fraction (`0` for solid, `1` for liquid) |
 | `thermal_conductivity` | W/m/K | Thermal conductivity |
@@ -284,7 +284,7 @@ Solid-state mantle rheology, Arrhenius creep, Byerlee yielding, stagnant-lid bou
 | `lid_base_temperature` | `float` | K | `1400.0` | (0, inf) | Prescribed temperature at stagnant-lid base when lid_base_mode is "fixed" |
 | `lid_contrast_coeff` | `float` | -- | `2.2` | (0, inf) | Multiplier $c$ on rheological temperature contrast setting lid base isotherm $T_\text{lid,iso} = T_i - c \, \Delta T_\text{rh}$ |
 | `lid_mask_width_cells` | `float` | cells | `1.0` | (0, inf) | Smoothing transition width at stagnant-lid base in cell units |
-| `phi_visc_single` | `float` | -- | `0.5` | (0, 1) | Melt fraction above which the single-phase part of the [viscosity blend](../Explanations/phase_transitions.md#two-stage-spider-parity-blend) is the melt viscosity (`viscosity` in [`phase_liquid`](#phase_liquid-and-phase_solid)); at or below it, the solid-branch viscosity: the Arrhenius viscosity of this section, and in the mixing-length convection the effective viscosity of the stress closure. Read only with `enabled = true`; with `enabled = false` the threshold is 0.5 and the solid branch is the `viscosity` field of [`phase_solid`](#phase_liquid-and-phase_solid). The range is checked in both cases |
+| `phi_visc_single` | `float` | -- | `0.5` | (0, 1) | Melt fraction above which the single-phase part of the [viscosity blend](../Explanations/phase_transitions.md#two-stage-spider-parity-blend) is the melt viscosity (`viscosity` in [`phase_liquid`](#phase_liquid-and-phase_solid)); at or below it, the solid-branch viscosity: the Arrhenius viscosity of this section, and in the mixing-length convection the effective viscosity of the stress closure. Read only with `enabled = true`; with `enabled = false` the threshold is 0.5 and the solid branch is the `viscosity` field of [`phase_solid`](#phase_liquid-and-phase_solid). The range is checked in both cases. With gravitational separation and `separation_viscosity = "mixture"` it must be at most 0.5 ([reason](../Explanations/separation_flux.md#which-transitions-give-1-peak)) |
 | `mlt_bottom_slope` | `float` | -- | `1.0` | (0, 1] | Mixing-length boundary slope factor at core-mantle boundary (bottom boundary); read only with `enabled = true`, see [Solid-state convection](../Explanations/solid_state_convection.md#viscosity-contrast-dependent-mixing-length-slope) |
 | `s_top_inf` | `float` | -- | `0.22` | (0, 1] | Asymptotic top mixing-length slope at infinite viscosity contrast |
 | `c_theta` | `float` | -- | `0.15` | \[0, inf) | Sensitivity of top mixing-length slope to rheological temperature contrast scale theta; no effect when stress_closure_mode is "local" |

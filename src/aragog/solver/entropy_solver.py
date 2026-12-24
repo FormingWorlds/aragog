@@ -439,10 +439,11 @@ def _phase_prop_float(raw) -> float | None:
 
 
 def _viscosity(raw, setting: str) -> float:
-    """Configured viscosity [Pa s]; a ``ValueError`` names ``setting`` if it is not a number."""
+    """Configured viscosity [Pa s]; a ``ValueError`` names ``setting`` unless it is a finite
+    positive number."""
     value = None if isinstance(raw, bool) else _phase_prop_float(raw)
-    if value is None:
-        raise ValueError(f'{setting} must be a number in Pa s, got {raw!r}')
+    if value is None or not 0.0 < value < np.inf:
+        raise ValueError(f'{setting} must be a number in Pa s, finite and above 0, got {raw!r}')
     return value
 
 
@@ -2437,8 +2438,8 @@ class EntropySolver:
         the state. It keeps 1 peak for every solid that is not softer than the melt if the
         rheological transition has its centre at a melt fraction of at most 0.7 and a width of
         0.05 to 0.2, so ``initialize`` checks these limits and ``get_state`` the output state.
-        This holds for ``phi_visc_single`` up to 0.5, which is not checked, and for density
-        contrasts of solid and melt outside 0.88 to 0.95 kg/m^3.
+        This holds for ``phi_visc_single`` up to 0.5, which ``initialize`` checks too, and for
+        density contrasts of solid and melt outside 0.88 to 0.95 kg/m^3, which nothing checks.
 
         Parameters
         ----------
@@ -2449,8 +2450,8 @@ class EntropySolver:
         ------
         ValueError
             From :func:`aragog.separation.check_single_peak`; with the mixture drag also for a
-            transition width that is below 0.002 or not finite, for a configured solid viscosity
-            that is not finite and positive, and for a state or a setting outside the limits above.
+            transition width that is below 0.002 or not finite, and for a state or a setting
+            outside the limits above.
         """
         phase = self.state.phase_basic
         if not self.state._grav_sep or phase._const_properties:
@@ -2458,11 +2459,6 @@ class EntropySolver:
         mixture = phase._separation_viscosity == 'mixture'
         follows_state = mixture and phase._rheology.enabled
         drag = "gravitational separation and separation_viscosity = 'mixture'"
-        if mixture and not 0.0 < phase._visc_solid < np.inf:
-            raise ValueError(
-                f'phase_solid.viscosity must be finite and positive with {drag}, '
-                f'got {phase._visc_solid}'
-            )
         solid = phase._visc_solid if eta_solid is None else np.min(eta_solid[1:-1])
         if follows_state and not solid >= phase._visc_liquid:
             source = 'phase_solid.viscosity' if eta_solid is None else 'output state'
@@ -2477,6 +2473,11 @@ class EntropySolver:
             raise ValueError(
                 f'rheological_transition_width must be {narrowest} to {widest:.3g} with {drag}'
                 f'{" and solid rheology" * follows_state}, got {phase._phi_width}'
+            )
+        if follows_state and not phase._rheology.phi_visc_single <= 0.5:
+            raise ValueError(
+                f'phase_solid.rheology.phi_visc_single must be at most 0.5 with {drag}, '
+                f'got {phase._rheology.phi_visc_single}'
             )
         if follows_state and not phase._phi_rheo <= 0.7:
             raise ValueError(

@@ -86,6 +86,8 @@ def _is_a_number(text):
         st.none(),
         st.lists(st.floats()),
         st.dictionaries(st.text(), st.floats()),
+        st.floats(max_value=0.0),
+        st.sampled_from([np.nan, np.inf, 'nan', 'inf', '-1.0']),
     )
 )
 @example(raw='1e10 Pa s')
@@ -93,8 +95,8 @@ def _is_a_number(text):
 @example(raw='')
 @example(raw=True)
 def test_a_viscosity_that_is_not_a_number_is_refused_by_name(raw):
-    """Text that is not a number, a TOML ``true``, None, a list and a table are refused with the
-    setting and the value in the message."""
+    """Text that is not a number, a TOML ``true``, None, a list, a table, NaN, infinity, 0 and a
+    negative number are refused with the setting and the value in the message."""
     from aragog.solver.entropy_solver import _viscosity
 
     with pytest.raises(ValueError, match=r'phase_solid\.viscosity must be a number') as error:
@@ -102,7 +104,7 @@ def test_a_viscosity_that_is_not_a_number_is_refused_by_name(raw):
     assert repr(raw) in str(error.value)
 
 
-@given(value=st.floats(allow_nan=False))
+@given(value=st.floats(min_value=0.0, exclude_min=True, allow_infinity=False))
 def test_a_viscosity_is_read_from_a_number_and_from_its_text(value):
     """A float, its text and a legacy expression give the same viscosity in Pa s."""
     from aragog.solver.entropy_solver import _viscosity
