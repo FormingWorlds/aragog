@@ -1,10 +1,10 @@
 """Entropy-formulation solver for Aragog.
 
 Solves the entropy equation:
-    rho * T * dS/dt = (1/r^2) d/dr [r^2 F_total] + rho * H
+    rho * T * dS/dt = -(1/r^2) d/dr [r^2 F_total] + rho * H
 
 where S is specific entropy [J/kg/K], F_total is the total energy flux
-[W/m^2], and H is the internal heating rate [W/kg]. The density of a cell
+[W/m^2], positive outward, and H is the internal heating rate [W/kg]. The density of a cell
 is its mass from the structure over its volume, so rho * T * volume is the
 mass times T; the table density enters the transport terms only.
 

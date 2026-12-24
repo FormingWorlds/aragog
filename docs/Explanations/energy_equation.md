@@ -47,6 +47,7 @@ Example: the melt of GJ 9827 d at the start holds 4.2 % of water by mass. The ta
 ### Rules and limits of the cell mass
 
 - The cell masses must sum to the mantle mass of the structure to 0.1 %. Otherwise the solver stops with an error.
+- Aragog places the nodes with a mass from the trapezoidal rule over the rows of the structure file, while the cell masses are exact integrals. In 61 structure files with 76 to 200 rows the 2 differ by at most $10^{-4}$ of the mantle mass; with only a few rows the difference is larger.
 - Water can leave the mantle between 2 structure updates. The cells keep their mass until the next update. In a run of GJ 9827 d this error is at most 0.18 % of the mantle mass.
 - The analytic structure (`eos_method = 1`) follows the same rule. Its density comes from `surface_density`, 4079 kg/m³ by default, which comes from a fit to the lower mantle of the Earth, solid rock. The tables are lighter: solid rock at 1300 K near the surface has 3062 kg/m³, and with `abe_solid.toml` started at 2900 J/kg/K, partly molten, the mass of the whole mantle in the tables is 16 % below that of the structure. Set `surface_density` to a value that fits the melt state you start from. PROTEUS runs read a structure file (`eos_method = 2`) instead.
 - The constant-property mode has one density, `const_rho`, for both purposes.
