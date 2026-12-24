@@ -94,6 +94,9 @@ FAILURE_REASONS = {
 }
 
 
+LIMIT_CHANGE = 1e-6  # relative change of the longest step that lets CVODE apply a new order
+
+
 def available() -> bool:
     """Return whether the required SUNDIALS extension loaded."""
     return IMPORT_ERROR is None
@@ -182,11 +185,19 @@ class CVODE:
         max_nonlin_iters=None,
         max_conv_fails=None,
         max_step_size=None,
+        keep_high_order=False,
         nonlin_conv_coef=None,
         lsetup_frequency=None,
         jac_eval_frequency=None,
     ):
-        """Store the callbacks and check scalar controls in the caller's units."""
+        """Store the callbacks and check scalar controls in the caller's units.
+
+        CVODE chooses the order that permits the longest step, but applies it only together with
+        a new step size (``cvStep`` in cvodes.c). When all steps equal ``max_step_size``, round-off
+        then decides the order. ``keep_high_order`` prevents this: the limit is lower by
+        ``LIMIT_CHANGE`` while a step equals it, so a higher order takes effect, and at the
+        highest order CVODE keeps its order and a step at the limit until a step fails.
+        """
         if not available():
             raise ImportError(IMPORT_ERROR)
         if linsolver not in ('dense', 'band') or (linsolver == 'band' and jacfn is not None):
@@ -216,6 +227,11 @@ class CVODE:
                 self.settings[setter] = _integer(name, value, high=limit)
         if max_step_size is not None:
             self.settings['MaxStep'] = _positive('max_step_size', max_step_size)
+        if not isinstance(keep_high_order, (bool, np.bool_)):
+            raise ValueError(f'keep_high_order must be a bool, got {type(keep_high_order)}')
+        if keep_high_order and max_step_size is None:
+            raise ValueError('keep_high_order needs max_step_size')
+        self.keep_high_order = keep_high_order
         self._mem = None
         self._info = {}
 
@@ -227,7 +243,8 @@ class CVODE:
         return self._info.get('NumSteps', 0)
 
     def get_info(self):
-        """Return the counters for the most recent solve.
+        """Return the counters for the most recent solve, and after a root ``RootsFound``: for
+        each root component whether CVODE found it (nonzero) or not (0).
 
         An input or setup error leaves no counters. If integration or a native
         counter query raises, only NumSteps is available, and only if its query
@@ -291,9 +308,22 @@ class CVODE:
 
             return wrapped
 
+        def control_order():
+            """Set the longest step and the growth bounds that act at the end of this step."""
+            top, highest = self.settings['MaxStep'], self.settings.get('MaxOrd', 5)
+            share = _counter(mem, 'CurrentStep') / top  # 0 before the first step
+            limit = top * (1.0 - LIMIT_CHANGE) if share > 1.0 - 0.5 * LIMIT_CHANGE else top
+            _check('CVodeSetMaxStep', cvodes.CVodeSetMaxStep(mem, limit))
+            # CVODE keeps step and order while the step may grow by less than this factor
+            hold = share > 1.0 - 10.0 * LIMIT_CHANGE and _counter(mem, 'LastOrder') == highest
+            code = cvodes.CVodeSetEtaFixedStepBounds(mem, 0.0, np.inf if hold else 1.5)
+            _check('CVodeSetEtaFixedStepBounds', code)
+
         @protect
         def rhs(t, y, d, user):
             """Fill the derivative vector."""
+            if self.keep_high_order:
+                control_order()
             return self.rhs(t, array(y), array(d))
 
         @protect
@@ -338,7 +368,7 @@ class CVODE:
                     errors = Samples(now, y)
                 if flag:
                     break
-            self._info = {
+            info = {
                 name: _counter(mem, name)
                 for name in (
                     'NumSteps',
@@ -354,6 +384,11 @@ class CVODE:
                     'NumNonlinSolvConvFails',
                 )
             }
+            if flag == cvodes.CV_ROOT_RETURN:
+                found = np.zeros(self.nroots, dtype=np.int32)
+                _check('CVodeGetRootInfo', cvodes.CVodeGetRootInfo(mem, found))
+                info['RootsFound'] = tuple(found.tolist())
+            self._info = info
         except BaseException:
             # A failed counter query must not replace the callback error.
             with suppress(Exception):

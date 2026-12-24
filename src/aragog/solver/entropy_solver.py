@@ -631,7 +631,8 @@ def _rate_phase_boundary_times(
     """
     dist = _boundary_distance(S, S_liq, S_sol)
     rate = np.abs(dSdt)
-    floor = float(np.sum(mass * rate) / np.sum(mass)) if rate_floor else 0.0
+    with np.errstate(invalid='ignore'):  # the check below refuses a mass that is not finite
+        floor = float(np.sum(mass * rate) / np.sum(mass)) if rate_floor else 0.0
     if not all(np.isfinite(a).all() for a in (S, rate, floor, S_liq, S_sol)):
         return None
     down = np.where(S > S_liq, S_liq, np.where(S > S_sol, S_sol, np.nan))
@@ -682,7 +683,7 @@ def _rate_phase_boundary_max_step(
     fraction : float, default 0.1
         Fraction of the shortest time to a boundary used as ``max_step``, in ``(0, 1]``.
     bounds : tuple[float, float], default (1.0, 100.0)
-        Lower and molten/mushy upper clip [yr], ``0 < bounds[0] <= bounds[1]``.
+        Lower and molten/mushy upper clip [yr], ``0 <= bounds[0] <= bounds[1]``.
     rate_floor : bool, default True
         Whether to apply the mass-weighted mean ``|dS/dt|`` rate floor.
 
@@ -722,6 +723,7 @@ class _PhaseBoundarySegmentRoot:
       smallest ``S_sol + beyond * delta - S``; it ends the segment once an entry
       passes its solidus, so the next segment starts mushy (an entry left exactly
       at the solidus would count as sub-solidus again).
+    - ``rate``: ``_StepLimit.component`` after ``arm``; it ends the segment at a new limit.
 
     Parameters
     ----------
@@ -763,7 +765,12 @@ class _PhaseBoundarySegmentRoot:
             + (['progress'] if self.moving.any() else [])
             + (['solidus'] if self.solid else [])
         )
-        self.n_roots = len(self.names)
+        self.n_roots, self.limit = len(self.names), None
+
+    def arm(self, limit: '_StepLimit') -> None:
+        """Add the component ``rate`` of ``limit``."""
+        self.limit, self.names = limit, [*self.names, 'rate']
+        self.n_roots += 1
 
     def _entropy(self, y):
         S = np.asarray(y, dtype=float)[: self.n_stag] * self.scale
@@ -786,6 +793,8 @@ class _PhaseBoundarySegmentRoot:
             g.append(float(np.min(self.reach[self.moving] - moved)))
         if self.solid:
             g.append(float(np.min(self.S_sol + self.beyond * self.delta - S)))
+        if self.limit is not None:
+            g.append(self.limit.component(t, y))
         g = np.asarray(g, dtype=float)
         return np.where(np.isfinite(g), g, 1.0)
 
@@ -793,10 +802,20 @@ class _PhaseBoundarySegmentRoot:
         g[:] = self.components(t, y)
         return 0
 
-    def fired(self, t, y):
-        """Name of the component closest to zero at the root ``(t, y)``."""
+    def fired(self, t, y, found=None):
+        """Name of the component that CVODE found at the root ``(t, y)``.
+
+        A component that jumps through zero is not near zero at its root, so ``found`` (nonzero
+        for each component that CVODE found) decides. If it names several, ``cap`` comes first,
+        then the component closest to zero, which also decides without ``found``.
+        """
+        found = () if found is None else found[: self.n_roots]
+        if self.step_cap is not None and any(found[:1]):
+            return 'cap'
         g = np.abs(self.components(t, y))
-        scale = {'stiff': self.delta, 'entry': self.delta, 'solidus': self.delta}
+        if any(found):
+            g = np.where(found, g, np.inf)
+        scale = {'stiff': self.delta, 'entry': self.delta, 'solidus': self.delta, 'rate': 1.0}
         if self.step_cap is not None:
             c = self.step_cap  # scaled by the cap that binds, in that cap's own unit
             by_cap = dict(
@@ -816,6 +835,79 @@ class _PhaseBoundarySegmentRoot:
         if name == 'phi0':
             return 0.0
         raise AttributeError(name)
+
+
+class _StepLimit:
+    """Track the step limit between events for calls starting below 90 yr.
+
+    The call start and phase, cap or lid events set the floor ``H`` and origin ``t_e``.
+    Below 90 yr, raise ``c = self.now`` to ``min(h, (t - t_e) / 400, 100 yr)`` when that
+    minimum reaches ``min(2 c, 99 yr)``. When ``h`` falls to half a raised limit, restart
+    the clock and set ``c = max(H, h)``, keeping the same floor.
+
+    All times use the caller's time unit. A solid segment can start above 100 yr.
+
+    Parameters
+    ----------
+    rate_h : callable
+        Return the rate cap ``h`` without the 1 yr floor, or 0 if it cannot be read.
+    t, H : float
+        Time of the call start and limit there.
+    longest : float
+        100 yr in the caller's units, the ceiling for raises.
+    """
+
+    fraction = 1.0 / 400.0  # limit over the time since the event
+
+    def __init__(self, rate_h, t, H, longest):
+        self.rate_h, self.longest = rate_h, longest
+        self.event(t, H)
+
+    def event(self, t, H):
+        """Start again at time ``t`` from the limit ``H``."""
+        self.t_e, self.H, self.now = t, H, H
+
+    @property
+    def raised(self) -> bool:
+        """Whether the current limit exceeds the event floor."""
+        return self.now > self.H
+
+    @property
+    def moves(self) -> bool:
+        """Whether the present limit can rise or fall."""
+        return self.now < 0.9 * self.longest or self.raised
+
+    def component(self, t, y) -> float:
+        """Root component: 1 at an event, zero at a raise or a fall."""
+        raised = self.raised
+        grown = self.fraction * (t - self.t_e)
+        aim = np.inf
+        if self.now < 0.9 * self.longest:
+            aim = min(2.0 * self.now, 0.99 * self.longest)
+        if grown < aim and not raised:  # no raise possible yet: no dS/dt needed
+            return 1.0 - grown / aim
+        h = self.rate_h(t, y)
+        if not h > 0.0:
+            return 1.0
+        rise = 1.0 - min(h, grown) / aim
+        return min(rise, 2.0 * h / self.now - 1.0) if raised else rise
+
+    def follow(self, t, y) -> float:
+        """Return the limit after a zero of ``component`` at ``(t, y)``, or the floor ``H`` if
+        the rate cannot be read there."""
+        h = self.rate_h(t, y)
+        if not h > 0.0:
+            self.event(t, self.H)
+        elif h < self.now:
+            self.t_e, self.now = t, max(self.H, h)
+        else:
+            self.now = min(h, self.fraction * (t - self.t_e), self.longest)
+        if not self.H <= self.now <= self.longest:
+            raise RuntimeError(
+                f'rate cap: step limit {self.now:.6e} outside [{self.H:.6e}, '
+                f'{self.longest:.6e}] at t={t:.6e} (nondimensional)'
+            )
+        return self.now
 
 
 def _mantle_mass_fraction(xi: npt.NDArray) -> npt.NDArray:
@@ -5276,6 +5368,7 @@ class EntropySolver:
         lid_rootfn: 'Callable | None' = None,
         nodes=None,
         join: bool = False,
+        keep_high_order: bool = False,
         temperature_scale: float = 1.0,
     ) -> 'OptimizeResult':
         """Integrate the entropy equation using SUNDIALS CVODE.
@@ -5323,6 +5416,8 @@ class EntropySolver:
             without it they are collected as ``energy_trace``.
         join : bool
             The call continues the last node of ``nodes``, so its start state is not added.
+        keep_high_order : bool
+            Keep the highest BDF order while the steps equal ``max_step`` (see ``CVODE``).
         temperature_scale : float
             Kelvin per unit of the core temperatures in ``y0`` and ``atol``; 1 for a state in K.
 
@@ -5424,6 +5519,8 @@ class EntropySolver:
         # this dispatch via _solve_cvode.
         if max_step is not None and np.isfinite(max_step):
             cvode_options['max_step_size'] = float(max_step)
+            if keep_high_order:
+                cvode_options['keep_high_order'] = True
 
         # Install the per-call ΔΦ_global cap as a SUNDIALS root
         # function. CVODE returns at the exact crossing time t* where
@@ -5523,6 +5620,7 @@ class EntropySolver:
         if cvode_info is not None and 'NumSteps' in cvode_info and 'NumRhsEvals' in cvode_info:
             result.cvode_nst = int(cvode_info['NumSteps'])
             result.cvode_nfe = int(cvode_info['NumRhsEvals'])
+        result.cvode_roots = (cvode_info or {}).get('RootsFound')
         # When the root function fires (flag 2), ``cvode_sol.values`` holds only the outputs
         # before the root and the root is in ``cvode_sol.roots``, so the result is
         # [start, root] and ``dt_actual`` covers the integration up to the root.
@@ -5592,11 +5690,10 @@ class EntropySolver:
         result.cvode_flag = flag
         result.cvode_flag_name = _cvode_flag_name(flag)
         # CVODE flag 0 = success, 2 = root found (tstop), negative = failure.
-        lid_fired = (
-            flag == 2
-            and lid_rootfn is not None
-            and lid_rootfn(float(result.t[-1]), result.y[:, -1]) >= -1e-6
-        )
+        lid_fired = flag == 2 and lid_rootfn is not None and bool(result.cvode_roots[n_user])
+        if getattr(phi_cap_rootfn, 'step_cap', phi_cap_rootfn) is not None:
+            # a step cap found at the same root ends the call first
+            lid_fired = lid_fired and not result.cvode_roots[0]
         result.lid_handover = lid_fired
         if flag == 0 or flag == 2:
             result.status = 0
@@ -5637,15 +5734,19 @@ class EntropySolver:
         max_segments: int = 10000,
         eos_s_nd_bounds: tuple[float, float] | None = None,
         lid_merge: 'Callable | None' = None,
+        rate_h: 'Callable | None' = None,
         **cvode_kw,
     ) -> 'OptimizeResult':
         """Integrate one rate-cap call as CVODE segments with their own ``max_step``.
 
         Each segment is a new CVODE solve from the previous segment's end. A segment ends at
         the call end, at a ``_PhaseBoundarySegmentRoot`` component, or at the step cap, which
-        ends the call. The segments' trajectories and energy traces are joined. Segments
-        starting with every entry at or below the solidus (``np.all(S <= S_sol)``) end where an
-        entry passes its solidus (the ``solidus`` component), and they use
+        ends the call. In a call whose first ``max_step`` is below 90 yr, a segment also ends
+        where ``rate_h`` permits a longer step or needs a shorter one (``_StepLimit``). A segment
+        with a raised limit keeps CVODE at its highest order (``keep_high_order``). The
+        segments' trajectories and energy traces are joined. Segments starting with every entry
+        at or below the solidus (``np.all(S <= S_sol)``) end where an entry passes its solidus
+        (the ``solidus`` component), and they use
         ``rtol`` at most ``_SUBSOLIDUS_RTOL`` and a physical ``atol`` at most
         ``_SUBSOLIDUS_ATOL`` in the unit of each state entry (J/(kg K) for entropy, K for a
         temperature). The limits also hold after a retry loosens ``solver.rtol`` or raises
@@ -5678,6 +5779,9 @@ class EntropySolver:
             ``lid_merge(t, y) -> y`` (nondimensional): the hand-over of the sub-grid lid,
             applied when a segment ends at the lid root (``lid_rootfn`` in ``cvode_kw``); the
             next segment starts from the merged state.
+        rate_h : callable, optional
+            ``rate_h(t, y)``: ``h_at`` without its lower bound (nondimensional), 0 on a failure.
+            Without it, ``max_step`` holds from one phase-boundary event to the next.
         **cvode_kw
             Passed to ``_solve_cvode``.
 
@@ -5701,6 +5805,7 @@ class EntropySolver:
         res = None
         keep_first = False
         atol_cap = None  # nondimensional atol limit, built once per call on first use
+        limit = None
         for k in range(max_segments + 2):  # one segment more after a merge in the last
             tspan = np.concatenate(([t], grid[grid > t + 1e-12 * abs(end_time)]))
             if tspan.size < 2:
@@ -5711,7 +5816,16 @@ class EntropySolver:
             last = k >= max_segments
             roots = None if last else roots_at(y, inside)
             inside = False if last else roots.inside
-            h = h_min if last else h_at(t, y)
+            if limit is not None and trigger == 'rate' and not last:
+                h = limit.follow(t, y)
+            else:
+                h = h_min if last else h_at(t, y)
+                if limit is not None:
+                    limit.event(t, h)
+                elif k == 0 and rate_h is not None and h * t_ref < 90.0:
+                    limit = _StepLimit(rate_h, t, h, 100.0 / t_ref)
+            if limit is not None and limit.moves and not last:
+                roots.arm(limit)
             seg_kw = cvode_kw
             if isinstance(roots, _PhaseBoundarySegmentRoot) and roots.solid:
                 if atol_cap is None:
@@ -5740,6 +5854,7 @@ class EntropySolver:
                 end_time=end_time,
                 y0=y,
                 max_step=h,
+                keep_high_order=limit is not None and limit.raised,
                 phi_cap_rootfn=cap if last else roots,
                 tspan=tspan,
                 keep_points_before_root=True,
@@ -5763,7 +5878,7 @@ class EntropySolver:
                 continue
             if last:
                 break
-            trigger = roots.fired(t, y)
+            trigger = roots.fired(t, y, res.get('cvode_roots'))
             if trigger == 'cap':
                 break
             for key in ('cap_fired', 'cap_evals', 'cap_label', 'cap_value', 'cap_phi0'):
@@ -6011,6 +6126,26 @@ class EntropySolver:
             )
         rtol = self.parameters.solver.rtol
 
+        def hand_over(t, y):
+            """Merge the lid of the state ``y`` into the top cell at time ``t`` [yr]."""
+            y_new, resid = self._lid_merge(y)
+            self._lid_handover_time = float(t)
+            logger.info(
+                'sub-grid lid handed over to the mesh at t=%.6e yr (merge residual %.2e)',
+                t,
+                resid,
+            )
+            return y_new
+
+        # A trigger passed before the call: hand over now, so that every start value below
+        # (tolerance, step limits, EOS floor) is that of the merged state.
+        y_start = self._S0
+        lid_hands_over = self._n_lid and (
+            self._lid_handover_armed() or self._lid_rheo is None or self._lid_mush
+        )
+        if lid_hands_over and self._lid_root_value(start_time, y_start) >= 0.0:
+            y_start = hand_over(start_time, y_start)
+
         # Phase-aware atol: tight during crystallization, relaxed by 10 when fully solid
         # (sub-solidus rate-cap segments clamp it again, see _solve_cvode_segments).
         try:
@@ -6018,13 +6153,13 @@ class EntropySolver:
             if self._core_bc == 'gradient':
                 # Gradient mode: reconstruct S to compute phi0
                 n_basic = n_stag + 1
-                dSdr0 = self._S0[:n_basic]
-                S_surf0 = float(self._S0[n_basic])
+                dSdr0 = y_start[:n_basic]
+                S_surf0 = float(y_start[n_basic])
                 S0_block, _ = self._reconstruct_entropy(dSdr0, S_surf0)
             elif self._state_is_extended:
-                S0_block = self._S0[:n_stag]
+                S0_block = y_start[:n_stag]
             else:
-                S0_block = self._S0
+                S0_block = y_start
             phi0 = float(
                 np.asarray(self.entropy_eos.melt_fraction(self._P_stag_flat, S0_block)).mean()
             )
@@ -6201,7 +6336,7 @@ class EntropySolver:
                 level, refuse = _floor_start_level(
                     floor_w,
                     S_arr_stag,
-                    lambda: np.ravel(self._dSdt_single(start_time, self._S0))[: self._n_stag],
+                    lambda: np.ravel(self._dSdt_single(start_time, y_start))[: self._n_stag],
                     S_tab,
                     floor_margin,
                     end_time - start_time,
@@ -6272,7 +6407,7 @@ class EntropySolver:
         _state_scale = scales.state_scale
         _rhs_scale = scales.rhs_scale
 
-        S0_nd = (self._S0 - _offset) / _state_scale
+        S0_nd = (y_start - _offset) / _state_scale
         start_nd = start_time / t_ref
         end_nd = end_time / t_ref
         max_step_nd = max_step / t_ref if np.isfinite(max_step) else max_step
@@ -6315,26 +6450,14 @@ class EntropySolver:
         # 'lid' closure, the solidus of the top cell without the solid rheology, or 0.7 of the
         # top-cell width with the mush base.
         lid_g = None
-        if self._n_lid and (
-            self._lid_handover_armed() or self._lid_rheo is None or self._lid_mush
-        ):
+        if lid_hands_over:
 
             def lid_g(t_nd, y_nd):
                 return self._lid_root_value(t_nd * t_ref, y_nd * _state_scale + _offset)
 
             def lid_merge_nd(t_nd, y_nd):
-                y_new, resid = self._lid_merge(y_nd * _state_scale + _offset)
-                self._lid_handover_time = float(t_nd * t_ref)
-                logger.info(
-                    'sub-grid lid handed over to the mesh at t=%.6e yr (merge residual %.2e)',
-                    t_nd * t_ref,
-                    resid,
-                )
+                y_new = hand_over(t_nd * t_ref, y_nd * _state_scale + _offset)
                 return (y_new - _offset) / _state_scale
-
-            # a trigger passed before the call: hand over now (state without scaling round-off)
-            if self._lid_root_value(start_time, self._S0) >= 0.0:
-                S0_nd = lid_merge_nd(start_nd, S0_nd)
 
         # ── melt-fraction cap rootfn / event construction ──
         # Build the SUNDIALS rootfn (CVODE path) and the equivalent
@@ -6499,7 +6622,8 @@ class EntropySolver:
                         'at rtol 1e-8',
                     )
 
-                def _rate_h(t_nd, y_nd):
+                def _rate_h(t_nd, y_nd, lowest=1.0):
+                    """Rate cap of a state [t_ref], at least ``lowest`` [yr]."""
                     try:
                         y = np.asarray(y_nd, dtype=float) * _state_scale + _offset
                         S = y[:n_s]
@@ -6511,15 +6635,29 @@ class EntropySolver:
                             rate_sol,
                             np.append(self._mass_flat, 0.0),
                             rate_delta,
+                            bounds=(0.0, 100.0),
                         )
+                        if not h > 0.0:
+                            raise ValueError('no finite rate')
+                        h = max(h, lowest)
                     except _RHS_FAULTS:
                         raise
                     except Exception as exc:
-                        logger.warning(
-                            'rate cap: dS/dt evaluation failed (%s); max_step 1 yr', exc
-                        )
-                        h = 1.0
+                        failed = f'rate cap: dS/dt evaluation failed ({exc}); max_step '
+                        if lowest:
+                            logger.warning(failed + '1 yr')
+                        else:  # read at every step of a raised limit
+                            self._warn_once('rate_between', failed + 'not raised')
+                        h = lowest
                     return h / t_ref
+
+                def _rate_h_between(t_nd, y_nd):
+                    """Rate cap without its lower bound; keeps the lid diagnostics of the solver."""
+                    lid = {n: v for n, v in vars(self).items() if n in _LID_DIAGNOSTICS}
+                    try:
+                        return _rate_h(t_nd, y_nd, lowest=0.0)
+                    finally:
+                        vars(self).update(lid)
 
                 def _rate_roots(y_nd, inside):
                     return _PhaseBoundarySegmentRoot(
@@ -6561,6 +6699,7 @@ class EntropySolver:
                         h_min=1.0 / t_ref,
                         eos_s_nd_bounds=eos_s_nd_bounds,
                         lid_merge=lid_merge_nd if lid_g is not None else None,
+                        rate_h=_rate_h_between,
                         lid_rootfn=lid_g,
                         **cvode_kw,
                     )

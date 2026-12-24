@@ -1899,6 +1899,68 @@ class TestHandOverAtTheStart:
         assert s._lid_init == (2.0, 1.0e6)
 
 
+def _past_the_trigger(eos, S_below, excess, merged):
+    """A solver whose lid has passed its hand-over, on cells at ``S_below`` [J/kg/K] under a
+    top cell ``excess`` [J/kg/K] above its solidus, or the same column with the lid already
+    ``merged``; and the entropies of the cells before the merge."""
+    s = _solver(eos)
+    n = s._n_stag
+    S = np.append(np.full(n - 1, S_below), eos.solidus_entropy(s._P_stag_flat[-1:]) + excess)
+    s.set_initial_entropy(S)
+    delta = 0.8 * s._lid_h_top
+    s.set_initial_lid(delta, delta * float(s._lid_hv.H(1200.0)))
+    assert s._lid_root_value(0.0, s._S0) > 0.0
+    if merged:
+        s.set_initial_entropy(s._lid_merge(s._S0)[0][:n])
+        s.set_initial_lid(0.0, 0.0, handover_time=0.0)
+    return s, S
+
+
+@needs_eos
+@pytest.mark.smoke
+def test_every_step_limit_starts_from_a_lid_merged_at_the_call_start(monkeypatch):
+    """The start values of the melt fraction, temperature and entropy caps and the rates that
+    the EOS floor check reads are those of the merged state, here a top cell that the merge
+    freezes."""
+    from aragog.solver import entropy_solver as es
+
+    eos, root, starts = entropy_eos_copy(EOS_DIR), es._PhiCapRootFunction, []
+    monkeypatch.setattr(es, '_PhiCapRootFunction', lambda **kw: starts.append(kw) or root(**kw))
+    floor, rates = es._floor_start_level, []
+
+    def floor_spy(weights, S, rate_fn, *a):
+        rates.append(rate_fn())
+        return floor(weights, S, rate_fn, *a)
+
+    monkeypatch.setattr(es, '_floor_start_level', floor_spy)
+    for merged in (False, True):
+        s, S = _past_the_trigger(eos, 3050.0, 60.0, merged)
+        for cap in ('phi_step_cap', 'temperature_step_cap', 'entropy_step_cap'):
+            setattr(s.parameters.energy, cap, 0.1)
+        s.parameters.energy.eos_floor_margin = 100.0
+        s.solve()
+    np.testing.assert_array_equal(*rates)
+    first, second = starts
+    for name in ('phi0_global', 'phi0_per_cell', 'T0_per_cell', 'S0_per_cell'):
+        np.testing.assert_array_equal(first[name], second[name], err_msg=name)
+    assert first['S0_per_cell'][-1] < S[-1] - 100.0 and first['phi0_per_cell'][-1] == 0.0
+
+
+@needs_eos
+@pytest.mark.smoke
+def test_the_tolerance_of_a_call_is_that_of_the_merged_state():
+    """The absolute tolerance is 10 times larger below a mean melt fraction of 0.01. Only the
+    top cell holds melt here, and the merge of its lid freezes it, so the call has the larger
+    tolerance from its start."""
+    eos, tolerance = entropy_eos_copy(EOS_DIR), []
+    for merged in (False, True):
+        s, S = _past_the_trigger(eos, 1000.0, 1000.0, merged)
+        assert np.mean(eos.melt_fraction(s._P_stag_flat, S)) > 0.01
+        s.solve()
+        tolerance.append(s._call_tol[0])
+    assert tolerance[0] == tolerance[1] == 10.0 * max(s.parameters.solver.atol, 1.0e-8)
+
+
 @pytest.mark.smoke
 @needs_eos
 def test_the_merge_limit_keeps_the_top_cell_above_the_floor_margin():

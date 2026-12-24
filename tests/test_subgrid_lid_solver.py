@@ -409,6 +409,35 @@ def test_a_repeated_solve_from_one_start_does_not_keep_a_later_hand_over(eos):
     assert np.isnan(state.lid_handover_time)
 
 
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('method', ['cvode', 'radau'])
+def test_entropy_step_cap_holds_from_a_lid_merged_at_the_call_start(eos, method):
+    """A cell at its solidus hands its lid over at the start of a 1 yr call, and the merge moves
+    it by -5.7 J/kg/K. The call must stop when the cell is 0.1 J/kg/K from the merged state, at
+    the time of a call that starts merged."""
+    ends = []
+    for merged in (False, True):
+        s = _solver(eos)
+        n = s._n_stag
+        S = np.append(np.full(n - 1, 3050.0), eos.solidus_entropy(s._P_stag_flat[-1:]))
+        s.set_initial_entropy(S)
+        s.set_initial_lid(3000.0, 3000.0 * float(s._lid_hv.H(1200.0)))
+        assert s._lid_root_value(0.0, s._S0) >= 0.0
+        start = s._lid_merge(s._S0)[0][:n]
+        assert start[-1] - S[-1] == pytest.approx(-5.704, abs=0.01)
+        if merged:
+            s.set_initial_entropy(start)
+            s.set_initial_lid(0.0, 0.0, handover_time=0.0)
+        s.parameters.energy.solver_method = method
+        s.parameters.energy.entropy_step_cap = 0.1
+        s.solve()
+        assert s._solution.y[n - 1, -1] - start[-1] == pytest.approx(-0.1, abs=1e-6)
+        assert s.get_state().lid_handover_time == 0.0
+        ends.append(s._solution.t[-1])
+    assert 0.2 < ends[1] < 0.3  # of the 1 yr call
+    assert ends[0] == pytest.approx(ends[1], rel=1e-5)
+
+
 def test_a_discarded_call_restores_the_hand_over_time(eos):
     """A call refused for the EOS floor returns its start state, so a hand-over time set during
     that call goes away with it."""
@@ -1297,9 +1326,10 @@ def test_handover_in_the_call(eos, method):
     integrator path (scipy, plain CVODE, CVODE segments); the ledger closes across it.
 
     The trigger is replaced by g = (t - t*) / t* on this mushy column, which has no stagnant
-    lid; the physical trigger has its own test."""
+    lid; the physical trigger has its own test. An entropy cap out of reach is armed."""
     t_star = 0.4
     s = _solver(eos, end=1.0)
+    s.parameters.energy.entropy_step_cap = 500.0
     if method != 'radau':
         s.parameters.energy.solver_method = 'cvode'
         s.parameters.energy.use_jax_jacobian = False
@@ -1312,6 +1342,7 @@ def test_handover_in_the_call(eos, method):
     assert sol.t[-1] == pytest.approx(1.0, rel=1e-12)
     assert np.all(np.diff(sol.t) > 0)
     assert np.all(sol.y[-2:, -1] == 0.0) and sol.y[-2, 0] > 0.0
+    assert not sol.get('cap_fired') and not sol.get('lid_handover')
     tr_t = sol.energy_trace[0]
     assert np.count_nonzero(np.isclose(tr_t, out.lid_handover_time, rtol=0, atol=1e-12)) == 2
     ei = sol.energy_integrals
