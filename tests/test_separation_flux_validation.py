@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import functools
 import itertools
+from dataclasses import replace
 from unittest.mock import patch
 
 import numpy as np
@@ -289,14 +290,31 @@ def test_the_setup_refuses_a_viscosity_that_is_not_a_number(phase):
         s.initialize()
 
 
-@pytest.mark.parametrize('bad', [0.0, -1.0, np.nan, np.inf, -np.inf])
-def test_the_setup_refuses_a_solid_viscosity_that_is_not_positive_and_finite(bad):
-    """The drag of the mixture reads the fixed viscosity of the solid, so a value of 0, a
-    negative one, NaN or infinity stops the setup by name."""
-    with pytest.raises(ValueError, match='phase_solid.viscosity must be finite and positive'):
-        _separation_solver(solid_viscosity=bad)
-    s = _separation_solver()
-    assert _mass_flux(s, np.full(s._n_stag, 0.5)).max() > 1e-6
+@pytest.mark.parametrize('bad', [0.0, -1.0, np.nan, np.inf, 'nan', True])
+@pytest.mark.parametrize('phase', ['solid', 'liquid'])
+def test_the_setup_refuses_a_viscosity_that_is_not_positive_and_finite(phase, bad):
+    """A viscosity of either phase of 0, a negative one, NaN, infinity or a boolean stops the
+    setup by name, also without gravitational separation."""
+    s = _parity_solver()
+    getattr(s.parameters, f'phase_{phase}').viscosity = bad
+    with pytest.raises(ValueError, match=rf'phase_{phase}\.viscosity must be'):
+        s.initialize()
+
+
+@pytest.mark.parametrize('threshold', [0.501, 0.99])
+def test_the_mixture_drag_refuses_a_viscosity_switch_near_the_liquidus(threshold):
+    """With the solid viscosity of the state in the drag, ``phi_visc_single`` above 0.5 stops the
+    setup by name; 0.5 and below pass. The drag of the melt does not read it."""
+    s = _separation_solver(True)
+    phase = s.state.phase_basic
+    for allowed in (0.01, 0.5):
+        phase._rheology = replace(phase._rheology, phi_visc_single=allowed)
+        s._check_separation_law()
+    phase._rheology = replace(phase._rheology, phi_visc_single=threshold)
+    with pytest.raises(ValueError, match='phi_visc_single must be at most 0.5'):
+        s._check_separation_law()
+    phase._separation_viscosity = 'melt'
+    s._check_separation_law()
 
 
 @pytest.mark.physics_invariant
