@@ -18,7 +18,8 @@ import pytest
 from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
-from aragog.separation import PEAK_ERROR, check_single_peak, peak_melt_fraction
+from aragog.rheology import SolidRheologyParams
+from aragog.separation import PEAK_ERROR, check_single_peak, face_flux, peak_melt_fraction
 from aragog.solver.entropy_solver import SECS_PER_YEAR
 from aragog.solver.entropy_state import _spider_get_smoothing
 from tests.conftest import assert_legend_clear, entropy_eos_jax, needs_eos, opaque_legend
@@ -315,6 +316,55 @@ def test_the_mixture_drag_refuses_a_viscosity_switch_near_the_liquidus(threshold
         s._check_separation_law()
     phase._separation_viscosity = 'melt'
     s._check_separation_law()
+
+
+def _largest_heat_flux_error(s, solid):
+    """Largest error [W/m^2] of the separation flux at a solid viscosity ``solid`` [Pa s] between a
+    solid or clear cell and a cell at 65 melt fractions, in both orders. The right flux is the
+    extremum of the law between the cells, at 2001 melt fractions and at the peak that is found."""
+    pressure = s._P_basic_flat[1:-1]
+    law = s.state.separation_law(solid)
+    peak = peak_melt_fraction(law, pressure.size)
+    grid = np.repeat(np.linspace(0.0, 1.0, 2001)[:, None], pressure.size, axis=1)
+    x = np.vstack([grid, peak])
+    values, error = law(x), np.zeros(pressure.size)
+    cells = grid[np.r_[0:1950:50, 1950:2001:2]]
+    for one, other in itertools.product(cells, grid[[0, -1]]):
+        for below, above in ((one, other), (other, one)):
+            outside = (x < np.minimum(below, above)) | (x > np.maximum(below, above))
+            between = np.ma.array(values, mask=outside)
+            right = (between.max if below[0] > above[0] else between.min)(axis=0)
+            error = np.maximum(error, np.abs(face_flux(law, below, above, peak) - right))
+    return (error * s.state.phase_basic._eos.latent_heat(pressure)).max()
+
+
+@pytest.mark.physics_invariant
+def test_the_flux_is_right_with_the_viscosity_switch_at_its_limit_and_wrong_near_the_liquidus():
+    """With the switch ``phi_visc_single`` at 0.5 the flux between 2 cells is right to 1e-6 W/m^2
+    for a solid as viscous as the melt and for one 1e16 times as viscous, with a smoothing width
+    of 0.01. With the switch at 0.98 the flux of the stiff solid is wrong by more than 1e4 W/m^2:
+    below the switch the solid raises the viscosity again, so the law has a second peak."""
+    s = _separation_solver(True)
+    phase = s.state.phase_basic
+    phase._matprop_smooth_width = 0.01
+    stiff = 1e16 * phase._visc_liquid
+    for solid in (phase._visc_liquid, stiff):
+        assert _largest_heat_flux_error(s, solid) < 1e-6
+    phase._rheology = replace(phase._rheology, phi_visc_single=0.98)
+    assert _largest_heat_flux_error(s, stiff) > 1e4
+
+
+def test_a_viscosity_switch_near_the_liquidus_passes_the_setup_without_the_solid_rheology():
+    """Without the solid rheology no viscosity reads ``phi_visc_single``, so the setup takes a
+    value of 0.99 with the drag of the mixture, and the flux is that of the default value."""
+    s = _parity_solver(gravitational_separation=True, mixing=False)
+    s.parameters.phase_mixed.separation_viscosity = 'mixture'
+    s.parameters.phase_solid.rheology = SolidRheologyParams(phi_visc_single=0.99)
+    s.initialize()
+    phase = s.state.phase_basic
+    assert not phase._rheology.enabled and phase._separation_viscosity == 'mixture'
+    cells = np.linspace(0.9, 0.1, s._n_stag)
+    np.testing.assert_array_equal(_mass_flux(s, cells), _mass_flux(_separation_solver(), cells))
 
 
 @pytest.mark.physics_invariant

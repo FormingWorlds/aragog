@@ -103,7 +103,9 @@ EFFECTS: dict[str, str] = {
         'mixing-length convection the effective viscosity of the stress closure. Read only with '
         '`enabled = true`; with `enabled = false` the threshold is 0.5 and the solid branch is the '
         '`viscosity` field of [`phase_solid`](#phase_liquid-and-phase_solid). The range is checked '
-        'in both cases'
+        'in both cases. With `enabled = true`, gravitational separation and '
+        '`separation_viscosity = "mixture"` it must be at most 0.5 '
+        '([reason](../Explanations/separation_flux.md#which-transitions-give-1-peak))'
     ),
     'mlt_bottom_slope': (
         'Mixing-length boundary slope factor at core-mantle boundary (bottom boundary); read '
