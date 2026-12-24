@@ -568,7 +568,7 @@ At the default smoothing width, a layer with a half-width of $2.5\text{ J/(kg K)
 
 ??? info "Test details"
     - Reference: the prescribed cooling above, with a closed form in time and a numerical integral in entropy
-    - Tolerance: end state $0.1\text{ J/(kg K)}$ (observed $0.011$ at the solidus, $0.035$ at the liquidus), time of the crossing $0.05\text{ yr}$ (observed $0.006$ and $0.015\text{ yr}$); at each boundary at least 1 run without the events must be wrong by more than $30\text{ J/(kg K)}$
+    - Tolerance: end state $0.1\text{ J/(kg K)}$ (observed $0.012$ at the solidus, $0.040$ at the liquidus), time of the crossing $0.05\text{ yr}$ (observed $0.006$ and $0.015\text{ yr}$); at each boundary at least 1 run without the events must be wrong by more than $30\text{ J/(kg K)}$
     - Test id: `tests/test_step_limit_smoke.py::test_no_step_jumps_over_a_zone_at_a_phase_boundary`
     - Command: `ARAGOG_TEST_EOS_DIR=... pytest tests/test_step_limit_smoke.py -k jumps_over` (add `--validation-plots` to write the plot pair and the drawn solver points in `tests/validation/data/rate_cap_crossing_after_a_raise.json`)
 

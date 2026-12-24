@@ -186,15 +186,15 @@ for i in range(1, 20, 2):
 ```text
   P [GPa]   dS/dr, off    dS/dr, on   F_conv, on    F_mix, on          A/2
     135.5    -1.17e-07    -1.53e-06     3.95e+07    -3.65e+07    -1.43e-06
-    122.0    -1.09e-07    -2.61e-06     6.42e+07    -6.15e+07    -2.48e-06
-    108.2    -1.01e-07    -3.76e-06     8.77e+07    -8.53e+07    -3.60e-06
+    122.0    -1.09e-07    -2.61e-06     6.43e+07    -6.16e+07    -2.48e-06
+    108.2    -1.01e-07    -3.77e-06     8.78e+07    -8.55e+07    -3.61e-06
      94.2    -9.56e-08    -5.26e-06     1.15e+08    -1.13e+08    -5.06e-06
-     80.2    -9.08e-08    -7.03e-06     1.44e+08    -1.42e+08    -6.78e-06
+     80.2    -9.08e-08    -7.04e-06     1.44e+08    -1.42e+08    -6.79e-06
      66.3    -8.79e-08    -1.92e-05     3.61e+08    -3.59e+08    -1.86e-05
      52.4    -8.60e-08    -5.13e-05     8.78e+08    -8.76e+08    -4.98e-05
      38.6    -8.64e-08    -8.95e-05     1.36e+09    -1.36e+09    -8.70e-05
      25.0    -9.10e-08    -2.26e-04     2.91e+09    -2.91e+09    -2.20e-04
-     11.6    -1.16e-07    -2.89e-04     2.58e+09    -2.57e+09    -2.74e-04
+     11.6    -1.16e-07    -2.89e-04     2.58e+09    -2.58e+09    -2.74e-04
 ```
 
 With convection alone, a gradient near $10^{-7}$ J kg$^{-1}$ K$^{-1}$ m$^{-1}$ carries all the heat. With the mixing flux on, the gradient at the faces of this table is 13 to 2500 times larger. The 2 fluxes are then up to 2500 times larger than the heat flow, and they almost cancel: the gradient lies within 8 % of $A/2$.
@@ -213,9 +213,9 @@ for (mixing, flux), (solver, out) in runs.items():
 
 ```text
 mixing false  top flux   1e+06 W/m^2    0.20 K above the adiabat
-mixing true   top flux   1e+06 W/m^2  146.77 K above the adiabat
+mixing true   top flux   1e+06 W/m^2  146.85 K above the adiabat
 mixing false  top flux   0e+00 W/m^2    0.00 K above the adiabat
-mixing true   top flux   0e+00 W/m^2  146.68 K above the adiabat
+mixing true   top flux   0e+00 W/m^2  146.76 K above the adiabat
 ```
 
 With convection alone, the base is 0.20 K hotter than the adiabat at $10^6$ W m$^{-2}$, and equal to it without a heat flow. With the mixing flux it is about 147 K hotter in both runs, also in the one that carries no heat at all, so this excess does not come from the heat that the column must lose. It comes from the second count.
