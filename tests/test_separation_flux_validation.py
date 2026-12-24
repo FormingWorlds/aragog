@@ -273,7 +273,7 @@ def test_solid_rheology_refuses_a_solid_that_is_softer_than_the_melt():
     s._check_separation_law(s.state._eta_eff_basic)
     s.state.phase_basic._separation_viscosity = 'mixture'
     with pytest.raises(ValueError, match='output state .*softer than the melt'):
-        s._check_separation_law(s.state._eta_eff_basic)
+        s.get_state()
 
 
 @pytest.mark.parametrize('phase', ['solid', 'liquid'])
