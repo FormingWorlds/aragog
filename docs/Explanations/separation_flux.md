@@ -53,7 +53,7 @@ The [tutorial](../Tutorials/separation_flux.md) puts a mush with a melt fraction
 | 0.95 | $1.8 \times 10^5$ |
 | 1 | 0 |
 
-A flux that takes 1 melt fraction at the face does not stop. When the upper cell has just become clear, the mean of the 2 cells is 0.9, so a flux at this mean still takes crystals out of a melt that has none. The latent heat then warms the clear melt from below. One stored step of a coupled run has a nearly clear top cell over a mush with a melt fraction of 0.47, and takes the flux at the melt fraction of the entropy between the 2 cells. The entropy of the top cell rises by 309 J kg$^{-1}$ K$^{-1}$ in 3,200 yr, although the planet loses heat at the surface. With the rule above, the same cell loses 70.9 J kg$^{-1}$ K$^{-1}$, which agrees with the surface loss alone to 1 part in 1,000 ([Validation](../Validation/separation_flux.md#a-nearly-clear-cell-over-a-mush-loses-only-the-surface-flux)).
+A flux that takes 1 melt fraction at the face does not stop. When the upper cell has just become clear, the mean of the 2 cells is 0.9, so a flux at this mean still takes crystals out of a melt that has none. The latent heat then warms the clear melt from below. One stored step of a coupled run has a nearly clear top cell over a mush with a melt fraction of 0.47, and takes the flux at the melt fraction of the entropy between the 2 cells. The entropy of the top cell rises by 309 J kg$^{-1}$ K$^{-1}$ in 3,200 yr, although the planet loses heat at the surface. With the rule above, the same cell loses 71.8 J kg$^{-1}$ K$^{-1}$, which agrees with the surface loss alone to 1 part in 1,000 ([Validation](../Validation/separation_flux.md#a-nearly-clear-cell-over-a-mush-loses-only-the-surface-flux)).
 
 ## Do crystals sink or stay suspended?
 

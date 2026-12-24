@@ -114,12 +114,12 @@ The law of the first 4 cases is $F = -\rho\,T\,\kappa\,\partial S/\partial r$, w
 ![Fastest growth rate against the number of cells for convection alone and with the mixing flux, with a line of slope 2](../assets/validation/mush_growth_rate.svg#only-light){ width="80%" }
 ![Fastest growth rate against the number of cells for convection alone and with the mixing flux, with a line of slope 2](../assets/validation/mush_growth_rate_dark.svg#only-dark){ width="80%" }
 
-**How to read the plot.** Both axes are logarithmic. The $x$ axis is the number of cells; the $y$ axis is the growth rate per year. Circles are convection alone, squares are with the mixing flux. The dotted line shows the slope 2 of a diffusion with a negative sign; only its slope matters, not its height. The plot shows only the fastest pattern. For the circles this is the nearly uniform change, and a pass is circles below 1 per year. The decay of the other patterns is a check of its own. The squares follow the dotted line: a change grows by a factor e in 15 s on 20 cells and in about 1 s on 80 cells.
+**How to read the plot.** The $x$ axis is the number of cells, on a logarithmic scale. The $y$ axis is the growth rate per year; it is linear between $-1$ and 1 and logarithmic above. Circles are convection alone, squares are with the mixing flux. The dotted line shows the slope 2 of a diffusion with a negative sign; only its slope matters, not its height. The plot shows only the fastest pattern. For the circles this is the nearly uniform change, and a pass is circles between $-1$ and 1 per year. The decay of the other patterns is a check of its own. The squares follow the dotted line: a change grows by a factor e in 17 s on 20 cells and in about 1 s on 80 cells.
 
 ??? info "Test details"
     - Reference: sign of the diffusion operator; growth proportional to the square of the number of cells for a negative diffusivity.
-    - Tolerance: growth below 1 yr⁻¹ on 20, 40 and 80 cells (measured 0.005 yr⁻¹), and this pattern is uniform to 1 % (measured 0.03 % or less). Every other pattern decays faster than 10 yr⁻¹ (measured 131, 112 and 100 yr⁻¹ or faster).
-    - Discrimination: with the mixing flux on, growth above $10^5$ yr⁻¹ (measured $2.1 \times 10^6$, $8.9 \times 10^6$ and $3.7 \times 10^7$) and 3 to 5 times faster per halved cell (measured 4.19 and 4.12).
+    - Tolerance: growth or decay below 1 yr⁻¹ on 20, 40 and 80 cells (measured a decay of 0.0004 yr⁻¹ or less), and this pattern is uniform to 1 % (measured 0.007 %). Every other pattern decays faster than 10 yr⁻¹ (measured 110, 94 and 84 yr⁻¹ or faster).
+    - Discrimination: with the mixing flux on, growth above $10^5$ yr⁻¹ (measured $1.9 \times 10^6$, $8.0 \times 10^6$ and $3.3 \times 10^7$) and 3 to 5 times faster per halved cell (measured 4.19 and 4.12).
     - Test id: `tests/test_mush_heat_flux_validation.py::test_a_small_change_of_a_convecting_mush_does_not_grow`
     - Command: `pytest tests/test_mush_heat_flux_validation.py -k small_change` (add `--validation-plots` to write the plot pair)
 
