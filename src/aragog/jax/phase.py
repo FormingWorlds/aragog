@@ -528,8 +528,11 @@ class MeshArrays(eqx.Module):
 def entropy_at_basic_nodes(mesh: MeshArrays, S: jax.Array) -> jax.Array:
     """Entropy at the basic nodes [J/kg/K], with the surface node of ``aragog.mesh``."""
     S_basic = mesh.quantity_matrix @ S
-    S_min = mesh.top_bounds[0] if mesh.top_limited else -jnp.inf
-    node = top_node_entropy(S, mesh.top_ratio, S_min, xp=jnp, linear=S_basic[-1])
+    if mesh.top_limited:
+        S_min = mesh.top_bounds[0]
+        node = top_node_entropy(S, mesh.top_ratio, S_min, xp=jnp, linear=S_basic[-1])
+    else:
+        node = jnp.where(S[-1] > S[-2], S[-1], S_basic[-1])
     return S_basic.at[-1].set(node)
 
 

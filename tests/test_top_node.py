@@ -337,8 +337,8 @@ def test_the_mesh_puts_the_limited_node_on_top_of_the_quantity_transform():
 
 
 def test_the_mesh_refuses_a_node_that_breaks_its_bounds(monkeypatch):
-    """A node outside the table, or not between the top cell and the linear node, stops the
-    call: the check runs on every state the mesh evaluates."""
+    """A limited node outside the table, or not between the top cell and the linear node, stops
+    the call: the check runs on every state the mesh evaluates."""
     mesh = _limited_mesh()
     S = np.linspace(2900.0, 200.0, mesh._quantity_transform.shape[1])
     for bad in (99.0, 210.0):

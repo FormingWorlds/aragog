@@ -563,7 +563,8 @@ class EntropyState:
     ) -> npt.NDArray:
         """Entropy at the basic nodes that ``update`` gives the basic phase evaluator.
 
-        The mesh transform of the staggered ``entropy`` (or a copy of ``entropy_basic``); with
+        ``Mesh.entropy_at_basic_nodes`` of the staggered ``entropy`` (or a copy of
+        ``entropy_basic``); with
         ``dSdr_cmb`` the CMB node is the bottom cell carried to the CMB by that gradient, and
         with a set surface temperature (BC 5) the top node holds its entropy.
 

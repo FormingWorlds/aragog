@@ -162,9 +162,9 @@ print(f'cooled layer: T reaches 1090 K at {np.interp(1090.0, t_model[::-1], dept
 
 The profile agrees with the error-function solution to 0.05 K. After 10⁵ years the temperature reaches 1090 K at about 4.1 km depth, so the cooled layer is thin compared with the 25 km shell.
 
-## 5. The surface over a colder cell
+## 5. The surface temperature in the flux mode
 
-In the flux modes the surface temperature is a result. Aragog takes it from the top 2 cells, and never above the top cell in entropy. To see this, use the same shell without a surface flux and make the top cell 5 J/kg/K higher in entropy than the cells below it.
+In the flux modes (1 and 4) the surface temperature is a result. Aragog takes it from the top 2 cells and never puts it above the top cell in entropy. In a coupled run the atmosphere module reads this temperature. To see the rule, use the same shell in mode 4 with a surface flux of 0, and make the top cell 5 J/kg/K higher in entropy than the cells below it. The script also prints the temperature on the line through the top 2 cells, which adds half of their difference on this uniform mesh.
 
 ```python
 params.boundary_conditions.outer_boundary_condition = 4  # prescribed flux

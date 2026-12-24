@@ -586,6 +586,8 @@ In this section $x = -\partial S/\partial r$, and $a$ is the factor of the invis
 | $-2 \times 10^{-2}$ | 81.6 | 9.97 |
 | $-20$ | 2581 | 9.97 |
 
+The surface node also differs where the entropy rises towards the surface ($d$ = 2 × 10⁻³ and 2 × 10⁻²). This code gives it the entropy of the top cell, and the stored code extends the line through the top 2 cells ([The surface node in modes 1 and 4](../Explanations/surface_bc.md#the-surface-node-in-modes-1-and-4)). The grey-body flux is then lower by a relative 4.5 × 10⁻⁷ and 4.5 × 10⁻⁶, and so is the rate of the top cell; the test expects the stored rate times the ratio of the 2 fluxes.
+
 **Why it matters.** The hard switch stays available for comparisons with SPIDER and for runs that set `convective_threshold`.
 
 ![Eddy diffusivity at zero width against the unstable entropy gradient, new build and stored arrays, for 3 regimes](../assets/validation/mlt_switch_zero_width_kappa_h.svg#only-light){ width="80%" }
@@ -594,7 +596,7 @@ In this section $x = -\partial S/\partial r$, and $a$ is the factor of the invis
 **How to read the plot.** The x axis is the unstable entropy gradient $-\partial S/\partial r$ and the y axis the JAX $\kappa_h$ at $D = 0$, both on log scales. Each colour is one regime of mixing length $l$ and viscosity $\nu$; lines are the new build at $w = 0$ and open circles the stored arrays. The floor-resolving and viscous values are equal up to a gradient of $10^{-4}$, so their curves differ only in the last segment. The circles sit on the lines; the test asserts the residual of each array.
 
 ??? info "Test details"
-    - Reference: `tests/reference/mlt_switch_width_w0.npz` (builder `tests/reference/build_mlt_switch_width_w0.py`); the 4 CMB-node values in `CMB_NODE_KH` of the test file
+    - Reference: `tests/reference/mlt_switch_width_w0.npz` (builder `tests/reference/build_mlt_switch_width_w0.py`); the 4 CMB-node values in `CMB_NODE_KH` of the test file; the grey-body law for the top cell of the 2 rising profiles
     - Tolerance: relative $10^{-12}$ for the JAX arrays; for the NumPy arrays $5 \times 10^{-10}$ in $\mathrm{d}S/\mathrm{d}t$, $10^{-10}$ in $\kappa_h$ and $\kappa_c$ and $5 \times 10^{-11}$ in $\partial S/\partial r$, above the $1.19 \times 10^{-10}$ between Linux x86-64 and macOS in $\mathrm{d}S/\mathrm{d}t$. For cell 0 of the 4 conductive NumPy profiles with `inner_boundary_condition = 3`, the relative tolerance on $\mathrm{d}S/\mathrm{d}t$ is about $1.523 \times 10^{-9}$ because the net heating power there is the difference of two nearly equal heat flows.
     - Test id: `tests/test_mlt_switch_width.py::test_zero_width_is_the_stored_law_except_at_the_cmb_node`
     - Command: `pytest tests/test_mlt_switch_width.py -k zero_width`

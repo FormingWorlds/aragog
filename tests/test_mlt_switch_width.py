@@ -172,12 +172,28 @@ def test_width_default_is_shared():
     assert fields.default == W
 
 
+def _surface_flux_ratio(d):
+    """Grey-body flux of a surface at the entropy of the top cell over that of a surface on the
+    line through the top 2 cells, which the stored code used, for the rising profile
+    ``mean(S0) + d k``. The flux alone sets the rate of the top cell."""
+    from tests.test_cmb_closure_ledger import _solver
+
+    s = _solver(0.9, core_bc='quasi_steady', solver_method='cvode')
+    mesh, T_eq = s.evaluator.mesh, s.parameters.boundary_conditions.equilibrium_temperature
+    S0 = np.asarray(s._S0, dtype=float)
+    S = S0.mean() + d * np.arange(S0.size)
+    nodes = np.array([S[-1], mesh.quantity_at_basic_nodes(S)[-1]])
+    P = np.full(2, np.ravel(mesh.basic_pressure)[-1])
+    cell, line = np.ravel(s.entropy_eos.temperature(P, nodes)) ** 4 - T_eq**4
+    return cell / line
+
+
 @pytest.mark.physics_invariant
 @pytest.mark.reference_pinned
 @needs_eos
 def test_zero_width_is_the_stored_law_except_at_the_cmb_node(validation_plot):
-    """Compare both paths at w = 0 with REF_COMMIT, allowing only the CMB_NODE_KH exceptions;
-    with inner boundary condition 3 (``np_bc3_``) the CMB node has the rule of REF_COMMIT."""
+    """Compare both paths at w = 0 with REF_COMMIT, allowing only the CMB_NODE_KH exceptions and
+    the surface flux of the 2 rising profiles (``_surface_flux_ratio``); with inner boundary condition 3 (``np_bc3_``) the CMB node has the rule of REF_COMMIT."""
     ref = np.load(REF)
     assert str(ref['source_commit']) == REF_COMMIT
     new = build({'mlt_switch_width': 0.0})
@@ -189,6 +205,11 @@ def test_zero_width_is_the_stored_law_except_at_the_cmb_node(validation_plot):
     for key, (stored, law) in CMB_NODE_KH.items():
         assert expect[key][0] == stored and not np.isclose(law, stored, rtol=1e-10, atol=0), key
         expect[key][0] = law
+    for d in (2e-3, 2e-2):
+        ratio = _surface_flux_ratio(d)
+        assert 1e-7 < 1.0 - ratio < 1e-5
+        for tag in ('np', 'np_bc3'):
+            expect[f'{tag}_d{d:g}_dSdt'][-1] *= ratio
     bad = {}
     for key, value in new.items():
         rtol = next(
@@ -463,7 +484,9 @@ def test_a_state_with_a_non_finite_temperature_is_not_checked():
 
     s = _solver(4, 1, 'gradient')
     y = np.array(s._S0, dtype=float)
-    y[-2] = 149.0  # dS/dr at the top node: the surface entropy overflows the test EOS
+    # dS/dr below the top cell, whose entropy rises with it and overflows the test EOS
+    y[-1] += (15.0 - y[-3]) * (s._r_stag_flat[-1] - s._r_stag_flat[-2])
+    y[-3] = 15.0
     try:
         s._dSdt_single(0.0, y)
     except MLTDiffusivityError as err:

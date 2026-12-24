@@ -2,9 +2,7 @@
 
 ## What this page checks
 
-This page checks the prescribed surface temperature, `outer_boundary_condition = 5`: the surface of the mantle is held at a fixed temperature, and the solver works out how much heat leaves through it (see [Surface boundary conditions](../Explanations/surface_bc.md)). Validation here means that we run Aragog on a case where the right answer is known from a textbook solution or from a convergence law, and check that Aragog gives that answer. If this boundary condition were wrong, every run with a fixed surface temperature would lose heat at the wrong rate, and its interior temperature and lid thickness would be wrong. Each case below says why the check exists, what it tests, how we know the right answer and why it matters, then shows a plot and the test details.
-
-2 further cases check the surface node of the flux modes 1 and 4, whose temperature follows from the top 2 cells ([The surface node in modes 1 and 4](../Explanations/surface_bc.md#the-surface-node-in-modes-1-and-4)). In a PROTEUS run this temperature is `T_magma`, which the atmosphere module reads. A wrong rule would warm or cool the atmosphere although the mantle does not change.
+This page checks how Aragog treats the surface of the mantle. With `outer_boundary_condition = 5` the surface is held at a fixed temperature, and the solver works out how much heat leaves through it. With modes 1 and 4 the solver sets the heat flux, and the surface temperature follows from the top 2 cells ([Surface boundary conditions](../Explanations/surface_bc.md)). Validation here means that we run Aragog on a case where the right answer is known, from a textbook solution, a convergence law or a closed formula. A fault in mode 5 would give the wrong cooling rate, interior temperature and lid thickness. A fault in modes 1 and 4 would give the wrong `T_magma`, which the atmosphere module reads, and so warm or cool the atmosphere although the mantle does not change. The first 3 cases check mode 5 and the last 3 check modes 1 and 4. Each says why the check exists, what it tests, how we know the right answer and why it matters, then shows a plot and the test details.
 
 The cases with a prescribed surface temperature use the constant-properties mode: thermal conductivity $k$ = 4 W/m/K, density $\rho$ = 4000 kg/m³ times heat capacity $c_p$ = 1000 J/kg/K, $\rho c_p$ = 4 × 10⁶ J/m³/K, so the thermal diffusivity is $\kappa = k / (\rho c_p)$ = 10⁻⁶ m²/s. The outer radius is 6371 km, the mesh is uniform in radius, no heat crosses the bottom of the shell, and the floor of the eddy diffusivity (`kappah_floor`) is 0. The tests drive the solver's own right-hand side with SciPy, so they test the same code a run uses.
 
@@ -14,7 +12,7 @@ The cases with a prescribed surface temperature use the constant-properties mode
 
 **What it tests.** A mantle shell from 3480 km to 6371 km radius is heated uniformly, $H$ = 3.4 × 10⁻¹³ W/kg, with the surface held at $T_s$ = 1000 K and convection off. The test finds the steady state, where heating and heat loss balance, on 50, 100 and 200 cells. It checks the surface heat flux and the temperature in every cell.
 
-**How we know the right answer.** Conduction with uniform heating $H$ \[W/kg\] in a sphere or spherical shell has the general steady solution $T = -\rho H r^2 / (6k) + c_1 / r + c_2$ (Turcotte and Schubert (2014)[^cite-turcotte2014], section 4.9, eq. 4.40, p. 177). Choosing the constants for no flux at the inner radius $r_\mathrm{in}$ and $T_s$ at the outer radius $r_\mathrm{out}$ gives the shell form
+**How we know the right answer.** Conduction with uniform heating $H$ \[W/kg\] in a sphere or spherical shell has the general steady solution $T = -\rho H r^2 / (6k) + c_1 / r + c_2$ (Turcotte & Schubert (2014)[^cite-turcotte2014], section 4.9, eq. 4.40, p. 177). Choosing the constants for no flux at the inner radius $r_\mathrm{in}$ and $T_s$ at the outer radius $r_\mathrm{out}$ gives the shell form
 
 $$T(r) = T_s + \frac{\rho H}{6k}\left(r_\mathrm{out}^2 - r^2\right) + \frac{\rho H r_\mathrm{in}^3}{3k}\left(\frac{1}{r_\mathrm{out}} - \frac{1}{r}\right),$$
 
@@ -28,7 +26,7 @@ and all heat made in the shell leaves through the surface: the surface heat flux
 **How to read the plot.** Top: the temperature against radius from the closed form (line) and from Aragog on 50 cells (dots); the dots lie on the line. Bottom: $N^2$ times the largest temperature error, divided by the temperature rise at the inner radius; a horizontal line means the error falls as $N^{-2}$.
 
 ??? info "Test details"
-    - Reference: Turcotte and Schubert (2014), section 4.9, eq. 4.40 (p. 177), with the constants for zero flux at the inner radius.
+    - Reference: Turcotte & Schubert (2014), section 4.9, eq. 4.40 (p. 177), with the constants for zero flux at the inner radius.
     - Tolerance: surface flux to a relative 10⁻⁸ on each grid; temperature error with order 2.0 ± 0.2 between 50, 100 and 200 cells; $N^2$ times the top-cell error at 0.159 of the temperature rise at the inner radius to 10 % on each grid (a pin of this scheme, measured at 0.1586, 0.1585 and 0.1585).
     - Discrimination: the surface flux checks the energy balance and holds for any face rule. A full-cell face drops the order to 1.00 (largest error on 50 cells 1.8 % of the rise, against 0.01 % with the half cell). An entropy difference over the half cell and $c_p/T$ of the top cell keep order 2 but give $N^2$ times the top-cell error 0.55 and 0.94, outside the pin.
     - Test id: `tests/test_entropy_bc5_validation.py::test_the_steady_heated_shell_matches_the_closed_form`
@@ -40,7 +38,7 @@ and all heat made in the shell leaves through the surface: the surface heat flux
 
 **What it tests.** A shell 25 km thick, divided into 400 cells (62.5 m each), starts at $T_i$ = 1100 K everywhere. Its surface is held at $T_s$ = 1000 K, and convection is off. The test records the surface flux at 16 times $t$ from 5.3 × 10¹⁰ s to 7.5 × 10¹² s (about 1700 to 240,000 years).
 
-**How we know the right answer.** A half space that starts at $T_i$, with its surface held at $T_s$, loses heat at the rate $F(t) = k (T_i - T_s) / \sqrt{\pi \kappa t}$ (Turcotte and Schubert 2014, section 4.15, eq. 4.116, p. 189). The shell differs from a half space in 3 small ways:
+**How we know the right answer.** A half space that starts at $T_i$, with its surface held at $T_s$, loses heat at the rate $F(t) = k (T_i - T_s) / \sqrt{\pi \kappa t}$ (Turcotte & Schubert (2014)[^cite-turcotte2014], section 4.15, eq. 4.116, p. 189). The shell differs from a half space in 3 small ways:
 
 - The grid error of the flux is about $0.063\,(h/\delta)^2$, with $h$ the cell size and $\delta = \sqrt{\kappa t}$ the depth of the cooled layer: 4.64 × 10⁻³ at the first time and 3.3 × 10⁻⁵ at the last. The coefficient 0.063 comes from a finite-volume solution with the same half-cell face and a temperature-based scheme, outside this repository, so the check of the signed error below is a pin of this scheme at $h$ = 62.5 m, not an independent reference.
 - The curvature of the shell lowers the flux by $\sqrt{\pi \kappa t} / r_\mathrm{out}$, at most 7.6 × 10⁻⁴.
@@ -54,7 +52,7 @@ and all heat made in the shell leaves through the surface: the surface heat flux
 **How to read the plot.** Top: the surface flux against time on log axes, from the half-space solution (line) and from Aragog (dots). Bottom: the relative difference, with the tolerance as dashed lines; the points stay between them.
 
 ??? info "Test details"
-    - Reference: Turcotte and Schubert (2014), section 4.15, eq. 4.116 (p. 189).
+    - Reference: Turcotte & Schubert (2014), section 4.15, eq. 4.116 (p. 189).
     - Tolerance: relative 10⁻² at every output time (sum of the estimates above: below 5.5 × 10⁻³); the signed error within 5 × 10⁻⁴ of the sum of the grid and curvature estimates.
     - Discrimination: the signed error follows the sum of the grid and curvature estimates to 5 × 10⁻⁴ (6.7 × 10⁻⁵ in the run); a full-cell face misses it by 9.3 × 10⁻³.
     - Test id: `tests/test_entropy_bc5_validation.py::test_cooling_below_a_fixed_surface_temperature_follows_the_half_space_flux`
@@ -84,9 +82,9 @@ and all heat made in the shell leaves through the surface: the surface heat flux
 
 ## A top cell of constant entropy over cooling cells
 
-**Why this check exists.** The surface node could follow the cell below the top one. A line through the top 2 cells, extended to the surface, warms the surface when only the cell below cools. The atmosphere then reads a rising `T_magma` in a cooling mantle.
+**Why this check exists.** The surface temperature could follow the cell below the top one. This happens if the line through the entropies of the top 2 cells is extended to the surface while only the lower cell cools. The atmosphere would then read a rising `T_magma` above a cooling mantle.
 
-**What it tests.** A mantle column of 23 cells starts at the entropy $S$ = 3300 J/kg/K everywhere. Every cell below the top one then loses heat, so that its entropy falls by 5 × 10⁻³ J/kg/K per year. The top cell exchanges no heat: there is no surface flux and no conduction, and convection stops because the layer below is stable. The test runs the solver for 8 durations up to 2000 years on the EOS tables and reads `T_magma`.
+**What it tests.** A mantle column of 23 cells starts at the entropy $S$ = 3300 J/kg/K everywhere, which is partly molten at the surface. Every cell below the top one then loses heat, so that its entropy falls by 5 × 10⁻³ J/kg/K per year. The top cell exchanges no heat: there is no surface flux and no conduction, and convection stops because the layer below is stable. The test runs the solver for 8 durations up to 2000 years on the SPIDER P-S test tables and reads `T_magma`.
 
 **How we know the right answer.** At fixed pressure the temperature changes only with the entropy, $dT = (T/c_p)\,dS$, with $c_p$ the heat capacity. The top cell keeps its entropy, so its surface keeps its temperature.
 
@@ -95,20 +93,43 @@ and all heat made in the shell leaves through the surface: the surface heat flux
 ![Entropy change of the top 2 cells, and warming of the surface in Aragog and with an extended line, against time](../assets/validation/surface_node_stable_layer.svg#only-light){ width="80%" }
 ![Entropy change of the top 2 cells, and warming of the surface in Aragog and with an extended line, against time](../assets/validation/surface_node_stable_layer_dark.svg#only-dark){ width="80%" }
 
-**How to read the plot.** Top: the entropy change $\Delta S$ since the start. The top cell stays at 0 and the cell below falls. Bottom: the change $\Delta T$ of the surface temperature. The Aragog points must stay at 0; their tolerance of 10⁻³ K is too small to see. The dashed line is the surface that the extended line would give. It is 0.85 K too warm after 2000 years.
+**How to read the plot.** The horizontal axis is the time in years. Top: the entropy change $\Delta S$ since the start. The top cell stays at 0 and the cell below falls. Bottom: the change $\Delta T$ of the surface temperature. The Aragog points must stay at 0; their tolerance of 10⁻³ K is too small to see. The dashed curve ("extrapolated") is the surface temperature from the extended line. It is 0.85 K too warm after 2000 years.
 
 ??? info "Test details"
     - Reference: closed form, $dT = (T/c_p)\,dS$ at fixed pressure with $dS = 0$.
     - Tolerance: 10⁻³ K at each of the 8 durations; entropy of the top cell constant to 10⁻⁶ J/kg/K.
-    - Discrimination: the extended line misses the target by $D\,T/c_p$ (checked to 1 %), at least 0.1 K, 100 times the tolerance.
+    - Discrimination: the extended line misses the target by $D\,T/c_p$ (checked to 1 %), with $D$ the entropy change of that line from the top cell centre to the surface. The miss is at least 0.1 K, 100 times the tolerance.
     - Test id: `tests/test_top_node_validation.py::test_the_surface_keeps_its_temperature_while_the_cell_below_cools`
     - Command: `pytest tests/test_top_node_validation.py -k cell_below_cools` (add `--validation-plots` to write the plot pair)
+
+## A coupled run with a stable layer
+
+**Why this check exists.** The case above uses a made-up cooling rate. In a coupled run the melt and the crystals separate, the atmosphere changes the flux, and the mesh follows the mass. This case shows that the rule also holds there.
+
+**What it tests.** A PROTEUS run of an Earth-mass planet with a steam atmosphere has a stable layer below its top cell from 566,000 years on. The run was repeated from there for 34,400 years, once with Aragog as it is and once with a line through the top 2 cells. The test reads the stored entropy of all 79 cells of both runs. It builds the mesh of the run and the part of its entropy tables near the surface, and computes the surface temperature with the Aragog functions.
+
+**How we know the right answer.** The surface must change its temperature as the top cell does at the surface pressure, $T(P_s, S)$ with $S$ the entropy of the top cell.
+
+**Why it matters.** The atmosphere module reads this temperature in each step, so an error here changes the heat loss of the planet.
+
+![Change of the surface temperature in 2 coupled runs from the same start, and of the temperature of the top cell, against time](../assets/validation/surface_node_coupled_run.svg#only-light){ width="80%" }
+![Change of the surface temperature in 2 coupled runs from the same start, and of the temperature of the top cell, against time](../assets/validation/surface_node_coupled_run_dark.svg#only-dark){ width="80%" }
+
+**How to read the plot.** The change of the surface temperature since the start. The Aragog points must lie on the crosses, which show the top cell. The dashed line is the run with the extended line: @WARM@
+
+??? info "Test details"
+    - Reference: $T(P_s, S)$ of the top cell from the entropy tables of the run (PALEOS MgSiO₃).
+    - Tolerance: 0.1 K for the change of the surface temperature; 10⁻³ K between the computed surface temperature and the `T_magma` of each run.
+    - Discrimination: the run with the extended line leaves the top cell by more than 0.1 K in every row after the start.
+    - Data: `tests/validation/data/surface_node_stable_layer_run.npz`, with its provenance beside it.
+    - Test id: `tests/test_top_node_validation.py::test_the_surface_of_a_coupled_run_follows_its_top_cell`
+    - Command: `pytest tests/test_top_node_validation.py -k coupled_run` (add `--validation-plots` to write the plot pair)
 
 ## A conductive shell in radiative balance
 
 **Why this check exists.** The rule for the surface node assumes that the top cell mixes. This case measures the error where the cell only conducts, so that a user knows its size. An error that does not shrink with the cell would show a fault in the rule.
 
-**What it tests.** A solid shell 250 km thick has the same temperature everywhere, 1600 K, and radiates to surroundings of 1600 K. The exact surface temperature is 1600 K and no heat flows. The test puts this state on 4, 8, 16 and 32 cells and reads the temperature of the surface node.
+**What it tests.** A solid shell 250 km thick has the same temperature everywhere, 1600 K, and radiates as a grey body (mode 1) to surroundings of 1600 K. The exact surface temperature is 1600 K and no heat flows. The test puts this state on 4, 8, 16 and 32 cells and reads the temperature of the surface node.
 
 **How we know the right answer.** Along an isotherm the entropy rises upwards by $dS/dr = \alpha g$, with $\alpha$ = 4 × 10⁻⁵ 1/K the thermal expansivity and $g$ = 9.81 m/s² the gravity. A surface at the entropy of the top cell, whose centre lies at the depth $L$, is therefore at $T \exp(-\alpha g L / c_p)$, with $c_p$ = 1000 J/kg/K. The tables of this case have constant $\alpha$, $c_p$ and density, so this law is exact.
 
@@ -117,9 +138,9 @@ and all heat made in the shell leaves through the surface: the surface heat flux
 ![Error of the surface temperature against the depth of the top cell centre, with the exact law](../assets/validation/surface_node_conductive_shell.svg#only-light){ width="80%" }
 ![Error of the surface temperature against the depth of the top cell centre, with the exact law](../assets/validation/surface_node_conductive_shell_dark.svg#only-dark){ width="80%" }
 
-**How to read the plot.** The surface temperature minus 1600 K against the depth $L$ of the top cell centre. The Aragog points must lie on the line of the exact law. They approach 0 as the cells get smaller. The open squares are the surface from a line through the top 2 cells, which is exact in this state.
+**How to read the plot.** The vertical axis is the surface temperature minus 1600 K, whose true value is 0; the horizontal axis is the depth $L$ of the top cell centre. The line ("exact law") is the error that the rule must give, and the Aragog points must lie on it. They approach 0 as the cells get smaller. The open squares are the surface from a line through the top 2 cells, which is exact in this state.
 
-**Known limit.** The surface is 19.5 K too cold for $L$ = 31 km. The error halves with the cell. It needs a surface flux below about 0.003 W/m²; at larger fluxes the entropy falls towards the surface.
+**Known limit.** The surface is 19.5 K too cold for $L$ = 31.25 km. The error halves with the cell. It needs a surface flux below about 0.003 W/m²; at larger fluxes the entropy falls towards the surface.
 
 ??? info "Test details"
     - Reference: closed form $T \exp(-\alpha g L / c_p)$ for an isothermal hydrostatic shell with constant properties.

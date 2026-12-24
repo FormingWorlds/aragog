@@ -175,10 +175,10 @@ def top_node_entropy(S, ratio: float, S_min: float = -np.inf, xp=np, linear=None
 
     The linear node is ``S_N + D`` with the half step ``D = (ratio/2)(S_N - S_N-1)``. The surface
     is never above its cell: for ``D > 0`` (a cell below that is lower in entropy) the node is
-    ``S_N``. The top cell loses its heat at the surface and mixes, so a stable layer below it
-    says nothing about its upper half. In a conductive top cell near radiative balance the entropy
-    does rise to the surface, and the node is too cold by up to ``D T / c_p``
-    (docs/Explanations/surface_bc.md).
+    ``S_N``. A top cell that loses its heat at the surface mixes, so a stable layer below it
+    says nothing about its upper half. In a conductive top cell near radiative balance, or with an
+    inward flux, the entropy does rise to the surface, and the node is too cold by up to
+    ``D T / c_p`` (docs/Explanations/surface_bc.md).
 
     For ``D <= 0`` the node is ``S_N - M(|D|, b)``, with ``b = c (S_N - S_min)`` (0 below the
     table) and the smooth minimum ``M(a, b) = a b / (a^p + b^p)^(1/p)``, ``c = TOP_NODE_SCALE``,
@@ -703,28 +703,33 @@ class Mesh:
         return float(-2.0 * self._quantity_transform[-1, -2])
 
     def entropy_at_basic_nodes(self, S: npt.NDArray) -> npt.NDArray:
-        """Entropy at the basic nodes [J/kg/K], with the surface node from ``top_node_entropy``.
+        """Entropy at the basic nodes [J/kg/K]. The surface node is the top cell where that is
+        above the cell below it, else the linear node, or ``top_node_entropy`` when limited.
 
         Raises
         ------
         RuntimeError
-            When a surface node with finite cells is above the top cell or below the linear node,
-            or a limited one leaves the table with the top cell in it. The linear node may lie 4
-            ulp outside by rounding (2 measured at ratio < 2).
+            When a limited node with finite cells is above the top cell or below the linear node,
+            or leaves the table with the top cell in it. The linear node may lie 4 ulp outside by
+            rounding (2 measured at ratio < 2).
         """
         S = np.ravel(S)
         S_basic = self.quantity_at_basic_nodes(S)
-        S_min = self.top_bounds[0] if self.top_node == 'limited' else -np.inf
+        if self.top_node != 'limited':
+            if S[-1] > S[-2]:
+                S_basic[-1] = S[-1]
+            return S_basic
+        S_min = self.top_bounds[0]
         node = float(top_node_entropy(S, self.top_ratio, S_min, linear=S_basic[-1]))
         top, linear = float(S[-1]), float(S_basic[-1])
         low = min(top, linear)
         tol, ulp = 1e-12 * max(abs(top), abs(low), 1.0), np.spacing(abs(node))
-        near = node == linear and node >= S_min - 4 * ulp
-        if np.isfinite(linear) and not (
-            low - tol <= node <= top + 4 * ulp and (top < S_min or node >= S_min or near)
-        ):
+        ordered = low - tol <= node <= top + 4 * ulp
+        row_by_rounding = node == linear and node >= S_min - 4 * ulp
+        in_table = top < S_min or node >= S_min or row_by_rounding
+        if np.isfinite(linear) and not (ordered and in_table):
             raise RuntimeError(
-                f'surface node {node!r} is outside [{low!r}, {top!r}] (linear node, top cell) or '
+                f'limited surface node {node!r} is outside [{low!r}, {top!r}] (linear node, top cell) or '
                 f'below the table minimum {S_min!r} with the top cell inside the table'
             )
         S_basic[-1] = node

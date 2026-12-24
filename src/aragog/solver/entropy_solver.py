@@ -854,7 +854,7 @@ def _mantle_mass_fraction(xi: npt.NDArray) -> npt.NDArray:
 def _floor_entropy(weights: npt.NDArray, S_stag: npt.NDArray) -> float:
     """Smaller of the top basic-node entropy ``weights @ S_stag`` and the smallest cell entropy
     (the smallest cell with ``top_node = 'limited'`` or outer BC 5, where ``weights`` is the top
-    cell)."""
+    cell). Where the linear node is above the top cell, the surface node is that cell."""
     return min(float(np.dot(weights, S_stag)), float(np.min(S_stag)))
 
 
@@ -3675,9 +3675,8 @@ class EntropySolver:
             if delta < _lid.LID_HANDOVER_FRAC * h:
                 return
             S_lo, S_hi = self._lid_merge_bounds()
-            linear = self._lid_top_node(S_cells)
-            if linear is not None:
-                node = min(float(linear[0] @ np.asarray(S_cells)), float(S_cells[-1]))
+            if self._lid_top_node(S_cells) is not None:
+                node = float(self.evaluator.mesh.entropy_at_basic_nodes(S_cells)[-1])
                 if not S_lo <= node <= S_hi:
                     raise ValueError(
                         f'lid_mush_base: the top node ({node:.6g} J/kg/K) lies outside '
@@ -5104,8 +5103,9 @@ class EntropySolver:
         S_stag : array, shape (N,)
             Reconstructed entropy at staggered nodes.
         S_basic : array, shape (N+1,)
-            Reconstructed entropy at basic nodes; the surface node is at most the top cell, as
-            in ``aragog.mesh.top_node_entropy``.
+            Reconstructed entropy at basic nodes. The surface node is the top cell where that is
+            above the cell below it, as in ``aragog.mesh.top_node_entropy``; else it follows the
+            surface gradient of the state, but not above the top cell.
         """
         r_basic = self._r_basic_flat
         r_stag = self._r_stag_flat
@@ -5127,8 +5127,12 @@ class EntropySolver:
             S_basic[i] = S_stag[i - 1] + dSdr_basic[i] * (r_basic[i] - r_stag[i - 1])
         # Boundary extrapolation
         S_basic[0] = S_stag[0] + dSdr_basic[0] * (r_basic[0] - r_stag[0])
+        # The sign comes from the top 2 cells: the surface gradient of the state is its own number.
+        rising = S_stag[-1] > S_stag[-2]
         half_step = dSdr_basic[-1] * (r_basic[-1] - r_stag[-1])
-        S_basic[-1] = S_stag[-1] + np.minimum(half_step, 0.0)  # keeps a NaN
+        S_basic[-1] = S_stag[-1] + (
+            0.0 if rising else np.minimum(half_step, 0.0)
+        )  # keeps a NaN
 
         return S_stag, S_basic
 

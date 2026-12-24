@@ -79,7 +79,7 @@ With $w = 0$ and the default $D = 0$, Aragog has the SPIDER switch except at the
 
 ### Surface node
 
-SPIDER (`bc.c`, `energy.c`) extends the line through the top 2 cells to the surface for both signs of the entropy gradient. Aragog does this only where the entropy falls towards the surface. Above a stable layer it gives the surface the entropy of the top cell, so the 2 codes differ there by about $D\,T/c_p$ in the surface temperature ([The surface node in modes 1 and 4](surface_bc.md#the-surface-node-in-modes-1-and-4)).
+SPIDER (`bc.c`, `energy.c`) extends the line through the top 2 cells to the surface for both signs of the entropy gradient. Aragog does this only where the entropy falls towards the surface. Where it rises, as above a stable layer, Aragog gives the surface the entropy of the top cell. The surface temperatures of the 2 codes then differ by about $\Delta S\,T/c_p$, with $\Delta S$ \[J/kg/K\] the change of the line from the top cell centre to the surface, $T$ \[K\] the temperature and $c_p$ \[J/kg/K\] the heat capacity ([The surface node in modes 1 and 4](surface_bc.md#the-surface-node-in-modes-1-and-4)).
 
 ### Mixing flux
 

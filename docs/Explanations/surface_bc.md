@@ -2,6 +2,8 @@
 
 How does the entropy solver close the heat flow at the top of the mantle?
 
+**Short answer.** Modes 1 and 4 set the heat flux through the surface, and the surface temperature follows from the top 2 cells. Mode 5 sets the surface temperature, and the flux follows.
+
 The setting `outer_boundary_condition` in `[boundary_conditions]` picks the mode. The entropy solver implements 3 modes: 1, 4 and 5. The parser also accepts mode 2, for which the NumPy path applies no surface condition (the surface face carries the flux of the gradient copied from the cell below) and the JAX path reads `outer_boundary_value` as a flux, so do not use it; mode 3 is refused. Modes 1 and 4 set the heat flux through the surface. Mode 5 sets the temperature at the surface, and the heat flux then follows from the temperature difference between the surface and the top cell. The other surface values (`outer_boundary_value`, `emissivity`, `equilibrium_temperature`, `param_utbl`) are inputs of these modes.
 
 ## The three modes
@@ -20,27 +22,34 @@ Which temperature does Aragog give the surface when it sets the flux and not the
 
 **Short answer.** The surface gets an entropy from the top 2 cells, and the equation of state turns it into a temperature at the surface pressure. Where the entropy falls towards the surface, Aragog extends the line through the 2 cells. Where it rises, the surface gets the entropy of the top cell. The surface is therefore never above its cell in entropy.
 
-Let $S_{N-1}$ be the entropy of the top cell and $S_{N-2}$ that of the cell below it \[J/kg/K\]. The line through the 2 cell centres changes by
+The mantle has $N$ cells, numbered from 0 at the bottom, and the solver keeps the entropy at the cell centres. The surface node is the outermost cell face. Let $S_{N-1}$ be the entropy of the top cell and $S_{N-2}$ that of the cell below it \[J/kg/K\]. The line through the 2 cell centres changes by
 
 $$D = \frac{r}{2}\,(S_{N-1} - S_{N-2})$$
 
 from the top cell centre to the surface. Here $r$ is the width of the top cell divided by the distance between the 2 centres. The entropy of the surface node is
 
-$$S_\mathrm{surf} = S_{N-1} + \min(D, 0).$$
+$$S_s = S_{N-1} + \min(D, 0).$$
 
-**Why.** The entropy rises towards the surface when a stable layer lies below the top cell. When the cells below cool, the line gets steeper, and it would warm the surface by $D\,T / c_p$ although no cell warms ($T$ \[K\] the temperature, $c_p$ \[J/kg/K\] the heat capacity). But the top cell loses its heat at the surface and mixes, so its surface cannot have a higher entropy than the cell. The rule does not read the sign of the surface flux.
+With `top_node = "limited"` a falling line is shortened near the lower edge of the entropy table ([Configuration](../How-to/configuration.md)). With `core_bc = "gradient"` the state holds its own surface gradient, which replaces the falling line. In every case the surface node is the top cell where the entropy rises, and never above it. `get_state` stops with a `RuntimeError` if the surface node of a result lies above its cell.
 
-**What it changes.** In mode 4 the surface node sets `T_magma`, which PROTEUS gives to the atmosphere module; the flux stays the prescribed one. In mode 1 it also sets the grey-body flux. The rule holds for both values of `top_node` ([Configuration](../How-to/configuration.md)) and for the `gradient` core. `get_state` stops with a `RuntimeError` if the surface node of a result lies above its cell.
+### Why the surface is never above its cell
+
+The entropy rises towards the surface when a stable layer lies below the top cell. When the cells below cool, the line gets steeper, and it would warm the surface by $D\,T / c_p$ although no cell warms ($T$ \[K\] the temperature, $c_p$ \[J/kg/K\] the heat capacity). But a top cell that loses its heat at the surface mixes, so its surface cannot have a higher entropy than the cell. The rule does not read the sign of the surface flux.
+
+In mode 4 the surface node sets `T_magma`, which PROTEUS gives to the atmosphere module; the flux stays the prescribed one. In mode 1 it also sets the grey-body flux.
 
 ### Known limit
 
-In a top cell that conducts and does not mix, close to radiative balance, the entropy does rise to the surface. The surface is then too cold by $T\,[1 - \exp(-\alpha g L / c_p)]$, with $\alpha$ \[1/K\] the thermal expansivity, $g$ \[m/s²\] the gravity and $L$ \[m\] the depth of the top cell centre. At $T$ = 1600 K and $L$ = 31 km this is 20 K for $\alpha$ = 4 × 10⁻⁵ 1/K and 24 K for 5 × 10⁻⁵ 1/K. It halves with the size of the cell. It needs a surface flux below $k \alpha g T / c_p$, about 0.003 W/m² for a conductivity $k$ of 4 W/m/K.
+The rule assumes that the top cell mixes. In a cell that only conducts the entropy can rise to the surface, and the surface node is then too cold:
 
-### Other codes and checks
+- Close to radiative balance the error is $T\,[1 - \exp(-\alpha g L / c_p)]$, with $\alpha$ \[1/K\] the thermal expansivity, $g$ \[m/s²\] the gravity and $L$ \[m\] the depth of the top cell centre. For $T$ = 1600 K, $L$ = 31.25 km, $g$ = 9.81 m/s² and $c_p$ = 1000 J/kg/K it is 19.5 K at $\alpha$ = 4 × 10⁻⁵ 1/K and 24 K at 5 × 10⁻⁵ 1/K. It halves when the cell is half as thick. It needs a surface flux below $k \alpha g T / c_p$, about 0.003 W/m² for a conductivity $k$ of 4 W/m/K.
+- When heat flows into the mantle through the surface, the top cell does not mix either. The error is then about $D\,T/c_p$ and grows with the flux.
+
+### Other codes
 
 Bower et al. (2018)[^cite-bower2018] (Eqs. 34 and 35) also take the temperature of the top cell, without an extension to the surface. The SPIDER code extends the line for both signs of $D$ ([Comparison with SPIDER](spider_comparison.md#surface-node)).
 
-[Surface boundary](../Validation/surface.md#a-top-cell-of-constant-entropy-over-cooling-cells) follows the surface over cooling cells and [measures the known limit](../Validation/surface.md#a-conductive-shell-in-radiative-balance). The [tutorial](../Tutorials/surface_temperature.md#5-the-surface-over-a-colder-cell) shows the rule in 1 run.
+**Where this is checked.** [Surface boundary](../Validation/surface.md#a-top-cell-of-constant-entropy-over-cooling-cells) follows the surface over cooling cells, [compares it with a coupled run](../Validation/surface.md#a-coupled-run-with-a-stable-layer) and [measures the known limit](../Validation/surface.md#a-conductive-shell-in-radiative-balance). The [tutorial](../Tutorials/surface_temperature.md#5-the-surface-temperature-in-the-flux-mode) shows the rule in 1 run.
 
 ## Prescribed surface temperature (mode 5)
 
