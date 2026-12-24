@@ -16,7 +16,7 @@ with $S$ the entropy of the cell, and $S_\mathrm{sol}$ and $S_\mathrm{liq}$ the 
 
 Which slope does a property have in a cell that sits exactly on the solidus or the liquidus? The slopes on the mushy side and on the pure side differ. Two parts of the solver need one value, and both take the pure side.
 
-**The JAX derivative of the lookups.** With the JAX Jacobian in use, CVODE solves each implicit time step with these derivatives. On a boundary the derivative of $\phi$ in $S$ is 0, so the temperature, the density, the heat capacity and $(\partial T/\partial P)_S$ have the slope of their pure-phase table.
+**The JAX derivative of the lookups.** With the JAX Jacobian in use, these derivatives enter the implicit time steps of CVODE. On a boundary the derivative of $\phi$ in $S$ is 0, so the temperature, the density, the heat capacity and $(\partial T/\partial P)_S$ have the slope of their pure-phase table.
 
 **The slope that links the core to the mantle.** The node at the core-mantle boundary (CMB) cools at the rate of the core. The boundary condition divides that rate by [`temperature_slope`](core_bc.md#the-entropy-slope-at-the-cmb-node) to get the entropy rate of the node. For the pure phase it uses the thermodynamic $T/c_p$, which can [differ from the slope of the table](core_bc.md#limits-of-the-slope-closure). On a boundary the pure phase has the weight $\tfrac{1}{2}$, and the two-phase temperature does not change on the pure side, so
 
@@ -29,7 +29,7 @@ with $T$ in K and $c_p$ in J kg$^{-1}$ K$^{-1}$ from the pure-phase table. A few
 **Limits.**
 
 - The rule holds where the computed $g$ is exactly 0 or 1. Rounding can give $g = 1$ also next to the liquidus, and at a few pressures the boundary entropies of the 2 codes differ in the last digit.
-- The slope on a boundary is the same for cooling and for heating. A node that cools through the liquidus has the slope of the mushy side as soon as the computed $g$ is below 1.
+- The slope on a boundary is the same for cooling and for heating. A node that cools through the liquidus has the slope of the mushy side while the computed $g$ lies between 0 and 1.
 - With a blend width of 0, which only a direct call can set, the blended properties and `temperature_slope` on a boundary are those of the mixture; the lookups keep the pure side. At table nodes and edges JAX has [its own rule](../Reference/api/aragog.jax.md#aragogjaxeos).
 
 **Where this is checked.** [Validation](../Validation/numerics.md#slopes-in-entropy-on-the-solidus-and-the-liquidus); try it in the [CMB tutorial](../Tutorials/cmb_closure.md).

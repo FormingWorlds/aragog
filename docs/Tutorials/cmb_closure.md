@@ -92,7 +92,7 @@ Path('cmb_closure.toml').write_text(config)
 
 ## 2. Compare the slope with $c_p/T$ at the CMB node
 
-The evaluator returns the blended temperature, its heat capacity and its slope at a pressure and an entropy. The melt coordinate $g$ is 0 at the solidus and 1 at the liquidus. The product $c_p (\partial T/\partial S)_P / T$ is the rate at which the node would cool, relative to the core, if the closure used $c_p/T$.
+The evaluator returns the blended temperature, its heat capacity and its slope at a pressure and an entropy. The melt coordinate $g$ is 0 at the solidus and 1 at the liquidus. The product $c_p (\partial T/\partial S)_P / T$ is the ratio of 2 entropy rates of the node: the rate if the closure used $c_p/T$, over the rate with the slope. In the mush it is also the rate at which the node would cool, relative to the core.
 
 ```python
 import numpy as np

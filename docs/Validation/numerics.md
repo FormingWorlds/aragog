@@ -639,7 +639,7 @@ In this section $S_b$ is the entropy of the boundary and $\Delta S = S_\mathrm{l
 
 **How we know the right answer.** The tables are bilinear in $P$ and $S$. The slope in $S$ inside a table cell therefore follows from its 4 nodes. The test computes it in NumPy from the raw nodes, without the Aragog lookup and without automatic differentiation.
 
-**Why it matters.** With the JAX Jacobian in use, CVODE solves each implicit time step with these derivatives. A wrong slope does not change the equations, but it can cost extra iterations or a smaller step while a cell sits on a boundary.
+**Why it matters.** With the JAX Jacobian in use, these derivatives enter the implicit time steps of CVODE. A wrong slope does not change the equations, but it can cost extra iterations or a smaller step while a cell sits on a boundary.
 
 ![Slope of the temperature in entropy around the solidus at 3 GPa and the liquidus at 8 GPa, from the raw tables and from JAX](../assets/validation/jax_phase_boundary_slope.svg#only-light){ width="80%" }
 ![Slope of the temperature in entropy around the solidus at 3 GPa and the liquidus at 8 GPa, from the raw tables and from JAX](../assets/validation/jax_phase_boundary_slope_dark.svg#only-dark){ width="80%" }

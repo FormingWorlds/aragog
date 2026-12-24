@@ -109,7 +109,8 @@ def test_core_module_rate_slope_at_a_phase_boundary_is_that_of_the_pure_phase(ed
     pure, mixed = _one_sided_slopes(rates, args[0], edge, float(args[2].P_basic[0]))
     assert abs(pure[2] - mixed[2]) > 0.5 * max(abs(pure[2]), abs(mixed[2]))
     slopes = np.asarray(jax.jacfwd(rates)(y[0]))
-    np.testing.assert_allclose(slopes, pure, rtol=1e-3, equal_nan=False)
+    assert np.isfinite(slopes).all()  # assert_allclose accepts a NaN or inf in both arrays
+    np.testing.assert_allclose(slopes, pure, rtol=1e-3)
 
 
 @pytest.mark.physics_invariant
