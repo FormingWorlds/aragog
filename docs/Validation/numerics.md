@@ -535,14 +535,14 @@ Which rule causes the gap in this run is not measured; near $96\text{ Myr}$ in t
 
 ## Time from the start of a call
 
-The solver gives the integrators the time since the start of the call, $\tau = t - t_\mathrm{start}$, and adds $t_\mathrm{start}$ where the physics needs the absolute time $t$ ([Nondimensionalisation layer](../Explanations/energy_equation.md#nondimensionalisation-layer)).
+The solver gives the integrators the time since the start of the call, $\tau = t - t_\mathrm{start}$, and adds $t_\mathrm{start}$ where the physics needs the absolute time $t$ ([Why the time counts from the start of the call](../Explanations/energy_equation.md#why-the-time-counts-from-the-start-of-the-call)).
 The 2 cases below check that the start time does not change the result of a call, and that the decay heat still follows the absolute time.
 
 ### A burst of short steps at a late start time
 
 **Why this check exists.** Neighbouring 64-bit numbers are $1.2 \times 10^{-7}$ yr apart near $10^9$ yr, and $9.5 \times 10^{-7}$ yr near $4.5 \times 10^9$ yr. After a sudden change of the mantle the solver takes steps as short as $10^{-9}$ yr. An integrator that counts the absolute time then gives successive steps the same time. The heat of such a step gets no weight in the energy integrals, and the end state changes with the start time.
 
-**What it tests.** A partly molten mantle on 60 nodes cools for 2 yr with a surface flux of $10^5$ W m$^{-2}$. The top cell then loses 50 J kg$^{-1}$ K$^{-1}$ of entropy at once, which starts a burst of short steps. The next call covers $2^{-6} = 0.016$ yr or 16 yr. The test repeats it from start times of $10^5$, $10^7$, $10^8$, $10^9$ and $4.5 \times 10^9$ yr. For comparison, it runs the same calls with the integrator on the absolute clock.
+**What it tests.** A partly molten mantle on 60 nodes cools for 2 yr with a surface flux of $10^5$ W m$^{-2}$. The top cell then loses 50 J kg$^{-1}$ K$^{-1}$ of entropy at once, which starts a burst of short steps. The next call lasts $2^{-6}$ yr (about 0.016 yr) or 16 yr. The test repeats it from start times of $10^5$, $10^7$, $10^8$, $10^9$ and $4.5 \times 10^9$ yr. For comparison, it runs the same calls with the integrator on the absolute clock.
 
 **How we know the right answer.** Nothing in this mantle depends on the absolute time: the surface flux is constant and there is no decay heat. The call from 0 yr is therefore the right answer for each start time. Three more calls from 0 yr, with each start entropy changed by at most 2 float spacings, give the round-off level.
 
@@ -553,11 +553,11 @@ The 2 cases below check that the start time does not change the result of a call
 
 **How to read the plot.** The upper panel shows the time since the start of the call after each of the first 260 accepted steps, for the call from $4.5 \times 10^9$ yr. With the time from the call start, each step moves the clock. On the absolute clock the elapsed time stays 0 for the first 219 steps, so its line starts later. The lower panel shows the largest temperature difference $\lvert\Delta T\rvert$ in any cell between a call on the absolute clock and the call from 0 yr, against the start time. The dotted lines are the round-off level for the 2 call lengths. With the time from the call start the difference is exactly 0 at each start time, so it is not on the log axis.
 
-The table gives the calls on the absolute clock. The energy gap is the change of the mantle heat minus the heat through its 2 boundaries, divided by the heat through the surface.
+The table gives the calls on the absolute clock. The energy gap is the change of the mantle heat minus the heat through its 2 boundaries, divided by the size of the heat through the surface.
 
 | Start time \[yr\] | Steps at a repeated time, of all steps (0.016 yr) | Largest $\lvert\Delta T\rvert$ after 0.016 yr \[K\] | Largest $\lvert\Delta T\rvert$ after 16 yr \[K\] | Energy gap after 0.016 yr | Energy gap after 16 yr |
 |---|---|---|---|---|---|
-| $10^5$ | 0 of 323 | $1.6 \times 10^{-7}$ | $3.7 \times 10^{-11}$ | $1.30 \times 10^{-4}$ | $1.52 \times 10^{-6}$ |
+| $10^5$ | 0 of 323 | $1.5 \times 10^{-7}$ | $3.7 \times 10^{-11}$ | $1.30 \times 10^{-4}$ | $1.52 \times 10^{-6}$ |
 | $10^7$ | 2 of 323 | $3.6 \times 10^{-6}$ | $3.5 \times 10^{-9}$ | $1.41 \times 10^{-4}$ | $1.52 \times 10^{-6}$ |
 | $10^8$ | 26 of 323 | $5.4 \times 10^{-7}$ | $9.6 \times 10^{-9}$ | $1.38 \times 10^{-4}$ | $1.59 \times 10^{-6}$ |
 | $10^9$ | 185 of 322 | $1.8 \times 10^{-4}$ | $3.3 \times 10^{-7}$ | $-7.5 \times 10^{-5}$ | $1.02 \times 10^{-6}$ |
@@ -571,23 +571,33 @@ With the time from the call start, no step repeats a time, and the energy gap is
     - Reference: the same call from 0 yr on the same machine
     - Tolerance: bitwise equality of the end state, the number of steps and the energy gap; no repeated step time. The absolute clock at $4.5 \times 10^9$ yr must repeat more than 100 times and miss the reference by more than 100 times the round-off level.
     - Test id: `tests/test_solver_call_time.py::test_a_burst_of_short_steps_is_the_same_at_each_start_time`. `::test_a_restart_gives_the_same_bits_at_each_start_time` compares the calls from 0, 2 and $4.5 \times 10^9$ yr on the SciPy path and on the 3 CVODE paths, with the step energies and all node times.
+    - Plot data: `tests/validation/data/solver_call_time_burst.json`, with its platform; the errors of the absolute clock are round-off and differ between platforms
     - Command: `pytest tests/test_solver_call_time.py -k "burst or restart"`
 
 ### The decay heat keeps the absolute time
 
 **Why this check exists.** Radiogenic heat falls with the absolute time. If the solver used the time since the call start for it, a nuclide would heat at the rate of the time 0. If it held the rate at the start of the call, a long call would heat too much.
 
-**What it tests.** Conduction and convection are off, and no heat passes the boundaries, so decay heat is the only source. One nuclide with a half-life of $10^3$ yr heats a mantle on 5 nodes at $6 \times 10^{-6}$ W kg$^{-1}$ from $4.5 \times 10^9$ yr. The call stops where the entropy of the first cell has changed by 50 J kg$^{-1}$ K$^{-1}$. The test compares the time of this stop, the length of the call and the decay heat of the call with the exact values.
+**What it tests.** Conduction and convection are off, and no heat passes the boundaries, so decay heat is the only source. One nuclide with a half-life of $10^3$ yr heats a mantle on 5 nodes at $6 \times 10^{-6}$ W kg$^{-1}$ from $4.5 \times 10^9$ yr. The call stops when the entropy of any cell has changed by 50 J kg$^{-1}$ K$^{-1}$. The test compares the time of this stop, the length of the call and the decay heat of the call with the exact values.
 
-**How we know the right answer.** Without transport each cell obeys $T\,\mathrm{d}S = H(t)\,\mathrm{d}t$, with the temperature $T$, the entropy $S$ and the heating rate $H$. With $H = H_0 e^{-\lambda\tau}$, the stop is at $\tau = -\ln(1 - \lambda Q/H_0)/\lambda$, where $\lambda$ is the decay constant and $Q = \int T\,\mathrm{d}S$ is the heat that the coldest cell needs. The test computes $Q$ from the equation-of-state tables with an independent quadrature.
+**How we know the right answer.** Without transport each cell obeys $T\,\mathrm{d}S = H\,\mathrm{d}t$, with the temperature $T$ \[K\], the entropy $S$ \[J kg$^{-1}$ K$^{-1}$\] and the heating rate $H$ \[W kg$^{-1}$\]. The rate falls as $H = H_0 e^{-\lambda\tau}$, where $H_0$ is the rate at the start of the call, $\tau$ the time since then and $\lambda = \ln 2 / (10^3\ \mathrm{yr})$. The coldest cell reaches the limit first. It needs the heat $Q = \int T\,\mathrm{d}S$ per kg, which the test computes from the equation-of-state tables with an independent quadrature. Setting $Q$ equal to the heat released since the start gives the stop at
+
+$$
+\tau = -\frac{1}{\lambda}\ln\left(1 - \frac{\lambda Q}{H_0}\right),
+$$
+
+with $Q/H_0$ converted from seconds to years.
 
 **Why it matters.** Decay heat drives the late evolution of a rocky mantle, over the same times where the clock error is largest.
 
-The check gives 1 stop time per integrator path, so it has no plot. A heating rate that stays at $H_0$ gives a stop more than 100 yr too early, far outside the tolerance.
+![Entropy change of the coldest cell against the time after the call start: the solver on the closed form with decaying heat, and the closed form with constant heat](../assets/validation/solver_call_time_decay.svg#only-light){ width="80%" }
+![Entropy change of the coldest cell against the time after the call start: the solver on the closed form with decaying heat, and the closed form with constant heat](../assets/validation/solver_call_time_decay_dark.svg#only-dark){ width="80%" }
+
+**How to read the plot.** The axes are the time after the start of the call and the entropy change $\Delta S$ of the coldest cell. The dots are the states of the solver with the JAX right-hand side. A pass means that the last dot lies where the solid line reaches the dotted limit. The dashed line shows heating that stays at $H_0$: it reaches the limit more than 100 yr too early, far outside the tolerance. The test makes the same check on all 4 integrator paths.
 
 ??? info "Test details"
     - Reference: the closed form above
-    - Tolerance: relative $10^{-4}$ of the elapsed time at the stop; relative $2 \times 10^{-3}$ of the decay heat of the call
+    - Tolerance: relative $10^{-4}$ of the elapsed time at the stop; relative $2 \times 10^{-3}$ of the decay heat of the call; relative $10^{-6}$ of the first heating rate that sets the step limit
     - Test id: `tests/test_solver_call_time.py::test_decay_heat_sets_the_absolute_time_of_an_entropy_cap`
     - Command: `pytest tests/test_solver_call_time.py -k decay`
 

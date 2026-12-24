@@ -181,18 +181,18 @@ Near the upper edge of a window, 5 cells is a large temperature step. On the PAL
 
     **A call that ends below the table.** A call whose returned states or energy trace hold a top basic-node or cell entropy below $S_\mathrm{min}$ is discarded. It is solved again as a refusal, so its state, time and energy trace stay at the call start. The WARNING names the time after the call start, and that entropy and the level as offsets from $S_\mathrm{min}$.
 
-    **Warnings.** The refusal WARNING says that the entropy is at or below the table minimum, leaves no level between it and the table minimum, falls at the table minimum, or falls too fast between the band and $S_\mathrm{min} + m/2$, also when the start rate is NaN. A floor stop at the call start, where the level lies within the root location error of the start, is a refusal with its own WARNING.
+    **Warnings.** The refusal WARNING says that the entropy is at or below the table minimum, leaves no level between it and the table minimum, falls at the table minimum, or falls too fast between the band and $S_\mathrm{min} + m/2$, also when the start rate is NaN. A stop that rounds to the start time of the call, where the level lies next to the start entropy, is a refusal with its own WARNING.
 
     **In PROTEUS, if the floor were on.** PROTEUS would treat a refused call as a failed attempt. Its retry ladder retries with half the span and an `atol` up to 5 times larger. That can then advance between $S_\mathrm{min} + 2 \times 10^{-6} m$ and $S_\mathrm{min} + m/2$, so under a drain that does not stop the surface entropy can come closer to $S_\mathrm{min}$ than $m/2$. At the table minimum a shorter span does not advance a falling start. When the ladder runs out, PROTEUS would keep the interior state of the previous step while the other modules advance, and stop the run at the third failure in a row.
 
 ### Root location limits
 
 ??? note "How exactly a stop lands on its level"
-    CVODE locates a root to a time tolerance of about $100\,u\,(|t| + |h|)$, with $u$ the unit roundoff, $t$ the time since the start of the call and $h$ the step. A stop can lie below its level by up to about $|dS/dt| \times 2.2 \times 10^{-14} \times (|t| + |h|)$, with $t$ and $h$ in yr. The start time of the call has no effect on it.
+    CVODE locates a root to a time tolerance of about $100\,u\,(|\tau| + |h|)$, with $u$ the unit roundoff, $\tau$ the time since the start of the call and $h$ the step. A stop can lie below its level by up to about $|dS/dt| \times 2.2 \times 10^{-14} \times (|\tau| + |h|)$, with $\tau$ and $h$ in yr. The start time of the call has no effect on it.
 
     A scipy event can stop on either side of its level.
 
-    For the 11-cell state of the floor tests under $10^6$ W m$^{-2}$, a stop 2.1 yr after the start of a call lay at these distances. They are the same for calls from 0, $10^9$ and $4.5 \times 10^9$ yr:
+    The table is for a mantle of 11 cells that all start 400 J kg$^{-1}$ K$^{-1}$ above the table minimum, cooled by $10^6$ W m$^{-2}$, with the floor 100 J kg$^{-1}$ K$^{-1}$ above the minimum. The call stops after 2.1 yr. The distances are the same for calls from 0, $10^9$ and $4.5 \times 10^9$ yr:
 
     | Integrator | Distance from the level (J kg$^{-1}$ K$^{-1}$) |
     |---|---|

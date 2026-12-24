@@ -50,7 +50,7 @@ The initial entropy IC is set from `hf_row['ini_entropy']` on the first call, an
 - `gravitational_acceleration = hf_row['gravity']`
 - `surface_pressure = hf_row['P_surf']` (bar -> Pa internal conversion)
 
-It then re-loads the previous S-field, calls `solver.solve()`, and packs the achieved `dt_actual` (the time from the call start to the last state) plus surface fluxes back into the wrapper's `Interior_t` state. The achieved `dt` may be shorter than the requested window when the SUNDIALS root function fires for `phi_step_cap`; PROTEUS's outer loop then advances `Time` by the achieved value rather than the requested one.
+It then re-loads the previous S-field, calls `solver.solve()`, and packs the achieved `dt_actual` plus surface fluxes back into the wrapper's `Interior_t` state. `dt_actual` is the time in years from the start of the call to the last state. It is shorter than the requested window when the SUNDIALS root function stops the call, for example for `phi_step_cap`. PROTEUS's outer loop then advances `Time` by the achieved value rather than the requested one. A stop so close to the start that `Time` could not change has `dt_actual = 0` and `status = 1` ([Why the time counts from the start of the call](energy_equation.md#why-the-time-counts-from-the-start-of-the-call)), and PROTEUS retries it.
 
 Solid-state mantle rheology (`[phase_solid.rheology]`), with stagnant-lid growth and temperature-dependent viscosity, is available in standalone Aragog runs only; the PROTEUS configuration has no key that enables it. See [Solid-state convection](solid_state_convection.md) for stagnant-lid boundary layer physics.
 

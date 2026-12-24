@@ -160,13 +160,51 @@ fig.tight_layout()
 fig.savefig("first_profiles.pdf")
 ```
 
-## 6. Use Aragog inside PROTEUS
+## 6. Continue the run at a later time
+
+A coupled model calls Aragog many times, and each call continues from the end of the one before. This example continues from the state above in 2 ways: with the planet at 0 yr and with the planet at 4.5 Gyr. The decay heat is off, because it depends on the age of the planet.
+
+```python
+import numpy as np
+
+solver.parameters.energy.radionuclides = False
+gradient = solver.get_current_dSdr_cmb()  # entropy gradient at the core-mantle boundary
+ends = []
+for start in (0.0, 4.5e9):  # years
+    solver.parameters.solver.start_time = start
+    solver.parameters.solver.end_time = start + 10.0
+    solver.initialize()
+    solver.set_initial_dSdr_cmb(gradient)
+    solver.set_initial_entropy(out.S_final)
+    solver.solve()
+    call, tau = solver.get_state(), solver.solution.tau
+    ends.append(call.S_final)
+    print(f"time {call.time:.1f} yr, dt_actual {call.dt_actual:.6g} yr, "
+          f"first output after {tau[1]:.3g} yr")
+print("largest difference:", np.abs(ends[1] - ends[0]).max(), "J/kg/K")
+```
+
+It prints:
+
+```text
+time 10.0 yr, dt_actual 10 yr, first output after 0.00244 yr
+time 4500000010.0 yr, dt_actual 10 yr, first output after 0.00244 yr
+largest difference: 0.0 J/kg/K
+```
+
+- `call.time` is the absolute time at the end of the call, and `call.dt_actual` is the length of the call. A coupled model adds `dt_actual` to its clock.
+- `solver.solution.t` holds the absolute times of the output states. `solver.solution.tau` holds the same times from the start of the call.
+- Use `tau` for the short times after the start: near 4.5 Gyr, neighbouring 64-bit numbers are $9.5 \times 10^{-7}$ yr apart.
+
+The 2 calls end in the same state, because the solver counts its time from the start of each call. [Why the time counts from the start of the call](../Explanations/energy_equation.md#why-the-time-counts-from-the-start-of-the-call) explains why, and [Time from the start of a call](../Validation/numerics.md#time-from-the-start-of-a-call) checks it.
+
+## 7. Use Aragog inside PROTEUS
 
 For a coupled atmosphere-interior simulation the configuration is built programmatically by the PROTEUS wrapper at `src/proteus/interior_energetics/aragog.py`. The wrapper drives `EntropySolver.set_initial_entropy()` from the previous step's profile, supplies the four-column external mesh file from Zalmoxis when `eos_method = 2`, and reads `SolverOutput` back into the PROTEUS `Interior_t` state. See [Standalone vs PROTEUS-integrated usage](../How-to/usage-paths.md) for the path comparison.
 
 For a coupled walkthrough (atmosphere + interior + outgassing), see the PROTEUS [usage guide](https://proteus-framework.org/PROTEUS/How-to/usage.html).
 
-## 7. Troubleshooting
+## 8. Troubleshooting
 
 **`status = -1` from `solve()`.** The solver hit an integration failure: typically the integrator collapsed its step size at a phase boundary or the EOS table was queried outside its $(P, S)$ domain. PROTEUS handles these via a retry ladder that calls `set_initial_dSdr_cmb` and a tolerance-relaxation setting. In standalone use, inspect `aragog.log` for the warning trail and consider enabling the SUNDIALS CVODE path with `solver_method = "cvode"` if `aragog --versions` reports `CVODE usable: yes`. `aragog run` writes the snapshot and exits 1 on this status; the Python API only sets it, and `SolverOutput.failed` is true.
 

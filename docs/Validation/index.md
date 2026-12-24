@@ -110,7 +110,14 @@ This tab lists the tests that compare Aragog with an independent result: a publi
 | Mixing flux | Moving front under the mixing-length eddy diffusivity | `tests/test_mixing_production_front.py::test_production_kappa_c_front_has_no_flux_in_pure_melt_and_no_step` | melt fraction exactly 1 at and above $g = 1.02$; continuity of $\phi$ and $\kappa_c$ in the entropy | exactly 0 between melt cells; largest step falls 8 to 12 times per 10 times smaller sweep step | [Mixing flux](mixing_flux.md#a-moving-front-under-the-mixing-length-eddy-diffusivity) |
 | Mixing flux | Switch weight on the mixing flux | `tests/test_mixing_face_flux_validation.py::test_the_mixing_flux_of_a_mush_takes_the_onset_weight` | $J_\mathrm{mix}$ linear in $\kappa_c$: $r$ times the unweighted flux, from a run at a fixed $\kappa_c$; exactly 0 on a stable face | relative $10^{-12}$ per face | [Mixing flux](mixing_flux.md#the-switch-weight-on-the-mixing-flux) |
 
-The command of a case is `pytest <test>`; the young-layer case, the surface-boundary cases, the 6 cases of [Tabulated core](core_tabulated.md), the surface-lid cases, the phase-transition case, the 5 cases of [Mixing flux](mixing_flux.md), the solid-rheology solver-wiring cases the 2 heated sub-solidus cases and the 2 cases of the time from the start of a call in [Numerics](numerics.md), and the saturating-activation, top-slope, 0-D stagnant-lid comparison, and internal-heating scaling cases in [Solid-state convection](solid_state_convection.md) each have a subsection with their reference, tolerance, test id and command, and the other cases are described by the prose of their linked section.
+The command of a case is `pytest <test>`, with the test identifier of the table. These cases have their own subsection with the reference, the tolerance, the test id and the command:
+
+- the young-layer, surface-boundary, surface-lid and phase-transition cases;
+- the 6 cases of [Tabulated core](core_tabulated.md) and the 5 cases of [Mixing flux](mixing_flux.md);
+- in [Numerics](numerics.md), the solid-rheology solver-wiring cases, the 2 heated sub-solidus cases and the 2 cases of the time from the start of a call;
+- in [Solid-state convection](solid_state_convection.md), the saturating-activation, top-slope, 0-D stagnant-lid comparison and internal-heating scaling cases.
+
+The prose of the linked section describes the other cases.
 
 `pytest -m reference_pinned` runs every case. The core-page tests need the SPIDER P-S tables (`ARAGOG_TEST_EOS_DIR`, [Build tests](../How-to/build_tests.md)); the stable-layer and Earth-budget cases take minutes.
 
