@@ -59,6 +59,30 @@ def test_a_stored_law_has_the_peak_of_the_search(centre):
 
 
 @pytest.mark.parametrize(
+    'log_ratio',
+    [
+        lambda x: 900.0 * (x - 1.0),
+        lambda x: -900.0 * x,
+        lambda x: -4.0 * jnp.tanh((x - 0.4995) / 0.002),
+    ],
+    ids=['next to the clear melt', 'next to the solid', 'on a steep step'],
+)
+def test_a_sharp_peak_is_found_from_the_stored_values_around_it(log_ratio):
+    """For the law x (1 - x) exp(log_ratio(x)) with a peak within 2 stored values of either end, or
+    on a step 0.002 wide, the flux at the peak of the stored law is that of the full search to the
+    accepted error."""
+
+    def law(x):
+        return x * (1.0 - x) * jnp.exp(log_ratio(x))
+
+    x = jnp.linspace(0.0, 1.0, phase.STORED_INTERVALS + 1)[:, None]
+    stored = jnp.stack([log_ratio(x), jnp.zeros_like(x)], axis=-1)
+    found = phase.peak_of_stored_law(stored, jnp.zeros(1))
+    exact = peak_melt_fraction(law, 1, xp=jnp)
+    np.testing.assert_allclose(law(found[None]), law(exact[None]), rtol=PEAK_ERROR)
+
+
+@pytest.mark.parametrize(
     'extreme',
     [
         {'viscosity_liquid': 0.99e-10},
