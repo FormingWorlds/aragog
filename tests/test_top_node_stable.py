@@ -136,20 +136,19 @@ def test_the_jax_node_keeps_a_nan(meshes, jax_nodes, mode):
 @example(below=3000.0, top=2000.0)
 @example(below=2495.0, top=2500.0)
 @example(below=2499.0, top=2498.0)
-def test_the_gradient_core_has_the_rule_on_its_own_start_state(gradient_solver, below, top):
-    """The start state of the 'gradient' core holds a surface gradient from the top 3 cells, which
-    can have the other sign than the top 2 cells. Over a cooler cell the surface node is the top
-    cell; else it follows that gradient, but never above the cell."""
+def test_the_gradient_core_has_the_rule_with_its_own_surface_gradient(
+    gradient_solver, below, top
+):
+    """The state of the 'gradient' core holds a surface gradient of its own, from the top 3 cells
+    at the start. The surface node follows it where it falls and is the top cell where it rises,
+    so a node that moves through a flat top does not jump."""
     s, mesh = gradient_solver, gradient_solver.evaluator.mesh
     S = _column(mesh, below, top)
     dSdr = mesh.d_dr_at_basic_nodes(S).ravel()
     cells, nodes = s._reconstruct_entropy(dSdr, S[-1])
     assert cells == pytest.approx(S, rel=1e-12)
     half_step = dSdr[-1] * (s._r_basic_flat[-1] - s._r_stag_flat[-1])
-    if top > below + 1e-6:
-        assert nodes[-1] == top
-    elif top < below:
-        assert nodes[-1] == (top + half_step if half_step < 0 else top)
+    assert nodes[-1] == (top + half_step if half_step < 0 else top)
     assert nodes[-1] <= top
 
 
@@ -168,6 +167,25 @@ def test_the_gradient_core_keeps_a_nan_gradient(gradient_solver):
     assert gradient_solver._reconstruct_entropy(dSdr, 2500.0)[1][-1] == 2500.0
     dSdr[-1] = np.nan
     assert np.isnan(gradient_solver._reconstruct_entropy(dSdr, 2500.0)[1][-1])
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('method', ['radau', 'cvode'])
+def test_the_gradient_core_passes_a_flat_top(method):
+    """A top cell above its neighbour cools through it while the surface gradient of the state
+    falls: a surface node that jumped there would hold both solvers at the crossing."""
+    p = _build_const_properties_parameters(n_nodes=8, end_time=5)
+    p.mesh.mass_coordinates, p.energy.convection = False, False
+    p.energy.solver_method, p.solver.max_steps_per_call = method, 1000
+    p.boundary_conditions.core_bc = 'gradient'
+    p.boundary_conditions.equilibrium_temperature = 2990.0
+    s = EntropySolver(p, entropy_eos=None)
+    s.initialize()
+    s.set_initial_entropy(np.array([2980.0] * 5 + [3000.0, 3001.0]))
+    s.solve()
+    S = s.get_state().S_final
+    assert s.solution.t[-1] == pytest.approx(5.0)
+    assert S[-1] < S[-2] and S[-2] == pytest.approx(3000.0, abs=0.1)
 
 
 def _solved(bc, value):
