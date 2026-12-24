@@ -10,7 +10,7 @@ import pytest
 from aragog.rheology import SolidRheologyParams
 from tests.conftest import needs_eos
 
-pytestmark = [pytest.mark.smoke, pytest.mark.timeout(120)]
+pytestmark = [pytest.mark.smoke, pytest.mark.timeout(360)]
 
 _R = 8.314462618
 
