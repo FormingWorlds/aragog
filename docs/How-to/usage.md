@@ -109,7 +109,7 @@ The fields are flat NumPy arrays except where noted.
 
 | Field | Unit | Description |
 |-------|------|-------------|
-| `T_magma` | K | Top basic-node temperature; the value passed to the atmosphere module in coupled runs |
+| `T_magma` | K | Top basic-node temperature ([how it follows from the top 2 cells](../Explanations/surface_bc.md#the-surface-node-in-modes-1-and-4)); the value passed to the atmosphere module in coupled runs |
 | `T_core` | K | Bottom staggered-node temperature (or the integrated `T_core` state in the `bower2018` and `core_module` modes) |
 | `Phi_global` | -- | Mass-weighted mean melt fraction (M_liq / M_mantle) |
 | `Phi_global_vol` | -- | Volume-weighted mean melt fraction (V_liq / V_mantle) |

@@ -77,6 +77,10 @@ At the CMB node SPIDER takes the mixing-length eddy diffusivity of the node abov
 At the surface node SPIDER takes the eddy diffusivity of the node below, and Aragog evaluates the law at the surface node itself.
 With $w = 0$ and the default $D = 0$, Aragog has the SPIDER switch except at the 2 boundary nodes; see [Heat transport](heat_transport.md#the-hard-switch-and-the-convective-threshold).
 
+### Surface node
+
+SPIDER (`bc.c`, `energy.c`) extends the line through the top 2 cells to the surface for both signs of the entropy gradient. Aragog does this only where the entropy falls towards the surface. Above a stable layer it gives the surface the entropy of the top cell, so the 2 codes differ there by about $D\,T/c_p$ in the surface temperature ([The surface node in modes 1 and 4](surface_bc.md#the-surface-node-in-modes-1-and-4)).
+
 ### Mixing flux
 
 Both codes use Eq. 9 of Bower et al. (2018)[^cite-bower2018] with the temperature of the fusion curve, the mean of the solidus and liquidus temperatures. SPIDER (`GetMixingHeatFlux`, `energy.c:267-328`) writes $\Delta S_\mathrm{fus}\,\partial\phi/\partial r$ as the bracket $\partial S/\partial r - (\phi\,\partial S_\mathrm{liq}/\partial P + (1-\phi)\,\partial S_\mathrm{sol}/\partial P)\,\partial P/\partial r$, with $\phi$ at the face, and multiplies the flux by the phase-boundary weight $\mathrm{smth}$ of the face. Aragog takes $\partial\phi/\partial r$ from the melt fractions of the 2 cells next to the face and applies no phase-boundary weight; at $w > 0$ its $\kappa_c$ carries only the onset weight $r$ of the [switch](mixing_length.md#no-eddy-flux-on-a-stable-face). The 2 forms are equal in the continuum; on a mesh they differ next to a phase boundary, where the tanh weight of the bracket form turns the flux on at a face while the cell above is still melt, and it carries a flux between 2 cells of pure melt ($g \ge 1.02$) ([Why the flux uses the cell melt fractions](two_phase_flow.md#why-the-flux-uses-the-cell-melt-fractions)).

@@ -4,7 +4,9 @@
 
 This page checks the prescribed surface temperature, `outer_boundary_condition = 5`: the surface of the mantle is held at a fixed temperature, and the solver works out how much heat leaves through it (see [Surface boundary conditions](../Explanations/surface_bc.md)). Validation here means that we run Aragog on a case where the right answer is known from a textbook solution or from a convergence law, and check that Aragog gives that answer. If this boundary condition were wrong, every run with a fixed surface temperature would lose heat at the wrong rate, and its interior temperature and lid thickness would be wrong. Each case below says why the check exists, what it tests, how we know the right answer and why it matters, then shows a plot and the test details.
 
-All cases use the constant-properties mode: thermal conductivity $k$ = 4 W/m/K, density $\rho$ = 4000 kg/m³ times heat capacity $c_p$ = 1000 J/kg/K, $\rho c_p$ = 4 × 10⁶ J/m³/K, so the thermal diffusivity is $\kappa = k / (\rho c_p)$ = 10⁻⁶ m²/s. The outer radius is 6371 km, the mesh is uniform in radius, no heat crosses the bottom of the shell, and the floor of the eddy diffusivity (`kappah_floor`) is 0. The tests drive the solver's own right-hand side with SciPy, so they test the same code a run uses.
+2 further cases check the surface node of the flux modes 1 and 4, whose temperature follows from the top 2 cells ([The surface node in modes 1 and 4](../Explanations/surface_bc.md#the-surface-node-in-modes-1-and-4)). In a PROTEUS run this temperature is `T_magma`, which the atmosphere module reads. A wrong rule would warm or cool the atmosphere although the mantle does not change.
+
+The cases with a prescribed surface temperature use the constant-properties mode: thermal conductivity $k$ = 4 W/m/K, density $\rho$ = 4000 kg/m³ times heat capacity $c_p$ = 1000 J/kg/K, $\rho c_p$ = 4 × 10⁶ J/m³/K, so the thermal diffusivity is $\kappa = k / (\rho c_p)$ = 10⁻⁶ m²/s. The outer radius is 6371 km, the mesh is uniform in radius, no heat crosses the bottom of the shell, and the floor of the eddy diffusivity (`kappah_floor`) is 0. The tests drive the solver's own right-hand side with SciPy, so they test the same code a run uses.
 
 ## A heated shell in steady state
 
@@ -12,7 +14,7 @@ All cases use the constant-properties mode: thermal conductivity $k$ = 4 W/m/K, 
 
 **What it tests.** A mantle shell from 3480 km to 6371 km radius is heated uniformly, $H$ = 3.4 × 10⁻¹³ W/kg, with the surface held at $T_s$ = 1000 K and convection off. The test finds the steady state, where heating and heat loss balance, on 50, 100 and 200 cells. It checks the surface heat flux and the temperature in every cell.
 
-**How we know the right answer.** Conduction with uniform heating $H$ \[W/kg\] in a sphere or spherical shell has the general steady solution $T = -\rho H r^2 / (6k) + c_1 / r + c_2$ (Turcotte and Schubert 2014, section 4.9, eq. 4.40, p. 177). Choosing the constants for no flux at the inner radius $r_\mathrm{in}$ and $T_s$ at the outer radius $r_\mathrm{out}$ gives the shell form
+**How we know the right answer.** Conduction with uniform heating $H$ \[W/kg\] in a sphere or spherical shell has the general steady solution $T = -\rho H r^2 / (6k) + c_1 / r + c_2$ (Turcotte and Schubert (2014)[^cite-turcotte2014], section 4.9, eq. 4.40, p. 177). Choosing the constants for no flux at the inner radius $r_\mathrm{in}$ and $T_s$ at the outer radius $r_\mathrm{out}$ gives the shell form
 
 $$T(r) = T_s + \frac{\rho H}{6k}\left(r_\mathrm{out}^2 - r^2\right) + \frac{\rho H r_\mathrm{in}^3}{3k}\left(\frac{1}{r_\mathrm{out}} - \frac{1}{r}\right),$$
 
@@ -80,6 +82,52 @@ and all heat made in the shell leaves through the surface: the surface heat flux
     - Test id: `tests/test_entropy_bc5_validation.py::test_the_convecting_shell_converges_with_second_order`
     - Command: `pytest tests/test_entropy_bc5_validation.py -k convecting` (add `--validation-plots` to write the plot pair)
 
+## A top cell of constant entropy over cooling cells
+
+**Why this check exists.** The surface node could follow the cell below the top one. A line through the top 2 cells, extended to the surface, warms the surface when only the cell below cools. The atmosphere then reads a rising `T_magma` in a cooling mantle.
+
+**What it tests.** A mantle column of 23 cells starts at the entropy $S$ = 3300 J/kg/K everywhere. Every cell below the top one then loses heat, so that its entropy falls by 5 × 10⁻³ J/kg/K per year. The top cell exchanges no heat: there is no surface flux and no conduction, and convection stops because the layer below is stable. The test runs the solver for 8 durations up to 2000 years on the EOS tables and reads `T_magma`.
+
+**How we know the right answer.** At fixed pressure the temperature changes only with the entropy, $dT = (T/c_p)\,dS$, with $c_p$ the heat capacity. The top cell keeps its entropy, so its surface keeps its temperature.
+
+**Why it matters.** Such a stable layer forms in coupled runs when melt and crystals separate below the top cell. The surface temperature then sets the heat loss of the planet.
+
+![Entropy change of the top 2 cells, and warming of the surface in Aragog and with an extended line, against time](../assets/validation/surface_node_stable_layer.svg#only-light){ width="80%" }
+![Entropy change of the top 2 cells, and warming of the surface in Aragog and with an extended line, against time](../assets/validation/surface_node_stable_layer_dark.svg#only-dark){ width="80%" }
+
+**How to read the plot.** Top: the entropy change $\Delta S$ since the start. The top cell stays at 0 and the cell below falls. Bottom: the change $\Delta T$ of the surface temperature. The Aragog points must stay at 0; their tolerance of 10⁻³ K is too small to see. The dashed line is the surface that the extended line would give. It is 0.85 K too warm after 2000 years.
+
+??? info "Test details"
+    - Reference: closed form, $dT = (T/c_p)\,dS$ at fixed pressure with $dS = 0$.
+    - Tolerance: 10⁻³ K at each of the 8 durations; entropy of the top cell constant to 10⁻⁶ J/kg/K.
+    - Discrimination: the extended line misses the target by $D\,T/c_p$ (checked to 1 %), at least 0.1 K, 100 times the tolerance.
+    - Test id: `tests/test_top_node_validation.py::test_the_surface_keeps_its_temperature_while_the_cell_below_cools`
+    - Command: `pytest tests/test_top_node_validation.py -k cell_below_cools` (add `--validation-plots` to write the plot pair)
+
+## A conductive shell in radiative balance
+
+**Why this check exists.** The rule for the surface node assumes that the top cell mixes. This case measures the error where the cell only conducts, so that a user knows its size. An error that does not shrink with the cell would show a fault in the rule.
+
+**What it tests.** A solid shell 250 km thick has the same temperature everywhere, 1600 K, and radiates to surroundings of 1600 K. The exact surface temperature is 1600 K and no heat flows. The test puts this state on 4, 8, 16 and 32 cells and reads the temperature of the surface node.
+
+**How we know the right answer.** Along an isotherm the entropy rises upwards by $dS/dr = \alpha g$, with $\alpha$ = 4 × 10⁻⁵ 1/K the thermal expansivity and $g$ = 9.81 m/s² the gravity. A surface at the entropy of the top cell, whose centre lies at the depth $L$, is therefore at $T \exp(-\alpha g L / c_p)$, with $c_p$ = 1000 J/kg/K. The tables of this case have constant $\alpha$, $c_p$ and density, so this law is exact.
+
+**Why it matters.** It gives the size of the error in an old, solid planet close to radiative balance.
+
+![Error of the surface temperature against the depth of the top cell centre, with the exact law](../assets/validation/surface_node_conductive_shell.svg#only-light){ width="80%" }
+![Error of the surface temperature against the depth of the top cell centre, with the exact law](../assets/validation/surface_node_conductive_shell_dark.svg#only-dark){ width="80%" }
+
+**How to read the plot.** The surface temperature minus 1600 K against the depth $L$ of the top cell centre. The Aragog points must lie on the line of the exact law. They approach 0 as the cells get smaller. The open squares are the surface from a line through the top 2 cells, which is exact in this state.
+
+**Known limit.** The surface is 19.5 K too cold for $L$ = 31 km. The error halves with the cell. It needs a surface flux below about 0.003 W/m²; at larger fluxes the entropy falls towards the surface.
+
+??? info "Test details"
+    - Reference: closed form $T \exp(-\alpha g L / c_p)$ for an isothermal hydrostatic shell with constant properties.
+    - Tolerance: 1 % of the error on each grid; ratio of the errors 2.00 ± 2 % for each halving of the cell.
+    - Discrimination: a line through the top 2 cells gives the shell temperature to 0.01 K, outside the tolerance of the law by a factor of at least 90.
+    - Test id: `tests/test_top_node_validation.py::test_a_conductive_shell_in_radiative_balance_has_a_cold_surface_of_first_order`
+    - Command: `pytest tests/test_top_node_validation.py -k radiative_balance` (add `--validation-plots` to write the plot pair)
+
 ## Note: stagnant-lid benchmark states
 
 This comparison is not a test of this repository, so it is not one of the numbered cases above. Stagnant-lid scaling benchmarks hold the surface at 273 K, and the tools that make them set the half-cell conduction $k (T_{N-1} - T_s) / (\Delta r / 2)$ through the surface outside the solver. A run outside this repository on 8 stored benchmark states (5 of an internal-heating benchmark, 3 of a yield-stress benchmark), with `outer_boundary_condition = 5` and the eddy-diffusivity floor off as in the benchmarks, gives the numbers below:
@@ -90,6 +138,4 @@ This comparison is not a test of this repository, so it is not one of the number
 
 No test in this repository asserts these numbers yet.
 
-## References
-
-- Turcotte, D. L., & Schubert, G. (2014). *Geodynamics* (3rd ed.). Cambridge University Press. ISBN 978-1-107-00653-9.
+[^cite-turcotte2014]: D. L. Turcotte, G. Schubert, *[Geodynamics](https://doi.org/10.1017/CBO9780511843877)*, 3rd edition, Cambridge University Press, 2014. [SciX](https://scixplorer.org/abs/2014geod.book.....T/abstract).

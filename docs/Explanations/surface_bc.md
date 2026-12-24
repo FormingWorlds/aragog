@@ -14,6 +14,34 @@ The setting `outer_boundary_condition` in `[boundary_conditions]` picks the mode
 
 Here $\varepsilon$ is the emissivity, $\sigma$ the Stefan-Boltzmann constant, $T_\mathrm{top}$ the temperature of the surface node and $T_\mathrm{eq}$ the equilibrium temperature. With `subgrid_lid = true` (mode 1 only), a crust thinner than the top cell sits on the surface and the grey body radiates from the crust surface; see [Surface lid](surface_lid.md). The [UTBL parameterisation](../How-to/utbl-parameterisation.md) only acts in mode 1, and the lid refuses it. PROTEUS uses mode 4 (or mode 1); it does not use mode 5.
 
+## The surface node in modes 1 and 4
+
+Which temperature does Aragog give the surface when it sets the flux and not the temperature?
+
+**Short answer.** The surface gets an entropy from the top 2 cells, and the equation of state turns it into a temperature at the surface pressure. Where the entropy falls towards the surface, Aragog extends the line through the 2 cells. Where it rises, the surface gets the entropy of the top cell. The surface is therefore never above its cell in entropy.
+
+Let $S_{N-1}$ be the entropy of the top cell and $S_{N-2}$ that of the cell below it \[J/kg/K\]. The line through the 2 cell centres changes by
+
+$$D = \frac{r}{2}\,(S_{N-1} - S_{N-2})$$
+
+from the top cell centre to the surface. Here $r$ is the width of the top cell divided by the distance between the 2 centres. The entropy of the surface node is
+
+$$S_\mathrm{surf} = S_{N-1} + \min(D, 0).$$
+
+**Why.** The entropy rises towards the surface when a stable layer lies below the top cell. When the cells below cool, the line gets steeper, and it would warm the surface by $D\,T / c_p$ although no cell warms ($T$ \[K\] the temperature, $c_p$ \[J/kg/K\] the heat capacity). But the top cell loses its heat at the surface and mixes, so its surface cannot have a higher entropy than the cell. The rule does not read the sign of the surface flux.
+
+**What it changes.** In mode 4 the surface node sets `T_magma`, which PROTEUS gives to the atmosphere module; the flux stays the prescribed one. In mode 1 it also sets the grey-body flux. The rule holds for both values of `top_node` ([Configuration](../How-to/configuration.md)) and for the `gradient` core. `get_state` stops with a `RuntimeError` if the surface node of a result lies above its cell.
+
+### Known limit
+
+In a top cell that conducts and does not mix, close to radiative balance, the entropy does rise to the surface. The surface is then too cold by $T\,[1 - \exp(-\alpha g L / c_p)]$, with $\alpha$ \[1/K\] the thermal expansivity, $g$ \[m/s²\] the gravity and $L$ \[m\] the depth of the top cell centre. At $T$ = 1600 K and $L$ = 31 km this is 20 K for $\alpha$ = 4 × 10⁻⁵ 1/K and 24 K for 5 × 10⁻⁵ 1/K. It halves with the size of the cell. It needs a surface flux below $k \alpha g T / c_p$, about 0.003 W/m² for a conductivity $k$ of 4 W/m/K.
+
+### Other codes and checks
+
+Bower et al. (2018)[^cite-bower2018] (Eqs. 34 and 35) also take the temperature of the top cell, without an extension to the surface. The SPIDER code extends the line for both signs of $D$ ([Comparison with SPIDER](spider_comparison.md#surface-node)).
+
+[Surface boundary](../Validation/surface.md#a-top-cell-of-constant-entropy-over-cooling-cells) follows the surface over cooling cells and [measures the known limit](../Validation/surface.md#a-conductive-shell-in-radiative-balance). The [tutorial](../Tutorials/surface_temperature.md#5-the-surface-over-a-colder-cell) shows the rule in 1 run.
+
 ## Prescribed surface temperature (mode 5)
 
 The solver works with the specific entropy $S$ \[J/kg/K\], not with the temperature $T$ \[K\]. Mode 5 must therefore turn a prescribed temperature into an entropy and an entropy gradient at the surface node.
@@ -77,3 +105,5 @@ The solver takes $\Delta r / 2 = \Delta\xi / (2\, \mathrm{d}\xi/\mathrm{d}r)$, w
 - The JAX right-hand side takes the surface entropy and the half cell as `S_surf` and `surf_dr_half` of `BoundaryParams` with `outer_bc_type = 5`, and applies the same gradient, with the temperature of the surface node at `S_surf` in place of $T_s$. `S_surf` alone sets the surface temperature: the right-hand side does not read `outer_bc_value`, so a new temperature needs a new `S_surf`. `solve_entropy` and the factory refuse a stale `outer_bc_value`; a direct call of the right-hand side does not. `EntropySolver.surface_temperature_bc` gives the surface entropy, the surface temperature (`outer_bc_value`) and the half cell; build `BoundaryParams` again after a change of `outer_boundary_value`. `BoundaryParams` refuses type 5 without a finite `S_surf` and a positive finite `outer_bc_value` and `surf_dr_half`.
 
 **Where this is checked.** [Surface boundary](../Validation/surface.md) compares mode 5 with a steady heated shell, a cooling half space, and a grid-convergence study with convection, notes the comparison on the stored states of the stagnant-lid benchmarks, and the [tutorial](../Tutorials/surface_temperature.md) repeats the half-space case step by step.
+
+[^cite-bower2018]: D. J. Bower, P. Sanan, A. S. Wolf, *[Numerical solution of a non-linear conservation law applicable to the interior dynamics of partially molten planets](https://doi.org/10.1016/j.pepi.2017.11.004)*, Physics of the Earth and Planetary Interiors, 274, 49-62, 2018. [SciX](https://scixplorer.org/abs/2018PEPI..274...49B/abstract).
