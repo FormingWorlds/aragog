@@ -17,7 +17,7 @@ import pytest
 from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
-from aragog.separation import check_single_peak
+from aragog.separation import PEAK_ERROR, check_single_peak, peak_melt_fraction
 from aragog.solver.entropy_solver import SECS_PER_YEAR
 from aragog.solver.entropy_state import _spider_get_smoothing
 from tests.conftest import assert_legend_clear, entropy_eos_jax, needs_eos, opaque_legend
@@ -391,6 +391,91 @@ def test_the_jax_factory_replaces_the_peak_of_another_law(rheology, drag, stored
         np.testing.assert_array_equal(found, searched)
     off = module.PhaseParams.from_parameters(s.parameters, grav_sep=False)
     assert module.with_separation_peak(other, eos, off).separation_peak is None
+
+
+@pytest.mark.parametrize(
+    ('rheology', 'drag'), [(False, 'mixture'), (True, 'melt'), (True, 'mixture')]
+)
+def test_a_rate_takes_3_values_of_the_law_at_each_face(rheology, drag):
+    """A rate and a Jacobian of the CVODE path evaluate the law of a face at the peak and at the
+    2 cells only, also where the law follows the solid viscosity of the state."""
+    pytest.importorskip('jax')
+    import aragog.jax.phase as module
+    from aragog.solver.cvode_jax import build_jax_rhs_and_jacobian, clear_jit_cache
+    from tests.test_cmb_closure_ledger import _jax_args
+
+    s = _separation_solver(rheology=rheology)
+    s.parameters.phase_mixed.separation_viscosity = drag
+    s.initialize()
+    surface = s.parameters.boundary_conditions
+    surface.outer_boundary_condition, surface.outer_boundary_value = 4, 100.0
+    eos, _, mesh, walls, heating, _ = _jax_args(s)
+    params = module.PhaseParams.from_parameters(s.parameters)
+    scales = s._build_nondim_scales()
+    clear_jit_cache()
+    rhs, jac = build_jax_rhs_and_jacobian(eos, params, mesh, walls, heating, scales)[:2]
+    values, law_of = [], module.separation_law
+
+    def counted(*args):
+        law = law_of(*args)
+        return lambda x: values.append(x.shape[0]) or law(x)
+
+    y = _profile(s, np.linspace(0.3, 0.9, s._n_stag)) / scales.state_scale
+    n = scales.n
+    with patch.object(module, 'separation_law', counted):
+        assert rhs(0.0, y, np.empty(n)) == 0
+        assert sum(values) == 3
+        assert jac(0.0, y, None, np.empty((n, n))) == 0
+    assert sum(values) == 6
+
+
+@pytest.mark.parametrize(
+    ('transition', 'width', 'smoothing', 'error'),
+    [
+        ({'width': 0.2, 'melt_fraction': 0.4}, 0.01, 'tanh', 1e-9),
+        ({'width': 0.05, 'melt_fraction': 0.7}, 0.01, 'tanh', 1e-9),
+        ({'width': 0.1, 'melt_fraction': 0.5}, 0.0, 'cubic_hermite', 1e-9),
+        ({'width': 0.2, 'melt_fraction': 0.7}, 0.01, 'tanh', PEAK_ERROR),
+    ],
+)
+def test_the_stored_law_has_the_peak_of_the_law(transition, width, smoothing, error):
+    """The peak from the stored law is the peak of the full search for solids of 1e2 to 1e42 Pa s,
+    at every face where the melt is lighter: the melt fractions differ by at most the last
+    spacing of the search, and the flux by a relative 1e-9. Where the transition puts the peak
+    next to the clear melt, the flux keeps the accepted error of the peak."""
+    pytest.importorskip('jax')
+    import jax
+    import jax.numpy as jnp
+
+    import aragog.jax.phase as module
+
+    s = _separation_solver(rheology=True, transition=transition)
+    s.parameters.phase_mixed.matprop_smooth_width = width
+    s.parameters.phase_mixed.phase_smoothing = smoothing
+    params = module.PhaseParams.from_parameters(s.parameters)
+    eos, mesh = entropy_eos_jax(), module.MeshArrays.from_numpy_mesh(s.evaluator.mesh)
+    stored = module.with_separation_peak(mesh, eos, params).separation_table
+    n = s._n_stag - 1
+
+    @jax.jit
+    def both(log10_eta):
+        law = module.separation_law(eos, params, mesh, log10_eta)
+        peaks = jnp.stack(
+            [
+                peak_melt_fraction(law, n, xp=jnp),
+                module.peak_of_stored_law(stored, log10_eta),
+            ]
+        )
+        return peaks, law(peaks)
+
+    lighter = 0
+    for log10_eta in np.arange(2.0, 42.0, 0.25):
+        peaks, flux = map(np.asarray, both(log10_eta + 0.25 * np.arange(n) / n))
+        rises = flux[0] > 0.0
+        lighter += rises.sum()
+        assert np.abs(peaks[1] - peaks[0])[rises].max() <= 2.0**-16
+        assert np.abs(flux[1] / flux[0] - 1.0)[rises].max() <= error
+    assert lighter >= 160 * n // 2
 
 
 @pytest.mark.reference_pinned
