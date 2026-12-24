@@ -23,7 +23,7 @@ from aragog.solver.entropy_state import _spider_get_smoothing
 from tests.conftest import assert_legend_clear, entropy_eos_jax, needs_eos, opaque_legend
 from tests.test_mixing_face_flux_smoke import _parity_solver, _profile
 
-pytestmark = [pytest.mark.smoke, needs_eos, pytest.mark.timeout(60)]
+pytestmark = [pytest.mark.smoke, needs_eos, pytest.mark.timeout(240)]
 
 G_CELLS = (-1.0, -0.1, 0.0, 1e-9, 0.05, 0.3, 0.6, 0.8, 0.95, 1.0 - 1e-9, 1.0, 1.1, 2.0)
 

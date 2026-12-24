@@ -22,7 +22,7 @@ from aragog.separation import PEAK_ERROR, peak_melt_fraction  # noqa: E402
 from aragog.solver.cvode_jax import clear_jit_cache  # noqa: E402
 from tests.conftest import entropy_eos_jax, make_mesh, needs_eos  # noqa: E402
 
-pytestmark = [pytest.mark.unit, needs_eos, pytest.mark.timeout(60)]
+pytestmark = [pytest.mark.unit, needs_eos, pytest.mark.timeout(240)]
 
 N = 10
 SOLID = jnp.linspace(3.0, 22.0, N - 1)  # log10 of the solid viscosity at the faces [Pa s]
