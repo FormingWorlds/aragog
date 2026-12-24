@@ -66,6 +66,7 @@ from aragog.eos.entropy import EntropyEOS
 from aragog.eos.entropy_phase import EntropyPhaseEvaluator
 from aragog.parser import Parameters, read_structure_file
 from aragog.rheology import R_GAS as _R_GAS
+from aragog.separation import check_no_missing_phase, check_single_peak
 from aragog.solver.boundary import BoundaryConditions
 from aragog.solver.cvode import CVODE as _cvode
 from aragog.solver.cvode import IMPORT_ERROR as _CVODE_IMPORT_ERROR
@@ -430,20 +431,14 @@ def _validate_eos_radius_range(mesh_params) -> None:
         )
 
 
-def _phase_prop_float(raw, default):
-    """Convert a phase-property config value to float.
+def _phase_prop_float(raw) -> float | None:
+    """Convert a phase-property config value to float, or return None if that fails.
 
     Parameters
     ----------
     raw
         Value from _PhaseParameters: a plain float (from PROTEUS) or
         a string expression with an .eval() method (legacy .cfg parser).
-    default
-        Fallback if conversion fails entirely.  None means no fallback.
-
-    Returns
-    -------
-    float or None
     """
     try:
         return float(raw)
@@ -452,8 +447,15 @@ def _phase_prop_float(raw, default):
     try:
         return float(raw.eval())
     except Exception:
-        pass
-    return default
+        return None
+
+
+def _viscosity(raw, setting: str) -> float:
+    """Configured viscosity [Pa s]; a ``ValueError`` names ``setting`` if it is not a number."""
+    value = None if isinstance(raw, bool) else _phase_prop_float(raw)
+    if value is None:
+        raise ValueError(f'{setting} must be a number in Pa s, got {raw!r}')
+    return value
 
 
 def _resolve_step_cap(raw: float | None) -> float:
@@ -2337,11 +2339,11 @@ class EntropySolver:
         # Values can be plain floats (from PROTEUS) or string expressions
         # (from Aragog's legacy .cfg parser with .eval()).  Try float()
         # first; fall back to .eval() for legacy strings.
-        phase_kwargs['viscosity_solid'] = _phase_prop_float(
-            self.parameters.phase_solid.viscosity, 1e21
+        phase_kwargs['viscosity_solid'] = _viscosity(
+            self.parameters.phase_solid.viscosity, 'phase_solid.viscosity'
         )
-        phase_kwargs['viscosity_liquid'] = _phase_prop_float(
-            self.parameters.phase_liquid.viscosity, 1e-1
+        phase_kwargs['viscosity_liquid'] = _viscosity(
+            self.parameters.phase_liquid.viscosity, 'phase_liquid.viscosity'
         )
         # Width of the property blend at the solidus and liquidus (SPIDER get_smoothing).
         phase_kwargs['matprop_smooth_width'] = float(
@@ -2351,10 +2353,10 @@ class EntropySolver:
                 MATPROP_SMOOTH_WIDTH_DEFAULT,
             )
         )
-        cond_s = _phase_prop_float(self.parameters.phase_solid.thermal_conductivity, None)
+        cond_s = _phase_prop_float(self.parameters.phase_solid.thermal_conductivity)
         if cond_s is not None:
             phase_kwargs['thermal_conductivity_solid'] = cond_s
-        cond_l = _phase_prop_float(self.parameters.phase_liquid.thermal_conductivity, None)
+        cond_l = _phase_prop_float(self.parameters.phase_liquid.thermal_conductivity)
         if cond_l is not None:
             phase_kwargs['thermal_conductivity_liquid'] = cond_l
 
@@ -2420,7 +2422,6 @@ class EntropySolver:
             mlt_switch_width=energy.mlt_switch_width,
             cmb_from_node_1=self.parameters.boundary_conditions.inner_boundary_condition
             in (2, 3),
-            bottom_up_grav_sep=getattr(energy, 'bottom_up_grav_sep', True),
             phase_smoothing=getattr(energy, 'phase_smoothing', 'tanh'),
         )
         self._mass_flat = self.state.cell_density * self._volume_flat  # [kg] of each cell
@@ -2437,6 +2438,7 @@ class EntropySolver:
         # integrand.
         self._check_eos_floors()
         self._validate_rheology_setup()
+        self._check_separation_law()
 
         self._sync_top_node()
 
@@ -2462,6 +2464,65 @@ class EntropySolver:
         self._t_ref_yr = 1e5 / SECS_PER_YEAR  # time0 [yr]; Aragog convention, not SPIDER
         self._r_ref = 6.371e7  # radius0 [m]
         self._dSdr_ref = self._S_ref / self._r_ref  # [J/kg/K/m]
+
+    def _check_separation_law(self, eta_solid: npt.NDArray | None = None) -> None:
+        """Refuse a separation flux that has more than 1 peak in the melt fraction.
+
+        ``initialize`` checks the law of the tables at the configured viscosities. With solid
+        rheology and ``separation_viscosity = 'mixture'`` the law follows the solid viscosity of
+        the state. It keeps 1 peak for every solid that is not softer than the melt if the
+        rheological transition has its centre at a melt fraction of at most 0.7 and a width of
+        0.05 to 0.2, so ``initialize`` checks these limits and ``get_state`` the output state.
+        This holds for ``phi_visc_single`` up to 0.5, which is not checked, and for density
+        contrasts of solid and melt outside 0.88 to 0.95 kg/m^3.
+
+        Parameters
+        ----------
+        eta_solid : ndarray, shape (n_basic,), optional
+            Viscosity of the solid in the output state [Pa s]; None for the check at setup.
+
+        Raises
+        ------
+        ValueError
+            From :func:`aragog.separation.check_single_peak`; with the mixture drag also for a
+            transition width that is below 0.002 or not finite, for a configured solid viscosity
+            that is not finite and positive, and for a state or a setting outside the limits above.
+        """
+        phase = self.state.phase_basic
+        if not self.state._grav_sep or phase._const_properties:
+            return
+        mixture = phase._separation_viscosity == 'mixture'
+        follows_state = mixture and phase._rheology.enabled
+        drag = "gravitational separation and separation_viscosity = 'mixture'"
+        if mixture and not 0.0 < phase._visc_solid < np.inf:
+            raise ValueError(
+                f'phase_solid.viscosity must be finite and positive with {drag}, '
+                f'got {phase._visc_solid}'
+            )
+        solid = phase._visc_solid if eta_solid is None else np.min(eta_solid[1:-1])
+        if follows_state and not solid >= phase._visc_liquid:
+            source = 'phase_solid.viscosity' if eta_solid is None else 'output state'
+            raise ValueError(
+                f'{source} has a solid of {solid:.3g} Pa s, softer than the melt of '
+                f'{phase._visc_liquid:.3g} Pa s; solid rheology with {drag} needs a stiffer solid'
+            )
+        if eta_solid is not None:
+            return
+        narrowest, widest = (0.05, 0.2) if follows_state else (0.002, np.finfo(float).max)
+        if mixture and not narrowest <= phase._phi_width <= widest:
+            raise ValueError(
+                f'rheological_transition_width must be {narrowest} to {widest:.3g} with {drag}'
+                f'{" and solid rheology" * follows_state}, got {phase._phi_width}'
+            )
+        if follows_state and not phase._phi_rheo <= 0.7:
+            raise ValueError(
+                f'rheological_transition_melt_fraction must be at most 0.7 with {drag} and '
+                f'solid rheology, got {phase._phi_rheo}'
+            )
+        pressure = self._P_basic_flat[1:-1]
+        check_single_peak(
+            self.state.separation_law(), pressure, np.ravel(phase._eos.latent_heat(pressure))
+        )
 
     def _validate_rheology_setup(self) -> None:
         """Validate static mesh and parameter invariants once at solver setup."""
@@ -7849,6 +7910,8 @@ class EntropySolver:
         _check_separation_sign(
             jgrav_b, rho_solid_b - rho_melt_b, ph._separation_viscosity, ph._separation_buoyancy
         )
+        check_no_missing_phase(self.state._mass_flux, self.state._phi_sep_stag)
+        self._check_separation_law(self.state._eta_eff_basic)
         self._check_rheology_invariants()
 
         mass_stag = self._mass_flat.copy()

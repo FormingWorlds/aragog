@@ -188,7 +188,6 @@ def _make_phase_params(params: Parameters) -> PhaseParams:
         eddy_diff_thermal=float(params.energy.eddy_diffusivity_thermal),
         eddy_diff_chemical=float(params.energy.eddy_diffusivity_chemical),
         kappah_floor=float(params.energy.kappah_floor),
-        bottom_up_grav_sep=params.energy.bottom_up_grav_sep,
         phase_smoothing=params.energy.phase_smoothing,
         separation_viscosity=params.phase_mixed.separation_viscosity,
         mlt_switch_width=float(params.energy.mlt_switch_width),

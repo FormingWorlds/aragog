@@ -17,6 +17,7 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
+from aragog.config import Config
 from aragog.config.energy import EnergyConfig
 from aragog.jax.phase import PhaseParams
 from aragog.parser import (
@@ -675,3 +676,45 @@ def test_toml_without_width_gives_the_smooth_switch(tmp_path):
     solver = EntropySolver(Parameters.from_file(cfg))
     solver.initialize()
     assert solver.state._mlt_switch_width == 1.0e-8
+
+
+@pytest.mark.parametrize('kind', ['toml', 'cfg', 'dict'])
+@pytest.mark.parametrize('value', [True, False])
+def test_the_key_bottom_up_grav_sep_is_refused_with_the_reason(tmp_path, kind, value):
+    """bottom_up_grav_sep in [energy] is refused by the TOML, INI and dict readers, with a message
+    that says what to do, for either value."""
+    import tomllib
+
+    from aragog import CFG_DATA
+
+    name = 'abe_mixed.cfg' if kind == 'cfg' else 'abe_solid.toml'
+    src = Path(str(CFG_DATA.joinpath(name))).read_text(encoding='utf-8')
+    assert src.count('[energy]\n') == 1 and 'bottom_up_grav_sep' not in src
+    text = src.replace('[energy]\n', f'[energy]\nbottom_up_grav_sep = {str(value).lower()}\n')
+    path = tmp_path / name
+    path.write_text(text)
+    with pytest.raises(ValueError, match='bottom_up_grav_sep is not a setting.*Remove the key'):
+        if kind == 'dict':
+            Config.from_dict(tomllib.loads(text))
+        else:
+            Parameters.from_file(path)
+
+
+@pytest.mark.parametrize('reader', [Parameters, Config], ids=lambda reader: reader.__name__)
+@pytest.mark.parametrize(
+    ('text', 'value'), [('0', 0), ('-1', -1), ('nan', np.nan), ('true', True), ('"on"', 'on')]
+)
+def test_a_scalar_energy_section_names_the_section_and_the_value(tmp_path, reader, text, value):
+    """energy = 0 or another single value in a TOML file is refused with the section and the
+    value in the message by both readers; Parameters names the file too."""
+    from aragog import CFG_DATA
+
+    src = Path(str(CFG_DATA.joinpath('abe_solid.toml'))).read_text(encoding='utf-8')
+    before, energy = src.split('[energy]\n')
+    path = tmp_path / 'scalar.toml'
+    path.write_text(f'energy = {text}\n' + before + energy[energy.index('\n[') :])
+    source = ' of scalar.toml' if reader is Parameters else ''
+    with pytest.raises(
+        ValueError, match=rf'error in \[energy\]{source}: not a section: {value!r}'
+    ):
+        reader.from_file(path)

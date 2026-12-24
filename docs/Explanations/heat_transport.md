@@ -168,21 +168,18 @@ Figure 1 plots the dimensionless mobility $F(\zeta)/a^2$: the three individual b
 
 ### Phase-boundary smoothing
 
-The smoothing function $\mathrm{smth}(\phi)$ vanishes outside the mushy band, keeping the gravitational-separation flux differentiable at the solidus and liquidus. It does not act on the [mixing flux](#chemical-mixing-of-melt-fraction). Two forms are configurable:
+The factor $\phi(1 - \phi)$ makes the gravitational-separation flux 0 at the solidus and at the liquidus. The smoothing function $\mathrm{smth}(\phi)$ weakens the flux next to these 2 ends. It does not act on the [mixing flux](#chemical-mixing-of-melt-fraction). Two forms are configurable:
 
 | `phase_smoothing` | Formula |
 |-------------------|---------|
-| `"tanh"` (default) | SPIDER-style two-branch $\mathrm{get\_smoothing}$ with width `matprop_smooth_width = 0.01`; $\mathrm{smth}(g\phi) \approx 1$ across $[0.05, 0.95]$ and ramps to 0 in narrow skirts at the solidus and liquidus |
-| `"cubic_hermite"` | $\mathrm{smth}(g\phi) = 16\,g\phi^2(1 - g\phi)^2$ for $g\phi \in [0, 1]$ (intermediate-$\phi$ damping; fallback for residual EoS mismatch) |
+| `"tanh"` (default) | SPIDER-style two-branch $\mathrm{get\_smoothing}$ with width `matprop_smooth_width = 0.01`; $\mathrm{smth}(\phi) \approx 1$ across $[0.05, 0.95]$ and 0.5 at the solidus and at the liquidus |
+| `"cubic_hermite"` | $\mathrm{smth}(\phi) = 16\,\phi^2(1 - \phi)^2$ (intermediate-$\phi$ damping; fallback for residual EoS mismatch) |
 
-Here $g\phi$ is the un-truncated two-phase fraction at the staggered cell below the basic-node interface. Without smoothing, a raw $\rho\phi(1-\phi)v_\mathrm{rel}$ flux drains the CMB cell off the EOS table edge in a single coupling step at first crystallisation.
+Here $\phi$ is the melt fraction at which the law is evaluated.
 
-### Bottom-up gating
+### The flux between 2 cells
 
-When `bottom_up_grav_sep = true`, a SPIDER-parity bottom-up gate disables $j_\mathrm{grav}$ below the rheological transition until the solid fraction is interconnected.
-Here "interconnected" refers to the standard porous-medium criterion: solid grains form a connected matrix that can support a self-consistent melt-percolation flow, which numerically corresponds to local melt fraction $\phi < \phi_\mathrm{rheo}$ (the rheological critical melt fraction, default 0.4 in Aragog).
-Above $\phi_\mathrm{rheo}$, the solid is a dilute suspension and the gravitational-separation flux is suppressed by the smoothing function $\mathrm{smth}(\phi)$; below it, the matrix is connected and percolation is permitted.
-This prevents spurious upward percolation of the first solid grains and reflects the physics that melt cannot drain through a fully molten lower mantle.
+At a face, $j_\mathrm{grav}$ is the smallest value of the law between the melt fractions of the 2 cells where the upper cell holds more melt, and the largest value where it holds less. So a cell gives away only a phase that it holds: a mush below clear melt sends no heat up, and a solid below a mush gives no melt. [Settling of crystals](separation_flux.md) explains the rule and its limits.
 
 ## Chemical mixing of melt fraction
 

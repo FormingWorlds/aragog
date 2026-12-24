@@ -308,9 +308,6 @@ class _EnergyParameters:
     # See EnergyConfig.mlt_switch_width.
     mlt_switch_width: float = MLT_SWITCH_WIDTH_DEFAULT
 
-    # SPIDER bottom-up gate (energy.c:523): Jgrav crosses a face only where the cell below is mush;
-    # off, Jgrav drains the CMB cell at first crystallisation (regression tests only).
-    bottom_up_grav_sep: bool = True
     # Jgrav smoothing: 'tanh' (default), the SPIDER tanh of width matprop_smooth_width (0.01
     # unset); 'cubic_hermite', the 16 gphi^2 (1 - gphi)^2 weight that damps Jgrav in the mush.
     phase_smoothing: str = 'tanh'
@@ -518,6 +515,19 @@ def _reject_flat_rheology(section_name: str, keys: Any, source: str = '') -> Non
             f'Configuration error in [{section_name}]{source}: '
             f'rheology key {flat_rheo[0]!r} must be in [{section_name}.rheology], '
             f'not flat in [{section_name}]'
+        )
+
+
+def _reject_removed_energy_keys(keys: Any, source: str = '') -> None:
+    """Raise ``ValueError`` when the energy section holds ``bottom_up_grav_sep`` or is a single
+    value."""
+    if not isinstance(keys, Mapping | list):
+        raise ValueError(f'Configuration error in [energy]{source}: not a section: {keys!r}')
+    if 'bottom_up_grav_sep' in keys:
+        raise ValueError(
+            f'Configuration error in [energy]{source}: bottom_up_grav_sep is not a setting; the '
+            'separation flux reads the melt fraction of the cells on both sides of a face, so '
+            'no cell gives away a phase that it does not hold. Remove the key.'
         )
 
 
@@ -941,6 +951,8 @@ class Parameters:
                 )
             if dataclass_ is _PhaseParameters:
                 _reject_flat_rheology(section_name, section, f' of {path.name}')
+            if dataclass_ is _EnergyParameters:
+                _reject_removed_energy_keys(section, f' of {path.name}')
             try:
                 if dataclass_ is _BoundaryConditionsParameters:
                     section = _boundary_section(section)
@@ -1000,6 +1012,9 @@ class Parameters:
                     (k for k, _ in parser.items(section_name)),
                     f' of {Path(filenames[0]).name}',
                 )
+            if dataclass_ is _EnergyParameters and parser.has_section(section_name):
+                keys = parser.options(section_name)
+                _reject_removed_energy_keys(keys, f' of {Path(filenames[0]).name}')
             if dataclass_ is _BoundaryConditionsParameters and parser.has_option(
                 section_name, 'lid_surface_temperature'
             ):
