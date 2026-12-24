@@ -81,10 +81,16 @@ The right-hand side function `EntropySolver.dSdt(time, state_vec)` computes:
 Inside the solver, the state vector and time are nondimensionalised before being passed to the integrator:
 
 $$
-\hat{S} = S / S_\mathrm{ref}, \qquad \hat{t} = t / t_\mathrm{ref},
+\hat{S} = S / S_\mathrm{ref}, \qquad \hat{t} = (t - t_\mathrm{start}) / t_\mathrm{ref},
 $$
 
-with $S_\mathrm{ref} = 2993.025\ \mathrm{J\,kg^{-1}\,K^{-1}}$ and $t_\mathrm{ref} = 10^5/(3.155\times 10^7)\ \mathrm{yr}$. This keeps the BDF tolerance control numerically well-behaved across the wide entropy and time scales encountered during interior cooling. Physical units are restored when the solution is written back to `SolverOutput`.
+with $S_\mathrm{ref} = 2993.025\ \mathrm{J\,kg^{-1}\,K^{-1}}$, $t_\mathrm{ref} = 10^5/(3.155\times 10^7)\ \mathrm{yr}$ and the start time $t_\mathrm{start}$ of the call. This keeps the BDF tolerance control numerically well-behaved across the wide entropy and time scales encountered during interior cooling. Physical units are restored when the solution is written back to `SolverOutput`.
+
+**Why the time counts from the start of the call.** A 64-bit number has about 16 digits, so neighbouring numbers near $10^9$ yr are $1.2 \times 10^{-7}$ yr apart. A step of $10^{-9}$ yr, which the solver takes after a sudden change of the mantle, would not move such a clock: successive steps would have the same time and no weight in the energy integrals. Counted from the start of the call, the same step is resolved at any age of the planet, and a call gives the same result at each start time when nothing in the model depends on the absolute time.
+
+The solver adds $t_\mathrm{start}$ where the absolute time $t$ is needed: for the decay heat, for the time at which the sub-grid lid hands over to the mesh, for the event times and messages, and for the time of the result. The energy integrals and `dt_actual` use the time since the start of the call.
+
+**Where this is checked.** [Time from the start of a call](../Validation/numerics.md#time-from-the-start-of-a-call).
 
 ### Phase-aware step-size control
 
