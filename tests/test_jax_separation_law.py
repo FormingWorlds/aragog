@@ -1,0 +1,125 @@
+"""Separation flux of the JAX path: the stored law, the slopes of the flux and the compiled programs.
+
+Module under test: the separation functions of ``aragog.jax.phase``. The law itself and the flux of
+whole columns are in tests/test_separation.py and tests/test_separation_flux_validation.py.
+Physics context: ../docs/Explanations/separation_flux.md.
+"""
+
+from __future__ import annotations
+
+import numpy as np
+import pytest
+
+pytest.importorskip('jax')
+eqx = pytest.importorskip('equinox')
+
+import jax  # noqa: E402
+import jax.numpy as jnp  # noqa: E402
+
+import aragog.jax.phase as phase  # noqa: E402
+from aragog.rheology import SolidRheologyParams  # noqa: E402
+from aragog.separation import PEAK_ERROR, peak_melt_fraction  # noqa: E402
+from aragog.solver.cvode_jax import clear_jit_cache  # noqa: E402
+from tests.conftest import entropy_eos_jax, make_mesh, needs_eos  # noqa: E402
+
+pytestmark = [pytest.mark.unit, needs_eos, pytest.mark.timeout(60)]
+
+N = 10
+SOLID = jnp.linspace(3.0, 22.0, N - 1)  # log10 of the solid viscosity at the faces [Pa s]
+
+
+def _params(rheology=True, phi_visc_single=0.5, **changes):
+    settings = {'grav_sep': True, 'separation_viscosity': 'mixture', 'viscosity_liquid': 100.0}
+    solid = SolidRheologyParams(enabled=rheology, phi_visc_single=phi_visc_single)
+    return phase.PhaseParams(**(settings | changes), rheology=solid)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('centre', [0.2, 0.4, 0.7])
+def test_a_stored_law_has_the_peak_of_the_search(centre):
+    """For the law x (1 - x) exp(a + b log10(eta)) with a viscosity that falls as a tanh around
+    ``centre``, the peak from the stored a and b is that of the search on the law itself, and the
+    flux there agrees to the accepted error of the peak. The peaks of the 41 viscosities move by
+    more than 0.03."""
+    log10_eta = jnp.linspace(0.0, 20.0, 41)
+
+    def slope(x):
+        return -0.5 * np.log(10.0) * (1.0 - jnp.tanh((x - centre) / 0.2))
+
+    def law(x):
+        return x * (1.0 - x) * jnp.exp(3.0 * x + slope(x) * log10_eta)
+
+    x = np.linspace(0.0, 1.0, phase.STORED_INTERVALS + 1)[:, None] * np.ones(log10_eta.size)
+    stored = jnp.stack([3.0 * x, slope(x)], axis=-1)
+    found = phase.peak_of_stored_law(stored, log10_eta)
+    exact = peak_melt_fraction(law, log10_eta.size, xp=jnp)
+    np.testing.assert_allclose(found, exact, rtol=0, atol=3e-5)
+    np.testing.assert_allclose(law(found[None]), law(exact[None]), rtol=PEAK_ERROR)
+    assert np.ptp(exact) > 0.03
+
+
+@pytest.mark.parametrize(
+    'extreme',
+    [{'viscosity_liquid': 1e-12}, {'phi_visc_single': 0.94}],
+    ids=['thin melt', 'viscosity switch near the liquidus'],
+)
+def test_a_law_that_the_stored_form_does_not_hold_is_searched_in_full(extreme):
+    """The stored law needs a viscosity above the floor of the settling speed (1e-10 Pa s) and no
+    step of the viscosity near the peak, so ``phi_visc_single`` must be at most 0.5. Outside these
+    limits the mesh gets no stored law, and each evaluation searches the full one."""
+    eos, mesh = entropy_eos_jax(), make_mesh(N=N)
+    assert phase.with_separation_peak(mesh, eos, _params()).separation_table is not None
+    found = phase.with_separation_peak(mesh, eos, _params(**extreme))
+    assert found.separation_table is None and found.separation_peak is None
+
+
+@pytest.mark.physics_invariant
+def test_the_flux_has_the_slopes_of_its_law_in_every_argument():
+    """The slopes in the melt fraction of both cells, in the solid viscosity and in the gravity
+    equal those of the flux function without its own rule, per face to 1e-10, by forward and by
+    reverse mode. Each of the 4 has faces where it is not 0."""
+    eos, params, mesh = entropy_eos_jax(), _params(), make_mesh(N=N)
+    below = jnp.array([0.9, 0.3, 0.2, 0.95, 0.4, 0.98, 0.5, 0.35, 0.99])
+    above = jnp.array([0.1, 0.2, 0.9, 0.9, 0.3, 0.97, 0.1, 0.6, 0.85])
+    peak = phase.peak_of_stored_law(phase.stored_separation_law(eos, params, mesh), SOLID)
+
+    def slopes(flux, mode):
+        def at(cells, gravity):
+            faces = eqx.tree_at(lambda m: m.gravity, mesh, gravity)
+            return flux(cells, peak, eos, params, faces)
+
+        by_cell, by_gravity = mode(at, argnums=(0, 1))([below, above, SOLID], mesh.gravity)
+        return [np.diag(s) for s in by_cell] + [np.diag(by_gravity[:, 1:-1])]
+
+    right = slopes(phase._flux_between_cells, jax.jacfwd)
+    for mode in (jax.jacfwd, jax.jacrev):
+        for found, exact in zip(slopes(phase._separation_flux, mode), right, strict=True):
+            np.testing.assert_allclose(found, exact, rtol=1e-10)
+            assert np.count_nonzero(exact) >= 3
+
+
+def test_without_separation_the_flux_and_its_slopes_are_0():
+    """With separation off the flux is 0 with slopes of 0, also at a solid viscosity that is not
+    finite, where the law has none."""
+    eos, mesh, x = entropy_eos_jax(), make_mesh(N=N), jnp.full(N - 1, 0.5)
+    cells = [x, 0.9 * x, jnp.full(N - 1, jnp.nan)]
+
+    def flux(cells, params):
+        return phase._separation_flux(cells, x, eos, params, mesh)
+
+    off = _params(grav_sep=False)
+    assert np.all(np.asarray(flux(cells, off)) == 0.0)
+    assert all(np.all(np.asarray(s) == 0.0) for s in jax.jacrev(flux)(cells, off))
+    assert np.all(np.isnan(flux(cells, _params())))
+
+
+def test_a_clear_drops_the_programs_of_the_separation_law():
+    """``clear_jit_cache`` drops the programs of the set-up also when no CVODE program exists."""
+    clear_jit_cache()
+    eos, mesh = entropy_eos_jax(), make_mesh(N=N)
+    for rheology in (False, True):
+        phase.with_separation_peak(mesh, eos, _params(rheology))
+    held = [program._cache_size() for program in phase.SEPARATION_PROGRAMS]
+    assert sum(held) >= 2
+    clear_jit_cache()
+    assert [program._cache_size() for program in phase.SEPARATION_PROGRAMS] == [0] * len(held)
