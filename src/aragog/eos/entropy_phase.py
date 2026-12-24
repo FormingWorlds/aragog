@@ -333,10 +333,13 @@ class EntropyPhaseEvaluator:
 
         # smth: matprop_smooth_width blend factor (SPIDER util.c:get_smoothing)
         smth = blend_weight(gphi, smw)
+        # in_band: where the slope is that of the mixture; a zero width has weight 1 on both bounds
         if smw > 0:
+            in_band = (gphi > 0.0) & (gphi < 1.0)
             sech2 = 1.0 - np.tanh(np.where(gphi > 0.5, gphi - 1.0, gphi) / smw) ** 2
             dsmth_dg = np.where(gphi > 0.5, -0.5, 0.5) * sech2 / smw
         else:
+            in_band = (gphi >= 0.0) & (gphi <= 1.0)
             dsmth_dg = np.zeros_like(gphi)
 
         # ── Step 2: phase-boundary table evaluations (ONCE each) ────
@@ -439,7 +442,7 @@ class EntropyPhaseEvaluator:
         self._temperature = _blend(T_mixed, T_single)
         # (dT/dS)_P of that blend, with the pure-phase slope T/Cp in the single-phase term
         self._temperature_slope = (
-            smth * np.where((gphi >= 0.0) & (gphi <= 1.0), (T_liq - T_sol) / dS_phase, 0.0)
+            smth * np.where(in_band, (T_liq - T_sol) / dS_phase, 0.0)
             + (1.0 - smth) * np.where(mushy, 0.0, T_single / Cp_single)
             + (T_mixed - T_single) * dsmth_dg / dS_phase
         )
@@ -661,6 +664,8 @@ class EntropyPhaseEvaluator:
         The derivative of :meth:`temperature` in S at fixed P, with the pure-phase slope
         ``T/Cp`` of the single-phase table in place of the bilinear table slope (which is 0
         in a padded or clamped cell). Positive where the single-phase tables increase with S.
+        On the solidus and the liquidus it is the limit from the pure phase, ``T/(2 Cp)``, or
+        that of the mixture at zero smoothing width.
         The CMB closure divides the core cooling rate by it.
         """
         return self._temperature_slope

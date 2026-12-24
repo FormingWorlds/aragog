@@ -92,7 +92,7 @@ Path('cmb_closure.toml').write_text(config)
 
 ## 2. Compare the slope with $c_p/T$ at the CMB node
 
-The evaluator returns the blended temperature, its heat capacity and its slope at a pressure and an entropy. The melt coordinate $g$ is 0 at the solidus and 1 at the liquidus. The product $c_p (\partial T/\partial S)_P / T$ is the rate at which the node would cool, relative to the core, if the closure used $c_p/T$.
+The evaluator returns the blended temperature, its heat capacity and its slope at a pressure and an entropy. The melt coordinate $g$ is 0 at the solidus and 1 at the liquidus. The product $c_p (\partial T/\partial S)_P / T$ is the ratio of 2 entropy rates of the node: the rate if the closure used $c_p/T$, over the rate with the slope. In the mush it is also the rate at which the node would cool, relative to the core.
 
 ```python
 import numpy as np
@@ -126,7 +126,28 @@ g = 0.5: T = 5341 K, c_p/T times the slope = 1.000
 g = 0.9: T = 5956 K, c_p/T times the slope = 0.897
 ```
 
-Near the solidus $c_p/T$ would make the node cool 13 % too fast, and near the liquidus 10 % too slowly. In the middle of the mush the 2 agree. The closure divides by the slope, so the node cools at the core rate everywhere.
+Near the solidus $c_p/T$ would make the node cool 13 % too fast, and near the liquidus 10 % too slowly. In the middle of the mush the 2 agree. The closure divides by the slope, so at all 3 points the node cools at the core rate.
+
+Now put the node exactly on the solidus and on the liquidus. On a boundary the lookups of `eos` read the table of the pure phase, so you can compare the slope with both heat capacities:
+
+```python
+S_edge, P_edge = np.array([S_sol, S_liq]), np.full(2, P_cmb)
+node.set_pressure(P_edge)
+node.set_entropy(S_edge)
+node.update()
+slope = node.temperature_slope()
+blend = node.heat_capacity() / node.temperature() * slope
+pure = eos.heat_capacity(P_edge, S_edge) / eos.temperature(P_edge, S_edge) * slope
+for name, b, p in zip(('solidus', 'liquidus'), blend, pure):
+    print(f'{name}: c_p/T times the slope = {b:.3f}, with c_p of the pure phase {p:.3f}')
+```
+
+```text
+solidus: c_p/T times the slope = 5.775, with c_p of the pure phase 0.500
+liquidus: c_p/T times the slope = 1.150, with c_p of the pure phase 0.500
+```
+
+The slope on a boundary is half of $T/c_p$ of the pure phase, because the pure phase has half of the weight in the blend there ([why the pure side](../Explanations/phase_transitions.md#slopes-in-entropy-on-the-solidus-and-the-liquidus)). The $c_p$ of the blend holds half of the latent heat of the mush, so with $c_p/T$ the entropy of the node would fall almost 6 times too fast on the solidus. This is a ratio of entropy rates. At this pressure the temperature tables of the pure phases are constant in entropy next to both boundaries, so there the temperature of the node does not follow the core ([limits of the slope closure](../Explanations/core_bc.md#limits-of-the-slope-closure)).
 
 ## 3. Run one call and read the ledger
 

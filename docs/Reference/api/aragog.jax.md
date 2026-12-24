@@ -17,6 +17,8 @@ For when and why to opt into the JAX path, see [CVODE and JAX-derived Jacobians]
 
 JAX-traceable P-S equation of state. Loads SPIDER-format two-phase tables and provides `temperature`, `density`, `melt_fraction`, and the latent-heat / phase-boundary derivatives via `jax.jit`-compatible bilinear interpolation.
 
+The interpolation is linear between the table nodes, so its derivative in entropy jumps at a node. Exactly at an entropy node inside the table, JAX returns the slope of the cell above the node. If the solidus lies exactly on a node of the solid table, that cell is not the one of the pure solid. At the first and the last entropy of a table JAX returns half the slope of the adjacent cell.
+
 ::: aragog.jax.eos
     options:
       members:
