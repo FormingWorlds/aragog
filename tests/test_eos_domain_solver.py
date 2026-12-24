@@ -441,10 +441,10 @@ def test_raise_after_a_floor_re_entry_holds_the_solution_of_the_outer_call_start
     result of the outer call start, not the discarded states."""
     from aragog.eos.domain import EOSDomainError
 
-    from .test_eos_floor import _drained, _mid_cell_at, _scipy_stop_below
+    from .test_eos_floor import _drained, _mid_cell_at, _stop_below
 
     eos = entropy_eos_copy(EOS_DIR)
-    _scipy_stop_below(monkeypatch)
+    _stop_below(monkeypatch)
     starts, solvers, solve = [], [], EntropySolver.solve
 
     def counted(self, *args, **kwargs):

@@ -43,19 +43,21 @@ def eos():
 
 
 def _use(s, path):
-    """Select the integrator path of ``s``; ``cvode-jax`` has the JAX callbacks of PROTEUS, and
-    ``s.jac_times`` then holds the times [yr] at which CVODE called the JAX Jacobian."""
+    """Select the integrator path of ``s``; ``cvode-jax`` has the JAX callbacks of PROTEUS.
+    ``s.times`` holds the times [yr] that reach the NumPy rates and the JAX Jacobian."""
     en = s.parameters.energy
     en.solver_method = path.split('-')[0]
     en.use_jax_jacobian = path == 'cvode-jax'
     en.phase_boundary_cap = 'fixed' if path == 'cvode-fixed' else 'rate'
+    dSdt, s.times = s._dSdt_single, {'rates': []}
+    s._dSdt_single = lambda t, y: s.times['rates'].append(t) or dSdt(t, y)
     if en.use_jax_jacobian:
         from tests.test_subgrid_lid_jax_rhs import _factory_rhs
 
         def factory(scales, core_bc):
             rhs, jac = _factory_rhs(s, None)[:2]
-            s.jac_times = []
-            return rhs, lambda t, *a: s.jac_times.append(t * scales.t_ref) or jac(t, *a)
+            called = s.times['jacobian'] = []
+            return rhs, lambda t, *a: called.append(t * scales.t_ref) or jac(t, *a)
 
         s.set_jax_cvode_factory(factory)
     s.keep_energy_trace = True
@@ -103,8 +105,8 @@ def _mush(eos, path, start, length, S0, n_nodes=8, absolute=False):
     if absolute:
         _on_the_absolute_clock(s)
     s.solve()
-    if path == 'cvode-jax' and not absolute:
-        assert start <= min(s.jac_times) <= start + length
+    if not absolute:
+        assert all(start <= min(t) <= start + length for t in s.times.values())
     return s
 
 
@@ -300,7 +302,7 @@ def test_decay_heat_sets_the_absolute_time_of_an_entropy_cap(
         np.testing.assert_allclose(rates[0][:-1], H0 * es.SECS_PER_YEAR / T0, rtol=1e-6)
     assert path != 'radau' or sol.t_events[0][0] == sol.t[-1]
     assert re.search(r'fired at t=4\.500e\+09 yr', caplog.text)
-    assert path != 'cvode-jax' or GYR <= min(s.jac_times) <= sol.t[-1]
+    assert all(GYR <= min(t) <= sol.t[-1] for t in s.times.values())
 
     def heat(P):  # int T dS [J/kg] of a cell from S0 to the cap
         T = lambda S: float(np.ravel(eos.temperature(np.array([P]), np.array([S])))[0])  # noqa: E731
