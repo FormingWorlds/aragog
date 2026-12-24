@@ -85,7 +85,7 @@ With the solid rheology the viscosity of the solid changes in each step, so the 
 | `rheological_transition_width` | 0.05 to 0.2 |
 | viscosity of the solid | at least that of the melt; checked at setup and in `get_state` |
 
-The limits come from a scan of the law with 4 sets of equation-of-state tables, both forms of `phase_smoothing` and of `separation_buoyancy`, `matprop_smooth_width = 0.01`, and solids up to $10^{40}$ times as viscous as the melt. The next table gives the smallest and the largest ratio of the viscosities of solid and melt at which at least 1 of these laws has a second peak. A dash means that no law has one.
+The limits come from a scan of the law with 4 sets of equation-of-state tables, both forms of `phase_smoothing` and of `separation_buoyancy`, `matprop_smooth_width = 0.01`, and solids up to $10^{40}$ times as viscous as the melt. The next table gives the smallest and the largest ratio of the viscosities of solid and melt at which at least 1 of these laws has a second peak. A dash means that no law has one. The scan takes 5 to 9 pressures per set of tables and the ratio in steps of 12 % up to $10^4$ and of a factor of 3 to 10 above, so a limit in the table is good to about 1 step.
 
 | Centre | width 0.01 | width 0.02 | width 0.05 to 0.2 | width 0.25 | width 0.3 |
 |---|---|---|---|---|---|
@@ -98,6 +98,11 @@ The limits come from a scan of the law with 4 sets of equation-of-state tables, 
 
 - **On the left** the transition is narrow and its centre lies near or above the peak of the law, which is at a melt fraction of 0.66 to 0.82 for a constant viscosity. The viscosity then falls where the flux already decreases.
 - **On the right** the transition is wide or high, so the viscosity has not reached that of the melt at the liquidus. The [smoothing of the properties](phase_transitions.md) next to the liquidus then closes the gap within a melt fraction of about 0.01, and the flux rises again there.
+
+2 cases lie outside these limits, and the setup does not check for them with the solid rheology:
+
+- **Equal densities.** The velocity takes a density contrast below about 1 kg m$^{-3}$ as 1 kg m$^{-3}$. With `phase_smoothing = "cubic_hermite"` and `separation_buoyancy = "mixture"` the law then has a second peak at a contrast of 0.88 to 0.95 kg m$^{-3}$. 2 of the 4 sets of tables have such a layer, at 5.4 GPa and 0.6 to 1.6 MPa thick. The error is at most 1.3 W m$^{-2}$ for a melt of 100 Pa s and crystals of 1 mm, and it grows as the melt viscosity falls.
+- **`phi_visc_single` above 0.5.** The single-phase viscosity switches from solid to melt at this melt fraction, 0.5 by default. Close to 1 the switch lies within the smoothing next to the liquidus, and the flux can then be wrong by more than $10^4$ W m$^{-2}$. Keep it at 0.5 or below with the solid rheology and `separation_viscosity = "mixture"`.
 
 ## Limits
 

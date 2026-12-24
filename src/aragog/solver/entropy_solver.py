@@ -2437,6 +2437,8 @@ class EntropySolver:
         the state. It keeps 1 peak for every solid that is not softer than the melt if the
         rheological transition has its centre at a melt fraction of at most 0.7 and a width of
         0.05 to 0.2, so ``initialize`` checks these limits and ``get_state`` the output state.
+        This holds for ``phi_visc_single`` up to 0.5, which is not checked, and for density
+        contrasts of solid and melt outside 0.88 to 0.95 kg/m^3.
 
         Parameters
         ----------

@@ -260,7 +260,8 @@ def _limits_solver(rheology):
 def test_solid_rheology_refuses_a_solid_that_is_softer_than_the_melt():
     """With the solid viscosity of the state in the drag, a configured solid viscosity below that
     of the melt stops the setup and one in the output state stops ``get_state``. A solid with the
-    viscosity of the melt passes the setup. The drag of the melt does not read the solid."""
+    viscosity of the melt passes the setup. The drag of the melt does not read the solid, and no
+    drag reads it at the 2 walls, where the flux is 0."""
     melt = _limits_solver(True).state.phase_basic._visc_liquid
     with pytest.raises(ValueError, match=r'phase_solid\.viscosity .*softer than the melt'):
         _separation_solver(True, solid_viscosity=0.99 * melt)
@@ -274,6 +275,9 @@ def test_solid_rheology_refuses_a_solid_that_is_softer_than_the_melt():
     s.state.phase_basic._separation_viscosity = 'mixture'
     with pytest.raises(ValueError, match='output state .*softer than the melt'):
         s.get_state()
+    walls = np.full(s._n_stag + 1, 1e22)
+    walls[[0, -1]] = 1e-3 * melt
+    s._check_separation_law(walls)
 
 
 @pytest.mark.parametrize('phase', ['solid', 'liquid'])
