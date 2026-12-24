@@ -145,7 +145,7 @@ Near the upper edge of a window, 5 cells is a large temperature step. On the PAL
 - With `eos_domain_check = "warn"`, the default: 1 WARNING per call. It names the worst point (time, node, radius, pressure, entropy, table, window ends, distance in cells, and the temperature that the table returns at that lookup) and the count of points outside, summed over the judged states of the call. The result is the same as with the check off.
 - With `"raise"`: the call raises `EOSDomainError` with the same text, and the solver keeps the solution from the call start (none on a first call). `EOSDomainError` is a `RuntimeError`, so in a PROTEUS run it ends like a failed Aragog call: PROTEUS keeps the previous interior state for the step, and after 3 failed calls in a row it stops the run with status 20. PROTEUS passes no `eos_domain_check`, so its runs use the default `"warn"`.
 
-**What to do.** Look at the node that the message names. With `top_node = "linear"`, the default, the top basic node is a linear extrapolation from the 2 top cells where the entropy falls towards the surface, so its entropy can be lower than the window while every cell is inside. Its temperature is then a filled table value, and Aragog reports it as `T_magma` (with a live lid and the mush base, `T_magma` is a blend that includes it).
+**What to do.** Look at the node that the message names. With `top_node = "linear"`, the default, the top basic node is a linear extrapolation from the 2 top cells where the entropy falls towards the surface, so it can leave the window while every cell is inside. Its temperature is then a filled table value, and Aragog reports it as `T_magma` (with a live lid and the mush base, `T_magma` is a blend that includes it).
 
 **What it does not judge.**
 

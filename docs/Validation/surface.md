@@ -106,7 +106,7 @@ and all heat made in the shell leaves through the surface: the surface heat flux
 
 **Why this check exists.** The case above uses a made-up cooling rate. In a coupled run the melt and the crystals separate, the atmosphere changes the flux, and the mesh follows the mass. This case shows that the rule also holds there.
 
-**What it tests.** A PROTEUS run of an Earth-mass planet with a steam atmosphere has a stable layer below its top cell from 566,000 years on. The run was repeated from there for 34,400 years, once with Aragog as it is and once with a line through the top 2 cells. The test reads the stored entropy of all 79 cells of both runs. It builds the mesh of the run and the part of its entropy tables near the surface, and computes the surface temperature with the Aragog functions.
+**What it tests.** A PROTEUS run of an Earth-mass planet at 1 au from its star has a stable layer below its top cell from 566,000 years on. The run was repeated from there for 34,400 years, once with Aragog as it is and once with a line through the top 2 cells. The test reads the stored entropy of all 79 cells of both runs. It builds the mesh of the run and the part of its entropy tables near the surface, and computes the surface temperature with the Aragog functions.
 
 **How we know the right answer.** The surface must change its temperature as the top cell does at the surface pressure, $T(P_s, S)$ with $S$ the entropy of the top cell.
 

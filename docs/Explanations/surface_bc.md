@@ -43,7 +43,7 @@ In mode 4 the surface node sets `T_magma`, which PROTEUS gives to the atmosphere
 The rule assumes that the top cell mixes. In a cell that only conducts the entropy can rise to the surface, and the surface node is then too cold:
 
 - Close to radiative balance the error is $T\,[1 - \exp(-\alpha g L / c_p)]$, with $\alpha$ \[1/K\] the thermal expansivity, $g$ \[m/s²\] the gravity and $L$ \[m\] the depth of the top cell centre. For $T$ = 1600 K, $L$ = 31.25 km, $g$ = 9.81 m/s² and $c_p$ = 1000 J/kg/K it is 19.5 K at $\alpha$ = 4 × 10⁻⁵ 1/K and 24 K at 5 × 10⁻⁵ 1/K. It halves when the cell is half as thick. It needs a surface flux below $k \alpha g T / c_p$, about 0.003 W/m² for a conductivity $k$ of 4 W/m/K.
-- When heat flows into the mantle through the surface, the top cell does not mix either. The error is then about $D\,T/c_p$ and grows with the flux.
+- When heat flows into the mantle through the surface, the top cell does not mix either. The error then grows with the flux $F$ \[W/m²\] towards $|F| L / k$, the temperature step of steady conduction through the upper half of the cell. For $F$ = -0.1 W/m² and the same cell this is 780 K. The line through the 2 cells does not resolve this layer either; thinner top cells do.
 
 ### Other codes
 
