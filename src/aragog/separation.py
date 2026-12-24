@@ -32,11 +32,18 @@ PEAK_ERROR = 1.0e-6  # accepted error of the flux at the peak, relative to the p
 HEAT_ERROR = 1.0e-3  # accepted error of the heat flux from the shape of the law [W/m^2]
 
 
-def peak_melt_fraction(law: Callable, n_faces: int, xp: Any = np) -> Any:
+def peak_melt_fraction(
+    law: Callable,
+    n_faces: int,
+    xp: Any = np,
+    lo: Any = 0.0,
+    hi: Any = 1.0,
+    rounds: int = ROUNDS,
+) -> Any:
     """Melt fraction at which ``|law|`` is largest on each face, for a law with 1 peak.
 
-    Each round takes 17 melt fractions and keeps the 2 neighbours of the best one, so the peak
-    is found to 1.5e-5 and the flux there to about 1e-9 of its value.
+    Each round takes 17 melt fractions and keeps the 2 neighbours of the best one, so 5 rounds
+    from 0 to 1 find the peak to 1.5e-5 and the flux there to about 1e-9 of its value.
 
     Parameters
     ----------
@@ -46,6 +53,10 @@ def peak_melt_fraction(law: Callable, n_faces: int, xp: Any = np) -> Any:
         Number of faces.
     xp : module
         ``numpy`` or ``jax.numpy``.
+    lo, hi : float or array, shape (n_faces,)
+        Melt fractions between which the peak lies [1].
+    rounds : int
+        Number of rounds.
 
     Returns
     -------
@@ -53,8 +64,8 @@ def peak_melt_fraction(law: Callable, n_faces: int, xp: Any = np) -> Any:
         Melt fraction of the peak [1].
     """
     grid = xp.linspace(0.0, 1.0, GRID)[:, None]
-    lo, hi = xp.zeros(n_faces), xp.ones(n_faces)
-    for _ in range(ROUNDS):
+    lo, hi = lo * xp.ones(n_faces), hi * xp.ones(n_faces)
+    for _ in range(rounds):
         step = (hi - lo) / (GRID - 1)
         samples = lo + grid * (hi - lo)
         peak = lo + step * xp.argmax(xp.abs(law(samples)), axis=0)

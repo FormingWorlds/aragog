@@ -158,7 +158,9 @@ def clear_jit_cache() -> None:
     """Drop the compiled CVODE programs, the record of their input forms, the interned static
     arguments and the trace counters."""
     if _programs.cache_info().currsize:
-        for program in _programs():
+        from aragog.jax.phase import SEPARATION_PROGRAMS
+
+        for program in (*_programs(), *SEPARATION_PROGRAMS):
             program.clear_cache()
     _programs.cache_clear()
     _FORMS.clear()
@@ -173,10 +175,11 @@ def _bound_forms(core_bc_mode, use_radio, data, consts) -> None:
 
     Notes
     -----
-    The bound covers the 4 CVODE programs of ``_programs`` (RHS, Jacobian, powers, lid weight),
-    by the count of input forms. It counts builds: a factory built before a clear and called
-    again compiles once more, and its static arguments then match those of a later equal build
-    by value, not identity. Outside the bound:
+    The bound covers the 4 CVODE programs of ``_programs`` (RHS, Jacobian, powers, lid weight)
+    and the 2 of ``aragog.jax.phase.SEPARATION_PROGRAMS``, by the count of input forms. It
+    counts builds: a factory built before a clear and called again compiles once more, and its
+    static arguments then match those of a later equal build by value, not identity. Outside
+    the bound:
 
     - the budget programs of ``aragog.core.budget``: their batch calls are padded to a power-of-2
       length, so they compile once per length class and budget form; a tabulated core whose grid
