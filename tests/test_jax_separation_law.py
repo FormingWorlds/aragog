@@ -28,9 +28,13 @@ N = 10
 SOLID = jnp.linspace(3.0, 22.0, N - 1)  # log10 of the solid viscosity at the faces [Pa s]
 
 
-def _params(rheology=True, phi_visc_single=0.5, **changes):
+def _params(rheology=True, phi_visc_single=0.5, viscosity_max_log10=40.0, **changes):
     settings = {'grav_sep': True, 'separation_viscosity': 'mixture', 'viscosity_liquid': 100.0}
-    solid = SolidRheologyParams(enabled=rheology, phi_visc_single=phi_visc_single)
+    solid = SolidRheologyParams(
+        enabled=rheology,
+        phi_visc_single=phi_visc_single,
+        viscosity_max_log10=viscosity_max_log10,
+    )
     return phase.PhaseParams(**(settings | changes), rheology=solid)
 
 
@@ -86,18 +90,21 @@ def test_a_sharp_peak_is_found_from_the_stored_values_around_it(log_ratio):
     'extreme',
     [
         {'viscosity_liquid': 0.99e-10},
-        {'phi_visc_single': np.nextafter(0.5, 1.0)},
-        {'matprop_smooth_width': 0.051},
+        {'phi_visc_single': float(np.nextafter(0.5, 1.0))},
+        {'matprop_smooth_width': float(np.nextafter(0.05, 1.0))},
+        {'viscosity_max_log10': float(np.nextafter(50.0, 60.0))},
     ],
-    ids=['thin melt', 'viscosity switch above 0.5', 'broad smoothing'],
+    ids=['thin melt', 'viscosity switch above 0.5', 'broad smoothing', 'very stiff solid'],
 )
 def test_a_law_that_the_stored_form_does_not_hold_is_searched_in_full(extreme):
     """The stored law needs a viscosity above the floor of the settling speed (1e-10 Pa s) and no
     step of the viscosity near the peak: ``phi_visc_single`` is at most 0.5 and the smoothing
-    width at most 0.05. Outside these limits the mesh gets no stored law, and each evaluation
-    searches the full one."""
+    width at most 0.05. The peak of a solid above 1e50 Pa s can be too narrow for it. Outside these
+    limits the mesh gets no stored law, and each evaluation searches the full one."""
     eos, mesh = entropy_eos_jax(), make_mesh(N=N)
-    limits = _params(viscosity_liquid=1e-10, phi_visc_single=0.5, matprop_smooth_width=0.05)
+    limits = _params(
+        viscosity_liquid=1e-10, matprop_smooth_width=0.05, viscosity_max_log10=50.0
+    )
     assert phase.with_separation_peak(mesh, eos, limits).separation_table is not None
     params = _params(**extreme)
     found = phase.with_separation_peak(mesh, eos, params)
@@ -166,7 +173,7 @@ def test_the_flux_has_the_slopes_of_each_other_argument_alone():
 
 def test_without_separation_the_flux_and_its_slopes_are_0():
     """With separation off the flux is 0 with slopes of 0, also at a solid viscosity that is not
-    finite, where the law has none, and for cells in single precision."""
+    finite, where the law has none."""
     eos, mesh, x = entropy_eos_jax(), make_mesh(N=N), jnp.full(N - 1, 0.5)
     cells = [x, 0.9 * x, jnp.full(N - 1, jnp.nan)]
 
@@ -177,8 +184,30 @@ def test_without_separation_the_flux_and_its_slopes_are_0():
     assert np.all(np.asarray(flux(cells, off)) == 0.0)
     assert all(np.all(np.asarray(s) == 0.0) for s in jax.jacrev(flux)(cells, off))
     assert np.all(np.isnan(flux(cells, _params())))
-    single = [c.astype(jnp.float32) for c in cells]
-    assert np.all(np.asarray(flux(single, off)) == 0.0)
+    assert np.all(np.asarray(phase._find_peak(eos, off, mesh)) == 0.0)
+
+
+@pytest.mark.parametrize('on', [False, True])
+def test_the_flux_takes_cells_and_a_peak_in_single_precision(on):
+    """Cells or a peak in single precision give the flux of the same values in double precision."""
+    eos, params, mesh = entropy_eos_jax(), _params(grav_sep=on), make_mesh(N=N)
+    double = ([jnp.full(N - 1, 0.75), jnp.full(N - 1, 0.25), SOLID], jnp.full(N - 1, 0.625))
+    exact = phase._separation_flux(*double, eos, params, mesh)
+    assert np.any(np.asarray(exact) != 0.0) == on
+    for i in range(2):
+        given = [jax.tree.map(jnp.float32, x) if k == i else x for k, x in enumerate(double)]
+        found = phase._separation_flux(*given, eos, params, mesh)
+        np.testing.assert_allclose(found, exact, rtol=1e-4)
+
+
+@pytest.mark.physics_invariant
+def test_the_search_without_a_state_uses_the_configured_viscosity():
+    """Without the viscosity of a state the peak is that of the law at the configured solid."""
+    eos, params, mesh = entropy_eos_jax(), _params(rheology=False), make_mesh(N=N)
+    law = phase.separation_law(eos, params, mesh, jnp.full(N - 1, params.log10_visc_solid))
+    peak = phase.with_separation_peak(mesh, eos, params).separation_peak
+    np.testing.assert_allclose(peak, peak_melt_fraction(law, N - 1, xp=jnp), rtol=1e-12)
+    assert np.all(np.asarray(peak) > 0.5)
 
 
 def test_a_clear_drops_the_programs_of_the_separation_law():
