@@ -949,6 +949,45 @@ def test_solve_cvode_segments_stops_at_a_root_just_below_the_call_end():
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize('hot', [False, True])
+@pytest.mark.parametrize(('floats', 'end'), [(1, 10.0), (8, 10.0), (9, 4.0)])
+def test_solve_cvode_segments_goes_on_from_a_cell_at_the_end_of_the_table(hot, floats, end):
+    """A segment that ends with a cell within 8 float spacings of the table end is followed by
+    the next one; a cell farther outside ends the call there, for the range check to refuse."""
+    bounds = (0.3, 2.7)
+    edge = bounds[hot]
+    s = EntropySolver.__new__(EntropySolver)
+    s._n_stag = 2
+    s._output_grid = lambda t0, t1: np.linspace(t0, t1, 5)
+
+    def fake_solve_cvode(**kw):
+        first = kw['start_time'] == 0.0
+        y1 = np.array([1.0, edge + (1 if hot else -1) * floats * np.spacing(edge)])
+        res = OptimizeResult(
+            t=np.array([kw['start_time'], 4.0 if first else 10.0]),
+            y=np.column_stack([kw['y0'], y1]),
+        )
+        res.nfev = res.cvode_nst = res.cvode_nfe = res.status = 0
+        res.cvode_flag = 2 if first else 0
+        return res
+
+    s._solve_cvode = fake_solve_cvode
+    roots = MagicMock(inside=False)
+    roots.fired.return_value = 'progress'
+    res = s._solve_cvode_segments(
+        start_time=0.0,
+        end_time=10.0,
+        y0=np.ones(2),
+        roots_at=lambda y, inside: roots,
+        h_at=lambda t, y: 15.0,
+        t_ref=1.0,
+        h_min=1.0,
+        eos_s_nd_bounds=bounds,
+    )
+    assert res.t[-1] == end
+
+
+@pytest.mark.unit
 def test_solve_cvode_segments_joins_the_energy_traces_without_repeating_a_segment_end():
     """Each later segment's trace starts at the previous root; the joined trace keeps it once."""
     s = EntropySolver.__new__(EntropySolver)
