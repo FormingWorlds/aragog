@@ -778,12 +778,13 @@ def test_the_energy_check_of_a_node_records_its_error_and_keeps_the_counters(rai
 @pytest.mark.parametrize('column', [0, 1, 2, 3])
 def test_the_lid_energy_check_takes_the_largest_of_the_4_powers(column):
     """The residual of the lid energy is compared with the largest of the surface, CMB,
-    radiogenic and tidal powers, whichever it is, and with 1 W at least. Without heat flows
-    inside the column twice the limit fails, and a residual that is not a number fails too."""
+    radiogenic and tidal powers, whichever it is, and with 1 W at least. The limit itself
+    passes. Without heat flows inside the column twice the limit fails, and a residual that is
+    not a number fails too."""
     P = np.zeros((4, 7))
     P[:, column] = -4.0e12, 4.0e12, 4.0e12, 0.0
     P[:, 6] = (
-        np.array([0.5, -0.5, 2.0, 0.5]) * st.LID_ENERGY_TOL * [4.0e12, 4.0e12, 4.0e12, 1.0]
+        np.array([1.0, -1.0, 2.0, 1.0]) * st.LID_ENERGY_TOL * [4.0e12, 4.0e12, 4.0e12, 1.0]
     )
     rates = SimpleNamespace(F_fluid=0.0, dE=0.0, ddelta=0.0)
     solver = SimpleNamespace(
