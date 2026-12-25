@@ -1023,6 +1023,12 @@ def _floor_start_level(weights, S_stag, rate_fn, S_min: float, margin: float, sp
     return (half, False) if s0 + r * span > half else (None, True)
 
 
+def _mantle_melt_fraction(mass_weight, phi, crust: float) -> float:
+    """Melt mass over mantle mass: ``phi`` acts on the cell masses, and in the top cell only on
+    the part outside the ``crust``, the share [-] of the cell that the lid fills."""
+    return float(mass_weight @ phi) - float(mass_weight[-1] * phi[-1]) * crust
+
+
 class _PhiCapRootFunction:
     """SUNDIALS root function for the per-call step caps and the EOS floor.
 
@@ -1033,7 +1039,7 @@ class _PhiCapRootFunction:
     at the exact crossing time, so the achieved |ΔΦ_global| equals
     the cap to within CVODE's root tolerance and there is no rate
     estimation involved. The weights are the fixed cell masses, as in the
-    helpfile's mass-weighted Phi_global metric.
+    helpfile's mass-weighted Phi_global metric, and a lid is solid (:func:`_mantle_melt_fraction`).
 
     The integrator passes nondimensional ``t`` and ``y``; this class
     re-scales ``y`` to physical entropy via ``state_scale`` before the
@@ -1071,6 +1077,8 @@ class _PhiCapRootFunction:
         Floor entropy at which the floor fires [J/kg/K].
     floor_margin : float
         Floor margin m [J/kg/K], the scale of the floor component.
+    lid_full : float
+        Lid thickness [m] that would fill the top cell; with a lid, ``y[-2]`` is its thickness.
     """
 
     def __init__(
@@ -1090,6 +1098,7 @@ class _PhiCapRootFunction:
         floor_weights=None,
         floor_level=0.0,
         floor_margin=0.0,
+        lid_full=math.inf,
     ):
         self.eos = eos
         self.P_stag = np.asarray(P_stag, dtype=float).ravel()
@@ -1098,6 +1107,7 @@ class _PhiCapRootFunction:
         self.phi0 = float(phi0_global)
         self.cap = float(cap)
         self.state_scale = np.asarray(state_scale, dtype=float).ravel()
+        self.lid_full = float(lid_full)
         # Per-cell melt fraction at solve entry. The cap fires on the
         # larger of the global mass-weighted |ΔΦ| and the maximum
         # single-cell |Δφ|, so a deep cell that crosses the whole
@@ -1145,7 +1155,12 @@ class _PhiCapRootFunction:
             binding_cap = None
             if self.cap > 0.0:
                 phi = np.asarray(self.eos.melt_fraction(self.P_stag, S_stag)).ravel()
-                dphi = abs(float(self.mass_weight @ phi) - self.phi0)
+                crust = (
+                    y_arr[-2] * self.state_scale[-2] / self.lid_full
+                    if math.isfinite(self.lid_full)
+                    else 0.0
+                )
+                dphi = abs(_mantle_melt_fraction(self.mass_weight, phi, crust) - self.phi0)
                 if self.phi0_cell is not None and phi.size == self.phi0_cell.size:
                     dphi = max(dphi, float(np.max(np.abs(phi - self.phi0_cell))))
                 candidate = self.cap - dphi
@@ -1204,6 +1219,7 @@ def _phi_cap_event_factory(
     floor_weights=None,
     floor_level=0.0,
     floor_margin=0.0,
+    lid_full=math.inf,
 ):
     """Build a scipy ``solve_ivp`` event for the per-cell step caps.
 
@@ -1241,7 +1257,8 @@ def _phi_cap_event_factory(
             binding_cap = None
             if cap_float > 0.0:
                 phi = np.asarray(eos.melt_fraction(P_stag_arr, S_stag)).ravel()
-                dphi = abs(float(mass_weight @ phi) - phi0)
+                crust = y_arr[-2] * scale_arr[-2] / lid_full if math.isfinite(lid_full) else 0.0
+                dphi = abs(_mantle_melt_fraction(mass_weight, phi, crust) - phi0)
                 if phi0_cell is not None and phi.size == phi0_cell.size:
                     dphi = max(dphi, float(np.max(np.abs(phi - phi0_cell))))
                 candidate = cap_float - dphi
@@ -3009,6 +3026,9 @@ class EntropySolver:
             )
         self._lid_h_top = float(r[-1] - r[-2])
         self._lid_area = float(self._area_flat[-1])
+        self._lid_full = (
+            float(self._volume_flat[-1]) / self._lid_area
+        )  # thickness of a full cell
         self._lid_delta_on = float(bc.lid_delta_on)
         lo = bc.lid_delta_lo
         self._lid_delta_lo = 0.5 * self._lid_delta_on if lo is None else float(lo)
@@ -3026,10 +3046,11 @@ class EntropySolver:
                 f'= {_lid.LID_CAP_FRAC * self._lid_h_top:.6g} m'
             )
         V_top = float(self._volume_flat[-1])
-        if _lid.LID_CAP_FRAC * self._lid_h_top * self._lid_area >= V_top:
+        thickest = _lid.LID_CAP_FRAC * (1.0 + _LID_CAP_SLACK) * self._lid_h_top
+        if thickest * self._lid_area >= V_top:
             raise ValueError(
                 f'the top cell ({self._lid_h_top:.6g} m) has no room below the growth stop of the '
-                f'lid: {_lid.LID_CAP_FRAC} of its width times the surface area is above its volume '
+                f'lid: a lid of {thickest:.6g} m under the surface area is above its volume '
                 f'{V_top:.6g} m^3; use a thinner top cell'
             )
         eos, P, ph = self.entropy_eos, float(self._P_stag_flat[-1]), self.state.phase_staggered
@@ -3756,7 +3777,8 @@ class EntropySolver:
         A top cell that got thinner since the last call can hold less of the lid. The lid keeps
         its profile down to the growth stop ``d' = LID_CAP_FRAC h_top``, with the heat ``E'`` of
         that part, and the layer below it, also one deeper than the cell, joins the rest of the
-        cell: ``(V - A d') W(S') = (V - A d) W(S_f) + A (E - E')``. The heat of the cell is exact;
+        cell: ``(V - A d') W(S') = (V - A d) W(S_f) + A (E - E')``. A lid whose energy no profile
+        has is cut at its mean heat, ``E' = E d' / d``. The heat of the cell is exact;
         the base then takes the temperature of the colder rest, which changes the surface flux.
 
         Raises
@@ -3774,7 +3796,9 @@ class EntropySolver:
         with np.errstate(all='ignore'):
             self._dSdt_single(t_yr, y)
         ev, V, A = self._lid_last, float(self._volume_flat[-1]), self._lid_area
-        E = cap * self._lid_hv.profile_heat(ev.surf.s, ev.surf.T_s, ev.T_b, cap / ev.delta)
+        E = ev.E * cap / ev.delta
+        if ev.surf.clipped == 0:
+            E = cap * self._lid_hv.profile_heat(ev.surf.s, ev.surf.T_s, ev.T_b, cap / ev.delta)
         rest = (V - A * ev.delta) * ev.H_f + A * (ev.E - E)
         y[self._n_stag - 1] = self._lid_S_of_heat(V - A * cap, rest)
         y[-2:] = cap, E
@@ -6373,7 +6397,11 @@ class EntropySolver:
                     phi_stag_init = np.asarray(
                         self.entropy_eos.melt_fraction(self._P_stag_flat, S_arr_stag)
                     ).ravel()
-                    phi0_global = float(np.average(phi_stag_init, weights=self._mass_flat))
+                    phi0_global = _mantle_melt_fraction(
+                        self._mass_flat / np.sum(self._mass_flat),
+                        phi_stag_init,
+                        float(y_start[-2]) / self._lid_full if self._n_lid else 0.0,
+                    )
                     T0_stag_init = None
                     if temp_step_cap > 0.0:
                         T0_stag_init = np.asarray(
@@ -6569,6 +6597,7 @@ class EntropySolver:
                     T0_per_cell=a.get('T0_cell'),
                     cap_entropy=a.get('cap_S', 0.0),
                     S0_per_cell=a.get('S0_cell'),
+                    lid_full=self._lid_full if self._n_lid else math.inf,
                     **(floor or {}),
                 )
                 phi_cap_rootfn = _PhiCapRootFunction(**cap_kw)
@@ -7477,11 +7506,15 @@ class EntropySolver:
 
     def _lid_weights_of(self, t_pts: npt.NDArray, y_pts: npt.NDArray) -> npt.NDArray:
         """Lid weight at each quadrature node, from the JAX batch callable when the factory
-        gives one, else from the NumPy right-hand side at each node."""
+        gives one weight in [0, 1] (to round-off) per node, else from the NumPy right-hand side
+        at each node."""
         batch_fn = getattr(self, '_cvode_lid_weights_batch', None)
         if batch_fn is not None:
             try:
-                return np.asarray(batch_fn(t_pts, y_pts), dtype=float)
+                w = np.asarray(batch_fn(t_pts, y_pts), dtype=float)
+                if w.shape != np.shape(t_pts) or not np.all(np.abs(w - 0.5) <= 0.5 + 1e-9):
+                    raise ValueError(f'not one weight in [0, 1] for each of {len(t_pts)} nodes')
+                return w
             except Exception as exc:  # noqa: BLE001 - the NumPy loop below is the reference path
                 self._warn_once(
                     'batch_lid_weights_failed',
@@ -7972,7 +8005,8 @@ class EntropySolver:
         tcore_change_max, tcore_change_exceeded = self._core_temperature_excursion(sol)
         # Mass-weighted, as a volume weight follows the large light cells at the surface, which
         # stay liquid longest: PROTEUS stops and updates the structure on this value.
-        Phi_global = float(np.sum(phi_stag * mass_stag) / M_mantle)
+        crust = float(sol.y[-2, -1]) / self._lid_full if self._n_lid else 0.0  # the solid lid
+        Phi_global = _mantle_melt_fraction(mass_stag / M_mantle, phi_stag, crust)
 
         # Rheological front depth. ``phi_basic_stag_interp`` is the
         # staggered-phi interpolated to basic nodes -- distinct from the
@@ -8047,7 +8081,7 @@ class EntropySolver:
             drho = rho_sol - rho_liq
             safe_drho = np.where(np.abs(drho) > 1e-10, drho, 1.0)
             porosity = np.clip((rho_sol - rho_bulk) / safe_drho, 0, 1)
-            Phi_global_vol = float(np.sum(porosity * vol) / np.sum(vol))
+            Phi_global_vol = _mantle_melt_fraction(vol / np.sum(vol), porosity, crust)
         else:
             Phi_global_vol = 0.0 if self._rheology_enabled else 1.0
 

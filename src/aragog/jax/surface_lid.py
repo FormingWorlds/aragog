@@ -286,7 +286,8 @@ def surface_state(
     is at ``T_held``, at most ``T_b``, as :func:`aragog.surface_lid.fixed_surface_state`.
     With ``capped`` above 0.5 too, the surface carries at most ``cap``: where the held surface
     gives a flux above ``cap``, the lid takes the state of the flux ``cap + slope (T_s - T_held)``,
-    as the NumPy rule (a second root, solved only in that case).
+    as the NumPy rule (a second root, solved only in that case). A prescribed flux and a cap
+    bound ``F_s``; the part above, which the least drop of the profile conducts, leaves ``q_b`` too.
     The root in ``s`` of ``Q(s) = E / delta`` comes from :func:`_bracket_root` over the shape
     bounds and carries the implicit derivative; at a clipped bound ``s`` is constant.
 
@@ -310,7 +311,7 @@ def surface_state(
             grey_surface_temperature(shape(s)[0], d, T_b, k, emissivity, T_eq),
         )
 
-    def solve(T_of):
+    def solve(T_of, F_max_of):
         def residual(s):
             return profile_heat(e, s, T_of(s), T_b) - q
 
@@ -323,7 +324,9 @@ def surface_state(
         f0, f1, m = shape(s)
         T_s = T_of(s)
         dT = T_b - T_s
-        return T_s, k * dT * f0 / d, k * dT * f1 / d, s, clipped, T_s + m * dT
+        F_s = k * dT * f0 / d
+        excess = jnp.maximum(F_s - F_max_of(T_s), 0.0)
+        return T_s, F_s - excess, k * dT * f1 / d - excess, s, clipped, T_s + m * dT
 
     def T_s_capped(s):
         G = k * jnp.maximum(shape(s)[0], 1.0e-30) / d
@@ -331,9 +334,11 @@ def surface_state(
         robin = jnp.minimum(jnp.maximum(robin, LID_T_S_MIN), T_b - LID_DT_MIN)
         return jnp.where(slope > 0.0, robin, T_s_flux(cap, s))
 
-    out = solve(T_s_of)
+    out = solve(T_s_of, lambda T_s: jnp.where((flux > 0.5) & (held <= 0.5), F_atm, jnp.inf))
     over = (flux > 0.5) & (held > 0.5) & (capped > 0.5) & (out[1] > cap)
-    return jax.lax.cond(over, lambda: solve(T_s_capped), lambda: out)
+    return jax.lax.cond(
+        over, lambda: solve(T_s_capped, lambda T_s: cap + slope * (T_s - T_held)), lambda: out
+    )
 
 
 def convective_base_flux(dT, k, rho, cp, alpha, g, eta, ra_crit):

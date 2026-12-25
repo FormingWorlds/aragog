@@ -1639,11 +1639,11 @@ class TestLidStart:
         assert got[-1] == pytest.approx(want, rel=1e-4, abs=1e-4 * abs(y[-1]))
 
     def test_the_fit_of_a_lid_that_no_profile_holds_keeps_its_mean_heat(self):
-        """A lid with the heat of a 500 K surface, under a surface held at 1000 K, has less heat
-        than any profile between 1000 K and its base. The fit cuts it at its own mean heat: the
+        """A lid with the heat of a 500 K surface, under a surface held at 1500 K, has less heat
+        than any profile between 1500 K and its base. The fit cuts it at its own mean heat: the
         layer that joins the rest of the cell brings that heat, and not the misfit of the
         profile."""
-        s = _solver(entropy_eos_copy(EOS_DIR), outer=4, surface_temperature=1000.0)
+        s = _solver(entropy_eos_copy(EOS_DIR), outer=4, surface_temperature=1500.0)
         cap = sl.LID_CAP_FRAC * s._lid_h_top
         delta = 1.01 * cap
         y = np.full(s._n_stag + 2, s._lid_S_sol + 60.0)

@@ -549,7 +549,7 @@ def test_source_phi_global_is_mass_weighted_in_get_state():
     assert m is not None, 'get_state method not found'
     block = m.group(0)
     # Phi_global must be assembled from mass_stag, not vol.
-    assert 'phi_stag * mass_stag' in block
+    assert '_mantle_melt_fraction(mass_stag / M_mantle, phi_stag' in block
     # The volume-weighted formula must NOT remain.
     assert 'np.dot(phi_stag, vol) / np.sum(vol)' not in block
 

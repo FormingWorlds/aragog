@@ -36,7 +36,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 import numpy.typing as npt
@@ -307,6 +307,14 @@ def _surface(s: float, T_s: float, T_b: float, k: float, d: float, clipped: int)
     )
 
 
+def _at_most(surf: LidSurface, F_max: float) -> LidSurface:
+    """``surf`` with a surface flux of at most ``F_max`` [W/m^2]. The part above it, which only the
+    least drop ``LID_DT_MIN`` of the profile conducts, also leaves ``q_b``: the lid keeps its
+    energy rate, and the rock below keeps that heat."""
+    excess = max(surf.F_s - F_max, 0.0)
+    return replace(surf, F_s=surf.F_s - excess, q_b=surf.q_b - excess)
+
+
 def _shape_of_energy(q: float, heat: Callable[[float], float]) -> tuple[float, int]:
     """Root in ``s`` of ``heat(s) = q`` (``heat`` increasing), clipped at the shape bounds."""
     if heat(LID_SHAPE_MIN) >= q:
@@ -380,7 +388,7 @@ def flux_surface_state(
     ``k (T_b - T_s) f'(0) / d = F_atm`` fixes the surface temperature, at least 1 K, and with it
     the lid heat content, so ``Q(s) = E / delta`` gives the shape. At 1 K the lid carries less
     than ``F_atm``. The surface stays ``LID_DT_MIN`` below ``T_b``, so that the profile keeps a
-    temperature drop; :func:`flux_weight` gives such a lid no weight for ``F_atm <= 0``.
+    temperature drop, and the flux at most ``F_atm`` (:func:`_at_most`).
 
     Parameters and the result as :func:`surface_state`, with ``F_atm`` for the grey body.
     """
@@ -392,7 +400,7 @@ def flux_surface_state(
         return min(max(T_s, LID_T_S_MIN), T_b - LID_DT_MIN)
 
     s, clipped = _shape_of_energy(q, lambda v: hv.profile_heat(v, T_s_of(v), T_b))
-    return _surface(s, T_s_of(s), T_b, k, d, clipped)
+    return _at_most(_surface(s, T_s_of(s), T_b, k, d, clipped), F_atm)
 
 
 def robin_surface_state(
@@ -426,7 +434,8 @@ def robin_surface_state(
         return min(max(T_s, LID_T_S_MIN), T_b - LID_DT_MIN)
 
     s, clipped = _shape_of_energy(q, lambda v: hv.profile_heat(v, T_s_of(v), T_b))
-    return _surface(s, T_s_of(s), T_b, k, d, clipped)
+    T_s = T_s_of(s)
+    return _at_most(_surface(s, T_s, T_b, k, d, clipped), C + Fp * (T_s - T_held))
 
 
 def fixed_surface_state(

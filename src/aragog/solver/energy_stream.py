@@ -779,10 +779,12 @@ class EnergyQuadrature:
             elif self._want('loop'):
                 self.last_batch = False
                 P, w = self._loop(t, y, n0)
+            if self.n_lid and s._lid_mush and P is not None:
+                self._check_lid_energy(t, y, P, n0)
+        except Exception as exc:  # raised after the solve, never inside a CVODE callback
+            self._fail('loop', exc)
         finally:
             s.state._pb_cache_hits, s.state._pb_cache_misses = counters
-        if self.n_lid and s._lid_mush and P is not None:
-            self._check_lid_energy(t, y, P, n0)
         if self.errors:
             return
         c_eff = None
@@ -800,7 +802,7 @@ class EnergyQuadrature:
                 self.ledger.add(t, y, p=P[:, 1])
         self._sum(t, change, P, c_eff)
         if w is not None:
-            self.w_max = max(self.w_max, float(np.max(w)))
+            self.w_max = float(np.max(np.r_[self.w_max, w]))  # NaN stays NaN
 
     def _batch_powers(self, t, y, n0) -> npt.NDArray | None:
         s = self.s
@@ -857,12 +859,16 @@ class EnergyQuadrature:
     def _check_lid_energy(self, t, y, P, n0) -> None:
         """The heat gained by the cells and the lid equals the boundary and source powers at
         each accepted state, within ``LID_ENERGY_TOL`` of the largest of them, or within the
-        round-off of the heat flows inside the column where the boundaries carry almost none."""
+        round-off of the heat flows inside the column, between its cells and between the lid and
+        the rest of its cell, where the boundaries carry almost none."""
         s = self.s
         scale = np.maximum(np.max(np.abs(P[:, :4]), axis=1), 1.0)
         for k in np.flatnonzero(~(np.abs(P[:, 6]) <= LID_ENERGY_TOL * scale)):
             s._dSdt_single(float(t[k]), y[:, k])
             inner = float(np.sum(np.abs(np.ravel(s.state._heat_flux) * s._area_flat)))
+            lid = s._lid_last
+            exchange = lid.rates.F_fluid, lid.rates.dE, lid.H_f * lid.rates.ddelta
+            inner += s._lid_area * float(np.sum(np.abs(exchange)))
             if not abs(P[k, 6]) <= _ROUND_OFF * inner:
                 self._fail(
                     'lid_energy',
