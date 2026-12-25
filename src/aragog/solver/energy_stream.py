@@ -863,21 +863,23 @@ class EnergyQuadrature:
         the rest of its cell, where the boundaries carry almost none."""
         s = self.s
         scale = np.maximum(np.max(np.abs(P[:, :4]), axis=1), 1.0)
-        for k in np.flatnonzero(~(np.abs(P[:, 6]) <= LID_ENERGY_TOL * scale)):
+        within_tol = np.abs(P[:, 6]) <= LID_ENERGY_TOL * scale  # False for NaN
+        for k in np.flatnonzero(~within_tol):
             s._dSdt_single(float(t[k]), y[:, k])
             inner = float(np.sum(np.abs(np.ravel(s.state._heat_flux) * s._area_flat)))
             lid = s._lid_last
             exchange = lid.rates.F_fluid, lid.rates.dE, lid.H_f * lid.rates.ddelta
             inner += s._lid_area * float(np.sum(np.abs(exchange)))
-            if not abs(P[k, 6]) <= _ROUND_OFF * inner:
-                self._fail(
-                    'lid_energy',
-                    RuntimeError(
-                        f'lid invariant violated at step {n0 + k}, t={t[k]:.6e} yr: energy '
-                        f'residual {P[k, 6]:.6g} W against a power of {scale[k]:.6g} W'
-                    ),
-                )
-                return
+            if abs(P[k, 6]) <= _ROUND_OFF * inner:
+                continue
+            self._fail(
+                'lid_energy',
+                RuntimeError(
+                    f'lid invariant violated at step {n0 + k}, t={t[k]:.6e} yr: energy '
+                    f'residual {P[k, 6]:.6g} W against a power of {scale[k]:.6g} W'
+                ),
+            )
+            return
 
     def _batch_checks(self, t, y, n0) -> None:
         """The per-node checks of the batch path (the last-node checks run in ``result``)."""

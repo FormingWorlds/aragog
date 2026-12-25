@@ -3768,7 +3768,8 @@ class EntropySolver:
         mesh = self.evaluator.mesh
         w = np.asarray(mesh._quantity_transform)[-1]
         if mesh.top_node == 'limited' or self._outer_bc_kind == 5:
-            w = np.eye(1, w.size, w.size - 1).ravel()
+            w = np.zeros(w.size)
+            w[-1] = 1.0
         return w
 
     def _lid_fit_start(self, t_yr: float, y: npt.NDArray) -> npt.NDArray:

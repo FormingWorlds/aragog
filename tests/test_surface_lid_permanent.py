@@ -88,6 +88,14 @@ def stored_run(name: str) -> dict:
     return run
 
 
+def finish_figure(fig, ax, **legend):
+    """``fig`` with the legend on ``ax``, clear of the curves."""
+    opaque_legend(ax, **legend)
+    fig.tight_layout()
+    assert_legend_clear(fig)
+    return fig
+
+
 @pytest.mark.reference_pinned
 @pytest.mark.physics_invariant
 def test_the_crust_past_the_top_cell_matches_the_resolved_mesh(validation_plot):
@@ -103,10 +111,9 @@ def test_the_crust_past_the_top_cell_matches_the_resolved_mesh(validation_plot):
         np.testing.assert_allclose(e_flux, 0.0, atol=FLUX_TOL)
         np.testing.assert_allclose(e_lost[late], 0.0, atol=LOST_TOL)
         assert run['delta'][-1] == pytest.approx(run['delta'].max(), rel=1e-3)
-    if os.environ.get('ARAGOG_LOWT_EOS_DIR'):
-        live = permanent_lid_column(10, times[times < 1000.0], lowt_eos())
-        n_live = live['flux'].size
-        np.testing.assert_allclose(live['flux'], run['flux'][:n_live], rtol=RERUN_TOL)
+        if n == 10 and os.environ.get('ARAGOG_LOWT_EOS_DIR'):
+            live = permanent_lid_column(n, times[times < 1000.0], lowt_eos())['flux']
+            np.testing.assert_allclose(live, run['flux'][: live.size], rtol=RERUN_TOL)
 
     def figure():
         import matplotlib.pyplot as plt
@@ -127,10 +134,7 @@ def test_the_crust_past_the_top_cell_matches_the_resolved_mesh(validation_plot):
             b.plot(times[1:][late], 1 + errors[n][1][late], ls, color=color)
         a.set_ylabel('surface flux / resolved')
         b.set_ylabel('summed heat / resolved')
-        opaque_legend(a, loc='upper right', ncol=3)
-        fig.tight_layout()
-        assert_legend_clear(fig)
-        return fig
+        return finish_figure(fig, a, loc='upper right', ncol=3)
 
     validation_plot(figure, 'surface_lid_crust_past_the_top_cell')
 
@@ -199,10 +203,7 @@ def test_a_crust_in_thick_cells_follows_the_resolved_column(validation_plot):
             b.plot(times / 1e6, q, color=color)
         a.set_ylabel('surface flux / resolved')
         b.set_ylabel('summed heat / resolved')
-        opaque_legend(a, loc='upper right', ncol=3)
-        fig.tight_layout()
-        assert_legend_clear(fig)
-        return fig
+        return finish_figure(fig, a, loc='upper right', ncol=3)
 
     validation_plot(figure, 'surface_lid_crust_in_thick_cells')
 
@@ -245,10 +246,7 @@ def test_a_crust_over_new_melt_thins_and_grows_back(validation_plot):
         b.set_ylabel('surface flux [W/m2]')
         for ax in (a, b):
             ax.minorticks_off()
-        opaque_legend(b, loc='upper right')
-        fig.tight_layout()
-        assert_legend_clear(fig)
-        return fig
+        return finish_figure(fig, b, loc='upper right')
 
     validation_plot(figure, 'surface_lid_melt_back')
 
@@ -319,10 +317,7 @@ def test_steady_crust_conducts_to_the_front_inside_a_cell(validation_plot):
         ax.plot([], [], '--', color='0.5', lw=1.0, label='to the cell centre')
         ax.set(xlabel='frozen fraction x of the cell with the front', ylim=(0.6, 1.75))
         ax.set_ylabel('flux / steady conduction')
-        opaque_legend(ax, loc='upper left', ncol=2)
-        fig.tight_layout()
-        assert_legend_clear(fig)
-        return fig
+        return finish_figure(fig, ax, loc='upper left', ncol=2)
 
     validation_plot(figure, 'surface_lid_front_in_a_cell')
 
@@ -449,10 +444,7 @@ def test_the_crust_law_closes_energy_and_matches_jax(validation_plot):
             ax.set(xlabel='entropy above the solidus [J/kg/K]', title=title)
             ax.set_ylabel('growth of the lid [m/yr]')
         axes[1].set_xscale('log')
-        opaque_legend(axes[0], loc='upper left')
-        fig.tight_layout()
-        assert_legend_clear(fig)
-        return fig
+        return finish_figure(fig, axes[0], loc='upper left')
 
     validation_plot(figure, 'surface_lid_growth_and_melt_back')
 

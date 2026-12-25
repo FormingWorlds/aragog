@@ -7,7 +7,7 @@ import math
 
 import numpy as np
 import pytest
-from hypothesis import HealthCheck, given, settings
+from hypothesis import HealthCheck, example, given, settings
 from hypothesis import strategies as st
 from scipy.optimize import brentq
 
@@ -1538,9 +1538,10 @@ def _lid_E(s, delta, T_s=1800.0):
 
 
 def _surface_node(s, S_below, S_top):
-    """Entropy [J/kg/K] at the surface on the line through the centres of the top 2 cells."""
-    r = np.ravel(s.evaluator.mesh.staggered.radii)
-    R = float(np.ravel(s.evaluator.mesh.basic.radii)[-1])
+    """Entropy [J/kg/K] at the surface on the line through the centres of the top 2 cells, in the
+    mass coordinate of the mesh."""
+    r = np.ravel(s.evaluator.mesh.staggered.mass_radii)
+    R = float(np.ravel(s.evaluator.mesh.basic.mass_radii)[-1])
     return S_top + (S_top - S_below) * (R - r[-1]) / (r[-1] - r[-2])
 
 
@@ -1609,11 +1610,12 @@ class TestLidStart:
         T_s=st.floats(min_value=500.0, max_value=1900.0),
         dS=st.floats(min_value=-200.0, max_value=300.0),
     )
+    @example(frac=1.1796875, T_s=500.0, dS=99.0)  # a surface node near the end of the table
     def test_the_fit_keeps_the_heat_and_the_lid_profile(self, fitted, frac, T_s, dS):
         """For any lid above the growth stop, also one thicker than the cell, the start has a lid
         of 0.8 top cells, the heat of the cell to 1e-12, and the heat of its profile cut at that
         depth. It is refused exactly when that heat puts the rest of the cell or the surface
-        node outside the EOS table."""
+        node outside the EOS table, to the 1e-4 of the quadrature of the heat."""
         s, h = fitted, fitted._lid_h_top
         y = np.full(s._n_stag + 2, 3050.0)
         y[s._n_stag - 1] = s._lid_S_sol + dS
@@ -1631,15 +1633,18 @@ class TestLidStart:
             want = float(y[-1]) * cap / (frac * h)
         lo, hi, before = s.entropy_eos.S_min, s.entropy_eos.S_max, _merge_energy(s, y)
 
-        def miss(S):
-            return _merge_energy(s, np.r_[y[: s._n_stag - 1], S, cap, want]) - before
+        def in_table(heat):
+            def miss(S):
+                return _merge_energy(s, np.r_[y[: s._n_stag - 1], S, cap, heat]) - before
 
-        holds = miss(lo) <= 0.0 <= miss(hi)
-        node = _surface_node(s, 3050.0, brentq(miss, lo, hi) if holds else np.inf)
+            if not miss(lo) <= 0.0 <= miss(hi):
+                return False
+            return lo <= _surface_node(s, 3050.0, brentq(miss, lo, hi)) <= hi
+
+        band = 1e-4 * abs(y[-1])
+        assert (got is not None) in {in_table(want - band), in_table(want + band)}
         if got is None:
-            assert not lo <= node <= hi
             return
-        assert lo <= node <= hi
         assert got[-2] == cap and np.array_equal(got[: s._n_stag - 1], y[: s._n_stag - 1])
         scale = abs(before) + abs(y[-1])
         assert abs(_merge_energy(s, got) - before) <= 1e-12 * scale
@@ -1681,8 +1686,6 @@ class TestLidStart:
             s.set_initial_lid(0.92 * h, _lid_E(s, 0.92 * h))
             s.set_initial_entropy(S)
             if fit_first:
-                if open_part:
-                    s._set_lid_open_reference(s._S0)
                 y = s._lid_fit_start(0.0, s._S0)
                 s.set_initial_lid(float(y[-2]), float(y[-1]))
                 s.set_initial_entropy(y[:-2])

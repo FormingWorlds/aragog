@@ -20,7 +20,7 @@ import sys
 from pathlib import Path
 
 import numpy as np
-from scipy.constants import Stefan_Boltzmann
+from scipy.constants import Julian_year, Stefan_Boltzmann
 from scipy.integrate import BDF
 from scipy.sparse import diags
 
@@ -38,7 +38,8 @@ from tests.reference.surface_lid_v2_column import (  # noqa: E402
 )
 
 OUT = Path(__file__).with_name('surface_lid_molten_crust.npz')
-YR, K, T_EQ = 3.15576e7, 4.0, 255.0  # s, W/m/K, K
+YR, K, T_EQ = Julian_year, 4.0, 255.0  # s, W/m/K, K
+HEAT_SCALE = 1e10  # J/m^2 per unit of the heat lost in the last state
 HEAT_TOL = 1e-4  # heat of the cells against the heat lost through the surface
 TIMES_YR = np.geomspace(100.0, 24000.0, 41)
 
@@ -80,13 +81,13 @@ class Column:
     def start(self, fraction: float):
         """Entropy ``fraction`` of the way from the solidus to the liquidus in each cell."""
         lo, hi = self.eos.solidus_entropy(self.P), self.eos.liquidus_entropy(self.P)
-        return np.ravel(lo) + fraction * (np.ravel(hi) - np.ravel(lo))
+        return lo + fraction * (hi - lo)
 
     def floor(self, S_face):
         """Conductivity of the diffusivity floor to entropy [W/m per J/kg/K] at the faces: 0 in
         rock and full in melt, along a tanh of the melt fraction."""
         centre, width = self.rheo
-        phi = np.ravel(self.eos.melt_fraction(self.P_face, S_face))
+        phi = self.eos.melt_fraction(self.P_face, S_face)
         ramp, rock, melt = (np.tanh((v - centre) / width) for v in (phi, 0.0, 1.0))
         on = np.clip((ramp - rock) / (melt - rock), 0.0, 1.0)
         rho = np.ravel(self.eos.density(self.P_face, S_face))
@@ -104,14 +105,14 @@ class Column:
         return c * (T_top - T)
 
     def rhs(self, t, y):
-        """Entropy rates [J/kg/K/s], and the surface flux in units of 1e10 J/m^2."""
+        """Entropy rates [J/kg/K/s] and the surface flux [HEAT_SCALE W/m^2]."""
         S = y[:-1]
-        T, gap = np.ravel(self.eos.temperature(self.P, S)), np.diff(self.zc)
+        T, gap = self.eos.temperature(self.P, S), np.diff(self.zc)
         S_face = S[:-1] + self.low * np.diff(S)
         unstable = np.maximum(np.diff(S), 0.0)
         F = (K * np.diff(T) + self.floor(S_face) * unstable) / gap
         F = np.r_[self.surface_flux(T[0]), F, 0.0]
-        return np.r_[np.diff(F) / (self.d * self.rho * T), F[0] / 1e10]
+        return np.r_[np.diff(F) / (self.d * self.rho * T), F[0] / HEAT_SCALE]
 
     def run(self, S0, times_yr, t0_yr: float = 0.0):
         """Flux [W/m^2] and heat lost since the start [J/m^2] at ``times_yr``, and the last
@@ -132,7 +133,7 @@ class Column:
             while i < times.size and times[i] <= solver.t:
                 y = f(times[i])
                 flux.append(self.surface_flux(float(self.eos.temperature(self.P[0], y[0]))))
-                lost.append(1e10 * y[-1])
+                lost.append(HEAT_SCALE * y[-1])
                 i += 1
         path = np.linspace(S0, solver.y[:-1], 2001)
         T = np.array([np.ravel(self.eos.temperature(self.P, S)) for S in path])
