@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import math
 import numbers
 from typing import Any
 
@@ -68,6 +69,30 @@ MATPROP_SMOOTH_WIDTH_WARN_MIN: float = 1e-3
 MATPROP_SMOOTH_WIDTH_WARN_MAX: float = 0.05
 # Smallest kept width: the JAX gradient of the blended Cp stays finite for a Cp jump up to 3.6e8.
 MATPROP_SMOOTH_WIDTH_MIN: float = 1e-300
+
+
+def _is_finite_real(value: float) -> bool:
+    """Return whether a real scalar has a finite floating-point representation."""
+    if isinstance(value, bool) or not isinstance(value, numbers.Real):
+        return False
+    try:
+        return math.isfinite(value)
+    except OverflowError:
+        return False
+
+
+def check_transition_melt_fraction(value: float) -> None:
+    """Check the dimensionless viscosity transition centre for every CMB law."""
+    if not _is_finite_real(value):
+        raise ValueError(f'rheological_transition_melt_fraction must be finite, got {value!r}')
+
+
+def check_transition_width(value: float) -> None:
+    """Check the viscosity blend width in melt-fraction units."""
+    if not _is_finite_real(value) or float(value) <= 0.0:
+        raise ValueError(
+            f'rheological_transition_width must be finite and positive, got {value!r}'
+        )
 
 
 def check_matprop_smooth_width(value: float) -> None:
@@ -176,9 +201,9 @@ class MixedPhaseConfig:
     latent_heat_of_fusion : float
         Latent heat [J/kg].
     rheological_transition_melt_fraction : float
-        Melt fraction at rheological transition.
+        Finite melt fraction at the rheological transition, in [0, 1] with solid rheology on.
     rheological_transition_width : float
-        Width of the tanh smoothing around the transition.
+        Finite, positive width of the tanh smoothing in melt-fraction units.
     solidus : str
         Path to solidus lookup file.
     liquidus : str
@@ -237,8 +262,12 @@ class MixedPhaseConfig:
     """
 
     latent_heat_of_fusion: float
-    rheological_transition_melt_fraction: float
-    rheological_transition_width: float
+    rheological_transition_melt_fraction: float = attrs.field(
+        validator=lambda _inst, _attr, value: check_transition_melt_fraction(value),
+    )
+    rheological_transition_width: float = attrs.field(
+        validator=lambda _inst, _attr, value: check_transition_width(value),
+    )
     solidus: str
     liquidus: str
     phase: str

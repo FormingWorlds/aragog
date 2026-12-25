@@ -49,6 +49,8 @@ from aragog.config.phases import (
     SEPARATION_VISCOSITY_DEFAULT,
     SEPARATION_VISCOSITY_MODES,
     check_matprop_smooth_width,
+    check_transition_melt_fraction,
+    check_transition_width,
 )
 from aragog.config.solver import check_eos_domain_mode, check_eos_domain_tolerance
 from aragog.rheology import (
@@ -442,6 +444,8 @@ class _PhaseMixedParameters:
     const_S_ref: float = 3000.0
 
     def __post_init__(self):
+        check_transition_melt_fraction(self.rheological_transition_melt_fraction)
+        check_transition_width(self.rheological_transition_width)
         check_matprop_smooth_width(self.matprop_smooth_width)
         if self.separation_viscosity not in SEPARATION_VISCOSITY_MODES:
             raise ValueError(

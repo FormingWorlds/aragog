@@ -220,7 +220,7 @@ So $s$ goes to 0 below the solidus and to 1 above the liquidus.
 
 Limits:
 
-- Under this law, setup refuses a transition centre (`rheological_transition_melt_fraction`, `rfront_loc` in PROTEUS) that is not finite, and a width (`rheological_transition_width`, `rfront_wid`) that is not finite or not above 0. With the solid rheology on, setup refuses a centre outside [0, 1] under every law. The band $\phi_\text{rheo} \pm w$ itself can leave [0, 1].
+- Every law uses the viscosity blend. Its transition centre (`rheological_transition_melt_fraction`, `rfront_loc` in PROTEUS) must be finite and its width (`rheological_transition_width`, `rfront_wid`) finite and positive. With solid rheology on, setup also rejects a centre outside [0, 1]. The band $\phi_\text{rheo} \pm w$ itself can leave [0, 1].
 - At the solidus ($g = 0$) the liquid law keeps the weight 0.009 with the defaults, and at the liquidus ($g = 1$) the solid law keeps 0.001. At 0.05 beyond them the other law has a weight below $10^{-6}$.
 - $s$ has the step $1 - m(\phi_v)$ of the viscosity blend at $\phi_v$, as the viscosity has: 0 in double precision at the default 0.5, larger and with an $s$ that is not monotonic for $\phi_v$ close to the solidus or the liquidus ([values](../Validation/core.md#15-critical-rayleigh-number-by-phase)).
 - Conduction (a core colder than the mantle, or no buoyancy) does not depend on $\mathrm{Ra}_\text{crit}$.
@@ -552,7 +552,7 @@ When `core_bc = "core_module"`, which needs `inner_boundary_condition = 1`, the 
 - `core_cp_override`: Heat capacity of the secular term on the PALEOS path (J kg$^{-1}$ K$^{-1}$), or `"table"` for the value of the table at the CMB. Default $840.0$, because the PALEOS liquid sets $C_V = 3nR$ with no electronic heat capacity.
 - `core_t_cmb_step`: Spacing of the CMB temperatures at which the PALEOS isentropes are tabulated (K). Default $10.0$.
 - `q_radio`: Core radiogenic power (W). Default $0.0$.
-- `ra_crit_cmb`: Critical Rayleigh number of the mantle-side CMB boundary layer (dimensionless). Not set by default, which selects Thiriet et al. (2019) eq. 16 ([Critical Rayleigh number of the layer](#critical-rayleigh-number-of-the-layer)); PROTEUS sets `"phase"` by default. `"phase"` blends 450 and eq. 16 by the melt weight $s$ of the viscosity blend of the bottom cell ([Critical Rayleigh number by phase](#critical-rayleigh-number-by-phase)) and needs a finite transition centre and a finite width above 0; a number must be positive and finite.
+- `ra_crit_cmb`: Critical Rayleigh number of the mantle-side CMB boundary layer (dimensionless). Not set by default, which selects Thiriet et al. (2019) eq. 16 ([Critical Rayleigh number of the layer](#critical-rayleigh-number-of-the-layer)); PROTEUS sets `"phase"` by default. `"phase"` blends 450 and eq. 16 by the melt weight $s$ of the viscosity blend of the bottom cell ([Critical Rayleigh number by phase](#critical-rayleigh-number-by-phase)). A numeric `ra_crit_cmb` must be positive and finite.
 
 The dynamo field-strength options `f_ohm` and `flux_geometry` belong to PROTEUS, which builds the entropy budget itself; they are not accepted here.
 
