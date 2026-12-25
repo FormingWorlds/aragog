@@ -2,8 +2,8 @@
 ``reference/ssc_case_06_onset_law.json``, and the helpers and provenance guards of their builders.
 
 Module under test: ``tests/reference/build_cvode_call_3099.py`` (``cut_eos``, ``windows``,
-``decode``, ``load_fixture``, ``poisoned``, ``commit``) and ``tests/reference/build_ssc_case_06_law.py``
-(``commit``).
+``decode``, ``load_fixture``, ``poisoned``, ``with_cell_mass``, ``commit``) and
+``tests/reference/build_ssc_case_06_law.py`` (``commit``).
 """
 
 from __future__ import annotations
@@ -47,6 +47,19 @@ def test_the_stored_reference_is_finite_and_its_tubes_hold_the_bound(fix):
     assert fix['tspan'][0] == m['t0'] and fix['tspan'][-1] == m['t1']
     for k in b3099.TABLES:
         assert fix['kept'][k].shape == np.shape(getattr(fix['consts'][1], k)._values)
+
+
+def test_the_stored_cells_hold_the_table_density_of_the_start_state(fix):
+    """The cell density of the stored mesh [kg/m^3] is the table density at the start state, and
+    every cell is silicate; the density at an entropy 100 J/kg/K higher is another one."""
+    (mesh, *_), (params, eos, _), n = fix['data'], fix['consts'], fix['meta']['n']
+    s0 = fix['y0'][:n] * fix['sc'][:n]
+    rho = np.asarray(mesh.cell_density)
+    assert np.all((2000.0 < rho) & (rho < 8000.0))
+    want, warm = (b3099.with_cell_mass(mesh, params, eos, s) for s in (s0, s0 + 100.0))
+    np.testing.assert_allclose(rho, want.cell_density, rtol=1e-12)
+    assert np.min(np.abs(np.asarray(warm.cell_density) / rho - 1.0)) > 1e-4
+    np.testing.assert_array_equal(mesh.silicate_fraction, np.ones(n))
 
 
 def test_a_reference_with_an_infinite_cell_tube_fails_the_check(fix):

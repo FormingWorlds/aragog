@@ -75,7 +75,6 @@ class PhaseProperties(NamedTuple):
     kinematic_viscosity: jax.Array  # [m^2/s]
     thermal_conductivity: jax.Array  # [W/m/K]
     latent_heat: jax.Array  # [J/kg]
-    capacitance: jax.Array  # rho * T [kg K / m^3]
     solidus_temperature: jax.Array | None = None  # [K]
     eta_diff: jax.Array | None = None  # [Pa s]
     tau_y: jax.Array | None = None  # [Pa]
@@ -335,9 +334,12 @@ class MeshArrays(eqx.Module):
     d_dr_matrix: jax.Array  # d/dr transform
     quantity_matrix: jax.Array  # staggered-to-basic interpolation
 
-    # Geometry at basic nodes (N_basic,)
-    area: jax.Array  # [m^2]
+    area: jax.Array  # [m^2], at basic nodes
+    # Cells (N_staggered,)
     volume: jax.Array  # [m^3]
+    cell_density: jax.Array  # [kg/m^3], mass over volume of each cell
+    silicate_fraction: jax.Array  # [-], silicate mass over total mass of each cell
+    # Geometry at basic nodes (N_basic,)
     radii_basic: jax.Array  # [m]
     mixing_length: jax.Array  # [m]
     mixing_length_sq: jax.Array  # [m^2]
@@ -392,6 +394,8 @@ class MeshArrays(eqx.Module):
         top_ratio=1.0,
         top_bounds=(-jnp.inf, jnp.inf),
         *,
+        cell_density,
+        silicate_fraction=None,
         validate_rheology: bool = False,
     ):
         """Custom init so callers that predate the dP_dr_basic field
@@ -403,12 +407,22 @@ class MeshArrays(eqx.Module):
         self.quantity_matrix = quantity_matrix
         self.area = area
         self.volume = volume
+        self.cell_density = jnp.asarray(cell_density)
+        self.silicate_fraction = (
+            jnp.ones_like(self.cell_density)
+            if silicate_fraction is None
+            else jnp.asarray(silicate_fraction)
+        )
         self.radii_basic = radii_basic
         self.mixing_length = mixing_length
         self.mixing_length_sq = mixing_length_sq
         self.mixing_length_cu = mixing_length_cu
         self.radii_stag = radii_stag
         self.P_stag = P_stag
+        cells = (jnp.size(radii_basic) - 1,)
+        for name in ('radii_stag', 'P_stag', 'volume', 'cell_density', 'silicate_fraction'):
+            if jnp.shape(getattr(self, name)) != cells:
+                raise ValueError(f'{name} must have one value per cell, shape {cells}')
         self.P_basic = P_basic
         self.gravity = gravity
         if dP_dr_basic is None:
@@ -492,6 +506,8 @@ class MeshArrays(eqx.Module):
             quantity_matrix=jnp.asarray(mesh._quantity_transform),
             area=jnp.asarray(np.asarray(mesh.basic.area).ravel()),
             volume=jnp.asarray(np.asarray(mesh.basic.volume).ravel()),
+            cell_density=np.ravel(mesh.staggered_effective_density),
+            silicate_fraction=np.ravel(mesh.silicate_fraction),
             radii_basic=jnp.asarray(r_basic_arr),
             radii_stag=jnp.asarray(r_stag_arr),
             mixing_length=jnp.asarray(np.asarray(mesh.basic.mixing_length).ravel()),
@@ -796,9 +812,6 @@ def evaluate_phase(
         )
     kinematic_viscosity = viscosity / state.density
 
-    # Capacitance for entropy equation
-    capacitance = state.density * state.temperature
-
     return PhaseProperties(
         temperature=state.temperature,
         density=state.density,
@@ -810,7 +823,6 @@ def evaluate_phase(
         kinematic_viscosity=kinematic_viscosity,
         thermal_conductivity=state.thermal_conductivity,
         latent_heat=state.latent_heat,
-        capacitance=capacitance,
         solidus_temperature=state.solidus_temperature,
         eta_diff=eta_diff,
         tau_y=tau_y,

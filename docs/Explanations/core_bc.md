@@ -623,7 +623,7 @@ Two smoke tests hold the residual:
 - `test_a_hot_core_call_closes_its_heat_to_1e_minus_6` holds a 10-yr call, in which the core cools by about $10^{-5}$ K, to a residual below $10^{-6}$.
 - `test_core_module_core_cools_through_the_boundary_layer_and_closes_its_energy` has a core that cools by about 1.3 K over a partly molten base. It holds the residual below $10^{-6}$ and the core heat change equal to the `heat_content` difference to $10^{-6}$.
 
-The mantle heat change (`step_dE_state_heat_J`) integrates $\rho T\, dS$ along the entropy path of each cell. It uses a trapezoid rule, in one EOS call for all points and cells. In `core_module` the rule has 512 points, because $\rho T$ has a kink at the solidus and a coarse uniform rule aliases over it on fine meshes. The other modes use 16 points.
+The mantle heat change (`step_dE_state_heat_J`) integrates $m T\, dS$ along the entropy path of each cell, with $m$ the cell mass. It uses a trapezoid rule, in one EOS call for all points and cells. In `core_module` the rule has 512 points, because $T$ has a kink at the solidus and a coarse uniform rule aliases over it on fine meshes. The other modes use 16 points.
 
 **Where this is checked.** [Core ledger closure](../Validation/core.md#core-ledger-closure) and [a CVODE solve across the inner-core onset](../Validation/core.md#9-a-cvode-solve-across-the-inner-core-onset).
 

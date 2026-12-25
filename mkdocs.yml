@@ -36,6 +36,7 @@ nav:
       - Fixed surface temperature: Tutorials/surface_temperature.md
       - Properties at the solidus: Tutorials/phase_blend.md
       - Refining the mesh: Tutorials/mesh_refinement.md
+      - The mass of a wet mantle: Tutorials/cell_mass.md
       - Solid-state convection: Tutorials/solid_state_convection.md
       - A crust on the magma ocean: Tutorials/surface_lid.md
       - The melting point of a core alloy: Tutorials/core_alloy_liquidus.md
@@ -80,6 +81,7 @@ nav:
 
   - Validation:
       - Overview: Validation/index.md
+      - Mass of a cell: Validation/cell_mass.md
       - Core: Validation/core.md
       - Core alloy liquidus: Validation/core_alloy_liquidus.md
       - Tabulated core: Validation/core_tabulated.md

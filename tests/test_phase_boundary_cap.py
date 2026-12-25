@@ -506,7 +506,7 @@ def test_rate_mode_at_the_default_width_matches_a_tight_fixed_run(shared_eos, mo
     assert np.abs(T - T_ref).max() <= 0.01 and len(s._solution.segments) >= 1
 
 
-def _heated_subsolidus(eos, mode, tol, isothermal=False, gap=2.0, flux=400.0, eps=0.0):
+def _heated_subsolidus(eos, mode, tol, isothermal=False, gap=2.0, flux=520.0, eps=0.0):
     """A 12-node column whose top cell starts ``gap`` J/kg/K below its solidus.
 
     Default: the other cells 300 J/kg/K below theirs, ``flux`` W/m2 into the top, 10 kyr.
@@ -1171,7 +1171,7 @@ def test_get_state_between_calls_leaves_the_next_rate_call_unchanged(shared_eos)
 @pytest.mark.smoke
 def test_rate_cap_includes_the_cmb_entry_at_the_cmb_pressure(shared_eos, monkeypatch):
     """The cap sees every staggered cell plus the bottom cell at the CMB-pressure boundaries;
-    the CMB entry copies the bottom cell's entropy and rate, and each cell's mass is rho V."""
+    the CMB entry copies the bottom cell's entropy and rate, and each cell has its structure mass."""
     seen, real = [], es._rate_phase_boundary_max_step
     monkeypatch.setattr(
         es,
@@ -1185,8 +1185,8 @@ def test_rate_cap_includes_the_cmb_entry_at_the_cmb_pressure(shared_eos, monkeyp
     P_cmb = np.array([s._P_basic_flat[0]])
     assert S.size == s._n_stag + 1 and S[-1] == S[0] != S[-2] and mass[-1] == 0.0
     assert dSdt[-1] == dSdt[0] and dSdt[0] != dSdt[1]
-    rho = np.asarray(shared_eos.density(s._P_stag_flat, S[:-1])).ravel()
-    np.testing.assert_allclose(mass[:-1], rho * s._volume_flat, rtol=1e-12)
+    density = np.ravel(s.evaluator.mesh.staggered_effective_density)
+    np.testing.assert_allclose(mass[:-1], density * s._volume_flat, rtol=1e-12)
     assert S_liq[-1] == pytest.approx(float(shared_eos.liquidus_entropy(P_cmb).item()))
     assert S_sol[-1] == pytest.approx(float(shared_eos.solidus_entropy(P_cmb).item()))
 

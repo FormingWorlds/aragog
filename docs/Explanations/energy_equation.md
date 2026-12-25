@@ -12,7 +12,7 @@ $$
 + \int_V \rho H\, dV,
 $$
 
-with $\mathbf{F}$ the radial heat flux $[\mathrm{W\,m^{-2}}]$ and $H$ the specific internal heating rate $[\mathrm{W\,kg^{-1}}]$. The capacitance multiplying $\partial S/\partial t$ is $\rho T$ (not $\rho c_p$): the thermodynamic identity $T\,dS = c_p\,dT - (\alpha T/\rho)\,dP$ is enforced by the EOS lookups rather than by an explicit $c_p$ on the time derivative. The time derivative is taken at constant mass coordinate $\xi$.
+with $\mathbf{F}$ the radial heat flux $[\mathrm{W\,m^{-2}}]$, $H$ the internal heating rate per kilogram of the cell $[\mathrm{W\,kg^{-1}}]$ and $\rho$ the density of the planet structure. The capacitance multiplying $\partial S/\partial t$ is $\rho T$ (not $\rho c_p$): the thermodynamic identity $T\,dS = c_p\,dT - (\alpha T/\rho)\,dP$ is enforced by the EOS lookups rather than by an explicit $c_p$ on the time derivative. The time derivative is taken at constant mass coordinate $\xi$.
 
 Each finite-volume cell coincides with a material volume of constant mass; species fluxes (melt vs solid) may exist internally but their net mass flux through cell faces is zero.
 
@@ -21,11 +21,42 @@ Each finite-volume cell coincides with a material volume of constant mass; speci
 Discretising the mantle into $N$ shells gives, for each staggered node $i$,
 
 $$
-(\rho T V)_i \left.\frac{\partial S}{\partial t}\right|_i
-= -F_{i+1/2}\,A_{i+1/2} + F_{i-1/2}\,A_{i-1/2} + \rho_i H_i V_i,
+m_i T_i \left.\frac{\partial S}{\partial t}\right|_i
+= -F_{i+1/2}\,A_{i+1/2} + F_{i-1/2}\,A_{i-1/2} + m_i H_i,
 $$
 
-with $A_{i\pm 1/2} = 4\pi r_{i\pm 1/2}^2$ and $V_i = \tfrac{4}{3}\pi(r_{i+1/2}^3 - r_{i-1/2}^3)$. Entropy lives at the $N$ staggered nodes, fluxes at the $N+1$ basic nodes, and $\rho$, $T$ are read from the EOS at the staggered pressures.
+with $A_{i\pm 1/2} = 4\pi r_{i\pm 1/2}^2$ and $m_i$ the [mass of the cell](#the-mass-of-a-cell). Entropy lives at the $N$ staggered nodes and fluxes at the $N+1$ basic nodes. $T$ comes from the EOS at the staggered pressures.
+
+## The mass of a cell
+
+How much mass must a heat flow cool? The answer is the mass that the planet structure puts into the cell. It is one number per cell, and it stays the same until PROTEUS updates the structure.
+
+The structure gives a density profile $\rho_\mathrm{s}(r)$ \[kg/m³\]. The mass $m_i$ \[kg\] of cell $i$ is its integral between the faces of the cell:
+
+$$
+m_i = \int_{r_{i-1/2}}^{r_{i+1/2}} 4\pi r^2 \rho_\mathrm{s}(r)\,dr.
+$$
+
+The entropy tables give a second density, that of dry silicate at the pressure and entropy of the cell. In a wet mantle the structure density is lower, because dissolved water makes the melt lighter. Aragog uses each density for one purpose:
+
+- **Structure density**: the heat that a change of the entropy needs, the heating, the heat content and the mean melt fraction, which count mass.
+- **Table density**: convection, phase separation and the lid closures, which need the local density of the material.
+
+Example: the melt of GJ 9827 d at the start holds 4.2 % of water by mass. The table density would give its mantle 4.7 % too much mass, and the mantle would then cool 4.5 % more slowly.
+
+### Rules and limits of the cell mass
+
+- The cell masses must sum to the mantle mass of the structure to 0.1 %. Otherwise the solver stops with an error.
+- Aragog places the nodes with a mass from the trapezoidal rule over the rows of the structure file, while the cell masses are exact integrals. In 61 structure files with 76 to 200 rows the 2 differ by at most $10^{-4}$ of the mantle mass; with only a few rows the difference is larger.
+- Water can leave the mantle between 2 structure updates. The cells keep their mass until the next update. In a run of GJ 9827 d this error is at most 0.18 % of the mantle mass.
+- The analytic structure (`eos_method = 1`) follows the same rule. Its density comes from `surface_density`, 4079 kg/m³ by default, which comes from a fit to the lower mantle of the Earth, solid rock. The tables are lighter: solid rock at 1300 K near the surface has 3062 kg/m³, and with `abe_solid.toml` started at 2900 J/kg/K, partly molten, the mass of the whole mantle in the tables is 16 % below that of the structure. Set `surface_density` to a value that fits the melt state you start from. PROTEUS runs read a structure file (`eos_method = 2`) instead.
+- The constant-property mode has one density, `const_rho`, for both purposes.
+
+### The mass that the heat sources use
+
+Radiogenic heat follows the silicate, because the isotopes do not leave with the water. The [structure file](pressure_eos.md#the-silicate-column) can give the silicate mass fraction $f_i$ of each cell. In $H_i$ the radiogenic heating per kilogram of silicate is then multiplied by $f_i$. Tidal heat uses the total cell mass: a tide model computes a power per volume and divides it by the density of the cell.
+
+**Where this is checked.** [The mass of a mantle cell](../Validation/cell_mass.md). The tutorial [The mass of a wet mantle](../Tutorials/cell_mass.md) works through the numbers.
 
 ## Staggered mesh
 

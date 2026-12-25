@@ -307,6 +307,9 @@ class EntropyState:
         mesh = evaluator.mesh
         n_basic = mesh.basic.radii.size
         n_staggered = mesh.staggered.radii.size
+        # Mass over volume of each cell [kg/m^3], fixed between structure updates.
+        self.cell_density = np.array(mesh.staggered_effective_density, dtype=float).ravel()
+        self._silicate_fraction = np.ravel(mesh.silicate_fraction)
 
         # Cache flattened (1D) mesh arrays to avoid repeated
         # np.asarray(...).flatten() calls in the hot path.
@@ -1056,11 +1059,10 @@ class EntropyState:
         self._heating_tidal = np.zeros(n_stag)
 
         if self._radionuclides:
-            radio = 0.0
-            for r in self._evaluator.radionuclides:
-                radio += r.get_heating(time)
-            self._heating += radio
-            self._heating_radio[:] = radio
+            # The isotopes stay in the silicate, so water in a cell dilutes their heat.
+            radio = sum(r.get_heating(time) for r in self._evaluator.radionuclides)
+            self._heating_radio[:] = radio * self._silicate_fraction
+            self._heating += self._heating_radio
 
         if self._tidal:
             if len(self._tidal_array) == 1:
@@ -1165,12 +1167,9 @@ class EntropyState:
         return self._lid_state
 
     def capacitance_staggered(self) -> npt.NDArray:
-        """Capacitance for entropy equation: rho * T [kg K / m^3].
-
-        The entropy equation is: rho * T * dS/dt = -div(F) + sources.
-        Compare T-formulation: rho * Cp * dT/dt = -div(F) + sources.
-        """
-        return self.phase_staggered.capacitance()
+        """Capacitance of the entropy equation, ``rho T`` [kg K / m^3], with the cell density:
+        ``rho T dS/dt = -div(F) + rho H`` holds for the mass of the cell."""
+        return self.cell_density * np.ravel(self.phase_staggered.temperature())
 
     # ── Compatibility with BoundaryConditions (expects State interface) ──
 

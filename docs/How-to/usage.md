@@ -103,7 +103,7 @@ The fields are flat NumPy arrays except where noted.
 | `heat_flux` | W/m² | Total heat flux at basic nodes |
 | `heating` | W/kg | Internal heating at staggered nodes (length $N$) |
 | `eddy_diff` | m²/s | Thermal eddy diffusivity at basic nodes |
-| `cap_stag` | J/m³/K | Capacitance $\rho T$ at staggered nodes |
+| `cap_stag` | kg K m⁻³ | Capacitance $\rho T$ at staggered nodes ([temperature](netcdf.md#staggered-node-profiles-length-n)) |
 
 **Scalar diagnostics:**
 

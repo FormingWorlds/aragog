@@ -91,7 +91,7 @@ def test_the_off_path_mesh_arrays_equal_the_reference(ref, mode, mass_coordinate
 @needs_eos
 @pytest.mark.parametrize('mode,mass_coordinates', [('mass', True), ('radius', False)])
 def test_the_refinement_off_path_equals_the_stored_reference(
-    ref, mode, mass_coordinates, monkeypatch
+    mass_from_tables, ref, mode, mass_coordinates, monkeypatch
 ):
     """With both cell thicknesses at 0 and w = 0 the mesh arrays and the NumPy RHS equal the
     reference to 1e-10 and both end states equal it to 1e-6, relative to each value or to the

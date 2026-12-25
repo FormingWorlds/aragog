@@ -417,7 +417,7 @@ def test_parameters_post_init_eos_method_2_radius_out_of_range_raises(tmp_path: 
     would silently accept core-side samples.
     """
     f = tmp_path / 'eos_too_low.dat'
-    rows = [(2.0e6, 1.0e11, 5000.0, 9.5), (3.0e6, 5.0e10, 4500.0, 9.8)]
+    rows = [(2.0e6, 1.0e11, 5000.0, 9.5), (6.371e6, 0.0, 4000.0, 9.8)]
     f.write_text('\n'.join(f'{r} {P} {rho} {g}' for r, P, rho, g in rows))
     mesh = _MeshParameters(
         outer_radius=6.371e6,
