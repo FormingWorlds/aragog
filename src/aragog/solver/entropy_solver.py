@@ -83,6 +83,7 @@ from aragog.solver.energy_stream import (
     SolveNodes,
     TableGuard,
     feed,
+    outside_limits,
     stored_errors,
 )
 from aragog.solver.entropy_state import (
@@ -2475,7 +2476,8 @@ class EntropySolver:
         time_yr: float | None = None,
     ) -> None:
         """Raise :class:`AcceptedStateRangeError` (a ``RuntimeError``) if an accepted state's
-        staggered entropy is not finite or leaves ``[S_min, S_max]``, with
+        staggered entropy is not finite or leaves ``[S_min, S_max]`` by more than round-off
+        (:func:`~aragog.solver.energy_stream.outside_limits`), with
         ``strict_accepted_range`` on or off; return at once without an EOS table, without one of
         its bounds or with ``const_properties``."""
         eos = getattr(self, 'entropy_eos', None)
@@ -2488,7 +2490,8 @@ class EntropySolver:
         s_min = float(s_min_raw)
         s_max = float(s_max_raw)
         s_arr = np.asarray(s_stag, dtype=float).ravel()
-        valid = np.isfinite(s_arr) & (s_arr >= s_min) & (s_arr <= s_max)
+        below, above = outside_limits(s_arr, s_min, s_max)
+        valid = np.isfinite(s_arr) & ~below & ~above
         if not np.all(valid):
             bad_node = int(np.flatnonzero(~valid)[0])
             t_val = (
@@ -5770,10 +5773,8 @@ class EntropySolver:
                 res.pop(key, None)
             if eos_s_nd_bounds is not None:
                 s_nd = y[: self._n_stag]
-                if (
-                    not np.all(np.isfinite(s_nd))
-                    or np.any(s_nd < eos_s_nd_bounds[0])
-                    or np.any(s_nd > eos_s_nd_bounds[1])
+                if not np.all(np.isfinite(s_nd)) or np.any(
+                    outside_limits(s_nd, *eos_s_nd_bounds)
                 ):
                     break
             if trigger == 'stiff':

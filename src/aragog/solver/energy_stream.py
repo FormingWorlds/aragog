@@ -274,6 +274,20 @@ class _OuterLimit(NamedTuple):
     basic_node: int | None
 
 
+def outside_limits(
+    values: npt.ArrayLike, lo: npt.ArrayLike, hi: npt.ArrayLike
+) -> tuple[npt.NDArray, npt.NDArray]:
+    """Where ``values`` lie below ``lo`` and where above ``hi``, by more than round-off.
+
+    A value passes up to ``_LIMIT_FLOATS`` float spacings of a limit outside it; NaN counts as
+    neither. All 3 arguments have the same unit.
+    """
+    with np.errstate(invalid='ignore'):  # inf - inf: infinite entropy where no window exists
+        below = lo - values > _LIMIT_FLOATS * np.spacing(np.abs(lo))
+        above = values - hi > _LIMIT_FLOATS * np.spacing(np.abs(hi))
+    return below, above
+
+
 def _cold_surface_under_lid(solver, entropy):
     """Where the top temperature at the given entropies [J/kg/K] is below the lid base."""
     from copy import copy
@@ -281,6 +295,9 @@ def _cold_surface_under_lid(solver, entropy):
     # Boundary 4 requires the mush base, whose temperature is the top-cell solidus.
     # Evaluate the same temperature blend as the rates without changing the last state.
     phase = copy(solver.state.phase_basic)
+    # The lookups clip to the table; a node below it is expected here, so no range check.
+    phase._eos = copy(phase._eos)
+    phase._eos._check_entropy_range = lambda *_: None
     phase.set_pressure(np.full_like(entropy, solver._P_basic_flat[-1]))
     phase.set_entropy(entropy)
     phase.update()
@@ -291,14 +308,13 @@ def _cold_surface_under_lid(solver, entropy):
 def _outer_limit(domain, pressure, entropy, phi, kind, flux_lid=None):
     """First local violation, with pressure in Pa and entropy in J/kg/K.
 
-    A state passes up to ``_LIMIT_FLOATS`` float spacings of the limit outside it. For a
-    prescribed flux, ``flux_lid`` pairs the solver with a live-lid flag per state.
+    Round-off passes (:func:`outside_limits`). For a prescribed flux, ``flux_lid`` pairs the
+    solver with a live-lid flag per state.
     """
     lo, _ = domain.solid.ends(pressure)
     _, hi = domain.melt.ends(pressure)
-    with np.errstate(invalid='ignore'):  # inf - inf: infinite entropy where no window exists
-        cold = (phi <= 0) & (lo - entropy > _LIMIT_FLOATS * np.spacing(np.abs(lo)))
-        hot = (phi >= 1) & (entropy - hi > _LIMIT_FLOATS * np.spacing(np.abs(hi)))
+    below, above = outside_limits(entropy, lo, hi)
+    cold, hot = (phi <= 0) & below, (phi >= 1) & above
     missing = ~np.isfinite(lo) | ~np.isfinite(hi) | ~np.isfinite(pressure)
     if flux_lid is not None and not missing[-1]:
         solver, live = flux_lid
@@ -410,7 +426,12 @@ class TableGuard:
                 msg = f'EOS table guard: {first.message} at t={tk:.6e} yr'
                 if tk == self.t0:
                     msg += ' at the call start, a shorter step does not help'
-                if first.basic_node == self.s._n_stag and self._flux_lid(y)[first.row]:
+                if (
+                    first.basic_node == self.s._n_stag
+                    and first.limit_kind == 'cold'
+                    and self._flux_lid(y)[first.row]
+                    and not self.s._lid_handover_armed()
+                ):
                     msg += ' (entropy from adjacent cells, magma temperature limited by the lid base)'
                 elif first.basic_node is not None:
                     msg += f' ({_basic_node_note(self.s, first.basic_node)})'
