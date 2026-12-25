@@ -899,3 +899,35 @@ def test_constant_properties_skip_the_mask_reader():
     guard.add(np.arange(2.0), np.array([[150.0, 250.0]]))
     assert guard.bad[0] == 1.0 and 'cell 0 entropy 250' in guard.bad[1]
     assert isinstance(guard.error, es.AcceptedStateRangeError)
+
+
+@pytest.mark.parametrize('column', [0, 1, 2, 3])
+def test_the_lid_energy_check_takes_the_largest_of_the_4_powers(column):
+    """The residual of the lid energy is compared with the largest of the surface, CMB,
+    radiogenic and tidal powers, whichever it is, and with 1 W at least. Without heat flows
+    inside the column twice the limit fails, and a residual that is not a number fails too."""
+    P = np.zeros((4, 7))
+    P[:, column] = -4.0e12, 4.0e12, 4.0e12, 0.0
+    P[:, 6] = (
+        np.array([0.5, -0.5, 2.0, 0.5]) * st.LID_ENERGY_TOL * [4.0e12, 4.0e12, 4.0e12, 1.0]
+    )
+    rates = SimpleNamespace(F_fluid=0.0, dE=0.0, ddelta=0.0)
+    solver = SimpleNamespace(
+        _dSdt_single=lambda t, y: None,
+        state=SimpleNamespace(_heat_flux=np.zeros(3)),
+        _area_flat=np.ones(3),
+        _lid_area=1.0,
+        _lid_last=SimpleNamespace(rates=rates, H_f=1.0),
+    )
+    t, y = np.arange(4.0), np.zeros((2, 4))
+    for rows, step in ((slice(0, 4), 2), ([0, 1, 3], None)):
+        quad = SimpleNamespace(s=solver, errors={})
+        quad._fail = lambda kind, exc, quad=quad: quad.errors.update({kind: exc})
+        st.EnergyQuadrature._check_lid_energy(quad, t[rows], y[:, rows], P[rows], 10)
+        assert set(quad.errors) == (set() if step is None else {'lid_energy'})
+        if step is not None:
+            assert f'at step {10 + step}, ' in str(quad.errors['lid_energy'])
+    P[0, 6], quad = np.nan, SimpleNamespace(s=solver, errors={})
+    quad._fail = lambda kind, exc: quad.errors.update({kind: exc})
+    st.EnergyQuadrature._check_lid_energy(quad, t[:1], y[:, :1], P[:1], 0)
+    assert 'lid_energy' in quad.errors
