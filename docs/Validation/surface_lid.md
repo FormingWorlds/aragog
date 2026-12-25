@@ -2,11 +2,14 @@
 
 ## What this page checks
 
-This page checks the sub-grid surface lid, `subgrid_lid = true`: a conductive crust thinner than the top cell of the mesh, which Aragog carries as two extra states, the crust thickness and its energy per area. Validation here means that we run the lid on a case where the right answer is known from a textbook solution or from a run on a much finer mesh, and check that the lid gives that answer. If the lid were wrong, a run with the lid would grow its crust at the wrong rate, and the heat that leaves the planet through the crust would be wrong. Each case below says why the check exists, what it tests, how we know the right answer and why it matters, then shows a plot and the test details.
+This page checks the sub-grid surface lid, `subgrid_lid = true`: a conductive crust thinner than the top cell of the mesh, which Aragog carries as two extra states, the crust thickness and its energy per area. We run the lid on cases where the right answer is known from a textbook solution, from a run on a much finer mesh, or from a separate model of the crust, and check that the lid gives that answer. If the lid were wrong, a run with the lid would grow its crust at the wrong rate, and the heat that leaves the planet through the crust would be wrong. Each case below says why the check exists, what it tests, how we know the right answer and why it matters, then shows a plot and the test details.
 
-Three of the cases drive the lid functions of `aragog.surface_lid` through time, outside the solver. The growth law, the profile family and the rates are the ones the solver calls. The two cases that hold the surface at a fixed temperature use `fixed_surface_state`, which the solver calls under outer boundary 5, and the constant heat capacity of `LidEnthalpy.linear`, which it calls on a constant-property column. On the grey-body surface with the tables the solver uses `surface_state` and `LidEnthalpy.table`; the steady-crust case exercises the first, and the fine-mesh cases are the first to exercise both in the solver.
-
-The material properties are constant: thermal conductivity $k$ = 4 W/m/K, density $\rho$ = 3000 kg/m³ and heat capacity $c_p$ = 1200 J/kg/K, so the thermal diffusivity is $\kappa = k / (\rho c_p)$ = 1.11 × 10⁻⁶ m²/s. The base of the lid is at $T_b$ = 1400 K. These three check the lid on its own; the coupling of the lid to the mesh is checked by the fine-mesh cases, by the 5 cases of a crust that grows past the top cell, and by the solver tests listed at the end. Two cases check the surface of the lid under an atmosphere, the Robin surface and the onset weight, on the NumPy and JAX functions, each with its own properties.
+??? info "Which functions and material properties the cases use"
+    - The first three cases drive the lid functions of `aragog.surface_lid` through time, outside the solver. The growth law, the profile family and the rates are the ones the solver calls. Their material properties are constant: thermal conductivity $k$ = 4 W/m/K, density $\rho$ = 3000 kg/m³ and heat capacity $c_p$ = 1200 J/kg/K, so the thermal diffusivity is $\kappa = k / (\rho c_p)$ = 1.11 × 10⁻⁶ m²/s. The base of the lid is at $T_b$ = 1400 K.
+    - The two cases that hold the surface at a fixed temperature use `fixed_surface_state`, which the solver calls under outer boundary 5, and the constant heat capacity of `LidEnthalpy.linear`, which it calls on a constant-property column.
+    - On the grey-body surface with the tables the solver uses `surface_state` and `LidEnthalpy.table`; the steady-crust case exercises the first, and the fine-mesh cases exercise both in the solver.
+    - The coupling of the lid to the mesh is checked by the fine-mesh cases, by the cases with `lid_mush_base` from [a crust that grows past the top cell](#a-crust-that-grows-past-the-top-cell) on, and by the solver tests listed at the end. They use the entropy tables.
+    - Two cases check the surface of the lid under an atmosphere, the Robin surface and the onset weight, on the NumPy and JAX functions, each with its own properties.
 
 ## A crust growing over melt
 
@@ -197,7 +200,7 @@ The surface flux stays within 7.1 % of the reference on 20 nodes and within 9.5 
 ![Surface flux and summed heat of the shell on 20 and 10 nodes divided by the resolved values, against time from 100 to 24,000 years, with bands of 10 % and 3 %](../assets/validation/surface_lid_crust_past_the_top_cell.svg#only-light){ width="100%" }
 ![Surface flux and summed heat of the shell on 20 and 10 nodes divided by the resolved values, against time from 100 to 24,000 years, with bands of 10 % and 3 %](../assets/validation/surface_lid_crust_past_the_top_cell_dark.svg#only-dark){ width="100%" }
 
-**How to read the plot.** The horizontal axis is time on a log scale. Panel (a) shows the surface flux of each run divided by the reference, panel (b) the heat lost since 100 years divided by the reference. The shaded bands are the tolerances. The 2 curves must stay inside the bands. The largest errors lie at early times, when the crust is thin against its cell. The steps after 3000 years on 20 nodes come from the front, which freezes one cell after the other.
+**How to read the plot.** The horizontal axis is time on a log scale. Panel (a) shows the surface flux of each run divided by the reference, panel (b) the heat lost since 100 years divided by the reference. The shaded bands are the tolerances, 10 % for the flux and 3 % for the heat from 500 years on. The 2 curves must stay inside the bands. The largest errors lie at early times, when the crust is thin against its cell. The steps after 3000 years on 20 nodes come from the front, which freezes one cell after the other.
 
 ??? info "Test details"
     - Reference: `tests/reference/surface_lid_molten_crust.npz`, written by `tests/reference/build_surface_lid_molten_crust.py`. The lid runs are stored in `tests/reference/surface_lid_permanent.npz` by `tests/reference/build_surface_lid_permanent.py`.
@@ -212,14 +215,14 @@ The surface flux stays within 7.1 % of the reference on 20 nodes and within 9.5 
 
 **What it tests.** On the 20-node shell the test builds a crust in steady state by hand: the lid, $n$ = 1, 2 or 5 solid cells, and a cell that is frozen to the fraction $x$ = 0.05, 0.3, 0.5, 0.8 or 0.95. The solver then gives the heat flux through the surface and through each face of the crust.
 
-**How we know the right answer.** In steady state each face of a flat crust carries the same flux, $k (T_\mathrm{front} - T_\mathrm{s}) / z_\mathrm{front}$, with the front $n + x$ cells deep. The surface temperature $T_\mathrm{s}$ is the root of this flux and the grey-body flux.
+**How we know the right answer.** In steady state each face of a flat crust carries the same flux, $k (T_\mathrm{front} - T_\mathrm{s}) / z_\mathrm{front}$, with the front $n + x$ cells deep. The surface temperature $T_\mathrm{s}$ is the one at which this flux equals the grey-body radiation.
 
 **Why it matters.** With 1 solid cell, conduction to the centre of the next cell gives a flux a third too low when the front enters that cell and a third too high when it leaves it.
 
 ![Flux of the solver through the crust divided by steady conduction to the front, against the frozen fraction of the cell with the front, for 1, 2 and 5 solid cells, with the same ratio for conduction to the cell centre](../assets/validation/surface_lid_front_in_a_cell.svg#only-light){ width="70%" }
 ![Flux of the solver through the crust divided by steady conduction to the front, against the frozen fraction of the cell with the front, for 1, 2 and 5 solid cells, with the same ratio for conduction to the cell centre](../assets/validation/surface_lid_front_in_a_cell_dark.svg#only-dark){ width="70%" }
 
-**How to read the plot.** The horizontal axis is the frozen fraction $x$ of the cell with the front. The markers are the flux of the solver through the face above the front, divided by the exact flux. The markers of the 3 crusts lie on top of each other at 1. The test holds every face of the crust and the surface to the same limit. The dashed lines show conduction to the centre of the cell, in the colour of each crust. They cross 1 only where the front passes the centre.
+**How to read the plot.** The horizontal axis is the frozen fraction $x$ of the cell with the front. The markers are the flux of the solver through the face above the front, divided by the exact flux. The markers of the 3 crusts lie on top of each other at 1. The test holds every face of the crust and the surface to 10⁻³, less than the size of a marker. The dashed lines show conduction to the centre of the cell, in the colour of each crust. They cross 1 only where the front passes the centre.
 
 ??? info "Test details"
     - Reference: steady conduction through a flat crust under a grey surface with an equilibrium temperature of 500 K.
@@ -236,12 +239,12 @@ The surface flux stays within 7.1 % of the reference on 20 nodes and within 9.5 
 
 **How we know the right answer.** Energy conservation is exact: the gain equals the sum of the boundary powers at every state. The direction of the lid follows from its state. For the lid that melts back the test also takes the speed: the surplus heat at the base divided by the heat from the solidus to 30 % melt, which it integrates from the tables.
 
-**Why it matters.** The solver checks this energy sum at each accepted state of a run with `lid_mush_base` and stops above 10⁻⁶. This case shows that the law itself closes to round-off.
+**Why it matters.** A law that loses heat changes how fast the planet cools, also where NumPy and JAX agree. The solver checks this energy sum at each accepted state of a run with `lid_mush_base`. It stops where the residual is above 10⁻⁶ of the largest boundary or source power (at least 1 W) and also above the round-off of the heat flows inside the column. This case shows that the law itself closes to round-off.
 
 ![Growth rate of an 800 m lid against the entropy of the rest of the top cell above the solidus, NumPy as a line and JAX as circles, near the solidus and up to 300 J/kg/K](../assets/validation/surface_lid_growth_and_melt_back.svg#only-light){ width="100%" }
 ![Growth rate of an 800 m lid against the entropy of the rest of the top cell above the solidus, NumPy as a line and JAX as circles, near the solidus and up to 300 J/kg/K](../assets/validation/surface_lid_growth_and_melt_back_dark.svg#only-dark){ width="100%" }
 
-**How to read the plot.** The horizontal axis is the entropy of the rest of the top cell above its solidus, the vertical axis the growth rate of the lid. Panel (a) shows the solidus: the rate is 0 over rock, rises over 0.5 J/kg/K, and falls again as there is more melt to freeze per metre. Panel (b) goes on to hot mush on a log scale: the rate changes sign near 3.5 J/kg/K, where the base gets more heat than the lid conducts. Above 32 J/kg/K the lid loses its weight, and it then falls back to its start thickness at a slow, constant rate.
+**How to read the plot.** The horizontal axis is the entropy of the rest of the top cell above its solidus, the vertical axis the growth rate of the lid. The circles must lie on the line. Panel (a) shows the solidus: the rate is 0 over rock, which the test asserts, rises over 0.5 J/kg/K, and falls again as there is more melt to freeze per metre. Panel (b) goes on to hot mush on a log scale: the rate changes sign near 3.5 J/kg/K, where the base gets more heat than the lid conducts. Above 32 J/kg/K the lid loses its weight, and it then falls back to its start thickness at a slow, constant rate.
 
 ??? info "Test details"
     - Reference: the sum of the boundary powers (exact); NumPy for JAX; central differences for the JAX Jacobian.
@@ -515,14 +518,14 @@ A second test runs the full solver on the test tables. It moves the top node fro
 - a mush start with the solid rheology on and without `lid_mush_base`;
 - a solid shell whose lid base is not a fixed temperature at the start temperature;
 - the lid on the tables under a fixed surface temperature: a test shows only that it runs, keeps its surface at the boundary temperature and closes its energy ledger;
-- the surface flux while a thick crust melts back from below: the profile has 1 shape parameter, so the loss of warm rock at the base lowers the flux at the surface at once, where conduction takes thousands of years to carry it there. The heat balance still closes;
-- a lid over a surface that is hotter than its base: the lid conducts only outwards.
+- the surface flux while a thick crust melts back from below: a resolved column is drawn next to the run, but the test sets no limit on this flux. The profile has 1 shape parameter, so the loss of warm rock at the base lowers the flux at the surface at once, where conduction takes thousands of years to carry it there. The heat balance still closes;
+- a lid under a held surface that is hotter than its base: the lid conducts only outwards.
 
 **What we know about the molten shell with the solid rheology and without `lid_mush_base`.** The lid base lies at the rheological temperature, at or below the solidus. The lid never hands over with the `'local'` closure, and with the `'lid'` closure it does not hand over in this case either. A run of the same shell on 4000 nodes (cells of 6.25 m) without the lid used all of its 8 GB of memory before its first output at 100 years. The run on 4000 nodes without the solid rheology stopped the same way. So this page makes no claim on the error of the lid in it.
 
 **Why it matters.** For a molten start with the solid rheology use `lid_mush_base`, which the first of its cases above compares with a resolved crust.
 
-**The pressure of the lid base.** The lid takes its base temperature, heat content and density at the pressure of the top-cell centre. The cases above use thin top cells, and the runs with cells of 10 and 58 km do not separate this error from the others, so nothing here tests a coarse mesh, where the solidus at the top-cell centre lies above the solidus at the lid base (see [Settings and limits](../Explanations/surface_lid.md#settings-and-limits)).
+**The pressure of the lid base.** The lid takes its base temperature, heat content and density at the pressure of the top-cell centre. On a coarse mesh the solidus at the top-cell centre lies above the solidus at the lid base. The runs with cells of 10 and 58 km include this error, but do not separate it from the others, so its size is not known (see [Settings and limits](../Explanations/surface_lid.md#settings-and-limits)).
 
 **No buoyancy.** The lid has no buoyancy test: it stays at the surface until the hand-over, whatever the density contrast with the fluid below (see [Settings and limits](../Explanations/surface_lid.md#settings-and-limits)).
 

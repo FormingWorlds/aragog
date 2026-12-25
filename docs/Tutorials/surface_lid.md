@@ -294,9 +294,12 @@ What to look at. With the fields, the planet starts the call at $F_\mathrm{atm}$
 
 ## 6. A crust thicker than the top cell
 
-What happens when the crust fills the top cell? With `lid_mush_base` the lid stays in the top cell, and the solid cells below it carry the rest of the crust (see [A crust thicker than the top cell](../Explanations/surface_lid.md#a-crust-thicker-than-the-top-cell)). To see this in a short run, `run_crust` makes the shell 5 km thick, so that a cell is 556 m thick, switches the convection off and starts every cell 2 J/kg/K above its solidus, with almost no melt left to freeze.
+What does `lid_delta` measure once the crust fills the top cell? With `lid_mush_base` the lid stays in the top cell, and the solid cells below it carry the rest of the crust, so `lid_delta` is then a part of the crust and not its depth (see [A crust thicker than the top cell](../Explanations/surface_lid.md#a-crust-thicker-than-the-top-cell)). To see this in a short run, `run_crust` makes the shell 5 km thick, so that a cell is 556 m thick, switches the convection off and starts every cell 2 J/kg/K above its solidus, with almost no melt left to freeze.
 
-The front lies in the first cell from the top that still holds melt. With $X$ the entropy of a cell above its solidus, the frozen fraction of that cell is $x = 1 - X_\mathrm{front} / X_\mathrm{below}$. The code needs melt in the cell below the front to read this fraction, and stops without it.
+The front lies in the first cell from the top that still holds melt. Read its depth from the number $n$ of solid cells above that cell:
+
+- For $n = 0$ the crust is the lid, and the front depth is `lid_delta`.
+- For $n$ of 1 or more, part of the next cell is frozen. With $X$ \[J/kg/K\] the entropy of a cell above its solidus, that fraction is $x = 1 - X_\mathrm{front} / X_\mathrm{below}$. This needs melt in the cell below the front, which the example checks.
 
 ```python
 def run_crust(end_yr):
