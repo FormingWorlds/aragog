@@ -14,6 +14,7 @@ finite-volume mesh.
 from __future__ import annotations
 
 import contextlib
+import functools
 import logging
 import math
 import numbers
@@ -81,6 +82,7 @@ from aragog.solver.energy_stream import (
     SolveNodes,
     TableGuard,
     feed,
+    outside_limits,
     stored_errors,
 )
 from aragog.solver.entropy_state import (
@@ -272,7 +274,17 @@ _LID_OUTPUT_FIELDS = (
 
 
 class AcceptedStateRangeError(RuntimeError):
-    """An accepted state of a call has a cell entropy outside the EOS tables."""
+    """An accepted EOS state fails a range check at a cell or a basic node.
+
+    For a local violation, limit_kind is cold, hot, missing or nonfinite.
+    pressure_pa gives the node pressure in Pa. Both are None for global errors.
+    """
+
+    def __init__(
+        self, message: str, limit_kind: str | None = None, pressure_pa: float | None = None
+    ):
+        super().__init__(message)
+        self.limit_kind, self.pressure_pa = limit_kind, pressure_pa
 
 
 class AragogStepBoundError(RuntimeError):
@@ -1844,6 +1856,12 @@ def _lid_slots(solver) -> int:
     return 2 if getattr(solver, '_lid_on', False) else 0
 
 
+@functools.cache
+def _warn_once_per_process(message: str) -> None:
+    """Log ``message`` as a warning, at its first call with this text in the process."""
+    logger.warning(message)
+
+
 class EntropySolver:
     """Entropy-based interior dynamics solver.
 
@@ -2531,7 +2549,8 @@ class EntropySolver:
         time_yr: float | None = None,
     ) -> None:
         """Raise :class:`AcceptedStateRangeError` (a ``RuntimeError``) if an accepted state's
-        staggered entropy is not finite or leaves ``[S_min, S_max]``, with
+        staggered entropy is not finite or leaves ``[S_min, S_max]`` by more than round-off
+        (:func:`~aragog.solver.energy_stream.outside_limits`), with
         ``strict_accepted_range`` on or off; return at once without an EOS table, without one of
         its bounds or with ``const_properties``."""
         eos = getattr(self, 'entropy_eos', None)
@@ -2544,7 +2563,8 @@ class EntropySolver:
         s_min = float(s_min_raw)
         s_max = float(s_max_raw)
         s_arr = np.asarray(s_stag, dtype=float).ravel()
-        valid = np.isfinite(s_arr) & (s_arr >= s_min) & (s_arr <= s_max)
+        below, above = outside_limits(s_arr, s_min, s_max)
+        valid = np.isfinite(s_arr) & ~below & ~above
         if not np.all(valid):
             bad_node = int(np.flatnonzero(~valid)[0])
             t_val = (
@@ -2662,9 +2682,10 @@ class EntropySolver:
         bias the conduction superadiabatic term or the phi denominator
         once the integrator queries that region.
 
-        Emits one warning per offending quantity, at table-load time,
-        so a non-standard EOS is flagged before any RHS call rather
-        than per call. Skipped under ``const_properties`` and when
+        Emits one warning per offending quantity, table and process at
+        solver setup, so a non-standard EOS is flagged before any RHS
+        call and a coupled run, which sets up a solver at each step,
+        does not repeat it. Skipped under ``const_properties`` and when
         ``self.entropy_eos`` is None (test stubs).
         """
         eos = self.entropy_eos
@@ -2672,24 +2693,26 @@ class EntropySolver:
             return
         cp_warn_threshold = 200.0  # 2x the runtime floor (100 J/kg/K)
         ds_warn_threshold = 10.0  # 10x the runtime floor (1 J/kg/K)
-        cp_min = float('inf')
+        folder = getattr(eos, '_domain_dir', 'memory')
+        cp_min, where = float('inf'), ''
         for phase in ('solid', 'melt'):
             key = f'heat_capacity_{phase}'
             table = eos._tables.get(key)
             if table is None:
                 continue
-            values = np.asarray(table.get('values', []), dtype=float)
-            finite = values[np.isfinite(values)]
-            if finite.size:
-                cp_min = min(cp_min, float(finite.min()))
-        if np.isfinite(cp_min) and cp_min < cp_warn_threshold:
-            logger.warning(
-                'EntropySolver EOS check: min Cp = %.1f J/kg/K in the '
-                'loaded P-S tables, within 2x of the 100 J/kg/K runtime '
-                'floor. Conduction superadiabatic term will be biased '
-                'upward where Cp clips. Verify the EOS heat-capacity '
-                'tables.',
-                cp_min,
+            values = np.asarray(table['values'], dtype=float)
+            values = np.where(np.isfinite(values), values, np.inf)
+            i, j = np.unravel_index(values.argmin(), values.shape)
+            if values[i, j] < cp_min:
+                cp_min, P, S = float(values[i, j]), table['P'][i], table['S'][j]
+                T = float(eos._tables[f'temperature_{phase}']['interp']((P, S)))
+                where = f'{phase} table at {P / 1e9:.4g} GPa and {T:.4g} K'
+        if cp_min < cp_warn_threshold:
+            _warn_once_per_process(
+                f'EntropySolver EOS check: min Cp = {cp_min:.1f} J/kg/K in the {where} '
+                f'(tables in {folder}), within 2x of the 100 J/kg/K runtime floor. The '
+                'conduction superadiabatic term is biased where Cp clips. If a run can reach '
+                'this temperature, verify the EOS heat-capacity tables.'
             )
         sol_dict = getattr(eos, '_solidus', None)
         liq_dict = getattr(eos, '_liquidus', None)
@@ -2719,16 +2742,13 @@ class EntropySolver:
                     if ds.size:
                         ds_min = float(ds.min())
                         if ds_min < ds_warn_threshold:
-                            logger.warning(
-                                'EntropySolver EOS check: min '
-                                '(S_liq - S_sol) = %.2f J/kg/K over '
-                                'the solidus-liquidus P intersection, '
-                                'within 10x of the 1 J/kg/K runtime '
-                                'floor. The two-phase fraction '
-                                'denominator will clip where the '
-                                'solidus and liquidus collapse. '
-                                'Verify phase-boundary tables.',
-                                ds_min,
+                            _warn_once_per_process(
+                                'EntropySolver EOS check: min (S_liq - S_sol) = '
+                                f'{ds_min:.2f} J/kg/K over the solidus-liquidus P '
+                                f'intersection (tables in {folder}), within 10x of the '
+                                '1 J/kg/K runtime floor. The two-phase fraction denominator '
+                                'will clip where the solidus and liquidus collapse. Verify '
+                                'the phase-boundary tables.'
                             )
 
     def _cache_bc_constants(self) -> None:
@@ -5832,10 +5852,8 @@ class EntropySolver:
                 res.pop(key, None)
             if eos_s_nd_bounds is not None:
                 s_nd = y[: self._n_stag]
-                if (
-                    not np.all(np.isfinite(s_nd))
-                    or np.any(s_nd < eos_s_nd_bounds[0])
-                    or np.any(s_nd > eos_s_nd_bounds[1])
+                if not np.all(np.isfinite(s_nd)) or np.any(
+                    outside_limits(s_nd, *eos_s_nd_bounds)
                 ):
                     break
             if trigger == 'stiff':
@@ -5883,6 +5901,9 @@ class EntropySolver:
         of the refused attempt. ``cmb_ledger`` holds the refused terms with the repeat's
         (or None) under ``'repeat'``.
 
+        An accepted-state range error restores the solution, initial entropy profile
+        and CMB ledger counts from the start of the call, with or without a surface lid.
+
         With the surface lid enabled, the hand-over time records the transfer to the mesh.
         If ``solve()`` raises, including on an interrupt or a failed repeat, the solver
         restores the solution, hand-over time (yr), reference temperature of the open part
@@ -5890,6 +5911,8 @@ class EntropySolver:
 
         Raises
         ------
+        AcceptedStateRangeError
+            When an accepted state violates a strict table limit or the rheology invariant.
         ValueError
             When the JAX CVODE factory disagrees with the initialised onset law or CMB
             rule, or uses a prescribed CMB flux with energy_balance.
@@ -5930,7 +5953,11 @@ class EntropySolver:
                 return
             if self._solution is not None:
                 self._solution.cmb_ledger_repeat = False
-        except BaseException:
+        except BaseException as exc:
+            if isinstance(exc, AcceptedStateRangeError):
+                self._solution = start
+                self._S0 = s0
+                self._cmb_ledger_counts = counts
             if _lid_slots(self):
                 self._solution = start
                 self._lid_handover_time = handover
@@ -6937,15 +6964,16 @@ class EntropySolver:
     def _eos_table_failure(
         self, sol, guard: TableGuard | None = None
     ) -> tuple[float, str] | None:
-        """Find the first cell entropy of a call outside the loaded EOS tables.
+        """Find the first cell or basic node outside the applicable EOS limits.
 
         The call's accepted and root-search states count.
 
-        A safety net with the rheology off, where a table lookup clamps to the table edge and the
-        run would go on at that edge temperature. It judges the global entropy range of the
-        tables, not the padded rows of a pressure column, and not the extrapolated basic nodes.
-        The rheology-on path raises at its own check. A call that does not advance (a floor
-        refusal, a zero span) and a run with constant properties are not judged.
+        The global range applies to staggered cells with a round-off allowance. In strict
+        mode, tables with masks also constrain solid and liquid states on both meshes at
+        the local pressure. Under prescribed flux a live lid shields a cold top node at
+        or below the lid base temperature unless the stress closure uses the node.
+        Phase-boundary lookups have a separate check.
+        Constant properties and calls without an advance skip the check.
 
         Parameters
         ----------
@@ -6958,14 +6986,19 @@ class EntropySolver:
         Returns
         -------
         tuple of (float, str), or None
-            Time [yr] of the first state outside and the failure message; None when every state
-            lies inside ``[S_min, S_max]`` of the tables, within ``_EOS_TABLE_TOL``, and for a
-            call the guard does not judge.
+            Time [yr] and message of the first global violation in non-strict mode.
+            None if all states pass or the guard does not apply.
+
+        Raises
+        ------
+        AcceptedStateRangeError
+            In strict mode, for a global violation or a local outer limit violation
+            on either mesh. The global check allows _EOS_TABLE_TOL, the local one round-off.
         """
         eos = self.entropy_eos
         if (
             eos is None
-            or self._rheology_enabled
+            or (self._rheology_enabled and not self.parameters.solver.strict_accepted_range)
             or self.parameters.phase_mixed.const_properties
             or sol.t.size < 2
             or not sol.t[-1] > sol.t[0]
@@ -6984,7 +7017,9 @@ class EntropySolver:
         cfg = self.parameters.solver
         check_eos_domain_mode(cfg.eos_domain_check)
         check_eos_domain_tolerance(cfg.eos_domain_tolerance_cells)
-        if cfg.eos_domain_check != 'off' and not self.parameters.phase_mixed.const_properties:
+        if (
+            cfg.eos_domain_check != 'off' or cfg.strict_accepted_range
+        ) and not self.parameters.phase_mixed.const_properties:
             _eos_domain_of(self.entropy_eos)
 
     def _eos_domain_check(self) -> DomainCheck | None:
@@ -6998,9 +7033,7 @@ class EntropySolver:
         if domain is None:
             return None
         tol = check_eos_domain_tolerance(cfg.eos_domain_tolerance_cells)
-        slots = EXTRA_STATE_SLOTS.get(self._core_bc, ())
-        k_cmb = self._n_stag + slots.index('dSdr_cmb') if 'dSdr_cmb' in slots else None
-        return DomainCheck(self, domain, tol, k_cmb)
+        return DomainCheck(self, domain, tol)
 
     def _eos_domain_failure(self, sol, check: DomainCheck | None = None) -> str | None:
         """Judge the EOS lookup points of a call's accepted states against the valid table window.
