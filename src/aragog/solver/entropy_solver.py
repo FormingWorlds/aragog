@@ -5778,7 +5778,8 @@ class EntropySolver:
         lid_merge : callable, optional
             ``lid_merge(t, y) -> y`` (nondimensional): the hand-over of the sub-grid lid,
             applied when a segment ends at the lid root (``lid_rootfn`` in ``cvode_kw``); the
-            next segment starts from the merged state.
+            next segment starts from the merged state. Within the grid tolerance of the call end
+            no segment follows, and the merged state is the end state.
         rate_h : callable, optional
             ``rate_h(t, y)``: ``h_at`` without its lower bound (nondimensional), 0 on a failure.
             Without it, ``max_step`` holds from one phase-boundary event to the next.
@@ -5895,6 +5896,11 @@ class EntropySolver:
                 inside = not roots.inside
         res.t = np.concatenate(ts)
         res.y = np.concatenate(ys, axis=1)
+        if (
+            keep_first
+        ):  # the lid merged at the call end: no later segment holds the merged state
+            res.y[:, -1] = y
+            nodes.add(t, y)
         if own_nodes:
             res.energy_trace = nodes.arrays()
         res.nfev, res.cvode_nst, res.cvode_nfe, res.segments = nfev, nst, nfe, log
@@ -6720,7 +6726,15 @@ class EntropySolver:
                 with self._held_on_fault(last_accepted):
                     self._solution = _run(start_nd, S0_nd)
                     if self._solution.get('lid_handover'):
-                        self._solution = self._lid_handover(self._solution, _run, lid_merge_nd)
+
+                        def _run_rest(t0_nd, y0_nd):
+                            # too close to the end for a step: a zero-span solve keeps y0_nd
+                            left = end_nd - t0_nd > 1e-12 * abs(end_nd)
+                            return _run(t0_nd if left else end_nd, y0_nd)
+
+                        self._solution = self._lid_handover(
+                            self._solution, _run_rest, lid_merge_nd
+                        )
             stream.nodes.close()
             if stream.nodes.n:  # the nodes went to the stream
                 self._solution.pop('energy_trace', None)
