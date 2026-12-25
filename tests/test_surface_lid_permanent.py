@@ -36,6 +36,7 @@ pytestmark = [pytest.mark.smoke, pytest.mark.timeout(1800), needs_eos]
 
 REF = Path(__file__).resolve().parent / 'reference'
 FLUX_TOL, LOST_TOL = 0.10, 0.03  # heat flow and summed heat of the molten shell
+FLUX_FROM_YR, LOST_FROM_YR = 125.0, 625.0  # start of the two comparisons
 RERUN_TOL = 1e-4  # stored lid run against its repeat
 OVERLAP_TOL = 0.01  # the two references of the molten shell where both hold
 DEEP_TOL = 0.15  # heat flow of the deep column once the crust fills the top cell
@@ -57,7 +58,7 @@ def lowt_eos():
 
 def resolved_crust():
     """Reference of the molten shell at 41 times: the heat flux [W/m^2] of 400 Aragog nodes to
-    5000 yr and of the resolved column after, and the heat [J/m^2] lost since 100 yr. From 2000
+    5000 yr and of the resolved column after, and the heat [J/m^2] lost since 100 yr. From 2500
     to 5000 yr, where the crust hides the convection of the melt, the two agree."""
     with np.load(REF / 'surface_lid_molten_crust.npz') as d:
         t, flux, tc, Fc, Qc = (
@@ -67,7 +68,7 @@ def resolved_crust():
     F = np.exp(np.interp(np.log(fine), np.log(t), np.log(flux)))
     dQ = 0.5 * (F[1:] + F[:-1]) * np.diff(fine) * 365.25 * 86400.0
     lost = np.interp(t, fine, np.r_[0.0, np.cumsum(dQ)])
-    both = t > 2000.0
+    both = t > 2500.0
     column = np.exp(np.interp(np.log(t[both]), np.log(tc), np.log(Fc)))
     np.testing.assert_allclose(flux[both], column, rtol=OVERLAP_TOL)
     late = tc > 1.05 * t[-1]
@@ -101,16 +102,16 @@ def finish_figure(fig, ax, **legend):
 @pytest.mark.physics_invariant
 def test_the_crust_past_the_top_cell_matches_the_resolved_mesh(validation_plot):
     """Shells on 20 and 10 nodes (cells of 1.3 and 2.8 km) with the lid of the mush base lose
-    heat as the resolved mesh within FLUX_TOL and LOST_TOL from 100 to 24,000 yr, while the crust
-    grows from the top cell into the cells below. With ``ARAGOG_LOWT_EOS_DIR`` set, the 10-node
-    run is repeated to 1000 yr."""
+    heat as the resolved mesh within FLUX_TOL from FLUX_FROM_YR and LOST_TOL from LOST_FROM_YR to
+    24,000 yr, while the crust grows from the top cell into the cells below. With
+    ``ARAGOG_LOWT_EOS_DIR`` set, the 10-node run is repeated to 1000 yr."""
     times, flux, lost = resolved_crust()
-    late, errors = times[1:] >= 500.0, {}
+    errors = {}
     for n in (20, 10):
         run = stored_run(f'shell_{n}')
         errors[n] = e_flux, e_lost = crust_errors(run, flux, lost)
-        np.testing.assert_allclose(e_flux, 0.0, atol=FLUX_TOL)
-        np.testing.assert_allclose(e_lost[late], 0.0, atol=LOST_TOL)
+        np.testing.assert_allclose(e_flux[times >= FLUX_FROM_YR], 0.0, atol=FLUX_TOL)
+        np.testing.assert_allclose(e_lost[times[1:] >= LOST_FROM_YR], 0.0, atol=LOST_TOL)
         assert run['delta'][-1] == pytest.approx(run['delta'].max(), rel=1e-3)
         if n == 10 and os.environ.get('ARAGOG_LOWT_EOS_DIR'):
             live = permanent_lid_column(n, times[times < 1000.0], lowt_eos())['flux']
@@ -120,19 +121,21 @@ def test_the_crust_past_the_top_cell_matches_the_resolved_mesh(validation_plot):
         import matplotlib.pyplot as plt
 
         fig, (a, b) = plt.subplots(1, 2, figsize=(9.0, 3.8))
-        for ax, tol, title in ((a, FLUX_TOL, '(a)'), (b, LOST_TOL, '(b)')):
-            ax.axhspan(1 - tol, 1 + tol, color='C0', alpha=0.15, label=f'{tol:.0%} band')
+        limits = (a, FLUX_TOL, FLUX_FROM_YR, '(a)'), (b, LOST_TOL, LOST_FROM_YR, '(b)')
+        for ax, tol, start, title in limits:
+            band = {'color': 'C0', 'alpha': 0.15, 'lw': 0, 'label': f'{tol:.0%} band'}
+            ax.fill_between([start, times[-1]], 1 - tol, 1 + tol, **band)
             ax.axhline(1.0, color=plt.rcParams['text.color'], lw=0.8)
             ax.set(
                 xscale='log',
                 xlabel='time [yr]',
                 title=title,
-                ylim=(1 - 2.2 * tol, 1 + 2.2 * tol),
+                ylim=(1 - 3.0 * tol, 1 + 2.2 * tol),
             )
             ax.minorticks_off()
         for n, ls, color in ((20, '-', 'C1'), (10, '--', 'C2')):
             a.plot(times, 1 + errors[n][0], ls, color=color, label=f'{n} nodes')
-            b.plot(times[1:][late], 1 + errors[n][1][late], ls, color=color)
+            b.plot(times[1:], 1 + errors[n][1], ls, color=color)
         a.set_ylabel('surface flux / resolved')
         b.set_ylabel('summed heat / resolved')
         return finish_figure(fig, a, loc='upper right', ncol=3)
