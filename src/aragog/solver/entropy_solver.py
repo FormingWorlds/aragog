@@ -2224,6 +2224,7 @@ class EntropySolver:
         """
         logger.info('Initializing EntropySolver')
         self._initialize_internals()
+        self._move_lid()
 
     def _initialize_internals(self) -> None:
         """Build mesh, BCs, and entropy phase evaluators."""
@@ -3299,14 +3300,8 @@ class EntropySolver:
         if self.parameters.mesh.eos_method == 2 and self.parameters.mesh.eos_file:
             read_structure_file(self.parameters.mesh)
             _validate_eos_radius_range(self.parameters.mesh)
-        cell = (self._lid_rho, self._lid_area) if hasattr(self, '_lid_rho') else None
         self._initialize_internals()
-        if cell is not None and _lid_slots(self):  # a set or solved lid belongs to the old cell
-            if getattr(self, '_lid_init', None) is not None:
-                self._lid_init = tuple(self._lid_from_cell(self._lid_init, *cell))
-            prev = getattr(self, '_solution', None)
-            if prev is not None and getattr(prev, 'lid_cell', None) is None:
-                prev.lid_cell = cell
+        self._move_lid()
         self._last_compression_J = self._compute_compression_work(P_old, S_old, mass_old)
 
     def _snapshot_for_compression(self):
@@ -3704,6 +3699,24 @@ class EntropySolver:
             return None
         lid, cell = np.asarray(y)[-2:, -1].copy(), getattr(prev, 'lid_cell', None)
         return lid if cell is None else self._lid_from_cell(lid, *cell)
+
+    def _move_lid(self) -> None:
+        """Take the lid from the top cell of the last structure (``_lid_cell``, its density and
+        surface area) to the present one, after the setup of the structure has passed: a set lid
+        and the start state now, the lid of the previous solution when it is read, for which the
+        solution keeps the old cell. A solution without ``lid_cell`` is one on the present cell."""
+        cell = getattr(self, '_lid_cell', None)
+        self._lid_cell = (self._lid_rho, self._lid_area) if _lid_slots(self) else None
+        if cell is None or self._lid_cell is None:
+            return
+        if getattr(self, '_lid_init', None) is not None:
+            self._lid_init = tuple(self._lid_from_cell(self._lid_init, *cell))
+        s0 = getattr(self, '_S0', None)
+        if s0 is not None and s0.size == self._n_core_state() + 2:
+            self._S0 = np.r_[s0[:-2], self._lid_from_cell(s0[-2:], *cell)]
+        prev = getattr(self, '_solution', None)
+        if prev is not None and getattr(prev, 'lid_cell', None) is None:
+            prev.lid_cell = cell
 
     def _lid_from_cell(self, lid: npt.ArrayLike, rho: float, area: float) -> npt.NDArray:
         """The lid ``(delta, E)`` [m, J/m^2] of a top cell with the density ``rho`` [kg/m^3] and

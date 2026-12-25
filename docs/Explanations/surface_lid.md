@@ -283,13 +283,13 @@ Its heat per kilogram, and so its mean temperature, stays the same. A lid that k
 
 The size of this effect comes from a coupled run of a planet of 0.7 Earth masses, which is not stored in the repository. Its top cell became denser by 4.7, 0.9 and 0.6 % at 3 updates with a live lid. With a fixed thickness the mean lid temperature would rise by 25, 5 and 4 K. With the rule it changes by at most 0.2 K per update, because the pressure of the cell, and with it the solidus, also changes a little. The lid gets thinner in the denser cell, so it conducts more: at the same surface flux its surface is 13.5 K warmer after the first of these updates and at most 1.3 K warmer after the other two.
 
-The phantom lid is not thinned: it stays at the melt-back stop `lid_delta_lo`. A lid from `set_initial_lid` moves in the same way at the next `reset`, so its values must belong to the structure in use when it is set.
+A denser cell does not make a lid thinner than the melt-back stop `lid_delta_lo`, so the phantom lid stays there. A lid from `set_initial_lid` moves in the same way at the next `reset`, so its values must belong to the structure in use when it is set.
 
 ### A lid too thick for its new cell
 
 What happens when the new top cell is still too thin for the lid that it carries?
 
-A cell that only gets denser keeps room for its lid, because the lid gets thinner by at least the factor by which the cell narrows. In a cell that loses mass, the lid can lie above the growth stop $\delta_\mathrm{c} = 0.8\,h$, with $h$ \[m\] the new width. With `lid_mush_base` such a lid is fitted to the cell when the solve starts: it keeps the heat of its profile down to the growth stop, and the layer below that depth joins the rest of the cell.
+A cell that only gets denser narrows by nearly the same factor as its lid. The lid can then lie a little above, and in a cell that loses mass far above, the growth stop $\delta_\mathrm{c} = 0.8\,h$, with $h$ \[m\] the new width. With `lid_mush_base` such a lid is fitted to the cell when the solve starts: it keeps the heat of its profile down to the growth stop, and the layer below that depth joins the rest of the cell.
 
 With $V$ \[m³\] the volume and $A$ \[m²\] the surface area of the cell and $E_\mathrm{c}$ \[J/m²\] the heat of the part that stays, the rest gets the entropy $S'$ from
 
