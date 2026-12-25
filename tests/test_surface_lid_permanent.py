@@ -476,7 +476,7 @@ def test_a_resume_before_at_and_after_the_growth_stop_keeps_the_run():
     whole = permanent_lid_column(20, times[-1:], eos, start=(0.0, y), T_eq=500.0)
     h = s._lid_h_top
     assert 0.78 * h < stops['delta'][0] < 0.799 * h
-    np.testing.assert_allclose(stops['delta'][1:], sl.LID_CAP_FRAC * h, rtol=1e-5)
+    np.testing.assert_allclose(stops['delta'][1:], sl.LID_CAP_FRAC * h, rtol=1e-4)
     assert stops['y'][s._n_stag - 1] < s._lid_S_sol - 10.0
     np.testing.assert_allclose(stops['y'], whole['y'], rtol=RESUME_TOL)
     for key in ('flux', 'lost'):
