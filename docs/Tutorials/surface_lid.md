@@ -321,7 +321,7 @@ def run_crust(end_yr):
     return solver.get_state(), S_sol
 
 
-for t in (200.0, 1000.0):
+for t in (250.0, 1250.0):
     out, S_sol = run_crust(t)
     X = (out.S_final - S_sol)[::-1]  # J/kg/K above the solidus, top cell first
     depth = out.r_basic[-1] - out.r_basic[::-1]  # m, cell faces from the surface down
@@ -336,13 +336,13 @@ for t in (200.0, 1000.0):
 The output (about 65 s):
 
 ```text
-t = 200 yr: lid 331 m, solid cells 0, front 331 m deep
-  surface flux 28.28 W/m^2, rest of the top cell 1440 K
-t = 1000 yr: lid 444 m, solid cells 1, front 831 m deep
-  surface flux 12.05 W/m^2, rest of the top cell 1401 K
+t = 250 yr: lid 320 m, solid cells 0, front 320 m deep
+  surface flux 29.13 W/m^2, rest of the top cell 1440 K
+t = 1250 yr: lid 444 m, solid cells 1, front 747 m deep
+  surface flux 12.35 W/m^2, rest of the top cell 1411 K
 ```
 
-What to look at. At 200 years the crust is the lid alone. The rest of the top cell is at its solidus, 1440 K. At 1000 years the lid stands at its stop, 0.8 of the top cell or 444 m. The rest of the top cell is rock and has cooled to 1401 K, and the front lies in the second cell, 831 m deep. The front has moved 2.5 times deeper in 5 times the time, close to the factor $\sqrt{5}$ = 2.24 of a crust that grows with the square root of time, as in step 3, although it has left the top cell. The flux falls by a factor of 2.3.
+What to look at. At 250 years the crust is the lid alone. The rest of the top cell is at its solidus, 1440 K. At 1250 years the lid stands at its stop, 0.8 of the top cell or 444 m. The rest of the top cell is rock and has cooled to 1411 K, and the front lies in the second cell, 747 m deep. The front has moved 2.3 times deeper in 5 times the time, close to the factor $\sqrt{5}$ = 2.24 of a crust that grows with the square root of time, as in step 3, although it has left the top cell. The flux falls by a factor of 2.4.
 
 ## What next
 

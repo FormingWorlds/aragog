@@ -297,9 +297,13 @@ The first century differs. The column gives its crust only the heat of conductio
 
 **What it tests.** A column of 406 km starts with 2 % melt at every depth, with its surface radiating to 255 K. One run has cells of 10 km, the other cells of 58 km. The test compares the surface flux with the reference at the times from which the lid fills 0.7 of its top cell, up to 5 × 10⁷ years.
 
-**How we know the right answer.** The reference is the resolved column of the first case, with a top cell of 4 m. Its heat content changes by the heat it loses to 5 × 10⁻⁶.
+**How we know the right answer.** The reference is the resolved column of the first case, with a top cell of 4 m. Its heat content changes by the heat it loses to 7 × 10⁻⁶.
 
-On 58 km cells the lid fills 0.7 of its cell after 5 Myr. From then on the flux lies below the reference: 7 % at first, 12.3 % at 12 Myr, 5 Myr after the lid has reached its growth stop, and 8 to 10 % after 18 Myr. Before that the run is far off. The flux swings between 0.2 and 1 times the reference while the lid thins and grows several times, and after 1 Myr the column has lost 37 % less heat than the reference.
+On 10 km cells the lid fills 0.7 of its cell and reaches its growth stop after 1.6 Myr. From then on the flux is 2 to 7 % below the reference, at most 7.3 % at 3.7 Myr. Before that it is 2 to 10 % below it. On 58 km cells the lid fills 0.7 of its cell after 6.6 Myr. From then on the flux is 5 to 10 % below the reference up to 12 Myr, 3 Myr after the lid has reached its growth stop, and between 4 % above and 7 % below it later.
+
+**Known limit.** Before the lid fills its 58 km cell the run is far off. The flux swings between 0.2 and 1 times the reference while the lid thins and grows several times. The column has lost 39 % less heat than the reference after 1 Myr and 24 % less after 50 Myr. On 10 km cells it has lost 7 % less after 1 Myr and 6 % less after 50 Myr.
+
+The flux can also rise for a short time after the lid has reached its growth stop: by 7 % in the 58 km run, from 12 to 14 Myr. A run of the 25 km shell with 100 m cells, which is not stored, shows when this happens. Once the last melt of the top cell is frozen, the rock between the lid and the front cools by 91 K in 16 years, 1 % of the time, and the lid base with it. The surface flux rises by 3.6 % in these years and falls after that. We infer that the heat of the lid lags behind its base, so the profile with 1 shape parameter puts more of it near the surface.
 
 We infer the cause from the law. In the resolved column a layer that is thin against a 58 km cell brings the heat of the mush to the crust. The lid takes that heat over half the free width of its cell, so it gets too little, grows too fast and insulates too early. This error belongs to the growth inside 1 cell. The rule for the crust past the top cell does not change it.
 
@@ -312,7 +316,7 @@ We infer the cause from the law. In the resolved column a layer that is thin aga
 
 ??? info "Test details"
     - Reference: `deep_flux` and `deep_lost` in `tests/reference/surface_lid_molten_crust.npz`; the lid runs in `tests/reference/surface_lid_permanent.npz`.
-    - Tolerance: 15 % in the flux from the time the lid fills 0.7 of the top cell on (measured at most 12.3 % on 58 km cells). The flux before that time and the summed heat have no tolerance.
+    - Tolerance: 15 % in the flux from the time the lid fills 0.7 of the top cell on (measured at most 7.3 % on 10 km cells and 9.7 % on 58 km cells). The flux before that time and the summed heat have no tolerance.
     - Test id: `tests/test_surface_lid_permanent.py::test_a_crust_in_thick_cells_follows_the_resolved_column`
     - Command: `pytest tests/test_surface_lid_permanent.py -k in_thick_cells` (add `--validation-plots` to write the plot pair)
 
