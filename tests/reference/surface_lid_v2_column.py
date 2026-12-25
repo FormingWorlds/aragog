@@ -23,7 +23,7 @@ MOLTEN_TIMES_YR = np.geomspace(100.0, 5000.0, 29)
 DEEP_TIMES_YR = np.geomspace(1.0e4, 5.0e7, 60)
 REMELT_YR = 6000.0  # the crust of the 20-node shell fills the growth stop
 REMELT_TIMES_YR = REMELT_YR + np.geomspace(1.0, 12000.0, 50)
-REMELT_CRUST_M = 1053.0  # crust that the reheat leaves: 0.8 of the 1316 m top cell
+REMELT_CRUST_M = 1054.55  # crust that the reheat leaves: 0.8 of the 1318.19 m top cell
 PIN_TIMES_YR = MELT_TIMES_YR[:5]  # the molten shell on the test tables, on real table entries
 
 

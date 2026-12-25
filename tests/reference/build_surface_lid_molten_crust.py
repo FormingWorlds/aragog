@@ -1,8 +1,9 @@
 """Build ``surface_lid_molten_crust.npz``: resolved references of a crust that freezes over mush.
 
-The reference is ``Column``, a planar column of mush and rock that carries no lid and shares
-only the EOS tables and the diffusivity floor with the solver. Its cells grow by 3 % from the
-surface down. The cases are the molten 25 km shell (``shell``), whose stored values also hold a
+The reference is ``Column``, a planar column of mush and rock that carries no lid and has its own
+fluxes and time stepping. It shares inputs with the solver: the EOS tables, the pressure and cell
+density of the structure, and the size and onset of the diffusivity floor. Its cells grow by 3 %
+from the surface down. The cases are the molten 25 km shell (``shell``), whose stored values also hold a
 400-node Aragog run without the lid (``mesh``), the 406 km column with 2 % melt (``deep``), and
 the shell with 30 % melt set below its crust at 6000 yr (``remelt``).
 
@@ -25,7 +26,6 @@ from scipy.sparse import diags
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT / 'src'), str(ROOT)]
 
-from aragog.utilities import tanh_weight, zero_anchored_weight  # noqa: E402
 from tests.reference.surface_lid_v2_column import (  # noqa: E402
     DEEP_TIMES_YR,
     REMELT_CRUST_M,
@@ -40,18 +40,32 @@ HEAT_TOL = 1e-4  # heat of the cells against the heat lost through the surface
 TIMES_YR = np.geomspace(100.0, 24000.0, 41)
 
 
-class Column:
-    """Entropy of planar cells [J/kg/K], top cell first, under a grey surface."""
+def widths(depth: float, top: float) -> np.ndarray:
+    """Widths [m] of cells that fill ``depth`` [m], about ``top`` [m] wide at first and 3 % wider
+    each."""
+    d = top * 1.03 ** np.arange(np.ceil(np.log(1 + 0.03 * depth / top) / np.log(1.03)))
+    return d * depth / d.sum()
 
-    def __init__(self, eos, depth: float, top: float):
+
+class Column:
+    """Entropy of planar cells [J/kg/K], top cell first, under a grey surface; with ``face`` [m]
+    a cell ends at that depth."""
+
+    def __init__(self, eos, depth: float, top: float, face: float | None = None):
         s = shell(101, False, eos, 1.0, depth=depth)
         z_s = s._r_basic_flat[-1] - s._r_stag_flat
-        fit = np.polynomial.Polynomial.fit(z_s, s._P_stag_flat, 3)
-        d = top * 1.03 ** np.arange(np.ceil(np.log(1 + 0.03 * depth / top) / np.log(1.03)))
-        self.d = d * depth / d.sum()
+        P, rho = (
+            np.polynomial.Polynomial.fit(z_s, values, 3)
+            for values in (s._P_stag_flat, s.state.cell_density)
+        )
+        self.d = widths(face or depth, top)
+        if face:
+            self.d = np.r_[self.d, widths(depth - face, 1.03 * self.d[-1])]
         self.z = np.r_[0.0, np.cumsum(self.d)]
         self.zc = 0.5 * (self.z[1:] + self.z[:-1])
-        self.P, self.P_face, self.eos = fit(self.zc), fit(self.z[1:-1]), eos
+        self.P, self.P_face, self.eos = P(self.zc), P(self.z[1:-1]), eos
+        self.rho = rho(self.zc)  # cell mass over volume, as in the solver
+        self.low = (self.z[1:-1] - self.zc[:-1]) / np.diff(self.zc)  # weight of the lower cell
         self.kappa = float(s.parameters.energy.kappah_floor)
         phase = s.state.phase_staggered
         self.rheo = phase._phi_rheo, phase._phi_width
@@ -65,9 +79,15 @@ class Column:
         lo, hi = self.eos.solidus_entropy(self.P), self.eos.liquidus_entropy(self.P)
         return np.ravel(lo) + fraction * (np.ravel(hi) - np.ravel(lo))
 
-    def rho_T(self, P, S):
-        """Heat per volume and entropy [J/m^3 per J/kg/K]."""
-        return np.ravel(self.eos.density(P, S)) * np.ravel(self.eos.temperature(P, S))
+    def floor(self, S_face):
+        """Conductivity of the diffusivity floor to entropy [W/m per J/kg/K] at the faces: 0 in
+        rock and full in melt, along a tanh of the melt fraction."""
+        centre, width = self.rheo
+        phi = np.ravel(self.eos.melt_fraction(self.P_face, S_face))
+        ramp, rock, melt = (np.tanh((v - centre) / width) for v in (phi, 0.0, 1.0))
+        on = np.clip((ramp - rock) / (melt - rock), 0.0, 1.0)
+        rho = np.ravel(self.eos.density(self.P_face, S_face))
+        return self.kappa * on * rho * np.ravel(self.eos.temperature(self.P_face, S_face))
 
     def surface_flux(self, T_top: float) -> float:
         """Flux [W/m^2] of the grey surface that the upper half of the top cell feeds."""
@@ -84,12 +104,11 @@ class Column:
         """Entropy rates [J/kg/K/s], and the surface flux in units of 1e10 J/m^2."""
         S = y[:-1]
         T, gap = np.ravel(self.eos.temperature(self.P, S)), np.diff(self.zc)
-        S_face, unstable = 0.5 * (S[1:] + S[:-1]), np.maximum(np.diff(S), 0.0)
-        phi = np.ravel(self.eos.melt_fraction(self.P_face, S_face))
-        weight = self.kappa * zero_anchored_weight(tanh_weight, phi, *self.rheo)
-        F = (K * np.diff(T) + weight * self.rho_T(self.P_face, S_face) * unstable) / gap
+        S_face = S[:-1] + self.low * np.diff(S)
+        unstable = np.maximum(np.diff(S), 0.0)
+        F = (K * np.diff(T) + self.floor(S_face) * unstable) / gap
         F = np.r_[self.surface_flux(T[0]), F, 0.0]
-        return np.r_[np.diff(F) / (self.d * self.rho_T(self.P, S)), F[0] / 1e10]
+        return np.r_[np.diff(F) / (self.d * self.rho * T), F[0] / 1e10]
 
     def run(self, S0, times_yr, t0_yr: float = 0.0):
         """Flux [W/m^2] and heat lost since the start [J/m^2] at ``times_yr``, and the last
@@ -113,8 +132,8 @@ class Column:
                 lost.append(1e10 * y[-1])
                 i += 1
         path = np.linspace(S0, solver.y[:-1], 2001)
-        rho_T = np.array([self.rho_T(self.P, S) for S in path])
-        heat = float(np.dot(self.d, np.trapezoid(rho_T, path, axis=0)))
+        T = np.array([np.ravel(self.eos.temperature(self.P, S)) for S in path])
+        heat = float(np.dot(self.d * self.rho, np.trapezoid(T, path, axis=0)))
         miss = -heat / lost[-1] - 1.0
         print(f'heat of the cells off by {miss:.1e}')
         assert abs(miss) <= HEAT_TOL
@@ -141,9 +160,9 @@ def main() -> None:
             F, Q, _ = c.run(c.start(1.1), TIMES_YR)
             stored |= {'column_t': TIMES_YR, 'column_flux': F, 'column_lost': Q}
         elif name == 'remelt':
-            c = Column(eos, 2.5e4, 0.0625)
+            c = Column(eos, 2.5e4, 0.0625, face=REMELT_CRUST_M)
             S = c.run(c.start(1.1), [REMELT_YR])[2]
-            below = c.z[1:] > REMELT_CRUST_M
+            below = c.zc > REMELT_CRUST_M
             S[below] = c.start(0.3)[below]
             F, Q, _ = c.run(S, REMELT_TIMES_YR, REMELT_YR)
             stored |= {'remelt_flux': F, 'remelt_lost': Q}
