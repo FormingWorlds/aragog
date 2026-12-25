@@ -1854,6 +1854,31 @@ class TestLidStart:
         s._lid_rho, s._lid_area = old
         np.testing.assert_array_equal(EntropySolver._previous_lid(s), y[1:, 0])
 
+    @pytest.mark.parametrize('path', ['set lid', 'state as solution'])
+    def test_a_resumed_lid_keeps_its_mass_and_heat_at_a_structure_update(self, path):
+        """A resumed run sets the lid of its snapshot on the old structure, or hands the state
+        over as a solution, and then takes the new structure. The lid moves with it at each of
+        2 updates, as in a run without a stop."""
+        from scipy.optimize import OptimizeResult
+
+        s = _solver(entropy_eos_copy(EOS_DIR), outer=4, F_atm=35.0)
+        lid = np.array([100.0, _lid_E(s, 100.0, 1000.0)])
+        s.set_initial_lid(*lid)
+        s.set_initial_entropy(s._lid_S_sol + 60.0)
+        if path == 'state as solution':
+            s._solution = OptimizeResult(y=s._S0.reshape(-1, 1).copy(), t=np.zeros(1), status=0)
+            s._lid_init = None
+        rho, area, mesh = s._lid_rho, s._lid_area, s.parameters.mesh
+        for denser in (1.047, 1.009):
+            mesh.surface_density *= denser
+            mesh.inner_radius *= 0.998
+            mesh.outer_radius *= 0.998
+            s.reset()
+            s.set_initial_entropy(s._lid_S_sol + 60.0)
+            delta, E = s._S0[-2:]
+            assert delta * s._lid_rho * s._lid_area == pytest.approx(100.0 * rho * area, 1e-13)
+            assert E * s._lid_area == pytest.approx(lid[1] * area, 1e-13)
+
     def test_a_structure_update_leaves_the_phantom_lid_at_the_melt_back_stop(self):
         """A phantom lid lies at the melt-back stop, the thinnest state of a lid. In a denser
         top cell it stays there with its heat, and does not start below the stop."""
