@@ -439,6 +439,35 @@ def test_flux_surface_state_carries_the_prescribed_flux():
 
 
 @pytest.mark.unit
+@pytest.mark.physics_invariant
+@settings(max_examples=60, deadline=None)
+@given(
+    delta=st.floats(min_value=0.05, max_value=3000.0),
+    s=st.floats(min_value=-1.0, max_value=1.0),
+    flux=st.floats(min_value=-1e3, max_value=1e3),
+    slope=st.floats(min_value=0.0, max_value=100.0),
+    T_held=st.floats(min_value=1.0, max_value=2000.0),
+)
+def test_a_lid_loses_at_most_the_flux_of_its_surface_condition(delta, s, flux, slope, T_held):
+    """For any lid the prescribed flux, or the cap with its slope, bounds the surface loss, also
+    where the 1 K drop of the profile conducts more, and the lid gains the heat that its
+    profile conducts in minus the heat it conducts out, ``k (T_b - T_s) (f'(1) - f'(0)) / d``."""
+    T_b, k, d = 1400.0, 4.0, np.hypot(delta, sl.LID_DELTA_FLOOR)
+    E = delta * _HV_LIN.profile_heat(s, 900.0, T_b)
+    args = (delta, E, T_b, k)
+    prescribed = sl.flux_surface_state(*args, flux, sl.LID_DELTA_FLOOR, _HV_LIN)
+    robin = sl.robin_surface_state(*args, flux, slope, T_held, sl.LID_DELTA_FLOOR, _HV_LIN)
+    for surf, most in (
+        (prescribed, flux),
+        (robin, flux + slope * (robin.T_s - T_held) if slope else flux),
+    ):
+        assert surf.F_s <= most + 1e-6 * (1.0 + abs(most))
+        f0, f1, _ = sl.shape(surf.s)
+        gain = k * (T_b - surf.T_s) * (f1 - f0) / d
+        assert surf.q_b - surf.F_s == pytest.approx(gain, rel=1e-6, abs=1e-6)
+
+
+@pytest.mark.unit
 @pytest.mark.parametrize(
     'bc, mush, ok', [(4, True, True), (4, False, False), (1, True, True), (2, True, False)]
 )
@@ -1591,6 +1620,8 @@ class TestLidStart:
         surf, T_b, z = s._lid_last.surf, s._lid_last.T_b, np.linspace(0.0, cap, 4001)
         T = surf.T_s + (T_b - surf.T_s) * sl.profile(surf.s, z / (frac * h))
         want = float(np.trapezoid(np.asarray(s._lid_hv.H(T)), z))
+        if surf.clipped:  # no profile has the heat of the lid: the part keeps the mean heat
+            want = float(y[-1]) * cap / (frac * h)
         lo, hi, before = s.entropy_eos.S_min, s.entropy_eos.S_max, _merge_energy(s, y)
 
         def miss(S):
@@ -1606,6 +1637,25 @@ class TestLidStart:
         scale = abs(before) + abs(y[-1])
         assert abs(_merge_energy(s, got) - before) <= 1e-12 * scale
         assert got[-1] == pytest.approx(want, rel=1e-4, abs=1e-4 * abs(y[-1]))
+
+    def test_the_fit_of_a_lid_that_no_profile_holds_keeps_its_mean_heat(self):
+        """A lid with the heat of a 500 K surface, under a surface held at 1000 K, has less heat
+        than any profile between 1000 K and its base. The fit cuts it at its own mean heat: the
+        layer that joins the rest of the cell brings that heat, and not the misfit of the
+        profile."""
+        s = _solver(entropy_eos_copy(EOS_DIR), outer=4, surface_temperature=1000.0)
+        cap = sl.LID_CAP_FRAC * s._lid_h_top
+        delta = 1.01 * cap
+        y = np.full(s._n_stag + 2, s._lid_S_sol + 60.0)
+        y[-2:] = delta, _lid_E(s, delta, 500.0)
+        got = s._lid_fit_start(0.0, y)
+        assert s._lid_last.surf.clipped == -1
+        assert got[-1] / cap == pytest.approx(y[-1] / delta, rel=1e-12)
+        before = _merge_energy(s, y)
+        assert abs(_merge_energy(s, got) - before) <= 1e-12 * (abs(before) + abs(y[-1]))
+        W_f, room = float(s._lid_W(y[s._n_stag - 1])), s._volume_flat[-1] / s._lid_area - cap
+        W_new = W_f + (delta - cap) * (y[-1] / delta - W_f) / room
+        assert float(s._lid_W(got[s._n_stag - 1])) == pytest.approx(W_new, rel=1e-9)
 
     @pytest.mark.parametrize('open_part', [False, True], ids=['closed', 'open part'])
     def test_a_fitted_start_runs_as_the_fitted_state_itself(self, open_part):
@@ -1653,6 +1703,19 @@ class TestLidStart:
         s.parameters.mesh.inner_radius = 2.5e6
         with pytest.raises(ValueError, match='no room below the growth stop'):
             s.reset()
+
+    def test_the_room_holds_for_the_thickest_lid_that_an_accepted_state_can_have(self):
+        """Cells of 0.21501 radii hold a lid of 0.8 widths with 5e-4 of the volume to spare, and
+        not one of 0.8008, which the accuracy of the integrator accepts: the setup refuses."""
+        s = _solver(entropy_eos_copy(EOS_DIR), n_nodes=4, lid_handover_cells=1)
+        mesh = s.parameters.mesh
+        mesh.mass_coordinates = False
+        mesh.inner_radius = mesh.outer_radius * (1.0 - 3 * 0.21501)
+        with pytest.raises(ValueError, match='no room below the growth stop'):
+            s.reset()
+        r = np.ravel(s.evaluator.mesh.basic.radii)
+        share = (r[-1] ** 3 - r[-2] ** 3) / (3.0 * r[-1] ** 2 * (r[-1] - r[-2]))
+        assert 0.8 < share < 0.8 * 1.001
 
     def test_a_lid_at_or_below_the_growth_stop_is_not_changed(self, fitted):
         """The start state is returned as it is up to the growth stop."""
@@ -1753,18 +1816,22 @@ class TestLidStart:
 @pytest.mark.smoke
 @needs_eos
 @pytest.mark.parametrize('fault', [0.0, 1e-9])
-def test_the_energy_check_of_an_insulated_column_allows_only_round_off(monkeypatch, fault):
-    """A column with no heat at its boundaries that moves heat inside has a residual of
-    round-off, far above 1e-6 of its boundary powers: the check passes it, and still refuses
-    1e-9 of the inner heat flow."""
+@pytest.mark.parametrize(('delta', 'dS'), [(0.5, 1.0), (200.0, 0.0), (1000.0, 0.0)])
+def test_the_energy_check_of_an_insulated_column_allows_only_round_off(
+    monkeypatch, delta, dS, fault
+):
+    """A column with no heat at its boundaries that moves heat between its cells, or only
+    between its lid and the melt below, has a residual of round-off, far above 1e-6 of its
+    boundary powers: the check passes it, and still refuses 1e-9 of the largest inner flow."""
     s = _solver(entropy_eos_copy(EOS_DIR), end=0.01, outer=4, F_atm=0.0, thin=True)
-    s.set_initial_lid(0.5, _lid_E(s, 0.5))
-    s.set_initial_entropy(s._lid_S_sol + np.linspace(61.0, 60.0, s._n_stag))
+    s.set_initial_lid(delta, _lid_E(s, delta))
+    s.set_initial_entropy(s._lid_S_sol + 60.0 + np.linspace(dS, 0.0, s._n_stag))
     powers = type(s)._step_powers
 
     def faulty(self, t, state):
         P = powers(self, t, state)
-        P[6] += fault * np.max(np.abs(self.state._heat_flux)) * self._lid_area
+        inner = max(np.max(np.abs(self.state._heat_flux)), abs(self._lid_last.rates.F_fluid))
+        P[6] += fault * inner * self._lid_area
         return P
 
     monkeypatch.setattr(type(s), '_step_powers', faulty)
@@ -1775,6 +1842,98 @@ def test_the_energy_check_of_an_insulated_column_allows_only_round_off(monkeypat
         s.solve()
         ei = s._solution.energy_integrals
         assert s._solution.status == 0 and ei['F_int'] == 0.0
+
+
+@pytest.mark.smoke
+@needs_eos
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('method', ['cvode', 'radau'])
+@pytest.mark.parametrize(
+    ('flux', 'want', 'held'),
+    [
+        (0.0, 0.0, {}),
+        (0.1, 0.1, {}),
+        (-2.0, -2.0, {}),
+        (5.0, 0.1, dict(surface_temperature=1300.0, lid_surface_flux_cap=0.1)),
+    ],
+    ids=['insulated', 'small flux', 'heated', 'held with a cap'],
+)
+def test_a_crust_over_rock_loses_the_flux_of_its_surface_condition(flux, want, held, method):
+    """A lid of 1 m over solid rock loses the prescribed flux, also 0 and a flux into the planet,
+    and under a held surface no more than the cap: the heat lost in the call is that flux times
+    area and time."""
+    s = _solver(entropy_eos_copy(EOS_DIR), end=0.1, outer=4, F_atm=flux, thin=True, **held)
+    s.parameters.energy.solver_method = method
+    S = s._lid_S_sol - 50.0
+    T_b = float(s.entropy_eos.temperature(s._lid_P, S))
+    s.set_initial_lid(1.0, float(s._lid_hv.profile_heat(0.0, T_b - 5.0, T_b)))
+    s.set_initial_entropy(S)
+    s.solve()
+    assert s._solution.status == 0
+    lost = -s._solution.energy_integrals['F_int'] / (s._lid_area * 0.1 * SECS_PER_YEAR)
+    assert lost == pytest.approx(want, rel=1e-6, abs=1e-9)
+
+
+@pytest.mark.smoke
+@needs_eos
+@pytest.mark.physics_invariant
+def test_the_lid_counts_as_solid_mantle():
+    """A molten column under a solid lid of 0.4 top cells: the mass of the lid is solid, the melt
+    fraction is the melt below it over the whole mass, and the volume fraction leaves out the
+    volume of the lid. Without a lid the whole column is liquid."""
+    s = _solver(entropy_eos_copy(EOS_DIR), end=1e-4, thin=True)
+    S_molten = float(np.max(s.entropy_eos.liquidus_entropy(s._P_stag_flat))) + 50.0
+    delta = 0.4 * s._lid_h_top
+    for lid in (delta, 0.0):
+        s.set_initial_lid(lid, _lid_E(s, lid) if lid else 0.0)
+        s.set_initial_entropy(S_molten)
+        s.solve()
+        out = s.get_state()
+        thickness = float(s._solution.y[-2, -1])
+        solid = s._lid_area * thickness
+        assert np.all(out.phi_stag == 1.0)
+        assert out.M_mantle_solid == pytest.approx(
+            solid * s.state.cell_density[-1], rel=1e-9, abs=1e-15 * out.M_mantle
+        )
+        assert out.M_mantle_liquid + out.M_mantle_solid == pytest.approx(
+            out.M_mantle, rel=1e-14
+        )
+        assert out.Phi_global == pytest.approx(out.M_mantle_liquid / out.M_mantle, rel=1e-14)
+        assert 1.0 - out.Phi_global_vol == pytest.approx(solid / np.sum(out.vol), rel=1e-9)
+        if lid:
+            assert thickness == pytest.approx(delta, rel=0.1)
+            assert 1.0 - out.Phi_global > 0.03
+
+
+@pytest.mark.smoke
+@needs_eos
+@pytest.mark.parametrize('method', ['cvode', 'radau'])
+def test_the_melt_step_limit_starts_from_the_melt_below_the_lid(monkeypatch, method):
+    """The limit on the change of the melt fraction in a call reads the melt below the lid at the
+    start and at each state: a call whose lid does not move does not reach a limit of 0.02,
+    although the lid holds 0.04 of the mantle."""
+    s = _solver(entropy_eos_copy(EOS_DIR), end=1e-4, thin=True)
+    s.parameters.energy.phi_step_cap = 0.02
+    s.parameters.energy.solver_method = method
+    seen, module = [], s.solve.__func__.__globals__
+    root = module['_PhiCapRootFunction']
+
+    class Recorded(root):
+        def __init__(self, **kw):
+            super().__init__(**kw)
+            seen.append(self)
+
+    monkeypatch.setitem(module, '_PhiCapRootFunction', Recorded)
+    delta = 0.4 * s._lid_h_top
+    s.set_initial_lid(delta, _lid_E(s, delta))
+    s.set_initial_entropy(s._lid_S_sol + 200.0)
+    s.solve()
+    assert s._solution.t[-1] == pytest.approx(1e-4)
+    out, cap = s.get_state(), seen[-1]
+    share = s._lid_area * delta * s.state.cell_density[-1] / out.M_mantle
+    whole = float(np.dot(out.phi_stag, out.mass_stag) / out.M_mantle)
+    assert cap.phi0 == pytest.approx(whole - share * out.phi_stag[-1], rel=1e-3)
+    assert whole - cap.phi0 > 0.02 * out.phi_stag[-1]
 
 
 def _past_the_trigger(eos, S_below, excess, merged):

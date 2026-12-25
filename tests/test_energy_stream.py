@@ -702,6 +702,79 @@ def test_the_largest_lid_weight_of_a_later_chunk_is_kept(monkeypatch, chunk):
     assert sol.lid_cap_excess == pytest.approx(100.0 / cap - 1.0, rel=1e-12)
 
 
+@pytest.mark.parametrize('chunk', [4, 2048])
+@pytest.mark.parametrize('bad', [np.nan, np.inf, -0.2, 1.3, 'shape'])
+def test_a_bad_batch_weight_is_replaced_by_the_numpy_weight(monkeypatch, caplog, chunk, bad):
+    """The batch gives a weight that is not finite or not in [0, 1] at the last node of the first
+    chunk, or an array of a wrong shape, and the largest other weight (0.93) at node 70: the
+    chunk takes the NumPy weights with a warning, so node 3 gives its true 0.95."""
+    monkeypatch.setattr(st, 'CHUNK', chunk)
+    t, y = _lid_nodes()
+    w = np.full(t.size, 0.1)
+    w[3], w[70] = 0.95, 0.93
+    s = _lid_batch_solver()
+    del s._lid_weights_of
+    now = {}
+    s._dSdt_single = lambda tn, yn: now.update(w=w[np.searchsorted(t, tn)])
+    s._lid_weight_now = lambda: now['w']
+
+    def batch(tc, yc):
+        k = np.searchsorted(t, tc)
+        return w[k][:, None] if bad == 'shape' else np.where(k == 3, bad, w[k])
+
+    s._cvode_lid_weights_batch = batch
+    s._solution = sol = OptimizeResult(t=t, y=y)
+    s._compute_step_energy_integrals()
+    assert sol.lid_weight_max == 0.95
+    assert 'batch lid weights failed' in caplog.text
+
+
+@pytest.mark.parametrize('weight', [np.nan, 0.5])
+def test_a_weight_that_is_not_a_number_stays_visible(monkeypatch, weight):
+    """When the NumPy weight of an accepted state is not a number, the largest weight of the call
+    is not one either; the weights of the chunks before and after it do not hide it."""
+    monkeypatch.setattr(st, 'CHUNK', 4)
+    t, y = _lid_nodes()
+    w = np.full(t.size, 0.1)
+    w[5] = weight
+    s = _lid_batch_solver(weights=lambda tc, yc: w[np.searchsorted(t, tc)])
+    s._solution = sol = OptimizeResult(t=t, y=y)
+    s._compute_step_energy_integrals()
+    np.testing.assert_equal(sol.lid_weight_max, weight)
+
+
+@pytest.mark.parametrize('raises', [True, False])
+def test_the_energy_check_of_a_node_records_its_error_and_keeps_the_counters(raises):
+    """The energy residual of node 40 needs the heat flows of its state. When that evaluation
+    raises, ``add`` returns, so that no error leaves a CVODE callback, and the call raises it at
+    its end; in both cases the cache counters of the solver are those before."""
+    t, y = _lid_nodes()
+    s = _lid_batch_solver()
+    s._area_flat, s._lid_area = np.ones(3), 1.0
+    rates = SimpleNamespace(F_fluid=0.0, dE=0.0, ddelta=0.0)
+    s._lid_last = SimpleNamespace(rates=rates, H_f=0.0)
+
+    def rhs(tn, yn):
+        s.state._pb_cache_hits += 7
+        s.state._heat_flux = np.full(3, 1e18)
+        if raises and tn == t[40]:
+            raise FloatingPointError(f'no state at {tn:.3f}')
+
+    s._dSdt_single = rhs
+    s._step_powers_batch = lambda tc, yc: np.where(
+        (tc == t[40])[:, None] & (np.arange(7) == 6), 10.0, 0.0
+    )
+    s._solution = sol = OptimizeResult(t=t, y=y)
+    stream = st.EnergyQuadrature(s)
+    stream.add(t, y)
+    assert s.state._pb_cache_hits == 0
+    if raises:
+        with pytest.raises(FloatingPointError, match=f'no state at {t[40]:.3f}'):
+            stream.result(sol)
+    else:
+        assert not stream.errors
+
+
 def test_with_two_output_points_every_step_of_the_call_waits_for_its_end():
     """With 2 output points, the start and the end of the call, CVODE returns no output time
     before the end, so all 99 steps wait in ``CallNodes``: the wait is bounded by the steps of

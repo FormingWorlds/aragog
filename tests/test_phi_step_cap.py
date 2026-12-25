@@ -570,6 +570,24 @@ def test_the_rootfn_and_the_event_weigh_the_melt_fraction_by_cell_mass():
     assert g[0] == pytest.approx(expected, rel=1e-12)
 
 
+def test_the_step_cap_counts_the_crust_of_the_top_cell_as_solid():
+    """With a lid of 300 m in a top cell that 1000 m of lid fill, the melt mass of the top cell
+    is 0.7 of ``m phi``. A lid that grows from 300 to 500 m over melt that does not change moves
+    the global melt fraction by ``0.2 m phi / sum(m)``, and both forms count that change."""
+    phi, mass = np.array([0.1, 0.4, 0.9]), np.array([1.0e24, 2.0e24, 5.0e24])
+    eos = MagicMock()
+    eos.melt_fraction.return_value = phi
+    start = (0.1 + 0.8 + 0.7 * 4.5) / 8.0
+    args = dict(eos=eos, P_stag=np.ones(3), cell_mass=mass, n_stag=3, phi0_global=start)
+    args |= dict(cap=0.2, state_scale=np.array([1.0, 1.0, 1.0, 250.0, 1.0]), lid_full=1000.0)
+    for delta, change in ((300.0, 0.0), (500.0, 0.2 * 4.5 / 8.0)):
+        y = np.array([1.0, 1.0, 1.0, delta / 250.0, 0.0])
+        assert _phi_cap_event_factory(**args)(0.0, y) == pytest.approx(0.2 - change, rel=1e-12)
+        g = np.zeros(1)
+        assert _PhiCapRootFunction(**args).evaluate(0.0, y, g) == 0
+        assert g[0] == pytest.approx(0.2 - change, rel=1e-12)
+
+
 def test_solver_output_docstring_says_mass_weighted():
     """The SolverOutput field docstring must reflect the new semantics.
 
