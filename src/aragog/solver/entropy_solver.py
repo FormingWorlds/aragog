@@ -3299,7 +3299,14 @@ class EntropySolver:
         if self.parameters.mesh.eos_method == 2 and self.parameters.mesh.eos_file:
             read_structure_file(self.parameters.mesh)
             _validate_eos_radius_range(self.parameters.mesh)
+        cell = (self._lid_rho, self._lid_area) if hasattr(self, '_lid_rho') else None
         self._initialize_internals()
+        if cell is not None and _lid_slots(self):  # a set or solved lid belongs to the old cell
+            if getattr(self, '_lid_init', None) is not None:
+                self._lid_init = tuple(self._lid_from_cell(self._lid_init, *cell))
+            prev = getattr(self, '_solution', None)
+            if prev is not None and getattr(prev, 'lid_cell', None) is None:
+                prev.lid_cell = cell
         self._last_compression_J = self._compute_compression_work(P_old, S_old, mass_old)
 
     def _snapshot_for_compression(self):
@@ -3640,7 +3647,8 @@ class EntropySolver:
         supplied lid. A call that returns consumes it, even if the integration reports a failure.
         With ``lid_mush_base`` a lid above the growth stop (0.8 of the top cell) gives its lowest
         part to the rest of the cell at the call start (:meth:`_lid_fit_start`); without it a lid
-        above the growth stop is refused. ``None``
+        above the growth stop is refused. The values belong to the structure in use; a later
+        ``reset`` moves them to the new one (:meth:`_lid_from_cell`). ``None``
         clears the stored value: a later start then takes the lid of the previous solution, or
         the phantom lid (``lid_delta_lo``, linear profile). ``(0, 0)`` is a lid handed over to
         the mesh, which does not grow again; ``handover_time`` [yr] is then the
@@ -3688,18 +3696,24 @@ class EntropySolver:
             s0[-2:] = self._lid_init
 
     def _previous_lid(self) -> npt.NDArray | None:
-        """Lid states at the end of the previous solution, None without one of this layout.
-
-        After a structure update the lid keeps its mass and its heat, so its temperatures stay:
-        ``d' = d rho A / (rho' A')`` and ``E' = E A / A'`` with the density and the surface area
-        of the top cell. A denser cell does not take it below the melt-back stop ``delta_lo``.
-        """
+        """Lid states at the end of the previous solution on the present top cell, None without
+        one of this layout."""
         prev = getattr(self, '_solution', None)
         y = None if prev is None else getattr(prev, 'y', None)
         if y is None or np.ndim(y) != 2 or np.shape(y)[0] != self._n_core_state() + 2:
             return None
-        delta, E = np.asarray(y)[-2:, -1]
-        rho, area = getattr(prev, 'lid_cell', (self._lid_rho, self._lid_area))
+        lid, cell = np.asarray(y)[-2:, -1].copy(), getattr(prev, 'lid_cell', None)
+        return lid if cell is None else self._lid_from_cell(lid, *cell)
+
+    def _lid_from_cell(self, lid: npt.ArrayLike, rho: float, area: float) -> npt.NDArray:
+        """The lid ``(delta, E)`` [m, J/m^2] of a top cell with the density ``rho`` [kg/m^3] and
+        the surface ``area`` [m^2], on the present top cell after a structure update.
+
+        The lid keeps its mass and its heat, so its mean temperature stays:
+        ``delta' = delta rho area / (rho' area')`` and ``E' = E area / area'``. A denser cell
+        does not take it below the melt-back stop ``lid_delta_lo``.
+        """
+        delta, E = lid
         wider = area / self._lid_area
         kept = delta * (rho / self._lid_rho) * wider
         return np.array([max(kept, min(delta, self._lid_delta_lo)), E * wider])
@@ -7080,8 +7094,6 @@ class EntropySolver:
                 raise EOSDomainError(outside)
             logger.warning(outside)
         self._log_solution_outcome(self.parameters.solver.end_time)
-        if self._n_lid:  # density and area of the top cell that the lid states belong to
-            sol.lid_cell = (self._lid_rho, self._lid_area)
         sol.lid_cap_excess = math.nan  # the energy replay sets it from the trace
         sol.lid_weight_max = math.nan  # the energy replay sets it with a lid
         if self.stop_early:

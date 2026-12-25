@@ -1839,20 +1839,14 @@ class TestLidStart:
 
         from aragog.solver.entropy_solver import EntropySolver
 
-        y = np.array([[3000.0], [delta], [delta * heat]])
-        s = SimpleNamespace(
-            _solution=SimpleNamespace(y=y, lid_cell=old),
-            _n_core_state=lambda: 1,
-            _lid_rho=new[0],
-            _lid_area=new[1],
-            _lid_delta_lo=0.01,
-        )
-        got = EntropySolver._previous_lid(s)
+        lid = np.array([delta, delta * heat])
+        s = SimpleNamespace(_lid_rho=new[0], _lid_area=new[1], _lid_delta_lo=0.01)
+        got = EntropySolver._lid_from_cell(s, lid, *old)
         mass = delta * old[0] * old[1] / (new[0] * new[1])
         assert got[0] == pytest.approx(max(mass, min(delta, 0.01)), rel=1e-12, abs=0.0)
-        assert got[1] * new[1] == pytest.approx(y[2, 0] * old[1], rel=1e-12, abs=0.0)
+        assert got[1] * new[1] == pytest.approx(lid[1] * old[1], rel=1e-12, abs=0.0)
         s._lid_rho, s._lid_area = old
-        np.testing.assert_array_equal(EntropySolver._previous_lid(s), y[1:, 0])
+        np.testing.assert_array_equal(EntropySolver._lid_from_cell(s, lid, *old), lid)
 
     @pytest.mark.parametrize('path', ['set lid', 'state as solution'])
     def test_a_resumed_lid_keeps_its_mass_and_heat_at_a_structure_update(self, path):
