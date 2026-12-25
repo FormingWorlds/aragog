@@ -128,13 +128,13 @@ $$\Delta h_\mathrm{m} = \frac{\max\left(W(S_{30}),\, W(S_f)\right)}{\rho}, \qqua
 
 with $S_\mathrm{liq}$ the liquidus entropy \[J/kg/K\], $S_f$ the entropy of the rest of the cell and $\rho$ the density of the top cell \[kg/m³\]. The part of $F_b - q_b$ that the melting does not take warms the rest of the top cell, so no energy is lost.
 
-**The 30 % is a choice, not a measured value.** Partly molten rock loses its strength over a range of melt fractions: the experiments reviewed by Costa et al. (2009)[^cite-costa2009] (p. 3) put the change at 25 to 30 % in the older work and near 50 % in later work, and magma-ocean models take about 40 % (Salvador et al. (2023)[^cite-salvador2023], p. 26). The lid needs one number. The choice sets how fast a crust melts, and hardly what the planet loses. The table shows a crust of 1054 m on cells of 1.3 km with 1 % melt set below it. In each run the crust is thinnest at 489 m.
+**The 30 % is a choice, not a measured value.** Partly molten rock loses its strength over a range of melt fractions: the experiments reviewed by Costa et al. (2009)[^cite-costa2009] (p. 3) put the change at 25 to 30 % in the older work and near 50 % in later work, and magma-ocean models take about 40 % (Salvador et al. (2023)[^cite-salvador2023], p. 26). The lid needs one number. The choice sets how fast a crust melts, and hardly what the planet loses. The table shows a crust of 1054 m on cells of 1.3 km with 1 % melt set below it. In each run the crust is thinnest at 488 to 489 m.
 
-| Melt fraction in the rule | Time until the crust has thinned to 600 m | Heat lost after 2000 years against the 30 % run |
+| Melt fraction in the rule | Time at which the crust has thinned to 600 m | Heat lost after 2000 years against the 30 % run |
 |---|---:|---:|
-| 10 % | 10 years | 0.1 % less |
-| 30 % | 20 years | |
-| 60 % | 30 years | 0.8 % more |
+| 10 % | between 10 and 20 years | 0.2 % less |
+| 30 % | between 20 and 30 years | |
+| 60 % | between 30 and 50 years | 1.1 % more |
 
 **Where this is checked.** [A crust melted from below](../Validation/surface_lid.md#a-crust-melted-from-below).
 

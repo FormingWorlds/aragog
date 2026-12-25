@@ -268,11 +268,11 @@ The surface flux stays within 7.1 % of the reference on 20 nodes and within 9.5 
 
 The lid thins to 1.8 m in 46 years and is back at its growth stop after 3140 years. The shell loses 3.64 × 10¹³ J/m², and its heat balance closes to 2.8 × 10⁻⁵ of that. The summed heat stays within 1 % of the column from 460 years on and ends 0.4 % from it.
 
-The first century differs. The column gives its crust only the heat of conduction and of the diffusivity floor, so the crust holds for 82 years. The solver also gives it the boundary-layer flux of the mush, 4.3 × 10⁶ W/m² at 30 % melt, enough to melt this crust in 3 days. The weight of the lid follows that flux and not the thickness, so the surface radiates as open melt from the start, while the lid still thins.
+The first century differs. The column gives its crust only the heat of conduction and of the diffusivity floor, so the crust holds for 82 years. The solver also gives it the boundary-layer flux of the mush, 4.3 × 10⁶ W/m² at 30 % melt, enough to melt this crust in 4 days. The weight of the lid follows that flux and not the thickness, so the surface radiates as open melt from the start, while the lid still thins.
 
 **Known limit.** Two properties of the lid law show here, and both also hold without `lid_mush_base`:
 
-- The weight of the lid follows the heat flux from below. Above about 4 kW/m² from below the surface radiates as open melt while the lid is still 1 km thick: at 2 % melt below a lid of 1054 m the weight is 0.63 and the surface flux 8.8 × 10⁴ W/m², where conduction gives 4.4 W/m². The same flux from below melts this lid within 11 years at 2 % melt and within 3 days at 30 %, so the summed heat agrees again after some hundred years.
+- The weight of the lid follows the heat flux from below. Above about 4 kW/m² from below the surface radiates as open melt while the lid is still 1 km thick: at 2 % melt below a lid of 1054 m the weight is 0.63 and the surface flux 8.8 × 10⁴ W/m², where conduction gives 4.4 W/m². The same flux from below melts this lid in 13 years at 2 % melt and in 4 days at 30 %, so the summed heat agrees again after some hundred years.
 - The profile has 1 shape parameter. While a thick lid melts back over years, the loss of its warm base lowers the flux at the surface almost to 0 for about 300 years, where conduction keeps 4.6 W/m².
 
 **Why it matters.** A lid that cannot melt back insulates a magma ocean that has no crust. A lid that melts back without its heat cools the planet for free.
