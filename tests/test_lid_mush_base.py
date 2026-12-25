@@ -1873,6 +1873,31 @@ class TestLidStart:
             assert delta * s._lid_rho * s._lid_area == pytest.approx(100.0 * rho * area, 1e-13)
             assert E * s._lid_area == pytest.approx(lid[1] * area, 1e-13)
 
+    def test_a_failed_structure_update_and_a_prepared_start_keep_the_lid_mass(self):
+        """A reset that fails on a setting leaves the lid on the old structure, so the reset
+        after the repair still moves it, once. A solve right after a reset, without a new
+        entropy, starts from the moved lid too."""
+        s = _solver(entropy_eos_copy(EOS_DIR), end=1e-4, outer=4, F_atm=35.0)
+        s.set_initial_lid(100.0, _lid_E(s, 100.0, 1000.0))
+        s.set_initial_entropy(s._lid_S_sol + 60.0)
+        s.solve()
+        mass = s._solution.y[-2, -1] * s._lid_rho * s._lid_area
+        floor, s.parameters.energy.kappah_floor = s.parameters.energy.kappah_floor, 0.0
+        s.parameters.mesh.surface_density *= 1.047
+        with pytest.raises(ValueError, match='needs kappah_floor > 0'):
+            s.reset()
+        s.parameters.energy.kappah_floor = floor
+        s.reset()
+        prepared = s._S0[-2] * s._lid_rho * s._lid_area
+        assert prepared == pytest.approx(100.0 * mass / s._solution.y[-2, -1], rel=1e-13)
+        s.set_initial_entropy(s._lid_S_sol + 60.0)
+        assert s._S0[-2] * s._lid_rho * s._lid_area == pytest.approx(mass, rel=1e-13)
+        s.parameters.mesh.surface_density *= 1.009
+        s.reset()
+        s.solve()
+        got = s._solution.y[-2, 0] * s._lid_rho * s._lid_area
+        assert got == pytest.approx(mass, rel=1e-13)
+
     def test_a_structure_update_leaves_the_phantom_lid_at_the_melt_back_stop(self):
         """A phantom lid lies at the melt-back stop, the thinnest state of a lid. In a denser
         top cell it stays there with its heat, and does not start below the stop."""
