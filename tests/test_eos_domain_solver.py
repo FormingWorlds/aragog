@@ -1445,27 +1445,44 @@ def test_strict_flux_lid_reads_a_top_node_below_the_table_without_a_range_warnin
     assert eos._range_warning_counts != counts
 
 
-def test_strict_flux_lid_checks_the_merged_surface_at_call_start():
-    """A lid thicker than the handover depth merges before the first step."""
+@pytest.mark.parametrize('case', ['merged', 'fitted'])
+def test_strict_lid_checks_the_state_that_starts_the_call(case):
+    """The range check reads the state that the solve makes from the given lid, before the first
+    step, and a refused start leaves the given state. A lid without the mush base hands over: the
+    merged surface lies below the table limit, the given one above it. A flux lid thicker than
+    the growth stop is fitted: its lowest part heats the rest of the cell, and the surface node
+    lies above the limit, the given one below it."""
     from aragog.eos.domain import TableDomain
     from aragog.solver.entropy_solver import AcceptedStateRangeError
 
     from .test_lid_mush_base import _lid_E
+    from .test_lid_mush_base import _solver as lid_solver
     from .test_lid_open_flux_instep import _open_solver
 
     eos = entropy_eos_copy(EOS_DIR)
-    s = _open_solver(eos, end=0.01)
+    if case == 'merged':
+        s = lid_solver(eos, mush=False, end=0.01, rheo=SolidRheologyParams())
+        top, delta = eos.solidus_entropy(s._P_stag_flat[-1:]), 3000.0
+        s.set_initial_entropy(np.append(np.full(s._n_stag - 1, 3050.0), top))
+        E = delta * float(s._lid_hv.H(1200.0))
+    else:
+        s = _open_solver(eos, end=0.01)
+        s.set_initial_entropy(s._lid_S_sol + 20.0)
+        delta = 0.95 * s._lid_h_top
+        E = _lid_E(s, delta)
+    s.set_initial_lid(delta, E)
     s.parameters.solver.strict_accepted_range = True
-    delta = 0.75 * s._lid_h_top
-    s.set_initial_lid(delta, _lid_E(s, delta))
-    s.set_initial_entropy(s._lid_S_sol + 20.0)
     start = s._S0.copy()
+    used = s._lid_merge(start)[0] if case == 'merged' else s._lid_fit_start(0.0, start)
+    before, after = (_rhs_basic(s, y).ravel()[-1] for y in (start, used))
     pressures = np.unique(np.r_[s._P_basic_flat, s._P_stag_flat])
     window = _flat_window(pressures, eos.S_min, eos.S_max, 10.0)
-    window.hi[0] = 3500.0  # J/kg/K, between the initial and merged surface entropies
+    side = window.lo if case == 'merged' else window.hi
+    side[0] = 0.25 * before + 0.75 * after
     eos.domain = TableDomain(melt=window, solid=window)
-    assert start[-2] > 0 and _rhs_basic(s, start).ravel()[-1] < window.hi[0]
-    with pytest.raises(AcceptedStateRangeError, match='hot liquid') as err:
+    assert start[-2] > 0 and (after < before if case == 'merged' else after > before)
+    phase = 'cold solid' if case == 'merged' else 'hot liquid'
+    with pytest.raises(AcceptedStateRangeError, match=phase) as err:
         s.solve()
     assert 'at the call start' in str(err.value)[:200]
     assert 'sets the surface temperature' in str(err.value)
