@@ -91,6 +91,7 @@ These checks apply even with `eos_domain_check = "off"`.
 **Round-off.** A cell exactly at its limit passes, and so does a uniform state at the limit.
 The scaling of the state for the solver and the mesh transform can move a value a few floating-point numbers outward.
 The local check therefore allows 8 floating-point spacings of the limit, 1.5e-11 J/kg/K at an entropy of 12000 J/kg/K, even where the limit is also the global table edge.
+The range invariant of the solid rheology has the same allowance at the ends of the table.
 
 **Surface under a lid.** With a prescribed flux and a [surface lid](../Explanations/surface_lid.md) of positive thickness, the top basic node can fall below the cold limit if its temperature is at or below the lid base temperature.
 The open heat flux and the reported magma temperature then use the lid base temperature in its place.
@@ -104,7 +105,7 @@ With `stratification = true`, the temperature of the top shell cell replaces tha
 Neither the local limits nor the domain check covers these 2 points, so either can lie outside the valid window without an error, for example the second one when the core is much hotter or much colder than the mantle.
 
 **Error message.** The error identifies a cell or a basic node and gives the source of the node entropy, usually the adjacent cells.
-It also says when the top node sets the surface temperature.
+It also says when the top node sets the surface temperature, and when a node that is too cold lies under a lid whose base temperature limits the magma temperature.
 See the [comparison with temperature plateaux](../Validation/numerics.md#local-entropy-limits).
 
 **Which states count.** The guard checks accepted steps and root-search points, including a brief excursion followed by recovery.
