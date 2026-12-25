@@ -13,7 +13,7 @@ from scipy.optimize import brentq
 
 from aragog import surface_lid as sl
 from aragog.solver.entropy_solver import SECS_PER_YEAR
-from tests.conftest import entropy_eos_copy
+from tests.conftest import entropy_eos_copy, returns
 from tests.test_entropy_solver_bc_dispatch_smoke import EOS_DIR, _build, needs_eos
 
 # Pure-function and config tests are unit; tests that build a solver from the EOS tables are smoke.
@@ -1006,7 +1006,9 @@ def _mush_states(s):
 @needs_eos
 @pytest.mark.parametrize('outer', [1, 4])
 def test_jax_factory_rhs_matches_on_the_mush_base(outer):
-    """The factory that PROTEUS uses against the NumPy right-hand side, grey body and flux."""
+    """The factory that PROTEUS uses against the NumPy right-hand side, grey body and flux. The
+    last 2 states have 4 solid cells at the top, with a lid and without one: only the lid makes
+    the solid cells conduct to the crystallisation front."""
     from aragog.parser import SolidRheologyParams
     from aragog.solver.entropy_solver import EntropySolver
     from tests.test_subgrid_lid_jax_rhs import _factory_rhs, _physical
@@ -1032,7 +1034,10 @@ def test_jax_factory_rhs_matches_on_the_mush_base(outer):
     assert info['lid'] and rhs_fn.lid
     f, n = _physical(rhs_fn, s._build_nondim_scales()), 0
     top = s._n_stag - 1
-    for y in _mush_states(s):
+    states = list(_mush_states(s))
+    crust = np.r_[np.full(top - 3, 3050.0), s._lid_S_sol_stag[-4:] - 100.0, states[0][-2:]]
+    states += [crust, np.r_[crust[:-2], 0.0, 0.0]]
+    for y in states:
         want = np.asarray(s._dSdt_single(0.0, y), dtype=float)
         got = f(y)
         n += 1
@@ -1539,10 +1544,10 @@ def _lid_E(s, delta, T_s=1800.0):
 
 def _surface_node(s, S_below, S_top):
     """Entropy [J/kg/K] at the surface on the line through the centres of the top 2 cells, in the
-    mass coordinate of the mesh."""
+    mass coordinate of the mesh, and at most that of the top cell."""
     r = np.ravel(s.evaluator.mesh.staggered.mass_radii)
     R = float(np.ravel(s.evaluator.mesh.basic.mass_radii)[-1])
-    return S_top + (S_top - S_below) * (R - r[-1]) / (r[-1] - r[-2])
+    return S_top + min(S_top - S_below, 0.0) * (R - r[-1]) / (r[-1] - r[-2])
 
 
 def _merge_energy(s, y):
@@ -1696,6 +1701,20 @@ class TestLidStart:
         assert ends[0][0] == pytest.approx(ends[1][0], rel=1e-6, abs=0.0) and ends[0][0] < 1.0
         np.testing.assert_allclose(ends[0][1], ends[1][1], rtol=1e-9)
         assert ends[0][2] == ends[1][2]
+
+    def test_the_fit_accepts_a_rest_near_the_hot_end_of_the_table(self):
+        """The rest of the cell lies 200 J/kg/K below the highest entropy of the table, over a
+        cell 1000 J/kg/K colder. The line to the surface leaves the table, but the surface node
+        is at most the top cell, so the fit accepts it."""
+        s = _solver(entropy_eos_copy(EOS_DIR))
+        n, hi = s._n_stag, float(s.entropy_eos.S_max)
+        y = np.full(n + 2, hi - 1200.0)
+        y[n - 1] = hi - 200.0
+        delta = 1.01 * sl.LID_CAP_FRAC * s._lid_h_top
+        y[-2:] = delta, delta * float(s._lid_W(y[n - 1]))
+        got = returns(s._lid_fit_start, 0.0, y)
+        line = np.asarray(s.evaluator.mesh._quantity_transform)[-1] @ got[:n]
+        assert got[n - 1] < hi < line
 
     @pytest.mark.parametrize('case', ['linear', 'limited', 'held surface', 'cold rest'])
     def test_the_fit_refuses_a_rest_or_a_surface_node_outside_the_table(self, case):
