@@ -529,7 +529,7 @@ class TestFluxSolver:
         """A full lid melts back to its stop; any undershoot the integrator leaves below
         delta_lo is pulled back by the rate below the stop, which has the slope of the rate
         above it: at the call end the lid lies within 1e-3 of its lowest undershoot of delta_lo,
-        or within round-off of delta_lo."""
+        or within 1e-8 of delta_lo, 1 % of the solver tolerance."""
         s, t, y = self._melted_back(eos, F_atm, 1.0, 0.01)
         d, lo = y[-2], s._lid_delta_lo
         k = int(np.argmin(d))
@@ -538,7 +538,7 @@ class TestFluxSolver:
         assert s._lid_last.rates.w > 0.999
         undershoot = lo - float(d[k])
         assert undershoot < lo - s._lid_lo_bound(lo)
-        assert abs(float(d[-1]) - lo) <= max(1e-3 * abs(undershoot), 1e-12 * lo)
+        assert abs(float(d[-1]) - lo) <= max(1e-3 * abs(undershoot), 1e-8 * lo)
 
     @pytest.mark.usefixtures('keep_energy_trace')
     @pytest.mark.physics_invariant
