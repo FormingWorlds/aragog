@@ -5904,9 +5904,8 @@ class EntropySolver:
                 inside = not roots.inside
         res.t = np.concatenate(ts)
         res.y = np.concatenate(ys, axis=1)
-        if (
-            keep_first
-        ):  # the lid merged at the call end: no later segment holds the merged state
+        # the lid merged at the call end: no later segment holds the merged state
+        if keep_first:
             res.y[:, -1] = y
             nodes.add(t, y)
         if own_nodes:
