@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import gc
 import importlib.resources
+import json
 import logging
 import os
+import platform
 import sys
 import warnings
 from contextlib import AbstractContextManager, contextmanager
@@ -272,6 +274,7 @@ def make_mesh(N: int = 10, scale_p: float = 1.0):
         quantity_matrix=jnp.asarray(q_mat),
         area=jnp.asarray(area),
         volume=jnp.asarray(volume),
+        cell_density=jnp.full_like(jnp.asarray(volume), 4000.0),
         radii_basic=jnp.asarray(r_basic),
         radii_stag=jnp.asarray(r_stag),
         mixing_length=jnp.asarray(ml),
@@ -352,6 +355,115 @@ def keep_energy_trace(monkeypatch):
     from aragog.solver.entropy_solver import EntropySolver
 
     monkeypatch.setattr(EntropySolver, 'keep_energy_trace', True)
+
+
+@pytest.fixture
+def mass_from_tables(monkeypatch):
+    """Take the cell mass of the right-hand side from the table density on both paths.
+
+    Arrays stored with that mass then compare every other part of the current code. With equal
+    densities the structure mass gives the same result, so this is also the check that only
+    the mass differs.
+    """
+    from aragog.solver.entropy_solver import EntropySolver
+    from aragog.solver.entropy_state import EntropyState
+
+    def density(state):
+        rho = np.ravel(state.phase_staggered.density())
+        return rho if rho.size else state.__dict__['cell_density']  # empty before an update
+
+    def keep(state, value):
+        state.__dict__['cell_density'] = value
+
+    def mass(solver):
+        return solver.state.cell_density * solver._volume_flat
+
+    def ignore(*_):
+        """The live mass replaces the one that the solver sets at its start."""
+
+    monkeypatch.setattr(EntropyState, 'cell_density', property(density, keep), raising=False)
+    monkeypatch.setattr(EntropySolver, '_mass_flat', property(mass, ignore), raising=False)
+    try:
+        import equinox as eqx
+        import jax
+
+        from aragog.jax import solver as jax_solver
+    except ImportError:
+        yield
+        return
+
+    def with_table_mass(parts):
+        def rates(t, y, args, *mode_and_areas):
+            eos, params, mesh, *rest = args
+            S = y[: mesh.P_stag.shape[0]]
+            phase = jax_solver.evaluate_phase(
+                eos, params, mesh.P_stag, S, include_rheology=False
+            )
+            mesh = eqx.tree_at(lambda m: m.cell_density, mesh, phase.density)
+            return parts(t, y, (eos, params, mesh, *rest), *mode_and_areas)
+
+        return rates
+
+    # the mode functions of the powers come from a registry, so ``step_powers`` has its own
+    for name in (
+        '_dSdt_parts',
+        '_dSdt_energy_balance_parts',
+        '_dSdt_core_module_parts',
+        'step_powers',
+    ):
+        monkeypatch.setattr(jax_solver, name, with_table_mass(getattr(jax_solver, name)))
+    jax.clear_caches()
+    yield
+    jax.clear_caches()
+
+
+@pytest.fixture
+def stored_marks(request):
+    """Return ``marks(name, data)``, the solver points that a validation plot draws.
+
+    Step positions and errors near round-off differ between platforms, so the plot reads them
+    from ``tests/validation/data/<name>.json``. With ``--validation-plots`` the file is first
+    written from ``data``, the points of this run (lists of numbers, kept to 4 digits).
+    """
+
+    def short(x):
+        return [short(v) for v in x] if hasattr(x, '__len__') else float(f'{x:.4g}')
+
+    def marks(name, data):
+        path = Path(__file__).parent / 'validation' / 'data' / f'{name}.json'
+        if request.config.getoption('--validation-plots') is not None:
+            rows = {'platform': f'{platform.system()} {platform.machine()}'}
+            rows |= {k: short(v) for k, v in data.items()}
+            body = ',\n'.join(f'{json.dumps(k)}: {json.dumps(v)}' for k, v in rows.items())
+            path.write_text('{\n' + body + '\n}\n')
+        return json.loads(path.read_text())
+
+    return marks
+
+
+def _recorded(monkeypatch, name):
+    """List of the values that each call of the CVODE function ``name`` passes, in order."""
+    seen, change = [], getattr(cvode.cvodes, name)
+
+    def record(mem, *values):
+        """Note the values, then set them."""
+        seen.append(values if len(values) > 1 else values[0])
+        return change(mem, *values)
+
+    monkeypatch.setattr(cvode.cvodes, name, record)
+    return seen
+
+
+@pytest.fixture
+def limits_set(monkeypatch):
+    """Every value that CVODE receives as its largest step."""
+    return _recorded(monkeypatch, 'CVodeSetMaxStep')
+
+
+@pytest.fixture
+def bounds_set(monkeypatch):
+    """Every pair of growth factors between which CVODE is told to keep its step and order."""
+    return _recorded(monkeypatch, 'CVodeSetEtaFixedStepBounds')
 
 
 @pytest.fixture(autouse=True, scope='module')

@@ -9,9 +9,42 @@ The test then checks that the code matches that answer inside a stated numerical
 Known answers come from analytical limits, physical conservation laws, published benchmark studies, or independent second code paths.
 If these numerical methods are wrong, the mantle calculates incorrect temperatures, melt fractions, and boundary heat fluxes.
 Those errors then propagate directly into atmospheric outgassing, planet contraction, and orbital evolution in PROTEUS.
-The page has 3 groups of checks: the solver and conservation tests, the phase-boundary rate controller, and the smooth switch of the mixing-length law at zero entropy gradient.
+The page has 5 groups of checks: the [local entropy limits](#local-entropy-limits) of the equation of state, the [solver and conservation tests](#test-categories), the [phase-boundary rate controller](#phase-boundary-rate-controller-verification), the [smooth switch of the mixing-length law](#the-switch-at-zero-entropy-gradient) at zero entropy gradient, and the [slopes in entropy on the solidus and the liquidus](#slopes-in-entropy-on-the-solidus-and-the-liquidus).
 Each case below states why the check exists, what it tests, how we know the right answer, and why it matters.
 The box "Test details" at the end of each case gives the reference, the tolerance, the test id, and the test command.
+
+## Local entropy limits
+
+**Why this check exists.** Outside the valid temperature range, a table can repeat its last valid temperature.
+A cold solid can then lose entropy while its reported temperature stays constant.
+A limit displaced by a single table row can admit such a state.
+
+**What it tests.** The test uses 11 pressure columns from the PALEOS equation of state tables for MgSiO3.
+A [validity mask](../Reference/data.md#validity-masks) marks the rows that contain data for each phase.
+The test supplies the phase and calls the [strict guard](../How-to/solver-method-tuning.md#eos-table-guard) at the lowest valid solid entropy and the highest valid liquid entropy.
+It repeats the check one table row outside each limit.
+It does not test how the solver chooses the phase.
+
+**How we know the right answer.** In each column, the first pair of unequal temperatures marks the end of the lower plateau.
+The last unequal pair marks the start of the upper plateau.
+The test finds both edges independently of the masks.
+
+**Why it matters.** A wrong limit can stop a valid step or let the atmosphere use a temperature from a row filled with the last valid temperature.
+
+![Solid and liquid entropy limits against pressure](../assets/validation/eos_local_limits.svg#only-light)
+![Solid and liquid entropy limits against pressure](../assets/validation/eos_local_limits_dark.svg#only-dark)
+
+**How to read the plot.** The pressure axis is linear up to 2 GPa and logarithmic above it.
+The vertical axis gives specific entropy in J/(kg K).
+Panel (a) shows the lower solid limit and panel (b) the upper liquid limit.
+Each circle from the temperature scan must lie on the line from the mask at that pressure.
+The lines connect the sampled columns.
+
+??? info "Test details"
+    - Reference: Zalmoxis pressure and entropy tables for PALEOS MgSiO3, [Zenodo record 19680050](https://doi.org/10.5281/zenodo.19680050). The column indices and file hashes are in `tests/validation/data/paleos_outer_limits.json`.
+    - Tolerance: exact grid indices. The guard accepts the edge and rejects a point 1 entropy interval beyond it.
+    - Test id: `tests/test_eos_domain.py::test_local_limits_match_temperature_plateaux`
+    - Command: `pytest tests/test_eos_domain.py -m reference_pinned --validation-plots`
 
 ## Test categories
 
@@ -23,7 +56,7 @@ Exercise `EntropyEOS` and `EntropyPhaseEvaluator`:
 
 - Property lookups (temperature, density, heat capacity, thermal expansivity, isentropic temperature gradient) at on-grid and off-grid $(P, S)$ points.
 - Solidus and liquidus entropy lookups against the reference `solidus_P-S.dat` and `liquidus_P-S.dat` files.
-- Smooth-clipped melt fraction $\phi(P, S)$: monotone in $S$, clamped to $[0, 1]$, $C^\infty$ through the solidus and liquidus crossings.
+- Melt fraction $\phi(P, S)$: inside $[0, 1]$ at the sampled pressures. The slopes of the properties on the solidus and the liquidus have [their own cases](#slopes-in-entropy-on-the-solidus-and-the-liquidus).
 - The two-stage SPIDER-parity blend (cubic-Hermite or tanh smoothing followed by `combine_matprop`) for density, heat capacity, and viscosity.
 - The latent-blend $c_p$ method against the linear blend.
 
@@ -62,22 +95,22 @@ The conservation tests are the strongest class of verification because they hold
 
 ![Radioactive decay](../figures/vv/fig_06_radio_decay.png)
 
-**Figure 3.** Radioactive heating $H_\mathrm{radio}(t)$ per unit mass from Solar System formation to the present. (a) The 6 nuclides and their total from the NumPy and the JAX code: the long-lived $^{40}\mathrm{K}$, $^{232}\mathrm{Th}$, $^{235}\mathrm{U}$ and $^{238}\mathrm{U}$ with the present-day values of the bundled configuration (Ruedas (2017)[^cite-ruedas2017]) decayed back to formation, and the short-lived $^{26}\mathrm{Al}$ and $^{60}\mathrm{Fe}$ from the initial ratios $^{26}\mathrm{Al}/^{27}\mathrm{Al} = 5.25 \times 10^{-5}$ and $^{60}\mathrm{Fe}/^{56}\mathrm{Fe} = 1.0 \times 10^{-8}$ in a bulk silicate Earth with 2.36 wt % Al and 6.26 wt % Fe, close to the values of Jacobsen et al. (2008)[^cite-jacobsen2008], Tang & Dauphas (2012)[^cite-tangdauphas2012] and McDonough & Sun (1995)[^cite-mcdonoughsun1995]. (b) Relative difference of the JAX total from the NumPy total: at most $2.91 \times 10^{-16}$, near the float64 machine precision. Used as the source-term verification for the closed-mantle energy balance: the cumulative `step_dE_Q_radio_J` integral must match the time integral of $\rho \cdot H_\mathrm{radio}$ over each call to solver tolerance.
+**Figure 3.** Radioactive heating $H_\mathrm{radio}(t)$ per unit mass from Solar System formation to the present. (a) The 6 nuclides and their total from the NumPy and the JAX code: the long-lived $^{40}\mathrm{K}$, $^{232}\mathrm{Th}$, $^{235}\mathrm{U}$ and $^{238}\mathrm{U}$ with the present-day values of the bundled configuration (Ruedas (2017)[^cite-ruedas2017]) decayed back to formation, and the short-lived $^{26}\mathrm{Al}$ and $^{60}\mathrm{Fe}$ from the initial ratios $^{26}\mathrm{Al}/^{27}\mathrm{Al} = 5.25 \times 10^{-5}$ and $^{60}\mathrm{Fe}/^{56}\mathrm{Fe} = 1.0 \times 10^{-8}$ in a bulk silicate Earth with 2.36 wt % Al and 6.26 wt % Fe, close to the values of Jacobsen et al. (2008)[^cite-jacobsen2008], Tang & Dauphas (2012)[^cite-tangdauphas2012] and McDonough & Sun (1995)[^cite-mcdonoughsun1995]. (b) Relative difference of the JAX total from the NumPy total: at most $2.91 \times 10^{-16}$, near the float64 machine precision. The figure compares the heating per kilogram. How the solver turns it into a power is checked in [the radiogenic power stays when water leaves](cell_mass.md#the-radiogenic-power-stays-when-water-leaves).
 
 ### Mean specific heat of the mantle
 
-**Why this check exists.** The example uses SPIDER density tables for the cell masses and the Adams-Williamson equation of state for the structural mantle mass (`eos_method = 1`). Division by the structural mass gives 24,330 J/(kg K), about 16% below the cell mean of 28,876 J/(kg K).
+**Why this check exists.** The mean specific heat tells how much heat the mantle needs to warm by 1 K. Partly molten cells have a large specific heat, because it includes the latent heat. A mean over the cell volumes counts the light cells near the surface too much.
 
-**What it tests.** The tests check the mean for partly molten cells with the latent heat blend, a uniform specific heat of 1000 J/(kg K) and zero total mass (NaN).
+**What it tests.** The tests check the mean for partly molten cells with the latent heat blend and for a uniform specific heat of 1000 J/(kg K). They also check that the cell masses add up to the mantle mass of the structure. The case with the uniform specific heat has a constant density of its own, and its cells hold that density times their volume.
 
 **How we know the right answer.** For cell masses $m_i$ and specific heats $C_{p,i}$, the mean is $\sum_i m_i C_{p,i}/\sum_i m_i$. For a uniform specific heat the mean equals the common value.
 
-**Why it matters.** A different denominator can give a value within the cell range and still change the mean. This scalar identity has no external curve to plot.
+**Why it matters.** The mean over the cell volumes is 28,494 J/(kg K) in the partly molten case, 0.8 % below the mean over the cell masses of 28,716 J/(kg K). Both values lie within the range of the cells, so only a direct check finds the wrong weight. This scalar identity has no external curve to plot.
 
 ??? info "Test details"
     - Reference: the mass-weighted mean of the cell specific heats.
-    - Tolerance: relative $10^{-12}$ for the mean. The structural denominator must change the result by more than 0.1% in the partly molten case.
-    - Test id: `tests/test_entropy_solver_core_module_smoke.py::test_heat_capacity_is_the_mass_weighted_cell_mean`, `tests/test_cell_heat_capacity.py::test_cell_mass_normalisation_at_zero_duration` and `tests/test_cell_heat_capacity.py::test_zero_cell_mass_has_no_mean`.
+    - Tolerance: relative $10^{-12}$ for the mean and $10^{-3}$ for the sum of the cell masses. The mean over the cell volumes must differ by more than 0.1 % in the partly molten case.
+    - Test id: `tests/test_entropy_solver_core_module_smoke.py::test_heat_capacity_is_the_mass_weighted_cell_mean` and `tests/test_cell_heat_capacity.py::test_cell_mass_normalisation_at_zero_duration`.
     - Command: With `ARAGOG_TEST_EOS_DIR` set to the SPIDER test tables, run `pytest tests/test_entropy_solver_core_module_smoke.py::test_heat_capacity_is_the_mass_weighted_cell_mean tests/test_cell_heat_capacity.py`.
 
 ### JAX path tests (`tests/test_jax_entropy.py`)
@@ -216,10 +249,10 @@ The standard installation includes CVODE. Some tests also require the SPIDER-for
 
 ## Physical constraints checked
 
-The suite asserts the following physical invariants on every solver-driven test run:
+The solver tests assert the following physical invariants:
 
 1. **Temperature positivity.** $T > 0$ everywhere at all integration times. EOS lookups outside the table domain raise rather than silently extrapolating.
-2. **Melt fraction bounds.** $0 \le \phi \le 1$ via the smooth-clip; the assertion runs at every staggered node.
+2. **Melt fraction bounds.** $0 \le \phi \le 1$ at every staggered node, by the clip.
 3. **Pressure positivity and monotonicity.** $P(r)$ is positive and decreases monotonically from CMB to surface.
 4. **Entropy gradient continuity.** $\partial S/\partial r$ and the resulting fluxes are $C^0$ through the solidus and liquidus crossings (the smoothing functions enforce this).
 5. **Energy conservation.** Within the integrator tolerance, $\Delta E_\mathrm{th}$ matches the time-integrated boundary fluxes plus internal heating sources.
@@ -420,6 +453,124 @@ A pass shows the two lines on top of each other and marks several thousand years
     - Tolerance: $\max_t \|T_{\text{rate}} - T_{\text{fixed}, 10^{-10}}\|_\infty \le 1.3 \times 10^{-4}\text{ K}$ over the shared output times, and a step of at least $1000\text{ yr}$ before the solidus (observed: $4.69 \times 10^{-7}\text{ K}$, $2.61 \times 10^{-7}\text{ K}$ at the end; largest step before the solidus $4589\text{ yr}$; solidus root at $13\,448\text{ yr}$; 28 steps against 15002 for the reference; round-off envelope $\Delta_{\text{pert}} = 2.2 \times 10^{-6}\text{ K}$ over 5 starts $S_0 (1 + m \cdot 10^{-12})$, so the error lies inside the round-off spread)
     - Test id: `tests/test_phase_boundary_cap.py::test_rate_mode_takes_long_steps_while_a_cell_heats_to_the_solidus`
     - Command: `ARAGOG_TEST_EOS_DIR=... pytest tests/test_phase_boundary_cap.py -k test_rate_mode_takes_long_steps_while_a_cell_heats_to_the_solidus` (add `--validation-plots` to write the plot pair); the numbers: `python tools/verification/run_subsolidus_heating_cases.py --case long_steps --check`; the stored marks: add `--step-ends tests/validation/data/rate_cap_subsolidus_long_steps.json`
+
+### Steps after a sudden change of the state
+
+**Why this check exists.**
+After a sudden change the rates are high for a short time, and the solver starts with a step limit near $1\text{ yr}$.
+If the limit never grows, a long call takes one step per year.
+If it grows too fast, the temperatures drift away from the right answer.
+
+**What it tests.**
+A 12-node mushy column loses $10^4\text{ W/m}^2$ at its surface for $100\text{ yr}$.
+Then the entropy of its top cell drops by $5\text{ J/(kg K)}$ at once, and the run continues for $4000\text{ yr}$.
+The limit must double at $800$, $1600$ and $3200\text{ yr}$, the times at which $1/400$ of the time since the change reaches $2$, $4$ and $8\text{ yr}$.
+Steps as long as the limit would number $800 + 400 + 400 + 100 = 1700$ instead of $4000$.
+CVODE takes some shorter steps in both runs, so the test checks the difference of $2300$.
+More tests in the same file check the limit when the cooling speeds up, and 3 kinds of calls that must not change at all: a call that starts at $90\text{ yr}$ or more, a call that ends before the first raise, and a call whose rates permit no raise.
+
+**How we know the right answer.**
+The times and the number of saved steps follow from the rule by hand.
+The temperatures come from the same column with a $1\text{ yr}$ limit for the whole call and an rtol of $10^{-9}$.
+The surface flux is prescribed, so the column must lose $4 \pi R^2 F t$ through its surface.
+
+**Why it matters.**
+In a coupled PROTEUS run each new mesh or surface flux is such a change, so this limit sets both the cost and the error of the next call.
+
+![CVODE step and temperature error against the time since a sudden change, with a fixed limit and with the limit that follows the state](../assets/validation/rate_cap_steps_after_a_change.svg#only-light){ width="70%" }
+![CVODE step and temperature error against the time since a sudden change, with a fixed limit and with the limit that follows the state](../assets/validation/rate_cap_steps_after_a_change_dark.svg#only-dark){ width="70%" }
+
+**How to read the plot.**
+The horizontal axis is the time since the change in years.
+The upper panel shows the length of the CVODE steps in years; the dotted line is $1/400$ of the time, or $1\text{ yr}$ if that is larger.
+A pass shows a red staircase that stays below the dotted line.
+The lower panel shows the largest temperature error over the depth in kelvin, in the same colours.
+Up to $800\text{ yr}$ both runs take the same steps, so the short peak at the start, the sudden change itself, belongs to both.
+From $800\text{ yr}$ on both curves must stay below the dashed tolerance line. The test also checks the error at the 3 raises, which the plot does not mark.
+The drawn points come from a stored run, because the step positions and errors near round-off differ between platforms; the test itself checks the live run.
+
+??? info "Test details"
+    - Reference: closed form of the raise times and the saved steps; $1\text{ yr}$ steps at rtol $10^{-9}$ for the temperatures. The 2 compared runs use rtol $10^{-6}$. All 3 runs use a Newton coefficient of $10^{-4}$ and a new linear solver setup in each step, so that the limit sets the step
+    - Tolerance: raise times $10^{-3}\text{ yr}$, steps saved $2300 \pm 2\,\%$, $\|T - T_{\text{ref}}\|_\infty < 10^{-5}\text{ K}$ at the 3 raises and at the output times from $800\text{ yr}$ on, equal states bit by bit before. The surface heat equals $4 \pi R^2 F t$ to $10^{-12}$. The heat error is the difference between the change of the heat content and this heat, divided by this heat. With $1\text{ yr}$ steps the round-off picks the order, so the bound is the error of order 1, $\frac{\Delta t}{2} \left|\frac{\mathrm{d}}{\mathrm{d}t} \ln \sum_i m_i T_i\right| = 1.5 \times 10^{-7}$ for cells of mass $m_i$ and temperature $T_i$ (observed $1.1 \times 10^{-7}$). With the growing limit the heat error can be at most $10^{-8}$ larger than with $1\text{ yr}$ steps (observed $3.7 \times 10^{-8}$, which is smaller)
+    - Test id: `tests/test_step_limit_smoke.py::test_steps_after_a_sudden_change_follow_the_closed_form_count`
+    - Command: `ARAGOG_TEST_EOS_DIR=... pytest tests/test_step_limit_smoke.py` (add `--validation-plots` to write the plot pair and the drawn solver points in `tests/validation/data/rate_cap_steps_after_a_change.json`)
+
+**Why the growing limit needs order 2.**
+The rule has two parts: the limit grows with the time since the change, and the solver keeps CVODE at order 2 while the limit sets the steps ([Why the solver keeps order 2 at the limit](../Explanations/phi_step_cap_rationale.md#why-the-solver-keeps-order-2-at-the-limit)).
+The first part alone is not accurate enough.
+The steps then have the same length, and round-off decides whether CVODE takes them at order 1 or at order 2.
+Runs that start from almost the same state can then end with very different errors.
+The table shows this for 3 stored calls of coupled PROTEUS runs, each repeated from 5 starts that differ only by round-off.
+The error is the largest absolute difference over the cells between the cell temperatures at the end of the call and those of the same call with $1\text{ yr}$ steps and 10 times smaller tolerances. The table gives the smallest and largest value over the 5 starts.
+The last column gives the steps with a $1\text{ yr}$ limit at the tolerances of the run: for the first 2 calls from the unchanged start, for the third the range of this call in 5 coupled runs that differ only by round-off.
+The accepted error for these calls is $2 \times 10^{-6}\text{ K}$.
+
+| Stored call | Error with the growing limit alone [K] | Error with order 2 kept [K] | Steps with order 2 kept | Steps with the $1\text{ yr}$ limit |
+|---|---|---|---|---|
+| GJ 9827 d, $100\text{ kyr}$ | $1.5 \times 10^{-6}$ to $7.5 \times 10^{-6}$ | $3.3 \times 10^{-8}$ to $4.7 \times 10^{-8}$ | 3981 to 3984 | 100 342 |
+| 1 Earth mass, $4\text{ kyr}$ | $3.6 \times 10^{-7}$ to $3.2 \times 10^{-5}$ | $3.4 \times 10^{-7}$ to $4.1 \times 10^{-7}$ | 1831 to 1833 | 4117 |
+| 1 Earth mass, $58.6\text{ kyr}$ | $2.2 \times 10^{-7}$ to $2.1 \times 10^{-5}$ | $5.7 \times 10^{-8}$ to $6.1 \times 10^{-8}$ | 3363 to 3364 | 58 717 to 58 726 |
+
+The limit also grows in 4 more stored calls of $4\text{ kyr}$, repeated from 3 starts each.
+Their accepted error is $10^{-5}\text{ K}$, the tolerance of the test above. In 3 of them it is met:
+
+- 0.5 Earth masses, mean melt fraction $0.05$: $7.5 \times 10^{-8}$ to $9.2 \times 10^{-8}\text{ K}$.
+- 1 Earth mass, mean melt fraction $0.05$: $1.8 \times 10^{-7}$ to $2.4 \times 10^{-7}\text{ K}$.
+- 1 Earth mass, mean melt fraction $0.17$ with melt at every depth: $2.4 \times 10^{-6}$ to $5.0 \times 10^{-6}\text{ K}$. The $1\text{ yr}$ limit gives $8.5 \times 10^{-7}$ to $9.4 \times 10^{-7}\text{ K}$ there.
+
+The fourth call, 10 Earth masses at a mean melt fraction of $0.76$, does not meet it, with or without the growing limit: the error is $3.8 \times 10^{-2}$ to $4.0 \times 10^{-2}\text{ K}$ with it and $3.7 \times 10^{-2}$ to $5.7 \times 10^{-2}\text{ K}$ without it.
+Without the growing limit the error is still small when the first segment ends at $1342\text{ yr}$; it builds up afterwards, where the rates permit steps of up to $100\text{ yr}$.
+
+The stored states are not part of the test suite. Three tests in `tests/test_cvode.py` check the order: `test_order_can_change_at_the_largest_step` and `test_a_forcing_in_phase_with_the_limit_keeps_order_two` on equations with a known solution, and `test_every_step_sets_the_limit_and_the_growth_bounds` from 200 different starts.
+
+### Crossing a phase boundary after the limit has grown
+
+**Why this check exists.**
+The rates change sharply where a cell starts or stops melting.
+A step of up to $100\text{ yr}$ could pass such a zone in one stride, and the solver would never see it.
+
+**What it tests.**
+A 12-node column gets a short cooling pulse, so the call starts with a $1\text{ yr}$ limit. It then cools slowly for $42\text{ kyr}$, and the limit grows to $99\text{ yr}$.
+Around this time the cooling speeds up smoothly, to about 1000 times its former rate, and the column crosses the solidus, or in a second run the liquidus.
+Near the boundary the cooling slows down smoothly, over a scale of $5\text{ J/(kg K)}$, and is 20 times slower at the boundary itself; this holds the column there for some decades.
+The test uses 4 start distances for each boundary, because the steps then land at different places.
+
+**How we know the right answer.**
+The cooling is prescribed: $\mathrm{d}S/\mathrm{d}t = -r(t)\, w(S - S_b)$. Here $S_b$ is the entropy of a cell at the boundary, $r > 0$ is the loss rate in J/(kg K) per year, and $w$ is the share of this rate at the distance $S - S_b$ from the boundary.
+Time and entropy separate, so
+
+$$
+\int_{S(t)}^{S(0)} \frac{\mathrm{d}S}{w(S - S_b)} = \int_0^t r(u)\,\mathrm{d}u .
+$$
+
+The right side is known in closed form.
+The test sums the left side on a grid of $0.001\text{ J/(kg K)}$ and reads $S(t)$ from it, without the solver.
+
+**Why it matters.**
+A run that misses such a zone solidifies too early, and its heat loss is wrong from there on.
+
+![Entropy above the solidus and above the liquidus against time, from the integral and from CVODE with and without the events that end a segment](../assets/validation/rate_cap_crossing_after_a_raise.svg#only-light){ width="70%" }
+![Entropy above the solidus and above the liquidus against time, from the integral and from CVODE with and without the events that end a segment](../assets/validation/rate_cap_crossing_after_a_raise_dark.svg#only-dark){ width="70%" }
+
+**How to read the plot.**
+The horizontal axis is the time in years since the cooling speeds up.
+The vertical axis is the entropy above the solidus (top) and above the liquidus (bottom) in J/(kg K); the dashed line is the boundary.
+The calls start $42\text{ kyr}$ earlier, $230\text{ J/(kg K)}$ above the boundary in both panels.
+The line is the integral above, with an almost flat part where the cooling is slow.
+The red points should lie on the line. The test checks the end state and the time of the crossing for every cell and all 4 start distances; the plot shows one of them.
+The yellow squares show the same run when the limit cannot fall and no segment ends near a boundary: a long step jumps over the flat part, and the column is then about $59\text{ J/(kg K)}$ too cold.
+Whether this happens depends on where the steps land, so only some start distances give the jump; the test runs 8 of them for each boundary without the events.
+The drawn points come from a stored run; the test itself checks the live run.
+
+**Known limit.**
+A layer of slow cooling that is much narrower than the stiff zone fits inside one step, with or without the growing limit.
+At the default smoothing width, a layer with a half-width of $2.5\text{ J/(kg K)}$ was passed in one step in tests, and one of $5\text{ J/(kg K)}$ was not.
+
+??? info "Test details"
+    - Reference: the prescribed cooling above, with a closed form in time and a numerical integral in entropy
+    - Tolerance: end state $0.1\text{ J/(kg K)}$ (observed $0.012$ at the solidus, $0.040$ at the liquidus), time of the crossing $0.05\text{ yr}$ (observed $0.006$ and $0.015\text{ yr}$); at each boundary at least 1 run without the events must be wrong by more than $30\text{ J/(kg K)}$
+    - Test id: `tests/test_step_limit_smoke.py::test_no_step_jumps_over_a_zone_at_a_phase_boundary`
+    - Command: `ARAGOG_TEST_EOS_DIR=... pytest tests/test_step_limit_smoke.py -k jumps_over` (add `--validation-plots` to write the plot pair and the drawn solver points in `tests/validation/data/rate_cap_crossing_after_a_raise.json`)
 
 ### Full solidification without solver stalling
 
@@ -622,6 +773,64 @@ In this section $x = -\partial S/\partial r$, and $a$ is the factor of the invis
 
 ??? note "A residual drive on the NumPy path with the hard switch"
     With $w = 0$, for $0 \le \partial S/\partial r$ below about $10^{-22}$ J kg$^{-1}$ K$^{-1}$ m$^{-1}$ the NumPy path keeps a residual drive ($5 \times 10^{-31}$ J kg$^{-1}$ K$^{-1}$ m$^{-1}$ at 0, falling to 0 near $10^{-22}$) from the smoothing of $|\partial S/\partial r|$. It gives $\kappa_c$ (and $\kappa_h$ when the floor is off) of order $10^{-18}$ m$^2$ s$^{-1}$ or less in a mush and $10^{-8}$ to $10^{-7}$ m$^2$ s$^{-1}$ in a liquid in test states; the value depends on the EOS tables and the mixing length, and the JAX path gives 0.
+
+## Slopes in entropy on the solidus and the liquidus
+
+A property of a cell has a kink where the entropy $S$ crosses the solidus or the liquidus: the slope in $S$ on the side of the mixture differs from the slope on the side of the pure phase.
+The solver needs one value exactly on a boundary, and with a positive blend width [it takes the side of the pure phase](../Explanations/phase_transitions.md#slopes-in-entropy-on-the-solidus-and-the-liquidus).
+The first case checks the JAX derivative of the property lookups, which the implicit solver uses.
+The second case checks the slope that turns the cooling rate of the core into the entropy rate of the node at the core-mantle boundary (CMB).
+In this section $S_b$ is the entropy of the boundary and $\Delta S = S_\mathrm{liq} - S_\mathrm{sol}$ the width of the melting interval, both in J kg$^{-1}$ K$^{-1}$.
+
+### The JAX derivative of the property lookups
+
+**Why this check exists.** The melt fraction is a clip to $[0, 1]$. The JAX derivative of a plain `jnp.clip` is $\tfrac{1}{2}$ at both bounds. The slope of the temperature on a boundary is then wrong: at the 2 pressures of the plot it lies outside the slopes of both sides, and on the solidus it can even have the wrong sign.
+
+**What it tests.** `jax.grad` in $S$ of 4 lookups of `EntropyEOS_JAX` (temperature, density, heat capacity, $(\partial T/\partial P)_S$) exactly on the solidus and on the liquidus, at 3, 8 and 140 GPa. Two more tests compare JAX derivatives with one-sided differences: one for the lookups and the blended properties at 8 and 140 GPa, and one for the rates of the solver with the bottom cell on a boundary.
+
+**How we know the right answer.** The tables are bilinear in $P$ and $S$. The slope in $S$ inside a table cell therefore follows from its 4 nodes. The test computes it in NumPy from the raw nodes, without the Aragog lookup and without automatic differentiation.
+
+**Why it matters.** With the JAX Jacobian in use, these derivatives enter the implicit time steps of CVODE. A wrong slope does not change the equations, but it can cost extra iterations or a smaller step while a cell sits on a boundary.
+
+![Slope of the temperature in entropy around the solidus at 3 GPa and the liquidus at 8 GPa, from the raw tables and from JAX](../assets/validation/jax_phase_boundary_slope.svg#only-light){ width="80%" }
+![Slope of the temperature in entropy around the solidus at 3 GPa and the liquidus at 8 GPa, from the raw tables and from JAX](../assets/validation/jax_phase_boundary_slope_dark.svg#only-dark){ width="80%" }
+
+**How to read the plot.** The x axis is the distance of the entropy from the boundary in thousandths of the melting interval. The y axis is the slope of the temperature lookup. The solid line is the slope of the pure-phase table, the dashed line that of the mixture. The circles are the JAX derivative. At 0 the circle must lie on the solid line.
+
+??? info "Test details"
+    - Reference: the slope of the bilinear table cell from the 4 raw nodes of the SPIDER-format test tables
+    - A plain clip adds $\mp T_b/(2\,\Delta S)$ to the slope of the pure phase (minus on the solidus, plus on the liquidus, $T_b$ the temperature on the boundary in K). For $(\partial T/\partial S)_P$ in K$^2$ kg J$^{-1}$:
+
+        | Boundary | Pressure | Pure side | Mixture side | Plain clip |
+        |---|---|---|---|---|
+        | solidus | 3 GPa | 0.026 | 0.114 | $-0.182$ |
+        | liquidus | 8 GPa | 0.359 | 0.117 | 0.599 |
+
+    - Tolerance: $10^{-9}$ of the larger of the 2 one-sided slopes; the slope of the mixture and the mean of both sides miss the pure slope by more than $10^{-3}$. The one-sided differences agree to $10^{-3}$. At 8 GPa on the solidus and at 140 GPa on both boundaries the cell of the pure-phase table is constant in $S$, so the right slope there is 0
+    - Test id: `tests/test_jax_phase_boundary_slope.py::test_jax_lookup_slopes_on_a_phase_boundary_are_those_of_the_raw_table`, `tests/test_jax_phase_boundary_slope.py::test_property_slopes_at_a_phase_boundary_are_those_of_the_pure_phase`, `tests/test_jax_phase_boundary_slope.py::test_core_module_rate_slope_at_a_phase_boundary_is_that_of_the_pure_phase`, `tests/test_phase_boundary_slope_unit.py::test_the_jax_lookup_has_the_slope_of_the_pure_table_on_a_phase_boundary`
+    - Command: `ARAGOG_TEST_EOS_DIR=... pytest tests/test_jax_phase_boundary_slope.py tests/test_phase_boundary_slope_unit.py`
+
+### The slope that links the core to its boundary node
+
+**Why this check exists.** The CMB node must cool at the rate of the core. The boundary condition divides that rate by the slope $(\partial T/\partial S)_P$ of the blended temperature to get the entropy rate of the node. The slope is the sum of a mixture term and a pure-phase term. If both terms count on a boundary, the sum is too large: 0.2126 instead of 0.1542 K$^2$ kg J$^{-1}$ on the liquidus at 8 GPa, which makes the entropy rate of the node 27 % too small.
+
+**What it tests.** `temperature_slope` of the NumPy evaluator and of the JAX phase state exactly on the solidus and on the liquidus, at 3, 8 and 140 GPa, with the default blend width of 0.01. A second test puts the CMB node of a solver on each boundary and divides the core cooling rate by the entropy rate of the node. A third test uses synthetic tables and also covers a width of 0.
+
+**How we know the right answer.** On a boundary the pure phase has the weight $\tfrac{1}{2}$, and the mixture temperature is constant on the pure side. So the limit from the pure side is $T/(2\,c_p)$, with the temperature $T$ in K and the heat capacity $c_p$ in J kg$^{-1}$ K$^{-1}$. The test reads both from the raw nodes of the pure-phase table. On the synthetic tables $T/c_p$, the slope of the table and the slope of the mixture are 3 different known numbers.
+
+**Why it matters.** This slope is part of the equations: a wrong value changes the rate of the entropy gradient at the CMB, and with it the heat flow out of the core in later steps. It acts only while the melt coordinate of the CMB node is exactly 0 or 1.
+
+![Slope of the blended temperature around the solidus and the liquidus at 8 GPa, in the NumPy and the JAX code, with the raw-table value on the boundary](../assets/validation/phase_boundary_temperature_slope.svg#only-light){ width="80%" }
+![Slope of the blended temperature around the solidus and the liquidus at 8 GPa, in the NumPy and the JAX code, with the raw-table value on the boundary](../assets/validation/phase_boundary_temperature_slope_dark.svg#only-dark){ width="80%" }
+
+**How to read the plot.** The x axis is that of the plot above, over 4 blend widths on each side. The y axis is `temperature_slope`. The lines are the NumPy slope: one on the side of the mixture, one on the side of the pure phase, which includes the boundary itself. The circles are the JAX slope. The cross is $T/(2\,c_p)$ from the raw table. At 0 the pure-phase line and the circle must meet the cross. A few widths into the pure phase the slope is close to $T/c_p$.
+
+??? info "Test details"
+    - Reference: $T/(2\,c_p)$ from the raw nodes of the SPIDER-format test tables; the weight $\tfrac{1}{2}$ is that of SPIDER `get_smoothing` (`util.c`) at melt coordinates 0 and 1. The synthetic tables have $T = a(P) + k S$ with $k = 0.2$, $c_p = T/0.3$ and a melt that is 1000 K hotter, over a melting interval of 3000 J kg$^{-1}$ K$^{-1}$
+    - Tolerance: relative $10^{-9}$ in both codes, and $10^{-5}$ for the ratio of the 2 rates of the solver; the slope from the side of the mixture and the sum of both sides miss it by more than 1 %
+    - Limit: $T/c_p$ can differ from the slope of the temperature table ([limits of the slope closure](../Explanations/core_bc.md#limits-of-the-slope-closure)). On the liquidus at 8 GPa half the slope of the table is 0.180 and $T/(2\,c_p)$ is 0.154 K$^2$ kg J$^{-1}$
+    - Test id: `tests/test_jax_phase_boundary_slope.py::test_temperature_slope_on_a_phase_boundary_is_that_of_the_pure_phase_table`, `tests/test_jax_phase_boundary_slope.py::test_the_boundary_node_follows_the_core_with_the_pure_phase_slope`, `tests/test_phase_boundary_slope_unit.py::test_the_blend_has_one_slope_on_a_phase_boundary`
+    - Command: `ARAGOG_TEST_EOS_DIR=... pytest tests/test_jax_phase_boundary_slope.py tests/test_phase_boundary_slope_unit.py`
 
 [^cite-ruedas2017]: T. Ruedas, *[Radioactive heat production of six geologically important nuclides](https://doi.org/10.1002/2017GC006997)*, Geochemistry, Geophysics, Geosystems, 18, 3530–3541, 2017. [SciX](https://scixplorer.org/abs/2017GGG....18.3530R/abstract).
 [^cite-jacobsen2008]: B. Jacobsen, Q.-Z. Yin, F. Moynier, Y. Amelin, A. N. Krot, K. Nagashima, I. D. Hutcheon, H. Palme, *[26Al-26Mg and 207Pb-206Pb systematics of Allende CAIs: Canonical solar initial 26Al/27Al ratio reinstated](https://doi.org/10.1016/j.epsl.2008.05.003)*, Earth and Planetary Science Letters, 272, 353-364, 2008. [SciX](https://scixplorer.org/abs/2008E%26PSL.272..353J/abstract).

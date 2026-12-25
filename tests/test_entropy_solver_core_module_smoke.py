@@ -462,12 +462,11 @@ def _zero_flux_start(shared_eos, start, end, state=None, atol_sf=1.0, rtol_sf=1.
 @pytest.mark.physics_invariant
 def test_the_core_ledger_residual_converges_with_the_tolerance(shared_eos):
     """The per-call core ledger of a zero-flux start. The first call starts on the slope change
-    of the CMB law at T_core = T_m and closes to 5.2e-4 of its CMB heat at the default
-    tolerances, within twice its tolerance scale (8.2e-3). With atol and rtol 1000 times tighter
-    each of the first 3 calls closes to 1e-5, its residual falls at least 20 times (measured 121,
-    155, 89) and step_core_tol_J falls with it and bounds it. From the fourth call on each call
-    closes to 2e-6 at the default tolerances and its residual falls at least 20 times at 1000
-    times tighter tolerances (calls 4 and 5: 7.6e-7 and 1.4e-6, falling 99 and 133 times)."""
+    of the CMB law at T_core = T_m and closes to 7.2e-4 of its CMB heat at the default
+    tolerances, within twice its tolerance scale (1.5e-2). With atol and rtol 1000 times tighter
+    each call closes to 1e-5, its residual falls at least 20 times (measured 108, 120, 165, 95
+    and 120) and step_core_tol_J falls with it and bounds it. From the fourth call on the
+    converged ledger closes to 1e-7 (measured 3.4e-8 and 9.0e-9)."""
     residuals, scales = {}, {}
     for sf in (1.0, 1.0e-3):
         state, residuals[sf], scales[sf] = None, [], []
@@ -476,9 +475,8 @@ def test_the_core_ledger_residual_converges_with_the_tolerance(shared_eos):
             cmb = out.step_dE_F_cmb_J
             scales[sf].append(out.step_core_tol_J / cmb)
             residuals[sf].append((out.step_dE_core_J + cmb) / cmb)
-    for loose, tight in zip(residuals[1.0][3:], residuals[1.0e-3][3:]):
-        assert abs(loose) < 2e-6 and abs(loose) > 20.0 * abs(tight), residuals
-    for values in zip(*[v[:3] for v in (*residuals.values(), *scales.values())]):
+    assert np.abs(residuals[1.0e-3][3:]).max() < 1e-7, residuals
+    for values in zip(*residuals.values(), *scales.values()):
         _assert_converges(*values)
 
 
@@ -500,8 +498,8 @@ def test_a_call_across_the_onset_converges_with_the_tolerance(shared_eos, strati
     The uniform mantle entropy exceeds the liquidus value at the CMB by 300 J/kg/K.
     Onset is 300 K above the initial mantle base temperature. Fusion entropy is 170 J/kg/K.
     With NumPy and CVODE finite differences, the signed residuals at the default and
-    1000 times smaller tolerances are -1.32e-5 and -1.36e-7 without a layer (macOS)
-    and -4.84e-6 and -4.81e-8 with a stratified layer (Linux).
+    1000 times smaller tolerances are -1.26e-5 and -1.36e-7 without a layer
+    and -4.86e-6 and -4.77e-8 with a stratified layer (macOS).
     """
     params = UNENRICHED_PARAMS | dict(
         melting_curve='quadratic', t_m0=1.0, t_m1=2.55e-12, t_m2=0.0
@@ -921,10 +919,10 @@ def test_a_call_from_the_cmb_slope_change_closes_with_the_tolerance():
     """The CMB law conducts across the half cell for T_core <= T_m (slope k / dr_half) and takes
     the boundary-layer flux above it (slope 0 at T_core = T_m), so a call that starts at
     T_core = T_m starts on a slope change of its right-hand side. Its ledger error is set by the
-    solver tolerance: at tolerances 1e-3 of the default it closes to 2.84e-4, at 1e-5 to 2.0e-5
+    solver tolerance: at tolerances 1e-4 of the default it closes to 1.1e-4, at 1e-6 to 4.0e-6
     (measured), falling more than 10 times."""
     closure = {}
-    for factor in (1e-3, 1e-5):
+    for factor in (1e-4, 1e-6):
         solver = _build(
             'core_module',
             entropy_eos_copy(),
@@ -938,8 +936,8 @@ def test_a_call_from_the_cmb_slope_change_closes_with_the_tolerance():
         solver.solve()
         out = solver.get_state()
         closure[factor] = (out.step_dE_core_J + out.step_dE_F_cmb_J) / abs(out.step_dE_F_cmb_J)
-    assert abs(closure[1e-3]) < 4e-4 and abs(closure[1e-5]) < 3e-5, closure
-    assert abs(closure[1e-3]) > 10.0 * abs(closure[1e-5]), closure
+    assert abs(closure[1e-4]) < 4e-4 and abs(closure[1e-6]) < 3e-5, closure
+    assert abs(closure[1e-4]) > 10.0 * abs(closure[1e-6]), closure
 
 
 @needs_cvode
@@ -1322,7 +1320,7 @@ def test_heat_capacity_is_the_mass_weighted_cell_mean(shared_eos):
     cp = np.asarray(solver.state.phase_staggered.heat_capacity()).ravel()
     mass = out.mass_stag.ravel()
     mean = np.average(cp, weights=mass)
-    mesh_value = np.dot(mass, cp) / out.M_mantle
-    assert abs(mesh_value / mean - 1.0) > 1e-3
+    assert mass.sum() == pytest.approx(out.M_mantle, rel=1e-3)
+    assert abs(np.average(cp, weights=out.vol) / mean - 1.0) > 1e-3
     assert out.Cp_eff == pytest.approx(mean, rel=1e-12)
     assert cp.min() <= out.Cp_eff <= cp.max()

@@ -95,7 +95,6 @@ def _jax_twin(state, mesh, dSdr, kappah_floor, D, edt=1.0, node_1=False, w=0.0):
         kinematic_viscosity=jnp.asarray(_basic(state, 'kinematic_viscosity')),
         thermal_conductivity=jnp.ones(n),
         latent_heat=jnp.ones(n),
-        capacitance=jnp.ones(n),
     )
     jmesh = _mesh(n, ml=jnp.asarray(state._mixing_length), gravity=10.0)
 

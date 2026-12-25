@@ -1,10 +1,12 @@
 """Entropy-formulation solver for Aragog.
 
 Solves the entropy equation:
-    rho * T * dS/dt = (1/r^2) d/dr [r^2 F_total] + rho * H
+    rho * T * dS/dt = -(1/r^2) d/dr [r^2 F_total] + rho * H
 
 where S is specific entropy [J/kg/K], F_total is the total energy flux
-[W/m^2], and H is the internal heating rate [W/kg].
+[W/m^2], positive outward, and H is the internal heating rate [W/kg]. The density of a cell
+is its mass from the structure over its volume, so rho * T * volume is the
+mass times T; the table density enters the transport terms only.
 
 This replaces the temperature-based Solver for PALEOS EOS runs.
 Uses the same BDF time integrator (scipy solve_ivp) and staggered
@@ -14,6 +16,7 @@ finite-volume mesh.
 from __future__ import annotations
 
 import contextlib
+import functools
 import logging
 import math
 import numbers
@@ -62,8 +65,9 @@ from aragog.config.solver import check_eos_domain_mode, check_eos_domain_toleran
 from aragog.eos.domain import EOSDomainError
 from aragog.eos.entropy import EntropyEOS
 from aragog.eos.entropy_phase import EntropyPhaseEvaluator
-from aragog.parser import Parameters
+from aragog.parser import Parameters, read_structure_file
 from aragog.rheology import R_GAS as _R_GAS
+from aragog.separation import check_no_missing_phase, check_single_peak
 from aragog.solver.boundary import BoundaryConditions
 from aragog.solver.cvode import CVODE as _cvode
 from aragog.solver.cvode import IMPORT_ERROR as _CVODE_IMPORT_ERROR
@@ -81,6 +85,7 @@ from aragog.solver.energy_stream import (
     SolveNodes,
     TableGuard,
     feed,
+    outside_limits,
     stored_errors,
 )
 from aragog.solver.entropy_state import (
@@ -272,7 +277,17 @@ _LID_OUTPUT_FIELDS = (
 
 
 class AcceptedStateRangeError(RuntimeError):
-    """An accepted state of a call has a cell entropy outside the EOS tables."""
+    """An accepted EOS state fails a range check at a cell or a basic node.
+
+    For a local violation, limit_kind is cold, hot, missing or nonfinite.
+    pressure_pa gives the node pressure in Pa. Both are None for global errors.
+    """
+
+    def __init__(
+        self, message: str, limit_kind: str | None = None, pressure_pa: float | None = None
+    ):
+        super().__init__(message)
+        self.limit_kind, self.pressure_pa = limit_kind, pressure_pa
 
 
 class AragogStepBoundError(RuntimeError):
@@ -418,20 +433,14 @@ def _validate_eos_radius_range(mesh_params) -> None:
         )
 
 
-def _phase_prop_float(raw, default):
-    """Convert a phase-property config value to float.
+def _phase_prop_float(raw) -> float | None:
+    """Convert a phase-property config value to float, or return None if that fails.
 
     Parameters
     ----------
     raw
         Value from _PhaseParameters: a plain float (from PROTEUS) or
         a string expression with an .eval() method (legacy .cfg parser).
-    default
-        Fallback if conversion fails entirely.  None means no fallback.
-
-    Returns
-    -------
-    float or None
     """
     try:
         return float(raw)
@@ -440,8 +449,15 @@ def _phase_prop_float(raw, default):
     try:
         return float(raw.eval())
     except Exception:
-        pass
-    return default
+        return None
+
+
+def _viscosity(raw, setting: str) -> float:
+    """Configured viscosity [Pa s]; a ``ValueError`` names ``setting`` if it is not a number."""
+    value = None if isinstance(raw, bool) else _phase_prop_float(raw)
+    if value is None:
+        raise ValueError(f'{setting} must be a number in Pa s, got {raw!r}')
+    return value
 
 
 def _resolve_step_cap(raw: float | None) -> float:
@@ -619,7 +635,8 @@ def _rate_phase_boundary_times(
     """
     dist = _boundary_distance(S, S_liq, S_sol)
     rate = np.abs(dSdt)
-    floor = float(np.sum(mass * rate) / np.sum(mass)) if rate_floor else 0.0
+    with np.errstate(invalid='ignore'):  # the check below refuses a mass that is not finite
+        floor = float(np.sum(mass * rate) / np.sum(mass)) if rate_floor else 0.0
     if not all(np.isfinite(a).all() for a in (S, rate, floor, S_liq, S_sol)):
         return None
     down = np.where(S > S_liq, S_liq, np.where(S > S_sol, S_sol, np.nan))
@@ -670,7 +687,7 @@ def _rate_phase_boundary_max_step(
     fraction : float, default 0.1
         Fraction of the shortest time to a boundary used as ``max_step``, in ``(0, 1]``.
     bounds : tuple[float, float], default (1.0, 100.0)
-        Lower and molten/mushy upper clip [yr], ``0 < bounds[0] <= bounds[1]``.
+        Lower and molten/mushy upper clip [yr], ``0 <= bounds[0] <= bounds[1]``.
     rate_floor : bool, default True
         Whether to apply the mass-weighted mean ``|dS/dt|`` rate floor.
 
@@ -710,6 +727,7 @@ class _PhaseBoundarySegmentRoot:
       smallest ``S_sol + beyond * delta - S``; it ends the segment once an entry
       passes its solidus, so the next segment starts mushy (an entry left exactly
       at the solidus would count as sub-solidus again).
+    - ``rate``: ``_StepLimit.component`` after ``arm``; it ends the segment at a new limit.
 
     Parameters
     ----------
@@ -751,7 +769,12 @@ class _PhaseBoundarySegmentRoot:
             + (['progress'] if self.moving.any() else [])
             + (['solidus'] if self.solid else [])
         )
-        self.n_roots = len(self.names)
+        self.n_roots, self.limit = len(self.names), None
+
+    def arm(self, limit: '_StepLimit') -> None:
+        """Add the component ``rate`` of ``limit``."""
+        self.limit, self.names = limit, [*self.names, 'rate']
+        self.n_roots += 1
 
     def _entropy(self, y):
         S = np.asarray(y, dtype=float)[: self.n_stag] * self.scale
@@ -774,6 +797,8 @@ class _PhaseBoundarySegmentRoot:
             g.append(float(np.min(self.reach[self.moving] - moved)))
         if self.solid:
             g.append(float(np.min(self.S_sol + self.beyond * self.delta - S)))
+        if self.limit is not None:
+            g.append(self.limit.component(t, y))
         g = np.asarray(g, dtype=float)
         return np.where(np.isfinite(g), g, 1.0)
 
@@ -781,10 +806,20 @@ class _PhaseBoundarySegmentRoot:
         g[:] = self.components(t, y)
         return 0
 
-    def fired(self, t, y):
-        """Name of the component closest to zero at the root ``(t, y)``."""
+    def fired(self, t, y, found=None):
+        """Name of the component that CVODE found at the root ``(t, y)``.
+
+        A component that jumps through zero is not near zero at its root, so ``found`` (nonzero
+        for each component that CVODE found) decides. If it names several, ``cap`` comes first,
+        then the component closest to zero, which also decides without ``found``.
+        """
+        found = () if found is None else found[: self.n_roots]
+        if self.step_cap is not None and any(found[:1]):
+            return 'cap'
         g = np.abs(self.components(t, y))
-        scale = {'stiff': self.delta, 'entry': self.delta, 'solidus': self.delta}
+        if any(found):
+            g = np.where(found, g, np.inf)
+        scale = {'stiff': self.delta, 'entry': self.delta, 'solidus': self.delta, 'rate': 1.0}
         if self.step_cap is not None:
             c = self.step_cap  # scaled by the cap that binds, in that cap's own unit
             by_cap = dict(
@@ -804,6 +839,79 @@ class _PhaseBoundarySegmentRoot:
         if name == 'phi0':
             return 0.0
         raise AttributeError(name)
+
+
+class _StepLimit:
+    """Track the step limit between events for calls starting below 90 yr.
+
+    The call start and phase, cap or lid events set the floor ``H`` and origin ``t_e``.
+    Below 90 yr, raise ``c = self.now`` to ``min(h, (t - t_e) / 400, 100 yr)`` when that
+    minimum reaches ``min(2 c, 99 yr)``. When ``h`` falls to half a raised limit, restart
+    the clock and set ``c = max(H, h)``, keeping the same floor.
+
+    All times use the caller's time unit. A solid segment can start above 100 yr.
+
+    Parameters
+    ----------
+    rate_h : callable
+        Return the rate cap ``h`` without the 1 yr floor, or 0 if it cannot be read.
+    t, H : float
+        Time of the call start and limit there.
+    longest : float
+        100 yr in the caller's units, the ceiling for raises.
+    """
+
+    fraction = 1.0 / 400.0  # limit over the time since the event
+
+    def __init__(self, rate_h, t, H, longest):
+        self.rate_h, self.longest = rate_h, longest
+        self.event(t, H)
+
+    def event(self, t, H):
+        """Start again at time ``t`` from the limit ``H``."""
+        self.t_e, self.H, self.now = t, H, H
+
+    @property
+    def raised(self) -> bool:
+        """Whether the current limit exceeds the event floor."""
+        return self.now > self.H
+
+    @property
+    def moves(self) -> bool:
+        """Whether the present limit can rise or fall."""
+        return self.now < 0.9 * self.longest or self.raised
+
+    def component(self, t, y) -> float:
+        """Root component: 1 at an event, zero at a raise or a fall."""
+        raised = self.raised
+        grown = self.fraction * (t - self.t_e)
+        aim = np.inf
+        if self.now < 0.9 * self.longest:
+            aim = min(2.0 * self.now, 0.99 * self.longest)
+        if grown < aim and not raised:  # no raise possible yet: no dS/dt needed
+            return 1.0 - grown / aim
+        h = self.rate_h(t, y)
+        if not h > 0.0:
+            return 1.0
+        rise = 1.0 - min(h, grown) / aim
+        return min(rise, 2.0 * h / self.now - 1.0) if raised else rise
+
+    def follow(self, t, y) -> float:
+        """Return the limit after a zero of ``component`` at ``(t, y)``, or the floor ``H`` if
+        the rate cannot be read there."""
+        h = self.rate_h(t, y)
+        if not h > 0.0:
+            self.event(t, self.H)
+        elif h < self.now:
+            self.t_e, self.now = t, max(self.H, h)
+        else:
+            self.now = min(h, self.fraction * (t - self.t_e), self.longest)
+        if not self.H <= self.now <= self.longest:
+            raise RuntimeError(
+                f'rate cap: step limit {self.now:.6e} outside [{self.H:.6e}, '
+                f'{self.longest:.6e}] at t={t:.6e} (nondimensional)'
+            )
+        return self.now
 
 
 def _mantle_mass_fraction(xi: npt.NDArray) -> npt.NDArray:
@@ -924,9 +1032,8 @@ class _PhiCapRootFunction:
     the start-of-solve value crosses the configured cap. CVODE returns
     at the exact crossing time, so the achieved |ΔΦ_global| equals
     the cap to within CVODE's root tolerance and there is no rate
-    estimation involved. Per-cell weights are ρ_i(P, S) · V_i evaluated
-    at the live state, matching the helpfile's mass-weighted Phi_global
-    metric.
+    estimation involved. The weights are the fixed cell masses, as in the
+    helpfile's mass-weighted Phi_global metric.
 
     The integrator passes nondimensional ``t`` and ``y``; this class
     re-scales ``y`` to physical entropy via ``state_scale`` before the
@@ -935,12 +1042,11 @@ class _PhiCapRootFunction:
     Parameters
     ----------
     eos : EntropyEOS
-        Source for ρ(P, S) and Φ(P, S) lookups.
+        Source for Φ(P, S) lookups.
     P_stag : np.ndarray
         Pressure at staggered nodes [Pa].
-    volume : np.ndarray
-        Per-cell volume [m^3] at staggered nodes (same length as
-        ``P_stag``).
+    cell_mass : np.ndarray
+        Mass [kg] of each cell (same length as ``P_stag``).
     n_stag : int
         Number of staggered cells. The first ``n_stag`` entries of
         ``y`` are entropy; later entries are the extra states of the
@@ -971,7 +1077,7 @@ class _PhiCapRootFunction:
         self,
         eos,
         P_stag,
-        volume,
+        cell_mass,
         n_stag,
         phi0_global,
         cap,
@@ -987,7 +1093,7 @@ class _PhiCapRootFunction:
     ):
         self.eos = eos
         self.P_stag = np.asarray(P_stag, dtype=float).ravel()
-        self.volume = np.asarray(volume, dtype=float).ravel()
+        self.mass_weight = np.ravel(cell_mass) / np.sum(cell_mass)
         self.n_stag = int(n_stag)
         self.phi0 = float(phi0_global)
         self.cap = float(cap)
@@ -1023,9 +1129,6 @@ class _PhiCapRootFunction:
         # Hit counter for diagnostics; CVODE may evaluate the rootfn
         # at every internal step so this can grow large.
         self.evals = 0
-        # Mass-total at start (constant within one solve); cached for
-        # repeated mass-weight normalisation.
-        self._mass_total_at_start = -1.0  # filled on first evaluate()
         # Margin ('phi', 'entropy', 'temperature', 'eos_floor') behind g[0] of the last
         # evaluate(); None before it and after an evaluate() that raised (g[0] a sentinel).
         self.binding_cap = None
@@ -1042,13 +1145,7 @@ class _PhiCapRootFunction:
             binding_cap = None
             if self.cap > 0.0:
                 phi = np.asarray(self.eos.melt_fraction(self.P_stag, S_stag)).ravel()
-                rho = np.asarray(self.eos.density(self.P_stag, S_stag)).ravel()
-                mass = rho * self.volume
-                mass_total = float(mass.sum())
-                phi_global = (
-                    float((mass * phi).sum() / mass_total) if mass_total > 0.0 else self.phi0
-                )
-                dphi = abs(phi_global - self.phi0)
+                dphi = abs(float(self.mass_weight @ phi) - self.phi0)
                 if self.phi0_cell is not None and phi.size == self.phi0_cell.size:
                     dphi = max(dphi, float(np.max(np.abs(phi - self.phi0_cell))))
                 candidate = self.cap - dphi
@@ -1094,7 +1191,7 @@ class _PhiCapRootFunction:
 def _phi_cap_event_factory(
     eos,
     P_stag,
-    volume,
+    cell_mass,
     n_stag,
     phi0_global,
     cap,
@@ -1123,7 +1220,7 @@ def _phi_cap_event_factory(
     :class:`_PhiCapRootFunction`.
     """
     P_stag_arr = np.asarray(P_stag, dtype=float).ravel()
-    volume_arr = np.asarray(volume, dtype=float).ravel()
+    mass_weight = np.ravel(cell_mass) / np.sum(cell_mass)
     n_stag_int = int(n_stag)
     phi0 = float(phi0_global)
     cap_float = float(cap)
@@ -1144,13 +1241,7 @@ def _phi_cap_event_factory(
             binding_cap = None
             if cap_float > 0.0:
                 phi = np.asarray(eos.melt_fraction(P_stag_arr, S_stag)).ravel()
-                rho = np.asarray(eos.density(P_stag_arr, S_stag)).ravel()
-                mass = rho * volume_arr
-                mass_total = float(mass.sum())
-                phi_global = (
-                    float((mass * phi).sum() / mass_total) if mass_total > 0.0 else phi0
-                )
-                dphi = abs(phi_global - phi0)
+                dphi = abs(float(mass_weight @ phi) - phi0)
                 if phi0_cell is not None and phi.size == phi0_cell.size:
                     dphi = max(dphi, float(np.max(np.abs(phi - phi0_cell))))
                 candidate = cap_float - dphi
@@ -1289,7 +1380,7 @@ class SolverOutput:
     heat_flux: npt.NDArray
     heating: npt.NDArray  # internal heating at staggered nodes [W/kg]
     eddy_diff: npt.NDArray  # eddy diffusivity at basic nodes [m^2/s]
-    cap_stag: npt.NDArray  # capacitance rho*T at staggered nodes
+    cap_stag: npt.NDArray  # cell density times T at staggered nodes [kg K m^-3]
 
     # Basic-node diagnostics of the final state (PROTEUS write_flux_diagnostics); the flux
     # components omit the boundary conditions at the end nodes, except core_module node 0, which
@@ -1313,7 +1404,7 @@ class SolverOutput:
     T_core: float  # CMB temperature [K]
     Phi_global: float  # mass-weighted melt fraction (= M_mantle_liquid / M_mantle)
     Phi_global_vol: float  # porosity-based volumetric melt fraction
-    M_mantle: float  # mantle mass [kg]
+    M_mantle: float  # mantle mass [kg], the sum of mass_stag
     M_mantle_liquid: float  # liquid mantle mass [kg]
     M_mantle_solid: float  # solid mantle mass [kg]
     RF_depth: float  # rheological front depth (dimensionless)
@@ -1326,17 +1417,7 @@ class SolverOutput:
     # table. Anchor at table corner is arbitrary; differences across time
     # are the conservation diagnostic. Set to NaN when no entropy_eos is
     # attached (e.g. const_properties path).
-    E_state_cons: float  # conservation-grade integrated enthalpy [J].
-    # Same as ``E_state`` but with the frozen STRUCTURAL mass profile
-    # (``mesh.staggered_effective_density * volume``, set once at IC)
-    # instead of the state-dependent ``rho(P,S) * volume``. The entropy
-    # ODE evolves in fixed-volume Eulerian frame with state-dependent
-    # rho, so the natural integrated thermodynamic potential against
-    # which the divergence-of-flux budget closes is the one with FROZEN
-    # mass weighting. Diff ``E_state_cons(t) - E_state_cons(0)`` should
-    # equal the cumulative ``dE_predicted_cons`` (using frozen-mass
-    # Q_*_total) to numerical precision; the residual against this is
-    # the true conservation check. Set to NaN when no entropy_eos.
+    E_state_cons: float  # equal to ``E_state`` [J]
     Cp_eff: float  # cell-mass-weighted specific heat [J/kg/K], NaN without positive mass
     F_heat_total: float  # total heating flux [W/m^2]; the source mass of Q_radio_total
     F_cmb: float  # step-average heat flux at CMB (basic node 0) [W/m^2], signed
@@ -1346,8 +1427,7 @@ class SolverOutput:
     # holds in step-integrated form. ``heat_flux[0]`` keeps the end-of-step value.
     Q_radio_total: float  # mantle-integrated radiogenic power [W]
     Q_tidal_total: float  # mantle-integrated tidal power [W]
-    # Q_radio_total, Q_tidal_total, F_heat_total: lid mass included; equal to the heating in the
-    # residual where the table density equals the phase density, so not in the mush.
+    # Q_radio_total, Q_tidal_total and F_heat_total include the mass of the lid.
 
     # Per-call energy contributions [J], integrated over the call's quadrature nodes; the
     # caller sums them across calls. Positive adds energy to the mantle (step_dE_F_int_J
@@ -1355,56 +1435,24 @@ class SolverOutput:
     step_dE_F_int_J: float  # = -∫ F_int * A_int dt [J]
     step_dE_F_cmb_J: float  # = +∫ F_cmb * A_cmb dt [J]
     step_dE_core_J: float  # = ∫ C_eff dT [J] (negative during core cooling)
-    step_dE_Q_radio_J: float  # = +∫ Q_radio_total dt [J] (state-dependent mass)
-    step_dE_Q_tidal_J: float  # = +∫ Q_tidal_total dt [J] (state-dependent mass)
-    # Frozen-mass variants for the conservation-grade budget. Identical
-    # to ``step_dE_Q_*_J`` except mass-weighting uses ``rho_struct *
-    # volume`` (set once at IC) for both ``Q_radio_total`` and
-    # ``Q_tidal_total``. Surface-flux integrals (``step_dE_F_int_J``,
-    # ``step_dE_F_cmb_J``) are area-only and do not need a frozen-mass
-    # variant.
-    step_dE_Q_radio_cons_J: float  # = +∫ Q_radio_total_cons dt [J] (frozen mass)
-    step_dE_Q_tidal_cons_J: float  # = +∫ Q_tidal_total_cons dt [J] (frozen mass)
+    step_dE_Q_radio_J: float  # = +∫ Q_radio_total dt [J]
+    step_dE_Q_tidal_J: float  # = +∫ Q_tidal_total dt [J]
+    step_dE_Q_radio_cons_J: float  # equal to ``step_dE_Q_radio_J``
+    step_dE_Q_tidal_cons_J: float  # equal to ``step_dE_Q_tidal_J``
 
-    # Per-call entropy-equation self-consistency residual [J].
-    # Accumulates ``∫ (Σ capacitance (dS/dt) V - (-F_int A_int +
-    # F_cmb A_cmb + Q_radio + Q_tidal)) dt`` over the substeps with the
-    # LHS weighted by the same capacitance (``rho_phase * T``) the RHS
-    # used. The discrete flux divergence telescopes to the boundary
-    # fluxes, so this is machine-zero by construction; a non-zero value
-    # flags a bug in the divergence assembly, not time-integration
-    # quality (that is carried by ``E_residual_cons_frac``).
+    # Per-call balance residual of the entropy equation: ``Σ m T dS/dt`` minus the boundary
+    # fluxes and sources, integrated over the call. Machine-zero by construction; a non-zero
+    # value is a fault in the assembly of the flux divergence, not of the time integration.
     step_solver_residual_J: float  # = ∫ (LHS - RHS) dt [J]
 
-    # Adiabatic compression work [J] from the structure re-solve that
-    # preceded this call. ``Sum mass (h(P_new, S) - h(P_old, S))`` at the
-    # carried entropy and frozen mass. Zero for a static structure and for
-    # the first solve (no prior mesh). Informational only, deliberately NOT
-    # added to the predicted energy: the conservation residual already closes
-    # against the entropy-transported heat (``step_dE_state_heat_J``,
-    # Sum rho T dS), which carries the same PdV thermodynamic content, so
-    # adding compression to the predicted side would double-count it. The
-    # enthalpy framing also cannot close the budget on its own, because the
-    # two-phase EOS specific enthalpy does not satisfy ``dh = T dS`` across
-    # the mushy zone (see ``step_dE_state_heat_J``).
+    # Enthalpy change of the last structure update at the carried entropy, ``Σ m (h(P_new, S)
+    # - h(P_old, S))`` by cell index, with the old cell masses; 0 without an update. For
+    # information only: docs/Explanations/energy_diagnostics.md.
     step_dE_compression_J: float
 
-    # Per-call entropy-transported heat [J]: the change in mantle heat
-    # content over the call, ``Sum_i V_i integral_{S0_i}^{Sf_i}
-    # rho(P_i, S) T(P_i, S) dS``, evaluated by direct EOS quadrature over
-    # the entropy path of each staggered cell. This is the Lagrangian
-    # heat content the entropy ODE transports (capacitance rho*T weighting),
-    # so its cumulative sum is the state side of the conservation budget the
-    # coupler differences against the boundary fluxes and sources. It is NOT
-    # the enthalpy change: the two-phase EOS specific enthalpy does not
-    # satisfy ``dh = T dS`` across the mushy zone, so an enthalpy snapshot
-    # difference carries a spurious flow-work term and cannot close the
-    # budget at all. The quadrature uses the hard-masked table density, which
-    # differs slightly from the tanh-blended phase density in the ODE
-    # capacitance, so the coupler residual closes to roughly a percent of the
-    # cumulative cooling rather than to machine precision; machine-precision
-    # conservation is carried by ``step_solver_residual_J``. Sign: negative
-    # when the mantle is cooling.
+    # Change of the mantle heat content over the call, ``Σ m ∫ T(P, S) dS`` from the EOS table
+    # along the entropy path of each cell: the state side of the energy budget. Negative while
+    # the mantle cools. Not an enthalpy change: docs/Explanations/energy_diagnostics.md.
     step_dE_state_heat_J: float
 
     dt_actual: float  # actual integration time [yr]
@@ -1608,7 +1656,7 @@ class SolverOutput:
                 'E_state_cons',
                 self.E_state_cons,
                 'J',
-                'Conservation-grade integrated enthalpy with frozen structural mass',
+                'Equal to E_state',
                 fill_value_nan=True,
             )
             _scalar(
@@ -1654,13 +1702,13 @@ class SolverOutput:
                 'step_dE_Q_radio_cons_J',
                 self.step_dE_Q_radio_cons_J,
                 'J',
-                'Per-call radiogenic energy (frozen-mass weighting)',
+                'Equal to step_dE_Q_radio_J',
             )
             _scalar(
                 'step_dE_Q_tidal_cons_J',
                 self.step_dE_Q_tidal_cons_J,
                 'J',
-                'Per-call tidal energy (frozen-mass weighting)',
+                'Equal to step_dE_Q_tidal_J',
             )
             _scalar(
                 'step_solver_residual_J',
@@ -1747,7 +1795,7 @@ class SolverOutput:
             _arr('vol', self.vol, 'staggered', 'm3', 'Per-shell volume')
             _arr('mass_stag', self.mass_stag, 'staggered', 'kg', 'Per-shell mass')
             _arr('heating', self.heating, 'staggered', 'W kg-1', 'Internal heating rate')
-            _arr('cap_stag', self.cap_stag, 'staggered', 'kg K m-3', 'Capacitance rho*T')
+            _arr('cap_stag', self.cap_stag, 'staggered', 'kg K m-3', 'Cell density times T')
 
             # ── Basic-node profiles ─────────────────────────────────
             _arr('r_basic', self.r_basic, 'basic', 'm', 'Radius at basic nodes')
@@ -1844,6 +1892,12 @@ def _lid_slots(solver) -> int:
     return 2 if getattr(solver, '_lid_on', False) else 0
 
 
+@functools.cache
+def _warn_once_per_process(message: str) -> None:
+    """Log ``message`` as a warning, at its first call with this text in the process."""
+    logger.warning(message)
+
+
 class EntropySolver:
     """Entropy-based interior dynamics solver.
 
@@ -1931,18 +1985,7 @@ class EntropySolver:
         # on the result. The flag is also raised, independent of this
         # limit, whenever any sampled core temperature is non-finite.
         self._tcore_change_limit = self.parameters.solver.tcore_change_limit
-        # Compression work [J] from the most recent structure re-solve.
-        # When the planet contracts, the static pressure at each frozen
-        # mass element rises, so the mantle enthalpy gains the adiabatic
-        # compression term ``Sum mass (h(P_new, S) - h(P_old, S))`` at
-        # fixed entropy. Exposed as an informational diagnostic only: the
-        # coupler does NOT add it to the predicted energy. The conservation
-        # residual differences the boundary-flux budget against the
-        # entropy-transported heat (``step_dE_state_heat_J``, Sum rho T dS),
-        # which is P-jump-agnostic, so no PdV energy is dropped from that
-        # check and adding compression to the predicted side would
-        # double-count. Zero for a static structure (P unchanged) and for
-        # the first solve (no prior mesh).
+        # Compression enthalpy [J] of the last structure update (``step_dE_compression_J``).
         self._last_compression_J = 0.0
         # Staggered mass coordinates captured before a structure re-solve.
         # The carried entropy is interpolated from these onto the new mass
@@ -1998,7 +2041,9 @@ class EntropySolver:
             ``factory(scales, core_bc_mode) -> (rhs_fn, jac_fn)`` where
             ``scales`` is an ``aragog.jax.nondim.NonDimScales`` instance.
             ``rhs_fn`` may optionally carry a ``step_powers(t_nodes, Y_nodes, aux)``
-            attribute for batched per-call energy power evaluation.
+            attribute for batched per-call energy power evaluation. The callbacks
+            keep the mesh arrays they are built from, so after a structure update
+            the factory must build them from the new mesh.
             May be None to disable the Option Z path even if the flag
             is on. A factory that raises
             ``aragog.solver.cvode_jax.UnsupportedCoreBCError`` (bower2018,
@@ -2302,11 +2347,11 @@ class EntropySolver:
         # Values can be plain floats (from PROTEUS) or string expressions
         # (from Aragog's legacy .cfg parser with .eval()).  Try float()
         # first; fall back to .eval() for legacy strings.
-        phase_kwargs['viscosity_solid'] = _phase_prop_float(
-            self.parameters.phase_solid.viscosity, 1e21
+        phase_kwargs['viscosity_solid'] = _viscosity(
+            self.parameters.phase_solid.viscosity, 'phase_solid.viscosity'
         )
-        phase_kwargs['viscosity_liquid'] = _phase_prop_float(
-            self.parameters.phase_liquid.viscosity, 1e-1
+        phase_kwargs['viscosity_liquid'] = _viscosity(
+            self.parameters.phase_liquid.viscosity, 'phase_liquid.viscosity'
         )
         # Width of the property blend at the solidus and liquidus (SPIDER get_smoothing).
         phase_kwargs['matprop_smooth_width'] = float(
@@ -2316,10 +2361,10 @@ class EntropySolver:
                 MATPROP_SMOOTH_WIDTH_DEFAULT,
             )
         )
-        cond_s = _phase_prop_float(self.parameters.phase_solid.thermal_conductivity, None)
+        cond_s = _phase_prop_float(self.parameters.phase_solid.thermal_conductivity)
         if cond_s is not None:
             phase_kwargs['thermal_conductivity_solid'] = cond_s
-        cond_l = _phase_prop_float(self.parameters.phase_liquid.thermal_conductivity, None)
+        cond_l = _phase_prop_float(self.parameters.phase_liquid.thermal_conductivity)
         if cond_l is not None:
             phase_kwargs['thermal_conductivity_liquid'] = cond_l
 
@@ -2385,9 +2430,9 @@ class EntropySolver:
             mlt_switch_width=energy.mlt_switch_width,
             cmb_from_node_1=self.parameters.boundary_conditions.inner_boundary_condition
             in (2, 3),
-            bottom_up_grav_sep=getattr(energy, 'bottom_up_grav_sep', True),
             phase_smoothing=getattr(energy, 'phase_smoothing', 'tanh'),
         )
+        self._mass_flat = self.state.cell_density * self._volume_flat  # [kg] of each cell
         # Store radionuclide data for the state's heating computation.
         # ``Parameters.radionuclides`` is a required dataclass field, so
         # the attribute is always present (an empty list when no
@@ -2401,6 +2446,7 @@ class EntropySolver:
         # integrand.
         self._check_eos_floors()
         self._validate_rheology_setup()
+        self._check_separation_law()
 
         self._sync_top_node()
 
@@ -2426,6 +2472,65 @@ class EntropySolver:
         self._t_ref_yr = 1e5 / SECS_PER_YEAR  # time0 [yr]; Aragog convention, not SPIDER
         self._r_ref = 6.371e7  # radius0 [m]
         self._dSdr_ref = self._S_ref / self._r_ref  # [J/kg/K/m]
+
+    def _check_separation_law(self, eta_solid: npt.NDArray | None = None) -> None:
+        """Refuse a separation flux that has more than 1 peak in the melt fraction.
+
+        ``initialize`` checks the law of the tables at the configured viscosities. With solid
+        rheology and ``separation_viscosity = 'mixture'`` the law follows the solid viscosity of
+        the state. It keeps 1 peak for every solid that is not softer than the melt if the
+        rheological transition has its centre at a melt fraction of at most 0.7 and a width of
+        0.05 to 0.2, so ``initialize`` checks these limits and ``get_state`` the output state.
+        This holds for ``phi_visc_single`` up to 0.5, which is not checked, and for density
+        contrasts of solid and melt outside 0.88 to 0.95 kg/m^3.
+
+        Parameters
+        ----------
+        eta_solid : ndarray, shape (n_basic,), optional
+            Viscosity of the solid in the output state [Pa s]; None for the check at setup.
+
+        Raises
+        ------
+        ValueError
+            From :func:`aragog.separation.check_single_peak`; with the mixture drag also for a
+            transition width that is below 0.002 or not finite, for a configured solid viscosity
+            that is not finite and positive, and for a state or a setting outside the limits above.
+        """
+        phase = self.state.phase_basic
+        if not self.state._grav_sep or phase._const_properties:
+            return
+        mixture = phase._separation_viscosity == 'mixture'
+        follows_state = mixture and phase._rheology.enabled
+        drag = "gravitational separation and separation_viscosity = 'mixture'"
+        if mixture and not 0.0 < phase._visc_solid < np.inf:
+            raise ValueError(
+                f'phase_solid.viscosity must be finite and positive with {drag}, '
+                f'got {phase._visc_solid}'
+            )
+        solid = phase._visc_solid if eta_solid is None else np.min(eta_solid[1:-1])
+        if follows_state and not solid >= phase._visc_liquid:
+            source = 'phase_solid.viscosity' if eta_solid is None else 'output state'
+            raise ValueError(
+                f'{source} has a solid of {solid:.3g} Pa s, softer than the melt of '
+                f'{phase._visc_liquid:.3g} Pa s; solid rheology with {drag} needs a stiffer solid'
+            )
+        if eta_solid is not None:
+            return
+        narrowest, widest = (0.05, 0.2) if follows_state else (0.002, np.finfo(float).max)
+        if mixture and not narrowest <= phase._phi_width <= widest:
+            raise ValueError(
+                f'rheological_transition_width must be {narrowest} to {widest:.3g} with {drag}'
+                f'{" and solid rheology" * follows_state}, got {phase._phi_width}'
+            )
+        if follows_state and not phase._phi_rheo <= 0.7:
+            raise ValueError(
+                f'rheological_transition_melt_fraction must be at most 0.7 with {drag} and '
+                f'solid rheology, got {phase._phi_rheo}'
+            )
+        pressure = self._P_basic_flat[1:-1]
+        check_single_peak(
+            self.state.separation_law(), pressure, np.ravel(phase._eos.latent_heat(pressure))
+        )
 
     def _validate_rheology_setup(self) -> None:
         """Validate static mesh and parameter invariants once at solver setup."""
@@ -2531,7 +2636,8 @@ class EntropySolver:
         time_yr: float | None = None,
     ) -> None:
         """Raise :class:`AcceptedStateRangeError` (a ``RuntimeError``) if an accepted state's
-        staggered entropy is not finite or leaves ``[S_min, S_max]``, with
+        staggered entropy is not finite or leaves ``[S_min, S_max]`` by more than round-off
+        (:func:`~aragog.solver.energy_stream.outside_limits`), with
         ``strict_accepted_range`` on or off; return at once without an EOS table, without one of
         its bounds or with ``const_properties``."""
         eos = getattr(self, 'entropy_eos', None)
@@ -2544,7 +2650,8 @@ class EntropySolver:
         s_min = float(s_min_raw)
         s_max = float(s_max_raw)
         s_arr = np.asarray(s_stag, dtype=float).ravel()
-        valid = np.isfinite(s_arr) & (s_arr >= s_min) & (s_arr <= s_max)
+        below, above = outside_limits(s_arr, s_min, s_max)
+        valid = np.isfinite(s_arr) & ~below & ~above
         if not np.all(valid):
             bad_node = int(np.flatnonzero(~valid)[0])
             t_val = (
@@ -2662,9 +2769,10 @@ class EntropySolver:
         bias the conduction superadiabatic term or the phi denominator
         once the integrator queries that region.
 
-        Emits one warning per offending quantity, at table-load time,
-        so a non-standard EOS is flagged before any RHS call rather
-        than per call. Skipped under ``const_properties`` and when
+        Emits one warning per offending quantity, table and process at
+        solver setup, so a non-standard EOS is flagged before any RHS
+        call and a coupled run, which sets up a solver at each step,
+        does not repeat it. Skipped under ``const_properties`` and when
         ``self.entropy_eos`` is None (test stubs).
         """
         eos = self.entropy_eos
@@ -2672,24 +2780,26 @@ class EntropySolver:
             return
         cp_warn_threshold = 200.0  # 2x the runtime floor (100 J/kg/K)
         ds_warn_threshold = 10.0  # 10x the runtime floor (1 J/kg/K)
-        cp_min = float('inf')
+        folder = getattr(eos, '_domain_dir', 'memory')
+        cp_min, where = float('inf'), ''
         for phase in ('solid', 'melt'):
             key = f'heat_capacity_{phase}'
             table = eos._tables.get(key)
             if table is None:
                 continue
-            values = np.asarray(table.get('values', []), dtype=float)
-            finite = values[np.isfinite(values)]
-            if finite.size:
-                cp_min = min(cp_min, float(finite.min()))
-        if np.isfinite(cp_min) and cp_min < cp_warn_threshold:
-            logger.warning(
-                'EntropySolver EOS check: min Cp = %.1f J/kg/K in the '
-                'loaded P-S tables, within 2x of the 100 J/kg/K runtime '
-                'floor. Conduction superadiabatic term will be biased '
-                'upward where Cp clips. Verify the EOS heat-capacity '
-                'tables.',
-                cp_min,
+            values = np.asarray(table['values'], dtype=float)
+            values = np.where(np.isfinite(values), values, np.inf)
+            i, j = np.unravel_index(values.argmin(), values.shape)
+            if values[i, j] < cp_min:
+                cp_min, P, S = float(values[i, j]), table['P'][i], table['S'][j]
+                T = float(eos._tables[f'temperature_{phase}']['interp']((P, S)))
+                where = f'{phase} table at {P / 1e9:.4g} GPa and {T:.4g} K'
+        if cp_min < cp_warn_threshold:
+            _warn_once_per_process(
+                f'EntropySolver EOS check: min Cp = {cp_min:.1f} J/kg/K in the {where} '
+                f'(tables in {folder}), within 2x of the 100 J/kg/K runtime floor. The '
+                'conduction superadiabatic term is biased where Cp clips. If a run can reach '
+                'this temperature, verify the EOS heat-capacity tables.'
             )
         sol_dict = getattr(eos, '_solidus', None)
         liq_dict = getattr(eos, '_liquidus', None)
@@ -2719,16 +2829,13 @@ class EntropySolver:
                     if ds.size:
                         ds_min = float(ds.min())
                         if ds_min < ds_warn_threshold:
-                            logger.warning(
-                                'EntropySolver EOS check: min '
-                                '(S_liq - S_sol) = %.2f J/kg/K over '
-                                'the solidus-liquidus P intersection, '
-                                'within 10x of the 1 J/kg/K runtime '
-                                'floor. The two-phase fraction '
-                                'denominator will clip where the '
-                                'solidus and liquidus collapse. '
-                                'Verify phase-boundary tables.',
-                                ds_min,
+                            _warn_once_per_process(
+                                'EntropySolver EOS check: min (S_liq - S_sol) = '
+                                f'{ds_min:.2f} J/kg/K over the solidus-liquidus P '
+                                f'intersection (tables in {folder}), within 10x of the '
+                                '1 J/kg/K runtime floor. The two-phase fraction denominator '
+                                'will clip where the solidus and liquidus collapse. Verify '
+                                'the phase-boundary tables.'
                             )
 
     def _cache_bc_constants(self) -> None:
@@ -2754,7 +2861,6 @@ class EntropySolver:
         self._cmb_dr_cmb = r_above - r_cmb  # basic-node spacing at CMB
         self._cmb_dr_half = 0.5 * self._cmb_dr_cmb  # basic-to-staggered half-spacing
         self._cmb_area = 4.0 * np.pi * r_cmb**2
-        self._cmb_vol_first = float(self._volume_flat[0])
 
         # Core properties (constant in time)
         self._core_density = float(mesh.settings.core_density)
@@ -2928,6 +3034,7 @@ class EntropySolver:
             )
         eos, P, ph = self.entropy_eos, float(self._P_stag_flat[-1]), self.state.phase_staggered
         self._lid_P = P
+        self._lid_rho = float(self.state.cell_density[-1])  # lid and fluid fill the cell mass
         if self._lid_const:  # no solidus: the values below are not read in this mode
             self._lid_props = _lid.ConstantProperties(
                 ph._const_T_ref, ph._const_S_ref, ph._const_rho, ph._const_Cp
@@ -2977,8 +3084,7 @@ class EntropySolver:
             S_melt = self._lid_S_sol + _lid.LID_MELT_BACK_FRACTION * (
                 self._lid_S_liq - self._lid_S_sol
             )
-            rho_sol = float(np.asarray(eos.density(P, self._lid_S_sol)).item())
-            self._lid_dh_melt = float(self._lid_W(S_melt)) / rho_sol
+            self._lid_dh_melt = float(self._lid_W(S_melt)) / self._lid_rho
             self._lid_S_sol_stag = np.ravel(eos.solidus_entropy(self._P_stag_flat))
             self._lid_k_crust = self._lid_k * float(self.parameters.energy.conduction)
         r_stag = np.asarray(self.evaluator.mesh.staggered.radii).ravel()
@@ -3162,28 +3268,21 @@ class EntropySolver:
         the mesh, BCs, and entropy state. Matches Solver.reset().
         """
         logger.info('Resetting EntropySolver')
-        # Snapshot the pre-re-solve pressure, carried entropy and frozen
-        # mass so the compression work across the mesh change can be
-        # measured once the new mesh is built (see ``_last_compression_J``),
-        # and the staggered mass coordinates so the carried entropy can be
-        # remapped onto the new mass grid per parcel.
+        # Pressure, entropy and cell masses of the old mesh give the compression enthalpy; its
+        # mass coordinates carry the entropy onto the new mesh.
         P_old, S_old, mass_old = self._snapshot_for_compression()
         try:
             self._xi_pre_resolve = self.staggered_mass_coordinates.copy()
         except (AttributeError, TypeError):
             self._xi_pre_resolve = None
         if self.parameters.mesh.eos_method == 2 and self.parameters.mesh.eos_file:
-            arr = np.loadtxt(self.parameters.mesh.eos_file)
-            self.parameters.mesh.eos_radius = arr[:, 0]
-            self.parameters.mesh.eos_pressure = arr[:, 1]
-            self.parameters.mesh.eos_density = arr[:, 2]
-            self.parameters.mesh.eos_gravity = arr[:, 3]
+            read_structure_file(self.parameters.mesh)
             _validate_eos_radius_range(self.parameters.mesh)
         self._initialize_internals()
         self._last_compression_J = self._compute_compression_work(P_old, S_old, mass_old)
 
     def _snapshot_for_compression(self):
-        """Capture (P_stag, carried entropy, frozen mass) before a re-solve.
+        """Capture (P_stag, carried entropy, cell mass) before a re-solve.
 
         Returns ``(None, None, None)`` when any piece is unavailable (the
         first reset before any solve, no EOS, or no solution yet), which
@@ -3217,9 +3316,10 @@ class EntropySolver:
         """Adiabatic compression enthalpy change across a mesh re-solve [J].
 
         ``Sum mass (h(P_new, S) - h(P_old, S))`` at the carried entropy and
-        frozen mass, using the EOS specific-enthalpy table. Returns 0.0 when
-        the snapshot is unavailable or the mesh resolution changed (the cell
-        count differs, so a per-cell pressure delta is undefined).
+        the cell masses of the old mesh, cell index by cell index, using the
+        EOS specific-enthalpy table. Returns 0.0 when the snapshot is
+        unavailable or the mesh resolution changed (the cell count differs, so
+        a per-cell pressure delta is undefined).
         """
         if P_old is None or S_old is None or mass_old is None:
             return 0.0
@@ -3791,7 +3891,7 @@ class EntropySolver:
         half = 0.5 * np.diff(S)[:, None]
         nodes = 0.5 * (S[1:] + S[:-1])[:, None] + half * g
         Pn = np.full(nodes.size, P)
-        rhoT = np.asarray(eos.density(Pn, nodes.ravel()) * eos.temperature(Pn, nodes.ravel()))
+        rhoT = self._lid_rho * np.asarray(eos.temperature(Pn, nodes.ravel()))
         H = np.concatenate([[0.0], np.cumsum((half * w * rhoT.reshape(nodes.shape)).sum(1))])
         H -= H[counts[0]]
         self._lid_W_of_S = PchipInterpolator(S, H)
@@ -3804,8 +3904,8 @@ class EntropySolver:
             raise ValueError(
                 'lid enthalpy table: T(S) at the top-cell pressure is not increasing'
             )
-        rho = np.asarray(eos.density(np.full(S.size, P), S), dtype=float).ravel()
-        return _lid.LidEnthalpy.table(T[i0 : i1 + 1], H[i0 : i1 + 1], rho[i0 : i1 + 1])
+        T, H = T[i0 : i1 + 1], H[i0 : i1 + 1]
+        return _lid.LidEnthalpy.table(T, H, np.full(T.size, self._lid_rho))
 
     def jax_lid_params(self):
         """The sub-grid lid data of this solver for the JAX right-hand side
@@ -3850,6 +3950,7 @@ class EntropySolver:
             area=self._lid_area,
             area_below=float(self._area_flat[-2]),
             volume_top=float(self._volume_flat[-1]),
+            rho=self._lid_rho,
             ra_crit=self._lid_ra_crit,
             convection=float(self._lid_convection),
             rheo=float(on),
@@ -3985,7 +4086,7 @@ class EntropySolver:
         return dict(
             S_b=S_b,
             T_b=float(np.asarray(eos.temperature(P, S_b)).item()),
-            rho=float(np.asarray(eos.density(P, S_b)).item()),
+            rho=self._lid_rho,
         )
 
     def _lid_lo_bound(self, delta_lo: float) -> float:
@@ -4216,8 +4317,8 @@ class EntropySolver:
     def _lid_heat_change(self, y0: npt.NDArray, y1: npt.NDArray) -> float:
         """Heat content change [J] of the lid between two states, net of the fluid volume
         ``A delta`` the lid takes from the top cell at the fluid heat per volume ``W(S_f)`` (the
-        cell quadrature counts the cell whole). The volume form closes the energy; the lid mass
-        ``rho_lid A delta`` differs from the fluid mass ``rho_f A delta`` it replaces."""
+        cell quadrature counts the cell whole). Lid and fluid have the density of the cell, so
+        the lid takes the mass of the fluid that it replaces."""
 
         def part(y) -> float:
             if float(y[-2]) == 0.0:  # handed over: no lid
@@ -4681,14 +4782,13 @@ class EntropySolver:
                 # quasi_steady BC: the bottom mantle cell and the core share one T, so the
                 # cell's net power (outflow minus its internal heating) is split by capacity;
                 # the core then changes only through F_cmb.
-                rho_first = float(np.asarray(self.state.phase_staggered.density()).flat[0])
+                mass_first = float(self._mass_flat[0])
                 cp_first = float(np.asarray(self.state.phase_staggered.heat_capacity()).flat[0])
-                cell_cap = self._cmb_vol_first * rho_first * cp_first  # J/K
+                cell_cap = mass_first * cp_first  # J/K
                 alpha = self._cmb_radius_ratio_sq / (
                     cell_cap / (self._core_cap * self._core_tfac) + 1.0
                 )
-                Q_first = float(np.asarray(self.state.heating).flat[0]) * rho_first
-                Q_first *= self._cmb_vol_first  # W, heating of the bottom cell
+                Q_first = float(self.state.heating[0]) * mass_first  # W, its heating
                 self.state._heat_flux[0] = alpha * (
                     self.state._heat_flux[1] - Q_first / self._area_flat[1]
                 )
@@ -4710,7 +4810,7 @@ class EntropySolver:
             energy_flux[-1] = lid.rates.F_fluid * self._lid_area
         delta_energy_flux = np.diff(energy_flux)
 
-        # Capacitance: rho * T * volume (for entropy equation)
+        # Capacitance: cell mass times T
         cap = np.asarray(self.state.capacitance_staggered()).ravel()
         capacitance = cap * self._volume_flat
         if lid is not None:
@@ -5334,6 +5434,7 @@ class EntropySolver:
         lid_rootfn: 'Callable | None' = None,
         nodes=None,
         join: bool = False,
+        keep_high_order: bool = False,
         temperature_scale: float = 1.0,
     ) -> 'OptimizeResult':
         """Integrate the entropy equation using SUNDIALS CVODE.
@@ -5381,6 +5482,8 @@ class EntropySolver:
             without it they are collected as ``energy_trace``.
         join : bool
             The call continues the last node of ``nodes``, so its start state is not added.
+        keep_high_order : bool
+            Keep the highest BDF order while the steps equal ``max_step`` (see ``CVODE``).
         temperature_scale : float
             Kelvin per unit of the core temperatures in ``y0`` and ``atol``; 1 for a state in K.
 
@@ -5482,6 +5585,8 @@ class EntropySolver:
         # this dispatch via _solve_cvode.
         if max_step is not None and np.isfinite(max_step):
             cvode_options['max_step_size'] = float(max_step)
+            if keep_high_order:
+                cvode_options['keep_high_order'] = True
 
         # Install the per-call ΔΦ_global cap as a SUNDIALS root
         # function. CVODE returns at the exact crossing time t* where
@@ -5581,6 +5686,7 @@ class EntropySolver:
         if cvode_info is not None and 'NumSteps' in cvode_info and 'NumRhsEvals' in cvode_info:
             result.cvode_nst = int(cvode_info['NumSteps'])
             result.cvode_nfe = int(cvode_info['NumRhsEvals'])
+        result.cvode_roots = (cvode_info or {}).get('RootsFound')
         # When the root function fires (flag 2), ``cvode_sol.values`` holds only the outputs
         # before the root and the root is in ``cvode_sol.roots``, so the result is
         # [start, root] and ``dt_actual`` covers the integration up to the root.
@@ -5650,11 +5756,10 @@ class EntropySolver:
         result.cvode_flag = flag
         result.cvode_flag_name = _cvode_flag_name(flag)
         # CVODE flag 0 = success, 2 = root found (tstop), negative = failure.
-        lid_fired = (
-            flag == 2
-            and lid_rootfn is not None
-            and lid_rootfn(float(result.t[-1]), result.y[:, -1]) >= -1e-6
-        )
+        lid_fired = flag == 2 and lid_rootfn is not None and bool(result.cvode_roots[n_user])
+        if getattr(phi_cap_rootfn, 'step_cap', phi_cap_rootfn) is not None:
+            # a step cap found at the same root ends the call first
+            lid_fired = lid_fired and not result.cvode_roots[0]
         result.lid_handover = lid_fired
         if flag == 0 or flag == 2:
             result.status = 0
@@ -5695,15 +5800,19 @@ class EntropySolver:
         max_segments: int = 10000,
         eos_s_nd_bounds: tuple[float, float] | None = None,
         lid_merge: 'Callable | None' = None,
+        rate_h: 'Callable | None' = None,
         **cvode_kw,
     ) -> 'OptimizeResult':
         """Integrate one rate-cap call as CVODE segments with their own ``max_step``.
 
         Each segment is a new CVODE solve from the previous segment's end. A segment ends at
         the call end, at a ``_PhaseBoundarySegmentRoot`` component, or at the step cap, which
-        ends the call. The segments' trajectories and energy traces are joined. Segments
-        starting with every entry at or below the solidus (``np.all(S <= S_sol)``) end where an
-        entry passes its solidus (the ``solidus`` component), and they use
+        ends the call. In a call whose first ``max_step`` is below 90 yr, a segment also ends
+        where ``rate_h`` permits a longer step or needs a shorter one (``_StepLimit``). A segment
+        with a raised limit keeps CVODE at its highest order (``keep_high_order``). The
+        segments' trajectories and energy traces are joined. Segments starting with every entry
+        at or below the solidus (``np.all(S <= S_sol)``) end where an entry passes its solidus
+        (the ``solidus`` component), and they use
         ``rtol`` at most ``_SUBSOLIDUS_RTOL`` and a physical ``atol`` at most
         ``_SUBSOLIDUS_ATOL`` in the unit of each state entry (J/(kg K) for entropy, K for a
         temperature). The limits also hold after a retry loosens ``solver.rtol`` or raises
@@ -5735,7 +5844,11 @@ class EntropySolver:
         lid_merge : callable, optional
             ``lid_merge(t, y) -> y`` (nondimensional): the hand-over of the sub-grid lid,
             applied when a segment ends at the lid root (``lid_rootfn`` in ``cvode_kw``); the
-            next segment starts from the merged state.
+            next segment starts from the merged state. Within the grid tolerance of the call end
+            no segment follows, and the merged state is the end state.
+        rate_h : callable, optional
+            ``rate_h(t, y)``: ``h_at`` without its lower bound (nondimensional), 0 on a failure.
+            Without it, ``max_step`` holds from one phase-boundary event to the next.
         **cvode_kw
             Passed to ``_solve_cvode``.
 
@@ -5759,6 +5872,7 @@ class EntropySolver:
         res = None
         keep_first = False
         atol_cap = None  # nondimensional atol limit, built once per call on first use
+        limit = None
         for k in range(max_segments + 2):  # one segment more after a merge in the last
             tspan = np.concatenate(([t], grid[grid > t + 1e-12 * abs(end_time)]))
             if tspan.size < 2:
@@ -5769,7 +5883,16 @@ class EntropySolver:
             last = k >= max_segments
             roots = None if last else roots_at(y, inside)
             inside = False if last else roots.inside
-            h = h_min if last else h_at(t, y)
+            if limit is not None and trigger == 'rate' and not last:
+                h = limit.follow(t, y)
+            else:
+                h = h_min if last else h_at(t, y)
+                if limit is not None:
+                    limit.event(t, h)
+                elif k == 0 and rate_h is not None and h * t_ref < 90.0:
+                    limit = _StepLimit(rate_h, t, h, 100.0 / t_ref)
+            if limit is not None and limit.moves and not last:
+                roots.arm(limit)
             seg_kw = cvode_kw
             if isinstance(roots, _PhaseBoundarySegmentRoot) and roots.solid:
                 if atol_cap is None:
@@ -5798,6 +5921,7 @@ class EntropySolver:
                 end_time=end_time,
                 y0=y,
                 max_step=h,
+                keep_high_order=limit is not None and limit.raised,
                 phi_cap_rootfn=cap if last else roots,
                 tspan=tspan,
                 keep_points_before_root=True,
@@ -5821,23 +5945,25 @@ class EntropySolver:
                 continue
             if last:
                 break
-            trigger = roots.fired(t, y)
+            trigger = roots.fired(t, y, res.get('cvode_roots'))
             if trigger == 'cap':
                 break
             for key in ('cap_fired', 'cap_evals', 'cap_label', 'cap_value', 'cap_phi0'):
                 res.pop(key, None)
             if eos_s_nd_bounds is not None:
                 s_nd = y[: self._n_stag]
-                if (
-                    not np.all(np.isfinite(s_nd))
-                    or np.any(s_nd < eos_s_nd_bounds[0])
-                    or np.any(s_nd > eos_s_nd_bounds[1])
+                if not np.all(np.isfinite(s_nd)) or np.any(
+                    outside_limits(s_nd, *eos_s_nd_bounds)
                 ):
                     break
             if trigger == 'stiff':
                 inside = not roots.inside
         res.t = np.concatenate(ts)
         res.y = np.concatenate(ys, axis=1)
+        # the lid merged at the call end: no later segment holds the merged state
+        if keep_first:
+            res.y[:, -1] = y
+            nodes.add(t, y)
         if own_nodes:
             res.energy_trace = nodes.arrays()
         res.nfev, res.cvode_nst, res.cvode_nfe, res.segments = nfev, nst, nfe, log
@@ -5879,6 +6005,9 @@ class EntropySolver:
         of the refused attempt. ``cmb_ledger`` holds the refused terms with the repeat's
         (or None) under ``'repeat'``.
 
+        An accepted-state range error restores the solution, initial entropy profile
+        and CMB ledger counts from the start of the call, with or without a surface lid.
+
         With the surface lid enabled, the hand-over time records the transfer to the mesh.
         If ``solve()`` raises, including on an interrupt or a failed repeat, the solver
         restores the solution, hand-over time (yr), reference temperature of the open part
@@ -5886,6 +6015,8 @@ class EntropySolver:
 
         Raises
         ------
+        AcceptedStateRangeError
+            When an accepted state violates a strict table limit or the rheology invariant.
         ValueError
             When the JAX CVODE factory disagrees with the initialised onset law or CMB
             rule, or uses a prescribed CMB flux with energy_balance.
@@ -5926,7 +6057,11 @@ class EntropySolver:
                 return
             if self._solution is not None:
                 self._solution.cmb_ledger_repeat = False
-        except BaseException:
+        except BaseException as exc:
+            if isinstance(exc, AcceptedStateRangeError):
+                self._solution = start
+                self._S0 = s0
+                self._cmb_ledger_counts = counts
             if _lid_slots(self):
                 self._solution = start
                 self._lid_handover_time = handover
@@ -6078,6 +6213,28 @@ class EntropySolver:
             )
         rtol = self.parameters.solver.rtol
 
+        def hand_over(t, y):
+            """Merge the lid of the state ``y`` into the top cell at time ``t`` [yr]."""
+            y_new, resid = self._lid_merge(y)
+            self._lid_handover_time = float(t)
+            logger.info(
+                'sub-grid lid handed over to the mesh at t=%.6e yr (merge residual %.2e)',
+                t,
+                resid,
+            )
+            return y_new
+
+        # A trigger passed before the call: hand over now, so that every start value below
+        # (tolerance, step limits, EOS floor) is that of the merged state.
+        y_start = self._S0
+        lid_hands_over = (
+            self._n_lid
+            and not self._lid_mush
+            and (self._lid_handover_armed() or self._lid_rheo is None)
+        )
+        if lid_hands_over and self._lid_root_value(start_time, y_start) >= 0.0:
+            y_start = hand_over(start_time, y_start)
+
         # Phase-aware atol: tight during crystallization, relaxed by 10 when fully solid
         # (sub-solidus rate-cap segments clamp it again, see _solve_cvode_segments).
         try:
@@ -6085,13 +6242,13 @@ class EntropySolver:
             if self._core_bc == 'gradient':
                 # Gradient mode: reconstruct S to compute phi0
                 n_basic = n_stag + 1
-                dSdr0 = self._S0[:n_basic]
-                S_surf0 = float(self._S0[n_basic])
+                dSdr0 = y_start[:n_basic]
+                S_surf0 = float(y_start[n_basic])
                 S0_block, _ = self._reconstruct_entropy(dSdr0, S_surf0)
             elif self._state_is_extended:
-                S0_block = self._S0[:n_stag]
+                S0_block = y_start[:n_stag]
             else:
-                S0_block = self._S0
+                S0_block = y_start
             phi0 = float(
                 np.asarray(self.entropy_eos.melt_fraction(self._P_stag_flat, S0_block)).mean()
             )
@@ -6213,40 +6370,32 @@ class EntropySolver:
                 and (near_liq or near_sol or in_mushy or below_solidus)
             ):
                 try:
-                    rho_stag_init = np.asarray(
-                        self.entropy_eos.density(self._P_stag_flat, S_arr_stag)
-                    ).ravel()
                     phi_stag_init = np.asarray(
                         self.entropy_eos.melt_fraction(self._P_stag_flat, S_arr_stag)
                     ).ravel()
-                    mass_stag_init = rho_stag_init * self._volume_flat
-                    mass_total_init = float(np.sum(mass_stag_init))
-                    if mass_total_init > 0.0:
-                        phi0_global = float(
-                            np.sum(mass_stag_init * phi_stag_init) / mass_total_init
-                        )
-                        T0_stag_init = None
-                        if temp_step_cap > 0.0:
-                            T0_stag_init = np.asarray(
-                                self.entropy_eos.temperature(self._P_stag_flat, S_arr_stag)
-                            ).ravel()
-                        phi_cap_anchor = {
-                            'cap_phi': phi_step_cap,
-                            'phi0_global': phi0_global,
-                            'phi0_cell': phi_stag_init,
-                            'cap_T': temp_step_cap,
-                            'T0_cell': T0_stag_init,
-                            'cap_S': entropy_step_cap,
-                            'S0_cell': S_arr_stag.copy(),
-                        }
-                        logger.debug(
-                            'step caps armed (CVODE rootfn): phi=%.3g, T=%.3g K, S=%.3g '
-                            'J/kg/K (global Φ0=%.4f)',
-                            phi_step_cap,
-                            temp_step_cap,
-                            entropy_step_cap,
-                            phi0_global,
-                        )
+                    phi0_global = float(np.average(phi_stag_init, weights=self._mass_flat))
+                    T0_stag_init = None
+                    if temp_step_cap > 0.0:
+                        T0_stag_init = np.asarray(
+                            self.entropy_eos.temperature(self._P_stag_flat, S_arr_stag)
+                        ).ravel()
+                    phi_cap_anchor = {
+                        'cap_phi': phi_step_cap,
+                        'phi0_global': phi0_global,
+                        'phi0_cell': phi_stag_init,
+                        'cap_T': temp_step_cap,
+                        'T0_cell': T0_stag_init,
+                        'cap_S': entropy_step_cap,
+                        'S0_cell': S_arr_stag.copy(),
+                    }
+                    logger.debug(
+                        'step caps armed (CVODE rootfn): phi=%.3g, T=%.3g K, S=%.3g '
+                        'J/kg/K (global Φ0=%.4f)',
+                        phi_step_cap,
+                        temp_step_cap,
+                        entropy_step_cap,
+                        phi0_global,
+                    )
                 except Exception as exc:
                     logger.warning(
                         'step-cap rootfn anchor failed (%s); proceeding without cap',
@@ -6272,7 +6421,7 @@ class EntropySolver:
                 level, refuse = _floor_start_level(
                     floor_w,
                     S_arr_stag,
-                    lambda: np.ravel(self._dSdt_single(start_time, self._S0))[: self._n_stag],
+                    lambda: np.ravel(self._dSdt_single(start_time, y_start))[: self._n_stag],
                     S_tab,
                     floor_margin,
                     end_time - start_time,
@@ -6343,7 +6492,7 @@ class EntropySolver:
         _state_scale = scales.state_scale
         _rhs_scale = scales.rhs_scale
 
-        S0_nd = (self._S0 - _offset) / _state_scale
+        S0_nd = (y_start - _offset) / _state_scale
         start_nd = start_time / t_ref
         end_nd = end_time / t_ref
         max_step_nd = max_step / t_ref if np.isfinite(max_step) else max_step
@@ -6385,27 +6534,14 @@ class EntropySolver:
         # Hand-over root of the sub-grid lid (nondimensional): the stagnant-lid isotherm of the
         # 'lid' closure, or the solidus of the top cell without the solid rheology.
         lid_g = None
-        if (
-            self._n_lid
-            and not self._lid_mush
-            and (self._lid_handover_armed() or self._lid_rheo is None)
-        ):
+        if lid_hands_over:
 
             def lid_g(t_nd, y_nd):
                 return self._lid_root_value(t_nd * t_ref, y_nd * _state_scale + _offset)
 
             def lid_merge_nd(t_nd, y_nd):
-                y_new, resid = self._lid_merge(y_nd * _state_scale + _offset)
-                self._lid_handover_time = float(t_nd * t_ref)
-                logger.info(
-                    'sub-grid lid handed over to the mesh at t=%.6e yr (merge residual %.2e)',
-                    t_nd * t_ref,
-                    resid,
-                )
+                y_new = hand_over(t_nd * t_ref, y_nd * _state_scale + _offset)
                 return (y_new - _offset) / _state_scale
-
-            if lid_g(start_nd, S0_nd) >= 0.0:  # a trigger passed before the call: hand over now
-                S0_nd = lid_merge_nd(start_nd, S0_nd)
 
         # ── melt-fraction cap rootfn / event construction ──
         # Build the SUNDIALS rootfn (CVODE path) and the equivalent
@@ -6423,7 +6559,7 @@ class EntropySolver:
                 cap_kw = dict(
                     eos=self.entropy_eos,
                     P_stag=self._P_stag_flat,
-                    volume=self._volume_flat,
+                    cell_mass=self._mass_flat,
                     n_stag=self._n_stag,
                     phi0_global=a.get('phi0_global', 0.0),
                     cap=a.get('cap_phi', 0.0),
@@ -6570,28 +6706,42 @@ class EntropySolver:
                         'at rtol 1e-8',
                     )
 
-                def _rate_h(t_nd, y_nd):
+                def _rate_h(t_nd, y_nd, lowest=1.0):
+                    """Rate cap of a state [t_ref], at least ``lowest`` [yr]."""
                     try:
                         y = np.asarray(y_nd, dtype=float) * _state_scale + _offset
                         S = y[:n_s]
                         dSdt = np.asarray(self._dSdt_single(t_nd * t_ref, y)).ravel()[:n_s]
-                        rho = np.asarray(self.entropy_eos.density(self._P_stag_flat, S)).ravel()
                         h = _rate_phase_boundary_max_step(
                             np.append(S, S[0]),
                             np.append(dSdt, dSdt[0]),
                             rate_liq,
                             rate_sol,
-                            np.append(rho * self._volume_flat, 0.0),
+                            np.append(self._mass_flat, 0.0),
                             rate_delta,
+                            bounds=(0.0, 100.0),
                         )
+                        if not h > 0.0:
+                            raise ValueError('no finite rate')
+                        h = max(h, lowest)
                     except _RHS_FAULTS:
                         raise
                     except Exception as exc:
-                        logger.warning(
-                            'rate cap: dS/dt evaluation failed (%s); max_step 1 yr', exc
-                        )
-                        h = 1.0
+                        failed = f'rate cap: dS/dt evaluation failed ({exc}); max_step '
+                        if lowest:
+                            logger.warning(failed + '1 yr')
+                        else:  # read at every step of a raised limit
+                            self._warn_once('rate_between', failed + 'not raised')
+                        h = lowest
                     return h / t_ref
+
+                def _rate_h_between(t_nd, y_nd):
+                    """Rate cap without its lower bound; keeps the lid diagnostics of the solver."""
+                    lid = {n: v for n, v in vars(self).items() if n in _LID_DIAGNOSTICS}
+                    try:
+                        return _rate_h(t_nd, y_nd, lowest=0.0)
+                    finally:
+                        vars(self).update(lid)
 
                 def _rate_roots(y_nd, inside):
                     return _PhaseBoundarySegmentRoot(
@@ -6633,6 +6783,7 @@ class EntropySolver:
                         h_min=1.0 / t_ref,
                         eos_s_nd_bounds=eos_s_nd_bounds,
                         lid_merge=lid_merge_nd if lid_g is not None else None,
+                        rate_h=_rate_h_between,
                         lid_rootfn=lid_g,
                         **cvode_kw,
                     )
@@ -6653,7 +6804,15 @@ class EntropySolver:
                 with self._held_on_fault(last_accepted):
                     self._solution = _run(start_nd, S0_nd)
                     if self._solution.get('lid_handover'):
-                        self._solution = self._lid_handover(self._solution, _run, lid_merge_nd)
+
+                        def _run_rest(t0_nd, y0_nd):
+                            # too close to the end for a step: a zero-span solve keeps y0_nd
+                            left = end_nd - t0_nd > 1e-12 * abs(end_nd)
+                            return _run(t0_nd if left else end_nd, y0_nd)
+
+                        self._solution = self._lid_handover(
+                            self._solution, _run_rest, lid_merge_nd
+                        )
             stream.nodes.close()
             if stream.nodes.n:  # the nodes went to the stream
                 self._solution.pop('energy_trace', None)
@@ -6948,15 +7107,16 @@ class EntropySolver:
     def _eos_table_failure(
         self, sol, guard: TableGuard | None = None
     ) -> tuple[float, str] | None:
-        """Find the first cell entropy of a call outside the loaded EOS tables.
+        """Find the first cell or basic node outside the applicable EOS limits.
 
         The call's accepted and root-search states count.
 
-        A safety net with the rheology off, where a table lookup clamps to the table edge and the
-        run would go on at that edge temperature. It judges the global entropy range of the
-        tables, not the padded rows of a pressure column, and not the extrapolated basic nodes.
-        The rheology-on path raises at its own check. A call that does not advance (a floor
-        refusal, a zero span) and a run with constant properties are not judged.
+        The global range applies to staggered cells with a round-off allowance. In strict
+        mode, tables with masks also constrain solid and liquid states on both meshes at
+        the local pressure. Under prescribed flux a live lid shields a cold top node at
+        or below the lid base temperature unless the stress closure uses the node.
+        Phase-boundary lookups have a separate check.
+        Constant properties and calls without an advance skip the check.
 
         Parameters
         ----------
@@ -6969,14 +7129,19 @@ class EntropySolver:
         Returns
         -------
         tuple of (float, str), or None
-            Time [yr] of the first state outside and the failure message; None when every state
-            lies inside ``[S_min, S_max]`` of the tables, within ``_EOS_TABLE_TOL``, and for a
-            call the guard does not judge.
+            Time [yr] and message of the first global violation in non-strict mode.
+            None if all states pass or the guard does not apply.
+
+        Raises
+        ------
+        AcceptedStateRangeError
+            In strict mode, for a global violation or a local outer limit violation
+            on either mesh. The global check allows _EOS_TABLE_TOL, the local one round-off.
         """
         eos = self.entropy_eos
         if (
             eos is None
-            or self._rheology_enabled
+            or (self._rheology_enabled and not self.parameters.solver.strict_accepted_range)
             or self.parameters.phase_mixed.const_properties
             or sol.t.size < 2
             or not sol.t[-1] > sol.t[0]
@@ -6995,7 +7160,9 @@ class EntropySolver:
         cfg = self.parameters.solver
         check_eos_domain_mode(cfg.eos_domain_check)
         check_eos_domain_tolerance(cfg.eos_domain_tolerance_cells)
-        if cfg.eos_domain_check != 'off' and not self.parameters.phase_mixed.const_properties:
+        if (
+            cfg.eos_domain_check != 'off' or cfg.strict_accepted_range
+        ) and not self.parameters.phase_mixed.const_properties:
             _eos_domain_of(self.entropy_eos)
 
     def _eos_domain_check(self) -> DomainCheck | None:
@@ -7009,9 +7176,7 @@ class EntropySolver:
         if domain is None:
             return None
         tol = check_eos_domain_tolerance(cfg.eos_domain_tolerance_cells)
-        slots = EXTRA_STATE_SLOTS.get(self._core_bc, ())
-        k_cmb = self._n_stag + slots.index('dSdr_cmb') if 'dSdr_cmb' in slots else None
-        return DomainCheck(self, domain, tol, k_cmb)
+        return DomainCheck(self, domain, tol)
 
     def _eos_domain_failure(self, sol, check: DomainCheck | None = None) -> str | None:
         """Judge the EOS lookup points of a call's accepted states against the valid table window.
@@ -7121,8 +7286,8 @@ class EntropySolver:
         Returns
         -------
         dict[str, float | None]
-            ``F_int``, ``F_cmb``, ``Q_radio``, ``Q_tidal`` (live cell mass),
-            ``Q_radio_cons``, ``Q_tidal_cons`` (frozen structural mass) and
+            ``F_int``, ``F_cmb``, ``Q_radio``, ``Q_tidal``, ``Q_radio_cons``,
+            ``Q_tidal_cons`` (the ``cons`` pair repeats the other one) and
             ``solver_residual`` are node integrals [J]; ``state_heat`` [J] is the heat
             content change from the start and end states alone; ``F_cmb_step_avg`` is
             ``F_cmb`` divided by ``A_cmb`` and the call duration [W/m^2]. Without an
@@ -7298,18 +7463,10 @@ class EntropySolver:
             raise RuntimeError('No batch step powers callable available')
         from aragog.jax.solver import StepPowersAux
 
-        vol = self._volume_flat
         r_basic = self._r_basic_flat
         A_int = 4.0 * np.pi * float(r_basic[-1]) ** 2
         A_cmb = 4.0 * np.pi * float(r_basic[0]) ** 2
-        mass_struct = np.asarray(self.evaluator.mesh.staggered_effective_density).ravel() * vol
-        aux = StepPowersAux(
-            A_int=A_int,
-            A_cmb=A_cmb,
-            volume=vol,
-            mass_struct=mass_struct,
-            P_stag=self._P_stag_flat,
-        )
+        aux = StepPowersAux(A_int=A_int, A_cmb=A_cmb)
         return np.asarray(batch_fn(t_pts, y_pts, aux=aux))
 
     def _lid_weight_now(self) -> float:
@@ -7336,19 +7493,6 @@ class EntropySolver:
             weights.append(self._lid_weight_now())
         return np.asarray(weights)
 
-    def _heated_mass(self, mass: npt.NDArray) -> npt.NDArray:
-        """``mass`` [kg] per cell as the RHS just evaluated heats it: with a live lid the top
-        cell holds its fluid part plus the lid mass. Without one it returns ``mass`` itself.
-        With ``mass`` at the table density, this equals the mass of the residual only where the
-        table density equals the phase density; in the mush the two differ."""
-        if not (self._n_lid and self._lid_active):
-            return mass
-        lid = self._lid_last
-        out = mass.copy()
-        out[-1] = out[-1] * lid.V_fluid / float(self._volume_flat[-1])
-        out[-1] += self._lid_area * lid.m_lid
-        return out
-
     def _step_powers(self, t_i: float, y_col: npt.NDArray) -> npt.NDArray:
         """Powers [W] at one solver state, for the per-call energy integrals.
 
@@ -7366,15 +7510,13 @@ class EntropySolver:
         -------
         ndarray, shape (7,)
             ``[-F_int A_int, F_cmb A_cmb, Q_radio, Q_tidal, Q_radio_cons, Q_tidal_cons,
-            solver residual]``: the boundary heat flows, the source powers with live
-            (``_heated_mass``) and frozen (structural) cell mass, and the entropy-equation
-            residual (LHS - RHS), which is machine-zero at every state; a non-zero value
-            flags a flux-divergence assembly bug.
+            solver residual]``: the boundary heat flows, the source powers (the ``cons`` pair
+            repeats the other one) and the entropy-equation residual (LHS - RHS), which is
+            machine-zero at every state; a non-zero value flags a flux-divergence assembly bug.
         """
-        vol, r_basic = self._volume_flat, self._r_basic_flat
+        r_basic = self._r_basic_flat
         A_int = 4.0 * np.pi * float(r_basic[-1]) ** 2
         A_cmb = 4.0 * np.pi * float(r_basic[0]) ** 2
-        mass_struct = np.asarray(self.evaluator.mesh.staggered_effective_density).ravel() * vol
 
         # The RHS at this accepted state applies the BCs, so the boundary fluxes read below
         # are the ones the entropy ODE saw. In the gradient layout the reconstruction is
@@ -7385,52 +7527,24 @@ class EntropySolver:
         p_int = -float(self.state._heat_flux[-1]) * A_int
         p_cmb = float(self.state._heat_flux[0]) * A_cmb
 
-        S_i = self._stag_entropy(y_col)
-        dens = self.entropy_eos if self.entropy_eos is not None else self._lid_props
-        mass_i = self._heated_mass(
-            np.asarray(dens.density(self._P_stag_flat, S_i)).ravel() * vol
-        )
-        heating_radio_i = np.asarray(self.state.heating_radio).ravel()
-        heating_tidal_i = np.asarray(self.state.heating_tidal).ravel()
-        Q_radio_i = float(np.dot(heating_radio_i, mass_i))
-        Q_tidal_i = float(np.dot(heating_tidal_i, mass_i))
-        # Frozen-mass variants for the conservation-grade budget
-        Q_radio_cons_i = float(np.dot(heating_radio_i, mass_struct))
-        Q_tidal_cons_i = float(np.dot(heating_tidal_i, mass_struct))
+        mass = self._mass_flat
+        Q_radio = float(np.dot(self.state.heating_radio, mass))
+        Q_tidal = float(np.dot(self.state.heating_tidal, mass))
 
-        # The LHS uses the capacitance (rho_phase * T) and phase density the RHS used; the
-        # hard-masked table density (eos.density) would leave a spurious residual of up to
-        # ~1e23 J in the phase-transition band.
-        cap_i = np.asarray(self.state.capacitance_staggered()).ravel()
+        cap_i = self.state.capacitance_staggered()
         T_phase_i = np.asarray(self.state.phase_staggered.temperature()).ravel()
-        # The RHS adds heating as ``H / max(T, 1)``, so the source powers are weighted by
-        # ``rho_phase * T / max(T, 1) * V`` to keep the identity exact at the T floor.
-        heat_mass_i = (
-            np.asarray(self.state.phase_staggered.density()).ravel()
-            * vol
-            * (T_phase_i / np.maximum(T_phase_i, 1.0))
-        )
-        lid_power = None
+        vol, lid_power = self._volume_flat, 0.0
         if self._n_lid and self._lid_active:
-            # fluid part of the top cell, the lid energy and the mass the lid takes from it
+            # the fluid part of the top cell and the lid energy net of the fluid it takes
             lid = self._lid_last
-            vol = vol.copy()
-            vol[-1] = lid.V_fluid
-            heat_mass_i[-1] *= lid.V_fluid / float(self._volume_flat[-1])
-            heat_mass_i = np.r_[heat_mass_i, self._lid_area * lid.m_lid]
-            heating_radio_i = np.r_[heating_radio_i, heating_radio_i[-1]]
-            heating_tidal_i = np.r_[heating_tidal_i, heating_tidal_i[-1]]
-            r = lid.rates
-            lid_power = self._lid_area * (r.dE - lid.H_f * r.ddelta)
-        lhs_i = float(np.sum(cap_i * dSdt_stag_i * vol))
-        if lid_power is not None:
-            lhs_i += lid_power
-        Q_radio_resid = float(np.dot(heating_radio_i, heat_mass_i))
-        Q_tidal_resid = float(np.dot(heating_tidal_i, heat_mass_i))
-        rhs_i = p_int + p_cmb + Q_radio_resid + Q_tidal_resid
-        return np.array(
-            [p_int, p_cmb, Q_radio_i, Q_tidal_i, Q_radio_cons_i, Q_tidal_cons_i, lhs_i - rhs_i]
-        )
+            vol = np.r_[vol[:-1], lid.V_fluid]
+            lid_power = self._lid_area * (lid.rates.dE - lid.H_f * lid.rates.ddelta)
+        lhs_i = float(np.sum(cap_i * dSdt_stag_i * vol)) + lid_power
+        # The RHS adds heating as ``H / max(T, 1)``; the weight keeps the identity at the floor.
+        heat_mass = mass * (T_phase_i / np.maximum(T_phase_i, 1.0))
+        source = self.state.heating_radio + self.state.heating_tidal
+        rhs_i = p_int + p_cmb + float(np.dot(source, heat_mass))
+        return np.array([p_int, p_cmb, Q_radio, Q_tidal, Q_radio, Q_tidal, lhs_i - rhs_i])
 
     def _check_shell_base(self, budget, t_core, layer_base) -> None:
         """Refuse an inner core that reaches the shell base, and warn once when the layer base
@@ -7459,20 +7573,18 @@ class EntropySolver:
     def _step_heat_content(self, S0_stag, Sf_stag, n_quad: int | None = None) -> float:
         """Entropy-transported heat content change over one solver call [J].
 
-        Evaluates ``Sum_i V_i integral_{S0_i}^{Sf_i} rho(P_i, S) T(P_i, S) dS``
-        by trapezoidal quadrature over each staggered cell's entropy path,
-        reading density and temperature directly from the EOS. This is the
-        Lagrangian heat content the entropy ODE transports (capacitance
-        ``rho * T``), so its cumulative sum is the state side of the coupler's
-        conservation budget. It is evaluated from the start- and end-of-call
-        states alone, independently of the integration trajectory, so a
-        mismatch against the boundary-flux and source budget is a genuine
-        frame-consistency diagnostic rather than a restatement of the
-        divergence telescoping. The quadrature reads the hard-masked table
-        density, which differs slightly from the tanh-blended phase density in
-        the capacitance, so the coupler residual closes to roughly a percent
-        of the cumulative cooling, not to machine precision; the
-        machine-precision check is the entropy-ODE solver residual.
+        Evaluates ``Sum_i m_i integral_{S0_i}^{Sf_i} T(P_i, S) dS`` with the
+        cell masses ``m_i`` by trapezoidal quadrature over each staggered
+        cell's entropy path, reading temperature directly from the EOS. This
+        is the heat content the entropy ODE transports, so its cumulative sum
+        is the state side of the coupler's conservation budget. It is
+        evaluated from the start- and end-of-call states alone, independently
+        of the integration trajectory, so a mismatch against the boundary-flux
+        and source budget is a frame-consistency diagnostic rather than a
+        restatement of the divergence telescoping. The quadrature reads the
+        hard-masked table temperature, which differs slightly from the
+        tanh-blended temperature in the capacitance; the machine-precision
+        check is the entropy-ODE solver residual.
 
         Enthalpy is deliberately not used: the two-phase EOS specific enthalpy
         does not satisfy ``dh = T dS`` across the mushy zone, so an enthalpy
@@ -7500,13 +7612,13 @@ class EntropySolver:
         if eos is None and not const:
             return 0.0
         P = np.asarray(self._P_stag_flat, dtype=float).ravel()
-        vol = np.asarray(self._volume_flat, dtype=float).ravel()
+        mass = self._mass_flat
         S0 = np.asarray(S0_stag, dtype=float).ravel()
         Sf = np.asarray(Sf_stag, dtype=float).ravel()
-        n = min(P.size, vol.size, S0.size, Sf.size)
-        P, vol, S0, Sf = P[:n], vol[:n], S0[:n], Sf[:n]
+        n = min(P.size, mass.size, S0.size, Sf.size)
+        P, mass, S0, Sf = P[:n], mass[:n], S0[:n], Sf[:n]
         if const:
-            return float(np.sum((self._lid_W(Sf) - self._lid_W(S0)) * vol))
+            return float(np.sum((self._lid_W(Sf) - self._lid_W(S0)) * self._volume_flat[:n]))
         dS = Sf - S0
         if n_quad is None:
             n_quad = 512 if getattr(self, '_core_bc', None) == 'core_module' else 16
@@ -7515,8 +7627,7 @@ class EntropySolver:
         # One EOS call over every (point, cell) pair: the per-call overhead dominates.
         S_q = (S0 + w[:, None] * dS).ravel()
         P_q = np.broadcast_to(P, (nq, n)).ravel()
-        rho = np.asarray(eos.density(P_q, S_q)).ravel()
-        integrand = (rho * np.asarray(eos.temperature(P_q, S_q)).ravel()).reshape(nq, n)
+        integrand = np.asarray(eos.temperature(P_q, S_q)).reshape(nq, n)
         # Trapezoidal weights over the unit interval; integral over S is the
         # path integral over w in [0, 1] scaled by the cell entropy change.
         dw = 1.0 / (nq - 1)
@@ -7524,7 +7635,7 @@ class EntropySolver:
         weights[0] *= 0.5
         weights[-1] *= 0.5
         cell_int = (weights[:, None] * integrand).sum(axis=0) * dS
-        return float(np.sum(cell_int * vol))
+        return float(np.sum(cell_int * mass))
 
     def write_netcdf(
         self,
@@ -7740,15 +7851,13 @@ class EntropySolver:
         if eos is not None:
             T_stag = np.asarray(eos.temperature(P_stag, S_final)).ravel()
             phi_stag = np.asarray(eos.melt_fraction(P_stag, S_final)).ravel()
-            rho_stag = np.asarray(eos.density(P_stag, S_final)).ravel()
         else:
-            # const_properties: analytical T, phi=0 when rheology.enabled else 1, rho=const
+            # const_properties: analytical T, phi=0 when rheology.enabled else 1
             pm = self.parameters.phase_mixed
             T_stag = pm.const_T_ref * np.exp((S_final - pm.const_S_ref) / pm.const_Cp)
             phi_stag = (
                 np.zeros_like(S_final) if self._rheology_enabled else np.ones_like(S_final)
             )
-            rho_stag = np.full_like(S_final, pm.const_rho)
 
         # Refresh the state at the final entropy through the RHS, so the boundary
         # fluxes are the ones the integrator applied; core_module zeroes the gradient
@@ -7832,16 +7941,12 @@ class EntropySolver:
         _check_separation_sign(
             jgrav_b, rho_solid_b - rho_melt_b, ph._separation_viscosity, ph._separation_buoyancy
         )
+        check_no_missing_phase(self.state._mass_flux, self.state._phi_sep_stag)
+        self._check_separation_law(self.state._eta_eff_basic)
         self._check_rheology_invariants()
 
-        # Scalar quantities. M_mantle is the structural mass between the CMB
-        # and the surface from the EOS mass integral, not the PALEOS rho_stag
-        # used just below for per-cell output.
-        mesh = self.evaluator.mesh
-        M_mantle = float(
-            np.diff(mesh.eos.get_mass_within_radii(self._r_basic_flat[[0, -1]]))[0]
-        )
-        mass_stag = rho_stag * vol  # PALEOS density for per-cell output
+        mass_stag = self._mass_flat.copy()
+        M_mantle = float(mass_stag.sum())
         # T_magma = top basic-node temperature at the outer boundary (SPIDER's
         # atmosphere/temperature_surface); with the mush base and a live lid, the blend
         # w T_b + (1 - w) max(T_node, T_b), the melt side of the crust that outgassing reads.
@@ -7865,22 +7970,9 @@ class EntropySolver:
         # grid, with a flag set when it exceeds the configured limit or
         # when any sampled core temperature is non-finite.
         tcore_change_max, tcore_change_exceeded = self._core_temperature_excursion(sol)
-        # Mass-weighted melt fraction = M_mantle_liquid / M_mantle.
-        # MUST be mass-weighted, not volume-weighted, when
-        # ``mass_coordinates = true``: the mesh is uniform in mass
-        # coordinate, so deep high-density cells span small radial
-        # intervals and have small volumes while surface low-density
-        # cells are large. During bottom-up crystallisation the
-        # surface stays liquid longest, so volume-weighted Phi stays
-        # anchored near the surface value while the actual mantle has
-        # crystallised, freezing the helpfile Phi and breaking
-        # PROTEUS's stop-criterion + structure-update bookkeeping.
-        # Matches the rootfn formula bit-for-bit.
-        cell_mass_total = float(np.sum(mass_stag))
-        if cell_mass_total > 0.0:
-            Phi_global = float(np.sum(phi_stag * mass_stag) / cell_mass_total)
-        else:
-            Phi_global = float(np.mean(phi_stag))
+        # Mass-weighted, as a volume weight follows the large light cells at the surface, which
+        # stay liquid longest: PROTEUS stops and updates the structure on this value.
+        Phi_global = float(np.sum(phi_stag * mass_stag) / M_mantle)
 
         # Rheological front depth. ``phi_basic_stag_interp`` is the
         # staggered-phi interpolated to basic nodes -- distinct from the
@@ -7914,11 +8006,7 @@ class EntropySolver:
         E_th = float(np.sum(mass_stag * Cp_stag * T_stag))
 
         # Effective heat capacity (mass-weighted mean Cp)
-        Cp_eff = (
-            float(np.sum(mass_stag * Cp_stag)) / cell_mass_total
-            if cell_mass_total > 0.0
-            else float('nan')
-        )
+        Cp_eff = float(np.sum(mass_stag * Cp_stag)) / M_mantle
 
         # EOS-consistent mantle integrated enthalpy [J]. Falls back
         # to NaN when no entropy EOS is loaded (e.g. const_properties
@@ -7928,16 +8016,8 @@ class EntropySolver:
             from aragog.output.diagnostics import total_enthalpy
 
             E_state = total_enthalpy(eos, P_stag, S_final, mass_stag)
-            # Conservation-grade integrated enthalpy with FROZEN
-            # structural mass per shell. Same enthalpy table, but the
-            # mass weighting matches the entropy ODE's frame so that
-            # d/dt[E_state_cons] equals the divergence-of-flux budget
-            # (with frozen-mass Q_*_cons) to numerical precision.
-            mass_struct_stag = np.asarray(mesh.staggered_effective_density).ravel() * vol
-            E_state_cons = total_enthalpy(eos, P_stag, S_final, mass_struct_stag)
         else:
             E_state = float('nan')
-            E_state_cons = float('nan')
 
         # The mean CMB flux is positive out of the core. Only a successful call
         # without an integral uses the local flux. A failed call keeps NaN.
@@ -7949,9 +8029,8 @@ class EntropySolver:
         # energy balance dE/dt = -F_int*A_int + F_cmb*A_cmb + Q_radio +
         # Q_tidal. Each per-source heating array is in W/kg at staggered
         # nodes; mass-weighting recovers the total power.
-        mass_heated = self._heated_mass(mass_stag)
-        Q_radio_total = float(np.dot(np.asarray(self.state.heating_radio).ravel(), mass_heated))
-        Q_tidal_total = float(np.dot(np.asarray(self.state.heating_tidal).ravel(), mass_heated))
+        Q_radio_total = float(np.dot(self.state.heating_radio, mass_stag))
+        Q_tidal_total = float(np.dot(self.state.heating_tidal, mass_stag))
 
         # Volumetric melt fraction (porosity-based)
         if eos is not None:
@@ -7974,7 +8053,7 @@ class EntropySolver:
 
         # Heating flux
         area_surf = 4 * np.pi * float(r_basic[-1]) ** 2
-        F_heat_total = float(np.dot(heating, mass_heated)) / area_surf
+        F_heat_total = float(np.dot(heating, mass_stag)) / area_surf
 
         shell = self._core_shell()
         if shell is not None:
@@ -7986,12 +8065,12 @@ class EntropySolver:
             S_final=S_final,
             T_stag=T_stag,
             phi_stag=phi_stag,
-            rho_stag=rho_stag,
+            rho_stag=self.state.cell_density.copy(),
             visc_stag=visc_stag,
             P_stag=P_stag,
             r_basic=r_basic,
             r_stag=r_stag,
-            vol=vol,
+            vol=vol.copy(),
             mass_stag=mass_stag,
             heat_flux=heat_flux,
             heating=heating,
@@ -8007,7 +8086,7 @@ class EntropySolver:
             RF_depth=RF_depth,
             E_th=E_th,
             E_state=E_state,
-            E_state_cons=E_state_cons,
+            E_state_cons=E_state,
             Cp_eff=Cp_eff,
             F_heat_total=F_heat_total,
             F_cmb=F_cmb,
@@ -8026,11 +8105,6 @@ class EntropySolver:
             step_dE_Q_radio_cons_J=step_integrals['Q_radio_cons'],
             step_dE_Q_tidal_cons_J=step_integrals['Q_tidal_cons'],
             step_solver_residual_J=step_integrals['solver_residual'],
-            # state_heat is the conservation-budget state term (Sum rho T dS);
-            # compression is an informational PdV diagnostic from the preceding
-            # structure re-solve, deliberately kept out of the predicted energy
-            # to avoid double-counting the same work (see the SolverOutput field
-            # comments and docs/Explanations/energy_diagnostics.md).
             step_dE_compression_J=float(getattr(self, '_last_compression_J', 0.0)),
             step_dE_state_heat_J=step_integrals['state_heat'],
             dt_actual=float(sol.t[-1] - sol.t[0]),

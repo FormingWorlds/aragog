@@ -48,15 +48,17 @@ python refined.py
 The two runs take about 100 s together on one core. The script prints
 
 ```text
-top cell  10866.6 m: status 0, surface flux 1.4383e+05 W/m^2, T_magma 1262.7 K
-top cell   1000.0 m: status 0, surface flux 1.4530e+05 W/m^2, T_magma 1265.9 K
+top cell  10866.6 m: status 0, surface flux 2.4298e+05 W/m^2, T_magma 1439.2 K
+top cell   1000.0 m: status 0, surface flux 1.9689e+05 W/m^2, T_magma 1365.6 K
 ```
 
 ## 2. Read the result
 
 The first line is the uniform mesh: in mass-coordinate mode its top cell is 10.9 km, thicker than the 10.1 km radial average. The second line has the 1 km top cell that the config sets. Both runs end with status 0.
 
-After 100 years the surface heat flux on the refined mesh is 1.0 % higher than on the uniform mesh, and the surface temperature `T_magma` is 3.2 K higher. The top cell changes the result, so a run with a thin top cell is not the same model as the uniform run. Which top cell is thin enough is the question of the convergence study on the [Validation page](../Validation/mesh_refinement.md).
+The surface radiates $F = \sigma\,(T^4 - 273^4)$, so the flux depends strongly on the time at which the surface freezes. On the uniform mesh the surface is at its solidus, 1439 K, after 100 years. The mass of the cells sets this time: the structure gives the mantle 19 % more mass than the density of the entropy tables, and the top cell 16 %. With the table density as the mass of the cells, the surface would pass its solidus between 71 and 82 years and end at 1263 K, with a flux of 1.438e5 W/m².
+
+After 100 years the surface heat flux on the refined mesh is 19 % lower than on the uniform mesh, and the surface temperature `T_magma` is 73.6 K lower. The top cell changes the result, so a run with a thin top cell is not the same model as the uniform run. Which top cell is thin enough is the question of the convergence study on the [Validation page](../Validation/mesh_refinement.md).
 
 ## 3. Set the cell in a config file
 

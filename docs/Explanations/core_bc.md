@@ -417,7 +417,7 @@ $$
 \left(\frac{\partial T}{\partial S}\right)_P = s_b\, \frac{T_\text{liq} - T_\text{sol}}{S_\text{liq} - S_\text{sol}} + (1 - s_b)\, \frac{T_\text{single}}{c_p^\text{single}} + (T_\text{mix} - T_\text{single})\, \frac{\partial s_b}{\partial S}
 $$
 
-The first term acts only from the solidus to the liquidus and the second, the pure-phase slope $T/c_p$, only outside them. The last, the change of the weight, acts only in the smoothing bands, a few `matprop_smooth_width` wide on both sides of the solidus and the liquidus. On the test tables at the CMB pressure of 145.7 GPa with the default width 0.01, the slope is the mush slope from $g = 0.1$ to $0.9$ and $T/c_p$ at $g \le -0.1$ and $g \ge 1.1$ ($g$ the melt coordinate, 0 at the solidus and 1 at the liquidus).
+The first term acts only between the solidus and the liquidus and the second, the pure-phase slope $T/c_p$, only outside them. Exactly on a boundary, with a positive blend width, the second acts ([slopes on the solidus and the liquidus](phase_transitions.md#slopes-in-entropy-on-the-solidus-and-the-liquidus)). The last, the change of the weight, acts only in the smoothing bands, a few `matprop_smooth_width` wide on both sides of the solidus and the liquidus. On the test tables at the CMB pressure of 145.7 GPa with the default width 0.01, the slope is the mush slope from $g = 0.1$ to $0.9$ and $T/c_p$ at $g \le -0.1$ and $g \ge 1.1$ ($g$ the melt coordinate, 0 at the solidus and 1 at the liquidus).
 
 The heat capacity of the blend does not give this slope in the mush. There it is $c_p = T_\text{avg} (S_\text{liq} - S_\text{sol})/(T_\text{liq} - T_\text{sol})$, with $T_\text{avg}$ the mean of the solidus and liquidus temperatures. With $c_p/T$ the node would cool at $T_\text{avg}/T$ of the core rate. For $T_\text{sol} = 4000$ K, $T_\text{liq} = 5600$ K and a melt coordinate of 0.85 (0 at the solidus, 1 at the liquidus; the melt fraction in the mush), $T = 5360$ K, and the node cools at 0.90 of the core rate.
 
@@ -623,7 +623,7 @@ Two smoke tests hold the residual:
 - `test_a_hot_core_call_closes_its_heat_to_1e_minus_6` holds a 10-yr call, in which the core cools by about $10^{-5}$ K, to a residual below $10^{-6}$.
 - `test_core_module_core_cools_through_the_boundary_layer_and_closes_its_energy` has a core that cools by about 1.3 K over a partly molten base. It holds the residual below $10^{-6}$ and the core heat change equal to the `heat_content` difference to $10^{-6}$.
 
-The mantle heat change (`step_dE_state_heat_J`) integrates $\rho T\, dS$ along the entropy path of each cell. It uses a trapezoid rule, in one EOS call for all points and cells. In `core_module` the rule has 512 points, because $\rho T$ has a kink at the solidus and a coarse uniform rule aliases over it on fine meshes. The other modes use 16 points.
+The mantle heat change (`step_dE_state_heat_J`) integrates $m T\, dS$ along the entropy path of each cell, with $m$ the cell mass. It uses a trapezoid rule, in one EOS call for all points and cells. In `core_module` the rule has 512 points, because $T$ has a kink at the solidus and a coarse uniform rule aliases over it on fine meshes. The other modes use 16 points.
 
 **Where this is checked.** [Core ledger closure](../Validation/core.md#core-ledger-closure) and [a CVODE solve across the inner-core onset](../Validation/core.md#9-a-cvode-solve-across-the-inner-core-onset).
 

@@ -60,17 +60,17 @@ def _make_energy(**overrides):
 def _build_synthetic_eos_and_state(n_stag=8, phi_uniform=0.6):
     """Synthetic EOS + state: every cell at melt fraction ``phi_uniform``.
 
-    Uses uniform density and unit volume per cell so mass weighting
+    Uses equal cell masses so mass weighting
     reduces to simple averaging. Returns
-    (eos_mock, P_stag, volume, n_stag, S_stag, phi_global).
+    (eos_mock, P_stag, cell_mass, n_stag, S_stag, phi_global).
     """
     eos = MagicMock()
     eos.density.return_value = np.full(n_stag, 4000.0)
     eos.melt_fraction.return_value = np.full(n_stag, phi_uniform)
     P_stag = np.linspace(1.0e9, 1.4e11, n_stag)
-    volume = np.full(n_stag, 1.0e18)
+    cell_mass = np.full(n_stag, 4.0e21)
     S_stag = np.full(n_stag, 3000.0)
-    return eos, P_stag, volume, n_stag, S_stag, float(phi_uniform)
+    return eos, P_stag, cell_mass, n_stag, S_stag, float(phi_uniform)
 
 
 # ──────────────────────────────────────────────────────────────────────
@@ -206,13 +206,13 @@ def test_rootfn_g_at_anchor_state_equals_cap():
     g = cap − |Φ_global(t) − Φ_global(start)|. Evaluated at the
     initial state, ΔΦ_global = 0 so g equals cap exactly.
     """
-    eos, P_stag, volume, n_stag, S_stag, phi0 = _build_synthetic_eos_and_state()
+    eos, P_stag, cell_mass, n_stag, S_stag, phi0 = _build_synthetic_eos_and_state()
     cap = 0.07
     state_scale = np.ones(n_stag, dtype=float)
     rootfn = _PhiCapRootFunction(
         eos=eos,
         P_stag=P_stag,
-        volume=volume,
+        cell_mass=cell_mass,
         n_stag=n_stag,
         phi0_global=phi0,
         cap=cap,
@@ -236,14 +236,14 @@ def test_rootfn_g_drops_with_phi_change():
     the second evaluate() sees ΔΦ_global = 0.04. With cap = 0.07
     the rootfn returns g[0] = 0.07 − 0.04 = 0.03.
     """
-    eos, P_stag, volume, n_stag, S_stag, phi0 = _build_synthetic_eos_and_state(
+    eos, P_stag, cell_mass, n_stag, S_stag, phi0 = _build_synthetic_eos_and_state(
         phi_uniform=0.60,
     )
     cap = 0.07
     rootfn = _PhiCapRootFunction(
         eos=eos,
         P_stag=P_stag,
-        volume=volume,
+        cell_mass=cell_mass,
         n_stag=n_stag,
         phi0_global=phi0,
         cap=cap,
@@ -270,14 +270,14 @@ def test_rootfn_fires_when_change_exceeds_cap():
     CVODE detects sign changes; when g[0] crosses from positive to
     negative the integrator returns at the crossing.
     """
-    eos, P_stag, volume, n_stag, S_stag, phi0 = _build_synthetic_eos_and_state(
+    eos, P_stag, cell_mass, n_stag, S_stag, phi0 = _build_synthetic_eos_and_state(
         phi_uniform=0.60,
     )
     cap = 0.05
     rootfn = _PhiCapRootFunction(
         eos=eos,
         P_stag=P_stag,
-        volume=volume,
+        cell_mass=cell_mass,
         n_stag=n_stag,
         phi0_global=phi0,
         cap=cap,
@@ -306,14 +306,14 @@ def test_rootfn_uses_signed_cap_symmetric_around_anchor():
     transient warming of the mushy zone could push Φ_global above
     the anchor. The rootfn must trip in either direction.
     """
-    eos, P_stag, volume, n_stag, S_stag, phi0 = _build_synthetic_eos_and_state(
+    eos, P_stag, cell_mass, n_stag, S_stag, phi0 = _build_synthetic_eos_and_state(
         phi_uniform=0.50,
     )
     cap = 0.05
     rootfn = _PhiCapRootFunction(
         eos=eos,
         P_stag=P_stag,
-        volume=volume,
+        cell_mass=cell_mass,
         n_stag=n_stag,
         phi0_global=phi0,
         cap=cap,
@@ -342,7 +342,7 @@ def test_rootfn_rescales_nondim_y():
     of S_ref means y_phys = y_nd × S_ref. Verify the EOS is called
     with the scaled values.
     """
-    eos, P_stag, volume, n_stag, S_stag_phys, phi0 = _build_synthetic_eos_and_state()
+    eos, P_stag, cell_mass, n_stag, S_stag_phys, phi0 = _build_synthetic_eos_and_state()
     cap = 0.05
     S_ref = 2993.025
     state_scale = np.full(n_stag, S_ref)
@@ -351,7 +351,7 @@ def test_rootfn_rescales_nondim_y():
     rootfn = _PhiCapRootFunction(
         eos=eos,
         P_stag=P_stag,
-        volume=volume,
+        cell_mass=cell_mass,
         n_stag=n_stag,
         phi0_global=phi0,
         cap=cap,
@@ -360,7 +360,7 @@ def test_rootfn_rescales_nondim_y():
     g = np.zeros(1)
     rootfn.evaluate(0.0, S_stag_nd, g)
     # The EOS must have been called with PHYSICAL S, not nondim
-    args = eos.density.call_args[0]
+    args = eos.melt_fraction.call_args[0]
     np.testing.assert_allclose(args[1], S_stag_phys)
 
 
@@ -373,12 +373,12 @@ def test_rootfn_evaluate_swallows_eos_exceptions():
     if not _CV_ROOTFN_AVAILABLE:
         pytest.skip('CVODE root callback unavailable')
     eos = MagicMock()
-    eos.density.side_effect = RuntimeError('synthetic EOS failure')
+    eos.melt_fraction.side_effect = RuntimeError('synthetic EOS failure')
     cap = 0.05
     rootfn = _PhiCapRootFunction(
         eos=eos,
         P_stag=np.linspace(1e9, 1e11, 8),
-        volume=np.ones(8),
+        cell_mass=np.ones(8),
         n_stag=8,
         phi0_global=0.5,
         cap=cap,
@@ -401,11 +401,11 @@ def test_event_factory_returns_terminal_callable():
     solve_ivp uses these attributes to know that the event ends the
     integration and only fires on positive-to-negative crossings.
     """
-    eos, P_stag, volume, n_stag, _, phi0 = _build_synthetic_eos_and_state()
+    eos, P_stag, cell_mass, n_stag, _, phi0 = _build_synthetic_eos_and_state()
     event = _phi_cap_event_factory(
         eos=eos,
         P_stag=P_stag,
-        volume=volume,
+        cell_mass=cell_mass,
         n_stag=n_stag,
         phi0_global=phi0,
         cap=0.05,
@@ -422,7 +422,7 @@ def test_event_factory_value_matches_rootfn():
     anchor and subtract from the cap. Verifying parity prevents the
     two paths from drifting silently.
     """
-    eos, P_stag, volume, n_stag, S_stag, phi0 = _build_synthetic_eos_and_state(
+    eos, P_stag, cell_mass, n_stag, S_stag, phi0 = _build_synthetic_eos_and_state(
         phi_uniform=0.60,
     )
     cap = 0.05
@@ -430,7 +430,7 @@ def test_event_factory_value_matches_rootfn():
     event = _phi_cap_event_factory(
         eos=eos,
         P_stag=P_stag,
-        volume=volume,
+        cell_mass=cell_mass,
         n_stag=n_stag,
         phi0_global=phi0,
         cap=cap,
@@ -459,7 +459,6 @@ def test_source_anchors_cap_to_phi_global_at_start():
     src = (REPO_ROOT / 'solver' / 'entropy_solver.py').read_text()
     assert 'phi0_global' in src
     assert 'self.entropy_eos.melt_fraction' in src
-    assert 'self.entropy_eos.density' in src
     # The anchor is built ONCE per solve before the rootfn is wired,
     # not re-evaluated inside the rootfn.
     assert 'phi_cap_anchor' in src
@@ -555,30 +554,20 @@ def test_source_phi_global_is_mass_weighted_in_get_state():
     assert 'np.dot(phi_stag, vol) / np.sum(vol)' not in block
 
 
-def test_source_phi_global_matches_rootfn_formula():
-    """SolverOutput.Phi_global and rootfn.evaluate use the same metric.
-
-    If they diverge, the rootfn fires at one Phi_global definition
-    while PROTEUS reports a different one, leading to bookkeeping
-    inconsistency. Both must use mass weighting so the cap and
-    PROTEUS stop logic see the same state.
-    """
-    src = (REPO_ROOT / 'solver' / 'entropy_solver.py').read_text()
-    # Both compute Σ(mass * phi) / Σ(mass) over staggered cells.
-    rootfn_block = re.search(
-        r'class _PhiCapRootFunction[\s\S]+?(?=\n\ndef |\nclass )',
-        src,
-    )
-    get_state_block = re.search(
-        r'def get_state\(self\)[\s\S]+?return SolverOutput',
-        src,
-    )
-    assert rootfn_block is not None and get_state_block is not None
-    # Both blocks reference mass-weighting of phi.
-    assert 'mass * phi' in rootfn_block.group(0).replace(
-        ' ', ''
-    ) or 'mass*phi' in rootfn_block.group(0).replace(' ', '')
-    assert 'phi_stag*mass_stag' in get_state_block.group(0).replace(' ', '')
+def test_the_rootfn_and_the_event_weigh_the_melt_fraction_by_cell_mass():
+    """The global melt fraction of both step-cap forms is ``sum(m phi) / sum(m)``, the quantity
+    of ``SolverOutput.Phi_global``; an unweighted mean gives another margin."""
+    phi, mass = np.array([0.1, 0.4, 0.9]), np.array([1.0e24, 2.0e24, 5.0e24])
+    eos = MagicMock()
+    eos.melt_fraction.return_value = phi
+    args = dict(eos=eos, P_stag=np.ones(3), cell_mass=mass, n_stag=3, phi0_global=0.6)
+    args |= dict(cap=0.2, state_scale=np.ones(3))
+    expected = 0.2 - (0.1 + 0.8 + 4.5) / 8.0 + 0.6
+    assert abs(expected - (0.2 - abs(phi.mean() - 0.6))) > 0.03
+    assert _phi_cap_event_factory(**args)(0.0, np.ones(3)) == pytest.approx(expected, rel=1e-12)
+    g = np.zeros(1)
+    assert _PhiCapRootFunction(**args).evaluate(0.0, np.ones(3), g) == 0
+    assert g[0] == pytest.approx(expected, rel=1e-12)
 
 
 def test_solver_output_docstring_says_mass_weighted():
@@ -890,14 +879,14 @@ def test_rootfn_per_cell_catches_single_deep_cell_crossing():
 
     Crystallisation onset has the bottom cell go fully molten to fully
     solid in one step while every other cell stays molten. With uniform
-    density and unit volume the mass-weighted global melt fraction moves
+    cell masses the mass-weighted global melt fraction moves
     by only ``1/N`` (here 1/32 = 0.031 vs cap 0.05), which on its own is
     below the cap, while the per-cell guard sees a unit swing. The
     discrimination guard asserts the two verdicts differ by far more than
     rounding, so the test fails if the per-cell term is dropped.
     """
     n_stag = 32
-    eos, P_stag, volume, n_stag, S_stag, _ = _build_synthetic_eos_and_state(
+    eos, P_stag, cell_mass, n_stag, S_stag, _ = _build_synthetic_eos_and_state(
         n_stag=n_stag, phi_uniform=1.0
     )
     cap = 0.05
@@ -911,7 +900,7 @@ def test_rootfn_per_cell_catches_single_deep_cell_crossing():
     rootfn_pc = _PhiCapRootFunction(
         eos=eos,
         P_stag=P_stag,
-        volume=volume,
+        cell_mass=cell_mass,
         n_stag=n_stag,
         phi0_global=1.0,
         cap=cap,
@@ -925,7 +914,7 @@ def test_rootfn_per_cell_catches_single_deep_cell_crossing():
     rootfn_global = _PhiCapRootFunction(
         eos=eos,
         P_stag=P_stag,
-        volume=volume,
+        cell_mass=cell_mass,
         n_stag=n_stag,
         phi0_global=1.0,
         cap=cap,
@@ -948,7 +937,7 @@ def test_event_factory_per_cell_mirrors_rootfn():
     event factory is caught even when CVODE is unavailable.
     """
     n_stag = 32
-    eos, P_stag, volume, n_stag, S_stag, _ = _build_synthetic_eos_and_state(
+    eos, P_stag, cell_mass, n_stag, S_stag, _ = _build_synthetic_eos_and_state(
         n_stag=n_stag, phi_uniform=1.0
     )
     cap = 0.05
@@ -959,7 +948,7 @@ def test_event_factory_per_cell_mirrors_rootfn():
     ev_pc = _phi_cap_event_factory(
         eos,
         P_stag,
-        volume,
+        cell_mass,
         n_stag,
         1.0,
         cap,
@@ -967,7 +956,7 @@ def test_event_factory_per_cell_mirrors_rootfn():
         phi0_per_cell=np.full(n_stag, 1.0),
     )
     ev_global = _phi_cap_event_factory(
-        eos, P_stag, volume, n_stag, 1.0, cap, np.ones(n_stag), phi0_per_cell=None
+        eos, P_stag, cell_mass, n_stag, 1.0, cap, np.ones(n_stag), phi0_per_cell=None
     )
     val_pc = ev_pc(1.0, S_stag)
     val_global = ev_global(1.0, S_stag)
@@ -998,7 +987,7 @@ def test_rootfn_temperature_cap_catches_jump_phi_cap_misses():
     n_stag = 8
     eos = MagicMock()
     P_stag = np.linspace(1.0e9, 1.4e11, n_stag)
-    volume = np.full(n_stag, 1.0e18)
+    cell_mass = np.full(n_stag, 4.0e21)
     S_stag = np.full(n_stag, 3000.0)
     T0 = np.full(n_stag, 6000.0)
     eos.temperature.return_value = T0 - 500.0  # 500 K drop, no phi change
@@ -1006,7 +995,7 @@ def test_rootfn_temperature_cap_catches_jump_phi_cap_misses():
     rootfn_T = _PhiCapRootFunction(
         eos=eos,
         P_stag=P_stag,
-        volume=volume,
+        cell_mass=cell_mass,
         n_stag=n_stag,
         phi0_global=0.0,
         cap=0.0,
@@ -1021,7 +1010,7 @@ def test_rootfn_temperature_cap_catches_jump_phi_cap_misses():
     rootfn_off = _PhiCapRootFunction(
         eos=eos,
         P_stag=P_stag,
-        volume=volume,
+        cell_mass=cell_mass,
         n_stag=n_stag,
         phi0_global=0.0,
         cap=0.0,
@@ -1090,7 +1079,7 @@ def test_rootfn_binding_cap_names_temperature_when_it_fires():
     n_stag = 8
     eos = MagicMock()
     P_stag = np.linspace(1.0e9, 1.4e11, n_stag)
-    volume = np.full(n_stag, 1.0e18)
+    cell_mass = np.full(n_stag, 4.0e21)
     S_stag = np.full(n_stag, 3000.0)
     T0 = np.full(n_stag, 6000.0)
     eos.temperature.return_value = T0 - 500.0
@@ -1098,7 +1087,7 @@ def test_rootfn_binding_cap_names_temperature_when_it_fires():
     rootfn = _PhiCapRootFunction(
         eos=eos,
         P_stag=P_stag,
-        volume=volume,
+        cell_mass=cell_mass,
         n_stag=n_stag,
         phi0_global=0.0,
         cap=0.0,
@@ -1146,7 +1135,7 @@ def test_rootfn_binding_cap_resets_to_none_after_exception():
     n_stag = 8
     eos = MagicMock()
     P_stag = np.linspace(1.0e9, 1.4e11, n_stag)
-    volume = np.full(n_stag, 1.0e18)
+    cell_mass = np.full(n_stag, 4.0e21)
     S_stag = np.full(n_stag, 3000.0)
     T0 = np.full(n_stag, 6000.0)
     eos.temperature.return_value = T0 - 500.0
@@ -1154,7 +1143,7 @@ def test_rootfn_binding_cap_resets_to_none_after_exception():
     rootfn = _PhiCapRootFunction(
         eos=eos,
         P_stag=P_stag,
-        volume=volume,
+        cell_mass=cell_mass,
         n_stag=n_stag,
         phi0_global=0.0,
         cap=0.0,
@@ -1216,7 +1205,7 @@ def test_rootfn_binding_cap_picks_tightest_margin_when_all_three_armed():
     n_stag = 8
     eos = MagicMock()
     P_stag = np.linspace(1.0e9, 1.4e11, n_stag)
-    volume = np.full(n_stag, 1.0e18)
+    cell_mass = np.full(n_stag, 4.0e21)
     T0 = np.full(n_stag, 6000.0)
     S0 = np.full(n_stag, 3000.0)
     phi0 = np.full(n_stag, 0.1)
@@ -1227,7 +1216,7 @@ def test_rootfn_binding_cap_picks_tightest_margin_when_all_three_armed():
     rootfn = _PhiCapRootFunction(
         eos=eos,
         P_stag=P_stag,
-        volume=volume,
+        cell_mass=cell_mass,
         n_stag=n_stag,
         phi0_global=0.1,
         cap=0.5,

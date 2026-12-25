@@ -38,6 +38,7 @@ from __future__ import annotations
 
 import functools
 import logging
+import sys
 from typing import Any, Callable
 
 import numpy as np
@@ -46,8 +47,9 @@ from aragog.config.boundary import CORE_BC_MODES
 
 logger = logging.getLogger('fwl.' + __name__)
 
-# Fixed chunk length for batched per-call energy power evaluation.
+# Fixed lengths avoid retracing. With a lid, padded states run serially.
 C: int = 512
+C_LID: int = 64
 
 # The core_bc modes with a JAX RHS, each with its count of state entries after the entropies.
 _JAX_N_EXTRA = {'quasi_steady': 0, 'energy_balance': 1, 'core_module': 2}
@@ -155,8 +157,16 @@ _FORMS: set = set()
 
 
 def clear_jit_cache() -> None:
-    """Drop the compiled CVODE programs, the record of their input forms, the interned static
-    arguments and the trace counters."""
+    """Drop the compiled programs of the CVODE path and of the separation law, the record of their
+    input forms, the interned static arguments and the trace counters."""
+    _clear_cvode_programs()
+    phase = sys.modules.get('aragog.jax.phase')  # not imported: nothing to drop
+    for program in phase.SEPARATION_PROGRAMS if phase else ():
+        program.clear_cache()
+
+
+def _clear_cvode_programs() -> None:
+    """:func:`clear_jit_cache` without the programs of the separation law."""
     if _programs.cache_info().currsize:
         for program in _programs():
             program.clear_cache()
@@ -178,6 +188,9 @@ def _bound_forms(core_bc_mode, use_radio, data, consts) -> None:
     again compiles once more, and its static arguments then match those of a later equal build
     by value, not identity. Outside the bound:
 
+    - the programs of ``aragog.jax.phase.SEPARATION_PROGRAMS``: 1 of each per shape of the mesh
+      and of the tables and per value of the static fields of the 3 inputs, such as
+      the EOS grid axes, the solid rheology and ``matprop_smooth_width``;
     - the budget programs of ``aragog.core.budget``: their batch calls are padded to a power-of-2
       length, so they compile once per length class and budget form; a tabulated core whose grid
       length follows ``r_cmb`` is a new budget form, so it compiles them again at each structure
@@ -205,7 +218,7 @@ def _bound_forms(core_bc_mode, use_radio, data, consts) -> None:
         return
     if len(_FORMS) >= MAX_FORMS:
         logger.debug('JAX CVODE programs: %d input forms held, clearing them', len(_FORMS))
-        clear_jit_cache()
+        _clear_cvode_programs()
     _FORMS.add(form)
 
 
@@ -266,9 +279,37 @@ def _jac_program(core_bc_mode, use_radio, held, layout, t_nd, y_nd, *leaves):
     return _flat_core(core_bc_mode, use_radio, held, layout, t_nd, y_nd, leaves)
 
 
-def _powers_program(core_bc_mode, use_radio, t_chunk, Y_chunk, data, aux, consts):
+def _over_states(node, t_chunk, Y_chunk, lid):
+    """``node(t, y)`` at each state of a chunk, the columns of ``Y_chunk``.
+
+    With the lid the states run one after the other. Under ``vmap`` the ``lax.cond`` of the lid
+    is a selection, so both sides run and each state gets its own copy of the EOS tables, and
+    the sums over the lid profile of all states are in memory at once.
+    """
     import jax
 
+    if lid:
+        return jax.lax.map(lambda state: node(*state), (t_chunk, Y_chunk.T))
+    return jax.vmap(node, in_axes=(0, 1))(t_chunk, Y_chunk)
+
+
+def _in_chunks(program, size, t, Y):
+    """Evaluate nonempty batches, repeat the last state for padding and trim the result.
+
+    Convert each result on the host before dispatching the next chunk so a failed
+    transfer raises at the chunk that produced it.
+    """
+    n = t.size
+    pad = -n % size
+    t = np.pad(t, (0, pad), mode='edge')
+    Y = np.pad(Y, ((0, 0), (0, pad)), mode='edge')
+    chunks = []
+    for k in range(0, t.size, size):
+        chunks.append(np.asarray(program(t[k : k + size], Y[:, k : k + size])))
+    return np.concatenate(chunks)[:n]
+
+
+def _powers_program(core_bc_mode, use_radio, t_chunk, Y_chunk, data, aux, consts):
     from aragog.jax import solver as js
 
     _TRACE_COUNTERS['powers'] += 1
@@ -278,12 +319,11 @@ def _powers_program(core_bc_mode, use_radio, t_chunk, Y_chunk, data, aux, consts
         args_tuple = _args_from_data(data, phase_params, eos_jax, use_radio, budget)
         return js.step_powers(t_phys, y_phys, args_tuple, core_bc_mode, aux)
 
-    return jax.vmap(_eval_node, in_axes=(0, 1))(t_chunk, Y_chunk)
+    boundary_params = data[1]
+    return _over_states(_eval_node, t_chunk, Y_chunk, lid=boundary_params.lid is not None)
 
 
 def _lid_weight_program(core_bc_mode, use_radio, t_chunk, Y_chunk, data, consts):
-    import jax
-
     from aragog.jax import solver as js
 
     phase_params, eos_jax, budget = consts
@@ -292,7 +332,7 @@ def _lid_weight_program(core_bc_mode, use_radio, t_chunk, Y_chunk, data, consts)
         args_tuple = _args_from_data(data, phase_params, eos_jax, use_radio, budget)
         return js.lid_weight(t_phys, y_phys, args_tuple, core_bc_mode)
 
-    return jax.vmap(_eval_node, in_axes=(0, 1))(t_chunk, Y_chunk)
+    return _over_states(_eval_node, t_chunk, Y_chunk, lid=True)
 
 
 @functools.cache
@@ -554,6 +594,11 @@ def build_jax_rhs_and_jacobian(
         radio_arrays = checked if checked[0].size > 0 else ()
     use_radio = bool(radio_arrays)
 
+    if phase_params is not None:  # None: a caller that checks only the shapes
+        from aragog.jax.phase import with_separation_peak
+
+        mesh_arrays = with_separation_peak(mesh_arrays, eos_jax, phase_params)
+
     data = (
         mesh_arrays,
         boundary_params,
@@ -668,7 +713,7 @@ def build_jax_rhs_and_jacobian(
                 State at evaluation nodes in physical units (entropy [J/kg/K],
                 plus the extra slots of energy_balance and core_module).
             aux : StepPowersAux
-                Per-solve geometry and mass structure.
+                Boundary areas.
 
             Returns
             -------
@@ -699,22 +744,10 @@ def build_jax_rhs_and_jacobian(
             if n == 0:
                 return np.empty((0, 7), dtype=np.float64)
 
-            pad_len = -n % C
-            t_pad = np.pad(t_arr, (0, pad_len), mode='edge')
-            Y_pad = np.pad(Y_arr, ((0, 0), (0, pad_len)), mode='edge')
-            chunks = [
-                powers_program(
-                    core_bc_mode,
-                    use_radio,
-                    t_pad[k : k + C],
-                    Y_pad[:, k : k + C],
-                    data,
-                    aux,
-                    consts,
-                )
-                for k in range(0, t_pad.size, C)
-            ]
-            return np.concatenate(chunks)[:n]
+            def program(t, Y):
+                return powers_program(core_bc_mode, use_radio, t, Y, data, aux, consts)
+
+            return _in_chunks(program, C if lid_params is None else C_LID, t_arr, Y_arr)
 
         rhs_fn.step_powers = step_powers
 
@@ -730,23 +763,11 @@ def build_jax_rhs_and_jacobian(
                     )
                 if t_arr.size == 0:
                     return np.empty(0, dtype=np.float64)
-                pad_len = -t_arr.size % C
-                t_pad = np.pad(t_arr, (0, pad_len), mode='edge')
-                Y_pad = np.pad(Y_arr, ((0, 0), (0, pad_len)), mode='edge')
-                chunks = [
-                    np.asarray(
-                        weights_program(
-                            core_bc_mode,
-                            use_radio,
-                            t_pad[k : k + C],
-                            Y_pad[:, k : k + C],
-                            data,
-                            consts,
-                        )
-                    )
-                    for k in range(0, t_pad.size, C)
-                ]
-                return np.concatenate(chunks)[: t_arr.size]
+
+                def program(t, Y):
+                    return weights_program(core_bc_mode, use_radio, t, Y, data, consts)
+
+                return _in_chunks(program, C_LID, t_arr, Y_arr)
 
             rhs_fn.lid_weights = lid_weights
 

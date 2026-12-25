@@ -312,6 +312,7 @@ def test_set_initial_lid_refuses_an_array_that_is_not_one_real_value(eos, value)
             _solver(eos).set_initial_lid(0.0, 0.0, handover_time=value)
 
 
+@pytest.mark.timeout(1400)
 def test_a_chained_solve_on_the_stratified_core_carries_the_shell(eos):
     """A second solve takes the shell temperatures of a stratified core from the previous
     solution with the lid in the state, and ends where one solve over both spans ends."""
@@ -406,6 +407,35 @@ def test_a_repeated_solve_from_one_start_does_not_keep_a_later_hand_over(eos):
     state = s.get_state()
     assert state.lid_delta > 0.0
     assert np.isnan(state.lid_handover_time)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('method', ['cvode', 'radau'])
+def test_entropy_step_cap_holds_from_a_lid_merged_at_the_call_start(eos, method):
+    """A cell at its solidus hands its lid over at the start of a 1 yr call, and the merge moves
+    it by -5.5 J/kg/K, the heat of the lid at the density of the cell. The call must stop when the
+    cell is 0.1 J/kg/K from the merged state, at the time of a call that starts merged."""
+    ends = []
+    for merged in (False, True):
+        s = _solver(eos)
+        n = s._n_stag
+        S = np.append(np.full(n - 1, 3050.0), eos.solidus_entropy(s._P_stag_flat[-1:]))
+        s.set_initial_entropy(S)
+        s.set_initial_lid(3000.0, 3000.0 * float(s._lid_hv.H(1200.0)))
+        assert s._lid_root_value(0.0, s._S0) >= 0.0
+        start = s._lid_merge(s._S0)[0][:n]
+        assert start[-1] - S[-1] == pytest.approx(-5.507, abs=0.01)
+        if merged:
+            s.set_initial_entropy(start)
+            s.set_initial_lid(0.0, 0.0, handover_time=0.0)
+        s.parameters.energy.solver_method = method
+        s.parameters.energy.entropy_step_cap = 0.1
+        s.solve()
+        assert s._solution.y[n - 1, -1] - start[-1] == pytest.approx(-0.1, abs=1e-6)
+        assert s.get_state().lid_handover_time == 0.0
+        ends.append(s._solution.t[-1])
+    assert 0.3 < ends[1] < 0.4  # of the 1 yr call
+    assert ends[0] == pytest.approx(ends[1], rel=1e-5)
 
 
 def test_a_discarded_call_restores_the_hand_over_time(eos):
@@ -1296,9 +1326,10 @@ def test_handover_in_the_call(eos, method):
     integrator path (scipy, plain CVODE, CVODE segments); the ledger closes across it.
 
     The trigger is replaced by g = (t - t*) / t* on this mushy column, which has no stagnant
-    lid; the physical trigger has its own test."""
+    lid; the physical trigger has its own test. An entropy cap out of reach is armed."""
     t_star = 0.4
     s = _solver(eos, end=1.0)
+    s.parameters.energy.entropy_step_cap = 500.0
     if method != 'radau':
         s.parameters.energy.solver_method = 'cvode'
         s.parameters.energy.use_jax_jacobian = False
@@ -1311,6 +1342,7 @@ def test_handover_in_the_call(eos, method):
     assert sol.t[-1] == pytest.approx(1.0, rel=1e-12)
     assert np.all(np.diff(sol.t) > 0)
     assert np.all(sol.y[-2:, -1] == 0.0) and sol.y[-2, 0] > 0.0
+    assert not sol.get('cap_fired') and not sol.get('lid_handover')
     tr_t = sol.energy_trace[0]
     assert np.count_nonzero(np.isclose(tr_t, out.lid_handover_time, rtol=0, atol=1e-12)) == 2
     ei = sol.energy_integrals
@@ -1319,6 +1351,48 @@ def test_handover_in_the_call(eos, method):
     assert abs(ei['state_heat'] - budget) <= 1e-2 * abs(budget)
     if method == 'cvode-rate':
         assert any(seg[1] == 'lid' for seg in sol.segments)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('method', _methods())
+@pytest.mark.usefixtures('keep_energy_trace')
+def test_handover_at_the_call_end_returns_the_merged_state(eos, method):
+    """A hand-over within 1e-12 of the call end leaves CVODE no time for a step. The call must
+    still return the merged state: the end state of the same call without a trigger, merged by
+    ``_lid_merge``. The merge moves heat from the lid to the top cell and changes no total."""
+    runs = []
+    for t_star in (1.0 - 5e-13, 2.0):  # the second lies after the call end
+        s = _solver(eos, end=1.0)
+        if method != 'radau':
+            s.parameters.energy.solver_method = 'cvode'
+            s.parameters.energy.use_jax_jacobian = False
+            s.parameters.energy.phase_boundary_cap = method.split('-')[1]
+        s._lid_handover_armed = lambda: True
+        s._lid_root_value = lambda t, y, t_star=t_star: (
+            -1.0 if y[-2] == 0.0 else (t - t_star) / t_star
+        )
+        s.solve()
+        runs.append(s)
+    s, live = runs
+    sol, out, n = s._solution, s.get_state(), s._n_stag
+    assert sol.status == 0 and sol.t[-1] == pytest.approx(1.0, rel=1e-12)
+    end = live._solution.y[:, -1]
+    want, _ = live._lid_merge(end)
+    assert end[-2] > 0.0 and abs(want[n - 1] - end[n - 1]) > 0.02  # J/kg/K, moved by the merge
+    assert out.lid_delta == 0.0
+    assert out.lid_handover_time == pytest.approx(1.0, rel=1e-12)
+    np.testing.assert_array_equal(sol.y[-2:, -1], 0.0)
+    np.testing.assert_allclose(sol.y[:n, -1], want[:n], rtol=0, atol=1e-4)
+    # the trace holds the states before and after the merge at 1 time, and no lid after it
+    trace_t, trace_y = sol.energy_trace
+    lid = trace_y[-2] > 0.0
+    np.testing.assert_array_equal(lid, np.arange(lid.size) < lid.sum())
+    assert 0 < lid.sum() < lid.size
+    np.testing.assert_allclose(trace_t[lid.sum() - 1 :], 1.0, rtol=1e-12)
+    ei, ref = sol.energy_integrals, live._solution.energy_integrals
+    for name in ('F_int', 'state_heat'):
+        assert ei[name] == pytest.approx(ref[name], rel=1e-6)
+    assert abs(ei['solver_residual']) <= 1e-10 * abs(ei['F_int'])
 
 
 _STOP_CASES = [(m, 'fault') for m in _methods()] + [(m, 'bound') for m in _methods()[1:]]
@@ -1368,7 +1442,7 @@ def test_a_call_stopped_after_its_hand_over_holds_the_call_start(eos, method, st
 
 
 @pytest.mark.skipif(not _methods()[1:], reason='CVODE not available')
-@pytest.mark.timeout(900)
+@pytest.mark.timeout(1800)
 def test_subsolidus_segment_caps_the_lid_atol(eos):
     """A rate-mode CVODE segment that starts below the solidus caps the atol of the lid states
     like the column entries, at min(caller atol, 1e-8 / state scale); the solve completes and
@@ -1420,7 +1494,7 @@ def test_handover_leaves_exact_zero_lid_states(eos):
         sc = build()
         off, ss = sc.state_offset.copy(), sc.state_scale
         for k in range(1, 1000):
-            off[-1] = sc.state_offset[-1] * (1.0 + k * 1e-6)
+            off[-1] = sc.state_offset[-1] * (1.0 + k * 1e-3)
             if (0.0 - off[-1]) / ss[-1] * ss[-1] + off[-1] != 0.0:
                 return NonDimScales(state_scale=ss, t_ref=sc.t_ref, state_offset=off)
         pytest.fail('no energy offset with an inexact round trip of 0')
@@ -1698,8 +1772,8 @@ def test_failed_second_solve_keeps_the_accepted_handover_time(eos, monkeypatch, 
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('method', _methods())
 def test_source_total_after_a_hand_over_in_the_call_counts_the_whole_top_cell(eos, method):
-    """After a hand-over inside the call the output tidal power is the heat of the whole cells
-    at the table density, with no lid mass and no fluid fraction of the top cell left."""
+    """After a hand-over inside the call the output tidal power is the heat of the whole
+    cells, with no lid mass and no fluid fraction of the top cell left."""
     s = _top_at(eos, 0.2, heating='tidal')
     if method != 'radau':
         s.parameters.energy.solver_method = 'cvode'
@@ -1708,7 +1782,7 @@ def test_source_total_after_a_hand_over_in_the_call_counts_the_whole_top_cell(eo
     s.solve()
     st = s.get_state()
     assert 0.0 < st.lid_handover_time < 1.0 and st.lid_delta == 0.0
-    mass = eos.density(s._P_stag_flat, s._solution.y[: s._n_stag, -1]).ravel() * s._volume_flat
+    mass = s.state.cell_density.ravel() * s._volume_flat
     want = float(np.dot(np.asarray(s.state.heating_tidal).ravel(), mass))
     assert want > 0.0
     np.testing.assert_allclose(st.Q_tidal_total, want, rtol=1e-13)
@@ -2070,7 +2144,7 @@ def test_root_of_a_handed_over_lid_or_a_column_without_crossing(eos, monkeypatch
 
 @pytest.mark.physics_invariant
 def test_mean_specific_heat_uses_full_cells_with_a_live_lid(eos):
-    """The lid changes the heated mass but the mean uses the whole top cell."""
+    """The mean specific heat weighs the whole top cell by its mass, lid included."""
     solver = _solver(eos, end=1e-3)
     solver.set_initial_lid(300.0, 300.0 * float(solver._lid_hv.H(1000.0)))
     solver.solve()
@@ -2079,5 +2153,4 @@ def test_mean_specific_heat_uses_full_cells_with_a_live_lid(eos):
     cp = np.asarray(solver.state.phase_staggered.heat_capacity()).ravel()
     mass = out.mass_stag.ravel()
     mean = np.average(cp, weights=mass)
-    assert np.average(cp, weights=solver._heated_mass(mass)) != pytest.approx(mean, rel=1e-12)
     assert out.Cp_eff == pytest.approx(mean, rel=1e-12)

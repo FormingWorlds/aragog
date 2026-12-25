@@ -81,8 +81,7 @@ class EnergyConfig:
 
     Defaults are aligned with the PROTEUS production path
     (SUNDIALS CVODE + JAX analytic Jacobian + tanh phase smoothing
-    with the bottom-up gravitational-separation gate enabled and a
-    phase-dependent eddy-diffusivity floor of 10 m^2/s).
+    and a phase-dependent eddy-diffusivity floor of 10 m^2/s).
 
     Parameters
     ----------
@@ -90,6 +89,11 @@ class EnergyConfig:
     convection : bool
     gravitational_separation : bool
     mixing : bool
+        Add the mixing flux of Bower et al. (2018) Eq. 9 [W/m^2] to the convective flux. The
+        convective flux -rho T kappa_h dS/dr, with S the entropy of melt plus crystals, already
+        carries the latent heat of a mush. With both fluxes on, that heat counts 2 times, in full
+        only for kappa_c = kappa_h. False for a model of a planet; True to compare with that
+        paper or with a SPIDER run that adds the flux.
     radionuclides : bool
     tidal : bool
     eddy_diffusivity_chemical : float
@@ -131,12 +135,6 @@ class EnergyConfig:
         Negative settings specify constant values before the thermal floor acts.
         Default 1e-8. Zero gives the hard switch. A positive width must lie in [1e-30, 1e3]
         and requires convective_threshold 0 at configuration and state initialisation.
-    bottom_up_grav_sep : bool
-        SPIDER-analogue bottom-up gate for the gravitational
-        mass-flux: only allow melt/solid separation across an
-        interface when the staggered cell below is non-pure. Default
-        True; with it off, J_grav drains the CMB cell at first
-        crystallisation, so only regression tests turn it off.
     phase_smoothing : str
         Phase-boundary smoothing of J_grav (the mixing flux has none):
         ``'tanh'`` (SPIDER parity, production default) or
@@ -258,7 +256,6 @@ class EnergyConfig:
             value, inst.convective_threshold
         ),
     )
-    bottom_up_grav_sep: bool = True
     phase_smoothing: str = 'tanh'
     solver_method: str = 'cvode'
     use_jax_jacobian: bool = True

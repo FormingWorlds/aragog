@@ -72,6 +72,7 @@ def _build_synthetic_mesh(N=24, R_cmb=3.48e6, R_surf=6.371e6, P_cmb=135.0e9, P_s
         quantity_matrix=jnp.asarray(q_mat),
         area=jnp.asarray(area),
         volume=jnp.asarray(volume),
+        cell_density=jnp.full_like(jnp.asarray(volume), 4000.0),
         radii_basic=jnp.asarray(r_basic),
         radii_stag=jnp.asarray(r_stag),
         mixing_length=jnp.asarray(ml),

@@ -357,6 +357,8 @@ def _make_minimal_state(
     mesh.basic.mass_radii = r_basic
     mesh.staggered.mass_radii = r_stag
     mesh.dxidr = np.ones_like(r_basic)
+    mesh.staggered_effective_density = np.full(r_stag.size, 4000.0)
+    mesh.silicate_fraction = np.ones(r_stag.size)
     dr = np.diff(r_stag)
 
     def quantity_at_basic_nodes(q):

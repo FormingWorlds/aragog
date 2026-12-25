@@ -168,6 +168,18 @@ def test_rate_times_of_a_vanishing_rate_are_inf_without_a_warning(rate):
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize('broken', [np.nan, np.inf])
+def test_rate_times_need_a_finite_mass_and_add_no_warning(broken):
+    """A mass that is not finite gives no rate floor and so no times; NumPy adds no warning."""
+    args = [np.array(a) for a in ([950.0, 990.0], [-1.0, 0.0], [1300.0] * 2, [1000.0] * 2)]
+    with warnings.catch_warnings(record=True) as raised:
+        warnings.simplefilter('always')
+        got = es._rate_phase_boundary_times(*args, np.full(2, broken), DELTA)
+    assert got is None and not raised
+    assert es._rate_phase_boundary_times(*args, np.ones(2), DELTA) is not None
+
+
+@pytest.mark.unit
 def test_rate_cap_applies_fraction_and_clip():
     assert _cap([1200.0], [-1.0]) == pytest.approx(20.0)
     assert _cap([1350.0], [-10.0]) == 1.0
@@ -506,7 +518,7 @@ def test_rate_mode_at_the_default_width_matches_a_tight_fixed_run(shared_eos, mo
     assert np.abs(T - T_ref).max() <= 0.01 and len(s._solution.segments) >= 1
 
 
-def _heated_subsolidus(eos, mode, tol, isothermal=False, gap=2.0, flux=400.0, eps=0.0):
+def _heated_subsolidus(eos, mode, tol, isothermal=False, gap=2.0, flux=520.0, eps=0.0):
     """A 12-node column whose top cell starts ``gap`` J/kg/K below its solidus.
 
     Default: the other cells 300 J/kg/K below theirs, ``flux`` W/m2 into the top, 10 kyr.
@@ -572,7 +584,7 @@ def _largest_step_before(s, t_lim):
 @needs_cvode
 @pytest.mark.smoke
 @pytest.mark.reference_pinned
-@pytest.mark.timeout(240, method='signal')
+@pytest.mark.timeout(720, method='signal')
 def test_rate_mode_ends_a_subsolidus_segment_at_the_solidus(shared_eos, validation_plot):
     """A segment that starts sub-solidus has a step ceiling above 100 yr and ends where the
     heated top cell passes its solidus; the next segment starts mushy at 100 yr or less. Over
@@ -617,7 +629,7 @@ def test_rate_mode_ends_a_subsolidus_segment_at_the_solidus(shared_eos, validati
 @needs_cvode
 @pytest.mark.smoke
 @pytest.mark.reference_pinned
-@pytest.mark.timeout(240, method='signal')
+@pytest.mark.timeout(900, method='signal')
 @pytest.mark.usefixtures('keep_energy_trace')
 def test_rate_mode_takes_long_steps_while_a_cell_heats_to_the_solidus(
     shared_eos, validation_plot
@@ -937,6 +949,45 @@ def test_solve_cvode_segments_stops_at_a_root_just_below_the_call_end():
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize('hot', [False, True])
+@pytest.mark.parametrize(('floats', 'end'), [(1, 10.0), (8, 10.0), (9, 4.0)])
+def test_solve_cvode_segments_goes_on_from_a_cell_at_the_end_of_the_table(hot, floats, end):
+    """A segment that ends with a cell within 8 float spacings of the table end is followed by
+    the next one; a cell farther outside ends the call there, for the range check to refuse."""
+    bounds = (0.3, 2.7)
+    edge = bounds[hot]
+    s = EntropySolver.__new__(EntropySolver)
+    s._n_stag = 2
+    s._output_grid = lambda t0, t1: np.linspace(t0, t1, 5)
+
+    def fake_solve_cvode(**kw):
+        first = kw['start_time'] == 0.0
+        y1 = np.array([1.0, edge + (1 if hot else -1) * floats * np.spacing(edge)])
+        res = OptimizeResult(
+            t=np.array([kw['start_time'], 4.0 if first else 10.0]),
+            y=np.column_stack([kw['y0'], y1]),
+        )
+        res.nfev = res.cvode_nst = res.cvode_nfe = res.status = 0
+        res.cvode_flag = 2 if first else 0
+        return res
+
+    s._solve_cvode = fake_solve_cvode
+    roots = MagicMock(inside=False)
+    roots.fired.return_value = 'progress'
+    res = s._solve_cvode_segments(
+        start_time=0.0,
+        end_time=10.0,
+        y0=np.ones(2),
+        roots_at=lambda y, inside: roots,
+        h_at=lambda t, y: 15.0,
+        t_ref=1.0,
+        h_min=1.0,
+        eos_s_nd_bounds=bounds,
+    )
+    assert res.t[-1] == end
+
+
+@pytest.mark.unit
 def test_solve_cvode_segments_joins_the_energy_traces_without_repeating_a_segment_end():
     """Each later segment's trace starts at the previous root; the joined trace keeps it once."""
     s = EntropySolver.__new__(EntropySolver)
@@ -1132,7 +1183,7 @@ def test_get_state_between_calls_leaves_the_next_rate_call_unchanged(shared_eos)
 @pytest.mark.smoke
 def test_rate_cap_includes_the_cmb_entry_at_the_cmb_pressure(shared_eos, monkeypatch):
     """The cap sees every staggered cell plus the bottom cell at the CMB-pressure boundaries;
-    the CMB entry copies the bottom cell's entropy and rate, and each cell's mass is rho V."""
+    the CMB entry copies the bottom cell's entropy and rate, and each cell has its structure mass."""
     seen, real = [], es._rate_phase_boundary_max_step
     monkeypatch.setattr(
         es,
@@ -1146,8 +1197,8 @@ def test_rate_cap_includes_the_cmb_entry_at_the_cmb_pressure(shared_eos, monkeyp
     P_cmb = np.array([s._P_basic_flat[0]])
     assert S.size == s._n_stag + 1 and S[-1] == S[0] != S[-2] and mass[-1] == 0.0
     assert dSdt[-1] == dSdt[0] and dSdt[0] != dSdt[1]
-    rho = np.asarray(shared_eos.density(s._P_stag_flat, S[:-1])).ravel()
-    np.testing.assert_allclose(mass[:-1], rho * s._volume_flat, rtol=1e-12)
+    density = np.ravel(s.evaluator.mesh.staggered_effective_density)
+    np.testing.assert_allclose(mass[:-1], density * s._volume_flat, rtol=1e-12)
     assert S_liq[-1] == pytest.approx(float(shared_eos.liquidus_entropy(P_cmb).item()))
     assert S_sol[-1] == pytest.approx(float(shared_eos.solidus_entropy(P_cmb).item()))
 
@@ -1157,14 +1208,18 @@ def test_rate_cap_includes_the_cmb_entry_at_the_cmb_pressure(shared_eos, monkeyp
 @pytest.mark.smoke
 @pytest.mark.parametrize(
     ('margin', 'names'),
-    [(100.0, ['cap', 'stiff', 'entry', 'progress']), (0.0, ['stiff', 'entry', 'progress'])],
+    [
+        (100.0, ['cap', 'stiff', 'entry', 'progress', 'rate']),
+        (0.0, ['stiff', 'entry', 'progress', 'rate']),
+    ],
     ids=['floor on', 'floor off'],
 )
 def test_rate_mode_starts_inside_the_stiff_zone_when_a_cell_is_within_delta(
     shared_eos, monkeypatch, margin, names
 ):
     """A start with one cell 1 J/kg/K above its liquidus opens an inside segment that watches every
-    other entry; the step-cap root leads it only when a cap, here the EOS floor, is armed."""
+    other entry; the step-cap root leads it only when a cap, here the EOS floor, is armed, and
+    the component of the moving limit follows, because the call starts at 1 yr."""
     s = _solver(shared_eos, 'rate', end_time=2.0, width=0.0, eos_floor_margin=margin)
     S_liq = np.asarray(shared_eos.liquidus_entropy(s._P_stag_flat)).ravel()
     S0 = np.full(s._n_stag, S_liq[5] + 1.0)

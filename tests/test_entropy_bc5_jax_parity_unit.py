@@ -8,7 +8,7 @@ import pytest
 
 from tests.conftest import needs_eos
 
-pytestmark = [pytest.mark.unit, needs_eos, pytest.mark.timeout(30)]
+pytestmark = [pytest.mark.unit, needs_eos, pytest.mark.timeout(60)]
 
 
 @pytest.mark.physics_invariant

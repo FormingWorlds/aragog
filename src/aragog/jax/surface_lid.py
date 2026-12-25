@@ -459,6 +459,7 @@ class LidParams(NamedTuple):
     cap: float
     slope: float
     volume_top: float
+    rho: float
     ra_crit: float
     convection: float
     rheo: float
@@ -531,7 +532,7 @@ def lid_base(lp: LidParams, eos, S_f, T_f, phi_f, T_lid_iso):
     return dict(
         S_b=S_b,
         T_b=eos.temperature(lp.P, S_b),
-        rho=eos.density(lp.P, S_b),
+        rho=lp.rho,
     )
 
 

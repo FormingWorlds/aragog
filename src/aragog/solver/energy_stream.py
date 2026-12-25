@@ -24,7 +24,7 @@ from __future__ import annotations
 import logging
 import math
 from collections import deque
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
 
 import numpy as np
 import numpy.typing as npt
@@ -242,8 +242,128 @@ def _stag_entropies(s: EntropySolver, y: npt.NDArray) -> npt.NDArray:
     return np.stack([s._stag_entropy(col) for col in y.T], axis=1)
 
 
+def _basic_entropies(s, y, staggered):
+    """Basic entropy [J/kg/K] at each state with the boundary conditions of the solve."""
+    from aragog.solver.entropy_solver import EXTRA_STATE_SLOTS
+
+    slots = EXTRA_STATE_SLOTS.get(s._core_bc, ())
+    k = s._n_stag + slots.index('dSdr_cmb') if 'dSdr_cmb' in slots else None
+    basic = []
+    for col, cells in zip(y.T, staggered, strict=True):
+        if s._core_bc == 'gradient':
+            n = s._n_stag + 1
+            nodes = s._reconstruct_entropy(col[:n], float(col[n]))[1]
+            basic.append(s.state.basic_entropy(cells, entropy_basic=nodes))
+        else:
+            basic.append(s.state.basic_entropy(cells, None if k is None else col[k]))
+    return np.asarray(basic)
+
+
+# Allowance for round-off, in float spacings of the limit: S / S_ref * S_ref is off by less than 2
+# and the mesh transform of a uniform state by at most 3 (measured, 11 to 99 cells).
+_LIMIT_FLOATS = 8
+
+
+class _OuterLimit(NamedTuple):
+    """First failed state in a chunk and its node pressure in Pa."""
+
+    row: int
+    message: str
+    limit_kind: str
+    pressure_pa: float
+    basic_node: int | None
+
+
+def outside_limits(
+    values: npt.ArrayLike, lo: npt.ArrayLike, hi: npt.ArrayLike
+) -> tuple[npt.NDArray, npt.NDArray]:
+    """Where ``values`` lie below ``lo`` and where above ``hi``, by more than round-off.
+
+    A value passes up to ``_LIMIT_FLOATS`` float spacings of a limit outside it; NaN counts as
+    neither. All 3 arguments have the same unit.
+    """
+    with np.errstate(invalid='ignore'):  # inf - inf: infinite entropy where no window exists
+        below = lo - values > _LIMIT_FLOATS * np.spacing(np.abs(lo))
+        above = values - hi > _LIMIT_FLOATS * np.spacing(np.abs(hi))
+    return below, above
+
+
+def _cold_surface_under_lid(solver, entropy):
+    """Where the top temperature at the given entropies [J/kg/K] is below the lid base."""
+    from copy import copy
+
+    # Boundary 4 requires the mush base, whose temperature is the top-cell solidus.
+    # Evaluate the same temperature blend as the rates without changing the last state.
+    phase = copy(solver.state.phase_basic)
+    # The lookups clip to the table; a node below it is expected here, so no range check.
+    phase._eos = copy(phase._eos)
+    phase._eos._check_entropy_range = lambda *_: None
+    phase.set_pressure(np.full_like(entropy, solver._P_basic_flat[-1]))
+    phase.set_entropy(entropy)
+    phase.update()
+    temperature = phase.temperature()
+    return np.isfinite(temperature) & (temperature <= solver._lid_T_sol)
+
+
+def _outer_limit(domain, pressure, entropy, phi, kind, flux_lid=None):
+    """First local violation, with pressure in Pa and entropy in J/kg/K.
+
+    Round-off passes (:func:`outside_limits`). For a prescribed flux, ``flux_lid`` pairs the
+    solver with a live-lid flag per state.
+    """
+    lo, _ = domain.solid.ends(pressure)
+    _, hi = domain.melt.ends(pressure)
+    below, above = outside_limits(entropy, lo, hi)
+    cold, hot = (phi <= 0) & below, (phi >= 1) & above
+    missing = ~np.isfinite(lo) | ~np.isfinite(hi) | ~np.isfinite(pressure)
+    if flux_lid is not None and not missing[-1]:
+        solver, live = flux_lid
+        rows = live & cold[:, -1] & np.isfinite(entropy[:, -1])
+        # The stagnant-lid stress closure reads the node even below the lid base.
+        if rows.any() and not solver._lid_handover_armed():
+            cold[rows, -1] = ~_cold_surface_under_lid(solver, entropy[rows, -1])
+    bad = cold | hot | missing | ~np.isfinite(entropy)
+    if not bad.any():
+        return None
+    row, node = np.unravel_index(bad.argmax(), bad.shape)
+    if not np.isfinite(pressure[node]):
+        cause, reason = 'nonfinite', 'non-finite pressure'
+    elif not np.isfinite(entropy[row, node]):
+        cause, reason = 'nonfinite', 'non-finite entropy'
+    elif missing[node]:
+        phase = 'solid' if not np.isfinite(lo[node]) else 'liquid'
+        cause, reason = 'missing', f'no window for {phase}'
+    elif cold[row, node]:
+        cause, reason = 'cold', f'cold solid, limit {lo[node]:.12g} J/kg/K'
+    else:
+        cause, reason = 'hot', f'hot liquid, limit {hi[node]:.12g} J/kg/K'
+    location = 'basic node' if kind == 'basic' else 'cell'
+    message = (
+        f'{location} {node} at {pressure[node]:.12g} Pa, '
+        f'entropy {entropy[row, node]:.12g} J/kg/K, {reason}'
+    )
+    basic_node = int(node) if kind == 'basic' else None
+    return _OuterLimit(int(row), message, cause, float(pressure[node]), basic_node)
+
+
+def _basic_node_note(solver, node: int) -> str:
+    """Describe the entropy source at the failed basic node."""
+    surface = node == solver._n_stag
+    if surface and solver._outer_bc_kind == 5:
+        return 'entropy from the prescribed surface temperature'
+    if solver._core_bc == 'gradient':
+        source = 'entropy reconstructed from the gradient state'
+    elif node == 0 and solver._core_bc in ('energy_balance', 'core_module'):
+        source = 'entropy from the bottom cell and the CMB gradient'
+    else:
+        source = 'entropy from adjacent cells'
+    if surface:
+        return f'{source}, this node sets the surface temperature'
+    return source
+
+
 class TableGuard:
-    """First node with a cell entropy outside the EOS tables (``EntropySolver._eos_table_failure``).
+    """First node outside the EOS tables (``EntropySolver._eos_table_failure``).
 
     ``bad`` holds its time [yr] and message; with ``strict_accepted_range`` on, ``error`` also
     holds the ``AcceptedStateRangeError`` the solve raises.
@@ -255,8 +375,40 @@ class TableGuard:
         self.bad = None
         self.error: Exception | None = None
 
+    def _flux_lid(self, y):
+        """States with positive lid thickness [m] under a prescribed surface flux."""
+        if self.s._n_lid and self.s._outer_bc_kind == 4:
+            return np.isfinite(y[-2]) & (y[-2] > 0)
+        return np.zeros(y.shape[1], dtype=bool)
+
+    def _local_failure(self, y, cells):
+        """First outer limit violation across both meshes in this chunk."""
+        solver = self.s
+        from aragog.solver.entropy_solver import _eos_domain_of
+
+        if solver.parameters.phase_mixed.const_properties:
+            return None
+        eos = solver.entropy_eos
+        domain = _eos_domain_of(eos)
+        if domain is None:
+            return None
+        basic = _basic_entropies(solver, y, cells)
+        first = None
+        for kind, pressure, entropy in (
+            ('staggered', solver._P_stag_flat, cells),
+            ('basic', solver._P_basic_flat, basic),
+        ):
+            phi = eos._melt_fraction(pressure, entropy)
+            flux_lid = (solver, self._flux_lid(y)) if kind == 'basic' else None
+            failure = _outer_limit(domain, pressure, entropy, phi, kind, flux_lid)
+            if failure and (first is None or failure.row < first.row):
+                first = failure
+        return first
+
     def add(self, t, y, change=None) -> None:
-        if self.t0 is None and t.size:
+        if not t.size:
+            return
+        if self.t0 is None:
             self.t0 = float(t[0])
         eos = self.s.entropy_eos
         if self.bad is not None or eos is None:
@@ -267,6 +419,25 @@ class TableGuard:
         S = _stag_entropies(self.s, y)
         bad = ~((S >= s_min - _EOS_TABLE_TOL) & (S <= s_max + _EOS_TABLE_TOL))
         cols = np.flatnonzero(bad.any(axis=0))
+        if self.s.parameters.solver.strict_accepted_range:
+            first = self._local_failure(y, S.T)
+            if first and (not cols.size or first.row <= cols[0]):
+                tk = float(t[first.row])
+                msg = f'EOS table guard: {first.message} at t={tk:.6e} yr'
+                if tk == self.t0:
+                    msg += ' at the call start, a shorter step does not help'
+                if (
+                    first.basic_node == self.s._n_stag
+                    and first.limit_kind == 'cold'
+                    and self._flux_lid(y)[first.row]
+                    and not self.s._lid_handover_armed()
+                ):
+                    msg += ' (entropy from adjacent cells, magma temperature limited by the lid base)'
+                elif first.basic_node is not None:
+                    msg += f' ({_basic_node_note(self.s, first.basic_node)})'
+                self.bad = (tk, msg)
+                self.error = AcceptedStateRangeError(msg, first.limit_kind, first.pressure_pa)
+                return
         if cols.size:
             k = int(cols[0])
             node = int(np.flatnonzero(bad[:, k])[0])
@@ -285,11 +456,11 @@ class DomainCheck:
     """EOS lookup points outside the valid table window (``EntropySolver._eos_domain_failure``).
 
     Keeps the count of states, the count of points more than ``tol`` table S cells outside and
-    the worst such point; ``k_cmb`` is the state row of the CMB gradient, if there is one.
+    the worst such point.
     """
 
-    def __init__(self, solver: EntropySolver, domain, tol: float, k_cmb: int | None):
-        self.s, self.domain, self.tol, self.k_cmb = solver, domain, tol, k_cmb
+    def __init__(self, solver: EntropySolver, domain, tol: float):
+        self.s, self.domain, self.tol = solver, domain, tol
         self.widths = (
             float(solver.state.phase_staggered._matprop_smooth_width),
             float(solver.state.phase_basic._matprop_smooth_width),
@@ -297,24 +468,16 @@ class DomainCheck:
         self.n_states = self.n_out = 0
         self.worst = None
 
-    def _basic(self, y, S_s):
-        s = self.s
-        if s._core_bc == 'gradient':
-            n_b = s._n_stag + 1
-            S_b = s._reconstruct_entropy(y[:n_b], float(y[n_b]))[1]
-            return s.state.basic_entropy(S_s, entropy_basic=S_b)
-        return s.state.basic_entropy(S_s, None if self.k_cmb is None else y[self.k_cmb])
-
     def add(self, t, y, change=None) -> None:
         if not t.size:
             return
         s = self.s
         self.n_states += t.size
-        S_s = [s._stag_entropy(col) for col in y.T]
-        S_b = [self._basic(col, S) for col, S in zip(y.T, S_s, strict=True)]
+        S_s = _stag_entropies(s, y).T
+        S_b = _basic_entropies(s, y, S_s)
         for kind, P, S, r, width in (
-            ('staggered', s._P_stag_flat, np.array(S_s), s._r_stag_flat, self.widths[0]),
-            ('basic', s._P_basic_flat, np.array(S_b), s._r_basic_flat, self.widths[1]),
+            ('staggered', s._P_stag_flat, S_s, s._r_stag_flat, self.widths[0]),
+            ('basic', s._P_basic_flat, S_b, s._r_basic_flat, self.widths[1]),
         ):
             d, melt, s_look = self.domain.lookup_distances(
                 s.entropy_eos, P, S, smooth_width=width

@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from bisect import bisect_right
+from itertools import accumulate
+
 import pytest
 
 from aragog.solver.entropy_solver import AragogStepBoundError
@@ -13,6 +16,13 @@ pytest.importorskip('sundials4py')
 pytestmark = [pytest.mark.smoke, pytest.mark.timeout(300)]
 
 BOUND = 50
+# [yr]; about 465 steps, 9 times BOUND. A 20 yr call takes twice the time for the same check.
+END_TIME = 2.0
+
+
+def _short_solver():
+    """Return a fresh CVODE solver for the 2 yr call."""
+    return _solver(0.9, end_time=END_TIME, solver_method='cvode')
 
 
 @needs_eos
@@ -23,21 +33,22 @@ def test_unbounded_call_needs_more_steps_than_the_bound():
     solver = _solver(0.9, end_time=20.0, solver_method='cvode')
     solver.solve()
     assert int(solver._solution.get('cvode_nst', 0)) > BOUND
-    assert solver._solution.y[0, -1] == pytest.approx(8188.7635, abs=0.05)
+    assert solver._solution.y[0, -1] == pytest.approx(8210.9575, abs=0.05)
 
 
 @needs_eos
 def test_a_call_may_take_exactly_its_bound():
     """A call that needs N steps ends under the bound N, and under the bound N - 1 it stops at step N."""
-    free = _solver(0.9, end_time=20.0, solver_method='cvode')
+    free = _short_solver()
     free.solve()
     n = free._call_steps
-    solver = _solver(0.9, end_time=20.0, solver_method='cvode')
+    solver = _short_solver()
     solver.parameters.solver.max_steps_per_call = n
     solver.solve()
+    assert solver._solution.status == 0 and solver._solution.cvode_flag_name == 'SUCCESS'
     assert solver._call_steps == n
-    assert solver._solution.t[-1] == pytest.approx(20.0)
-    solver = _solver(0.9, end_time=20.0, solver_method='cvode')
+    assert solver._solution.t[-1] == pytest.approx(END_TIME)
+    solver = _short_solver()
     solver.parameters.solver.max_steps_per_call = n - 1
     with pytest.raises(RuntimeError) as info:
         solver.solve()
@@ -45,9 +56,44 @@ def test_a_call_may_take_exactly_its_bound():
 
 
 @needs_eos
+def test_the_bound_counts_the_steps_of_all_rate_segments(monkeypatch):
+    """The first bound stops the call on the first step of the second segment.
+
+    The largest segment count stops the call only if the count carries across segments.
+    """
+    free = _short_solver()
+    run, steps = free._solve_cvode, []
+
+    def segment(*args, **kwargs):
+        out = run(*args, **kwargs)
+        steps.append(out.cvode_nst)
+        assert free._call_steps == sum(steps)
+        return out
+
+    monkeypatch.setattr(free, '_solve_cvode', segment)
+    free.solve()
+    assert len(steps) == len(free._solution.segments) >= 2
+    assert max(steps) < sum(steps) == free._call_steps
+    assert free._solution.cvode_nst == sum(steps)
+
+    starts = [segment[0] for segment in free._solution.segments] + [END_TIME]
+    cumulative = list(accumulate(steps))
+
+    for bound in (steps[0], max(steps)):
+        solver = _short_solver()
+        solver.parameters.solver.max_steps_per_call = bound
+        with pytest.raises(AragogStepBoundError) as error:
+            solver.solve()
+        assert (error.value.steps, error.value.bound) == (bound + 1, bound)
+        assert solver._call_steps == bound + 1
+        i = bisect_right(cumulative, bound)
+        assert starts[i] < error.value.t_stop <= starts[i + 1]
+
+
+@needs_eos
 def test_call_stops_at_the_step_bound_with_a_clear_error():
     """The call raises at the bound and the message names the call, the time, the steps and the bound."""
-    solver = _solver(0.9, end_time=20.0, solver_method='cvode')
+    solver = _short_solver()
     solver.parameters.solver.max_steps_per_call = BOUND
     with pytest.raises(RuntimeError) as info:
         solver.solve()
@@ -57,23 +103,19 @@ def test_call_stops_at_the_step_bound_with_a_clear_error():
     assert err.bound == BOUND
     assert solver._call_steps == BOUND + 1  # summed over the segments, not counted per segment
     assert err.t_start == pytest.approx(0.0)
-    assert err.t_end == pytest.approx(20.0)
+    assert err.t_end == pytest.approx(END_TIME)
     assert err.t_start < err.t_stop < err.t_end
-    msg = str(err)
-    for part in (
-        f'{err.t_start:.9g}',
-        f'{err.t_end:.9g}',
-        f'{err.t_stop:.9g}',
-        f'{BOUND + 1} CVODE steps',
-    ):
-        assert part in msg, (part, msg)
+    assert str(err).startswith(
+        f'Aragog call 0 -> {END_TIME:.9g} yr stopped at t = {err.t_stop:.9g} yr '
+        f'after {BOUND + 1} CVODE steps'
+    )
 
 
 @needs_eos
 @pytest.mark.parametrize('bound', [2, BOUND])
 def test_per_interval_limit_fires_first_at_or_below_the_call_bound(bound):
     """The first output interval alone needs more than 2 steps, so CVODE stops at 2."""
-    solver = _solver(0.9, end_time=20.0, solver_method='cvode')
+    solver = _short_solver()
     solver.parameters.solver.max_steps_per_call = bound
     solver._max_steps = 2
     solver.solve()
@@ -85,7 +127,7 @@ def test_per_interval_limit_fires_first_at_or_below_the_call_bound(bound):
 @needs_eos
 def test_call_bound_fires_first_when_it_is_smaller():
     """With the call bound below mxstep the call stops at its first step past the bound."""
-    solver = _solver(0.9, end_time=20.0, solver_method='cvode')
+    solver = _short_solver()
     solver.parameters.solver.max_steps_per_call = 3
     solver._max_steps = 10
     with pytest.raises(
@@ -99,9 +141,9 @@ def test_a_call_after_a_stopped_call_equals_a_fresh_call():
     """A call stopped at the bound leaves no state: the next call equals one of a fresh solver."""
     import numpy as np
 
-    fresh = _solver(0.9, end_time=20.0, solver_method='cvode')
+    fresh = _short_solver()
     fresh.solve()
-    solver = _solver(0.9, end_time=20.0, solver_method='cvode')
+    solver = _short_solver()
     solver.parameters.solver.max_steps_per_call = BOUND
     with pytest.raises(RuntimeError, match='max_steps_per_call'):
         solver.solve()
@@ -116,13 +158,13 @@ def test_a_call_after_a_stopped_call_equals_a_fresh_call():
 @pytest.mark.parametrize('recursive', [False, True], ids=['repeat', 'rerun'])
 def test_bound_counts_the_repeats_inside_one_solve(monkeypatch, recursive):
     """The first run fits the budget. A direct repeat or a recursive rerun exhausts it."""
-    free = _solver(0.9, end_time=20.0, solver_method='cvode')
+    free = _short_solver()
     free.solve()
     n = free._call_steps
     bound = n + n // 2
     assert free.solution.status == 0 and n < bound < 2 * n
 
-    solver = _solver(0.9, end_time=20.0, solver_method='cvode')
+    solver = _short_solver()
     run, starts = solver._solve_call, []
 
     def twice(floor_discard, start):

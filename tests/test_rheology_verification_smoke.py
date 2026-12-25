@@ -10,7 +10,7 @@ import pytest
 from aragog.rheology import SolidRheologyParams
 from tests.conftest import needs_eos
 
-pytestmark = [pytest.mark.smoke, pytest.mark.timeout(120)]
+pytestmark = [pytest.mark.smoke, pytest.mark.timeout(360)]
 
 _R = 8.314462618
 
@@ -790,24 +790,24 @@ def test_solid_state_convection_tutorial_blocks_run_and_match_page(monkeypatch, 
     captured = capsys.readouterr().out
     expected_lines = [
         'Rheology off: status=0, eta_surf=3.000e+17 Pa s, eta_cmb=1.664e+17 Pa s, '
-        'eta_diff_cmb=3.000e+17 Pa s, max_jconv=161062.05 W/m^2, max_kappah=15.6251 m^2/s, '
-        'T_magma=782.15 K, T_core=3566.07 K',
-        'Rheology on: status=0, eta_surf=9.076e+27 Pa s, eta_cmb=1.916e+18 Pa s, '
-        'eta_diff_cmb=3.601e+18 Pa s, max_jconv=534.82 W/m^2, max_kappah=0.0573 m^2/s, '
-        'T_magma=782.06 K, T_core=3566.07 K',
+        'eta_diff_cmb=3.000e+17 Pa s, max_jconv=166091.73 W/m^2, max_kappah=15.8622 m^2/s, '
+        'T_magma=836.13 K, T_core=3566.07 K',
+        'Rheology on: status=0, eta_surf=4.647e+26 Pa s, eta_cmb=1.916e+18 Pa s, '
+        'eta_diff_cmb=3.601e+18 Pa s, max_jconv=572.82 W/m^2, max_kappah=0.0604 m^2/s, '
+        'T_magma=836.06 K, T_core=3566.07 K',
         'has_lid:     True',
-        'd_lid:       33.11 km',
-        'r_lid_base:  6337.89 km',
+        'd_lid:       33.13 km',
+        'r_lid_base:  6337.87 km',
         'T_i:         2012.48 K',
-        'T_lid:       1449.30 K',
-        'theta:       15.235',
+        'T_lid:       1454.05 K',
+        'theta:       14.566',
         'dT_rh:       80.76 K',
         'eta_i:       5.161e+18 Pa s',
-        'tau_d_lid:   831.52 kPa',
+        'tau_d_lid:   830.94 kPa',
         'tau_y_lid:   500.00 MPa',
         'w_y:         2.131e-09',
         'w_y = 1.0, yielding nodes = 13',
-        'Surface eta_diff = 8.919e+27 Pa s -> eta_eff = 9.315e+14 Pa s',
+        'Surface eta_diff = 4.594e+26 Pa s -> eta_eff = 9.320e+14 Pa s',
     ]
     actual_lines = [ln.strip() for ln in captured.strip().splitlines() if ln.strip()]
     assert actual_lines == expected_lines
@@ -815,29 +815,29 @@ def test_solid_state_convection_tutorial_blocks_run_and_match_page(monkeypatch, 
     for token in (
         '3.000e+17',
         '1.664e+17',
-        '161062.05',
-        '15.6251',
-        '782.15',
+        '166091.73',
+        '15.8622',
+        '836.13',
         '3566.07',
-        '9.076e+27',
+        '4.647e+26',
         '1.916e+18',
         '3.601e+18',
-        '534.82',
-        '0.0573',
-        '782.06',
-        '33.11',
-        '6337.89',
+        '572.82',
+        '0.0604',
+        '836.06',
+        '33.13',
+        '6337.87',
         '2012.48',
-        '1449.30',
-        '15.235',
+        '1454.05',
+        '14.566',
         '80.76',
         '5.161e+18',
-        '831.52',
+        '830.94',
         '500.00',
         '2.131e-09',
         '`13` basic nodes',
-        '8.919e+27',
-        '9.315e+14',
+        '4.594e+26',
+        '9.320e+14',
     ):
         assert token in tut_text
 

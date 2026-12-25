@@ -4,7 +4,7 @@ Welcome to this first-run tutorial. We will load a configuration, integrate a si
 
 ## What does Aragog do?
 
-Aragog evolves the **specific entropy $S(r,t)$** at staggered nodes inside a spherical mantle shell. The solver couples conduction, mixing-length convection, gravitational separation of melt, chemical mixing, radiogenic heating, and tidal heating. Temperature, density, and melt fraction are derived from $(P, S)$ via a tabulated equation of state.
+Aragog evolves the **specific entropy $S(r,t)$** at staggered nodes inside a spherical mantle shell. The solver couples conduction, mixing-length convection, gravitational separation of melt, radiogenic heating, and tidal heating. Temperature, density, and melt fraction are derived from $(P, S)$ via a tabulated equation of state.
 
 ## Goals
 
@@ -69,7 +69,7 @@ aragog run first.toml \
     --set solver.end_time=1.0e4
 ```
 
-The run starts from the same entropy as the Python run below and ends after 10 kyr with status 0. Over the full 1 Gyr span of `abe_solid`, the mantle with the CI test tables reaches the entropy floor of the EOS tables near 2.6 Myr, and the run stops with status -1.
+The run starts from the same entropy as the Python run below and ends after 10 kyr with status 0. Over the full 1 Gyr span of `abe_solid`, the mantle with the CI test tables reaches the entropy floor of the EOS tables near 2.7 Myr, and the run stops with status -1.
 
 `aragog run` mirrors the recipe at the bottom of this page (`EntropySolver.from_file → initialize → set_initial_dSdr_cmb → set_initial_entropy → solve → to_netcdf`); see [Reference: CLI](../Reference/cli.md) for the full option list. A successful run leaves `aragog.log` plus `first.nc` in the working directory.
 
@@ -132,7 +132,7 @@ print(f"Cp_eff:       {out.Cp_eff:.0f} J/kg/K")
 
 `Cp_eff` is the mean specific heat of the mantle cells, weighted by cell mass.
 In partly molten cells, the default blend includes the latent heat of melting.
-The [cell mean check](../Validation/numerics.md#mean-specific-heat-of-the-mantle) shows why the sum of `out.mass_stag` can differ from `out.M_mantle`.
+`out.mass_stag` holds the mass of each cell; the masses add up to `out.M_mantle` ([The mass of a wet mantle](cell_mass.md)).
 
 Run it:
 
@@ -162,7 +162,7 @@ fig.savefig("first_profiles.pdf")
 
 ## 6. Use Aragog inside PROTEUS
 
-For a coupled atmosphere-interior simulation the configuration is built programmatically by the PROTEUS wrapper at `src/proteus/interior_energetics/aragog.py`. The wrapper drives `EntropySolver.set_initial_entropy()` from the previous step's profile, supplies the four-column external mesh file from Zalmoxis when `eos_method = 2`, and reads `SolverOutput` back into the PROTEUS `Interior_t` state. See [Standalone vs PROTEUS-integrated usage](../How-to/usage-paths.md) for the path comparison.
+For a coupled atmosphere-interior simulation the configuration is built programmatically by the PROTEUS wrapper at `src/proteus/interior_energetics/aragog.py`. The wrapper drives `EntropySolver.set_initial_entropy()` from the previous step's profile, supplies the structure file from Zalmoxis when `eos_method = 2`, and reads `SolverOutput` back into the PROTEUS `Interior_t` state. See [Standalone vs PROTEUS-integrated usage](../How-to/usage-paths.md) for the path comparison.
 
 For a coupled walkthrough (atmosphere + interior + outgassing), see the PROTEUS [usage guide](https://proteus-framework.org/PROTEUS/How-to/usage.html).
 

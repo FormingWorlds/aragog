@@ -211,16 +211,6 @@ class TestJAXPhaseEvaluator:
         # P increases with index: P[0]=1e9 (surface), P[-1]=135e9 (CMB)
         assert float(props.temperature[-1]) > float(props.temperature[0])
 
-    def test_capacitance_is_rho_times_T(self, jax_eos, default_params):
-        """Capacitance = rho * T for entropy formulation."""
-        from aragog.jax.phase import evaluate_phase
-
-        P = jnp.array([50e9])
-        S = jnp.array([3200.0])
-        props = evaluate_phase(jax_eos, default_params, P, S)
-        expected = props.density * props.temperature
-        assert float(props.capacitance[0]) == pytest.approx(float(expected[0]), rel=1e-10)
-
     def test_viscosity_blend(self, jax_eos, default_params):
         """Viscosity transitions from solid to liquid across mushy zone."""
         from aragog.jax.phase import evaluate_phase
@@ -395,6 +385,7 @@ def _make_jax_mesh_arrays(N=100):
         quantity_matrix=jnp.asarray(q_mat),
         area=jnp.asarray(area),
         volume=jnp.asarray(volume),
+        cell_density=jnp.full_like(jnp.asarray(volume), 4000.0),
         radii_basic=jnp.asarray(r_basic),
         radii_stag=jnp.asarray(r_stag),
         mixing_length=jnp.asarray(ml),
@@ -740,21 +731,18 @@ class TestEnergyConservation:
         )
         assert result.success
 
-        # Compute energy change via entropy capacitance: dE = sum(rho * T * dS * V)
-        # This is the correct energy accounting for the entropy formulation,
-        # where rho*T is the capacitance (not rho*Cp).
+        # Heat change of the cells: dE = sum(m * T * dS), m the fixed mass of a cell
         P = mesh.P_stag
-        vol = np.asarray(mesh.volume)
+        mass = np.asarray(mesh.cell_density * mesh.volume)
         S_init_np = np.asarray(S_init)
         S_final_np = np.asarray(result.S_final)
         dS = S_final_np - S_init_np
 
         # Use midpoint properties for the integral
         S_mid = 0.5 * (S_init_np + S_final_np)
-        rho_mid = np.asarray(jax_eos.density(P, jnp.asarray(S_mid)))
         T_mid = np.asarray(jax_eos.temperature(P, jnp.asarray(S_mid)))
 
-        dE = np.sum(rho_mid * T_mid * dS * vol)
+        dE = np.sum(mass * T_mid * dS)
 
         # Expected energy loss from prescribed surface flux
         A_surf = float(mesh.area[-1])
@@ -804,19 +792,18 @@ class TestEnergyConservation:
         )
         assert result.success
 
-        # Energy change via entropy capacitance: dE = sum(rho * T * dS * V)
+        # Heat change of the cells: dE = sum(m * T * dS), m the fixed mass of a cell
         P = mesh.P_stag
-        vol = np.asarray(mesh.volume)
+        mass = np.asarray(mesh.cell_density * mesh.volume)
         S_init_np = np.asarray(S_init)
         S_final_np = np.asarray(result.S_final)
         dS = S_final_np - S_init_np
 
         S_mid = 0.5 * (S_init_np + S_final_np)
-        rho_mid = np.asarray(jax_eos.density(P, jnp.asarray(S_mid)))
         T_mid = np.asarray(jax_eos.temperature(P, jnp.asarray(S_mid)))
 
-        dE = np.sum(rho_mid * T_mid * dS * vol)
-        E_scale = np.sum(rho_mid * T_mid * np.abs(S_init_np) * vol)
+        dE = np.sum(mass * T_mid * dS)
+        E_scale = np.sum(mass * T_mid * np.abs(S_init_np))
 
         rel_change = abs(dE) / E_scale
         assert rel_change < 0.01, (
@@ -828,9 +815,9 @@ class TestEnergyConservation:
         """With insulating BCs and uniform heating, energy should increase
         by approximately H * M_mantle * dt.
 
-        The entropy-based energy change dE = sum(rho*T*dS*V) should match
-        the total heating input. The heating term in the ODE is dS/dt += H/T,
-        so the energy input is sum(rho*T*(H/T)*dt*V) = H * M * dt.
+        The heat change of the cells dE = sum(m*T*dS), with m the fixed mass of
+        a cell, should match the total heating input. The heating term in the
+        ODE is dS/dt += H/T, so the energy input is sum(m*T*(H/T)*dt) = H * M * dt.
         """
         from aragog.jax.solver import BoundaryParams, solve_entropy
 
@@ -870,19 +857,18 @@ class TestEnergyConservation:
         assert result.success
 
         P = mesh.P_stag
-        vol = np.asarray(mesh.volume)
+        mass = np.asarray(mesh.cell_density * mesh.volume)
         S_init_np = np.asarray(S_init)
         S_final_np = np.asarray(result.S_final)
         dS = S_final_np - S_init_np
 
         S_mid = 0.5 * (S_init_np + S_final_np)
-        rho_mid = np.asarray(jax_eos.density(P, jnp.asarray(S_mid)))
         T_mid = np.asarray(jax_eos.temperature(P, jnp.asarray(S_mid)))
 
-        dE = np.sum(rho_mid * T_mid * dS * vol)
+        dE = np.sum(mass * T_mid * dS)
 
         # Expected: dE = H * M_mantle * dt
-        M_mantle = np.sum(rho_mid * vol)
+        M_mantle = np.sum(mass)
         dE_expected = H * M_mantle * t_end * SECS_PER_YEAR
 
         assert dE > 0, f'Energy should increase with heating, got dE={dE:.2e}'
@@ -920,6 +906,7 @@ class TestSolverParity:
         P_basic = np.asarray(mesh_jax.P_basic)
         area = np.asarray(mesh_jax.area)
         volume = np.asarray(mesh_jax.volume)
+        cell_density = np.asarray(mesh_jax.cell_density)
         d_dr = np.asarray(mesh_jax.d_dr_matrix)
         q_mat = np.asarray(mesh_jax.quantity_matrix)
 
@@ -956,7 +943,7 @@ class TestSolverParity:
             heat_flux[0] = 0.0  # insulating core
 
             energy_flux = heat_flux * area
-            cap = phase_stag.density() * phase_stag.temperature() * volume
+            cap = cell_density * phase_stag.temperature() * volume
             return -np.diff(energy_flux) / cap * SECS_PER_YEAR
 
         t_end = 50.0  # yr
@@ -1079,25 +1066,42 @@ class TestSolverParity:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+def test_cubic_hermite_is_16_x2_1_minus_x_2_and_0_in_a_pure_phase():
+    """The JAX cubic weight is 16 g^2 (1 - g)^2 for g in [0, 1] and exactly 0 outside."""
+    from aragog.jax.phase import PhaseParams, phase_boundary_smoothing
+
+    g = np.linspace(-0.5, 1.5, 21)
+    weight = np.asarray(
+        phase_boundary_smoothing(g, PhaseParams(phase_smoothing='cubic_hermite'))
+    )
+    x = np.clip(g, 0.0, 1.0)
+    np.testing.assert_allclose(weight, 16.0 * x**2 * (1.0 - x) ** 2, rtol=1e-13, atol=0.0)
+    assert weight.max() == pytest.approx(1.0, abs=1e-15) and g[weight.argmax()] == 0.5
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+def test_the_tanh_weight_is_half_in_a_pure_phase_and_1_in_the_mush():
+    """The JAX tanh weight is 1/2 at a melt fraction of 0 and of 1, 0.88 at 0.01 from each, and
+    1 to 1e-3 from 0.05 to 0.95, as (1 + tanh(d / 0.01)) / 2 at the distance d."""
+    from aragog.jax.phase import PhaseParams, phase_boundary_smoothing
+
+    x = np.array([0.0, 0.01, 0.05, 0.5, 0.95, 0.99, 1.0])
+    weight = np.asarray(phase_boundary_smoothing(x, PhaseParams(phase_smoothing='tanh')))
+    distance = np.minimum(x, 1.0 - x)
+    np.testing.assert_allclose(weight, 0.5 * (1.0 + np.tanh(distance / 0.01)), rtol=1e-12)
+    assert weight[[0, -1]].tolist() == [0.5, 0.5] and weight[2:5].min() > 0.999
+
+
 @needs_eos
 @pytest.mark.unit
 class TestJAXJgravSmoothing:
-    """Tests for the cubic Hermite Jgrav smoothing in the JAX path.
+    """Separation flux of the JAX path with both forms of the phase-boundary smoothing.
 
-    Mirrors the scipy-path TestJgravSmoothing in test_entropy_pytest.py.
-    A raw gravitational-separation mass flux ``rho * phi * (1-phi) * v_rel``
-    without smoothing drains the CMB cell's entropy off the PALEOS P-S
-    table domain in a single coupling step at first crystallisation.
-    The SPIDER-analogue cubic Hermite smoothing
-        smth = 16 * gphi^2 * (1 - gphi)^2    for gphi in [0, 1]
-    (where gphi is the un-truncated two-phase fraction at the staggered
-    cell below the interface) keeps the flux finite through the
-    transition. These tests lock in that behaviour under the diffrax
-    solvers.
-
-    See ``aragog/src/aragog/jax/phase.py::compute_fluxes`` for the
-    JAX implementation and ``aragog/src/aragog/solver/entropy_state.py``
-    for the scipy twin.
+    Mirrors TestJgravSmoothing of test_entropy_pytest.py. The factor ``x (1 - x)`` of the law makes
+    the flux 0 in a pure phase; the weight lowers it next to the solidus and the liquidus.
     """
 
     @staticmethod
@@ -1105,7 +1109,6 @@ class TestJAXJgravSmoothing:
         jax_eos,
         N: int = 15,
         grav_sep: bool = True,
-        bottom_up_grav_sep: bool = True,
         grain_size: float = 0.1,
         phase_smoothing: str = 'tanh',
     ):
@@ -1138,7 +1141,6 @@ class TestJAXJgravSmoothing:
             eddy_diff_thermal=1.0,
             eddy_diff_chemical=1.0,
             kappah_floor=10.0,
-            bottom_up_grav_sep=bottom_up_grav_sep,
             phase_smoothing=phase_smoothing,
         )
         return mesh, params
@@ -1159,20 +1161,13 @@ class TestJAXJgravSmoothing:
             tfac_core_avg=1.147,
         )
 
-    def test_smoothing_vanishes_at_pure_phases(self, jax_eos):
-        """Smth = 0 at gphi = 0 and gphi = 1, peaks at gphi = 0.5.
+    def test_no_flux_leaves_a_solid_or_enters_a_clear_cell(self, jax_eos):
+        """The mass flux is 0 above a solid cell and below a clear cell, and largest in the mush.
 
-        Unit test of the smoothing factor itself, independent of the
-        ODE solver. Loads the flux kernel, constructs an entropy
-        profile with known phase-fraction values at each staggered
-        node, and reads the smoothed mass_flux back to verify:
-          - at nodes where the staggered cell below is pure liquid
-            (gphi > 1), smth = 0 so the mass flux at the basic
-            interface above it is killed;
-          - at nodes where the staggered cell below is pure solid
-            (gphi < 0), smth = 0 for the same reason;
-          - at nodes in the mushy zone (gphi near 0.5), smth
-            approaches 1 and the raw Jgrav is preserved.
+        The entropy profile goes from pure solid at the CMB (gphi = -0.2) through the mush to
+        pure melt at the top (gphi = 1.2). A solid cell below a face has no melt to give and a
+        clear cell above it has no crystals to give, so these faces carry nothing, also where the
+        cell on the other side is a mush.
         """
         from aragog.jax.phase import compute_fluxes
 
@@ -1180,7 +1175,6 @@ class TestJAXJgravSmoothing:
             jax_eos,
             N=20,
             grav_sep=True,
-            bottom_up_grav_sep=True,
         )
         N = mesh.P_stag.shape[0]
 
@@ -1209,34 +1203,13 @@ class TestJAXJgravSmoothing:
         )
         mass_flux = np.asarray(flux_out.mass_flux)
 
-        # Expected: smth_basic[i] = 16 * gphi_clip[i-1]^2 * (1 -
-        # gphi_clip[i-1])^2 for interior basic nodes i in 1..N-1,
-        # with gphi_clip = clip(gphi_target[i-1], 0, 1). For the
-        # pure-phase ends (|gphi - 0.5| > 0.5), smth = 0 so the
-        # smoothed mass flux must also be ~0 there.
         gphi_np = np.asarray(gphi_target)
-        gphi_clip = np.clip(gphi_np, 0.0, 1.0)
-        smth_stag = 16.0 * gphi_clip**2 * (1.0 - gphi_clip) ** 2
-
-        # Check pure-phase suppression: at basic node i = 1, the
-        # staggered cell below is index 0 with gphi = -0.2, so
-        # smth = 0 and mass_flux[1] should be ~0.
-        assert abs(mass_flux[1]) < 1e-6, (
-            f'mass_flux[1] = {mass_flux[1]:.3e} should be ~0 at '
-            f'pure-solid CMB cell (gphi={gphi_np[0]:.2f}, '
-            f'smth={smth_stag[0]:.3e})'
-        )
-        # At basic node i = N-1, the staggered cell below is index
-        # N-2 with gphi close to 1, so smth approaches 0.
-        assert abs(mass_flux[N - 1]) < 1e-6, (
-            f'mass_flux[{N - 1}] = {mass_flux[N - 1]:.3e} should be ~0 at '
-            f'pure-liquid top cell (gphi={gphi_np[N - 2]:.2f}, '
-            f'smth={smth_stag[N - 2]:.3e})'
-        )
-        # Near mid-mantle the smoothing should peak and preserve a
-        # non-trivial mass flux. Find the node whose below-cell gphi
-        # is closest to 0.5 and assert that node has clearly larger
-        # |mass_flux| than the pure-phase boundaries.
+        assert mass_flux[1] == 0.0 and mass_flux[N - 1] == 0.0
+        # The solid cell below the first mush cell and the clear cell above the last one.
+        solid, clear = np.flatnonzero(gphi_np <= 0.0)[-1], np.flatnonzero(gphi_np >= 1.0)[0]
+        assert 0.0 < gphi_np[solid + 1] < 1.0 and 0.0 < gphi_np[clear - 1] < 1.0
+        assert mass_flux[solid + 1] == 0.0 and mass_flux[clear] == 0.0
+        # The face above the cell whose gphi is closest to 0.5 carries a flux.
         i_mid_stag = int(np.argmin(np.abs(gphi_np - 0.5)))
         # basic node index for that "cell below" is i_mid_stag + 1
         i_mid_basic = i_mid_stag + 1
@@ -1251,135 +1224,23 @@ class TestJAXJgravSmoothing:
                 f'({mass_flux[1]:.3e}, {mass_flux[N - 1]:.3e})'
             )
 
-    def test_smoothing_on_vs_off_differs_at_mushy_edge(self, jax_eos):
-        """bottom_up_grav_sep=False must give a strictly larger total
-        |Jgrav| than bottom_up_grav_sep=True in a profile with a
-        mushy layer, because the raw flux is non-zero near the
-        pure-phase edges of the layer (where gphi → 0 or 1) while
-        the smoothed flux drops to zero there.
-
-        Pinned to phase_smoothing='cubic_hermite' because the
-        production 'tanh' smoothing has a width of 0.01 in gphi units
-        and only departs from unity in narrow skirts at the solidus
-        and liquidus; with a 20-node sampling, the skirts contribute
-        too few cells to produce the >5% L1 difference this test
-        asserts. The cubic-Hermite path is the regime in which the
-        damping is wide enough for the assertion to be meaningful.
-        """
+    def test_the_cubic_hermite_weight_damps_the_flux_more_than_the_tanh_weight(self, jax_eos):
+        """Across a mush between solid and melt, the cubic Hermite weight, 0.32 at a melt fraction
+        of 0.83, gives a smaller sum of ``|mass_flux|`` than the tanh weight, which stays at 1
+        up to 0.05 from each end; both sums are above 0."""
         from aragog.jax.phase import compute_fluxes
 
-        mesh, params_on = self._build_mesh_and_phase_params(
-            jax_eos,
-            N=20,
-            grav_sep=True,
-            bottom_up_grav_sep=True,
-            phase_smoothing='cubic_hermite',
-        )
-        _, params_off = self._build_mesh_and_phase_params(
-            jax_eos,
-            N=20,
-            grav_sep=True,
-            bottom_up_grav_sep=False,
-            phase_smoothing='cubic_hermite',
-        )
-        N = mesh.P_stag.shape[0]
-
-        # Build a mushy-ramp IC: gphi at staggered nodes runs from
-        # -0.1 (pure solid, just below CMB liquidus) at the bottom
-        # to 1.1 (pure liquid, just above surface liquidus) at the
-        # top. The node-by-node phi = clip(gphi, 0, 1) varies across
-        # the middle of the profile, so phi * (1 - phi) * v_rel is
-        # non-zero and both ON and OFF give a non-trivial raw flux
-        # somewhere.
-        S_sol = jax_eos.solidus_entropy(mesh.P_stag)
-        S_liq = jax_eos.liquidus_entropy(mesh.P_stag)
-        idx = jnp.arange(N, dtype=jnp.float64)
-        gphi_target = -0.1 + 1.2 * idx / (N - 1)
-        S_stag = S_sol + gphi_target * (S_liq - S_sol)
-
-        heating = jnp.zeros(N)
-        flux_on = compute_fluxes(
-            S_stag,
-            0.0,
-            jax_eos,
-            params_on,
-            mesh,
-            heating,
-        )
-        flux_off = compute_fluxes(
-            S_stag,
-            0.0,
-            jax_eos,
-            params_off,
-            mesh,
-            heating,
-        )
-
-        mass_on = np.asarray(flux_on.mass_flux)
-        mass_off = np.asarray(flux_off.mass_flux)
-
-        # L1 norm of the mass flux across the profile. OFF should be
-        # larger than ON because the un-smoothed flux is active at
-        # every phi in (0, 1), while the smoothed version vanishes
-        # near the pure-phase edges.
-        l1_on = float(np.sum(np.abs(mass_on)))
-        l1_off = float(np.sum(np.abs(mass_off)))
-
-        assert np.isfinite(l1_on), f'ON variant non-finite: {l1_on}'
-        assert np.isfinite(l1_off), f'OFF variant non-finite: {l1_off}'
-
-        # OFF variant must have strictly larger L1 flux than ON.
-        # Allow a modest margin (5%) to tolerate numerical noise.
-        assert l1_off > 1.05 * l1_on, (
-            f'Smoothing appears silently off: '
-            f'L1|mass_flux|(ON)={l1_on:.3e} vs '
-            f'L1|mass_flux|(OFF)={l1_off:.3e} '
-            f'(expected OFF > 1.05 * ON)'
-        )
-        # And ON must itself be non-zero (smoothing preserves the
-        # mid-mushy flux), so the test is meaningful.
-        assert l1_on > 0.0, (
-            'Smoothing zeroed the entire mass flux; expected a '
-            'non-trivial mid-mushy contribution'
-        )
-
-    def test_cubic_hermite_matches_scipy_path(self, jax_eos):
-        """The JAX cubic Hermite smoothing must match the scipy path.
-
-        Checks that
-            smth = 16 * gphi^2 * (1 - gphi)^2
-        is applied with the same clip semantics
-        (gphi < 0 -> 0, gphi > 1 -> 0) as the scipy twin in
-        aragog/src/aragog/solver/entropy_state.py:256-260.
-        """
-        import numpy as _np
-
-        # Manual reference implementation
-        def smth_ref(gphi):
-            g = _np.clip(gphi, 0.0, 1.0)
-            return 16.0 * g**2 * (1.0 - g) ** 2
-
-        # Sample gphi values spanning the domain
-        gphi_samples = _np.linspace(-0.5, 1.5, 21)
-        smth_ref(gphi_samples)
-
-        # Hard-coded expected peak at gphi=0.5
-        assert abs(smth_ref(0.5) - 1.0) < 1e-12
-        # Zero at the pure-phase boundaries
-        assert smth_ref(0.0) == 0.0
-        assert smth_ref(1.0) == 0.0
-        # Zero outside [0, 1] (clip behaviour)
-        assert smth_ref(-0.1) == 0.0
-        assert smth_ref(1.1) == 0.0
-        # Symmetry about gphi=0.5
-        for g in [0.1, 0.25, 0.4]:
-            assert abs(smth_ref(g) - smth_ref(1.0 - g)) < 1e-12
-
-        # Monotone on each half of [0, 1]
-        g1 = _np.linspace(0.0, 0.5, 10)
-        g2 = _np.linspace(0.5, 1.0, 10)
-        assert _np.all(_np.diff(smth_ref(g1)) >= -1e-15)
-        assert _np.all(_np.diff(smth_ref(g2)) <= 1e-15)
+        total = {}
+        for phase_smoothing in ('tanh', 'cubic_hermite'):
+            mesh, params = self._build_mesh_and_phase_params(
+                jax_eos, N=20, phase_smoothing=phase_smoothing
+            )
+            S_sol = jax_eos.solidus_entropy(mesh.P_stag)
+            S_liq = jax_eos.liquidus_entropy(mesh.P_stag)
+            S_stag = S_sol + jnp.linspace(-0.1, 1.1, 20) * (S_liq - S_sol)
+            flux = compute_fluxes(S_stag, 0.0, jax_eos, params, mesh, jnp.zeros(20))
+            total[phase_smoothing] = float(np.sum(np.abs(np.asarray(flux.mass_flux))))
+        assert total['tanh'] > 1.05 * total['cubic_hermite'] > 0.0, total
 
 
 # ---------------------------------------------------------------------------
@@ -1591,7 +1452,7 @@ class TestSPIDERConductionDecomposition:
         basic = SimpleNamespace(
             radii=r_basic_np,
             area=np.ones(n_basic),
-            volume=np.ones(n_basic),
+            volume=np.ones(n_stag),
             mixing_length=np.full(n_basic, 1e5),
             mixing_length_squared=np.full(n_basic, 1e10),
             mixing_length_cubed=np.full(n_basic, 1e15),
@@ -1601,6 +1462,8 @@ class TestSPIDERConductionDecomposition:
             basic=basic,
             staggered=staggered,
             staggered_pressure=np.linspace(120e9, 5e9, n_stag),
+            staggered_effective_density=np.full(n_stag, 4000.0),
+            silicate_fraction=np.ones(n_stag),
             basic_pressure=P_basic_np,
             _d_dr_transform=np.zeros((n_basic, n_stag)),
             _quantity_transform=np.zeros((n_basic, n_stag)),
@@ -1669,7 +1532,8 @@ class TestSPIDERConductionDecomposition:
             d_dr_matrix=d_dr,
             quantity_matrix=q,
             area=jnp.ones(n_basic),
-            volume=jnp.ones(n_basic),
+            volume=jnp.ones_like(P_stag),
+            cell_density=jnp.full_like(P_stag, 4000.0),
             radii_basic=r_basic,
             radii_stag=r_stag,
             mixing_length=jnp.ones(n_basic) * 1e5,
@@ -1745,7 +1609,8 @@ class TestBoundaryCopies:
             d_dr_matrix=jnp.zeros((n_basic, n)),
             quantity_matrix=jnp.zeros((n_basic, n)),
             area=jnp.ones(n_basic),
-            volume=jnp.ones(n_basic),
+            volume=jnp.ones_like(P_stag),
+            cell_density=jnp.full_like(P_stag, 4000.0),
             radii_basic=r_basic,
             radii_stag=r_stag,
             mixing_length=jnp.ones(n_basic) * 1e5,
@@ -1805,7 +1670,8 @@ class TestBoundaryCopies:
             d_dr_matrix=d_dr,
             quantity_matrix=q,
             area=jnp.ones(n_basic),
-            volume=jnp.ones(n_basic),
+            volume=jnp.ones_like(P_stag),
+            cell_density=jnp.full_like(P_stag, 4000.0),
             radii_basic=r_basic,
             radii_stag=r_stag,
             mixing_length=jnp.ones(n_basic) * 1e5,
@@ -1909,7 +1775,8 @@ class TestBoundaryCopies:
                 d_dr_matrix=make_ddr(buggy_surface),
                 quantity_matrix=q,
                 area=jnp.ones(n_basic),
-                volume=jnp.ones(n_basic),
+                volume=jnp.ones_like(P_stag),
+                cell_density=jnp.full_like(P_stag, 4000.0),
                 radii_basic=r_basic,
                 radii_stag=r_stag,
                 mixing_length=jnp.ones(n_basic) * 1e5,

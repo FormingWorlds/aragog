@@ -334,8 +334,8 @@ def test_the_crust_law_closes_energy_and_matches_jax(validation_plot):
             assert rates.w == pytest.approx(1.0, abs=1e-6)
             S = s._lid_S_sol + np.linspace(0.0, 0.3 * (s._lid_S_liq - s._lid_S_sol), 2001)
             P_top = np.full_like(S, s._P_stag_flat[-1])
-            rho_T = np.ravel(eos.density(P_top, S)) * np.ravel(eos.temperature(P_top, S))
-            speed = (ev.surf.q_b - ev.F_b) / np.trapezoid(rho_T, S)
+            heat = np.trapezoid(np.ravel(eos.temperature(P_top, S)), S)  # [J/kg]
+            speed = (ev.surf.q_b - ev.F_b) / (s.state.cell_density[-1] * heat)
             assert rates.ddelta == pytest.approx(speed, rel=1e-3)
         got = _physical(rhs_fn, scales)(y)
         # the terms of dE/dt cancel in a steady lid, so its round-off is that of the base flux

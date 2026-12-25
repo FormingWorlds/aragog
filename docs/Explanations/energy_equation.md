@@ -12,7 +12,7 @@ $$
 + \int_V \rho H\, dV,
 $$
 
-with $\mathbf{F}$ the radial heat flux $[\mathrm{W\,m^{-2}}]$ and $H$ the specific internal heating rate $[\mathrm{W\,kg^{-1}}]$. The capacitance multiplying $\partial S/\partial t$ is $\rho T$ (not $\rho c_p$): the thermodynamic identity $T\,dS = c_p\,dT - (\alpha T/\rho)\,dP$ is enforced by the EOS lookups rather than by an explicit $c_p$ on the time derivative. The time derivative is taken at constant mass coordinate $\xi$.
+with $\mathbf{F}$ the radial heat flux $[\mathrm{W\,m^{-2}}]$, $H$ the internal heating rate per kilogram of the cell $[\mathrm{W\,kg^{-1}}]$ and $\rho$ the density of the planet structure. The capacitance multiplying $\partial S/\partial t$ is $\rho T$ (not $\rho c_p$): the thermodynamic identity $T\,dS = c_p\,dT - (\alpha T/\rho)\,dP$ is enforced by the EOS lookups rather than by an explicit $c_p$ on the time derivative. The time derivative is taken at constant mass coordinate $\xi$.
 
 Each finite-volume cell coincides with a material volume of constant mass; species fluxes (melt vs solid) may exist internally but their net mass flux through cell faces is zero.
 
@@ -21,11 +21,42 @@ Each finite-volume cell coincides with a material volume of constant mass; speci
 Discretising the mantle into $N$ shells gives, for each staggered node $i$,
 
 $$
-(\rho T V)_i \left.\frac{\partial S}{\partial t}\right|_i
-= -F_{i+1/2}\,A_{i+1/2} + F_{i-1/2}\,A_{i-1/2} + \rho_i H_i V_i,
+m_i T_i \left.\frac{\partial S}{\partial t}\right|_i
+= -F_{i+1/2}\,A_{i+1/2} + F_{i-1/2}\,A_{i-1/2} + m_i H_i,
 $$
 
-with $A_{i\pm 1/2} = 4\pi r_{i\pm 1/2}^2$ and $V_i = \tfrac{4}{3}\pi(r_{i+1/2}^3 - r_{i-1/2}^3)$. Entropy lives at the $N$ staggered nodes, fluxes at the $N+1$ basic nodes, and $\rho$, $T$ are read from the EOS at the staggered pressures.
+with $A_{i\pm 1/2} = 4\pi r_{i\pm 1/2}^2$ and $m_i$ the [mass of the cell](#the-mass-of-a-cell). Entropy lives at the $N$ staggered nodes and fluxes at the $N+1$ basic nodes. $T$ comes from the EOS at the staggered pressures.
+
+## The mass of a cell
+
+How much mass must a heat flow cool? The answer is the mass that the planet structure puts into the cell. It is one number per cell, and it stays the same until PROTEUS updates the structure.
+
+The structure gives a density profile $\rho_\mathrm{s}(r)$ \[kg/m³\]. The mass $m_i$ \[kg\] of cell $i$ is its integral between the faces of the cell:
+
+$$
+m_i = \int_{r_{i-1/2}}^{r_{i+1/2}} 4\pi r^2 \rho_\mathrm{s}(r)\,dr.
+$$
+
+The entropy tables give a second density, that of dry silicate at the pressure and entropy of the cell. In a wet mantle the structure density is lower, because dissolved water makes the melt lighter. Aragog uses each density for one purpose:
+
+- **Structure density**: the heat that a change of the entropy needs, the heating, the heat content and the mean melt fraction, which count mass.
+- **Table density**: convection, phase separation and the lid closures, which need the local density of the material.
+
+Example: the melt of GJ 9827 d at the start holds 4.2 % of water by mass. The table density would give its mantle 4.7 % too much mass, and the mantle would then cool 4.5 % more slowly.
+
+### Rules and limits of the cell mass
+
+- The cell masses must sum to the mantle mass of the structure to 0.1 %. Otherwise the solver stops with an error.
+- Aragog places the nodes with a mass from the trapezoidal rule over the rows of the structure file, while the cell masses are exact integrals. In 61 structure files with 76 to 200 rows the 2 differ by at most $10^{-4}$ of the mantle mass; with only a few rows the difference is larger.
+- Water can leave the mantle between 2 structure updates. The cells keep their mass until the next update. In a run of GJ 9827 d this error is at most 0.18 % of the mantle mass.
+- The analytic structure (`eos_method = 1`) follows the same rule. Its density comes from `surface_density`, 4079 kg/m³ by default, which comes from a fit to the lower mantle of the Earth, solid rock. The tables are lighter: solid rock at 1300 K near the surface has 3062 kg/m³, and with `abe_solid.toml` started at 2900 J/kg/K, partly molten, the mass of the whole mantle in the tables is 16 % below that of the structure. Set `surface_density` to a value that fits the melt state you start from. PROTEUS runs read a structure file (`eos_method = 2`) instead.
+- The constant-property mode has one density, `const_rho`, for both purposes.
+
+### The mass that the heat sources use
+
+Radiogenic heat follows the silicate, because the isotopes do not leave with the water. The [structure file](pressure_eos.md#the-silicate-column) can give the silicate mass fraction $f_i$ of each cell. In $H_i$ the radiogenic heating per kilogram of silicate is then multiplied by $f_i$. Tidal heat uses the total cell mass: a tide model computes a power per volume and divides it by the density of the cell.
+
+**Where this is checked.** [The mass of a mantle cell](../Validation/cell_mass.md). The tutorial [The mass of a wet mantle](../Tutorials/cell_mass.md) works through the numbers.
 
 ## Staggered mesh
 
@@ -96,6 +127,7 @@ Whenever any cell sits within `phase_boundary_entropy_margin` (default $200\ \ma
     - Tolerance below the solidus. Every segment that starts with all cells at or below the solidus integrates with $\mathtt{rtol} \le 10^{-9}$ and a physical $\mathtt{atol} \le 10^{-8}$ in the unit of each state entry (see [Why `phi_step_cap` is a SUNDIALS root function](phi_step_cap_rationale.md#how-phase_boundary_cap-rate-segments-steps-through-the-solidus)).
     - The distance $d_i$. For cells outside the stiff zone, $d_i$ is the distance to the boundary ahead; for cells inside the stiff zone ($\delta = \max(3w \max_j(S_{\mathrm{liq},j}-S_{\mathrm{sol},j}), 10\ \mathrm{J\,kg^{-1}\,K^{-1}})$, with $w = \mathtt{matprop\_smooth\_width}$) and for cells above the solidus that move slower than the rate floor, $d_i = \max(d_{\mathrm{near},i}, 0.5\,\delta)$ is the distance to the nearer boundary on either side floored at the minimum progress-root stride $0.5\,\delta$.
     - End of a segment. A root function ends a segment when an entry that started the segment outside the stiff zone enters it, when all entries have left it (hysteresis $2\delta$), when an entry has moved half its start distance to the nearer boundary, and at least $\delta/2$, or, in a segment that starts with every cell at or below the solidus, when a cell passes its solidus; the per-call step caps end the call.
+    - Step cap inside a segment. In a call whose first `max_step` is below 90 yr, a segment also ends where the present rates and the time since the last event permit twice the present limit (or 99 yr), or where the rates permit only half of a raised limit (see [How the limit follows the state inside a segment](phi_step_cap_rationale.md#how-the-limit-follows-the-state-inside-a-segment)).
     - When the segments arm. The segments of a `rate` call on CVODE arm when a cell is within the larger of `phase_boundary_entropy_margin` and $\delta$; the per-call step caps, `fixed`, the gradient core and the scipy integrators use `phase_boundary_entropy_margin` only.
     - Accuracy against the reference. The table below compares `rate` and `fixed` against `fixed` at $10^{-10}$ with every CVODE solve at `max_step` 1 yr; `tools/verification/run_phase_boundary_cap_accuracy.py` defines the cases in full and computes the numbers in the table. At `rtol` $= 10^{-8}$, the default, `rate` is within $2 \times 10^{-4}$ K of that reference in every case of the table below; above $10^{-7}$ the rate cap logs one warning.
     - The rtol warning at the convective switch. A CVODE run logs one warning above `rtol` `1e-8`, because a loose `rtol` can lock CVODE at the convective switch (the convective mask and the $\kappa_h$ floor); at `mlt_switch_width` above 0 the warning says that no lock rate is measured for that width. The lock counts were measured with the hard switch (`mlt_switch_width = 0`) on a 24-node standalone case; they are in [Lock measurements](../How-to/solver-method-tuning.md#lock-measurements). Those runs did not cover a positive `convective_threshold` $D$, where CVODE also stalled at `1e-8` ([Heat transport](heat_transport.md#the-hard-switch-and-the-convective-threshold)). `rate` needs CVODE; the scipy integrators use 1 yr.

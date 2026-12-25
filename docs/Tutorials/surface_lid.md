@@ -124,13 +124,13 @@ print(f'temperatures: surface {on.lid_T_surface:.1f} K, mean {on.lid_T_mean:.1f}
 The output:
 
 ```text
-surface flux with the lid:          1539.5 W/m^2
-surface flux without the lid:     641333.0 W/m^2
-lid thickness 4.861 m, weight 1.000
-temperatures: surface 420.9 K, mean 1319.8 K, base 2149.0 K
+surface flux with the lid:          1745.8 W/m^2
+surface flux without the lid:     641938.0 W/m^2
+lid thickness 4.245 m, weight 1.000
+temperatures: surface 432.6 K, mean 1324.0 K, base 2149.0 K
 ```
 
-Without the lid, the surface node has the temperature of the hot top cell, and the grey body radiates 6.4 × 10⁵ W/m². With the lid, a crust 4.9 m thick has formed after one year; its surface has cooled to 421 K, and the planet loses 1540 W/m², about 416 times less. The lid base sits at the solidus of the top-cell pressure, 2149 K. The weight 1 says that the lid acts in full.
+Without the lid, the surface node has the temperature of the hot top cell, and the grey body radiates 6.4 × 10⁵ W/m². With the lid, a crust 4.2 m thick has formed after one year; its surface has cooled to 433 K, and the planet loses 1746 W/m², about 368 times less. The lid base sits at the solidus of the top-cell pressure, 2149 K. The weight 1 says that the lid acts in full.
 
 ## 3. Watch the crust grow
 
@@ -145,9 +145,9 @@ for t in (1.0, 4.0, 16.0):
 ```
 
 ```text
-t =    1 yr: delta =   4.861 m, delta / sqrt(t) = 4.861 m/yr^0.5
-t =    4 yr: delta =   9.830 m, delta / sqrt(t) = 4.915 m/yr^0.5
-t =   16 yr: delta =  19.840 m, delta / sqrt(t) = 4.960 m/yr^0.5
+t =    1 yr: delta =   4.245 m, delta / sqrt(t) = 4.245 m/yr^0.5
+t =    4 yr: delta =   8.580 m, delta / sqrt(t) = 4.290 m/yr^0.5
+t =   16 yr: delta =  17.332 m, delta / sqrt(t) = 4.333 m/yr^0.5
 ```
 
 The thickness grows by a factor 4.08 over a 16-fold time, and $\delta / \sqrt{t}$ changes by 2 %. The lid starts as a thin phantom crust of 0.5 m, not on the textbook profile, and the ratio still rises slowly.
@@ -282,15 +282,15 @@ The output:
 ```text
 start: w = 0.129, L = 7522.9 W/m^2, G_l = 8.00 W/m^2/K
 loss at the start: 5000.0 W/m^2 with the fields, 5325.7 W/m^2 without
-t = 0.1 yr: w = 0.156, dT_m = -0.267 K
-  open part 3818.6, formula 3818.6, response -6.4 W/m^2
-  without the fields: open part 4207.4, (1 - w) F_atm 4207.4 W/m^2
-t = 0.3 yr: w = 0.221, dT_m = -0.768 K
-  open part 3318.8, formula 3318.8, response -18.2 W/m^2
-  without the fields: open part 3837.6, (1 - w) F_atm 3837.6 W/m^2
+t = 0.1 yr: w = 0.149, dT_m = -0.201 K
+  open part 3874.0, formula 3874.0, response -4.8 W/m^2
+  without the fields: open part 4246.6, (1 - w) F_atm 4246.6 W/m^2
+t = 0.3 yr: w = 0.195, dT_m = -0.584 K
+  open part 3518.5, formula 3518.5, response -14.0 W/m^2
+  without the fields: open part 3988.6, (1 - w) F_atm 3988.6 W/m^2
 ```
 
-What to look at. With the fields, the planet starts the call at $F_\mathrm{atm}$, 5000 W/m². Without them it loses more, because the thin lid conducts 7523 W/m² over its part. The melt at the top then cools by 0.27 K and 0.77 K. The open part of the run equals the formula at both states. Its response is negative and small, -6.4 and -18.2 W/m²: a cooler melt warms the surface less, so the atmosphere takes less. Most of the drop of the open part comes from the term $w L$, which grows as $w$ rises. Without the fields the open part stays at $(1 - w) F_\mathrm{atm}$ and does not see the melt; that run reaches other states, so its weights differ.
+What to look at. With the fields, the planet starts the call at $F_\mathrm{atm}$, 5000 W/m². Without them it loses more, because the thin lid conducts 7523 W/m² over its part. The melt at the top then cools by 0.20 K and 0.58 K. The open part of the run equals the formula at both states. Its response is negative and small, -4.8 and -14.0 W/m²: a cooler melt warms the surface less, so the atmosphere takes less. Most of the drop of the open part comes from the term $w L$, which grows as $w$ rises. Without the fields the open part stays at $(1 - w) F_\mathrm{atm}$ and does not see the melt; that run reaches other states, so its weights differ.
 
 ## 6. A crust thicker than the top cell
 

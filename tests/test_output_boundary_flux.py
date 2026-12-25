@@ -74,7 +74,7 @@ def test_output_boundary_flux_equals_applied(outer, inner, core_bc):
     elif core_bc == 'quasi_steady':
         rho, cp = 4000.0, 1000.0  # const_rho, const_Cp; no internal heating
         alpha = s._cmb_radius_ratio_sq / (
-            rho * cp * s._cmb_vol_first / (s._core_cap * s._core_tfac) + 1
+            rho * cp * s._volume_flat[0] / (s._core_cap * s._core_tfac) + 1
         )
         assert flux[0] == pytest.approx(alpha * flux[1], rel=1e-12)
 
@@ -141,14 +141,11 @@ def test_jax_boundary_conditions_give_the_output_fluxes(outer, utbl):
         param_utbl_const=B_UTBL if utbl else 0.0,
     )
     mesh = MeshArrays.from_numpy_mesh(s.evaluator.mesh)
-    rho = jnp.asarray(np.asarray(s.state.phase_staggered.density()).ravel())
     cp = jnp.asarray(np.asarray(s.state.phase_staggered.heat_capacity()).ravel())
     flux = jnp.asarray(np.asarray(out.heat_flux).ravel())
     T_basic = jnp.asarray(np.asarray(out.T_basic).ravel())
     heating_first = float(np.asarray(s.state.heating).flat[0])
-    jax_flux = _apply_cmb_bc(
-        _apply_surface_bc(flux, bc, T_basic), bc, mesh, rho, cp, heating_first
-    )
+    jax_flux = _apply_cmb_bc(_apply_surface_bc(flux, bc, T_basic), bc, mesh, cp, heating_first)
     np.testing.assert_allclose(
         np.asarray(jax_flux)[[0, -1]], np.asarray(flux)[[0, -1]], rtol=1e-12
     )

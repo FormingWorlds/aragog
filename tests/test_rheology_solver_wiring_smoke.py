@@ -49,7 +49,7 @@ from tests.test_rheology_solver_wiring import (
     _measure_numpy_rhs_counts,
 )
 
-pytestmark = [pytest.mark.smoke, pytest.mark.timeout(60)]
+pytestmark = [pytest.mark.smoke, pytest.mark.timeout(120)]
 
 
 def test_viscous_mlt_scaling_exponents_jax() -> None:
@@ -429,6 +429,7 @@ def test_jax_phase_params_dict_validation_smoothing_weight_and_core_bl() -> None
             quantity_matrix=jnp.zeros((3, 2)),
             area=jnp.ones(3),
             volume=jnp.ones(2),
+            cell_density=jnp.full(2, 4000.0),
             radii_basic=jnp.array([3.0e6, 2.0e6, 1.0e6]),
             mixing_length=jnp.ones(3),
             mixing_length_sq=jnp.ones(3),

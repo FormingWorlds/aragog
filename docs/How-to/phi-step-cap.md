@@ -1,6 +1,6 @@
 # Capping melt-fraction steps with `phi_step_cap`
 
-The `energy.phi_step_cap` parameter limits the per-call change in volume-weighted mean melt fraction $\Phi_\mathrm{global}$. It is implemented as a SUNDIALS root function that intercepts the integrator at the exact step where $|\Delta\Phi_\mathrm{global}|$ first reaches the cap. Use it when the rheological transition is being traversed quickly enough that the integrator's adaptive step would otherwise overshoot a physically meaningful melt-fraction excursion in a single call.
+The `energy.phi_step_cap` parameter limits the per-call change in the mass-weighted mean melt fraction $\Phi_\mathrm{global}$ and in the melt fraction of each cell. It is implemented as a SUNDIALS root function that stops the integrator where the larger of these changes first reaches the cap. Use it when the rheological transition is being traversed quickly enough that the integrator's adaptive step would otherwise overshoot a physically meaningful melt-fraction excursion in a single call.
 
 ## When to enable it
 
@@ -15,17 +15,17 @@ The default in `src/aragog/parser.py` is `0.0` (cap disabled). Production PROTEU
 
 ## How it works
 
-When `phi_step_cap > 0` and the mantle straddles the rheological transition, `EntropySolver._solve_cvode` registers a `_PhiCapRootFunction` (see `src/aragog/solver/entropy_solver.py`) on the CVODE call. The function evaluates
+When `phi_step_cap > 0` and at least one cell starts the call near or inside the melting interval or below its solidus, `EntropySolver._solve_cvode` registers a `_PhiCapRootFunction` (see `src/aragog/solver/entropy_solver.py`) on the CVODE call. The function evaluates
 
 $$
-g(t, y) = \mathrm{cap} - |\Phi_\mathrm{global}(t, y) - \Phi_\mathrm{global}(t_\mathrm{start})|
+g(t, y) = \mathrm{cap} - \max\!\left(|\Phi_\mathrm{global}(t, y) - \Phi_\mathrm{global}(t_\mathrm{start})|,\; \max_i |\phi_i(t, y) - \phi_i(t_\mathrm{start})|\right)
 $$
 
-at every internal CVODE step. CVODE returns at the exact zero-crossing (flag `CV_ROOT_RETURN`), so the integrator never overshoots the cap.
+at every internal CVODE step, where $\phi_i$ is the melt fraction of cell $i$. CVODE returns at the zero crossing (flag `CV_ROOT_RETURN`), so the change stays at the cap within the root tolerance of CVODE. This tolerance is about 100 times the round-off of the time, so it grows with the age of the planet: at $14\ \mathrm{Gyr}$ it is $3 \times 10^{-4}\ \mathrm{yr}$. The change can pass the cap by what the mantle cools in this time.
 
 The scipy fallbacks (`Radau`, `BDF`) register the equivalent logic as a `solve_ivp` event with `terminal=True` and `direction=-1`. Both paths see the same TOML config and behave consistently up to integrator class.
 
-The mushy-zone check (the `near_liq` / `near_sol` / `in_mushy` tests inside `EntropySolver.solve()` before rootfn registration) prevents the rootfn from arming on profiles that are far from the rheological transition: in those regimes, the cap would never fire and the rootfn evaluation is wasted work.
+The check of the start profile (`near_liq`, `near_sol`, `in_mushy` and `below_solidus` in `EntropySolver._solve_call`) leaves the root function out for a mantle that is molten and further than `phase_boundary_entropy_margin` from its liquidus. It looks at the start of the call only: such a call can cool into the melting interval and change the melt fraction by more than the cap. Use shorter calls or a larger margin if this can happen. The gradient core does not support the cap.
 
 ## Picking a value
 
@@ -40,7 +40,7 @@ When the cap fires, the solver logs an INFO line with the firing time and the re
 ## Common pitfalls
 
 - With `phi_step_cap = 0.05` and loose tolerances (`atol = rtol = 1e-5`), CVODE may step coarsely enough that the cap never arms. Tighten tolerances to `1e-8` or below for cap-driven runs.
-- When `phi_step_cap` is set on a fully molten or fully solid profile, the mushy-zone check skips registration so the value is silently inert. This is intentional, not a bug.
+- In a call that starts far above the liquidus the cap is not registered, so the value has no effect in that call, also when the mantle reaches the melting interval before the call ends. On a fully solid mantle the cap is registered, but it does not fire while the mantle cools, because the melt fraction stays 0.
 - Under the PROTEUS retry ladder, if `solve()` returns a partial trajectory because the cap fired, the PROTEUS wrapper accepts that as a successful step and continues. The cap is not a failure mode.
 
 ## Runnable example: cooling through the solidus with `phase_boundary_cap = 'rate'`
@@ -99,8 +99,36 @@ print(f'S_end in [{state.S_final.min():.2f}, {state.S_final.max():.2f}] J/(kg K)
 
 The public `SolverOutput` returned by `solver.get_state()` exposes the final physical state (`status`, `S_final`, `T_stag`, `phi_stag`, `P_stag`), while no dedicated accessor exists on `SolverOutput` for the per-segment root records (`segments`) or cumulative CVODE step count (`cvode_nst`), which are read from the public `solver.solution` `OptimizeResult` property.
 The script sets `matprop_smooth_width = 0`, so the stiff zone around each boundary has its smallest half-width, $\delta = 10\ \mathrm{J\,kg^{-1}\,K^{-1}}$.
-Running this script prints `status=0, steps=1034, segments=12`, with `first_cap=100.0 yr` in the initial segment (while the top cell is still above its solidus, $\phi_{\max} = 0.000896$), `second_cap=163.77 yr` at $t = 1611.87\ \mathrm{yr}$ once the top cell crosses the solidus ($\phi_{\max} = 0.0$) and the $100\ \mathrm{yr}$ ceiling relaxes inside the solidus stiff zone, and `final_cap=inf` over the final 9 sub-solidus segments (ending with $S_{\mathrm{end}} \in [587.31,\; 880.39]\ \mathrm{J\,kg^{-1}\,K^{-1}}$ and $T_{\mathrm{end}} \in [1735.27,\; 3316.24]\ \mathrm{K}$).
-Without the width line, the script runs at the default width 0.01 and prints `status=0, steps=1139, segments=3`, `second_cap=7935.67 yr` and a finite `final_cap=23453.14`: the ceiling is lifted, but the last segment still has a finite step limit.
+Running this script prints `status=0, steps=848, segments=12`, with `first_cap=100.0 yr` in the initial segment (while the top cell is still above its solidus, $\phi_{\max} = 0.000896$), `second_cap=214.17 yr` at $t = 2117.43\ \mathrm{yr}$ once the top cell crosses the solidus ($\phi_{\max} = 0.0$) and the $100\ \mathrm{yr}$ ceiling relaxes inside the solidus stiff zone, and `final_cap=inf` over the final 9 sub-solidus segments (ending with $S_{\mathrm{end}} \in [608.98,\; 880.33]\ \mathrm{J\,kg^{-1}\,K^{-1}}$ and $T_{\mathrm{end}} \in [1763.62,\; 3351.79]\ \mathrm{K}$).
+Without the width line, the script runs at the default width 0.01 and prints `status=0, steps=1133, segments=3`, `second_cap=8839.11 yr` and a finite `final_cap=25502.82`: the ceiling is lifted, but the last segment still has a finite step limit.
+
+### The step limit after a sudden change
+
+The same script shows [how the limit follows the state](../Explanations/phi_step_cap_rationale.md#how-the-limit-follows-the-state-inside-a-segment) after a sudden change.
+Keep the line `params.phase_mixed.matprop_smooth_width = 0.0`, set `end_time=4.0e3`, `max_steps=5000` and `outer_boundary_value=1.0e4`, and replace the lines from `solver.set_initial_entropy(...)` on with a mushy start whose top cell has $60\ \mathrm{J\,kg^{-1}\,K^{-1}}$ less entropy than the others:
+
+```python
+s_liq = np.asarray(eos.liquidus_entropy(p_stag)).ravel()
+s_0 = np.full_like(s_sol, 0.5 * float(s_sol[-1] + s_liq[-1]))
+s_0[-1] -= 60.0
+solver.set_initial_entropy(s_0)
+solver.solve()
+sol = solver.solution
+print(f'steps={sol.get("cvode_nst")}')
+for time, event, limit in sol.get('segments', []):
+    print(f'{time:7.1f} yr  {event:8s}  step limit {limit:.1f} yr')
+```
+
+It prints 2095 steps and the segments below; with `phase_boundary_cap='fixed'` the same call takes 4390 steps of at most $1\ \mathrm{yr}$ and has no segments.
+The name `rate` marks a segment that starts because the limit has changed.
+The [validation case](../Validation/numerics.md#steps-after-a-sudden-change-of-the-state) uses another sudden change and other solver settings, so its step counts differ.
+
+```text
+    0.0 yr  start     step limit 1.0 yr
+  800.0 yr  rate      step limit 2.0 yr
+ 1600.0 yr  rate      step limit 4.0 yr
+ 3200.0 yr  rate      step limit 8.0 yr
+```
 
 ## Cross-references
 

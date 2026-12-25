@@ -36,6 +36,7 @@ nav:
       - Fixed surface temperature: Tutorials/surface_temperature.md
       - Properties at the solidus: Tutorials/phase_blend.md
       - Refining the mesh: Tutorials/mesh_refinement.md
+      - The mass of a wet mantle: Tutorials/cell_mass.md
       - Solid-state convection: Tutorials/solid_state_convection.md
       - A crust on the magma ocean: Tutorials/surface_lid.md
       - The melting point of a core alloy: Tutorials/core_alloy_liquidus.md
@@ -45,7 +46,9 @@ nav:
       - The CMB law by phase: Tutorials/cmb_law_by_phase.md
       - The eddy diffusivity at the CMB node: Tutorials/cmb_eddy_diffusivity.md
       - The switch of the mixing-length law: Tutorials/mlt_switch.md
+      - The gradient of a heated mush: Tutorials/mush_heat_flux.md
       - The mixing flux at a melting front: Tutorials/mixing_flux.md
+      - Crystals that settle in a magma ocean: Tutorials/separation_flux.md
 
   - Explanations:
       - Overview:
@@ -59,7 +62,9 @@ nav:
           - Heat transport: Explanations/heat_transport.md
           - Mixing-length theory: Explanations/mixing_length.md
           - Solid-state convection: Explanations/solid_state_convection.md
+          - The heat flux of a mush: Explanations/mush_heat_flux.md
           - Two-phase flow: Explanations/two_phase_flow.md
+          - Settling of crystals: Explanations/separation_flux.md
           - Phase transitions: Explanations/phase_transitions.md
           - Pressure EOS: Explanations/pressure_eos.md
           - Core BC modes: Explanations/core_bc.md
@@ -78,6 +83,7 @@ nav:
 
   - Validation:
       - Overview: Validation/index.md
+      - Mass of a cell: Validation/cell_mass.md
       - Core: Validation/core.md
       - Core alloy liquidus: Validation/core_alloy_liquidus.md
       - Tabulated core: Validation/core_tabulated.md
@@ -85,7 +91,9 @@ nav:
       - Surface boundary: Validation/surface.md
       - Surface lid: Validation/surface_lid.md
       - Phase transitions: Validation/phase_transitions.md
+      - Heat flux of a mush: Validation/mush_heat_flux.md
       - Mixing flux: Validation/mixing_flux.md
+      - Separation flux: Validation/separation_flux.md
       - Numerics: Validation/numerics.md
       - Mesh refinement: Validation/mesh_refinement.md
       - CMB eddy flux: Validation/cmb_eddy_flux.md
@@ -104,6 +112,7 @@ nav:
           - Rheology: Reference/api/aragog.rheology.md
           - Stagnant-lid rheology: Reference/api/aragog.rheology_lid.md
           - Surface lid: Reference/api/aragog.surface_lid.md
+          - Separation flux: Reference/api/aragog.separation.md
       - CLI: Reference/cli.md
       - Data: Reference/data.md
       - Publications: Reference/publications.md

@@ -11,7 +11,9 @@ pickle of the argument tree of ``aragog.solver.cvode_jax``: a dict with ``args =
 (phase_params, eos_jax, None))``, ``t0``, ``t1``, ``y0``, ``tspan``, ``opts``, ``sc = (time scale,
 state scale, state offset)``, ``n``, ``off`` and, for the second call, ``commit`` and ``table``.
 The right-hand side of the stored tree is the same at that commit and at the commit that builds
-this file.
+this file, except for the mass of a cell: the runs took it from the table density of each state, the
+files hold the table density of the start state (:func:`with_cell_mass`), and the reference and the
+replay both use that constant mass.
 
 The tables keep every pressure up to 3 grid rows above the deepest mesh pressure. A melt table
 keeps the entropies from the liquidus to the cells, a solid table those of the solidus, and in
@@ -35,6 +37,13 @@ The Radau reference (scipy, rtol 1e-11 and 1e-10, atol of the call times rtol / 
 analytic Jacobian) runs to the end of the call plus 1e-3 of its length. The stored tube of each
 cell, and of the CMB node entropy S_0 + off g, is max(1e-3 J/kg/K, change of the 1e-11 reference
 within +-1e-3 of the call length).
+
+The reference holds 1 melt fraction per face in the separation flux. One cell of the call is just
+below its liquidus (melt fraction 0.9987), so the flux between 2 cells of ``aragog.separation``
+moves the replay by at most 2e-6 J/kg/K. The stored mesh has no separation peak, so the
+right-hand side searches it in each call, which gives the same flux. The stored reference of the
+second call also holds 1 melt fraction per face; no test reads it, and the test of that call
+solves its own reference.
 
 Usage: ``python tests/reference/build_cvode_call_3099.py <call pickle> <out npz>``, from a commit
 with no changes to ``src`` or this script; the script refuses ``python -O``.
@@ -335,6 +344,18 @@ def commit() -> str:
     return sha
 
 
+def with_cell_mass(mesh, params, eos: EntropyEOS_JAX, s_cells: np.ndarray):
+    """``mesh`` of the saved call with the fields the run did not save: the table density at the
+    cell entropies ``s_cells`` [J/kg/K] as the cell density [kg/m^3], and silicate only."""
+    from aragog.jax.phase import evaluate_phase
+
+    out = copy.copy(mesh)
+    rho = evaluate_phase(eos, params, mesh.P_stag, jnp.asarray(s_cells)).density
+    object.__setattr__(out, 'cell_density', rho)
+    object.__setattr__(out, 'silicate_fraction', jnp.ones_like(rho))
+    return out
+
+
 def main(src: str, dst: str) -> None:
     if not __debug__:
         raise SystemExit('the checks of this script are asserts: run it without -O')
@@ -353,6 +374,7 @@ def main(src: str, dst: str) -> None:
     assert np.all(off0 == 0.0), 'the stored calls have no state offset'
     n, y0 = int(c['n']), np.asarray(c['y0'], dtype=float)
     s_cmb = y0[0] * sc[0] + float(c['off']) * y0[n] * sc[n]
+    data = (with_cell_mass(data[0], pp, eos, y0[:n] * sc[:n]), *data[1:])
     small, kept = cut_eos(eos, *windows(data, eos, y0, sc, float(c['off'])))
     win = s_window(small)
 

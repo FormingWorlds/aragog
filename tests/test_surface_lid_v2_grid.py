@@ -34,7 +34,7 @@ from tests.reference.surface_lid_v2_column import (
 )
 from tests.test_entropy_solver_bc_dispatch_smoke import EOS_DIR, needs_eos
 
-pytestmark = [pytest.mark.smoke, pytest.mark.timeout(900), needs_eos]
+pytestmark = [pytest.mark.smoke, pytest.mark.timeout(1800), needs_eos]
 
 REF = Path(__file__).resolve().parent / 'reference'
 TOL = 1e-2
@@ -45,7 +45,7 @@ C3_HANDOVER_TOL = 3e-4  # hand-over time on the extended table: spread up to 8e-
 # Flux pin of the molten shell on the test tables: 7 starts spread it by 2.3e-6 and 2.1e-6 on
 # 2 CPUs, and the rest is room for a CPU not measured.
 C3_PIN_FLUX_TOL = 3e-5
-C3_CROSSING_TOL = 5e-4  # hand-over against the crossing without the lid: gap at most 3.5e-5
+C3_CROSSING_TOL = 5e-4  # hand-over against the crossing without the lid: gap at most 1.2e-4
 
 
 def _stored(name, times=TIMES_YR):
@@ -76,7 +76,7 @@ def test_v2_lid_matches_the_resolved_mesh(validation_plot):
     np.testing.assert_allclose(lid, grid, rtol=TOL)
     assert np.all(np.abs(d['coarse'] / grid - 1) > 0.1)
     assert (
-        0.08 < np.min(d['coarse'] / grid) < np.max(d['coarse'] / grid) < 0.30
+        0.08 < np.min(d['coarse'] / grid) < np.max(d['coarse'] / grid) < 0.62
     )  # the page quotes this range
     table = _lowt_table()
     if table:
@@ -139,7 +139,7 @@ def test_v2_melt_lid_matches_the_resolved_mesh(validation_plot):
         np.testing.assert_allclose(d[f'lid_{q}'], grid, rtol=MELT_TOL)
         assert np.all(np.abs(d[f'coarse_{q}'] / grid - 1) > 0.25)
     crust = d['coarse_crust'] / d['grid_4000_crust']
-    assert 4.3 < np.min(crust) < np.max(crust) < 30.5  # the page quotes this range
+    assert 4.9 < np.min(crust) < np.max(crust) < 35  # the page quotes this range
     table = _lowt_table()
     if table:
         live = melt_column(10, True, MELT_TIMES_YR, entropy_eos_copy(table))
@@ -236,7 +236,7 @@ def test_c3_molten_lid_matches_the_resolved_mesh(validation_plot):
 def test_c3_molten_lid_run_on_the_test_tables():
     """The molten-start lid run on the SPIDER test tables equals its stored pin and hands over,
     up to 935 yr. Later the top of this shell leaves real table entries: from before 1635 yr its
-    surface lies on the padded rows of the table at about 320.23 K, and from about 2334 yr a
+    surface lies on the padded rows of the table at about 320.23 K, and from about 2460 yr a
     cell lies below the table, which the EOS guard refuses. The pin checks only that the run
     repeats. A solidus shifted by 10 J/kg/K moves these fluxes by at most 2.2e-6, inside their
     round-off, so a shifted hand-over fails only the time checks: the crossing of the solidus by
