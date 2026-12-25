@@ -168,6 +168,18 @@ def test_rate_times_of_a_vanishing_rate_are_inf_without_a_warning(rate):
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize('broken', [np.nan, np.inf])
+def test_rate_times_need_a_finite_mass_and_add_no_warning(broken):
+    """A mass that is not finite gives no rate floor and so no times; NumPy adds no warning."""
+    args = [np.array(a) for a in ([950.0, 990.0], [-1.0, 0.0], [1300.0] * 2, [1000.0] * 2)]
+    with warnings.catch_warnings(record=True) as raised:
+        warnings.simplefilter('always')
+        got = es._rate_phase_boundary_times(*args, np.full(2, broken), DELTA)
+    assert got is None and not raised
+    assert es._rate_phase_boundary_times(*args, np.ones(2), DELTA) is not None
+
+
+@pytest.mark.unit
 def test_rate_cap_applies_fraction_and_clip():
     assert _cap([1200.0], [-1.0]) == pytest.approx(20.0)
     assert _cap([1350.0], [-10.0]) == 1.0
@@ -1196,14 +1208,18 @@ def test_rate_cap_includes_the_cmb_entry_at_the_cmb_pressure(shared_eos, monkeyp
 @pytest.mark.smoke
 @pytest.mark.parametrize(
     ('margin', 'names'),
-    [(100.0, ['cap', 'stiff', 'entry', 'progress']), (0.0, ['stiff', 'entry', 'progress'])],
+    [
+        (100.0, ['cap', 'stiff', 'entry', 'progress', 'rate']),
+        (0.0, ['stiff', 'entry', 'progress', 'rate']),
+    ],
     ids=['floor on', 'floor off'],
 )
 def test_rate_mode_starts_inside_the_stiff_zone_when_a_cell_is_within_delta(
     shared_eos, monkeypatch, margin, names
 ):
     """A start with one cell 1 J/kg/K above its liquidus opens an inside segment that watches every
-    other entry; the step-cap root leads it only when a cap, here the EOS floor, is armed."""
+    other entry; the step-cap root leads it only when a cap, here the EOS floor, is armed, and
+    the component of the moving limit follows, because the call starts at 1 yr."""
     s = _solver(shared_eos, 'rate', end_time=2.0, width=0.0, eos_floor_margin=margin)
     S_liq = np.asarray(shared_eos.liquidus_entropy(s._P_stag_flat)).ravel()
     S0 = np.full(s._n_stag, S_liq[5] + 1.0)

@@ -1,6 +1,6 @@
 # Why `phi_step_cap` is a SUNDIALS root function
 
-The `phi_step_cap` parameter limits the per-call change in the mass-weighted mean melt fraction $\Phi_\mathrm{global}$. The user-facing description and configuration recipe are in [How-to: phi_step_cap](../How-to/phi-step-cap.md). This page covers the *design choice*: why a SUNDIALS root function is the right tool for this and what alternatives were considered.
+The `phi_step_cap` parameter limits the per-call change in the mass-weighted mean melt fraction $\Phi_\mathrm{global}$. The user-facing description and configuration recipe are in [How-to: phi_step_cap](../How-to/phi-step-cap.md). This page covers the *design choice*: why a SUNDIALS root function is the right tool for this and what alternatives were considered. It also explains `phase_boundary_cap`, which limits the single steps inside a call close to melting and solidification.
 
 ## The problem
 
@@ -26,15 +26,15 @@ CVODE supports `max_step` directly. But `max_step` is a constant in time; it has
 
 ### 3. SUNDIALS root function on $|\Delta\Phi_\mathrm{global}|$
 
-CVODE's rootfn API lets the caller register a function $g(t, y)$ and asks CVODE to return at the time where $g$ first crosses zero. The return is *exact*: CVODE does its own Newton refinement to land at the zero-crossing to within a tolerance the caller specifies.
+CVODE's rootfn API lets the caller register a function $g(t, y)$ and asks CVODE to return at the time where $g$ first crosses zero. CVODE narrows the interval around the zero until it is about 100 times the round-off of the time, and returns its end. The cap therefore holds within this tolerance, which grows with the time.
 
 Aragog registers
 
 $$
-g(t, y) = \mathrm{cap} - |\Phi_\mathrm{global}(t, y) - \Phi_\mathrm{global}(t_\mathrm{start})|
+g(t, y) = \mathrm{cap} - \max\!\left(|\Phi_\mathrm{global}(t, y) - \Phi_\mathrm{global}(t_\mathrm{start})|,\; \max_i |\phi_i(t, y) - \phi_i(t_\mathrm{start})|\right)
 $$
 
-at every call into `solve()`. The integrator runs at its native step size until $g$ reaches zero, then returns control with `CV_ROOT_RETURN`. The next `solve()` call resumes from there. Cost: one rootfn evaluation per step, evaluated only when the gating decides the cap could plausibly fire. Benefit: the rest of the integration runs unimpeded.
+at every call into `solve()`, with the melt fraction $\phi_i$ of each cell $i$. The integrator runs at its native step size until $g$ reaches zero, then returns control with `CV_ROOT_RETURN`. The next `solve()` call resumes from there. Cost: one rootfn evaluation per step, in the calls that register the function. This depends on the start state only: a call that starts far above the liquidus runs without the cap, also when it cools into the melting interval ([when the cap applies](../How-to/phi-step-cap.md#how-it-works)). Benefit: the rest of the integration runs unimpeded.
 
 The third option is what landed.
 
@@ -121,6 +121,48 @@ The controller enforces four bounds and regime transitions:
 - When `rate` is selected on non-CVODE integrators (`Radau`, `BDF`) or `core_bc = 'gradient'`, the solver falls back to the $1.0\ \mathrm{yr}$ fixed step cap and logs one message (`INFO` when `rate` is the default, `WARNING` when explicitly configured).
 
 **Where this is checked.** The controller and its accuracy bounds are checked in `tests/test_phase_boundary_cap.py` and in [Numerical verification](../Validation/numerics.md).
+
+### How the limit follows the state inside a segment
+
+Why can the solver keep taking short steps long after a sudden change? In a coupled run, a new surface flux or a new mesh makes the rates high at the call start, so the first limit is often $1\ \mathrm{yr}$. The segment roots above look at how far a cell has moved, not at its rate. The rates can therefore fall long before the next root ends the segment. In a call whose first limit is below $90\ \mathrm{yr}$, the solver also reads the rates between the roots (`_StepLimit` in `src/aragog/solver/entropy_solver.py`). It uses four quantities, all in years:
+
+- $H$ is the limit at the call start or at the last segment end that one of the roots above caused.
+- $c$ is the present limit.
+- $t_e$ is the time of the call start, of the last such segment end or of the last fall, whichever is latest. A raise leaves it as it is.
+- $h(t)$ is $0.1 \min_i t_{c,i}$ of the present state, without the lower bound of $1\ \mathrm{yr}$.
+
+**When the limit rises.** While $c < 90\ \mathrm{yr}$, the solver calculates
+
+$$
+R(t) = \min\!\left(h(t),\; \frac{t - t_e}{400},\; 100\ \mathrm{yr}\right).
+$$
+
+Once $R$ reaches $2c$, or $99\ \mathrm{yr}$ if that is less, a new segment starts with $c = R$. The term $(t - t_e)/400$ keeps the limit small soon after a sudden change, because the error of the temperature grows with the step.
+
+**When the limit falls.** When $h(t)$ drops to half of a raised limit, a new segment starts with $c = \max(H, h)$. $H$ stays as it is, and $t_e$ is set to this time.
+
+**Example.** Take $H = 1\ \mathrm{yr}$ and a state that soon permits $100\ \mathrm{yr}$. The limit doubles at $800$, $1600$, $3200$, $6400$, $12\,800$ and $25\,600\ \mathrm{yr}$ and reaches $99\ \mathrm{yr}$ at $39\,600\ \mathrm{yr}$. A call of $100\ \mathrm{kyr}$ takes about $3600$ steps in place of $100\,000$.
+
+The update has these bounds:
+
+- A new limit outside $H$ to $100\ \mathrm{yr}$ stops the run with a `RuntimeError`.
+- A call whose first limit is $90\ \mathrm{yr}$ or more has no update.
+- A call without a raise takes the same steps as without the update. When another root lies in the same step as a possible raise, CVODE searches for both, and the time of that root can change by about $10^{-11}\ \mathrm{yr}$.
+- When $\mathrm{d}S/\mathrm{d}t$ cannot be evaluated at the call start or at a root above, that segment starts at $1\ \mathrm{yr}$ and the solver logs a warning. A step at which it cannot be evaluated permits no raise and no fall; the solver logs this once. If it fails only for some steps, the next step with a value can raise the limit again. If it fails while a raise or a fall is applied, the limit goes back to $H$. If it fails for the rest of the call, the limit stays as it is.
+- A fault of the core-mantle boundary closure or of the mixing-length diffusivity is not such a failure: it ends the call.
+- The solver reads the rates at the end of each step, so a term that changes and returns within one step can stay unseen, and one that repeats with the length of a step looks constant. Every solver that sets its step from an error estimate has this limit. In a call only the radioactive heating depends on the time itself, and the shortest half-life in the supplied configurations is $7 \times 10^5\ \mathrm{yr}$.
+- Inside the stiff zone $h$ counts a distance of at least $\delta/2$, so it does not see a much narrower layer in which the cooling slows down. Such a layer can be passed in one step, with or without the update ([measured limit](../Validation/numerics.md#crossing-a-phase-boundary-after-the-limit-has-grown)).
+
+#### Why the solver keeps order 2 at the limit
+
+How can a constant limit hurt the accuracy? CVODE chooses the order that permits the longest step. When the limit is far below the steps that both orders permit, this choice says nothing about the error, and at the same step order 1 has the larger error. CVODE also applies a new order only together with a new step size. When all steps are as long as the limit, round-off therefore decides which order the run keeps.
+
+While a raised limit is active, the solver removes this chance (`keep_high_order` in `src/aragog/solver/cvode.py`). It acts during each step, before CVODE chooses the next one:
+
+- **While a step is as long as the limit**, the solver lowers the limit by 1 part in $10^6$. If CVODE then asks for order 2, it also gets a new step size, so the new order takes effect.
+- **At order 2 and at the limit**, CVODE keeps its order and its step until a step fails. CVODE still tests the error of every step. Shorter steps follow the ordinary rules.
+
+**Where this is checked.** See [Steps after a sudden change of the state](../Validation/numerics.md#steps-after-a-sudden-change-of-the-state), which also shows the errors without the change of order, and [Crossing a phase boundary after the limit has grown](../Validation/numerics.md#crossing-a-phase-boundary-after-the-limit-has-grown).
 
 ### What the default trades
 
