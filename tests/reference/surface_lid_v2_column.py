@@ -21,6 +21,8 @@ PHI_0 = 0.2  # start entropy, as a fraction of the way from the solidus to the l
 MOLTEN_0 = 1.1  # molten start, the same fraction past the liquidus
 MOLTEN_TIMES_YR = np.geomspace(100.0, 5000.0, 29)
 DEEP_TIMES_YR = np.geomspace(1.0e4, 5.0e7, 60)
+LIVE_T_EQ = 500.0  # equilibrium temperature [K] that keeps the crust on the SPIDER test tables
+LIVE_TIMES_YR = np.geomspace(300.0, 20000.0, 25)
 REMELT_YR = 6000.0  # the crust of the 20-node shell fills the growth stop
 REMELT_TIMES_YR = REMELT_YR + np.geomspace(1.0, 12000.0, 50)
 REMELT_CRUST_M = 1054.55  # crust that the reheat leaves: 0.8 of the 1318.19 m top cell
@@ -161,6 +163,7 @@ def permanent_lid_column(
     deep: bool = False,
     T_eq: float = 255.0,
     tol: float | None = None,
+    mush: bool = False,
 ):
     """Chained solves of the shell with the lid of the mush base.
 
@@ -170,13 +173,16 @@ def permanent_lid_column(
         End time [yr] of each solve.
     start : tuple of (float, array), optional
         Time [yr] and state (cell entropies, lid thickness and energy) of the start; the molten
-        shell at time 0 without it, or a uniform melt fraction of 2 % in the deep column.
+        shell at time 0 without it, or a uniform melt fraction of 2 % with ``mush``.
     deep : bool
-        A column of 406 km depth instead of the 25 km shell.
+        A column of 406 km depth instead of the 25 km shell; it starts with 2 % melt.
     T_eq : float
         Equilibrium temperature [K] of the grey-body surface.
     tol : float, optional
         ``rtol`` and ``atol`` of the solver instead of its test default of 1e-6.
+    mush : bool
+        A start with 2 % melt in every cell, solved with CVODE: Radau takes steps of at most 1 yr
+        while a cell holds melt.
 
     Returns
     -------
@@ -188,6 +194,7 @@ def permanent_lid_column(
     """
     out: dict = {'flux': [], 'thinnest': [], 'delta': [], 'lost': [], 'state': []}
     t_prev, y = (0.0, None) if start is None else start
+    mush = mush or deep
     for t in times_yr:
         s = shell(
             n_nodes,
@@ -202,13 +209,13 @@ def permanent_lid_column(
         )
         if tol:
             s.parameters.solver.rtol = s.parameters.solver.atol = tol
-        if deep:  # Radau takes steps of at most 1 yr while a cell holds melt
+        if mush:
             s.parameters.energy.solver_method = 'cvode'
         if y is not None:
             s.set_initial_lid(float(y[-2]), float(y[-1]))
             S = y[: s._n_stag]
         else:
-            S = melt_start(s, eos, 0.02 if deep else MOLTEN_0)
+            S = melt_start(s, eos, 0.02 if mush else MOLTEN_0)
         s.set_initial_entropy(np.asarray(S))
         s.solve()
         assert s._solution.status == 0, s._solution.message

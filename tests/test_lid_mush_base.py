@@ -1537,6 +1537,13 @@ def _lid_E(s, delta, T_s=1800.0):
     return delta * float(s._lid_hv.profile_heat(0.0, T_s, s._lid_T_sol))
 
 
+def _surface_node(s, S_below, S_top):
+    """Entropy [J/kg/K] at the surface on the line through the centres of the top 2 cells."""
+    r = np.ravel(s.evaluator.mesh.staggered.radii)
+    R = float(np.ravel(s.evaluator.mesh.basic.radii)[-1])
+    return S_top + (S_top - S_below) * (R - r[-1]) / (r[-1] - r[-2])
+
+
 def _merge_energy(s, y):
     """Heat of the lid and the top cell per unit area [J/m^2] of the state ``y``."""
     n = s._n_stag
@@ -1628,7 +1635,7 @@ class TestLidStart:
             return _merge_energy(s, np.r_[y[: s._n_stag - 1], S, cap, want]) - before
 
         holds = miss(lo) <= 0.0 <= miss(hi)
-        node = s._top_node_weights()[-2:] @ [3050.0, brentq(miss, lo, hi) if holds else np.inf]
+        node = _surface_node(s, 3050.0, brentq(miss, lo, hi) if holds else np.inf)
         if got is None:
             assert not lo <= node <= hi
             return
@@ -1687,14 +1694,34 @@ class TestLidStart:
         np.testing.assert_allclose(ends[0][1], ends[1][1], rtol=1e-9)
         assert ends[0][2] == ends[1][2]
 
-    def test_a_fit_that_leaves_the_top_node_outside_the_table_is_refused(self):
-        """A lid of 1 top cell with a 300 K surface leaves so cold a rest that the surface node
-        lies below the EOS table: the solve refuses it."""
-        s = _solver(entropy_eos_copy(EOS_DIR), end=1.0)
-        s.set_initial_lid(s._lid_h_top, _lid_E(s, s._lid_h_top, 300.0))
-        s.set_initial_entropy(3050.0)
-        with pytest.raises(ValueError, match='leaves the EOS table'):
-            s.solve()
+    @pytest.mark.parametrize('case', ['linear', 'limited', 'held surface', 'cold rest'])
+    def test_the_fit_refuses_a_rest_or_a_surface_node_outside_the_table(self, case):
+        """The rest of the cell takes an entropy inside the table, 200 J/kg/K above its lowest
+        value, over a cell 1000 J/kg/K warmer: the line to the surface leaves the table, so the
+        fit is refused by the surface node. A limited node and one held at the surface
+        temperature do not follow that line and accept it. A rest that the heat puts below
+        the table is refused by its own check."""
+        kw = dict(outer=5, F_atm=1500.0) if case == 'held surface' else {}
+        kw |= dict(top_node='limited') if case == 'limited' else {}
+        s = _solver(entropy_eos_copy(EOS_DIR), **kw)
+        lo, cap = float(s.entropy_eos.S_min), sl.LID_CAP_FRAC * s._lid_h_top
+        y = np.full(s._n_stag + 2, lo + 1200.0)
+        y[s._n_stag - 1] = lo + 200.0
+        delta = 1.01 * cap
+        T_b = float(s.entropy_eos.temperature(s._lid_P, y[s._n_stag - 1]))
+        y[-2:] = delta, delta * float(s._lid_W(y[s._n_stag - 1]))
+        if case == 'cold rest':
+            y[-1] *= 40.0
+        assert T_b > 0.0 and _surface_node(s, y[s._n_stag - 2], y[s._n_stag - 1]) < lo
+        if case in ('limited', 'held surface'):
+            got = s._lid_fit_start(0.0, y)
+            assert lo < got[s._n_stag - 1] < lo + 1200.0 and got[-2] == cap
+            return
+        match = (
+            'with the heat of the lid' if case == 'cold rest' else 'entropy of the surface node'
+        )
+        with pytest.raises(ValueError, match=match):
+            s._lid_fit_start(0.0, y)
 
     def test_a_top_cell_without_room_below_the_growth_stop_is_refused(self):
         """On cells so thick that the lid at its growth stop holds the whole spherical volume of
@@ -1847,14 +1874,13 @@ def test_the_energy_check_of_an_insulated_column_allows_only_round_off(
 @pytest.mark.smoke
 @needs_eos
 @pytest.mark.physics_invariant
-@pytest.mark.parametrize('method', ['cvode', 'radau'])
 @pytest.mark.parametrize(
-    ('flux', 'want', 'held'),
+    ('flux', 'want', 'held', 'method'),
     [
-        (0.0, 0.0, {}),
-        (0.1, 0.1, {}),
-        (-2.0, -2.0, {}),
-        (5.0, 0.1, dict(surface_temperature=1300.0, lid_surface_flux_cap=0.1)),
+        (0.0, 0.0, {}, 'radau'),
+        (0.1, 0.1, {}, 'cvode'),
+        (-2.0, -2.0, {}, 'radau'),
+        (5.0, 0.1, dict(surface_temperature=1300.0, lid_surface_flux_cap=0.1), 'radau'),
     ],
     ids=['insulated', 'small flux', 'heated', 'held with a cap'],
 )

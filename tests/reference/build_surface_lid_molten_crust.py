@@ -4,8 +4,9 @@ The reference is ``Column``, a planar column of mush and rock that carries no li
 fluxes and time stepping. It shares inputs with the solver: the EOS tables, the pressure and cell
 density of the structure, and the size and onset of the diffusivity floor. Its cells grow by 3 %
 from the surface down. The cases are the molten 25 km shell (``shell``), whose stored values also hold a
-400-node Aragog run without the lid (``mesh``), the 406 km column with 2 % melt (``deep``), and
-the shell with 30 % melt set below its crust at 6000 yr (``remelt``).
+400-node Aragog run without the lid (``mesh``), the 406 km column with 2 % melt (``deep``), the
+shell with 30 % melt set below its crust at 6000 yr (``remelt``), and the shell with 2 % melt
+under a 500 K equilibrium temperature on the SPIDER test tables (``live``).
 
 ``ARAGOG_LOWT_EOS_DIR=<table> PYTHONPATH=src:. python <this file> [<case> ...]`` runs the named
 cases, or all of them, and keeps the stored values of the others; each takes 1 to 15 min. The
@@ -28,6 +29,8 @@ sys.path[:0] = [str(ROOT / 'src'), str(ROOT)]
 
 from tests.reference.surface_lid_v2_column import (  # noqa: E402
     DEEP_TIMES_YR,
+    LIVE_T_EQ,
+    LIVE_TIMES_YR,
     REMELT_CRUST_M,
     REMELT_TIMES_YR,
     REMELT_YR,
@@ -48,10 +51,10 @@ def widths(depth: float, top: float) -> np.ndarray:
 
 
 class Column:
-    """Entropy of planar cells [J/kg/K], top cell first, under a grey surface; with ``face`` [m]
-    a cell ends at that depth."""
+    """Entropy of planar cells [J/kg/K], top cell first, under a grey surface with ``T_eq`` [K];
+    with ``face`` [m] a cell ends at that depth."""
 
-    def __init__(self, eos, depth: float, top: float, face: float | None = None):
+    def __init__(self, eos, depth: float, top: float, face=None, T_eq: float = T_EQ):
         s = shell(101, False, eos, 1.0, depth=depth)
         z_s = s._r_basic_flat[-1] - s._r_stag_flat
         P, rho = (
@@ -63,7 +66,7 @@ class Column:
             self.d = np.r_[self.d, widths(depth - face, 1.03 * self.d[-1])]
         self.z = np.r_[0.0, np.cumsum(self.d)]
         self.zc = 0.5 * (self.z[1:] + self.z[:-1])
-        self.P, self.P_face, self.eos = P(self.zc), P(self.z[1:-1]), eos
+        self.P, self.P_face, self.eos, self.T_eq = P(self.zc), P(self.z[1:-1]), eos, T_eq
         self.rho = rho(self.zc)  # cell mass over volume, as in the solver
         self.low = (self.z[1:-1] - self.zc[:-1]) / np.diff(self.zc)  # weight of the lower cell
         self.kappa = float(s.parameters.energy.kappah_floor)
@@ -93,7 +96,7 @@ class Column:
         """Flux [W/m^2] of the grey surface that the upper half of the top cell feeds."""
         T, c = T_top, 2.0 * K / self.d[0]
         for _ in range(60):
-            f = Stefan_Boltzmann * (T**4 - T_EQ**4) - c * (T_top - T)
+            f = Stefan_Boltzmann * (T**4 - self.T_eq**4) - c * (T_top - T)
             step = f / (4.0 * Stefan_Boltzmann * T**3 + c)
             T -= step
             if abs(step) < 1e-11 * T:
@@ -142,11 +145,13 @@ class Column:
 
 def main() -> None:
     """Run the cases of the command line and store them."""
+    from tests.conftest import entropy_eos_copy
+    from tests.test_entropy_solver_bc_dispatch_smoke import EOS_DIR
     from tests.test_surface_lid_permanent import lowt_eos
 
     stored = dict(np.load(OUT)) if OUT.exists() else {}
     eos = lowt_eos()
-    for name in sys.argv[1:] or ['shell', 'deep', 'remelt']:
+    for name in sys.argv[1:] or ['shell', 'deep', 'remelt', 'live']:
         if name.startswith('mesh='):
             rows = [r for r in json.loads(Path(name[5:]).read_text())['rows'] if r['row']]
             for key, column in (('t', 't'), ('flux', 'F_s'), ('crust', 'crust_m')):
@@ -159,6 +164,10 @@ def main() -> None:
             c = Column(eos, 2.5e4, 0.0625)
             F, Q, _ = c.run(c.start(1.1), TIMES_YR)
             stored |= {'column_t': TIMES_YR, 'column_flux': F, 'column_lost': Q}
+        elif name == 'live':
+            c = Column(entropy_eos_copy(EOS_DIR), 2.5e4, 0.0625, T_eq=LIVE_T_EQ)
+            F, Q, _ = c.run(c.start(0.02), LIVE_TIMES_YR)
+            stored |= {'live_flux': F, 'live_lost': Q}
         elif name == 'remelt':
             c = Column(eos, 2.5e4, 0.0625, face=REMELT_CRUST_M)
             S = c.run(c.start(1.1), [REMELT_YR])[2]

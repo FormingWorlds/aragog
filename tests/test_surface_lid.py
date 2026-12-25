@@ -512,9 +512,9 @@ def test_the_crust_link_is_bounded_and_ends_at_the_first_molten_cell(X, frac, T_
 
 @pytest.mark.physics_invariant
 def test_the_solid_weight_is_continuous_and_reads_the_solidus():
-    """1 at and below the solidus, linear to 0 at the width, 0 above it."""
-    xs = (-9.0, 0.0, 0.25, 0.5, 0.75, 1.0, 9.0)
-    got = [float(sl.solid_weight(x * sl.LID_SOLID_WIDTH)) for x in xs]
+    """1 at and below the solidus, linear to 0 at 0.5 J/kg/K above it, 0 from there on."""
+    offsets = (-9.0, 0.0, 0.125, 0.25, 0.375, 0.5, 0.75)  # [J/kg/K]
+    got = [float(sl.solid_weight(X)) for X in offsets]
     assert got == [1.0, 1.0, 0.75, 0.5, 0.25, 0.0, 0.0]
 
 

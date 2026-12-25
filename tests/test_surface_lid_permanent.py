@@ -20,7 +20,10 @@ from scipy.optimize import brentq
 from aragog import surface_lid as sl
 from tests.conftest import assert_legend_clear, entropy_eos_copy, opaque_legend
 from tests.reference.surface_lid_v2_column import (
+    LIVE_T_EQ,
+    LIVE_TIMES_YR,
     LOWT_EOS_MD5,
+    REMELT_CRUST_M,
     REMELT_TIMES_YR,
     REMELT_YR,
     permanent_lid_column,
@@ -36,6 +39,7 @@ RERUN_TOL = 1e-4  # stored lid run against its repeat
 OVERLAP_TOL = 0.01  # the two references of the molten shell where both hold
 DEEP_TOL = 0.15  # heat flow of the deep column once the crust fills the top cell
 REMELT_TOL = 1e-4  # heat lost against heat content over the melt-back
+LIVE_FLUX_TOL, LIVE_LOST_TOL = 0.10, 0.02  # the live crust on the test tables
 LINK_TOL = 1e-3  # steady conduction through the crust
 RESUME_TOL = 1e-6  # state, heat flow and heat of a resumed run
 
@@ -133,16 +137,48 @@ def test_the_crust_past_the_top_cell_matches_the_resolved_mesh(validation_plot):
 
 @pytest.mark.reference_pinned
 @pytest.mark.physics_invariant
+def test_a_live_crust_grows_into_the_cells_below_as_the_resolved_column():
+    """The solver takes a 20-node shell with 2 % melt from 0 to 20,000 yr on the test tables, over
+    the growth stop at about 5,900 yr. The surface flux and the heat lost follow the resolved
+    column within LIVE_FLUX_TOL and LIVE_LOST_TOL at 25 times. The lid then stays at its stop
+    with weight 1 and has no hand-over time, and its cell and the 2 below it are solid."""
+    with np.load(REF / 'surface_lid_molten_crust.npz') as d:
+        flux, lost = d['live_flux'], d['live_lost']
+    eos = entropy_eos_copy(EOS_DIR)
+    run = permanent_lid_column(20, LIVE_TIMES_YR, eos, T_eq=LIVE_T_EQ, mush=True)
+    np.testing.assert_allclose(run['flux'], flux, rtol=LIVE_FLUX_TOL)
+    np.testing.assert_allclose(run['lost'], lost, rtol=LIVE_LOST_TOL)
+    stop = sl.LID_CAP_FRAC * run['h_top']
+    first = int(np.argmax(run['delta'] > 0.999 * stop))
+    assert 4500.0 < LIVE_TIMES_YR[first] < 7500.0
+    np.testing.assert_allclose(run['delta'][first:], stop, rtol=1e-3)
+    s = shell(20, True, eos, 2.1e4, 2.0e4, LIVE_T_EQ, convection=True, mush_base=True)
+    y = run['y']
+    assert np.all(y[-5:-2] < s._lid_S_sol_stag[-3:])
+    s._dSdt_single(0.0, y)
+    assert s._lid_active and s._lid_last.rates.w == 1.0
+
+
+@pytest.mark.reference_pinned
+@pytest.mark.physics_invariant
 def test_a_crust_in_thick_cells_follows_the_resolved_column(validation_plot):
     """In a column of 406 km with 2 % melt, runs with cells of 10 and 58 km give the flux of the
-    resolved column within DEEP_TOL from the time the crust fills 0.7 of the top cell on."""
+    resolved column within DEEP_TOL at every time from the first at which the lid fills 0.7 of
+    the top cell, and the lid stays at 0.8 of it. The steady crust ``z = k (1700 K - T_s) / F`` of
+    the resolved flux ``F`` reaches that depth at a time ``t_z``: the lid fills its cell between
+    ``t_z / 5`` and ``1.5 t_z``, early in thick cells, which pass on too little heat of the melt."""
     with np.load(REF / 'surface_lid_molten_crust.npz') as d:
         times, flux, lost = d['deep_t'], d['deep_flux'], d['deep_lost']
-    ratio = {}
+    ratio, T_s = {}, (flux / Stefan_Boltzmann + 255.0**4) ** 0.25
+    crust = 4.0 * (1700.0 - T_s) / flux
     for name in ('deep_10km', 'deep_58km'):
         run = stored_run(name)
-        full = run['delta'] >= 0.7 * run['h_top']
+        first = int(np.argmax(run['delta'] >= 0.7 * run['h_top']))
+        full = np.arange(times.size) >= first
         assert 5 <= full.sum() < times.size
+        t_z = times[np.argmax(crust >= 0.7 * run['h_top'])]
+        assert t_z / 5.0 < times[first] < 1.5 * t_z
+        np.testing.assert_allclose(run['delta'][-5:], 0.8 * run['h_top'], rtol=1e-3)
         ratio[name] = run['flux'] / flux, full, run['lost'] / lost
         np.testing.assert_allclose(run['flux'][full], flux[full], rtol=DEEP_TOL)
 
@@ -181,10 +217,14 @@ def test_a_crust_over_new_melt_thins_and_grows_back(validation_plot):
     run, times = stored_run('remelt'), REMELT_TIMES_YR - REMELT_YR
     with np.load(REF / 'surface_lid_molten_crust.npz') as d:
         flux = d['remelt_flux']
-    delta0 = float(run['start'][-2])
-    assert run['thinnest'].min() < 0.1 * run['h_top']
-    assert run['delta'][-1] == pytest.approx(delta0, rel=1e-3)
-    assert run['state'][-1] == pytest.approx(run['lost'][-1], rel=REMELT_TOL)
+    stop, thin = 0.8 * run['h_top'], int(np.argmin(run['delta']))
+    assert run['start'][-2] == pytest.approx(stop, rel=1e-3)
+    assert REMELT_CRUST_M == pytest.approx(stop, rel=1e-3)
+    assert 0 < thin < times.size - 5
+    assert np.all(np.diff(run['delta'][: thin + 1]) < 0.0)
+    assert 0.0 < run['thinnest'].min() <= run['delta'][thin] < 0.01 * stop
+    assert run['delta'][-1] == pytest.approx(stop, rel=1e-3)
+    np.testing.assert_allclose(run['state'], run['lost'], rtol=REMELT_TOL, atol=0.0)
     if os.environ.get('ARAGOG_LOWT_EOS_DIR'):
         n = int(np.argmin(run['delta'])) + 1
         start = (REMELT_YR, run['start'])
@@ -297,7 +337,7 @@ def crust_states():
         s.set_initial_entropy(y[:-2])
         yield s, y, 'steady'
         for name, dS, lid in (
-            ('grows at half rate', 0.5 * sl.LID_SOLID_WIDTH, 0.6),
+            ('grows at half rate', 0.25, 0.6),
             ('melts back', 10.0, 0.6),
             ('solid rest', -40.0, 0.4),
         ):
@@ -305,6 +345,35 @@ def crust_states():
             z[s._n_stag - 1] = s._lid_S_sol + dS
             z[-2:] *= lid
             yield s, z, name
+
+
+def melt_heat(s) -> float:
+    """Heat [J/kg] from the solidus to 30 % melt at the top-cell pressure, from the tables."""
+    S = s._lid_S_sol + np.linspace(0.0, 0.3 * (s._lid_S_liq - s._lid_S_sol), 2001)
+    P = np.full_like(S, s._P_stag_flat[-1])
+    return float(np.trapezoid(np.ravel(s.entropy_eos.temperature(P, S)), S))
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(('offset', 'share'), [(0.125, 0.25), (0.25, 0.5), (0.375, 0.75)])
+@pytest.mark.parametrize('melts', [False, True])
+def test_the_base_over_hardly_molten_rock_moves_at_a_share_of_its_rate(offset, share, melts):
+    """At 0.125, 0.25 and 0.375 J/kg/K above the solidus the base moves at 0.25, 0.5 and 0.75 of
+    ``(q_b - F_b) / (rho dh)``: the lid grows with the floor ``dh`` of 1000 J/kg, as less heat
+    than that is left to freeze. A lid that is warm almost to its surface, over a molten cell,
+    conducts less than it gets and melts back with the heat to 30 % melt."""
+    s, y, _ = steady_crust(1, 0.3, 0.6)
+    y[s._n_stag - 1] = s._lid_S_sol + offset
+    T_b = float(s.entropy_eos.temperature(s._P_stag_flat[-1], s._lid_S_sol))
+    T_s = surface_temperature(s._lid_k, T_b, y[-2])
+    y[-1] = y[-2] * s._lid_hv.profile_heat(4.0 if melts else 0.0, T_s, T_b)
+    y[s._n_stag - 2] += 600.0 * melts
+    s._dSdt_single(0.0, y)
+    ev = s._lid_last
+    assert bool(ev.F_b > ev.surf.q_b) is melts and ev.rates.w == 1.0
+    heat = melt_heat(s) if melts else 1.0e3
+    speed = share * (ev.surf.q_b - ev.F_b) / (s.state.cell_density[-1] * heat)
+    assert ev.rates.ddelta == pytest.approx(speed, rel=1e-3)
 
 
 @pytest.mark.physics_invariant
@@ -330,12 +399,9 @@ def test_the_crust_law_closes_energy_and_matches_jax(validation_plot):
         want, rates = np.asarray(s._dSdt_single(0.0, y), dtype=float), s._lid_last.rates
         assert np.sign(np.round(rates.ddelta * 3.156e7, 6)) == direction[name]
         if name == 'melts back':
-            ev, eos = s._lid_last, s.entropy_eos
+            ev = s._lid_last
             assert rates.w == pytest.approx(1.0, abs=1e-6)
-            S = s._lid_S_sol + np.linspace(0.0, 0.3 * (s._lid_S_liq - s._lid_S_sol), 2001)
-            P_top = np.full_like(S, s._P_stag_flat[-1])
-            heat = np.trapezoid(np.ravel(eos.temperature(P_top, S)), S)  # [J/kg]
-            speed = (ev.surf.q_b - ev.F_b) / (s.state.cell_density[-1] * heat)
+            speed = (ev.surf.q_b - ev.F_b) / (s.state.cell_density[-1] * melt_heat(s))
             assert rates.ddelta == pytest.approx(speed, rel=1e-3)
         got = _physical(rhs_fn, scales)(y)
         # the terms of dE/dt cancel in a steady lid, so its round-off is that of the base flux
@@ -418,20 +484,24 @@ def test_a_resume_before_at_and_after_the_growth_stop_keeps_the_run():
 
 
 @pytest.mark.physics_invariant
-@pytest.mark.parametrize(('narrower', 'fall'), [(0.02, 0.021), (0.1, 0.102), (0.2, 0.184)])
+@pytest.mark.parametrize(('narrower', 'fall'), [(0.02, 0.019), (0.1, 0.081), (0.2, 0.112)])
 def test_the_fit_to_a_narrower_cell_changes_the_surface_flux_by_about_that_fraction(
     narrower, fall
 ):
-    """A steady lid of 0.8 of a top cell that was wider by ``narrower`` keeps its heat at the fit;
-    its base takes the temperature of the colder rest, and its surface flux falls by ``fall``."""
-    s, y, q = steady_crust(1, 0.5)
+    """A steady lid of 0.8 of its top cell, which then gets thinner by the fraction ``narrower``,
+    keeps its heat at the fit; its base takes the temperature of the colder rest, and its
+    surface flux falls by ``fall``."""
+    s, y, _ = steady_crust(1, 0.5)
     T_b = float(s.entropy_eos.temperature(s._P_stag_flat[-1], y[s._n_stag - 1]))
-    delta = (1.0 + narrower) * y[-2]
-    y[-2:] = delta, delta * s._lid_hv.profile_heat(0.0, T_b - q * delta / s._lid_k, T_b)
+    delta = y[-2] / (1.0 - narrower)
+    T_s = surface_temperature(s._lid_k, T_b, delta)
+    y[-2:] = delta, delta * s._lid_hv.profile_heat(0.0, T_s, T_b)
     fluxes = []
     for state in (y, s._lid_fit_start(0.0, y)):
         s._dSdt_single(0.0, state)
         fluxes.append(s._lid_last.surf.F_s)
+        if state is y:  # steady before the fit: the base conducts what the surface loses
+            assert s._lid_last.surf.q_b == pytest.approx(fluxes[0], rel=1e-9)
     assert 1.0 - fluxes[1] / fluxes[0] == pytest.approx(fall, abs=2e-3)
 
 
