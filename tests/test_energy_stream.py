@@ -729,6 +729,19 @@ def test_a_bad_batch_weight_is_replaced_by_the_numpy_weight(monkeypatch, caplog,
     assert 'batch lid weights failed' in caplog.text
 
 
+@pytest.mark.parametrize('weight', [0.0, 1.0, 1.0 + 1e-10])
+def test_a_batch_weight_at_an_end_of_its_range_is_kept(caplog, weight):
+    """A weight of 0 (no lid) or 1 (full lid), to round-off, is valid: the batch result is used
+    as it is, with no warning and no NumPy evaluation."""
+    t, y = _lid_nodes()
+    s = _lid_batch_solver()
+    del s._lid_weights_of
+    s._dSdt_single, s._lid_weight_now = lambda tn, yn: None, lambda: np.nan
+    s._cvode_lid_weights_batch = lambda tc, yc: np.full(tc.size, weight)
+    np.testing.assert_array_equal(s._lid_weights_of(t, y), np.full(t.size, weight))
+    assert 'batch lid weights failed' not in caplog.text
+
+
 @pytest.mark.parametrize('weight', [np.nan, 0.5])
 def test_a_weight_that_is_not_a_number_stays_visible(monkeypatch, weight):
     """When the NumPy weight of an accepted state is not a number, the largest weight of the call

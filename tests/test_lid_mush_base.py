@@ -1702,6 +1702,24 @@ class TestLidStart:
         np.testing.assert_allclose(ends[0][1], ends[1][1], rtol=1e-9)
         assert ends[0][2] == ends[1][2]
 
+    @pytest.mark.parametrize('mush', [True, False])
+    def test_the_lid_of_the_mush_base_stays_with_the_lid_stress_closure(self, mush):
+        """The 'lid' stress closure arms the hand-over of a lid without the mush base. At the
+        start of a call whose crust has passed the hand-over depth that lid goes to the mesh,
+        and the lid of the mush base stays."""
+        from aragog.parser import SolidRheologyParams
+
+        rheo = SolidRheologyParams(enabled=True, stress_closure_mode='lid')
+        s = _solver(entropy_eos_copy(EOS_DIR), end=1e-3, mush=mush, rheo=rheo)
+        delta = 0.1 * s._lid_h_top
+        s.set_initial_lid(delta, _lid_E(s, delta))
+        assert s._lid_handover_armed()
+        s._lid_root_value = lambda t, y: 1.0  # the crust is deeper than the hand-over depth
+        s.solve()
+        thickness = s._solution.y[-2]
+        assert np.all(thickness > 0.99 * delta) if mush else np.all(thickness == 0.0)
+        assert np.isnan(s.get_state().lid_handover_time) == mush
+
     def test_the_fit_accepts_a_rest_near_the_hot_end_of_the_table(self):
         """The rest of the cell lies 200 J/kg/K below the highest entropy of the table, over a
         cell 1000 J/kg/K colder. The line to the surface leaves the table, but the surface node
