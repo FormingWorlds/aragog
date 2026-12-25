@@ -1357,7 +1357,7 @@ def test_handover_in_the_call(eos, method):
 @pytest.mark.parametrize('method', _methods())
 @pytest.mark.usefixtures('keep_energy_trace')
 def test_handover_at_the_call_end_returns_the_merged_state(eos, method):
-    """A hand-over within 1e-12 of the call end leaves no time for another step. The call must
+    """A hand-over within 1e-12 of the call end leaves CVODE no time for a step. The call must
     still return the merged state: the end state of the same call without a trigger, merged by
     ``_lid_merge``. The merge moves heat from the lid to the top cell and changes no total."""
     runs = []
@@ -1383,10 +1383,12 @@ def test_handover_at_the_call_end_returns_the_merged_state(eos, method):
     assert out.lid_handover_time == pytest.approx(1.0, rel=1e-12)
     np.testing.assert_array_equal(sol.y[-2:, -1], 0.0)
     np.testing.assert_allclose(sol.y[:n, -1], want[:n], rtol=0, atol=1e-4)
-    # the trace ends with the state before and the state after the merge
+    # the trace holds the states before and after the merge at 1 time, and no lid after it
     trace_t, trace_y = sol.energy_trace
-    np.testing.assert_allclose(trace_t[-2:], 1.0, rtol=1e-12)
-    np.testing.assert_array_equal(trace_y[-2, -3:] > 0.0, [True, True, False])
+    lid = trace_y[-2] > 0.0
+    np.testing.assert_array_equal(lid, np.arange(lid.size) < lid.sum())
+    assert 0 < lid.sum() < lid.size
+    np.testing.assert_allclose(trace_t[lid.sum() - 1 :], 1.0, rtol=1e-12)
     ei, ref = sol.energy_integrals, live._solution.energy_integrals
     for name in ('F_int', 'state_heat'):
         assert ei[name] == pytest.approx(ref[name], rel=1e-6)
