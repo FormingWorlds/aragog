@@ -36,7 +36,8 @@ pytestmark = [pytest.mark.smoke, pytest.mark.timeout(1800), needs_eos]
 
 REF = Path(__file__).resolve().parent / 'reference'
 FLUX_TOL, LOST_TOL = 0.10, 0.03  # heat flow and summed heat of the molten shell
-FLUX_FROM_YR, LOST_FROM_YR = 125.0, 625.0  # start of the two comparisons
+# Start of the two comparisons by number of nodes; cells of 2.8 km cool too slowly before.
+FLUX_FROM_YR, LOST_FROM_YR = {20: 100.0, 10: 125.0}, {20: 500.0, 10: 625.0}
 RERUN_TOL = 1e-4  # stored lid run against its repeat
 OVERLAP_TOL = 0.01  # the two references of the molten shell where both hold
 DEEP_TOL = 0.15  # heat flow of the deep column once the crust fills the top cell
@@ -110,8 +111,8 @@ def test_the_crust_past_the_top_cell_matches_the_resolved_mesh(validation_plot):
     for n in (20, 10):
         run = stored_run(f'shell_{n}')
         errors[n] = e_flux, e_lost = crust_errors(run, flux, lost)
-        np.testing.assert_allclose(e_flux[times >= FLUX_FROM_YR], 0.0, atol=FLUX_TOL)
-        np.testing.assert_allclose(e_lost[times[1:] >= LOST_FROM_YR], 0.0, atol=LOST_TOL)
+        np.testing.assert_allclose(e_flux[times >= FLUX_FROM_YR[n]], 0.0, atol=FLUX_TOL)
+        np.testing.assert_allclose(e_lost[times[1:] >= LOST_FROM_YR[n]], 0.0, atol=LOST_TOL)
         assert run['delta'][-1] == pytest.approx(run['delta'].max(), rel=1e-3)
         if n == 10 and os.environ.get('ARAGOG_LOWT_EOS_DIR'):
             live = permanent_lid_column(n, times[times < 1000.0], lowt_eos())['flux']
@@ -124,7 +125,8 @@ def test_the_crust_past_the_top_cell_matches_the_resolved_mesh(validation_plot):
         limits = (a, FLUX_TOL, FLUX_FROM_YR, '(a)'), (b, LOST_TOL, LOST_FROM_YR, '(b)')
         for ax, tol, start, title in limits:
             band = {'color': 'C0', 'alpha': 0.15, 'lw': 0, 'label': f'{tol:.0%} band'}
-            ax.fill_between([start, times[-1]], 1 - tol, 1 + tol, **band)
+            ax.fill_between([start[20], times[-1]], 1 - tol, 1 + tol, **band)
+            ax.axvline(start[10], color='C2', ls=':', lw=1.0, label='start, 10 nodes')
             ax.axhline(1.0, color=plt.rcParams['text.color'], lw=0.8)
             ax.set(
                 xscale='log',
@@ -138,7 +140,7 @@ def test_the_crust_past_the_top_cell_matches_the_resolved_mesh(validation_plot):
             b.plot(times[1:], 1 + errors[n][1], ls, color=color)
         a.set_ylabel('surface flux / resolved')
         b.set_ylabel('summed heat / resolved')
-        return finish_figure(fig, a, loc='upper right', ncol=3)
+        return finish_figure(fig, a, loc='upper right', ncol=2)
 
     validation_plot(figure, 'surface_lid_crust_past_the_top_cell')
 
