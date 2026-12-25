@@ -271,15 +271,29 @@ A lid set after `set_initial_entropy` is written into that start and checked whe
 
 A solver that is used again continues from its previous solution, unless `reset` has changed the number of nodes: the phantom lid then starts, and a logged warning says so. A start with a live lid clears the hand-over time.
 
-### A thinner top cell
+### A structure update
 
-What happens when the top cell gets thinner than the lid that it carries?
+What happens to the lid when the structure of the planet changes between two calls?
 
-In PROTEUS runs with structure updates the top cell narrows by up to a factor 1.36 at one update, as it solidifies. With `lid_mush_base` a lid above the growth stop of the new cell is fitted to it when the solve starts. The lid keeps the heat of its profile down to the growth stop $\delta' = 0.8\,h$, with $h$ \[m\] the new width, and the layer below that depth joins the rest of the cell.
+A new structure gives the top cell a new density $\rho'$ \[kg/m³\] and a new surface area $A'$ \[m²\]. The rock of the lid is the same as before, so the lid keeps its mass and its heat:
 
-With $V$ \[m³\] the volume and $A$ \[m²\] the surface area of the cell and $E'$ \[J/m²\] the heat of the part that stays, the rest gets the entropy $S'$ from
+$$\delta' = \delta\,\frac{\rho A}{\rho' A'}, \qquad E_\mathrm{lid}' = E_\mathrm{lid}\,\frac{A}{A'}.$$
 
-$$(V - A \delta')\, W(S') = (V - A \delta)\, W(S_f) + A\,(E_\mathrm{lid} - E'),$$
+Its heat per kilogram, and so its mean temperature, stays the same. A lid that kept its thickness would not do this: the heat $E_\mathrm{lid}$ counts from the solidus and is negative in a cold crust, so the same heat in more rock means a warmer crust.
+
+The size of this effect comes from a coupled run of a planet of 0.7 Earth masses, which is not stored in the repository. Its top cell became denser by 4.7, 0.9 and 0.6 % at 3 updates with a live lid. With a fixed thickness the mean lid temperature would rise by 25, 5 and 4 K. With the rule it changes by at most 0.2 K per update, because the pressure of the cell, and with it the solidus, also changes a little. The lid gets thinner in the denser cell, so it conducts more: at the same surface flux its surface is 13.5 K warmer after the first of these updates and at most 1.3 K warmer after the other two.
+
+The phantom lid is not thinned: it stays at the melt-back stop `lid_delta_lo`.
+
+### A lid too thick for its new cell
+
+What happens when the new top cell is still too thin for the lid that it carries?
+
+A cell that only gets denser narrows with its lid. In a cell that loses mass, the lid can lie above the growth stop $\delta_\mathrm{c} = 0.8\,h$, with $h$ \[m\] the new width. With `lid_mush_base` such a lid is fitted to the cell when the solve starts: it keeps the heat of its profile down to the growth stop, and the layer below that depth joins the rest of the cell.
+
+With $V$ \[m³\] the volume and $A$ \[m²\] the surface area of the cell and $E_\mathrm{c}$ \[J/m²\] the heat of the part that stays, the rest gets the entropy $S'$ from
+
+$$(V - A \delta_\mathrm{c})\, W(S') = (V - A \delta)\, W(S_f) + A\,(E_\mathrm{lid} - E_\mathrm{c}),$$
 
 so the heat of the cell does not change. This holds also for a lid thicker than the new cell. The rest is colder than before, and the base of the lid takes its temperature, so the surface flux changes at the fit: on a steady crust it falls by 2, 8 and 11 % for a cell that is narrower by 2, 10 and 20 %.
 

@@ -1765,10 +1765,10 @@ class TestLidStart:
         s.set_initial_lid(delta, _lid_E(s, delta))
         s.set_initial_entropy(s._lid_S_sol + 60.0)
         s.solve()
-        carried = s._previous_lid()
         mesh = s.parameters.mesh
         mesh.inner_radius = mesh.outer_radius - (mesh.outer_radius - mesh.inner_radius) / 1.36
         s.reset()
+        carried = s._previous_lid()
         assert h0 / s._lid_h_top >= 1.36 and carried[0] > s._lid_h_top
         s.parameters.solver.start_time, s.parameters.solver.end_time = 0.1, 0.2
         s.set_initial_entropy(s._lid_S_sol + 60.0)
@@ -1789,44 +1789,70 @@ class TestLidStart:
     )
     def test_a_carried_lid_keeps_its_mass_and_heat_at_a_structure_update(self, denser, smaller):
         """A new structure makes the top cell denser by up to a factor 1.36 and the planet
-        smaller. The carried lid keeps its mass and its heat to round-off, so its surface stays
-        at the temperature of the last call. A lid that keeps its thickness instead changes it
-        by more than 20 K, because the same heat then belongs to another mass of rock."""
-        s = _solver(entropy_eos_copy(EOS_DIR), end=0.1, outer=4, F_atm=35.0)
+        smaller. The carried lid keeps its mass and its heat to round-off, and under a held
+        surface temperature its profile keeps the temperature at each fraction of its depth. A lid
+        that keeps its thickness instead gets another profile, because the same heat then belongs
+        to another mass of rock."""
+        s = _solver(entropy_eos_copy(EOS_DIR), end=0.1, outer=5, F_atm=1100.0)
         s.set_initial_lid(100.0, _lid_E(s, 100.0, 1000.0))
         s.set_initial_entropy(s._lid_S_sol + 60.0)
         s.solve()
         rho, area, lid = s._lid_rho, s._lid_area, s._solution.y[-2:, -1].copy()
 
-        def surface(state):
+        def profile(state):
             s._dSdt_single(s.parameters.solver.end_time, state)
-            return float(s._lid_last.surf.T_s)
+            return s._lid_last.surf.s, s._lid_last.surf.T_s, s._lid_last.T_b
 
-        T_s = surface(s._solution.y[:, -1].copy())
+        before = profile(s._solution.y[:, -1].copy())
         mesh = s.parameters.mesh
         mesh.surface_density *= denser  # with density times gravity the pressure stays
         mesh.gravitational_acceleration /= denser * smaller
-        mesh.inner_radius, mesh.outer_radius = (
-            smaller * mesh.inner_radius,
-            smaller * mesh.outer_radius,
-        )
+        mesh.inner_radius *= smaller
+        mesh.outer_radius *= smaller
         s.reset()
         s.parameters.solver.start_time, s.parameters.solver.end_time = 0.1, 0.2
         s.set_initial_entropy(s._lid_S_sol + 60.0)
         start = s._S0[-2:]
-        assert s._lid_rho * s._lid_area == pytest.approx(
-            denser * smaller**2 * rho * area, rel=1e-9
-        )
-        assert start[0] * s._lid_rho * s._lid_area == pytest.approx(
-            lid[0] * rho * area, rel=1e-13
-        )
-        assert start[1] * s._lid_area == pytest.approx(lid[1] * area, rel=1e-13)
-        assert surface(s._S0) == pytest.approx(T_s, abs=0.05)
-        assert abs(surface(np.r_[s._S0[:-2], lid]) - T_s) > 20.0
+        assert s._lid_rho * s._lid_area == pytest.approx(denser * smaller**2 * rho * area, 1e-9)
+        assert start[0] * s._lid_rho * s._lid_area == pytest.approx(lid[0] * rho * area, 1e-13)
+        assert start[1] * s._lid_area == pytest.approx(lid[1] * area, 1e-13)
+        np.testing.assert_allclose(profile(s._S0), before, rtol=1e-3)
+        assert abs(profile(np.r_[s._S0[:-2], lid])[0] / before[0] - 1.0) > 0.1
         s.solve()
         ei = s._solution.energy_integrals
         assert s._solution.status >= 0
         assert abs(ei['solver_residual']) <= 1e-10 * abs(ei['F_int'])
+
+    @given(
+        delta=st.one_of(st.just(0.0), st.floats(1e-4, 1e5)),
+        heat=st.floats(-3e9, 3e9),
+        old=st.tuples(st.floats(500.0, 1e4), st.floats(1e12, 1e16)),
+        new=st.tuples(st.floats(500.0, 1e4), st.floats(1e12, 1e16)),
+    )
+    def test_the_carried_lid_conserves_heat_and_mass_for_any_two_cells(
+        self, delta, heat, old, new
+    ):
+        """For any density and area of the old and the new top cell the heat of the lid stays,
+        and its mass stays unless that takes it below the melt-back stop; a lid handed over
+        stays at zero, and an equal cell gives the same bits."""
+        from types import SimpleNamespace
+
+        from aragog.solver.entropy_solver import EntropySolver
+
+        y = np.array([[3000.0], [delta], [delta * heat]])
+        s = SimpleNamespace(
+            _solution=SimpleNamespace(y=y, lid_cell=old),
+            _n_core_state=lambda: 1,
+            _lid_rho=new[0],
+            _lid_area=new[1],
+            _lid_delta_lo=0.01,
+        )
+        got = EntropySolver._previous_lid(s)
+        mass = delta * old[0] * old[1] / (new[0] * new[1])
+        assert got[0] == pytest.approx(max(mass, min(delta, 0.01)), rel=1e-12, abs=0.0)
+        assert got[1] * new[1] == pytest.approx(y[2, 0] * old[1], rel=1e-12, abs=0.0)
+        s._lid_rho, s._lid_area = old
+        np.testing.assert_array_equal(EntropySolver._previous_lid(s), y[1:, 0])
 
     def test_a_structure_update_leaves_the_phantom_lid_at_the_melt_back_stop(self):
         """A phantom lid lies at the melt-back stop, the thinnest state of a lid. In a denser

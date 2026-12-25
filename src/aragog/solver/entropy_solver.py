@@ -3688,12 +3688,21 @@ class EntropySolver:
             s0[-2:] = self._lid_init
 
     def _previous_lid(self) -> npt.NDArray | None:
-        """Lid states at the end of the previous solution, None without one of this layout."""
+        """Lid states at the end of the previous solution, None without one of this layout.
+
+        After a structure update the lid keeps its mass and its heat, so its temperatures stay:
+        ``d' = d rho A / (rho' A')`` and ``E' = E A / A'`` with the density and the surface area
+        of the top cell. A denser cell does not take it below the melt-back stop ``delta_lo``.
+        """
         prev = getattr(self, '_solution', None)
         y = None if prev is None else getattr(prev, 'y', None)
         if y is None or np.ndim(y) != 2 or np.shape(y)[0] != self._n_core_state() + 2:
             return None
-        return np.asarray(y)[-2:, -1].copy()
+        delta, E = np.asarray(y)[-2:, -1]
+        rho, area = getattr(prev, 'lid_cell', (self._lid_rho, self._lid_area))
+        wider = area / self._lid_area
+        kept = delta * (rho / self._lid_rho) * wider
+        return np.array([max(kept, min(delta, self._lid_delta_lo)), E * wider])
 
     def _check_carried_lid(self) -> None:
         """Without ``lid_mush_base``, refuse a lid of the previous solution above the growth stop
@@ -7071,6 +7080,8 @@ class EntropySolver:
                 raise EOSDomainError(outside)
             logger.warning(outside)
         self._log_solution_outcome(self.parameters.solver.end_time)
+        if self._n_lid:  # density and area of the top cell that the lid states belong to
+            sol.lid_cell = (self._lid_rho, self._lid_area)
         sol.lid_cap_excess = math.nan  # the energy replay sets it from the trace
         sol.lid_weight_max = math.nan  # the energy replay sets it with a lid
         if self.stop_early:
