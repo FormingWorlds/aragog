@@ -106,7 +106,7 @@ and all heat made in the shell leaves through the surface: the surface heat flux
 
 **Why this check exists.** The case above uses a made-up cooling rate. In a coupled run the melt and the crystals separate, the atmosphere changes the flux, and the mesh follows the mass. This case shows that the rule also holds there.
 
-**What it tests.** A PROTEUS run of an Earth-mass planet at 1 au from its star develops a stable layer below its top cell between 565,594 and 569,594 years. The run was repeated from the first of these times for 34,400 years with 2 builds of Aragog. Both builds contain the flux that separates melt and crystals, in the form where a cell gives away only a phase that it holds. The builds differ only in the surface node: one follows the rule, the other extends the line through the top 2 cells. The test reads the stored entropy of all 79 cells of both runs. It builds the mesh of the run and the part of its entropy tables near the surface, and computes the surface temperature with the Aragog functions.
+**What it tests.** A PROTEUS run of an Earth-mass planet at 1 au from its star develops a stable layer below its top cell between 565,594 and 569,594 years. The run was repeated from the first of these times for 34,400 years with 2 builds of Aragog. Both builds take the cell masses from the planet structure, and in both a cell gives away only a phase that it holds when melt and crystals separate. The builds differ only in the surface node: one follows the rule, the other extends the line through the top 2 cells. The test reads the stored entropy of all 79 cells of both runs. It builds the mesh of the run and the part of its entropy tables near the surface, and computes the surface temperature with the Aragog functions.
 
 **How we know the right answer.** The surface must change its temperature as the top cell does at the surface pressure, $T(P_s, S)$ with $S$ the entropy of the top cell.
 
@@ -117,16 +117,16 @@ and all heat made in the shell leaves through the surface: the surface heat flux
 ![Change of the surface temperature in 2 coupled runs from the same start, and of the temperature of the top cell, against time](../assets/validation/surface_node_coupled_run.svg#only-light){ width="80%" }
 ![Change of the surface temperature in 2 coupled runs from the same start, and of the temperature of the top cell, against time](../assets/validation/surface_node_coupled_run_dark.svg#only-dark){ width="80%" }
 
-**How to read the plot.** The change of the surface temperature since the start. The Aragog points must lie on the crosses, which show the top cell. The dashed curve ("extrapolated") is the run with the extended line. Its surface is 2.8 K warmer at the end, although its top cell is 0.04 K colder than at the start.
+**How to read the plot.** The change of the surface temperature since the start. The Aragog points must lie on the crosses, which show the top cell. The dashed curve ("extrapolated") is the run with the extended line. Its surface is 2.8 K warmer at the end, although its top cell is 0.01 K colder than at the start.
 
-The energy balance of the solver closed to rounding in both runs. Its stored residual, summed over the 9 rows after the start, is 1.5 × 10¹³ J with the rule and 1.9 × 10¹³ J with the extended line, for a heat loss of 1.1 × 10²⁹ J. The PROTEUS column `E_residual_cons_J` averages the density of a partly molten cell in another way than the solver, so it does not close to rounding. Over the same span it changes by -2.5 × 10²¹ J with the rule and by -0.9 × 10²¹ J with the line, 2 × 10⁻⁸ and 1 × 10⁻⁸ of the heat loss.
+The energy balance of the solver closed to rounding in both runs. Its stored residual, summed over the 9 rows after the start, is 1.1 × 10¹³ J with the rule and 1.2 × 10¹³ J with the extended line, for a heat loss of 1.1 × 10²⁹ J. The PROTEUS column `E_residual_cons_J` compares the heat content at the start and the end of each call with the integrated powers, so it also holds the errors of the time integration ([Energy diagnostics](../Explanations/energy_diagnostics.md#why-two-diagnostics)). Over the same span it changes by -4.9 × 10²¹ J with the rule and by -0.8 × 10²¹ J with the line, 4 × 10⁻⁸ and 8 × 10⁻⁹ of the heat loss.
 
 ??? info "Test details"
     - Reference: $T(P_s, S)$ of the top cell from the entropy tables of the run (PALEOS MgSiO₃).
     - Tolerance: 0.1 K for the change of the surface temperature; 10⁻³ K between the computed surface temperature and the `T_magma` of each run.
     - Energy (stored values, not a new solve): the summed solver residual with the rule is not larger than with the line, and that is below 10⁻¹⁵ of the heat loss.
     - Discrimination: the run with the extended line leaves the top cell by more than 0.1 K in every row after the start.
-    - Builds: the line is commit [d23f0797](https://github.com/FormingWorlds/aragog/commit/d23f0797af7fdd698d32d0a2e4cd17a8b31c299d); the rule is the same commit merged with [94db7f69](https://github.com/FormingWorlds/aragog/commit/94db7f69bde691477187ab1204a0ef4a089e94c9), a merge without conflicts.
+    - Builds: the line is commit [51f62b37](https://github.com/FormingWorlds/aragog/commit/51f62b37a2a65e3af4fcf518ac56cc2e552b9c0d); the rule is the same commit merged with the rule for the surface node, [5c03d511](https://github.com/FormingWorlds/aragog/commit/5c03d5110164d2846979c6b67b85a82311697498).
     - Data: `tests/validation/data/surface_node_stable_layer_run.npz`, with its provenance beside it.
     - Test id: `tests/test_top_node_validation.py::test_the_surface_of_a_coupled_run_follows_its_top_cell`
     - Command: `pytest tests/test_top_node_validation.py -k coupled_run` (add `--validation-plots` to write the plot pair)
