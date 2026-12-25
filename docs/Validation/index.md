@@ -135,6 +135,7 @@ The command of a case is `pytest <test>`. These cases have a section of their ow
 - the young-layer case in [Core](core.md#14-young-layer-against-the-ierfc-solution), the [surface-boundary](surface.md) cases, the [surface-lid](surface_lid.md) cases and the [phase-transition](phase_transitions.md) case;
 - the 6 cases of [Tabulated core](core_tabulated.md), the 5 pinned cases and the one-phase check of [Heat flux of a mush](mush_heat_flux.md), the 6 cases of [Mixing flux](mixing_flux.md) and the 4 cases of [Separation flux](separation_flux.md);
 - the local entropy limits, the solid-rheology solver-wiring cases and the 2 heated sub-solidus cases in [Numerics](numerics.md);
+- the [steps after a sudden change of the state](numerics.md#steps-after-a-sudden-change-of-the-state) and the [crossing of a phase boundary](numerics.md#crossing-a-phase-boundary-after-the-limit-has-grown) in [Numerics](numerics.md);
 - the saturating-activation, top-slope, 0-D stagnant-lid comparison and internal-heating scaling cases in [Solid-state convection](solid_state_convection.md).
 
 The text of the linked section describes the other cases.

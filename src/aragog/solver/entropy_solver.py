@@ -84,6 +84,7 @@ from aragog.solver.energy_stream import (
     SolveNodes,
     TableGuard,
     feed,
+    outside_limits,
     stored_errors,
 )
 from aragog.solver.entropy_state import (
@@ -2628,7 +2629,8 @@ class EntropySolver:
         time_yr: float | None = None,
     ) -> None:
         """Raise :class:`AcceptedStateRangeError` (a ``RuntimeError``) if an accepted state's
-        staggered entropy is not finite or leaves ``[S_min, S_max]``, with
+        staggered entropy is not finite or leaves ``[S_min, S_max]`` by more than round-off
+        (:func:`~aragog.solver.energy_stream.outside_limits`), with
         ``strict_accepted_range`` on or off; return at once without an EOS table, without one of
         its bounds or with ``const_properties``."""
         eos = getattr(self, 'entropy_eos', None)
@@ -2641,7 +2643,8 @@ class EntropySolver:
         s_min = float(s_min_raw)
         s_max = float(s_max_raw)
         s_arr = np.asarray(s_stag, dtype=float).ravel()
-        valid = np.isfinite(s_arr) & (s_arr >= s_min) & (s_arr <= s_max)
+        below, above = outside_limits(s_arr, s_min, s_max)
+        valid = np.isfinite(s_arr) & ~below & ~above
         if not np.all(valid):
             bad_node = int(np.flatnonzero(~valid)[0])
             t_val = (
@@ -5839,7 +5842,8 @@ class EntropySolver:
         lid_merge : callable, optional
             ``lid_merge(t, y) -> y`` (nondimensional): the hand-over of the sub-grid lid,
             applied when a segment ends at the lid root (``lid_rootfn`` in ``cvode_kw``); the
-            next segment starts from the merged state.
+            next segment starts from the merged state. Within the grid tolerance of the call end
+            no segment follows, and the merged state is the end state.
         rate_h : callable, optional
             ``rate_h(t, y)``: ``h_at`` without its lower bound (nondimensional), 0 on a failure.
             Without it, ``max_step`` holds from one phase-boundary event to the next.
@@ -5946,16 +5950,19 @@ class EntropySolver:
                 res.pop(key, None)
             if eos_s_nd_bounds is not None:
                 s_nd = y[: self._n_stag]
-                if (
-                    not np.all(np.isfinite(s_nd))
-                    or np.any(s_nd < eos_s_nd_bounds[0])
-                    or np.any(s_nd > eos_s_nd_bounds[1])
+                if not np.all(np.isfinite(s_nd)) or np.any(
+                    outside_limits(s_nd, *eos_s_nd_bounds)
                 ):
                     break
             if trigger == 'stiff':
                 inside = not roots.inside
         res.t = np.concatenate(ts)
         res.y = np.concatenate(ys, axis=1)
+        if (
+            keep_first
+        ):  # the lid merged at the call end: no later segment holds the merged state
+            res.y[:, -1] = y
+            nodes.add(t, y)
         if own_nodes:
             res.energy_trace = nodes.arrays()
         res.nfev, res.cvode_nst, res.cvode_nfe, res.segments = nfev, nst, nfe, log
@@ -6781,7 +6788,15 @@ class EntropySolver:
                 with self._held_on_fault(last_accepted):
                     self._solution = _run(start_nd, S0_nd)
                     if self._solution.get('lid_handover'):
-                        self._solution = self._lid_handover(self._solution, _run, lid_merge_nd)
+
+                        def _run_rest(t0_nd, y0_nd):
+                            # too close to the end for a step: a zero-span solve keeps y0_nd
+                            left = end_nd - t0_nd > 1e-12 * abs(end_nd)
+                            return _run(t0_nd if left else end_nd, y0_nd)
+
+                        self._solution = self._lid_handover(
+                            self._solution, _run_rest, lid_merge_nd
+                        )
             stream.nodes.close()
             if stream.nodes.n:  # the nodes went to the stream
                 self._solution.pop('energy_trace', None)

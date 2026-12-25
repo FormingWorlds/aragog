@@ -1353,6 +1353,46 @@ def test_handover_in_the_call(eos, method):
         assert any(seg[1] == 'lid' for seg in sol.segments)
 
 
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('method', _methods())
+@pytest.mark.usefixtures('keep_energy_trace')
+def test_handover_at_the_call_end_returns_the_merged_state(eos, method):
+    """A hand-over within 1e-12 of the call end leaves no time for another step. The call must
+    still return the merged state: the end state of the same call without a trigger, merged by
+    ``_lid_merge``. The merge moves heat from the lid to the top cell and changes no total."""
+    runs = []
+    for t_star in (1.0 - 5e-13, 2.0):  # the second lies after the call end
+        s = _solver(eos, end=1.0)
+        if method != 'radau':
+            s.parameters.energy.solver_method = 'cvode'
+            s.parameters.energy.use_jax_jacobian = False
+            s.parameters.energy.phase_boundary_cap = method.split('-')[1]
+        s._lid_handover_armed = lambda: True
+        s._lid_root_value = lambda t, y, t_star=t_star: (
+            -1.0 if y[-2] == 0.0 else (t - t_star) / t_star
+        )
+        s.solve()
+        runs.append(s)
+    s, live = runs
+    sol, out, n = s._solution, s.get_state(), s._n_stag
+    assert sol.status == 0 and sol.t[-1] == pytest.approx(1.0, rel=1e-12)
+    end = live._solution.y[:, -1]
+    want, _ = live._lid_merge(end)
+    assert end[-2] > 0.0 and abs(want[n - 1] - end[n - 1]) > 0.02  # J/kg/K, moved by the merge
+    assert out.lid_delta == 0.0
+    assert out.lid_handover_time == pytest.approx(1.0, rel=1e-12)
+    np.testing.assert_array_equal(sol.y[-2:, -1], 0.0)
+    np.testing.assert_allclose(sol.y[:n, -1], want[:n], rtol=0, atol=1e-4)
+    # the trace ends with the state before and the state after the merge
+    trace_t, trace_y = sol.energy_trace
+    np.testing.assert_allclose(trace_t[-2:], 1.0, rtol=1e-12)
+    np.testing.assert_array_equal(trace_y[-2, -3:] > 0.0, [True, True, False])
+    ei, ref = sol.energy_integrals, live._solution.energy_integrals
+    for name in ('F_int', 'state_heat'):
+        assert ei[name] == pytest.approx(ref[name], rel=1e-6)
+    assert abs(ei['solver_residual']) <= 1e-10 * abs(ei['F_int'])
+
+
 _STOP_CASES = [(m, 'fault') for m in _methods()] + [(m, 'bound') for m in _methods()[1:]]
 
 
