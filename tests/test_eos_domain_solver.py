@@ -1449,9 +1449,9 @@ def test_strict_flux_lid_reads_a_top_node_below_the_table_without_a_range_warnin
 def test_strict_lid_checks_the_state_that_starts_the_call(case):
     """The range check reads the state that the solve makes from the given lid, before the first
     step, and a refused start leaves the given state. A lid without the mush base hands over: the
-    merged surface lies below the table limit, the given one above it. A flux lid thicker than
-    the growth stop is fitted: its lowest part heats the rest of the cell, and the surface node
-    lies above the limit, the given one below it."""
+    merged surface lies below the table limit, the given one above it. A flux lid as thick as its
+    cell is fitted: its lowest part heats the rest of the cell, and the surface node lies above
+    the limit, the given one below it."""
     from aragog.eos.domain import TableDomain
     from aragog.solver.entropy_solver import AcceptedStateRangeError
 
@@ -1468,7 +1468,7 @@ def test_strict_lid_checks_the_state_that_starts_the_call(case):
     else:
         s = _open_solver(eos, end=0.01)
         s.set_initial_entropy(s._lid_S_sol + 20.0)
-        delta = 0.95 * s._lid_h_top
+        delta = s._lid_h_top
         E = _lid_E(s, delta)
     s.set_initial_lid(delta, E)
     s.parameters.solver.strict_accepted_range = True
