@@ -289,7 +289,7 @@ The phantom lid is not thinned: it stays at the melt-back stop `lid_delta_lo`. A
 
 What happens when the new top cell is still too thin for the lid that it carries?
 
-A cell that only gets denser narrows with its lid. In a cell that loses mass, the lid can lie above the growth stop $\delta_\mathrm{c} = 0.8\,h$, with $h$ \[m\] the new width. With `lid_mush_base` such a lid is fitted to the cell when the solve starts: it keeps the heat of its profile down to the growth stop, and the layer below that depth joins the rest of the cell.
+A cell that only gets denser keeps room for its lid, because the lid gets thinner by at least the factor by which the cell narrows. In a cell that loses mass, the lid can lie above the growth stop $\delta_\mathrm{c} = 0.8\,h$, with $h$ \[m\] the new width. With `lid_mush_base` such a lid is fitted to the cell when the solve starts: it keeps the heat of its profile down to the growth stop, and the layer below that depth joins the rest of the cell.
 
 With $V$ \[m³\] the volume and $A$ \[m²\] the surface area of the cell and $E_\mathrm{c}$ \[J/m²\] the heat of the part that stays, the rest gets the entropy $S'$ from
 
