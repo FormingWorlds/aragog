@@ -6,6 +6,7 @@ the state. The check warns by default, raises in 'raise' mode and never changes 
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import math
 from dataclasses import replace
@@ -1438,6 +1439,10 @@ def test_strict_flux_lid_reads_a_top_node_below_the_table_without_a_range_warnin
     counts = dict(eos._range_warning_counts)
     assert returns(s._eos_table_failure, _two_states(state)) is None
     assert eos._range_warning_counts == counts
+    # the table still checks its range in every other read
+    with contextlib.suppress(RuntimeError):  # raised by a strict table, after the count
+        eos.temperature(s._P_basic_flat[-1:], np.array([eos.S_min - 1.0]))
+    assert eos._range_warning_counts != counts
 
 
 def test_strict_flux_lid_checks_the_merged_surface_at_call_start():
