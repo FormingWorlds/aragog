@@ -1785,6 +1785,63 @@ class TestLidStart:
         assert abs(ei['solver_residual']) <= 1e-10 * abs(ei['F_int'])
 
     @pytest.mark.parametrize(
+        ('denser', 'smaller'), [(1.047, 1.0), (0.95, 1.0), (1.36, 1.0), (1.03, 0.996)]
+    )
+    def test_a_carried_lid_keeps_its_mass_and_heat_at_a_structure_update(self, denser, smaller):
+        """A new structure makes the top cell denser by up to a factor 1.36 and the planet
+        smaller. The carried lid keeps its mass and its heat to round-off, so its surface stays
+        at the temperature of the last call. A lid that keeps its thickness instead changes it
+        by more than 20 K, because the same heat then belongs to another mass of rock."""
+        s = _solver(entropy_eos_copy(EOS_DIR), end=0.1, outer=4, F_atm=35.0)
+        s.set_initial_lid(100.0, _lid_E(s, 100.0, 1000.0))
+        s.set_initial_entropy(s._lid_S_sol + 60.0)
+        s.solve()
+        rho, area, lid = s._lid_rho, s._lid_area, s._solution.y[-2:, -1].copy()
+
+        def surface(state):
+            s._dSdt_single(s.parameters.solver.end_time, state)
+            return float(s._lid_last.surf.T_s)
+
+        T_s = surface(s._solution.y[:, -1].copy())
+        mesh = s.parameters.mesh
+        mesh.surface_density *= denser  # with density times gravity the pressure stays
+        mesh.gravitational_acceleration /= denser * smaller
+        mesh.inner_radius, mesh.outer_radius = (
+            smaller * mesh.inner_radius,
+            smaller * mesh.outer_radius,
+        )
+        s.reset()
+        s.parameters.solver.start_time, s.parameters.solver.end_time = 0.1, 0.2
+        s.set_initial_entropy(s._lid_S_sol + 60.0)
+        start = s._S0[-2:]
+        assert s._lid_rho * s._lid_area == pytest.approx(
+            denser * smaller**2 * rho * area, rel=1e-9
+        )
+        assert start[0] * s._lid_rho * s._lid_area == pytest.approx(
+            lid[0] * rho * area, rel=1e-13
+        )
+        assert start[1] * s._lid_area == pytest.approx(lid[1] * area, rel=1e-13)
+        assert surface(s._S0) == pytest.approx(T_s, abs=0.05)
+        assert abs(surface(np.r_[s._S0[:-2], lid]) - T_s) > 20.0
+        s.solve()
+        ei = s._solution.energy_integrals
+        assert s._solution.status >= 0
+        assert abs(ei['solver_residual']) <= 1e-10 * abs(ei['F_int'])
+
+    def test_a_structure_update_leaves_the_phantom_lid_at_the_melt_back_stop(self):
+        """A phantom lid lies at the melt-back stop, the thinnest state of a lid. In a denser
+        top cell it stays there with its heat, and does not start below the stop."""
+        s = _solver(entropy_eos_copy(EOS_DIR), end=1e-6)
+        s.solve()
+        lid = s._solution.y[-2:, -1].copy()
+        assert lid[0] == pytest.approx(s._lid_delta_lo, rel=1e-9)
+        s.parameters.mesh.surface_density *= 1.36
+        s.parameters.mesh.gravitational_acceleration /= 1.36
+        s.reset()
+        s.set_initial_entropy(3050.0)
+        np.testing.assert_array_equal(s._S0[-2:], lid)
+
+    @pytest.mark.parametrize(
         ('delta', 'E', 'S_top', 'match'),
         [
             (3.0, -3.0e13, 3050.0, 'leaves the EOS table'),
