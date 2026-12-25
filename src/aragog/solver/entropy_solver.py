@@ -16,6 +16,7 @@ finite-volume mesh.
 from __future__ import annotations
 
 import contextlib
+import functools
 import logging
 import math
 import numbers
@@ -1797,6 +1798,12 @@ def _lid_slots(solver) -> int:
     return 2 if getattr(solver, '_lid_on', False) else 0
 
 
+@functools.cache
+def _warn_once_per_process(message: str) -> None:
+    """Log ``message`` as a warning, at its first call with this text in the process."""
+    logger.warning(message)
+
+
 class EntropySolver:
     """Entropy-based interior dynamics solver.
 
@@ -2609,9 +2616,10 @@ class EntropySolver:
         bias the conduction superadiabatic term or the phi denominator
         once the integrator queries that region.
 
-        Emits one warning per offending quantity, at table-load time,
-        so a non-standard EOS is flagged before any RHS call rather
-        than per call. Skipped under ``const_properties`` and when
+        Emits one warning per offending quantity, table and process at
+        solver setup, so a non-standard EOS is flagged before any RHS
+        call and a coupled run, which sets up a solver at each step,
+        does not repeat it. Skipped under ``const_properties`` and when
         ``self.entropy_eos`` is None (test stubs).
         """
         eos = self.entropy_eos
@@ -2619,24 +2627,26 @@ class EntropySolver:
             return
         cp_warn_threshold = 200.0  # 2x the runtime floor (100 J/kg/K)
         ds_warn_threshold = 10.0  # 10x the runtime floor (1 J/kg/K)
-        cp_min = float('inf')
+        folder = getattr(eos, '_domain_dir', 'memory')
+        cp_min, where = float('inf'), ''
         for phase in ('solid', 'melt'):
             key = f'heat_capacity_{phase}'
             table = eos._tables.get(key)
             if table is None:
                 continue
-            values = np.asarray(table.get('values', []), dtype=float)
-            finite = values[np.isfinite(values)]
-            if finite.size:
-                cp_min = min(cp_min, float(finite.min()))
-        if np.isfinite(cp_min) and cp_min < cp_warn_threshold:
-            logger.warning(
-                'EntropySolver EOS check: min Cp = %.1f J/kg/K in the '
-                'loaded P-S tables, within 2x of the 100 J/kg/K runtime '
-                'floor. Conduction superadiabatic term will be biased '
-                'upward where Cp clips. Verify the EOS heat-capacity '
-                'tables.',
-                cp_min,
+            values = np.asarray(table['values'], dtype=float)
+            values = np.where(np.isfinite(values), values, np.inf)
+            i, j = np.unravel_index(values.argmin(), values.shape)
+            if values[i, j] < cp_min:
+                cp_min, P, S = float(values[i, j]), table['P'][i], table['S'][j]
+                T = float(eos._tables[f'temperature_{phase}']['interp']((P, S)))
+                where = f'{phase} table at {P / 1e9:.4g} GPa and {T:.4g} K'
+        if cp_min < cp_warn_threshold:
+            _warn_once_per_process(
+                f'EntropySolver EOS check: min Cp = {cp_min:.1f} J/kg/K in the {where} '
+                f'(tables in {folder}), within 2x of the 100 J/kg/K runtime floor. The '
+                'conduction superadiabatic term is biased where Cp clips. If a run can reach '
+                'this temperature, verify the EOS heat-capacity tables.'
             )
         sol_dict = getattr(eos, '_solidus', None)
         liq_dict = getattr(eos, '_liquidus', None)
@@ -2666,16 +2676,13 @@ class EntropySolver:
                     if ds.size:
                         ds_min = float(ds.min())
                         if ds_min < ds_warn_threshold:
-                            logger.warning(
-                                'EntropySolver EOS check: min '
-                                '(S_liq - S_sol) = %.2f J/kg/K over '
-                                'the solidus-liquidus P intersection, '
-                                'within 10x of the 1 J/kg/K runtime '
-                                'floor. The two-phase fraction '
-                                'denominator will clip where the '
-                                'solidus and liquidus collapse. '
-                                'Verify phase-boundary tables.',
-                                ds_min,
+                            _warn_once_per_process(
+                                'EntropySolver EOS check: min (S_liq - S_sol) = '
+                                f'{ds_min:.2f} J/kg/K over the solidus-liquidus P '
+                                f'intersection (tables in {folder}), within 10x of the '
+                                '1 J/kg/K runtime floor. The two-phase fraction denominator '
+                                'will clip where the solidus and liquidus collapse. Verify '
+                                'the phase-boundary tables.'
                             )
 
     def _cache_bc_constants(self) -> None:
