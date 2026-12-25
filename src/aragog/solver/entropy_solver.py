@@ -962,7 +962,7 @@ def _mantle_mass_fraction(xi: npt.NDArray) -> npt.NDArray:
 def _floor_entropy(weights: npt.NDArray, S_stag: npt.NDArray) -> float:
     """Smaller of the top basic-node entropy ``weights @ S_stag`` and the smallest cell entropy
     (the smallest cell with ``top_node = 'limited'`` or outer BC 5, where ``weights`` is the top
-    cell)."""
+    cell). Where the linear node is above the top cell, the surface node is that cell."""
     return min(float(np.dot(weights, S_stag)), float(np.min(S_stag)))
 
 
@@ -3839,7 +3839,8 @@ class EntropySolver:
         rest = (V - A * ev.delta) * ev.H_f + A * (ev.E - E)
         y[self._n_stag - 1] = self._lid_S_of_heat(V - A * cap, rest)
         y[-2:] = cap, E
-        S_node = float(self._top_node_weights() @ y[: self._n_stag])
+        cells = y[: self._n_stag]  # the surface node is at most the top cell
+        S_node = min(float(self._top_node_weights() @ cells), float(cells[-1]))
         if not self.entropy_eos.S_min <= S_node <= self.entropy_eos.S_max:
             raise ValueError(
                 f'sub-grid lid: with the lid of {ev.delta:.6g} m in the top cell of '
@@ -5259,7 +5260,8 @@ class EntropySolver:
         S_stag : array, shape (N,)
             Reconstructed entropy at staggered nodes.
         S_basic : array, shape (N+1,)
-            Reconstructed entropy at basic nodes.
+            Reconstructed entropy at basic nodes. The surface node follows the surface gradient of
+            the state where it falls, and is the top cell where it rises.
         """
         r_basic = self._r_basic_flat
         r_stag = self._r_stag_flat
@@ -5281,7 +5283,8 @@ class EntropySolver:
             S_basic[i] = S_stag[i - 1] + dSdr_basic[i] * (r_basic[i] - r_stag[i - 1])
         # Boundary extrapolation
         S_basic[0] = S_stag[0] + dSdr_basic[0] * (r_basic[0] - r_stag[0])
-        S_basic[-1] = S_stag[-1] + dSdr_basic[-1] * (r_basic[-1] - r_stag[-1])
+        half_step = dSdr_basic[-1] * (r_basic[-1] - r_stag[-1])
+        S_basic[-1] = S_stag[-1] + np.minimum(half_step, 0.0)  # keeps a NaN
 
         return S_stag, S_basic
 
@@ -7875,6 +7878,17 @@ class EntropySolver:
         exceeded = bool(limit is not None and tcore_change_max > limit)
         return float(tcore_change_max), exceeded
 
+    def _check_surface_node(self) -> None:
+        """Raise ``RuntimeError`` if the surface node of ``self.state`` lies above the top cell in
+        entropy by more than the rounding of the linear row (4 ulp); a prescribed surface
+        temperature (outer BC 5) sets the node and is not checked."""
+        node = float(self.state._entropy_basic[-1])
+        top = float(self.state._entropy_staggered[-1])
+        if self._outer_bc_kind != 5 and node > top + 4 * np.spacing(abs(top)):
+            raise RuntimeError(
+                f'surface node {node!r} J/kg/K lies above the top cell {top!r} J/kg/K'
+            )
+
     def get_state(self) -> SolverOutput:
         """Extract the solver state as a clean output dataclass.
 
@@ -7936,6 +7950,7 @@ class EntropySolver:
         if self._core_bc == 'core_module':
             y_diag[n_stag] = 0.0
         self._dSdt_single(sol.t[-1], y_diag)
+        self._check_surface_node()
         lid_out = {}
         if self._n_lid:
             lid_out['lid_handover_time'] = getattr(self, '_lid_handover_time', float('nan'))

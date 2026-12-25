@@ -7,6 +7,7 @@ In this tutorial you hold the surface of a mantle shell at a fixed temperature a
 - How to set a prescribed surface temperature with `outer_boundary_condition = 5`.
 - How to read the surface heat flux and the temperature profile from the solver output.
 - How to check a run against a closed-form solution.
+- Which surface temperature Aragog reports when you set the flux instead.
 
 ## What you need
 
@@ -160,6 +161,38 @@ print(f'cooled layer: T reaches 1090 K at {np.interp(1090.0, t_model[::-1], dept
 ```
 
 The profile agrees with the error-function solution to 0.05 K. After 10⁵ years the temperature reaches 1090 K at about 4.1 km depth, so the cooled layer is thin compared with the 25 km shell.
+
+## 5. The surface temperature in the flux mode
+
+In the flux modes (1 and 4) the surface temperature is a result. Aragog takes it from the top 2 cells and never puts it above the top cell in entropy. In a coupled run the atmosphere module reads this temperature. To see the rule, use the same shell in mode 4 with a surface flux of 0, and make the top cell 5 J/kg/K higher in entropy than the cells below it. The script also prints the temperature on the line through the top 2 cells, which adds half of their difference on this uniform mesh.
+
+```python
+params.boundary_conditions.outer_boundary_condition = 4  # prescribed flux
+params.boundary_conditions.outer_boundary_value = 0.0  # W/m^2
+params.solver.end_time = 1.0  # yr
+solver = EntropySolver(params, entropy_eos=None)
+solver.initialize()
+s_start = np.full(100, pm.const_S_ref + pm.const_Cp * np.log(1100.0 / pm.const_T_ref))
+s_start[-1] += 5.0  # J/kg/K
+solver.set_initial_entropy(s_start)
+solver.solve()
+out = solver.get_state()
+s_cell, s_below = out.S_final[-1], out.S_final[-2]
+s_line = s_cell + 0.5 * (s_cell - s_below)
+for name, s in (('top cell', s_cell), ('line to the surface', s_line)):
+    print(f'{name}: {pm.const_T_ref * np.exp((s - pm.const_S_ref) / pm.const_Cp):.3f} K')
+print(f'Aragog surface: {out.T_magma:.3f} K')
+```
+
+The script prints:
+
+```text
+top cell: 1105.511 K
+line to the surface: 1108.275 K
+Aragog surface: 1105.511 K
+```
+
+The surface has the temperature of its cell, although the line through the 2 cells is 2.8 K warmer. The reason, and the state in which this makes the surface too cold, are in [The surface node in modes 1 and 4](../Explanations/surface_bc.md#the-surface-node-in-modes-1-and-4).
 
 ## What to try next
 
