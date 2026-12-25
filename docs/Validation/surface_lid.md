@@ -191,9 +191,13 @@ The 10-node lid lies within 3 % of the reference at every time: 1.3 % above it a
 
 **What it tests.** The shell of the cases above, 25 km thick, starts molten, 1.1 times the way from the solidus to the liquidus, and convects. The solid rheology is on, with `lid_mush_base`, and the surface radiates to 255 K. The runs have 20 and 10 nodes, with cells of 1.3 and 2.8 km. The test compares the surface flux at 41 times from 100 to 24,000 years, and the heat lost since 100 years at 29 times from 500 years on.
 
-**How we know the right answer.** Up to 5000 years the reference is an Aragog run without the lid on 400 nodes, with a top cell of 0.031 m. Later it is a separate column of mush and rock that carries no lid and no solver code of Aragog, only its tables and its diffusivity floor. The test also holds the 2 references together: from 2000 to 5000 years they agree within 1 %. Before that the column loses more heat than Aragog, because it takes the convection from the floor alone, so the test does not use it there.
+**How we know the right answer.** Up to 5000 years the reference is an Aragog run without the lid on 400 nodes, with a top cell of 0.031 m. Later it is a separate column of mush and rock with its own time integration and its own formula for the floor weight. It carries no lid. It shares the entropy tables, the pressure and the density of the cells, `kappah_floor` and the 2 numbers of the rheological transition with Aragog, so an error in one of these would not show here. The test also holds the 2 references together: from 2000 to 5000 years they agree within 1 %. Before that the column loses more heat than Aragog, because it takes the convection from the floor alone, so the test does not use it there.
 
 The surface flux stays within 7.1 % of the reference on 20 nodes and within 9.5 % on 10 nodes, both largest near 1000 years, while the lid still grows inside the top cell. The summed heat stays within 1.6 %. At 24,000 years it is 0.5 % low on 20 nodes and 1.2 % high on 10 nodes. The lid reaches its growth stop of 1055 m between 2860 and 3290 years on 20 nodes, and that of 2226 m near 10,500 years on 10 nodes. After that the crust is in the cells below, and the flux stays within 3.5 % and 6.3 %.
+
+**The same step in a live run.** The runs above are stored, because they take hours. A second test runs the solver itself on 20 nodes with the test tables, from a shell with 2 % melt, without convection and under a sky of 500 K, to 20,000 years. The lid reaches its growth stop near 5900 years. The flux follows the column within 6.6 % and the summed heat within 1.2 % at 25 times.
+
+**Known limit.** The stop of the growth belongs to a cell and not to the crust. On 10 nodes the lid of the live run gets thinner once, from 1825 to 1655 m near 14,000 years, before it grows on to its stop. In that time the rest of the thick top cell takes up a little heat from the cell below it. The surface flux stays within 10 % of the column.
 
 **Why it matters.** The crust sets the heat loss of a planet from the time its surface freezes. A flux that depends on where the front lies in a cell gives a cooling history that depends on the mesh.
 
@@ -206,7 +210,8 @@ The surface flux stays within 7.1 % of the reference on 20 nodes and within 9.5 
     - Reference: `tests/reference/surface_lid_molten_crust.npz`, written by `tests/reference/build_surface_lid_molten_crust.py`. The lid runs are stored in `tests/reference/surface_lid_permanent.npz` by `tests/reference/build_surface_lid_permanent.py`.
     - Tolerance: 10 % in the flux at each time, 3 % in the summed heat from 500 years on (measured at most 9.5 % and 1.6 %).
     - Discrimination: a law that merges the lid into the mesh at 0.7 of the top cell gives 8.6 times the reference flux at the merge and then 71 % less than the reference.
-    - Test id: `tests/test_surface_lid_permanent.py::test_the_crust_past_the_top_cell_matches_the_resolved_mesh`
+    - Tolerance of the live run: 10 % in the flux and 2 % in the summed heat at each time.
+    - Test id: `tests/test_surface_lid_permanent.py::test_the_crust_past_the_top_cell_matches_the_resolved_mesh`; the live run `::test_a_live_crust_grows_into_the_cells_below_as_the_resolved_column`
     - Command: `pytest tests/test_surface_lid_permanent.py -k past_the_top_cell` (set `ARAGOG_LOWT_EOS_DIR` to the extended table to repeat the 10-node run at the times below 1000 years; add `--validation-plots` to write the plot pair)
 
 ## The front inside a cell
@@ -265,6 +270,11 @@ The lid thins to 1.8 m in 46 years and is back at its growth stop after 3140 yea
 
 The first century differs. The column gives its crust only the heat of conduction and of the diffusivity floor, so the crust holds for 82 years. The solver also gives it the boundary-layer flux of the mush, 4.3 × 10⁶ W/m² at 30 % melt, enough to melt this crust in 3 days. The weight of the lid follows that flux and not the thickness, so the surface radiates as open melt from the start, while the lid still thins.
 
+**Known limit.** Two properties of the lid law show here, and both also hold without `lid_mush_base`:
+
+- The weight of the lid follows the heat flux from below. Above about 4 kW/m² from below the surface radiates as open melt while the lid is still 1 km thick: at 2 % melt below a lid of 1054 m the weight is 0.63 and the surface flux 8.8 × 10⁴ W/m², where conduction gives 4.4 W/m². The same flux from below melts this lid within 11 years at 2 % melt and within 3 days at 30 %, so the summed heat agrees again after some hundred years.
+- The profile has 1 shape parameter. While a thick lid melts back over years, the loss of its warm base lowers the flux at the surface almost to 0 for about 300 years, where conduction keeps 4.6 W/m².
+
 **Why it matters.** A lid that cannot melt back insulates a magma ocean that has no crust. A lid that melts back without its heat cools the planet for free.
 
 ![Lid thickness and surface flux against time after the reheat on log scales, the flux with that of the resolved column](../assets/validation/surface_lid_melt_back.svg#only-light){ width="100%" }
@@ -276,7 +286,7 @@ The first century differs. The column gives its crust only the heat of conductio
     - Reference: the heat balance of the run; the resolved column in `tests/reference/surface_lid_molten_crust.npz` is drawn and not asserted.
     - Tolerance: the heat balance of the whole run closes to 10⁻⁴ (measured 2.8 × 10⁻⁵); the lid thins below 0.1 of its cell of 1318 m and ends within 10⁻³ of its growth stop.
     - Solver tolerance: 10⁻⁸. The residual of the heat balance comes from the time steps and falls with this tolerance.
-    - Test id: `tests/test_surface_lid_permanent.py::test_a_crust_over_new_melt_thins_and_grows_back`
+    - Test id: `tests/test_surface_lid_permanent.py::test_a_crust_over_new_melt_thins_and_grows_back`; the test `::test_a_live_crust_over_new_melt_melts_back_and_grows_again` runs the solver on the test tables over 420 years: the lid falls from 1055 m to 1.7 m and grows again, with the same limit on the heat balance
     - Command: `pytest tests/test_surface_lid_permanent.py -k thins_and_grows_back` (set `ARAGOG_LOWT_EOS_DIR` to the extended table to repeat the run from the reheat until the lid is thinnest; add `--validation-plots` to write the plot pair)
 
 ## A crust in cells far thicker than it

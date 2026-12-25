@@ -26,6 +26,7 @@ from tests.reference.surface_lid_v2_column import (
     REMELT_CRUST_M,
     REMELT_TIMES_YR,
     REMELT_YR,
+    melt_start,
     permanent_lid_column,
     shell,
 )
@@ -259,6 +260,26 @@ def surface_temperature(k: float, T_b: float, z: float) -> float:
         return Stefan_Boltzmann * (T**4 - 500.0**4) - k * (T_b - T) / z
 
     return brentq(excess, 500.0, T_b, xtol=1e-12)
+
+
+@pytest.mark.physics_invariant
+def test_a_live_crust_over_new_melt_melts_back_and_grows_again():
+    """The solver takes a steady crust of 1.5 cells, whose cells then all hold 30 % melt below
+    the lid, over 420 yr on the test tables. The lid falls from its stop of 1055 m to less than
+    2 m, then grows to more than twice its smallest thickness, and the heat lost equals the fall
+    of the heat content within REMELT_TOL."""
+    s, y, _ = steady_crust(1, 0.5)
+    y[:-2] = melt_start(s, s.entropy_eos, 0.3)
+    times = np.array([10.0, 60.0, 110.0, 140.0, 170.0, 220.0, 300.0, 420.0])
+    run = permanent_lid_column(
+        20, times, s.entropy_eos, start=(0.0, y), T_eq=LIVE_T_EQ, mush=True
+    )
+    thin = int(np.argmin(run['delta']))
+    assert 0 < thin < times.size - 2 and np.all(np.diff(run['delta'][: thin + 1]) < 0.0)
+    assert 0.0 < run['thinnest'].min() < 2.0
+    assert np.all(np.diff(run['delta'][thin:]) > 0.0)
+    assert run['delta'][-1] > 2.0 * run['thinnest'].min()
+    np.testing.assert_allclose(run['state'], run['lost'], rtol=REMELT_TOL, atol=0.0)
 
 
 def steady_crust(n: int, x: float, delta_frac: float = 0.8):
