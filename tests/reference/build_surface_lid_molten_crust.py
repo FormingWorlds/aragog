@@ -176,6 +176,8 @@ def main() -> None:
             S[below] = c.start(0.3)[below]
             F, Q, _ = c.run(S, REMELT_TIMES_YR, REMELT_YR)
             stored |= {'remelt_flux': F, 'remelt_lost': Q}
+        else:
+            raise SystemExit(f'no case {name!r}: shell, deep, remelt, live or mesh=<rows.json>')
         print(name, 'stored')
         np.savez_compressed(OUT, **stored)
 
