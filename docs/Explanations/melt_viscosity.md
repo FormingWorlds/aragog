@@ -121,7 +121,7 @@ This table shows the column of the [tutorial](../Tutorials/melt_viscosity.md), 2
 
 In this hot column the law and a constant of 0.02 Pa s give the same number of cells with crystals and a temperature at the top that differs by 2 K. Both need about 11 times as many steps as 100 Pa s. This is why the constant is the default.
 
-The cost depends on the run. In a whole planet of 1 Earth mass that cools under an atmosphere in [PROTEUS](https://proteus-framework.org/PROTEUS/), from 95 to 45 % melt, the law and 100 Pa s need nearly the same number of steps.
+The cost depends on the run. Take 2 whole planets that cool under an atmosphere in [PROTEUS](https://proteus-framework.org/PROTEUS/), from 95 to 50 % melt. With 1 Earth mass and 80 mantle levels, the law needs 0.7 times as many steps as 100 Pa s. In a planet close to its star, with 320 mantle levels, it needs 15 times as many.
 
 Use the law when the place where the crystals end up, or the time at which the mantle freezes, matters.
 
