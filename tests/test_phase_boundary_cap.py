@@ -310,7 +310,7 @@ def test_segment_root_solidus_component_arms_only_for_a_subsolidus_start():
 
 class _FakeCap:
     cap, cap_T, cap_S, phi0, evals, binding_cap = 0.05, 0.0, 0.0, 0.3, 7, 'phi'
-    floor_margin = 0.0
+    cap_surface = floor_margin = 0.0
 
     def __init__(self, g):
         self.g = g
@@ -351,6 +351,18 @@ def test_segment_root_scales_a_floor_root_by_the_margin_or_the_largest_cap():
     at = [1313.0, 1500.0]
     assert _roots(at, inside=False, cap=_FloorAndT(60.0)).fired(0.0, at) == 'stiff'
     assert _roots(at, inside=False, cap=_FloorOnly(20.0)).fired(0.0, at) == 'cap'
+
+
+@pytest.mark.unit
+def test_segment_root_scales_a_surface_root_by_the_surface_cap():
+    """A surface root 60 K short of its 300 K cap is at 0.2 of the cap, so it comes before the stiff
+    root at 0.3 delta and after the one at 0.1 delta, also when a cap of another unit is armed."""
+
+    class _SurfaceAndPhi(_FakeCap):
+        cap, cap_surface, binding_cap = 0.05, 300.0, 'surface'
+
+    for at, first in (([1313.0, 1500.0], 'cap'), ([1311.0, 1500.0], 'stiff')):
+        assert _roots(at, inside=False, cap=_SurfaceAndPhi(60.0)).fired(0.0, at) == first
 
 
 @pytest.mark.unit
