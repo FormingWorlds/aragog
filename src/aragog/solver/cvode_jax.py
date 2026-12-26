@@ -604,7 +604,8 @@ def build_jax_rhs_and_jacobian(
     ValueError
         For a missing ``core_module_budget``, a ``core_bc_mode`` outside ``CORE_BC_MODES``,
         inputs of the wrong size or shape, a type 5 setup that
-        ``aragog.jax.solver.check_surface_temperature`` refuses, and radionuclide arrays
+        ``aragog.jax.solver.check_surface_temperature`` refuses, ``lid_params`` beside a
+        ``surface_flux_slope``, and radionuclide arrays
         that ``aragog.jax.solver.check_radio_arrays`` refuses.
 
     Notes
@@ -669,6 +670,13 @@ def build_jax_rhs_and_jacobian(
     )
     n_extra += 0 if shell is None else shell.n_cells
     n_extra += 0 if lid_params is None else 2
+    if (
+        lid_params is not None
+        and getattr(boundary_params, 'surface_flux_slope', None) is not None
+    ):
+        raise ValueError(
+            'surface_flux_slope needs a factory with subgrid_lid = false, got lid_params'
+        )
     if getattr(boundary_params, 'lid', None) is not lid_params:
         import equinox as eqx
 

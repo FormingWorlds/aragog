@@ -184,8 +184,9 @@ class EnergyConfig:
         Per-call cap on the change of the surface temperature, the temperature of the top basic
         node [K], in every phase state: the call ends at the exact time where the surface has
         cooled or warmed by it. It bounds the error of a held flux and of the line
-        ``surface_flux_slope`` over 1 call. Not on the 'gradient' core. ``None`` (the default)
-        disables the cap; a value that is not a finite number above 0 is refused.
+        ``surface_flux_slope`` over 1 call. Not on the 'gradient' core and not with
+        ``subgrid_lid``. ``None`` (the default) disables the cap; a value that is not a finite
+        number above 0 is refused.
     eos_floor_margin : float or None
         Margin m [J/kg/K] above the minimum entropy S_min of the EOS
         tables. A CVODE root (scipy: a terminal event) ends the call when

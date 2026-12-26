@@ -275,12 +275,9 @@ class BoundaryParams(eqx.Module):
         surface_flux_slope=None,
         surface_flux_reference_temperature=None,
     ):
-        check_surface_flux_slope(
-            surface_flux_slope,
-            surface_flux_reference_temperature,
-            outer_bc_type,
-            lid is not None,
-        )
+        law = (surface_flux_slope, surface_flux_reference_temperature)
+        law = tuple(x.item() if np.ndim(x) == 0 and hasattr(x, 'item') else x for x in law)
+        check_surface_flux_slope(*law, outer_bc_type, lid is not None)
         if outer_bc_type == 5 and not (
             S_surf is not None
             and np.isfinite(float(S_surf))
@@ -311,7 +308,6 @@ class BoundaryParams(eqx.Module):
         self.param_utbl = bool(param_utbl)
         self.param_utbl_const = jnp.asarray(param_utbl_const, dtype=jnp.float64)
         self.lid = lid
-        law = (surface_flux_slope, surface_flux_reference_temperature)
         self.surface_flux_slope, self.surface_flux_reference_temperature = (
             None if x is None else jnp.asarray(x, dtype=jnp.float64) for x in law
         )

@@ -416,7 +416,7 @@ class BoundaryConfig:
     surface_flux_slope, surface_flux_reference_temperature : float or None
         With ``outer_boundary_condition = 4`` and no lid, set together: the slope ``s``
         [W/m^2/K] (>= 0) of the atmosphere flux with the surface temperature, and the
-        temperature ``T_ref`` [K] at which the atmosphere gave the flux value ``F``. The surface
+        ``T_magma`` ``T_ref`` [K] at which the atmosphere gave the flux value ``F``. The surface
         flux then follows the top basic node through the call, ``F + s (T_node - T_ref)``; the
         caller sets both between calls. None: the flux value is held.
     surface_temperature : float or None

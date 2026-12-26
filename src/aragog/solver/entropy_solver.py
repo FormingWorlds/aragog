@@ -2188,15 +2188,18 @@ class EntropySolver:
         Raises
         ------
         ValueError
-            For an invalid cap, and for a cap on the gradient core, whose state holds entropy
-            gradients.
+            For an invalid cap, for a cap on the gradient core, whose state holds entropy
+            gradients, and under a sub-grid lid, where the top node is not the surface.
         """
         cap = self.parameters.energy.surface_temperature_step_cap
         check_surface_temperature_step_cap(cap)
         if cap is None:
             return {}
-        if self._core_bc == 'gradient':
-            raise ValueError("surface_temperature_step_cap is not on core_bc = 'gradient'")
+        if self._core_bc == 'gradient' or self._lid_on:
+            raise ValueError(
+                "surface_temperature_step_cap needs a core_bc other than 'gradient' and "
+                f'subgrid_lid = false, got {self._core_bc!r} and {self._lid_on}'
+            )
 
         def node(S_cells):
             S_top = self.state.basic_entropy(S_cells)[-1:]
@@ -2205,8 +2208,12 @@ class EntropySolver:
         return dict(surface_node=node, surface_start=node(S_start), cap_surface=float(cap))
 
     def _surface_change_failure(self, sol, surface_cap) -> str | None:
-        """Message if the surface of the end state is further from its start than the cap allows,
-        else None; the root lies within 1e-3 of the cap."""
+        """Message if a call that no root ended has moved its surface past the cap, else None.
+
+        A root passes the cap by the error of its time, which grows with the age [yr] of the call.
+        """
+        if getattr(sol, 'cap_fired', False) or sol.status == 1:
+            return None
         end = surface_cap['surface_node'](sol.y[: self._n_stag, -1])
         change, cap = abs(end - surface_cap['surface_start']), surface_cap['cap_surface']
         if change <= 1.001 * cap:
@@ -6126,7 +6133,8 @@ class EntropySolver:
             When the call misses the ledger at an rtol below 10 times the repeat rtol, or its
             repeat is not kept.
         RuntimeError
-            When the refused attempt changed the start state, so no repeat can run.
+            When the refused attempt changed the start state, so no repeat can run, and when
+            the surface changed by more than ``surface_temperature_step_cap`` in the call.
         AragogStepBoundError
             When the CVODE steps of the call, summed over its segments and its repeat, go past
             ``solver.max_steps_per_call``; the solver holds the solution of the call start.

@@ -23,9 +23,11 @@ Aragog sets the flux through the surface to
 $$F_\mathrm{top}(t) = F + s\,\bigl(T_s(t) - T_\mathrm{ref}\bigr).$$
 
 - $F$ is `outer_boundary_value` \[W/m²\], the flux that the atmosphere gave at the surface temperature $T_\mathrm{ref}$.
-- $T_\mathrm{ref}$ is `surface_flux_reference_temperature` \[K\].
+- $T_\mathrm{ref}$ is `surface_flux_reference_temperature` \[K\], the output `T_magma` for which the atmosphere was solved.
 - $s$ is `surface_flux_slope` \[W/m²/K\].
 - $T_s(t)$ is the temperature of the [surface node](surface_bc.md#the-surface-node-in-modes-1-and-4), read again at each evaluation of the right-hand side.
+
+Some atmospheres solve a thin layer on top of the melt, and their outer surface is colder than `T_magma`. Both $T_\mathrm{ref}$ and $s$ then belong to the melt below this layer, not to the outer surface.
 
 The surface loses less heat as it cools, so the call ends by itself near the balance.
 
@@ -72,8 +74,8 @@ The solver compares the surface with the cap at the end of each of its internal 
 
 - `surface_flux_slope` is a finite number of 0 or above, and `surface_flux_reference_temperature` a finite number above 0. Set both or neither. Anything else stops with a `ValueError`. A slope of 0 gives the results of a held flux.
 - The line needs mode 4. It is refused with `subgrid_lid`, which has [its own surface flux](surface_lid.md).
-- `surface_temperature_step_cap` is a finite number above 0. It is refused on `core_bc = 'gradient'`, whose state holds entropy gradients.
-- If the end state of a call has changed by more than the cap, because the integrator did not stop there, the call stops with a `RuntimeError`.
+- `surface_temperature_step_cap` is a finite number above 0. It is refused on `core_bc = 'gradient'`, whose state holds entropy gradients, and with `subgrid_lid`, where the top node of the mesh is not the surface.
+- If a call runs to its end and its surface has changed by more than the cap, because the integrator missed the stop, the call raises a `RuntimeError`.
 - Each `solve` checks the 3 settings again, because a coupled run changes them between calls.
 - On the JAX path the 2 fields of the line go into `BoundaryParams` under the same names. The solver refuses a right-hand side that was built with another flux value, slope or reference temperature than its settings.
 
