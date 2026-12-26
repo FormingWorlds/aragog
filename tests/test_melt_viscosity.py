@@ -156,6 +156,17 @@ def test_values_outside_the_range_are_held_at_its_edge(xp, cold, below):
     assert 10.0 ** log10_melt_viscosity(1000.0, 0.0) == pytest.approx(2.7e3, rel=0.05)
 
 
+@pytest.mark.parametrize('temperature', [300.0, 1000.0, 1399.0, 1400.0, 1401.0])
+@pytest.mark.parametrize('pressure', [-1.0e9, 0.0, 1.0e9])
+def test_the_slopes_stay_finite_at_the_edge_of_the_range(temperature, pressure):
+    """JAX derives finite slopes in temperature and pressure at the edge of the range and outside
+    of it, also at the pole of 1000 K: the solver takes them at the cold solid nodes too. The
+    slope in temperature is 0 below 1400 K and negative above."""
+    slopes = jax.grad(partial(log10_melt_viscosity, xp=jnp), (0, 1))(temperature, pressure)
+    assert np.all(np.isfinite(slopes))
+    assert (slopes[0] == 0.0) if temperature < 1400.0 else (slopes[0] < 0.0)
+
+
 @pytest.mark.parametrize('xp', [np, jnp], ids=['numpy', 'jax'])
 def test_a_value_that_is_not_a_number_is_not_hidden(xp):
     """NaN in the temperature or the pressure gives NaN, not the value at the edge of the range,

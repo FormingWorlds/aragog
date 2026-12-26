@@ -13,20 +13,28 @@ import pytest
 
 pytest.importorskip('jax')
 
+from aragog.jax.phase import PhaseParams  # noqa: E402
 from aragog.rheology_melt import log10_melt_viscosity  # noqa: E402
 from tests.conftest import EOS_DIR, entropy_eos_copy, needs_cvode, needs_eos  # noqa: E402
 from tests.test_entropy_solver_bc_dispatch_smoke import _build  # noqa: E402
+from tests.test_entropy_solver_core_module_smoke import CORE_MODULE_PARAMS  # noqa: E402
 from tests.test_subgrid_lid_jax_rhs import _factory_rhs, _lid_cases, _physical  # noqa: E402
 
 pytestmark = [pytest.mark.smoke, pytest.mark.timeout(600), needs_eos]
 
 
-def _solver(mode, *, drag='mixture', rheology=None, years=1.0, viscosity=10.0):
+def _solver(
+    mode, *, drag='mixture', rheology=None, years=1.0, viscosity=10.0, core_bc='quasi_steady'
+):
     """An initialized CVODE solver with the JAX right-hand side and separation on; ``viscosity``
     [Pa s] is the constant."""
     from aragog.solver.entropy_solver import EntropySolver
 
-    p = _build(core_bc='quasi_steady', outer_bc=1, inner_bc=2, n_nodes=12, end_time=years)
+    inner = 2 if core_bc == 'quasi_steady' else 1
+    p = _build(core_bc=core_bc, outer_bc=1, inner_bc=inner, n_nodes=12, end_time=years)
+    if core_bc == 'core_module':
+        p.boundary_conditions.core_module_params = CORE_MODULE_PARAMS
+        p.boundary_conditions.normalize()
     p.phase_mixed = replace(p.phase_mixed, melt_viscosity=mode, separation_viscosity=drag)
     p.phase_liquid.viscosity = viscosity
     p.energy = replace(
@@ -34,7 +42,9 @@ def _solver(mode, *, drag='mixture', rheology=None, years=1.0, viscosity=10.0):
     )
     if rheology is not None:
         p.phase_solid.rheology = _lid_cases()[rheology]
-    s = EntropySolver(p, entropy_eos=entropy_eos_copy(EOS_DIR))
+    # core_module: the expansivity of the JAX right-hand side
+    eos = entropy_eos_copy(EOS_DIR, identity_alpha=core_bc == 'core_module')
+    s = EntropySolver(p, entropy_eos=eos)
     s.initialize()
     s.set_initial_entropy(3150.0)
     s.set_jax_cvode_factory(lambda *_: _factory_rhs(s, None)[:2])
@@ -84,6 +94,29 @@ def test_both_right_hand_sides_agree_with_the_law(rheology, drag):
 
 
 @pytest.mark.physics_invariant
+@pytest.mark.parametrize('core_bc', ['energy_balance', 'core_module'])
+def test_both_right_hand_sides_agree_with_the_law_above_a_cooling_core(core_bc):
+    """With the law and a core that cools, the rates of NumPy and JAX agree to 1e-10: the mantle
+    relative to its largest rate, the top cell and each state of the core relative to itself. A
+    core 1000 K hotter than the melt above it loses heat through a boundary layer that is thinner
+    than with 10 Pa s, so with 'core_module' its temperature falls more than 4 times faster."""
+    s, constant = (_solver(mode, core_bc=core_bc) for mode in ('mgsio3', 'constant'))
+    rates = _physical(_factory_rhs(s, None)[0], s._build_nondim_scales())
+    inner = slice(0, s._n_stag - 1)
+    for bottom, top in ((0.71, 0.7), (0.8, 1.3), (1.2, 1.2)):
+        y = _column(s, bottom, top)
+        if core_bc == 'core_module':
+            s._dSdt_single(0.0, y)
+            y[-1] = s.state.phase_basic.temperature()[0] + 1000.0
+        want, got = s._dSdt_single(0.0, y), rates(y)
+        size = np.abs(want[inner]).max()
+        np.testing.assert_allclose(got[inner], want[inner], rtol=0.0, atol=1e-10 * size)
+        np.testing.assert_allclose(got[inner.stop :], want[inner.stop :], rtol=1e-10)
+        if core_bc == 'core_module':
+            assert want[-1] < 4.0 * constant._dSdt_single(0.0, y)[-1] < 0.0
+
+
+@pytest.mark.physics_invariant
 def test_the_viscosity_of_molten_nodes_is_the_law_at_the_node():
     """In a molten column each node has the viscosity of the law at its own pressure and
     temperature; it differs between the nodes, as a constant does not."""
@@ -109,6 +142,31 @@ def test_jax_parameters_with_the_other_option_are_refused():
     )
     with pytest.raises(ValueError, match='melt_viscosity'):
         other._check_jax_factory_width(_factory_rhs(s, None)[0])
+
+
+def test_a_factory_with_the_other_option_is_refused_before_initialisation():
+    """``set_jax_cvode_factory`` compares the option of the parameters with the configuration
+    before the solver is initialised, and a refused factory does not replace the one in use."""
+    from aragog.solver.entropy_solver import EntropySolver
+
+    s = _solver('mgsio3')
+    fresh = EntropySolver(s.parameters, entropy_eos=s.entropy_eos)
+    law = PhaseParams.from_parameters(s.parameters)
+    constant = PhaseParams.from_parameters(s.parameters, melt_viscosity='constant')
+    fresh.set_jax_cvode_factory(max, phase_params=law)
+    with pytest.raises(ValueError, match='melt_viscosity'):
+        fresh.set_jax_cvode_factory(min, phase_params=constant)
+    assert fresh._jax_cvode_factory is max
+
+
+@pytest.mark.parametrize('mode', ['constant', 'mgsio3'])
+def test_the_solver_warns_when_its_mantle_is_deeper_than_the_data(mode, monkeypatch, caplog):
+    """When the mesh of a solver exceeds the pressure of the data, here lowered to 100 GPa, the
+    start of the solver logs the warning, only with the law."""
+    monkeypatch.setattr('aragog.solver.entropy_solver.DATA_PRESSURE_MAX', 1.0e11)
+    with caplog.at_level('WARNING', logger='fwl.aragog'):
+        _solver(mode)
+    assert ('up to 100.0 GPa' in caplog.text) is (mode == 'mgsio3')
 
 
 @needs_cvode

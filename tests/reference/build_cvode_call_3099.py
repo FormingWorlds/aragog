@@ -123,9 +123,9 @@ def decode(spec: dict, arrays) -> object:
     cls = getattr(importlib.import_module(module), name)
     fields = {k: encode(v, {}) for k, v in ADDED.get(spec['cls'], {}).items()} | spec['f']
     have = {f.name for f in dataclasses.fields(cls)}
-    if have != set(fields):
+    if differences := have ^ fields.keys():
         raise ValueError(
-            f'{spec["cls"]} fields {sorted(have ^ set(fields))} differ from the stored tree; '
+            f'{spec["cls"]} fields {sorted(differences)} differ from the stored tree; '
             'build the fixture again with tests/reference/build_cvode_call_3099.py'
         )
     obj = object.__new__(cls)
