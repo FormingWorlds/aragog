@@ -180,6 +180,12 @@ def check_radio_arrays(*arrays, start_time=None):
 # ---------------------------------------------------------------------------
 
 
+def _number(value):
+    """The Python number of a real scalar or 0-d array; any other value as it is."""
+    real = np.ndim(value) == 0 and np.asarray(value).dtype.kind in 'iuf'
+    return np.asarray(value).item() if real else value
+
+
 class BoundaryParams(eqx.Module):
     """Boundary condition configuration as a JAX pytree.
 
@@ -276,7 +282,7 @@ class BoundaryParams(eqx.Module):
         surface_flux_reference_temperature=None,
     ):
         law = (surface_flux_slope, surface_flux_reference_temperature)
-        law = tuple(x.item() if np.ndim(x) == 0 and hasattr(x, 'item') else x for x in law)
+        law = tuple(_number(value) for value in law)
         check_surface_flux_slope(*law, outer_bc_type, lid is not None)
         if outer_bc_type == 5 and not (
             S_surf is not None

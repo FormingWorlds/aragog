@@ -2073,8 +2073,8 @@ class EntropySolver:
             ``scales`` is an ``aragog.jax.nondim.NonDimScales`` instance.
             ``rhs_fn`` may optionally carry a ``step_powers(t_nodes, Y_nodes, aux)``
             attribute for batched per-call energy power evaluation. With
-            ``surface_flux_slope`` set it must carry ``boundary_params`` with the slope and the
-            reference temperature of the settings. The callbacks
+            ``surface_flux_slope`` set it must carry ``boundary_params`` with the slope, the
+            reference temperature and the flux value of the settings. The callbacks
             keep the mesh arrays they are built from, so after a structure update
             the factory must build them from the new mesh.
             May be None to disable the Option Z path even if the flag
@@ -2164,16 +2164,18 @@ class EntropySolver:
     def _check_jax_factory_slope(self, rhs) -> None:
         """Refuse a JAX right-hand side whose surface law differs from the settings: its slope, its
         reference temperature and, while a slope is set, its flux value."""
+        settings = self.evaluator.boundary_conditions._settings
 
-        def law(source, flux_name):
-            names = ('surface_flux_slope', 'surface_flux_reference_temperature', flux_name)
+        def law(source, *flux_name):
+            names = ('surface_flux_slope', 'surface_flux_reference_temperature', *flux_name)
             values = [getattr(source, name, None) for name in names]
             return [None if value is None else float(value) for value in values]
 
-        expected = law(self.evaluator.boundary_conditions._settings, 'outer_boundary_value')
-        built = law(getattr(rhs, 'boundary_params', None), 'outer_bc_value')
-        if expected[0] is None:  # the held flux is not compared
-            expected, built = expected[:2], built[:2]
+        held = settings.surface_flux_slope is None  # the value of a held flux is not compared
+        expected = law(settings, *(() if held else ('outer_boundary_value',)))
+        built = law(
+            getattr(rhs, 'boundary_params', None), *(() if held else ('outer_bc_value',))
+        )
         if built != expected:
             raise ValueError(
                 'JAX CVODE factory: surface_flux_slope, surface_flux_reference_temperature and '
@@ -2208,12 +2210,19 @@ class EntropySolver:
         return dict(surface_node=node, surface_start=node(S_start), cap_surface=float(cap))
 
     def _surface_change_failure(self, sol, surface_cap) -> str | None:
-        """Message if a call that no root ended has moved its surface past the cap, else None.
+        """Message if a call passed the cap on its surface without a stop of this cap, or stopped at
+        its own start time; else None.
 
-        A root passes the cap by the error of its time, which grows with the age [yr] of the call.
+        The stop passes the cap by the error of its time, which grows with the age [yr].
         """
-        if getattr(sol, 'cap_fired', False) or sol.status == 1:
-            return None
+        stopped = getattr(sol, 'cap_fired', False) or sol.status == 1
+        if stopped and getattr(sol, 'cap_label', 'surface') == 'surface':
+            if sol.t[-1] > sol.t[0]:
+                return None
+            return (
+                f'surface_temperature_step_cap = {surface_cap["cap_surface"]:.6g} K was reached '
+                f'in no time that the age {sol.t[0]:.6g} yr can resolve'
+            )
         end = surface_cap['surface_node'](sol.y[: self._n_stag, -1])
         change, cap = abs(end - surface_cap['surface_start']), surface_cap['cap_surface']
         if change <= 1.001 * cap:

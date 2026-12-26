@@ -6,7 +6,7 @@ This page checks how Aragog treats the surface of the mantle, with a fixed tempe
 
 The cases with a prescribed surface temperature use the constant-properties mode: thermal conductivity $k$ = 4 W/m/K, density $\rho$ = 4000 kg/m³ times heat capacity $c_p$ = 1000 J/kg/K, $\rho c_p$ = 4 × 10⁶ J/m³/K, so the thermal diffusivity is $\kappa = k / (\rho c_p)$ = 10⁻⁶ m²/s. The outer radius is 6371 km, the mesh is uniform in radius, no heat crosses the bottom of the shell, and the floor of the eddy diffusivity (`kappah_floor`) is 0. The tests drive the solver's own right-hand side with SciPy, so they test the same code a run uses.
 
-The last 4 cases use entropy tables of a melt with a heat capacity of 1000 J/kg/K, a density of 4000 kg/m³ and no thermal expansion, so that $T$ = 2000 K $\exp[(S - 2000\ \mathrm{J/kg/K}) / c_p]$. Unless a case says otherwise, the layer is a top cell 40 km thick below a radius of 6371 km, with convection and conduction off. Its heat capacity per surface area is $C$ = 1.59 × 10¹¹ J/m²/K. The calls run through the `solve()` of the solver with CVODE.
+The last 4 cases use entropy tables of a melt with a heat capacity of 1000 J/kg/K, a density of 4000 kg/m³ and no thermal expansion, so that $T$ = 2000 K $\exp[(S - 2000\ \mathrm{J/kg/K}) / c_p]$ with $S$ the specific entropy. Unless a case says otherwise, the layer is a top cell 40 km thick below a radius of 6371 km, with convection and conduction off. Its heat capacity per surface area is $C$ = 1.59 × 10¹¹ J/m²/K. The calls run through the `solve()` of the solver with CVODE.
 
 ## A heated shell in steady state
 
@@ -191,7 +191,7 @@ The error is larger when heat flows into the shell. A second test puts 0.1 W/m²
 
 The column runs with a warmer top cell, where the surface node is the top cell. It also runs with a colder top cell, where the node is $1.5\,T_1 - 0.5\,T_2$, with $T_1$ the temperature of the top cell and $T_2$ that of the cell below. The test starts Aragog with the temperature pattern that has the lowest factor and reads this pattern after the call.
 
-**How we know the right answer.** Neighbouring cells differ by 1 K, so the line that Aragog draws through their entropies is also a line in temperature, and the column is a linear system. The matrix exponential of the same 40 cells gives each call exactly. The lowest eigenvalue of this matrix is the factor of the pattern that swings most. Where it is -1, the call has its longest stable length.
+**How we know the right answer.** For small changes the column is a linear system. The matrix exponential of 40 cells with equal heat capacity gives its state after each call. The test runs Aragog with and without the pattern and compares the difference of the 2 runs with the matrix. Aragog draws the line through the entropies and not the temperatures, and its cells lie on a sphere. Neighbouring cells differ by 1 K, so this moves the surface node by less than 0.001 K and the heat capacities by 0.12 %, both inside the tolerance. The lowest eigenvalue of this matrix is the factor of the pattern that swings most. Where it is -1, the call has its longest stable length.
 
 **Why it matters.** With the true slope each call length is stable. The case shows how much smaller the slope can be: with half of the true slope the column is stable for calls of 20 response times, and with 0.4 it is not.
 
@@ -221,11 +221,11 @@ The column runs with a warmer top cell, where the surface node is the top cell. 
 **What it tests.** The layer of [the case above](#a-layer-that-goes-to-balance) starts at 2200 K under the atmosphere $F = F_0 + \lambda (T - 2200\ \mathrm{K})$, with $F_0$ = 2 × 10⁴ W/m² and $\lambda$ = 100 W/m²/K. Calls of 0.5, 2, 5 and 20 response times get 0.5, 1, 2 and 8 times the true slope. The test compares the heat integral of each call with the exact heat. 4 more tests vary this setup:
 
 - **Curved atmosphere.** $F = a T^7 - S$ with $a$ = 10⁻¹⁹ W/m²/K⁷ and $S$ = 3000 W/m², in 1 call from 2100 K. The line misses 2.2, 16.6, 35.0 and 46.9 % of the heat for calls of 0.5, 2, 5 and 20 response times. In these calls the exact surface falls by 101, 259, 382 and 471 K. This is the error of a straight line, and Aragog must give it.
-- **Shorter calls.** The same atmosphere over 8 response times in 16, 32 and 64 calls. With the true slope the error of the heat falls with the square of the call length. With the slope of a black body it falls only in proportion.
+- **Shorter calls.** The same atmosphere over 8 response times in 16, 32 and 64 calls. With the true slope the error of the heat falls with the square of the call length. With the slope $4\,(a T^7) / T$ of a black body with the same emission it falls only in proportion.
 - **Near balance.** A layer of 5 × 10¹¹ J/m²/K starts at 2000 K under $F = 8\,(T - 1990\ \mathrm{K})$ W/m². In 10 calls of 1000 years its mean heat loss is 15.742 W/m².
 - **Constant loss.** The first layer loses 280 W/m² from 1490 K over 4000 years, with the slope 0, as at the radiation limit of a steam atmosphere. With the black body slope it loses 24.7 % less.
 
-**How we know the right answer.** The linear atmosphere gives the mean flux $F_0 (1 - e^{-x}) / x$ in closed form, with $x$ the call length in response times. The curved atmosphere is integrated by SciPy with a relative tolerance of 10⁻¹².
+**How we know the right answer.** The linear atmosphere gives the mean flux $F_0 (1 - e^{-x}) / x$ in closed form, with $x$ the call length in response times. With $r$ times the true slope Aragog must give the same formula at $r x$. The curved atmosphere is integrated by SciPy with a relative tolerance of 10⁻¹².
 
 **Why it matters.** The heat loss sets the time to each melt fraction of a magma ocean.
 
@@ -245,7 +245,7 @@ The column runs with a warmer top cell, where the surface node is the top cell. 
 
 **Why this check exists.** A hot magma ocean loses heat fast, and a caller can ask for a call in which its surface falls by many hundred kelvins. The straight line then ends far from the flux of the atmosphere. The cap on the change of the surface temperature must end the call before this happens.
 
-**What it tests.** The layer radiates as a black body, $F = \sigma T^4$ with $\sigma$ the Stefan-Boltzmann constant, from 2800 K. Each call gets this flux and the slope $4\sigma T^3$, both at its start temperature $T$. The caller asks for the time in which it cools to 1700 K, 4.7 years. With `surface_temperature_step_cap` = 100 K each call ends early, and the caller asks again for the rest of the time. The test follows the temperature, the heat and the lowest flux of each call.
+**What it tests.** The layer radiates as a black body, $F = \sigma T^4$ with $\sigma$ the Stefan-Boltzmann constant, from 2800 K. Each call gets this flux and the slope $4\sigma T^3$, both at its start temperature $T$. The caller asks for the time in which it cools to 1700 K, 4.7 years. With `surface_temperature_step_cap` = 100 K each call but the last ends early, and the caller asks again for the rest of the time. The test follows the temperature, the heat and the lowest flux of each call.
 
 **How we know the right answer.** The cooling law is a closed formula, $t = C\,(T^{-3} - T_0^{-3}) / (3\sigma)$, with $T_0$ the start temperature.
 
@@ -254,7 +254,7 @@ The column runs with a warmer top cell, where the surface node is the top cell. 
 ![Surface temperature against time for a black body: exact law, calls with a cap of 100 K, and 1 call without a cap](../assets/validation/surface_flux_slope_limit.svg#only-light){ width="80%" }
 ![Surface temperature against time for a black body: exact law, calls with a cap of 100 K, and 1 call without a cap](../assets/validation/surface_flux_slope_limit_dark.svg#only-dark){ width="80%" }
 
-**How to read the plot.** The surface temperature against time. The line is the exact law. The points are the ends of the calls with the cap of 100 K, and they lie on the line. The dashed line joins the start and the end of 1 call without a cap, which ends 407 K too warm.
+**How to read the plot.** The surface temperature against time. The line is the exact law. The points are the ends of the calls with the cap of 100 K, and they lie within 5 K of the line. The dashed line joins the start and the end of 1 call without a cap, which ends 407 K too warm.
 
 ??? info "Test details"
     - Reference: closed form of the cooling of a black body.

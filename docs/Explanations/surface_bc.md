@@ -53,7 +53,9 @@ Bower et al. (2018)[^cite-bower2018] (Eqs. 34 and 35) also take the temperature 
 
 ## A flux that follows the surface (mode 4)
 
-An atmosphere module gives Aragog the heat flux of one surface temperature. By default Aragog holds this flux through the whole call. With `surface_flux_slope` and `surface_flux_reference_temperature` the flux follows the surface along a straight line. The setting `surface_temperature_step_cap` ends a call before the line leaves the true flux by much. [A surface flux that follows the surface temperature](surface_flux_slope.md) explains the line, which slope to give and the limits.
+An atmosphere module gives Aragog the heat flux of one surface temperature. By default Aragog holds this flux through the whole call. With `surface_flux_slope` and `surface_flux_reference_temperature` the flux follows the surface along a straight line. The setting `surface_temperature_step_cap` limits how far the surface moves in 1 call. [A surface flux that follows the surface temperature](surface_flux_slope.md) explains the line, which slope to give and the limits.
+
+**Where this is checked.** The last 4 cases of [Surface boundary](../Validation/surface.md#a-layer-that-goes-to-balance).
 
 ## Prescribed surface temperature (mode 5)
 

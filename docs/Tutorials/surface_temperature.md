@@ -239,11 +239,11 @@ flux that follows: 1100 1010 1001 1000 1000 K
 time of the first call with a cap of 20 K: 0.47 yr
 ```
 
-With the held flux the surface passes the balance at 1000 K in each call, and the swing grows. With the flux that follows, the surface comes to rest at 1000 K. With the cap the call ends after 0.47 years, when the surface has cooled by 20 K. In a coupled run the atmosphere module then gives a new flux. The reason for the swing, and which slope to use, are in [A surface flux that follows the surface temperature](../Explanations/surface_flux_slope.md).
+With the held flux the surface passes the balance at 1000 K in each call, and the swing grows. With the flux that follows, the surface goes to the balance and ends 0.2 K above it. With the cap the call ends after 0.47 years, when the surface has cooled by 20 K. In a coupled run the atmosphere module then gives a new flux. The reason for the swing, and which slope to use, are in [A surface flux that follows the surface temperature](../Explanations/surface_flux_slope.md).
 
 ## What to try next
 
-- Change `outer_boundary_value` and check that $F$ scales with $T_i - T_s$.
+- In sections 1 to 3, change `outer_boundary_value` and check that $F$ scales with $T_i - T_s$.
 - Make the calls of section 6 longer and give the line a wrong slope. First set `params.energy.surface_temperature_step_cap = None` and `params.solver.end_time = 20.0`. In `surface_temperatures`, change only the line that sets `bc.surface_flux_slope`, to `0.3 * slope if follow else None`. Then print `surface_temperatures(True)`. The swing comes back: 1100, 792, 1397, 236, 2426 K. With `0.6 * slope` it dies out: 1100, 934, 1043, 972, 1019 K.
 - Use fewer nodes and watch the flux error grow as $(h/\delta)^2$.
 - Read how the solver sets the surface node in [Surface boundary conditions](../Explanations/surface_bc.md), and the validation cases in [Surface boundary](../Validation/surface.md).

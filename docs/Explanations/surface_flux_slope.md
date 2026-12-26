@@ -2,7 +2,7 @@
 
 An atmosphere module gives Aragog the heat flux of one surface temperature. How does the heat loss change while Aragog cools the surface away from this temperature? The answer decides if a coupled run stays calm in long calls, and how much heat a magma ocean loses.
 
-**Short answer.** By default the flux does not change: Aragog holds it through the whole call. With `surface_flux_slope` and `surface_flux_reference_temperature` the flux follows the surface along a straight line. A long call then ends near the balance of the atmosphere, where a held flux passes it. The setting `surface_temperature_step_cap` ends a call before the line leaves the true flux by much.
+**Short answer.** By default the flux does not change: Aragog holds it through the whole call. With `surface_flux_slope` and `surface_flux_reference_temperature` the flux follows the surface along a straight line. With the slope of the atmosphere, a long call then ends near its balance, where a held flux passes it. The setting `surface_temperature_step_cap` limits how far the surface moves before the caller asks for a new flux.
 
 This page is about mode 4 of the [surface boundary conditions](surface_bc.md), the mode that PROTEUS uses.
 
@@ -29,19 +29,21 @@ $$F_\mathrm{top}(t) = F + s\,\bigl(T_s(t) - T_\mathrm{ref}\bigr).$$
 
 Some atmospheres solve a thin layer on top of the melt, and their outer surface is colder than `T_magma`. Both $T_\mathrm{ref}$ and $s$ then belong to the melt below this layer, not to the outer surface.
 
-The surface loses less heat as it cools, so the call ends by itself near the balance.
+With a slope above 0 the surface loses less heat as it cools. With the slope of a linear atmosphere it goes to the balance and not past it.
 
 The output follows the same line. The surface value of `heat_flux` is the flux at the end of the call. The field `step_dE_F_int_J` holds the heat of the call as $E_\mathrm{int}$ \[J\], negative when the mantle loses heat ([energy diagnostics](energy_diagnostics.md)). The mean flux of the call is therefore
 
 $$\bar F = -\frac{E_\mathrm{int}}{4\pi R^2\,\Delta t},$$
 
-with $R$ the outer radius \[m\] and $\Delta t$ the achieved time, `dt_actual` converted from years to seconds. The mean flux is not the flux value $F$. Its accuracy is that of the solver steps: at `rtol` = 10⁻⁸ and calls of 0.5 to 200 response times the error reaches 0.02 % when the surface falls by 10 K, and 0.6 % for a fall of 0.1 K.
+with $R$ the outer radius \[m\] and $\Delta t$ the achieved time, `dt_actual` converted from years to seconds. The mean flux is not the flux value $F$. In the constant-properties mode the heat fields are 0, because there is no heat integral.
+
+The heat integral is a sum over the solver steps. With CVODE, `rtol` = 10⁻⁸ and calls of 0.5 to 200 response times its error reaches 0.02 % when the surface falls by 10 K, and 0.6 % for a fall of 0.1 K. The SciPy methods take fewer steps: with Radau the error reaches 0.4 % and 3 %.
 
 ## Which slope to give
 
 The slope is the change of the atmosphere flux when only the surface temperature changes. Everything that the atmosphere module holds fixed stays fixed. Aragog does not know the atmosphere, so the caller must give the slope.
 
-Take 1 top cell with no heat supply, an atmosphere whose flux rises by $\lambda$ per kelvin, and the slope $s = r\lambda$. A call of length $\Delta t$ then multiplies the distance to balance by
+Take 1 top cell with no heat supply, a surface at the temperature of this cell, an atmosphere whose flux rises by $\lambda$ per kelvin, and the slope $s = r\lambda$ with $r$ above 0. A call of length $\Delta t$ then multiplies the distance to balance by
 
 $$g = 1 - \frac{1 - e^{-r \Delta t / \tau}}{r}.$$
 
@@ -51,6 +53,8 @@ $$g = 1 - \frac{1 - e^{-r \Delta t / \tau}}{r}.$$
 | $0.5 \le r < 1$ | the surface can pass its balance, but the swing does not grow |
 | $r = 1$ | $g = e^{-\Delta t / \tau}$, the exact cooling law, for each length of the call |
 | $r > 1$ | no swing, but the mantle loses too little heat: in a long call only $1/r$ of the right amount |
+
+Where the surface node lies on the line through the top 2 cells, it moves up to 1.5 times as fast as the top cell. The longest stable call with a held flux is then 1.3 response times and not 2 ([check](../Validation/surface.md#a-conducting-column-at-its-longest-stable-step)).
 
 The slope of a black body, $4F/T_s$, is right only where the flux through the surface is the radiation of a black body. A steam atmosphere at its radiation limit has a slope near 0. Take a layer of 1.6 × 10¹¹ J/m²/K at 1490 K that loses 280 W/m². There the black body slope would hold back a quarter of the heat in a call of 4000 years ([check](../Validation/surface.md#the-heat-of-a-long-call)).
 
@@ -68,14 +72,14 @@ The line of a black body also crosses 0 after a fall by a quarter of $T_\mathrm{
 
 With `surface_temperature_step_cap` \[K\] Aragog ends the call when the surface has cooled or warmed by this number. The output `dt_actual` gives the time that the call reached. The caller then asks the atmosphere for a new flux and calls again. With a cap of 100 K, the heat of a black body that falls from 2800 K to 1700 K is right to 0.2 %.
 
-The solver compares the surface with the cap at the end of each of its internal steps, at any melt fraction. The [melt-fraction cap](phi_step_cap_rationale.md) `phi_step_cap` acts only when a cell starts the call near the melting interval, inside it or below it. Where several caps are set, the nearest ends the call.
+The solver compares the surface with the cap at the end of each of its internal steps, at any melt fraction. It finds the time of the stop to about 2 × 10⁻¹⁴ of the age of the planet, 10 minutes at 1 billion years, and the surface passes the cap by its change in this time. The [melt-fraction cap](phi_step_cap_rationale.md) `phi_step_cap` acts only when a cell starts the call near the melting interval, inside it or below it. Where several caps are set, the nearest ends the call.
 
 ## Allowed values of the line and the cap
 
 - `surface_flux_slope` is a finite number of 0 or above, and `surface_flux_reference_temperature` a finite number above 0. Set both or neither. Anything else stops with a `ValueError`. A slope of 0 gives the results of a held flux.
 - The line needs mode 4. It is refused with `subgrid_lid`, which has [its own surface flux](surface_lid.md).
 - `surface_temperature_step_cap` is a finite number above 0. It is refused on `core_bc = 'gradient'`, whose state holds entropy gradients, and with `subgrid_lid`, where the top node of the mesh is not the surface.
-- If a call runs to its end and its surface has changed by more than the cap, because the integrator missed the stop, the call raises a `RuntimeError`.
+- The call raises a `RuntimeError` in 2 cases: its surface has changed by more than the cap although this cap did not end it, because the integrator missed the stop, or the surface reached the cap in less time than the age of the planet can resolve.
 - Each `solve` checks the 3 settings again, because a coupled run changes them between calls.
 - On the JAX path the 2 fields of the line go into `BoundaryParams` under the same names. The solver refuses a right-hand side that was built with another flux value, slope or reference temperature than its settings.
 
