@@ -497,11 +497,12 @@ def _measure_jax_rhs_counts(rheology: SolidRheologyParams) -> dict[str, int]:
             jax_phase_mod, '_viscous_mixing_length_factor_core', side_effect=_count_mlt
         ),
     ):
-        _ = dSdt(0.0, s_stag, args)
+        jax.eval_shape(lambda s: dSdt(0.0, s, args), s_stag)  # trace only, no compile
 
     return counts
 
 
+@pytest.mark.timeout(120)
 def test_rhs_arrhenius_viscosity_core_call_counts() -> None:
     """_compute_arrhenius_viscosity_core is called 2 times per RHS."""
     rheo = SolidRheologyParams(enabled=True)
@@ -908,6 +909,7 @@ def test_perturbed_starts_spread(validation_plot) -> None:
     validation_plot(figure, 'ssc_perturbed_spread')
 
 
+@pytest.mark.timeout(120)
 def test_rhs_call_counts_and_cost(validation_plot) -> None:
     """Enabling two-pass solid rheology adds 0 extra EOS solidus lookups,
     +2 Arrhenius viscosity calls, +2 yield stress calls, +1 stagnant-lid state call,
