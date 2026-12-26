@@ -19,19 +19,22 @@ from tests.test_jax_dsdt_core_module import _build_jax_pieces
 
 pytestmark = [pytest.mark.smoke, pytest.mark.timeout(600), needs_eos, needs_cvode]
 
+INITIAL_ENTROPY = np.linspace(2950.0, 2600.0, 9)  # J/kg/K
+
 
 def _end_state(core_bc, eos, seed=0):
     """End state of a solve over 200 yr and the diagnostics of each factory call. A ``seed`` above 0
     multiplies each start entropy by 1 + 1e-14 times a normal number."""
     core = core_bc == 'core_module'
-    noise = 1e-14 * np.random.default_rng(seed).standard_normal(9) * (seed > 0)
+    normal = np.random.default_rng(seed).standard_normal(INITIAL_ENTROPY.size)
+    noise = 1e-14 * normal * (seed > 0)
     solver = _build(
         core_bc,
         eos,
         CORE_MODULE_PARAMS if core else None,
         end_time=200.0,
         solver_method='cvode',
-        s_init=np.linspace(2950.0, 2600.0, 9) * (1.0 + noise),
+        s_init=INITIAL_ENTROPY * (1.0 + noise),
         use_jax_jacobian=True,
         core_offset=50.0 if core else None,
     )
@@ -40,7 +43,7 @@ def _end_state(core_bc, eos, seed=0):
     def factory(scales, mode):
         *callbacks, info = cj.build_jax_rhs_and_jacobian(
             *args[:4],
-            np.zeros(9),
+            np.zeros_like(INITIAL_ENTROPY),
             scales,
             core_bc_mode=mode,
             core_module_budget=args[6] if core else None,
@@ -73,6 +76,5 @@ def test_a_solve_ends_as_on_the_dense_jacobian(core_bc, monkeypatch):
     spread = [np.abs(_end_state(core_bc, eos, k)[0] - reference) for k in range(1, 6)]
     limit = np.maximum(2.0 * np.max(spread, axis=0), 1e-8 * np.abs(reference))
     assert np.all(np.abs(y - reference) <= limit)
-    assert (
-        np.abs(reference[:9] - np.linspace(2950.0, 2600.0, 9)).max() > 1.0
-    )  # the mantle cools
+    change = np.abs(reference[: INITIAL_ENTROPY.size] - INITIAL_ENTROPY)
+    assert change.max() > 1.0  # the mantle cools

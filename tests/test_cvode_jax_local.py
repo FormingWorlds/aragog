@@ -33,6 +33,7 @@ from tests.test_cvode_jax_programs import _budget  # noqa: E402
 pytestmark = [pytest.mark.integration, pytest.mark.timeout(300), needs_eos]
 
 EXTRA = {'quasi_steady': (), 'energy_balance': (1e-6,), 'core_module': (1e-6, 4000.0)}
+S_REF = 3e3  # reference entropy [J/kg/K]
 TOL = 1e-12  # of the largest entry of the row
 # Independent phase fractions can amplify round-off in the derivative of thermal expansivity.
 ROUGH_TOL = 1e-7
@@ -54,6 +55,11 @@ PHASES = {
 }
 
 
+def _state_scale(mode, n):
+    """Scales of the entropies [J/kg/K], the CMB slope [J/kg/K/m] and the core temperature [K]."""
+    return np.array([S_REF] * n + [*EXTRA[mode]])
+
+
 def _build(mode, params, n=10, heat=0.0, radio=(), **kw):
     """RHS, Jacobian and info of a factory without a lid on ``n`` cells, with the CMB flux law of
     core_module that takes the critical Rayleigh number from the top cell."""
@@ -64,7 +70,7 @@ def _build(mode, params, n=10, heat=0.0, radio=(), **kw):
         mesh_arrays=mesh,
         boundary_params=kw.pop('bc', _make_bc(mesh, 1, 2 if mode == 'quasi_steady' else 1)),
         heating_array=np.full(n, heat),
-        scales=NonDimScales(state_scale=np.array([3e3] * n + [*EXTRA[mode]]), t_ref=3e-3),
+        scales=NonDimScales(state_scale=_state_scale(mode, n), t_ref=3e-3),
         core_bc_mode=mode,
         radio_isotope_params=radio,
         core_module_budget=_budget() if mode == 'core_module' else None,
@@ -99,7 +105,7 @@ def _columns(n):
 def _states(mode, n=10):
     """Nondimensional states of ``mode`` on the profiles of ``_columns``, with a hot core."""
     core = {'quasi_steady': [], 'energy_balance': [-1e-4], 'core_module': [-1e-4, 6000.0]}[mode]
-    scale = np.array([3e3] * n + [*EXTRA[mode]])
+    scale = _state_scale(mode, n)
     return {k: np.array([*s, *core]) / scale for k, (s, _) in _columns(n).items()}
 
 
@@ -112,7 +118,7 @@ def _dense(mode, rhs, radio=False):
         return cj._eval_core(mode, radio, t, y, data, consts)
 
     program = jax.jit(jax.jacrev(rates))
-    return lambda y, t=0.5: program(y, t, data)
+    return lambda y, t=0.5: np.asarray(program(y, t, data))
 
 
 def _call(jac, y):
@@ -125,7 +131,7 @@ def _call(jac, y):
 def _row_error(J, reference):
     """Largest error of each row over the largest reference entry of the row, 0 for equal rows."""
     miss = np.abs(J - reference).max(axis=1)
-    return np.divide(miss, np.abs(reference).max(axis=1), out=miss.copy(), where=miss > 0)
+    return np.divide(miss, np.abs(reference).max(axis=1), out=miss, where=miss > 0)
 
 
 @pytest.fixture
@@ -166,10 +172,10 @@ def test_each_setting_changes_the_rates():
     each case of the test against the dense matrix is a case of its own."""
     cases = [(PhaseParams(**p), {}) for p in PHASES.values()]
     cases += [(cases[0][0], dict(heat=1.0)), (cases[0][0], dict(radio=_strong_radio()))]
-    rates = []
+    states, rates = np.stack([*_states('energy_balance').values()]), []
     for params, sources in cases:
-        rhs, f = _build('energy_balance', params, **sources)[0], np.zeros((6, 11))
-        for y, out in zip(_states('energy_balance').values(), f, strict=True):
+        rhs, f = _build('energy_balance', params, **sources)[0], np.zeros_like(states)
+        for y, out in zip(states, f, strict=True):
             assert rhs(0.5, y, out) == 0
         rates.append(f)
     for a, b in itertools.combinations(rates, 2):
@@ -183,13 +189,13 @@ def test_the_callback_writes_the_dense_jacobian(mode, phase):
     mushy, solid and mixed profiles, heated by tides [W/kg] and radionuclides."""
     rhs, jac, info = _build(mode, PhaseParams(**PHASES[phase]), heat=1.0, radio=_strong_radio())
     dense = _dense(mode, rhs, radio=True)
-    before = dict(cj._TRACE_COUNTERS)
+    before = cj._TRACE_COUNTERS['dense_jac']
     for name, y in _states(mode).items():
-        reference = np.asarray(dense(y))
+        reference = dense(y)
         assert np.isfinite(reference).all() and np.abs(reference).max() > 0
         assert _row_error(_call(jac, y), reference).max() <= TOL, name
     assert info['local_jac']
-    assert cj._TRACE_COUNTERS['dense_jac'] == before['dense_jac']
+    assert cj._TRACE_COUNTERS['dense_jac'] == before
 
 
 @pytest.mark.parametrize(
@@ -202,7 +208,7 @@ def test_the_callback_writes_the_dense_jacobian_on_other_meshes(mode, n):
     rhs, jac, info = _build(mode, PhaseParams(**PHASES['mixing']), n=n)
     dense = _dense(mode, rhs)
     for y in _states(mode, n).values():
-        assert _row_error(_call(jac, y), np.asarray(dense(y))).max() <= TOL
+        assert _row_error(_call(jac, y), dense(y)).max() <= TOL
     assert info['local_jac']
 
 
@@ -214,7 +220,7 @@ def test_the_core_rate_keeps_the_column_of_the_top_cell(law):
         'core_module', PhaseParams(**PHASES['convection']), core_module_ra_crit_cmb=law
     )
     y = _states('core_module')['solid']  # a molten lowest cell takes 450 in the law by phase
-    J, reference = _call(jac, y), np.asarray(_dense('core_module', rhs)(y))
+    J, reference = _call(jac, y), _dense('core_module', rhs)(y)
     assert _row_error(J, reference).max() <= TOL and info['local_jac']
     assert np.all((J[[0, 10, 11], 9] == 0) == (law == 450.0))
 
@@ -234,7 +240,7 @@ def test_a_distant_dependence_gives_the_dense_jacobian_once_and_for_all(distant,
             assert jac(t, y, None, J) == 0
             assert info['local_jac'] == local
             assert J[2, 8] == (0.0 if local else 1.0)
-            assert _row_error(J, np.asarray(dense(y, t))).max() <= TOL
+            assert _row_error(J, dense(y, t)).max() <= TOL
     messages = [r.getMessage() for r in caplog.records if 'distant state' in r.getMessage()]
     assert len(messages) == 1 and 'rate 2 of 11' in messages[0]
     assert _build('energy_balance', params)[2]['local_jac']
@@ -278,12 +284,12 @@ def test_a_state_that_is_not_finite_keeps_the_local_form(bad, caplog):
     y[4] = bad
     with caplog.at_level(logging.WARNING, logger='fwl.aragog'):
         J = _call(jac, y)
-    np.testing.assert_array_equal(J, np.asarray(_dense('energy_balance', rhs)(y)))
+    np.testing.assert_array_equal(J, _dense('energy_balance', rhs)(y))
     assert not np.isfinite(J).all()
     assert info['local_jac'] and not caplog.records
-    dense_calls = cj._TRACE_COUNTERS['dense_jac']
+    dense_traces = cj._TRACE_COUNTERS['dense_jac']
     assert np.isfinite(_call(jac, good)).all()
-    assert info['local_jac'] and cj._TRACE_COUNTERS['dense_jac'] == dense_calls
+    assert info['local_jac'] and cj._TRACE_COUNTERS['dense_jac'] == dense_traces
 
 
 @functools.cache
@@ -302,12 +308,13 @@ def _mixing_jacobian(n):
 def test_any_profile_passes_the_check(melt, slope):
     """Every profile between cold solid and hot melt, with any CMB slope, passes the check of the
     local form, and the matrix is finite."""
-    solid, liquid = (_columns(10)[k][0] for k in ('solid', 'molten'))
+    profiles = _columns(10)
+    solid, liquid = profiles['solid'][0], profiles['molten'][0]
     entropy = solid + (np.array(melt) + 0.4) / 1.8 * (liquid - solid)
     jac, info, dense = _mixing_jacobian(10)
-    y = np.array([*entropy / 3e3, slope / 1e-6])
+    y = np.array([*entropy, slope]) / _state_scale('energy_balance', 10)
     J = _call(jac, y)
-    assert _row_error(J, np.asarray(dense(y))).max() <= ROUGH_TOL
+    assert _row_error(J, dense(y)).max() <= ROUGH_TOL
     assert info['local_jac'] and np.isfinite(J).all()
 
 
@@ -320,8 +327,8 @@ def test_independent_phase_fractions_on_a_fine_mesh():
     high = np.asarray(eos.liquidus_entropy(mesh.P_stag))
     fraction = np.random.default_rng(42).uniform(-0.4, 1.4, n)
     y = _states('energy_balance', n)['solid']
-    y[:n] = (low + fraction * (high - low)) / 3e3
-    reference = np.asarray(dense(y))
+    y[:n] = (low + fraction * (high - low)) / S_REF
+    reference = dense(y)
     assert np.isfinite(reference).all() and np.any(reference)
     assert _row_error(_call(jac, y), reference).max() <= ROUGH_TOL
     assert info['local_jac']
@@ -340,8 +347,8 @@ def test_smooth_profiles_on_a_fine_mesh(profile):
         'liquidus': liquidus,
         'above the liquidus': np.nextafter(liquidus, np.inf),
         'table range': np.linspace(eos.S_min, eos.S_max, n),
-    }[profile] / 3e3
-    reference = np.asarray(dense(y))
+    }[profile] / S_REF
+    reference = dense(y)
     assert np.isfinite(reference).all() and np.any(reference)
     assert _row_error(_call(jac, y), reference).max() <= SMOOTH_TOL[profile]
     assert info['local_jac']
@@ -403,7 +410,7 @@ def test_grouped_mantle_rates_against_reverse_mode(validation_plot):
         profiles = _states(mode, 320)
         errors[mode] = []
         for name, y in profiles.items():
-            reference = np.asarray(dense(y))
+            reference = dense(y)
             assert np.isfinite(reference).all() and np.any(reference)
             error = _row_error(_call(jac, y), reference).max()
             assert info['local_jac'] and error <= TOL, (mode, name, error)
