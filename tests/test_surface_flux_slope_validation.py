@@ -43,7 +43,7 @@ def layer(request, tables):
 
 @pytest.mark.physics_invariant
 @pytest.mark.reference_pinned
-def test_a_mixed_layer_goes_to_balance_by_the_exact_factor(layer, validation_plot):
+def test_a_mixed_layer_goes_to_balance_by_the_exact_factor(layer, request):
     """1 layer under a linear atmosphere F = lam (T - T_b), with the slope s = r lam in the step:
     C dT/dt = -(F_n + s (T - T_n)) gives the factor 1 - (1 - exp(-r x)) / r with x = lam dt / C."""
     C, points = layer.C[-1], []
@@ -88,7 +88,7 @@ def test_a_mixed_layer_goes_to_balance_by_the_exact_factor(layer, validation_plo
         return fig
 
     if layer.path == 'jax':  # 1 plot for both paths
-        validation_plot(figure, 'surface_flux_slope_layer')
+        request.getfixturevalue('validation_plot')(figure, 'surface_flux_slope_layer')
 
 
 def column_matrix(sigma, gamma, r, w, n, w_law=None):
@@ -118,7 +118,7 @@ def lowest(matrix):
 @pytest.mark.physics_invariant
 @pytest.mark.reference_pinned
 @pytest.mark.parametrize('w', [1.0, 1.5], ids=['top_cell', 'extrapolated'])
-def test_a_conducting_column_is_stable_up_to_the_exact_step(tables, w, validation_plot):
+def test_a_conducting_column_is_stable_up_to_the_exact_step(tables, w, request):
     """40 cells with conduction. The exact step matrix gives the longest stable step and the
     profile that grows first; the solver turns this profile into the exact factor times itself.
     The surface node is the top cell, or the extension of the top 2 cells."""
@@ -187,12 +187,12 @@ def test_a_conducting_column_is_stable_up_to_the_exact_step(tables, w, validatio
         return fig
 
     if w == 1.5:
-        validation_plot(figure, 'surface_flux_slope_column')
+        request.getfixturevalue('validation_plot')(figure, 'surface_flux_slope_column')
 
 
 @pytest.mark.physics_invariant
 @pytest.mark.reference_pinned
-def test_the_heat_of_a_long_step_is_exact_with_the_true_slope(layer, validation_plot):
+def test_the_heat_of_a_long_step_is_exact_with_the_true_slope(layer, request):
     """1 layer under F = F_0 + lam (T - T_0). The exact heat of a step is
     F_0 dt (1 - exp(-x)) / x; the law gives it only with the true slope, at every step."""
     C, F_0, T_0, points = layer.C[-1], 2.0e4, 2200.0, []
@@ -229,7 +229,7 @@ def test_the_heat_of_a_long_step_is_exact_with_the_true_slope(layer, validation_
         return fig
 
     if layer.path == 'jax':  # 1 plot for both paths
-        validation_plot(figure, 'surface_flux_slope_heat')
+        request.getfixturevalue('validation_plot')(figure, 'surface_flux_slope_heat')
 
 
 # A steep atmosphere F = a T^7 - S, whose black-body slope 4 F_up / T is 4/7 of the true slope.
@@ -355,7 +355,7 @@ def test_a_slope_of_0_keeps_a_constant_heat_loss(layer):
 
 @pytest.mark.physics_invariant
 @pytest.mark.reference_pinned
-def test_a_black_body_cools_by_1100_k_in_1_requested_step(layer, validation_plot):
+def test_a_black_body_cools_by_1100_k_in_1_requested_step(layer, request):
     """A layer under F = sigma T^4 needs C (T_1^-3 - T_0^-3) / (3 sigma) from 2800 to 1700 K. The
     caller asks for this time at once and for the rest after each call; every call ends when the
     surface has changed by 100 K. Without this limit the line misses 37 % of the heat."""
@@ -408,4 +408,4 @@ def test_a_black_body_cools_by_1100_k_in_1_requested_step(layer, validation_plot
         return fig
 
     if layer.path == 'jax':  # 1 plot for both paths
-        validation_plot(figure, 'surface_flux_slope_limit')
+        request.getfixturevalue('validation_plot')(figure, 'surface_flux_slope_limit')

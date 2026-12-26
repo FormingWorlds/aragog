@@ -102,12 +102,11 @@ def test_the_banded_jacobian_holds_the_slope(tables, dT):
         size = np.abs(J[slope]).max()
         np.testing.assert_allclose(J[slope], J['dense', slope], atol=1e-5 * size)
     change = J[S_LOPE] - J[0.0]
-    T_top = 2000.0 + dT * 7.0
     whole = -S_LOPE / column.C[-1] * scales.t_ref * YEAR  # [1 / t_ref] for the top cell alone
     w = 1.5 if dT < 0 else 1.0
     assert change[-1, -1] == pytest.approx(w * whole, rel=0.02)
     assert change[-1, -2] == pytest.approx((1.0 - w) * whole, abs=0.02 * abs(whole))
-    assert np.all(change[:-1] == 0.0) and np.all(change[-1, :-2] == 0.0) and T_top > 0.0
+    assert np.all(change[:-1] == 0.0) and np.all(change[-1, :-2] == 0.0)
 
 
 @pytest.mark.parametrize('path', ['numpy', 'jax'])
@@ -212,6 +211,29 @@ def test_the_cap_needs_the_entropies_of_the_cells(tables):
         column.call(column.layer(2000.0), F, 1.0)
     column.solver._core_bc = 'quasi_steady'
     assert column.call(column.layer(2000.0), F, 1.0).dt_actual == pytest.approx(1.0)
+
+
+@pytest.mark.parametrize('method', ['cvode', 'radau'])
+def test_the_cap_holds_at_a_great_age(tables, method):
+    """At 1e10 yr the solver finds the time of the stop to about 1e-4 yr. A thin layer that cools
+    by 240 K a year then ends a little past the cap, which is no missed stop."""
+    column = Column(tables, depth=250.0, rtol=1e-8)
+    column.energy.solver_method = method
+    column.energy.surface_temperature_step_cap = 30.0
+    whole = 90.0 * column.C[-1] / F / YEAR
+    out = column.call(column.layer(2000.0), F, whole, start=1.0e10)
+    assert out.dt_actual == pytest.approx(whole / 3.0, rel=0.01)
+    assert column.T[-1] == pytest.approx(1970.0, abs=0.3)
+
+
+def test_a_factory_with_a_lid_refuses_the_slope(tables):
+    """The lid is given beside the boundary parameters, so the builder checks the pair."""
+    column = Column(tables, path='jax')
+    column.solver.set_initial_entropy(entropy(column.layer(2000.0)))
+    set_law(column, 1.0, 2000.0)
+    scales = column.solver._build_nondim_scales()
+    with pytest.raises(ValueError, match='surface_flux_slope needs .* subgrid_lid = false'):
+        column._factory(scales, 'quasi_steady', lid_params=object())
 
 
 @pytest.mark.physics_invariant

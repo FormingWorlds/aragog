@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
+import jax.numpy as jnp
 import numpy as np
 import pytest
 from hypothesis import given
@@ -11,6 +12,7 @@ from hypothesis import strategies as st
 
 from aragog.config.boundary import BoundaryConfig, check_surface_flux_slope
 from aragog.config.energy import EnergyConfig
+from aragog.jax.solver import BoundaryParams
 from aragog.parser import _BoundaryConditionsParameters, _EnergyParameters
 from aragog.solver.entropy_solver import (
     EntropySolver,
@@ -37,6 +39,23 @@ FLAGS = dict(
     radionuclides=False,
     tidal=False,
 )
+
+
+def jax_boundary(kind, flux, slope, T_ref):
+    """The boundary of the JAX right-hand side with the outer boundary ``kind``."""
+    return BoundaryParams(
+        outer_bc_type=kind,
+        outer_bc_value=flux,
+        emissivity=1.0,
+        T_eq=255.0,
+        inner_bc_type=2,
+        inner_bc_value=0.0,
+        core_density=10500.0,
+        core_heat_capacity=880.0,
+        tfac_core_avg=1.147,
+        surface_flux_slope=slope,
+        surface_flux_reference_temperature=T_ref,
+    )
 
 
 def parsed(**kw):
@@ -218,3 +237,22 @@ def test_a_jax_right_hand_side_with_a_slope_the_solver_lacks_is_refused():
         solver_with(None, None)._check_jax_factory_slope(callback(0.0, 2000.0))
     assert solver_with(None, None)._check_jax_factory_slope(callback(None, None)) is None
     assert solver_with(None, None)._check_jax_factory_slope(SimpleNamespace()) is None
+
+
+@pytest.mark.parametrize('wrap', [float, np.float32, np.array, jnp.asarray])
+def test_the_jax_boundary_takes_the_law_as_a_number_or_a_scalar_array(wrap):
+    """``BoundaryParams`` stores arrays, so it also takes the values of another instance."""
+    b = jax_boundary(4, 1.0e3, wrap(8.0), wrap(2000.0))
+    again = jax_boundary(4, 1.0e3, b.surface_flux_slope, b.surface_flux_reference_temperature)
+    assert float(again.surface_flux_slope) == 8.0
+    assert float(again.surface_flux_reference_temperature) == 2000.0
+
+
+@pytest.mark.parametrize('bad', [*NOT_A_NUMBER, -1.0, jnp.asarray(-1.0), jnp.asarray(True)])
+def test_the_jax_boundary_refuses_a_law_that_is_no_number(bad):
+    """The JAX boundary has the rules of the configuration, also for its type and its lid."""
+    for slope, T_ref in ((bad, 2000.0), (8.0, bad), (8.0, None)):
+        with pytest.raises(ValueError, match='surface_flux_'):
+            jax_boundary(4, 1.0e3, slope, T_ref)
+    with pytest.raises(ValueError, match='outer_boundary_condition = 4'):
+        jax_boundary(1, 1.0e3, 8.0, 2000.0)

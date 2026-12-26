@@ -77,7 +77,7 @@ class Column:
         if path == 'jax':
             self.solver.set_jax_cvode_factory(self._factory)
 
-    def _factory(self, scales, mode):
+    def _factory(self, scales, mode, lid_params=None):
         from aragog.jax.phase import MeshArrays, PhaseParams
         from aragog.jax.solver import BoundaryParams
         from aragog.solver.cvode_jax import build_jax_rhs_and_jacobian
@@ -103,6 +103,7 @@ class Column:
             heating_array=np.zeros(n),
             scales=scales,
             core_bc_mode=mode,
+            lid_params=lid_params,
         )
         return rhs, jac
 
@@ -111,14 +112,15 @@ class Column:
         surface node is the top cell."""
         return np.append(np.full(self.solver._n_stag - 1, below), T_top)
 
-    def call(self, T, flux, years, slope=None, T_ref=None):
+    def call(self, T, flux, years, slope=None, T_ref=None, start=0.0):
         """1 call from the cell temperatures ``T`` [K] with the flux ``flux`` [W/m^2] and its
-        ``slope`` [W/m^2/K] about ``T_ref`` [K]. Returns the output of the solver."""
+        ``slope`` [W/m^2/K] about ``T_ref`` [K], from the time ``start`` [yr]. Returns the output
+        of the solver."""
         b = self.bc
         b.outer_boundary_value = float(flux)
         b.surface_flux_slope, b.surface_flux_reference_temperature = slope, T_ref
         s, t = self.solver, self.parameters.solver
-        t.start_time, t.end_time = 0.0, float(years)
+        t.start_time, t.end_time = start, start + float(years)
         s.set_initial_entropy(entropy(T))
         s.solve()
         out = s.get_state()
