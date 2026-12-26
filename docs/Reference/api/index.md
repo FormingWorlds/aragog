@@ -51,6 +51,9 @@ The legacy single/mixed/composite phase evaluator stack and the temperature-base
 ### Solid-state rheology
 
 - [`aragog.rheology`](aragog.rheology.md) and [`aragog.rheology_lid`](aragog.rheology_lid.md): homologous-temperature Arrhenius diffusion creep, Byerlee yield stress, viscosity-contrast mixing-length slope, stagnant-lid diagnostics, and the minimum plastic yield viscosity closure. See [Solid-state convection and lithospheric rheology](../../Explanations/solid_state_convection.md) for the physical background.
+
+### Melt viscosity
+
 - [`aragog.rheology_melt`](aragog.rheology_melt.md): viscosity of liquid MgSiO$_3$ in temperature and pressure. See [The viscosity of the melt](../../Explanations/melt_viscosity.md).
 
 ## What is not in the public API

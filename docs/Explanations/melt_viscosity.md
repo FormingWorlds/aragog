@@ -2,13 +2,13 @@
 
 How easily does molten rock flow, and how does this change from the surface of a planet to its core?
 
-Hot silicate melt is thin. At the surface and 2000 K, liquid MgSiO$_3$ has a viscosity of 0.18 Pa s, about that of motor oil. At 3000 K it is 25 times thinner. Pressure makes it stiffer: at 3000 K and 60 GPa it has 0.27 Pa s, 37 times more than at the surface. A single number for the whole mantle, for example 100 Pa s, is far too high for a hot magma ocean: 560 times at the surface and 2000 K, and 7600 times at 135 GPa and 6000 K, the base of a very hot mantle of the Earth.
+The viscosity of the melt decides how fast crystals sink in a magma ocean, and so where they collect when the mantle freezes. Hot melt is thin and flows easily; pressure makes it stiffer.
 
-Aragog offers both. `melt_viscosity = "constant"`, the default, takes the `viscosity` of [`phase_liquid`](../How-to/configuration.md#phase_liquid-and-phase_solid) everywhere. `melt_viscosity = "mgsio3"` takes the law below at the temperature and pressure of each node.
+Aragog offers 2 choices. `melt_viscosity = "constant"`, the default, takes the `viscosity` of [`phase_liquid`](../How-to/configuration.md#phase_liquid-and-phase_solid) everywhere, for example 100 Pa s. `melt_viscosity = "mgsio3"` takes the law below at the temperature and pressure of each node.
 
 ## The law
 
-The law is a fit to simulated liquid MgSiO$_3$. Its form is that of Vogel, Fulcher and Tammann, a common choice for silicate melts: the logarithm of the viscosity goes with $1/(T - T_0)$, so the melt stiffens faster and faster as it cools towards $T_0$.
+The law is a fit to simulated liquid MgSiO$_3$. It gives the dynamic viscosity $\eta$ \[Pa s\] at the temperature $T$ \[K\] and the pressure $P$ \[GPa\]. Its form is that of Vogel, Fulcher and Tammann, a common choice for silicate melts: the logarithm of the viscosity goes with $1/(T - T_0)$, so the melt stiffens faster and faster as it cools towards $T_0$.
 
 $$
 \ln \eta = A(P) + B(P)\,\frac{1000\ \mathrm{K}}{T - T_0},
@@ -16,11 +16,10 @@ $$
 
 $$
 A(P) = a_0 + a_1 x + a_2 x^2, \qquad
-B(P) = b_0 + b_1 x + b_2 x^2 + b_3\,e^{-P/3\ \mathrm{GPa}}, \qquad
+B(P) = b_0 + b_1 x + b_2 x^2 + b_3 \exp\!\left(-\frac{P}{3\ \mathrm{GPa}}\right), \qquad
 x = \ln\!\left(1 + \frac{P}{50\ \mathrm{GPa}}\right).
 $$
 
-- $\eta$ is the dynamic viscosity of the melt \[Pa s\], $T$ the temperature \[K\] and $P$ the pressure \[GPa\].
 - $T_0$ = 1000 K is the temperature at which the formula has no finite value. It is a number of the fit, not a melting point.
 - $A$ is the logarithm of the viscosity of a very hot melt. $B$ says how strongly the viscosity depends on temperature.
 - $x$ grows more and more slowly with pressure, so the fit stays smooth up to the core of a large rocky planet.
@@ -29,9 +28,13 @@ $$
 |---|---|---|---|---|---|---|---|
 | Value | -8.1295 | -0.36216 | 0.34437 | 4.05829 | 14.40374 | -2.63263 | 2.35196 |
 
-The term with $b_3$ acts only in the first few GPa. There the viscosity falls with pressure before it rises: at 2000 K it has a minimum of 0.09 Pa s near 3 GPa. The simulations show the same turn below 3000 K, near 6 GPa at 2200 K. Luo et al. (2021)[^cite-luo2021] explain it with the packing of the SiO$_4$ units, which reaches its limit there.
+### Why the viscosity first falls with pressure
 
-The 7 coefficients come from 91 simulated states at 0 to 1160 GPa and 2200 to 14,000 K, by Luo et al. (2021)[^cite-luo2021] and Luo and Deng (2025)[^cite-luodeng2025]. The fit is our own. The papers give separate formulas for separate ranges of temperature, which do not join. The formula for 3500 to 5000 K, for example, gives only 0.4 of the measured viscosity at 1 bar and 2000 K.
+The term with $b_3$ acts only in the first few GPa. There the viscosity falls with pressure before it rises: at 2000 K it has a minimum of 0.09 Pa s near 3 GPa. The simulations show the same turn below 3000 K, near 6 GPa at 2200 K. Luo et al. (2021)[^cite-luo2021] explain it with the packing of the SiO$_4$ units, which reaches its limit there. At 3500 K and above the simulated viscosity rises from the surface on. The law still has a shallow minimum there: at 4000 K and below 8 GPa it gives 0.74 to 1.35 times the simulated values.
+
+### Where the numbers come from
+
+The 7 coefficients come from 91 simulated states at 0 to 1160 GPa and 2200 to 14,000 K, by Luo et al. (2021)[^cite-luo2021] and Luo & Deng (2025)[^cite-luodeng2025]. The fit is our own. The papers give separate formulas for separate ranges of temperature, which do not join. The formula for 3500 to 5000 K, for example, gives only 0.4 of the measured viscosity at 1 bar and 2000 K.
 
 ![Viscosity of liquid MgSiO3 against pressure at 4 temperatures, law and simulated states](../assets/validation/melt_viscosity_fit.svg#only-light){ width="80%" }
 ![Viscosity of liquid MgSiO3 against pressure at 4 temperatures, law and simulated states](../assets/validation/melt_viscosity_fit_dark.svg#only-dark){ width="80%" }
@@ -40,7 +43,7 @@ The lines are the law and the points are simulated states near each temperature.
 
 ## An example
 
-These values are in Pa s. A dash marks a melt that is far below its melting point.
+How thin is a magma ocean? These values are in Pa s. A dash marks a state far below the melting point.
 
 | Temperature | 0 GPa | 10 GPa | 25 GPa | 60 GPa | 135 GPa |
 |---|---|---|---|---|---|
@@ -50,35 +53,51 @@ These values are in Pa s. A dash marks a melt that is far below its melting poin
 | 4000 K | 0.0025 | 0.0026 | 0.0063 | 0.027 | 0.15 |
 | 6000 K | 0.0011 | 0.0011 | 0.0018 | 0.0043 | 0.013 |
 
-A magma ocean is hotter at depth, so the 2 effects work against each other. On the way down the viscosity changes far less than along one row of the table.
+At the surface and 2000 K the melt flows about as easily as motor oil, and at 3000 K it is 25 times thinner. A constant of 100 Pa s is 560 times too high at 2000 K at the surface, and 7600 times too high at 135 GPa and 6000 K, the base of a very hot mantle of the Earth.
+
+A magma ocean is hotter at depth, so temperature and pressure work against each other. On the way down the viscosity changes far less than along one row of the table.
 
 ## Where the viscosity acts
 
-**In the mush.** Aragog mixes the logarithms of the melt and the solid viscosity with the melt fraction ([rheological transition](phase_transitions.md#rheological-transition)). The law replaces the melt side of this mix. The temperature is that of the node, not that of the liquidus. The mix itself and the solid side do not change.
+### In partly molten rock
 
-**In the separation of melt and crystals.** Crystals sink through melt at a speed that goes with 1 over the drag viscosity ([two-phase flow](two_phase_flow.md#gravitational-separation-of-melt-and-solid)). With `separation_viscosity = "melt"` the drag is the law. With `"mixture"` it is the mix above. This is the largest effect of the law on a cooling planet: at 100 Pa s crystals sink so slowly that a thick part of the mantle freezes together. In a thin melt they sink at once and the mantle freezes from the bottom up. The plot shows a column of rock after 300 yr of cooling, with both viscosities.
+Partly molten rock has a viscosity between that of the solid and that of the melt. Aragog mixes the logarithms of the 2 with a smooth weight that follows the melt fraction ([rheological transition](phase_transitions.md#rheological-transition)). The law replaces the melt side of this mix. The temperature is that of the node, not that of the liquidus. The mix itself and the solid side do not change.
+
+### In the separation of melt and crystals
+
+Crystals sink through melt at a speed that goes with 1 over the drag viscosity ([two-phase flow](two_phase_flow.md#gravitational-separation-of-melt-and-solid)). With `separation_viscosity = "melt"` the drag viscosity is that of the melt, so with the law it is the law. With `"mixture"` it is the mix above. At 100 Pa s crystals sink so slowly that a thick part of the mantle turns into mush. In a thin melt they sink at once and collect at the base. The plot shows a column of rock after 300 yr of cooling, with both viscosities and the drag of the mixture.
 
 ![Melt fraction and viscosity against pressure in a cooling column, for 100 Pa s and for the law](../assets/validation/melt_viscosity_column.svg#only-light){ width="100%" }
 ![Melt fraction and viscosity against pressure in a cooling column, for 100 Pa s and for the law](../assets/validation/melt_viscosity_column_dark.svg#only-dark){ width="100%" }
 
 Each mark is 1 cell, and the base of the mantle is at the bottom. Both columns started as clear melt and lost the same heat. With 100 Pa s (squares) 17 of the 20 cells hold crystals. With the law (circles) the crystals fill the 5 lowest cells, and the rest is clear melt. The [tutorial](../Tutorials/melt_viscosity.md) makes this run.
 
-**Hardly in the convection of clear melt.** The mixing-length law has 2 limits ([heat transport](heat_transport.md#eddy-diffusivity)). Molten rock convects in the inviscid limit, where the speed of an eddy follows from buoyancy alone. The viscosity decides only which limit holds, so 0.01 or 100 Pa s give the same heat flux as long as both lie on the inviscid side.
+### Above the core and in clear melt
+
+**The boundary layer above the core.** With `core_bc = "core_module"` the heat flux out of the core passes a thin layer at the base of the mantle, whose thickness goes with the cube root of its viscosity ([CMB heat flux law](core_bc.md#cmb-heat-flux-law)). A thin melt makes this layer thinner, so a core that is hotter than the melt above it cools faster.
+
+**The convection of clear melt hardly changes.** The mixing-length law has 2 limits ([heat transport](heat_transport.md#eddy-diffusivity)). Molten rock convects in the inviscid limit, where the speed of an eddy follows from buoyancy alone. The viscosity decides only which limit holds, so 0.01 or 100 Pa s give the same heat flux as long as both lie on the inviscid side.
 
 ## Limits
 
+### The range of the law
+
 - **Below 1400 K** the law keeps its value at 1400 K. The formula has no meaning near $T_0$.
 - **Between 1400 and 1800 K** the law is an extrapolation without data. The simulations start at 2200 K and the laboratory data of the [Validation page](../Validation/melt_viscosity.md) at 1823 K. A fit with $T_0$ = 800 K matches the simulations as well and differs by a factor of 8 at 1500 K. A mantle this cold is almost solid, so the solid side of the mix decides.
-- **Above 1160 GPa** there are no simulated states. The law still gives a finite value that falls with temperature, up to 15,000 GPa. In melt below about 8600 K the formula stops rising with pressure at some depth and falls again. The peak lies near 1000 GPa at 2000 K and above 3000 GPa at 4000 K, where rock this cold is solid.
+- **Above 1160 GPa** there are no simulated states, and the solver logs a warning when its mantle goes deeper. The law still gives a finite value that falls with temperature, up to 15,000 GPa. In melt below about 8600 K the formula stops rising with pressure at some depth and falls again. The peak lies near 1000 GPa at 2000 K and above 3000 GPa at 4000 K, where rock this cold is solid.
 - **Negative pressures** count as 0. A temperature or pressure that is not a number gives a viscosity that is not a number.
+
+### What the law leaves out
+
 - **Only MgSiO$_3$.** Molten peridotite, which is closer to the mantle of the Earth, is thinner. The simulations of Huang et al. (2024)[^cite-huang2024] give 0.07 to 0.27 of the law at 2200 K up to 31 GPa, and 0.28 to 1.4 of it at 3000 to 6000 K up to 160 GPa.
-- **No dissolved water.** 10 % of water by mass makes liquid MgSiO$_3$ 3 to 10 times thinner (Ghosh and Karki, 2017)[^cite-ghoshkarki2017].
+- **No dissolved water.** Ghosh & Karki (2017)[^cite-ghoshkarki2017] find that 10 % of water by mass makes liquid MgSiO$_3$ 3 to 10 times thinner.
 - **No crystals.** The law is the viscosity of the melt between the crystals. The rheological transition adds the effect of the crystals.
+- **Fast crystals.** The [settling speed](two_phase_flow.md#gravitational-separation-of-melt-and-solid) in Aragog is that of creeping flow around a crystal, which holds for a Reynolds number of the crystal below about 1. At 100 Pa s this holds for crystals of up to a few centimetres. With the law, crystals of 1 mm in melt-rich mush at 25 to 130 GPa reach 40 to 230, and the number goes with the cube of the crystal size. There the true speed is lower: Solomatov & Stevenson (1993)[^cite-solomatovstevenson1993], for example, use a separate drag law for each range of the Reynolds number. For crystals of 1 mm this hardly changes where they collect, because they sink at once in any case: in the table below even a melt of 0.1 Pa s, with 7 times the drag, leaves them in the same 5 cells. For larger crystals treat the speed as an upper limit.
 - **Not with constant properties.** With `const_properties = true` the viscosity is `const_log10visc`, and Aragog refuses the law.
 
 ## What it costs
 
-A thin melt makes a run slower, whether the low viscosity comes from the law or from a constant. The reason is the freezing front. In a stiff melt many cells freeze at the same time, and 1 solver step serves all of them. In a thin melt the crystals leave each cell faster than the front moves. The front is then 1 cell thick, and the cells freeze one after another. The solver must follow each of them with steps of its own.
+A thin melt makes a run slower, whether the low viscosity comes from the law or from a constant. The reason is the freezing front. In a stiff melt many cells hold mush at the same time, and 1 solver step serves all of them. In a thin melt the crystals leave each cell faster than the front moves. The front is then 1 cell thick, and the cells freeze one after another. The solver must follow each of them with steps of its own.
 
 This table shows the column of the [tutorial](../Tutorials/melt_viscosity.md), 20 cells that cool for 300 yr:
 
@@ -91,7 +110,7 @@ This table shows the column of the [tutorial](../Tutorials/melt_viscosity.md), 2
 | 0.02 Pa s | 7117 | 5 | 3660 K |
 | the law | 7223 | 5 | 3660 K |
 
-The law costs as much as a constant of 0.02 Pa s and gives the same result, because this column is hot. Both need 26 times more steps than 100 Pa s. This is why the constant is the default. Use the law when the time at which the mantle freezes, or the place where its crystals end up, matters.
+In this hot column the law and a constant of 0.02 Pa s give the same temperature at the top and the same number of cells with crystals. Both need about 26 times more steps than 100 Pa s. This is why the constant is the default. Use the law when the place where the crystals end up, or the time at which the mantle freezes, matters.
 
 ## Try it
 
@@ -103,3 +122,4 @@ The tutorial [The viscosity of a magma ocean](../Tutorials/melt_viscosity.md) ev
 [^cite-huang2024]: D. Huang, Y. Li, M. Murakami, *[Low viscosity of peridotite liquid: implications for magma ocean dynamics](https://doi.org/10.1029/2023GL107608)*, Geophysical Research Letters, 51, e2023GL107608, 2024. [SciX](https://scixplorer.org/abs/2024GeoRL..5107608H/abstract).
 [^cite-luo2021]: H. Luo, B. B. Karki, D. B. Ghosh, H. Bao, *[Anomalous behavior of viscosity and electrical conductivity of MgSiO$_3$ melt at mantle conditions](https://doi.org/10.1029/2021GL093573)*, Geophysical Research Letters, 48, e2021GL093573, 2021. [SciX](https://scixplorer.org/abs/2021GeoRL..4893573L/abstract).
 [^cite-luodeng2025]: H. Luo, J. Deng, *[Thermophysical states of MgSiO$_3$ liquid up to terapascal pressures: implications for magma oceans in super-Earths and sub-Neptunes](https://doi.org/10.1029/2024JE008678)*, Journal of Geophysical Research: Planets, 130, e2024JE008678, 2025. [SciX](https://scixplorer.org/abs/2025JGRE..13008678L/abstract).
+[^cite-solomatovstevenson1993]: V. S. Solomatov, D. J. Stevenson, *[Suspension in convective layers and style of differentiation of a terrestrial magma ocean](https://doi.org/10.1029/92JE02948)*, Journal of Geophysical Research, 98, 5375-5390, 1993. [SciX](https://scixplorer.org/abs/1993JGR....98.5375S/abstract).
