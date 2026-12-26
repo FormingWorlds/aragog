@@ -71,6 +71,7 @@ nav:
           - Core alloy liquidus: Explanations/core_alloy_liquidus.md
           - Core on the PALEOS isentrope: Explanations/core_tabulated.md
           - Surface boundary conditions: Explanations/surface_bc.md
+          - Surface flux with a slope: Explanations/surface_flux_slope.md
           - Surface lid: Explanations/surface_lid.md
       - Numerics:
           - CVODE and JAX: Explanations/cvode_jax.md

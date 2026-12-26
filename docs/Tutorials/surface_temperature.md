@@ -1,6 +1,6 @@
 # Fixed surface temperature
 
-In this tutorial you hold the surface of a mantle shell at a fixed temperature and let the mantle below it cool. You then compare the surface heat flux and the temperature profile from Aragog with the textbook solution for a cooling half space.
+This tutorial shows how Aragog treats the surface of the mantle, which sets how fast a planet loses heat. In sections 1 to 4 you hold the surface of a mantle shell at a fixed temperature, let the mantle below it cool, and compare the result with the textbook solution for a cooling half space. In sections 5 and 6 you set the surface heat flux instead. You see which surface temperature Aragog reports, and you let the flux follow it within a call.
 
 ## What you will learn
 
@@ -199,7 +199,7 @@ The surface has the temperature of its cell, although the line through the 2 cel
 
 A coupled run calls Aragog again and again. Before each call the atmosphere module gives the heat flux of the present surface temperature. If the call is long, the surface cools a lot, and this flux is then too high for the rest of the call. With `surface_flux_slope` and `surface_flux_reference_temperature` the flux follows the surface.
 
-Here the atmosphere is a simple law, $F = \lambda (T_s - 1000\ \mathrm{K})$ with $\lambda$ = 10 W/m²/K. The top cell of the shell is 250 m thick, so its heat capacity is 10⁹ J/m²/K and it answers to the surface flux within about 3 years. The script makes 4 calls of 5 years, first with a held flux and then with a flux that follows the surface. The last lines set a cap of 20 K on the change of the surface temperature in 1 call.
+Here the atmosphere is a simple law, $F = \lambda (T - 1000\ \mathrm{K})$, with $T$ the surface temperature and $\lambda$ = 10 W/m²/K. The top cell of the shell is 250 m thick, so its heat capacity is 10⁹ J/m²/K and it answers to the surface flux within about 3 years. Before each call the script takes the flux from this law at the present surface temperature, and gives that temperature as the reference. It makes 4 calls of 5 years, first with a held flux and then with a flux that follows the surface. The last lines set a cap of 20 K on the change of the surface temperature in 1 call.
 
 ```python
 slope = 10.0  # W/m^2/K
@@ -239,12 +239,12 @@ flux that follows: 1100 1010 1001 1000 1000 K
 time of the first call with a cap of 20 K: 0.47 yr
 ```
 
-With the held flux the surface passes the balance at 1000 K in each call, and the swing grows. With the flux that follows, the surface comes to rest at 1000 K. With the cap the call ends after 0.47 years, when the surface has cooled by 20 K. In a coupled run the atmosphere module then gives a new flux. The reason for the swing, and which slope to use, are in [A flux that follows the surface](../Explanations/surface_bc.md#a-flux-that-follows-the-surface-mode-4).
+With the held flux the surface passes the balance at 1000 K in each call, and the swing grows. With the flux that follows, the surface comes to rest at 1000 K. With the cap the call ends after 0.47 years, when the surface has cooled by 20 K. In a coupled run the atmosphere module then gives a new flux. The reason for the swing, and which slope to use, are in [A surface flux that follows the surface temperature](../Explanations/surface_flux_slope.md).
 
 ## What to try next
 
 - Change `outer_boundary_value` and check that $F$ scales with $T_i - T_s$.
-- Make the calls of section 6 longer, 20 years, and give them 0.3 times the true slope: the swing comes back. With 0.6 times the slope it dies out.
+- Make the calls of section 6 longer and give the line a wrong slope. First set `params.energy.surface_temperature_step_cap = None` and `params.solver.end_time = 20.0`. In `surface_temperatures`, change only the line that sets `bc.surface_flux_slope`, to `0.3 * slope if follow else None`. Then print `surface_temperatures(True)`. The swing comes back: 1100, 792, 1397, 236, 2426 K. With `0.6 * slope` it dies out: 1100, 934, 1043, 972, 1019 K.
 - Use fewer nodes and watch the flux error grow as $(h/\delta)^2$.
 - Read how the solver sets the surface node in [Surface boundary conditions](../Explanations/surface_bc.md), and the validation cases in [Surface boundary](../Validation/surface.md).
 

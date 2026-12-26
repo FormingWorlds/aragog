@@ -42,6 +42,7 @@ When the cap fires, the solver logs an INFO line with the firing time and the re
 - With `phi_step_cap = 0.05` and loose tolerances (`atol = rtol = 1e-5`), CVODE may step coarsely enough that the cap never arms. Tighten tolerances to `1e-8` or below for cap-driven runs.
 - In a call that starts far above the liquidus the cap is not registered, so the value has no effect in that call, also when the mantle reaches the melting interval before the call ends. On a fully solid mantle the cap is registered, but it does not fire while the mantle cools, because the melt fraction stays 0.
 - Under the PROTEUS retry ladder, if `solve()` returns a partial trajectory because the cap fired, the PROTEUS wrapper accepts that as a successful step and continues. The cap is not a failure mode.
+- The cap does not limit the change of the surface temperature. For this, see [the limit on the change of the surface temperature](../Explanations/surface_flux_slope.md#the-limit-on-the-change-of-the-surface-temperature).
 
 ## Runnable example: cooling through the solidus with `phase_boundary_cap = 'rate'`
 

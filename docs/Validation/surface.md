@@ -2,9 +2,11 @@
 
 ## What this page checks
 
-This page checks how Aragog treats the surface of the mantle. With `outer_boundary_condition = 5` the surface is held at a fixed temperature, and the solver works out how much heat leaves through it. With modes 1 and 4 the solver sets the heat flux, and the surface temperature follows from the top 2 cells ([Surface boundary conditions](../Explanations/surface_bc.md)). Validation here means that we run Aragog on a case where the right answer is known, from a textbook solution, a convergence law or a closed formula. A fault in mode 5 would give the wrong cooling rate, interior temperature and lid thickness. A fault in modes 1 and 4 would give the wrong `T_magma`, which the atmosphere module reads, and so warm or cool the atmosphere although the mantle does not change. In mode 4 the flux can also follow the surface temperature within a call; a fault there makes a coupled run swing or gives it the wrong heat loss. The first 3 cases check mode 5, the next 3 the surface node of modes 1 and 4, and the last 4 the flux that follows the surface. Each says why the check exists, what it tests, how we know the right answer and why it matters, then shows a plot and the test details.
+This page checks how Aragog treats the surface of the mantle, with a fixed temperature (`outer_boundary_condition = 5`) or a set heat flux (modes 1 and 4, [Surface boundary conditions](../Explanations/surface_bc.md)). We run Aragog on cases whose right answer we know from a textbook solution, a convergence law or a closed formula. A fault in mode 5 gives the wrong cooling rate, interior temperature and lid thickness. A fault in modes 1 and 4 gives the wrong `T_magma`, so the atmosphere warms or cools although the mantle does not change. With a flux that follows the surface, a fault makes a coupled run swing or gives it the wrong heat loss. The first 3 cases check mode 5, the next 3 the surface node of modes 1 and 4, and the last 4 the flux that follows the surface.
 
 The cases with a prescribed surface temperature use the constant-properties mode: thermal conductivity $k$ = 4 W/m/K, density $\rho$ = 4000 kg/m³ times heat capacity $c_p$ = 1000 J/kg/K, $\rho c_p$ = 4 × 10⁶ J/m³/K, so the thermal diffusivity is $\kappa = k / (\rho c_p)$ = 10⁻⁶ m²/s. The outer radius is 6371 km, the mesh is uniform in radius, no heat crosses the bottom of the shell, and the floor of the eddy diffusivity (`kappah_floor`) is 0. The tests drive the solver's own right-hand side with SciPy, so they test the same code a run uses.
+
+The last 4 cases use entropy tables of a melt with a heat capacity of 1000 J/kg/K, a density of 4000 kg/m³ and no thermal expansion, so that $T$ = 2000 K $\exp[(S - 2000\ \mathrm{J/kg/K}) / c_p]$. Unless a case says otherwise, the layer is a top cell 40 km thick below a radius of 6371 km, with convection and conduction off. Its heat capacity per surface area is $C$ = 1.59 × 10¹¹ J/m²/K. The calls run through the `solve()` of the solver with CVODE.
 
 ## A heated shell in steady state
 
@@ -160,11 +162,11 @@ The error is larger when heat flows into the shell. A second test puts 0.1 W/m²
 
 ## A layer that goes to balance
 
-**Why this check exists.** In mode 4 the flux can [follow the surface within a call](../Explanations/surface_bc.md#a-flux-that-follows-the-surface-mode-4). A slope with the wrong sign, or a law that acts only while the surface cools, would drive the surface away from its balance. A slope that is lost on the way to the solver gives the held flux, which passes the balance in a long call.
+**Why this check exists.** In mode 4 the flux can [follow the surface within a call](../Explanations/surface_flux_slope.md). A slope with the wrong sign, or a law that acts only while the surface cools, would drive the surface away from its balance. A slope that is lost on the way to the solver gives the held flux, which passes the balance in a long call.
 
 **What it tests.** The top cell of a mantle column loses heat to an atmosphere with the flux $F = \lambda (T - T_b)$. Here $T$ is the surface temperature \[K\], $T_b$ = 2000 K the temperature of balance and $\lambda$ = 100 W/m²/K the slope of the atmosphere. Conduction and convection are off, so the top cell is 1 mixed layer. It starts 10 K above and 10 K below balance. Each call gets the slope $s = r\lambda$ with $r$ = 0.35, 0.6, 1 and 2.25, and lasts $x$ = 0.5, 2, 5 or 20 response times. The response time is $\tau = C/\lambda$, with $C$ the heat capacity of the layer per surface area \[J/m²/K\]. The test reads the distance to balance after the call.
 
-**How we know the right answer.** The layer obeys $C\,dT/dt = -F_s$, with the flux $F_s$ on the line that the solver gets. The solution is a closed formula: the distance to balance changes by the factor $1 - (1 - e^{-r x}) / r$.
+**How we know the right answer.** The layer obeys $C\,dT/dt = -F_\mathrm{top}$, with the flux $F_\mathrm{top}$ on the line that the solver gets. The solution is a closed formula: the distance to balance changes by the factor $1 - (1 - e^{-r x}) / r$.
 
 **Why it matters.** This factor decides if a coupled run comes to rest near balance or swings.
 
@@ -185,7 +187,9 @@ The error is larger when heat flows into the shell. A second test puts 0.1 W/m²
 
 **Why this check exists.** In a real mantle the top cell gets heat from below, and the surface node is not the top cell. Where the entropy falls towards the surface, the node is on the line through the top 2 cells. A law that reads another temperature than the atmosphere passes the case of 1 layer, but in a column it can swing.
 
-**What it tests.** A column of 40 cells of 100 m conducts heat ($k$ = 4 W/m/K), and its surface loses heat to the linear atmosphere of the case above. The case has 3 series, with calls of 0, 1 and 10 diffusion times of a cell ($\Delta z^2/\kappa$, with $\Delta z$ the cell width and $\kappa$ the thermal diffusivity; 0 means no conduction). Inside a series the call keeps this length, and a steeper atmosphere makes it longer in response times. It runs with a warmer top cell, where the surface node is the top cell, and with a colder one, where the node is $1.5\,T_1 - 0.5\,T_2$ with $T_1$ and $T_2$ the temperatures of the top 2 cells. The test starts Aragog with the temperature pattern that grows first and reads this pattern after the call.
+**What it tests.** A column of 40 cells of 100 m conducts heat ($k$ = 4 W/m/K), and its surface loses heat to a linear atmosphere with the slope $\lambda$. Each call lasts a fixed time of 1 or 10 diffusion times of a cell ($\Delta z^2/\kappa$, with $\Delta z$ the cell width and $\kappa$ the thermal diffusivity). A third set has conduction switched off and calls of 1 diffusion time; the table below lists it as 0. The test varies $\lambda$, so that a call spans a chosen number of response times $C/\lambda$ of the top cell.
+
+The column runs with a warmer top cell, where the surface node is the top cell. It also runs with a colder top cell, where the node is $1.5\,T_1 - 0.5\,T_2$, with $T_1$ the temperature of the top cell and $T_2$ that of the cell below. The test starts Aragog with the temperature pattern that has the lowest factor and reads this pattern after the call.
 
 **How we know the right answer.** Neighbouring cells differ by 1 K, so the line that Aragog draws through their entropies is also a line in temperature, and the column is a linear system. The matrix exponential of the same 40 cells gives each call exactly. The lowest eigenvalue of this matrix is the factor of the pattern that swings most. Where it is -1, the call has its longest stable length.
 
@@ -194,12 +198,18 @@ The error is larger when heat flows into the shell. A second test puts 0.1 W/m²
 ![Lowest factor of a call against its length in response times of the top cell, for a held flux and 3 slopes](../assets/validation/surface_flux_slope_column.svg#only-light){ width="80%" }
 ![Lowest factor of a call against its length in response times of the top cell, for a held flux and 3 slopes](../assets/validation/surface_flux_slope_column_dark.svg#only-dark){ width="80%" }
 
-**How to read the plot.** The horizontal axis is the length of the call in response times of the top cell. The vertical axis is the lowest factor of the exact matrix, for the node on the line through the top 2 cells and calls of 1 diffusion time. Below the dotted line at -1 the surface swings and the swing grows. The 2 points are the longest stable calls for a held flux and for 0.4 times the true slope. There the test asserts that the pattern in Aragog changes by the factor -1.
+**How to read the plot.** The horizontal axis is the length of a call divided by the response time of the top cell. The call lasts 1 diffusion time, and the slope of the atmosphere changes along the axis. The vertical axis is the lowest factor of the exact matrix, for the node on the line. Below the dotted line at -1 the surface swings and the swing grows. The 2 points mark where a held flux and 0.4 times the true slope reach -1. There the test asserts that the pattern in Aragog changes by the factor -1.
+
+| Longest stable call in response times | 0 | 1 | 10 diffusion times |
+|---|---|---|---|
+| Held flux, node is the top cell | 2.000 | 2.233 | 4.465 |
+| Held flux, node on the line | 1.333 | 1.567 | 3.798 |
+| 0.4 times the true slope, node is the top cell | 4.024 | 5.798 | 15.13 |
+| 0.4 times the true slope, node on the line | 2.682 | 4.433 | 13.84 |
 
 ??? info "Test details"
     - Reference: matrix exponential of the 40 cells with the same surface node.
-    - Tolerance: 10⁻³ of the pattern in each cell; 0.2 % on the longest stable call.
-    - Longest stable call in response times, for 0, 1 and 10 diffusion times: held flux 2.000, 2.233 and 4.465 with the top cell as node, 1.333, 1.567 and 3.798 with the line; 0.4 times the true slope 4.024, 5.798 and 15.13, and 2.682, 4.433 and 13.84.
+    - Tolerance: 10⁻³ of the pattern in each cell, Aragog against the matrix; the longest stable calls of the matrix are pinned to 0.2 %.
     - Discrimination: a law that reads the top cell under an atmosphere that reads the line gives the factor 1.53 with half of the true slope and calls of 20 response times, so it grows.
     - Test id: `tests/test_surface_flux_slope_validation.py::test_a_conducting_column_is_stable_up_to_the_exact_step`
     - Command: `pytest tests/test_surface_flux_slope_validation.py -k conducting_column` (add `--validation-plots` to write the plot pair)
@@ -208,12 +218,12 @@ The error is larger when heat flows into the shell. A second test puts 0.1 W/m²
 
 **Why this check exists.** A slope that is too large keeps the surface calm, so no swing shows the fault. The mantle then loses too little heat, and the planet cools too slowly. A heat integral that books the flux value of the call in place of the flux that the solver used would also be wrong.
 
-**What it tests.** The layer of the first case starts at 2200 K under the atmosphere $F = F_0 + \lambda (T - 2200\ \mathrm{K})$, with $F_0$ = 2 × 10⁴ W/m². Calls of 0.5, 2, 5 and 20 response times get 0.5, 1, 2 and 8 times the true slope. The test compares the heat integral of the call with the exact heat. 4 more tests use the same layer:
+**What it tests.** The layer of [the case above](#a-layer-that-goes-to-balance) starts at 2200 K under the atmosphere $F = F_0 + \lambda (T - 2200\ \mathrm{K})$, with $F_0$ = 2 × 10⁴ W/m² and $\lambda$ = 100 W/m²/K. Calls of 0.5, 2, 5 and 20 response times get 0.5, 1, 2 and 8 times the true slope. The test compares the heat integral of each call with the exact heat. 4 more tests vary this setup:
 
-- a curved atmosphere, $F = a T^7 - S$ with $a$ = 10⁻¹⁹ W/m²/K⁷ and $S$ = 3000 W/m², in 1 long call from 2100 K. The line misses 2.2, 16.6, 35.0 and 46.9 % of the heat for calls of 0.5, 2, 5 and 20 response times, in which the exact surface falls by 101, 259, 382 and 471 K. This is the error of a straight line, and Aragog must give it.
-- the same atmosphere in 16, 32 and 64 calls. The error of the heat falls with the square of the call length with the true slope, and only in proportion to it with the slope of a black body.
-- a layer near balance in 10 calls of 1000 years, with a mean heat loss of 15.742 W/m².
-- a constant heat loss of 280 W/m² over 4000 years, as at the radiation limit of a steam atmosphere, with the slope 0. The black body slope loses 24.7 % less.
+- **Curved atmosphere.** $F = a T^7 - S$ with $a$ = 10⁻¹⁹ W/m²/K⁷ and $S$ = 3000 W/m², in 1 call from 2100 K. The line misses 2.2, 16.6, 35.0 and 46.9 % of the heat for calls of 0.5, 2, 5 and 20 response times. In these calls the exact surface falls by 101, 259, 382 and 471 K. This is the error of a straight line, and Aragog must give it.
+- **Shorter calls.** The same atmosphere over 8 response times in 16, 32 and 64 calls. With the true slope the error of the heat falls with the square of the call length. With the slope of a black body it falls only in proportion.
+- **Near balance.** A layer of 5 × 10¹¹ J/m²/K starts at 2000 K under $F = 8\,(T - 1990\ \mathrm{K})$ W/m². In 10 calls of 1000 years its mean heat loss is 15.742 W/m².
+- **Constant loss.** The first layer loses 280 W/m² from 1490 K over 4000 years, with the slope 0, as at the radiation limit of a steam atmosphere. With the black body slope it loses 24.7 % less.
 
 **How we know the right answer.** The linear atmosphere gives the mean flux $F_0 (1 - e^{-x}) / x$ in closed form, with $x$ the call length in response times. The curved atmosphere is integrated by SciPy with a relative tolerance of 10⁻¹².
 
@@ -227,7 +237,7 @@ The error is larger when heat flows into the shell. A second test puts 0.1 W/m²
 ??? info "Test details"
     - Reference: closed forms, and a tight SciPy integration for the curved atmosphere.
     - Tolerance: 0.1 % of the heat of each call; 0.15 percentage points on the errors of the curved atmosphere; order 1.8 to 2.2 with the true slope and 0.8 to 1.2 with the black body slope; 0.01 W/m² for the 10 calls near balance; 0.1 % for the constant heat loss.
-    - Discrimination: from 2 response times on, 0.5, 2 and 8 times the slope miss the exact heat by more than 40 %. Near balance the mean of the flux values at the call starts is off by 0.33 W/m², a held flux by 0.088, half of the slope by 0.059 and 2 times the slope by -0.244.
+    - Discrimination: from 2 response times on, 0.5, 2 and 8 times the slope miss the exact heat by more than 40 %. Near balance the mean of the flux values at the call starts is off by 4.3 W/m², a held flux by 0.088, half of the slope by 0.059 and 2 times the slope by -0.244.
     - Test ids: `tests/test_surface_flux_slope_validation.py::test_the_heat_of_a_long_step_is_exact_with_the_true_slope`, `::test_1_long_step_under_a_steep_atmosphere_loses_the_heat_of_the_straight_line`, `::test_the_error_of_the_heat_falls_with_the_square_of_the_step`, `::test_10_steps_lose_the_heat_of_the_closed_case`, `::test_a_slope_of_0_keeps_a_constant_heat_loss`
     - Command: `pytest tests/test_surface_flux_slope_validation.py -k heat` (add `--validation-plots` to write the plot pair)
 
@@ -235,7 +245,7 @@ The error is larger when heat flows into the shell. A second test puts 0.1 W/m²
 
 **Why this check exists.** A hot magma ocean loses heat fast, and a caller can ask for a call in which its surface falls by many hundred kelvins. The straight line then ends far from the flux of the atmosphere. The cap on the change of the surface temperature must end the call before this happens.
 
-**What it tests.** The layer radiates as a black body, $F = \sigma T^4$ with $\sigma$ the Stefan-Boltzmann constant, from 2800 K. The caller asks for the time in which it cools to 1700 K, 4.7 years. With `surface_temperature_step_cap` = 100 K each call ends early, and the caller asks again for the rest of the time. The test follows the temperature, the heat and the lowest flux of each call.
+**What it tests.** The layer radiates as a black body, $F = \sigma T^4$ with $\sigma$ the Stefan-Boltzmann constant, from 2800 K. Each call gets this flux and the slope $4\sigma T^3$, both at its start temperature $T$. The caller asks for the time in which it cools to 1700 K, 4.7 years. With `surface_temperature_step_cap` = 100 K each call ends early, and the caller asks again for the rest of the time. The test follows the temperature, the heat and the lowest flux of each call.
 
 **How we know the right answer.** The cooling law is a closed formula, $t = C\,(T^{-3} - T_0^{-3}) / (3\sigma)$, with $T_0$ the start temperature.
 

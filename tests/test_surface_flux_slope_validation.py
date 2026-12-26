@@ -332,7 +332,8 @@ def test_10_steps_lose_the_heat_of_the_closed_case(tables, path):
     assert exact == pytest.approx(15.742, abs=1e-3)
     heat, rows = mean_loss(1.0)
     assert heat == pytest.approx(exact, abs=0.01)
-    assert abs(rows - exact) > 0.3  # the mean of the fluxes at the start of the steps
+    # the mean of the fluxes at the start of the steps is no measure of the heat
+    assert rows - exact == pytest.approx(4.3, abs=0.05)
     assert mean_loss(0.5)[0] - exact == pytest.approx(0.059, abs=0.01)
     assert mean_loss(2.0)[0] - exact == pytest.approx(-0.244, abs=0.01)
     assert mean_loss(0.0)[0] - exact == pytest.approx(0.088, abs=0.01)
@@ -342,14 +343,14 @@ def test_10_steps_lose_the_heat_of_the_closed_case(tables, path):
 @pytest.mark.reference_pinned
 def test_a_slope_of_0_keeps_a_constant_heat_loss(layer):
     """At the radiation limit the heat loss does not follow the surface: 280 W/m^2 over 4000 yr
-    leave a layer of 1.6e11 J/m^2/K from 1490 K. The black-body slope 4 F / T loses 24.6 % less."""
+    leave a layer of 1.6e11 J/m^2/K from 1490 K. The black-body slope 4 F / T loses 24.7 % less."""
     F, T = 280.0, 1490.0
     T_end = T - F * 4000.0 * YEAR / layer.C[-1]
     out = layer.call(layer.layer(T, below=900.0), F, 4000.0, 0.0, T)
     assert layer.mean_flux(out) == pytest.approx(F, rel=1e-3)
     assert layer.T[-1] == pytest.approx(T_end, abs=0.01)
     grey = layer.call(layer.layer(T, below=900.0), F, 4000.0, 4.0 * F / T, T)
-    assert layer.mean_flux(grey) / F - 1.0 == pytest.approx(-0.246, abs=0.005)
+    assert layer.mean_flux(grey) / F - 1.0 == pytest.approx(-0.247, abs=0.002)
 
 
 @pytest.mark.physics_invariant
