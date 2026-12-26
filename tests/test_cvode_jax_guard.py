@@ -60,8 +60,8 @@ def dispatch(monkeypatch):
     original = cj._jacobian_form
 
     def rates(mode, radio, t, y, data, consts):
-        """One unit diagonal, one zero row and a distant column active after time 1."""
-        return y.at[1].set(0.0).at[2].add((t > 1.0) * y[5])
+        """One unit diagonal, one zero row and a distant column proportional to time."""
+        return y.at[1].set(0.0).at[2].add(0.5 * t * y[5])
 
     def record(run, local, dense, size, info):
         """Keep a record of the probe and the limit for each local call."""
@@ -96,7 +96,7 @@ def test_fresh_probes_and_a_positive_floor(dispatch):
     assert info['local_jac'] and len(dispatch) == 2
     assert not np.array_equal(dispatch[0][1], dispatch[1][1])
     limit = np.asarray(dispatch[0][2][2])
-    np.testing.assert_allclose(limit[[0, 1]], [1e-6, 1e-30], rtol=1e-14, atol=0)
+    np.testing.assert_allclose(limit[[0, 1]], [3e-6, 1e-30], rtol=1e-14, atol=0)
 
 
 @pytest.mark.parametrize('bad', [np.nan, np.inf, -np.inf])
@@ -135,3 +135,21 @@ def test_single_precision_state_uses_the_same_program(dispatch):
         assert info['local_jac']
         np.testing.assert_array_equal(J, np.diag([1, 0, 1, 1, 1, 1]))
     assert cj._TRACE_COUNTERS['jac'] == 1 and cj._TRACE_COUNTERS['dense_jac'] == 0
+
+
+@pytest.mark.parametrize('factor', [0.999, 1.001])
+def test_first_probe_detects_a_distant_column_above_the_row_limit(dispatch, factor):
+    """Columns 2 and 5 share a group. Their probe difference sets the detection limit."""
+    jac, info = _factory()
+    probe = np.random.default_rng(0).uniform(-1.0, 1.0, 6)
+    gap = abs(probe[2] - probe[5])
+    # The reconstructed diagonal is 1 + coupling and the discrepancy is coupling * gap.
+    coupling = factor * 3e-6 / (gap - 3e-6)
+    J = np.empty((6, 6))
+    assert jac(2 * coupling, np.ones(6), None, J) == 0
+    np.testing.assert_array_equal(dispatch[0][1], probe)
+    assert info['local_jac'] == (factor < 1)
+    if factor < 1:
+        assert J[2, 5] == 0 and J[2, 2] == pytest.approx(1 + coupling, abs=1e-15)
+    else:
+        assert J[2, 5] == coupling and J[2, 2] == 1
