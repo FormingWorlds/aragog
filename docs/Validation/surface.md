@@ -6,8 +6,6 @@ This page checks how Aragog treats the surface of the mantle, with a fixed tempe
 
 The cases with a prescribed surface temperature use the constant-properties mode: thermal conductivity $k$ = 4 W/m/K, density $\rho$ = 4000 kg/m³ times heat capacity $c_p$ = 1000 J/kg/K, $\rho c_p$ = 4 × 10⁶ J/m³/K, so the thermal diffusivity is $\kappa = k / (\rho c_p)$ = 10⁻⁶ m²/s. The outer radius is 6371 km, the mesh is uniform in radius, no heat crosses the bottom of the shell, and the floor of the eddy diffusivity (`kappah_floor`) is 0. The tests drive the solver's own right-hand side with SciPy, so they test the same code a run uses.
 
-The last 4 cases use entropy tables of a melt with a heat capacity of 1000 J/kg/K, a density of 4000 kg/m³ and no thermal expansion, so that $T$ = 2000 K $\exp[(S - 2000\ \mathrm{J/kg/K}) / c_p]$ with $S$ the specific entropy. Unless a case says otherwise, the layer is a top cell 40 km thick below a radius of 6371 km, with convection and conduction off. Its heat capacity per surface area is $C$ = 1.59 × 10¹¹ J/m²/K. The calls run through the `solve()` of the solver with CVODE.
-
 ## A heated shell in steady state
 
 **Why this check exists.** The surface face could use a wrong rule: conduction over a full cell in place of a half cell, an entropy difference over the half cell in place of the temperature difference, or $c_p/T$ of the top cell in place of the surface node. A heated shell then settles at the wrong temperatures. With a full-cell face the temperature error falls only as $N^{-1}$; the other two keep the $N^{-2}$ decrease but give a top-cell error 3.4 and 5.9 times larger, and the test sees all three.
@@ -160,6 +158,10 @@ The error is larger when heat flows into the shell. A second test puts 0.1 W/m²
     - Heat into the shell: `tests/test_top_node_validation.py::test_heat_into_a_conductive_shell_leaves_a_cold_surface_of_first_order`; half space with a constant flux, by superposition from Turcotte & Schubert (2014), eq. 4.116 (p. 189); ratio of the errors between 1.8 and 2.1 for each halving of the cell
     - Command: `pytest tests/test_top_node_validation.py -k conductive_shell` (add `--validation-plots` to write the plot pair)
 
+## Note: the melt of the next 4 cases
+
+The next 4 cases use entropy tables of a melt with a heat capacity of 1000 J/kg/K, a density of 4000 kg/m³ and no thermal expansion, so that $T$ = 2000 K $\exp[(S - 2000\ \mathrm{J/kg/K}) / c_p]$ with $S$ the specific entropy. Unless a case says otherwise, the layer is a top cell 40 km thick below a radius of 6371 km, with convection and conduction off. Its heat capacity per surface area is $C$ = 1.59 × 10¹¹ J/m²/K. The calls run through the `solve()` of the solver with CVODE.
+
 ## A layer that goes to balance
 
 **Why this check exists.** In mode 4 the flux can [follow the surface within a call](../Explanations/surface_flux_slope.md). A slope with the wrong sign, or a law that acts only while the surface cools, would drive the surface away from its balance. A slope that is lost on the way to the solver gives the held flux, which passes the balance in a long call.
@@ -191,7 +193,7 @@ The error is larger when heat flows into the shell. A second test puts 0.1 W/m²
 
 The column runs with a warmer top cell, where the surface node is the top cell. It also runs with a colder top cell, where the node is $1.5\,T_1 - 0.5\,T_2$, with $T_1$ the temperature of the top cell and $T_2$ that of the cell below. The test starts Aragog with the temperature pattern that has the lowest factor and reads this pattern after the call.
 
-**How we know the right answer.** For small changes the column is a linear system. The matrix exponential of 40 cells with equal heat capacity gives its state after each call. The test runs Aragog with and without the pattern and compares the difference of the 2 runs with the matrix. Aragog draws the line through the entropies and not the temperatures, and its cells lie on a sphere. Neighbouring cells differ by 1 K, so this moves the surface node by less than 0.001 K and the heat capacities by 0.12 %, both inside the tolerance. The lowest eigenvalue of this matrix is the factor of the pattern that swings most. Where it is -1, the call has its longest stable length.
+**How we know the right answer.** For small changes the column is a linear system. The matrix exponential of 40 cells with equal heat capacity gives its state after each call. The test runs Aragog with and without the pattern and compares the difference of the 2 runs with the matrix. This matrix differs from Aragog in 2 points. Aragog draws the line through the entropies and not the temperatures; the cells differ by 1 K, so this moves the surface node by less than 0.001 K. The cells of Aragog lie on a sphere, so their heat capacities differ by 0.12 % over the column. The lowest eigenvalue of this matrix is the factor of the pattern that swings most. Where it is -1, the call has its longest stable length.
 
 **Why it matters.** With the true slope each call length is stable. The case shows how much smaller the slope can be: with half of the true slope the column is stable for calls of 20 response times, and with 0.4 it is not.
 
@@ -210,7 +212,7 @@ The column runs with a warmer top cell, where the surface node is the top cell. 
 ??? info "Test details"
     - Reference: matrix exponential of the 40 cells with the same surface node.
     - Tolerance: 10⁻³ of the pattern in each cell, Aragog against the matrix; the longest stable calls of the matrix are pinned to 0.2 %.
-    - Discrimination: a law that reads the top cell under an atmosphere that reads the line gives the factor 1.53 with half of the true slope and calls of 20 response times, so it grows.
+    - Discrimination: a law that reads the top cell under an atmosphere that reads the line gives a factor of size 1.53 with half of the true slope and calls of 20 response times, so it grows.
     - Test id: `tests/test_surface_flux_slope_validation.py::test_a_conducting_column_is_stable_up_to_the_exact_step`
     - Command: `pytest tests/test_surface_flux_slope_validation.py -k conducting_column` (add `--validation-plots` to write the plot pair)
 
@@ -220,7 +222,7 @@ The column runs with a warmer top cell, where the surface node is the top cell. 
 
 **What it tests.** The layer of [the case above](#a-layer-that-goes-to-balance) starts at 2200 K under the atmosphere $F = F_0 + \lambda (T - 2200\ \mathrm{K})$, with $F_0$ = 2 × 10⁴ W/m² and $\lambda$ = 100 W/m²/K. Calls of 0.5, 2, 5 and 20 response times get 0.5, 1, 2 and 8 times the true slope. The test compares the heat integral of each call with the exact heat. 4 more tests vary this setup:
 
-- **Curved atmosphere.** $F = a T^7 - S$ with $a$ = 10⁻¹⁹ W/m²/K⁷ and $S$ = 3000 W/m², in 1 call from 2100 K. The line misses 2.2, 16.6, 35.0 and 46.9 % of the heat for calls of 0.5, 2, 5 and 20 response times. In these calls the exact surface falls by 101, 259, 382 and 471 K. This is the error of a straight line, and Aragog must give it.
+- **Curved atmosphere.** $F = a T^7 - F_\mathrm{in}$ with $a$ = 10⁻¹⁹ W/m²/K⁷ and the absorbed flux $F_\mathrm{in}$ = 3000 W/m², in 1 call from 2100 K. The line misses 2.2, 16.6, 35.0 and 46.9 % of the heat for calls of 0.5, 2, 5 and 20 response times. In these calls the exact surface falls by 101, 259, 382 and 471 K. This is the error of a straight line, and Aragog must give it.
 - **Shorter calls.** The same atmosphere over 8 response times in 16, 32 and 64 calls. With the true slope the error of the heat falls with the square of the call length. With the slope $4\,(a T^7) / T$ of a black body with the same emission it falls only in proportion.
 - **Near balance.** A layer of 5 × 10¹¹ J/m²/K starts at 2000 K under $F = 8\,(T - 1990\ \mathrm{K})$ W/m². In 10 calls of 1000 years its mean heat loss is 15.742 W/m².
 - **Constant loss.** The first layer loses 280 W/m² from 1490 K over 4000 years, with the slope 0, as at the radiation limit of a steam atmosphere. With the black body slope it loses 24.7 % less.
@@ -232,7 +234,7 @@ The column runs with a warmer top cell, where the surface node is the top cell. 
 ![Error of the heat lost in a call against its length in response times, for 4 slopes and for a held flux](../assets/validation/surface_flux_slope_heat.svg#only-light){ width="80%" }
 ![Error of the heat lost in a call against its length in response times, for 4 slopes and for a held flux](../assets/validation/surface_flux_slope_heat_dark.svg#only-dark){ width="80%" }
 
-**How to read the plot.** The horizontal axis is the length of the call in response times. The vertical axis is the error of the heat that the layer loses in the call, in percent. The lines are the closed formula, and the points are Aragog; the test asserts that they agree. Only the true slope has no error at each length. Half of the slope loses up to twice the heat, and 8 times the slope only an eighth. The dashed line is a held flux.
+**How to read the plot.** The horizontal axis is the length of the call in response times. The vertical axis is the error of the heat that the layer loses in the call, in percent. The lines are the closed formula, and the points are Aragog; the test asserts that they agree. Only the true slope has no error at each length. Half of the slope loses up to twice the heat, and 8 times the slope only an eighth. The dashed line is a held flux. The plot shows the linear atmosphere; the 4 other tests are not in it.
 
 ??? info "Test details"
     - Reference: closed forms, and a tight SciPy integration for the curved atmosphere.
@@ -254,7 +256,7 @@ The column runs with a warmer top cell, where the surface node is the top cell. 
 ![Surface temperature against time for a black body: exact law, calls with a cap of 100 K, and 1 call without a cap](../assets/validation/surface_flux_slope_limit.svg#only-light){ width="80%" }
 ![Surface temperature against time for a black body: exact law, calls with a cap of 100 K, and 1 call without a cap](../assets/validation/surface_flux_slope_limit_dark.svg#only-dark){ width="80%" }
 
-**How to read the plot.** The surface temperature against time. The line is the exact law. The points are the ends of the calls with the cap of 100 K, and they lie within 5 K of the line. The dashed line joins the start and the end of 1 call without a cap, which ends 407 K too warm.
+**How to read the plot.** The horizontal axis is the time in years and the vertical axis the surface temperature. The line is the exact law. The points are the ends of the calls with the cap of 100 K. The test asserts that the last point lies within 5 K of the line. The dashed line joins the start and the end of 1 call without a cap, which ends 407 K too warm.
 
 ??? info "Test details"
     - Reference: closed form of the cooling of a black body.

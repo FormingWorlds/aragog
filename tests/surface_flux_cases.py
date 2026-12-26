@@ -6,6 +6,8 @@ follows C dT/dt = -F with the heat capacity C per surface area [J/m^2/K] of the 
 
 from __future__ import annotations
 
+import functools
+
 import numpy as np
 
 from aragog.eos.entropy import EntropyEOS
@@ -48,6 +50,17 @@ def write_tables(folder):
     return folder
 
 
+def counted(function, calls):
+    """``function`` with its attributes; each evaluation adds 1 entry to the list ``calls``."""
+
+    @functools.wraps(function)
+    def evaluate(*args):
+        calls.append(None)
+        return function(*args)
+
+    return evaluate
+
+
 class Column:
     """A solver on the tables of :func:`write_tables`, called as a coupled model calls it.
 
@@ -75,6 +88,7 @@ class Column:
         rho = np.ravel(self.solver.evaluator.mesh.staggered_effective_density)
         # heat capacity per surface area of each cell [J/m^2/K]
         self.C = rho * np.ravel(self.solver.evaluator.mesh.basic.volume) * C_P / self.area
+        self.jax_calls = []  # 1 entry per evaluation of the JAX right-hand side
         if path == 'jax':
             self.solver.set_jax_cvode_factory(self._factory)
 
@@ -106,7 +120,7 @@ class Column:
             core_bc_mode=mode,
             lid_params=lid_params,
         )
-        return rhs, jac
+        return counted(rhs, self.jax_calls), jac
 
     def layer(self, T_top, below=1000.0):
         """Cell temperatures [K] of 1 layer at ``T_top`` over cells that are colder, so that the
@@ -126,7 +140,9 @@ class Column:
         s, t = self.solver, self.parameters.solver
         t.start_time, t.end_time = start, start + float(years)
         s.set_initial_entropy(entropy(T))
+        self.jax_calls.clear()
         s.solve()
+        assert bool(self.jax_calls) == (self.path == 'jax')
         out = s.get_state()
         assert out.status in (0, 1) and out.dt_actual > 0.0
         self.T = temperature(np.asarray(out.S_final))

@@ -224,7 +224,9 @@ def surface_temperatures(follow, calls=4):
 
 
 for name, follow in (('held flux', False), ('flux that follows', True)):
-    print(f'{name}:', ' '.join(f'{t:.0f}' for t in surface_temperatures(follow)), 'K')
+    history = surface_temperatures(follow)
+    print(f'{name}:', ' '.join(f'{t:.0f}' for t in history), 'K')
+print(f'end above balance: {history[-1] - 1000.0:.1f} K')
 
 params.energy.surface_temperature_step_cap = 20.0  # K
 surface_temperatures(True, calls=1)
@@ -236,6 +238,7 @@ The script prints:
 ```text
 held flux: 1100 872 1144 837 1174 K
 flux that follows: 1100 1010 1001 1000 1000 K
+end above balance: 0.2 K
 time of the first call with a cap of 20 K: 0.47 yr
 ```
 
@@ -244,8 +247,12 @@ With the held flux the surface passes the balance at 1000 K in each call, and th
 ## What to try next
 
 - In sections 1 to 3, change `outer_boundary_value` and check that $F$ scales with $T_i - T_s$.
-- Make the calls of section 6 longer and give the line a wrong slope. First set `params.energy.surface_temperature_step_cap = None` and `params.solver.end_time = 20.0`. In `surface_temperatures`, change only the line that sets `bc.surface_flux_slope`, to `0.3 * slope if follow else None`. Then print `surface_temperatures(True)`. The swing comes back: 1100, 792, 1397, 236, 2426 K. With `0.6 * slope` it dies out: 1100, 934, 1043, 972, 1019 K.
-- Use fewer nodes and watch the flux error grow as $(h/\delta)^2$.
+- In sections 1 to 3, use fewer nodes and watch the flux error grow as $(h/\delta)^2$. Set `number_of_nodes = 101` again before sections 5 and 6, which give the solver 100 cells.
+- Make the calls of section 6 longer and give the line a wrong slope:
+    1. Set `params.energy.surface_temperature_step_cap = None` and `params.solver.end_time = 20.0`.
+    2. In `surface_temperatures`, change only the line that sets `bc.surface_flux_slope`, to `0.3 * slope if follow else None`.
+    3. Print `surface_temperatures(True)`. The swing comes back: 1100, 792, 1397, 236, 2426 K.
+    4. Use `0.6 * slope` in the same line. The swing dies out: 1100, 934, 1043, 972, 1019 K.
 - Read how the solver sets the surface node in [Surface boundary conditions](../Explanations/surface_bc.md), and the validation cases in [Surface boundary](../Validation/surface.md).
 
 [^cite-turcotte2014]: D. L. Turcotte, G. Schubert, *[Geodynamics](https://doi.org/10.1017/CBO9780511843877)*, 3rd edition, Cambridge University Press, 2014. [SciX](https://scixplorer.org/abs/2014geod.book.....T/abstract).

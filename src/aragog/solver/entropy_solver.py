@@ -2166,16 +2166,15 @@ class EntropySolver:
         reference temperature and, while a slope is set, its flux value."""
         settings = self.evaluator.boundary_conditions._settings
 
-        def law(source, *flux_name):
-            names = ('surface_flux_slope', 'surface_flux_reference_temperature', *flux_name)
+        def law(source, flux_name):
+            names = ['surface_flux_slope', 'surface_flux_reference_temperature']
+            if settings.surface_flux_slope is not None:  # a held flux is not compared
+                names.append(flux_name)
             values = [getattr(source, name, None) for name in names]
             return [None if value is None else float(value) for value in values]
 
-        held = settings.surface_flux_slope is None  # the value of a held flux is not compared
-        expected = law(settings, *(() if held else ('outer_boundary_value',)))
-        built = law(
-            getattr(rhs, 'boundary_params', None), *(() if held else ('outer_bc_value',))
-        )
+        expected = law(settings, 'outer_boundary_value')
+        built = law(getattr(rhs, 'boundary_params', None), 'outer_bc_value')
         if built != expected:
             raise ValueError(
                 'JAX CVODE factory: surface_flux_slope, surface_flux_reference_temperature and '
@@ -2210,27 +2209,25 @@ class EntropySolver:
         return dict(surface_node=node, surface_start=node(S_start), cap_surface=float(cap))
 
     def _surface_change_failure(self, sol, surface_cap) -> str | None:
-        """Message if a call passed the cap on its surface without a stop of this cap, or stopped at
-        its own start time; else None.
+        """Message if a step cap stopped the call at its start time, or if the surface passed its
+        cap without a stop of this cap; else None.
 
-        The stop passes the cap by the error of its time, which grows with the age [yr].
+        A stop of this cap can pass it by the error of its time, which grows with the age [yr].
         """
-        stopped = getattr(sol, 'cap_fired', False) or sol.status == 1
-        if stopped and getattr(sol, 'cap_label', 'surface') == 'surface':
-            if sol.t[-1] > sol.t[0]:
-                return None
-            return (
-                f'surface_temperature_step_cap = {surface_cap["cap_surface"]:.6g} K was reached '
-                f'in no time that the age {sol.t[0]:.6g} yr can resolve'
-            )
         end = surface_cap['surface_node'](sol.y[: self._n_stag, -1])
         change, cap = abs(end - surface_cap['surface_start']), surface_cap['cap_surface']
+        limit = f'surface_temperature_step_cap = {cap:.6g} K'
+        stopped = getattr(sol, 'cap_fired', False) or sol.status == 1
+        if stopped and sol.t[-1] <= sol.t[0]:
+            return (
+                f'with {limit} a step cap stopped the call in no time that the age '
+                f'{sol.t[0]:.6g} yr can resolve; the surface changed by {change:.6g} K'
+            )
+        if stopped and getattr(sol, 'cap_label', 'surface') == 'surface':
+            return None
         if change <= 1.001 * cap:
             return None
-        return (
-            f'the surface changed by {change:.6g} K in 1 call, more than '
-            f'surface_temperature_step_cap = {cap:.6g} K'
-        )
+        return f'the surface changed by {change:.6g} K in 1 call, more than {limit}'
 
     def _build_nondim_scales(self) -> 'NonDimScales':
         """Construct the per-component NonDimScales for the active state.
@@ -7156,6 +7153,7 @@ class EntropySolver:
             logger.warning(outside)
         if (
             surface_cap
+            and not floor_refused
             and not _status_failed(sol.status)
             and (too_far := self._surface_change_failure(sol, surface_cap))
         ):

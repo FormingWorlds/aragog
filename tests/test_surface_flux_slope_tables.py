@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 
 from tests.conftest import EOS_DIR, entropy_eos_copy, needs_cvode, needs_eos
-from tests.surface_flux_cases import YEAR
+from tests.surface_flux_cases import YEAR, counted
 from tests.test_cmb_closure_ledger import _jax_args, _solver
 from tests.test_lid_mush_base import _solver as lid_solver
 
@@ -30,7 +30,7 @@ def calls():
 
     from aragog.solver.cvode_jax import build_jax_rhs_and_jacobian
 
-    done, built = {}, []  # each call, and the JAX right-hand sides
+    done, built, used = {}, [], ([], [])  # each call, the JAX right-hand side, its evaluations
     for path in ('numpy', 'jax'):
         s = _solver(0.8, solver_method='cvode', use_jax_jacobian=path == 'jax', end_time=1000.0)
         bc = s.parameters.boundary_conditions
@@ -47,19 +47,19 @@ def calls():
                 surface_flux_reference_temperature=bc.surface_flux_reference_temperature,
             )
 
-            def factory(scales, mode, args=args, boundary=boundary, n=s._n_stag):
-                pair = build_jax_rhs_and_jacobian(
-                    *args[:3], boundary, np.zeros(n), scales, mode
-                )[:2]
-                built.append((scales, pair[0]))
-                return pair
+            inputs = (*args[:3], boundary, args[4])
+
+            def factory(scales, mode, inputs=inputs):
+                rhs, jac, _ = build_jax_rhs_and_jacobian(*inputs, scales, mode)
+                built.append((scales, rhs))
+                return counted(rhs, used[0]), counted(jac, used[1])
 
             s.set_jax_cvode_factory(factory)
         phi = np.ravel(s.entropy_eos.melt_fraction(s._P_stag_flat, s._S0[: s._n_stag]))
         assert np.all((phi > 0.0) & (phi < 1.0))
         s.keep_energy_trace = True  # every node of the heat integral
         s.solve()
-        assert len(built) == (path == 'jax')
+        assert [bool(calls) for calls in used] == [path == 'jax'] * 2
         done[path] = s, s.get_state(), T_0
     done['rhs'] = built[0]
     return done
@@ -79,7 +79,7 @@ def test_the_law_and_the_cap_act_in_a_mushy_mantle_over_a_core(calls, path):
     slope = 4.0 * FLUX / T_0
     assert np.ravel(out.heat_flux)[-1] == pytest.approx(FLUX + 20.0 * slope, rel=1e-6)
     line = FLUX + slope * (T - T_0)
-    area = 4.0 * np.pi * float(np.ravel(s.evaluator.mesh.basic.radii)[-1]) ** 2
+    area = 4.0 * np.pi * float(s._r_basic_flat[-1]) ** 2
     mean = np.trapezoid(line, t) / out.dt_actual
     booked = -out.step_dE_F_int_J / (area * out.dt_actual * YEAR)
     assert booked == pytest.approx(mean, rel=1e-9)  # the mean of the 2 ends misses by 2e-4
@@ -104,13 +104,13 @@ def test_the_jax_rate_of_the_top_cell_holds_the_line(calls):
     y, rate = s.solution.y[:, -1], np.empty(s.solution.y.shape[0])
     assert rhs(0.0, y / scales.state_scale, rate) == 0
     top = s._n_stag - 1
-    law = np.ravel(s._dSdt_single(0.0, y))[top]
+    law = s._dSdt_single(0.0, y)[top]
     assert (rate / scales.rhs_scale)[top] == pytest.approx(law, rel=1e-6)
     bc = s.parameters.boundary_conditions
     slope, bc.surface_flux_slope = bc.surface_flux_slope, 0.0
-    held = np.ravel(s._dSdt_single(0.0, y))[top]
+    held = s._dSdt_single(0.0, y)[top]
     bc.surface_flux_slope = slope
-    area = 4.0 * np.pi * float(np.ravel(s.evaluator.mesh.basic.radii)[-1]) ** 2
+    area = 4.0 * np.pi * float(s._r_basic_flat[-1]) ** 2
     heat = slope * (surface(s, y) - T_0) * area * YEAR  # [J/yr]
     T_top = s.entropy_eos.temperature(s._P_stag_flat, y[: top + 1])[top]
     assert held - law == pytest.approx(heat / (s._mass_flat[top] * T_top), rel=1e-6)
@@ -122,7 +122,7 @@ def test_a_call_refuses_the_law_and_the_cap_under_a_lid():
     s = lid_solver(entropy_eos_copy(EOS_DIR, identity_alpha=True), outer=4, F_atm=1.0e4)
     bc, energy = s.parameters.boundary_conditions, s.parameters.energy
     s.set_initial_lid(100.0, 1.0e8)
-    before = getattr(s, '_solution', None)
+    before = s.solution
     bc.surface_flux_slope, bc.surface_flux_reference_temperature = 1.0, 2000.0
     with pytest.raises(ValueError, match='surface_flux_slope needs .* subgrid_lid = false'):
         s.solve()
@@ -130,4 +130,4 @@ def test_a_call_refuses_the_law_and_the_cap_under_a_lid():
     energy.surface_temperature_step_cap = 30.0
     with pytest.raises(ValueError, match='surface_temperature_step_cap needs .*subgrid_lid'):
         s.solve()
-    assert getattr(s, '_solution', None) is before
+    assert s.solution is before

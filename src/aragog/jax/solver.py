@@ -182,8 +182,11 @@ def check_radio_arrays(*arrays, start_time=None):
 
 def _number(value):
     """The Python number of a real scalar or 0-d array; any other value as it is."""
-    real = np.ndim(value) == 0 and np.asarray(value).dtype.kind in 'iuf'
-    return np.asarray(value).item() if real else value
+    if np.ndim(value):
+        return value
+    array = np.asarray(value)
+    real = array.dtype.kind in 'iu' or jnp.issubdtype(array.dtype, jnp.floating)
+    return array.item() if real else value
 
 
 class BoundaryParams(eqx.Module):

@@ -7,6 +7,7 @@ import math
 import numbers
 
 import attrs
+import numpy as np
 
 logger: logging.Logger = logging.getLogger('fwl.' + __name__)
 
@@ -38,7 +39,7 @@ def _check_top_node_pair(instance, attribute, value) -> None:
 
 
 def _is_real(value) -> bool:
-    return isinstance(value, numbers.Real) and not isinstance(value, bool)
+    return isinstance(value, numbers.Real) and not isinstance(value, (bool, np.timedelta64))
 
 
 def is_finite_real(value) -> bool:

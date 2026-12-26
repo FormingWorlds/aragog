@@ -1,6 +1,6 @@
 # A surface flux that follows the surface temperature
 
-An atmosphere module gives Aragog the heat flux of one surface temperature. How does the heat loss change while Aragog cools the surface away from this temperature? The answer decides if a coupled run stays calm in long calls, and how much heat a magma ocean loses.
+An atmosphere module gives Aragog the heat flux of one surface temperature. How does the heat loss change while Aragog cools the surface away from this temperature? The answer decides if the surface temperature of a coupled run swings in long calls, and how much heat a magma ocean loses.
 
 **Short answer.** By default the flux does not change: Aragog holds it through the whole call. With `surface_flux_slope` and `surface_flux_reference_temperature` the flux follows the surface along a straight line. With the slope of the atmosphere, a long call then ends near its balance, where a held flux passes it. The setting `surface_temperature_step_cap` limits how far the surface moves before the caller asks for a new flux.
 
@@ -29,7 +29,9 @@ $$F_\mathrm{top}(t) = F + s\,\bigl(T_s(t) - T_\mathrm{ref}\bigr).$$
 
 Some atmospheres solve a thin layer on top of the melt, and their outer surface is colder than `T_magma`. Both $T_\mathrm{ref}$ and $s$ then belong to the melt below this layer, not to the outer surface.
 
-With a slope above 0 the surface loses less heat as it cools. With the slope of a linear atmosphere it goes to the balance and not past it.
+With a slope above 0 the surface loses less heat as it cools. Take a layer with no heat supply under an atmosphere whose flux is linear in the temperature. With the slope of this atmosphere the layer goes to its balance and not past it. In a mantle, heat from below also changes the surface temperature. The surface can then pass the temperature at which the atmosphere flux is 0, and this is no error of the line.
+
+### How much heat did the mantle lose?
 
 The output follows the same line. The surface value of `heat_flux` is the flux at the end of the call. The field `step_dE_F_int_J` holds the heat of the call as $E_\mathrm{int}$ \[J\], negative when the mantle loses heat ([energy diagnostics](energy_diagnostics.md)). The mean flux of the call is therefore
 
@@ -54,7 +56,7 @@ $$g = 1 - \frac{1 - e^{-r \Delta t / \tau}}{r}.$$
 | $r = 1$ | $g = e^{-\Delta t / \tau}$, the exact cooling law, for each length of the call |
 | $r > 1$ | no swing, but the mantle loses too little heat: in a long call only $1/r$ of the right amount |
 
-Where the surface node lies on the line through the top 2 cells, it moves up to 1.5 times as fast as the top cell. The longest stable call with a held flux is then 1.3 response times and not 2 ([check](../Validation/surface.md#a-conducting-column-at-its-longest-stable-step)).
+In a column the limits also depend on the surface node and on the conduction. Take a held flux and cells of equal width. Without conduction, and with the surface node on the line through the top 2 cells, the longest stable call is 1.3 response times and not 2, because this node moves 1.5 times as fast as the top cell. Conduction makes the call longer, up to 3.8 for calls of 10 diffusion times of a cell ([check](../Validation/surface.md#a-conducting-column-at-its-longest-stable-step)).
 
 The slope of a black body, $4F/T_s$, is right only where the flux through the surface is the radiation of a black body. A steam atmosphere at its radiation limit has a slope near 0. Take a layer of 1.6 × 10¹¹ J/m²/K at 1490 K that loses 280 W/m². There the black body slope would hold back a quarter of the heat in a call of 4000 years ([check](../Validation/surface.md#the-heat-of-a-long-call)).
 
@@ -79,7 +81,9 @@ The solver compares the surface with the cap at the end of each of its internal 
 - `surface_flux_slope` is a finite number of 0 or above, and `surface_flux_reference_temperature` a finite number above 0. Set both or neither. Anything else stops with a `ValueError`. A slope of 0 gives the results of a held flux.
 - The line needs mode 4. It is refused with `subgrid_lid`, which has [its own surface flux](surface_lid.md).
 - `surface_temperature_step_cap` is a finite number above 0. It is refused on `core_bc = 'gradient'`, whose state holds entropy gradients, and with `subgrid_lid`, where the top node of the mesh is not the surface.
-- The call raises a `RuntimeError` in 2 cases: its surface has changed by more than the cap although this cap did not end it, because the integrator missed the stop, or the surface reached the cap in less time than the age of the planet can resolve.
+- With this cap, the call raises a `RuntimeError` in 2 cases:
+    - This cap did not end the call, and the surface has changed by more than 1.001 times the cap. The integrator then missed the stop.
+    - This cap or another step cap ended the call at its start time. The age of the planet is then too large to resolve the time of the change.
 - Each `solve` checks the 3 settings again, because a coupled run changes them between calls.
 - On the JAX path the 2 fields of the line go into `BoundaryParams` under the same names. The solver refuses a right-hand side that was built with another flux value, slope or reference temperature than its settings.
 

@@ -10,10 +10,10 @@ from scipy.integrate import solve_ivp
 from scipy.linalg import expm
 from scipy.optimize import brentq
 
-from .conftest import legend_outside
+from .conftest import legend_outside, needs_cvode
 from .surface_flux_cases import C_P, R_OUT, RHO, YEAR, Column, write_tables
 
-pytestmark = [pytest.mark.smoke, pytest.mark.timeout(300)]
+pytestmark = [pytest.mark.smoke, needs_cvode, pytest.mark.timeout(300)]
 
 STEPS = (0.5, 2.0, 5.0, 20.0)  # step over response time C / lam
 T_B, LAM = 2000.0, 100.0  # balance temperature [K] and true slope [W/m^2/K] of the atmosphere
