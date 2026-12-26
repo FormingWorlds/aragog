@@ -397,11 +397,21 @@ def test_nonlocal_factory_selects_dense_before_the_first_call(case, caplog):
     assert not any('dense Jacobian' in r.getMessage() for r in caplog.records)
 
 
+def _merged_groups(mode, reference):
+    """The matrix that the products of ``reference`` give when groups 0 and 2 are 1 group."""
+    rates, states, group = cj._local_support(mode, len(reference))
+    merged = np.where(group == 2, 0, group)
+    J = np.zeros_like(reference)
+    J[rates, states] = (reference @ np.eye(5)[merged])[rates, merged[states]]
+    return J
+
+
 @pytest.mark.reference_pinned
 @pytest.mark.physics_invariant
 def test_grouped_mantle_rates_against_reverse_mode(validation_plot):
     """For each mantle profile the grouped matrix differs from the reference, ``jax.jacrev`` of the
-    same nondimensional rates, by at most 1e-12 of the largest reference entry in each row."""
+    same nondimensional rates, by at most 1e-12 of the largest reference entry in each row. With
+    groups 0 and 2 merged, the largest entry of a row adds to its neighbour: the error is 1."""
     from tests.conftest import assert_figure_legend_below
 
     errors = {}
@@ -416,26 +426,31 @@ def test_grouped_mantle_rates_against_reverse_mode(validation_plot):
             reference = dense(y)
             assert np.isfinite(reference).all() and np.any(reference)
             error = _row_error(_call(jac, y), reference).max()
-            assert error <= TOL, (mode, name, error)
-            errors[mode].append(error)
+            merged = _row_error(_merged_groups(mode, reference), reference).max()
+            assert error <= TOL and merged == pytest.approx(1.0), (mode, name, error, merged)
+            errors[mode].append((error, merged))
         assert set(info['programs']) == {'jac'}
 
     def figure():
-        """Worst row error for each profile and core boundary, relative to the row maximum."""
+        """Worst row error for each profile and core boundary, relative to the row maximum.
+        Round-off differs between processors, so an error below 1e-13 is drawn at 1e-13."""
         import matplotlib.pyplot as plt
 
-        fig, ax = plt.subplots(figsize=(7, 3.8), layout='constrained')
+        fig, ax = plt.subplots(figsize=(7, 5), layout='constrained')
         rows = np.arange(len(profiles))
         for (mode, values), offset, marker in zip(
-            errors.items(), (-0.12, 0.12), ('o', 's'), strict=True
+            errors.items(), (-0.2, 0.2), ('o', 's'), strict=True
         ):
-            ax.plot(values, rows + offset, marker, label=mode)
+            error, merged = np.transpose(values)
+            points = ax.plot(np.maximum(error, 1e-13), rows + offset, marker, label=mode)
+            style = dict(color=points[0].get_color(), fillstyle='none')
+            ax.plot(merged, rows + offset, marker, label=f'{mode}, 2 groups merged', **style)
         ax.axvline(TOL, linestyle='--', color=plt.rcParams['text.color'], label='Limit')
         ax.set_yticks(rows, labels=list(profiles))
-        ax.set_xscale('symlog', linthresh=1e-16)
-        ax.set_xlim(0, 2 * TOL)
-        ax.set_xlabel('Largest relative row error')
-        fig.legend(loc='outside lower center', ncol=3)
+        ax.set_xscale('log')
+        ax.set_xlim(3e-14, 10)
+        ax.set_xlabel(r'Largest relative row error (drawn at $10^{-13}$ if smaller)')
+        fig.legend(loc='outside lower center', ncol=2)
         return fig
 
     validation_plot(figure, 'cvode_mantle_jacobian')

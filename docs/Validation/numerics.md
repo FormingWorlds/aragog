@@ -41,10 +41,12 @@ The test checks the grouping. Both calculations share the same physical laws.
 
 **How to read the plot.** Each row of the plot represents one entropy profile.
 The symbols distinguish the 2 core boundaries.
+Filled symbols show the grouped matrix.
+Hollow symbols show the matrix that results when cells in contact share a group: the largest entry of a row then adds to the entry of its neighbour, and the error is 1.
 For each matrix row, divide the largest absolute difference by the largest absolute reference entry.
 The horizontal axis gives the largest of these dimensionless errors.
-It is linear near zero and logarithmic above $10^{-16}$.
-All points must lie on or to the left of the dashed line.
+An error below $10^{-13}$ is round-off, which differs between processors; the plot draws it at $10^{-13}$.
+All filled symbols must lie on or to the left of the dashed line.
 
 ??? info "Test details"
     - Reference: the full reverse derivative of the nondimensional rates, computed with `jax.jacrev`.
