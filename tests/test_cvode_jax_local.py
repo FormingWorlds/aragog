@@ -1,0 +1,285 @@
+"""The Jacobian from a few forward products equals the dense one, and its check finds misfits.
+
+Module under test: ``aragog.solver.cvode_jax``. Invariants: with the rates of a run without a lid
+or a stratified core, the callback of the factory writes the matrix of ``jax.jacrev`` of the same
+nondimensional rates and never compiles the reverse form; a rate that depends on a distant state
+gives the dense matrix from the call that shows it on, with 1 warning; a state that is not finite
+gives the dense matrix for that call only.
+"""
+
+from __future__ import annotations
+
+import functools
+import logging
+
+import pytest
+
+jax = pytest.importorskip('jax')
+
+import jax.numpy as jnp  # noqa: E402
+import numpy as np  # noqa: E402
+from hypothesis import given, settings  # noqa: E402
+from hypothesis import strategies as st  # noqa: E402
+
+from aragog.jax.nondim import NonDimScales  # noqa: E402
+from aragog.jax.phase import PhaseParams  # noqa: E402
+from aragog.rheology import SolidRheologyParams  # noqa: E402
+from aragog.solver import cvode_jax as cj  # noqa: E402
+from tests.conftest import entropy_eos_jax, make_mesh, needs_eos  # noqa: E402
+from tests.test_cvode_jax_cache import _make_bc, _make_radio_tuple  # noqa: E402
+from tests.test_cvode_jax_programs import _budget  # noqa: E402
+
+pytestmark = [pytest.mark.unit, pytest.mark.timeout(300), needs_eos]
+
+EXTRA = {'quasi_steady': (), 'energy_balance': (1e-6,), 'core_module': (1e-6, 4000.0)}
+TOL = 1e-12  # of the largest entry of the row
+LOCAL_CREEP = SolidRheologyParams(enabled=True, stress_closure_mode='local')
+SINKING = dict(grav_sep=True, viscosity_liquid=0.1)
+PHASES = {
+    'convection': dict(viscosity_liquid=0.1),
+    'melt drag': dict(SINKING, separation_viscosity='melt'),
+    'mixture drag': dict(SINKING, separation_viscosity='mixture'),
+    'mixing': dict(SINKING, mixing=True, kappah_floor=10.0),
+    'creep': dict(SINKING, mixing=True, rheology=LOCAL_CREEP),
+}
+
+
+def _build(mode, params, n=10, heat=0.0, radio=(), **kw):
+    """RHS, Jacobian and info of a factory without a lid on ``n`` cells, with the CMB flux law of
+    core_module that takes the critical Rayleigh number from the top cell."""
+    mesh = make_mesh(N=n)
+    return cj.build_jax_rhs_and_jacobian(
+        eos_jax=entropy_eos_jax(),
+        phase_params=params,
+        mesh_arrays=mesh,
+        boundary_params=kw.pop('bc', _make_bc(mesh, 1, 2 if mode == 'quasi_steady' else 1)),
+        heating_array=np.full(n, heat),
+        scales=NonDimScales(state_scale=np.array([3e3] * n + [*EXTRA[mode]]), t_ref=3e-3),
+        core_bc_mode=mode,
+        radio_isotope_params=radio,
+        core_module_budget=_budget() if mode == 'core_module' else None,
+        **kw,
+    )
+
+
+def _columns(n):
+    """Entropy profiles [J/kg/K] by name, with the melt fraction of each cell before clipping."""
+    eos, mesh = entropy_eos_jax(), make_mesh(N=n)
+    solid = np.asarray(eos.solidus_entropy(mesh.P_stag))
+    liquid = np.asarray(eos.liquidus_entropy(mesh.P_stag))
+    x, cell = np.linspace(0.0, 1.0, n), np.arange(n)
+    noise = 0.02 * np.random.default_rng(3).standard_normal(n)
+    melt = {
+        'molten': 1.2 - 0.1 * x,
+        'front': np.select([cell < 3, cell == 3], [0.58, 0.8], 1.03) - 0.01 * x,
+        'half molten': 0.8 - 0.5 * x,
+        'solid': -0.05 - 0.3 * x,
+        'disturbed': 0.8 - 0.5 * x + noise,
+        'all phases': 1.3 - 1.7 * x + noise,
+    }
+    return {name: (solid + f * (liquid - solid), f) for name, f in melt.items()}
+
+
+def _states(mode, n=10):
+    """Nondimensional states of ``mode`` on the profiles of ``_columns``, with a hot core."""
+    core = {'quasi_steady': [], 'energy_balance': [-1e-4], 'core_module': [-1e-4, 6000.0]}[mode]
+    scale = np.array([3e3] * n + [*EXTRA[mode]])
+    return {k: np.array([*s, *core]) / scale for k, (s, _) in _columns(n).items()}
+
+
+def _dense(mode, rhs, radio=False):
+    """``jax.jacrev`` of the nondimensional rates with the inputs of the factory of ``rhs``, as a
+    function of the state and the nondimensional time."""
+    data, consts = rhs.program_args
+
+    def rates(y, t, data):
+        return cj._eval_core(mode, radio, t, y, data, consts)
+
+    program = jax.jit(jax.jacrev(rates))
+    return lambda y, t=0.5: program(y, t, data)
+
+
+def _call(jac, y):
+    """The matrix that the CVODE callback ``jac`` writes for the state ``y``."""
+    J = np.full((y.size, y.size), np.nan)
+    assert jac(0.5, y, None, J) == 0
+    return J
+
+
+def _row_error(J, reference):
+    """Largest error of each row over the largest reference entry of the row, 0 for equal rows."""
+    miss = np.abs(J - reference).max(axis=1)
+    return np.divide(miss, np.abs(reference).max(axis=1), out=miss.copy(), where=miss > 0)
+
+
+@pytest.fixture
+def distant(monkeypatch):
+    """Add ``size`` times the state ``far`` to the nondimensional rate ``row`` of every program
+    traced in the test, from the nondimensional time ``start`` on."""
+    rates = cj._eval_core
+
+    def plant(row, far, size, start=0.0):
+        def changed(mode, radio, t, y, data, consts):
+            return (
+                rates(mode, radio, t, y, data, consts)
+                .at[row]
+                .add(jnp.where(t >= start, size, 0.0) * y[far])
+            )
+
+        monkeypatch.setattr(cj, '_eval_core', changed)
+
+    cj.clear_jit_cache()
+    yield plant
+    cj.clear_jit_cache()
+
+
+def test_the_profiles_hold_the_phases_of_their_names():
+    """The profiles cover melt, solid and mush: 1 cell of the front lies between the bed and the
+    melt, and 'all phases' holds all 3."""
+    melt = {k: np.clip(f, 0.0, 1.0) for k, (_, f) in _columns(10).items()}
+    assert np.all(melt['molten'] == 1) and np.all(melt['solid'] == 0)
+    assert np.sum((melt['front'] > 0.6) & (melt['front'] < 1)) == 1
+    assert np.all((melt['disturbed'] > 0) & (melt['disturbed'] < 1))
+    assert {0.0, 1.0} < set(melt['all phases'])
+
+
+@pytest.mark.parametrize('mode', EXTRA)
+@pytest.mark.parametrize('n', [3, 4, 5, 320])
+def test_the_states_of_a_group_share_no_rate(mode, n):
+    """1 product per group gives each entry once, for each remainder of the cell number by 3; the
+    count is 3, and 5 for core_module, whose core rate takes the top cell."""
+    size = n + len(EXTRA[mode])
+    rows, columns, group = cj._local_support(mode, size)
+    assert len(set(zip(rows, group[columns]))) == len(rows)
+    assert len(set(group)) == (5 if mode == 'core_module' else 3)
+    entries = set(zip(rows.tolist(), columns.tolist()))
+    assert {(i, j) for i in range(n) for j in range(n) if abs(i - j) < 2} <= entries
+    assert ((size - 1, n - 1) in entries) == (mode == 'core_module' or n == size)
+
+
+@pytest.mark.parametrize('phase', PHASES)
+@pytest.mark.parametrize('mode', ['energy_balance', 'core_module'])
+def test_the_callback_writes_the_dense_jacobian(mode, phase):
+    """With and without separation and mixing, with both drags and with local creep, on molten,
+    mushy, solid and mixed profiles, heated by tides and radionuclides."""
+    radio = _make_radio_tuple()
+    rhs, jac, info = _build(mode, PhaseParams(**PHASES[phase]), heat=1e-9, radio=radio)
+    dense = _dense(mode, rhs, radio=True)
+    before = dict(cj._TRACE_COUNTERS)
+    for name, y in _states(mode).items():
+        reference = np.asarray(dense(y))
+        assert np.isfinite(reference).all() and np.abs(reference).max() > 0
+        assert _row_error(_call(jac, y), reference).max() <= TOL, name
+    assert info['local_jac']
+    assert cj._TRACE_COUNTERS['dense_jac'] == before['dense_jac']
+
+
+@pytest.mark.parametrize('n', [3, 9, 11])
+def test_the_callback_writes_the_dense_jacobian_on_other_meshes(n):
+    """The same without a core state, on the smallest mesh and the other remainders by 3."""
+    rhs, jac, info = _build('quasi_steady', PhaseParams(**PHASES['mixing']), n=n)
+    dense = _dense('quasi_steady', rhs)
+    for y in _states('quasi_steady', n).values():
+        assert _row_error(_call(jac, y), np.asarray(dense(y))).max() <= TOL
+    assert info['local_jac']
+
+
+@pytest.mark.parametrize('law', [None, 'phase', 450.0])
+def test_the_core_rate_keeps_the_column_of_the_top_cell(law):
+    """The CMB flux takes the critical Rayleigh number from the top cell, unless it is a number:
+    then the entries of the top cell are 0 and the matrix is still the dense one."""
+    rhs, jac, info = _build(
+        'core_module', PhaseParams(**PHASES['convection']), core_module_ra_crit_cmb=law
+    )
+    y = _states('core_module')['solid']  # a molten lowest cell takes 450 in the law by phase
+    J, reference = _call(jac, y), np.asarray(_dense('core_module', rhs)(y))
+    assert _row_error(J, reference).max() <= TOL and info['local_jac']
+    assert np.all((J[[0, 10, 11], 9] == 0) == (law == 450.0))
+
+
+@pytest.mark.parametrize('start', [0.0, 1.0], ids=['first call', 'second call'])
+def test_a_distant_dependence_gives_the_dense_jacobian_once_and_for_all(distant, caplog, start):
+    """A rate that takes a distant state gives the dense matrix in the same call and after it,
+    with 1 warning that names the rate; a new factory checks again."""
+    params = PhaseParams(**PHASES['convection'])
+    distant(row=2, far=8, size=1.0, start=start)
+    rhs, jac, info = _build('energy_balance', params)
+    y = _states('energy_balance')['half molten']
+    dense, J = _dense('energy_balance', rhs), np.zeros((y.size, y.size))
+    with caplog.at_level(logging.WARNING, logger='fwl.aragog'):
+        for t in (0.5, 1.5, 1.5):
+            local = t < start
+            assert jac(t, y, None, J) == 0
+            assert info['local_jac'] == local
+            assert J[2, 8] == (0.0 if local else 1.0)
+            assert _row_error(J, np.asarray(dense(y, t))).max() <= TOL
+    messages = [r.getMessage() for r in caplog.records if 'distant state' in r.getMessage()]
+    assert len(messages) == 1 and 'rate 2 of 11' in messages[0]
+    assert _build('energy_balance', params)[2]['local_jac']
+
+
+def test_a_dependence_inside_a_kept_column_is_found_too(distant):
+    """A distant state of the group of a neighbour adds to the entry of the neighbour. The matrix
+    then has a wrong entry inside its support, and the check still sees it."""
+    group = cj._local_support('energy_balance', 11)[2]
+    assert group[7] == group[1]
+    distant(row=2, far=7, size=1.0)
+    _, jac, info = _build('energy_balance', PhaseParams(**PHASES['convection']))
+    J = _call(jac, _states('energy_balance')['half molten'])
+    assert not info['local_jac']
+    assert J[2, 7] == 1.0
+
+
+@pytest.mark.parametrize('bad', [np.nan, np.inf])
+def test_a_state_that_is_not_finite_keeps_the_local_form(bad, caplog):
+    """A state with NaN or inf gives the matrix of the dense form for this call, without a
+    warning; the next finite state gets the local form again."""
+    rhs, jac, info = _build('energy_balance', PhaseParams(**PHASES['convection']))
+    good = _states('energy_balance')['half molten']
+    y = good.copy()
+    y[4] = bad
+    with caplog.at_level(logging.WARNING, logger='fwl.aragog'):
+        J = _call(jac, y)
+    np.testing.assert_array_equal(J, np.asarray(_dense('energy_balance', rhs)(y)))
+    assert not np.isfinite(J).all()
+    assert info['local_jac'] and not caplog.records
+    dense_calls = cj._TRACE_COUNTERS['dense_jac']
+    assert np.isfinite(_call(jac, good)).all()
+    assert info['local_jac'] and cj._TRACE_COUNTERS['dense_jac'] == dense_calls
+
+
+def test_rates_that_sum_over_the_column_take_the_dense_form():
+    """The sub-grid lid, the shell of a stratified core and the lid stress law of the solid
+    rheology sum over many cells, and 2 cells have no 3 groups: no local form for them."""
+    creep = PhaseParams(rheology=SolidRheologyParams(enabled=True, stress_closure_mode='lid'))
+    off = PhaseParams(rheology=SolidRheologyParams(enabled=False, stress_closure_mode='lid'))
+    assert cj._is_local(3, None, None, PhaseParams(rheology=LOCAL_CREEP))
+    assert cj._is_local(3, None, None, off) and cj._is_local(3, None, None, None)
+    for case in (
+        (3, None, None, creep),
+        (3, object(), None, off),
+        (3, None, object(), off),
+        (2, None, None, off),
+    ):
+        assert not cj._is_local(*case)
+
+
+@functools.cache
+def _mixing_jacobian():
+    """Jacobian callback and info of 1 factory with mixing, shared by the generated profiles."""
+    return _build('energy_balance', PhaseParams(**PHASES['mixing']))[1:]
+
+
+@settings(max_examples=40, deadline=None)
+@given(
+    melt=st.lists(st.floats(-0.4, 1.4), min_size=10, max_size=10),
+    slope=st.floats(-1e-2, 1e-2),
+)
+def test_any_profile_passes_the_check(melt, slope):
+    """Every profile between cold solid and hot melt, with any CMB slope, passes the check of the
+    local form, and the matrix is finite."""
+    solid, liquid = (_columns(10)[k][0] for k in ('solid', 'molten'))
+    entropy = solid + (np.array(melt) + 0.4) / 1.8 * (liquid - solid)
+    jac, info = _mixing_jacobian()
+    J = _call(jac, np.array([*entropy / 3e3, slope / 1e-6]))
+    assert info['local_jac'] and np.isfinite(J).all()
