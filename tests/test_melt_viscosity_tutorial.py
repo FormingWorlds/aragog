@@ -19,8 +19,8 @@ def test_melt_viscosity_tutorial_blocks_run_and_match_page(
     tmp_path, monkeypatch, capsys, validation_plot
 ):
     """Every block of the page runs in order and prints the output that the page shows. The 2
-    columns are those that the text describes: crystals in 17 cells with 100 Pa s, in the lowest
-    5 with the law, and a top that is 370 K hotter with the law."""
+    columns are those that the text describes: crystals in 17 cells with 100 Pa s, a mush in the
+    lowest 8 with the law, and a top that is 300 K hotter with the law."""
     text = PAGE.read_text(encoding='utf-8')
     code = re.findall(r'```python\n(.*?)```', text, flags=re.DOTALL)
     shown = re.findall(r'```text\n(.*?)```', text, flags=re.DOTALL)
@@ -36,8 +36,9 @@ def test_melt_viscosity_tutorial_blocks_run_and_match_page(
 
     constant, law = ns['runs']['constant'], ns['runs']['mgsio3']
     assert np.count_nonzero(constant.phi_stag < 0.999) == 17
-    assert np.all(law.phi_stag[:5] < 0.12) and np.all(law.phi_stag[5:] > 0.999)
-    assert law.T_magma - constant.T_magma == pytest.approx(370.0, abs=5.0)
+    assert np.all((law.phi_stag[:7] > 0.52) & (law.phi_stag[:7] < 0.56))
+    assert law.phi_stag[7] < 0.8 and np.all(law.phi_stag[8:] > 0.998)
+    assert law.T_magma - constant.T_magma == pytest.approx(301.5, abs=5.0)
     clear = law.phi_stag > 0.999
     assert np.all(constant.visc_stag[clear] > 5.0e3 * law.visc_stag[clear])
 
@@ -51,6 +52,7 @@ def test_melt_viscosity_tutorial_blocks_run_and_match_page(
                 ax.plot(x, out.P_stag / 1e9, f'{marker}-', mfc='none', label=label)
         axes[0].set(xlabel='Melt fraction [%]', ylabel='Pressure [GPa]', ylim=(145.0, 0.0))
         axes[1].set(xlabel='Viscosity [Pa s]', xscale='log')
+        axes[1].minorticks_off()  # the file stays below its size limit
         fig.legend(*axes[0].get_legend_handles_labels(), loc='outside lower center', ncols=2)
         return fig
 

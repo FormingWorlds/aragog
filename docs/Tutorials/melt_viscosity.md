@@ -176,7 +176,7 @@ for name, out in runs.items():
 
 ```text
 constant  91.5 % melt, 3290 K at the top
-mgsio3    86.2 % melt, 3660 K at the top
+mgsio3    88.5 % melt, 3591 K at the top
 ```
 
 Both columns have lost the same heat, but the second one is hotter and holds less melt. Its run also takes longer, because the cells freeze one after another ([what it costs](../Explanations/melt_viscosity.md#what-it-costs)).
@@ -199,15 +199,15 @@ for i in range(0, 20, 2):
 ```text
               100 Pa s          law
  P [GPa]   melt   visc.    melt   visc.
-     139     86   1e+02     10   4e+20
-     125     86   1e+02      9   5e+20
-     112     86   1e+02      9   4e+20
-      98     86   1e+02    100   1e-02
+     139     86   1e+02     53   9e+01
+     125     86   1e+02     54   3e+01
+     112     86   1e+02     54   2e+01
+      98     86   1e+02     55   7e+00
       84     87   1e+02    100   1e-02
       70     87   1e+02    100   1e-02
-      56     89   1e+02    100   8e-03
-      42     92   1e+02    100   7e-03
-      28     97   1e+02    100   5e-03
+      56     89   1e+02    100   9e-03
+      42     92   1e+02    100   8e-03
+      28     97   1e+02    100   6e-03
       15    100   1e+02    100   4e-03
 ```
 
@@ -217,12 +217,12 @@ for i in range(0, 20, 2):
 The plot shows all 20 cells, with the base of the mantle at the bottom.
 
 - **With 100 Pa s** 17 of the 20 cells hold crystals. The crystals sink through the stiff melt so slowly that they stay close to where they form, and most of the column is a mush.
-- **With the law** the melt is about 10,000 times thinner. Crystals sink at once and collect at the base. There they form a layer of 5 cells that is almost solid, below a magma ocean of clear melt.
+- **With the law** the melt is about 10,000 times thinner. Crystals sink fast and collect at the base. There they form a mush of 8 cells below a magma ocean of clear melt. The lowest 7 cells hold 53 to 55 % melt: with more crystals the mush gets stiffer, and the crystals settle slowly.
 
-The top of the second column is about 370 K hotter. The heat that both columns lost is the same, because the configuration fixes the heat flux at the surface. In the second column more of this heat is the latent heat of the crystals at the base, so the melt above cools less. In a planet the heat flux follows the temperature of the surface, so there the viscosity also changes how fast the mantle loses its heat.
+The top of the second column is about 300 K hotter. The heat that both columns lost is the same, because the configuration fixes the heat flux at the surface. In the second column more of this heat is the latent heat of the crystals at the base, so the melt above cools less. In a planet the heat flux follows the temperature of the surface, so there the viscosity also changes how fast the mantle loses its heat.
 
 ## Where next
 
-- Set `viscosity = 0.02` in `[phase_liquid]` and run `"constant"` again. The top of the column ends within 1 K of the run with the law: once the melt is thin, its exact viscosity matters little there.
+- Set `viscosity = 0.02` in `[phase_liquid]` and run `"constant"` again. The top of the column ends within 3 K of the run with the law: once the melt is thin, its exact viscosity matters little there.
 - In [PROTEUS](https://proteus-framework.org/PROTEUS/) the law is `interior_energetics.melt_viscosity = "mgsio3"`. There it also sets the thickness of the thin layer at the surface.
 - To add a law of your own, write a function `law(temperature, pressure, xp=np)` in `src/aragog/rheology_melt.py` that returns the decimal logarithm of the viscosity, and add it with a name to `MELT_VISCOSITY_LAWS`. The solver calls it with `xp` set to `numpy` and to `jax.numpy`, so use only functions that both have, and keep the result smooth in temperature, because the solver takes its derivative. Then `melt_viscosity` accepts the name, in both codes. The test `test_a_registered_law_acts_in_both_codes` in `tests/test_melt_viscosity.py` does this with a law of 7 Pa s.

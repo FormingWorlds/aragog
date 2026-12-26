@@ -13,6 +13,7 @@ src/aragog/
 ├── jax/                   # JAX-traceable replicas (analytic-Jacobian path)
 ├── output/                # Diagnostic helpers (rheological_front, total_enthalpy, volume_average)
 ├── rheology.py            # Solid-state Arrhenius creep, Byerlee yield stress, and MLT slope factor
+├── separation.py          # Flux of rising melt and sinking crystals between 2 cells
 ├── rheology_lid.py        # Stagnant-lid diagnostics and minimum yield viscosity closure
 ├── rheology_melt.py       # Viscosity of the melt in temperature and pressure
 ├── parser.py              # Parameters dataclass and INI parser
@@ -47,6 +48,10 @@ The legacy single/mixed/composite phase evaluator stack and the temperature-base
 ### JAX backend
 
 - [`aragog.jax`](aragog.jax.md) — JAX-traceable replicas of the EOS, phase evaluator, and dSdt RHS, used to build analytic Jacobians via `jax.jacrev`. Every solve imports it, through `aragog.jax.nondim`. See the [CVODE+JAX explanation](../../Explanations/cvode_jax.md) for when to opt in.
+
+### Separation flux
+
+- [`aragog.separation`](aragog.separation.md): flux of rising melt and sinking crystals between 2 cells, for the numpy and the JAX path. See [Settling of crystals](../../Explanations/separation_flux.md).
 
 ### Solid-state rheology
 

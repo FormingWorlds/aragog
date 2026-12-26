@@ -106,20 +106,20 @@ Solomatov & Stevenson (1993)[^cite-solomatovstevenson1993], for example, use a s
 
 ## What it costs
 
-A thin melt makes a run slower, whether the low viscosity comes from the law or from a constant. The reason is the freezing front. In a stiff melt many cells hold mush at the same time, and 1 solver step serves all of them. In a thin melt the crystals leave each cell faster than the front moves. The front is then 1 cell thick, and the cells freeze one after another. The solver must follow each of them with steps of its own.
+A thin melt makes a run slower, whether the low viscosity comes from the law or from a constant. The reason is the freezing front. In a stiff melt many cells hold mush at the same time, and 1 solver step serves all of them. In a thin melt the crystals leave each cell faster than the front moves. The front is then 1 or 2 cells thick, and the cells get their crystals one after another. The solver must follow each of them with steps of its own.
 
 This table shows the column of the [tutorial](../Tutorials/melt_viscosity.md), 20 cells that cool for 300 yr:
 
 | Viscosity of the melt | Solver steps | Cells with crystals at the end | Temperature at the top |
 |---|---|---|---|
 | 100 Pa s | 270 | 17 | 3290 K |
-| 10 Pa s | 395 | 17 | 3301 K |
-| 1 Pa s | 2448 | 14 | 3502 K |
-| 0.1 Pa s | 5679 | 5 | 3629 K |
-| 0.02 Pa s | 7117 | 5 | 3660 K |
-| the law | 7223 | 5 | 3660 K |
+| 10 Pa s | 346 | 17 | 3298 K |
+| 1 Pa s | 1528 | 15 | 3434 K |
+| 0.1 Pa s | 2529 | 10 | 3574 K |
+| 0.02 Pa s | 2891 | 9 | 3589 K |
+| the law | 2853 | 9 | 3591 K |
 
-In this hot column the law and a constant of 0.02 Pa s give the same temperature at the top and the same number of cells with crystals. Both need about 26 times as many steps as 100 Pa s. This is why the constant is the default.
+In this hot column the law and a constant of 0.02 Pa s give the same number of cells with crystals and a temperature at the top that differs by 2 K. Both need about 11 times as many steps as 100 Pa s. This is why the constant is the default.
 
 The cost depends on the run. In a whole planet of 1 Earth mass that cools under an atmosphere in [PROTEUS](https://proteus-framework.org/PROTEUS/), from 95 to 45 % melt, the law and 100 Pa s need nearly the same number of steps.
 

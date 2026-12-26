@@ -38,6 +38,7 @@ from __future__ import annotations
 
 import functools
 import logging
+import sys
 from typing import Any, Callable
 
 import numpy as np
@@ -156,8 +157,16 @@ _FORMS: set = set()
 
 
 def clear_jit_cache() -> None:
-    """Drop the compiled CVODE programs, the record of their input forms, the interned static
-    arguments and the trace counters."""
+    """Drop the compiled programs of the CVODE path and of the separation law, the record of their
+    input forms, the interned static arguments and the trace counters."""
+    _clear_cvode_programs()
+    phase = sys.modules.get('aragog.jax.phase')  # not imported: nothing to drop
+    for program in phase.SEPARATION_PROGRAMS if phase else ():
+        program.clear_cache()
+
+
+def _clear_cvode_programs() -> None:
+    """:func:`clear_jit_cache` without the programs of the separation law."""
     if _programs.cache_info().currsize:
         for program in _programs():
             program.clear_cache()
@@ -179,6 +188,9 @@ def _bound_forms(core_bc_mode, use_radio, data, consts) -> None:
     again compiles once more, and its static arguments then match those of a later equal build
     by value, not identity. Outside the bound:
 
+    - the programs of ``aragog.jax.phase.SEPARATION_PROGRAMS``: 1 of each per shape of the mesh
+      and of the tables and per value of the static fields of the 3 inputs, such as
+      the EOS grid axes, the solid rheology and ``matprop_smooth_width``;
     - the budget programs of ``aragog.core.budget``: their batch calls are padded to a power-of-2
       length, so they compile once per length class and budget form; a tabulated core whose grid
       length follows ``r_cmb`` is a new budget form, so it compiles them again at each structure
@@ -206,7 +218,7 @@ def _bound_forms(core_bc_mode, use_radio, data, consts) -> None:
         return
     if len(_FORMS) >= MAX_FORMS:
         logger.debug('JAX CVODE programs: %d input forms held, clearing them', len(_FORMS))
-        clear_jit_cache()
+        _clear_cvode_programs()
     _FORMS.add(form)
 
 
@@ -581,6 +593,11 @@ def build_jax_rhs_and_jacobian(
         )
         radio_arrays = checked if checked[0].size > 0 else ()
     use_radio = bool(radio_arrays)
+
+    if phase_params is not None:  # None: a caller that checks only the shapes
+        from aragog.jax.phase import with_separation_peak
+
+        mesh_arrays = with_separation_peak(mesh_arrays, eos_jax, phase_params)
 
     data = (
         mesh_arrays,

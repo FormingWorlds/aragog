@@ -12,12 +12,15 @@ Dependencies: jax, equinox (already in PROTEUS ecosystem via atmodeller).
 
 from __future__ import annotations
 
+import functools
+from collections.abc import Callable
 from typing import Any, NamedTuple
 
 import equinox as eqx
 import jax
 import jax.numpy as jnp
 import numpy as np
+from jax.custom_derivatives import SymbolicZero
 from scipy.interpolate import PchipInterpolator
 
 from aragog.config.energy import (
@@ -27,6 +30,7 @@ from aragog.config.energy import (
     check_mlt_switch_width,
 )
 from aragog.config.phases import (
+    MATPROP_SMOOTH_WIDTH_WARN_MAX,
     R_GAS,
     SEPARATION_BUOYANCY_DEFAULT,
     SEPARATION_BUOYANCY_MODES,
@@ -48,6 +52,7 @@ from aragog.rheology_melt import (
     MELT_VISCOSITY_LAWS,
     check_melt_viscosity,
 )
+from aragog.separation import GRID, ROUNDS, face_flux, peak_melt_fraction
 from aragog.utilities import (
     mixing_melt_fraction,
     onset_ramp,
@@ -162,12 +167,6 @@ class PhaseParams(eqx.Module):
     # Width of the mixing-length switch at dS/dr = 0 [J/kg/K/m]; static: it picks the law.
     mlt_switch_width: float = eqx.field(static=True)
 
-    # SPIDER-analogue bottom-up gate for Jgrav. Stored as float for JAX
-    # tracing (1.0 = smoothing on, 0.0 = raw un-smoothed flux). Keep ON
-    # for production runs; setting this to 0.0 reproduces the pre-fix
-    # CMB drain and is only useful for regression tests.
-    bottom_up_grav_sep: float
-
     # Jgrav smoothing (none on Jmix): phase_smoothing_tanh 1.0 is the SPIDER tanh of width
     # phase_smoothing_width in gphi, 0.0 the cubic Hermite 16 g^2 (1 - g)^2 (no width).
     phase_smoothing_tanh: float
@@ -202,7 +201,6 @@ class PhaseParams(eqx.Module):
         eddy_diff_thermal: float = 1.0,
         eddy_diff_chemical: float = 1.0,
         kappah_floor: float = 0.0,
-        bottom_up_grav_sep: bool = True,
         phase_smoothing: str = 'tanh',
         phase_smoothing_width: float = 0.01,
         separation_viscosity: str = SEPARATION_VISCOSITY_DEFAULT,
@@ -232,7 +230,6 @@ class PhaseParams(eqx.Module):
         self.convective_threshold = float(convective_threshold)
         check_mlt_switch_width(mlt_switch_width, self.convective_threshold)
         self.mlt_switch_width = float(mlt_switch_width)
-        self.bottom_up_grav_sep = float(bottom_up_grav_sep)
         if phase_smoothing not in ('cubic_hermite', 'tanh'):
             raise ValueError(
                 f"phase_smoothing must be 'cubic_hermite' or 'tanh', got {phase_smoothing!r}"
@@ -314,7 +311,6 @@ class PhaseParams(eqx.Module):
             'eddy_diff_thermal': float(parameters.energy.eddy_diffusivity_thermal),
             'eddy_diff_chemical': float(parameters.energy.eddy_diffusivity_chemical),
             'kappah_floor': float(parameters.energy.kappah_floor),
-            'bottom_up_grav_sep': bool(parameters.energy.bottom_up_grav_sep),
             'phase_smoothing': str(parameters.energy.phase_smoothing),
             'phase_smoothing_width': (
                 float(parameters.phase_mixed.matprop_smooth_width) or 1.0e-2
@@ -387,6 +383,11 @@ class MeshArrays(eqx.Module):
     top_ratio: float
     top_bounds: jax.Array  # [J/kg/K], (S_min, S_max)
 
+    # Peak of the separation law at the interior faces, or the law itself (stored_separation_law)
+    # where it follows the state; both None: a full search in each evaluation of the fluxes
+    separation_peak: jax.Array | None = eqx.field(init=False)
+    separation_table: jax.Array | None = eqx.field(init=False)
+
     def __init__(
         self,
         d_dr_matrix,
@@ -456,6 +457,7 @@ class MeshArrays(eqx.Module):
         self.gravity_stag = jnp.asarray(gravity_stag)
         self.top_limited, self.top_ratio = bool(top_limited), float(top_ratio)
         self.top_bounds = jnp.asarray(top_bounds, dtype=float)
+        self.separation_peak = self.separation_table = None
         if validate_rheology:
             self.validate_for_rheology()
 
@@ -858,6 +860,9 @@ def evaluate_phase(
 # ---------------------------------------------------------------------------
 
 
+VISCOSITY_FLOOR = 1e-10  # smallest drag viscosity in the settling speed [Pa s]
+
+
 def relative_velocity(
     eos: EntropyEOS_JAX,
     params: PhaseParams,
@@ -929,7 +934,207 @@ def relative_velocity(
     F = jnp.maximum(F_matrix + w_stokes * F_stokes, 0.0)
 
     # Signed contrast, positive outward (melt rising), as the numpy path.
-    return drho * gravity * F / jnp.maximum(eta_l, 1e-10)
+    return drho * gravity * F / jnp.maximum(eta_l, VISCOSITY_FLOOR)
+
+
+# Intervals of the stored law, 1024: the first 3 rounds of the search end on its melt fractions.
+STORED_INTERVALS = (GRID - 1) * ((GRID - 1) // 2) ** 2
+
+
+def separation_law(
+    eos: EntropyEOS_JAX,
+    params: PhaseParams,
+    mesh: MeshArrays,
+    log10_eta_solid: jax.Array | None = None,
+) -> Callable:
+    """Flux law of gravitational separation at the pressures of the interior faces.
+
+    Mirrors ``EntropyState.separation_law``: ``law(x)`` is the mass flux of the melt against the
+    crystals [kg/m^2/s], positive upward, for melt fractions ``x`` in [0, 1] of shape
+    ``(m, n_faces)``. ``log10_eta_solid`` is the log10 viscosity of the solid [Pa s] at each
+    face; the configured one if None.
+    """
+    P, gravity = mesh.P_basic[1:-1], mesh.gravity[1:-1]
+    solidus, liquidus = eos.solidus_entropy(P), eos.liquidus_entropy(P)
+    log10_eta = params.log10_visc_solid if log10_eta_solid is None else log10_eta_solid
+
+    def law(x):
+        phase = evaluate_phase(
+            eos, params, P, solidus + x * (liquidus - solidus), include_rheology=False
+        )
+        log10_melt = phase.log10_visc_melt
+        eta = blend_viscosity_with_solid_jax(
+            phase.melt_fraction, phase.smth, log10_eta, log10_melt, params
+        )
+        speed = relative_velocity(eos, params, P, phase.density, x, gravity, eta, log10_melt)
+        weight = phase_boundary_smoothing(x, params)
+        return phase.density * x * (1.0 - x) * speed * weight
+
+    return jax.vmap(law)
+
+
+@jax.jit
+def _flux_between_cells(cells, peak, eos, params, mesh) -> jax.Array:
+    """Separation flux [kg/m^2/s] at the interior faces, 0 with separation off; ``cells`` holds the
+    melt fraction below and above each face and, where the law follows the state, log10 of the
+    solid viscosity."""
+    below, above, *solid = cells
+    return jax.lax.cond(
+        params.grav_sep > 0.0,
+        lambda: face_flux(
+            separation_law(eos, params, mesh, *solid), below, above, peak, xp=jnp
+        ),
+        lambda: jnp.zeros(peak.shape),
+    )
+
+
+_separation_flux = jax.custom_jvp(_flux_between_cells)
+
+
+@functools.partial(_separation_flux.defjvp, symbolic_zeros=True)
+def _slopes_between_cells(at, change):
+    """The slopes in ``cells``, taken once per face, because a face depends on its own values
+    alone. A Jacobian by rows then multiplies them and does not run the transposed law, with its
+    table lookups, for each row. The other arguments are differentiated only if they change."""
+
+    def is_zero(x):
+        return isinstance(x, SymbolicZero)
+
+    cells, fixed = at[0], at[1:]
+    flux, linear = jax.linearize(lambda c: _flux_between_cells(c, *fixed), cells)
+    total = jnp.zeros_like(flux)
+    for i, dx in enumerate(change[0]):
+        if not is_zero(dx):
+            total = total + linear([jnp.full_like(x, j == i) for j, x in enumerate(cells)]) * dx
+    if not all(is_zero(x) for x in jax.tree.leaves(change[1:])):
+        filled = jax.tree.map(
+            lambda x: np.zeros(x.shape, x.dtype) if is_zero(x) else x, change[1:]
+        )
+        total = total + jax.jvp(lambda *f: _flux_between_cells(cells, *f), fixed, filled)[1]
+    return flux, total
+
+
+@jax.jit
+def stored_separation_law(
+    eos: EntropyEOS_JAX, params: PhaseParams, mesh: MeshArrays
+) -> jax.Array:
+    """The separation law with the drag of the mixture, for every viscosity of the solid.
+
+    The viscosity blend is linear in log10 of the solid viscosity ``eta``, so at each melt
+    fraction ``x`` is ``ln(|law| / (x (1 - x))) = a + b log10(eta)`` with ``a`` and ``b`` that do
+    not depend on the state.
+
+    Returns
+    -------
+    jax.Array, shape (1025, n_faces, 2)
+        ``a`` and ``b`` for ``law`` in kg/m^2/s and ``eta`` in Pa s, at evenly spaced melt
+        fractions from 0 to 1.
+    """
+    # the ratio has a finite limit at x = 0 and 1, taken 1e-9 inside
+    x = jnp.clip(jnp.linspace(0.0, 1.0, STORED_INTERVALS + 1), 1e-9, 1.0 - 1e-9)[:, None]
+    x = x * jnp.ones(mesh.area.size - 2)
+
+    def log_ratio(log10_eta):
+        flux = separation_law(eos, params, mesh, jnp.full(x.shape[1], log10_eta))(x)
+        return jnp.log(jnp.maximum(jnp.abs(flux) / (x * (1.0 - x)), jnp.finfo(float).tiny))
+
+    at_1_pa_s = log_ratio(0.0)
+    return jnp.stack([at_1_pa_s, log_ratio(1.0) - at_1_pa_s], axis=-1)
+
+
+def peak_of_stored_law(stored: jax.Array, log10_eta_solid: jax.Array) -> jax.Array:
+    """Peak of the separation law for the solid viscosities ``log10_eta_solid`` [log10 Pa s].
+
+    The search of :func:`aragog.separation.peak_melt_fraction` on the law of
+    :func:`stored_separation_law`: the first 3 rounds take melt fractions that are stored, the
+    last 2 rounds take the polynomial of degree 4 through the 5 stored values around the best
+    one (Newton's forward differences). Where the melt is denser than the solid the law is of the
+    order of 1e-13 kg/m^2/s, and its peak is not accurate.
+    """
+    intervals, faces = stored.shape[0] - 1, jnp.arange(stored.shape[1])
+
+    def log_ratio(node):
+        return stored[node, faces, 0] + stored[node, faces, 1] * log10_eta_solid
+
+    def stored_law(x):
+        return x * (1.0 - x) * jnp.exp(log_ratio(jnp.round(x * intervals).astype(int)))
+
+    best = peak_melt_fraction(stored_law, faces.size, xp=jnp, rounds=3)
+    first = jnp.clip(jnp.round(best * intervals).astype(int) - 2, 0, intervals - 4)
+    differences = [log_ratio(first + jnp.arange(5)[:, None])]
+    for _ in range(4):
+        differences.append(jnp.diff(differences[-1], axis=0))
+
+    def law_between(x):
+        step, ratio = x * intervals - first, 0.0
+        for k in reversed(range(5)):
+            ratio = differences[k][0] + ratio * (step - k) / (k + 1)
+        return x * (1.0 - x) * jnp.exp(ratio)
+
+    lo, hi = jnp.maximum(best - 1.0 / intervals, 0.0), jnp.minimum(best + 1.0 / intervals, 1.0)
+    return peak_melt_fraction(law_between, faces.size, jnp, lo, hi, rounds=ROUNDS - 3)
+
+
+@jax.jit
+def _find_peak(
+    eos: EntropyEOS_JAX,
+    params: PhaseParams,
+    mesh: MeshArrays,
+    log10_eta_solid: jax.Array | None = None,
+) -> jax.Array:
+    """Peak of :func:`separation_law`; 0 with separation off."""
+    n_faces = mesh.area.size - 2
+    return jax.lax.cond(
+        params.grav_sep > 0.0,
+        lambda: peak_melt_fraction(
+            separation_law(eos, params, mesh, log10_eta_solid), n_faces, xp=jnp
+        ),
+        lambda: jnp.zeros(n_faces),
+    )
+
+
+# compiled once per shape of the inputs; cvode_jax.clear_jit_cache drops them
+SEPARATION_PROGRAMS = (_find_peak, stored_separation_law, _flux_between_cells)
+
+
+def with_separation_peak(
+    mesh: MeshArrays, eos: EntropyEOS_JAX, params: PhaseParams
+) -> MeshArrays:
+    """``mesh`` with the peak of the separation law, so that 1 search serves a whole solve.
+
+    Where the law follows the state (solid rheology with the drag viscosity of the mixture) the
+    mesh gets the stored law instead, and each evaluation searches its peak. Both are None with
+    separation off, also if ``mesh`` holds those of another law, and where the stored form does
+    not hold: a melt below ``VISCOSITY_FLOOR``, a solid that can exceed 1e50 Pa s (its peak can be
+    too narrow for the stored values), or a viscosity that can step at the peak, from a switch
+    above a melt fraction of 0.5 or a smoothing so broad that the 2 sides of 0.5 differ (above
+    ``MATPROP_SMOOTH_WIDTH_WARN_MAX``). ``EntropySolver`` checks that the law has 1 peak; the JAX
+    path does not, so ``params`` must hold the settings that the solver has accepted.
+    """
+
+    def with_values(peak, table):
+        return eqx.tree_at(
+            lambda m: (m.separation_peak, m.separation_table),
+            mesh,
+            (peak, table),
+            is_leaf=lambda x: x is None,
+        )
+
+    mesh = with_values(None, None)
+    if not params.grav_sep > 0.0:
+        return mesh
+    if params.rheology.enabled and params.separation_viscosity_mixture > 0.5:
+        holds = (
+            (
+                params.melt_viscosity != 'constant'
+                or 10.0**params.log10_visc_liquid >= VISCOSITY_FLOOR
+            )
+            and params.rheology.viscosity_max_log10 <= 50.0
+            and params.rheology.visc_single_threshold <= 0.5
+            and params.matprop_smooth_width <= MATPROP_SMOOTH_WIDTH_WARN_MAX
+        )
+        return with_values(None, stored_separation_law(eos, params, mesh)) if holds else mesh
+    return with_values(_find_peak(eos, params, mesh), None)
 
 
 # ---------------------------------------------------------------------------
@@ -1323,72 +1528,22 @@ def compute_fluxes(
     heat_flux = heat_flux + jcond
     heat_flux = heat_flux + jconv
 
-    # Mass flux for gravitational separation and mixing
-    mass_flux = jnp.zeros_like(S_basic)
-
-    # Gravitational separation.
-    #
-    # Raw Stokes/permeability-driven mass flux:
-    #     jgrav_raw = rho * phi * (1 - phi) * v_rel
-    # SPIDER analogue smoothing (SPIDER/energy.c:523-533,
-    # JGRAV_BOTTOM_UP + get_smoothing): multiply jgrav_raw by a bounded
-    # polynomial of an UN-truncated two-phase fraction
-    #     gphi = (S - S_sol(P)) / (S_liq(P) - S_sol(P))
-    # evaluated at the staggered cell immediately BELOW the interface.
-    # The polynomial `16 * gphi^2 * (1 - gphi)^2` (clipped to [0, 1])
-    # vanishes cleanly at both pure phases and has bounded derivatives
-    # everywhere, unlike SPIDER's tanh smoothing. This is the scipy-
-    # path fix from entropy_state.py mirrored here so the JAX backend
-    # doesn't reproduce the pre-fix CMB drain at first crystallisation.
-    phi_b = phase_basic.melt_fraction
-    v_rel = relative_velocity(
-        eos,
-        params,
-        mesh.P_basic,
-        rho,
-        phi_b,
-        mesh.gravity,
-        phase_basic.viscosity,
-        phase_basic.log10_visc_melt,
-    )
-    jgrav_raw = rho * phi_b * (1.0 - phi_b) * v_rel
-
-    # gphi at STAGGERED nodes (cell below each basic interface)
+    # Gravitational separation (aragog.separation); no mass crosses the CMB or the surface.
     S_sol_stag = eos.solidus_entropy(mesh.P_stag)
-    S_liq_stag = eos.liquidus_entropy(mesh.P_stag)
-    dS_stag = jnp.maximum(S_liq_stag - S_sol_stag, 1.0)
+    dS_stag = jnp.maximum(eos.liquidus_entropy(mesh.P_stag) - S_sol_stag, 1.0)
     gphi_stag = (S_stag - S_sol_stag) / dS_stag
-
-    smth_stag = phase_boundary_smoothing(gphi_stag, params)
-
-    # Map staggered smoothing to basic-node interfaces: interior basic
-    # node i (1..N-2) sees the smoothing of staggered node i-1 (the
-    # cell BELOW). Boundary basic nodes (0 and -1) use smth = 1 as a
-    # placeholder because the mass flux at those indices is zeroed a
-    # few lines below anyway. Lengths: staggered has N entries, basic
-    # has N+1; smth_stag[:-1] supplies the N-1 interior interfaces
-    # plus the two boundaries, totalling N+1.
-    smth_basic = jnp.concatenate(
-        [
-            jnp.array([1.0]),
-            smth_stag[:-1],
-            jnp.array([1.0]),
-        ]
-    )
-
-    # `bottom_up_grav_sep = 1.0` selects the smoothed flux, 0.0 selects
-    # the raw flux (for reproducing the pre-fix drain in regression
-    # tests).
-    jgrav_smoothed = jgrav_raw * smth_basic
-    jgrav = (
-        params.bottom_up_grav_sep * jgrav_smoothed
-        + (1.0 - params.bottom_up_grav_sep) * jgrav_raw
-    )
-    mass_flux = mass_flux + params.grav_sep * jgrav
-
-    # Zero mass fluxes at boundaries (SPIDER convention)
-    mass_flux = mass_flux.at[0].set(0.0)
-    mass_flux = mass_flux.at[-1].set(0.0)
+    solid = (log10_eta_eff[1:-1],) if params.rheology.enabled else ()  # follows the state
+    peak = mesh.separation_peak
+    if mesh.separation_table is not None:
+        peak = peak_of_stored_law(mesh.separation_table, *solid)
+    elif peak is None:
+        peak = _find_peak(eos, params, mesh, *solid)
+    melt = eos.melt_fraction(mesh.P_stag, S_stag)
+    # indices, not slices: the transpose of a slice keeps the Jacobian loop from vector code
+    cell_below = jnp.arange(melt.size - 1)
+    cells = [melt[cell_below], melt[cell_below + 1], *solid]
+    jgrav = _separation_flux(cells, jax.lax.stop_gradient(peak), eos, params, mesh)
+    mass_flux = jnp.zeros_like(S_basic).at[1:-1].set(jgrav)
 
     # Add latent heat transport from mass flux
     heat_flux = heat_flux + mass_flux * phase_basic.latent_heat
