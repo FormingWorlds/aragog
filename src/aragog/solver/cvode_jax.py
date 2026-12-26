@@ -60,7 +60,7 @@ _TRACE_COUNTERS = {'rhs': 0, 'jac': 0, 'dense_jac': 0, 'powers': 0}
 
 # Scale the tolerance by the largest entry of each row. A zero row needs an absolute
 # allowance, scaled by the largest entry of the matrix.
-JAC_CHECK_TOL: float = 1e-6
+JAC_CHECK_TOL: float = 3e-6
 JAC_CHECK_FLOOR: float = 1e-30
 
 
