@@ -153,3 +153,21 @@ def test_first_probe_detects_a_distant_column_above_the_row_limit(dispatch, fact
         assert J[2, 5] == 0 and J[2, 2] == pytest.approx(1 + coupling, abs=1e-15)
     else:
         assert J[2, 5] == coupling and J[2, 2] == 1
+
+
+def test_cache_clear_reaches_a_retained_dense_callback(dispatch):
+    """A retained factory and a new one share the same dense program across cache clears."""
+    old, info = _factory()
+    y, J = np.ones(6), np.empty((6, 6))
+    assert old(2.0, y, None, J) == 0 and not info['local_jac']
+    assert J[2, 5] == 1
+    cj.clear_jit_cache()
+    assert old(0.0, y, None, J) == 0 and J[2, 5] == 0
+    assert cj._TRACE_COUNTERS['dense_jac'] == 1
+    new, fresh = _factory()
+    assert new(2.0, y, None, J) == 0 and not fresh['local_jac']
+    assert J[2, 5] == 1
+    traces = cj._TRACE_COUNTERS['dense_jac']
+    cj.clear_jit_cache()
+    assert old(2.0, y, None, J) == 0 and J[2, 5] == 1
+    assert (traces, cj._TRACE_COUNTERS['dense_jac']) == (1, 1)
