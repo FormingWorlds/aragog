@@ -13,7 +13,7 @@ Each case below says why the check exists, what it tests, how we know the right 
 - $x$ is the melt fraction of a cell, from 0 (solid) to 1 (clear melt). It is $g = (S - S_\mathrm{sol})/(S_\mathrm{liq} - S_\mathrm{sol})$ limited to $[0, 1]$, with $S$ the entropy of the cell and $S_\mathrm{sol}$ and $S_\mathrm{liq}$ the solidus and liquidus entropies at its pressure.
 - $j(x)$ is the flux law at the pressure of a face: the mass flux of rising melt against sinking crystals, in kg m$^{-2}$ s$^{-1}$.
 - The flux at the face state takes $j$ at 1 melt fraction per face, that of the entropy between the 2 cells (for 2 mush cells at equal pressure the mean of their melt fractions), and weights it with the cell below, as SPIDER does ([Aragog vs SPIDER](../Explanations/spider_comparison.md#separation-flux)). Some cases compute it on the same state as the case to compare with; SPIDER itself does not run.
-- All cases use the drag viscosity of the mixture and crystals of 1 mm radius.
+- The [freezing column](#a-freezing-column-converges-to-its-exact-solution) uses a simple flux law of its own. All other cases use the drag viscosity of the mixture and crystals of 1 mm radius.
 
 ## A cell gives away only a phase that it holds
 
@@ -64,6 +64,29 @@ Each case below says why the check exists, what it tests, how we know the right 
     - Discrimination: the flux at the face state keeps an error of 7.2 × 10⁻², 2.0 × 10⁻² and 0.53 on 640 cells; the test asserts more than 10⁻².
     - Test id: `tests/test_separation_columns.py::test_a_settling_column_converges_to_its_exact_solution`
     - Command: `pytest tests/test_separation_columns.py -k settling_column` (add `--validation-plots` to write the 2 plot pairs)
+
+## A freezing column converges to its exact solution
+
+**Why this check exists.** A magma ocean that freezes from its base has a front with a bed of crystals below it and clear melt above it. The melt is as warm as the liquidus at the height of this front. A flux that knows only the mean of each cell does not know where in a cell the front is, so the temperature of the melt goes up and down each time the front crosses a cell.
+
+**What it tests.** A closed column of height 1 loses heat at its top at a constant rate. It starts with a bed up to the height 0.3 and clear melt above. Crystals form in the melt and settle, so the bed grows and the front rises to the height 0.5. The test compares the entropy of the melt with the exact value at 160 heights of the front on 10, 20, 40 and 80 cells. It does this with the cell means and with the [profile inside the cells](../Explanations/separation_flux.md#melt-fractions-at-a-face) (`separation_subcell`).
+
+**How we know the right answer.** The heat balance gives it. The test uses the face values and the flux rule of the code with a simple flux law, $j(x) = 100\,(1 - x)\,(x - 0.5)$ and 0 below $x = 0.5$. A bed with a melt fraction of 0.5 is then locked and keeps its melt. The liquidus entropy is a given function of the height, and the entropy of melting is 400 J kg$^{-1}$ K$^{-1}$ everywhere. So the entropy that has left the column fixes how high the bed is. The melt lies on the liquidus at this height, less at most 0.02 J kg$^{-1}$ K$^{-1}$ for the few crystals that are still sinking.
+
+**Why it matters.** The temperature of the melt sets the heat loss of a planet, its outgassing and the time at which it freezes. An error that depends on the place of the front in its cell also makes these values jump with the grid.
+
+![Entropy error of the clear melt against the height of the front on 20 cells, and mean error against the number of cells, for the cell means and for the profile inside the cells](../assets/validation/separation_freezing_column.svg#only-light){ width="80%" }
+![Entropy error of the clear melt against the height of the front on 20 cells, and mean error against the number of cells, for the cell means and for the profile inside the cells](../assets/validation/separation_freezing_column_dark.svg#only-dark){ width="80%" }
+
+**How to read the plot.** The left panel shows the entropy of the melt minus its exact value while the front rises through 4 of 20 cells. A pass is a line at 0. With the cell means the melt is too cold by up to 15 J kg$^{-1}$ K$^{-1}$, with 1 minimum per cell. With the profile the error stays below 0.6 and is largest when the front has just entered a cell. The right panel shows the mean size of this error against the number of cells on logarithmic axes. The thin lines are the slopes of order 1 and order 2. The cell means follow order 1 and the profile follows order 2.
+
+??? info "Test details"
+    - Reference: heat balance of a closed column (analytical law).
+    - Tolerance: order from 20 to 80 cells of 1 ± 0.05 with the cell means (measured 0.97) and 2 ± 0.25 with the profile (measured 2.12); entropy budget of the column to 10⁻⁷ J kg⁻¹ K⁻¹.
+    - Mean error on 10, 20, 40 and 80 cells: 16.5, 8.48, 4.33 and 2.21 J kg⁻¹ K⁻¹ with the cell means; 0.739, 0.187, 0.046 and 0.010 J kg⁻¹ K⁻¹ with the profile.
+    - Discrimination: the cell means leave a mean error of 0.45 of the liquidus change over 1 cell; the test asserts that the error with the profile is more than 40 times smaller from 20 cells on.
+    - Test id: `tests/test_separation_subcell.py::test_a_freezing_column_converges_to_its_exact_solution`
+    - Command: `pytest tests/test_separation_subcell.py -k freezing_column` (add `--validation-plots` to write the plot pair)
 
 ## A nearly clear cell over a mush loses only the surface flux
 

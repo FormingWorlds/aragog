@@ -6,6 +6,7 @@ The `aragog.separation` module gives the flux of rising melt and sinking crystal
 |------|------|
 | `peak_melt_fraction` | Melt fraction at which the size of the flux is largest, at each face. |
 | `face_flux` | Signed mass flux between the cell below and the cell above each face, positive for melt that rises. |
+| `face_melt_fractions` | Melt fraction below and above each face from the profile inside the cells, and the places where the law takes them (`separation_subcell`). |
 | `check_single_peak` | Refuses a law whose dip between 2 peaks changes the heat flux by more than $10^{-3}$ W m$^{-2}$, whose peak the search misses by more than $10^{-6}$ of its heat flux plus $10^{-3}$ W m$^{-2}$, or that has a value that is not finite. All hold at the sampled melt fractions. `EntropySolver.initialize` calls it. |
 | `check_no_missing_phase` | Refuses a flux that takes a phase out of a cell that holds none, or that crosses a wall; `EntropySolver.get_state` calls it. |
 
