@@ -147,7 +147,7 @@ class EnergyConfig:
         the solver falls back to scipy Radau and emits a warning.
     use_jax_jacobian : bool
         When True and ``solver_method='cvode'``, the integrator uses
-        a JAX-derived analytic Jacobian (``jax.jacrev``) instead of
+        a JAX-derived analytic Jacobian instead of
         CVODE's finite-difference Jacobian. Requires JAX and the
         ``aragog.jax`` module. Default True matches PROTEUS
         production; silently falls back to FD if no JAX factory was

@@ -162,7 +162,7 @@ class PhaseParams(eqx.Module):
     mlt_switch_width: float = eqx.field(static=True)
 
     # Jgrav smoothing (none on Jmix): phase_smoothing_tanh 1.0 is the SPIDER tanh of width
-    # phase_smoothing_width in gphi, 0.0 the cubic Hermite 16 g^2 (1 - g)^2 (no width).
+    # phase_smoothing_width in the melt fraction x, 0.0 the cubic Hermite 16 x^2 (1 - x)^2.
     phase_smoothing_tanh: float
     phase_smoothing_width: float
 
