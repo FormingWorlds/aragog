@@ -134,10 +134,10 @@ The law is a formula with 7 fitted numbers. The first 3 cases compare it with da
 
 **Why it matters.** The time integrator uses the JAX version and the output of a run the NumPy version, so they must describe the same melt.
 
-![Largest difference between the JAX and the NumPy law at each temperature](../assets/validation/melt_viscosity_two_codes.svg#only-light){ width="80%" }
-![Largest difference between the JAX and the NumPy law at each temperature](../assets/validation/melt_viscosity_two_codes_dark.svg#only-dark){ width="80%" }
+![Viscosity against temperature at 3 pressures from the NumPy and the JAX version of the law](../assets/validation/melt_viscosity_two_codes.svg#only-light){ width="80%" }
+![Viscosity against temperature at 3 pressures from the NumPy and the JAX version of the law](../assets/validation/melt_viscosity_two_codes_dark.svg#only-dark){ width="80%" }
 
-**How to read the plot.** The x-axis is the temperature in K and the y-axis the largest difference of log$_{10}\,\eta$ over the 25 pressures. The dotted line is the tolerance. A pass means that all circles lie below it. A difference of 0 is drawn at 1e-16.
+**How to read the plot.** The x-axis is the temperature in K and the y-axis the viscosity in Pa s on a log scale. The lines are the NumPy version at 3 of the 25 pressures, and the circles of the same colour are the JAX version at the 40 temperatures of the test. A pass means that the circles lie on the lines; the tolerance is far too small to see. Below 1400 K the lines are flat, because the law [stops there](../Explanations/melt_viscosity.md#the-range-of-the-law).
 
 **Known limit.** Both versions call the same function, so a mistake in the formula itself passes this case. The comparisons with data above check the formula.
 

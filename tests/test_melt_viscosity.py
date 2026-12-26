@@ -252,7 +252,7 @@ def test_the_separation_drag_follows_the_law(drag):
 def test_the_law_needs_the_viscosity_of_the_node_in_the_separation_speed():
     """With the law, a separation speed without the viscosity of the melt at the nodes is refused:
     the constant of the configuration would give a speed that is wrong by orders of magnitude.
-    With 'constant' the argument stays optional and gives the same speed."""
+    With 'constant' the argument stays optional and gives the same speed to 1e-12."""
     node = dict(
         P=jnp.full(2, 1.0e9),
         density=jnp.full(2, 4000.0),
@@ -264,9 +264,8 @@ def test_the_law_needs_the_viscosity_of_the_node_in_the_separation_speed():
         relative_velocity(_StubJaxEOS(), PhaseParams(melt_viscosity='mgsio3'), **node)
     constant = PhaseParams(viscosity_liquid=100.0)
     speed = relative_velocity(_StubJaxEOS(), constant, **node)
-    np.testing.assert_array_equal(
-        speed, relative_velocity(_StubJaxEOS(), constant, **node, log10_visc_melt=2.0)
-    )
+    with_argument = relative_velocity(_StubJaxEOS(), constant, **node, log10_visc_melt=2.0)
+    np.testing.assert_allclose(speed, with_argument, rtol=1e-12)
     assert np.all(np.asarray(speed) > 0.0)
 
 

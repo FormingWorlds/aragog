@@ -317,18 +317,17 @@ def test_both_codes_hold_the_same_law(validation_plot):
     assert np.abs(in_jax).max() > 1.0
 
     def figure():
-        """Largest difference of the 2 codes at each temperature, against the tolerance."""
+        """Viscosity against temperature at 3 pressures: NumPy as lines, JAX as circles."""
         import matplotlib.pyplot as plt
 
         fig, ax = plt.subplots(figsize=(7.0, 4.8), layout='constrained')
-        largest = np.maximum(off.max(axis=0), 1e-16)  # a difference of 0 has no logarithm
-        ax.semilogy(T, largest, 'o', mfc='none', label='largest over 25 pressures')
-        ax.axhline(1e-12, ls=':', color=ax.xaxis.label.get_color(), label='tolerance')
-        ax.set(
-            xlabel='Temperature [K]',
-            ylabel=r'JAX $-$ NumPy in $\log_{10}\eta$',
-            ylim=(5e-17, 1e-11),
-        )
+        fine = np.linspace(T[0], T[-1], 131)
+        for row in (0, 2, 24):
+            (line,) = ax.semilogy(fine, 10.0 ** log10_melt_viscosity(fine, P[row]))
+            line.set_label(f'NumPy, {P[row] / 1e9:.0f} GPa')
+            ax.plot(T, 10.0 ** in_jax[row], 'o', mfc='none', color=line.get_color())
+        ax.plot([], [], 'o', mfc='none', color=ax.xaxis.label.get_color(), label='JAX')
+        ax.set(xlabel='Temperature [K]', ylabel=r'$\eta$ [Pa s]')
         return _legend_below(fig, 2)
 
     validation_plot(figure, 'melt_viscosity_two_codes')
