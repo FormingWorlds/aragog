@@ -53,10 +53,11 @@ Solid-state mantle rheology (`[phase_solid.rheology]`: temperature-dependent Arr
 
 ## Backend selection
 
-With `backend = "jax"` (default), PROTEUS registers a pair of functions that supply CVODE with the rates and their [Jacobian](../Explanations/jax_jacobian_factory.md#how-the-jacobian-is-built).
-PROTEUS decides when to retry an Aragog call.
+With `backend = "jax"` (default), PROTEUS registers a factory: a function that builds the rates and their [Jacobian](../Explanations/jax_jacobian_factory.md#how-the-jacobian-is-built) for CVODE.
+Use it for coupled runs. It avoids the noise of a finite-difference Jacobian at production tolerances.
 
-With `backend = "numpy"`, CVODE estimates the Jacobian by finite differences of the NumPy rates.
+Use `backend = "numpy"` for development and for comparisons with SPIDER.
+CVODE then estimates the Jacobian by finite differences of the NumPy rates.
 
 ```toml
 [interior_energetics.aragog]

@@ -46,7 +46,7 @@ The legacy single/mixed/composite phase evaluator stack and the temperature-base
 
 ### JAX backend
 
-- [`aragog.jax`](aragog.jax.md) supplies the scales of time and state variables. It also evaluates the rates and their derivatives for [CVODE](../../Explanations/cvode_jax.md).
+- [`aragog.jax`](aragog.jax.md): the EOS, the phase evaluator and the rates in JAX, for the analytic Jacobian. Every solve imports it, through `aragog.jax.nondim`, for the scales of time and state variables. See [CVODE and JAX](../../Explanations/cvode_jax.md) for when to use it.
 
 ### Separation flux
 

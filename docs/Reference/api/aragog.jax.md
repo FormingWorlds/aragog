@@ -42,7 +42,7 @@ Phase-aware property evaluation and flux assembly. `evaluate_phase` performs the
 
 ## `aragog.jax.solver`
 
-The verification suite can call `solve_entropy` directly. With CVODE, `aragog.solver.entropy_solver` controls the integration and the factory supplies the rates and their Jacobian.
+`solve_entropy` serves the parity tests and gradient-based sensitivity studies. With CVODE, `aragog.solver.entropy_solver` controls the integration and the factory supplies the rates and their Jacobian.
 
 ::: aragog.jax.solver
     options:

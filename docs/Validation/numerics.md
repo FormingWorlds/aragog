@@ -9,9 +9,9 @@ The test then checks that the code matches that answer inside a stated numerical
 Known answers come from analytical limits, physical conservation laws, published benchmark studies, or independent second code paths.
 If these numerical methods are wrong, the mantle calculates incorrect temperatures, melt fractions, and boundary heat fluxes.
 Those errors then propagate directly into atmospheric outgassing, planet contraction, and orbital evolution in PROTEUS.
-The checks below cover the limits of the equation of state and the conservation of energy.
-They also test how the solver chooses a time step and differentiates the heat fluxes.
-The sections with plots include the test commands under **Test details**.
+The page has 6 groups of checks: the [Jacobian of the mantle rates](#the-jacobian-of-the-mantle-rates), the [local entropy limits](#local-entropy-limits) of the equation of state, the [solver and conservation tests](#test-categories), the [phase-boundary rate controller](#phase-boundary-rate-controller-verification), the [smooth switch of the mixing-length law](#the-switch-at-zero-entropy-gradient) at zero entropy gradient, and the [slopes in entropy on the solidus and the liquidus](#slopes-in-entropy-on-the-solidus-and-the-liquidus).
+A case that opens with **Why this check exists.** also states what it tests, how we know the right answer, and why it matters.
+Its box "Test details" gives the reference, the tolerance, the test id, and the test command.
 
 ## The Jacobian of the mantle rates
 
@@ -19,9 +19,17 @@ The sections with plots include the test commands under **Test details**.
 If 2 variables in the same group affect one rate, the sum can hide a derivative.
 CVODE can then need extra iterations or reject a step.
 
-**What it tests.** The test compares the [grouped derivatives](../Explanations/jax_jacobian_factory.md#how-the-jacobian-is-built) with the full matrix on a mesh of 320 cells.
-It uses 6 entropy profiles, from a solid mantle to a fully molten mantle.
-Both core boundaries include an entropy gradient. The core module also evolves the core temperature.
+**What it tests.** The test compares the [grouped matrix](../Explanations/jax_jacobian_factory.md#how-the-jacobian-is-built) with the dense matrix on a mesh of 320 cells.
+Melt separates from the crystals, and tidal and radiogenic heating are on.
+The test runs 2 core boundaries: `energy_balance` evolves the entropy gradient at the core-mantle boundary, and `core_module` also evolves the core temperature.
+It uses 6 entropy profiles:
+
+- `molten`: melt at every depth.
+- `front`: a mush in the 4 lowest cells and melt above.
+- `half molten`: a mush whose melt fraction falls from the base to the top.
+- `solid`: solid at every depth.
+- `disturbed`: `half molten` with random noise.
+- `all phases`: from melt at the base to solid at the top, with random noise.
 
 **How we know the right answer.** Reverse differentiation of the same rates gives each matrix entry without any assumption about which cells exchange heat.
 The test checks the grouping. Both calculations share the same physical laws.
@@ -41,8 +49,8 @@ All points must lie on or to the left of the dashed line.
 ??? info "Test details"
     - Reference: the full reverse derivative of the nondimensional rates, computed with `jax.jacrev`.
     - Tolerance: $10^{-12}$ of the largest absolute reference entry in each row. A zero row must match exactly.
-    - Test id: `test_grouped_mantle_rates_against_reverse_mode`.
-    - Command: `pytest tests/test_cvode_jax_local.py -m reference_pinned --validation-plots`.
+    - Test id: `tests/test_cvode_jax_local.py::test_grouped_mantle_rates_against_reverse_mode`.
+    - Command: `ARAGOG_TEST_EOS_DIR=... pytest tests/test_cvode_jax_local.py -m reference_pinned --validation-plots`.
 
 ## Local entropy limits
 

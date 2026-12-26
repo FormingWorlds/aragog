@@ -111,9 +111,10 @@ These are matrix-vector products inside the RHS, not loops.
 
 ### JAX path: opt-in analytic Jacobian
 
-For CVODE with JAX, PROTEUS registers a function through `EntropySolver.set_jax_cvode_factory()`.
-It builds the 2 functions that CVODE calls to evaluate the rates in `aragog.jax.solver` and [their derivatives](jax_jacobian_factory.md#how-the-jacobian-is-built).
-Every solve imports `aragog.jax.nondim` for the scales of time and state variables.
+With `solver_method = "cvode"` and `use_jax_jacobian = true`, the PROTEUS wrapper registers a factory through `EntropySolver.set_jax_cvode_factory()`.
+The factory returns the 2 functions that CVODE calls: one for the rates, from `aragog.jax.solver`, and one for their [derivatives](jax_jacobian_factory.md#how-the-jacobian-is-built).
+Every solve imports `aragog.jax.nondim` for the scales of time and state variables, and with it the `aragog.jax` package and equinox, so JAX and equinox are core dependencies.
+The `aragog.core` package is imported only when `core_bc = "core_module"`, and its stratified layer only when `stratification = true`.
 
 ## Data flow during one RHS evaluation
 
