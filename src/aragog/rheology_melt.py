@@ -18,7 +18,7 @@ from aragog.rheology import _require_x64_if_jax
 MELT_VISCOSITY_DEFAULT: str = 'constant'
 
 TEMPERATURE_MIN = 1400.0  # [K] below it the law keeps its value: it has a pole at 1000 K
-DATA_PRESSURE_MAX = 1160.0e9  # [Pa] highest pressure of the simulated states, rounded
+DATA_PRESSURE_MAX = 1160.784e9  # [Pa] highest pressure of the simulated states
 
 # Fit to 91 states of liquid MgSiO3 (Luo et al. 2021; Luo and Deng 2025); eta in Pa s.
 _A = (-8.1295, -0.36216, 0.34437)
@@ -36,16 +36,16 @@ def check_melt_viscosity(value: Any, const_properties: bool = False) -> None:
     value : Any
         Value of the option ``melt_viscosity``.
     const_properties : bool
-        Whether the constant-property mode is on. Its viscosity is ``const_log10visc``, so the
-        law would have no effect.
+        Whether the constant-property mode is on. It sets its own viscosity, so the law would
+        have no effect.
     """
     modes = ('constant', *MELT_VISCOSITY_LAWS)
     if not isinstance(value, str) or value not in modes:
         raise ValueError(f'melt_viscosity must be one of {modes}, got {value!r}')
     if const_properties and value != 'constant':
         raise ValueError(
-            f'melt_viscosity = {value!r} has no effect with const_properties, which takes the '
-            'viscosity from const_log10visc'
+            f'melt_viscosity = {value!r} has no effect with const_properties, which sets its own '
+            'viscosity'
         )
 
 
@@ -67,7 +67,7 @@ def log10_melt_viscosity(temperature: Any, pressure: Any, xp: Any = np) -> Any:
     Returns
     -------
     float or array
-        ``log10(eta / Pa s)``; NaN where an input is NaN.
+        ``log10(eta / Pa s)`` in the precision of the inputs; NaN where an input is NaN.
 
     Notes
     -----
@@ -83,5 +83,6 @@ def log10_melt_viscosity(temperature: Any, pressure: Any, xp: Any = np) -> Any:
     return (a + b * theta) / math.log(10.0)
 
 
-# Laws of the option melt_viscosity, each called as law(temperature, pressure, xp=numpy).
+# Laws of melt_viscosity: law(temperature [K], pressure [Pa], xp=np) -> log10(eta / Pa s).
+# JAX compiles a law at its first use: do not replace an entry in a running session.
 MELT_VISCOSITY_LAWS: dict[str, Callable[..., Any]] = {'mgsio3': log10_melt_viscosity}

@@ -56,7 +56,7 @@ The law is a formula with 7 fitted numbers. The first 3 cases compare it with da
 
 **Why this check exists.** A fit with 7 numbers can follow its own data and still be wrong elsewhere.
 
-**What it tests.** The law is compared with 40 values from 4 sets that the fit did not use: 2 samples measured at 1 to 8 GPa and 2 sets of simulations up to 155 GPa. For each set, the geometric mean of the ratio of law to data must lie within a factor of 1.4 of 1. The geometric mean is the exponential of the mean logarithm; it counts a value that is 2 times too high as much as one that is 2 times too low.
+**What it tests.** The law is compared with 40 values from 4 sets that the fit did not use: 2 samples measured at 1 to 8 GPa and 2 sets of simulations up to 155 GPa. For each set, the geometric mean of the ratio of law to data must lie within a factor of 1.4 of 1. The geometric mean is the exponential of the mean logarithm; a value that is 2 times too high and one that is 2 times too low cancel in it. So a set can pass although single points lie further off.
 
 **How we know the right answer.** Cochain et al. (2017)[^cite-cochain2017] filmed small spheres that fall through the melt in a press. Wan et al. (2007)[^cite-wan2007] and Karki & Stixrude (2010)[^cite-karki2010] simulated the melt with quantum mechanical forces, independently of the simulations of the fit.
 
@@ -67,7 +67,12 @@ The law is a formula with 7 fitted numbers. The first 3 cases compare it with da
 
 **How to read the plot.** The x-axis is the pressure in GPa and the y-axis the law divided by the published value, both on log scales. Each kind of mark is one set, and the legend gives its geometric mean. The solid line is perfect agreement; the dotted lines are the limits for the mean of a set. A pass means that each mean in the legend is between 0.71 and 1.4. Single marks may lie outside.
 
-**Known limit.** The scatter is large. Below 1950 K the law is 1.4 to 3.4 times above the measurements, so it is too stiff in the coldest melt. The samples of Cochain et al. were natural enstatite with 1 to 1.5 % of water by mass after the experiment, and sample 1 had 2.4 % of Al$_2$O$_3$, while the law is for pure dry MgSiO$_3$. The authors expect no effect of the water at their temperatures. The simulations of Karki & Stixrude at 4000 K are on average 1.6 times stiffer than the law.
+**Known limit.** The scatter is large, and each set has limits of its own:
+
+- **Cold melt.** Below 1950 K the law is 1.4 to 3.4 times above the measurements, so it is too stiff in the coldest melt. Cochain et al. find that the viscosity hardly depends on temperature near 4 GPa: between 1878 and 2163 K their sample 2 changes by a factor of 1.2, and the law by a factor of 5.
+- **Impure samples.** The samples were natural enstatite with 1 to 1.5 % of water by mass, and one of them had 2.4 % of Al$_2$O$_3$ (sample 2 in their table, sample 1 in their text). The law is for pure dry MgSiO$_3$. The authors cite measurements at 1 bar in which water has no effect at such temperatures.
+- **A melt close to glass.** Wan et al. see signs that their melt turns into a glass at 4000 K. Without this point the law is 1.5 times above their simulations, more than the factor of 1.4 that the test allows for the whole set.
+- **Simulations at 4000 K.** Those of Karki & Stixrude are on average 1.6 times stiffer than the law.
 
 ??? info "Test details"
     - Reference: Cochain et al. (2017), Table 2; Wan et al. (2007), Table II of the preprint ([arXiv:physics/0505208](https://arxiv.org/abs/physics/0505208)); Karki & Stixrude (2010), Fig. 2A, states without water.
@@ -88,9 +93,9 @@ The law is a formula with 7 fitted numbers. The first 3 cases compare it with da
 ![Size of the slope of the logarithm of the viscosity against temperature at 4 pressures](../assets/validation/melt_viscosity_slope.svg#only-light){ width="80%" }
 ![Size of the slope of the logarithm of the viscosity against temperature at 4 pressures](../assets/validation/melt_viscosity_slope_dark.svg#only-dark){ width="80%" }
 
-**How to read the plot.** The x-axis is the temperature in K. The y-axis is the drop of $\ln \eta$ per 1000 K on a log scale. Lines are the closed form at 4 pressures and marks the slope that JAX derives, at temperatures chosen for the plot. A pass means that the marks lie on the lines. A positive value is a viscosity that falls with temperature.
+**How to read the plot.** The x-axis is the temperature in K. The y-axis is the drop of $\ln \eta$ per 1000 K on a log scale. Lines are the closed form at 4 pressures and marks the slope that JAX derives, at temperatures chosen for the plot. Marks on the lines show that the 2 agree; the test itself makes this comparison at the 91 states. A positive value is a viscosity that falls with temperature.
 
-**Known limit.** Below 1400 K the law keeps its value, so its slope is 0 there. The case covers the 91 states, all above 2200 K.
+**Known limit.** Below 1400 K the law keeps its value, so its slope is 0 there. The 91 states start at 2200 K.
 
 ??? info "Test details"
     - Reference: derivative of the law, $\partial \ln \eta/\partial T = -1000\,B(P)/(T - 1000)^2$.
@@ -108,8 +113,8 @@ The law is a formula with 7 fitted numbers. The first 3 cases compare it with da
 
 **Why it matters.** The viscosity of the mush sets the speed at which crystals and melt separate, and so the time that a mantle needs to freeze.
 
-![Viscosity against melt fraction, for the law and for a constant of 100 Pa s](../assets/validation/melt_viscosity_mush.svg#only-light){ width="100%" }
-![Viscosity against melt fraction, for the law and for a constant of 100 Pa s](../assets/validation/melt_viscosity_mush_dark.svg#only-dark){ width="100%" }
+![Viscosity from solid rock to clear melt, for the law and for a constant of 100 Pa s](../assets/validation/melt_viscosity_mush.svg#only-light){ width="100%" }
+![Viscosity from solid rock to clear melt, for the law and for a constant of 100 Pa s](../assets/validation/melt_viscosity_mush_dark.svg#only-dark){ width="100%" }
 
 **How to read the plot.** The x-axis of both panels is the entropy, scaled to 0 at the solidus and 1 at the liquidus; between the two it is the melt fraction. The y-axis is the viscosity in Pa s on a log scale. The left panel shows the full range at 50 GPa: the solid line uses the law, the dotted line a constant of 100 Pa s. Both have the same solid side. The right panel shows the melt side at the 3 pressures. Above the liquidus the melt gets hotter, so its viscosity falls on. The circles are the calculated values, at a melt fraction of 0.4 and in clear melt. A pass means that the lines meet them; the tolerance is too small to see.
 

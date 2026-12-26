@@ -1319,9 +1319,9 @@ def _status_failed(status: int) -> bool:
 
 
 def warn_melt_viscosity_range(mode: str, pressure: npt.NDArray) -> None:
-    """Warn when the law of the melt viscosity is on and ``pressure`` [Pa] exceeds its data."""
+    """Warn when the law ``'mgsio3'`` is on and ``pressure`` [Pa] exceeds its data."""
     max_pressure = float(np.max(pressure))
-    if mode != 'constant' and max_pressure > DATA_PRESSURE_MAX:
+    if mode == 'mgsio3' and max_pressure > DATA_PRESSURE_MAX:
         logger.warning(
             'The melt viscosity law rests on data up to %.1f GPa; the mantle reaches %.1f GPa, '
             'so the viscosity there is an extrapolation',
@@ -2108,13 +2108,16 @@ class EntropySolver:
                 f'parameters.phase_solid.rheology.enabled=True ({solver_rheo!r})'
             )
 
-    def _check_jax_factory_width(self, candidate, *, require_law: bool = False) -> None:
+    def _check_jax_factory_width(
+        self, candidate, *, require_melt_viscosity: bool = False
+    ) -> None:
         """Check the onset law, CMB rule and melt viscosity against those used by NumPy.
 
-        With ``require_law`` a candidate that hides its melt viscosity fails while a law is on.
+        With ``require_melt_viscosity`` a candidate that hides its melt viscosity fails while a
+        law is on.
         """
         params = getattr(candidate, 'phase_params', candidate)
-        if params is None:
+        if params is None and not require_melt_viscosity:
             return
         if hasattr(self, '_inner_bc_kind'):
             width = self.state._mlt_switch_width
@@ -2129,7 +2132,7 @@ class EntropySolver:
             copy_cmb = inner_bc in (2, 3)
             melt_viscosity = self.parameters.phase_mixed.melt_viscosity
         hidden = getattr(params, 'melt_viscosity', None) is None
-        if require_law and hidden and melt_viscosity != 'constant':
+        if require_melt_viscosity and hidden and melt_viscosity != 'constant':
             raise ValueError(
                 'JAX CVODE factory rhs_fn does not expose PhaseParams.melt_viscosity while the '
                 f'solver value is {melt_viscosity!r}'
@@ -6587,7 +6590,9 @@ class EntropySolver:
                     self._check_jax_factory_rheology(
                         cvode_rhs_override, require_when_enabled=True
                     )
-                    self._check_jax_factory_width(cvode_rhs_override, require_law=True)
+                    self._check_jax_factory_width(
+                        cvode_rhs_override, require_melt_viscosity=True
+                    )
                     if bool(self._n_lid) != bool(getattr(cvode_rhs_override, 'lid', False)):
                         raise ValueError(
                             'JAX CVODE factory: its right-hand side and the solver disagree '

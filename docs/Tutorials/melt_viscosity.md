@@ -223,6 +223,6 @@ The top of the second column is about 370 K hotter. The heat that both columns l
 
 ## Where next
 
-- Set `viscosity = 0.02` in `[phase_liquid]` and run `"constant"` again. The column ends within 1 K of that of the law: once the melt is thin, its exact viscosity matters little.
+- Set `viscosity = 0.02` in `[phase_liquid]` and run `"constant"` again. The top of the column ends within 1 K of the run with the law: once the melt is thin, its exact viscosity matters little there.
 - In [PROTEUS](https://proteus-framework.org/PROTEUS/) the law is `interior_energetics.melt_viscosity = "mgsio3"`. There it also sets the thickness of the thin layer at the surface.
 - To add a law of your own, write a function `law(temperature, pressure, xp=np)` in `src/aragog/rheology_melt.py` that returns the decimal logarithm of the viscosity, and add it with a name to `MELT_VISCOSITY_LAWS`. The solver calls it with `xp` set to `numpy` and to `jax.numpy`, so use only functions that both have, and keep the result smooth in temperature, because the solver takes its derivative. Then `melt_viscosity` accepts the name, in both codes. The test `test_a_registered_law_acts_in_both_codes` in `tests/test_melt_viscosity.py` does this with a law of 7 Pa s.

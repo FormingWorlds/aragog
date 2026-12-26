@@ -2,7 +2,7 @@
 
 How easily does molten rock flow, and how does this change from the surface of a planet to its core?
 
-The viscosity of the melt decides how fast crystals sink in a magma ocean, and so where they collect when the mantle freezes. Hot melt is thin and flows easily; pressure makes it stiffer.
+The viscosity of the melt decides how fast crystals sink in a magma ocean, and so where they collect when the mantle freezes. Hot melt is thin and flows easily; a high pressure makes it stiffer.
 
 Aragog offers 2 choices. `melt_viscosity = "constant"`, the default, takes the `viscosity` of [`phase_liquid`](../How-to/configuration.md#phase_liquid-and-phase_solid) everywhere, for example 100 Pa s. `melt_viscosity = "mgsio3"` takes the law below at the temperature and pressure of each node.
 
@@ -74,7 +74,7 @@ Each mark is 1 cell, and the base of the mantle is at the bottom. Both columns s
 
 ### Above the core and in clear melt
 
-**The boundary layer above the core.** With `core_bc = "core_module"` the heat flux out of the core passes a thin layer at the base of the mantle, whose thickness goes with the cube root of its viscosity ([CMB heat flux law](core_bc.md#cmb-heat-flux-law)). A thin melt makes this layer thinner, so a core that is hotter than the melt above it cools faster.
+**The boundary layer above the core.** With `core_bc = "core_module"` the heat flux out of the core passes a thin layer at the base of the mantle, whose thickness goes with the cube root of its viscosity ([CMB heat flux law](core_bc.md#cmb-heat-flux-law)). A thin melt makes this layer thinner, so a core that is hotter than the melt above it cools faster. The effect is weaker where the [critical Rayleigh number](core_bc.md#critical-rayleigh-number-of-the-layer) of the layer itself depends on the viscosity of the mantle.
 
 **The convection of clear melt hardly changes.** The mixing-length law has 2 limits ([heat transport](heat_transport.md#eddy-diffusivity)). Molten rock convects in the inviscid limit, where the speed of an eddy follows from buoyancy alone. The viscosity decides only which limit holds, so 0.01 or 100 Pa s give the same heat flux as long as both lie on the inviscid side.
 
@@ -92,8 +92,17 @@ Each mark is 1 cell, and the base of the mantle is at the bottom. Both columns s
 - **Only MgSiO$_3$.** Molten peridotite, which is closer to the mantle of the Earth, is thinner. The simulations of Huang et al. (2024)[^cite-huang2024] give 0.07 to 0.27 of the law at 2200 K up to 31 GPa, and 0.28 to 1.4 of it at 3000 to 6000 K up to 160 GPa.
 - **No dissolved water.** Ghosh & Karki (2017)[^cite-ghoshkarki2017] find that 10 % of water by mass makes liquid MgSiO$_3$ 3 to 10 times thinner.
 - **No crystals.** The law is the viscosity of the melt between the crystals. The rheological transition adds the effect of the crystals.
-- **Fast crystals.** The [settling speed](two_phase_flow.md#gravitational-separation-of-melt-and-solid) in Aragog is that of creeping flow around a crystal, which holds for a Reynolds number of the crystal below about 1. At 100 Pa s this holds for crystals of up to a few centimetres. With the law, crystals of 1 mm in melt-rich mush at 25 to 130 GPa reach 40 to 230, and the number goes with the cube of the crystal size. There the true speed is lower: Solomatov & Stevenson (1993)[^cite-solomatovstevenson1993], for example, use a separate drag law for each range of the Reynolds number. For crystals of 1 mm this hardly changes where they collect, because they sink at once in any case: in the table below even a melt of 0.1 Pa s, with 7 times the drag, leaves them in the same 5 cells. For larger crystals treat the speed as an upper limit.
-- **Not with constant properties.** With `const_properties = true` the viscosity is `const_log10visc`, and Aragog refuses the law.
+- **Not with constant properties.** With `const_properties = true` Aragog sets its own viscosity and refuses the law.
+
+### How fast do crystals settle in a thin melt?
+
+The [settling speed](two_phase_flow.md#gravitational-separation-of-melt-and-solid) in Aragog is that of slow, creeping flow around a crystal. This holds as long as the Reynolds number of the crystal, the ratio of inertia to friction in the flow around it, is below about 1. Above that the true speed is lower than the calculated one.
+
+- At 100 Pa s creeping flow holds for crystals of up to a few centimetres.
+- With the law, crystals of 1 mm in melt-rich mush at 25 to 130 GPa have Reynolds numbers of 40 to 230.
+- The number goes with the cube of the crystal size. For crystals larger than 1 mm, treat the calculated speed as an upper limit.
+
+Solomatov & Stevenson (1993)[^cite-solomatovstevenson1993], for example, use a separate drag law for each range of the Reynolds number. For crystals of 1 mm the difference hardly changes where they collect, because they sink at once in any case: in the table below even a melt of 0.1 Pa s, with 7 times the drag, leaves them in the same 5 cells.
 
 ## What it costs
 
@@ -110,7 +119,11 @@ This table shows the column of the [tutorial](../Tutorials/melt_viscosity.md), 2
 | 0.02 Pa s | 7117 | 5 | 3660 K |
 | the law | 7223 | 5 | 3660 K |
 
-In this hot column the law and a constant of 0.02 Pa s give the same temperature at the top and the same number of cells with crystals. Both need about 26 times more steps than 100 Pa s. This is why the constant is the default. Use the law when the place where the crystals end up, or the time at which the mantle freezes, matters.
+In this hot column the law and a constant of 0.02 Pa s give the same temperature at the top and the same number of cells with crystals. Both need about 26 times as many steps as 100 Pa s. This is why the constant is the default.
+
+The cost depends on the run. In a whole planet of 1 Earth mass that cools under an atmosphere in [PROTEUS](https://proteus-framework.org/PROTEUS/), from 95 to 45 % melt, the law and 100 Pa s need nearly the same number of steps.
+
+Use the law when the place where the crystals end up, or the time at which the mantle freezes, matters.
 
 ## Try it
 
