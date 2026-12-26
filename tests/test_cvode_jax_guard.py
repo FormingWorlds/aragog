@@ -96,8 +96,8 @@ def test_fresh_probes_and_a_positive_floor(dispatch):
         np.testing.assert_array_equal(J, np.diag([1, 0, 1, 1, 1, 1]))
     assert info['local_jac'] and len(dispatch) == 2
     assert not np.array_equal(dispatch[0][1], dispatch[1][1])
-    limit = np.asarray(dispatch[0][2][2])
-    np.testing.assert_allclose(limit[[0, 1]], [3e-6, 1e-30 * Julian_year], rtol=1e-14, atol=0)
+    _, _, (_, _, limit) = dispatch[0]
+    np.testing.assert_allclose(limit[:2], [3e-6, 1e-30 * Julian_year], rtol=1e-14, atol=0)
 
 
 @pytest.mark.parametrize('bad', [np.nan, np.inf, -np.inf])
@@ -214,7 +214,8 @@ def test_floor_scales_with_the_reference_time(dispatch, monkeypatch, seconds):
     y, J = np.ones(6), np.empty((6, 6))
     _, jac, info = _build_factory(y, None, seconds / Julian_year, np.zeros(6), 'quasi_steady')
     assert jac(1e-31, y, None, J) == 0 and info['local_jac']
-    floor = float(dispatch[0][2][2][2]) / seconds
+    _, _, (_, _, limit) = dispatch[0]
+    floor = float(limit[2]) / seconds  # limit of the rate with the distant derivative
     assert 0 < floor * 4000 * Julian_year <= 1e-6
     assert floor == pytest.approx(1e-30, rel=1e-14, abs=0)
     assert jac(100 * floor, y, None, J) == 0 and not info['local_jac']

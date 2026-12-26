@@ -37,7 +37,8 @@ S_REF = 3e3  # reference entropy [J/kg/K]
 TOL = 1e-12  # of the largest entry of the row
 # Independent phase fractions can amplify round-off in the derivative of thermal expansivity.
 ROUGH_TOL = 1e-7
-SMOOTH_TOL = {
+PROFILE_TOL = {
+    'independent phases': ROUGH_TOL,
     # On the liquidus the slope of the smoothed clamp of the thermal expansivity cancels.
     'liquidus': 1e-10,
     'above the liquidus': 1e-10,
@@ -318,39 +319,27 @@ def test_any_profile_passes_the_check(melt, slope):
     assert info['local_jac'] and np.isfinite(J).all()
 
 
-def test_independent_phase_fractions_on_a_fine_mesh():
-    """Across abrupt phase changes the local derivative still agrees with the full matrix."""
+@pytest.mark.parametrize('profile', PROFILE_TOL)
+def test_profiles_on_a_fine_mesh(profile):
+    """Across abrupt phase changes, on the liquidus and on a ramp over all entropies of the tables,
+    the rows agree within the round-off of the derivatives of the equation of state, and the
+    local form stays on."""
     n = 320
     jac, info, dense = _mixing_jacobian(n)
-    eos, mesh = entropy_eos_jax(), make_mesh(N=n)
-    low = np.asarray(eos.solidus_entropy(mesh.P_stag))
-    high = np.asarray(eos.liquidus_entropy(mesh.P_stag))
-    fraction = np.random.default_rng(42).uniform(-0.4, 1.4, n)
-    y = _states('energy_balance', n)['solid']
-    y[:n] = (low + fraction * (high - low)) / S_REF
-    reference = dense(y)
-    assert np.isfinite(reference).all() and np.any(reference)
-    assert _row_error(_call(jac, y), reference).max() <= ROUGH_TOL
-    assert info['local_jac']
-
-
-@pytest.mark.parametrize('profile', SMOOTH_TOL)
-def test_smooth_profiles_on_a_fine_mesh(profile):
-    """On the liquidus and on a ramp over all entropies of the tables, the rows agree within the
-    round-off of the derivatives of the equation of state, and the local form stays on."""
-    n = 320
-    jac, info, dense = _mixing_jacobian(n)
-    eos = entropy_eos_jax()
-    liquidus = np.asarray(eos.liquidus_entropy(make_mesh(N=n).P_stag))
+    eos, pressure = entropy_eos_jax(), make_mesh(N=n).P_stag
+    solidus = np.asarray(eos.solidus_entropy(pressure))
+    liquidus = np.asarray(eos.liquidus_entropy(pressure))
+    melt = np.random.default_rng(42).uniform(-0.4, 1.4, n)
     y = _states('energy_balance', n)['solid']
     y[:n] = {
+        'independent phases': solidus + melt * (liquidus - solidus),
         'liquidus': liquidus,
         'above the liquidus': np.nextafter(liquidus, np.inf),
         'table range': np.linspace(eos.S_min, eos.S_max, n),
     }[profile] / S_REF
     reference = dense(y)
     assert np.isfinite(reference).all() and np.any(reference)
-    assert _row_error(_call(jac, y), reference).max() <= SMOOTH_TOL[profile]
+    assert _row_error(_call(jac, y), reference).max() <= PROFILE_TOL[profile]
     assert info['local_jac']
 
 
