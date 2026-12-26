@@ -32,7 +32,8 @@ This page summarises the points of agreement and divergence and gives guidance o
 
 SPIDER's `main.c:86-95` registers `TSSUNDIALS` with a dense linear solver but does not register an analytic RHS Jacobian.
 The Newton iteration inside CVODE therefore builds the Jacobian by finite difference at every refresh, with cost $O(N)$ RHS evaluations per build for an $N$-cell mesh.
-Aragog's default path registers a JAX-traced analytic Jacobian via `jax.jacrev`; the cost of one Jacobian build collapses to a single backward pass over the same JAX RHS, irrespective of $N$.
+Aragog's default path registers an analytic Jacobian that JAX derives from the same right-hand side.
+[3 to 5 forward products](jax_jacobian_factory.md#how-the-jacobian-is-built) give the matrix for any $N$; with a sub-grid lid or a stratified core, reverse-mode differentiation needs 1 pass per state.
 
 Where this matters in practice is at the rheological transition.
 The mushy-band fluxes $j_\mathrm{grav}$, $F_\mathrm{mix}$, and the smoothing weight $\mathrm{smth}(\phi)$ are highly non-linear in $S$ on a narrow band around the solidus and liquidus.

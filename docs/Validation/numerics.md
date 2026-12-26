@@ -700,7 +700,7 @@ In this section $x = -\partial S/\partial r$, and $a$ is the factor of the invis
 - a stable face ($x \le 0$) has $\kappa_h = \kappa_c = 0$ exactly, with the floor on;
 - the slope of the convective flux at $x = 0^+$ falls to 0 with $x$, so the flux is continuously differentiable at the onset;
 - from $x = w$ on, $\kappa_h$ and $\kappa_c$ are the hard-switch values times $(x/(x + w))^{p}$, with $p = 1/2$ on the inviscid and 1 on the viscous branch, on the JAX and on the NumPy path;
-- the reverse-mode Jacobian of $\kappa_c$, as CVODE uses it, equals a central difference inside and next to the ramp.
+- the derivative of $\kappa_c$ by automatic differentiation equals a central difference inside and next to the ramp.
 
 **How we know the right answer.** The closed form of the law, written out in the test with its own drive and weight functions, gives every value. On the inviscid branch $\kappa_h = a\,d^{1/2}$, so $\kappa_h/\kappa_{h,0} = (x/(x+w))^{1/2}$; on the viscous branch $\kappa_h$ is proportional to the drive, so the ratio is $x/(x+w)$. Both differ from 1 by at most $w/x$.
 

@@ -1,6 +1,6 @@
 # `aragog.jax`
 
-The `aragog.jax` package contains JAX-traceable replicas of the EOS, phase evaluator, and dSdt right-hand side. They are used to build an analytic Jacobian via `jax.jacrev` and feed it to SUNDIALS CVODE through the registered factory in `aragog.solver.cvode_jax`.
+The `aragog.jax` package contains JAX-traceable replicas of the EOS, phase evaluator, and dSdt right-hand side. They are used to build an [analytic Jacobian](../../Explanations/jax_jacobian_factory.md#how-the-jacobian-is-built) and feed it to SUNDIALS CVODE through the registered factory in `aragog.solver.cvode_jax`.
 
 Every solve imports this package, through `aragog.jax.nondim`, so JAX and equinox are core dependencies. The numpy path in `aragog.solver.entropy_state` remains the reference implementation and is exercised by the standalone tests; both must agree to numerical precision (see [first-principles verification](../../Validation/numerics.md)).
 
@@ -42,7 +42,7 @@ Phase-aware property evaluation and flux assembly. `evaluate_phase` performs the
 
 ## `aragog.jax.solver`
 
-Standalone JAX solve path used by the verification suite. The production path uses CVODE driven by `aragog.solver.entropy_solver` and only borrows the Jacobian from `jax.jacrev`; this module's `solve_entropy` is kept for parity tests and gradient-based sensitivity studies.
+Standalone JAX solve path used by the verification suite. The production path uses CVODE driven by `aragog.solver.entropy_solver` and only borrows the right-hand side and its Jacobian from JAX; this module's `solve_entropy` is kept for parity tests and gradient-based sensitivity studies.
 
 ::: aragog.jax.solver
     options:

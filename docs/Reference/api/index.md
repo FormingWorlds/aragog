@@ -46,7 +46,7 @@ The legacy single/mixed/composite phase evaluator stack and the temperature-base
 
 ### JAX backend
 
-- [`aragog.jax`](aragog.jax.md) — JAX-traceable replicas of the EOS, phase evaluator, and dSdt RHS, used to build analytic Jacobians via `jax.jacrev`. Every solve imports it, through `aragog.jax.nondim`. See the [CVODE+JAX explanation](../../Explanations/cvode_jax.md) for when to opt in.
+- [`aragog.jax`](aragog.jax.md) — JAX-traceable replicas of the EOS, phase evaluator, and dSdt RHS, used to build analytic Jacobians. Every solve imports it, through `aragog.jax.nondim`. See the [CVODE+JAX explanation](../../Explanations/cvode_jax.md) for when to opt in.
 
 ### Separation flux
 

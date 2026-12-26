@@ -14,12 +14,48 @@ This page explains why the factory is the unit of separation and what its conseq
 - the bound `BoundaryParams`,
 - the radiogenic + tidal heating closures,
 
-and returns a tuple `(rhs, jac)`:
+and returns a tuple `(rhs, jac, info)`:
 
-- `rhs(t, y)` evaluates $dS/dt$ for a given state,
-- `jac(t, y)` evaluates $\partial(dS/dt)/\partial y$ via `jax.jacrev`.
+- `rhs(t, y, ydot)` writes the rate of each state into `ydot`,
+- `jac(t, y, fy, J)` writes the derivative of each rate with respect to each state into the full matrix `J`,
+- `info` is a dict of diagnostics, such as the number of calls.
 
-Both callables are JAX `pure_callback`-wrapped JITted functions. CVODE calls them like any other RHS / Jacobian; it never sees the JAX layer directly.
+Both callables run compiled JAX programs. CVODE calls them like any other right-hand side and Jacobian; it never sees the JAX layer directly.
+
+## How the Jacobian is built
+
+How does the solver get a matrix of 320 by 320 derivatives without 320 derivative passes? Most of its entries are 0, because a cell exchanges heat only through its 2 faces. The solver therefore computes many columns at once, with 3 to 5 passes for any number of cells. One more pass checks the matrix.
+
+### Columns that share a pass
+
+A forward product is the derivative of all rates along one direction in state space. It costs a few evaluations of the right-hand side. Along the direction of 1 state it gives 1 column of the Jacobian. Along the sum of several states it gives the sum of their columns. If no rate depends on 2 of these states, each entry of the sum belongs to exactly 1 column, so nothing is lost[^cite-gebremedhin2008].
+
+The entropy of cell $i$ changes the rates of cells $i-1$, $i$ and $i+1$. So every third cell can share a pass, and 3 passes cover a column of any length. The states of the core boundary change this at the lowest cell only:
+
+| `core_bc` | States after the $N$ cells | What the lowest cell and the core states depend on | Passes |
+|---|---|---|---|
+| `quasi_steady` | none | the 2 lowest cells | 3 |
+| `energy_balance` | the entropy gradient at the core-mantle boundary (CMB) | the 2 lowest cells and the gradient | 3 |
+| `core_module` | the gradient and the core temperature | the 2 lowest cells, the top cell and both core states | 5 |
+
+With `core_module` the CMB flux takes a critical Rayleigh number that depends on the temperature difference across the mantle. The temperature of the top cell sets this difference, so the top cell reaches the lowest rates and needs a pass of its own.
+
+`_local_support` in `aragog.solver.cvode_jax` is the only place that holds these dependencies. A new term that couples other cells must be added there.
+
+### The check in every call
+
+A term that couples distant cells but is missing in `_local_support` would give a wrong matrix. Each call therefore takes 1 more forward product, of the complete right-hand side along a random direction $v$, and compares it with the matrix times $v$. For each rate the 2 numbers must agree within $10^{-6}$ of the largest entry of its row (`JAC_CHECK_TOL`). Round-off alone gives at most $7 \times 10^{-9}$ of the row, on random entropy profiles with 320 cells, so it does not trigger the check.
+
+- **The difference is too large.** A rate depends on a distant state. The solver replaces the matrix by the dense one in the same call, keeps the dense form until the end of the solve and logs 1 warning that names the rate.
+- **The state holds a NaN or an infinity.** CVODE can try such a state and reject it. The solver takes the dense matrix for this call only, without a warning.
+
+A wrong Jacobian does not change the equations. It makes the Newton iteration of CVODE converge slowly or fail, and the steps get shorter.
+
+### When the matrix is dense
+
+3 options couple many cells, so their Jacobian has no such structure: the sub-grid surface lid, the stably stratified layer of the core (`stratification = true`) and the lid stress law of the solid rheology (`stress_closure_mode = "lid"`). A mesh of fewer than 3 cells has no 3 groups. In these cases `jax.jacrev` builds the dense matrix by reverse-mode differentiation, with 1 pass per rate. JAX compiles this program only when a call needs it.
+
+**Where this is checked.** `tests/test_cvode_jax_local.py` compares the matrix with `jax.jacrev` on molten, mushy, solid and mixed mantles, within $10^{-12}$ of the largest entry of the row, and adds a distant dependence that the check must find.
 
 ## Why a factory and not a method
 
@@ -62,7 +98,9 @@ Bit-parity is the contract that lets the JAX path be the production default with
 A run that hits unexpected divergence under JAX but converges under FD points to a problem in the trace, not in CVODE. Diagnostic loop:
 
 1. Set `use_jax_jacobian = false`, rerun. If it converges, the bug is in the trace.
-2. Add a print of `jac(t, y)` at the failing step to the factory; compare against a numerical Jacobian computed by FD. The trace and FD must match to the tolerance of `jax.jacrev` rounding.
+2. Add a print of `jac(t, y)` at the failing step to the factory; compare against a numerical Jacobian computed by FD. The 2 must agree within the error of the finite difference.
 3. If they do not match, suspect a non-differentiable branch (a tanh switch with too-narrow width, a `where` over a NaN, a JAX-unfriendly clip).
 
 For broader CVODE+JAX rationale and the full integrator dispatch decision tree see [CVODE and JAX](cvode_jax.md). For the actual flux assembly under each path see [Heat transport](heat_transport.md).
+
+[^cite-gebremedhin2008]: A. H. Gebremedhin, A. Pothen, A. Walther, *[Exploiting Sparsity in Jacobian Computation via Coloring and Automatic Differentiation: A Case Study in a Simulated Moving Bed Process](https://doi.org/10.1007/978-3-540-68942-3_29)*, Advances in Automatic Differentiation, 327-338, 2008.

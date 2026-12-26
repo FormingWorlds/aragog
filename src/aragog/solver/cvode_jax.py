@@ -190,9 +190,9 @@ def _bound_forms(core_bc_mode, use_radio, data, consts) -> None:
 
     Notes
     -----
-    The bound covers the 5 CVODE programs of ``_programs``, by the count of input forms. It counts builds: a factory built before a clear and called
-    again compiles once more, and its static arguments then match those of a later equal build
-    by value, not identity. Outside the bound:
+    The bound covers the 5 CVODE programs of ``_programs``, by the count of input forms. It counts
+    builds: a factory built before a clear and called again compiles once more, and its static
+    arguments then match those of a later equal build by value, not identity. Outside the bound:
 
     - the programs of ``aragog.jax.phase.SEPARATION_PROGRAMS``: 1 of each per shape of the mesh
       and of the tables and per value of the static fields of the 3 inputs, such as
@@ -287,7 +287,7 @@ def _dense_jac_program(core_bc_mode, use_radio, held, layout, t_nd, y_nd, *leave
 
 def _is_local(n_cells, lid_params, shell, phase_params) -> bool:
     """Whether each rate depends only on the states of ``_local_support``. The sub-grid lid, the
-    shell of a stratified core and the lid stress law of the solid rheology sum over many cells."""
+    shell of a stratified core and the lid stress law of the solid rheology couple many cells."""
     rheology = getattr(phase_params, 'rheology', None)
     lid_stress = getattr(rheology, 'enabled', False) and rheology.stress_closure_mode == 'lid'
     return n_cells >= 3 and lid_params is None and shell is None and not lid_stress
