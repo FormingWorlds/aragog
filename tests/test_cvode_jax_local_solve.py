@@ -1,9 +1,9 @@
 """A mantle solve on the Jacobian from a few forward products ends as a solve on the dense one.
 
 Module under test: ``aragog.solver.cvode_jax`` in ``EntropySolver.solve``. Invariants: a run without
-a lid or a stratified core never compiles the reverse-mode Jacobian, needs no more Newton
-iterations than the dense form, and ends in the same state within the spread that round-off in the
-start state gives the dense runs.
+a lid or a stratified core compiles only the local Jacobian. The number of Jacobian calls can
+exceed that of the dense run by at most 20%. The final states agree to the tolerance defined
+below from the spread of the dense runs.
 """
 
 from __future__ import annotations

@@ -58,9 +58,8 @@ _JAX_N_EXTRA = {'quasi_steady': 0, 'energy_balance': 1, 'core_module': 2}
 # Module-level counters for JIT tracing events.
 _TRACE_COUNTERS = {'rhs': 0, 'jac': 0, 'dense_jac': 0, 'powers': 0}
 
-# Limit of the check of the local Jacobian: 1e-6 of the largest entry of the row, above the
-# round-off of its products (docs/Explanations/jax_jacobian_factory.md). The floor, a fraction of
-# the largest entry of the matrix, is for a row of zeros.
+# Scale the tolerance by the largest entry of each row. A zero row needs an absolute
+# allowance, scaled by the largest entry of the matrix.
 JAC_CHECK_TOL: float = 1e-6
 JAC_CHECK_FLOOR: float = 1e-30
 
@@ -297,9 +296,10 @@ def _local_support(core_bc_mode, size):
     """The Jacobian entries that can differ from 0, and groups of states that share no rate.
 
     A cell exchanges heat through its 2 faces, so its rate depends on itself and its 2
-    neighbours. The lowest cell and the states of the core boundary (the CMB slope, and T_core of
-    core_module) depend on the 2 lowest cells and on each other. In core_module they also depend
-    on the top cell, whose temperature sets the critical Rayleigh number of the CMB flux.
+    neighbours. Number cells from the base. The basal rates use cells 0 and 1, so the CMB
+    slope can share group 2 with cell 2. In core_module the basal rates can also depend on
+    the top cell via the critical Rayleigh number. Give that cell and the core temperature
+    separate groups.
 
     Parameters
     ----------
@@ -364,25 +364,24 @@ def _jac_program(core_bc_mode, use_radio, held, layout, t_nd, y_nd, probe, *leav
 def _jacobian_form(run, local_jit, dense_jit, size, info):
     """``jacobian(t, y)`` of a factory: the local form while its check holds, else the dense one.
 
-    A finite miss of the check means that a rate depends on a distant state: the factory keeps the
-    dense form from this call on and says so once. A miss that is not finite comes from the state,
-    so only this call takes the dense form.
+    A finite discrepancy above the limit selects the dense form for this and all later calls
+    of this factory. A non-finite input or discrepancy selects it for this call alone.
     """
     rng = np.random.default_rng(0)
 
     def jacobian(t, y):
-        if info['local_jac']:
+        if info['local_jac'] and np.isfinite(t) and np.isfinite(y).all():
             probe = rng.uniform(-1.0, 1.0, size)
             jac, miss, limit = map(np.asarray, run('jac', local_jit, t, y, probe))
-            finite = np.isfinite(miss).all()
+            finite = np.isfinite(miss).all() and np.isfinite(limit).all()
             if finite and (miss <= limit).all():
                 return jac
             if finite:
                 info['local_jac'] = False
                 row = int(np.argmax(miss - limit))
                 logger.warning(
-                    'JAX Jacobian: rate %d of %d depends on a distant state (%.1e, limit %.1e); '
-                    'dense Jacobian from now on',
+                    'JAX Jacobian: check failed for rate %d of %d (%.1e, limit %.1e). '
+                    'Check for a distant state. This factory will use the dense Jacobian.',
                     row, size, miss[row], limit[row],
                 )  # fmt: skip
         return run('dense_jac', dense_jit, t, y)
@@ -760,14 +759,18 @@ def build_jax_rhs_and_jacobian(
     dense_jit = functools.partial(dense_program, *static_args)
 
     labels = {'rhs': 'RHS', 'jac': 'Jacobian', 'dense_jac': 'dense Jacobian'}
+    on_device = False
 
     def run(kind, program, *state):
         """Run ``program``. Its first call puts the traced leaves on the device and logs whether
         it compiled a program or reused one."""
+        nonlocal on_device
         label = labels.get(kind)
         if label is None:
             return program(*state, *leaves)
-        leaves[:] = [jnp.asarray(x) for x in leaves]
+        if not on_device:
+            leaves[:] = [jnp.asarray(x) for x in leaves]
+            on_device = True
         before = _TRACE_COUNTERS[kind]
         out = program(*state, *leaves)
         del labels[kind]
@@ -795,7 +798,8 @@ def build_jax_rhs_and_jacobian(
     def rhs_fn(t_nd, y_nd, ydot_nd):
         """Aragog RHS function: fills ydot in-place."""
         try:
-            ydot_nd[:] = np.asarray(run('rhs', rhs_jit, float(t_nd), jnp.asarray(y_nd)))
+            y = jnp.asarray(y_nd, dtype=jnp.float64)
+            ydot_nd[:] = np.asarray(run('rhs', rhs_jit, float(t_nd), y))
             info['first_rhs_compile_done'] = True
             info['rhs_calls'] += 1
             return 0
@@ -806,7 +810,8 @@ def build_jax_rhs_and_jacobian(
     def jacfn(t_nd, y_nd, fy_nd, J, user_data=None):
         """Aragog Jacobian function: fills J in-place."""
         try:
-            J[...] = np.asarray(jacobian(float(t_nd), jnp.asarray(y_nd)))
+            y = jnp.asarray(y_nd, dtype=jnp.float64)
+            J[...] = np.asarray(jacobian(float(t_nd), y))
             info['first_jac_compile_done'] = True
             info['jac_calls'] += 1
             return 0
