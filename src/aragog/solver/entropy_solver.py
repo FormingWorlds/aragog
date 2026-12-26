@@ -1320,13 +1320,13 @@ def _status_failed(status: int) -> bool:
 
 def warn_melt_viscosity_range(mode: str, pressure: npt.NDArray) -> None:
     """Warn when the law of the melt viscosity is on and ``pressure`` [Pa] exceeds its data."""
-    top = float(np.max(pressure))
-    if mode != 'constant' and top > DATA_PRESSURE_MAX:
+    max_pressure = float(np.max(pressure))
+    if mode != 'constant' and max_pressure > DATA_PRESSURE_MAX:
         logger.warning(
-            'The melt viscosity law rests on data up to %.0f GPa; the mantle reaches %.0f GPa, '
+            'The melt viscosity law rests on data up to %.1f GPa; the mantle reaches %.1f GPa, '
             'so the viscosity there is an extrapolation',
             DATA_PRESSURE_MAX * 1e-9,
-            top * 1e-9,
+            max_pressure * 1e-9,
         )
 
 
@@ -2061,10 +2061,11 @@ class EntropySolver:
             gradient) gives the NumPy RHS after a warning; any other
             exception it raises propagates out of ``solve()``.
         phase_params : PhaseParams, optional
-            The solid rheology, switch width, convective threshold, CMB rule and viscosity
-            option of the melt must agree with the solver. Before initialisation the
-            configuration supplies the onset law and CMB rule. The same checks apply to a factory or RHS
-            that carries ``phase_params``. A mismatch raises ValueError.
+            The solid rheology, switch width, convective threshold, CMB rule and
+            ``melt_viscosity`` must agree with the solver. Before initialisation the
+            configuration supplies the last 4. The same checks apply to a factory or RHS
+            that carries ``phase_params``. A mismatch raises ValueError. With a law of the
+            melt viscosity the RHS must carry them.
         """
         for candidate in (phase_params, factory):
             self._check_jax_factory_rheology(candidate)
@@ -2107,8 +2108,11 @@ class EntropySolver:
                 f'parameters.phase_solid.rheology.enabled=True ({solver_rheo!r})'
             )
 
-    def _check_jax_factory_width(self, candidate) -> None:
-        """Check the onset law, CMB rule and melt viscosity against those used by NumPy."""
+    def _check_jax_factory_width(self, candidate, *, require_law: bool = False) -> None:
+        """Check the onset law, CMB rule and melt viscosity against those used by NumPy.
+
+        With ``require_law`` a candidate that hides its melt viscosity fails while a law is on.
+        """
         params = getattr(candidate, 'phase_params', candidate)
         if params is None:
             return
@@ -2117,15 +2121,23 @@ class EntropySolver:
             threshold = self.state._convective_threshold
             inner_bc = self._inner_bc_kind
             copy_cmb = self.state._cmb_from_node_1
+            melt_viscosity = self.state.phase_basic._melt_viscosity
         else:  # A factory can be registered before initialize().
             width = self.parameters.energy.mlt_switch_width
             threshold = self.parameters.energy.convective_threshold
             inner_bc = self.parameters.boundary_conditions.inner_boundary_condition
             copy_cmb = inner_bc in (2, 3)
+            melt_viscosity = self.parameters.phase_mixed.melt_viscosity
+        hidden = getattr(params, 'melt_viscosity', None) is None
+        if require_law and hidden and melt_viscosity != 'constant':
+            raise ValueError(
+                'JAX CVODE factory rhs_fn does not expose PhaseParams.melt_viscosity while the '
+                f'solver value is {melt_viscosity!r}'
+            )
         for name, expected in (
             ('mlt_switch_width', width),
             ('convective_threshold', threshold),
-            ('melt_viscosity', self.parameters.phase_mixed.melt_viscosity),
+            ('melt_viscosity', melt_viscosity),
         ):
             actual = getattr(params, name, None)
             if actual is not None and actual != expected:
@@ -6575,7 +6587,7 @@ class EntropySolver:
                     self._check_jax_factory_rheology(
                         cvode_rhs_override, require_when_enabled=True
                     )
-                    self._check_jax_factory_width(cvode_rhs_override)
+                    self._check_jax_factory_width(cvode_rhs_override, require_law=True)
                     if bool(self._n_lid) != bool(getattr(cvode_rhs_override, 'lid', False)):
                         raise ValueError(
                             'JAX CVODE factory: its right-hand side and the solver disagree '

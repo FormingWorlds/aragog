@@ -2,21 +2,23 @@
 
 ``log10_melt_viscosity`` holds the only copy of the law. Both codes and PROTEUS call it. The
 page ``docs/Explanations/melt_viscosity.md`` gives its sources and its limits.
+``MELT_VISCOSITY_LAWS`` lists the laws that the option ``melt_viscosity`` can select.
 """
 
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 from typing import Any
 
 import numpy as np
 
-# Allowed melt_viscosity modes and default, imported by every site that takes the option.
-MELT_VISCOSITY_MODES: tuple[str, str] = ('constant', 'mgsio3')
+from aragog.rheology import _require_x64_if_jax
+
 MELT_VISCOSITY_DEFAULT: str = 'constant'
 
 TEMPERATURE_MIN = 1400.0  # [K] below it the law keeps its value: it has a pole at 1000 K
-DATA_PRESSURE_MAX = 1160.0e9  # [Pa] highest pressure of the simulated states behind the law
+DATA_PRESSURE_MAX = 1160.0e9  # [Pa] highest pressure of the simulated states, rounded
 
 # Fit to 91 states of liquid MgSiO3 (Luo et al. 2021; Luo and Deng 2025); eta in Pa s.
 _A = (-8.1295, -0.36216, 0.34437)
@@ -37,8 +39,9 @@ def check_melt_viscosity(value: Any, const_properties: bool = False) -> None:
         Whether the constant-property mode is on. Its viscosity is ``const_log10visc``, so the
         law would have no effect.
     """
-    if value not in MELT_VISCOSITY_MODES:
-        raise ValueError(f'melt_viscosity must be one of {MELT_VISCOSITY_MODES}, got {value!r}')
+    modes = ('constant', *MELT_VISCOSITY_LAWS)
+    if not isinstance(value, str) or value not in modes:
+        raise ValueError(f'melt_viscosity must be one of {modes}, got {value!r}')
     if const_properties and value != 'constant':
         raise ValueError(
             f'melt_viscosity = {value!r} has no effect with const_properties, which takes the '
@@ -59,7 +62,7 @@ def log10_melt_viscosity(temperature: Any, pressure: Any, xp: Any = np) -> Any:
     pressure : float or array
         Pressure [Pa]. A negative value counts as 0.
     xp : module
-        ``numpy`` (default) or ``jax.numpy``.
+        ``numpy`` (default) or ``jax.numpy``; JAX needs 64-bit precision.
 
     Returns
     -------
@@ -71,9 +74,14 @@ def log10_melt_viscosity(temperature: Any, pressure: Any, xp: Any = np) -> Any:
     The fit has 91 simulated states, 0 to 1160 GPa and 2200 to 14,000 K, and matches them with an
     rms factor of 1.19. The viscosity falls with temperature at every pressure up to 15,000 GPa.
     """
+    _require_x64_if_jax(xp)
     p = xp.maximum(pressure, 0.0) * 1.0e-9
     x = xp.log1p(p / _P_SCALE)
     theta = 1000.0 / (xp.maximum(temperature, TEMPERATURE_MIN) - _T_POLE)
     a = _A[0] + x * (_A[1] + x * _A[2])
     b = _B[0] + x * (_B[1] + x * _B[2]) + _B_LOW_PRESSURE * xp.exp(-p / _P_DECAY)
     return (a + b * theta) / math.log(10.0)
+
+
+# Laws of the option melt_viscosity, each called as law(temperature, pressure, xp=numpy).
+MELT_VISCOSITY_LAWS: dict[str, Callable[..., Any]] = {'mgsio3': log10_melt_viscosity}

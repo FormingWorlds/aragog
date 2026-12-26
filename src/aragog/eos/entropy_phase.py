@@ -30,8 +30,8 @@ from aragog.config.phases import (
 from aragog.eos.entropy import EntropyEOS
 from aragog.rheology_melt import (
     MELT_VISCOSITY_DEFAULT,
+    MELT_VISCOSITY_LAWS,
     check_melt_viscosity,
-    log10_melt_viscosity,
 )
 from aragog.utilities import FloatOrArray, blend_weight, tanh_weight
 
@@ -523,7 +523,8 @@ class EntropyPhaseEvaluator:
         """Viscosity of the melt [Pa s]: the constant, or the law at the P and T of each node."""
         if self._melt_viscosity == 'constant':
             return self._visc_liquid
-        return 10.0 ** log10_melt_viscosity(self._temperature, self.pressure)
+        law = MELT_VISCOSITY_LAWS[self._melt_viscosity]
+        return 10.0 ** law(self._temperature, self.pressure)
 
     def blend_viscosity_with_solid(self, eta_solid: FloatOrArray) -> FloatOrArray:
         """Two-stage log10 blend of ``eta_solid`` with the viscosity of the melt.

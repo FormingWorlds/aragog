@@ -475,8 +475,6 @@ class _PhaseMixedParameters:
     separation_viscosity: str = SEPARATION_VISCOSITY_DEFAULT
     # Buoyancy of the separation velocity: "mixture" (default) or "solid".
     separation_buoyancy: str = SEPARATION_BUOYANCY_DEFAULT
-    # Viscosity of the melt: "constant" (phase_liquid.viscosity, default) or "mgsio3".
-    melt_viscosity: str = MELT_VISCOSITY_DEFAULT
     # Mushy-zone Cp blending mode: "latent" (SPIDER parity, default) or
     # "linear". Consumed by EntropyPhaseEvaluator via getattr fall-back,
     # but accepting it here lets the documented [phase_mixed] cp_blend
@@ -491,6 +489,8 @@ class _PhaseMixedParameters:
     const_log10visc: float = 2.0
     const_T_ref: float = 3500.0
     const_S_ref: float = 3000.0
+    # Viscosity of the melt: "constant" (phase_liquid.viscosity, default) or "mgsio3".
+    melt_viscosity: str = MELT_VISCOSITY_DEFAULT
 
     def __post_init__(self):
         check_matprop_smooth_width(self.matprop_smooth_width)

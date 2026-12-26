@@ -45,8 +45,8 @@ from aragog.jax.eos import EntropyEOS_JAX
 from aragog.mesh import top_node_entropy
 from aragog.rheology_melt import (
     MELT_VISCOSITY_DEFAULT,
+    MELT_VISCOSITY_LAWS,
     check_melt_viscosity,
-    log10_melt_viscosity,
 )
 from aragog.utilities import (
     mixing_melt_fraction,
@@ -81,12 +81,12 @@ class PhaseProperties(NamedTuple):
     thermal_conductivity: jax.Array  # [W/m/K]
     latent_heat: jax.Array  # [J/kg]
     solidus_temperature: jax.Array | None = None  # [K]
-    log10_visc_melt: jax.Array | None = None  # log10 of the melt viscosity [Pa s]
     eta_diff: jax.Array | None = None  # [Pa s]
     tau_y: jax.Array | None = None  # [Pa]
     smth: jax.Array | None = None  # [-]
     visc_solid_weight: jax.Array | None = None  # [-]
     temperature_slope: jax.Array | None = None  # (dT/dS)_P [K^2 kg/J]
+    log10_visc_melt: jax.Array | None = None  # log10 of the melt viscosity [Pa s]
 
 
 class FluxOutput(NamedTuple):
@@ -333,6 +333,7 @@ class PhaseParams(eqx.Module):
             'melt_viscosity': parameters.phase_mixed.melt_viscosity,
         }
         kwargs.update(overrides)
+        check_melt_viscosity(kwargs['melt_viscosity'], parameters.phase_mixed.const_properties)
         return cls(**kwargs)
 
 
@@ -786,8 +787,9 @@ def evaluate_phase(
     )
     phi = state.melt_fraction
     log10_visc_melt = params.log10_visc_liquid
-    if params.melt_viscosity == 'mgsio3':
-        log10_visc_melt = log10_melt_viscosity(state.temperature, P, xp=jnp)
+    if params.melt_viscosity != 'constant':
+        law = MELT_VISCOSITY_LAWS[params.melt_viscosity]
+        log10_visc_melt = law(state.temperature, P, xp=jnp)
 
     eta_diff = None
     tau_y = None
@@ -842,12 +844,12 @@ def evaluate_phase(
         thermal_conductivity=state.thermal_conductivity,
         latent_heat=state.latent_heat,
         solidus_temperature=state.solidus_temperature,
-        log10_visc_melt=log10_visc_melt,
         eta_diff=eta_diff,
         tau_y=tau_y,
         smth=state.smth,
         temperature_slope=state.temperature_slope,
         visc_solid_weight=visc_solid_weight,
+        log10_visc_melt=log10_visc_melt,
     )
 
 
@@ -876,8 +878,8 @@ def relative_velocity(
     terms (McKenzie 1984); otherwise the buoyancy is against the solid (Abe 1995).
 
     The drag viscosity is set by ``params.separation_viscosity_mixture``:
-    0.0 uses the viscosity of the melt, ``10**log10_visc_melt`` (default: the
-    constant ``params.log10_visc_liquid``), as SPIDER's
+    0.0 uses the viscosity of the melt, ``10**log10_visc_melt`` (with
+    ``melt_viscosity = 'constant'`` it can be left out), as SPIDER's
     ``GetGravitationalHeatFlux``; 1.0 uses the rheological-transition-blended
     mixture ``viscosity`` argument, so settling locks up through the same
     phi_rheo transition that sets the bulk rheology.
@@ -886,6 +888,10 @@ def relative_velocity(
     rho_l = eos._lookup_at_phase_boundary('density', P, 'melt')
     d = params.grain_size
     if log10_visc_melt is None:
+        if params.melt_viscosity != 'constant':
+            raise ValueError(
+                f'melt_viscosity = {params.melt_viscosity!r} needs log10_visc_melt at the nodes'
+            )
         log10_visc_melt = params.log10_visc_liquid
     eta_melt = 10.0**log10_visc_melt
     eta_l = jnp.where(params.separation_viscosity_mixture > 0.5, viscosity, eta_melt)

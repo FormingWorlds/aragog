@@ -201,11 +201,6 @@ class MixedPhaseConfig:
         mixture, McKenzie 1984 Eq. 3.7: a factor ``1 - phi`` on the
         Blake-Kozeny-Carman and Rumpf-Gupte terms) or ``'solid'`` (against
         the solid, Abe 1995 Eq. 40, as SPIDER). Default ``'mixture'``.
-    melt_viscosity : str
-        Viscosity of the melt: ``'constant'`` (default) takes
-        ``phase_liquid.viscosity``; ``'mgsio3'`` takes the law of
-        :func:`aragog.rheology_melt.log10_melt_viscosity` at the pressure and
-        temperature of each node. The law is refused with ``const_properties``.
     cp_blend : str
         Mushy-zone Cp blending mode: ``'latent'`` (SPIDER-parity,
         latent-heat-augmented) or ``'linear'`` (linear blend of
@@ -240,6 +235,11 @@ class MixedPhaseConfig:
     const_S_ref : float
         Reference entropy [J/(kg K)] for the constant-properties
         EOS, paired with ``const_T_ref``.
+    melt_viscosity : str
+        Viscosity of the melt: ``'constant'`` (default) takes
+        ``phase_liquid.viscosity``; ``'mgsio3'`` takes the law of
+        :func:`aragog.rheology_melt.log10_melt_viscosity` at the pressure and
+        temperature of each node. The law is refused with ``const_properties``.
     """
 
     latent_heat_of_fusion: float
@@ -258,10 +258,6 @@ class MixedPhaseConfig:
         default=SEPARATION_BUOYANCY_DEFAULT,
         validator=attrs.validators.in_(SEPARATION_BUOYANCY_MODES),
     )
-    melt_viscosity: str = attrs.field(
-        default=MELT_VISCOSITY_DEFAULT,
-        validator=lambda inst, _attr, value: check_melt_viscosity(value, inst.const_properties),
-    )
     cp_blend: str = 'latent'
     matprop_smooth_width: float = attrs.field(
         default=MATPROP_SMOOTH_WIDTH_DEFAULT,
@@ -275,3 +271,7 @@ class MixedPhaseConfig:
     const_log10visc: float = 2.0
     const_T_ref: float = 3500.0
     const_S_ref: float = 3000.0
+    melt_viscosity: str = attrs.field(
+        default=MELT_VISCOSITY_DEFAULT,
+        validator=lambda inst, _attr, value: check_melt_viscosity(value, inst.const_properties),
+    )
