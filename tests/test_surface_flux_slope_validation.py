@@ -22,7 +22,7 @@ DEPTH = 40e3  # width of the cells [m]
 
 def mean_decay(y):
     """Mean of exp(-y u) over u from 0 to 1."""
-    return -np.expm1(-y) / y
+    return -np.expm1(-y) / y if y else 1.0
 
 
 def layer_factor(x, r):

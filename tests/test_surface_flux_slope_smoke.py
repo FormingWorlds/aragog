@@ -10,10 +10,12 @@ import pytest
 
 from aragog.solver import entropy_solver as es
 
+from .conftest import needs_cvode
 from .surface_flux_cases import YEAR, Column, entropy, write_tables
 
 pytestmark = [pytest.mark.smoke, pytest.mark.timeout(300)]
 
+METHODS = [pytest.param('cvode', marks=needs_cvode), 'radau']
 F, SLOPE, T_REF = 5.0e4, 40.0, 1990.0  # [W/m^2], [W/m^2/K], [K]
 
 
@@ -168,7 +170,7 @@ def test_a_law_in_a_narrow_number_type_keeps_the_surface_temperature(tables, kin
 
 
 @pytest.mark.physics_invariant
-@pytest.mark.parametrize('method', ['cvode', 'radau'])
+@pytest.mark.parametrize('method', METHODS)
 @pytest.mark.parametrize('sign', [1.0, -1.0], ids=['fall', 'rise'])
 def test_the_cap_ends_the_call_where_the_surface_has_changed_by_it(
     tables, method, sign, caplog
@@ -188,19 +190,25 @@ def test_the_cap_ends_the_call_where_the_surface_has_changed_by_it(
     assert short.dt_actual == pytest.approx(whole / 6.0, rel=1e-12)
 
 
-def test_a_call_that_passes_the_cap_is_refused(tables, monkeypatch):
-    """The end state is checked against the cap: a root that never fires ends in an error, not in
-    a step that is too long."""
+@needs_cvode
+@pytest.mark.parametrize('late', [None, 30.0], ids=['no_root', 'root_of_another_cap'])
+def test_a_call_that_passes_the_cap_is_refused(tables, monkeypatch, late):
+    """The end state is checked against the cap: where the stop is missed, or another cap stops the
+    call ``late`` [K] after it, the call ends in an error and not in a step that is too long."""
     column = Column(tables)
     column.energy.surface_temperature_step_cap = 30.0
     whole = 90.0 * column.C[-1] / F / YEAR
     column.call(column.layer(2000.0), F, whole / 6.0)
     accepted = column.solver.solution
-    monkeypatch.setattr(
-        es._PhiCapRootFunction,
-        'evaluate',
-        lambda self, t, y, g, userdata=None: g.fill(1.0) or 0,
-    )
+    margin = es._PhiCapRootFunction.evaluate
+
+    def missed(self, t, y, g, userdata=None):
+        margin(self, t, y, g)
+        g[0] = 1.0 if late is None else g[0] + late
+        self.binding_cap = 'phi'
+        return 0
+
+    monkeypatch.setattr(es._PhiCapRootFunction, 'evaluate', missed)
     with pytest.raises(RuntimeError, match='surface_temperature_step_cap'):
         column.call(column.layer(2000.0), F, whole)
     assert column.solver.solution is accepted
@@ -218,7 +226,7 @@ def test_the_cap_needs_the_entropies_of_the_cells(tables):
     assert column.call(column.layer(2000.0), F, 1.0).dt_actual == pytest.approx(1.0)
 
 
-@pytest.mark.parametrize('method', ['cvode', 'radau'])
+@pytest.mark.parametrize('method', METHODS)
 def test_the_cap_holds_at_a_great_age(tables, method):
     """At 1e10 yr, a 1e-4 yr timing error shifts the stop by about 0.16 K at F * YEAR / C."""
     column = Column(tables, depth=250.0, rtol=1e-8)
@@ -230,7 +238,7 @@ def test_the_cap_holds_at_a_great_age(tables, method):
     assert column.T[-1] == pytest.approx(1970.0, abs=0.3)
 
 
-@pytest.mark.parametrize('method', ['cvode', 'radau'])
+@pytest.mark.parametrize('method', METHODS)
 def test_a_stop_that_takes_no_time_is_refused(tables, method):
     """At 1e10 yr a layer of 1 m passes the cap in less time than the age resolves. The call would
     return a colder mantle at its own start time, so it fails and keeps the last solution."""
@@ -255,6 +263,7 @@ def test_a_factory_with_a_lid_refuses_the_slope(tables):
 
 
 @pytest.mark.physics_invariant
+@needs_cvode
 @pytest.mark.parametrize('fall, limit', [(0.1, 0.01), (10.0, 1e-3), (100.0, 1e-3)])
 def test_the_heat_of_a_call_at_the_tolerance_of_a_coupled_run(tables, fall, limit):
     """Mean flux [W/m^2] and temperature [K] after x response times at rtol = 1e-8."""

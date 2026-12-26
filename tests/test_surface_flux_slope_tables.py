@@ -30,7 +30,7 @@ def calls():
 
     from aragog.solver.cvode_jax import build_jax_rhs_and_jacobian
 
-    done, built = {}, []
+    done, built = {}, []  # each call, and the JAX right-hand sides
     for path in ('numpy', 'jax'):
         s = _solver(0.8, solver_method='cvode', use_jax_jacobian=path == 'jax', end_time=1000.0)
         bc = s.parameters.boundary_conditions
@@ -48,10 +48,11 @@ def calls():
             )
 
             def factory(scales, mode, args=args, boundary=boundary, n=s._n_stag):
-                built.append(mode)
-                return build_jax_rhs_and_jacobian(
+                pair = build_jax_rhs_and_jacobian(
                     *args[:3], boundary, np.zeros(n), scales, mode
                 )[:2]
+                built.append((scales, pair[0]))
+                return pair
 
             s.set_jax_cvode_factory(factory)
         phi = np.ravel(s.entropy_eos.melt_fraction(s._P_stag_flat, s._S0[: s._n_stag]))
@@ -60,6 +61,7 @@ def calls():
         s.solve()
         assert len(built) == (path == 'jax')
         done[path] = s, s.get_state(), T_0
+    done['rhs'] = built[0]
     return done
 
 
@@ -90,6 +92,28 @@ def test_both_right_hand_sides_give_the_same_mushy_call(calls):
     (a, out_a, _), (b, out_b, _) = calls['numpy'], calls['jax']
     assert out_a.dt_actual == pytest.approx(out_b.dt_actual, rel=1e-4)
     np.testing.assert_allclose(a.solution.y[:, -1], b.solution.y[:, -1], rtol=1e-6, atol=1e-6)
+
+
+@needs_cvode
+@pytest.mark.physics_invariant
+def test_the_jax_rate_of_the_top_cell_holds_the_line(calls):
+    """20 K above the reference temperature the JAX rate of the top cell equals the NumPy rate with
+    the slope, and differs from the rate under the held flux by the heat of the slope."""
+    s, _, T_0 = calls['numpy']
+    scales, rhs = calls['rhs']
+    y, rate = s.solution.y[:, -1], np.empty(s.solution.y.shape[0])
+    assert rhs(0.0, y / scales.state_scale, rate) == 0
+    top = s._n_stag - 1
+    law = np.ravel(s._dSdt_single(0.0, y))[top]
+    assert (rate / scales.rhs_scale)[top] == pytest.approx(law, rel=1e-6)
+    bc = s.parameters.boundary_conditions
+    slope, bc.surface_flux_slope = bc.surface_flux_slope, 0.0
+    held = np.ravel(s._dSdt_single(0.0, y))[top]
+    bc.surface_flux_slope = slope
+    area = 4.0 * np.pi * float(np.ravel(s.evaluator.mesh.basic.radii)[-1]) ** 2
+    heat = slope * (surface(s, y) - T_0) * area * YEAR  # [J/yr]
+    T_top = s.entropy_eos.temperature(s._P_stag_flat, y[: top + 1])[top]
+    assert held - law == pytest.approx(heat / (s._mass_flat[top] * T_top), rel=1e-6)
 
 
 def test_a_call_refuses_the_law_and_the_cap_under_a_lid():
