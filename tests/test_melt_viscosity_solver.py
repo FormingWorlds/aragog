@@ -98,19 +98,42 @@ def test_the_viscosity_of_molten_nodes_is_the_law_at_the_node():
 
 def test_jax_parameters_with_the_other_option_are_refused():
     """A JAX right-hand side whose parameters hold another viscosity option than the solver is
-    refused, as its solve would use another law than the output; one with the same passes."""
+    refused, as its solve would use another law than the output; one with the same passes. The
+    option of the solver is that of its evaluators, also when the configuration changes later."""
     s, other = _solver('mgsio3'), _solver('constant')
     s._check_jax_factory_width(_factory_rhs(s, None)[0])
     with pytest.raises(ValueError, match='melt_viscosity'):
         s._check_jax_factory_width(_factory_rhs(other, None)[0])
+    other.parameters.phase_mixed = replace(
+        other.parameters.phase_mixed, melt_viscosity='mgsio3'
+    )
+    with pytest.raises(ValueError, match='melt_viscosity'):
+        other._check_jax_factory_width(_factory_rhs(s, None)[0])
+
+
+@needs_cvode
+@pytest.mark.parametrize('mode', ['constant', 'mgsio3'])
+def test_a_right_hand_side_that_hides_its_option_is_refused_with_the_law(mode):
+    """With the law, ``solve`` refuses a JAX right-hand side that does not show its parameters,
+    since it could hold the constant. With 'constant' such a function runs, as before the law."""
+    s, other = _solver(mode), _solver('constant')
+    rhs, jac = _factory_rhs(other, None)[:2]
+    s.set_jax_cvode_factory(lambda *_: (lambda *args: rhs(*args), jac))
+    if mode == 'mgsio3':
+        with pytest.raises(ValueError, match='melt_viscosity'):
+            s.solve()
+    else:
+        s.solve()
+        assert s.get_state().status == 0
 
 
 @needs_cvode
 @pytest.mark.physics_invariant
 def test_a_solve_with_the_law_lies_between_its_smallest_and_largest_constant():
     """In a mush of 80 % melt the melt rises for 20 yr. With the law, the difference in entropy
-    between the top and the bottom half ends between those of the runs with the smallest and the
-    largest viscosity that the law gives in the column; 100 Pa s ends outside of this range."""
+    between the upper and the lower half (without the top cell, which cools to space) ends between
+    those of the runs with the smallest and the largest viscosity that the law gives at the nodes
+    of the column; 100 Pa s ends outside of this range."""
 
     def final(mode, viscosity=100.0):
         s = _solver(mode, viscosity=viscosity, years=20.0)
@@ -121,10 +144,10 @@ def test_a_solve_with_the_law_lies_between_its_smallest_and_largest_constant():
         assert out.status == 0 and s._cvode_step_powers_batch is not None
         change = out.S_final - start[: s._n_stag]
         half = s._n_stag // 2
-        return float(change[half:-1].mean() - change[:half].mean()), out
+        eta = 10.0 ** log10_melt_viscosity(out.T_basic, s.state.phase_basic.pressure)
+        return float(change[half:-1].mean() - change[:half].mean()), eta
 
-    law, out = final('mgsio3')
-    eta = 10.0 ** log10_melt_viscosity(out.T_basic, np.append(0.0, out.P_stag).max())
+    law, eta = final('mgsio3')
     thin, thick = final('constant', eta.min())[0], final('constant', eta.max())[0]
     assert min(thin, thick) <= law <= max(thin, thick)
     stiff = final('constant', 100.0)[0]

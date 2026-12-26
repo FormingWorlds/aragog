@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import replace
+from functools import partial
 
 import numpy as np
 import pytest
@@ -20,15 +21,18 @@ import pytest
 pytest.importorskip('jax')
 hypothesis = pytest.importorskip('hypothesis')
 
+import jax  # noqa: E402
 import jax.numpy as jnp  # noqa: E402
 from hypothesis import given, settings  # noqa: E402
 from hypothesis import strategies as st  # noqa: E402
 
+from aragog import rheology_melt  # noqa: E402
 from aragog.config.phases import MixedPhaseConfig  # noqa: E402
 from aragog.eos.entropy_phase import EntropyPhaseEvaluator  # noqa: E402
 from aragog.jax.phase import (  # noqa: E402
     PhaseParams,
     blend_viscosity_with_solid_jax,
+    evaluate_phase,
     relative_velocity,
 )
 from aragog.parser import _PhaseMixedParameters  # noqa: E402
@@ -36,6 +40,12 @@ from aragog.rheology_melt import (  # noqa: E402
     DATA_PRESSURE_MAX,
     TEMPERATURE_MIN,
     log10_melt_viscosity,
+)
+from tests.conftest import (  # noqa: E402
+    EOS_DIR,
+    entropy_eos_copy,
+    entropy_eos_jax,
+    needs_eos,
 )
 from tests.test_separation_viscosity_config import (  # noqa: E402
     _build_solver_params,
@@ -67,9 +77,11 @@ MIXED = dict(
 )
 
 
-def _evaluator(phi, temperature, pressure, smth=1.0, **kwargs):
+def _evaluator(phi, temperature, pressure, smth=1.0, *, viscosity_liquid=100.0, **kwargs):
     """A NumPy phase evaluator at a given melt fraction, temperature [K] and pressure [Pa]."""
-    ev = EntropyPhaseEvaluator(_StubPhaseBoundaryEOS(), 10.0, viscosity_liquid=100.0, **kwargs)
+    ev = EntropyPhaseEvaluator(
+        _StubPhaseBoundaryEOS(), 10.0, viscosity_liquid=viscosity_liquid, **kwargs
+    )
     shape = np.broadcast(phi, temperature, pressure, smth).shape or (1,)
     ev.set_pressure(np.broadcast_to(pressure, shape))
     ev._temperature = np.broadcast_to(np.asarray(temperature, float), shape)
@@ -105,17 +117,28 @@ def test_a_hotter_melt_is_always_thinner(pressure, temperature, step):
 
 
 @pytest.mark.physics_invariant
-@given(pressure=PRESSURES, temperature=TEMPERATURES)
+@given(column=st.lists(st.tuples(TEMPERATURES, PRESSURES), min_size=2, max_size=5))
 @settings(deadline=None, max_examples=300)
-def test_both_codes_give_the_same_viscosity(pressure, temperature):
-    """NumPy and JAX agree to 1e-12 in the decimal logarithm of the viscosity, for scalars and for
-    a column of nodes."""
-    numpy_value = log10_melt_viscosity(temperature, pressure)
-    assert float(log10_melt_viscosity(temperature, pressure, xp=jnp)) == pytest.approx(
-        numpy_value, abs=1e-12
+def test_both_codes_give_the_same_viscosity(column):
+    """NumPy and JAX agree to 1e-12 in the decimal logarithm of the viscosity for a column of
+    nodes with different temperatures and pressures, and each node has the value of a scalar
+    call."""
+    T, P = np.array(column).T
+    in_numpy = log10_melt_viscosity(T, P)
+    in_jax = log10_melt_viscosity(jnp.asarray(T), jnp.asarray(P), xp=jnp)
+    np.testing.assert_allclose(np.asarray(in_jax), in_numpy, rtol=0.0, atol=1e-12)
+    np.testing.assert_allclose(
+        [log10_melt_viscosity(t, p) for t, p in column], in_numpy, rtol=0.0, atol=1e-12
     )
-    column = log10_melt_viscosity(np.full(3, temperature), np.full(3, pressure))
-    np.testing.assert_array_equal(column, np.full(3, numpy_value))
+
+
+def test_jax_with_single_precision_is_refused():
+    """Without 64-bit arithmetic JAX would miss the NumPy value by 1e-7 or more, so the law
+    refuses it; NumPy needs no such setting."""
+    with jax.enable_x64(False):
+        with pytest.raises(RuntimeError, match='64-bit'):
+            log10_melt_viscosity(3000.0, 0.0, xp=jnp)
+        assert 10.0 ** log10_melt_viscosity(3000.0, 0.0) == pytest.approx(0.0072673, rel=5e-5)
 
 
 @pytest.mark.parametrize('xp', [np, jnp], ids=['numpy', 'jax'])
@@ -163,8 +186,7 @@ def test_the_blend_of_melt_and_solid_uses_the_viscosity_at_the_node(
     pressure and temperature of the node, in both codes; the configured constant has no effect."""
     law = _evaluator(phi, temperature, pressure, smth, melt_viscosity='mgsio3')
     at_node = 10.0 ** log10_melt_viscosity(temperature, pressure)
-    fixed = _evaluator(phi, temperature, pressure, smth)
-    fixed._visc_liquid = at_node
+    fixed = _evaluator(phi, temperature, pressure, smth, viscosity_liquid=at_node)
     expected = fixed.blend_viscosity_with_solid(10.0**log10_solid)
     value = law.blend_viscosity_with_solid(10.0**log10_solid)
     np.testing.assert_allclose(value, expected, rtol=1e-11)
@@ -207,18 +229,60 @@ def test_the_separation_drag_follows_the_law(drag):
     assert speed[0] > 0.0
 
 
-def _sites():
-    """Each place that takes the option, as a function of its value."""
-    config = {k: v for k, v in MIXED.items()}
-    return {
-        'evaluator': lambda v: EntropyPhaseEvaluator(None, 10.0, melt_viscosity=v),
-        'jax parameters': lambda v: PhaseParams(melt_viscosity=v),
-        'parser': lambda v: _PhaseMixedParameters(**config, melt_viscosity=v),
-        'configuration class': lambda v: MixedPhaseConfig(**config, melt_viscosity=v),
-    }
+def test_the_law_needs_the_viscosity_of_the_node_in_the_separation_speed():
+    """With the law, a separation speed without the viscosity of the melt at the nodes is refused:
+    the constant of the configuration would give a speed that is wrong by orders of magnitude.
+    With 'constant' the argument stays optional and gives the same speed."""
+    node = dict(
+        P=jnp.full(2, 1.0e9),
+        density=jnp.full(2, 4000.0),
+        melt_fraction=jnp.full(2, 0.5),
+        gravity=10.0,
+        viscosity=jnp.full(2, 1.0e3),
+    )
+    with pytest.raises(ValueError, match='log10_visc_melt'):
+        relative_velocity(_StubJaxEOS(), PhaseParams(melt_viscosity='mgsio3'), **node)
+    constant = PhaseParams(viscosity_liquid=100.0)
+    speed = relative_velocity(_StubJaxEOS(), constant, **node)
+    np.testing.assert_array_equal(
+        speed, relative_velocity(_StubJaxEOS(), constant, **node, log10_visc_melt=2.0)
+    )
+    assert np.all(np.asarray(speed) > 0.0)
 
 
-@pytest.mark.parametrize('site', _sites())
+@needs_eos
+@pytest.mark.physics_invariant
+def test_a_registered_law_acts_in_both_codes(monkeypatch):
+    """A law that joins ``MELT_VISCOSITY_LAWS`` sets the viscosity of clear melt in the NumPy and
+    in the JAX evaluator. Here it is 7 Pa s everywhere, which is neither the constant nor MgSiO3."""
+    monkeypatch.setitem(
+        rheology_melt.MELT_VISCOSITY_LAWS,
+        'seven',
+        lambda temperature, pressure, xp=np: xp.full_like(temperature, np.log10(7.0)),
+    )
+    eos = entropy_eos_copy(EOS_DIR)
+    P = np.full(2, 5.0e10)
+    S = np.asarray(eos.liquidus_entropy(P)) + np.array([300.0, 400.0])
+    ev = EntropyPhaseEvaluator(eos, 10.0, viscosity_liquid=100.0, melt_viscosity='seven')
+    ev.set_pressure(P)
+    ev.set_entropy(S)
+    ev.update()
+    np.testing.assert_allclose(ev.viscosity(), 7.0, rtol=1e-10)
+    params = PhaseParams(viscosity_liquid=100.0, melt_viscosity='seven')
+    in_jax = evaluate_phase(entropy_eos_jax(), params, jnp.asarray(P), jnp.asarray(S))
+    np.testing.assert_allclose(np.asarray(in_jax.viscosity), 7.0, rtol=1e-10)
+
+
+# Each place that takes the option; the evaluator keeps it in a private attribute.
+SITES = {
+    'evaluator': partial(EntropyPhaseEvaluator, None, 10.0),
+    'jax parameters': PhaseParams,
+    'parser': partial(_PhaseMixedParameters, **MIXED),
+    'configuration class': partial(MixedPhaseConfig, **MIXED),
+}
+
+
+@pytest.mark.parametrize('site', SITES)
 @given(
     value=st.one_of(
         st.text(max_size=12),
@@ -228,47 +292,49 @@ def _sites():
         st.floats(),
         st.binary(max_size=3),
         st.lists(st.just('mgsio3'), max_size=2),
-    ).filter(lambda v: v not in ('constant', 'mgsio3'))
+        st.lists(st.sampled_from(['constant', 'mgsio3']), max_size=2).map(np.array),
+        st.sampled_from(['constant', 'mgsio3']).map(np.array),
+    ).filter(lambda v: not isinstance(v, str) or v not in ('constant', 'mgsio3'))
 )
 @settings(deadline=None, max_examples=60)
 def test_every_other_value_of_the_option_is_refused(site, value):
-    """Each place that takes ``melt_viscosity`` refuses a value that is not 'constant' or
-    'mgsio3', and names the option."""
+    """Each place that takes ``melt_viscosity`` refuses a value that is not the string 'constant'
+    or 'mgsio3', and names the option. An array that holds one of the 2 strings is refused too:
+    it can change after JAX has compiled the solver with it."""
     with pytest.raises(ValueError, match='melt_viscosity'):
-        _sites()[site](value)
+        SITES[site](melt_viscosity=value)
 
 
-@pytest.mark.parametrize('site', _sites())
+@pytest.mark.parametrize('site', SITES)
 def test_both_values_of_the_option_are_accepted_and_the_constant_is_the_default(site):
     """'constant' and 'mgsio3' pass at each place, and without the option it is 'constant'."""
-    build = _sites()[site]
-
-    def stored(built):
-        return getattr(built, 'melt_viscosity', None) or built._melt_viscosity
-
-    assert [stored(build(v)) for v in ('constant', 'mgsio3')] == ['constant', 'mgsio3']
-    default = {
-        'evaluator': lambda: EntropyPhaseEvaluator(None, 10.0),
-        'jax parameters': PhaseParams,
-        'parser': lambda: _PhaseMixedParameters(**MIXED),
-        'configuration class': lambda: MixedPhaseConfig(**MIXED),
-    }[site]()
-    assert stored(default) == 'constant'
+    name = '_melt_viscosity' if site == 'evaluator' else 'melt_viscosity'
+    for mode in ('constant', 'mgsio3'):
+        assert getattr(SITES[site](melt_viscosity=mode), name) == mode
+    assert getattr(SITES[site](), name) == 'constant'
 
 
 @pytest.mark.parametrize('site', ['evaluator', 'parser', 'configuration class'])
 def test_the_law_is_refused_with_constant_properties(site):
     """With ``const_properties`` the viscosity is ``const_log10visc``, so the law would have no
     effect: the pair is refused. Each of the 2 settings alone passes."""
-    build = {
-        'evaluator': lambda **kw: EntropyPhaseEvaluator(None, 10.0, **kw),
-        'parser': lambda **kw: _PhaseMixedParameters(**MIXED, **kw),
-        'configuration class': lambda **kw: MixedPhaseConfig(**MIXED, **kw),
-    }[site]
     with pytest.raises(ValueError, match='const_properties'):
-        build(const_properties=True, melt_viscosity='mgsio3')
+        SITES[site](const_properties=True, melt_viscosity='mgsio3')
     for alone in ({'const_properties': True}, {'melt_viscosity': 'mgsio3'}):
-        build(**alone)
+        SITES[site](**alone)
+
+
+def test_an_override_of_the_jax_parameters_meets_the_same_check():
+    """``PhaseParams.from_parameters`` refuses the law as an override on a configuration with
+    constant properties, and accepts it without them."""
+    parameters = _build_solver_params(None)
+    parameters.phase_mixed = replace(parameters.phase_mixed, const_properties=True)
+    with pytest.raises(ValueError, match='const_properties'):
+        PhaseParams.from_parameters(parameters, melt_viscosity='mgsio3')
+    parameters.phase_mixed = replace(parameters.phase_mixed, const_properties=False)
+    assert PhaseParams.from_parameters(parameters, melt_viscosity='mgsio3').melt_viscosity == (
+        'mgsio3'
+    )
 
 
 @pytest.mark.parametrize('mode', ['constant', 'mgsio3'])
@@ -285,8 +351,8 @@ def test_the_jax_parameters_take_the_option_from_the_configuration(mode):
 
 @pytest.mark.parametrize('top, warns', [(1.0, False), (1.0001, True)])
 def test_a_mantle_above_the_pressure_of_the_data_gives_a_warning(caplog, top, warns):
-    """The simulated states end at 1160 GPa: a mesh that goes deeper logs a warning with its
-    pressure, and only with the law."""
+    """The simulated states end at 1160 GPa: a mesh that goes deeper logs a warning with that
+    limit and its own pressure, which differ in the text, and only with the law."""
     from aragog.solver.entropy_solver import warn_melt_viscosity_range
 
     pressure = np.array([1.0e9, top * DATA_PRESSURE_MAX])
@@ -294,4 +360,5 @@ def test_a_mantle_above_the_pressure_of_the_data_gives_a_warning(caplog, top, wa
         warn_melt_viscosity_range('constant', pressure)
         assert caplog.text == ''
         warn_melt_viscosity_range('mgsio3', pressure)
-    assert ('1160 GPa' in caplog.text) is warns
+    assert ('1160.0 GPa' in caplog.text) is warns
+    assert ('1160.1 GPa' in caplog.text) is warns
