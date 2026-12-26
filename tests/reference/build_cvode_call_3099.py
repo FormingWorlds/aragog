@@ -139,14 +139,14 @@ def decode(spec: dict, arrays) -> object:
 
 
 def programs(core_bc: str, data, consts):
-    """NumPy RHS and Jacobian of the call through the program factory of the CVODE path."""
+    """NumPy RHS and dense Jacobian of the call through the program factory of the CVODE path."""
     data, consts = cj._strong(data), cj._strong(consts)
     paths, treedef = jax.tree_util.tree_flatten_with_path((data, *consts))
     mask = tuple(cj._is_constant(p) for p, _ in paths)
     held = cj._ByValue(tuple(x for (_, x), m in zip(paths, mask, strict=True) if m))
     leaves = [jnp.asarray(x) for (_, x), m in zip(paths, mask, strict=True) if not m]
     st = (core_bc, bool(data[3]), held, (treedef, mask))
-    r, j, _, _ = cj._programs()
+    r, _, j, _, _ = cj._programs()
 
     def rhs(t, y):
         return np.asarray(r(*st, float(t), jnp.asarray(y), *leaves))
