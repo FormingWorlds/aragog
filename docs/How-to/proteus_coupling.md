@@ -271,7 +271,7 @@ Pair Aragog with Zalmoxis (`interior_struct.module = "zalmoxis"`) for the produc
 
 **Default**: `"jax"`. **Recommendation**: stay on `"jax"`.
 
-The JAX-derived analytic Jacobian is the only path that consistently survives the rheological transition at production tolerances. The numpy path uses CVODE's finite-difference Jacobian and is reserved for development and SPIDER-parity tests.
+The analytic Jacobian from JAX has no finite-difference noise at production tolerances. The numpy path uses CVODE's finite-difference Jacobian and is for development and comparisons with SPIDER.
 
 ### 3. `interior_energetics.aragog.core_bc`
 

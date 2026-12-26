@@ -59,8 +59,8 @@ _JAX_N_EXTRA = {'quasi_steady': 0, 'energy_balance': 1, 'core_module': 2}
 # Module-level counters for JIT tracing events.
 _TRACE_COUNTERS = {'rhs': 0, 'jac': 0, 'dense_jac': 0, 'powers': 0}
 
-# Largest miss of the check, as a fraction of the largest entry of the row. Round-off alone
-# reaches 2.1e-6 where the entropy tables are flat.
+# Largest miss of the check, as a fraction of the largest entry of the row. Above the round-off
+# of the products, except where the temperature tables are flat in entropy.
 JAC_CHECK_TOL: float = 3e-6
 # Smallest limit, also for a row of zeros. Over 4000 yr it adds 1.3e-19 to the Newton matrix.
 JAC_CHECK_FLOOR_PER_SECOND: float = 1e-30

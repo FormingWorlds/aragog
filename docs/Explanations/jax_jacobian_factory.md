@@ -31,6 +31,8 @@ You register a short function, the factory, that calls it and returns its first 
 With `solver_method = 'cvode'` and `use_jax_jacobian = true`, the solver calls `factory(scales, core_bc_mode)`.
 It passes the resulting `(rhs, jac)` to CVODE.
 The [PROTEUS wrapper](../How-to/proteus_coupling.md#backend-selection) registers a factory for `backend = 'jax'`.
+If JAX does not import or the registration fails, it registers none and logs a warning. With `PROTEUS_CI_NIGHTLY=1` this is an error.
+A separation buoyancy that differs from the config stops the run.
 
 Without a registered factory, CVODE uses the NumPy rates and estimates derivatives by finite differences.
 A factory that raises `UnsupportedCoreBCError` for `gradient` or `bower2018` selects the same calculation with a warning.
@@ -83,27 +85,27 @@ The grouping allows for both cases.
 
 ### The check in every call
 
-A new heat flux can couple cells that share a group. The grouped matrix is then wrong.
+A new heat flux can couple cells of 1 group, which makes the grouped matrix wrong.
 So Aragog compares each grouped matrix times a new random direction $v$ with 1 more forward product of the full rates along $v$.
 
 Let $n$ be the number of state variables, and divide $[-1, 1]$ into $n$ equal intervals.
 Each entry of $v$ lies in the middle half of its own interval, and the entries are in random order.
 For odd $n$ one interval straddles zero, and its entry is $-1/(2n)$ or $1/(2n)$.
-Any two entries are then at least $1/n$ apart, so a derivative in the wrong column changes the product even if the two columns share a group.
+Any two entries are then at least $1/n$ apart, so a derivative in the wrong column of the same group changes the product.
 
 For each rate, the difference must not exceed the larger of
 
 - $3 \times 10^{-6}$ times the largest absolute entry of its row and
-- a floor of $10^{-30}\,\mathrm{s}^{-1}$ times the reference time in seconds, so that a row of zeros has a limit too.
+- a floor of $10^{-30}\,\mathrm{s}^{-1}$ times the reference time in seconds, also for a row of zeros.
 
 Over $4000$ years, an entry as large as the floor changes the product of the time step and the Jacobian by less than $1.3 \times 10^{-19}$.
 
 - **A finite difference above the limit** gives the dense matrix in this call and in all later calls of the same pair of functions. Aragog logs 1 warning with the row number.
 - **A state, time or difference that is not finite** gives the dense matrix in this call only, without a warning.
 
-Round-off comes close to the limit where the tables give 1 temperature for a range of entropies.
+Round-off can pass the limit where the tables give 1 temperature for a range of entropies.
 In the test tables, the melt at $10^5$ Pa has such ranges above about 10,700 J/(kg K), or 4450 K.
-Smooth profiles that reach them gave differences up to $2.1 \times 10^{-6}$ of the row.
+Below them, the difference stayed under $10^{-12}$ of the row for mantles of uniform entropy.
 A false alarm costs only time, because the dense matrix is also correct.
 
 One direction cannot detect every missing term: contributions can cancel or fall below the limit.
