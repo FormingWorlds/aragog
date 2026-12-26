@@ -168,6 +168,8 @@ def test_a_call_that_passes_the_cap_is_refused(tables, monkeypatch):
     column = Column(tables)
     column.energy.surface_temperature_step_cap = 30.0
     whole = 90.0 * column.C[-1] / F / YEAR
+    column.call(column.layer(2000.0), F, whole / 6.0)
+    accepted = column.solver.solution
     monkeypatch.setattr(
         es._PhiCapRootFunction,
         'evaluate',
@@ -175,6 +177,7 @@ def test_a_call_that_passes_the_cap_is_refused(tables, monkeypatch):
     )
     with pytest.raises(RuntimeError, match='surface_temperature_step_cap'):
         column.call(column.layer(2000.0), F, whole)
+    assert column.solver.solution is accepted
     assert column.call(column.layer(2000.0), F, whole / 6.0).dt_actual > 0.0
 
 
