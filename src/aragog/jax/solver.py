@@ -27,6 +27,7 @@ import jax.numpy as jnp
 import numpy as np
 from scipy.constants import Stefan_Boltzmann
 
+from aragog.config.boundary import check_surface_flux_slope
 from aragog.jax.eos import EntropyEOS_JAX
 from aragog.jax.phase import (
     MeshArrays,
@@ -184,7 +185,10 @@ class BoundaryParams(eqx.Module):
 
     Surface BC types:
         1 = grey-body (F = emissivity * sigma * (T^4 - T_eq^4))
-        4 = prescribed flux (from atmosphere module)
+        4 = prescribed flux (from atmosphere module); with ``surface_flux_slope`` ``s``
+            [W/m^2/K] the flux is ``outer_bc_value + s (T_node - T_ref)``, ``T_node`` the
+            temperature of the top basic node and ``T_ref`` [K] the
+            ``surface_flux_reference_temperature``
         5 = prescribed temperature: the surface node takes the entropy ``S_surf``, which sets
             the surface temperature, and the face flux is the kernel flux at the half-cell
             gradient over ``surf_dr_half``; ``outer_bc_value`` [K] is only compared with the
@@ -244,6 +248,10 @@ class BoundaryParams(eqx.Module):
     # state ends with the lid thickness [m] and energy [J/m^2].
     lid: Any
 
+    # Slope [W/m^2/K] and reference temperature [K] of the type 4 flux; None holds the flux.
+    surface_flux_slope: Any
+    surface_flux_reference_temperature: Any
+
     def __init__(
         self,
         *,
@@ -264,7 +272,15 @@ class BoundaryParams(eqx.Module):
         S_surf=None,
         surf_dr_half=0.0,
         lid=None,
+        surface_flux_slope=None,
+        surface_flux_reference_temperature=None,
     ):
+        check_surface_flux_slope(
+            surface_flux_slope,
+            surface_flux_reference_temperature,
+            outer_bc_type,
+            lid is not None,
+        )
         if outer_bc_type == 5 and not (
             S_surf is not None
             and np.isfinite(float(S_surf))
@@ -295,6 +311,10 @@ class BoundaryParams(eqx.Module):
         self.param_utbl = bool(param_utbl)
         self.param_utbl_const = jnp.asarray(param_utbl_const, dtype=jnp.float64)
         self.lid = lid
+        law = (surface_flux_slope, surface_flux_reference_temperature)
+        self.surface_flux_slope, self.surface_flux_reference_temperature = (
+            None if x is None else jnp.asarray(x, dtype=jnp.float64) for x in law
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -398,6 +418,9 @@ def _apply_surface_bc(
         F_surf = F_grey
     else:  # type 4 (prescribed)
         F_surf = F_prescribed
+        if bc.surface_flux_slope is not None:
+            dT = T_interior - bc.surface_flux_reference_temperature
+            F_surf = F_surf + bc.surface_flux_slope * dT
 
     return heat_flux.at[-1].set(F_surf)
 

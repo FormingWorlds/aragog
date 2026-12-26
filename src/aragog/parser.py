@@ -30,6 +30,7 @@ from aragog.config.boundary import (
     check_lid_mush_base,
     check_lid_surface,
     check_subgrid_lid,
+    check_surface_flux_slope,
     check_surface_temperature,
     check_top_node,
     open_part_of,
@@ -41,6 +42,7 @@ from aragog.config.energy import (
     check_convective_threshold,
     check_eos_floor_margin,
     check_mlt_switch_width,
+    check_surface_temperature_step_cap,
 )
 from aragog.config.mesh import UNIFORM_CELL, check_cell_thickness
 from aragog.config.phases import (
@@ -175,6 +177,9 @@ class _BoundaryConditionsParameters:
     lid_mush_base: bool = False
     lid_surface_flux_cap: float | None = None
     lid_surface_flux_slope: float | None = None
+    # Slope [W/m^2/K] and reference temperature [K] of the surface flux (BoundaryConfig).
+    surface_flux_slope: float | None = None
+    surface_flux_reference_temperature: float | None = None
     # Surface temperature [K]: core_module shell contrast, and the held lid (BoundaryConfig).
     surface_temperature: float | None = None
     # Open part of the lid on the flux boundary, set together (units in BoundaryConfig).
@@ -224,6 +229,12 @@ class _BoundaryConditionsParameters:
         check_top_node(self.top_node, self.core_bc)
         check_lid_mush_base(self.lid_mush_base, self.subgrid_lid)
         check_surface_temperature(self.surface_temperature)
+        check_surface_flux_slope(
+            self.surface_flux_slope,
+            self.surface_flux_reference_temperature,
+            self.outer_boundary_condition,
+            self.subgrid_lid,
+        )
         check_lid_surface(
             self.outer_boundary_condition,
             self.lid_mush_base,
@@ -336,6 +347,8 @@ class _EnergyParameters:
     # disables each.
     temperature_step_cap: float | None = None
     entropy_step_cap: float | None = None
+    # Cap on the change of the surface temperature in 1 call [K], in every phase state.
+    surface_temperature_step_cap: float | None = None
     eos_floor_margin: float | None = EOS_FLOOR_MARGIN_DEFAULT
     # Proximity band [J/kg/K] within which a cell counts as near a phase boundary.
     # Tightens max_step to resolve stiff RHS across the solidus/liquidus; a 'rate' call on
@@ -355,6 +368,7 @@ class _EnergyParameters:
                 f'phase_boundary_cap must be fixed or rate, got {self.phase_boundary_cap!r}'
             )
         check_eos_floor_margin(self.eos_floor_margin)
+        check_surface_temperature_step_cap(self.surface_temperature_step_cap)
 
 
 @dataclass

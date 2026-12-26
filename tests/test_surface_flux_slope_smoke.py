@@ -35,6 +35,7 @@ def test_both_right_hand_sides_give_the_line_at_the_surface_node(tables, dT):
     column = Column(tables, depth=100.0, path='jax')
     S = entropy(2000.0 + dT * np.arange(4.0))
     solver = column.solver
+    solver.set_initial_entropy(S)
     set_law(column, S_LOPE, T_REF)
     rate = np.ravel(solver.dSdt(0.0, S))
     node = solver.state.top_temperature.item()
@@ -43,7 +44,7 @@ def test_both_right_hand_sides_give_the_line_at_the_surface_node(tables, dT):
     scales = solver._build_nondim_scales()
     rhs, _ = column._factory(scales, 'quasi_steady')
     out = np.empty(4)
-    assert rhs(0.0, S / scales.state_scale, out, None) == 0
+    assert rhs(0.0, S / scales.state_scale, out) == 0
     assert out / scales.rhs_scale == pytest.approx(rate, rel=1e-6, abs=1e-12 * abs(rate[-1]))
     set_law(column, None, None)
     assert np.ravel(solver.dSdt(0.0, S))[-1] != pytest.approx(rate[-1], rel=1e-4)
@@ -69,6 +70,7 @@ def test_the_banded_jacobian_holds_the_slope(tables, dT):
     cells: the banded matrix equals the dense one, and the check of the bands stays quiet."""
     column = Column(tables, cells=8, depth=100.0, conductivity=4.0, path='jax')
     y = entropy(2000.0 + dT * np.arange(8.0))
+    column.solver.set_initial_entropy(y)
     scales = column.solver._build_nondim_scales()
     J = {}
     for slope in (0.0, S_LOPE):
@@ -83,7 +85,7 @@ def test_the_banded_jacobian_holds_the_slope(tables, dT):
             for sign in (1.0, -1.0):
                 y_j, out = y / scales.state_scale, np.empty(8)
                 y_j[j] += sign * 1e-6
-                rhs(0.0, y_j, out, None)
+                rhs(0.0, y_j, out)
                 ends.append(out)
             J['dense', slope][:, j] = (ends[0] - ends[1]) / 2e-6
         size = np.abs(J[slope]).max()

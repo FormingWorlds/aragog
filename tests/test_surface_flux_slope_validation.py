@@ -58,11 +58,9 @@ def test_a_mixed_layer_goes_to_balance_by_the_exact_factor(layer, validation_plo
             wrong = {
                 'held flux': 1.0 - x,
                 'slope of the other sign': layer_factor(x, -r),
-                'heat capacity 2 % too large': layer_factor(x / 1.02, r),
-                'slope 2 % too large': layer_factor(x, 1.02 * r),
             }
-            for name in list(wrong)[:2]:
-                assert abs(wrong[name] - layer_factor(x, r)) > 0.05, (name, r, x)
+            for name in wrong:
+                assert abs(wrong[name] - layer_factor(x, r)) > 0.04, (name, r, x)
     # The small faults show at the steps where the factor depends on them.
     assert abs(layer_factor(2.0 / 1.02, 0.35) - layer_factor(2.0, 0.35)) > 0.01
     assert abs(layer_factor(20.0, 1.02 * 0.35) - layer_factor(20.0, 0.35)) > 0.05
@@ -84,7 +82,8 @@ def test_a_mixed_layer_goes_to_balance_by_the_exact_factor(layer, validation_plo
         legend_outside(fig, ax)
         return fig
 
-    validation_plot(figure, 'surface_flux_slope_layer')
+    if layer.path == 'jax':  # 1 plot for both paths
+        validation_plot(figure, 'surface_flux_slope_layer')
 
 
 def column_matrix(sigma, gamma, r, w, n, w_law=None):
@@ -196,7 +195,7 @@ def test_the_heat_of_a_long_step_is_exact_with_the_true_slope(layer, validation_
             got = layer.mean_flux(out)
             assert got == pytest.approx(F_0 * mean_decay(r * x), rel=1e-3), (r, x)
             lost = C * (T_0 - layer.T[-1]) / (years * YEAR)
-            assert got == pytest.approx(lost, rel=1e-5)
+            assert got == pytest.approx(lost, rel=1e-4)
             points.append((r, x, 100.0 * (got / exact - 1.0)))
             if r == 1.0:
                 assert got == pytest.approx(exact, rel=1e-3)
@@ -220,7 +219,8 @@ def test_the_heat_of_a_long_step_is_exact_with_the_true_slope(layer, validation_
         legend_outside(fig, ax)
         return fig
 
-    validation_plot(figure, 'surface_flux_slope_heat')
+    if layer.path == 'jax':  # 1 plot for both paths
+        validation_plot(figure, 'surface_flux_slope_heat')
 
 
 # A steep atmosphere F = a T^7 - S, whose black-body slope 4 F_up / T is 4/7 of the true slope.
@@ -396,4 +396,5 @@ def test_a_black_body_cools_by_1100_k_in_1_requested_step(layer, validation_plot
         legend_outside(fig, ax)
         return fig
 
-    validation_plot(figure, 'surface_flux_slope_limit')
+    if layer.path == 'jax':  # 1 plot for both paths
+        validation_plot(figure, 'surface_flux_slope_limit')

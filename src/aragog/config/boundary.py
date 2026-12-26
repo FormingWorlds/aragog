@@ -41,6 +41,47 @@ def _is_real(value) -> bool:
     return isinstance(value, numbers.Real) and not isinstance(value, bool)
 
 
+def is_finite_real(value) -> bool:
+    """Whether ``value`` is a real number, not a bool, with a finite float."""
+    try:
+        return _is_real(value) and math.isfinite(float(value))
+    except OverflowError:
+        return False
+
+
+def check_surface_flux_slope(slope, T_ref, outer_boundary_condition, subgrid_lid) -> None:
+    """Refuse a ``surface_flux_slope`` [W/m^2/K] below 0, a
+    ``surface_flux_reference_temperature`` [K] not above 0, 1 of the 2 alone, and the pair with
+    another boundary than the prescribed flux or with the sub-grid lid.
+
+    A slope below 0 would drive the surface away from the temperature where its flux balances
+    the heat from below. Both None pass on every boundary.
+
+    Raises
+    ------
+    ValueError
+        Naming the field and its value, or the boundary.
+    """
+    if slope is None and T_ref is None:
+        return
+    if slope is None or T_ref is None:
+        raise ValueError(
+            'surface_flux_slope and surface_flux_reference_temperature are set together, got '
+            f'{slope!r} and {T_ref!r}'
+        )
+    if not is_finite_real(slope) or slope < 0:
+        raise ValueError(f'surface_flux_slope must be a finite number >= 0, got {slope!r}')
+    if not is_finite_real(T_ref) or T_ref <= 0:
+        raise ValueError(
+            f'surface_flux_reference_temperature must be a finite number > 0, got {T_ref!r}'
+        )
+    if outer_boundary_condition != 4 or subgrid_lid:
+        raise ValueError(
+            'surface_flux_slope needs outer_boundary_condition = 4 and subgrid_lid = false, got '
+            f'{outer_boundary_condition} and {subgrid_lid}'
+        )
+
+
 def check_lid_mush_base(lid_mush_base, subgrid_lid) -> None:
     """Refuse a ``lid_mush_base`` that is not a bool, or that is on without the lid.
 
@@ -372,6 +413,12 @@ class BoundaryConfig:
         ``T_m = max(T_node, T_b)`` the top basic node held at least at the lid base and
         ``T_m0`` its value at the call start (``aragog.surface_lid.open_part_total``). All
         None: the open part carries ``(1 - w)`` times the flux value.
+    surface_flux_slope, surface_flux_reference_temperature : float or None
+        With ``outer_boundary_condition = 4`` and no lid, set together: the slope ``s``
+        [W/m^2/K] (>= 0) of the atmosphere flux with the surface temperature, and the
+        temperature ``T_ref`` [K] at which the atmosphere gave the flux value ``F``. The surface
+        flux then follows the top basic node through the call, ``F + s (T_node - T_ref)``; the
+        caller sets both between calls. None: the flux value is held.
     surface_temperature : float or None
         Surface temperature [K] of the planet, held through a call; the caller sets it between
         calls. With ``outer_boundary_condition = 4`` and ``lid_mush_base`` the lid is held at
@@ -405,6 +452,8 @@ class BoundaryConfig:
     lid_mush_base: bool = False
     lid_surface_flux_cap: float | None = None
     lid_surface_flux_slope: float | None = None
+    surface_flux_slope: float | None = None
+    surface_flux_reference_temperature: float | None = None
     surface_temperature: float | None = None
     open_lid_flux: float | None = None
     open_surface_slope: float | None = None
@@ -415,6 +464,12 @@ class BoundaryConfig:
         check_core_bc(self.core_bc, self.inner_boundary_condition, self.core_module_params)
         check_surface_temperature(self.surface_temperature)
         check_lid_mush_base(self.lid_mush_base, self.subgrid_lid)
+        check_surface_flux_slope(
+            self.surface_flux_slope,
+            self.surface_flux_reference_temperature,
+            self.outer_boundary_condition,
+            self.subgrid_lid,
+        )
         check_lid_surface(
             self.outer_boundary_condition,
             self.lid_mush_base,

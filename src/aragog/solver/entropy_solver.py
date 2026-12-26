@@ -49,11 +49,12 @@ from aragog.config.boundary import (
     check_lid_mush_base,
     check_lid_surface,
     check_subgrid_lid,
+    check_surface_flux_slope,
     check_surface_temperature,
     held_lid_surface,
     open_part_of,
 )
-from aragog.config.energy import EOS_FLOOR_MARGIN_DEFAULT
+from aragog.config.energy import EOS_FLOOR_MARGIN_DEFAULT, check_surface_temperature_step_cap
 from aragog.config.phases import (
     MATPROP_SMOOTH_WIDTH_DEFAULT,
     SEPARATION_BUOYANCY_DEFAULT,
@@ -87,6 +88,7 @@ from aragog.solver.energy_stream import (
     feed,
     outside_limits,
     stored_errors,
+    surface_node_temperature,
 )
 from aragog.solver.entropy_state import (
     EntropyState,
@@ -823,7 +825,11 @@ class _PhaseBoundarySegmentRoot:
         if self.step_cap is not None:
             c = self.step_cap  # scaled by the cap that binds, in that cap's own unit
             by_cap = dict(
-                phi=c.cap, temperature=c.cap_T, entropy=c.cap_S, eos_floor=c.floor_margin
+                phi=c.cap,
+                temperature=c.cap_T,
+                entropy=c.cap_S,
+                surface=c.cap_surface,
+                eos_floor=c.floor_margin,
             )
             scale['cap'] = by_cap.get(c.binding_cap) or max(by_cap.values())
         if 'progress' in self.names:
@@ -1027,7 +1033,8 @@ class _PhiCapRootFunction:
     """SUNDIALS root function for the per-call step caps and the EOS floor.
 
     g[0] is the smallest margin of the armed components: the ΔΦ_global cap below, the per-cell
-    temperature and entropy caps, and the EOS floor (``_floor_entropy`` minus its level).
+    temperature and entropy caps, the cap of the surface temperature, and the EOS floor
+    (``_floor_entropy`` minus its level).
     The ΔΦ_global cap fires (g[0]=0) when the mass-weighted |ΔΦ_global(t, y)| relative to
     the start-of-solve value crosses the configured cap. CVODE returns
     at the exact crossing time, so the achieved |ΔΦ_global| equals
@@ -1065,6 +1072,10 @@ class _PhiCapRootFunction:
         Per-cell melt fraction, temperature [K] and entropy [J/kg/K] at solve entry.
     cap_temperature, cap_entropy : float
         Per-cell temperature [K] and entropy [J/kg/K] caps; 0 disables them.
+    surface_node : callable, optional
+        Temperature [K] of the top basic node of the cell entropies [J/kg/K].
+    surface_start, cap_surface : float
+        That temperature at solve entry and the cap on its change [K]; a cap of 0 disables it.
     floor_weights : np.ndarray, optional
         Weights of the top entropy the EOS floor watches (``None``: no floor).
     floor_level : float
@@ -1087,6 +1098,9 @@ class _PhiCapRootFunction:
         T0_per_cell=None,
         cap_entropy=0.0,
         S0_per_cell=None,
+        surface_node=None,
+        surface_start=0.0,
+        cap_surface=0.0,
         floor_weights=None,
         floor_level=0.0,
         floor_margin=0.0,
@@ -1122,6 +1136,8 @@ class _PhiCapRootFunction:
         self.S0_cell = (
             None if S0_per_cell is None else np.asarray(S0_per_cell, dtype=float).ravel()
         )
+        self.surface_node, self.surface_start = surface_node, float(surface_start)
+        self.cap_surface = float(cap_surface)
         # EOS floor: the smaller of the top basic-node entropy (floor_weights @ S) and the
         # smallest cell entropy must stay above floor_level, a margin above the table minimum.
         self.floor_w = None if floor_weights is None else np.asarray(floor_weights, dtype=float)
@@ -1129,7 +1145,7 @@ class _PhiCapRootFunction:
         # Hit counter for diagnostics; CVODE may evaluate the rootfn
         # at every internal step so this can grow large.
         self.evals = 0
-        # Margin ('phi', 'entropy', 'temperature', 'eos_floor') behind g[0] of the last
+        # Margin ('phi', 'entropy', 'temperature', 'surface', 'eos_floor') behind g[0] of the last
         # evaluate(); None before it and after an evaluate() that raised (g[0] a sentinel).
         self.binding_cap = None
 
@@ -1168,6 +1184,12 @@ class _PhiCapRootFunction:
                     if candidate < margin:
                         margin = candidate
                         binding_cap = 'temperature'
+            if self.cap_surface > 0.0:
+                change = abs(self.surface_node(S_stag) - self.surface_start)
+                candidate = self.cap_surface - change
+                if candidate < margin:
+                    margin = candidate
+                    binding_cap = 'surface'
             if self.floor_w is not None:
                 candidate = _floor_entropy(self.floor_w, S_stag) - self.floor_level
                 if candidate < margin:
@@ -1184,7 +1206,7 @@ class _PhiCapRootFunction:
             # a safe positive sentinel (at least one cap is positive whenever
             # this rootfn was constructed).
             self.binding_cap = None
-            g[0] = max(self.cap, self.cap_T, self.cap_S, self.floor_margin)
+            g[0] = max(self.cap, self.cap_T, self.cap_S, self.cap_surface, self.floor_margin)
             return 0
 
 
@@ -1201,6 +1223,9 @@ def _phi_cap_event_factory(
     T0_per_cell=None,
     cap_entropy=0.0,
     S0_per_cell=None,
+    surface_node=None,
+    surface_start=0.0,
+    cap_surface=0.0,
     floor_weights=None,
     floor_level=0.0,
     floor_margin=0.0,
@@ -1212,7 +1237,8 @@ def _phi_cap_event_factory(
     semantics mirror :class:`_PhiCapRootFunction`: the event value is the
     minimum margin across the active caps, ``cap - max(|ΔΦ_global|,
     max_i |Δφ_i|)`` and, when enabled, ``cap_temperature - max_i |ΔT_i|``
-    and ``cap_entropy - max_i |ΔS_i|``, and with ``floor_weights`` the EOS floor
+    and ``cap_entropy - max_i |ΔS_i|``, with ``cap_surface`` its distance to the change of the
+    surface temperature, and with ``floor_weights`` the EOS floor
     ``_floor_entropy - floor_level``. Crossing zero from positive to
     negative terminates the integration, so a single deep cell crossing the
     two-phase window or cooling on the solid adiabat arrests the step even
@@ -1260,6 +1286,11 @@ def _phi_cap_event_factory(
                     if candidate < margin:
                         margin = candidate
                         binding_cap = 'temperature'
+            if cap_surface > 0.0:
+                candidate = cap_surface - abs(surface_node(S_stag) - surface_start)
+                if candidate < margin:
+                    margin = candidate
+                    binding_cap = 'surface'
             if floor_weights is not None:
                 candidate = _floor_entropy(floor_weights, S_stag) - float(floor_level)
                 if candidate < margin:
@@ -1269,7 +1300,7 @@ def _phi_cap_event_factory(
             return margin if np.isfinite(margin) else 1.0
         except Exception:
             _event.binding_cap = None
-            return max(cap_float, cap_T, cap_S, float(floor_margin))
+            return max(cap_float, cap_T, cap_S, float(cap_surface), float(floor_margin))
 
     _event.terminal = True
     _event.direction = -1.0  # only fire on positive-to-negative crossing
@@ -2126,6 +2157,54 @@ class EntropySolver:
             raise ValueError(
                 f'JAX CVODE factory PhaseParams.cmb_from_node_1 ({flag!r}) does not match '
                 f'inner_boundary_condition {inner_bc!r}'
+            )
+
+    def _check_jax_factory_slope(self, rhs) -> None:
+        """Refuse a JAX right-hand side whose slope or reference temperature of the surface flux
+        differs from the settings, or that does not name them while a slope is set."""
+        names = ('surface_flux_slope', 'surface_flux_reference_temperature')
+        settings = self.evaluator.boundary_conditions._settings
+        expected = [getattr(settings, name) for name in names]
+        built = [getattr(getattr(rhs, 'boundary_params', None), name, None) for name in names]
+        built = [None if value is None else float(value) for value in built]
+        if built != expected:
+            raise ValueError(
+                f'JAX CVODE factory: its right-hand side has {" and ".join(names)} {built}, the '
+                f'solver has {expected}; pass both to BoundaryParams at every call'
+            )
+
+    def _surface_cap(self, S_start) -> dict:
+        """Arguments of the step-cap root for ``surface_temperature_step_cap``, with the surface
+        temperature [K] of the cell entropies ``S_start`` [J/kg/K]; empty without the cap.
+
+        Raises
+        ------
+        ValueError
+            For an invalid cap, and for a cap on the gradient core, whose state holds entropy
+            gradients.
+        """
+        cap = self.parameters.energy.surface_temperature_step_cap
+        check_surface_temperature_step_cap(cap)
+        if cap is None:
+            return {}
+        if self._core_bc == 'gradient':
+            raise ValueError("surface_temperature_step_cap is not on core_bc = 'gradient'")
+
+        def node(S_cells):
+            S_top = self.state.basic_entropy(S_cells)[-1:]
+            return float(surface_node_temperature(self, S_top)[0])
+
+        return dict(surface_node=node, surface_start=node(S_start), cap_surface=float(cap))
+
+    def _check_surface_change(self, sol, surface_cap) -> None:
+        """Raise RuntimeError if the surface of the end state is further from its start than the
+        cap allows; the root lies within 1e-3 of the cap."""
+        end = surface_cap['surface_node'](sol.y[: self._n_stag, -1])
+        change, cap = abs(end - surface_cap['surface_start']), surface_cap['cap_surface']
+        if not change <= 1.001 * cap:
+            raise RuntimeError(
+                f'the surface changed by {change:.6g} K in 1 call, more than '
+                f'surface_temperature_step_cap = {cap:.6g} K'
             )
 
     def _build_nondim_scales(self) -> 'NonDimScales':
@@ -4758,9 +4837,12 @@ class EntropySolver:
             # Prescribed flux (PROTEUS coupling). Note: outer_boundary_value
             # is updated in setup_or_update_solver between coupling steps,
             # so re-read from the live BC object instead of the cache.
-            self.state._heat_flux[-1] = float(
-                self.evaluator.boundary_conditions._settings.outer_boundary_value
-            )
+            bc_s = self.evaluator.boundary_conditions._settings
+            flux = float(bc_s.outer_boundary_value)
+            if bc_s.surface_flux_slope is not None:
+                dT = self.state.top_temperature.item() - bc_s.surface_flux_reference_temperature
+                flux += bc_s.surface_flux_slope * dT
+            self.state._heat_flux[-1] = flux
 
         # CMB boundary condition
         if self._inner_bc_kind == 1:
@@ -5785,6 +5867,8 @@ class EntropySolver:
                     result.cap_value = float(phi_cap_rootfn.cap_T)
                 elif result.cap_label == 'entropy':
                     result.cap_value = float(phi_cap_rootfn.cap_S)
+                elif result.cap_label == 'surface':
+                    result.cap_value = float(phi_cap_rootfn.cap_surface)
                 elif result.cap_label == 'phi':
                     result.cap_value = float(phi_cap_rootfn.cap)
                 elif result.cap_label == 'eos_floor':
@@ -6185,6 +6269,12 @@ class EntropySolver:
             open_part_of(bc_s),
         )
         check_surface_temperature(bc_s.surface_temperature)
+        check_surface_flux_slope(
+            bc_s.surface_flux_slope,
+            bc_s.surface_flux_reference_temperature,
+            self._outer_bc_kind,
+            self._lid_on,
+        )
         self._lid_T_m0 = None
         if _lid_slots(self) and self._lid_open_part() is not None:
             self._set_lid_open_reference(self._S0)
@@ -6222,6 +6312,7 @@ class EntropySolver:
         )
         if lid_hands_over and self._lid_root_value(start_time, y_start) >= 0.0:
             y_start = hand_over(start_time, y_start)
+        surface_cap = self._surface_cap(y_start[: self._n_stag])
 
         # Phase-aware atol: tight during crystallization, relaxed by 10 when fully solid
         # (sub-solidus rate-cap segments clamp it again, see _solve_cvode_segments).
@@ -6546,7 +6637,7 @@ class EntropySolver:
         # solve entry.
         events = None
         phi_cap_rootfn = None
-        if phi_cap_anchor is not None or floor is not None:
+        if phi_cap_anchor is not None or floor is not None or surface_cap:
             a = phi_cap_anchor or {}
             try:
                 cap_kw = dict(
@@ -6562,6 +6653,7 @@ class EntropySolver:
                     T0_per_cell=a.get('T0_cell'),
                     cap_entropy=a.get('cap_S', 0.0),
                     S0_per_cell=a.get('S0_cell'),
+                    **surface_cap,
                     **(floor or {}),
                 )
                 phi_cap_rootfn = _PhiCapRootFunction(**cap_kw)
@@ -6622,6 +6714,7 @@ class EntropySolver:
                         cvode_rhs_override, require_when_enabled=True
                     )
                     self._check_jax_factory_width(cvode_rhs_override)
+                    self._check_jax_factory_slope(cvode_rhs_override)
                     if bool(self._n_lid) != bool(getattr(cvode_rhs_override, 'lid', False)):
                         raise ValueError(
                             'JAX CVODE factory: its right-hand side and the solver disagree '
@@ -6918,6 +7011,7 @@ class EntropySolver:
             'phi': 'ΔΦ_global',
             'temperature': 'ΔT',
             'entropy': 'ΔS',
+            'surface': 'ΔT_surface',
             'eos_floor': 'EOS floor',
         }
         if getattr(sol, 'cap_fired', False) and sol.t is not None:
@@ -7033,6 +7127,8 @@ class EntropySolver:
                 self._solution = last_accepted  # back to the solution held at the call start
                 raise EOSDomainError(outside)
             logger.warning(outside)
+        if surface_cap and not _status_failed(sol.status):
+            self._check_surface_change(sol, surface_cap)
         self._log_solution_outcome(self.parameters.solver.end_time)
         sol.lid_cap_excess = math.nan  # the energy replay sets it from the trace
         sol.lid_weight_max = math.nan  # the energy replay sets it with a lid

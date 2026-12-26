@@ -10,6 +10,8 @@ import attrs
 import numpy as np
 import numpy.typing as npt
 
+from aragog.config.boundary import is_finite_real
+
 logger: logging.Logger = logging.getLogger('fwl.' + __name__)
 
 # Minimum drive gradient and kappa_h floor band [J/kg/K/m]; single-sourced
@@ -73,6 +75,14 @@ def check_eos_floor_margin(value: float | None) -> None:
         ok = False
     if not ok:
         raise ValueError(f'eos_floor_margin must be None or a finite number, got {value!r}')
+
+
+def check_surface_temperature_step_cap(value: float | None) -> None:
+    """Raise ``ValueError`` unless ``value`` is ``None`` or a finite number above 0."""
+    if value is not None and not (is_finite_real(value) and value > 0):
+        raise ValueError(
+            f'surface_temperature_step_cap must be None or a finite number > 0, got {value!r}'
+        )
 
 
 @attrs.define
@@ -170,6 +180,12 @@ class EnergyConfig:
         Per-call per-cell ``|ΔS|`` cap [J/kg/K] in the native solver
         variable; same role as the temperature cap without an EOS lookup
         in the root function. ``None`` (the default) disables the cap.
+    surface_temperature_step_cap : float or None
+        Per-call cap on the change of the surface temperature, the temperature of the top basic
+        node [K], in every phase state: the call ends at the exact time where the surface has
+        cooled or warmed by it. It bounds the error of a held flux and of the line
+        ``surface_flux_slope`` over 1 call. Not on the 'gradient' core. ``None`` (the default)
+        disables the cap; a value that is not a finite number above 0 is refused.
     eos_floor_margin : float or None
         Margin m [J/kg/K] above the minimum entropy S_min of the EOS
         tables. A CVODE root (scipy: a terminal event) ends the call when
@@ -262,6 +278,10 @@ class EnergyConfig:
     phi_step_cap: float | None = None
     temperature_step_cap: float | None = None
     entropy_step_cap: float | None = None
+    surface_temperature_step_cap: float | None = attrs.field(
+        default=None,
+        validator=lambda _inst, _attr, value: check_surface_temperature_step_cap(value),
+    )
     eos_floor_margin: float | None = attrs.field(
         default=EOS_FLOOR_MARGIN_DEFAULT,
         validator=lambda _inst, _attr, value: check_eos_floor_margin(value),
