@@ -231,15 +231,19 @@ def test_the_cap_holds_at_a_great_age(tables, method):
     assert column.T[-1] == pytest.approx(1970.0, abs=0.3)
 
 
-@pytest.mark.parametrize('cell_cap', [None, 0.009], ids=['surface_cap', 'cell_cap'])
+@pytest.mark.parametrize(
+    'cell_cap, floor',
+    [(None, None), (None, 100.0), (0.009, None)],
+    ids=['surface_cap', 'surface_cap_and_floor', 'cell_cap'],
+)
 @pytest.mark.parametrize('method', METHODS)
-def test_a_stop_that_takes_no_time_is_refused(tables, method, cell_cap):
+def test_a_stop_that_takes_no_time_is_refused(tables, method, cell_cap, floor):
     """At 1e10 yr a layer of 1 m passes the cap in less time than the age resolves. The call would
     return a colder mantle at its own start time, so it fails and keeps the last solution, also
     where the cap on the cell temperatures stops it."""
     column = Column(tables, depth=1.0, rtol=1e-8)
     column.energy.solver_method = method
-    column.energy.temperature_step_cap = cell_cap
+    column.energy.temperature_step_cap, column.energy.eos_floor_margin = cell_cap, floor
     column.energy.phase_boundary_entropy_margin = 2500.0  # arms the cell cap in the melt
     column.call(column.layer(2000.0), F, 1e-7)
     accepted = column.solver.solution

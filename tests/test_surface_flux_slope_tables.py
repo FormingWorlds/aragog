@@ -105,8 +105,7 @@ def test_the_jax_rate_of_the_top_cell_holds_the_line(calls):
     y, rate = s.solution.y[:, -1], np.empty(s.solution.y.shape[0])
     assert rhs(0.0, y / scales.state_scale, rate) == 0
     top = s._n_stag - 1
-    law = s._dSdt_single(0.0, y)[top]
-    assert (rate / scales.rhs_scale)[top] == pytest.approx(law, rel=1e-6)
+    law, jax_law = s._dSdt_single(0.0, y)[top], (rate / scales.rhs_scale)[top]
     bc = s.parameters.boundary_conditions
     slope, bc.surface_flux_slope = bc.surface_flux_slope, 0.0
     held = s._dSdt_single(0.0, y)[top]
@@ -114,7 +113,9 @@ def test_the_jax_rate_of_the_top_cell_holds_the_line(calls):
     area = 4.0 * np.pi * float(s._r_basic_flat[-1]) ** 2
     heat = slope * (surface(s, y) - T_0) * area * YEAR  # [J/yr]
     T_top = s.entropy_eos.temperature(s._P_stag_flat, y[: top + 1])[top]
-    assert held - law == pytest.approx(heat / (s._mass_flat[top] * T_top), rel=1e-6)
+    # the slope is 6e-10 of the rate of the convecting mush
+    assert held - law == pytest.approx(heat / (s._mass_flat[top] * T_top), rel=1e-5)
+    assert held - jax_law == pytest.approx(heat / (s._mass_flat[top] * T_top), rel=1e-5)
 
 
 def test_a_call_refuses_the_law_and_the_cap_under_a_lid():
