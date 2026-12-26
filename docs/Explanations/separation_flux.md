@@ -42,6 +42,34 @@ Four cases show what the rule does when melt is the lighter phase:
 
 No mass crosses the core-mantle boundary or the surface.
 
+## Melt fractions at a face
+
+By default $a$ and $b$ are the means of the 2 cells. Their error at the face is proportional to the cell size. It matters most above a freezing front: the clear melt then stops losing crystals at the liquidus of its own cell and not at that of the front below it. While the front crosses the cells, the melt is too cold by almost half of the change of the liquidus over 1 cell in the mean.
+
+With `separation_subcell = true` in `[energy]` the 2 values come from the profile inside the cells:
+
+- **Slope.** A cell gives the face its mean entropy plus the slope of van Leer (1974)[^cite-vanleer1974] times the distance to the face. The slope is 0 in a mixed layer, in the lowest and the highest cell, and in a cell with the largest or smallest entropy of its neighbourhood. The entropy at a face never passes the mean of the next cell, also where the cells have different sizes. The melt fraction follows from this entropy with the solidus and the liquidus of the tables at the face. It lies between the means of the 2 cells for $a$. For $b$ it is at most the larger mean, and it can be smaller than both, because a mixed layer holds most of its crystals at its bottom. A solid cell gives no melt.
+- **Front.** A cell with the crystal fraction $c$, between a cell with $c_b$ below and one with $c_m$ above, holds a settled bed up to the share $\theta$ of its height, and melt above it. Mass gives $\theta = (r - q) / (1 - q)$ with $r = c / c_b$ and $q = c_m / c_b$. Both the melt and the bed end at this front. So the value on each side takes the solidus and the liquidus at the height of the front and not at the face: $b$ at the face above the front with the height $r - q (1 - r)$, and $a$ at the face below it with the height $(r - q)(1 + q)$ above this face. For small $q$ both are $\theta$ up to $q^2$, and in a smooth mush they are the height of the face up to a term of first order in the cell size. The entropy of the bed is uniform up to the front, or goes on falling where it falls upward. The flux law takes its pressure at the same heights, so the flux makes no step when the front enters the next cell. A front needs a bed: where the cell below holds less than 0.1 % crystals the rule loses its weight in proportion to them, and over clear melt both values are those at the face.
+
+A cell whose mean lies above its liquidus can then give crystals away. They form at the front, where the liquidus is higher, and carry the heat of the melt into the bed. A melt whose entropy is above the liquidus at every height gives none. Where the melt becomes denser than the crystals between the face and the front, no mass moves.
+
+With clear melt over the front, and in a smooth mush, both values have an error of second order in the cell size. There is 1 exception: $a$ is at most the larger cell mean, which leaves an error of first order while the front is in the highest part of its cell. This part shrinks with the cell size, so the mean over a cell stays of second order. The flux law itself stays the same, and each face still gives 1 flux to both cells, so mass and heat are conserved. The rate of a cell then depends on 2 cells on each side.
+
+The [validation](../Validation/separation_flux.md#a-freezing-column-converges-to-its-exact-solution) freezes a closed column with a known answer: the error of the melt falls at order 1 with the cell means and at order 2 with the profile.
+
+The rule for the front assumes 1 mixed bed below 1 layer of melt. Where the mush looks different, an error of first order stays:
+
+| Case | What the code does | Size of the error |
+|---|---|---|
+| Front in the lowest or the highest cell | No cell below shows the melt fraction of the bed, so the front counts as the top of the lowest cell. Without a cell above, the bed under the highest cell keeps its value at the face. | Up to the height of 1 cell |
+| Clear melt below a bed | The rule needs a bed below the front, so it does not act at the lower edge of a bed. | As with the cell means |
+| A bed that melts again | The front cell then also holds melt from the bed, or the cell below it no longer shows the melt fraction of the bed. | The front is up to 1 cell too low or too high. |
+| Denser melt that sinks | The flux changes its sign, but the rule still looks for a bed below the front. | As with the cell means for a bed that floats |
+| Crystals in the melt | The melt above the front holds the crystal fraction $c_m$, which the rule takes from the cell above. | The front is misplaced by about $q^2$ of a cell: 1 % for $q = 0.1$. |
+| A bed with entropy that rises upward | Such a bed has no convection. Its side of the face takes the flux at the front and not at the face, and its entropy counts as constant above the face. | About the change of the melt fraction of the bed between the face and the front |
+| Latent heat, gravity, viscosity of the solid | The flux takes them at the face and not at the front. | Their change over at most 1 cell |
+| Peak of the flux law at the front | It is linear between the peaks at the 2 faces, so the flux can be too small. | With the PALEOS tables below $10^{-5}$ of the flux on 160 levels down to 150 GPa, with the SPIDER tables up to $10^{-3}$ on cells of 0.9 GPa. In the 1 cell in which melt and crystals reach the same density up to 12 % of a flux that goes to 0 there |
+
 ## A worked example
 
 The [tutorial](../Tutorials/separation_flux.md) puts a mush with a melt fraction of 0.8 below one cell and raises the melt fraction of that cell. The heat flux of separation at the face between them is:
@@ -106,12 +134,12 @@ The limits come from a scan of the law with 4 sets of equation-of-state tables, 
 
 ## Limits
 
-- **Accuracy.** The flux is first order in the cell size where the melt fraction is smooth. The mean error of a settling column falls at an order of 0.6 to 0.75, because the exact solution has jumps ([Validation](../Validation/separation_flux.md#a-settling-column-converges-to-its-exact-solution)).
+- **Accuracy.** With the cell means the flux is first order in the cell size where the melt fraction is smooth ([Melt fractions at a face](#melt-fractions-at-a-face)). The mean error of a settling column falls at an order of 0.6 to 0.75, because the exact solution has jumps ([Validation](../Validation/separation_flux.md#a-settling-column-converges-to-its-exact-solution)).
 - **1 peak.** At setup the solver takes the law of each face at about 1,000 melt fractions. It stops with a `ValueError` that names the pressure if a value is not finite or if one of 2 errors is too large. A dip between 2 peaks can change a heat flux by at most $10^{-3}$ W m$^{-2}$. The search can miss the height of the peak by at most $10^{-6}$ of its heat flux plus $10^{-3}$ W m$^{-2}$. Both limits hold at the sampled melt fractions, so the check does not see a dip that lies between 2 of them.
 - **Rheological transition.** With `separation_viscosity = "mixture"` the drag changes with the melt fraction at the rheological transition, which can give the law a second peak ([Which transitions give 1 peak](#which-transitions-give-1-peak)). The setup refuses a transition that it cannot check.
 - **Large crystals.** With crystals of 0.1 m a cell can lose its last melt within 1 step of the time integration, and a loose tolerance then accepts a step below the solidus. A test column of 15 cells that cools from the liquidus for 500 yr reached a melt position of $g = -0.57$ (0 at the solidus, 1 at the liquidus) with CVODE at `rtol` $10^{-4}$ and `atol` 0.1 J kg$^{-1}$ K$^{-1}$, and stayed at $g \ge 0$ with $10^{-6}$ and 0.001. For crystals of centimetres or more keep `rtol` at $10^{-6}$ or below and `atol` at 0.01 J kg$^{-1}$ K$^{-1}$ or below.
-- **Missing phase.** `get_state` raises a `RuntimeError` if a face takes a phase out of a cell that holds none, or if mass crosses a wall.
-- **Entropy.** At a face between 2 mush cells the upper cell can be the warmer one, because the temperature of a mush rises with its melt fraction. Rising melt then moves heat from cold to warm. This comes from the tables and not from the rule, and the solver does not check for it. It cannot happen next to a solid or a clear melt.
+- **Missing phase.** `get_state` raises a `RuntimeError` if a face takes away a phase that its melt fractions do not hold, or if mass crosses a wall.
+- **Entropy.** At a face between 2 mush cells the upper cell can be the warmer one, because the temperature of a mush rises with its melt fraction. Rising melt then moves heat from cold to warm. This comes from the tables and not from the rule, and the solver does not check for it. With the cell means it cannot happen next to a solid or a clear melt. With `separation_subcell` it can happen at a front below clear melt, which gives crystals to a colder bed.
 - **Continued runs.** A run that continues from a snapshot with another separation flux takes this flux from its first step, so the flux from the mush can change there.
 - **SPIDER.** The 2 codes differ at the top of a mush ([Aragog vs SPIDER](spider_comparison.md#separation-flux)).
 
@@ -122,4 +150,5 @@ The limits come from a scan of the law with 4 sets of equation-of-state tables, 
 [^cite-burger2012]: R. Bürger, S. Diehl, S. Farås, I. Nopens, *[On reliable and unreliable numerical methods for the simulation of secondary settling tanks in wastewater treatment](https://doi.org/10.1016/j.compchemeng.2012.02.016)*, Computers & Chemical Engineering, 41, 93-105, 2012.
 [^cite-kynch1952]: G. J. Kynch, *[A theory of sedimentation](https://doi.org/10.1039/TF9524800166)*, Transactions of the Faraday Society, 48, 166-176, 1952.
 [^cite-patocka2020]: V. Patočka, E. Calzavarini, N. Tosi, *[Settling of inertial particles in turbulent Rayleigh-Bénard convection](https://doi.org/10.1103/PhysRevFluids.5.114304)*, Physical Review Fluids, 5, 114304, 2020.
+[^cite-vanleer1974]: B. van Leer, *[Towards the ultimate conservative difference scheme. II. Monotonicity and conservation combined in a second-order scheme](https://doi.org/10.1016/0021-9991(74)90019-9)*, Journal of Computational Physics, 14, 361-370, 1974.
 [^cite-solomatov1993]: V. S. Solomatov, D. J. Stevenson, *[Suspension in convective layers and style of differentiation of a terrestrial magma ocean](https://doi.org/10.1029/92JE02948)*, Journal of Geophysical Research: Planets, 98, 5375-5390, 1993. [SciX](https://scixplorer.org/abs/1993JGR....98.5375S/abstract).

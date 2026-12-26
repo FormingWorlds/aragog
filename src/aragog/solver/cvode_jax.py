@@ -293,14 +293,21 @@ def _is_local(n_cells, lid_params, shell, phase_params) -> bool:
     return n_cells >= 3 and lid_params is None and shell is None and not lid_stress
 
 
-def _local_support(core_bc_mode, size):
+def _reach(phase_params) -> int:
+    """How many cells below and above its own the rate of a cell reads: 1, or 2 with
+    ``separation_subcell``, where a face takes the profile inside its 2 cells from their
+    neighbours (:func:`aragog.separation.face_melt_fractions`)."""
+    return 2 if getattr(phase_params, 'separation_subcell', False) else 1
+
+
+def _local_support(core_bc_mode, size, reach=1):
     """The Jacobian entries that can differ from 0, and groups of states that share no rate.
 
-    A cell exchanges heat through its 2 faces, so its rate depends on itself and its 2
-    neighbours. Number cells from the base. The basal rates, those of cell 0 and of the core
-    states, use cells 0 and 1 and the core states, so the CMB slope can share group 2 with
-    cell 2. In core_module they can also depend on the top cell via the critical Rayleigh
-    number. Give that cell and the core temperature separate groups.
+    A cell exchanges heat through its 2 faces, so its rate depends on itself and on ``reach``
+    cells on each side. Number cells from the base. The basal rates, those of cell 0 and of the
+    core states, use cells 0 to ``reach`` and the core states, so the CMB slope can share a group
+    with cell ``reach + 1``. In core_module they can also depend on the top cell via the critical
+    Rayleigh number. Give that cell and the core temperature separate groups.
 
     Parameters
     ----------
@@ -308,6 +315,8 @@ def _local_support(core_bc_mode, size):
         A mode of ``_JAX_N_EXTRA``.
     size : int
         Number of states, at least 3 cells and the extra states of the mode.
+    reach : int
+        1 or 2, from :func:`_reach`.
 
     Returns
     -------
@@ -321,11 +330,12 @@ def _local_support(core_bc_mode, size):
     core = list(range(n, size))
     top = [n - 1] if core_bc_mode == 'core_module' else []
     row, column = np.indices((size, size))
-    depends = (abs(row - column) <= 1) & (row < n) & (column < n)
-    depends[np.ix_([0, *core], [0, 1, *top, *core])] = True
-    group = np.arange(size) % 3
-    group[top] = 3
-    group[core] = [2, 4][: len(core)]
+    depends = (abs(row - column) <= reach) & (row < n) & (column < n)
+    depends[np.ix_([0, *core], [*range(reach + 1), *top, *core])] = True
+    width = 2 * reach + 1
+    group = np.arange(size) % width
+    group[top] = width
+    group[core] = [reach + 1, width + 1][: len(core)]
     assert all(depends[:, group == k].sum(axis=1).max() <= 1 for k in set(group))
     return *np.nonzero(depends), group
 
@@ -352,7 +362,8 @@ def _jac_program(core_bc_mode, use_radio, held, layout, floor, t_nd, y_nd, probe
 
         return jax.jvp(rates, (y_nd,), (vector,))[1]
 
-    rows, columns, group = _local_support(core_bc_mode, y_nd.size)
+    phase_params = jax.tree.unflatten(layout[0], range(layout[0].num_leaves))[1]
+    rows, columns, group = _local_support(core_bc_mode, y_nd.size, _reach(phase_params))
     seeds = (group == np.arange(group.max() + 1)[:, None]).astype(float)
     products = jax.vmap(product)(jnp.vstack([seeds, probe]))
     jac = jnp.zeros((y_nd.size, y_nd.size))

@@ -2,7 +2,7 @@
 
 How does Aragog give CVODE the derivatives of the rates that it integrates?
 JAX, a Python library that differentiates functions automatically, computes them from the same heat flux laws as the rates.
-Where each cell depends only on its neighbours, 3 to 5 passes give the whole matrix for any number of cells, and 1 more pass checks it.
+Where each cell depends only on the cells next to it, 3 to 7 passes give the whole matrix for any number of cells, and 1 more pass checks it.
 
 CVODE, the integrator of the SUNDIALS library, advances the mantle state in time.
 At each implicit step it needs the rates of change of the state variables, also called the right-hand side (RHS).
@@ -69,15 +69,18 @@ This is the direct recovery method of Gebremedhin et al. (2008)[^cite-gebremedhi
 Number the $N$ mantle cells from 0 at the base.
 Away from the boundaries, rate $i$ depends on cells $i-1$, $i$ and $i+1$.
 Every third cell can therefore share a group.
+With [`separation_subcell = true`](separation_flux.md#melt-fractions-at-a-face) the melt fractions at a face come from 4 cells, so rate $i$ depends on cells $i-2$ to $i+2$ and every fifth cell can share a group.
 The core-mantle boundary (CMB) adds state variables and changes what the lowest cell depends on:
 
-| `core_bc` | States after the $N$ cells | What the rates of the lowest cell and of these states depend on | Passes |
-|---|---|---|---|
-| `quasi_steady` | None | Cells 0 and 1 | 3 |
-| `energy_balance` | Entropy gradient at the CMB | Cells 0 and 1, the gradient | 3 |
-| `core_module` | Entropy gradient at the CMB, core temperature | Cells 0 and 1, the top cell, the gradient, the core temperature | 5 |
+| `core_bc` | States after the $N$ cells | What the rates of the lowest cell and of these states depend on | Passes | Passes with `separation_subcell` |
+|---|---|---|---|---|
+| `quasi_steady` | None | Cells 0 and 1 | 3 | 5 |
+| `energy_balance` | Entropy gradient at the CMB | Cells 0 and 1, the gradient | 3 | 5 |
+| `core_module` | Entropy gradient at the CMB, core temperature | Cells 0 and 1, the top cell, the gradient, the core temperature | 5 | 7 |
 
-The gradient can share the group of cell 2, because no rate depends on both.
+The third column names each state that at least 1 of these rates depends on.
+With `separation_subcell` the rate of the lowest cell also depends on cell 2, and so does that of the gradient.
+The gradient can share the group of the first cell above these cells, because no rate depends on both.
 In `core_module`, the core temperature and the top cell each get their own group.
 The critical Rayleigh number of the [CMB heat flux](core_bc.md#cmb-heat-flux-law) can depend on the temperature contrast through the mantle, and so on the top cell.
 A prescribed surface temperature or a constant critical Rayleigh number removes this dependence.

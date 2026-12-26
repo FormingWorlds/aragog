@@ -2130,23 +2130,27 @@ class EntropySolver:
             )
 
     def _check_jax_factory_width(self, candidate) -> None:
-        """Check the onset law and CMB rule against the state used by NumPy."""
+        """Check the onset law, the CMB rule and the face values of the separation flux against
+        the state used by NumPy."""
         params = getattr(candidate, 'phase_params', candidate)
         if params is None:
             return
         if hasattr(self, '_inner_bc_kind'):
             width = self.state._mlt_switch_width
             threshold = self.state._convective_threshold
+            subcell = self.state._separation_subcell
             inner_bc = self._inner_bc_kind
             copy_cmb = self.state._cmb_from_node_1
         else:  # A factory can be registered before initialize().
             width = self.parameters.energy.mlt_switch_width
             threshold = self.parameters.energy.convective_threshold
+            subcell = self.parameters.energy.separation_subcell
             inner_bc = self.parameters.boundary_conditions.inner_boundary_condition
             copy_cmb = inner_bc in (2, 3)
         for name, expected in (
             ('mlt_switch_width', width),
             ('convective_threshold', threshold),
+            ('separation_subcell', subcell),
         ):
             actual = getattr(params, name, None)
             if actual is not None and actual != expected:
@@ -2532,6 +2536,7 @@ class EntropySolver:
             cmb_from_node_1=self.parameters.boundary_conditions.inner_boundary_condition
             in (2, 3),
             phase_smoothing=getattr(energy, 'phase_smoothing', 'tanh'),
+            separation_subcell=energy.separation_subcell,
         )
         self._mass_flat = self.state.cell_density * self._volume_flat  # [kg] of each cell
         # Store radionuclide data for the state's heating computation.
@@ -5412,7 +5417,8 @@ class EntropySolver:
         The entropy equation couples node i to its nearest neighbours
         via the flux divergence operator. The bulk Jacobian is
         tridiagonal, extended to pentadiagonal at the boundaries
-        for the 3-point d/dr extrapolation stencil.
+        for the 3-point d/dr extrapolation stencil, and in the
+        whole column with ``separation_subcell``.
 
         For the extended state modes the state vector grows by the
         trailing slots named in ``EXTRA_STATE_SLOTS`` (one for
@@ -8075,7 +8081,7 @@ class EntropySolver:
         _check_separation_sign(
             jgrav_b, rho_solid_b - rho_melt_b, ph._separation_viscosity, ph._separation_buoyancy
         )
-        check_no_missing_phase(self.state._mass_flux, self.state._phi_sep_stag)
+        check_no_missing_phase(self.state._mass_flux, *self.state._phi_sep_faces)
         self._check_separation_law(self.state._eta_eff_basic)
         self._check_rheology_invariants()
 

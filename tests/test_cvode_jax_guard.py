@@ -25,18 +25,22 @@ LOCAL_CREEP = SolidRheologyParams(enabled=True, stress_closure_mode='local')
 
 
 @pytest.mark.parametrize('mode', EXTRA)
-@pytest.mark.parametrize('n', [3, 4, 5, 320])
-def test_the_states_of_a_group_share_no_rate(mode, n):
-    """1 product per group gives each entry once, for each remainder of the cell number by 3; the
-    count is 3, and 5 for core_module, whose core rate takes the top cell."""
-    size = n + len(EXTRA[mode])
-    rows, columns, group = cj._local_support(mode, size)
+@pytest.mark.parametrize('subcell', [False, True], ids=['cell means', 'sub-cell faces'])
+@pytest.mark.parametrize('n', [3, 4, 5, 6, 7, 320])
+def test_the_states_of_a_group_share_no_rate(mode, subcell, n):
+    """1 product per group gives each entry once, for each remainder of the cell number by 3 and
+    by 5. The count is 3, or 5 where a rate reads 2 cells on each side, and 2 more for
+    core_module, whose core rate takes the top cell; fewer than 6 cells can need less than 5 or 7."""
+    size, reach = n + len(EXTRA[mode]), 2 if subcell else 1
+    assert cj._reach(PhaseParams(separation_subcell=subcell)) == reach
+    rows, columns, group = cj._local_support(mode, size, reach)
     assert len(set(zip(rows, group[columns]))) == len(rows)
-    assert len(set(group)) == (5 if mode == 'core_module' else 3)
+    groups, most = len(set(group)), 2 * reach + 1 + 2 * (mode == 'core_module')
+    assert groups == most or (subcell and n < 6 and groups < most)
     entries = set(zip(rows.tolist(), columns.tolist()))
     core, top = range(n, size), [n - 1] if mode == 'core_module' else []
-    expected = {(i, j) for i in range(n) for j in range(n) if abs(i - j) < 2}
-    expected |= {(i, j) for i in (0, *core) for j in (0, 1, *top, *core)}
+    expected = {(i, j) for i in range(n) for j in range(n) if abs(i - j) <= reach}
+    expected |= {(i, j) for i in (0, *core) for j in (*range(reach + 1), *top, *core)}
     assert entries == expected
 
 

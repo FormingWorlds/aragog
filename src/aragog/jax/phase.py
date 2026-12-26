@@ -47,7 +47,13 @@ from aragog.config.phases import (
 )
 from aragog.jax.eos import EntropyEOS_JAX
 from aragog.mesh import top_node_entropy
-from aragog.separation import GRID, ROUNDS, face_flux, peak_melt_fraction
+from aragog.separation import (
+    GRID,
+    ROUNDS,
+    face_flux,
+    face_melt_fractions,
+    peak_melt_fraction,
+)
 from aragog.utilities import (
     mixing_melt_fraction,
     onset_ramp,
@@ -175,6 +181,8 @@ class PhaseParams(eqx.Module):
     rheology: SolidRheologyParams = eqx.field(static=True, default=SolidRheologyParams())
     # True with inner boundary conditions 2 and 3: kappa_h[0] = max(kappa_h_mlt[1], floor[0]).
     cmb_from_node_1: bool = eqx.field(static=True, default=False)
+    # Melt fractions of Jgrav from the profile inside the cells; static: it picks the program.
+    separation_subcell: bool = eqx.field(static=True, default=False)
 
     def __init__(
         self,
@@ -201,6 +209,7 @@ class PhaseParams(eqx.Module):
         rheology: SolidRheologyParams | None = None,
         mlt_switch_width: float = MLT_SWITCH_WIDTH_DEFAULT,
         cmb_from_node_1: bool = False,
+        separation_subcell: bool = False,
     ):
         self.phi_rheo = phi_rheo
         self.phi_width = phi_width
@@ -258,6 +267,7 @@ class PhaseParams(eqx.Module):
                 raise ValueError('phi_width must be finite and positive')
         self.rheology = rheo_obj
         self.cmb_from_node_1 = bool(cmb_from_node_1)
+        self.separation_subcell = bool(separation_subcell)
 
     @classmethod
     def from_parameters(cls, parameters: Any, **overrides: Any) -> 'PhaseParams':
@@ -312,6 +322,7 @@ class PhaseParams(eqx.Module):
                     parameters.phase_mixed, 'separation_buoyancy', SEPARATION_BUOYANCY_DEFAULT
                 )
             ),
+            'separation_subcell': bool(parameters.energy.separation_subcell),
             'rheology': getattr(parameters.phase_solid, 'rheology', None),
             'cmb_from_node_1': parameters.boundary_conditions.inner_boundary_condition
             in (2, 3),
@@ -914,6 +925,15 @@ def relative_velocity(
 STORED_INTERVALS = (GRID - 1) * ((GRID - 1) // 2) ** 2
 
 
+def phase_boundaries_at(
+    eos: EntropyEOS_JAX, mesh: MeshArrays, place: jax.Array
+) -> tuple[jax.Array, jax.Array, jax.Array]:
+    """Pressure [Pa], solidus and liquidus entropy [J/kg/K] at the node numbers ``place``; the
+    pressure is linear between the basic nodes."""
+    P = jnp.interp(place, jnp.arange(mesh.P_basic.size), mesh.P_basic)
+    return P, eos.solidus_entropy(P), eos.liquidus_entropy(P)
+
+
 def separation_law(
     eos: EntropyEOS_JAX,
     params: PhaseParams,
@@ -924,14 +944,16 @@ def separation_law(
 
     Mirrors ``EntropyState.separation_law``: ``law(x)`` is the mass flux of the melt against the
     crystals [kg/m^2/s], positive upward, for melt fractions ``x`` in [0, 1] of shape
-    ``(m, n_faces)``. ``log10_eta_solid`` is the log10 viscosity of the solid [Pa s] at each
-    face; the configured one if None.
+    ``(m, n_faces)``; ``law(x, place)`` is that at the pressures of the node numbers ``place``.
+    ``log10_eta_solid`` is the log10 viscosity of the solid [Pa s] at each face; the configured
+    one if None.
     """
     P, gravity = mesh.P_basic[1:-1], mesh.gravity[1:-1]
-    solidus, liquidus = eos.solidus_entropy(P), eos.liquidus_entropy(P)
+    faces = P, eos.solidus_entropy(P), eos.liquidus_entropy(P)
     log10_eta = params.log10_visc_solid if log10_eta_solid is None else log10_eta_solid
 
-    def law(x):
+    def law(x, place=None):
+        P, solidus, liquidus = faces if place is None else phase_boundaries_at(eos, mesh, place)
         phase = evaluate_phase(
             eos, params, P, solidus + x * (liquidus - solidus), include_rheology=False
         )
@@ -946,13 +968,14 @@ def separation_law(
 @jax.jit
 def _flux_between_cells(cells, peak, eos, params, mesh) -> jax.Array:
     """Separation flux [kg/m^2/s] at the interior faces, 0 with separation off; ``cells`` holds the
-    melt fraction below and above each face and, where the law follows the state, log10 of the
-    solid viscosity."""
+    melt fraction below and above each face, with ``params.separation_subcell`` the places of the
+    2 values and, where the law follows the state, log10 of the solid viscosity."""
     below, above, *solid = cells
+    places, solid = (solid[:2], solid[2:]) if params.separation_subcell else ((), solid)
     return jax.lax.cond(
         params.grav_sep > 0.0,
         lambda: face_flux(
-            separation_law(eos, params, mesh, *solid), below, above, peak, xp=jnp
+            separation_law(eos, params, mesh, *solid), below, above, peak, *places, xp=jnp
         ),
         lambda: jnp.zeros(peak.shape),
     )
@@ -1504,7 +1527,16 @@ def compute_fluxes(
     melt = eos.melt_fraction(mesh.P_stag, S_stag)
     # indices, not slices: the transpose of a slice keeps the Jacobian loop from vector code
     cell_below = jnp.arange(melt.size - 1)
-    cells = [melt[cell_below], melt[cell_below + 1], *solid]
+    faces, places = (melt[cell_below], melt[cell_below + 1]), ()
+    if params.separation_subcell:
+        faces, places = face_melt_fractions(
+            melt,
+            S_stag,
+            lambda place: phase_boundaries_at(eos, mesh, place)[1:],
+            mesh.radii_basic,
+            xp=jnp,
+        )
+    cells = [*faces, *places, *solid]
     jgrav = _separation_flux(cells, jax.lax.stop_gradient(peak), eos, params, mesh)
     mass_flux = jnp.zeros_like(S_basic).at[1:-1].set(jgrav)
 
