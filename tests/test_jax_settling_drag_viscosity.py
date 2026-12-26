@@ -50,24 +50,10 @@ def test_relative_velocity_scales_with_viscosity_argument_not_fixed_field():
     gravity = jnp.asarray(10.0)
 
     v1 = relative_velocity(
-        eos,
-        params,
-        P,
-        density,
-        melt_fraction,
-        gravity,
-        viscosity=jnp.asarray(1.0e2),
-        log10_visc_melt=params.log10_visc_liquid,
+        eos, params, P, density, melt_fraction, gravity, viscosity=jnp.asarray(1.0e2)
     )
     v2 = relative_velocity(
-        eos,
-        params,
-        P,
-        density,
-        melt_fraction,
-        gravity,
-        viscosity=jnp.asarray(1.0e4),
-        log10_visc_melt=params.log10_visc_liquid,
+        eos, params, P, density, melt_fraction, gravity, viscosity=jnp.asarray(1.0e4)
     )
 
     assert float(v1) != float(v2)
@@ -90,37 +76,16 @@ def test_relative_velocity_melt_mode_immune_to_nan_viscosity_argument():
     gravity = jnp.asarray(10.0)
 
     v_melt_nan = relative_velocity(
-        eos,
-        params_melt,
-        P,
-        density,
-        melt_fraction,
-        gravity,
-        viscosity=jnp.asarray(jnp.nan),
-        log10_visc_melt=params_melt.log10_visc_liquid,
+        eos, params_melt, P, density, melt_fraction, gravity, viscosity=jnp.asarray(jnp.nan)
     )
     v_melt_finite = relative_velocity(
-        eos,
-        params_melt,
-        P,
-        density,
-        melt_fraction,
-        gravity,
-        viscosity=jnp.asarray(1.0e2),
-        log10_visc_melt=params_melt.log10_visc_liquid,
+        eos, params_melt, P, density, melt_fraction, gravity, viscosity=jnp.asarray(1.0e2)
     )
 
     assert jnp.isfinite(v_melt_nan)
     assert float(v_melt_nan) == pytest.approx(float(v_melt_finite), rel=1e-12)
 
     v_mixture_nan = relative_velocity(
-        eos,
-        params_mixture,
-        P,
-        density,
-        melt_fraction,
-        gravity,
-        viscosity=jnp.asarray(jnp.nan),
-        log10_visc_melt=params_mixture.log10_visc_liquid,
+        eos, params_mixture, P, density, melt_fraction, gravity, viscosity=jnp.asarray(jnp.nan)
     )
     assert jnp.isnan(v_mixture_nan)

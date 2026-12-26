@@ -259,7 +259,6 @@ def _jax_v_rel(density, rho_s=_RHO_S, rho_l=_RHO_L):
         jnp.asarray(0.5),  # melt_fraction, unused by the porosity-from-density path
         jnp.asarray(_G),
         viscosity=jnp.asarray(1.0e30),  # unused in melt mode
-        log10_visc_melt=params.log10_visc_liquid,
     )
     return float(out)
 
