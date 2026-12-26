@@ -81,8 +81,9 @@ def test_the_law_and_the_cap_act_in_a_mushy_mantle_over_a_core(calls, path):
     line = FLUX + slope * (T - T_0)
     area = 4.0 * np.pi * float(s._r_basic_flat[-1]) ** 2
     mean = np.trapezoid(line, t) / out.dt_actual
+    assert 0.5 * (line[0] + line[-1]) != pytest.approx(mean, rel=1e-5)  # the ends miss by 2e-4
     booked = -out.step_dE_F_int_J / (area * out.dt_actual * YEAR)
-    assert booked == pytest.approx(mean, rel=1e-9)  # the mean of the 2 ends misses by 2e-4
+    assert booked == pytest.approx(mean, rel=1e-9)
     assert booked > FLUX + 5.0 * slope  # a held flux books FLUX
 
 
