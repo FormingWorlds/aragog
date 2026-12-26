@@ -1,0 +1,220 @@
+"""Settings and checks of the surface flux with a slope and of the surface temperature cap."""
+
+from __future__ import annotations
+
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+from hypothesis import given
+from hypothesis import strategies as st
+
+from aragog.config.boundary import BoundaryConfig, check_surface_flux_slope
+from aragog.config.energy import EnergyConfig
+from aragog.parser import _BoundaryConditionsParameters, _EnergyParameters
+from aragog.solver.entropy_solver import (
+    EntropySolver,
+    _phi_cap_event_factory,
+    _PhiCapRootFunction,
+)
+
+pytestmark = pytest.mark.unit
+
+BOUNDARY = dict(
+    outer_boundary_condition=4,
+    outer_boundary_value=1.0e4,
+    inner_boundary_condition=1,
+    inner_boundary_value=0.0,
+    emissivity=1.0,
+    equilibrium_temperature=255.0,
+    core_heat_capacity=880.0,
+)
+FLAGS = dict(
+    conduction=True,
+    convection=True,
+    gravitational_separation=False,
+    mixing=False,
+    radionuclides=False,
+    tidal=False,
+)
+
+
+def parsed(**kw):
+    """The boundary section as the parser holds it."""
+    section = _BoundaryConditionsParameters(**{**BOUNDARY, **kw})
+    section.normalize()
+    return section
+
+
+SECTIONS = pytest.mark.parametrize(
+    'build',
+    [parsed, lambda **kw: BoundaryConfig(**{**BOUNDARY, **kw})],
+    ids=['parser', 'config'],
+)
+ENERGY = pytest.mark.parametrize('build', [_EnergyParameters, EnergyConfig])
+NOT_A_NUMBER = [True, False, np.True_, np.nan, np.inf, -np.inf, '100', np.array([1.0]), 10**400]
+
+
+@SECTIONS
+@given(slope=st.floats(0.0, 1e300), T_ref=st.floats(1e-300, 1e300))
+def test_a_slope_of_0_or_above_and_a_temperature_above_0_are_kept(build, slope, T_ref):
+    """Any finite slope >= 0 with a finite temperature > 0 is accepted as given."""
+    section = build(surface_flux_slope=slope, surface_flux_reference_temperature=T_ref)
+    assert section.surface_flux_slope == slope
+    assert section.surface_flux_reference_temperature == T_ref
+
+
+@SECTIONS
+@given(
+    bad=st.sampled_from(NOT_A_NUMBER) | st.floats(max_value=0.0, exclude_max=True),
+    good=st.floats(1.0, 1e4),
+)
+def test_a_slope_that_is_no_number_or_below_0_is_refused(build, bad, good):
+    """A TOML true, NaN, an infinity, text and a negative slope, which would give a second
+    balance temperature, are refused by name."""
+    with pytest.raises(ValueError, match='surface_flux_slope must be'):
+        build(surface_flux_slope=bad, surface_flux_reference_temperature=good)
+    assert build(surface_flux_slope=0.0, surface_flux_reference_temperature=good)
+
+
+@SECTIONS
+@given(bad=st.sampled_from(NOT_A_NUMBER) | st.floats(max_value=0.0))
+def test_a_reference_temperature_that_is_no_number_above_0_is_refused(build, bad):
+    """0 K, a negative temperature and every value that is no finite number are refused by name."""
+    with pytest.raises(ValueError, match='surface_flux_reference_temperature must be'):
+        build(surface_flux_slope=1.0, surface_flux_reference_temperature=bad)
+    assert build().surface_flux_reference_temperature is None
+
+
+@SECTIONS
+def test_the_2_fields_are_set_together_on_the_flux_boundary(build):
+    """1 field alone, another outer boundary, and the sub-grid lid, which has its own surface
+    flux, are refused; without the fields nothing changes."""
+    assert build().surface_flux_slope is None
+    with pytest.raises(ValueError, match='set together'):
+        build(surface_flux_slope=1.0)
+    with pytest.raises(ValueError, match='set together'):
+        build(surface_flux_reference_temperature=2000.0)
+    pair = dict(surface_flux_slope=1.0, surface_flux_reference_temperature=2000.0)
+    with pytest.raises(ValueError, match='outer_boundary_condition = 4'):
+        build(**pair, outer_boundary_condition=1)
+    with pytest.raises(ValueError, match='subgrid_lid'):
+        build(**pair, subgrid_lid=True, lid_mush_base=True)
+
+
+@given(boundary=st.integers(0, 6), lid=st.booleans())
+def test_no_slope_passes_on_every_boundary(boundary, lid):
+    """The check acts only on a set slope: None passes on each boundary and with the lid."""
+    assert check_surface_flux_slope(None, None, boundary, lid) is None
+    if boundary != 4 or lid:
+        with pytest.raises(ValueError, match='surface_flux_slope needs'):
+            check_surface_flux_slope(1.0, 2000.0, boundary, lid)
+
+
+@ENERGY
+@given(value=st.none() | st.floats(1e-300, 1e300) | st.integers(1, 10**6))
+def test_a_cap_above_0_or_none_is_kept(build, value):
+    """The cap of the surface temperature is None, which is off, or any finite number above 0."""
+    assert (
+        build(**FLAGS, surface_temperature_step_cap=value).surface_temperature_step_cap == value
+    )
+    assert build(**FLAGS).surface_temperature_step_cap is None
+
+
+@ENERGY
+@given(value=st.sampled_from(NOT_A_NUMBER) | st.floats(max_value=0.0))
+def test_a_cap_of_0_or_that_is_no_number_is_refused(build, value):
+    """A cap that would silently be off is refused: 0, a negative number, NaN, a TOML true."""
+    with pytest.raises(ValueError, match='surface_temperature_step_cap'):
+        build(**FLAGS, surface_temperature_step_cap=value)
+    assert build(**FLAGS, surface_temperature_step_cap=100.0)
+
+
+def cap_arguments(node, start=2000.0, cap=100.0, **kw):
+    """Arguments of a root function on 2 cells of scale 10 whose node temperature is ``node``."""
+    base = dict(eos=None, P_stag=np.zeros(2), cell_mass=np.ones(2), n_stag=2, phi0_global=0.0)
+    base.update(cap=0.0, state_scale=np.array([10.0, 10.0, 1.0]))
+    return base | dict(surface_node=node, surface_start=start, cap_surface=cap) | kw
+
+
+@pytest.mark.physics_invariant
+@given(change=st.floats(-500.0, 500.0), cap=st.floats(1.0, 400.0))
+def test_the_root_is_the_distance_of_the_surface_to_its_cap(change, cap):
+    """The CVODE root and the scipy event are cap - |T_node - T_start|, equal for a fall and a
+    rise, with the node temperature of the physical entropies."""
+
+    def node(S):
+        assert S == pytest.approx([20.0, 30.0])
+        return 2000.0 + change
+
+    kw = cap_arguments(node, cap=cap)
+    y, g = np.array([2.0, 3.0, 7.0]), np.empty(1)
+    root, event = _PhiCapRootFunction(**kw), _phi_cap_event_factory(**kw)
+    assert root.evaluate(0.0, y, g) == 0
+    assert g[0] == pytest.approx(cap - abs(change), abs=1e-9)
+    assert event(0.0, y) == pytest.approx(g[0], abs=1e-12)
+    assert root.binding_cap == event.binding_cap == 'surface'
+
+
+def test_the_tightest_cap_ends_the_call_and_a_failed_lookup_does_not():
+    """With an entropy cap that is nearer, that cap is the one named; a node temperature that
+    cannot be read leaves a positive root, so the integration goes on."""
+    kw = cap_arguments(lambda S: 1990.0, cap_entropy=5.0, S0_per_cell=np.array([21.0, 31.0]))
+    root, g = _PhiCapRootFunction(**kw), np.empty(1)
+    root.evaluate(0.0, np.array([2.0, 3.0, 0.0]), g)
+    assert g[0] == pytest.approx(4.0) and root.binding_cap == 'entropy'
+
+    def broken(S):
+        raise ValueError('no table')
+
+    kw = cap_arguments(broken, cap=30.0)
+    root, event = _PhiCapRootFunction(**kw), _phi_cap_event_factory(**kw)
+    root.evaluate(0.0, np.zeros(3), g)
+    assert g[0] == event(0.0, np.zeros(3)) == 30.0
+    assert root.binding_cap is None
+
+
+def solver_with(slope, T_ref):
+    """A solver of which only the 2 settings of the law are read."""
+    solver = EntropySolver.__new__(EntropySolver)
+    settings = SimpleNamespace(
+        surface_flux_slope=slope, surface_flux_reference_temperature=T_ref
+    )
+    solver.evaluator = SimpleNamespace(boundary_conditions=SimpleNamespace(_settings=settings))
+    return solver
+
+
+def callback(slope, T_ref):
+    """A right-hand side that names the law it was built with."""
+    return SimpleNamespace(
+        boundary_params=SimpleNamespace(
+            surface_flux_slope=slope, surface_flux_reference_temperature=T_ref
+        )
+    )
+
+
+@pytest.mark.parametrize(
+    'built',
+    [
+        callback(None, None),
+        callback(2.0, 2000.0),
+        callback(1.0, 1999.0),
+        SimpleNamespace(),
+    ],
+    ids=['no_slope', 'other_slope', 'other_temperature', 'unnamed'],
+)
+def test_a_jax_right_hand_side_of_another_law_is_refused(built):
+    """The solver refuses a right-hand side with another slope or reference temperature than its
+    settings, or one that does not name them, before the integration."""
+    with pytest.raises(ValueError, match='surface_flux_slope'):
+        solver_with(1.0, 2000.0)._check_jax_factory_slope(built)
+    assert solver_with(1.0, 2000.0)._check_jax_factory_slope(callback(1.0, 2000.0)) is None
+
+
+def test_a_jax_right_hand_side_with_a_slope_the_solver_lacks_is_refused():
+    """A stale slope of an earlier call is refused; without a slope on both sides, or with a
+    right-hand side that carries no boundary, nothing is checked."""
+    with pytest.raises(ValueError, match='surface_flux_slope'):
+        solver_with(None, None)._check_jax_factory_slope(callback(0.0, 2000.0))
+    assert solver_with(None, None)._check_jax_factory_slope(callback(None, None)) is None
+    assert solver_with(None, None)._check_jax_factory_slope(SimpleNamespace()) is None
