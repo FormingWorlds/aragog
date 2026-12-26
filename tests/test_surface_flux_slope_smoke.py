@@ -125,8 +125,14 @@ def test_a_call_refuses_a_law_that_changed_to_an_invalid_one(tables, path):
         column.call(T, F, 10.0)
 
 
-def test_a_jax_right_hand_side_of_an_older_law_ends_the_call(tables):
-    """A factory that keeps the law of an earlier call is refused, not integrated."""
+@pytest.mark.parametrize(
+    'law',
+    [(F, 9.0, 2000.0), (F, 7.0, 1999.0), (-F, 7.0, 2000.0)],
+    ids=['slope', 'T_ref', 'flux'],
+)
+def test_a_jax_right_hand_side_of_an_older_law_ends_the_call(tables, law):
+    """A factory that keeps the law of an earlier call is refused, not integrated: an old slope,
+    an old reference temperature and an old flux value."""
     column = Column(tables, path='jax')
     T = column.layer(2000.0)
     kept = {}
@@ -135,10 +141,26 @@ def test_a_jax_right_hand_side_of_an_older_law_ends_the_call(tables):
         return kept.setdefault('pair', column._factory(scales, mode))
 
     column.solver.set_jax_cvode_factory(stale)
-    column.call(T, F, 1.0, 10.0, 2000.0)
+    column.call(T, F, 10.0, 7.0, 2000.0)
+    flux, slope, T_ref = law
     with pytest.raises(ValueError, match='surface_flux_slope'):
-        column.call(T, F, 1.0, 11.0, 2000.0)
-    assert column.call(T, F, 1.0, 10.0, 2000.0).dt_actual == pytest.approx(1.0)
+        column.call(T, flux, 10.0, slope, T_ref)
+    assert column.solver.solution.t[-1] == 10.0  # the solution of the first call
+
+
+@pytest.mark.parametrize('kind', [np.float32, np.float16])
+def test_a_law_in_a_narrow_number_type_keeps_the_surface_temperature(tables, kind):
+    """A slope and a reference temperature of 16 or 32 bits give the flux of the same values in
+    64 bits: 0.4 K above T_ref the flux rises by 0.4 K s, although 16 bits step by 1 K there."""
+    column = Column(tables)
+    S = entropy(column.layer(2000.4))
+    column.solver.set_initial_entropy(S)
+    set_law(column, kind(1000.0), kind(2000.0), 100.0)
+    column.solver.dSdt(0.0, S)
+    node = column.solver.state.top_temperature.item()
+    assert node == pytest.approx(2000.4, abs=0.01)
+    flux = column.solver.state._heat_flux[-1]
+    assert flux == pytest.approx(100.0 + 1000.0 * (node - 2000.0), rel=1e-9)
 
 
 @pytest.mark.physics_invariant
@@ -190,3 +212,19 @@ def test_the_cap_needs_the_entropies_of_the_cells(tables):
         column.call(column.layer(2000.0), F, 1.0)
     column.solver._core_bc = 'quasi_steady'
     assert column.call(column.layer(2000.0), F, 1.0).dt_actual == pytest.approx(1.0)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('fall, limit', [(0.1, 0.01), (10.0, 1e-3), (100.0, 1e-3)])
+def test_the_heat_of_a_call_at_the_tolerance_of_a_coupled_run(tables, fall, limit):
+    """With rtol = 1e-8 the heat integral of a relaxation by ``fall`` [K] in 2 and in 20 response
+    times is the exact heat s fall (1 - exp(-x)) / x, also where the flux ends near 0."""
+    column = Column(tables, rtol=1e-8)
+    for x in (2.0, 20.0):
+        years = x * column.C[-1] / 100.0 / YEAR
+        out = column.call(column.layer(2000.0), 100.0 * fall, years, 100.0, 2000.0)
+        exact = 100.0 * fall * (1.0 - np.exp(-x)) / x
+        assert column.mean_flux(out) == pytest.approx(exact, rel=limit)
+        assert column.T[-1] == pytest.approx(
+            2000.0 - fall * (1.0 - np.exp(-x)), abs=max(5e-4, 1e-4 * fall)
+        )
