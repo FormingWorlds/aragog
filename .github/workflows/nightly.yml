@@ -63,6 +63,8 @@ jobs:
         tests/test_core_alloy_liquidus.py
         tests/test_core_alloy_liquidus_low_pressure.py
         tests/test_core_boundary_root.py
+        tests/test_cvode_jax_local.py
+        tests/test_cvode_jax_local_solve.py
         tests/test_cvode_jax_programs.py
         tests/test_entropy_pytest.py
         tests/test_entropy_solver_core_module_smoke.py
