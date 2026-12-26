@@ -34,6 +34,8 @@ pytestmark = [pytest.mark.integration, pytest.mark.timeout(300), needs_eos]
 
 EXTRA = {'quasi_steady': (), 'energy_balance': (1e-6,), 'core_module': (1e-6, 4000.0)}
 TOL = 1e-12  # of the largest entry of the row
+# Independent phase fractions can amplify round-off in the derivative of thermal expansivity.
+ROUGH_TOL = 1e-7
 LOCAL_CREEP = SolidRheologyParams(enabled=True, stress_closure_mode='local')
 SINKING = dict(grav_sep=True, viscosity_liquid=0.1)
 PHASES = {
@@ -297,8 +299,25 @@ def test_any_profile_passes_the_check(melt, slope):
     jac, info, dense = _mixing_jacobian()
     y = np.array([*entropy / 3e3, slope / 1e-6])
     J = _call(jac, y)
-    assert _row_error(J, np.asarray(dense(y))).max() <= TOL
+    assert _row_error(J, np.asarray(dense(y))).max() <= ROUGH_TOL
     assert info['local_jac'] and np.isfinite(J).all()
+
+
+def test_independent_phase_fractions_on_a_fine_mesh():
+    """Across abrupt phase changes the local derivative still agrees with the full matrix."""
+    n = 320
+    mode = 'energy_balance'
+    rhs, jac, info = _build(mode, PhaseParams(**PHASES['mixing']), n=n)
+    eos, mesh = entropy_eos_jax(), make_mesh(N=n)
+    low = np.asarray(eos.solidus_entropy(mesh.P_stag))
+    high = np.asarray(eos.liquidus_entropy(mesh.P_stag))
+    fraction = np.random.default_rng(42).uniform(-0.4, 1.4, n)
+    y = _states(mode, n)['solid']
+    y[:n] = (low + fraction * (high - low)) / 3e3
+    reference = np.asarray(_dense(mode, rhs)(y))
+    assert np.isfinite(reference).all() and np.any(reference)
+    assert _row_error(_call(jac, y), reference).max() <= ROUGH_TOL
+    assert info['local_jac']
 
 
 @pytest.mark.parametrize('case', ['lid', 'lid stress', 'shell'])
