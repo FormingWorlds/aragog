@@ -68,6 +68,8 @@ from aragog.solver import cvode_jax as cj  # noqa: E402
 
 MARGIN = 3  # entropy columns kept on each side of each range a table row is read in
 BOUND = 1e-3  # J/kg/K
+# Fields that a class has and the stored trees do not, with the value of the stored calls.
+ADDED = {'aragog.jax.phase.PhaseParams': {'melt_viscosity': 'constant'}}
 TABLES = tuple(
     f'_{field}_{phase}'
     for field in ('temperature', 'heat_capacity', 'density', 'dTdPs')
@@ -119,14 +121,15 @@ def decode(spec: dict, arrays) -> object:
         raise ValueError(f'unknown tag {t!r} in the stored tree')
     module, _, name = spec['cls'].rpartition('.')
     cls = getattr(importlib.import_module(module), name)
+    fields = {k: encode(v, {}) for k, v in ADDED.get(spec['cls'], {}).items()} | spec['f']
     have = {f.name for f in dataclasses.fields(cls)}
-    if have != set(spec['f']):
+    if have != set(fields):
         raise ValueError(
-            f'{spec["cls"]} fields {sorted(have ^ set(spec["f"]))} differ from the stored tree; '
+            f'{spec["cls"]} fields {sorted(have ^ set(fields))} differ from the stored tree; '
             'build the fixture again with tests/reference/build_cvode_call_3099.py'
         )
     obj = object.__new__(cls)
-    for k, v in spec['f'].items():
+    for k, v in fields.items():
         object.__setattr__(obj, k, decode(v, arrays))
     return obj
 

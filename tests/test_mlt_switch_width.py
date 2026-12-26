@@ -375,6 +375,7 @@ def test_jax_factory_with_another_width_is_refused():
     solver.parameters = SimpleNamespace(
         energy=SimpleNamespace(convective_threshold=0.0, mlt_switch_width=W),
         boundary_conditions=SimpleNamespace(inner_boundary_condition=1),
+        phase_mixed=SimpleNamespace(melt_viscosity='constant'),
     )
     other = PhaseParams(mlt_switch_width=0.0)
     with pytest.raises(ValueError, match=r'mlt_switch_width \(0\.0\) does not match'):
@@ -399,6 +400,7 @@ def test_jax_factory_with_another_cmb_rule_is_refused(inner_bc, flag):
     solver.parameters = SimpleNamespace(
         energy=SimpleNamespace(convective_threshold=0.0, mlt_switch_width=W),
         boundary_conditions=SimpleNamespace(inner_boundary_condition=inner_bc),
+        phase_mixed=SimpleNamespace(melt_viscosity='constant'),
     )
     params = PhaseParams(mlt_switch_width=W, cmb_from_node_1=flag)
 

@@ -2062,8 +2062,8 @@ class EntropySolver:
             exception it raises propagates out of ``solve()``.
         phase_params : PhaseParams, optional
             The solid rheology, switch width, convective threshold, CMB rule and viscosity
-            option of the melt must agree with the solver. Before initialisation the configuration supplies
-            the onset law and CMB rule. The same checks apply to a factory or RHS
+            option of the melt must agree with the solver. Before initialisation the
+            configuration supplies the onset law and CMB rule. The same checks apply to a factory or RHS
             that carries ``phase_params``. A mismatch raises ValueError.
         """
         for candidate in (phase_params, factory):

@@ -876,10 +876,11 @@ def relative_velocity(
     terms (McKenzie 1984); otherwise the buoyancy is against the solid (Abe 1995).
 
     The drag viscosity is set by ``params.separation_viscosity_mixture``:
-    0.0 uses the viscosity of the melt, ``10**log10_visc_melt`` (default: the constant
-    ``params.log10_visc_liquid``), as SPIDER's ``GetGravitationalHeatFlux``; 1.0 uses the rheological-transition-
-    blended mixture ``viscosity`` argument, so settling locks up through
-    the same phi_rheo transition that sets the bulk rheology.
+    0.0 uses the viscosity of the melt, ``10**log10_visc_melt`` (default: the
+    constant ``params.log10_visc_liquid``), as SPIDER's
+    ``GetGravitationalHeatFlux``; 1.0 uses the rheological-transition-blended
+    mixture ``viscosity`` argument, so settling locks up through the same
+    phi_rheo transition that sets the bulk rheology.
     """
     rho_s = eos._lookup_at_phase_boundary('density', P, 'solid')
     rho_l = eos._lookup_at_phase_boundary('density', P, 'melt')
