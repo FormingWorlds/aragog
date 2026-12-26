@@ -369,7 +369,10 @@ def test_the_jax_parameters_take_the_option_from_the_configuration(mode):
     assert float(params.log10_visc_liquid) == pytest.approx(1.0)
 
 
-@pytest.mark.parametrize('top, warns', [(1160.784e9, False), (1161.0e9, True)])
+@pytest.mark.parametrize(
+    'top, warns',
+    [(1160.784e9, False), (np.nextafter(1160.784e9, np.inf), True), (1161.0e9, True)],
+)
 def test_a_mantle_above_the_pressure_of_the_data_gives_a_warning(caplog, top, warns):
     """The simulated states end at 1160.784 GPa: a mesh that goes deeper logs a warning with that
     limit and its own pressure. A constant and a law without these data log nothing."""
@@ -381,5 +384,8 @@ def test_a_mantle_above_the_pressure_of_the_data_gives_a_warning(caplog, top, wa
             warn_melt_viscosity_range(other, pressure)
         assert caplog.text == ''
         warn_melt_viscosity_range('mgsio3', pressure)
-    assert ('up to 1160.8 GPa' in caplog.text) is warns
-    assert ('reaches 1161.0 GPa' in caplog.text) is warns
+    if warns:
+        assert 'up to 1160.784 GPa' in caplog.text
+        assert f'exceeds this limit by {top - 1160.784e9:.6g} Pa' in caplog.text
+    else:
+        assert caplog.text == ''

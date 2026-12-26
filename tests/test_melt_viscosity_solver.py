@@ -173,6 +173,33 @@ def test_jax_parameters_with_the_other_option_are_refused():
         other._check_jax_factory_width(_factory_rhs(s, None)[0])
 
 
+@needs_cvode
+def test_solve_rejects_a_conflicting_melt_law_on_the_callback():
+    """A missing phase table must not hide a different law in a real CVODE solve."""
+    solver = _solver('constant')
+    rhs, jac = _factory_rhs(_solver('mgsio3'), None)[:2]
+    rhs.melt_viscosity = rhs.phase_params.melt_viscosity
+    rhs.phase_params = None
+    solver.set_jax_cvode_factory(lambda *_: (rhs, jac))
+    start = solver._S0.copy()
+    with pytest.raises(ValueError, match='melt_viscosity') as err:
+        solver.solve()
+    assert 'mgsio3' in str(err.value) and 'constant' in str(err.value)
+    np.testing.assert_array_equal(solver._S0, start)
+
+
+def test_matching_phase_parameters_do_not_mask_a_conflicting_callback():
+    """Each declaration of the liquid viscosity must agree with the solver."""
+    solver = _solver('constant')
+    rhs = _factory_rhs(solver, None)[0]
+    rhs.melt_viscosity = 'mgsio3'
+    assert rhs.phase_params.melt_viscosity == 'constant'
+    with pytest.raises(ValueError, match='melt_viscosity'):
+        solver._check_jax_factory_width(rhs)
+    rhs.melt_viscosity = 'constant'
+    solver._check_jax_factory_width(rhs)
+
+
 def test_a_factory_with_the_other_option_is_refused_before_initialisation():
     """``set_jax_cvode_factory`` compares the option of the parameters with the configuration
     before the solver is initialised, and a refused factory does not replace the one in use."""
