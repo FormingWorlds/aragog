@@ -78,8 +78,9 @@ The core-mantle boundary (CMB) adds state variables and changes what the lowest 
 | `energy_balance` | Entropy gradient at the CMB | Cells 0 and 1, the gradient | 3 | 5 |
 | `core_module` | Entropy gradient at the CMB, core temperature | Cells 0 and 1, the top cell, the gradient, the core temperature | 5 | 7 |
 
-With `separation_subcell` these rates also depend on cell 2.
-The gradient can share the group of the first cell above these, because no rate depends on both.
+The third column names each state that at least 1 of these rates depends on.
+With `separation_subcell` the rate of the lowest cell also depends on cell 2, and so does that of the gradient.
+The gradient can share the group of the first cell above these cells, because no rate depends on both.
 In `core_module`, the core temperature and the top cell each get their own group.
 The critical Rayleigh number of the [CMB heat flux](core_bc.md#cmb-heat-flux-law) can depend on the temperature contrast through the mantle, and so on the top cell.
 A prescribed surface temperature or a constant critical Rayleigh number removes this dependence.
