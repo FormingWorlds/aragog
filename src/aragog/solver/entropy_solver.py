@@ -2162,20 +2162,23 @@ class EntropySolver:
             )
 
     def _check_jax_factory_slope(self, rhs) -> None:
-        """Refuse a JAX right-hand side whose slope or reference temperature of the surface flux
-        differs from the settings, or that does not name them while a slope is set."""
-        names = ('surface_flux_slope', 'surface_flux_reference_temperature')
+        """Refuse a JAX right-hand side whose surface law differs from the settings: its slope, its
+        reference temperature and, while a slope is set, its flux value."""
 
-        def law(source):
+        def law(source, flux_name):
+            names = ('surface_flux_slope', 'surface_flux_reference_temperature', flux_name)
             values = [getattr(source, name, None) for name in names]
             return [None if value is None else float(value) for value in values]
 
-        expected = law(self.evaluator.boundary_conditions._settings)
-        built = law(getattr(rhs, 'boundary_params', None))
+        expected = law(self.evaluator.boundary_conditions._settings, 'outer_boundary_value')
+        built = law(getattr(rhs, 'boundary_params', None), 'outer_bc_value')
+        if expected[0] is None:  # the held flux is not compared
+            expected, built = expected[:2], built[:2]
         if built != expected:
             raise ValueError(
-                f'JAX CVODE factory: its right-hand side has {" and ".join(names)} {built}, the '
-                f'solver has {expected}; pass both to BoundaryParams at every call'
+                'JAX CVODE factory: surface_flux_slope, surface_flux_reference_temperature and '
+                f'the flux value of its right-hand side are {built}, those of the solver are '
+                f'{expected}; pass them to BoundaryParams at every call'
             )
 
     def _surface_cap(self, S_start) -> dict:
@@ -4846,8 +4849,9 @@ class EntropySolver:
             bc_s = self.evaluator.boundary_conditions._settings
             flux = float(bc_s.outer_boundary_value)
             if bc_s.surface_flux_slope is not None:
-                dT = self.state.top_temperature.item() - bc_s.surface_flux_reference_temperature
-                flux += bc_s.surface_flux_slope * dT
+                T_ref = float(bc_s.surface_flux_reference_temperature)
+                dT = self.state.top_temperature.item() - T_ref
+                flux += float(bc_s.surface_flux_slope) * dT
             self.state._heat_flux[-1] = flux
 
         # CMB boundary condition

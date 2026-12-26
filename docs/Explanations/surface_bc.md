@@ -75,7 +75,11 @@ $$F_s(t) = F + s\,\bigl(T_s(t) - T_\mathrm{ref}\bigr).$$
 
 Here $F$ is `outer_boundary_value` \[W/m²\], the flux that the atmosphere gave at the surface temperature $T_\mathrm{ref}$ (`surface_flux_reference_temperature`, \[K\]). The slope $s$ is `surface_flux_slope` \[W/m²/K\]. $T_s(t)$ is the temperature of the [surface node](#the-surface-node-in-modes-1-and-4), read again at each evaluation of the right-hand side. The surface loses less heat as it cools, so the call ends by itself near the balance.
 
-The line belongs to the solver, not to the output: the heat integral of the call (`step_dE_F_int_J`) follows the same flux. The mean flux of the call is this heat divided by the surface area and the achieved time. It is not the flux value $F$.
+The heat integral of the call follows the same flux. The output field `step_dE_F_int_J` holds this heat as $E_\mathrm{int}$ \[J\], negative when the mantle loses heat ([energy diagnostics](energy_diagnostics.md)). The mean flux of the call is therefore
+
+$$\bar F_s = -\frac{E_\mathrm{int}}{4\pi R^2\,\Delta t},$$
+
+with $R$ the outer radius \[m\] and $\Delta t$ the achieved time, `dt_actual` converted from years to seconds. The mean flux is not the flux value $F$.
 
 ### Which slope
 
@@ -100,9 +104,10 @@ The cap acts in each phase state. The other caps of a call (`phi_step_cap`, `tem
 - `surface_flux_slope` must be a finite number of 0 or above, and `surface_flux_reference_temperature` a finite number above 0. The 2 are set together. Anything else stops with a `ValueError`. A slope of 0 gives the results of a held flux.
 - The line needs mode 4. It is refused with `subgrid_lid`, which has [its own surface flux](surface_lid.md).
 - `surface_temperature_step_cap` must be a finite number above 0. It is refused on `core_bc = 'gradient'`, whose state holds entropy gradients.
-- A call whose end state passes the cap stops with a `RuntimeError`.
+- The solver compares the surface with the cap at the end of each of its internal steps. A call whose end state passes the cap stops with a `RuntimeError`.
+- The heat integral has the accuracy of the solver steps. At `rtol` = 10⁻⁸ and calls of 0.5 to 200 response times its error reaches 0.02 % when the surface falls by 10 K, and 0.6 % for a fall of 0.1 K.
 - Each `solve` checks the 3 settings again, because a coupled run changes them between calls.
-- On the JAX path the 2 fields of the line go into `BoundaryParams` under the same names. The solver refuses a right-hand side that was built with another slope or reference temperature than its settings.
+- On the JAX path the 2 fields of the line go into `BoundaryParams` under the same names. The solver refuses a right-hand side that was built with another flux value, slope or reference temperature than its settings.
 
 **Where this is checked.** [Surface boundary](../Validation/surface.md#a-layer-that-goes-to-balance) compares the line with exact cooling laws for 1 layer and for a column, for the heat of long calls and for a fall of 1100 K. The [tutorial](../Tutorials/surface_temperature.md#6-a-flux-that-follows-the-surface) shows a held flux and the line side by side.
 
