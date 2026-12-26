@@ -176,7 +176,6 @@ def _clear_cvode_programs() -> None:
     if _programs.cache_info().currsize:
         for program in _programs():
             program.clear_cache()
-    _programs.cache_clear()
     _FORMS.clear()
     _HELD.clear()
     for key in _TRACE_COUNTERS:
