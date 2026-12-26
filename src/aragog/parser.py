@@ -309,7 +309,7 @@ class _EnergyParameters:
     mlt_switch_width: float = MLT_SWITCH_WIDTH_DEFAULT
 
     # Jgrav smoothing: 'tanh' (default), the SPIDER tanh of width matprop_smooth_width (0.01
-    # unset); 'cubic_hermite', the 16 gphi^2 (1 - gphi)^2 weight that damps Jgrav in the mush.
+    # unset); 'cubic_hermite', the weight 16 x^2 (1 - x)^2 at the melt fraction x of the law.
     phase_smoothing: str = 'tanh'
     # 'cvode' (SUNDIALS CVODE via sundials4py, default), 'radau' or 'bdf' (scipy);
     # without sundials4py, 'cvode' falls back to Radau with a warning.

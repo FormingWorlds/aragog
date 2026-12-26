@@ -59,8 +59,10 @@ _JAX_N_EXTRA = {'quasi_steady': 0, 'energy_balance': 1, 'core_module': 2}
 # Module-level counters for JIT tracing events.
 _TRACE_COUNTERS = {'rhs': 0, 'jac': 0, 'dense_jac': 0, 'powers': 0}
 
+# Largest miss of the check, as a fraction of the largest entry of the row. Round-off alone
+# reaches 2.1e-6 where the entropy tables are flat.
 JAC_CHECK_TOL: float = 3e-6
-# Over 4000 yr the floor contributes at most 1.3e-19 to the Newton matrix.
+# Smallest limit, also for a row of zeros. Over 4000 yr it adds 1.3e-19 to the Newton matrix.
 JAC_CHECK_FLOOR_PER_SECOND: float = 1e-30
 
 
@@ -295,10 +297,10 @@ def _local_support(core_bc_mode, size):
     """The Jacobian entries that can differ from 0, and groups of states that share no rate.
 
     A cell exchanges heat through its 2 faces, so its rate depends on itself and its 2
-    neighbours. Number cells from the base. The basal rates use cells 0 and 1, so the CMB
-    slope can share group 2 with cell 2. In core_module the basal rates can also depend on
-    the top cell via the critical Rayleigh number. Give that cell and the core temperature
-    separate groups.
+    neighbours. Number cells from the base. The basal rates, those of cell 0 and of the core
+    states, use cells 0 and 1 and the core states, so the CMB slope can share group 2 with
+    cell 2. In core_module they can also depend on the top cell via the critical Rayleigh
+    number. Give that cell and the core temperature separate groups.
 
     Parameters
     ----------
@@ -767,6 +769,7 @@ def build_jax_rhs_and_jacobian(
     static_args = _HELD.setdefault(static_args, static_args)
 
     rhs_jit = functools.partial(rhs_program, *static_args)
+    # per unit of nondimensional time; scales.t_ref is in years
     floor = np.float64(JAC_CHECK_FLOOR_PER_SECOND * Julian_year * scales.t_ref)
     jac_jit = functools.partial(jac_program, *static_args, floor)
     dense_jit = functools.partial(dense_program, *static_args)
