@@ -28,6 +28,11 @@ from aragog.config.phases import (
     merge_rheology,
 )
 from aragog.eos.entropy import EntropyEOS
+from aragog.rheology_melt import (
+    MELT_VISCOSITY_DEFAULT,
+    check_melt_viscosity,
+    log10_melt_viscosity,
+)
 from aragog.utilities import FloatOrArray, blend_weight, tanh_weight
 
 logger = logging.getLogger('fwl.' + __name__)
@@ -119,6 +124,10 @@ class EntropyPhaseEvaluator:
     separation_buoyancy : str
         Buoyancy of the separation velocity, passed to :func:`mobility_function`:
         ``'mixture'`` (McKenzie 1984, default) or ``'solid'`` (Abe 1995, SPIDER).
+    melt_viscosity : str
+        ``'constant'`` (default): the melt has ``viscosity_liquid`` at every node.
+        ``'mgsio3'``: it has the value of
+        :func:`~aragog.rheology_melt.log10_melt_viscosity` at the node.
     """
 
     def __init__(
@@ -146,6 +155,7 @@ class EntropyPhaseEvaluator:
         separation_buoyancy: str = SEPARATION_BUOYANCY_DEFAULT,
         rheology: SolidRheologyParams | dict | None = None,
         defer_rheology_viscosity: bool = False,
+        melt_viscosity: str = MELT_VISCOSITY_DEFAULT,
     ):
         self._eos = entropy_eos
         self._g = gravitational_acceleration
@@ -187,6 +197,8 @@ class EntropyPhaseEvaluator:
                 f'got {separation_buoyancy!r}'
             )
         self._separation_buoyancy = separation_buoyancy
+        check_melt_viscosity(melt_viscosity, const_properties)
+        self._melt_viscosity = melt_viscosity
 
         # State arrays (set by set_entropy / set_pressure / update)
         self.entropy: npt.NDArray = np.array([])
@@ -507,8 +519,14 @@ class EntropyPhaseEvaluator:
                 f'table [{self._eos.S_min:.0f}, {self._eos.S_max:.0f}]'
             )
 
+    def viscosity_melt(self) -> FloatOrArray:
+        """Viscosity of the melt [Pa s]: the constant, or the law at the P and T of each node."""
+        if self._melt_viscosity == 'constant':
+            return self._visc_liquid
+        return 10.0 ** log10_melt_viscosity(self._temperature, self.pressure)
+
     def blend_viscosity_with_solid(self, eta_solid: FloatOrArray) -> FloatOrArray:
-        """Two-stage log10 blend of ``eta_solid`` with ``self._visc_liquid``.
+        """Two-stage log10 blend of ``eta_solid`` with the viscosity of the melt.
 
         Parameters
         ----------
@@ -528,7 +546,7 @@ class EntropyPhaseEvaluator:
         log_visc_solid = np.log10(
             np.maximum(np.atleast_1d(np.asarray(eta_solid, dtype=float)), 1.0e-30)
         )
-        log_visc_liq = np.log10(self._visc_liquid)
+        log_visc_liq = np.log10(self.viscosity_melt())
         log_visc_mixed = (1.0 - w) * log_visc_solid + w * log_visc_liq
         phi_thresh = self._rheology.visc_single_threshold
         log_visc_single = np.where(phi_arr > phi_thresh, log_visc_liq, log_visc_solid)
@@ -718,7 +736,7 @@ class EntropyPhaseEvaluator:
         3. Stokes settling (high porosity): F = d^2 * 2/9
 
         The drag viscosity is set by ``separation_viscosity``: ``'melt'``
-        uses the fixed single-phase liquid viscosity, matching SPIDER's
+        uses the viscosity of the melt (:meth:`viscosity_melt`), as SPIDER's
         ``GetGravitationalHeatFlux``; ``'mixture'`` uses the
         rheological-transition-blended bulk viscosity, so settling locks
         up through the same phi_rheo transition that sets the bulk
@@ -745,7 +763,7 @@ class EntropyPhaseEvaluator:
         if self._separation_viscosity == 'mixture':
             eta_l = self.viscosity()
         elif self._separation_viscosity == 'melt':
-            eta_l = self._visc_liquid
+            eta_l = self.viscosity_melt()
         else:
             raise ValueError(f'unhandled separation_viscosity {self._separation_viscosity!r}')
 

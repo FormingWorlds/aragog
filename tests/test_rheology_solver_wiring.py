@@ -1043,6 +1043,7 @@ def test_visc_single_threshold_governs_viscosity_blend_numpy_and_jax() -> None:
             jnp.array([0.42]),
             jnp.array([0.0]),
             jnp.array([21.0]),
+            pp.log10_visc_liquid,
             pp,
         )[0]
     )

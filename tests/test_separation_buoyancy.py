@@ -72,6 +72,7 @@ def _v(path, porosity, rho_s=_RHO_S, rho_l=_RHO_L, **kw):
         jax_relative_velocity(
             eos, params, jnp.asarray(1.0e9), jnp.asarray(density),
             jnp.asarray(0.5), jnp.asarray(_G), viscosity=jnp.asarray(1.0e30),
+            log10_visc_melt=params.log10_visc_liquid,
         )
     )  # fmt: skip
 
@@ -176,6 +177,7 @@ def test_jax_mode_flags_are_thresholds(field):
             jax_relative_velocity(
                 eos, params, jnp.asarray(1.0e9), jnp.asarray(density), jnp.asarray(0.5),
                 jnp.asarray(_G), viscosity=jnp.asarray(1.0e30),
+                log10_visc_melt=params.log10_visc_liquid,
             )
         )  # fmt: skip
 

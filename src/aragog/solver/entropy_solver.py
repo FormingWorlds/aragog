@@ -67,6 +67,7 @@ from aragog.eos.entropy import EntropyEOS
 from aragog.eos.entropy_phase import EntropyPhaseEvaluator
 from aragog.parser import Parameters, read_structure_file
 from aragog.rheology import R_GAS as _R_GAS
+from aragog.rheology_melt import DATA_PRESSURE_MAX
 from aragog.solver.boundary import BoundaryConditions
 from aragog.solver.cvode import CVODE as _cvode
 from aragog.solver.cvode import IMPORT_ERROR as _CVODE_IMPORT_ERROR
@@ -1317,6 +1318,18 @@ def _status_failed(status: int) -> bool:
     return status not in (0, 1)
 
 
+def warn_melt_viscosity_range(mode: str, pressure: npt.NDArray) -> None:
+    """Warn when the law of the melt viscosity is on and ``pressure`` [Pa] exceeds its data."""
+    top = float(np.max(pressure))
+    if mode != 'constant' and top > DATA_PRESSURE_MAX:
+        logger.warning(
+            'The melt viscosity law rests on data up to %.0f GPa; the mantle reaches %.0f GPa, '
+            'so the viscosity there is an extrapolation',
+            DATA_PRESSURE_MAX * 1e-9,
+            top * 1e-9,
+        )
+
+
 # |jgrav| above which its sign must follow rho_s - rho_l.
 JGRAV_SIGN_FLOOR = 1.0e-12  # W/m^2
 
@@ -2048,8 +2061,8 @@ class EntropySolver:
             gradient) gives the NumPy RHS after a warning; any other
             exception it raises propagates out of ``solve()``.
         phase_params : PhaseParams, optional
-            The solid rheology, switch width, convective threshold and CMB rule must
-            agree with the solver. Before initialisation the configuration supplies
+            The solid rheology, switch width, convective threshold, CMB rule and viscosity
+            option of the melt must agree with the solver. Before initialisation the configuration supplies
             the onset law and CMB rule. The same checks apply to a factory or RHS
             that carries ``phase_params``. A mismatch raises ValueError.
         """
@@ -2095,7 +2108,7 @@ class EntropySolver:
             )
 
     def _check_jax_factory_width(self, candidate) -> None:
-        """Check the onset law and CMB rule against the state used by NumPy."""
+        """Check the onset law, CMB rule and melt viscosity against those used by NumPy."""
         params = getattr(candidate, 'phase_params', candidate)
         if params is None:
             return
@@ -2112,6 +2125,7 @@ class EntropySolver:
         for name, expected in (
             ('mlt_switch_width', width),
             ('convective_threshold', threshold),
+            ('melt_viscosity', self.parameters.phase_mixed.melt_viscosity),
         ):
             actual = getattr(params, name, None)
             if actual is not None and actual != expected:
@@ -2325,6 +2339,9 @@ class EntropySolver:
             self.parameters.phase_mixed, 'separation_buoyancy', SEPARATION_BUOYANCY_DEFAULT
         )
         logger.info('Gravitational separation buoyancy: %s', separation_buoyancy)
+        melt_viscosity = self.parameters.phase_mixed.melt_viscosity
+        logger.info('Viscosity of the melt: %s', melt_viscosity)
+        warn_melt_viscosity_range(melt_viscosity, P_basic)
 
         phase_kwargs = dict(
             entropy_eos=self.entropy_eos,
@@ -2339,6 +2356,7 @@ class EntropySolver:
             separation_viscosity=separation_viscosity,
             separation_buoyancy=separation_buoyancy,
             rheology=self._solid_rheology(),
+            melt_viscosity=melt_viscosity,
         )
 
         # Get viscosity and thermal conductivity from config.

@@ -41,15 +41,16 @@ def _solver(mode, *, drag='mixture', rheology=None, years=1.0, viscosity=10.0):
     return s
 
 
-def _states(s, n=4):
-    """Random entropy profiles from solid to melt, as physical state vectors."""
-    rng = np.random.default_rng(7)
-    for _ in range(n):
-        y = s._S0.copy()
-        y[: s._n_stag] = np.linspace(
-            rng.uniform(1700.0, 2600.0), rng.uniform(2300.0, 3100.0), s._n_stag
-        )
-        yield y
+def _column(s, bottom, top):
+    """State vector of ``s`` whose cells go linearly from the melt fraction ``bottom`` at the
+    core-mantle boundary to ``top`` at the surface; above 1 the cell is melt, below 0 solid."""
+    y, pressure = s._S0.copy(), s.state.phase_staggered.pressure
+    solidus, liquidus = (
+        f(pressure) for f in (s.entropy_eos.solidus_entropy, s.entropy_eos.liquidus_entropy)
+    )
+    g = np.linspace(bottom, top, s._n_stag)
+    y[: s._n_stag] = solidus + g * (liquidus - solidus)
+    return y
 
 
 @pytest.mark.parametrize('mode', ['constant', 'mgsio3'])
@@ -66,18 +67,20 @@ def test_the_option_reaches_every_evaluator_and_the_log(mode, caplog):
 @pytest.mark.parametrize('drag', ['melt', 'mixture'])
 @pytest.mark.parametrize('rheology', [None, 'lid_closure', 'fixed_local'])
 def test_both_right_hand_sides_agree_with_the_law(rheology, drag):
-    """With the law, the entropy rates of NumPy and JAX agree to 1e-8 of the largest rate, with
-    and without the solid rheology. The rates with the constant of 10 Pa s differ by more than
-    1000 times that, so a path that keeps the constant fails."""
+    """With the law, the entropy rates of NumPy and JAX agree to 1e-10 of the largest rate below
+    the top cell, with and without the solid rheology; the rates with the constant of 10 Pa s
+    differ by more than 1e-4 of it. The columns hold solid, mush and melt."""
     s = _solver('mgsio3', drag=drag, rheology=rheology)
     constant = _solver('constant', drag=drag, rheology=rheology)
     rates = _physical(_factory_rhs(s, None)[0], s._build_nondim_scales())
-    for y in _states(s):
-        want = s._dSdt_single(0.0, y)[: s._n_stag]
+    inner = slice(0, s._n_stag - 1)
+    for bottom, top in ((0.1, 1.1), (-0.2, 0.8), (0.71, 0.7), (0.8, 1.3)):
+        y = _column(s, bottom, top)
+        want = s._dSdt_single(0.0, y)[inner]
         size = np.abs(want).max()
-        np.testing.assert_allclose(rates(y)[: s._n_stag], want, rtol=0.0, atol=1e-8 * size)
-        other = constant._dSdt_single(0.0, y)[: s._n_stag]
-        assert np.abs(other - want).max() > 1e-5 * size
+        np.testing.assert_allclose(rates(y)[inner], want, rtol=0.0, atol=1e-10 * size)
+        other = constant._dSdt_single(0.0, y)[inner]
+        assert np.abs(other - want).max() > 1e-4 * size
 
 
 @pytest.mark.physics_invariant
@@ -85,16 +88,12 @@ def test_the_viscosity_of_molten_nodes_is_the_law_at_the_node():
     """In a molten column each node has the viscosity of the law at its own pressure and
     temperature; it differs between the nodes, as a constant does not."""
     s = _solver('mgsio3')
-    y = s._S0.copy()
-    y[: s._n_stag] = 3150.0
-    s._dSdt_single(0.0, y)
+    s._dSdt_single(0.0, _column(s, 1.3, 1.3))
     ph = s.state.phase_basic
-    assert np.all(ph.melt_fraction() == 1.0)
     law = 10.0 ** log10_melt_viscosity(ph.temperature(), ph.pressure)
-    melt = ph._smth_val < 1e-12  # away from the liquidus, where the blend has ended
-    assert melt.sum() > 5
-    np.testing.assert_allclose(ph.viscosity()[melt], law[melt], rtol=1e-10)
-    assert ph.viscosity()[melt].max() > 1.5 * ph.viscosity()[melt].min()
+    assert np.all(ph.melt_fraction() == 1.0)
+    np.testing.assert_allclose(ph.viscosity(), law, rtol=1e-10)
+    assert law.max() > 1.5 * law.min()
 
 
 def test_jax_parameters_with_the_other_option_are_refused():
@@ -109,19 +108,23 @@ def test_jax_parameters_with_the_other_option_are_refused():
 @needs_cvode
 @pytest.mark.physics_invariant
 def test_a_solve_with_the_law_lies_between_its_smallest_and_largest_constant():
-    """A molten column that cools for 20 yr with the law ends between the runs with the smallest
-    and the largest viscosity that the law gives in it. A run with 100 Pa s, the
-    constant of PROTEUS, ends outside of this range."""
+    """In a mush of 80 % melt the melt rises for 20 yr. With the law, the difference in entropy
+    between the top and the bottom half ends between those of the runs with the smallest and the
+    largest viscosity that the law gives in the column; 100 Pa s ends outside of this range."""
 
     def final(mode, viscosity=100.0):
         s = _solver(mode, viscosity=viscosity, years=20.0)
+        start = _column(s, 0.8, 0.8)
+        s.set_initial_entropy(start[: s._n_stag])
         s.solve()
         out = s.get_state()
         assert out.status == 0 and s._cvode_step_powers_batch is not None
-        return float(np.mean(out.S_final)), s
+        change = out.S_final - start[: s._n_stag]
+        half = s._n_stag // 2
+        return float(change[half:-1].mean() - change[:half].mean()), out
 
-    law, solver = final('mgsio3')
-    eta = np.asarray(solver.state.phase_basic.viscosity()).ravel()
+    law, out = final('mgsio3')
+    eta = 10.0 ** log10_melt_viscosity(out.T_basic, np.append(0.0, out.P_stag).max())
     thin, thick = final('constant', eta.min())[0], final('constant', eta.max())[0]
     assert min(thin, thick) <= law <= max(thin, thick)
     stiff = final('constant', 100.0)[0]

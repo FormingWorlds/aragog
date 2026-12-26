@@ -186,6 +186,7 @@ def test_numpy_jax_parity_in_both_modes(mode):
             melt_fraction=jnp.asarray(0.5),
             gravity=jnp.asarray(10.0),
             viscosity=jnp.asarray(viscosity_val),
+            log10_visc_melt=params.log10_visc_liquid,
         )
     )
 

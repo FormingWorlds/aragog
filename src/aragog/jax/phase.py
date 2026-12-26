@@ -43,6 +43,11 @@ from aragog.config.phases import (
 )
 from aragog.jax.eos import EntropyEOS_JAX
 from aragog.mesh import top_node_entropy
+from aragog.rheology_melt import (
+    MELT_VISCOSITY_DEFAULT,
+    check_melt_viscosity,
+    log10_melt_viscosity,
+)
 from aragog.utilities import (
     mixing_melt_fraction,
     onset_ramp,
@@ -76,6 +81,7 @@ class PhaseProperties(NamedTuple):
     thermal_conductivity: jax.Array  # [W/m/K]
     latent_heat: jax.Array  # [J/kg]
     solidus_temperature: jax.Array | None = None  # [K]
+    log10_visc_melt: jax.Array | None = None  # log10 of the melt viscosity [Pa s]
     eta_diff: jax.Array | None = None  # [Pa s]
     tau_y: jax.Array | None = None  # [Pa]
     smth: jax.Array | None = None  # [-]
@@ -176,6 +182,8 @@ class PhaseParams(eqx.Module):
     rheology: SolidRheologyParams = eqx.field(static=True, default=SolidRheologyParams())
     # True with inner boundary conditions 2 and 3: kappa_h[0] = max(kappa_h_mlt[1], floor[0]).
     cmb_from_node_1: bool = eqx.field(static=True, default=False)
+    # 'constant': log10_visc_liquid at every node; 'mgsio3': the law at the P and T of the node.
+    melt_viscosity: str = eqx.field(static=True, default=MELT_VISCOSITY_DEFAULT)
 
     def __init__(
         self,
@@ -203,6 +211,7 @@ class PhaseParams(eqx.Module):
         rheology: SolidRheologyParams | None = None,
         mlt_switch_width: float = MLT_SWITCH_WIDTH_DEFAULT,
         cmb_from_node_1: bool = False,
+        melt_viscosity: str = MELT_VISCOSITY_DEFAULT,
     ):
         self.phi_rheo = phi_rheo
         self.phi_width = phi_width
@@ -261,6 +270,8 @@ class PhaseParams(eqx.Module):
                 raise ValueError('phi_width must be finite and positive')
         self.rheology = rheo_obj
         self.cmb_from_node_1 = bool(cmb_from_node_1)
+        check_melt_viscosity(melt_viscosity)
+        self.melt_viscosity = melt_viscosity
 
     @classmethod
     def from_parameters(cls, parameters: Any, **overrides: Any) -> 'PhaseParams':
@@ -319,6 +330,7 @@ class PhaseParams(eqx.Module):
             'rheology': getattr(parameters.phase_solid, 'rheology', None),
             'cmb_from_node_1': parameters.boundary_conditions.inner_boundary_condition
             in (2, 3),
+            'melt_viscosity': parameters.phase_mixed.melt_viscosity,
         }
         kwargs.update(overrides)
         return cls(**kwargs)
@@ -697,6 +709,7 @@ def blend_viscosity_with_solid_jax(
     phi: jax.Array,
     smth: jax.Array,
     log10_eta_solid: jax.Array | float,
+    log10_eta_melt: jax.Array | float,
     params: PhaseParams,
 ) -> jax.Array:
     """Blend solid and liquid dynamic viscosities across the mushy zone.
@@ -710,9 +723,11 @@ def blend_viscosity_with_solid_jax(
     log10_eta_solid : jax.Array or float
         Base-10 logarithm of the solid-branch dynamic viscosity ``log10(eta_solid [Pa s])``,
         finite real scalar or array.
+    log10_eta_melt : jax.Array or float
+        The same for the melt, finite real scalar or array.
     params : PhaseParams
-        Static phase parameters providing ``phi_rheo``, ``phi_width``,
-        ``log10_visc_liquid``, and ``rheology.visc_single_threshold``.
+        Static phase parameters providing ``phi_rheo``, ``phi_width`` and
+        ``rheology.visc_single_threshold``.
 
     Returns
     -------
@@ -720,9 +735,9 @@ def blend_viscosity_with_solid_jax(
         Blended dynamic viscosity [Pa s], strictly positive in ``(0, +inf)``.
     """
     w = tanh_weight(phi, params.phi_rheo, params.phi_width)
-    log_visc_mixed = (1.0 - w) * log10_eta_solid + w * params.log10_visc_liquid
+    log_visc_mixed = (1.0 - w) * log10_eta_solid + w * log10_eta_melt
     log_visc_single = jnp.where(
-        phi > params.rheology.visc_single_threshold, params.log10_visc_liquid, log10_eta_solid
+        phi > params.rheology.visc_single_threshold, log10_eta_melt, log10_eta_solid
     )
     log_visc = smth * log_visc_mixed + (1.0 - smth) * log_visc_single
     return 10.0**log_visc
@@ -770,6 +785,9 @@ def evaluate_phase(
         matprop_smooth_width=params.matprop_smooth_width,
     )
     phi = state.melt_fraction
+    log10_visc_melt = params.log10_visc_liquid
+    if params.melt_viscosity == 'mgsio3':
+        log10_visc_melt = log10_melt_viscosity(state.temperature, P, xp=jnp)
 
     eta_diff = None
     tau_y = None
@@ -805,11 +823,11 @@ def evaluate_phase(
             xp=jnp,
         )
         log10_eta_solid = jnp.log10(jnp.maximum(eta_diff, jnp.finfo(float).tiny))
-        viscosity = blend_viscosity_with_solid_jax(phi, state.smth, log10_eta_solid, params)
     else:
-        viscosity = blend_viscosity_with_solid_jax(
-            phi, state.smth, params.log10_visc_solid, params
-        )
+        log10_eta_solid = params.log10_visc_solid
+    viscosity = blend_viscosity_with_solid_jax(
+        phi, state.smth, log10_eta_solid, log10_visc_melt, params
+    )
     kinematic_viscosity = viscosity / state.density
 
     return PhaseProperties(
@@ -824,6 +842,7 @@ def evaluate_phase(
         thermal_conductivity=state.thermal_conductivity,
         latent_heat=state.latent_heat,
         solidus_temperature=state.solidus_temperature,
+        log10_visc_melt=log10_visc_melt,
         eta_diff=eta_diff,
         tau_y=tau_y,
         smth=state.smth,
@@ -845,6 +864,7 @@ def relative_velocity(
     melt_fraction: jax.Array,
     gravity: jax.Array,
     viscosity: jax.Array,
+    log10_visc_melt: jax.Array,
 ) -> jax.Array:
     """Melt-solid relative velocity for gravitational separation [m/s].
 
@@ -856,7 +876,7 @@ def relative_velocity(
     terms (McKenzie 1984); otherwise the buoyancy is against the solid (Abe 1995).
 
     The drag viscosity is set by ``params.separation_viscosity_mixture``:
-    0.0 uses the fixed single-phase liquid viscosity, matching SPIDER's
+    0.0 uses the viscosity of the melt, ``10**log10_visc_melt``, as SPIDER's
     ``GetGravitationalHeatFlux``; 1.0 uses the rheological-transition-
     blended mixture ``viscosity`` argument, so settling locks up through
     the same phi_rheo transition that sets the bulk rheology.
@@ -864,7 +884,7 @@ def relative_velocity(
     rho_s = eos._lookup_at_phase_boundary('density', P, 'solid')
     rho_l = eos._lookup_at_phase_boundary('density', P, 'melt')
     d = params.grain_size
-    eta_melt = 10.0**params.log10_visc_liquid
+    eta_melt = 10.0**log10_visc_melt
     eta_l = jnp.where(params.separation_viscosity_mixture > 0.5, viscosity, eta_melt)
 
     # Porosity (volume fraction of melt) from densities. Smoothed with
@@ -1269,7 +1289,11 @@ def compute_fluxes(
             )
         log10_eta_eff = jnp.log10(jnp.maximum(eta_eff_b, jnp.finfo(float).tiny))
         mu_pass2 = blend_viscosity_with_solid_jax(
-            phase_basic.melt_fraction, phase_basic.smth, log10_eta_eff, params
+            phase_basic.melt_fraction,
+            phase_basic.smth,
+            log10_eta_eff,
+            phase_basic.log10_visc_melt,
+            params,
         )
         phase_basic = phase_basic._replace(
             viscosity=mu_pass2, kinematic_viscosity=mu_pass2 / rho
@@ -1316,6 +1340,7 @@ def compute_fluxes(
         phi_b,
         mesh.gravity,
         phase_basic.viscosity,
+        phase_basic.log10_visc_melt,
     )
     jgrav_raw = rho * phi_b * (1.0 - phi_b) * v_rel
 

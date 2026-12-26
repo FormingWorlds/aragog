@@ -50,6 +50,7 @@ from aragog.rheology_lid import (
 from aragog.rheology_lid import (
     _compute_stagnant_lid_state_core as _compute_stagnant_lid_state_core,
 )
+from aragog.rheology_melt import MELT_VISCOSITY_DEFAULT, check_melt_viscosity
 
 logger: logging.Logger = logging.getLogger('fwl.' + __name__)
 
@@ -200,6 +201,11 @@ class MixedPhaseConfig:
         mixture, McKenzie 1984 Eq. 3.7: a factor ``1 - phi`` on the
         Blake-Kozeny-Carman and Rumpf-Gupte terms) or ``'solid'`` (against
         the solid, Abe 1995 Eq. 40, as SPIDER). Default ``'mixture'``.
+    melt_viscosity : str
+        Viscosity of the melt: ``'constant'`` (default) takes
+        ``phase_liquid.viscosity``; ``'mgsio3'`` takes the law of
+        :func:`aragog.rheology_melt.log10_melt_viscosity` at the pressure and
+        temperature of each node. The law is refused with ``const_properties``.
     cp_blend : str
         Mushy-zone Cp blending mode: ``'latent'`` (SPIDER-parity,
         latent-heat-augmented) or ``'linear'`` (linear blend of
@@ -251,6 +257,10 @@ class MixedPhaseConfig:
     separation_buoyancy: str = attrs.field(
         default=SEPARATION_BUOYANCY_DEFAULT,
         validator=attrs.validators.in_(SEPARATION_BUOYANCY_MODES),
+    )
+    melt_viscosity: str = attrs.field(
+        default=MELT_VISCOSITY_DEFAULT,
+        validator=lambda inst, _attr, value: check_melt_viscosity(value, inst.const_properties),
     )
     cp_blend: str = 'latent'
     matprop_smooth_width: float = attrs.field(
