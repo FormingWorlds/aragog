@@ -57,12 +57,18 @@ The grouping allows for both cases.
 
 A new heat flux can couple cells that share a group.
 For each local matrix, Aragog takes 1 more forward product of the full rates along a fresh random direction.
-It compares this product with the assembled matrix times the same vector.
+The vector has one entry in the middle half of each of $n$ equal intervals between $-1$ and $1$, in random order.
+Here $n$ is the number of state variables.
+If an interval straddles zero, its entry is either $-1/(2n)$ or $1/(2n)$.
+This puts any two entries at least $1/n$ apart, so a derivative in the wrong column changes the product even if the two columns share a group.
+Aragog compares the forward product with the assembled matrix times the same vector.
 
 The limit in each row is the larger of
 
 - $3 \times 10^{-6}$ times the largest absolute entry of the row and
-- $10^{-30}$ times the largest absolute entry of the matrix, to give a row of zeros a small absolute allowance.
+- an absolute floor of $10^{-30}\,\mathrm{s}^{-1}$ for rates of the scaled state variables, multiplied by the reference time in seconds.
+
+Even over $4000$ years the floor contributes less than $1.3 \times 10^{-19}$ to the product of the time step and the Jacobian.
 
 A finite discrepancy above this limit can indicate a missing dependence or numerical error.
 Aragog returns the dense derivative for that call and all later calls of the same pair of functions.

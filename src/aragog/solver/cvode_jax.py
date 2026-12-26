@@ -43,6 +43,7 @@ import sys
 from typing import Any, Callable
 
 import numpy as np
+from scipy.constants import Julian_year
 
 from aragog.config.boundary import CORE_BC_MODES
 
@@ -58,10 +59,9 @@ _JAX_N_EXTRA = {'quasi_steady': 0, 'energy_balance': 1, 'core_module': 2}
 # Module-level counters for JIT tracing events.
 _TRACE_COUNTERS = {'rhs': 0, 'jac': 0, 'dense_jac': 0, 'powers': 0}
 
-# Scale the tolerance by the largest entry of each row. A zero row needs an absolute
-# allowance, scaled by the largest entry of the matrix.
 JAC_CHECK_TOL: float = 3e-6
-JAC_CHECK_FLOOR: float = 1e-30
+# Over 4000 yr the floor contributes at most 1.3e-19 to the Newton matrix.
+JAC_CHECK_FLOOR_PER_SECOND: float = 1e-30
 
 
 class UnsupportedCoreBCError(ValueError):
@@ -328,7 +328,7 @@ def _local_support(core_bc_mode, size):
     return *np.nonzero(depends), group
 
 
-def _jac_program(core_bc_mode, use_radio, held, layout, t_nd, y_nd, probe, *leaves):
+def _jac_program(core_bc_mode, use_radio, held, layout, floor, t_nd, y_nd, probe, *leaves):
     """Jacobian of the rates that ``_is_local`` accepts, with a check along the vector ``probe``.
 
     Returns
@@ -356,8 +356,21 @@ def _jac_program(core_bc_mode, use_radio, held, layout, t_nd, y_nd, probe, *leav
     jac = jnp.zeros((y_nd.size, y_nd.size))
     jac = jac.at[rows, columns].set(products[group[columns], rows])
     largest = jnp.abs(jac).max(axis=1)
-    limit = jnp.maximum(JAC_CHECK_TOL * largest, JAC_CHECK_FLOOR * largest.max())
+    limit = jnp.maximum(JAC_CHECK_TOL * largest, floor)
     return jac, jnp.abs(jac @ probe - products[-1]), limit
+
+
+def _jacobian_probe(rng, size):
+    """Draw a dimensionless direction with entries at least 1/size apart.
+
+    Use the middle half of each equal interval of [-1, 1]. In the interval centred on
+    zero, use either edge of that half so every entry has magnitude at least 0.5/size.
+    """
+    probe = 2 * np.arange(size) + 1 - size + rng.uniform(-0.5, 0.5, size)
+    if size % 2:
+        probe[size // 2] = np.copysign(0.5, probe[size // 2])
+    rng.shuffle(probe)
+    return probe / size
 
 
 def _jacobian_form(run, local_jit, dense_jit, size, info):
@@ -370,7 +383,7 @@ def _jacobian_form(run, local_jit, dense_jit, size, info):
 
     def jacobian(t, y):
         if info['local_jac'] and np.isfinite(t) and np.isfinite(y).all():
-            probe = rng.uniform(-1.0, 1.0, size)
+            probe = _jacobian_probe(rng, size)
             jac, miss, limit = map(np.asarray, run('jac', local_jit, t, y, probe))
             finite = np.isfinite(miss).all() and np.isfinite(limit).all()
             if finite and (miss <= limit).all():
@@ -754,7 +767,8 @@ def build_jax_rhs_and_jacobian(
     static_args = _HELD.setdefault(static_args, static_args)
 
     rhs_jit = functools.partial(rhs_program, *static_args)
-    jac_jit = functools.partial(jac_program, *static_args)
+    floor = np.float64(JAC_CHECK_FLOOR_PER_SECOND * Julian_year * scales.t_ref)
+    jac_jit = functools.partial(jac_program, *static_args, floor)
     dense_jit = functools.partial(dense_program, *static_args)
 
     labels = {'rhs': 'RHS', 'jac': 'Jacobian', 'dense_jac': 'dense Jacobian'}
