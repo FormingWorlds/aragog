@@ -2165,10 +2165,13 @@ class EntropySolver:
         """Refuse a JAX right-hand side whose slope or reference temperature of the surface flux
         differs from the settings, or that does not name them while a slope is set."""
         names = ('surface_flux_slope', 'surface_flux_reference_temperature')
-        settings = self.evaluator.boundary_conditions._settings
-        expected = [getattr(settings, name) for name in names]
-        built = [getattr(getattr(rhs, 'boundary_params', None), name, None) for name in names]
-        built = [None if value is None else float(value) for value in built]
+
+        def law(source):
+            values = [getattr(source, name, None) for name in names]
+            return [None if value is None else float(value) for value in values]
+
+        expected = law(self.evaluator.boundary_conditions._settings)
+        built = law(getattr(rhs, 'boundary_params', None))
         if built != expected:
             raise ValueError(
                 f'JAX CVODE factory: its right-hand side has {" and ".join(names)} {built}, the '
@@ -2198,16 +2201,17 @@ class EntropySolver:
 
         return dict(surface_node=node, surface_start=node(S_start), cap_surface=float(cap))
 
-    def _check_surface_change(self, sol, surface_cap) -> None:
-        """Raise RuntimeError if the surface of the end state is further from its start than the
-        cap allows; the root lies within 1e-3 of the cap."""
+    def _surface_change_failure(self, sol, surface_cap) -> str | None:
+        """Message if the surface of the end state is further from its start than the cap allows,
+        else None; the root lies within 1e-3 of the cap."""
         end = surface_cap['surface_node'](sol.y[: self._n_stag, -1])
         change, cap = abs(end - surface_cap['surface_start']), surface_cap['cap_surface']
-        if not change <= 1.001 * cap:
-            raise RuntimeError(
-                f'the surface changed by {change:.6g} K in 1 call, more than '
-                f'surface_temperature_step_cap = {cap:.6g} K'
-            )
+        if change <= 1.001 * cap:
+            return None
+        return (
+            f'the surface changed by {change:.6g} K in 1 call, more than '
+            f'surface_temperature_step_cap = {cap:.6g} K'
+        )
 
     def _build_nondim_scales(self) -> 'NonDimScales':
         """Construct the per-component NonDimScales for the active state.
@@ -7129,8 +7133,13 @@ class EntropySolver:
                 self._solution = last_accepted  # back to the solution held at the call start
                 raise EOSDomainError(outside)
             logger.warning(outside)
-        if surface_cap and not _status_failed(sol.status):
-            self._check_surface_change(sol, surface_cap)
+        if (
+            surface_cap
+            and not _status_failed(sol.status)
+            and (passed := self._surface_change_failure(sol, surface_cap))
+        ):
+            self._solution = last_accepted  # back to the solution held at the call start
+            raise RuntimeError(passed)
         self._log_solution_outcome(self.parameters.solver.end_time)
         sol.lid_cap_excess = math.nan  # the energy replay sets it from the trace
         sol.lid_weight_max = math.nan  # the energy replay sets it with a lid
