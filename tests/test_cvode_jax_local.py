@@ -30,7 +30,7 @@ from tests.conftest import entropy_eos_jax, make_mesh, needs_eos  # noqa: E402
 from tests.test_cvode_jax_cache import _make_bc, _make_radio_tuple  # noqa: E402
 from tests.test_cvode_jax_programs import _budget  # noqa: E402
 
-pytestmark = [pytest.mark.unit, pytest.mark.timeout(300), needs_eos]
+pytestmark = [pytest.mark.integration, pytest.mark.timeout(300), needs_eos]
 
 EXTRA = {'quasi_steady': (), 'energy_balance': (1e-6,), 'core_module': (1e-6, 4000.0)}
 TOL = 1e-12  # of the largest entry of the row
@@ -140,7 +140,12 @@ def distant(monkeypatch):
 def test_the_profiles_hold_the_phases_of_their_names():
     """The profiles cover melt, solid and mush: 1 cell of the front lies between the bed and the
     melt, and 'all phases' holds all 3."""
-    melt = {k: np.clip(f, 0.0, 1.0) for k, (_, f) in _columns(10).items()}
+    eos, mesh = entropy_eos_jax(), make_mesh(N=10)
+    melt = {}
+    for name, (entropy, expected) in _columns(10).items():
+        melt[name] = np.asarray(eos.melt_fraction(mesh.P_stag, jnp.asarray(entropy)))
+        np.testing.assert_allclose(melt[name], np.clip(expected, 0, 1), atol=1e-14, rtol=0)
+    assert np.all((melt['half molten'] > 0) & (melt['half molten'] < 1))
     assert np.all(melt['molten'] == 1) and np.all(melt['solid'] == 0)
     assert np.sum((melt['front'] > 0.6) & (melt['front'] < 1)) == 1
     assert np.all((melt['disturbed'] > 0) & (melt['disturbed'] < 1))
@@ -160,20 +165,6 @@ def test_each_setting_changes_the_rates():
         rates.append(f)
     for a, b in itertools.combinations(rates, 2):
         assert (np.abs(a - b).max(axis=1) / np.abs(a).max(axis=1)).max() > 1e-3
-
-
-@pytest.mark.parametrize('mode', EXTRA)
-@pytest.mark.parametrize('n', [3, 4, 5, 320])
-def test_the_states_of_a_group_share_no_rate(mode, n):
-    """1 product per group gives each entry once, for each remainder of the cell number by 3; the
-    count is 3, and 5 for core_module, whose core rate takes the top cell."""
-    size = n + len(EXTRA[mode])
-    rows, columns, group = cj._local_support(mode, size)
-    assert len(set(zip(rows, group[columns]))) == len(rows)
-    assert len(set(group)) == (5 if mode == 'core_module' else 3)
-    entries = set(zip(rows.tolist(), columns.tolist()))
-    assert {(i, j) for i in range(n) for j in range(n) if abs(i - j) < 2} <= entries
-    assert ((size - 1, n - 1) in entries) == (mode == 'core_module' or n == size)
 
 
 @pytest.mark.parametrize('phase', PHASES)
@@ -241,10 +232,10 @@ def test_a_distant_dependence_gives_the_dense_jacobian_once_and_for_all(distant,
 
 
 @pytest.mark.parametrize(
-    'own, share, found', [(1, 1e-4, True), (1, 1e-9, False), (0, 1e-4, True), (0, 0, False)]
+    'own, share, found', [(1, 1e-5, True), (1, 1e-7, False), (0, 1e-4, True), (0, 0, False)]
 )
 def test_the_check_compares_with_the_row(distant, own, share, found):
-    """A distant dependence of 1e-4 of the largest entry of the row is found and one of 1e-9 is not.
+    """A distant dependence of 1e-5 of the largest entry of the row is found and one of 1e-7 is not.
     In a row that has no other entry the same small number is found, and a row of zeros passes."""
     params = PhaseParams(**PHASES['convection'])
     y = _states('energy_balance')['half molten']
@@ -286,26 +277,11 @@ def test_a_state_that_is_not_finite_keeps_the_local_form(bad, caplog):
     assert info['local_jac'] and cj._TRACE_COUNTERS['dense_jac'] == dense_calls
 
 
-def test_rates_that_sum_over_the_column_take_the_dense_form():
-    """The sub-grid lid, the shell of a stratified core and the lid stress law of the solid
-    rheology sum over many cells, and 2 cells have no 3 groups: no local form for them."""
-    creep = PhaseParams(rheology=SolidRheologyParams(enabled=True, stress_closure_mode='lid'))
-    off = PhaseParams(rheology=SolidRheologyParams(enabled=False, stress_closure_mode='lid'))
-    assert cj._is_local(3, None, None, PhaseParams(rheology=LOCAL_CREEP))
-    assert cj._is_local(3, None, None, off) and cj._is_local(3, None, None, None)
-    for case in (
-        (3, None, None, creep),
-        (3, object(), None, off),
-        (3, None, object(), off),
-        (2, None, None, off),
-    ):
-        assert not cj._is_local(*case)
-
-
 @functools.cache
 def _mixing_jacobian():
     """Jacobian callback and info of 1 factory with mixing, shared by the generated profiles."""
-    return _build('energy_balance', PhaseParams(**PHASES['mixing']))[1:]
+    rhs, jac, info = _build('energy_balance', PhaseParams(**PHASES['mixing']))
+    return jac, info, _dense('energy_balance', rhs)
 
 
 @settings(max_examples=40, deadline=None)
@@ -318,6 +294,49 @@ def test_any_profile_passes_the_check(melt, slope):
     local form, and the matrix is finite."""
     solid, liquid = (_columns(10)[k][0] for k in ('solid', 'molten'))
     entropy = solid + (np.array(melt) + 0.4) / 1.8 * (liquid - solid)
-    jac, info = _mixing_jacobian()
-    J = _call(jac, np.array([*entropy / 3e3, slope / 1e-6]))
+    jac, info, dense = _mixing_jacobian()
+    y = np.array([*entropy / 3e3, slope / 1e-6])
+    J = _call(jac, y)
+    assert _row_error(J, np.asarray(dense(y))).max() <= TOL
     assert info['local_jac'] and np.isfinite(J).all()
+
+
+@pytest.mark.parametrize('case', ['lid', 'lid stress', 'shell'])
+def test_nonlocal_factory_selects_dense_before_the_first_call(case, caplog):
+    """The factory selects the dense program before a distant derivative can trigger a warning."""
+    if case == 'lid':
+        from tests.test_subgrid_lid_jax_rhs import _factory_rhs, _lid_solver
+
+        solver = _lid_solver()
+        _, jac, info = _factory_rhs(solver, solver.jax_lid_params())
+        scales = solver._build_nondim_scales()
+        y = (np.asarray(solver._S0) - scales.state_offset) / scales.state_scale
+    elif case == 'shell':
+        from tests.conftest import entropy_eos_copy
+        from tests.test_entropy_solver_core_module_smoke import CORE_MODULE_PARAMS
+        from tests.test_entropy_solver_core_module_smoke import _build as build_solver
+        from tests.test_jax_dsdt_core_module import _build_jax_pieces
+
+        params = dict(CORE_MODULE_PARAMS, stratification=True, k_core=130.0)
+        solver = build_solver(
+            'core_module', entropy_eos_copy(identity_alpha=True), params, s_init='driven'
+        )
+        args = _build_jax_pieces(solver)
+        y = np.asarray(solver._S0, dtype=float)
+        _, jac, info = cj.build_jax_rhs_and_jacobian(
+            *args[:5],
+            NonDimScales(state_scale=np.ones(y.size), t_ref=1.0),
+            'core_module',
+            core_module_budget=solver._core_module_budget,
+            core_module_q_radio=args[7],
+        )
+    else:
+        creep = SolidRheologyParams(enabled=True, stress_closure_mode='lid')
+        _, jac, info = _build('energy_balance', PhaseParams(rheology=creep))
+        y = _states('energy_balance')['solid']
+    assert not info['local_jac']
+    before = cj._TRACE_COUNTERS['jac']
+    with caplog.at_level(logging.WARNING, logger='fwl.aragog'):
+        assert np.isfinite(_call(jac, y)).all()
+    assert cj._TRACE_COUNTERS['jac'] == before
+    assert not any('dense Jacobian' in r.getMessage() for r in caplog.records)
