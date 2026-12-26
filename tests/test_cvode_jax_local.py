@@ -36,6 +36,13 @@ EXTRA = {'quasi_steady': (), 'energy_balance': (1e-6,), 'core_module': (1e-6, 40
 TOL = 1e-12  # of the largest entry of the row
 # Independent phase fractions can amplify round-off in the derivative of thermal expansivity.
 ROUGH_TOL = 1e-7
+SMOOTH_TOL = {
+    # On the liquidus the slope of the smoothed clamp of the thermal expansivity cancels.
+    'liquidus': 1e-10,
+    'above the liquidus': 1e-10,
+    # The tables are flat at the highest entropies, where the slope of their interpolation cancels.
+    'table range': 1e-6,
+}
 LOCAL_CREEP = SolidRheologyParams(enabled=True, stress_closure_mode='local')
 SINKING = dict(grav_sep=True, viscosity_liquid=0.1)
 PHASES = {
@@ -280,9 +287,10 @@ def test_a_state_that_is_not_finite_keeps_the_local_form(bad, caplog):
 
 
 @functools.cache
-def _mixing_jacobian():
-    """Jacobian callback and info of 1 factory with mixing, shared by the generated profiles."""
-    rhs, jac, info = _build('energy_balance', PhaseParams(**PHASES['mixing']))
+def _mixing_jacobian(n):
+    """Jacobian callback, info and dense reference of 1 factory with mixing on ``n`` cells, shared
+    by the tests on generated and smooth profiles."""
+    rhs, jac, info = _build('energy_balance', PhaseParams(**PHASES['mixing']), n=n)
     return jac, info, _dense('energy_balance', rhs)
 
 
@@ -296,7 +304,7 @@ def test_any_profile_passes_the_check(melt, slope):
     local form, and the matrix is finite."""
     solid, liquid = (_columns(10)[k][0] for k in ('solid', 'molten'))
     entropy = solid + (np.array(melt) + 0.4) / 1.8 * (liquid - solid)
-    jac, info, dense = _mixing_jacobian()
+    jac, info, dense = _mixing_jacobian(10)
     y = np.array([*entropy / 3e3, slope / 1e-6])
     J = _call(jac, y)
     assert _row_error(J, np.asarray(dense(y))).max() <= ROUGH_TOL
@@ -306,17 +314,36 @@ def test_any_profile_passes_the_check(melt, slope):
 def test_independent_phase_fractions_on_a_fine_mesh():
     """Across abrupt phase changes the local derivative still agrees with the full matrix."""
     n = 320
-    mode = 'energy_balance'
-    rhs, jac, info = _build(mode, PhaseParams(**PHASES['mixing']), n=n)
+    jac, info, dense = _mixing_jacobian(n)
     eos, mesh = entropy_eos_jax(), make_mesh(N=n)
     low = np.asarray(eos.solidus_entropy(mesh.P_stag))
     high = np.asarray(eos.liquidus_entropy(mesh.P_stag))
     fraction = np.random.default_rng(42).uniform(-0.4, 1.4, n)
-    y = _states(mode, n)['solid']
+    y = _states('energy_balance', n)['solid']
     y[:n] = (low + fraction * (high - low)) / 3e3
-    reference = np.asarray(_dense(mode, rhs)(y))
+    reference = np.asarray(dense(y))
     assert np.isfinite(reference).all() and np.any(reference)
     assert _row_error(_call(jac, y), reference).max() <= ROUGH_TOL
+    assert info['local_jac']
+
+
+@pytest.mark.parametrize('profile', SMOOTH_TOL)
+def test_smooth_profiles_on_a_fine_mesh(profile):
+    """On the liquidus and on a ramp over all entropies of the tables, the rows agree within the
+    round-off of the derivatives of the equation of state, and the local form stays on."""
+    n = 320
+    jac, info, dense = _mixing_jacobian(n)
+    eos = entropy_eos_jax()
+    liquidus = np.asarray(eos.liquidus_entropy(make_mesh(N=n).P_stag))
+    y = _states('energy_balance', n)['solid']
+    y[:n] = {
+        'liquidus': liquidus,
+        'above the liquidus': np.nextafter(liquidus, np.inf),
+        'table range': np.linspace(eos.S_min, eos.S_max, n),
+    }[profile] / 3e3
+    reference = np.asarray(dense(y))
+    assert np.isfinite(reference).all() and np.any(reference)
+    assert _row_error(_call(jac, y), reference).max() <= SMOOTH_TOL[profile]
     assert info['local_jac']
 
 
