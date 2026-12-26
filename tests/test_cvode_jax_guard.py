@@ -10,6 +10,7 @@ import logging
 
 import numpy as np
 import pytest
+from scipy.constants import Julian_year
 
 jax = pytest.importorskip('jax')
 
@@ -87,7 +88,7 @@ def _factory():
 
 
 def test_fresh_probes_and_a_positive_floor(dispatch):
-    """Two calls take distinct probes and use the matrix scale for a row of zeros."""
+    """Two calls take distinct probes and apply the absolute floor to a row of zeros."""
     jac, info = _factory()
     for _ in range(2):
         J = np.empty((6, 6))
@@ -96,7 +97,7 @@ def test_fresh_probes_and_a_positive_floor(dispatch):
     assert info['local_jac'] and len(dispatch) == 2
     assert not np.array_equal(dispatch[0][1], dispatch[1][1])
     limit = np.asarray(dispatch[0][2][2])
-    np.testing.assert_allclose(limit[[0, 1]], [3e-6, 1e-30], rtol=1e-14, atol=0)
+    np.testing.assert_allclose(limit[[0, 1]], [3e-6, 1e-30 * Julian_year], rtol=1e-14, atol=0)
 
 
 @pytest.mark.parametrize('bad', [np.nan, np.inf, -np.inf])
@@ -141,7 +142,7 @@ def test_single_precision_state_uses_the_same_program(dispatch):
 def test_first_probe_detects_a_distant_column_above_the_row_limit(dispatch, factor):
     """Columns 2 and 5 share a group. Their probe difference sets the detection limit."""
     jac, info = _factory()
-    probe = np.random.default_rng(0).uniform(-1.0, 1.0, 6)
+    probe = cj._jacobian_probe(np.random.default_rng(0), 6)
     gap = abs(probe[2] - probe[5])
     # The reconstructed diagonal is 1 + coupling and the discrepancy is coupling * gap.
     coupling = factor * 3e-6 / (gap - 3e-6)
@@ -171,3 +172,50 @@ def test_cache_clear_reaches_a_retained_dense_callback(dispatch):
     cj.clear_jit_cache()
     assert old(2.0, y, None, J) == 0 and J[2, 5] == 1
     assert (traces, cj._TRACE_COUNTERS['dense_jac']) == (1, 1)
+
+
+def test_probe_components_are_separated():
+    """Each interval has one sample, also for an odd number of states."""
+    rng = np.random.default_rng(23)
+    for n in range(3, 323):
+        v = cj._jacobian_probe(rng, n)
+        centres = 2 * np.arange(n) + 1 - n
+        assert np.all(np.abs(n * np.sort(v) - centres) <= 0.5 + 1e-13)
+        assert np.abs(v).min() >= 0.5 / n
+        assert np.diff(np.sort(v)).min() >= (1 - 1e-13) / n
+        assert not np.array_equal(v, np.sort(v)) or n < 8
+
+
+def test_a_distant_column_in_the_same_group_triggers_the_first_check(dispatch, monkeypatch):
+    """The first probe of each factory detects a derivative of 1% in a distant cell."""
+
+    def rates(mode, radio, t, y, data, consts):
+        """Columns 283 and 292 both contribute to rate 283."""
+        return y.at[283].add(0.01 * y[292])
+
+    monkeypatch.setattr(cj, '_eval_core', rates)
+    y, J = np.ones(320), np.empty((320, 320))
+    for _ in range(2):
+        _, jac, info = _build_factory(y, None, 1.0, np.zeros(320), 'quasi_steady')
+        assert jac(0.0, y, None, J) == 0
+        assert not info['local_jac']
+        assert J[283, 283] == 1 and J[283, 292] == 0.01
+
+
+@pytest.mark.parametrize('seconds', [1.0, 1e5])
+def test_floor_scales_with_the_reference_time(dispatch, monkeypatch, seconds):
+    """A missing derivative of 1e-31 per second is negligible. One 100 times the floor is not."""
+
+    def rates(mode, radio, t, y, data, consts):
+        """Set a small rate with a distant derivative, in units of the reference time."""
+        return y.at[2].set(t * seconds * y[5])
+
+    monkeypatch.setattr(cj, '_eval_core', rates)
+    y, J = np.ones(6), np.empty((6, 6))
+    _, jac, info = _build_factory(y, None, seconds / Julian_year, np.zeros(6), 'quasi_steady')
+    assert jac(1e-31, y, None, J) == 0 and info['local_jac']
+    floor = float(dispatch[0][2][2][2]) / seconds
+    assert 0 < floor * 4000 * Julian_year <= 1e-6
+    assert floor == pytest.approx(1e-30, rel=1e-14, abs=0)
+    assert jac(100 * floor, y, None, J) == 0 and not info['local_jac']
+    assert J[2, 5] == pytest.approx(100 * floor * seconds, rel=1e-14, abs=0)
