@@ -163,7 +163,7 @@ The corresponding heat-capacity field is not echoed back: ``core_heatcap`` is tr
 
 ### Backend mismatch
 
-`interior_energetics.aragog.backend = "numpy"` at production tolerances (`rtol = atol = 1e-9`) can trip Aragog's T_core-jump retry guard at the first dt jump. The CVODE finite-difference Jacobian carries enough noise that the BDF predictor occasionally overshoots and the retry ladder fires on what is otherwise a healthy step. The JAX path eliminates this. If you must use the numpy backend (for SPIDER-parity comparisons or on a JAX-incompatible machine), expect occasional retry events and budget wall time accordingly.
+`interior_energetics.aragog.backend = "numpy"` at production tolerances (`rtol = atol = 1e-9`) can trip Aragog's T_core-jump retry guard at the first dt jump. The CVODE finite-difference Jacobian carries enough noise that the BDF predictor occasionally overshoots and the retry ladder fires on what is otherwise a healthy step. The analytic Jacobian of the JAX path has no such noise. If you must use the numpy backend (for SPIDER-parity comparisons or on a JAX-incompatible machine), expect occasional retry events and budget wall time accordingly.
 
 ### `phi_step_cap` and atmosphere step size
 
