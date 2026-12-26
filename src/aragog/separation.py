@@ -8,8 +8,11 @@ this is the smaller of 2 amounts: the melt that one cell can supply, and the mel
 cell lets in as its crystals leave. So a cell gives away only a phase that it holds.
 
 The numpy path (:mod:`aragog.solver.entropy_state`) and the JAX path (:mod:`aragog.jax.phase`) call
-the same functions. A law takes melt fractions of shape ``(m, n_faces)`` and returns the mass
-flux of the melt against the crystals [kg/m^2/s], positive upward, in the same shape.
+the same functions. The melt fractions are the cell means, or with ``energy.separation_subcell``
+those of the profile inside the cells (:func:`face_melt_fractions`). A law takes melt fractions of
+shape ``(m, n_faces)`` and returns the mass flux of the melt against the crystals [kg/m^2/s],
+positive upward, in the same shape. A second argument moves it from the faces to other places in
+the column, as node numbers: 7.3 lies 0.3 of a cell above node 7.
 
 References
 ----------
@@ -30,6 +33,9 @@ GRID, ROUNDS = 17, 5  # melt fractions per round, rounds: the last spacing is 1.
 CHECK_GRID = 1025  # evenly spaced melt fractions of the single-peak check
 PEAK_ERROR = 1.0e-6  # accepted error of the flux at the peak, relative to the peak [1]
 HEAT_ERROR = 1.0e-3  # accepted error of the heat flux from the shape of the law [W/m^2]
+# A cell with fewer crystals counts as clear melt: it is no bed for a front in the cell above it.
+# 1e-3 is far below the crystals of a bed (about 0.5) and far above the solver error in clear melt.
+CLEAR = 1.0e-3  # crystal fraction [1]
 
 
 def peak_melt_fraction(
@@ -73,7 +79,9 @@ def peak_melt_fraction(
     return peak
 
 
-def face_flux(law: Callable, below: Any, above: Any, peak: Any, xp: Any = np) -> Any:
+def face_flux(
+    law: Callable, below: Any, above: Any, peak: Any, *places: Any, xp: Any = np
+) -> Any:
     """Mass flux between 2 cells: the melt that one cell supplies, as far as the other takes it.
 
     Where the melt is lighter than the crystals the cell below supplies melt and the cell above
@@ -91,6 +99,8 @@ def face_flux(law: Callable, below: Any, above: Any, peak: Any, xp: Any = np) ->
         Melt fraction of the cell below and above each face, in [0, 1].
     peak : array, shape (n_faces,)
         Melt fraction of the peak of the law, from :func:`peak_melt_fraction`.
+    *places : array, shape (n_faces,)
+        Node numbers at which the law takes ``below`` and ``above``; none, or both.
     xp : module
         ``numpy`` or ``jax.numpy``.
 
@@ -101,8 +111,74 @@ def face_flux(law: Callable, below: Any, above: Any, peak: Any, xp: Any = np) ->
     """
     rises = law(peak[None])[0] >= 0.0
     supplier, taker = xp.where(rises, below, above), xp.where(rises, above, below)
-    supply, intake = law(xp.stack([xp.minimum(supplier, peak), xp.maximum(taker, peak)]))
+    at = [xp.stack([xp.where(rises, *p) for p in (places, places[::-1])])] if places else []
+    supply, intake = law(xp.stack([xp.minimum(supplier, peak), xp.maximum(taker, peak)]), *at)
     return xp.where(rises, xp.minimum(supply, intake), xp.maximum(supply, intake))
+
+
+def face_melt_fractions(
+    melt: Any, entropy: Any, solidus: Any, liquidus: Any, radii: Any, xp: Any = np
+) -> tuple[tuple[Any, Any], tuple[Any, Any]]:
+    """Melt fraction just below and just above each interior face, from the profile in the cells.
+
+    Cell means leave an error of first order in the cell size. Here the entropy of a cell has the
+    van Leer slope. A freezing front can lie inside a cell: with the crystal fraction ``c`` over a
+    cell with ``c_b``, the cell holds a bed up to the share ``c / c_b`` of its height, less a term
+    for crystals ``c_m`` in the melt of the next cell. The melt above and the bed below both end
+    at the front, so both sides take their melt fraction at its height: the melt at the face above
+    the front, the bed at the face below it. The flux law belongs to the same place. The bed is
+    taken as mixed, or with the fall of its entropy. In a smooth mush these heights are those of
+    the faces up to first order. A solid cell gives no melt.
+
+    Parameters
+    ----------
+    melt, entropy : array, shape (n,)
+        Melt fraction in [0, 1] and entropy [J/kg/K] of the cells, from the CMB upward.
+    solidus, liquidus : array, shape (n + 1,)
+        Solidus and liquidus entropy at the basic nodes [J/kg/K].
+    radii : array, shape (n + 1,)
+        Radii of the basic nodes [m].
+    xp : module
+        ``numpy`` or ``jax.numpy``.
+
+    Returns
+    -------
+    melt_fractions : tuple of 2 arrays, shape (n - 1,)
+        Melt fraction below and above each interior face, in [0, 1].
+    places : tuple of 2 arrays, shape (n - 1,)
+        Node numbers at which they hold, for the law in :func:`face_flux`.
+    """
+    lower, upper, half = melt[:-1], melt[1:], 0.5 * (radii[1:] - radii[:-1])
+    zero, one = xp.zeros(1), xp.ones(1)
+    rise = (entropy[1:] - entropy[:-1]) / (half[1:] + half[:-1])
+    same_sign = rise[1:] * rise[:-1] > 0.0
+    total = xp.where(same_sign, rise[1:] + rise[:-1], 1.0)
+    slope = xp.where(same_sign, 2.0 * rise[1:] * rise[:-1] / total, 0.0)
+    # crystals of a cell and of the melt above it, relative to the bed below it
+    solid = 1.0 - melt
+    under = xp.maximum(solid[:-2], CLEAR)
+    cell = xp.clip(solid[1:-1] / under, 0.0, 1.0)
+    over = xp.clip(solid[2:] / under, 0.0, cell)
+    front_below = xp.concatenate([one, cell - over * (1.0 - cell)])
+    front_above = xp.concatenate([(cell - over) * (1.0 + over), zero])
+
+    def melt_at(cell_entropy, base, top, height):
+        sol, liq = (s[base] + height * (s[top] - s[base]) for s in (solidus, liquidus))
+        return xp.clip((cell_entropy - sol) / xp.maximum(liq - sol, 1.0), 0.0, 1.0)
+
+    # entropy that falls upward in the bed goes on falling up to the front
+    fall = xp.minimum(xp.concatenate([zero, rise[:-1]]), 0.0)
+    fall = fall * (half[:-1] + 2.0 * front_above * half[1:])
+    gain = xp.maximum(xp.concatenate([zero, slope]), 0.0) * half[:-1]
+    inner, outer = slice(1, -1), slice(2, None)
+    below = melt_at(entropy[:-1] + fall + gain, inner, outer, front_above)
+    step = xp.concatenate([slope, zero]) * half[1:]
+    above = melt_at(entropy[1:] - step, slice(None, -2), inner, front_below)
+    least, most = xp.minimum(lower, upper), xp.maximum(lower, upper)
+    below = xp.clip(below, least, xp.minimum(most, 2.0 * lower))
+    above = xp.minimum(above, xp.minimum(most, 2.0 * upper))
+    cells = xp.arange(lower.size)
+    return (below, above), (cells + 1.0 + front_above, cells + front_below)
 
 
 def check_single_peak(law: Callable, pressure: npt.NDArray, latent_heat: npt.NDArray) -> None:
@@ -149,7 +225,9 @@ def check_single_peak(law: Callable, pressure: npt.NDArray, latent_heat: npt.NDA
         )
 
 
-def check_no_missing_phase(mass_flux: npt.NDArray, melt_fraction: npt.NDArray) -> None:
+def check_no_missing_phase(
+    mass_flux: npt.NDArray, below: npt.NDArray, above: npt.NDArray
+) -> None:
     """Raise when a face takes out of a cell a phase that the cell does not hold, or when mass
     crosses the CMB or the surface.
 
@@ -160,15 +238,15 @@ def check_no_missing_phase(mass_flux: npt.NDArray, melt_fraction: npt.NDArray) -
     ----------
     mass_flux : ndarray, shape (n + 1,)
         Separation mass flux at the basic nodes [kg/m^2/s], positive upward.
-    melt_fraction : ndarray, shape (n,)
-        Melt fraction of the cells, in [0, 1].
+    below, above : ndarray, shape (n - 1,)
+        Melt fractions below and above the interior faces that gave the flux, in [0, 1].
 
     Raises
     ------
     RuntimeError
         If a face breaks the rule or a wall carries a flux.
     """
-    flux, below, above = mass_flux[1:-1], melt_fraction[:-1], melt_fraction[1:]
+    flux = mass_flux[1:-1]
     bad = np.flatnonzero(
         ((flux > 0.0) & ((below == 0.0) | (above == 1.0)))
         | ((flux < 0.0) & ((below == 1.0) | (above == 0.0)))

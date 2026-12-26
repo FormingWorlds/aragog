@@ -2431,6 +2431,7 @@ class EntropySolver:
             cmb_from_node_1=self.parameters.boundary_conditions.inner_boundary_condition
             in (2, 3),
             phase_smoothing=getattr(energy, 'phase_smoothing', 'tanh'),
+            separation_subcell=energy.separation_subcell,
         )
         self._mass_flat = self.state.cell_density * self._volume_flat  # [kg] of each cell
         # Store radionuclide data for the state's heating computation.
@@ -5307,7 +5308,8 @@ class EntropySolver:
         The entropy equation couples node i to its nearest neighbours
         via the flux divergence operator. The bulk Jacobian is
         tridiagonal, extended to pentadiagonal at the boundaries
-        for the 3-point d/dr extrapolation stencil.
+        for the 3-point d/dr extrapolation stencil, and in the
+        whole column with ``separation_subcell``.
 
         For the extended state modes the state vector grows by the
         trailing slots named in ``EXTRA_STATE_SLOTS`` (one for
@@ -7946,7 +7948,7 @@ class EntropySolver:
         _check_separation_sign(
             jgrav_b, rho_solid_b - rho_melt_b, ph._separation_viscosity, ph._separation_buoyancy
         )
-        check_no_missing_phase(self.state._mass_flux, self.state._phi_sep_stag)
+        check_no_missing_phase(self.state._mass_flux, *self.state._phi_sep_faces)
         self._check_separation_law(self.state._eta_eff_basic)
         self._check_rheology_invariants()
 

@@ -140,6 +140,10 @@ class EnergyConfig:
         ``'tanh'`` (SPIDER parity, production default) or
         ``'cubic_hermite'`` (parameter-free fallback for residual
         EOS-mismatch cases).
+    separation_subcell : bool
+        True takes the melt fractions at the faces of J_grav from the profile inside the cells: a
+        slope in a mush, and the height of the freezing front in its cell
+        (:func:`aragog.separation.face_melt_fractions`). Default False: the cell means.
     solver_method : str
         ODE integrator: ``'cvode'`` (SUNDIALS via sundials4py,
         production default), ``'radau'`` (scipy implicit Runge-Kutta),
@@ -257,6 +261,7 @@ class EnergyConfig:
         ),
     )
     phase_smoothing: str = 'tanh'
+    separation_subcell: bool = False
     solver_method: str = 'cvode'
     use_jax_jacobian: bool = True
     phi_step_cap: float | None = None

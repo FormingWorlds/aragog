@@ -311,6 +311,8 @@ class _EnergyParameters:
     # Jgrav smoothing: 'tanh' (default), the SPIDER tanh of width matprop_smooth_width (0.01
     # unset); 'cubic_hermite', the weight 16 x^2 (1 - x)^2 at the melt fraction x of the law.
     phase_smoothing: str = 'tanh'
+    # Jgrav from the melt fractions of the profile inside the cells, not from the cell means
+    separation_subcell: bool = False
     # 'cvode' (SUNDIALS CVODE via sundials4py, default), 'radau' or 'bdf' (scipy);
     # without sundials4py, 'cvode' falls back to Radau with a warning.
     solver_method: str = 'cvode'
