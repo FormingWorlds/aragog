@@ -340,3 +340,46 @@ def test_nonlocal_factory_selects_dense_before_the_first_call(case, caplog):
         assert np.isfinite(_call(jac, y)).all()
     assert cj._TRACE_COUNTERS['jac'] == before
     assert not any('dense Jacobian' in r.getMessage() for r in caplog.records)
+
+
+@pytest.mark.reference_pinned
+@pytest.mark.physics_invariant
+def test_grouped_mantle_rates_against_reverse_mode(validation_plot):
+    """For each mantle profile the largest discrepancy in any row is at most 1e-12 of that row."""
+    from tests.conftest import assert_figure_legend_below
+
+    errors = {}
+    for mode in ('energy_balance', 'core_module'):
+        rhs, jac, info = _build(
+            mode, PhaseParams(**PHASES['mixture drag']), n=320, heat=1.0, radio=_strong_radio()
+        )
+        dense = _dense(mode, rhs, radio=True)
+        profiles = _states(mode, 320)
+        errors[mode] = []
+        for name, y in profiles.items():
+            reference = np.asarray(dense(y))
+            assert np.isfinite(reference).all() and np.any(reference)
+            error = _row_error(_call(jac, y), reference).max()
+            assert info['local_jac'] and error <= TOL, (mode, name, error)
+            errors[mode].append(error)
+
+    def figure():
+        """Worst row error for each profile and core boundary, relative to the row maximum."""
+        import matplotlib.pyplot as plt
+
+        fig, ax = plt.subplots(figsize=(7, 3.8), layout='constrained')
+        rows = np.arange(len(profiles))
+        for (mode, values), offset, marker in zip(
+            errors.items(), (-0.12, 0.12), ('o', 's'), strict=True
+        ):
+            ax.plot(values, rows + offset, marker, label=mode)
+        ax.axvline(TOL, linestyle='--', color=plt.rcParams['text.color'], label='Limit')
+        ax.set_yticks(rows, labels=list(profiles))
+        ax.set_xscale('symlog', linthresh=1e-16)
+        ax.set_xlim(0, 2 * TOL)
+        ax.set_xlabel('Largest relative row error')
+        fig.legend(loc='outside lower center', ncol=3)
+        return fig
+
+    validation_plot(figure, 'cvode_mantle_jacobian')
+    assert_figure_legend_below(figure())

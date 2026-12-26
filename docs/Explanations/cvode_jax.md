@@ -65,7 +65,9 @@ Without an analytic Jacobian, CVODE uses finite differences. The cost depends on
 - **Banded.** The `quasi_steady` core couples only neighbouring cells. CVODE perturbs several variables together and needs at most 5 evaluations of the right-hand side.
 - **Dense.** The other core boundary conditions, a sub-grid lid and a lid rheology need the full matrix. For $N$ state variables, CVODE perturbs one variable at a time and needs $N$ evaluations.
 
-With a registered factory, Aragog differentiates the right-hand side with JAX. This avoids the choice of a finite-difference step for each variable. Without a lid or a stratified core, [3 to 5 forward products give the matrix](jax_jacobian_factory.md#how-the-jacobian-is-built) for any number of cells. The other cases use the dense `jax.jacrev`.
+With a registered factory, JAX differentiates the rates directly.
+When each rate depends on only a few variables, [3 to 5 forward products](jax_jacobian_factory.md#how-the-jacobian-is-built) give the matrix and 1 more checks it.
+Other cases use reverse differentiation.
 
 ## How the factory plumbing works
 
