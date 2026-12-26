@@ -71,7 +71,9 @@ SECTIONS = pytest.mark.parametrize(
     ids=['parser', 'config'],
 )
 ENERGY = pytest.mark.parametrize('build', [_EnergyParameters, EnergyConfig])
+DURATIONS = [np.timedelta64(8, 'ns'), np.timedelta64(8, 's')]
 NOT_A_NUMBER = [True, False, np.True_, np.nan, np.inf, -np.inf, '100', np.array([1.0]), 10**400]
+NOT_A_NUMBER += DURATIONS
 
 
 @SECTIONS
@@ -218,11 +220,16 @@ def test_the_surface_cap_is_refused_on_a_gradient_core_and_under_a_lid(core_bc, 
         (1969.0, {'status': 0, 'cap_fired': True, 'cap_label': 'phi'}, 'changed by 31 K'),
         (1969.0, {'status': 0, 'cap_fired': True, 'cap_label': None}, 'changed by 31 K'),
         (1969.0, {'status': 1, 't': [5.0, 5.0]}, 'in no time'),
+        (
+            1999.0,
+            {'status': 0, 'cap_fired': True, 'cap_label': 'phi', 't': [5.0, 5.0]},
+            'in no time',
+        ),
     ],
 )
 def test_a_surface_past_its_cap_fails_unless_the_cap_ended_the_call(end, stop, failure):
     """The end of a call 31 K from its start fails with a cap of 30 K, also where another cap ended
-    the call. A stop of this cap passes with the error of its time, but not without any time."""
+    the call. A stop of this cap passes with the error of its time. No stop passes without time."""
     solver = EntropySolver.__new__(EntropySolver)
     solver._n_stag = 1
     cap = {'surface_node': lambda S: S[0], 'surface_start': 2000.0, 'cap_surface': 30.0}
@@ -282,7 +289,11 @@ def test_a_jax_right_hand_side_with_a_slope_the_solver_lacks_is_refused():
     assert solver_with(None, None)._check_jax_factory_slope(SimpleNamespace()) is None
 
 
-@pytest.mark.parametrize('wrap', [float, np.float32, np.array, jnp.asarray])
+@pytest.mark.parametrize(
+    'wrap',
+    [float, np.float32, np.array, jnp.asarray, lambda v: jnp.asarray(v, jnp.bfloat16)],
+    ids=['float', 'float32', 'array', 'jax', 'jax_bfloat16'],
+)
 def test_the_jax_boundary_takes_the_law_as_a_number_or_a_scalar_array(wrap):
     """``BoundaryParams`` stores arrays, so it also takes the values of another instance."""
     b = jax_boundary(wrap(8.0), wrap(2000.0))

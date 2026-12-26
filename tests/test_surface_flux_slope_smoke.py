@@ -229,18 +229,40 @@ def test_the_cap_holds_at_a_great_age(tables, method):
     assert column.T[-1] == pytest.approx(1970.0, abs=0.3)
 
 
+@pytest.mark.parametrize('cell_cap', [None, 0.009], ids=['surface_cap', 'cell_cap'])
 @pytest.mark.parametrize('method', METHODS)
-def test_a_stop_that_takes_no_time_is_refused(tables, method):
+def test_a_stop_that_takes_no_time_is_refused(tables, method, cell_cap):
     """At 1e10 yr a layer of 1 m passes the cap in less time than the age resolves. The call would
-    return a colder mantle at its own start time, so it fails and keeps the last solution."""
+    return a colder mantle at its own start time, so it fails and keeps the last solution, also
+    where the cap on the cell temperatures stops it."""
     column = Column(tables, depth=1.0, rtol=1e-8)
     column.energy.solver_method = method
+    column.energy.temperature_step_cap = cell_cap
+    column.energy.phase_boundary_entropy_margin = 2500.0  # arms the cell cap in the melt
     column.call(column.layer(2000.0), F, 1e-7)
     accepted = column.solver.solution
     column.energy.surface_temperature_step_cap = 0.01
     with pytest.raises(RuntimeError, match='surface_temperature_step_cap .* no time'):
         column.call(column.layer(2000.0), F, 1.0, start=1.0e10)
     assert column.solver.solution is accepted
+
+
+@pytest.mark.parametrize('method', METHODS)
+def test_a_call_that_the_entropy_floor_refuses_keeps_its_result(tables, method):
+    """A mantle at the lowest entropy of the tables does not start: the call returns the start state
+    with 0 yr. The surface did not change, so a cap on it leaves this result as it is."""
+    column = Column(tables)
+    solver = column.solver
+    column.energy.solver_method, column.energy.eos_floor_margin = method, 10.0
+    column.set_law(F)
+    start = np.full(4, solver.entropy_eos.S_min)
+    for cap in (None, 100.0):
+        column.energy.surface_temperature_step_cap = cap
+        solver.set_initial_entropy(start)
+        solver.solve()
+        out = solver.get_state()
+        assert out.status == 1 and out.dt_actual == 0.0
+        assert out.S_final == pytest.approx(start, rel=1e-12)
 
 
 def test_a_factory_with_a_lid_refuses_the_slope(tables):
