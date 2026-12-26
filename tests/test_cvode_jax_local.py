@@ -56,6 +56,20 @@ PHASES = {
 }
 
 
+JACOBIAN_FORM = cj._jacobian_form
+
+
+def _recorded_form(run, local, dense, size, info):
+    """``_jacobian_form`` that adds the kind of each program that it runs to ``info['programs']``."""
+    info['programs'] = []
+
+    def observe(kind, *call):
+        info['programs'].append(kind)
+        return run(kind, *call)
+
+    return JACOBIAN_FORM(observe, local, dense, size, info)
+
+
 def _state_scale(mode, n):
     """Scales of the entropies [J/kg/K], the CMB slope [J/kg/K/m] and the core temperature [K]."""
     return np.array([S_REF] * n + [*EXTRA[mode]])
@@ -65,18 +79,20 @@ def _build(mode, params, n=10, heat=0.0, radio=(), **kw):
     """RHS, Jacobian and info of a factory without a lid on ``n`` cells, with the CMB flux law of
     core_module that takes the critical Rayleigh number from the top cell."""
     mesh = make_mesh(N=n)
-    return cj.build_jax_rhs_and_jacobian(
-        eos_jax=entropy_eos_jax(),
-        phase_params=params,
-        mesh_arrays=mesh,
-        boundary_params=kw.pop('bc', _make_bc(mesh, 1, 2 if mode == 'quasi_steady' else 1)),
-        heating_array=np.full(n, heat),
-        scales=NonDimScales(state_scale=_state_scale(mode, n), t_ref=3e-3),
-        core_bc_mode=mode,
-        radio_isotope_params=radio,
-        core_module_budget=_budget() if mode == 'core_module' else None,
-        **kw,
-    )
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(cj, '_jacobian_form', _recorded_form)
+        return cj.build_jax_rhs_and_jacobian(
+            eos_jax=entropy_eos_jax(),
+            phase_params=params,
+            mesh_arrays=mesh,
+            boundary_params=kw.pop('bc', _make_bc(mesh, 1, 2 if mode == 'quasi_steady' else 1)),
+            heating_array=np.full(n, heat),
+            scales=NonDimScales(state_scale=_state_scale(mode, n), t_ref=3e-3),
+            core_bc_mode=mode,
+            radio_isotope_params=radio,
+            core_module_budget=_budget() if mode == 'core_module' else None,
+            **kw,
+        )
 
 
 def _strong_radio():
@@ -190,13 +206,11 @@ def test_the_callback_writes_the_dense_jacobian(mode, phase):
     mushy, solid and mixed profiles, heated by tides [W/kg] and radionuclides."""
     rhs, jac, info = _build(mode, PhaseParams(**PHASES[phase]), heat=1.0, radio=_strong_radio())
     dense = _dense(mode, rhs, radio=True)
-    before = cj._TRACE_COUNTERS['dense_jac']
     for name, y in _states(mode).items():
         reference = dense(y)
         assert np.isfinite(reference).all() and np.abs(reference).max() > 0
         assert _row_error(_call(jac, y), reference).max() <= TOL, name
-    assert info['local_jac']
-    assert cj._TRACE_COUNTERS['dense_jac'] == before
+    assert set(info['programs']) == {'jac'}
 
 
 @pytest.mark.parametrize(
@@ -210,7 +224,7 @@ def test_the_callback_writes_the_dense_jacobian_on_other_meshes(mode, n):
     dense = _dense(mode, rhs)
     for y in _states(mode, n).values():
         assert _row_error(_call(jac, y), dense(y)).max() <= TOL
-    assert info['local_jac']
+    assert set(info['programs']) == {'jac'}
 
 
 @pytest.mark.parametrize('law', [None, 'phase', 450.0])
@@ -222,7 +236,7 @@ def test_the_core_rate_keeps_the_column_of_the_top_cell(law):
     )
     y = _states('core_module')['solid']  # a molten lowest cell takes 450 in the law by phase
     J, reference = _call(jac, y), _dense('core_module', rhs)(y)
-    assert _row_error(J, reference).max() <= TOL and info['local_jac']
+    assert _row_error(J, reference).max() <= TOL and info['programs'] == ['jac']
     assert np.all((J[[0, 10, 11], 9] == 0) == (law == 450.0))
 
 
@@ -248,7 +262,7 @@ def test_a_distant_dependence_gives_the_dense_jacobian_once_and_for_all(distant,
 
 
 @pytest.mark.parametrize(
-    'own, share, found', [(1, 1e-5, True), (1, 1e-7, False), (0, 1e-4, True), (0, 0, False)]
+    'own, share, found', [(1, 1e-5, True), (1, 1e-7, False), (0, 1e-7, True), (0, 0, False)]
 )
 def test_the_check_compares_with_the_row(distant, own, share, found):
     """A distant dependence of 1e-5 of the largest entry of the row is found and one of 1e-7 is not.
@@ -288,9 +302,8 @@ def test_a_state_that_is_not_finite_keeps_the_local_form(bad, caplog):
     np.testing.assert_array_equal(J, _dense('energy_balance', rhs)(y))
     assert not np.isfinite(J).all()
     assert info['local_jac'] and not caplog.records
-    dense_traces = cj._TRACE_COUNTERS['dense_jac']
     assert np.isfinite(_call(jac, good)).all()
-    assert info['local_jac'] and cj._TRACE_COUNTERS['dense_jac'] == dense_traces
+    assert info['programs'] == ['dense_jac', 'jac']
 
 
 @functools.cache
@@ -301,7 +314,7 @@ def _mixing_jacobian(n):
     return jac, info, _dense('energy_balance', rhs)
 
 
-@settings(max_examples=40, deadline=None)
+@settings(max_examples=40, deadline=None, derandomize=True)
 @given(
     melt=st.lists(st.floats(-0.4, 1.4), min_size=10, max_size=10),
     slope=st.floats(-1e-2, 1e-2),
@@ -316,7 +329,7 @@ def test_any_profile_passes_the_check(melt, slope):
     y = np.array([*entropy, slope]) / _state_scale('energy_balance', 10)
     J = _call(jac, y)
     assert _row_error(J, dense(y)).max() <= ROUGH_TOL
-    assert info['local_jac'] and np.isfinite(J).all()
+    assert set(info['programs']) == {'jac'} and np.isfinite(J).all()
 
 
 @pytest.mark.parametrize('profile', PROFILE_TOL)
@@ -340,7 +353,7 @@ def test_profiles_on_a_fine_mesh(profile):
     reference = dense(y)
     assert np.isfinite(reference).all() and np.any(reference)
     assert _row_error(_call(jac, y), reference).max() <= PROFILE_TOL[profile]
-    assert info['local_jac']
+    assert set(info['programs']) == {'jac'}
 
 
 @pytest.mark.parametrize('case', ['lid', 'lid stress', 'shell'])
@@ -387,7 +400,8 @@ def test_nonlocal_factory_selects_dense_before_the_first_call(case, caplog):
 @pytest.mark.reference_pinned
 @pytest.mark.physics_invariant
 def test_grouped_mantle_rates_against_reverse_mode(validation_plot):
-    """For each mantle profile the largest discrepancy in any row is at most 1e-12 of that row."""
+    """For each mantle profile the grouped matrix differs from the reference, ``jax.jacrev`` of the
+    same nondimensional rates, by at most 1e-12 of the largest reference entry in each row."""
     from tests.conftest import assert_figure_legend_below
 
     errors = {}
@@ -402,8 +416,9 @@ def test_grouped_mantle_rates_against_reverse_mode(validation_plot):
             reference = dense(y)
             assert np.isfinite(reference).all() and np.any(reference)
             error = _row_error(_call(jac, y), reference).max()
-            assert info['local_jac'] and error <= TOL, (mode, name, error)
+            assert error <= TOL, (mode, name, error)
             errors[mode].append(error)
+        assert set(info['programs']) == {'jac'}
 
     def figure():
         """Worst row error for each profile and core boundary, relative to the row maximum."""
