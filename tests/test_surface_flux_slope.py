@@ -193,21 +193,62 @@ def test_the_tightest_cap_ends_the_call_and_a_failed_lookup_does_not():
     assert root.binding_cap is None
 
 
+@pytest.mark.parametrize('core_bc, lid', [('gradient', False), ('energy_balance', True)])
+def test_the_surface_cap_is_refused_on_a_gradient_core_and_under_a_lid(core_bc, lid):
+    """The state of the gradient core holds no cell entropies, and under a lid the top node is not
+    the surface. Without the cap both settings pass."""
+    solver = EntropySolver.__new__(EntropySolver)
+    solver._core_bc, solver._lid_on = core_bc, lid
+    energy = SimpleNamespace(surface_temperature_step_cap=None)
+    solver.parameters = SimpleNamespace(energy=energy)
+    assert solver._surface_cap(np.zeros(3)) == {}
+    energy.surface_temperature_step_cap = 30.0
+    with pytest.raises(ValueError, match='surface_temperature_step_cap needs'):
+        solver._surface_cap(np.zeros(3))
+
+
+@pytest.mark.parametrize(
+    'end, stop, failure',
+    [
+        (1970.0, {'status': 0}, None),
+        (1969.0, {'status': 0}, 'changed by 31 K'),
+        (2031.0, {'status': 0}, 'changed by 31 K'),
+        (1969.0, {'status': 1}, None),
+        (1969.0, {'status': 0, 'cap_fired': True, 'cap_label': 'surface'}, None),
+        (1969.0, {'status': 0, 'cap_fired': True, 'cap_label': 'phi'}, 'changed by 31 K'),
+        (1969.0, {'status': 0, 'cap_fired': True, 'cap_label': None}, 'changed by 31 K'),
+        (1969.0, {'status': 1, 't': [5.0, 5.0]}, 'in no time'),
+    ],
+)
+def test_a_surface_past_its_cap_fails_unless_the_cap_ended_the_call(end, stop, failure):
+    """The end of a call 31 K from its start fails with a cap of 30 K, also where another cap ended
+    the call. A stop of this cap passes with the error of its time, but not without any time."""
+    solver = EntropySolver.__new__(EntropySolver)
+    solver._n_stag = 1
+    cap = {'surface_node': lambda S: S[0], 'surface_start': 2000.0, 'cap_surface': 30.0}
+    sol = SimpleNamespace(**{'t': [5.0, 6.0], 'y': np.array([[2000.0, end]]), **stop})
+    message = solver._surface_change_failure(sol, cap)
+    assert message is None if failure is None else failure in message
+
+
 def law(slope, T_ref):
     return SimpleNamespace(surface_flux_slope=slope, surface_flux_reference_temperature=T_ref)
 
 
 def solver_with(slope, T_ref):
-    """A solver of which only the 2 settings of the law are read."""
+    """A solver of which only the settings of the law are read, with a flux of 1000 W/m^2."""
     solver = EntropySolver.__new__(EntropySolver)
     settings = law(slope, T_ref)
+    settings.outer_boundary_value = 1.0e3
     solver.evaluator = SimpleNamespace(boundary_conditions=SimpleNamespace(_settings=settings))
     return solver
 
 
-def callback(slope, T_ref):
+def callback(slope, T_ref, flux=1.0e3):
     """A right-hand side that names the law it was built with."""
-    return SimpleNamespace(boundary_params=law(slope, T_ref))
+    boundary = law(slope, T_ref)
+    boundary.outer_bc_value = flux
+    return SimpleNamespace(boundary_params=boundary)
 
 
 @pytest.mark.parametrize(
@@ -216,13 +257,14 @@ def callback(slope, T_ref):
         callback(None, None),
         callback(2.0, 2000.0),
         callback(1.0, 1999.0),
+        callback(1.0, 2000.0, flux=-1.0e3),
         SimpleNamespace(),
     ],
-    ids=['no_slope', 'other_slope', 'other_temperature', 'unnamed'],
+    ids=['no_slope', 'other_slope', 'other_temperature', 'other_flux', 'unnamed'],
 )
 def test_a_jax_right_hand_side_of_another_law_is_refused(built):
-    """The solver refuses a right-hand side with another slope or reference temperature than its
-    settings, or one that does not name them, before the integration."""
+    """The solver refuses a right-hand side with another slope, reference temperature or flux than
+    its settings, or one that does not name them, before the integration."""
     with pytest.raises(ValueError, match='surface_flux_slope'):
         solver_with(1.0, 2000.0)._check_jax_factory_slope(built)
     assert solver_with(1.0, 2000.0)._check_jax_factory_slope(callback(1.0, 2000.0)) is None
@@ -230,10 +272,13 @@ def test_a_jax_right_hand_side_of_another_law_is_refused(built):
 
 def test_a_jax_right_hand_side_with_a_slope_the_solver_lacks_is_refused():
     """A stale slope of an earlier call is refused; without a slope on both sides, or with a
-    right-hand side that carries no boundary, nothing is checked."""
+    right-hand side that carries no boundary, nothing is checked. A boundary mode that ignores the
+    flux value can carry an array."""
     with pytest.raises(ValueError, match='surface_flux_slope'):
         solver_with(None, None)._check_jax_factory_slope(callback(0.0, 2000.0))
-    assert solver_with(None, None)._check_jax_factory_slope(callback(None, None)) is None
+    for flux in (1.0e3, -1.0e3, np.ones(2)):
+        built = callback(None, None, flux)
+        assert solver_with(None, None)._check_jax_factory_slope(built) is None
     assert solver_with(None, None)._check_jax_factory_slope(SimpleNamespace()) is None
 
 

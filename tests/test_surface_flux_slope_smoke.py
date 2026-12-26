@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -144,14 +143,6 @@ def test_a_jax_right_hand_side_of_an_older_law_ends_the_call(tables, law):
         column.call(T, flux, 10.0, slope, T_ref)
     assert column.solver.solution is accepted
     np.testing.assert_array_equal(accepted.y, state)
-
-
-def test_a_held_flux_takes_a_right_hand_side_with_any_flux_value(tables):
-    """Without a slope the flux value of the JAX right-hand side is not read: a boundary mode that
-    ignores it can carry an array."""
-    solver = Column(tables, path='jax').solver
-    rhs = SimpleNamespace(boundary_params=SimpleNamespace(outer_bc_value=np.ones(2)))
-    assert solver._check_jax_factory_slope(rhs) is None
 
 
 @pytest.mark.parametrize('kind', [np.float32, np.float16])

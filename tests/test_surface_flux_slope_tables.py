@@ -122,6 +122,7 @@ def test_a_call_refuses_the_law_and_the_cap_under_a_lid():
     s = lid_solver(entropy_eos_copy(EOS_DIR, identity_alpha=True), outer=4, F_atm=1.0e4)
     bc, energy = s.parameters.boundary_conditions, s.parameters.energy
     s.set_initial_lid(100.0, 1.0e8)
+    before = getattr(s, '_solution', None)
     bc.surface_flux_slope, bc.surface_flux_reference_temperature = 1.0, 2000.0
     with pytest.raises(ValueError, match='surface_flux_slope needs .* subgrid_lid = false'):
         s.solve()
@@ -129,3 +130,4 @@ def test_a_call_refuses_the_law_and_the_cap_under_a_lid():
     energy.surface_temperature_step_cap = 30.0
     with pytest.raises(ValueError, match='surface_temperature_step_cap needs .*subgrid_lid'):
         s.solve()
+    assert getattr(s, '_solution', None) is before
