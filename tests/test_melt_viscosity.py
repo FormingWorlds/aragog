@@ -374,8 +374,7 @@ def test_the_jax_parameters_take_the_option_from_the_configuration(mode):
     [(1160.784e9, False), (np.nextafter(1160.784e9, np.inf), True), (1161.0e9, True)],
 )
 def test_a_mantle_above_the_pressure_of_the_data_gives_a_warning(caplog, top, warns):
-    """The simulated states end at 1160.784 GPa: a mesh that goes deeper logs a warning with that
-    limit and its own pressure. A constant and a law without these data log nothing."""
+    """Only the fitted law reports the excess pressure above 1160.784 GPa."""
     from aragog.solver.entropy_solver import warn_melt_viscosity_range
 
     pressure = np.array([1.0e9, top])

@@ -34,7 +34,7 @@ The term with $b_3$ acts only in the first few GPa. There the viscosity falls wi
 
 ### Where the numbers come from
 
-The 7 coefficients come from 91 simulated states at 0 to 1160 GPa and 2200 to 14,000 K, by Luo et al. (2021)[^cite-luo2021] and Luo & Deng (2025)[^cite-luodeng2025]. The fit is our own. The papers give separate formulas for separate ranges of temperature, which do not join. The formula for 3500 to 5000 K, for example, gives only 0.4 of the measured viscosity at 1 bar and 2000 K.
+The 7 coefficients come from 91 simulated states at 0 to 1160.784 GPa and 2200 to 14,000 K, by Luo et al. (2021)[^cite-luo2021] and Luo & Deng (2025)[^cite-luodeng2025]. The fit is our own. The papers give separate formulas for separate ranges of temperature, which do not join. The formula for 3500 to 5000 K, for example, gives only 0.4 of the measured viscosity at 1 bar and 2000 K.
 
 ![Viscosity of liquid MgSiO3 against pressure at 4 temperatures, law and simulated states](../assets/validation/melt_viscosity_fit.svg#only-light){ width="80%" }
 ![Viscosity of liquid MgSiO3 against pressure at 4 temperatures, law and simulated states](../assets/validation/melt_viscosity_fit_dark.svg#only-dark){ width="80%" }
@@ -84,7 +84,7 @@ Each mark is 1 cell, and the base of the mantle is at the bottom. Both columns s
 
 - **Below 1400 K** the law keeps its value at 1400 K. The formula has no meaning near $T_0$.
 - **Between 1400 and 1800 K** the law is an extrapolation without data. The simulations start at 2200 K and the laboratory data of the [Validation page](../Validation/melt_viscosity.md) at 1823 K. A fit with $T_0$ = 800 K matches the simulations as well and differs by a factor of 8 at 1500 K. A mantle this cold is almost solid, so the solid side of the mix decides.
-- **Above 1160 GPa** there are no simulated states, and the solver logs a warning when its mantle goes deeper. The law still gives a finite value that falls with temperature, up to 15,000 GPa. In melt below about 8600 K the formula stops rising with pressure at some depth and falls again. The peak lies near 1000 GPa at 2000 K and above 3000 GPa at 4000 K, where rock this cold is solid.
+- **Above 1160.784 GPa** the law extrapolates beyond the pressure data. With `mgsio3`, the solver reports the excess pressure in Pa. The law still gives a finite value that falls with temperature, up to 15,000 GPa. In melt below about 8600 K the formula stops rising with pressure at some depth and falls again. The peak lies near 1000 GPa at 2000 K and above 3000 GPa at 4000 K, where rock this cold is solid.
 - **Negative pressures** count as 0. A temperature or pressure that is not a number gives a viscosity that is not a number.
 
 ### What the law leaves out
@@ -98,11 +98,11 @@ Each mark is 1 cell, and the base of the mantle is at the bottom. Both columns s
 
 The [settling speed](two_phase_flow.md#gravitational-separation-of-melt-and-solid) in Aragog is that of slow, creeping flow around a crystal. This holds as long as the Reynolds number of the crystal, the ratio of inertia to friction in the flow around it, is below about 1. Above that the true speed is lower than the calculated one.
 
-- At 100 Pa s creeping flow holds for crystals of up to a few centimetres.
-- With the law, crystals of 1 mm in melt-rich mush at 25 to 130 GPa have Reynolds numbers of 40 to 230.
-- The number goes with the cube of the crystal size. For crystals larger than 1 mm, treat the calculated speed as an upper limit.
+The Stokes formula uses `grain_size` as the grain radius $a$. The Reynolds number is $2a\rho |v|/\eta$, where $v$ is the relative speed and $\rho$ and $\eta$ are the density and viscosity of the mixture. At a given melt fraction the speed scales with $a^2$, so the Reynolds number scales with $a^3$.
 
-Solomatov & Stevenson (1993)[^cite-solomatovstevenson1993], for example, use a separate drag law for each range of the Reynolds number. For crystals of 1 mm the difference hardly changes where they collect, because they sink at once in any case: in the table below even a melt of 0.1 Pa s, with 7 times the drag, leaves them in the same 5 cells.
+At 1 mm, the default radius, the speed from this formula is an upper limit in thin melt. For example, take the SPIDER tables at 25, 60 and 130 GPa, an entropy 99 % of the way from the solidus to the liquidus and a gravity of 10 m s$^{-2}$. With a solid viscosity of $10^{22}$ Pa s and a smoothing width of 0.01, `mgsio3` gives Reynolds numbers of 103 to 231. A constant melt viscosity of 100 Pa s gives values below 0.000002 in all 3 cases.
+
+Solomatov & Stevenson (1993)[^cite-solomatovstevenson1993], for example, use a separate drag law for each range of the Reynolds number. The runs below compare viscosities at the same grain size. They do not test how a different drag law would change the distribution of crystals.
 
 ## What it costs
 

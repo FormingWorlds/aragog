@@ -1323,10 +1323,10 @@ def warn_melt_viscosity_range(mode: str, pressure: npt.NDArray) -> None:
     max_pressure = float(np.max(pressure))
     if mode == 'mgsio3' and max_pressure > DATA_PRESSURE_MAX:
         logger.warning(
-            'The melt viscosity law rests on data up to %.1f GPa; the mantle reaches %.1f GPa, '
-            'so the viscosity there is an extrapolation',
-            DATA_PRESSURE_MAX * 1e-9,
-            max_pressure * 1e-9,
+            'The melt viscosity law rests on data up to %s GPa. The maximum mantle pressure '
+            'exceeds this limit by %.6g Pa, so the viscosity there is an extrapolation.',
+            DATA_PRESSURE_MAX / 1e9,
+            max_pressure - DATA_PRESSURE_MAX,
         )
 
 
@@ -2064,8 +2064,9 @@ class EntropySolver:
             The solid rheology, switch width, convective threshold, CMB rule and
             ``melt_viscosity`` must agree with the solver. Before initialisation the
             configuration supplies the last 4. The same checks apply to a factory or RHS
-            that carries ``phase_params``. A mismatch raises ValueError. With a law of the
-            melt viscosity the RHS must carry them.
+            that carries ``phase_params``. A direct ``melt_viscosity`` on the callback must
+            also agree. The check assumes a constant when the RHS declares neither.
+            A mismatch raises ValueError.
         """
         for candidate in (phase_params, factory):
             self._check_jax_factory_rheology(candidate)
@@ -2113,11 +2114,10 @@ class EntropySolver:
     ) -> None:
         """Check the onset law, CMB rule and melt viscosity against those used by NumPy.
 
-        With ``require_melt_viscosity`` a candidate that hides its melt viscosity fails while a
-        law is on.
+        Treat an RHS without a declared melt viscosity as constant.
         """
         params = getattr(candidate, 'phase_params', candidate)
-        if params is None and not require_melt_viscosity:
+        if candidate is None and not require_melt_viscosity:
             return
         if hasattr(self, '_inner_bc_kind'):
             width = self.state._mlt_switch_width
@@ -2131,16 +2131,17 @@ class EntropySolver:
             inner_bc = self.parameters.boundary_conditions.inner_boundary_condition
             copy_cmb = inner_bc in (2, 3)
             melt_viscosity = self.parameters.phase_mixed.melt_viscosity
-        hidden = getattr(params, 'melt_viscosity', None) is None
-        if require_melt_viscosity and hidden and melt_viscosity != 'constant':
+        laws = {getattr(obj, 'melt_viscosity', None) for obj in (candidate, params)} - {None}
+        if require_melt_viscosity and not laws:
+            laws.add('constant')
+        if laws and laws != {melt_viscosity}:
             raise ValueError(
-                'JAX CVODE factory rhs_fn does not expose PhaseParams.melt_viscosity while the '
-                f'solver value is {melt_viscosity!r}'
+                f'JAX CVODE factory melt_viscosity {sorted(laws)!r} does not match '
+                f'the solver value {melt_viscosity!r}'
             )
         for name, expected in (
             ('mlt_switch_width', width),
             ('convective_threshold', threshold),
-            ('melt_viscosity', melt_viscosity),
         ):
             actual = getattr(params, name, None)
             if actual is not None and actual != expected:

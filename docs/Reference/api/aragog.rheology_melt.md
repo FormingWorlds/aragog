@@ -17,7 +17,7 @@ viscosity = 10 ** log10_melt_viscosity(3000.0, 0.0)  # Pa s
 | `MELT_VISCOSITY_LAWS` | The laws by name: `'mgsio3'` is `log10_melt_viscosity`. The option accepts these names and `'constant'`. |
 | `MELT_VISCOSITY_DEFAULT` | `'constant'`. |
 | `TEMPERATURE_MIN` | 1400 K. Below it the law keeps its value at 1400 K. |
-| `DATA_PRESSURE_MAX` | $1.16 \times 10^{12}$ Pa, the highest pressure of the simulated states behind the law, rounded. With the law, the solver logs a warning when its mantle goes deeper. |
+| `DATA_PRESSURE_MAX` | 1160.784 GPa, the highest pressure in the fit. With `mgsio3`, the solver reports how far the mantle pressure exceeds this limit in Pa. |
 
 For the law, its sources and its limits, see [The viscosity of the melt](../../Explanations/melt_viscosity.md).
 
