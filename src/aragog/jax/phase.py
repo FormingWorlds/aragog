@@ -46,6 +46,7 @@ from aragog.config.phases import (
     merge_rheology,
 )
 from aragog.jax.eos import EntropyEOS_JAX
+from aragog.melt_heat import heat_ratio
 from aragog.mesh import top_node_entropy
 from aragog.separation import GRID, ROUNDS, face_flux, peak_melt_fraction
 from aragog.utilities import (
@@ -929,6 +930,7 @@ def separation_law(
     """
     P, gravity = mesh.P_basic[1:-1], mesh.gravity[1:-1]
     solidus, liquidus = eos.solidus_entropy(P), eos.liquidus_entropy(P)
+    mean_temperature = eos.latent_heat(P) / jnp.maximum(liquidus - solidus, 1.0)
     log10_eta = params.log10_visc_solid if log10_eta_solid is None else log10_eta_solid
 
     def law(x):
@@ -938,7 +940,8 @@ def separation_law(
         eta = blend_viscosity_with_solid_jax(phase.melt_fraction, phase.smth, log10_eta, params)
         speed = relative_velocity(eos, params, P, phase.density, x, gravity, eta)
         weight = phase_boundary_smoothing(x, params)
-        return phase.density * x * (1.0 - x) * speed * weight
+        ratio = heat_ratio(P, x, phase.temperature, mean_temperature, xp=jnp)
+        return phase.density * x * (1.0 - x) * speed * weight * ratio
 
     return jax.vmap(law)
 
@@ -1514,7 +1517,15 @@ def compute_fluxes(
     # Mixing heat flux, Bower et al. (2018) Eq. 9 with T_fus: Jmix = -kappa_c rho L dphi/dr,
     # L = T_fus dS_fus (numpy forms the product, equal to round-off), dphi/dr from cell fractions.
     dphidr = mesh.d_dr_matrix @ mixing_melt_fraction(gphi_stag, xp=jnp)
+    entropy_gap = eos.liquidus_entropy(mesh.P_basic) - eos.solidus_entropy(mesh.P_basic)
     jmix_heat = -kappa_c * rho * phase_basic.latent_heat * dphidr
+    jmix_heat = jmix_heat * heat_ratio(
+        mesh.P_basic,
+        phase_basic.melt_fraction,
+        T,
+        phase_basic.latent_heat / jnp.maximum(entropy_gap, 1.0),
+        xp=jnp,
+    )
     # Zero at CMB and surface (no mass/heat transfer across those boundaries)
     jmix_heat = jmix_heat.at[0].set(0.0)
     jmix_heat = jmix_heat.at[-1].set(0.0)

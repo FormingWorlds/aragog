@@ -23,6 +23,7 @@ import jax.numpy as jnp
 import numpy as np
 
 from aragog.eos.table_cache import read_cached_table
+from aragog.melt_heat import mush_cp_temperature
 
 # Enable float64 (atmodeller does the same in its __init__.py)
 jax.config.update('jax_enable_x64', True)
@@ -797,7 +798,9 @@ class EntropyEOS_JAX(eqx.Module):
         # this floor; a triggering EOS is the signal that the upstream
         # property tables need clipping, not Aragog's runtime.
         alpha_mixed = (rho_sol - rho_liq) / dT_phase / jnp.maximum(rho_mixed, 1.0)
-        Cp_mixed = jnp.maximum((S_liq - S_sol) / dT_phase * T_avg, 100.0)
+        Cp_mixed = jnp.maximum(
+            (S_liq - S_sol) / dT_phase * mush_cp_temperature(T_avg, T_mixed), 100.0
+        )
 
         # dTdPs: analytical from intermediates
         dTdPs_mixed = (

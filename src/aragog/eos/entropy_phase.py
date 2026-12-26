@@ -28,6 +28,7 @@ from aragog.config.phases import (
     merge_rheology,
 )
 from aragog.eos.entropy import EntropyEOS
+from aragog.melt_heat import mush_cp_temperature
 from aragog.utilities import FloatOrArray, blend_weight, tanh_weight
 
 logger = logging.getLogger('fwl.' + __name__)
@@ -369,7 +370,9 @@ class EntropyPhaseEvaluator:
             # alpha: composite (SPIDER eos_composite.c:246)
             alpha_mixed = (rho_sol - rho_liq) / dT_phase / np.maximum(rho_mixed, 1.0)
             # Cp: latent-heat augmented (SPIDER lines 227-232)
-            Cp_mixed = np.maximum((S_liq - S_sol) / dT_phase * T_avg, 100.0)
+            Cp_mixed = np.maximum(
+                (S_liq - S_sol) / dT_phase * mush_cp_temperature(T_avg, T_mixed), 100.0
+            )
         else:
             # Linear-blend branch: blends pure-phase table values at the
             # phase boundaries without the latent-heat augmentation. Used

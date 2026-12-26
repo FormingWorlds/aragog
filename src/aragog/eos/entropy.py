@@ -36,6 +36,7 @@ from scipy.optimize import brentq
 
 from aragog.eos.domain import TableDomain
 from aragog.eos.table_cache import read_cached_table
+from aragog.melt_heat import mush_cp_temperature
 
 logger = logging.getLogger('fwl.' + __name__)
 
@@ -1106,7 +1107,8 @@ class EntropyEOS:
         # SPIDER: Cp_mix = (S_liq - S_sol) / (T_liq - T_sol) * T_mid
         safe_dT = np.where(np.abs(dT) > 1e-10, dT, 1e-10)
         T_mid = T_sol + 0.5 * dT
-        Cp_mix = (dS / safe_dT) * T_mid
+        phi = np.clip((S - S_sol) / np.where(np.abs(dS) > 1e-10, dS, 1e-10), 0.0, 1.0)
+        Cp_mix = (dS / safe_dT) * mush_cp_temperature(T_mid, T_sol + phi * dT)
 
         # Pure-phase Cp from the linear-blend tables
         Cp_pure = self._lookup_phase_weighted('heat_capacity', P, S)

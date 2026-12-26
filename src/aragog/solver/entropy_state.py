@@ -30,6 +30,7 @@ from aragog.config.phases import (
     _viscous_mixing_length_factor_core,
 )
 from aragog.eos.entropy_phase import EntropyPhaseEvaluator
+from aragog.melt_heat import heat_ratio
 from aragog.separation import face_flux, peak_melt_fraction
 from aragog.utilities import (
     FloatOrArray,
@@ -471,7 +472,9 @@ class EntropyState:
                 weight = _spider_get_smoothing(x, smooth_width=width)
             else:
                 weight = 16.0 * x**2 * (1.0 - x) ** 2
-            return phase.density() * x * (1.0 - x) * phase.relative_velocity() * weight
+            mean = self._T_fus_basic[1:-1]
+            ratio = heat_ratio(pressure, x, phase.temperature(), mean)
+            return phase.density() * x * (1.0 - x) * phase.relative_velocity() * weight * ratio
 
         return law
 
@@ -1050,6 +1053,8 @@ class EntropyState:
             dphidr[1:-1] = np.diff(self._phi_mix_stag) / np.diff(xi_s)
             dphidr *= np.asarray(mesh.dxidr).ravel()
             jmix = -self._kappac * rho * self._T_fus_basic * self._dS_phase_basic * dphidr
+            melt = np.ravel(self.phase_basic.melt_fraction())
+            jmix *= heat_ratio(self.phase_basic.pressure, melt, T, self._T_fus_basic)
             # Zero at the actual boundaries (no mass transfer across
             # CMB or surface)
             jmix[0] = 0.0
