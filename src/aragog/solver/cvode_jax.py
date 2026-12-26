@@ -1,9 +1,10 @@
 """CVODE solver with JAX RHS and analytic Jacobian (option Z).
 
 Combines the existing JAX physics RHS (``aragog.jax.solver.dSdt``)
-with SUNDIALS CVODE via sundials4py. The Jacobian is computed
-analytically via ``jax.jacrev`` instead of CVODE's default finite-
-difference approximation.
+with SUNDIALS CVODE via sundials4py. JAX derives the Jacobian from
+the RHS instead of CVODE's default finite-difference approximation:
+from a few forward products where a rate depends on few states
+(``_local_support``), else from ``jax.jacrev``.
 
 Benefits over pure scipy/CVODE (numpy RHS):
 - JIT-compiled RHS via XLA: 2-5x faster per RHS call typically
@@ -57,10 +58,11 @@ _JAX_N_EXTRA = {'quasi_steady': 0, 'energy_balance': 1, 'core_module': 2}
 # Module-level counters for JIT tracing events.
 _TRACE_COUNTERS = {'rhs': 0, 'jac': 0, 'dense_jac': 0, 'powers': 0}
 
-# The local Jacobian J is accepted when |J v - D_v f| of each row is below JAC_CHECK_TOL times the
-# largest entry of the row plus JAC_CHECK_FLOOR times the largest entry of J (for rows of zeros).
-JAC_CHECK_TOL: float = 1e-7
-JAC_CHECK_FLOOR: float = 1e-9
+# Limit of the check of the local Jacobian: 1e-6 of the largest entry of the row, at least 100 times
+# the round-off of its products (docs/Explanations/jax_jacobian_factory.md). The floor, a fraction
+# of the largest entry of the matrix, is for a row of zeros.
+JAC_CHECK_TOL: float = 1e-6
+JAC_CHECK_FLOOR: float = 1e-30
 
 
 class UnsupportedCoreBCError(ValueError):
@@ -355,7 +357,7 @@ def _jac_program(core_bc_mode, use_radio, held, layout, t_nd, y_nd, probe, *leav
     jac = jnp.zeros((y_nd.size, y_nd.size))
     jac = jac.at[rows, columns].set(products[group[columns], rows])
     largest = jnp.abs(jac).max(axis=1)
-    limit = JAC_CHECK_TOL * (largest + JAC_CHECK_FLOOR * largest.max())
+    limit = jnp.maximum(JAC_CHECK_TOL * largest, JAC_CHECK_FLOOR * largest.max())
     return jac, jnp.abs(jac @ probe - products[-1]), limit
 
 

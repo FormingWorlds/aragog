@@ -10,6 +10,7 @@ gives the dense matrix for that call only.
 from __future__ import annotations
 
 import functools
+import itertools
 import logging
 
 import pytest
@@ -60,6 +61,12 @@ def _build(mode, params, n=10, heat=0.0, radio=(), **kw):
         core_module_budget=_budget() if mode == 'core_module' else None,
         **kw,
     )
+
+
+def _strong_radio():
+    """2 isotopes that heat by about 1 W/kg, so that the derivative of heat / T shows in a row."""
+    heat_production, *rest = _make_radio_tuple()
+    return (1e14 * heat_production, *rest)
 
 
 def _columns(n):
@@ -114,21 +121,18 @@ def _row_error(J, reference):
 
 @pytest.fixture
 def distant(monkeypatch):
-    """Add ``size`` times the state ``far`` to the nondimensional rate ``row`` of every program
-    traced in the test, from the nondimensional time ``start`` on."""
+    """Multiply the nondimensional rate ``row`` by ``own`` and add ``size`` times the state ``far``,
+    in every program traced after the call, from the nondimensional time ``start`` on."""
     rates = cj._eval_core
 
-    def plant(row, far, size, start=0.0):
+    def plant(row, far, size, start=0.0, own=1.0):
         def changed(mode, radio, t, y, data, consts):
-            return (
-                rates(mode, radio, t, y, data, consts)
-                .at[row]
-                .add(jnp.where(t >= start, size, 0.0) * y[far])
-            )
+            f, on = rates(mode, radio, t, y, data, consts), t >= start
+            return f.at[row].multiply(jnp.where(on, own, 1.0)).at[row].add(on * size * y[far])
 
         monkeypatch.setattr(cj, '_eval_core', changed)
+        cj.clear_jit_cache()
 
-    cj.clear_jit_cache()
     yield plant
     cj.clear_jit_cache()
 
@@ -141,6 +145,21 @@ def test_the_profiles_hold_the_phases_of_their_names():
     assert np.sum((melt['front'] > 0.6) & (melt['front'] < 1)) == 1
     assert np.all((melt['disturbed'] > 0) & (melt['disturbed'] < 1))
     assert {0.0, 1.0} < set(melt['all phases'])
+
+
+def test_each_setting_changes_the_rates():
+    """No 2 settings of ``PHASES``, and neither heat source, give the same rates on all profiles, so
+    each case of the test against the dense matrix is a case of its own."""
+    cases = [(PhaseParams(**p), {}) for p in PHASES.values()]
+    cases += [(cases[0][0], dict(heat=1.0)), (cases[0][0], dict(radio=_strong_radio()))]
+    rates = []
+    for params, sources in cases:
+        rhs, f = _build('energy_balance', params, **sources)[0], np.zeros((6, 11))
+        for y, out in zip(_states('energy_balance').values(), f, strict=True):
+            assert rhs(0.5, y, out) == 0
+        rates.append(f)
+    for a, b in itertools.combinations(rates, 2):
+        assert (np.abs(a - b).max(axis=1) / np.abs(a).max(axis=1)).max() > 1e-3
 
 
 @pytest.mark.parametrize('mode', EXTRA)
@@ -161,9 +180,8 @@ def test_the_states_of_a_group_share_no_rate(mode, n):
 @pytest.mark.parametrize('mode', ['energy_balance', 'core_module'])
 def test_the_callback_writes_the_dense_jacobian(mode, phase):
     """With and without separation and mixing, with both drags and with local creep, on molten,
-    mushy, solid and mixed profiles, heated by tides and radionuclides."""
-    radio = _make_radio_tuple()
-    rhs, jac, info = _build(mode, PhaseParams(**PHASES[phase]), heat=1e-9, radio=radio)
+    mushy, solid and mixed profiles, heated by tides [W/kg] and radionuclides."""
+    rhs, jac, info = _build(mode, PhaseParams(**PHASES[phase]), heat=1.0, radio=_strong_radio())
     dense = _dense(mode, rhs, radio=True)
     before = dict(cj._TRACE_COUNTERS)
     for name, y in _states(mode).items():
@@ -174,12 +192,16 @@ def test_the_callback_writes_the_dense_jacobian(mode, phase):
     assert cj._TRACE_COUNTERS['dense_jac'] == before['dense_jac']
 
 
-@pytest.mark.parametrize('n', [3, 9, 11])
-def test_the_callback_writes_the_dense_jacobian_on_other_meshes(n):
-    """The same without a core state, on the smallest mesh and the other remainders by 3."""
-    rhs, jac, info = _build('quasi_steady', PhaseParams(**PHASES['mixing']), n=n)
-    dense = _dense('quasi_steady', rhs)
-    for y in _states('quasi_steady', n).values():
+@pytest.mark.parametrize(
+    'mode, n',
+    [*[('quasi_steady', n) for n in (3, 9, 11)], ('energy_balance', 320), ('core_module', 320)],
+)
+def test_the_callback_writes_the_dense_jacobian_on_other_meshes(mode, n):
+    """The same without a core state, on the smallest mesh and the other remainders by 3, and on
+    the 320 cells of a planet run."""
+    rhs, jac, info = _build(mode, PhaseParams(**PHASES['mixing']), n=n)
+    dense = _dense(mode, rhs)
+    for y in _states(mode, n).values():
         assert _row_error(_call(jac, y), np.asarray(dense(y))).max() <= TOL
     assert info['local_jac']
 
@@ -216,6 +238,22 @@ def test_a_distant_dependence_gives_the_dense_jacobian_once_and_for_all(distant,
     messages = [r.getMessage() for r in caplog.records if 'distant state' in r.getMessage()]
     assert len(messages) == 1 and 'rate 2 of 11' in messages[0]
     assert _build('energy_balance', params)[2]['local_jac']
+
+
+@pytest.mark.parametrize(
+    'own, share, found', [(1, 1e-4, True), (1, 1e-9, False), (0, 1e-4, True), (0, 0, False)]
+)
+def test_the_check_compares_with_the_row(distant, own, share, found):
+    """A distant dependence of 1e-4 of the largest entry of the row is found and one of 1e-9 is not.
+    In a row that has no other entry the same small number is found, and a row of zeros passes."""
+    params = PhaseParams(**PHASES['convection'])
+    y = _states('energy_balance')['half molten']
+    J = _call(_build('energy_balance', params)[1], y)
+    distant(row=2, far=8, size=share * np.abs(J[2]).max(), own=own)
+    _, jac, info = _build('energy_balance', params)
+    J = _call(jac, y)
+    assert info['local_jac'] != found
+    assert np.any(J[2, 1:4]) == (own == 1) and np.any(J[2, 8]) == found
 
 
 def test_a_dependence_inside_a_kept_column_is_found_too(distant):
