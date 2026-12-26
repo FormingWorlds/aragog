@@ -155,7 +155,7 @@ def test_the_default_mode_warns():
 
 
 def test_only_the_top_basic_node_is_named_when_it_alone_leaves_the_window():
-    """Uniform melt cells with a steep top cell: the linear top node lies beyond the melt window,
+    """Uniform melt cells with a cooler top cell: the linear top node lies below the melt window,
     every other point inside. The message names basic node n_stag with its distance."""
     from aragog.eos.domain import TableDomain
 
@@ -163,22 +163,22 @@ def test_only_the_top_basic_node_is_named_when_it_alone_leaves_the_window():
     s = _solver(eos)
     P_ax, S_ax = eos._tables['temperature_melt']['P'], eos._tables['temperature_melt']['S']
     dS = float(np.diff(S_ax).mean())
-    s_top = float(S_ax[-1]) - 20.0 * dS
-    cells = np.full(s._n_stag, s_top - 30.0 * dS)
+    s_top = float(S_ax[-1]) - 50.0 * dS
+    cells = np.full(s._n_stag, s_top + 30.0 * dS)
     cells[-1] = s_top
-    assert cells.min() > np.max(eos.liquidus_entropy(s._P_basic_flat))  # all melt
+    assert s_top - 20.0 * dS > np.max(eos.liquidus_entropy(s._P_basic_flat))  # all melt
     eos.domain = TableDomain(
-        melt=_flat_window(P_ax, float(S_ax[0]), s_top, dS),
+        melt=_flat_window(P_ax, s_top, float(S_ax[-1]), dS),
         solid=_flat_window(P_ax, float(S_ax[0]), float(S_ax[-1]), dS),
     )
     S_b = np.ravel(s.evaluator.mesh.entropy_at_basic_nodes(cells))
-    d_top = (S_b[-1] - s_top) / dS
-    assert d_top > 5.0 and np.all(S_b[:-1] <= s_top)
+    d_top = (s_top - S_b[-1]) / dS
+    assert 5.0 < d_top < 20.0 and np.all(S_b[:-1] >= s_top)
     msg = s._eos_domain_failure(_two_states(cells))
     assert msg.startswith(f'{_MSG}: 2 lookup points ')
     assert f'basic node {s._n_stag} ' in msg and f'{d_top:.2f} cells outside' in msg
     assert f'S={S_b[-1]:.6f} J/kg/K, read on the melt table' in msg
-    assert f'window [{float(S_ax[0]):.6f}, {s_top:.6f}]' in msg
+    assert f'window [{s_top:.6f}, {float(S_ax[-1]):.6f}]' in msg
 
 
 def _uniform_melt(s, eos, outside_cells, dS=100.0):
@@ -1328,10 +1328,10 @@ def test_strict_flux_lid_checks_a_hot_node_that_sets_the_magma_temperature():
     assert state[-2] > 0 and weight == 0 and node > base
     s._solution = _two_states(state)
     assert s.get_state().T_magma == node
-    top = s.state._entropy_basic.ravel()[-1]
-    limit = (top + cells[-1]) / 2
-    assert cells.max() < limit < top
-    window = _flat_window([0, 1e13], eos.S_min, limit, 10.0)
+    assert s.state._entropy_basic.ravel()[-1] == cells[-1]  # the surface node is its cell
+    pressures = np.unique(np.r_[s._P_basic_flat, s._P_stag_flat])
+    window = _flat_window(pressures, eos.S_min, eos.S_max, 10.0)
+    window.hi[0] = cells[-1] - 50.0  # the surface pressure only, so every cell is inside
     eos.domain = TableDomain(melt=window, solid=window)
     with pytest.raises(AcceptedStateRangeError, match='hot liquid') as err:
         s._eos_table_failure(s._solution)
@@ -1456,13 +1456,13 @@ def test_strict_flux_lid_checks_the_merged_surface_at_call_start():
     eos = entropy_eos_copy(EOS_DIR)
     s = _open_solver(eos, end=0.01)
     s.parameters.solver.strict_accepted_range = True
-    delta = 0.75 * s._lid_h_top
+    delta = 0.85 * s._lid_h_top  # the merged top cell is liquid at the surface
     s.set_initial_lid(delta, _lid_E(s, delta))
     s.set_initial_entropy(s._lid_S_sol + 20.0)
     start = s._S0.copy()
     pressures = np.unique(np.r_[s._P_basic_flat, s._P_stag_flat])
     window = _flat_window(pressures, eos.S_min, eos.S_max, 10.0)
-    window.hi[0] = 3500.0  # J/kg/K, between the initial and merged surface entropies
+    window.hi[0] = 3050.0  # J/kg/K, between the initial and merged top cell (479 and 3117)
     eos.domain = TableDomain(melt=window, solid=window)
     assert start[-2] > 0 and _rhs_basic(s, start).ravel()[-1] < window.hi[0]
     with pytest.raises(AcceptedStateRangeError, match='hot liquid') as err:
