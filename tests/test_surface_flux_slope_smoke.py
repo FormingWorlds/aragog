@@ -233,8 +233,8 @@ def test_the_cap_holds_at_a_great_age(tables, method):
 
 @pytest.mark.parametrize(
     'cell_cap, floor',
-    [(None, None), (None, 100.0), (0.009, None)],
-    ids=['surface_cap', 'surface_cap_and_floor', 'cell_cap'],
+    [(None, None), (None, 100.0), (0.009, None), (0.009, 100.0)],
+    ids=['surface_cap', 'surface_cap_and_floor', 'cell_cap', 'cell_cap_and_floor'],
 )
 @pytest.mark.parametrize('method', METHODS)
 def test_a_stop_that_takes_no_time_is_refused(tables, method, cell_cap, floor):
@@ -253,15 +253,20 @@ def test_a_stop_that_takes_no_time_is_refused(tables, method, cell_cap, floor):
     assert column.solver.solution is accepted
 
 
+@pytest.mark.parametrize(
+    'S_start, age', [(700.0, 0.0), (800.001, 1.0e10)], ids=['start', 'stop']
+)
 @pytest.mark.parametrize('method', METHODS)
-def test_a_call_that_the_entropy_floor_refuses_keeps_its_result(tables, method):
-    """A mantle at the lowest entropy of the tables does not start: the call returns the start state
-    with 0 yr. The surface did not change, so a cap on it leaves this result as it is."""
-    column = Column(tables)
-    solver = column.solver
-    column.energy.solver_method, column.energy.eos_floor_margin = method, 10.0
+def test_a_call_that_the_entropy_floor_refuses_keeps_its_result(tables, method, S_start, age):
+    """A mantle at the lowest entropy of the tables does not start, and one that reaches the floor
+    in less time than its age resolves is discarded: both calls return the start state with 0 yr.
+    The surface did not change, so a cap on it leaves this result as it is."""
+    column = Column(tables, depth=1.0, rtol=1e-8)
+    solver, times = column.solver, column.parameters.solver
+    column.energy.solver_method, column.energy.eos_floor_margin = method, 100.0
     column.set_law(F)
-    start = np.full(4, solver.entropy_eos.S_min)
+    times.start_time, times.end_time = age, age + 1.0
+    start = np.full(4, S_start)
     for cap in (None, 100.0):
         column.energy.surface_temperature_step_cap = cap
         solver.set_initial_entropy(start)

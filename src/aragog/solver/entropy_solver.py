@@ -7017,7 +7017,10 @@ class EntropySolver:
                         'advance'
                     ),
                 )
-            if t_end <= float(np.asarray(sol.t)[0]):  # the returned start, after the time scale
+            event_cap = getattr(events[0], 'binding_cap', None) if events else None
+            floor_stop = getattr(sol, 'cap_label', event_cap) == 'eos_floor'
+            # the returned start, after the time scale; with a surface cap only for the floor
+            if t_end <= float(np.asarray(sol.t)[0]) and (floor_stop or not surface_cap):
                 return self.solve(
                     _start=last_accepted,
                     _floor_discard=(
