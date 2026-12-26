@@ -46,7 +46,7 @@ from aragog.config.phases import (
     merge_rheology,
 )
 from aragog.jax.eos import EntropyEOS_JAX
-from aragog.melt_heat import heat_ratio
+from aragog.melt_heat import heat_ratio, mush_ratio
 from aragog.mesh import top_node_entropy
 from aragog.separation import GRID, ROUNDS, face_flux, peak_melt_fraction
 from aragog.utilities import (
@@ -932,6 +932,7 @@ def separation_law(
     solidus, liquidus = eos.solidus_entropy(P), eos.liquidus_entropy(P)
     mean_temperature = eos.latent_heat(P) / jnp.maximum(liquidus - solidus, 1.0)
     log10_eta = params.log10_visc_solid if log10_eta_solid is None else log10_eta_solid
+    phase_ratio = mush_ratio(eos, P)
 
     def law(x):
         phase = evaluate_phase(
@@ -941,7 +942,7 @@ def separation_law(
         speed = relative_velocity(eos, params, P, phase.density, x, gravity, eta)
         weight = phase_boundary_smoothing(x, params)
         ratio = heat_ratio(P, x, phase.temperature, mean_temperature, xp=jnp)
-        return phase.density * x * (1.0 - x) * speed * weight * ratio
+        return phase.density * x * (1.0 - x) * speed * weight * ratio * phase_ratio(x)
 
     return jax.vmap(law)
 

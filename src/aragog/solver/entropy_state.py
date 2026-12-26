@@ -30,7 +30,7 @@ from aragog.config.phases import (
     _viscous_mixing_length_factor_core,
 )
 from aragog.eos.entropy_phase import EntropyPhaseEvaluator
-from aragog.melt_heat import heat_ratio
+from aragog.melt_heat import heat_ratio, mush_ratio
 from aragog.separation import face_flux, peak_melt_fraction
 from aragog.utilities import (
     FloatOrArray,
@@ -461,6 +461,7 @@ class EntropyState:
         solidus, liquidus = self._S_sol_basic[1:-1], self._S_liq_basic[1:-1]
         solid = phase._visc_solid if eta_solid is None else eta_solid
         width = phase._matprop_smooth_width or 1.0e-2
+        phase_ratio = mush_ratio(phase._eos, pressure)
 
         def law(x):
             phase.set_pressure(np.broadcast_to(pressure, x.shape))
@@ -474,7 +475,8 @@ class EntropyState:
                 weight = 16.0 * x**2 * (1.0 - x) ** 2
             mean = self._T_fus_basic[1:-1]
             ratio = heat_ratio(pressure, x, phase.temperature(), mean)
-            return phase.density() * x * (1.0 - x) * phase.relative_velocity() * weight * ratio
+            flux = phase.density() * x * (1.0 - x) * phase.relative_velocity() * weight * ratio
+            return flux * phase_ratio(x)
 
         return law
 

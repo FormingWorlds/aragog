@@ -7,7 +7,9 @@ melt against the crystals. :func:`heat_ratio` gives ``heat`` as a multiple of
 - ``endpoints``: 1, the heat of a melting from the solidus to the liquidus;
 - ``local``: ``T(P, x) / T_m``, the heat of a small step along the curve of the bulk;
 - ``phases``: ``(h_liq(P, T) - h_sol(P, T)) / (T_m (S_liq - S_sol))``, melt and crystals at the
-  common temperature of the face, from ``melt_heat_phases.npz`` (MgSiO3, solidus 0.8 x liquidus).
+  common temperature of the face, from ``melt_heat_phases.npz`` (MgSiO3, solidus 0.8 x liquidus);
+- ``mush``: the same difference from the run tables alone, in the separation only (the mixing keeps
+  1), see :func:`mush_ratio`.
 
 The environment selects them for the whole process: ``ARAGOG_MELT_HEAT`` (above) and
 ``ARAGOG_MUSH_CP`` (``endpoints`` or ``local``), the temperature in the heat capacity of the mush.
@@ -24,7 +26,7 @@ import numpy as np
 
 logger = logging.getLogger('fwl.' + __name__)
 
-CLOSURES = ('endpoints', 'local', 'phases')
+CLOSURES = ('endpoints', 'local', 'phases', 'mush')
 CLOSURE = os.environ.get('ARAGOG_MELT_HEAT', 'endpoints')
 MUSH_CP = os.environ.get('ARAGOG_MUSH_CP', 'endpoints')
 if CLOSURE not in CLOSURES or MUSH_CP not in CLOSURES[:2]:
@@ -54,7 +56,7 @@ def heat_ratio(pressure: Any, melt: Any, temperature: Any, mean: Any, xp: Any = 
     array
         1 for ``endpoints``, else the ratio, linear in log10 P and in the melt fraction.
     """
-    if CLOSURE == 'endpoints':
+    if CLOSURE in ('endpoints', 'mush'):
         return xp.ones(())
     if CLOSURE == 'local':
         return temperature / mean
@@ -69,6 +71,45 @@ def heat_ratio(pressure: Any, melt: Any, temperature: Any, mean: Any, xp: Any = 
     low = (1.0 - b) * table[i, k] + b * table[i, k + 1]
     high = (1.0 - b) * table[i + 1, k] + b * table[i + 1, k + 1]
     return (1.0 - a) * low + a * high
+
+
+def mush_ratio(eos: Any, pressure: Any) -> Any:
+    """Phase heat of the linear mush over ``T_m (S_liq - S_sol)``, as a function of the melt fraction.
+
+    With ``T = T_s + x D`` and ``S = S_s + x A`` at fixed pressure, a step ``dx`` of the bulk takes
+    ``T A dx``. This is the heat of the phase change plus the heat that warms both phases by
+    ``D dx``, so ``h_liq - h_sol = T A - D (x c_liq + (1 - x) c_sol)``. The heat capacity of each
+    phase is that of its table at its own end of the melting interval, where the phase is stable.
+
+    Parameters
+    ----------
+    eos : EntropyEOS or EntropyEOS_JAX
+        Tables of the run.
+    pressure : array
+        Pressure of the faces [Pa].
+
+    Returns
+    -------
+    callable
+        ``ratio(x)`` [1] for melt fractions ``x``; 1 for the other closures.
+    """
+    if CLOSURE != 'mush':
+        return lambda x: 1.0
+    at_end = eos._lookup_at_phase_boundary
+    cold, hot = (
+        at_end('temperature', pressure, 'solid'),
+        at_end('temperature', pressure, 'melt'),
+    )
+    cp_solid = at_end('heat_capacity', pressure, 'solid')
+    cp_melt = at_end('heat_capacity', pressure, 'melt')
+    gap, width = eos.liquidus_entropy(pressure) - eos.solidus_entropy(pressure), hot - cold
+
+    def ratio(x):
+        bulk = (cold + x * width) * gap
+        warming = width * (x * cp_melt + (1.0 - x) * cp_solid)
+        return (bulk - warming) / (0.5 * (cold + hot) * gap)
+
+    return ratio
 
 
 def mush_cp_temperature(mean: Any, temperature: Any) -> Any:
