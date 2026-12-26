@@ -55,6 +55,11 @@ def test_a_mixed_layer_goes_to_balance_by_the_exact_factor(layer, validation_plo
                 got = (out.T_magma - T_B) / start
                 assert got == pytest.approx(layer_factor(x, r), abs=1e-3), (r, x, start)
                 points.append((r, x, got))
+                if r == 1.0:  # the same line, given at a temperature 5 K above the start
+                    layer.call(
+                        layer.layer(T), LAM * (start + 5.0), x * C / LAM / YEAR, LAM, T + 5.0
+                    )
+                    assert (layer.T[-1] - T_B) / start == pytest.approx(got, abs=1e-3)
             wrong = {
                 'held flux': 1.0 - x,
                 'slope of the other sign': layer_factor(x, -r),
@@ -72,13 +77,13 @@ def test_a_mixed_layer_goes_to_balance_by_the_exact_factor(layer, validation_plo
         xx = np.geomspace(0.3, 30.0, 200)
         for i, r in enumerate((0.35, 0.6, 1.0, 2.25)):
             ax.plot(
-                xx, [layer_factor(x, r) for x in xx], color=f'C{i}', label=f's = {r:g} true'
+                xx, [layer_factor(x, r) for x in xx], color=f'C{i}', label=f'{r:g} × true slope'
             )
             some = np.array([p[1:] for p in points if p[0] == r])
             ax.plot(some[:, 0], np.round(some[:, 1], 4), 'o', ms=5, color=f'C{i}')
         ax.plot(xx, 1.0 - xx, '--', color='C4', label='held flux')
-        ax.set(xscale='log', ylim=(-2.2, 1.1), xlabel='step / response time')
-        ax.set_ylabel('distance to balance\nafter / before the step')
+        ax.set(xscale='log', ylim=(-2.2, 1.1), xlabel='call length / response time')
+        ax.set_ylabel('distance to balance\nafter / before the call')
         legend_outside(fig, ax)
         return fig
 
@@ -168,12 +173,16 @@ def test_a_conducting_column_is_stable_up_to_the_exact_step(tables, w, validatio
         g = np.geomspace(0.5, 40.0, 60)
         for i, r in enumerate((0.0, 0.4, 0.5, 1.0)):
             y = [lowest(column_matrix(1.0, x, r, w, n)) for x in g]
-            ax.plot(g, y, color=f'C{i}', label='held flux' if r == 0.0 else f's = {r:g} true')
+            ax.plot(
+                g, y, color=f'C{i}', label='held flux' if r == 0.0 else f'{r:g} × true slope'
+            )
             if r in (0.0, 0.4):
                 ax.plot(limits[1.0, r], -1.0, 'o', color=f'C{i}')
         ax.axhline(-1.0, ls=':', color='0.5')
-        ax.set(xscale='log', ylim=(-3.0, 1.1), xlabel='step / response time of the top cell')
-        ax.set_ylabel('lowest factor of a step')
+        ax.set(
+            xscale='log', ylim=(-3.0, 1.1), xlabel='call length / response time of the top cell'
+        )
+        ax.set_ylabel('lowest factor of a call')
         legend_outside(fig, ax)
         return fig
 
@@ -209,13 +218,13 @@ def test_the_heat_of_a_long_step_is_exact_with_the_true_slope(layer, validation_
         xx = np.geomspace(0.3, 30.0, 100)
         for i, r in enumerate((0.5, 1.0, 2.0, 8.0)):
             y = [100.0 * (mean_decay(r * x) / mean_decay(x) - 1.0) for x in xx]
-            ax.plot(xx, y, color=f'C{i}', label=f's = {r:g} true')
+            ax.plot(xx, y, color=f'C{i}', label=f'{r:g} × true slope')
             some = np.array([p[1:] for p in points if p[0] == r])
             ax.plot(some[:, 0], np.round(some[:, 1], 2) + 0.0, 'o', ms=5, color=f'C{i}')
         y = [100.0 * (1.0 / mean_decay(x) - 1.0) for x in xx]
         ax.plot(xx, y, '--', color='C4', label='held flux')
-        ax.set(xscale='log', ylim=(-100.0, 150.0), xlabel='step / response time')
-        ax.set_ylabel('error of the heat of a step [%]')
+        ax.set(xscale='log', ylim=(-100.0, 150.0), xlabel='call length / response time')
+        ax.set_ylabel('error of the heat\nlost in a call [%]')
         legend_outside(fig, ax)
         return fig
 
@@ -252,15 +261,15 @@ def steep_heat(C, seconds):
 @pytest.mark.reference_pinned
 def test_1_long_step_under_a_steep_atmosphere_loses_the_heat_of_the_straight_line(layer):
     """The slope of F = a T^7 - S falls during the step, so the straight line through its start
-    loses too little heat: 2 to 47 % too little when the layer falls by 101 to 471 K."""
+    loses too little heat: 2 to 47 % too little where the exact fall is 101 to 471 K."""
     C, F, s = layer.C[-1], steep_flux(T_7), steep_slope(T_7)
-    for x, error, fall in zip(STEPS, (-2.2, -16.6, -35.0, -46.9), (101, 312, 425, 471)):
+    for x, error, fall in zip(STEPS, (-2.2, -16.6, -35.0, -46.9), (101, 259, 382, 471)):
         years = x * C / s / YEAR
         got = layer.mean_flux(layer.call(layer.layer(T_7), F, years, s, T_7))
         assert got == pytest.approx(F * mean_decay(x), rel=1e-3)
         exact = steep_heat(C, years * YEAR)
         assert 100.0 * (got / exact - 1.0) == pytest.approx(error, abs=0.15)
-        assert exact * years * YEAR / C == pytest.approx(fall, rel=0.9)
+        assert exact * years * YEAR / C == pytest.approx(fall, abs=1.0)
         assert F / exact - 1.0 > 0.2  # the held flux
 
 
@@ -325,6 +334,7 @@ def test_10_steps_lose_the_heat_of_the_closed_case(tables, path):
     assert heat == pytest.approx(exact, abs=0.01)
     assert abs(rows - exact) > 0.3  # the mean of the fluxes at the start of the steps
     assert mean_loss(0.5)[0] - exact == pytest.approx(0.059, abs=0.01)
+    assert mean_loss(2.0)[0] - exact == pytest.approx(-0.244, abs=0.01)
     assert mean_loss(0.0)[0] - exact == pytest.approx(0.088, abs=0.01)
 
 

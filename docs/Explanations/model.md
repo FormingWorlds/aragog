@@ -150,7 +150,7 @@ Three outer BC modes are implemented in the entropy solver. The parser also acce
 | Mode | Description |
 |------|-------------|
 | 1 | Grey-body atmosphere: $F_\mathrm{top} = \varepsilon\sigma(T_\mathrm{top}^4 - T_\mathrm{eqm}^4)$ with optional UTBL correction |
-| 4 | Prescribed flux, updated per coupling step from the helpfile |
+| 4 | Prescribed flux, updated per coupling step from the helpfile; with `surface_flux_slope` it [follows the surface temperature within the call](surface_bc.md#a-flux-that-follows-the-surface-mode-4) |
 | 5 | Prescribed temperature: the surface node takes the entropy of $T_s$, and the face flux is the half-cell conduction ([Surface boundary conditions](surface_bc.md)) |
 
 ### Inner (CMB) boundary

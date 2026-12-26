@@ -51,6 +51,17 @@ def test_both_right_hand_sides_give_the_line_at_the_surface_node(tables, dT):
     assert solver.state._heat_flux[-1] == F
 
 
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('path', ['numpy', 'jax'])
+def test_the_first_flux_counts_from_the_reference_temperature(tables, path):
+    """A surface 5 K above the reference temperature loses F + 5 K s = 1500 W/m^2 from the first
+    moment of the call. A law that starts at the temperature of the surface loses 1000 W/m^2."""
+    column = Column(tables, path=path)
+    out = column.call(column.layer(2000.0), 1000.0, 1e-3, 100.0, 1995.0)
+    assert column.mean_flux(out) == pytest.approx(1500.0, abs=1.0)
+    assert column.mean_flux(column.call(column.layer(2000.0), 1000.0, 1e-3)) < 1001.0
+
+
 @pytest.mark.parametrize('path', ['numpy', 'jax'])
 def test_a_slope_of_0_gives_the_bits_of_the_held_flux(tables, path):
     """With the slope 0 every state of the call equals the held flux bit for bit."""

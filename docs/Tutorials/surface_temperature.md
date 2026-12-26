@@ -8,6 +8,7 @@ In this tutorial you hold the surface of a mantle shell at a fixed temperature a
 - How to read the surface heat flux and the temperature profile from the solver output.
 - How to check a run against a closed-form solution.
 - Which surface temperature Aragog reports when you set the flux instead.
+- How to let the flux follow the surface temperature within a call.
 
 ## What you need
 
@@ -194,9 +195,56 @@ Aragog surface: 1105.511 K
 
 The surface has the temperature of its cell, although the line through the 2 cells is 2.8 K warmer. The reason, and the state in which this makes the surface too cold, are in [The surface node in modes 1 and 4](../Explanations/surface_bc.md#the-surface-node-in-modes-1-and-4).
 
+## 6. A flux that follows the surface
+
+A coupled run calls Aragog again and again. Before each call the atmosphere module gives the heat flux of the present surface temperature. If the call is long, the surface cools a lot, and this flux is then too high for the rest of the call. With `surface_flux_slope` and `surface_flux_reference_temperature` the flux follows the surface.
+
+Here the atmosphere is a simple law, $F = \lambda (T_s - 1000\ \mathrm{K})$ with $\lambda$ = 10 W/m²/K. The top cell of the shell is 250 m thick, so its heat capacity is 10⁹ J/m²/K and it answers to the surface flux within about 3 years. The script makes 4 calls of 5 years, first with a held flux and then with a flux that follows the surface. The last lines set a cap of 20 K on the change of the surface temperature in 1 call.
+
+```python
+slope = 10.0  # W/m^2/K
+start = np.full(100, pm.const_S_ref + pm.const_Cp * np.log(1100.0 / pm.const_T_ref))
+bc = params.boundary_conditions
+params.solver.end_time = 5.0  # yr per call
+
+
+def surface_temperatures(follow, calls=4):
+    """Surface temperature [K] before the first call and after each call."""
+    entropy, t_surface, history = start, 1100.0, [1100.0]
+    for _ in range(calls):
+        bc.outer_boundary_value = slope * (t_surface - 1000.0)  # the atmosphere, W/m^2
+        bc.surface_flux_slope = slope if follow else None
+        bc.surface_flux_reference_temperature = t_surface if follow else None
+        solver.set_initial_entropy(entropy)
+        solver.solve()
+        state = solver.get_state()
+        entropy, t_surface = state.S_final, float(state.T_magma)
+        history.append(t_surface)
+    return history
+
+
+for name, follow in (('held flux', False), ('flux that follows', True)):
+    print(f'{name}:', ' '.join(f'{t:.0f}' for t in surface_temperatures(follow)), 'K')
+
+params.energy.surface_temperature_step_cap = 20.0  # K
+surface_temperatures(True, calls=1)
+print(f'time of the first call with a cap of 20 K: {solver.get_state().dt_actual:.2f} yr')
+```
+
+The script prints:
+
+```text
+held flux: 1100 872 1144 837 1174 K
+flux that follows: 1100 1010 1001 1000 1000 K
+time of the first call with a cap of 20 K: 0.47 yr
+```
+
+With the held flux the surface passes the balance at 1000 K in each call, and the swing grows. With the flux that follows, the surface comes to rest at 1000 K. With the cap the call ends after 0.47 years, when the surface has cooled by 20 K. In a coupled run the atmosphere module then gives a new flux. The reason for the swing, and which slope to use, are in [A flux that follows the surface](../Explanations/surface_bc.md#a-flux-that-follows-the-surface-mode-4).
+
 ## What to try next
 
 - Change `outer_boundary_value` and check that $F$ scales with $T_i - T_s$.
+- Make the calls of section 6 longer, 20 years, and give them 0.3 times the true slope: the swing comes back. With 0.6 times the slope it dies out.
 - Use fewer nodes and watch the flux error grow as $(h/\delta)^2$.
 - Read how the solver sets the surface node in [Surface boundary conditions](../Explanations/surface_bc.md), and the validation cases in [Surface boundary](../Validation/surface.md).
 

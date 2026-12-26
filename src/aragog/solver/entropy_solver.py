@@ -2072,7 +2072,9 @@ class EntropySolver:
             ``factory(scales, core_bc_mode) -> (rhs_fn, jac_fn)`` where
             ``scales`` is an ``aragog.jax.nondim.NonDimScales`` instance.
             ``rhs_fn`` may optionally carry a ``step_powers(t_nodes, Y_nodes, aux)``
-            attribute for batched per-call energy power evaluation. The callbacks
+            attribute for batched per-call energy power evaluation. With
+            ``surface_flux_slope`` set it must carry ``boundary_params`` with the slope and the
+            reference temperature of the settings. The callbacks
             keep the mesh arrays they are built from, so after a structure update
             the factory must build them from the new mesh.
             May be None to disable the Option Z path even if the flag

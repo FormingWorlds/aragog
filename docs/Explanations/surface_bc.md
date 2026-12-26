@@ -2,7 +2,7 @@
 
 How does the entropy solver close the heat flow at the top of the mantle?
 
-**Short answer.** Modes 1 and 4 set the heat flux through the surface, and the surface temperature follows from the top 2 cells. Mode 5 sets the surface temperature, and the flux follows.
+**Short answer.** Modes 1 and 4 set the heat flux through the surface, and the surface temperature follows from the top 2 cells. In mode 4 the flux can also [follow the surface temperature within a call](#a-flux-that-follows-the-surface-mode-4). Mode 5 sets the surface temperature, and the flux follows.
 
 The setting `outer_boundary_condition` in `[boundary_conditions]` picks the mode. The entropy solver implements 3 modes: 1, 4 and 5. The parser also accepts mode 2, for which the NumPy path applies no surface condition (the surface face carries the flux of the gradient copied from the cell below) and the JAX path reads `outer_boundary_value` as a flux, so do not use it; mode 3 is refused. Modes 1 and 4 set the heat flux through the surface. Mode 5 sets the temperature at the surface, and the heat flux then follows from the temperature difference between the surface and the top cell. The other surface values (`outer_boundary_value`, `emissivity`, `equilibrium_temperature`, `param_utbl`) are inputs of these modes.
 
@@ -50,6 +50,61 @@ The rule assumes that the top cell mixes. In a cell that only conducts the entro
 Bower et al. (2018)[^cite-bower2018] (Eqs. 34 and 35) also take the temperature of the top cell, without an extension to the surface. The SPIDER code extends the line for both signs of $D$ ([Comparison with SPIDER](spider_comparison.md#surface-node)).
 
 **Where this is checked.** [Surface boundary](../Validation/surface.md#a-top-cell-of-constant-entropy-over-cooling-cells) follows the surface over cooling cells, [compares it with a coupled run](../Validation/surface.md#a-coupled-run-with-a-stable-layer) and [measures the known limit](../Validation/surface.md#a-conductive-shell-in-radiative-balance). The [tutorial](../Tutorials/surface_temperature.md#5-the-surface-temperature-in-the-flux-mode) shows the rule in 1 run.
+
+## A flux that follows the surface (mode 4)
+
+An atmosphere module gives Aragog the heat flux of one surface temperature. How does the heat loss change while Aragog cools the surface away from this temperature?
+
+**Short answer.** By default it does not change: Aragog holds the flux through the whole call. With `surface_flux_slope` and `surface_flux_reference_temperature` the flux follows the surface along a straight line. A long call then ends near the balance of the atmosphere, where a held flux passes it. The setting `surface_temperature_step_cap` ends a call before the line leaves the true flux by much.
+
+### Why a held flux fails in a long call
+
+The top cell has the heat capacity $C = \rho c_p \Delta r$ per surface area \[J/m²/K\], with $\rho$ its density \[kg/m³\], $c_p$ its heat capacity \[J/kg/K\] and $\Delta r$ its width \[m\]. Let the flux of the atmosphere rise by $\lambda$ \[W/m²/K\] for each kelvin of surface warming. A top cell with no heat supply then approaches its balance temperature with the response time
+
+$$\tau = \frac{C}{\lambda}.$$
+
+For $\Delta r$ = 40 km, $\rho c_p$ = 4 × 10⁶ J/m³/K and $\lambda$ = 100 W/m²/K this is 1.6 × 10⁹ s, about 50 years.
+
+A held flux takes away the same heat in each second of the call. A call of length $\Delta t$ therefore multiplies the distance to balance by $1 - \Delta t / \tau$. After more than 1 response time the surface is on the other side of its balance. After more than 2 the distance grows from call to call, and the surface swings between too hot and too cold.
+
+### The line
+
+Aragog sets the flux through the surface to
+
+$$F_s(t) = F + s\,\bigl(T_s(t) - T_\mathrm{ref}\bigr).$$
+
+Here $F$ is `outer_boundary_value` \[W/m²\], the flux that the atmosphere gave at the surface temperature $T_\mathrm{ref}$ (`surface_flux_reference_temperature`, \[K\]). The slope $s$ is `surface_flux_slope` \[W/m²/K\]. $T_s(t)$ is the temperature of the [surface node](#the-surface-node-in-modes-1-and-4), read again at each evaluation of the right-hand side. The surface loses less heat as it cools, so the call ends by itself near the balance.
+
+The line belongs to the solver, not to the output: the heat integral of the call (`step_dE_F_int_J`) follows the same flux. The mean flux of the call is this heat divided by the surface area and the achieved time. It is not the flux value $F$.
+
+### Which slope
+
+The slope is the change of the atmosphere flux when only the surface temperature changes, with everything fixed that the atmosphere module holds fixed. The caller must give it, because Aragog does not know the atmosphere. For a call of length $\Delta t$ with the slope $s = r\lambda$ the distance to balance changes by the factor
+
+$$g = 1 - \frac{1 - e^{-r \Delta t / \tau}}{r}.$$
+
+- With the true slope ($r = 1$) the factor is $e^{-\Delta t / \tau}$, the exact cooling law, for each length of the call.
+- With less than half of the true slope the factor can fall below -1 in a long call. The surface then swings, as with a held flux.
+- With more than the true slope there is no swing, but the mantle loses too little heat: in a long call only $1/r$ of the right amount.
+
+The slope of a black body, $4F/T_s$, is right only where the flux through the surface is the radiation of a black body. A steam atmosphere at its radiation limit has a slope near 0. There the black body slope would hold back a quarter of the heat in a call of 4000 years ([check](../Validation/surface.md#the-heat-of-a-long-call)).
+
+### The limit on the change of the surface temperature
+
+The flux of a real atmosphere is a curve and not a line. For a black body the line gives too little heat: 0.5 % too little when the surface falls from 2000 K by 100 K in 1 call, 5 % for 300 K and 10 % for 400 K. After a fall by a quarter of $T_\mathrm{ref}$ the line crosses 0. With `surface_temperature_step_cap` \[K\] Aragog ends the call at the time where the surface has cooled or warmed by this number, and returns the time that it reached. The caller then asks the atmosphere for a new flux and calls again. With a cap of 100 K the error of the heat of a black body that falls from 2800 K to 1700 K is 0.2 %.
+
+The cap acts in each phase state. The other caps of a call (`phi_step_cap`, `temperature_step_cap` and `entropy_step_cap`) act only when a cell starts the call near the melting interval, inside it or below it. Where several caps are set, the nearest ends the call.
+
+### Limits
+
+- `surface_flux_slope` must be a finite number of 0 or above, and `surface_flux_reference_temperature` a finite number above 0. The 2 are set together. Anything else stops with a `ValueError`. A slope of 0 gives the results of a held flux.
+- The line needs mode 4. It is refused with `subgrid_lid`, which has [its own surface flux](surface_lid.md).
+- `surface_temperature_step_cap` must be a finite number above 0. It is refused on `core_bc = 'gradient'`, whose state holds entropy gradients.
+- A call whose end state passes the cap stops with a `RuntimeError`.
+- Each `solve` checks the 3 settings again, because a coupled run changes them between calls.
+- On the JAX path the 2 fields of the line go into `BoundaryParams` under the same names. The solver refuses a right-hand side that was built with another slope or reference temperature than its settings.
+
+**Where this is checked.** [Surface boundary](../Validation/surface.md#a-layer-that-goes-to-balance) compares the line with exact cooling laws for 1 layer and for a column, for the heat of long calls and for a fall of 1100 K. The [tutorial](../Tutorials/surface_temperature.md#6-a-flux-that-follows-the-surface) shows a held flux and the line side by side.
 
 ## Prescribed surface temperature (mode 5)
 
