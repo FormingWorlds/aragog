@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -135,10 +136,20 @@ def test_a_jax_right_hand_side_of_an_older_law_ends_the_call(tables, law):
 
     column.solver.set_jax_cvode_factory(stale)
     column.call(T, F, 10.0, 7.0, 2000.0)
+    accepted, state = column.solver.solution, column.solver.solution.y.copy()
     flux, slope, T_ref = law
     with pytest.raises(ValueError, match='surface_flux_slope'):
         column.call(T, flux, 10.0, slope, T_ref)
-    assert column.solver.solution.t[-1] == 10.0  # the solution of the first call
+    assert column.solver.solution is accepted
+    np.testing.assert_array_equal(accepted.y, state)
+
+
+def test_a_held_flux_takes_a_right_hand_side_with_any_flux_value(tables):
+    """Without a slope the flux value of the JAX right-hand side is not read: a boundary mode that
+    ignores it can carry an array."""
+    solver = Column(tables, path='jax').solver
+    rhs = SimpleNamespace(boundary_params=SimpleNamespace(outer_bc_value=np.ones(2)))
+    assert solver._check_jax_factory_slope(rhs) is None
 
 
 @pytest.mark.parametrize('kind', [np.float32, np.float16])
@@ -209,8 +220,7 @@ def test_the_cap_needs_the_entropies_of_the_cells(tables):
 
 @pytest.mark.parametrize('method', ['cvode', 'radau'])
 def test_the_cap_holds_at_a_great_age(tables, method):
-    """At 1e10 yr the solver finds the time of the stop to about 1e-4 yr. A thin layer that cools
-    by 240 K a year then ends a little past the cap, which is no missed stop."""
+    """At 1e10 yr, a 1e-4 yr timing error shifts the stop by about 0.16 K at F * YEAR / C."""
     column = Column(tables, depth=250.0, rtol=1e-8)
     column.energy.solver_method = method
     column.energy.surface_temperature_step_cap = 30.0
@@ -218,6 +228,20 @@ def test_the_cap_holds_at_a_great_age(tables, method):
     out = column.call(column.layer(2000.0), F, whole, start=1.0e10)
     assert out.dt_actual == pytest.approx(whole / 3.0, rel=0.01)
     assert column.T[-1] == pytest.approx(1970.0, abs=0.3)
+
+
+@pytest.mark.parametrize('method', ['cvode', 'radau'])
+def test_a_stop_that_takes_no_time_is_refused(tables, method):
+    """At 1e10 yr a layer of 1 m passes the cap in less time than the age resolves. The call would
+    return a colder mantle at its own start time, so it fails and keeps the last solution."""
+    column = Column(tables, depth=1.0, rtol=1e-8)
+    column.energy.solver_method = method
+    column.call(column.layer(2000.0), F, 1e-7)
+    accepted = column.solver.solution
+    column.energy.surface_temperature_step_cap = 0.01
+    with pytest.raises(RuntimeError, match='surface_temperature_step_cap .* no time'):
+        column.call(column.layer(2000.0), F, 1.0, start=1.0e10)
+    assert column.solver.solution is accepted
 
 
 def test_a_factory_with_a_lid_refuses_the_slope(tables):
@@ -233,14 +257,13 @@ def test_a_factory_with_a_lid_refuses_the_slope(tables):
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('fall, limit', [(0.1, 0.01), (10.0, 1e-3), (100.0, 1e-3)])
 def test_the_heat_of_a_call_at_the_tolerance_of_a_coupled_run(tables, fall, limit):
-    """With rtol = 1e-8 the heat integral of a relaxation by ``fall`` [K] in 2 and in 20 response
-    times is the exact heat s fall (1 - exp(-x)) / x, also where the flux ends near 0."""
+    """Mean flux [W/m^2] and temperature [K] after x response times at rtol = 1e-8."""
     column = Column(tables, rtol=1e-8)
+    slope, T_0 = 100.0, 2000.0  # [W/m^2/K], [K]
+    flux = slope * fall  # initial flux [W/m^2] for a drop of fall [K] to equilibrium
     for x in (2.0, 20.0):
-        years = x * column.C[-1] / 100.0 / YEAR
-        out = column.call(column.layer(2000.0), 100.0 * fall, years, 100.0, 2000.0)
-        exact = 100.0 * fall * (1.0 - np.exp(-x)) / x
-        assert column.mean_flux(out) == pytest.approx(exact, rel=limit)
-        assert column.T[-1] == pytest.approx(
-            2000.0 - fall * (1.0 - np.exp(-x)), abs=max(5e-4, 1e-4 * fall)
-        )
+        years = x * column.C[-1] / slope / YEAR
+        out = column.call(column.layer(T_0), flux, years, slope, T_0)
+        fraction = 1.0 - np.exp(-x)
+        assert column.mean_flux(out) == pytest.approx(flux * fraction / x, rel=limit)
+        assert column.T[-1] == pytest.approx(T_0 - fall * fraction, abs=max(5e-4, 1e-4 * fall))

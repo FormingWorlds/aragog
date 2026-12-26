@@ -41,11 +41,11 @@ FLAGS = dict(
 )
 
 
-def jax_boundary(kind, flux, slope, T_ref):
-    """The boundary of the JAX right-hand side with the outer boundary ``kind``."""
+def jax_boundary(slope, T_ref, *, kind=4):
+    """JAX boundary with a reference flux of 1000 W/m^2."""
     return BoundaryParams(
         outer_bc_type=kind,
-        outer_bc_value=flux,
+        outer_bc_value=1.0e3,
         emissivity=1.0,
         T_eq=255.0,
         inner_bc_type=2,
@@ -240,17 +240,25 @@ def test_a_jax_right_hand_side_with_a_slope_the_solver_lacks_is_refused():
 @pytest.mark.parametrize('wrap', [float, np.float32, np.array, jnp.asarray])
 def test_the_jax_boundary_takes_the_law_as_a_number_or_a_scalar_array(wrap):
     """``BoundaryParams`` stores arrays, so it also takes the values of another instance."""
-    b = jax_boundary(4, 1.0e3, wrap(8.0), wrap(2000.0))
-    again = jax_boundary(4, 1.0e3, b.surface_flux_slope, b.surface_flux_reference_temperature)
+    b = jax_boundary(wrap(8.0), wrap(2000.0))
+    again = jax_boundary(b.surface_flux_slope, b.surface_flux_reference_temperature)
     assert float(again.surface_flux_slope) == 8.0
     assert float(again.surface_flux_reference_temperature) == 2000.0
 
 
-@pytest.mark.parametrize('bad', [*NOT_A_NUMBER, -1.0, jnp.asarray(-1.0), jnp.asarray(True)])
+@pytest.mark.parametrize(
+    'bad', [*NOT_A_NUMBER, -1.0, jnp.asarray(-1.0), jnp.asarray(True), np.array(8, 'm8[ns]')]
+)
 def test_the_jax_boundary_refuses_a_law_that_is_no_number(bad):
-    """The JAX boundary has the rules of the configuration, also for its type and its lid."""
-    for slope, T_ref in ((bad, 2000.0), (8.0, bad), (8.0, None)):
+    """Reject each invalid number in either field of the flux law."""
+    for slope, T_ref in ((bad, 2000.0), (8.0, bad)):
         with pytest.raises(ValueError, match='surface_flux_'):
-            jax_boundary(4, 1.0e3, slope, T_ref)
+            jax_boundary(slope, T_ref)
+
+
+def test_the_jax_flux_law_needs_both_fields_and_boundary_four():
+    """Reject a missing reference temperature and a grey-body boundary."""
+    with pytest.raises(ValueError, match='surface_flux_'):
+        jax_boundary(8.0, None)
     with pytest.raises(ValueError, match='outer_boundary_condition = 4'):
-        jax_boundary(1, 1.0e3, 8.0, 2000.0)
+        jax_boundary(8.0, 2000.0, kind=1)

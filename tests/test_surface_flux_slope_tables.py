@@ -19,17 +19,18 @@ FLUX = 1.0e5  # [W/m^2], below the heat that the unstable mush brings to the sur
 def surface(solver, y):
     """Temperature [K] of the surface node of the state ``y``."""
     solver._dSdt_single(0.0, np.asarray(y, dtype=float))
-    return float(np.ravel(solver.state.top_temperature)[0])
+    return solver.state.top_temperature.item()
 
 
 @pytest.fixture(scope='module')
 def calls():
     """1 call from the same mush on both right-hand sides: FLUX with the slope 4 F / T of a
     black body, asked for 1000 yr, with a cap of 20 K on the surface."""
-    from aragog.jax.solver import BoundaryParams
+    from dataclasses import replace
+
     from aragog.solver.cvode_jax import build_jax_rhs_and_jacobian
 
-    done = {}
+    done, built = {}, []
     for path in ('numpy', 'jax'):
         s = _solver(0.8, solver_method='cvode', use_jax_jacobian=path == 'jax', end_time=1000.0)
         bc = s.parameters.boundary_conditions
@@ -40,31 +41,24 @@ def calls():
         s.parameters.energy.surface_temperature_step_cap = 20.0
         if path == 'jax':
             args = _jax_args(s)
-            held = {
-                name: getattr(args[3], name)
-                for name in BoundaryParams.__dataclass_fields__
-                if name not in ('S_surf', 'lid', 'param_utbl') and 'surface_flux' not in name
-            }
-            law = {
-                name: getattr(bc, name)
-                for name in ('surface_flux_slope', 'surface_flux_reference_temperature')
-            }
+            boundary = replace(
+                args[3],
+                surface_flux_slope=bc.surface_flux_slope,
+                surface_flux_reference_temperature=bc.surface_flux_reference_temperature,
+            )
 
-            def factory(scales, mode, args=args, held=held, law=law, n=s._n_stag):
+            def factory(scales, mode, args=args, boundary=boundary, n=s._n_stag):
+                built.append(mode)
                 return build_jax_rhs_and_jacobian(
-                    eos_jax=args[0],
-                    phase_params=args[1],
-                    mesh_arrays=args[2],
-                    boundary_params=BoundaryParams(**held, **law),
-                    heating_array=np.zeros(n),
-                    scales=scales,
-                    core_bc_mode=mode,
+                    *args[:3], boundary, np.zeros(n), scales, mode
                 )[:2]
 
             s.set_jax_cvode_factory(factory)
         phi = np.ravel(s.entropy_eos.melt_fraction(s._P_stag_flat, s._S0[: s._n_stag]))
         assert np.all((phi > 0.0) & (phi < 1.0))
+        s.keep_energy_trace = True  # every node of the heat integral
         s.solve()
+        assert len(built) == (path == 'jax')
         done[path] = s, s.get_state(), T_0
     return done
 
@@ -74,18 +68,19 @@ def calls():
 @pytest.mark.parametrize('path', ['numpy', 'jax'])
 def test_the_law_and_the_cap_act_in_a_mushy_mantle_over_a_core(calls, path):
     """Convection in the mush warms the surface. The call ends after 20 K, the flux of the end
-    state lies on the line, and the heat integral is the sum of the line over the steps."""
+    state lies on the line, and the heat integral is the sum of the line over all steps."""
     s, out, T_0 = calls[path]
     assert out.status in (0, 1) and 0.0 < out.dt_actual < 1000.0
-    T = np.array([surface(s, y) for y in s.solution.y.T])
+    t, y = s.solution.energy_trace
+    T = np.array([surface(s, state) for state in y.T])
     assert T[-1] - T_0 == pytest.approx(20.0, abs=0.01)
     slope = 4.0 * FLUX / T_0
     assert np.ravel(out.heat_flux)[-1] == pytest.approx(FLUX + 20.0 * slope, rel=1e-6)
     line = FLUX + slope * (T - T_0)
     area = 4.0 * np.pi * float(np.ravel(s.evaluator.mesh.basic.radii)[-1]) ** 2
-    mean = np.trapezoid(line, s.solution.t) / out.dt_actual
+    mean = np.trapezoid(line, t) / out.dt_actual
     booked = -out.step_dE_F_int_J / (area * out.dt_actual * YEAR)
-    assert booked == pytest.approx(mean, rel=5e-4)
+    assert booked == pytest.approx(mean, rel=1e-9)  # the mean of the 2 ends misses by 2e-4
     assert booked > FLUX + 5.0 * slope  # a held flux books FLUX
 
 
