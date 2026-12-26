@@ -48,6 +48,7 @@ nav:
       - The switch of the mixing-length law: Tutorials/mlt_switch.md
       - The gradient of a heated mush: Tutorials/mush_heat_flux.md
       - The mixing flux at a melting front: Tutorials/mixing_flux.md
+      - The viscosity of a magma ocean: Tutorials/melt_viscosity.md
 
   - Explanations:
       - Overview:
@@ -64,6 +65,7 @@ nav:
           - The heat flux of a mush: Explanations/mush_heat_flux.md
           - Two-phase flow: Explanations/two_phase_flow.md
           - Phase transitions: Explanations/phase_transitions.md
+          - Viscosity of the melt: Explanations/melt_viscosity.md
           - Pressure EOS: Explanations/pressure_eos.md
           - Core BC modes: Explanations/core_bc.md
           - Core alloy liquidus: Explanations/core_alloy_liquidus.md
@@ -89,6 +91,7 @@ nav:
       - Surface boundary: Validation/surface.md
       - Surface lid: Validation/surface_lid.md
       - Phase transitions: Validation/phase_transitions.md
+      - Viscosity of the melt: Validation/melt_viscosity.md
       - Heat flux of a mush: Validation/mush_heat_flux.md
       - Mixing flux: Validation/mixing_flux.md
       - Numerics: Validation/numerics.md
@@ -108,6 +111,7 @@ nav:
           - Core evolution: Reference/api/aragog.core.md
           - Rheology: Reference/api/aragog.rheology.md
           - Stagnant-lid rheology: Reference/api/aragog.rheology_lid.md
+          - Melt viscosity: Reference/api/aragog.rheology_melt.md
           - Surface lid: Reference/api/aragog.surface_lid.md
       - CLI: Reference/cli.md
       - Data: Reference/data.md
