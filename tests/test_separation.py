@@ -49,6 +49,24 @@ def test_the_search_finds_the_analytic_peak_of_either_sign(rise, fall, scale):
 
 
 @pytest.mark.physics_invariant
+@given(below=fraction, above=fraction, scale=sign)
+def test_each_side_takes_the_law_at_its_own_place(below, above, scale):
+    """With places, the smaller of supply and intake is that of a law 2 times as large on the side
+    below and 3 times as large on the side above. The sides change roles with the sign."""
+
+    def law(x, place=1.0):
+        return scale * place * x * (1.0 - x)
+
+    values = np.array([below, above])
+    (supplier, taker) = values if scale > 0.0 else values[::-1]
+    (supply, intake) = (2.0, 3.0) if scale > 0.0 else (3.0, 2.0)
+    exact = min(abs(law(min(supplier, 0.5), supply)), abs(law(max(taker, 0.5), intake)))
+    places = np.array([2.0]), np.array([3.0])
+    found = face_flux(law, *values[:, None], np.array([0.5]), *places)[0]
+    assert found == pytest.approx(scale * exact, abs=1e-15)
+
+
+@pytest.mark.physics_invariant
 @given(below=fraction, above=fraction, rise=exponent, fall=exponent, scale=sign)
 def test_the_flux_is_the_extremum_between_the_two_cells(below, above, rise, fall, scale):
     """Smallest value of the law between the melt fractions where the upper cell holds more melt,
@@ -257,12 +275,12 @@ FULL = np.array([0.0, 0.4, 0.6, 1.0])  # melt fractions of 4 cells from the CMB 
 def test_a_flux_of_a_missing_phase_stops_the_run(flux, melt, message):
     """The smallest flux of a phase that the cell does not hold, or through a wall, raises."""
     with pytest.raises(RuntimeError, match=message):
-        check_no_missing_phase(np.array(flux), melt)
+        check_no_missing_phase(np.array(flux), melt[:-1], melt[1:])
 
 
 @pytest.mark.physics_invariant
 def test_a_flux_of_phases_that_the_cells_hold_passes():
     """Rising and sinking melt between 2 mush cells, and rising melt from a mush under a solid."""
     for between in (1e-3, -1e-3):
-        check_no_missing_phase(np.array([0.0, 0.0, between, 0.0, 0.0]), FULL)
-    check_no_missing_phase(np.array([0.0, 1e-3, 0.0]), np.array([0.5, 0.0]))
+        check_no_missing_phase(np.array([0.0, 0.0, between, 0.0, 0.0]), FULL[:-1], FULL[1:])
+    check_no_missing_phase(np.array([0.0, 1e-3, 0.0]), np.array([0.5]), np.array([0.0]))

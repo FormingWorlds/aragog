@@ -51,6 +51,10 @@ PHASES = {
     'convection': dict(viscosity_liquid=0.1),
     'melt drag': dict(SINKING, separation_viscosity='melt'),
     'mixture drag': dict(SINKING, separation_viscosity='mixture'),
+    # The floor keeps the rows of cells without convection far above the round-off of their terms.
+    'sub-cell faces': dict(
+        SINKING, separation_viscosity='mixture', separation_subcell=True, kappah_floor=10.0
+    ),
     'mixing': dict(SINKING, mixing=True, kappah_floor=10.0),
     'creep': dict(SINKING, mixing=True, rheology=LOCAL_CREEP),
 }
@@ -185,8 +189,9 @@ def test_the_profiles_hold_the_phases_of_their_names():
 
 
 def test_each_setting_changes_the_rates():
-    """No 2 settings of ``PHASES``, and neither heat source, give the same rates on all profiles, so
-    each case of the test against the dense matrix is a case of its own."""
+    """Between any 2 settings of ``PHASES`` and the 2 heat sources at least 1 rate changes by more
+    than 0.1 %, so each case of the test against the dense matrix is a case of its own. Rates
+    below 1e-9 of the largest one of their profile do not count."""
     cases = [(PhaseParams(**p), {}) for p in PHASES.values()]
     cases += [(cases[0][0], dict(heat=1.0)), (cases[0][0], dict(radio=_strong_radio()))]
     states, rates = np.stack([*_states('energy_balance').values()]), []
@@ -196,14 +201,16 @@ def test_each_setting_changes_the_rates():
             assert rhs(0.5, y, out) == 0
         rates.append(f)
     for a, b in itertools.combinations(rates, 2):
-        assert (np.abs(a - b).max(axis=1) / np.abs(a).max(axis=1)).max() > 1e-3
+        size = np.abs(a).clip(1e-9 * np.abs(a).max(axis=1, keepdims=True))
+        assert (np.abs(a - b) / size).max() > 1e-3
 
 
 @pytest.mark.parametrize('phase', PHASES)
 @pytest.mark.parametrize('mode', ['energy_balance', 'core_module'])
 def test_the_callback_writes_the_dense_jacobian(mode, phase):
-    """With and without separation and mixing, with both drags and with local creep, on molten,
-    mushy, solid and mixed profiles, heated by tides [W/kg] and radionuclides."""
+    """With and without separation and mixing, with both drags, with the melt fractions of the
+    profile inside the cells and with local creep, on molten, mushy, solid and mixed profiles,
+    heated by tides [W/kg] and radionuclides."""
     rhs, jac, info = _build(mode, PhaseParams(**PHASES[phase]), heat=1.0, radio=_strong_radio())
     dense = _dense(mode, rhs, radio=True)
     for name, y in _states(mode).items():
@@ -213,14 +220,15 @@ def test_the_callback_writes_the_dense_jacobian(mode, phase):
     assert set(info['programs']) == {'jac'}
 
 
+@pytest.mark.parametrize('phase', ['mixing', 'sub-cell faces'])
 @pytest.mark.parametrize(
     'mode, n',
     [*[('quasi_steady', n) for n in (3, 9, 11)], ('energy_balance', 320), ('core_module', 320)],
 )
-def test_the_callback_writes_the_dense_jacobian_on_other_meshes(mode, n):
+def test_the_callback_writes_the_dense_jacobian_on_other_meshes(mode, n, phase):
     """The same without a core state, on the smallest mesh and the other remainders by 3, and on
     the 320 cells of a planet run."""
-    rhs, jac, info = _build(mode, PhaseParams(**PHASES['mixing']), n=n)
+    rhs, jac, info = _build(mode, PhaseParams(**PHASES[phase]), n=n)
     dense = _dense(mode, rhs)
     for y in _states(mode, n).values():
         assert _row_error(_call(jac, y), dense(y)).max() <= TOL
@@ -307,38 +315,53 @@ def test_a_state_that_is_not_finite_keeps_the_local_form(bad, caplog):
 
 
 @functools.cache
-def _mixing_jacobian(n):
-    """Jacobian callback, info and dense reference of 1 factory with mixing on ``n`` cells, shared
-    by the tests on generated and smooth profiles."""
-    rhs, jac, info = _build('energy_balance', PhaseParams(**PHASES['mixing']), n=n)
+def _shared_jacobian(n, phase='mixing'):
+    """Jacobian callback, info and dense reference of 1 factory on ``n`` cells, shared by the tests
+    on generated and smooth profiles."""
+    rhs, jac, info = _build('energy_balance', PhaseParams(**PHASES[phase]), n=n)
     return jac, info, _dense('energy_balance', rhs)
 
 
+def test_a_rate_reads_the_second_cell_with_the_profile_inside_the_cells():
+    """The rate of a cell with a front in it reads the second cell above or below it with the
+    setting, by more than 10 % of the largest entry of its row, and not without it. So the groups
+    of the cell means would give a wrong row there."""
+    y, share = _states('energy_balance')['front'], {}
+    for phase in ('mixture drag', 'sub-cell faces'):
+        J = np.abs(_shared_jacobian(10, phase)[2](y)[:10, :10])
+        assert not np.any(np.triu(J, 3)) and not np.any(np.tril(J, -3))
+        second = [J[3, 1], J[3, 5]]  # cell 3 holds the front
+        share[phase] = max(second) / J[3].max()
+    assert share['mixture drag'] == 0.0 and share['sub-cell faces'] > 0.1
+
+
 @settings(max_examples=40, deadline=None, derandomize=True)
+@pytest.mark.parametrize('phase', ['mixing', 'sub-cell faces'])
 @given(
     melt=st.lists(st.floats(-0.4, 1.4), min_size=10, max_size=10),
     slope=st.floats(-1e-2, 1e-2),
 )
-def test_any_profile_passes_the_check(melt, slope):
+def test_any_profile_passes_the_check(phase, melt, slope):
     """Every profile between cold solid and hot melt, with any CMB slope, passes the check of the
     local form, and the matrix is finite."""
     profiles = _columns(10)
     solid, liquid = profiles['solid'][0], profiles['molten'][0]
     entropy = solid + (np.array(melt) + 0.4) / 1.8 * (liquid - solid)
-    jac, info, dense = _mixing_jacobian(10)
+    jac, info, dense = _shared_jacobian(10, phase)
     y = np.array([*entropy, slope]) / _state_scale('energy_balance', 10)
     J = _call(jac, y)
     assert _row_error(J, dense(y)).max() <= ROUGH_TOL
     assert set(info['programs']) == {'jac'} and np.isfinite(J).all()
 
 
+@pytest.mark.parametrize('phase', ['mixing', 'sub-cell faces'])
 @pytest.mark.parametrize('profile', PROFILE_TOL)
-def test_profiles_on_a_fine_mesh(profile):
+def test_profiles_on_a_fine_mesh(profile, phase):
     """Across abrupt phase changes, on the liquidus and on a ramp over all entropies of the tables,
     the rows agree within the round-off of the derivatives of the equation of state, and the
     local form stays on."""
     n = 320
-    jac, info, dense = _mixing_jacobian(n)
+    jac, info, dense = _shared_jacobian(n, phase)
     eos, pressure = entropy_eos_jax(), make_mesh(N=n).P_stag
     solidus = np.asarray(eos.solidus_entropy(pressure))
     liquidus = np.asarray(eos.liquidus_entropy(pressure))
