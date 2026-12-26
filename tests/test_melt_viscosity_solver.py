@@ -84,12 +84,13 @@ def test_the_option_reaches_every_evaluator_and_the_log(mode, caplog):
 def test_both_right_hand_sides_agree_with_the_law(rheology, drag):
     """With the law, the entropy rates of NumPy and JAX agree to 1e-10 of the largest rate below
     the top cell, with and without the solid rheology; the rates with the constant of 10 Pa s
-    differ by more than 1e-4 of it. The columns hold solid, mush and melt."""
+    differ by more than 1e-4 of it. The columns hold solid, mush and melt; the last one is a stiff
+    mush that convects, where the solid rheology blends the melt a second time."""
     s = _solver('mgsio3', drag=drag, rheology=rheology)
     constant = _solver('constant', drag=drag, rheology=rheology)
     rates = _physical(_factory_rhs(s, None)[0], s._build_nondim_scales())
     inner = slice(0, s._n_stag - 1)
-    for bottom, top in ((0.1, 1.1), (-0.2, 0.8), (0.71, 0.7), (0.8, 1.3)):
+    for bottom, top in ((0.1, 1.1), (-0.2, 0.8), (0.71, 0.7), (0.8, 1.3), (0.5, 0.3)):
         y = _column(s, bottom, top)
         want = s._dSdt_single(0.0, y)[inner]
         size = np.abs(want).max()
