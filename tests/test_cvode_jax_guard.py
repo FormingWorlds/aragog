@@ -116,6 +116,19 @@ def test_bad_state_with_finite_derivative_does_not_disable_the_check(dispatch, b
     assert info['local_jac'] and dispatch[-1][0] == 'jac'
 
 
+def test_the_log_names_a_program_at_its_first_call_only(dispatch, caplog):
+    """The first call of a factory writes if its program is new, and the later calls write none."""
+    with caplog.at_level(logging.DEBUG, logger='fwl.aragog'):
+        for jac, _ in (_factory(), _factory()):
+            for _ in range(3):
+                assert jac(0.0, np.ones(6), None, np.empty((6, 6))) == 0
+    start = 'JAX Jacobian first call: program '
+    assert [(r.levelname, r.getMessage()) for r in caplog.records] == [
+        ('INFO', start + 'compiled for new inputs'),
+        ('DEBUG', start + 'reused'),
+    ]
+
+
 def test_infinite_derivative_at_a_finite_state(dispatch, monkeypatch, caplog):
     """A derivative that is not finite takes the dense matrix in this call only."""
 
@@ -157,14 +170,17 @@ def test_finite_miss_switches_only_this_factory(dispatch):
 
 
 def test_single_precision_state_uses_the_same_program(dispatch):
-    """The tangent and state have the same dtype, also for a single precision input array."""
+    """The tangent and state have the same dtype, also for a single precision input array. A double
+    precision state keeps all its digits."""
     rhs, jac, info = _build_factory(np.ones(6), None, 1.0, np.zeros(6), 'quasi_steady')
     J, rates = np.empty((6, 6)), np.empty(6)
     for dtype in (np.float32, np.float64):
-        assert jac(0.0, np.ones(6, dtype=dtype), None, J) == 0
-        assert rhs(0.0, np.ones(6, dtype=dtype), rates) == 0
+        y = np.full(6, 1 / 3, dtype=dtype)
+        assert jac(0.0, y, None, J) == 0
+        assert rhs(0.0, y, rates) == 0
         assert info['local_jac']
         np.testing.assert_array_equal(J, np.diag([1, 0, 1, 1, 1, 1]))
+        np.testing.assert_array_equal(rates, np.float64(y) * [1, 0, 1, 1, 1, 1])
     assert [cj._TRACE_COUNTERS[kind] for kind in ('rhs', 'jac', 'dense_jac')] == [1, 1, 0]
 
 

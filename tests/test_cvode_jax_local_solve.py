@@ -1,8 +1,8 @@
 """A mantle solve on the Jacobian from a few forward products ends as a solve on the dense one.
 
 Module under test: ``aragog.solver.cvode_jax`` in ``EntropySolver.solve``. Invariants: a run without
-a lid or a stratified core compiles only the local Jacobian. The number of Jacobian calls can
-exceed that of the dense run by at most 20%. The final states agree to the tolerance defined
+a lid or a stratified core compiles only the local Jacobian. Its Newton iterations need at most
+20% more rate calls than those of the dense run. The final states agree to the tolerance defined
 below from the spread of the dense runs.
 """
 
@@ -72,7 +72,8 @@ def test_a_solve_ends_as_on_the_dense_jacobian(core_bc, monkeypatch):
     monkeypatch.setattr(cj, '_is_local', lambda *_: False)
     reference, dense = _end_state(core_bc, eos)
     assert (cj._TRACE_COUNTERS['jac'], cj._TRACE_COUNTERS['dense_jac']) == (1, 1)
-    assert sum(i['jac_calls'] for i in infos) <= 1.2 * sum(i['jac_calls'] for i in dense)
+    # A matrix with an error of 1%, or without a neighbour, needs 1.4 to 1.5 times the rate calls.
+    assert sum(i['rhs_calls'] for i in infos) <= 1.2 * sum(i['rhs_calls'] for i in dense)
     spread = [np.abs(_end_state(core_bc, eos, k)[0] - reference) for k in range(1, 6)]
     limit = np.maximum(2.0 * np.max(spread, axis=0), 1e-8 * np.abs(reference))
     assert np.all(np.abs(y - reference) <= limit)
