@@ -16,6 +16,7 @@ from .test_phi_step_cap_armed_smoke import _build_mushy_parameters
 
 C_P, S_0, T_0 = 1000.0, 2000.0, 2000.0  # [J/kg/K], [J/kg/K], [K]
 R_OUT = 6.371e6  # [m]
+RHO = 4000.0  # [kg/m^3]
 YEAR = 3.15576e7  # Julian year [s]
 
 
@@ -27,14 +28,14 @@ def temperature(S):
     return T_0 * np.exp((np.asarray(S, dtype=float) - S_0) / C_P)
 
 
-def write_tables(folder, rho=4000.0):
-    """Tables of a melt with constant ``rho`` [kg/m^3], c_p and no expansion, 550 to 6000 K."""
+def write_tables(folder):
+    """Tables of a melt with constant density RHO, c_p and no expansion, 550 to 6000 K."""
     P, S = np.linspace(0.0, 2.0e10, 3), np.arange(700.0, 3101.0)
     T = np.tile(temperature(S), (P.size, 1))
     values = {
         'temperature': T,
         'heat_capacity': np.full_like(T, C_P),
-        'density': np.full_like(T, rho),
+        'density': np.full_like(T, RHO),
         'thermal_exp': np.zeros_like(T),
         'adiabat_temp_grad': np.zeros_like(T),
     }
@@ -58,7 +59,7 @@ class Column:
         self.folder, self.path = folder, path
         p = _build_mushy_parameters(solver_method='cvode', n_nodes=cells + 1, end_time=1.0)
         p.mesh.outer_radius, p.mesh.inner_radius = R_OUT, R_OUT - cells * depth
-        p.mesh.mass_coordinates, p.mesh.surface_density = False, 4000.0
+        p.mesh.mass_coordinates, p.mesh.surface_density = False, RHO
         p.mesh.adiabatic_bulk_modulus = 1.0e15  # [Pa]; constant density
         p.energy.convection, p.energy.phi_step_cap, p.energy.kappah_floor = False, None, 0.0
         p.energy.conduction = conductivity > 0.0
@@ -112,13 +113,16 @@ class Column:
         surface node is the top cell."""
         return np.append(np.full(self.solver._n_stag - 1, below), T_top)
 
-    def call(self, T, flux, years, slope=None, T_ref=None, start=0.0):
-        """1 call from the cell temperatures ``T`` [K] with the flux ``flux`` [W/m^2] and its
-        ``slope`` [W/m^2/K] about ``T_ref`` [K], from the time ``start`` [yr]. Returns the output
-        of the solver."""
+    def set_law(self, flux, slope=None, T_ref=None):
+        """Set the surface flux [W/m^2], its ``slope`` [W/m^2/K] and ``T_ref`` [K]."""
         b = self.bc
         b.outer_boundary_value = float(flux)
         b.surface_flux_slope, b.surface_flux_reference_temperature = slope, T_ref
+
+    def call(self, T, flux, years, slope=None, T_ref=None, start=0.0):
+        """1 call from the cell temperatures ``T`` [K] at the time ``start`` [yr], with the law of
+        :meth:`set_law`. Returns the output of the solver."""
+        self.set_law(flux, slope, T_ref)
         s, t = self.solver, self.parameters.solver
         t.start_time, t.end_time = start, start + float(years)
         s.set_initial_entropy(entropy(T))

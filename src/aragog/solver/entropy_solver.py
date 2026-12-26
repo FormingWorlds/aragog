@@ -7148,10 +7148,10 @@ class EntropySolver:
         if (
             surface_cap
             and not _status_failed(sol.status)
-            and (passed := self._surface_change_failure(sol, surface_cap))
+            and (too_far := self._surface_change_failure(sol, surface_cap))
         ):
             self._solution = last_accepted  # back to the solution held at the call start
-            raise RuntimeError(passed)
+            raise RuntimeError(too_far)
         self._log_solution_outcome(self.parameters.solver.end_time)
         sol.lid_cap_excess = math.nan  # the energy replay sets it from the trace
         sol.lid_weight_max = math.nan  # the energy replay sets it with a lid

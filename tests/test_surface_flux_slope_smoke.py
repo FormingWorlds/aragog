@@ -13,18 +13,12 @@ from .surface_flux_cases import YEAR, Column, entropy, write_tables
 
 pytestmark = [pytest.mark.smoke, pytest.mark.timeout(300)]
 
-F, S_LOPE, T_REF = 5.0e4, 40.0, 1990.0  # [W/m^2], [W/m^2/K], [K]
+F, SLOPE, T_REF = 5.0e4, 40.0, 1990.0  # [W/m^2], [W/m^2/K], [K]
 
 
 @pytest.fixture(scope='module')
 def tables(tmp_path_factory):
     return write_tables(tmp_path_factory.mktemp('constant_property_melt'))
-
-
-def set_law(column, slope, T_ref, flux=F):
-    column.bc.outer_boundary_value = flux
-    column.bc.surface_flux_slope = slope
-    column.bc.surface_flux_reference_temperature = T_ref
 
 
 @pytest.mark.physics_invariant
@@ -36,17 +30,17 @@ def test_both_right_hand_sides_give_the_line_at_the_surface_node(tables, dT):
     S = entropy(2000.0 + dT * np.arange(4.0))
     solver = column.solver
     solver.set_initial_entropy(S)
-    set_law(column, S_LOPE, T_REF)
+    column.set_law(F, SLOPE, T_REF)
     rate = np.ravel(solver.dSdt(0.0, S))
     node = solver.state.top_temperature.item()
     assert node == pytest.approx(1989.5 if dT < 0 else 2001.5, abs=0.01)
-    assert solver.state._heat_flux[-1] == pytest.approx(F + S_LOPE * (node - T_REF), rel=1e-12)
+    assert solver.state._heat_flux[-1] == pytest.approx(F + SLOPE * (node - T_REF), rel=1e-12)
     scales = solver._build_nondim_scales()
     rhs, _ = column._factory(scales, 'quasi_steady')
     out = np.empty(4)
     assert rhs(0.0, S / scales.state_scale, out) == 0
     assert out / scales.rhs_scale == pytest.approx(rate, rel=1e-6, abs=1e-12 * abs(rate[-1]))
-    set_law(column, None, None)
+    column.set_law(F)
     assert np.ravel(solver.dSdt(0.0, S))[-1] != pytest.approx(rate[-1], rel=1e-4)
     assert solver.state._heat_flux[-1] == F
 
@@ -84,8 +78,8 @@ def test_the_banded_jacobian_holds_the_slope(tables, dT):
     column.solver.set_initial_entropy(y)
     scales = column.solver._build_nondim_scales()
     J = {}
-    for slope in (0.0, S_LOPE):
-        set_law(column, slope, T_REF)
+    for slope in (0.0, SLOPE):
+        column.set_law(F, slope, T_REF)
         rhs, jac = column._factory(scales, 'quasi_steady')
         J[slope] = np.empty((8, 8))
         assert jac(0.0, y / scales.state_scale, None, J[slope]) == 0
@@ -101,8 +95,8 @@ def test_the_banded_jacobian_holds_the_slope(tables, dT):
             J['dense', slope][:, j] = (ends[0] - ends[1]) / 2e-6
         size = np.abs(J[slope]).max()
         np.testing.assert_allclose(J[slope], J['dense', slope], atol=1e-5 * size)
-    change = J[S_LOPE] - J[0.0]
-    whole = -S_LOPE / column.C[-1] * scales.t_ref * YEAR  # [1 / t_ref] for the top cell alone
+    change = J[SLOPE] - J[0.0]
+    whole = -SLOPE / column.C[-1] * scales.t_ref * YEAR  # [1 / t_ref] for the top cell alone
     w = 1.5 if dT < 0 else 1.0
     assert change[-1, -1] == pytest.approx(w * whole, rel=0.02)
     assert change[-1, -2] == pytest.approx((1.0 - w) * whole, abs=0.02 * abs(whole))
@@ -154,7 +148,7 @@ def test_a_law_in_a_narrow_number_type_keeps_the_surface_temperature(tables, kin
     column = Column(tables)
     S = entropy(column.layer(2000.4))
     column.solver.set_initial_entropy(S)
-    set_law(column, kind(1000.0), kind(2000.0), 100.0)
+    column.set_law(100.0, kind(1000.0), kind(2000.0))
     column.solver.dSdt(0.0, S)
     node = column.solver.state.top_temperature.item()
     assert node == pytest.approx(2000.4, abs=0.01)
@@ -230,7 +224,7 @@ def test_a_factory_with_a_lid_refuses_the_slope(tables):
     """The lid is given beside the boundary parameters, so the builder checks the pair."""
     column = Column(tables, path='jax')
     column.solver.set_initial_entropy(entropy(column.layer(2000.0)))
-    set_law(column, 1.0, 2000.0)
+    column.set_law(F, 1.0, 2000.0)
     scales = column.solver._build_nondim_scales()
     with pytest.raises(ValueError, match='surface_flux_slope needs .* subgrid_lid = false'):
         column._factory(scales, 'quasi_steady', lid_params=object())

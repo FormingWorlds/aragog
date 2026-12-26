@@ -193,23 +193,21 @@ def test_the_tightest_cap_ends_the_call_and_a_failed_lookup_does_not():
     assert root.binding_cap is None
 
 
+def law(slope, T_ref):
+    return SimpleNamespace(surface_flux_slope=slope, surface_flux_reference_temperature=T_ref)
+
+
 def solver_with(slope, T_ref):
     """A solver of which only the 2 settings of the law are read."""
     solver = EntropySolver.__new__(EntropySolver)
-    settings = SimpleNamespace(
-        surface_flux_slope=slope, surface_flux_reference_temperature=T_ref
-    )
+    settings = law(slope, T_ref)
     solver.evaluator = SimpleNamespace(boundary_conditions=SimpleNamespace(_settings=settings))
     return solver
 
 
 def callback(slope, T_ref):
     """A right-hand side that names the law it was built with."""
-    return SimpleNamespace(
-        boundary_params=SimpleNamespace(
-            surface_flux_slope=slope, surface_flux_reference_temperature=T_ref
-        )
-    )
+    return SimpleNamespace(boundary_params=law(slope, T_ref))
 
 
 @pytest.mark.parametrize(

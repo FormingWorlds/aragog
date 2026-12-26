@@ -11,7 +11,7 @@ from scipy.linalg import expm
 from scipy.optimize import brentq
 
 from .conftest import legend_outside
-from .surface_flux_cases import YEAR, Column, write_tables
+from .surface_flux_cases import C_P, R_OUT, RHO, YEAR, Column, write_tables
 
 pytestmark = [pytest.mark.smoke, pytest.mark.timeout(300)]
 
@@ -22,7 +22,7 @@ DEPTH = 40e3  # width of the cells [m]
 
 def mean_decay(y):
     """Mean of exp(-y u) over u from 0 to 1."""
-    return -np.expm1(-y) / y if y else 1.0
+    return -np.expm1(-y) / y
 
 
 def layer_factor(x, r):
@@ -60,12 +60,8 @@ def test_a_mixed_layer_goes_to_balance_by_the_exact_factor(layer, request):
                         layer.layer(T), LAM * (start + 5.0), x * C / LAM / YEAR, LAM, T + 5.0
                     )
                     assert (layer.T[-1] - T_B) / start == pytest.approx(got, abs=1e-3)
-            wrong = {
-                'held flux': 1.0 - x,
-                'slope of the other sign': layer_factor(x, -r),
-            }
-            for name in wrong:
-                assert abs(wrong[name] - layer_factor(x, r)) > 0.04, (name, r, x)
+            for wrong in (1.0 - x, layer_factor(x, -r)):  # held flux, slope of other sign
+                assert abs(wrong - layer_factor(x, r)) > 0.04, (wrong, r, x)
     # The small faults show at the steps where the factor depends on them.
     assert abs(layer_factor(2.0 / 1.02, 0.35) - layer_factor(2.0, 0.35)) > 0.01
     assert abs(layer_factor(20.0, 1.02 * 0.35) - layer_factor(20.0, 0.35)) > 0.05
@@ -233,6 +229,7 @@ def test_the_heat_of_a_long_step_is_exact_with_the_true_slope(layer, request):
 
 
 # A steep atmosphere F = a T^7 - S, whose black-body slope 4 F_up / T is 4/7 of the true slope.
+# a [W/m^2/K^7], S [W/m^2] and the start temperature T_7 [K].
 A_7, S_7, T_7 = 1.0e-19, 3000.0, 2100.0
 
 
@@ -301,11 +298,8 @@ def test_the_error_of_the_heat_falls_with_the_square_of_the_step(tables):
 
 
 def width_for(C):
-    """Width [m] of a top cell of the heat capacity ``C`` [J/m^2/K] per surface area, with
-    4e6 J/m^3/K."""
-    from .surface_flux_cases import R_OUT
-
-    return R_OUT - (R_OUT**3 - 3.0 * R_OUT**2 * C / 4.0e6) ** (1.0 / 3.0)
+    """Width [m] of a top cell of the heat capacity ``C`` [J/m^2/K] per surface area."""
+    return R_OUT - (R_OUT**3 - 3.0 * R_OUT**2 * C / (RHO * C_P)) ** (1.0 / 3.0)
 
 
 @pytest.mark.physics_invariant
