@@ -40,11 +40,13 @@ The entropy of cell $i$ changes the rates of cells $i-1$, $i$ and $i+1$. So ever
 
 With `core_module` the CMB flux takes a critical Rayleigh number that depends on the temperature difference across the mantle. The temperature of the top cell sets this difference, so the top cell reaches the lowest rates and needs a pass of its own.
 
+For 320 cells with `energy_balance`, 1 matrix takes about 4 ms on 1 thread of an Intel Xeon Gold 6148, with the check below. The dense form takes about 32 ms there.
+
 `_local_support` in `aragog.solver.cvode_jax` is the only place that holds these dependencies. A new term that couples other cells must be added there.
 
 ### The check in every call
 
-A term that couples distant cells but is missing in `_local_support` would give a wrong matrix. Each call therefore takes 1 more forward product, of the complete right-hand side along a random direction $v$, and compares it with the matrix times $v$. For each rate the 2 numbers must agree within $10^{-6}$ of the largest entry of its row (`JAC_CHECK_TOL`). Round-off alone gives at most $7 \times 10^{-9}$ of the row, on random entropy profiles with 320 cells, so it does not trigger the check.
+A term that couples distant cells but is missing in `_local_support` would give a wrong matrix. Each call therefore takes 1 more forward product, of the complete right-hand side along a random direction $v$, and compares it with the matrix times $v$. For each rate the 2 numbers must agree within $10^{-6}$ of the largest entry of its row (`JAC_CHECK_TOL`). Round-off alone stays below this limit. It gives at most $2 \times 10^{-15}$ of the row in the steps of a planet run and $3 \times 10^{-8}$ in a mantle of 320 cells with a random entropy in each cell. A false alarm would cost only time, because the dense matrix is correct too.
 
 - **The difference is too large.** A rate depends on a distant state. The solver replaces the matrix by the dense one in the same call, keeps the dense form until the end of the solve and logs 1 warning that names the rate.
 - **The state holds a NaN or an infinity.** CVODE can try such a state and reject it. The solver takes the dense matrix for this call only, without a warning.

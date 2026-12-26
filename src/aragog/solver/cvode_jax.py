@@ -58,9 +58,9 @@ _JAX_N_EXTRA = {'quasi_steady': 0, 'energy_balance': 1, 'core_module': 2}
 # Module-level counters for JIT tracing events.
 _TRACE_COUNTERS = {'rhs': 0, 'jac': 0, 'dense_jac': 0, 'powers': 0}
 
-# Limit of the check of the local Jacobian: 1e-6 of the largest entry of the row, at least 100 times
-# the round-off of its products (docs/Explanations/jax_jacobian_factory.md). The floor, a fraction
-# of the largest entry of the matrix, is for a row of zeros.
+# Limit of the check of the local Jacobian: 1e-6 of the largest entry of the row, above the
+# round-off of its products (docs/Explanations/jax_jacobian_factory.md). The floor, a fraction of
+# the largest entry of the matrix, is for a row of zeros.
 JAC_CHECK_TOL: float = 1e-6
 JAC_CHECK_FLOOR: float = 1e-30
 
