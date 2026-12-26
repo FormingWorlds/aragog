@@ -37,7 +37,6 @@ from aragog.jax.phase import (  # noqa: E402
 )
 from aragog.parser import _PhaseMixedParameters  # noqa: E402
 from aragog.rheology_melt import (  # noqa: E402
-    DATA_PRESSURE_MAX,
     TEMPERATURE_MIN,
     log10_melt_viscosity,
 )
@@ -59,6 +58,9 @@ pytestmark = [pytest.mark.unit, pytest.mark.timeout(60)]
 HAND_VALUES = (
     (0.0, 2000.0, 0.17920),
     (0.0, 2500.0, 0.021152),
+    (1.0, 2000.0, 0.12138),
+    (3.0, 2000.0, 0.091122),
+    (6.0, 2000.0, 0.11181),
     (25.0, 3834.0, 0.0076010),
     (135.0, 5944.0, 0.013666),
     (1000.0, 10000.0, 0.032451),
@@ -94,8 +96,9 @@ def _evaluator(phi, temperature, pressure, smth=1.0, *, viscosity_liquid=100.0, 
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('pressure, temperature, viscosity', HAND_VALUES)
 def test_the_law_gives_the_values_of_a_hand_calculation(pressure, temperature, viscosity):
-    """The viscosity equals 5 hand-calculated values to 5 digits. A pressure read in GPa in place
-    of Pa, or a natural logarithm returned in place of the decimal one, misses them."""
+    """The viscosity equals 8 hand-calculated values to 5 digits; at 2000 K it falls to 3 GPa and
+    rises after. A pressure read in GPa in place of Pa, or a natural logarithm returned in place
+    of the decimal one, misses them."""
     value = 10.0 ** log10_melt_viscosity(temperature, pressure * 1e9)
     assert value == pytest.approx(viscosity, rel=5e-5)
     if pressure > 0.0:
@@ -135,12 +138,17 @@ def test_both_codes_give_the_same_viscosity(column):
 def test_jax_with_single_precision_is_refused():
     """Without 64-bit arithmetic JAX would miss the NumPy value by 1e-7 or more, so the law
     refuses it; NumPy needs no such setting."""
-    with jax.enable_x64(False):
+    before = jax.config.jax_enable_x64
+    jax.config.update('jax_enable_x64', False)
+    try:
         with pytest.raises(RuntimeError, match='64-bit'):
             log10_melt_viscosity(3000.0, 0.0, xp=jnp)
         assert 10.0 ** log10_melt_viscosity(3000.0, 0.0) == pytest.approx(0.0072673, rel=5e-5)
+    finally:
+        jax.config.update('jax_enable_x64', before)
 
 
+@pytest.mark.physics_invariant
 @pytest.mark.parametrize('xp', [np, jnp], ids=['numpy', 'jax'])
 @given(cold=st.floats(-1.0e4, TEMPERATURE_MIN), below=st.floats(-1.0e12, 0.0))
 @settings(deadline=None, max_examples=100)
@@ -156,6 +164,7 @@ def test_values_outside_the_range_are_held_at_its_edge(xp, cold, below):
     assert 10.0 ** log10_melt_viscosity(1000.0, 0.0) == pytest.approx(2.7e3, rel=0.05)
 
 
+@pytest.mark.physics_invariant
 @pytest.mark.parametrize('temperature', [300.0, 1000.0, 1399.0, 1400.0, 1401.0])
 @pytest.mark.parametrize('pressure', [-1.0e9, 0.0, 1.0e9])
 def test_the_slopes_stay_finite_at_the_edge_of_the_range(temperature, pressure):
@@ -360,16 +369,17 @@ def test_the_jax_parameters_take_the_option_from_the_configuration(mode):
     assert float(params.log10_visc_liquid) == pytest.approx(1.0)
 
 
-@pytest.mark.parametrize('top, warns', [(1.0, False), (1.0001, True)])
+@pytest.mark.parametrize('top, warns', [(1160.784e9, False), (1161.0e9, True)])
 def test_a_mantle_above_the_pressure_of_the_data_gives_a_warning(caplog, top, warns):
-    """The simulated states end at 1160 GPa: a mesh that goes deeper logs a warning with that
-    limit and its own pressure, which differ in the text, and only with the law."""
+    """The simulated states end at 1160.784 GPa: a mesh that goes deeper logs a warning with that
+    limit and its own pressure. A constant and a law without these data log nothing."""
     from aragog.solver.entropy_solver import warn_melt_viscosity_range
 
-    pressure = np.array([1.0e9, top * DATA_PRESSURE_MAX])
+    pressure = np.array([1.0e9, top])
     with caplog.at_level(logging.WARNING, logger='fwl.aragog'):
-        warn_melt_viscosity_range('constant', pressure)
+        for other in ('constant', 'seven'):
+            warn_melt_viscosity_range(other, pressure)
         assert caplog.text == ''
         warn_melt_viscosity_range('mgsio3', pressure)
-    assert ('1160.0 GPa' in caplog.text) is warns
-    assert ('1160.1 GPa' in caplog.text) is warns
+    assert ('up to 1160.8 GPa' in caplog.text) is warns
+    assert ('reaches 1161.0 GPa' in caplog.text) is warns

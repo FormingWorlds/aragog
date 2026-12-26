@@ -18,7 +18,12 @@ from aragog.rheology_melt import log10_melt_viscosity  # noqa: E402
 from tests.conftest import EOS_DIR, entropy_eos_copy, needs_cvode, needs_eos  # noqa: E402
 from tests.test_entropy_solver_bc_dispatch_smoke import _build  # noqa: E402
 from tests.test_entropy_solver_core_module_smoke import CORE_MODULE_PARAMS  # noqa: E402
-from tests.test_subgrid_lid_jax_rhs import _factory_rhs, _lid_cases, _physical  # noqa: E402
+from tests.test_subgrid_lid_jax_rhs import (  # noqa: E402
+    _evaluate,
+    _factory_rhs,
+    _lid_cases,
+    _physical,
+)
 
 pytestmark = [pytest.mark.smoke, pytest.mark.timeout(600), needs_eos]
 
@@ -117,6 +122,30 @@ def test_both_right_hand_sides_agree_with_the_law_above_a_cooling_core(core_bc):
 
 
 @pytest.mark.physics_invariant
+@pytest.mark.parametrize('drag', ['melt', 'mixture'])
+def test_the_jacobian_holds_the_slope_of_the_law(drag):
+    """In a mush of 60 to 90 % melt, each row of the Jacobian of the mantle equals the central
+    difference of the right-hand side to 1e-6 of its largest entry. A Jacobian that takes the
+    law as a fixed number at each node is off by 17 % or more in its worst row."""
+    s = _solver('mgsio3', drag=drag)
+    rhs, jac = _factory_rhs(s, None)[:2]
+    scales, y, step = s._build_nondim_scales(), _column(s, 0.6, 0.9), 1e-5
+    jacobian = _evaluate(rhs, jac, y, scales)[1]
+    shifts = step * np.diag(np.broadcast_to(scales.state_scale, y.shape))
+    difference = np.stack(
+        [
+            (_evaluate(rhs, jac, y + d, scales)[0] - _evaluate(rhs, jac, y - d, scales)[0])
+            / (2.0 * step)
+            for d in shifts
+        ],
+        axis=1,
+    )
+    mantle = slice(0, s._n_stag)
+    size = np.abs(difference[mantle]).max(axis=1)
+    assert np.all(np.abs(jacobian - difference)[mantle].max(axis=1) < 1e-6 * size)
+
+
+@pytest.mark.physics_invariant
 def test_the_viscosity_of_molten_nodes_is_the_law_at_the_node():
     """In a molten column each node has the viscosity of the law at its own pressure and
     temperature; it differs between the nodes, as a constant does not."""
@@ -153,10 +182,11 @@ def test_a_factory_with_the_other_option_is_refused_before_initialisation():
     fresh = EntropySolver(s.parameters, entropy_eos=s.entropy_eos)
     law = PhaseParams.from_parameters(s.parameters)
     constant = PhaseParams.from_parameters(s.parameters, melt_viscosity='constant')
-    fresh.set_jax_cvode_factory(max, phase_params=law)
+    kept, refused = (lambda scales, mode: (None, None) for _ in range(2))
+    fresh.set_jax_cvode_factory(kept, phase_params=law)
     with pytest.raises(ValueError, match='melt_viscosity'):
-        fresh.set_jax_cvode_factory(min, phase_params=constant)
-    assert fresh._jax_cvode_factory is max
+        fresh.set_jax_cvode_factory(refused, phase_params=constant)
+    assert fresh._jax_cvode_factory is kept
 
 
 @pytest.mark.parametrize('mode', ['constant', 'mgsio3'])
@@ -171,12 +201,18 @@ def test_the_solver_warns_when_its_mantle_is_deeper_than_the_data(mode, monkeypa
 
 @needs_cvode
 @pytest.mark.parametrize('mode', ['constant', 'mgsio3'])
-def test_a_right_hand_side_that_hides_its_option_is_refused_with_the_law(mode):
-    """With the law, ``solve`` refuses a JAX right-hand side that does not show its parameters,
-    since it could hold the constant. With 'constant' such a function runs, as before the law."""
+@pytest.mark.parametrize('shown', [{}, {'phase_params': None}], ids=['nothing', 'none'])
+def test_a_right_hand_side_that_hides_its_option_is_refused_with_the_law(mode, shown):
+    """With the law, ``solve`` refuses a JAX right-hand side that does not show its parameters, or
+    shows ``None``, since it could hold the constant. With 'constant' such a function runs."""
     s, other = _solver(mode), _solver('constant')
     rhs, jac = _factory_rhs(other, None)[:2]
-    s.set_jax_cvode_factory(lambda *_: (lambda *args: rhs(*args), jac))
+
+    def hidden(*args):
+        return rhs(*args)
+
+    vars(hidden).update(shown)
+    s.set_jax_cvode_factory(lambda *_: (hidden, jac))
     if mode == 'mgsio3':
         with pytest.raises(ValueError, match='melt_viscosity'):
             s.solve()
@@ -190,8 +226,8 @@ def test_a_right_hand_side_that_hides_its_option_is_refused_with_the_law(mode):
 def test_a_solve_with_the_law_lies_between_its_smallest_and_largest_constant():
     """In a mush of 80 % melt the melt rises for 20 yr. With the law, the difference in entropy
     between the upper and the lower half (without the top cell, which cools to space) ends between
-    those of the runs with the smallest and the largest viscosity that the law gives at the nodes
-    of the column; 100 Pa s ends outside of this range."""
+    those of the runs with the smallest and the largest viscosity that the law gives in the final
+    column; 100 Pa s ends outside of this range."""
 
     def final(mode, viscosity=100.0):
         s = _solver(mode, viscosity=viscosity, years=20.0)
