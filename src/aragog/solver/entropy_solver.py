@@ -2097,23 +2097,27 @@ class EntropySolver:
             )
 
     def _check_jax_factory_width(self, candidate) -> None:
-        """Check the onset law and CMB rule against the state used by NumPy."""
+        """Check the onset law, the CMB rule and the face values of the separation flux against
+        the state used by NumPy."""
         params = getattr(candidate, 'phase_params', candidate)
         if params is None:
             return
         if hasattr(self, '_inner_bc_kind'):
             width = self.state._mlt_switch_width
             threshold = self.state._convective_threshold
+            subcell = self.state._separation_subcell
             inner_bc = self._inner_bc_kind
             copy_cmb = self.state._cmb_from_node_1
         else:  # A factory can be registered before initialize().
             width = self.parameters.energy.mlt_switch_width
             threshold = self.parameters.energy.convective_threshold
+            subcell = self.parameters.energy.separation_subcell
             inner_bc = self.parameters.boundary_conditions.inner_boundary_condition
             copy_cmb = inner_bc in (2, 3)
         for name, expected in (
             ('mlt_switch_width', width),
             ('convective_threshold', threshold),
+            ('separation_subcell', subcell),
         ):
             actual = getattr(params, name, None)
             if actual is not None and actual != expected:

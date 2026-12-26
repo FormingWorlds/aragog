@@ -925,6 +925,15 @@ def relative_velocity(
 STORED_INTERVALS = (GRID - 1) * ((GRID - 1) // 2) ** 2
 
 
+def phase_boundaries_at(
+    eos: EntropyEOS_JAX, mesh: MeshArrays, place: jax.Array
+) -> tuple[jax.Array, jax.Array, jax.Array]:
+    """Pressure [Pa], solidus and liquidus entropy [J/kg/K] at the node numbers ``place``; the
+    pressure is linear between the basic nodes."""
+    P = jnp.interp(place, jnp.arange(mesh.P_basic.size), mesh.P_basic)
+    return P, eos.solidus_entropy(P), eos.liquidus_entropy(P)
+
+
 def separation_law(
     eos: EntropyEOS_JAX,
     params: PhaseParams,
@@ -935,19 +944,16 @@ def separation_law(
 
     Mirrors ``EntropyState.separation_law``: ``law(x)`` is the mass flux of the melt against the
     crystals [kg/m^2/s], positive upward, for melt fractions ``x`` in [0, 1] of shape
-    ``(m, n_faces)``; ``law(x, place)`` takes the pressure, solidus and liquidus at the node
-    numbers ``place``. ``log10_eta_solid`` is the log10 viscosity of the solid [Pa s] at each
-    face; the configured one if None.
+    ``(m, n_faces)``; ``law(x, place)`` is that at the pressures of the node numbers ``place``.
+    ``log10_eta_solid`` is the log10 viscosity of the solid [Pa s] at each face; the configured
+    one if None.
     """
-    P, gravity = mesh.P_basic, mesh.gravity[1:-1]
-    nodes = P, eos.solidus_entropy(P), eos.liquidus_entropy(P)
+    P, gravity = mesh.P_basic[1:-1], mesh.gravity[1:-1]
+    faces = P, eos.solidus_entropy(P), eos.liquidus_entropy(P)
     log10_eta = params.log10_visc_solid if log10_eta_solid is None else log10_eta_solid
 
     def law(x, place=None):
-        P, solidus, liquidus = (
-            v[1:-1] if place is None else jnp.interp(place, jnp.arange(v.size), v)
-            for v in nodes
-        )
+        P, solidus, liquidus = faces if place is None else phase_boundaries_at(eos, mesh, place)
         phase = evaluate_phase(
             eos, params, P, solidus + x * (liquidus - solidus), include_rheology=False
         )
@@ -1523,8 +1529,13 @@ def compute_fluxes(
     cell_below = jnp.arange(melt.size - 1)
     faces, places = (melt[cell_below], melt[cell_below + 1]), ()
     if params.separation_subcell:
-        nodes = eos.solidus_entropy(mesh.P_basic), eos.liquidus_entropy(mesh.P_basic)
-        faces, places = face_melt_fractions(melt, S_stag, *nodes, mesh.radii_basic, xp=jnp)
+        faces, places = face_melt_fractions(
+            melt,
+            S_stag,
+            lambda place: phase_boundaries_at(eos, mesh, place)[1:],
+            mesh.radii_basic,
+            xp=jnp,
+        )
     cells = [*faces, *places, *solid]
     jgrav = _separation_flux(cells, jax.lax.stop_gradient(peak), eos, params, mesh)
     mass_flux = jnp.zeros_like(S_basic).at[1:-1].set(jgrav)
