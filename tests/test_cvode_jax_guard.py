@@ -186,6 +186,23 @@ def test_first_probe_detects_a_distant_column_above_the_row_limit(dispatch, fact
         assert J[2, 5] == coupling and J[2, 2] == 1
 
 
+@pytest.mark.parametrize('row, found', [(1, True), (2, False)])
+def test_the_limit_takes_the_largest_entry_of_the_row(dispatch, monkeypatch, row, found):
+    """The derivative 1000 of rate 2 by state 1 is the largest entry of row 2 and of column 1. So a
+    distant derivative of 1e-4 is above the limit in row 1 and below it in row 2."""
+
+    def rates(mode, radio, t, y, data, consts):
+        """Unit diagonal, 1 large entry beside it and 1 small entry of a distant state."""
+        return y.at[2].add(1e3 * y[1]).at[row].add(1e-4 * y[5])
+
+    monkeypatch.setattr(cj, '_eval_core', rates)
+    jac, info = _factory()
+    J = np.empty((6, 6))
+    assert jac(0.0, np.ones(6), None, J) == 0
+    assert info['local_jac'] != found
+    assert J[row, 5] == pytest.approx(1e-4 * found, rel=1e-14, abs=0)
+
+
 def test_cache_clear_reaches_a_retained_dense_callback(dispatch):
     """A retained factory and a new one share the same dense program across cache clears."""
     old, info = _factory()
