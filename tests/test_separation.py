@@ -67,6 +67,49 @@ def test_each_side_takes_the_law_at_its_own_place(below, above, scale):
 
 
 @pytest.mark.physics_invariant
+@given(
+    values=st.tuples(fraction, fraction),
+    places=st.tuples(st.floats(1.0, 3.0), st.floats(1.0, 3.0)),
+    scale=sign,
+)
+def test_each_side_is_limited_by_the_peak_at_its_own_place(values, places, scale):
+    """A law whose peak moves from a melt fraction of 0.4 at node 1 to 0.6 at node 3: supply and
+    intake are the largest values of the law at their own places, not cut at the peak of the face."""
+
+    def law(x, place=np.arange(1.0, 4.0)):
+        return scale * (1.0 - (x - 0.3 - 0.1 * place) ** 2)
+
+    def largest(least, most, place):
+        return abs(law(np.clip(0.3 + 0.1 * place, least, most), place))
+
+    sides = list(zip(values, places, strict=True))
+    (supplier, there), (taker, here) = sides if scale > 0.0 else sides[::-1]
+    exact = min(largest(0.0, supplier, there), largest(taker, 1.0, here))
+    arguments = [np.full(3, v) for v in (*values, *places)]
+    found = face_flux(law, *arguments[:2], np.array([0.4, 0.5, 0.6]), *arguments[2:])
+    assert found == pytest.approx(np.full(3, scale * exact), abs=1e-14)
+
+
+@pytest.mark.physics_invariant
+@given(
+    below=fraction, above=fraction, places=st.tuples(st.floats(1.0, 2.0), st.floats(0.0, 1.0))
+)
+def test_no_flux_passes_a_change_of_sign_of_the_law(below, above, places):
+    """Between a face and a front the density contrast can change its sign. The flux then has the
+    sign that belongs to the face, or is 0, and it is 0 if the law of 1 side has the other sign."""
+    for neutral in (0.7, 1.4):
+
+        def law(x, place=1.0, neutral=neutral):
+            return (neutral - place) * x * (1.0 - x)
+
+        values = np.array([below]), np.array([above]), np.array([0.5])
+        found = face_flux(law, *values, *(np.array([p]) for p in places))[0]
+        assert found * (neutral - 1.0) >= 0.0
+        if any((neutral - p) * (neutral - 1.0) <= 0.0 for p in places):
+            assert found == 0.0
+
+
+@pytest.mark.physics_invariant
 @given(below=fraction, above=fraction, rise=exponent, fall=exponent, scale=sign)
 def test_the_flux_is_the_extremum_between_the_two_cells(below, above, rise, fall, scale):
     """Smallest value of the law between the melt fractions where the upper cell holds more melt,
