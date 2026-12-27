@@ -249,14 +249,15 @@ def _surface_mesh():
 def test_a_surface_flux_that_follows_sets_the_rate_of_the_top_cell(mode, phase):
     """With the slope s and the reference temperature T_ref the surface loses F + s (T - T_ref) at
     the temperature T of its node. The rates of each profile are those of a held flux of this
-    size, over a range of T of more than 500 K, and the grouped Jacobian is the dense one. Against
-    a held flux F only the entries of the cells that set T change, in the row of the top cell: the
+    size, over a range of T of more than 500 K, and the grouped Jacobian is the dense one. A larger
+    flux lowers the entropy of the top cell. Against a held flux F only the entries of the cells that set T change, in the row of the top cell: the
     upper 2 cells, or the top cell alone where its entropy is above that of the cell below."""
     mesh, params = _surface_mesh(), PhaseParams(**PHASES[phase])
     flux, slope, T_ref = 1e5, 700.0, 1500.0
 
     def build(value, **law):
-        bc = _make_bc(mesh, 4, 1, outer_val=value, **law)
+        # The boundary layer correction of the grey-body flux is on and must not act here
+        bc = _make_bc(mesh, 4, 1, value, param_utbl=True, param_utbl_const=1e-7, **law)
         return _build(mode, params, bc=bc, mesh=mesh)[:2]
 
     def rates(rhs, y):
@@ -272,12 +273,14 @@ def test_a_surface_flux_that_follows_sets_the_rate_of_the_top_cell(mode, phase):
         return at.temperature[-1]
 
     rhs, jac = build(flux, surface_flux_slope=slope, surface_flux_reference_temperature=T_ref)
-    dense, held_jac = _dense(mode, rhs), build(flux)[1]
+    dense, (held_rhs, held_jac) = _dense(mode, rhs), build(flux)
     temperatures, set_by = [], set()
     for y in _states(mode).values():
         T, dT = jax.value_and_grad(surface_temperature)(jnp.asarray(y[:10] * S_REF))
         held = build(flux + slope * (float(T) - T_ref))[0]
-        np.testing.assert_allclose(rates(rhs, y), rates(held, y), rtol=1e-12)
+        rate = rates(rhs, y)
+        np.testing.assert_allclose(rate, rates(held, y), rtol=1e-12)
+        assert np.sign(rate[9] - rates(held_rhs, y)[9]) == np.sign(T_ref - float(T))
         J, held_J = _call(jac, y), _call(held_jac, y)
         assert _row_error(J, dense(y)).max() <= TOL
         rows, columns = np.nonzero(J != held_J)

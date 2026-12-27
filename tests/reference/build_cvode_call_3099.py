@@ -31,7 +31,8 @@ returned flag, times and states. A trial state of the solver far outside the win
 padded entry; no state inside it does. The Radau reference itself runs on the full tables.
 The tree is stored as arrays and a JSON description of its classes and fields (no pickle);
 ``decode`` builds it again from the current classes and fails on a field that the classes no
-longer match.
+longer match. A field that a class has gained goes into the stored files with ``--add-fields``: it
+gets the default of the class, the value that a new build reads from a saved call without it.
 
 The Radau reference (scipy, rtol 1e-11 and 1e-10, atol of the call times rtol / rtol of the call,
 analytic Jacobian) runs to the end of the call plus 1e-3 of its length. The stored tube of each
@@ -46,7 +47,8 @@ second call also holds 1 melt fraction per face; no test reads it, and the test 
 solves its own reference.
 
 Usage: ``python tests/reference/build_cvode_call_3099.py <call pickle> <out npz>``, from a commit
-with no changes to ``src`` or this script; the script refuses ``python -O``.
+with no changes to ``src`` or this script; the script refuses ``python -O``. New fields only:
+``python tests/reference/build_cvode_call_3099.py --add-fields <npz> <out npz>``.
 """
 
 from __future__ import annotations
@@ -130,12 +132,40 @@ def decode(spec: dict, arrays) -> object:
     if have != set(spec['f']):
         raise ValueError(
             f'{spec["cls"]} fields {sorted(have ^ set(spec["f"]))} differ from the stored tree; '
-            'build the fixture again with tests/reference/build_cvode_call_3099.py'
+            'build the fixture again with tests/reference/build_cvode_call_3099.py, which adds '
+            'new fields with --add-fields'
         )
     obj = object.__new__(cls)
     for k, v in spec['f'].items():
         object.__setattr__(obj, k, decode(v, arrays))
     return obj
+
+
+def with_new_fields(spec: dict) -> dict:
+    """The tree ``spec`` of ``encode`` with each field it lacks at the default of its class."""
+    if spec['t'] == 'tuple':
+        return dict(spec, v=[with_new_fields(x) for x in spec['v']])
+    if spec['t'] != 'obj':
+        return spec
+    module, _, name = spec['cls'].rpartition('.')
+    old = dict(spec['f'])
+    new = {}
+    for field in dataclasses.fields(getattr(importlib.import_module(module), name)):
+        if field.name in old:
+            new[field.name] = with_new_fields(old.pop(field.name))
+        elif field.default is dataclasses.MISSING:
+            raise ValueError(f'{field.name} has no default: build the fixture from its pickle')
+        else:
+            new[field.name] = encode(field.default, {})
+    return dict(spec, f=new | old)
+
+
+def add_fields(src, dst) -> None:
+    """Write the stored call ``src`` to ``dst`` with the fields that its classes have gained."""
+    with np.load(src, allow_pickle=False) as z:
+        stored = {k: z[k] for k in z.files}
+    spec = with_new_fields(json.loads(str(stored['spec'])))
+    np.savez_compressed(dst, **stored | {'spec': np.array(json.dumps(spec))})
 
 
 def programs(core_bc: str, data, consts):
@@ -485,4 +515,7 @@ def main(src: str, dst: str) -> None:
 
 
 if __name__ == '__main__':
-    main(*sys.argv[1:3])
+    if sys.argv[1] == '--add-fields':
+        add_fields(*sys.argv[2:4])
+    else:
+        main(*sys.argv[1:3])
