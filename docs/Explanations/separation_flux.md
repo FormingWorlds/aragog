@@ -49,13 +49,27 @@ By default $a$ and $b$ are the means of the 2 cells. Their error at the face is 
 With `separation_subcell = true` in `[energy]` the 2 values come from the profile inside the cells:
 
 - **Slope.** A cell gives the face its mean entropy plus the slope of van Leer (1974)[^cite-vanleer1974] times the distance to the face. The slope is 0 in a mixed layer, in the lowest and the highest cell, and in a cell with the largest or smallest entropy of its neighbourhood. The entropy at a face never passes the mean of the next cell, also where the cells have different sizes. The melt fraction follows from this entropy with the solidus and the liquidus of the tables at the face. It lies between the means of the 2 cells for $a$. For $b$ it is at most the larger mean, and it can be smaller than both, because a mixed layer holds most of its crystals at its bottom. A solid cell gives no melt.
-- **Front.** A cell with the crystal fraction $c$, between a cell with $c_b$ below and one with $c_m$ above, holds a settled bed up to the share $\theta$ of its height, and melt above it. Mass gives $\theta = (r - q) / (1 - q)$ with $r = c / c_b$ and $q = c_m / c_b$. Both the melt and the bed end at this front. So the value on each side takes the solidus and the liquidus at the height of the front and not at the face: $b$ at the face above the front with the height $r - q (1 - r)$, and $a$ at the face below it with the height $(r - q)(1 + q)$ above this face. For small $q$ both are $\theta$ up to $q^2$, and in a smooth mush they are the height of the face up to a term of first order in the cell size. The entropy of the bed is uniform up to the front, or goes on falling where it falls upward. The flux law takes its pressure at the same heights, so the flux makes no step when the front enters the next cell. A front needs a bed: where the cell below holds less than 0.1 % crystals the rule loses its weight in proportion to them, and over clear melt both values are those at the face.
+- **Front.** A cell with the crystal fraction $c$, between a cell with $c_b$ below and one with $c_m$ above, holds a settled bed up to the share $\theta$ of its height, and melt above it. Mass gives $\theta = (r - q) / (1 - q)$ with $r = c / c_b$ and $q = c_m / c_b$. Both the melt and the bed end at this front. So the value on each side takes the solidus and the liquidus at the height of the front and not at the face: $b$ at the face above the front with the height $r - q (1 - r)$, and $a$ at the face below it with the height $(r - q)(1 + q)$ above this face. For small $q$ both are $\theta$ up to $q^2$, and in a smooth mush they are the height of the face up to a term of first order in the cell size. The entropy of the bed is uniform up to the front, or goes on falling where it falls upward. The flux law takes its pressure at the same heights, so the flux makes no step when the front enters the next cell.
 
 A cell whose mean lies above its liquidus can then give crystals away. They form at the front, where the liquidus is higher, and carry the heat of the melt into the bed. A melt whose entropy is above the liquidus at every height gives none. Where the melt becomes denser than the crystals between the face and the front, no mass moves.
 
 With clear melt over the front, and in a smooth mush, both values have an error of second order in the cell size. There is 1 exception: $a$ is at most the larger cell mean, which leaves an error of first order while the front is in the highest part of its cell. This part shrinks with the cell size, so the mean over a cell stays of second order. The flux law itself stays the same, and each face still gives 1 flux to both cells, so mass and heat are conserved. The rate of a cell then depends on 2 cells on each side.
 
-The [validation](../Validation/separation_flux.md#a-freezing-column-converges-to-its-exact-solution) freezes a closed column with a known answer: the error of the melt falls at order 1 with the cell means and at order 2 with the profile.
+### When does the solver use the front?
+
+A few crystals can fall through the melt without forming a bed. If $c_b$ is small, a small difference between cells can move the front across much of a cell. Where the liquidus rises outwards, this movement can amplify a pattern of high and low crystal fractions. The solver then takes short time steps.
+
+The crystal fraction $c_b$ in the cell **below** the front cell sets the weight of the displacement from each face to the front.
+
+- Up to 1 % crystals, both points stay at the faces. The entropy slope still applies.
+- Between 1 % and 2 %, the weight is $u^2(3-2u)$ with $u = (c_b - 0.01)/0.01$. Its slope is zero at both ends.
+- From 2 % crystals, both points move the full distance. These limits are numerical choices.
+
+A bed can fill only 1 % of a cell while the cell below holds 50 % crystals. In a test with 160 cells the melt at this front holds 0.1 % crystals. The absolute error in melt fraction is 0.000026 with the profile and 0.001 with the cell mean.
+
+**Where this is checked.** The [freezing column](../Validation/separation_flux.md#a-freezing-column-converges-to-its-exact-solution) tests the moving front against the heat balance. Its mean entropy error falls at order 1 with the cell means and at order 2 with the profile.
+
+### Limits of the front position
 
 The rule for the front assumes 1 mixed bed below 1 layer of melt. Where the mush looks different, an error of first order stays:
 
