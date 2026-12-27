@@ -102,16 +102,16 @@ In the partially molten regime, melt and solid separate vertically by gravity. T
 
 $$
 j_\mathrm{grav} = \rho\,\phi(1-\phi)\,v_\mathrm{rel}\,\mathrm{smth}(\phi),\qquad
-v_\mathrm{rel} = \frac{(\rho_s - \rho_m)\,g\,F(\phi)}{\eta_\mathrm{drag}},
+v_\mathrm{rel} = \frac{(\rho_s - \rho_m)\,g\,F(\zeta)}{\eta_\mathrm{drag}},
 $$
 
-with $g > 0$, so a denser melt sinks. $\eta_\mathrm{drag}$ is the viscosity that `separation_viscosity` selects (Pa s): that of the melt, $\eta_m$, for `"melt"`, or that of the mixture, $\eta$, for `"mixture"`. $F(\phi)$ is the melt-solid mobility (the permeability over porosity) set by the configured `grain_size` and `separation_buoyancy`, and $\mathrm{smth}(\phi)$ is a smoothing function that weakens the flux next to the solidus and the liquidus. Two forms are configurable: the production setting is `phase_smoothing = "tanh"` (SPIDER's two-branch `get_smoothing` of width `matprop_smooth_width = 0.01`); the fallback is `phase_smoothing = "cubic_hermite"` ($16\,\phi^2(1-\phi)^2$), kept for residual-EOS-mismatch debugging. The corresponding heat flux is
+with $g > 0$, so a denser melt sinks. $\eta_\mathrm{drag}$ is the viscosity that `separation_viscosity` selects (Pa s): that of the melt, $\eta_m$, for `"melt"`, or that of the mixture, $\eta$, for `"mixture"`. $F(\zeta)$ is the melt-solid mobility at the porosity $\zeta$, the volume fraction of the melt (the permeability over porosity) set by the configured `grain_size` and `separation_buoyancy`, and $\mathrm{smth}(\phi)$ is a smoothing function that weakens the flux next to the solidus and the liquidus. Two forms are configurable: the production setting is `phase_smoothing = "tanh"` (SPIDER's two-branch `get_smoothing` of width `matprop_smooth_width = 0.01`); the fallback is `phase_smoothing = "cubic_hermite"` ($16\,\phi^2(1-\phi)^2$), kept for residual-EOS-mismatch debugging. The corresponding heat flux is
 
 $$
 F_\mathrm{grav} = j_\mathrm{grav}\,L_\mathrm{m}(P, \phi),
 $$
 
-with $L_\mathrm{m}$ the heat that turns crystals into melt, from the EOS tables at the pressure and the melt fraction of the flux ([The heat that moves with the melt](separation_flux.md#the-heat-that-moves-with-the-melt)). At a face the flux follows from the melt fractions of both cells, so a cell gives away only a phase that it holds ([Settling of crystals](separation_flux.md)).
+with $L_\mathrm{m}$ the heat that turns crystals into melt, from the EOS tables at the pressure of the face ([The heat that moves with the melt](separation_flux.md#the-heat-that-moves-with-the-melt)). At a face the flux follows from the melt fractions of both cells, so a cell gives away only a phase that it holds ([Settling of crystals](separation_flux.md)).
 
 ### Chemical mixing of melt fraction
 

@@ -31,7 +31,7 @@ J = \begin{cases}
 \end{cases}
 $$
 
-This is Eq. 9 of Bürger et al. (2012)[^cite-burger2012], who use it for settling tanks. Because $j$ has 1 peak, the smallest or largest value is at $a$, at $b$ or at the peak. Aragog finds the peak of $|j|$ with a search and compares the 2 ends with the peak, where the peak lies between them. The melt fraction that gives $J$ also sets the heat that moves with the melt ([The heat that moves with the melt](#the-heat-that-moves-with-the-melt)).
+This is Eq. 9 of Bürger et al. (2012)[^cite-burger2012], who use it for settling tanks. Because $j$ has 1 peak, the smallest or largest value is at $a$, at $b$ or at the peak. Aragog finds the peak with a search and compares the 2 ends with the peak, where the peak lies between them. The heat flux follows the same rule ([The heat that moves with the melt](#the-heat-that-moves-with-the-melt)).
 
 Four cases show what the rule does when melt is the lighter phase:
 
@@ -88,7 +88,9 @@ $$
 L_\mathrm{m}(x) = T(x)\,A - D\,\left[x\,c_\mathrm{l} + (1-x)\,c_\mathrm{s}\right].
 $$
 
-The heat flux is $J\,L_\mathrm{m}(x)$, with the $x$ that gives $J$.
+So the heat flux has its own law, $q(x) = j(x)\,L_\mathrm{m}(x)$ in W m$^{-2}$. It is 0 in a solid and in a clear melt, and it has 1 peak in between. The heat flux at a face follows the rule of the mass flux, with $q$ in place of $j$: the smallest value of $q$ between the melt fractions of the 2 cells where the melt fraction rises upward, and the largest value where it falls.
+
+Only this heat flux changes the entropy of a cell, so Aragog takes the rule for $q$ and not for $j$. The 2 peaks lie at slightly different melt fractions, because $L_\mathrm{m}$ changes with $x$. The heat flux over the mass flux is always between the values of $L_\mathrm{m}$ in the 2 cells. For 2 cells with the same $x$ it is $L_\mathrm{m}(x)$.
 
 For the PALEOS tables at 60 GPa, $T_\mathrm{s} = 3862$ K, $D = 957$ K, $A = 1569$, $c_\mathrm{s} = 1391$ and $c_\mathrm{l} = 2328$ J kg$^{-1}$ K$^{-1}$. So $L_\mathrm{m}$ rises from 4.7 MJ kg$^{-1}$ at the solidus to 5.3 MJ kg$^{-1}$ at the liquidus. To melt 1 kg from the solidus to the liquidus takes $L(P) = (T_\mathrm{s} + D/2)\,A = 6.8$ MJ kg$^{-1}$, because this also warms the rock by 957 K.
 
@@ -103,7 +105,7 @@ The [mixing flux](two_phase_flow.md#chemical-mixing-of-melt-fraction) has $L(P)$
 
 ## What a mush of 1 composition leaves out
 
-- **Freezing on arrival.** The mush of Aragog has 1 composition, so its melt is colder than a clear layer above it. A part of the melt freezes as it enters the layer: 29 % to 48 % for a mush with a melt fraction of 0.3 to 0.9 between 5 and 130 GPa, with the PALEOS tables that the tests store. This is an estimate for melt that enters the layer at constant pressure. In a rock of 2 components the melt has its own composition and stays liquid.
+- **Freezing on arrival.** The mush of Aragog has 1 composition, so its melt is colder than a clear layer above it. A part of the melt freezes as it enters the layer: 29 % to 48 % for a mush with a melt fraction of 0.3 to 0.9 between 5 and 130 GPa, with the PALEOS tables that the tests store. This is an estimate at constant pressure, for a mush that ends directly at the clear layer. In a rock of 2 components the melt has its own composition and stays liquid.
 - **Curvature.** In Aragog the entropy of the mush is linear in $x$. In a simple rock of 2 components the enthalpy is linear instead. For such a rock with a melting interval of 963 K below 4814 K, $L_\mathrm{m}$ is right at $x = 0.5$, 7.2 % too small at 0.3 and 7.2 % too large at 0.7 ([Validation](../Validation/separation_flux.md#melt-in-a-rock-of-2-components-carries-the-same-heat)).
 - **Crystal structure.** Between 9 and 11 GPa the crystals of the PALEOS functions for MgSiO$_3$ change from high-pressure clinoenstatite to enstatite inside the melting interval. This takes about 50 to 160 kJ kg$^{-1}$, the enthalpy step of these functions between the solidus and the liquidus. The linear mush has no such step, so $L_\mathrm{m}$ does not contain it.
 
@@ -178,7 +180,6 @@ The limits come from a scan of the law with 4 sets of equation-of-state tables, 
 - **Accuracy.** The flux is first order in the cell size where the melt fraction is smooth. The mean error of a settling column falls at an order of 0.6 to 0.75, because the exact solution has jumps ([Validation](../Validation/separation_flux.md#a-settling-column-converges-to-its-exact-solution)).
 - **1 peak.** At setup the solver takes the law of each face at about 1,000 melt fractions. It stops with a `ValueError` that names the pressure if a value is not finite or if one of 2 errors of the mass flux is too large. The check gives both errors in W m$^{-2}$: the error of the mass flux times the largest $L_\mathrm{m}$ at the face. A dip between 2 peaks can be at most $10^{-3}$ W m$^{-2}$. The search can miss the height of the peak by at most $10^{-6}$ of it plus $10^{-3}$ W m$^{-2}$. Both limits hold at the sampled melt fractions, so the check does not see a dip that lies between 2 of them. It leaves out that $L_\mathrm{m}$ changes a little when the search misses the melt fraction of the peak.
 - **Tables without heat for the phase change.** $L_\mathrm{m}$ is linear in $x$, so it is positive in the whole mush if it is positive at both ends. The setup stops with a `ValueError` that names the pressure if an end is 0, negative or not finite. The JAX path checks its own tables in the same way.
-- **Equal supply and intake.** Where the largest flux that one cell can supply is just the one that the other cell can take, $x$ changes from one cell to the other and $L_\mathrm{m}(x)$ changes with it. So the heat flux has a small step there, and the mass flux has none.
 - **Rheological transition.** With `separation_viscosity = "mixture"` the drag changes with the melt fraction at the rheological transition, which can give the law a second peak ([Which transitions give 1 peak](#which-transitions-give-1-peak)). The setup refuses a transition that it cannot check.
 - **Large crystals.** With crystals of 0.1 m a cell can lose its last melt within 1 step of the time integration, and a loose tolerance then accepts a step below the solidus. A test column of 15 cells that cools from the liquidus for 500 yr reached a melt position of $g = -0.57$ (0 at the solidus, 1 at the liquidus) with CVODE at `rtol` $10^{-4}$ and `atol` 0.1 J kg$^{-1}$ K$^{-1}$, and stayed at $g \ge 0$ with $10^{-6}$ and 0.001. For crystals of centimetres or more keep `rtol` at $10^{-6}$ or below and `atol` at 0.01 J kg$^{-1}$ K$^{-1}$ or below.
 - **Missing phase.** `get_state` raises a `RuntimeError` if a face takes away a phase that its melt fractions do not hold, or if mass crosses a wall.

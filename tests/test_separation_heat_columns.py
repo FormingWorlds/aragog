@@ -15,7 +15,12 @@ import numpy as np
 import pytest
 from scipy.interpolate import RegularGridInterpolator
 
-from aragog.separation import face_state, heat_of_moving_melt, peak_melt_fraction
+from aragog.separation import (
+    face_flux,
+    heat_flux_law,
+    heat_of_moving_melt,
+    peak_melt_fraction,
+)
 from tests.conftest import entropy_eos_jax
 from tests.test_separation_columns import _finish_plot, store
 from tests.test_separation_heat import _phase_heat
@@ -103,12 +108,12 @@ def _params(mode):
 
 
 def test_1_kg_of_melt_carries_the_heat_of_the_phase_change(store, validation_plot):
-    """Between 2 cells of 1 melt fraction the heat flux over the mass flux is
+    """Between 2 cells of 1 melt fraction ``x`` the heat flux over the mass flux law is
     ``T(x) A - D (x c_l + (1 - x) c_s)`` from the stored tables, to 1e-10, at 5, 60 and 130 GPa.
     It is 0.5 to 0.8 of the heat of the whole interval, which the setting ``'interval'`` gives."""
     import jax.numpy as jnp
 
-    from aragog.jax.phase import _flux_between_cells, separation_law
+    from aragog.jax.phase import _flux_between_cells, separation_heat_law, separation_law
 
     eos, x = entropy_eos_jax(store['eos_dir']), np.linspace(0.05, 0.95, 19)
     nodes, heats, exact, whole = jnp.ones(x.size + 2), {}, {}, {}
@@ -121,8 +126,9 @@ def test_1_kg_of_melt_carries_the_heat_of_the_phase_change(store, validation_plo
             ('interval', np.full(x.size, whole[pressure])),
         ):
             params = _params(mode)
-            peak = peak_melt_fraction(separation_law(eos, params, faces), x.size, xp=jnp)
-            mass, heat = np.asarray(_flux_between_cells((x, x), peak, eos, params, faces))
+            peak = peak_melt_fraction(separation_heat_law(eos, params, faces), x.size, xp=jnp)
+            heat = np.asarray(_flux_between_cells((x, x), peak, eos, params, faces))
+            mass = np.asarray(separation_law(eos, params, faces)(x[None]))[0]
             assert mass.min() > 0.0
             heats[pressure, mode] = heat / mass
             np.testing.assert_allclose(heats[pressure, mode], expected, rtol=1e-10)
@@ -148,10 +154,11 @@ def test_1_kg_of_melt_carries_the_heat_of_the_phase_change(store, validation_plo
 
 
 def test_a_part_of_the_melt_freezes_as_it_enters_a_clear_layer(store):
-    """The mush of Aragog has 1 composition, so melt from a mush is colder than a clear layer. Of
-    the melt that enters the layer from a mush with a melt fraction of 0.3 to 0.9, 29 % to 48 %
-    freezes at 5 to 130 GPa: 1 minus the growth of the layer from its heat balance over the growth
-    from the mass of the melt alone. The least is at 69 GPa and the most near 9 GPa."""
+    """The mush of Aragog has 1 composition, so melt from a mush is colder than a clear layer. An
+    estimate for a mush that ends directly at the clear layer: of the melt that enters the layer
+    from a mush with a melt fraction of 0.3 to 0.9, 29 % to 48 % freezes at 5 to 130 GPa. That is
+    1 minus the growth of the layer from its heat balance over the growth from the mass of the melt
+    alone. The least is at 70 GPa and the most at 9 GPa."""
     pressures = np.linspace(5e9, 1.3e11, 626)
     x, frozen = np.linspace(0.3, 0.9, 7), []
     for pressure in pressures:
@@ -159,10 +166,10 @@ def test_a_part_of_the_melt_freezes_as_it_enters_a_clear_layer(store):
         grown = _phase_heat(at, x) * (1.0 - x) / (_heat_content(at, 1.0) - _heat_content(at, x))
         frozen.append(1.0 - grown)
     frozen = np.array(frozen)
-    print(
-        frozen.min(), frozen.max(), pressures[[frozen.min(1).argmin(), frozen.max(1).argmax()]]
-    )
+    least, most = pressures[[frozen.min(1).argmin(), frozen.max(1).argmax()]]
+    print(frozen.min(), frozen.max(), least, most)
     assert 0.29 < frozen.min() < 0.30 and 0.47 < frozen.max() < 0.48
+    assert least == pytest.approx(7e10, rel=0.02) and most == pytest.approx(9e9, rel=0.04)
 
 
 def _clear_layer(eos, at, mode, start, cells, crossing, steps):
@@ -172,15 +179,15 @@ def _clear_layer(eos, at, mode, start, cells, crossing, steps):
     import jax
     import jax.numpy as jnp
 
-    from aragog.jax.phase import _flux_between_cells, separation_law
+    from aragog.jax.phase import _flux_between_cells, separation_heat_law
 
     params, ends = _params(mode), jnp.ones(cells + 1)
     mesh = Faces(PRESSURE * ends, GRAVITY * ends)
-    peak = peak_melt_fraction(separation_law(eos, params, mesh), cells - 1, xp=jnp)
+    peak = peak_melt_fraction(separation_heat_law(eos, params, mesh), cells - 1, xp=jnp)
 
     def step(heat, _):
         melt = jnp.clip(_melt_fraction(at, heat, xp=jnp), 0.0, 1.0)
-        q = _flux_between_cells((melt[:-1], melt[1:]), peak, eos, params, mesh)[1]
+        q = _flux_between_cells((melt[:-1], melt[1:]), peak, eos, params, mesh)
         return heat - crossing * jnp.diff(q, prepend=q[:1], append=0.0), None
 
     heat = _heat_content(at, start) * jnp.ones(cells)
@@ -268,6 +275,14 @@ def _drag_law(x):
     return x * (1.0 - x) ** 2
 
 
+def _exchange(flux, T):
+    """Heat flux and flux of the composition at the faces between cells of the temperatures ``T``
+    [K, base first], where melt of the cell below and as much mass of crystals of the cell above
+    change places at the mass flux ``flux``: each phase carries its enthalpy and composition."""
+    in_melt = (HOT - T) / WIDTH
+    return flux * (LATENT - CP * np.diff(T)), flux * (in_melt[:-1] - (in_melt[1:] - 1.0))
+
+
 def _two_components(start, cells, times):
     """Heat that the upper half of a closed column gains, over ``LATENT`` times the mass of the
     column, at the ``times`` [column depth over Stokes speed], the mean melt fraction, and the
@@ -291,9 +306,7 @@ def _two_components(start, cells, times):
         flux = np.minimum(
             _drag_law(np.minimum(x[:-1], 1.0 / 3.0)), _drag_law(np.maximum(x[1:], 1.0 / 3.0))
         )
-        in_melt = (HOT - T) / WIDTH
-        heat = flux * (LATENT - CP * np.diff(T))
-        solute = flux * (in_melt[:-1] - (in_melt[1:] - 1.0))
+        heat, solute = _exchange(flux, T)
         enthalpy = enthalpy - dt * cells * np.diff(heat, prepend=0.0, append=0.0)
         c = c - dt * cells * np.diff(solute, prepend=0.0, append=0.0)
     at = np.arange(len(gain)) * dt
@@ -302,7 +315,7 @@ def _two_components(start, cells, times):
 
 def _one_composition(mode, start, cells, times):
     """As :func:`_two_components` for the mush of Aragog, whose temperature and entropy are
-    linear in the melt fraction, with ``heat_of_moving_melt`` and ``face_state``."""
+    linear in the melt fraction, with ``heat_of_moving_melt`` and ``face_flux``."""
     gap = (LATENT + CP * WIDTH) / (HOT - 0.5 * WIDTH)
     at = SimpleNamespace(temperature_solid=HOT - WIDTH, temperature_melt=HOT, gap=gap)
     values = {'temperature': {'solid': HOT - WIDTH, 'melt': HOT}}
@@ -313,19 +326,29 @@ def _one_composition(mode, start, cells, times):
         liquidus_entropy=lambda pressure: gap,
         latent_heat=lambda pressure: gap * (HOT - 0.5 * WIDTH),
     )
-    heat_first, heat_last = heat_of_moving_melt(eos, PRESSURE, mode)
-    peak, dt = peak_melt_fraction(_drag_law, cells - 1), 0.2 / cells
+    law = heat_flux_law(_drag_law, *heat_of_moving_melt(eos, PRESSURE, mode))
+    peak, dt = peak_melt_fraction(law, cells - 1), 0.2 / cells
     content = _heat_content(at, np.full(cells, start))
     first, gain, melt = content.copy(), [], []
     for step in range(int(round(times[-1] / dt)) + 1):
         x = np.clip(_melt_fraction(at, content), 0.0, 1.0)
         gain.append((content - first)[cells // 2 :].sum() / cells / LATENT)
         melt.append(x.mean())
-        flux, picked = face_state(_drag_law, x[:-1], x[1:], peak)
-        heat = flux * (heat_first + picked * (heat_last - heat_first))
+        heat = face_flux(law, x[:-1], x[1:], peak)
         content = content - dt * cells * np.diff(heat, prepend=0.0, append=0.0)
     at_time = np.arange(len(gain)) * dt
     return np.interp(times, at_time, gain), np.interp(times, at_time, melt)
+
+
+def test_the_exchange_of_2_components_carries_heat_and_composition():
+    """Melt at 4000 K rises into a cell at 4100 K. Per kg the lower cell loses the enthalpy of the
+    melt, c_p 4000 K + L, and gains that of the crystals, c_p 4100 K. The melt holds the
+    composition of the liquidus at 4000 K and the crystals that of the solidus at 4100 K."""
+    heat, solute = _exchange(np.array([2.0]), np.array([4000.0, 4100.0]))
+    assert heat[0] == pytest.approx(2.0 * (LATENT - 100.0 * CP), rel=1e-12)
+    liquidus, solidus = (HOT - 4000.0) / WIDTH, (HOT - WIDTH - 4100.0) / WIDTH
+    assert solute[0] == pytest.approx(2.0 * (liquidus - solidus), rel=1e-12)
+    assert solute[0] == pytest.approx(2.0 * (1.0 + 100.0 / WIDTH), rel=1e-12)
 
 
 def test_the_heat_of_moving_melt_is_that_of_a_rock_of_2_components(validation_plot):

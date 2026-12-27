@@ -58,8 +58,9 @@ from aragog.separation import (
     SEPARATION_HEAT_DEFAULT,
     check_moving_melt_heat,
     check_separation_heat,
+    face_flux,
     face_melt_fractions,
-    face_state,
+    heat_flux_law,
     heat_of_moving_melt,
     peak_melt_fraction,
 )
@@ -108,7 +109,7 @@ class FluxOutput(NamedTuple):
     """Output from the flux computation at basic nodes."""
 
     heat_flux: jax.Array  # total heat flux [W/m^2]
-    mass_flux: jax.Array  # mass flux [kg/m^2/s]
+    jgrav_heat: jax.Array  # heat flux of gravitational separation, a part of heat_flux [W/m^2]
     eddy_diffusivity: jax.Array  # [m^2/s]
     heating: jax.Array  # internal heating at staggered nodes [W/kg]
     # (radio + tidal). The volumetric-work
@@ -404,7 +405,7 @@ class MeshArrays(eqx.Module):
     top_ratio: float
     top_bounds: jax.Array  # [J/kg/K], (S_min, S_max)
 
-    # Peak of the separation law at the interior faces, or the law itself (stored_separation_law)
+    # Peak of the heat flux of separation at the interior faces, or its law (stored_separation_law)
     # where it follows the state; both None: a full search in each evaluation of the fluxes
     separation_peak: jax.Array | None = eqx.field(init=False)
     separation_table: jax.Array | None = eqx.field(init=False)
@@ -1007,22 +1008,27 @@ def separation_law(
     return jax.vmap(law)
 
 
+def separation_heat_law(
+    eos: EntropyEOS_JAX, params: PhaseParams, mesh: MeshArrays, *solid: jax.Array | None
+) -> Callable:
+    """Law of the heat flux of separation [W/m^2] that belongs to :func:`separation_law`."""
+    heat = heat_of_moving_melt(eos, mesh.P_basic[1:-1], params.separation_heat)
+    return heat_flux_law(separation_law(eos, params, mesh, *solid), *heat)
+
+
 @jax.jit
 def _flux_between_cells(cells, peak, eos, params, mesh) -> jax.Array:
-    """Mass flux [kg/m^2/s] and heat flux [W/m^2] of separation at the interior faces, shape
-    ``(2, n_faces)``, 0 with separation off; ``cells`` holds the melt fraction below and above
-    each face, with ``params.separation_subcell`` the places of the 2 values and, where the law
-    follows the state, log10 of the solid viscosity."""
+    """Heat flux of separation at the interior faces [W/m^2], 0 with separation off; ``cells``
+    holds the melt fraction below and above each face, with ``params.separation_subcell`` the
+    places of the 2 values and, where the law follows the state, log10 of the solid viscosity."""
     below, above, *solid = cells
     places, solid = (solid[:2], solid[2:]) if params.separation_subcell else ((), solid)
 
-    def fluxes():
-        law = separation_law(eos, params, mesh, *solid)
-        flux, melt = face_state(law, below, above, peak, *places, xp=jnp)
-        first, last = heat_of_moving_melt(eos, mesh.P_basic[1:-1], params.separation_heat)
-        return jnp.stack([flux, flux * (first + melt * (last - first))])
+    def flux():
+        law = separation_heat_law(eos, params, mesh, *solid)
+        return face_flux(law, below, above, peak, *places, xp=jnp)
 
-    return jax.lax.cond(params.grav_sep > 0.0, fluxes, lambda: jnp.zeros((2, *peak.shape)))
+    return jax.lax.cond(params.grav_sep > 0.0, flux, lambda: jnp.zeros(peak.shape))
 
 
 _separation_flux = jax.custom_jvp(_flux_between_cells)
@@ -1055,7 +1061,7 @@ def _slopes_between_cells(at, change):
 def stored_separation_law(
     eos: EntropyEOS_JAX, params: PhaseParams, mesh: MeshArrays
 ) -> jax.Array:
-    """The separation law with the drag of the mixture, for every viscosity of the solid.
+    """The heat flux law with the drag of the mixture, for every viscosity of the solid.
 
     The viscosity blend is linear in log10 of the solid viscosity ``eta``, so at each melt
     fraction ``x`` is ``ln(|law| / (x (1 - x))) = a + b log10(eta)`` with ``a`` and ``b`` that do
@@ -1064,15 +1070,15 @@ def stored_separation_law(
     Returns
     -------
     jax.Array, shape (1025, n_faces, 2)
-        ``a`` and ``b`` for ``law`` in kg/m^2/s and ``eta`` in Pa s, at evenly spaced melt
-        fractions from 0 to 1.
+        ``a`` and ``b`` for ``law`` in W/m^2 and ``eta`` in Pa s, at evenly spaced melt fractions
+        from 0 to 1.
     """
     # the ratio has a finite limit at x = 0 and 1, taken 1e-9 inside
     x = jnp.clip(jnp.linspace(0.0, 1.0, STORED_INTERVALS + 1), 1e-9, 1.0 - 1e-9)[:, None]
     x = x * jnp.ones(mesh.area.size - 2)
 
     def log_ratio(log10_eta):
-        flux = separation_law(eos, params, mesh, jnp.full(x.shape[1], log10_eta))(x)
+        flux = separation_heat_law(eos, params, mesh, jnp.full(x.shape[1], log10_eta))(x)
         return jnp.log(jnp.maximum(jnp.abs(flux) / (x * (1.0 - x)), jnp.finfo(float).tiny))
 
     at_1_pa_s = log_ratio(0.0)
@@ -1080,7 +1086,7 @@ def stored_separation_law(
 
 
 def peak_of_stored_law(stored: jax.Array, log10_eta_solid: jax.Array) -> jax.Array:
-    """Peak of the separation law for the solid viscosities ``log10_eta_solid`` [log10 Pa s].
+    """Peak of the heat flux for the solid viscosities ``log10_eta_solid`` [log10 Pa s].
 
     The search of :func:`aragog.separation.peak_melt_fraction` on the law of
     :func:`stored_separation_law`: the first 3 rounds take melt fractions that are stored, the
@@ -1119,12 +1125,12 @@ def _find_peak(
     mesh: MeshArrays,
     log10_eta_solid: jax.Array | None = None,
 ) -> jax.Array:
-    """Peak of :func:`separation_law`; 0 with separation off."""
+    """Peak of :func:`separation_heat_law`; 0 with separation off."""
     n_faces = mesh.area.size - 2
     return jax.lax.cond(
         params.grav_sep > 0.0,
         lambda: peak_melt_fraction(
-            separation_law(eos, params, mesh, log10_eta_solid), n_faces, xp=jnp
+            separation_heat_law(eos, params, mesh, log10_eta_solid), n_faces, xp=jnp
         ),
         lambda: jnp.zeros(n_faces),
     )
@@ -1155,7 +1161,7 @@ def check_moving_melt_tables(
 def with_separation_peak(
     mesh: MeshArrays, eos: EntropyEOS_JAX, params: PhaseParams
 ) -> MeshArrays:
-    """``mesh`` with the peak of the separation law, so that 1 search serves a whole solve.
+    """``mesh`` with the peak of the heat flux of separation, so that 1 search serves a whole solve.
 
     Where the law follows the state (solid rheology with the drag viscosity of the mixture) the
     mesh gets the stored law instead, and each evaluation searches its peak. Both are None with
@@ -1608,10 +1614,9 @@ def compute_fluxes(
             xp=jnp,
         )
     cells = [*faces, *places, *solid]
-    # The peak has no slope in the mass flux. A peak that moves with the solid viscosity leaves
-    # 0.6 % of the slope of the heat flux in that viscosity out of the Jacobian, not of the rate.
+    # the law is flat at its peak, so a peak that moves with the state adds no slope
     jgrav = _separation_flux(cells, jax.lax.stop_gradient(peak), eos, params, mesh)
-    mass_flux, jgrav_heat = jnp.zeros((2, S_basic.size)).at[:, 1:-1].set(jgrav)
+    jgrav_heat = jnp.zeros_like(S_basic).at[1:-1].set(jgrav)
     heat_flux = heat_flux + jgrav_heat
 
     # Mixing heat flux, Bower et al. (2018) Eq. 9 with T_fus: Jmix = -kappa_c rho L dphi/dr,
@@ -1625,7 +1630,7 @@ def compute_fluxes(
 
     return FluxOutput(
         heat_flux=heat_flux,
-        mass_flux=mass_flux,
+        jgrav_heat=jgrav_heat,
         eddy_diffusivity=kappa_h,
         heating=heating_rate,
         jmix_heat=jmix_heat,

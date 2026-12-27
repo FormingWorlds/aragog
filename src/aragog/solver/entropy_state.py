@@ -33,8 +33,9 @@ from aragog.eos.entropy_phase import EntropyPhaseEvaluator
 from aragog.separation import (
     SEPARATION_HEAT_DEFAULT,
     check_separation_heat,
+    face_flux,
     face_melt_fractions,
-    face_state,
+    heat_flux_law,
     heat_of_moving_melt,
     peak_melt_fraction,
 )
@@ -338,7 +339,6 @@ class EntropyState:
         self._dphidr = np.zeros(n_basic)
         self._eddy_diffusivity = np.zeros(n_basic)
         self._heat_flux = np.zeros(n_basic)
-        self._mass_flux = np.zeros(n_basic)
         self._is_convective = np.zeros(n_basic, dtype=bool)
         self._last_viscous_velocity = np.zeros(n_basic)
         self._last_reynolds = np.zeros(n_basic)
@@ -468,7 +468,7 @@ class EntropyState:
         self._ensure_basic_phase_boundary_cache()
         phase = copy(self.phase_basic)
         phase._defer_rheology_viscosity = True
-        phase._g = np.broadcast_to(np.ravel(phase._g), self._mass_flux.shape)[1:-1]
+        phase._g = np.broadcast_to(np.ravel(phase._g), self._heat_flux.shape)[1:-1]
         nodes = np.ravel(self.phase_basic.pressure), self._S_sol_basic, self._S_liq_basic
         faces = [v[1:-1] for v in nodes]
         solid = phase._visc_solid if eta_solid is None else eta_solid
@@ -498,11 +498,11 @@ class EntropyState:
         pressure = np.interp(place, np.arange(nodes.size), nodes)
         return pressure, eos.solidus_entropy(pressure), eos.liquidus_entropy(pressure)
 
-    def _separation_flux(self, eta_eff: npt.NDArray | None) -> tuple[npt.NDArray, npt.NDArray]:
-        """Separation mass flux [kg/m^2/s] and heat flux [W/m^2] at the interior faces
-        (:mod:`aragog.separation`)."""
+    def _separation_flux(self, eta_eff: npt.NDArray | None) -> npt.NDArray:
+        """Heat flux of separation at the interior faces [W/m^2] (:mod:`aragog.separation`)."""
         x = np.ravel(self.phase_staggered.melt_fraction())
         law = self.separation_law(None if eta_eff is None else eta_eff[1:-1])
+        law = heat_flux_law(law, *self._moving_heat_ends)
         faces, places = (x[:-1], x[1:]), ()
         if self._separation_subcell:
             faces, places = face_melt_fractions(
@@ -515,9 +515,7 @@ class EntropyState:
         moves = eta_eff is not None and self.phase_basic._separation_viscosity == 'mixture'
         if self._separation_peak is None or moves:
             self._separation_peak = peak_melt_fraction(law, x.size - 1)
-        flux, melt = face_state(law, *faces, self._separation_peak, *places)
-        first, last = self._moving_heat_ends
-        return flux, flux * (first + melt * (last - first))
+        return face_flux(law, *faces, self._separation_peak, *places)
 
     def _ensure_basic_phase_boundary_cache(self) -> None:
         """Populate or refresh the cached phase-boundary data at basic nodes.
@@ -930,7 +928,6 @@ class EntropyState:
         k = np.asarray(self.phase_basic.thermal_conductivity()).ravel()
 
         self._heat_flux = np.zeros_like(self._entropy_basic)
-        self._mass_flux = np.zeros_like(self._entropy_basic)
         # Reset per-component diagnostic buffers for this update() pass.
         self._jcond = np.zeros_like(self._entropy_basic)
         self._jconv = np.zeros_like(self._entropy_basic)
@@ -1070,7 +1067,7 @@ class EntropyState:
 
         # No mass crosses the CMB or the surface, and const_properties has no phase contrast.
         if self._grav_sep and not self.phase_basic._const_properties:
-            self._mass_flux[1:-1], self._jgrav_heat[1:-1] = self._separation_flux(
+            self._jgrav_heat[1:-1] = self._separation_flux(
                 self._eta_eff_basic if rheo_enabled else None
             )
         self._heat_flux += self._jgrav_heat

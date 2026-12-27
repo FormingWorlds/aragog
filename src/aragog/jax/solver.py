@@ -1212,13 +1212,13 @@ def solve_entropy(
         For a type 5 setup that :func:`check_surface_temperature` refuses, for tables that
         ``check_moving_melt_tables`` refuses, and for an unknown ``method``.
     """
+    check_surface_temperature(eos, params, mesh, bc)
+    check_moving_melt_tables(eos, params, mesh)
+
     # Lazy import: keeps the rest of this module importable when
     # diffrax is not installed. Callers using only dSdt /
     # BoundaryParams / phase helpers do not need diffrax.
     import diffrax
-
-    check_surface_temperature(eos, params, mesh, bc)
-    check_moving_melt_tables(eos, params, mesh)
 
     # Build a closure that captures the static args (eos, params, mesh, bc).
     # diffrax traces through `args` as a pytree, but RegularGridInterpolator

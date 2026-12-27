@@ -1389,8 +1389,8 @@ class TestNoExplicitPhiVolSource:
 
     def test_no_phi_vol_in_mushy_zone_with_jgrav_only(self):
         """Mushy zone with mixing OFF, grav_sep ON: ``state.heating``
-        must be exactly zero despite a non-zero ``state._mass_flux``
-        from the gravitational separation flux.
+        must be exactly zero despite a non-zero heat flux of
+        gravitational separation.
 
         Pre-deletion: heating == g·Δv·j_grav, scale ~1e-9 W/kg.
         Post-deletion: heating == 0 because no source is added.
@@ -1417,10 +1417,10 @@ class TestNoExplicitPhiVolSource:
         S0 = mesh.quantity_at_staggered_nodes(S0_basic)
         state.update(S0, 0.0)
 
-        # Confirm the regime: j_grav is non-zero somewhere, so a
+        # Confirm the regime: the separation flux [W/m^2] is non-zero somewhere, so a
         # reintroduced explicit Φ_vol would produce non-zero H here.
-        j_grav_max = float(np.max(np.abs(np.asarray(state._mass_flux).ravel())))
-        assert j_grav_max > 1e-8, (
+        j_grav_max = float(np.max(np.abs(state.jgrav_heat)))
+        assert j_grav_max > 0.1, (
             f'Test setup did not engage j_grav (max|j|={j_grav_max:.2e}); '
             f'this fixture is supposed to exercise the regime where the '
             f'historical explicit Φ_vol would have been largest.'
@@ -1464,11 +1464,11 @@ class TestNoExplicitPhiVolSource:
         L_basic = np.asarray(state.phase_basic.latent_heat()).ravel()
         jmix_heat = np.asarray(state._jmix_heat).ravel()
         j_mix = np.where(np.abs(L_basic) > 1.0, jmix_heat / np.maximum(L_basic, 1.0), 0.0)
-        j_grav = np.asarray(state._mass_flux).ravel()
+        j_grav = np.asarray(state.jgrav_heat).ravel()
         assert np.max(np.abs(j_mix)) > 1e-8, (
             f'j_mix did not engage (max|j_mix|={np.max(np.abs(j_mix)):.2e})'
         )
-        assert np.max(np.abs(j_grav)) > 1e-8, (
+        assert np.max(np.abs(j_grav)) > 0.1, (
             f'j_grav did not engage (max|j_grav|={np.max(np.abs(j_grav)):.2e})'
         )
         # state.heating must STILL be zero — no Φ_vol added.
