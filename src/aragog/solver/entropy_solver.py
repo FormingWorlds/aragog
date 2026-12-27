@@ -1600,8 +1600,8 @@ class SolverOutput:
     lid_handover_time: float = float('nan')
     # Largest lid weight [-] over the accepted states of the call; NaN with the lid off.
     lid_weight_max: float = float('nan')
-    # Melt level [-] at which a stop ended the call (``energy.cmb_transition_levels``): the melt
-    # fraction of the lowest cell, linear in entropy, at the call end. NaN at any other end.
+    # Melt level [-] of the lowest cell (``energy.cmb_transition_levels``) when a level, a step cap
+    # or the EOS floor ended the call within 1e-3 of an interval of it; NaN otherwise.
     cmb_melt_level: float = float('nan')
     # CMB energy of the call into the core, the negative part of the linear F_cmb A_cmb [J], <= 0.
     step_dE_F_cmb_down_J: float = 0.0
@@ -1839,7 +1839,7 @@ class SolverOutput:
                 'cmb_melt_level',
                 self.cmb_melt_level,
                 '1',
-                'Melt level of the lowest cell that ended the call',
+                'Melt level of the lowest cell at which the call ended',
                 fill_value_nan=True,
             )
             _scalar('status', int(self.status), '1', _STATUS_DESCRIPTION)
@@ -6813,6 +6813,7 @@ class EntropySolver:
                 )
                 phi_cap_rootfn = None
                 events = None
+                melt_stop = {}
 
         solver_method = getattr(self.parameters.energy, 'solver_method', 'cvode')
         if solver_method == 'cvode' and not _CVODE_AVAILABLE:
@@ -7168,10 +7169,11 @@ class EntropySolver:
             'eos_floor': 'EOS floor',
             'cmb_level': 'lowest-cell melt level',
         }
-        ended_by = None
+        stopped = False
         if getattr(sol, 'cap_fired', False) and sol.t is not None:
+            stopped = True
             t_root_phys = float(sol.t[-1])
-            ended_by = cap_label = getattr(sol, 'cap_label', None)
+            cap_label = getattr(sol, 'cap_label', None)
             if cap_label is None:
                 # The terminating rootfn call raised, so which cap bound is
                 # unknown; report that rather than guessing 'phi'.
@@ -7212,7 +7214,8 @@ class EntropySolver:
             and len(sol.t_events[0]) > 0
         ):
             t_event_phys = float(sol.t_events[0][0]) * t_ref
-            ended_by = event_label = getattr(events[0], 'binding_cap', None) if events else None
+            stopped = True
+            event_label = getattr(events[0], 'binding_cap', None) if events else None
             if event_label is None:
                 logger.info(
                     'step cap fired at t=%.3e yr (terminal=True); '
@@ -7290,8 +7293,8 @@ class EntropySolver:
         ):
             self._solution = last_accepted  # back to the solution held at the call start
             raise SurfaceChangeError(too_far)
-        if ended_by and melt_stop and not _status_failed(sol.status):
-            if self._ended_at_melt_level(sol, last_accepted, ended_by, **melt_stop):
+        if melt_stop and not _status_failed(sol.status):
+            if self._ends_at_melt_level(sol, last_accepted, **melt_stop) and stopped:
                 sol.cmb_melt_level = melt_level
         self._log_solution_outcome(self.parameters.solver.end_time)
         sol.lid_cap_excess = math.nan  # the energy replay sets it from the trace
@@ -7365,25 +7368,25 @@ class EntropySolver:
             melt_level_entropy=float(S_sol) + level * span, melt_level_scale=span / n
         )
 
-    def _ended_at_melt_level(
-        self, sol, last_accepted, stop, melt_level_entropy: float, melt_level_scale: float
+    def _ends_at_melt_level(
+        self, sol, last_accepted, melt_level_entropy: float, melt_level_scale: float
     ) -> bool:
-        """Whether the call ``sol`` advanced and ended at its melt level, within 1e-3 of the
-        interval ``melt_level_scale`` [J/kg/K].
+        """Whether the last state of ``sol`` lies within 1e-3 of the interval ``melt_level_scale``
+        [J/kg/K] of the melt level.
 
-        The end state decides, because the name ``stop`` is arbitrary for 2 stops closer in time
-        than the integrator resolves. A call named ``'cmb_level'`` that ended elsewhere raises
-        ``RuntimeError``; the solver then holds ``last_accepted``, the solution of the call start.
+        A state farther below the level means that the root was missed: this raises
+        ``RuntimeError``, and the solver then holds ``last_accepted``, the solution of the call
+        start. The name of the stop is not used, because the last evaluation of the root can name
+        a stop that did not end the call.
         """
         miss = (float(sol.y[0, -1]) - melt_level_entropy) / melt_level_scale
-        reached = bool(sol.t[-1] > sol.t[0] and abs(miss) <= 1.0e-3)
-        if stop == 'cmb_level' and not reached:
+        if miss < -1.0e-3:
             self._solution = last_accepted
             raise RuntimeError(
                 f'melt level of the lowest cell: the call from {sol.t[0]:.9g} to '
-                f'{sol.t[-1]:.9g} yr ended {miss:.3g} level intervals from the level'
+                f'{sol.t[-1]:.9g} yr ended {-miss:.3g} level intervals below the level'
             )
-        return reached
+        return miss <= 1.0e-3
 
     def _energy_stream(self, scales, floor) -> SimpleNamespace:
         """Consumers of the quadrature nodes of one CVODE solve and the node stream feeding

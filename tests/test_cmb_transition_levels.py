@@ -225,30 +225,28 @@ def test_a_narrow_numpy_integer_gives_the_level_of_the_same_python_integer(kind)
     assert level == 1.0 and stop['melt_level_entropy'] == pytest.approx(S_LIQ)
 
 
-@pytest.mark.parametrize('stop', ['cmb_level', 'entropy'])
 @pytest.mark.parametrize(
-    ('times', 'S_end', 'reached'),
+    ('S_end', 'at_level'),
     [
-        ((10.0, 12.0), 3630.0, True),
-        ((10.0, 12.0), 3630.019, True),  # 0.95e-3 of an interval of 20 J/kg/K
-        ((10.0, 12.0), 3630.021, False),
-        ((10.0, 12.0), 3629.979, False),
-        ((10.0, 10.0), 3630.0, False),  # no advance
-        ((10.0, 12.0), math.nan, False),
+        (3630.0, True),
+        (3630.019, True),  # 0.95e-3 of an interval of 20 J/kg/K
+        (3630.021, False),  # another stop came first
+        (3629.981, True),
+        (3629.979, 'missed'),
+        (math.nan, False),
     ],
 )
-def test_the_end_state_decides_whether_a_call_ended_at_its_level(stop, times, S_end, reached):
-    """Whatever stop is named, a call that advanced ended at its level when the lowest cell is
-    within 1e-3 of an interval of it. A call named for the level that is not there raises and
-    puts the solution of the call start back."""
-    stub = _stub(32)
-    sol = SimpleNamespace(t=np.array(times), y=np.array([[3700.0, S_end], [3600.0, 3500.0]]))
-    fails = stop == 'cmb_level' and not reached
+def test_the_end_state_decides_whether_a_call_ended_at_its_level(S_end, at_level):
+    """A call ended at its level when the lowest cell is within 1e-3 of an interval of it. Farther
+    below, the root was missed: the call raises and puts the solution of the call start back."""
+    stub, missed = _stub(32), at_level == 'missed'
+    sol = SimpleNamespace(
+        t=np.array([10.0, 12.0]), y=np.array([[3700.0, S_end], [3600.0, 3500.0]])
+    )
     message = 'melt level of the lowest cell'
-    with pytest.raises(RuntimeError, match=message) if fails else nullcontext():
-        ended = EntropySolver._ended_at_melt_level(stub, sol, 'call start', stop, 3630.0, 20.0)
-        assert ended is reached
-    assert stub._solution == ('call start' if fails else 'this call')
+    with pytest.raises(RuntimeError, match=message) if missed else nullcontext():
+        assert EntropySolver._ends_at_melt_level(stub, sol, 'start', 3630.0, 20.0) is at_level
+    assert stub._solution == ('start' if missed else 'this call')
 
 
 # The setting
