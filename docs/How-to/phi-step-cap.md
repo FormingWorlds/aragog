@@ -131,6 +131,73 @@ The [validation case](../Validation/numerics.md#steps-after-a-sudden-change-of-t
  3200.0 yr  rate      step limit 8.0 yr
 ```
 
+## Runnable example: 1 state per melt level of the lowest cell
+
+`energy.cmb_transition_levels = n` ends a call each time the lowest cell has frozen by another $1/n$ of its melting interval ([how it works](../Explanations/phi_step_cap_rationale.md#melt-levels-of-the-lowest-cell)).
+Use it when you study how the base of the mantle freezes, because one long call can pass over this time.
+The script cools a 12-node mantle by $3 \times 10^5\ \mathrm{W\,m^{-2}}$ through its surface.
+It starts each call from the end of the one before and asks each time for the whole rest of the $25\,000\ \mathrm{yr}$:
+
+```python
+import dataclasses
+import os
+
+import numpy as np
+
+from aragog.eos.entropy import EntropyEOS
+from aragog.parser import Parameters
+from aragog.solver import EntropySolver
+
+eos = EntropyEOS(os.environ['ARAGOG_TEST_EOS_DIR'])
+params = Parameters.from_file('src/aragog/cfg/abe_solid.toml')
+params.solver = dataclasses.replace(params.solver, end_time=2.5e4, atol=1.0e-8, rtol=1.0e-8)
+params.mesh = dataclasses.replace(params.mesh, inner_radius=3.48e6, number_of_nodes=12)
+params.boundary_conditions = dataclasses.replace(
+    params.boundary_conditions,
+    outer_boundary_condition=4,
+    outer_boundary_value=3.0e5,
+    core_bc='energy_balance',
+)
+params.energy = dataclasses.replace(
+    params.energy, radionuclides=False, cmb_transition_levels=10
+)
+
+solver = EntropySolver(params, entropy_eos=eos)
+solver.initialize()
+p_low = np.ravel(solver.evaluator.mesh.staggered_pressure)[:1]
+s_sol, s_liq = eos.solidus_entropy(p_low)[0], eos.liquidus_entropy(p_low)[0]
+s_start = s_liq + 0.08 * (s_liq - s_sol)  # above the liquidus at the base
+solver.set_initial_entropy(np.full(params.mesh.number_of_nodes - 1, s_start))
+while params.solver.start_time < params.solver.end_time:
+    solver.solve()
+    state = solver.get_state()
+    assert not state.failed
+    print(
+        f'{state.time:7.0f} yr  level {state.cmb_melt_level:.1f}  '
+        f'lowest cell {state.T_stag[0]:.0f} K'
+    )
+    params.solver.start_time = state.time
+    solver.set_initial_dSdr_cmb(solver.get_current_dSdr_cmb())
+    solver.set_initial_entropy(state.S_final)
+```
+
+With the [CI test tables](../Reference/data.md) in `ARAGOG_TEST_EOS_DIR` it prints:
+
+```text
+   3404 yr  level 1.0  lowest cell 6114 K
+   7173 yr  level 0.9  lowest cell 5961 K
+  10769 yr  level 0.8  lowest cell 5807 K
+  14246 yr  level 0.7  lowest cell 5653 K
+  17610 yr  level 0.6  lowest cell 5500 K
+  20876 yr  level 0.5  lowest cell 5346 K
+  24080 yr  level 0.4  lowest cell 5192 K
+  25000 yr  level nan  lowest cell 5150 K
+```
+
+Each call ends at the next level, so the states lie closer in time when the cell freezes faster.
+The last call reaches the end of the run before the next level, so its level is `nan`.
+A larger $n$ gives more states, and each one costs a restart of the integrator.
+
 ## Cross-references
 
 - [Solver method tuning](solver-method-tuning.md): the integrator selection that determines which rootfn / event backend is used.
