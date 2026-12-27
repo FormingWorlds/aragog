@@ -95,12 +95,19 @@ With $w = 0$ and the default $D = 0$, Aragog has the SPIDER switch except at the
 
 ### Separation flux
 
-Both codes use the same law for the flux of melt against crystals. They evaluate it differently at the face between 2 cells:
+Both codes use the same law for the flux of melt against crystals. They evaluate it differently at the face between 2 cells, and they give the melt a different heat:
 
 - **SPIDER** (`GetGravitationalHeatFlux`, `energy.c:512-533`) takes the law at the melt fraction of the face and multiplies it by the phase-boundary weight of the cell below. The comment in its source says that this weight is "only appropriate for bottom-up crystallisation".
 - **Aragog** takes the smallest or the largest value of the law between the melt fractions of the 2 cells ([Settling of crystals](separation_flux.md)).
 
 The 2 codes therefore differ at the top of a mush below clear melt. SPIDER still sends crystals down out of the clear melt, and the latent heat goes up into it. In Aragog the flux at this face is 0.
+
+The heat of 1 kg of moving melt is not the same:
+
+- **SPIDER** (`energy.c:514-518`) takes the temperature halfway between solidus and liquidus times the entropy between them, at every melt fraction. This heat melts the rock from the solidus to the liquidus, so it also contains the heat that only warms the rock.
+- **Aragog** takes the heat of the phase change alone, at the melt fraction of the flux ([The heat that moves with the melt](separation_flux.md#the-heat-that-moves-with-the-melt)). For the PALEOS tables it is 0.59 to 0.62 of the heat of SPIDER at 5 GPa and 0.70 to 0.78 at 60 GPa, for melt fractions of 0.05 to 0.95.
+
+To compare the 2 codes, set `separation_heat = "interval"` in the `[energy]` section. Aragog then takes the heat of SPIDER. The flux at the face stays different, and so does the drag unless `separation_viscosity` and `separation_buoyancy` match ([Two-phase flow](two_phase_flow.md#gravitational-separation-of-melt-and-solid)).
 
 ### Surface node
 

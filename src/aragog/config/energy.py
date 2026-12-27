@@ -284,10 +284,6 @@ class EnergyConfig:
             value, inst.convective_threshold
         ),
     )
-    separation_heat: str = attrs.field(
-        default=SEPARATION_HEAT_DEFAULT,
-        validator=lambda _inst, _attr, value: check_separation_heat(value),
-    )
     phase_smoothing: str = 'tanh'
     separation_subcell: bool = False
     solver_method: str = 'cvode'
@@ -309,3 +305,7 @@ class EnergyConfig:
         validator=attrs.validators.optional(attrs.validators.in_(('fixed', 'rate'))),
     )
     tidal_array: npt.NDArray = attrs.Factory(lambda: np.array([0.0], dtype=float))
+    separation_heat: str = attrs.field(
+        default=SEPARATION_HEAT_DEFAULT,
+        validator=lambda _inst, _attr, value: check_separation_heat(value),
+    )

@@ -54,6 +54,7 @@ conduction = true
 convection = true
 gravitational_separation = true
 separation_subcell = false         # true: melt fractions at the faces from the profile inside the cells
+separation_heat = "phase"          # or "interval", the heat of SPIDER
 mixing = false                     # true adds Eq. 9 of Bower et al. (2018), a 2nd count of the latent heat
 radionuclides = true
 tidal = false
@@ -221,6 +222,7 @@ Heat-transport switches, transport parameters, and integrator selection.
 | `convection` | bool | -- | Convective flux $\rho T\kappa_h(-\partial S/\partial r)$, driven when $\partial S/\partial r < 0$, with the floor up to `convective_threshold` |
 | `gravitational_separation` | bool | -- | Rise of melt and settling of crystals; at each face the flux follows from the melt fractions of the 2 cells ([Settling of crystals](../Explanations/separation_flux.md)). The setup stops with an error where the tables give the flux law more than 1 peak |
 | `separation_subcell` | bool | false | Melt fractions at the faces of the separation flux: `false` takes the means of the 2 cells, `true` the profile inside the cells, with the height of a freezing front in its cell ([Melt fractions at a face](../Explanations/separation_flux.md#melt-fractions-at-a-face)) |
+| `separation_heat` | str | `"phase"` | Heat that 1 kg of melt carries as it moves against the crystals: `"phase"` is the heat of the phase change at the melt fraction of the flux, `"interval"` the heat that melts the rock from the solidus to the liquidus, as in SPIDER ([The heat that moves with the melt](../Explanations/separation_flux.md#the-heat-that-moves-with-the-melt)). With `"phase"` the setup stops with an error where the tables leave no heat for the phase change |
 | `mixing` | bool | -- | `true` adds the chemical mixing flux, Bower et al. (2018)[^cite-bower2018] Eq. 9 with the gradient of the cell melt fractions ([Two-phase flow](../Explanations/two_phase_flow.md#chemical-mixing-of-melt-fraction)). It counts the latent heat of a mush a second time, so a model of a planet uses `false` ([The heat flux of a mush](../Explanations/mush_heat_flux.md)) |
 | `radionuclides` | bool | -- | Internal radiogenic heating from any `[radionuclide_*]` sections |
 | `tidal` | bool | -- | Tidal heating from `tidal_array` |

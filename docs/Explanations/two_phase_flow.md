@@ -97,10 +97,10 @@ The resulting mobility-vs-porosity curve (Figure 1 of [Heat transport](heat_tran
 The corresponding heat flux is
 
 $$
-F_\mathrm{grav} = j_\mathrm{grav}\,L(P),
+F_\mathrm{grav} = j_\mathrm{grav}\,L_\mathrm{m}(P, \phi),
 $$
 
-with $L(P)$ the EOS-tabulated, pressure-dependent latent heat of fusion.
+with $L_\mathrm{m}$ the heat of the phase change alone ([The heat that moves with the melt](separation_flux.md#the-heat-that-moves-with-the-melt)).
 
 At a face between 2 cells, $j_\mathrm{grav}$ is the smallest or the largest value of this law between the melt fractions of the 2 cells, so a cell gives away only a phase that it holds. [Settling of crystals](separation_flux.md) explains this rule, its limits, and why Aragog lets crystals sink.
 

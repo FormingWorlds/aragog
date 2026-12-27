@@ -56,6 +56,7 @@ from aragog.separation import (
     GRID,
     ROUNDS,
     SEPARATION_HEAT_DEFAULT,
+    check_moving_melt_heat,
     check_separation_heat,
     face_melt_fractions,
     face_state,
@@ -219,12 +220,12 @@ class PhaseParams(eqx.Module):
         separation_viscosity: str = SEPARATION_VISCOSITY_DEFAULT,
         convective_threshold: float = CONVECTIVE_THRESHOLD_DEFAULT,
         separation_buoyancy: str = SEPARATION_BUOYANCY_DEFAULT,
-        separation_heat: str = SEPARATION_HEAT_DEFAULT,
         rheology: SolidRheologyParams | None = None,
         mlt_switch_width: float = MLT_SWITCH_WIDTH_DEFAULT,
         cmb_from_node_1: bool = False,
         separation_subcell: bool = False,
         melt_viscosity: str = MELT_VISCOSITY_DEFAULT,
+        separation_heat: str = SEPARATION_HEAT_DEFAULT,
     ):
         self.phi_rheo = phi_rheo
         self.phi_width = phi_width
@@ -1133,6 +1134,24 @@ def _find_peak(
 SEPARATION_PROGRAMS = (_find_peak, stored_separation_law, _flux_between_cells)
 
 
+def check_moving_melt_tables(
+    eos: EntropyEOS_JAX, params: PhaseParams, mesh: MeshArrays
+) -> None:
+    """Refuse JAX tables that leave no heat for the phase change of moving melt; a no-op with
+    separation off. ``solve_entropy`` and ``with_separation_peak`` call it, the right-hand sides
+    do not.
+
+    Raises
+    ------
+    ValueError
+        From :func:`aragog.separation.check_moving_melt_heat`.
+    """
+    if params.grav_sep > 0.0:
+        pressure = mesh.P_basic[1:-1]
+        ends = heat_of_moving_melt(eos, pressure, params.separation_heat)
+        check_moving_melt_heat(*(np.asarray(value) for value in (pressure, *ends)))
+
+
 def with_separation_peak(
     mesh: MeshArrays, eos: EntropyEOS_JAX, params: PhaseParams
 ) -> MeshArrays:
@@ -1145,7 +1164,8 @@ def with_separation_peak(
     too narrow for the stored values), or a viscosity that can step at the peak, from a switch
     above a melt fraction of 0.5 or a smoothing so broad that the 2 sides of 0.5 differ (above
     ``MATPROP_SMOOTH_WIDTH_WARN_MAX``). ``EntropySolver`` checks that the law has 1 peak; the JAX
-    path does not, so ``params`` must hold the settings that the solver has accepted.
+    path does not, so ``params`` must hold the settings that the solver has accepted. Tables that
+    leave no heat for the phase change raise ``ValueError`` (:func:`check_moving_melt_tables`).
     """
 
     def with_values(peak, table):
@@ -1159,6 +1179,7 @@ def with_separation_peak(
     mesh = with_values(None, None)
     if not params.grav_sep > 0.0:
         return mesh
+    check_moving_melt_tables(eos, params, mesh)
     if params.rheology.enabled and params.separation_viscosity_mixture > 0.5:
         holds = (
             (
@@ -1587,6 +1608,8 @@ def compute_fluxes(
             xp=jnp,
         )
     cells = [*faces, *places, *solid]
+    # The peak has no slope in the mass flux. A peak that moves with the solid viscosity leaves
+    # 0.6 % of the slope of the heat flux in that viscosity out of the Jacobian, not of the rate.
     jgrav = _separation_flux(cells, jax.lax.stop_gradient(peak), eos, params, mesh)
     mass_flux, jgrav_heat = jnp.zeros((2, S_basic.size)).at[:, 1:-1].set(jgrav)
     heat_flux = heat_flux + jgrav_heat
