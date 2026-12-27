@@ -209,8 +209,8 @@ def test_the_setup_refuses_a_law_with_2_peaks(monkeypatch):
 def test_the_transition_limits_give_1_peak_at_every_solid_viscosity(smoothing, buoyancy):
     """Solid rheology with the mixture drag allows a rheological transition with its centre at a
     melt fraction of at most 0.7 and a width of 0.05 to 0.2. At the corners of these limits the
-    law of the EOS tables has 1 peak at 57 solid viscosities from that of the melt to 1e40 times
-    it, to a dip of 1e-12 kg/m^2/s. A centre of 0.9 at a width of 0.05 and a width of 0.3 at a
+    heat flux law of the EOS tables has 1 peak at 57 solid viscosities from that of the melt to
+    1e40 times it, to a dip of 1e-6 W/m^2. A centre of 0.9 at a width of 0.05 and a width of 0.3 at a
     centre of 0.7 give 2 peaks."""
     s = _separation_solver(phase_smoothing=smoothing)
     phase, pressure = s.state.phase_basic, s._P_basic_flat[1:-1]
@@ -221,10 +221,9 @@ def test_the_transition_limits_give_1_peak_at_every_solid_viscosity(smoothing, b
     def refused(centre, width):
         phase._phi_rheo, phase._phi_width = centre, width
         for solid in solids:
+            law = _heat_law(s, solid)
             try:
-                check_single_peak(
-                    s.state.separation_law(solid), pressure, np.full(pressure.size, 1e9)
-                )
+                check_single_peak(lambda x: 1e3 * law(x), pressure)
             except ValueError:
                 return True
         return False
@@ -315,11 +314,12 @@ def test_a_clear_cell_gives_no_crystals_where_the_melting_interval_is_narrow(
     monkeypatch, lower
 ):
     """With a melting interval of 0.8 J/kg/K everywhere, a cell 0.008 J/kg/K above its liquidus
-    is clear and gives no crystals to a half-molten or a solid cell below it, on both paths."""
+    is clear and gives no crystals to a half-molten or a solid cell below it, on both paths. The
+    heat of the whole interval keeps its sign with this solidus, that of the phase change not."""
     pytest.importorskip('jax')
     import equinox as eqx
 
-    s = _separation_solver()
+    s = _separation_solver(separation_heat='interval')
     eos, liquidus = s.entropy_eos, s.entropy_eos.liquidus_entropy
     monkeypatch.setattr(eos, 'solidus_entropy', lambda P: liquidus(P) - 0.8)
     monkeypatch.setattr(s.state, '_match_surface_gradient', lambda: None)
@@ -467,7 +467,7 @@ def test_the_stored_law_has_the_peak_of_the_law(transition, width, smoothing, er
 
     @jax.jit
     def both(log10_eta):
-        law = module.separation_law(eos, params, mesh, log10_eta)
+        law = module.separation_heat_law(eos, params, mesh, log10_eta)
         peaks = jnp.stack(
             [
                 peak_melt_fraction(law, n, xp=jnp),
