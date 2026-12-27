@@ -235,6 +235,28 @@ def test_the_callback_writes_the_dense_jacobian_on_other_meshes(mode, n, phase):
     assert set(info['programs']) == {'jac'}
 
 
+@pytest.mark.parametrize('phase', ['mixture drag', 'sub-cell faces'])
+@pytest.mark.parametrize('mode', ['energy_balance', 'core_module'])
+def test_the_callback_writes_the_dense_jacobian_with_a_surface_flux_that_follows(mode, phase):
+    """A surface flux that follows the top basic node adds its slope to the row of the top cell. The
+    grouped matrix is still the dense one, with either kind of melt fractions at the faces, and only
+    the row of the top cell differs from that of a held flux."""
+    held = _make_bc(make_mesh(N=10), 4, 1, outer_val=1e5)
+    law = dict(surface_flux_slope=2e3, surface_flux_reference_temperature=2e3)
+    follows = _make_bc(make_mesh(N=10), 4, 1, outer_val=1e5, **law)
+    jacobians = {}
+    for name, bc in {'held': held, 'follows': follows}.items():
+        rhs, jac, info = _build(mode, PhaseParams(**PHASES[phase]), bc=bc)
+        dense = _dense(mode, rhs)
+        jacobians[name] = [(_call(jac, y), dense(y)) for y in _states(mode).values()]
+        assert set(info['programs']) == {'jac'}
+        for J, reference in jacobians[name]:
+            assert _row_error(J, reference).max() <= TOL
+    for (J, _), (reference, _) in zip(jacobians['follows'], jacobians['held'], strict=True):
+        assert J[9, 9] < reference[9, 9]
+        np.testing.assert_array_equal(np.delete(J, 9, axis=0), np.delete(reference, 9, axis=0))
+
+
 @pytest.mark.parametrize('law', [None, 'phase', 450.0])
 def test_the_core_rate_keeps_the_column_of_the_top_cell(law):
     """The CMB flux takes the critical Rayleigh number from the top cell, unless it is a number:
