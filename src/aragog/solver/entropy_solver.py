@@ -2428,6 +2428,7 @@ class EntropySolver:
             conduction=energy.conduction,
             convection=energy.convection,
             gravitational_separation=energy.gravitational_separation,
+            separation_heat=energy.separation_heat,
             mixing=energy.mixing,
             radionuclides=energy.radionuclides,
             tidal=energy.tidal,
@@ -2440,7 +2441,6 @@ class EntropySolver:
             cmb_from_node_1=self.parameters.boundary_conditions.inner_boundary_condition
             in (2, 3),
             phase_smoothing=getattr(energy, 'phase_smoothing', 'tanh'),
-            separation_heat=energy.separation_heat,
         )
         self._mass_flat = self.state.cell_density * self._volume_flat  # [kg] of each cell
         # Store radionuclide data for the state's heating computation.

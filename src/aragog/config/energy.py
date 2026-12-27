@@ -137,17 +137,17 @@ class EnergyConfig:
         Negative settings specify constant values before the thermal floor acts.
         Default 1e-8. Zero gives the hard switch. A positive width must lie in [1e-30, 1e3]
         and requires convective_threshold 0 at configuration and state initialisation.
-    phase_smoothing : str
-        Phase-boundary smoothing of J_grav (the mixing flux has none):
-        ``'tanh'`` (SPIDER parity, production default) or
-        ``'cubic_hermite'`` (parameter-free fallback for residual
-        EOS-mismatch cases).
     separation_heat : str
         Heat that 1 kg of melt carries as it moves against crystals. ``'phase'`` (default): the
         heat of the phase change at the melt fraction of the face
         (:func:`aragog.separation.heat_of_moving_melt`). ``'interval'``: the heat that melts the
         whole interval, which includes the warming of crystals and melt from solidus to
         liquidus; for a comparison with SPIDER or to repeat a run made with it.
+    phase_smoothing : str
+        Phase-boundary smoothing of J_grav (the mixing flux has none):
+        ``'tanh'`` (SPIDER parity, production default) or
+        ``'cubic_hermite'`` (parameter-free fallback for residual
+        EOS-mismatch cases).
     solver_method : str
         ODE integrator: ``'cvode'`` (SUNDIALS via sundials4py,
         production default), ``'radau'`` (scipy implicit Runge-Kutta),
@@ -264,11 +264,11 @@ class EnergyConfig:
             value, inst.convective_threshold
         ),
     )
-    phase_smoothing: str = 'tanh'
     separation_heat: str = attrs.field(
         default=SEPARATION_HEAT_DEFAULT,
         validator=lambda _inst, _attr, value: check_separation_heat(value),
     )
+    phase_smoothing: str = 'tanh'
     solver_method: str = 'cvode'
     use_jax_jacobian: bool = True
     phi_step_cap: float | None = None

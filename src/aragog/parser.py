@@ -309,11 +309,11 @@ class _EnergyParameters:
     # See EnergyConfig.mlt_switch_width.
     mlt_switch_width: float = MLT_SWITCH_WIDTH_DEFAULT
 
+    # Heat of 1 kg of moving melt: 'phase' or 'interval'. See EnergyConfig.separation_heat.
+    separation_heat: str = SEPARATION_HEAT_DEFAULT
     # Jgrav smoothing: 'tanh' (default), the SPIDER tanh of width matprop_smooth_width (0.01
     # unset); 'cubic_hermite', the weight 16 x^2 (1 - x)^2 at the melt fraction x of the law.
     phase_smoothing: str = 'tanh'
-    # Heat of 1 kg of moving melt: 'phase' or 'interval'. See EnergyConfig.separation_heat.
-    separation_heat: str = SEPARATION_HEAT_DEFAULT
     # 'cvode' (SUNDIALS CVODE via sundials4py, default), 'radau' or 'bdf' (scipy);
     # without sundials4py, 'cvode' falls back to Radau with a warning.
     solver_method: str = 'cvode'
@@ -353,12 +353,12 @@ class _EnergyParameters:
     def __post_init__(self):
         check_convective_threshold(self.convective_threshold)
         check_mlt_switch_width(self.mlt_switch_width, self.convective_threshold)
+        check_separation_heat(self.separation_heat)
         if self.phase_boundary_cap not in (None, 'fixed', 'rate'):
             raise ValueError(
                 f'phase_boundary_cap must be fixed or rate, got {self.phase_boundary_cap!r}'
             )
         check_eos_floor_margin(self.eos_floor_margin)
-        check_separation_heat(self.separation_heat)
 
 
 @dataclass

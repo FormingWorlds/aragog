@@ -269,6 +269,7 @@ class EntropyState:
         conduction: bool = True,
         convection: bool = True,
         gravitational_separation: bool = False,
+        separation_heat: str = SEPARATION_HEAT_DEFAULT,
         mixing: bool = False,
         radionuclides: bool = False,
         tidal: bool = False,
@@ -280,7 +281,6 @@ class EntropyState:
         convective_threshold: float = CONVECTIVE_THRESHOLD_DEFAULT,
         mlt_switch_width: float = MLT_SWITCH_WIDTH_DEFAULT,
         cmb_from_node_1: bool = False,
-        separation_heat: str = SEPARATION_HEAT_DEFAULT,
     ):
         self._evaluator = evaluator
         self._cmb_from_node_1 = bool(cmb_from_node_1)
@@ -289,8 +289,6 @@ class EntropyState:
         self._conduction = conduction
         self._convection = convection
         self._grav_sep = gravitational_separation
-        check_separation_heat(separation_heat)
-        self._separation_heat = separation_heat
         self._mixing = mixing
         self._radionuclides = radionuclides
         self._tidal = tidal
@@ -305,6 +303,8 @@ class EntropyState:
         self._convective_threshold = float(convective_threshold)
         check_mlt_switch_width(mlt_switch_width, self._convective_threshold)
         self._mlt_switch_width = float(mlt_switch_width)
+        check_separation_heat(separation_heat)
+        self._separation_heat = separation_heat
         # Jgrav smoothing (none on Jmix): 'tanh' (default) is SPIDER's get_smoothing of width
         # matprop_smooth_width; 'cubic_hermite' is 16 x^2 (1 - x)^2 at the melt fraction x.
         if phase_smoothing not in ('cubic_hermite', 'tanh'):
@@ -372,12 +372,12 @@ class EntropyState:
         # scipy interpolator calls per 10-yr PROTEUS step (two per
         # RHS eval) that otherwise dominate the BDF hot path.
         self._P_stag_cached_id: int = -1
+        self._moving_heat_ends = (np.zeros(n_basic - 2),) * 2  # heat_of_moving_melt [J/kg]
         self._S_sol_stag: npt.NDArray = np.zeros(n_staggered)
         self._phi_mix_stag: npt.NDArray = np.zeros(n_staggered)  # cell fractions of Jmix
         self._S_liq_stag: npt.NDArray = np.zeros(n_staggered)
         self._phi_sep_stag: npt.NDArray = np.zeros(n_staggered)  # cell fractions of Jgrav
         self._separation_peak: npt.NDArray | None = None  # melt fraction of the largest Jgrav
-        self._moving_heat_ends = (np.zeros(n_basic - 2),) * 2  # heat_of_moving_melt [J/kg]
         self._dS_phase_stag: npt.NDArray = np.ones(n_staggered)
         self._pb_cache_hits: int = 0
         self._pb_cache_misses: int = 0
