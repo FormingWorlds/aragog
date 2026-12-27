@@ -71,7 +71,13 @@ def heat_of_moving_melt(eos: Any, pressure: Any, mode: str) -> tuple[Any, Any]:
     -------
     first, last : array, shape (n_faces,)
         ``L(0)`` and ``L(1)`` [J/kg]: the heat of the first melt and of the last crystals.
+
+    Raises
+    ------
+    ValueError
+        If ``mode`` is not one of ``SEPARATION_HEAT_MODES``.
     """
+    check_separation_heat(mode)
     if mode == 'interval':
         whole = eos.latent_heat(pressure)
         return whole, whole
@@ -101,7 +107,9 @@ def check_moving_melt_heat(
     ValueError
         If a heat is 0, negative or not finite.
     """
-    bad = np.flatnonzero(~((np.minimum(first, last) > 0.0) & np.isfinite(first + last)))
+    bad = np.flatnonzero(
+        ~((np.minimum(first, last) > 0.0) & (np.maximum(first, last) < np.inf))
+    )
     if bad.size:
         k = bad[0]
         raise ValueError(
@@ -168,7 +176,9 @@ def face_state(
     fraction of the supplier, and the peak value once the supplier holds more melt than at the
     peak. The intake is the peak value until the taker holds more melt than at the peak, and the
     law after that. The smaller of the 2 is the extremum of Buerger et al. (2012), Eq. 9. Within
-    the error of ``peak`` around the peak the flux is the value at ``peak``.
+    the error of ``peak`` around the peak the flux is the value at ``peak``. The mass flux is
+    continuous in both cells; the melt fraction that gives it changes from one cell to the other
+    where supply and intake are equal, and the heat flux steps there with it.
 
     Parameters
     ----------
@@ -197,25 +207,28 @@ def face_state(
 
 
 def check_single_peak(law: Callable, pressure: npt.NDArray, latent_heat: npt.NDArray) -> None:
-    """Raise when :func:`face_flux` gives a wrong heat flux at a face, because ``|law|`` has a
+    """Raise when :func:`face_flux` gives a wrong mass flux at a face, because ``|law|`` has a
     second peak or because :func:`peak_melt_fraction` does not find its peak.
 
-    A dip between 2 peaks is the largest error of the flux between 2 cells. The check takes 1025
-    evenly spaced melt fractions and more next to the solid and to the clear melt. Both errors
-    below are those at these melt fractions; a peak or a dip between 2 of them is not seen.
+    A dip between 2 peaks is the largest error of the mass flux between 2 cells. The limits are for
+    that error times the largest heat of 1 kg of moving melt, which does not include the change of
+    this heat with the melt fraction. The check takes 1025 evenly spaced melt fractions and more
+    next to the solid and to the clear melt. Both errors below are those at these melt fractions; a
+    peak or a dip between 2 of them is not seen.
 
     Parameters
     ----------
     law : callable
         Flux law, see the module docstring.
     pressure, latent_heat : ndarray, shape (n_faces,)
-        Pressure [Pa] and latent heat [J/kg] at the faces.
+        Pressure [Pa] and the largest heat of 1 kg of moving melt [J/kg] at the faces.
 
     Raises
     ------
     ValueError
-        If a dip changes the heat flux by more than 1e-3 W/m^2, if the search misses the peak by
-        more than 1e-6 of its heat flux plus 1e-3 W/m^2, or if the law is not finite.
+        If a dip changes the mass flux times this heat by more than 1e-3 W/m^2, if the search
+        misses the peak by more than 1e-6 of that product plus 1e-3 W/m^2, or if the law is not
+        finite.
     """
     ends = 0.5 ** np.arange(11, 25)  # distances from the solid and from the clear melt
     x = np.sort(np.concatenate([np.linspace(0.0, 1.0, CHECK_GRID), ends, 1.0 - ends]))

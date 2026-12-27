@@ -309,8 +309,6 @@ class _EnergyParameters:
     # See EnergyConfig.mlt_switch_width.
     mlt_switch_width: float = MLT_SWITCH_WIDTH_DEFAULT
 
-    # Heat of 1 kg of moving melt: 'phase' or 'interval'. See EnergyConfig.separation_heat.
-    separation_heat: str = SEPARATION_HEAT_DEFAULT
     # Jgrav smoothing: 'tanh' (default), the SPIDER tanh of width matprop_smooth_width (0.01
     # unset); 'cubic_hermite', the weight 16 x^2 (1 - x)^2 at the melt fraction x of the law.
     phase_smoothing: str = 'tanh'
@@ -349,6 +347,9 @@ class _EnergyParameters:
     phase_boundary_cap: str | None = None
 
     tidal_array: npt.NDArray = field(default_factory=lambda: np.array([0.0], dtype=float))
+
+    # Heat of 1 kg of moving melt: 'phase' or 'interval'. See EnergyConfig.separation_heat.
+    separation_heat: str = SEPARATION_HEAT_DEFAULT
 
     def __post_init__(self):
         check_convective_threshold(self.convective_threshold)

@@ -111,9 +111,9 @@ def test_1_kg_of_melt_carries_the_heat_of_the_phase_change(store, validation_plo
     from aragog.jax.phase import _flux_between_cells, separation_law
 
     eos, x = entropy_eos_jax(store['eos_dir']), np.linspace(0.05, 0.95, 19)
-    mesh = Faces(*(value * jnp.ones(x.size + 2) for value in (1.0, GRAVITY)))
-    heats, exact, whole = {}, {}, {}
+    nodes, heats, exact, whole = jnp.ones(x.size + 2), {}, {}, {}
     for pressure in (5e9, 6e10, 1.3e11):
+        faces = Faces(pressure * nodes, GRAVITY * nodes)
         at = _phase_boundaries(store, pressure)
         exact[pressure], whole[pressure] = _phase_heat(at, x), _heat_content(at, 1.0)
         for mode, expected in (
@@ -121,12 +121,11 @@ def test_1_kg_of_melt_carries_the_heat_of_the_phase_change(store, validation_plo
             ('interval', np.full(x.size, whole[pressure])),
         ):
             params = _params(mode)
-            faces = mesh._replace(P_basic=pressure * mesh.P_basic)
             peak = peak_melt_fraction(separation_law(eos, params, faces), x.size, xp=jnp)
             mass, heat = np.asarray(_flux_between_cells((x, x), peak, eos, params, faces))
             assert mass.min() > 0.0
-            np.testing.assert_allclose(heat / mass, expected, rtol=1e-10)
             heats[pressure, mode] = heat / mass
+            np.testing.assert_allclose(heats[pressure, mode], expected, rtol=1e-10)
         ratio = heats[pressure, 'phase'] / heats[pressure, 'interval']
         print(pressure / 1e9, 'GPa', heats[pressure, 'phase'][[0, -1]], whole[pressure], ratio)
         assert np.all((ratio > 0.5) & (ratio < 0.8))
@@ -160,7 +159,9 @@ def test_a_part_of_the_melt_freezes_as_it_enters_a_clear_layer(store):
         grown = _phase_heat(at, x) * (1.0 - x) / (_heat_content(at, 1.0) - _heat_content(at, x))
         frozen.append(1.0 - grown)
     frozen = np.array(frozen)
-    print(frozen.min(), frozen.max(), pressures[[frozen.min(1).argmin(), frozen.max(1).argmax()]])
+    print(
+        frozen.min(), frozen.max(), pressures[[frozen.min(1).argmin(), frozen.max(1).argmax()]]
+    )
     assert 0.29 < frozen.min() < 0.30 and 0.47 < frozen.max() < 0.48
 
 
@@ -362,14 +363,10 @@ def test_the_heat_of_moving_melt_is_that_of_a_rock_of_2_components(validation_pl
         import matplotlib.pyplot as plt
 
         fig, ax = plt.subplots(figsize=(5.4, 3.9))
-        for (name, label, style), color in zip(
-            (
-                ('2 components', '2 components', {'lw': 3.0, 'alpha': 0.5}),
-                ('phase', 'phase change', {'ls': '--'}),
-                ('interval', 'whole interval', {'ls': ':'}),
-            ),
-            ('C2', 'C0', 'C1'),
-            strict=True,
+        for name, label, color, style in (
+            ('2 components', '2 components', 'C2', {'lw': 3.0, 'alpha': 0.5}),
+            (*HEAT_OF_THE_PHASE_CHANGE, {'ls': '--'}),
+            (*HEAT_OF_ALL, {'ls': ':'}),
         ):
             ax.plot(times, curves[0.5, name], color=color, label=label, **style)
         ax.axvline(0.5, color=plt.rcParams['text.color'], lw=0.8, alpha=0.5)

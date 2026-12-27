@@ -269,7 +269,6 @@ class EntropyState:
         conduction: bool = True,
         convection: bool = True,
         gravitational_separation: bool = False,
-        separation_heat: str = SEPARATION_HEAT_DEFAULT,
         mixing: bool = False,
         radionuclides: bool = False,
         tidal: bool = False,
@@ -281,6 +280,7 @@ class EntropyState:
         convective_threshold: float = CONVECTIVE_THRESHOLD_DEFAULT,
         mlt_switch_width: float = MLT_SWITCH_WIDTH_DEFAULT,
         cmb_from_node_1: bool = False,
+        separation_heat: str = SEPARATION_HEAT_DEFAULT,
     ):
         self._evaluator = evaluator
         self._cmb_from_node_1 = bool(cmb_from_node_1)
@@ -372,7 +372,6 @@ class EntropyState:
         # scipy interpolator calls per 10-yr PROTEUS step (two per
         # RHS eval) that otherwise dominate the BDF hot path.
         self._P_stag_cached_id: int = -1
-        self._moving_heat_ends = (np.zeros(n_basic - 2),) * 2  # heat_of_moving_melt [J/kg]
         self._S_sol_stag: npt.NDArray = np.zeros(n_staggered)
         self._phi_mix_stag: npt.NDArray = np.zeros(n_staggered)  # cell fractions of Jmix
         self._S_liq_stag: npt.NDArray = np.zeros(n_staggered)
@@ -542,7 +541,10 @@ class EntropyState:
         L_basic = np.asarray(eos.latent_heat(P_basic)).ravel()
         self._T_fus_basic = L_basic / self._dS_phase_basic
         self._separation_peak = None
-        self._moving_heat_ends = heat_of_moving_melt(eos, P_basic[1:-1], self._separation_heat)
+        if self._grav_sep:
+            self._moving_heat_ends = heat_of_moving_melt(
+                eos, P_basic[1:-1], self._separation_heat
+            )
         self._P_basic_cached_id = id(pressure_obj)
 
     def _maybe_warn_cp_floor(

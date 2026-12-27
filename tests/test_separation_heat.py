@@ -166,14 +166,14 @@ def test_each_face_carries_the_heat_at_the_melt_fraction_of_its_flux(pair, rheol
     s.dSdt(0.0, _profile(s, x))
     mass, heat = (np.ravel(v)[1:-1] for v in (s.state._mass_flux, s.state.jgrav_heat))
     below, above, at = x[:-1], x[1:], _ends_from_the_files(_faces(s))
-    picked = _picked(_law(s, rheology), below, above)
+    picked, moves = _picked(_law(s, rheology), below, above), mass != 0.0
     cell = (picked == below) | (picked == above)
-    ratio = heat[mass != 0.0] / mass[mass != 0.0]
-    off = np.abs(ratio / _phase_heat(at, picked)[mass != 0.0] - 1.0)
-    assert np.all(off <= np.where(cell[mass != 0.0], 1e-10, 1e-4)), off.max()
+    ratio = heat[moves] / mass[moves]
+    off = np.abs(ratio / _phase_heat(at, picked)[moves] - 1.0)
+    assert np.all(off <= np.where(cell[moves], 1e-10, 1e-4)), off.max()
     other = np.where(picked == below, above, below)
-    assert np.abs(ratio / _phase_heat(at, other)[mass != 0.0] - 1.0).max() > 1e-3
-    assert np.all(heat[mass == 0.0] == 0.0) and np.any(mass != 0.0)
+    assert np.abs(ratio / _phase_heat(at, other)[moves] - 1.0).max() > 1e-3
+    assert np.all(heat[~moves] == 0.0) and np.any(moves)
     assert np.all(np.sign(heat) == np.sign(mass))
 
 
@@ -313,7 +313,6 @@ def test_the_setup_refuses_a_table_that_gives_no_heat_of_melting(scale):
         table = s.entropy_eos._tables['heat_capacity_melt']
         table['interp'].values[...] *= scale
         s.initialize()
-        return s
 
     if scale == 1.0:
         build()

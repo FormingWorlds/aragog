@@ -32,6 +32,7 @@ from aragog.jax.phase import (
     MeshArrays,
     PhaseParams,
     PhaseProperties,
+    check_moving_melt_tables,
     compute_fluxes,
     entropy_at_basic_nodes,
     evaluate_phase,
@@ -1180,8 +1181,8 @@ def solve_entropy(
     Raises
     ------
     ValueError
-        For a type 5 setup that :func:`check_surface_temperature` refuses, and for an unknown
-        ``method``.
+        For a type 5 setup that :func:`check_surface_temperature` refuses, for tables that
+        ``check_moving_melt_tables`` refuses, and for an unknown ``method``.
     """
     # Lazy import: keeps the rest of this module importable when
     # diffrax is not installed. Callers using only dSdt /
@@ -1189,6 +1190,7 @@ def solve_entropy(
     import diffrax
 
     check_surface_temperature(eos, params, mesh, bc)
+    check_moving_melt_tables(eos, params, mesh)
 
     # Build a closure that captures the static args (eos, params, mesh, bc).
     # diffrax traces through `args` as a pytree, but RegularGridInterpolator
