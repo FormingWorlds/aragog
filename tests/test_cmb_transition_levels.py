@@ -48,7 +48,8 @@ S_SOL, S_LIQ = 3270.0, 3910.0  # near the base of an Earth-size mantle [J/kg/K]
         (0.751, 0.75),
         (0.75, 0.5),
         (0.001, 0.0),
-        (0.0004, None),  # on the solidus
+        (0.0005, None),  # 0.002 of an interval above the solidus: on the solidus
+        (0.0004, None),
         (0.0, None),
         (-3.0, None),
         (math.nan, None),

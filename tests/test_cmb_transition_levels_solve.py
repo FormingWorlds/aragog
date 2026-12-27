@@ -293,6 +293,16 @@ def test_a_call_without_a_root_passes_the_level(shared_eos, monkeypatch, caplog)
     assert (out.S_final[0] - S_sol) / (S_liq - S_sol) < 25 / 32 - 1e-3
 
 
+def test_a_failed_call_that_ends_on_a_level_names_no_level(shared_eos, monkeypatch):
+    """A call whose last state is on a level, but which the EOS table guard fails, names none."""
+    monkeypatch.setattr(es.EntropySolver, '_eos_table_failure', lambda *_: (np.inf, 'stub'))
+    s, S_sol, S_liq, _ = _cooling_mantle(shared_eos, 0.80, 60.0)
+    s.solve()
+    out = s.get_state()
+    assert out.S_final[0] == pytest.approx(S_sol + 25 / 32 * (S_liq - S_sol), rel=1e-6)
+    assert out.failed and np.isnan(out.cmb_melt_level)
+
+
 def test_a_refused_call_after_a_level_names_no_level(shared_eos):
     """A call refused for the EOS floor does not advance and does not keep the level at which the
     call before it ended."""
