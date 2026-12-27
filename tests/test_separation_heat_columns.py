@@ -160,10 +160,12 @@ def test_a_part_of_the_melt_freezes_as_it_enters_a_clear_layer(store):
     1 minus the growth of the layer from its heat balance over the growth from the mass of the melt
     alone. The least is at 70 GPa and the most at 9 GPa."""
     pressures = np.linspace(5e9, 1.3e11, 626)
+    ends = heat_of_moving_melt(entropy_eos_jax(store['eos_dir']), pressures, 'phase')
     x, frozen = np.linspace(0.3, 0.9, 7), []
-    for pressure in pressures:
+    for pressure, first, last in zip(pressures, *np.asarray(ends), strict=True):
         at = _phase_boundaries(store, pressure)
-        grown = _phase_heat(at, x) * (1.0 - x) / (_heat_content(at, 1.0) - _heat_content(at, x))
+        heat = (1.0 - x) * first + x * last
+        grown = heat * (1.0 - x) / (_heat_content(at, 1.0) - _heat_content(at, x))
         frozen.append(1.0 - grown)
     frozen = np.array(frozen)
     least, most = pressures[[frozen.min(1).argmin(), frozen.max(1).argmax()]]

@@ -24,6 +24,7 @@ from aragog.separation import (
     heat_flux_law,
     peak_melt_fraction,
 )
+from aragog.separation import SEPARATION_HEAT_MODES as MODES
 from aragog.solver.entropy_solver import SECS_PER_YEAR
 from aragog.solver.entropy_state import _spider_get_smoothing
 from tests.conftest import assert_legend_clear, entropy_eos_jax, needs_eos, opaque_legend
@@ -125,6 +126,14 @@ def test_no_cell_exports_a_phase_that_it_does_not_hold(rheology):
     assert np.all(on_jax[:, [0, -1]] == 0.0)
     assert not _missing_phase(on_jax[:, 1:-1], below, above).any()
     np.testing.assert_allclose(on_jax[:, 1:-1], flux, rtol=0, atol=1e-12 * np.abs(flux).max())
+
+    if not rheology:
+        # Keep the law fixed and order both axes by the melt fractions below and above.
+        for values in (flux, on_jax[:, 1:-1]):
+            grid = values.reshape(len(G_CELLS), len(G_CELLS), n - 1)
+            for q in (grid[:, :, ::2], grid[:, :, 1::2].swapaxes(0, 1)):
+                assert np.all(np.diff(q, axis=0) >= 0)
+                assert np.all(np.diff(q, axis=1) <= 0)
 
 
 @pytest.mark.physics_invariant
@@ -235,17 +244,47 @@ def test_no_path_moves_heat_when_separation_is_off():
             assert flux.max() > 1.0 if on else np.all(flux == 0.0)
 
 
-def test_the_setup_refuses_a_law_with_2_peaks(monkeypatch):
-    """A law with 2 peaks stops the setup of the solver, with and without solid rheology."""
+@pytest.mark.parametrize('rheology', [False, True], ids=['fixed viscosity', 'solid rheology'])
+def test_the_setup_refuses_a_heat_law_with_2_peaks(monkeypatch, rheology):
+    """A mass flux that falls from its peak to a flat part and then to 0 has 1 peak and passes with
+    a heat that is the same at every melt fraction. The heat of the phase change rises along the
+    flat part, which gives the heat flux a second peak and stops the setup."""
     from aragog.solver.entropy_state import EntropyState
 
-    for rheology in (False, True):
-        s = _separation_solver(rheology)
-        with monkeypatch.context() as patched:
-            law = lambda self, eta_solid=None: lambda x: np.sin(2.0 * np.pi * x) ** 2  # noqa: E731
-            patched.setattr(EntropyState, 'separation_law', law)
-            with pytest.raises(ValueError, match='more than 1 peak'):
-                s.initialize()
+    def law(self, eta_solid=None):
+        return lambda x: np.interp(x, [0.0, 0.3, 0.5, 0.7, 1.0], [0.0, 1.0, 0.6, 0.5999, 0.0])
+
+    solvers = {mode: _separation_solver(rheology, separation_heat=mode) for mode in MODES}
+    first, last = solvers['phase'].state._moving_heat_ends
+    assert np.any(last > first)
+    monkeypatch.setattr(EntropyState, 'separation_law', law)
+    solvers['interval'].initialize()
+    with pytest.raises(ValueError, match='more than 1 peak'):
+        solvers['phase'].initialize()
+
+
+@pytest.mark.physics_invariant
+def test_the_output_state_refuses_a_heat_law_with_2_peaks(monkeypatch):
+    """Where the last crystals take 1 part in 1,000 of the heat of the first melt, the heat flux
+    has 1 peak at the configured 100 Pa s of the solid, which passes the setup, and 2 at 11 Pa s,
+    although the mass flux has 1. The output state is then refused. With the heat of the tables,
+    and with the drag of the melt, it passes."""
+    limits = {'melt_fraction': 0.7, 'width': 0.05}
+    s = _separation_solver(True, limits, 100.0, phase_smoothing='cubic_hermite')
+    pressure, eta = s._P_basic_flat[1:-1], np.full(s._n_stag + 1, 11.0)
+    s._check_separation_law(eta)
+    mass_law = s.state.separation_law(eta[1:-1])
+    check_single_peak(lambda x: 1e6 * mass_law(x), pressure)
+
+    first = s.state._moving_heat_ends[0]
+    monkeypatch.setattr(
+        'aragog.solver.entropy_solver.heat_of_moving_melt', lambda *_: (first, 1e-3 * first)
+    )
+    s._check_separation_law()
+    with pytest.raises(ValueError, match='more than 1 peak'):
+        s._check_separation_law(eta)
+    s.state.phase_basic._separation_viscosity = 'melt'
+    s._check_separation_law(eta)
 
 
 @pytest.mark.physics_invariant

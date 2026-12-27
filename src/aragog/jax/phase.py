@@ -1140,24 +1140,6 @@ def _find_peak(
 SEPARATION_PROGRAMS = (_find_peak, stored_separation_law, _flux_between_cells)
 
 
-def check_moving_melt_tables(
-    eos: EntropyEOS_JAX, params: PhaseParams, mesh: MeshArrays
-) -> None:
-    """Refuse JAX tables that leave no heat for the phase change of moving melt; a no-op with
-    separation off. ``solve_entropy`` and ``with_separation_peak`` call it, the right-hand sides
-    do not.
-
-    Raises
-    ------
-    ValueError
-        From :func:`aragog.separation.check_moving_melt_heat`.
-    """
-    if params.grav_sep > 0.0:
-        pressure = mesh.P_basic[1:-1]
-        ends = heat_of_moving_melt(eos, pressure, params.separation_heat)
-        check_moving_melt_heat(*(np.asarray(value) for value in (pressure, *ends)))
-
-
 def with_separation_peak(
     mesh: MeshArrays, eos: EntropyEOS_JAX, params: PhaseParams
 ) -> MeshArrays:
@@ -1170,8 +1152,9 @@ def with_separation_peak(
     too narrow for the stored values), or a viscosity that can step at the peak, from a switch
     above a melt fraction of 0.5 or a smoothing so broad that the 2 sides of 0.5 differ (above
     ``MATPROP_SMOOTH_WIDTH_WARN_MAX``). ``EntropySolver`` checks that the law has 1 peak; the JAX
-    path does not, so ``params`` must hold the settings that the solver has accepted. Tables that
-    leave no heat for the phase change raise ``ValueError`` (:func:`check_moving_melt_tables`).
+    path does not, so ``params`` and ``eos`` must hold the settings and the tables that the solver
+    has accepted. Tables that leave no heat for the phase change raise ``ValueError``
+    (:func:`aragog.separation.check_moving_melt_heat`).
     """
 
     def with_values(peak, table):
@@ -1185,7 +1168,9 @@ def with_separation_peak(
     mesh = with_values(None, None)
     if not params.grav_sep > 0.0:
         return mesh
-    check_moving_melt_tables(eos, params, mesh)
+    pressure = mesh.P_basic[1:-1]
+    ends = heat_of_moving_melt(eos, pressure, params.separation_heat)
+    check_moving_melt_heat(*(np.asarray(value) for value in (pressure, *ends)))
     if params.rheology.enabled and params.separation_viscosity_mixture > 0.5:
         holds = (
             (
