@@ -178,6 +178,48 @@ In the coupled case that crosses the solidus, `T_magma` ends $1.0 \times 10^{-3}
 There the run also takes 9.7 % more steps.
 [Numerical verification](../Validation/numerics.md#full-solidification-without-solver-stalling) states both as known limits ([coupled case through the solidus](../Validation/numerics.md#coupled-planetary-evolution-crossing-the-solidus-into-the-solid-regime)).
 
+## Melt levels of the lowest cell
+
+How can a caller get states inside the time in which the base of the mantle freezes, when 1 call can jump over all of it?
+With `energy.cmb_transition_levels = n` a call ends at the exact time at which the melt fraction of the lowest cell reaches the next of $n + 1$ equally spaced levels.
+The caller then has 1 state per level and starts the next call from it.
+
+The melt fraction of the lowest cell, $x$, is linear in entropy between the solidus and the liquidus:
+
+$$
+x = \frac{S_0 - S_\mathrm{sol}}{S_\mathrm{liq} - S_\mathrm{sol}},
+$$
+
+with $S_0$ the entropy of the lowest cell and $S_\mathrm{sol}$ and $S_\mathrm{liq}$ the solidus and liquidus entropy at the pressure of its centre, all in $\mathrm{J\,kg^{-1}\,K^{-1}}$.
+$x$ is above 1 in a melt hotter than the liquidus and below 0 in a solid colder than the solidus.
+
+The levels are $k/n$, with $k$ from $n$ (the liquidus) to 0 (the solidus).
+At the call start the solver takes the highest level that lies more than half an interval, $1/(2n)$, below $x$.
+The distance keeps a call that starts on a level from ending at once.
+The root function is
+
+$$
+g = S_0(t) - \left[S_\mathrm{sol} + \frac{k}{n}\,(S_\mathrm{liq} - S_\mathrm{sol})\right].
+$$
+
+It is positive at the call start and crosses zero when the cell reaches the level.
+
+**Example.** With $n = 32$ a lowest cell at $x = 0.60$ has the next level at $18/32 = 0.5625$.
+The level $19/32 = 0.594$ is closer than half an interval, so the call passes it.
+The next call starts at 0.5625 and ends at $17/32$ at the latest.
+
+What the caller can rely on:
+
+- The end is exact. The root comes from the trajectory of the integrator, and the solver raises an error when the state is more than $10^{-3}$ of an interval from the level.
+- `SolverOutput.dt_actual` is then shorter than the time asked for, and `SolverOutput.cmb_melt_level` holds the level. It is NaN when the call ended in another way.
+- The step caps and the EOS floor stay active. The first one reached ends the call.
+- A cell that melts again passes the levels without a stop.
+- A call that reaches no level has the same steps and the same result as with `cmb_transition_levels = 0`.
+
+The levels say how far the lowest cell has frozen. The solver sets no time at which the mantle closes off the core, because no source gives the melt fraction for it.
+
+**Where this is checked.** The [times of the melt levels](../Validation/numerics.md#times-of-the-melt-levels-of-the-lowest-cell) are compared with a closed form, and `tests/test_cmb_transition_levels_solve.py` covers the other rules of the list.
+
 ## Cross-references
 
 - [How-to: phi_step_cap](../How-to/phi-step-cap.md): config recipe and tuning advice.
