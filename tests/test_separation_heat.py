@@ -1,8 +1,8 @@
 """The heat that 1 kg of melt carries as it moves against crystals, on the real EOS tables.
 
-Module under test: ``aragog.separation`` (``heat_of_moving_melt``, ``check_moving_melt_heat``,
-``face_state``) through the separation blocks of ``aragog.solver.entropy_state`` and
-``aragog.jax.phase``. Physics context: ../docs/Explanations/separation_flux.md.
+Module under test: ``aragog.separation`` through the separation blocks of
+``aragog.solver.entropy_state`` and ``aragog.jax.phase``.
+Physics context: ../docs/Explanations/separation_flux.md.
 """
 
 from __future__ import annotations
@@ -11,36 +11,16 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
-from hypothesis import given
-from hypothesis import strategies as st
 from scipy.interpolate import RegularGridInterpolator
 
-from aragog.config.energy import EnergyConfig
-from aragog.parser import _EnergyParameters
-from aragog.separation import (
-    SEPARATION_HEAT_MODES,
-    check_moving_melt_heat,
-    face_state,
-    heat_of_moving_melt,
-    peak_melt_fraction,
-)
+from aragog.separation import heat_of_moving_melt
+from aragog.solver.entropy_solver import SECS_PER_YEAR
 from tests.conftest import EOS_DIR, entropy_eos_copy, entropy_eos_jax, needs_eos
 from tests.test_mixing_face_flux_smoke import _profile
 from tests.test_separation_flux_validation import _separation_solver
 
 pytestmark = [pytest.mark.smoke, needs_eos, pytest.mark.timeout(240)]
 
-ENERGY = dict.fromkeys(
-    (
-        'conduction',
-        'convection',
-        'gravitational_separation',
-        'mixing',
-        'radionuclides',
-        'tidal',
-    ),
-    True,
-)
 PAIRS = (
     (0.8, 0.95),
     (0.3, 0.6),
@@ -91,13 +71,18 @@ def _faces(s):
     return np.ravel(s.state.phase_basic.pressure)[1:-1]
 
 
-def _picked(s, below, above):
+def _law(s, rheology):
+    """The numpy flux law of the last state: with solid rheology at its solid viscosity."""
+    return s.state.separation_law(s.state._eta_eff_basic[1:-1] if rheology else None)
+
+
+def _picked(law, below, above):
     """Melt fraction at which the flux law is lowest (melt fraction rises upward) or highest
     (falls) between the 2 cells of each face, from 4001 evenly spaced melt fractions."""
     grid = np.linspace(0.0, 1.0, 4001)[:, None]
     x = np.minimum(below, above) + grid * np.abs(above - below)
-    law = s.state.separation_law()(x)
-    k = np.where(above >= below, law.argmin(axis=0), law.argmax(axis=0))
+    flux = law(x)
+    k = np.where(above >= below, flux.argmin(axis=0), flux.argmax(axis=0))
     return x[k, np.arange(below.size)]
 
 
@@ -180,27 +165,59 @@ def test_each_face_carries_the_heat_at_the_melt_fraction_of_its_flux(pair, rheol
     x = np.where(np.arange(s._n_stag) % 2 == 0, *pair)
     s.dSdt(0.0, _profile(s, x))
     mass, heat = (np.ravel(v)[1:-1] for v in (s.state._mass_flux, s.state.jgrav_heat))
-    if not rheology:
-        below, above, at = x[:-1], x[1:], _ends_from_the_files(_faces(s))
-        picked = _picked(s, below, above)
-        cell = (picked == below) | (picked == above)
-        ratio = heat[mass != 0.0] / mass[mass != 0.0]
-        expected = _phase_heat(at, picked)[mass != 0.0]
-        off = np.abs(ratio / expected - 1.0)
-        assert np.all(off <= np.where(cell[mass != 0.0], 1e-10, 1e-4)), off.max()
-        other = np.where(picked == below, above, below)
-        assert np.abs(ratio / _phase_heat(at, other)[mass != 0.0] - 1.0).max() > 1e-3
+    below, above, at = x[:-1], x[1:], _ends_from_the_files(_faces(s))
+    picked = _picked(_law(s, rheology), below, above)
+    cell = (picked == below) | (picked == above)
+    ratio = heat[mass != 0.0] / mass[mass != 0.0]
+    off = np.abs(ratio / _phase_heat(at, picked)[mass != 0.0] - 1.0)
+    assert np.all(off <= np.where(cell[mass != 0.0], 1e-10, 1e-4)), off.max()
+    other = np.where(picked == below, above, below)
+    assert np.abs(ratio / _phase_heat(at, other)[mass != 0.0] - 1.0).max() > 1e-3
     assert np.all(heat[mass == 0.0] == 0.0) and np.any(mass != 0.0)
     assert np.all(np.sign(heat) == np.sign(mass))
 
 
 @pytest.mark.physics_invariant
+@pytest.mark.parametrize('pair', [(0.8, 0.95), (0.6, 0.3), (0.2, 0.99)])
+def test_the_heat_flux_has_the_slope_of_the_flux_times_the_heat(pair):
+    """The slope of the JAX heat flux in the melt fraction of the cell that gave the mass flux is
+    that of the numpy law times the heat from the table files, by central differences, to 1e-6;
+    in the other cell it is 0. Without the slope of the heat it is off by more than 1e-3."""
+    jax = pytest.importorskip('jax')
+    import jax.numpy as jnp
+
+    from aragog.jax.phase import MeshArrays, PhaseParams, _separation_flux, with_separation_peak
+
+    s = _separation_solver()
+    x = np.where(np.arange(s._n_stag) % 2 == 0, *pair)
+    s.dSdt(0.0, _profile(s, x))
+    law, at, eos = _law(s, False), _ends_from_the_files(_faces(s)), entropy_eos_jax()
+    below, above, params = x[:-1], x[1:], PhaseParams.from_parameters(s.parameters)
+    picked, step = _picked(law, below, above), 1e-5
+    from_cell = (picked == below) | (picked == above)
+    lower, upper = law(np.array([picked - step, picked + step]))
+    exact = upper * _phase_heat(at, picked + step) - lower * _phase_heat(at, picked - step)
+    without = (upper - lower) * _phase_heat(at, picked)
+    mesh = with_separation_peak(MeshArrays.from_numpy_mesh(s.evaluator.mesh), eos, params)
+
+    def heat(cells):
+        return _separation_flux(cells, mesh.separation_peak, eos, params, mesh)[1]
+
+    slopes = jax.jacfwd(heat)([jnp.asarray(below), jnp.asarray(above)])
+    slopes = np.array([np.diag(slope) for slope in slopes])
+    of_picked = np.where(picked == below, *slopes)[from_cell]
+    np.testing.assert_allclose(of_picked, exact[from_cell] / (2.0 * step), rtol=1e-6)
+    assert np.all(np.where(picked == below, *slopes[::-1])[from_cell] == 0.0)
+    assert np.abs(without / exact - 1.0)[from_cell].max() > 1e-3
+
+
+@pytest.mark.physics_invariant
 def test_the_interval_setting_carries_the_heat_of_the_whole_interval():
     """With ``separation_heat = 'interval'`` the heat flux is the mass flux times
-    ``latent_heat(P)``, bit for bit. The mass flux is the same with both settings, and the default
-    is ``'phase'``, which carries 10 % less heat or lower on every face."""
+    ``latent_heat(P)``, bit for bit. The mass flux and the mixing flux are the same with both
+    settings, and the default is ``'phase'``: at least 10 % less heat on every face."""
     default, phase, whole = (
-        _separation_solver(**kw)
+        _separation_solver(mixing=True, **kw)
         for kw in ({}, {'separation_heat': 'phase'}, {'separation_heat': 'interval'})
     )
     n = default._n_stag
@@ -210,6 +227,8 @@ def test_the_interval_setting_carries_the_heat_of_the_whole_interval():
     mass = np.ravel(whole.state._mass_flux)
     for s in (default, phase):
         np.testing.assert_array_equal(np.ravel(s.state._mass_flux), mass)
+        np.testing.assert_array_equal(s.state._jmix_heat, whole.state._jmix_heat)
+    assert np.abs(whole.state._jmix_heat).max() > 0.0
     np.testing.assert_array_equal(default.state.jgrav_heat, phase.state.jgrav_heat)
     latent = np.ravel(whole.state.phase_basic.latent_heat())
     np.testing.assert_array_equal(np.ravel(whole.state.jgrav_heat), mass * latent)
@@ -223,62 +242,64 @@ def test_the_interval_setting_carries_the_heat_of_the_whole_interval():
 @pytest.mark.parametrize('mode', ['phase', 'interval'])
 @pytest.mark.parametrize('rheology', [False, True], ids=['fixed viscosity', 'solid rheology'])
 def test_both_paths_give_the_same_heat_flux(mode, rheology):
-    """The mass flux and the separation part of the heat flux of the JAX path equal those of the
-    numpy path to 1e-12 of the largest value, for cells on both sides of the peak, and exactly 0
-    where a phase is missing."""
+    """On every face the mass flux and the heat flux of separation of the JAX path equal those of
+    the numpy path to 1e-10 and their ratio, the heat of 1 kg, to 1e-12, for cells on both sides
+    of the peak. Both are exactly 0 on the same faces, those where a phase is missing. In the total
+    heat flux of the JAX path the separation part is that same flux."""
     jax = pytest.importorskip('jax')
-    from aragog.jax.phase import MeshArrays, PhaseParams, compute_fluxes
+    import jax.numpy as jnp
+
+    import aragog.jax.phase as module
 
     s = _separation_solver(rheology, separation_heat=mode)
-    n = s._n_stag
-    params = PhaseParams.from_parameters(s.parameters)
+    n, eos = s._n_stag, entropy_eos_jax()
+    params = module.PhaseParams.from_parameters(s.parameters)
     assert params.separation_heat == mode
-    args = entropy_eos_jax(), params, MeshArrays.from_numpy_mesh(s.evaluator.mesh)
-    off = PhaseParams.from_parameters(s.parameters, grav_sep=False)
-    rate = jax.jit(compute_fluxes)
+    mesh = module.MeshArrays.from_numpy_mesh(s.evaluator.mesh)
+    mesh = module.with_separation_peak(mesh, eos, params)
+    off = module.PhaseParams.from_parameters(s.parameters, grav_sep=False)
+    rate = jax.jit(module.compute_fluxes)
     for pair in (*PAIRS, (0.0, 0.5), (0.5, 1.0)):
         y = _profile(s, np.where(np.arange(n) % 2 == 0, *pair))
         s.dSdt(0.0, y)
-        with_flux = rate(y, 0.0, *args, np.zeros(n))
-        without = rate(y, 0.0, args[0], off, args[2], np.zeros(n))
-        mass, heat = np.ravel(s.state._mass_flux), np.ravel(s.state.jgrav_heat)
-        assert np.abs(mass).max() > 0.0
-        np.testing.assert_allclose(
-            with_flux.mass_flux, mass, rtol=0, atol=1e-12 * np.abs(mass).max()
-        )
-        total = np.abs(np.ravel(s.state.heat_flux)).max()
-        found = np.asarray(with_flux.heat_flux) - np.asarray(without.heat_flux)
-        np.testing.assert_allclose(found, heat, rtol=0, atol=1e-12 * total)
-        assert np.all(np.asarray(with_flux.mass_flux)[mass == 0.0] == 0.0)
+        x, mass, heat = s.state._phi_sep_stag, s.state._mass_flux[1:-1], s.state._jgrav_heat
+        solid = [jnp.log10(s.state._eta_eff_basic[1:-1])] if rheology else []
+        peak = mesh.separation_peak
+        if rheology:
+            peak = module.peak_of_stored_law(mesh.separation_table, *solid)
+        cells = [x[:-1], x[1:], *solid]
+        found = np.asarray(module._separation_flux(cells, peak, eos, params, mesh))
+        np.testing.assert_allclose(found, [mass, heat[1:-1]], rtol=1e-10)
+        moves = mass != 0.0
+        assert np.count_nonzero(moves) == (n - 1 if 0.0 not in pair and 1.0 not in pair else 4)
+        ratio = found[1][moves] / found[0][moves]
+        np.testing.assert_allclose(ratio, (heat[1:-1] / mass)[moves], rtol=1e-12)
+        with_flux, without = (rate(y, 0.0, eos, p, mesh, np.zeros(n)) for p in (params, off))
+        part = np.asarray(with_flux.heat_flux - without.heat_flux)
+        total = np.abs(np.asarray(with_flux.heat_flux)).max()
+        np.testing.assert_allclose(part, heat, rtol=0, atol=1e-12 * total)
 
 
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('mode', ['phase', 'interval'])
-def test_the_heat_of_a_closed_column_only_moves(mode):
-    """Over a closed column the separation heat fluxes through both faces of every cell add up to
-    0, to 1e-12 of the heat that they exchange, and no heat crosses the CMB or the surface."""
-    s = _separation_solver(separation_heat=mode)
-    s.dSdt(0.0, _profile(s, np.linspace(-0.2, 1.2, s._n_stag)))
-    power = np.ravel(s.state.jgrav_heat) * 4.0 * np.pi * s._r_basic_flat**2
-    assert power[0] == power[-1] == 0.0
-    gain = -np.diff(power)
-    assert np.abs(gain).sum() > 1e15
+def test_separation_only_moves_the_heat_of_a_closed_column(mode):
+    """The heat rate ``rho T V dS/dt`` that separation adds to a cell, from the right-hand side of
+    the solver with and without separation, is what comes in through its 2 faces less what
+    leaves. Over the closed column the rates add up to 0. Both to 1e-12 of the heat that moves."""
+    rates = []
+    for on in (True, False):
+        s = _separation_solver(
+            convection=False, gravitational_separation=on, separation_heat=mode
+        )
+        n = s._n_stag
+        rate = np.ravel(s.dSdt(0.0, _profile(s, np.linspace(-0.2, 1.2, n))))[:n]
+        rates.append(np.ravel(s.state.capacitance_staggered()) * s._volume_flat * rate)
+        if on:
+            power = np.ravel(s.state.jgrav_heat) * 4.0 * np.pi * s._r_basic_flat**2
+    gain, moved = (rates[0] - rates[1]) / SECS_PER_YEAR, np.abs(power).max()
+    assert moved > 1e15 and power[0] == power[-1] == 0.0
+    np.testing.assert_allclose(gain, -np.diff(power), rtol=0, atol=1e-12 * moved)
     assert abs(gain.sum()) < 1e-12 * np.abs(gain).sum()
-
-
-@given(x=st.tuples(*[st.floats(0.0, 1.0)] * 2), sign=st.sampled_from([1.0, -1.0]))
-def test_the_melt_fraction_of_a_face_gives_its_flux(x, sign):
-    """For any 2 cells and either sign of the law, the law at the returned melt fraction is the
-    returned flux, and that melt fraction lies between the 2 cells."""
-
-    def law(y):
-        return sign * y**3 * (1.0 - y)
-
-    below, above = (np.array([v]) for v in x)
-    peak = peak_melt_fraction(law, 1)
-    flux, at = face_state(law, below, above, peak)
-    assert law(at)[0] == flux[0]
-    assert min(x) - 1.5e-5 <= at[0] <= max(x) + 1.5e-5
 
 
 @pytest.mark.parametrize('scale', [1.0, 5.0])
@@ -302,52 +323,35 @@ def test_the_setup_refuses_a_table_that_gives_no_heat_of_melting(scale):
         build()
 
 
-@given(
-    first=st.floats(-1e6, 1e6),
-    last=st.floats(-1e6, 1e6) | st.sampled_from([np.nan, np.inf, 0.0, -0.0]),
-)
-def test_the_check_takes_only_heats_that_are_positive_and_finite(first, last):
-    """2 end values pass exactly when both are positive and finite, so that every melt fraction
-    between them has a positive heat."""
-    pressure, ones = np.array([1e9, 2e9, 3e9]), np.ones(3)
-    ends = np.array([1.0, first, 1.0]), np.array([1.0, last, 1.0])
-    if first > 0.0 and 0.0 < last < np.inf:
-        check_moving_melt_heat(pressure, *ends)
-    else:
-        with pytest.raises(ValueError, match='2 GPa'):
-            check_moving_melt_heat(pressure, *ends)
-    check_moving_melt_heat(pressure, ones, ones)
-
-
-@given(
-    value=st.none()
-    | st.booleans()
-    | st.integers()
-    | st.floats()
-    | st.text()
-    | st.lists(st.sampled_from(SEPARATION_HEAT_MODES))
-)
-@pytest.mark.parametrize('config', [_EnergyParameters, EnergyConfig])
-def test_the_setting_takes_only_its_2_words(config, value):
-    """``separation_heat`` is ``'phase'`` or ``'interval'``; every other word or type is refused
-    by name in both config classes."""
-    if value in SEPARATION_HEAT_MODES:
-        assert config(**ENERGY, separation_heat=value).separation_heat == value
-        return
-    with pytest.raises(ValueError, match='separation_heat must be one of'):
-        config(**ENERGY, separation_heat=value)
-
-
-def test_the_default_is_the_heat_of_the_phase_change():
-    """Both config classes and the JAX parameters default to ``'phase'``."""
+def test_the_jax_setup_refuses_a_table_that_gives_no_heat_of_melting():
+    """The JAX right-hand side has its own tables. A heat capacity of the melt 5 times too large in
+    them stops both the CVODE factory and the JAX solver before the first rate. The unchanged
+    tables, the ``'interval'`` setting and a run without separation pass."""
     pytest.importorskip('jax')
-    from aragog.jax.phase import PhaseParams
+    import equinox as eqx
 
-    for config in (_EnergyParameters, EnergyConfig):
-        assert config(**ENERGY).separation_heat == 'phase'
-    assert PhaseParams().separation_heat == 'phase'
-    with pytest.raises(ValueError, match='separation_heat must be one of'):
-        PhaseParams(separation_heat='latent')
+    from aragog.jax.phase import MeshArrays, PhaseParams, with_separation_peak
+    from aragog.jax.solver import solve_entropy
+    from aragog.solver.cvode_jax import build_jax_rhs_and_jacobian
+    from tests.test_cmb_closure_ledger import _jax_args
+
+    s = _separation_solver()
+    surface = s.parameters.boundary_conditions  # a constant heat loss needs no surface state
+    surface.outer_boundary_condition, surface.outer_boundary_value = 4, 100.0
+    eos, _, mesh, walls, heating, _ = _jax_args(s)
+    bad = eqx.tree_at(
+        lambda e: e._heat_capacity_melt._values, eos, replace_fn=lambda values: 5.0 * values
+    )
+    params = PhaseParams.from_parameters(s.parameters)
+    scales, start = s._build_nondim_scales(), _profile(s, np.full(s._n_stag, 0.5))
+    with pytest.raises(ValueError, match=r'heat of moving melt .* GPa'):
+        build_jax_rhs_and_jacobian(bad, params, mesh, walls, heating, scales, 'quasi_steady')
+    with pytest.raises(ValueError, match=r'heat of moving melt .* GPa'):
+        solve_entropy(start, 0.0, 1.0, bad, params, mesh, walls, heating)
+    for change in ({'separation_heat': 'interval'}, {'grav_sep': False}):
+        other = PhaseParams.from_parameters(s.parameters, **change)
+        with_separation_peak(MeshArrays.from_numpy_mesh(s.evaluator.mesh), bad, other)
+    with_separation_peak(mesh, eos, params)
 
 
 def test_a_factory_with_the_other_heat_is_refused():

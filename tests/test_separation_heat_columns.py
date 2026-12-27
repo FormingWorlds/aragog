@@ -150,14 +150,18 @@ def test_1_kg_of_melt_carries_the_heat_of_the_phase_change(store, validation_plo
 
 def test_a_part_of_the_melt_freezes_as_it_enters_a_clear_layer(store):
     """The mush of Aragog has 1 composition, so melt from a mush is colder than a clear layer. Of
-    the melt that enters the layer 29 % to 47 % freezes at 5 to 130 GPa: 1 minus the growth of the
-    layer from its heat balance over the growth from the mass of the melt alone."""
-    for pressure in (5e9, 1e10, 3e10, 6e10, 1e11, 1.3e11):
+    the melt that enters the layer from a mush with a melt fraction of 0.3 to 0.9, 29 % to 48 %
+    freezes at 5 to 130 GPa: 1 minus the growth of the layer from its heat balance over the growth
+    from the mass of the melt alone. The least is at 69 GPa and the most near 9 GPa."""
+    pressures = np.linspace(5e9, 1.3e11, 626)
+    x, frozen = np.linspace(0.3, 0.9, 7), []
+    for pressure in pressures:
         at = _phase_boundaries(store, pressure)
-        x = np.linspace(0.3, 0.9, 7)
         grown = _phase_heat(at, x) * (1.0 - x) / (_heat_content(at, 1.0) - _heat_content(at, x))
-        print(pressure / 1e9, 'GPa', 1.0 - grown)
-        assert np.all((1.0 - grown > 0.29) & (1.0 - grown < 0.47))
+        frozen.append(1.0 - grown)
+    frozen = np.array(frozen)
+    print(frozen.min(), frozen.max(), pressures[[frozen.min(1).argmin(), frozen.max(1).argmax()]])
+    assert 0.29 < frozen.min() < 0.30 and 0.47 < frozen.max() < 0.48
 
 
 def _clear_layer(eos, at, mode, start, cells, crossing, steps):
@@ -264,9 +268,10 @@ def _drag_law(x):
 
 
 def _two_components(start, cells, times):
-    """Heat that the upper half of a closed column gains, over ``LATENT`` times its mass, at the
-    ``times`` [column depth over Stokes speed], and the mean melt fraction, for a rock of 2
-    components (Katz 2008, Eqs. 8 to 16).
+    """Heat that the upper half of a closed column gains, over ``LATENT`` times the mass of the
+    column, at the ``times`` [column depth over Stokes speed], the mean melt fraction, and the
+    composition that the upper half gains times its share of the mass, for a rock of 2 components
+    (Katz 2008, Eqs. 8 to 16).
 
     The enthalpy is ``c_p T + x L``. Crystals and melt of a cell have 1 temperature, and their
     compositions lie on 2 straight parallel phase boundaries: the solidus and the liquidus fall
@@ -274,13 +279,14 @@ def _two_components(start, cells, times):
     and crystals. Each phase carries its enthalpy and its composition across a face."""
     enthalpy = np.full(cells, CP * (HOT - WIDTH * (1.0 - start)) + LATENT * start)
     c, dt = np.zeros(cells), 0.2 / cells
-    first, gain, melt = enthalpy.copy(), [], []
+    first, gain, melt, crossed = enthalpy.copy(), [], [], []
     for step in range(int(round(times[-1] / dt)) + 1):
         solidus = HOT - WIDTH * (1.0 + c)
         x = np.clip((enthalpy - CP * solidus) / (LATENT + CP * WIDTH), 0.0, 1.0)
         T = (enthalpy - LATENT * x) / CP
         gain.append((enthalpy - first)[cells // 2 :].sum() / cells / LATENT)
         melt.append(x.mean())
+        crossed.append(c[cells // 2 :].sum() / cells)
         flux = np.minimum(
             _drag_law(np.minimum(x[:-1], 1.0 / 3.0)), _drag_law(np.maximum(x[1:], 1.0 / 3.0))
         )
@@ -290,7 +296,7 @@ def _two_components(start, cells, times):
         enthalpy = enthalpy - dt * cells * np.diff(heat, prepend=0.0, append=0.0)
         c = c - dt * cells * np.diff(solute, prepend=0.0, append=0.0)
     at = np.arange(len(gain)) * dt
-    return np.interp(times, at, gain), np.interp(times, at, melt)
+    return [np.interp(times, at, values) for values in (gain, melt, crossed)]
 
 
 def _one_composition(mode, start, cells, times):
@@ -326,8 +332,9 @@ def test_the_heat_of_moving_melt_is_that_of_a_rock_of_2_components(validation_pl
     half gains the mass that crosses the middle times the heat of the phase change, to 1e-3, in a
     rock of 2 components and with the heat of the moving melt; the heat of the whole interval is
     62 % too large. At 0.3 and 0.7 the mush of Aragog is off by -7.2 % and 7.2 %, because its
-    entropy and not its enthalpy is linear in the melt fraction. The mean melt fraction stays in
-    the rock of 2 components and falls in that of 1 composition."""
+    entropy and not its enthalpy is linear in the melt fraction. In the rock of 2 components melt
+    and crystals differ by 1 unit of composition, so the mass that crosses the middle is also the
+    composition that crosses it. Its mean melt fraction stays; that of 1 composition falls."""
     times = np.linspace(0.0, 3.0, 61)
     whole = 1.0 + CP * WIDTH / LATENT
     slope = whole * WIDTH / (HOT - 0.5 * WIDTH)  # of the heat over LATENT in the melt fraction
@@ -339,14 +346,16 @@ def test_the_heat_of_moving_melt_is_that_of_a_rock_of_2_components(validation_pl
             ('interval', whole),
         ):
             if name == '2 components':
-                gain, melt = _two_components(start, cells, times)
+                gain, melt, crossed = _two_components(start, cells, times)
                 np.testing.assert_allclose(melt, start, rtol=1e-12)
+                mass = 0.5 * _drag_law(start)
+                assert np.interp(0.5, times, crossed) == pytest.approx(mass, rel=1e-3)
             else:
                 gain, melt = _one_composition(name, start, cells, times)
                 assert np.all(np.diff(melt) < 0.0)
             found = np.interp(0.5, times, gain) / (0.5 * _drag_law(start))
             print(cells, start, name, f'{found:.5f} {ratio:.5f}', melt[-1])
-            assert found == pytest.approx(ratio, abs=1e-3), (cells, start, name)
+            assert found == pytest.approx(ratio, rel=1e-3), (cells, start, name)
             curves[start, name] = gain
 
     def figure():
