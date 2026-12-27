@@ -47,7 +47,15 @@ from aragog.config.phases import (
 )
 from aragog.jax.eos import EntropyEOS_JAX
 from aragog.mesh import top_node_entropy
-from aragog.separation import GRID, ROUNDS, face_flux, peak_melt_fraction
+from aragog.separation import (
+    GRID,
+    ROUNDS,
+    SEPARATION_HEAT_DEFAULT,
+    check_separation_heat,
+    face_state,
+    heat_of_moving_melt,
+    peak_melt_fraction,
+)
 from aragog.utilities import (
     mixing_melt_fraction,
     onset_ramp,
@@ -175,6 +183,8 @@ class PhaseParams(eqx.Module):
     rheology: SolidRheologyParams = eqx.field(static=True, default=SolidRheologyParams())
     # True with inner boundary conditions 2 and 3: kappa_h[0] = max(kappa_h_mlt[1], floor[0]).
     cmb_from_node_1: bool = eqx.field(static=True, default=False)
+    # Heat of the moving melt (aragog.separation.heat_of_moving_melt); static: it picks the program.
+    separation_heat: str = eqx.field(static=True, default=SEPARATION_HEAT_DEFAULT)
 
     def __init__(
         self,
@@ -201,6 +211,7 @@ class PhaseParams(eqx.Module):
         rheology: SolidRheologyParams | None = None,
         mlt_switch_width: float = MLT_SWITCH_WIDTH_DEFAULT,
         cmb_from_node_1: bool = False,
+        separation_heat: str = SEPARATION_HEAT_DEFAULT,
     ):
         self.phi_rheo = phi_rheo
         self.phi_width = phi_width
@@ -258,6 +269,8 @@ class PhaseParams(eqx.Module):
                 raise ValueError('phi_width must be finite and positive')
         self.rheology = rheo_obj
         self.cmb_from_node_1 = bool(cmb_from_node_1)
+        check_separation_heat(separation_heat)
+        self.separation_heat = separation_heat
 
     @classmethod
     def from_parameters(cls, parameters: Any, **overrides: Any) -> 'PhaseParams':
@@ -312,6 +325,7 @@ class PhaseParams(eqx.Module):
                     parameters.phase_mixed, 'separation_buoyancy', SEPARATION_BUOYANCY_DEFAULT
                 )
             ),
+            'separation_heat': parameters.energy.separation_heat,
             'rheology': getattr(parameters.phase_solid, 'rheology', None),
             'cmb_from_node_1': parameters.boundary_conditions.inner_boundary_condition
             in (2, 3),
@@ -945,17 +959,18 @@ def separation_law(
 
 @jax.jit
 def _flux_between_cells(cells, peak, eos, params, mesh) -> jax.Array:
-    """Separation flux [kg/m^2/s] at the interior faces, 0 with separation off; ``cells`` holds the
-    melt fraction below and above each face and, where the law follows the state, log10 of the
-    solid viscosity."""
+    """Mass flux [kg/m^2/s] and heat flux [W/m^2] of separation at the interior faces, shape
+    ``(2, n_faces)``, 0 with separation off; ``cells`` holds the melt fraction below and above
+    each face and, where the law follows the state, log10 of the solid viscosity."""
     below, above, *solid = cells
-    return jax.lax.cond(
-        params.grav_sep > 0.0,
-        lambda: face_flux(
-            separation_law(eos, params, mesh, *solid), below, above, peak, xp=jnp
-        ),
-        lambda: jnp.zeros(peak.shape),
-    )
+
+    def fluxes():
+        law = separation_law(eos, params, mesh, *solid)
+        flux, melt = face_state(law, below, above, peak, xp=jnp)
+        first, last = heat_of_moving_melt(eos, mesh.P_basic[1:-1], params.separation_heat)
+        return jnp.stack([flux, flux * (first + melt * (last - first))])
+
+    return jax.lax.cond(params.grav_sep > 0.0, fluxes, lambda: jnp.zeros((2, *peak.shape)))
 
 
 _separation_flux = jax.custom_jvp(_flux_between_cells)
@@ -1506,10 +1521,8 @@ def compute_fluxes(
     cell_below = jnp.arange(melt.size - 1)
     cells = [melt[cell_below], melt[cell_below + 1], *solid]
     jgrav = _separation_flux(cells, jax.lax.stop_gradient(peak), eos, params, mesh)
-    mass_flux = jnp.zeros_like(S_basic).at[1:-1].set(jgrav)
-
-    # Add latent heat transport from mass flux
-    heat_flux = heat_flux + mass_flux * phase_basic.latent_heat
+    mass_flux, jgrav_heat = jnp.zeros((2, S_basic.size)).at[:, 1:-1].set(jgrav)
+    heat_flux = heat_flux + jgrav_heat
 
     # Mixing heat flux, Bower et al. (2018) Eq. 9 with T_fus: Jmix = -kappa_c rho L dphi/dr,
     # L = T_fus dS_fus (numpy forms the product, equal to round-off), dphi/dr from cell fractions.

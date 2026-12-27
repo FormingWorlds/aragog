@@ -9,7 +9,8 @@ cell lets in as its crystals leave. So a cell gives away only a phase that it ho
 
 The numpy path (:mod:`aragog.solver.entropy_state`) and the JAX path (:mod:`aragog.jax.phase`) call
 the same functions. A law takes melt fractions of shape ``(m, n_faces)`` and returns the mass
-flux of the melt against the crystals [kg/m^2/s], positive upward, in the same shape.
+flux of the melt against the crystals [kg/m^2/s], positive upward, in the same shape. The heat flux
+is the mass flux times the heat of :func:`heat_of_moving_melt` at the melt fraction that gave it.
 
 References
 ----------
@@ -26,10 +27,89 @@ from typing import Any
 import numpy as np
 import numpy.typing as npt
 
+SEPARATION_HEAT_MODES: tuple[str, str] = ('phase', 'interval')
+SEPARATION_HEAT_DEFAULT: str = 'phase'
 GRID, ROUNDS = 17, 5  # melt fractions per round, rounds: the last spacing is 1.5e-5
 CHECK_GRID = 1025  # evenly spaced melt fractions of the single-peak check
 PEAK_ERROR = 1.0e-6  # accepted error of the flux at the peak, relative to the peak [1]
 HEAT_ERROR = 1.0e-3  # accepted error of the heat flux from the shape of the law [W/m^2]
+
+
+def check_separation_heat(value: Any) -> None:
+    """Raise ``ValueError`` unless ``value`` is one of ``SEPARATION_HEAT_MODES``."""
+    if not (isinstance(value, str) and value in SEPARATION_HEAT_MODES):
+        raise ValueError(
+            f'separation_heat must be one of {SEPARATION_HEAT_MODES}, got {value!r}'
+        )
+
+
+def heat_of_moving_melt(eos: Any, pressure: Any, mode: str) -> tuple[Any, Any]:
+    """Heat that 1 kg of melt carries as it moves against crystals, at both ends of the mush.
+
+    At constant pressure a mush has the temperature ``T = T_s + x D`` and the entropy
+    ``S = S_s + x A`` at the melt fraction ``x``, with ``D = T_l - T_s`` and ``A = S_l - S_s``.
+    To raise ``x`` by ``dx`` takes the heat ``T A dx``. A part of it, ``D dx`` times the heat
+    capacity ``x c_l + (1 - x) c_s``, only warms the melt and the crystals. The rest changes the
+    phase, and this is the heat that moving melt carries::
+
+        L(x) = T(x) A - D (x c_l + (1 - x) c_s) = (1 - x) L(0) + x L(1)
+
+    The enthalpy of a phase is taken as independent of its composition, and ``c_s`` and ``c_l``
+    are those of crystals at the solidus and of melt at the liquidus.
+
+    Parameters
+    ----------
+    eos : EntropyEOS or EntropyEOS_JAX
+        Tables of the solid and of the melt.
+    pressure : array, shape (n_faces,)
+        Pressure [Pa].
+    mode : str
+        ``'phase'`` for ``L(x)``, ``'interval'`` for the heat ``latent_heat(P)`` that melts the
+        whole interval, at every melt fraction, as SPIDER.
+
+    Returns
+    -------
+    first, last : array, shape (n_faces,)
+        ``L(0)`` and ``L(1)`` [J/kg]: the heat of the first melt and of the last crystals.
+    """
+    if mode == 'interval':
+        whole = eos.latent_heat(pressure)
+        return whole, whole
+    at = eos._lookup_at_phase_boundary
+    cold, hot = at('temperature', pressure, 'solid'), at('temperature', pressure, 'melt')
+    gap = eos.liquidus_entropy(pressure) - eos.solidus_entropy(pressure)
+    first = cold * gap - (hot - cold) * at('heat_capacity', pressure, 'solid')
+    last = hot * gap - (hot - cold) * at('heat_capacity', pressure, 'melt')
+    return first, last
+
+
+def check_moving_melt_heat(
+    pressure: npt.NDArray, first: npt.NDArray, last: npt.NDArray
+) -> None:
+    """Raise when the tables leave no heat for the phase change at some melt fraction.
+
+    The heat is linear in the melt fraction, so it is positive in the whole mush exactly when its
+    2 end values are.
+
+    Parameters
+    ----------
+    pressure, first, last : ndarray, shape (n_faces,)
+        Pressure [Pa] and the 2 heats of :func:`heat_of_moving_melt` [J/kg].
+
+    Raises
+    ------
+    ValueError
+        If a heat is 0, negative or not finite.
+    """
+    bad = np.flatnonzero(~((np.minimum(first, last) > 0.0) & np.isfinite(first + last)))
+    if bad.size:
+        k = bad[0]
+        raise ValueError(
+            f'the heat of moving melt must be positive and finite, got {first[k]:.4g} J/kg at the '
+            f'solidus and {last[k]:.4g} J/kg at the liquidus at {pressure[k] / 1e9:.4g} GPa '
+            f'({bad.size} such faces); check the temperature, heat capacity and phase-boundary '
+            'tables'
+        )
 
 
 def peak_melt_fraction(
@@ -74,6 +154,13 @@ def peak_melt_fraction(
 
 
 def face_flux(law: Callable, below: Any, above: Any, peak: Any, xp: Any = np) -> Any:
+    """The mass flux of :func:`face_state` alone [kg/m^2/s]."""
+    return face_state(law, below, above, peak, xp=xp)[0]
+
+
+def face_state(
+    law: Callable, below: Any, above: Any, peak: Any, xp: Any = np
+) -> tuple[Any, Any]:
     """Mass flux between 2 cells: the melt that one cell supplies, as far as the other takes it.
 
     Where the melt is lighter than the crystals the cell below supplies melt and the cell above
@@ -96,13 +183,17 @@ def face_flux(law: Callable, below: Any, above: Any, peak: Any, xp: Any = np) ->
 
     Returns
     -------
-    array, shape (n_faces,)
+    flux : array, shape (n_faces,)
         Mass flux [kg/m^2/s], positive for rising melt; NaN where a melt fraction is NaN.
+    melt_fraction : array, shape (n_faces,)
+        Melt fraction at which the law gives this flux [1]: that of 1 of the cells or the peak.
     """
     rises = law(peak[None])[0] >= 0.0
     supplier, taker = xp.where(rises, below, above), xp.where(rises, above, below)
-    supply, intake = law(xp.stack([xp.minimum(supplier, peak), xp.maximum(taker, peak)]))
-    return xp.where(rises, xp.minimum(supply, intake), xp.maximum(supply, intake))
+    ends = xp.stack([xp.minimum(supplier, peak), xp.maximum(taker, peak)])
+    supply, intake = law(ends)
+    flux = xp.where(rises, xp.minimum(supply, intake), xp.maximum(supply, intake))
+    return flux, xp.where(flux == supply, *ends)
 
 
 def check_single_peak(law: Callable, pressure: npt.NDArray, latent_heat: npt.NDArray) -> None:

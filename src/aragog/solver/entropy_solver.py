@@ -67,7 +67,12 @@ from aragog.eos.entropy import EntropyEOS
 from aragog.eos.entropy_phase import EntropyPhaseEvaluator
 from aragog.parser import Parameters, read_structure_file
 from aragog.rheology import R_GAS as _R_GAS
-from aragog.separation import check_no_missing_phase, check_single_peak
+from aragog.separation import (
+    check_moving_melt_heat,
+    check_no_missing_phase,
+    check_single_peak,
+    heat_of_moving_melt,
+)
 from aragog.solver.boundary import BoundaryConditions
 from aragog.solver.cvode import CVODE as _cvode
 from aragog.solver.cvode import IMPORT_ERROR as _CVODE_IMPORT_ERROR
@@ -2097,23 +2102,27 @@ class EntropySolver:
             )
 
     def _check_jax_factory_width(self, candidate) -> None:
-        """Check the onset law and CMB rule against the state used by NumPy."""
+        """Check the onset law, the CMB rule and the heat of the separation flux against the state
+        used by NumPy."""
         params = getattr(candidate, 'phase_params', candidate)
         if params is None:
             return
         if hasattr(self, '_inner_bc_kind'):
             width = self.state._mlt_switch_width
             threshold = self.state._convective_threshold
+            heat = self.state._separation_heat
             inner_bc = self._inner_bc_kind
             copy_cmb = self.state._cmb_from_node_1
         else:  # A factory can be registered before initialize().
             width = self.parameters.energy.mlt_switch_width
             threshold = self.parameters.energy.convective_threshold
+            heat = self.parameters.energy.separation_heat
             inner_bc = self.parameters.boundary_conditions.inner_boundary_condition
             copy_cmb = inner_bc in (2, 3)
         for name, expected in (
             ('mlt_switch_width', width),
             ('convective_threshold', threshold),
+            ('separation_heat', heat),
         ):
             actual = getattr(params, name, None)
             if actual is not None and actual != expected:
@@ -2431,6 +2440,7 @@ class EntropySolver:
             cmb_from_node_1=self.parameters.boundary_conditions.inner_boundary_condition
             in (2, 3),
             phase_smoothing=getattr(energy, 'phase_smoothing', 'tanh'),
+            separation_heat=energy.separation_heat,
         )
         self._mass_flat = self.state.cell_density * self._volume_flat  # [kg] of each cell
         # Store radionuclide data for the state's heating computation.
@@ -2474,7 +2484,8 @@ class EntropySolver:
         self._dSdr_ref = self._S_ref / self._r_ref  # [J/kg/K/m]
 
     def _check_separation_law(self, eta_solid: npt.NDArray | None = None) -> None:
-        """Refuse a separation flux that has more than 1 peak in the melt fraction.
+        """Refuse a separation flux that has more than 1 peak in the melt fraction, or tables that
+        leave no heat for the phase change.
 
         ``initialize`` checks the law of the tables at the configured viscosities. With solid
         rheology and ``separation_viscosity = 'mixture'`` the law follows the solid viscosity of
@@ -2492,7 +2503,8 @@ class EntropySolver:
         Raises
         ------
         ValueError
-            From :func:`aragog.separation.check_single_peak`; with the mixture drag also for a
+            From :func:`aragog.separation.check_moving_melt_heat` and
+            :func:`aragog.separation.check_single_peak`; with the mixture drag also for a
             transition width that is below 0.002 or not finite, for a configured solid viscosity
             that is not finite and positive, and for a state or a setting outside the limits above.
         """
@@ -2528,9 +2540,9 @@ class EntropySolver:
                 f'solid rheology, got {phase._phi_rheo}'
             )
         pressure = self._P_basic_flat[1:-1]
-        check_single_peak(
-            self.state.separation_law(), pressure, np.ravel(phase._eos.latent_heat(pressure))
-        )
+        heat = heat_of_moving_melt(phase._eos, pressure, self.state._separation_heat)
+        check_moving_melt_heat(pressure, *heat)
+        check_single_peak(self.state.separation_law(), pressure, np.maximum(*heat))
 
     def _validate_rheology_setup(self) -> None:
         """Validate static mesh and parameter invariants once at solver setup."""

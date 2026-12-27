@@ -10,6 +10,8 @@ import attrs
 import numpy as np
 import numpy.typing as npt
 
+from aragog.separation import SEPARATION_HEAT_DEFAULT, check_separation_heat
+
 logger: logging.Logger = logging.getLogger('fwl.' + __name__)
 
 # Minimum drive gradient and kappa_h floor band [J/kg/K/m]; single-sourced
@@ -140,6 +142,12 @@ class EnergyConfig:
         ``'tanh'`` (SPIDER parity, production default) or
         ``'cubic_hermite'`` (parameter-free fallback for residual
         EOS-mismatch cases).
+    separation_heat : str
+        Heat that 1 kg of melt carries as it moves against crystals. ``'phase'`` (default): the
+        heat of the phase change at the melt fraction of the face
+        (:func:`aragog.separation.heat_of_moving_melt`). ``'interval'``: the heat that melts the
+        whole interval, which includes the warming of crystals and melt from solidus to
+        liquidus; for a comparison with SPIDER or to repeat a run made with it.
     solver_method : str
         ODE integrator: ``'cvode'`` (SUNDIALS via sundials4py,
         production default), ``'radau'`` (scipy implicit Runge-Kutta),
@@ -257,6 +265,10 @@ class EnergyConfig:
         ),
     )
     phase_smoothing: str = 'tanh'
+    separation_heat: str = attrs.field(
+        default=SEPARATION_HEAT_DEFAULT,
+        validator=lambda _inst, _attr, value: check_separation_heat(value),
+    )
     solver_method: str = 'cvode'
     use_jax_jacobian: bool = True
     phi_step_cap: float | None = None

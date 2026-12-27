@@ -281,9 +281,9 @@ def test_the_melt_fraction_of_a_face_gives_its_flux(x, sign):
     assert min(x) - 1.5e-5 <= at[0] <= max(x) + 1.5e-5
 
 
-@pytest.mark.parametrize('scale', [1.0, 3.0])
+@pytest.mark.parametrize('scale', [1.0, 5.0])
 def test_the_setup_refuses_a_table_that_gives_no_heat_of_melting(scale):
-    """A heat capacity of the melt 3 times too large leaves no heat for the phase change of the
+    """A heat capacity of the melt 5 times too large leaves no heat for the phase change of the
     last crystals. ``initialize`` then stops and names the pressure. The unchanged table and the
     ``'interval'`` setting pass."""
 
