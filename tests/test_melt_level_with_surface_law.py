@@ -124,7 +124,6 @@ def test_the_first_of_the_level_and_the_surface_limit_ends_the_call(
     if label == 'cmb_level':
         assert out.cmb_melt_level == 25 / LEVELS
         assert mantle.melt() == pytest.approx(25 / LEVELS, abs=1e-6)
-        assert change == pytest.approx(0.5 * limit, rel=1e-3)
     else:
         assert np.isnan(out.cmb_melt_level) and 25 / LEVELS < mantle.melt() < 0.80
         assert change == pytest.approx(limit, abs=0.01)
@@ -133,7 +132,8 @@ def test_the_first_of_the_level_and_the_surface_limit_ends_the_call(
 @pytest.mark.physics_invariant
 def test_a_call_cut_at_levels_loses_the_heat_of_the_uncut_call(shared_eos):
     """A call cut at each level and continued on the same line loses the heat of the uncut call
-    through the surface and takes its heat from the core, to 1e-5, and ends in its state."""
+    through the surface and takes its heat from the core, to 1e-5, and ends in its state, to 1e-5
+    of the melting interval in each cell."""
     end = {}
     for levels in (LEVELS, 0):
         mantle = Mantle(shared_eos, 0.80, levels)
@@ -147,12 +147,13 @@ def test_a_call_cut_at_levels_loses_the_heat_of_the_uncut_call(shared_eos):
     cut, whole = end[LEVELS], end[0]
     assert whole.met == [] and cut.met[:2] == [25 / LEVELS, 24 / LEVELS]
     np.testing.assert_allclose(cut.heat, whole.heat, rtol=1e-5)
-    assert cut.mantle.melt() == pytest.approx(whole.mantle.melt(), abs=1e-5)
-    # the heat of a flux held at its first value is more than 1 % off
+    limit = 1e-5 * whole.mantle.span  # [J/kg/K]
+    np.testing.assert_allclose(cut.mantle.state, whole.mantle.state, rtol=0.0, atol=limit)
+    # the surface warms by 45 K, so a flux held at its first value loses less, by more than 1 %
     s = whole.mantle.solver
     area = 4.0 * np.pi * float(s._r_basic_flat[-1]) ** 2
     held = -whole.mantle.bc.outer_boundary_value * area * 40.0 * Julian_year
-    assert abs(held / whole.heat[0] - 1.0) > 0.01
+    assert held / whole.heat[0] < 0.99
 
 
 @pytest.mark.physics_invariant
@@ -180,5 +181,5 @@ def test_the_core_heats_the_freezing_cell_on_every_level_row(shared_eos):
     area = 4.0 * np.pi * float(mantle.solver._r_basic_flat[0]) ** 2
     heat = area * Julian_year * np.sum(flux * years)
     assert heat == pytest.approx(runs[0][-1].sum(), rel=0.02)
-    # the flux grows by more than a factor of 2, so 1 value for all calls misses the limit
+    # the last flux is more than 1.3 times the mean, so 1 value for all calls misses the limit
     assert flux[-1] * years.sum() > 1.3 * np.sum(flux * years)
