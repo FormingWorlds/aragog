@@ -744,7 +744,9 @@ $$
 
 The test computes this integral from the temperature table, without the solver.
 
-**Why it matters.** These states show how the heat flow out of the core changes while the base of the mantle freezes.
+**Why it matters.** The levels decide at which times a run gives a state while the base of its mantle freezes.
+In a run with heat flow out of the core, these states show how that heat flow changes during the freezing.
+Here the cooling of the lowest cell is prescribed, so the check tests the times alone.
 
 ![Melt fraction of the lowest cell against time at the end of each call, with the closed form, and the relative error of the times](../assets/validation/cmb_transition_levels.svg#only-light){ width="70%" }
 ![Melt fraction of the lowest cell against time at the end of each call, with the closed form, and the relative error of the times](../assets/validation/cmb_transition_levels_dark.svg#only-dark){ width="70%" }

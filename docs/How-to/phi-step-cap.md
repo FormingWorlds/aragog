@@ -133,7 +133,7 @@ The [validation case](../Validation/numerics.md#steps-after-a-sudden-change-of-t
 
 ## Runnable example: 1 state per melt level of the lowest cell
 
-`energy.cmb_transition_levels = n` ends a call each time the lowest cell has frozen by another $1/n$ of its melting interval ([how it works](../Explanations/phi_step_cap_rationale.md#melt-levels-of-the-lowest-cell)).
+`energy.cmb_transition_levels = n` ends a call when the freezing lowest cell reaches the next of $n + 1$ melt levels, $1/n$ of its melting interval apart ([how it works](../Explanations/phi_step_cap_rationale.md#melt-levels-of-the-lowest-cell)).
 Use it when you study how the base of the mantle freezes, because one long call can pass over this time.
 The script cools a 12-node mantle by $3 \times 10^5\ \mathrm{W\,m^{-2}}$ through its surface.
 It starts each call from the end of the one before and asks each time for the whole rest of the $25\,000\ \mathrm{yr}$:
@@ -194,7 +194,8 @@ With the [CI test tables](../Reference/data.md) in `ARAGOG_TEST_EOS_DIR` it prin
   25000 yr  level nan  lowest cell 5150 K
 ```
 
-Each call ends at the next level, so the states lie closer in time when the cell freezes faster.
+The first call ends at the liquidus.
+The next levels are $1/n$ apart in melt fraction, so the states lie closer in time when the cell freezes faster.
 The last call reaches the end of the run before the next level, so its level is `nan`.
 A larger $n$ gives more states, and each one costs a restart of the integrator.
 

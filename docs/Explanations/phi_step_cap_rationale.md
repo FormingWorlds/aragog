@@ -181,8 +181,8 @@ There the run also takes 9.7 % more steps.
 ## Melt levels of the lowest cell
 
 How can a caller get states inside the time in which the base of the mantle freezes, when 1 call can jump over all of it?
-With `energy.cmb_transition_levels = n` a call ends at the exact time at which the melt fraction of the lowest cell reaches the next of $n + 1$ equally spaced levels.
-The caller then has 1 state per level and starts the next call from it.
+With `energy.cmb_transition_levels = n` a call ends when the melt fraction of the lowest cell reaches the next of $n + 1$ equally spaced levels.
+The caller starts the next call from this state and so follows the freezing in small parts.
 
 The melt fraction of the lowest cell, $x$, is linear in entropy between the solidus and the liquidus:
 
@@ -210,11 +210,12 @@ The next call starts at 0.5625 and ends at $17/32$ at the latest.
 
 What the caller can rely on:
 
-- The end is exact. The root comes from the trajectory of the integrator, and the solver raises an error when the state is more than $10^{-3}$ of an interval from the level.
+- The end lies on the level. The root comes from the trajectory of the integrator, and the solver raises an error when the state is more than $10^{-3}$ of an interval from the level.
 - `SolverOutput.dt_actual` is then shorter than the time asked for, and `SolverOutput.cmb_melt_level` holds the level. It is NaN when the call ended in another way.
-- The step caps and the EOS floor stay active. The first one reached ends the call.
-- A cell that melts again passes the levels without a stop.
-- A call that reaches no level has the same steps and the same result as with `cmb_transition_levels = 0`.
+- The step caps and the EOS floor stay active. The first one reached ends the call. When a cap and a level come closer together than the integrator resolves in time, the output names the level that the cell has reached.
+- A call that ends at most half an interval above a level, at a step cap or at the time asked for, makes the next call pass this level. Neighbouring states are then up to $3/(2n)$ apart.
+- A cell that melts passes the levels without a stop. When it freezes again, it meets them again.
+- A call that runs to the time asked for before it reaches a level has the same steps and the same result as with `cmb_transition_levels = 0`.
 
 The levels say how far the lowest cell has frozen. The solver sets no time at which the mantle closes off the core, because no source gives the melt fraction for it.
 
