@@ -10,6 +10,7 @@ from __future__ import annotations
 import netCDF4
 import numpy as np
 import pytest
+from scipy.constants import Julian_year
 from scipy.integrate import cumulative_trapezoid
 
 import aragog.solver.entropy_solver as es
@@ -79,7 +80,7 @@ def _cooling_mantle(eos, start, end, levels=32, method='cvode', sign=-1.0, **ene
     P = s._P_stag_flat[:1]
     S_sol, S_liq = (float(f(P)[0]) for f in (eos.solidus_entropy, eos.liquidus_entropy))
     T_liq = float(eos.temperature(P, np.array([S_liq])).item())
-    power = sign * T_liq * (S_liq - S_sol) / (FREEZING * es.SECS_PER_YEAR)
+    power = sign * T_liq * (S_liq - S_sol) / (FREEZING * Julian_year)
     s.parameters.energy.tidal_array[0] = power
     s.initialize()
     s.set_initial_entropy(np.full(s._n_stag, S_sol + start * (S_liq - S_sol)))
@@ -168,20 +169,62 @@ def test_the_first_stop_ends_the_call(shared_eos, cap, label):
 @pytest.mark.parametrize(
     ('share', 'named'), [(0.99, False), (1.0 - 1e-6, True), (1.0 + 1e-6, True)]
 )
-def test_a_cap_and_a_level_at_the_same_time(shared_eos, method, share, named):
-    """At 1e9 yr the integrators do not resolve which of 2 stops 2e-5 yr apart comes first. A cap
-    at this distance before or after the level gives the level that the lowest cell has reached; a
-    cap at 0.99 of the way to it gives none."""
+def test_a_cap_next_to_a_level(shared_eos, method, share, named):
+    """A cap at 1e-6 of the distance before or after the level gives the level; a cap at 0.99 of
+    the way to it gives none."""
     s, S_sol, S_liq, _ = _cooling_mantle(shared_eos, 0.80, 60.0, method=method)
     s.parameters.energy.entropy_step_cap = share * (0.80 - 25 / 32) * (S_liq - S_sol)
-    s.parameters.solver.start_time, s.parameters.solver.end_time = 1.0e9, 1.0e9 + 60.0
-    s.initialize()
-    s.set_initial_entropy(s._S0)
     s.solve()
     out = s.get_state()
     x_end = (out.S_final[0] - S_sol) / (S_liq - S_sol)
     assert x_end == pytest.approx(0.80 - min(share, 1.0) * (0.80 - 25 / 32), abs=1e-6)
     np.testing.assert_equal(out.cmb_melt_level, 25 / 32 if named else np.nan)
+
+
+def _roots_named(monkeypatch, name, shift=0.0):
+    """Make the root function call every stop ``name`` and look for the level ``shift`` intervals
+    lower: the name of the last evaluation can belong to a stop that did not end the call."""
+
+    class Root(es._PhiCapRootFunction):
+        def __init__(self, **kw):
+            kw['melt_level_entropy'] -= shift * kw['melt_level_scale']
+            super().__init__(**kw)
+
+        def evaluate(self, t, y, g, userdata=None):
+            flag = super().evaluate(t, y, g, userdata)
+            self.binding_cap = name
+            return flag
+
+    monkeypatch.setattr(es, '_PhiCapRootFunction', Root)
+
+
+@pytest.mark.parametrize('name', ['cmb_level', 'entropy', None])
+def test_a_cap_before_the_level_is_no_error_whatever_its_name(shared_eos, monkeypatch, name):
+    """A call that ends at a cap at 0.99 of the way to the level keeps its result and names no
+    level, also when the last evaluation of the root names the level."""
+    _roots_named(monkeypatch, name)
+    s, S_sol, S_liq, _ = _cooling_mantle(shared_eos, 0.80, 60.0)
+    s.parameters.energy.entropy_step_cap = 0.99 * (0.80 - 25 / 32) * (S_liq - S_sol)
+    s.solve()
+    out = s.get_state()
+    assert out.status == 0 and np.isnan(out.cmb_melt_level)
+    assert (out.S_final[0] - S_sol) / (S_liq - S_sol) > 25 / 32
+
+
+@pytest.mark.parametrize('name', ['cmb_level', 'entropy', None])
+def test_a_missed_level_is_an_error_whatever_its_name(shared_eos, monkeypatch, name):
+    """A call that ends 0.002 of an interval below its level raises and gives the solution of the
+    call start back; one that ends 0.0005 below it names the level."""
+    _roots_named(monkeypatch, name, shift=5e-4)
+    s, *_ = _cooling_mantle(shared_eos, 0.80, 60.0)
+    s.solve()
+    first = s._solution
+    assert s.get_state().cmb_melt_level == 25 / 32
+    _roots_named(monkeypatch, name, shift=2e-3)
+    s.set_initial_entropy(s._S0)
+    with pytest.raises(RuntimeError, match='melt level of the lowest cell'):
+        s.solve()
+    assert s._solution is first
 
 
 @pytest.mark.parametrize('method', ['radau', 'bdf'])
@@ -200,16 +243,20 @@ def test_the_scipy_integrators_end_at_the_same_level_and_time(shared_eos, method
     assert out.dt_actual == pytest.approx(cvode.dt_actual, rel=1e-4)
 
 
-def test_a_repeated_call_ends_at_the_level_too(shared_eos, monkeypatch):
+@pytest.mark.parametrize('share', [None, 0.5])
+def test_a_repeated_call_names_its_own_level(shared_eos, monkeypatch, share):
     """When the ledger of the core boundary refuses the first attempt, the repeat at the tighter
-    tolerance ends at the same level."""
+    tolerance ends at the same level; a repeat that ends at a cap halfway names no level."""
     s, S_sol, S_liq, _ = _cooling_mantle(shared_eos, 0.80, 60.0)
     real, tried = s._compute_step_energy_integrals, []
+    distance = (0.80 - 25 / 32) * (S_liq - S_sol)
 
     def refuse_once(quad=None):
         tried.append(s.parameters.solver.rtol)
         s.cmb_ledger = {'r': 0.0, 'bound': 1.0, 'rel': 0.0, 'excluded': False}
         if len(tried) == 1:
+            if share:
+                s.parameters.energy.entropy_step_cap = share * distance
             raise es.CMBLedgerMissError('refused by the test')
         return real(quad)
 
@@ -217,8 +264,21 @@ def test_a_repeated_call_ends_at_the_level_too(shared_eos, monkeypatch):
     s.solve()
     out = s.get_state()
     assert len(tried) == 2 and tried[1] < tried[0]
-    assert s._solution.cmb_ledger_repeat and out.cmb_melt_level == 25 / 32
-    assert (out.S_final[0] - S_sol) / (S_liq - S_sol) == pytest.approx(25 / 32, abs=1e-6)
+    assert s._solution.cmb_ledger_repeat
+    np.testing.assert_equal(out.cmb_melt_level, np.nan if share else 25 / 32)
+    x_end = 0.80 - (share or 1.0) * (0.80 - 25 / 32)
+    assert (out.S_final[0] - S_sol) / (S_liq - S_sol) == pytest.approx(x_end, abs=1e-6)
+
+
+def test_a_refused_call_after_a_level_names_no_level(shared_eos):
+    """A call refused for the EOS floor does not advance and does not keep the level at which the
+    call before it ended."""
+    s, *_ = _cooling_mantle(shared_eos, 0.80, 60.0)
+    s.solve()
+    assert s.get_state().cmb_melt_level == 25 / 32
+    s.solve(_floor_discard='refused for the test')
+    out = s.get_state()
+    assert out.dt_actual == 0.0 and np.isnan(out.cmb_melt_level)
 
 
 def test_a_failed_call_names_no_level(shared_eos):
@@ -290,7 +350,7 @@ def test_the_times_of_the_levels_against_the_closed_form(shared_eos, validation_
         """Time [yr] at which the cell reaches the entropies ``S``."""
         path = np.linspace(S_start, S_sol - 0.05 * span, 40001)
         T = shared_eos.temperature(np.full(path.size, P[0]), path)
-        t = cumulative_trapezoid(T, S_start - path, initial=0.0) / -power / es.SECS_PER_YEAR
+        t = cumulative_trapezoid(T, S_start - path, initial=0.0) / -power / Julian_year
         return np.interp(-np.asarray(S), -path, t)
 
     levels, times, reached = [], [], []
@@ -309,7 +369,7 @@ def test_the_times_of_the_levels_against_the_closed_form(shared_eos, validation_
     np.testing.assert_allclose(times, expected, rtol=1e-3)
     # the start temperature held constant misses by more than 3 tolerances
     T_start = float(shared_eos.temperature(P, np.array([S_start])).item())
-    constant = (S_start - S_levels) * T_start / -power / es.SECS_PER_YEAR
+    constant = (S_start - S_levels) * T_start / -power / Julian_year
     assert np.abs(constant / expected - 1.0).max() > 3e-3
     # a level taken at the pressure of the core boundary would miss the limit on the melt fraction
     S_core = float(shared_eos.solidus_entropy(s._P_basic_flat[:1])[0])
