@@ -7,6 +7,7 @@ follows from the melting interval of the tables, so that the times hold for any 
 
 from __future__ import annotations
 
+import netCDF4
 import numpy as np
 import pytest
 from scipy.integrate import cumulative_trapezoid
@@ -20,12 +21,12 @@ from .test_phi_step_cap_armed_smoke import needs_eos
 
 pytestmark = [
     pytest.mark.smoke,
+    pytest.mark.timeout(300),
     needs_eos,
     pytest.mark.skipif(not es._CVODE_AVAILABLE, reason='sundials4py CVODE not installed'),
 ]
 
 FREEZING = 1.0e3  # time [yr] of the lowest cell from liquidus to solidus, at its liquidus T
-YEAR = 365.25 * 86400.0  # [s]
 
 
 @pytest.fixture(scope='module')
@@ -78,7 +79,7 @@ def _cooling_mantle(eos, start, end, levels=32, method='cvode', sign=-1.0, **ene
     P = s._P_stag_flat[:1]
     S_sol, S_liq = (float(f(P)[0]) for f in (eos.solidus_entropy, eos.liquidus_entropy))
     T_liq = float(eos.temperature(P, np.array([S_liq])).item())
-    power = sign * T_liq * (S_liq - S_sol) / (FREEZING * YEAR)
+    power = sign * T_liq * (S_liq - S_sol) / (FREEZING * es.SECS_PER_YEAR)
     s.parameters.energy.tidal_array[0] = power
     s.initialize()
     s.set_initial_entropy(np.full(s._n_stag, S_sol + start * (S_liq - S_sol)))
@@ -89,16 +90,20 @@ def _cooling_mantle(eos, start, end, levels=32, method='cvode', sign=-1.0, **ene
     ('start', 'level', 'end'), [(1.03, 1.0, 60.0), (0.80, 25 / 32, 60.0), (0.02, 0.0, 30.0)]
 )
 def test_a_call_ends_where_the_lowest_cell_reaches_its_next_melt_level(
-    shared_eos, start, level, end
+    shared_eos, tmp_path, start, level, end
 ):
     """From above the liquidus, inside the transition and just above the solidus, the call ends
-    early, at the first of the 33 levels below its start and nowhere else."""
+    early, at the first of the 33 levels below its start and nowhere else; the snapshot file has
+    the level."""
     s, S_sol, S_liq, _ = _cooling_mantle(shared_eos, start, end)
     s.solve()
     out = s.get_state()
     assert out.status == 0 and 0.0 < out.dt_actual < 0.9 * end
     assert (out.S_final[0] - S_sol) / (S_liq - S_sol) == pytest.approx(level, abs=1e-6)
     assert out.cmb_melt_level == level
+    out.to_netcdf(tmp_path / 'end.nc')
+    with netCDF4.Dataset(tmp_path / 'end.nc') as ds:
+        assert ds['cmb_melt_level'][...].item() == level
 
 
 def test_a_call_that_reaches_no_level_equals_the_call_without_levels(shared_eos):
@@ -157,6 +162,26 @@ def test_the_first_stop_ends_the_call(shared_eos, cap, label):
         assert sol.cap_value == pytest.approx(out.S_final[0], rel=1e-6)
     else:
         assert np.isnan(out.cmb_melt_level) and 25 / 32 < x_end < 0.80
+
+
+@pytest.mark.parametrize('method', ['cvode', 'radau', 'bdf'])
+@pytest.mark.parametrize(
+    ('share', 'named'), [(0.99, False), (1.0 - 1e-6, True), (1.0 + 1e-6, True)]
+)
+def test_a_cap_and_a_level_at_the_same_time(shared_eos, method, share, named):
+    """At 1e9 yr the integrators do not resolve which of 2 stops 2e-5 yr apart comes first. A cap
+    at this distance before or after the level gives the level that the lowest cell has reached; a
+    cap at 0.99 of the way to it gives none."""
+    s, S_sol, S_liq, _ = _cooling_mantle(shared_eos, 0.80, 60.0, method=method)
+    s.parameters.energy.entropy_step_cap = share * (0.80 - 25 / 32) * (S_liq - S_sol)
+    s.parameters.solver.start_time, s.parameters.solver.end_time = 1.0e9, 1.0e9 + 60.0
+    s.initialize()
+    s.set_initial_entropy(s._S0)
+    s.solve()
+    out = s.get_state()
+    x_end = (out.S_final[0] - S_sol) / (S_liq - S_sol)
+    assert x_end == pytest.approx(0.80 - min(share, 1.0) * (0.80 - 25 / 32), abs=1e-6)
+    np.testing.assert_equal(out.cmb_melt_level, 25 / 32 if named else np.nan)
 
 
 @pytest.mark.parametrize('method', ['radau', 'bdf'])
@@ -227,15 +252,17 @@ def test_the_parts_of_a_cut_call_add_up_to_the_uncut_call(shared_eos):
         s.initialize()
         s.set_initial_entropy(s._S0)
         heat, met = np.zeros(2), []
-        while True:
+        for _ in range(20):
             s.solve()
             out = s.get_state()
+            assert out.status == 0 and out.dt_actual > 0.0
             heat += out.step_dE_F_int_J, out.step_dE_F_cmb_J
             if out.time >= 400.0 - 1e-6:
                 return s, out.S_final, heat, met
             met.append(out.cmb_melt_level)
             s.parameters.solver.start_time = out.time
             s.set_initial_entropy(out.S_final)
+        pytest.fail('the calls do not reach 400 yr')
 
     s, S_cut, heat_cut, met = run(200)
     whole, S_whole, heat_whole, none_met = run(0)
@@ -263,7 +290,7 @@ def test_the_times_of_the_levels_against_the_closed_form(shared_eos, validation_
         """Time [yr] at which the cell reaches the entropies ``S``."""
         path = np.linspace(S_start, S_sol - 0.05 * span, 40001)
         T = shared_eos.temperature(np.full(path.size, P[0]), path)
-        t = cumulative_trapezoid(T, S_start - path, initial=0.0) / -power / YEAR
+        t = cumulative_trapezoid(T, S_start - path, initial=0.0) / -power / es.SECS_PER_YEAR
         return np.interp(-np.asarray(S), -path, t)
 
     levels, times, reached = [], [], []
@@ -282,7 +309,7 @@ def test_the_times_of_the_levels_against_the_closed_form(shared_eos, validation_
     np.testing.assert_allclose(times, expected, rtol=1e-3)
     # the start temperature held constant misses by more than 3 tolerances
     T_start = float(shared_eos.temperature(P, np.array([S_start])).item())
-    constant = (S_start - S_levels) * T_start / -power / YEAR
+    constant = (S_start - S_levels) * T_start / -power / es.SECS_PER_YEAR
     assert np.abs(constant / expected - 1.0).max() > 3e-3
     # a level taken at the pressure of the core boundary would miss the limit on the melt fraction
     S_core = float(shared_eos.solidus_entropy(s._P_basic_flat[:1])[0])
