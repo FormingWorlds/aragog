@@ -109,25 +109,28 @@ def test_the_banded_jacobian_holds_the_slope(tables, dT):
 @pytest.mark.parametrize('path', PATHS)
 def test_a_call_refuses_a_law_that_changed_to_an_invalid_one(tables, path):
     """The caller sets the law between calls, so each call checks it again: a slope below 0, a
-    slope without its temperature, and a cap that is no number are refused."""
+    slope without its temperature or without a finite flux, a cap that is no number, and a cap on
+    the gradient core are refused."""
     column = Column(tables, path=path)
     T = column.layer(2000.0)
     with pytest.raises(ValueError, match='surface_flux_slope must be'):
         column.call(T, F, 10.0, -1.0, 2000.0)
     with pytest.raises(ValueError, match='set together'):
         column.call(T, F, 10.0, 1.0, None)
+    for flux in (np.nan, np.inf):
+        with pytest.raises(ValueError, match='outer_boundary_value must be finite'):
+            column.call(T, flux, 10.0, 1.0, 2000.0)
     column.energy.surface_temperature_step_cap = float('nan')
     with pytest.raises(ValueError, match='surface_temperature_step_cap'):
+        column.call(T, F, 10.0)
+    # the gradient core holds entropy gradients in its state
+    column.energy.surface_temperature_step_cap, column.solver._core_bc = 30.0, 'gradient'
+    with pytest.raises(ValueError, match='surface_temperature_step_cap needs'):
         column.call(T, F, 10.0)
 
 
 @needs_cvode
-@pytest.mark.parametrize(
-    'law',
-    [(F, 9.0, 2000.0), (F, 7.0, 1999.0), (-F, 7.0, 2000.0)],
-    ids=['slope', 'T_ref', 'flux'],
-)
-def test_a_jax_right_hand_side_of_an_older_law_ends_the_call(tables, law):
+def test_a_jax_right_hand_side_of_an_older_law_ends_the_call(tables):
     """A factory that keeps the law of an earlier call is refused, not integrated: an old slope,
     an old reference temperature and an old flux value."""
     column = Column(tables, path='jax')
@@ -140,11 +143,11 @@ def test_a_jax_right_hand_side_of_an_older_law_ends_the_call(tables, law):
     column.solver.set_jax_cvode_factory(stale)
     column.call(T, F, 10.0, 7.0, 2000.0)
     accepted, state = column.solver.solution, column.solver.solution.y.copy()
-    flux, slope, T_ref = law
-    with pytest.raises(ValueError, match='surface_flux_slope'):
-        column.call(T, flux, 10.0, slope, T_ref)
-    assert column.solver.solution is accepted
-    np.testing.assert_array_equal(accepted.y, state)
+    for flux, slope, T_ref in ((F, 9.0, 2000.0), (F, 7.0, 1999.0), (-F, 7.0, 2000.0)):
+        with pytest.raises(ValueError, match='surface_flux_slope'):
+            column.call(T, flux, 10.0, slope, T_ref)
+        assert column.solver.solution is accepted
+        np.testing.assert_array_equal(accepted.y, state)
 
 
 @pytest.mark.parametrize('kind', [np.float32, np.float16])
@@ -183,40 +186,47 @@ def test_the_cap_ends_the_call_where_the_surface_has_changed_by_it(
     assert short.dt_actual == pytest.approx(whole / 6.0, rel=1e-12)
 
 
-@needs_cvode
-@pytest.mark.parametrize('late', [None, 30.0], ids=['no_root', 'root_of_another_cap'])
-def test_a_call_that_passes_the_cap_is_refused(tables, monkeypatch, late):
-    """The end state is checked against the cap: where the stop is missed, or another cap stops the
-    call ``late`` [K] after it, the call ends in an error and not in a step that is too long."""
+@pytest.mark.parametrize(
+    'late, label',
+    [(None, 'phi'), (30.0, 'phi'), (30.0, None)],
+    ids=['no_root', 'root_of_another_cap', 'failed_lookup'],
+)
+@pytest.mark.parametrize('method', [*METHODS, 'bdf'])
+def test_a_call_that_passes_the_cap_is_refused(tables, monkeypatch, method, late, label):
+    """The end state is checked against the cap: where the stop is missed, or a stop with another
+    ``label`` ends the call ``late`` [K] after it, the call ends in an error in each method."""
     column = Column(tables)
+    column.energy.solver_method = method
     column.energy.surface_temperature_step_cap = 30.0
     whole = 90.0 * column.C[-1] / F / YEAR
     column.call(column.layer(2000.0), F, whole / 6.0)
     accepted = column.solver.solution
-    margin = es._PhiCapRootFunction.evaluate
+    margin, make = es._PhiCapRootFunction.evaluate, es._phi_cap_event_factory
 
-    def missed(self, t, y, g, userdata=None):
+    def moved(g):
+        return 1.0 if late is None else g + late
+
+    def root(self, t, y, g, userdata=None):
         margin(self, t, y, g)
-        g[0] = 1.0 if late is None else g[0] + late
-        self.binding_cap = 'phi'
+        g[0], self.binding_cap = moved(g[0]), label
         return 0
 
-    monkeypatch.setattr(es._PhiCapRootFunction, 'evaluate', missed)
+    def factory(**kw):
+        made = make(**kw)
+
+        def event(t, y):
+            event.binding_cap = label
+            return moved(made(t, y))
+
+        event.terminal, event.direction = made.terminal, made.direction
+        return event
+
+    monkeypatch.setattr(es._PhiCapRootFunction, 'evaluate', root)
+    monkeypatch.setattr(es, '_phi_cap_event_factory', factory)
     with pytest.raises(es.SurfaceChangeError, match='surface_temperature_step_cap'):
         column.call(column.layer(2000.0), F, whole)
     assert column.solver.solution is accepted
     assert column.call(column.layer(2000.0), F, whole / 6.0).dt_actual > 0.0
-
-
-def test_the_cap_needs_the_entropies_of_the_cells(tables):
-    """The gradient core holds entropy gradients in its state, so the cap is refused there."""
-    column = Column(tables)
-    column.energy.surface_temperature_step_cap = 30.0
-    column.solver._core_bc = 'gradient'
-    with pytest.raises(ValueError, match='surface_temperature_step_cap'):
-        column.call(column.layer(2000.0), F, 1.0)
-    column.solver._core_bc = 'quasi_steady'
-    assert column.call(column.layer(2000.0), F, 1.0).dt_actual == pytest.approx(1.0)
 
 
 @pytest.mark.parametrize('method', METHODS)
@@ -251,6 +261,21 @@ def test_a_stop_that_takes_no_time_is_refused(tables, method, cell_cap, floor):
     with pytest.raises(es.SurfaceChangeError, match='surface_temperature_step_cap .* no time'):
         column.call(column.layer(2000.0), F, 1.0, start=1.0e10)
     assert column.solver.solution is accepted
+
+
+@needs_cvode
+def test_a_stop_far_past_the_cap_is_refused(tables):
+    """At 1e10 yr a layer of 1 m changes by 3.8 K in 5 units of the last digit of the age. The stop
+    of this cap then comes 40 % too late, which is no use of the cap. Within 5 % a stop passes."""
+    column = Column(tables, depth=1.0, rtol=1e-8)
+    in_1_unit = F * np.spacing(1.0e10) * YEAR / column.C[-1]  # [K]
+    column.energy.surface_temperature_step_cap = 50.0 * in_1_unit
+    column.call(column.layer(2000.0), F, 100.0, start=1.0e10)
+    assert column.solver.solution.cap_label == 'surface'
+    assert 1.001 < (2000.0 - column.T[-1]) / (50.0 * in_1_unit) < 1.05
+    column.energy.surface_temperature_step_cap = 5.0 * in_1_unit
+    with pytest.raises(es.SurfaceChangeError, match='the surface changed by .* in 1 call'):
+        column.call(column.layer(2000.0), F, 10.0, start=1.0e10)
 
 
 @pytest.mark.parametrize(

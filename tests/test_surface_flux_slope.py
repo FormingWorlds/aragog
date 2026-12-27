@@ -215,16 +215,19 @@ def test_the_surface_cap_is_refused_on_a_gradient_core_and_under_a_lid(core_bc, 
         (1970.0, {'status': 0}, None),
         (1969.0, {'status': 0}, 'changed by 31 K'),
         (2031.0, {'status': 0}, 'changed by 31 K'),
-        (1969.0, {'status': 1}, None),
+        (1969.0, {'status': 1}, 'changed by 31 K'),
+        (1969.0, {'status': 1, 'cap_fired': True, 'cap_label': 'surface'}, None),
+        (1969.0, {'status': 1, 'cap_fired': True, 'cap_label': 'phi'}, 'changed by 31 K'),
         (1969.0, {'status': 0, 'cap_fired': True, 'cap_label': 'surface'}, None),
+        (1968.0, {'status': 0, 'cap_fired': True, 'cap_label': 'surface'}, 'changed by 32 K'),
+        (np.nan, {'status': 0, 'cap_fired': True, 'cap_label': 'surface'}, 'changed by nan K'),
         (1969.0, {'status': 0, 'cap_fired': True, 'cap_label': 'phi'}, 'changed by 31 K'),
         (1969.0, {'status': 0, 'cap_fired': True, 'cap_label': None}, 'changed by 31 K'),
         (1970.0, {'status': 0, 'cap_fired': True, 'cap_label': 'phi'}, None),
         (np.nan, {'status': 0}, 'changed by nan K'),
-        (1969.0, {'status': 1, 't': [5.0, 5.0]}, 'in no time'),
         (
             1969.0,
-            {'status': 0, 'cap_fired': True, 'cap_label': 'surface', 't': [5.0, 5.0]},
+            {'status': 1, 'cap_fired': True, 'cap_label': 'surface', 't': [5.0, 5.0]},
             'in no time',
         ),
         (
@@ -235,14 +238,15 @@ def test_the_surface_cap_is_refused_on_a_gradient_core_and_under_a_lid(core_bc, 
     ],
 )
 def test_a_surface_past_its_cap_fails_unless_the_cap_ended_the_call(end, stop, failure):
-    """The end of a call 31 K from its start fails with a cap of 30 K, also where another cap ended
-    the call. A stop of this cap passes with the error of its time. No stop passes without time."""
+    """The end of a call 31 K from its start fails with a cap of 30 K, also where another cap or an
+    unnamed one ended the call. A stop of this cap passes up to 1.05 times the cap, for the error
+    of its time. No stop passes without time."""
     solver = EntropySolver.__new__(EntropySolver)
     solver._n_stag = 1
     cap = {'surface_node': lambda S: S[0], 'surface_start': 2000.0, 'cap_surface': 30.0}
     sol = SimpleNamespace(**{'t': [5.0, 6.0], 'y': np.array([[2000.0, end]]), **stop})
     message = solver._surface_change_failure(sol, cap)
-    assert message is None if failure is None else failure in message
+    assert message is None if failure is None else failure in str(message)
 
 
 def law(slope, T_ref):

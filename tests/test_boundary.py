@@ -209,6 +209,18 @@ def test_outer_bc_type_4_writes_prescribed_heat_flux_to_surface():
     assert float(state.heat_flux[-1, 0]) == pytest.approx(2.5e5, rel=1e-12)
 
 
+def test_outer_bc_type_4_refuses_a_flux_with_a_slope():
+    """Only the entropy solver applies ``surface_flux_slope``: here the call stops and the flux of
+    the state stays as it was, since the value alone is another flux."""
+    p = _build_parameters(outer_boundary_condition=4, outer_boundary_value=1000.0)
+    p.boundary_conditions.surface_flux_slope = 50.0
+    p.boundary_conditions.surface_flux_reference_temperature = 1900.0
+    state = _build_mock_state()
+    with pytest.raises(ValueError, match='surface_flux_slope'):
+        BoundaryConditions(p, _build_mock_mesh()).apply_flux_outer_boundary_condition(state)
+    assert float(state.heat_flux[-1, 0]) == pytest.approx(0.0, abs=1e-30)
+
+
 def test_outer_bc_type_5_is_pass_through():
     """OBC=5 (prescribed temperature): no flux assignment."""
     p = _build_parameters(
