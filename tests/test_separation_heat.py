@@ -514,6 +514,48 @@ def test_the_jax_solver_does_not_take_the_peak_of_another_heat():
     assert np.abs(found - end(foreign, mesh)).max() > 0.0
 
 
+def test_the_jax_solution_has_a_derivative_in_the_tables_of_the_heat():
+    """The derivative in a factor on the heat capacity of the melt, which the heat of the last
+    crystals holds: for the rate it equals the central difference, and for a solve of 1e-8 yr,
+    where the rate changes by less than 1 %, it is the time times the one of the rate."""
+    pytest.importorskip('jax')
+    import equinox as eqx
+    import jax
+
+    from aragog.jax.phase import PhaseParams, with_separation_peak
+    from aragog.jax.solver import dSdt, solve_entropy
+    from tests.test_cmb_closure_ledger import _jax_args
+
+    s = _separation_solver()
+    surface = s.parameters.boundary_conditions  # a constant heat loss needs no surface state
+    surface.outer_boundary_condition, surface.outer_boundary_value = 4, 100.0
+    eos, _, mesh, walls, heating, _ = _jax_args(s)
+    params = PhaseParams.from_parameters(s.parameters)
+    start = _profile(s, np.where(np.arange(s._n_stag) % 2 == 0, 0.95, 0.35))
+    weight, years = np.arange(1.0, s._n_stag + 1.0), 1e-8
+
+    def tables(factor):
+        return eqx.tree_at(
+            lambda e: e._heat_capacity_melt._values, eos, replace_fn=lambda v: factor * v
+        )
+
+    def rate(factor):
+        peaked = with_separation_peak(mesh, tables(factor), params)
+        args = tables(factor), params, peaked, walls, heating, lambda t: 0.0
+        return weight @ dSdt(0.0, jax.numpy.asarray(start), args)
+
+    def change(factor):
+        args = tables(factor), params, mesh, walls, heating
+        return weight @ (
+            solve_entropy(start, 0.0, years, *args, method='tsit5').S_final - start
+        )
+
+    slope = float(jax.grad(rate)(1.0))
+    np.testing.assert_allclose(slope, (rate(1.01) - rate(0.99)) / 0.02, rtol=1e-6)
+    np.testing.assert_allclose(jax.grad(change)(1.0), years * slope, rtol=0.01)
+    assert slope < 0.0  # a larger heat capacity leaves less heat for the phase change
+
+
 def test_a_factory_with_the_other_heat_is_refused():
     """The JAX right-hand side of a solver must carry the same heat as its numpy path."""
     pytest.importorskip('jax')
