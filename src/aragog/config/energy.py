@@ -219,7 +219,7 @@ class EnergyConfig:
         Number n of equal melt intervals between the liquidus and the solidus of the lowest
         mantle cell. While that cell freezes, a call ends where its melt fraction
         ``(S - S_sol) / (S_liq - S_sol)``, at the pressure of the cell centre, reaches the next
-        level k / n that lies more than half an interval below the call start, k = n to 0
+        level k / n below the call start, k = n to 0
         (CVODE root; scipy: a terminal event). The call then has a shorter ``dt_actual`` and
         ``SolverOutput.cmb_melt_level`` holds the level. Melting ends no call. 0 (the default)
         or 2 to 200. Not used by the gradient core and by the JAX solver.
