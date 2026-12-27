@@ -32,7 +32,9 @@ This page summarises the points of agreement and divergence and gives guidance o
 
 SPIDER's `main.c:86-95` registers `TSSUNDIALS` with a dense linear solver but does not register an analytic RHS Jacobian.
 The Newton iteration inside CVODE therefore builds the Jacobian by finite difference at every refresh, with cost $O(N)$ RHS evaluations per build for an $N$-cell mesh.
-Aragog's default path registers a JAX-traced analytic Jacobian via `jax.jacrev`; the cost of one Jacobian build collapses to a single backward pass over the same JAX RHS, irrespective of $N$.
+With `use_jax_jacobian = true` and a registered factory (PROTEUS registers one for `backend = "jax"`), Aragog uses an analytic Jacobian that JAX derives from the same right-hand side.
+Without a sub-grid lid, a stratified core or the lid stress law, [3 to 5 forward products](jax_jacobian_factory.md#how-the-jacobian-is-built) give the matrix and 1 more checks it.
+In the other cases JAX differentiates the rates in reverse mode.
 
 Where this matters in practice is at the rheological transition.
 The mushy-band fluxes $j_\mathrm{grav}$, $F_\mathrm{mix}$, and the smoothing weight $\mathrm{smth}(\phi)$ are highly non-linear in $S$ on a narrow band around the solidus and liquidus.
@@ -99,6 +101,10 @@ Both codes use the same law for the flux of melt against crystals. They evaluate
 - **Aragog** takes the smallest or the largest value of the law between the melt fractions of the 2 cells ([Settling of crystals](separation_flux.md)).
 
 The 2 codes therefore differ at the top of a mush below clear melt. SPIDER still sends crystals down out of the clear melt, and the latent heat goes up into it. In Aragog the flux at this face is 0.
+
+### Surface node
+
+SPIDER (`bc.c`, `energy.c`) extends the line through the top 2 cells to the surface for both signs of the entropy gradient. Aragog does this only where the entropy falls towards the surface. Where it rises, as above a stable layer, Aragog gives the surface the entropy of the top cell. The surface temperatures of the 2 codes then differ by about $\Delta S\,T/c_p$, with $\Delta S$ \[J/kg/K\] the change of the line from the top cell centre to the surface, $T$ \[K\] the temperature and $c_p$ \[J/kg/K\] the heat capacity ([The surface node in modes 1 and 4](surface_bc.md#the-surface-node-in-modes-1-and-4)).
 
 ### Mixing flux
 

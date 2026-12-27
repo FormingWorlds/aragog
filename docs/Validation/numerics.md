@@ -9,9 +9,50 @@ The test then checks that the code matches that answer inside a stated numerical
 Known answers come from analytical limits, physical conservation laws, published benchmark studies, or independent second code paths.
 If these numerical methods are wrong, the mantle calculates incorrect temperatures, melt fractions, and boundary heat fluxes.
 Those errors then propagate directly into atmospheric outgassing, planet contraction, and orbital evolution in PROTEUS.
-The page has 5 groups of checks: the [local entropy limits](#local-entropy-limits) of the equation of state, the [solver and conservation tests](#test-categories), the [phase-boundary rate controller](#phase-boundary-rate-controller-verification), the [smooth switch of the mixing-length law](#the-switch-at-zero-entropy-gradient) at zero entropy gradient, and the [slopes in entropy on the solidus and the liquidus](#slopes-in-entropy-on-the-solidus-and-the-liquidus).
-Each case below states why the check exists, what it tests, how we know the right answer, and why it matters.
-The box "Test details" at the end of each case gives the reference, the tolerance, the test id, and the test command.
+The page has 6 groups of checks: the [Jacobian of the mantle rates](#the-jacobian-of-the-mantle-rates), the [local entropy limits](#local-entropy-limits) of the equation of state, the [solver and conservation tests](#test-categories), the [phase-boundary rate controller](#phase-boundary-rate-controller-verification), the [smooth switch of the mixing-length law](#the-switch-at-zero-entropy-gradient) at zero entropy gradient, and the [slopes in entropy on the solidus and the liquidus](#slopes-in-entropy-on-the-solidus-and-the-liquidus).
+A case that opens with **Why this check exists.** also states what it tests, how we know the right answer, and why it matters.
+Its box "Test details" gives the reference, the tolerance, the test id, and the test command.
+
+## The Jacobian of the mantle rates
+
+**Why this check exists.** Aragog computes several columns of the Jacobian together.
+If 2 variables in the same group affect one rate, the sum can hide a derivative.
+CVODE can then need extra iterations or reject a step.
+
+**What it tests.** The test compares the [grouped matrix](../Explanations/jax_jacobian_factory.md#how-the-jacobian-is-built) with the dense matrix on a mesh of 320 cells.
+Melt separates from the crystals, and tidal and radiogenic heating are on.
+The test runs 2 core boundaries: `energy_balance` evolves the entropy gradient at the core-mantle boundary, and `core_module` also evolves the core temperature.
+It uses 6 entropy profiles:
+
+- `molten`: melt at every depth.
+- `front`: a mush in the 4 lowest cells and melt above.
+- `half molten`: a mush whose melt fraction falls from the base to the top.
+- `solid`: solid at every depth.
+- `disturbed`: `half molten` with random noise.
+- `all phases`: from melt at the base to solid at the top, with random noise.
+
+**How we know the right answer.** Reverse differentiation of the same rates gives each matrix entry without any assumption about which cells exchange heat.
+The test checks the grouping. Both calculations share the same physical laws.
+
+**Why it matters.** A wrong derivative can slow the Newton iteration that advances the mantle temperature and melt fraction.
+
+![Maximum relative error of the Jacobian for each entropy profile](../assets/validation/cvode_mantle_jacobian.svg#only-light)
+![Maximum relative error of the Jacobian for each entropy profile](../assets/validation/cvode_mantle_jacobian_dark.svg#only-dark)
+
+**How to read the plot.** Each row of the plot represents one entropy profile.
+The symbols distinguish the 2 core boundaries.
+Filled symbols show the grouped matrix.
+Hollow symbols show the matrix that results when cells in contact share a group: the largest entry of a row then adds to the entry of its neighbour, and the error is 1.
+For each matrix row, divide the largest absolute difference by the largest absolute reference entry.
+The horizontal axis gives the largest of these dimensionless errors.
+An error below $10^{-13}$ is round-off, which differs between processors; the plot draws it at $10^{-13}$.
+All filled symbols must lie on or to the left of the dashed line.
+
+??? info "Test details"
+    - Reference: the full reverse derivative of the nondimensional rates, computed with `jax.jacrev`.
+    - Tolerance: $10^{-12}$ of the largest absolute reference entry in each row. A zero row must match exactly.
+    - Test id: `tests/test_cvode_jax_local.py::test_grouped_mantle_rates_against_reverse_mode`.
+    - Command: `ARAGOG_TEST_EOS_DIR=... pytest tests/test_cvode_jax_local.py -m reference_pinned --validation-plots`.
 
 ## Local entropy limits
 
@@ -700,7 +741,7 @@ In this section $x = -\partial S/\partial r$, and $a$ is the factor of the invis
 - a stable face ($x \le 0$) has $\kappa_h = \kappa_c = 0$ exactly, with the floor on;
 - the slope of the convective flux at $x = 0^+$ falls to 0 with $x$, so the flux is continuously differentiable at the onset;
 - from $x = w$ on, $\kappa_h$ and $\kappa_c$ are the hard-switch values times $(x/(x + w))^{p}$, with $p = 1/2$ on the inviscid and 1 on the viscous branch, on the JAX and on the NumPy path;
-- the reverse-mode Jacobian of $\kappa_c$, as CVODE uses it, equals a central difference inside and next to the ramp.
+- the derivative of $\kappa_c$ by automatic differentiation equals a central difference inside and next to the ramp.
 
 **How we know the right answer.** The closed form of the law, written out in the test with its own drive and weight functions, gives every value. On the inviscid branch $\kappa_h = a\,d^{1/2}$, so $\kappa_h/\kappa_{h,0} = (x/(x+w))^{1/2}$; on the viscous branch $\kappa_h$ is proportional to the drive, so the ratio is $x/(x+w)$. Both differ from 1 by at most $w/x$.
 
@@ -737,6 +778,8 @@ In this section $x = -\partial S/\partial r$, and $a$ is the factor of the invis
 | $-2 \times 10^{-2}$ | 81.6 | 9.97 |
 | $-20$ | 2581 | 9.97 |
 
+The surface node also differs where the entropy rises towards the surface ($d$ = 2 × 10⁻³ and 2 × 10⁻²). This code gives it the entropy of the top cell, and the stored code extends the line through the top 2 cells ([The surface node in modes 1 and 4](../Explanations/surface_bc.md#the-surface-node-in-modes-1-and-4)). The grey-body flux is then lower by a relative 4.5 × 10⁻⁷ and 4.5 × 10⁻⁶, and so is the rate of the top cell, because the flux through its lower face is below 10⁻⁸ of the surface flux; the test expects the stored rate times the ratio of the 2 surface fluxes.
+
 **Why it matters.** The hard switch stays available for comparisons with SPIDER and for runs that set `convective_threshold`.
 
 ![Eddy diffusivity at zero width against the unstable entropy gradient, new build and stored arrays, for 3 regimes](../assets/validation/mlt_switch_zero_width_kappa_h.svg#only-light){ width="80%" }
@@ -745,7 +788,7 @@ In this section $x = -\partial S/\partial r$, and $a$ is the factor of the invis
 **How to read the plot.** The x axis is the unstable entropy gradient $-\partial S/\partial r$ and the y axis the JAX $\kappa_h$ at $D = 0$, both on log scales. Each colour is one regime of mixing length $l$ and viscosity $\nu$; lines are the new build at $w = 0$ and open circles the stored arrays. The floor-resolving and viscous values are equal up to a gradient of $10^{-4}$, so their curves differ only in the last segment. The circles sit on the lines; the test asserts the residual of each array.
 
 ??? info "Test details"
-    - Reference: `tests/reference/mlt_switch_width_w0.npz` (builder `tests/reference/build_mlt_switch_width_w0.py`); the 4 CMB-node values in `CMB_NODE_KH` of the test file
+    - Reference: `tests/reference/mlt_switch_width_w0.npz` (builder `tests/reference/build_mlt_switch_width_w0.py`); the 4 CMB-node values in `CMB_NODE_KH` of the test file; the grey-body law for the top cell of the 2 rising profiles
     - Tolerance: relative $10^{-12}$ for the JAX arrays; for the NumPy arrays $5 \times 10^{-10}$ in $\mathrm{d}S/\mathrm{d}t$, $10^{-10}$ in $\kappa_h$ and $\kappa_c$ and $5 \times 10^{-11}$ in $\partial S/\partial r$, above the $1.19 \times 10^{-10}$ between Linux x86-64 and macOS in $\mathrm{d}S/\mathrm{d}t$. For cell 0 of the 4 conductive NumPy profiles with `inner_boundary_condition = 3`, the relative tolerance on $\mathrm{d}S/\mathrm{d}t$ is about $1.523 \times 10^{-9}$ because the net heating power there is the difference of two nearly equal heat flows.
     - Test id: `tests/test_mlt_switch_width.py::test_zero_width_is_the_stored_law_except_at_the_cmb_node`
     - Command: `pytest tests/test_mlt_switch_width.py -k zero_width`

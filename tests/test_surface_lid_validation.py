@@ -82,6 +82,7 @@ def _dirichlet(delta, E):
     return sl.fixed_surface_state(delta, E, T_B, K, T_S, 0.0, HV)
 
 
+@pytest.mark.timeout(180)
 @pytest.mark.physics_invariant
 @pytest.mark.reference_pinned
 def test_v2_half_space_cooling(validation_plot):

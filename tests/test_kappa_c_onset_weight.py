@@ -73,10 +73,10 @@ def test_jax_constant_mode_kappa_c_takes_no_weight(surface_floor):
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('edc', [1.0, -5.0])
 def test_jax_kappa_c_derivative_in_the_band_matches_a_finite_difference(edc):
-    """The diagonal of jax.jacrev of kappa_c in dS/dr (reverse mode, as the CVODE Jacobian) equals
-    a central difference with a step of 1e-3 w at u = -5.25 to 4.75 (off the kinks of r'' at u = 0
-    and -1; u = -0.25 lies in the ramp), to 1e-6 of its largest value; kappa_c of a face does not
-    depend on another face. The constant mode has a zero Jacobian."""
+    """The diagonal of jax.jacrev of kappa_c in dS/dr (reverse mode, as the dense CVODE Jacobian)
+    equals a central difference with a step of 1e-3 w at u = -5.25 to 4.75 (off the kinks of r''
+    at u = 0 and -1; u = -0.25 lies in the ramp), to 1e-6 of its largest value; kappa_c of a face
+    does not depend on another face. The constant mode has a zero Jacobian."""
     import jax
 
     def kc(g):

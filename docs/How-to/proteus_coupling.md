@@ -53,9 +53,11 @@ Solid-state mantle rheology (`[phase_solid.rheology]`: temperature-dependent Arr
 
 ## Backend selection
 
-`backend = "jax"` (default) routes the RHS through `aragog.jax` and the analytic Jacobian through `jax.jacrev`. The JAX path eliminates the noise of CVODE's finite-difference Jacobian at production tolerances; it is the only path that consistently survives the rheological transition without tripping Aragog's T_core-jump retry guard.
+With `backend = "jax"` (default), PROTEUS registers a factory: a function that builds the rates and their [Jacobian](../Explanations/jax_jacobian_factory.md#how-the-jacobian-is-built) for CVODE.
+Use it for coupled runs. It avoids the noise of a finite-difference Jacobian at production tolerances.
 
-`backend = "numpy"` is supported for development and SPIDER-parity comparisons. The numpy RHS feeds CVODE with a finite-difference Jacobian. Functionally correct, but slower per call and less robust at tight tolerances.
+Use `backend = "numpy"` for development and for comparisons with SPIDER.
+CVODE then estimates the Jacobian by finite differences of the NumPy rates.
 
 ```toml
 [interior_energetics.aragog]
@@ -269,7 +271,7 @@ Pair Aragog with Zalmoxis (`interior_struct.module = "zalmoxis"`) for the produc
 
 **Default**: `"jax"`. **Recommendation**: stay on `"jax"`.
 
-The JAX-derived analytic Jacobian is the only path that consistently survives the rheological transition at production tolerances. The numpy path uses CVODE's finite-difference Jacobian and is reserved for development and SPIDER-parity tests.
+The analytic Jacobian from JAX has no finite-difference noise at production tolerances. The numpy path uses CVODE's finite-difference Jacobian and is for development and comparisons with SPIDER.
 
 ### 3. `interior_energetics.aragog.core_bc`
 

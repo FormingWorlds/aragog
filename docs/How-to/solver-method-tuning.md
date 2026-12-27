@@ -140,7 +140,7 @@ Turn the floor on in a standalone run when a drain must stop at a known entropy,
 **What it does.** The floor is one more component of the step-cap root function. It ends the call when the entropy it watches reaches $S_\mathrm{min} + m$, or $S_\mathrm{min} + m/2$ when the call starts below $S_\mathrm{min} + m$.
 
 - It watches the smaller of the top basic-node entropy, which sets the surface temperature, and the smallest cell entropy. The CMB basic node is not watched.
-- With `top_node = 'limited'` and with a prescribed surface temperature (`outer_boundary_condition = 5`), the top basic node is not the linear extrapolation of the cells, so the floor watches the top cell in its place.
+- With `top_node = 'limited'` and with a prescribed surface temperature (`outer_boundary_condition = 5`), the top basic node is not the linear extrapolation of the cells, so the floor watches the top cell in its place. Where the entropy rises towards the surface in modes 1 and 4, the node is the top cell, which the floor watches too.
 
 **What you see.**
 
@@ -163,7 +163,7 @@ A table generator can fill the nodes of a P-S table where the EOS has no valid v
 **What it does.** After each call, the solver checks the lookup points of the states of the call: its quadrature nodes (the accepted steps and the root-search points), which a CVODE call checks chunk by chunk as it steps, or the output states of a call that has no such nodes. A lookup point is a cell or a basic node, at the pressure of the node and the entropy that the right-hand side gives the EOS there:
 
 - A cell: its entropy.
-- A basic node: the mesh transform of the cell entropies, with 3 exceptions. With `core_bc = "energy_balance"` or `"core_module"`, the CMB node is the bottom cell carried to the CMB by the CMB entropy gradient of the state. With `core_bc = "gradient"`, the basic-node entropies are rebuilt from the state. With `outer_boundary_condition = 5`, the top node holds the entropy of the set surface temperature.
+- A basic node: the mesh transform of the cell entropies, with 4 exceptions. Where the entropy rises towards the surface, the top node has the entropy of the top cell. With `core_bc = "energy_balance"` or `"core_module"`, the CMB node is the bottom cell carried to the CMB by the CMB entropy gradient of the state. With `core_bc = "gradient"`, the basic-node entropies are rebuilt from the state. With `outer_boundary_condition = 5`, the top node holds the entropy of the set surface temperature.
 - A point in the mush: read on the melt table at the liquidus entropy and on the solid table at the solidus entropy; the larger of the 2 distances counts.
 - A single-phase point where the phase blend gives the mixed-phase properties a weight above 0 (with `matprop_smooth_width` above 0, a band on each side of the mush): read on its own table and at the 2 phase-boundary entropies; the largest distance counts.
 
@@ -176,7 +176,7 @@ Near the upper edge of a window, 5 cells is a large temperature step. On the PAL
 - With `eos_domain_check = "warn"`, the default: 1 WARNING per call. It names the worst point (time, node, radius, pressure, entropy, table, window ends, distance in cells, and the temperature that the table returns at that lookup) and the count of points outside, summed over the judged states of the call. The result is the same as with the check off.
 - With `"raise"`: the call raises `EOSDomainError` with the same text, and the solver keeps the solution from the call start (none on a first call). `EOSDomainError` is a `RuntimeError`, so in a PROTEUS run it ends like a failed Aragog call: PROTEUS keeps the previous interior state for the step, and after 3 failed calls in a row it stops the run with status 20. PROTEUS passes no `eos_domain_check`, so its runs use the default `"warn"`.
 
-**What to do.** Look at the node that the message names. With `top_node = "linear"`, the default, the top basic node is a linear extrapolation from the 2 top cells, so it can leave the window while every cell is inside. Its temperature is then a filled table value, and Aragog reports it as `T_magma` (with a live lid and the mush base, `T_magma` is a blend that includes it).
+**What to do.** Look at the node that the message names. With `top_node = "linear"`, the default, the top basic node is a linear extrapolation from the 2 top cells where the entropy falls towards the surface, so it can leave the window while every cell is inside. Its temperature is then a filled table value, and Aragog reports it as `T_magma` (with a live lid and the mush base, `T_magma` is a blend that includes it).
 
 **What it does not judge.**
 
@@ -201,7 +201,7 @@ Near the upper edge of a window, 5 cells is a large temperature step. On the PAL
 
     **Start at or below $S_\mathrm{min} + m/2$.** The call arms a level at half its distance to $S_\mathrm{min}$. It does not advance (status 1, `dt_actual = 0`) when the rate of that entropy at the call start, taken over every component no more than $10^{-6} m$ above that entropy, reaches the level before the call ends. Between $S_\mathrm{min} + 2 \times 10^{-6} m$ and $S_\mathrm{min} + m/2$ the refusal depends on the call span, so a caller that retries with a shorter span can then advance.
 
-    **Rate of a linear top node.** Above $S_\mathrm{min} + 2 \times 10^{-6} m$, the rate of a linear top basic node (not with `top_node = 'limited'` or outer boundary condition 5) is the larger of its own rate and the rate of the top cell. The node is a linear extrapolation of the top 2 cells and can fall when only the gradient below it steepens. Inside the band its own rate counts.
+    **Rate of a linear top node.** Above $S_\mathrm{min} + 2 \times 10^{-6} m$, the rate of a linear top basic node (not with `top_node = 'limited'` or outer boundary condition 5) is the larger of its own rate and the rate of the top cell. Where the entropy falls towards the surface, the node is a linear extrapolation of the top 2 cells and can fall when only the gradient below it steepens. Inside the band its own rate counts.
 
     **Start at or below $S_\mathrm{min} + 2 \times 10^{-6} m$.** The call also arms half its distance to $S_\mathrm{min}$, but does not advance on any fall of its lowest component, however slow, at every span, nor when no level fits strictly between $S_\mathrm{min}$ and the start.
 

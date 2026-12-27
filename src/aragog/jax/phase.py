@@ -168,7 +168,7 @@ class PhaseParams(eqx.Module):
     mlt_switch_width: float = eqx.field(static=True)
 
     # Jgrav smoothing (none on Jmix): phase_smoothing_tanh 1.0 is the SPIDER tanh of width
-    # phase_smoothing_width in gphi, 0.0 the cubic Hermite 16 g^2 (1 - g)^2 (no width).
+    # phase_smoothing_width in the melt fraction x, 0.0 the cubic Hermite 16 x^2 (1 - x)^2.
     phase_smoothing_tanh: float
     phase_smoothing_width: float
 
@@ -557,12 +557,14 @@ class MeshArrays(eqx.Module):
 
 
 def entropy_at_basic_nodes(mesh: MeshArrays, S: jax.Array) -> jax.Array:
-    """Entropy at the basic nodes, with the limited top node of ``aragog.mesh`` when set."""
+    """Entropy at the basic nodes [J/kg/K], with the surface node of ``aragog.mesh``."""
     S_basic = mesh.quantity_matrix @ S
     if mesh.top_limited:
-        node = top_node_entropy(S, mesh.top_ratio, *mesh.top_bounds, xp=jnp, linear=S_basic[-1])
-        return S_basic.at[-1].set(node)
-    return S_basic
+        S_min = mesh.top_bounds[0]
+        node = top_node_entropy(S, mesh.top_ratio, S_min, xp=jnp, linear=S_basic[-1])
+    else:
+        node = jnp.where(S[-1] > S[-2], S[-1], S_basic[-1])
+    return S_basic.at[-1].set(node)
 
 
 # ---------------------------------------------------------------------------
