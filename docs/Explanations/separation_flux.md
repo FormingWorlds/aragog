@@ -58,7 +58,7 @@ $$
 
 Separation changes entropy through the heat flux $q(x)=j(x)L_\mathrm{m}(x)$ (W m$^{-2}$). Both factors use the face pressure. Aragog applies the [minimum or maximum rule](#the-flux-between-2-cells) directly to $q$. Its peak can differ from that of $j$. For equal cell fractions the flux is $q(x)$. Where mass moves, the ratio of heat to mass flux lies between the two cell values of $L_\mathrm{m}$.
 
-For comparison with SPIDER, `"interval"` uses $L(P)=(T_\mathrm{s}+D/2)A$, including the heat to warm both phases, with $A$ of at least 1 J kg$^{-1}$ K$^{-1}$. The [mixing flux](two_phase_flow.md#chemical-mixing-of-melt-fraction) always uses $L(P)$. Aragog evaluates Eq. 9 of Bower et al. (2018)[^cite-bower2018] at the midpoint temperature. In a [stored column](../Validation/separation_flux.md#one-answer-for-the-grid-and-the-start), $L_\mathrm{m}$ is 22 % to 24 % smaller than $L(P)$.
+For comparison with SPIDER, `"interval"` uses $L(P)=(T_\mathrm{s}+D/2)A$, including the heat to warm both phases, with $A$ of at least 1 J kg$^{-1}$ K$^{-1}$. The [mixing flux](two_phase_flow.md#chemical-mixing-of-melt-fraction) always uses $L(P)$. Aragog evaluates Eq. 9 of Bower et al. (2018)[^cite-bower2018] at the midpoint temperature. In a [stored column](../Validation/separation_flux.md#one-answer-for-the-grid-and-the-start), $L_\mathrm{m}$ is 22 % to 24 % smaller than $L(P)$ at the faces where melt moves.
 
 **Where this is checked.** [Moving melt carries the heat of the phase change](../Validation/separation_flux.md#moving-melt-carries-the-heat-of-the-phase-change).
 
