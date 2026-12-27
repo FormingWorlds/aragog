@@ -160,7 +160,7 @@ The error is larger when heat flows into the shell. A second test puts 0.1 W/m²
 
 ## Note: the melt of the next 4 cases
 
-The next 4 cases use entropy tables of a melt with a heat capacity of 1000 J/kg/K, a density of 4000 kg/m³ and no thermal expansion, so that $T$ = 2000 K $\exp[(S - 2000\ \mathrm{J/kg/K}) / c_p]$ with $S$ the specific entropy. Unless a case says otherwise, the layer is a top cell 40 km thick below a radius of 6371 km, with convection and conduction off. Its heat capacity per surface area is $C$ = 1.59 × 10¹¹ J/m²/K. The calls run through the `solve()` of the solver with CVODE.
+The next 4 cases use entropy tables of a melt with a heat capacity $c_p$ = 1000 J/kg/K, a density of 4000 kg/m³ and no thermal expansion, so that $T$ = 2000 K $\exp[(S - 2000\ \mathrm{J/kg/K}) / c_p]$ with $S$ the specific entropy. Unless a case says otherwise, the layer is a top cell 40 km thick below a radius of 6371 km, with convection and conduction off. Its heat capacity per surface area is $C$ = 1.59 × 10¹¹ J/m²/K. The calls run through the `solve()` of the solver with CVODE.
 
 ## A layer that goes to balance
 
@@ -212,6 +212,7 @@ The column runs with a warmer top cell, where the surface node is the top cell. 
 ??? info "Test details"
     - Reference: matrix exponential of the 40 cells with the same surface node.
     - Tolerance: 10⁻³ of the pattern in each cell, Aragog against the matrix; the longest stable calls of the matrix are pinned to 0.2 %.
+    - Right-hand sides: JAX for all cases. The calls of 1 diffusion time and 20 response times with half of the true slope also run on NumPy.
     - Discrimination: a law that reads the top cell under an atmosphere that reads the line gives a factor of size 1.53 with half of the true slope and calls of 20 response times, so it grows.
     - Test id: `tests/test_surface_flux_slope_validation.py::test_a_conducting_column_is_stable_up_to_the_exact_step`
     - Command: `pytest tests/test_surface_flux_slope_validation.py -k conducting_column` (add `--validation-plots` to write the plot pair)
@@ -224,7 +225,7 @@ The column runs with a warmer top cell, where the surface node is the top cell. 
 
 - **Curved atmosphere.** $F = a T^7 - F_\mathrm{in}$ with $a$ = 10⁻¹⁹ W/m²/K⁷ and the absorbed flux $F_\mathrm{in}$ = 3000 W/m², in 1 call from 2100 K. The line misses 2.2, 16.6, 35.0 and 46.9 % of the heat for calls of 0.5, 2, 5 and 20 response times. In these calls the exact surface falls by 101, 259, 382 and 471 K. This is the error of a straight line, and Aragog must give it.
 - **Shorter calls.** The same atmosphere over 8 response times in 16, 32 and 64 calls. With the true slope the error of the heat falls with the square of the call length. With the slope $4\,(a T^7) / T$ of a black body with the same emission it falls only in proportion.
-- **Near balance.** A layer of 5 × 10¹¹ J/m²/K starts at 2000 K under $F = 8\,(T - 1990\ \mathrm{K})$ W/m². In 10 calls of 1000 years its mean heat loss is 15.742 W/m².
+- **Near balance.** A layer of 5 × 10¹¹ J/m²/K starts at 2000 K under $F = \lambda\,(T - 1990\ \mathrm{K})$ with $\lambda$ = 8 W/m²/K. In 10 calls of 1000 years its mean heat loss is 15.742 W/m².
 - **Constant loss.** The first layer loses 280 W/m² from 1490 K over 4000 years, with the slope 0, as at the radiation limit of a steam atmosphere. With the black body slope it loses 24.7 % less.
 
 **How we know the right answer.** The linear atmosphere gives the mean flux $F_0 (1 - e^{-x}) / x$ in closed form, with $x$ the call length in response times. With $r$ times the true slope Aragog must give the same formula at $r x$. The curved atmosphere is integrated by SciPy with a relative tolerance of 10⁻¹².
@@ -260,7 +261,7 @@ The column runs with a warmer top cell, where the surface node is the top cell. 
 
 ??? info "Test details"
     - Reference: closed form of the cooling of a black body.
-    - Tolerance: 5 K at the end and 0.5 % of the heat (2.4 K and 0.22 % in the run, with 11 calls); the lowest flux of each call is above 0; the heat integral equals the heat that the layer lost to 10⁻⁵; no call changes the surface by more than the cap.
+    - Tolerance: 5 K at the end and 0.5 % of the heat (2.4 K and 0.22 % in the run, with 11 calls); the lowest flux of each call is above 0; the heat integral equals the heat that the layer lost to 10⁻⁵; no call changes the surface by more than the cap plus 10⁻³ K.
     - Discrimination: without a cap the end is 407 K too warm and 37 % of the heat is missing. A cap of 200 K misses 8.9 K and 0.81 %. A held flux with the cap of 100 K ends 41 K too cold.
     - Test id: `tests/test_surface_flux_slope_validation.py::test_a_black_body_cools_by_1100_k_in_1_requested_step`
     - Command: `pytest tests/test_surface_flux_slope_validation.py -k black_body_cools` (add `--validation-plots` to write the plot pair)
