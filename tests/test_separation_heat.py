@@ -155,6 +155,21 @@ def test_a_narrow_melting_interval_gives_the_heat_of_the_whole_interval():
 @pytest.mark.reference_pinned
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('rheology', [False, True], ids=['fixed viscosity', 'solid rheology'])
+def test_equal_cells_carry_the_mass_flux_times_the_heat(rheology):
+    """In a column with 1 melt fraction the heat flux is the mass flux law times the heat from the
+    table files, to 1e-8, on every face. The 41 melt fractions from 0.75 to 0.95 lie on both sides
+    of the peaks of the mass flux and of the heat flux."""
+    s = _separation_solver(rheology)
+    n, at = s._n_stag, _ends_from_the_files(_faces(s))
+    for melt in np.linspace(0.75, 0.95, 41):
+        s.dSdt(0.0, _profile(s, np.full(n, melt)))
+        exact = _law(s, rheology)(np.full((1, n - 1), melt))[0] * _phase_heat(at, melt)
+        np.testing.assert_allclose(s.state.jgrav_heat[1:-1], exact, rtol=1e-8)
+
+
+@pytest.mark.reference_pinned
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('rheology', [False, True], ids=['fixed viscosity', 'solid rheology'])
 @pytest.mark.parametrize('pair', PAIRS)
 def test_each_face_carries_the_heat_at_the_melt_fraction_of_its_flux(pair, rheology):
     """On every face between 2 cells the heat flux over the mass flux is the heat of the moving
