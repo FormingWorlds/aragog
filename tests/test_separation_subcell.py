@@ -361,7 +361,7 @@ def test_no_face_takes_a_phase_that_is_not_there(melt, size, excess):
         check_no_missing_phase(np.pad(flux, 1), below, above)
 
 
-def _front_solver(rheology=False, melt_viscosity='constant', **energy):
+def _front_solver(rheology=False, melt_viscosity='constant', drag='mixture', **energy):
     """The table solver with a slope in its bed, a front in cell 9 of 19 and clear melt that holds
     0.2 % crystals at the height of the front; and the entropies of the cells. That of the melt
     falls slightly upward, as in convection, because the limited slope has a kink at a fall of 0."""
@@ -369,7 +369,7 @@ def _front_solver(rheology=False, melt_viscosity='constant', **energy):
     for key, value in ({'separation_subcell': True} | energy).items():
         setattr(s.parameters.energy, key, value)
     s.parameters.energy.gravitational_separation = True
-    s.parameters.phase_mixed.separation_viscosity = 'mixture'
+    s.parameters.phase_mixed.separation_viscosity = drag
     s.parameters.phase_mixed.melt_viscosity = melt_viscosity
     s.parameters.phase_solid.rheology = SolidRheologyParams(enabled=rheology)
     s.initialize()
@@ -386,15 +386,17 @@ def _front_solver(rheology=False, melt_viscosity='constant', **energy):
 @needs_eos
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('rheology', [False, True], ids=['fixed viscosity', 'solid rheology'])
-@pytest.mark.parametrize('melt_viscosity', ['constant', 'mgsio3'])
-def test_both_paths_take_the_same_flux_and_its_exact_slopes(melt_viscosity, rheology):
+@pytest.mark.parametrize(
+    'melt_viscosity, drag', [('constant', 'mixture'), ('mgsio3', 'mixture'), ('mgsio3', 'melt')]
+)
+def test_both_paths_take_the_same_flux_and_its_exact_slopes(melt_viscosity, drag, rheology):
     """The numpy and the JAX flux agree to 1e-10 of the largest one, with crystals that leave the
     clear melt over the front. The slopes of the JAX flux are those of the numpy flux by finite
     differences, and a face reads only the 2 cells on each side of it."""
     jax = pytest.importorskip('jax')
     from aragog.jax.phase import MeshArrays, PhaseParams, compute_fluxes
 
-    s, entropy = _front_solver(rheology, melt_viscosity)
+    s, entropy = _front_solver(rheology, melt_viscosity, drag)
 
     def mass_flux(y):
         s.dSdt(0.0, y)
@@ -443,6 +445,44 @@ def test_the_law_at_another_place_is_that_of_the_pressure_there(melt_viscosity):
         limit = 1e-10 * np.abs(exact).max(axis=1, keepdims=True)
         for law in (separation_law(entropy_eos_jax(), params, mesh), s.state.separation_law()):
             assert np.all(np.abs(law(x, place) - exact) <= limit)
+
+
+@pytest.mark.smoke
+@needs_eos
+@pytest.mark.physics_invariant
+def test_the_melt_drag_takes_the_viscosity_of_the_place():
+    """With the drag of the melt the flux goes with 1 / viscosity. So the law for liquid MgSiO3 over
+    that of the constant viscosity is their inverse ratio, at the temperature and the pressure half
+    a cell from the face. The viscosity at the face differs by more than 5 % somewhere."""
+    pytest.importorskip('jax')
+    from aragog.jax.phase import MeshArrays, PhaseParams, separation_law
+    from aragog.rheology_melt import log10_melt_viscosity
+
+    laws, nodes = {}, None
+    for name in ('constant', 'mgsio3'):
+        s, entropy = _front_solver(melt_viscosity=name, drag='melt')
+        s.dSdt(0.0, entropy)
+        nodes, params = s.evaluator.mesh, PhaseParams.from_parameters(s.parameters)
+        nodes = MeshArrays.from_numpy_mesh(nodes)
+        laws[name] = s.state.separation_law(), separation_law(entropy_eos_jax(), params, nodes)
+    faces, eos = np.arange(1, nodes.P_basic.size - 1), s.entropy_eos
+    x = np.repeat([[0.3], [0.6], [0.9]], faces.size, axis=1)
+
+    def viscosity(place):
+        P = np.broadcast_to(
+            np.interp(place, np.arange(nodes.P_basic.size), nodes.P_basic), x.shape
+        )
+        solidus, liquidus = eos.solidus_entropy(P), eos.liquidus_entropy(P)
+        T = eos.temperature(P, solidus + x * (liquidus - solidus))
+        return 10.0 ** log10_melt_viscosity(T, P)
+
+    constant = s.parameters.phase_liquid.viscosity
+    for shift in (-0.5, 0.5):
+        place = np.broadcast_to(faces + shift, x.shape)
+        for old, new in zip(laws['constant'], laws['mgsio3'], strict=True):
+            ratio = np.asarray(new(x, place)) / np.asarray(old(x, place))
+            np.testing.assert_allclose(ratio, constant / viscosity(place), rtol=1e-6)
+        assert np.abs(viscosity(faces) / viscosity(place) - 1.0).max() > 0.05
 
 
 @pytest.mark.smoke

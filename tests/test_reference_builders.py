@@ -158,7 +158,8 @@ def test_a_new_field_gets_its_default_and_changes_nothing_else(tmp_path, name, f
         b3099.load_fixture(old)
     b3099.add_fields(old, new)
     assert new.read_bytes() == stored.read_bytes()
-    assert getattr(b3099.load_fixture(new)['consts'][0], field) == default
+    value = getattr(b3099.load_fixture(new)['consts'][0], field)
+    assert type(value) is type(default) and value == default
 
     missing = next(
         f for f in dataclasses.fields(PhaseParams) if f.default is dataclasses.MISSING
