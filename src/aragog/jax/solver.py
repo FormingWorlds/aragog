@@ -32,10 +32,10 @@ from aragog.jax.phase import (
     MeshArrays,
     PhaseParams,
     PhaseProperties,
-    check_moving_melt_tables,
     compute_fluxes,
     entropy_at_basic_nodes,
     evaluate_phase,
+    with_separation_peak,
 )
 
 # diffrax is imported lazily inside `solve_entropy` so that the rest
@@ -1163,7 +1163,7 @@ def solve_entropy(
     params : PhaseParams
         Material parameters.
     mesh : MeshArrays
-        Mesh geometry.
+        Mesh geometry. The peak of the separation flux is found anew for ``eos`` and ``params``.
     bc : BoundaryParams
         Boundary conditions.
     heating : jax.Array
@@ -1182,10 +1182,10 @@ def solve_entropy(
     ------
     ValueError
         For a type 5 setup that :func:`check_surface_temperature` refuses, for tables that
-        ``check_moving_melt_tables`` refuses, and for an unknown ``method``.
+        ``with_separation_peak`` refuses, and for an unknown ``method``.
     """
     check_surface_temperature(eos, params, mesh, bc)
-    check_moving_melt_tables(eos, params, mesh)
+    mesh = with_separation_peak(mesh, eos, params)
 
     # Lazy import: keeps the rest of this module importable when
     # diffrax is not installed. Callers using only dSdt /

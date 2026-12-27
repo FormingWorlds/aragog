@@ -139,7 +139,7 @@ The latent heat of fusion enters the entropy equation in three places:
 
 - The capacitance $\rho T$ multiplied by $\partial S/\partial t$ already accounts for the energy absorbed or released by melting. There is **no $c_p$ effective spike** at the solidus or liquidus in the entropy formulation, which is what makes it numerically robust through phase transitions where a $T$-form solver would see a divergent effective heat capacity.
 - The heat of the phase change multiplies the gravitational-separation mass flux. By default it follows from the temperatures, heat capacities and entropies at the solidus and the liquidus ([The heat that moves with the melt](separation_flux.md#the-heat-that-moves-with-the-melt)).
-- The mixing flux contains the heat of the whole melting interval, $L(P) = \tfrac{1}{2}(T_\mathrm{sol} + T_\mathrm{liq})(S_\mathrm{liq} - S_\mathrm{sol})$ ([Two-phase flow](two_phase_flow.md#chemical-mixing-of-melt-fraction)). The separation flux takes it with `separation_heat = "interval"`.
+- The mixing flux contains the heat of the whole melting interval, $L(P) = \tfrac{1}{2}(T_\mathrm{sol} + T_\mathrm{liq})(S_\mathrm{liq} - S_\mathrm{sol})$, with an entropy difference of at least 1 J kg$^{-1}$ K$^{-1}$ ([Two-phase flow](two_phase_flow.md#chemical-mixing-of-melt-fraction)). The separation flux takes it with `separation_heat = "interval"`.
 
 Both heats come from the EOS tables at each pressure. No mode uses the key `latent_heat_of_fusion`; the constant-properties mode has no phase change and no latent heat.
 

@@ -2490,11 +2490,10 @@ class EntropySolver:
 
         ``initialize`` checks the law of the tables at the configured viscosities. With solid
         rheology and ``separation_viscosity = 'mixture'`` the law follows the solid viscosity of
-        the state. It keeps 1 peak for every solid that is not softer than the melt if the
-        rheological transition has its centre at a melt fraction of at most 0.7 and a width of
-        0.05 to 0.2, so ``initialize`` checks these limits and ``get_state`` the output state.
-        This holds for ``phi_visc_single`` up to 0.5, which is not checked, and for density
-        contrasts of solid and melt outside 0.88 to 0.95 kg/m^3.
+        the state. ``initialize`` then also refuses a rheological transition with its centre above
+        a melt fraction of 0.7 or a width outside 0.05 to 0.2: inside these limits the law keeps
+        1 peak for every solid that is not softer than the melt, on the tables of the scan in
+        docs/Explanations/separation_flux.md. ``get_state`` checks the law of the output state.
 
         Parameters
         ----------
@@ -2527,7 +2526,7 @@ class EntropySolver:
                 f'{source} has a solid of {solid:.3g} Pa s, softer than the melt of '
                 f'{phase._visc_liquid:.3g} Pa s; solid rheology with {drag} needs a stiffer solid'
             )
-        if eta_solid is not None:
+        if eta_solid is not None and not follows_state:
             return
         narrowest, widest = (0.05, 0.2) if follows_state else (0.002, np.finfo(float).max)
         if mixture and not narrowest <= phase._phi_width <= widest:
@@ -2543,7 +2542,8 @@ class EntropySolver:
         pressure = self._P_basic_flat[1:-1]
         heat = heat_of_moving_melt(phase._eos, pressure, self.state._separation_heat)
         check_moving_melt_heat(pressure, *heat)
-        check_single_peak(heat_flux_law(self.state.separation_law(), *heat), pressure)
+        law = self.state.separation_law(None if eta_solid is None else eta_solid[1:-1])
+        check_single_peak(heat_flux_law(law, *heat), pressure)
 
     def _validate_rheology_setup(self) -> None:
         """Validate static mesh and parameter invariants once at solver setup."""
