@@ -9,6 +9,8 @@ Physics context: ../docs/Explanations/separation_flux.md.
 from __future__ import annotations
 
 import inspect
+from types import SimpleNamespace
+from unittest.mock import MagicMock
 
 import numpy as np
 import pytest
@@ -111,7 +113,7 @@ def test_the_check_takes_only_heats_that_are_positive_and_finite(first, last):
 @pytest.mark.parametrize('config', [_EnergyParameters, EnergyConfig])
 def test_the_setting_takes_only_its_2_words(config, value):
     """``separation_heat`` is ``'phase'`` or ``'interval'``; every other word or type is refused
-    by name in both config classes and by the heat itself."""
+    by name in both config classes, by the numpy state and by the heat itself."""
     if value in SEPARATION_HEAT_MODES:
         assert config(**ENERGY, separation_heat=value).separation_heat == value
         return
@@ -119,6 +121,32 @@ def test_the_setting_takes_only_its_2_words(config, value):
         config(**ENERGY, separation_heat=value)
     with pytest.raises(ValueError, match='separation_heat must be one of'):
         heat_of_moving_melt(None, np.ones(1), value)
+    with pytest.raises(ValueError, match='separation_heat must be one of'):
+        EntropyState(MagicMock(), None, None, separation_heat=value)
+
+
+@pytest.mark.parametrize(('gap', 'ends'), [(800.0, (1.1e6, 1.4e6)), (-800.0, (-2.1e6, -2.6e6))])
+def test_the_heat_has_the_sign_of_the_entropy_of_melting(gap, ends):
+    """T dS less the heat that warms the phase over the 500 K of the mush, by hand: 2000 K x 800
+    J/kg/K - 500 K x 1000 J/kg/K at the solidus. A melt with less entropy than the crystals gives
+    a negative heat, which the check refuses."""
+    values = {
+        ('temperature', 'solid'): 2000.0,
+        ('temperature', 'melt'): 2500.0,
+        ('heat_capacity', 'solid'): 1000.0,
+        ('heat_capacity', 'melt'): 1200.0,
+    }
+    pressure = np.array([2e10])
+    eos = SimpleNamespace(
+        solidus_entropy=lambda p: 3000.0 + 0.0 * p,
+        liquidus_entropy=lambda p: 3000.0 + gap + 0.0 * p,
+        _lookup_at_phase_boundary=lambda name, p, phase: values[name, phase] + 0.0 * p,
+    )
+    heats = heat_of_moving_melt(eos, pressure, 'phase')
+    np.testing.assert_allclose(np.ravel(heats), ends, rtol=1e-12)
+    if gap < 0.0:
+        with pytest.raises(ValueError, match='positive and finite'):
+            check_moving_melt_heat(pressure, *heats)
 
 
 def test_the_default_is_the_heat_of_the_phase_change():
