@@ -88,14 +88,21 @@ def _cooling_mantle(eos, start, end, levels=32, method='cvode', sign=-1.0, **ene
 
 
 @pytest.mark.parametrize(
-    ('start', 'level', 'end'), [(1.03, 1.0, 60.0), (0.80, 25 / 32, 60.0), (0.02, 0.0, 30.0)]
+    ('start', 'level', 'end'),
+    [
+        (1.03, 1.0, 60.0),
+        (1.0002, 1.0, 60.0),
+        (0.80, 25 / 32, 60.0),
+        (0.785, 25 / 32, 60.0),
+        (0.02, 0.0, 30.0),
+    ],
 )
 def test_a_call_ends_where_the_lowest_cell_reaches_its_next_melt_level(
     shared_eos, tmp_path, start, level, end
 ):
     """From above the liquidus, inside the transition and just above the solidus, the call ends
-    early, at the first of the 33 levels below its start and nowhere else; the snapshot file has
-    the level."""
+    early, at the first of the 33 levels below its start and nowhere else, also when this level is
+    0.006 or 0.12 of an interval away; the snapshot file has the level."""
     s, S_sol, S_liq, _ = _cooling_mantle(shared_eos, start, end)
     s.solve()
     out = s.get_state()

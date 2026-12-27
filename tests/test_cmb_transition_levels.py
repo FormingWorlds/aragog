@@ -42,13 +42,13 @@ S_SOL, S_LIQ = 3270.0, 3910.0  # near the base of an Earth-size mantle [J/kg/K]
     ('x', 'level'),
     [
         (7.0, 1.0),  # far above the liquidus
-        (1.126, 1.0),
-        (1.125, 0.75),  # exactly half an interval above the liquidus: too close
+        (1.001, 1.0),
+        (1.0005, 0.75),  # 0.002 of an interval above the liquidus: on the level
         (1.0, 0.75),
-        (0.876, 0.75),
-        (0.875, 0.5),
-        (0.126, 0.0),
-        (0.125, None),  # exactly half an interval above the solidus
+        (0.751, 0.75),
+        (0.75, 0.5),
+        (0.001, 0.0),
+        (0.0004, None),  # on the solidus
         (0.0, None),
         (-3.0, None),
         (math.nan, None),
@@ -56,37 +56,37 @@ S_SOL, S_LIQ = 3270.0, 3910.0  # near the base of an Earth-size mantle [J/kg/K]
         (-math.inf, None),
     ],
 )
-def test_the_next_of_4_levels_lies_more_than_half_an_interval_below(x, level):
-    """Hand values for 4 intervals (levels 1, 0.75, 0.5, 0.25, 0), with the ties, the starts
-    outside the transition and the non-finite starts."""
+def test_the_next_of_4_levels_is_the_first_one_below_the_start(x, level):
+    """Hand values for 4 intervals (levels 1, 0.75, 0.5, 0.25, 0): starts just above, on and just
+    below a level, outside the transition and not finite."""
     assert _next_melt_level(x, 4) == level
-    assert level is None or not x - level <= 0.125
+    assert level is None or not x - level <= 0.0005
 
 
 @given(x=st.floats(-2.0, 3.0), n=_LEVELS)
 @example(x=1.0, n=3)
-def test_the_next_level_is_the_highest_one_far_enough_below(x, n):
-    """For any start and number of intervals the level is one of k / n, more than half an interval
-    below the start, and the level above it is not; no level only below half an interval."""
+def test_no_level_between_the_start_and_the_next_level(x, n):
+    """For any start and number of intervals the level is one of k / n, more than 0.002 of an
+    interval below the start; every level above it lies above that point, so none is skipped."""
     level = _next_melt_level(x, n)
     round_off = 1e-9
     if level is None:
-        assert x * n <= 0.5 + round_off
+        assert x * n <= 0.002 + round_off
     else:
         k = level * n
         assert k == pytest.approx(round(k), abs=round_off) and 0.0 <= level <= 1.0
-        assert (x - level) * n > 0.5 - round_off
-        assert level == 1.0 or (x - level) * n <= 1.5 + round_off
+        assert (x - level) * n > 0.002 - round_off
+        assert level == 1.0 or (x - level) * n <= 1.002 + round_off
 
 
-@given(n=_LEVELS, miss=st.floats(-1e-6, 1e-6))
+@given(n=_LEVELS, miss=st.floats(-1e-3, 1e-3))
 def test_a_cooling_cell_meets_every_level_once(n, miss):
-    """From above the liquidus, with each call ending within 1e-6 of its level, the calls end at
-    all n + 1 levels from 1 to 0, each once and in order, and then no level is left."""
+    """From above the liquidus, with each call ending within 1e-3 of an interval of its level, as
+    the solver accepts, the calls end at all n + 1 levels from 1 to 0, each once and in order."""
     x, met = 1.5, []
     while (level := _next_melt_level(x, n)) is not None:
         met.append(level)
-        x = level + miss
+        x = level + miss / n
         assert len(met) <= n + 1
     np.testing.assert_allclose(met, np.arange(n, -1, -1) / n, atol=1e-12)
 
@@ -181,12 +181,12 @@ def _stub(n, core_bc='quasi_steady'):
 
 
 def test_the_level_of_a_call_in_entropy():
-    """At a melt fraction of 0.6 with 32 intervals the next level is 18/32 (0.6 - 1/64 lies above
-    18/32 but below 19/32), at S_sol + 18/32 (S_liq - S_sol), with intervals of 20 J/kg/K."""
+    """At a melt fraction of 0.6 with 32 intervals the next level is 19/32 = 0.594, at S_sol +
+    19/32 (S_liq - S_sol), with intervals of 20 J/kg/K."""
     level, stop = EntropySolver._melt_level_stop(_stub(32), S_SOL + 384.0, S_SOL, S_LIQ)
-    assert level == 18 / 32
+    assert level == 19 / 32
     assert stop == dict(
-        melt_level_entropy=pytest.approx(3630.0), melt_level_scale=pytest.approx(20.0)
+        melt_level_entropy=pytest.approx(3650.0), melt_level_scale=pytest.approx(20.0)
     )
 
 
@@ -194,14 +194,14 @@ def test_the_level_of_a_call_in_entropy():
     ('n', 'S_low', 'S_sol', 'S_liq'),
     [
         (0, 3600.0, S_SOL, S_LIQ),  # off
-        (32, S_SOL + 9.0, S_SOL, S_LIQ),  # under half an interval above the solidus
+        (32, S_SOL + 0.03, S_SOL, S_LIQ),  # on the solidus
         (32, 3600.0, 3400.0, 3400.0),  # no transition
         (32, 3600.0, 3500.0, 3400.0),  # curves crossed
         (32, math.nan, S_SOL, S_LIQ),
     ],
 )
 def test_no_stop_without_a_level_below_the_start(n, S_low, S_sol, S_liq):
-    """No root is armed with the setting at 0, near the solidus, for a pressure without a melting
+    """No root is armed with the setting at 0, on the solidus, for a pressure without a melting
     interval and for a start that is not a number; nothing is logged."""
     stub = _stub(n)
     assert EntropySolver._melt_level_stop(stub, S_low, S_sol, S_liq) == (None, {})
