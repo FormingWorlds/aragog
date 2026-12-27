@@ -211,13 +211,56 @@ def test_a_column_without_a_front_keeps_the_values_of_its_faces(crystals, size, 
 
 @pytest.mark.unit
 @pytest.mark.physics_invariant
+def test_dilute_crystals_damp_a_three_cell_disturbance():
+    """Crystals sink in a layer with 0.12 % crystals and a liquidus that rises by 1 J/kg/K
+    per cell. For the quadratic flux, the cell means damp a wave of period 3. Moving the
+    liquidus to a front in this layer can make the same wave grow."""
+    radii = np.arange(10.0)
+    wave = np.tile([1.0, 0.0, -1.0], 3)
+    amplitude = 1e-7
+    crystals = 0.0012 + amplitude * wave
+    melt = 1.0 - crystals
+    line = _boundaries(radii, lambda r: 3000.0 + r)
+    entropy = line(radii[:-1] + 0.5)[1] - GAP * crystals
+    peak = np.full(8, 0.5)
+
+    def law(x, place=None):
+        """Use a unit quadratic flux with a peak at half melt."""
+        return x * (1.0 - x)
+
+    def growth(flux):
+        """Project the influx from above minus the loss below onto the middle period."""
+        return wave[3:6] @ np.diff(flux)[2:5] / (2 * amplitude)
+
+    means = face_flux(law, melt[:-1], melt[1:], peak)
+    faces, places = face_melt_fractions(melt, entropy, line, radii)
+    profile = face_flux(law, *faces, peak, *places)
+    assert growth(means) == pytest.approx(-1.5 * (1 - 2 * 0.0012), abs=1e-6)
+    assert growth(profile) < 0.0
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+def test_a_bed_that_fills_one_percent_of_a_cell_still_sets_the_front():
+    """The upper cell is clear but the melt at the bed holds 0.1 % crystals. The profile
+    must reduce the error of the cell mean by the same factor of 15 as at other heights."""
+    radii = np.linspace(0.0, 1.0, 161)
+    front = radii[80] + 0.01 / 160
+    state = _front_state(radii, front, 0.001)
+    (_, above), _ = face_melt_fractions(*state)
+    assert state[0][81] == pytest.approx(1.0)
+    assert 15 * abs(above[80] - 0.999) < abs(state[0][81] - 0.999)
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
 @pytest.mark.parametrize(
-    'crystals, weight', [(2.5e-4, 0.25), (5e-4, 0.5), (1e-3, 1.0), (2e-3, 1.0), (0.5, 1.0)]
+    'crystals, weight',
+    [(0.01, 0.0), (0.0125, 0.15625), (0.015, 0.5), (0.0175, 0.84375), (0.02, 1.0)],
 )
 def test_a_front_over_almost_clear_melt_loses_its_weight(crystals, weight):
-    """A cell is half full of what lies in the cell below it. Below 0.1 % crystals this is no
-    bed: the 2 sides go from the height of the front to the faces in proportion to the crystals,
-    so nothing jumps when a bed melts away, and from 0.1 % on the front has its full weight."""
+    """These 5 cases specify the numerical interval and cubic. The wave and bed tests check the physics.
+    A half-filled cell moves each evaluation point by half the weight in cell widths."""
     radii, melt = np.arange(6.0), 1.0 - crystals * np.array([1.0, 1.0, 0.5, 0.0, 0.0])
     entropy = 2990.0 - GAP * (1.0 - melt)
     places = face_melt_fractions(melt, entropy, _boundaries(radii), radii)[1]
