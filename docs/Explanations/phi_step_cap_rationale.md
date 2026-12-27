@@ -1,6 +1,6 @@
 # Why `phi_step_cap` is a SUNDIALS root function
 
-The `phi_step_cap` parameter limits the per-call change in the mass-weighted mean melt fraction $\Phi_\mathrm{global}$. The user-facing description and configuration recipe are in [How-to: phi_step_cap](../How-to/phi-step-cap.md). This page covers the *design choice*: why a SUNDIALS root function is the right tool for this and what alternatives were considered. It also explains `phase_boundary_cap`, which limits the single steps inside a call close to melting and solidification.
+The `phi_step_cap` parameter limits the per-call change in the mass-weighted mean melt fraction $\Phi_\mathrm{global}$. The user-facing description and configuration recipe are in [How-to: phi_step_cap](../How-to/phi-step-cap.md). This page covers the *design choice*: why a SUNDIALS root function is the right tool for this and what alternatives were considered. It also explains `phase_boundary_cap`, which limits the single steps inside a call close to melting and solidification. The last section explains `cmb_transition_levels`, which ends a call at set melt fractions of the lowest mantle cell.
 
 ## The problem
 
@@ -177,6 +177,48 @@ In the 96 Myr interval the end temperature at rtol $10^{-9}$ differs by up to $8
 In the coupled case that crosses the solidus, `T_magma` ends $1.0 \times 10^{-3}\ \mathrm{K}$ from a strict reference, against $7.5 \times 10^{-4}\ \mathrm{K}$ without the rules near and below the solidus.
 There the run also takes 9.7 % more steps.
 [Numerical verification](../Validation/numerics.md#full-solidification-without-solver-stalling) states both as known limits ([coupled case through the solidus](../Validation/numerics.md#coupled-planetary-evolution-crossing-the-solidus-into-the-solid-regime)).
+
+## Melt levels of the lowest cell
+
+How can a caller get states inside the time in which the base of the mantle freezes, when 1 call can jump over all of it?
+With `energy.cmb_transition_levels = n` a call ends when the melt fraction of the lowest cell reaches the next of $n + 1$ equally spaced levels.
+The caller starts the next call from this state and so follows the freezing in small parts.
+
+The melt fraction of the lowest cell, $x$, is linear in entropy between the solidus and the liquidus:
+
+$$
+x = \frac{S_0 - S_\mathrm{sol}}{S_\mathrm{liq} - S_\mathrm{sol}},
+$$
+
+with $S_0$ the entropy of the lowest cell and $S_\mathrm{sol}$ and $S_\mathrm{liq}$ the solidus and liquidus entropy at the pressure of its centre, all in $\mathrm{J\,kg^{-1}\,K^{-1}}$.
+$x$ is above 1 in a melt hotter than the liquidus and below 0 in a solid colder than the solidus.
+
+The levels are $k/n$, with $k$ from $n$ (the liquidus) to 0 (the solidus).
+At the call start the solver takes the highest level that lies more than 0.002 of an interval, $0.002/n$, below $x$.
+The distance keeps a call that starts on a level from ending at once.
+The root function is
+
+$$
+g = S_0(t) - \left[S_\mathrm{sol} + \frac{k}{n}\,(S_\mathrm{liq} - S_\mathrm{sol})\right].
+$$
+
+It is positive at the call start and crosses zero when the cell reaches the level.
+
+**Example.** With $n = 32$ a lowest cell at $x = 0.60$ has the next level at $19/32 = 0.594$.
+When the call ends there, the next call starts at 0.594 and ends at $18/32 = 0.5625$ at the latest.
+
+What the caller can rely on:
+
+- The end lies on the level. When the cell ends more than $10^{-3}$ of an interval below it, the solver raises an error. At an age of 4.5 Gyr it resolves times to about $10^{-4}$ yr, so this needs an interval that freezes in less than 0.1 yr.
+- `SolverOutput.dt_actual` is then shorter than the time asked for, and `SolverOutput.cmb_melt_level` holds the level. It is NaN when the call failed, ran to the time asked for or stopped elsewhere.
+- The step caps and the EOS floor stay active, and the first stop reached ends the call. A cap or the floor at most $10^{-3}$ of an interval above the level also gives the level, because the next call passes this level.
+- A call that ends at most 0.002 of an interval above a level, at another stop or at the time asked for, makes the next call pass this level. This state then stands for the level. Neighbouring states are at most $1.003/n$ apart while the cell freezes.
+- A cell that melts passes the levels without a stop. The level is set once, at the call start, so a cell that melts and freezes again inside 1 call stops first at this level. After a cell has melted, the next call starts at its new, larger $x$, so the levels below this $x$ end calls a second time. A new mesh with another pressure at the lowest cell can raise $x$ in the same way.
+- A call that runs to the time asked for before it reaches a level has the same steps and the same result as with `cmb_transition_levels = 0`.
+
+The levels say how far the lowest cell has frozen. The solver sets no time at which the mantle closes off the core, because no source gives the melt fraction for it.
+
+**Where this is checked.** The [times of the melt levels](../Validation/numerics.md#times-of-the-melt-levels-of-the-lowest-cell) are compared with a closed form. `tests/test_cmb_transition_levels_solve.py` also runs calls that end at a cap next to a level, fail, are repeated or are refused for the EOS floor.
 
 ## Cross-references
 

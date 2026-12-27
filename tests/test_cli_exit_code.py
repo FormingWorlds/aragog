@@ -168,7 +168,8 @@ def _check_failed_snapshot(d, flag, name):
     integrals.add('F_cmb')
     for name in integrals:
         assert np.isnan(float(d[name][:])), name
-    nan_ok = integrals | {'core_layer_base', 'core_T_top'}
+    assert np.isnan(float(d['cmb_melt_level'][:]))  # a failed call names no level
+    nan_ok = integrals | {'cmb_melt_level', 'core_layer_base', 'core_T_top'}
     floats = [
         np.asarray(d[k][:]) for k in d.variables if d[k].dtype.kind == 'f' and k not in nan_ok
     ]

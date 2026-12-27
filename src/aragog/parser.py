@@ -39,6 +39,7 @@ from aragog.config.energy import (
     CONVECTIVE_THRESHOLD_DEFAULT,
     EOS_FLOOR_MARGIN_DEFAULT,
     MLT_SWITCH_WIDTH_DEFAULT,
+    check_cmb_transition_levels,
     check_convective_threshold,
     check_eos_floor_margin,
     check_mlt_switch_width,
@@ -353,6 +354,9 @@ class _EnergyParameters:
     # Cap on the change of the surface temperature in 1 call [K], in every phase state.
     surface_temperature_step_cap: float | None = None
     eos_floor_margin: float | None = EOS_FLOOR_MARGIN_DEFAULT
+    # Equal melt intervals of the lowest cell that end a call while it freezes; 0 is off.
+    # See EnergyConfig.cmb_transition_levels.
+    cmb_transition_levels: int = 0
     # Proximity band [J/kg/K] within which a cell counts as near a phase boundary.
     # Tightens max_step to resolve stiff RHS across the solidus/liquidus; a 'rate' call on
     # CVODE also arms its segments within the stiff zone when that is wider.
@@ -372,6 +376,7 @@ class _EnergyParameters:
             )
         check_eos_floor_margin(self.eos_floor_margin)
         check_surface_temperature_step_cap(self.surface_temperature_step_cap)
+        check_cmb_transition_levels(self.cmb_transition_levels)
 
 
 @dataclass

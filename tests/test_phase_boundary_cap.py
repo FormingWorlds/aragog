@@ -310,7 +310,7 @@ def test_segment_root_solidus_component_arms_only_for_a_subsolidus_start():
 
 class _FakeCap:
     cap, cap_T, cap_S, phi0, evals, binding_cap = 0.05, 0.0, 0.0, 0.3, 7, 'phi'
-    cap_surface = floor_margin = 0.0
+    cap_surface = floor_margin = melt_level_scale = 0.0
 
     def __init__(self, g):
         self.g = g

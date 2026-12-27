@@ -598,6 +598,7 @@ _CVODE_TOL_LIMIT = 1.0e-8
 # Relative slack of the lid thickness above the growth stop in the step check: the integrator
 # can leave a lid at the stop a little above it (2.5e-5 measured at rtol 1e-6, 1.4e-8 at 1e-7).
 _LID_CAP_SLACK = 1.0e-3
+_LEVEL_BAND = 1.0e-3  # a call ends on a melt level within this share of a level interval [1]
 # Upper limits of rtol and of the physical atol in rate-cap segments that start sub-solidus.
 _SUBSOLIDUS_RTOL = 1.0e-9
 _SUBSOLIDUS_ATOL = 1.0e-8
@@ -836,6 +837,7 @@ class _PhaseBoundarySegmentRoot:
                 entropy=c.cap_S,
                 surface=c.cap_surface,
                 eos_floor=c.floor_margin,
+                cmb_level=c.melt_level_scale,
             )
             scale['cap'] = by_cap.get(c.binding_cap) or max(by_cap.values())
         if 'progress' in self.names:
@@ -1035,12 +1037,33 @@ def _floor_start_level(weights, S_stag, rate_fn, S_min: float, margin: float, sp
     return (half, False) if s0 + r * span > half else (None, True)
 
 
+def _next_melt_level(x: float, n: int) -> float | None:
+    """Highest level k / n, k = 0 to n, below ``x`` by more than ``2 _LEVEL_BAND`` intervals 1 / n.
+
+    A call that ended on a level so gets the level below it.
+
+    Parameters
+    ----------
+    x : float
+        Melt fraction linear in entropy, above 1 over the liquidus and below 0 under the solidus.
+    n : int
+        Number of equal intervals.
+
+    Returns
+    -------
+    float or None
+        The level, or ``None`` when no level lies below ``x``.
+    """
+    above = x * n - 2.0 * _LEVEL_BAND
+    return (math.ceil(min(above, n + 1)) - 1) / n if above > 0.0 else None
+
+
 class _PhiCapRootFunction:
-    """SUNDIALS root function for the per-call step caps and the EOS floor.
+    """SUNDIALS root function for the per-call step caps, the EOS floor and the melt levels.
 
     g[0] is the smallest margin of the armed components: the ΔΦ_global cap below, the per-cell
-    temperature and entropy caps, the cap of the surface temperature, and the EOS floor
-    (``_floor_entropy`` minus its level).
+    temperature and entropy caps, the cap of the surface temperature, the EOS floor (``_floor_entropy`` minus its level) and the
+    entropy of the lowest cell minus that of its next melt level (``cmb_transition_levels``).
     The ΔΦ_global cap fires (g[0]=0) when the mass-weighted |ΔΦ_global(t, y)| relative to
     the start-of-solve value crosses the configured cap. CVODE returns
     at the exact crossing time, so the achieved |ΔΦ_global| equals
@@ -1088,6 +1111,10 @@ class _PhiCapRootFunction:
         Floor entropy at which the floor fires [J/kg/K].
     floor_margin : float
         Floor margin m [J/kg/K], the scale of the floor component.
+    melt_level_entropy : float, optional
+        Entropy of the lowest cell at its next melt level [J/kg/K] (``None``: no level).
+    melt_level_scale : float
+        Entropy interval between 2 melt levels [J/kg/K], the scale of that component.
     """
 
     def __init__(
@@ -1110,6 +1137,8 @@ class _PhiCapRootFunction:
         floor_weights=None,
         floor_level=0.0,
         floor_margin=0.0,
+        melt_level_entropy=None,
+        melt_level_scale=0.0,
     ):
         self.eos = eos
         self.P_stag = np.asarray(P_stag, dtype=float).ravel()
@@ -1148,11 +1177,12 @@ class _PhiCapRootFunction:
         # smallest cell entropy must stay above floor_level, a margin above the table minimum.
         self.floor_w = None if floor_weights is None else np.asarray(floor_weights, dtype=float)
         self.floor_level, self.floor_margin = float(floor_level), float(floor_margin)
+        self.melt_level_S, self.melt_level_scale = melt_level_entropy, float(melt_level_scale)
         # Hit counter for diagnostics; CVODE may evaluate the rootfn
         # at every internal step so this can grow large.
         self.evals = 0
-        # Margin ('phi', 'entropy', 'temperature', 'surface', 'eos_floor') behind g[0] of the last
-        # evaluate(); None before it and after an evaluate() that raised (g[0] a sentinel).
+        # Margin ('phi', 'entropy', 'temperature', 'surface', 'eos_floor', 'cmb_level') behind
+        # g[0] of the last evaluate(); None before it and after one that raised.
         self.binding_cap = None
 
     def evaluate(self, t, y, g, userdata=None):
@@ -1201,6 +1231,11 @@ class _PhiCapRootFunction:
                 if candidate < margin:
                     margin = candidate
                     binding_cap = 'eos_floor'
+            if self.melt_level_S is not None:
+                candidate = float(S_stag[0]) - self.melt_level_S
+                if candidate < margin:
+                    margin = candidate
+                    binding_cap = 'cmb_level'
             g[0] = margin if np.isfinite(margin) else 1.0
             self.binding_cap = binding_cap
             self.evals += 1
@@ -1212,7 +1247,14 @@ class _PhiCapRootFunction:
             # a safe positive sentinel (at least one cap is positive whenever
             # this rootfn was constructed).
             self.binding_cap = None
-            g[0] = max(self.cap, self.cap_T, self.cap_S, self.cap_surface, self.floor_margin)
+            g[0] = max(
+                self.cap,
+                self.cap_T,
+                self.cap_S,
+                self.cap_surface,
+                self.floor_margin,
+                self.melt_level_scale,
+            )
             return 0
 
 
@@ -1235,6 +1277,8 @@ def _phi_cap_event_factory(
     floor_weights=None,
     floor_level=0.0,
     floor_margin=0.0,
+    melt_level_entropy=None,
+    melt_level_scale=0.0,
 ):
     """Build a scipy ``solve_ivp`` event for the per-cell step caps.
 
@@ -1245,7 +1289,8 @@ def _phi_cap_event_factory(
     max_i |Δφ_i|)`` and, when enabled, ``cap_temperature - max_i |ΔT_i|``
     and ``cap_entropy - max_i |ΔS_i|``, with ``cap_surface`` its distance to the change of the
     surface temperature, and with ``floor_weights`` the EOS floor
-    ``_floor_entropy - floor_level``. Crossing zero from positive to
+    ``_floor_entropy - floor_level``, and with ``melt_level_entropy`` the entropy
+    of the lowest cell minus that of its next melt level. Crossing zero from positive to
     negative terminates the integration, so a single deep cell crossing the
     two-phase window or cooling on the solid adiabat arrests the step even
     when the global mean barely moves. The parameters are those of
@@ -1302,11 +1347,23 @@ def _phi_cap_event_factory(
                 if candidate < margin:
                     margin = candidate
                     binding_cap = 'eos_floor'
+            if melt_level_entropy is not None:
+                candidate = float(S_stag[0]) - melt_level_entropy
+                if candidate < margin:
+                    margin = candidate
+                    binding_cap = 'cmb_level'
             _event.binding_cap = binding_cap
             return margin if np.isfinite(margin) else 1.0
         except Exception:
             _event.binding_cap = None
-            return max(cap_float, cap_T, cap_S, float(cap_surface), float(floor_margin))
+            return max(
+                cap_float,
+                cap_T,
+                cap_S,
+                float(cap_surface),
+                float(floor_margin),
+                float(melt_level_scale),
+            )
 
     _event.terminal = True
     _event.direction = -1.0  # only fire on positive-to-negative crossing
@@ -1546,6 +1603,9 @@ class SolverOutput:
     lid_handover_time: float = float('nan')
     # Largest lid weight [-] over the accepted states of the call; NaN with the lid off.
     lid_weight_max: float = float('nan')
+    # Melt level [-] of the lowest cell (``energy.cmb_transition_levels``) when a level, a step cap
+    # or the EOS floor ended the call within 1e-3 of an interval of it; NaN otherwise.
+    cmb_melt_level: float = float('nan')
     # CMB energy of the call into the core, the negative part of the linear F_cmb A_cmb [J], <= 0.
     step_dE_F_cmb_down_J: float = 0.0
     # End state of the call, not the call: interior stable faces where |J_conv| > |J_cond|, and
@@ -1778,6 +1838,13 @@ class SolverOutput:
                 'Per-call entropy-transported heat content change (EOS quadrature)',
             )
             _scalar('dt_actual', self.dt_actual, 'yr', 'Actual integration time of this step')
+            _scalar(
+                'cmb_melt_level',
+                self.cmb_melt_level,
+                '1',
+                'Melt level of the lowest cell at which the call ended',
+                fill_value_nan=True,
+            )
             _scalar('status', int(self.status), '1', _STATUS_DESCRIPTION)
             _scalar(
                 'cvode_flag',
@@ -5946,6 +6013,8 @@ class EntropySolver:
                     result.cap_value = float(phi_cap_rootfn.cap)
                 elif result.cap_label == 'eos_floor':
                     result.cap_value = float(phi_cap_rootfn.floor_level)
+                elif result.cap_label == 'cmb_level':
+                    result.cap_value = float(phi_cap_rootfn.melt_level_S)
                 result.cap_phi0 = float(phi_cap_rootfn.phi0)
         else:
             result.status = -1
@@ -6421,6 +6490,7 @@ class EntropySolver:
         # Step-cap anchor of the root or event, None when no cap is armed (the floor arms the
         # root without it); set here for the paths without an EOS, such as const_properties.
         phi_cap_anchor = None
+        melt_level, melt_stop = None, {}
         floor, floor_refused = None, False
         rate_mode = False
 
@@ -6556,6 +6626,10 @@ class EntropySolver:
                         'step-cap rootfn anchor failed (%s); proceeding without cap',
                         exc,
                     )
+
+            melt_level, melt_stop = self._melt_level_stop(
+                S_arr_stag[0], S_sol_stag[0], S_liq_stag[0]
+            )
 
             # EOS floor: a root ends the call at S_min + m, or S_min + m/2 for a start below
             # S_min + m; closer starts are decided by _floor_start_level.
@@ -6713,7 +6787,7 @@ class EntropySolver:
         # solve entry.
         events = None
         phi_cap_rootfn = None
-        if phi_cap_anchor is not None or floor is not None or surface_cap:
+        if phi_cap_anchor is not None or floor is not None or surface_cap or melt_stop:
             a = phi_cap_anchor or {}
             try:
                 cap_kw = dict(
@@ -6731,6 +6805,7 @@ class EntropySolver:
                     S0_per_cell=a.get('S0_cell'),
                     **surface_cap,
                     **(floor or {}),
+                    **melt_stop,
                 )
                 phi_cap_rootfn = _PhiCapRootFunction(**cap_kw)
                 events = [_phi_cap_event_factory(**cap_kw)]
@@ -6741,6 +6816,7 @@ class EntropySolver:
                 )
                 phi_cap_rootfn = None
                 events = None
+                melt_stop = {}
 
         solver_method = getattr(self.parameters.energy, 'solver_method', 'cvode')
         if solver_method == 'cvode' and not _CVODE_AVAILABLE:
@@ -7094,8 +7170,11 @@ class EntropySolver:
             'entropy': 'ΔS',
             'surface': 'ΔT_surface',
             'eos_floor': 'EOS floor',
+            'cmb_level': 'lowest-cell melt level',
         }
+        stopped = False
         if getattr(sol, 'cap_fired', False) and sol.t is not None:
+            stopped = True
             t_root_phys = float(sol.t[-1])
             cap_label = getattr(sol, 'cap_label', None)
             if cap_label is None:
@@ -7138,6 +7217,7 @@ class EntropySolver:
             and len(sol.t_events[0]) > 0
         ):
             t_event_phys = float(sol.t_events[0][0]) * t_ref
+            stopped = True
             event_label = getattr(events[0], 'binding_cap', None) if events else None
             if event_label is None:
                 logger.info(
@@ -7216,6 +7296,9 @@ class EntropySolver:
         ):
             self._solution = last_accepted  # back to the solution held at the call start
             raise SurfaceChangeError(too_far)
+        if melt_stop and not _status_failed(sol.status):
+            if self._ends_at_melt_level(sol, last_accepted, **melt_stop) and stopped:
+                sol.cmb_melt_level = melt_level
         self._log_solution_outcome(self.parameters.solver.end_time)
         sol.lid_cap_excess = math.nan  # the energy replay sets it from the trace
         sol.lid_weight_max = math.nan  # the energy replay sets it with a lid
@@ -7253,6 +7336,60 @@ class EntropySolver:
             time.perf_counter() - t_solved,
             t_solved - wall_start,
         )
+
+    def _melt_level_stop(self, S_low: float, S_sol: float, S_liq: float) -> tuple:
+        """Next melt level of the lowest cell and the root arguments that end the call there.
+
+        Parameters
+        ----------
+        S_low : float
+            Entropy of the lowest cell at the call start [J/kg/K].
+        S_sol, S_liq : float
+            Solidus and liquidus entropy at the pressure of the cell centre [J/kg/K].
+
+        Returns
+        -------
+        level : float or None
+            The level [-]; ``None`` when none lies below the start, with
+            ``cmb_transition_levels`` 0 and in the gradient core.
+        stop : dict
+            ``melt_level_entropy`` and ``melt_level_scale`` of ``_PhiCapRootFunction``; empty
+            without a level.
+        """
+        n, span = int(self.parameters.energy.cmb_transition_levels), float(S_liq - S_sol)
+        if n and self._core_bc == 'gradient':
+            self._warn_once(
+                'gradient_levels',
+                'cmb_transition_levels is not used by the gradient core',
+                logging.INFO,
+            )
+            return None, {}
+        level = _next_melt_level((S_low - S_sol) / span, n) if n and span > 0.0 else None
+        if level is None:
+            return None, {}
+        return level, dict(
+            melt_level_entropy=float(S_sol) + level * span, melt_level_scale=span / n
+        )
+
+    def _ends_at_melt_level(
+        self, sol, last_accepted, melt_level_entropy: float, melt_level_scale: float
+    ) -> bool:
+        """Whether the last state of ``sol`` lies within ``_LEVEL_BAND`` of the interval
+        ``melt_level_scale`` [J/kg/K] of the melt level.
+
+        A state farther below the level means that the root was missed: this raises
+        ``RuntimeError``, and the solver then holds ``last_accepted``, the solution of the call
+        start. The name of the stop is not used, because the last evaluation of the root can name
+        a stop that did not end the call.
+        """
+        miss = (float(sol.y[0, -1]) - melt_level_entropy) / melt_level_scale
+        if miss < -_LEVEL_BAND:
+            self._solution = last_accepted
+            raise RuntimeError(
+                f'melt level of the lowest cell: the call from {sol.t[0]:.9g} to '
+                f'{sol.t[-1]:.9g} yr ended {-miss:.3g} level intervals below the level'
+            )
+        return miss <= _LEVEL_BAND
 
     def _energy_stream(self, scales, floor) -> SimpleNamespace:
         """Consumers of the quadrature nodes of one CVODE solve and the node stream feeding
@@ -8298,6 +8435,7 @@ class EntropySolver:
             dt_actual=float(sol.t[-1] - sol.t[0]),
             time=float(sol.t[-1]),
             status=sol.status,
+            cmb_melt_level=sol.get('cmb_melt_level', float('nan')),
             cvode_flag=int(getattr(sol, 'cvode_flag', 0)),
             cvode_flag_name=str(getattr(sol, 'cvode_flag_name', 'N/A')),
             tcore_change_max=tcore_change_max,
