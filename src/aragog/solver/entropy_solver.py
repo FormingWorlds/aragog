@@ -598,6 +598,7 @@ _CVODE_TOL_LIMIT = 1.0e-8
 # Relative slack of the lid thickness above the growth stop in the step check: the integrator
 # can leave a lid at the stop a little above it (2.5e-5 measured at rtol 1e-6, 1.4e-8 at 1e-7).
 _LID_CAP_SLACK = 1.0e-3
+_LEVEL_BAND = 1.0e-3  # a call ends on a melt level within this share of a level interval [1]
 # Upper limits of rtol and of the physical atol in rate-cap segments that start sub-solidus.
 _SUBSOLIDUS_RTOL = 1.0e-9
 _SUBSOLIDUS_ATOL = 1.0e-8
@@ -1037,7 +1038,9 @@ def _floor_start_level(weights, S_stag, rate_fn, S_min: float, margin: float, sp
 
 
 def _next_melt_level(x: float, n: int) -> float | None:
-    """Highest level k / n, k = 0 to n, more than half an interval 1 / n below ``x``.
+    """Highest level k / n, k = 0 to n, below ``x`` by more than ``2 _LEVEL_BAND`` intervals 1 / n.
+
+    A call that ended on a level so gets the level below it.
 
     Parameters
     ----------
@@ -1049,9 +1052,9 @@ def _next_melt_level(x: float, n: int) -> float | None:
     Returns
     -------
     float or None
-        The level, or ``None`` when no level lies that far below ``x``.
+        The level, or ``None`` when no level lies below ``x``.
     """
-    above = x * n - 0.5
+    above = x * n - 2.0 * _LEVEL_BAND
     return (math.ceil(min(above, n + 1)) - 1) / n if above > 0.0 else None
 
 
@@ -7371,8 +7374,8 @@ class EntropySolver:
     def _ends_at_melt_level(
         self, sol, last_accepted, melt_level_entropy: float, melt_level_scale: float
     ) -> bool:
-        """Whether the last state of ``sol`` lies within 1e-3 of the interval ``melt_level_scale``
-        [J/kg/K] of the melt level.
+        """Whether the last state of ``sol`` lies within ``_LEVEL_BAND`` of the interval
+        ``melt_level_scale`` [J/kg/K] of the melt level.
 
         A state farther below the level means that the root was missed: this raises
         ``RuntimeError``, and the solver then holds ``last_accepted``, the solution of the call
@@ -7380,13 +7383,13 @@ class EntropySolver:
         a stop that did not end the call.
         """
         miss = (float(sol.y[0, -1]) - melt_level_entropy) / melt_level_scale
-        if miss < -1.0e-3:
+        if miss < -_LEVEL_BAND:
             self._solution = last_accepted
             raise RuntimeError(
                 f'melt level of the lowest cell: the call from {sol.t[0]:.9g} to '
                 f'{sol.t[-1]:.9g} yr ended {-miss:.3g} level intervals below the level'
             )
-        return miss <= 1.0e-3
+        return miss <= _LEVEL_BAND
 
     def _energy_stream(self, scales, floor) -> SimpleNamespace:
         """Consumers of the quadrature nodes of one CVODE solve and the node stream feeding
