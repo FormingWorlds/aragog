@@ -141,7 +141,7 @@ The latent heat of fusion enters the entropy equation in three places:
 - The heat of the phase change multiplies the gravitational-separation mass flux. By default it follows from the temperatures, heat capacities and entropies at the solidus and the liquidus ([The heat that moves with the melt](separation_flux.md#the-heat-that-moves-with-the-melt)).
 - The mixing flux contains the heat of the whole melting interval, $L(P) = \tfrac{1}{2}(T_\mathrm{sol} + T_\mathrm{liq})(S_\mathrm{liq} - S_\mathrm{sol})$ ([Two-phase flow](two_phase_flow.md#chemical-mixing-of-melt-fraction)). The separation flux takes it with `separation_heat = "interval"`.
 
-Both heats come from the EOS tables at each pressure. The key `latent_heat_of_fusion` sets the latent heat of the constant-properties mode only.
+Both heats come from the EOS tables at each pressure. No mode uses the key `latent_heat_of_fusion`; the constant-properties mode has no phase change and no latent heat.
 
 ## Solidus and liquidus curves
 

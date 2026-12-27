@@ -10,7 +10,8 @@ cell lets in as its crystals leave. So a cell gives away only a phase that it ho
 The numpy path (:mod:`aragog.solver.entropy_state`) and the JAX path (:mod:`aragog.jax.phase`) call
 the same functions. A law takes melt fractions of shape ``(m, n_faces)`` and returns the mass
 flux of the melt against the crystals [kg/m^2/s], positive upward, in the same shape. The heat flux
-is the extremum of the mass flux times the heat of :func:`heat_of_moving_melt`.
+[W/m^2] has its own law, :func:`heat_flux_law`, and its own peak: only the heat flux changes the
+entropy of a cell, so its flux between 2 cells must be the extremum of its own law.
 
 References
 ----------
@@ -89,6 +90,25 @@ def heat_of_moving_melt(eos: Any, pressure: Any, mode: str) -> tuple[Any, Any]:
     return first, last
 
 
+def heat_flux_law(law: Callable, first: Any, last: Any) -> Callable:
+    """Law of the heat flux that the moving melt carries: ``law(x) L(x)`` [W/m^2].
+
+    Parameters
+    ----------
+    law : callable
+        Law of the mass flux, see the module docstring.
+    first, last : array, shape (n_faces,)
+        The 2 heats of :func:`heat_of_moving_melt` [J/kg].
+
+    Returns
+    -------
+    callable
+        The law of the heat flux, for the same melt fractions as ``law``. It has the sign of
+        ``law``, because the heat is positive. Its peak lies on the side of the larger heat.
+    """
+    return lambda x: law(x) * (first + x * (last - first))
+
+
 def check_moving_melt_heat(
     pressure: npt.NDArray, first: npt.NDArray, last: npt.NDArray
 ) -> None:
@@ -162,14 +182,7 @@ def peak_melt_fraction(
 
 
 def face_flux(law: Callable, below: Any, above: Any, peak: Any, xp: Any = np) -> Any:
-    """The mass flux of :func:`face_fluxes` alone [kg/m^2/s]."""
-    return face_fluxes(law, (0.0, 0.0), below, above, peak, xp=xp)[0]
-
-
-def face_fluxes(
-    law: Callable, heat: tuple[Any, Any], below: Any, above: Any, peak: Any, xp: Any = np
-) -> tuple[Any, Any]:
-    """Mass and heat flux between 2 cells: what one cell supplies, as far as the other takes it.
+    """Flux between 2 cells: the melt that one cell supplies, as far as the other takes it.
 
     Where the melt is lighter than the crystals the cell below supplies melt and the cell above
     takes it; where the melt is denser the roles change. The supply is the law at the melt
@@ -178,19 +191,10 @@ def face_fluxes(
     law after that. The smaller of the 2 is the extremum of Buerger et al. (2012), Eq. 9. Within
     the error of ``peak`` around the peak the flux is the value at ``peak``.
 
-    The heat flux is the smaller of the 2 heat fluxes at the same melt fractions, so it is
-    continuous where supply and intake are equal. This is the heat at the melt fraction that gives
-    the mass flux, except where the 2 mass fluxes differ by less than the 2 heats of 1 kg. Its
-    peak value is taken at the peak of the mass flux: at most 4e-4 too low in a stored column on
-    the PALEOS tables.
-
     Parameters
     ----------
     law : callable
-        Flux law, see the module docstring.
-    heat : tuple of 2 arrays, shape (n_faces,)
-        Heat of 1 kg of moving melt at the 2 ends of the mush [J/kg], from
-        :func:`heat_of_moving_melt`.
+        Law of the mass flux or of the heat flux, see the module docstring.
     below, above : array, shape (n_faces,)
         Melt fraction of the cell below and above each face, in [0, 1].
     peak : array, shape (n_faces,)
@@ -200,41 +204,35 @@ def face_fluxes(
 
     Returns
     -------
-    mass, heat : array, shape (n_faces,)
-        Mass flux [kg/m^2/s] and heat flux [W/m^2], positive for rising melt; NaN where a melt
-        fraction is NaN.
+    array, shape (n_faces,)
+        Flux in the unit of ``law``, positive for rising melt; NaN where a melt fraction is NaN.
     """
     rises = law(peak[None])[0] >= 0.0
     supplier, taker = xp.where(rises, below, above), xp.where(rises, above, below)
-    ends = xp.stack([xp.minimum(supplier, peak), xp.maximum(taker, peak)])
-    mass, (first, last) = law(ends), heat
-    fluxes = mass, mass * (first + ends * (last - first))
-    return tuple(xp.where(rises, xp.minimum(*f), xp.maximum(*f)) for f in fluxes)
+    supply, intake = law(xp.stack([xp.minimum(supplier, peak), xp.maximum(taker, peak)]))
+    return xp.where(rises, xp.minimum(supply, intake), xp.maximum(supply, intake))
 
 
-def check_single_peak(law: Callable, pressure: npt.NDArray, latent_heat: npt.NDArray) -> None:
-    """Raise when :func:`face_flux` gives a wrong mass flux at a face, because ``|law|`` has a
+def check_single_peak(law: Callable, pressure: npt.NDArray) -> None:
+    """Raise when :func:`face_flux` gives a wrong heat flux at a face, because ``|law|`` has a
     second peak or because :func:`peak_melt_fraction` does not find its peak.
 
-    A dip between 2 peaks is the largest error of the mass flux between 2 cells. The limits are for
-    that error times the largest heat of 1 kg of moving melt, which does not include the change of
-    this heat with the melt fraction. The check takes 1025 evenly spaced melt fractions and more
-    next to the solid and to the clear melt. Both errors below are those at these melt fractions; a
-    peak or a dip between 2 of them is not seen.
+    A dip between 2 peaks is the largest error of the flux between 2 cells. The check takes 1025
+    evenly spaced melt fractions and more next to the solid and to the clear melt. Both errors
+    below are those at these melt fractions; a peak or a dip between 2 of them is not seen.
 
     Parameters
     ----------
     law : callable
-        Flux law, see the module docstring.
-    pressure, latent_heat : ndarray, shape (n_faces,)
-        Pressure [Pa] and the largest heat of 1 kg of moving melt [J/kg] at the faces.
+        Law of the heat flux [W/m^2], from :func:`heat_flux_law`.
+    pressure : ndarray, shape (n_faces,)
+        Pressure at the faces [Pa].
 
     Raises
     ------
     ValueError
-        If a dip changes the mass flux times this heat by more than 1e-3 W/m^2, if the search
-        misses the peak by more than 1e-6 of that product plus 1e-3 W/m^2, or if the law is not
-        finite.
+        If a dip changes the heat flux by more than 1e-3 W/m^2, if the search misses the peak by
+        more than 1e-6 of its heat flux plus 1e-3 W/m^2, or if the law is not finite.
     """
     ends = 0.5 ** np.arange(11, 25)  # distances from the solid and from the clear melt
     x = np.sort(np.concatenate([np.linspace(0.0, 1.0, CHECK_GRID), ends, 1.0 - ends]))
@@ -246,7 +244,7 @@ def check_single_peak(law: Callable, pressure: npt.NDArray, latent_heat: npt.NDA
     dip = (np.minimum(highest_before, highest_after) - flux).max(axis=0)
     with np.errstate(invalid='ignore'):
         peak_shortfall = (1.0 - PEAK_ERROR) * peak - found
-        error = latent_heat * np.maximum(dip, peak_shortfall)
+        error = np.maximum(dip, peak_shortfall)
     bad = np.flatnonzero(~(error <= HEAT_ERROR))  # NaN counts as bad
     if bad.size:
         k = bad[0]
@@ -259,8 +257,8 @@ def check_single_peak(law: Callable, pressure: npt.NDArray, latent_heat: npt.NDA
         )
 
 
-def check_no_missing_phase(mass_flux: npt.NDArray, melt_fraction: npt.NDArray) -> None:
-    """Raise when a face takes out of a cell a phase that the cell does not hold, or when mass
+def check_no_missing_phase(heat_flux: npt.NDArray, melt_fraction: npt.NDArray) -> None:
+    """Raise when a face takes out of a cell a phase that the cell does not hold, or when a flux
     crosses the CMB or the surface.
 
     Rising melt (positive flux) needs melt in the cell below and crystals in the cell above;
@@ -268,8 +266,8 @@ def check_no_missing_phase(mass_flux: npt.NDArray, melt_fraction: npt.NDArray) -
 
     Parameters
     ----------
-    mass_flux : ndarray, shape (n + 1,)
-        Separation mass flux at the basic nodes [kg/m^2/s], positive upward.
+    heat_flux : ndarray, shape (n + 1,)
+        Heat flux of separation at the basic nodes [W/m^2], positive for rising melt.
     melt_fraction : ndarray, shape (n,)
         Melt fraction of the cells, in [0, 1].
 
@@ -278,7 +276,7 @@ def check_no_missing_phase(mass_flux: npt.NDArray, melt_fraction: npt.NDArray) -
     RuntimeError
         If a face breaks the rule or a wall carries a flux.
     """
-    flux, below, above = mass_flux[1:-1], melt_fraction[:-1], melt_fraction[1:]
+    flux, below, above = heat_flux[1:-1], melt_fraction[:-1], melt_fraction[1:]
     bad = np.flatnonzero(
         ((flux > 0.0) & ((below == 0.0) | (above == 1.0)))
         | ((flux < 0.0) & ((below == 1.0) | (above == 0.0)))
@@ -286,12 +284,12 @@ def check_no_missing_phase(mass_flux: npt.NDArray, melt_fraction: npt.NDArray) -
     if bad.size:
         k = bad[0]
         raise RuntimeError(
-            f'separation flux {flux[k]:.6e} kg/m^2/s at basic node {k + 1} takes out of a cell '
+            f'separation flux {flux[k]:.6e} W/m^2 at basic node {k + 1} takes out of a cell '
             f'a phase that it does not hold: melt fraction {below[k]:.6g} below, '
             f'{above[k]:.6g} above ({bad.size} such faces)'
         )
-    if mass_flux[0] != 0.0 or mass_flux[-1] != 0.0:
+    if heat_flux[0] != 0.0 or heat_flux[-1] != 0.0:
         raise RuntimeError(
-            f'separation flux at the walls is not 0: {mass_flux[0]:.6e} kg/m^2/s at the CMB, '
-            f'{mass_flux[-1]:.6e} at the surface'
+            f'separation flux at the walls is not 0: {heat_flux[0]:.6e} W/m^2 at the CMB, '
+            f'{heat_flux[-1]:.6e} at the surface'
         )

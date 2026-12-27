@@ -31,7 +31,7 @@ J = \begin{cases}
 \end{cases}
 $$
 
-This is Eq. 9 of Bürger et al. (2012)[^cite-burger2012], who use it for settling tanks. Because $j$ has 1 peak, the smallest or largest value is at $a$, at $b$ or at the peak. Aragog finds the peak of $|j|$ with a search and compares the 2 ends with the peak, where the peak lies between them. The melt fraction that gives $J$ also sets the heat that moves with the melt ([The heat that moves with the melt](#the-heat-that-moves-with-the-melt)).
+This is Eq. 9 of Bürger et al. (2012)[^cite-burger2012], who use it for settling tanks. Because $j$ has 1 peak, the smallest or largest value is at $a$, at $b$ or at the peak. Aragog finds the peak with a search and compares the 2 ends with the peak, where the peak lies between them. The heat flux follows the same rule ([The heat that moves with the melt](#the-heat-that-moves-with-the-melt)).
 
 Four cases show what the rule does when melt is the lighter phase:
 
@@ -60,7 +60,9 @@ $$
 L_\mathrm{m}(x) = T(x)\,A - D\,\left[x\,c_\mathrm{l} + (1-x)\,c_\mathrm{s}\right].
 $$
 
-The heat flux follows the same rule as the mass flux: it is the smallest or largest of the 2 values $j\,L_\mathrm{m}$ that the 2 cells allow, and so it has no steps. This is $J\,L_\mathrm{m}(x)$ with the $x$ that gives $J$, except where the 2 cells allow almost the same mass flux.
+So the heat flux has its own law, $q(x) = j(x)\,L_\mathrm{m}(x)$ in W m$^{-2}$. It is 0 in a solid and in a clear melt, and it has 1 peak in between. The heat flux at a face follows the rule of the mass flux, with $q$ in place of $j$: the smallest value of $q$ between the melt fractions of the 2 cells where the melt fraction rises upward, and the largest value where it falls.
+
+Only this heat flux changes the entropy of a cell, so Aragog takes the rule for $q$ and not for $j$. The 2 peaks lie at slightly different melt fractions, because $L_\mathrm{m}$ changes with $x$. The heat flux over the mass flux is always between the values of $L_\mathrm{m}$ in the 2 cells. For 2 cells with the same $x$ it is $L_\mathrm{m}(x)$.
 
 For the PALEOS tables at 60 GPa, $T_\mathrm{s} = 3862$ K, $D = 957$ K, $A = 1569$, $c_\mathrm{s} = 1391$ and $c_\mathrm{l} = 2328$ J kg$^{-1}$ K$^{-1}$. So $L_\mathrm{m}$ rises from 4.7 MJ kg$^{-1}$ at the solidus to 5.3 MJ kg$^{-1}$ at the liquidus. To melt 1 kg from the solidus to the liquidus takes $L(P) = (T_\mathrm{s} + D/2)\,A = 6.8$ MJ kg$^{-1}$, because this also warms the rock by 957 K.
 
@@ -75,7 +77,7 @@ The [mixing flux](two_phase_flow.md#chemical-mixing-of-melt-fraction) has $L(P)$
 
 ## What a mush of 1 composition leaves out
 
-- **Freezing on arrival.** The mush of Aragog has 1 composition, so its melt is colder than a clear layer above it. A part of the melt freezes as it enters the layer: 29 % to 48 % for a mush with a melt fraction of 0.3 to 0.9 between 5 and 130 GPa, with the PALEOS tables that the tests store. This is an estimate for melt that enters the layer at constant pressure. In a rock of 2 components the melt has its own composition and stays liquid.
+- **Freezing on arrival.** The mush of Aragog has 1 composition, so its melt is colder than a clear layer above it. A part of the melt freezes as it enters the layer: 29 % to 48 % for a mush with a melt fraction of 0.3 to 0.9 between 5 and 130 GPa, with the PALEOS tables that the tests store. This is an estimate at constant pressure, for a mush that ends directly at the clear layer. In a rock of 2 components the melt has its own composition and stays liquid.
 - **Curvature.** In Aragog the entropy of the mush is linear in $x$. In a simple rock of 2 components the enthalpy is linear instead. For such a rock with a melting interval of 963 K below 4814 K, $L_\mathrm{m}$ is right at $x = 0.5$, 7.2 % too small at 0.3 and 7.2 % too large at 0.7 ([Validation](../Validation/separation_flux.md#melt-in-a-rock-of-2-components-carries-the-same-heat)).
 - **Crystal structure.** Between 9 and 11 GPa the crystals of the PALEOS functions for MgSiO$_3$ change from high-pressure clinoenstatite to enstatite inside the melting interval. This takes about 50 to 160 kJ kg$^{-1}$, the enthalpy step of these functions between the solidus and the liquidus. The linear mush has no such step, so $L_\mathrm{m}$ does not contain it.
 

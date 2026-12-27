@@ -71,6 +71,7 @@ from aragog.separation import (
     check_moving_melt_heat,
     check_no_missing_phase,
     check_single_peak,
+    heat_flux_law,
     heat_of_moving_melt,
 )
 from aragog.solver.boundary import BoundaryConditions
@@ -2542,7 +2543,7 @@ class EntropySolver:
         pressure = self._P_basic_flat[1:-1]
         heat = heat_of_moving_melt(phase._eos, pressure, self.state._separation_heat)
         check_moving_melt_heat(pressure, *heat)
-        check_single_peak(self.state.separation_law(), pressure, np.maximum(*heat))
+        check_single_peak(heat_flux_law(self.state.separation_law(), *heat), pressure)
 
     def _validate_rheology_setup(self) -> None:
         """Validate static mesh and parameter invariants once at solver setup."""
@@ -7958,7 +7959,7 @@ class EntropySolver:
         _check_separation_sign(
             jgrav_b, rho_solid_b - rho_melt_b, ph._separation_viscosity, ph._separation_buoyancy
         )
-        check_no_missing_phase(self.state._mass_flux, self.state._phi_sep_stag)
+        check_no_missing_phase(self.state.jgrav_heat, self.state._phi_sep_stag)
         self._check_separation_law(self.state._eta_eff_basic)
         self._check_rheology_invariants()
 

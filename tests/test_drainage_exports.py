@@ -398,8 +398,8 @@ def test_crystals_out_of_a_clear_top_cell_stop_the_output(shared_eos, monkeypatc
     flux = s.get_state().jgrav_b
     assert flux[-2] == 0.0 and np.max(np.abs(flux)) > 1.0e-6
     monkeypatch.setattr(
-        'aragog.solver.entropy_state.face_fluxes',
-        lambda law, heat, below, above, peak: (law(0.5 * (below + above)[None])[0],) * 2,
+        'aragog.solver.entropy_state.face_flux',
+        lambda law, below, above, peak: law(0.5 * (below + above)[None])[0],
     )
     with pytest.raises(RuntimeError, match='a phase that it does not hold'):
         s.get_state()
