@@ -107,7 +107,7 @@ The heat of 1 kg of moving melt is not the same:
 - **SPIDER** (`energy.c:514-518`) takes the temperature halfway between solidus and liquidus times the entropy between them, at every melt fraction. This heat melts the rock from the solidus to the liquidus, so it also contains the heat that only warms the rock.
 - **Aragog** takes the heat of the phase change alone, at the melt fraction of the flux ([The heat that moves with the melt](separation_flux.md#the-heat-that-moves-with-the-melt)). For the PALEOS tables it is 0.59 to 0.62 of the heat of SPIDER at 5 GPa and 0.70 to 0.78 at 60 GPa, for melt fractions of 0.05 to 0.95.
 
-To compare the 2 codes, set `separation_heat = "interval"` in the `[energy]` section. Aragog then takes the heat of SPIDER.
+To compare the 2 codes, set `separation_heat = "interval"` in the `[energy]` section. Aragog then takes the heat of SPIDER. The flux at the face stays different, and so does the drag unless `separation_viscosity` and `separation_buoyancy` match ([Two-phase flow](two_phase_flow.md#gravitational-separation-of-melt-and-solid)).
 
 ### Surface node
 

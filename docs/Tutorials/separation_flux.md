@@ -204,7 +204,7 @@ phase: 4.177e+05 W/m^2
 interval: 4.903e+05 W/m^2
 ```
 
-The mass flux is the same in both cases. Only the heat of each kilogram changes, so the 2 fluxes differ by the factor for a melt fraction of 0.8.
+The mass flux is the same in both cases. Only the heat of each kilogram changes. At a melt fraction of 0.8 it is 0.808 + 0.8 × (0.863 − 0.808) = 0.852 of the heat of the whole interval, and this is also the ratio of the 2 fluxes.
 
 ## Where next
 
