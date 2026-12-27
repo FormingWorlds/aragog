@@ -1170,7 +1170,8 @@ def with_separation_peak(
         return mesh
     pressure = mesh.P_basic[1:-1]
     ends = heat_of_moving_melt(eos, pressure, params.separation_heat)
-    check_moving_melt_heat(*(np.asarray(value) for value in (pressure, *ends)))
+    checked = jax.lax.stop_gradient((pressure, *ends))  # plain values also under jax.grad
+    check_moving_melt_heat(*(np.asarray(value) for value in checked))
     if params.rheology.enabled and params.separation_viscosity_mixture > 0.5:
         holds = (
             (
