@@ -212,8 +212,8 @@ What the caller can rely on:
 - The end lies on the level. When the cell ends more than $10^{-3}$ of an interval below it, the solver raises an error. At an age of 4.5 Gyr it resolves times to about $10^{-4}$ yr, so this needs an interval that freezes in less than 0.1 yr.
 - `SolverOutput.dt_actual` is then shorter than the time asked for, and `SolverOutput.cmb_melt_level` holds the level. It is NaN when the call failed, ran to the time asked for or stopped elsewhere.
 - The step caps and the EOS floor stay active, and the first stop reached ends the call. A cap or the floor at most $10^{-3}$ of an interval above the level also gives the level, because the next call passes this level.
-- A call that ends at most 0.002 of an interval above a level, at another stop or at the time asked for, makes the next call pass this level. Neighbouring states are at most $1.002/n$ apart while the cell freezes.
-- A cell that melts passes the levels without a stop. The level is set once, at the call start, so a cell that melts and freezes again inside 1 call stops first at this level. A cell that melted before the call start meets the levels above it a second time.
+- A call that ends at most 0.002 of an interval above a level, at another stop or at the time asked for, makes the next call pass this level. This state then stands for the level. Neighbouring states are at most $1.003/n$ apart while the cell freezes.
+- A cell that melts passes the levels without a stop. The level is set once, at the call start, so a cell that melts and freezes again inside 1 call stops first at this level. After a cell has melted, the next call starts at its new, larger $x$, so the levels below this $x$ end calls a second time. A new mesh with another pressure at the lowest cell can raise $x$ in the same way.
 - A call that runs to the time asked for before it reaches a level has the same steps and the same result as with `cmb_transition_levels = 0`.
 
 The levels say how far the lowest cell has frozen. The solver sets no time at which the mantle closes off the core, because no source gives the melt fraction for it.
