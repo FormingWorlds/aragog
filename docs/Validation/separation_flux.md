@@ -2,9 +2,9 @@
 
 ## What this page checks
 
-This page checks the separation flux: the melt and the crystals that move past each other between 2 cells of a mush, and the latent heat that moves with them ([Settling of crystals](../Explanations/separation_flux.md)). Where the melt is lighter than the crystals, as in all plots of this page, the melt rises and the crystals sink.
+This page checks the separation flux: the melt and the crystals that move past each other between 2 cells of a mush, and the heat that moves with them ([Settling of crystals](../Explanations/separation_flux.md)). Where the melt is lighter than the crystals, as in all plots of this page, the melt rises and the crystals sink.
 Validation here means that we run the code on a state where we know the right answer and check that the code gives that answer.
-If this part were wrong, a mush could take crystals out of a melt that has none, and the latent heat would warm the clear melt from below.
+If this part were wrong, a mush could take crystals out of a melt that has none, and the heat of the melt would warm the clear melt from below.
 The surface of a magma ocean in a PROTEUS run could then heat up while the planet loses heat, and the magma ocean would freeze at the wrong rate.
 Each case below says why the check exists, what it tests, how we know the right answer and why it matters; then it shows a plot and the test details.
 
@@ -13,7 +13,8 @@ Each case below says why the check exists, what it tests, how we know the right 
 - $x$ is the melt fraction of a cell, from 0 (solid) to 1 (clear melt). It is $g = (S - S_\mathrm{sol})/(S_\mathrm{liq} - S_\mathrm{sol})$ limited to $[0, 1]$, with $S$ the entropy of the cell and $S_\mathrm{sol}$ and $S_\mathrm{liq}$ the solidus and liquidus entropies at its pressure.
 - $j(x)$ is the flux law at the pressure of a face: the mass flux of rising melt against sinking crystals, in kg m$^{-2}$ s$^{-1}$.
 - The flux at the face state takes $j$ at 1 melt fraction per face, that of the entropy between the 2 cells (for 2 mush cells at equal pressure the mean of their melt fractions), and weights it with the cell below, as SPIDER does ([Aragog vs SPIDER](../Explanations/spider_comparison.md#separation-flux)). Some cases compute it on the same state as the case to compare with; SPIDER itself does not run.
-- All cases use the drag viscosity of the mixture and crystals of 1 mm radius.
+- The heat of the moving melt is the heat that turns crystals into melt, $L_\mathrm{m}(x)$ in J kg$^{-1}$ ([The heat that moves with the melt](../Explanations/separation_flux.md#the-heat-that-moves-with-the-melt)). The heat of the whole interval, $L(P)$, also warms the rock from the solidus to the liquidus. The setting `separation_heat = "interval"` selects it.
+- All cases on PALEOS tables or on the test tables use the drag viscosity of the mixture and crystals of 1 mm radius.
 
 ## A cell gives away only a phase that it holds
 
@@ -65,6 +66,82 @@ Each case below says why the check exists, what it tests, how we know the right 
     - Test id: `tests/test_separation_columns.py::test_a_settling_column_converges_to_its_exact_solution`
     - Command: `pytest tests/test_separation_columns.py -k settling_column` (add `--validation-plots` to write the 2 plot pairs)
 
+## Moving melt carries the heat of the phase change
+
+**Why this check exists.** The heat that melts a rock from the solidus to the liquidus contains 2 parts: one turns crystals into melt, the other only warms the rock. A code that gives the moving melt both parts moves too much heat up through a mush.
+
+**What it tests.** 2 cells with the same melt fraction, from 0.05 to 0.95, exchange melt and crystals at 5, 60 and 130 GPa. The test divides the heat flux of the code by its mass flux. This is the heat of 1 kg of moving melt.
+
+**How we know the right answer.** For a mush whose temperature and entropy rise linearly with the melt fraction, this heat follows from 5 table values per pressure: 2 temperatures, 2 heat capacities and the entropy between solidus and liquidus. The test takes them from the table arrays with its own interpolation and evaluates the formula.
+
+**Why it matters.** Rising melt carries most of the heat out of a deep mush in which crystals sink. This heat sets how fast the mush freezes.
+
+![Heat of 1 kg of moving melt against the melt fraction at 5, 60 and 130 GPa, for the formula, the code and the whole interval](../assets/validation/separation_heat_per_kg.svg#only-light){ width="80%" }
+![Heat of 1 kg of moving melt against the melt fraction at 5, 60 and 130 GPa, for the formula, the code and the whole interval](../assets/validation/separation_heat_per_kg_dark.svg#only-dark){ width="80%" }
+
+**How to read the plot.** The x axis is the melt fraction and the y axis the heat of 1 kg of moving melt. Each colour is 1 pressure. The thick lines are the formula, the dots are the code, and a pass is dots on the lines. The dotted lines are the heat of the whole interval, 1.3 to 1.7 times as large.
+
+??? info "Test details"
+    - Reference: $T(x)\,A - D\,[x\,c_\mathrm{l} + (1-x)\,c_\mathrm{s}]$ from the stored PALEOS tables.
+    - Tolerance: relative 10⁻¹⁰, for both settings of `separation_heat`.
+    - Discrimination: the heat of the whole interval is off by 28 % to 71 %.
+    - Test id: `tests/test_separation_heat_columns.py::test_1_kg_of_melt_carries_the_heat_of_the_phase_change`
+    - Command: `pytest tests/test_separation_heat_columns.py -k 1_kg` (add `--validation-plots` to write the plot pair)
+    - Related tests in `tests/test_separation_heat.py` (no plot): `::test_each_face_carries_the_heat_at_the_melt_fraction_of_its_flux` checks both cells of a face and the peak of the law; `::test_a_narrow_melting_interval_gives_the_heat_of_the_whole_interval` checks that the 2 heats agree to 10⁻³ when the interval is 0.1 K wide, and that their difference grows linearly with the width; `::test_the_heat_of_a_closed_column_only_moves` checks that the flux makes no heat, to 10⁻¹² of the heat that it moves; `::test_both_paths_give_the_same_heat_flux` compares the NumPy and the JAX path to 10⁻¹² of the largest heat flux.
+
+## A clear layer grows at the speed of its heat balance
+
+**Why this check exists.** The heat of the moving melt decides how fast a clear layer grows on a mush. With too much heat per kg the layer grows too fast, also when the mass flux is right.
+
+**What it tests.** Crystals sink out of the top of a deep mush at 60 GPa. The mush has a melt fraction of 0.3, 0.7 or 0.9. The heat fluxes come from the code, and each cell keeps its heat. The run ends when the exact edge of the clear layer has crossed 0.6 of a column of 100 km. The test compares the depth of the edge on 40, 80 and 160 cells. The crystals are as weak as the melt here, so that a mush with a melt fraction of 0.3 moves too.
+
+**How we know the right answer.** The heat that melts 1 kg from the solidus to the melt fraction $x$ is $H(x) = A\,(T_\mathrm{s}\,x + D\,x^2/2)$. The heat flux and $H$ both depend on $x$ alone. So the edge moves as in the theory of Kynch (1952)[^cite-kynch1952], with heat in place of mass: at the largest value of $[F(x_0) - F(x)]/[\rho\,(H(x) - H(x_0))]$ over $x > x_0$. Here $F$ is the heat flux at 1 melt fraction, $\rho$ the density and $x_0$ the melt fraction of the mush. Most of the jump goes to clear melt.
+
+**Why it matters.** The depth of the clear layer sets the size of the magma ocean that exchanges heat and gases with the atmosphere.
+
+![Melt fraction against depth after a clear layer has crossed 0.6 of the column, for the code and the exact solution with the heat of the phase change and of the whole interval](../assets/validation/separation_clear_layer.svg#only-light){ width="80%" }
+![Melt fraction against depth after a clear layer has crossed 0.6 of the column, for the code and the exact solution with the heat of the phase change and of the whole interval](../assets/validation/separation_clear_layer_dark.svg#only-dark){ width="80%" }
+
+**How to read the plot.** The mush has a melt fraction of 0.7. The x axis is the melt fraction and the y axis the depth. The thick lines are the exact solutions and the dots are the code on 80 cells. A pass is an edge of the dots at the edge of the line. With the heat of the whole interval the edge is at 79 km and not at 60 km.
+
+![Speed of the clear layer against the melt fraction of the mush, over the speed that it has if all arriving melt stays liquid](../assets/validation/separation_clear_layer_speed.svg#only-light){ width="80%" }
+![Speed of the clear layer against the melt fraction of the mush, over the speed that it has if all arriving melt stays liquid](../assets/validation/separation_clear_layer_speed_dark.svg#only-dark){ width="80%" }
+
+**How to read the plot.** The x axis is the melt fraction of the mush. The y axis is the speed of the clear layer over the speed that it has if all the melt that arrives stays liquid. The lines are the exact speeds and the dots are the code. A pass is dots on the lines. The value of 0.70 for the heat of the phase change means that 30 % of the arriving melt freezes.
+
+**Known limit.** The mush has 1 composition, so its melt is too cold for the clear layer and a part of it freezes. The part is 30 % to 46 % between 5 and 130 GPa ([What a mush of 1 composition leaves out](../Explanations/separation_flux.md#what-a-mush-of-1-composition-leaves-out)). No measurement tests this part.
+
+??? info "Test details"
+    - Reference: largest chord slope of the heat flux against the heat content, from 20,001 melt fractions, with the heat from the table arrays and the mass flux law of the code.
+    - Tolerance: relative 2 × 10⁻³ in the depth of the edge on each grid (measured at most 1.3 × 10⁻³; with the heat of the phase change at most 5.6 × 10⁻⁴).
+    - Discrimination: the heat of the whole interval moves the edge 29 % to 39 % deeper.
+    - Test id: `tests/test_separation_heat_columns.py::test_a_clear_layer_grows_at_the_speed_of_its_heat_balance` and `::test_a_part_of_the_melt_freezes_as_it_enters_a_clear_layer`
+    - Command: `pytest tests/test_separation_heat_columns.py -k clear_layer` (add `--validation-plots` to write the 2 plot pairs)
+
+## Melt in a rock of 2 components carries the same heat
+
+**Why this check exists.** Aragog has 1 composition, but a mantle has many components. We must know if the heat of the moving melt is right for a rock in which melt and crystals differ in composition.
+
+**What it tests.** Melt rises through a closed column with a melt fraction of 0.3, 0.5 or 0.7, on 100 and 200 cells. The test compares the heat that the upper half gains with the mass that crosses the middle times the heat of the phase change. It does this for a second model with 2 components and for the law of Aragog.
+
+**How we know the right answer.** The second model follows Katz (2008)[^cite-katz2008], Eqs. 8 to 16: each cell has an enthalpy and a composition, and each phase carries its own enthalpy and its own composition. Solidus and liquidus are straight lines, both phases have a heat capacity of 1700 J kg$^{-1}$ K$^{-1}$, and the phase change takes 2.64 MJ kg$^{-1}$. Until a front arrives at the middle, the gain follows by hand: mass flux times heat times time.
+
+**Why it matters.** The heat of the whole interval would give 62 % too much heat for this rock.
+
+![Heat that the upper half of a column gains against time, for a rock of 2 components, the heat of the phase change and the heat of the whole interval](../assets/validation/separation_two_components.svg#only-light){ width="80%" }
+![Heat that the upper half of a column gains against time, for a rock of 2 components, the heat of the phase change and the heat of the whole interval](../assets/validation/separation_two_components_dark.svg#only-dark){ width="80%" }
+
+**How to read the plot.** The start is a melt fraction of 0.5. The x axis is the time over the time in which a single crystal crosses the column. The y axis is the heat gained by the upper half, over the heat that melts all crystals of a solid column at constant temperature. The thick line is the rock of 2 components, the dashed line the law of Aragog and the dotted line the heat of the whole interval. The test compares the lines at the vertical line, before a front arrives. A pass is a dashed line on the thick line there.
+
+**Known limit.** The agreement holds at a melt fraction of 0.5. At 0.3 the heat of Aragog is 7.2 % too small and at 0.7 it is 7.2 % too large, because the entropy of its mush is linear in the melt fraction and not the enthalpy. After a front has crossed the middle the 2 models differ more: the mean melt fraction stays at 0.5 in the rock of 2 components and falls to 0.477 in that of 1 composition, because arriving melt freezes.
+
+??? info "Test details"
+    - Reference: column of 2 components after Katz (2008), Eqs. 8 to 16, and the product of mass flux, heat and time.
+    - Tolerance: 10⁻³ of the expected gain, for the 3 starts and both grids; mean melt fraction of the rock of 2 components to a relative 10⁻¹².
+    - Discrimination: the heat of the whole interval gives 1.620 times the gain.
+    - Test id: `tests/test_separation_heat_columns.py::test_the_heat_of_moving_melt_is_that_of_a_rock_of_2_components`
+    - Command: `pytest tests/test_separation_heat_columns.py -k components` (add `--validation-plots` to write the plot pair)
+
 ## A nearly clear cell over a mush loses only the surface flux
 
 **Why this check exists.** A small flux of heat into a nearly clear cell makes more melt at the face below it, and more melt gives more flux. In a coupled run such a flux can grow into a pulse that heats the surface by hundreds of kelvin.
@@ -78,7 +155,7 @@ Each case below says why the check exists, what it tests, how we know the right 
 ![Entropy change of the top cell against time for the code, for the surface loss alone and for the flux at the face state](../assets/validation/separation_heat_pulse.svg#only-light){ width="80%" }
 ![Entropy change of the top cell against time for the code, for the surface loss alone and for the flux at the face state](../assets/validation/separation_heat_pulse_dark.svg#only-dark){ width="80%" }
 
-**How to read the plot.** The x axis is the time; the y axis is the entropy of the top cell minus its start value. The line is the surface loss alone and the dots are the code. The dotted line is the same step with the flux at the face state, from the stored run: the cell gains entropy while the planet loses heat. A pass is dots on the line.
+**How to read the plot.** The x axis is the time; the y axis is the entropy of the top cell minus its start value. The line is the surface loss alone and the dots are the code. The dotted line is the same step with the flux at the face state and the heat of the whole interval, from the stored run: the cell gains entropy while the planet loses heat. A pass is dots on the line.
 
 ??? info "Test details"
     - Reference: integral of $-F A/(m T)$ over the run, with the cell mass from the structure and the temperature of the EOS tables.
@@ -109,4 +186,5 @@ Each case below says why the check exists, what it tests, how we know the right 
     - Test id: `tests/test_separation_columns.py::test_a_settling_interior_has_one_answer_for_its_grid_and_its_start`
     - Command: `pytest tests/test_separation_columns.py -k settling_interior` (add `--validation-plots` to write the plot pair)
 
+[^cite-katz2008]: R. F. Katz, *[Magma dynamics with the enthalpy method: benchmark solutions and magmatic focusing at mid-ocean ridges](https://doi.org/10.1093/petrology/egn058)*, Journal of Petrology, 49, 2099-2121, 2008. [SciX](https://scixplorer.org/abs/2008JPet...49.2099K/abstract).
 [^cite-kynch1952]: G. J. Kynch, *[A theory of sedimentation](https://doi.org/10.1039/TF9524800166)*, Transactions of the Faraday Society, 48, 166-176, 1952.

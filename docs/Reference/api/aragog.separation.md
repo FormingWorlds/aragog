@@ -5,7 +5,10 @@ The `aragog.separation` module gives the flux of rising melt and sinking crystal
 | Name | Role |
 |------|------|
 | `peak_melt_fraction` | Melt fraction at which the size of the flux is largest, at each face. |
-| `face_flux` | Signed mass flux between the cell below and the cell above each face, positive for melt that rises. |
+| `heat_of_moving_melt` | Heat that 1 kg of melt carries as it moves against the crystals (J kg$^{-1}$), at the solidus and at the liquidus; it is linear in the melt fraction between them. |
+| `check_moving_melt_heat` | Refuses tables that give a heat that is 0, negative or not finite. `EntropySolver.initialize` calls it. |
+| `face_state` | Mass flux of a face and the melt fraction that gives it, at which the heat is taken. |
+| `face_flux` | The mass flux of `face_state` alone: signed mass flux between the cell below and the cell above each face, positive for melt that rises. |
 | `check_single_peak` | Refuses a law whose dip between 2 peaks changes the heat flux by more than $10^{-3}$ W m$^{-2}$, whose peak the search misses by more than $10^{-6}$ of its heat flux plus $10^{-3}$ W m$^{-2}$, or that has a value that is not finite. All hold at the sampled melt fractions. `EntropySolver.initialize` calls it. |
 | `check_no_missing_phase` | Refuses a flux that takes a phase out of a cell that holds none, or that crosses a wall; `EntropySolver.get_state` calls it. |
 

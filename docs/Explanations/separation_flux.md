@@ -31,7 +31,7 @@ J = \begin{cases}
 \end{cases}
 $$
 
-This is Eq. 9 of Bürger et al. (2012)[^cite-burger2012], who use it for settling tanks. Because $j$ has 1 peak, the smallest or largest value is at $a$, at $b$ or at the peak. Aragog finds the peak of $|j|$ with a search and compares the 2 ends with the peak, where the peak lies between them. The heat flux is $J\,L(P)$, with $L$ the latent heat at the pressure of the face (J kg$^{-1}$).
+This is Eq. 9 of Bürger et al. (2012)[^cite-burger2012], who use it for settling tanks. Because $j$ has 1 peak, the smallest or largest value is at $a$, at $b$ or at the peak. Aragog finds the peak of $|j|$ with a search and compares the 2 ends with the peak, where the peak lies between them. The melt fraction that gives $J$ also sets the heat that moves with the melt ([The heat that moves with the melt](#the-heat-that-moves-with-the-melt)).
 
 Four cases show what the rule does when melt is the lighter phase:
 
@@ -42,18 +42,52 @@ Four cases show what the rule does when melt is the lighter phase:
 
 No mass crosses the core-mantle boundary or the surface.
 
+## The heat that moves with the melt
+
+How much heat does 1 kg of melt carry when it rises past the crystals?
+
+It carries the heat that turns crystals into melt. It does not carry the heat that only warms the crystals and the melt.
+
+At constant pressure, the temperature and the entropy of a mush rise linearly with the melt fraction $x$, from the solidus to the liquidus: $T = T_\mathrm{s} + x\,D$ and $S = S_\mathrm{s} + x\,A$. To raise $x$ by a small step $\mathrm{d}x$ takes the heat $T A\,\mathrm{d}x$. This step also makes the mush hotter by $D\,\mathrm{d}x$, so a part of the heat only warms the 2 phases. The rest changes the phase, and this is the heat that moving melt carries, in J kg$^{-1}$:
+
+$$
+L_\mathrm{m}(x) = T(x)\,A - D\,\left[x\,c_\mathrm{l} + (1-x)\,c_\mathrm{s}\right].
+$$
+
+- $T_\mathrm{s}$ and $D$ are the solidus temperature and the width of the melting interval (K).
+- $S_\mathrm{s}$ and $A$ are the solidus entropy and the entropy between solidus and liquidus (J kg$^{-1}$ K$^{-1}$).
+- $c_\mathrm{s}$ and $c_\mathrm{l}$ are the heat capacities of crystals at the solidus and of melt at the liquidus (J kg$^{-1}$ K$^{-1}$).
+
+All values come from the tables at the pressure of the face. The heat flux is $J\,L_\mathrm{m}(x)$, with the $x$ that gives $J$.
+
+For the PALEOS tables at 60 GPa, $T_\mathrm{s} = 3862$ K, $D = 957$ K, $A = 1569$, $c_\mathrm{s} = 1391$ and $c_\mathrm{l} = 2328$ J kg$^{-1}$ K$^{-1}$. So $L_\mathrm{m}$ rises from 4.7 MJ kg$^{-1}$ at the solidus to 5.3 MJ kg$^{-1}$ at the liquidus. To melt 1 kg from the solidus to the liquidus takes $L(P) = (T_\mathrm{s} + D/2)\,A = 6.8$ MJ kg$^{-1}$, because this also warms the rock by 957 K.
+
+The setting `separation_heat` selects the heat:
+
+- **`"phase"`**, the default, is $L_\mathrm{m}(x)$.
+- **`"interval"`** is $L(P)$ at every melt fraction, as in SPIDER. Use it to compare with SPIDER or to repeat a run that has it.
+
+The [mixing flux](two_phase_flow.md#chemical-mixing-of-melt-fraction) keeps $L(P)$ with both settings, because Eq. 9 of Bower et al. (2018)[^cite-bower2018] has it.
+
+## What a mush of 1 composition leaves out
+
+- **Freezing on arrival.** The mush of Aragog has 1 composition, so its melt is colder than a clear layer above it. A part of the melt freezes as it enters the layer: 30 % to 46 % between 5 and 130 GPa for the PALEOS tables. This is an estimate for melt that enters the layer at constant pressure. In a rock of 2 components the melt has its own composition and stays liquid.
+- **Curvature.** In Aragog the entropy of the mush is linear in $x$. In a simple rock of 2 components the enthalpy is linear instead. For such a rock with a melting interval of 963 K below 4814 K, $L_\mathrm{m}$ is right at $x = 0.5$, 7.2 % too small at 0.3 and 7.2 % too large at 0.7 ([Validation](../Validation/separation_flux.md#melt-in-a-rock-of-2-components-carries-the-same-heat)).
+- **Crystal structure.** Between 9 and 11 GPa the crystals of the PALEOS functions for MgSiO$_3$ change from high-pressure clinoenstatite to enstatite inside the melting interval. This takes about 50 to 160 kJ kg$^{-1}$. The linear mush has no such step, so $L_\mathrm{m}$ does not contain it.
+- **Tables without heat for the phase change.** $L_\mathrm{m}$ is linear in $x$, so it is positive in the whole mush if it is positive at both ends. The setup stops with a `ValueError` that names the pressure if an end is 0, negative or not finite.
+
 ## A worked example
 
 The [tutorial](../Tutorials/separation_flux.md) puts a mush with a melt fraction of 0.8 below one cell and raises the melt fraction of that cell. The heat flux of separation at the face between them is:
 
 | Melt fraction of the upper cell | Heat flux (W m$^{-2}$) |
 |---|---|
-| 0.6 | $4.9 \times 10^5$ |
-| 0.8 | $4.9 \times 10^5$ |
-| 0.95 | $1.8 \times 10^5$ |
+| 0.6 | $4.2 \times 10^5$ |
+| 0.8 | $4.2 \times 10^5$ |
+| 0.95 | $1.6 \times 10^5$ |
 | 1 | 0 |
 
-A flux that takes 1 melt fraction at the face does not stop. When the upper cell has just become clear, the mean of the 2 cells is 0.9, so a flux at this mean still takes crystals out of a melt that has none. The latent heat then warms the clear melt from below. One stored step of a coupled run has a nearly clear top cell over a mush with a melt fraction of 0.47, and takes the flux at the melt fraction of the entropy between the 2 cells. The entropy of the top cell rises by 309 J kg$^{-1}$ K$^{-1}$ in 3,200 yr, although the planet loses heat at the surface. With the rule above, the same cell loses 71.8 J kg$^{-1}$ K$^{-1}$, which agrees with the surface loss alone to 1 part in 1,000 ([Validation](../Validation/separation_flux.md#a-nearly-clear-cell-over-a-mush-loses-only-the-surface-flux)).
+A flux that takes 1 melt fraction at the face does not stop. When the upper cell has just become clear, the mean of the 2 cells is 0.9, so a flux at this mean still takes crystals out of a melt that has none. The heat of the melt then warms the clear melt from below. One stored step of a coupled run has a nearly clear top cell over a mush with a melt fraction of 0.47, and takes the flux at the melt fraction of the entropy between the 2 cells, with the heat $L(P)$. The entropy of the top cell rises by 309 J kg$^{-1}$ K$^{-1}$ in 3,200 yr, although the planet loses heat at the surface. With the rule above, the same cell loses 71.8 J kg$^{-1}$ K$^{-1}$, which agrees with the surface loss alone to 1 part in 1,000 ([Validation](../Validation/separation_flux.md#a-nearly-clear-cell-over-a-mush-loses-only-the-surface-flux)).
 
 ## Do crystals sink or stay suspended?
 
@@ -113,11 +147,12 @@ The limits come from a scan of the law with 4 sets of equation-of-state tables, 
 - **Missing phase.** `get_state` raises a `RuntimeError` if a face takes a phase out of a cell that holds none, or if mass crosses a wall.
 - **Entropy.** At a face between 2 mush cells the upper cell can be the warmer one, because the temperature of a mush rises with its melt fraction. Rising melt then moves heat from cold to warm. This comes from the tables and not from the rule, and the solver does not check for it. It cannot happen next to a solid or a clear melt.
 - **Continued runs.** A run that continues from a snapshot with another separation flux takes this flux from its first step, so the flux from the mush can change there.
-- **SPIDER.** The 2 codes differ at the top of a mush ([Aragog vs SPIDER](spider_comparison.md#separation-flux)).
+- **SPIDER.** The 2 codes differ at the top of a mush and in the heat of the melt ([Aragog vs SPIDER](spider_comparison.md#separation-flux)).
 
 **Where this is checked.** [Separation flux](../Validation/separation_flux.md).
 
 [^cite-abe1995]: Y. Abe, *Basic equations for evolution of partially molten mantle and core*, in T. Yukutake (ed.), The Earth's Central Part: Its Structure and Dynamics, Terra Sci. Pub. Com., Tokyo, 215-230, 1995.
+[^cite-bower2018]: D. J. Bower, P. Sanan, A. S. Wolf, *[Numerical solution of a non-linear conservation law applicable to the interior dynamics of partially molten planets](https://doi.org/10.1016/j.pepi.2017.11.004)*, Physics of the Earth and Planetary Interiors, 274, 49-62, 2018. [SciX](https://scixplorer.org/abs/2018PEPI..274...49B/abstract).
 [^cite-bower2022]: D. J. Bower, K. Hakim, P. A. Sossi, P. Sanan, *[Retention of water in terrestrial magma oceans and carbon-rich early atmospheres](https://doi.org/10.3847/PSJ/ac5fb1)*, The Planetary Science Journal, 3, 93, 2022. [SciX](https://scixplorer.org/abs/2022PSJ.....3...93B/abstract).
 [^cite-burger2012]: R. Bürger, S. Diehl, S. Farås, I. Nopens, *[On reliable and unreliable numerical methods for the simulation of secondary settling tanks in wastewater treatment](https://doi.org/10.1016/j.compchemeng.2012.02.016)*, Computers & Chemical Engineering, 41, 93-105, 2012.
 [^cite-kynch1952]: G. J. Kynch, *[A theory of sedimentation](https://doi.org/10.1039/TF9524800166)*, Transactions of the Faraday Society, 48, 166-176, 1952.

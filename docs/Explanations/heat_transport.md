@@ -138,10 +138,10 @@ The alternative, `"mixture"`, is the rheological-transition-blended mixture visc
 The corresponding heat flux is
 
 $$
-F_\mathrm{grav} = j_\mathrm{grav}\,L(P),
+F_\mathrm{grav} = j_\mathrm{grav}\,L_\mathrm{m}(P, \phi),
 $$
 
-where $L(P)$ is the EOS-tabulated, pressure-dependent latent heat of fusion.
+where $L_\mathrm{m}$ is the heat that turns crystals into melt, from the EOS tables at the pressure and the melt fraction of the flux ([The heat that moves with the melt](separation_flux.md#the-heat-that-moves-with-the-melt)).
 
 ### Melt-solid mobility across the three Abe regimes
 

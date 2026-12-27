@@ -108,10 +108,10 @@ $$
 with $g > 0$, so a denser melt sinks. $\eta_\mathrm{drag}$ is the viscosity that `separation_viscosity` selects (Pa s): that of the melt, $\eta_m$, for `"melt"`, or that of the mixture, $\eta$, for `"mixture"`. $F(\phi)$ is the melt-solid mobility (the permeability over porosity) set by the configured `grain_size` and `separation_buoyancy`, and $\mathrm{smth}(\phi)$ is a smoothing function that weakens the flux next to the solidus and the liquidus. Two forms are configurable: the production setting is `phase_smoothing = "tanh"` (SPIDER's two-branch `get_smoothing` of width `matprop_smooth_width = 0.01`); the fallback is `phase_smoothing = "cubic_hermite"` ($16\,\phi^2(1-\phi)^2$), kept for residual-EOS-mismatch debugging. The corresponding heat flux is
 
 $$
-F_\mathrm{grav} = j_\mathrm{grav}\,L(P),
+F_\mathrm{grav} = j_\mathrm{grav}\,L_\mathrm{m}(P, \phi),
 $$
 
-with $L(P)$ the EOS-tabulated, pressure-dependent latent heat of fusion. At a face the flux follows from the melt fractions of both cells, so a cell gives away only a phase that it holds ([Settling of crystals](separation_flux.md)).
+with $L_\mathrm{m}$ the heat that turns crystals into melt, from the EOS tables at the pressure and the melt fraction of the flux ([The heat that moves with the melt](separation_flux.md#the-heat-that-moves-with-the-melt)). At a face the flux follows from the melt fractions of both cells, so a cell gives away only a phase that it holds ([Settling of crystals](separation_flux.md)).
 
 ### Chemical mixing of melt fraction
 
@@ -237,7 +237,8 @@ Aragog is intended as a fast 1-D mantle thermal evolution model. The core simpli
 | $H$ | W/kg | Specific internal heating |
 | $\phi$ | -- | Melt mass fraction |
 | $S_\mathrm{sol}(P)$, $S_\mathrm{liq}(P)$ | J/kg/K | Solidus and liquidus entropies |
-| $L(P)$ | J/kg | Pressure-dependent latent heat of fusion |
+| $L(P)$ | J/kg | Heat that melts 1 kg from the solidus to the liquidus |
+| $L_\mathrm{m}(P, \phi)$ | J/kg | Heat of the phase change, which 1 kg of moving melt carries |
 | $\Delta S_\mathrm{fus}$ | J/kg/K | Entropy of fusion, $S_\mathrm{liq} - S_\mathrm{sol}$ |
 | $T_\mathrm{fus}$ | K | Fusion temperature, $L/\Delta S_\mathrm{fus}$ |
 | $\kappa_h$, $\kappa_c$ | m²/s | Thermal and chemical eddy diffusivities |
