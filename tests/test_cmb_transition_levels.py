@@ -225,7 +225,7 @@ def test_a_narrow_numpy_integer_gives_the_level_of_the_same_python_integer(kind)
     assert level == 1.0 and stop['melt_level_entropy'] == pytest.approx(S_LIQ)
 
 
-@pytest.mark.parametrize('stop', ['cmb_level', 'entropy', None])
+@pytest.mark.parametrize('stop', ['cmb_level', 'entropy'])
 @pytest.mark.parametrize(
     ('times', 'S_end', 'reached'),
     [
