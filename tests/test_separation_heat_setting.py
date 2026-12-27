@@ -2,7 +2,7 @@
 without EOS tables.
 
 Module under test: ``aragog.separation`` (``check_separation_heat``, ``heat_of_moving_melt``,
-``check_moving_melt_heat``, ``face_state``), the config classes and ``aragog.jax.phase.PhaseParams``.
+``check_moving_melt_heat``, ``face_fluxes``), the config classes and ``aragog.jax.phase.PhaseParams``.
 Physics context: ../docs/Explanations/separation_flux.md.
 """
 
@@ -14,13 +14,15 @@ import numpy as np
 import pytest
 from hypothesis import example, given
 from hypothesis import strategies as st
+from scipy.optimize import brentq
 
 from aragog.config.energy import EnergyConfig
 from aragog.parser import _EnergyParameters
 from aragog.separation import (
     SEPARATION_HEAT_MODES,
     check_moving_melt_heat,
-    face_state,
+    face_flux,
+    face_fluxes,
     heat_of_moving_melt,
     peak_melt_fraction,
 )
@@ -41,19 +43,47 @@ ENERGY = dict.fromkeys(
 )
 
 
-@given(x=st.tuples(*[st.floats(0.0, 1.0)] * 2), sign=st.sampled_from([1.0, -1.0]))
-def test_the_melt_fraction_of_a_face_gives_its_flux(x, sign):
-    """For any 2 cells and either sign of the law, the law at the returned melt fraction is the
-    returned flux, and that melt fraction lies between the 2 cells."""
+MELT = st.floats(0.0, 1.0)
 
-    def law(y):
-        return sign * y**3 * (1.0 - y)
 
+def _law(sign):
+    return lambda y: sign * y**3 * (1.0 - y)
+
+
+@given(x=st.tuples(MELT, MELT), sign=st.sampled_from([1.0, -1.0]), last=st.floats(0.75, 1.2))
+def test_the_heat_flux_of_a_face_lies_between_those_of_its_2_ends(x, sign, last):
+    """For any 2 cells and either sign of the law, the heat flux over the mass flux is the heat of
+    1 kg at a melt fraction between the 2 cells, and exactly that heat where it is the same at
+    every melt fraction. The heat is 1 at the solidus and ``last`` at the liquidus. The limit of
+    3e-3 is for the peaks of the mass flux and of the heat flux, which are up to 0.015 apart."""
     below, above = (np.array([v]) for v in x)
-    peak = peak_melt_fraction(law, 1)
-    flux, at = face_state(law, below, above, peak)
-    assert law(at)[0] == flux[0]
-    assert min(x) - 1.5e-5 <= at[0] <= max(x) + 1.5e-5
+    law, peak = _law(sign), peak_melt_fraction(_law(sign), 1)
+    mass, heat = face_fluxes(law, (1.0, last), below, above, peak)
+    assert mass[0] == face_flux(law, below, above, peak)[0]
+    low, high = sorted(1.0 + v * (last - 1.0) for v in x)
+    size = abs(mass[0])
+    assert (low - 3e-3) * size <= abs(heat[0]) <= (high + 3e-3) * size
+    assert heat[0] * mass[0] >= 0.0
+    same = face_fluxes(law, (last, last), below, above, peak)[1]
+    assert same[0] == mass[0] * last
+
+
+@given(
+    supplier=st.floats(0.05, 0.7), last=st.floats(0.5, 2.0), sign=st.sampled_from([1.0, -1.0])
+)
+def test_the_heat_flux_has_no_step_where_supply_and_intake_are_equal(supplier, last, sign):
+    """The taker holds the melt fraction above the peak at which it lets in just the mass that the
+    supplier gives. A change of 1e-9 to both sides changes the heat flux by less than 1e-7, although
+    the melt fraction that gives the mass flux changes from one cell to the other."""
+    law, peak = _law(sign), peak_melt_fraction(_law(sign), 1)
+    supply = abs(law(supplier))
+    taker = brentq(lambda y: abs(law(y)) - supply, peak[0], 1.0, xtol=1e-15)
+    fluxes = []
+    for step in (-1e-9, 0.0, 1e-9):
+        cells = np.array([supplier]), np.array([taker + step])
+        cells = cells if sign > 0.0 else cells[::-1]
+        fluxes.append(face_fluxes(law, (1.0, last), *cells, peak)[1][0])
+    assert np.ptp(fluxes) < 1e-7
 
 
 @example(first=1e308, last=1e308)

@@ -10,7 +10,7 @@ cell lets in as its crystals leave. So a cell gives away only a phase that it ho
 The numpy path (:mod:`aragog.solver.entropy_state`) and the JAX path (:mod:`aragog.jax.phase`) call
 the same functions. A law takes melt fractions of shape ``(m, n_faces)`` and returns the mass
 flux of the melt against the crystals [kg/m^2/s], positive upward, in the same shape. The heat flux
-is the mass flux times the heat of :func:`heat_of_moving_melt` at the melt fraction that gave it.
+is the extremum of the mass flux times the heat of :func:`heat_of_moving_melt`.
 
 References
 ----------
@@ -162,28 +162,35 @@ def peak_melt_fraction(
 
 
 def face_flux(law: Callable, below: Any, above: Any, peak: Any, xp: Any = np) -> Any:
-    """The mass flux of :func:`face_state` alone [kg/m^2/s]."""
-    return face_state(law, below, above, peak, xp=xp)[0]
+    """The mass flux of :func:`face_fluxes` alone [kg/m^2/s]."""
+    return face_fluxes(law, (0.0, 0.0), below, above, peak, xp=xp)[0]
 
 
-def face_state(
-    law: Callable, below: Any, above: Any, peak: Any, xp: Any = np
+def face_fluxes(
+    law: Callable, heat: tuple[Any, Any], below: Any, above: Any, peak: Any, xp: Any = np
 ) -> tuple[Any, Any]:
-    """Mass flux between 2 cells: the melt that one cell supplies, as far as the other takes it.
+    """Mass and heat flux between 2 cells: what one cell supplies, as far as the other takes it.
 
     Where the melt is lighter than the crystals the cell below supplies melt and the cell above
     takes it; where the melt is denser the roles change. The supply is the law at the melt
     fraction of the supplier, and the peak value once the supplier holds more melt than at the
     peak. The intake is the peak value until the taker holds more melt than at the peak, and the
     law after that. The smaller of the 2 is the extremum of Buerger et al. (2012), Eq. 9. Within
-    the error of ``peak`` around the peak the flux is the value at ``peak``. The mass flux is
-    continuous in both cells; the melt fraction that gives it changes from one cell to the other
-    where supply and intake are equal, and the heat flux steps there with it.
+    the error of ``peak`` around the peak the flux is the value at ``peak``.
+
+    The heat flux is the smaller of the 2 heat fluxes at the same melt fractions, so it is
+    continuous where supply and intake are equal. This is the heat at the melt fraction that gives
+    the mass flux, except where the 2 mass fluxes differ by less than the 2 heats of 1 kg. Its
+    peak value is taken at the peak of the mass flux: at most 4e-4 too low in a stored column on
+    the PALEOS tables.
 
     Parameters
     ----------
     law : callable
         Flux law, see the module docstring.
+    heat : tuple of 2 arrays, shape (n_faces,)
+        Heat of 1 kg of moving melt at the 2 ends of the mush [J/kg], from
+        :func:`heat_of_moving_melt`.
     below, above : array, shape (n_faces,)
         Melt fraction of the cell below and above each face, in [0, 1].
     peak : array, shape (n_faces,)
@@ -193,17 +200,16 @@ def face_state(
 
     Returns
     -------
-    flux : array, shape (n_faces,)
-        Mass flux [kg/m^2/s], positive for rising melt; NaN where a melt fraction is NaN.
-    melt_fraction : array, shape (n_faces,)
-        Melt fraction at which the law gives this flux [1]: that of 1 of the cells or the peak.
+    mass, heat : array, shape (n_faces,)
+        Mass flux [kg/m^2/s] and heat flux [W/m^2], positive for rising melt; NaN where a melt
+        fraction is NaN.
     """
     rises = law(peak[None])[0] >= 0.0
     supplier, taker = xp.where(rises, below, above), xp.where(rises, above, below)
     ends = xp.stack([xp.minimum(supplier, peak), xp.maximum(taker, peak)])
-    supply, intake = law(ends)
-    flux = xp.where(rises, xp.minimum(supply, intake), xp.maximum(supply, intake))
-    return flux, xp.where(flux == supply, *ends)
+    mass, (first, last) = law(ends), heat
+    fluxes = mass, mass * (first + ends * (last - first))
+    return tuple(xp.where(rises, xp.minimum(*f), xp.maximum(*f)) for f in fluxes)
 
 
 def check_single_peak(law: Callable, pressure: npt.NDArray, latent_heat: npt.NDArray) -> None:

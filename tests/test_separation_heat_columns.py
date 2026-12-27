@@ -15,7 +15,7 @@ import numpy as np
 import pytest
 from scipy.interpolate import RegularGridInterpolator
 
-from aragog.separation import face_state, heat_of_moving_melt, peak_melt_fraction
+from aragog.separation import face_fluxes, heat_of_moving_melt, peak_melt_fraction
 from tests.conftest import entropy_eos_jax
 from tests.test_separation_columns import _finish_plot, store
 from tests.test_separation_heat import _phase_heat
@@ -302,7 +302,7 @@ def _two_components(start, cells, times):
 
 def _one_composition(mode, start, cells, times):
     """As :func:`_two_components` for the mush of Aragog, whose temperature and entropy are
-    linear in the melt fraction, with ``heat_of_moving_melt`` and ``face_state``."""
+    linear in the melt fraction, with ``heat_of_moving_melt`` and ``face_fluxes``."""
     gap = (LATENT + CP * WIDTH) / (HOT - 0.5 * WIDTH)
     at = SimpleNamespace(temperature_solid=HOT - WIDTH, temperature_melt=HOT, gap=gap)
     values = {'temperature': {'solid': HOT - WIDTH, 'melt': HOT}}
@@ -313,7 +313,7 @@ def _one_composition(mode, start, cells, times):
         liquidus_entropy=lambda pressure: gap,
         latent_heat=lambda pressure: gap * (HOT - 0.5 * WIDTH),
     )
-    heat_first, heat_last = heat_of_moving_melt(eos, PRESSURE, mode)
+    ends = heat_of_moving_melt(eos, PRESSURE, mode)
     peak, dt = peak_melt_fraction(_drag_law, cells - 1), 0.2 / cells
     content = _heat_content(at, np.full(cells, start))
     first, gain, melt = content.copy(), [], []
@@ -321,8 +321,7 @@ def _one_composition(mode, start, cells, times):
         x = np.clip(_melt_fraction(at, content), 0.0, 1.0)
         gain.append((content - first)[cells // 2 :].sum() / cells / LATENT)
         melt.append(x.mean())
-        flux, picked = face_state(_drag_law, x[:-1], x[1:], peak)
-        heat = flux * (heat_first + picked * (heat_last - heat_first))
+        heat = face_fluxes(_drag_law, ends, x[:-1], x[1:], peak)[1]
         content = content - dt * cells * np.diff(heat, prepend=0.0, append=0.0)
     at_time = np.arange(len(gain)) * dt
     return np.interp(times, at_time, gain), np.interp(times, at_time, melt)

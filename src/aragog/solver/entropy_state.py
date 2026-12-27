@@ -33,7 +33,7 @@ from aragog.eos.entropy_phase import EntropyPhaseEvaluator
 from aragog.separation import (
     SEPARATION_HEAT_DEFAULT,
     check_separation_heat,
-    face_state,
+    face_fluxes,
     heat_of_moving_melt,
     peak_melt_fraction,
 )
@@ -492,9 +492,7 @@ class EntropyState:
         moves = eta_eff is not None and self.phase_basic._separation_viscosity == 'mixture'
         if self._separation_peak is None or moves:
             self._separation_peak = peak_melt_fraction(law, x.size - 1)
-        flux, melt = face_state(law, x[:-1], x[1:], self._separation_peak)
-        first, last = self._moving_heat_ends
-        return flux, flux * (first + melt * (last - first))
+        return face_fluxes(law, self._moving_heat_ends, x[:-1], x[1:], self._separation_peak)
 
     def _ensure_basic_phase_boundary_cache(self) -> None:
         """Populate or refresh the cached phase-boundary data at basic nodes.

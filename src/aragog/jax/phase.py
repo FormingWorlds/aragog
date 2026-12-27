@@ -53,7 +53,7 @@ from aragog.separation import (
     SEPARATION_HEAT_DEFAULT,
     check_moving_melt_heat,
     check_separation_heat,
-    face_state,
+    face_fluxes,
     heat_of_moving_melt,
     peak_melt_fraction,
 )
@@ -967,9 +967,8 @@ def _flux_between_cells(cells, peak, eos, params, mesh) -> jax.Array:
 
     def fluxes():
         law = separation_law(eos, params, mesh, *solid)
-        flux, melt = face_state(law, below, above, peak, xp=jnp)
-        first, last = heat_of_moving_melt(eos, mesh.P_basic[1:-1], params.separation_heat)
-        return jnp.stack([flux, flux * (first + melt * (last - first))])
+        heat = heat_of_moving_melt(eos, mesh.P_basic[1:-1], params.separation_heat)
+        return jnp.stack(face_fluxes(law, heat, below, above, peak, xp=jnp))
 
     return jax.lax.cond(params.grav_sep > 0.0, fluxes, lambda: jnp.zeros((2, *peak.shape)))
 
