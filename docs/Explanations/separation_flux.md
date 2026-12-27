@@ -67,6 +67,8 @@ The crystal fraction $c_b$ in the cell **below** the front cell sets the weight 
 
 A bed can fill only 1 % of a cell while the cell below holds 50 % crystals. In a test with 160 cells the melt at this front holds 0.1 % crystals. The absolute error in melt fraction is 0.000026 with the profile and 0.001 with the cell mean.
 
+How much does the weight change the time to freeze? A PROTEUS comparison uses 160 levels, mixture drag and mixture buoyancy for planets of 0.7 and 6.71 Earth masses. The reference weight rises linearly from zero to one between 0 and 0.1 % crystals. At 90 %, 50 % and 20 % global melt, the times differ by less than 0.08 %, including the intervals between solver samples around each crossing. This measures sensitivity in these runs only. The structure solver accepts mass errors up to 3 %.
+
 **Where this is checked.** The [freezing column](../Validation/separation_flux.md#a-freezing-column-converges-to-its-exact-solution) tests the moving front against the heat balance. Its mean entropy error falls at order 1 with the cell means and at order 2 with the profile.
 
 ### Limits of the front position
