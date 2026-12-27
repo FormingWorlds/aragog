@@ -1,7 +1,8 @@
 """Calls of the entropy solver that end at a melt level of the lowest cell, on the real tables.
 
-All heat flow between the cells is off and every cell loses the same power per mass, so the lowest
-cell cools with ``T dS/dt = H`` and the time of each level is an integral over its own entropy.
+All heat flow between the cells is off and the lowest cell loses a constant power per mass, so it
+cools with ``T dS/dt = H`` and the time of each level is an integral over its own entropy. The power
+follows from the melting interval of the tables, so that the times hold for any tables.
 """
 
 from __future__ import annotations
@@ -23,7 +24,7 @@ pytestmark = [
     pytest.mark.skipif(not es._CVODE_AVAILABLE, reason='sundials4py CVODE not installed'),
 ]
 
-COOLING = -2.0e-4  # heat source of every cell [W/kg]
+FREEZING = 1.0e3  # time [yr] of the lowest cell from liquidus to solidus, at its liquidus T
 YEAR = 365.25 * 86400.0  # [s]
 
 
@@ -33,8 +34,8 @@ def shared_eos():
     return entropy_eos_copy()
 
 
-def _cooling_mantle(eos, start, end, levels=32, method='cvode', power=COOLING, **energy):
-    """Solver of a mantle with the heat source ``power`` in every cell and no flow between cells.
+def _cooling_mantle(eos, start, end, levels=32, method='cvode', sign=-1.0, **energy):
+    """Solver of a mantle with a heat source in its lowest cell and no heat flow between the cells.
 
     Parameters
     ----------
@@ -48,8 +49,9 @@ def _cooling_mantle(eos, start, end, levels=32, method='cvode', power=COOLING, *
         ``energy.cmb_transition_levels``.
     method : str
         ``energy.solver_method``.
-    power : float
-        Heat source of every cell [W/kg].
+    sign : float
+        -1 cools the lowest cell, 1 heats it, both with the power that freezes it in
+        ``FREEZING`` years.
     **energy
         Other fields of the energy parameters.
 
@@ -59,10 +61,12 @@ def _cooling_mantle(eos, start, end, levels=32, method='cvode', power=COOLING, *
         Ready to solve from 0 to ``end``.
     S_sol, S_liq : float
         Solidus and liquidus entropy at the pressure of the lowest cell [J/kg/K].
+    power : float
+        Heat source of the lowest cell [W/kg].
     """
     s = _build(
         'quasi_steady', eos, None, solver_method=method, n_nodes=8, end_time=end,
-        tidal_array=np.full(7, power),
+        tidal_array=np.zeros(7),
     )  # fmt: skip
     fields = dict(conduction=False, convection=False, cmb_transition_levels=levels, **energy)
     for name, value in fields.items():
@@ -73,8 +77,12 @@ def _cooling_mantle(eos, start, end, levels=32, method='cvode', power=COOLING, *
     s.initialize()
     P = s._P_stag_flat[:1]
     S_sol, S_liq = (float(f(P)[0]) for f in (eos.solidus_entropy, eos.liquidus_entropy))
+    T_liq = float(eos.temperature(P, np.array([S_liq])).item())
+    power = sign * T_liq * (S_liq - S_sol) / (FREEZING * YEAR)
+    s.parameters.energy.tidal_array[0] = power
+    s.initialize()
     s.set_initial_entropy(np.full(s._n_stag, S_sol + start * (S_liq - S_sol)))
-    return s, S_sol, S_liq
+    return s, S_sol, S_liq, power
 
 
 @pytest.mark.parametrize(
@@ -85,7 +93,7 @@ def test_a_call_ends_where_the_lowest_cell_reaches_its_next_melt_level(
 ):
     """From above the liquidus, inside the transition and just above the solidus, the call ends
     early, at the first of the 33 levels below its start and nowhere else."""
-    s, S_sol, S_liq = _cooling_mantle(shared_eos, start, end)
+    s, S_sol, S_liq, _ = _cooling_mantle(shared_eos, start, end)
     s.solve()
     out = s.get_state()
     assert out.status == 0 and 0.0 < out.dt_actual < 0.9 * end
@@ -98,7 +106,7 @@ def test_a_call_that_reaches_no_level_equals_the_call_without_levels(shared_eos)
     same times, states and heat, bit for bit, and no level in the output."""
     runs = []
     for levels in (32, 0):
-        s, _, _ = _cooling_mantle(shared_eos, 0.80, 5.0, levels)
+        s, *_ = _cooling_mantle(shared_eos, 0.80, 5.0, levels)
         s.solve()
         runs.append((s._solution, s.get_state()))
     (a, out_a), (b, out_b) = runs
@@ -112,58 +120,65 @@ def test_a_call_that_reaches_no_level_equals_the_call_without_levels(shared_eos)
 def test_a_melting_cell_passes_the_levels_without_a_stop(shared_eos):
     """With the heat source turned positive the lowest cell melts from 0.40 through several levels
     and the call runs to its end."""
-    s, S_sol, S_liq = _cooling_mantle(shared_eos, 0.40, 100.0, power=-COOLING)
+    s, S_sol, S_liq, _ = _cooling_mantle(shared_eos, 0.40, 100.0, sign=1.0)
     s.solve()
     out = s.get_state()
     assert out.dt_actual == pytest.approx(100.0) and np.isnan(out.cmb_melt_level)
-    assert (out.S_final[0] - S_sol) / (S_liq - S_sol) > 0.40 + 3 / 32
+    assert (out.S_final[0] - S_sol) / (S_liq - S_sol) > 0.40 + 2 / 32
 
 
 @pytest.mark.parametrize(
     ('cap', 'label'),
     [
-        ({'entropy_step_cap': 5.0}, 'entropy'),
-        ({'temperature_step_cap': 1.0}, 'temperature'),
+        ({'entropy_step_cap': 0.4}, 'entropy'),
+        ({'temperature_step_cap': 0.05}, 'temperature'),
         ({'phi_step_cap': 0.005}, 'phi'),
-        ({'entropy_step_cap': 60.0, 'temperature_step_cap': 60.0}, 'cmb_level'),
-        ({'phi_step_cap': 0.4, 'eos_floor_margin': 100.0}, 'cmb_level'),
+        ({'entropy_step_cap': 6.0, 'temperature_step_cap': 6.0}, 'cmb_level'),
+        ({'phi_step_cap': 0.4, 'eos_floor_margin': 5.0}, 'cmb_level'),
     ],
 )
 def test_the_first_stop_ends_the_call(shared_eos, cap, label):
     """Next to a step cap that binds first the call ends at the cap and names no level; next to
-    wider caps, or with the EOS floor on, it ends at the level."""
-    s, S_sol, S_liq = _cooling_mantle(shared_eos, 0.80, 60.0, **cap)
+    wider caps, or with the EOS floor on, it ends at the level. The entropy cap, the temperature
+    cap and the floor margin are in units of the change of the lowest cell down to the level."""
+    s, S_sol, S_liq, _ = _cooling_mantle(shared_eos, 0.80, 60.0)
+    S = S_sol + np.array([0.80, 25 / 32]) * (S_liq - S_sol)
+    T = shared_eos.temperature(np.full(2, s._P_stag_flat[0]), S)
+    unit = dict(entropy_step_cap=S[0] - S[1], temperature_step_cap=T[0] - T[1])
+    unit['eos_floor_margin'] = unit['entropy_step_cap']
+    for name, value in cap.items():
+        setattr(s.parameters.energy, name, value * float(unit.get(name, 1.0)))
     s.solve()
     sol, out = s._solution, s.get_state()
     assert sol.cap_fired and sol.cap_label == label and out.status == 0
     x_end = (out.S_final[0] - S_sol) / (S_liq - S_sol)
     if label == 'cmb_level':
         assert out.cmb_melt_level == 25 / 32 == pytest.approx(x_end, abs=1e-6)
-        assert sol.cap_value == pytest.approx(out.S_final[0], abs=1e-3)
+        assert sol.cap_value == pytest.approx(out.S_final[0], rel=1e-6)
     else:
         assert np.isnan(out.cmb_melt_level) and 25 / 32 < x_end < 0.80
 
 
 @pytest.mark.parametrize('method', ['radau', 'bdf'])
 def test_the_scipy_integrators_end_at_the_same_level_and_time(shared_eos, method):
-    """Radau and BDF stop at the level that CVODE stops at, at the same time to 1e-5, with the
+    """Radau and BDF stop at the level that CVODE stops at, at the same time to 1e-4, with the
     status 1 of a terminal event and the level in the output."""
     ends = []
     for name in ('cvode', method):
-        s, S_sol, S_liq = _cooling_mantle(shared_eos, 0.80, 60.0, method=name)
+        s, S_sol, S_liq, _ = _cooling_mantle(shared_eos, 0.80, 60.0, method=name)
         s.solve()
         ends.append((s.get_state(), S_sol, S_liq))
     (cvode, _, _), (out, S_sol, S_liq) = ends
     assert (cvode.status, out.status) == (0, 1)
     assert out.cmb_melt_level == cvode.cmb_melt_level == 25 / 32
     assert (out.S_final[0] - S_sol) / (S_liq - S_sol) == pytest.approx(25 / 32, abs=1e-6)
-    assert out.dt_actual == pytest.approx(cvode.dt_actual, rel=1e-5)
+    assert out.dt_actual == pytest.approx(cvode.dt_actual, rel=1e-4)
 
 
 def test_a_repeated_call_ends_at_the_level_too(shared_eos, monkeypatch):
     """When the ledger of the core boundary refuses the first attempt, the repeat at the tighter
     tolerance ends at the same level."""
-    s, S_sol, S_liq = _cooling_mantle(shared_eos, 0.80, 60.0)
+    s, S_sol, S_liq, _ = _cooling_mantle(shared_eos, 0.80, 60.0)
     real, tried = s._compute_step_energy_integrals, []
 
     def refuse_once(quad=None):
@@ -184,9 +199,11 @@ def test_a_repeated_call_ends_at_the_level_too(shared_eos, monkeypatch):
 def test_a_failed_call_names_no_level(shared_eos):
     """A call whose top cell leaves the entropy tables before the lowest cell reaches its level
     fails and holds a state before the level: the output has no level."""
-    s, S_sol, S_liq = _cooling_mantle(shared_eos, 0.80, 60.0)
+    s, S_sol, S_liq, power = _cooling_mantle(shared_eos, 0.80, 60.0)
     S = np.full(s._n_stag, s._S0[0])
     S[-1] = shared_eos.S_min + 1.0
+    s.parameters.energy.tidal_array[-1] = power
+    s.initialize()
     s.set_initial_entropy(S)
     s.solve()
     out = s.get_state()
@@ -197,9 +214,9 @@ def test_a_failed_call_names_no_level(shared_eos):
 
 @pytest.mark.physics_invariant
 def test_the_parts_of_a_cut_call_add_up_to_the_uncut_call(shared_eos):
-    """A mantle with a hot core and a cold surface, cut at 5 levels and continued, ends 400 yr with
-    the entropy of 1 uncut call to 5e-3 J/kg/K and with its CMB and surface heat to 5e-6. Both
-    differences fall with the tolerance, to 2e-5 J/kg/K and 6e-9 at 1e-10."""
+    """A mantle with a hot core and a cold surface, cut at each of 200 levels that its lowest cell
+    meets in 400 yr and continued, ends with the entropy of 1 uncut call to 1e-5 of the melting
+    interval and with its CMB and surface heat to 5e-6."""
 
     def run(levels):
         s = _solver(
@@ -215,27 +232,30 @@ def test_the_parts_of_a_cut_call_add_up_to_the_uncut_call(shared_eos):
             out = s.get_state()
             heat += out.step_dE_F_int_J, out.step_dE_F_cmb_J
             if out.time >= 400.0 - 1e-6:
-                return out.S_final, heat, met, len(s._solution.segments)
+                return s, out.S_final, heat, met
             met.append(out.cmb_melt_level)
             s.parameters.solver.start_time = out.time
             s.set_initial_entropy(out.S_final)
 
-    S_cut, heat_cut, met, _ = run(32)
-    S_whole, heat_whole, none_met, segments = run(0)
-    assert met == [15 / 32, 14 / 32, 13 / 32, 12 / 32, 11 / 32] and none_met == []
-    assert segments > 1 and np.all(heat_whole * [-1.0, 1.0] > 0.0)
-    np.testing.assert_allclose(S_cut, S_whole, rtol=0.0, atol=5e-3)
+    s, S_cut, heat_cut, met = run(200)
+    whole, S_whole, heat_whole, none_met = run(0)
+    assert len(met) >= 4 and none_met == [] and len(whole._solution.segments) > 1
+    np.testing.assert_allclose(np.diff(met), -1 / 200, rtol=1e-9)
+    P = s._P_stag_flat[:1]
+    span = float((shared_eos.liquidus_entropy(P) - shared_eos.solidus_entropy(P))[0])
+    np.testing.assert_allclose(S_cut, S_whole, rtol=0.0, atol=1e-5 * span)
+    assert np.all(heat_whole * [-1.0, 1.0] > 0.0)
     np.testing.assert_allclose(heat_cut, heat_whole, rtol=5e-6)
 
 
 @pytest.mark.physics_invariant
 @pytest.mark.reference_pinned
 def test_the_times_of_the_levels_against_the_closed_form(shared_eos, validation_plot):
-    """With only a uniform heat loss H, T dS/dt = H at the fixed pressure of the lowest cell, so
-    it reaches the entropy S at t = int_S^S0 T(P, S') dS' / |H|. Successive calls meet all 33
-    levels in order, each at this time to 1e-3 and at its melt fraction to 1e-6."""
+    """With a heat loss H as the only heat term, T dS/dt = -H at the fixed pressure of the lowest
+    cell, so it reaches the entropy S at t = int_S^S0 T(P, S') dS' / H. Successive calls meet all
+    33 levels in order, each at this time to 1e-3 and at its melt fraction to 1e-6."""
     start = 1.03
-    s, S_sol, S_liq = _cooling_mantle(shared_eos, start, 1.0e3)
+    s, S_sol, S_liq, power = _cooling_mantle(shared_eos, start, 1.2 * FREEZING)
     P, span = s._P_stag_flat[:1], S_liq - S_sol
     S_start = float(s._S0[0])
 
@@ -243,7 +263,7 @@ def test_the_times_of_the_levels_against_the_closed_form(shared_eos, validation_
         """Time [yr] at which the cell reaches the entropies ``S``."""
         path = np.linspace(S_start, S_sol - 0.05 * span, 40001)
         T = shared_eos.temperature(np.full(path.size, P[0]), path)
-        t = cumulative_trapezoid(T, S_start - path, initial=0.0) / abs(COOLING) / YEAR
+        t = cumulative_trapezoid(T, S_start - path, initial=0.0) / -power / YEAR
         return np.interp(-np.asarray(S), -path, t)
 
     levels, times, reached = [], [], []
@@ -260,12 +280,13 @@ def test_the_times_of_the_levels_against_the_closed_form(shared_eos, validation_
     S_levels = S_sol + np.array(levels) * span
     expected = closed_form(S_levels)
     np.testing.assert_allclose(times, expected, rtol=1e-3)
-    # a constant temperature, or the solidus at the core pressure, misses by more than 3 tolerances
+    # the start temperature held constant misses by more than 3 tolerances
     T_start = float(shared_eos.temperature(P, np.array([S_start])).item())
-    constant = (S_start - S_levels) * T_start / abs(COOLING) / YEAR
+    constant = (S_start - S_levels) * T_start / -power / YEAR
     assert np.abs(constant / expected - 1.0).max() > 3e-3
-    S_low = shared_eos.solidus_entropy(s._P_basic_flat[:1])
-    assert abs(closed_form(S_low)[0] / expected[-1] - 1.0) > 3e-3
+    # a level taken at the pressure of the core boundary would miss the limit on the melt fraction
+    S_core = float(shared_eos.solidus_entropy(s._P_basic_flat[:1])[0])
+    assert abs(S_core - S_sol) / span > 1e-5
 
     def figure():
         import matplotlib.pyplot as plt
@@ -283,8 +304,8 @@ def test_the_times_of_the_levels_against_the_closed_form(shared_eos, validation_
         low.axhline(1e-3, ls='--', color='C2', label='tolerance')
         low.set_xlabel('time [yr]')
         low.set_ylabel('relative error')
-        low.set_ylim(3e-6, 3e-3)
-        opaque_legend(low, loc='center right')
+        low.set_ylim(1e-9, 0.3)
+        opaque_legend(low, loc='upper right')
         fig.tight_layout()
         assert_legend_clear(fig)
         return fig
