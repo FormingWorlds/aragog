@@ -9,6 +9,7 @@ gives the dense matrix for that call only.
 
 from __future__ import annotations
 
+import dataclasses
 import functools
 import itertools
 import logging
@@ -23,7 +24,7 @@ from hypothesis import given, settings  # noqa: E402
 from hypothesis import strategies as st  # noqa: E402
 
 from aragog.jax.nondim import NonDimScales  # noqa: E402
-from aragog.jax.phase import PhaseParams  # noqa: E402
+from aragog.jax.phase import PhaseParams, entropy_at_basic_nodes, evaluate_phase  # noqa: E402
 from aragog.rheology import SolidRheologyParams  # noqa: E402
 from aragog.solver import cvode_jax as cj  # noqa: E402
 from tests.conftest import entropy_eos_jax, make_mesh, needs_eos  # noqa: E402
@@ -82,7 +83,7 @@ def _state_scale(mode, n):
 def _build(mode, params, n=10, heat=0.0, radio=(), **kw):
     """RHS, Jacobian and info of a factory without a lid on ``n`` cells, with the CMB flux law of
     core_module that takes the critical Rayleigh number from the top cell."""
-    mesh = make_mesh(N=n)
+    mesh = kw.pop('mesh', None) or make_mesh(N=n)
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(cj, '_jacobian_form', _recorded_form)
         return cj.build_jax_rhs_and_jacobian(
@@ -235,26 +236,55 @@ def test_the_callback_writes_the_dense_jacobian_on_other_meshes(mode, n, phase):
     assert set(info['programs']) == {'jac'}
 
 
+def _surface_mesh():
+    """The mesh of 10 cells whose surface node takes its entropy from the upper 2 cells."""
+    mesh = make_mesh(N=10)
+    to_basic = mesh.quantity_matrix.at[-1, -2:].set(jnp.array([-0.5, 1.5]))
+    return dataclasses.replace(mesh, quantity_matrix=to_basic)
+
+
+@pytest.mark.physics_invariant
 @pytest.mark.parametrize('phase', ['mixture drag', 'sub-cell faces'])
 @pytest.mark.parametrize('mode', ['energy_balance', 'core_module'])
-def test_the_callback_writes_the_dense_jacobian_with_a_surface_flux_that_follows(mode, phase):
-    """A surface flux that follows the top basic node adds its slope to the row of the top cell. The
-    grouped matrix is still the dense one, with either kind of melt fractions at the faces, and only
-    the row of the top cell differs from that of a held flux."""
-    held = _make_bc(make_mesh(N=10), 4, 1, outer_val=1e5)
-    law = dict(surface_flux_slope=2e3, surface_flux_reference_temperature=2e3)
-    follows = _make_bc(make_mesh(N=10), 4, 1, outer_val=1e5, **law)
-    jacobians = {}
-    for name, bc in {'held': held, 'follows': follows}.items():
-        rhs, jac, info = _build(mode, PhaseParams(**PHASES[phase]), bc=bc)
-        dense = _dense(mode, rhs)
-        jacobians[name] = [(_call(jac, y), dense(y)) for y in _states(mode).values()]
-        assert set(info['programs']) == {'jac'}
-        for J, reference in jacobians[name]:
-            assert _row_error(J, reference).max() <= TOL
-    for (J, _), (reference, _) in zip(jacobians['follows'], jacobians['held'], strict=True):
-        assert J[9, 9] < reference[9, 9]
-        np.testing.assert_array_equal(np.delete(J, 9, axis=0), np.delete(reference, 9, axis=0))
+def test_a_surface_flux_that_follows_sets_the_rate_of_the_top_cell(mode, phase):
+    """With the slope s and the reference temperature T_ref the surface loses F + s (T - T_ref) at
+    the temperature T of its node. The rates of each profile are those of a held flux of this
+    size, over a range of T of more than 500 K, and the grouped Jacobian is the dense one. Against
+    a held flux F only the entries of the cells that set T change, in the row of the top cell: the
+    upper 2 cells, or the top cell alone where its entropy is above that of the cell below."""
+    mesh, params = _surface_mesh(), PhaseParams(**PHASES[phase])
+    flux, slope, T_ref = 1e5, 700.0, 1500.0
+
+    def build(value, **law):
+        bc = _make_bc(mesh, 4, 1, outer_val=value, **law)
+        return _build(mode, params, bc=bc, mesh=mesh)[:2]
+
+    def rates(rhs, y):
+        out = np.zeros_like(y)
+        assert rhs(0.5, y, out) == 0
+        return out
+
+    def surface_temperature(entropy):
+        nodes = entropy_at_basic_nodes(mesh, entropy)
+        at = evaluate_phase(
+            entropy_eos_jax(), params, mesh.P_basic, nodes, include_rheology=False
+        )
+        return at.temperature[-1]
+
+    rhs, jac = build(flux, surface_flux_slope=slope, surface_flux_reference_temperature=T_ref)
+    dense, held_jac = _dense(mode, rhs), build(flux)[1]
+    temperatures, set_by = [], set()
+    for y in _states(mode).values():
+        T, dT = jax.value_and_grad(surface_temperature)(jnp.asarray(y[:10] * S_REF))
+        held = build(flux + slope * (float(T) - T_ref))[0]
+        np.testing.assert_allclose(rates(rhs, y), rates(held, y), rtol=1e-12)
+        J, held_J = _call(jac, y), _call(held_jac, y)
+        assert _row_error(J, dense(y)).max() <= TOL
+        rows, columns = np.nonzero(J != held_J)
+        assert set(rows) == {9} and columns.tolist() == np.flatnonzero(dT).tolist()
+        temperatures.append(float(T))
+        set_by.add(tuple(columns))
+    assert np.ptp(temperatures) > 500.0 and set_by == {(8, 9), (9,)}
 
 
 @pytest.mark.parametrize('law', [None, 'phase', 450.0])
