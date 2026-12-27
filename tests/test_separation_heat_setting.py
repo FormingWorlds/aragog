@@ -8,7 +8,10 @@ Physics context: ../docs/Explanations/separation_flux.md.
 
 from __future__ import annotations
 
+import importlib.resources
+import importlib.util
 import inspect
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
@@ -18,7 +21,7 @@ from hypothesis import example, given
 from hypothesis import strategies as st
 
 from aragog.config.energy import EnergyConfig
-from aragog.parser import _EnergyParameters
+from aragog.parser import Parameters, _EnergyParameters
 from aragog.separation import (
     SEPARATION_HEAT_MODES,
     check_moving_melt_heat,
@@ -177,3 +180,48 @@ def test_the_setting_comes_after_the_older_arguments(cls, older):
         from aragog.jax.phase import PhaseParams as cls
     names = list(inspect.signature(cls).parameters)
     assert names.index('separation_heat') > names.index(older)
+
+
+def _verification_tool(name):
+    """Import a script of ``tools/verification`` as a module."""
+    path = Path(__file__).resolve().parents[1] / 'tools' / 'verification' / f'{name}.py'
+    spec = importlib.util.spec_from_file_location(name, path)
+    tool = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(tool)
+    return tool
+
+
+def test_the_reference_tool_keeps_the_heat_of_the_whole_interval():
+    """The stored fluxes without rheology hold the heat of the whole interval: the tool sets it in
+    the numpy parameters and hands the setting of the solver to the JAX parameters."""
+    pytest.importorskip('jax')
+    tool = _verification_tool('generate_rheology_off_reference')
+    cfg = importlib.resources.files('aragog').joinpath('cfg/abe_solid.toml')
+    with importlib.resources.as_file(cfg) as path:
+        parameters = Parameters.from_file(path)
+    assert parameters.energy.separation_heat == 'phase'
+    parameters.energy = tool._hard_switch(parameters.energy)
+    assert parameters.energy.separation_heat == 'interval'
+    assert tool._phase_params(parameters).separation_heat == 'interval'
+
+
+def test_the_spider_runs_carry_the_heat_of_the_whole_interval(monkeypatch):
+    """Aragog runs that are compared with SPIDER use the heat of SPIDER, with separation on or off."""
+    pytest.importorskip('matplotlib')
+    monkeypatch.setattr(
+        Path, 'mkdir', lambda *args, **kwargs: None
+    )  # the script makes a folder
+    tool = _verification_tool('run_spider_parity_qrs')
+    for name in ('entropy.EntropyEOS', 'entropy_phase.EntropyPhaseEvaluator'):
+        monkeypatch.setattr(f'aragog.eos.{name}', MagicMock())
+    settings = []
+
+    def stop(**kwargs):
+        settings.append((kwargs['gravitational_separation'], kwargs['separation_heat']))
+        raise InterruptedError
+
+    monkeypatch.setattr('aragog.solver.entropy_state.EntropyState', stop)
+    for separation in (True, False):
+        with pytest.raises(InterruptedError):
+            tool.run_aragog('S', 6.371e6, 3.48e6, 9.81, 1.0, grav_sep=separation)
+    assert settings == [(True, 'interval'), (False, 'interval')]
