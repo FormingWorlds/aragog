@@ -162,7 +162,7 @@ For the PALEOS tables at 60 GPa, $T_\mathrm{s} = 3862$ K, $D = 957$ K, $A = 1569
 
 **What it tests.** The start is a stored interior of a coupled run of an Earth-mass planet, on 79 cells: a top cell with a melt fraction of 0.987 over a mush. The solver runs it for 3,200 yr with a constant surface heat loss of 220 W m$^{-2}$ and the solid rheology. The entropy of the top cell must fall by what the surface takes.
 
-**How we know the right answer.** The cell below the top cell holds a melt fraction of 0.47. This mush is almost locked and can supply almost no melt. So separation brings almost no heat into the top cell from below: 1.6 × 10⁻⁴ W m$^{-2}$ at the start and 1.4 × 10⁻³ W m$^{-2}$ at the end, against 220 W m$^{-2}$ at the surface. The total heat flux at this face, with conduction, has a size of at most 3.2 × 10⁻³ W m$^{-2}$. So the entropy of the top cell changes at the rate $-F A_\mathrm{surf}/(m T)$, with $F$ the surface heat loss, $A_\mathrm{surf}$ the surface area, $m$ the [mass of the cell](../Explanations/energy_equation.md#the-mass-of-a-cell) and $T$ its temperature. The test integrates this rate over the run.
+**How we know the right answer.** The cell below the top cell holds a melt fraction of 0.47. This mush is almost locked and can supply almost no melt. So separation brings almost no heat into the top cell from below: 7.4 × 10⁻⁵ W m$^{-2}$ at the start and 6.3 × 10⁻⁴ W m$^{-2}$ at the end, against 220 W m$^{-2}$ at the surface. The total heat flux at this face, with conduction, has a size of at most 3.2 × 10⁻³ W m$^{-2}$. So the entropy of the top cell changes at the rate $-F A_\mathrm{surf}/(m T)$, with $F$ the surface heat loss, $A_\mathrm{surf}$ the surface area, $m$ the [mass of the cell](../Explanations/energy_equation.md#the-mass-of-a-cell) and $T$ its temperature. The test integrates this rate over the run.
 
 **Why it matters.** The top cell sets the surface temperature, and through it the outgassing and the climate of the planet.
 
@@ -195,8 +195,8 @@ For the PALEOS tables at 60 GPa, $T_\mathrm{s} = 3862$ K, $D = 957$ K, $A = 1569
 
 ??? info "Test details"
     - Reference: the code itself on the other grid and from the other start.
-    - Tolerance: 1 K between the 3 magma temperatures (measured 0.0004 K between the starts and 0.22 K between the grids); heat budget to 10⁻⁴ of the surface loss (measured at most 1.2 × 10⁻⁵, at a relative solver tolerance of 10⁻⁸).
-    - Discrimination: a solution at a relative tolerance of 10⁻⁶ misses the heat budget by 1.6 × 10⁻⁴ and fails.
+    - Tolerance: 1 K between the 3 magma temperatures (measured 0.0004 K between the starts and 0.15 K between the grids); heat budget to 10⁻⁴ of the surface loss (measured at most 1.1 × 10⁻⁵, at a relative solver tolerance of 10⁻⁸).
+    - Discrimination: a solution at a relative tolerance of 10⁻⁶ misses the heat budget by 1.3 × 10⁻⁴ and fails.
     - Test id: `tests/test_separation_columns.py::test_a_settling_interior_has_one_answer_for_its_grid_and_its_start`
     - Command: `pytest tests/test_separation_columns.py -k settling_interior` (add `--validation-plots` to write the plot pair)
 
