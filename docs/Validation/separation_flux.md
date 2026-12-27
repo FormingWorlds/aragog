@@ -37,6 +37,7 @@ Each case below says why the check exists, what it tests, how we know the right 
     - Tolerance: exactly 0 on all faces where a phase is missing; NumPy against JAX to 10⁻¹² of the largest flux; for the second test, no rise between 2 neighbouring points above 10⁻⁸ of the first flux.
     - Discrimination: the flux at the face state fails the first test; in the second test it keeps more than a third of its size at a clear upper cell, which the test asserts.
     - Test id: `tests/test_separation_flux_validation.py::test_no_cell_exports_a_phase_that_it_does_not_hold` and `::test_the_flux_out_of_a_mush_stops_as_the_cell_above_clears`
+    - With fixed solid viscosity the first test also checks that the upward heat flux never falls as the lower cell gains melt and never rises as the upper cell gains melt.
     - Command: `pytest tests/test_separation_flux_validation.py` (add `--validation-plots` to write the plot pair)
     - Related tests (no plot, they compare the code with itself): `::test_both_paths_take_the_extremum_of_the_law_between_the_cells` compares the flux of both paths with the lowest or highest value of $q$ between the 2 cells, from 4,001 melt fractions between 0 and 1, to a relative 10⁻⁴ plus 10⁻⁹ of the largest flux; `::test_the_heat_of_the_column_changes_only_through_its_walls` checks that the separation flux moves heat between cells and makes none, to 10⁻¹² of the heat that it moves.
 
@@ -82,6 +83,8 @@ Each case below says why the check exists, what it tests, how we know the right 
 
 **How to read the plot.** The x axis is the melt fraction and the y axis the heat of 1 kg of moving melt (MJ kg$^{-1}$). Each colour is 1 pressure. The thick lines are the formula, the dots are the code, and a pass is dots on the lines. The dotted lines are the heat of the whole interval, 1.3 to 1.7 times as large.
 
+For the PALEOS tables at 60 GPa, $T_\mathrm{s} = 3862$ K, $D = 957$ K, $A = 1569$, $c_\mathrm{s} = 1391$ and $c_\mathrm{l} = 2328$ J kg$^{-1}$ K$^{-1}$. So $L_\mathrm{m}$ rises from 4.7 MJ kg$^{-1}$ at the solidus to 5.3 MJ kg$^{-1}$ at the liquidus. To melt 1 kg from the solidus to the liquidus takes $L(P) = (T_\mathrm{s} + D/2)\,A = 6.8$ MJ kg$^{-1}$, because this also warms the rock by 957 K.
+
 ??? info "Test details"
     - Reference: $T(x)\,A - D\,[x\,c_\mathrm{l} + (1-x)\,c_\mathrm{s}]$ from the stored PALEOS tables.
     - Tolerance: relative 10⁻¹⁰, for both settings of `separation_heat`.
@@ -91,6 +94,9 @@ Each case below says why the check exists, what it tests, how we know the right 
     - Related tests in `tests/test_separation_heat.py` (no plot), on the SPIDER test tables:
         - `::test_the_heat_follows_from_the_tables_at_the_solidus_and_the_liquidus`: the heat from the table files, read apart from the solver, at 5 melt fractions on the NumPy and the JAX path, to a relative 10⁻¹⁰.
         - `::test_equal_cells_carry_the_mass_flux_times_the_heat`: 41 columns with 1 melt fraction from 0.75 to 0.95, on both sides of the peaks of $j$ and of $q$. The heat flux of both paths is $j$ times the heat from the table files, to a relative 10⁻⁸.
+        - `::test_equal_cells_on_both_sides_of_the_heat_peak` checks 3 equal-cell states, including one between the peaks of $j$ and $q$. Both solvers must give $j(x)L_\mathrm{m}(x)$ at the face pressure to a relative 10⁻¹².
+        - `::test_both_paths_agree_where_heat_supply_equals_intake` checks two distinct melt fractions with the same $q$. Both solvers must agree with this value and with each other to a relative 10⁻¹².
+        - `::test_separation_leaves_a_settled_column_at_rest` checks zero flux at every face of a solid column with one mush cell and clear melt above it. The pressure falls towards the surface.
         - `::test_each_face_carries_the_extremum_of_the_heat_law`: cells with different melt fractions, with a fixed viscosity of the solid and with the solid rheology. The heat flux is the smallest or the largest $q$ between the 2 cells, to a relative 10⁻¹⁰ where it lies at a cell and to 10⁻⁴ at the peak. A face where a phase is missing carries no heat.
         - `::test_a_narrow_melting_interval_gives_the_heat_of_the_whole_interval`: the 2 heats agree to 10⁻³ when the interval is 0.1 K wide, and their difference grows linearly with the width.
         - `::test_separation_only_moves_the_heat_of_a_closed_column`: the heat rate of each cell is the heat that crosses its 2 faces, and the rates of all cells add up to 0, both to 10⁻¹² of the heat that moves.

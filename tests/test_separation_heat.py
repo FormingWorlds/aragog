@@ -187,6 +187,94 @@ def test_equal_cells_carry_the_mass_flux_times_the_heat(rheology):
             np.testing.assert_allclose(found[1:-1], exact, rtol=1e-8)
 
 
+@pytest.mark.physics_invariant
+def test_equal_cells_on_both_sides_of_the_heat_peak():
+    """Equal cells carry j(x) L(x) at the face pressure, even between the two peaks.
+
+    At the middle fraction the cap at the mass peak would change the flux by
+    more than 1 part in 100 million on at least 1 face.
+    """
+    jax = pytest.importorskip('jax')
+    from aragog.jax.phase import compute_fluxes
+
+    s = _separation_solver()
+    n, parts = s._n_stag, _jax_parts(s)
+    mass, heat = _laws(s)
+    mass_peak, heat_peak = (peak_melt_fraction(law, n - 1) for law in (mass, heat))
+    face = np.argmax(abs(mass_peak - heat_peak))
+    middle = (mass_peak[face] + heat_peak[face]) / 2
+    rate = jax.jit(lambda y: compute_fluxes(y, 0.0, *parts, np.zeros(n)).jgrav_heat)
+    for x in (0.7, middle, 0.9):
+        y = _profile(s, np.full(n, x))
+        s.dSdt(0.0, y)
+        exact = heat(np.full((1, n - 1), x))[0]
+        if x == middle:
+            assert abs(heat(mass_peak[None])[0, face] / exact[face] - 1) > 1e-8
+        for found in (s.state.jgrav_heat, rate(y)):
+            np.testing.assert_allclose(found[1:-1], exact, rtol=1e-12)
+
+
+@pytest.mark.physics_invariant
+def test_both_paths_agree_where_heat_supply_equals_intake():
+    """Choose distinct cell fractions with equal heat fluxes at one face.
+
+    Both solvers must return that flux to 1 part in 10^12. The mass
+    fluxes differ, so a tie of the mass fluxes would test another state.
+    """
+    pytest.importorskip('jax')
+    from scipy.optimize import brentq
+
+    from aragog.jax.phase import compute_fluxes
+
+    s = _separation_solver()
+    n, face = s._n_stag, s._n_stag // 2
+    mass, heat = _laws(s)
+    peak = peak_melt_fraction(heat, n - 1)[face]
+
+    def at(law, x):
+        """Value of the law on the selected face at melt fraction x."""
+        return law(np.full((1, n - 1), x))[0, face]
+
+    lower = 0.9 * peak
+    supply = at(heat, lower)
+    upper = brentq(lambda x: at(heat, x) - supply, peak, 1.0, xtol=1e-15)
+    assert lower < peak < upper and supply > 0
+    assert abs(at(mass, upper) / at(mass, lower) - 1) > 1e-4
+    y = _profile(s, np.where(np.arange(n) <= face, lower, upper))
+    s.dSdt(0.0, y)
+    on_jax = compute_fluxes(y, 0.0, *_jax_parts(s), np.zeros(n)).jgrav_heat
+    fluxes = [s.state.jgrav_heat[face + 1], on_jax[face + 1]]
+    np.testing.assert_allclose(fluxes, supply, rtol=1e-12)
+    np.testing.assert_allclose(*fluxes, rtol=1e-12)
+
+
+@pytest.mark.physics_invariant
+def test_separation_leaves_a_settled_column_at_rest():
+    """Solid below one mush cell and clear melt above it give no separation heat flux.
+
+    Pressure varies with depth. Reversing the column allows both phases to move.
+    """
+    pytest.importorskip('jax')
+    from aragog.jax.phase import compute_fluxes
+
+    s, off = _separation_solver(), _separation_solver(gravitational_separation=False)
+    n = s._n_stag
+    assert np.all(np.diff(_faces(s)) < 0)
+    x = np.sign(np.arange(n) - n // 2) + 0.5
+    y = _profile(s, x)
+    np.testing.assert_array_equal(s.dSdt(0.0, y), off.dSdt(0.0, y))
+    parts = _jax_parts(s)
+    for cells, settled in ((x, True), (x[::-1], False)):
+        y = _profile(s, cells)
+        s.dSdt(0.0, y)
+        on_jax = compute_fluxes(y, 0.0, *parts, np.zeros(n)).jgrav_heat
+        for flux in (s.state.jgrav_heat, on_jax):
+            if settled:
+                np.testing.assert_array_equal(flux, np.zeros(n + 1))
+            else:
+                assert np.max(flux) > 1.0
+
+
 @pytest.mark.reference_pinned
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('rheology', [False, True], ids=['fixed viscosity', 'solid rheology'])

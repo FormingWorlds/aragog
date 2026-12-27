@@ -102,7 +102,7 @@ $$
 
 with $L_\mathrm{m}$ the heat of the phase change alone ([The heat that moves with the melt](separation_flux.md#the-heat-that-moves-with-the-melt)).
 
-At a face between 2 cells, $j_\mathrm{grav}$ is the smallest or the largest value of this law between the melt fractions of the 2 cells, so a cell gives away only a phase that it holds. [Settling of crystals](separation_flux.md) explains this rule, its limits, and why Aragog lets crystals sink.
+At a face the solver takes the smallest or largest value of $F_\mathrm{grav}$ between the two melt fractions. The mass flux $j_\mathrm{grav}$ can reach its extremum at a different melt fraction. [Settling of crystals](separation_flux.md) explains the rule and its limits.
 
 ### Chemical mixing of melt fraction
 

@@ -46,32 +46,19 @@ No mass crosses the core-mantle boundary or the surface.
 
 How much heat does 1 kg of melt carry when it rises past the crystals?
 
-It carries the heat that turns crystals into melt. It does not carry the heat that only warms the crystals and the melt.
+The default `separation_heat = "phase"` counts the heat that turns crystals into melt. Part of the heat supplied to a mush warms both phases. Aragog subtracts that part.
 
-At the pressure of a face the tables give 3 pairs of values:
+At the face pressure $P$ (Pa), the temperature $T$ (K) and specific entropy $S$ (J kg$^{-1}$ K$^{-1}$) rise linearly with melt fraction $x$. Write $T = T_\mathrm{s} + xD$ and $S = S_\mathrm{s} + xA$. The subscript $\mathrm{s}$ denotes the solidus. The increases from solidus to liquidus are $D$ and $A$.
 
-- $T_\mathrm{s}$ is the solidus temperature and $D$ the difference between the liquidus and the solidus temperature (K).
-- $S_\mathrm{s}$ is the solidus entropy and $A$ the difference between the liquidus and the solidus entropy (J kg$^{-1}$ K$^{-1}$).
-- $c_\mathrm{s}$ and $c_\mathrm{l}$ are the heat capacities of crystals at the solidus and of melt at the liquidus (J kg$^{-1}$ K$^{-1}$).
-
-The temperature and the entropy of a mush rise linearly with the melt fraction $x$: $T = T_\mathrm{s} + x\,D$ and $S = S_\mathrm{s} + x\,A$. To raise $x$ by a small step $\mathrm{d}x$ takes the heat $T A\,\mathrm{d}x$ per kg. This step also makes the mush hotter by $D\,\mathrm{d}x$, so a part of the heat only warms the 2 phases. The rest changes the phase, and this is the heat that moving melt carries, in J kg$^{-1}$:
+A change $\mathrm{d}x$ takes $TA\,\mathrm{d}x$ per kilogram and raises the temperature by $D\,\mathrm{d}x$. With heat capacities $c_\mathrm{s}$ for crystals at the solidus and $c_\mathrm{l}$ for melt at the liquidus (J kg$^{-1}$ K$^{-1}$), the phase change takes (J kg$^{-1}$)
 
 $$
 L_\mathrm{m}(x) = T(x)\,A - D\,\left[x\,c_\mathrm{l} + (1-x)\,c_\mathrm{s}\right].
 $$
 
-So the heat flux has its own law, $q(x) = j(x)\,L_\mathrm{m}(x)$ in W m$^{-2}$. It is 0 in a solid and in a clear melt, and it has 1 peak in between. The heat flux at a face follows the rule of the mass flux, with $q$ in place of $j$: the smallest value of $q$ between the melt fractions of the 2 cells where the melt fraction rises upward, and the largest value where it falls.
+Separation changes entropy through the heat flux $q(x)=j(x)L_\mathrm{m}(x)$ (W m$^{-2}$). Both factors use the face pressure. Aragog applies the [minimum or maximum rule](#the-flux-between-2-cells) directly to $q$. Its peak can differ from that of $j$. For equal cell fractions the flux is $q(x)$. Where mass moves, the ratio of heat to mass flux lies between the two cell values of $L_\mathrm{m}$.
 
-Only this heat flux changes the entropy of a cell, so Aragog takes the rule for $q$ and not for $j$. The 2 peaks lie at slightly different melt fractions, because $L_\mathrm{m}$ changes with $x$. The heat flux over the mass flux is always between the values of $L_\mathrm{m}$ in the 2 cells. For 2 cells with the same $x$ it is $L_\mathrm{m}(x)$.
-
-For the PALEOS tables at 60 GPa, $T_\mathrm{s} = 3862$ K, $D = 957$ K, $A = 1569$, $c_\mathrm{s} = 1391$ and $c_\mathrm{l} = 2328$ J kg$^{-1}$ K$^{-1}$. So $L_\mathrm{m}$ rises from 4.7 MJ kg$^{-1}$ at the solidus to 5.3 MJ kg$^{-1}$ at the liquidus. To melt 1 kg from the solidus to the liquidus takes $L(P) = (T_\mathrm{s} + D/2)\,A = 6.8$ MJ kg$^{-1}$, because this also warms the rock by 957 K.
-
-The setting `separation_heat` selects the heat:
-
-- **`"phase"`**, the default, is $L_\mathrm{m}(x)$.
-- **`"interval"`** is $L(P)$ at every melt fraction, as in SPIDER. Use it to compare with SPIDER or to repeat a run that has it.
-
-The [mixing flux](two_phase_flow.md#chemical-mixing-of-melt-fraction) has $L(P)$ with both settings: Aragog takes the temperature in Eq. 9 of Bower et al. (2018)[^cite-bower2018] at the middle of the melting interval. On the faces of a [stored interior](../Validation/separation_flux.md#one-answer-for-the-grid-and-the-start) with clear magma over a mush, $L_\mathrm{m}$ is 22 % to 24 % smaller than $L(P)$.
+For comparison with SPIDER, `"interval"` uses $L(P)=(T_\mathrm{s}+D/2)A$, including the heat to warm both phases. The [mixing flux](two_phase_flow.md#chemical-mixing-of-melt-fraction) always uses $L(P)$. Aragog evaluates Eq. 9 of Bower et al. (2018)[^cite-bower2018] at the midpoint temperature. In a [stored column](../Validation/separation_flux.md#one-answer-for-the-grid-and-the-start), $L_\mathrm{m}$ is 22 % to 24 % smaller than $L(P)$.
 
 **Where this is checked.** [Moving melt carries the heat of the phase change](../Validation/separation_flux.md#moving-melt-carries-the-heat-of-the-phase-change).
 

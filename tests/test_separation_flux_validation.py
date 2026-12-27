@@ -117,6 +117,14 @@ def test_no_cell_exports_a_phase_that_it_does_not_hold(rheology):
     assert not _missing_phase(on_jax[:, 1:-1], below, above).any()
     np.testing.assert_allclose(on_jax[:, 1:-1], flux, rtol=0, atol=1e-12 * np.abs(flux).max())
 
+    if not rheology:
+        # Keep the law fixed and order both axes by the melt fractions below and above.
+        for values in (flux, on_jax[:, 1:-1]):
+            grid = values.reshape(len(G_CELLS), len(G_CELLS), n - 1)
+            for q in (grid[:, :, ::2], grid[:, :, 1::2].swapaxes(0, 1)):
+                assert np.all(np.diff(q, axis=0) >= 0)
+                assert np.all(np.diff(q, axis=1) <= 0)
+
 
 @pytest.mark.physics_invariant
 def test_both_paths_take_the_extremum_of_the_law_between_the_cells():
