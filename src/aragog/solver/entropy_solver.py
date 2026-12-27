@@ -311,6 +311,11 @@ class AragogStepBoundError(RuntimeError):
         return type(self), (self.t_start, self.t_end, self.t_stop, self.steps, self.bound)
 
 
+class SurfaceChangeError(RuntimeError):
+    """The surface passed ``surface_temperature_step_cap`` in a call, or with this cap a step cap
+    ended the call at its start time. The solver holds the start; a shorter call can pass."""
+
+
 class CMBClosureError(RuntimeError):
     """The CMB closure of a call fails its ledger check, or the node slope is not positive."""
 
@@ -6145,8 +6150,10 @@ class EntropySolver:
             When the call misses the ledger at an rtol below 10 times the repeat rtol, or its
             repeat is not kept.
         RuntimeError
-            When the refused attempt changed the start state, so no repeat can run, and when
-            the surface changed by more than ``surface_temperature_step_cap`` in the call.
+            When the refused attempt changed the start state, so no repeat can run.
+        SurfaceChangeError
+            When the surface changed by more than ``surface_temperature_step_cap`` in the call, or
+            when a step cap ended a call with this cap at its start time.
         AragogStepBoundError
             When the CVODE steps of the call, summed over its segments and its repeat, go past
             ``solver.max_steps_per_call``; the solver holds the solution of the call start.
@@ -7167,7 +7174,7 @@ class EntropySolver:
             and (too_far := self._surface_change_failure(sol, surface_cap))
         ):
             self._solution = last_accepted  # back to the solution held at the call start
-            raise RuntimeError(too_far)
+            raise SurfaceChangeError(too_far)
         self._log_solution_outcome(self.parameters.solver.end_time)
         sol.lid_cap_excess = math.nan  # the energy replay sets it from the trace
         sol.lid_weight_max = math.nan  # the energy replay sets it with a lid

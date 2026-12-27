@@ -29,6 +29,8 @@ $$F_\mathrm{top}(t) = F + s\,\bigl(T_s(t) - T_\mathrm{ref}\bigr).$$
 
 Some atmospheres solve a thin layer on top of the melt, and their outer surface is colder than `T_magma`. Both $T_\mathrm{ref}$ and $s$ then belong to the melt below this layer, not to the outer surface.
 
+Take $T_\mathrm{ref}$ from the same surface node, because the node of a top cell that does not convect is [too cold near balance](surface_bc.md#known-limit). The call then starts at $F$. With the true balance temperature as $T_\mathrm{ref}$, the line would push heat into the mantle until the top cell is too warm by the error of the node. For a melt at 2050 K this error is 0.4 K with a cell of 1 km and grows in proportion to the width of the cell.
+
 With a slope above 0 the surface loses less heat as it cools. Take a layer with no heat supply under an atmosphere whose flux is linear in the temperature. With the slope of this atmosphere the layer goes to its balance and not past it. In a mantle, heat from below also changes the surface temperature. The surface can then pass the temperature at which the atmosphere flux is 0, and this is no error of the line.
 
 ### How much heat did the mantle lose?
@@ -81,7 +83,7 @@ The solver compares the surface with the cap at the end of each of its internal 
 - `surface_flux_slope` is a finite number of 0 or above, and `surface_flux_reference_temperature` a finite number above 0. Set both or neither. Anything else stops with a `ValueError`. A slope of 0 gives the results of a held flux.
 - The line needs mode 4. It is refused with `subgrid_lid`, which has [its own surface flux](surface_lid.md).
 - `surface_temperature_step_cap` is a finite number above 0. It is refused on `core_bc = 'gradient'`, whose state holds entropy gradients, and with `subgrid_lid`, where the top node of the mesh is not the surface.
-- With this cap, the call raises a `RuntimeError` in 2 cases:
+- With this cap, the call raises a `SurfaceChangeError` in 2 cases, and the solver keeps the state of the call start. A caller can try again with a shorter call:
     - This cap did not end the call, and the surface has changed by more than 1.001 times the cap. The integrator then missed the stop.
     - This cap or another step cap ended the call at its start time. The age of the planet is then too large to resolve the time of the change.
 - Each `solve` checks the 3 settings again, because a coupled run changes them between calls.

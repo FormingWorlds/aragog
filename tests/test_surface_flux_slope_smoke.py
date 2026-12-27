@@ -202,7 +202,7 @@ def test_a_call_that_passes_the_cap_is_refused(tables, monkeypatch, late):
         return 0
 
     monkeypatch.setattr(es._PhiCapRootFunction, 'evaluate', missed)
-    with pytest.raises(RuntimeError, match='surface_temperature_step_cap'):
+    with pytest.raises(es.SurfaceChangeError, match='surface_temperature_step_cap'):
         column.call(column.layer(2000.0), F, whole)
     assert column.solver.solution is accepted
     assert column.call(column.layer(2000.0), F, whole / 6.0).dt_actual > 0.0
@@ -248,7 +248,7 @@ def test_a_stop_that_takes_no_time_is_refused(tables, method, cell_cap, floor):
     column.call(column.layer(2000.0), F, 1e-7)
     accepted = column.solver.solution
     column.energy.surface_temperature_step_cap = 0.01
-    with pytest.raises(RuntimeError, match='surface_temperature_step_cap .* no time'):
+    with pytest.raises(es.SurfaceChangeError, match='surface_temperature_step_cap .* no time'):
         column.call(column.layer(2000.0), F, 1.0, start=1.0e10)
     assert column.solver.solution is accepted
 
