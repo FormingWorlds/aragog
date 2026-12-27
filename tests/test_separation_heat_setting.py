@@ -11,6 +11,7 @@ from __future__ import annotations
 import importlib.resources
 import importlib.util
 import inspect
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock
@@ -208,6 +209,7 @@ def test_the_reference_tool_keeps_the_heat_of_the_whole_interval():
 def test_the_spider_runs_carry_the_heat_of_the_whole_interval(monkeypatch):
     """Aragog runs that are compared with SPIDER use the heat of SPIDER, with separation on or off."""
     pytest.importorskip('matplotlib')
+    monkeypatch.setattr(sys, 'path', list(sys.path))  # the script adds its source folder
     monkeypatch.setattr(
         Path, 'mkdir', lambda *args, **kwargs: None
     )  # the script makes a folder
