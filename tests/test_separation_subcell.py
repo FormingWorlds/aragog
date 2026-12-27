@@ -361,7 +361,7 @@ def test_no_face_takes_a_phase_that_is_not_there(melt, size, excess):
         check_no_missing_phase(np.pad(flux, 1), below, above)
 
 
-def _front_solver(rheology=False, **energy):
+def _front_solver(rheology=False, melt_viscosity='constant', **energy):
     """The table solver with a slope in its bed, a front in cell 9 of 19 and clear melt that holds
     0.2 % crystals at the height of the front; and the entropies of the cells. That of the melt
     falls slightly upward, as in convection, because the limited slope has a kink at a fall of 0."""
@@ -370,6 +370,7 @@ def _front_solver(rheology=False, **energy):
         setattr(s.parameters.energy, key, value)
     s.parameters.energy.gravitational_separation = True
     s.parameters.phase_mixed.separation_viscosity = 'mixture'
+    s.parameters.phase_mixed.melt_viscosity = melt_viscosity
     s.parameters.phase_solid.rheology = SolidRheologyParams(enabled=rheology)
     s.initialize()
     g = np.where(np.arange(s._n_stag) < 9, np.linspace(0.45, 0.7, s._n_stag), 1.0)
@@ -385,14 +386,15 @@ def _front_solver(rheology=False, **energy):
 @needs_eos
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('rheology', [False, True], ids=['fixed viscosity', 'solid rheology'])
-def test_both_paths_take_the_same_flux_and_its_exact_slopes(rheology):
+@pytest.mark.parametrize('melt_viscosity', ['constant', 'mgsio3'])
+def test_both_paths_take_the_same_flux_and_its_exact_slopes(melt_viscosity, rheology):
     """The numpy and the JAX flux agree to 1e-10 of the largest one, with crystals that leave the
     clear melt over the front. The slopes of the JAX flux are those of the numpy flux by finite
     differences, and a face reads only the 2 cells on each side of it."""
     jax = pytest.importorskip('jax')
     from aragog.jax.phase import MeshArrays, PhaseParams, compute_fluxes
 
-    s, entropy = _front_solver(rheology)
+    s, entropy = _front_solver(rheology, melt_viscosity)
 
     def mass_flux(y):
         s.dSdt(0.0, y)
@@ -417,7 +419,8 @@ def test_both_paths_take_the_same_flux_and_its_exact_slopes(rheology):
 @pytest.mark.smoke
 @needs_eos
 @pytest.mark.physics_invariant
-def test_the_law_at_another_place_is_that_of_the_pressure_there():
+@pytest.mark.parametrize('melt_viscosity', ['constant', 'mgsio3'])
+def test_the_law_at_another_place_is_that_of_the_pressure_there(melt_viscosity):
     """Half a cell from a face both paths take density, viscosity and phase boundaries at 1
     pressure: the law equals that of a mesh with its faces at this pressure, to 1e-10 of the
     largest flux at the same melt fraction."""
@@ -426,7 +429,7 @@ def test_the_law_at_another_place_is_that_of_the_pressure_there():
 
     from aragog.jax.phase import MeshArrays, PhaseParams, separation_law
 
-    s, entropy = _front_solver()
+    s, entropy = _front_solver(melt_viscosity=melt_viscosity)
     s.dSdt(0.0, entropy)
     params, mesh = PhaseParams.from_parameters(s.parameters), s.evaluator.mesh
     mesh = MeshArrays.from_numpy_mesh(mesh)
@@ -506,7 +509,10 @@ def test_a_jax_factory_with_other_face_values_is_refused():
         separation_subcell=True,
     )
     walls = SimpleNamespace(inner_boundary_condition=1)
-    solver.parameters = SimpleNamespace(energy=energy, boundary_conditions=walls)
+    mush = SimpleNamespace(melt_viscosity='constant')
+    solver.parameters = SimpleNamespace(
+        energy=energy, boundary_conditions=walls, phase_mixed=mush
+    )
     solver._check_jax_factory_width(PhaseParams(separation_subcell=True))
     with pytest.raises(ValueError, match=r'separation_subcell \(False\) does not match'):
         solver._check_jax_factory_width(PhaseParams())
@@ -516,6 +522,7 @@ def test_a_jax_factory_with_other_face_values_is_refused():
             _convective_threshold=energy.convective_threshold,
             _cmb_from_node_1=False,
             _separation_subcell=False,
+            phase_basic=SimpleNamespace(_melt_viscosity='constant'),
         ),
         1,
     )

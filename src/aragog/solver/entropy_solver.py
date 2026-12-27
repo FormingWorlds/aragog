@@ -68,6 +68,7 @@ from aragog.eos.entropy import EntropyEOS
 from aragog.eos.entropy_phase import EntropyPhaseEvaluator
 from aragog.parser import Parameters, read_structure_file
 from aragog.rheology import R_GAS as _R_GAS
+from aragog.rheology_melt import DATA_PRESSURE_MAX, MELT_VISCOSITY_LAWS
 from aragog.separation import check_no_missing_phase, check_single_peak
 from aragog.solver.boundary import BoundaryConditions
 from aragog.solver.cvode import CVODE as _cvode
@@ -1355,6 +1356,18 @@ def _status_failed(status: int) -> bool:
     return status not in (0, 1)
 
 
+def warn_melt_viscosity_range(mode: str, pressure: npt.NDArray) -> None:
+    """Warn when the law ``'mgsio3'`` is on and ``pressure`` [Pa] exceeds its data."""
+    max_pressure = float(np.max(pressure))
+    if mode == 'mgsio3' and max_pressure > DATA_PRESSURE_MAX:
+        logger.warning(
+            'The melt viscosity law rests on data up to %s GPa. The maximum mantle pressure '
+            'exceeds this limit by %.6g Pa, so the viscosity there is an extrapolation.',
+            DATA_PRESSURE_MAX / 1e9,
+            max_pressure - DATA_PRESSURE_MAX,
+        )
+
+
 # |jgrav| above which its sign must follow rho_s - rho_l.
 JGRAV_SIGN_FLOOR = 1.0e-12  # W/m^2
 
@@ -2088,10 +2101,12 @@ class EntropySolver:
             gradient) gives the NumPy RHS after a warning; any other
             exception it raises propagates out of ``solve()``.
         phase_params : PhaseParams, optional
-            The solid rheology, switch width, convective threshold and CMB rule must
-            agree with the solver. Before initialisation the configuration supplies
-            the onset law and CMB rule. The same checks apply to a factory or RHS
-            that carries ``phase_params``. A mismatch raises ValueError.
+            The solid rheology, switch width, convective threshold, CMB rule and
+            ``melt_viscosity`` must agree with the solver. Before initialisation the
+            configuration supplies the last 4. The same checks apply to a factory or RHS
+            that carries ``phase_params``. A direct ``melt_viscosity`` on the callback must
+            also agree. The check assumes a constant when the RHS declares neither.
+            A mismatch raises ValueError.
         """
         for candidate in (phase_params, factory):
             self._check_jax_factory_rheology(candidate)
@@ -2134,11 +2149,16 @@ class EntropySolver:
                 f'parameters.phase_solid.rheology.enabled=True ({solver_rheo!r})'
             )
 
-    def _check_jax_factory_width(self, candidate) -> None:
-        """Check the onset law, the CMB rule and the face values of the separation flux against
-        the state used by NumPy."""
+    def _check_jax_factory_width(
+        self, candidate, *, require_melt_viscosity: bool = False
+    ) -> None:
+        """Check the onset law, the CMB rule, the face values of the separation flux and the
+        melt viscosity against the state used by NumPy.
+
+        Treat an RHS without a declared melt viscosity as constant.
+        """
         params = getattr(candidate, 'phase_params', candidate)
-        if params is None:
+        if candidate is None and not require_melt_viscosity:
             return
         if hasattr(self, '_inner_bc_kind'):
             width = self.state._mlt_switch_width
@@ -2146,12 +2166,22 @@ class EntropySolver:
             subcell = self.state._separation_subcell
             inner_bc = self._inner_bc_kind
             copy_cmb = self.state._cmb_from_node_1
+            melt_viscosity = self.state.phase_basic._melt_viscosity
         else:  # A factory can be registered before initialize().
             width = self.parameters.energy.mlt_switch_width
             threshold = self.parameters.energy.convective_threshold
             subcell = self.parameters.energy.separation_subcell
             inner_bc = self.parameters.boundary_conditions.inner_boundary_condition
             copy_cmb = inner_bc in (2, 3)
+            melt_viscosity = self.parameters.phase_mixed.melt_viscosity
+        laws = {getattr(obj, 'melt_viscosity', None) for obj in (candidate, params)} - {None}
+        if require_melt_viscosity and not laws:
+            laws.add('constant')
+        if laws and laws != {melt_viscosity}:
+            raise ValueError(
+                f'JAX CVODE factory melt_viscosity {sorted(laws)!r} does not match '
+                f'the solver value {melt_viscosity!r}'
+            )
         for name, expected in (
             ('mlt_switch_width', width),
             ('convective_threshold', threshold),
@@ -2437,6 +2467,9 @@ class EntropySolver:
             self.parameters.phase_mixed, 'separation_buoyancy', SEPARATION_BUOYANCY_DEFAULT
         )
         logger.info('Gravitational separation buoyancy: %s', separation_buoyancy)
+        melt_viscosity = self.parameters.phase_mixed.melt_viscosity
+        logger.info('Viscosity of the melt: %s', melt_viscosity)
+        warn_melt_viscosity_range(melt_viscosity, P_basic)
 
         phase_kwargs = dict(
             entropy_eos=self.entropy_eos,
@@ -2451,6 +2484,7 @@ class EntropySolver:
             separation_viscosity=separation_viscosity,
             separation_buoyancy=separation_buoyancy,
             rheology=self._solid_rheology(),
+            melt_viscosity=melt_viscosity,
         )
 
         # Get viscosity and thermal conductivity from config.
@@ -2619,11 +2653,16 @@ class EntropySolver:
                 f'got {phase._visc_solid}'
             )
         solid = phase._visc_solid if eta_solid is None else np.min(eta_solid[1:-1])
-        if follows_state and not solid >= phase._visc_liquid:
+        melt = phase._visc_liquid
+        if phase._melt_viscosity != 'constant':
+            face = self._P_basic_flat[1:-1]
+            coldest = self.entropy_eos.temperature(face, self.entropy_eos.solidus_entropy(face))
+            melt = 10.0 ** np.max(MELT_VISCOSITY_LAWS[phase._melt_viscosity](coldest, face))
+        if follows_state and not solid >= melt:
             source = 'phase_solid.viscosity' if eta_solid is None else 'output state'
             raise ValueError(
                 f'{source} has a solid of {solid:.3g} Pa s, softer than the melt of '
-                f'{phase._visc_liquid:.3g} Pa s; solid rheology with {drag} needs a stiffer solid'
+                f'{melt:.3g} Pa s; solid rheology with {drag} needs a stiffer solid'
             )
         if eta_solid is not None:
             return
@@ -6750,7 +6789,9 @@ class EntropySolver:
                     self._check_jax_factory_rheology(
                         cvode_rhs_override, require_when_enabled=True
                     )
-                    self._check_jax_factory_width(cvode_rhs_override)
+                    self._check_jax_factory_width(
+                        cvode_rhs_override, require_melt_viscosity=True
+                    )
                     self._check_jax_factory_slope(cvode_rhs_override)
                     if bool(self._n_lid) != bool(getattr(cvode_rhs_override, 'lid', False)):
                         raise ValueError(

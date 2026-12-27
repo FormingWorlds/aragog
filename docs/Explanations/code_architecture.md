@@ -11,6 +11,7 @@ src/aragog/
 ├── parser.py              # Parameters dataclass and TOML/INI parsing
 ├── rheology.py            # Solid-state mantle rheology and Arrhenius/yielding viscosity
 ├── rheology_lid.py        # Stagnant-lid boundary layer stress closure and MLT top slope
+├── rheology_melt.py       # Viscosity of the melt in temperature and pressure
 ├── utilities.py           # Small utility functions, type aliases
 ├── cfg/                   # Bundled example configurations (.cfg, .toml)
 │
@@ -95,6 +96,7 @@ A configuration containing a `[scalings]` section (TOML) or a `'scalings'` key (
 - `EntropyState` holds the phase, density, $T$, $c_p$, $\alpha$, $k$, and flux arrays; it is updated at each RHS evaluation by `EntropyState.update(entropy, time, ...)`.
 - `EntropyPhaseEvaluator` is held by `EntropyState`; the mesh and BCs come from the `Evaluator` at construction time.
 - `aragog.rheology` and `aragog.rheology_lid` evaluate solid mantle rheology, stagnant-lid stress closures, and boundary-layer mixing-length slopes when `[phase_solid.rheology]` is enabled. See [Solid-state convection](solid_state_convection.md) for theory and closures.
+- `aragog.rheology_melt` gives the viscosity of the melt when `melt_viscosity = "mgsio3"` ([The viscosity of the melt](melt_viscosity.md)).
 
 `EntropySolver.reset()` rebuilds the mesh and BCs from the current parameters but keeps the loaded EOS tables; this is what the PROTEUS retry ladder uses to back out and re-attempt a failed integration with relaxed tolerances.
 

@@ -141,21 +141,24 @@ def _phase_params(path):
     return spec, spec['v'][1]['v'][0]['f'], arrays
 
 
+@pytest.mark.parametrize(
+    'field, default', [('separation_subcell', False), ('melt_viscosity', 'constant')]
+)
 @pytest.mark.parametrize('name', ['cvode_call_3099', 'cvode_call_126106'])
-def test_a_new_field_gets_its_default_and_changes_nothing_else(tmp_path, name):
+def test_a_new_field_gets_its_default_and_changes_nothing_else(tmp_path, name, field, default):
     """The decoder refuses a stored call without 1 of the fields of its classes. ``add_fields``
     then gives the field its default, at its place, and keeps every array bit for bit. A field
     without a default needs a new build."""
     stored = Path(__file__).parent / 'reference' / f'{name}.npz'
     old, new = tmp_path / 'old.npz', tmp_path / 'new.npz'
     spec, fields, arrays = _phase_params(stored)
-    assert fields.pop('separation_subcell') == {'t': 'py', 'v': False}
+    assert fields.pop(field) == {'t': 'py', 'v': default}
     np.savez_compressed(old, spec=np.array(json.dumps(spec)), **arrays)
-    with pytest.raises(ValueError, match=r"fields \['separation_subcell'\] differ"):
+    with pytest.raises(ValueError, match=rf"fields \['{field}'\] differ"):
         b3099.load_fixture(old)
     b3099.add_fields(old, new)
     assert new.read_bytes() == stored.read_bytes()
-    assert b3099.load_fixture(new)['consts'][0].separation_subcell is False
+    assert getattr(b3099.load_fixture(new)['consts'][0], field) == default
 
     missing = next(
         f for f in dataclasses.fields(PhaseParams) if f.default is dataclasses.MISSING

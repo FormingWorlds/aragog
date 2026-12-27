@@ -59,6 +59,7 @@ def test_a_real_jax_factory_at_another_width_is_refused():
             separation_subcell=False,
         ),
         boundary_conditions=SimpleNamespace(inner_boundary_condition=1),
+        phase_mixed=SimpleNamespace(melt_viscosity='constant'),
     )
     same, _ = _factory(
         'quasi_steady', eos, PhaseParams(mlt_switch_width=MLT_SWITCH_WIDTH_DEFAULT)

@@ -17,6 +17,7 @@ import pytest
 from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
+from aragog.rheology_melt import log10_melt_viscosity
 from aragog.separation import PEAK_ERROR, check_single_peak, peak_melt_fraction
 from aragog.solver.entropy_solver import SECS_PER_YEAR
 from aragog.solver.entropy_state import _spider_get_smoothing
@@ -28,12 +29,20 @@ pytestmark = [pytest.mark.smoke, needs_eos, pytest.mark.timeout(240)]
 G_CELLS = (-1.0, -0.1, 0.0, 1e-9, 0.05, 0.3, 0.6, 0.8, 0.95, 1.0 - 1e-9, 1.0, 1.1, 2.0)
 
 
-def _separation_solver(rheology=False, transition=None, solid_viscosity=None, **energy):
-    """The BC 5 table solver with separation on, mixing off and the drag of the mixture; the
-    rheological transition and the solid viscosity [Pa s] of the solver if not given."""
+def _separation_solver(
+    rheology=False,
+    transition=None,
+    solid_viscosity=None,
+    drag='mixture',
+    melt_viscosity='constant',
+    **energy,
+):
+    """The BC 5 table solver with separation on and mixing off; the rheological transition and
+    the solid viscosity [Pa s] of the solver if not given."""
     energy = {'gravitational_separation': True, 'mixing': False} | energy
     s = _parity_solver(rheology=rheology, **energy)
-    s.parameters.phase_mixed.separation_viscosity = 'mixture'
+    s.parameters.phase_mixed.separation_viscosity = drag
+    s.parameters.phase_mixed.melt_viscosity = melt_viscosity
     for key, value in (transition or {}).items():
         setattr(s.parameters.phase_mixed, f'rheological_transition_{key}', value)
     if solid_viscosity is not None:
@@ -109,13 +118,14 @@ def test_no_cell_exports_a_phase_that_it_does_not_hold(rheology):
 
 
 @pytest.mark.physics_invariant
-def test_both_paths_take_the_extremum_of_the_law_between_the_cells():
+@pytest.mark.parametrize('melt_viscosity', ['constant', 'mgsio3'])
+def test_both_paths_take_the_extremum_of_the_law_between_the_cells(melt_viscosity):
     """For cells on 2 sides of the peak the numpy and the JAX flux equal the smallest law value
     between the melt fractions of the 2 cells where the melt fraction rises upward and the largest
     where it falls, sampled at 4001 melt fractions. The larger of the 2 end values misses the
     peak by more than 10 %."""
     pytest.importorskip('jax')
-    s = _separation_solver()
+    s = _separation_solver(melt_viscosity=melt_viscosity)
     n = s._n_stag
     grid = np.linspace(0.0, 1.0, 4001)
     law = s.state.separation_law()(np.repeat(grid[:, None], n - 1, axis=1))
@@ -130,6 +140,41 @@ def test_both_paths_take_the_extremum_of_the_law_between_the_cells():
         scale = np.abs(expected).max()
         np.testing.assert_allclose(found, expected, rtol=1e-4, atol=1e-9 * scale)
         np.testing.assert_allclose(on_jax[1:-1], expected, rtol=1e-4, atol=1e-9 * scale)
+
+
+@pytest.mark.physics_invariant
+def test_the_drag_of_the_melt_takes_its_viscosity_at_each_melt_fraction():
+    """With ``separation_viscosity = 'melt'`` the flux goes with 1 / viscosity of the melt. The
+    flux with ``mgsio3`` times the viscosity at the temperature of each melt fraction, from the
+    tables, is the flux with the constant times that constant, on both paths. The viscosity at
+    the liquidus misses it by more than 5 %."""
+    pytest.importorskip('jax')
+    import jax.numpy as jnp
+
+    import aragog.jax.phase as module
+
+    x = np.linspace(0.1, 0.9, 17)
+    flux = {}
+    for name in ('constant', 'mgsio3'):
+        s = _separation_solver(drag='melt', melt_viscosity=name)
+        melt = np.repeat(x[:, None], s._n_stag - 1, axis=1)
+        params = module.PhaseParams.from_parameters(s.parameters)
+        mesh = module.MeshArrays.from_numpy_mesh(s.evaluator.mesh)
+        on_jax = module.separation_law(entropy_eos_jax(), params, mesh)(jnp.asarray(melt))
+        flux[name] = s.state.separation_law()(melt), np.asarray(on_jax)
+    pressure = s._P_basic_flat[1:-1]
+    solidus, liquidus = (
+        f(pressure) for f in (s.entropy_eos.solidus_entropy, s.entropy_eos.liquidus_entropy)
+    )
+    temperature = [
+        s.entropy_eos.temperature(pressure, solidus + v * (liquidus - solidus)) for v in x
+    ]
+    viscosity = 10.0 ** log10_melt_viscosity(np.array(temperature), pressure)
+    constant = s.state.phase_basic._visc_liquid
+    for law, fixed in zip(flux['mgsio3'], flux['constant'], strict=True):
+        assert np.all(fixed > 0.0)
+        np.testing.assert_allclose(law * viscosity, fixed * constant, rtol=1e-6)
+        assert np.abs(law[0] * viscosity[-1] / (fixed[0] * constant) - 1.0).min() > 0.05
 
 
 @pytest.mark.physics_invariant
@@ -278,6 +323,35 @@ def test_solid_rheology_refuses_a_solid_that_is_softer_than_the_melt():
     walls = np.full(s._n_stag + 1, 1e22)
     walls[[0, -1]] = 1e-3 * melt
     s._check_separation_law(walls)
+
+
+def test_solid_rheology_compares_the_solid_with_the_stiffest_melt_of_the_law():
+    """With ``mgsio3`` the solid must be at least as stiff as the melt at the solidus, where the
+    law is largest. The constant ``phase_liquid.viscosity`` is then not read."""
+    s = _separation_solver(True, melt_viscosity='mgsio3')
+    face = s._P_basic_flat[1:-1]
+    coldest = s.entropy_eos.temperature(face, s.entropy_eos.solidus_entropy(face))
+    stiffest = 10.0 ** log10_melt_viscosity(coldest, face).max()
+    assert stiffest != pytest.approx(s.state.phase_basic._visc_liquid, rel=0.5)
+    with pytest.raises(ValueError, match=r'phase_solid\.viscosity .*softer than the melt'):
+        _separation_solver(True, solid_viscosity=0.99 * stiffest, melt_viscosity='mgsio3')
+    _separation_solver(True, solid_viscosity=1.01 * stiffest, melt_viscosity='mgsio3')
+
+
+@pytest.mark.parametrize(('melt_viscosity', 'stored'), [('constant', False), ('mgsio3', True)])
+def test_the_stored_law_reads_the_constant_only_when_it_is_the_melt(melt_viscosity, stored):
+    """A constant melt below the smallest drag viscosity has no stored law. With ``mgsio3`` the
+    same constant is not read, and the law is stored."""
+    pytest.importorskip('jax')
+    import aragog.jax.phase as module
+
+    s = _separation_solver(True, melt_viscosity=melt_viscosity)
+    s.parameters.phase_liquid.viscosity = 0.1 * module.VISCOSITY_FLOOR
+    params = module.PhaseParams.from_parameters(s.parameters)
+    mesh = module.MeshArrays.from_numpy_mesh(s.evaluator.mesh)
+    mesh = module.with_separation_peak(mesh, entropy_eos_jax(), params)
+    assert (mesh.separation_table is not None) == stored
+    assert mesh.separation_peak is None
 
 
 @pytest.mark.parametrize('phase', ['solid', 'liquid'])

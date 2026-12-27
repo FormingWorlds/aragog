@@ -60,6 +60,7 @@ from aragog.rheology import (
     delegate_rheology,
     merge_rheology,
 )
+from aragog.rheology_melt import MELT_VISCOSITY_DEFAULT, check_melt_viscosity
 
 logger: logging.Logger = logging.getLogger('fwl.' + __name__)
 
@@ -501,6 +502,8 @@ class _PhaseMixedParameters:
     const_log10visc: float = 2.0
     const_T_ref: float = 3500.0
     const_S_ref: float = 3000.0
+    # Viscosity of the melt: "constant" (phase_liquid.viscosity, default) or "mgsio3".
+    melt_viscosity: str = MELT_VISCOSITY_DEFAULT
 
     def __post_init__(self):
         check_matprop_smooth_width(self.matprop_smooth_width)
@@ -514,6 +517,7 @@ class _PhaseMixedParameters:
                 'separation_buoyancy must be one of '
                 f'{SEPARATION_BUOYANCY_MODES}, got {self.separation_buoyancy!r}'
             )
+        check_melt_viscosity(self.melt_viscosity, self.const_properties)
         rho = self.const_rho  # density of every cell in the constant-property mode
         number = isinstance(rho, Real) and not isinstance(rho, bool)
         if self.const_properties and not (number and 0.0 < rho < np.inf):
