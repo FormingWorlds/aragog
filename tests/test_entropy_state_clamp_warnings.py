@@ -118,7 +118,12 @@ def _make_minimal_state(
         mixing_length_cubed=np.full(n_basic, 1.0e18),
     )
     mesh_staggered = SimpleNamespace(radii=stag_radii)
-    mesh_stub = SimpleNamespace(basic=mesh_basic, staggered=mesh_staggered)
+    mesh_stub = SimpleNamespace(
+        basic=mesh_basic,
+        staggered=mesh_staggered,
+        staggered_effective_density=np.full(n_staggered, 4000.0),
+        silicate_fraction=np.ones(n_staggered),
+    )
     evaluator = SimpleNamespace(mesh=mesh_stub)
 
     return EntropyState(

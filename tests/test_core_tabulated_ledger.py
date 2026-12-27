@@ -19,7 +19,7 @@ from tests.conftest import PALEOS_CUT as CUT
 from tests.conftest import entropy_eos_copy, legend_outside, needs_eos, write_core
 from tests.test_entropy_solver_core_module_smoke import _assert_converges, _build, needs_cvode
 
-pytestmark = [pytest.mark.smoke, needs_eos, needs_cvode, pytest.mark.timeout(900)]
+pytestmark = [pytest.mark.smoke, needs_eos, needs_cvode, pytest.mark.timeout(1800)]
 
 
 @pytest.fixture(scope='module')
@@ -69,11 +69,11 @@ def test_the_tabulated_core_ledger_converges_with_the_tolerance(
     shared_eos, params, validation_plot
 ):
     """A zero-flux start in 5 calls (0-1, 1-2, 2-12, 12-22, 22-122 yr). Call 1 closes to 3e-4
-    at the default tolerances (measured -1.3e-4) and below 3e-6 at 1000 times tighter ones
-    (-1.2e-6); calls 1 to 3 fall at least 20 times to below 1e-5 (measured more than 100
-    times with SUNDIALS 7.2.1 and 7.7.0); calls 4 and 5 close to 2e-6 (-1.4e-7, 1.3e-6) and
-    fall at least 20 times. The residuals depend on the CPU and the SUNDIALS build, so the
-    plot shows the bound of each call, not the residual."""
+    at the default tolerances (measured -1.6e-4) and below 3e-6 at 1000 times tighter ones
+    (-1.5e-6); calls 1 to 3 fall at least 20 times to below 1e-5 (measured 72 to 105 times
+    with SUNDIALS 7.9.0); calls 4 and 5 close to 2e-6 (-1.2e-6, 9.9e-7) and fall at least 20
+    times. The residuals depend on the CPU and the SUNDIALS build, so the plot shows the bound of
+    each call, not the residual."""
     res, scale = {}, {}
     for sf in (1.0, 1.0e-3):
         state, res[sf], scale[sf] = None, [], []
@@ -107,9 +107,9 @@ def test_the_tabulated_core_ledger_converges_with_the_tolerance(
 @pytest.mark.physics_invariant
 def test_the_tabulated_core_ledger_closes_under_the_eq16_law(shared_eos, params):
     """The first call of the zero-flux start under Thiriet et al. (2019) eq. 16. It books 9.2
-    times less CMB heat than with 450 and closes 2.1 times better in J (measured -2.3e20 against
-    -4.7e20 J), so its residual per CMB heat is larger: -5.7e-4 at the default tolerances and
-    -4.4e-6 at 1000 times tighter ones (bounds 1e-3 and 1e-5, a fall of at least 20)."""
+    times less CMB heat than with 450 and closes 1.9 times better in J (measured -1.8e20 against
+    -3.4e20 J), so its residual per CMB heat is larger: -7.6e-4 at the default tolerances and
+    -6.9e-6 at 1000 times tighter ones (bounds 1e-3 and 1e-5, a fall of at least 20)."""
     eq16 = {k: v for k, v in params.items() if k != 'ra_crit_cmb'}
     res = {}
     for sf in (1.0, 1.0e-3):

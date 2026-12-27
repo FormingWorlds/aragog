@@ -11,6 +11,7 @@ import numpy as np
 import pytest
 
 from aragog.core import AlloyLiquidus, IronMeltingCurve, eutectic
+from tests.test_core_alloy_liquidus_low_pressure import LOW_P_MISFIT
 
 pytestmark = pytest.mark.unit
 pytest.importorskip('proteus_mpl')
@@ -57,6 +58,15 @@ def test_the_sketch_curves_are_the_code_output(sketch):
     )
     up = sketch.P >= sketch.P_CMB
     assert np.all(c['adiabat'][up] > c['S2'][up])
+
+
+@pytest.mark.parametrize('theme', ['light', 'dark'])
+def test_the_sketch_states_the_tested_misfit(sketch, theme):
+    """The script and the committed file give the least and the largest RMS misfit [K] below 15 GPa."""
+    rms = [case[2] for case in LOW_P_MISFIT]
+    assert (sketch.RMS_LOW, sketch.RMS_HIGH) == (round(min(rms)), round(max(rms)))
+    svg = (ROOT / 'docs' / 'figures' / f'alloy_liquidus_sketch_{theme}.svg').read_text()
+    assert f'{sketch.RMS_LOW} to {sketch.RMS_HIGH}' in svg
 
 
 @pytest.mark.parametrize('theme', ['light', 'dark'])

@@ -227,8 +227,8 @@ class TestSolver:
         ev = s._lid_last
         F_in = float(s.state._heat_flux[-2])
         assert F_in > 0.0
-        ph = s.state.phase_staggered
-        cap = float(np.ravel(ph.density())[-1] * np.ravel(ph.temperature())[-1]) * ev.V_fluid
+        T_top = float(np.ravel(s.state.phase_staggered.temperature())[-1])
+        cap = float(s.state.cell_density[-1]) * T_top * ev.V_fluid
         mismatch = (s._area_flat[-1] - s._area_flat[-2]) * F_in
         assert abs(dS) / SECS_PER_YEAR * cap < 1.0e-6 * mismatch
 
@@ -258,8 +258,8 @@ class TestSolver:
         ev = s._lid_last
         F_in = float(s.state._heat_flux[-2])
         assert ev.rates.w == pytest.approx(1.0, abs=1e-15)
-        ph = s.state.phase_staggered
-        cap = float(np.ravel(ph.density())[-1] * np.ravel(ph.temperature())[-1]) * ev.V_fluid
+        T_top = float(np.ravel(s.state.phase_staggered.temperature())[-1])
+        cap = float(s.state.cell_density[-1]) * T_top * ev.V_fluid
         gain = F_in * s._area_flat[-2] - ev.rates.F_fluid * s._area_flat[-1]
         if holds:
             mismatch = (s._area_flat[-1] - s._area_flat[-2]) * F_in
@@ -468,7 +468,7 @@ def test_an_intermediate_state_below_the_floor_fails_the_jax_batch_path(frac, re
     from tests.test_subgrid_lid_jax_rhs import _factory_rhs
 
     if not es._CVODE_AVAILABLE:
-        pytest.skip('scikits.odes is not installed')
+        pytest.skip('sundials4py is not installed')
     s = _solver(entropy_eos_copy(EOS_DIR), end=0.1)
     s.parameters.energy.solver_method = 'cvode'
     s.parameters.energy.use_jax_jacobian = True
@@ -1899,6 +1899,68 @@ class TestHandOverAtTheStart:
         assert s._lid_init == (2.0, 1.0e6)
 
 
+def _past_the_trigger(eos, S_below, excess, merged):
+    """A solver whose lid has passed its hand-over, on cells at ``S_below`` [J/kg/K] under a
+    top cell ``excess`` [J/kg/K] above its solidus, or the same column with the lid already
+    ``merged``; and the entropies of the cells before the merge."""
+    s = _solver(eos)
+    n = s._n_stag
+    S = np.append(np.full(n - 1, S_below), eos.solidus_entropy(s._P_stag_flat[-1:]) + excess)
+    s.set_initial_entropy(S)
+    delta = 0.8 * s._lid_h_top
+    s.set_initial_lid(delta, delta * float(s._lid_hv.H(1200.0)))
+    assert s._lid_root_value(0.0, s._S0) > 0.0
+    if merged:
+        s.set_initial_entropy(s._lid_merge(s._S0)[0][:n])
+        s.set_initial_lid(0.0, 0.0, handover_time=0.0)
+    return s, S
+
+
+@needs_eos
+@pytest.mark.smoke
+def test_every_step_limit_starts_from_a_lid_merged_at_the_call_start(monkeypatch):
+    """The start values of the melt fraction, temperature and entropy caps and the rates that
+    the EOS floor check reads are those of the merged state, here a top cell that the merge
+    freezes."""
+    from aragog.solver import entropy_solver as es
+
+    eos, root, starts = entropy_eos_copy(EOS_DIR), es._PhiCapRootFunction, []
+    monkeypatch.setattr(es, '_PhiCapRootFunction', lambda **kw: starts.append(kw) or root(**kw))
+    floor, rates = es._floor_start_level, []
+
+    def floor_spy(weights, S, rate_fn, *a):
+        rates.append(rate_fn())
+        return floor(weights, S, rate_fn, *a)
+
+    monkeypatch.setattr(es, '_floor_start_level', floor_spy)
+    for merged in (False, True):
+        s, S = _past_the_trigger(eos, 3050.0, 60.0, merged)
+        for cap in ('phi_step_cap', 'temperature_step_cap', 'entropy_step_cap'):
+            setattr(s.parameters.energy, cap, 0.1)
+        s.parameters.energy.eos_floor_margin = 100.0
+        s.solve()
+    np.testing.assert_array_equal(*rates)
+    first, second = starts
+    for name in ('phi0_global', 'phi0_per_cell', 'T0_per_cell', 'S0_per_cell'):
+        np.testing.assert_array_equal(first[name], second[name], err_msg=name)
+    assert first['S0_per_cell'][-1] < S[-1] - 100.0 and first['phi0_per_cell'][-1] == 0.0
+
+
+@needs_eos
+@pytest.mark.smoke
+def test_the_tolerance_of_a_call_is_that_of_the_merged_state():
+    """The absolute tolerance is 10 times larger below a mean melt fraction of 0.01. Only the
+    top cell holds melt here, and the merge of its lid freezes it, so the call has the larger
+    tolerance from its start."""
+    eos, tolerance = entropy_eos_copy(EOS_DIR), []
+    for merged in (False, True):
+        s, S = _past_the_trigger(eos, 1000.0, 1000.0, merged)
+        assert np.mean(eos.melt_fraction(s._P_stag_flat, S)) > 0.01
+        s.solve()
+        tolerance.append(s._call_tol[0])
+    assert tolerance[0] == tolerance[1] == 10.0 * max(s.parameters.solver.atol, 1.0e-8)
+
+
 @pytest.mark.smoke
 @needs_eos
 def test_the_merge_limit_keeps_the_top_cell_above_the_floor_margin():
@@ -2034,12 +2096,11 @@ class TestMergeLimitTopNodeCases:
     the solve start, a node outside the table before the merge, and the cases without the bound."""
 
     @staticmethod
-    def _node_limit(s, S_top, W_lid, S_cells, side):
-        """Merge limit [m] from the closed form of the node bound on one side ('lo' or 'hi')."""
+    def _node_limit(s, S_top, W_lid, S_cells):
+        """Merge limit [m] from the closed form of the lower bound of the node."""
         w = np.asarray(s.evaluator.mesh._quantity_transform)[-1]
         rest = float(w[:-1] @ S_cells[:-1])
-        S_lo, S_hi = s._lid_merge_bounds()
-        S_end = (S_lo - rest) / w[-1] if side == 'lo' else (S_hi - rest) / w[-1]
+        S_end = (s._lid_merge_bounds()[0] - rest) / w[-1]
         V, A, W_f = float(s._volume_flat[-1]), float(s._lid_area), float(s._lid_W(S_top))
         return V * (W_f - float(s._lid_W(S_end))) / (A * (W_f - W_lid))
 
@@ -2050,10 +2111,10 @@ class TestMergeLimitTopNodeCases:
         S = np.full(s._n_stag, 3050.0)
         W_lid = _lid_E(s, 1.0, T_s=300.0)
         lim0 = s._lid_merge_limit(3050.0, 1.0, W_lid, S)
-        assert lim0 == pytest.approx(self._node_limit(s, 3050.0, W_lid, S, 'lo'), rel=1e-12)
+        assert lim0 == pytest.approx(self._node_limit(s, 3050.0, W_lid, S), rel=1e-12)
         s.parameters.energy.eos_floor_margin = 50.0
         lim50 = s._lid_merge_limit(3050.0, 1.0, W_lid, S)
-        assert lim50 == pytest.approx(self._node_limit(s, 3050.0, W_lid, S, 'lo'), rel=1e-12)
+        assert lim50 == pytest.approx(self._node_limit(s, 3050.0, W_lid, S), rel=1e-12)
         delta = 0.5 * (lim0 + lim50)
         assert lim50 < delta < lim0 and delta > sl.LID_HANDOVER_FRAC * s._lid_h_top
         with pytest.raises(ValueError, match='cannot hand over'):
@@ -2061,19 +2122,40 @@ class TestMergeLimitTopNodeCases:
         s.parameters.energy.eos_floor_margin = 0.0
         assert s._check_lid_size(3050.0, np.array([delta, delta * W_lid]), S) is None
 
-    def test_the_node_bounds_the_hot_lid_side(self):
-        """For a lid hotter than its top cell the node limit (S_max side) is below the cell-only
-        limit and equals its closed form."""
+    def test_a_hot_lid_is_bounded_by_the_cell_and_not_by_an_extrapolated_node(self):
+        """The surface node is at most the top cell, so for a lid hotter than its top cell the
+        limit with the profile is the cell-only limit, also above a stable layer. A lid between
+        this limit and the one of a node extrapolated above the table is accepted."""
         s = _solver(entropy_eos_copy(EOS_DIR))
-        S_min = float(s.entropy_eos.S_min)
+        S_min, S_max = float(s.entropy_eos.S_min), float(s.entropy_eos.S_max)
         S = np.full(s._n_stag, 3050.0)
         S[-2], S[-1] = S_min + 50.0, S_min + 100.0
-        W_f, W_max = float(s._lid_W(S[-1])), float(s._lid_W(float(s.entropy_eos.S_max)))
+        W_f, W_max = float(s._lid_W(S[-1])), float(s._lid_W(S_max))
         W_lid = W_f + (W_max - W_f) / 0.9
-        cell = s._lid_merge_limit(S[-1], 1.0, W_lid)
-        node = s._lid_merge_limit(S[-1], 1.0, W_lid, S)
-        assert node < cell
-        assert node == pytest.approx(self._node_limit(s, S[-1], W_lid, S, 'hi'), rel=1e-12)
+        limit = s._lid_merge_limit(S[-1], 1.0, W_lid, S)
+        assert limit == s._lid_merge_limit(S[-1], 1.0, W_lid)
+        w = np.asarray(s.evaluator.mesh._quantity_transform)[-1]
+        S_end = (S_max - float(w[:-1] @ S[:-1])) / w[-1]
+        V, A = float(s._volume_flat[-1]), float(s._lid_area)
+        linear = V * (float(s._lid_W(S_end)) - W_f) / (A * (W_lid - W_f))
+        delta = 0.5 * (max(linear, sl.LID_HANDOVER_FRAC * s._lid_h_top) + limit)
+        assert linear < delta < limit
+        assert s._check_lid_size(S[-1], np.array([delta, delta * W_lid]), S) is None
+
+    def test_a_start_whose_linear_node_is_above_the_table_can_hand_over(self):
+        """A top cell 1 J/kg/K inside the table over a colder cell has its surface in the table."""
+        s = _solver(entropy_eos_copy(EOS_DIR))
+        S = np.full(s._n_stag, 3050.0)
+        S[-1] = float(s.entropy_eos.S_max) - 1.0
+        w = np.asarray(s.evaluator.mesh._quantity_transform)[-1]
+        assert w @ S > float(s.entropy_eos.S_max)
+        delta = 0.75 * s._lid_h_top
+        lid = np.array([delta, _lid_E(s, delta, T_s=300.0)])
+        try:
+            refused = s._check_lid_size(S[-1], lid, S)
+        except ValueError as err:
+            refused = err
+        assert refused is None
 
     def test_a_lid_set_after_the_entropy_is_bounded_by_the_node_at_the_solve(self):
         """Entropy first, then a lid of one top cell with its surface at 300 K: the solve refuses

@@ -17,12 +17,12 @@ State vector length: $N + 2$ (with the CMB entropy gradient $dS/dr|_\text{cmb}$ 
 | $T_m$ | bottom mantle cell at the CMB pressure | from the mantle state |
 | $q$, $k$, $\Delta r_{1/2}$ | CMB heat flux, conductivity of the boundary layer, half cell above the CMB | from the mantle phase model and the mesh |
 | $\delta$, $\mathrm{Ra}_\text{crit}$ | boundary-layer thickness, critical Rayleigh number | from the mantle state (Thiriet et al. (2019)[^cite-thiriet2019] eq. 16), 450 and eq. 16 blended by the phase of the bottom cell, or a fixed number: `ra_crit_cmb` |
-| $T_a(r)$ | core adiabat | `alpha` ($1.35\times 10^{-5}$ K$^{-1}$), `c_p` (840 J kg$^{-1}$ K$^{-1}$), `adiabat_mode` (`"exact"`) |
+| $T_a(r)$ | core adiabat | `alpha` ($1.35\times 10^{-5}$ K$^{-1}$), `c_p` (840 J kg$^{-1}$ K$^{-1}$), `adiabat_mode` (`"exact"`), `adiabat_exponent` (0.37) and `adiabat_pressure_shift` (21 GPa) for `"power_law"` |
 | core structure | Gaussian core density and its pressure, or the core arrays of a Zalmoxis structure | `rho_cen` (12500 kg m$^{-3}$), `length_scale` ($7.272\times 10^6$ m), or the fit to `m_core`, `p_cen`; `p_cmb` (the solver's CMB pressure), `pressure_mode` (`"quadrature"`); `profile_source` (`"gaussian"`), `core_profile_file` |
-| melting curve | iron alloy or quadratic | `melting_curve` (`"iron"`), `light_element_fraction` (0), `depression` (0), or `t_m0`, `t_m1`, `t_m2` |
+| melting curve | iron with a light-element depression (`iron`), quadratic (`quadratic`), or the liquidus of iron with S, C, O, Si, H and N (`alloy`) | `melting_curve` (`"iron"`), `light_element_fraction` (0), `depression` (0), or `t_m0`, `t_m1`, `t_m2`, or `w_S`, `w_C`, `w_O`, `w_Si`, `w_H`, `w_N` (0) |
 | $Q_s$, $C_s$ | secular cooling | `capacity_mode` (`"profile"`) |
 | $Q_L$, $C_L$ | latent heat at the ICB | `ds_fusion` (172.8 J kg$^{-1}$ K$^{-1}$) or `latent_heat` |
-| $Q_g$, $C_g$ | gravitational energy of the rejected light elements | `alpha_c` (0), `c_light` (0); zero with either default |
+| $Q_g$, $C_g$ | gravitational energy of the rejected light elements | `alpha_c` (0), `c_light` (0), zero with either default; with `"alloy"`, `D_<el>` (1) and `beta_<el>` (0), zero with either default |
 | $Q_R$ | radiogenic heat | `q_radio` (0 W) |
 | $r_\text{sh}$, stable layer | resolved shell | `stratification` (`false`), `layer_base_fraction` (0.4), `k_core` (no default), `layer_cells` (64), `layer_top_cell` (2000 m), `layer_k_mix` ($10^7$ m$^2$ s$^{-1}$), `layer_g_mix` ($10^{-3}$) |
 
@@ -38,7 +38,29 @@ $$
 
 where $Q_\text{cmb}$ is the heat flow out of the core at the CMB, $Q_R$ the radiogenic power of the core, and $C_s$, $C_L$ and $C_g$ the secular, latent and gravitational terms of the capacity. Each term times the cooling rate $-dT_\text{cmb}/dt$ is the heat flow $Q_s$, $Q_L$ or $Q_g$ of the figure. The secular term integrates the mass-weighted adiabat over the closed-form Gaussian core profiles, or, with `profile_source = "paleos"`, over the isentrope of the PALEOS liquid iron table on a Zalmoxis core ([a core on the PALEOS isentrope](core_tabulated.md)); the latent and gravitational terms follow inner-core growth through the implicit-function sensitivity of the adiabat-liquidus crossing.
 
-All terms are cross-validated against the Leeds `thermal_history` implementation and pinned against Nimmo (2015)[^cite-nimmo2015b], ch. 9.08, Table 2; the entropy side ([`CoreEntropyBudget`](../Reference/api/aragog.core.md)) adds the dynamo criterion and field-strength scaling.
+All terms are cross-validated against the Leeds `thermal_history` implementation and pinned against Nimmo (2015b)[^cite-nimmo2015b], ch. 9.08, Table 2; the entropy side ([`CoreEntropyBudget`](../Reference/api/aragog.core.md)) adds the dynamo criterion and field-strength scaling.
+
+### The temperature profile of the core
+
+How much hotter is the centre of the core than the CMB? A convecting liquid core follows an adiabat. Its temperature $T$ rises with pressure $P$ towards the centre. The size of that rise depends on the thermal expansion coefficient $\alpha$.
+
+The default `"exact"` and the `"small_radius"` modes use constant $\alpha$ and specific heat $c_p$. They integrate $d\ln T/dr=-\alpha g/c_p$, where $g$ is gravity at radius $r$. In liquid iron, $\alpha$ falls by about a factor of 5 from 100 GPa to 1 TPa (Li et al. (2022)[^cite-li2022]).
+
+With `adiabat_mode = "power_law"`, the local exponent $n(P)=d\ln T/d\ln P$ approaches $n_\infty$ at high pressure. A pressure shift $P_h$ reduces it at low pressure. Integration from the CMB and hydrostatic balance with density $\rho$ give
+
+$$
+n(P)=n_\infty\frac{P}{P+P_h},\qquad
+T(r)=T_\text{cmb}\left(\frac{P(r)+P_h}{P_\text{cmb}+P_h}\right)^{n_\infty},\qquad
+\frac{d\ln T}{dr}=-\frac{n_\infty\rho g}{P+P_h}.
+$$
+
+The conduction sink, CMB heat flow and dynamo efficiency use this gradient. In the [Earth-size example](../Tutorials/core_power_law.md), the CMB temperature is 4000 K and the conductivity is 130 W m$^{-1}$ K$^{-1}$. The CMB heat flow along the adiabat rises from 13.61 TW at constant $\alpha$ to 21.21 TW with the pressure law. The temperature ratio from 133.3 to 367.6 GPa is 1.4074.
+
+- The defaults 0.37 and 21 GPa fit pure liquid iron over 15 to 2000 GPa. The largest absolute error in $n(P)$ is 0.0093. Outside this range the law extrapolates. The validation includes the liquid cores of González-Cataldo & Militzer (2023)[^cite-gonzalezcataldo2023].
+- Aragog rejects nonfinite inputs, a nonpositive exponent, a negative shift or either parameter with another mode. Zero shift gives a constant exponent.
+- The specific heat stays constant at 840 J kg$^{-1}$ K$^{-1}$ by default.
+
+**Where this is checked.** [Core temperature law](../Validation/core_adiabat.md).
 
 ### Inner-core growth and the melting curve
 
@@ -53,18 +75,82 @@ with $T_\text{onset}$ the CMB temperature at the onset: the inner-core radius gr
 At freeze-out completion, latent heat release ceases abruptly once the entire core has solidified, causing a discontinuous drop in $\tilde{C}$. On an Earth-like core profile (length scale 7200 km, CMB radius 3480 km, $\Delta s_\text{fusion} = 170$ J/kg/K) the drop is:
 
 - a factor of $\approx 3.14$ for the quadratic melting curve;
-- $\approx 50\%$ for the iron alloy curve.
+- $\approx 50\%$ for the iron curve.
 
 The size of the drop depends on the core geometry and $\Delta s_\text{fusion}$.
 
-The melting curve is the PALEOS iron prescription (Anzellini et al., 2013[^cite-anzellini2013]) with a light-element depression, or the quadratic of Nimmo (2015)[^cite-nimmo2015b], ch. 9.08, Eq. 6. The liquidus of iron with S, C and O is `AlloyLiquidus` ([core alloy liquidus](core_alloy_liquidus.md)). It comes from the eutectic points and liquidus curves of the source papers. `melting_curve` takes only `iron` or `quadratic`, so `AlloyLiquidus` is used through the Python API. The piecewise Anzellini fit has a jump of about 0.73 K at the 98.5 GPa triple point. A $C^2$ smootherstep over a 3.0 GPa half-width blends the 2 branches. The blend changes the temperature by at most 0.363 K and gives the exact branch values outside 95.5 to 101.5 GPa. This adjustment is far below the experimental uncertainty of the measured curve.
+The `iron` curve is the PALEOS iron prescription of Anzellini et al. (2013)[^cite-anzellini2013] with a light-element depression. The piecewise Anzellini fit has a jump of about 0.73 K at the 98.5 GPa triple point. A $C^2$ smootherstep over a 3.0 GPa half-width blends the 2 branches. The blend changes the temperature by at most 0.363 K and gives the exact branch values outside 95.5 to 101.5 GPa. This adjustment is far below the experimental uncertainty of the measured curve.
+
+The `quadratic` curve is that of Nimmo (2015b)[^cite-nimmo2015b], ch. 9.08, Eq. 6.
+
+The `alloy` curve is `AlloyLiquidus`, the liquidus of iron with S, C and O ([core alloy liquidus](core_alloy_liquidus.md)). It comes from the eutectic points and liquidus curves of the source papers. The module reads it at the composition of the outer core, which can change as the inner core grows ([light elements in the outer core](#light-elements-in-the-outer-core)). The data end at 330 GPa for S and C and at 325 GPa for O. The centre of an Earth-size core lies above them (356.8 GPa on the Gaussian core of the validation page), so its onset is read above the data, where each eutectic temperature keeps its ratio to the pure-iron curve ([above the data](core_alloy_liquidus.md#above-the-data)).
+
+### Light elements in the outer core
+
+How does the liquid outer core change as the inner core grows? When liquid freezes at the inner-core boundary, the solid takes only part of each light element. The rest stays in the liquid. The outer core gets richer in light elements, its melting point falls, and the boundary moves more slowly. The light material that the solid leaves behind also rises and releases gravitational energy.
+
+The partition coefficient $D_i$ of element $i$ is the ratio of its mass fraction in the solid to that in the liquid. For a well-mixed outer core, the element balance $M_\text{oc}\,dc_i = (1 - D_i)\,c_i\,dM_\text{ic}$ gives
+
+$$
+c_i = c_{i,0} \left(\frac{M_\text{c}}{M_\text{oc}}\right)^{1 - D_i},
+$$
+
+with $c_i$ the mass fraction in the outer core, $c_{i,0}$ the bulk fraction (`w_<el>`), $M_\text{c}$ the core mass, $M_\text{oc}$ the outer-core mass and $M_\text{ic}$ the inner-core mass. This is the integral of Nimmo (2015a)[^cite-nimmo2015a] Eq. 50, p. 39, which is written for $D = 0$. Greenwood et al. (2021)[^cite-greenwood2021], eq. 10, p. 4, is written with $(c_s - c_l)$; the liquid mass balance gives $(c_l - c_s)$, which the code uses, with $c_s = D_i c_i$ and $c_l = c_i$ the solid and liquid fractions. With $D_i = 1$ the element stays at its bulk value.
+
+The budget evaluates the liquidus at this composition on every trial radius of the search for the inner-core boundary. In the gravitational term, $\alpha_c c$ of Nimmo (2015a) Eq. 63, p. 40, becomes $\sum_i \beta_i (1 - D_i)\, c_i$, with $\beta_i$ the compositional expansivity of element $i$, the fractional decrease of the outer-core density per unit mass fraction (`beta_<el>`).
+
+H and N do not lower the melting point themselves, but the liquidus reads S, C and O on a basis without H and N ([several elements](core_alloy_liquidus.md#several-elements)). An outer core that gets richer in H or N therefore raises S, C and O on that basis and lowers the liquidus. The freeze-out temperature reads the most enriched composition that the law allows, so there the effect is large. On the Gaussian core of the validation page, with 2 wt% S and 1 wt% H and $D_S = 1$, the freeze-out temperature is 3924.8 K with $D_H = 1$ and 2681.0 K with $D_H = 0.7$. With $D_H = 0.7$ the outer core at that limit is 98 wt% H, so S is 1 on the basis without H and N, and the freeze-out temperature is the Fe-S eutectic temperature at the CMB.
+
+**Example.** A core with 1 wt% O ($D = 0$) and 0.5 wt% C ($D = 0.33$) holds 2.0 wt% O and 0.80 wt% C in its outer core when half the core mass is frozen.
+
+### Partition coefficients and limits of the enrichment
+
+An unset `D_<el>` is 1, so a run without these keys keeps the bulk composition. Hirose et al. (2021)[^cite-hirose2021], Box 1, p. 649, give these values for binary iron alloys:
+
+- S: about 0.8;
+- Si: about 1;
+- O: 0;
+- C: 0 to 0.33;
+- H: about 0.7;
+- N: no value.
+
+The same box warns that partitioning in the Fe-S-Si system is likely to be very different. $D_i$ is constant, and the mass basis is taken for the binary values; the box does not state its basis.
+
+Known limits:
+
+- Past the eutectic composition, the liquidus holds at its eutectic value, and `core_past_eutectic` marks a state whose liquid is past it at any of 65 radii evenly spaced from the inner-core boundary to the CMB. The eutectic fraction of O rises with pressure, so an O-enriched liquid passes it first at the CMB, where the effective heat capacity does not step. The module has no eutectic crystallization: the composition law and $Q_g$ keep their form. The heat integral is cut where the liquid at the boundary reaches the eutectic. An alloy without enrichment has such a crossing too, because the eutectic composition changes with the boundary pressure ([validation](../Validation/core.md#the-heat-change-is-cut-at-table-nodes-and-at-the-eutectic)).
+- With enrichment, the freeze-out temperature is the liquidus at the CMB of the most enriched composition that the law allows. Liquid can remain there, whose latent heat the budget does not book, so a state at or below it is refused ([validation](../Validation/core.md#other-checks)).
+- The run-time check of the outer-core sum at $1 - 10^{-6}$ is numerical: it keeps the enrichment law finite and sets no physical bound on the composition. A state whose outer core lies far outside the liquidus data is accepted. On the Gaussian core of the validation page (central density 12500 kg m$^{-3}$, length scale 7200 km, CMB radius 3480 km, CMB pressure 136 GPa), an alloy of 3 wt% S with $D_S = 0$ is accepted at a CMB temperature of 2719.19 K, 879 K below its onset, with 42.6 wt% S in the outer core, which `core_past_eutectic` marks; the same alloy is refused as snow from its onset down to 749.5 K below it, so a call that cools from the onset stops there first. An alloy of 2 wt% S and 1 wt% H with $D_H = 0.7$ is accepted at 3570 K, 369 K below its onset, with 54.8 wt% H in an outer core of $1.6 \times 10^{-6}$ of the core mass, which no diagnostic marks; its light elements sum to 0.57, so no check bounds the H content. The liquidus, the latent heat and the gravitational capacity of such a state rest on no data.
+
+**Where this is checked.** [Validation: light elements of a growing inner core](../Validation/core.md#21-light-elements-of-a-growing-inner-core).
+
+### Refusals of an alloy core
+
+The module refuses these inputs when it is built:
+
+- a mass fraction `w_<el>` that is negative, not finite, a boolean or a string, or mass fractions that sum to 1 or more;
+- a $D_i$ outside $[0, 1]$, or a negative or non-finite $\beta_i$;
+- a coefficient of an element outside S, C, O, Si, H and N;
+- a mass fraction, $D_i$ or $\beta_i$ off its default with another melting curve;
+- a nonzero `alpha_c` or `c_light` with the alloy curve: the alloy keys already carry the light elements;
+- `light_element_fraction` or `depression` off 0 with the alloy curve ($t_{m0}$ to $t_{m2}$ are accepted and not used);
+- a $D_i$ below 1 for an element that the alloy holds, with `stratification = true`: the law needs a well-mixed outer core;
+- an enriching alloy whose bulk light elements sum to $1 - 10^{-6}$ or more.
+
+A call raises an error at its end for a state where:
+
+- the core is in the top-down or snow regime, or freezes completely without growing from the centre; this refusal acts with every melting curve ([diagnostic outputs](#diagnostic-outputs));
+- the outer-core light elements of an enriched core sum to $1 - 10^{-6}$ or more;
+- the density factor $1 - \sum_i \beta_i c_i$ falls below 0.8;
+- the gravitational capacity is negative or not a number;
+- an enriched core is at or below its freeze-out temperature ([limits of the enrichment](#partition-coefficients-and-limits-of-the-enrichment)).
 
 ### Coupling to the mantle solver
 
 Two properties matter for coupled stability.
 
 - The reported core temperature is the integrated boundary state, not the lowermost mantle node's EOS read-off, so it does not inherit the node's phase-branch snaps at crystallisation onset.
-- The boundary solve carries a custom JVP, so reverse-mode autodiff sees the implicit-function sensitivities through inner-core growth. The CVODE analytic-Jacobian factory covers the mode through `dSdt_core_module` (the budget rides inside the JAX trace), so the production path runs the analytic Jacobian, and a solver without the factory registered falls back to a finite-difference Jacobian.
+- The derivative of the core cooling rate includes the growth of the inner core. A root search gives the radius of the inner core, so Aragog takes the change of this radius with the CMB temperature from the implicit function theorem. The [CVODE factory](jax_jacobian_factory.md#how-the-jacobian-is-built) differentiates the coupled mantle and core rates in `dSdt_core_module`.
 
 ### CMB heat flux law
 
@@ -247,7 +333,7 @@ The default initial core temperature is $T_m$, so a run without a shell and with
 
 With `stratification = true` in the module parameters, the outer core above the radius `layer_base_fraction` $\times\, r_\text{cmb}$ is a resolved shell of finite volumes, finest at the CMB, whose temperatures are part of the solver state after `T_core`; the state indices up to `T_core` are those of the unstratified mode. With a shell the state $T_\text{cmb}$ is the convecting adiabat carried to the CMB, and the top shell cell holds the temperature at the top of the core.
 
-In the shell heat moves by conduction (Greenwood et al., 2021[^cite-greenwood2021], eq. 20),
+In the shell heat moves by conduction (Greenwood et al. (2021)[^cite-greenwood2021], eq. 20),
 
 $$
 \rho c_p\, \frac{\partial T}{\partial t} = \nabla \cdot (k \nabla T),
@@ -283,7 +369,7 @@ The resolved layer is experimental, and the solver warns once when `stratificati
 
 Against the `leeds_thermal` model, integrated alone with SciPy BDF, it reproduces a layer under a CMB flow below the conducted adiabatic flow, with heat removed, added or neither at the CMB; when the flow rises above that value the two models erode the layer differently (aragog mixes it from the CMB down, `leeds_thermal` removes it in one step of its stability check), and when the flow falls back both form a new layer of similar depth ([verification, section 13](../Validation/core.md#13-stable-layer-against-thermal_history)); it meets its analytic limits and resumes where it stopped, and its NumPy and JAX right-hand sides match ([section 12](../Validation/core.md#12-numpy-and-jax-right-hand-sides-and-the-analytic-jacobian)).
 
-In the solver, an eroding layer stalls CVODE at the default tolerances: the step size collapses where the mixing switches on in the eroding cells. In the SciPy BDF comparison the centre temperature and the inner-core onset have not converged at a relative tolerance of 1e-8, and the comparison runs at 1e-11; the `solver.rtol` that CVODE needs for them is not measured.
+On CVODE, an eroding layer needs the analytic Jacobian. The Newton iteration must resolve the mixing that switches on in the eroding cells, so its [convergence coefficient](cvode_jax.md#newton-settings) follows the tolerance. With finite differences, CVODE can report success for a wrong layer: in a call of the core alone, a layer of 96 km under 32 TW was 96.2 km thick after 10 kyr, and 94.2 km with the analytic Jacobian at $10^{-7}$ and $10^{-8}\ \mathrm{K}$. In the SciPy BDF comparison the centre temperature and the inner-core onset have not converged at a relative tolerance of 1e-8, and the comparison runs at 1e-11; the `solver.rtol` that CVODE needs for them is not measured.
 
 With a layer, the core heat of a 5 yr CVODE call that heats the core from above closes against the CMB heat to $2 \times 10^{-8}$ of it. This value is measured, and it holds under a relative change of $10^{-15}$ in the core conductivity. `test_a_core_heated_from_above_warms_its_top_and_closes_its_heat` holds that call to $10^{-7}$. The core rate of a stratified state is ill-conditioned: a relative change of $10^{-14}$ in the shell temperatures moves it by $1.5 \times 10^{-6}$. This sets the agreement of its NumPy and JAX evaluations, not the closure of the ledger.
 
@@ -331,7 +417,7 @@ $$
 \left(\frac{\partial T}{\partial S}\right)_P = s_b\, \frac{T_\text{liq} - T_\text{sol}}{S_\text{liq} - S_\text{sol}} + (1 - s_b)\, \frac{T_\text{single}}{c_p^\text{single}} + (T_\text{mix} - T_\text{single})\, \frac{\partial s_b}{\partial S}
 $$
 
-The first term acts only from the solidus to the liquidus and the second, the pure-phase slope $T/c_p$, only outside them. The last, the change of the weight, acts only in the smoothing bands, a few `matprop_smooth_width` wide on both sides of the solidus and the liquidus. On the test tables at the CMB pressure of 145.7 GPa with the default width 0.01, the slope is the mush slope from $g = 0.1$ to $0.9$ and $T/c_p$ at $g \le -0.1$ and $g \ge 1.1$ ($g$ the melt coordinate, 0 at the solidus and 1 at the liquidus).
+The first term acts only between the solidus and the liquidus and the second, the pure-phase slope $T/c_p$, only outside them. Exactly on a boundary, with a positive blend width, the second acts ([slopes on the solidus and the liquidus](phase_transitions.md#slopes-in-entropy-on-the-solidus-and-the-liquidus)). The last, the change of the weight, acts only in the smoothing bands, a few `matprop_smooth_width` wide on both sides of the solidus and the liquidus. On the test tables at the CMB pressure of 145.7 GPa with the default width 0.01, the slope is the mush slope from $g = 0.1$ to $0.9$ and $T/c_p$ at $g \le -0.1$ and $g \ge 1.1$ ($g$ the melt coordinate, 0 at the solidus and 1 at the liquidus).
 
 The heat capacity of the blend does not give this slope in the mush. There it is $c_p = T_\text{avg} (S_\text{liq} - S_\text{sol})/(T_\text{liq} - T_\text{sol})$, with $T_\text{avg}$ the mean of the solidus and liquidus temperatures. With $c_p/T$ the node would cool at $T_\text{avg}/T$ of the core rate. For $T_\text{sol} = 4000$ K, $T_\text{liq} = 5600$ K and a melt coordinate of 0.85 (0 at the solidus, 1 at the liquidus; the melt fraction in the mush), $T = 5360$ K, and the node cools at 0.90 of the core rate.
 
@@ -373,14 +459,14 @@ $$
 What does the solver do with a call that misses its bound? That depends on the size of the miss and on `solver.rtol`:
 
 - A miss above $B$ logs a warning and is counted. The run keeps the call.
-- The solver refuses a call whose miss is above $10\,B$. At an `rtol` of $10^{-8}$ or above, it solves the call once more from its start at `rtol = 1e-10` and then sets `rtol` back. At an `rtol` below $10^{-8}$, such as $10^{-9}$, there is no repeat.
+- The solver refuses a call whose miss is above $10\,B$. At an `rtol` of $10^{-9}$ or above, it solves the call once more from its start at `rtol = 1e-10` and then sets `rtol` back. At an `rtol` below $10^{-9}$, such as $5 \times 10^{-10}$, there is no repeat. The keep rule below is measured at `rtol = 1e-8`, where the repeat tightens `rtol` by 100 times ([the repeat of a refused call](../Validation/core.md#19-the-repeat-of-a-call-that-the-ledger-refuses)). At `rtol = 1e-9` the repeat tightens it by only 10 times, and that case has no measurement: in 7 coupled PROTEUS runs at `rtol = 1e-9` no call missed by more than 6.4 $B$, so no repeat ran.
 - The run keeps the repeat only when its check ran and did not skip the call, and its miss $r'$ is at most $10\,B$ and at most $10\,B'$, with $B$ the bound of the refused call and $B'$ the bound of the repeat.
 
 **Why repeat a refused call?** The bound $B$ adds up the error test of each step on the CMB node only. It does not count how the errors of the other states change the CMB heat. So with the CMB node in the mush, a call at `rtol = 1e-8` can miss by more than $10\,B$ while the closure is right. That solver error shrinks at the tighter tolerance of the repeat. A closure error keeps its size, so a call refused for one is refused again. A closure error below $10\,B$ under a larger solver error is kept with a warning, as it is on a call that is not repeated. The repeat does not tighten `atol` and takes more steps, so $B'$ can be larger than $B$; the test at $B$ keeps the repeat from passing a miss that the refused call's own bound refuses ([the repeat of a refused call](../Validation/core.md#19-the-repeat-of-a-call-that-the-ledger-refuses)).
 
 ### The error after a refused call
 
-What does a caller see when the solver refuses a call? The solver raises a `CMBLedgerMissError` in 2 cases: a miss above $10\,B$ with no repeat, and a repeat that is not kept. A repeat is not kept when it misses the test above, stops early, or raises a `CMBClosureError`, a `CMBEddyFluxError` or an `AcceptedStateRangeError`. Any other error of the repeat propagates as it is. `CMBLedgerMissError` is a kind of `CMBClosureError` (a `RuntimeError`, from `aragog.solver.entropy_solver`).
+What does a caller see when the solver refuses a call? The solver raises a `CMBLedgerMissError` in 2 cases: a miss above $10\,B$ with no repeat, and a repeat that is not kept. The solver rejects a repeat that fails the test above or stops early. If the repeat raises `CMBClosureError`, `MLTDiffusivityError` or `AcceptedStateRangeError`, the solver raises `CMBLedgerMissError` with that exception as its `__cause__`. Any other error of the repeat propagates as it is. `CMBLedgerMissError` is a kind of `CMBClosureError` (a `RuntimeError`, from `aragog.solver.entropy_solver`).
 
 After any of these errors the solver drops the refused call and puts back the solution it held at the start of the call (none before the first call). A caller that goes on starts from that solution and takes the CMB gradient from it. A coupled PROTEUS run also puts the solver back to the call start in its own code. It skips the interior step without a retry, and the third failed step in a row stops the run. `EntropySolver.cmb_ledger` holds the terms of the last call ([API reference](../Reference/api/aragog.solver.md) for its keys, also after a repeat).
 
@@ -434,16 +520,21 @@ When `core_bc = "core_module"`, which needs `inner_boundary_condition = 1`, the 
 - `rho_cen`: Core central density (kg m$^{-3}$), used when no fit is made. Default $12500.0$. The fit does not start from it.
 - `length_scale`: Core Gaussian density length scale (m), used when no fit is made. Default $7.272\times 10^6$. The fit searches it in $[r_\text{cmb}/3, 100\, r_\text{cmb}]$ and does not start from this value.
 - `p_cmb`: CMB pressure (Pa) for the profile. Default: the solver's CMB pressure.
-- `pressure_mode`: How the profile's pressure is computed, `"quadrature"` (default) or `"labrosse"`.
-- `adiabat_mode`: How the core adiabat is computed, `"exact"` (default), which integrates $d \ln T / dr = -\alpha g / c_p$ with the exact gravity of the Gaussian density, or `"small_radius"`, the closed form $T_\text{cmb} \exp((r_\text{cmb}^2 - r^2)/D^2)$ of gravity linear in $r$ that Labrosse et al. (2001)[^cite-labrosse2001] and Nimmo (2015)[^cite-nimmo2015b] use. The closed form gives a 2 % larger $T_\text{cen}/T_\text{cmb}$ for the Earth's core and a larger one for larger cores.
+- `pressure_mode`: How the profile's pressure is computed, `"quadrature"` (default) or `"labrosse"`. `adiabat_mode = "power_law"` refuses `"labrosse"`, because the slope of the law needs the pressure integral of $\rho g$.
+- `adiabat_mode`: How the core adiabat is computed, `"exact"` (default), which integrates $d \ln T / dr = -\alpha g / c_p$ with the exact gravity of the Gaussian density, or `"small_radius"`, the closed form $T_\text{cmb} \exp((r_\text{cmb}^2 - r^2)/D^2)$ of gravity linear in $r$ that Labrosse et al. (2001)[^cite-labrosse2001] and Nimmo (2015b)[^cite-nimmo2015b] use. The closed form gives a 2 % larger $T_\text{cen}/T_\text{cmb}$ for the Earth's core and a larger one for larger cores. `"power_law"` uses the [shifted pressure ratio](#the-temperature-profile-of-the-core).
+- `adiabat_exponent`: High-pressure exponent $n_\infty$ of `"power_law"`, finite and positive. Default 0.37.
+- `adiabat_pressure_shift`: Pressure shift $P_h$ (Pa), finite and nonnegative. Default $2.1\times10^{10}$ Pa. Both parameters require `"power_law"`.
 - `alpha`: Thermal expansivity (K$^{-1}$). Default $1.35\times 10^{-5}$.
 - `c_p`: Specific heat capacity (J kg$^{-1}$ K$^{-1}$). Default $840.0$.
-- `melting_curve`: Iron melting curve parameterisation, `"iron"` (PALEOS / Anzellini et al., 2013[^cite-anzellini2013]) or `"quadratic"` (Nimmo, 2015[^cite-nimmo2015b], ch. 9.08, Eq. 6). Default `"iron"`; the triple-point blend of the iron curve is described above.
-- `light_element_fraction`: Mole fraction of light elements depressing the iron melting curve. Default $0.0$.
-- `depression`: Melting-point depression per unit mole fraction (dimensionless). Default $0.0$.
-- `t_m0`, `t_m1`, `t_m2`: Coefficients of the quadratic melting curve (K, Pa$^{-1}$, Pa$^{-2}$), all three required with `melting_curve = "quadratic"`. (PROTEUS defaults: $2677.0$, $2.95\times 10^{-12}$, $8.37\times 10^{-25}$.)
+- `melting_curve`: Iron melting curve parameterisation, `"iron"` (PALEOS, after Anzellini et al. (2013)[^cite-anzellini2013]), `"quadratic"` (Nimmo (2015b)[^cite-nimmo2015b], ch. 9.08, Eq. 6) or `"alloy"` (`AlloyLiquidus`, [core alloy liquidus](core_alloy_liquidus.md)). Default `"iron"`; the triple-point blend of the iron curve is described above.
+- `light_element_fraction`: Mole fraction of light elements depressing the iron melting curve. Default $0.0$. With `melting_curve = "alloy"`, a value other than 0 is refused.
+- `depression`: Melting-point depression per unit mole fraction (dimensionless). Default $0.0$. With `melting_curve = "alloy"`, a value other than 0 is refused.
+- `w_S`, `w_C`, `w_O`, `w_Si`, `w_H`, `w_N`: Bulk mass fractions of the light elements in the core (dimensionless), used only with `melting_curve = "alloy"`; with another melting curve, a value other than 0 is refused. Each is a finite number of at least 0, their sum is below 1, and an unset key is 0. S, C and O lower the liquidus; Si, H and N do not. With `"alloy"`, a nonzero `alpha_c` or `c_light` is refused.
+- `D_S`, `D_C`, `D_O`, `D_Si`, `D_H`, `D_N`: Solid/liquid partition coefficients of the light elements at the inner-core boundary (dimensionless, in $[0, 1]$), used only with `melting_curve = "alloy"`. Default $1.0$, no enrichment ([light elements in the outer core](#light-elements-in-the-outer-core)). With another melting curve, a value other than 1 is refused.
+- `beta_S`, `beta_C`, `beta_O`, `beta_Si`, `beta_H`, `beta_N`: Compositional expansivity of each light element, the fractional decrease of the outer-core density per unit mass fraction (dimensionless, finite and at least 0), used only with `melting_curve = "alloy"`. Default $0.0$, no gravitational energy from that element. With another melting curve, a value other than 0 is refused.
+- `t_m0`, `t_m1`, `t_m2`: Coefficients of the quadratic melting curve (K, Pa$^{-1}$, Pa$^{-2}$), all three required with `melting_curve = "quadratic"`, accepted and not used with `"alloy"`. (PROTEUS defaults: $2677.0$, $2.95\times 10^{-12}$, $8.37\times 10^{-25}$.)
 - `ds_fusion`: Entropy of fusion at the inner-core boundary (J kg$^{-1}$ K$^{-1}$). Default $172.8$.
-- `latent_heat`: Constant latent heat of fusion (J kg$^{-1}$), in place of $T_\text{icb}\,\Delta s$ from `ds_fusion` (750 kJ kg$^{-1}$ in Nimmo, 2015[^cite-nimmo2015a], ch. 8.02, Table 2, and in the note to Table 2 of Nimmo, 2015[^cite-nimmo2015b], ch. 9.08).
+- `latent_heat`: Constant latent heat of fusion (J kg$^{-1}$), in place of $T_\text{icb}\,\Delta s$ from `ds_fusion` (750 kJ kg$^{-1}$ in Nimmo (2015a)[^cite-nimmo2015a], ch. 8.02, Table 2, and in the note to Table 2 of Nimmo (2015b)[^cite-nimmo2015b], ch. 9.08).
 - `icn_width`: Temperature width of the inner-core nucleation diagnostic sigmoid (K). Diagnostic only; does not affect the effective heat capacity. Default $10.0$.
 - `alpha_c`: Compositional expansivity of the outer-core alloy (dimensionless). Default $0.0$.
 - `c_light`: Light-element mass fraction of the outer core (dimensionless). Default $0.0$.
@@ -455,7 +546,7 @@ When `core_bc = "core_module"`, which needs `inner_boundary_condition = 1`, the 
 - `layer_top_cell`: Width of the shell cell at the CMB (m); the cells widen geometrically downward. Default $2000$.
 - `layer_k_mix`: Eddy diffusivity of convective mixing at the reference superadiabatic gradient (m$^2$ s$^{-1}$). Default $10^7$.
 - `layer_g_mix`: Reference superadiabatic gradient, as a fraction of the adiabatic gradient at the CMB. Default $10^{-3}$.
-- `profile_source`: `"gaussian"` (default) or `"paleos"`. `"paleos"` takes the core structure from `core_profile_file` and puts the convecting core on one isentrope of the PALEOS liquid iron table `core_liquid_table` ([explanation](core_tabulated.md)); the Gaussian profile keys (`alpha`, `c_p`, `adiabat_mode`, `pressure_mode`, `rho_cen`, `length_scale`) are then unused, and `stratification = true` and `capacity_mode = "legacy"` are refused.
+- `profile_source`: `"gaussian"` (default) or `"paleos"`. `"paleos"` takes the core structure from `core_profile_file` and puts the convecting core on one isentrope of the PALEOS liquid iron table `core_liquid_table` ([explanation](core_tabulated.md)); the Gaussian profile keys are then unused (for `m_core` see above). Aragog refuses any `adiabat_mode` other than `"exact"`, `adiabat_exponent`, `adiabat_pressure_shift`, `stratification = true` and `capacity_mode = "legacy"` with this source.
 - `core_liquid_table`: Path of the PALEOS liquid iron table that Zalmoxis writes (`2phase_iron_liquid_<sha>_<build>_<grid>.dat`) or of an `.npz` cut of it; its `# Kind:` line must name `liquid`. Read only with `profile_source = "paleos"`.
 - `core_profile_file`: Path of an `.npz` with the core arrays of a Zalmoxis structure, `r` (m), `m` (kg), `P` (Pa), `rho` (kg m$^{-3}$) and `g` (m s$^{-2}$) from the centre to the CMB; the other keys of the Zalmoxis core arrays are accepted and unused. Read only with `profile_source = "paleos"`. The solver builds the budget again when the content of either file changes.
 - `core_cp_override`: Heat capacity of the secular term on the PALEOS path (J kg$^{-1}$ K$^{-1}$), or `"table"` for the value of the table at the CMB. Default $840.0$, because the PALEOS liquid sets $C_V = 3nR$ with no electronic heat capacity.
@@ -477,11 +568,19 @@ PROTEUS writes seven diagnostics of this budget to its output helpfile on every 
 - `core_strat_depth`: the stable layer thickness below the CMB;
 - `core_T_top`: the temperature at the top of the core (the top shell cell with a shell, else $T_\text{cmb}$).
 
+With `melting_curve = "alloy"`, `CoreModule.diagnostics()` also returns `core_w_<el>_oc`, the outer-core mass fraction of each light element, and `core_past_eutectic`, true when the outer-core liquid is past its eutectic at any of 65 radii evenly spaced from the inner-core boundary (the centre before the onset) to the CMB.
+
 With `profile_source = "paleos"`, `CoreModule.diagnostics()` also returns `core_eos_outside_calibration`. It is the core mass fraction outside the calibration window of the PALEOS liquid: 8000 to 14,000 K and 50 to 1300 GPa. On this path Aragog does not compute the entropy budget behind `core_dynamo_margin` and `core_B_rms` ([limits](core_tabulated.md#what-the-path-refuses)).
 
-The budget books latent and gravitational heat only for an inner core that grows from the centre and for its freeze-out. A call whose core enters the top-down or snow regime, or freezes completely without growing from the centre, raises an error at the end of the call, checked at every accepted step; the energetics of those regimes are not modelled. A call that fails is not checked: it stops early and books no energy.
+The budget books latent and gravitational heat only for an inner core that grows from the centre and for its freeze-out. The module checks the state at every accepted step, and a call raises an error at its end when the core:
 
-The light-element fraction of the outer core is fixed: the gravitational term uses a constant `c_light` and the iron curve a constant depression, where complete rejection of light elements by the growing inner core would raise the outer-core fraction as $c_0 M_\text{core} / M_\text{oc}$. With a gravitational term or a light-element depression in use, a call whose inner core holds more than a tenth of the core mass ($M_\text{oc} / M_\text{core} < 0.9$, where the gravitational term would be low by up to 10 percent) raises an error. The enrichment of the outer core is not modelled.
+- enters the top-down or snow regime;
+- freezes completely without growing from the centre;
+- is enriched and at or below its freeze-out temperature.
+
+The energetics of those states are not modelled. With enrichment, the liquid above the inner-core boundary holds the composition the inner core has left, and the regime is found from that composition: where this liquid sits below its liquidus, the core is in the snow regime. A call that fails is not checked: it stops early and books no energy.
+
+With the iron or quadratic curve, the light-element fraction of the outer core is fixed: the gravitational term uses a constant `c_light` and the iron curve a constant depression, where complete rejection of light elements by the growing inner core would raise the outer-core fraction as $c_0 M_\text{core} / M_\text{oc}$. With a gravitational term or a light-element depression in use, a call whose inner core holds more than a tenth of the core mass ($M_\text{oc} / M_\text{core} < 0.9$, where the gravitational term would be low by up to 10 percent) raises an error. With `melting_curve = "alloy"` the outer core follows the enrichment law of [light elements in the outer core](#light-elements-in-the-outer-core), and this bound does not apply ([validation](../Validation/core.md#an-alloy-core-has-no-bound-on-the-outer-core-mass)).
 
 In aragog `SolverOutput`, the per-call core energy change is recorded in `step_dE_core_J` (J), evaluating $\int \tilde{C} dT_\text{cmb}$ over the call, plus the shell's heat change with `stratification = true`; the shell temperatures (`core_T_shell`), the layer base (`core_layer_base`) and the temperature of the top shell cell (`core_T_top`) are in the output, the last two NaN without a shell, and a resumed run passes the shell back with `set_initial_shell_temperature`.
 
@@ -524,7 +623,7 @@ Two smoke tests hold the residual:
 - `test_a_hot_core_call_closes_its_heat_to_1e_minus_6` holds a 10-yr call, in which the core cools by about $10^{-5}$ K, to a residual below $10^{-6}$.
 - `test_core_module_core_cools_through_the_boundary_layer_and_closes_its_energy` has a core that cools by about 1.3 K over a partly molten base. It holds the residual below $10^{-6}$ and the core heat change equal to the `heat_content` difference to $10^{-6}$.
 
-The mantle heat change (`step_dE_state_heat_J`) integrates $\rho T\, dS$ along the entropy path of each cell. It uses a trapezoid rule, in one EOS call for all points and cells. In `core_module` the rule has 512 points, because $\rho T$ has a kink at the solidus and a coarse uniform rule aliases over it on fine meshes. The other modes use 16 points.
+The mantle heat change (`step_dE_state_heat_J`) integrates $m T\, dS$ along the entropy path of each cell, with $m$ the cell mass. It uses a trapezoid rule, in one EOS call for all points and cells. In `core_module` the rule has 512 points, because $T$ has a kink at the solidus and a coarse uniform rule aliases over it on fine meshes. The other modes use 16 points.
 
 **Where this is checked.** [Core ledger closure](../Validation/core.md#core-ledger-closure) and [a CVODE solve across the inner-core onset](../Validation/core.md#9-a-cvode-solve-across-the-inner-core-onset).
 
@@ -533,8 +632,11 @@ The mantle heat change (`step_dE_state_heat_J`) integrates $\rho T\, dS$ along t
 [^cite-deschamps2000]: Deschamps, F. & Sotin, C., *[Inversion of two-dimensional numerical convection experiments for a fluid with a strongly temperature-dependent viscosity](https://doi.org/10.1046/j.1365-246x.2000.00228.x)*, Geophysical Journal International, 143, 204-218, 2000. [SciX](https://scixplorer.org/abs/2000GeoJI.143..204D/abstract).
 [^cite-foley2016]: Foley, B.J. & Driscoll, P.E., *[Whole planet coupling between climate, mantle, and core: Implications for rocky planet evolution](https://doi.org/10.1002/2015gc006210)*, Geochemistry, Geophysics, Geosystems, 17, 1885-1914, 2016. [SciX](https://scixplorer.org/abs/2016GGG....17.1885F/abstract).
 [^cite-greenwood2021]: Greenwood, S., Davies, C.J. & Mound, J.E., *[On the evolution of thermally stratified layers at the top of Earth's core](https://doi.org/10.1016/j.pepi.2021.106763)*, Physics of the Earth and Planetary Interiors, 318, 106763, 2021. [SciX](https://scixplorer.org/abs/2021PEPI..31806763G/abstract).
+[^cite-hirose2021]: K. Hirose, B. Wood, L. Vočadlo, *[Light elements in the Earth's core](https://doi.org/10.1038/s43017-021-00203-6)*, Nature Reviews Earth & Environment, 2, 645-658, 2021. [SciX](https://scixplorer.org/abs/2021NRvEE...2..645H/abstract).
 [^cite-labrosse2001]: Labrosse, S., Poirier, J.-P. & Le Mouël, J.-L., *[The age of the inner core](https://doi.org/10.1016/s0012-821x(01)00387-9)*, Earth and Planetary Science Letters, 190, 111-123, 2001. [SciX](https://scixplorer.org/abs/2001E%26PSL.190..111L/abstract).
 [^cite-miyazaki2019b]: Y. Miyazaki, J. Korenaga, *[On the timescale of magma ocean solidification and its chemical consequences: 2. Compositional differentiation under crystal accumulation and matrix compaction](https://doi.org/10.1029/2018JB016928)*, Journal of Geophysical Research: Solid Earth, 124, 3399-3419, 2019. [SciX](https://scixplorer.org/abs/2019JGRB..124.3399M/abstract).
 [^cite-nimmo2015a]: Nimmo, F., *[Energetics of the Core](https://doi.org/10.1016/b978-0-444-53802-4.00139-1)*, in Schubert, G. (ed.), Treatise on Geophysics, 2nd edition, Elsevier, 8, ch. 8.02, 27-55, 2015.
 [^cite-nimmo2015b]: Nimmo, F., *[Thermal and Compositional Evolution of the Core](https://doi.org/10.1016/b978-0-444-53802-4.00160-3)*, in Schubert, G. (ed.), Treatise on Geophysics, 2nd edition, Elsevier, 9, ch. 9.08, 201-219, 2015.
 [^cite-thiriet2019]: M. Thiriet, D. Breuer, C. Michaut, A.-C. Plesa, *[Scaling laws of convection for cooling planets in a stagnant lid regime](https://doi.org/10.1016/j.pepi.2018.11.003)*, Physics of the Earth and Planetary Interiors, 286, 138-153, 2019. [SciX](https://scixplorer.org/abs/2019PEPI..286..138T/abstract).
+[^cite-li2022]: Q. Li, J.-W. Xian, Y. Zhang, T. Sun, L. Vočadlo, *[Thermal properties of liquid iron at conditions of planetary cores](https://doi.org/10.1029/2021JE007015)*, Journal of Geophysical Research: Planets, 127, e2021JE007015, 2022.
+[^cite-gonzalezcataldo2023]: F. González-Cataldo, B. Militzer, *[Ab initio determination of iron melting at terapascal pressures and Super-Earths core crystallization](https://doi.org/10.1103/PhysRevResearch.5.033194)*, Physical Review Research, 5, 033194, 2023. [SciX](https://scixplorer.org/abs/2023PhRvR...5c3194G/abstract).

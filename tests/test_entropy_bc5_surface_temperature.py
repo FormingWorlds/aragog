@@ -35,11 +35,14 @@ def _solver(
     mass_coordinates=True,
     utbl=False,
     core_bc='quasi_steady',
+    inner_bc=None,
 ):
     """A const_properties solver under outer BC 5, with S falling 20 J/kg/K to the surface."""
     p = _build_const_properties_parameters(n_nodes=20)
     b = p.boundary_conditions
     b.outer_boundary_condition, b.outer_boundary_value = 5, t_surf
+    if inner_bc is not None:
+        b.inner_boundary_condition = inner_bc
     b.param_utbl, b.core_bc = utbl, core_bc
     p.mesh.mixing_length_profile, p.mesh.mass_coordinates = profile, mass_coordinates
     p.mesh.mixing_length_constant_fraction = fraction
@@ -165,7 +168,11 @@ def test_bc5_accepts_the_settings_without_a_surface_eddy_flux(kw):
     ('kw', 'match'),
     [
         ({'utbl': True}, 'param_utbl'),
-        ({'core_bc': 'gradient'}, 'gradient'),
+        (
+            {'core_bc': 'gradient', 'inner_bc': 1},
+            "inner_boundary_condition = 1 and core_bc = 'gradient'",
+        ),
+        ({'core_bc': 'gradient'}, "not available on core_bc = 'gradient'"),
     ],
 )
 def test_bc5_refuses_the_settings_it_cannot_honour(kw, match):
@@ -446,12 +453,18 @@ def test_the_jax_factory_applies_the_bc5_refusals_only_to_type_5():
 
     from aragog.jax.nondim import NonDimScales
     from aragog.solver.cvode_jax import build_jax_rhs_and_jacobian
+    from tests.conftest import make_mesh
 
+    off = SimpleNamespace(enabled=False)
+    mesh = make_mesh(N=4)
+    assert float(mesh.mixing_length[-1]) > 0.0
     try:
         build_jax_rhs_and_jacobian(
             eos_jax=None,
-            phase_params=SimpleNamespace(conduction=0.0, eddy_diff_thermal=-1e3),
-            mesh_arrays=SimpleNamespace(mixing_length=np.array([0.0, 7.2e5, 7.2e5])),
+            phase_params=SimpleNamespace(
+                conduction=0.0, eddy_diff_thermal=-1e3, grav_sep=0.0, rheology=off
+            ),
+            mesh_arrays=mesh,
             boundary_params=SimpleNamespace(outer_bc_type=4),
             heating_array=np.zeros(4),
             scales=NonDimScales(state_scale=np.ones(4), t_ref=1.0),

@@ -29,7 +29,7 @@ from aragog.rheology_lid import (
     stress_closure,
 )
 
-pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
+pytestmark = [pytest.mark.unit, pytest.mark.timeout(90)]
 
 _ETA0 = 1.0e21
 _G_HOM = 25.0

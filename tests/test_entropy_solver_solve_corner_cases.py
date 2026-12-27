@@ -138,7 +138,7 @@ def test_solve_cvode_zero_span_returns_initial_state_without_calling_cvode():
     fell through to ``solver.solve(...)`` would either crash or
     return an empty trajectory.
     """
-    pytest.importorskip('scikits_odes_sundials')
+    pytest.importorskip('sundials4py')
 
     from aragog.solver.entropy_solver import EntropySolver
 
@@ -166,7 +166,7 @@ def test_solve_cvode_zero_span_handles_negative_span_same_way():
     sometimes pass slightly out-of-order times when the wrapper
     rolls back). Must short-circuit identically.
     """
-    pytest.importorskip('scikits_odes_sundials')
+    pytest.importorskip('sundials4py')
 
     from aragog.solver.entropy_solver import EntropySolver
 

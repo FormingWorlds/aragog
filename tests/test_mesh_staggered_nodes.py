@@ -15,7 +15,8 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
-from scipy.integrate import quad
+from scipy.integrate import cumulative_trapezoid, quad
+from scipy.interpolate import PchipInterpolator
 
 from aragog.mesh import Mesh
 from aragog.parser import _MeshParameters
@@ -31,7 +32,7 @@ def _rho(r):
     return RHO_S * np.exp(BETA * (R_SURF - r))
 
 
-def _mesh(case, mass_coordinates=True, n_nodes=60, **settings_kw):
+def _mesh(case, mass_coordinates=True, n_nodes=60, rows=4000, **settings_kw):
     """An Earth-like mantle mesh; ``case`` is 'aw', 'user' or 'user_below_cmb'."""
     settings = _MeshParameters(
         outer_radius=R_SURF,
@@ -48,12 +49,13 @@ def _mesh(case, mass_coordinates=True, n_nodes=60, **settings_kw):
     )
     if case != 'aw':
         r_start = R_CORE - (0.02 * (R_SURF - R_CORE) if case == 'user_below_cmb' else 0.0)
-        r = np.linspace(r_start, R_SURF, 4000)
+        r = np.linspace(r_start, R_SURF, rows)
         pressure = 9.81 * (_rho(r) - RHO_S) / BETA
         settings.eos_method = 2
         settings.eos_radius, settings.eos_pressure = r, pressure
         settings.eos_density, settings.eos_gravity = _rho(r), np.full_like(r, 9.81)
-    return Mesh(SimpleNamespace(mesh=settings))
+    mixed = SimpleNamespace(const_properties=False)
+    return Mesh(SimpleNamespace(mesh=settings, phase_mixed=mixed))
 
 
 @pytest.fixture(scope='module', params=['aw', 'user', 'user_below_cmb'])
@@ -92,6 +94,17 @@ def test_staggered_nodes_lie_in_their_cell_at_their_mass_coordinate(mesh):
     np.testing.assert_allclose(_xi_back(mesh, rs), xs, atol=5.0)
 
 
+def test_the_nodes_follow_the_interpolated_mass_of_a_coarse_file():
+    """The nodes solve xi(r) with the trapezoid mass of the 20 rows of the file; the exact mass of
+    the cells would move them by more than 20 m, and with them every pressure and flux."""
+    m = _mesh('user', rows=20)
+    r, rb = np.linspace(R_CORE, R_SURF, 20), m.basic.radii[:, 0]
+    trapezoid = PchipInterpolator(r, cumulative_trapezoid(r**2 * _rho(r), r, initial=0.0))
+    xi = np.cbrt(R_CORE**3 + 3.0 * trapezoid(rb) / m._planet_density)
+    np.testing.assert_allclose(xi, m.basic.mass_radii[:, 0], atol=2.0, rtol=0.0)
+    assert np.abs(_xi_back(m, rb) - xi).max() > 20.0
+
+
 @pytest.mark.physics_invariant
 def test_staggered_pressure_positive_and_decreasing_outwards(mesh):
     """The staggered pressure stays positive up to the top cell and falls with radius."""
@@ -112,23 +125,18 @@ def test_cell_masses_equal_the_shell_integral(mesh):
         [4.0 * np.pi * quad(lambda x: x * x * rho(x), a, b)[0] for a, b in zip(rb[:-1], rb[1:])]
     )
     np.testing.assert_allclose(cell_mass, exact, rtol=1e-6)
-    m_mantle = np.diff(mesh.eos.get_mass_within_radii(rb[[0, -1]]))[0]
+    m_mantle = mesh.eos.get_cell_mass(rb[[0, -1]])[0]
     np.testing.assert_allclose(cell_mass.sum(), m_mantle, rtol=1e-12)
 
 
 @pytest.mark.parametrize('case', ['aw', 'user'])
-def test_uniform_radius_mesh_keeps_midpoints_and_neighbour_density(case):
-    """Without mass coordinates the staggered radii and densities are unchanged."""
+def test_uniform_radius_mesh_has_midpoints_and_cell_mass_densities(case):
+    """Without mass coordinates the staggered nodes are the midpoints of their cells, and the
+    density is the cell mass over the volume as on the mass-coordinate mesh."""
     mesh = _mesh(case, mass_coordinates=False, n_nodes=20)
     rb = mesh.basic.radii[:, 0]
     np.testing.assert_allclose(mesh.staggered.radii[:, 0], 0.5 * (rb[:-1] + rb[1:]), rtol=1e-14)
-    if case == 'user':
-        rho_b = np.asarray(mesh.eos.basic_density).ravel()
-        np.testing.assert_allclose(
-            np.asarray(mesh.staggered_effective_density).ravel(),
-            0.5 * (rho_b[:-1] + rho_b[1:]),
-            rtol=1e-14,
-        )
+    test_cell_masses_equal_the_shell_integral(mesh)
 
 
 @pytest.mark.parametrize('surface_cell', [0.0, 2e4])

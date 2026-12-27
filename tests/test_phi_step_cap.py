@@ -15,9 +15,7 @@ Tests cover:
 - The rootfn fires (g[0] crosses zero) at the correct ΔΦ_global
 - The event factory (scipy fallback) returns the same value as
   the CVODE rootfn at matching states
-- Source-pattern regression: the rootfn class subclasses
-  ``CV_RootFunction``; ``solve()`` wires it into ``cvode_options``
-  with ``nr_rootfns=1``; ``_solve_cvode`` accepts ``phi_cap_rootfn``
+- CVODE accepts a cap callback when the extension is available.
 - Default None (disabled) keeps existing behaviour: rootfn is never installed.
 """
 
@@ -62,17 +60,17 @@ def _make_energy(**overrides):
 def _build_synthetic_eos_and_state(n_stag=8, phi_uniform=0.6):
     """Synthetic EOS + state: every cell at melt fraction ``phi_uniform``.
 
-    Uses uniform density and unit volume per cell so mass weighting
+    Uses equal cell masses so mass weighting
     reduces to simple averaging. Returns
-    (eos_mock, P_stag, volume, n_stag, S_stag, phi_global).
+    (eos_mock, P_stag, cell_mass, n_stag, S_stag, phi_global).
     """
     eos = MagicMock()
     eos.density.return_value = np.full(n_stag, 4000.0)
     eos.melt_fraction.return_value = np.full(n_stag, phi_uniform)
     P_stag = np.linspace(1.0e9, 1.4e11, n_stag)
-    volume = np.full(n_stag, 1.0e18)
+    cell_mass = np.full(n_stag, 4.0e21)
     S_stag = np.full(n_stag, 3000.0)
-    return eos, P_stag, volume, n_stag, S_stag, float(phi_uniform)
+    return eos, P_stag, cell_mass, n_stag, S_stag, float(phi_uniform)
 
 
 # ──────────────────────────────────────────────────────────────────────
@@ -199,7 +197,7 @@ def test_temperature_and_entropy_step_caps_default_none():
 
 @pytest.mark.skipif(
     not _CV_ROOTFN_AVAILABLE,
-    reason='scikits_odes_sundials.cvode.CV_RootFunction unavailable',
+    reason='CVODE unavailable',
 )
 def test_rootfn_g_at_anchor_state_equals_cap():
     """At y=y0 the cap is fully available: g[0] == cap.
@@ -208,13 +206,13 @@ def test_rootfn_g_at_anchor_state_equals_cap():
     g = cap − |Φ_global(t) − Φ_global(start)|. Evaluated at the
     initial state, ΔΦ_global = 0 so g equals cap exactly.
     """
-    eos, P_stag, volume, n_stag, S_stag, phi0 = _build_synthetic_eos_and_state()
+    eos, P_stag, cell_mass, n_stag, S_stag, phi0 = _build_synthetic_eos_and_state()
     cap = 0.07
     state_scale = np.ones(n_stag, dtype=float)
     rootfn = _PhiCapRootFunction(
         eos=eos,
         P_stag=P_stag,
-        volume=volume,
+        cell_mass=cell_mass,
         n_stag=n_stag,
         phi0_global=phi0,
         cap=cap,
@@ -229,7 +227,7 @@ def test_rootfn_g_at_anchor_state_equals_cap():
 
 @pytest.mark.skipif(
     not _CV_ROOTFN_AVAILABLE,
-    reason='scikits_odes_sundials.cvode.CV_RootFunction unavailable',
+    reason='CVODE unavailable',
 )
 def test_rootfn_g_drops_with_phi_change():
     """g[0] decreases as |Φ_global| moves away from anchor.
@@ -238,14 +236,14 @@ def test_rootfn_g_drops_with_phi_change():
     the second evaluate() sees ΔΦ_global = 0.04. With cap = 0.07
     the rootfn returns g[0] = 0.07 − 0.04 = 0.03.
     """
-    eos, P_stag, volume, n_stag, S_stag, phi0 = _build_synthetic_eos_and_state(
+    eos, P_stag, cell_mass, n_stag, S_stag, phi0 = _build_synthetic_eos_and_state(
         phi_uniform=0.60,
     )
     cap = 0.07
     rootfn = _PhiCapRootFunction(
         eos=eos,
         P_stag=P_stag,
-        volume=volume,
+        cell_mass=cell_mass,
         n_stag=n_stag,
         phi0_global=phi0,
         cap=cap,
@@ -264,7 +262,7 @@ def test_rootfn_g_drops_with_phi_change():
 
 @pytest.mark.skipif(
     not _CV_ROOTFN_AVAILABLE,
-    reason='scikits_odes_sundials.cvode.CV_RootFunction unavailable',
+    reason='CVODE unavailable',
 )
 def test_rootfn_fires_when_change_exceeds_cap():
     """g[0] crosses zero (i.e. goes negative) when |ΔΦ| > cap.
@@ -272,14 +270,14 @@ def test_rootfn_fires_when_change_exceeds_cap():
     CVODE detects sign changes; when g[0] crosses from positive to
     negative the integrator returns at the crossing.
     """
-    eos, P_stag, volume, n_stag, S_stag, phi0 = _build_synthetic_eos_and_state(
+    eos, P_stag, cell_mass, n_stag, S_stag, phi0 = _build_synthetic_eos_and_state(
         phi_uniform=0.60,
     )
     cap = 0.05
     rootfn = _PhiCapRootFunction(
         eos=eos,
         P_stag=P_stag,
-        volume=volume,
+        cell_mass=cell_mass,
         n_stag=n_stag,
         phi0_global=phi0,
         cap=cap,
@@ -299,7 +297,7 @@ def test_rootfn_fires_when_change_exceeds_cap():
 
 @pytest.mark.skipif(
     not _CV_ROOTFN_AVAILABLE,
-    reason='scikits_odes_sundials.cvode.CV_RootFunction unavailable',
+    reason='CVODE unavailable',
 )
 def test_rootfn_uses_signed_cap_symmetric_around_anchor():
     """Cap is on |ΔΦ_global|; both directions are bounded equally.
@@ -308,14 +306,14 @@ def test_rootfn_uses_signed_cap_symmetric_around_anchor():
     transient warming of the mushy zone could push Φ_global above
     the anchor. The rootfn must trip in either direction.
     """
-    eos, P_stag, volume, n_stag, S_stag, phi0 = _build_synthetic_eos_and_state(
+    eos, P_stag, cell_mass, n_stag, S_stag, phi0 = _build_synthetic_eos_and_state(
         phi_uniform=0.50,
     )
     cap = 0.05
     rootfn = _PhiCapRootFunction(
         eos=eos,
         P_stag=P_stag,
-        volume=volume,
+        cell_mass=cell_mass,
         n_stag=n_stag,
         phi0_global=phi0,
         cap=cap,
@@ -335,7 +333,7 @@ def test_rootfn_uses_signed_cap_symmetric_around_anchor():
 
 @pytest.mark.skipif(
     not _CV_ROOTFN_AVAILABLE,
-    reason='scikits_odes_sundials.cvode.CV_RootFunction unavailable',
+    reason='CVODE unavailable',
 )
 def test_rootfn_rescales_nondim_y():
     """The rootfn must convert nondim y → physical entropy via state_scale.
@@ -344,7 +342,7 @@ def test_rootfn_rescales_nondim_y():
     of S_ref means y_phys = y_nd × S_ref. Verify the EOS is called
     with the scaled values.
     """
-    eos, P_stag, volume, n_stag, S_stag_phys, phi0 = _build_synthetic_eos_and_state()
+    eos, P_stag, cell_mass, n_stag, S_stag_phys, phi0 = _build_synthetic_eos_and_state()
     cap = 0.05
     S_ref = 2993.025
     state_scale = np.full(n_stag, S_ref)
@@ -353,7 +351,7 @@ def test_rootfn_rescales_nondim_y():
     rootfn = _PhiCapRootFunction(
         eos=eos,
         P_stag=P_stag,
-        volume=volume,
+        cell_mass=cell_mass,
         n_stag=n_stag,
         phi0_global=phi0,
         cap=cap,
@@ -362,7 +360,7 @@ def test_rootfn_rescales_nondim_y():
     g = np.zeros(1)
     rootfn.evaluate(0.0, S_stag_nd, g)
     # The EOS must have been called with PHYSICAL S, not nondim
-    args = eos.density.call_args[0]
+    args = eos.melt_fraction.call_args[0]
     np.testing.assert_allclose(args[1], S_stag_phys)
 
 
@@ -373,14 +371,14 @@ def test_rootfn_evaluate_swallows_eos_exceptions():
     not fire if the EOS lookup fails, but the solve continues.
     """
     if not _CV_ROOTFN_AVAILABLE:
-        pytest.skip('CV_RootFunction unavailable')
+        pytest.skip('CVODE root callback unavailable')
     eos = MagicMock()
-    eos.density.side_effect = RuntimeError('synthetic EOS failure')
+    eos.melt_fraction.side_effect = RuntimeError('synthetic EOS failure')
     cap = 0.05
     rootfn = _PhiCapRootFunction(
         eos=eos,
         P_stag=np.linspace(1e9, 1e11, 8),
-        volume=np.ones(8),
+        cell_mass=np.ones(8),
         n_stag=8,
         phi0_global=0.5,
         cap=cap,
@@ -403,11 +401,11 @@ def test_event_factory_returns_terminal_callable():
     solve_ivp uses these attributes to know that the event ends the
     integration and only fires on positive-to-negative crossings.
     """
-    eos, P_stag, volume, n_stag, _, phi0 = _build_synthetic_eos_and_state()
+    eos, P_stag, cell_mass, n_stag, _, phi0 = _build_synthetic_eos_and_state()
     event = _phi_cap_event_factory(
         eos=eos,
         P_stag=P_stag,
-        volume=volume,
+        cell_mass=cell_mass,
         n_stag=n_stag,
         phi0_global=phi0,
         cap=0.05,
@@ -424,7 +422,7 @@ def test_event_factory_value_matches_rootfn():
     anchor and subtract from the cap. Verifying parity prevents the
     two paths from drifting silently.
     """
-    eos, P_stag, volume, n_stag, S_stag, phi0 = _build_synthetic_eos_and_state(
+    eos, P_stag, cell_mass, n_stag, S_stag, phi0 = _build_synthetic_eos_and_state(
         phi_uniform=0.60,
     )
     cap = 0.05
@@ -432,7 +430,7 @@ def test_event_factory_value_matches_rootfn():
     event = _phi_cap_event_factory(
         eos=eos,
         P_stag=P_stag,
-        volume=volume,
+        cell_mass=cell_mass,
         n_stag=n_stag,
         phi0_global=phi0,
         cap=cap,
@@ -452,20 +450,6 @@ def test_event_factory_value_matches_rootfn():
 # ──────────────────────────────────────────────────────────────────────
 
 
-def test_source_defines_rootfn_class():
-    """The rootfn class must be a SUNDIALS CV_RootFunction subclass.
-
-    Using a plain function would skip CVODE's optimised root-finding
-    machinery; subclassing the typed class is the documented path.
-    """
-    src = (REPO_ROOT / 'solver' / 'entropy_solver.py').read_text()
-    assert 'class _PhiCapRootFunction' in src
-    assert '_CV_RootFunction' in src
-    # The fallback when scikits.odes is unavailable must keep imports
-    # working (subclass falls back to ``object``).
-    assert '_CV_RootFunction = object' in src
-
-
 def test_source_anchors_cap_to_phi_global_at_start():
     """The cap must anchor to Φ_global at solve entry (mass-weighted).
 
@@ -475,7 +459,6 @@ def test_source_anchors_cap_to_phi_global_at_start():
     src = (REPO_ROOT / 'solver' / 'entropy_solver.py').read_text()
     assert 'phi0_global' in src
     assert 'self.entropy_eos.melt_fraction' in src
-    assert 'self.entropy_eos.density' in src
     # The anchor is built ONCE per solve before the rootfn is wired,
     # not re-evaluated inside the rootfn.
     assert 'phi_cap_anchor' in src
@@ -548,16 +531,6 @@ def test_source_logs_cap_fire_in_physical_time():
     assert 'event fired at' in src
 
 
-def test_source_subclasses_cv_rootfunction():
-    """``_PhiCapRootFunction`` must inherit from ``_CV_RootFunction``."""
-    src = (REPO_ROOT / 'solver' / 'entropy_solver.py').read_text()
-    m = re.search(
-        r'class\s+_PhiCapRootFunction\s*\(\s*_CV_RootFunction\s*\)',
-        src,
-    )
-    assert m is not None, '_PhiCapRootFunction must subclass _CV_RootFunction'
-
-
 def test_source_phi_global_is_mass_weighted_in_get_state():
     """SolverOutput.Phi_global must use mass weighting, not volume.
 
@@ -581,30 +554,20 @@ def test_source_phi_global_is_mass_weighted_in_get_state():
     assert 'np.dot(phi_stag, vol) / np.sum(vol)' not in block
 
 
-def test_source_phi_global_matches_rootfn_formula():
-    """SolverOutput.Phi_global and rootfn.evaluate use the same metric.
-
-    If they diverge, the rootfn fires at one Phi_global definition
-    while PROTEUS reports a different one, leading to bookkeeping
-    inconsistency. Both must use mass weighting so the cap and
-    PROTEUS stop logic see the same state.
-    """
-    src = (REPO_ROOT / 'solver' / 'entropy_solver.py').read_text()
-    # Both compute Σ(mass * phi) / Σ(mass) over staggered cells.
-    rootfn_block = re.search(
-        r'class _PhiCapRootFunction[\s\S]+?(?=\n\ndef |\nclass )',
-        src,
-    )
-    get_state_block = re.search(
-        r'def get_state\(self\)[\s\S]+?return SolverOutput',
-        src,
-    )
-    assert rootfn_block is not None and get_state_block is not None
-    # Both blocks reference mass-weighting of phi.
-    assert 'mass * phi' in rootfn_block.group(0).replace(
-        ' ', ''
-    ) or 'mass*phi' in rootfn_block.group(0).replace(' ', '')
-    assert 'phi_stag*mass_stag' in get_state_block.group(0).replace(' ', '')
+def test_the_rootfn_and_the_event_weigh_the_melt_fraction_by_cell_mass():
+    """The global melt fraction of both step-cap forms is ``sum(m phi) / sum(m)``, the quantity
+    of ``SolverOutput.Phi_global``; an unweighted mean gives another margin."""
+    phi, mass = np.array([0.1, 0.4, 0.9]), np.array([1.0e24, 2.0e24, 5.0e24])
+    eos = MagicMock()
+    eos.melt_fraction.return_value = phi
+    args = dict(eos=eos, P_stag=np.ones(3), cell_mass=mass, n_stag=3, phi0_global=0.6)
+    args |= dict(cap=0.2, state_scale=np.ones(3))
+    expected = 0.2 - (0.1 + 0.8 + 4.5) / 8.0 + 0.6
+    assert abs(expected - (0.2 - abs(phi.mean() - 0.6))) > 0.03
+    assert _phi_cap_event_factory(**args)(0.0, np.ones(3)) == pytest.approx(expected, rel=1e-12)
+    g = np.zeros(1)
+    assert _PhiCapRootFunction(**args).evaluate(0.0, np.ones(3), g) == 0
+    assert g[0] == pytest.approx(expected, rel=1e-12)
 
 
 def test_solver_output_docstring_says_mass_weighted():
@@ -641,20 +604,8 @@ def test_source_no_dt_safe_estimate_remaining():
 
 
 def test_source_solve_cvode_uses_cvode_roots_on_flag_2():
-    """``_solve_cvode`` must read ``cvode_sol.roots.t`` / ``roots.y`` when
-    flag==2, NOT ``cvode_sol.values.t`` (which scikits.odes reduces to
-    just ``[start_time]`` on rootfn fire).
-
-    Verified 2026-05-03 with a synthetic test (y'=1, root at y=5):
-    ``flag=2``, ``values.t=[0.]``, but ``roots.t=[5.]``. Reading from
-    ``values.t`` makes ``dt_actual = sol.t[-1] - sol.t[0] = 0``,
-    causing PROTEUS's wrapper to fall back to ``dtswitch`` while
-    Aragog's state had advanced to the root, locking the coupled run
-    at a fixed point (observed v3.2 / v3.3 in
-    output/verify_dilon_phicap005).
-    """
+    """A root before the first requested output must still advance model time."""
     src = (REPO_ROOT / 'solver' / 'entropy_solver.py').read_text()
-    # The fix must reference cvode_sol.roots and gate on flag == 2.
     assert "getattr(cvode_sol, 'roots'" in src or 'cvode_sol.roots' in src, (
         'cvode_sol.roots not consulted; rootfn-fire path will lose '
         't_root and dt_actual will silently zero out.'
@@ -677,7 +628,7 @@ def test_solve_cvode_uses_cvode_roots_when_flag_2():
     from aragog.solver.entropy_solver import EntropySolver
 
     n_state = 5
-    # values.t reduced to [start] (the scikits.odes idiom on rootfn fire)
+    # The event precedes the first output.
     mock_values = MagicMock()
     mock_values.t = np.array([0.1])
     mock_values.y = np.zeros((1, n_state))
@@ -697,6 +648,7 @@ def test_solve_cvode_uses_cvode_roots_when_flag_2():
     mock_solver = MagicMock()
     mock_solver.solve.return_value = mock_cvode_sol
     mock_solver.get_info.return_value = {}
+    mock_solver.num_steps = 0
 
     start_time = 0.1
     end_time = 1.0
@@ -705,6 +657,7 @@ def test_solve_cvode_uses_cvode_roots_when_flag_2():
     instance.dSdt = lambda t, y: np.zeros_like(y)
     instance._core_bc = 'energy_balance'
     instance._cvode_output_points = 65
+    instance._output_grid = EntropySolver._output_grid.__get__(instance)
     instance._max_steps = 100000
 
     fake_rootfn = MagicMock()
@@ -712,7 +665,7 @@ def test_solve_cvode_uses_cvode_roots_when_flag_2():
     fake_rootfn.cap = 0.05
     fake_rootfn.phi0 = 0.88
 
-    with patch('aragog.solver.entropy_solver._scikits_cvode', return_value=mock_solver):
+    with patch('aragog.solver.entropy_solver._cvode', return_value=mock_solver):
         result = EntropySolver._solve_cvode(
             instance,
             start_time=start_time,
@@ -742,8 +695,6 @@ def test_solve_cvode_uses_cvode_roots_when_flag_2():
 def test_solve_cvode_falls_back_to_values_when_no_roots_on_flag_2():
     """If flag=2 but ``roots`` attribute is missing or empty, the code
     must gracefully fall back to ``values.t`` rather than crashing.
-
-    Defensive against scikits.odes versions that may behave differently.
     """
     from unittest.mock import patch
 
@@ -754,7 +705,6 @@ def test_solve_cvode_falls_back_to_values_when_no_roots_on_flag_2():
     mock_values.t = np.array([0.1, 0.55])
     mock_values.y = np.zeros((2, n_state))
 
-    # roots is None (older scikits.odes or different solver)
     mock_cvode_sol = MagicMock()
     mock_cvode_sol.values = mock_values
     mock_cvode_sol.roots = None
@@ -764,11 +714,13 @@ def test_solve_cvode_falls_back_to_values_when_no_roots_on_flag_2():
     mock_solver = MagicMock()
     mock_solver.solve.return_value = mock_cvode_sol
     mock_solver.get_info.return_value = {}
+    mock_solver.num_steps = 0
 
     instance = MagicMock(spec=EntropySolver)
     instance.dSdt = lambda t, y: np.zeros_like(y)
     instance._core_bc = 'energy_balance'
     instance._cvode_output_points = 65
+    instance._output_grid = EntropySolver._output_grid.__get__(instance)
     instance._max_steps = 100000
 
     fake_rootfn = MagicMock()
@@ -776,7 +728,7 @@ def test_solve_cvode_falls_back_to_values_when_no_roots_on_flag_2():
     fake_rootfn.cap = 0.05
     fake_rootfn.phi0 = 0.88
 
-    with patch('aragog.solver.entropy_solver._scikits_cvode', return_value=mock_solver):
+    with patch('aragog.solver.entropy_solver._cvode', return_value=mock_solver):
         result = EntropySolver._solve_cvode(
             instance,
             start_time=0.1,
@@ -823,14 +775,16 @@ def test_solve_cvode_uses_values_on_normal_completion_flag_0():
     mock_solver = MagicMock()
     mock_solver.solve.return_value = mock_cvode_sol
     mock_solver.get_info.return_value = {}
+    mock_solver.num_steps = 0
 
     instance = MagicMock(spec=EntropySolver)
     instance.dSdt = lambda t, y: np.zeros_like(y)
     instance._core_bc = 'energy_balance'
     instance._cvode_output_points = 65
+    instance._output_grid = EntropySolver._output_grid.__get__(instance)
     instance._max_steps = 100000
 
-    with patch('aragog.solver.entropy_solver._scikits_cvode', return_value=mock_solver):
+    with patch('aragog.solver.entropy_solver._cvode', return_value=mock_solver):
         result = EntropySolver._solve_cvode(
             instance,
             start_time=0.1,
@@ -882,16 +836,19 @@ def test_solve_cvode_reads_step_counts_from_correct_handle():
     mock_solver.solve.return_value = mock_cvode_sol
     # Correct handle carries the true CVODE counters.
     mock_solver.get_info.return_value = {'NumSteps': 1234, 'NumRhsEvals': 5678}
+    mock_solver.num_steps = 1234
     # Wrong handle carries decoy values that must not reach the result.
     mock_solver._integrator.get_info.return_value = {'NumSteps': 11, 'NumRhsEvals': 22}
 
     instance = MagicMock(spec=EntropySolver)
+    instance._call_steps = 0
     instance.dSdt = lambda t, y: np.zeros_like(y)
     instance._core_bc = 'energy_balance'
     instance._cvode_output_points = 65
+    instance._output_grid = EntropySolver._output_grid.__get__(instance)
     instance._max_steps = 100000
 
-    with patch('aragog.solver.entropy_solver._scikits_cvode', return_value=mock_solver):
+    with patch('aragog.solver.entropy_solver._cvode', return_value=mock_solver):
         result = EntropySolver._solve_cvode(
             instance,
             start_time=0.1,
@@ -903,7 +860,7 @@ def test_solve_cvode_reads_step_counts_from_correct_handle():
             phi_cap_rootfn=None,
         )
 
-    assert result.cvode_nst == 1234
+    assert instance._call_steps == result.cvode_nst == 1234
     assert result.cvode_nfe == 5678
 
 
@@ -914,7 +871,7 @@ def test_solve_cvode_reads_step_counts_from_correct_handle():
 
 @pytest.mark.skipif(
     not _CV_ROOTFN_AVAILABLE,
-    reason='scikits_odes_sundials.cvode.CV_RootFunction unavailable',
+    reason='CVODE unavailable',
 )
 def test_rootfn_per_cell_catches_single_deep_cell_crossing():
     """A single deep cell crossing the window fires the cap; the global
@@ -922,14 +879,14 @@ def test_rootfn_per_cell_catches_single_deep_cell_crossing():
 
     Crystallisation onset has the bottom cell go fully molten to fully
     solid in one step while every other cell stays molten. With uniform
-    density and unit volume the mass-weighted global melt fraction moves
+    cell masses the mass-weighted global melt fraction moves
     by only ``1/N`` (here 1/32 = 0.031 vs cap 0.05), which on its own is
     below the cap, while the per-cell guard sees a unit swing. The
     discrimination guard asserts the two verdicts differ by far more than
     rounding, so the test fails if the per-cell term is dropped.
     """
     n_stag = 32
-    eos, P_stag, volume, n_stag, S_stag, _ = _build_synthetic_eos_and_state(
+    eos, P_stag, cell_mass, n_stag, S_stag, _ = _build_synthetic_eos_and_state(
         n_stag=n_stag, phi_uniform=1.0
     )
     cap = 0.05
@@ -943,7 +900,7 @@ def test_rootfn_per_cell_catches_single_deep_cell_crossing():
     rootfn_pc = _PhiCapRootFunction(
         eos=eos,
         P_stag=P_stag,
-        volume=volume,
+        cell_mass=cell_mass,
         n_stag=n_stag,
         phi0_global=1.0,
         cap=cap,
@@ -957,7 +914,7 @@ def test_rootfn_per_cell_catches_single_deep_cell_crossing():
     rootfn_global = _PhiCapRootFunction(
         eos=eos,
         P_stag=P_stag,
-        volume=volume,
+        cell_mass=cell_mass,
         n_stag=n_stag,
         phi0_global=1.0,
         cap=cap,
@@ -980,7 +937,7 @@ def test_event_factory_per_cell_mirrors_rootfn():
     event factory is caught even when CVODE is unavailable.
     """
     n_stag = 32
-    eos, P_stag, volume, n_stag, S_stag, _ = _build_synthetic_eos_and_state(
+    eos, P_stag, cell_mass, n_stag, S_stag, _ = _build_synthetic_eos_and_state(
         n_stag=n_stag, phi_uniform=1.0
     )
     cap = 0.05
@@ -991,7 +948,7 @@ def test_event_factory_per_cell_mirrors_rootfn():
     ev_pc = _phi_cap_event_factory(
         eos,
         P_stag,
-        volume,
+        cell_mass,
         n_stag,
         1.0,
         cap,
@@ -999,7 +956,7 @@ def test_event_factory_per_cell_mirrors_rootfn():
         phi0_per_cell=np.full(n_stag, 1.0),
     )
     ev_global = _phi_cap_event_factory(
-        eos, P_stag, volume, n_stag, 1.0, cap, np.ones(n_stag), phi0_per_cell=None
+        eos, P_stag, cell_mass, n_stag, 1.0, cap, np.ones(n_stag), phi0_per_cell=None
     )
     val_pc = ev_pc(1.0, S_stag)
     val_global = ev_global(1.0, S_stag)
@@ -1014,7 +971,7 @@ def test_event_factory_per_cell_mirrors_rootfn():
 
 @pytest.mark.skipif(
     not _CV_ROOTFN_AVAILABLE,
-    reason='scikits_odes_sundials.cvode.CV_RootFunction unavailable',
+    reason='CVODE unavailable',
 )
 def test_rootfn_temperature_cap_catches_jump_phi_cap_misses():
     """The temperature cap fires on a per-cell |ΔT| even when melt fraction
@@ -1030,7 +987,7 @@ def test_rootfn_temperature_cap_catches_jump_phi_cap_misses():
     n_stag = 8
     eos = MagicMock()
     P_stag = np.linspace(1.0e9, 1.4e11, n_stag)
-    volume = np.full(n_stag, 1.0e18)
+    cell_mass = np.full(n_stag, 4.0e21)
     S_stag = np.full(n_stag, 3000.0)
     T0 = np.full(n_stag, 6000.0)
     eos.temperature.return_value = T0 - 500.0  # 500 K drop, no phi change
@@ -1038,7 +995,7 @@ def test_rootfn_temperature_cap_catches_jump_phi_cap_misses():
     rootfn_T = _PhiCapRootFunction(
         eos=eos,
         P_stag=P_stag,
-        volume=volume,
+        cell_mass=cell_mass,
         n_stag=n_stag,
         phi0_global=0.0,
         cap=0.0,
@@ -1053,7 +1010,7 @@ def test_rootfn_temperature_cap_catches_jump_phi_cap_misses():
     rootfn_off = _PhiCapRootFunction(
         eos=eos,
         P_stag=P_stag,
-        volume=volume,
+        cell_mass=cell_mass,
         n_stag=n_stag,
         phi0_global=0.0,
         cap=0.0,
@@ -1122,7 +1079,7 @@ def test_rootfn_binding_cap_names_temperature_when_it_fires():
     n_stag = 8
     eos = MagicMock()
     P_stag = np.linspace(1.0e9, 1.4e11, n_stag)
-    volume = np.full(n_stag, 1.0e18)
+    cell_mass = np.full(n_stag, 4.0e21)
     S_stag = np.full(n_stag, 3000.0)
     T0 = np.full(n_stag, 6000.0)
     eos.temperature.return_value = T0 - 500.0
@@ -1130,7 +1087,7 @@ def test_rootfn_binding_cap_names_temperature_when_it_fires():
     rootfn = _PhiCapRootFunction(
         eos=eos,
         P_stag=P_stag,
-        volume=volume,
+        cell_mass=cell_mass,
         n_stag=n_stag,
         phi0_global=0.0,
         cap=0.0,
@@ -1178,7 +1135,7 @@ def test_rootfn_binding_cap_resets_to_none_after_exception():
     n_stag = 8
     eos = MagicMock()
     P_stag = np.linspace(1.0e9, 1.4e11, n_stag)
-    volume = np.full(n_stag, 1.0e18)
+    cell_mass = np.full(n_stag, 4.0e21)
     S_stag = np.full(n_stag, 3000.0)
     T0 = np.full(n_stag, 6000.0)
     eos.temperature.return_value = T0 - 500.0
@@ -1186,7 +1143,7 @@ def test_rootfn_binding_cap_resets_to_none_after_exception():
     rootfn = _PhiCapRootFunction(
         eos=eos,
         P_stag=P_stag,
-        volume=volume,
+        cell_mass=cell_mass,
         n_stag=n_stag,
         phi0_global=0.0,
         cap=0.0,
@@ -1248,7 +1205,7 @@ def test_rootfn_binding_cap_picks_tightest_margin_when_all_three_armed():
     n_stag = 8
     eos = MagicMock()
     P_stag = np.linspace(1.0e9, 1.4e11, n_stag)
-    volume = np.full(n_stag, 1.0e18)
+    cell_mass = np.full(n_stag, 4.0e21)
     T0 = np.full(n_stag, 6000.0)
     S0 = np.full(n_stag, 3000.0)
     phi0 = np.full(n_stag, 0.1)
@@ -1259,7 +1216,7 @@ def test_rootfn_binding_cap_picks_tightest_margin_when_all_three_armed():
     rootfn = _PhiCapRootFunction(
         eos=eos,
         P_stag=P_stag,
-        volume=volume,
+        cell_mass=cell_mass,
         n_stag=n_stag,
         phi0_global=0.1,
         cap=0.5,

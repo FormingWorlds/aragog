@@ -1,9 +1,10 @@
 """CVODE solver with JAX RHS and analytic Jacobian (option Z).
 
 Combines the existing JAX physics RHS (``aragog.jax.solver.dSdt``)
-with SUNDIALS CVODE via scikits.odes. The Jacobian is computed
-analytically via ``jax.jacrev`` instead of CVODE's default finite-
-difference approximation.
+with SUNDIALS CVODE via sundials4py. JAX derives the Jacobian from
+the RHS instead of CVODE's default finite-difference approximation:
+from a few forward products where a rate depends on few states
+(``_local_support``), else from ``jax.jacrev``.
 
 Benefits over pure scipy/CVODE (numpy RHS):
 - JIT-compiled RHS via XLA: 2-5x faster per RHS call typically
@@ -38,22 +39,31 @@ from __future__ import annotations
 
 import functools
 import logging
+import sys
 from typing import Any, Callable
 
 import numpy as np
+from scipy.constants import Julian_year
 
 from aragog.config.boundary import CORE_BC_MODES
 
 logger = logging.getLogger('fwl.' + __name__)
 
-# Fixed chunk length for batched per-call energy power evaluation.
+# Fixed lengths avoid retracing. With a lid, padded states run serially.
 C: int = 512
+C_LID: int = 64
 
 # The core_bc modes with a JAX RHS, each with its count of state entries after the entropies.
 _JAX_N_EXTRA = {'quasi_steady': 0, 'energy_balance': 1, 'core_module': 2}
 
 # Module-level counters for JIT tracing events.
-_TRACE_COUNTERS = {'rhs': 0, 'jac': 0, 'powers': 0}
+_TRACE_COUNTERS = {'rhs': 0, 'jac': 0, 'dense_jac': 0, 'powers': 0}
+
+# Largest miss of the check, as a fraction of the largest entry of the row. Above the round-off
+# of the products, except where the temperature tables are flat in entropy.
+JAC_CHECK_TOL: float = 3e-6
+# Smallest limit, also for a row of zeros. Over 4000 yr it adds 1.3e-19 to the Newton matrix.
+JAC_CHECK_FLOOR_PER_SECOND: float = 1e-30
 
 
 class UnsupportedCoreBCError(ValueError):
@@ -126,8 +136,17 @@ _BUDGET_CONSTANTS = frozenset(
         ('melting_curve', 't_m2'),
         ('profiles', 'alpha'),
         ('profiles', 'c_p'),
+        ('outer_floor',),
     }
 )
+
+
+@functools.cache
+def _budget_constants() -> frozenset:
+    """``_BUDGET_CONSTANTS`` and the partition and expansivity leaf of each alloy element."""
+    from aragog.core.alloy import ELEMENTS  # here: importing the solver loads no core module
+
+    return _BUDGET_CONSTANTS | {(f'{k}_{el}',) for k in ('D', 'beta') for el in ELEMENTS}
 
 
 def _is_constant(path) -> bool:
@@ -136,7 +155,7 @@ def _is_constant(path) -> bool:
     constants."""
     part = path[0].idx
     if part == 3:
-        return tuple(getattr(k, 'name', None) for k in path[1:]) in _BUDGET_CONSTANTS
+        return tuple(getattr(k, 'name', None) for k in path[1:]) in _budget_constants()
     return part in (1, 2)
 
 
@@ -146,12 +165,19 @@ _FORMS: set = set()
 
 
 def clear_jit_cache() -> None:
-    """Drop the compiled CVODE programs, the record of their input forms, the interned static
-    arguments and the trace counters."""
+    """Drop the compiled programs of the CVODE path and of the separation law, the record of their
+    input forms, the interned static arguments and the trace counters."""
+    _clear_cvode_programs()
+    phase = sys.modules.get('aragog.jax.phase')  # not imported: nothing to drop
+    for program in phase.SEPARATION_PROGRAMS if phase else ():
+        program.clear_cache()
+
+
+def _clear_cvode_programs() -> None:
+    """:func:`clear_jit_cache` without the programs of the separation law."""
     if _programs.cache_info().currsize:
         for program in _programs():
             program.clear_cache()
-    _programs.cache_clear()
     _FORMS.clear()
     _HELD.clear()
     for key in _TRACE_COUNTERS:
@@ -164,11 +190,13 @@ def _bound_forms(core_bc_mode, use_radio, data, consts) -> None:
 
     Notes
     -----
-    The bound covers the 4 CVODE programs of ``_programs`` (RHS, Jacobian, powers, lid weight),
-    by the count of input forms. It counts builds: a factory built before a clear and called
-    again compiles once more, and its static arguments then match those of a later equal build
-    by value, not identity. Outside the bound:
+    The bound covers the 5 CVODE programs of ``_programs``, by the count of input forms. It counts
+    builds: a factory built before a clear and called again compiles once more, and its static
+    arguments then match those of a later equal build by value, not identity. Outside the bound:
 
+    - the programs of ``aragog.jax.phase.SEPARATION_PROGRAMS``: 1 of each per shape of the mesh
+      and of the tables and per value of the static fields of the 3 inputs, such as
+      the EOS grid axes, the solid rheology and ``matprop_smooth_width``;
     - the budget programs of ``aragog.core.budget``: their batch calls are padded to a power-of-2
       length, so they compile once per length class and budget form; a tabulated core whose grid
       length follows ``r_cmb`` is a new budget form, so it compiles them again at each structure
@@ -196,7 +224,7 @@ def _bound_forms(core_bc_mode, use_radio, data, consts) -> None:
         return
     if len(_FORMS) >= MAX_FORMS:
         logger.debug('JAX CVODE programs: %d input forms held, clearing them', len(_FORMS))
-        clear_jit_cache()
+        _clear_cvode_programs()
     _FORMS.add(form)
 
 
@@ -252,14 +280,160 @@ def _rhs_program(core_bc_mode, use_radio, held, layout, t_nd, y_nd, *leaves):
     return _flat_core(core_bc_mode, use_radio, held, layout, t_nd, y_nd, leaves)
 
 
-def _jac_program(core_bc_mode, use_radio, held, layout, t_nd, y_nd, *leaves):
-    _TRACE_COUNTERS['jac'] += 1
+def _dense_jac_program(core_bc_mode, use_radio, held, layout, t_nd, y_nd, *leaves):
+    _TRACE_COUNTERS['dense_jac'] += 1
     return _flat_core(core_bc_mode, use_radio, held, layout, t_nd, y_nd, leaves)
 
 
-def _powers_program(core_bc_mode, use_radio, t_chunk, Y_chunk, data, aux, consts):
+def _is_local(n_cells, lid_params, shell, phase_params) -> bool:
+    """Whether each rate depends only on the states of ``_local_support``. The sub-grid lid, the
+    shell of a stratified core and the lid stress law of the solid rheology couple many cells."""
+    rheology = getattr(phase_params, 'rheology', None)
+    lid_stress = getattr(rheology, 'enabled', False) and rheology.stress_closure_mode == 'lid'
+    return n_cells >= 3 and lid_params is None and shell is None and not lid_stress
+
+
+def _local_support(core_bc_mode, size):
+    """The Jacobian entries that can differ from 0, and groups of states that share no rate.
+
+    A cell exchanges heat through its 2 faces, so its rate depends on itself and its 2
+    neighbours. Number cells from the base. The basal rates, those of cell 0 and of the core
+    states, use cells 0 and 1 and the core states, so the CMB slope can share group 2 with
+    cell 2. In core_module they can also depend on the top cell via the critical Rayleigh
+    number. Give that cell and the core temperature separate groups.
+
+    Parameters
+    ----------
+    core_bc_mode : str
+        A mode of ``_JAX_N_EXTRA``.
+    size : int
+        Number of states, at least 3 cells and the extra states of the mode.
+
+    Returns
+    -------
+    rows, columns : ndarray of int
+        Rate and state of each entry.
+    group : ndarray of int, shape (size,)
+        Group of each state. No rate depends on 2 states of a group, so 1 forward product gives
+        all their columns (Gebremedhin et al. 2008, doi:10.1007/978-3-540-68942-3_29, sect. 3).
+    """
+    n = size - _JAX_N_EXTRA[core_bc_mode]
+    core = list(range(n, size))
+    top = [n - 1] if core_bc_mode == 'core_module' else []
+    row, column = np.indices((size, size))
+    depends = (abs(row - column) <= 1) & (row < n) & (column < n)
+    depends[np.ix_([0, *core], [0, 1, *top, *core])] = True
+    group = np.arange(size) % 3
+    group[top] = 3
+    group[core] = [2, 4][: len(core)]
+    assert all(depends[:, group == k].sum(axis=1).max() <= 1 for k in set(group))
+    return *np.nonzero(depends), group
+
+
+def _jac_program(core_bc_mode, use_radio, held, layout, floor, t_nd, y_nd, probe, *leaves):
+    """Jacobian of the rates that ``_is_local`` accepts, with a check along the vector ``probe``.
+
+    Returns
+    -------
+    jac : Array, shape (size, size)
+        The nondimensional Jacobian from 1 forward product per group of ``_local_support``.
+    miss, limit : Array, shape (size,)
+        Per rate ``|jac @ probe - D_probe f|``, with the derivative of the full rates, and the
+        value that it must not exceed.
+    """
+    import jax
+    import jax.numpy as jnp
+
+    _TRACE_COUNTERS['jac'] += 1
+
+    def product(vector):
+        def rates(y):
+            return _flat_core(core_bc_mode, use_radio, held, layout, t_nd, y, leaves)
+
+        return jax.jvp(rates, (y_nd,), (vector,))[1]
+
+    rows, columns, group = _local_support(core_bc_mode, y_nd.size)
+    seeds = (group == np.arange(group.max() + 1)[:, None]).astype(float)
+    products = jax.vmap(product)(jnp.vstack([seeds, probe]))
+    jac = jnp.zeros((y_nd.size, y_nd.size))
+    jac = jac.at[rows, columns].set(products[group[columns], rows])
+    largest = jnp.abs(jac).max(axis=1)
+    limit = jnp.maximum(JAC_CHECK_TOL * largest, floor)
+    return jac, jnp.abs(jac @ probe - products[-1]), limit
+
+
+def _jacobian_probe(rng, size):
+    """Draw a dimensionless direction with entries at least 1/size apart.
+
+    Use the middle half of each equal interval of [-1, 1]. In the interval centred on
+    zero, use either edge of that half so every entry has magnitude at least 0.5/size.
+    """
+    probe = 2 * np.arange(size) + 1 - size + rng.uniform(-0.5, 0.5, size)
+    if size % 2:
+        probe[size // 2] = np.copysign(0.5, probe[size // 2])
+    rng.shuffle(probe)
+    return probe / size
+
+
+def _jacobian_form(run, local_jit, dense_jit, size, info):
+    """``jacobian(t, y)`` of a factory: the local form while its check holds, else the dense one.
+
+    A finite discrepancy above the limit selects the dense form for this and all later calls
+    of this factory. A non-finite input or discrepancy selects it for this call alone.
+    """
+    rng = np.random.default_rng(0)
+
+    def jacobian(t, y):
+        if info['local_jac'] and np.isfinite(t) and np.isfinite(y).all():
+            probe = _jacobian_probe(rng, size)
+            jac, miss, limit = map(np.asarray, run('jac', local_jit, t, y, probe))
+            finite = np.isfinite(miss).all() and np.isfinite(limit).all()
+            if finite and (miss <= limit).all():
+                return jac
+            if finite:
+                info['local_jac'] = False
+                row = int(np.argmax(miss - limit))
+                logger.warning(
+                    'JAX Jacobian: check failed for rate %d of %d (%.1e, limit %.1e). '
+                    'Check for a distant state. This factory will use the dense Jacobian.',
+                    row, size, miss[row], limit[row],
+                )  # fmt: skip
+        return run('dense_jac', dense_jit, t, y)
+
+    return jacobian
+
+
+def _over_states(node, t_chunk, Y_chunk, lid):
+    """``node(t, y)`` at each state of a chunk, the columns of ``Y_chunk``.
+
+    With the lid the states run one after the other. Under ``vmap`` the ``lax.cond`` of the lid
+    is a selection, so both sides run and each state gets its own copy of the EOS tables, and
+    the sums over the lid profile of all states are in memory at once.
+    """
     import jax
 
+    if lid:
+        return jax.lax.map(lambda state: node(*state), (t_chunk, Y_chunk.T))
+    return jax.vmap(node, in_axes=(0, 1))(t_chunk, Y_chunk)
+
+
+def _in_chunks(program, size, t, Y):
+    """Evaluate nonempty batches, repeat the last state for padding and trim the result.
+
+    Convert each result on the host before dispatching the next chunk so a failed
+    transfer raises at the chunk that produced it.
+    """
+    n = t.size
+    pad = -n % size
+    t = np.pad(t, (0, pad), mode='edge')
+    Y = np.pad(Y, ((0, 0), (0, pad)), mode='edge')
+    chunks = []
+    for k in range(0, t.size, size):
+        chunks.append(np.asarray(program(t[k : k + size], Y[:, k : k + size])))
+    return np.concatenate(chunks)[:n]
+
+
+def _powers_program(core_bc_mode, use_radio, t_chunk, Y_chunk, data, aux, consts):
     from aragog.jax import solver as js
 
     _TRACE_COUNTERS['powers'] += 1
@@ -269,12 +443,11 @@ def _powers_program(core_bc_mode, use_radio, t_chunk, Y_chunk, data, aux, consts
         args_tuple = _args_from_data(data, phase_params, eos_jax, use_radio, budget)
         return js.step_powers(t_phys, y_phys, args_tuple, core_bc_mode, aux)
 
-    return jax.vmap(_eval_node, in_axes=(0, 1))(t_chunk, Y_chunk)
+    boundary_params = data[1]
+    return _over_states(_eval_node, t_chunk, Y_chunk, lid=boundary_params.lid is not None)
 
 
 def _lid_weight_program(core_bc_mode, use_radio, t_chunk, Y_chunk, data, consts):
-    import jax
-
     from aragog.jax import solver as js
 
     phase_params, eos_jax, budget = consts
@@ -283,21 +456,24 @@ def _lid_weight_program(core_bc_mode, use_radio, t_chunk, Y_chunk, data, consts)
         args_tuple = _args_from_data(data, phase_params, eos_jax, use_radio, budget)
         return js.lid_weight(t_phys, y_phys, args_tuple, core_bc_mode)
 
-    return jax.vmap(_eval_node, in_axes=(0, 1))(t_chunk, Y_chunk)
+    return _over_states(_eval_node, t_chunk, Y_chunk, lid=True)
 
 
 @functools.cache
 def _programs():
-    """The RHS, Jacobian, step-power and lid-weight programs, with the core_bc mode and the
-    radiogenic switch static. The RHS and Jacobian also take as static arguments the by-value
-    holder of the constant leaves (the phase parameters, the EOS tables and the budget config
-    constants) and the layout (treedef and mask), and every other leaf flat; the step-power
-    and lid-weight programs take all inputs as traced arguments."""
+    """The RHS, local Jacobian, dense Jacobian, step-power and lid-weight programs, with the
+    core_bc mode and the radiogenic switch static. JAX compiles a program at its first call, so a
+    run on the local Jacobian never compiles the reverse-mode dense one. The RHS and both
+    Jacobians also take as static arguments the by-value holder of the constant leaves (the phase
+    parameters, the EOS tables and the budget config constants) and the layout (treedef and mask),
+    and every other leaf flat; the step-power and lid-weight programs take all inputs as traced
+    arguments."""
     import jax
 
     return (
         jax.jit(_rhs_program, static_argnums=(0, 1, 2, 3)),
-        jax.jit(jax.jacrev(_jac_program, argnums=5), static_argnums=(0, 1, 2, 3)),
+        jax.jit(_jac_program, static_argnums=(0, 1, 2, 3)),
+        jax.jit(jax.jacrev(_dense_jac_program, argnums=5), static_argnums=(0, 1, 2, 3)),
         jax.jit(_powers_program, static_argnums=(0, 1)),
         jax.jit(_lid_weight_program, static_argnums=(0, 1)),
     )
@@ -404,11 +580,11 @@ def build_jax_rhs_and_jacobian(
     Returns
     -------
     rhs_fn : callable
-        scikits.odes RHS signature ``rhs_fn(t_nd, y_nd, ydot_nd) -> int``.
+        Aragog RHS signature ``rhs_fn(t_nd, y_nd, ydot_nd) -> int``.
         Carries ``step_powers(t_nodes, Y_nodes, aux) -> ndarray (n, 7)``
         for batched per-call energy power evaluation in physical units.
     jacfn : callable
-        scikits.odes Jacobian signature
+        Aragog Jacobian signature
         ``jacfn(t_nd, y_nd, fy_nd, J, user_data=None) -> int``.
         Fills ``J`` in-place with the nondim Jacobian matrix.
     info : dict
@@ -436,7 +612,7 @@ def build_jax_rhs_and_jacobian(
     The RHS and Jacobian programs compile once per input form: the mode, the radiogenic
     switch, the shape and dtype of each traced leaf, and the values of the compile-time
     constants. Those are every leaf of ``phase_params`` and of ``eos_jax``, the budget leaves
-    named in ``_BUDGET_CONSTANTS``, and every static field of the inputs, which the treedef
+    named by ``_budget_constants``, and every static field of the inputs, which the treedef
     holds: the EOS pressure and entropy grid axes, the boundary condition types and
     ``param_utbl``, the mesh flag ``top_limited``, the static phase fields
     ``matprop_smooth_width`` and ``rheology``, and the non-array budget attributes. The mesh
@@ -545,6 +721,11 @@ def build_jax_rhs_and_jacobian(
         radio_arrays = checked if checked[0].size > 0 else ()
     use_radio = bool(radio_arrays)
 
+    if phase_params is not None:  # None: a caller that checks only the shapes
+        from aragog.jax.phase import with_separation_peak
+
+        mesh_arrays = with_separation_peak(mesh_arrays, eos_jax, phase_params)
+
     data = (
         mesh_arrays,
         boundary_params,
@@ -579,7 +760,7 @@ def build_jax_rhs_and_jacobian(
     mask = tuple(_is_constant(p) for p, _ in paths)
     held = _ByValue(tuple(x for (_, x), m in zip(paths, mask, strict=True) if m))
     _bound_forms(core_bc_mode, use_radio, data, (held, consts))
-    rhs_program, jac_program, powers_program, weights_program = _programs()
+    rhs_program, jac_program, dense_program, powers_program, weights_program = _programs()
 
     # flattened once per build, on the device from the first call on, not at every call
     leaves = [x for (_, x), m in zip(paths, mask, strict=True) if not m]
@@ -588,14 +769,27 @@ def build_jax_rhs_and_jacobian(
     static_args = _HELD.setdefault(static_args, static_args)
 
     rhs_jit = functools.partial(rhs_program, *static_args)
-    jac_jit = functools.partial(jac_program, *static_args)
+    # per unit of nondimensional time; scales.t_ref is in years
+    floor = np.float64(JAC_CHECK_FLOOR_PER_SECOND * Julian_year * scales.t_ref)
+    jac_jit = functools.partial(jac_program, *static_args, floor)
+    dense_jit = functools.partial(dense_program, *static_args)
 
-    def first_call(kind, label, program, t_nd, y_nd):
-        """Put the traced leaves on the device, run ``program`` once and log whether it
-        compiled a program or reused one."""
-        leaves[:] = [jnp.asarray(x) for x in leaves]
+    labels = {'rhs': 'RHS', 'jac': 'Jacobian', 'dense_jac': 'dense Jacobian'}
+    on_device = False
+
+    def run(kind, program, *state):
+        """Run ``program``. Its first call puts the traced leaves on the device and logs whether
+        it compiled a program or reused one."""
+        nonlocal on_device
+        label = labels.get(kind)
+        if label is None:
+            return program(*state, *leaves)
+        if not on_device:
+            leaves[:] = [jnp.asarray(x) for x in leaves]
+            on_device = True
         before = _TRACE_COUNTERS[kind]
-        out = program(t_nd, y_nd, *leaves)
+        out = program(*state, *leaves)
+        del labels[kind]
         compiled = _TRACE_COUNTERS[kind] > before
         how = 'compiled for new inputs' if compiled else 'reused'
         logger.log(
@@ -608,21 +802,21 @@ def build_jax_rhs_and_jacobian(
 
     info = {
         'lid': lid_params is not None,
+        'local_jac': _is_local(heating_np.size, lid_params, shell, phase_params),
         'rhs_calls': 0,
         'jac_calls': 0,
         'first_rhs_compile_done': False,
         'first_jac_compile_done': False,
     }
 
+    jacobian = _jacobian_form(run, jac_jit, dense_jit, expected_size, info)
+
     def rhs_fn(t_nd, y_nd, ydot_nd):
-        """scikits.odes RHS function: fills ydot in-place."""
+        """Aragog RHS function: fills ydot in-place."""
         try:
-            t, y = float(t_nd), jnp.asarray(y_nd)
-            if info['first_rhs_compile_done']:
-                ydot_nd[:] = np.asarray(rhs_jit(t, y, *leaves))
-            else:
-                ydot_nd[:] = np.asarray(first_call('rhs', 'RHS', rhs_jit, t, y))
-                info['first_rhs_compile_done'] = True
+            y = jnp.asarray(y_nd, dtype=jnp.float64)
+            ydot_nd[:] = np.asarray(run('rhs', rhs_jit, float(t_nd), y))
+            info['first_rhs_compile_done'] = True
             info['rhs_calls'] += 1
             return 0
         except Exception as exc:
@@ -630,18 +824,15 @@ def build_jax_rhs_and_jacobian(
             return 1
 
     def jacfn(t_nd, y_nd, fy_nd, J, user_data=None):
-        """scikits.odes Jacobian function: fills J in-place."""
+        """Aragog Jacobian function: fills J in-place."""
         try:
-            t, y = float(t_nd), jnp.asarray(y_nd)
-            if info['first_jac_compile_done']:
-                J[...] = np.asarray(jac_jit(t, y, *leaves))
-            else:
-                J[...] = np.asarray(first_call('jac', 'Jacobian', jac_jit, t, y))
-                info['first_jac_compile_done'] = True
+            y = jnp.asarray(y_nd, dtype=jnp.float64)
+            J[...] = np.asarray(jacobian(float(t_nd), y))
+            info['first_jac_compile_done'] = True
             info['jac_calls'] += 1
             return 0
         except Exception as exc:
-            logger.error('JAX Jacobian failed: %s; CVODE will fall back to FD', exc)
+            logger.error('JAX Jacobian failed: %s', exc)
             return 1
 
     from aragog.jax.solver import _PARTS_REGISTRY
@@ -659,7 +850,7 @@ def build_jax_rhs_and_jacobian(
                 State at evaluation nodes in physical units (entropy [J/kg/K],
                 plus the extra slots of energy_balance and core_module).
             aux : StepPowersAux
-                Per-solve geometry and mass structure.
+                Boundary areas.
 
             Returns
             -------
@@ -690,22 +881,10 @@ def build_jax_rhs_and_jacobian(
             if n == 0:
                 return np.empty((0, 7), dtype=np.float64)
 
-            pad_len = -n % C
-            t_pad = np.pad(t_arr, (0, pad_len), mode='edge')
-            Y_pad = np.pad(Y_arr, ((0, 0), (0, pad_len)), mode='edge')
-            chunks = [
-                powers_program(
-                    core_bc_mode,
-                    use_radio,
-                    t_pad[k : k + C],
-                    Y_pad[:, k : k + C],
-                    data,
-                    aux,
-                    consts,
-                )
-                for k in range(0, t_pad.size, C)
-            ]
-            return np.concatenate(chunks)[:n]
+            def program(t, Y):
+                return powers_program(core_bc_mode, use_radio, t, Y, data, aux, consts)
+
+            return _in_chunks(program, C if lid_params is None else C_LID, t_arr, Y_arr)
 
         rhs_fn.step_powers = step_powers
 
@@ -721,23 +900,11 @@ def build_jax_rhs_and_jacobian(
                     )
                 if t_arr.size == 0:
                     return np.empty(0, dtype=np.float64)
-                pad_len = -t_arr.size % C
-                t_pad = np.pad(t_arr, (0, pad_len), mode='edge')
-                Y_pad = np.pad(Y_arr, ((0, 0), (0, pad_len)), mode='edge')
-                chunks = [
-                    np.asarray(
-                        weights_program(
-                            core_bc_mode,
-                            use_radio,
-                            t_pad[k : k + C],
-                            Y_pad[:, k : k + C],
-                            data,
-                            consts,
-                        )
-                    )
-                    for k in range(0, t_pad.size, C)
-                ]
-                return np.concatenate(chunks)[: t_arr.size]
+
+                def program(t, Y):
+                    return weights_program(core_bc_mode, use_radio, t, Y, data, consts)
+
+                return _in_chunks(program, C_LID, t_arr, Y_arr)
 
             rhs_fn.lid_weights = lid_weights
 

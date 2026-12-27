@@ -173,6 +173,8 @@ class _CapturingCVODE:
 
         return _Sol()
 
+    num_steps = 0
+
     def get_info(self):
         return {}
 
@@ -184,8 +186,8 @@ def _run_capture(*, max_steps, with_jacfn):
     the option-Z path by supplying an analytic Jacobian callback.
     """
     captured: dict = {}
-    real_cvode = es._scikits_cvode
-    es._scikits_cvode = _CapturingCVODE(captured)
+    real_cvode = es._cvode
+    es._cvode = _CapturingCVODE(captured)
     try:
         solver = EntropySolver.__new__(EntropySolver)
         solver._core_bc = 'quasi_steady'
@@ -206,7 +208,7 @@ def _run_capture(*, max_steps, with_jacfn):
             kwargs['cvode_jacfn'] = lambda t, y, fy, J, user_data=None: 0
         solver._solve_cvode(**kwargs)
     finally:
-        es._scikits_cvode = real_cvode
+        es._cvode = real_cvode
     return captured
 
 

@@ -86,6 +86,8 @@ def _build_state(
     mesh.basic.mass_radii = r_basic
     mesh.staggered.mass_radii = r_stag
     mesh.dxidr = np.ones_like(r_basic)
+    mesh.staggered_effective_density = np.full(r_stag.size, 4000.0)
+    mesh.silicate_fraction = np.ones(r_stag.size)
 
     def quantity_at_basic_nodes(q):
         q = np.asarray(q).flatten()
@@ -157,7 +159,8 @@ def test_negative_eddy_diff_thermal_uses_constant_kappa(caplog):
 
     ed = state.eddy_diffusivity
     np.testing.assert_allclose(ed, K_const, rtol=1e-12, atol=0.0)
-    # Chemical kappa: same convention.
+    # Chemical kappa: same convention; the profile is unstable (u far below -28), so the switch
+    # weight 1 / (1 + e^u) is 1 to round-off at the default width.
     kc = state._kappac
     np.testing.assert_allclose(kc, K_const, rtol=1e-12, atol=0.0)
 

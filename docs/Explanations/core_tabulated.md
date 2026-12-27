@@ -91,11 +91,12 @@ The constant $\Delta s$ lies 10.5 % above the ab initio 1.05 $k_B$ per atom at 3
 - The grid holds at most 2,000,000 cells, nodes times temperatures; make `core_t_cmb_step` larger for a larger grid.
 - An isentrope that misses $s_c$ by more than a relative $10^{-6}$ stops the build with an error that names where: between the grid temperatures (make `core_t_cmb_step` smaller), between the radial nodes (give the core arrays more nodes), or inside the grid cells (either).
 - `stratification = true` and `capacity_mode = "legacy"` are refused: the heat content of a stratified core depends on the CMB heat flow, not on $T_\text{cmb}$ alone.
+- An `adiabat_mode` other than `"exact"`, `adiabat_exponent` and `adiabat_pressure_shift` are refused by name: the table sets the adiabat.
 - The dynamo diagnostics, the entropy margin and the field strength, are not computed on this path. Their entropy budget (`CoreEntropyBudget`) takes a constant $\alpha$ and $c_p$ and refuses a tabulated profile.
 
 ## Limits of the model
 
-- The Gaussian profile keys are accepted and unused ([parameters](core_bc.md#parameters)). The secular heat capacity comes from `core_cp_override` (840 J kg$^{-1}$ K$^{-1}$ by default) and the isentrope shape from the PALEOS $c_p$, so the two are not from one EOS.
+- The Gaussian profile keys that the path does not refuse are accepted and unused, except `m_core`, which must match the mass of the core arrays ([parameters](core_bc.md#parameters)). The secular heat capacity comes from `core_cp_override` (840 J kg$^{-1}$ K$^{-1}$ by default) and the isentrope shape from the PALEOS $c_p$, so the two are not from one EOS.
 - The liquid of the PALEOS table is calibrated between 8000 and 14,000 K and between 50 and 1300 GPa (Attia et al. (2026), p. 5). The `CoreModule` diagnostic `core_eos_outside_calibration` gives the core mass fraction outside this window; the run continues.
 - The isentrope is that of pure liquid iron, also for a density with light elements.
 - The profile reads only `r`, `m`, `P`, `rho` and `g` of the core arrays, not `phase` or `M_ic`. It takes the density as given, solid or liquid, and finds its own inner-core boundary where the liquid isentrope meets the melting curve.

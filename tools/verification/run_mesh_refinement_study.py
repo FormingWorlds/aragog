@@ -245,7 +245,8 @@ def main(argv=None) -> None:
     text = (
         '{\n'
         + ',\n'.join(
-            f'{json.dumps(k)}: {json.dumps(v, separators=(",", ":"))}' for k, v in res.items()
+            f'{json.dumps(k)}: {json.dumps(v, allow_nan=False, separators=(",", ":"))}'
+            for k, v in res.items()
         )
         + '\n}\n'
     )

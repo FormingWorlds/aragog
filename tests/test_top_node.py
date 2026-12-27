@@ -1,4 +1,5 @@
-"""The top basic node: linear extrapolation and the limited node, monotone in the top cell."""
+"""The surface node: linear below the top cell, the top cell above a stable layer, and the limited
+node near the lower table edge, monotone in the top cell."""
 
 from __future__ import annotations
 
@@ -49,15 +50,15 @@ def _linear(S, r):
     return (1 + r / 2) * S[-1] - r / 2 * S[-2]
 
 
-def _ref(S, r, lo=-np.inf, hi=np.inf):
+def _ref(S, r, lo=-np.inf):
     """The limited node from its definition, computed here independently of the function."""
     D = 0.5 * r * (S[-1] - S[-2])
-    if D == 0.0:
+    if D >= 0.0:
         return S[-1]
-    a, b = abs(D), C * max((S[-1] - lo) if D < 0 else (hi - S[-1]), 0.0)
+    a, b = -D, C * max(S[-1] - lo, 0.0)
     h = max(a, b)  # scaled so a^p and b^p do not underflow
     M = a if np.isinf(b) else (a / h) * b / ((a / h) ** P + (b / h) ** P) ** (1 / P)
-    return S[-1] + np.sign(D) * M
+    return S[-1] - M
 
 
 @st.composite
@@ -156,10 +157,8 @@ def test_the_toml_reader_takes_the_limited_node_and_refuses_it_on_the_gradient_c
 @example(state=(np.array([2500.0, 2000.0, 100.0]), 1.0, 100.0, 3000.0))  # top cell at S_min
 @example(state=(np.array([150.0, 200.0, 3000.0]), 1.0, 100.0, 3000.0))  # top cell at S_max
 def test_the_node_is_the_smooth_minimum_of_the_half_step_and_half_the_edge_distance(state):
-    S, r, lo, hi = state
-    assert top_node_entropy(S, r, lo, hi) == pytest.approx(
-        _ref(S, r, lo, hi), rel=1e-12, abs=1e-9
-    )
+    S, r, lo, _ = state
+    assert top_node_entropy(S, r, lo) == pytest.approx(_ref(S, r, lo), rel=1e-12, abs=1e-9)
 
 
 def test_a_cold_top_cell_takes_the_value_of_the_definition():
@@ -167,34 +166,32 @@ def test_a_cold_top_cell_takes_the_value_of_the_definition():
     so the node is 400 - 300 * 150 / (300^4 + 150^4)^(1/4)."""
     S = np.array([1300.0, 1000.0, 400.0])
     want = 400.0 - 45000.0 / 8.60625e9**0.25
-    assert top_node_entropy(S, 1.0, 100.0, 3000.0) == pytest.approx(want, rel=1e-14)
+    assert top_node_entropy(S, 1.0, 100.0) == pytest.approx(want, rel=1e-14)
     assert 252.2 < want < 252.3
 
 
 @given(state=_table_states())
-def test_with_the_top_cell_in_the_table_the_node_keeps_half_its_distance_to_each_edge(state):
+def test_with_the_top_cell_in_the_table_the_node_keeps_half_its_distance_to_the_edge(state):
     S, r, lo, hi = state
-    node, tol = top_node_entropy(S, r, lo, hi), 1e-9 * (abs(lo) + abs(hi))
-    assert lo + (1 - C) * (S[-1] - lo) - tol <= node <= hi - (1 - C) * (hi - S[-1]) + tol
+    node, tol = top_node_entropy(S, r, lo), 1e-9 * (abs(lo) + abs(hi))
+    assert lo + (1 - C) * (S[-1] - lo) - tol <= node <= S[-1] + tol <= hi + 2 * tol
 
 
-@given(s=st.tuples(_S, _S, _S), r=_R, lo=_S, span=st.floats(0.0, 30000.0))
-def test_the_node_lies_between_the_top_cell_and_the_linear_node(s, r, lo, span):
+@given(s=st.tuples(_S, _S, _S), r=_R, lo=_S)
+def test_the_node_lies_between_the_linear_node_and_the_top_cell(s, r, lo):
     S = np.array(s)
-    node, lin = top_node_entropy(S, r, lo, lo + span), _linear(S, r)
-    assert min(S[-1], lin) - 1e-9 <= node <= max(S[-1], lin) + 1e-9
+    node, lin = top_node_entropy(S, r, lo), _linear(S, r)
+    assert min(S[-1], lin) - 1e-9 <= node <= S[-1] + 1e-9
 
 
-def _slopes(S, r, lo, hi, h=1e-3):
+def _slopes(S, r, lo, h=1e-3):
     """Central differences of the node in the top cell and in the cell below it."""
     out = []
     for i in (-1, -2):
         up, dn = S.copy(), S.copy()
         up[i] += h
         dn[i] -= h
-        out.append(
-            (top_node_entropy(up, r, lo, hi) - top_node_entropy(dn, r, lo, hi)) / (2 * h)
-        )
+        out.append((top_node_entropy(up, r, lo) - top_node_entropy(dn, r, lo)) / (2 * h))
     return out
 
 
@@ -203,25 +200,18 @@ def _slopes(S, r, lo, hi, h=1e-3):
 @example(state=(np.array([1106.1, 1806.1, 455.7]), 1.0, 106.1, 3000.0))
 def test_the_node_rises_with_the_top_cell_and_falls_with_the_cell_below(state):
     """d node / d S_N >= 1 - C and -r/2 <= d node / d S_N-1 <= 0 inside the table."""
-    S, r, lo, hi = state
-    d_top, d_below = _slopes(S, r, lo, hi)
+    S, r, lo, _ = state
+    d_top, d_below = _slopes(S, r, lo)
     assert d_top >= 1 - C - 1e-5
     assert -r / 2 - 1e-5 <= d_below <= 1e-5
 
 
-@pytest.mark.parametrize('edge', ['S_min', 'S_max'])
-def test_at_a_table_edge_the_slope_is_one_outside_and_one_minus_c_inside(edge):
-    """The node is the top cell outside the table and keeps 1 - C of the distance inside."""
-    lo, hi, h = 100.0, 3000.0, 1e-3
-    S = (
-        np.array([lo + 2500.0, lo + 2000.0, lo])
-        if edge == 'S_min'
-        else np.array([hi - 2500.0, hi - 2000.0, hi])
-    )
-    sgn = 1.0 if edge == 'S_min' else -1.0
-    node = lambda x: top_node_entropy(np.array([*S[:2], S[2] + sgn * x]), 1.0, lo, hi)  # noqa: E731
-    assert (node(0.0) - node(-h)) / (sgn * h) == pytest.approx(1.0, rel=1e-9)
-    assert (node(h) - node(0.0)) / (sgn * h) == pytest.approx(1 - C, rel=1e-6)
+def test_at_the_table_edge_the_slope_is_one_outside_and_one_minus_c_inside():
+    """The node is the top cell below the table and keeps 1 - C of the distance inside."""
+    lo, h = 100.0, 1e-3
+    node = lambda x: top_node_entropy(np.array([2600.0, 2100.0, lo + x]), 1.0, lo)  # noqa: E731
+    assert (node(0.0) - node(-h)) / h == pytest.approx(1.0, rel=1e-9)
+    assert (node(h) - node(0.0)) / h == pytest.approx(1 - C, rel=1e-6)
 
 
 @pytest.mark.parametrize(('ratio', 'gap'), [(4.0, 9.742e-4), (2.0, 1.504e-2), (1.0, 0.1591)])
@@ -230,39 +220,28 @@ def test_the_node_returns_to_linear_as_the_edge_moves_away(ratio, gap):
     a = 300.0
     S = np.array([1300.0, 1000.0, 1000.0 - 2 * a])
     lo = S[-1] - ratio * a / C
-    rel = (top_node_entropy(S, 1.0, lo, 1e5) - _linear(S, 1.0)) / a
+    rel = (top_node_entropy(S, 1.0, lo) - _linear(S, 1.0)) / a
     assert rel == pytest.approx(1 - (1 + ratio**-P) ** (-1 / P), rel=1e-12)
     assert rel == pytest.approx(gap, rel=1e-3)
 
 
-@pytest.mark.parametrize('bounds', [(-np.inf, np.inf), (100.0, np.inf), (2e3, np.inf)])
-def test_a_zero_step_on_an_unbounded_side_raises_no_warning(bounds):
+@pytest.mark.parametrize('lo', [-np.inf, 100.0, 2e3])
+def test_a_zero_step_raises_no_warning(lo):
     with warnings.catch_warnings():
         warnings.simplefilter('error')
-        assert top_node_entropy(np.array([1e3, 2e3, 2e3]), 1.0, *bounds) == 2e3
+        assert top_node_entropy(np.array([1e3, 2e3, 2e3]), 1.0, lo) == 2e3
 
 
 @given(s=st.tuples(_S, _S, _S), r=_R)
-def test_an_unbounded_table_gives_the_linear_node(s, r):
+def test_an_unbounded_table_gives_the_linear_node_below_the_top_cell(s, r):
     S = np.array(s)
-    assert top_node_entropy(S, r) == pytest.approx(_linear(S, r), rel=1e-12, abs=1e-9)
+    want = min(S[-1], _linear(S, r))
+    assert top_node_entropy(S, r) == pytest.approx(want, rel=1e-12, abs=1e-9)
 
 
-@pytest.mark.parametrize(
-    ('S', 'side'), [([400.0, 300.0, 50.0], 'below'), ([2700.0, 2800.0, 3050.0], 'above')]
-)
-def test_a_top_cell_outside_the_table_stepping_away_from_it_is_its_own_node(S, side):
-    assert top_node_entropy(np.array(S), 1.0, 100.0, 3000.0) == S[-1]
-
-
-@pytest.mark.parametrize(
-    'S', [[1.0, 20.0, 50.0], [1.0, 4000.0, 3100.0]], ids=['below', 'above']
-)
-def test_a_top_cell_outside_the_table_stepping_into_it_takes_the_far_edge(S):
-    """The half step points into the table, so b is half the distance to the far edge."""
-    S = np.array(S)
-    node = top_node_entropy(S, 1.0, 100.0, 3000.0)
-    assert node == pytest.approx(_ref(S, 1.0, 100.0, 3000.0), rel=1e-12) and node != S[-1]
+@pytest.mark.parametrize('below', [300.0, 50.0, 20.0], ids=['falling', 'flat', 'rising'])
+def test_a_top_cell_below_the_table_is_its_own_node(below):
+    assert top_node_entropy(np.array([400.0, below, 50.0]), 1.0, 100.0) == 50.0
 
 
 def test_the_node_is_continuous_across_a_zero_step():
@@ -270,7 +249,7 @@ def test_the_node_is_continuous_across_a_zero_step():
     half step, on both sides of the zero step and next to S_min."""
     below = 160.0 + 1e-3 * np.arange(-20000, 20001)
     cells = [np.full_like(below, 180.0), below, np.full_like(below, 160.0)]
-    nodes = top_node_entropy(np.vstack(cells), 1.0, 100.0, 3000.0)
+    nodes = top_node_entropy(np.vstack(cells), 1.0, 100.0)
     assert np.max(np.abs(np.diff(nodes))) < 0.6e-3
 
 
@@ -279,7 +258,7 @@ def test_a_non_finite_cell_gives_a_non_finite_node(S, r, bad):
     for i in (1, 2):
         cells = np.array(S)
         cells[i] = bad
-        assert not np.isfinite(top_node_entropy(cells, r, -6000.0, 30000.0))
+        assert not np.isfinite(top_node_entropy(cells, r, -6000.0))
 
 
 @pytest.mark.parametrize(
@@ -288,15 +267,15 @@ def test_a_non_finite_cell_gives_a_non_finite_node(S, r, bad):
 def test_a_non_finite_cell_on_a_bounded_table_gives_nan_without_a_warning(cells):
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter('always')
-        node = top_node_entropy(np.array(cells), 1.0, 100.0, 3000.0)
+        node = top_node_entropy(np.array(cells), 1.0, 100.0)
     assert np.isnan(node)
     assert not [w for w in caught if issubclass(w.category, RuntimeWarning)]
 
 
 def test_two_cells_give_the_node_and_one_cell_is_refused():
-    assert np.isfinite(top_node_entropy(np.array([2000.0, 400.0]), 1.0, 100.0, 3000.0))
+    assert np.isfinite(top_node_entropy(np.array([2000.0, 400.0]), 1.0, 100.0))
     with pytest.raises(ValueError, match='at least 2 cells'):
-        top_node_entropy(np.array([400.0]), 1.0, 100.0, 3000.0)
+        top_node_entropy(np.array([400.0]), 1.0, 100.0)
 
 
 def test_the_jax_node_matches_numpy_and_its_jacobian_matches_differences():
@@ -312,32 +291,31 @@ def test_the_jax_node_matches_numpy_and_its_jacobian_matches_differences():
             rng.uniform(lo + 2.0, hi - 2.0, 400),
         ]
     )
-    f = jax.jit(lambda S: top_node_entropy(S, 1.03, lo, hi, xp=jnp))
+    f = jax.jit(lambda S: top_node_entropy(S, 1.03, lo, xp=jnp))
     jac = jax.jit(jax.jacrev(f))
     for S in cells:
         assert float(f(jnp.asarray(S))) == pytest.approx(
-            top_node_entropy(S, 1.03, lo, hi), rel=1e-13
+            top_node_entropy(S, 1.03, lo), rel=1e-13
         )
         assert np.array(jac(jnp.asarray(S)))[:0:-1] == pytest.approx(
-            _slopes(S, 1.03, lo, hi, h=1e-4), rel=1e-5, abs=1e-6
+            _slopes(S, 1.03, lo, h=1e-4), rel=1e-5, abs=1e-6
         )
-    for b_lo, b_hi in ((lo, hi), (-np.inf, np.inf)):  # a zero step has the linear slopes
-        zero = jax.jacrev(lambda S: top_node_entropy(S, 1.03, b_lo, b_hi, xp=jnp))
+    for edge in (lo, -np.inf):  # a zero step has the slopes of a falling top
+        zero = jax.jacrev(lambda S: top_node_entropy(S, 1.03, edge, xp=jnp))
         assert np.array(zero(jnp.asarray([1e3, 2e3, 2e3]))) == pytest.approx(
             [0.0, -0.515, 1.515]
         )
-    for S in ([0.0, 900.0, 500.0], [0.0, -2000.0, 500.0]):  # exact ties a == b at both edges
-        tie = jax.jacrev(lambda x: top_node_entropy(x, 1.0, 100.0, 3000.0, xp=jnp))
-        fd = _slopes(np.array(S), 1.0, 100.0, 3000.0, h=1e-4)
-        assert np.array(tie(jnp.asarray(S)))[:0:-1] == pytest.approx(fd, rel=1e-5, abs=1e-6)
-    edge = jax.jacrev(lambda x: top_node_entropy(x, 1.0, 100.0, 3000.0, xp=jnp))
-    for S in ([0.0, 500.0, 100.0], [0.0, 2500.0, 3000.0]):  # top cell on the edge it steps to
-        assert float(np.array(edge(jnp.asarray(S)))[-1]) == pytest.approx(1 - C)
-    assert np.isnan(top_node_entropy(np.array([1e3, 2e3, 500.0]), 1.0, np.nan, 3000.0))
+    f = jax.jacrev(lambda x: top_node_entropy(x, 1.0, 100.0, xp=jnp))
+    tie = np.array([0.0, 900.0, 500.0])  # an exact tie a == b
+    fd = _slopes(tie, 1.0, 100.0, h=1e-4)
+    assert np.array(f(jnp.asarray(tie)))[:0:-1] == pytest.approx(fd, rel=1e-5, abs=1e-6)
+    # a top cell on the edge it steps to
+    assert float(f(jnp.asarray([0.0, 500.0, 100.0]))[-1]) == pytest.approx(1 - C)
+    assert np.isnan(top_node_entropy(np.array([1e3, 2e3, 500.0]), 1.0, np.nan))
     for S in ([1e3, 2e3, lo], [lo, lo, lo]):  # top cell at S_min
         assert np.all(np.isfinite(np.array(jac(jnp.asarray(S)))))
     with pytest.raises(ValueError, match='at least 2 cells'):
-        top_node_entropy(jnp.asarray([400.0]), 1.0, lo, hi, xp=jnp)
+        top_node_entropy(jnp.asarray([400.0]), 1.0, lo, xp=jnp)
 
 
 def _limited_mesh(bounds=(100.0, 3000.0)):
@@ -353,25 +331,25 @@ def test_the_mesh_puts_the_limited_node_on_top_of_the_quantity_transform():
     S = np.linspace(2900.0, 200.0, mesh._quantity_transform.shape[1])
     basic, plain = mesh.entropy_at_basic_nodes(S), mesh.quantity_at_basic_nodes(S).ravel()
     assert np.array_equal(basic[:-1], plain[:-1])
-    assert basic[-1] == top_node_entropy(S, mesh.top_ratio, 100.0, 3000.0) != plain[-1]
+    assert basic[-1] == top_node_entropy(S, mesh.top_ratio, 100.0) != plain[-1]
     mesh.top_node = 'linear'
     assert np.array_equal(mesh.entropy_at_basic_nodes(S), plain)
 
 
 def test_the_mesh_refuses_a_node_that_breaks_its_bounds(monkeypatch):
-    """A node outside the table, or not between the top cell and the linear node, stops the
-    call: the check runs on every state the mesh evaluates."""
+    """A limited node outside the table, or not between the top cell and the linear node, stops
+    the call: the check runs on every state the mesh evaluates."""
     mesh = _limited_mesh()
     S = np.linspace(2900.0, 200.0, mesh._quantity_transform.shape[1])
     for bad in (99.0, 210.0):
         monkeypatch.setattr(aragog.mesh, 'top_node_entropy', lambda *a, v=bad, **k: v)
-        with pytest.raises(RuntimeError, match='limited top node'):
+        with pytest.raises(RuntimeError, match='surface node'):
             mesh.entropy_at_basic_nodes(S)
     # the linear node is in the table: only the tolerance
     wide = _limited_mesh((-1e4, 1e4))
     lin = wide.quantity_at_basic_nodes(S).ravel()[-1]
     monkeypatch.setattr(aragog.mesh, 'top_node_entropy', lambda *a, **k: lin * (1 - 1e-10))
-    with pytest.raises(RuntimeError, match='limited top node'):
+    with pytest.raises(RuntimeError, match='surface node'):
         wide.entropy_at_basic_nodes(S)
     monkeypatch.setattr(aragog.mesh, 'top_node_entropy', lambda *a, **k: lin * (1 - 1e-13))
     assert wide.entropy_at_basic_nodes(S)[-1] == lin * (1 - 1e-13)
@@ -474,8 +452,8 @@ def test_the_linear_mode_reads_no_table_range_of_the_eos():
 
 
 def test_the_limited_node_is_the_linear_row_bitwise_where_the_limiter_does_not_act():
-    """Far from the table edges the limited node is the outer row of the quantity transform bit
-    for bit, in numpy and in JAX, so limited and linear runs agree to the last bit there."""
+    """Under a falling top far from the table edge the limited node is the outer row of the
+    quantity transform bit for bit, in numpy and in JAX, as is the node of the linear mode."""
     jax = pytest.importorskip('jax')
     jax.config.update('jax_enable_x64', True)
     from aragog.jax.phase import MeshArrays, entropy_at_basic_nodes
@@ -485,6 +463,7 @@ def test_the_limited_node_is_the_linear_row_bitwise_where_the_limiter_does_not_a
     rng, n = np.random.default_rng(5), mesh._quantity_transform.shape[1]
     for _ in range(500):
         S = rng.uniform(2000.0, 4000.0) + rng.normal(0.0, 1.0, n)
+        S[-1] = min(S[-1], S[-2])
         assert mesh.entropy_at_basic_nodes(S)[-1] == mesh.quantity_at_basic_nodes(S)[-1]
         Sj = jax.numpy.asarray(S)
         assert entropy_at_basic_nodes(arrays, Sj)[-1] == (arrays.quantity_matrix @ Sj)[-1]
@@ -525,6 +504,26 @@ def test_a_top_cell_on_or_next_to_an_edge_keeps_the_node_in_the_table():
     assert bad == 0
 
 
+def test_a_linear_row_a_few_ulp_below_the_edge_is_accepted(monkeypatch):
+    """Rounding of the matrix row can put the node of a flat column on the lower table edge up to
+    4 ulp below that edge: the mesh takes the row as the node, and refuses a row 8 ulp below."""
+    edge = 1234.5
+    mesh = _ratio_mesh((edge, 3999.0))
+    S = np.full(mesh._quantity_transform.shape[1], edge)
+    basic = mesh.quantity_at_basic_nodes(S)
+    monkeypatch.setattr(mesh, 'quantity_at_basic_nodes', lambda _: basic.copy())
+    for ulps in (0, 1, 4):
+        basic[-1] = edge - ulps * np.spacing(edge)
+        try:
+            node = mesh.entropy_at_basic_nodes(S)[-1]
+        except RuntimeError:
+            node = np.nan
+        assert node == basic[-1]
+    basic[-1] = edge - 8 * np.spacing(edge)
+    with pytest.raises(RuntimeError, match='below the table minimum'):
+        mesh.entropy_at_basic_nodes(S)
+
+
 def test_the_limited_node_rises_with_the_top_cell_ulp_by_ulp():
     """With the limiter acting, a rise of the top cell by 1 ulp never lowers the node."""
     mesh = _ratio_mesh((100.0, 3999.123))
@@ -558,30 +557,28 @@ def test_the_mesh_refuses_a_node_outside_the_table_unless_it_is_the_row_by_round
     S[-1], S[-2] = cells
     node = (lambda *a, linear=None, **k: linear) if bad == 'row' else (lambda *a, **k: bad)
     monkeypatch.setattr(aragog.mesh, 'top_node_entropy', node)
-    with pytest.raises(RuntimeError, match='limited top node'):
+    with pytest.raises(RuntimeError, match='surface node'):
         mesh.entropy_at_basic_nodes(S)
 
 
 def test_the_node_falls_at_most_2_ulp_where_the_limiter_starts_to_act():
     """Across the switch from the linear row to S_N + step k (where k leaves 1, near |D|/b =
-    1e-4) at either edge, a rise of the top cell by 1 ulp lowers the node by at most 2 ulp; the
-    largest fall measured is 1 ulp. The node is the linear row exactly where k is 1, else
-    S_N + step k."""
+    1e-4), a rise of the top cell by 1 ulp lowers the node by at most 2 ulp; the largest fall
+    measured is 1 ulp. The node is the linear row exactly where k is 1, else S_N + step k."""
     lo, hi, rng, worst = 100.0, 4000.0, np.random.default_rng(13), 0.0
     p, c = aragog.mesh.TOP_NODE_POWER, aragog.mesh.TOP_NODE_SCALE
 
     def k_is_1(top, other, r):
         D = 0.5 * r * (top - other)
-        q = abs(D) / (c * (hi - top if D > 0 else top - lo))
+        q = abs(D) / (c * (top - lo))
         return (1.0 + q**p) ** (-1.0 / p) == 1.0
 
-    sides = ((hi, (2500.0, 3500.0)), (lo, (600.0, 1600.0)))
-    for r, (edge, spread) in itertools.product((0.3, 0.7316, 0.99564), sides):
+    for r in (0.3, 0.7316, 0.99564):
         mesh = _ratio_mesh((lo, hi), r)
         S = np.full(mesh._quantity_transform.shape[1], 2000.0)
-        for other in rng.uniform(*spread, 10):
+        for other in rng.uniform(600.0, 1600.0, 10):
             S[-2] = other
-            a, b = other + np.sign(edge - other) * 1e-9, 0.5 * (other + edge)
+            a, b = other - 1e-9, 0.5 * (other + lo)
             for _ in range(80):
                 m = 0.5 * (a + b)
                 a, b = (m, b) if k_is_1(m, other, r) else (a, m)
@@ -591,7 +588,7 @@ def test_the_node_falls_at_most_2_ulp_where_the_limiter_starts_to_act():
             for top in tops:
                 S[-1] = top
                 nodes.append(mesh.entropy_at_basic_nodes(S)[-1])
-                want = top_node_entropy(S, r, lo, hi, linear=np.nan)
+                want = top_node_entropy(S, r, lo, linear=np.nan)
                 if k_is_1(top, other, r):
                     want = mesh.quantity_at_basic_nodes(S)[-1]
                 off += nodes[-1] != want
@@ -616,5 +613,5 @@ def test_the_linear_row_is_accepted_up_to_4_ulp_outside_the_table(monkeypatch, u
     try:
         node = mesh.entropy_at_basic_nodes(S)[-1]
     except RuntimeError as e:
-        node = 'refused' if 'limited top node' in str(e) else str(e)
+        node = 'refused' if 'surface node' in str(e) else str(e)
     assert node == (row if accepted else 'refused')

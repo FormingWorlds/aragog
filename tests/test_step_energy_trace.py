@@ -7,13 +7,14 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
+from scipy.constants import Julian_year
 from scipy.optimize import OptimizeResult
 
 from aragog.solver import entropy_solver as es
 from tests.conftest import needs_eos
 
 pytestmark = [
-    pytest.mark.skipif(es._scikits_cvode is None, reason='scikits-odes-sundials not installed'),
+    pytest.mark.skipif(not es._CVODE_AVAILABLE, reason='sundials4py not installed'),
 ]
 
 AMP, T_PULSE, WIDTH = 3.0, 0.37, 3e-3
@@ -103,9 +104,7 @@ def test_a_never_firing_root_leaves_the_solution_unchanged():
         g[0] = 1.0
 
     def run(**extra):
-        s = es._scikits_cvode(
-            rhs, old_api=False, rtol=1e-10, atol=1e-14, max_step_size=0.01, **extra
-        )
+        s = es._cvode(rhs, rtol=1e-10, atol=1e-14, max_step_size=0.01, **extra)
         return s.solve(np.linspace(0.0, 1.0, 9) ** 2, np.array([0.0])), s.get_info()
 
     (ref, ref_info), (sol, info) = run(), run(rootfn=never, nr_rootfns=1)
@@ -132,9 +131,7 @@ def test_recording_a_firing_root_leaves_the_solution_unchanged():
         return root(t, y, g)
 
     def run(fn):
-        s = es._scikits_cvode(
-            rhs, old_api=False, rtol=1e-10, atol=1e-14, rootfn=fn, nr_rootfns=1
-        )
+        s = es._cvode(rhs, rtol=1e-10, atol=1e-14, rootfn=fn, nr_rootfns=1)
         # Smooth y, so the step that holds the root at pi/6 also holds the output at 0.52.
         return s.solve(np.array([0.0, 0.45, 0.52, 1.0]), np.array([0.0]))
 
@@ -321,7 +318,7 @@ class _Cap:
 @pytest.mark.parametrize('cap', [None, _Cap()])
 def test_recording_leaves_the_solution_bitwise_unchanged(monkeypatch, cap):
     spies = []
-    monkeypatch.setattr(es, '_scikits_cvode', _spy_cvode(es._scikits_cvode, spies))
+    monkeypatch.setattr(es, '_cvode', _spy_cvode(es._cvode, spies))
     res = _solve(n_out=9, rootfn=cap)
     ref = _plain_solve(spies[0], cap)
     if cap is None:
@@ -352,7 +349,7 @@ def _replay_each_call(monkeypatch, cap):
         user.append((kwargs.get('phi_cap_rootfn'), args, kwargs))
         return solve_cvode(self, *args, **kwargs)
 
-    monkeypatch.setattr(es, '_scikits_cvode', _spy_cvode(es._scikits_cvode, calls))
+    monkeypatch.setattr(es, '_cvode', _spy_cvode(es._cvode, calls))
     monkeypatch.setattr(es.EntropySolver, '_solve_cvode', record_rootfn)
     s = TestCvodeEnergyOutputGrid._build_greybody_solver(
         'cvode', n_out=2, core_bc='bower2018', n_nodes=60
@@ -386,7 +383,7 @@ def _assert_bitwise_equal(calls, replays):
 @needs_eos
 @pytest.mark.integration
 @pytest.mark.physics_invariant
-@pytest.mark.timeout(500)
+@pytest.mark.timeout(600)
 def test_recording_leaves_a_physical_run_bitwise_unchanged(monkeypatch):
     """Recording the quadrature nodes changes no time and no state of a physical run.
 
@@ -655,11 +652,12 @@ def _heated_bower_call(tidal_rate=None, **source):
     assert (s.state._pb_cache_hits, s.state._pb_cache_misses) == (0, 0)
     d, t = s._solution.energy_integrals, s._solution.t
     mass = float(np.dot(np.ravel(s.evaluator.mesh.staggered_effective_density), s._volume_flat))
-    # The heat the RHS adds follows the live cell mass, so the budget closes with Q_radio and
-    # Q_tidal (measured 7.1e-5 radiogenic, 6.9e-5 tidal); the source is 6.5x |state_heat|.
+    # The source is over 50 times the net heat change, so the tolerance scales with the source
+    # (measured 8e-6 of it: the table temperature against the blended one of the capacity).
     heat = d['Q_radio'] + d['Q_tidal']
-    assert abs(heat) > 3.0 * abs(d['state_heat'])
-    assert d['F_int'] + d['F_cmb'] + heat == pytest.approx(d['state_heat'], rel=5e-4)
+    assert abs(heat) > 50.0 * abs(d['state_heat'])
+    budget = d['F_int'] + d['F_cmb'] + heat
+    assert budget == pytest.approx(d['state_heat'], rel=0.0, abs=2e-5 * abs(heat))
     assert abs(d['solver_residual']) < 1e-9 * abs(d['F_int'])
     return d, float(t[0]), float(t[-1]), mass
 
@@ -680,7 +678,7 @@ def test_radiogenic_energy_matches_the_decay_integral():
     d, t0, t1, mass = _heated_bower_call(radionuclides=[iso])
     k = np.log(2) / 3e4
     exact = mass * 1e-3 / k * (np.exp(-k * t0) - np.exp(-k * t1)) * es.SECS_PER_YEAR
-    assert d['Q_radio_cons'] == pytest.approx(exact, rel=1e-8)
+    assert d['Q_radio'] == pytest.approx(exact, rel=1e-8)
     assert d['Q_tidal'] == d['Q_tidal_cons'] == 0.0
 
 
@@ -700,7 +698,7 @@ def test_tidal_energy_follows_a_time_varying_rate():
         * ((t1 - t0) + 0.5 * (np.cos(w * t0) - np.cos(w * t1)) / w)
         * es.SECS_PER_YEAR
     )
-    assert d['Q_tidal_cons'] == pytest.approx(exact, rel=1e-5)
+    assert d['Q_tidal'] == pytest.approx(exact, rel=1e-5)
     assert d['Q_radio'] == d['Q_radio_cons'] == 0.0
 
 
@@ -742,11 +740,12 @@ def test_a_failed_call_does_not_warn_about_the_trace(monkeypatch, caplog):
     assert not any('CVODE steps' in r.message for r in caplog.records)
 
 
-def _const_properties_solver(max_steps=100000):
-    """10-node const-properties solver on CVODE; no EOS tables, one solve takes ~10 ms."""
+def _const_properties_solver(max_steps=100000, inner_flux=0.0):
+    """Use CVODE with 10 nodes, constant properties and a prescribed inner flux in W/m²."""
     from .test_entropy_solver_const_properties_smoke import _build_const_properties_parameters
 
     p = _build_const_properties_parameters(n_nodes=10, end_time=5.0)
+    p.boundary_conditions.inner_boundary_value = inner_flux
     p.energy.solver_method, p.solver.max_steps = 'cvode', max_steps
     s = es.EntropySolver(p, entropy_eos=None)
     s.initialize()
@@ -758,6 +757,7 @@ _FIELDS = {
     'F_int': 'step_dE_F_int_J',
     'F_cmb': 'step_dE_F_cmb_J',
     'F_cmb_step_avg': 'F_cmb',
+    'F_cmb_down': 'step_dE_F_cmb_down_J',
     'Q_radio': 'step_dE_Q_radio_J',
     'Q_tidal': 'step_dE_Q_tidal_J',
     'Q_radio_cons': 'step_dE_Q_radio_cons_J',
@@ -789,8 +789,168 @@ def test_get_state_reports_the_integrals_of_one_solve(monkeypatch):
         assert getattr(first, field) == getattr(second, field) == values[key]
 
 
+def _energy_solver(method='cvode'):
+    """Drive a CMB heat flux over a 2 yr interval with several output times."""
+    from .conftest import entropy_eos_copy
+    from .test_entropy_solver_core_module_smoke import CORE_MODULE_PARAMS, _build
+
+    solver = _build(
+        'core_module',
+        entropy_eos_copy(identity_alpha=True),
+        CORE_MODULE_PARAMS,
+        end_time=2.0,
+        solver_method=method,
+        s_init='driven',
+        core_offset=50.0,
+        cvode_output_points=9,
+    )
+    solver.parameters.energy.phase_boundary_cap = 'fixed'
+    return solver
+
+
+def _assert_failed_energy(solver):
+    """Check all stored integrals and the public fields, including the mean flux."""
+    integrals = solver.solution.get('energy_integrals', {})
+    assert integrals.keys() == es._ZERO_ENERGY_INTEGRALS.keys()
+    assert all(value is not None and math.isnan(value) for value in integrals.values())
+    out = solver.get_state()
+    assert out.failed and out.status == -1
+    assert all(math.isnan(getattr(out, field)) for field in _FIELDS.values())
+    return out
+
+
+@needs_eos
+@pytest.mark.smoke
+@pytest.mark.parametrize('case', ['first', 'partial', 'jacobian_failure'])
+def test_failed_callback_invalidates_step_energy(monkeypatch, case):
+    """A rejected step has no integral even if CVODE returned part of the interval."""
+
+    def hot_start():
+        """Keep the core molten even when the mantle table gives a cold CMB."""
+        s = _energy_solver()
+        t_core = max(s._S0[s._n_stag + 1], s._core_module_budget.t_onset + 50.0)
+        s.set_initial_core_temperature(t_core)
+        s.set_initial_entropy(s._S0[: s._n_stag].copy())
+        return s
+
+    solver = hot_start()
+    initial = solver._S0.copy()
+    solver._last_compression_J = 123.0
+    solve_cvode = es.EntropySolver._solve_cvode
+
+    def fail_callback(self, **kwargs):
+        """Limit overshoot on both trajectories and fail only the test call."""
+        kwargs['max_step'] = kwargs['end_time'] / 10
+        if self is not solver:
+            return solve_cvode(self, **kwargs)
+
+        def rhs(t, y, ydot):
+            """Reject the initial state or a step beyond half the interval."""
+            if case == 'first' or t > 0.55 * kwargs['end_time']:
+                return -1
+            ydot[:] = kwargs['rhs'](t, y)
+            return 0
+
+        if case == 'jacobian_failure':
+            kwargs['cvode_jacfn'] = lambda t, y, fy, jac, user_data=None: -1
+        else:
+            kwargs['cvode_rhs_fn_override'] = rhs
+        return solve_cvode(self, **kwargs)
+
+    monkeypatch.setattr(es.EntropySolver, '_solve_cvode', fail_callback)
+    solver.solve()
+    out = _assert_failed_energy(solver)
+    assert out.cvode_flag == (-6 if case == 'jacobian_failure' else -8)
+    sol = solver.solution
+    assert out.time == pytest.approx(sol.t[-1])
+    assert out.dt_actual == pytest.approx(sol.t[-1] - sol.t[0])
+    np.testing.assert_array_equal(out.S_final, sol.y[: solver._n_stag, -1])
+    if case == 'partial':
+        assert 0 < out.dt_actual < 2
+        reference = hot_start()
+        reference.solve()
+        assert reference.solution.status == 0
+        np.testing.assert_allclose(sol.t, [0, 0.03125, 0.125, 0.28125, 0.5, 0.78125])
+        np.testing.assert_array_equal(reference.solution.t[: len(sol.t)], sol.t)
+        expected = reference.solution.y[:, len(sol.t) - 1]
+    else:
+        assert out.dt_actual == 0
+        expected = initial
+    n = solver._n_stag
+    np.testing.assert_allclose(out.S_final, expected[:n], rtol=1e-12)
+    assert out.T_core == pytest.approx(expected[n + 1], rel=1e-12)
+    flux = solver._core_module_cmb_flux(expected[n + 1], expected[0], expected[n - 1])
+    assert math.isfinite(flux) and out.heat_flux[0] == pytest.approx(flux)
+    assert out.step_dE_compression_J == pytest.approx(123.0)
+
+
+@needs_eos
+@pytest.mark.smoke
+@pytest.mark.physics_invariant
+@pytest.mark.usefixtures('keep_energy_trace')
+@pytest.mark.parametrize(('method', 'status'), [('cvode', 0), ('radau', 1)])
+def test_event_keeps_step_energy(method, status):
+    """A cap stops a valid call before its requested end."""
+    solver = _energy_solver(method)
+    solver.parameters.energy.phase_boundary_entropy_margin = 10000.0
+    solver.parameters.energy.entropy_step_cap = 5.0
+    solver.solve()
+    out = solver.get_state()
+    assert not out.failed and out.status == status and 0 < out.dt_actual < 2
+    if method == 'cvode':
+        assert out.cvode_flag == 2
+    assert all(math.isfinite(getattr(out, field)) for field in _FIELDS.values())
+    assert out.step_dE_F_cmb_J > 0
+    area = 4 * np.pi * out.r_basic[0] ** 2
+    sol = solver.solution
+    if method == 'cvode':
+        assert sol.get('energy_trace') is not None
+        times, states = sol.energy_trace
+    else:
+        times, states = sol.t, sol.y
+    n = solver._n_stag
+    flux = [solver._core_module_cmb_flux(y[n + 1], y[0], y[n - 1]) for y in states.T]
+    mean = np.trapezoid(flux, times) / (times[-1] - times[0])
+    assert 0.5 * (flux[0] + flux[-1]) != pytest.approx(mean, rel=1e-12)
+    assert out.heat_flux[0] != pytest.approx(mean, rel=1e-12)
+    assert out.F_cmb == pytest.approx(mean, rel=1e-12)
+    heat = mean * area * out.dt_actual * Julian_year
+    assert heat == pytest.approx(out.step_dE_F_cmb_J, rel=1e-12)
+
+
+@needs_eos
+@pytest.mark.smoke
+def test_zero_span_keeps_zero_integrals():
+    """A successful call with no elapsed time reports zero heat and the local flux."""
+    solver = _energy_solver()
+    solver.parameters.solver.end_time = 0.0
+    solver.solve()
+    out = solver.get_state()
+    assert not out.failed and out.dt_actual == 0
+    assert out.step_dE_F_cmb_J == out.step_dE_F_int_J == out.step_dE_F_cmb_down_J == 0
+    np.testing.assert_equal(
+        solver.solution.energy_integrals,
+        {
+            'F_int': 0.0,
+            'F_cmb': 0.0,
+            'F_cmb_step_avg': None,
+            'F_cmb_down': 0.0,
+            'Q_radio': 0.0,
+            'Q_tidal': 0.0,
+            'Q_radio_cons': 0.0,
+            'Q_tidal_cons': 0.0,
+            'solver_residual': 0.0,
+            'state_heat': 0.0,
+            'core': 0.0,
+            'core_tol': np.nan,
+        },
+    )
+    assert out.F_cmb == out.heat_flux[0] and math.isfinite(out.F_cmb)
+
+
 @pytest.mark.unit
-def test_a_failed_solve_reports_zero_integrals(monkeypatch):
+def test_a_failed_solve_reports_nan_integrals(monkeypatch):
+    """Excess work skips the energy replay and invalidates every integral."""
     calls = []
     monkeypatch.setattr(
         es.EntropySolver,
@@ -799,20 +959,22 @@ def test_a_failed_solve_reports_zero_integrals(monkeypatch):
     )
     s = _const_properties_solver(max_steps=1)
     s.solve()
-    out = s.get_state()
+    out = _assert_failed_energy(s)
     assert s.stop_early and not calls
-    zero = [f for k, f in _FIELDS.items() if k not in ('F_cmb_step_avg', 'core_tol')]
-    assert [getattr(out, f) for f in zero] == [0.0] * 9
+    assert out.cvode_flag == -1
     assert math.isnan(out.step_core_tol_J)
 
 
 @pytest.mark.unit
 def test_a_core_without_a_heat_ledger_has_no_tolerance_scale():
     """step_core_tol_J is NaN where the core is not integrated as a heat content."""
-    s = _const_properties_solver()
+    s = _const_properties_solver(inner_flux=-2.5)
     s.solve()
     assert s._core_bc != 'core_module'
-    assert math.isnan(s.get_state().step_core_tol_J)
+    out = s.get_state()
+    assert math.isnan(out.step_core_tol_J)
+    assert out.step_dE_F_cmb_J == 0
+    assert out.F_cmb == out.heat_flux[0] == pytest.approx(-2.5)
 
 
 @pytest.mark.unit

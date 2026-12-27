@@ -6,7 +6,7 @@
   <rdf:RDF xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:cc="http://creativecommons.org/ns#" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
    <cc:Work>
     <dc:type rdf:resource="http://purl.org/dc/dcmitype/StillImage"/>
-    <dc:description>test: tests/test_core_alloy_liquidus_low_pressure.py::test_from_10_to_14_gpa_the_liquidus_falls_from_a_higher_s_content_than_the_data; command: pytest tests/test_core_alloy_liquidus_low_pressure.py::test_from_10_to_14_gpa_the_liquidus_falls_from_a_higher_s_content_than_the_data --validation-plots; summary: {"v": 1, "axes": [{"scales": ["linear", "linear"], "categories": [null, null], "lines": [[12, 0.0, 24.303795439969704, 12.151897719984856, 4.787111223024337, 1220.817197254005, 2015.2300926918383, 1639.700804583424, -155.4891951432077], [21, 4.338537257523159, 23.931278390407922, 14.332087684970723, 0.24130131680051772, 1423.0, 1973.0, 1714.1904761904764, -8.73809523809512], [12, 0.0, 20.57, 10.284999999999998, 4.051666666666667, 1187.9, 2130.7730886194527, 1651.1393897355297, -185.2773855893076], [7, 7.046000000000001, 19.03, 13.761000000000001, 2.6973809523809518, 1273.2, 1873.5, 1573.3, -133.39047619047628], [12, 0.0, 18.305, 9.1525, 3.6055303030303034, 1135.2500000000032, 2238.2580078046412, 1648.1316368814403, -216.08245282084187], [4, 2.774, 15.974, 9.274000000000001, 3.8744999999999994, 1399.9, 1873.5, 1649.15, -128.6166666666668]], "collections": [], "values": [], "value_scales": [], "patches": [], "images": [], "image_scales": [], "extents": []}]}</dc:description>
+    <dc:description>test: tests/test_core_alloy_liquidus_low_pressure.py::test_from_10_to_14_gpa_the_liquidus_falls_from_a_higher_s_content_than_the_data; command: pytest tests/test_core_alloy_liquidus_low_pressure.py::test_from_10_to_14_gpa_the_liquidus_falls_from_a_higher_s_content_than_the_data --validation-plots=/Users/timlichtenberg/git/PROTEUS-dev-2/output_files/6afc026d/plots; summary: {"v": 1, "axes": [{"scales": ["linear", "linear"], "categories": [null, null], "lines": [[12, 0.0, 24.303795439969704, 12.151897719984856, 4.787111223024337, 1220.817197254005, 2015.2300926918383, 1639.700804583424, -155.4891951432077], [24, 2.8812240486889253, 22.028599055798875, 12.307507157347896, 0.0042946148221602995, 1273.0, 1973.0, 1665.2916666666665, -2.110507246376842], [12, 0.0, 20.57, 10.284999999999998, 4.051666666666667, 1187.9, 2130.7730886194527, 1651.1393897355297, -185.2773855893076], [7, 7.046000000000001, 19.03, 13.761000000000001, 2.6973809523809518, 1273.2, 1873.5, 1573.3, -133.39047619047628], [12, 0.0, 18.305, 9.1525, 3.6055303030303034, 1135.2500000000032, 2238.2580078046412, 1648.1316368814403, -216.08245282084187], [4, 2.774, 15.974, 9.274000000000001, 3.8744999999999994, 1399.9, 1873.5, 1649.15, -128.6166666666668]], "collections": [], "values": [], "value_scales": [], "patches": [], "images": [], "image_scales": [], "extents": []}]}</dc:description>
     <dc:format>image/svg+xml</dc:format>
     <dc:creator>
      <cc:Agent>
@@ -709,27 +709,30 @@ z
 " style="stroke: #10151b"/>
     </defs>
     <g clip-path="url(#p1274813800)">
-     <use xlink:href="#m25b92d5d2e" x="154.564573" y="71.688845" style="fill-opacity: 0; stroke: #10151b"/>
-     <use xlink:href="#m25b92d5d2e" x="283.903863" y="133.047129" style="fill-opacity: 0; stroke: #10151b"/>
-     <use xlink:href="#m25b92d5d2e" x="289.399575" y="140.716914" style="fill-opacity: 0; stroke: #10151b"/>
-     <use xlink:href="#m25b92d5d2e" x="186.16974" y="74.75676" style="fill-opacity: 0; stroke: #10151b"/>
-     <use xlink:href="#m25b92d5d2e" x="137.972657" y="64.01906" style="fill-opacity: 0; stroke: #10151b"/>
-     <use xlink:href="#m25b92d5d2e" x="139.273609" y="60.184167" style="fill-opacity: 0; stroke: #10151b"/>
-     <use xlink:href="#m25b92d5d2e" x="120.217002" y="56.349275" style="fill-opacity: 0; stroke: #10151b"/>
-     <use xlink:href="#m25b92d5d2e" x="273.234675" y="120.775472" style="fill-opacity: 0; stroke: #10151b"/>
-     <use xlink:href="#m25b92d5d2e" x="194.151022" y="93.164245" style="fill-opacity: 0; stroke: #10151b"/>
-     <use xlink:href="#m25b92d5d2e" x="236.054842" y="110.037772" style="fill-opacity: 0; stroke: #10151b"/>
-     <use xlink:href="#m25b92d5d2e" x="232.346938" y="110.037772" style="fill-opacity: 0; stroke: #10151b"/>
-     <use xlink:href="#m25b92d5d2e" x="227.571415" y="102.367987" style="fill-opacity: 0; stroke: #10151b"/>
-     <use xlink:href="#m25b92d5d2e" x="230.308079" y="102.367987" style="fill-opacity: 0; stroke: #10151b"/>
-     <use xlink:href="#m25b92d5d2e" x="183.084514" y="94.698202" style="fill-opacity: 0; stroke: #10151b"/>
-     <use xlink:href="#m25b92d5d2e" x="157.47077" y="79.358631" style="fill-opacity: 0; stroke: #10151b"/>
-     <use xlink:href="#m25b92d5d2e" x="239.724429" y="117.707558" style="fill-opacity: 0; stroke: #10151b"/>
-     <use xlink:href="#m25b92d5d2e" x="250.509133" y="125.377343" style="fill-opacity: 0; stroke: #10151b"/>
-     <use xlink:href="#m25b92d5d2e" x="133.605691" y="71.688845" style="fill-opacity: 0; stroke: #10151b"/>
-     <use xlink:href="#m25b92d5d2e" x="183.858166" y="68.620931" style="fill-opacity: 0; stroke: #10151b"/>
-     <use xlink:href="#m25b92d5d2e" x="202.334542" y="87.028416" style="fill-opacity: 0; stroke: #10151b"/>
-     <use xlink:href="#m25b92d5d2e" x="280.974281" y="133.047129" style="fill-opacity: 0; stroke: #10151b"/>
+     <use xlink:href="#m25b92d5d2e" x="132.512418" y="71.688845" style="fill-opacity: 0; stroke: #10151b"/>
+     <use xlink:href="#m25b92d5d2e" x="249.350461" y="133.047129" style="fill-opacity: 0; stroke: #10151b"/>
+     <use xlink:href="#m25b92d5d2e" x="255.334081" y="140.716914" style="fill-opacity: 0; stroke: #10151b"/>
+     <use xlink:href="#m25b92d5d2e" x="157.391678" y="74.75676" style="fill-opacity: 0; stroke: #10151b"/>
+     <use xlink:href="#m25b92d5d2e" x="272.970012" y="163.72627" style="fill-opacity: 0; stroke: #10151b"/>
+     <use xlink:href="#m25b92d5d2e" x="120.230252" y="64.01906" style="fill-opacity: 0; stroke: #10151b"/>
+     <use xlink:href="#m25b92d5d2e" x="121.175034" y="60.184167" style="fill-opacity: 0; stroke: #10151b"/>
+     <use xlink:href="#m25b92d5d2e" x="107.633158" y="56.349275" style="fill-opacity: 0; stroke: #10151b"/>
+     <use xlink:href="#m25b92d5d2e" x="238.013077" y="120.775472" style="fill-opacity: 0; stroke: #10151b"/>
+     <use xlink:href="#m25b92d5d2e" x="164.005152" y="93.164245" style="fill-opacity: 0; stroke: #10151b"/>
+     <use xlink:href="#m25b92d5d2e" x="201.166578" y="110.037772" style="fill-opacity: 0; stroke: #10151b"/>
+     <use xlink:href="#m25b92d5d2e" x="267.931174" y="156.056485" style="fill-opacity: 0; stroke: #10151b"/>
+     <use xlink:href="#m25b92d5d2e" x="197.702378" y="110.037772" style="fill-opacity: 0; stroke: #10151b"/>
+     <use xlink:href="#m25b92d5d2e" x="193.293395" y="102.367987" style="fill-opacity: 0; stroke: #10151b"/>
+     <use xlink:href="#m25b92d5d2e" x="195.812813" y="102.367987" style="fill-opacity: 0; stroke: #10151b"/>
+     <use xlink:href="#m25b92d5d2e" x="154.872259" y="94.698202" style="fill-opacity: 0; stroke: #10151b"/>
+     <use xlink:href="#m25b92d5d2e" x="134.71691" y="79.358631" style="fill-opacity: 0; stroke: #10151b"/>
+     <use xlink:href="#m25b92d5d2e" x="204.630779" y="117.707558" style="fill-opacity: 0; stroke: #10151b"/>
+     <use xlink:href="#m25b92d5d2e" x="263.207264" y="148.386699" style="fill-opacity: 0; stroke: #10151b"/>
+     <use xlink:href="#m25b92d5d2e" x="215.023381" y="125.377343" style="fill-opacity: 0; stroke: #10151b"/>
+     <use xlink:href="#m25b92d5d2e" x="117.080979" y="71.688845" style="fill-opacity: 0; stroke: #10151b"/>
+     <use xlink:href="#m25b92d5d2e" x="155.502114" y="68.620931" style="fill-opacity: 0; stroke: #10151b"/>
+     <use xlink:href="#m25b92d5d2e" x="170.933554" y="87.028416" style="fill-opacity: 0; stroke: #10151b"/>
+     <use xlink:href="#m25b92d5d2e" x="246.201188" y="133.047129" style="fill-opacity: 0; stroke: #10151b"/>
     </g>
    </g>
    <g id="line2d_19">

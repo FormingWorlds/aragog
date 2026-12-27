@@ -25,6 +25,8 @@ from scipy.optimize import OptimizeResult
 from aragog.solver import energy_stream as st
 from aragog.solver import entropy_solver as es
 
+from .conftest import returns
+
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
 
@@ -207,6 +209,50 @@ def test_chunked_trapezoid_equals_the_exact_integral_of_a_linear_power(monkeypat
     np.testing.assert_allclose([whole[k] for k in keys], [out[k] for k in keys], rtol=1e-14)
 
 
+@pytest.mark.parametrize('chunk', [7, 2048])
+def test_the_downward_cmb_energy_integrates_only_the_negative_power(monkeypatch, chunk):
+    """With a CMB power c (t - 20) on 0..50 yr and a node at 20 yr, the trapezoid of min(P, 0)
+    is exactly -200 c yr (the part before 20 yr), across chunk joins; with P < 0 everywhere it
+    equals step_dE_F_cmb_J."""
+    rng = np.random.default_rng(3)
+    t = np.sort(np.r_[0.0, 20.0, 50.0, rng.uniform(0.0, 50.0, 300)])
+    c = 2.5
+
+    def powers(t, y, shift=20.0):
+        return np.array([0.0, c * (t - shift), 0.0, 0.0, 0.0, 0.0, 0.0])
+
+    monkeypatch.setattr(st, 'CHUNK', chunk)
+    s = _ledger_solver(powers)
+    s._solution = OptimizeResult(t=t, y=np.vstack([t, 2 * t]))
+    out = s._compute_step_energy_integrals()
+    assert out['F_cmb_down'] == pytest.approx(-200.0 * c * st.SECS_PER_YEAR, rel=1e-13)
+    assert out['F_cmb'] == pytest.approx(250.0 * c * st.SECS_PER_YEAR, rel=1e-13)
+    s._step_powers = lambda t, y: powers(t, y, shift=60.0)
+    neg = s._compute_step_energy_integrals()
+    assert neg['F_cmb_down'] == neg['F_cmb'] < 0.0
+
+
+@pytest.mark.parametrize('chunk', [2, 2048])
+@pytest.mark.parametrize(('sign', 'exact'), [(1.0, -200.0), (-1.0, -450.0)])
+def test_the_downward_cmb_energy_clips_a_step_that_crosses_zero(
+    monkeypatch, chunk, sign, exact
+):
+    """With a CMB power sign c (t - 20) and nodes at 0, 10, 30 and 50 yr, the step 10..30 crosses 0
+    at 20 yr; its negative part is clipped exactly, so the sum is -200 c yr upward and -450 c yr
+    downward."""
+    c = 2.5
+
+    def powers(t, y):
+        return np.array([0.0, sign * c * (t - 20.0), 0.0, 0.0, 0.0, 0.0, 0.0])
+
+    monkeypatch.setattr(st, 'CHUNK', chunk)
+    s = _ledger_solver(powers)
+    t = np.array([0.0, 10.0, 30.0, 50.0])
+    s._solution = OptimizeResult(t=t, y=np.vstack([t, 2 * t]))
+    out = s._compute_step_energy_integrals()
+    assert out['F_cmb_down'] == pytest.approx(exact * c * st.SECS_PER_YEAR, rel=1e-13)
+
+
 def test_a_failed_check_is_raised_after_the_solve_and_stops_the_powers():
     """A power evaluation that raises at node 10 does not raise from ``add`` (a CVODE callback);
     ``result`` raises it, and no later node is evaluated."""
@@ -374,7 +420,8 @@ def test_the_strict_table_guard_keeps_the_first_bad_node_of_a_later_chunk(monkey
     monkeypatch.setattr(st, 'CHUNK', 4)
     s = _ledger_solver(None)
     s._n_stag, s.entropy_eos = 2, SimpleNamespace(S_min=100.0, S_max=200.0)
-    s.parameters = SimpleNamespace(solver=SimpleNamespace(strict_accepted_range=strict))
+    s.parameters.solver.strict_accepted_range = strict
+    s.parameters.phase_mixed = SimpleNamespace(const_properties=False)
     s._stag_entropy = lambda y: np.asarray(y[:2])
     y = np.full((2, 12), 150.0)
     y[0, 6], y[1, 10] = 250.0, 20.0
@@ -384,8 +431,43 @@ def test_the_strict_table_guard_keeps_the_first_bad_node_of_a_later_chunk(monkey
     if strict:
         assert isinstance(guard.error, es.AcceptedStateRangeError)
         assert str(guard.error) == guard.bad[1] and 'cell 0 entropy 250' in guard.bad[1]
+        assert guard.error.limit_kind is None and guard.error.pressure_pa is None
     else:
         assert guard.error is None
+
+
+@pytest.mark.parametrize('strict', [False, True])
+def test_the_table_guard_passes_over_an_empty_chunk(strict):
+    """An empty chunk sets neither a start time nor a failure; the next chunk is judged."""
+    s = _ledger_solver(None)
+    s._n_stag, s.entropy_eos = 2, SimpleNamespace(S_min=100.0, S_max=200.0)
+    s.parameters.solver.strict_accepted_range = strict
+    s.parameters.phase_mixed = SimpleNamespace(const_properties=False)
+    s._stag_entropy = lambda y: np.asarray(y[:2])
+    guard = st.TableGuard(s)
+    empty = np.empty(0), np.empty((2, 0))
+    returns(guard.add, *empty)
+    assert guard.t0 is None and guard.bad is None and guard.error is None
+    guard.add(np.array([3.0]), np.array([[150.0], [150.0]]))
+    returns(guard.add, *empty)
+    assert guard.t0 == 3.0 and guard.bad is None and guard.error is None
+    guard.add(np.array([4.0]), np.array([[150.0], [250.0]]))
+    assert guard.bad[0] == 4.0 and 'cell 1 entropy 250' in guard.bad[1]
+    assert (guard.error is not None) == strict
+
+
+@pytest.mark.parametrize('local', [('cold', 3.15e9), (None, None)])
+def test_the_range_error_keeps_its_cause_in_a_pickle_and_a_copy(local):
+    """The limit kind and the node pressure [Pa] are arguments and survive a copy."""
+    import copy
+    import pickle
+
+    err = es.AcceptedStateRangeError('cell 3 outside', *local)
+    for other in (err, copy.deepcopy(err), pickle.loads(pickle.dumps(err))):
+        assert type(other) is es.AcceptedStateRangeError and str(other) == 'cell 3 outside'
+        assert (other.limit_kind, other.pressure_pa) == local
+    plain = es.AcceptedStateRangeError('global')
+    assert plain.limit_kind is None and plain.pressure_pa is None
 
 
 def test_the_regime_check_keeps_the_first_refused_state_of_a_later_chunk(monkeypatch):
@@ -707,3 +789,40 @@ def test_the_largest_core_top_change_of_the_first_chunk_sets_the_core_bound():
     assert ledger.d_max == pytest.approx(2000.0, rel=1e-15)
     assert parts.cmb_ledger['bound'] == pytest.approx(whole.cmb_ledger['bound'], rel=1e-14)
     assert parts.cmb_ledger['r'] == pytest.approx(0.0, abs=1e-9) == whole.cmb_ledger['r']
+
+
+def test_stored_errors_lists_every_check_of_the_call_once():
+    """Only checks with errors appear, once each in logging order."""
+    quad = SimpleNamespace(errors={}, ledger=None)
+    stream = SimpleNamespace(quad=quad, guard=SimpleNamespace(error=None), regime=None)
+    assert st.stored_errors(stream) == []
+    err = [RuntimeError(f'injected {k}') for k in range(5)]
+    quad.errors = {'loop': err[0], 'core': err[1]}
+    quad.ledger = SimpleNamespace(error=err[2])
+    stream.guard.error = err[3]
+    stream.regime = SimpleNamespace(error=err[4])
+    names = ['energy replay (loop)', 'energy replay (core)', 'CMB ledger', 'table guard']
+    assert st.stored_errors(stream) == list(zip([*names, 'regime check'], err))
+
+
+def test_constant_properties_skip_the_mask_reader():
+    """The strict stream still checks global bounds without opening the phase masks."""
+
+    class UnreadableMasks:
+        """EOS with global limits and an incomplete mask pair."""
+
+        S_min, S_max = 100.0, 200.0
+
+        @property
+        def domain(self):
+            """Refuse the local domain when a mask is absent."""
+            raise FileNotFoundError('valid_mask_solid.dat')
+
+    solver = _ledger_solver(None)
+    solver.entropy_eos = UnreadableMasks()
+    solver.parameters.solver.strict_accepted_range = True
+    solver.parameters.phase_mixed = SimpleNamespace(const_properties=True)
+    guard = st.TableGuard(solver)
+    guard.add(np.arange(2.0), np.array([[150.0, 250.0]]))
+    assert guard.bad[0] == 1.0 and 'cell 0 entropy 250' in guard.bad[1]
+    assert isinstance(guard.error, es.AcceptedStateRangeError)

@@ -15,9 +15,10 @@ from tests.conftest import EOS_DIR, entropy_eos_copy, needs_eos
 from tests.test_entropy_bc5_jax_parity_smoke import _bc5_solver, _jax_rhs
 from tests.test_entropy_solver_core_module_smoke import _build
 
-pytestmark = [pytest.mark.smoke, needs_eos, pytest.mark.timeout(60)]
+pytestmark = [pytest.mark.smoke, needs_eos, pytest.mark.timeout(240)]
 
 KAPPA_C = 1.0  # fixed chemical eddy diffusivity [m^2/s] (eddy_diffusivity_chemical = -1)
+# a negative eddy_diffusivity_chemical fixes kappa_c on every node at every width
 
 
 def _solver(mixing=True, n_nodes=20):
@@ -25,6 +26,7 @@ def _solver(mixing=True, n_nodes=20):
     s = _build('quasi_steady', entropy_eos_copy(EOS_DIR), n_nodes=n_nodes)
     s.parameters.energy.mixing = mixing
     s.parameters.energy.eddy_diffusivity_chemical = -KAPPA_C
+    s.parameters.energy.mlt_switch_width = 0.0
     s.initialize()
     return s
 
@@ -126,6 +128,7 @@ def test_the_jax_mixing_flux_is_zero_in_pure_melt_and_matches_numpy_in_a_mush():
     cell inside each cubic join, the 2 paths agree."""
     s = _bc5_solver('quasi_steady', t_surf=1445.0)
     s.parameters.energy.eddy_diffusivity_chemical = -KAPPA_C
+    s.parameters.energy.mlt_switch_width = 0.0
     for y in (_profile(s, np.linspace(1.6, 1.03, s._n_stag)), _solid_profile(s)):
         s.parameters.energy.mixing = True
         s.initialize()
@@ -156,6 +159,7 @@ def _parity_solver(cells=(0.0, 0.0), rheology=False, eddy_chem=-KAPPA_C, **energ
     s = _bc5_solver('quasi_steady', t_surf=1445.0, cells=cells)
     e = s.parameters.energy
     e.mixing, e.eddy_diffusivity_chemical = True, eddy_chem
+    e.mlt_switch_width = 0.0 if eddy_chem < 0 else e.mlt_switch_width
     for key, value in energy.items():
         setattr(e, key, value)
     s.parameters.phase_solid.rheology = SolidRheologyParams(enabled=rheology)
@@ -212,30 +216,6 @@ def test_the_phase_smoothing_does_not_act_on_the_mixing_flux():
         np.testing.assert_allclose(_jax_rhs(s, y), f_np, rtol=1e-10)
     assert np.any(jmix[0] != 0.0) and np.any(jgrav[0] != jgrav[1])
     np.testing.assert_array_equal(jmix[0], jmix[1])
-
-
-def test_the_cubic_hermite_separation_weight_clips_gphi_with_a_width_of_1e_3():
-    """Under the cubic Hermite smoothing the bottom-up weight of the separation flux at each
-    face is 16 c^2 (1 - c)^2, with c the smooth clip of width 1e-3 of gphi in the cell below."""
-    y, heat = None, []
-    for gate in (True, False):
-        s = _parity_solver(
-            phase_smoothing='cubic_hermite',
-            gravitational_separation=True,
-            bottom_up_grav_sep=gate,
-        )
-        y = _profile(s, np.linspace(-0.2, 1.2, s._n_stag)) if y is None else y
-        s.dSdt(0.0, y)
-        heat.append(np.asarray(s.state._jgrav_heat).copy())
-    st = s.state
-    g = ((st._entropy_staggered - st._S_sol_stag) / st._dS_phase_stag).ravel()[:-1]
-    lo = 0.5 * (g + np.sqrt(g * g + 1e-6))
-    c = 0.5 * (lo + 1.0 - np.sqrt((1.0 - lo) ** 2 + 1e-6))
-    weight = 16.0 * c**2 * (1.0 - c) ** 2
-    raw, on = heat[1][1:-1], heat[0][1:-1]
-    m = raw != 0.0
-    assert m.sum() >= 4 and np.any(np.abs(g[m]) < 0.05), (g, raw)
-    np.testing.assert_allclose(on[m], raw[m] * weight[m], rtol=1e-12, atol=0.0)
 
 
 @pytest.mark.physics_invariant

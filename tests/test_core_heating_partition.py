@@ -32,6 +32,8 @@ def _const_solver(core_bc, heating):
     p = _build_const_properties_parameters(n_nodes=N_NODES)
     bc = p.boundary_conditions
     bc.inner_boundary_condition, bc.core_bc = 1, core_bc
+    if core_bc in ('energy_balance', 'gradient'):  # mixing length > 0 at the CMB face
+        p.mesh.mixing_length_profile = 'constant'
     bc.outer_boundary_condition, bc.outer_boundary_value = 4, 0.05
     p.energy.radionuclides = heating == 'uniform'
     # One isotope with an effectively infinite half-life: constant H_CELL.
@@ -104,11 +106,11 @@ def test_jax_lumped_partition_takes_the_cell_heating_from_the_outflow():
     from tests.test_jax_dsdt_energy_balance import _make_bc, _make_const_property_mesh
 
     mesh, bc = _make_const_property_mesh(N=8), _make_bc(inner_bc_type=1)
-    rho, cp, F1 = 4000.0, 1000.0, 0.05
+    rho, cp, F1 = float(mesh.cell_density[0]), 1000.0, 0.05
     r_cmb, vol, area = float(mesh.radii_basic[0]), float(mesh.volume[0]), np.asarray(mesh.area)
     H = 2.0 * F1 * area[1] / (rho * vol)  # Q_0 = 2 F_1 A_1: both terms count, F_cmb < 0
     heat_flux = jnp.zeros(mesh.area.size).at[1].set(F1)
-    F_cmb = float(_apply_cmb_bc(heat_flux, bc, mesh, jnp.full(8, rho), jnp.full(8, cp), H)[0])
+    F_cmb = float(_apply_cmb_bc(heat_flux, bc, mesh, jnp.full(8, cp), H)[0])
     C_core = 4.0 / 3.0 * np.pi * r_cmb**3 * bc.core_density * bc.core_heat_capacity
     C_core *= bc.tfac_core_avg
     lhs = F_cmb * area[0] * (1.0 + vol * rho * cp / C_core)
@@ -132,7 +134,7 @@ def test_jax_dsdt_conserves_energy_with_a_heating_profile(monkeypatch):
         T = 2000.0 * jnp.exp((S - 3000.0) / cp)
         one = jnp.ones_like(S)
         return PhaseProperties(
-            T, rho * one, cp * one, *(0.0 * one,) * 3, 1.0 * one, *(0.0 * one,) * 3, rho * T
+            T, rho * one, cp * one, *(0.0 * one,) * 3, 1.0 * one, *(0.0 * one,) * 3
         )
 
     def fluxes(S, t, eos, params, mesh, heating):

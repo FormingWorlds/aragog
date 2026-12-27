@@ -25,7 +25,7 @@ TOL = 1e-6  # relative, against the stored run of another machine: measured at m
 @pytest.mark.physics_invariant
 @pytest.mark.reference_pinned
 @pytest.mark.timeout(900)
-def test_v8_restart_over_the_merge_gives_the_stored_merge_state(monkeypatch):
+def test_v8_restart_over_the_merge_gives_the_stored_merge_state(monkeypatch, mass_from_tables):
     """The merge time, the lid thickness at it, the state on both sides of it and how long the
     flux stays negative equal the stored run within TOL; the merge keeps the energy."""
     table = os.environ.get('ARAGOG_LOWT_EOS_DIR')

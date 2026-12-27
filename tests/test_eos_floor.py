@@ -24,8 +24,8 @@ pytestmark = [pytest.mark.smoke, needs_eos]
 _FLUX = 1.0e6  # prescribed surface flux [W/m^2]; drains the top cell of the cold start in ~3 yr
 _UNSET = object()  # _drained leaves eos_floor_margin at the config default
 _TOL = 1.0e-4  # 1e-6 of the tested margin, 100
-# without scikits.odes 'cvode' falls back to Radau, which has no CVODE root or cap label
-needs_cvode = pytest.mark.skipif(not es._CVODE_AVAILABLE, reason='needs scikits.odes CVODE')
+# without sundials4py 'cvode' falls back to Radau, which has no CVODE root or cap label
+needs_cvode = pytest.mark.skipif(not es._CVODE_AVAILABLE, reason='needs sundials4py CVODE')
 CVODE_BDF = [pytest.param('cvode', marks=needs_cvode), 'bdf']
 
 
@@ -97,6 +97,28 @@ def _floor_logs(caplog):
     return [
         (r.levelno, r.getMessage()) for r in caplog.records if 'EOS floor' in r.getMessage()
     ]
+
+
+def test_a_low_heat_capacity_warns_once_per_table(caplog, tmp_path):
+    """Solvers that share a table give 1 warning, which names the lowest cell; another table gives
+    its own. The new folder name keeps the tables apart from those of other tests."""
+    P, T, seen = [], [], []
+    for folder, i, j, cp in (('a', 3, 5, 44.1), ('b', 7, 2, 55.5)):
+        eos = entropy_eos_copy(EOS_DIR)
+        eos._domain_dir = tmp_path / folder
+        table, hot = eos._tables['heat_capacity_solid'], eos._tables['temperature_solid']
+        table['values'][i, j] = cp
+        P.append(table['P'][i] / 1e9)
+        T.append(float(hot['interp']((table['P'][i], table['S'][j]))))
+        p = _build_mushy_parameters(solver_method='bdf', end_time=1.0)
+        caplog.clear()
+        for _ in range(2):
+            EntropySolver(p, entropy_eos=eos).initialize()
+        seen.append([m for r in caplog.records if 'min Cp' in (m := r.getMessage())])
+    assert [len(s) for s in seen] == [1, 1]
+    for (message,), folder, cp, p, t in zip(seen, 'ab', ('44.1', '55.5'), P, T, strict=True):
+        assert f'min Cp = {cp} J/kg/K' in message and str(tmp_path / folder) in message
+        assert f'solid table at {p:.4g} GPa and {t:.4g} K' in message
 
 
 @pytest.mark.usefixtures('keep_energy_trace')

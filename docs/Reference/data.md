@@ -69,7 +69,7 @@ If a cache file cannot be written due to filesystem permissions or disk limitati
 
 ## External mesh file (`eos_method = 2`)
 
-When the mesh `eos_method` is set to 2, Aragog reads a four-column external file and uses it for the pressure, density, and gravity profiles instead of the analytic Adams-Williamson EOS:
+When the mesh `eos_method` is set to 2, Aragog reads the pressure, density and gravity profiles from an external file instead of the analytic Adams-Williamson EOS. It has 4 columns; the 5th and 6th are optional, and column 6 needs column 5 before it:
 
 | Column | Unit | Description |
 |--------|------|-------------|
@@ -77,12 +77,13 @@ When the mesh `eos_method` is set to 2, Aragog reads a four-column external file
 | `P` | Pa | Pressure at that radius |
 | `rho` | kg/m³ | Density at that radius |
 | `g` | m/s² | Gravitational acceleration at that radius |
+| `T` | K | Temperature; not read, only a place holder before column 6 |
+| silicate mass fraction | 1 | Optional column 6, above 0 and at most 1.01 ([its use](../Explanations/pressure_eos.md#the-silicate-column)) |
 
-The radius column must be monotonically increasing and span at least 75% of the mantle thickness $D = R_\mathrm{outer} - R_\mathrm{inner}$.
-This is a *coverage tolerance* on the external table, not a statement that the structure is only defined over part of the domain.
-Aragog's own mesh always covers the full mantle shell; the 75% guard allows the external EOS table to undershoot the mantle bounds by up to 25% without raising (typical use: a resumed run where the Zalmoxis re-solve disagrees with the saved mesh at the single-ULP level near the outer/inner radii).
-Across that small gap `np.interp` extrapolates linearly from the nearest in-range value.
-A table that covers less than 75% is rejected with `External EOS radius range ... inconsistent with mesh bounds ...` because at that point the disagreement is no longer a numerical-precision artefact.
+The radii must increase from row to row, and every density must be positive and finite.
+The file must reach both ends of the mantle, to at most one of its row spacings: rows at the cell centres are allowed, and Aragog then continues each profile to the end of the mantle.
+Otherwise Aragog stops with an error.
+[Pressure EOS](../Explanations/pressure_eos.md#standalone-use) explains how Aragog interpolates between the rows.
 
 The PROTEUS wrapper writes this file from the Zalmoxis structure solver into `output/data/zalmoxis_output.dat` (Zalmoxis path) or `output/data/spider_mesh.dat` (SPIDER-static path).
 When `eos_method = 2` the per-node gravity column overrides the scalar `gravitational_acceleration` config key, so the mixing-length theory and the gravitational-separation flux pick up the radial dependence of $g$ automatically.
@@ -125,7 +126,7 @@ The relevant configuration keys are summarised here for cross-reference; the ful
 |-----|---------|------|
 | `eos_dir` (constructor argument) | -- | Directory containing the P-S tables |
 | `eos_method` | `[mesh]` | `1` = Adams-Williamson; `2` = external file |
-| `eos_file` | `[mesh]` | Path to the four-column external mesh file |
+| `eos_file` | `[mesh]` | Path to the structure file: radius, pressure, density, gravity and, optionally, temperature and silicate mass fraction ([columns](../Explanations/pressure_eos.md)) |
 | `surface_density`, `adiabatic_bulk_modulus`, `adams_williamson_beta`, `gravitational_acceleration`, `surface_pressure` | `[mesh]` | Adams-Williamson parameters |
 | `profile_source` | `[boundary_conditions.core_module_params]` | `"gaussian"` (default) or `"paleos"` |
 | `core_liquid_table` | `[boundary_conditions.core_module_params]` | Path of the liquid iron table (`.dat` or `.npz`) |

@@ -7,7 +7,7 @@ import pytest
 from aragog.solver.cvode_jax import UnsupportedCoreBCError
 from tests.conftest import EOS_DIR, entropy_eos_copy, needs_eos, option_z_parameters, returns
 
-pytest.importorskip('scikits_odes_sundials', reason='scikits_odes_sundials missing')
+pytest.importorskip('sundials4py', reason='sundials4py missing')
 
 pytestmark = [pytest.mark.unit, needs_eos]
 

@@ -14,11 +14,14 @@ from __future__ import annotations
 import importlib.util
 import itertools
 import math
+from contextlib import nullcontext
 
 import numpy as np
 import pytest
 
-from tests.conftest import entropy_eos_copy, needs_eos
+import aragog.solver.entropy_solver as es
+from aragog.solver.cvode_jax import UnsupportedCoreBCError
+from tests.conftest import entropy_eos_copy, mixing_length_profile_for, needs_eos
 
 pytestmark = [pytest.mark.smoke, needs_eos]
 
@@ -117,7 +120,7 @@ def _build(
         outer_radius=6.371e6,
         inner_radius=3.480e6,
         number_of_nodes=n_nodes,
-        mixing_length_profile='nearest_boundary',
+        mixing_length_profile=mixing_length_profile_for(core_bc),
         core_density=core_density,
         eos_method=1,
         # the uniform mesh by default: the reference numbers of the tests
@@ -404,7 +407,7 @@ def test_core_module_cvode_solve_crosses_the_inner_core_onset(shared_eos):
 
 STRATIFIED_PARAMS = {**CORE_MODULE_PARAMS, 'stratification': True, 'k_core': 130.0}
 needs_cvode = pytest.mark.skipif(
-    importlib.util.find_spec('scikits_odes_sundials') is None, reason='needs CVODE'
+    importlib.util.find_spec('sundials4py') is None, reason='needs CVODE'
 )
 
 
@@ -459,12 +462,11 @@ def _zero_flux_start(shared_eos, start, end, state=None, atol_sf=1.0, rtol_sf=1.
 @pytest.mark.physics_invariant
 def test_the_core_ledger_residual_converges_with_the_tolerance(shared_eos):
     """The per-call core ledger of a zero-flux start. The first call starts on the slope change
-    of the CMB law at T_core = T_m and closes to 5.2e-4 of its CMB heat at the default
-    tolerances, within twice its tolerance scale (8.2e-3). With atol and rtol 1000 times tighter
-    each of the first 3 calls closes to 1e-5, its residual falls at least 20 times (measured 121,
-    155, 89) and step_core_tol_J falls with it and bounds it. From the fourth call on each call
-    closes to 2e-6 at the default tolerances and its residual falls at least 20 times at 1000
-    times tighter tolerances (calls 4 and 5: 7.6e-7 and 1.4e-6, falling 99 and 133 times)."""
+    of the CMB law at T_core = T_m and closes to 7.2e-4 of its CMB heat at the default
+    tolerances, within twice its tolerance scale (1.5e-2). With atol and rtol 1000 times tighter
+    each call closes to 1e-5, its residual falls at least 20 times (measured 108, 120, 165, 95
+    and 120) and step_core_tol_J falls with it and bounds it. From the fourth call on the
+    converged ledger closes to 1e-7 (measured 3.4e-8 and 9.0e-9)."""
     residuals, scales = {}, {}
     for sf in (1.0, 1.0e-3):
         state, residuals[sf], scales[sf] = None, [], []
@@ -473,9 +475,8 @@ def test_the_core_ledger_residual_converges_with_the_tolerance(shared_eos):
             cmb = out.step_dE_F_cmb_J
             scales[sf].append(out.step_core_tol_J / cmb)
             residuals[sf].append((out.step_dE_core_J + cmb) / cmb)
-    for loose, tight in zip(residuals[1.0][3:], residuals[1.0e-3][3:]):
-        assert abs(loose) < 2e-6 and abs(loose) > 20.0 * abs(tight), residuals
-    for values in zip(*[v[:3] for v in (*residuals.values(), *scales.values())]):
+    assert np.abs(residuals[1.0e-3][3:]).max() < 1e-7, residuals
+    for values in zip(*residuals.values(), *scales.values()):
         _assert_converges(*values)
 
 
@@ -492,10 +493,14 @@ def _assert_converges(loose, tight, s_loose, s_tight):
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('stratified', [False, True])
 def test_a_call_across_the_onset_converges_with_the_tolerance(shared_eos, stratified):
-    """A 3 yr call of a core 0.05 K above the onset over a liquid base, with the entropy of
-    fusion of the test cores (170 J/kg/K), crosses the onset to 0.039 K below it: its ledger
-    residual falls at least 20 times to below 1e-5 at 1000 times tighter tolerances (measured
-    -1.25e-5 to -1.37e-7, stratified -4.9e-6 to -4.8e-8)."""
+    """Start the core 0.05 K above onset and integrate for 3 yr to about 0.039 K below it.
+
+    The uniform mantle entropy exceeds the liquidus value at the CMB by 300 J/kg/K.
+    Onset is 300 K above the initial mantle base temperature. Fusion entropy is 170 J/kg/K.
+    With NumPy and CVODE finite differences, the signed residuals at the default and
+    1000 times smaller tolerances are -1.26e-5 and -1.36e-7 without a layer
+    and -4.86e-6 and -4.77e-8 with a stratified layer (macOS).
+    """
     params = UNENRICHED_PARAMS | dict(
         melting_curve='quadratic', t_m0=1.0, t_m1=2.55e-12, t_m2=0.0
     )
@@ -521,6 +526,120 @@ def test_a_call_across_the_onset_converges_with_the_tolerance(shared_eos, strati
         values[0].append((out.step_dE_core_J + cmb) / cmb)
         values[1].append(out.step_core_tol_J / cmb)
     _assert_converges(*values[0], *values[1])
+
+
+@needs_cvode
+@pytest.mark.parametrize(
+    'params, callbacks, n_warned',
+    [
+        (CORE_MODULE_PARAMS, None, 0),
+        (STRATIFIED_PARAMS, (np.sin, np.cos), 0),
+        (STRATIFIED_PARAMS, (None, np.cos), 0),
+        (STRATIFIED_PARAMS, (np.sin, None), 1),
+        (STRATIFIED_PARAMS, UnsupportedCoreBCError(), 1),
+        (STRATIFIED_PARAMS, None, 1),
+    ],
+    ids=['no layer', 'both', 'Jacobian only', 'rates only', 'failed factory', 'JAX off'],
+)
+@pytest.mark.parametrize('cap', ['fixed', 'rate'])
+def test_a_finite_difference_jacobian_of_a_stratified_core_warns_once(
+    shared_eos, caplog, monkeypatch, params, callbacks, n_warned, cap
+):
+    """The first integration of a stratified core with a finite-difference Jacobian reports the
+    possible wrong end state; one with another start time and tolerance does not repeat it. A call
+    of zero length reports nothing."""
+    solver = _build(
+        'core_module',
+        shared_eos,
+        params,
+        solver_method='cvode',
+        use_jax_jacobian=callbacks is not None,
+    )
+    solver.parameters.energy.phase_boundary_cap = cap
+
+    def factory(scales, core_bc):
+        if isinstance(callbacks, Exception):
+            raise callbacks
+        return callbacks
+
+    solver.set_jax_cvode_factory(factory)
+    analytic = isinstance(callbacks, tuple) and callbacks[1] is not None
+
+    class Stop(Exception):
+        """End the call where CVODE starts."""
+
+    def stop(rhs, **options):
+        assert ('jacfn' in options) is analytic
+        raise Stop
+
+    monkeypatch.setattr(es, '_cvode', stop)
+    run, counts = solver.parameters.solver, []
+    with caplog.at_level('WARNING', logger='fwl.aragog.solver.entropy_solver'):
+        for run.start_time, run.end_time, run.rtol in (
+            (0, 0, 1e-8),
+            (0, 1, 1e-8),
+            (0.5, 1, 1e-9),
+        ):
+            with pytest.raises(Stop) if run.end_time > run.start_time else nullcontext():
+                solver.solve()
+            hits = [
+                r for r in caplog.records if 'wrong without an error flag' in r.getMessage()
+            ]
+            counts.append(len(hits))
+    assert counts == [0, n_warned, n_warned]
+    assert all(r.levelname == 'WARNING' for r in hits)
+
+
+@needs_cvode
+@pytest.mark.parametrize(
+    'above_solidus, cap, atol_factor, atol_shell, coefficient',
+    [
+        (90.0, 'fixed', 1.0, 1e-8, 1e-3),
+        (70.0, 'fixed', 1.0, 1e-7, 1e-4),
+        (-50.0, 'fixed', 1.0, 1e-7, 1e-4),
+        (-50.0, 'rate', 1.0, 1e-8, 1e-3),
+        (300.0, 'fixed', 10.0, 1e-7, 1e-4),
+        (300.0, 'fixed', 1e-3, 1e-11, 1e-2),
+    ],
+    ids=['1.2 % melt', '0.9 % melt', 'solid', 'solid with the rate cap', 'loose', 'tight'],
+)
+def test_the_newton_coefficient_of_a_stratified_core_follows_the_tolerance_of_cvode(
+    shared_eos, monkeypatch, above_solidus, cap, atol_factor, atol_shell, coefficient
+):
+    """With an analytic Jacobian the coefficient times the absolute tolerance that CVODE gets for
+    the shell cells, in K, is at most 1e-11 K, and the coefficient is at most 1e-2. A mantle with at
+    most 1 % of melt has a 10 times larger tolerance, and the rate cap takes this factor back below
+    the solidus."""
+    solver = _build(
+        'core_module',
+        shared_eos,
+        STRATIFIED_PARAMS,
+        solver_method='cvode',
+        use_jax_jacobian=True,
+    )
+    solver.parameters.energy.phase_boundary_cap = cap
+    solver.set_jax_cvode_factory(lambda scales, core_bc: (np.sin, np.cos))
+    solidus = np.asarray(shared_eos.solidus_entropy(solver._P_stag_flat)).ravel()
+    solver.set_initial_entropy(solidus + above_solidus)
+    solver._atol_sf = atol_factor
+
+    class Stop(Exception):
+        """End the call where CVODE starts."""
+
+    seen = {}
+
+    def stop(rhs, **options):
+        seen.update(options)
+        raise Stop
+
+    monkeypatch.setattr(es, '_cvode', stop)
+    with pytest.raises(Stop):
+        solver.solve()
+    # Behind the entropies, the CMB gradient and T_core; 4034 K per state unit (Bower et al. 2018)
+    shell_atol = seen['atol'][solver._n_stag + 2 :] * 4034.0
+    assert shell_atol.size == solver._core_module_budget.shell.n_cells
+    np.testing.assert_allclose(shell_atol, atol_shell, rtol=1e-12)
+    assert seen['nonlin_conv_coef'] == pytest.approx(coefficient, rel=1e-12)
 
 
 @needs_cvode
@@ -571,8 +690,6 @@ def test_a_core_that_freezes_from_the_top_is_refused(shared_eos, monkeypatch):
     """A melting curve that the adiabat meets first at the CMB freezes the core from the top;
     the solve refuses it, since the budget books no latent or gravitational heat there. A
     failed call is not checked: it stops early and books no energy."""
-    import aragog.solver.entropy_solver as es
-
     params = dict(UNENRICHED_PARAMS)
     params |= {'melting_curve': 'quadratic', 't_m0': 5200.0, 't_m1': -1.2e-12, 't_m2': 0.0}
     solver = _build('core_module', shared_eos, params)
@@ -584,7 +701,8 @@ def test_a_core_that_freezes_from_the_top_is_refused(shared_eos, monkeypatch):
         solver.solve()
     monkeypatch.setattr(es, '_status_failed', lambda status: True)
     solver.solve()
-    assert solver.stop_early and solver._solution.energy_integrals['core'] == 0.0
+    assert solver.stop_early and math.isnan(solver._solution.energy_integrals['core'])
+    assert all(math.isnan(value) for value in solver._solution.energy_integrals.values())
 
 
 @needs_cvode
@@ -801,10 +919,10 @@ def test_a_call_from_the_cmb_slope_change_closes_with_the_tolerance():
     """The CMB law conducts across the half cell for T_core <= T_m (slope k / dr_half) and takes
     the boundary-layer flux above it (slope 0 at T_core = T_m), so a call that starts at
     T_core = T_m starts on a slope change of its right-hand side. Its ledger error is set by the
-    solver tolerance: at tolerances 1e-3 of the default it closes to 2.84e-4, at 1e-5 to 2.0e-5
+    solver tolerance: at tolerances 1e-4 of the default it closes to 1.1e-4, at 1e-6 to 4.0e-6
     (measured), falling more than 10 times."""
     closure = {}
-    for factor in (1e-3, 1e-5):
+    for factor in (1e-4, 1e-6):
         solver = _build(
             'core_module',
             entropy_eos_copy(),
@@ -818,8 +936,8 @@ def test_a_call_from_the_cmb_slope_change_closes_with_the_tolerance():
         solver.solve()
         out = solver.get_state()
         closure[factor] = (out.step_dE_core_J + out.step_dE_F_cmb_J) / abs(out.step_dE_F_cmb_J)
-    assert abs(closure[1e-3]) < 4e-4 and abs(closure[1e-5]) < 3e-5, closure
-    assert abs(closure[1e-3]) > 10.0 * abs(closure[1e-5]), closure
+    assert abs(closure[1e-4]) < 4e-4 and abs(closure[1e-6]) < 3e-5, closure
+    assert abs(closure[1e-4]) > 10.0 * abs(closure[1e-6]), closure
 
 
 @needs_cvode
@@ -940,7 +1058,7 @@ def test_core_module_solves_through_cvode(shared_eos):
     production path PROTEUS actually runs, which the scipy-only tests
     never touch, including the N+2 sparsity and nondim scales under
     CVODE."""
-    pytest.importorskip('scikits_odes_sundials')
+    pytest.importorskip('sundials4py')
     cv = _build(
         'core_module',
         shared_eos,
@@ -1016,7 +1134,7 @@ def test_core_module_solves_through_cvode_with_jax_jacobian(shared_eos):
     the production path that removes the FD-Jacobian wall-clock penalty;
     a factory rejection would still pass a bare completes-check via the
     fallback, which is why the call counter is asserted."""
-    pytest.importorskip('scikits_odes_sundials')
+    pytest.importorskip('sundials4py')
     pytest.importorskip('equinox')
     import sys
     from pathlib import Path
@@ -1188,3 +1306,21 @@ def test_a_zero_span_call_reports_no_tolerance_scale(shared_eos, method):
     out = solver.get_state()
     assert out.step_dE_core_J == 0.0
     assert math.isnan(out.step_core_tol_J)
+
+
+@pytest.mark.physics_invariant
+def test_heat_capacity_is_the_mass_weighted_cell_mean(shared_eos):
+    """The mass-weighted mean uses the latent heat blend in the mush."""
+    solver = _build('energy_balance', shared_eos, s_init='driven')
+    solver.solve()
+    out = solver.get_state()
+    assert out.status == 0
+    assert solver.parameters.phase_mixed.cp_blend == 'latent'
+    assert np.all((out.phi_stag > 0) & (out.phi_stag < 1))
+    cp = np.asarray(solver.state.phase_staggered.heat_capacity()).ravel()
+    mass = out.mass_stag.ravel()
+    mean = np.average(cp, weights=mass)
+    assert mass.sum() == pytest.approx(out.M_mantle, rel=1e-3)
+    assert abs(np.average(cp, weights=out.vol) / mean - 1.0) > 1e-3
+    assert out.Cp_eff == pytest.approx(mean, rel=1e-12)
+    assert cp.min() <= out.Cp_eff <= cp.max()

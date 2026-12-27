@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-pytestmark = [pytest.mark.smoke, pytest.mark.timeout(60)]
+pytestmark = [pytest.mark.smoke, pytest.mark.timeout(180)]
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 _PROBE = 'tests/test_logger_isolation.py::test_the_package_logger_starts_at_its_import_state'
@@ -30,7 +30,8 @@ def test_the_probe_passes_after_cli_runs_in_the_same_process(tmp_path):
     nodes = [str(_REPO_ROOT / n) for n in [*_CLI_RUN_TESTS, _SAME_MODULE, _PROBE]]
     cmd = [sys.executable, '-m', 'pytest', *nodes, '-c', str(_REPO_ROOT / 'pyproject.toml')]
     cmd += ['-o', 'addopts=', '-p', 'no:cacheprovider', '-p', 'no:xdist', '-rA', '-q']
-    proc = subprocess.run(cmd, cwd=tmp_path, capture_output=True, text=True, timeout=50)
+    # [s] Mostly imports; with the packages on a network disk they can take more than 50 s.
+    proc = subprocess.run(cmd, cwd=tmp_path, capture_output=True, text=True, timeout=150)
     out = proc.stdout + proc.stderr
     passed = [line.split(' ', 1)[1] for line in out.splitlines() if line.startswith('PASSED ')]
     missing = [

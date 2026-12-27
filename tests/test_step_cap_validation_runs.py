@@ -14,7 +14,7 @@ import aragog.solver.entropy_solver as es
 from .conftest import EOS_DIR, needs_eos
 
 pytestmark = [pytest.mark.smoke, needs_eos]
-needs_cvode = pytest.mark.skipif(not es._CVODE_AVAILABLE, reason='needs scikits.odes CVODE')
+needs_cvode = pytest.mark.skipif(not es._CVODE_AVAILABLE, reason='needs sundials4py CVODE')
 
 _spec = importlib.util.spec_from_file_location(
     'run_step_cap_validation',

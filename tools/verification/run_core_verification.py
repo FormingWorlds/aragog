@@ -499,7 +499,7 @@ def _solver_helpers():
 
 def item9_cvode_onset(output_points: int = 130) -> None:
     """Core heat across the inner-core onset: solver ledger, heat content and CMB heat, on
-    ``output_points`` CVODE output intervals (the reconstruction error falls with order 1.9, 1.6
+    ``output_points`` CVODE output intervals (the reconstruction error falls with order 1.6, 1.9
     and 2.0 from 65 to 520 intervals)."""
     params0, build, eos_copy = _solver_helpers()
     params = {
@@ -507,27 +507,45 @@ def item9_cvode_onset(output_points: int = 130) -> None:
     }
     params.update(melting_curve='quadratic', t_m0=4015.5, t_m1=2.95e-12, t_m2=8.37e-25)
     # The figure and the other values come from the last, rtol 1e-10, solve; atol has a 1e-8 floor.
+    end_time = 16.0
     for rtol, key in ((1e-8, 'core_vs_cmb_rel_rtol1e-8'), (1e-10, 'core_vs_cmb_rel')):
         solver = build(
             'core_module',
             eos_copy(),
             params,
-            end_time=16.0,
+            end_time=end_time,
             solver_method='cvode',
             cvode_output_points=output_points,
         )
         solver.parameters.solver.rtol = rtol
+        # The heat residual measures the integration error with a fresh Jacobian each step and the
+        # CVODE coefficient, on which the stored values depend.
+        solver.set_cvode_newton_options(
+            nonlin_conv_coef=0.1, lsetup_frequency=1, jac_eval_frequency=1
+        )
         budget, n = solver._core_module_budget, solver._n_stag
         t_on = float(budget.t_onset)
         solver.set_initial_core_temperature(t_on + 2.0)
         solver.set_initial_entropy(np.linspace(7000.0, 6700.0, n))
         solver.solve()
         out = solver.get_state()
-        record(9, key, abs(out.step_dE_core_J / -out.step_dE_F_cmb_J - 1))
-    sol = solver._solution
-    t_yr, t_core = np.asarray(sol.t), np.asarray(sol.y[n + 1])
-    if t_yr.size != output_points + 1:
-        raise RuntimeError(f'item 9 has {t_yr.size} output times, not {output_points + 1}')
+        if out.failed:
+            raise RuntimeError(f'item 9 failed at {rtol=}, status {out.status}')
+        sol = solver._solution
+        t_yr = np.asarray(sol.t)
+        if (
+            t_yr.size != output_points + 1
+            or t_yr[0] != 0
+            or not np.all(np.diff(t_yr) > 0)
+            or not np.isclose(t_yr[-1], end_time, rtol=1e-14, atol=0)
+        ):
+            raise RuntimeError(f'item 9 has invalid output times at {rtol=}: {t_yr}')
+        heat, cmb = out.step_dE_core_J, out.step_dE_F_cmb_J
+        ratio = heat / -cmb if cmb and np.isfinite(cmb) else np.nan
+        if not np.isfinite(ratio):
+            raise RuntimeError(f'item 9 has invalid energy at {rtol=}: {heat=}, {cmb=}')
+        record(9, key, abs(ratio - 1))
+    t_core = np.asarray(sol.y[n + 1])
     content = np.array([float(budget.heat_content(x)) for x in t_core]) - float(
         budget.heat_content(t_core[0])
     )

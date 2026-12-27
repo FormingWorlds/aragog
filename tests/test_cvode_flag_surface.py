@@ -18,11 +18,11 @@ from aragog.solver.entropy_solver import EntropySolver, _cvode_flag_name
 pytestmark = pytest.mark.unit
 
 # The real CVODE StatusEnum names (SUCCESS, TOO_MUCH_WORK, CONV_FAILURE)
-# are only available when scikits_odes_sundials is installed; without it
+# are only available when sundials4py is installed; without it
 # ``_cvode_flag_name`` returns the ``FLAG_<n>`` fallback instead.
 requires_status_enum = pytest.mark.skipif(
     es._CV_StatusEnum is None,
-    reason='requires scikits_odes_sundials StatusEnum for real CVODE flag names',
+    reason='requires sundials4py for native CVODE flag names',
 )
 
 
@@ -35,6 +35,28 @@ def test_flag_name_maps_known_flags():
 
 def test_flag_name_falls_back_on_unknown_flag():
     assert _cvode_flag_name(-999) == 'FLAG_-999'
+
+
+@requires_status_enum
+def test_collapsed_quadratic_grid_preserves_the_start():
+    """A positive span of one spacing cannot hold four distinct output times."""
+    solver = EntropySolver.__new__(EntropySolver)
+    solver._core_bc = 'quasi_steady'
+    solver._cvode_output_points = 4
+    solver._max_steps = 100
+    y0 = np.array([2.0, 0.0])
+    start = 1.0
+    end = np.nextafter(start, np.inf)
+    assert end > start and solver._output_grid(start, end)[1] == start
+    result = solver._solve_cvode(
+        start, end, y0, 1.0e-8, 1.0e-10, np.inf, rhs=lambda t, y: pytest.fail('RHS called')
+    )
+    assert result.status == -1 and result.nfev == 0
+    assert result.cvode_flag_name == 'TOO_CLOSE'
+    np.testing.assert_array_equal(result.t, [start])
+    np.testing.assert_array_equal(result.y, y0[:, None])
+    np.testing.assert_array_equal(result.energy_trace[0], result.t)
+    np.testing.assert_array_equal(result.energy_trace[1], result.y)
 
 
 class _FlaggingCVODE:
@@ -67,6 +89,8 @@ class _FlaggingCVODE:
 
         return _Sol()
 
+    num_steps = 0
+
     def get_info(self):
         return {}
 
@@ -76,8 +100,8 @@ def _run_with_flag(flag: int):
 
     Returns the ``OptimizeResult`` the real method built.
     """
-    real_cvode = es._scikits_cvode
-    es._scikits_cvode = _FlaggingCVODE(flag)
+    real_cvode = es._cvode
+    es._cvode = _FlaggingCVODE(flag)
     try:
         solver = EntropySolver.__new__(EntropySolver)
         solver._core_bc = 'quasi_steady'
@@ -85,7 +109,7 @@ def _run_with_flag(flag: int):
         solver._max_steps = 100000
 
         y0 = np.array([2.0, 0.0])
-        return solver._solve_cvode(
+        result = solver._solve_cvode(
             start_time=0.0,
             end_time=1.0,
             y0=y0,
@@ -94,8 +118,11 @@ def _run_with_flag(flag: int):
             max_step=np.inf,
             rhs=lambda t, y: y,
         )
+
+        assert solver._call_steps == es._cvode.num_steps
+        return result
     finally:
-        es._scikits_cvode = real_cvode
+        es._cvode = real_cvode
 
 
 @requires_status_enum
@@ -115,6 +142,25 @@ def test_too_much_work_flag_is_distinct_from_conv_failure():
 
 
 @requires_status_enum
+@pytest.mark.parametrize('raises', [True, False])
+def test_statistics_error_preserves_flag(monkeypatch, raises):
+    """A missing log record leaves the flag and accepted step count available."""
+
+    def stats(self):
+        """Simulate an unavailable log record."""
+        if raises:
+            raise RuntimeError('statistics')
+        return {}
+
+    monkeypatch.setattr(_FlaggingCVODE, 'get_info', stats)
+    monkeypatch.setattr(_FlaggingCVODE, 'num_steps', 7)
+    result = _run_with_flag(-1)
+    assert result.status == -1
+    assert result.cvode_flag_name == 'TOO_MUCH_WORK'
+    assert 'cvode_nst' not in result and 'cvode_nfe' not in result
+
+
+@requires_status_enum
 def test_success_flag_surface():
     ok = _run_with_flag(0)
     assert ok.status == 0
@@ -124,8 +170,8 @@ def test_success_flag_surface():
 
 @requires_status_enum
 def test_zero_span_reports_success_sentinel():
-    real_cvode = es._scikits_cvode
-    es._scikits_cvode = _FlaggingCVODE(-1)  # must never be called
+    real_cvode = es._cvode
+    es._cvode = _FlaggingCVODE(-1)  # must never be called
     try:
         solver = EntropySolver.__new__(EntropySolver)
         solver._core_bc = 'quasi_steady'
@@ -142,7 +188,7 @@ def test_zero_span_reports_success_sentinel():
             rhs=lambda t, y: y,
         )
     finally:
-        es._scikits_cvode = real_cvode
+        es._cvode = real_cvode
 
     assert result.status == 0
     assert result.cvode_flag == 0

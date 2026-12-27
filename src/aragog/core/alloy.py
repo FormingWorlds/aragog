@@ -42,6 +42,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
+from aragog.core._pytree import _REGISTERED
 from aragog.core.melting import IronMeltingCurve
 
 jax.config.update('jax_enable_x64', True)
@@ -243,6 +244,26 @@ def eutectic(el: str, pressure):
     return t_e * t_fe / IronMeltingCurve.t_melt_pure(q * 1e9), w_e
 
 
+def node_pressures(composition: dict) -> np.ndarray:
+    """Pressures [Pa] where the liquidus of ``composition`` can step its slope in pressure.
+
+    These are the nodes of the linear tables (Fe-O temperature and composition, the S and C
+    compositions up to their end join, :func:`_end_join`) and the ends of each binary's data
+    range, where :func:`eutectic` clamps or fades its effective pressure, of each depressing
+    element ``composition`` holds; sorted, empty for none.
+    """
+    w, data, out = _checked(composition), _data(), []
+    for el in DEPRESSING:
+        if w[el] <= 0.0:
+            continue
+        lo, hi = data['range'][el]
+        p = data['composition'][el][:, 0]
+        p = np.r_[p, data['t_o'][:, 0]] if el == 'O' else p[p <= data['joins'][el][0][0]]
+        p = np.r_[p, lo, hi]
+        out.append(p[(p >= lo) & (p <= hi)])
+    return np.unique(np.concatenate(out)) * 1e9 if out else np.empty(0)
+
+
 def _mole_numbers(w: dict, units: dict):
     """Solvent moles (free Fe plus the Si atoms) and the mole numbers of the Fe_k X_m units, per
     unit mass of alloy, for a composition without H and N (see :func:`_without_h_n`)."""
@@ -386,12 +407,13 @@ class AlloyLiquidus:
         p = jnp.ravel(jnp.asarray(pressure, dtype=float))
         return jax.vmap(jax.grad(lambda q: self.t_melt(q)))(p).reshape(jnp.shape(pressure))
 
-    def status(self, pressure) -> dict:
+    def status(self, pressure, composition: dict | None = None) -> dict:
         """Per-pressure flags (NumPy bool arrays): ``past_eutectic`` where the composition is
         past the Fe-rich side and is held at the boundary; ``extrapolated`` where a depressing
-        element present in the alloy is outside its binary's data range."""
+        element present in the alloy is outside its binary's data range. ``composition``
+        overrides the instance's, as in :meth:`t_melt`."""
         p_gpa = np.asarray(pressure, dtype=float) / 1e9
-        w = _without_h_n(self.composition)
+        w = _without_h_n(self.composition if composition is None else _checked(composition))
         excess = sum(w[el] / np.asarray(eutectic(el, p_gpa * 1e9)[1]) for el in DEPRESSING)
         rng = _data()['range']
         outside = np.zeros_like(p_gpa, dtype=bool)
@@ -399,6 +421,22 @@ class AlloyLiquidus:
             if w[el] > 0.0:
                 outside |= (p_gpa < rng[el][0]) | (p_gpa > rng[el][1])
         return {'past_eutectic': excess > 1.0, 'extrapolated': outside}
+
+
+def _flatten_alloy(curve):
+    return (), tuple(curve.composition.items())
+
+
+def _unflatten_alloy(composition, _):
+    curve = object.__new__(AlloyLiquidus)
+    curve.composition = dict(composition)
+    return curve
+
+
+# The composition is static and compared by value (in its element order), so budgets built again
+# with an equal alloy share their compiled programs.
+jax.tree_util.register_pytree_node(AlloyLiquidus, _flatten_alloy, _unflatten_alloy)
+_REGISTERED.add(AlloyLiquidus)
 
 
 def _assert_invariants(p, t_liq, *a_sets):

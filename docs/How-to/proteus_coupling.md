@@ -24,7 +24,7 @@ rtol             = 1e-8
 trans_conduction = true
 trans_convection = true
 trans_grav_sep   = true
-trans_mixing     = true
+trans_mixing     = false
 heat_radiogenic  = true
 
 [interior_energetics.aragog]
@@ -36,7 +36,7 @@ atol_temperature_equivalent = 1e-8
 phi_step_cap                = 0.05
 ```
 
-This is the production-default pairing: SUNDIALS CVODE with the JAX-derived analytic Jacobian, the `energy_balance` core BC (SPIDER's formula with the entropy slope of the CMB node), mass coordinates for SPIDER-equivalent meshing, and a per-call $|\Delta\Phi|$ cap of 0.05.
+This is the recommended pairing for a coupled run: SUNDIALS CVODE with the JAX-derived analytic Jacobian, the `energy_balance` core BC (SPIDER's formula with the entropy slope of the CMB node), mass coordinates for SPIDER-equivalent meshing, and a per-call $|\Delta\Phi|$ cap of 0.05.
 
 !!! tip "EOS table provenance"
     When `interior_struct.module = "zalmoxis"`, Aragog's P-T tables are written by Zalmoxis on the fly from the active PALEOS EOS into `<outdir>/data/aragog_pt/`.
@@ -53,9 +53,11 @@ Solid-state mantle rheology (`[phase_solid.rheology]`: temperature-dependent Arr
 
 ## Backend selection
 
-`backend = "jax"` (default) routes the RHS through `aragog.jax` and the analytic Jacobian through `jax.jacrev`. The JAX path eliminates the noise of CVODE's finite-difference Jacobian at production tolerances; it is the only path that consistently survives the rheological transition without tripping Aragog's T_core-jump retry guard.
+With `backend = "jax"` (default), PROTEUS registers a factory: a function that builds the rates and their [Jacobian](../Explanations/jax_jacobian_factory.md#how-the-jacobian-is-built) for CVODE.
+Use it for coupled runs. It avoids the noise of a finite-difference Jacobian at production tolerances.
 
-`backend = "numpy"` is supported for development and SPIDER-parity comparisons. The numpy RHS feeds CVODE with a finite-difference Jacobian. Functionally correct, but slower per call and less robust at tight tolerances.
+Use `backend = "numpy"` for development and for comparisons with SPIDER.
+CVODE then estimates the Jacobian by finite differences of the NumPy rates.
 
 ```toml
 [interior_energetics.aragog]
@@ -100,8 +102,8 @@ at every internal step and returns at the exact zero-crossing (`flag = CV_ROOT_R
 
 ```toml
 [interior_energetics.aragog]
-phi_step_cap = 0.05      # production default
-# phi_step_cap = 0.0     # disabled; native CVODE step control
+phi_step_cap = 0.05      # recommended for a coupled run
+# phi_step_cap = 0.0     # the default: no cap, native CVODE step control
 # phi_step_cap = 0.001   # very tight; only when oscillations show up early
 ```
 
@@ -135,19 +137,21 @@ The `1e-8` temperature-equivalent default mirrors SPIDER's `atol = rtol = 1e-8` 
 
 ## Energy-transport switches
 
-Aragog's RHS is the sum of four transport terms plus radiogenic heating. Each is gated by a boolean flag:
+Which heat transport processes should a coupled run have? In `[interior_energetics]` you switch each of the 4 transport terms and each source of internal heating on or off:
 
 ```toml
 [interior_energetics]
 trans_conduction = true     # solid conduction
 trans_convection = true     # mixing-length convection
-trans_mixing     = true     # composition mixing flux (Δh-weighted)
+trans_mixing     = false    # mixing flux of Bower et al. (2018): a 2nd count of the latent heat
 trans_grav_sep   = true     # gravitational separation flux (Δh-weighted)
-heat_radiogenic  = true     # six-isotope Ruedas (2017) cocktail
+heat_radiogenic  = true     # heat of the isotopes of Ruedas (2017)
 heat_tidal       = false    # off by default
 ```
 
-The validator at `proteus.config._interior.valid_aragog` rejects configs that disable all four transport terms. The radiogenic switch toggles whether the Ruedas (2017) six-isotope cocktail (²⁶Al, ⁴⁰K, ⁶⁰Fe, ²³²Th, ²³⁵U, ²³⁸U) feeds into the entropy source term.
+For a planet, `trans_mixing = false` is the recommended setting, because the convective flux already carries the latent heat of a mush ([The heat flux of a mush](../Explanations/mush_heat_flux.md)). `true` adds Eq. 9 of Bower et al. (2018), to compare with that paper or with SPIDER.
+
+PROTEUS refuses a configuration in which all 4 transport terms are off (`proteus.config._interior.valid_aragog`). `heat_radiogenic` adds the heat of each isotope for which the concentration of the element and the mass ratio of the isotope are both above 0. The rates come from Ruedas (2017)[^cite-ruedas2017] for ²⁶Al, ⁴⁰K, ⁶⁰Fe, ²³²Th, ²³⁵U and ²³⁸U.
 
 ---
 
@@ -158,12 +162,12 @@ When `heat_radiogenic = true`, Aragog reads abundances from the four PROTEUS-sid
 ```toml
 [interior_energetics]
 radio_tref = 4.567      # reference age [Gyr]; Earth formation (matches the schema default in proteus.config._interior)
-radio_K    = 310        # K-40 concentration at t = radio_tref [ppmw]
+radio_K    = 310        # K (all isotopes) at t = radio_tref [ppmw]
 radio_U    = 0.031      # U (²³⁵+²³⁸) [ppmw]
 radio_Th   = 0.124      # Th-232 [ppmw]
 ```
 
-Aluminium-26 and iron-60 are exposed at the Aragog-side `cfg/` defaults (zero-concentration entries that activate only if you override them). For PROTEUS coupled runs, the four-isotope $K/U/U/Th$ subset is sufficient unless you are modelling a $< 5$ Myr post-formation epoch where ²⁶Al matters.
+²⁶Al and ⁶⁰Fe are off by default, because `radio_Al26_abund` and `radio_Fe60_abund` (kg of the isotope per kg of the element) are 0. For PROTEUS coupled runs, the four-isotope $K/U/U/Th$ subset is sufficient unless you are modelling a $< 5$ Myr post-formation epoch where ²⁶Al matters.
 
 The decay constants and specific-heat-production rates come from Ruedas (2017)[^cite-ruedas2017].
 
@@ -171,7 +175,7 @@ The decay constants and specific-heat-production rates come from Ruedas (2017)[^
 
 ## External mesh handover (Zalmoxis)
 
-When `interior_struct.module = "zalmoxis"`, Zalmoxis writes a five-column TSV (`r, P, rho, g, T`) to `<outdir>/data/zalmoxis_output.dat` on every successful re-solve. Aragog reads it inside `solver.reset()` to rebuild its mass-coordinate mesh; only the first four columns are consumed, the temperature column is a Zalmoxis diagnostic and is ignored on the Aragog side.
+When `interior_struct.module = "zalmoxis"`, Zalmoxis writes a five-column TSV (`r, P, rho, g, T`) to `<outdir>/data/zalmoxis_output.dat` on every successful re-solve. Aragog reads it inside `solver.reset()` to rebuild its mass-coordinate mesh; Aragog reads the first four columns and ignores the temperature column. An optional sixth column, the silicate mass fraction, limits the radiogenic heat to the silicate ([columns](../Explanations/pressure_eos.md#standalone-use)).
 
 The handover is enforced by a schema check in `proteus.interior_struct.zalmoxis.validate_zalmoxis_output_schema`: top-of-mantle radius equality to relative tolerance $10^{-6}$, and mantle mass conservation to $5 \times 10^{-2}$. Per-call radius shifts above `interior_struct.zalmoxis.mesh_max_shift` are blended in `proteus.interior_energetics.spider.blend_mesh_files` (shared between the Aragog and SPIDER paths) to keep the mesh transition trackable.
 
@@ -229,7 +233,7 @@ rtol             = 1e-8
 trans_conduction = true
 trans_convection = true
 trans_grav_sep   = true
-trans_mixing     = true
+trans_mixing     = false
 heat_radiogenic  = true
 
 [interior_energetics.aragog]
@@ -267,7 +271,7 @@ Pair Aragog with Zalmoxis (`interior_struct.module = "zalmoxis"`) for the produc
 
 **Default**: `"jax"`. **Recommendation**: stay on `"jax"`.
 
-The JAX-derived analytic Jacobian is the only path that consistently survives the rheological transition at production tolerances. The numpy path uses CVODE's finite-difference Jacobian and is reserved for development and SPIDER-parity tests.
+The analytic Jacobian from JAX has no finite-difference noise at production tolerances. The numpy path uses CVODE's finite-difference Jacobian and is for development and comparisons with SPIDER.
 
 ### 3. `interior_energetics.aragog.core_bc`
 
@@ -294,7 +298,7 @@ When set to `true`, all atmosphere modules and termination checks enforce a `T_m
 
 The PROTEUS retry rungs that loosen `rtol` or raise the absolute-tolerance scale cannot loosen `phase_boundary_cap = "rate"` segments that start with every cell at or below the solidus beyond `rtol` $= 10^{-9}$ and a physical atol of $10^{-8}$.
 
-In coupled runs, loosening to `1e-7` brings back the CVODE marginal-stability bifurcation at iteration $\sim 9$ and silent drift through the rheological transition; this coupled-run observation is separate from the CVODE lock at the convective switch (the convective mask and the $\kappa_h$ floor), for which Aragog logs one warning when `rtol` is above `1e-8`. The counts below were measured at the default `convective_threshold = 0`, where the switch is at $dS/dr = 0$; the probe did not cover $D > 0$, where CVODE also stalled at `1e-8` (see [Heat transport](../Explanations/heat_transport.md#convection-mixing-length-theory)). They come from a probe variant of the energy_balance isentropic start of `tests/test_phase_boundary_cap.py` (24 nodes, 200 yr, fixed cap unless stated) that draws the initial entropy uniformly between 8000 and 8400 J/kg/K for each run and adds a relative noise of $10^{-15}$; the probe script is not in the repository, and the runs were on macOS arm64. A run counts as locked when it has not reached 200 yr after 600 s of wall time: every run was screened at 60 s, and each run that missed that was run again alone to 600 s, by which time a locked run had used about $1.7 \times 10^5$ RHS evaluations. With `rtol` = `atol` = `1e-6`, CVODE locked in 12 of 1133 runs, in 4 of 474 on the quasi_steady core and in 2 of 286 with the rate cap, where 2 more runs finished only after 233 s and 346 s. With both at `1e-5`, all 80 runs were run to 600 s and none locked (too few runs to show it safe; the slowest finished after 100.6 s and $6.5 \times 10^4$ RHS evaluations), but the median run needed about $1.6 \times 10^4$ RHS evaluations, against about $1.3 \times 10^3$ at `1e-8`. With both at `1e-8`, CVODE locked in none of 1026, 627 and 1224 runs for three setups (fixed and rate cap on the energy_balance core, fixed cap on quasi_steady). With `atol` at `1e-8` and `rtol` at `2e-8`, `5e-8` or `1e-7`, the values of the PROTEUS retry ladder, it locked in none of the runs: 1308 to 1836 for each value and core with the fixed cap, and 620 and 636 with the rate cap at `5e-8` and `1e-7`. These counts hold for the 24-node standalone case, not for a coupled solve. On CI the AVX-512 numpy path made the test's own case, at its single fixed initial entropy, stall at `1e-6`, judged by the CI test timeout rather than by the 600 s criterion. Above `rtol` `1e-7` the rate phase-boundary cap also logs a warning. With `rtol` at `1e-8`, the `CV_TOO_MUCH_WORK` retry ladder relaxes it to `2e-8`, `5e-8` and `1e-7`, above the limit; the warning is logged once per solver, so it names the first relaxed value and later rungs stay silent. Tightening below `1e-10` has diminishing returns.
+In coupled runs, loosening to `1e-7` brings back the CVODE marginal-stability bifurcation at iteration $\sim 9$ and silent drift through the rheological transition; this coupled-run observation is separate from the CVODE lock at the convective switch (the convective mask and the $\kappa_h$ floor), for which Aragog logs one warning when `rtol` is above `1e-8`. The counts behind this warning were measured with the hard switch (`mlt_switch_width = 0`) on a 24-node standalone case; they are in [Lock measurements](solver-method-tuning.md#lock-measurements). Those runs did not cover a positive `convective_threshold` $D$, where CVODE also stalled at `1e-8` ([Heat transport](../Explanations/heat_transport.md#the-hard-switch-and-the-convective-threshold)). Above `rtol` `1e-7` the rate phase-boundary cap also logs a warning. With `rtol` at `1e-8`, the `CV_TOO_MUCH_WORK` retry ladder relaxes it to `2e-8`, `5e-8` and `1e-7`, above the limit; the warning is logged once per solver, so it names the first relaxed value and later rungs stay silent. Tightening below `1e-10` has diminishing returns.
 
 ### 7. `interior_energetics.num_levels`
 

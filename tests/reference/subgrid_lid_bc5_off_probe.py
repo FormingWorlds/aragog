@@ -9,6 +9,7 @@ rheology (the 'lid' stress closure), and returns one right-hand side at the star
 
 from __future__ import annotations
 
+import dataclasses
 import sys
 from pathlib import Path
 
@@ -28,12 +29,14 @@ def probe(rheology: bool) -> dict:
 
     s = _solver()
     p = s.parameters
+    S0 = np.array(s._S0, dtype=float)
+    if hasattr(p.energy, 'mlt_switch_width'):  # the hard switch of the reference commit
+        p.energy = dataclasses.replace(p.energy, mlt_switch_width=0.0)
     if rheology:
         p.phase_solid.rheology = SolidRheologyParams(enabled=True, mlt_bottom_slope=1.0)
-        S0 = np.array(s._S0, dtype=float)
-        s = EntropySolver(p, entropy_eos=None)
-        s.initialize()
-        s.set_initial_entropy(S0)
+    s = EntropySolver(p, entropy_eos=None)
+    s.initialize()
+    s.set_initial_entropy(S0)
     rhs = np.asarray(s.dSdt(0.0, np.asarray(s._S0, dtype=float)), dtype=float).ravel()
     s.solve()
     sol = s._solution

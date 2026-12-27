@@ -15,7 +15,7 @@ from tests.test_entropy_solver_core_module_smoke import CORE_MODULE_PARAMS, _bui
 pytestmark = [pytest.mark.smoke, needs_eos, pytest.mark.timeout(300)]
 
 T_SURF = 1500.0  # [K], inside the table at the surface pressure
-needs_cvode = pytest.mark.skipif(not es._CVODE_AVAILABLE, reason='needs scikits.odes CVODE')
+needs_cvode = pytest.mark.skipif(not es._CVODE_AVAILABLE, reason='needs sundials4py CVODE')
 CVODE_BDF = [pytest.param('cvode', marks=needs_cvode), 'bdf']
 
 
@@ -117,8 +117,20 @@ def test_a_surface_temperature_beyond_the_tables_is_refused(t_surf):
         _bc5_solver('quasi_steady', t_surf=t_surf)
 
 
+@pytest.mark.parametrize('core_bc', ['energy_balance', 'gradient'])
+@pytest.mark.parametrize('fraction', [None, 0.5])
+def test_bc5_refuses_a_core_bc_that_refuses_the_nearest_profile(core_bc, fraction):
+    """BC 5 needs the mixing length 0 at the surface node and inner BC 1 with these core modes
+    refuses the profile that gives it, so the setup names both constraints for either profile."""
+    with pytest.raises(
+        ValueError, match=f"inner_boundary_condition = 1 and core_bc = '{core_bc}'"
+    ) as info:
+        _bc5_solver(core_bc, fraction=fraction)
+    assert 'surface node' in str(info.value) and 'CMB face' in str(info.value)
+
+
 _PARITY = [
-    *[(core_bc, {}) for core_bc in ('quasi_steady', 'energy_balance', 'core_module')],
+    *[(core_bc, {}) for core_bc in ('quasi_steady', 'core_module')],
     ('quasi_steady', {'t_surf': 1000.0}),
     ('quasi_steady', {'t_surf': 3000.0}),
     ('quasi_steady', {'t_surf': 1445.0, 'smooth': 0.01}),

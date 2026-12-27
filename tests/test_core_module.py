@@ -203,6 +203,25 @@ FULL_PARAMS = dict(
     t_m0=2677.0,
     t_m1=2.95e-12,
     t_m2=8.37e-25,
+    # alloy keys at their defaults: other values act only with melting_curve = 'alloy'
+    w_S=0.0,
+    w_C=0.0,
+    w_O=0.0,
+    w_Si=0.0,
+    w_H=0.0,
+    w_N=0.0,
+    D_S=1.0,
+    D_C=1.0,
+    D_O=1.0,
+    D_Si=1.0,
+    D_H=1.0,
+    D_N=1.0,
+    beta_S=0.0,
+    beta_C=0.0,
+    beta_O=0.0,
+    beta_Si=0.0,
+    beta_H=0.0,
+    beta_N=0.0,
     ds_fusion=172.8,
     latent_heat=7.5e5,
     icn_width=10.0,
@@ -238,8 +257,14 @@ def test_every_documented_key_is_accepted():
     the solver takes (q_radio, ra_crit_cmb), and a dict with all of them builds; the structure
     values (a grown core) are not the default profile's, so the fit shows in rho_cen."""
     assert _documented_keys() == CORE_MODULE_KEYS | {'q_radio', 'ra_crit_cmb'}
-    assert set(FULL_PARAMS) == CORE_MODULE_KEYS
-    budget = build_core_module_budget(dict(FULL_PARAMS), r_cmb=3.508038e6, p_cmb_fallback=1e11)
+    params = {
+        **FULL_PARAMS,
+        'adiabat_mode': 'power_law',
+        'adiabat_exponent': 0.37,
+        'adiabat_pressure_shift': 21e9,
+    }
+    assert set(params) == CORE_MODULE_KEYS
+    budget = build_core_module_budget(params, r_cmb=3.508038e6, p_cmb_fallback=1e11)
     profiles = budget.profiles
     assert float(profiles.enclosed_mass(3.508038e6)) == pytest.approx(FULL_PARAMS['m_core'])
     assert float(profiles.pressure(0.0)) == pytest.approx(FULL_PARAMS['p_cen'])

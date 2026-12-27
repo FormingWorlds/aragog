@@ -5,6 +5,8 @@ from __future__ import annotations
 
 import logging
 import math
+import warnings
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -468,3 +470,176 @@ def test_a_mode_that_is_not_a_str_is_refused_even_when_it_compares_equal():
 
     with pytest.raises(ValueError, match='eos_domain_check must be one of'):
         check_eos_domain_mode(UserString('warn'))
+
+
+@settings(deadline=None)
+@given(
+    column=st.integers(0, 1024),
+    hot=st.booleans(),
+    value=st.floats() | st.sampled_from([0.0, -1.0, 1.0, np.nan, np.inf, -np.inf]),
+)
+@pytest.mark.physics_invariant
+def test_outer_entropy_limit_at_intermediate_pressures(column, hot, value):
+    """The linear limits include 8 floats of round-off and exclude non-finite entropies."""
+    from aragog.eos.domain import PhaseWindow, TableDomain
+    from aragog.solver.energy_stream import _outer_limit
+
+    pressure = np.array([column * 1.0e6])
+    window = PhaseWindow(
+        P=np.array([0.0, 1024.0e6]),
+        lo=np.array([100.0, 1124.0]),
+        hi=np.array([13000.0, 11976.0]),
+        dS=10.0,
+    )
+    domain = TableDomain(solid=window, melt=window)
+    limit = 13000 - column if hot else 100 + column
+    entropy = limit + value
+    phi = np.array([[float(hot)]])
+    result = _outer_limit(domain, pressure, np.array([[entropy]]), phi, 'staggered')
+    outward = entropy - limit if hot else limit - entropy
+    valid = math.isfinite(entropy) and outward <= 8 * np.spacing(float(limit))
+    assert (result is None) == valid
+    if not valid:
+        assert result.row == 0 and 'cell 0' in result.message
+        assert ('non-finite entropy' in result.message) == (not math.isfinite(entropy))
+        assert (result.limit_kind == 'nonfinite') == (not math.isfinite(entropy))
+    pressure[0] = np.nan
+    result = _outer_limit(domain, pressure, np.array([[limit]]), phi, 'basic')
+    assert result.limit_kind == 'nonfinite' and 'non-finite pressure' in result.message
+
+
+@pytest.mark.parametrize('hot', [False, True])
+@pytest.mark.parametrize(
+    'limit', [-4096.0, -1606.28, 375.67567567567568, 4096.0, 12051.533795017529]
+)
+def test_outer_entropy_limit_allows_8_floats_of_round_off(hot, limit):
+    """A state 8 float spacings of the limit outside it passes and 9 fail, on both sides.
+
+    Inside +-4096 the floats are half as far apart, so the spacing must be that of the limit. The
+    entropy zero is arbitrary, so a limit can be negative.
+    """
+    from aragog.eos.domain import PhaseWindow, TableDomain
+    from aragog.solver.energy_stream import _outer_limit
+
+    ends = dict(lo=np.array([-2.0e4]), hi=np.array([2.0e4])) | {
+        'hi' if hot else 'lo': np.array([limit])
+    }
+    window = PhaseWindow(P=np.array([0.0]), dS=10.0, **ends)
+    domain = TableDomain(solid=window, melt=window)
+    step = np.spacing(abs(limit)) * (1.0 if hot else -1.0)
+    phi = np.array([[float(hot)]])
+
+    def failure(n):
+        state = np.array([[limit + n * step]])
+        outer = _outer_limit(domain, np.array([0.0]), state, phi, 'staggered')
+        return outer and outer.limit_kind
+
+    assert failure(0) is None and failure(8) is None
+    assert failure(9) == ('hot' if hot else 'cold')
+
+
+@pytest.mark.parametrize('phi', [0.0, 1.0])
+@pytest.mark.parametrize('entropy', [3000.0, np.inf, -np.inf, np.nan])
+def test_a_pressure_without_a_window_gives_no_numpy_warning(entropy, phi):
+    """The infinite ends of a missing window give no warning, also for an infinite entropy."""
+    from aragog.eos.domain import PhaseWindow, TableDomain
+    from aragog.solver.energy_stream import _outer_limit
+
+    ends = dict(lo=np.array([np.inf]), hi=np.array([-np.inf]))
+    window = PhaseWindow(P=np.array([0.0]), dS=10.0, **ends)
+    domain = TableDomain(solid=window, melt=window)
+    state, melt = np.array([[entropy]]), np.array([[phi]])
+    with warnings.catch_warnings(record=True) as seen:
+        warnings.simplefilter('always')
+        outer = _outer_limit(domain, np.array([0.0]), state, melt, 'staggered')
+    assert outer and outer.limit_kind == ('missing' if np.isfinite(entropy) else 'nonfinite')
+    assert [str(w.message) for w in seen] == []
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.reference_pinned
+def test_local_limits_match_temperature_plateaux(validation_plot):
+    """Compare the PALEOS MgSiO3 masks with the first and last temperature changes."""
+    from aragog.eos.domain import PhaseWindow, TableDomain
+    from aragog.solver.energy_stream import _outer_limit
+
+    source = Path(__file__).parent / 'validation/data/paleos_outer_limits.npz'
+    windows = {}
+    edges = {}
+    with np.load(source) as tables:
+        for phase in ('solid', 'melt'):
+            pressure, entropy, temperature, mask = (
+                tables[f'{phase}_{key}'] for key in ('P', 'S', 'T', 'mask')
+            )
+            window = PhaseWindow.from_mask(pressure, entropy, mask)
+            windows[phase] = window
+            changes = np.diff(temperature, axis=0) != 0
+            assert changes.any(axis=0).all()
+            lo = entropy[changes.argmax(axis=0)]
+            hi = entropy[-1 - changes[::-1].argmax(axis=0)]
+            np.testing.assert_array_equal(window.lo, lo)
+            np.testing.assert_array_equal(window.hi, hi)
+            edges[phase] = lo if phase == 'solid' else hi
+
+    domain = TableDomain(**windows)
+    for phase, sign in (('solid', -1), ('melt', 1)):
+        window = windows[phase]
+        edge = edges[phase][None, :]
+        phi = np.full_like(edge, float(phase == 'melt'))
+        assert _outer_limit(domain, window.P, edge, phi, 'basic') is None
+        for node in range(edge.size):
+            outside = edge.copy()
+            outside[0, node] += sign * window.dS
+            result = _outer_limit(domain, window.P, outside, phi, 'basic')
+            assert result.row == 0 and f'basic node {node} ' in result.message
+
+    def figure():
+        """Compare mask limits with the independent plateau scan."""
+        import matplotlib.pyplot as plt
+
+        fig, axes = plt.subplots(2, 1, figsize=(5.8, 5.2), sharex=True)
+        for ax, phase, label in zip(
+            axes, ('solid', 'melt'), ('(a) Solid', '(b) Liquid'), strict=True
+        ):
+            window = windows[phase]
+            limit = window.lo if phase == 'solid' else window.hi
+            ax.plot(window.P / 1e9, limit, label='Mask')
+            ax.plot(window.P / 1e9, edges[phase], 'o', fillstyle='none', label='Temperature')
+            ax.set(ylabel='Entropy [J/(kg K)]', title=label)
+        axes[-1].set_xscale('symlog', linthresh=2)
+        axes[-1].set_xlabel('Pressure [GPa]')
+        legend = axes[0].legend(loc='center left', bbox_to_anchor=(1, 0.5))
+        fig.tight_layout()
+        fig.canvas.draw()
+        for ax in axes:
+            for line in ax.lines:
+                points = ax.transData.transform(line.get_xydata())
+                for text in (legend, ax.title, ax.xaxis.label, ax.yaxis.label):
+                    bounds = text.get_window_extent()
+                    assert not any(bounds.contains(*point) for point in points)
+        return fig
+
+    validation_plot(figure, 'eos_local_limits')
+
+
+@pytest.mark.parametrize('phi', [0.0, 0.5, 1.0])
+@pytest.mark.parametrize('phase', ['solid', 'liquid'])
+def test_empty_pressure_window_fails_for_every_melt_fraction(phase, phi):
+    """Both phases need a pressure window even when only one phase is present."""
+    from aragog.eos.domain import PhaseWindow, TableDomain
+    from aragog.solver.energy_stream import _outer_limit
+
+    pressure = np.array([0.0, 1.0e9])
+    valid = PhaseWindow(pressure, np.zeros(2), np.full(2, 2000.0), 10.0)
+    empty = PhaseWindow(pressure, np.full(2, np.inf), np.full(2, -np.inf), 10.0)
+    domain = (
+        TableDomain(solid=empty, melt=valid)
+        if phase == 'solid'
+        else TableDomain(solid=valid, melt=empty)
+    )
+    result = _outer_limit(
+        domain, pressure, np.full((1, 2), 1000.0), np.full((1, 2), phi), 'basic'
+    )
+    assert result is not None
+    assert result.limit_kind == 'missing'
+    assert f'no window for {phase}' in result.message

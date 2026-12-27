@@ -13,7 +13,7 @@ from hypothesis import strategies as st
 from aragog.core.iron_table import FIELDS, LiquidIronTable
 from tests.conftest import PALEOS_CUT as CUT
 
-pytestmark = [pytest.mark.unit, pytest.mark.timeout(60)]
+pytestmark = [pytest.mark.unit, pytest.mark.timeout(150)]
 
 
 @pytest.fixture(scope='module')

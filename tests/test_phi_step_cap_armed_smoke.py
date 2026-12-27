@@ -179,17 +179,11 @@ def test_phi_step_cap_arms_scipy_event_when_starting_in_mushy_band(shared_eos):
 def test_phi_step_cap_arms_cvode_rootfn_when_starting_in_mushy_band(shared_eos):
     """Same arming check via the CVODE production path.
 
-    Discriminator: the CVODE rootfn instantiation
-    (entropy_solver.py:2348-2376) is structurally distinct from the
-    scipy event (it uses ``_PhiCapRootFunction``, a SUNDIALS
-    CV_RootFunction subclass). A regression in the rootfn class
-    discovery (e.g. the ``_CV_RootFunction`` import path drift)
-    would surface as an ImportError or as the rootfn being None at
-    solve entry.
+    The CVODE root function and the scipy event use separate callbacks.
 
-    Skipped if scikits.odes is not installed.
+    Skipped if sundials4py is not installed.
     """
-    pytest.importorskip('scikits_odes_sundials')
+    pytest.importorskip('sundials4py')
 
     from aragog.solver.entropy_solver import EntropySolver
 

@@ -8,10 +8,10 @@ PROTEUS-coupled runs do *not* use the CLI; the `proteus` driver builds `Paramete
 
 ```
 aragog --version    # bare aragog version, e.g. 'aragog 26.05.10'
-aragog --versions   # multi-line block: aragog + numpy / scipy / jax / scikits-odes-sundials / netCDF4 + CVODE usable
+aragog --versions   # multi-line block: aragog + numpy / scipy / jax / sundials4py / netCDF4 + CVODE usable
 ```
 
-The `--versions` block is the recommended attachment for any bug report. `CVODE usable` is `yes` when `scikits_odes_sundials.cvode` imports; `no` gives the import error, and a `cvode` solve then falls back to scipy Radau.
+The `--versions` block is the recommended attachment for any bug report. `CVODE usable` is `yes` when `sundials4py` imports; `no` gives the import error, and a `cvode` solve then falls back to scipy Radau.
 
 ## Subcommands
 
@@ -36,12 +36,13 @@ aragog new <name> [--from <template>] [--force]
 Copies a bundled `cfg/abe_*.{toml,cfg}` template to the cwd as `<name>.toml` or `<name>.cfg`, keeping the template's format.
 A relative `eos_file` or `init_file` in the template that names an existing file is written as an absolute path, so the copy runs from any directory. The bundled data files live in the repository's `data/` directory, which is not installed as package data, so this works from a source checkout only.
 Default template is `abe_solid` (the canonical solid-phase cooling smoke); use `--from abe_mixed` (or any other name from `aragog list-configs`) to pick a different starting point.
+`abe_mixed` is a benchmark template: it sets `mixing = True`, and a model of a planet uses `false` ([The heat flux of a mush](../Explanations/mush_heat_flux.md)).
 A `<name>` ending in `.toml` or `.cfg` selects that form of the template; without a suffix, the template's own suffix is appended (`.toml` when both forms exist).
 Refuses to overwrite an existing destination unless `--force` is passed.
 
 ```bash
 aragog new earth_smoke              # writes ./earth_smoke.toml from abe_solid
-aragog new earth_mixed --from abe_mixed
+aragog new abe_benchmark --from abe_mixed    # writes ./abe_benchmark.cfg, with the mixing flux on
 ```
 
 ### `aragog list-configs`
@@ -93,8 +94,8 @@ The walker uses `dataclasses.asdict` plus a numpy-array-to-list pass, so `energy
 aragog run <config.toml> --eos-dir <path> [--initial-entropy <S0>] [options]
 ```
 
-Solves a configured run in full and writes a NetCDF snapshot.
-Solver status 0 (success) and 1 (stop at a step-cap event, or, with the floor on (`energy.eos_floor_margin` > 0), a call that the EOS floor does not let advance; see [Solver method tuning](../How-to/solver-method-tuning.md#eos-floor)) are successful runs, any other status is a failure (`SolverOutput.failed`). If the integration fails, the command writes the state at the last successful output time (the initial state if the solver fails before the first output) and exits with status 1. A run stopped early by a per-call step cap (`energy.phi_step_cap`, `energy.temperature_step_cap` or `energy.entropy_step_cap`) exits 0, with the snapshot at the stop time.
+The command writes a NetCDF snapshot. See [energy output on failed calls and early stops](../How-to/usage.md#failed-calls-and-early-stops).
+Solver status 0 (success) and 1 (stop at a step-cap event, or, with the floor on (`energy.eos_floor_margin` > 0), a call that the EOS floor does not let advance; see [Solver method tuning](../How-to/solver-method-tuning.md#eos-floor)) are successful runs, any other status is a failure (`SolverOutput.failed`). If the integration fails, the command writes the last state the solver kept (the initial state if the solver fails before the first output) and exits with status 1. A run stopped early by a per-call step cap (`energy.phi_step_cap`, `energy.temperature_step_cap` or `energy.entropy_step_cap`) exits 0, with the snapshot at the stop time.
 Mirrors the Python recipe in [Tutorials: First run](../Tutorials/firstrun.md): load `Parameters`, initialise the solver, set the initial-condition state vector, solve, and call `SolverOutput.to_netcdf`.
 
 `--initial-entropy` is optional when the config's `[initial_condition]` block sets `surface_temperature > 0` and `initial_condition` is 1 (linear) or 3 (adiabatic); the CLI then derives $S_0$ by inverting $T(P_\mathrm{surf}, S) = $ `surface_temperature` against the loaded EOS. The bundled `cfg/abe_*.{toml,cfg}` configs all set `surface_temperature`, so they run without the flag. Pass `--initial-entropy` explicitly to override the derivation.
@@ -166,7 +167,7 @@ snapshot: out.nc
   tcore_change_exceeded                0  CMB-temperature change over limit or non-finite (0/1)
   Phi_global                      0.4200  mass-weighted melt fraction [-]
   E_state                     4.5000e+30  EOS-consistent enthalpy [J]
-  E_state_cons                4.4900e+30  frozen-mass enthalpy [J]
+  E_state_cons                4.5000e+30  structure-mass enthalpy [J]
   ...
 
   S_final: min=2.9000e+03, max=3.0000e+03 (120/120 finite)

@@ -6,7 +6,7 @@
   <rdf:RDF xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:cc="http://creativecommons.org/ns#" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
    <cc:Work>
     <dc:type rdf:resource="http://purl.org/dc/dcmitype/StillImage"/>
-    <dc:description>test: tests/test_core_alloy_liquidus_low_pressure.py::test_the_low_pressure_eutectic_against_the_check_points; command: pytest tests/test_core_alloy_liquidus_low_pressure.py::test_the_low_pressure_eutectic_against_the_check_points --validation-plots; summary: {"v": 1, "axes": [{"scales": ["linear", "linear"], "categories": [null, null], "lines": [[28, 0.0, 40.0, 18.160714285714285, 6.909391534391533, 13.639999999999999, 31.175000000000004, 18.60558743654503, -3.0238273651313627], [6, 6.0, 21.9, 11.149999999999999, 4.15, 13.0, 27.74908614140919, 22.43337961997382, -3.1687382650414824], [28, 0.0, 40.0, 18.160714285714285, 6.909391534391533, 3.9419999999999997, 4.3108405, 4.116008857142857, -0.0768130873015877], [3, 0.0, 10.0, 5.0, 3.333333333333333, 3.7, 4.3, 4.0, -0.19999999999999987], [3, 0.0, 14.0, 8.000000000000002, 4.666666666666666, 18.305, 31.175, 23.349999999999998, -4.29], [0, null, null, null, null, null, null, null, null]], "collections": [[12, 6.0, 21.9, 11.149999999999999, 3.772727272727273, 13.0, 27.74908614140919, 22.43337961997382, -2.880671150037712], [6, 0.0, 10.0, 5.0, 2.6666666666666665, 3.7, 4.3, 3.999999999999999, -0.15999999999999975], [0, null, null, null, null, null, null, null, null]], "values": [], "value_scales": [], "patches": [], "images": [], "image_scales": [], "extents": []}]}</dc:description>
+    <dc:description>test: tests/test_core_alloy_liquidus_low_pressure.py::test_the_low_pressure_eutectic_against_the_check_points; command: pytest tests/test_core_alloy_liquidus_low_pressure.py::test_the_low_pressure_eutectic_against_the_check_points --validation-plots=/Users/timlichtenberg/git/PROTEUS-dev-2/output_files/6afc026d/plots; summary: {"v": 1, "axes": [{"scales": ["linear", "linear"], "categories": [null, null], "lines": [[28, 0.0, 40.0, 18.160714285714285, 6.909391534391533, 13.639999999999999, 31.175000000000004, 18.60558743654503, -3.0238273651313627], [6, 6.0, 21.9, 11.149999999999999, 4.15, 13.0, 24.399226437631537, 20.051233339021294, -2.1797834783762764], [28, 0.0, 40.0, 18.160714285714285, 6.909391534391533, 3.9419999999999997, 4.3108405, 4.116008857142857, -0.0768130873015877], [3, 0.0, 10.0, 5.0, 3.333333333333333, 3.7, 4.3, 4.0, -0.19999999999999987], [3, 0.0, 14.0, 8.000000000000002, 4.666666666666666, 18.305, 31.175, 23.349999999999998, -4.29], [0, null, null, null, null, null, null, null, null]], "collections": [[12, 6.0, 21.9, 11.149999999999999, 3.772727272727273, 13.0, 24.399226437631537, 20.05123333902129, -1.9816213439784343], [6, 0.0, 10.0, 5.0, 2.6666666666666665, 3.7, 4.3, 3.999999999999999, -0.15999999999999975], [0, null, null, null, null, null, null, null, null]], "values": [], "value_scales": [], "patches": [], "images": [], "image_scales": [], "extents": []}]}</dc:description>
     <dc:format>image/svg+xml</dc:format>
     <dc:creator>
      <cc:Agent>
@@ -809,17 +809,17 @@ L 261.712562 105.625206
 " clip-path="url(#p1e8e1be4ac)" style="fill: none; stroke: #f2f5f7; stroke-width: 2.2; stroke-linecap: square"/>
    </g>
    <g id="LineCollection_1">
-    <path d="M 93.054298 42.604156 
-L 93.054298 42.604156 
+    <path d="M 93.054298 61.960258 
+L 93.054298 61.960258 
 " clip-path="url(#p1e8e1be4ac)" style="fill: none; stroke: #f2f5f7; stroke-opacity: 0.7; stroke-width: 2.2"/>
-    <path d="M 93.054298 43.264317 
-L 93.054298 43.264317 
+    <path d="M 93.054298 62.719628 
+L 93.054298 62.719628 
 " clip-path="url(#p1e8e1be4ac)" style="fill: none; stroke: #f2f5f7; stroke-opacity: 0.7; stroke-width: 2.2"/>
-    <path d="M 93.054298 32.183561 
-L 93.054298 32.183561 
+    <path d="M 93.054298 49.620495 
+L 93.054298 49.620495 
 " clip-path="url(#p1e8e1be4ac)" style="fill: none; stroke: #f2f5f7; stroke-opacity: 0.7; stroke-width: 2.2"/>
-    <path d="M 93.054298 35.647046 
-L 93.054298 35.647046 
+    <path d="M 93.054298 53.79703 
+L 93.054298 53.79703 
 " clip-path="url(#p1e8e1be4ac)" style="fill: none; stroke: #f2f5f7; stroke-opacity: 0.7; stroke-width: 2.2"/>
     <path d="M 167.462355 96.463926 
 L 167.462355 96.463926 
@@ -901,10 +901,10 @@ z
 " style="stroke: #f2f5f7; stroke-opacity: 0.7; stroke-linejoin: miter"/>
     </defs>
     <g clip-path="url(#p1e8e1be4ac)">
-     <use xlink:href="#mc2e6d568a2" x="93.054298" y="42.604156" style="fill-opacity: 0; stroke: #f2f5f7; stroke-opacity: 0.7; stroke-linejoin: miter"/>
-     <use xlink:href="#mc2e6d568a2" x="93.054298" y="43.264317" style="fill-opacity: 0; stroke: #f2f5f7; stroke-opacity: 0.7; stroke-linejoin: miter"/>
-     <use xlink:href="#mc2e6d568a2" x="93.054298" y="32.183561" style="fill-opacity: 0; stroke: #f2f5f7; stroke-opacity: 0.7; stroke-linejoin: miter"/>
-     <use xlink:href="#mc2e6d568a2" x="93.054298" y="35.647046" style="fill-opacity: 0; stroke: #f2f5f7; stroke-opacity: 0.7; stroke-linejoin: miter"/>
+     <use xlink:href="#mc2e6d568a2" x="93.054298" y="61.960258" style="fill-opacity: 0; stroke: #f2f5f7; stroke-opacity: 0.7; stroke-linejoin: miter"/>
+     <use xlink:href="#mc2e6d568a2" x="93.054298" y="62.719628" style="fill-opacity: 0; stroke: #f2f5f7; stroke-opacity: 0.7; stroke-linejoin: miter"/>
+     <use xlink:href="#mc2e6d568a2" x="93.054298" y="49.620495" style="fill-opacity: 0; stroke: #f2f5f7; stroke-opacity: 0.7; stroke-linejoin: miter"/>
+     <use xlink:href="#mc2e6d568a2" x="93.054298" y="53.79703" style="fill-opacity: 0; stroke: #f2f5f7; stroke-opacity: 0.7; stroke-linejoin: miter"/>
      <use xlink:href="#mc2e6d568a2" x="167.462355" y="96.463926" style="fill-opacity: 0; stroke: #f2f5f7; stroke-opacity: 0.7; stroke-linejoin: miter"/>
      <use xlink:href="#mc2e6d568a2" x="171.926839" y="108.956581" style="fill-opacity: 0; stroke: #f2f5f7; stroke-opacity: 0.7; stroke-linejoin: miter"/>
     </g>

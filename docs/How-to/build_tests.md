@@ -144,7 +144,7 @@ For integration and smoke tests that run actual simulations, verify:
 - Mass fractions sum to 1.0 at all timesteps.
 - Temperature is positive everywhere.
 - Pressure monotonically increases with depth.
-- The smooth-clipped melt fraction stays in $[0, 1]$.
+- The melt fraction stays in $[0, 1]$.
 - The gravitational-separation flux is divergence-free in mass.
 
 These invariants hold for any valid simulation run, not just specific test

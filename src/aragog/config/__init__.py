@@ -120,6 +120,7 @@ class Config:
             _PhaseParameters,
             _Radionuclide,
             _reject_flat_rheology,
+            _reject_removed_energy_keys,
             _resolve_data_paths,
             _SolverParameters,
         )
@@ -141,6 +142,7 @@ class Config:
             **_boundary_section(data['boundary_conditions'])
         )
         mesh = _MeshParameters(**data['mesh'])
+        _reject_removed_energy_keys(data['energy'])
         energy = _EnergyParameters(**data['energy'])
         initial_condition = _InitialConditionParameters(**data.get('initial_condition', {}))
         phase_data: dict[str, dict] = {}

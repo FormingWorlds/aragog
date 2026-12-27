@@ -1,6 +1,6 @@
 # EOS sanity checks at load time
 
-When `EntropySolver.initialize()` runs it scans the loaded EOS tables once and warns if any quantity sits close to a runtime floor. The motivation is to surface a misconfigured or partially-loaded EOS *before* the integrator starts, so that a silently biased flux contribution is not blamed on the solver later.
+`EntropySolver.initialize()` scans the loaded EOS tables and warns once per table if any quantity sits close to a runtime floor. The motivation is to surface a misconfigured or partially-loaded EOS *before* the integrator starts, so that a silently biased flux contribution is not blamed on the solver later.
 
 This page explains what the checks are, why they exist, and how to interpret a warning.
 
@@ -8,18 +8,18 @@ This page explains what the checks are, why they exist, and how to interpret a w
 
 The hot-path numpy and JAX implementations clamp two quantities from below to keep the flux assembly numerically well-defined.
 
-- **Heat capacity floor**: `c_p` is clamped at $100\;\mathrm{J\,kg^{-1}\,K^{-1}}$ before division. The conduction superadiabatic term reads $-k\,\frac{T}{c_p}\,\partial S/\partial r$, so a stray $c_p \to 0^+$ in a corrupt or partially-loaded table would otherwise blow up the conductive flux. A production MgSiO$_3$ P-S table stays $> 1000\;\mathrm{J\,kg^{-1}\,K^{-1}}$ everywhere.
+- **Heat capacity floor**: `c_p` is clamped at $100\;\mathrm{J\,kg^{-1}\,K^{-1}}$ before division. The conduction superadiabatic term reads $-k\,\frac{T}{c_p}\,\partial S/\partial r$, so a stray $c_p \to 0^+$ in a corrupt or partially-loaded table would otherwise blow up the conductive flux. The specific heat of a crystal falls towards zero with its temperature, so a table that goes down to 100 K holds values below the floor: with the PALEOS table of solid MgSiO$_3$ (release 2.0.0) up to 154 K at pressures to 135 GPa, and up to 293 K at pressures to 1500 GPa. A mantle does not get that cold. Above 1340 K that table stays above $1000\;\mathrm{J\,kg^{-1}\,K^{-1}}$ up to 1500 GPa.
 - **Phase-boundary spread floor**: $\Delta S \equiv S_\mathrm{liq}(P) - S_\mathrm{sol}(P)$ is clamped at $1\;\mathrm{J\,kg^{-1}\,K^{-1}}$ before being used as a denominator in the two-phase fraction $\phi = (S - S_\mathrm{sol}) / \Delta S$. A vanishing $\Delta S$ would push $\phi$ unbounded; the floor makes the lever rule degenerate gracefully to a single-phase lookup.
 
-These floors are *guards*, not physical assumptions. They should never be the binding constraint in a well-formed table.
+These floors are *guards*, not physical assumptions. They should never act at a state that a run reaches.
 
 ## What `_check_eos_floors` does
 
-`EntropySolver._check_eos_floors` runs once at the end of `initialize()`. It:
+`EntropySolver._check_eos_floors` runs at the end of `initialize()`. It:
 
-1. Walks `eos._tables['heat_capacity_solid']` and `eos._tables['heat_capacity_melt']` and reports `min(c_p)` across both.
+1. Walks `eos._tables['heat_capacity_solid']` and `eos._tables['heat_capacity_melt']` and takes the lowest `c_p` across both, with its pressure and temperature.
 2. Walks the solidus and liquidus arrays, restricting to the *intersection* of their P ranges, and computes $\Delta S$ at every solidus pressure.
-3. Emits one `WARNING`-level log line per offending quantity if a statistic sits inside its warn band: `c_p < 200` (2x the 100 J/kg/K floor) or $\Delta S < 10$ (10x the 1 J/kg/K floor). The bands are deliberately asymmetric; see *Tuning the warn thresholds* below.
+3. Emits one `WARNING`-level log line per offending quantity and table if a statistic sits inside its warn band: `c_p < 200` (2x the 100 J/kg/K floor) or $\Delta S < 10$ (10x the 1 J/kg/K floor). The bands are deliberately asymmetric; see *Tuning the warn thresholds* below.
 
 The check is skipped under the `const_properties` analytic path (which never loads tables) and when `entropy_eos` is `None` (test stubs).
 
@@ -30,13 +30,14 @@ The clamp itself is silent: it just replaces a too-small value and continues. If
 The load-time scan turns that silent bias into one upfront warning. The user sees:
 
 ```
-EntropySolver EOS check: min Cp = 87.3 J/kg/K in the loaded P-S
-tables, within 2x of the 100 J/kg/K runtime floor. Conduction
-superadiabatic term will be biased upward where Cp clips. Verify
-the EOS heat-capacity tables.
+EntropySolver EOS check: min Cp = 44.1 J/kg/K in the solid table at
+107.9 GPa and 109.9 K (tables in <folder>), within 2x of the 100 J/kg/K
+runtime floor. The conduction superadiabatic term is biased where Cp
+clips. If a run can reach this temperature, verify the EOS
+heat-capacity tables.
 ```
 
-before any time-stepping starts. That is enough to:
+before any time-stepping starts. A coupled run sets up a solver at each step; the line comes back only when the tables change. That is enough to:
 
 - decide whether to abort and regenerate the table,
 - correlate later artefacts in `aragog.log` (a flat conductive flux profile, an unphysical CMB residual) with a known-good or known-suspect EOS,

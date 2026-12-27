@@ -22,7 +22,7 @@ would only marginally increase coverage; they are reserved for follow-
 up work if the 85 % floor is not met after these.
 
 Tests use the scipy ``radau`` solver path rather than CVODE so they do
-not depend on scikits.odes being installed; this also avoids the JAX
+not depend on sundials4py being installed; this also avoids the JAX
 JIT compile cost that dominates short runs.
 """
 
@@ -34,7 +34,7 @@ import numpy as np
 import pytest
 from scipy.constants import Julian_year
 
-from tests.conftest import EOS_DIR, entropy_eos_copy
+from tests.conftest import EOS_DIR, entropy_eos_copy, mixing_length_profile_for
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 
@@ -107,7 +107,7 @@ def _build_parameters(
         outer_radius=6.371e6,
         inner_radius=3.480e6,
         number_of_nodes=n_nodes,
-        mixing_length_profile='nearest_boundary',
+        mixing_length_profile=mixing_length_profile_for(core_bc),
         core_density=10500.0,
         eos_method=1,  # Adams-Williamson, no external EOS file
     )
@@ -366,15 +366,15 @@ def test_entropy_solver_solve_bower2018_short_run_completes(shared_eos):
 
 
 def test_entropy_solver_solve_cvode_path_short_run_completes(shared_eos):
-    """CVODE solver path (the SUNDIALS BDF integrator via scikits.odes)
+    """CVODE solver path (the SUNDIALS BDF integrator via sundials4py)
     is the production integration backend. This exercises the
     CVODE-specific branches inside ``solve()`` (cvode_options setup,
     rootfn registration, status code dispatch) which the radau-based
     tests above do not touch.
 
-    Skipped if scikits.odes is not installed.
+    Skipped if sundials4py is not installed.
     """
-    pytest.importorskip('scikits_odes_sundials')
+    pytest.importorskip('sundials4py')
 
     parameters = _build_parameters(
         core_bc='quasi_steady',
@@ -408,7 +408,7 @@ def test_get_state_maps_cvode_flag_and_tcore_excursion_fields(shared_eos):
     """
     import aragog.solver.entropy_solver as es
 
-    pytest.importorskip('scikits_odes_sundials')
+    pytest.importorskip('sundials4py')
     parameters = _build_parameters(
         core_bc='quasi_steady',
         solver_method='cvode',
@@ -657,12 +657,12 @@ def test_f_cmb_closure_holds_on_phi_step_cap_two_point_trajectory(shared_eos, ca
     tests above still passed. The cap-fire assertions pin that this test
     exercises the truncated path and not an ordinary full call.
 
-    Skipped if scikits.odes is not installed; the two-point truncation is
+    Skipped if sundials4py is not installed; the two-point truncation is
     the CVODE path, so the radau backend cannot reproduce it. The rate cap
     keeps the output points before the root, so its trajectory is longer and
     the same closure must hold on it.
     """
-    pytest.importorskip('scikits_odes_sundials')
+    pytest.importorskip('sundials4py')
 
     parameters = _build_parameters(
         core_bc='quasi_steady',
@@ -796,7 +796,7 @@ def test_solve_from_a_nonzero_start_writes_the_end_time(tmp_path: Path, method: 
 
     eos = entropy_eos_copy()
     if method == 'cvode':
-        pytest.importorskip('scikits_odes_sundials')
+        pytest.importorskip('sundials4py')
     p = _build_mushy_parameters(solver_method=method, n_nodes=12, end_time=101.0)
     p.solver.start_time = 100.0
     s = EntropySolver(p, entropy_eos=eos)
@@ -820,7 +820,9 @@ def test_entropy_solver_passes_convective_threshold_to_state(shared_eos, D):
     from aragog.solver.entropy_solver import EntropySolver
 
     parameters = _build_parameters(core_bc='quasi_steady', n_nodes=15, end_time=10.0)
-    parameters.energy = dataclasses.replace(parameters.energy, convective_threshold=D)
+    parameters.energy = dataclasses.replace(
+        parameters.energy, convective_threshold=D, mlt_switch_width=0.0
+    )
     solver = EntropySolver(parameters, entropy_eos=shared_eos)
     solver.initialize()
     assert solver.state._convective_threshold == D

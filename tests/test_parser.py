@@ -14,7 +14,10 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
 
+from aragog.config import Config
 from aragog.config.energy import EnergyConfig
 from aragog.config.phases import MixedPhaseConfig
 from aragog.jax.phase import PhaseParams
@@ -453,7 +456,7 @@ def test_parameters_post_init_eos_method_2_radius_out_of_range_raises(tmp_path: 
     would silently accept core-side samples.
     """
     f = tmp_path / 'eos_too_low.dat'
-    rows = [(2.0e6, 1.0e11, 5000.0, 9.5), (3.0e6, 5.0e10, 4500.0, 9.8)]
+    rows = [(2.0e6, 1.0e11, 5000.0, 9.5), (6.371e6, 0.0, 4000.0, 9.8)]
     f.write_text('\n'.join(f'{r} {P} {rho} {g}' for r, P, rho, g in rows))
     mesh = _MeshParameters(
         outer_radius=6.371e6,
@@ -628,6 +631,128 @@ def test_convective_threshold_rejects_negative_and_non_finite(build, bad_value):
 
 @_ALL_BUILDERS
 def test_convective_threshold_default_and_zero(build):
-    """D defaults to 0, the dS/dr < 0 switch, and accepts 1e-6 J/kg/K/m."""
+    """D defaults to 0, the dS/dr < 0 switch, and accepts 1e-6 J/kg/K/m with the hard switch."""
     assert build().convective_threshold == 0.0
-    assert build(convective_threshold=1.0e-6).convective_threshold == 1.0e-6
+    assert (
+        build(convective_threshold=1.0e-6, mlt_switch_width=0.0).convective_threshold == 1.0e-6
+    )
+
+
+@pytest.mark.parametrize('name', ['max_steps', 'max_steps_per_call'])
+@given(value=st.integers(min_value=-(2**63), max_value=2**63))
+@settings(max_examples=60, deadline=None)
+def test_solver_step_counts_below_one_are_refused(name, value):
+    """``max_steps`` and ``max_steps_per_call`` take any int of at least 1 and refuse the rest."""
+    kw = {'start_time': 0.0, 'end_time': 1.0, name: value}
+    if value < 1:
+        with pytest.raises(ValueError, match=rf'{name} must be >= 1'):
+            _SolverParameters(**kw)
+    else:
+        assert getattr(_SolverParameters(**kw), name) == value
+
+
+@pytest.mark.parametrize('name', ['max_steps', 'max_steps_per_call'])
+@pytest.mark.parametrize('value', [True, 1.0, '1', None])
+def test_solver_step_counts_must_be_ints(name, value):
+    """A bool, float, string or None for a step count raises TypeError naming the field."""
+    with pytest.raises(TypeError, match=rf'{name} must be an integer'):
+        _SolverParameters(start_time=0.0, end_time=1.0, **{name: value})
+
+
+@_ALL_BUILDERS
+@pytest.mark.parametrize(
+    'bad', [-1.0e-8, 1.0e-31, 1.0e4, float('nan'), float('inf'), True, '1e-8', np.array([1e-8])]
+)
+def test_mlt_switch_width_rejects_values_outside_its_domain(build, bad):
+    """Every constructor that takes w refuses a negative, too small, too large, non-finite, bool,
+    string or array value."""
+    with pytest.raises(ValueError, match='mlt_switch_width'):
+        build(mlt_switch_width=bad)
+
+
+@_ALL_BUILDERS
+def test_a_positive_width_refuses_a_positive_threshold(build):
+    """w > 0 (the default and an explicit one) with D > 0 is refused by every constructor."""
+    for kw in ({}, {'mlt_switch_width': 1.0e-8}):
+        with pytest.raises(ValueError, match='needs convective_threshold 0'):
+            build(convective_threshold=1.0e-6, **kw)
+
+
+def test_toml_width_and_step_bound_reach_the_solver(tmp_path):
+    """mlt_switch_width in [energy] and max_steps_per_call in [solver] of a TOML file reach the
+    solver state and the parameters its solve reads."""
+    from aragog import CFG_DATA
+    from aragog.solver.entropy_solver import EntropySolver
+
+    src = Path(str(CFG_DATA.joinpath('abe_solid.toml'))).read_text(encoding='utf-8')
+    assert 'mlt_switch_width' not in src and 'max_steps_per_call' not in src
+    src = src.replace('[solver]\n', '[solver]\nmax_steps_per_call = 12345\n', 1)
+    cfg = tmp_path / 'keys.toml'
+    cfg.write_text(src.replace('[energy]\n', '[energy]\nmlt_switch_width = 2.5e-8\n', 1))
+    solver = EntropySolver(Parameters.from_file(cfg))
+    solver.initialize()
+    assert solver.state._mlt_switch_width == 2.5e-8
+    assert solver.parameters.solver.max_steps_per_call == 12345
+
+
+@_ALL_BUILDERS
+def test_mlt_switch_width_defaults_to_the_smooth_switch(build):
+    """w defaults to 1e-8, the smooth switch, so a threshold D > 0 needs the hard switch set."""
+    assert build().mlt_switch_width == 1.0e-8
+    assert build(convective_threshold=1.0e-6, mlt_switch_width=0.0).mlt_switch_width == 0.0
+
+
+def test_toml_without_width_gives_the_smooth_switch(tmp_path):
+    """A TOML file without mlt_switch_width gives the solver state w = 1e-8."""
+    from aragog import CFG_DATA
+    from aragog.solver.entropy_solver import EntropySolver
+
+    src = Path(str(CFG_DATA.joinpath('abe_solid.toml'))).read_text(encoding='utf-8')
+    assert 'mlt_switch_width' not in src
+    cfg = tmp_path / 'no_width.toml'
+    cfg.write_text(src)
+    solver = EntropySolver(Parameters.from_file(cfg))
+    solver.initialize()
+    assert solver.state._mlt_switch_width == 1.0e-8
+
+
+@pytest.mark.parametrize('kind', ['toml', 'cfg', 'dict'])
+@pytest.mark.parametrize('value', [True, False])
+def test_the_key_bottom_up_grav_sep_is_refused_with_the_reason(tmp_path, kind, value):
+    """bottom_up_grav_sep in [energy] is refused by the TOML, INI and dict readers, with a message
+    that says what to do, for either value."""
+    import tomllib
+
+    from aragog import CFG_DATA
+
+    name = 'abe_mixed.cfg' if kind == 'cfg' else 'abe_solid.toml'
+    src = Path(str(CFG_DATA.joinpath(name))).read_text(encoding='utf-8')
+    assert src.count('[energy]\n') == 1 and 'bottom_up_grav_sep' not in src
+    text = src.replace('[energy]\n', f'[energy]\nbottom_up_grav_sep = {str(value).lower()}\n')
+    path = tmp_path / name
+    path.write_text(text)
+    with pytest.raises(ValueError, match='bottom_up_grav_sep is not a setting.*Remove the key'):
+        if kind == 'dict':
+            Config.from_dict(tomllib.loads(text))
+        else:
+            Parameters.from_file(path)
+
+
+@pytest.mark.parametrize('reader', [Parameters, Config], ids=lambda reader: reader.__name__)
+@pytest.mark.parametrize(
+    ('text', 'value'), [('0', 0), ('-1', -1), ('nan', np.nan), ('true', True), ('"on"', 'on')]
+)
+def test_a_scalar_energy_section_names_the_section_and_the_value(tmp_path, reader, text, value):
+    """energy = 0 or another single value in a TOML file is refused with the section and the
+    value in the message by both readers; Parameters names the file too."""
+    from aragog import CFG_DATA
+
+    src = Path(str(CFG_DATA.joinpath('abe_solid.toml'))).read_text(encoding='utf-8')
+    before, energy = src.split('[energy]\n')
+    path = tmp_path / 'scalar.toml'
+    path.write_text(f'energy = {text}\n' + before + energy[energy.index('\n[') :])
+    source = ' of scalar.toml' if reader is Parameters else ''
+    with pytest.raises(
+        ValueError, match=rf'error in \[energy\]{source}: not a section: {value!r}'
+    ):
+        reader.from_file(path)

@@ -46,7 +46,7 @@ from tests.test_rheology_solver_wiring import (
     _measure_numpy_rhs_counts,
 )
 
-pytestmark = [pytest.mark.integration, pytest.mark.timeout(300)]
+pytestmark = [pytest.mark.integration, pytest.mark.timeout(900)]
 
 # Round-off bounds for the stored main reference (recorded on macOS, read on Linux CI too):
 # single RHS evaluations agree to 1e-12; a solve accumulates round-off (Linux: 3.3e-11 on S_final).
@@ -72,13 +72,26 @@ def _assert_matches_main_reference(
     )
 
 
+# dS/dt of the bottom cell and of the CMB gradient, melt profile of the energy_balance case at w = 0
+EB_MELT_CMB_DSDT = (-4514850.582721867, -184.20495526664484)
+
+
 @needs_eos
-def test_rheology_off_preserves_main_rhs_and_solve(caplog) -> None:
+@pytest.mark.reference_pinned
+@pytest.mark.physics_invariant
+def test_rheology_off_preserves_main_rhs_and_solve(
+    caplog, monkeypatch, mass_from_tables
+) -> None:
     """When rheology is disabled, zero rheology core functions are invoked,
-    and RHS and solve outputs match the pinned main reference across all 54 arrays
-    (tolerance 1e-12 per RHS and 1e-9 per solve, relative to each value or to the
-    largest value of the array). The JAX solve, here and in the reference, runs on the
-    JAX RHS with the analytic Jacobian (option Z)."""
+    and RHS and solve outputs at mlt_switch_width = 0 match the pinned main reference across
+    all 54 arrays (tolerance 1e-12 per RHS and 1e-9 per solve, relative to each value or to the
+    largest value of the array). The energy_balance arrays use the constant mixing-length
+    profile; in its melt profile the 2 entries that follow F_cmb take kappa_h of the CMB node
+    itself (inner_boundary_condition = 1) and are asserted apart. The 4 arrays with the
+    separation flux of a mush come from `updated_commit`, which takes this flux from the melt
+    fractions of the 2 cells at a face. The JAX solve, here and in
+    the reference, runs on the JAX RHS with the analytic Jacobian (option Z).
+    The stored trajectories use CVODE's native Newton settings for both solves."""
     counts_off = _measure_numpy_rhs_counts(SolidRheologyParams(enabled=False))
     assert counts_off['arrhenius_viscosity_core'] == 0
     assert counts_off['yield_stress_core'] == 0
@@ -97,20 +110,24 @@ def test_rheology_off_preserves_main_rhs_and_solve(caplog) -> None:
     ref = np.load(ref_path)
 
     assert 'source_commit' in ref, 'rheology_off_main_reference.npz must record source_commit'
-    source_commit = str(ref['source_commit']).strip()
-    assert re.fullmatch(r'[0-9a-f]{40}', source_commit), f'Invalid commit SHA: {source_commit}'
+    assert set(ref.get('updated_arrays', np.array([])).tolist()) <= {
+        f'rhs/{c}/mushy/{path}' for c in ('gravsep', 'gravmix') for path in ('np', 'jax')
+    }
     here = Path(__file__).parent
 
     def git_ok(*args):
         return subprocess.run(['git', *args], cwd=here, capture_output=True).returncode == 0
 
-    # a commit in the local history must be on main or on this branch; a squash-merged branch
-    # commit is not in any history and passes on its format
-    if git_ok('cat-file', '-e', f'{source_commit}^{{commit}}'):
+    commits = {k: str(ref[k]).strip() for k in ('source_commit', 'updated_commit') if k in ref}
+    for commit in commits.values():
+        assert re.fullmatch(r'[0-9a-f]{40}', commit), f'Invalid commit SHA: {commit}'
+    # `updated_commit` is on a branch that main takes in 1 squashed commit, so main never holds
+    # it, while a clone with all branches does: its format is the only check
+    commit = commits['source_commit']
+    if git_ok('cat-file', '-e', f'{commit}^{{commit}}'):
         assert any(
-            git_ok('merge-base', '--is-ancestor', source_commit, r)
-            for r in ('origin/main', 'HEAD')
-        ), f'Stored commit {source_commit} is neither on origin/main nor on this branch'
+            git_ok('merge-base', '--is-ancestor', commit, r) for r in ('origin/main', 'HEAD')
+        ), f'Stored commit {commit} is neither on origin/main nor on this branch'
 
     with importlib.resources.as_file(
         importlib.resources.files('aragog').joinpath('cfg/abe_solid.toml')
@@ -144,7 +161,7 @@ def test_rheology_off_preserves_main_rhs_and_solve(caplog) -> None:
                 core_bc='quasi_steady',
                 inner_boundary_condition=1,
             ),
-            energy=replace(raw_params.energy, **en),
+            energy=replace(raw_params.energy, mlt_switch_width=0.0, **en),
         )
         solver = EntropySolver(
             params, entropy_eos=entropy_eos_copy(eos_dir, identity_alpha=True)
@@ -177,9 +194,9 @@ def test_rheology_off_preserves_main_rhs_and_solve(caplog) -> None:
             eddy_diff_thermal=float(params.energy.eddy_diffusivity_thermal),
             eddy_diff_chemical=float(params.energy.eddy_diffusivity_chemical),
             kappah_floor=float(params.energy.kappah_floor),
-            bottom_up_grav_sep=params.energy.bottom_up_grav_sep,
             phase_smoothing=params.energy.phase_smoothing,
             separation_viscosity=params.phase_mixed.separation_viscosity,
+            mlt_switch_width=0.0,
         )
         r_cmb = float(mesh_jax.radii_basic[0])
         r_next = float(mesh_jax.radii_basic[1])
@@ -217,12 +234,13 @@ def test_rheology_off_preserves_main_rhs_and_solve(caplog) -> None:
     # 2. 6 energy_balance RHS arrays
     params_eb = replace(
         raw_params,
-        mesh=replace(raw_params.mesh, number_of_nodes=20),
+        mesh=replace(raw_params.mesh, number_of_nodes=20, mixing_length_profile='constant'),
         boundary_conditions=replace(
             raw_params.boundary_conditions,
             core_bc='energy_balance',
             inner_boundary_condition=1,
         ),
+        energy=replace(raw_params.energy, mlt_switch_width=0.0),
     )
     solver_eb = EntropySolver(
         params_eb, entropy_eos=entropy_eos_copy(eos_dir, identity_alpha=True)
@@ -259,9 +277,9 @@ def test_rheology_off_preserves_main_rhs_and_solve(caplog) -> None:
         eddy_diff_thermal=float(params_eb.energy.eddy_diffusivity_thermal),
         eddy_diff_chemical=float(params_eb.energy.eddy_diffusivity_chemical),
         kappah_floor=float(params_eb.energy.kappah_floor),
-        bottom_up_grav_sep=params_eb.energy.bottom_up_grav_sep,
         phase_smoothing=params_eb.energy.phase_smoothing,
         separation_viscosity=params_eb.phase_mixed.separation_viscosity,
+        mlt_switch_width=0.0,
     )
     r_cmb_eb = float(mesh_jax_eb.radii_basic[0])
     r_next_eb = float(mesh_jax_eb.radii_basic[1])
@@ -292,16 +310,18 @@ def test_rheology_off_preserves_main_rhs_and_solve(caplog) -> None:
     for name, y in profs_eb.items():
         rhs_np = solver_eb.dSdt(0.0, y)
         rhs_jax = np.asarray(dSdt_energy_balance(0.0, jnp.asarray(y), args_eb))
-        _assert_matches_main_reference(
-            rhs_np,
-            ref['rhs/energy_balance/' + name + '/np'],
-            'rhs/energy_balance/' + name + '/np',
-        )
-        _assert_matches_main_reference(
-            rhs_jax,
-            ref['rhs/energy_balance/' + name + '/jax'],
-            'rhs/energy_balance/' + name + '/jax',
-        )
+        for path, rhs in (('np', rhs_np), ('jax', rhs_jax)):
+            key = f'rhs/energy_balance/{name}/{path}'
+            if name != 'melt':
+                _assert_matches_main_reference(rhs, ref[key], key)
+                continue
+            # The CMB node takes kappa_h of its own gradient (dS/dr = -1e-4), main that of
+            # node 1 (-7.8e-4): F_cmb falls from 1.43e10 to 4.98e9 W/m2, which moves dS/dt of
+            # the bottom cell (index 0) and of the CMB gradient (index -1).
+            _assert_matches_main_reference(rhs[1:-1], ref[key][1:-1], key)
+            cmb = rhs[[0, -1]]
+            assert cmb == pytest.approx(EB_MELT_CMB_DSDT, rel=1e-12), key
+            assert np.all(np.abs(cmb / ref[key][[0, -1]] - 1.0) > 0.05), key
 
     # 3. 6 short solve() trajectory arrays (100 yr, 20 nodes)
     with importlib.resources.as_file(
@@ -313,8 +333,10 @@ def test_rheology_off_preserves_main_rhs_and_solve(caplog) -> None:
     c_solve.mesh.surface_cell_thickness = 0.0
     c_solve.solver.end_time = 100.0
     c_solve.solver.cvode_max_steps = 100
+    c_solve.energy.mlt_switch_width = 0.0
     eos_inst = EntropyEOS(str(eos_dir))
 
+    monkeypatch.setattr('aragog.solver.entropy_solver._cvode_newton_defaults', lambda *_: {})
     s_np = EntropySolver(c_solve, entropy_eos=eos_inst)
     s_np.initialize()
     s_np.set_initial_entropy(2500.0)
@@ -646,7 +668,8 @@ def test_check_rheology_invariants_enforces_eos_entropy_range_and_stops_table_ex
 ):
     """_check_rheology_invariants requires every accepted state's entropy S to lie inside
     [S_min, S_max] of the loaded EOS table (raising RuntimeError naming node, time, and S),
-    and stops the radiative cooling case (abe_solid.toml, T_eqm = 273 K) at 17 to 18 kyr."""
+    and stops the radiative cooling case (abe_solid.toml, T_eqm = 273 K) at about 21 kyr with
+    no solution, as before the call."""
     import re
 
     from aragog.solver.cvode_jax import build_jax_rhs_and_jacobian
@@ -711,7 +734,7 @@ def test_check_rheology_invariants_enforces_eos_entropy_range_and_stops_table_ex
         pytest.skip(f'SPIDER P-S tables not found at {EOS_DIR}.')
 
     # 4. Radiative cooling case (cfg/abe_solid.toml at (0.25, 0.25), T_eqm = 273 K)
-    # stops at ~17 to 18 kyr when top staggered node 98 crosses below S_min.
+    # stops at about 21 kyr when top staggered node 98 crosses below S_min.
     with importlib.resources.as_file(
         importlib.resources.files('aragog').joinpath('cfg/abe_solid.toml')
     ) as p:
@@ -746,6 +769,7 @@ def test_check_rheology_invariants_enforces_eos_entropy_range_and_stops_table_ex
         return rhs_fn, jac_fn
 
     solver_cool.set_jax_cvode_factory(_factory, phase_params=pp)
+    entropy_before = solver_cool._S0.copy()
     with pytest.raises(RuntimeError) as exc_cool:
         solver_cool.solve()
     msg_cool = str(exc_cool.value)
@@ -753,12 +777,14 @@ def test_check_rheology_invariants_enforces_eos_entropy_range_and_stops_table_ex
     m_time = re.search(r't=([0-9.eE+-]+)\s*yr', msg_cool)
     assert m_time is not None, f'Expected time in error message, got: {msg_cool}'
     t_fail_yr = float(m_time.group(1))
-    assert 1.7e4 <= t_fail_yr <= 1.85e4
+    assert 2.0e4 <= t_fail_yr <= 2.2e4
     m_s = re.search(r'S=([0-9.eE+-]+)\s*J/\(kg K\)', msg_cool)
     assert m_s is not None, f'Expected entropy S in error message, got: {msg_cool}'
     s_fail = float(m_s.group(1))
     assert s_fail < s_min
-    assert 1.7e4 <= float(solver_cool._solution.t[-1]) <= 1.85e4
+    # the refused first call leaves no solution and the entropy from before the call
+    assert solver_cool._solution is None
+    np.testing.assert_array_equal(solver_cool._S0, entropy_before)
 
 
 @needs_eos

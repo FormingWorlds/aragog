@@ -56,7 +56,15 @@ Solid-state mantle rheology (`[phase_solid.rheology]`), with stagnant-lid growth
 
 ### 3. Retry ladder
 
-A call that ends with a failed integration (status $\ne 0$), a non-finite core temperature or a core temperature change above $\max(3000\ \mathrm{K}, 1500\ \mathrm{K} \times M/M_\oplus)$ goes through a retry ladder. Each retry starts again from the state at the start of the call. The ladder halves the interval and scales atol, over up to 6 attempts; for a `CV_TOO_MUCH_WORK` stall it first raises the CVODE step budget and loosens rtol, over up to 8 attempts. An exhausted ladder, or an error that `solver.solve()` raises (a `CMBClosureError`, for example), skips the interior step: PROTEUS keeps the previous interior state, sets the energies of the call to 0 and advances the other modules. The third failed step in a row (`_ARAGOG_MAX_CONSECUTIVE_FAILS` in `proteus/interior_energetics/wrapper.py` of PROTEUS) stops the run; a successful call resets the count to zero.
+PROTEUS retries a [failed integration](../How-to/usage.md#failed-calls-and-early-stops). It also retries an event with `status = 1` if `dt_actual` is zero or negative, since the coupled model needs time to advance. Other reasons for a retry are a non-finite core temperature or a core temperature change above $\max(3000\ \mathrm{K}, 1500\ \mathrm{K} \times M/M_\oplus)$.
+
+Each retry starts from the state at the start of the call. PROTEUS usually allows 6 attempts. A `CV_TOO_MUCH_WORK` stall extends this limit to 8. PROTEUS counts these stalls separately and first raises the CVODE step budget and loosens the relative tolerance.
+
+For other failures, PROTEUS halves the requested interval once per failure of this kind and scales the absolute tolerance. It never increases the current interval. If a stall already shortened the interval, the next attempt can repeat that interval.
+
+If an accepted state lies outside the EOS tables, `solver.solve()` raises `AcceptedStateRangeError`. This counts towards the same interval reductions as other non-stiff failures, but the retry uses the original solver tolerances and step budget. If this error occurs on the last attempt, PROTEUS stops the run with status 21.
+
+For an ordinary integration failure that exhausts the retries, or a `CMBClosureError`, PROTEUS skips the interior step. It keeps the previous interior state, sets the energies of the call to 0 and advances the other modules. On the first call of a fresh start or a resume there is no state to keep, and the run stops with the error. The third consecutive skipped step stops the run (`_ARAGOG_MAX_CONSECUTIVE_FAILS` in `proteus/interior_energetics/wrapper.py`). A successful call resets the count to zero.
 
 ### 4. NetCDF snapshot
 
@@ -84,15 +92,16 @@ Aragog reads the current planet boundary state from `hf_row`, runs its time step
 
 | Key | Meaning |
 |---|---|
-| `T_magma` | Temperature of the top basic node [K]; with a live lid and the mush base, a blend with the melt temperature at the lid base (see [Surface lid](surface_lid.md)); with validity masks next to the tables, the [EOS domain check](../How-to/solver-method-tuning.md#lookups-outside-the-valid-window-of-the-tables) warns when the top node reads filled table values |
+| `T_magma` | Temperature of the top basic node [K], which is never above the top cell in entropy ([Surface boundary conditions](surface_bc.md#the-surface-node-in-modes-1-and-4)); with a live lid and the mush base, a blend with the melt temperature at the lid base (see [Surface lid](surface_lid.md)); with validity masks next to the tables, the [EOS domain check](../How-to/solver-method-tuning.md#lookups-outside-the-valid-window-of-the-tables) warns when the top node reads filled table values |
 | `Phi_global` | Global melt fraction [0, 1], mass-weighted |
 | `F_int` | Top-of-mantle energy flux [W m$^{-2}$] |
 | `F_radio` | Radiogenic surface-equivalent flux [W m$^{-2}$] |
 | `F_tidal` | Tidal surface-equivalent flux [W m$^{-2}$] (when `heat_tidal = true`) |
-| `E_state_cons_J` | Frozen-mass integrated mantle enthalpy [J]; pairs with `dE_predicted_cons_J` for the conservation residual |
+| `Cp_eff` | Mean specific heat of the mantle cells [J/(kg K)], weighted by their masses |
+| `E_state_cons_J` | Mantle enthalpy at the current state, weighted by the frozen mass of each shell [J] |
 | `step_dE_*_J` | Per-call energy budget integrals [J]: `F_int_J`, `F_cmb_J`, `Q_radio_J`, `Q_tidal_J`, `compression_J`, the entropy-transported heat `state_heat_J`, the giant-impact re-melt heat `impact_J` (zero unless the accretion handler sets it), plus frozen-mass `Q_radio_cons_J` and `Q_tidal_cons_J`; the entropy-equation residual is `step_solver_residual_J` |
 
-PROTEUS's coupler accumulates the per-call integrals into running cumulative columns: `dE_predicted_cons_J`, `E_residual_cons_J`, `E_residual_cons_frac` (the canonical conservation residual, ~5 % closure on multi-Myr trajectories) and `solver_residual_J` (entropy-ODE LHS-RHS, ~10⁻⁷ machine-precision noise floor). See [Energy diagnostics](energy_diagnostics.md) for the frozen-mass weighting rationale.
+PROTEUS subtracts the cumulative energy from boundary fluxes and sources (`dE_predicted_cons_J`) from the cumulative heat from entropy changes and impacts (`E_state_heat_cons_J`). Both totals include impact heat. The difference is `E_residual_cons_J`. See [Energy diagnostics](energy_diagnostics.md) for the fractional residual `E_residual_cons_frac` and the separate entropy equation check `solver_residual_J`.
 
 The full set of `hf_row` keys produced by Aragog is the dict that `proteus.interior_energetics.aragog.AragogRunner._build_helpfile_output` returns, which `run_solver` hands back and the interior wrapper copies into `hf_row` key by key: `M_mantle`, `M_core`, `T_magma`, `Phi_global`, `RF_depth`, `F_int`, `M_mantle_liquid`, `M_mantle_solid`, `Phi_global_vol`, `T_pot`, `T_cmb`, `T_cmb_node`, `E_th_mantle`, `Cp_eff`, `F_radio`, `F_tidal`, `E_state_J`, `E_state_cons_J`, `F_cmb`, `Q_radio_W`, `Q_tidal_W`, the `step_*` integrals above and `boundary_layer_thickness`, which repeats the value of the atmosphere configuration. Aragog does not write `T_surf`, which the atmosphere wrapper sets, nor `dt_actual`: `run_solver` returns the new model time, from which PROTEUS takes the achieved step. PROTEUS has no `dilatation` option for Aragog; a configuration that sets `interior_energetics.aragog.dilatation` is refused as an unknown key.
 
@@ -106,7 +115,7 @@ A coupled run's first iteration is the hardest. Aragog and the structure module 
 
 ## External mesh handover
 
-When `interior_struct.module = "zalmoxis"` and `interior_energetics.module = "aragog"`, Zalmoxis writes a five-column TSV (`r`, `P`, `rho`, `g`, `T`) to `<outdir>/zalmoxis_output.dat` on every successful re-solve. Aragog reads it inside `solver.reset()` to rebuild its mass-coordinate mesh.
+When `interior_struct.module = "zalmoxis"` and `interior_energetics.module = "aragog"`, Zalmoxis writes a five-column TSV (`r`, `P`, `rho`, `g`, `T`) to `<outdir>/data/zalmoxis_output.dat` on every successful re-solve. Aragog reads it inside `solver.reset()` to rebuild its mass-coordinate mesh and the [mass of each cell](energy_equation.md#the-mass-of-a-cell). An optional sixth column gives the [silicate mass fraction](pressure_eos.md#the-silicate-column).
 
 The per-node gravity profile from the file overrides the scalar `gravity` value for `eos_method = 2`. This matters most for super-Earths, where the gravity profile is non-trivial across the mantle: the scalar surface-value override loses up to $\sim 30$% accuracy in the deep-mantle conductive flux estimate.
 
@@ -154,7 +163,7 @@ The corresponding heat-capacity field is not echoed back: ``core_heatcap`` is tr
 
 ### Backend mismatch
 
-`interior_energetics.aragog.backend = "numpy"` at production tolerances (`rtol = atol = 1e-9`) can trip Aragog's T_core-jump retry guard at the first dt jump. The CVODE finite-difference Jacobian carries enough noise that the BDF predictor occasionally overshoots and the retry ladder fires on what is otherwise a healthy step. The JAX path eliminates this. If you must use the numpy backend (for SPIDER-parity comparisons or on a JAX-incompatible machine), expect occasional retry events and budget wall time accordingly.
+`interior_energetics.aragog.backend = "numpy"` at production tolerances (`rtol = atol = 1e-9`) can trip Aragog's T_core-jump retry guard at the first dt jump. The CVODE finite-difference Jacobian carries enough noise that the BDF predictor occasionally overshoots and the retry ladder fires on what is otherwise a healthy step. The analytic Jacobian of the JAX path has no such noise. If you must use the numpy backend (for SPIDER-parity comparisons or on a JAX-incompatible machine), expect occasional retry events and budget wall time accordingly.
 
 ### `phi_step_cap` and atmosphere step size
 

@@ -53,13 +53,13 @@ Variables are named verbatim after the `SolverOutput` field names, with their un
 | `S_final` | `S_final` | J kg⁻¹ K⁻¹ | Specific entropy |
 | `T_stag` | `T_stag` | K | Temperature |
 | `phi_stag` | `phi_stag` | -- | Melt mass fraction |
-| `rho_stag` | `rho_stag` | kg m⁻³ | Density |
+| `rho_stag` | `rho_stag` | kg m⁻³ | [Cell mass](../Explanations/energy_equation.md#the-mass-of-a-cell) over cell volume; the table density at a face is `rho_basic` |
 | `visc_stag` | `visc_stag` | Pa s | Mixture viscosity of solid and melt (see [Viscosity of the solid matrix](#viscosity-of-the-solid-matrix)) |
 | `visc_solid_stag` | `visc_solid_stag` | Pa s | Melt-free, unyielded solid viscosity |
 | `vol` | `vol` | m³ | Per-shell volume |
-| `mass_stag` | `mass_stag` | kg | Per-shell mass |
+| `mass_stag` | `mass_stag` | kg | Per-shell mass from the planet structure |
 | `heating` | `heating` | W kg⁻¹ | Internal heating (radiogenic + tidal) |
-| `cap_stag` | `cap_stag` | kg K m⁻³ | Capacitance $\rho T$ |
+| `cap_stag` | `cap_stag` | kg K m⁻³ | Capacitance: `rho_stag` times the temperature that the solver blends between the phases; within the blending width of the solidus and the liquidus it differs from `T_stag` |
 
 #### Basic-node profiles (length $N+1$)
 
@@ -91,9 +91,11 @@ Time, surface and CMB temperatures, both averaging conventions of the global mel
 
 `time`, `T_magma`, `T_core`, `Phi_global`, `Phi_global_vol`, `M_mantle`, `M_mantle_liquid`, `M_mantle_solid`, `RF_depth`, `E_th`, `E_state`, `E_state_cons`, `Cp_eff`, `F_heat_total`, `F_cmb`, `Q_radio_total`, `Q_tidal_total`, `step_dE_F_int_J`, `step_dE_F_cmb_J`, `step_dE_core_J`, `step_core_tol_J`, `step_dE_Q_radio_J`, `step_dE_Q_tidal_J`, `step_dE_Q_radio_cons_J`, `step_dE_Q_tidal_cons_J`, `step_solver_residual_J`, `step_dE_compression_J`, `step_dE_state_heat_J`, `dt_actual`, `status` (i4), `cvode_flag` (i4), `tcore_change_max` (f8), `tcore_change_exceeded` (i4).
 
-`step_dE_core_J` is the heat change of the core over the call. With `core_bc = "core_module"` it is the integral of the effective capacity over the T_core path. With `"bower2018"` it is the reservoir capacity times the change of T_core. The other modes write 0.0, because their core is not integrated as a heat content. `step_core_tol_J` \[J\] is the diagnostic error scale of `step_dE_core_J` for `core_bc = "core_module"` ([core closure](../Explanations/core_bc.md#energy-conservation-and-core-closure)). It is an order-of-magnitude scale summed over the nodes of the call, not a limit. It is NaN in the other modes, after a failed call and after a call that does not advance.
+`step_dE_core_J` is the heat change of the core over the call. With `core_bc = "core_module"` it is the integral of the effective capacity over the T_core path. With `"bower2018"` it is the reservoir capacity times the change of T_core. On successful calls the other modes write 0.0 because they do not integrate the heat content of the core. `step_core_tol_J` \[J\] is the diagnostic error scale of `step_dE_core_J` for `core_bc = "core_module"` ([core closure](../Explanations/core_bc.md#energy-conservation-and-core-closure)). It is an order-of-magnitude scale summed over the nodes of the call, not a limit. It is NaN in the other modes, after a failed call and after a call that does not advance.
 
-`status` is the normalised solve outcome (0 success, negative failure). `cvode_flag` is the raw integer flag CVODE returned for the same solve, kept distinct from `status` so that a `CV_TOO_MUCH_WORK` (-1) step-budget stop is told apart from a `CV_CONV_FAILURE` (-4) convergence failure; the scipy `solve_ivp` path reports 0. Its name is written as the string global attribute `cvode_flag_name`; a call that the [EOS table guard](solver-method-tuning.md#eos-table-guard) fails keeps its flag and has the name `EOS_TABLE_GUARD`, and its time is that of the last state kept. `tcore_change_max` is the largest change of the core temperature from the solve-entry value over the returned grid [K]; `tcore_change_exceeded` is 1 when `tcore_change_limit` is set and that change exceeds it, or when any sampled core temperature is non-finite (a corrupted-solve signal, independent of the limit), else 0.
+The `status` field records the solve outcome. Check [which energy fields you can use](usage.md#failed-calls-and-early-stops) before you use a snapshot.
+
+`cvode_flag` is the raw integer flag CVODE returned for the same solve, kept distinct from `status` so that a `CV_TOO_MUCH_WORK` (-1) step-budget stop is told apart from a `CV_CONV_FAILURE` (-4) convergence failure; the scipy `solve_ivp` path reports 0. Its name is written as the string global attribute `cvode_flag_name`; a call that the [EOS table guard](solver-method-tuning.md#eos-table-guard) fails keeps its flag and has the name `EOS_TABLE_GUARD`, and its time is that of the last state kept. `tcore_change_max` is the largest change of the core temperature from the solve-entry value over the returned grid, in kelvin. `tcore_change_exceeded` is 1 when `tcore_change_limit` is set and that change exceeds it, or when any sampled core temperature is non-finite (a corrupted-solve signal, independent of the limit), else 0.
 
 ### Viscosity of the solid matrix
 
@@ -216,7 +218,7 @@ Always written:
 | `entropy_s` | `S_final` | J kg⁻¹ K⁻¹ | Specific entropy |
 | `temp_s` | `T_stag` | K | Temperature derived from $(P, S)$ |
 | `phi_s` | `phi_stag` | -- | Melt mass fraction |
-| `density_s` | `rho_stag` | kg m⁻³ | Density |
+| `density_s` | `rho_stag` | kg m⁻³ | Cell mass over cell volume |
 | `log10visc_s` | $\log_{10}(\texttt{visc\_stag})$ | $\log_{10}$ Pa s | Base-10 logarithm of the mixture viscosity |
 | `pres_s` | `P_stag / 1e9` | GPa | Pressure (note: GPa, not Pa) |
 | `radius_s` | `r_stag / 1e3` | km | Staggered-node radii (km) |

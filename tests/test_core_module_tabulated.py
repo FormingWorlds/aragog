@@ -63,6 +63,29 @@ def test_paleos_source_builds_a_tabulated_budget(paleos_params):
     assert 0.5 < ratio < 0.8  # PALEOS liquid c_p at the CMB over 840
 
 
+@pytest.mark.parametrize(
+    'given',
+    [
+        {'adiabat_mode': 'power_law'},
+        {'adiabat_mode': 'small_radius'},
+        {'adiabat_exponent': 0.37},
+        {'adiabat_pressure_shift': 0.0},
+        {'adiabat_mode': 'power_law', 'adiabat_exponent': 0.37, 'adiabat_pressure_shift': 21e9},
+    ],
+)
+def test_paleos_source_refuses_the_adiabat_settings_it_would_ignore(paleos_params, given):
+    """The table sets the adiabat, so a mode other than 'exact' and either power-law parameter
+    are refused by name; 'exact', the default that a config surface carries, stays accepted."""
+    with pytest.raises(ValueError, match="profile_source = 'paleos'") as exc:
+        build_core_module_budget({**paleos_params, **given}, r_cmb=R_CMB, p_cmb_fallback=136e9)
+    assert all(key in str(exc.value) for key in given), str(exc.value)
+    assert 'needs' not in str(exc.value)
+    exact = build_core_module_budget(
+        {**paleos_params, 'adiabat_mode': 'exact'}, r_cmb=R_CMB, p_cmb_fallback=136e9
+    )
+    assert isinstance(exact.profiles, TabulatedCoreProfiles)
+
+
 def test_the_mass_and_radius_of_the_arrays_are_checked(paleos_params):
     """``m_core`` must equal the arrays' mass to 1e-10 and the mesh CMB their last radius."""
     m = load_core_arrays(paleos_params['core_profile_file'])['m'][-1]

@@ -1,5 +1,6 @@
 """The Stefan jump of the sub-grid lid on both paths: the heat per volume the fluid releases as
-it joins the lid, ``int_{S_b}^{S_f} rho T dS`` at the top-cell pressure."""
+it joins the lid, ``rho int_{S_b}^{S_f} T dS`` at the top-cell pressure, with the density
+``rho`` that the structure gives the top cell."""
 
 from __future__ import annotations
 
@@ -48,12 +49,14 @@ def _solver(eos, rheology, S_top):
 
 
 def _reference(s, S_b, S_f):
-    """``int_{S_b}^{S_f} rho T dS`` [J/m^3] at the top-cell pressure, scipy quad split at the
-    entropy knots of the EOS tables, the solidus and the liquidus (smooth between them)."""
+    """``rho int_{S_b}^{S_f} T dS`` [J/m^3] at the top-cell pressure, with the mass per volume
+    ``rho`` of the top cell, scipy quad split at the entropy knots of the EOS tables, the solidus and the liquidus (smooth between them)."""
     eos, P = s.entropy_eos, s._lid_P
 
+    rho = float(s.state.cell_density[-1])
+
     def rhoT(S):
-        return float(np.asarray(eos.density(P, S) * eos.temperature(P, S)).item())
+        return rho * float(np.asarray(eos.temperature(P, S)).item())
 
     lo, hi = sorted((S_b, S_f))
     knots = np.concatenate(
@@ -168,11 +171,13 @@ def test_jump_is_zero_for_a_fluid_at_the_solidus(eos, monkeypatch, path):
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('path', list(PATHS))
 @pytest.mark.parametrize('frac', [0.3, 0.9])
-def test_solid_regime_jump_is_the_integral_of_rho_T(eos, monkeypatch, path, frac):
-    """With the solid rheology the lid base lies below the solidus, where the density changes
-    with entropy: the jump is ``int_{S_b}^{S_f} rho T dS``, not ``rho_b`` times a specific
-    heat content. ``frac`` places the fluid between the lid base (0) and the solidus (1),
-    which gives a jump above the floor."""
+def test_solid_regime_jump_is_the_cell_density_times_the_integral_of_T(
+    eos, monkeypatch, path, frac
+):
+    """With the solid rheology the lid base lies below the solidus: the jump is the density of
+    the top cell times ``int_{S_b}^{S_f} T dS``. The table density at the lid base, which
+    differs by more than 1e-3, gives another jump. ``frac`` places the fluid between the lid
+    base (0) and the solidus (1), which gives a jump above the floor."""
     s, y = _solver(eos, True, lambda s: s._lid_S_sol - 0.05 * (s._lid_S_sol - float(eos.S_min)))
     s._dSdt_single(0.0, y)
     S_b0 = s._lid_last.S_b
@@ -180,11 +185,12 @@ def test_solid_regime_jump_is_the_integral_of_rho_T(eos, monkeypatch, path, frac
     jump, S_b, S_f = PATHS[path](s, y, monkeypatch)
     assert S_b == pytest.approx(S_b0, rel=1e-12)
     assert S_b < s._lid_S_sol
-    rho = [float(np.asarray(eos.density(s._lid_P, S)).item()) for S in (S_b, s._lid_S_sol)]
-    assert abs(rho[0] / rho[1] - 1.0) > 1e-3
+    rho = float(s.state.cell_density[-1])
+    rho_table = float(np.asarray(eos.density(s._lid_P, S_b)).item())
+    assert abs(rho_table / rho - 1.0) > 1e-3
     want = _reference(s, S_b, S_f)
-    assert jump == pytest.approx(want, rel=REL, abs=ABS_PER_MASS * float(rho[0]))
-    assert jump > rho[0] * sl.LID_DH_MIN
+    assert jump == pytest.approx(want, rel=REL, abs=ABS_PER_MASS * rho)
+    assert jump > rho * sl.LID_DH_MIN
 
 
 @pytest.mark.physics_invariant
@@ -211,14 +217,16 @@ def test_solid_lid_base_is_capped_at_the_fluid(eos, monkeypatch, path, dS):
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('path', list(PATHS))
 @pytest.mark.parametrize('frac', [0.05, 0.5, 1.0, 1.3])
-def test_melt_regime_jump_is_the_integral_of_rho_T(eos, monkeypatch, path, frac):
+def test_melt_regime_jump_is_the_cell_density_times_the_integral_of_T(
+    eos, monkeypatch, path, frac
+):
     """Without the solid rheology the lid base is the solidus: the jump of a fluid in the melt
-    band or above the liquidus is ``int_{S_sol}^{S_f} rho T dS``."""
+    band or above the liquidus is ``rho int_{S_sol}^{S_f} T dS``."""
     s, y = _solver(eos, False, lambda s: s._lid_S_sol + frac * (s._lid_S_liq - s._lid_S_sol))
     jump, S_b, S_f = PATHS[path](s, y, monkeypatch)
     assert S_b == s._lid_S_sol
-    rho_b = float(np.asarray(eos.density(s._lid_P, S_b)).item())
-    assert jump == pytest.approx(_reference(s, S_b, S_f), rel=REL, abs=ABS_PER_MASS * rho_b)
+    rho = float(s.state.cell_density[-1])
+    assert jump == pytest.approx(_reference(s, S_b, S_f), rel=REL, abs=ABS_PER_MASS * rho)
 
 
 @pytest.mark.physics_invariant
@@ -229,6 +237,35 @@ def test_heat_table_is_zero_at_the_solidus_and_rises(eos):
     assert float(s._lid_W(s._lid_S_sol)) == 0.0
     assert np.all(np.diff(s._lid_W(knots)) > 0.0)
     assert s._lid_S_sol in knots and s._lid_S_liq in knots
+
+
+def test_heat_table_resolution(eos, monkeypatch):
+    """The lid heat H(T) differs from that of a table with 4 times the intervals by less than
+    1.2e-3 of its maximum: 7.7e-4 with the default intervals, 1.8e-3 with half as many below the
+    solidus. W(S) differs by less than 6e-8 in the melt band and 4e-7 above it: 3.0e-8 and
+    2.1e-7, and 9.7e-8 and 8.0e-7 with half as many intervals there. The error of H depends on
+    where the table top lies between two knots, so the numbers belong to the top-cell pressure
+    of this column, 7.794 GPa, where the table ends at 2149 K."""
+    from aragog.solver import entropy_solver
+
+    s, _ = _solver(eos, False, 3000.0)
+    assert s._lid_P == pytest.approx(7.794e9, rel=1e-4)
+    heat, W = s._lid_hv, s._lid_W_of_S
+    fine = tuple(4 * n for n in (2048, 512, 2048))
+    monkeypatch.setattr(entropy_solver, '_LID_TABLE_COUNTS', fine)
+    heat_fine, W_fine = s._lid_enthalpy_table(), s._lid_W_of_S
+    assert len(heat_fine.data[1]) > 3 * len(heat.data[1])
+
+    T_top = min(heat.data[1][-1], heat_fine.data[1][-1])
+    T = np.r_[np.linspace(400.0, T_top, 20001), T_top - np.geomspace(1e-4, 50.0, 2000)]
+    error = np.abs(heat.H(T) - heat_fine.H(T)).max() / np.abs(heat_fine.H(T)).max()
+    assert error < 1.2e-3
+    ends = (s._lid_S_sol, s._lid_S_liq, float(eos.S_max))
+    for low, high, n, limit in zip(ends, ends[1:], (512, 2048), (6e-8, 4e-7)):
+        intervals = [np.sum((low <= table.x) & (table.x < high)) for table in (W, W_fine)]
+        assert intervals == [n, 4 * n]
+        S = np.linspace(low, high, 20001)
+        assert np.abs(W(S) - W_fine(S)).max() < limit * np.abs(W_fine(S)).max()
 
 
 @pytest.mark.parametrize('edge', ['solidus below the floor', 'solidus above the liquidus'])
