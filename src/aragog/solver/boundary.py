@@ -112,12 +112,20 @@ class BoundaryConditions:
             2: Zahnle steam atmosphere (not implemented)
             4: Prescribed surface heat flux (atmosphere coupling)
             5: Prescribed surface temperature
+
+        Raises
+        ------
+        ValueError
+            For an unknown condition, and for a flux with ``surface_flux_slope``, which only the
+            entropy solver applies.
         """
         if self._settings.outer_boundary_condition == 1:
             self.grey_body(state)
         elif self._settings.outer_boundary_condition == 2:
             raise NotImplementedError
         elif self._settings.outer_boundary_condition == 4:
+            if self._settings.surface_flux_slope is not None:
+                raise ValueError('surface_flux_slope is applied by EntropySolver, not here')
             state.heat_flux[-1, :] = self._settings.outer_boundary_value
         elif self._settings.outer_boundary_condition == 5:
             pass

@@ -312,8 +312,12 @@ class AragogStepBoundError(RuntimeError):
 
 
 class SurfaceChangeError(RuntimeError):
-    """The surface passed ``surface_temperature_step_cap`` in a call, or with this cap a step cap
-    ended the call at its start time. The solver holds the start; a shorter call can pass."""
+    """The surface passed ``surface_temperature_step_cap`` in a call. The solver holds the start.
+
+    Where the integrator missed the stop, a shorter call can pass. Where the age of the planet does
+    not resolve the time of the stop, only a larger cap helps: a step cap then ended the call at
+    its start time, or this cap ended it past 1.05 times its value.
+    """
 
 
 class CMBClosureError(RuntimeError):
@@ -2215,22 +2219,20 @@ class EntropySolver:
 
     def _surface_change_failure(self, sol, surface_cap) -> str | None:
         """Message if a step cap stopped the call at its start time, or if the surface passed its
-        cap without a stop of this cap; else None.
+        cap by more than 0.1 %, or 5 % at a stop of this cap; else None.
 
         A stop of this cap can pass it by the error of its time, which grows with the age [yr].
         """
         end = surface_cap['surface_node'](sol.y[: self._n_stag, -1])
         change, cap = abs(end - surface_cap['surface_start']), surface_cap['cap_surface']
         limit = f'surface_temperature_step_cap = {cap:.6g} K'
-        stopped = getattr(sol, 'cap_fired', False) or sol.status == 1
+        stopped = getattr(sol, 'cap_fired', False)
         if stopped and sol.t[-1] <= sol.t[0]:
             return (
                 f'with {limit} a step cap stopped the call in no time that the age '
                 f'{sol.t[0]:.6g} yr can resolve; the surface changed by {change:.6g} K'
             )
-        if stopped and getattr(sol, 'cap_label', 'surface') == 'surface':
-            return None
-        if change <= 1.001 * cap:
+        if change <= (1.05 if stopped and sol.cap_label == 'surface' else 1.001) * cap:
             return None
         return f'the surface changed by {change:.6g} K in 1 call, more than {limit}'
 
@@ -6113,10 +6115,11 @@ class EntropySolver:
         this call, including a run the ledger rejects, its repeat and nested floor
         calls. An interrupted segment contributes only if the step query succeeds.
 
-        ``_cmb_ledger_repeats`` counts the repeats started and the failed ones (an interrupt is
-        not a failed one). A floor-discard solve inside a call never repeats. The solver raises
-        ``CMBLedgerMissError`` if the repeat fails the keep rule, stops early or raises
-        ``CMBClosureError``, ``MLTDiffusivityError`` or ``AcceptedStateRangeError``. The
+        ``_cmb_ledger_repeats`` counts the repeats started and the failed ones (an interrupt, the
+        step bound and a surface past its cap are not failed ones). A floor-discard solve inside a
+        call never repeats. The solver raises ``CMBLedgerMissError`` if the repeat fails the keep
+        rule, stops early or raises ``CMBClosureError``, ``MLTDiffusivityError`` or
+        ``AcceptedStateRangeError``. The
         ledger error has the repeat error as both ``__cause__`` and ``__context__``.
         The repeat error has the original refusal as its ``__context__``. Any other
         error propagates unchanged. After a failed repeat, the solver
@@ -6146,8 +6149,8 @@ class EntropySolver:
         RuntimeError
             When the refused attempt changed the start state, so no repeat can run.
         SurfaceChangeError
-            When the surface changed by more than ``surface_temperature_step_cap`` in the call, or
-            when a step cap ended a call with this cap at its start time.
+            When the surface passed ``surface_temperature_step_cap`` in the call, or when a step
+            cap ended a call with this cap at its start time.
         AragogStepBoundError
             When the CVODE steps of the call, summed over its segments and its repeat, go past
             ``solver.max_steps_per_call``; the solver holds the solution of the call start.
@@ -6232,8 +6235,9 @@ class EntropySolver:
             self.stop_early, self._call_tol, self._lid_call_tol = held[1]
             for name, value in zip(_LID_DIAGNOSTICS, held[2]):
                 setattr(self, name, value)
-            if not isinstance(err, Exception) or isinstance(err, AragogStepBoundError):
-                raise  # an interrupt or the step bound: the state is restored, not counted
+            limits = (AragogStepBoundError, SurfaceChangeError)
+            if not isinstance(err, Exception) or isinstance(err, limits):
+                raise  # an interrupt or a limit of the call: the state is restored, not counted
             self._cmb_ledger_repeats['failed'] += 1
             outcome = f'failed ({err if isinstance(err, _RepeatRefused) else repr(err)})'
             self._log_repeat(refused, outcome)
@@ -6306,6 +6310,11 @@ class EntropySolver:
             self._outer_bc_kind,
             self._lid_on,
         )
+        if bc_s.surface_flux_slope is not None and not math.isfinite(bc_s.outer_boundary_value):
+            raise ValueError(
+                'outer_boundary_value must be finite with surface_flux_slope, got '
+                f'{bc_s.outer_boundary_value!r}'
+            )
         self._lid_T_m0 = None
         if _lid_slots(self) and self._lid_open_part() is not None:
             self._set_lid_open_reference(self._S0)
@@ -6974,6 +6983,8 @@ class EntropySolver:
                 )
                 if res.lid_handover:
                     res.status = 0
+                res.cap_fired = res.status == 1
+                res.cap_label = events[0].binding_cap if res.cap_fired else None
                 return res
 
             with self._held_on_fault(last_accepted):
@@ -7024,8 +7035,7 @@ class EntropySolver:
                         'advance'
                     ),
                 )
-            event_cap = getattr(events[0], 'binding_cap', None) if events else None
-            floor_stop = getattr(sol, 'cap_label', event_cap) == 'eos_floor'
+            floor_stop = getattr(sol, 'cap_label', None) == 'eos_floor'
             # the returned start, after the time scale; with a surface cap only for the floor
             if t_end <= float(np.asarray(sol.t)[0]) and (floor_stop or not surface_cap):
                 return self.solve(
@@ -7038,9 +7048,7 @@ class EntropySolver:
                 )
 
         # Step-cap-fire log, in physical time (after the t_ref restoration
-        # above) and naming whichever margin actually bound: read from
-        # ``sol.cap_label`` on the CVODE path, from the event closure's
-        # ``binding_cap`` on the scipy fallback path.
+        # above) and naming whichever margin actually bound, ``sol.cap_label``.
         cap_display_names = {
             'phi': 'ΔΦ_global',
             'temperature': 'ΔT',
@@ -7048,7 +7056,7 @@ class EntropySolver:
             'surface': 'ΔT_surface',
             'eos_floor': 'EOS floor',
         }
-        if getattr(sol, 'cap_fired', False) and sol.t is not None:
+        if use_cvode and getattr(sol, 'cap_fired', False) and sol.t is not None:
             t_root_phys = float(sol.t[-1])
             cap_label = getattr(sol, 'cap_label', None)
             if cap_label is None:
@@ -7085,13 +7093,9 @@ class EntropySolver:
                         if floor_fired
                         else f'cap={sol.cap_value:.3g}',
                     )
-        elif (
-            getattr(sol, 't_events', None) is not None
-            and len(sol.t_events) > 0
-            and len(sol.t_events[0]) > 0
-        ):
+        elif getattr(sol, 'cap_fired', False):
             t_event_phys = float(sol.t_events[0][0]) * t_ref
-            event_label = getattr(events[0], 'binding_cap', None) if events else None
+            event_label = sol.cap_label
             if event_label is None:
                 logger.info(
                     'step cap fired at t=%.3e yr (terminal=True); '
