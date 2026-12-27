@@ -5,6 +5,7 @@ from __future__ import annotations
 import importlib.resources
 import logging
 import math
+from contextlib import nullcontext
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
@@ -29,11 +30,7 @@ _FLAGS = dict(
     conduction=True, convection=True, gravitational_separation=False, mixing=False,
     radionuclides=False, tidal=False,
 )  # fmt: skip
-_BUILDERS = pytest.mark.parametrize(
-    'build',
-    [lambda **kw: _EnergyParameters(**_FLAGS, **kw), lambda **kw: EnergyConfig(**_FLAGS, **kw)],
-    ids=['_EnergyParameters', 'EnergyConfig'],
-)
+_BUILDERS = pytest.mark.parametrize('build', [_EnergyParameters, EnergyConfig])
 _LEVELS = st.integers(2, CMB_TRANSITION_LEVELS_MAX)
 S_SOL, S_LIQ = 3270.0, 3910.0  # near the base of an Earth-size mantle [J/kg/K]
 
@@ -220,28 +217,37 @@ def test_the_gradient_core_says_that_it_does_not_use_the_levels():
     assert 'cmb_transition_levels' in on.logged[0][1]
 
 
+@pytest.mark.parametrize('kind', [int, np.int8, np.uint8, np.int64])
+def test_a_narrow_numpy_integer_gives_the_level_of_the_same_python_integer(kind):
+    """From above the liquidus 127 intervals stop at the liquidus in every integer type: 127 + 1
+    does not fit in an int8, which must not move the level."""
+    level, stop = EntropySolver._melt_level_stop(_stub(kind(127)), S_LIQ + 20.0, S_SOL, S_LIQ)
+    assert level == 1.0 and stop['melt_level_entropy'] == pytest.approx(S_LIQ)
+
+
+@pytest.mark.parametrize('stop', ['cmb_level', 'entropy', None])
 @pytest.mark.parametrize(
-    ('times', 'S_end', 'fails'),
+    ('times', 'S_end', 'reached'),
     [
-        ((10.0, 12.0), 3630.0, False),
-        ((10.0, 12.0), 3630.019, False),  # 0.95e-3 of an interval of 20 J/kg/K
-        ((10.0, 12.0), 3630.021, True),
-        ((10.0, 12.0), 3629.979, True),
-        ((10.0, 10.0), 3630.0, True),  # no advance
-        ((10.0, 12.0), math.nan, True),
+        ((10.0, 12.0), 3630.0, True),
+        ((10.0, 12.0), 3630.019, True),  # 0.95e-3 of an interval of 20 J/kg/K
+        ((10.0, 12.0), 3630.021, False),
+        ((10.0, 12.0), 3629.979, False),
+        ((10.0, 10.0), 3630.0, False),  # no advance
+        ((10.0, 12.0), math.nan, False),
     ],
 )
-def test_a_call_named_for_a_level_must_have_reached_it(times, S_end, fails):
-    """The check lets a call through that advanced and ended within 1e-3 of an interval of its
-    level; any other raises and puts the solution of the call start back."""
+def test_the_end_state_decides_whether_a_call_ended_at_its_level(stop, times, S_end, reached):
+    """Whatever stop is named, a call that advanced ended at its level when the lowest cell is
+    within 1e-3 of an interval of it. A call named for the level that is not there raises and
+    puts the solution of the call start back."""
     stub = _stub(32)
     sol = SimpleNamespace(t=np.array(times), y=np.array([[3700.0, S_end], [3600.0, 3500.0]]))
-    call = lambda: EntropySolver._check_melt_level_end(stub, sol, 'call start', 3630.0, 20.0)  # noqa: E731
-    if fails:
-        with pytest.raises(RuntimeError, match='melt level of the lowest cell'):
-            call()
-    else:
-        call()
+    fails = stop == 'cmb_level' and not reached
+    message = 'melt level of the lowest cell'
+    with pytest.raises(RuntimeError, match=message) if fails else nullcontext():
+        ended = EntropySolver._ended_at_melt_level(stub, sol, 'call start', stop, 3630.0, 20.0)
+        assert ended is reached
     assert stub._solution == ('call start' if fails else 'this call')
 
 
@@ -252,8 +258,8 @@ def test_a_call_named_for_a_level_must_have_reached_it(times, S_end, fails):
 @given(value=st.just(0) | _LEVELS | _LEVELS.map(np.int64))
 def test_0_and_2_to_200_levels_are_kept(build, value):
     """0 and every integer from 2 to 200, also as a NumPy integer, are accepted as given."""
-    assert build(cmb_transition_levels=value).cmb_transition_levels == value
-    assert build().cmb_transition_levels == 0
+    assert build(**_FLAGS, cmb_transition_levels=value).cmb_transition_levels == value
+    assert build(**_FLAGS).cmb_transition_levels == 0
 
 
 @_BUILDERS
@@ -268,7 +274,7 @@ def test_any_other_number_of_levels_is_refused(build, value):
     """A negative number, 1, more than 200, a float (also 32.0), NaN, a TOML true or false, text,
     None and an array are refused by name."""
     with pytest.raises(ValueError, match='cmb_transition_levels'):
-        build(cmb_transition_levels=value)
+        build(**_FLAGS, cmb_transition_levels=value)
 
 
 def test_the_bundled_config_leaves_the_levels_off():
