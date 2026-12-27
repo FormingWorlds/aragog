@@ -6983,7 +6983,7 @@ class EntropySolver:
                 )
                 if res.lid_handover:
                     res.status = 0
-                res.cap_fired = res.status == 1
+                res.cap_fired = res.status == 1 and events is not None
                 res.cap_label = events[0].binding_cap if res.cap_fired else None
                 return res
 
