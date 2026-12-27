@@ -252,6 +252,17 @@ def test_a_bed_that_fills_one_percent_of_a_cell_still_sets_the_front():
     assert 15 * abs(above[80] - 0.999) < abs(state[0][81] - 0.999)
 
 
+def _half_cell(c, xp):
+    """Return the two evaluation heights in cell widths."""
+    radii = xp.arange(6.0)
+    melt = 1.0 - c * xp.array([1.0, 1.0, 0.5, 0.0, 0.0])
+    entropy = 2990.0 - GAP * (1.0 - melt)
+    _, (lower, upper) = face_melt_fractions(
+        melt, entropy, lambda p: (2600.0 - p, 3000.0 - p), radii, xp=xp
+    )
+    return xp.stack([lower[1], upper[2]])
+
+
 @pytest.mark.unit
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize(
@@ -259,13 +270,26 @@ def test_a_bed_that_fills_one_percent_of_a_cell_still_sets_the_front():
     [(0.01, 0.0), (0.0125, 0.15625), (0.015, 0.5), (0.0175, 0.84375), (0.02, 1.0)],
 )
 def test_a_front_over_almost_clear_melt_loses_its_weight(crystals, weight):
-    """These 5 cases specify the numerical interval and cubic. The wave and bed tests check the physics.
+    """These 5 cases specify the cubic and its limits. The wave and front tests check the physics.
     A half-filled cell moves each evaluation point by half the weight in cell widths."""
-    radii, melt = np.arange(6.0), 1.0 - crystals * np.array([1.0, 1.0, 0.5, 0.0, 0.0])
-    entropy = 2990.0 - GAP * (1.0 - melt)
-    places = face_melt_fractions(melt, entropy, _boundaries(radii), radii)[1]
-    assert places[0][1] == pytest.approx(2.0 + 0.5 * weight, abs=1e-9)
-    assert places[1][2] == pytest.approx(3.0 - 0.5 * weight, abs=1e-9)
+    below, above = _half_cell(crystals, np)
+    assert below == pytest.approx(2.0 + 0.5 * weight, abs=1e-9)
+    assert above == pytest.approx(3.0 - 0.5 * weight, abs=1e-9)
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+def test_the_front_moves_smoothly_at_both_ends_of_the_cubic():
+    """For a half-filled cell the displacements are opposite. Their derivatives with
+    respect to the bed fraction are half the slope of the cubic, zero at both ends."""
+    jax = pytest.importorskip('jax')
+    import jax.numpy as jnp
+
+    jax.config.update('jax_enable_x64', True)
+    slope = jax.jacfwd(lambda c: _half_cell(c, jnp))
+    for c, speed in [(0.01, 0.0), (0.0125, 56.25), (0.015, 75.0), (0.02, 0.0)]:
+        np.testing.assert_allclose(_half_cell(c, jnp), _half_cell(c, np), rtol=0, atol=1e-12)
+        np.testing.assert_allclose(slope(c), [speed, -speed], rtol=0, atol=1e-10)
 
 
 FRONTS = np.linspace(0.3, 0.5, 161)  # heights at which the moving front is compared
