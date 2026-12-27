@@ -61,6 +61,7 @@ from aragog.rheology import (
     merge_rheology,
 )
 from aragog.rheology_melt import MELT_VISCOSITY_DEFAULT, check_melt_viscosity
+from aragog.separation import SEPARATION_HEAT_DEFAULT, check_separation_heat
 
 logger: logging.Logger = logging.getLogger('fwl.' + __name__)
 
@@ -320,6 +321,8 @@ class _EnergyParameters:
     # See EnergyConfig.mlt_switch_width.
     mlt_switch_width: float = MLT_SWITCH_WIDTH_DEFAULT
 
+    # Heat of 1 kg of moving melt: 'phase' or 'interval'. See EnergyConfig.separation_heat.
+    separation_heat: str = SEPARATION_HEAT_DEFAULT
     # Jgrav smoothing: 'tanh' (default), the SPIDER tanh of width matprop_smooth_width (0.01
     # unset); 'cubic_hermite', the weight 16 x^2 (1 - x)^2 at the melt fraction x of the law.
     phase_smoothing: str = 'tanh'
@@ -366,6 +369,7 @@ class _EnergyParameters:
     def __post_init__(self):
         check_convective_threshold(self.convective_threshold)
         check_mlt_switch_width(self.mlt_switch_width, self.convective_threshold)
+        check_separation_heat(self.separation_heat)
         if self.phase_boundary_cap not in (None, 'fixed', 'rate'):
             raise ValueError(
                 f'phase_boundary_cap must be fixed or rate, got {self.phase_boundary_cap!r}'

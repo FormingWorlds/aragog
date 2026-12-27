@@ -30,7 +30,14 @@ from aragog.config.phases import (
     _viscous_mixing_length_factor_core,
 )
 from aragog.eos.entropy_phase import EntropyPhaseEvaluator
-from aragog.separation import face_flux, face_melt_fractions, peak_melt_fraction
+from aragog.separation import (
+    SEPARATION_HEAT_DEFAULT,
+    check_separation_heat,
+    face_melt_fractions,
+    face_state,
+    heat_of_moving_melt,
+    peak_melt_fraction,
+)
 from aragog.utilities import (
     FloatOrArray,
     mixing_melt_fraction,
@@ -263,6 +270,7 @@ class EntropyState:
         conduction: bool = True,
         convection: bool = True,
         gravitational_separation: bool = False,
+        separation_heat: str = SEPARATION_HEAT_DEFAULT,
         mixing: bool = False,
         radionuclides: bool = False,
         tidal: bool = False,
@@ -298,6 +306,8 @@ class EntropyState:
         self._convective_threshold = float(convective_threshold)
         check_mlt_switch_width(mlt_switch_width, self._convective_threshold)
         self._mlt_switch_width = float(mlt_switch_width)
+        check_separation_heat(separation_heat)
+        self._separation_heat = separation_heat
         # Jgrav smoothing (none on Jmix): 'tanh' (default) is SPIDER's get_smoothing of width
         # matprop_smooth_width; 'cubic_hermite' is 16 x^2 (1 - x)^2 at the melt fraction x.
         if phase_smoothing not in ('cubic_hermite', 'tanh'):
@@ -365,6 +375,7 @@ class EntropyState:
         # scipy interpolator calls per 10-yr PROTEUS step (two per
         # RHS eval) that otherwise dominate the BDF hot path.
         self._P_stag_cached_id: int = -1
+        self._moving_heat_ends = (np.zeros(n_basic - 2),) * 2  # heat_of_moving_melt [J/kg]
         self._S_sol_stag: npt.NDArray = np.zeros(n_staggered)
         self._phi_mix_stag: npt.NDArray = np.zeros(n_staggered)  # cell fractions of Jmix
         self._S_liq_stag: npt.NDArray = np.zeros(n_staggered)
@@ -488,8 +499,9 @@ class EntropyState:
         pressure = np.interp(place, np.arange(nodes.size), nodes)
         return pressure, eos.solidus_entropy(pressure), eos.liquidus_entropy(pressure)
 
-    def _separation_flux(self, eta_eff: npt.NDArray | None) -> npt.NDArray:
-        """Separation mass flux at the interior faces [kg/m^2/s] (:mod:`aragog.separation`)."""
+    def _separation_flux(self, eta_eff: npt.NDArray | None) -> tuple[npt.NDArray, npt.NDArray]:
+        """Separation mass flux [kg/m^2/s] and heat flux [W/m^2] at the interior faces
+        (:mod:`aragog.separation`)."""
         x = np.ravel(self.phase_staggered.melt_fraction())
         law = self.separation_law(None if eta_eff is None else eta_eff[1:-1])
         faces, places = (x[:-1], x[1:]), ()
@@ -504,7 +516,9 @@ class EntropyState:
         moves = eta_eff is not None and self.phase_basic._separation_viscosity == 'mixture'
         if self._separation_peak is None or moves:
             self._separation_peak = peak_melt_fraction(law, x.size - 1)
-        return face_flux(law, *faces, self._separation_peak, *places)
+        flux, melt = face_state(law, *faces, self._separation_peak, *places)
+        first, last = self._moving_heat_ends
+        return flux, flux * (first + melt * (last - first))
 
     def _ensure_basic_phase_boundary_cache(self) -> None:
         """Populate or refresh the cached phase-boundary data at basic nodes.
@@ -514,7 +528,8 @@ class EntropyState:
         nodes; L and dS_fus share the 1 J/kg/K floor, so T_fus is ½(T_sol + T_liq). These
         depend only on the mesh pressure profile, which is fixed for the lifetime of the
         solve, so the cache is a cheap no-op after the first call. The mixing flux reads
-        dS_fus and T_fus; the adiabatic gradient reads dP/dr.
+        dS_fus and T_fus; the adiabatic gradient reads dP/dr. The heat of the moving melt at the
+        interior faces, for the separation flux, is cached here too.
         """
         if getattr(self.phase_basic, '_const_properties', False):
             return  # no phase boundaries in const_properties mode
@@ -550,6 +565,7 @@ class EntropyState:
         L_basic = np.asarray(eos.latent_heat(P_basic)).ravel()
         self._T_fus_basic = L_basic / self._dS_phase_basic
         self._separation_peak = None
+        self._moving_heat_ends = heat_of_moving_melt(eos, P_basic[1:-1], self._separation_heat)
         self._P_basic_cached_id = id(pressure_obj)
 
     def _maybe_warn_cp_floor(
@@ -1052,10 +1068,9 @@ class EntropyState:
 
         # No mass crosses the CMB or the surface, and const_properties has no phase contrast.
         if self._grav_sep and not self.phase_basic._const_properties:
-            self._mass_flux[1:-1] = self._separation_flux(
+            self._mass_flux[1:-1], self._jgrav_heat[1:-1] = self._separation_flux(
                 self._eta_eff_basic if rheo_enabled else None
             )
-        self._jgrav_heat = self._mass_flux * np.asarray(self.phase_basic.latent_heat()).ravel()
         self._heat_flux += self._jgrav_heat
 
         if self._mixing:

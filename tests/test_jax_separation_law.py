@@ -117,9 +117,9 @@ def test_a_law_that_the_stored_form_does_not_hold_is_searched_in_full(extreme):
 
 @pytest.mark.physics_invariant
 def test_the_flux_has_the_slopes_of_its_law_in_every_argument():
-    """The slopes in the melt fraction of both cells, in the solid viscosity and in the gravity
-    equal those of the flux function without its own rule, per face to 1e-10, by forward and by
-    reverse mode. Each of the 4 has faces where it is not 0."""
+    """The slopes of the mass flux and of the heat flux in the melt fraction of both cells, in the
+    solid viscosity and in the gravity equal those of the flux function without its own rule, per
+    face to 1e-10, by forward and by reverse mode. Each of the 8 has faces where it is not 0."""
     eos, params, mesh = entropy_eos_jax(), _params(), make_mesh(N=N)
     below = jnp.array([0.9, 0.3, 0.2, 0.95, 0.4, 0.98, 0.5, 0.35, 0.99])
     above = jnp.array([0.1, 0.2, 0.9, 0.9, 0.3, 0.97, 0.1, 0.6, 0.85])
@@ -131,7 +131,7 @@ def test_the_flux_has_the_slopes_of_its_law_in_every_argument():
             return flux(cells, peak, eos, params, faces)
 
         by_cell, by_gravity = mode(at, argnums=(0, 1))([below, above, SOLID], mesh.gravity)
-        return [np.diag(s) for s in by_cell] + [np.diag(by_gravity[:, 1:-1])]
+        return [np.diag(s) for both in (*by_cell, by_gravity[..., 1:-1]) for s in both]
 
     right = slopes(phase._flux_between_cells, jax.jacfwd)
     for mode in (jax.jacfwd, jax.jacrev):

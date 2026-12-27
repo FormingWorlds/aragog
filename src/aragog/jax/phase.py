@@ -55,8 +55,11 @@ from aragog.rheology_melt import (
 from aragog.separation import (
     GRID,
     ROUNDS,
-    face_flux,
+    SEPARATION_HEAT_DEFAULT,
+    check_separation_heat,
     face_melt_fractions,
+    face_state,
+    heat_of_moving_melt,
     peak_melt_fraction,
 )
 from aragog.utilities import (
@@ -184,6 +187,8 @@ class PhaseParams(eqx.Module):
     # separation_buoyancy_mixture: above 0.5 -> 1 - phi on the BKC and RG mobility
     # (McKenzie 1984); otherwise buoyancy against the solid (Abe 1995, SPIDER).
     separation_buoyancy_mixture: float
+    # Heat of the moving melt (aragog.separation.heat_of_moving_melt); static: it picks the program.
+    separation_heat: str = eqx.field(static=True)
     rheology: SolidRheologyParams = eqx.field(static=True, default=SolidRheologyParams())
     # True with inner boundary conditions 2 and 3: kappa_h[0] = max(kappa_h_mlt[1], floor[0]).
     cmb_from_node_1: bool = eqx.field(static=True, default=False)
@@ -214,6 +219,7 @@ class PhaseParams(eqx.Module):
         separation_viscosity: str = SEPARATION_VISCOSITY_DEFAULT,
         convective_threshold: float = CONVECTIVE_THRESHOLD_DEFAULT,
         separation_buoyancy: str = SEPARATION_BUOYANCY_DEFAULT,
+        separation_heat: str = SEPARATION_HEAT_DEFAULT,
         rheology: SolidRheologyParams | None = None,
         mlt_switch_width: float = MLT_SWITCH_WIDTH_DEFAULT,
         cmb_from_node_1: bool = False,
@@ -264,6 +270,8 @@ class PhaseParams(eqx.Module):
                 f'got {separation_buoyancy!r}'
             )
         self.separation_buoyancy_mixture = {'mixture': 1.0, 'solid': 0.0}[separation_buoyancy]
+        check_separation_heat(separation_heat)
+        self.separation_heat = separation_heat
         rheo_obj = merge_rheology(rheology, {})
         rheo_obj.__post_init__()
         check_viscosity_ceiling(viscosity_solid, rheo_obj)
@@ -328,6 +336,7 @@ class PhaseParams(eqx.Module):
             'separation_viscosity': str(parameters.phase_mixed.separation_viscosity),
             'convective_threshold': float(parameters.energy.convective_threshold),
             'mlt_switch_width': float(parameters.energy.mlt_switch_width),
+            'separation_heat': parameters.energy.separation_heat,
             'separation_buoyancy': str(
                 getattr(
                     parameters.phase_mixed, 'separation_buoyancy', SEPARATION_BUOYANCY_DEFAULT
@@ -999,18 +1008,20 @@ def separation_law(
 
 @jax.jit
 def _flux_between_cells(cells, peak, eos, params, mesh) -> jax.Array:
-    """Separation flux [kg/m^2/s] at the interior faces, 0 with separation off; ``cells`` holds the
-    melt fraction below and above each face, with ``params.separation_subcell`` the places of the
-    2 values and, where the law follows the state, log10 of the solid viscosity."""
+    """Mass flux [kg/m^2/s] and heat flux [W/m^2] of separation at the interior faces, shape
+    ``(2, n_faces)``, 0 with separation off; ``cells`` holds the melt fraction below and above
+    each face, with ``params.separation_subcell`` the places of the 2 values and, where the law
+    follows the state, log10 of the solid viscosity."""
     below, above, *solid = cells
     places, solid = (solid[:2], solid[2:]) if params.separation_subcell else ((), solid)
-    return jax.lax.cond(
-        params.grav_sep > 0.0,
-        lambda: face_flux(
-            separation_law(eos, params, mesh, *solid), below, above, peak, *places, xp=jnp
-        ),
-        lambda: jnp.zeros(peak.shape),
-    )
+
+    def fluxes():
+        law = separation_law(eos, params, mesh, *solid)
+        flux, melt = face_state(law, below, above, peak, *places, xp=jnp)
+        first, last = heat_of_moving_melt(eos, mesh.P_basic[1:-1], params.separation_heat)
+        return jnp.stack([flux, flux * (first + melt * (last - first))])
+
+    return jax.lax.cond(params.grav_sep > 0.0, fluxes, lambda: jnp.zeros((2, *peak.shape)))
 
 
 _separation_flux = jax.custom_jvp(_flux_between_cells)
@@ -1577,10 +1588,8 @@ def compute_fluxes(
         )
     cells = [*faces, *places, *solid]
     jgrav = _separation_flux(cells, jax.lax.stop_gradient(peak), eos, params, mesh)
-    mass_flux = jnp.zeros_like(S_basic).at[1:-1].set(jgrav)
-
-    # Add latent heat transport from mass flux
-    heat_flux = heat_flux + mass_flux * phase_basic.latent_heat
+    mass_flux, jgrav_heat = jnp.zeros((2, S_basic.size)).at[:, 1:-1].set(jgrav)
+    heat_flux = heat_flux + jgrav_heat
 
     # Mixing heat flux, Bower et al. (2018) Eq. 9 with T_fus: Jmix = -kappa_c rho L dphi/dr,
     # L = T_fus dS_fus (numpy forms the product, equal to round-off), dphi/dr from cell fractions.
