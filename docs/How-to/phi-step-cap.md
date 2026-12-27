@@ -1,6 +1,6 @@
 # Capping melt-fraction steps with `phi_step_cap`
 
-The `energy.phi_step_cap` parameter limits the per-call change in the mass-weighted mean melt fraction $\Phi_\mathrm{global}$ and in the melt fraction of each cell. It is implemented as a SUNDIALS root function that stops the integrator where the larger of these changes first reaches the cap. Use it when the rheological transition is being traversed quickly enough that the integrator's adaptive step would otherwise overshoot a physically meaningful melt-fraction excursion in a single call.
+The `energy.phi_step_cap` parameter limits the per-call change in the mass-weighted mean melt fraction $\Phi_\mathrm{global}$ and in the melt fraction of each cell. It is implemented as a SUNDIALS root function that stops the integrator where the larger of these changes first reaches the cap. Use it when the rheological transition is being traversed quickly enough that the integrator's adaptive step would otherwise overshoot a physically meaningful melt-fraction excursion in a single call. The last example uses a second stop, `energy.cmb_transition_levels`, which ends a call at set melt fractions of the lowest mantle cell.
 
 ## When to enable it
 

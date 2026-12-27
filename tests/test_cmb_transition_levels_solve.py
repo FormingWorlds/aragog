@@ -270,6 +270,22 @@ def test_a_repeated_call_names_its_own_level(shared_eos, monkeypatch, share):
     assert (out.S_final[0] - S_sol) / (S_liq - S_sol) == pytest.approx(x_end, abs=1e-6)
 
 
+def test_a_call_without_a_root_passes_the_level(shared_eos, monkeypatch, caplog):
+    """When the root function cannot be built, the solver warns and integrates without stops: the
+    lowest cell passes its level, which is then no error."""
+
+    def broken(**_kw):
+        raise ValueError('no root in this test')
+
+    monkeypatch.setattr(es, '_PhiCapRootFunction', broken)
+    s, S_sol, S_liq, _ = _cooling_mantle(shared_eos, 0.80, 60.0)
+    s.solve()
+    out = s.get_state()
+    assert 'integrating without cap' in caplog.text
+    assert out.dt_actual == pytest.approx(60.0) and np.isnan(out.cmb_melt_level)
+    assert (out.S_final[0] - S_sol) / (S_liq - S_sol) < 25 / 32 - 1e-3
+
+
 def test_a_refused_call_after_a_level_names_no_level(shared_eos):
     """A call refused for the EOS floor does not advance and does not keep the level at which the
     call before it ended."""

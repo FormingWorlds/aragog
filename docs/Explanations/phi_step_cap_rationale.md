@@ -1,6 +1,6 @@
 # Why `phi_step_cap` is a SUNDIALS root function
 
-The `phi_step_cap` parameter limits the per-call change in the mass-weighted mean melt fraction $\Phi_\mathrm{global}$. The user-facing description and configuration recipe are in [How-to: phi_step_cap](../How-to/phi-step-cap.md). This page covers the *design choice*: why a SUNDIALS root function is the right tool for this and what alternatives were considered. It also explains `phase_boundary_cap`, which limits the single steps inside a call close to melting and solidification.
+The `phi_step_cap` parameter limits the per-call change in the mass-weighted mean melt fraction $\Phi_\mathrm{global}$. The user-facing description and configuration recipe are in [How-to: phi_step_cap](../How-to/phi-step-cap.md). This page covers the *design choice*: why a SUNDIALS root function is the right tool for this and what alternatives were considered. It also explains `phase_boundary_cap`, which limits the single steps inside a call close to melting and solidification. The last section explains `cmb_transition_levels`, which ends a call at set melt fractions of the lowest mantle cell.
 
 ## The problem
 
@@ -210,16 +210,16 @@ The next call starts at 0.5625 and ends at $17/32$ at the latest.
 
 What the caller can rely on:
 
-- The end lies on the level. The root comes from the trajectory of the integrator, and the solver raises an error when the state is more than $10^{-3}$ of an interval from the level.
-- `SolverOutput.dt_actual` is then shorter than the time asked for, and `SolverOutput.cmb_melt_level` holds the level. It is NaN when the call ended in another way.
-- The step caps and the EOS floor stay active. The first one reached ends the call. When a cap and a level come closer together than the integrator resolves in time, the output names the level that the cell has reached.
-- A call that ends at most half an interval above a level, at a step cap or at the time asked for, makes the next call pass this level. Neighbouring states are then up to $3/(2n)$ apart.
-- A cell that melts passes the levels without a stop. When it freezes again, it meets them again.
+- The end lies on the level. When the cell ends more than $10^{-3}$ of an interval below it, the solver raises an error. At an age of 4.5 Gyr it resolves times to about $10^{-4}$ yr, so this needs an interval that freezes in less than 0.1 yr.
+- `SolverOutput.dt_actual` is then shorter than the time asked for, and `SolverOutput.cmb_melt_level` holds the level. It is NaN when the call failed, ran to the time asked for or stopped elsewhere.
+- The step caps and the EOS floor stay active, and the first stop reached ends the call. A cap or the floor at most $10^{-3}$ of an interval above the level also gives the level, because the next call passes this level.
+- A call that ends at most half an interval above a level, at another stop or at the time asked for, makes the next call pass this level. Neighbouring states are then up to $3/(2n)$ apart.
+- A cell that melts passes the levels without a stop. The level is set once, at the call start. A cell that melts by less than half an interval above a level and then freezes does not stop there again.
 - A call that runs to the time asked for before it reaches a level has the same steps and the same result as with `cmb_transition_levels = 0`.
 
 The levels say how far the lowest cell has frozen. The solver sets no time at which the mantle closes off the core, because no source gives the melt fraction for it.
 
-**Where this is checked.** The [times of the melt levels](../Validation/numerics.md#times-of-the-melt-levels-of-the-lowest-cell) are compared with a closed form, and `tests/test_cmb_transition_levels_solve.py` covers the other rules of the list.
+**Where this is checked.** The [times of the melt levels](../Validation/numerics.md#times-of-the-melt-levels-of-the-lowest-cell) are compared with a closed form. `tests/test_cmb_transition_levels_solve.py` also runs calls that end at a cap next to a level, fail, are repeated or are refused for the EOS floor.
 
 ## Cross-references
 
