@@ -85,6 +85,20 @@ def check_surface_temperature_step_cap(value: float | None) -> None:
         )
 
 
+# Most equal melt intervals of the lowest cell that end a call; 0 turns the stops off.
+CMB_TRANSITION_LEVELS_MAX: int = 200
+
+
+def check_cmb_transition_levels(value: int) -> None:
+    """Raise ``ValueError`` unless ``value`` is the integer 0 or an integer in [2, 200]."""
+    ok = isinstance(value, numbers.Integral) and not isinstance(value, bool)
+    if not (ok and (value == 0 or 2 <= value <= CMB_TRANSITION_LEVELS_MAX)):
+        raise ValueError(
+            f'cmb_transition_levels must be 0 or an integer from 2 to '
+            f'{CMB_TRANSITION_LEVELS_MAX}, got {value!r}'
+        )
+
+
 @attrs.define
 class EnergyConfig:
     r"""Physics toggle flags, heating parameters, and solver knobs.
@@ -222,6 +236,14 @@ class EnergyConfig:
         entropy span of the tables; ``None`` (not in TOML) or a non-positive
         value disables it, and a bool, NaN, infinity or a value that is not
         a ``numbers.Real`` is refused.
+    cmb_transition_levels : int
+        Number n of equal melt intervals between the liquidus and the solidus of the lowest
+        mantle cell. While that cell freezes, a call ends where its melt fraction
+        ``(S - S_sol) / (S_liq - S_sol)``, at the pressure of the cell centre, reaches the next
+        level k / n that lies more than half an interval below the call start, k = n to 0
+        (CVODE root; scipy: a terminal event). The call then has a shorter ``dt_actual`` and
+        ``SolverOutput.cmb_melt_level`` holds the level. Melting ends no call. 0 (the default)
+        or 2 to 200. Not used by the gradient core and by the JAX solver.
     phase_boundary_entropy_margin : float
         Proximity band [J/kg/K] within which a staggered cell counts as
         "near" a phase boundary, tightening the integrator ``max_step`` so
@@ -291,6 +313,10 @@ class EnergyConfig:
     eos_floor_margin: float | None = attrs.field(
         default=EOS_FLOOR_MARGIN_DEFAULT,
         validator=lambda _inst, _attr, value: check_eos_floor_margin(value),
+    )
+    cmb_transition_levels: int = attrs.field(
+        default=0,
+        validator=lambda _inst, _attr, value: check_cmb_transition_levels(value),
     )
     phase_boundary_entropy_margin: float = 200.0
     phase_boundary_cap: str | None = attrs.field(
