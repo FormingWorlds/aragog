@@ -36,9 +36,31 @@ def tables(tmp_path_factory):
     return write_tables(tmp_path_factory.mktemp('constant_property_melt'))
 
 
+@pytest.fixture(scope='module')
+def jax_layer(tables):
+    return Column(tables, depth=DEPTH, path='jax')
+
+
 @pytest.fixture(scope='module', params=['numpy', 'jax'])
 def layer(request, tables):
-    return Column(tables, depth=DEPTH, path=request.param)
+    if request.param == 'jax':
+        return request.getfixturevalue('jax_layer')
+    return Column(tables, depth=DEPTH)
+
+
+CELLS, WIDTH, K = (
+    40,
+    100.0,
+    4.0,
+)  # cells of the column, their width [m] and conductivity [W/m/K]
+
+
+@pytest.fixture(scope='module')
+def columns(tables):
+    """The column without and with conduction, compiled once for both surface nodes."""
+    return [
+        Column(tables, cells=CELLS, depth=WIDTH, conductivity=k, path='jax') for k in (0.0, K)
+    ]
 
 
 @pytest.mark.physics_invariant
@@ -114,25 +136,25 @@ def lowest(matrix):
 @pytest.mark.physics_invariant
 @pytest.mark.reference_pinned
 @pytest.mark.parametrize('w', [1.0, 1.5], ids=['top_cell', 'extrapolated'])
-def test_a_conducting_column_is_stable_up_to_the_exact_step(tables, w, request):
+def test_a_conducting_column_is_stable_up_to_the_exact_step(tables, columns, w, request):
     """40 cells with conduction. The exact step matrix gives the longest stable step and the
     profile that grows first; the solver turns this profile into the exact factor times itself.
-    The surface node is the top cell, or the extension of the top 2 cells."""
-    n, dz, k = 40, 100.0, 4.0
-    column = Column(tables, cells=n, depth=dz, conductivity=k, path='jax')
-    still = Column(tables, cells=n, depth=dz, path='jax')
+    The surface node is the top cell, or the extension of the top 2 cells. The NumPy right-hand
+    side runs 1 case, in which a law that reads another node misses the factor."""
+    n, dz, k = CELLS, WIDTH, K
+    numpy_column = Column(tables, cells=n, depth=dz, conductivity=k)
     limits = {}
     for sigma in (0.0, 1.0, 10.0):
-        c = column if sigma else still
+        c = columns[sigma > 0.0]
         dt = max(sigma, 1.0) * dz * c.C[-1] / k  # [s]
         up = 1.0 if w == 1.0 else -1.0  # the top cell is above or below its neighbour [K]
         rest = 2000.0 + up * np.arange(n)
         carried = -k * up / dz if sigma else 0.0  # steady flux of this profile [W/m^2]
-        c.bc.inner_boundary_value = carried
+        c.bc.inner_boundary_value = numpy_column.bc.inner_boundary_value = carried
         weights = np.append(np.zeros(n - 2), [1.0 - w, w])
         assert np.ptp(c.C) < 2e-3 * c.C[-1]
 
-        def factor(r, gamma, profile):
+        def factor(r, gamma, profile, c=c):
             lam = gamma * c.C[-1] / dt
             ends = []
             for T in (rest, rest + 0.2 * profile):
@@ -151,6 +173,9 @@ def test_a_conducting_column_is_stable_up_to_the_exact_step(tables, w, request):
             profile = vectors[:, first].real / np.abs(vectors[:, first].real).max()
             got = factor(r, gamma, profile)
             assert got == pytest.approx(values[first].real * profile, abs=1e-3), (sigma, r)
+            if (sigma, r) == (1.0, 0.5):
+                same = factor(r, gamma, profile, numpy_column)
+                assert same == pytest.approx(values[first].real * profile, abs=1e-3)
     known = {1.0: ((2.000, 2.233, 4.465), (4.024, 5.798, 15.13))}
     known[1.5] = ((1.333, 1.567, 3.798), (2.682, 4.433, 13.841))
     for r, values in zip((0.0, 0.4), known[w], strict=True):
@@ -272,11 +297,10 @@ def test_1_long_step_under_a_steep_atmosphere_loses_the_heat_of_the_straight_lin
 
 @pytest.mark.physics_invariant
 @pytest.mark.reference_pinned
-def test_the_error_of_the_heat_falls_with_the_square_of_the_step(tables):
+def test_the_error_of_the_heat_falls_with_the_square_of_the_step(jax_layer):
     """8 response times in 16, 32 and 64 steps under F = a T^7 - S. With the slope of the
     atmosphere the error of the heat is of second order in the step, with 4 F_up / T of first."""
-    layer = Column(tables, depth=DEPTH, path='jax')
-    C = layer.C[-1]
+    layer, C = jax_layer, jax_layer.C[-1]
     total = 8.0 * C / steep_slope(T_7)  # [s]
     exact = steep_heat(C, total)
     orders = {}
