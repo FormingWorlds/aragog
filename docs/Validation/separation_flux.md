@@ -74,7 +74,7 @@ Each case below says why the check exists, what it tests, how we know the right 
 
 **How we know the right answer.** For a mush whose temperature and entropy rise linearly with the melt fraction, this heat follows from 5 table values per pressure: 2 temperatures, 2 heat capacities and the entropy between solidus and liquidus. The test takes them from the table arrays with its own interpolation and evaluates the formula.
 
-**Why it matters.** Rising melt carries most of the heat out of a deep mush in which crystals sink. This heat sets how fast the mush freezes.
+**Why it matters.** Rising melt and sinking crystals move heat up through a mush. The heat of each kilogram sets how fast the mush freezes.
 
 ![Heat of 1 kg of moving melt against the melt fraction at 5, 60 and 130 GPa, for the formula, the code and the whole interval](../assets/validation/separation_heat_per_kg.svg#only-light){ width="80%" }
 ![Heat of 1 kg of moving melt against the melt fraction at 5, 60 and 130 GPa, for the formula, the code and the whole interval](../assets/validation/separation_heat_per_kg_dark.svg#only-dark){ width="80%" }
@@ -84,7 +84,7 @@ Each case below says why the check exists, what it tests, how we know the right 
 ??? info "Test details"
     - Reference: $T(x)\,A - D\,[x\,c_\mathrm{l} + (1-x)\,c_\mathrm{s}]$ from the stored PALEOS tables.
     - Tolerance: relative 10⁻¹⁰, for both settings of `separation_heat`.
-    - Discrimination: the heat of the whole interval is off by 28 % to 71 %.
+    - Discrimination: the heat of the whole interval is off by 28 % to 70 %.
     - Test id: `tests/test_separation_heat_columns.py::test_1_kg_of_melt_carries_the_heat_of_the_phase_change`
     - Command: `pytest tests/test_separation_heat_columns.py -k 1_kg` (add `--validation-plots` to write the plot pair)
     - Related tests in `tests/test_separation_heat.py` (no plot): `::test_each_face_carries_the_heat_at_the_melt_fraction_of_its_flux` checks both cells of a face and the peak of the law; `::test_a_narrow_melting_interval_gives_the_heat_of_the_whole_interval` checks that the 2 heats agree to 10⁻³ when the interval is 0.1 K wide, and that their difference grows linearly with the width; `::test_the_heat_of_a_closed_column_only_moves` checks that the flux makes no heat, to 10⁻¹² of the heat that it moves; `::test_both_paths_give_the_same_heat_flux` compares the NumPy and the JAX path to 10⁻¹² of the largest heat flux.

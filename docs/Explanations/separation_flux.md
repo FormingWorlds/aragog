@@ -67,7 +67,7 @@ The setting `separation_heat` selects the heat:
 - **`"phase"`**, the default, is $L_\mathrm{m}(x)$.
 - **`"interval"`** is $L(P)$ at every melt fraction, as in SPIDER. Use it to compare with SPIDER or to repeat a run that has it.
 
-The [mixing flux](two_phase_flow.md#chemical-mixing-of-melt-fraction) keeps $L(P)$ with both settings, because Eq. 9 of Bower et al. (2018)[^cite-bower2018] has it.
+The [mixing flux](two_phase_flow.md#chemical-mixing-of-melt-fraction) keeps $L(P)$ with both settings, because Eq. 9 of Bower et al. (2018)[^cite-bower2018] has it. On the faces of a [stored interior](../Validation/separation_flux.md#one-answer-for-the-grid-and-the-start) with clear magma over a mush, $L_\mathrm{m}$ is 22 % to 24 % smaller than $L(P)$.
 
 ## What a mush of 1 composition leaves out
 
