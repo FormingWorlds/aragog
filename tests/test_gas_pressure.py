@@ -419,12 +419,13 @@ def test_the_start_entropy_of_the_command_line_belongs_to_the_surface_pressure(
     from aragog.cli import _derive_initial_entropy_from_config
 
     solved = write_solve(tmp_path / 'structure.dat', bare, top=P_REF + excess)
-    s = solver_of(solved, constant_eos, P_REF + 1.0e9)
-    assert s._P_basic_flat[-1] == pytest.approx(P_REF + 1.0e9 + excess, rel=1e-12)
-    s.parameters.initial_condition.surface_temperature = 3000.0
-    entropy = _derive_initial_entropy_from_config(s)
-    top = constant_eos.temperature_scalar(float(s._P_basic_flat[-1]), entropy)
-    assert top == pytest.approx(3000.0, abs=0.01)
+    for now in (P_REF, P_REF + 1.0e9):
+        s = solver_of(solved, constant_eos, now)
+        assert s._P_basic_flat[-1] == pytest.approx(now + excess, rel=1e-12)
+        s.parameters.initial_condition.surface_temperature = 3000.0
+        entropy = _derive_initial_entropy_from_config(s)
+        top = constant_eos.temperature_scalar(float(s._P_basic_flat[-1]), entropy)
+        assert top == pytest.approx(3000.0, abs=0.01)
     s.parameters.mesh.gas_pressure_now = None
     entropy = _derive_initial_entropy_from_config(s)
     assert constant_eos.temperature_scalar(0.0, entropy) == pytest.approx(3000.0, abs=0.01)

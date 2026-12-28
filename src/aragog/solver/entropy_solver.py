@@ -2459,6 +2459,7 @@ class EntropySolver:
         from aragog.mesh import Mesh
 
         mesh = Mesh(self.parameters)
+        self._check_gas_pressure(mesh)  # a refusal leaves the mesh of the solver
         bc = BoundaryConditions(self.parameters, mesh)
 
         # Create a lightweight evaluator-like object
@@ -2493,7 +2494,6 @@ class EntropySolver:
         self._P_stag_flat = P_stag
         self._P_basic_flat = P_basic
         self._solved_pressure_cmb = mesh.eos.solved_pressure_cmb
-        self._check_gas_pressure()
 
         # CMB BC mode, set here from config so dSdt can dispatch before set_initial_entropy
         # is called. The five modes and their state layouts are in ``_dSdt_single``.
@@ -3586,9 +3586,9 @@ class EntropySolver:
         h_new = np.asarray(self.entropy_eos.specific_enthalpy(P_new, S_old)).ravel()
         return float(np.sum(mass_old * (h_new - h_old)))
 
-    def _check_gas_pressure(self) -> None:
+    def _check_gas_pressure(self, mesh) -> None:
         """Warn once where the mantle cannot follow ``mesh.gas_pressure_now``, and raise
-        ``ValueError`` where it takes a node above the last pressure of the entropy tables."""
+        ``ValueError`` where it takes a node of ``mesh`` above the end of an entropy table."""
         settings, eos = self.parameters.mesh, self.entropy_eos
         if settings.eos_method != 2 or settings.gas_pressure_now is None:
             return
@@ -3598,11 +3598,14 @@ class EntropySolver:
                 f'{settings.eos_file} has no last line surface_pressure_Pa, so the mantle keeps '
                 'the pressures of the file and does not follow gas_pressure_now',
             )
-        highest = float(np.max(self._P_basic_flat))
-        if settings.gas_pressure_change != 0.0 and eos is not None and highest > eos.P_max:
+        if settings.gas_pressure_change == 0.0 or eos is None:
+            return
+        highest = max(np.max(mesh.basic_pressure), np.max(mesh.staggered_pressure))
+        end = min(table['P'][-1] for table in eos._tables.values())
+        if highest > end:
             raise ValueError(
                 f'mesh.gas_pressure_now = {settings.gas_pressure_now:.6e} Pa gives the mantle '
-                f'{highest:.6e} Pa, but the entropy tables end at {eos.P_max:.6e} Pa'
+                f'{highest:.6e} Pa, but the entropy tables end at {end:.6e} Pa'
             )
 
     @property

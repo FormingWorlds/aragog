@@ -13,6 +13,8 @@ strict-rejected at load time. Remove the section.
 from __future__ import annotations
 
 import logging
+import os
+import re
 import tomllib  # noqa: F401
 import warnings
 from collections.abc import Mapping
@@ -444,11 +446,11 @@ class _MeshParameters:
 def _solved_surface_pressure(eos_file: str, last_line: str) -> float | None:
     """Surface pressure [Pa] in ``# surface_pressure_Pa = <value>``, the last line of
     ``eos_file``; None for a line without this name, ``ValueError`` for one without a pressure."""
-    if 'surface_pressure_Pa' not in last_line:
+    if not re.search(r'\bsurface_pressure_Pa\b', last_line):
         return None
-    name, _, value = last_line.partition('=')
+    line = re.fullmatch(r'#\s*surface_pressure_Pa\s*=\s*(\S+)\s*', last_line)
     try:
-        pressure = float(value) if name.strip('# ') == 'surface_pressure_Pa' else np.nan
+        pressure = float(line[1]) if line else np.nan
     except ValueError:
         pressure = np.nan
     if not 0.0 <= pressure < np.inf:
@@ -478,7 +480,7 @@ def read_structure_file(mesh: _MeshParameters) -> None:
         leaves room for a column scaled to a given silicate mass, and for a
         ``surface_pressure_Pa`` that is no pressure. ``mesh`` then keeps its arrays.
     """
-    with np.lib.npyio.DataSource(None).open(mesh.eos_file, 'rt') as f:  # reads .gz too
+    with np.lib.npyio.DataSource().open(os.fspath(mesh.eos_file), 'rt') as f:  # reads .gz too
         lines = f.read().rstrip().split('\n')
     columns = np.loadtxt(lines, ndmin=2).T
     if len(columns) < 4:
