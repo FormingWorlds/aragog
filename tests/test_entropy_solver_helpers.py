@@ -1104,7 +1104,8 @@ def test_solver_output_to_netcdf_step_dE_core_J(tmp_path):
 
 def test_the_core_heat_tolerance_sums_the_node_tolerances():
     """step_core_tol_J: C_eff times atol + rtol |T - T_0| over the nodes after the start; the
-    start node, with a weight that would move the sum by 3e-3, is left out."""
+    start node, with a weight that would move the sum by 3e-3, is left out. A call in which a
+    solid iron layer acts has its own atol of the core temperature."""
     from types import SimpleNamespace
 
     from aragog.solver import entropy_solver as es
@@ -1116,6 +1117,10 @@ def test_the_core_heat_tolerance_sums_the_node_tolerances():
     nodes = 2.0e27 * (1.0e-6 + 1.0e-4) + 3.0e27 * (1.0e-6 + 1.0e-3)
     assert got == pytest.approx(nodes, rel=1e-14)
     assert abs(got - (nodes + 1.0e28 * 1.0e-6)) > 1e-3 * nodes
+    s._core_atol = 1.0e-10
+    got = es.EntropySolver._core_heat_tolerance(s, t_core, c_eff)
+    nodes = 2.0e27 * (1.0e-10 + 1.0e-4) + 3.0e27 * (1.0e-10 + 1.0e-3)
+    assert got == pytest.approx(nodes, rel=1e-14)
 
 
 def test_solver_output_to_netcdf_step_core_tol_J(tmp_path):

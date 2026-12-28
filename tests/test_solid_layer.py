@@ -11,7 +11,7 @@ import numpy as np
 import pytest
 
 pytest.importorskip('hypothesis')
-from hypothesis import given, settings  # noqa: E402
+from hypothesis import example, given, settings  # noqa: E402
 from hypothesis import strategies as st  # noqa: E402
 
 from aragog.core.module import CoreModule, build_core_module_budget  # noqa: E402
@@ -135,6 +135,7 @@ def test_a_core_under_a_heat_flow_from_outside_refuses_the_layer():
     contrast=st.one_of(st.floats(-3000.0, 6000.0), st.floats(-1e-3, 1e-3)),
     log_amplitude=st.floats(-3.0, 4.0),
 )
+@example(law='constant', log_viscosity=0.0, above=0.0, contrast=2.0**-23, log_amplitude=0.0)
 def test_both_layers_carry_the_same_heat_at_any_state(
     law, log_viscosity, above, contrast, log_amplitude
 ):
@@ -153,8 +154,9 @@ def test_both_layers_carry_the_same_heat_at_any_state(
         return
     assert t_mantle <= t_s <= t_core
     assert 0.0 <= flux <= free * (1.0 + 1e-12)
-    assert abs(float(t_jax) - t_s) <= 1e-8 * contrast + 1e-11
-    assert abs(float(flux_jax) - flux) <= 1e-7 * free * (1.0 + 1e-6 / contrast)
+    spacing = 6.0 * np.spacing(t_core) / contrast  # rounding of T_s, relative to the contrast
+    assert abs(float(t_jax) - t_s) <= (1e-8 + spacing) * contrast
+    assert abs(float(flux_jax) - flux) <= (1e-7 + spacing) * free
     # the heat that the frozen iron carries at this contrast, relative to the flux without a
     # layer or, for iron that is too stiff for it, as a contrast
     w, x = float(layer.weight(t_core, IRON.t_melt, np)), t_core - t_s

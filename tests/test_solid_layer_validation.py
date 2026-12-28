@@ -150,6 +150,8 @@ def test_the_creep_law_meets_the_measured_steps_of_iron(validation_plot):
         ax.lines[-1].set_color(plt.rcParams['text.color'])
         ax.set(xscale='log', yscale='log')
         ax.set(xlabel='stress [GPa]', ylabel='strain rate [1/s]')
+        ax.set_xticks([0.2, 0.5, 1.0], ['0.2', '0.5', '1'])
+        ax.set_xticks([], minor=True)
         return _clear_plot(fig, ax)
 
     def distance():
