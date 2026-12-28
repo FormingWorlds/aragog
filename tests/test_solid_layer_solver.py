@@ -27,7 +27,7 @@ LAWS = {
 
 
 class Planet:
-    """Mantle of 1 Earth mass over a pure iron core that freezes 300 K above the mantle.
+    """Mantle of 0.75 Earth masses over a pure iron core that freezes 300 K above the mantle.
 
     ``t_melt`` [K] is the melting point of the core at the CMB and ``entropy`` [J/kg/K] that of
     the start mantle.
@@ -211,26 +211,42 @@ def test_a_core_that_starts_in_balance_with_the_mantle_keeps_the_energy(planet):
     assert out.core_T_top < planet.t_melt - 100.0
 
 
-def test_a_retry_loosens_the_tolerance_of_the_core_too(planet):
+def test_a_retry_loosens_the_tolerance_of_the_core_too(planet, monkeypatch):
     """The factor of a repeated call acts on the tolerance of the core temperature as on that of
-    the entropies, so this tolerance cannot stop every repeat."""
+    the entropies, so this tolerance cannot stop every repeat. CVODE gets it in the units of the
+    scaled state."""
     s = planet.solver('constant', planet.t_melt + 300.0, end=1.0)
     s._atol_sf = 5.0
+    cvode, given = s._solve_cvode, []
+
+    def spy(*args, **kwargs):
+        given.append(kwargs['atol'] if 'atol' in kwargs else args[3])
+        return cvode(*args, **kwargs)
+
+    monkeypatch.setattr(s, '_solve_cvode', spy)
     s.solve()
+    core, scale = s._n_stag + 1, s._build_nondim_scales().state_scale
+    assert given and all(atol[core] * scale[core] == pytest.approx(5e-10) for atol in given)
     assert s._core_tol == (pytest.approx(5e-10), 0.0)
     assert s.get_state().dt_actual == pytest.approx(1.0)
 
 
-def test_a_solver_without_the_layer_forgets_its_iron_surface(planet):
-    """Once the layer is switched off in the same solver, ``core_T_top`` is NaN and the core has
-    no tolerance of its own."""
+@pytest.mark.parametrize('core_bc', ['core_module', 'quasi_steady'])
+def test_a_solver_without_the_layer_forgets_its_iron_surface(planet, core_bc):
+    """Once the layer is switched off in the same solver, or its core gets another boundary
+    condition, ``core_T_top`` is NaN and the core has no tolerance of its own."""
     s = planet.solver('constant', planet.t_melt - 5.0, end=0.01, jax=False)
     s.solve()
     assert s._core_T_top < planet.t_melt - 100.0
     assert s._core_tol == (1e-10, 0.0)
-    s._core_module_budget = planet.solver('none', planet.t_melt)._core_module_budget
+    if core_bc == 'core_module':
+        s._core_module_budget = planet.solver('none', planet.t_melt)._core_module_budget
+    else:
+        s.parameters.boundary_conditions.core_bc = core_bc
+        s.reset()
+        s.set_initial_entropy(np.full(s._n_stag, planet.entropy))
     s.solve()
-    assert np.isnan(s._core_T_top)
+    assert np.isnan(s.get_state().core_T_top)
     assert s._core_tol is None
 
 

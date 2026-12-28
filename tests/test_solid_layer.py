@@ -189,6 +189,22 @@ def test_a_wrong_iron_surface_fails_the_call(law, monkeypatch):
 
 
 @pytest.mark.physics_invariant
+def test_an_iron_surface_as_cold_as_the_mantle_fails_the_call_under_stiff_iron(monkeypatch):
+    """Iron of 1e34 Pa s carries less than 1e-8 of the flux without a layer. A root search that
+    ends at the mantle temperature gives a flux of 0, which is close to that small flux but not
+    a balance of the 2 layers."""
+    layer = SolidIronLayer('constant', 130.0, 1e34)
+    t_core, t_mantle = IRON.t_melt - 10.0, IRON.t_melt - 566.0
+    flux = layer.surface_np(IRON, t_core, t_mantle, _mantle(t_mantle))[1]
+    assert 0.0 < flux < 1e-8 * _mantle(t_mantle)(t_core)
+    monkeypatch.setattr(jax.lax, 'custom_root', lambda *args, **kwargs: t_core - t_mantle)
+    monkeypatch.setattr('scipy.optimize.brentq', lambda *args, **kwargs: t_core - t_mantle)
+    assert np.isnan(layer.surface(IRON, t_core, t_mantle, _mantle(t_mantle, xp=jnp))[1])
+    with pytest.raises(ValueError, match='do not carry the same flux'):
+        layer.surface_np(IRON, t_core, t_mantle, _mantle(t_mantle))
+
+
+@pytest.mark.physics_invariant
 @settings(max_examples=150, deadline=None)
 @given(
     law=st.sampled_from(sorted(LAWS)),
@@ -278,6 +294,24 @@ def test_the_derivative_of_the_flux_is_that_of_the_balance(law, above):
     np.testing.assert_allclose(slopes, central, rtol=2e-3)
     alone = 4.0 / 3.0 * _mantle(0.0)(556.0) / 556.0
     assert slopes[1] < 0.0 and abs(slopes[1] / alone + 1.0) > 0.05
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('law', sorted(LAWS))
+@pytest.mark.parametrize(('above', 'contrast'), [(5.0, 556.0), (-10.0, -40.0)])
+def test_the_derivative_without_a_layer_is_that_of_the_mantle_flux(law, above, contrast):
+    """Above the ramp, or below a hotter mantle, reverse-mode differentiation gives the slope
+    of the mantle flux and no NaN from the branch of the layer."""
+    layer = SolidIronLayer(law, 130.0, LAWS[law])
+    t_core = IRON.t_melt + above
+
+    def flux(t_core, t_mantle):
+        return _surface_jax(layer, t_core, t_mantle, 7.4)[1]
+
+    slopes = jax.grad(flux, argnums=(0, 1))(t_core, t_core - contrast)
+    slope = 4.0 / 3.0 * 7.4 * abs(contrast) ** (1.0 / 3.0)
+    np.testing.assert_allclose(slopes, [slope, -slope], rtol=1e-9)
+    assert flux(t_core, t_core - contrast) == pytest.approx(0.75 * slope * contrast, rel=1e-9)
 
 
 @pytest.mark.physics_invariant
