@@ -33,8 +33,8 @@ GRID, ROUNDS = 17, 5  # melt fractions per round, rounds: the last spacing is 1.
 CHECK_GRID = 1025  # evenly spaced melt fractions of the single-peak check
 PEAK_ERROR = 1.0e-6  # accepted error of the flux at the peak, relative to the peak [1]
 HEAT_ERROR = 1.0e-3  # accepted error of the heat flux from the shape of the law [W/m^2]
-# Moving the liquidus with a dilute suspension can amplify differences between cells.
-# Start the displacement above 1 % crystals, well below a settled bed (about 50 %).
+# Weight of the front u^2 (3 - 2u), u = clip(c_b / CLEAR - 1, 0, 1): 0 up to CLEAR, 1 from 2 CLEAR.
+# With fewer crystals a moved liquidus can amplify differences; a bed holds about 50 %.
 CLEAR = 0.01  # crystal fraction [1]
 
 
@@ -169,8 +169,8 @@ def face_melt_fractions(
     step = xp.clip(step, -most_step, most_step)
     # crystals of a cell and of the melt above it, relative to the bed below it, if it is one
     solid = 1.0 - melt
-    share = xp.clip(solid[:-2] / CLEAR - 1.0, 0.0, 1.0)
-    bed = share**2 * (3.0 - 2.0 * share)
+    u = xp.clip(solid[:-2] / CLEAR - 1.0, 0.0, 1.0)
+    bed = u**2 * (3.0 - 2.0 * u)
     under = xp.where(solid[:-2] > 0.0, solid[:-2], 1.0)
     cell = xp.clip(solid[1:-1] / under, 0.0, 1.0)
     over = xp.clip(solid[2:] / under, 0.0, cell)
