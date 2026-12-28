@@ -176,6 +176,19 @@ def test_a_short_call_over_the_melting_point_keeps_the_energy(planet, law, above
 
 
 @pytest.mark.physics_invariant
+def test_a_core_that_starts_far_above_its_melting_point_keeps_the_energy(planet):
+    """A core that cools by 12 K through its melting point keeps the heat to 1e-6. The error
+    control follows the change of the core temperature: that of the distance to the melting
+    point would be loose at the start, where the heat flux changes fastest, and miss 1.4e-6."""
+    s = planet.solver('constant', planet.t_melt + 12.0, end=300.0)
+    s.solve()
+    t_core = s._solution.y[s._n_stag + 1]
+    assert t_core[-1] < planet.t_melt < t_core[0]
+    assert abs(_energy_miss(s, s.get_state())) < 1e-6
+    assert s._core_tol == (1e-10, 0.0)
+
+
+@pytest.mark.physics_invariant
 def test_a_core_that_starts_in_balance_with_the_mantle_keeps_the_energy(planet):
     """A core 1e-6 K above the ramp with the temperature of the bottom cell loses no heat at the
     start, so its rate does not show that it freezes. The mantle above cools the bottom cell and
