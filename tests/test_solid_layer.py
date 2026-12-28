@@ -408,12 +408,17 @@ def test_the_flux_is_flat_from_its_largest_value_on():
 @pytest.mark.parametrize('law', sorted(LAWS))
 def test_a_mantle_that_takes_no_heat_leaves_the_iron_surface_at_the_core(law):
     """Without a flux, or with one into the core, there is no contrast in the iron, on both
-    paths."""
+    paths, and the iron surface follows the core."""
     layer, t_core = SolidIronLayer(law, 130.0, LAWS[law]), IRON.t_melt - 50.0
     for heat in (0.0, -5.0):
         found = layer.surface(IRON, t_core, t_core - 500.0, lambda t: jnp.asarray(heat))
         assert [float(v) for v in found] == [t_core, heat]
         assert layer.surface_np(IRON, t_core, t_core - 500.0, lambda t: heat) == (t_core, heat)
+
+        def surface(t):
+            return jnp.stack(layer.surface(IRON, t, t_core - 500.0, lambda t_s: 0.0 * t_s + heat))
+
+        np.testing.assert_allclose(jax.jacfwd(surface)(t_core), [1.0, 0.0], atol=1e-12)
 
 
 @pytest.mark.parametrize('law', sorted(LAWS))
