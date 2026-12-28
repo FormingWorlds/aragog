@@ -598,7 +598,7 @@ In aragog `SolverOutput`, the per-call core energy change is recorded in `step_d
 - **Freeze-out.** The ledger splits a call at $T_\text{fr}$, but the capacity that the solver integrates jumps 1 or 2 float spacings above it. A call that crosses freeze-out therefore books that length with the liquid capacity, up to $1.7 \times 10^{15}$ J for the test cores.
 - **What it covers.** The scale covers the core temperature only, not the shell with `stratification = true`. It takes the tolerances of the call, not the tighter ones of sub-solidus rate-cap segments.
 - **When it is NaN.** It is NaN for every `core_bc` except `core_module`, after a failed call and after a call that does not advance.
-- **Floor of atol.** A requested `atol` below $10^{-8}$, 0 included, is raised to $10^{-8}$ before the scale factors of the call. The solver logs this once. A floor above 0 is needed: the change of the core temperature starts at 0, and CVODE needs a positive weight for it.
+- **Floor of atol.** A requested `atol` below $10^{-8}$, 0 included, is raised to $10^{-8}$ before the scale factors of the call. The solver logs this once. The core temperature of a run with a law for the solid iron keeps its $10^{-10}$ K. A floor above 0 is needed: the change of the core temperature starts at 0, and CVODE needs a positive weight for it.
 
 ## Energy conservation and core closure
 

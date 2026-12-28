@@ -120,4 +120,4 @@ With `solid_creep = "constant"`, add `solid_viscosity` in Pa s. PROTEUS passes `
 ## 4. Things to try
 
 - Set `k_core=260.0` in `planet`. The flux of the frozen core grows 1.73 times, not 2 times: iron that conducts better also gets a thicker layer.
-- Move `t_core` through the melting point in steps of 0.002 K, from 11,500.01 to 11,500 K. The flux falls smoothly over this interval.
+- Move `t_core` through the melting point in steps of 0.002 K, from 11,500.01 to 11,500 K. The flux falls steeply over this interval, but without a jump.
