@@ -33,8 +33,8 @@ Each case says why the check exists, what it tests, how we know the right answer
 **How to read the plot.** The horizontal axis is the melting point divided by the temperature: 1 is iron at its melting point, larger values are colder iron. The vertical axis is the strain rate divided by the fourth power of the stress. The line is the law, the dots are the measurements. The shaded band is the solid iron layer of a planet of 8 Earth masses. The law bridges the gap between them; no measurement lies in the band.
 
 ??? info "Test details"
-    - Reference: Nishihara et al. (2023), Table 1 above 800 K (23 steps) and Fig. 7a (19 markers).
-    - Tolerance: median of measured over computed stress within 5 % (it is 2.0 %), each step within 25 % (0.82 to 1.19); markers of the figure within 5 % in stress and 15 % in rate. With the stress exponent 3 the median is 1.27, with an activation enthalpy 20 kJ/mol too low 2.07; both fail.
+    - Reference: Nishihara et al. (2023), Table 1 above 800 K (23 steps) and Fig. 7a (22 markers).
+    - Tolerance: median of measured over computed stress within 5 % (it is 2.0 %), each step within 25 % (0.82 to 1.19); markers of the figure within 2 % in stress and 10 % in rate (they are 1.1 % and 8.3 % at most). With the stress exponent 3 the median is 1.27, with an activation enthalpy 20 kJ/mol too low 2.07; both fail.
     - Test id: `tests/test_solid_layer_validation.py::test_the_creep_law_meets_the_measured_steps_of_iron`
     - Command: `pytest tests/test_solid_layer_validation.py -k measured_steps` (add `--validation-plots` to write the plot pairs)
 

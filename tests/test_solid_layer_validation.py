@@ -96,7 +96,7 @@ def _stress_of_law(rate, temperature):
 @pytest.mark.physics_invariant
 @pytest.mark.reference_pinned
 def test_the_creep_law_meets_the_measured_steps_of_iron(validation_plot):
-    """Nishihara et al. (2023), Table 1 above 800 K (23 steps) and Fig. 7a (19 markers).
+    """Nishihara et al. (2023), Table 1 above 800 K (23 steps) and Fig. 7a (22 markers).
 
     The rates are normalised to 17 GPa with the activation volume of the paper and the stresses
     carry 1 factor per run, as in the paper.
@@ -117,13 +117,13 @@ def test_the_creep_law_meets_the_measured_steps_of_iron(validation_plot):
     fig_t, fig_s, fig_rate = _columns(
         _rows('nishihara2023_fig7a'), 'temperature_K', 'stress_GPa', 'strain_rate_per_s'
     )
-    # each marker of the figure is a step of the table with the factor of its run
+    # each step at 823 and 873 K has its marker in the figure, which holds the factor of its run
     miss = np.abs(np.log([stress / fig_s[:, None], rate / fig_rate[:, None]]))
     miss[:, fig_t[:, None] != temperature] = np.inf
     step = miss.sum(axis=0).argmin(axis=1)
     miss_stress, miss_rate = miss[:, np.arange(len(fig_t)), step]
-    assert len(set(step)) == len(fig_t) == 19
-    assert miss_stress.max() < 0.05 and miss_rate.max() < 0.15
+    np.testing.assert_array_equal(np.sort(step), np.flatnonzero(temperature != 848.0))
+    assert miss_stress.max() < 0.02 and miss_rate.max() < 0.10
 
     def median_of(exponent, enthalpy):
         """Median ratio for another stress exponent or activation enthalpy [J/mol] at 17 GPa."""

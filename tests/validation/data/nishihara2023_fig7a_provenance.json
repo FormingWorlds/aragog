@@ -1,7 +1,9 @@
 {
-"source": "Nishihara et al. (2023), J. Geophys. Res. Solid Earth 128, e2022JB026165, doi:10.1029/2022JB026165, Fig. 7a, page 12: strain rate at 17 GPa against differential stress",
-"read": "centres of the filled markers at 823 and 873 K by colour in the image of the figure, axes from the frame (0.1 to 3 GPa, 1e-6 to 1e-4 per second)",
-"stated_error": {"stress_percent": 2.0, "rate_percent": 2.0},
-"rows": 19,
-"csv_md5": "e20d2ee3536e21628c5473f61baad613"
+"source": "Nishihara et al. (2023), J. Geophys. Res. Solid Earth 128, e2022JB026165, doi:10.1029/2022JB026165, Fig. 7a, page 10: strain rate at 17 GPa against differential stress",
+"read_1": "the 22 filled markers at 823 and 873 K in the image of the figure (300 dpi): stress from the centre column of the marker, rate from the row of its error bar; axes from the frame and the tick at 1 GPa",
+"read_2": "the same 22 markers from a render at 900 dpi, made without sight of the first read; axes from 12 stress ticks and 19 rate ticks; the 3 pairs that overlap from the contours of both markers. The rows hold this read",
+"agreement": "16 single markers within 0.4 % in stress and 0.6 % in rate, the 6 markers of the 3 pairs within 0.4 % and 2.5 %",
+"stated_error": {"stress_percent": 1.0, "rate_percent": 2.5},
+"rows": 22,
+"csv_md5": "c90fc1392d3e3282001963fc39274d6b"
 }

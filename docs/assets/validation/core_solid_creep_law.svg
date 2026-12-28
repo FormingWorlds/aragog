@@ -6,7 +6,7 @@
   <rdf:RDF xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:cc="http://creativecommons.org/ns#" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
    <cc:Work>
     <dc:type rdf:resource="http://purl.org/dc/dcmitype/StillImage"/>
-    <dc:description>test: tests/test_solid_layer_validation.py::test_the_creep_law_meets_the_measured_steps_of_iron; command: pytest tests/test_solid_layer_validation.py::test_the_creep_law_meets_the_measured_steps_of_iron --validation-plots; summary: {"v": 1, "axes": [{"scales": ["log", "log"], "categories": [null, null], "lines": [[2, -0.8239087409443188, 0.2041199826559248, -0.309894379144197, 0.5140143618001217, -6.437200943161059, -2.3250860487600855, -4.381143495960572, 2.056057447200487], [9, -0.570144405719094, -0.24676424744344558, -0.3979300004161859, 0.055775045889848204, -5.4609578709877855, -4.096906719405129, -4.753639133366697, 0.21028937454728416], [2, -0.8239087409443188, 0.2041199826559248, -0.309894379144197, 0.5140143618001217, -6.898332015666477, -2.7862171212655027, -4.84227456846599, 2.0560574472004873], [1, -0.30683914556942476, -0.30683914556942476, -0.30683914556942476, 0.0, -4.864273207300829, -4.864273207300829, -4.864273207300829, 0.0], [2, -0.8239087409443188, 0.2041199826559248, -0.309894379144197, 0.5140143618001217, -7.387478341665541, -3.275363447264567, -5.331420894465054, 2.056057447200487], [13, -0.4109495033023594, -0.0706873617052112, -0.20401952445123672, 0.02802969769330677, -5.791921202012649, -4.338597897816441, -4.935127082446834, 0.12416797283121593], [19, -0.5691190535471088, -0.06818629604086068, -0.28399138183439787, 0.027623121251585187, -5.796423225022028, -4.099141495298008, -4.8710241092113105, -0.15607982485405136]], "collections": [], "values": [], "value_scales": [], "patches": [], "images": [], "image_scales": [], "extents": []}]}</dc:description>
+    <dc:description>test: tests/test_solid_layer_validation.py::test_the_creep_law_meets_the_measured_steps_of_iron; command: pytest tests/test_solid_layer_validation.py::test_the_creep_law_meets_the_measured_steps_of_iron --validation-plots; summary: {"v": 1, "axes": [{"scales": ["log", "log"], "categories": [null, null], "lines": [[2, -0.8239087409443188, 0.2041199826559248, -0.309894379144197, 0.5140143618001217, -6.437200943161059, -2.3250860487600855, -4.381143495960572, 2.056057447200487], [9, -0.570144405719094, -0.24676424744344558, -0.3979300004161859, 0.055775045889848204, -5.4609578709877855, -4.096906719405129, -4.753639133366697, 0.21028937454728416], [2, -0.8239087409443188, 0.2041199826559248, -0.309894379144197, 0.5140143618001217, -6.898332015666477, -2.7862171212655027, -4.84227456846599, 2.0560574472004873], [1, -0.30683914556942476, -0.30683914556942476, -0.30683914556942476, 0.0, -4.864273207300829, -4.864273207300829, -4.864273207300829, 0.0], [2, -0.8239087409443188, 0.2041199826559248, -0.309894379144197, 0.5140143618001217, -7.387478341665541, -3.275363447264567, -5.331420894465054, 2.056057447200487], [13, -0.4109495033023594, -0.0706873617052112, -0.20401952445123672, 0.02802969769330677, -5.791921202012649, -4.338597897816441, -4.935127082446834, 0.12416797283121593], [22, -0.5694412304772425, -0.06823711151882227, -0.2820337112436135, 0.07657162131216709, -5.785951320588058, -4.09881421986285, -4.8662991945007095, 0.06530606442595288]], "collections": [], "values": [], "value_scales": [], "patches": [], "images": [], "image_scales": [], "extents": []}]}</dc:description>
     <dc:format>image/svg+xml</dc:format>
     <dc:creator>
      <cc:Agent>
@@ -1168,25 +1168,28 @@ z
 " style="stroke: #10151b"/>
     </defs>
     <g clip-path="url(#p1afc0d66ba)">
-     <use xlink:href="#m55ebd7b729" x="272.96927" y="82.097226" style="fill-opacity: 0; stroke: #10151b"/>
-     <use xlink:href="#m55ebd7b729" x="253.404683" y="93.985207" style="fill-opacity: 0; stroke: #10151b"/>
-     <use xlink:href="#m55ebd7b729" x="234.54951" y="99.701059" style="fill-opacity: 0; stroke: #10151b"/>
-     <use xlink:href="#m55ebd7b729" x="233.464999" y="106.319145" style="fill-opacity: 0; stroke: #10151b"/>
-     <use xlink:href="#m55ebd7b729" x="226.223227" y="108.245587" style="fill-opacity: 0; stroke: #10151b"/>
-     <use xlink:href="#m55ebd7b729" x="192.164383" y="115.829972" style="fill-opacity: 0; stroke: #10151b"/>
-     <use xlink:href="#m55ebd7b729" x="182.007413" y="124.249182" style="fill-opacity: 0; stroke: #10151b"/>
-     <use xlink:href="#m55ebd7b729" x="167.485653" y="132.410455" style="fill-opacity: 0; stroke: #10151b"/>
-     <use xlink:href="#m55ebd7b729" x="304.868674" y="91.286174" style="fill-opacity: 0; stroke: #10151b"/>
-     <use xlink:href="#m55ebd7b729" x="330.957174" y="95.334528" style="fill-opacity: 0; stroke: #10151b"/>
-     <use xlink:href="#m55ebd7b729" x="316.8278" y="100.665523" style="fill-opacity: 0; stroke: #10151b"/>
-     <use xlink:href="#m55ebd7b729" x="315.373063" y="104.714539" style="fill-opacity: 0; stroke: #10151b"/>
-     <use xlink:href="#m55ebd7b729" x="295.793683" y="108.960717" style="fill-opacity: 0; stroke: #10151b"/>
-     <use xlink:href="#m55ebd7b729" x="301.968825" y="111.270113" style="fill-opacity: 0; stroke: #10151b"/>
-     <use xlink:href="#m55ebd7b729" x="289.64822" y="112.806885" style="fill-opacity: 0; stroke: #10151b"/>
-     <use xlink:href="#m55ebd7b729" x="276.592387" y="115.638061" style="fill-opacity: 0; stroke: #10151b"/>
-     <use xlink:href="#m55ebd7b729" x="262.452862" y="124.118649" style="fill-opacity: 0; stroke: #10151b"/>
-     <use xlink:href="#m55ebd7b729" x="274.409881" y="129.258572" style="fill-opacity: 0; stroke: #10151b"/>
-     <use xlink:href="#m55ebd7b729" x="218.957331" y="144.806014" style="fill-opacity: 0; stroke: #10151b"/>
+     <use xlink:href="#m55ebd7b729" x="167.380516" y="132.415093" style="fill-opacity: 0; stroke: #10151b"/>
+     <use xlink:href="#m55ebd7b729" x="182.149636" y="124.28827" style="fill-opacity: 0; stroke: #10151b"/>
+     <use xlink:href="#m55ebd7b729" x="192.076054" y="115.834923" style="fill-opacity: 0; stroke: #10151b"/>
+     <use xlink:href="#m55ebd7b729" x="226.188503" y="108.255876" style="fill-opacity: 0; stroke: #10151b"/>
+     <use xlink:href="#m55ebd7b729" x="233.596898" y="106.310026" style="fill-opacity: 0; stroke: #10151b"/>
+     <use xlink:href="#m55ebd7b729" x="234.745806" y="99.676921" style="fill-opacity: 0; stroke: #10151b"/>
+     <use xlink:href="#m55ebd7b729" x="252.311385" y="94.292638" style="fill-opacity: 0; stroke: #10151b"/>
+     <use xlink:href="#m55ebd7b729" x="254.090866" y="93.584252" style="fill-opacity: 0; stroke: #10151b"/>
+     <use xlink:href="#m55ebd7b729" x="273.143916" y="82.085134" style="fill-opacity: 0; stroke: #10151b"/>
+     <use xlink:href="#m55ebd7b729" x="218.88422" y="144.419113" style="fill-opacity: 0; stroke: #10151b"/>
+     <use xlink:href="#m55ebd7b729" x="260.09411" y="124.22132" style="fill-opacity: 0; stroke: #10151b"/>
+     <use xlink:href="#m55ebd7b729" x="263.657673" y="123.698238" style="fill-opacity: 0; stroke: #10151b"/>
+     <use xlink:href="#m55ebd7b729" x="274.582762" y="128.844806" style="fill-opacity: 0; stroke: #10151b"/>
+     <use xlink:href="#m55ebd7b729" x="276.665372" y="115.284898" style="fill-opacity: 0; stroke: #10151b"/>
+     <use xlink:href="#m55ebd7b729" x="280.504446" y="114.027571" style="fill-opacity: 0; stroke: #10151b"/>
+     <use xlink:href="#m55ebd7b729" x="289.670411" y="112.455406" style="fill-opacity: 0; stroke: #10151b"/>
+     <use xlink:href="#m55ebd7b729" x="295.729914" y="108.567655" style="fill-opacity: 0; stroke: #10151b"/>
+     <use xlink:href="#m55ebd7b729" x="302.070515" y="110.938248" style="fill-opacity: 0; stroke: #10151b"/>
+     <use xlink:href="#m55ebd7b729" x="304.848739" y="90.897724" style="fill-opacity: 0; stroke: #10151b"/>
+     <use xlink:href="#m55ebd7b729" x="315.410076" y="104.315108" style="fill-opacity: 0; stroke: #10151b"/>
+     <use xlink:href="#m55ebd7b729" x="317.029179" y="100.360607" style="fill-opacity: 0; stroke: #10151b"/>
+     <use xlink:href="#m55ebd7b729" x="330.940591" y="94.930241" style="fill-opacity: 0; stroke: #10151b"/>
     </g>
    </g>
    <g id="patch_3">
