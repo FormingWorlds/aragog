@@ -5258,7 +5258,6 @@ class EntropySolver:
 
         budget = self._core_module_budget
         if budget.solid_layer is None:
-            self._core_T_top = math.nan
             return mantle_flux(t_hot)
         self._core_T_top, flux = budget.solid_layer.surface_np(
             budget.solid_layer.properties(budget), t_hot, t_m, mantle_flux
@@ -6776,7 +6775,7 @@ class EntropySolver:
         atol = atol_base * atol_scale * atol_sf_external
         self._lid_call_tol = (float(atol), float(rtol))
         self._call_tol = (atol, rtol)  # physical per-slot tolerances, for the CMB ledger
-        self._core_tol = None
+        self._core_tol, self._core_T_top = None, math.nan
 
         logger.info(
             'EntropySolver: integrating from %.2e to %.2e yr '

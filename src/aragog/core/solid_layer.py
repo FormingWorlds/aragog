@@ -223,14 +223,11 @@ class SolidIronLayer:
         iron = self.flux(x, t_core, p, xp) / w**self.power
         return xp.clip(iron, xp.minimum(*ends), xp.maximum(*ends)), xp.abs(ends[0] - ends[1])
 
-    def _balanced(self, x, flux, span, w, free_flux, t_core, p, xp):
+    def _balanced(self, x, flux, span, w, t_core, p, xp):
         """Whether the contrast ``x`` and the ``flux`` meet the balance of the layers, relative
-        to ``span``, the core less the mantle temperature [K], or to the ``free_flux`` without a
-        layer (each is ill-conditioned at 1 end)."""
-        of_contrast = xp.abs(x - w * self._contrast(flux, x, t_core, p, xp))
-        of_flux = xp.abs(self.flux(x, t_core, p, xp) - w**self.power * flux)
-        tol = _ROOT_TOL + _ROOT_SPACING * t_core / span
-        return (of_contrast <= tol * span) | (of_flux <= tol * free_flux)
+        to ``span``, the core less the mantle temperature [K]."""
+        miss = xp.abs(x - w * self._contrast(flux, x, t_core, p, xp))
+        return miss <= _ROOT_TOL * span + _ROOT_SPACING * t_core
 
     def surface(self, p: LayerProperties, t_core, t_mantle, mantle_flux):
         """Temperature [K] of the iron surface and heat flux [W/m^2] into the mantle, in JAX.
@@ -274,11 +271,8 @@ class SolidIronLayer:
         )
         free = mantle_flux(t_core)
         carried, jump = self._held_flux(x, span, w, t_core, p, mantle_flux, jnp)
-        carried = fixed(
-            jnp.where(
-                self._balanced(x, carried, span, w, free, t_core, p, jnp), carried, jnp.nan
-            )
-        )
+        balanced = self._balanced(x, carried, span, w, t_core, p, jnp)
+        carried = fixed(jnp.where(balanced, carried, jnp.nan))
         at_jump = fixed(jump) > _JUMP * carried
         total = t_core + t_mantle
         x_jump = fixed(x) + (total - fixed(total))
@@ -302,9 +296,8 @@ class SolidIronLayer:
 
         p = LayerProperties(*map(float, p))
         w, span = float(self.weight(t_core, p.t_melt, np)), t_core - t_mantle
-        free = mantle_flux(t_core)
         if w <= 0.0 or span <= 0.0:
-            return t_core, free
+            return t_core, mantle_flux(t_core)
         x = brentq(
             lambda x: x - w * self._contrast(mantle_flux(t_core - x), x, t_core, p, np),
             0.0,
@@ -313,7 +306,7 @@ class SolidIronLayer:
             rtol=8.9e-16,
         )
         flux = float(self._held_flux(x, span, w, t_core, p, mantle_flux, np)[0])
-        if not self._balanced(x, flux, span, w, free, t_core, p, np):
+        if not self._balanced(x, flux, span, w, t_core, p, np):
             raise ValueError(
                 'solid iron layer: the iron and the mantle do not carry the same flux at '
                 f'T_core = {t_core:.6f} K, T_s = {t_core - x:.6f} K, T_mantle = {t_mantle:.6f} K'
