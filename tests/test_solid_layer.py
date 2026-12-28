@@ -269,7 +269,7 @@ def test_the_layer_builds_up_between_the_ramp_edges(law):
     np.testing.assert_allclose(flux[above >= RAMP_WIDTH], 1.0, rtol=1e-12)
     assert np.ptp(flux[above <= 0.0]) < 1e-5 and flux[-1] < 0.1
     assert abs(np.diff(flux)).max() < 0.2
-    weight = layer.weight(IRON.t_melt + 0.5 * RAMP_WIDTH, IRON.t_melt, np)
+    weight = layer.weight(IRON.t_melt + 0.005, IRON.t_melt, np)  # the ramp is 0.01 K wide
     assert weight == pytest.approx(0.5, abs=1e-9)
 
 
