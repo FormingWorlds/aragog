@@ -182,7 +182,7 @@ def test_a_wrong_iron_surface_fails_the_call(law, monkeypatch):
     monkeypatch.setattr('scipy.optimize.brentq', root)
     found = layer.surface(IRON, t_core, t_mantle, _mantle(t_mantle, xp=jnp))[1]
     assert float(found) == pytest.approx(flux, rel=1e-9)
-    wrong['miss'] = 1e-3  # [K]
+    wrong['miss'] = 1e-6  # [K]: the balance misses by 2e-5 K, the limit is 6e-6 K
     assert np.isnan(layer.surface(IRON, t_core, t_mantle, _mantle(t_mantle, xp=jnp))[1])
     with pytest.raises(ValueError, match='do not carry the same flux'):
         layer.surface_np(IRON, t_core, t_mantle, _mantle(t_mantle))
@@ -269,8 +269,9 @@ def test_the_layer_builds_up_between_the_ramp_edges(law):
     np.testing.assert_allclose(flux[above >= RAMP_WIDTH], 1.0, rtol=1e-12)
     assert np.ptp(flux[above <= 0.0]) < 1e-5 and flux[-1] < 0.1
     assert abs(np.diff(flux)).max() < 0.2
-    weight = layer.weight(IRON.t_melt + 0.005, IRON.t_melt, np)  # the ramp is 0.01 K wide
-    assert weight == pytest.approx(0.5, abs=1e-9)
+    # y^2 (3 - 2 y) at y = 1/4, 1/2 and 3/4 of the 0.01 K above the melting point
+    weight = layer.weight(IRON.t_melt + np.array([0.0075, 0.005, 0.0025]), IRON.t_melt, np)
+    np.testing.assert_allclose(weight, [0.15625, 0.5, 0.84375], atol=1e-9)
 
 
 @pytest.mark.physics_invariant
