@@ -6801,8 +6801,7 @@ class EntropySolver:
         # scaling, consumed by both the scipy/CVODE wrapper here and
         # the JAX factory. ``__post_init__`` enforces the contract
         # ``rhs_scale = t_ref / state_scale``.
-        core_reference = self._core_reference(y_start)
-        scales = self._build_nondim_scales(core_reference=core_reference)
+        scales = self._build_nondim_scales(self._core_reference(y_start))
         _offset = scales.state_offset
         S_ref = self._S_ref
         t_ref = scales.t_ref
