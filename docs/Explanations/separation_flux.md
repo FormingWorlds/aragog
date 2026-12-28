@@ -82,7 +82,7 @@ A test puts a small pattern, noise or a wave of 3 to 24 cells, on a layer withou
 | 10 % | A fall of 3 % | About 5 for a wave of 12 cells |
 | 1.9 % | A rise of 7 % | About 3 for noise |
 
-In 7 PROTEUS runs with 160 levels and 715 to 1,427 GPa at the core-mantle boundary, the liquidus rises by at most 0.7 % per cell. It falls outwards in the upper part of the mantle, at pressures under about 150 GPa, by up to 7 % per cell. A pattern could grow there in a layer of several cells with 1 % to 50 % crystals. The stored profiles of these runs show no such layer: at these pressures, no 2 cells in a row hold between 1 % and 50 % crystals. Fewer levels give a larger change per cell.
+On the first mesh of PROTEUS runs of 7 planets, with 160 levels and 715 to 1,427 GPa at the core-mantle boundary, the liquidus rises by at most 0.7 % per cell. It falls outwards in the upper part of the mantle, at pressures under about 150 GPa, by up to 7 % per cell. A pattern could grow there in a layer of several cells with 1 % to 50 % crystals. The stored profiles show no such layer: at these pressures, no 2 cells in a row hold between 1 % and 50 % crystals. This tests 6 of the 7 planets. The seventh was still molten at these pressures in its last stored profile. Fewer levels give a larger change per cell.
 
 **Where this is checked.** The [freezing column](../Validation/separation_flux.md#a-freezing-column-converges-to-its-exact-solution) tests the moving front against the heat balance. Its mean entropy error falls at order 1 with the cell means and at order 2 with the profile. The limits at 1 % and 2 % and the growth of a pattern are checked in `tests/test_separation_subcell.py`.
 
