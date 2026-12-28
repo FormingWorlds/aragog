@@ -1071,13 +1071,14 @@ def _passes_melt_level(sol, melt_level_entropy: float, melt_level_scale: float) 
     -------
     bool
         True when a root ended the call at its start time, more than ``_LEVEL_BAND`` below the
-        level, or after a fall that is too fast to tell the end state from the level.
+        level, in a state that is not finite, or after a fall that is too fast to tell the end
+        state from the level.
     """
     if _status_failed(sol.status) or not (sol.status == 1 or getattr(sol, 'cap_fired', False)):
         return False
     x_start, x_end = (sol.y[0, [0, -1]] - melt_level_entropy) / melt_level_scale
     dt = float(sol.t[-1] - sol.t[0])
-    if dt <= 0.0 or x_end < -_LEVEL_BAND:
+    if dt <= 0.0 or x_end < -_LEVEL_BAND or not np.isfinite(sol.y[:, -1]).all():
         return True
     if x_end > _LEVEL_BAND and sol.status != 1:
         return False  # CVODE returns the state behind the root, so another stop ended the call
@@ -1582,8 +1583,8 @@ class SolverOutput:
     lid_handover_time: float = float('nan')
     # Largest lid weight [-] over the accepted states of the call; NaN with the lid off.
     lid_weight_max: float = float('nan')
-    # Melt level [-] that the call start set for the falling lowest cell, when a level, a step cap
-    # or the EOS floor ended the call within 2e-3 of an interval of it; NaN otherwise.
+    # Melt level [-] set for the falling lowest cell on the accepted attempt of the call, when a
+    # level, a step cap or the EOS floor ended it within 2e-3 of an interval of it; NaN otherwise.
     cmb_melt_level: float = float('nan')
     # CMB energy of the call into the core, the negative part of the linear F_cmb A_cmb [J], <= 0.
     step_dE_F_cmb_down_J: float = 0.0
