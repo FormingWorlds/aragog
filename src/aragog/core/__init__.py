@@ -33,6 +33,7 @@ from aragog.core.module import CoreModule, build_core_module_budget, load_core_a
 from aragog.core.profiles import GaussianCoreProfiles, fit_gaussian_core_profiles
 from aragog.core.profiles_tabulated import TabulatedCoreProfiles
 from aragog.core.regime import REGIME_NAMES, crystallization_regime, regime_name
+from aragog.core.solid_layer import SolidIronLayer
 from aragog.core.stratification import adiabatic_ratio, stratification_depth
 
 __all__ = [
@@ -45,6 +46,7 @@ __all__ = [
     'IronMeltingCurve',
     'LiquidIronTable',
     'QuadraticMeltingCurve',
+    'SolidIronLayer',
     'TabulatedCoreProfiles',
     'build_core_module_budget',
     'load_core_arrays',

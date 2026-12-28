@@ -114,6 +114,10 @@ class CoreEnergyBudget:
         Core thermal conductivity [W m-1 K-1]; required when ``stratification`` is on.
     layer : dict, optional
         Keyword arguments of :class:`aragog.core.layer.CoreShell`.
+    solid_layer : SolidIronLayer, optional
+        Boundary layer at the top of the frozen core
+        (:class:`aragog.core.solid_layer.SolidIronLayer`); the solver reads it for the CMB flux,
+        the rates of the budget do not. None: the mantle layer always sees ``T_cmb``.
 
     Raises
     ------
@@ -122,7 +126,8 @@ class CoreEnergyBudget:
         ``capacity_mode``, missing legacy constants in legacy mode, a partition coefficient
         outside [0, 1] or a negative or non-finite expansivity, either of them with a curve
         other than an alloy, and enrichment (a partition coefficient below 1) in a stratified
-        core or in an alloy whose bulk light-element sum is not below ``OUTER_SUM_MAX``.
+        core or in an alloy whose bulk light-element sum is not below ``OUTER_SUM_MAX``, and a
+        solid layer with a stratified, enriched, tabulated or legacy core.
     """
 
     def __init__(
@@ -143,6 +148,7 @@ class CoreEnergyBudget:
         layer: dict | None = None,
         partition: dict | None = None,
         expansivity: dict | None = None,
+        solid_layer=None,
     ) -> None:
         if not float(ds_fusion) > 0.0:
             raise ValueError(f'ds_fusion must be positive, got {ds_fusion}')
@@ -213,6 +219,15 @@ class CoreEnergyBudget:
                 'well-mixed outer core; stratification = true holds a stable layer apart'
             )
         self.outer_floor = _outer_floor(bulk, part) if self.enriched else 0.0
+        if solid_layer is not None and (
+            stratification or self.enriched or self.tabulated or capacity_mode == 'legacy'
+        ):
+            raise ValueError(
+                'the solid iron layer needs a well-mixed core of constant composition with '
+                'analytic profiles; it does not run with stratification, a partition '
+                'coefficient below 1, a tabulated profile or the legacy capacity'
+            )
+        self.solid_layer = solid_layer
 
     @property
     def partition(self) -> dict:
