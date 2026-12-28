@@ -417,8 +417,9 @@ def test_a_pressure_above_the_tables_is_refused(solved, bare, tmp_path, constant
     room = constant_eos.P_max - mesh_of(solved).basic_pressure[0, 0]
     s = solver_of(solved, constant_eos, P_REF + 0.99 * room)
     assert s._P_basic_flat[0] < constant_eos.P_max
+    top = re.escape(f'up to {constant_eos.P_max + 0.01 * room:.6e} Pa')
     added = re.escape(f'the gas added {1.01 * room:+.3e} Pa')
-    with pytest.raises(ValueError, match=f'{re.escape(str(solved))}.*{added}'):
+    with pytest.raises(ValueError, match=f'{re.escape(str(solved))}.*{top}.*{added}'):
         next_row(s, P_REF + 1.01 * room)
     high = P_REF + 1.01 * room
     path = write_solve(tmp_path / 'high.dat', bare, high)
