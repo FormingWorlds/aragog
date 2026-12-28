@@ -44,7 +44,7 @@ def write_tables(folder):
     for phase in ('solid', 'melt'):
         for name, v in values.items():
             write_ps_table(folder / f'{name}_{phase}.dat', P, S, v)
-    for name, edge in (('solidus', 100.0), ('liquidus', 200.0)):
+    for name, edge in (('solidus', S[0]), ('liquidus', S[1])):
         rows = '\n'.join(f'{p:.17g} {edge}' for p in P)
         (folder / f'{name}_P-S.dat').write_text(f'# 5 {P.size}\n#\n#\n#\n# 1 1\n{rows}\n')
     return folder

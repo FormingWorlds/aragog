@@ -35,7 +35,7 @@ With a slope above 0 the surface loses less heat as it cools. Take a layer with 
 
 ### How much heat did the mantle lose?
 
-The output follows the same line. The surface value of `heat_flux` is the flux at the end of the call. The field `step_dE_F_int_J` holds the heat of the call as $E_\mathrm{int}$ \[J\], negative when the mantle loses heat ([energy diagnostics](energy_diagnostics.md)). The mean flux of the call is therefore
+The surface value of `heat_flux` is the flux at the end of the call. The field `step_dE_F_int_J` holds the heat of the call as $E_\mathrm{int}$ \[J\], negative when the mantle loses heat ([energy diagnostics](energy_diagnostics.md)). The mean flux of the call is therefore
 
 $$\bar F = -\frac{E_\mathrm{int}}{4\pi R^2\,\Delta t},$$
 
@@ -83,9 +83,10 @@ The solver compares the surface with the cap at the end of each of its internal 
 - `surface_flux_slope` is a finite number of 0 or above, and `surface_flux_reference_temperature` a finite number above 0. Set both or neither. Anything else stops with a `ValueError`. A slope of 0 gives the results of a held flux.
 - The line needs mode 4. It is refused with `subgrid_lid`, which has [its own surface flux](surface_lid.md).
 - `surface_temperature_step_cap` is a finite number above 0. It is refused on `core_bc = 'gradient'`, whose state holds entropy gradients, and with `subgrid_lid`, where the top node of the mesh is not the surface.
-- With this cap, the call raises a `SurfaceChangeError` in 2 cases, and the solver keeps the state of the call start. A caller can try again with a shorter call:
-    - This cap did not end the call, and the surface has changed by more than 1.001 times the cap. The integrator then missed the stop.
-    - This cap or another step cap ended the call at its start time. The age of the planet is then too large to resolve the time of the change.
+- With this cap, the call raises a `SurfaceChangeError` in 2 cases, and the solver keeps the state of the call start:
+    - **The integrator missed the stop.** This cap did not end the call, and the surface has changed by more than 1.001 times the cap. A shorter call can pass.
+    - **The age of the planet does not resolve the time of the stop.** This cap, or another one except the EOS floor, ended the call at its start time, or this cap ended it after a change of more than 1.05 times the cap. A shorter call does not pass; only a larger cap helps. A caller must therefore limit how often it tries again.
+- With a slope, the flux value `outer_boundary_value` must be finite.
 - Each `solve` checks the 3 settings again, because a coupled run changes them between calls.
 - On the JAX path the 2 fields of the line go into `BoundaryParams` under the same names. The solver refuses a right-hand side that was built with another flux value, slope or reference temperature than its settings.
 

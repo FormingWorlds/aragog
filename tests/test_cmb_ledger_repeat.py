@@ -395,7 +395,8 @@ def _stub_solver(rtol, outcomes):
     'same' (checked, with the miss of the refused attempt), 'skip' (check skipped), 'stop'
     (failed status), 'closure' (a slope fault), 'range' (a state outside the tables),
     'diffusivity' (an invalid eddy diffusivity), 'error'
-    (a ValueError), 'interrupt' (a KeyboardInterrupt) or 'nested' (a floor-discard solve inside
+    (a ValueError), 'interrupt' (a KeyboardInterrupt), 'surface' (the surface passes its
+    temperature cap) or 'nested' (a floor-discard solve inside
     the call), 'early' (a slope fault before its ledger is set), 'skip_small' (check skipped,
     with a miss within both bounds); 'wide' is a refusal at (30, 2)
     and 'r15', 'r25', 'r15b1', 'r25b3' checked repeats at (15, 2), (25, 2), (15, 1), (25, 3).
@@ -406,6 +407,7 @@ def _stub_solver(rtol, outcomes):
         CMBLedgerMissError,
         EntropySolver,
         MLTDiffusivityError,
+        SurfaceChangeError,
     )
 
     start = SimpleNamespace(tag='start')
@@ -463,6 +465,7 @@ def _stub_solver(rtol, outcomes):
             'diffusivity': MLTDiffusivityError,
             'error': ValueError,
             'interrupt': KeyboardInterrupt,
+            'surface': SurfaceChangeError,
         }
         if kind in errors:
             raise errors[kind]('probe')
@@ -615,6 +618,19 @@ def test_the_keep_rule_takes_the_smaller_of_the_2_bounds(second, kept):
             EntropySolver.solve(stub)
         assert stub._solution is start
     assert stub._cmb_ledger_repeats == {'repeated': 1, 'failed': int(not kept)}
+
+
+@pytest.mark.unit
+def test_a_repeat_whose_surface_passes_its_cap_is_not_a_failed_one(caplog):
+    """The caller answers a passed surface cap with a shorter call. The repeat hands the error on,
+    puts back the call start and the refused terms, and counts and logs no failed repeat."""
+    from aragog.solver.entropy_solver import EntropySolver, SurfaceChangeError
+
+    stub, start = _stub_solver(RTOL, ['miss', 'surface'])
+    with pytest.raises(SurfaceChangeError, match='probe'):
+        EntropySolver.solve(stub)
+    assert stub._cmb_ledger_repeats == {'repeated': 1, 'failed': 0} and not caplog.records
+    assert stub._solution is start and stub.cmb_ledger['r'] == 1.0
 
 
 @pytest.mark.unit
