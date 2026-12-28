@@ -1055,10 +1055,10 @@ def _passes_melt_level(sol, melt_level_entropy: float, melt_level_scale: float) 
     """Whether a root ended the call where the integrator cannot place the melt level in time.
 
     CVODE places a root to ``_ROOT_TIME_RTOL`` of the model time. A cell that falls more than
-    ``_LEVEL_BAND`` of a level interval in that time, at the mean rate of the call, passes the
-    level by an amount that only round-off decides, or the call ends at its start time. The end
-    state decides, not the name of the stop: the last evaluation of the root can name a stop that
-    did not end the call.
+    ``_LEVEL_BAND`` of a level interval in that time, at the mean rate of the call, ends below or
+    above the level by an amount that only round-off decides, or the call ends at its start time.
+    The end state decides, not the name of the stop: the last evaluation of the root can name a
+    stop that did not end the call.
 
     Parameters
     ----------
@@ -1070,8 +1070,8 @@ def _passes_melt_level(sol, melt_level_entropy: float, melt_level_scale: float) 
     Returns
     -------
     bool
-        True when a root ended the call without a time step, more than ``_LEVEL_BAND`` below the
-        level, or within this band after a fall that is too fast.
+        True when a root ended the call at its start time, more than ``_LEVEL_BAND`` below the
+        level, or after a fall that is too fast to tell the end state from the level.
     """
     if _status_failed(sol.status) or not (sol.status == 1 or getattr(sol, 'cap_fired', False)):
         return False
@@ -1080,7 +1080,7 @@ def _passes_melt_level(sol, melt_level_entropy: float, melt_level_scale: float) 
     if dt <= 0.0 or x_end < -_LEVEL_BAND:
         return True
     t_root = _ROOT_TIME_RTOL * float(np.abs(sol.t[[0, -1]]).max())
-    return bool(x_end <= _LEVEL_BAND and (x_start - x_end) * t_root > _LEVEL_BAND * dt)
+    return bool((x_start - x_end) * t_root > max(x_end, _LEVEL_BAND) * dt)
 
 
 class _PhiCapRootFunction:
@@ -7157,9 +7157,10 @@ class EntropySolver:
                 raise EOSDomainError(outside)
             logger.warning(outside)
         if melt_stop and stopped and not _status_failed(sol.status):
-            # on the level when the next call, which starts from this state, passes it
+            # on the level when the next call, which starts from this state, goes to a lower one
             state = float(sol.y[0, -1]), S_sol_stag[0], S_liq_stag[0]
-            if self._melt_level_stop(*state, _level_below)[0] != melt_level:
+            lower = self._melt_level_stop(*state, _level_below)[0]
+            if lower is None or lower < melt_level:
                 sol.cmb_melt_level = melt_level
         self._log_solution_outcome(self.parameters.solver.end_time)
         sol.lid_cap_excess = math.nan  # the energy replay sets it from the trace
