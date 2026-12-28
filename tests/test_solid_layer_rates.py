@@ -46,3 +46,21 @@ def test_the_solver_slows_a_frozen_core_and_reports_its_iron_surface():
     )
     jax_cooling = rate[n + 1] / np.broadcast_to(scales.rhs_scale, n + 2)[n + 1]
     assert jax_cooling == pytest.approx(cooling['nishihara2023'], rel=1e-8)
+
+
+def test_the_melting_point_is_the_reference_only_for_a_core_that_starts_near_it():
+    """Within 2 K on both sides the core temperature is offset by the melting point; farther away
+    and without a law it is offset by its start value."""
+    planet = Planet()
+    for law, above, near in (
+        ('constant', 1.99, True),
+        ('nishihara2023', -1.99, True),
+        ('constant', 2.01, False),
+        ('nishihara2023', -2.01, False),
+        ('none', 0.0, False),
+    ):
+        s = planet.solver(law, planet.t_melt + above, jax=False)
+        reference = s._core_reference(s._S0)
+        offset = s._build_nondim_scales(reference).state_offset[s._n_stag + 1]
+        assert reference == (planet.t_melt if near else None)
+        assert offset == (planet.t_melt if near else planet.t_melt + above)

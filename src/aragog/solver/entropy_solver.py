@@ -605,6 +605,7 @@ _ROOT_TIME_RTOL = 100.0 * np.finfo(float).eps
 _SUBSOLIDUS_RTOL = 1.0e-9
 _SUBSOLIDUS_ATOL = 1.0e-8
 _SOLID_CORE_ATOL = 1.0e-10  # atol [K] of T_core with a solid iron layer
+_NEAR_MELT = 2.0  # distance [K] to the melting point (see EntropySolver._core_reference)
 
 
 def _subsolidus(S: npt.NDArray, S_sol: npt.NDArray) -> bool:
@@ -5268,24 +5269,19 @@ class EntropySolver:
         """The solid iron layer of the core module, None without one."""
         return self._core_module_budget.solid_layer if self._core_bc == 'core_module' else None
 
-    def _core_reference(self, y, start_time, end_time) -> float | None:
-        """Melting point [K] of the core at the CMB if a solid iron layer can form or go in the
-        call, else None.
+    def _core_reference(self, y: npt.NDArray) -> float | None:
+        """Melting point [K] of the core at the CMB when a core with a solid iron law starts
+        within ``_NEAR_MELT`` of it in the state ``y``, else None.
 
-        The CMB flux then changes while T_core moves by 0.01 K. T_core is integrated as its
-        distance to this point, so that the error control is tightest there, and with the
-        tolerance ``_SOLID_CORE_ATOL``: the heat through the CMB meets the heat of the core to
-        1e-6. Twice the change at the rate of the start state ``y`` bounds the reach of the
-        call; a wrong guess only makes the error control of T_core looser.
+        The CMB flux changes while T_core moves by 0.01 K at this point. Near it T_core is
+        integrated as its distance to the point, which makes the error control tightest there.
+        From a start farther away the change over the call closes the energy better, because the
+        flux then changes fastest at the start.
         """
-        layer = self._solid_layer()
-        if layer is None:
+        if self._solid_layer() is None:
             return None
-        row = self._n_stag + 1
-        rate = float(self._dSdt_single(start_time, y)[row])
-        low, high = sorted((y[row], y[row] + 2.0 * rate * (end_time - start_time)))
         t_melt = float(self._core_module_budget.t_freeze)
-        return t_melt if high > t_melt and layer.weight(low, t_melt, np) > 0.0 else None
+        return t_melt if abs(y[self._n_stag + 1] - t_melt) <= _NEAR_MELT else None
 
     def _cmb_closure_cp(self) -> float:
         """Effective heat capacity ``T (dS/dT)_P`` [J/kg/K] of the CMB basic node.
@@ -6804,7 +6800,7 @@ class EntropySolver:
         # scaling, consumed by both the scipy/CVODE wrapper here and
         # the JAX factory. ``__post_init__`` enforces the contract
         # ``rhs_scale = t_ref / state_scale``.
-        core_reference = self._core_reference(y_start, start_time, end_time)
+        core_reference = self._core_reference(y_start)
         scales = self._build_nondim_scales(core_reference=core_reference)
         _offset = scales.state_offset
         S_ref = self._S_ref
