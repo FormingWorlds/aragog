@@ -416,7 +416,9 @@ def test_a_mantle_that_takes_no_heat_leaves_the_iron_surface_at_the_core(law):
         assert layer.surface_np(IRON, t_core, t_core - 500.0, lambda t: heat) == (t_core, heat)
 
         def surface(t):
-            return jnp.stack(layer.surface(IRON, t, t_core - 500.0, lambda t_s: 0.0 * t_s + heat))
+            return jnp.stack(
+                layer.surface(IRON, t, t_core - 500.0, lambda t_s: 0.0 * t_s + heat)
+            )
 
         np.testing.assert_allclose(jax.jacfwd(surface)(t_core), [1.0, 0.0], atol=1e-12)
 

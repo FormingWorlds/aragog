@@ -273,7 +273,7 @@ class SolidIronLayer:
         carried, jump = self._held_flux(x, span, w, t_core, p, mantle_flux, jnp)
         balanced = self._balanced(x, carried, span, w, t_core, p, jnp)
         carried = fixed(jnp.where(balanced, carried, jnp.nan))
-        at_jump = fixed(jump) > _JUMP * carried
+        at_jump = fixed(jump) > _JUMP * jnp.abs(carried)
         total = t_core + t_mantle
         x_jump = fixed(x) + (total - fixed(total))
         iron = self.flux(x_jump, t_core, p) / w**self.power
