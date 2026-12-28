@@ -261,6 +261,26 @@ def test_a_state_just_above_a_level_stands_for_it_and_is_passed(shared_eos):
     assert s.get_state().cmb_melt_level == 24 / 32
 
 
+def test_a_repeat_that_raises_leaves_the_solution_of_the_call_start(shared_eos, monkeypatch):
+    """When the repeat without a passed level raises before it integrates, the solver holds the
+    solution of the last accepted call, not the discarded one."""
+    s, *_ = _cooling_mantle(shared_eos, 0.80, 1.0)
+    s.solve()
+    accepted, arm = s.solution, es.EntropySolver._melt_level_stop
+
+    def refuse_the_repeat(self, S_low, S_sol, S_liq, below=np.inf):
+        if below < np.inf:
+            raise ZeroDivisionError
+        return arm(self, S_low, S_sol, S_liq, below)
+
+    monkeypatch.setattr(es.EntropySolver, '_melt_level_stop', refuse_the_repeat)
+    monkeypatch.setattr(es, '_passes_melt_level', lambda sol, **level: True)
+    s.parameters.solver.end_time = 60.0
+    with pytest.raises(ZeroDivisionError):
+        s.solve()
+    assert s.solution is accepted
+
+
 def test_a_cap_above_a_passed_level_names_no_level(shared_eos, monkeypatch):
     """When the first solve passes 25/32 and a cap ends the repeat 0.5 of an interval above this
     level, the call names no level, also not the armed 24/32."""

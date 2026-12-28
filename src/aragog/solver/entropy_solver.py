@@ -1081,7 +1081,7 @@ def _passes_melt_level(sol, melt_level_entropy: float, melt_level_scale: float) 
         return True
     if x_end > _LEVEL_BAND and sol.status != 1:
         return False  # CVODE returns the state behind the root, so another stop ended the call
-    t_root = _ROOT_TIME_RTOL * float(np.abs(sol.t[[0, -1]]).max())
+    t_root = _ROOT_TIME_RTOL * abs(float(sol.t[0]))  # [yr]
     return bool((x_start - x_end) * t_root > max(x_end, _LEVEL_BAND) * dt)
 
 
