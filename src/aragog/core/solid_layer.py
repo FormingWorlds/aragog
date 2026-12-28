@@ -214,7 +214,10 @@ class SolidIronLayer:
         difference of these 2, which is large only at a phase boundary, where the mantle flux
         jumps."""
         near = 2e-15 * t_core + 0.5**_BISECTIONS * whole
-        ends = mantle_flux(t_core - x + near), mantle_flux(t_core - x - near)
+        ends = (
+            mantle_flux(t_core - xp.maximum(x - near, 0.0)),
+            mantle_flux(t_core - xp.minimum(x + near, whole)),
+        )
         iron = self.flux(x, t_core, p, xp) / w**self.power
         return xp.clip(iron, xp.minimum(*ends), xp.maximum(*ends)), xp.abs(ends[0] - ends[1])
 
@@ -275,11 +278,12 @@ class SolidIronLayer:
             )
         )
         at_jump = fixed(jump) > _JUMP * carried
-        t_jump = fixed(t_core - x + t_mantle) - t_mantle
-        t_s = jnp.where(at_jump, t_jump, t_core - x)
-        iron = self.flux(t_core - t_jump, t_core, p) / w**self.power
+        total = t_core + t_mantle
+        x_jump = fixed(x) + (total - fixed(total))
+        iron = self.flux(x_jump, t_core, p) / w**self.power
         slope = jnp.where(at_jump, iron, mantle_flux(t_core - x))
         flux = carried + (slope - fixed(slope))
+        t_s = t_core - jnp.where(at_jump, x_jump, x)
         return jnp.where(absent, t_core, t_s), jnp.where(absent, free, flux)
 
     def surface_np(
