@@ -57,23 +57,35 @@ With clear melt over the front, and in a smooth mush, both values have an error 
 
 ### When does the solver use the front?
 
-A few crystals can fall through the melt without forming a bed. If $c_b$ is small, a small difference between cells can move the front across much of a cell. Where the liquidus rises outwards, this movement can amplify a pattern of high and low crystal fractions. The solver then takes short time steps.
+The solver uses the front in full where the cell below the front cell holds at least 2 % crystals. Up to 1 % it does not use the front. A few crystals can fall through the melt without forming a bed. If the crystal fraction $c_b$ of the cell below is small, a small difference between cells can move the front across much of a cell. Where the liquidus changes with height, this movement can amplify a pattern of high and low crystal fractions. The solver then takes short time steps.
 
-The crystal fraction $c_b$ in the cell **below** the front cell sets the weight of the displacement from each face to the front.
+The front rule moves the 2 heights at which the solver takes the solidus and the liquidus: that of $b$ at the face above the front cell, and that of $a$ at the face below it. The crystal fraction $c_b$ sets how far they move:
 
-- Up to 1 % crystals, both points stay at the faces. The entropy slope still applies.
-- Between 1 % and 2 %, the weight is $u^2(3-2u)$ with $u = (c_b - 0.01)/0.01$. Its slope is zero at both ends.
-- From 2 % crystals, both points move the full distance. These limits are numerical choices.
+- Up to 1 %, both heights stay at the faces. The entropy slope still applies.
+- Between 1 % and 2 %, each height moves the share $u^2(3-2u)$ of the way to the front, with $u = (c_b - 0.01)/0.01$. The slope of this share is 0 at both ends.
+- From 2 %, both heights move the full way.
 
-A thin settled bed keeps the full front. The weight depends on the cell below the front, and that cell is full of settled crystals. A layer with 1 % to 2 % crystals in every cell is a suspension. It has no front, so its values at the faces have the error of the profile in a smooth mush.
+The limits of 1 % and 2 % are numerical choices. A thin bed on top of settled cells keeps the full front, because the cell below the front cell belongs to the bed and holds about 50 % crystals. The first bed that forms in the lowest cell has no settled cell below it. The value above this cell then stays at the face until the lowest cell holds 1 % crystals. A bed can fill only 1 % of its cell: in a test with 160 cells, the melt at this front holds 0.1 % crystals, and the error in melt fraction is 0.000026 with the profile and 0.001 with the cell mean. A layer with the same crystal fraction in every cell has no front, so both heights stay at the faces for any $c_b$.
 
-A bed can fill only 1 % of a cell while the cell below holds 50 % crystals. In a test with 160 cells the melt at this front holds 0.1 % crystals. The absolute error in melt fraction is 0.000026 with the profile and 0.001 with the cell mean.
+### Can a pattern of crystals still grow?
 
-Above the ramp a pattern can still grow on a coarse grid. A small change of the crystals moves the front by this change divided by $c_b$. A pattern with a period of 3 cells grows where the liquidus rises outwards by more than $c_b/2$ per cell, in units of the melting interval (the liquidus entropy minus the solidus entropy). With 2 % crystals the limit is a rise of 1 % per cell. In 7 PROTEUS runs with 160 levels and 715 to 1,427 GPa at the core-mantle boundary, the largest rise is 0.7 %. A coarser grid can pass the limit.
+Yes, in a layer with 1 % crystals or more where the liquidus is steep. A small change of the crystal fraction moves the front by this change divided by $c_b$, as a share of the cell height. The moved front takes another liquidus, which changes the flux, and this can feed the pattern. The change of the liquidus per cell decides. It is given here in units of the melting interval (the liquidus entropy minus the solidus entropy).
 
-How much does the weight change the time to freeze? A PROTEUS comparison uses 160 levels, mixture drag and mixture buoyancy for planets of 0.7 and 6.71 Earth masses. The reference weight rises linearly from zero to one between 0 and 0.1 % crystals. At 90 %, 50 % and 20 % global melt, the times differ by less than 0.08 %, including the intervals between solver samples around each crossing. This measures sensitivity in these runs only. The structure solver accepts mass errors up to 3 %.
+A test puts a small pattern, noise or a wave of 3 to 24 cells, on a layer without a bed and lets the crystals sink through 60 cells. The flux law is quadratic in the melt fraction. The table gives the difference between the largest and the smallest crystal fraction at the end, relative to the start:
 
-**Where this is checked.** The [freezing column](../Validation/separation_flux.md#a-freezing-column-converges-to-its-exact-solution) tests the moving front against the heat balance. Its mean entropy error falls at order 1 with the cell means and at order 2 with the profile.
+| Crystal fraction of the layer | Change of the liquidus per cell, outwards | Pattern at the end |
+|---|---|---|
+| 0.2 % | From a fall of 1.5 % to a rise of 4 % | Below 1 |
+| 1.25 % to 3 % | A rise of 0.7 % | Below 0.9 |
+| 1.9 % | A rise of 2 % | About 18 for a wave of 3 cells |
+| 1.9 % | A fall of 0.3 % | About 3 for a wave of 12 cells |
+| 1.9 % | A fall of 0.75 % | About 10 for a wave of 12 cells |
+
+In 7 PROTEUS runs with 160 levels and 715 to 1,427 GPa at the core-mantle boundary, the liquidus rises by at most 0.7 % per cell, so a pattern fades there. Below about 135 GPa the liquidus falls by more than 0.3 % per cell in 35 to 72 cells, and the largest fall is 3 to 7 %. A layer of several cells with 1 % to 5 % crystals could keep a pattern there. The stored profiles of these runs show no such layer: at most 1 cell in a row holds 1 % to 5 % crystals below 130 GPa. Fewer levels give a larger change per cell.
+
+A cell with 1 % to 2 % crystals that melts also changes the share $u^2(3-2u)$ for the front above it. Its melt fraction at this face can then fall while its mean rises. The fall is smaller than the change of the liquidus over 1 cell, in units of the melting interval.
+
+**Where this is checked.** The [freezing column](../Validation/separation_flux.md#a-freezing-column-converges-to-its-exact-solution) tests the moving front against the heat balance. Its mean entropy error falls at order 1 with the cell means and at order 2 with the profile. The limits at 1 % and 2 % and the growth of a pattern are checked in `tests/test_separation_subcell.py`.
 
 ### Limits of the front position
 
@@ -85,7 +97,7 @@ The rule for the front assumes 1 mixed bed below 1 layer of melt. Where the mush
 | Clear melt below a bed | The rule needs a bed below the front, so it does not act at the lower edge of a bed. | As with the cell means |
 | A bed that melts again | The front cell then also holds melt from the bed, or the cell below it no longer shows the melt fraction of the bed. | The front is up to 1 cell too low or too high. |
 | Denser melt that sinks | The flux changes its sign, but the rule still looks for a bed below the front. | As with the cell means for a bed that floats |
-| Fewer than 2 % crystals in the cell below | Both points stay at the faces, or move a part of the way to the front. | At most the change of the liquidus over 1 cell |
+| Fewer than 2 % crystals in the cell below the front cell | The 2 heights stay at the faces or move a part of the way to the front. | At most the change of the liquidus entropy over 1 cell |
 | Crystals in the melt | The melt above the front holds the crystal fraction $c_m$, which the rule takes from the cell above. | The front is misplaced by about $q^2$ of a cell: 1 % for $q = 0.1$. |
 | A bed with entropy that rises upward | Such a bed has no convection. Its side of the face takes the flux at the front and not at the face, and its entropy counts as constant above the face. | About the change of the melt fraction of the bed between the face and the front |
 | Latent heat, gravity, viscosity of the solid | The flux takes them at the face and not at the front. | Their change over at most 1 cell |
