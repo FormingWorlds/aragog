@@ -256,7 +256,9 @@ def _ended(S_end, dt, age=1.0e5, S_start=3700.0, **ended):
         (3630.0, 3.7e-6, True),  # 0.0021
         (3630.0, 0.0, True),
         (3630.039, 3.7e-6, True),  # 1.95e-3 of an interval of 20 J/kg/K above the level
-        (3630.041, 3.7e-6, False),  # another stop ended the call, as it does without levels
+        (3630.041, 4.1e-6, False),  # another stop ended the call, as it does without levels
+        (3630.1, 1.6e-6, False),  # 0.005 of an interval above the level: 0.0048 in this time
+        (3630.1, 1.5e-6, True),  # 0.0052, so the level can have ended the call
         (3631.0, 0.0, True),  # the start state, as a root at the call start gives it
         (3629.961, 2.0, False),
         (3629.959, 2.0, True),  # missed
@@ -264,8 +266,8 @@ def _ended(S_end, dt, age=1.0e5, S_start=3700.0, **ended):
 )
 def test_the_end_state_and_the_fall_rate_decide_on_a_passed_level(S_end, dt, passed):
     """A call cannot end at the level when the cell ends more than 0.002 of an interval below it,
-    when no time passed, or when the cell falls more than 0.002 of an interval in the time to
-    which CVODE finds a root: 2.2e-9 yr at 1e5 yr."""
+    when no time passed, or when the cell falls more than 0.002 of an interval, and more than it
+    ended above the level, in the time to which CVODE finds a root: 2.2e-9 yr at 1e5 yr."""
     assert _passes_melt_level(_ended(S_end, dt), 3630.0, 20.0) is passed
 
 
@@ -285,13 +287,17 @@ def test_only_a_call_that_a_root_ended_passes_a_level(ended, passed):
 
 @given(
     age=st.floats(0.0, 4.6e9), dt=st.floats(0.0, 1.0e3),
-    fall=st.floats(0.01, 40.0), miss=st.floats(-0.0019, 0.0019),
+    fall=st.floats(0.01, 40.0), miss=st.floats(-0.0019, 0.5),
 )  # fmt: skip
 def test_a_level_ends_a_call_exactly_when_the_clock_resolves_its_fall(age, dt, fall, miss):
-    """For any age, length and fall to a level, the call ends there when it advanced by more than
-    100 round-offs of the model time per 0.002 of an interval of the fall, and not otherwise."""
+    """For any age, length and fall, a call keeps its end when it advanced by more than 100
+    round-offs of the model time per 0.002 of an interval of the fall, or per its height above
+    the level when this is larger, and not otherwise."""
     sol = _ended(3630.0 + 20.0 * miss, dt, age, 3630.0 + 20.0 * (miss + fall))
-    needed, had = fall * 100.0 * np.spacing(1.0) * sol.t[1] / 0.002, sol.t[1] - sol.t[0]
+    needed, had = (
+        fall * 100.0 * np.spacing(1.0) * sol.t[1] / max(miss, 0.002),
+        sol.t[1] - sol.t[0],
+    )
     if had == 0.0 or abs(had - needed) > 1e-6 * needed:
         assert _passes_melt_level(sol, 3630.0, 20.0) is bool(had == 0.0 or had < needed)
 
