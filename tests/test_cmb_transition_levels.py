@@ -16,6 +16,7 @@ from hypothesis import strategies as st
 from aragog.config.energy import CMB_TRANSITION_LEVELS_MAX, EnergyConfig
 from aragog.parser import Parameters, _EnergyParameters
 from aragog.solver.entropy_solver import (
+    _LEVEL_BAND,
     EntropySolver,
     _next_melt_level,
     _passes_melt_level,
@@ -283,6 +284,13 @@ def test_only_scipy_ends_above_the_level_that_stopped_it(S_end, dt, scipy, cvode
     event = _ended(S_end, dt, status=1, cap_fired=False)
     assert _passes_melt_level(event, 3630.0, 20.0) is scipy
     assert _passes_melt_level(_ended(S_end, dt), 3630.0, 20.0) is cvode
+
+
+def test_the_edge_of_the_band_belongs_to_the_level():
+    """A fast call that ends exactly 0.002 of an interval above its level passes it, as a call that
+    starts there does."""
+    assert _passes_melt_level(_ended(_LEVEL_BAND, 1.0e-9, S_start=1.0), 0.0, 1.0) is True
+    assert _next_melt_level(_LEVEL_BAND, 1) is None
 
 
 @pytest.mark.parametrize(

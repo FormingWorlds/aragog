@@ -281,6 +281,23 @@ def test_a_call_that_nothing_stopped_names_no_level(shared_eos, method):
     assert s.get_state().cmb_melt_level == 24 / 32
 
 
+def test_each_repeat_goes_to_the_next_lower_level(shared_eos, monkeypatch):
+    """When no level can end the call, each of the 4 levels below the start is passed 1 time, from
+    the highest to the solidus, and the last repeat has no level."""
+    passed = []
+
+    def pass_every_level(sol, melt_level_entropy, melt_level_scale):
+        passed.append((melt_level_entropy - S_sol) / (S_liq - S_sol))
+        assert len(passed) < 2 or passed[-1] < passed[-2], 'the repeat has the same level'
+        return True
+
+    monkeypatch.setattr(es, '_passes_melt_level', pass_every_level)
+    s, S_sol, S_liq, _ = _cooling_mantle(shared_eos, 0.80, 1.0, levels=4)
+    s.solve()
+    assert passed == pytest.approx([0.75, 0.5, 0.25, 0.0], abs=1e-9)
+    assert s.get_state().status == 0 and s.get_state().dt_actual == pytest.approx(1.0)
+
+
 def test_a_repeat_that_raises_leaves_the_solution_of_the_call_start(shared_eos, monkeypatch):
     """When the repeat without a passed level raises before it integrates, the solver holds the
     solution of the last accepted call, not the discarded one."""
