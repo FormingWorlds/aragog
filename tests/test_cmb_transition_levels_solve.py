@@ -582,6 +582,27 @@ def test_a_failed_call_that_ends_on_a_level_names_no_level(shared_eos, monkeypat
     assert out.failed and np.isnan(out.cmb_melt_level)
 
 
+@pytest.mark.parametrize('bad', [np.nan, np.inf, -np.inf])
+def test_an_end_state_that_is_not_finite_names_no_level(shared_eos, monkeypatch, bad):
+    """A call that a level stopped, but whose lowest cell ends at NaN or infinity where the table
+    guard lets it through, names no level. The repeat without this level runs for the 20 yr."""
+    decide, ends = es._passes_melt_level, []
+
+    def spoil_the_first_end(sol, **level):
+        if not ends:
+            sol.y[0, -1] = bad
+        ends.append(sol.y[0, -1])
+        return decide(sol, **level)
+
+    monkeypatch.setattr(es, '_passes_melt_level', spoil_the_first_end)
+    monkeypatch.setattr(es.EntropySolver, '_eos_table_failure', lambda *_: None)
+    s, *_ = _cooling_mantle(shared_eos, 0.80, 20.0)
+    s.solve()
+    assert not np.isfinite(ends[0]) and np.isnan(s.solution.get('cmb_melt_level', np.nan))
+    out = s.get_state()
+    assert np.isfinite(out.S_final).all() and out.dt_actual == pytest.approx(20.0)
+
+
 def test_a_refused_call_after_a_level_names_no_level(shared_eos):
     """A call refused for the EOS floor does not advance and does not keep the level at which the
     call before it ended."""

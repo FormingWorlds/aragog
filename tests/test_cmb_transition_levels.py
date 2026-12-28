@@ -286,6 +286,18 @@ def test_only_scipy_ends_above_the_level_that_stopped_it(S_end, dt, scipy, cvode
     assert _passes_melt_level(_ended(S_end, dt), 3630.0, 20.0) is cvode
 
 
+@pytest.mark.parametrize('bad', [math.nan, math.inf, -math.inf])
+@pytest.mark.parametrize('cell', [0, 1])
+@pytest.mark.parametrize('ended', [{'cap_fired': True}, {'cap_fired': False, 'status': 1}])
+def test_an_end_state_that_is_not_finite_keeps_no_level(bad, cell, ended):
+    """A NaN or an infinite entropy in any cell at the end of the call says nothing about a level.
+    The same call with a finite end state keeps its level."""
+    sol = _ended(3630.0, 2.0, **ended)
+    assert _passes_melt_level(sol, 3630.0, 20.0) is False
+    sol.y[cell, -1] = bad
+    assert _passes_melt_level(sol, 3630.0, 20.0) is True
+
+
 def test_the_edge_of_the_band_belongs_to_the_level():
     """A fast call that ends exactly 0.002 of an interval above its level passes it, as a call that
     starts there does."""
