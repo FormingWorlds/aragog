@@ -355,6 +355,7 @@ def test_a_line_that_holds_no_pressure_is_refused(solved, tmp_path, line):
     'line, pressure',
     [
         ('#surface_pressure_Pa\t=\t1e5', 1.0e5),
+        (' # surface_pressure_Pa=1e5 ', 1.0e5),
         ('# previous_surface_pressure_Pa = 1e5', None),
         ('# previous-surface_pressure_Pa = 1e5', None),
         ('# surface_pressure_Pa.old = 1e5', None),

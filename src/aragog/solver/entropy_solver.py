@@ -16,6 +16,7 @@ finite-volume mesh.
 from __future__ import annotations
 
 import contextlib
+import copy
 import functools
 import logging
 import math
@@ -3532,6 +3533,8 @@ class EntropySolver:
         except (AttributeError, TypeError):
             self._xi_pre_resolve = None
         if self.parameters.mesh.eos_method == 2 and self.parameters.mesh.eos_file:
+            # The mesh of the last call keeps its settings, also when the new file is refused.
+            self.parameters.mesh = copy.copy(self.parameters.mesh)
             read_structure_file(self.parameters.mesh)
             _validate_eos_radius_range(self.parameters.mesh)
         self._initialize_internals()
@@ -3598,14 +3601,13 @@ class EntropySolver:
                 f'{settings.eos_file} has no last line surface_pressure_Pa, so the mantle keeps '
                 'the pressures of the file and does not follow gas_pressure_now',
             )
-        if settings.gas_pressure_change == 0.0 or eos is None:
+        if eos is None:
             return
-        highest = max(np.max(mesh.basic_pressure), np.max(mesh.staggered_pressure))
-        end = min(table['P'][-1] for table in eos._tables.values())
-        if highest > end:
+        excess = max(np.max(mesh.basic_pressure), np.max(mesh.staggered_pressure)) - eos.P_end
+        if excess > 0.0:
             raise ValueError(
-                f'mesh.gas_pressure_now = {settings.gas_pressure_now:.6e} Pa gives the mantle '
-                f'{highest:.6e} Pa, but the entropy tables end at {end:.6e} Pa'
+                f'mesh.gas_pressure_now = {settings.gas_pressure_now:.6e} Pa takes the mantle '
+                f'{excess:.3e} Pa above the entropy tables, which end at {eos.P_end:.6e} Pa'
             )
 
     @property
