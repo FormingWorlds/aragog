@@ -65,7 +65,11 @@ The crystal fraction $c_b$ in the cell **below** the front cell sets the weight 
 - Between 1 % and 2 %, the weight is $u^2(3-2u)$ with $u = (c_b - 0.01)/0.01$. Its slope is zero at both ends.
 - From 2 % crystals, both points move the full distance. These limits are numerical choices.
 
+A thin settled bed keeps the full front. The weight depends on the cell below the front, and that cell is full of settled crystals. A layer with 1 % to 2 % crystals in every cell is a suspension. It has no front, so its values at the faces have the error of the profile in a smooth mush.
+
 A bed can fill only 1 % of a cell while the cell below holds 50 % crystals. In a test with 160 cells the melt at this front holds 0.1 % crystals. The absolute error in melt fraction is 0.000026 with the profile and 0.001 with the cell mean.
+
+Above the ramp a pattern can still grow on a coarse grid. A small change of the crystals moves the front by this change divided by $c_b$. A pattern with a period of 3 cells grows where the liquidus rises outwards by more than $c_b/2$ per cell, in units of the melting interval (the liquidus entropy minus the solidus entropy). With 2 % crystals the limit is a rise of 1 % per cell. In 7 PROTEUS runs with 160 levels and 715 to 1,427 GPa at the core-mantle boundary, the largest rise is 0.7 %. A coarser grid can pass the limit.
 
 How much does the weight change the time to freeze? A PROTEUS comparison uses 160 levels, mixture drag and mixture buoyancy for planets of 0.7 and 6.71 Earth masses. The reference weight rises linearly from zero to one between 0 and 0.1 % crystals. At 90 %, 50 % and 20 % global melt, the times differ by less than 0.08 %, including the intervals between solver samples around each crossing. This measures sensitivity in these runs only. The structure solver accepts mass errors up to 3 %.
 
@@ -81,6 +85,7 @@ The rule for the front assumes 1 mixed bed below 1 layer of melt. Where the mush
 | Clear melt below a bed | The rule needs a bed below the front, so it does not act at the lower edge of a bed. | As with the cell means |
 | A bed that melts again | The front cell then also holds melt from the bed, or the cell below it no longer shows the melt fraction of the bed. | The front is up to 1 cell too low or too high. |
 | Denser melt that sinks | The flux changes its sign, but the rule still looks for a bed below the front. | As with the cell means for a bed that floats |
+| Fewer than 2 % crystals in the cell below | Both points stay at the faces, or move a part of the way to the front. | At most the change of the liquidus over 1 cell |
 | Crystals in the melt | The melt above the front holds the crystal fraction $c_m$, which the rule takes from the cell above. | The front is misplaced by about $q^2$ of a cell: 1 % for $q = 0.1$. |
 | A bed with entropy that rises upward | Such a bed has no convection. Its side of the face takes the flux at the front and not at the face, and its entropy counts as constant above the face. | About the change of the melt fraction of the bed between the face and the front |
 | Latent heat, gravity, viscosity of the solid | The flux takes them at the face and not at the front. | Their change over at most 1 cell |
