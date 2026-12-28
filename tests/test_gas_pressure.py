@@ -334,7 +334,10 @@ def test_the_number_type_of_the_surface_pressure_does_not_matter(bare, tmp_path,
 
 @pytest.mark.parametrize(
     'line',
-    [f'# surface_pressure_Pa = {v}' for v in ('nan', '-inf', '-1.0', '', '1 bar', '1e5 2e5')]
+    [
+        f'# surface_pressure_Pa = {v}'
+        for v in ('nan', '-inf', '-1.0', '', 'high', '1 bar', '1e5 2e5')
+    ]
     + [f'# surface_pressure_Pa{v}' for v in (' 1e5', ': 1e5', '# = 1e5', ' # = 1e5')],
 )
 def test_a_line_that_holds_no_pressure_is_refused(solved, tmp_path, line):
