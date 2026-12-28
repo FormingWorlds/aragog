@@ -52,8 +52,8 @@ def test_the_gas_warms_and_cools_the_rock_along_its_adiabat(tmp_path, validation
     1 kbar more gas and by 15.038 K for 10 kbar, and cools by 14.963 K for 10 kbar less:
     dT/dP = alpha T / (rho c_p) at constant entropy (Solomatov 2015, Eq. 1,
     doi:10.1016/B978-0-444-53802-4.00155-X). Each cell of an insulated mantle keeps to this within
-    1e-3 of the change after a solve of 100 yr, and comes back to 3,000 K within 1e-6 K. The heat
-    in the budget stays 0 while the pressure adds the enthalpy dP/rho. The linear law (15.000 K),
+    1e-3 of the change after a solve of 100 yr, and comes back to 3,000 K within 1e-6 K. Each heat
+    of the budget stays 0 while the pressure adds the enthalpy dP/rho. The linear law (15.000 K),
     a held temperature and this enthalpy taken as heat (18.2 K for 1 kbar) lie outside."""
     p_ref = 12.0 * KBAR + P_REF
     s = insulated_mantle(tmp_path, p_ref)
@@ -72,7 +72,9 @@ def test_the_gas_warms_and_cools_the_rock_along_its_adiabat(tmp_path, validation
         np.testing.assert_allclose(result.S_final, entropy, rtol=1e-12)
         added = result.step_dE_compression_J / mass
         assert added == pytest.approx((dP - last) / RHO, rel=1e-6)
-        assert abs(result.step_dE_state_heat_J / mass) < 1e-9 * abs(added)
+        for term in ('state_heat', 'F_int', 'F_cmb', 'Q_radio', 'Q_tidal'):
+            heat = getattr(result, f'step_dE_{term}_J') / mass
+            assert abs(heat) < 1e-9 * abs(added), term
         change = np.ravel(s.state.phase_staggered.temperature()) - T_START
         np.testing.assert_allclose(result.T_stag - T_START, change, rtol=0.0, atol=1e-6)
         np.testing.assert_allclose(change, law(dP), rtol=1e-3, atol=1e-6)

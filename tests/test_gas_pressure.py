@@ -8,6 +8,7 @@ surface pressure; the core budget keeps the pressure of the solve.
 
 from __future__ import annotations
 
+import copy
 import gzip
 import logging
 from dataclasses import replace
@@ -194,9 +195,10 @@ def test_no_node_lies_below_the_surface_pressure(padded, now, cell):
     at_solve = mesh_of(padded, surface_cell_thickness=cell)
     mesh = mesh_of(padded, now, surface_cell_thickness=cell)
     assert mesh.basic_pressure[-1, 0] == now
-    assert np.min(mesh.staggered_pressure) >= now
-    if cell:  # without the lower bound the thin cell stays below the gas
-        assert at_solve.staggered_pressure[-1, 0] + now - P_REF < now - 1.0e7
+    assert min(np.min(mesh.staggered_pressure), np.min(mesh.basic_pressure)) >= now
+    if cell:  # without the lower bound the thin cell and its lower face stay below the gas
+        for node in (at_solve.staggered_pressure[-1, 0], at_solve.basic_pressure[-2, 0]):
+            assert node + now - P_REF < now - 1.0e7
     inner = np.ravel(mesh.basic_pressure)
     assert np.all(np.diff(inner[inner > now]) < 0.0)
     assert inner[0] - at_solve.basic_pressure[0, 0] == pytest.approx(now - P_REF, rel=1e-6)
@@ -219,24 +221,29 @@ def test_the_line_of_the_surface_pressure_leaves_the_other_readers_alone(solved,
     assert mesh.eos_surface_pressure is None
 
 
-def test_the_file_is_read_once_and_also_when_compressed(solved, monkeypatch):
-    """The profile and its last line come from one read, so a solve that replaces the file in
-    between cannot mix 2 solves. A compressed file gives the same mesh."""
+def test_a_compressed_file_and_a_path_object_give_the_same_mesh(solved):
+    """The file can be compressed, and its name a text or a ``Path``."""
     packed = solved.with_suffix('.dat.gz')
     packed.write_bytes(gzip.compress(solved.read_bytes()))
     now = P_REF + 1.0e8
     want = mesh_of(solved, now).basic_pressure
-    np.testing.assert_array_equal(mesh_of(packed, now).basic_pressure, want)
+    for name in (str(packed), packed, solved):
+        np.testing.assert_array_equal(mesh_of('', now, eos_file=name).basic_pressure, want)
 
+
+@pytest.mark.parametrize('when', ['before', 'after'])
+def test_the_file_is_read_once(solved, monkeypatch, when):
+    """The profile and its last line come from one read, so a solve that replaces the file just
+    before or just after the table is taken from it cannot mix 2 solves."""
     mesh, loadtxt = _MeshParameters(*MESH, eos_file=str(solved)), np.loadtxt
 
-    def read_then_replace(*args, **kwargs):
-        table = loadtxt(*args, **kwargs)
+    def read_and_replace(*args, **kwargs):
         monkeypatch.undo()
+        table = loadtxt(*args, **kwargs) if when == 'after' else None
         write_solve(solved, solved, 2.0 * P_REF)
-        return table
+        return loadtxt(*args, **kwargs) if table is None else table
 
-    monkeypatch.setattr(np, 'loadtxt', read_then_replace)
+    monkeypatch.setattr(np, 'loadtxt', read_and_replace)
     read_structure_file(mesh)
     assert mesh.eos_pressure[-1] == pytest.approx(P_REF, rel=1e-12)
     assert mesh.eos_surface_pressure == P_REF
@@ -308,20 +315,38 @@ def test_the_number_type_of_the_surface_pressure_does_not_matter(bare, tmp_path,
 @pytest.mark.parametrize(
     'line',
     [f'# surface_pressure_Pa = {v}' for v in ('nan', '-inf', '-1.0', '', '1 bar', '1e5 2e5')]
-    + ['# surface_pressure_Pa 1e5', '# surface_pressure_Pa: 1e5'],
+    + [f'# surface_pressure_Pa{v}' for v in (' 1e5', ': 1e5', '# = 1e5', ' # = 1e5')],
 )
 def test_a_line_that_holds_no_pressure_is_refused(solved, tmp_path, line):
     """A damaged last line stops the read and leaves the arrays of the last file."""
     mesh = _MeshParameters(*MESH, eos_file=str(solved))
     read_structure_file(mesh)
-    before = mesh.eos_pressure
+    names = [name for name in vars(mesh) if name.startswith('eos_') and name != 'eos_file']
+    before = [getattr(mesh, name) for name in names]
     damaged = tmp_path / 'damaged.dat'
     damaged.write_text(solved.read_text().rpartition('#')[0] + line + '\n')
     mesh.eos_file = str(damaged)
     with pytest.raises(ValueError, match='surface_pressure_Pa'):
         read_structure_file(mesh)
-    assert mesh.eos_pressure is before
-    assert mesh.eos_surface_pressure == P_REF
+    assert len(names) >= 6 and mesh.eos_surface_pressure == P_REF
+    assert all(getattr(mesh, name) is old for name, old in zip(names, before))
+
+
+@pytest.mark.parametrize(
+    'line, pressure',
+    [
+        ('#surface_pressure_Pa\t=\t1e5', 1.0e5),
+        ('# previous_surface_pressure_Pa = 1e5', None),
+        ('# end of the profile', None),
+    ],
+)
+def test_the_last_line_is_known_by_its_whole_name(solved, tmp_path, line, pressure):
+    """Any space around the name and the = is allowed, and a line of another name is a comment."""
+    path = tmp_path / 'other.dat'
+    path.write_text(solved.read_text().rpartition('#')[0] + line + '\n')
+    mesh = _MeshParameters(*MESH, eos_file=str(path))
+    read_structure_file(mesh)
+    assert mesh.eos_surface_pressure == pressure
 
 
 @given(ref=st.floats(0.0, 2.0e10), now=st.floats(0.0, 2.0e10))
@@ -349,15 +374,53 @@ def test_a_pressure_above_the_tables_is_refused(solved, constant_eos):
         next_row(s, P_REF + 1.01 * room)
 
 
-@pytest.mark.physics_invariant
-def test_the_start_entropy_of_the_command_line_belongs_to_the_surface_pressure(
-    solved, constant_eos
+@pytest.mark.parametrize('grid', ['basic_pressure', 'staggered_pressure'])
+@pytest.mark.parametrize('table', ['temperature_melt', 'density_solid'])
+def test_each_node_and_each_table_counts_for_the_end_of_the_tables(
+    solved, constant_eos, grid, table
 ):
-    """A run that starts at 3000 K has 3000 K at the surface under the gas of now, not under the
-    gas of the settings key ``surface_pressure``, which gives 3015 K for 10 kbar."""
+    """The nodes and the cells must both stay below the end of the shortest table, here 146 GPa
+    of the 150 GPa of the others."""
+    s = solver_of(solved, constant_eos, P_REF)
+    s.parameters.mesh.gas_pressure_now = P_REF + 1.0
+    s.entropy_eos = copy.copy(constant_eos)
+    short = constant_eos._tables[table]
+    s.entropy_eos._tables = {
+        **constant_eos._tables,
+        table: {**short, 'P': short['P'][:-20]},
+    }
+    mesh = SimpleNamespace(basic_pressure=np.array([1.45e11]), staggered_pressure=1.45e11)
+    s._check_gas_pressure(mesh)
+    setattr(mesh, grid, np.array([1.47e11]))
+    with pytest.raises(ValueError, match='tables end at 1.46'):
+        s._check_gas_pressure(mesh)
+
+
+@pytest.mark.physics_invariant
+def test_a_refused_pressure_leaves_the_solver_as_it_was(solved, constant_eos):
+    """After a pressure beyond the tables the next row counts its work from the last accepted
+    pressure: 25,000 J/kg for 1 kbar, and not the fall from the refused one."""
+    s = solver_of(solved, constant_eos, P_REF)
+    before = s._P_stag_flat.copy()
+    with pytest.raises(ValueError, match='entropy tables'):
+        next_row(s, P_REF + 1.0e11)
+    np.testing.assert_array_equal(s._P_stag_flat, before)
+    assert next_row(s, P_REF + 1.0e8) == pytest.approx(25000.0, rel=1e-6)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('excess', [0.0, 1.0e8], ids=['at the gas', '1 kbar above the gas'])
+def test_the_start_entropy_of_the_command_line_belongs_to_the_surface_pressure(
+    bare, tmp_path, constant_eos, excess
+):
+    """A run that starts at 3000 K has 3000 K at the surface node under the gas of now, not under
+    the gas of the settings key ``surface_pressure``, which gives 3015 K for 10 kbar. That node
+    can lie above the pressure of the gas when the solve left it there."""
     from aragog.cli import _derive_initial_entropy_from_config
 
+    solved = write_solve(tmp_path / 'structure.dat', bare, top=P_REF + excess)
     s = solver_of(solved, constant_eos, P_REF + 1.0e9)
+    assert s._P_basic_flat[-1] == pytest.approx(P_REF + 1.0e9 + excess, rel=1e-12)
     s.parameters.initial_condition.surface_temperature = 3000.0
     entropy = _derive_initial_entropy_from_config(s)
     top = constant_eos.temperature_scalar(float(s._P_basic_flat[-1]), entropy)
