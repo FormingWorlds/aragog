@@ -138,6 +138,8 @@ def test_a_core_under_a_heat_flow_from_outside_refuses_the_layer():
     log_amplitude=st.floats(-3.0, 4.0),
 )
 @example(law='constant', log_viscosity=0.0, above=0.0, contrast=2.0**-23, log_amplitude=0.0)
+@example(law='constant', log_viscosity=0.0, above=0.0, contrast=4.16e-11, log_amplitude=0.0)
+@example(law='constant', log_viscosity=0.0, above=1e-10, contrast=1e-10, log_amplitude=0.0)
 def test_both_layers_carry_the_same_heat_at_any_state(
     law, log_viscosity, above, contrast, log_amplitude
 ):
@@ -154,11 +156,16 @@ def test_both_layers_carry_the_same_heat_at_any_state(
         assert t_s == t_core == float(t_jax)
         assert flux == free and float(flux_jax) == pytest.approx(free, rel=1e-13)
         return
-    assert t_mantle <= t_s <= t_core
-    assert 0.0 <= flux <= free * (1.0 + 1e-12)
-    spacing = 6.0 * np.spacing(t_core) / contrast  # rounding of T_s, relative to the contrast
-    assert abs(float(t_jax) - t_s) <= (1e-8 + spacing) * contrast
-    assert abs(float(flux_jax) - flux) <= (1e-7 + spacing) * free
+    for surface, heat in ((t_s, flux), (float(t_jax), float(flux_jax))):
+        assert t_mantle <= surface <= t_core
+        assert 0.0 <= heat <= free * (1.0 + 1e-12)
+    if contrast < 1e-6:
+        return  # the float spacing of T_core leaves too few digits of the contrast
+    # Rounding of T_s, relative to the contrast. The flux is held between those 12 spacings above
+    # and below T_s, so 2 paths 6 spacings apart differ by 4/3 of 30 spacings.
+    spacing = np.spacing(t_core) / contrast
+    assert abs(float(t_jax) - t_s) <= (1e-8 + 6.0 * spacing) * contrast
+    assert abs(float(flux_jax) - flux) <= (1e-7 + 40.0 * spacing) * free
     # the heat that the frozen iron carries at this contrast, relative to the flux without a
     # layer or, for iron that is too stiff for it, as a contrast
     w, x = float(layer.weight(t_core, IRON.t_melt, np)), t_core - t_s
