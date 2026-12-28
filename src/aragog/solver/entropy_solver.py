@@ -1079,6 +1079,8 @@ def _passes_melt_level(sol, melt_level_entropy: float, melt_level_scale: float) 
     dt = float(sol.t[-1] - sol.t[0])
     if dt <= 0.0 or x_end < -_LEVEL_BAND:
         return True
+    if x_end > _LEVEL_BAND and sol.status != 1:
+        return False  # CVODE returns the state behind the root, so another stop ended the call
     t_root = _ROOT_TIME_RTOL * float(np.abs(sol.t[[0, -1]]).max())
     return bool((x_start - x_end) * t_root > max(x_end, _LEVEL_BAND) * dt)
 
@@ -1580,7 +1582,7 @@ class SolverOutput:
     lid_handover_time: float = float('nan')
     # Largest lid weight [-] over the accepted states of the call; NaN with the lid off.
     lid_weight_max: float = float('nan')
-    # Melt level [-] of the lowest cell (``energy.cmb_transition_levels``) when a level, a step cap
+    # Melt level [-] that the call start set for the falling lowest cell, when a level, a step cap
     # or the EOS floor ended the call within 2e-3 of an interval of it; NaN otherwise.
     cmb_melt_level: float = float('nan')
     # CMB energy of the call into the core, the negative part of the linear F_cmb A_cmb [J], <= 0.

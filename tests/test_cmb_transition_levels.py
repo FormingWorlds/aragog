@@ -257,8 +257,6 @@ def _ended(S_end, dt, age=1.0e5, S_start=3700.0, **ended):
         (3630.0, 0.0, True),
         (3630.039, 3.7e-6, True),  # 1.95e-3 of an interval of 20 J/kg/K above the level
         (3630.041, 4.1e-6, False),  # another stop ended the call, as it does without levels
-        (3630.1, 1.6e-6, False),  # 0.005 of an interval above the level: 0.0048 in this time
-        (3630.1, 1.5e-6, True),  # 0.0052, so the level can have ended the call
         (3631.0, 0.0, True),  # the start state, as a root at the call start gives it
         (3629.961, 2.0, False),
         (3629.959, 2.0, True),  # missed
@@ -266,9 +264,25 @@ def _ended(S_end, dt, age=1.0e5, S_start=3700.0, **ended):
 )
 def test_the_end_state_and_the_fall_rate_decide_on_a_passed_level(S_end, dt, passed):
     """A call cannot end at the level when the cell ends more than 0.002 of an interval below it,
-    when no time passed, or when the cell falls more than 0.002 of an interval, and more than it
-    ended above the level, in the time to which CVODE finds a root: 2.2e-9 yr at 1e5 yr."""
+    when no time passed, or when the cell falls more than 0.002 of an interval in the time to
+    which CVODE finds a root: 2.2e-9 yr at 1e5 yr."""
     assert _passes_melt_level(_ended(S_end, dt), 3630.0, 20.0) is passed
+
+
+@pytest.mark.parametrize(
+    ('S_end', 'dt', 'scipy', 'cvode'),
+    [
+        (3630.1, 1.6e-6, False, False),  # falls 0.0048 of an interval in the time of the clock
+        (3630.1, 1.5e-6, True, False),  # 0.0052
+        (3630.0, 1.5e-6, True, True),
+    ],
+)
+def test_only_scipy_ends_above_the_level_that_stopped_it(S_end, dt, scipy, cvode):
+    """An end 0.005 of an interval above the level can come from this level when the cell falls as
+    far in the time of the clock. CVODE returns the state behind a root, so there it cannot."""
+    event = _ended(S_end, dt, status=1, cap_fired=False)
+    assert _passes_melt_level(event, 3630.0, 20.0) is scipy
+    assert _passes_melt_level(_ended(S_end, dt), 3630.0, 20.0) is cvode
 
 
 @pytest.mark.parametrize(
@@ -290,10 +304,10 @@ def test_only_a_call_that_a_root_ended_passes_a_level(ended, passed):
     fall=st.floats(0.01, 40.0), miss=st.floats(-0.0019, 0.5),
 )  # fmt: skip
 def test_a_level_ends_a_call_exactly_when_the_clock_resolves_its_fall(age, dt, fall, miss):
-    """For any age, length and fall, a call keeps its end when it advanced by more than 100
+    """For any age, length and fall, a SciPy call keeps its end when it advanced by more than 100
     round-offs of the model time per 0.002 of an interval of the fall, or per its height above
     the level when this is larger, and not otherwise."""
-    sol = _ended(3630.0 + 20.0 * miss, dt, age, 3630.0 + 20.0 * (miss + fall))
+    sol = _ended(3630.0 + 20.0 * miss, dt, age, 3630.0 + 20.0 * (miss + fall), status=1)
     needed, had = (
         fall * 100.0 * np.spacing(1.0) * sol.t[1] / max(miss, 0.002),
         sol.t[1] - sol.t[0],
