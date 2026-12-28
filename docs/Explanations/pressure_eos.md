@@ -128,9 +128,9 @@ $$
 P(r) = \max\left(P_\mathrm{file}(r) + P_\mathrm{now} - P_\mathrm{solve},\; P_\mathrm{now}\right).
 $$
 
-When they are equal, the pressures are those of the file. The lower bound only matters for a surface row whose pressure in the file is below $P_\mathrm{solve}$.
+When they are equal, the pressures are those of the file.
 
-The change is the same at every depth. The pressure at a point is the weight of all that lies above it (Seager et al. (2007)[^cite-seager2007], Eqs. 1 and 2). More gas adds its weight on top, and the rock between the surface and the point stays the same.
+The change is the same at every depth. The pressure at a point is the weight of all that lies above it (Seager et al. (2007)[^cite-seager2007], Eqs. 1 and 2). More gas adds its weight on top, and the rock between the surface and the point stays the same. Only a node that would fall below $P_\mathrm{now}$ takes $P_\mathrm{now}$ instead. This happens near the surface when the last row of the file has a pressure below $P_\mathrm{solve}$.
 
 For example, gas that grows by 1 kbar (10⁸ Pa) warms molten rock at 3000 K by about 1.5 K. This holds for a thermal expansivity $\alpha = 3\times10^{-5}$ K$^{-1}$, a density $\rho = 4000$ kg/m³ and a heat capacity $c_p = 1500$ J/(kg K).
 
@@ -139,7 +139,7 @@ The formula has 4 limits:
 - The radii, the densities and the masses of the cells stay those of the file until the next structure solve. A real mantle also shrinks a little. The formula leaves this out, so its error grows with depth.
 - The entropy of each cell stays, so the rock warms along its adiabat and receives no heat. The enthalpy that the pressure adds, about $\Delta P/\rho$ per kg, is in the diagnostic [`step_dE_compression_J`](energy_diagnostics.md#state-heat-and-compression-terms), which is not part of the energy budget.
 - A core with [`core_bc = "core_module"`](core_bc.md) keeps the pressure of the structure solve. With `"energy_balance"` the core has the temperature of the lowest mantle node, so it warms with the rock.
-- The entropy tables must reach the new pressures. A change that takes a node above their last pressure stops the run with a `ValueError`.
+- The entropy tables must reach the new pressures. A change that takes a node above the end of a table stops the run with a `ValueError`. A node below the first pressure of a table gets the values at that pressure. For tables that start at 1 bar this changes the temperature by less than 0.002 K.
 
 By default `gas_pressure_now` is not set, and the pressures are those of the file. PROTEUS sets it when `interior_struct.zalmoxis.gas_pressure = "follow"`. The [structure file format](../Reference/data.md#external-mesh-file-eos_method-2) shows how the file records $P_\mathrm{solve}$.
 

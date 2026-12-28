@@ -48,7 +48,7 @@ The initial entropy IC is set from `hf_row['ini_entropy']` on the first call, an
 - `equilibrium_temperature = hf_row['T_eqm']`
 - `outer_radius = hf_row['R_int']`
 - `gravitational_acceleration = hf_row['gravity']`
-- `surface_pressure = hf_row['P_surf']` (bar -> Pa internal conversion)
+- `gas_pressure_now`, the surface pressure in Pa, where the pressures [follow the atmosphere](pressure_eos.md#pressures-that-follow-the-atmosphere)
 
 It then re-loads the previous S-field, calls `solver.solve()`, and packs the achieved `dt_actual = sol.t[-1] - sol.t[0]` plus surface fluxes back into the wrapper's `Interior_t` state. The achieved `dt` may be shorter than the requested window when the SUNDIALS root function fires for `phi_step_cap` or, where it is set, for `surface_temperature_step_cap` ([A surface flux that follows the surface temperature](surface_flux_slope.md)); PROTEUS's outer loop then advances `Time` by the achieved value rather than the requested one.
 
@@ -84,7 +84,7 @@ Aragog reads the current planet boundary state from `hf_row`, runs its time step
 | `R_int` | Top-of-mantle radius [m] | `mesh.outer_radius`. |
 | `R_core` | CMB radius [m] | `mesh.inner_radius`; falls back to `core_frac * R_int`. |
 | `gravity` | Surface gravity [m s$^{-2}$] | `mesh.gravitational_acceleration` when `eos_method != 2`. |
-| `P_surf` | Atmospheric pressure [bar] | `mesh.surface_pressure` at setup (converted to Pa). With `interior_struct.zalmoxis.gas_pressure = "follow"` PROTEUS also gives the current pressure in Pa as [`mesh.gas_pressure_now`](pressure_eos.md#pressures-that-follow-the-atmosphere) before each interior step: that of the starting gas before the first outgassing, and 1 atm once all gas is lost. |
+| `P_surf` | Atmospheric pressure [bar] | `mesh.surface_pressure` at setup (converted to Pa). With `interior_struct.zalmoxis.gas_pressure = "follow"` PROTEUS also gives the current pressure in Pa as [`mesh.gas_pressure_now`](pressure_eos.md#pressures-that-follow-the-atmosphere) before each interior step. Before the first outgassing this is the estimate of the starting gas that the structure solve uses, and 1 atm once all gas is lost. |
 | `ini_entropy` | Initial entropy IC [J kg$^{-1}$ K$^{-1}$] | `set_initial_entropy()` on first call only. |
 | `core_density`, `core_heatcap` | Core thermal properties | Energy-balance core BC; not used with `core_bc = "core_module"` ([parameters](core_bc.md#parameters)). |
 

@@ -1,6 +1,6 @@
 # The mass of a wet mantle
 
-In this tutorial we write the structure file of a wet mantle and read the mass that Aragog gives to each cell. We then see how the mass changes the cooling time, why the radiogenic heat needs one more column, and how the pressures follow a growing atmosphere. You need an installed Aragog and nothing else: the code needs no EOS (equation of state) tables. [The mass of a cell](../Explanations/energy_equation.md#the-mass-of-a-cell) explains the rule, and [the validation page](../Validation/cell_mass.md) shows the checks.
+In this tutorial we write the structure file of a wet mantle and read the mass that Aragog gives to each cell. We then see how the mass changes the cooling time, why the radiogenic heat needs one more column, and how the pressures follow a growing atmosphere. Sections 1 to 6 need an installed Aragog and nothing else. The run of section 7 also needs the [entropy tables](../Reference/data.md#quick-start-bundled-test-data). [The mass of a cell](../Explanations/energy_equation.md#the-mass-of-a-cell) explains the rule, and [the validation page](../Validation/cell_mass.md) shows the checks.
 
 ## 1. Write a structure file
 
@@ -165,7 +165,7 @@ Both pressures rise by the 1000 bar of the new gas. The mass of the cells stays.
 
 ## 7. Use the file in a run
 
-Start from a copy of `abe_solid.toml` and put `wet.dat` beside it. Change these keys of the `[mesh]` table, so that the radii are those of the first and the last row of the file:
+The [first-run tutorial](firstrun.md) shows where the entropy tables are and how to start a run. Start from a copy of `abe_solid.toml` and put `wet.dat` beside it. Change these keys of the `[mesh]` table, so that the radii are those of the first and the last row of the file:
 
 ```toml
 [mesh]
