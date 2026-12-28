@@ -56,20 +56,20 @@ $$
 q_\text{iron}(T_\text{cmb} - T_s) = w^{(2n+2)/(n+2)}\, q_\text{mantle}(T_s),
 $$
 
-with a weight $w$ that rises smoothly from 0 at the top of these 0.01 K to 1 at the melting point. The heat that leaves the core and enters the mantle is $q_\text{mantle}(T_s)$ at each $w$. A weight below 1 only makes the iron resist less. The same rule works in the other direction, when a heat source inside the core melts the iron again.
+with a weight $w$ that rises smoothly from 0 at the top of these 0.01 K to 1 at the melting point. The heat that leaves the core and enters the mantle is $q_\text{mantle}(T_s)$ at each $w$, except on a jump of the mantle flux (see below). A weight below 1 only makes the iron resist less. The same rule works in the other direction, when a heat source inside the core melts the iron again.
 
 These states have no layer, and the core gets the flux of the mantle law:
 
 - iron that is more than 0.01 K above its melting point at the CMB;
 - a mantle that is as hot as the core or hotter. Heat then flows into the core, and the iron at the CMB is warm, not cold.
 
-The mantle flux has small jumps where the mean temperature of its layer passes a phase boundary ([Flux at the phase boundaries](core_bc.md#flux-at-the-phase-boundaries)). When the balance falls on such a jump, $T_s$ stays at the jump, and the flux is that of the iron.
+The mantle flux has small jumps where the mean temperature of its layer passes a phase boundary ([Flux at the phase boundaries](core_bc.md#flux-at-the-phase-boundaries)). When the balance falls on such a jump, $T_s$ stays at the jump. The flux is then $q_\text{iron} / w^{(2n+2)/(n+2)}$, which lies between the 2 mantle fluxes at the jump.
 
 ## What the solver does
 
 The layer has no heat capacity and adds no state, so a restart needs no extra data. The core temperature `T_core` stays the temperature below the layer, and `core_T_top` in the output is $T_s$.
 
-A frozen core cools slowly, by less than 1 K in a short call. The energy balance of the call needs this small change with many correct digits. With a law for the solid iron, the solver therefore holds the core temperature to an absolute tolerance of $10^{-10}$ K in every call. A run with a law therefore takes more solver steps, also while the core is liquid.
+A frozen core cools slowly, by less than 1 K in a short call. The energy balance of the call needs this small change with many correct digits. With a law for the solid iron, the solver therefore holds the core temperature to an absolute tolerance of $10^{-10}$ K. Only a repeat of a failed call loosens it, by up to 5 times in PROTEUS. A run with a law can therefore take more solver steps, also while the core is liquid.
 
 Each evaluation checks the balance of the 2 layers to $10^{-8}$ and fails the call when the check does not hold.
 
@@ -77,7 +77,7 @@ Each evaluation checks the balance of the 2 layers to $10^{-8}$ and fails the ca
 
 - **The laboratory is far away.** The creep law was measured at 16 to 23 GPa and below 930 K. A core of 8 Earth masses is at about 1000 GPa and 11,000 K. The step between them rests on the melting point alone. Nishihara et al. (2023) take the same step for the inner core of the Earth.
 - **We know no convection run with $n = 4$.** The step from a constant viscosity to creep is tested with runs at $n = 3$ ([validation](../Validation/core_solid_layer.md#runs-with-creep-that-depends-on-the-stress)).
-- **Squeezed iron and flowing iron.** The laboratory squeezes the iron, and the code uses its stress and rate as they are. A full conversion to shear flow would give 1.58 times more flux. The runs at $n = 3$ support the form in the code: it gives 0.82 to 1.01 of their heat flow, the converted form 1.27 to 1.57.
+- **Squeezed iron and flowing iron.** The laboratory squeezes the iron, and the code uses its stress and rate as they are. A conversion to shear flow would give 1.58 times more flux at the same contrast. The runs at $n = 3$ support the form in the code. They give their creep law in shear, so the test converts it to squeezed iron first. The code then gives 0.82 to 1.01 of their heat flow. Without this conversion it gives 1.27 to 1.57.
 - **The number 20 belongs to a sphere heated from within.** The core here cools at its top, which drives the same cold layer.
 - **A core with almost no heat flow.** When the mantle takes about 1000 times less heat than from a liquid core, the heat of a short call can miss the flux by up to $4 \times 10^{-5}$ of this small flow.
 - **Refused settings.** The layer needs a conductivity `k_core` and 1 core temperature. A resolved stable layer (`stratification`), an enriched alloy core, a tabulated core (`profile_source = "paleos"`) and the legacy capacity are refused together with a law.

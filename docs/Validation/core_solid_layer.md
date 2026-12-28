@@ -8,7 +8,7 @@ Validation here means that we run the code on a case where we know the right ans
 
 If this part were wrong, a frozen core would cool at the wrong rate. The mantle above it would then freeze too early or too late.
 
-Each case says why the check exists, what it tests, how we know the right answer and why it matters. Then it shows a plot and the test details. The last section checks the solver with the layer in it.
+Each case gives its reference, its result and its tolerance. The last section checks the solver with the layer in it.
 
 **Known limit.** No case tests the creep law at the pressure of a large core, near 1000 GPa: we know no measurement there. No case tests convection with the stress exponent 4 of the creep law, because we know no such run; the runs below have the exponents 1 and 3.
 
@@ -16,16 +16,16 @@ Each case says why the check exists, what it tests, how we know the right answer
 
 **Why this check exists.** A wrong constant or a wrong unit in the creep law would change the viscosity of the iron by orders of magnitude, and no conservation check would see it.
 
-**What it tests.** The creep law gives the rate at which solid iron deforms under a stress. Nishihara et al. (2023)[^cite-nishihara2023] squeezed iron at a set rate and measured the stress, in 23 steps between 823 and 873 K. The test asks the code for the stress at each of these rates and temperatures, and compares it with the stress of the paper. A second plot shows how far the iron of a planet is from the measurements.
+**What it tests.** The creep law gives the rate at which solid iron deforms under a stress. Nishihara et al. (2023)[^cite-nishihara2023] squeezed iron at a set rate and measured the stress, in 23 steps between 823 and 873 K and at 16.5 to 22.6 GPa. The test asks the code for the stress at each of these rates and temperatures, and compares it with the stress of the paper. For this it converts each rate to 17 GPa with the pressure term of the paper. A second plot shows how far the iron of a planet is from the measurements.
 
-**How we know the right answer.** The paper gives the steps 2 times. Fig. 7a shows 22 of them at 17 GPa, after 1 correction of the stress for each laboratory run. We read these markers from the figure. They carry the corrections of the authors, so they are the independent test of the law. Table 1 lists the 23 steps as measured, without corrections, and the paper prints only the range of the corrections. For the table the test fits its own factor for each run. This fit uses the law, so the table shows only how much the steps scatter within a run.
+**How we know the right answer.** The paper gives the steps 2 times. Fig. 7a shows 22 of them at 17 GPa, after 1 correction of the stress for each laboratory run. We read these markers from the figure. They carry the corrections of the authors, so they test the code against numbers that we did not fit. The authors fitted their law to the same steps, so the figure tests that the code has the law of the paper, not that the law is right for iron. Table 1 lists the 23 steps as measured, without corrections, and the paper prints only the range of the corrections. For the table we fitted 1 factor for each run, and the test reads these factors from a file. The fit uses the law, so the table shows only the scatter inside each run.
 
 **Why it matters.** The viscosity of the iron sets the thickness of the cold layer, and with it the heat flux of a frozen core.
 
 ![Strain rate against stress at 3 temperatures: the creep law of the code, the measured steps and the markers of the published figure](../assets/validation/core_solid_creep_law.svg#only-light){ width="70%" }
 ![Strain rate against stress at 3 temperatures: the creep law of the code, the measured steps and the markers of the published figure](../assets/validation/core_solid_creep_law_dark.svg#only-dark){ width="70%" }
 
-**How to read the plot.** The horizontal axis is the stress in GPa, the vertical axis the strain rate in 1/s. Each line is the law of the code at 1 temperature. The open circles are the markers of the published figure at 823 and 873 K. The filled marks are the steps of Table 1 with the fitted factors, in the colour of their temperature, and each open circle lies on 1 of them. The law passes when the circles and the marks scatter evenly around the line of their colour.
+**How to read the plot.** The horizontal axis is the stress in GPa, the vertical axis the strain rate in 1/s. Each line is the law of the code at 1 temperature. The open circles are the markers of the published figure at 823 and 873 K. The filled marks are the steps of Table 1 with the fitted factors, in the colour of their temperature, and each open circle lies on 1 of them. The circles and the marks must lie close to the line of their colour: at the same rate, no stress may differ by more than 25 %, and the median by no more than 5 %.
 
 ![Strain rate at 1 GPa against melting point over temperature: the creep law, the measured steps and the range of a planet](../assets/validation/core_solid_creep_distance.svg#only-light){ width="70%" }
 ![Strain rate at 1 GPa against melting point over temperature: the creep law, the measured steps and the range of a planet](../assets/validation/core_solid_creep_distance_dark.svg#only-dark){ width="70%" }
@@ -34,7 +34,7 @@ Each case says why the check exists, what it tests, how we know the right answer
 
 ??? info "Test details"
     - Reference: Nishihara et al. (2023), Table 1 above 800 K (23 steps) and Fig. 7a (22 markers).
-    - Tolerance: median of the published over the computed stress within 5 %, each point within 25 %. The markers of Fig. 7a give 1.03 and 0.82 to 1.19, the steps with fitted factors 1.02 and 0.82 to 1.19. The steps as measured give a median of 0.96 (5 %) and a range of 0.74 to 1.75 (no limit). Each marker meets its step within 2 % in stress and 10 % in rate (1.1 % and 8.3 % at most). With the stress exponent 3 the median is 1.27, with an activation enthalpy 20 kJ/mol too low 2.07; both fail.
+    - Tolerance: median of the published over the computed stress within 5 %, each point within 25 %. The markers of Fig. 7a give 1.03 and 0.82 to 1.19, the steps with fitted factors 1.02 and 0.82 to 1.19. The stresses as measured, with the rates at 17 GPa, give a median of 0.96 (5 %) and a range of 0.74 to 1.75 (no limit). Each marker meets its step within 0.02 in the logarithm of the stress and 0.10 in that of the rate (at most 1.1 % and 8.6 % of the marker). With the stress exponent 3 the median is 1.27, with an activation enthalpy 20 kJ/mol too low 2.07; both fail.
     - Test id: `tests/test_solid_layer_validation.py::test_the_creep_law_meets_the_measured_steps_of_iron`
     - Command: `pytest tests/test_solid_layer_validation.py -k measured_steps` (add `--validation-plots` to write the plot pairs)
 
@@ -65,7 +65,7 @@ Each case says why the check exists, what it tests, how we know the right answer
 
 **What it tests.** The heat flow through a box that is heated from below, with the stress exponent 3 in place of 1. The critical Rayleigh number comes from the runs with the exponent 1 at the same heat flow. So the test sees only the step from 1 to 3.
 
-**How we know the right answer.** Christensen (1985)[^cite-christensen1985] computed the convection in such boxes and lists the heat flow of 11 runs with the exponent 3 in which cold and hot material follow the same creep law.
+**How we know the right answer.** Christensen (1985)[^cite-christensen1985] computed the convection in such boxes and lists the heat flow of 11 runs with the exponent 3 in which cold and hot material follow the same creep law. His 5 runs with the exponent 1 reach from 4.8 to 21.6 times the heat flow of conduction, and 5 of the 11 runs lie in this range. For the other 6, at 4.4 and at 23 to 93 times, the critical Rayleigh number is extended along the slope of the nearest 2 runs. They test this extension too, not only the exponent.
 
 **Why it matters.** The creep law of iron has the exponent 4, and we know no convection runs for it. The step from 1 to 3 is the closest test.
 
@@ -76,7 +76,7 @@ Each case says why the check exists, what it tests, how we know the right answer
 
 ??? info "Test details"
     - Reference: Christensen (1985), Tables I and IV, Rayleigh numbers 200 to 50,000.
-    - Tolerance: 25 % at each run (the ratios are 0.82 to 1.01). Without the conversion between a stress in shear and in compression the ratios are 1.27 to 1.57, and each run fails.
+    - Tolerance: 25 % at each run (the ratios are 0.82 to 0.88 for the 5 runs inside the range of the exponent 1 and 0.84 to 1.01 for the 6 runs outside). Without the conversion between a stress in shear and in compression the ratios are 1.27 to 1.57, and each run fails.
     - Test id: `tests/test_solid_layer_validation.py::test_the_layer_meets_box_runs_with_the_stress_exponent_three`
     - Command: `pytest tests/test_solid_layer_validation.py -k box_runs` (add `--validation-plots` to write the plot pair)
 
@@ -124,9 +124,9 @@ Each case says why the check exists, what it tests, how we know the right answer
 
 ## The solver with the layer
 
-The cases above check the layer alone. The tests of this section run the whole solver, with a mantle of 1 Earth mass over a pure iron core. They compare numbers with numbers, so they have no plot.
+The cases above check the layer alone. The tests of this section run the whole solver, with a mantle of 0.75 Earth masses over a pure iron core. They compare numbers with numbers, so they have no plot.
 
-**Energy.** The flux falls by a large factor over 0.01 K when the core freezes. A solver that steps over this change, or that holds the core temperature too loosely, loses heat: the heat that leaves the core is then not the heat that enters the mantle. A coupled run makes hundreds of calls, and errors of the same sign add up. In 2 cases the core starts 0.5 K above its melting point and cools, for 15 and for 60 years. With a law, the 15 years end inside the 0.01 K and the 60 years below the melting point. In a third case the iron starts frozen, 0.05 K below its melting point, and a heat source in the core melts it. The table gives the change of the heat of the core, less the heat of the source, against the heat through the CMB. The limit for each call is $10^{-6}$.
+**Energy.** The flux falls by a large factor over 0.01 K when the core freezes. A solver that steps over this change, or that holds the core temperature too loosely, loses heat: the heat that leaves the core is then not the heat that enters the mantle. A coupled run makes hundreds of calls, and errors of the same sign add up. In 2 cases the core starts 0.5 K above its melting point and cools, for 15 and for 60 years. With a law, the 15 years end inside the 0.01 K and the 60 years below the melting point. In a third case the iron starts frozen, 0.05 K below its melting point, and a heat source in the core melts it. The table gives the heat that the core loses, with the heat of the source, over the heat that passes the CMB, less 1. The limit for the size of this number is $10^{-6}$ for each call.
 
 | `solid_creep` | Freezes, 15 years | Freezes, 60 years | Melts, 15 years |
 |---|---|---|---|
