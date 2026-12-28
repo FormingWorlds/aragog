@@ -44,6 +44,7 @@ nav:
       - The power-law core adiabat: Tutorials/core_power_law.md
       - Closing the core energy at the CMB: Tutorials/cmb_closure.md
       - The CMB law by phase: Tutorials/cmb_law_by_phase.md
+      - A frozen core: Tutorials/core_solid_layer.md
       - The eddy diffusivity at the CMB node: Tutorials/cmb_eddy_diffusivity.md
       - The switch of the mixing-length law: Tutorials/mlt_switch.md
       - The gradient of a heated mush: Tutorials/mush_heat_flux.md
@@ -70,6 +71,7 @@ nav:
           - Viscosity of the melt: Explanations/melt_viscosity.md
           - Pressure EOS: Explanations/pressure_eos.md
           - Core BC modes: Explanations/core_bc.md
+          - Heat flow through a frozen core: Explanations/core_solid_layer.md
           - Core alloy liquidus: Explanations/core_alloy_liquidus.md
           - Core on the PALEOS isentrope: Explanations/core_tabulated.md
           - Surface boundary conditions: Explanations/surface_bc.md
@@ -91,6 +93,7 @@ nav:
       - Core alloy liquidus: Validation/core_alloy_liquidus.md
       - Tabulated core: Validation/core_tabulated.md
       - Core temperature law: Validation/core_adiabat.md
+      - Frozen core: Validation/core_solid_layer.md
       - Surface boundary: Validation/surface.md
       - Surface lid: Validation/surface_lid.md
       - Phase transitions: Validation/phase_transitions.md
