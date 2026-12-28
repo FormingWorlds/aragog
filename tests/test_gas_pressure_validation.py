@@ -62,7 +62,7 @@ def test_the_heat_that_leaves_is_counted_apart_from_the_pressure(tmp_path):
     assert result.step_dE_state_heat_J == pytest.approx(-lost, rel=1e-4)
     work = KBAR / RHO * np.sum(result.mass_stag)
     assert result.step_dE_compression_J == pytest.approx(work, rel=1e-3)
-    assert lost / work < 0.1
+    assert 5e-3 < lost / work < 0.1  # above the tolerance of the work
 
 
 @pytest.mark.reference_pinned
