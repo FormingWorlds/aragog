@@ -18,6 +18,7 @@ from aragog.parser import Parameters, _EnergyParameters
 from aragog.solver.entropy_solver import (
     EntropySolver,
     _next_melt_level,
+    _passes_melt_level,
     _PhaseBoundarySegmentRoot,
     _phi_cap_event_factory,
     _PhiCapRootFunction,
@@ -169,13 +170,12 @@ def test_a_segment_root_scales_the_level_by_the_interval():
 
 
 def _stub(n, core_bc='quasi_steady'):
-    """The part of a solver that the 2 level methods read."""
+    """The part of a solver that the level method reads."""
     logged = []
     return SimpleNamespace(
         parameters=SimpleNamespace(energy=SimpleNamespace(cmb_transition_levels=n)),
         _core_bc=core_bc,
         _warn_once=lambda key, message, level: logged.append((level, message)),
-        _solution='this call',
         logged=logged,
     )
 
@@ -242,44 +242,58 @@ def test_a_narrow_numpy_integer_gives_the_level_of_the_same_python_integer(kind)
     assert level == 1.0 and stop['melt_level_entropy'] == pytest.approx(S_LIQ)
 
 
+def _ended(S_end, dt, age=1.0e5, S_start=3700.0, **ended):
+    """A solution that ran ``dt`` [yr] from ``S_start`` to ``S_end`` [J/kg/K] in its lowest cell."""
+    t, y = np.array([age, age + dt]), np.array([[S_start, S_end], [3600.0, 3500.0]])
+    return SimpleNamespace(**{'t': t, 'y': y, 'status': 0, 'cap_fired': True} | ended)
+
+
 @pytest.mark.parametrize(
-    ('S_end', 'dt', 'state'),
+    ('S_end', 'dt', 'passed'),
     [
-        (3630.0, 2.0, (True, True)),
-        (3630.039, 2.0, (True, True)),  # 1.95e-3 of an interval of 20 J/kg/K
-        (3630.041, 2.0, (False, True)),  # another stop came first
-        (3629.961, 2.0, (True, True)),
-        (3629.959, 2.0, (False, False)),  # missed
-        (3630.0, 0.0, (True, False)),  # no time passed
-        (3630.0, 1.0e-6, (True, False)),
-        (3631.0, 0.0, (False, True)),  # above the level: a cap decides, as without levels
+        (3630.0, 2.0, False),
+        (3630.0, 4.1e-6, False),  # 3.5 intervals in 4.1e-6 yr: 0.0019 in the time of the clock
+        (3630.0, 3.7e-6, True),  # 0.0021
+        (3630.0, 0.0, True),
+        (3630.039, 3.7e-6, True),  # 1.95e-3 of an interval of 20 J/kg/K above the level
+        (3630.041, 3.7e-6, False),  # another stop ended the call, as it does without levels
+        (3631.0, 0.0, True),  # the start state, as a root at the call start gives it
+        (3629.961, 2.0, False),
+        (3629.959, 2.0, True),  # missed
     ],
 )
-def test_the_end_state_and_the_fall_rate_decide_on_a_level(S_end, dt, state):
-    """A call lies on its level within 0.002 of an interval of it. The level is not placed when the
-    cell ends farther below, or falls more than 0.002 of an interval in the time to which CVODE
-    finds a root: here 2.2e-9 yr at 1e5 yr, against a fall of 3.5 intervals in ``dt``."""
-    sol = SimpleNamespace(
-        t=np.array([1.0e5, 1.0e5 + dt]), y=np.array([[3700.0, S_end], [3600.0, 3500.0]])
-    )
-    assert EntropySolver._level_state(sol, 3630.0, 20.0) == state
+def test_the_end_state_and_the_fall_rate_decide_on_a_passed_level(S_end, dt, passed):
+    """A call cannot end at the level when the cell ends more than 0.002 of an interval below it,
+    when no time passed, or when the cell falls more than 0.002 of an interval in the time to
+    which CVODE finds a root: 2.2e-9 yr at 1e5 yr."""
+    assert _passes_melt_level(_ended(S_end, dt), 3630.0, 20.0) is passed
+
+
+@pytest.mark.parametrize(
+    ('ended', 'passed'),
+    [
+        ({'cap_fired': True}, True),
+        ({'cap_fired': False, 'status': 1}, True),  # the event of a SciPy integrator
+        ({'cap_fired': False}, False),  # ran to the time asked for, or was given no time
+        ({'status': -1}, False),  # failed
+    ],
+)
+def test_only_a_call_that_a_root_ended_passes_a_level(ended, passed):
+    """A failed call and a call that no root ended keep their result."""
+    assert _passes_melt_level(_ended(3630.0, 0.0, **ended), 3630.0, 20.0) is passed
 
 
 @given(
     age=st.floats(0.0, 4.6e9), dt=st.floats(0.0, 1.0e3),
-    fall=st.floats(0.01, 40.0), miss=st.floats(-1.0, 1.0),
+    fall=st.floats(0.01, 40.0), miss=st.floats(-0.0019, 0.0019),
 )  # fmt: skip
-def test_a_level_ends_only_a_call_with_a_time_that_the_clock_resolves(age, dt, fall, miss):
-    """For any age, length, fall and end state, a call that ends at a level advanced by at least
-    100 round-offs of the model time per 0.002 of an interval that the cell fell."""
-    t = np.array([age, age + dt])
-    y = 3630.0 + 20.0 * np.array([[miss + fall, miss]])
-    on_level, placed = EntropySolver._level_state(SimpleNamespace(t=t, y=y), 3630.0, 20.0)
-    assert on_level == (abs(miss) <= 0.002) or abs(miss) == pytest.approx(0.002, abs=1e-9)
-    if on_level and placed:
-        clock = 100.0 * np.spacing(1.0) * t[1]
-        assert t[1] > t[0] or clock == 0.0
-        assert (t[1] - t[0]) * 0.002 >= 0.999 * fall * clock
+def test_a_level_ends_a_call_exactly_when_the_clock_resolves_its_fall(age, dt, fall, miss):
+    """For any age, length and fall to a level, the call ends there when it advanced by more than
+    100 round-offs of the model time per 0.002 of an interval of the fall, and not otherwise."""
+    sol = _ended(3630.0 + 20.0 * miss, dt, age, 3630.0 + 20.0 * (miss + fall))
+    needed, had = fall * 100.0 * np.spacing(1.0) * sol.t[1] / 0.002, sol.t[1] - sol.t[0]
+    if had == 0.0 or abs(had - needed) > 1e-6 * needed:
+        assert _passes_melt_level(sol, 3630.0, 20.0) is bool(had == 0.0 or had < needed)
 
 
 # The setting
