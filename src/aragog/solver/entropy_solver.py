@@ -7818,8 +7818,7 @@ class EntropySolver:
         compared with is a trapezoid. NaN without the tolerances of the call.
         """
         atol, rtol = getattr(self, '_call_tol', (float('nan'), float('nan')))
-        layer_atol = getattr(self, '_core_atol', None)
-        atol = atol if layer_atol is None else layer_atol
+        atol = atol if self._core_atol is None else self._core_atol
         tol_nodes = atol + rtol * np.abs(d_core[1:] - d_core[0])
         return float(np.sum(np.asarray(c_eff_vals)[1:] * tol_nodes))
 

@@ -1110,7 +1110,7 @@ def test_the_core_heat_tolerance_sums_the_node_tolerances():
 
     from aragog.solver import entropy_solver as es
 
-    s = SimpleNamespace(_call_tol=(1.0e-6, 1.0e-4))
+    s = SimpleNamespace(_call_tol=(1.0e-6, 1.0e-4), _core_atol=None)
     t_core = np.array([4000.0, 3999.0, 3990.0])
     c_eff = np.array([1.0e28, 2.0e27, 3.0e27])
     got = es.EntropySolver._core_heat_tolerance(s, t_core, c_eff)
@@ -1427,7 +1427,7 @@ def test_without_call_tolerances_the_scale_is_nan():
 
     t_core = np.array([4000.0, 3999.0])
     got = es.EntropySolver._core_heat_tolerance(
-        SimpleNamespace(), t_core, np.array([1.0e27, 1.0e27])
+        SimpleNamespace(_core_atol=None), t_core, np.array([1.0e27, 1.0e27])
     )
     assert np.isnan(got)
 
