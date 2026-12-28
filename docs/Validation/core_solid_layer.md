@@ -44,7 +44,7 @@ Each case says why the check exists, what it tests, how we know the right answer
 
 **What it tests.** A solid sphere of constant viscosity makes heat inside and loses it at its surface. The code gives the contrast at which its layer carries this heat, for Rayleigh numbers from $10^5$ to $3 \times 10^8$. The result is compared with the mean temperature of the sphere.
 
-**How we know the right answer.** Deguen et al. (2013)[^cite-deguen2013] computed the convection of such a sphere in 3 dimensions. The 8 points come from the vector data of their Fig. 11a, and 2 separate reads of the same figure agree with them to 1 %.
+**How we know the right answer.** Deguen et al. (2013)[^cite-deguen2013] computed the convection of such a sphere in 3 dimensions. The 8 points come from the vector data of their Fig. 11a, and a separate read of the same 8 points from the page image agrees with them to 0.1 %.
 
 **Why it matters.** The number 20 was chosen with this figure, so the height of the line is a calibration. Its slope over 3.5 powers of 10 is the test.
 

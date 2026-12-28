@@ -179,15 +179,11 @@ def test_the_critical_number_gives_the_temperature_of_a_heated_sphere(validation
     In their units (length r, temperature S r^2 / (6 kappa)) the heat made in the sphere needs
     the surface flux 2, so the excess is the contrast at which the layer carries the flux 2.
     """
-    ra, vector, read_1, read_2 = _columns(
-        _rows('deguen2013_fig11a'),
-        'Ra',
-        'mean_excess_vector',
-        'mean_excess_read1',
-        'mean_excess_read2',
+    ra, runs, ra_2, runs_2 = _columns(
+        _rows('deguen2013_fig11a'), 'Ra', 'mean_excess', 'Ra_read2', 'mean_excess_read2'
     )
-    assert np.nanmax(np.abs(read_1 / vector - 1.0)) < 0.01
-    assert np.nanmax(np.abs(read_2 / vector - 1.0)) < 0.01
+    np.testing.assert_allclose(ra_2, ra, rtol=0.003)
+    np.testing.assert_allclose(runs_2, runs, rtol=0.001)
 
     def excess(rayleigh, **kw):
         c = layer_coefficient(
@@ -197,10 +193,10 @@ def test_the_critical_number_gives_the_temperature_of_a_heated_sphere(validation
 
     law = excess(ra)
     np.testing.assert_allclose(law, (8.0 * RA_CRIT_SOLID / ra) ** 0.25, rtol=1e-12)
-    assert np.max(np.abs(vector / law - 1.0)) < 0.10
+    assert np.max(np.abs(runs / law - 1.0)) < 0.10
     # The critical number of a layer between rigid plates, 1,708, misses every point.
-    assert np.min(excess(ra, ra_crit=1708.0) / vector) > 2.5
-    slope = np.polyfit(np.log(ra), np.log(vector), 1)[0]
+    assert np.min(excess(ra, ra_crit=1708.0) / runs) > 2.5
+    slope = np.polyfit(np.log(ra), np.log(runs), 1)[0]
     assert slope == pytest.approx(-0.25, abs=0.02)
 
     def figure():
@@ -212,7 +208,7 @@ def test_the_critical_number_gives_the_temperature_of_a_heated_sphere(validation
         ax.plot(x, excess(x), label='layer with the critical number 20')
         ax.plot(x, 1.1 * excess(x), '--', lw=0.9, color='C2', label='limit of the test, 10 %')
         ax.plot(x, 0.9 * excess(x), '--', lw=0.9, color='C2')
-        ax.plot(ra, vector, 'D', color='C1', label='sphere, Deguen et al. (2013)')
+        ax.plot(ra, runs, 'D', color='C1', label='sphere, Deguen et al. (2013)')
         ax.set(
             xscale='log',
             yscale='log',

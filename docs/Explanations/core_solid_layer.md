@@ -69,7 +69,7 @@ The mantle flux has small jumps where the mean temperature of its layer passes a
 
 The layer has no heat capacity and adds no state, so a restart needs no extra data. The core temperature `T_core` stays the temperature below the layer, and `core_T_top` in the output is $T_s$.
 
-A frozen core cools slowly, by less than 1 K in a short call. The energy balance of the call needs this small change with many correct digits. In a call in which the layer acts, the solver therefore holds the core temperature to an absolute tolerance of $10^{-10}$ K.
+A frozen core cools slowly, by less than 1 K in a short call. The energy balance of the call needs this small change with many correct digits. With a law for the solid iron, the solver therefore holds the core temperature to an absolute tolerance of $10^{-10}$ K in every call. A run with a law therefore takes more solver steps, also while the core is liquid.
 
 Each evaluation checks the balance of the 2 layers to $10^{-8}$ and fails the call when the check does not hold.
 
