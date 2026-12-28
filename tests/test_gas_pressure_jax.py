@@ -23,8 +23,11 @@ pytestmark = [pytest.mark.smoke, pytest.mark.timeout(600), needs_eos]
 def rates(s):
     """The rates of the JAX path at the state of ``s``, checked against those of the NumPy path."""
     rhs, _, _ = _factory_rhs(s, None)
-    got = _physical(rhs, s._build_nondim_scales())(s._S0)
-    want = np.asarray(s._dSdt_single(0.0, s._S0))
+    state = s._S0.copy()
+    if s._core_bc == 'core_module':
+        state[-1] = 5000.0  # [K]; the start value, that of the lowest cell, gives a rate of 0
+    got = _physical(rhs, s._build_nondim_scales())(state)
+    want = np.asarray(s._dSdt_single(0.0, state))
     for part in (slice(s._n_stag), *range(s._n_stag, s._S0.size)):
         atol = 1e-13 * np.abs(want[part]).max()
         np.testing.assert_allclose(got[part], want[part], rtol=1e-10, atol=atol)
