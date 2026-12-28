@@ -84,7 +84,7 @@ Aragog reads the current planet boundary state from `hf_row`, runs its time step
 | `R_int` | Top-of-mantle radius [m] | `mesh.outer_radius`. |
 | `R_core` | CMB radius [m] | `mesh.inner_radius`; falls back to `core_frac * R_int`. |
 | `gravity` | Surface gravity [m s$^{-2}$] | `mesh.gravitational_acceleration` when `eos_method != 2`. |
-| `P_surf` | Atmospheric pressure [bar] | `mesh.surface_pressure` (converted to Pa). |
+| `P_surf` | Atmospheric pressure [bar] | `mesh.surface_pressure` (converted to Pa); with `interior_struct.zalmoxis.gas_pressure = "follow"` also [`mesh.gas_pressure_now`](pressure_eos.md#pressures-that-follow-the-atmosphere). |
 | `ini_entropy` | Initial entropy IC [J kg$^{-1}$ K$^{-1}$] | `set_initial_entropy()` on first call only. |
 | `core_density`, `core_heatcap` | Core thermal properties | Energy-balance core BC; not used with `core_bc = "core_module"` ([parameters](core_bc.md#parameters)). |
 

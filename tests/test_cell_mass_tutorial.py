@@ -17,7 +17,7 @@ def test_cell_mass_tutorial_blocks_run_and_match_page(capsys, tmp_path, monkeypa
     output block that follows it."""
     text = PAGE.read_text(encoding='utf-8')
     pairs = re.findall(r'```python\n(.*?)```\s*```text\n(.*?)```', text, flags=re.DOTALL)
-    assert len(pairs) == 5 == text.count('```python')
+    assert len(pairs) == 6 == text.count('```python')
     monkeypatch.chdir(tmp_path)
     ns: dict[str, object] = {'__name__': '__main__'}
     for code, shown in pairs:

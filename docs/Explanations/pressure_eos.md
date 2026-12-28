@@ -2,7 +2,7 @@
 
 Aragog uses a *static* pressure equation of state to fix the radial pressure, density, and gravity profile of the mantle mesh on which the entropy solve runs.
 This pressure EOS is distinct from the *thermodynamic* $(P, S)$ tables that supply $T$, $\rho$, $c_p$, $\alpha$ at each radial node during the entropy evolution; the thermodynamic layer is documented in [Phase transitions](phase_transitions.md).
-The pressure layer fixes $P(r)$, $\rho(r)$, $g(r)$ once at solver setup and is not re-evaluated each RHS call.
+The pressure layer fixes $P(r)$, $\rho(r)$, $g(r)$ at solver setup and at each structure update, and is not re-evaluated each RHS call.
 
 Two configurations are available, selected by `mesh.eos_method`:
 
@@ -118,6 +118,34 @@ Column 6 gives the silicate mass over the total mass of each layer. Aragog integ
 
 **Where this is checked.** [Radiogenic power when water leaves](../Validation/cell_mass.md#the-radiogenic-power-stays-when-water-leaves).
 
+### Pressures that follow the atmosphere
+
+What happens to the pressures of the file when the atmosphere grows before the next structure solve? With `mesh.gas_pressure_now` they follow the gas: every pressure moves by the change of the surface pressure.
+
+$$
+P(r) = P_\mathrm{file}(r) + P_\mathrm{now} - P_\mathrm{solve}
+$$
+
+Here $P_\mathrm{file}$ is the pressure in the file, $P_\mathrm{now}$ the surface pressure of now (`gas_pressure_now`, in Pa) and $P_\mathrm{solve}$ the surface pressure of the structure solve. The last line of the file gives the last one:
+
+```text
+# surface_pressure_Pa = 5538628029.869276
+```
+
+The change is the same at every depth. The pressure at a point is the weight of all that lies above it (Seager et al. (2007)[^cite-seager2007], Eqs. 1 and 2). More gas adds its weight on top, and the rock between the surface and the point stays the same.
+
+- The entropy of each cell stays, so the rock warms along its adiabat. The change brings no heat. The work on the rock is in the diagnostic [`step_dE_compression_J`](energy_diagnostics.md#state-heat-and-compression-terms), which is not part of the energy budget.
+- The radii, the densities and the masses of the cells stay those of the file until the next structure solve. A real mantle also shrinks a little. The formula leaves this out, so its error grows with depth.
+- No pressure falls below $P_\mathrm{now}$.
+- A core with [`core_bc = "core_module"`](core_bc.md) keeps the pressure of the structure solve.
+- A file without the last line keeps its pressures, and Aragog logs 1 warning. A last line with a value that is not a finite number of at least 0 stops the run with a `ValueError`.
+
+For example, gas that grows by 1 kbar (10⁸ Pa) warms molten rock at 3000 K by about 1.5 K, for $\alpha = 3\times10^{-5}$ K$^{-1}$, $\rho = 4000$ kg/m³ and $c_p = 1500$ J/(kg K).
+
+By default `gas_pressure_now` is not set, and the pressures are those of the file. PROTEUS sets it when `interior_struct.zalmoxis.gas_pressure = "follow"`.
+
+**Where this is checked.** [Mantle pressure under a changing atmosphere](../Validation/gas_pressure.md).
+
 ### Interpolation and validation
 
 Aragog interpolates pressure, density and gravity onto the basic-node radii using `scipy.interpolate.PchipInterpolator` (shape-preserving cubic).
@@ -174,3 +202,4 @@ The effective density of a cell is its mass over its volume between the final ba
 For a fuller treatment of when PALEOS-driven structures matter and how the standalone vs PROTEUS-coupled paths share the same numerical core, see [Standalone usage](../How-to/usage-paths.md) and [Coupling Aragog to PROTEUS](../How-to/proteus_coupling.md).
 
 [^cite-attia2026]: M. Attia, T. Lichtenberg, E. Jungová, M. Sastre, *[PALEOS: Multiphase equations of state and mass-radius relations for exoplanet interiors](https://doi.org/10.1051/0004-6361/202660790)*, Astronomy & Astrophysics, 713, A225, 2026. [arXiv:2605.03741](https://arxiv.org/abs/2605.03741).
+[^cite-seager2007]: S. Seager, M. Kuchner, C. A. Hier-Majumder, B. Militzer, *[Mass-radius relationships for solid exoplanets](https://doi.org/10.1086/521346)*, The Astrophysical Journal, 669, 1279-1297, 2007. [SciX](https://scixplorer.org/abs/2007ApJ...669.1279S/abstract).

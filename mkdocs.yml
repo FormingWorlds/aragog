@@ -87,6 +87,7 @@ nav:
   - Validation:
       - Overview: Validation/index.md
       - Mass of a cell: Validation/cell_mass.md
+      - Pressure of the atmosphere: Validation/gas_pressure.md
       - Core: Validation/core.md
       - Core alloy liquidus: Validation/core_alloy_liquidus.md
       - Tabulated core: Validation/core_tabulated.md

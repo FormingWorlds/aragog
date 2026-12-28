@@ -76,7 +76,7 @@ def test_the_gas_warms_and_cools_the_rock_along_its_adiabat(tmp_path, validation
             ax.plot(dP, slope * dP - base, '--', color='C1', label='linear law')
             ax.plot(x, marks, 'o', color='C2', label='solver')
         top.set_ylabel('change of T [K]')
-        low.set(xlabel='change of the surface pressure [kbar]', ylabel='minus linear law [K]')
+        low.set(xlabel='change of the surface pressure [kbar]', ylabel='difference [K]')
         fig.legend(*top.get_legend_handles_labels(), loc='lower center', ncol=3, frameon=False)
         fig.tight_layout(rect=(0.0, 0.07, 1.0, 1.0))
         return fig
