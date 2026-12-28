@@ -134,14 +134,16 @@ The cases above check the layer alone. The tests of this section run the whole s
 | `"constant"`, $10^{14}$ Pa s | $5 \times 10^{-8}$ | $1 \times 10^{-7}$ | $-2 \times 10^{-7}$ |
 | `"nishihara2023"` | $7 \times 10^{-8}$ | $1 \times 10^{-7}$ | $-2 \times 10^{-7}$ |
 
+The relative limit does not hold for a call that moves almost no heat. A core that starts at the temperature of the mantle loses 160 times less heat in 15 years than a core that starts 300 K above its melting point. The error is $9 \times 10^{-6}$ of this small heat. In joules it is 6 times smaller than the error of the hot core.
+
 **Restart.** PROTEUS builds a new solver at each resume. A call ends inside the 0.01 K in which the layer builds up. Then the same solver goes on, and a new solver starts from the saved state. Both solve the same equations from the same state, so they must be equal in every digit, and they are.
 
 **Two versions of the rates.** The solver can take its rates from JAX or from NumPy. The same freezing with both must give the same core temperature to $10^{-6}$ K and the same iron surface to 0.01 K.
 
 ??? info "Test details"
     - Reference: conservation of energy; the continuation without a restart; the NumPy version of the rates.
-    - Tolerance: 1e-6 relative for the energy of each call; bit equality for the restart; 1e-6 K in the core temperature and 0.01 K in the iron surface between NumPy and JAX.
-    - Test ids: in `tests/test_solid_layer_solver.py`, `test_a_short_call_over_the_melting_point_keeps_the_energy`, `test_a_restart_inside_the_ramp_repeats_the_rows` and `test_the_solver_without_jax_freezes_the_core_in_the_same_way`
+    - Tolerance: 1e-6 relative for the energy of each call, 2e-5 for the core that starts at the temperature of the mantle; bit equality for the restart; 1e-6 K in the core temperature and 0.01 K in the iron surface between NumPy and JAX.
+    - Test ids: in `tests/test_solid_layer_solver.py`, `test_a_short_call_over_the_melting_point_keeps_the_energy`, `test_a_core_that_starts_in_balance_with_the_mantle_keeps_the_energy`, `test_a_core_that_starts_far_above_its_melting_point_keeps_the_energy`, `test_a_restart_inside_the_ramp_repeats_the_rows` and `test_the_solver_without_jax_freezes_the_core_in_the_same_way`
     - Command: `pytest tests/test_solid_layer_solver.py -o "addopts="` (needs the test tables in `ARAGOG_TEST_EOS_DIR`)
 
 [^cite-christensen1985]: U. R. Christensen, *[Heat transport by variable viscosity convection II: pressure influence, non-Newtonian rheology and decaying heat sources](https://doi.org/10.1016/0031-9201(85)90051-2)*, Physics of the Earth and Planetary Interiors, 37, 183-205, 1985.

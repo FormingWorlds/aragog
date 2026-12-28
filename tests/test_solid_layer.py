@@ -200,6 +200,7 @@ def test_a_wrong_iron_surface_fails_the_call(law, monkeypatch):
 @example(law='constant', log_viscosity=0.0, above=0.0, contrast=2.0**-23, log_amplitude=0.0)
 @example(law='constant', log_viscosity=0.0, above=0.0, contrast=4.16e-11, log_amplitude=0.0)
 @example(law='constant', log_viscosity=0.0, above=1e-10, contrast=1e-10, log_amplitude=0.0)
+@example(law='constant', log_viscosity=0.0, above=-1.0, contrast=2e-6, log_amplitude=-3.0)
 def test_both_layers_carry_the_same_heat_at_any_state(
     law, log_viscosity, above, contrast, log_amplitude
 ):
@@ -319,28 +320,29 @@ def test_a_jump_of_the_mantle_flux_leaves_the_flux_continuous(law, step, contras
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('law', sorted(LAWS))
 @pytest.mark.parametrize('above', [-300.0, 0.5 * RAMP_WIDTH])
-def test_the_derivative_on_a_jump_is_that_of_the_iron(law, above):
+@pytest.mark.parametrize('step', [0.5, 0.97])
+def test_the_derivative_on_a_jump_is_that_of_the_iron(law, above, step):
     """While the iron surface stands at a phase boundary of the mantle layer, which is a fixed
     mean temperature of this layer, the derivatives of the flux equal central differences;
-    those of the mantle layer beside the jump differ by more than 5 %."""
+    those of the mantle layer beside the jump differ by more than 5 %. The iron surface then
+    follows only the mantle temperature, and it falls when this rises."""
     layer = SolidIronLayer(law, 130.0, LAWS[law])
     t_core, t_mantle = IRON.t_melt + above, IRON.t_melt + above - 556.0
     t_s = layer.surface_np(IRON, t_core, t_mantle, _mantle(t_mantle))[0]
-    boundary = 0.5 * (t_s + t_mantle) + 0.1 * (t_s - t_mantle)
+    boundary = 0.5 * (t_s + t_mantle) + 0.2 * (1.0 - step) * (t_s - t_mantle)
 
     @jax.jit
     def flux(t_core, t_mantle):
         smooth = _mantle(t_mantle, 7.4, jnp)
 
         def mantle_flux(t_s):
-            return smooth(t_s) * jnp.where(0.5 * (t_s + t_mantle) < boundary, 0.5, 1.0)
+            return smooth(t_s) * jnp.where(0.5 * (t_s + t_mantle) < boundary, step, 1.0)
 
         return layer.surface(IRON, t_core, t_mantle, mantle_flux)
 
     assert float(flux(t_core, t_mantle)[0]) == pytest.approx(2 * boundary - t_mantle, abs=1e-9)
-    slopes = [
-        float(d) for d in jax.jacfwd(lambda *t: flux(*t)[1], argnums=(0, 1))(t_core, t_mantle)
-    ]
+    of_surface, slopes = np.array(jax.jacfwd(flux, argnums=(0, 1))(t_core, t_mantle))
+    np.testing.assert_allclose(of_surface, [0.0, -1.0], atol=1e-12)
     h = 1e-6 if above > 0.0 else 1e-3
     central = [
         float(flux(t_core + h, t_mantle)[1] - flux(t_core - h, t_mantle)[1]) / (2.0 * h),
@@ -370,11 +372,13 @@ def test_the_flux_is_flat_from_its_largest_value_on():
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('law', sorted(LAWS))
 def test_a_mantle_that_takes_no_heat_leaves_the_iron_surface_at_the_core(law):
-    """Without a flux there is no contrast in the iron, on both paths."""
+    """Without a flux, or with one into the core, there is no contrast in the iron, on both
+    paths."""
     layer, t_core = SolidIronLayer(law, 130.0, LAWS[law]), IRON.t_melt - 50.0
-    assert layer.surface_np(IRON, t_core, t_core - 500.0, lambda t: 0.0) == (t_core, 0.0)
-    t_s, flux = _surface_jax(layer, t_core, t_core - 500.0, 0.0)
-    assert (float(t_s), float(flux)) == (t_core, 0.0)
+    for heat in (0.0, -5.0):
+        found = layer.surface(IRON, t_core, t_core - 500.0, lambda t: jnp.asarray(heat))
+        assert [float(v) for v in found] == [t_core, heat]
+        assert layer.surface_np(IRON, t_core, t_core - 500.0, lambda t: heat) == (t_core, heat)
 
 
 @pytest.mark.parametrize('law', sorted(LAWS))
