@@ -120,26 +120,35 @@ Column 6 gives the silicate mass over the total mass of each layer. Aragog integ
 
 ### Pressures that follow the atmosphere
 
-What happens to the pressure in the mantle when the atmosphere grows or escapes before the next structure solve? With `mesh.gas_pressure_now` the mantle follows the gas: Aragog adds the change of the surface pressure to the pressure at every depth.
+What happens to the pressure in the mantle when the atmosphere grows or escapes before the next structure solve?
 
-Let $P_\mathrm{file}(r)$ be the pressure at the radius $r$ in the structure file, $P_\mathrm{solve}$ the surface pressure of that structure solve, and $P_\mathrm{now}$ the current surface pressure (`gas_pressure_now`), all in Pa. When the last 2 differ, the mantle has
+More gas lies on top of the rock and adds its weight at every depth. With `mesh.gas_pressure_now` Aragog changes the pressure of the whole mantle and keeps the structure. Rock that is pressed at constant entropy gets warmer. The rule follows from the hydrostatic balance of Seager et al. (2007)[^cite-seager2007], Eqs. 1 and 2.
+
+Three pressures in Pa give the new pressure at the radius $r$:
+
+- $P_\mathrm{file}(r)$, the pressure in the structure file,
+- $P_\mathrm{solve}$, the surface pressure of that structure solve,
+- $P_\mathrm{now}$, the current surface pressure (`gas_pressure_now`).
+
+When $P_\mathrm{now}$ differs from $P_\mathrm{solve}$, the mantle has
 
 $$
 P(r) = \max\left(P_\mathrm{file}(r) + P_\mathrm{now} - P_\mathrm{solve},\; P_\mathrm{now}\right).
 $$
 
-When they are equal, the pressures are those of the file.
-
-The change is the same at every depth. The pressure at a point is the weight of all that lies above it (Seager et al. (2007)[^cite-seager2007], Eqs. 1 and 2). More gas adds its weight on top, and the rock between the surface and the point stays the same. Only a node that would fall below $P_\mathrm{now}$ takes $P_\mathrm{now}$ instead. This happens near the surface when the last row of the file has a pressure below $P_\mathrm{solve}$.
+Every node moves by the same amount, unless it would fall below $P_\mathrm{now}$: then it takes $P_\mathrm{now}$. This happens near the surface when the last row of the file has a pressure below $P_\mathrm{solve}$. When the 2 surface pressures are equal, the pressures are those of the file.
 
 For example, gas that grows by 1 kbar (10⁸ Pa) warms molten rock at 3000 K by about 1.5 K. This holds for a thermal expansivity $\alpha = 3\times10^{-5}$ K$^{-1}$, a density $\rho = 4000$ kg/m³ and a heat capacity $c_p = 1500$ J/(kg K).
 
-The formula has 4 limits:
+#### What stays fixed when the pressure changes
 
-- The radii, the densities and the masses of the cells stay those of the file until the next structure solve. A real mantle also shrinks a little. The formula leaves this out, so its error grows with depth.
-- The entropy of each cell stays, so the rock warms along its adiabat and receives no heat. The enthalpy that the pressure adds, about $\Delta P/\rho$ per kg, is in the diagnostic [`step_dE_compression_J`](energy_diagnostics.md#state-heat-and-compression-terms), which is not part of the energy budget.
-- A core with [`core_bc = "core_module"`](core_bc.md) keeps the pressure of the structure solve. With `"energy_balance"` the core has the temperature of the lowest mantle node, so it warms with the rock.
-- The entropy tables must reach the new pressures. A change that takes a node above the end of a table stops the run with a `ValueError`. A node below the first pressure of a table gets the values at that pressure. For tables that start at 1 bar this changes the temperature by less than 0.002 K.
+- **Structure.** The radii, the densities and the masses of the cells stay those of the file until the next structure solve. A real mantle also shrinks a little. The formula leaves this out, so its error grows with depth.
+- **Heat.** The entropy of each cell stays, so the rock warms along its adiabat and receives no heat. The enthalpy that the pressure adds, about $\Delta P/\rho$ per kg, is in the diagnostic [`step_dE_compression_J`](energy_diagnostics.md#state-heat-and-compression-terms), which is not part of the energy budget.
+- **Core.** A core with [`core_bc = "core_module"`](core_bc.md) keeps the pressure of the structure solve. With `"energy_balance"` the core has the temperature of the lowest mantle node, so it warms with the rock.
+
+#### Which pressures the tables must reach
+
+With `gas_pressure_now` set, every node must stay at or below the end of each entropy table and of both melting curves. Otherwise Aragog stops with a `ValueError`. A node below the first pressure of a table gets the values at that pressure. In tables from 1 bar, as PROTEUS writes them, this changes the temperature by about 0.01 K at most for rock below 4500 K.
 
 By default `gas_pressure_now` is not set, and the pressures are those of the file. PROTEUS sets it when `interior_struct.zalmoxis.gas_pressure = "follow"`. The [structure file format](../Reference/data.md#external-mesh-file-eos_method-2) shows how the file records $P_\mathrm{solve}$.
 
