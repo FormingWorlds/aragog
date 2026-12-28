@@ -261,11 +261,23 @@ def test_a_state_just_above_a_level_stands_for_it_and_is_passed(shared_eos):
     assert s.get_state().cmb_melt_level == 24 / 32
 
 
-def _hot_lowest_cell(eos, age, start, others, levels, cap):
+def _hot_lowest_cell(
+    eos,
+    age,
+    start,
+    others,
+    levels,
+    cap,
+    core='energy_balance',
+    method='cvode',
+    length=0.01,
+    floor=0.0,
+):
     """Solver of a convecting mantle at ``age`` [yr] whose lowest cell is hotter than the others:
-    it falls through several levels within 1e-3 yr. The surface loses 3e5 W/m2 for 0.01 yr."""
-    s = _build('energy_balance', eos, solver_method='cvode', n_nodes=8, end_time=age + 0.01)
+    it falls through several levels within 1e-3 yr. The surface loses 3e5 W/m2 for ``length`` [yr]."""
+    s = _build(core, eos, solver_method=method, n_nodes=8, end_time=age + length)
     s.parameters.solver.start_time = age
+    s.parameters.energy.eos_floor_margin = floor
     bc = s.parameters.boundary_conditions
     bc.outer_boundary_condition, bc.outer_boundary_value = 4, 3.0e5
     s.parameters.energy.cmb_transition_levels = levels
@@ -329,6 +341,48 @@ def test_a_level_never_ends_a_call_that_the_clock_cannot_resolve(
         assert out.cmb_melt_level == level and out.dt_actual < plain_out.dt_actual
         heat = out.step_dE_F_int_J + out.step_dE_F_cmb_J
         assert out.step_dE_state_heat_J == pytest.approx(heat, rel=0.01)
+
+
+@pytest.mark.parametrize(
+    ('method', 'start', 'others', 'cap', 'length', 'floor'),
+    [
+        ('cvode', 0.78136, 0.69, 0.05, 1.2e-4, 5.0),  # with the EOS floor [J/kg/K] armed
+        ('radau', 0.78135, 0.74, None, 4.0e-5, 0.0),  # stops before the band of the level
+    ],
+)
+def test_a_level_at_the_call_start_does_not_hold_the_call_there(
+    shared_eos, method, start, others, cap, length, floor
+):
+    """At 4.5 Gyr the cell meets the level in no time that the clock resolves. The call then
+    advances to the state of the call without levels, also with the EOS floor armed and when the
+    integrator returns the start state."""
+    calls = []
+    for levels in (32, 0):
+        s = _hot_lowest_cell(
+            shared_eos, 4.5e9, start, others, levels, cap, 'quasi_steady', method, length, floor
+        )
+        s.solve()
+        calls.append((s.solution, s.get_state()))
+    (sol, out), (plain, plain_out) = calls
+    assert out.status == plain_out.status == 0 and np.isnan(out.cmb_melt_level)
+    assert out.dt_actual == pytest.approx(length, rel=0.02)
+    np.testing.assert_array_equal(sol.t, plain.t)
+    np.testing.assert_array_equal(sol.y, plain.y)
+
+
+@pytest.mark.parametrize(('start', 'n', 'level'), [(0.08, 32, 2 / 32), (0.034, 200, 6 / 200)])
+def test_a_cap_on_the_edge_of_the_band_gives_each_level_1_state(shared_eos, start, n, level):
+    """A cap exactly 0.002 of an interval above a level names the level or leaves it to the next
+    call, whatever the round-off of the 2 comparisons: 1 of the 2 calls names it, never both."""
+    s, S_sol, S_liq, _ = _cooling_mantle(shared_eos, start, 60.0, levels=n, method='radau')
+    s.parameters.energy.entropy_step_cap = (start - level - 0.002 / n) * (S_liq - S_sol)
+    s.solve()
+    first = s.get_state()
+    assert (first.S_final[0] - S_sol) / (S_liq - S_sol) * n == pytest.approx(level * n + 0.002)
+    s.parameters.energy.entropy_step_cap = None
+    s.set_initial_entropy(first.S_final)
+    s.solve()
+    assert [first.cmb_melt_level, s.get_state().cmb_melt_level].count(level) == 1
 
 
 @pytest.mark.parametrize('method', ['radau', 'bdf'])
