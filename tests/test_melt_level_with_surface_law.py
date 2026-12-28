@@ -14,7 +14,10 @@ import numpy as np
 import pytest
 from scipy.constants import Julian_year, sigma
 
+from aragog.solver.entropy_solver import CMBLedgerMissError
+
 from .conftest import entropy_eos_copy, needs_cvode, needs_eos
+from .test_cmb_transition_levels_solve import _hot_lowest_cell
 from .test_entropy_solver_core_module_smoke import CORE_MODULE_PARAMS, _build
 
 pytestmark = [pytest.mark.smoke, pytest.mark.timeout(300), needs_eos, needs_cvode]
@@ -127,6 +130,18 @@ def test_the_first_of_the_level_and_the_surface_limit_ends_the_call(
     else:
         assert np.isnan(out.cmb_melt_level) and 25 / LEVELS < mantle.melt() < 0.80
         assert change == pytest.approx(limit, abs=0.01)
+
+
+def test_a_surface_limit_judges_no_call_that_a_level_ended_in_no_time(shared_eos):
+    """At 300 Myr the lowest cell falls to the level in no time that the clock resolves. The level
+    is then passed before the limit on the surface temperature judges the call, so the call ends
+    as it does without levels: the check of the core heat refuses it."""
+    s = _hot_lowest_cell(shared_eos, 3.0e8, 0.78136, 0.70, LEVELS, None)
+    s.parameters.energy.surface_temperature_step_cap = 500.0
+    s.parameters.solver.end_time = 3.0e8 + 1.0e-3
+    with pytest.raises(CMBLedgerMissError):
+        s.solve()
+    assert s.solution is None
 
 
 @pytest.mark.physics_invariant
