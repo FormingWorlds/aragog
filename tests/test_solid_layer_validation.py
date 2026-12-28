@@ -98,8 +98,9 @@ def _stress_of_law(rate, temperature):
 def test_the_creep_law_meets_the_measured_steps_of_iron(validation_plot):
     """Nishihara et al. (2023), Table 1 above 800 K (23 steps) and Fig. 7a (22 markers).
 
-    The rates are normalised to 17 GPa with the activation volume of the paper and the stresses
-    carry 1 factor per run, as in the paper.
+    The rates are normalised to 17 GPa with the activation volume of the paper. The markers carry
+    the stress factors that the authors gave each run. The factors of the table are a fit of the
+    law to these steps, so they measure the scatter within a run, and the figure the law.
     """
     rows = _rows('nishihara2023_table1')
     pressure, temperature, rate, factor = _columns(
@@ -113,10 +114,14 @@ def test_the_creep_law_meets_the_measured_steps_of_iron(validation_plot):
     ratio = stress / _stress_of_law(rate, temperature)
     assert abs(np.median(ratio) - 1.0) <= 0.05
     assert ratio.min() > 0.75 and ratio.max() < 1.25
+    assert abs(np.median(ratio / factor) - 1.0) <= 0.05  # as measured, without a factor
 
     fig_t, fig_s, fig_rate = _columns(
         _rows('nishihara2023_fig7a'), 'temperature_K', 'stress_GPa', 'strain_rate_per_s'
     )
+    marker = fig_s / _stress_of_law(fig_rate, fig_t)
+    assert abs(np.median(marker) - 1.0) <= 0.05
+    assert marker.min() > 0.75 and marker.max() < 1.25
     # each step at 823 and 873 K has its marker in the figure, which holds the factor of its run
     miss = np.abs(np.log([stress / fig_s[:, None], rate / fig_rate[:, None]]))
     miss[:, fig_t[:, None] != temperature] = np.inf
@@ -142,10 +147,10 @@ def test_the_creep_law_meets_the_measured_steps_of_iron(validation_plot):
         fig, ax = plt.subplots(figsize=(6.4, 5.4))
         colours = plt.rcParams['axes.prop_cycle'].by_key()['color']
         x = np.array([0.15, 1.6])  # a power law is straight here
-        for t, marker, colour in zip((873.0, 848.0, 823.0), 'sD^', colours[1:4]):
+        for t, symbol, colour in zip((873.0, 848.0, 823.0), 'sD^', colours[1:4]):
             here = temperature == t
             ax.plot(x, creep_rate(x * 1e9, t, T_MELT_17), color=colour, label=f'law, {t:.0f} K')
-            ax.plot(stress[here], rate[here], marker, color=colour, label=f'step, {t:.0f} K')
+            ax.plot(stress[here], rate[here], symbol, color=colour, label=f'step, {t:.0f} K')
         ax.plot(fig_s, fig_rate, 'o', ms=11, mfc='none', label='marker of Fig. 7a')
         ax.lines[-1].set_color(plt.rcParams['text.color'])
         ax.set(xscale='log', yscale='log')
@@ -196,8 +201,8 @@ def test_the_critical_number_gives_the_temperature_of_a_heated_sphere(validation
     assert np.max(np.abs(runs / law - 1.0)) < 0.10
     # The critical number of a layer between rigid plates, 1,708, misses every point.
     assert np.min(excess(ra, ra_crit=1708.0) / runs) > 2.5
-    slope = np.polyfit(np.log(ra), np.log(runs), 1)[0]
-    assert slope == pytest.approx(-0.25, abs=0.02)
+    slope, slope_law = np.polyfit(np.log(ra), np.log(np.c_[runs, law]), 1)[0]
+    assert slope_law == pytest.approx(slope, abs=0.02)
 
     def figure():
         """The 8 points of the figure, the law and the limit of 10 %."""
@@ -229,11 +234,8 @@ def test_the_iron_surface_meets_the_exact_solution_of_two_layers(validation_plot
     t_core = 11490.0
     t_mantle = t_core - CONTRAST
 
-    def mantle_flux(t_s):
-        return a * jnp.maximum(t_s - t_mantle, 0.0) ** (4.0 / 3.0)
-
-    def mantle_flux_np(t_s):
-        return a * max(t_s - t_mantle, 0.0) ** (4.0 / 3.0)
+    def mantle_flux(t_s, xp=jnp):
+        return a * xp.maximum(t_s - t_mantle, 0.0) ** (4.0 / 3.0)
 
     viscosity = np.concatenate([[1.0], 10.0 ** np.arange(2.0, 31.0, 2.0)])
     exact, code, code_jax, flux = [], [], [], []
@@ -243,7 +245,7 @@ def test_the_iron_surface_meets_the_exact_solution_of_two_layers(validation_plot
         p = layer.properties(budget)
         c = 130.0 * (p.buoyancy / (20.0 * p.diffusivity * eta)) ** (1.0 / 3.0)
         exact.append(CONTRAST / (1.0 + float(c / a) ** 0.75))
-        t_np, q_np = layer.surface_np(p, t_core, t_mantle, mantle_flux_np)
+        t_np, q_np = layer.surface_np(p, t_core, t_mantle, lambda t: mantle_flux(t, np))
         t_jax, q_jax = layer.surface(p, jnp.float64(t_core), t_mantle, mantle_flux)
         code.append(t_core - t_np)
         code_jax.append(t_core - float(t_jax))

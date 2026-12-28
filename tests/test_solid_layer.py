@@ -14,6 +14,8 @@ import pytest
 pytest.importorskip('hypothesis')
 from hypothesis import example, given, settings  # noqa: E402
 from hypothesis import strategies as st  # noqa: E402
+from scipy.constants import G  # noqa: E402
+from scipy.integrate import quad  # noqa: E402
 
 from aragog.core.module import CoreModule, build_core_module_budget  # noqa: E402
 from aragog.core.solid_layer import (  # noqa: E402
@@ -22,6 +24,7 @@ from aragog.core.solid_layer import (  # noqa: E402
     SolidIronLayer,
     check_solid_creep,
 )
+from tests.conftest import PALEOS_CUT, write_core  # noqa: E402
 from tests.test_solid_layer_validation import CORE, P_CMB, R_CMB  # noqa: E402
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(120)]
@@ -121,11 +124,68 @@ def test_a_core_with_other_structure_refuses_the_layer(other):
     assert build(**other).solid_layer is None
 
 
+def test_a_tabulated_core_refuses_the_layer(tmp_path):
+    """The expansivity of the layer comes from an analytic adiabat, so a core from a table is
+    refused with the layer and builds without it."""
+    profile, _ = write_core(tmp_path / 'core.npz')
+    tables = dict(core_liquid_table=str(PALEOS_CUT), core_profile_file=str(profile))
+
+    def build(law):
+        params = tables | dict(profile_source='paleos', k_core=130.0, solid_creep=law)
+        return build_core_module_budget(params, r_cmb=3.48e6, p_cmb_fallback=136e9)
+
+    with pytest.raises(ValueError, match='solid iron layer needs a well-mixed core'):
+        build('nishihara2023')
+    assert build('none').tabulated
+
+
 def test_a_core_under_a_heat_flow_from_outside_refuses_the_layer():
     """``CoreModule`` takes the CMB heat flow as input, so a layer would have no effect."""
     with pytest.raises(ValueError, match='solid iron layer needs the solver'):
         CoreModule(_build(k_core=130.0, solid_creep='nishihara2023'), t_cmb=11000.0)
     assert CoreModule(_build(k_core=130.0), t_cmb=11000.0).t_cmb == pytest.approx(11000.0)
+
+
+@pytest.mark.physics_invariant
+def test_the_layer_takes_the_properties_of_the_iron_at_the_boundary():
+    """``alpha rho g`` and the diffusivity against the mass integral of the Gaussian density and
+    the expansivity ``0.37 rho c_p / (P + 21 GPa)`` of the adiabat ``T ~ (P + 21 GPa)^0.37``."""
+    budget = _build(k_core=130.0, solid_creep='nishihara2023')
+    found = budget.solid_layer.properties(budget)
+
+    def density(r):
+        return CORE['rho_cen'] * np.exp(-((r / CORE['length_scale']) ** 2))
+
+    mass = quad(lambda r: 4.0 * np.pi * r**2 * density(r), 0.0, R_CMB, epsrel=1e-12)[0]
+    rho, gravity = density(R_CMB), G * mass / R_CMB**2
+    expansivity = 0.37 * rho * CORE['c_p'] / (P_CMB + 21e9)
+    assert found.buoyancy == pytest.approx(expansivity * rho * gravity, rel=1e-4)
+    assert found.diffusivity == pytest.approx(130.0 / (rho * CORE['c_p']), rel=1e-6)
+    assert found.t_melt == pytest.approx(11500.0)
+    np.testing.assert_allclose([v for v in found], [v for v in IRON], rtol=0.01)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('law', sorted(LAWS))
+def test_a_wrong_iron_surface_fails_the_call(law, monkeypatch):
+    """A root search that ends away from the balance gives NaN in JAX and an error in NumPy, not
+    a flux that the iron and the mantle do not share."""
+    layer = SolidIronLayer(law, 130.0, LAWS[law])
+    t_core, t_mantle = IRON.t_melt - 10.0, IRON.t_melt - 566.0
+    t_s, flux = layer.surface_np(IRON, t_core, t_mantle, _mantle(t_mantle))
+    wrong = {'miss': 0.0}
+
+    def root(*args, **kwargs):
+        return t_core - t_s + wrong['miss']
+
+    monkeypatch.setattr(jax.lax, 'custom_root', root)
+    monkeypatch.setattr('scipy.optimize.brentq', root)
+    found = layer.surface(IRON, t_core, t_mantle, _mantle(t_mantle, xp=jnp))[1]
+    assert float(found) == pytest.approx(flux, rel=1e-9)
+    wrong['miss'] = 1e-3  # [K]
+    assert np.isnan(layer.surface(IRON, t_core, t_mantle, _mantle(t_mantle, xp=jnp))[1])
+    with pytest.raises(ValueError, match='do not carry the same flux'):
+        layer.surface_np(IRON, t_core, t_mantle, _mantle(t_mantle))
 
 
 @pytest.mark.physics_invariant

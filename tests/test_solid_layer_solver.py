@@ -159,6 +159,7 @@ def test_a_short_call_over_the_melting_point_keeps_the_energy(planet, law, above
     out, t_core = s.get_state(), s._solution.y[s._n_stag + 1]
     assert out.dt_actual == pytest.approx(end)
     assert abs(_energy_miss(s, out, q_core)) < 1e-6
+    assert s._core_tol == (None if law == 'none' else (1e-10, pytest.approx(above)))
     ramp_top = planet.t_melt + RAMP_WIDTH
     if q_core:
         assert t_core[0] < planet.t_melt and t_core[-1] > ramp_top
@@ -196,6 +197,16 @@ def test_a_core_that_starts_in_balance_with_the_mantle_keeps_the_energy(planet):
     assert abs(_energy_miss(s, out)) < 2e-5
     assert planet.t_melt < s._solution.y[s._n_stag + 1, -1] < planet.t_melt + 0.2 * RAMP_WIDTH
     assert out.core_T_top < planet.t_melt - 100.0
+
+
+def test_a_retry_loosens_the_tolerance_of_the_core_too(planet):
+    """The factor of a repeated call acts on the tolerance of the core temperature as on that of
+    the entropies, so this tolerance cannot stop every repeat."""
+    s = planet.solver('constant', planet.t_melt + 300.0, end=1.0)
+    s._atol_sf = 5.0
+    s.solve()
+    assert s._core_tol == (pytest.approx(5e-10), 0.0)
+    assert s.get_state().dt_actual == pytest.approx(1.0)
 
 
 def test_a_solver_without_the_layer_forgets_its_iron_surface(planet):
