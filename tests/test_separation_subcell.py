@@ -209,34 +209,46 @@ def test_a_column_without_a_front_keeps_the_values_of_its_faces(crystals, size, 
         assert np.all(above[:-1] == 1.0) and np.all(below == 1.0)
 
 
+def _wave_growth(crystals, step, profile=True):
+    """Growth rate of a small wave of period 3 on a layer with the fraction ``crystals`` under a
+    liquidus that rises by the share ``step`` of the melting interval per cell. The flux is
+    quadratic with a peak at half melt, from the profile inside the cells or from their means.
+    The rate projects the influx from above minus the loss below onto the middle period."""
+    radii = np.arange(10.0)
+    wave = np.tile([1.0, 0.0, -1.0], 3)
+    amplitude = 1e-4 * crystals
+    melt = 1.0 - crystals - amplitude * wave
+    line = _boundaries(radii, lambda r: 3000.0 + step * GAP * r)
+    entropy = line(radii[:-1] + 0.5)[1] - GAP * (1.0 - melt)
+    faces, places = face_melt_fractions(melt, entropy, line, radii)
+    if not profile:
+        faces, places = (melt[:-1], melt[1:]), ()
+    flux = face_flux(lambda x, place=None: x * (1.0 - x), *faces, np.full(8, 0.5), *places)
+    return wave[3:6] @ np.diff(flux)[2:5] / (2 * amplitude)
+
+
 @pytest.mark.unit
 @pytest.mark.physics_invariant
 def test_dilute_crystals_damp_a_three_cell_disturbance():
     """Crystals sink in a layer with 0.12 % crystals and a liquidus that rises by 1 J/kg/K
     per cell. For the quadratic flux, the cell means damp a wave of period 3. Moving the
     liquidus to a front in this layer can make the same wave grow."""
-    radii = np.arange(10.0)
-    wave = np.tile([1.0, 0.0, -1.0], 3)
-    amplitude = 1e-7
-    crystals = 0.0012 + amplitude * wave
-    melt = 1.0 - crystals
-    line = _boundaries(radii, lambda r: 3000.0 + r)
-    entropy = line(radii[:-1] + 0.5)[1] - GAP * crystals
-    peak = np.full(8, 0.5)
+    means = _wave_growth(0.0012, 1.0 / GAP, profile=False)
+    assert means == pytest.approx(-1.5 * (1 - 2 * 0.0012), abs=1e-6)
+    assert _wave_growth(0.0012, 1.0 / GAP) < 0.0
 
-    def law(x, place=None):
-        """Use a unit quadratic flux with a peak at half melt."""
-        return x * (1.0 - x)
 
-    def growth(flux):
-        """Project the influx from above minus the loss below onto the middle period."""
-        return wave[3:6] @ np.diff(flux)[2:5] / (2 * amplitude)
-
-    means = face_flux(law, melt[:-1], melt[1:], peak)
-    faces, places = face_melt_fractions(melt, entropy, line, radii)
-    profile = face_flux(law, *faces, peak, *places)
-    assert growth(means) == pytest.approx(-1.5 * (1 - 2 * 0.0012), abs=1e-6)
-    assert growth(profile) < 0.0
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('crystals', [0.02, 0.05, 0.1])
+def test_a_wave_grows_where_the_liquidus_rises_by_half_the_crystals_per_cell(crystals):
+    """The front of a layer without a bed moves by the change of its crystals over their mean.
+    With the full weight a wave of period 3 keeps its size where the liquidus rises by half of
+    the crystal fraction, in units of the melting interval per cell. It fades on a smaller
+    rise and grows on a larger one. Below the ramp it also fades on a rise 5 times as large."""
+    assert _wave_growth(crystals, 0.45 * crystals) < -0.02
+    assert _wave_growth(crystals, 0.55 * crystals) > 0.02
+    assert _wave_growth(0.01, 2.5 * crystals) < -0.9
 
 
 @pytest.mark.unit
