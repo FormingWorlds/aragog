@@ -63,7 +63,6 @@ from aragog.config.phases import (
     check_viscosity_ceiling,
 )
 from aragog.config.solver import check_eos_domain_mode, check_eos_domain_tolerance
-from aragog.core.solid_layer import RAMP_WIDTH
 from aragog.eos.domain import EOSDomainError
 from aragog.eos.entropy import EntropyEOS
 from aragog.eos.entropy_phase import EntropyPhaseEvaluator
@@ -605,7 +604,7 @@ _ROOT_TIME_RTOL = 100.0 * np.finfo(float).eps
 # Upper limits of rtol and of the physical atol in rate-cap segments that start sub-solidus.
 _SUBSOLIDUS_RTOL = 1.0e-9
 _SUBSOLIDUS_ATOL = 1.0e-8
-_SOLID_CORE_ATOL = 1.0e-10  # atol [K] of T_core in a call in which a solid iron layer acts
+_SOLID_CORE_ATOL = 1.0e-10  # atol [K] of T_core with a solid iron layer
 
 
 def _subsolidus(S: npt.NDArray, S_sol: npt.NDArray) -> bool:
@@ -2080,7 +2079,8 @@ class EntropySolver:
     keep_energy_trace: bool = False
     # Temperature [K] of the iron surface at the last CMB flux; NaN without a solid iron layer.
     _core_T_top: float = math.nan
-    _core_atol: float | None = None  # atol [K] of T_core in a call in which this layer acts
+    # With a solid iron layer: atol [K] of T_core, and T_core at the start as the solver holds it.
+    _core_tol: tuple[float, float] | None = None
     _batch_powers_calls: int = 0
 
     def _sync_top_node(self) -> None:
@@ -5258,31 +5258,35 @@ class EntropySolver:
 
         budget = self._core_module_budget
         if budget.solid_layer is None:
+            self._core_T_top = math.nan
             return mantle_flux(t_hot)
         self._core_T_top, flux = budget.solid_layer.surface_np(
             budget.solid_layer.properties(budget), t_hot, t_m, mantle_flux
         )
         return flux
 
-    def _solid_layer_call(self, y, start_time, end_time) -> tuple[bool, float | None]:
-        """Whether a solid iron layer can act in the call, and the melting point [K] of the core
-        at the CMB if the layer can form or go in it, else None.
+    def _solid_layer(self):
+        """The solid iron layer of the core module, None without one."""
+        return self._core_module_budget.solid_layer if self._core_bc == 'core_module' else None
 
-        The core then cools slowly, or its flux changes while T_core moves by 0.01 K. For a heat
-        flow through the CMB that meets the heat of the core to 1e-6 also in such a call, T_core
-        gets the tolerance ``_SOLID_CORE_ATOL``, and near the melting point it is integrated as
-        its distance to it. Twice the change at the rate of the start state ``y`` bounds the
-        reach of the call; a wrong guess changes the tolerance only.
+    def _core_reference(self, y, start_time, end_time) -> float | None:
+        """Melting point [K] of the core at the CMB if a solid iron layer can form or go in the
+        call, else None.
+
+        The CMB flux then changes while T_core moves by 0.01 K. T_core is integrated as its
+        distance to this point, so that the error control is tightest there, and with the
+        tolerance ``_SOLID_CORE_ATOL``: the heat through the CMB meets the heat of the core to
+        1e-6. Twice the change at the rate of the start state ``y`` bounds the reach of the
+        call; a wrong guess only makes the error control of T_core looser.
         """
-        budget = getattr(self, '_core_module_budget', None)
-        if self._core_bc != 'core_module' or budget.solid_layer is None:
-            return False, None
+        layer = self._solid_layer()
+        if layer is None:
+            return None
         row = self._n_stag + 1
         rate = float(self._dSdt_single(start_time, y)[row])
-        reach = sorted((y[row], y[row] + 2.0 * rate * (end_time - start_time)))
-        t_melt = float(budget.t_freeze)
-        acts = reach[0] < t_melt + RAMP_WIDTH
-        return acts, t_melt if acts and reach[1] > t_melt else None
+        low, high = sorted((y[row], y[row] + 2.0 * rate * (end_time - start_time)))
+        t_melt = float(self._core_module_budget.t_freeze)
+        return t_melt if high > t_melt and layer.weight(low, t_melt, np) > 0.0 else None
 
     def _cmb_closure_cp(self) -> float:
         """Effective heat capacity ``T (dS/dT)_P`` [J/kg/K] of the CMB basic node.
@@ -6776,7 +6780,7 @@ class EntropySolver:
         atol_sf_external = float(getattr(self, '_atol_sf', 1.0))
         atol = atol_base * atol_scale * atol_sf_external
         self._lid_call_tol = (float(atol), float(rtol))
-        self._call_tol = (atol, rtol)  # physical per-slot tolerances, for the core heat scale
+        self._call_tol = (atol, rtol)  # physical per-slot tolerances, for the CMB ledger
 
         logger.info(
             'EntropySolver: integrating from %.2e to %.2e yr '
@@ -6801,8 +6805,9 @@ class EntropySolver:
         # scaling, consumed by both the scipy/CVODE wrapper here and
         # the JAX factory. ``__post_init__`` enforces the contract
         # ``rhs_scale = t_ref / state_scale``.
-        layer_acts, t_melt = self._solid_layer_call(y_start, start_time, end_time)
-        scales = self._build_nondim_scales(core_reference=t_melt)
+        scales = self._build_nondim_scales(
+            core_reference=self._core_reference(y_start, start_time, end_time)
+        )
         _offset = scales.state_offset
         S_ref = self._S_ref
         t_ref = scales.t_ref
@@ -6826,9 +6831,10 @@ class EntropySolver:
         # suppressing the entropy cooling rate enough to prevent
         # solidification.
         atol_nd = atol / _state_scale
-        self._core_atol = _SOLID_CORE_ATOL if layer_acts else None
-        if layer_acts:
+        self._core_tol = None
+        if self._solid_layer() is not None:
             atol_nd[n_s + 1] = _SOLID_CORE_ATOL / _state_scale[n_s + 1]
+            self._core_tol = (_SOLID_CORE_ATOL, float(y_start[n_s + 1] - _offset[n_s + 1]))
 
         def _rhs_nondim(t_nd, y_nd):
             """Nondim wrapper: scale state to physical, call physics, scale RHS back."""
@@ -7811,15 +7817,16 @@ class EntropySolver:
     def _core_heat_tolerance(self, d_core, c_eff_vals) -> float:
         """Error scale [J] of the core heat change of a call from the T_core error control.
 
-        T_core is integrated as its change within the call, so each node allows ``atol + rtol
-        |T - T_0|`` [K], from the changes ``d_core`` [K] of T_core along the call; the scale sums
-        that times C_eff over the nodes after the start. It is a
-        diagnostic, not a limit: CVODE controls a norm over all states, and the CMB heat it is
-        compared with is a trapezoid. NaN without the tolerances of the call.
+        T_core is integrated as its distance to a reference, the start value T_0 or the melting
+        point of the core (``_core_reference``), so each node allows ``atol + rtol |T - T_ref|``
+        [K], from the changes ``d_core`` [K] of T_core along the call; the scale sums that times
+        C_eff over the nodes after the start. It is a diagnostic, not a limit: CVODE controls a
+        norm over all states, and the CMB heat it is compared with is a trapezoid. NaN without
+        the tolerances of the call.
         """
         atol, rtol = getattr(self, '_call_tol', (float('nan'), float('nan')))
-        atol = atol if self._core_atol is None else self._core_atol
-        tol_nodes = atol + rtol * np.abs(d_core[1:] - d_core[0])
+        atol, start = self._core_tol or (atol, 0.0)
+        tol_nodes = atol + rtol * np.abs(d_core[1:] - d_core[0] + start)
         return float(np.sum(np.asarray(c_eff_vals)[1:] * tol_nodes))
 
     def _stag_entropy(self, y_col: npt.NDArray) -> npt.NDArray:
