@@ -8,24 +8,24 @@ Validation here means that we run the code on a case where we know the right ans
 
 If this part were wrong, a frozen core would cool at the wrong rate. The mantle above it would then freeze too early or too late.
 
-Each case says why the check exists, what it tests, how we know the right answer and why it matters. Then it shows a plot or a table, and the test details.
+Each case says why the check exists, what it tests, how we know the right answer and why it matters. Then it shows a plot and the test details. The last section checks the solver with the layer in it.
 
-**Known limit.** No case tests the creep law at the pressure of a large core, near 1000 GPa: we know no measurement there. No case tests convection with the stress exponent 4 of the creep law; the runs below have the exponents 1 and 3.
+**Known limit.** No case tests the creep law at the pressure of a large core, near 1000 GPa: we know no measurement there. No case tests convection with the stress exponent 4 of the creep law, because we know no such run; the runs below have the exponents 1 and 3.
 
 ## The creep law against the measured steps
 
 **Why this check exists.** A wrong constant or a wrong unit in the creep law would change the viscosity of the iron by orders of magnitude, and no conservation check would see it.
 
-**What it tests.** The creep law gives the rate at which solid iron deforms under a stress. Nishihara et al. (2023)[^cite-nishihara2023] squeezed iron at a set rate and measured the stress, in 23 steps between 823 and 873 K. The test asks the code for the stress at each of these rates and temperatures, and compares it with the measured stress. A second plot shows how far the iron of a planet is from the measurements.
+**What it tests.** The creep law gives the rate at which solid iron deforms under a stress. Nishihara et al. (2023)[^cite-nishihara2023] squeezed iron at a set rate and measured the stress, in 23 steps between 823 and 873 K. The test asks the code for the stress at each of these rates and temperatures, and compares it with the stress of the paper. A second plot shows how far the iron of a planet is from the measurements.
 
-**How we know the right answer.** The measured values are in Table 1 of the paper. As in the paper, all steps are brought to a pressure of 17 GPa, and the stresses of each laboratory run carry 1 correction factor. The paper prints only the range of these factors, so the test takes its own fit. The markers of Fig. 7a of the paper, read from the figure, check the result: they carry the factors of the authors.
+**How we know the right answer.** The paper gives the steps 2 times. Fig. 7a shows 22 of them at 17 GPa, after 1 correction of the stress for each laboratory run. We read these markers from the figure. They carry the corrections of the authors, so they are the independent test of the law. Table 1 lists the 23 steps as measured, without corrections, and the paper prints only the range of the corrections. For the table the test fits its own factor for each run. This fit uses the law, so the table shows only how much the steps scatter within a run.
 
 **Why it matters.** The viscosity of the iron sets the thickness of the cold layer, and with it the heat flux of a frozen core.
 
 ![Strain rate against stress at 3 temperatures: the creep law of the code, the measured steps and the markers of the published figure](../assets/validation/core_solid_creep_law.svg#only-light){ width="70%" }
 ![Strain rate against stress at 3 temperatures: the creep law of the code, the measured steps and the markers of the published figure](../assets/validation/core_solid_creep_law_dark.svg#only-dark){ width="70%" }
 
-**How to read the plot.** The horizontal axis is the stress in GPa, the vertical axis the strain rate in 1/s. Each line is the law of the code at 1 temperature. The filled marks are the measured steps, in the colour of their temperature. The open circles are the markers of the published figure at 823 and 873 K, and each lies on a filled mark. The law passes when the marks scatter evenly around the line of their colour.
+**How to read the plot.** The horizontal axis is the stress in GPa, the vertical axis the strain rate in 1/s. Each line is the law of the code at 1 temperature. The open circles are the markers of the published figure at 823 and 873 K. The filled marks are the steps of Table 1 with the fitted factors, in the colour of their temperature, and each open circle lies on 1 of them. The law passes when the circles and the marks scatter evenly around the line of their colour.
 
 ![Strain rate at 1 GPa against melting point over temperature: the creep law, the measured steps and the range of a planet](../assets/validation/core_solid_creep_distance.svg#only-light){ width="70%" }
 ![Strain rate at 1 GPa against melting point over temperature: the creep law, the measured steps and the range of a planet](../assets/validation/core_solid_creep_distance_dark.svg#only-dark){ width="70%" }
@@ -34,7 +34,7 @@ Each case says why the check exists, what it tests, how we know the right answer
 
 ??? info "Test details"
     - Reference: Nishihara et al. (2023), Table 1 above 800 K (23 steps) and Fig. 7a (22 markers).
-    - Tolerance: median of measured over computed stress within 5 % (it is 2.0 %), each step within 25 % (0.82 to 1.19); markers of the figure within 2 % in stress and 10 % in rate (they are 1.1 % and 8.3 % at most). With the stress exponent 3 the median is 1.27, with an activation enthalpy 20 kJ/mol too low 2.07; both fail.
+    - Tolerance: median of the published over the computed stress within 5 %, each point within 25 %. The markers of Fig. 7a give 1.03 and 0.82 to 1.19, the steps with fitted factors 1.02 and 0.82 to 1.19. The steps as measured give a median of 0.96 (5 %) and a range of 0.74 to 1.75 (no limit). Each marker meets its step within 2 % in stress and 10 % in rate (1.1 % and 8.3 % at most). With the stress exponent 3 the median is 1.27, with an activation enthalpy 20 kJ/mol too low 2.07; both fail.
     - Test id: `tests/test_solid_layer_validation.py::test_the_creep_law_meets_the_measured_steps_of_iron`
     - Command: `pytest tests/test_solid_layer_validation.py -k measured_steps` (add `--validation-plots` to write the plot pairs)
 
@@ -44,9 +44,9 @@ Each case says why the check exists, what it tests, how we know the right answer
 
 **What it tests.** A solid sphere of constant viscosity makes heat inside and loses it at its surface. The code gives the contrast at which its layer carries this heat, for Rayleigh numbers from $10^5$ to $3 \times 10^8$. The result is compared with the mean temperature of the sphere.
 
-**How we know the right answer.** Deguen et al. (2013)[^cite-deguen2013] computed the convection of such a sphere in 3 dimensions. The 8 points come from the vector data of their Fig. 11a, and a separate read of the same 8 points from the page image agrees with them to 0.1 %.
+**How we know the right answer.** Deguen et al. (2013)[^cite-deguen2013] computed the convection of such a sphere in 3 dimensions. The 8 points come from the vector data of their Fig. 11a, and a separate read of the same 8 points from the page image agrees with them to 0.2 %.
 
-**Why it matters.** The number 20 was chosen with this figure, so the height of the line is a calibration. Its slope over 3.5 powers of 10 is the test.
+**Why it matters.** The number 20 was chosen with this figure, so the height of the line is a calibration. The slope of the code over 3.5 powers of 10 is the test.
 
 ![Mean excess temperature of a heated sphere against the Rayleigh number: the layer of the code and the published convection runs](../assets/validation/core_solid_sphere.svg#only-light){ width="70%" }
 ![Mean excess temperature of a heated sphere against the Rayleigh number: the layer of the code and the published convection runs](../assets/validation/core_solid_sphere_dark.svg#only-dark){ width="70%" }
@@ -55,7 +55,7 @@ Each case says why the check exists, what it tests, how we know the right answer
 
 ??? info "Test details"
     - Reference: Deguen et al. (2013), Fig. 11a, 8 points.
-    - Tolerance: 10 % at each point (the largest miss is 6.5 %); slope -0.25 within 0.02 (the runs give -0.238). The critical number 1708 of a layer between rigid plates misses each point by more than a factor 2.5.
+    - Tolerance: 10 % at each point (the largest miss is 6.5 %); slope of the code within 0.02 of that of the runs (-0.250 and -0.238). The critical number 1708 of a layer between rigid plates misses each point by more than a factor 2.5.
     - Test id: `tests/test_solid_layer_validation.py::test_the_critical_number_gives_the_temperature_of_a_heated_sphere`
     - Command: `pytest tests/test_solid_layer_validation.py -k heated_sphere` (add `--validation-plots` to write the plot pair)
 
@@ -65,7 +65,7 @@ Each case says why the check exists, what it tests, how we know the right answer
 
 **What it tests.** The heat flow through a box that is heated from below, with the stress exponent 3 in place of 1. The critical Rayleigh number comes from the runs with the exponent 1 at the same heat flow. So the test sees only the step from 1 to 3.
 
-**How we know the right answer.** Christensen (1985)[^cite-christensen1985] computed the convection in such boxes and lists the heat flow of 11 runs with the exponent 3 and 1 viscosity law at each temperature.
+**How we know the right answer.** Christensen (1985)[^cite-christensen1985] computed the convection in such boxes and lists the heat flow of 11 runs with the exponent 3 in which cold and hot material follow the same creep law.
 
 **Why it matters.** The creep law of iron has the exponent 4, and we know no convection runs for it. The step from 1 to 3 is the closest test.
 
@@ -122,41 +122,27 @@ Each case says why the check exists, what it tests, how we know the right answer
     - Test id: `tests/test_solid_layer_validation.py::test_the_flux_solves_the_layer_equations`
     - Command: `pytest tests/test_solid_layer_validation.py -k layer_equations` (add `--validation-plots` to write the plot pair)
 
-## The energy of a core that freezes or melts
+## The solver with the layer
 
-**Why this check exists.** The flux falls within 0.01 K when the core freezes. A solver that steps over this change, or that holds the core temperature too loosely, loses heat: the heat that leaves the core is then not the heat that enters the mantle.
+The cases above check the layer alone. The tests of this section run the whole solver, with a mantle of 1 Earth mass over a pure iron core. They compare numbers with numbers, so they have no plot.
 
-**What it tests.** Short calls of the solver with a mantle of 1 Earth mass over a pure iron core. In 2 cases the core cools through its melting point, in calls of 15 and 60 years. In a third case a heat source in the core melts the frozen iron again.
+**Energy.** The flux falls by a large factor over 0.01 K when the core freezes. A solver that steps over this change, or that holds the core temperature too loosely, loses heat: the heat that leaves the core is then not the heat that enters the mantle. A coupled run makes hundreds of calls, and errors of the same sign add up. In 2 cases the core starts 0.5 K above its melting point and cools, for 15 and for 60 years. With a law, the 15 years end inside the 0.01 K and the 60 years below the melting point. In a third case the iron starts frozen, 0.05 K below its melting point, and a heat source in the core melts it. The table gives the change of the heat of the core, less the heat of the source, against the heat through the CMB. The limit for each call is $10^{-6}$.
 
-**How we know the right answer.** Energy is conserved. The change of the heat content of the core, less the heat of the source, equals the heat through the CMB.
+| `solid_creep` | Freezes, 15 years | Freezes, 60 years | Melts, 15 years |
+|---|---|---|---|
+| `"none"` | $-7 \times 10^{-7}$ | $-6 \times 10^{-7}$ | $-4 \times 10^{-7}$ |
+| `"constant"`, $10^{14}$ Pa s | $5 \times 10^{-8}$ | $1 \times 10^{-7}$ | $-2 \times 10^{-7}$ |
+| `"nishihara2023"` | $7 \times 10^{-8}$ | $1 \times 10^{-7}$ | $-2 \times 10^{-7}$ |
 
-**Why it matters.** A coupled run makes hundreds of such calls. An error of 1 sign adds up and shifts the time at which the mantle freezes.
+**Restart.** PROTEUS builds a new solver at each resume. A call ends inside the 0.01 K in which the layer builds up. Then the same solver goes on, and a new solver starts from the saved state. Both solve the same equations from the same state, so they must be equal in every digit, and they are.
 
-This case has no plot: each call gives 1 comparison of 2 numbers.
-
-??? info "Test details"
-    - Reference: conservation of energy.
-    - Tolerance: 1e-6 relative for each call.
-    - Test id: `tests/test_solid_layer_solver.py::test_a_short_call_over_the_melting_point_keeps_the_energy`
-    - Command: `pytest tests/test_solid_layer_solver.py -k keeps_the_energy -o "addopts="` (needs the test tables in `ARAGOG_TEST_EOS_DIR`)
-
-## A restart while the core freezes
-
-**Why this check exists.** A long run stops and resumes many times. A layer that remembers something outside the saved state would give other rows after a restart.
-
-**What it tests.** A call ends inside the 0.01 K in which the layer builds up. Then the same solver goes on, and a new solver starts from the saved temperatures. A further test runs the same freezing with the NumPy version of the rates in place of the JAX version.
-
-**How we know the right answer.** The 2 continuations solve the same equations from the same state, so they must be equal in every digit. The NumPy version is a second implementation.
-
-**Why it matters.** PROTEUS builds a new solver at each resume.
-
-This case has no plot: the 2 continuations are equal bit for bit.
+**Two versions of the rates.** The solver can take its rates from JAX or from NumPy. The same freezing with both must give the same core temperature to $10^{-6}$ K and the same iron surface to 0.01 K.
 
 ??? info "Test details"
-    - Reference: the continuation without a restart; the NumPy version of the rates.
-    - Tolerance: bit equality for the restart; 1e-6 K in the core temperature and 0.01 K in the iron surface between NumPy and JAX.
-    - Test id: `tests/test_solid_layer_solver.py::test_a_restart_inside_the_ramp_repeats_the_rows`, `tests/test_solid_layer_solver.py::test_the_solver_without_jax_freezes_the_core_in_the_same_way`
-    - Command: `pytest tests/test_solid_layer_solver.py -k "restart or without_jax" -o "addopts="` (needs the test tables in `ARAGOG_TEST_EOS_DIR`)
+    - Reference: conservation of energy; the continuation without a restart; the NumPy version of the rates.
+    - Tolerance: 1e-6 relative for the energy of each call; bit equality for the restart; 1e-6 K in the core temperature and 0.01 K in the iron surface between NumPy and JAX.
+    - Test ids: in `tests/test_solid_layer_solver.py`, `test_a_short_call_over_the_melting_point_keeps_the_energy`, `test_a_restart_inside_the_ramp_repeats_the_rows` and `test_the_solver_without_jax_freezes_the_core_in_the_same_way`
+    - Command: `pytest tests/test_solid_layer_solver.py -o "addopts="` (needs the test tables in `ARAGOG_TEST_EOS_DIR`)
 
 [^cite-christensen1985]: U. R. Christensen, *[Heat transport by variable viscosity convection II: pressure influence, non-Newtonian rheology and decaying heat sources](https://doi.org/10.1016/0031-9201(85)90051-2)*, Physics of the Earth and Planetary Interiors, 37, 183-205, 1985.
 [^cite-deguen2013]: R. Deguen, T. Alboussière, P. Cardin, *[Thermal convection in Earth's inner core with phase change at its boundary](https://doi.org/10.1093/gji/ggt202)*, Geophysical Journal International, 194, 1310-1334, 2013.
