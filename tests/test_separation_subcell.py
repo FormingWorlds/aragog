@@ -156,15 +156,15 @@ def test_the_height_of_the_front_allows_for_crystals_in_the_melt(crystals):
 )
 @example(melt=np.array([0, 0.981, 0.995, 1, 1, 1]), size=np.ones(6), cell=1, gain=0.368)
 def test_a_cell_that_melts_loses_melt_at_a_face_only_on_the_ramp(melt, size, cell, gain):
-    """Where the liquidus falls outwards, more heat in a cell never lowers the melt fraction that
-    its 2 faces take from it, for any cell sizes, as long as the weight of the front does not
-    change. A cell with 1 to 2 % crystals also
+    """With this liquidus, which falls outwards at an almost constant slope, more heat in a cell
+    never lowers the melt fraction that its 2 faces take from it, for any cell sizes, as long as
+    the weight of the front does not change. A cell with 1 to 2 % crystals also
     changes the weight for the front above it, which moves by less than 1 cell. So its upper face
     can lose melt, up to the fall of the liquidus over the next cell."""
     radii = np.append(0.0, 0.06 * np.cumsum(size) / size.sum())
     middle = 0.5 * (radii[1:] + radii[:-1])
-    crystals = np.array([1.0, 1.0 - gain]) * (1.0 - melt[cell])
-    ramp = crystals[0] > CLEAR and crystals[1] < 2.0 * CLEAR
+    before, after = np.array([1.0, 1.0 - gain]) * (1.0 - melt[cell])  # crystal fractions
+    ramp = before > CLEAR and after < 2.0 * CLEAR
     fall = -np.diff(_liquidus(radii))[cell + 1] / GAP
     value = []
     for x in (melt[cell], melt[cell] + gain * (1.0 - melt[cell])):
@@ -267,7 +267,7 @@ def _pattern_after_sinking(crystals, rise, period):
         solid = np.pad(layer, pad, mode='wrap')
         faces, places = face_melt_fractions(1.0 - solid, liquidus - GAP * solid, line, radii)
         flux = face_flux(_quadratic, *faces, peak, *places)
-        return np.diff(flux)[pad - 1 : 1 - pad]
+        return np.diff(flux)[pad - 1 : pad - 1 + cells]
 
     start = crystals * (1.0 + 1e-3 * pattern)
     run = solve_ivp(rate, (0.0, 60.0), start, max_step=0.25, rtol=1e-7, atol=1e-11)
@@ -279,8 +279,8 @@ def _pattern_after_sinking(crystals, rise, period):
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('rise', [0.02, -0.003, -0.03])
 def test_a_pattern_in_a_layer_with_few_crystals_fades(rise):
-    """Up to 1 % crystals the liquidus does not act on the layer, whether it rises or falls
-    outwards. With the full weight from 0.1 % crystals on, the noise grows more than 500 times at
+    """Up to 1 % crystals the front is not used, and each pattern fades on a rising and on a
+    falling liquidus. With the full weight from 0.1 % crystals on, the noise grows more than 500 times at
     0.2 % crystals for each of these slopes."""
     for period in (None, 3, 12, 24):
         assert _pattern_after_sinking(0.002, rise, period) < 0.97
@@ -290,25 +290,32 @@ def test_a_pattern_in_a_layer_with_few_crystals_fades(rise):
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('crystals', [0.0125, 0.019, 0.03, 0.1])
 def test_a_front_on_a_rising_liquidus_damps_a_pattern(crystals):
-    """Where the liquidus rises outwards, a pattern fades faster than without the front, where
-    0.95 of a wave of 24 cells is left. In a mantle of 160 cells with 1,427 GPa at its base the
+    """Where the liquidus rises outwards by up to 2 % of the melting interval per cell, noise and
+    waves of 3 or more cells fade. Without the front, 0.95 of a wave of 24 cells is left. In a mantle of 160 cells with 1,427 GPa at its base the
     liquidus rises by at most 0.7 % of the melting interval per cell."""
     for rise in (0.007, 0.02):
         for period in (None, 3, 12, 24):
-            assert _pattern_after_sinking(crystals, rise, period) < 0.9
+            assert _pattern_after_sinking(crystals, rise, period) < 0.8
 
 
 @pytest.mark.unit
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize(
-    'crystals, fall, least, most',
-    [(0.019, 0.003, 1.5, 6.0), (0.019, 0.0075, 5.0, 20.0), (0.1, 0.03, 2.5, 10.0)],
+    'crystals, rise, period, least, most',
+    [
+        (0.019, -0.003, 12, 1.5, 6.0),
+        (0.019, -0.0075, 12, 5.0, 20.0),
+        (0.1, -0.03, 12, 2.5, 10.0),
+        (0.019, 0.07, None, 1.5, 6.0),
+    ],
 )
-def test_a_front_on_a_falling_liquidus_feeds_a_pattern(crystals, fall, least, most):
+def test_a_pattern_grows_on_a_falling_and_on_a_very_steep_liquidus(
+    crystals, rise, period, least, most
+):
     """The limit of the front rule: a wave of 12 cells grows where the liquidus falls outwards. At
     1.9 % crystals a fall by 0.3 % of the melting interval per cell is enough, a layer with 10 %
-    crystals needs a steeper fall."""
-    assert least < _pattern_after_sinking(crystals, -fall, 12) < most
+    crystals needs a steeper fall. Noise also grows on a rise of 7 % per cell."""
+    assert least < _pattern_after_sinking(crystals, rise, period) < most
 
 
 @pytest.mark.unit
