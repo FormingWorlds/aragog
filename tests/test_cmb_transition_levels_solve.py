@@ -516,11 +516,12 @@ def test_a_cap_on_the_edge_of_the_band_gives_each_level_1_state(shared_eos, star
 @pytest.mark.parametrize('method', ['radau', 'bdf'])
 def test_the_scipy_integrators_end_at_the_same_level_and_time(shared_eos, method):
     """Radau and BDF stop at the level that CVODE stops at, at the same time to 1e-4, with the
-    status 1 of a terminal event and the level in the output."""
+    status 1 of a terminal event, the name of the stop and the level in the output."""
     ends = []
     for name in ('cvode', method):
         s, S_sol, S_liq, _ = _cooling_mantle(shared_eos, 0.80, 60.0, method=name)
         s.solve()
+        assert s.solution.cap_label == 'cmb_level'
         ends.append((s.get_state(), S_sol, S_liq))
     (cvode, _, _), (out, S_sol, S_liq) = ends
     assert (cvode.status, out.status) == (0, 1)
