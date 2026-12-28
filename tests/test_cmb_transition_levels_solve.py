@@ -232,7 +232,11 @@ def test_a_missed_level_does_not_end_the_call(shared_eos, monkeypatch, caplog, n
     s.set_initial_entropy(s._S0)
     s.solve()
     out = s.get_state()
-    assert out.status == 0 and out.dt_actual == 60.0 and np.isnan(out.cmb_melt_level)
+    assert (
+        out.status == 0
+        and out.dt_actual == pytest.approx(60.0)
+        and np.isnan(out.cmb_melt_level)
+    )
     skipped = [r.args[0] for r in caplog.records if 'solved again' in r.getMessage()]
     assert skipped == [25 / 32, 24 / 32]
     plain = _cooling_mantle(shared_eos, 0.80, 60.0, levels=0)[0]
@@ -259,8 +263,8 @@ def test_a_state_just_above_a_level_stands_for_it_and_is_passed(shared_eos):
 
 def _hot_lowest_cell(eos, age, start, others, levels, cap):
     """Solver of a convecting mantle at ``age`` [yr] whose lowest cell is hotter than the others:
-    it falls through several levels within 1e-3 yr. The surface loses 3e5 W/m2 for 10 yr."""
-    s = _build('energy_balance', eos, solver_method='cvode', n_nodes=8, end_time=age + 10.0)
+    it falls through several levels within 1e-3 yr. The surface loses 3e5 W/m2 for 0.01 yr."""
+    s = _build('energy_balance', eos, solver_method='cvode', n_nodes=8, end_time=age + 0.01)
     s.parameters.solver.start_time = age
     bc = s.parameters.boundary_conditions
     bc.outer_boundary_condition, bc.outer_boundary_value = 4, 3.0e5
@@ -322,7 +326,7 @@ def test_a_level_never_ends_a_call_that_the_clock_cannot_resolve(
         np.testing.assert_array_equal(sol.t, plain.t)
         np.testing.assert_array_equal(sol.y, plain.y)
     else:
-        assert out.cmb_melt_level == level and out.dt_actual < 1e-3 * plain_out.dt_actual + 1e-4
+        assert out.cmb_melt_level == level and out.dt_actual < plain_out.dt_actual
         heat = out.step_dE_F_int_J + out.step_dE_F_cmb_J
         assert out.step_dE_state_heat_J == pytest.approx(heat, rel=0.01)
 

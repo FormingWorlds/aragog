@@ -209,16 +209,17 @@ When the call ends there, the next call starts at 0.594 and ends at $18/32 = 0.5
 
 What the caller can rely on:
 
-- The end lies on the level. When the cell ends more than $10^{-3}$ of an interval below it, the solver raises an error. At an age of 4.5 Gyr it resolves times to about $10^{-4}$ yr, so this needs an interval that freezes in less than 0.1 yr.
+- The end lies on the level, to 0.002 of an interval.
+- A level never stops a run. CVODE finds a stop only to $2.2 \times 10^{-14}$ of the model time: $2 \times 10^{-7}$ yr at 10 Myr and $10^{-4}$ yr at 4.5 Gyr. When the cell falls more than 0.002 of an interval in that time, the level cannot end the call. The solver then writes a warning and solves the call again from its start, with the next lower level. So no state is given for this level. When no lower level can end the call, it has the same result as with `cmb_transition_levels = 0`. Such a fast fall needs a lowest cell that is much hotter than the cells above it, for example after a change of the mesh or an impact.
 - `SolverOutput.dt_actual` is then shorter than the time asked for, and `SolverOutput.cmb_melt_level` holds the level. It is NaN when the call failed, ran to the time asked for or stopped elsewhere.
-- The step caps and the EOS floor stay active, and the first stop reached ends the call. A cap or the floor at most $10^{-3}$ of an interval above the level also gives the level, because the next call passes this level.
-- A call that ends at most 0.002 of an interval above a level, at another stop or at the time asked for, makes the next call pass this level. This state then stands for the level. Neighbouring states are at most $1.003/n$ apart while the cell freezes.
+- The step caps and the EOS floor stay active, and the first stop reached ends the call. A cap or the floor at most 0.002 of an interval above the level also gives the level, because the next call passes this level.
+- A call that ends at the time asked for, at most 0.002 of an interval above a level, also makes the next call pass this level. Its state then stands for the level, but `cmb_melt_level` stays NaN. Neighbouring states are at most $1.004/n$ apart while the cell freezes and no level is passed for its speed.
 - A cell that melts passes the levels without a stop. The level is set once, at the call start, so a cell that melts and freezes again inside 1 call stops first at this level. After a cell has melted, the next call starts at its new, larger $x$, so the levels below this $x$ end calls a second time. A new mesh with another pressure at the lowest cell can raise $x$ in the same way.
 - A call that runs to the time asked for before it reaches a level has the same steps and the same result as with `cmb_transition_levels = 0`.
 
 The levels say how far the lowest cell has frozen. The solver sets no time at which the mantle closes off the core, because no source gives the melt fraction for it.
 
-**Where this is checked.** The [times of the melt levels](../Validation/numerics.md#times-of-the-melt-levels-of-the-lowest-cell) are compared with a closed form. `tests/test_cmb_transition_levels_solve.py` also runs calls that end at a cap next to a level, fail, are repeated or are refused for the EOS floor.
+**Where this is checked.** The [times of the melt levels](../Validation/numerics.md#times-of-the-melt-levels-of-the-lowest-cell) are compared with a closed form. `tests/test_cmb_transition_levels_solve.py` also runs calls that end at a cap next to a level, fail, are repeated or are refused for the EOS floor, and calls at 1 Myr to 4.5 Gyr whose lowest cell falls through its levels within $10^{-3}$ yr.
 
 ## Cross-references
 

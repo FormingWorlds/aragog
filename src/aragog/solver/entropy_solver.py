@@ -598,7 +598,9 @@ _CVODE_TOL_LIMIT = 1.0e-8
 # Relative slack of the lid thickness above the growth stop in the step check: the integrator
 # can leave a lid at the stop a little above it (2.5e-5 measured at rtol 1e-6, 1.4e-8 at 1e-7).
 _LID_CAP_SLACK = 1.0e-3
-_LEVEL_BAND = 1.0e-3  # a call ends on a melt level within this share of a level interval [1]
+_LEVEL_BAND = 2.0e-3  # a cell is on a melt level within this share of a level interval [1]
+# CVODE places a root to this share of the model time (cvRootfind: 100 unit round-offs) [1].
+_ROOT_TIME_RTOL = 100.0 * np.finfo(float).eps
 # Upper limits of rtol and of the physical atol in rate-cap segments that start sub-solidus.
 _SUBSOLIDUS_RTOL = 1.0e-9
 _SUBSOLIDUS_ATOL = 1.0e-8
@@ -1038,7 +1040,7 @@ def _floor_start_level(weights, S_stag, rate_fn, S_min: float, margin: float, sp
 
 
 def _next_melt_level(x: float, n: int) -> float | None:
-    """Highest level k / n, k = 0 to n, below ``x`` by more than ``2 _LEVEL_BAND`` intervals 1 / n.
+    """Highest level k / n, k = 0 to n, below ``x`` by more than ``_LEVEL_BAND`` intervals 1 / n.
 
     A call that ended on a level so gets the level below it.
 
@@ -1054,7 +1056,7 @@ def _next_melt_level(x: float, n: int) -> float | None:
     float or None
         The level, or ``None`` when no level lies below ``x``.
     """
-    above = x * n - 2.0 * _LEVEL_BAND
+    above = x * n - _LEVEL_BAND
     return (math.ceil(min(above, n + 1)) - 1) / n if above > 0.0 else None
 
 
@@ -1604,7 +1606,7 @@ class SolverOutput:
     # Largest lid weight [-] over the accepted states of the call; NaN with the lid off.
     lid_weight_max: float = float('nan')
     # Melt level [-] of the lowest cell (``energy.cmb_transition_levels``) when a level, a step cap
-    # or the EOS floor ended the call within 1e-3 of an interval of it; NaN otherwise.
+    # or the EOS floor ended the call within 2e-3 of an interval of it; NaN otherwise.
     cmb_melt_level: float = float('nan')
     # CMB energy of the call into the core, the negative part of the linear F_cmb A_cmb [J], <= 0.
     step_dE_F_cmb_down_J: float = 0.0
@@ -6377,7 +6379,12 @@ class EntropySolver:
             self._cmb_ledger_repeats['failed'],
         )
 
-    def _solve_call(self, _floor_discard: str | None, last_accepted: object) -> None:
+    def _solve_call(
+        self,
+        _floor_discard: str | None,
+        last_accepted: object,
+        _level_below: float = math.inf,
+    ) -> None:
         """Run the BDF time integration of one call.
 
         A successful call stores the result of ``_compute_step_energy_integrals`` in
@@ -6389,6 +6396,8 @@ class EntropySolver:
         call start, is solved again this way, so it returns its start state; a lid trigger
         already passed at the call start still merges, so that state then holds the merged lid.
         ``last_accepted`` is the solution held at the call start, passed on to that solve.
+        ``_level_below`` (internal) arms only melt levels below this one: a call that ends at a
+        level which the integrator cannot place (see ``_level_state``) is solved again this way.
         """
         wall_start = time.perf_counter()
         self._eos_domain_prepare()
@@ -6628,7 +6637,7 @@ class EntropySolver:
                     )
 
             melt_level, melt_stop = self._melt_level_stop(
-                S_arr_stag[0], S_sol_stag[0], S_liq_stag[0]
+                S_arr_stag[0], S_sol_stag[0], S_liq_stag[0], _level_below
             )
 
             # EOS floor: a root ends the call at S_min + m, or S_min + m/2 for a start below
@@ -7288,6 +7297,20 @@ class EntropySolver:
                 self._solution = last_accepted  # back to the solution held at the call start
                 raise EOSDomainError(outside)
             logger.warning(outside)
+        if melt_stop and stopped and not _status_failed(sol.status):
+            on_level, placed = self._level_state(sol, **melt_stop)
+            if not placed:
+                logger.warning(
+                    'melt level %.6g of the lowest cell: reached %.3g yr after the call start, too '
+                    'fast for the time resolution at %.9g yr; the call is solved again without it',
+                    melt_level,
+                    float(sol.t[-1] - sol.t[0]),
+                    start_time,
+                )
+                self._solution = last_accepted
+                return self._solve_call(None, last_accepted, melt_level)
+            if on_level:
+                sol.cmb_melt_level = melt_level
         if (
             surface_cap
             and not floor_refused
@@ -7296,9 +7319,6 @@ class EntropySolver:
         ):
             self._solution = last_accepted  # back to the solution held at the call start
             raise SurfaceChangeError(too_far)
-        if melt_stop and not _status_failed(sol.status):
-            if self._ends_at_melt_level(sol, last_accepted, **melt_stop) and stopped:
-                sol.cmb_melt_level = melt_level
         self._log_solution_outcome(self.parameters.solver.end_time)
         sol.lid_cap_excess = math.nan  # the energy replay sets it from the trace
         sol.lid_weight_max = math.nan  # the energy replay sets it with a lid
@@ -7337,7 +7357,9 @@ class EntropySolver:
             t_solved - wall_start,
         )
 
-    def _melt_level_stop(self, S_low: float, S_sol: float, S_liq: float) -> tuple:
+    def _melt_level_stop(
+        self, S_low: float, S_sol: float, S_liq: float, below: float = math.inf
+    ) -> tuple:
         """Next melt level of the lowest cell and the root arguments that end the call there.
 
         Parameters
@@ -7346,6 +7368,8 @@ class EntropySolver:
             Entropy of the lowest cell at the call start [J/kg/K].
         S_sol, S_liq : float
             Solidus and liquidus entropy at the pressure of the cell centre [J/kg/K].
+        below : float
+            Only a level lower than this one is taken [-].
 
         Returns
         -------
@@ -7364,32 +7388,44 @@ class EntropySolver:
                 logging.INFO,
             )
             return None, {}
-        level = _next_melt_level((S_low - S_sol) / span, n) if n and span > 0.0 else None
+        if not (n and span > 0.0):
+            return None, {}
+        level = _next_melt_level(min((S_low - S_sol) / span, below), n)
         if level is None:
             return None, {}
         return level, dict(
             melt_level_entropy=float(S_sol) + level * span, melt_level_scale=span / n
         )
 
-    def _ends_at_melt_level(
-        self, sol, last_accepted, melt_level_entropy: float, melt_level_scale: float
-    ) -> bool:
-        """Whether the last state of ``sol`` lies within ``_LEVEL_BAND`` of the interval
-        ``melt_level_scale`` [J/kg/K] of the melt level.
+    @staticmethod
+    def _level_state(sol, melt_level_entropy: float, melt_level_scale: float) -> tuple:
+        """Whether a call that a root ended lies on its melt level, and whether it could.
 
-        A state farther below the level means that the root was missed: this raises
-        ``RuntimeError``, and the solver then holds ``last_accepted``, the solution of the call
-        start. The name of the stop is not used, because the last evaluation of the root can name
-        a stop that did not end the call.
+        The integrator places a root to ``_ROOT_TIME_RTOL`` of the model time, so a cell that
+        falls faster than ``_LEVEL_BAND`` of a level interval in that time passes the level by an
+        amount that only round-off decides, or the call ends at its start time. The mean fall rate
+        of the call decides, not the name of the stop: the last evaluation of the root can name a
+        stop that did not end the call.
+
+        Parameters
+        ----------
+        sol : object
+            Solution of the call, times [yr] and entropies [J/kg/K].
+        melt_level_entropy, melt_level_scale : float
+            Entropy of the lowest cell at the level and between 2 levels [J/kg/K].
+
+        Returns
+        -------
+        on_level : bool
+            The last state lies within ``_LEVEL_BAND`` of the level.
+        placed : bool
+            False when the call reached the level and the integrator cannot place it.
         """
-        miss = (float(sol.y[0, -1]) - melt_level_entropy) / melt_level_scale
-        if miss < -_LEVEL_BAND:
-            self._solution = last_accepted
-            raise RuntimeError(
-                f'melt level of the lowest cell: the call from {sol.t[0]:.9g} to '
-                f'{sol.t[-1]:.9g} yr ended {-miss:.3g} level intervals below the level'
-            )
-        return miss <= _LEVEL_BAND
+        x_start, x_end = (sol.y[0, [0, -1]] - melt_level_entropy) / melt_level_scale
+        t_root = _ROOT_TIME_RTOL * float(np.abs(sol.t[[0, -1]]).max())
+        on_level = bool(abs(x_end) <= _LEVEL_BAND)
+        slow = (x_start - x_end) * t_root <= _LEVEL_BAND * float(sol.t[-1] - sol.t[0])
+        return on_level, bool(x_end > _LEVEL_BAND or (on_level and slow))
 
     def _energy_stream(self, scales, floor) -> SimpleNamespace:
         """Consumers of the quadrature nodes of one CVODE solve and the node stream feeding
