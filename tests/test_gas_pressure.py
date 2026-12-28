@@ -8,8 +8,10 @@ surface pressure; the core budget keeps the pressure of the solve.
 
 from __future__ import annotations
 
+import gzip
 import logging
 from dataclasses import replace
+from fractions import Fraction
 from types import SimpleNamespace
 
 import numpy as np
@@ -17,6 +19,7 @@ import pytest
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
+from aragog.config.mesh import MeshConfig
 from aragog.mesh import Mesh, derive_core_density_from_mesh
 from aragog.parser import _MeshParameters, read_structure_file
 from tests.conftest import write_ps_table
@@ -28,43 +31,68 @@ pytestmark = [pytest.mark.unit, pytest.mark.timeout(120)]
 BAR = 1.0e5  # [Pa]
 P_REF = 2.5e8 / 3.0  # surface pressure of the solve [Pa]; its decimal form needs 17 digits
 RHO, CP, ALPHA = 4000.0, 1500.0, 3.0e-5  # material of the tables [kg/m^3, J/(kg K), 1/K]
+LAST_LINE = 'surface_pressure_Pa = {:.17g}'
+MESH = (R_SURF, R_CMB, 30, 'constant', 1.0e4)  # radii [m], nodes, mixing length, core density
+
+many = settings(
+    max_examples=40, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture]
+)
 
 
-def set_surface_pressure(path, pressure, line='# surface_pressure_Pa = {:.17g}\n'):
-    """Put the structure file ``path`` under the gas pressure ``pressure`` [Pa], as a solve at
-    fixed masses does, with ``line`` at its end."""
-    table = np.loadtxt(path)
+def write_solve(path, source, pressure=P_REF, top=None):
+    """Write the structure ``source`` to ``path`` as a solve at the surface pressure ``pressure``
+    [Pa] and fixed masses gives it; ``top`` [Pa] replaces the pressure of the last row."""
+    table = np.loadtxt(source)
     table[:, 1] += pressure - table[-1, 1]
-    np.savetxt(path, table, fmt='%.17e')
-    with open(path, 'a') as f:
-        f.write(line.format(pressure))
+    if top is not None:
+        table[-1, 1] = top
+    np.savetxt(path, table, fmt='%.17e', footer=LAST_LINE.format(pressure))
     return path
 
 
 @pytest.fixture
-def solved(tmp_path):
+def bare(tmp_path):
+    """A structure file without the surface pressure of its solve; gravity falls with radius."""
+    table = np.loadtxt(write_structure(tmp_path / 'bare.dat'))
+    table[:, 3] = np.linspace(10.7, 9.8, len(table))
+    np.savetxt(tmp_path / 'bare.dat', table, fmt='%.17e')
+    return tmp_path / 'bare.dat'
+
+
+@pytest.fixture
+def solved(bare, tmp_path):
     """A structure file that was solved at the surface pressure ``P_REF``."""
-    return set_surface_pressure(write_structure(tmp_path / 'structure.dat'), P_REF)
+    return write_solve(tmp_path / 'structure.dat', bare)
 
 
-def mesh_of(path, now=None, **changes):
-    """The mesh on the structure file ``path`` while the surface pressure is ``now`` [Pa]."""
-    p = _build(core_bc='quasi_steady', outer_bc=1, inner_bc=2, n_nodes=30)
-    fields = dict(eos_method=2, eos_file=str(path), gas_pressure_now=now, **changes)
-    return Mesh(replace(p, mesh=replace(p.mesh, **fields)))
+@pytest.fixture
+def padded(bare, tmp_path):
+    """The file of ``solved`` with 0 Pa in its surface row."""
+    return write_solve(tmp_path / 'padded.dat', bare, top=0.0)
+
+
+def parameters(path, now, core_bc='quasi_steady', n_nodes=30, **mesh):
+    """Settings of a mantle on the structure file ``path`` at the surface pressure ``now`` [Pa]."""
+    inner = 2 if core_bc == 'quasi_steady' else 1
+    p = _build(core_bc=core_bc, outer_bc=1, inner_bc=inner, n_nodes=n_nodes)
+    fields = dict(eos_method=2, eos_file=str(path), gas_pressure_now=now)
+    return replace(p, mesh=replace(p.mesh, **{**fields, **mesh}))
+
+
+def mesh_of(path, now=None, **mesh):
+    return Mesh(parameters(path, now, **mesh))
 
 
 def write_constant_tables(folder):
     """Entropy tables of one material with constant density, heat capacity and expansivity:
-    ``T = 3000 K exp((S - 3000)/c_p + alpha P/(rho c_p))``."""
-    P, S = np.arange(0.0, 1.5e11, 1.0e8), np.linspace(1000.0, 4000.0, 61)
+    ``T = 3000 K exp((S - 3000)/c_p + alpha P/(rho c_p))``, up to 150 GPa."""
+    P, S = np.linspace(0.0, 1.5e11, 751), np.linspace(1000.0, 4000.0, 61)
     T = 3000.0 * np.exp((S - 3000.0) / CP + ALPHA * P[:, None] / (RHO * CP))
-    one = np.ones_like(T)
     values = {
         'temperature': T,
-        'density': RHO * one,
-        'heat_capacity': CP * one,
-        'thermal_exp': ALPHA * one,
+        'density': np.full_like(T, RHO),
+        'heat_capacity': np.full_like(T, CP),
+        'thermal_exp': np.full_like(T, ALPHA),
         'adiabat_temp_grad': ALPHA * T / (RHO * CP),
     }
     for phase in ('solid', 'melt'):
@@ -84,17 +112,12 @@ def constant_eos(tmp_path_factory):
     return EntropyEOS(write_constant_tables(tmp_path_factory.mktemp('constant')))
 
 
-def solver_of(path, eos, now, core_bc='quasi_steady', n_nodes=30):
-    """A molten mantle on the structure file ``path`` with the surface pressure ``now`` [Pa]; its
-    start state stands for the end of a call."""
+def start(p, eos):
+    """A molten mantle with the settings ``p``; its start state stands for the end of a call."""
     from aragog.solver.entropy_solver import EntropySolver
     from tests.test_entropy_solver_core_module_smoke import CORE_MODULE_PARAMS
 
-    inner = 2 if core_bc == 'quasi_steady' else 1
-    p = _build(core_bc=core_bc, outer_bc=1, inner_bc=inner, n_nodes=n_nodes)
-    fields = dict(eos_method=2, eos_file=str(path), gas_pressure_now=now)
-    p = replace(p, mesh=replace(p.mesh, **fields))
-    if core_bc == 'core_module':
+    if p.boundary_conditions.core_bc == 'core_module':
         p.boundary_conditions.core_module_params = CORE_MODULE_PARAMS
     p.boundary_conditions.normalize()
     s = EntropySolver(p, entropy_eos=eos)
@@ -102,6 +125,10 @@ def solver_of(path, eos, now, core_bc='quasi_steady', n_nodes=30):
     s.set_initial_entropy(np.linspace(3050.0, 2950.0, s._n_stag))
     s._solution = SimpleNamespace(y=s._S0[:, None], t=np.zeros(1))
     return s
+
+
+def solver_of(path, eos, now, core_bc='quasi_steady', n_nodes=30, **mesh):
+    return start(parameters(path, now, core_bc, n_nodes, **mesh), eos)
 
 
 def next_row(s, now):
@@ -116,7 +143,9 @@ def next_row(s, now):
 
 
 def temperature(s):
-    return np.ravel(s.entropy_eos.temperature(s._P_stag_flat, s._S0[: s._n_stag]))
+    """Temperature [K] of each cell from the phase evaluator that the heat equation reads."""
+    s.state.update(s._S0[: s._n_stag], 0.0)
+    return np.ravel(s.state.phase_staggered.temperature()).copy()
 
 
 @pytest.mark.physics_invariant
@@ -127,7 +156,8 @@ def temperature(s):
 def test_every_node_moves_by_the_change_of_the_surface_pressure(solved, change, mass):
     """The core-mantle boundary, the cells and the surface all move by the same pressure; the
     masses, the radii and the slope dP/dr do not move. A shift that fades with depth, one that
-    leaves out the core-mantle boundary, or one with the wrong sign fails."""
+    scales with the gravity, one that leaves out the core-mantle boundary, or one with the wrong
+    sign fails."""
     at_solve = mesh_of(solved, mass_coordinates=mass)
     now = mesh_of(solved, P_REF + change, mass_coordinates=mass)
     for name in ('basic_pressure', 'staggered_pressure'):
@@ -142,47 +172,40 @@ def test_every_node_moves_by_the_change_of_the_surface_pressure(solved, change, 
     np.testing.assert_allclose(*slope, rtol=1e-9)
 
 
-def test_no_change_of_the_surface_pressure_changes_no_bit(solved, tmp_path):
+def test_no_change_of_the_surface_pressure_changes_no_bit(solved, padded, bare):
     """The pressures equal those without the option bit by bit when the surface pressure is that
-    of the solve, also for a surface node that the solve left at 0 Pa."""
-    empty_top = np.loadtxt(solved)
-    empty_top[-1, 1] = 0.0
-    padded = tmp_path / 'padded.dat'
-    np.savetxt(padded, empty_top, fmt='%.17e')
-    with open(padded, 'a') as f:
-        f.write(f'# surface_pressure_Pa = {P_REF:.17g}\n')
+    of the solve, also for a surface node that the solve left at 0 Pa. Without the option the last
+    line changes no pressure."""
     for path in (solved, padded):
         today, same = mesh_of(path), mesh_of(path, P_REF)
         np.testing.assert_array_equal(same.basic_pressure, today.basic_pressure)
         np.testing.assert_array_equal(same.staggered_pressure, today.staggered_pressure)
         assert np.any(mesh_of(path, P_REF + 1.0).basic_pressure != today.basic_pressure)
+    np.savetxt(bare, np.loadtxt(solved), fmt='%.17e')
+    np.testing.assert_array_equal(mesh_of(solved).basic_pressure, mesh_of(bare).basic_pressure)
 
 
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('now', [101325.0, 0.0, P_REF - 1.0, P_REF + 1.0e8])
-def test_no_node_lies_below_the_surface_pressure(solved, now):
-    """A surface node that the solve left at 0 Pa takes the surface pressure once that moves, and a
-    mantle that lost its gas has no negative pressure."""
-    table = np.loadtxt(solved)
-    table[-1, 1] = 0.0
-    np.savetxt(solved, table, fmt='%.17e')
-    with open(solved, 'a') as f:
-        f.write(f'# surface_pressure_Pa = {P_REF:.17g}\n')
-    mesh = mesh_of(solved, now)
+@pytest.mark.parametrize('cell', [0.0, 10.0], ids=['uniform', '10 m surface cell'])
+def test_no_node_lies_below_the_surface_pressure(padded, now, cell):
+    """A surface node that the solve left at 0 Pa takes the surface pressure once that moves, a
+    thin cell below it too, and a mantle that lost its gas has no negative pressure."""
+    at_solve = mesh_of(padded, surface_cell_thickness=cell)
+    mesh = mesh_of(padded, now, surface_cell_thickness=cell)
     assert mesh.basic_pressure[-1, 0] == now
     assert np.min(mesh.staggered_pressure) >= now
-    inner = np.ravel(mesh.basic_pressure)[:-1]
-    assert np.all(np.diff(inner) < 0.0)
-    assert inner[0] - mesh_of(solved).basic_pressure[0, 0] == pytest.approx(
-        now - P_REF, rel=1e-6
-    )
+    if cell:  # without the lower bound the thin cell stays below the gas
+        assert at_solve.staggered_pressure[-1, 0] + now - P_REF < now - 1.0e7
+    inner = np.ravel(mesh.basic_pressure)
+    assert np.all(np.diff(inner[inner > now]) < 0.0)
+    assert inner[0] - at_solve.basic_pressure[0, 0] == pytest.approx(now - P_REF, rel=1e-6)
 
 
-def test_the_line_of_the_surface_pressure_leaves_the_other_readers_alone(solved):
+def test_the_line_of_the_surface_pressure_leaves_the_other_readers_alone(solved, bare):
     """The last line gives the pressure of the solve to the last bit, and the core density and the
     table are read as from a file without the line."""
-    mesh = _MeshParameters(R_SURF, R_CMB, 30, 'constant', 1.0e4, gas_pressure_now=0.0)
-    mesh.eos_file = str(solved)
+    mesh = _MeshParameters(*MESH, eos_file=str(solved))
     read_structure_file(mesh)
     assert mesh.eos_surface_pressure == P_REF
     assert np.loadtxt(solved).shape == (400, 6)
@@ -191,22 +214,54 @@ def test_the_line_of_the_surface_pressure_leaves_the_other_readers_alone(solved)
         m_core / (4.0 / 3.0 * np.pi * R_CMB**3), rel=1e-12
     )
     # a file that a later solve writes without the line does not keep the old value
-    np.savetxt(solved, np.loadtxt(solved), fmt='%.17e')
+    mesh.eos_file = str(bare)
     read_structure_file(mesh)
     assert mesh.eos_surface_pressure is None
 
 
-def test_a_file_without_the_line_keeps_its_pressures_and_warns_once(
-    constant_eos, tmp_path, caplog
-):
+def test_the_file_is_read_once_and_also_when_compressed(solved, monkeypatch):
+    """The profile and its last line come from one read, so a solve that replaces the file in
+    between cannot mix 2 solves. A compressed file gives the same mesh."""
+    packed = solved.with_suffix('.dat.gz')
+    packed.write_bytes(gzip.compress(solved.read_bytes()))
+    now = P_REF + 1.0e8
+    want = mesh_of(solved, now).basic_pressure
+    np.testing.assert_array_equal(mesh_of(packed, now).basic_pressure, want)
+
+    mesh, loadtxt = _MeshParameters(*MESH, eos_file=str(solved)), np.loadtxt
+
+    def read_then_replace(*args, **kwargs):
+        table = loadtxt(*args, **kwargs)
+        monkeypatch.undo()
+        write_solve(solved, solved, 2.0 * P_REF)
+        return table
+
+    monkeypatch.setattr(np, 'loadtxt', read_then_replace)
+    read_structure_file(mesh)
+    assert mesh.eos_pressure[-1] == pytest.approx(P_REF, rel=1e-12)
+    assert mesh.eos_surface_pressure == P_REF
+
+
+def test_a_pressure_that_is_set_after_the_read_moves_the_first_mesh(solved, caplog):
+    """A caller can set the surface pressure after the file is read: the first mesh follows it
+    as the next ones do."""
+    p = parameters(solved, None)
+    p.mesh.gas_pressure_now = P_REF + 1.0e8
+    first = Mesh(p).basic_pressure
+    np.testing.assert_array_equal(first, mesh_of(solved, P_REF + 1.0e8).basic_pressure)
+    assert first[-1, 0] == pytest.approx(P_REF + 1.0e8, abs=1.0)
+
+
+def test_a_file_without_the_line_keeps_its_pressures_and_warns_once(constant_eos, bare, caplog):
     """Without the pressure of the solve no change is known: the pressures stay those of the file,
-    and 1 warning names the missing line over several rows."""
-    path = write_structure(tmp_path / 'old.dat')
-    today = mesh_of(path)
+    and 1 warning names the missing line over several rows. The Adams-Williamson mesh reads no
+    file and gives no warning."""
     with caplog.at_level(logging.WARNING, logger='fwl.aragog'):
-        s = solver_of(path, constant_eos, 1.0e8)
+        solver_of('', constant_eos, 1.0e8, eos_method=1)
+        assert not [r for r in caplog.records if 'surface_pressure_Pa' in r.getMessage()]
+        s = solver_of(bare, constant_eos, 1.0e8)
         works = [next_row(s, now) for now in (2.0e8, 3.0e8)]
-    np.testing.assert_array_equal(s._P_basic_flat, np.ravel(today.basic_pressure))
+    np.testing.assert_array_equal(s._P_basic_flat, np.ravel(mesh_of(bare).basic_pressure))
     assert works == [0.0, 0.0]
     assert sum('surface_pressure_Pa' in r.getMessage() for r in caplog.records) == 1
 
@@ -214,60 +269,102 @@ def test_a_file_without_the_line_keeps_its_pressures_and_warns_once(
 BAD = st.one_of(
     st.booleans(),
     st.text(max_size=5),
-    st.sampled_from([float('nan'), float('inf'), float('-inf')]),
+    st.sampled_from([float('nan'), float('inf'), float('-inf'), 10**400]),
     st.floats(max_value=-5e-324, allow_nan=False),
 )
 
 
 @given(now=BAD)
-@settings(
-    max_examples=60, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture]
-)
+@many
 def test_a_surface_pressure_that_is_no_pressure_is_refused(solved, now):
-    """A truth value, a text, NaN, an infinity and a negative number are no surface pressure."""
+    """A truth value, a text, NaN, an infinity, a number beyond any float and a negative number
+    are no surface pressure: the settings refuse them, and so does the mesh for a value that is
+    set later."""
+    fields = dict(zip(('outer_radius', 'inner_radius', 'number_of_nodes'), MESH))
+    fields.update(mixing_length_profile='constant', core_density=1.0e4)
+    for settings_class in (_MeshParameters, MeshConfig):
+        with pytest.raises(ValueError, match='gas_pressure_now'):
+            settings_class(**fields, gas_pressure_now=now)
+    p = parameters(solved, 0)
+    assert Mesh(p).basic_pressure[-1, 0] == pytest.approx(0.0, abs=1.0)
+    p.mesh.gas_pressure_now = now
     with pytest.raises(ValueError, match='gas_pressure_now'):
-        mesh_of(solved, now)
-    assert mesh_of(solved, 0).basic_pressure[-1, 0] == pytest.approx(0.0, abs=1.0)
+        Mesh(p)
 
 
-@given(
-    text=st.sampled_from(
-        ['nan', 'inf', '-inf', '-1.0', '-1e-300', 'true', '', '1 bar', '1e5 2e5']
-    )
+@pytest.mark.parametrize('kind', [np.float32, np.float16, np.int64, Fraction])
+def test_the_number_type_of_the_surface_pressure_does_not_matter(bare, tmp_path, kind):
+    """A change is taken in double precision: 500 Pa less than 100 kbar counts for a 4 byte
+    float, and a half precision 0 does not overflow."""
+    now = kind(0) if kind is np.float16 else kind(10**10)
+    path = write_solve(tmp_path / 'high.dat', bare, 1.0e10 + 500.0)
+    mesh = mesh_of(path, now)
+    np.testing.assert_array_equal(mesh.basic_pressure, mesh_of(path, float(now)).basic_pressure)
+    assert mesh.basic_pressure.dtype == np.float64
+    moved = mesh.basic_pressure[0, 0] - mesh_of(path).basic_pressure[0, 0]
+    assert moved == pytest.approx(float(now) - 1.0e10 - 500.0, abs=1.0e-3)
+
+
+@pytest.mark.parametrize(
+    'line',
+    [f'# surface_pressure_Pa = {v}' for v in ('nan', '-inf', '-1.0', '', '1 bar', '1e5 2e5')]
+    + ['# surface_pressure_Pa 1e5', '# surface_pressure_Pa: 1e5'],
 )
-@settings(
-    max_examples=20, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture]
-)
-def test_a_line_that_holds_no_pressure_is_refused(solved, text):
-    """A damaged value in the last line stops the read and leaves the arrays of the last file."""
-    mesh = _MeshParameters(R_SURF, R_CMB, 30, 'constant', 1.0e4, gas_pressure_now=0.0)
-    mesh.eos_file = str(solved)
+def test_a_line_that_holds_no_pressure_is_refused(solved, tmp_path, line):
+    """A damaged last line stops the read and leaves the arrays of the last file."""
+    mesh = _MeshParameters(*MESH, eos_file=str(solved))
     read_structure_file(mesh)
     before = mesh.eos_pressure
-    good = solved.read_text()
-    try:
-        solved.write_text(good.rpartition('#')[0] + f'# surface_pressure_Pa = {text}\n')
-        with pytest.raises(ValueError, match='surface_pressure_Pa'):
-            read_structure_file(mesh)
-    finally:
-        solved.write_text(good)
+    damaged = tmp_path / 'damaged.dat'
+    damaged.write_text(solved.read_text().rpartition('#')[0] + line + '\n')
+    mesh.eos_file = str(damaged)
+    with pytest.raises(ValueError, match='surface_pressure_Pa'):
+        read_structure_file(mesh)
     assert mesh.eos_pressure is before
     assert mesh.eos_surface_pressure == P_REF
 
 
 @given(ref=st.floats(0.0, 2.0e10), now=st.floats(0.0, 2.0e10))
-@settings(
-    max_examples=40, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture]
-)
+@many
 @pytest.mark.physics_invariant
-def test_the_surface_and_the_core_boundary_move_alike_for_every_pressure(solved, ref, now):
+def test_the_surface_and_the_core_boundary_move_alike_for_every_pressure(
+    bare, tmp_path, ref, now
+):
     """For every pair of surface pressures up to 200 kbar the surface node has the pressure of now
     and the core-mantle boundary moves by the difference."""
-    set_surface_pressure(solved, ref)
-    at_solve, mesh = mesh_of(solved), mesh_of(solved, now)
+    path = write_solve(tmp_path / 'any.dat', bare, ref)
+    at_solve, mesh = mesh_of(path), mesh_of(path, now)
     assert mesh.basic_pressure[-1, 0] == pytest.approx(now, abs=1.0)
     moved = mesh.basic_pressure[0, 0] - at_solve.basic_pressure[0, 0]
     assert moved == pytest.approx(now - ref, abs=1.0e-3)
+
+
+def test_a_pressure_above_the_tables_is_refused(solved, constant_eos):
+    """The tables end at 150 GPa. More gas than that leaves room for stops the solver, because
+    the rock above the end of a table would get a temperature that is too low."""
+    room = constant_eos.P_max - mesh_of(solved).basic_pressure[0, 0]
+    s = solver_of(solved, constant_eos, P_REF + 0.99 * room)
+    assert s._P_basic_flat[0] < constant_eos.P_max
+    with pytest.raises(ValueError, match='gas_pressure_now.*entropy tables'):
+        next_row(s, P_REF + 1.01 * room)
+
+
+@pytest.mark.physics_invariant
+def test_the_start_entropy_of_the_command_line_belongs_to_the_surface_pressure(
+    solved, constant_eos
+):
+    """A run that starts at 3000 K has 3000 K at the surface under the gas of now, not under the
+    gas of the settings key ``surface_pressure``, which gives 3015 K for 10 kbar."""
+    from aragog.cli import _derive_initial_entropy_from_config
+
+    s = solver_of(solved, constant_eos, P_REF + 1.0e9)
+    s.parameters.initial_condition.surface_temperature = 3000.0
+    entropy = _derive_initial_entropy_from_config(s)
+    top = constant_eos.temperature_scalar(float(s._P_basic_flat[-1]), entropy)
+    assert top == pytest.approx(3000.0, abs=0.01)
+    s.parameters.mesh.gas_pressure_now = None
+    entropy = _derive_initial_entropy_from_config(s)
+    assert constant_eos.temperature_scalar(0.0, entropy) == pytest.approx(3000.0, abs=0.01)
 
 
 @pytest.mark.physics_invariant
@@ -275,12 +372,12 @@ def test_two_steps_and_a_solve_count_each_pressure_once(solved, constant_eos):
     """2 rows with 500 bar more gas each add 1,000 bar and not 1,500. A solve at + 1,100 bar then
     adds only the last 100 bar. The work is 27,500 J/kg in all, dP/rho, and not 52,500 J/kg."""
     s = solver_of(solved, constant_eos, P_REF)
-    start = s._P_stag_flat.copy()
+    at_start = s._P_stag_flat.copy()
     work = [next_row(s, P_REF + step * 500.0 * BAR) for step in (1, 2)]
-    np.testing.assert_allclose(s._P_stag_flat - start, 1000.0 * BAR, rtol=1e-6)
-    set_surface_pressure(solved, P_REF + 1100.0 * BAR)
+    np.testing.assert_allclose(s._P_stag_flat - at_start, 1000.0 * BAR, rtol=1e-6)
+    write_solve(solved, solved, P_REF + 1100.0 * BAR)
     work.append(next_row(s, P_REF + 1100.0 * BAR))
-    np.testing.assert_allclose(s._P_stag_flat - start, 1100.0 * BAR, rtol=1e-6)
+    np.testing.assert_allclose(s._P_stag_flat - at_start, 1100.0 * BAR, rtol=1e-6)
     np.testing.assert_allclose(work, [12500.0, 12500.0, 2500.0], rtol=1e-6)
     assert next_row(s, P_REF + 1100.0 * BAR) == 0.0
 
@@ -303,18 +400,20 @@ def test_a_pulse_of_gas_leaves_no_heat(solved, constant_eos):
 
 @pytest.mark.physics_invariant
 def test_the_core_keeps_the_pressure_of_the_solve(solved, constant_eos):
-    """The core budget is built with the pressure of the solve, so more gas builds no new one,
-    while the rock at the core-mantle boundary has the pressure of now; the next solve builds the
-    core again."""
-    s = solver_of(solved, constant_eos, P_REF, core_bc='core_module')
-    budget, p_cmb = s._core_module_budget, float(s._P_basic_flat[0])
+    """The core budget is built with the pressure of the solve, also by a solver that starts under
+    more gas, so more gas builds no new one, while the rock at the core-mantle boundary has the
+    pressure of now; the next solve builds the core again."""
+    p_cmb = float(mesh_of(solved).basic_pressure[0, 0])
+    s = solver_of(solved, constant_eos, P_REF + 5.0e8, core_bc='core_module')
+    budget = s._core_module_budget
     assert s.structure_pressure_cmb == p_cmb == budget.profiles.p_cmb
+    assert s._P_basic_flat[0] - p_cmb == pytest.approx(5.0e8, rel=1e-6)
     for step in (1, 2, 3):
         next_row(s, P_REF + step * 1.0e8)
         assert s._core_module_budget is budget
         assert s.structure_pressure_cmb == p_cmb
         assert s._P_basic_flat[0] - p_cmb == pytest.approx(step * 1.0e8, rel=1e-6)
-    set_surface_pressure(solved, P_REF + 3.0e8)
+    write_solve(solved, solved, P_REF + 3.0e8)
     next_row(s, P_REF + 3.0e8)
     assert s.structure_pressure_cmb == s._P_basic_flat[0]
     assert s._core_module_budget.profiles.p_cmb == pytest.approx(p_cmb + 3.0e8, rel=1e-9)

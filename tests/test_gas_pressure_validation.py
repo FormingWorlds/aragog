@@ -14,10 +14,11 @@ from tests.test_gas_pressure import (
     P_REF,
     RHO,
     next_row,
-    set_surface_pressure,
-    solver_of,
+    parameters,
+    start,
     temperature,
     write_constant_tables,
+    write_solve,
 )
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(120)]
@@ -26,42 +27,66 @@ T_START = 3000.0  # [K]
 KBAR = 1.0e8  # [Pa]
 
 
+def insulated_mantle(folder, pressure):
+    """A mantle at 3000 K without a flux at its ends or inside, solved under ``pressure`` [Pa]."""
+    from aragog.eos.entropy import EntropyEOS
+
+    bare = write_structure(folder / 'bare.dat')
+    p = parameters(write_solve(folder / 'structure.dat', bare, pressure), pressure)
+    p.energy.conduction = p.energy.convection = False
+    p.boundary_conditions.outer_boundary_condition = 4  # the prescribed flux 0
+    p.boundary_conditions.outer_boundary_value = 0.0
+    s = start(p, EntropyEOS(write_constant_tables(folder)))
+    entropy = np.full(s._n_stag, 3000.0)
+    for _ in range(6):  # each step leaves less than 1e-3 of the error
+        entropy = entropy + CP * np.log(T_START / temperature(s))
+        s.set_initial_entropy(entropy)
+    s._solution.y = s._S0[:, None]
+    return s
+
+
 @pytest.mark.reference_pinned
 @pytest.mark.physics_invariant
 def test_the_gas_warms_and_cools_the_rock_along_its_adiabat(tmp_path, validation_plot):
     """Rock at 3,000 K with constant expansivity, density and heat capacity warms by 1.5004 K for
     1 kbar more gas and by 15.038 K for 10 kbar, and cools by 14.963 K for 10 kbar less:
     dT/dP = alpha T / (rho c_p) at constant entropy (Solomatov 2015, Eq. 1,
-    doi:10.1016/B978-0-444-53802-4.00155-X). The limit is 1e-3 of the change, and the rock comes
-    back to 3,000 K within 1e-6 K. The linear law (15.000 K), a held temperature and the work of
-    the pressure taken as heat (dP/(rho c_p) more, 18.2 K for 1 kbar) lie outside."""
-    from aragog.eos.entropy import EntropyEOS
-
+    doi:10.1016/B978-0-444-53802-4.00155-X). Each cell of an insulated mantle keeps to this within
+    1e-3 of the change after a solve of 100 yr, and comes back to 3,000 K within 1e-6 K. The heat
+    in the budget stays 0 while the pressure adds the enthalpy dP/rho. The linear law (15.000 K),
+    a held temperature and this enthalpy taken as heat (18.2 K for 1 kbar) lie outside."""
     p_ref = 12.0 * KBAR + P_REF
-    path = set_surface_pressure(write_structure(tmp_path / 'structure.dat'), p_ref)
-    s = solver_of(path, EntropyEOS(write_constant_tables(tmp_path)), p_ref)
-    # the entropy of 3,000 K in each cell, by the table that the solver reads
-    at_3000 = 3000.0 + CP * np.log(T_START / 3000.0) - ALPHA / RHO * s._P_stag_flat
-    s.set_initial_entropy(at_3000)
-    s._solution.y = s._S0[:, None]
-    start = temperature(s)
-    np.testing.assert_allclose(start, T_START, rtol=1e-3)
+    s = insulated_mantle(tmp_path, p_ref)
+    s.parameters.solver.end_time = 100.0
+    entropy = s._S0.copy()
+    np.testing.assert_allclose(temperature(s), T_START, rtol=0.0, atol=1e-6)
 
-    law = lambda dP: start * np.expm1(ALPHA * dP / (RHO * CP))  # noqa: E731
-    changes, measured = np.array([1.0, 10.0, -10.0, 0.0]) * KBAR, []
+    law = lambda dP: T_START * np.expm1(ALPHA * dP / (RHO * CP))  # noqa: E731
+    changes, measured, last = np.array([1.0, 10.0, -10.0, 0.0]) * KBAR, [], 0.0
     for dP in changes:
         next_row(s, p_ref + dP)
-        measured.append(temperature(s) - start)
-        np.testing.assert_allclose(measured[-1], law(dP), rtol=1e-3, atol=1e-6)
-    linear, work = ALPHA * start * 10.0 * KBAR / (RHO * CP), KBAR / (RHO * CP)
-    assert np.all(np.abs(linear / law(10.0 * KBAR) - 1.0) > 2e-3)
-    assert law(KBAR)[0] + work == pytest.approx(18.2, abs=0.05)
-    np.testing.assert_allclose(
-        [law(d).mean() for d in changes[:3]], [1.5004, 15.038, -14.963], rtol=1e-3
-    )
+        s.solve()
+        result = s.get_state()
+        mass = np.sum(result.mass_stag)
+        assert result.status == 0 and result.dt_actual == pytest.approx(100.0)
+        np.testing.assert_allclose(result.S_final, entropy, rtol=1e-12)
+        added = result.step_dE_compression_J / mass
+        assert added == pytest.approx((dP - last) / RHO, rel=1e-6)
+        assert abs(result.step_dE_state_heat_J / mass) < 1e-9 * abs(added)
+        change = np.ravel(s.state.phase_staggered.temperature()) - T_START
+        np.testing.assert_allclose(result.T_stag - T_START, change, rtol=0.0, atol=1e-6)
+        np.testing.assert_allclose(change, law(dP), rtol=1e-3, atol=1e-6)
+        measured.append(change)
+        last = dP
+    np.testing.assert_allclose(law(changes[:3]), [1.5004, 15.038, -14.963], rtol=5e-5)
+    linear = ALPHA * T_START * 10.0 * KBAR / (RHO * CP)
+    assert abs(linear / law(10.0 * KBAR) - 1.0) > 2e-3
+    spurious_warming = KBAR / (RHO * CP)  # [K]
+    assert law(KBAR) + spurious_warming == pytest.approx(18.2, abs=0.05)
 
-    dP = np.linspace(-10.0, 10.0, 101)
-    x, dT = changes / KBAR, np.array([m.mean() for m in measured])
+    grid_kbar = np.linspace(-10.0, 10.0, 101)
+    slope = T_START * ALPHA * KBAR / (RHO * CP)  # [K/kbar]
+    x, dT = changes / KBAR, np.mean(measured, axis=1)
 
     def figure():
         import matplotlib.pyplot as plt
@@ -69,11 +94,10 @@ def test_the_gas_warms_and_cools_the_rock_along_its_adiabat(tmp_path, validation
         fig, (top, low) = plt.subplots(
             2, 1, figsize=(6.4, 5.4), sharex=True, height_ratios=(3, 2)
         )
-        exact = T_START * np.expm1(ALPHA * dP * KBAR / (RHO * CP))
-        slope = T_START * ALPHA * KBAR / (RHO * CP)
-        for ax, base, marks in ((top, 0.0 * dP, dT), (low, slope * dP, dT - slope * x)):
-            ax.plot(dP, exact - base, color='C0', label='adiabat')
-            ax.plot(dP, slope * dP - base, '--', color='C1', label='linear law')
+        tangent = slope * grid_kbar
+        for ax, base, marks in ((top, 0.0 * grid_kbar, dT), (low, tangent, dT - slope * x)):
+            ax.plot(grid_kbar, law(grid_kbar * KBAR) - base, color='C0', label='adiabat')
+            ax.plot(grid_kbar, tangent - base, '--', color='C1', label='linear law')
             ax.plot(x, marks, 'o', color='C2', label='solver')
         top.set_ylabel('change of T [K]')
         low.set(xlabel='change of the surface pressure [kbar]', ylabel='difference [K]')
