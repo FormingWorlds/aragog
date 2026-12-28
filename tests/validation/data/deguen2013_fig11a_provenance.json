@@ -1,0 +1,9 @@
+{
+"source": "Deguen, Alboussiere and Cardin (2013), Geophys. J. Int. 194, 1310-1334, doi:10.1093/gji/ggt202, Fig. 11a: mean potential temperature of an internally heated sphere of constant viscosity over its boundary, in units of S r^2/(6 kappa)",
+"read_vector": "centres of the 8 diamonds in the vector paths of the PDF page, axes from the tick marks",
+"read_1": "5 points by eye on the page image",
+"read_2": "5 points from pixels at 360 dpi, made without sight of the first read",
+"stated_error": {"mean_excess_percent": 1.0},
+"rows": 8,
+"csv_md5": "8606041bbc2ed2b46c4626fb3317d99f"
+}

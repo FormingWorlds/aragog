@@ -1,0 +1,8 @@
+{
+"source": "Nishihara et al. (2023), J. Geophys. Res. Solid Earth 128, e2022JB026165, doi:10.1029/2022JB026165, Table 1, pages 4 and 5: the 23 steps above 800 K, which carry the fit of the creep law",
+"stress": "differential stress in GPa from the 4 diffraction lines of iron; the paper uses their mean",
+"run_factor": "1 stress factor per run, as in the method of the paper (Eq. 3, pages 10 and 11), which prints only their range, 0.678 to 1.332; the values here are a least-squares fit of the law to these steps in the logarithm of the rate with a unit weight on the logarithms of the factors, 0.679 to 1.328",
+"check": "the mean stresses agree with the data set of the authors, doi:10.5281/zenodo.7273263",
+"rows": 23,
+"csv_md5": "9793dbbeb5e2fadec0df6970828bad16"
+}

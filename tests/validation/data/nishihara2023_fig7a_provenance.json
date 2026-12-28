@@ -1,0 +1,7 @@
+{
+"source": "Nishihara et al. (2023), J. Geophys. Res. Solid Earth 128, e2022JB026165, doi:10.1029/2022JB026165, Fig. 7a, page 12: strain rate at 17 GPa against differential stress",
+"read": "centres of the filled markers at 823 and 873 K by colour in the image of the figure, axes from the frame (0.1 to 3 GPa, 1e-6 to 1e-4 per second)",
+"stated_error": {"stress_percent": 2.0, "rate_percent": 2.0},
+"rows": 19,
+"csv_md5": "e20d2ee3536e21628c5473f61baad613"
+}

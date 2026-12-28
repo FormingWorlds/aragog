@@ -1,0 +1,7 @@
+{
+"source": "Christensen (1985), Phys. Earth Planet. Inter. 37, 183-205, doi:10.1016/0031-9201(85)90051-2: Table I (stress exponent 1, viscosity without temperature dependence) and Table IV, pages 203 and 204 (stress exponent 3)",
+"case": "square box heated from below, free slip; Ra0 with the viscosity at the scaling stress eta0 kappa/h^2 (Eqs 10 to 13), exp_theta the viscosity ratio of the boundaries, mean_T the mean temperature",
+"check": "each Nu stands next to its mean_T in the text layer of the PDF",
+"rows": 39,
+"csv_md5": "44d947569d3e853cfe77b9aedf49d660"
+}
