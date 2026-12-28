@@ -397,6 +397,35 @@ def test_a_cap_on_a_melting_cell_names_no_level(shared_eos, method):
     assert out.dt_actual < 99.0 and np.isnan(out.cmb_melt_level)
 
 
+def test_a_cap_far_above_the_level_ends_a_fast_call_at_once(shared_eos):
+    """At 4.5 Gyr a cap on the melt fraction ends a call of 1.5e-5 yr 0.6 of an interval above the
+    level. The call takes the integrator steps of the call without levels, and no more."""
+    calls = []
+    for levels in (200, 0):
+        s = _hot_lowest_cell(
+            shared_eos, 4.5e9, 0.80, 0.75, levels, 0.002, 'quasi_steady', length=1.0
+        )
+        s.solve()
+        calls.append((s.solution.y, s._call_steps, s.get_state().cmb_melt_level))
+    (y, steps, level), (y_plain, steps_plain, _) = calls
+    np.testing.assert_array_equal(y, y_plain)
+    assert steps == steps_plain and np.isnan(level)
+
+
+@pytest.mark.parametrize('method', ['cvode', 'radau', 'bdf'])
+def test_a_cap_above_the_solidus_leaves_the_level_0_to_the_next_call(shared_eos, method):
+    """A cap 0.22 of an interval above the solidus names no level; the next call ends at the
+    solidus and names the level 0."""
+    s, S_sol, S_liq, _ = _cooling_mantle(shared_eos, 0.012, 60.0, method=method)
+    s.parameters.energy.entropy_step_cap = 0.005 * (S_liq - S_sol)
+    s.solve()
+    first = s.get_state()
+    s.parameters.energy.entropy_step_cap = None
+    s.set_initial_entropy(first.S_final)
+    s.solve()
+    assert np.isnan(first.cmb_melt_level) and s.get_state().cmb_melt_level == 0.0
+
+
 def test_a_call_that_passes_a_level_ends_at_a_lower_one(shared_eos):
     """At 3 Myr the cell falls too fast for 25/32 and slower at 24/32 = 3/4. The call ends there,
     with the times and the states of a call that has only the levels k/4."""
