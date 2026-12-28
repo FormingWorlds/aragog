@@ -9,6 +9,7 @@ import numpy.typing as npt
 from scipy.integrate import cumulative_trapezoid
 from scipy.interpolate import PchipInterpolator, PPoly
 
+from aragog.config.mesh import checked_gas_pressure
 from aragog.parser import _MeshParameters
 from aragog.utilities import FloatOrArray, positive_gravity
 
@@ -18,8 +19,8 @@ _GAUSS_NODES, _GAUSS_WEIGHTS = np.polynomial.legendre.leggauss(16)
 class EOS(ABC):
     """Generic EOS class"""
 
-    # Pressure [Pa] at the core-mantle boundary of the structure solve where the pressure of now
-    # is another one, else None.
+    # Pressure [Pa] of the structure solve at the core-mantle boundary where the current one
+    # differs from it, else None.
     solved_pressure_cmb: float | None = None
 
     @abstractmethod
@@ -386,10 +387,10 @@ class UserDefinedEOS(EOS):
     of a cell is the exact integral of a density that is linear between the rows of the file.
     Below the first row and above the last one each profile continues its end interval.
 
-    With ``settings.gas_pressure_now`` [Pa] each pressure moves by the change of the surface
-    pressure since the solve of the file, ``P(r) = P_file(r) + P_now - P_solve``, and none lies
-    below ``P_now``. In hydrostatic balance the weight above a node changes by this amount at
-    fixed cell masses and radii (Seager et al. 2007, Eqs. 1 and 2, doi:10.1086/521346).
+    Where ``settings.gas_pressure_now`` [Pa] differs from the surface pressure of the solve of the
+    file, ``P(r) = max(P_file(r) + P_now - P_solve, P_now)``. In hydrostatic balance the weight
+    above a node changes by ``P_now - P_solve`` at fixed cell masses and radii (Seager et al.
+    2007, Eqs. 1 and 2, doi:10.1086/521346).
     """
 
     def __init__(
@@ -400,7 +401,7 @@ class UserDefinedEOS(EOS):
         self._interp_pressure = PchipInterpolator(settings.eos_radius, settings.eos_pressure)
         self._interp_density = PchipInterpolator(settings.eos_radius, settings.eos_density)
         self._gas_pressure_change = settings.gas_pressure_change
-        self._gas_pressure_now = settings.gas_pressure_now
+        self._gas_pressure_now = checked_gas_pressure(settings.gas_pressure_now)
         self.set_basic_pressure(basic_radii)
         self.set_basic_density(basic_radii)
 
@@ -444,8 +445,8 @@ class UserDefinedEOS(EOS):
         self._staggered_pressure = self.get_pressure_from_radii(staggered_radii)
 
     def get_pressure_from_radii(self, radii: FloatOrArray) -> npt.NDArray:
-        """Pressure [Pa] at ``radii`` [m]: the interpolated file plus the change of the surface
-        pressure since its solve, and at least the surface pressure of now.
+        """Pressure [Pa] at ``radii`` [m], interpolated from the file. A change of the surface
+        pressure since its solve moves it, but not below the current surface pressure.
 
         Args:
             radii: Radii at which to compute pressure.

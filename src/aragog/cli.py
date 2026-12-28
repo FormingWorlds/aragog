@@ -265,7 +265,11 @@ def _derive_initial_entropy_from_config(solver) -> float | None:
     if not tables or 'temperature_solid' not in tables or 'temperature_melt' not in tables:
         return None
 
-    P_surf = float(getattr(solver.parameters.mesh, 'surface_pressure', 0.0))
+    mesh = solver.parameters.mesh
+    P_surf = float(getattr(mesh, 'surface_pressure', 0.0))
+    now = getattr(mesh, 'gas_pressure_now', None)
+    if now is not None and mesh.eos_surface_pressure is not None:
+        P_surf = float(now)  # the mantle follows the gas
     # Intersection of the two tables' entropy axes; brentq cannot
     # bracket outside both ranges.
     S_lo = max(

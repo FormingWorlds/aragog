@@ -1865,7 +1865,7 @@ class SolverOutput:
                 'step_dE_compression_J',
                 self.step_dE_compression_J,
                 'J',
-                'Per-call compression work from the structure re-solve',
+                'Enthalpy that the pressure change of the last mesh update adds at fixed entropy',
             )
             _scalar(
                 'step_dE_state_heat_J',
@@ -2070,7 +2070,6 @@ class EntropySolver:
     _call_bound = None
     _call_steps = 0
     _stable_line_logged = False
-    # Pressure [Pa] behind ``structure_pressure_cmb`` where the mantle left the one of the solve.
     _solved_pressure_cmb: float | None = None
 
     # callable(t_nodes, Y_nodes, aux) -> ndarray (n, 7)
@@ -2494,13 +2493,7 @@ class EntropySolver:
         self._P_stag_flat = P_stag
         self._P_basic_flat = P_basic
         self._solved_pressure_cmb = mesh.eos.solved_pressure_cmb
-        settings = self.parameters.mesh
-        if settings.gas_pressure_now is not None and settings.eos_surface_pressure is None:
-            self._warn_once(
-                'gas_pressure',
-                f'{settings.eos_file or "The mesh"} has no last line surface_pressure_Pa, so the '
-                'mantle keeps the pressures of the file and does not follow gas_pressure_now',
-            )
+        self._check_gas_pressure()
 
         # CMB BC mode, set here from config so dSdt can dispatch before set_initial_entropy
         # is called. The five modes and their state layouts are in ``_dSdt_single``.
@@ -3592,6 +3585,25 @@ class EntropySolver:
         h_old = np.asarray(self.entropy_eos.specific_enthalpy(P_old, S_old)).ravel()
         h_new = np.asarray(self.entropy_eos.specific_enthalpy(P_new, S_old)).ravel()
         return float(np.sum(mass_old * (h_new - h_old)))
+
+    def _check_gas_pressure(self) -> None:
+        """Warn once where the mantle cannot follow ``mesh.gas_pressure_now``, and raise
+        ``ValueError`` where it takes a node above the last pressure of the entropy tables."""
+        settings, eos = self.parameters.mesh, self.entropy_eos
+        if settings.eos_method != 2 or settings.gas_pressure_now is None:
+            return
+        if settings.eos_surface_pressure is None:
+            self._warn_once(
+                'gas_pressure',
+                f'{settings.eos_file} has no last line surface_pressure_Pa, so the mantle keeps '
+                'the pressures of the file and does not follow gas_pressure_now',
+            )
+        highest = float(np.max(self._P_basic_flat))
+        if settings.gas_pressure_change != 0.0 and eos is not None and highest > eos.P_max:
+            raise ValueError(
+                f'mesh.gas_pressure_now = {settings.gas_pressure_now:.6e} Pa gives the mantle '
+                f'{highest:.6e} Pa, but the entropy tables end at {eos.P_max:.6e} Pa'
+            )
 
     @property
     def structure_pressure_cmb(self) -> float:

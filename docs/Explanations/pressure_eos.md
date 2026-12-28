@@ -120,29 +120,28 @@ Column 6 gives the silicate mass over the total mass of each layer. Aragog integ
 
 ### Pressures that follow the atmosphere
 
-What happens to the pressures of the file when the atmosphere grows before the next structure solve? With `mesh.gas_pressure_now` they follow the gas: every pressure moves by the change of the surface pressure.
+What happens to the pressure in the mantle when the atmosphere grows or escapes before the next structure solve? With `mesh.gas_pressure_now` the mantle follows the gas: Aragog adds the change of the surface pressure to the pressure at every depth.
+
+Let $P_\mathrm{file}(r)$ be the pressure at the radius $r$ in the structure file, $P_\mathrm{solve}$ the surface pressure of that structure solve, and $P_\mathrm{now}$ the current surface pressure (`gas_pressure_now`), all in Pa. When the last 2 differ, the mantle has
 
 $$
-P(r) = P_\mathrm{file}(r) + P_\mathrm{now} - P_\mathrm{solve}
+P(r) = \max\left(P_\mathrm{file}(r) + P_\mathrm{now} - P_\mathrm{solve},\; P_\mathrm{now}\right).
 $$
 
-Here $P_\mathrm{file}$ is the pressure in the file, $P_\mathrm{now}$ the surface pressure of now (`gas_pressure_now`, in Pa) and $P_\mathrm{solve}$ the surface pressure of the structure solve. The last line of the file gives the last one:
-
-```text
-# surface_pressure_Pa = 5538628029.869276
-```
+When they are equal, the pressures are those of the file. The lower bound only matters for a surface row whose pressure in the file is below $P_\mathrm{solve}$.
 
 The change is the same at every depth. The pressure at a point is the weight of all that lies above it (Seager et al. (2007)[^cite-seager2007], Eqs. 1 and 2). More gas adds its weight on top, and the rock between the surface and the point stays the same.
 
-- The entropy of each cell stays, so the rock warms along its adiabat. The change brings no heat. The work on the rock is in the diagnostic [`step_dE_compression_J`](energy_diagnostics.md#state-heat-and-compression-terms), which is not part of the energy budget.
+For example, gas that grows by 1 kbar (10⁸ Pa) warms molten rock at 3000 K by about 1.5 K. This holds for a thermal expansivity $\alpha = 3\times10^{-5}$ K$^{-1}$, a density $\rho = 4000$ kg/m³ and a heat capacity $c_p = 1500$ J/(kg K).
+
+The formula has 4 limits:
+
 - The radii, the densities and the masses of the cells stay those of the file until the next structure solve. A real mantle also shrinks a little. The formula leaves this out, so its error grows with depth.
-- No pressure falls below $P_\mathrm{now}$.
-- A core with [`core_bc = "core_module"`](core_bc.md) keeps the pressure of the structure solve.
-- A file without the last line keeps its pressures, and Aragog logs 1 warning. A last line with a value that is not a finite number of at least 0 stops the run with a `ValueError`.
+- The entropy of each cell stays, so the rock warms along its adiabat and receives no heat. The enthalpy that the pressure adds, about $\Delta P/\rho$ per kg, is in the diagnostic [`step_dE_compression_J`](energy_diagnostics.md#state-heat-and-compression-terms), which is not part of the energy budget.
+- A core with [`core_bc = "core_module"`](core_bc.md) keeps the pressure of the structure solve. With `"energy_balance"` the core has the temperature of the lowest mantle node, so it warms with the rock.
+- The entropy tables must reach the new pressures. A change that takes a node above their last pressure stops the run with a `ValueError`.
 
-For example, gas that grows by 1 kbar (10⁸ Pa) warms molten rock at 3000 K by about 1.5 K, for $\alpha = 3\times10^{-5}$ K$^{-1}$, $\rho = 4000$ kg/m³ and $c_p = 1500$ J/(kg K).
-
-By default `gas_pressure_now` is not set, and the pressures are those of the file. PROTEUS sets it when `interior_struct.zalmoxis.gas_pressure = "follow"`.
+By default `gas_pressure_now` is not set, and the pressures are those of the file. PROTEUS sets it when `interior_struct.zalmoxis.gas_pressure = "follow"`. The [structure file format](../Reference/data.md#external-mesh-file-eos_method-2) shows how the file records $P_\mathrm{solve}$.
 
 **Where this is checked.** [Mantle pressure under a changing atmosphere](../Validation/gas_pressure.md).
 

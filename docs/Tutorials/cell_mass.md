@@ -173,6 +173,7 @@ inner_radius = 3480000
 outer_radius = 6371000
 eos_method = 2
 eos_file = "wet.dat"
+gas_pressure_now = 1.001e8  # Pa, the 1001 bar of section 6
 ```
 
-The radiogenic heat also needs `radionuclides = true` in the `[energy]` table. [The configuration guide](../How-to/configuration.md) lists the other keys. After a run, `solver.get_state()` holds the mass of each cell in `mass_stag` \[kg\] and its density in `rho_stag` \[kg/m³\].
+Without `gas_pressure_now` the run keeps the pressures of the file, for a gas of 1 bar. The radiogenic heat also needs `radionuclides = true` in the `[energy]` table. [The configuration guide](../How-to/configuration.md) lists the other keys. After a run, `solver.get_state()` holds the mass of each cell in `mass_stag` \[kg\] and its density in `rho_stag` \[kg/m³\].
