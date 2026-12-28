@@ -219,19 +219,112 @@ def test_a_cap_before_the_level_is_no_error_whatever_its_name(shared_eos, monkey
 
 
 @pytest.mark.parametrize('name', ['cmb_level', 'entropy', None])
-def test_a_missed_level_is_an_error_whatever_its_name(shared_eos, monkeypatch, name):
-    """A call that ends 0.002 of an interval below its level raises and gives the solution of the
-    call start back; one that ends 0.0005 below it names the level."""
-    _roots_named(monkeypatch, name, shift=5e-4)
+def test_a_missed_level_does_not_end_the_call(shared_eos, monkeypatch, caplog, name):
+    """A call that ends 0.0015 of an interval below its level names it. When every root is found
+    0.003 of an interval too low, the solver says so for the 2 levels on the way and passes them:
+    the call then has the states and the heat of the call without levels, bit for bit."""
+    _roots_named(monkeypatch, name, shift=1.5e-3)
     s, *_ = _cooling_mantle(shared_eos, 0.80, 60.0)
     s.solve()
-    first = s._solution
     assert s.get_state().cmb_melt_level == 25 / 32
-    _roots_named(monkeypatch, name, shift=2e-3)
+    assert 'solved again' not in caplog.text
+    _roots_named(monkeypatch, name, shift=3e-3)
     s.set_initial_entropy(s._S0)
-    with pytest.raises(RuntimeError, match='melt level of the lowest cell'):
-        s.solve()
-    assert s._solution is first
+    s.solve()
+    out = s.get_state()
+    assert out.status == 0 and out.dt_actual == 60.0 and np.isnan(out.cmb_melt_level)
+    skipped = [r.args[0] for r in caplog.records if 'solved again' in r.getMessage()]
+    assert skipped == [25 / 32, 24 / 32]
+    plain = _cooling_mantle(shared_eos, 0.80, 60.0, levels=0)[0]
+    plain.solve()
+    np.testing.assert_array_equal(s._solution.t, plain._solution.t)
+    np.testing.assert_array_equal(s._solution.y, plain._solution.y)
+    np.testing.assert_equal(s._solution.energy_integrals, plain._solution.energy_integrals)
+
+
+def test_a_state_just_above_a_level_stands_for_it_and_is_passed(shared_eos):
+    """A cap that ends a call 0.0015 of an interval above the level names the level, and the next
+    call goes to the level below: the band of the name is the band that a start skips."""
+    s, S_sol, S_liq, _ = _cooling_mantle(shared_eos, 0.80, 60.0)
+    s.parameters.energy.entropy_step_cap = (0.80 - (25 + 1.5e-3) / 32) * (S_liq - S_sol)
+    s.solve()
+    first = s.get_state()
+    assert (first.S_final[0] - S_sol) / (S_liq - S_sol) * 32 == pytest.approx(25.0015, abs=1e-5)
+    assert first.cmb_melt_level == 25 / 32
+    s.parameters.energy.entropy_step_cap = None
+    s.set_initial_entropy(first.S_final)
+    s.solve()
+    assert s.get_state().cmb_melt_level == 24 / 32
+
+
+def _hot_lowest_cell(eos, age, start, others, levels, cap):
+    """Solver of a convecting mantle at ``age`` [yr] whose lowest cell is hotter than the others:
+    it falls through several levels within 1e-3 yr. The surface loses 3e5 W/m2 for 10 yr."""
+    s = _build('energy_balance', eos, solver_method='cvode', n_nodes=8, end_time=age + 10.0)
+    s.parameters.solver.start_time = age
+    bc = s.parameters.boundary_conditions
+    bc.outer_boundary_condition, bc.outer_boundary_value = 4, 3.0e5
+    s.parameters.energy.cmb_transition_levels = levels
+    s.parameters.energy.phi_step_cap = cap
+    s.initialize()
+    P = s._P_stag_flat[:1]
+    S_sol, S_liq = (float(f(P)[0]) for f in (eos.solidus_entropy, eos.liquidus_entropy))
+    x = np.full(s._n_stag, others)
+    x[0] = start
+    s.set_initial_entropy(S_sol + x * (S_liq - S_sol))
+    return s
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    ('age', 'start', 'others', 'cap', 'level'),
+    [
+        (1.0e6, 0.80, 0.69, 0.05, 25 / 32),  # 1.7e-5 yr to the level; the clock has 2.2e-8 yr
+        (
+            1.0e7,
+            0.80,
+            0.69,
+            0.05,
+            None,
+        ),  # the clock has 2.2e-7 yr: 0.003 of an interval too low
+        (1.0e8, 0.78136, 0.75, None, None),
+        (
+            4.5e9,
+            0.78136,
+            0.75,
+            0.05,
+            None,
+        ),  # the clock has 1e-4 yr: no time passes to the level
+    ],
+)
+def test_a_level_never_ends_a_call_that_the_clock_cannot_resolve(
+    shared_eos, age, start, others, cap, level
+):
+    """A cell that falls through a level faster than the integrator can place it in the model time
+    passes this level: the call is then the call without levels, also when that one is refused by
+    the check of the core heat. A call that ends at a level advances in time, lies on the level
+    and closes its heat balance to 1 %."""
+    ends = []
+    for levels in (32, 0):
+        s = _hot_lowest_cell(shared_eos, age, start, others, levels, cap)
+        try:
+            s.solve()
+            ends.append((s._solution, s.get_state()))
+        except es.CMBLedgerMissError as refused:
+            ends.append((type(refused), None))
+    (sol, out), (plain, plain_out) = ends
+    if level is None and plain_out is None:
+        assert out is None and sol is plain
+        return
+    assert out.status == 0 and out.dt_actual > 0.0
+    if level is None:
+        assert np.isnan(out.cmb_melt_level)
+        np.testing.assert_array_equal(sol.t, plain.t)
+        np.testing.assert_array_equal(sol.y, plain.y)
+    else:
+        assert out.cmb_melt_level == level and out.dt_actual < 1e-3 * plain_out.dt_actual + 1e-4
+        heat = out.step_dE_F_int_J + out.step_dE_F_cmb_J
+        assert out.step_dE_state_heat_J == pytest.approx(heat, rel=0.01)
 
 
 @pytest.mark.parametrize('method', ['radau', 'bdf'])
