@@ -126,7 +126,7 @@ Each case gives its reference and its tolerance. The last section checks the sol
 
 The cases above check the layer alone. The tests of this section run the whole solver, with a mantle of 0.75 Earth masses over a pure iron core. They compare numbers with numbers, so they have no plot.
 
-**Energy.** The flux falls by a large factor over 0.01 K when the core freezes. A solver that steps over this change, or that holds the core temperature too loosely, loses heat: the heat that leaves the core is then not the heat that enters the mantle. A coupled run makes hundreds of calls, and errors of the same sign add up. In 2 cases the core starts 0.5 K above its melting point and cools, for 15 and for 60 years. With a law, the 15 years end inside the 0.01 K and the 60 years below the melting point. In a third case the iron starts frozen, 0.05 K below its melting point, and a heat source in the core melts it. The table gives the heat that the core loses, with the heat of the source, over the heat that passes the CMB, less 1. The limit for the size of this number is $10^{-6}$ for each call.
+**Energy.** The flux falls by a large factor over 0.01 K when the core freezes. A solver that steps over this change, or that holds the core temperature too loosely, loses heat: the heat that leaves the core is then not the heat that enters the mantle. A coupled run makes hundreds of calls, and errors of the same sign add up. In 2 cases the core starts 0.5 K above its melting point and cools, for 15 and for 60 years. With a law, the 15 years end inside the 0.01 K and the 60 years below the melting point. In a third case the iron starts frozen, 0.05 K below its melting point, and a heat source in the core melts it. The table gives the heat that the core loses, with the heat of the source, over the heat that passes the CMB, less 1. The limit for the size of this number is $10^{-6}$ for each of these calls.
 
 | `solid_creep` | Freezes, 15 years | Freezes, 60 years | Melts, 15 years |
 |---|---|---|---|
@@ -135,6 +135,8 @@ The cases above check the layer alone. The tests of this section run the whole s
 | `"nishihara2023"` | $7 \times 10^{-8}$ | $1 \times 10^{-7}$ | $-2 \times 10^{-7}$ |
 
 The relative limit does not hold for a call that moves almost no heat. A core that starts at the temperature of the mantle loses 160 times less heat in 15 years than a core that starts 300 K above its melting point. The error is $9 \times 10^{-6}$ of this small heat. In joules it is 6 times smaller than the error of the hot core.
+
+The tests do not cover the long calls of a coupled run. In a PROTEUS run of a planet of 10 Earth masses, the core freezes in a call of 3,300 years. This call misses $6 \times 10^{-6}$ with `"nishihara2023"`. The same call with `"none"` misses $5 \times 10^{-6}$, so the layer is not the main cause. Errors of both signs occur, and the sum over the run down to 2 % melt misses $2 \times 10^{-7}$ with the law.
 
 **Restart.** PROTEUS builds a new solver at each resume. A call ends inside the 0.01 K in which the layer builds up. Then the same solver goes on, and a new solver starts from the saved state. Both solve the same equations from the same state, so they must be equal in every digit, and they are.
 
