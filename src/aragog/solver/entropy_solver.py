@@ -2080,6 +2080,7 @@ class EntropySolver:
     keep_energy_trace: bool = False
     # Temperature [K] of the iron surface at the last CMB flux; NaN without a solid iron layer.
     _core_T_top: float = math.nan
+    _core_atol: float | None = None  # atol [K] of T_core in a call in which this layer acts
     _batch_powers_calls: int = 0
 
     def _sync_top_node(self) -> None:
@@ -6825,6 +6826,7 @@ class EntropySolver:
         # suppressing the entropy cooling rate enough to prevent
         # solidification.
         atol_nd = atol / _state_scale
+        self._core_atol = _SOLID_CORE_ATOL if layer_acts else None
         if layer_acts:
             atol_nd[n_s + 1] = _SOLID_CORE_ATOL / _state_scale[n_s + 1]
 
@@ -7816,6 +7818,8 @@ class EntropySolver:
         compared with is a trapezoid. NaN without the tolerances of the call.
         """
         atol, rtol = getattr(self, '_call_tol', (float('nan'), float('nan')))
+        layer_atol = getattr(self, '_core_atol', None)
+        atol = atol if layer_atol is None else layer_atol
         tol_nodes = atol + rtol * np.abs(d_core[1:] - d_core[0])
         return float(np.sum(np.asarray(c_eff_vals)[1:] * tol_nodes))
 
