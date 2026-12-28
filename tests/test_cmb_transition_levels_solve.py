@@ -261,6 +261,19 @@ def test_a_state_just_above_a_level_stands_for_it_and_is_passed(shared_eos):
     assert s.get_state().cmb_melt_level == 24 / 32
 
 
+def test_a_cap_above_a_passed_level_names_no_level(shared_eos, monkeypatch):
+    """When the first solve passes 25/32 and a cap ends the repeat 0.5 of an interval above this
+    level, the call names no level, also not the armed 24/32."""
+    answers = iter([True, False])
+    monkeypatch.setattr(es, '_passes_melt_level', lambda sol, **level: next(answers))
+    s, S_sol, S_liq, _ = _cooling_mantle(shared_eos, 0.80, 60.0)
+    s.parameters.energy.entropy_step_cap = (0.80 - 25.5 / 32) * (S_liq - S_sol)
+    s.solve()
+    out = s.get_state()
+    assert next(answers, None) is None and np.isnan(out.cmb_melt_level)
+    assert (out.S_final[0] - S_sol) / (S_liq - S_sol) * 32 == pytest.approx(25.5, abs=1e-5)
+
+
 def _hot_lowest_cell(
     eos,
     age,
@@ -366,6 +379,21 @@ def test_a_level_at_the_call_start_does_not_hold_the_call_there(
     (sol, out), (plain, plain_out) = calls
     assert out.status == plain_out.status == 0 and np.isnan(out.cmb_melt_level)
     assert out.dt_actual == pytest.approx(length, rel=0.02)
+    np.testing.assert_array_equal(sol.t, plain.t)
+    np.testing.assert_array_equal(sol.y, plain.y)
+
+
+def test_a_call_that_passes_a_level_ends_at_a_lower_one(shared_eos):
+    """At 3 Myr the cell falls too fast for 25/32 and slower at 24/32 = 3/4. The call ends there,
+    with the times and the states of a call that has only the levels k/4."""
+    calls = []
+    for levels in (32, 4):
+        s = _hot_lowest_cell(shared_eos, 3.0e6, 0.80, 0.69, levels, None, length=1.1e-4)
+        s.solve()
+        calls.append((s.solution, s.get_state()))
+    (sol, out), (plain, plain_out) = calls
+    assert out.cmb_melt_level == plain_out.cmb_melt_level == 3 / 4
+    assert 0.0 < out.dt_actual < 1.1e-4
     np.testing.assert_array_equal(sol.t, plain.t)
     np.testing.assert_array_equal(sol.y, plain.y)
 
