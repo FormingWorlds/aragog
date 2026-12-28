@@ -6776,6 +6776,7 @@ class EntropySolver:
         atol = atol_base * atol_scale * atol_sf_external
         self._lid_call_tol = (float(atol), float(rtol))
         self._call_tol = (atol, rtol)  # physical per-slot tolerances, for the CMB ledger
+        self._core_tol = None
 
         logger.info(
             'EntropySolver: integrating from %.2e to %.2e yr '
