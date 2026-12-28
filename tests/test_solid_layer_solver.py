@@ -222,13 +222,16 @@ def test_a_retry_loosens_the_tolerance_of_the_core_too(planet):
 
 
 def test_a_solver_without_the_layer_forgets_its_iron_surface(planet):
-    """``core_T_top`` is NaN once the layer is switched off in the same solver."""
-    s = planet.solver('constant', planet.t_melt - 5.0, jax=False)
-    s._dSdt_single(0.0, s._S0)
+    """Once the layer is switched off in the same solver, ``core_T_top`` is NaN and the core has
+    no tolerance of its own."""
+    s = planet.solver('constant', planet.t_melt - 5.0, end=0.01, jax=False)
+    s.solve()
     assert s._core_T_top < planet.t_melt - 100.0
+    assert s._core_tol == (1e-10, 0.0)
     s._core_module_budget = planet.solver('none', planet.t_melt)._core_module_budget
-    s._dSdt_single(0.0, s._S0)
+    s.solve()
     assert np.isnan(s._core_T_top)
+    assert s._core_tol is None
 
 
 @pytest.mark.parametrize('law', ['nishihara2023', 'constant'])
