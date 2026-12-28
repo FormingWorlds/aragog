@@ -4,6 +4,7 @@ core-mantle boundary for any pair of temperatures, and its derivative."""
 from __future__ import annotations
 
 import math
+import sys
 
 import jax
 import jax.numpy as jnp
@@ -58,11 +59,12 @@ def _surface_jax(layer, t_core, t_mantle, amplitude):
     ),
     viscosity=st.one_of(st.none(), st.booleans(), st.floats(), st.integers(), st.text()),
 )
+@example(law='constant', viscosity=10**400)
 def test_only_a_known_law_with_its_own_viscosity_is_accepted(law, viscosity):
     """``'constant'`` needs a real, finite viscosity above 0 and the other laws take none."""
     real = isinstance(viscosity, (int, float)) and not isinstance(viscosity, bool)
     good = (law in ('none', 'nishihara2023') and viscosity is None) or (
-        law == 'constant' and real and 0.0 < viscosity < math.inf
+        law == 'constant' and real and 0.0 < viscosity <= sys.float_info.max
     )
     params = dict(solid_creep=law, solid_viscosity=viscosity, k_core=130.0)
     if good:
@@ -88,10 +90,10 @@ def test_the_settings_reach_the_layer_and_its_equations():
     assert _build(k_core=130.0, solid_creep='none').solid_layer is None
 
 
-@pytest.mark.parametrize('k_core', [None, 0.0, -1.0, math.nan, math.inf])
+@pytest.mark.parametrize('k_core', [None, 0.0, -1.0, math.nan, math.inf, True, '130', []])
 def test_the_layer_needs_a_conductivity(k_core):
-    """A missing, zero, negative or not finite conductivity is refused when a law is set, and
-    the layer itself refuses the law ``'none'``."""
+    """A conductivity that is missing, not a number above 0 or not finite is refused when a law
+    is set, and the layer itself refuses the law ``'none'``."""
     with pytest.raises(ValueError, match='k_core'):
         SolidIronLayer('constant', k_core, 1e14)
     with pytest.raises(ValueError, match='has no solid iron layer'):
@@ -212,13 +214,16 @@ def test_the_derivative_of_the_flux_is_that_of_the_balance(law, above):
 
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('law', sorted(LAWS))
-@pytest.mark.parametrize('step', [0.9, 0.5])
-def test_a_jump_of_the_mantle_flux_leaves_the_flux_continuous(law, step):
+@pytest.mark.parametrize(
+    'step, contrast', [(0.9, 555.0), (0.5, 555.0), (0.5, 25.0), (0.98, 1.0)]
+)
+def test_a_jump_of_the_mantle_flux_leaves_the_flux_continuous(law, step, contrast):
     """Where the mantle layer changes phase its flux jumps: it is ``step`` times smaller below a
     surface temperature. While the balance lies in the jump, the iron sets the flux between the
     2 sides."""
     layer = SolidIronLayer(law, 130.0, LAWS[law])
-    t_mantle, t_core = IRON.t_melt - 556.0, IRON.t_melt - 1.0
+    t_core = IRON.t_melt - 1.0
+    t_mantle = t_core - contrast
 
     def with_jump(at, xp):
         smooth = _mantle(t_mantle, 7.4, xp)
@@ -226,7 +231,7 @@ def test_a_jump_of_the_mantle_flux_leaves_the_flux_continuous(law, step):
 
     t_plain = layer.surface_np(IRON, t_core, t_mantle, _mantle(t_mantle))[0]
     seen = []
-    for at in t_plain + np.linspace(-40.0, 40.0, 81):
+    for at in t_plain + np.linspace(-0.072, 0.072, 81) * contrast:
         jump = with_jump(at, np)
         t_s, flux = layer.surface_np(IRON, t_core, t_mantle, jump)
         t_jax, flux_jax = layer.surface(
@@ -234,7 +239,7 @@ def test_a_jump_of_the_mantle_flux_leaves_the_flux_continuous(law, step):
         )
         assert float(t_jax) == pytest.approx(t_s, abs=1e-9)
         assert float(flux_jax) == pytest.approx(flux, rel=1e-8)
-        sides = sorted((float(jump(t_s - 1e-6)), float(jump(t_s + 1e-6))))
+        sides = sorted((float(jump(t_s - 1e-9)), float(jump(t_s + 1e-9))))
         assert sides[0] * (1.0 - 1e-6) <= flux <= sides[1] * (1.0 + 1e-6)
         carried = float(layer.flux(t_core - t_s, t_core, IRON, np))
         assert carried == pytest.approx(flux, rel=1e-6)
@@ -242,6 +247,67 @@ def test_a_jump_of_the_mantle_flux_leaves_the_flux_continuous(law, step):
     on_jump = np.abs([d for d, _ in seen]) < 1e-9
     assert on_jump.any()
     assert np.abs(np.diff([f for _, f in seen])).max() < 0.03 * seen[0][1]
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('law', sorted(LAWS))
+@pytest.mark.parametrize('above', [-300.0, 0.5 * RAMP_WIDTH])
+def test_the_derivative_on_a_jump_is_that_of_the_iron(law, above):
+    """While the iron surface stands at a phase boundary of the mantle layer, which is a fixed
+    mean temperature of this layer, the derivatives of the flux equal central differences;
+    those of the mantle layer beside the jump differ by more than 5 %."""
+    layer = SolidIronLayer(law, 130.0, LAWS[law])
+    t_core, t_mantle = IRON.t_melt + above, IRON.t_melt + above - 556.0
+    t_s = layer.surface_np(IRON, t_core, t_mantle, _mantle(t_mantle))[0]
+    boundary = 0.5 * (t_s + t_mantle) + 0.1 * (t_s - t_mantle)
+
+    @jax.jit
+    def flux(t_core, t_mantle):
+        smooth = _mantle(t_mantle, 7.4, jnp)
+
+        def mantle_flux(t_s):
+            return smooth(t_s) * jnp.where(0.5 * (t_s + t_mantle) < boundary, 0.5, 1.0)
+
+        return layer.surface(IRON, t_core, t_mantle, mantle_flux)
+
+    assert float(flux(t_core, t_mantle)[0]) == pytest.approx(2 * boundary - t_mantle, abs=1e-9)
+    slopes = [
+        float(d) for d in jax.jacfwd(lambda *t: flux(*t)[1], argnums=(0, 1))(t_core, t_mantle)
+    ]
+    h = 1e-6 if above > 0.0 else 1e-3
+    central = [
+        float(flux(t_core + h, t_mantle)[1] - flux(t_core - h, t_mantle)[1]) / (2.0 * h),
+        float(flux(t_core, t_mantle + 1e-3)[1] - flux(t_core, t_mantle - 1e-3)[1]) / 2e-3,
+    ]
+    np.testing.assert_allclose(slopes, central, rtol=2e-3)
+    x = 2 * boundary - 2 * t_mantle
+    beside = -4.0 / 3.0 * 7.4 * x ** (1.0 / 3.0)
+    assert abs(slopes[1] / beside - 1.0) > 0.05
+
+
+@pytest.mark.physics_invariant
+def test_the_flux_is_flat_from_its_largest_value_on():
+    """The derivative of the creep flux to the contrast is 0 at the largest flux and beyond it,
+    where 15.8 T_melt x = 20 (T_core - x / 2)^2, and positive below."""
+    layer, t_core = SolidIronLayer('nishihara2023', 130.0), 11200.0
+    b = 20.0 * t_core + 15.8 * IRON.t_melt
+    largest = (b - math.sqrt(b * b - (20.0 * t_core) ** 2)) / 10.0
+    assert 15.8 * IRON.t_melt * largest == pytest.approx(20 * (t_core - largest / 2) ** 2)
+    slope = jax.grad(lambda x: layer.flux(x, t_core, IRON))
+    mean = float(layer.flux(largest, t_core, IRON)) / largest
+    for x in (np.nextafter(largest, 0.0), largest, np.nextafter(largest, 1e9), 1.1 * largest):
+        assert abs(float(slope(x))) < 1e-6 * mean
+    assert float(slope(0.5 * largest)) > 0.1 * mean
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('law', sorted(LAWS))
+def test_a_mantle_that_takes_no_heat_leaves_the_iron_surface_at_the_core(law):
+    """Without a flux there is no contrast in the iron, on both paths."""
+    layer, t_core = SolidIronLayer(law, 130.0, LAWS[law]), IRON.t_melt - 50.0
+    assert layer.surface_np(IRON, t_core, t_core - 500.0, lambda t: 0.0) == (t_core, 0.0)
+    t_s, flux = _surface_jax(layer, t_core, t_core - 500.0, 0.0)
+    assert (float(t_s), float(flux)) == (t_core, 0.0)
 
 
 @pytest.mark.parametrize('law', sorted(LAWS))
@@ -254,5 +320,10 @@ def test_a_flux_that_is_not_finite_fails_the_call(law):
     assert math.isnan(float(flux))
     with pytest.raises(ValueError):
         layer.surface_np(IRON, t_core, t_core - 500.0, lambda t: math.nan)
+    molten = IRON._replace(t_melt=math.nan)  # a melting point that is not a number
+    flux = layer.surface(molten, t_core, t_core - 500.0, _mantle(t_core - 500.0, 7.4, jnp))[1]
+    assert math.isnan(float(flux))
+    with pytest.raises(ValueError):
+        layer.surface_np(molten, t_core, t_core - 500.0, _mantle(t_core - 500.0))
     t_s, flux = _surface_jax(layer, t_core, t_core + 500.0, 7.4)
     assert float(t_s) == t_core and float(flux) == pytest.approx(-7.4 * 500 ** (4 / 3))

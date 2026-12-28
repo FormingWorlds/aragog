@@ -10,6 +10,7 @@ pytest.importorskip('sundials4py')
 pytest.importorskip('jax')
 pytest.importorskip('equinox')
 from scipy.constants import Julian_year  # noqa: E402
+from scipy.optimize import brentq  # noqa: E402
 
 from aragog.core.solid_layer import RAMP_WIDTH  # noqa: E402
 from tests.conftest import entropy_eos_copy, needs_eos  # noqa: E402
@@ -147,11 +148,12 @@ def test_the_two_paths_have_the_same_rate_and_its_derivative(planet, law):
 @pytest.mark.parametrize(
     'above, end, q_core',
     [(0.5, 15.0, 0.0), (0.5, 60.0, 0.0), (-0.05, 15.0, 5e18)],
-    ids=['freeze-15-yr', 'freeze-60-yr', 'melt-15-yr'],
+    ids=['freezes-15-yr', 'frozen-60-yr', 'melts-15-yr'],
 )
 def test_a_short_call_over_the_melting_point_keeps_the_energy(planet, law, above, end, q_core):
     """The heat through the CMB equals the heat of the core to 1e-6 in a call that freezes the
-    core, and in one in which a heat source of the core melts it again."""
+    core, and in one in which a heat source of the core melts it again. With a layer the core
+    is still inside the ramp after 15 years and below the melting point after 60."""
     s = planet.solver(law, planet.t_melt + above, end=end, q_core=q_core)
     s.solve()
     out, t_core = s.get_state(), s._solution.y[s._n_stag + 1]
@@ -162,6 +164,7 @@ def test_a_short_call_over_the_melting_point_keeps_the_energy(planet, law, above
         assert t_core[0] < planet.t_melt and t_core[-1] > ramp_top
     else:
         assert t_core[0] > ramp_top > t_core[-1]
+        assert (t_core[-1] < planet.t_melt) == (law == 'none' or end > 15.0)
     if law == 'none':
         assert np.isnan(out.core_T_top)
     elif q_core:
@@ -169,6 +172,40 @@ def test_a_short_call_over_the_melting_point_keeps_the_energy(planet, law, above
     else:
         t_mantle = float(planet.eos.temperature(s._P_basic_flat[:1], s._solution.y[:1, -1])[0])
         assert t_mantle < out.core_T_top < t_core[-1] - 100.0
+
+
+@pytest.mark.physics_invariant
+def test_a_core_that_starts_in_balance_with_the_mantle_keeps_the_energy(planet):
+    """A core 1e-6 K above the ramp with the temperature of the bottom cell loses no heat at the
+    start, so its rate does not show that it freezes. The mantle above cools the bottom cell and
+    then the core, by 0.009 K in 15 years. This is 70 times less heat than from a liquid core,
+    so the miss is above 1e-6 of it; with the tolerance of the entropies it is 1e-4."""
+    start = planet.t_melt + RAMP_WIDTH + 1e-6
+    s = planet.solver('constant', start)
+    p_cmb = s._P_basic_flat[:1]
+    entropy = np.full(s._n_stag, planet.entropy)
+    entropy[0] = brentq(
+        lambda x: float(planet.eos.temperature(p_cmb, np.array([x]))[0]) - start,
+        planet.entropy,
+        planet.entropy + 1500.0,
+    )
+    s = planet.solver('constant', start, entropy)
+    assert s._core_reference(s._S0, 0.0, 15.0) is None
+    s.solve()
+    out = s.get_state()
+    assert abs(_energy_miss(s, out)) < 2e-5
+    assert planet.t_melt < s._solution.y[s._n_stag + 1, -1] < planet.t_melt + 0.2 * RAMP_WIDTH
+    assert out.core_T_top < planet.t_melt - 100.0
+
+
+def test_a_solver_without_the_layer_forgets_its_iron_surface(planet):
+    """``core_T_top`` is NaN once the layer is switched off in the same solver."""
+    s = planet.solver('constant', planet.t_melt - 5.0, jax=False)
+    s._dSdt_single(0.0, s._S0)
+    assert s._core_T_top < planet.t_melt - 100.0
+    s._core_module_budget = planet.solver('none', planet.t_melt)._core_module_budget
+    s._dSdt_single(0.0, s._S0)
+    assert np.isnan(s._core_T_top)
 
 
 @pytest.mark.parametrize('law', ['nishihara2023', 'constant'])
@@ -187,6 +224,8 @@ def test_a_restart_inside_the_ramp_repeats_the_rows(planet, law):
     first.set_initial_entropy(y[:n].copy())
     first.solve()
     again = planet.solver(law, y[n + 1], y[:n], start=12.5, end=27.5)
+    again.set_initial_dSdr_cmb(y[n])  # the third stored part of the state
+    again.set_initial_entropy(y[:n])
     again.solve()
     np.testing.assert_array_equal(again._solution.y[:, -1], first._solution.y[:, -1])
     a, b = again.get_state(), first.get_state()

@@ -187,6 +187,8 @@ def test_factory_geometry_override_and_error_contract():
 
 
 FULL_PARAMS = dict(
+    solid_creep='none',
+    solid_viscosity=None,
     fit_profile=True,
     m_core=2.055444e24,
     p_cen=3.60878e11,

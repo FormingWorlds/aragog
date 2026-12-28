@@ -1104,22 +1104,23 @@ def test_solver_output_to_netcdf_step_dE_core_J(tmp_path):
 
 def test_the_core_heat_tolerance_sums_the_node_tolerances():
     """step_core_tol_J: C_eff times atol + rtol |T - T_0| over the nodes after the start; the
-    start node, with a weight that would move the sum by 3e-3, is left out. A call in which a
-    solid iron layer acts has its own atol of the core temperature."""
+    start node, with a weight that would move the sum by 3e-3, is left out. With a solid iron
+    layer the core temperature has its own atol, and near the melting point the solver holds
+    its distance to that point: here the start is 5 K above it."""
     from types import SimpleNamespace
 
     from aragog.solver import entropy_solver as es
 
-    s = SimpleNamespace(_call_tol=(1.0e-6, 1.0e-4), _core_atol=None)
+    s = SimpleNamespace(_call_tol=(1.0e-6, 1.0e-4), _core_tol=None)
     t_core = np.array([4000.0, 3999.0, 3990.0])
     c_eff = np.array([1.0e28, 2.0e27, 3.0e27])
     got = es.EntropySolver._core_heat_tolerance(s, t_core, c_eff)
     nodes = 2.0e27 * (1.0e-6 + 1.0e-4) + 3.0e27 * (1.0e-6 + 1.0e-3)
     assert got == pytest.approx(nodes, rel=1e-14)
     assert abs(got - (nodes + 1.0e28 * 1.0e-6)) > 1e-3 * nodes
-    s._core_atol = 1.0e-10
+    s._core_tol = (1.0e-10, 5.0)
     got = es.EntropySolver._core_heat_tolerance(s, t_core, c_eff)
-    nodes = 2.0e27 * (1.0e-10 + 1.0e-4) + 3.0e27 * (1.0e-10 + 1.0e-3)
+    nodes = 2.0e27 * (1.0e-10 + 4.0e-4) + 3.0e27 * (1.0e-10 + 5.0e-4)
     assert got == pytest.approx(nodes, rel=1e-14)
 
 
@@ -1427,7 +1428,7 @@ def test_without_call_tolerances_the_scale_is_nan():
 
     t_core = np.array([4000.0, 3999.0])
     got = es.EntropySolver._core_heat_tolerance(
-        SimpleNamespace(_core_atol=None), t_core, np.array([1.0e27, 1.0e27])
+        SimpleNamespace(_core_tol=None), t_core, np.array([1.0e27, 1.0e27])
     )
     assert np.isnan(got)
 

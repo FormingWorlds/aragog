@@ -240,22 +240,26 @@ def test_the_iron_surface_meets_the_exact_solution_of_two_layers(validation_plot
         return a * max(t_s - t_mantle, 0.0) ** (4.0 / 3.0)
 
     viscosity = np.concatenate([[1.0], 10.0 ** np.arange(2.0, 31.0, 2.0)])
-    exact, code, code_jax = [], [], []
+    exact, code, code_jax, flux = [], [], [], []
     for eta in viscosity:
         budget = _budget('constant', float(eta))
         layer = budget.solid_layer
         p = layer.properties(budget)
         c = 130.0 * (p.buoyancy / (20.0 * p.diffusivity * eta)) ** (1.0 / 3.0)
         exact.append(CONTRAST / (1.0 + float(c / a) ** 0.75))
-        t_np, _ = layer.surface_np(p, t_core, t_mantle, mantle_flux_np)
-        t_jax, _ = layer.surface(p, jnp.float64(t_core), t_mantle, mantle_flux)
+        t_np, q_np = layer.surface_np(p, t_core, t_mantle, mantle_flux_np)
+        t_jax, q_jax = layer.surface(p, jnp.float64(t_core), t_mantle, mantle_flux)
         code.append(t_core - t_np)
         code_jax.append(t_core - float(t_jax))
+        flux.append((q_np, float(q_jax)))
     exact = np.array(exact)
     np.testing.assert_allclose(code, exact, rtol=0.0, atol=1e-8 * CONTRAST)
     np.testing.assert_allclose(code_jax, exact, rtol=0.0, atol=1e-8 * CONTRAST)
 
-    ratio = np.array([mantle_flux_np(t_core - x) for x in code]) / MANTLE_FLUX
+    ratio, ratio_jax = np.array(flux).T / MANTLE_FLUX
+    exact_ratio = (1.0 - exact / CONTRAST) ** (4.0 / 3.0)
+    np.testing.assert_allclose(ratio, exact_ratio, rtol=1e-6, atol=1e-10)
+    np.testing.assert_allclose(ratio_jax, exact_ratio, rtol=1e-6, atol=1e-10)
     assert np.all(np.diff(ratio) < 0.0)
     assert ratio[0] > 0.95  # soft iron: the law without a layer
     assert ratio[-1] < 1e-7  # stiff iron: no heat
@@ -266,7 +270,7 @@ def test_the_iron_surface_meets_the_exact_solution_of_two_layers(validation_plot
         import matplotlib.pyplot as plt
 
         fig, ax = plt.subplots(figsize=(6.4, 4.8))
-        ax.plot(viscosity, (1.0 - exact / CONTRAST) ** (4 / 3), label='exact solution')
+        ax.plot(viscosity, exact_ratio, label='exact solution')
         ax.plot(viscosity, ratio, 'o', mfc='none', color='C1', label='code')
         ax.set(
             xscale='log',
