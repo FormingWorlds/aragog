@@ -5,9 +5,10 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
+from scipy.constants import Julian_year
 
 from tests.conftest import assert_figure_legend_below
-from tests.test_cell_mass_structure import write_structure
+from tests.test_cell_mass_structure import R_SURF, write_structure
 from tests.test_gas_pressure import (
     ALPHA,
     CP,
@@ -27,15 +28,16 @@ T_START = 3000.0  # [K]
 KBAR = 1.0e8  # [Pa]
 
 
-def insulated_mantle(folder, pressure):
-    """A mantle at 3000 K without a flux at its ends or inside, solved under ``pressure`` [Pa]."""
+def insulated_mantle(folder, pressure, flux=0.0):
+    """A mantle at 3000 K without a flux at its base or inside, solved under ``pressure`` [Pa];
+    its surface loses ``flux`` [W/m^2]."""
     from aragog.eos.entropy import EntropyEOS
 
     bare = write_structure(folder / 'bare.dat')
     p = parameters(write_solve(folder / 'structure.dat', bare, pressure), pressure)
     p.energy.conduction = p.energy.convection = False
-    p.boundary_conditions.outer_boundary_condition = 4  # the prescribed flux 0
-    p.boundary_conditions.outer_boundary_value = 0.0
+    p.boundary_conditions.outer_boundary_condition = 4  # a prescribed flux
+    p.boundary_conditions.outer_boundary_value = flux
     s = start(p, EntropyEOS(write_constant_tables(folder)))
     entropy = np.full(s._n_stag, 3000.0)
     for _ in range(6):  # each step leaves less than 1e-3 of the error
@@ -45,15 +47,33 @@ def insulated_mantle(folder, pressure):
     return s
 
 
+@pytest.mark.physics_invariant
+def test_the_heat_that_leaves_is_counted_apart_from_the_pressure(tmp_path):
+    """A mantle that loses 1,000 W/m^2 for 100 yr while the gas grows by 1 kbar: the budget holds
+    the heat F A t and the work holds dP/rho; neither holds a part of the other."""
+    p_ref, flux = 12.0 * KBAR + P_REF, 1.0e3
+    s = insulated_mantle(tmp_path, p_ref, flux)
+    s.parameters.solver.end_time = 100.0
+    next_row(s, p_ref + KBAR)
+    s.solve()
+    result = s.get_state()
+    lost = flux * 4.0 * np.pi * R_SURF**2 * 100.0 * Julian_year  # [J]
+    assert result.step_dE_F_int_J == pytest.approx(-lost, rel=1e-6)
+    assert result.step_dE_state_heat_J == pytest.approx(-lost, rel=1e-4)
+    work = KBAR / RHO * np.sum(result.mass_stag)
+    assert result.step_dE_compression_J == pytest.approx(work, rel=1e-3)
+    assert lost / work < 0.1
+
+
 @pytest.mark.reference_pinned
 @pytest.mark.physics_invariant
 def test_the_gas_warms_and_cools_the_rock_along_its_adiabat(tmp_path, validation_plot):
-    """Rock at 3,000 K with constant expansivity, density and heat capacity warms by 1.5004 K for
+    """Rock at 3,000 K with a constant heat capacity and thermal expansion warms by 1.5004 K for
     1 kbar more gas and by 15.038 K for 10 kbar, and cools by 14.963 K for 10 kbar less:
     dT/dP = alpha T / (rho c_p) at constant entropy (Solomatov 2015, Eq. 1,
     doi:10.1016/B978-0-444-53802-4.00155-X). Each cell of an insulated mantle keeps to this within
     1e-3 of the change after a solve of 100 yr, and comes back to 3,000 K within 1e-6 K. Each heat
-    of the budget stays 0 while the pressure adds the enthalpy dP/rho. The linear law (15.000 K),
+    of the budget stays 0 while the pressure adds the enthalpy dP/rho within 1e-3. The linear law (15.000 K),
     a held temperature and this enthalpy taken as heat (18.2 K for 1 kbar) lie outside."""
     p_ref = 12.0 * KBAR + P_REF
     s = insulated_mantle(tmp_path, p_ref)
@@ -71,7 +91,7 @@ def test_the_gas_warms_and_cools_the_rock_along_its_adiabat(tmp_path, validation
         assert result.status == 0 and result.dt_actual == pytest.approx(100.0)
         np.testing.assert_allclose(result.S_final, entropy, rtol=1e-12)
         added = result.step_dE_compression_J / mass
-        assert added == pytest.approx((dP - last) / RHO, rel=1e-6)
+        assert added == pytest.approx((dP - last) / RHO, rel=1e-3)
         for term in ('state_heat', 'F_int', 'F_cmb', 'Q_radio', 'Q_tidal'):
             heat = getattr(result, f'step_dE_{term}_J') / mass
             assert abs(heat) < 1e-9 * abs(added), term
