@@ -45,6 +45,11 @@ def _boundaries(radii, liquidus=_liquidus, gap=GAP):
     return at
 
 
+def _quadratic(x, place=None):
+    """Unit quadratic flux law with its peak at half melt."""
+    return x * (1.0 - x)
+
+
 def _mean_liquidus(r):
     """Its mean in the cells between the heights ``r``."""
     return np.diff(3000.0 * r - 150.0 * r**2 - 100.0 / 3.0 * r**3) / np.diff(r)
@@ -150,7 +155,7 @@ def test_the_height_of_the_front_allows_for_crystals_in_the_melt(crystals):
     gain=fraction,
 )
 @example(melt=np.array([0, 0.981, 0.995, 1, 1, 1]), size=np.ones(6), cell=1, gain=0.368)
-def test_a_cell_that_melts_never_gives_less_melt_or_more_crystals(melt, size, cell, gain):
+def test_a_cell_that_melts_loses_melt_at_a_face_only_on_the_ramp(melt, size, cell, gain):
     """More heat in a cell never lowers the melt fraction that its 2 faces take from it, for any
     cell sizes, where the weight of the front does not change. A cell with 1 to 2 % crystals also
     changes the weight for the front above it, which moves by less than 1 cell. So its upper face
@@ -159,7 +164,7 @@ def test_a_cell_that_melts_never_gives_less_melt_or_more_crystals(melt, size, ce
     middle = 0.5 * (radii[1:] + radii[:-1])
     crystals = np.array([1.0, 1.0 - gain]) * (1.0 - melt[cell])
     ramp = crystals[0] > CLEAR and crystals[1] < 2.0 * CLEAR
-    fall = np.append(-np.diff(_liquidus(radii)) / GAP, 0.0)[cell + 1]
+    fall = -np.diff(_liquidus(radii))[cell + 1] / GAP
     value = []
     for x in (melt[cell], melt[cell] + gain * (1.0 - melt[cell])):
         melt[cell] = x
@@ -232,22 +237,18 @@ def test_dilute_crystals_damp_a_three_cell_disturbance():
     entropy = line(radii[:-1] + 0.5)[1] - GAP * crystals
     peak = np.full(8, 0.5)
 
-    def law(x, place=None):
-        """Use a unit quadratic flux with a peak at half melt."""
-        return x * (1.0 - x)
-
     def growth(flux):
         """Project the influx from above minus the loss below onto the middle period."""
         return wave[3:6] @ np.diff(flux)[2:5] / (2 * amplitude)
 
-    means = face_flux(law, melt[:-1], melt[1:], peak)
+    means = face_flux(_quadratic, melt[:-1], melt[1:], peak)
     faces, places = face_melt_fractions(melt, entropy, line, radii)
-    profile = face_flux(law, *faces, peak, *places)
+    profile = face_flux(_quadratic, *faces, peak, *places)
     assert growth(means) == pytest.approx(-1.5 * (1 - 2 * 0.0012), abs=1e-6)
     assert growth(profile) < 0.0
 
 
-def _pattern_after_sinking(crystals, rise, period=None):
+def _pattern_after_sinking(crystals, rise, period):
     """Range (largest minus smallest crystal fraction) of a pattern in the cells 3 to 59 of a
     layer, relative to the start, after the crystals sank through 60 cells. The pattern is a wave
     of ``period`` cells, or noise, and starts at 0.1 % of ``crystals``. The liquidus rises by the
@@ -264,8 +265,8 @@ def _pattern_after_sinking(crystals, rise, period=None):
 
     def rate(_, solid):
         faces, places = face_melt_fractions(1.0 - solid, liquidus - GAP * solid, line, radii)
-        flux = face_flux(lambda x, place=None: x * (1.0 - x), *faces, peak, *places)
-        return np.concatenate([[0.0], np.diff(flux), [0.0]])
+        flux = face_flux(_quadratic, *faces, peak, *places)
+        return np.pad(np.diff(flux), 1)
 
     start = crystals * (1.0 + 1e-3 * pattern)
     run = solve_ivp(rate, (0.0, 60.0), start, max_step=0.25, rtol=1e-7, atol=1e-11)
@@ -297,15 +298,19 @@ def test_a_pattern_fades_where_the_liquidus_rises_as_in_a_planet(crystals):
 @pytest.mark.unit
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize(
-    'rise, period, least, most',
-    [(0.02, 3, 5.0, 50.0), (-0.003, 12, 1.5, 6.0), (-0.0075, 12, 5.0, 25.0)],
+    'crystals, rise, period, least, most',
+    [
+        (0.019, 0.02, 3, 5.0, 50.0),
+        (0.019, -0.003, 12, 1.5, 6.0),
+        (0.019, -0.0075, 12, 5.0, 25.0),
+        (0.1, -0.03, 12, 2.0, 12.0),
+    ],
 )
-def test_a_pattern_grows_near_the_end_of_the_ramp_on_a_steep_liquidus(
-    rise, period, least, most
-):
-    """The limit of the front rule at 1.9 % crystals: a pattern grows where the liquidus rises by
-    2 % of the melting interval per cell, and where it falls outwards by 0.3 % or more."""
-    assert least < _pattern_after_sinking(0.019, rise, period) < most
+def test_a_pattern_grows_where_the_liquidus_is_steep(crystals, rise, period, least, most):
+    """The limit of the front rule. At 1.9 % crystals a pattern grows where the liquidus rises by
+    2 % of the melting interval per cell, and where it falls outwards by 0.3 % or more. A steeper
+    fall also feeds a pattern in a layer with 10 % crystals."""
+    assert least < _pattern_after_sinking(crystals, rise, period) < most
 
 
 @pytest.mark.unit
@@ -372,7 +377,7 @@ def test_the_front_and_the_flux_change_smoothly_at_both_ends_of_the_cubic():
             xp=jnp,
         )
         peak = jnp.full(4, 0.5)
-        return face_flux(lambda x, _=None: x * (1.0 - x), *faces, peak, *places, xp=jnp)
+        return face_flux(_quadratic, *faces, peak, *places, xp=jnp)
 
     for slope in (jax.jacfwd(flux), jax.jacrev(flux)):
         for end in (0.01, 0.02):

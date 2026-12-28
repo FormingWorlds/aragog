@@ -133,11 +133,11 @@ def face_melt_fractions(
     bed up to the share ``c / c_b`` of its height, less a term for crystals ``c_m`` in the melt of
     the next cell. The melt above and the bed below both end at the front, so both sides take
     their melt fraction at its height: the melt at the face above the front, the bed at the face
-    below it. For ``c_b`` up to 0.01 both points stay at the faces. A cubic with zero end slopes
-    moves them to the front between 0.01 and 0.02. The flux law uses the same points.
-    The bed is mixed or its entropy falls upwards. In a smooth mush the heights agree with
-    those of the faces to first order. A solid cell gives no melt. A cell of clear melt gives
-    the crystals that form where it meets a bed, even if its mean lies above the liquidus.
+    below it. For ``c_b`` up to ``CLEAR`` both heights stay at the faces. A cubic with zero end
+    slopes moves them to the front from ``CLEAR`` to 2 ``CLEAR``. The flux law uses the same
+    heights. The bed is mixed or its entropy falls upwards. In a smooth mush the heights agree
+    with those of the faces to first order. A solid cell gives no melt. A cell of clear melt
+    gives the crystals that form where it meets a bed, even if its mean lies above the liquidus.
 
     Parameters
     ----------
@@ -170,12 +170,12 @@ def face_melt_fractions(
     # crystals of a cell and of the melt above it, relative to the bed below it, if it is one
     solid = 1.0 - melt
     u = xp.clip(solid[:-2] / CLEAR - 1.0, 0.0, 1.0)
-    bed = u**2 * (3.0 - 2.0 * u)
+    weight = u**2 * (3.0 - 2.0 * u)
     under = xp.where(solid[:-2] > 0.0, solid[:-2], 1.0)
     cell = xp.clip(solid[1:-1] / under, 0.0, 1.0)
     over = xp.clip(solid[2:] / under, 0.0, cell)
-    front_below = xp.concatenate([one, 1.0 - bed * (1.0 - cell) * (1.0 + over)])
-    front_above = xp.concatenate([bed * (cell - over) * (1.0 + over), zero])
+    front_below = xp.concatenate([one, 1.0 - weight * (1.0 - cell) * (1.0 + over)])
+    front_above = xp.concatenate([weight * (cell - over) * (1.0 + over), zero])
 
     cells = xp.arange(lower.size)
     places = cells + 1.0 + front_above, cells + front_below
