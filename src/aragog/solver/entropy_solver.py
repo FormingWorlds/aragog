@@ -1617,11 +1617,10 @@ class SolverOutput:
     tcore_change_exceeded: bool = False
 
     # Stratified core_module: the shell temperatures [K] (a resume passes them back with
-    # ``set_initial_shell_temperature``) and the stable-layer base [m]. ``core_T_top`` [K] is
-    # the top shell cell, or the iron surface with a solid iron layer (``solid_creep``).
+    # ``set_initial_shell_temperature``) and the stable-layer base [m].
     core_T_shell: npt.NDArray | None = None
     core_layer_base: float = float('nan')
-    core_T_top: float = float('nan')
+    core_T_top: float = float('nan')  # top shell cell, or the surface of solid iron [K]
     step_core_tol_J: float = float('nan')  # tolerance scale of step_dE_core_J [J]; NaN: none
 
     # Sub-grid lid at the end of the call (NaN with the lid off; thickness and energy 0 after a
@@ -6830,10 +6829,10 @@ class EntropySolver:
         # suppressing the entropy cooling rate enough to prevent
         # solidification.
         atol_nd = atol / _state_scale
-        self._core_tol = None
         if self._solid_layer() is not None:
-            atol_nd[n_s + 1] = _SOLID_CORE_ATOL / _state_scale[n_s + 1]
-            self._core_tol = (_SOLID_CORE_ATOL, float(y_start[n_s + 1] - _offset[n_s + 1]))
+            tight = _SOLID_CORE_ATOL * atol_sf_external
+            atol_nd[n_s + 1] = tight / _state_scale[n_s + 1]
+            self._core_tol = (tight, float(y_start[n_s + 1] - _offset[n_s + 1]))
 
         def _rhs_nondim(t_nd, y_nd):
             """Nondim wrapper: scale state to physical, call physics, scale RHS back."""
