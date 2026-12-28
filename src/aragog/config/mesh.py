@@ -113,6 +113,12 @@ class MeshConfig:
         refinement, with an INFO log line.
         With ``cmb_cell_thickness = 0`` and ``'uniform'`` the mesh is the uniform mesh.
         ``check_cell_thickness`` gives the accepted values.
+    gas_pressure_now : float or None
+        Surface pressure of now [Pa], at least 0. With ``eos_method = 2`` every pressure of
+        ``eos_file`` moves by its difference from the surface pressure of the structure solve,
+        which the last line of the file gives as ``# surface_pressure_Pa = <value>``; a file
+        without this line keeps its pressures, with a warning. None (default) keeps the
+        pressures of the file. Not used with ``eos_method = 1``.
     """
 
     outer_radius: float
@@ -131,6 +137,7 @@ class MeshConfig:
     mixing_length_constant_fraction: float = 0.25
     surface_cell_thickness: float | str = UNIFORM_CELL
     cmb_cell_thickness: float = 3000.0
+    gas_pressure_now: float | None = None
 
     def __attrs_post_init__(self):
         check_cell_thickness(self)

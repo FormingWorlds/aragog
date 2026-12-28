@@ -2070,6 +2070,8 @@ class EntropySolver:
     _call_bound = None
     _call_steps = 0
     _stable_line_logged = False
+    # Pressure [Pa] behind ``structure_pressure_cmb`` where the mantle left the one of the solve.
+    _solved_pressure_cmb: float | None = None
 
     # callable(t_nodes, Y_nodes, aux) -> ndarray (n, 7)
     _cvode_step_powers_batch: Callable[..., Any] | None = None
@@ -2491,6 +2493,14 @@ class EntropySolver:
         self._r_stag_flat = np.asarray(mesh.staggered.radii).ravel()
         self._P_stag_flat = P_stag
         self._P_basic_flat = P_basic
+        self._solved_pressure_cmb = mesh.eos.solved_pressure_cmb
+        settings = self.parameters.mesh
+        if settings.gas_pressure_now is not None and settings.eos_surface_pressure is None:
+            self._warn_once(
+                'gas_pressure',
+                f'{settings.eos_file or "The mesh"} has no last line surface_pressure_Pa, so the '
+                'mantle keeps the pressures of the file and does not follow gas_pressure_now',
+            )
 
         # CMB BC mode, set here from config so dSdt can dispatch before set_initial_entropy
         # is called. The five modes and their state layouts are in ``_dSdt_single``.
@@ -3146,7 +3156,7 @@ class EntropySolver:
                     f'and a finite rheological_transition_width above 0, got {loc} and {wid}'
                 )
             # A reset with the same inputs keeps the budget and its compiled functions.
-            p_cmb = float(self._P_basic_flat[0])
+            p_cmb = self.structure_pressure_cmb
             key = core_module_cache_key(params, r_cmb, p_cmb)
             if getattr(self, '_core_module_key', None) != key:
                 budget = build_core_module_budget(params, r_cmb=r_cmb, p_cmb_fallback=p_cmb)
@@ -3582,6 +3592,17 @@ class EntropySolver:
         h_old = np.asarray(self.entropy_eos.specific_enthalpy(P_old, S_old)).ravel()
         h_new = np.asarray(self.entropy_eos.specific_enthalpy(P_new, S_old)).ravel()
         return float(np.sum(mass_old * (h_new - h_old)))
+
+    @property
+    def structure_pressure_cmb(self) -> float:
+        """Pressure at the core-mantle boundary at the last structure solve [Pa].
+
+        The core budget keeps it, with the core radius and the central pressure of the same
+        solve, while the mantle pressures follow ``mesh.gas_pressure_now``.
+        """
+        if self._solved_pressure_cmb is not None:
+            return self._solved_pressure_cmb
+        return float(self._P_basic_flat[0])
 
     @property
     def staggered_mass_coordinates(self) -> npt.NDArray:

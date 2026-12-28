@@ -421,9 +421,53 @@ class _MeshParameters:
     # unset. 'uniform' sets the outer cell to the top cell of the uniform mesh. See MeshConfig.
     surface_cell_thickness: float | str = UNIFORM_CELL
     cmb_cell_thickness: float = 3000.0
+    # Surface pressure of now [Pa], which the pressures of ``eos_file`` follow; None keeps the
+    # pressures of the file. See MeshConfig.
+    gas_pressure_now: float | None = None
+    # Surface pressure [Pa] that the solve of ``eos_file`` used, from ``read_structure_file``.
+    eos_surface_pressure: float | None = field(default=None, init=False)
 
     def __post_init__(self):
         check_cell_thickness(self)
+
+    @property
+    def gas_pressure_change(self) -> float:
+        """Change of the surface pressure since the structure solve [Pa]; 0 where
+        ``gas_pressure_now`` or ``eos_surface_pressure`` is None.
+
+        Raises
+        ------
+        ValueError
+            When ``gas_pressure_now`` is not a finite number of at least 0.
+        """
+        now = self.gas_pressure_now
+        if now is None:
+            return 0.0
+        if isinstance(now, bool) or not (isinstance(now, Real) and 0.0 <= now < np.inf):
+            raise ValueError(f'mesh.gas_pressure_now must be a pressure >= 0 Pa, got {now!r}')
+        return 0.0 if self.eos_surface_pressure is None else now - self.eos_surface_pressure
+
+
+def _solved_surface_pressure(eos_file: str) -> float | None:
+    """Surface pressure [Pa] of the structure solve, from the last line of ``eos_file``,
+    ``# surface_pressure_Pa = <value>``; None when the last line is another one.
+
+    Raises
+    ------
+    ValueError
+        When the line does not hold 1 finite number of at least 0.
+    """
+    with open(eos_file) as f:
+        key, _, value = f.read().rstrip().rpartition('\n')[2].partition('=')
+    if key.strip() != '# surface_pressure_Pa':
+        return None
+    try:
+        pressure = float(value)
+    except ValueError:
+        pressure = np.nan
+    if not 0.0 <= pressure < np.inf:
+        raise ValueError(f'{eos_file}: surface_pressure_Pa must be a pressure, got {value!r}')
+    return pressure
 
 
 def read_structure_file(mesh: _MeshParameters) -> None:
@@ -431,7 +475,9 @@ def read_structure_file(mesh: _MeshParameters) -> None:
 
     The columns are radius [m], pressure [Pa], density [kg/m^3], gravity [m/s^2], an unread
     fifth one (temperature) and, optionally, the silicate mass fraction of that density:
-    ``eos_silicate_fraction`` is None without it.
+    ``eos_silicate_fraction`` is None without it. When ``mesh.gas_pressure_now`` is set,
+    ``eos_surface_pressure`` takes the surface pressure [Pa] of the solve from the last line,
+    ``# surface_pressure_Pa = <value>``; it is None without that line.
 
     Raises
     ------
@@ -440,8 +486,8 @@ def read_structure_file(mesh: _MeshParameters) -> None:
         rise from row to row, or it stops more than 1 of its row spacings before an end of the
         mantle (rows at the cell centres leave a part of 1 spacing). Also for a density that is
         not positive and finite, and a silicate mass fraction outside (0, 1.01], a bound that
-        leaves room for a column scaled to a given silicate mass. ``mesh`` then keeps its
-        arrays.
+        leaves room for a column scaled to a given silicate mass, and for a
+        ``surface_pressure_Pa`` that is no pressure. ``mesh`` then keeps its arrays.
     """
     columns = np.loadtxt(mesh.eos_file, ndmin=2).T
     if len(columns) < 4:
@@ -469,6 +515,8 @@ def read_structure_file(mesh: _MeshParameters) -> None:
             f'{mesh.eos_file}: the silicate mass fraction (column 6) must lie in (0, 1.01], '
             f'got {fraction.min()} to {fraction.max()}'
         )
+    follows = mesh.gas_pressure_now is not None
+    mesh.eos_surface_pressure = _solved_surface_pressure(mesh.eos_file) if follows else None
     mesh.eos_radius, mesh.eos_pressure, mesh.eos_density, mesh.eos_gravity = columns[:4]
     mesh.eos_silicate_fraction = fraction
 
