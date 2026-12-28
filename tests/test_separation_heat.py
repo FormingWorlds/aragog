@@ -557,13 +557,16 @@ def test_the_jax_solution_has_a_derivative_in_the_tables_of_the_heat():
 
 
 def test_a_factory_with_the_other_heat_is_refused():
-    """The JAX right-hand side of a solver must carry the same heat as its numpy path."""
+    """The JAX right-hand side of a solver must carry the same heat as its numpy path, also when
+    it is registered before the setup of the solver."""
     pytest.importorskip('jax')
     from aragog.jax.phase import PhaseParams
 
-    s = _separation_solver(separation_heat='interval')
-    params = PhaseParams.from_parameters(s.parameters)
-    s._check_jax_factory_width(params)
-    other = PhaseParams.from_parameters(s.parameters, separation_heat='phase')
-    with pytest.raises(ValueError, match='separation_heat'):
-        s._check_jax_factory_width(other)
+    ready = _separation_solver(separation_heat='interval')
+    early = type(ready)(ready.parameters, ready.entropy_eos)
+    assert not hasattr(early, '_inner_bc_kind')
+    for s in (early, ready):
+        s._check_jax_factory_width(PhaseParams.from_parameters(s.parameters))
+        other = PhaseParams.from_parameters(s.parameters, separation_heat='phase')
+        with pytest.raises(ValueError, match='separation_heat'):
+            s._check_jax_factory_width(other)

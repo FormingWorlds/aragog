@@ -106,6 +106,13 @@ def test_the_check_takes_only_heats_that_are_positive_and_finite(first, last):
     check_moving_melt_heat(pressure, ones, ones)
 
 
+def test_the_check_names_the_first_face_without_a_heat():
+    """With 2 faces at fault the message gives the pressure and the heats of the lower one."""
+    pressure, last = np.array([3e9, 2e9, 1e9]), np.ones(3)
+    with pytest.raises(ValueError, match=r'got -1 J/kg .* 1 J/kg .* 2 GPa \(2 such faces\)'):
+        check_moving_melt_heat(pressure, np.array([1.0, -1.0, -5.0]), last)
+
+
 @given(
     value=st.none()
     | st.booleans()
