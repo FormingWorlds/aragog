@@ -446,7 +446,7 @@ class _MeshParameters:
 def _solved_surface_pressure(eos_file: str, last_line: str) -> float | None:
     """Surface pressure [Pa] in ``# surface_pressure_Pa = <value>``, the last line of
     ``eos_file``; None for a line of another name, ``ValueError`` for one without a pressure."""
-    if not re.match(r'\s*#\s*surface_pressure_Pa(?![\w.-])', last_line):
+    if not re.search(r'#\s*surface_pressure_Pa(?![\w.-])', last_line):
         return None
     line = re.fullmatch(r'\s*#\s*surface_pressure_Pa\s*=\s*(\S+)\s*', last_line)
     try:

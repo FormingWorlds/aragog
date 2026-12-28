@@ -94,7 +94,7 @@ The last line can give the surface pressure of the structure solve in Pa, a fini
 - The line starts with `#`, then the name `surface_pressure_Pa`. The spaces around the name and the `=` are free.
 - A line with another name, such as `previous_surface_pressure_Pa`, is a comment. The file then gives no pressure of its solve.
 - A file without the line keeps its pressures, and Aragog logs 1 warning when `gas_pressure_now` is set.
-- A line with the name but without such a number, or with a unit or a comment after it, stops the run with a `ValueError`, also when `gas_pressure_now` is not set.
+- A line with the name but without such a number stops the run with a `ValueError`, also when `gas_pressure_now` is not set. The same holds for a second `#` or a row of data before the name, and for a unit or a comment after the number.
 
 The PROTEUS wrapper writes this file from the Zalmoxis structure solver into `output/data/zalmoxis_output.dat` (Zalmoxis path) or `output/data/spider_mesh.dat` (SPIDER-static path).
 When `eos_method = 2` the per-node gravity column overrides the scalar `gravitational_acceleration` config key, so the mixing-length theory and the gravitational-separation flux pick up the radial dependence of $g$ automatically.

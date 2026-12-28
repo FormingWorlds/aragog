@@ -16,7 +16,6 @@ finite-volume mesh.
 from __future__ import annotations
 
 import contextlib
-import copy
 import functools
 import logging
 import math
@@ -2460,7 +2459,7 @@ class EntropySolver:
         from aragog.mesh import Mesh
 
         mesh = Mesh(self.parameters)
-        self._check_gas_pressure(mesh)  # a refusal leaves the mesh of the solver
+        self._check_gas_pressure(mesh)
         bc = BoundaryConditions(self.parameters, mesh)
 
         # Create a lightweight evaluator-like object
@@ -3522,7 +3521,8 @@ class EntropySolver:
         """Reset for a new integration (PROTEUS coupling loop).
 
         Re-reads the EOS mesh file if eos_method=2, then rebuilds
-        the mesh, BCs, and entropy state. Matches Solver.reset().
+        the mesh, BCs, and entropy state. Matches Solver.reset(). After a
+        ``ValueError`` for a file or a pressure the solver keeps its last mesh.
         """
         logger.info('Resetting EntropySolver')
         # Pressure, entropy and cell masses of the old mesh give the compression enthalpy; its
@@ -3532,12 +3532,17 @@ class EntropySolver:
             self._xi_pre_resolve = self.staggered_mass_coordinates.copy()
         except (AttributeError, TypeError):
             self._xi_pre_resolve = None
-        if self.parameters.mesh.eos_method == 2 and self.parameters.mesh.eos_file:
-            # The mesh of the last call keeps its settings, also when the new file is refused.
-            self.parameters.mesh = copy.copy(self.parameters.mesh)
-            read_structure_file(self.parameters.mesh)
-            _validate_eos_radius_range(self.parameters.mesh)
-        self._initialize_internals()
+        mesh = self.parameters.mesh
+        accepted, accepted_mesh = dict(vars(self)), dict(vars(mesh))
+        try:
+            if mesh.eos_method == 2 and mesh.eos_file:
+                read_structure_file(mesh)
+                _validate_eos_radius_range(mesh)
+            self._initialize_internals()
+        except ValueError:
+            vars(self).update(accepted)
+            vars(mesh).update(accepted_mesh)
+            raise
         self._last_compression_J = self._compute_compression_work(P_old, S_old, mass_old)
 
     def _snapshot_for_compression(self):
@@ -3590,24 +3595,24 @@ class EntropySolver:
         return float(np.sum(mass_old * (h_new - h_old)))
 
     def _check_gas_pressure(self, mesh) -> None:
-        """Warn once where the mantle cannot follow ``mesh.gas_pressure_now``, and raise
-        ``ValueError`` where it takes a node of ``mesh`` above the end of an entropy table."""
+        """Raise ``ValueError`` where ``mesh.gas_pressure_now`` is set and a node of ``mesh`` lies
+        above the end of an entropy table or a melting curve, and warn once where the mantle
+        cannot follow this pressure."""
         settings, eos = self.parameters.mesh, self.entropy_eos
         if settings.eos_method != 2 or settings.gas_pressure_now is None:
             return
+        top = max(np.max(mesh.basic_pressure), np.max(mesh.staggered_pressure))
+        if eos is not None and top > eos.P_end:
+            raise ValueError(
+                f'{settings.eos_file} gives the mantle pressures up to {top:.6e} Pa, where the '
+                f'gas added {settings.gas_pressure_change:+.3e} Pa since its solve; the entropy '
+                f'tables and melting curves end at {eos.P_end:.6e} Pa'
+            )
         if settings.eos_surface_pressure is None:
             self._warn_once(
                 'gas_pressure',
                 f'{settings.eos_file} has no last line surface_pressure_Pa, so the mantle keeps '
                 'the pressures of the file and does not follow gas_pressure_now',
-            )
-        if eos is None:
-            return
-        excess = max(np.max(mesh.basic_pressure), np.max(mesh.staggered_pressure)) - eos.P_end
-        if excess > 0.0:
-            raise ValueError(
-                f'mesh.gas_pressure_now = {settings.gas_pressure_now:.6e} Pa takes the mantle '
-                f'{excess:.3e} Pa above the entropy tables, which end at {eos.P_end:.6e} Pa'
             )
 
     @property

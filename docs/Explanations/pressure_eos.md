@@ -148,7 +148,7 @@ For example, gas that grows by 1 kbar (10⁸ Pa) warms molten rock at 3000 K by 
 
 #### Which pressures the tables must reach
 
-With `gas_pressure_now` set, every node must stay at or below the end of each entropy table and of both melting curves. Otherwise Aragog stops with a `ValueError`. A node below the first pressure of a table gets the values at that pressure. In tables from 1 bar, as PROTEUS writes them, this changes the temperature by about 0.01 K at most for rock below 4500 K.
+With `gas_pressure_now` set, every node must stay at or below the end of each table that the solver reads: temperature, density, heat capacity, adiabatic gradient and both melting curves. Otherwise Aragog stops with a `ValueError` that gives the highest pressure and the part of it that the gas added since the structure solve. A node below the first pressure of a table gets the values at that pressure. In tables from 1 bar, as PROTEUS writes them, this changes the temperature by about 0.01 K at most for rock below 4500 K.
 
 By default `gas_pressure_now` is not set, and the pressures are those of the file. PROTEUS sets it when `interior_struct.zalmoxis.gas_pressure = "follow"`. The [structure file format](../Reference/data.md#external-mesh-file-eos_method-2) shows how the file records $P_\mathrm{solve}$.
 

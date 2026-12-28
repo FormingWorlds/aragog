@@ -56,7 +56,7 @@ Here $\Delta P$ counts from the start, where the rock has $T_0$. The rock is war
 
 ??? info "Test details"
     - Reference: Solomatov (2015), Eq. 1, solved for a constant $\alpha/(\rho c_p)$.
-    - Tolerance: 0.1 % of the temperature change plus 10⁻⁶ K in each cell, so 10⁻⁶ K after the pressure is back at its start. The entropy of each cell agrees to 10⁻¹². The enthalpy agrees to 0.1 %, and the size of each heat stays below 10⁻⁹ of its size.
+    - Tolerance: 0.1 % of the temperature change plus 10⁻⁶ K in each cell, so 10⁻⁶ K after the pressure is back at its start. The entropy of each cell agrees to 10⁻¹². The enthalpy agrees to 0.1 %, and each heat stays below 10⁻⁹ of the enthalpy that the pressure adds.
     - Test id: `tests/test_gas_pressure_validation.py::test_the_gas_warms_and_cools_the_rock_along_its_adiabat`.
     - Command: `pytest tests/test_gas_pressure_validation.py`. It needs no downloaded tables.
 
