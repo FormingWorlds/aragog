@@ -357,22 +357,24 @@ def test_a_level_never_ends_a_call_that_the_clock_cannot_resolve(
 
 
 @pytest.mark.parametrize(
-    ('method', 'start', 'others', 'cap', 'length', 'floor'),
+    ('method', 'age', 'start', 'others', 'cap', 'length', 'floor'),
     [
-        ('cvode', 0.78136, 0.69, 0.05, 1.2e-4, 5.0),  # with the EOS floor [J/kg/K] armed
-        ('radau', 0.78135, 0.74, None, 4.0e-5, 0.0),  # stops before the band of the level
+        ('cvode', 4.5e9, 0.78136, 0.69, 0.05, 1.2e-4, 5.0),  # with the EOS floor [J/kg/K] armed
+        ('radau', 4.5e9, 0.78135, 0.74, None, 4.0e-5, 0.0),  # returns the start state
+        ('radau', 1.0e9, 0.80, 0.69, 0.05, 1.1e-4, 0.0),  # returns a state above the band
     ],
+    ids=['floor', 'start_state', 'above_the_band'],
 )
-def test_a_level_at_the_call_start_does_not_hold_the_call_there(
-    shared_eos, method, start, others, cap, length, floor
+def test_a_level_that_takes_no_resolved_time_does_not_end_the_call(
+    shared_eos, method, age, start, others, cap, length, floor
 ):
-    """At 4.5 Gyr the cell meets the level in no time that the clock resolves. The call then
-    advances to the state of the call without levels, also with the EOS floor armed and when the
-    integrator returns the start state."""
+    """The cell meets the level faster than the clock resolves. The call then advances to the
+    state of the call without levels, also with the EOS floor armed and when the integrator
+    returns a state above the level."""
     calls = []
     for levels in (32, 0):
         s = _hot_lowest_cell(
-            shared_eos, 4.5e9, start, others, levels, cap, 'quasi_steady', method, length, floor
+            shared_eos, age, start, others, levels, cap, 'quasi_steady', method, length, floor
         )
         s.solve()
         calls.append((s.solution, s.get_state()))
@@ -381,6 +383,18 @@ def test_a_level_at_the_call_start_does_not_hold_the_call_there(
     assert out.dt_actual == pytest.approx(length, rel=0.02)
     np.testing.assert_array_equal(sol.t, plain.t)
     np.testing.assert_array_equal(sol.y, plain.y)
+
+
+@pytest.mark.parametrize('method', ['cvode', 'radau', 'bdf'])
+def test_a_cap_on_a_melting_cell_names_no_level(shared_eos, method):
+    """A cell that melts from 0.40 to the cap at 0.44 passes 13/32 and 14/32 upward. The armed
+    level 12/32 lies below its start, so the call names none."""
+    s, S_sol, S_liq, _ = _cooling_mantle(shared_eos, 0.40, 100.0, method=method, sign=1.0)
+    s.parameters.energy.entropy_step_cap = 0.04 * (S_liq - S_sol)
+    s.solve()
+    out = s.get_state()
+    assert (out.S_final[0] - S_sol) / (S_liq - S_sol) == pytest.approx(0.44, abs=1e-5)
+    assert out.dt_actual < 99.0 and np.isnan(out.cmb_melt_level)
 
 
 def test_a_call_that_passes_a_level_ends_at_a_lower_one(shared_eos):
