@@ -357,7 +357,7 @@ def test_the_number_type_of_the_surface_pressure_does_not_matter(bare, tmp_path,
         for v in ('nan', '-inf', '-1.0', '', 'high', '1 bar', '1e5 2e5')
     ]
     + [f'# surface_pressure_Pa{v}' for v in (' 1e5', ': 1e5', '# = 1e5', ' # = 1e5')]
-    + [f'{v}# surface_pressure_Pa = 1e5' for v in ('#', '# ', f'{2 * R_SURF} 0 1 1 1 ')],
+    + [f'{v}# surface_pressure_Pa = 1e5' for v in ('#', '# ', f'{2 * R_SURF} 0 1 1 1 1 ')],
 )
 def test_a_line_that_holds_no_pressure_is_refused(solved, tmp_path, line):
     """A damaged last line stops the read and leaves the arrays of the last file."""
