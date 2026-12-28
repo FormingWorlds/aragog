@@ -34,7 +34,7 @@ CHECK_GRID = 1025  # evenly spaced melt fractions of the single-peak check
 PEAK_ERROR = 1.0e-6  # accepted error of the flux at the peak, relative to the peak [1]
 HEAT_ERROR = 1.0e-3  # accepted error of the heat flux from the shape of the law [W/m^2]
 # Weight of the front u^2 (3 - 2u), u = clip(c_b / CLEAR - 1, 0, 1): 0 up to CLEAR, 1 from 2 CLEAR.
-# With fewer crystals a moved liquidus can amplify differences; a bed holds about 50 %.
+# A moved liquidus amplifies differences most where crystals are few; a bed holds about 50 %.
 CLEAR = 0.01  # crystal fraction [1]
 
 
