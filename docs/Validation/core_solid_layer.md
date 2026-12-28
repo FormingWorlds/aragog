@@ -8,7 +8,7 @@ Validation here means that we run the code on a case where we know the right ans
 
 If this part were wrong, a frozen core would cool at the wrong rate. The mantle above it would then freeze too early or too late.
 
-Each case gives its reference, its result and its tolerance. The last section checks the solver with the layer in it.
+Each case gives its reference and its tolerance. The last section checks the solver with the layer in it.
 
 **Known limit.** No case tests the creep law at the pressure of a large core, near 1000 GPa: we know no measurement there. No case tests convection with the stress exponent 4 of the creep law, because we know no such run; the runs below have the exponents 1 and 3.
 
@@ -34,7 +34,7 @@ Each case gives its reference, its result and its tolerance. The last section ch
 
 ??? info "Test details"
     - Reference: Nishihara et al. (2023), Table 1 above 800 K (23 steps) and Fig. 7a (22 markers).
-    - Tolerance: median of the published over the computed stress within 5 %, each point within 25 %. The markers of Fig. 7a give 1.03 and 0.82 to 1.19, the steps with fitted factors 1.02 and 0.82 to 1.19. The stresses as measured, with the rates at 17 GPa, give a median of 0.96 (5 %) and a range of 0.74 to 1.75 (no limit). Each marker meets its step within 0.02 in the logarithm of the stress and 0.10 in that of the rate (at most 1.1 % and 8.6 % of the marker). With the stress exponent 3 the median is 1.27, with an activation enthalpy 20 kJ/mol too low 2.07; both fail.
+    - Tolerance: median of the published over the computed stress within 5 %, each point within 25 %. The markers of Fig. 7a give 1.03 and 0.82 to 1.19, the steps with fitted factors 1.02 and 0.82 to 1.19. The stresses as measured, with the rates at 17 GPa, give a median of 0.96 (5 %) and a range of 0.74 to 1.75 (no limit). Each marker meets its step within 0.02 in the natural logarithm of the stress and 0.10 in that of the rate (at most 1.1 % and 8.6 % of the marker). With the stress exponent 3 the median is 1.27, with an activation enthalpy 20 kJ/mol too low 2.07; both fail.
     - Test id: `tests/test_solid_layer_validation.py::test_the_creep_law_meets_the_measured_steps_of_iron`
     - Command: `pytest tests/test_solid_layer_validation.py -k measured_steps` (add `--validation-plots` to write the plot pairs)
 

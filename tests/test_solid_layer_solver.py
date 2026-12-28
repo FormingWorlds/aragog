@@ -220,7 +220,7 @@ def test_a_retry_loosens_the_tolerance_of_the_core_too(planet, monkeypatch):
     cvode, given = s._solve_cvode, []
 
     def spy(*args, **kwargs):
-        given.append(kwargs['atol'] if 'atol' in kwargs else args[3])
+        given.append(kwargs['atol'])
         return cvode(*args, **kwargs)
 
     monkeypatch.setattr(s, '_solve_cvode', spy)
