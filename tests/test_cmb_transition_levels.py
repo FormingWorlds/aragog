@@ -5,7 +5,6 @@ from __future__ import annotations
 import importlib.resources
 import logging
 import math
-from contextlib import nullcontext
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
@@ -43,13 +42,13 @@ S_SOL, S_LIQ = 3270.0, 3910.0  # near the base of an Earth-size mantle [J/kg/K]
     [
         (7.0, 1.0),  # far above the liquidus
         (1.001, 1.0),
-        (1.0005, 0.75),  # 0.002 of an interval above the liquidus: on the level
+        (1.0006, 1.0),  # 0.0024 of an interval above the liquidus
+        (1.0004, 0.75),  # 0.0016 of an interval above it: on the level
         (1.0, 0.75),
         (0.751, 0.75),
         (0.75, 0.5),
         (0.001, 0.0),
-        (0.0005, None),  # 0.002 of an interval above the solidus: on the solidus
-        (0.0004, None),
+        (0.0004, None),  # 0.0016 of an interval above the solidus: on the solidus
         (0.0, None),
         (-3.0, None),
         (math.nan, None),
@@ -80,9 +79,9 @@ def test_no_level_between_the_start_and_the_next_level(x, n):
         assert level == 1.0 or (x - level) * n <= 1.002 + round_off
 
 
-@given(n=_LEVELS, miss=st.floats(-1e-3, 1e-3))
+@given(n=_LEVELS, miss=st.floats(-1.999e-3, 1.999e-3))
 def test_a_cooling_cell_meets_every_level_once(n, miss):
-    """From above the liquidus, with each call ending within 1e-3 of an interval of its level, as
+    """From above the liquidus, with each call ending within 0.002 of an interval of its level, as
     the solver accepts, the calls end at all n + 1 levels from 1 to 0, each once and in order."""
     x, met = 1.5, []
     while (level := _next_melt_level(x, n)) is not None:
@@ -192,6 +191,23 @@ def test_the_level_of_a_call_in_entropy():
 
 
 @pytest.mark.parametrize(
+    ('S_low', 'below', 'level'),
+    [
+        (S_SOL + 384.0, 19 / 32, 18 / 32),
+        (S_SOL + 384.0, 25 / 32, 19 / 32),  # a level above the start changes nothing
+        (S_LIQ + 9.0, 1.0, 31 / 32),
+        (S_LIQ + 9.0, 1 / 32, 0.0),
+        (S_LIQ + 9.0, 0.0, None),
+    ],
+)
+def test_the_next_level_below_a_passed_one(S_low, below, level):
+    """After a level that the call cannot end at comes the one below it, and after the solidus
+    none."""
+    got, stop = EntropySolver._melt_level_stop(_stub(32), S_low, S_SOL, S_LIQ, below)
+    assert got == level and bool(stop) == (level is not None)
+
+
+@pytest.mark.parametrize(
     ('n', 'S_low', 'S_sol', 'S_liq'),
     [
         (0, 3600.0, S_SOL, S_LIQ),  # off
@@ -227,27 +243,43 @@ def test_a_narrow_numpy_integer_gives_the_level_of_the_same_python_integer(kind)
 
 
 @pytest.mark.parametrize(
-    ('S_end', 'at_level'),
+    ('S_end', 'dt', 'state'),
     [
-        (3630.0, True),
-        (3630.019, True),  # 0.95e-3 of an interval of 20 J/kg/K
-        (3630.021, False),  # another stop came first
-        (3629.981, True),
-        (3629.979, 'missed'),
-        (math.nan, False),
+        (3630.0, 2.0, (True, True)),
+        (3630.039, 2.0, (True, True)),  # 1.95e-3 of an interval of 20 J/kg/K
+        (3630.041, 2.0, (False, True)),  # another stop came first
+        (3629.961, 2.0, (True, True)),
+        (3629.959, 2.0, (False, False)),  # missed
+        (3630.0, 0.0, (True, False)),  # no time passed
+        (3630.0, 1.0e-6, (True, False)),
+        (3631.0, 0.0, (False, True)),  # above the level: a cap decides, as without levels
     ],
 )
-def test_the_end_state_decides_whether_a_call_ended_at_its_level(S_end, at_level):
-    """A call ended at its level when the lowest cell is within 1e-3 of an interval of it. Farther
-    below, the root was missed: the call raises and puts the solution of the call start back."""
-    stub, missed = _stub(32), at_level == 'missed'
+def test_the_end_state_and_the_fall_rate_decide_on_a_level(S_end, dt, state):
+    """A call lies on its level within 0.002 of an interval of it. The level is not placed when the
+    cell ends farther below, or falls more than 0.002 of an interval in the time to which CVODE
+    finds a root: here 2.2e-9 yr at 1e5 yr, against a fall of 3.5 intervals in ``dt``."""
     sol = SimpleNamespace(
-        t=np.array([10.0, 12.0]), y=np.array([[3700.0, S_end], [3600.0, 3500.0]])
+        t=np.array([1.0e5, 1.0e5 + dt]), y=np.array([[3700.0, S_end], [3600.0, 3500.0]])
     )
-    message = 'melt level of the lowest cell'
-    with pytest.raises(RuntimeError, match=message) if missed else nullcontext():
-        assert EntropySolver._ends_at_melt_level(stub, sol, 'start', 3630.0, 20.0) is at_level
-    assert stub._solution == ('start' if missed else 'this call')
+    assert EntropySolver._level_state(sol, 3630.0, 20.0) == state
+
+
+@given(
+    age=st.floats(0.0, 4.6e9), dt=st.floats(0.0, 1.0e3),
+    fall=st.floats(0.01, 40.0), miss=st.floats(-1.0, 1.0),
+)  # fmt: skip
+def test_a_level_ends_only_a_call_with_a_time_that_the_clock_resolves(age, dt, fall, miss):
+    """For any age, length, fall and end state, a call that ends at a level advanced by at least
+    100 round-offs of the model time per 0.002 of an interval that the cell fell."""
+    t = np.array([age, age + dt])
+    y = 3630.0 + 20.0 * np.array([[miss + fall, miss]])
+    on_level, placed = EntropySolver._level_state(SimpleNamespace(t=t, y=y), 3630.0, 20.0)
+    assert on_level == (abs(miss) <= 0.002) or abs(miss) == pytest.approx(0.002, abs=1e-9)
+    if on_level and placed:
+        clock = 100.0 * np.spacing(1.0) * t[1]
+        assert t[1] > t[0] or clock == 0.0
+        assert (t[1] - t[0]) * 0.002 >= 0.999 * fall * clock
 
 
 # The setting
