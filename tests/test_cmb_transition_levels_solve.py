@@ -261,6 +261,26 @@ def test_a_state_just_above_a_level_stands_for_it_and_is_passed(shared_eos):
     assert s.get_state().cmb_melt_level == 24 / 32
 
 
+@pytest.mark.parametrize('method', ['cvode', 'radau', 'bdf'])
+def test_a_call_that_nothing_stopped_names_no_level(shared_eos, method):
+    """A call that runs to its end 0.001 of an interval above 25/32 keeps NaN, and the next call
+    from this state ends at 24/32."""
+    s, *_ = _cooling_mantle(shared_eos, 0.80, 60.0, method=method)
+    s.solve()
+    to_level = s.get_state().dt_actual
+    s, S_sol, S_liq, _ = _cooling_mantle(
+        shared_eos, 0.80, to_level * (1 - 1e-3 / 0.6), method=method
+    )
+    s.solve()
+    out = s.get_state()
+    height = (out.S_final[0] - S_sol) / (S_liq - S_sol) * 32 - 25
+    assert 0.0 < height < 0.002 and np.isnan(out.cmb_melt_level)
+    s.parameters.solver.end_time = 60.0
+    s.set_initial_entropy(out.S_final)
+    s.solve()
+    assert s.get_state().cmb_melt_level == 24 / 32
+
+
 def test_a_repeat_that_raises_leaves_the_solution_of_the_call_start(shared_eos, monkeypatch):
     """When the repeat without a passed level raises before it integrates, the solver holds the
     solution of the last accepted call, not the discarded one."""
