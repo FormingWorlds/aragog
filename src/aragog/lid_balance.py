@@ -1,0 +1,288 @@
+"""Surface temperature shared by the open melt, the conductive lid and the atmosphere."""
+
+from __future__ import annotations
+
+from typing import NamedTuple
+
+import numpy as np
+from scipy.optimize import brentq
+
+from aragog.surface_lid import LID_EXIST_WIDTH, LID_WEIGHT_FLOOR
+
+_N = 2.0 / (np.log(10.0) * LID_EXIST_WIDTH)
+_EPS = 64.0 * np.finfo(float).eps
+
+
+class SurfaceLaw(NamedTuple):
+    """Data for one evaluation of the surface.
+
+    Parameters
+    ----------
+    flux, slope : float
+        Atmosphere flux [W/m²] and derivative [W/m²/K] at the reference temperature.
+    skin : float
+        Conductance of the open skin [W/m²/K].
+    offset, excess : float
+        Base minus reference and melt minus base temperatures [K].
+    basal : float
+        Supply from the fluid [W/m²].
+    floor : float
+        Fraction still subject to the steady crust criterion [0, 1].
+    onset : float
+        Conductivity divided by onset thickness [W/m²/K].
+    """
+
+    flux: float
+    slope: float
+    skin: float
+    offset: float
+    excess: float
+    basal: float
+    floor: float
+    onset: float
+
+
+class Balance(NamedTuple):
+    """Drop [K], cover, lid flux per lid area, open and net flux per total area [W/m²],
+    signed distance from loss of the selected root, and branch (-1 low or +1 high cover).
+    """
+
+    drop: float
+    w: float
+    lid: float
+    open: float
+    net: float
+    margin: float
+    side: int
+
+
+def _extrema(a, b, c, e, xp):
+    """Return the two turning points in the steady crust fraction h.
+
+    Notes
+    -----
+    For x = T_b - T_s = N/D, N = c - e(1-h), D = a + b(1-h), the basal supply
+    is proportional to x ((1-h)/h)^(1/n). Its logarithmic derivative vanishes at
+    N D - n h(1-h) (ea + bc) = 0. At x <= 0 the lower branch is simply h = 0.
+    """
+    factor = _N * (e * a + b * c)
+    A = factor - e * b
+    B = e * (a + b) - (c - e) * b - factor
+    C = (c - e) * (a + b)
+    disc = B * B - 4 * A * C
+    root = xp.sqrt(xp.where(disc > 0.0, disc, 1.0))
+    scale = xp.where(A > 0.0, 2.0 * A, 1.0)
+    lo = xp.maximum(0.0, (-B - root) / scale)
+    hi = (-B + root) / scale
+    pair = (A > 0.0) & (c > 0.0) & (disc > _EPS * B * B) & (hi > lo) & (hi < 1.0)
+    return xp.where(pair, lo, 0.0), xp.where(pair, hi, 1.0), pair
+
+
+def _hill(x, basal, onset, xp):
+    """Steady crust fraction at drop x [K], with the cuts of flux_weight."""
+    if xp is np:
+        if x <= 0.0:
+            return 0.0
+        if basal <= 0.0:
+            return 1.0
+        h = 0.5 * (1.0 + np.tanh(0.5 * _N * np.log(x * onset / basal)))
+        return h if h > LID_WEIGHT_FLOOR else 0.0
+    r = xp.where(x > 0.0, x, 1.0) * onset / xp.where(basal > 0.0, basal, 1.0)
+    h = 0.5 * (1.0 + xp.tanh(0.5 * _N * xp.log(r)))
+    return xp.where(
+        x <= 0.0, 0.0, xp.where(basal <= 0.0, 1.0, xp.where(h > LID_WEIGHT_FLOOR, h, 0.0))
+    )
+
+
+def _root(residual, lo, hi, xp):
+    """Root on a stable interval or the limiting endpoint during a trial past the fold."""
+    if xp is np:
+        if residual(lo) >= -_EPS:
+            return lo
+        if residual(hi) <= _EPS:
+            return hi
+        return brentq(residual, lo, hi, xtol=1.0e-16, rtol=1.0e-15)
+    import jax
+
+    def bisect(_, bounds):
+        """Keep the half with the stable zero."""
+        left, right = bounds
+        mid = 0.5 * (left + right)
+        lower = residual(mid) < 0.0
+        return xp.where(lower, mid, left), xp.where(lower, right, mid)
+
+    left, right = jax.lax.fori_loop(0, 55, bisect, (lo, hi))
+    root = jax.lax.stop_gradient(0.5 * (left + right))
+    r, grad = jax.value_and_grad(residual)(root)
+    # Implicit derivative on the stable branch. At the fold use the limiting endpoint.
+    h = root - (r - jax.lax.stop_gradient(r)) / jax.lax.stop_gradient(
+        xp.where(grad > 0.0, grad, 1.0)
+    )
+    return xp.where(residual(lo) >= -_EPS, lo, xp.where(residual(hi) <= _EPS, hi, h))
+
+
+def _branch(law, gl, side, seed, xp):
+    """Bracket the stable part of the inverse supply law and measure its signed margin."""
+    g = law.floor
+    a, b = law.slope + gl, g * (law.skin - gl)
+    c, e = law.flux + law.slope * law.offset, g * law.skin * law.excess
+
+    def residual(h):
+        """Excess steady crust fraction at the drop required by the heat balance."""
+        x = (c - e * (1.0 - h)) / (a + b * (1.0 - h))
+        return h - _hill(x, law.basal, law.onset, xp)
+
+    lower, upper, pair = _extrema(a, b, c, e, xp)
+    left = xp.where(c <= e, 1.0, residual(lower))
+    right = -residual(upper)
+    h0 = (seed - 1.0 + g) / xp.where(g > 0.0, g, 1.0)
+    r0 = residual(xp.clip(h0, 0.0, 1.0))
+    between = (h0 > lower) & (h0 < upper)
+    ambiguous = (side == 0) & pair & between & (xp.abs(r0) <= _EPS)
+    if xp is np and ambiguous:
+        raise ValueError('The initial lid cover is on an unstable surface equilibrium')
+    # A cold start follows the imbalance on its side of the repelling root.
+    high = (left < 0.0) | ((right >= 0.0) & ((h0 >= upper) | (between & (r0 < 0.0))))
+    high = xp.where(side == 0, high, side > 0)
+    lo = xp.where(pair & high, upper, 0.0)
+    hi = xp.where(pair & ~high, lower, 1.0)
+    h = _root(residual, lo, hi, xp)
+    margin = xp.where(pair, xp.where(high, right, left), 1.0)
+    high = xp.where(pair, high, h > 0.5)
+    return xp.where(ambiguous, xp.nan, h), margin, xp.where(high, 1, -1)
+
+
+def balance(law: SurfaceLaw, gl: float, side: int = 0, seed: float = 0.0, xp=np) -> Balance:
+    """Solve the surface balance for a prescribed lid conductance.
+
+    Parameters
+    ----------
+    law : SurfaceLaw
+        Current temperatures, atmosphere tangent and supply.
+    gl : float
+        Positive lid conductance [W/m²/K], at most the conductance of the skin.
+    side : int
+        Stable branch held through a solver segment. Zero selects from the initial cover.
+    seed : float
+        Initial covered fraction [0, 1].
+    xp : module
+        NumPy or jax.numpy.
+
+    Returns
+    -------
+    Balance
+        The open flux vanishes at full cover. A negative margin indicates a trial beyond
+        the end of the stable branch. The fluxes there use its limiting area.
+    """
+    if xp is np and not (
+        np.all(np.isfinite((*law, gl, seed)))
+        and 0.0 < gl <= law.skin
+        and law.slope >= 0.0
+        and law.excess >= 0.0
+        and law.onset > 0.0
+        and 0.0 <= law.floor <= 1.0
+        and 0.0 <= seed <= 1.0
+        and side in (-1, 0, 1)
+    ):
+        raise ValueError('Invalid data for the surface heat balance')
+    h, margin, branch = _branch(law, gl, side, seed, xp)
+    w = 1.0 - law.floor * (1.0 - h)
+    skin = (1.0 - w) * law.skin
+    d = law.slope + w * gl + skin
+    c = law.flux + law.slope * law.offset
+    drop = (c - skin * law.excess) / d
+    op = skin * ((law.slope + w * gl) * law.excess + c) / d
+    net = law.flux + law.slope * (law.offset - drop)
+    return Balance(drop, w, gl * drop, op, net, margin, branch)
+
+
+def profile_surface(law, delta, energy, base, k, hv, side, seed):
+    """Solve the heat constraint and the surface balance on the same lid profile.
+
+    Parameters
+    ----------
+    law, side, seed
+        As for balance.
+    delta, energy, base, k : float
+        Lid thickness [m], heat per area [J/m²], base temperature [K] and
+        conductivity [W/m/K].
+    hv : LidEnthalpy
+        Heat and density of the lid material.
+
+    Returns
+    -------
+    tuple
+        LidSurface and Balance. The minimum drop applies only to the profile.
+        Subtract the same excess flux on both faces to preserve its heat rate.
+    """
+    from aragog import surface_lid as lid
+
+    d = max(delta, lid.LID_DELTA_FLOOR)
+    q = energy / d
+
+    def solve(s):
+        """Apply the area balance at a trial shape."""
+        gl = k * max(lid.shape(s)[0], lid.LID_SLOPE_MIN) / d
+        return balance(law, min(gl, law.skin), side, seed)
+
+    def heat(s):
+        """Heat per volume [J/m³] of a trial profile."""
+        drop = max(lid.LID_DT_MIN, solve(s).drop)
+        return hv.profile_heat(s, base - drop, base)
+
+    s, clipped = lid._shape_of_energy(
+        q, lambda s: hv.profile_heat(s, base - lid.LID_DT_MIN, base)
+    )
+    result = solve(s)
+    if result.drop > lid.LID_DT_MIN:
+        s, clipped = lid._shape_of_energy(q, heat)
+        result = solve(s)
+    drop = max(lid.LID_DT_MIN, result.drop)
+    f0, f1, m = lid.shape(s)
+    basal = result.lid + k * drop * (f1 - f0) / d
+    surf = lid.LidSurface(
+        base - result.drop, result.lid, basal, s, clipped, base - (1.0 - m) * drop
+    )
+    return surf, result
+
+
+def flux_error(w, top, fluid, basal, enthalpy, rate, loss, covered, op, flux, xp=np):
+    """Flag a failed surface sum or heat flux through a covered cell.
+
+    All fluxes are per total area [W/m²]. Enthalpy is the difference across
+    the front [J/m³] and rate is its speed [m/s]. The absolute terms set the
+    round-off scale. The full-cover test also permits one part per million of
+    the imposed flux for cancellation in the Stefan balance.
+    """
+    scale = xp.abs(loss) + xp.abs(covered) + xp.abs(op) + xp.abs(top)
+    surface = xp.abs(top - loss) <= _EPS * scale
+    stefan = enthalpy * rate
+    tol = 1.0e-6 * xp.abs(flux) + _EPS * (xp.abs(fluid) + xp.abs(basal) + xp.abs(stefan))
+    closed = (op == 0.0) & (xp.abs(fluid - (basal - stefan)) <= tol)
+    return xp.logical_not(surface & ((w != 1.0) | closed))
+
+
+def check_flux(ev, flux):
+    """Reject a nonphysical surface or an inconsistent flux on an accepted state."""
+    r, b = ev.rates, ev.surface
+    if b is None:
+        return
+    if not (ev.surf.T_s > 0.0 and np.all(np.isfinite(b))):
+        raise RuntimeError('No physical equilibrium of the lid surface')
+    if flux_error(
+        r.w,
+        r.F_top,
+        r.F_fluid,
+        ev.surf.q_b,
+        ev.H_f - ev.H_b,
+        r.ddelta,
+        b.net,
+        r.w * ev.surf.F_s,
+        b.open,
+        flux,
+    ):
+        raise RuntimeError(
+            f'Lid heat balance failed at cover {r.w:.9g}, '
+            f'top {r.F_top:.9g}, atmosphere {b.net:.9g}, open {b.open:.9g}, '
+            f'fluid {r.F_fluid:.9g}, basal {ev.surf.q_b:.9g} W/m²'
+        )

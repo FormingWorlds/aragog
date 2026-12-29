@@ -43,6 +43,7 @@ if TYPE_CHECKING:
 # Import SECS_PER_YEAR directly to avoid circular import with solver/__init__.py
 from scipy import constants as _sp_constants
 
+from aragog import lid_balance as _balance
 from aragog import surface_lid as _lid
 from aragog.config.boundary import (
     _is_real,
@@ -383,6 +384,7 @@ class _LidEval:
     H_b: float
     H_f: float
     rho: float
+    surface: _balance.Balance | None = None
 
 
 def _validate_eos_radius_range(mesh_params) -> None:
@@ -2987,6 +2989,8 @@ class EntropySolver:
         self._lid_on = bool(getattr(bc, 'subgrid_lid', False))
         self._lid_y = None
         self._lid_mush = False
+        self._lid_side = 0
+        self._lid_seed = 0.0
         self._lid_const = False
         if not self._lid_on:
             return
@@ -4178,6 +4182,7 @@ class EntropySolver:
         ev = self._lid_last
         r = ev.rates
         cap = _lid.LID_CAP_FRAC * self._lid_h_top
+        _balance.check_flux(ev, self._outer_bc_value)
         if (
             self._outer_bc_kind == 4
             and r.w > 0.5
@@ -4446,7 +4451,26 @@ class EntropySolver:
         else:
             F_b, front, dh_melt = max(q_conv, F_in, 0.0), 1.0, 0.0
         floor, k, T_b = _lid.LID_DELTA_FLOOR, self._lid_k, base['T_b']
-        if self._outer_bc_kind == 4:
+        part = self._lid_open_part()
+        surface = None
+        if part is not None and self._lid_held_surface() is not None:
+            _, slope, skin, _ = part
+            node = float(np.ravel(self.state.phase_basic.temperature())[-1])
+            law = _balance.SurfaceLaw(
+                F_grid,
+                slope,
+                skin,
+                T_b - self._lid_held_surface(),
+                max(node - T_b, 0.0),
+                F_b,
+                g if self._lid_mush else 1.0,
+                k / self._lid_delta_on,
+            )
+            surf, surface = _balance.profile_surface(
+                law, delta, E, T_b, k, self._lid_hv, self._lid_side, self._lid_seed
+            )
+            w = surface.w
+        elif self._outer_bc_kind == 4:
             bc = self.evaluator.boundary_conditions._settings
             T_held, cap = self._lid_held_surface(), bc.lid_surface_flux_cap
             if T_held is None:
@@ -4468,9 +4492,12 @@ class EntropySolver:
                 surf = _lid.surface_state(delta, E, T_b, k, eps, T_eq, floor, self._lid_hv)
             else:
                 surf = _lid.fixed_surface_state(delta, E, T_b, k, T_surf, floor, self._lid_hv)
-        if self._lid_mush:
-            w = 1.0 - g * (1.0 - w)
-        F_open = self._lid_open_flux(w, F_grid, base['T_b'])
+        if surface is None:
+            if self._lid_mush:
+                w = 1.0 - g * (1.0 - w)
+            F_open = self._lid_open_flux(w, F_grid, T_b)
+        else:
+            F_open = surface.open
         heating = top(self.state.heating)
         rates = _lid.lid_rates(
             delta=delta,
@@ -4497,6 +4524,7 @@ class EntropySolver:
             E=E,
             V_fluid=float(self._volume_flat[-1]) - self._lid_area * delta,
             rates=rates,
+            surface=surface,
             surf=surf,
             F_b=F_b,
             m_lid=delta * self._lid_hv.profile_density(surf.s, surf.T_s, base['T_b']),

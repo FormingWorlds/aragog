@@ -132,6 +132,120 @@ def test_base_shift_uses_one_temperature_for_both_fluxes_and_the_weight(column, 
     assert abs(ev.rates.F_top - F - P * (ev.surf.T_s - s._lid_held_surface())) < 1e-10
 
 
+def _surface(ratio, side=0, depth=0.08, g=1.0, seed=0.0, warm=0.0, slope=P, x0=F / G):
+    """Solve the surface for a linear lid over the prescribed column."""
+    from aragog.lid_balance import SurfaceLaw, balance
+
+    law = SurfaceLaw(F, slope, G, x0, warm, ratio * F, g, 4.0 / 0.02)
+    return balance(law, 4.0 / depth, side, seed)
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    'side,ratio,before,after',
+    [
+        (-1, 1.3749252890348758, 0.1613464089205673, 0.9998998051297641),
+        (1, 2.4637795905128557, 0.9537828457291351, 0.0003976850412305521),
+    ],
+)
+def test_extremum_margin_changes_sign_at_each_fold(side, ratio, before, after):
+    """Extrema of the inverse supply law for a linear 80 mm lid at constant floor weight."""
+    assert _surface(ratio - side * 1.0e-6, side).margin > 0
+    assert _surface(ratio + side * 1.0e-6, side).margin < 0
+    left = _surface(ratio, side)
+    right = _surface(ratio, -side)
+    assert abs(left.margin) < 1.0e-12
+    assert left.w == pytest.approx(before, abs=1.0e-7)
+    assert right.w == pytest.approx(after, abs=1.0e-10)
+    for result in (left, right):
+        net = F + P * (F / G - result.drop)
+        assert abs(net - result.w * result.lid - result.open) <= 64 * np.finfo(float).eps * abs(
+            net
+        )
+    assert abs(right.net - left.net + P * (right.drop - left.drop)) < 1.0e-13
+    assert side * (right.net - left.net) > 1.0e-3
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+def test_same_supply_can_support_two_stable_surfaces():
+    """The middle state at half cover has a negative restoring slope."""
+    g = 0.6296933983179058
+    x0 = F / (0.5 * G + 0.5 * 50.0)
+    fb = G * x0 * ((2 * g - 1.0) ** (-np.log(10.0) / 20.0))
+    args = dict(g=g, x0=x0)
+    assert _surface(fb / F, seed=0.49, **args).w < 0.49
+    assert _surface(fb / F, seed=0.51, **args).w > 0.99
+    with pytest.raises(ValueError, match='unstable'):
+        _surface(fb / F, seed=0.5, **args)
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+def test_falling_floor_weight_can_close_a_lid_continuously():
+    """At high supply a thin lid covers the column as the melt reaches its solidus."""
+    rows = [_surface(8.0 / F, depth=0.048, g=g) for g in np.linspace(1.0, 0.0, 201)]
+    w = np.array([r.w for r in rows])
+    assert w[0] < 1.0e-5 and w[-1] == 1.0
+    assert np.all((np.diff(w) > 0) & (np.diff(w) < 0.006))
+    assert rows[-1].open == 0.0
+    assert np.all([r.margin > 0 for r in rows])
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('slope', [0.0, 0.5, 5.0])
+def test_warm_melt_and_full_lid_use_the_same_atmosphere_tangent(slope):
+    """Two independent linear equations give the flux per total open area."""
+    for g in (0.0, 0.01, 0.5, 1.0):
+        result = _surface(12.0, depth=0.048, g=g, warm=0.07, slope=slope)
+        w = result.w
+        x, op = np.linalg.solve(
+            [[slope + w * 4.0 / 0.048, 1.0], [-(1.0 - w) * G, 1.0]],
+            [F + slope * F / G, (1.0 - w) * G * 0.07],
+        )
+        assert result.drop == pytest.approx(x, abs=1.0e-13)
+        assert result.open == pytest.approx(op, abs=1.0e-12)
+        h = sl.flux_weight(12.0 * F, 2.0, 2.0 - x, 4.0, 1.0, 255.0, 0.02)
+        assert abs(w - 1.0 + g * (1.0 - h)) < 1.0e-12
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('slope', [-1.0, float('nan'), float('inf')])
+def test_reject_invalid_surface_response(slope):
+    """A negative or nonfinite atmosphere derivative cannot define the tangent."""
+    with pytest.raises(ValueError, match='surface'):
+        _surface(1.0, slope=slope)
+
+
+@pytest.mark.smoke
+@pytest.mark.physics_invariant
+@needs_eos
+@pytest.mark.parametrize('bad', ['open', 'fluid', 'top', 'nan'])
+def test_accepted_step_rejects_an_extra_heat_loss(column, bad):
+    """Inject an open loss at full cover or disturb one side of the heat sum."""
+    from dataclasses import replace
+
+    s, y = _at_cover(column, 1.0e-6, 0.04)
+    y[:-2] = s._lid_S_sol + 1.0
+    s._dSdt_single(0.0, y)
+    ev = s._lid_last
+    s._lid_call_tol = 1.0e-10, 1.0e-8
+    s._check_lid_step(s._lid_delta_lo, 1, 1.0)
+    assert ev.rates.w == 1.0
+    leak = F - s._lid_open_part()[0]
+    assert leak > 0.9
+    if bad == 'open':
+        s._lid_last = replace(ev, surface=ev.surface._replace(open=leak))
+    else:
+        key = 'F_top' if bad == 'top' else 'F_fluid'
+        value = float('nan') if bad == 'nan' else getattr(ev.rates, key) + leak
+        s._lid_last = replace(ev, rates=replace(ev.rates, **{key: value}))
+    with pytest.raises(RuntimeError, match='Lid heat balance'):
+        s._check_lid_step(s._lid_delta_lo, 1, 1.0)
+
+
 @pytest.mark.smoke
 @pytest.mark.physics_invariant
 @needs_eos
@@ -184,3 +298,37 @@ def test_jax_uses_the_same_closed_surface(column, weight, depth):
         rtol=1.0e-7,
         atol=1.0e-10,
     )
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+def test_jax_derivative_matches_perturbations_on_both_branches():
+    """Differentiate the cover as well as the fluxes, away from either turning point."""
+    jax = pytest.importorskip('jax')
+    import jax.numpy as jnp
+
+    from aragog.lid_balance import SurfaceLaw, balance
+
+    def values(x, side, xp):
+        """Fluxes per total area [W/m²] for a perturbation of the state."""
+        basal, excess, gl, p, g = x
+        law = SurfaceLaw(F, p, G, F / G, excess, basal, g, G)
+        result = balance(law, gl, side, xp=xp)
+        return xp.array([result.w, result.open, result.net, result.drop])
+
+    point = np.array([1.8 * F, 1.0e-4, 50.0, P, 0.96])
+    step = np.diag([1.0e-5, 1.0e-8, 1.0e-4, 1.0e-5, 1.0e-6])
+    derivative = jax.jit(jax.jacfwd(lambda x, side: values(x, side, jnp)))
+    for side in (-1, 1):
+        reference = values(point, side, np)
+        assert bool(reference[0] > 0.5) == (side > 0)
+        np.testing.assert_allclose(
+            values(point, side, jnp), reference, atol=2.0e-13, rtol=1.0e-12
+        )
+        diff = np.column_stack(
+            [
+                (values(point + v, side, np) - values(point - v, side, np)) / (2.0 * max(v))
+                for v in step
+            ]
+        )
+        np.testing.assert_allclose(derivative(point, side), diff, rtol=5.0e-5, atol=5.0e-8)
