@@ -16,8 +16,9 @@ takes 450 while the bottom cell is liquid and eq. 16 while it is solid (Miyazaki
 Korenaga (2019b)[^cite-miyazaki2019b] switch at their critical melt fraction 0.4), blended
 in the logarithm of ``Ra_crit`` with the melt weight of the two-stage viscosity blend of the
 bottom cell (``1 - visc_solid_weight``), so the law and the viscosity share one rheological
-transition. The flux does not depend
-on the mesh. Two choices are this module's own, not the papers': a core colder than
+transition. For a hot core
+under a buoyant layer the law does not contain the width of the bottom cell; the solver
+takes ``T_m``, ``eta_i`` and the melt weight from that cell. Two choices are this module's own, not the papers': a core colder than
 the mantle above it (a stably stratified layer) receives heat by conduction across
 the half cell between the CMB and the bottom staggered node, and so does a layer
 that is not buoyant (``alpha <= 0``), where no boundary layer forms. The flux has

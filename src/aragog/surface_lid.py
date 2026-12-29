@@ -13,7 +13,8 @@ problem (Neumann solution),
 with the shape parameter ``s`` and the surface temperature ``T_s`` fixed by the lid energy,
 ``E_lid = delta int_0^1 H(T(x)) dx`` with ``H`` the heat content per volume of the lid material
 (:class:`LidEnthalpy`), and by the grey-body balance at the surface. The family holds the
-Neumann growth exactly (``s = lambda^2``) and reduces to the linear profile in steady state.
+Neumann growth exactly (``s = lambda^2``) and reduces to the linear profile in a steady state
+without internal heating.
 Material joins the lid at its base by the Stefan condition ``(W(S_f) - W(S_b)) d(delta)/dt =
 q_b - F_b``, where ``q_b`` is the conduction into the lid at its base, ``F_b`` the flux the
 fluid below delivers and ``W(S) = int rho T dS`` the heat content per volume at the top-cell

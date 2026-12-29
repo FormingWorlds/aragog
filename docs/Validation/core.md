@@ -238,7 +238,7 @@ A core-only history starts at a CMB temperature of 4400 K under a fixed CMB heat
 **What is tested.** The entropy budget gives the entropy production available to the dynamo,
 
 $$
-\Delta E = E_s + E_L + E_g + E_R - E_k,
+\Delta E = E_s + E_L + E_g + E_R - E_k.
 $$
 
 A dynamo needs $\Delta E > 0$. This is necessary, not sufficient, because the balance contains no flow and no rotation. The field strength follows the energy-flux scaling of Christensen et al. (2009)[^cite-christensen2009], eq. 2,
