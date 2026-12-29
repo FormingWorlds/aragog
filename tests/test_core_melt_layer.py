@@ -700,6 +700,28 @@ def test_a_call_that_fails_leaves_the_shells_of_its_start(frozen):
     assert state.result == state.entry and state.save() == saved
 
 
+@pytest.mark.parametrize(
+    'core_bc, kept', [('core_module', 'start'), ('quasi_steady', 'failed')]
+)
+def test_only_an_active_crystal_core_restores_the_solution_after_an_error(core_bc, kept):
+    """A solver that ran with falling crystals and then takes another core condition still holds
+    the shell state. An error then leaves the solution that a solver without crystals leaves."""
+    from aragog.solver.entropy_solver import EntropySolver
+
+    solver = EntropySolver.__new__(EntropySolver)
+    solver.core_snow, solver._core_bc, solver._cmb_ledger_counts = object(), core_bc, {}
+    solver._solution = 'start'
+
+    def fail(_floor_discard, _start):
+        solver._solution = 'failed'
+        raise RuntimeError('the call failed')
+
+    solver._solve_call = fail
+    with pytest.raises(RuntimeError, match='the call failed'):
+        solver.solve()
+    assert solver._solution == kept
+
+
 def _check_heat(core, flux, tol):
     """The check of a call that books the core heat ``core`` [J] while ``flux`` [J] left the core
     at its top, with the error scale ``tol`` [J] and no heat source in the core."""
@@ -895,7 +917,7 @@ def test_a_call_keeps_its_settings_after_a_crystal_event(monkeypatch):
     own = {'start_time', 'end_time', 'y0', 'tspan', 'join'}
     names = set(inspect.signature(solve).parameters) - {'self'}
     assert set(call) == names - own, 'name the new argument here and in _snow_join'
-    lost = [k for k in call if parts[1].get(k) is not call[k]]
+    lost = [k for k in call if parts[1].get(k, 'left out') is not call[k]]
     assert not lost, f'the part after the event lost {lost}'
 
 
