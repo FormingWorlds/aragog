@@ -297,7 +297,7 @@ class EntropyState:
         check_mlt_switch_width(mlt_switch_width, self._convective_threshold)
         self._mlt_switch_width = float(mlt_switch_width)
         # Jgrav smoothing (none on Jmix): 'tanh' (default) is SPIDER's get_smoothing of width
-        # matprop_smooth_width; 'cubic_hermite' is 16 gphi^2 (1 - gphi)^2 (0.32 at gphi = 0.83).
+        # matprop_smooth_width; 'cubic_hermite' is 16 x^2 (1 - x)^2 at the melt fraction x.
         if phase_smoothing not in ('cubic_hermite', 'tanh'):
             raise ValueError(
                 f"phase_smoothing must be 'cubic_hermite' or 'tanh', got {phase_smoothing!r}"

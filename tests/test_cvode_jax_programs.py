@@ -11,6 +11,7 @@ backend-compile events of ``jax.monitoring``.
 from __future__ import annotations
 
 import functools
+import inspect
 import os
 from unittest.mock import patch
 
@@ -257,7 +258,8 @@ def test_a_build_puts_its_leaves_on_the_device_at_its_first_call_only(eos, first
         jax.numpy, 'asarray', lambda x, *a, **k: seen.append(1) or real(x, *a, **k)
     )
     rhs, jac = _factory('core_module', _copy(eos), PhaseParams(), _budget())
-    leaves = rhs.__closure__[rhs.__code__.co_freevars.index('leaves')].cell_contents
+    closure = inspect.getclosurevars(inspect.getclosurevars(rhs).nonlocals['run']).nonlocals
+    leaves = closure['leaves']
     assert not all(isinstance(x, jax.Array) for x in leaves)
     n = N + EXTRA['core_module']
     f, J = np.zeros(n), np.zeros((n, n))
@@ -274,7 +276,7 @@ def test_a_build_puts_its_leaves_on_the_device_at_its_first_call_only(eos, first
 
     assert conversions(first) > 1
     assert all(isinstance(x, jax.Array) for x in leaves)
-    assert [conversions(name) for name in (second, first, second)][1:] == [1, 1]
+    assert [conversions(name) for name in (second, first, second)] == [1, 1, 1]
 
 
 def test_every_budget_constant_names_a_leaf_of_a_budget():

@@ -150,7 +150,7 @@ A call raises an error at its end for a state where:
 Two properties matter for coupled stability.
 
 - The reported core temperature is the integrated boundary state, not the lowermost mantle node's EOS read-off, so it does not inherit the node's phase-branch snaps at crystallisation onset.
-- The boundary solve carries a custom JVP, so reverse-mode autodiff sees the implicit-function sensitivities through inner-core growth. The CVODE analytic-Jacobian factory covers the mode through `dSdt_core_module` (the budget rides inside the JAX trace), so the production path runs the analytic Jacobian, and a solver without the factory registered falls back to a finite-difference Jacobian.
+- The derivative of the core cooling rate includes the growth of the inner core. A root search gives the radius of the inner core, so Aragog takes the change of this radius with the CMB temperature from the implicit function theorem. The [CVODE factory](jax_jacobian_factory.md#how-the-jacobian-is-built) differentiates the coupled mantle and core rates in `dSdt_core_module`.
 
 ### CMB heat flux law
 
