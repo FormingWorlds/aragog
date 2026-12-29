@@ -25,6 +25,8 @@ from scipy.optimize import OptimizeResult
 from aragog.solver import energy_stream as st
 from aragog.solver import entropy_solver as es
 
+from .conftest import returns
+
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
 
@@ -418,7 +420,8 @@ def test_the_strict_table_guard_keeps_the_first_bad_node_of_a_later_chunk(monkey
     monkeypatch.setattr(st, 'CHUNK', 4)
     s = _ledger_solver(None)
     s._n_stag, s.entropy_eos = 2, SimpleNamespace(S_min=100.0, S_max=200.0)
-    s.parameters = SimpleNamespace(solver=SimpleNamespace(strict_accepted_range=strict))
+    s.parameters.solver.strict_accepted_range = strict
+    s.parameters.phase_mixed = SimpleNamespace(const_properties=False)
     s._stag_entropy = lambda y: np.asarray(y[:2])
     y = np.full((2, 12), 150.0)
     y[0, 6], y[1, 10] = 250.0, 20.0
@@ -428,8 +431,43 @@ def test_the_strict_table_guard_keeps_the_first_bad_node_of_a_later_chunk(monkey
     if strict:
         assert isinstance(guard.error, es.AcceptedStateRangeError)
         assert str(guard.error) == guard.bad[1] and 'cell 0 entropy 250' in guard.bad[1]
+        assert guard.error.limit_kind is None and guard.error.pressure_pa is None
     else:
         assert guard.error is None
+
+
+@pytest.mark.parametrize('strict', [False, True])
+def test_the_table_guard_passes_over_an_empty_chunk(strict):
+    """An empty chunk sets neither a start time nor a failure; the next chunk is judged."""
+    s = _ledger_solver(None)
+    s._n_stag, s.entropy_eos = 2, SimpleNamespace(S_min=100.0, S_max=200.0)
+    s.parameters.solver.strict_accepted_range = strict
+    s.parameters.phase_mixed = SimpleNamespace(const_properties=False)
+    s._stag_entropy = lambda y: np.asarray(y[:2])
+    guard = st.TableGuard(s)
+    empty = np.empty(0), np.empty((2, 0))
+    returns(guard.add, *empty)
+    assert guard.t0 is None and guard.bad is None and guard.error is None
+    guard.add(np.array([3.0]), np.array([[150.0], [150.0]]))
+    returns(guard.add, *empty)
+    assert guard.t0 == 3.0 and guard.bad is None and guard.error is None
+    guard.add(np.array([4.0]), np.array([[150.0], [250.0]]))
+    assert guard.bad[0] == 4.0 and 'cell 1 entropy 250' in guard.bad[1]
+    assert (guard.error is not None) == strict
+
+
+@pytest.mark.parametrize('local', [('cold', 3.15e9), (None, None)])
+def test_the_range_error_keeps_its_cause_in_a_pickle_and_a_copy(local):
+    """The limit kind and the node pressure [Pa] are arguments and survive a copy."""
+    import copy
+    import pickle
+
+    err = es.AcceptedStateRangeError('cell 3 outside', *local)
+    for other in (err, copy.deepcopy(err), pickle.loads(pickle.dumps(err))):
+        assert type(other) is es.AcceptedStateRangeError and str(other) == 'cell 3 outside'
+        assert (other.limit_kind, other.pressure_pa) == local
+    plain = es.AcceptedStateRangeError('global')
+    assert plain.limit_kind is None and plain.pressure_pa is None
 
 
 def test_the_regime_check_keeps_the_first_refused_state_of_a_later_chunk(monkeypatch):
@@ -765,3 +803,26 @@ def test_stored_errors_lists_every_check_of_the_call_once():
     stream.regime = SimpleNamespace(error=err[4])
     names = ['energy replay (loop)', 'energy replay (core)', 'CMB ledger', 'table guard']
     assert st.stored_errors(stream) == list(zip([*names, 'regime check'], err))
+
+
+def test_constant_properties_skip_the_mask_reader():
+    """The strict stream still checks global bounds without opening the phase masks."""
+
+    class UnreadableMasks:
+        """EOS with global limits and an incomplete mask pair."""
+
+        S_min, S_max = 100.0, 200.0
+
+        @property
+        def domain(self):
+            """Refuse the local domain when a mask is absent."""
+            raise FileNotFoundError('valid_mask_solid.dat')
+
+    solver = _ledger_solver(None)
+    solver.entropy_eos = UnreadableMasks()
+    solver.parameters.solver.strict_accepted_range = True
+    solver.parameters.phase_mixed = SimpleNamespace(const_properties=True)
+    guard = st.TableGuard(solver)
+    guard.add(np.arange(2.0), np.array([[150.0, 250.0]]))
+    assert guard.bad[0] == 1.0 and 'cell 0 entropy 250' in guard.bad[1]
+    assert isinstance(guard.error, es.AcceptedStateRangeError)

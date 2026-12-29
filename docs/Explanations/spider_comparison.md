@@ -20,6 +20,7 @@ This page summarises the points of agreement and divergence and gives guidance o
 | Default core BC | `bc.c:76-131` $dS/dr$ ODE | `core_bc = energy_balance` (SPIDER's formula; equal to SPIDER while the CMB node is in a single phase outside the melt band and its smoothing bands); `quasi_steady` for fast standalone exploration |
 | Step-size control during phase change | CVODE adaptive control with user tolerances | CVODE adaptive control plus an Aragog-only SUNDIALS root function `phi_step_cap` that bounds $\lvert\Delta\Phi_\mathrm{global}\rvert$ per call |
 | Atmosphere coupling | Built-in atmosphere module: grey-body, Zahnle steam, Jeans/Zahnle escape, volatile speciation (`atmosphere.c`) | Surface BC modes 1, 4, 5 only (grey-body, prescribed flux, prescribed temperature); volatile chemistry handled by JANUS / AGNI / Atmodeller through PROTEUS |
+| Mass of a mantle cell | Table density at the current state times the cell volume (`matprop.c`) | Integral of the structure density over the cell, fixed between 2 structure updates ([The mass of a cell](energy_equation.md#the-mass-of-a-cell)) |
 | Mass-coordinate option | `MASS_COORDINATES` flag (`mesh.c`) | `mass_coordinates = true` |
 | Output format | JSON timesteps via cJSON (`monitor.c`) | NetCDF via xarray (PROTEUS-side writer in `proteus/interior_energetics/aragog.py`) |
 | Restart from checkpoint | `IC_INTERIOR = 2`, `restart.json` | `EntropySolver.set_initial_entropy`, NetCDF reload via the wrapper |
@@ -31,7 +32,9 @@ This page summarises the points of agreement and divergence and gives guidance o
 
 SPIDER's `main.c:86-95` registers `TSSUNDIALS` with a dense linear solver but does not register an analytic RHS Jacobian.
 The Newton iteration inside CVODE therefore builds the Jacobian by finite difference at every refresh, with cost $O(N)$ RHS evaluations per build for an $N$-cell mesh.
-Aragog's default path registers a JAX-traced analytic Jacobian via `jax.jacrev`; the cost of one Jacobian build collapses to a single backward pass over the same JAX RHS, irrespective of $N$.
+With `use_jax_jacobian = true` and a registered factory (PROTEUS registers one for `backend = "jax"`), Aragog uses an analytic Jacobian that JAX derives from the same right-hand side.
+Without a sub-grid lid, a stratified core or the lid stress law, [3 to 5 forward products](jax_jacobian_factory.md#how-the-jacobian-is-built) give the matrix and 1 more checks it.
+In the other cases JAX differentiates the rates in reverse mode.
 
 Where this matters in practice is at the rheological transition.
 The mushy-band fluxes $j_\mathrm{grav}$, $F_\mathrm{mix}$, and the smoothing weight $\mathrm{smth}(\phi)$ are highly non-linear in $S$ on a narrow band around the solidus and liquidus.
@@ -47,7 +50,7 @@ On the assembled $\partial S/\partial t$ the two paths agree to $\sim 10^{-12}$ 
 
 ### `phi_step_cap` (Aragog only)
 
-`energy.phi_step_cap` registers a SUNDIALS root function $g(t, y) = \mathrm{cap} - |\Phi_\mathrm{global}(t,y) - \Phi_\mathrm{global}(t_\mathrm{start})|$ that returns CVODE control at the step where the volume-weighted mean melt fraction first changes by `cap`.
+`energy.phi_step_cap` registers a SUNDIALS root function $g(t, y) = \mathrm{cap} - |\Phi_\mathrm{global}(t,y) - \Phi_\mathrm{global}(t_\mathrm{start})|$ that returns CVODE control at the step where the mass-weighted mean melt fraction first changes by `cap`.
 SPIDER has no equivalent; in SPIDER the step size at the rheological transition is left entirely to CVODE's tolerance-based adaptive control.
 See [Phi step cap](../How-to/phi-step-cap.md) for tuning guidance.
 
@@ -63,6 +66,19 @@ In `core_bc = energy_balance` mode, with `mlt_switch_width = 0`, `convective_thr
 
 ## Where they intentionally diverge
 
+### Mass of a mantle cell
+
+Both codes divide the net heating of a cell by $m T$, the mass times the temperature, to get $\partial S/\partial t$. They take the mass $m$ from different densities.
+SPIDER multiplies the volume of the cell with the density of the entropy tables at the current state.
+Aragog integrates the density of the planet structure over the cell and keeps this mass until the next structure update.
+The 2 masses are equal only when the structure uses the density of the tables.
+They differ in 2 cases:
+
+- a wet mantle, where the tables do not know the dissolved water;
+- a run with the Adams-Williamson profile, which has 1 fixed density curve while the table density changes with the entropy.
+
+At the same net heating and temperature, the rates $\partial S/\partial t$ of the 2 codes then differ by the ratio of the 2 masses, so a comparison of the 2 codes must use the same mass or state this difference.
+
 ### Convective threshold
 
 SPIDER switches convection on at $\partial S/\partial r = 0$ with a hard switch.
@@ -77,9 +93,29 @@ At the CMB node SPIDER takes the mixing-length eddy diffusivity of the node abov
 At the surface node SPIDER takes the eddy diffusivity of the node below, and Aragog evaluates the law at the surface node itself.
 With $w = 0$ and the default $D = 0$, Aragog has the SPIDER switch except at the 2 boundary nodes; see [Heat transport](heat_transport.md#the-hard-switch-and-the-convective-threshold).
 
+### Separation flux
+
+Both codes use the same law for the flux of melt against crystals. They evaluate it differently at the face between 2 cells:
+
+- **SPIDER** (`GetGravitationalHeatFlux`, `energy.c:512-533`) takes the law at the melt fraction of the face and multiplies it by the phase-boundary weight of the cell below. The comment in its source says that this weight is "only appropriate for bottom-up crystallisation".
+- **Aragog** takes the smallest or the largest value of the law between the melt fractions of the 2 cells ([Settling of crystals](separation_flux.md)).
+
+The 2 codes therefore differ at the top of a mush below clear melt. SPIDER still sends crystals down out of the clear melt, and the latent heat goes up into it. In Aragog the flux at this face is 0.
+
+### Surface node
+
+SPIDER (`bc.c`, `energy.c`) extends the line through the top 2 cells to the surface for both signs of the entropy gradient. Aragog does this only where the entropy falls towards the surface. Where it rises, as above a stable layer, Aragog gives the surface the entropy of the top cell. The surface temperatures of the 2 codes then differ by about $\Delta S\,T/c_p$, with $\Delta S$ \[J/kg/K\] the change of the line from the top cell centre to the surface, $T$ \[K\] the temperature and $c_p$ \[J/kg/K\] the heat capacity ([The surface node in modes 1 and 4](surface_bc.md#the-surface-node-in-modes-1-and-4)).
+
 ### Mixing flux
 
-Both codes use Eq. 9 of Bower et al. (2018)[^cite-bower2018] with the temperature of the fusion curve, the mean of the solidus and liquidus temperatures. SPIDER (`GetMixingHeatFlux`, `energy.c:267-328`) writes $\Delta S_\mathrm{fus}\,\partial\phi/\partial r$ as the bracket $\partial S/\partial r - (\phi\,\partial S_\mathrm{liq}/\partial P + (1-\phi)\,\partial S_\mathrm{sol}/\partial P)\,\partial P/\partial r$, with $\phi$ at the face, and multiplies the flux by the phase-boundary weight $\mathrm{smth}$ of the face. Aragog takes $\partial\phi/\partial r$ from the melt fractions of the 2 cells next to the face and applies no phase-boundary weight; at $w > 0$ its $\kappa_c$ carries only the onset weight $r$ of the [switch](mixing_length.md#no-eddy-flux-on-a-stable-face). The 2 forms are equal in the continuum; on a mesh they differ next to a phase boundary, where the tanh weight of the bracket form turns the flux on at a face while the cell above is still melt, and it carries a flux between 2 cells of pure melt ($g \ge 1.02$) ([Why the flux uses the cell melt fractions](two_phase_flow.md#why-the-flux-uses-the-cell-melt-fractions)).
+SPIDER with its option `-MIXING 1` and Aragog with `energy.mixing = true` add Eq. 9 of Bower et al. (2018)[^cite-bower2018] to the convective flux. This counts the latent heat of a mush 2 times ([The heat flux of a mush](mush_heat_flux.md)). To compare the 2 codes, use the same setting in both.
+
+Both codes evaluate Eq. 9 with the mean of the solidus and liquidus temperatures. They calculate the gradient of the melt fraction in 2 ways:
+
+- **SPIDER** (`GetMixingHeatFlux`, `energy.c:267-328`) writes $\Delta S_\mathrm{fus}\,\partial\phi/\partial r$ as the bracket $\partial S/\partial r - (\phi\,\partial S_\mathrm{liq}/\partial P + (1-\phi)\,\partial S_\mathrm{sol}/\partial P)\,\partial P/\partial r$, with the melt fraction $\phi$ at the face. It multiplies the flux by the phase-boundary weight $\mathrm{smth}$ of the face.
+- **Aragog** takes $\partial\phi/\partial r$ from the melt fractions of the 2 cells next to the face, without a phase-boundary weight. With `mlt_switch_width` $w > 0$, a positive `eddy_diffusivity_chemical` gives a $\kappa_c$ with the onset weight $r$ of the [switch](mixing_length.md#no-eddy-flux-on-a-stable-face).
+
+Inside a mush, the 2 gradients are equal in the continuum when the phase boundaries are not smoothed. Next to a phase boundary they differ. The tanh weight of SPIDER turns the flux on at a face while the cell above is still melt, and it carries a flux between 2 cells of pure melt ([Why the flux uses the cell melt fractions](two_phase_flow.md#why-the-flux-uses-the-cell-melt-fractions)).
 
 ### CMB closure in the melt band
 
@@ -115,7 +151,7 @@ SPIDER models mantle viscosity using a constant solid end-member viscosity. Arag
 
 For the configuration details that map between the two codes, see [Configuration](../How-to/configuration.md) and [Standalone vs PROTEUS-integrated](../How-to/usage-paths.md).
 
-[^cite-attia2026]: M. Attia, T. Lichtenberg, E. Jungová, M. Sastre, *[PALEOS: Multiphase equations of state and mass-radius relations for exoplanet interiors](https://doi.org/10.1051/0004-6361/202660790)*, Astronomy & Astrophysics, 713, A225, 2026. [arXiv:2605.03741](https://arxiv.org/abs/2605.03741).
+[^cite-attia2026]: M. Attia, T. Lichtenberg, E. Jungová, M. Sastre, *[PALEOS: Multiphase equations of state and mass-radius relations for exoplanet interiors](https://doi.org/10.1051/0004-6361/202660790)*, Astronomy & Astrophysics, 713, A225, 2026. [arXiv:2605.03741](https://arxiv.org/abs/2605.03741). [SciX](https://scixplorer.org/abs/2026A%26A...713A.225A/abstract).
 [^cite-bower2018]: D. J. Bower, P. Sanan, A. S. Wolf, *[Numerical solution of a non-linear conservation law applicable to the interior dynamics of partially molten planets](https://doi.org/10.1016/j.pepi.2017.11.004)*, Physics of the Earth and Planetary Interiors, 274, 49–62, 2018. [SciX](https://scixplorer.org/abs/2018PEPI..274...49B/abstract).
 [^cite-ruedas2017]: T. Ruedas, *[Radioactive heat production of six geologically important nuclides](https://doi.org/10.1002/2017GC006997)*, Geochemistry, Geophysics, Geosystems, 18, 3530–3541, 2017. [SciX](https://scixplorer.org/abs/2017GGG....18.3530R/abstract).
 [^cite-wolfbower2018]: A. S. Wolf, D. J. Bower, *[An equation of state for high pressure-temperature liquids (RTpress) with application to MgSiO3 melt](https://doi.org/10.1016/j.pepi.2018.02.004)*, Physics of the Earth and Planetary Interiors, 278, 59–74, 2018. [SciX](https://scixplorer.org/abs/2018PEPI..278...59W/abstract).

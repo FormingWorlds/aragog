@@ -12,10 +12,9 @@ After `EntropySolver.solve()`, call `get_state()` and [check the solve outcome](
 | `step_dE_F_int_J` | $-\int F_\text{int}\,A_\text{int}\,dt$ | Negative when the mantle loses heat to the atmosphere |
 | `step_dE_F_cmb_J` | $+\int F_\text{cmb}\,A_\text{cmb}\,dt$ | Positive when the core delivers heat to the mantle |
 | `step_dE_F_cmb_down_J` | $\int \min(F_\text{cmb}\,A_\text{cmb}, 0)\,dt$ | At most 0: the heat that flows into the core. It equals `step_dE_F_cmb_J` when the CMB flux stays at or below 0 over the call, and it is 0 when the flux stays at or above 0 |
-| `step_dE_Q_radio_J` | $+\int Q_\text{radio}\,dt$ (state-mass) | Non-negative; uses time-varying $\rho(P,S)\,V$; with a live lid, the fluid part of the top cell at the fluid density, plus the lid mass |
-| `step_dE_Q_tidal_J` | $+\int Q_\text{tidal}\,dt$ (state-mass) | Non-negative; uses time-varying $\rho(P,S)\,V$; with a live lid, the fluid part of the top cell at the fluid density, plus the lid mass |
-| `step_dE_Q_radio_cons_J` | $+\int Q_\text{radio}\,dt$ (frozen mass) | Non-negative; uses fixed $\rho_\text{struct}\,V$ |
-| `step_dE_Q_tidal_cons_J` | $+\int Q_\text{tidal}\,dt$ (frozen mass) | Non-negative; uses fixed $\rho_\text{struct}\,V$ |
+| `step_dE_Q_radio_J` | $+\int Q_\text{radio}\,dt$ | Non-negative; the silicate mass of the cells times the radiogenic heating |
+| `step_dE_Q_tidal_J` | $+\int Q_\text{tidal}\,dt$ | Non-negative; the mass of the cells times the tidal heating |
+| `step_dE_Q_radio_cons_J`, `step_dE_Q_tidal_cons_J` | repeat the 2 rows above | as above |
 | `step_solver_residual_J` | $\int (\text{LHS} - \text{RHS})\,dt$ | $\sim 0$ at machine precision |
 
 ### Integration over a call
@@ -24,12 +23,9 @@ All integrals except `step_dE_F_cmb_down_J` use the trapezoidal rule on the inte
 
 `step_dE_F_cmb_down_J` integrates the negative part of the CMB power, linear between the nodes: a step where the power stays at or below 0 adds its trapezoid, and a step where it goes from $-a$ to $+b$ (or back) adds $-a^2\Delta t/(2(a+b))$, the part on the negative side of the crossing.
 
-### State-mass and frozen-mass sources
+### Mass in the source powers
 
-The two surface-flux integrals (`step_dE_F_int_J` and `step_dE_F_cmb_J`) are area-weighted only and have no mass-weighting variant. The volumetric source integrals come in two flavours, distinguished by the mass weighting on $Q_\text{radio} = \rho\,h_\text{radio}\,V$ and $Q_\text{tidal} = \rho\,h_\text{tidal}\,V$:
-
-- **State-mass**: $\rho_\text{state} = \rho(P_\text{stag},\,S(t))$, evolves with the solver state. Used for instantaneous power diagnostics. With a live [sub-grid lid](surface_lid.md) the top cell counts the mass of its fluid part, at the fluid density, plus the mass of the lid. This is the mass that the solver heats where the table density equals the phase density; in the mush the two densities differ.
-- **Frozen mass**: $\rho_\text{struct}\,V$ from `mesh.staggered_effective_density × mesh.basic.volume`, fixed at IC. It does not change with a lid. Used in the conservation-grade integrated enthalpy `E_state_cons` (see below).
+Which mass do the radiogenic and the tidal power count? They count the [mass of each cell](energy_equation.md#the-mass-of-a-cell), which the planet structure sets and which stays the same during a call. A live [sub-grid lid](surface_lid.md) shares the mass of the top cell with the fluid below it, so it does not change the powers. The radiogenic power counts the silicate part of that mass. The 2 boundary integrals need areas only.
 
 ### Stable-face mixing of a call
 
@@ -57,8 +53,7 @@ Each solve logs one INFO line, at its first `get_state()`, with the count, the n
 What does `Cp_eff` measure?
 It is the mean specific heat in J/(kg K). Multiply each cell specific heat by the cell mass, add the products and divide by the total cell mass.
 In partly molten cells the default blend includes latent heat. It can differ from $T/(\partial T/\partial S)_P$ for the blended temperature $T$ at entropy $S$ and pressure $P$.
-The mean uses the full cell masses in `mass_stag`, even when the heating calculation treats the lid separately.
-The mean is undefined unless the total cell mass is positive. The NetCDF file uses NaN for a missing mean.
+The masses are those in `mass_stag`; the mass of the top cell includes a lid.
 
 **Where this is checked.** [Mean specific heat of the mantle](../Validation/numerics.md#mean-specific-heat-of-the-mantle).
 
@@ -84,28 +79,25 @@ After a successful call with an insulating core ($F_\text{cmb} = 0$ boundary con
 
 Two further `SolverOutput` fields describe where the mantle's internal energy sits and how it moves. They are easy to conflate because both carry units of joules and both go through the equation of state, but only one enters the conservation budget.
 
-`step_dE_state_heat_J` is the change in the mantle's Lagrangian heat content over the call,
+`step_dE_state_heat_J` is the change in the heat content of the mantle over the call,
 
 $$
 \Delta E_\text{state-heat}
-= \sum_i V_i \int_{S_i(t_0)}^{S_i(t_f)} \rho(P_i, S)\,T(P_i, S)\,dS,
+= \sum_i m_i \int_{S_i(t_0)}^{S_i(t_f)} T(P_i, S)\,dS,
 $$
 
-evaluated by direct EOS quadrature along each staggered cell's entropy path with its pressure $P_i$ held fixed over the call. This is the **state side** of the conservation budget: the capacitance weighting $\rho T$ is exactly what the entropy ODE transports, so the coupler differences its cumulative sum against the integrated boundary fluxes and volumetric sources. It is deliberately not an enthalpy change. The two-phase EOS specific enthalpy does not satisfy $dh = T\,dS$ across the mushy zone, so an enthalpy-snapshot difference carries a spurious flow-work term and cannot close the budget. Sign: negative when the mantle cools.
+with $m_i$ the mass of cell $i$. The integral reads the temperature table along the entropy path of the cell at its fixed pressure $P_i$. With a live [surface lid](surface_lid.md) the code adds the heat change of the crust and takes away the part that the sum counts as melt in the volume of the crust. This is the **state side** of the conservation budget: the entropy equation transports exactly the heat $m\,T\,dS$, so the coupler compares its cumulative sum with the integrated boundary fluxes and sources. It is not an enthalpy change. The two-phase EOS specific enthalpy does not satisfy $dh = T\,dS$ across the mushy zone, so a difference of 2 enthalpy snapshots cannot close the budget. Sign: negative when the mantle cools.
 
-`step_dE_compression_J` is the adiabatic compression work from the structure re-solve that precedes the call,
+`step_dE_compression_J` compares the enthalpy before and after the structure update that precedes the call,
 
 $$
 \Delta E_\text{compression}
-= \sum \text{mass}\,\bigl(h(P_\text{new}, S) - h(P_\text{old}, S)\bigr),
+= \sum_i m_i\,\bigl(h(P_{i,\text{new}}, S_i) - h(P_{i,\text{old}}, S_i)\bigr),
 $$
 
-taken at fixed entropy $S$ and frozen mass: the enthalpy change each mass element sees when the static pressure at its position shifts between the old and new equilibrium structures. It is informational only and is deliberately not added to the predicted energy, for two reasons.
+with the masses $m_i$ and entropies $S_i$ of the cells before the update. Cell $i$ of the new mesh is compared with cell $i$ of the old one. On a mesh whose cells keep their material, this is the compression enthalpy of that material. An update can also change the mass coordinate of a cell, for example when water leaves the mantle or when the mantle mass changes. The 2 pressures then belong to different material, and the sum is not the enthalpy change of the material.
 
-- The conservation residual already closes against the state-heat term $\sum \rho T\,dS$, which carries the same thermodynamic content as the $P\,dV$ work; adding compression to the predicted side would double-count it.
-- The two-phase specific enthalpy does not satisfy $dh = T\,dS$ across the mushy zone, so an enthalpy-snapshot difference cannot close the budget on its own in any case.
-
-`step_dE_compression_J` is zero for a static structure, where the pressures are unchanged, and for the first solve, where there is no prior mesh to difference against.
+The term is for information only and is not part of the predicted energy, because the state-heat term already holds the heat that the entropy equation moves. It is zero for a static structure, where the pressures do not change, and for the first solve, which has no earlier mesh.
 
 ## Cumulative conservation residuals (PROTEUS helpfile)
 
@@ -120,8 +112,8 @@ For each subsequent row with a finite, non-zero `E_state_cons_J`, `proteus.utils
 | `E_residual_cons_frac` | `E_residual_cons_J` divided by the larger of the absolute value of `E_state_heat_cons_J` and 1 J |
 | `solver_residual_J` | Cumulative sum of `step_solver_residual_J`, the integrated difference between the two sides of the entropy equation |
 
-The radiogenic and tidal source terms use the live density of the heated material.
-The frozen-mass source integrals and the enthalpy snapshot `E_state_cons_J` are separate diagnostics.
+The heat content and the source terms use the same cell masses.
+The enthalpy snapshot `E_state_cons_J` is a separate diagnostic.
 PROTEUS adds impact heat to both sides of the heat budget, so it cancels in the residual in joules but can change the denominator of the fractional residual.
 
 When a run resumes with a non-zero predicted total but a missing or non-finite state heat total, PROTEUS starts both heat sums from zero before it adds the next row. It carries the previous `solver_residual_J` forward.
@@ -137,47 +129,22 @@ $$
 + Q_\text{radio} + Q_\text{tidal}.
 $$
 
-A volumetric-work source $\Phi_\text{vol}$ does **not** appear in this budget: the volumetric work done when a melt of different density is transported across a pressure gradient is already implicit in the divergence of the $\Delta h$-weighted mass-flux contributions to `_heat_flux`. By definition $\Delta h = \Delta u + P\,\Delta v$, and on a hydrostatic column $\partial \Delta h/\partial r \supset \Delta v\,\partial P/\partial r = -\rho g\,\Delta v$, so $-\partial/\partial r(j\,\Delta h)$ already carries the volumetric-work term. A separate $\Phi_\text{vol}$ source would double-count (Bower et al. 2018[^cite-bower2018] §3, SPIDER `energy.c`); a negative regression test in `tests/test_jax_no_phi_vol_source.py` enforces the absence.
+A volumetric-work source $\Phi_\text{vol}$ does **not** appear in this budget: the volumetric work done when a melt of different density is transported across a pressure gradient is already implicit in the divergence of the $\Delta h$-weighted mass-flux contributions to `_heat_flux`. By definition $\Delta h = \Delta u + P\,\Delta v$, and on a hydrostatic column $\partial \Delta h/\partial r \supset \Delta v\,\partial P/\partial r = -\rho g\,\Delta v$, so $-\partial/\partial r(j\,\Delta h)$ already carries the volumetric-work term. A separate $\Phi_\text{vol}$ source would double-count (Bower et al. (2018)[^cite-bower2018] §3, SPIDER `energy.c`); a negative regression test in `tests/test_jax_no_phi_vol_source.py` enforces the absence.
 
-## Why frozen-mass weighting
+## The enthalpy snapshot
 
-`E_state_cons_J` integrates the EOS-consistent specific enthalpy $h(P,S)$ table against a **frozen** mass-per-shell profile $\rho_\text{struct}\,V$ taken once from the equilibrium structure at IC, not against the time-varying state-dependent mass $\rho(P,S(t))\,V$.
+`E_state` is the sum over the cells of the cell mass times the specific enthalpy $h(P,S)$ of the EOS table. `E_state_cons`, and the PROTEUS column `E_state_cons_J`, hold the same number.
 
-The reason is dimensional consistency with the entropy ODE's frame. The entropy ODE evolves in fixed-volume Eulerian coordinates with state-dependent $\rho(P,S(t))$. Its per-cell discretisation gives
-
-$$
-\rho_i\,T_i\,(\partial S_i/\partial t)\,V_i
-= F_i\,A_i - F_{i+1}\,A_{i+1}
-+ H_i\,\rho_i\,V_i,
-$$
-
-and summing over cells yields the surface telescope $\sum \rho_i T_i (\partial S_i/\partial t)\,V_i = -F_\text{int}\,A_\text{int} + F_\text{cmb}\,A_\text{cmb} + Q_\text{radio} + Q_\text{tidal}$. The mass weighting in this identity is $\rho(t)\,V$ at every instant.
-
-If the conservation diagnostic uses **state-dependent** mass too, the actual integrated enthalpy is
-
-$$
-E_\text{state}(t)
-= \sum_\text{cells} h(P,S(t))\,\rho(P,S(t))\,V
-= \sum_\text{cells} h\,\rho_\text{state}\,V,
-$$
-
-whose time derivative picks up an $h\,\partial\rho/\partial t$ cross term that **does not** appear in the divergence-of-flux + sources budget on the right-hand side:
-
-$$
-\frac{d E_\text{state}}{dt}
-= \underbrace{\sum \rho\,(\partial h/\partial t)\,V}_{\text{enthalpy change at fixed mass}}
-+ \underbrace{\sum h\,(\partial \rho/\partial t)\,V}_{\text{frame artefact}}.
-$$
-
-Weighting enthalpy by a fixed mass removes the term from density changes on a fixed mesh.
-Neither enthalpy snapshot supplies the state side of the PROTEUS heat budget.
+The cell masses do not change during a call, so a difference of 2 snapshots within one structure is an enthalpy change at fixed mass. It still does not supply the state side of the heat budget, because $dh = T\,dS$ does not hold for the table across the mushy zone.
 
 ## Why two diagnostics
 
-`E_residual_cons_frac` compares changes in the state with independently integrated powers.
-The table density used for the source terms can differ from the phase density near a phase boundary.
-The entropy equation uses the phase density on both sides.
-Its residual, `solver_residual_J`, can therefore be small even when the heat budget shows a difference.
+The 2 residuals find different faults:
+
+- `solver_residual_J` compares both sides of the entropy equation at the solver nodes. It is near zero by construction. A larger value shows a fault in how the code assembles the fluxes.
+- `E_residual_cons_frac` compares the heat content at the start and the end of each call with the integrated powers. It also shows the errors of the time integration and of the integrals over the call.
+
+Neither residual shows a wrong cell mass, because it enters both sides alike. Neither shows a change between 2 calls, for example when a structure update changes the cell masses. The [validation of the cell mass](../Validation/cell_mass.md) checks the masses against the structure itself.
 
 ## Worked example
 
@@ -188,7 +155,7 @@ For a single 100 kyr coupled step with surface flux $F_\text{int} \sim 10^3\,\te
 - `step_dE_F_cmb_J` is order $10^{27}\text{-}10^{28}\,\text{J}$ depending on core thermal state.
 - `step_dE_Q_radio_J` and `step_dE_Q_tidal_J` are typically order $10^{25}\text{-}10^{27}\,\text{J}$ for primordial Earth.
 
-If the heat budget and the entropy equation give different residuals, check the density in the source terms and the energy that crosses each boundary.
+If the heat budget and the entropy equation give different residuals, check the energy that crosses each boundary and the output interval.
 To compare the residuals over time, run this command in PROTEUS.
 
 ```bash

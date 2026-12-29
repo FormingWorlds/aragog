@@ -11,7 +11,9 @@ backend-compile events of ``jax.monitoring``.
 from __future__ import annotations
 
 import functools
+import inspect
 import os
+from unittest.mock import patch
 
 import pytest
 
@@ -25,6 +27,7 @@ import numpy as np  # noqa: E402
 from aragog.jax.eos import StaticArray  # noqa: E402
 from aragog.jax.nondim import NonDimScales  # noqa: E402
 from aragog.jax.phase import PhaseParams  # noqa: E402
+from aragog.rheology import SolidRheologyParams  # noqa: E402
 from aragog.solver.cvode_jax import (  # noqa: E402
     _TRACE_COUNTERS,
     build_jax_rhs_and_jacobian,
@@ -157,6 +160,58 @@ def test_new_input_objects_of_one_form_reuse_the_programs(eos, mode):
         np.testing.assert_array_equal(a, b)
 
 
+@pytest.mark.parametrize(
+    ('rheology', 'drag'), [(False, 'mixture'), (True, 'melt'), (True, 'mixture')]
+)
+def test_a_new_structure_runs_the_compiled_peak_search(eos, rheology, drag):
+    """After the first set-up with gravitational separation, a set-up with new pressures and its
+    first rate and Jacobian compile nothing and call no uncompiled search of the peak, and the
+    rates follow the new pressures."""
+    import aragog.jax.phase as phase
+
+    clear_jit_cache()
+    params = PhaseParams(
+        grav_sep=True,
+        separation_viscosity=drag,
+        rheology=SolidRheologyParams(enabled=rheology),
+    )
+    y, f, J = np.linspace(2600.0, 2100.0, N) / 3.0e3, np.zeros((2, N)), np.zeros((N, N))
+
+    def set_up(i):
+        mesh = _make_mesh(N=N, scale_p=1.0 + 0.01 * i)
+        walls = _make_bc(mesh, outer_type=4, inner_type=2, outer_val=10.0)
+        scales = _scales('quasi_steady')
+        rhs, jac = build_jax_rhs_and_jacobian(eos, params, mesh, walls, np.zeros(N), scales)[:2]
+        assert rhs(0.0, y, f[i]) == 0 and jac(0.0, y, None, J) == 0
+
+    set_up(0)
+    traces = dict(_TRACE_COUNTERS)
+    _SEEN.clear()
+    with patch.object(phase, 'peak_melt_fraction', side_effect=AssertionError('not compiled')):
+        set_up(1)
+    assert dict(_TRACE_COUNTERS) == traces
+    assert len(_SEEN) == 0
+    assert np.abs(f[1] - f[0]).max() > 1e-6 * np.abs(f[0]).max() > 0.0
+
+
+def test_a_form_beyond_the_bound_keeps_the_program_of_its_peak_search(eos, monkeypatch):
+    """A set-up whose form clears the CVODE programs keeps the search of the separation peak that
+    it has just compiled, so the same set-up again compiles nothing."""
+    from aragog.solver import cvode_jax
+
+    clear_jit_cache()
+    monkeypatch.setattr(cvode_jax, 'MAX_FORMS', 1)
+    mesh, params = _make_mesh(N=N), PhaseParams(grav_sep=True)
+    walls, scales = _make_bc(mesh, outer_type=4, inner_type=2), _scales('quasi_steady')
+    bare = PhaseParams()
+    for new in (bare, params):
+        build_jax_rhs_and_jacobian(eos, new, mesh, walls, np.zeros(N), scales)
+    assert len(cvode_jax._FORMS) == 1
+    _SEEN.clear()
+    build_jax_rhs_and_jacobian(eos, params, mesh, walls, np.zeros(N), scales)
+    assert len(_SEEN) == 0
+
+
 @pytest.mark.parametrize('source', ['copy', 'disk'])
 @pytest.mark.parametrize('mode', ['energy_balance', 'core_module'])
 def test_a_second_build_calls_the_programs_by_identity(eos, mode, source, monkeypatch):
@@ -203,7 +258,8 @@ def test_a_build_puts_its_leaves_on_the_device_at_its_first_call_only(eos, first
         jax.numpy, 'asarray', lambda x, *a, **k: seen.append(1) or real(x, *a, **k)
     )
     rhs, jac = _factory('core_module', _copy(eos), PhaseParams(), _budget())
-    leaves = rhs.__closure__[rhs.__code__.co_freevars.index('leaves')].cell_contents
+    closure = inspect.getclosurevars(inspect.getclosurevars(rhs).nonlocals['run']).nonlocals
+    leaves = closure['leaves']
     assert not all(isinstance(x, jax.Array) for x in leaves)
     n = N + EXTRA['core_module']
     f, J = np.zeros(n), np.zeros((n, n))
@@ -220,7 +276,7 @@ def test_a_build_puts_its_leaves_on_the_device_at_its_first_call_only(eos, first
 
     assert conversions(first) > 1
     assert all(isinstance(x, jax.Array) for x in leaves)
-    assert [conversions(name) for name in (second, first, second)][1:] == [1, 1]
+    assert [conversions(name) for name in (second, first, second)] == [1, 1, 1]
 
 
 def test_every_budget_constant_names_a_leaf_of_a_budget():

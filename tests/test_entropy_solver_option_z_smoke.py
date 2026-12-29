@@ -110,6 +110,7 @@ def test_solve_with_option_z_factory_registered_completes():
             quantity_matrix=jnp.asarray(q_mat),
             area=jnp.asarray(4.0 * np.pi * r_basic**2),
             volume=jnp.asarray(np.asarray(mesh.basic.volume).ravel()),
+            cell_density=np.ravel(mesh.staggered_effective_density),
             radii_basic=jnp.asarray(r_basic),
             radii_stag=jnp.asarray(r_stag),
             mixing_length=jnp.asarray(np.asarray(mesh.basic.mixing_length).ravel()),

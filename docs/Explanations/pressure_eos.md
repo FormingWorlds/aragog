@@ -9,7 +9,7 @@ Two configurations are available, selected by `mesh.eos_method`:
 | `mesh.eos_method` | Class | Use case |
 |-------------------|-------|----------|
 | `1` | `AdamsWilliamsonEOS` | SPIDER-parity exponential profile derived from surface density and bulk modulus. Default for standalone runs and analytical-mode tests. |
-| `2` | `UserDefinedEOS` | External four-column file (`r`, `P`, `rho`, `g`) supplied by Zalmoxis or another structure model. **Default for PROTEUS-coupled runs** (set automatically when the configured structure module is `zalmoxis`, `spider`, or `dummy`). |
+| `2` | `UserDefinedEOS` | External file (`r`, `P`, `rho`, `g`, optionally the silicate mass fraction) supplied by Zalmoxis or another structure model. **Default for PROTEUS-coupled runs** (set automatically when the configured structure module is `zalmoxis`, `spider`, or `dummy`). |
 
 Both classes are implemented in [`aragog.mesh.pressure_eos`](../Reference/api/aragog.mesh.md).
 
@@ -52,7 +52,7 @@ For those planets, `eos_method = 2` with a Zalmoxis-exported PALEOS profile is t
 
 ## PALEOS via Zalmoxis (`eos_method = 2`)
 
-The user-defined EOS path reads a four-column whitespace-separated file with columns `radius`, `pressure`, `density`, `gravity` and interpolates each column onto the basic-node radii.
+The user-defined EOS path reads a whitespace-separated file with the columns `radius`, `pressure`, `density` and `gravity`, and interpolates each onto the basic-node radii. [Standalone use](#standalone-use) lists all columns.
 The intended source for this file in production runs is [Zalmoxis](https://proteus-framework.org/Zalmoxis/), the PROTEUS structure solver, which couples to the [PALEOS](https://scixplorer.org/abs/2026arXiv260503741A/abstract) multiphase equation of state (Attia et al. (2026)[^cite-attia2026]).
 
 ### What PALEOS provides
@@ -64,15 +64,26 @@ PALEOS's main feature relative to a one-shot Adams-Williamson profile is that it
 
 ### Standalone use
 
-For standalone runs, the user supplies the four-column file directly:
+For standalone runs, the user supplies the file directly:
 
 ```toml
 [mesh]
 eos_method = 2
-eos_file = "/path/to/your/profile.dat"  # four columns: r [m], P [Pa], rho [kg/m^3], g [m/s^2]
+eos_file = "/path/to/your/profile.dat"  # r [m], P [Pa], rho [kg/m^3], g [m/s^2], ...
 ```
 
-Any provenance for this file is acceptable, as long as the four columns are physically consistent.
+The columns, from the core-mantle boundary to the surface:
+
+| Column | Quantity | Unit | Use |
+|---|---|---|---|
+| 1 | radius | m | position |
+| 2 | pressure | Pa | pressure of the nodes |
+| 3 | density | kg/m³ | [mass of each cell](energy_equation.md#the-mass-of-a-cell), mass coordinate |
+| 4 | gravity | m/s² | gravity of the nodes |
+| 5 | temperature | K | not read; needed only as a place holder before column 6 |
+| 6 | silicate mass fraction | 1 | optional: [radiogenic heat](#the-silicate-column) |
+
+Any provenance for this file is acceptable, as long as the columns are physically consistent.
 A PALEOS-derived export is the recommended source in the PROTEUS ecosystem because the same EOS family is then used for the structural solve, the thermodynamic $(P, S)$ tables, and (downstream) the interior energy balance, which keeps the three layers self-consistent.
 Aragog is otherwise EOS-agnostic at this layer: any file with monotone radii and physically consistent columns works.
 
@@ -95,14 +106,33 @@ For Zalmoxis-coupled runs, this means:
 
 The thermodynamic $(P, S)$ tables that Aragog uses for the property lookups during the entropy evolution are also PALEOS-derived in this configuration; see [Phase transitions](phase_transitions.md) for that layer.
 
+### The silicate column
+
+Which part of a wet mantle layer makes radiogenic heat? Only the silicate does: the isotopes stay in it when water dissolves or leaves.
+
+Column 6 gives the silicate mass over the total mass of each layer. Aragog integrates the silicate density, which is the density times this fraction, over each cell and gets the silicate mass of the cell. It multiplies this mass by the radiogenic heating per kg of silicate. The radiogenic power of the mantle is then the silicate mass times the heating, whatever the water content.
+
+- Without column 6 all of the mass is heated. A melt with 4.2 % of water then makes 4.4 % more heat than its silicate when the heating is given per kg of silicate.
+- Each value must be above 0 and at most 1.01. Otherwise Aragog stops with an error. The upper bound leaves room for a column that is scaled to a given silicate mass.
+- The same range holds for the cells. Where the file stops short of an end of the mantle, a column that changes fast there can continue out of the range; Aragog then stops with an error, because a negative fraction would turn the heating into cooling.
+
+**Where this is checked.** [Radiogenic power when water leaves](../Validation/cell_mass.md#the-radiogenic-power-stays-when-water-leaves).
+
 ### Interpolation and validation
 
-Aragog interpolates each of the four columns onto the basic-node radii using `scipy.interpolate.PchipInterpolator` (shape-preserving cubic).
-The cumulative mass is precomputed via `scipy.integrate.cumulative_trapezoid` and then PCHIP-interpolated as well, so `get_mass_within_radii` is $O(1)$ per call.
+Aragog interpolates pressure, density and gravity onto the basic-node radii using `scipy.interpolate.PchipInterpolator` (shape-preserving cubic).
+The mass of a cell is the exact integral of $4\pi r^2 \rho$ with a density that is linear between the rows of the file. The silicate mass is the integral of the silicate density, which is the density times the silicate fraction at each row. The fraction of a cell between the first and the last row then always lies between the smallest and the largest fraction of the file, and the radiogenic power does not change when water leaves at fixed silicate density.
 
-`EntropySolver._validate_eos_radius_range` (in `solver/entropy_solver.py`) asserts that the file's radius array is strictly monotonic and that its span covers at least 75 % of the mesh's $[R_\mathrm{cmb}, R_\mathrm{surf}]$ range, with a relative tolerance scaled to the mesh span (and a 1 m absolute floor) so that single-ULP drift on a Zalmoxis-resumed mesh does not trip the check.
-Otherwise a `ValueError` is raised.
-This guards against an undersized external mesh silently clamping or extrapolating the deep interior.
+Aragog refuses a structure file with a `ValueError` when
+
+- the radii are not finite or do not rise from row to row,
+- a density is not positive and finite,
+- the file stops more than one of its row spacings before the core-mantle boundary or before the surface. A file with rows at the cell centres stops a part of one spacing before each end. In such a gap all profiles continue the interval between the last two rows. The pressure does so with the cubic of that interval, so keep the gap small where the density changes fast from row to row: the PROTEUS files leave less than 1 mm,
+- the cell masses do not sum to the mantle mass within 0.1 %. The mantle mass of this check is a separate sum over 4000 thin shells.
+
+The first three checks come before the file replaces the last good profile in the settings; `aragog validate` runs them too.
+
+At each structure update, `_validate_eos_radius_range` (in `solver/entropy_solver.py`) also asserts that the file does not go past the ends of the mantle by more than 1 m or $10^{-9}$ of the mantle thickness. This tolerance passes the round-off between a stored mesh and a resumed run.
 
 ## Mass coordinates
 
@@ -115,22 +145,21 @@ $$
 
 with $m(r)$ the cumulative mass enclosed by radius $r$ and $\bar{\rho}$ the mean mantle density, so $\xi$ runs from $R_\mathrm{cmb}$ to $R_\mathrm{surf}$.
 The mass of a shell is linear in $\xi^3$, so cells of equal $\xi$ width are not cells of equal mass.
-For the Adams-Williamson EOS the antiderivative is closed-form:
+For the Adams-Williamson EOS Aragog integrates $4\pi r^2 \rho$ from $R_\mathrm{cmb}$ to $r$ with a 16-point Gauss-Legendre rule. SPIDER (`eos_adamswilliamson.c`, line 191) uses the antiderivative
 
 $$
-M(r) = 4\pi \rho(r) \left( -\frac{2}{\beta^3} - \frac{r^2}{\beta} - \frac{2r}{\beta^2} \right) + C,
+M(r) = 4\pi \rho(r) \left( -\frac{2}{\beta^3} - \frac{r^2}{\beta} - \frac{2r}{\beta^2} \right) + C.
 $$
 
-matching SPIDER's `eos_adamswilliamson.c` line 191.
-The constant $C$ cancels in any difference $M(r_2) - M(r_1)$, so anchoring at $r_\mathrm{cmb}$ is sufficient.
+Both agree to $10^{-10}$ at the compression of the Earth. When the density hardly changes with depth, $\beta$ is small and the terms of the antiderivative cancel to round-off; the quadrature keeps its digits. The mass of a cell is the same quadrature over that cell alone.
 
-For uniformly spaced $\xi$, the corresponding $r$ values are found by inverting $M(r)$ via `scipy.optimize.brentq`, bracketed between the surface and CMB.
-brentq is preferred over Newton because $M(r)$ is strictly monotonic and the bracketed root is guaranteed.
+For uniformly spaced $\xi$, the corresponding $r$ values are found by inverting $m(r)$ via `scipy.optimize.brentq`, bracketed between the surface and CMB.
+brentq is preferred over Newton because $m(r)$ is strictly monotonic and the bracketed root is guaranteed.
 
-For the user-defined path (`eos_method = 2`) the cumulative mass is built from the supplied $\rho(r)$ via `cumulative_trapezoid`, then PCHIP-interpolated; the same brentq inversion gives uniformly $\xi$-spaced radii.
+For the user-defined path (`eos_method = 2`) the cumulative mass is built from the supplied $\rho(r)$ via `cumulative_trapezoid`, then PCHIP-interpolated; the same brentq inversion gives uniformly $\xi$-spaced radii. This mass only places the nodes. The mass of a cell is the exact integral between its faces.
 
 Each staggered node is at the $\xi$ midpoint of its cell, and its radius comes from the same brentq inversion, bracketed by the two basic nodes of that cell.
-The per-cell effective density is the cell mass over the cell volume between the final basic radii, so the cell masses sum to the mantle mass.
+The effective density of a cell is its mass over its volume between the final basic radii. The cell masses must sum to the mantle mass to 0.1 %, otherwise a `ValueError` is raised.
 
 ## Picking a configuration
 

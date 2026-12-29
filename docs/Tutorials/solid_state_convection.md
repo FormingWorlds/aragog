@@ -106,25 +106,25 @@ With the CI test EOS tables, the two runs produce:
 | Quantity | `enabled = False` (default) | `enabled = True` (`stress_closure_mode = "lid"`) |
 |---|---|---|
 | Solver status (`out.status`) | `0` | `0` |
-| Surface viscosity $\eta_\mathrm{surf}$ (`phase_basic.viscosity()[-1]`) \[Pa s\] | `$3.000e+17$` | `$9.076e+27$` |
+| Surface viscosity $\eta_\mathrm{surf}$ (`phase_basic.viscosity()[-1]`) \[Pa s\] | `$3.000e+17$` | `$4.647e+26$` |
 | Bulk CMB viscosity $\eta_\mathrm{cmb}$ (`phase_basic.viscosity()[0]`) \[Pa s\] | `$1.664e+17$` | `$1.916e+18$` |
 | Solid CMB diffusion viscosity $\eta_\mathrm{diff,cmb}$ (`phase_basic.eta_diff()[0]`) \[Pa s\] | `$3.000e+17$` | `$3.601e+18$` |
-| Peak convective heat flux $\max(F_\mathrm{conv})$ (`np.max(out.jconv_b)`) \[W/m$^2$\] | `$161062.05$` | `$534.82$` |
-| Peak eddy diffusivity $\max(\kappa_h)$ (`np.max(out.eddy_diff)`) \[m$^2$/s\] | `$15.6251$` | `$0.0573$` |
-| Near-surface magma temperature $T_\mathrm{magma}$ (`out.T_magma`) \[K\] | `$782.15$` | `$782.06$` |
+| Peak convective heat flux $\max(F_\mathrm{conv})$ (`np.max(out.jconv_b)`) \[W/m$^2$\] | `$166091.73$` | `$572.82$` |
+| Peak eddy diffusivity $\max(\kappa_h)$ (`np.max(out.eddy_diff)`) \[m$^2$/s\] | `$15.8622$` | `$0.0604$` |
+| Near-surface magma temperature $T_\mathrm{magma}$ (`out.T_magma`) \[K\] | `$836.13$` | `$836.06$` |
 | Core temperature $T_\mathrm{core}$ (`out.T_core`) \[K\] | `$3566.07$` | `$3566.07$` |
 
-With `enabled = False`, the cold upper boundary layer keeps the uniform solid viscosity ($\eta_\mathrm{surf} = 3.000e+17\,\mathrm{Pa\,s}$), and the convective heat flux peaks at $\max(F_\mathrm{conv}) = 161062.05\,\mathrm{W/m^2}$, about 470 km below the surface. With `enabled = True`, Arrhenius stiffening raises the surface viscosity to $\eta_\mathrm{surf} = 9.076e+27\,\mathrm{Pa\,s}$ and forms a conductive stagnant lid: above its base the convective heat flux is below 0.01 W/m$^2$, and the peak falls to $\max(F_\mathrm{conv}) = 534.82\,\mathrm{W/m^2}$, about 770 km below the surface (see the profile figure). At the partially molten CMB node, `phase_basic.eta_diff()[0]` reports the pure solid-phase diffusion viscosity ($3.000e+17\,\mathrm{Pa\,s}$ vs $3.601e+18\,\mathrm{Pa\,s}$), whereas `phase_basic.viscosity()[0]` blends that solid viscosity with the liquid phase across the melt fraction ($1.664e+17\,\mathrm{Pa\,s}$ vs $1.916e+18\,\mathrm{Pa\,s}$).
+With `enabled = False`, the cold upper boundary layer keeps the uniform solid viscosity ($\eta_\mathrm{surf} = 3.000e+17\,\mathrm{Pa\,s}$), and the convective heat flux peaks at $\max(F_\mathrm{conv}) = 166091.73\,\mathrm{W/m^2}$, about 470 km below the surface. With `enabled = True`, Arrhenius stiffening raises the surface viscosity to $\eta_\mathrm{surf} = 4.647e+26\,\mathrm{Pa\,s}$ and forms a conductive stagnant lid: above its base the convective heat flux is below 0.01 W/m$^2$, and the peak falls to $\max(F_\mathrm{conv}) = 572.82\,\mathrm{W/m^2}$, about 760 km below the surface (see the profile figure). At the partially molten CMB node, `phase_basic.eta_diff()[0]` reports the pure solid-phase diffusion viscosity ($3.000e+17\,\mathrm{Pa\,s}$ vs $3.601e+18\,\mathrm{Pa\,s}$), whereas `phase_basic.viscosity()[0]` blends that solid viscosity with the liquid phase across the melt fraction ($1.664e+17\,\mathrm{Pa\,s}$ vs $1.916e+18\,\mathrm{Pa\,s}$).
 
 The start profile follows the node index: `xi = np.linspace(0.0, 1.0, n_stag)` spaces $\xi$ evenly over the staggered nodes, not over the radius. The node radii depend on the mesh (this run has a 3000 m cell at the core-mantle boundary and mass coordinates), so the same script sets a different profile in radius on each mesh, and the rheology-on peak changes with it:
 
 | Start profile | Mesh | Peak $F_\mathrm{conv}$ [W/m$^2$] |
 |---|---|---|
-| even in node index | this mesh, 100 nodes | 534.82 |
-| even in node index | this mesh, 400 nodes | 167.27 |
-| even in radius, $\xi = (r - r_0)/(r_{N-1} - r_0)$ | this mesh, 100 nodes | 215.20 |
-| even in radius | no refined boundary cells (uniform in the mass coordinate), 100 nodes | 219.47 |
-| even in radius | this mesh, 400 nodes | 147.69 |
+| even in node index | this mesh, 100 nodes | 572.82 |
+| even in node index | this mesh, 400 nodes | 178.35 |
+| even in radius, $\xi = (r - r_0)/(r_{N-1} - r_0)$ | this mesh, 100 nodes | 234.49 |
+| even in radius | no refined boundary cells (uniform in the mass coordinate), 100 nodes | 248.26 |
+| even in radius | this mesh, 400 nodes | 157.60 |
 
 In the rows even in radius, $r$ is the radius of each staggered node, and $r_0$ and $r_{N-1}$ are the radii of the first and the last of the $N$ staggered nodes.
 The peak is not converged at 100 nodes; the run of this page compares `enabled = False` with `enabled = True` on one mesh.
@@ -150,14 +150,14 @@ print(f"w_y:         {float(lid['w_y']):.3e}")
 
 For the `enabled = True` run at $t = 10.0\,\mathrm{yr}$, these diagnostics evaluate to:
 
-- `has_lid = True`, with conductive lid thickness $d_\mathrm{lid} = 33.11\,\mathrm{km}$ ($d_\mathrm{lid} = 33106.60\,\mathrm{m}$) and lid-base radius $r_\mathrm{lid,base} = 6337.89\,\mathrm{km}$.
-- Convecting interior temperature $T_i = 2012.48\,\mathrm{K}$, lid temperature $T_\mathrm{lid} = 1449.30\,\mathrm{K}$, and lid-base isotherm target $T_\mathrm{lid,iso} = 1834.80\,\mathrm{K}$.
-- Frank-Kamenetskii parameter $\theta = 15.235$, rheological temperature scale $\Delta T_\mathrm{rh} = 80.76\,\mathrm{K}$, and interior viscosity $\eta_i = 5.161e+18\,\mathrm{Pa\,s}$.
-- Lid-scaled convective driving stress $\tau_{d,\mathrm{lid}} = 831.52\,\mathrm{kPa}$ ($831522.45\,\mathrm{Pa}$) against a Byerlee lid yield strength of $\tau_{y,\mathrm{lid}} = 500.00\,\mathrm{MPa}$, so the plastic yielding weight is $w_y = 2.131e-09$ (`0` yielding basic nodes) and the lid remains in the unyielded stagnant-lid regime.
+- `has_lid = True`, with conductive lid thickness $d_\mathrm{lid} = 33.13\,\mathrm{km}$ ($d_\mathrm{lid} = 33129.68\,\mathrm{m}$) and lid-base radius $r_\mathrm{lid,base} = 6337.87\,\mathrm{km}$.
+- Convecting interior temperature $T_i = 2012.48\,\mathrm{K}$, lid temperature $T_\mathrm{lid} = 1454.05\,\mathrm{K}$, and lid-base isotherm target $T_\mathrm{lid,iso} = 1834.80\,\mathrm{K}$.
+- Frank-Kamenetskii parameter $\theta = 14.566$, rheological temperature scale $\Delta T_\mathrm{rh} = 80.76\,\mathrm{K}$, and interior viscosity $\eta_i = 5.161e+18\,\mathrm{Pa\,s}$.
+- Lid-scaled convective driving stress $\tau_{d,\mathrm{lid}} = 830.94\,\mathrm{kPa}$ ($830943.69\,\mathrm{Pa}$) against a Byerlee lid yield strength of $\tau_{y,\mathrm{lid}} = 500.00\,\mathrm{MPa}$, so the plastic yielding weight is $w_y = 2.131e-09$ (`0` yielding basic nodes) and the lid remains in the unyielded stagnant-lid regime.
 
 ## 4. Modify yield parameters to trigger plastic lid mobilisation
 
-To observe plastic yielding in Pass 2 of the stress closure, lower the cohesion `yield_stress_c` below $\tau_{d,\mathrm{lid}} = 831.52\,\mathrm{kPa}$ and set `yield_stress_mu = 0.0`:
+To observe plastic yielding in Pass 2 of the stress closure, lower the cohesion `yield_stress_c` below $\tau_{d,\mathrm{lid}} = 830.94\,\mathrm{kPa}$ and set `yield_stress_mu = 0.0`:
 
 ```python
 solver_yield = run_case(
@@ -179,9 +179,9 @@ print(f"Surface eta_diff = {eta_diff[-1]:.3e} Pa s -> eta_eff = {eta_eff[-1]:.3e
 
 With `yield_stress_c = 150.0` Pa and `yield_stress_mu = 0.0`:
 
-- The lid yield strength is $\tau_{y,\mathrm{lid}} = 150.0\,\mathrm{Pa}$, below $\tau_{d,\mathrm{lid}} = 831.16\,\mathrm{kPa}$.
+- The lid yield strength is $\tau_{y,\mathrm{lid}} = 150.0\,\mathrm{Pa}$, below $\tau_{d,\mathrm{lid}} = 830.68\,\mathrm{kPa}$.
 - The yielding blend weight reaches $w_y = 1.0$, and `13` basic nodes inside the upper boundary layer yield plastically (`eta_eff < eta_diff`).
-- At the surface basic node, plastic yielding reduces the effective viscosity from $\eta_\mathrm{diff,surf} = 8.919e+27\,\mathrm{Pa\,s}$ to $\eta_\mathrm{eff,surf} = 9.315e+14\,\mathrm{Pa\,s}$. The lid then carries convective heat flux near the surface: about 11 km down it rises from below 0.01 to about 64 W/m$^2$. The peak deep in the mantle changes by less than 0.1 % (534.82 to 534.86 W/m$^2$).
+- At the surface basic node, plastic yielding reduces the effective viscosity from $\eta_\mathrm{diff,surf} = 4.594e+26\,\mathrm{Pa\,s}$ to $\eta_\mathrm{eff,surf} = 9.320e+14\,\mathrm{Pa\,s}$. The lid then carries convective heat flux near the surface: about 11 km down it rises from below 0.01 to about 59 W/m$^2$. The peak deep in the mantle changes by less than 0.1 % (572.82 to 573.09 W/m$^2$).
 
 ![Radial profiles of viscosity and convective heat flux for rheology-off, default stagnant-lid, and plastic-yielding cases](../assets/tutorials/ssc_tutorial_profiles.svg#only-light)
 ![Radial profiles of viscosity and convective heat flux for rheology-off, default stagnant-lid, and plastic-yielding cases](../assets/tutorials/ssc_tutorial_profiles_dark.svg#only-dark)

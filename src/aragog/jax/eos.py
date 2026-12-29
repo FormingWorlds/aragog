@@ -227,6 +227,22 @@ def _bilinear_interp(
     return v00 * (1 - tp) * (1 - ts) + v10 * tp * (1 - ts) + v01 * (1 - tp) * ts + v11 * tp * ts
 
 
+@jax.custom_jvp
+def _melt_fraction_of(gphi: jax.Array, in_band: jax.Array) -> jax.Array:
+    """``clip(gphi, 0, 1)`` with slope 1 where ``in_band`` holds and slope 0 elsewhere.
+
+    ``in_band``, of the shape of ``gphi``, decides whether the solidus (``gphi`` 0) and the
+    liquidus (1) take the slope of the mixture or of the pure phase; ``jnp.clip`` alone has
+    slope 1/2 at both.
+    """
+    return jnp.clip(gphi, 0.0, 1.0)
+
+
+@_melt_fraction_of.defjvp
+def _melt_fraction_slope(primals, tangents):
+    return _melt_fraction_of(*primals), jnp.where(primals[1], tangents[0], 0.0)
+
+
 class StaticArray:
     """A NumPy array held as a static pytree field: a compile-time constant compared by value.
 
@@ -478,7 +494,8 @@ class EntropyEOS_JAX(eqx.Module):
         S_sol = self.solidus_entropy(P)
         S_liq = self.liquidus_entropy(P)
         dS = jnp.maximum(S_liq - S_sol, 1e-10)
-        phi = jnp.clip((S - S_sol) / dS, 0.0, 1.0)
+        gphi = (S - S_sol) / dS
+        phi = _melt_fraction_of(gphi, (gphi > 0.0) & (gphi < 1.0))
         return jnp.where(jnp.isfinite(S), phi, jnp.nan)
 
     # ------------------------------------------------------------------
@@ -732,12 +749,11 @@ class EntropyEOS_JAX(eqx.Module):
         S_liq = self.liquidus_entropy(P)
         dS_phase = jnp.maximum(S_liq - S_sol, 1e-10)
         gphi = (S - S_sol) / dS_phase
-        phi_arr = jnp.clip(gphi, 0.0, 1.0)
 
-        # smth: matprop_smooth_width blend factor
-        # (SPIDER util.c:get_smoothing). matprop_smooth_width is a static
-        # Python float here, so the if-branch is resolved at trace time.
+        # smth: SPIDER util.c:get_smoothing; the width is static, so tracing takes the branch.
+        # in_band: where the slope is that of the mixture; zero width has weight 1 on both bounds.
         if matprop_smooth_width > 0:
+            in_band = (gphi > 0.0) & (gphi < 1.0)
             smth = jnp.where(
                 gphi > 0.5,
                 1.0 - _tanh_weight_jax(gphi, 1.0, matprop_smooth_width),
@@ -749,8 +765,10 @@ class EntropyEOS_JAX(eqx.Module):
             )
             dsmth_dg = jnp.where(gphi > 0.5, -0.5, 0.5) * sech2 / matprop_smooth_width
         else:
-            smth = jnp.where((gphi >= 0.0) & (gphi <= 1.0), 1.0, 0.0)
+            in_band = (gphi >= 0.0) & (gphi <= 1.0)
+            smth = jnp.where(in_band, 1.0, 0.0)
             dsmth_dg = jnp.zeros_like(gphi)
+        phi_arr = _melt_fraction_of(gphi, in_band)
 
         # ── Step 2: phase-boundary table evaluations (ONCE each) ────
         T_sol = self._lookup_at_phase_boundary('temperature', P, 'solid')
@@ -821,7 +839,7 @@ class EntropyEOS_JAX(eqx.Module):
         temperature = _blend(T_mixed, T_single)
         # (dT/dS)_P of that blend, with the pure-phase slope T/Cp in the single-phase term
         temperature_slope = (
-            smth * jnp.where((gphi >= 0.0) & (gphi <= 1.0), (T_liq - T_sol) / dS_phase, 0.0)
+            smth * jnp.where(in_band, (T_liq - T_sol) / dS_phase, 0.0)
             + (1.0 - smth) * jnp.where(mushy, 0.0, T_single / Cp_single)
             + (T_mixed - T_single) * dsmth_dg / dS_phase
         )

@@ -81,6 +81,9 @@ def _phase_params(params):
     """
     from aragog.jax.phase import PhaseParams
 
+    width = {}
+    if hasattr(params.energy, 'mlt_switch_width'):
+        width['mlt_switch_width'] = float(params.energy.mlt_switch_width)
     return PhaseParams(
         phi_rheo=float(params.phase_mixed.rheological_transition_melt_fraction),
         phi_width=float(params.phase_mixed.rheological_transition_width),
@@ -97,9 +100,9 @@ def _phase_params(params):
         eddy_diff_thermal=float(params.energy.eddy_diffusivity_thermal),
         eddy_diff_chemical=float(params.energy.eddy_diffusivity_chemical),
         kappah_floor=float(params.energy.kappah_floor),
-        bottom_up_grav_sep=params.energy.bottom_up_grav_sep,
         phase_smoothing=params.energy.phase_smoothing,
         separation_viscosity=params.phase_mixed.separation_viscosity,
+        **width,
     )
 
 
@@ -230,12 +233,39 @@ def _uniform_mesh(mesh, **changes):
     return replace(mesh, **changes, **cells)
 
 
+def _hard_switch(energy, **changes):
+    """``energy`` with ``changes`` and the hard convection switch of the reference test, where
+    the tree has the width of the switch."""
+    width = {'mlt_switch_width': 0.0} if hasattr(energy, 'mlt_switch_width') else {}
+    return replace(energy, **changes, **width)
+
+
+def _keep_other_arrays(new, old, commit_sha, prefixes):
+    """The arrays ``old`` with the right-hand sides of ``new`` whose key starts with one of
+    ``prefixes``.
+
+    ``updated_commit`` and ``updated_arrays`` of the result name the commit and the keys. The file
+    holds 1 such commit, so an update must include the arrays of an earlier one.
+    """
+    rhs = [k for k in new if k.startswith('rhs/') and k in old]
+    keys = [k for k in rhs if k.startswith(tuple(prefixes))]
+    unknown = [p for p in prefixes if not any(k.startswith(p) for k in rhs)]
+    if unknown:
+        raise RuntimeError(f'no stored right-hand side starts with {unknown}')
+    left_out = sorted(set(old.get('updated_arrays', np.array([])).tolist()) - set(keys))
+    if left_out:
+        raise RuntimeError(f'the update must include the arrays of the last one: {left_out}')
+    updated = {'updated_commit': np.array(commit_sha), 'updated_arrays': np.array(keys)}
+    return {**old, **{k: new[k] for k in keys}, **updated}
+
+
 def generate_reference(
     main_tree: Path,
     eos_dir: Path,
     output_path: Path,
     commit_sha: str,
     base_main: tuple[str, str] | None = None,
+    update: list[str] | None = None,
 ) -> None:
     """Compute and store reference arrays and source commit SHA.
 
@@ -253,6 +283,9 @@ def generate_reference(
         For a tree that is not on main: the SHA of the main commit it starts from and how its
         arrays differ from that commit, stored as ``base_main_commit`` and
         ``base_main_difference``.
+    update : list of str, optional
+        Key prefixes. Only the arrays with these prefixes are written, into the file at
+        ``output_path``, and the solves are not run.
 
     Raises
     ------
@@ -319,7 +352,7 @@ def generate_reference(
                 core_bc='quasi_steady',
                 inner_boundary_condition=1,
             ),
-            energy=replace(raw_params.energy, **en),
+            energy=_hard_switch(raw_params.energy, **en),
         )
         solver = EntropySolver(
             params, entropy_eos=entropy_eos_copy(eos_dir, identity_alpha=True)
@@ -363,6 +396,7 @@ def generate_reference(
             core_bc='energy_balance',
             inner_boundary_condition=1,
         ),
+        energy=_hard_switch(raw_params.energy),
     )
     solver_eb = EntropySolver(
         params_eb, entropy_eos=entropy_eos_copy(eos_dir, identity_alpha=True)
@@ -399,6 +433,12 @@ def generate_reference(
             dSdt_energy_balance(0.0, jnp.asarray(y), args_eb)
         )
 
+    if update:
+        kept = _keep_other_arrays(res, dict(np.load(output_path)), commit_sha, update)
+        np.savez_compressed(output_path, **kept)
+        print(f'Updated {len(kept["updated_arrays"])} arrays in {output_path}')
+        return
+
     # 3. 6 short solve() trajectory arrays (100 yr, 20 nodes)
     with importlib.resources.as_file(
         importlib.resources.files('aragog').joinpath('cfg/abe_solid.toml')
@@ -408,6 +448,7 @@ def generate_reference(
     for field in _CELL_FIELDS:
         if hasattr(c_solve.mesh, field):
             setattr(c_solve.mesh, field, 0.0)
+    c_solve.energy = _hard_switch(c_solve.energy)
     c_solve.solver.end_time = 100.0
     c_solve.solver.cvode_max_steps = 100
     eos_inst = EntropyEOS(str(eos_dir))
@@ -472,6 +513,12 @@ def main() -> int:
         help='For a tree that is not on main: its main base commit and how the arrays differ.',
     )
     parser.add_argument(
+        '--update',
+        nargs='+',
+        metavar='PREFIX',
+        help='Write only the right-hand sides with these key prefixes; keep the other arrays.',
+    )
+    parser.add_argument(
         '--eos-dir',
         type=Path,
         default=None,
@@ -501,7 +548,9 @@ def main() -> int:
         return 1
     print(f'Generating reference using commit {commit_sha}...')
     try:
-        generate_reference(args.main_tree, eos_dir, args.output, commit_sha, args.base_main)
+        generate_reference(
+            args.main_tree, eos_dir, args.output, commit_sha, args.base_main, args.update
+        )
     except RuntimeError as exc:
         print(f'Error: {exc}', file=sys.stderr)
         return 1

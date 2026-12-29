@@ -27,7 +27,8 @@ mesh = MeshArrays(
     d_dr_matrix=jnp.zeros((n, n - 1)),
     quantity_matrix=jnp.zeros((n, n - 1)),
     area=jnp.ones(n),
-    volume=jnp.ones(n),
+    volume=jnp.ones(n - 1),
+    cell_density=jnp.full(n - 1, 4500.0),  # kg/m^3
     radii_basic=r,
     radii_stag=0.5 * (r[1:] + r[:-1]),
     mixing_length=jnp.full(n, 1.0e5),  # m
@@ -50,7 +51,6 @@ melt = PhaseProperties(
     kinematic_viscosity=1.0e-6 * ones,  # m^2/s, inviscid branch
     thermal_conductivity=4.0 * ones,  # W/m/K
     latent_heat=4.0e5 * ones,  # J/kg
-    capacitance=4500.0 * 4000.0 * ones,  # rho T, kg K/m^3
 )
 dsdr = w * jnp.array([-20.0, 5.0, 1.0, 0.0, -0.5, -1.0, -5.0, -20.0])
 base = dict(phi_rheo=0.4, phi_width=0.15, eddy_diff_thermal=1.0)

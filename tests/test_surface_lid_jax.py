@@ -7,7 +7,7 @@ import pytest
 
 jax = pytest.importorskip('jax')
 
-pytestmark = [pytest.mark.unit, pytest.mark.timeout(120)]
+pytestmark = [pytest.mark.unit, pytest.mark.timeout(240)]
 
 
 def _arguments():

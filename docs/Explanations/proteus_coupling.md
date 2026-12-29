@@ -92,7 +92,7 @@ Aragog reads the current planet boundary state from `hf_row`, runs its time step
 
 | Key | Meaning |
 |---|---|
-| `T_magma` | Temperature of the top basic node [K]; with a live lid and the mush base, a blend with the melt temperature at the lid base (see [Surface lid](surface_lid.md)); with validity masks next to the tables, the [EOS domain check](../How-to/solver-method-tuning.md#lookups-outside-the-valid-window-of-the-tables) warns when the top node reads filled table values |
+| `T_magma` | Temperature of the top basic node [K], which is never above the top cell in entropy ([Surface boundary conditions](surface_bc.md#the-surface-node-in-modes-1-and-4)); with a live lid and the mush base, a blend with the melt temperature at the lid base (see [Surface lid](surface_lid.md)); with validity masks next to the tables, the [EOS domain check](../How-to/solver-method-tuning.md#lookups-outside-the-valid-window-of-the-tables) warns when the top node reads filled table values |
 | `Phi_global` | Global melt fraction [0, 1], mass-weighted |
 | `F_int` | Top-of-mantle energy flux [W m$^{-2}$] |
 | `F_radio` | Radiogenic surface-equivalent flux [W m$^{-2}$] |
@@ -115,7 +115,7 @@ A coupled run's first iteration is the hardest. Aragog and the structure module 
 
 ## External mesh handover
 
-When `interior_struct.module = "zalmoxis"` and `interior_energetics.module = "aragog"`, Zalmoxis writes a five-column TSV (`r`, `P`, `rho`, `g`, `T`) to `<outdir>/zalmoxis_output.dat` on every successful re-solve. Aragog reads it inside `solver.reset()` to rebuild its mass-coordinate mesh.
+When `interior_struct.module = "zalmoxis"` and `interior_energetics.module = "aragog"`, Zalmoxis writes a five-column TSV (`r`, `P`, `rho`, `g`, `T`) to `<outdir>/data/zalmoxis_output.dat` on every successful re-solve. Aragog reads it inside `solver.reset()` to rebuild its mass-coordinate mesh and the [mass of each cell](energy_equation.md#the-mass-of-a-cell). An optional sixth column gives the [silicate mass fraction](pressure_eos.md#the-silicate-column).
 
 The per-node gravity profile from the file overrides the scalar `gravity` value for `eos_method = 2`. This matters most for super-Earths, where the gravity profile is non-trivial across the mantle: the scalar surface-value override loses up to $\sim 30$% accuracy in the deep-mantle conductive flux estimate.
 
@@ -163,7 +163,7 @@ The corresponding heat-capacity field is not echoed back: ``core_heatcap`` is tr
 
 ### Backend mismatch
 
-`interior_energetics.aragog.backend = "numpy"` at production tolerances (`rtol = atol = 1e-9`) can trip Aragog's T_core-jump retry guard at the first dt jump. The CVODE finite-difference Jacobian carries enough noise that the BDF predictor occasionally overshoots and the retry ladder fires on what is otherwise a healthy step. The JAX path eliminates this. If you must use the numpy backend (for SPIDER-parity comparisons or on a JAX-incompatible machine), expect occasional retry events and budget wall time accordingly.
+`interior_energetics.aragog.backend = "numpy"` at production tolerances (`rtol = atol = 1e-9`) can trip Aragog's T_core-jump retry guard at the first dt jump. The CVODE finite-difference Jacobian carries enough noise that the BDF predictor occasionally overshoots and the retry ladder fires on what is otherwise a healthy step. The analytic Jacobian of the JAX path has no such noise. If you must use the numpy backend (for SPIDER-parity comparisons or on a JAX-incompatible machine), expect occasional retry events and budget wall time accordingly.
 
 ### `phi_step_cap` and atmosphere step size
 

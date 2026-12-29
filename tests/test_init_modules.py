@@ -85,6 +85,12 @@ def test_radius_for_mass_coordinate_returns_the_upper_end_on_an_exact_root(caplo
     assert 'bracket failed' not in caplog.text
 
 
+def _parameters(**kwargs):
+    """The two config sections that ``Mesh`` reads."""
+    mixed = SimpleNamespace(const_properties=False)
+    return SimpleNamespace(mesh=_settings(**kwargs), phase_mixed=mixed)
+
+
 def test_mesh_rejects_an_unknown_eos_method():
     """An eos_method other than 1 (Adams-Williamson) or 2 (user table) raises."""
     settings = _settings()
@@ -107,7 +113,7 @@ def test_mass_coordinate_mesh_rejects_duplicate_node_radii(monkeypatch):
 
 
 def test_quantity_at_staggered_nodes_is_the_mean_of_the_cell_ends():
-    mesh = Mesh(SimpleNamespace(mesh=_settings()))
+    mesh = Mesh(_parameters())
     basic = np.array([[1.0, -2.0], [4.0, 0.5], [9.0, 3.0], [16.0, 7.5]])
     expected = np.array([[2.5, -0.75], [6.5, 1.75], [12.5, 5.25]])
     np.testing.assert_array_equal(mesh.quantity_at_staggered_nodes(basic), expected)
@@ -115,7 +121,7 @@ def test_quantity_at_staggered_nodes_is_the_mean_of_the_cell_ends():
 
 def test_volume_average_weights_each_cell_by_its_shell_volume():
     """Weights are the shell volumes 4/3 pi (r_out^3 - r_in^3) of the basic cells."""
-    mesh = Mesh(SimpleNamespace(mesh=_settings(n_nodes=5)))
+    mesh = Mesh(_parameters(n_nodes=5))
     r = np.ravel(mesh.basic.radii)
     shells = 4.0 / 3.0 * np.pi * (r[1:] ** 3 - r[:-1] ** 3)
     q = np.array([[1.0], [3.0], [7.0], [20.0]])

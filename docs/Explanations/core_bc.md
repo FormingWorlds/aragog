@@ -151,7 +151,7 @@ A call raises an error at its end for a state where:
 Two properties matter for coupled stability.
 
 - The reported core temperature is the integrated boundary state, not the lowermost mantle node's EOS read-off, so it does not inherit the node's phase-branch snaps at crystallisation onset.
-- The boundary solve carries a custom JVP, so reverse-mode autodiff sees the implicit-function sensitivities through inner-core growth. The CVODE analytic-Jacobian factory covers the mode through `dSdt_core_module` (the budget rides inside the JAX trace), so the production path runs the analytic Jacobian, and a solver without the factory registered falls back to a finite-difference Jacobian.
+- The derivative of the core cooling rate includes the growth of the inner core. A root search gives the radius of the inner core, so Aragog takes the change of this radius with the CMB temperature from the implicit function theorem. The [CVODE factory](jax_jacobian_factory.md#how-the-jacobian-is-built) differentiates the coupled mantle and core rates in `dSdt_core_module`.
 
 ### CMB heat flux law
 
@@ -370,7 +370,7 @@ The resolved layer is experimental, and the solver warns once when `stratificati
 
 Against the `leeds_thermal` model, integrated alone with SciPy BDF, it reproduces a layer under a CMB flow below the conducted adiabatic flow, with heat removed, added or neither at the CMB; when the flow rises above that value the two models erode the layer differently (aragog mixes it from the CMB down, `leeds_thermal` removes it in one step of its stability check), and when the flow falls back both form a new layer of similar depth ([verification, section 13](../Validation/core.md#13-stable-layer-against-thermal_history)); it meets its analytic limits and resumes where it stopped, and its NumPy and JAX right-hand sides match ([section 12](../Validation/core.md#12-numpy-and-jax-right-hand-sides-and-the-analytic-jacobian)).
 
-In the solver, an eroding layer stalls CVODE at the default tolerances: the step size collapses where the mixing switches on in the eroding cells. In the SciPy BDF comparison the centre temperature and the inner-core onset have not converged at a relative tolerance of 1e-8, and the comparison runs at 1e-11; the `solver.rtol` that CVODE needs for them is not measured.
+On CVODE, an eroding layer needs the analytic Jacobian. The Newton iteration must resolve the mixing that switches on in the eroding cells, so its [convergence coefficient](cvode_jax.md#newton-settings) follows the tolerance. With finite differences, CVODE can report success for a wrong layer: in a call of the core alone, a layer of 96 km under 32 TW was 96.2 km thick after 10 kyr, and 94.2 km with the analytic Jacobian at $10^{-7}$ and $10^{-8}\ \mathrm{K}$. In the SciPy BDF comparison the centre temperature and the inner-core onset have not converged at a relative tolerance of 1e-8, and the comparison runs at 1e-11; the `solver.rtol` that CVODE needs for them is not measured.
 
 With a layer, the core heat of a 5 yr CVODE call that heats the core from above closes against the CMB heat to $2 \times 10^{-8}$ of it. This value is measured, and it holds under a relative change of $10^{-15}$ in the core conductivity. `test_a_core_heated_from_above_warms_its_top_and_closes_its_heat` holds that call to $10^{-7}$. The core rate of a stratified state is ill-conditioned: a relative change of $10^{-14}$ in the shell temperatures moves it by $1.5 \times 10^{-6}$. This sets the agreement of its NumPy and JAX evaluations, not the closure of the ledger.
 
@@ -418,7 +418,7 @@ $$
 \left(\frac{\partial T}{\partial S}\right)_P = s_b\, \frac{T_\text{liq} - T_\text{sol}}{S_\text{liq} - S_\text{sol}} + (1 - s_b)\, \frac{T_\text{single}}{c_p^\text{single}} + (T_\text{mix} - T_\text{single})\, \frac{\partial s_b}{\partial S}
 $$
 
-The first term acts only from the solidus to the liquidus and the second, the pure-phase slope $T/c_p$, only outside them. The last, the change of the weight, acts only in the smoothing bands, a few `matprop_smooth_width` wide on both sides of the solidus and the liquidus. On the test tables at the CMB pressure of 145.7 GPa with the default width 0.01, the slope is the mush slope from $g = 0.1$ to $0.9$ and $T/c_p$ at $g \le -0.1$ and $g \ge 1.1$ ($g$ the melt coordinate, 0 at the solidus and 1 at the liquidus).
+The first term acts only between the solidus and the liquidus and the second, the pure-phase slope $T/c_p$, only outside them. Exactly on a boundary, with a positive blend width, the second acts ([slopes on the solidus and the liquidus](phase_transitions.md#slopes-in-entropy-on-the-solidus-and-the-liquidus)). The last, the change of the weight, acts only in the smoothing bands, a few `matprop_smooth_width` wide on both sides of the solidus and the liquidus. On the test tables at the CMB pressure of 145.7 GPa with the default width 0.01, the slope is the mush slope from $g = 0.1$ to $0.9$ and $T/c_p$ at $g \le -0.1$ and $g \ge 1.1$ ($g$ the melt coordinate, 0 at the solidus and 1 at the liquidus).
 
 The heat capacity of the blend does not give this slope in the mush. There it is $c_p = T_\text{avg} (S_\text{liq} - S_\text{sol})/(T_\text{liq} - T_\text{sol})$, with $T_\text{avg}$ the mean of the solidus and liquidus temperatures. With $c_p/T$ the node would cool at $T_\text{avg}/T$ of the core rate. For $T_\text{sol} = 4000$ K, $T_\text{liq} = 5600$ K and a melt coordinate of 0.85 (0 at the solidus, 1 at the liquidus; the melt fraction in the mush), $T = 5360$ K, and the node cools at 0.90 of the core rate.
 
@@ -629,7 +629,7 @@ Two smoke tests hold the residual:
 - `test_a_hot_core_call_closes_its_heat_to_1e_minus_6` holds a 10-yr call, in which the core cools by about $10^{-5}$ K, to a residual below $10^{-6}$.
 - `test_core_module_core_cools_through_the_boundary_layer_and_closes_its_energy` has a core that cools by about 1.3 K over a partly molten base. It holds the residual below $10^{-6}$ and the core heat change equal to the `heat_content` difference to $10^{-6}$.
 
-The mantle heat change (`step_dE_state_heat_J`) integrates $\rho T\, dS$ along the entropy path of each cell. It uses a trapezoid rule, in one EOS call for all points and cells. In `core_module` the rule has 512 points, because $\rho T$ has a kink at the solidus and a coarse uniform rule aliases over it on fine meshes. The other modes use 16 points.
+The mantle heat change (`step_dE_state_heat_J`) integrates $m T\, dS$ along the entropy path of each cell, with $m$ the cell mass. It uses a trapezoid rule, in one EOS call for all points and cells. In `core_module` the rule has 512 points, because $T$ has a kink at the solidus and a coarse uniform rule aliases over it on fine meshes. The other modes use 16 points.
 
 **Where this is checked.** [Core ledger closure](../Validation/core.md#core-ledger-closure) and [a CVODE solve across the inner-core onset](../Validation/core.md#9-a-cvode-solve-across-the-inner-core-onset).
 

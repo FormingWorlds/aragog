@@ -6,6 +6,8 @@ Module under test: ``aragog.solver.entropy_solver`` (``EntropySolver._solve_cvod
 from __future__ import annotations
 
 import inspect
+import json
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -23,6 +25,9 @@ BASE = {
     'order': 2,
     'max_nonlin_iters': 10,
     'max_conv_fails': 25,
+    'lsetup_frequency': 1,
+    'jac_eval_frequency': 50,
+    'nonlin_conv_coef': 1e-4,
 }
 SOLVERS = {
     'quasi_steady': {'linsolver': 'band', 'lband': 2, 'uband': 2},
@@ -134,3 +139,122 @@ def test_stratified_shell_newton_failures(monkeypatch):
     default, strict = failures
     assert strict > 0
     assert default == 0
+
+
+T_CORE = 5344.0  # temperature of the convecting core [K], held in these calls
+EROSION = {'q_cmb': 32.0e12, 'years': 1.0e4}  # CMB heat flow [W] and length of the erosion call
+EROSION_REFERENCE = Path(__file__).parent / 'reference' / 'core_layer_erosion.json'
+
+
+def core_shell():
+    """Core shell of a coupled run of 1 Earth mass at 598 kyr, with its rates [K/yr] and their
+    derivative [1/yr] as functions of the cell temperatures [K] and the CMB heat flow [W]."""
+    import jax
+
+    from aragog.core import GaussianCoreProfiles
+    from aragog.core.layer import CoreShell
+
+    profiles = GaussianCoreProfiles(
+        rho_cen=13320.53,
+        length_scale=7087.583e3,
+        r_cmb=3416.56e3,
+        p_cmb=120.3684e9,
+        alpha=1.35e-5,
+        c_p=840.0,
+    )
+    shell = CoreShell(profiles, 130.0)
+
+    def rates(temperature, q_cmb):
+        return shell.rates(temperature, T_CORE, q_cmb)[0] * es.SECS_PER_YEAR
+
+    return shell, jax.jit(rates), jax.jit(jax.jacfwd(rates))
+
+
+@pytest.fixture(scope='module')
+def coupled_run_shell():
+    """The shell of :func:`core_shell`, compiled once for all tests."""
+    return core_shell()
+
+
+def eroding_start(shell):
+    """Cell temperatures [K] with a stable layer of 97 km, 16 K above the adiabat at the CMB."""
+    depth = shell.profiles.r_cmb - np.asarray(shell.r_cells)
+    excess = 16.0 * np.clip(1.0 - depth / 96.0e3, 0.0, None) ** 2
+    return np.asarray(shell.adiabatic_profile(T_CORE)) + excess
+
+
+def _shell_call(shell_programs, start, q_cmb, years, seed, atol=1e-7):
+    """Integrate the shell from the temperatures ``start`` [K], shifted by up to 1e-10 K, with the
+    relative tolerance of the coupled run (1e-8) and by default its absolute one (1e-7 K). The call
+    must end within 500 steps. Returns the end temperatures [K]."""
+    from types import SimpleNamespace
+
+    shell, rates, derivative = shell_programs
+
+    def jacobian(t, y, f, matrix):
+        """Supply the analytic shell Jacobian [1/yr]."""
+        matrix[:] = derivative(y + start, q_cmb)
+        return 0
+
+    solver = es.EntropySolver.__new__(es.EntropySolver)
+    solver._core_bc = 'core_module'
+    solver._core_module_budget = SimpleNamespace(shell=shell)
+    solver._cvode_output_points, solver._max_steps = 2, 500
+    result = solver._solve_cvode(
+        start_time=0.0,
+        end_time=years,
+        y0=1e-10 * np.random.default_rng(seed).uniform(-1.0, 1.0, shell.n_cells),
+        atol=atol,
+        rtol=1e-8,
+        max_step=np.inf,
+        rhs=lambda t, y: rates(y + start, q_cmb),
+        cvode_jacfn=jacobian,
+    )
+    assert result.cvode_flag == 0, result.message
+    assert result.t[-1] == years
+    return result.y[:, -1] + start
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('seed', [1, 3, 4])
+@pytest.mark.parametrize('q_cmb', [20.0e12, 32.1e12], ids=['20 TW', '32.1 TW'])
+def test_a_convecting_core_shell_ends_within_its_step_limit(coupled_run_shell, q_cmb, seed):
+    """On its adiabat, which conducts 18.2 TW, the shell takes the CMB heat flow of the coupled run
+    (32.1 TW) or one just above the adiabatic flow for 1400 yr: the call ends within 500 steps, and
+    the heat flow through every face is then the CMB heat flow. The uppermost pair of cells convects
+    on a departure from the adiabat of 6e-10 K (20 TW) and 2e-9 K (32.1 TW), so a larger Newton
+    error switches it off and on."""
+    shell = coupled_run_shell[0]
+    adiabat = np.asarray(shell.adiabatic_profile(T_CORE))
+    end = _shell_call(coupled_run_shell, adiabat, q_cmb, 1400.0, seed)
+    np.testing.assert_allclose(shell.face_fluxes(end, T_CORE, q_cmb), q_cmb, rtol=1e-2)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.reference_pinned
+@pytest.mark.parametrize('seed', [1, 2])
+def test_an_eroding_core_layer_ends_within_its_step_limit(coupled_run_shell, seed):
+    """A stable layer of 97 km, 16 K warmer than the adiabat at the CMB, takes 32 TW for 10 kyr:
+    the call ends within 500 steps, the layer is then thinner, and every cell is within 1e-4 K of a
+    stored Radau solution of SciPy at a relative tolerance of 3e-11 and an absolute one of 3e-9 K.
+
+    The cell below the layer convects while it departs from the adiabat by only 2e-10 K more than
+    the cell below it. With an absolute tolerance of 1e-7 K, round-off in the start can move its
+    temperature by 5e-3 K in a SciPy solution. After a change of the shell equations, build the
+    reference again with ``tests/reference/build_core_layer_erosion.py``."""
+    shell = coupled_run_shell[0]
+    start = eroding_start(shell)
+    end = _shell_call(coupled_run_shell, start, seed=seed, **EROSION)
+    base = [float(shell.layer_base(temperature, T_CORE)) for temperature in (start, end)]
+    assert base[1] - base[0] > 1.0e3
+    change = np.array(json.loads(EROSION_REFERENCE.read_text())['temperature_change_k'])
+    assert change[-1] < -1.0  # the top cell cools
+    np.testing.assert_allclose(end - start, change, rtol=0.0, atol=1e-4)
+
+
+@pytest.mark.parametrize('atol', [0.0, -1e-8, np.nan, np.inf])
+def test_a_shell_tolerance_that_cvode_refuses_is_refused_by_name(coupled_run_shell, atol):
+    """The coefficient that follows the tolerance does not hide the check of the tolerance."""
+    start = np.asarray(coupled_run_shell[0].adiabatic_profile(T_CORE))
+    with pytest.raises(ValueError, match='atol must be a positive'):
+        _shell_call(coupled_run_shell, start, 32.1e12, 1.0, 1, atol)

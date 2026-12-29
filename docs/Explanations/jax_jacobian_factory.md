@@ -1,68 +1,142 @@
-# The JAX Jacobian factory pattern
+# The JAX Jacobian factory
 
-Aragog's production integrator path is SUNDIALS CVODE with an analytic Jacobian built by JAX. The design choice that makes this practical is the **factory pattern**: the solver does not own the JAX trace itself but accepts a callable that *constructs* the (RHS, Jacobian) pair from the bound mesh, EOS, phase parameters, and boundary conditions at solve time.
+How does Aragog give CVODE the derivatives of the rates that it integrates?
+JAX, a Python library that differentiates functions automatically, computes them from the same heat flux laws as the rates.
+Where each cell depends only on its neighbours, 3 to 5 passes give the whole matrix for any number of cells, and 1 more pass checks it.
 
-This page explains why the factory is the unit of separation and what its consequences are.
+CVODE, the integrator of the SUNDIALS library, advances the mantle state in time.
+At each implicit step it needs the rates of change of the state variables, also called the right-hand side (RHS).
+Its Newton iteration also needs the Jacobian, the matrix of derivatives of those rates.
+A wrong Jacobian does not change the equations, but the iteration can then converge slowly, fail or [stop too early](cvode_jax.md#newton-settings).
 
 ## What the factory returns
 
-`build_jax_rhs_and_jacobian` (in `aragog.solver.cvode_jax`) takes the runtime state of an `EntropySolver`:
+`build_jax_rhs_and_jacobian` in `aragog.solver.cvode_jax` takes the mesh, the equation of state (EOS) tables, the boundary conditions and the sources of heat.
+It also takes the material properties and the scales of the states and time.
+Its 3 return values are
 
-- the staggered + basic mesh arrays,
-- the JAX-friendly EOS (`EntropyEOS_JAX`),
-- the bound `PhaseParams`,
-- the bound `BoundaryParams`,
-- the radiogenic + tidal heating closures,
+- `rhs(t, y, ydot)`, which writes the right-hand side of the evolution equations into `ydot`,
+- `jac(t, y, fy, J)`, which writes the full matrix into `J`, and
+- `info`, a dictionary with the call counts and the choice of Jacobian (`local_jac`).
 
-and returns a tuple `(rhs, jac)`:
+Time `t`, state `y`, rates `fy` and the matrix are dimensionless.
+For example, the first mantle state is the entropy of the lowest cell divided by the reference entropy, both in J/(kg K).
 
-- `rhs(t, y)` evaluates $dS/dt$ for a given state,
-- `jac(t, y)` evaluates $\partial(dS/dt)/\partial y$ via `jax.jacrev`.
-
-Both callables are JAX `pure_callback`-wrapped JITted functions. CVODE calls them like any other RHS / Jacobian; it never sees the JAX layer directly.
-
-## Why a factory and not a method
-
-The Jacobian depends on more than just `(t, y)`. It depends on the EOS tables, the mesh geometry, the radiogenic heating closure, the boundary-condition mode, and the phase parameters. All of these are *constants* over a single `solve()` call but vary across calls (PROTEUS rebuilds the mesh on every Zalmoxis re-solve).
-
-Three competing designs were considered:
-
-1. **Make `EntropySolver` own the JAX trace.** The solver would import JAX at module load time and build the trace for every solve, also on the scipy paths that do not use it.
-
-2. **Build the trace lazily inside `solve()`.** The trace then has to walk into `self.parameters`, which is a `Parameters` dataclass with numpy arrays and Python floats. JAX cannot trace through `Parameters` directly; it would have to be unpacked at every call. The unpacking is non-trivial (e.g. `mesh.basic_radii`, `eos._tables['temperature_solid']`) and would couple the solver class to the JAX representation.
-
-3. **Factory pattern (the chosen design).** The solver exposes a `set_jax_cvode_factory` hook. PROTEUS (or any caller that has JAX installed) imports `build_jax_rhs_and_jacobian` and registers it once. Inside `solve()`, the solver calls the factory with the already-unpacked mesh / EOS / params and gets back the two callables. The solver class does not build the JAX trace itself. The factory function lives in a module that is only imported by callers who explicitly opt in.
-
-The third option keeps the JAX trace out of the solver class and lets the factory be the only place that knows the trace shape. Refactors of the JAX layer (e.g. splitting `compute_fluxes` into smaller pieces, adding a new flux contribution) only touch `cvode_jax.py` and `aragog.jax.phase`; the solver is unaffected.
+The solver does not call `build_jax_rhs_and_jacobian` itself.
+You register a short function, the factory, that calls it and returns its first 2 values ([example](cvode_jax.md#how-the-factory-plumbing-works)).
 
 ## What "registered before solve()" means
 
-`EntropySolver.set_jax_cvode_factory(factory)` stores the factory on the instance: a callable `factory(scales, core_bc_mode)` that calls `build_jax_rhs_and_jacobian` with the bound runtime objects and returns its first 2 items (example in [CVODE and JAX](cvode_jax.md)). When `solve()` runs with `solver_method = 'cvode'` and `use_jax_jacobian = true`, it:
+`EntropySolver.set_jax_cvode_factory(factory)` stores the factory on the solver.
+With `solver_method = 'cvode'` and `use_jax_jacobian = true`, the solver calls `factory(scales, core_bc_mode)`.
+It passes the resulting `(rhs, jac)` to CVODE.
+The [PROTEUS wrapper](../How-to/proteus_coupling.md#backend-selection) registers a factory for `backend = 'jax'`.
+If JAX does not import or the registration fails, it registers none and logs a warning. With `PROTEUS_CI_NIGHTLY=1` this is an error.
+A separation buoyancy that differs from the config stops the run.
 
-1. Calls `factory(scales, core_bc_mode)`,
-2. Hands the resulting `(rhs, jac)` to CVODE,
-3. Lets CVODE drive the integration.
+Without a registered factory, CVODE uses the NumPy rates and estimates derivatives by finite differences.
+A factory that raises `UnsupportedCoreBCError` for `gradient` or `bower2018` selects the same calculation with a warning.
+Any other error from the factory stops the solve.
 
-If the factory is not registered, the solver silently falls back to CVODE's built-in finite-difference Jacobian. This is intentional: a caller that registers no factory still gets a working (slower) path. A registered factory that raises `UnsupportedCoreBCError` (`core_bc` `bower2018` or `gradient`) gives the same path after a warning; any other exception from the factory propagates out of `solve()`.
+## Why a factory and not a method
 
-The fallback is deliberate: a standalone run that registers no factory still solves. The cost is that a misconfigured environment (JAX installed, factory not registered) silently runs at FD-Jacobian speed instead of failing loudly. Mitigations:
+The mesh and the thermal properties can change between calls to `solve()`.
+For example, Zalmoxis can supply new cell radii.
+The factory binds these inputs once for the current solve.
+CVODE then supplies just the time, the state and the output arrays.
+JAX reuses a compiled program when the shapes and types of the inputs agree and the compile-time constants are the same.
+These constants include the material properties, the EOS tables and the types of the boundary conditions.
 
-- The CLI emits a one-line `INFO` at solve time naming the active Jacobian path.
-- `aragog --versions` lists JAX, so a bug report on slow integration can be diagnosed remotely.
-- With `backend = 'jax'`, the PROTEUS wrapper registers the factory when JAX imports and the install succeeds. When either step fails, it registers none and logs a warning (with `PROTEUS_CI_NIGHTLY=1` the failure is an error); a separation buoyancy that differs from the config stops the run. Standalone users who care about speed read the docs.
+## How the Jacobian is built
 
-## Bit-parity with the numpy path
+Most cells exchange heat through 2 faces and only their neighbours affect these fluxes.
+Aragog uses this property to compute several columns of the matrix at once: the grouped matrix.
+Where a rate can depend on many cells, Aragog computes the dense matrix by reverse differentiation (`jax.jacrev`).
+Both methods write the same full matrix for CVODE.
 
-Every flux contribution in `aragog.jax.phase` is constructed to match the numpy `EntropyState.update` to floating-point precision. The verification suite asserts equality on a per-component basis (conduction, convection, gravitational separation, mixing) for representative `(P, S, T, mesh)` tuples; see [first-principles verification](../Validation/numerics.md).
+### Columns that share a pass
 
-Bit-parity is the contract that lets the JAX path be the production default without breaking a regression that was tuned against numpy. If the numpy path is being used as a "ground truth" and the JAX trace diverges, the parity tests catch the drift before it lands.
+Column $j$ of the Jacobian $J$ gives the response of all rates to a change in state variable $j$ alone.
+A forward product is the derivative of all rates along one direction $v$ in state space.
+It gives $Jv$ without $J$ itself. This page also calls it a pass.
+
+Set the entries of $v$ to 1 for a group of variables and to 0 elsewhere.
+The product is then the sum of their columns.
+If no rate depends on 2 variables of the group, each entry of the sum belongs to a known column.
+So 1 pass per group gives the whole matrix.
+This is the direct recovery method of Gebremedhin et al. (2008)[^cite-gebremedhin2008].
+
+Number the $N$ mantle cells from 0 at the base.
+Away from the boundaries, rate $i$ depends on cells $i-1$, $i$ and $i+1$.
+Every third cell can therefore share a group.
+The core-mantle boundary (CMB) adds state variables and changes what the lowest cell depends on:
+
+| `core_bc` | States after the $N$ cells | What the rates of the lowest cell and of these states depend on | Passes |
+|---|---|---|---|
+| `quasi_steady` | None | Cells 0 and 1 | 3 |
+| `energy_balance` | Entropy gradient at the CMB | Cells 0 and 1, the gradient | 3 |
+| `core_module` | Entropy gradient at the CMB, core temperature | Cells 0 and 1, the top cell, the gradient, the core temperature | 5 |
+
+The gradient can share the group of cell 2, because no rate depends on both.
+In `core_module`, the core temperature and the top cell each get their own group.
+The critical Rayleigh number of the [CMB heat flux](core_bc.md#cmb-heat-flux-law) can depend on the temperature contrast through the mantle, and so on the top cell.
+A prescribed surface temperature or a constant critical Rayleigh number removes this dependence.
+The grouping allows for both cases.
+
+### The check in every call
+
+A new heat flux can couple cells of 1 group, which makes the grouped matrix wrong.
+So Aragog compares each grouped matrix times a new random direction $v$ with 1 more forward product of the full rates along $v$.
+
+Let $n$ be the number of state variables, and divide $[-1, 1]$ into $n$ equal intervals.
+Each entry of $v$ lies in the middle half of its own interval, and the entries are in random order.
+For odd $n$ one interval straddles zero, and its entry is $-1/(2n)$ or $1/(2n)$.
+Any two entries are then at least $1/n$ apart, so a derivative in the wrong column of the same group changes the product.
+
+For each rate, the difference must not exceed the larger of
+
+- $3 \times 10^{-6}$ times the largest absolute entry of its row and
+- a floor of $10^{-30}\,\mathrm{s}^{-1}$ times the reference time in seconds, also for a row of zeros.
+
+Over $4000$ years, an entry as large as the floor changes the product of the time step and the Jacobian by less than $1.3 \times 10^{-19}$.
+
+- **A finite difference above the limit** gives the dense matrix in this call and in all later calls of the same pair of functions. Aragog logs 1 warning with the row number.
+- **A state, time or difference that is not finite** gives the dense matrix in this call only, without a warning.
+
+Round-off can pass the limit where the tables give 1 temperature for a range of entropies.
+In the test tables, the melt at $10^5$ Pa has such ranges above about 10,700 J/(kg K), or 4450 K.
+Below them, the difference stayed under $10^{-12}$ of the row for mantles of uniform entropy.
+A false alarm costs only time, because the dense matrix is also correct.
+
+One direction cannot detect every missing term: contributions can cancel or fall below the limit.
+Add each new dependence to `_local_support` in `aragog.solver.cvode_jax` and test it against the dense matrix.
+
+### When the matrix is dense
+
+For fewer than 3 cells Aragog uses the dense matrix from the first call.
+The following options also select it because a rate can depend on many cells:
+
+- a sub-grid surface lid (`subgrid_lid = true`),
+- a stratified core with its own shell temperatures (`stratification = true`), and
+- the solid rheology (`[phase_solid.rheology]`) with `stress_closure_mode = "lid"`, the default.
+
+JAX compiles the reverse program only when a call needs it.
+
+**Where this is checked.** The [numerical tests](../Validation/numerics.md#the-jacobian-of-the-mantle-rates) compare both methods on the same entropy profiles.
+Other tests in `tests/test_cvode_jax_local.py` add a dependence on a distant cell to one rate. The dense matrix and the warning must then follow.
 
 ## When the factory itself is the problem
 
-A run that hits unexpected divergence under JAX but converges under FD points to a problem in the trace, not in CVODE. Diagnostic loop:
+At `INFO` level the solver logs `option Z active` when it uses the JAX functions, and `using CVODE (solver_method=cvode)` when it uses the NumPy rates.
+If a solve fails, record the time, state, mesh and boundary conditions at the failure.
+A successful run with `use_jax_jacobian = false` alone cannot identify the cause.
+That switch can change both the rates and their derivatives.
 
-1. Set `use_jax_jacobian = false`, rerun. If it converges, the bug is in the trace.
-2. Add a print of `jac(t, y)` at the failing step to the factory; compare against a numerical Jacobian computed by FD. The trace and FD must match to the tolerance of `jax.jacrev` rounding.
-3. If they do not match, suspect a non-differentiable branch (a tanh switch with too-narrow width, a `where` over a NaN, a JAX-unfriendly clip).
+1. Compare the NumPy and JAX rates at the same physical time and state.
+2. Scale the inputs: `t` is the time in years divided by `scales.t_ref`, and `y` is the state minus `scales.state_offset`, divided by `scales.state_scale`. Call `rhs(t, y, fy)` and then `jac(t, y, fy, J)`. Check that both return 0.
+3. Compare `J` with the dense matrix of the same scaled rates. The tests in `tests/test_cvode_jax_local.py` give examples.
+4. If they differ, look for a missing dependence in `_local_support`, or for a branch that has no derivative: a `tanh` switch that is too narrow, a `where` over a NaN, or a clip.
 
-For broader CVODE+JAX rationale and the full integrator dispatch decision tree see [CVODE and JAX](cvode_jax.md). For the actual flux assembly under each path see [Heat transport](heat_transport.md).
+See [CVODE and JAX](cvode_jax.md) for the solver options and [Heat transport](heat_transport.md) for the fluxes.
+
+[^cite-gebremedhin2008]: A. H. Gebremedhin, A. Pothen, A. Walther, *[Exploiting Sparsity in Jacobian Computation via Coloring and Automatic Differentiation: A Case Study in a Simulated Moving Bed Process](https://doi.org/10.1007/978-3-540-68942-3_29)*, Advances in Automatic Differentiation, 327-338, 2008.

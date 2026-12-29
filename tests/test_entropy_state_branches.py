@@ -86,6 +86,8 @@ def _build_state(
     mesh.basic.mass_radii = r_basic
     mesh.staggered.mass_radii = r_stag
     mesh.dxidr = np.ones_like(r_basic)
+    mesh.staggered_effective_density = np.full(r_stag.size, 4000.0)
+    mesh.silicate_fraction = np.ones(r_stag.size)
 
     def quantity_at_basic_nodes(q):
         q = np.asarray(q).flatten()

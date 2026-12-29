@@ -165,7 +165,7 @@ def test_non_finite_states_and_rates(S, rate, expected):
 def test_the_scipy_event_falls_back_to_the_margin():
     """A floor-only event whose evaluation raises returns the margin, never 0, which would fire."""
     event = _phi_cap_event_factory(
-        eos=None, P_stag=np.zeros(2), volume=np.ones(2), n_stag=2, phi0_global=0.0, cap=0.0,
+        eos=None, P_stag=np.zeros(2), cell_mass=np.ones(2), n_stag=2, phi0_global=0.0, cap=0.0,
         state_scale=np.ones(2), floor_weights=np.ones(3), floor_level=200.0, floor_margin=M,
     )  # fmt: skip
     assert event(0.0, np.array([5000.0, 5000.0])) == M and event.binding_cap is None
@@ -274,7 +274,7 @@ def test_floor_component_takes_the_lower_of_the_top_node_and_the_cells():
     exception sentinel stays positive with no other cap armed."""
     w = np.array([0.0, -0.5, 1.5])
     kw = dict(
-        eos=None, P_stag=np.zeros(3), volume=np.ones(3), n_stag=3, phi0_global=0.0, cap=0.0
+        eos=None, P_stag=np.zeros(3), cell_mass=np.ones(3), n_stag=3, phi0_global=0.0, cap=0.0
     )
     root = _PhiCapRootFunction(
         **kw, state_scale=np.ones(3), floor_weights=w, floor_level=200.0, floor_margin=100.0
@@ -292,7 +292,7 @@ def test_floor_component_takes_the_lower_of_the_top_node_and_the_cells():
 
 def _segment_roots(floor_weights):
     cap = _PhiCapRootFunction(
-        eos=None, P_stag=np.zeros(2), volume=np.ones(2), n_stag=2, phi0_global=0.0, cap=0.0,
+        eos=None, P_stag=np.zeros(2), cell_mass=np.ones(2), n_stag=2, phi0_global=0.0, cap=0.0,
         state_scale=np.ones(2), floor_weights=floor_weights, floor_level=200.0, floor_margin=100.0,
     )  # fmt: skip
     y0 = np.array([5000.0, 5000.0])
@@ -318,7 +318,7 @@ def test_the_scipy_event_gives_the_floor_entropy_minus_its_level_and_names_the_f
     """Cells S = [300, 250] with the top node 225: the floor-only event returns 225 - 200 and
     names eos_floor as the binding cap."""
     event = _phi_cap_event_factory(
-        eos=None, P_stag=np.zeros(2), volume=np.ones(2), n_stag=2, phi0_global=0.0, cap=0.0,
+        eos=None, P_stag=np.zeros(2), cell_mass=np.ones(2), n_stag=2, phi0_global=0.0, cap=0.0,
         state_scale=np.ones(2), floor_weights=np.array([-0.5, 1.5]), floor_level=200.0,
         floor_margin=M,
     )  # fmt: skip

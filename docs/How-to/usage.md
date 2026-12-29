@@ -103,13 +103,13 @@ The fields are flat NumPy arrays except where noted.
 | `heat_flux` | W/m² | Total heat flux at basic nodes |
 | `heating` | W/kg | Internal heating at staggered nodes (length $N$) |
 | `eddy_diff` | m²/s | Thermal eddy diffusivity at basic nodes |
-| `cap_stag` | J/m³/K | Capacitance $\rho T$ at staggered nodes |
+| `cap_stag` | kg K m⁻³ | Capacitance $\rho T$ at staggered nodes ([temperature](netcdf.md#staggered-node-profiles-length-n)) |
 
 **Scalar diagnostics:**
 
 | Field | Unit | Description |
 |-------|------|-------------|
-| `T_magma` | K | Top basic-node temperature; the value passed to the atmosphere module in coupled runs |
+| `T_magma` | K | Top basic-node temperature (in modes 1 and 4 it [follows from the top 2 cells](../Explanations/surface_bc.md#the-surface-node-in-modes-1-and-4), with `core_bc = "gradient"` from the top cell and the surface gradient of the state; with a live [surface lid](../Explanations/surface_lid.md) on a mush base it is a blend with the lid base temperature); the value passed to the atmosphere module in coupled runs |
 | `T_core` | K | Bottom staggered-node temperature (or the integrated `T_core` state in the `bower2018` and `core_module` modes) |
 | `Phi_global` | -- | Mass-weighted mean melt fraction (M_liq / M_mantle) |
 | `Phi_global_vol` | -- | Volume-weighted mean melt fraction (V_liq / V_mantle) |

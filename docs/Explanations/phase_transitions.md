@@ -4,19 +4,35 @@ Aragog handles solid, liquid, and mixed (partially molten) phases through the `E
 
 ## Melt fraction
 
-The melt mass fraction in the entropy formulation is
+The melt coordinate $g$ is the position of a cell in the melting interval at its pressure $P$. The melt mass fraction $\phi$ is this coordinate, clipped to $[0, 1]$:
 
 $$
-\phi(P, S) = \mathrm{clip}\!\left(\frac{S - S_\mathrm{sol}(P)}{S_\mathrm{liq}(P) - S_\mathrm{sol}(P)},\ 0,\ 1\right),
+g = \frac{S - S_\mathrm{sol}(P)}{S_\mathrm{liq}(P) - S_\mathrm{sol}(P)}, \qquad \phi(P, S) = \mathrm{clip}(g,\ 0,\ 1),
 $$
 
-with $S_\mathrm{sol}(P)$ and $S_\mathrm{liq}(P)$ the solidus and liquidus entropies. The clip is implemented as a smooth (rather than hard) transition so that the BDF Jacobian remains continuous through the solidus and liquidus crossings; the analytic clip is
+with $S$ the entropy of the cell, and $S_\mathrm{sol}$ and $S_\mathrm{liq}$ the solidus and liquidus entropies (all in J kg$^{-1}$ K$^{-1}$). The clip is a hard clip, in the NumPy and in the JAX code. So $\phi$ is continuous in $S$, but its slope jumps at both boundaries: it is $1/(S_\mathrm{liq} - S_\mathrm{sol})$ in the mushy (partly molten) zone and 0 outside it. The smooth step of the properties across a boundary comes from the weight $\mathrm{smth}$ of the [two-stage blend](#two-stage-spider-parity-blend), not from $\phi$. The [chemical-mixing flux](two_phase_flow.md#chemical-mixing-of-melt-fraction) uses its own smooth clip of $g$.
+
+## Slopes in entropy on the solidus and the liquidus
+
+Which slope does a property have in a cell that sits exactly on the solidus or the liquidus? The slopes on the mushy side and on the pure side differ. Two parts of the solver need one value, and both take the pure side.
+
+**The JAX derivative of the lookups.** With the JAX Jacobian in use, these derivatives enter the implicit time steps of CVODE. On a boundary the derivative of $\phi$ in $S$ is 0, so the temperature, the density, the heat capacity and $(\partial T/\partial P)_S$ have the slope of their pure-phase table.
+
+**The slope that links the core to the mantle.** The node at the core-mantle boundary (CMB) cools at the rate of the core. The boundary condition divides that rate by [`temperature_slope`](core_bc.md#the-entropy-slope-at-the-cmb-node) to get the entropy rate of the node. For the pure phase it uses the thermodynamic $T/c_p$, which can [differ from the slope of the table](core_bc.md#limits-of-the-slope-closure). On a boundary the pure phase has the weight $\tfrac{1}{2}$, and the two-phase temperature does not change on the pure side, so
 
 $$
-\mathrm{clip}_\mathrm{smooth}(x) = \tfrac{1}{2}\left[\mathrm{softplus}_\beta(x) - \mathrm{softplus}_\beta(x - 1) - 1\right] + \tfrac{1}{2},
+\left(\frac{\partial T}{\partial S}\right)_P = \frac{T}{2\,c_p},
 $$
 
-with a sharpness parameter $\beta$ chosen so the smooth and hard clips agree to better than $10^{-3}$ in $\phi$ except in a narrow band of width $\sim 1/\beta$ around 0 and 1.
+with $T$ in K and $c_p$ in J kg$^{-1}$ K$^{-1}$ from the pure-phase table. A few blend widths into the pure phase the slope is $T/c_p$. From the mushy side the limit is $\tfrac{1}{2}(T_\mathrm{liq} - T_\mathrm{sol})/(S_\mathrm{liq} - S_\mathrm{sol})$.
+
+**Limits.**
+
+- The rule holds where the computed $g$ is exactly 0 or 1. Rounding can give $g = 1$ also next to the liquidus, and at a few pressures the boundary entropies of the 2 codes differ in the last digit.
+- The slope on a boundary is the same for cooling and for heating. A node that cools through the liquidus has the slope of the mushy side while the computed $g$ lies between 0 and 1.
+- With a blend width of 0, which only a direct call can set, the blended properties and `temperature_slope` on a boundary are those of the mixture; the lookups keep the pure side. At table nodes and edges JAX has [its own rule](../Reference/api/aragog.jax.md#aragogjaxeos).
+
+**Where this is checked.** [Validation](../Validation/numerics.md#slopes-in-entropy-on-the-solidus-and-the-liquidus); try it in the [CMB tutorial](../Tutorials/cmb_closure.md).
 
 ## Phase evaluator
 

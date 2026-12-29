@@ -388,6 +388,24 @@ def test_separation_flux_against_the_density_contrast_raises(shared_eos, monkeyp
 
 
 @pytest.mark.smoke
+@needs_eos
+@pytest.mark.physics_invariant
+def test_crystals_out_of_a_clear_top_cell_stop_the_output(shared_eos, monkeypatch):
+    """The output of a clear top cell over a mush passes. With the flux at the mean melt fraction
+    of the 2 cells the top cell would lose crystals that it does not hold, and it raises."""
+    s = _solve(shared_eos, _pick_mushy_S(shared_eos), energy={'gravitational_separation': True})
+    s._solution.y[-1, -1] = 50.0 + float(shared_eos.liquidus_entropy(s._P_stag_flat[-1:])[0])
+    flux = s.get_state().jgrav_b
+    assert flux[-2] == 0.0 and np.max(np.abs(flux)) > 1.0e-6
+    monkeypatch.setattr(
+        'aragog.solver.entropy_state.face_flux',
+        lambda law, below, above, peak: law(0.5 * (below + above)[None])[0],
+    )
+    with pytest.raises(RuntimeError, match='a phase that it does not hold'):
+        s.get_state()
+
+
+@pytest.mark.smoke
 def test_const_properties_exports():
     """Without phase contrast: porosity one, both densities ``const_rho``, gravity the mesh value."""
     p = _build_const_properties_parameters(n_nodes=12, end_time=1.0)

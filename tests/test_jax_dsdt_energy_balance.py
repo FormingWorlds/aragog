@@ -78,6 +78,7 @@ def _make_const_property_mesh(N: int = 30):
         quantity_matrix=jnp.asarray(q_mat),
         area=jnp.asarray(area),
         volume=jnp.asarray(volume),
+        cell_density=jnp.full_like(jnp.asarray(volume), 4000.0),
         radii_basic=jnp.asarray(r_basic),
         radii_stag=jnp.asarray(r_stag),
         mixing_length=jnp.asarray(ml),
@@ -126,9 +127,8 @@ def test_apply_cmb_bc_prescribed_flux_overrides_heat_flux():
     mesh = _make_const_property_mesh(N=8)
     bc = _make_bc(inner_bc_type=2, inner_bc_value=1234.5)
     heat_flux = jnp.full(mesh.area.size, 9.0e6)
-    rho_stag = jnp.full(8, 4000.0)
     cp_stag = jnp.full(8, 1000.0)
-    out = _apply_cmb_bc(heat_flux, bc, mesh, rho_stag, cp_stag, 0.0)
+    out = _apply_cmb_bc(heat_flux, bc, mesh, cp_stag, 0.0)
     assert float(out[0]) == pytest.approx(1234.5, rel=1e-12)
     # Other entries unchanged.
     np.testing.assert_allclose(np.asarray(out[1:]), 9.0e6, rtol=1e-12, atol=0.0)
@@ -148,9 +148,8 @@ def test_apply_cmb_bc_prescribed_temperature_preserves_conduction_flux():
     bc = _make_bc(inner_bc_type=3, inner_bc_value=999.0)  # value unused
     sentinel = 5.5e6
     heat_flux = jnp.full(mesh.area.size, sentinel)
-    rho_stag = jnp.full(8, 4000.0)
     cp_stag = jnp.full(8, 1000.0)
-    out = _apply_cmb_bc(heat_flux, bc, mesh, rho_stag, cp_stag, 0.0)
+    out = _apply_cmb_bc(heat_flux, bc, mesh, cp_stag, 0.0)
     assert float(out[0]) == pytest.approx(sentinel, rel=1e-12), (
         'inner_bc_type=3 must preserve the conduction-derived flux at the CMB; '
         f'got {float(out[0]):.3e}, expected {sentinel:.3e}.'
@@ -169,9 +168,8 @@ def test_apply_cmb_bc_insulating_zeros_heat_flux_at_cmb():
     mesh = _make_const_property_mesh(N=8)
     bc = _make_bc(inner_bc_type=0)
     heat_flux = jnp.full(mesh.area.size, 7.0e5)
-    rho_stag = jnp.full(8, 4000.0)
     cp_stag = jnp.full(8, 1000.0)
-    out = _apply_cmb_bc(heat_flux, bc, mesh, rho_stag, cp_stag, 0.0)
+    out = _apply_cmb_bc(heat_flux, bc, mesh, cp_stag, 0.0)
     assert float(out[0]) == 0.0
 
 
@@ -208,9 +206,8 @@ def test_apply_cmb_bc_core_cooling_uses_alpha_factor_partition():
     )
     heat_flux = jnp.full(mesh.area.size, 0.0)
     heat_flux = heat_flux.at[1].set(1.0e6)  # positive flux at first interior basic node
-    rho_stag = jnp.full(8, 4000.0)
     cp_stag = jnp.full(8, 1000.0)
-    out = _apply_cmb_bc(heat_flux, bc, mesh, rho_stag, cp_stag, 0.0)
+    out = _apply_cmb_bc(heat_flux, bc, mesh, cp_stag, 0.0)
 
     # F_cmb must be a finite scalar with the same sign as heat_flux[1].
     F_cmb = float(out[0])

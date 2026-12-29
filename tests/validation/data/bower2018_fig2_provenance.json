@@ -1,0 +1,10 @@
+{
+"source": "Bower, Sanan & Wolf (2018), Phys. Earth Planet. Inter. 274, 49-62, doi:10.1016/j.pepi.2017.11.004, Fig. 2b and 2d (page 13 of the manuscript arXiv:1711.07303v1)",
+"panel_b": "log10 of -dS/dr in J/kg/K/m of the steady state at 1e6 W/m^2; the panel title prints K/m, and the equations of the paper with its scalings S0/R0 give J/kg/K/m",
+"panel_d": "liquidus entropy in J/kg/K",
+"read_vector": "every knot of the polylines of the PDF page, axes from the positions of the tick marks",
+"read_raster": "the page at 600 dpi, line centre at steps of 5 GPa, own axis calibration, made without sight of the first read; 80 GPa is left out of panel b, where the curve is vertical",
+"stated_error": {"b_dex": 0.15, "d_J_per_kg_K": 15.0},
+"rows": 149,
+"csv_md5": "02cbf6b207f99cbd7e2c1b49fed91ae9"
+}

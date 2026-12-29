@@ -87,6 +87,7 @@ def draw(p: dict, dark: bool, path: Path) -> None:
         ax_q.plot(r, p['q_yield'], color=c3, lw=1.4, ls=':', label='Yield active (c=150 Pa)')
         ax_q.set_xlabel('Radius [km]')
         ax_q.set_ylabel('Convective heat flux [kW/m^2]')
+        ax_q.set_ylim(top=1.3 * p['q_off'].max())  # room for the legend above the curve
         ax_q.legend(fontsize=6.5, loc='upper left', frameon=False)
         fig.savefig(path, format='svg', facecolor=fig.get_facecolor())
         plt.close(fig)

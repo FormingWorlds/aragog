@@ -325,9 +325,10 @@ class BoundaryConfig:
         'quasi_steady' explicitly.
     top_node : str
         Entropy of the top basic node: 'linear' (default) extrapolates the top 2 cells; 'limited'
-        reduces that half step smoothly near a table edge, so the node rises with the top cell
-        and stays in the table (``aragog.mesh.top_node_entropy``; not on the 'gradient' core,
-        checked also on assignment).
+        reduces that half step smoothly near the lower table edge, so the node rises with the top
+        cell and stays in the table (``aragog.mesh.top_node_entropy``; not on the 'gradient' core,
+        checked also on assignment). In both modes a top cell above the entropy of the cell below
+        it is its own top node.
     subgrid_lid : bool
         Carry a conductive lid thinner than the top cell as two extra states (thickness and
         energy per area); ``aragog.surface_lid``. Off by default.

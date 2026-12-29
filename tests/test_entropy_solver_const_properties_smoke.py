@@ -16,8 +16,13 @@ matching ``EntropyPhaseEvaluator._update_const`` body in entropy_phase.py
 
 from __future__ import annotations
 
+from dataclasses import replace
+from numbers import Real
+
 import numpy as np
 import pytest
+from hypothesis import given
+from hypothesis import strategies as st
 
 pytestmark = pytest.mark.smoke
 
@@ -192,3 +197,41 @@ def test_const_properties_smoke_completes_without_eos():
     assert float(out.T_magma) < pm.const_T_ref * np.exp(
         (3050.0 - pm.const_S_ref) / pm.const_Cp
     ), 'T_magma did not drop below the IC; the grey-body BC must remove heat over 5 yr.'
+
+
+@pytest.mark.physics_invariant
+def test_the_constant_density_is_the_cell_mass_of_both_paths():
+    """With constant properties the NumPy state and the JAX mesh give each cell ``const_rho``
+    times its volume; the density of the analytic structure differs by over 5 %."""
+    pytest.importorskip('jax')
+    from aragog.jax.phase import MeshArrays
+    from aragog.solver.entropy_solver import EntropySolver
+
+    solver = EntropySolver(_build_const_properties_parameters(), entropy_eos=None)
+    solver.initialize()
+    mesh = solver.evaluator.mesh
+    structure = np.ravel(mesh.eos.staggered_effective_density)
+    assert np.abs(structure / 4000.0 - 1.0).max() > 0.05
+    expected = 4000.0 * np.ravel(mesh.basic.volume)
+    np.testing.assert_allclose(solver._mass_flat, expected, rtol=1e-14)
+    jax_mesh = MeshArrays.from_numpy_mesh(mesh)
+    np.testing.assert_allclose(jax_mesh.cell_density * jax_mesh.volume, expected, rtol=1e-14)
+
+
+@given(
+    st.one_of(
+        st.floats(allow_nan=True, allow_infinity=True),
+        st.sampled_from([0.0, -4000.0, True, '4000', None, 4000, 4000.0]),
+        st.sampled_from([np.float32(4000.0), np.int64(4000), np.float64('nan'), np.bool_(1)]),
+    )
+)
+def test_the_constant_density_is_a_positive_number(rho):
+    """With constant properties a density that is no positive finite number is refused."""
+    mixed = _build_const_properties_parameters().phase_mixed
+    number = isinstance(rho, Real) and not isinstance(rho, bool)
+    if number and 0.0 < rho < float('inf'):
+        assert replace(mixed, const_rho=rho).const_rho == rho
+    else:
+        with pytest.raises(ValueError, match='const_rho'):
+            replace(mixed, const_rho=rho)
+    assert replace(mixed, const_properties=False, const_rho=rho).const_rho is rho

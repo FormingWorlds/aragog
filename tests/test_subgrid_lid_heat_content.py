@@ -1,8 +1,8 @@
 """The lid heat content is the EOS enthalpy of the lid profile.
 
 A lid state built as the EOS integral of a known profile, ``E = int_0^delta H(T(z)) dz`` with
-``H(S) = int_{S_sol}^S rho T dS`` at the top-cell pressure (the per-volume enthalpy of the
-merge), must give back that profile: its shape parameter to 1e-4 and its surface temperature
+``H(S) = rho int_{S_sol}^S T dS`` at the top-cell pressure and the top-cell density (the
+per-volume enthalpy of the merge), must give back that profile: its shape parameter to 1e-4 and its surface temperature
 to relative 1e-6. A lid that takes the density and heat capacity of its base misses the shape
 by 0.2 to 0.4.
 """
@@ -66,7 +66,7 @@ def test_lid_state_gives_back_its_eos_profile(table, T_eq, shape):
     half = 0.5 * np.diff(edges)[:, None]
     nodes = (0.5 * (edges[1:] + edges[:-1]))[:, None] + half * g8
     Sn, Pn = nodes.ravel(), np.full(nodes.size, P)
-    f = np.asarray(eos.density(Pn, Sn) * eos.temperature(Pn, Sn)).ravel()
+    f = s._lid_rho * np.asarray(eos.temperature(Pn, Sn)).ravel()
     cum = np.concatenate([[0.0], np.cumsum((half * w8 * f.reshape(nodes.shape)).sum(1))])
     H_of_S = CubicSpline(edges, cum - cum[-1])
 

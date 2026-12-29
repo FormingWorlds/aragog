@@ -499,7 +499,7 @@ def _solver_helpers():
 
 def item9_cvode_onset(output_points: int = 130) -> None:
     """Core heat across the inner-core onset: solver ledger, heat content and CMB heat, on
-    ``output_points`` CVODE output intervals (the reconstruction error falls with order 1.9, 1.6
+    ``output_points`` CVODE output intervals (the reconstruction error falls with order 1.6, 1.9
     and 2.0 from 65 to 520 intervals)."""
     params0, build, eos_copy = _solver_helpers()
     params = {
@@ -518,8 +518,11 @@ def item9_cvode_onset(output_points: int = 130) -> None:
             cvode_output_points=output_points,
         )
         solver.parameters.solver.rtol = rtol
-        # The heat residual measures the integration error with a fresh Jacobian each step.
-        solver.set_cvode_newton_options(lsetup_frequency=1, jac_eval_frequency=1)
+        # The heat residual measures the integration error with a fresh Jacobian each step and the
+        # CVODE coefficient, on which the stored values depend.
+        solver.set_cvode_newton_options(
+            nonlin_conv_coef=0.1, lsetup_frequency=1, jac_eval_frequency=1
+        )
         budget, n = solver._core_module_budget, solver._n_stag
         t_on = float(budget.t_onset)
         solver.set_initial_core_temperature(t_on + 2.0)

@@ -184,13 +184,7 @@ def _record(s, t_yr, y):
     S_sol = np.asarray(st._S_sol_stag, float)
     phi = np.asarray(st.phase_staggered.melt_fraction(), float).ravel()
     r_b = np.asarray(s.evaluator.mesh.basic.radii, float).ravel()
-    m = (
-        np.asarray(st.phase_staggered.density(), float).ravel()
-        * 4
-        / 3
-        * np.pi
-        * np.diff(r_b**3)
-    )
+    m = st.cell_density * 4 / 3 * np.pi * np.diff(r_b**3)
     tb = np.asarray(st.phase_basic.temperature(), float).ravel()
     d = dict(
         t_yr=t_yr,

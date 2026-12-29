@@ -3,7 +3,7 @@
 A call whose accepted cell entropy leaves the global entropy range of the loaded EOS by more than
 the guard tolerance ends with a failed status and holds its states from before the first one
 outside, so a caller can retry it with a shorter step. The guard is a safety net; it does not set
-the step and it judges only the global range, not the padded rows of a pressure column.
+the step and in strict mode it also checks the local outer limits of masked tables.
 """
 
 from __future__ import annotations
