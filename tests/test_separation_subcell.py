@@ -18,7 +18,7 @@ from hypothesis.extra.numpy import arrays
 from scipy.integrate import solve_ivp
 
 from aragog.rheology import SolidRheologyParams
-from aragog.separation import check_no_missing_phase, face_flux, face_melt_fractions
+from aragog.separation import CLEAR, check_no_missing_phase, face_flux, face_melt_fractions
 from aragog.solver.entropy_solver import SECS_PER_YEAR, EntropySolver
 from tests.conftest import assert_figure_legend_below, entropy_eos_jax, needs_eos
 from tests.test_mixing_face_flux_smoke import _profile, _solver
@@ -43,6 +43,11 @@ def _boundaries(radii, liquidus=_liquidus, gap=GAP):
         return top - gap, top
 
     return at
+
+
+def _quadratic(x, place=None):
+    """Unit quadratic flux law with its peak at half melt."""
+    return x * (1.0 - x)
 
 
 def _mean_liquidus(r):
@@ -149,18 +154,27 @@ def test_the_height_of_the_front_allows_for_crystals_in_the_melt(crystals):
     cell=st.integers(1, 4),
     gain=fraction,
 )
-def test_a_cell_that_melts_never_gives_less_melt_or_more_crystals(melt, size, cell, gain):
-    """More heat in a cell never lowers the melt fraction that its 2 faces take from it, for any
-    cell sizes, so a disturbance of the melt next to a front does not feed itself."""
+@example(melt=np.array([0, 0.981, 0.995, 1, 1, 1]), size=np.ones(6), cell=1, gain=0.368)
+def test_a_cell_that_melts_loses_melt_at_a_face_only_on_the_ramp(melt, size, cell, gain):
+    """With this liquidus, which falls outwards at an almost constant slope, more heat in a cell
+    never lowers the melt fraction that its 2 faces take from it, for any cell sizes, as long as
+    the weight of the front does not change. A cell with 1 to 2 % crystals also
+    changes the weight for the front above it, which moves by less than 1 cell. So its upper face
+    can lose melt, up to the fall of the liquidus over the next cell."""
     radii = np.append(0.0, 0.06 * np.cumsum(size) / size.sum())
     middle = 0.5 * (radii[1:] + radii[:-1])
+    before, after = np.array([1.0, 1.0 - gain]) * (1.0 - melt[cell])  # crystal fractions
+    ramp = before > CLEAR and after < 2.0 * CLEAR
+    fall = -np.diff(_liquidus(radii))[cell + 1] / GAP
     value = []
     for x in (melt[cell], melt[cell] + gain * (1.0 - melt[cell])):
         melt[cell] = x
         entropy = _liquidus(middle) - GAP * (1.0 - melt)
         (below, above), _ = face_melt_fractions(melt, entropy, _boundaries(radii), radii)
         value.append((below[cell], above[cell - 1]))
-    assert np.all(np.subtract(*value) <= 1e-12)
+    loss = np.subtract(*value)
+    assert loss[1] <= 1e-12
+    assert loss[0] <= (fall if ramp else 0.0) + 1e-12
 
 
 @pytest.mark.unit
@@ -188,7 +202,7 @@ def test_no_cell_leaves_the_range_of_its_neighbours(melt, size):
 
 @pytest.mark.unit
 @pytest.mark.physics_invariant
-@pytest.mark.parametrize('crystals', [0.0, 5e-4, 2e-3, 0.3])
+@pytest.mark.parametrize('crystals', [0.0, 5e-4, 2e-3, 0.015, 0.02, 0.3])
 @given(size=arrays(float, 6, elements=st.floats(0.1, 10.0)), gap=st.sampled_from([0.5, GAP]))
 def test_a_column_without_a_front_keeps_the_values_of_its_faces(crystals, size, gap):
     """Where every cell holds the same few crystals there is no front, also in a melt that is
@@ -211,18 +225,169 @@ def test_a_column_without_a_front_keeps_the_values_of_its_faces(crystals, size, 
 
 @pytest.mark.unit
 @pytest.mark.physics_invariant
+def test_dilute_crystals_damp_a_three_cell_disturbance():
+    """Crystals sink in a layer with 0.12 % crystals and a liquidus that rises by 1 J/kg/K
+    per cell. For the quadratic flux, the cell means damp a wave of period 3. With the full
+    weight of the front the same wave grows at this moment."""
+    radii = np.arange(10.0)
+    wave = np.tile([1.0, 0.0, -1.0], 3)
+    amplitude = 1e-7
+    crystals = 0.0012 + amplitude * wave
+    melt = 1.0 - crystals
+    line = _boundaries(radii, lambda r: 3000.0 + r)
+    entropy = line(radii[:-1] + 0.5)[1] - GAP * crystals
+    peak = np.full(8, 0.5)
+
+    def growth(flux):
+        """Project the influx from above minus the loss below onto the middle period."""
+        return wave[3:6] @ np.diff(flux)[2:5] / (2 * amplitude)
+
+    means = face_flux(_quadratic, melt[:-1], melt[1:], peak)
+    faces, places = face_melt_fractions(melt, entropy, line, radii)
+    profile = face_flux(_quadratic, *faces, peak, *places)
+    assert growth(means) == pytest.approx(-1.5 * (1 - 2 * 0.0012), abs=1e-6)
+    assert growth(profile) < 0.0
+
+
+def _pattern_after_sinking(crystals, rise, period):
+    """Range (largest minus smallest crystal fraction) of a pattern in a periodic layer of 48 cells,
+    relative to the start, after a crystal in clear melt sank through 60 cells. The pattern is a
+    wave of ``period`` cells, or noise, and starts at 0.1 % of ``crystals``. The liquidus rises by
+    the share ``rise`` of the melting interval per cell. The time unit is 1 cell of sinking."""
+    cells, pad = 48, 4
+    radii = np.arange(cells + 2.0 * pad + 1.0)
+    line = _boundaries(radii, lambda r: 3000.0 + rise * GAP * r)
+    liquidus, peak = line(radii[:-1] + 0.5)[1], np.full(radii.size - 2, 0.5)
+    if period:
+        pattern = np.cos(2.0 * np.pi * np.arange(cells) / period)
+    else:
+        pattern = np.random.default_rng(0).uniform(-1.0, 1.0, cells)
+
+    def rate(_, layer):
+        solid = np.pad(layer, pad, mode='wrap')
+        faces, places = face_melt_fractions(1.0 - solid, liquidus - GAP * solid, line, radii)
+        flux = face_flux(_quadratic, *faces, peak, *places)
+        return np.diff(flux)[pad - 1 : pad - 1 + cells]
+
+    start = crystals * (1.0 + 1e-3 * pattern)
+    run = solve_ivp(rate, (0.0, 60.0), start, max_step=0.25, rtol=1e-7, atol=1e-11)
+    assert run.success
+    return np.ptp(run.y[:, -1]) / np.ptp(start)
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('rise', [0.02, -0.003, -0.03])
+def test_a_pattern_in_a_layer_with_few_crystals_fades(rise):
+    """Up to 1 % crystals the front is not used, and each pattern fades on a rising and on a
+    falling liquidus. With the full weight from 0.1 % crystals on, the noise grows more than 500 times at
+    0.2 % crystals for each of these slopes."""
+    for period in (None, 3, 12, 24):
+        assert _pattern_after_sinking(0.002, rise, period) < 0.97
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('crystals', [0.0125, 0.019, 0.03, 0.1])
+def test_a_front_on_a_rising_liquidus_damps_a_pattern(crystals):
+    """Where the liquidus rises outwards by up to 2 % of the melting interval per cell, noise and
+    waves of 3 or more cells fade. Without the front, 0.95 of a wave of 24 cells is left. In a mantle of 160 cells with 1,427 GPa at its base the
+    liquidus rises by at most 0.7 % of the melting interval per cell."""
+    for rise in (0.007, 0.02):
+        for period in (None, 3, 12, 24):
+            assert _pattern_after_sinking(crystals, rise, period) < 0.8
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
 @pytest.mark.parametrize(
-    'crystals, weight', [(2.5e-4, 0.25), (5e-4, 0.5), (1e-3, 1.0), (2e-3, 1.0), (0.5, 1.0)]
+    'crystals, rise, period, least, most',
+    [
+        (0.019, -0.003, 12, 1.5, 6.0),
+        (0.019, -0.0075, 12, 5.0, 20.0),
+        (0.1, -0.03, 12, 2.5, 10.0),
+        (0.019, 0.07, None, 1.5, 6.0),
+    ],
+)
+def test_a_pattern_grows_on_a_falling_and_on_a_very_steep_liquidus(
+    crystals, rise, period, least, most
+):
+    """The limit of the front rule: a wave of 12 cells grows where the liquidus falls outwards. At
+    1.9 % crystals a fall by 0.3 % of the melting interval per cell is enough, a layer with 10 %
+    crystals needs a steeper fall. Noise also grows on a rise of 7 % per cell."""
+    assert least < _pattern_after_sinking(crystals, rise, period) < most
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+def test_a_bed_that_fills_one_percent_of_a_cell_still_sets_the_front():
+    """The upper cell is clear but the melt at the bed holds 0.1 % crystals. The profile
+    must reduce the error of the cell mean by a factor of at least 15."""
+    radii = np.linspace(0.0, 1.0, 161)
+    front = radii[80] + 0.01 / 160
+    state = _front_state(radii, front, 0.001)
+    (_, above), _ = face_melt_fractions(*state)
+    assert state[0][81] == pytest.approx(1.0)
+    assert 15 * abs(above[80] - 0.999) < abs(state[0][81] - 0.999)
+
+
+def _half_cell(c, xp):
+    """Return the two evaluation heights in cell widths."""
+    radii = xp.arange(6.0)
+    melt = 1.0 - c * xp.array([1.0, 1.0, 0.5, 0.0, 0.0])
+    entropy = 2990.0 - GAP * (1.0 - melt)
+    _, (lower, upper) = face_melt_fractions(
+        melt, entropy, lambda p: (2600.0 - p, 3000.0 - p), radii, xp=xp
+    )
+    return xp.stack([lower[1], upper[2]])
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    'crystals, weight',
+    [(0.01, 0.0), (0.0125, 0.15625), (0.015, 0.5), (0.0175, 0.84375), (0.02, 1.0)],
 )
 def test_a_front_over_almost_clear_melt_loses_its_weight(crystals, weight):
-    """A cell is half full of what lies in the cell below it. Below 0.1 % crystals this is no
-    bed: the 2 sides go from the height of the front to the faces in proportion to the crystals,
-    so nothing jumps when a bed melts away, and from 0.1 % on the front has its full weight."""
-    radii, melt = np.arange(6.0), 1.0 - crystals * np.array([1.0, 1.0, 0.5, 0.0, 0.0])
-    entropy = 2990.0 - GAP * (1.0 - melt)
-    places = face_melt_fractions(melt, entropy, _boundaries(radii), radii)[1]
-    assert places[0][1] == pytest.approx(2.0 + 0.5 * weight, abs=1e-9)
-    assert places[1][2] == pytest.approx(3.0 - 0.5 * weight, abs=1e-9)
+    """These 5 cases specify the cubic and its limits. The wave and front tests check the physics.
+    A half-filled cell moves each evaluation point by half the weight in cell widths."""
+    below, above = _half_cell(crystals, np)
+    assert below == pytest.approx(2.0 + 0.5 * weight, abs=1e-9)
+    assert above == pytest.approx(3.0 - 0.5 * weight, abs=1e-9)
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+def test_the_front_and_the_flux_change_smoothly_at_both_ends_of_the_cubic():
+    """For a half-filled cell the displacements are opposite. Their derivatives with
+    respect to the crystal fraction of the bed are 3 u (1 - u) / 0.01, zero at both ends. So the
+    slope of the flux is the same on both sides of 1 % and of 2 %, in both modes of JAX."""
+    jax = pytest.importorskip('jax')
+    import jax.numpy as jnp
+
+    jax.config.update('jax_enable_x64', True)
+    derivative = jax.jacfwd(lambda c: _half_cell(c, jnp))
+    for c, rate in [(0.01, 0.0), (0.0125, 56.25), (0.015, 75.0), (0.02, 0.0)]:
+        np.testing.assert_allclose(_half_cell(c, jnp), _half_cell(c, np), rtol=0, atol=1e-12)
+        np.testing.assert_allclose(derivative(c), [rate, -rate], rtol=0, atol=1e-10)
+
+    def flux(c):
+        """Flux at the 4 faces when only the crystals ``c`` of the second cell change."""
+        solid = jnp.array([0.5, 0.0, 0.005, 0.0, 0.0]).at[1].set(c)
+        faces, places = face_melt_fractions(
+            1.0 - solid,
+            2995.0 - 10.0 * jnp.arange(5.0) - GAP * solid,
+            lambda p: (2600.0 - 10.0 * p, 3000.0 - 10.0 * p),
+            jnp.arange(6.0),
+            xp=jnp,
+        )
+        peak = jnp.full(4, 0.5)
+        return face_flux(_quadratic, *faces, peak, *places, xp=jnp)
+
+    for slope in (jax.jacfwd(flux), jax.jacrev(flux)):
+        for end in (0.01, 0.02):
+            inside, outside = slope(end - 1e-7), slope(end + 1e-7)
+            np.testing.assert_allclose(inside, outside, rtol=0, atol=1e-3)
 
 
 FRONTS = np.linspace(0.3, 0.5, 161)  # heights at which the moving front is compared

@@ -33,9 +33,9 @@ GRID, ROUNDS = 17, 5  # melt fractions per round, rounds: the last spacing is 1.
 CHECK_GRID = 1025  # evenly spaced melt fractions of the single-peak check
 PEAK_ERROR = 1.0e-6  # accepted error of the flux at the peak, relative to the peak [1]
 HEAT_ERROR = 1.0e-3  # accepted error of the heat flux from the shape of the law [W/m^2]
-# A cell with fewer crystals is clearing: the front over it loses its weight in proportion to them.
-# 1e-3 is far below the crystals of a bed (about 0.5) and far above the solver error in clear melt.
-CLEAR = 1.0e-3  # crystal fraction [1]
+# Weight of the front u^2 (3 - 2u), u = clip(c_b / CLEAR - 1, 0, 1): 0 up to CLEAR, 1 from 2 CLEAR.
+# A moved liquidus amplifies differences most where crystals are few; a bed holds about 50 %.
+CLEAR = 0.01  # crystal fraction [1]
 
 
 def peak_melt_fraction(
@@ -133,10 +133,11 @@ def face_melt_fractions(
     bed up to the share ``c / c_b`` of its height, less a term for crystals ``c_m`` in the melt of
     the next cell. The melt above and the bed below both end at the front, so both sides take
     their melt fraction at its height: the melt at the face above the front, the bed at the face
-    below it. The flux law belongs to the same place. The bed is taken as mixed, or with the fall
-    of its entropy. In a smooth mush, and over clear melt, these heights are those of the faces up
-    to first order. A solid cell gives no melt. A cell of clear melt gives the crystals that form
-    where its melt meets a bed, although its mean lies above the liquidus.
+    below it. For ``c_b`` up to ``CLEAR`` both heights stay at the faces. A cubic with zero end
+    slopes moves them to the front from ``CLEAR`` to 2 ``CLEAR``. The flux law uses the same
+    heights. The bed is mixed or its entropy falls upwards. In a smooth mush the heights agree
+    with those of the faces to first order. A solid cell gives no melt. A cell of clear melt
+    gives the crystals that form where it meets a bed, even if its mean lies above the liquidus.
 
     Parameters
     ----------
@@ -168,12 +169,13 @@ def face_melt_fractions(
     step = xp.clip(step, -most_step, most_step)
     # crystals of a cell and of the melt above it, relative to the bed below it, if it is one
     solid = 1.0 - melt
-    bed = xp.minimum(solid[:-2] / CLEAR, 1.0)
+    u = xp.clip(solid[:-2] / CLEAR - 1.0, 0.0, 1.0)
+    weight = u**2 * (3.0 - 2.0 * u)
     under = xp.where(solid[:-2] > 0.0, solid[:-2], 1.0)
     cell = xp.clip(solid[1:-1] / under, 0.0, 1.0)
     over = xp.clip(solid[2:] / under, 0.0, cell)
-    front_below = xp.concatenate([one, 1.0 - bed * (1.0 - cell) * (1.0 + over)])
-    front_above = xp.concatenate([bed * (cell - over) * (1.0 + over), zero])
+    front_below = xp.concatenate([one, 1.0 - weight * (1.0 - cell) * (1.0 + over)])
+    front_above = xp.concatenate([weight * (cell - over) * (1.0 + over), zero])
 
     cells = xp.arange(lower.size)
     places = cells + 1.0 + front_above, cells + front_below
