@@ -2081,7 +2081,7 @@ def test_three_cells_without_a_lid_sum_the_melt_mass_before_division():
     solver.initialize()
     solid = np.ravel(eos.solidus_entropy(solver._P_stag_flat))
     liquid = np.ravel(eos.liquidus_entropy(solver._P_stag_flat))
-    for phi in ([0.1, 0.4, 0.9], [0.3, 0.5, 0.7], [0.06, 0.12, 0.19]):
+    for phi in ([0.1, 0.4, 0.9], [0.3, 0.5, 0.7], [0.75, 0.65, 0.6], [0.06, 0.12, 0.19]):
         solver.set_initial_entropy(solid + np.array(phi) * (liquid - solid))
         solver.solve()
         out = solver.get_state()
