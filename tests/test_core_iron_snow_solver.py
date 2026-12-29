@@ -350,9 +350,12 @@ def test_the_core_heat_closes_through_first_crystals_at_a_raised_step_limit(eos,
 def test_a_repeated_call_grows_its_crystals_once(eos, monkeypatch):
     """A call that the CMB ledger refuses after its first crystals runs again at rtol 1e-10. The
     crystals then grow from the start of the call and end as in a call at 1e-10 alone, bit by
-    bit; the shells of the refused attempt count for nothing."""
+    bit; the shells of the refused attempt count for nothing. The table of the call is short, so
+    that it ends inside the call and the refused attempt lowers its lowest temperature."""
+    from aragog.core import iron_snow as snow
     from tests.test_cmb_ledger_repeat import _refused_at_1e8
 
+    monkeypatch.setattr(snow, 'LOOKAHEAD', 0.05)
     s, direct = _solver(eos, 5.0, above=0.02), _solver(eos, 5.0, above=0.02)
     s.parameters.solver.rtol, direct.parameters.solver.rtol = 1e-8, 1e-10
     start = s.core_snow.result
@@ -362,7 +365,7 @@ def test_a_repeated_call_grows_its_crystals_once(eos, monkeypatch):
     assert s._cmb_ledger_repeats == {'repeated': 1, 'failed': 0}
     np.testing.assert_array_equal(s._solution.y, direct._solution.y)
     end = s.core_snow.result
-    assert end == direct.core_snow.result and s.core_snow.roots == ['cross']
+    assert end == direct.core_snow.result and s.core_snow.roots == ['cross', 'table_end']
     assert end.t_min == _end(s)[s._n_stag + 1] < start.t_min == s.core_snow.path.t_first
 
 

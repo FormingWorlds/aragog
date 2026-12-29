@@ -701,15 +701,23 @@ def test_a_call_that_fails_leaves_the_shells_of_its_start(frozen):
 
 
 @pytest.mark.parametrize(
-    'core_bc, kept', [('core_module', 'start'), ('quasi_steady', 'failed')]
+    'core_bc, shells, kept',
+    [
+        ('core_module', object(), 'start'),
+        ('core_module', None, 'failed'),
+        ('quasi_steady', object(), 'failed'),
+    ],
 )
-def test_only_an_active_crystal_core_restores_the_solution_after_an_error(core_bc, kept):
-    """A solver that ran with falling crystals and then takes another core condition still holds
-    the shell state. An error then leaves the solution that a solver without crystals leaves."""
+def test_only_an_active_crystal_core_restores_the_solution_after_an_error(
+    core_bc, shells, kept
+):
+    """An error leaves the solution of the call start with falling crystals only: not in a core
+    that freezes from the centre, and not in a solver that ran with falling crystals, takes
+    another core condition and still holds the shell state."""
     from aragog.solver.entropy_solver import EntropySolver
 
     solver = EntropySolver.__new__(EntropySolver)
-    solver.core_snow, solver._core_bc, solver._cmb_ledger_counts = object(), core_bc, {}
+    solver.core_snow, solver._core_bc, solver._cmb_ledger_counts = shells, core_bc, {}
     solver._solution = 'start'
 
     def fail(_floor_discard, _start):
@@ -847,18 +855,18 @@ def _turning_core(monkeypatch, turn):
     return solver, roots, seen
 
 
-@pytest.mark.parametrize('row', [0, 2])
+@pytest.mark.parametrize('row', [0, 2, None])
 @pytest.mark.parametrize('turn', [0.24, 0.25, 0.26])
 @pytest.mark.skipif(not cvode.available(), reason='sundials4py is not installed')
-def test_a_step_cap_ends_a_call_at_a_crystal_event(monkeypatch, turn, row):
-    """``dy/dt = 1`` with a step cap at ``y = 0.25``, in a core that cools below its lowest
-    temperature until it turns at ``turn``. The call goes on from the turn and ends at the cap,
-    also when both roots fall on 1 time. A call that goes on there ends at 1, 4 times the cap.
-    ``row`` is the component of the cap: a segment of a rate-cap call has several."""
+def test_a_cap_or_the_lid_ends_a_call_at_a_crystal_event(monkeypatch, turn, row):
+    """``dy/dt = 1`` with a limit at ``y = 0.25``, in a core that cools below its lowest
+    temperature until it turns at ``turn``. The call goes on from the turn and ends at the
+    limit, also when both roots fall on 1 time. A call that goes on there ends at 1, 4 times the
+    limit. ``row`` is the component of the step cap (a segment of a rate-cap call has several);
+    None is the hand-over of the surface lid."""
 
     def cap(t, y, g):
-        g[:] = 1.0
-        g[row] = 0.25 - y[0]
+        g[:] = np.where(np.arange(3) == row, 0.25 - y[0], 1.0)
         return 0
 
     cap = SimpleNamespace(evaluate=cap, n_roots=3, binding_cap='phi', cap=0.25, phi0=0.0)
@@ -872,11 +880,15 @@ def test_a_step_cap_ends_a_call_at_a_crystal_event(monkeypatch, turn, row):
         max_step=np.inf,
         rhs=lambda t, y: np.array([1.0, 2.0 * (t - turn)]),
         phi_cap_rootfn=cap,
+        lid_rootfn=(lambda t, y: 0.25 - y[0]) if row is None else None,
         snow_roots=roots,
     )
     assert out.t[-1] == pytest.approx(0.25, abs=1e-9)
     assert out.y[0, -1] == pytest.approx(0.25, abs=1e-9)
-    assert out.get('cap_fired') is True and out.cap_label == 'phi' and out.status == 0
+    if row is None:
+        assert out.lid_handover is True and not out.get('cap_fired')
+    else:
+        assert out.get('cap_fired') is True and out.cap_label == 'phi' and out.status == 0
     assert seen == (['turn'] if turn <= 0.25 else [])
 
 
@@ -903,13 +915,13 @@ def test_a_call_keeps_its_settings_after_a_crystal_event(monkeypatch):
 
     call = dict(
         atol=1e-9,
-        rtol=1e-9,
+        rtol=2e-9,
         max_step=0.125,
         rhs=lambda t, y: np.array([1.0, 2.0 * (t - 0.25)]),
         cvode_rhs_fn_override=None,
         cvode_jacfn=None,
         phi_cap_rootfn=cap,
-        keep_points_before_root=True,
+        keep_points_before_root=False,
         lid_rootfn=lambda t, y: -1.0,
         nodes=ListSink(),
         snow_roots=roots,
@@ -925,6 +937,9 @@ def test_a_call_keeps_its_settings_after_a_crystal_event(monkeypatch):
     assert set(call) == names - own, 'name the new argument here and in _snow_join'
     lost = [k for k in call if parts[1].get(k, 'left out') is not call[k]]
     assert not lost, f'the part after the event lost {lost}'
+    solver, call['snow_roots'], _ = _turning_core(monkeypatch, 0.25)  # an output at the event
+    again = solver._solve_cvode(y0=np.array([0.0, 5.0]), **{**span, 'tspan': out.t}, **call)
+    np.testing.assert_array_equal(again.t, out.t)
 
 
 # -- properties ------------------------------------------------------------------------------
