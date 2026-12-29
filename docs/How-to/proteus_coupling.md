@@ -91,9 +91,7 @@ The `energy_balance` mode requires `mass_coordinates = true` to avoid a basal-ce
 
 ## Per-call melt-fraction cap (`phi_step_cap`)
 
-Aragog has a SUNDIALS root function that limits the change of the melt fraction in one call. When `phi_step_cap > 0`, CVODE evaluates
-
-the change of the melt fraction since the start of the call at every internal step, and ends the call where the change of the mean or of one cell reaches the cap. [How it works](phi-step-cap.md#how-it-works) gives the function.
+Aragog has a SUNDIALS root function that limits the change of the melt fraction in one call. When `phi_step_cap > 0`, CVODE evaluates the change of the melt fraction since the start of the call at every internal step, and ends the call where the change of the mean or of one cell reaches the cap. A call that starts fully molten and well above the liquidus runs without it. [How it works](phi-step-cap.md#how-it-works) gives the function.
 
 ```toml
 [interior_energetics.aragog]
@@ -214,7 +212,6 @@ outer_solver         = "newton"
 update_interval      = 50000.0
 update_dphi_abs      = 0.05
 update_dtmagma_frac  = 0.05
-mesh_max_shift       = 0.05
 equilibrate_init     = true
 dry_mantle           = true
 

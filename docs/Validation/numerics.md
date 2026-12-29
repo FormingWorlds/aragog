@@ -292,7 +292,7 @@ The standard installation includes CVODE. Some tests also require the SPIDER-for
 
 The solver tests assert the following physical invariants:
 
-1. **Temperature positivity.** $T > 0$ everywhere at all integration times. EOS lookups outside the table are held at the table edge. A call that accepts a state outside the table fails. For tables with `valid_mask_*.dat` files, `eos_domain_check = "raise"` also stops the run where the lookups leave the valid window.
+1. **Temperature positivity.** $T > 0$ everywhere at all integration times. EOS lookups outside the table are held at the table edge. A call that accepts a state outside the table fails; with the solid rheology off, up to 10⁻³ J/kg/K past the table end is allowed. For tables with `valid_mask_*.dat` files, `eos_domain_check = "raise"` also stops the run where the lookups leave the valid window.
 2. **Melt fraction bounds.** $0 \le \phi \le 1$ at every staggered node, by the clip.
 3. **Pressure positivity and monotonicity.** $P(r)$ is positive and decreases monotonically from CMB to surface.
 4. **Entropy gradient continuity.** $\partial S/\partial r$ and the resulting fluxes are $C^0$ through the solidus and liquidus crossings (the smoothing functions enforce this).

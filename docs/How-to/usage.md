@@ -131,7 +131,7 @@ When Aragog is invoked as a PROTEUS submodule, the wrapper (`proteus.interior_en
 PROTEUS handles:
 
 - The mapping of PROTEUS config keys (`config.interior_energetics.*`, `config.interior_struct.*`) onto Aragog's `Parameters`.
-- The choice of EOS table directory (`output/data/spider_eos/` for the tables that Zalmoxis generates, or a SPIDER-bundled directory for parity runs).
+- The choice of EOS table directory (`output/data/spider_eos/`, or for the tables that Zalmoxis generates the shared folder that `PROTEUS_PS_CACHE_DIR` names).
 - The external mesh file with the columns r, P, rho and g, and optional columns 5 and 6 ([format](../Reference/data.md)) (`output/data/zalmoxis_output.dat` for Zalmoxis-coupled runs, `output/data/spider_mesh.dat` for `spider` or `dummy` structure modes) when `eos_method = 2`.
 - A [retry ladder](../Explanations/proteus_coupling.md#3-retry-ladder) for failed calls, events without time advance and invalid core temperatures.
 

@@ -102,7 +102,7 @@ A configuration containing a `[scalings]` section (TOML) or a `'scalings'` key (
 
 The `Mesh` class precomputes:
 
-- `d_dr_at_basic_nodes` matrix: the centred-difference operator in $\xi$-space, chain-ruled by $d\xi/dr$. It gives start values and diagnostics; the RHS takes the same difference directly from the staggered values.
+- `d_dr_at_basic_nodes` matrix: the centred-difference operator in $\xi$-space, chain-ruled by $d\xi/dr$. It gives start values and diagnostics; the RHS takes the same difference at the interior nodes directly from the staggered values. At the 2 end nodes the matrix extrapolates, and the RHS copies the gradient of the nearest interior node.
 - `quantity_at_basic_nodes` and `quantity_at_staggered_nodes` matrices: linear interpolation between the two grids.
 - `volume_average` operator: cell-volume-weighted reduction.
 - The per-node `dxidr` array used by the gradient operator.

@@ -50,7 +50,7 @@ Install the test extras:
 pip install -e ".[test]"
 ```
 
-The standard installation includes CVODE. SPIDER-format EOS tables are also required for a subset of tests; if `FWL_DATA` is unset or the expected files are missing, those tests skip cleanly. For guidance on *writing* new tests see [How to build tests](../How-to/build_tests.md).
+The standard installation includes CVODE. SPIDER-format EOS tables are also required for a subset of tests; without them those tests skip cleanly ([where the loaders look](#shared_eos)). For guidance on *writing* new tests see [How to build tests](../How-to/build_tests.md).
 
 ## Other run patterns
 

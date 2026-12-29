@@ -30,9 +30,9 @@ The check of the start profile (`near_liq`, `near_sol`, `in_mushy` and `below_so
 
 ## Picking a value
 
-`0.05` is a useful upper bound for 1 $M_\oplus$ runs: large enough that the cap fires only on fast transitions, small enough that one CVODE call corresponds to a manageable physical state change. Tighten to `0.01` or `0.001` only if the first few snapshots show melt-fraction oscillations that suggest mushy-zone overshoot.
+`0.05` is a useful value to study a call that oversteps the rheological transition of a 1 $M_\oplus$ planet: one CVODE call then holds a manageable change of the state. At a normal freezing front it cuts the coupled step into many small ones. Tighten to `0.01` or `0.001` only if the first few snapshots show melt-fraction oscillations that suggest mushy-zone overshoot.
 
-`0.0` (disabled) is appropriate for static-Zalmoxis diagnostics where the structure is held fixed and the integrator's native step control is sufficient, or for runs where you specifically want to characterise the unconstrained step distribution.
+Leave the cap off for standard runs, for static-Zalmoxis diagnostics where the structure is held fixed and the integrator's native step control is sufficient, or for runs where you specifically want to characterise the unconstrained step distribution.
 
 ## Diagnostic logging
 

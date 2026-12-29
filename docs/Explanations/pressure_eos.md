@@ -136,7 +136,7 @@ At each structure update, `_validate_eos_radius_range` (in `solver/entropy_solve
 
 ## Mass coordinates
 
-When `mesh.mass_coordinates = true` the basic-node radii are spaced uniformly in mass coordinate $\xi$ rather than radius $r$.
+When `mesh.mass_coordinates = true` the mesh places the basic nodes in mass coordinate $\xi$ rather than radius $r$: with equal $\xi$ spacing where neither end is refined, and with a finer CMB end by default ([mesh refinement](mesh_refinement.md)).
 The mass coordinate has units of length and follows SPIDER,
 
 $$
@@ -153,10 +153,10 @@ $$
 
 Both agree to $10^{-10}$ at the compression of the Earth. When the density hardly changes with depth, $\beta$ is small and the terms of the antiderivative cancel to round-off; the quadrature keeps its digits. The mass of a cell is the same quadrature over that cell alone.
 
-For uniformly spaced $\xi$, the corresponding $r$ values are found by inverting $m(r)$ via `scipy.optimize.brentq`, bracketed between the surface and CMB.
+The $r$ values of the nodes in $\xi$ are found by inverting $m(r)$ via `scipy.optimize.brentq`, bracketed between the surface and CMB.
 brentq is preferred over Newton because $m(r)$ is strictly monotonic and the bracketed root is guaranteed.
 
-For the user-defined path (`eos_method = 2`) the cumulative mass is built from the supplied $\rho(r)$ via `cumulative_trapezoid`, then PCHIP-interpolated; the same brentq inversion gives uniformly $\xi$-spaced radii. This mass only places the nodes. The mass of a cell is the exact integral between its faces.
+For the user-defined path (`eos_method = 2`) the cumulative mass is built from the supplied $\rho(r)$ via `cumulative_trapezoid`, then PCHIP-interpolated; the same brentq inversion gives the radii. This mass only places the nodes. The mass of a cell is the exact integral between its faces.
 
 Each staggered node is at the $\xi$ midpoint of its cell, and its radius comes from the same brentq inversion, bracketed by the two basic nodes of that cell.
 The effective density of a cell is its mass over its volume between the final basic radii. The cell masses must sum to the mantle mass to 0.1 %, otherwise a `ValueError` is raised.
