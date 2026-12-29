@@ -311,6 +311,41 @@ def test_the_ledger_closes_where_the_sweep_acts(eos, centre_end):
 
 
 @pytest.mark.physics_invariant
+def test_the_core_heat_closes_through_first_crystals_at_a_raised_step_limit(eos, monkeypatch):
+    """A mushy mantle raises its step limit at 800, 1,600 and 3,200 yr of a 4,000 yr call, and the
+    core below it reaches its first crystals between the last 2. The part of the call after that
+    event keeps the raised limit and the control of the BDF order. The core heat then closes to
+    2.5e-5 of the CMB heat, and to 1.2e-4 without that control."""
+    from aragog.solver.entropy_solver import EntropySolver
+    from tests.test_step_limit_smoke import _column, _suddenly_cooled
+
+    S, flux, end = _suddenly_cooled(eos, 1e4), 1e4, 4000.0
+    p = _column(eos, S, end, flux).parameters
+    p.energy.use_jax_jacobian = False
+    p.boundary_conditions.inner_boundary_condition = 1
+    p.boundary_conditions.core_bc = 'core_module'
+    p.boundary_conditions.core_module_params = {**FALL, 'p_cmb': 236e9}
+    p.boundary_conditions.normalize()
+    s = EntropySolver(p, entropy_eos=eos)
+    s.initialize()
+    s.set_initial_core_temperature(s.core_snow.path.t_first + 0.0025)
+    s.set_initial_entropy(S)
+    solve, parts = s._solve_cvode, []
+
+    def recorded(**kw):
+        parts.append((kw['max_step'], kw.get('keep_high_order', False)))
+        return solve(**kw)
+
+    monkeypatch.setattr(s, '_solve_cvode', recorded)
+    s.solve()
+    t, names, limits = zip(*s._solution.segments)
+    assert names == ('start', 'rate', 'rate', 'rate') and s.core_snow.roots == ['cross']
+    h = limits[2] / limits[0] * parts[0][0]  # the limit of the segment with the event
+    assert [k for m, k in parts if m == pytest.approx(h)] == [True, True]
+    assert _miss(s.get_state()) < 6e-5
+
+
+@pytest.mark.physics_invariant
 @pytest.mark.parametrize('lid', [False, True], ids=['no_lid', 'lid'])
 def test_a_core_that_turns_keeps_its_lowest_temperature(eos, lid):
     """A core that cools below its first crystals and then warms (its internal heat lies between
