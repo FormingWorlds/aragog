@@ -94,7 +94,7 @@ The initial entropy is not in this table: on the first call it follows from the 
 
 | Key | Meaning |
 |---|---|
-| `T_magma` | Temperature of the top basic node [K], which is never above the top cell in entropy ([Surface boundary conditions](surface_bc.md#the-surface-node-in-modes-1-and-4)); with a live lid and the mush base, a blend with the melt temperature at the lid base (see [Surface lid](surface_lid.md)); with validity masks next to the tables, the [EOS domain check](../How-to/solver-method-tuning.md#lookups-outside-the-valid-window-of-the-tables) warns when the top node reads filled table values |
+| `T_magma` | Temperature of the top basic node [K], which is never above the top cell in entropy ([Surface boundary conditions](surface_bc.md#the-surface-node-in-modes-1-and-4)); with a live lid and the mush base, a blend of the melt temperature at the lid base and this node, which counts at least as hot as the lid base (see [Surface lid](surface_lid.md)); with validity masks next to the tables, the [EOS domain check](../How-to/solver-method-tuning.md#lookups-outside-the-valid-window-of-the-tables) warns when the top node reads filled table values |
 | `Phi_global` | Global melt fraction [0, 1], mass-weighted |
 | `F_int` | Top-of-mantle energy flux [W m$^{-2}$] |
 | `F_radio` | Radiogenic surface-equivalent flux [W m$^{-2}$] |
@@ -110,7 +110,7 @@ Most `hf_row` keys that Aragog produces come from 1 dict. `proteus.interior_ener
 - `M_mantle`, `M_core`, `T_magma`, `Phi_global`, `RF_depth`, `F_int`, `M_mantle_liquid`, `M_mantle_solid`, `Phi_global_vol`, `T_pot`, `T_cmb`, `T_cmb_node`, `E_th_mantle`, `Cp_eff`, `F_radio`, `F_tidal`, `E_state_J`, `E_state_cons_J`, `F_cmb`, `Q_radio_W`, `Q_tidal_W`
 - the columns of the [surface lid](surface_lid.md): `lid_weight`, `lid_weight_max`, `lid_conductance`, `lid_delta`, `lid_delta_on`, `lid_T_surface`, `lid_T_base`, `lid_T_node`, `lid_F_diff`
 - the `step_*` integrals above
-- `boundary_layer_thickness`, which repeats the value of the atmosphere configuration
+- `boundary_layer_thickness`, which repeats the thickness of the surface layer that the atmosphere step left in `hf_row`
 
 With `core_module` or `energy_balance` as the core boundary condition, `run_solver` adds the columns of the core. The wrapper sets `lid_slope_guard` and [`core_density`](#core_density-echo-back) itself. Aragog does not write `T_surf`, which the atmosphere wrapper sets, nor `dt_actual`: `run_solver` returns the new model time, from which PROTEUS takes the achieved step. PROTEUS has no `dilatation` option for Aragog; a configuration that sets `interior_energetics.aragog.dilatation` is refused as an unknown key.
 

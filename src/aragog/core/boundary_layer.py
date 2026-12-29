@@ -17,8 +17,9 @@ Korenaga (2019b)[^cite-miyazaki2019b] switch at their critical melt fraction 0.4
 in the logarithm of ``Ra_crit`` with the melt weight of the two-stage viscosity blend of the
 bottom cell (``1 - visc_solid_weight``), so the law and the viscosity share one rheological
 transition. For a hot core
-under a buoyant layer the law does not contain the width of the bottom cell; the solver
-takes ``T_m``, ``eta_i`` and the melt weight from that cell. Two choices are this module's own, not the papers': a core colder than
+under a buoyant layer the law does not contain the width of the bottom cell. The solver
+takes ``T_m`` from that cell, with eq. 16 or ``'phase'`` also ``eta_i``, and with ``'phase'``
+the melt weight. Two choices are this module's own, not the papers': a core colder than
 the mantle above it (a stably stratified layer) receives heat by conduction across
 the half cell between the CMB and the bottom staggered node, and so does a layer
 that is not buoyant (``alpha <= 0``), where no boundary layer forms. The flux has
@@ -128,9 +129,9 @@ def cmb_boundary_layer_flux(
         Mantle temperature at the CMB [K]: the bottom cell's entropy
         evaluated at the CMB pressure in the solver.
     conductivity, density, heat_capacity, expansivity, viscosity : float
-        Bottom-cell thermal conductivity [W/m/K], density [kg/m^3], heat
-        capacity [J/kg/K], thermal expansivity [1/K] and dynamic viscosity
-        [Pa s]. The thermal diffusivity is ``k / (rho c_p)``; ``c_p`` and the
+        Thermal conductivity [W/m/K], density [kg/m^3], heat capacity [J/kg/K],
+        thermal expansivity [1/K] and dynamic viscosity [Pa s] of the boundary layer,
+        which the solver takes at the mean of ``t_core`` and ``t_mantle``. The thermal diffusivity is ``k / (rho c_p)``; ``c_p`` and the
         expansivity are the material values, without a phase-change contribution.
         The buoyant law needs an expansivity above 0; at 0 or below the layer conducts
         (``q_cond``), a step in the flux. The solver's material expansivity

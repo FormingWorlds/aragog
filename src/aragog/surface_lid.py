@@ -83,7 +83,8 @@ def shape(s: float) -> tuple[float, float, float]:
     Parameters
     ----------
     s : float
-        Shape parameter [-]; ``s > 0`` for a growing lid, ``s < 0`` for a thinning lid.
+        Shape parameter [-]; ``s > 0`` where the crust loses more heat at its surface than it
+        takes up at its base, 0 for the linear profile, ``s < 0`` for the opposite.
 
     Returns
     -------
@@ -452,7 +453,7 @@ def fixed_surface_state(
 def linear_lid_surface(
     delta: float, T_b: float, k: float, emissivity: float, T_eq: float
 ) -> float:
-    """Surface temperature [K] of a steady lid: ``grey(T_s) = k (T_b - T_s) / delta``."""
+    """Surface temperature [K] of a steady lid without heating: ``grey(T_s) = k (T_b - T_s) / delta``."""
     if T_b <= T_eq:
         return T_b
     return brentq(
@@ -549,9 +550,9 @@ def existence_weight(
 ) -> float:
     """Weight [0, 1] of the lid from the quasi-steady crust thickness.
 
-    A crust in steady state carries ``F_b`` by conduction, ``delta_eq = k (T_b - T_s) / F_b``,
-    with ``grey(T_s) = F_b``, or ``T_s = T_surf`` [K] at a fixed surface temperature. The lid
-    acts where ``delta_eq`` exceeds ``delta_on``:
+    Without internal heating, a crust in steady state carries ``F_b`` by conduction,
+    ``delta_eq = k (T_b - T_s) / F_b``, with ``grey(T_s) = F_b``, or ``T_s = T_surf`` [K] at
+    a fixed surface temperature. The lid acts where ``delta_eq`` exceeds ``delta_on``:
     ``w = (1 + tanh(log10(delta_eq / delta_on) / LID_EXIST_WIDTH)) / 2``, set to 0 below
     ``LID_WEIGHT_FLOOR``. A fluid that delivers over the grey flux at ``T_b``, or a base not
     hotter than ``T_surf``, carries no lid.
