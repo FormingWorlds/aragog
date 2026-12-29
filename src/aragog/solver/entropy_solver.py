@@ -6196,7 +6196,10 @@ class EntropySolver:
             When an accepted state violates a strict table limit or the rheology invariant.
         ValueError
             When the JAX CVODE factory disagrees with the initialised onset law or CMB
-            rule, or uses a prescribed CMB flux with energy_balance.
+            rule, or uses a prescribed CMB flux with energy_balance. With falling crystals, also
+            as an error class of ``aragog.core.iron_snow``: the core heat of the call does not
+            close, or the core reaches no valid state. The solver then holds the solution and
+            the crystal state of the call start.
         CMBLedgerMissError
             When the call misses the ledger at an rtol below 10 times the repeat rtol, or its
             repeat is not kept.

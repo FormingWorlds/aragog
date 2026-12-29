@@ -847,18 +847,21 @@ def _turning_core(monkeypatch, turn):
     return solver, roots, seen
 
 
+@pytest.mark.parametrize('row', [0, 2])
 @pytest.mark.parametrize('turn', [0.24, 0.25, 0.26])
 @pytest.mark.skipif(not cvode.available(), reason='sundials4py is not installed')
-def test_a_step_cap_ends_a_call_at_a_crystal_event(monkeypatch, turn):
+def test_a_step_cap_ends_a_call_at_a_crystal_event(monkeypatch, turn, row):
     """``dy/dt = 1`` with a step cap at ``y = 0.25``, in a core that cools below its lowest
     temperature until it turns at ``turn``. The call goes on from the turn and ends at the cap,
-    also when both roots fall on 1 time. A call that goes on there ends at 1, 4 times the cap."""
+    also when both roots fall on 1 time. A call that goes on there ends at 1, 4 times the cap.
+    ``row`` is the component of the cap: a segment of a rate-cap call has several."""
 
     def cap(t, y, g):
-        g[0] = 0.25 - y[0]
+        g[:] = 1.0
+        g[row] = 0.25 - y[0]
         return 0
 
-    cap = SimpleNamespace(evaluate=cap, n_roots=1, binding_cap='phi', cap=0.25, phi0=0.0)
+    cap = SimpleNamespace(evaluate=cap, n_roots=3, binding_cap='phi', cap=0.25, phi0=0.0)
     solver, roots, seen = _turning_core(monkeypatch, turn)
     out = solver._solve_cvode(
         start_time=0.0,
@@ -880,8 +883,9 @@ def test_a_step_cap_ends_a_call_at_a_crystal_event(monkeypatch, turn):
 @pytest.mark.skipif(not cvode.available(), reason='sundials4py is not installed')
 def test_a_call_keeps_its_settings_after_a_crystal_event(monkeypatch):
     """The part after a crystal event gets every argument of ``_solve_cvode`` as the call had it;
-    only its span, start state, outputs and ``join`` are its own. An argument that the restart
-    leaves out takes its default there, and nothing in the result shows it."""
+    only its span, start state, outputs and ``join`` are its own: it writes the later outputs of
+    the call, and the event once. An argument that the restart leaves out takes its default
+    there, and nothing in the result shows it."""
     from aragog.solver.entropy_solver import EntropySolver
 
     solver, roots, seen = _turning_core(monkeypatch, 0.25)
@@ -912,8 +916,10 @@ def test_a_call_keeps_its_settings_after_a_crystal_event(monkeypatch):
         keep_high_order=True,
         temperature_scale=250.0,
     )
-    out = solver._solve_cvode(start_time=0.0, end_time=1.0, y0=np.array([0.0, 5.0]), **call)
-    assert seen == ['turn'] and len(parts) == 2 and out.t[-1] == 1.0
+    span = dict(start_time=0.0, end_time=1.0, tspan=np.array([0.0, 0.1, 0.6, 1.0]))
+    out = solver._solve_cvode(y0=np.array([0.0, 5.0]), **span, **call)
+    assert seen == ['turn'] and len(parts) == 2 and parts[1].get('join') is True
+    np.testing.assert_allclose(out.t, [0.0, 0.1, 0.25, 0.6, 1.0], rtol=0.0, atol=1e-9)
     own = {'start_time', 'end_time', 'y0', 'tspan', 'join'}
     names = set(inspect.signature(solve).parameters) - {'self'}
     assert set(call) == names - own, 'name the new argument here and in _snow_join'
