@@ -47,6 +47,7 @@ from aragog import lid_balance as _balance
 from aragog import surface_lid as _lid
 from aragog.config.boundary import (
     _is_real,
+    check_atmosphere_reference,
     check_lid_mush_base,
     check_lid_surface,
     check_subgrid_lid,
@@ -3148,22 +3149,11 @@ class EntropySolver:
         values = open_part_of(self.evaluator.boundary_conditions._settings)
         if values[0] is None:
             return None
+        check_atmosphere_reference(values[1], self._lid_held_surface())
         return tuple(float(v) for v in values)
 
-    def _lid_open_flux(self, w: float, F_atm: float, T_b: float) -> float | None:
-        """Open part per total area [W/m^2] at the lid weight ``w`` of this state, from the
-        open-part fields, the flux value ``F_atm`` [W/m^2] and the top basic node held at least
-        at the lid base ``T_b`` [K] (:func:`aragog.surface_lid.open_part_total`); None without
-        the fields."""
-        part = self._lid_open_part()
-        if part is None:
-            return None
-        T_node = float(np.asarray(self.state.phase_basic.temperature()).ravel()[-1])
-        return _lid.open_part_total(w, F_atm, *part, max(T_node, T_b) - self._lid_open_T_m0())
-
     def _set_lid_open_reference(self, y: npt.ArrayLike) -> None:
-        """Set ``T_m0``, the ``T_m`` of the call start state ``y``, through the state update of
-        the right-hand side, so that the open part starts the call at its flux value."""
+        """Record the initial melt temperature [K] at the surface for diagnostics."""
         S = self._stag_entropy(np.asarray(y, dtype=float))
         self.state.update(S, float(self.parameters.solver.start_time))
         ph = self.state.phase_staggered
@@ -3839,7 +3829,9 @@ class EntropySolver:
         ev, V, A = self._lid_last, float(self._volume_flat[-1]), self._lid_area
         E = ev.E * cap / ev.delta
         if ev.surf.clipped == 0:
-            E = cap * self._lid_hv.profile_heat(ev.surf.s, ev.surf.T_s, ev.T_b, cap / ev.delta)
+            E = cap * self._lid_hv.profile_heat(
+                ev.surf.s, ev.surf.profile_top, ev.T_b, cap / ev.delta
+            )
         rest = (V - A * ev.delta) * ev.H_f + A * (ev.E - E)
         y[self._n_stag - 1] = self._lid_S_of_heat(V - A * cap, rest)
         y[-2:] = cap, E
@@ -4043,17 +4035,8 @@ class EntropySolver:
         )
 
     def _lid_open_T_m0(self) -> float:
-        """The start reference ``T_m0`` of the open part, for the NumPy right-hand side and the JAX
-        parameters; 0 without the open-part fields. The fields without a reference raise."""
-        T_m0 = getattr(self, '_lid_T_m0', None)
-        if T_m0 is None:
-            if self._lid_open_part() is not None:
-                raise RuntimeError(
-                    'the open-part fields are set but the open part has no start reference '
-                    'T_m0: solve() sets it from the start state'
-                )
-            return 0.0
-        return float(T_m0)
+        """Initial melt temperature [K], or zero before the solver records the state."""
+        return float(getattr(self, '_lid_T_m0', None) or 0.0)
 
     def _lid_floor_integral(self) -> tuple:
         """The Kirchhoff integral ``Phi(S)`` [W/m] of the eddy-diffusivity floor at the
@@ -4230,10 +4213,10 @@ class EntropySolver:
                 'thickness until the cell melts again',
             )
         T_knot = self._lid_hv.first_knot
-        if ev.surf.T_s < T_knot:
+        if ev.surf.profile_top < T_knot:
             self._warn_once(
                 'lid_table_floor',
-                f'sub-grid lid: surface temperature {ev.surf.T_s:.6g} K below the first knot '
+                f'sub-grid lid: profile temperature {ev.surf.profile_top:.6g} K below the first knot '
                 f'{T_knot:.6g} K of the lid heat table at t={time_yr:.6e} yr; the heat content '
                 'continues with the slope at that knot',
             )
@@ -4454,14 +4437,14 @@ class EntropySolver:
         floor, k, T_b = _lid.LID_DELTA_FLOOR, self._lid_k, base['T_b']
         part = self._lid_open_part()
         surface = None
-        if part is not None and self._lid_held_surface() is not None:
+        if part is not None:
             _, slope, skin, _ = part
             node = float(np.ravel(self.state.phase_basic.temperature())[-1])
             law = _balance.SurfaceLaw(
                 F_grid,
                 slope,
                 skin,
-                T_b - self._lid_held_surface(),
+                T_b - (self._lid_held_surface() or T_b),
                 max(node - T_b, 0.0),
                 F_b,
                 g if self._lid_mush else 1.0,
@@ -4496,7 +4479,7 @@ class EntropySolver:
         if surface is None:
             if self._lid_mush:
                 w = 1.0 - g * (1.0 - w)
-            F_open = self._lid_open_flux(w, F_grid, T_b)
+            F_open = None
         else:
             F_open = surface.open
         heating = top(self.state.heating)
@@ -4528,7 +4511,7 @@ class EntropySolver:
             surface=surface,
             surf=surf,
             F_b=F_b,
-            m_lid=delta * self._lid_hv.profile_density(surf.s, surf.T_s, base['T_b']),
+            m_lid=delta * self._lid_hv.profile_density(surf.s, surf.profile_top, base['T_b']),
             H_b=H_b,
             H_f=H_f,
             S_f=float(entropy[-1]),

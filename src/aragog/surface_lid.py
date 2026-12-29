@@ -284,6 +284,8 @@ class LidSurface:
         profile (``s`` at its upper bound), -1 when it is too low (``s`` at its lower bound).
     T_m : float
         Mean temperature of the profile [K].
+    T_profile : float or None
+        Top of the heat profile [K] if its minimum drop applies, else use T_s.
     """
 
     T_s: float
@@ -292,6 +294,12 @@ class LidSurface:
     s: float
     clipped: int
     T_m: float
+    T_profile: float | None = None
+
+    @property
+    def profile_top(self) -> float:
+        """Temperature [K] at the top of the profile for heat and mass integrals."""
+        return self.T_s if self.T_profile is None else self.T_profile
 
 
 def _surface(s: float, T_s: float, T_b: float, k: float, d: float, clipped: int) -> LidSurface:
@@ -657,27 +665,12 @@ def open_conductance(w: float, Fp: float, G: float, Gl: float) -> float:
 
     In the linear call balance ``F_atm(T_s) = w G_l (T_b - T_s) + (1 - w) G (T_m - T_s)``,
     with ``F'`` the growth of the atmosphere flux per K of surface warming, a rise ``dT_m``
-    of the melt temperature changes ``F_atm`` by ``(1 - w) G_eff dT_m``. The lid part is
-    held at its start flux ``L`` through the call, so the open part takes all of that change:
-    the split between lid and fluid rests on this premise. ``Fp``, ``G`` and ``Gl`` in W/m^2/K.
+    of the melt temperature changes ``F_atm`` by ``(1 - w) G_eff dT_m``. The derivative holds both conductances and the cover fixed.
+    ``Fp``, ``G`` and ``Gl`` in W/m^2/K.
     """
     if Fp == 0.0:
         return 0.0
     return G * Fp / (Fp + w * Gl + (1.0 - w) * G)
-
-
-def open_part_total(
-    w: float, F_atm: float, L: float, Fp: float, G: float, Gl: float, dT_m: float
-) -> float:
-    """Open part of the surface loss per total area [W/m^2] at the lid weight ``w``.
-
-    ``A_open = F_atm - w L + (1 - w) G_eff(w) dT_m``, with ``F_atm`` the atmosphere flux of
-    the call [W/m^2] (total area), ``L`` the lid flux of the call balance [W/m^2], ``G_eff``
-    :func:`open_conductance` and ``dT_m = T_m - T_m0`` [K] the rise of
-    ``T_m = max(T_node, T_b)`` since the call start. The product form has no division by
-    ``1 - w``, so ``A_open`` is finite and continuous at ``w = 1``, where it is ``F_atm - L``.
-    """
-    return F_atm - w * L + (1.0 - w) * open_conductance(w, Fp, G, Gl) * dT_m
 
 
 @dataclass(frozen=True)
@@ -746,7 +739,7 @@ def lid_rates(
     heating : float
         Internal heating per mass [W/kg] of the top cell, applied to the lid mass.
     F_open_total : float or None
-        Open part of the surface loss per total area [W/m^2] (:func:`open_part_total`):
+        Open part of the surface loss per total area [W/m^2]:
         ``F_top = w F_s + F_open_total``. None: ``F_top = w F_s + (1 - w) F_grid``.
     front : float
         Factor [0, 1] of the rate: 0 over a solid cell, which has no front to move.
@@ -759,10 +752,10 @@ def lid_rates(
         dh = max(dh, dh_melt)
     r, stop = stefan_rate(surf.q_b, F_b, rho, dh, delta, h_top, delta_lo)
     r *= front
-    E_ph = delta_lo * hv.profile_heat(0.0, surf.T_s, T_b)
+    E_ph = delta_lo * hv.profile_heat(0.0, surf.profile_top, T_b)
     relax = (1.0 - w) / LID_TAU_HIDDEN
     ddelta = w * r - relax * (delta - delta_lo)
-    H_lid = heating * delta * hv.profile_density(surf.s, surf.T_s, T_b)
+    H_lid = heating * delta * hv.profile_density(surf.s, surf.profile_top, T_b)
     dE = w * (surf.q_b - surf.F_s + H_b * r) - relax * (E_lid - E_ph) + H_lid
     F_open = (1.0 - w) * F_grid if F_open_total is None else F_open_total
     F_top = w * surf.F_s + F_open

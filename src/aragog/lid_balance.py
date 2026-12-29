@@ -84,15 +84,11 @@ def _extrema(a, b, c, e, xp):
 
 def _hill(x, basal, onset, xp):
     """Steady crust fraction at drop x [K], with the cuts of flux_weight."""
-    if xp is np:
-        if x <= 0.0:
-            return 0.0
-        if basal <= 0.0:
-            return 1.0
-        h = 0.5 * (1.0 + np.tanh(0.5 * _N * np.log(x * onset / basal)))
-        return h if h > LID_WEIGHT_FLOOR else 0.0
     r = xp.where(x > 0.0, x, 1.0) * onset / xp.where(basal > 0.0, basal, 1.0)
-    h = 0.5 * (1.0 + xp.tanh(0.5 * _N * xp.log(r)))
+    # The low-cover tail determines the Stefan rate even for h near zero.
+    z = _N * xp.log(r)
+    small = xp.exp(-xp.abs(z))
+    h = xp.where(z >= 0.0, 1.0, small) / (1.0 + small)
     return xp.where(
         x <= 0.0, 0.0, xp.where(basal <= 0.0, 1.0, xp.where(h > LID_WEIGHT_FLOOR, h, 0.0))
     )
@@ -105,7 +101,7 @@ def _root(residual, lo, hi, xp):
             return lo
         if residual(hi) <= _EPS:
             return hi
-        return brentq(residual, lo, hi, xtol=1.0e-16, rtol=1.0e-15)
+        return brentq(residual, lo, hi, xtol=1.0e-24, rtol=1.0e-15)
     import jax
 
     def bisect(_, bounds):
@@ -115,7 +111,7 @@ def _root(residual, lo, hi, xp):
         lower = residual(mid) < 0.0
         return xp.where(lower, mid, left), xp.where(lower, right, mid)
 
-    left, right = jax.lax.fori_loop(0, 55, bisect, (lo, hi))
+    left, right = jax.lax.fori_loop(0, 80, bisect, (lo, hi))
     root = jax.lax.stop_gradient(0.5 * (left + right))
     r, grad = jax.value_and_grad(residual)(root)
     # Implicit derivative on the stable branch. At the fold use the limiting endpoint.
@@ -190,7 +186,24 @@ def balance(law: SurfaceLaw, gl: float, side: int = 0, seed: float = 0.0, xp=np)
     ):
         raise ValueError('Invalid data for the surface heat balance')
     h, margin, branch = _branch(law, gl, side, seed, xp)
-    w = 1.0 - law.floor * (1.0 - h)
+    w = (1.0 - law.floor) + law.floor * h
+    return at_cover(law, gl, w, margin, branch)
+
+
+def at_cover(law: SurfaceLaw, gl: float, w: float, margin=1.0, branch=0) -> Balance:
+    """Return the common surface temperature drop and fluxes at fixed cover.
+
+    Parameters
+    ----------
+    law : SurfaceLaw
+        Temperatures, supply and atmosphere tangent at this state.
+    gl : float
+        Lid conductance [W/m²/K].
+    w : float
+        Fraction of the surface under the lid.
+    margin, branch
+        Signed margin and branch from the cover equation, if available.
+    """
     skin = (1.0 - w) * law.skin
     d = law.slope + w * gl + skin
     c = law.flux + law.slope * law.offset
@@ -245,7 +258,13 @@ def profile_surface(law, delta, energy, base, k, hv, side, seed):
     f0, f1, m = lid.shape(s)
     basal = result.lid + k * drop * (f1 - f0) / d
     surf = lid.LidSurface(
-        base - result.drop, result.lid, basal, s, clipped, base - (1.0 - m) * drop
+        base - result.drop,
+        result.lid,
+        basal,
+        s,
+        clipped,
+        base - (1.0 - m) * drop,
+        T_profile=base - drop,
     )
     return surf, result
 

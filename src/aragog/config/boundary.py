@@ -177,6 +177,12 @@ def check_surface_temperature(value) -> None:
         raise ValueError(f'surface_temperature must be a finite number > 0, got {value!r}')
 
 
+def check_atmosphere_reference(slope, temperature) -> None:
+    """Require the atmosphere reference [K] for a positive flux slope [W/m²/K]."""
+    if slope is not None and slope > 0 and temperature is None:
+        raise ValueError('A positive open_surface_slope requires surface_temperature')
+
+
 def check_lid_surface(
     outer_boundary_condition,
     lid_mush_base,
@@ -191,6 +197,7 @@ def check_lid_surface(
     check_lid_surface_flux_cap(cap, outer_boundary_condition, lid_mush_base, T_held)
     check_lid_surface_flux_slope(slope, cap)
     check_open_part(open_part, outer_boundary_condition, lid_mush_base)
+    check_atmosphere_reference(open_part[1], T_held)
 
 
 def check_subgrid_lid(
@@ -361,21 +368,18 @@ class BoundaryConfig:
         surface temperature. Above the cap the lid then carries ``C + F' (T_s - T_held)``, the flux
         the atmosphere gives at the warmer surface to first order. None or 0: the cap alone.
     open_lid_flux, open_surface_slope, open_skin_conductance, open_lid_conductance : float or None
-        With ``outer_boundary_condition = 4``, ``lid_mush_base`` and a live lid, set together:
-        the lid flux ``L`` of the call balance [W/m^2] (any sign), the slope ``F'`` of the
-        atmosphere flux with the surface temperature [W/m^2/K] (>= 0), the skin conductance
-        ``G`` [W/m^2/K] (> 0) and the lid conductance ``G_l`` [W/m^2/K] (>= 0). At the lid
-        weight ``w`` of each evaluation the open part, per total area, is
-        ``F_atm - w L + (1 - w) G_eff(w) (T_m - T_m0)`` with
-        ``G_eff(w) = G F' / (F' + w G_l + (1 - w) G)``, ``F_atm`` the flux value,
-        ``T_m = max(T_node, T_b)`` the top basic node held at least at the lid base and
-        ``T_m0`` its value at the call start (``aragog.surface_lid.open_part_total``). All
-        None: the open part carries ``(1 - w)`` times the flux value.
+        Set all four fields together for a flux boundary with a mush base. The row
+        gives the lid flux [W/m²], the atmosphere slope [W/m²/K], the skin conductance
+        [W/m²/K] and the lid conductance [W/m²/K]. The slope and lid conductance are
+        nonnegative. The skin conductance is positive. Each evaluation computes the
+        current lid flux and conductance from its profile. The exposed melt supplies
+        ``(1 - w) G (max(T_node, T_b) - T_s)`` per total area at the common surface
+        temperature. Without these fields its share is ``(1 - w)`` times the flux value.
     surface_temperature : float or None
-        Surface temperature [K] of the planet, held through a call; the caller sets it between
-        calls. With ``outer_boundary_condition = 4`` and ``lid_mush_base`` the lid is held at
-        it: the lid loses heat by conduction to this surface, and the flux value of the
-        boundary holds only for the part ``1 - w``. ``core_bc = 'core_module'`` takes the contrast across the shell of Thiriet et
+        Reference temperature [K] for the atmosphere flux. A positive slope requires
+        this temperature. Without the four fields a mush lid under a flux boundary
+        conducts to this temperature when given.
+        ``core_bc = 'core_module'`` takes the contrast across the shell of Thiriet et
         al. (2019) eq. 3 from the core to this surface, in any outer boundary mode except 5,
         which has its own surface temperature. None: the top cell's temperature stands in.
     """

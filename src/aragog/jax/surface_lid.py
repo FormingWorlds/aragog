@@ -385,12 +385,6 @@ def open_conductance(w, Fp, G, Gl):
     return jnp.where(on, G * Fp / jnp.where(on, Fp + w * Gl + (1.0 - w) * G, 1.0), 0.0)
 
 
-def open_part_total(w, F_atm, L, Fp, G, Gl, dT_m):
-    """``A_open = F_atm - w L + (1 - w) G_eff(w) dT_m`` [W/m^2] per total area, as
-    :func:`aragog.surface_lid.open_part_total`; no division by ``1 - w``."""
-    return F_atm - w * L + (1.0 - w) * open_conductance(w, Fp, G, Gl) * dT_m
-
-
 def lid_rates(
     *,
     delta,
@@ -631,7 +625,7 @@ def lid_top(
         jnp.maximum(jnp.maximum(q_conv, F_in), 0.0),
     )
     g = jnp.where(mush, floor_weight(S_f, lp.S_sol), 1.0)
-    shared = (lp.open_on > 0.5) & (lp.held > 0.5)
+    shared = lp.open_on > 0.5
 
     def common():
         """Surface under the atmosphere tangent."""
@@ -683,17 +677,16 @@ def lid_top(
             existence_weight(F_b, base['T_b'], lp.k, lp.emissivity, lp.T_eq, lp.delta_on),
         )
         w = jnp.where(mush, 1.0 - floor_weight(S_f, lp.S_sol) * (1.0 - w), w)
-        dT_m = 0.0 if T_node is None else jnp.maximum(T_node, base['T_b']) - lp.open_T_m0
-        A_open = open_part_total(w, F_grid, lp.open_L, lp.open_Fp, lp.open_G, lp.open_Gl, dT_m)
-        op = jnp.where(lp.open_on > 0.5, A_open, (1.0 - w) * F_grid)
+        op = (1.0 - w) * F_grid
         return surf, w, op, w * surf[1] + op
 
     surf, w, op, net = jax.lax.cond(shared, common, prescribed)
+    profile_top = jnp.where(shared, jnp.minimum(surf[0], base['T_b'] - LID_DT_MIN), surf[0])
     H_b = enthalpy_H(lp.hs, base['S_b'])
     ddelta, dE, F_top, F_fluid, *_ = lid_rates(
         delta=delta,
         E_lid=E,
-        surf=surf,
+        surf=(profile_top, *surf[1:]),
         F_b=F_b,
         F_grid=F_grid,
         w=w,
@@ -709,7 +702,7 @@ def lid_top(
         front=jnp.where(mush, 1.0 - solid_weight(S_f - lp.S_sol, jnp), 1.0),
         dh_melt=lp.dh_melt,
     )
-    m_lid = delta * profile_density(lp.e, surf[3], surf[0], base['T_b'])
+    m_lid = delta * profile_density(lp.e, surf[3], profile_top, base['T_b'])
     ledger = (H_f, m_lid)
     if check:
         bad = flux_error(
