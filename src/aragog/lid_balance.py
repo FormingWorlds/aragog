@@ -13,6 +13,10 @@ _N = 2.0 / (np.log(10.0) * LID_EXIST_WIDTH)
 _EPS = 64.0 * np.finfo(float).eps
 
 
+class LidFluxError(RuntimeError):
+    """An accepted state violates the surface heat balance."""
+
+
 class SurfaceLaw(NamedTuple):
     """Data for one evaluation of the surface.
 

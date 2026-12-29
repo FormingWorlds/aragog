@@ -31,6 +31,7 @@ import numpy.typing as npt
 from scipy.constants import Julian_year as SECS_PER_YEAR
 
 from aragog import surface_lid as _lid
+from aragog.lid_balance import LidFluxError
 
 if TYPE_CHECKING:
     from aragog.solver.entropy_solver import EntropySolver
@@ -814,6 +815,8 @@ class EnergyQuadrature:
                 )
             if not np.isfinite(P).all():
                 raise ValueError('Batch step powers returned non-finite values (NaN or Inf)')
+        except LidFluxError:
+            raise
         except Exception as exc:
             s._warn_once(
                 'batch_powers_failed',

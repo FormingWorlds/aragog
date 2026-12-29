@@ -254,40 +254,12 @@ def test_jax_uses_the_same_closed_surface(column, weight, depth):
     """The JAX column loses no energy through exposed melt after closure."""
     jax = pytest.importorskip('jax')
     from aragog.jax import surface_lid as jl
-    from tests.conftest import entropy_eos_jax
 
     s, y = _at_cover(column, weight, depth)
     y[:-2] = s._lid_S_sol + 1.0
     s._dSdt_single(0.0, y)
     ev = s._lid_last
-    ph = s.state.phase_staggered
-
-    def top(field):
-        """Value in the cell or node at the top."""
-        return float(np.ravel(field)[-1])
-
-    props = dict(
-        T=top(ph.temperature()),
-        rho=top(ph.density()),
-        cp=top(ph.heat_capacity()),
-        k=top(ph.thermal_conductivity()),
-        alpha=top(ph.thermal_expansivity()),
-        g=top(ph.gravitational_acceleration()),
-        eta=top(ph.viscosity()),
-        phi=top(ph.melt_fraction()),
-    )
-    args = (
-        s.jax_lid_params(),
-        entropy_eos_jax(EOS_DIR),
-        y[-2:],
-        float(y[-3]),
-        props,
-        float(s.state._heat_flux[-2]),
-        F,
-        ev.T_b,
-        top(s.state.heating),
-        top(s.state.phase_basic.temperature()),
-    )
+    args = _top_args(s, y)
     loss, fluid, _, speed, heat, _, cover = jax.jit(jl.lid_top)(*args)
     assert float(cover) == 1.0
     expected = ev.surf.q_b - (ev.H_f - ev.H_b) * float(speed)
@@ -332,3 +304,148 @@ def test_jax_derivative_matches_perturbations_on_both_branches():
             ]
         )
         np.testing.assert_allclose(derivative(point, side), diff, rtol=5.0e-5, atol=5.0e-8)
+
+
+@pytest.mark.smoke
+@pytest.mark.physics_invariant
+@needs_eos
+def test_jax_ledger_checks_interior_nodes_of_the_batch(column):
+    """The batch applies the same area balance at partial and complete cover."""
+    pytest.importorskip('jax')
+    from aragog.jax.solver import StepPowersAux
+    from tests.test_subgrid_lid_jax_rhs import _factory_rhs
+
+    s, y = _at_cover(column, 1.0e-6, 0.04)
+    rhs, _, _ = _factory_rhs(s, s.jax_lid_params())
+    states = np.stack((y, y, y), axis=1)
+    states[:-2, 1] = s._lid_S_sol + 1.0
+    areas = 4.0 * np.pi * s._r_basic_flat[[-1, 0]] ** 2
+    params = StepPowersAux(A_int=areas[0], A_cmb=areas[1])
+    powers = rhs.step_powers(np.arange(3.0), states, params)
+    assert powers.shape == (3, 7)
+    want = np.array([s._step_powers(float(i), state) for i, state in enumerate(states.T)])
+    np.testing.assert_allclose(powers[:, :6], want[:, :6], rtol=1.0e-10, atol=1.0e-300)
+    assert abs(powers[0, 0] - powers[1, 0]) > 1.0e-4 * F * areas[0]
+    assert np.all(np.abs(powers[:, 6]) < 1.0e-12 * np.max(np.abs(powers[:, :6]), axis=1))
+
+
+@pytest.mark.unit
+def test_batch_heat_failure_cannot_select_the_scalar_fallback():
+    """A local heat error must reach the caller even when the scalar code can run."""
+    from types import SimpleNamespace
+
+    from aragog.lid_balance import LidFluxError
+    from aragog.solver.energy_stream import EnergyQuadrature
+
+    def reject(t, y):
+        """Refuse one interior node."""
+        raise LidFluxError('Lid heat balance failed at t=1 yr')
+
+    batch = SimpleNamespace(s=SimpleNamespace(_step_powers_batch=reject))
+    with pytest.raises(LidFluxError, match='t=1 yr'):
+        EnergyQuadrature._batch_powers(batch, np.arange(3.0), np.zeros((2, 3)), 0)
+
+
+def _top_args(s, y):
+    """Inputs to the compiled lid using the properties of the current NumPy state."""
+    from tests.conftest import entropy_eos_jax
+
+    ev = s._lid_last
+    ph = s.state.phase_staggered
+
+    def top(field):
+        """Value in the cell or node at the top."""
+        return float(np.ravel(field)[-1])
+
+    props = dict(
+        T=top(ph.temperature()),
+        rho=top(ph.density()),
+        cp=top(ph.heat_capacity()),
+        k=top(ph.thermal_conductivity()),
+        alpha=top(ph.thermal_expansivity()),
+        g=top(ph.gravitational_acceleration()),
+        eta=top(ph.viscosity()),
+        phi=top(ph.melt_fraction()),
+    )
+    return (
+        s.jax_lid_params(),
+        entropy_eos_jax(EOS_DIR),
+        y[-2:],
+        float(y[-3]),
+        props,
+        float(s.state._heat_flux[-2]),
+        F,
+        ev.T_b,
+        top(s.state.heating),
+        top(s.state.phase_basic.temperature()),
+    )
+
+
+@pytest.mark.smoke
+@pytest.mark.physics_invariant
+@needs_eos
+def test_jax_ledger_refuses_a_spurious_open_flux(column, monkeypatch):
+    """Add the imbalance of the initial fluxes at full cover."""
+    jax = pytest.importorskip('jax')
+    from aragog.jax import surface_lid as jl
+
+    s, y = _at_cover(column, 1.0e-6, 0.04)
+    y[:-2] = s._lid_S_sol + 1.0
+    s._dSdt_single(0.0, y)
+    args = _top_args(s, y)
+    original = jl.lid_rates
+    leak = F - s._lid_open_part()[0]
+    assert leak > 0.9
+
+    def perturb(**kwargs):
+        """Apply the wrong flux split to a closed surface."""
+        kwargs['F_open_total'] += leak
+        return original(**kwargs)
+
+    def evaluate(*values):
+        """Read the flag from the same ledger as the compiled batch."""
+        return jl.lid_top(*values, check=True)
+
+    clean = jax.jit(evaluate)(*args)
+    assert not bool(clean[5][2])
+    monkeypatch.setattr(jl, 'lid_rates', perturb)
+    bad = jax.jit(lambda *values: evaluate(*values))(*args)
+    assert float(bad[1] - clean[1]) == pytest.approx(leak)
+    assert bool(bad[5][2])
+
+
+@pytest.mark.smoke
+@pytest.mark.physics_invariant
+@needs_eos
+def test_profile_derivative_includes_the_heat_constraint(column):
+    """Vary the stored heat at full cover beyond the minimum temperature drop."""
+    jax = pytest.importorskip('jax')
+    from aragog.jax import surface_lid as jl
+    from aragog.lid_balance import SurfaceLaw, profile_surface
+
+    s, y = _at_cover(column, 1.0e-6, 0.04)
+    base = s._lid_T_sol
+    d = 10.0
+    law = SurfaceLaw(F, P, G, F / G, 0.0, 0.0, 0.0, G)
+    lp = s.jax_lid_params()
+    energy = d * s._lid_hv.profile_heat(0.0, base - (F + P * F / G) / (P + 4.0 / d), base)
+
+    def state(E):
+        """Net loss [W/m²] from NumPy at energy E [J/m²]."""
+        surf, out = profile_surface(law, d, E, base, 4.0, s._lid_hv, 0, 0.0)
+        assert surf.clipped == 0 and out.drop > 1.0
+        assert s._lid_hv.profile_heat(surf.s, surf.T_s, base) == pytest.approx(
+            E / d, rel=1.0e-10
+        )
+        return out.net
+
+    def traced(E):
+        """Net loss [W/m²] from JAX at energy E [J/m²]."""
+        return jl._balance_surface(lp, law, d, E, base)[-1]
+
+    eps = 1.0e-4 * d * float(s._lid_hv.H(base) - s._lid_hv.H(base - 1.0))
+    finite = (state(energy + eps) - state(energy - eps)) / (2.0 * eps)
+    net, deriv = jax.jit(jax.value_and_grad(traced))(energy)
+    assert float(net) == pytest.approx(state(energy), abs=1.0e-9)
+    assert abs(finite) > 1.0e-12
+    assert float(deriv) == pytest.approx(finite, rel=1.0e-5, abs=1.0e-16)

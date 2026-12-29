@@ -441,7 +441,7 @@ def _powers_program(core_bc_mode, use_radio, t_chunk, Y_chunk, data, aux, consts
 
     def _eval_node(t_phys, y_phys):
         args_tuple = _args_from_data(data, phase_params, eos_jax, use_radio, budget)
-        return js.step_powers(t_phys, y_phys, args_tuple, core_bc_mode, aux)
+        return js.step_powers(t_phys, y_phys, args_tuple, core_bc_mode, aux, check_lid=True)
 
     boundary_params = data[1]
     return _over_states(_eval_node, t_chunk, Y_chunk, lid=boundary_params.lid is not None)
@@ -884,7 +884,15 @@ def build_jax_rhs_and_jacobian(
             def program(t, Y):
                 return powers_program(core_bc_mode, use_radio, t, Y, data, aux, consts)
 
-            return _in_chunks(program, C if lid_params is None else C_LID, t_arr, Y_arr)
+            result = _in_chunks(program, C if lid_params is None else C_LID, t_arr, Y_arr)
+            if lid_params is not None:
+                from aragog.lid_balance import LidFluxError
+
+                bad = np.flatnonzero(result[:, 7] != 0.0)
+                if bad.size:
+                    raise LidFluxError(f'Lid heat balance failed at t={t_arr[bad[0]]:.12g} yr')
+                return result[:, :7]
+            return result
 
         rhs_fn.step_powers = step_powers
 

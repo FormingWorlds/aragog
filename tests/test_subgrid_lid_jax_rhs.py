@@ -965,7 +965,7 @@ def test_a_batch_with_the_lid_holds_no_table_per_state(monkeypatch):
 
         return call
 
-    programs = (*others, plan('powers', powers, (7,)), plan('weight', weight, ()))
+    programs = (*others, plan('powers', powers, (8,)), plan('weight', weight, ()))
     monkeypatch.setattr(cj, '_FORMS', set())
     monkeypatch.setattr(cj, '_programs', lambda: programs)
     s = _lid_solver('energy_balance')

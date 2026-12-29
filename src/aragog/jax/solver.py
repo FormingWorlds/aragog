@@ -531,7 +531,7 @@ def _lid_apply(eos, params, mesh, bc, y_lid, S, phase_stag, heat_flux, flux_out,
         if params.rheology.enabled:  # the creep-law viscosity, as the NumPy staggered phase
             top['eta'] = evaluate_phase(eos, params, mesh.P_stag[-1:], S[-1:]).viscosity[0]
         T_iso = flux_out.T_lid_iso if flux_out.T_lid_iso is not None else jnp.nan
-        F_top, F_fluid, V, ddelta, dE, (H_f, m_lid), w = jl.lid_top(
+        F_top, F_fluid, V, ddelta, dE, (H_f, m_lid, bad), w = jl.lid_top(
             lp,
             eos,
             y_lid,
@@ -542,12 +542,13 @@ def _lid_apply(eos, params, mesh, bc, y_lid, S, phase_stag, heat_flux, flux_out,
             T_iso,
             flux_out.heating[-1],
             T_node=T_node,
+            check=True,
         )
-        return F_top, F_fluid, V, ddelta, dE, H_f, m_lid, w
+        return F_top, F_fluid, V, ddelta, dE, H_f, m_lid, w, bad
 
     def handed_over():
         zero = jnp.zeros_like(F_grid)
-        return F_grid, F_grid, mesh.volume[-1], zero, zero, zero, zero, zero
+        return F_grid, F_grid, mesh.volume[-1], zero, zero, zero, zero, zero, False
 
     F_top, F_fluid, V, *terms = jax.lax.cond(y_lid[0] != 0.0, live, handed_over)
     heat_flux = heat_flux.at[-1].set(F_top)
@@ -869,13 +870,15 @@ def step_powers(
     args: tuple,
     mode: str,
     aux: StepPowersAux,
+    *,
+    check_lid: bool = False,
 ) -> jax.Array:
     """Powers [W] at one solver state for per-call energy integrals.
 
     Calls the mode's parts function once and returns the boundary, source,
     and residual powers in the order of the numpy ``_step_powers``:
     ``[-F_int*A_int, F_cmb*A_cmb, Q_radio, Q_tidal, Q_radio_cons,
-    Q_tidal_cons, residual]``.
+    Q_tidal_cons, residual]``. With ``check_lid`` a lid appends its heat error flag.
 
     Parameters
     ----------
@@ -926,7 +929,10 @@ def step_powers(
     heat_mass = mass * (T_phase / jnp.maximum(T_phase, 1.0))
     rhs = p_int + p_cmb + jnp.dot(heating_radio + heating_static, heat_mass)
 
-    return jnp.array([p_int, p_cmb, Q_radio, Q_tidal, Q_radio, Q_tidal, lhs - rhs])
+    powers = jnp.array([p_int, p_cmb, Q_radio, Q_tidal, Q_radio, Q_tidal, lhs - rhs])
+    if check_lid and parts.lid is not None:
+        return jnp.append(powers, parts.lid[6])
+    return powers
 
 
 def lid_weight(t: float, y: jax.Array, args: tuple, mode: str) -> jax.Array:

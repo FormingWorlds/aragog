@@ -4001,6 +4001,7 @@ class EntropySolver:
             L, Fp, G, Gl = part
             open_kw = dict(open_on=1.0, open_L=L, open_Fp=Fp, open_G=G, open_Gl=Gl)
             open_kw['open_T_m0'] = self._lid_open_T_m0()
+            open_kw.update(side=self._lid_side, seed=self._lid_seed)
         return jl.LidParams(
             e=jl.enthalpy(self._lid_hv, size=LID_TABLE_KNOTS),
             hs=jl.enthalpy(hs),

@@ -11,6 +11,7 @@ from typing import NamedTuple
 import jax
 import jax.numpy as jnp
 
+from aragog.lid_balance import SurfaceLaw, balance, flux_error
 from aragog.surface_lid import (
     _GL16,
     _S_SERIES,
@@ -24,6 +25,7 @@ from aragog.surface_lid import (
     LID_FLOOR_WIDTH,
     LID_SHAPE_MAX,
     LID_SHAPE_MIN,
+    LID_SLOPE_MIN,
     LID_T_S_MIN,
     LID_TAU_HIDDEN,
     LID_WEIGHT_FLOOR,
@@ -487,6 +489,8 @@ class LidParams(NamedTuple):
     open_G: float = 0.0
     open_Gl: float = 0.0
     open_T_m0: float = 0.0
+    side: int = 0
+    seed: float = 0.0
 
 
 def floor_weight(S_f, S_sol):
@@ -541,17 +545,63 @@ def lid_base(lp: LidParams, eos, S_f, T_f, phi_f, T_lid_iso):
     )
 
 
+def _balance_surface(lp, law, delta, energy, base):
+    """JAX profile and surface balance, with implicit derivatives of both roots."""
+    d = jnp.maximum(delta, LID_DELTA_FLOOR)
+    q = energy / d
+
+    def solve(s):
+        """Heat balance at fixed trial shape."""
+        gl = lp.k * jnp.maximum(shape(s)[0], LID_SLOPE_MIN) / d
+        return balance(law, jnp.minimum(gl, law.skin), lp.side, lp.seed, jnp)
+
+    def heat(s):
+        """Heat per volume [J/m³] subject to the atmosphere tangent."""
+        drop = jnp.maximum(LID_DT_MIN, solve(s).drop)
+        return profile_heat(lp.e, s, base - drop, base) - q
+
+    def invert(residual):
+        """Find the shape within the admissible bounds."""
+        lo, hi = jnp.asarray(LID_SHAPE_MIN), jnp.asarray(LID_SHAPE_MAX)
+        rmin, rmax = residual(lo), residual(hi)
+        root = _bracket_root(lambda v: jax.lax.stop_gradient(residual(v)), lo, hi, rmin, rmax)
+        val = _implicit_root(root, residual)
+        flag = jnp.where(rmin >= 0.0, -1, jnp.where(rmax <= 0.0, 1, 0))
+        return jnp.where(flag < 0, lo, jnp.where(flag > 0, hi, val)), flag
+
+    initial = invert(lambda s: profile_heat(lp.e, s, base - LID_DT_MIN, base) - q)
+    s, clipped = jax.lax.cond(
+        solve(initial[0]).drop > LID_DT_MIN, lambda: invert(heat), lambda: initial
+    )
+    result = solve(s)
+    drop = jnp.maximum(LID_DT_MIN, result.drop)
+    f0, f1, m = shape(s)
+    basal = result.lid + lp.k * drop * (f1 - f0) / d
+    surf = (base - result.drop, result.lid, basal, s, clipped, base - (1.0 - m) * drop)
+    return surf, result.w, result.open, result.net
+
+
 def lid_top(
-    lp: LidParams, eos, y_lid, S_f, top: dict, F_in, F_grid, T_lid_iso, heating, T_node=None
+    lp: LidParams,
+    eos,
+    y_lid,
+    S_f,
+    top: dict,
+    F_in,
+    F_grid,
+    T_lid_iso,
+    heating,
+    T_node=None,
+    *,
+    check=False,
 ):
     """The lid at the top cell of one RHS evaluation, as the NumPy ``_lid_evaluate``.
 
     ``top`` holds the top-cell temperature, density, heat capacity, conductivity, expansivity,
     gravity, viscosity and melt fraction. ``F_in`` is the flux into the top cell from below and
-    ``F_grid`` the surface flux of the mesh [W/m^2]. With ``open_on`` above 0.5 the open part
-    is :func:`open_part_total` per total area at the weight ``w`` of this evaluation, with
-    ``dT_m = max(T_node, T_b) - open_T_m0`` (0 without ``T_node``, the top basic node [K]), as
-    the NumPy RHS; else it is ``(1 - w) F_grid``.
+    ``F_grid`` the surface flux of the mesh [W/m^2]. With the surface tangent and a reference
+    temperature, the melt and the lid share a surface in thermal equilibrium. With
+    ``check=True`` the ledger also carries a flag for a failure of the local heat sum.
 
     Returns
     -------
@@ -580,39 +630,66 @@ def lid_top(
         mush_base_flux(lp, S_f, delta, F_in, q_conv),
         jnp.maximum(jnp.maximum(q_conv, F_in), 0.0),
     )
-    surf = surface_state(
-        delta,
-        E,
-        base['T_b'],
-        lp.k,
-        lp.emissivity,
-        lp.T_eq,
-        LID_DELTA_FLOOR,
-        lp.e,
-        lp.flux,
-        F_grid,
-        lp.held,
-        lp.T_held,
-        lp.capped,
-        lp.cap,
-        lp.slope,
-    )
-    w = jnp.where(
-        lp.flux > 0.5,
-        flux_weight(
+    g = jnp.where(mush, floor_weight(S_f, lp.S_sol), 1.0)
+    shared = (lp.open_on > 0.5) & (lp.held > 0.5)
+
+    def common():
+        """Surface under the atmosphere tangent."""
+        node = base['T_b'] if T_node is None else T_node
+        law = SurfaceLaw(
+            F_grid,
+            lp.open_Fp,
+            lp.open_G,
+            base['T_b'] - lp.T_held,
+            jnp.maximum(node - base['T_b'], 0.0),
             F_b,
+            g,
+            lp.k / lp.delta_on,
+        )
+        return _balance_surface(lp, law, delta, E, base['T_b'])
+
+    def prescribed():
+        """Surface with no common temperature constraint."""
+        surf = surface_state(
+            delta,
+            E,
             base['T_b'],
-            jnp.where(lp.held > 0.5, lp.T_held, jnp.where(F_grid > 0.0, surf[0], base['T_b'])),
             lp.k,
             lp.emissivity,
             lp.T_eq,
-            lp.delta_on,
-        ),
-        existence_weight(F_b, base['T_b'], lp.k, lp.emissivity, lp.T_eq, lp.delta_on),
-    )
-    w = jnp.where(mush, 1.0 - floor_weight(S_f, lp.S_sol) * (1.0 - w), w)
-    dT_m = 0.0 if T_node is None else jnp.maximum(T_node, base['T_b']) - lp.open_T_m0
-    A_open = open_part_total(w, F_grid, lp.open_L, lp.open_Fp, lp.open_G, lp.open_Gl, dT_m)
+            LID_DELTA_FLOOR,
+            lp.e,
+            lp.flux,
+            F_grid,
+            lp.held,
+            lp.T_held,
+            lp.capped,
+            lp.cap,
+            lp.slope,
+        )
+        w = jnp.where(
+            lp.flux > 0.5,
+            flux_weight(
+                F_b,
+                base['T_b'],
+                jnp.where(
+                    lp.held > 0.5, lp.T_held, jnp.where(F_grid > 0.0, surf[0], base['T_b'])
+                ),
+                lp.k,
+                lp.emissivity,
+                lp.T_eq,
+                lp.delta_on,
+            ),
+            existence_weight(F_b, base['T_b'], lp.k, lp.emissivity, lp.T_eq, lp.delta_on),
+        )
+        w = jnp.where(mush, 1.0 - floor_weight(S_f, lp.S_sol) * (1.0 - w), w)
+        dT_m = 0.0 if T_node is None else jnp.maximum(T_node, base['T_b']) - lp.open_T_m0
+        A_open = open_part_total(w, F_grid, lp.open_L, lp.open_Fp, lp.open_G, lp.open_Gl, dT_m)
+        op = jnp.where(lp.open_on > 0.5, A_open, (1.0 - w) * F_grid)
+        return surf, w, op, w * surf[1] + op
+
+    surf, w, op, net = jax.lax.cond(shared, common, prescribed)
+    H_b = enthalpy_H(lp.hs, base['S_b'])
     ddelta, dE, F_top, F_fluid, *_ = lid_rates(
         delta=delta,
         E_lid=E,
@@ -623,15 +700,20 @@ def lid_top(
         rho=base['rho'],
         H_f=H_f,
         T_b=base['T_b'],
-        H_b=enthalpy_H(lp.hs, base['S_b']),
+        H_b=H_b,
         e=lp.e,
         h_top=lp.h_top,
         delta_lo=lp.delta_lo,
         heating=heating,
-        F_open_total=jnp.where(lp.open_on > 0.5, A_open, (1.0 - w) * F_grid),
+        F_open_total=op,
         front=jnp.where(mush, 1.0 - solid_weight(S_f - lp.S_sol, jnp), 1.0),
         dh_melt=lp.dh_melt,
     )
     m_lid = delta * profile_density(lp.e, surf[3], surf[0], base['T_b'])
     ledger = (H_f, m_lid)
+    if check:
+        bad = flux_error(
+            w, F_top, F_fluid, surf[2], H_f - H_b, ddelta, net, w * surf[1], op, F_grid, jnp
+        )
+        ledger = (*ledger, shared & (bad | ~(surf[0] > 0.0)))
     return F_top, F_fluid, lp.volume_top - lp.area * delta, ddelta, dE, ledger, w
