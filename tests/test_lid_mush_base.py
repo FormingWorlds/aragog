@@ -2070,6 +2070,30 @@ def test_a_crust_over_rock_loses_the_flux_of_its_surface_condition(flux, want, h
 @pytest.mark.smoke
 @needs_eos
 @pytest.mark.physics_invariant
+def test_three_cells_without_a_lid_sum_the_melt_mass_before_division():
+    """The mass fraction sets the step limit. Normalising each mass first can move the last bit."""
+    from aragog.solver.entropy_solver import EntropySolver
+
+    eos = entropy_eos_copy(EOS_DIR)
+    params = _build(core_bc='quasi_steady', outer_bc=4, inner_bc=2, n_nodes=4, end_time=1e-4)
+    params.energy.convection = False
+    solver = EntropySolver(params, entropy_eos=eos)
+    solver.initialize()
+    solid = np.ravel(eos.solidus_entropy(solver._P_stag_flat))
+    liquid = np.ravel(eos.liquidus_entropy(solver._P_stag_flat))
+    for phi in ([0.1, 0.4, 0.9], [0.75, 0.65, 0.6], [0.5, 0.4, 0.3]):
+        solver.set_initial_entropy(solid + np.array(phi) * (liquid - solid))
+        solver.solve()
+        out = solver.get_state()
+        assert out.status == 0 and out.mass_stag.size == 3
+        assert np.all((out.phi_stag > 0) & (out.phi_stag < 1))
+        expected = np.sum(out.mass_stag * out.phi_stag) / out.mass_stag.sum()
+        assert out.Phi_global.hex() == expected.hex()
+
+
+@pytest.mark.smoke
+@needs_eos
+@pytest.mark.physics_invariant
 def test_the_lid_counts_as_solid_mantle():
     """A molten column under a solid lid of 0.4 top cells: the mass of the lid is solid, the melt
     fraction is the melt below it over the whole mass, and the volume fraction leaves out the
