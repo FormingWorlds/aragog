@@ -523,3 +523,18 @@ def test_flat_tangent_needs_no_atmosphere_temperature(column):
     assert ev.surface is not None
     assert ev.rates.w == 1 and ev.rates.F_top == pytest.approx(F, rel=1e-12)
     assert ev.surface.open == 0.0
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('slope', [0.0, np.nextafter(0.0, 1.0), 30.0])
+def test_config_requires_the_temperature_only_for_a_positive_slope(slope):
+    """The atmosphere flux alone sets the intercept only when its slope vanishes."""
+    from aragog.config.boundary import check_lid_surface
+
+    part = (0.0, slope, 200.0, 0.0)
+    check_lid_surface(4, True, 500.0, None, None, part)
+    if slope > 0.0:
+        with pytest.raises(ValueError, match='surface_temperature'):
+            check_lid_surface(4, True, None, None, None, part)
+    else:
+        check_lid_surface(4, True, None, None, None, part)
