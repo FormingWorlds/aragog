@@ -5764,7 +5764,7 @@ class EntropySolver:
                 g[0] = 1.0
                 rc = 0
             else:
-                rc = user_rootfn(t, y, g[:n_user] if n_total > n_user else g)
+                rc = user_rootfn(t, y, g[:n_user])
             if lid_rootfn is not None:
                 g[n_user] = lid_rootfn(t, y)
             if snow_roots is not None:
@@ -5905,14 +5905,13 @@ class EntropySolver:
             # a step cap found at the same root ends the call first
             lid_fired = lid_fired and not result.cvode_roots[0]
         result.lid_handover = lid_fired
-        snow = None
+        event = None
         if flag == 2 and snow_roots is not None:
-            snow = snow_roots.fired(float(result.t[-1]), result.y[:, -1])
-        if snow is not None:
-            self.core_snow.root(snow, snow_roots.temperature(result.y[:, -1]))
+            event = snow_roots.fired(float(result.t[-1]), result.y[:, -1])
+        if event is not None:
+            self.core_snow.root(event, snow_roots.temperature(result.y[:, -1]))
             self._set_snow_table()
-            rest = np.asarray(tspan, dtype=float)
-            rest = rest[rest > result.t[-1]]
+            rest = tspan[tspan > result.t[-1]]
             ends = lid_fired or any(result.cvode_roots[:n_user])  # a cap at the same time
             if not ends and rest.size:
                 return self._snow_join(
@@ -6232,17 +6231,17 @@ class EntropySolver:
                 if _floor_discard is not None or not rtol >= repeat_min:
                     raise
                 self._repeat_call(miss, rtol, start, s0, counts)
-                self._snow_end()
-                return
-            if self._solution is not None:
-                self._solution.cmb_ledger_repeat = False
+            else:
+                if self._solution is not None:
+                    self._solution.cmb_ledger_repeat = False
             self._snow_end()
         except BaseException as exc:
             if isinstance(exc, AcceptedStateRangeError):
                 self._solution = start
                 self._S0 = s0
                 self._cmb_ledger_counts = counts
-            if _lid_slots(self) or getattr(self, 'core_snow', None) is not None:
+            snow = getattr(self, 'core_snow', None)
+            if _lid_slots(self) or (snow is not None and self._core_bc == 'core_module'):
                 self._solution = start
             if _lid_slots(self):
                 self._lid_handover_time = handover
