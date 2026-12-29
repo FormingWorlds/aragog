@@ -95,6 +95,7 @@ from aragog.solver.entropy_state import (
     MLTDiffusivityError,
     stable_face_mixing,
 )
+from aragog.solver.lid_events import LidEvents
 from aragog.utilities import positive_gravity
 
 _CVODE_AVAILABLE = available()
@@ -3624,6 +3625,8 @@ class EntropySolver:
         delta: float | None,
         E_lid: float | None = None,
         handover_time: float = float('nan'),
+        *,
+        cover: float = 0.0,
     ) -> None:
         """Set the initial lid thickness [m] and energy [J/m^2] (a resume).
 
@@ -3643,15 +3646,20 @@ class EntropySolver:
         the mesh, which does not grow again; ``handover_time`` [yr] is then the
         ``lid_handover_time`` of the output, NaN if not known. A live lid has no hand-over time
         and clears the stored one. A 0-d real value (a scalar read from a NetCDF file) counts as
-        a number; a masked-out value is refused.
+        a number. The dimensionless cover in [0, 1] selects the stable branch of the
+        surface balance at a restart. A cleared or handed-over lid takes zero cover.
 
         Raises
         ------
         ValueError
             For a time that is neither NaN nor finite and >= 0, a time with a live or cleared
-            lid, or a lid other than ``(0, 0)`` that is not finite with ``delta > 0``.
+            lid, an invalid cover or a lid other than ``(0, 0)`` that is not finite
+            with ``delta > 0``.
         """
         time_yr, delta_m, E = (_real_or_none(v) for v in (handover_time, delta, E_lid))
+        weight = _real_or_none(cover)
+        if weight is None or not 0.0 <= weight <= 1.0 or (not delta_m and weight):
+            raise ValueError(f'Invalid initial lid cover {cover!r}')
         known = time_yr is not None and not math.isnan(time_yr)
         if time_yr is None or (known and not 0.0 <= time_yr < math.inf):
             raise ValueError(
@@ -3660,6 +3668,7 @@ class EntropySolver:
             )
         if delta is None and not known:
             self._lid_init = None
+            self._lid_start_cover = 0.0
             return
         if delta is None:
             raise ValueError(
@@ -3679,6 +3688,7 @@ class EntropySolver:
             )
         else:
             self._lid_init = (delta_m, E)
+        self._lid_start_cover = weight
         self._lid_handover_time = self._lid_start_handover_time = time_yr
         s0 = getattr(self, '_S0', None)
         if self._n_lid and s0 is not None and s0.size == self._n_core_state() + 2:
@@ -3742,6 +3752,9 @@ class EntropySolver:
         """Lid start: the set values, else the previous solution's, else the phantom lid. A
         start with a live lid has no hand-over time."""
         start = self._lid_start(S_top, S_cells)
+        if getattr(self, '_lid_init', None) is None:
+            prev = getattr(self, '_solution', None)
+            self._lid_start_cover = getattr(prev, 'lid_cover', 0.0) if start[0] else 0.0
         if start[0] != 0.0:
             self._lid_handover_time = float('nan')
         self._lid_start_handover_time = getattr(self, '_lid_handover_time', float('nan'))
@@ -6015,7 +6028,9 @@ class EntropySolver:
             if res.status != 0 or res.cvode_flag != 2:
                 break
             t, y = float(res.t[-1]), np.asarray(res.y[:, -1], dtype=float)
-            if res.get('lid_handover') and lid_merge is not None:
+            if res.get('lid_handover'):
+                if lid_merge is None:
+                    break
                 y, trigger, keep_first = lid_merge(t, y), 'lid', True
                 res.lid_handover = False
                 continue
@@ -6100,7 +6115,8 @@ class EntropySolver:
             When the call misses the ledger at an rtol below 10 times the repeat rtol, or its
             repeat is not kept.
         RuntimeError
-            When the refused attempt changed the start state, so no repeat can run.
+            When a refused attempt changed the start state or the call exceeds the
+            limit on lid folds.
         AragogStepBoundError
             When the CVODE steps of the call, summed over its segments and its repeat, go past
             ``solver.max_steps_per_call``; the solver holds the solution of the call start.
@@ -6119,6 +6135,7 @@ class EntropySolver:
         counts = dict(self._cmb_ledger_counts)
         handover = getattr(self, '_lid_handover_time', math.nan)
         lid_reference = getattr(self, '_lid_T_m0', None)
+        lid_branch = getattr(self, '_lid_side', 0), getattr(self, '_lid_seed', 0.0)
         lid_init = getattr(self, '_lid_init', None)
         try:
             try:
@@ -6130,9 +6147,12 @@ class EntropySolver:
                 if _floor_discard is not None or not rtol >= repeat_min:
                     raise
                 self._repeat_call(miss, rtol, start, s0, counts)
-                return
-            if self._solution is not None:
-                self._solution.cmb_ledger_repeat = False
+            else:
+                if self._solution is not None:
+                    self._solution.cmb_ledger_repeat = False
+            if _lid_slots(self) and _start is _CALL_START and not self.stop_early:
+                for age, old, new in getattr(self._solution, 'lid_events', ()):
+                    logger.info('Lid fold at %.12g yr, cover %.9g to %.9g', age, old, new)
         except BaseException as exc:
             if isinstance(exc, AcceptedStateRangeError):
                 self._solution = start
@@ -6142,6 +6162,7 @@ class EntropySolver:
                 self._solution = start
                 self._lid_handover_time = handover
                 self._lid_T_m0 = lid_reference
+                self._lid_side, self._lid_seed = lid_branch
                 self._lid_init = lid_init
             raise
 
@@ -6262,6 +6283,8 @@ class EntropySolver:
         given = self._S0
         try:
             if _lid_slots(self):  # the step limits and the integration read the fitted start
+                self._lid_side = 0
+                self._lid_seed = getattr(self, '_lid_start_cover', 0.0)
                 self._S0 = self._lid_fit_start(self.parameters.solver.start_time, given)
                 if self._lid_open_part() is not None:
                     self._set_lid_open_reference(self._S0)
@@ -6616,8 +6639,11 @@ class EntropySolver:
 
         # Hand-over root of the sub-grid lid (nondimensional): the stagnant-lid isotherm of the
         # 'lid' closure, or the solidus of the top cell without the solid rheology.
-        lid_g = None
-        if lid_hands_over:
+        lid_g = folds = None
+        if self._n_lid and self._lid_mush and y_start[-2] and self._lid_open_part() is not None:
+            lid_g = folds = LidEvents(self, scales)
+            folds.start(start_nd, S0_nd)
+        elif lid_hands_over:
 
             def lid_g(t_nd, y_nd):
                 return self._lid_root_value(t_nd * t_ref, y_nd * _state_scale + _offset)
@@ -6674,9 +6700,8 @@ class EntropySolver:
             )
         use_cvode = solver_method == 'cvode' and _CVODE_AVAILABLE
         self._cvode_step_powers_batch = self._cvode_lid_weights_batch = None
-        stream = None
+        stream = self._energy_stream(scales, floor) if use_cvode or folds is not None else None
         if use_cvode:
-            stream = self._energy_stream(scales, floor)
             # Build JAX-derived CVODE callbacks when the factory is registered
             # and use_jax_jacobian is active. Callbacks reuse cached functions.
             cvode_rhs_override = None
@@ -6855,18 +6880,19 @@ class EntropySolver:
                         float(eos_seg.S_max) / s_scale,
                     )
 
-                with self._held_on_fault(last_accepted):
-                    self._solution = self._solve_cvode_segments(
+                def _run(t0_nd, y0_nd):
+                    """Advance through changes of the step limit up to the next lid event."""
+                    return self._solve_cvode_segments(
                         nodes=stream.nodes,
-                        start_time=start_nd,
+                        start_time=t0_nd,
                         end_time=end_nd,
-                        y0=S0_nd,
+                        y0=y0_nd,
                         h_at=_rate_h,
                         roots_at=_rate_roots,
                         t_ref=t_ref,
                         h_min=1.0 / t_ref,
                         eos_s_nd_bounds=eos_s_nd_bounds,
-                        lid_merge=lid_merge_nd if lid_g is not None else None,
+                        lid_merge=lid_merge_nd if lid_hands_over else None,
                         rate_h=_rate_h_between,
                         lid_rootfn=lid_g,
                         **cvode_kw,
@@ -6885,7 +6911,23 @@ class EntropySolver:
                         **cvode_kw,
                     )
 
-                with self._held_on_fault(last_accepted):
+            def refresh_branch():
+                """Refresh the Jacobian and the heat integral after a change of cover."""
+                if cvode_rhs_override is None:
+                    return
+                rhs, jac = self._jax_cvode_factory(scales, self._core_bc)
+                cvode_kw.update(cvode_rhs_fn_override=rhs, cvode_jacfn=jac)
+                self._cvode_step_powers_batch = getattr(rhs, 'step_powers', None)
+                self._cvode_lid_weights_batch = getattr(rhs, 'lid_weights', None)
+                if stream.quad.batch_fn is not None:
+                    stream.quad.batch_fn = self._cvode_step_powers_batch
+
+            with self._held_on_fault(last_accepted):
+                if folds is not None:
+                    self._solution = folds.advance(
+                        _run, start_nd, S0_nd, end_nd, stream.nodes, refresh_branch
+                    )
+                else:
                     self._solution = _run(start_nd, S0_nd)
                     if self._solution.get('lid_handover'):
 
@@ -6941,12 +6983,18 @@ class EntropySolver:
                 )
                 if res.lid_handover:
                     res.status = 0
+                if folds is not None:
+                    for t, y in zip(res.t, res.y.T, strict=True):
+                        stream.nodes.add(t, y)
                 return res
 
             with self._held_on_fault(last_accepted):
-                self._solution = _run(start_nd, S0_nd)
-                if self._solution.lid_handover:
-                    self._solution = self._lid_handover(self._solution, _run, lid_merge_nd)
+                if folds is not None:
+                    self._solution = folds.advance(_run, start_nd, S0_nd, end_nd, stream.nodes)
+                else:
+                    self._solution = _run(start_nd, S0_nd)
+                    if self._solution.lid_handover:
+                        self._solution = self._lid_handover(self._solution, _run, lid_merge_nd)
 
         # ── Restore physical units ──
         sol = self._solution

@@ -78,6 +78,16 @@ def test_fold_keeps_the_thermal_state_and_both_flux_samples(monkeypatch, method,
     np.testing.assert_array_equal(states[:, i], states[:, j])
     loss = -sol.energy_integrals['F_int'] / (s._lid_area * DURATION * SECS_PER_YEAR)
     assert 1.935 < loss < 1.951
+    expected = []
+    for k, time in enumerate(times):
+        s._lid_side = side if k <= i else -side
+        s._dSdt_single(time, states[:, k])
+        face = s._lid_last.surface
+        expected.append(face.open + face.w * face.lid)
+    assert np.trapezoid(expected, times) / DURATION == pytest.approx(loss, abs=1.0e-12)
+    jump = -0.013805206 if side < 0 else 0.012142419
+    assert expected[j] - expected[i] == pytest.approx(jump, abs=2e-7)
+    assert abs(sol.energy_integrals['state_heat'] / sol.energy_integrals['F_int'] - 1) < 0.01
     assert abs(sol.energy_integrals['solver_residual']) < 1.0e-6 * abs(
         sol.energy_integrals['F_int']
     )
@@ -98,3 +108,110 @@ def test_previous_cover_selects_the_stable_surface_when_the_solver_restarts(monk
     s.solve()
     assert s.solution.lid_events == ()
     assert s.get_state().lid_weight < 0.01
+
+
+@needs_eos
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('offset,count', [(-1.0e-7, 0), (1.0e-7, 1)])
+def test_vanishing_jump_at_the_cusp(monkeypatch, offset, count):
+    """The extrema coalesce where (n-1)^2 (G-k/d) = 4 n (p+k/d)."""
+    n = 20 / np.log(10.0)
+    ratio = 4 * n / (n - 1) ** 2
+    depth = 4 * (1 + ratio) / (G - 0.5 * ratio)
+    s = _ramp(monkeypatch, 'cvode', lambda u: 3 - 2 * u, depth=depth + offset)
+    s.parameters.energy.phase_boundary_cap = 'rate'
+    s.solve()
+    assert s.solution.status == 0
+    assert len(s.solution.lid_events) == count
+    assert s.solution.lid_cover > 0.98
+    for _, before, after in s.solution.lid_events:
+        assert 0.0 < after - before < 0.005
+
+
+@needs_eos
+def test_event_limit_refuses_the_call_and_restores_the_branch(monkeypatch):
+    """A refused fold must not move the saved state or the surface used by a retry."""
+    from aragog.solver import lid_events
+
+    s = _ramp(monkeypatch, 'cvode', lambda u: 1 + 4 * abs(u - 0.5))
+    first = s._S0.copy()
+    prior = getattr(s, '_solution', None)
+    with monkeypatch.context() as limits:
+        limits.setattr(lid_events, 'MAX_LID_EVENTS', 1)
+        with pytest.raises(RuntimeError, match='More than 1 lid folds'):
+            s.solve()
+    np.testing.assert_array_equal(s._S0, first)
+    assert s._solution is prior
+    assert s._lid_side == 0
+    s.solve()
+    close, open_ = s.solution.lid_events
+    assert 0.0 < close[0] < DURATION / 2 < open_[0] < DURATION
+    assert close[1] < close[2] and open_[1] > open_[2]
+    assert s.solution.lid_cover < 0.001
+
+
+@needs_eos
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('side', [-1, 1])
+@pytest.mark.parametrize('fraction', [0.7, 0.85])
+def test_restore_on_either_side_of_a_fold(monkeypatch, side, fraction):
+    """A new solver with the saved cover must follow the same branch as a second call."""
+
+    def supply(u):
+        """Return the instantaneous supply relative to the reference loss."""
+        return 2 + side * (2 * u - 1)
+
+    s = _ramp(monkeypatch, 'radau', supply)
+    cut = fraction * DURATION
+    s.parameters.solver.end_time = cut
+    s.solve()
+    saved = s.solution.y[:, -1].copy()
+    cover = s.solution.lid_cover
+    assert len(s.solution.lid_events) == int(fraction > 0.8)
+    s.parameters.solver.start_time = cut
+    s.parameters.solver.end_time = DURATION
+    s.set_initial_entropy(saved[:-2])
+    s.solve()
+    assert len(s.solution.lid_events) == int(fraction < 0.8)
+    other = _ramp(monkeypatch, 'radau', supply)
+    other.parameters.solver.start_time = cut
+    other.set_initial_lid(*saved[-2:], cover=cover)
+    other.set_initial_entropy(saved[:-2])
+    other.solve()
+    assert other.solution.status == s.solution.status == 0
+    assert other.solution.lid_events == s.solution.lid_events
+    np.testing.assert_array_equal(other.solution.y[:, -1], s.solution.y[:, -1])
+    assert other.solution.energy_integrals['F_int'] == s.solution.energy_integrals['F_int']
+
+
+@needs_eos
+def test_resume_validates_cover_before_changing_the_start(monkeypatch):
+    """A bad cover cannot replace a live lid or select the branch of a handed-over lid."""
+    from hypothesis import example, given, settings
+    from hypothesis import strategies as st
+
+    s = _ramp(monkeypatch, 'radau', lambda u: 2)
+
+    @settings(max_examples=100, deadline=None)
+    @given(st.one_of(st.floats(), st.sampled_from([None, True, False, '0', 0, 1, -1, 2])))
+    @example(np.nan)
+    @example(np.inf)
+    @example(-np.inf)
+    @example(True)
+    @example(0.0)
+    @example(1.0)
+    def check(value):
+        """Check valid fractions and reject the other scalar types and values."""
+        prior = (s._lid_init, s._lid_start_cover)
+        if type(value) in (float, int) and 0 <= value <= 1:
+            s.set_initial_lid(*s._S0[-2:], cover=value)
+            assert s._lid_start_cover == value
+            if value:
+                with pytest.raises(ValueError, match='cover'):
+                    s.set_initial_lid(0.0, 0.0, cover=value)
+            return
+        with pytest.raises(ValueError, match='cover'):
+            s.set_initial_lid(0.08, -1.0e7, cover=value)
+        assert (s._lid_init, s._lid_start_cover) == prior
+
+    check()
