@@ -17,7 +17,7 @@ from tests.test_core_iron_snow_solver import FALL, _end, _end_t0, _next_call, _s
 from tests.test_core_iron_snow_solver import eos as eos
 from tests.test_core_iron_snow_solver import pytestmark as _marks
 
-pytestmark = [*_marks[:1], pytest.mark.timeout(600), needs_eos, _marks[-1]]
+pytestmark = [pytest.mark.integration, pytest.mark.timeout(600), needs_eos, _marks[-1]]
 
 YEAR = 365.25 * 86400.0
 CORE = {**FALL, 'w_S': 5e-4}
