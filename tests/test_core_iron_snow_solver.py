@@ -346,6 +346,27 @@ def test_the_core_heat_closes_through_first_crystals_at_a_raised_step_limit(eos,
 
 
 @pytest.mark.physics_invariant
+@pytest.mark.timeout(600)  # 80 s on a busy Mac
+def test_a_repeated_call_grows_its_crystals_once(eos, monkeypatch):
+    """A call that the CMB ledger refuses after its first crystals runs again at rtol 1e-10. The
+    crystals then grow from the start of the call and end as in a call at 1e-10 alone, bit by
+    bit; the shells of the refused attempt count for nothing."""
+    from tests.test_cmb_ledger_repeat import _refused_at_1e8
+
+    s, direct = _solver(eos, 5.0, above=0.02), _solver(eos, 5.0, above=0.02)
+    s.parameters.solver.rtol, direct.parameters.solver.rtol = 1e-8, 1e-10
+    start = s.core_snow.result
+    _refused_at_1e8(monkeypatch)
+    direct.solve()
+    s.solve()
+    assert s._cmb_ledger_repeats == {'repeated': 1, 'failed': 0}
+    np.testing.assert_array_equal(s._solution.y, direct._solution.y)
+    end = s.core_snow.result
+    assert end == direct.core_snow.result and s.core_snow.roots == ['cross']
+    assert end.t_min == _end(s)[s._n_stag + 1] < start.t_min == s.core_snow.path.t_first
+
+
+@pytest.mark.physics_invariant
 @pytest.mark.parametrize('lid', [False, True], ids=['no_lid', 'lid'])
 def test_a_core_that_turns_keeps_its_lowest_temperature(eos, lid):
     """A core that cools below its first crystals and then warms (its internal heat lies between
