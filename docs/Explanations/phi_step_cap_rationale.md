@@ -51,7 +51,7 @@ A cap on $\Delta\Phi_\mathrm{global}$ (mass) tracks the energy budget; a cap on 
 
 A mantle that is molten and far above its liquidus does not change its melt fraction in a short call. Registering the rootfn anyway means CVODE evaluates $g$ at every internal step, paying the cost (one $\Phi_\mathrm{global}$ evaluation per step) for nothing.
 
-`EntropySolver.solve()` registers the root function when a cell is near the liquidus or the solidus, in the mush, or below its solidus. Only a mantle that is molten everywhere and far from the liquidus goes without it, and the solver then runs at full speed. A solid mantle gets the root function because it can melt again. The gradient core does not support the caps. The check uses the same phase-evaluator threshold logic as the flux assembly, so it is consistent with the rest of the runtime.
+`EntropySolver.solve()` registers the root function when a cell is near the liquidus or the solidus, in the mush, or below its solidus. Only a mantle that is molten everywhere and far from the liquidus goes without it, and the solver then runs at full speed. A solid mantle gets the root function because it can melt again. The gradient core does not support the caps. The check compares the cell entropies with the solidus and the liquidus of the tables; near means within `phase_boundary_entropy_margin`, as for `phase_boundary_cap`.
 
 ## Scipy-fallback equivalence
 

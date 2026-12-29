@@ -142,7 +142,7 @@ Time-integration controls.
 | `start_time` | yr | Start of integration |
 | `end_time` | yr | End of integration |
 | `atol` | -- | Absolute tolerance, default $10^{-8}$ (floored at $10^{-8}$) |
-| `rtol` | -- | Relative tolerance, default $10^{-8}$, the value at which `phase_boundary_cap = "rate"` is verified. Above $10^{-8}$ a CVODE run logs one warning: with the hard switch (`mlt_switch_width = 0`) a loose `rtol` can lock CVODE at the convective switch (the convective mask and the $\kappa_h$ floor), and with the default width no lock rate is measured. The counts behind this warning were measured with the hard switch (`mlt_switch_width = 0`) on a 24-node standalone case; they are in [Lock measurements](solver-method-tuning.md#lock-measurements). Those runs did not cover a positive `convective_threshold` $D$, where CVODE also stalled at `1e-8` ([Heat transport](../Explanations/heat_transport.md#the-hard-switch-and-the-convective-threshold)). |
+| `rtol` | -- | Relative tolerance, default $10^{-8}$, the value at which `phase_boundary_cap = "rate"` is verified. Above $10^{-8}$ a CVODE run logs one warning: with the hard switch (`mlt_switch_width = 0`) a loose `rtol` can lock CVODE at the convective switch (the convective mask and the $\kappa_h$ floor), and at any width above 0, also the default, no lock rate is measured. The counts behind this warning were measured with the hard switch (`mlt_switch_width = 0`) on a 24-node standalone case; they are in [Lock measurements](solver-method-tuning.md#lock-measurements). Those runs did not cover a positive `convective_threshold` $D$, where CVODE also stalled at `1e-8` ([Heat transport](../Explanations/heat_transport.md#the-hard-switch-and-the-convective-threshold)). |
 | `tsurf_poststep_change` | K | Maximum allowed surface-temperature change per coupling step (PROTEUS use) |
 | `cvode_output_points` | -- | Number of points on the CVODE dense-output grid returned per macro-step (default 65, minimum 2). The per-call energy integrals take CVODE's accepted internal steps and these output points as nodes, so a coarse grid does not under-resolve them, and their cost follows the number of accepted steps, not this grid. The nodes are evaluated in chunks of 2048 while CVODE steps and are not stored; a node waits until CVODE has returned the output time after it, so the memory of a call grows with the steps of one output interval (at most `max_steps`), not with its step count. The core-temperature change check (`tcore_change_limit`) reads only the output points. The grid feeds back into CVODE stepping, so the accepted step count and the final state shift weakly with it. Used only when `solver_method = "cvode"`. |
 | `max_steps` | -- | Maximum number of internal CVODE steps between two consecutive output times (SUNDIALS `mxstep`; default 100000, minimum 1). CVODE returns `CV_TOO_MUCH_WORK` and stops once one output interval reaches this count. With `phase_boundary_cap = "rate"` each CVODE segment applies the same per-interval limit. A stiff phase-change window can need more internal steps than the default budget; raise this value to let such a solve complete. Used only when `solver_method = "cvode"`. |
@@ -251,7 +251,7 @@ When the PROTEUS wrapper drives Aragog the initial entropy is supplied directly 
 
 ### `[phase_liquid]` and `[phase_solid]`
 
-End-member phase properties. Write numbers: the solver refuses a string for `viscosity`, and it ignores a string for `thermal_conductivity` and takes 2 W/m/K for the liquid and 4 W/m/K for the solid. The parser also accepts the path of a lookup table for the other keys except `melt_fraction`, but the solver reads no such table.
+End-member phase properties. Write numbers only. The parser also accepts the path of a lookup table for each key except `melt_fraction`, but the solver reads no such table.
 
 | Key | Unit | Description |
 |-----|------|-------------|
@@ -263,7 +263,7 @@ End-member phase properties. Write numbers: the solver refuses a string for `vis
 | `thermal_expansivity` | 1/K | Thermal expansivity |
 | `entropy` | J/kg/K | Optional reference entropy |
 
-With EOS tables, as in every PROTEUS run, $\rho$, $c_p$, $\alpha$ and $T$ come from the tables, while `thermal_conductivity` and `viscosity` of each phase are still used. The solver does not use the other per-phase keys. The constant-properties path takes its values from the `const_*` keys of `[phase_mixed]`.
+With EOS tables, as in every PROTEUS run, $\rho$, $c_p$, $\alpha$ and $T$ come from the tables, while `thermal_conductivity` and `viscosity` of each phase are still used. The solver does not use the other per-phase keys. The constant-properties path takes its values from the `const_*` keys of `[phase_mixed]`; with `[phase_solid.rheology]` enabled it does not use `const_log10visc`, and `viscosity` of `[phase_solid]` is the reference of the solid viscosity.
 
 ### `[phase_solid.rheology]`
 
@@ -315,7 +315,7 @@ Mixed-phase (mushy) parameters and the optional constant-properties analytical m
 | `separation_viscosity` | str | `"melt"` | Drag viscosity in $v_\mathrm{rel} = (\rho_s - \rho_l) g F(\zeta)/\eta$: `"melt"` (fixed single-phase liquid viscosity, SPIDER parity) keeps separation active below `phi_rheo`, which collapses the CMB temperature in coupled caps-off runs; `"mixture"` (rheological-transition-blended bulk viscosity) locks separation up below `phi_rheo` and avoids that collapse, which is why PROTEUS defaults to `"mixture"` |
 | `separation_buoyancy` | str | `"mixture"` | Buoyancy reference of the separation mobility $F(\zeta)$ at the porosity $\zeta$: `"mixture"` (McKenzie (1984)[^cite-mckenzie1984]) multiplies the Blake-Kozeny-Carman and Rumpf-Gupte terms by $(1-\zeta)$, and the Stokes term keeps the plain contrast, as under `"solid"` (dilute limit); `"solid"` (Abe (1995)[^cite-abe1995], SPIDER) uses no factor. The Abe benchmarks and the SPIDER parity runs use `"solid"` |
 | `cp_blend` | str | `"latent"` | `"latent"` (SPIDER parity) or `"linear"` for the mushy $C_p$ rule |
-| `const_properties` | bool | false | Enable the analytic constant-properties path, which takes no property from the EOS tables (`EntropySolver(parameters, None)` runs without them; `aragog run` still loads them) |
+| `const_properties` | bool | false | Enable the analytic constant-properties path, in which the phase evaluator takes no property from the EOS tables. `EntropySolver(parameters, None)` runs without tables; `aragog run` still uses them for the output temperatures and the step control |
 | `const_rho` | kg/m³ | 4000 | Constant density when `const_properties = true` |
 | `const_Cp` | J/kg/K | 1000 | Constant heat capacity |
 | `const_alpha` | 1/K | 1e-5 | Constant thermal expansivity |

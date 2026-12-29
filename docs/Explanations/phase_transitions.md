@@ -159,7 +159,7 @@ with `rheological_transition_melt_fraction` setting $\phi_\mathrm{rheo}$ and `rh
 
 ## Constant-properties analytical mode
 
-Setting `const_properties = true` in `[phase_mixed]` activates an analytical mode that takes no property from the EOS tables. A Python script builds the solver without tables, `EntropySolver(parameters, None)`; `EntropySolver.from_file()` and `aragog run` still load them. Properties become constants set by `const_rho`, `const_Cp`, `const_alpha`, `const_cond`, `const_log10visc` (not used with `[phase_solid.rheology]` enabled), and the entropy-temperature relation reduces to
+Setting `const_properties = true` in `[phase_mixed]` activates an analytical mode in which the phase evaluator takes no property from the EOS tables. For a run without tables, build the solver in Python with `EntropySolver(parameters, None)`: `EntropySolver.from_file()` and `aragog run` load the tables and still use them for the temperature and melt fraction of the output and for the step control. Properties become constants set by `const_rho`, `const_Cp`, `const_alpha`, `const_cond`, `const_log10visc` (not used with `[phase_solid.rheology]` enabled), and the entropy-temperature relation reduces to
 
 $$
 T(S) = T_\mathrm{ref}\,\exp\!\left(\frac{S - S_\mathrm{ref}}{C_p}\right),

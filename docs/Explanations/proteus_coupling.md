@@ -128,7 +128,7 @@ Aragog takes each new mesh in full. The option `mesh_max_shift` of `interior_str
 
 ## EOS tables
 
-The entropy solver reads pressure-entropy (P-S) tables. With the Zalmoxis structure and a PALEOS mantle, Zalmoxis generates them for the run, in `<outdir>/data/spider_eos/` or in the shared folder that `PROTEUS_PS_CACHE_DIR` names. The solver does not read their `thermal_exp` files: it derives the expansivity from the other tables ([thermal expansivity of a single phase](phase_transitions.md#thermal-expansivity-of-a-single-phase)).
+The entropy solver reads pressure-entropy (P-S) tables. With the Zalmoxis structure and a PALEOS mantle, Zalmoxis generates them for the run, in `<outdir>/data/spider_eos/` or in the shared folder that `PROTEUS_PS_CACHE_DIR` names. `EntropyEOS` loads their `thermal_exp` files when they exist, but the solver does not use them: it derives the expansivity from the other tables ([thermal expansivity of a single phase](phase_transitions.md#thermal-expansivity-of-a-single-phase)).
 
 The wrapper also writes pressure-temperature (P-T) tables to `<outdir>/data/aragog_pt/`. For every PALEOS mantle, also the unified `"PALEOS:MgSiO3"`, `generate_aragog_pt_tables_2phase` of `zalmoxis.eos_export` writes `{density, heat_capacity, thermal_exp, entropy}_{melt, solid}.dat` from the 2-phase PALEOS tables, from $10^5$ Pa to the smaller of $10^{13}$ Pa and $(1.5\,M/M_\oplus + 2) \times 10^{11}$ Pa. They fill the per-phase settings of the configuration; the entropy solver does not take its properties from them.
 

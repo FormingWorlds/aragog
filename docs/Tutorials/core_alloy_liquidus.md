@@ -136,6 +136,6 @@ This step lists what a new light element that lowers the melting point needs. It
 2. The eutectic temperature. This is a Simon fit in `_SIMON`, or a table read like `fe_o_temperature.csv`.
 3. The Fe$_k$X$_m$ unit of the binary, like `_UNIT_O`, in the units of `_liquidus`. The element also goes in `DEPRESSING`, with its atomic weight in `_MOLAR`.
 4. The pressure range of its data in `_data()`, and its branch in `_eutectic_in_data`. A binary with points below its fit, like S and C, also has a table `fe_<el>_low_pressure.csv`. This table lists pressure, eutectic temperature and composition.
-5. The element in the tuple `('S', 'C')` of `_data()` when it has such a low-pressure table, else its branch in `node_pressures()`.
+5. The element in the tuple `('S', 'C')` of `_data()` when it has such a low-pressure table; the last 3 rows of its composition table must then pass `_end_join`. Without that table, or with a temperature table like that of O, it also needs its branch in `node_pressures()`.
 
 Then add the binary to the end-point test `tests/test_core_alloy_liquidus.py::test_each_binary_runs_through_pure_iron_and_its_eutectic`. If the source paper draws liquidus curves, also add a test like `::test_the_fe_s_liquidus_curves_of_mori_are_the_ideal_form_on_fe3s_units`.
