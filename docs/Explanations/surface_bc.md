@@ -14,7 +14,7 @@ The setting `outer_boundary_condition` in `[boundary_conditions]` picks the mode
 | 4 | The surface flux itself | flux \[W/m²\] | PROTEUS coupling: the atmosphere module gives the flux |
 | 5 | The surface temperature | temperature \[K\] | benchmarks with a fixed surface temperature, such as stagnant-lid scaling cases |
 
-Here $\varepsilon$ is the emissivity, $\sigma$ the Stefan-Boltzmann constant, $T_\mathrm{top}$ the temperature of the surface node and $T_\mathrm{eq}$ the equilibrium temperature. With `subgrid_lid = true` (modes 1 and 5, and mode 4 with `lid_mush_base = true`), a crust thinner than the top cell sits on the surface and the grey body radiates from the crust surface; see [Surface lid](surface_lid.md). The [UTBL parameterisation](../How-to/utbl-parameterisation.md) only acts in mode 1, and the lid refuses it. PROTEUS uses mode 4 (or mode 1); it does not use mode 5.
+Here $\varepsilon$ is the emissivity, $\sigma$ the Stefan-Boltzmann constant, $T_\mathrm{top}$ the temperature of the surface node and $T_\mathrm{eq}$ the equilibrium temperature. With `subgrid_lid = true` (modes 1 and 5, and mode 4 with `lid_mush_base = true`), a crust thinner than the top cell sits on the surface; see [Surface lid](surface_lid.md). In mode 1 the grey body then radiates from the crust surface, in mode 5 the crust surface has the set temperature, and in mode 4 the flux or the atmosphere acts on it. The [UTBL parameterisation](../How-to/utbl-parameterisation.md) only acts in mode 1, and the lid refuses it. PROTEUS uses mode 4 (or mode 1); it does not use mode 5.
 
 ## The surface node in modes 1 and 4
 

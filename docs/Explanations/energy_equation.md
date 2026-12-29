@@ -70,14 +70,14 @@ The entropy gradient at basic nodes is the SPIDER-parity centred difference of t
 The mesh divides the radius (`mass_coordinates = false`) or the mass coordinate (`mass_coordinates = true`), evenly except where a refined end cell stretches it. The mass coordinate is
 
 $$
-\xi(r) = \left( 3\int_{r_\mathrm{cmb}}^{r} \frac{\rho^*(r')}{\rho^*_\mathrm{planet}}\,r'^2\,dr' + \xi_\mathrm{cmb}^3 \right)^{1/3},
+\xi(r) = \left( 3\int_{r_\mathrm{cmb}}^{r} \frac{\rho^*(r')}{\rho^*_\mathrm{mantle}}\,r'^2\,dr' + \xi_\mathrm{cmb}^3 \right)^{1/3},
 $$
 
-with $\rho^*(r)$ the configured pressure-density relation. In mass-coordinate mode the basic-node spatial radii are recovered by a bracketed root search (Brent) at construction. $\xi$ is uniformly spaced when neither end of the mesh is refined; the default CMB cell of 3 km stretches it near the CMB. Gradients convert via
+with $\rho^*(r)$ the configured pressure-density relation and $\rho^*_\mathrm{mantle}$ its mean over the mantle. In mass-coordinate mode the basic-node spatial radii are recovered by a bracketed root search (Brent) at construction. $\xi$ is uniformly spaced when neither end of the mesh is refined; the default CMB cell of 3 km stretches it near the CMB. Gradients convert via
 
 $$
 \frac{\partial \psi}{\partial r}
-= \frac{\rho^*(r)}{\rho^*_\mathrm{planet}}\left(\frac{r}{\xi}\right)^2 \frac{\partial \psi}{\partial \xi}.
+= \frac{\rho^*(r)}{\rho^*_\mathrm{mantle}}\left(\frac{r}{\xi}\right)^2 \frac{\partial \psi}{\partial \xi}.
 $$
 
 When `mass_coordinates = false`, $\xi \equiv r$ and the chain rule reduces to the identity.

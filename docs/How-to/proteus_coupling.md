@@ -38,7 +38,7 @@ atol_temperature_equivalent = 1e-8
 This is the recommended pairing for a coupled run: SUNDIALS CVODE with the JAX-derived analytic Jacobian, the `energy_balance` core BC (SPIDER's formula with the entropy slope of the CMB node), and mass coordinates for SPIDER-equivalent meshing.
 
 !!! tip "EOS table provenance"
-    When `interior_struct.module = "zalmoxis"`, Aragog's P-T tables are written by Zalmoxis on the fly from the active PALEOS EOS into `<outdir>/data/aragog_pt/`.
+    When `interior_struct.module = "zalmoxis"`, Zalmoxis writes the P-S tables of Aragog from the active PALEOS EOS into `<outdir>/data/spider_eos/`, or into the shared folder that `PROTEUS_PS_CACHE_DIR` names.
     Aragog reads them through its non-uniform grid loader; no manual pre-processing is needed.
     Phase-filtering the input PALEOS table breaks scipy's `RegularGridInterpolator`; the Zalmoxis-side generator writes the full rectangle, and you should not edit it between write and read.
 
@@ -91,13 +91,9 @@ The `energy_balance` mode requires `mass_coordinates = true` to avoid a basal-ce
 
 ## Per-call melt-fraction cap (`phi_step_cap`)
 
-Aragog ships a SUNDIALS root function that caps the per-call $|\Delta\Phi_\mathrm{global}|$ excursion. When `phi_step_cap > 0`, CVODE evaluates
+Aragog has a SUNDIALS root function that limits the change of the melt fraction in one call. When `phi_step_cap > 0`, CVODE evaluates
 
-$$
-g(t, y) = \mathrm{cap} - |\Phi_\mathrm{global}(t, y) - \Phi_\mathrm{global}(t_\mathrm{start})|
-$$
-
-at every internal step and returns at the exact zero-crossing (`flag = CV_ROOT_RETURN`). The integrator's adaptive step never overshoots a physically meaningful melt-fraction excursion.
+the change of the melt fraction since the start of the call at every internal step, and ends the call where the change of the mean or of one cell reaches the cap. [How it works](phi-step-cap.md#how-it-works) gives the function.
 
 ```toml
 [interior_energetics.aragog]

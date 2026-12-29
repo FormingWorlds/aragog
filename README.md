@@ -21,7 +21,7 @@ Aragog is part of the [PROTEUS](https://proteus-framework.org/PROTEUS) coupled a
 
 ## Features
 
-- **Entropy-form, two-phase interior dynamics solver.** Specific entropy $S(r,t)$ at staggered nodes is the main state variable (the core boundary and the surface lid can add further ones); $T$, $\rho$, $\phi$, $c_p$, $\alpha$, $(\partial T/\partial P)_S$ are read from PALEOS or SPIDER-format pressure-entropy tables. Lever-rule blending and gravitational separation enter the energy budget continuously across the solidus and liquidus.
+- **Entropy-form, two-phase interior dynamics solver.** Specific entropy $S(r,t)$ at staggered nodes is the main state variable (the core boundary and the surface lid can add further ones, and `core_bc = "gradient"` integrates the entropy gradient instead); $T$, $\rho$, $c_p$ and $(\partial T/\partial P)_S$ are read from PALEOS or SPIDER-format pressure-entropy tables, and $\phi$ and $\alpha$ follow from them. Lever-rule blending and gravitational separation enter the energy budget continuously across the solidus and liquidus.
 - **Mixing-length theory with smooth viscous-to-inviscid blend.** Convective eddy diffusivity $\kappa_h$ is built per cell from the local entropy gradient, gravity, density, viscosity, and a mixing length $l(r)$, with a tanh blend at $\mathrm{Re}_\mathrm{crit} = 9/8$. Captures both the laminar and turbulent regimes inside one closure.
 - **Time integration.** The entropy solver uses SUNDIALS CVODE via `sundials4py` by default. It uses an analytic Jacobian when `use_jax_jacobian = true` and a compatible JAX factory is registered. If Aragog cannot import `sundials4py`, the entropy solver uses SciPy `BDF` for a stratified core and `Radau` otherwise.
 - **SPIDER bit-parity boundary conditions.** Default `core_bc = "energy_balance"` evolves $dS/dr|_\mathrm{cmb}$ as an extra ODE state, mirroring SPIDER's `bc.c:76-131`. Four other modes are available: `quasi_steady`, `gradient` and `bower2018` for parity testing and quick exploration, and `core_module`, which evolves the core with inner-core growth.
@@ -94,7 +94,7 @@ Coverage is enforced at 90% by `[tool.coverage.report]` in `pyproject.toml`. The
 
 ## PROTEUS integration
 
-When PROTEUS drives Aragog, the configuration lives in PROTEUS's TOML schema, not in `src/aragog/cfg/abe_mixed.cfg`. The PROTEUS-side attrs class is `proteus.config._interior.Aragog`; the wrapper at `src/proteus/interior_energetics/aragog.py` translates PROTEUS settings into Aragog `Parameters` and registers the JAX CVODE factory.
+When PROTEUS drives Aragog, the configuration lives in PROTEUS's TOML schema, not in `src/aragog/cfg/abe_mixed.cfg`. The PROTEUS-side attrs class is `proteus.config._interior.Aragog`; the wrapper at `src/proteus/interior_energetics/aragog.py` translates PROTEUS settings into Aragog `Parameters` and, with `backend = "jax"`, registers the JAX CVODE factory.
 
 Recommended PROTEUS-side knobs (in priority order):
 

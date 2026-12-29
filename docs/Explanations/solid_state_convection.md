@@ -486,7 +486,7 @@ In this mode, yielding is not a stress cap. The two-pass update works in these s
 - **Internal heating.** The velocity law is for bottom heating. Section 4.1 says where its stress is larger or smaller than that of the internally heated law.
 - **A mushy mantle.** Its Rayleigh numbers lie far above the range where the scaling was tested (section 4.2).
 - **The top slope of the mixing length.** At the default pair it fits neither the planar nor the spherical benchmark set. Of the 2 stored pairs, only $(0.25, 0.25)$ meets the planar tolerance (section 6).
-- **A cold surface and the table.** With the standard test table the surface must stay above about $320\text{ K}$, and a colder surface stops the run. The low-temperature table extension covers it (section 11).
+- **A cold surface and the table.** With the standard test table the surface must stay above about $320\text{ K}$, and a colder surface stops the run. A colder surface needs a table that reaches lower temperatures (section 11).
 - **The comparisons that do not pass.** The 0-D comparison and the internal-heating exponents miss their bounds. See the known limits of [Validation: solid-state convection](../Validation/solid_state_convection.md).
 
 ## 10. Parameters

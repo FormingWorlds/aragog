@@ -15,7 +15,7 @@ The internal pytest marker scheme has four tiers, registered under `[tool.pytest
 
 - `unit`: Mocked or analytic-only physics; under 100 ms each, no real solver call. EOS lookups, mesh helpers, phase-evaluator branches, parser validation, JAX-vs-numpy parity on point inputs, energy-equation invariants.
 - `smoke`: Full `EntropySolver.solve()` at relaxed tolerance against representative configurations (closed mantle, gravitational separation, JAX RHS via CVODE).
-- `integration`: Real-physics integration against published references (PALEOS, SPIDER bit-parity); the nightly runs them.
+- `integration`: Several parts of the code together: comparisons with published references (PALEOS, SPIDER bit-parity) and checks of the configuration and the solver setup; the nightly runs them.
 - `slow`: Anything taking more than one minute wall: multi-Myr coupled-style runs and convergence studies. The nightly runs them; by hand use `pytest -m slow`.
 
 ## Running tests by marker
@@ -36,7 +36,7 @@ Public-facing badges (README, website) collapse `smoke + integration + slow` int
 
 ## Badge system
 
-The `Refresh test count badges` workflow regenerates `tests-{total,unit,integration}.json` on every push to main and publishes them to the root of the dedicated `badges` branch, from which shields.io fetches them live. The badge JSON lives only on that branch, not on main.
+The `Refresh test count badges` workflow regenerates `tests-{total,unit,integration}.json` on each push to main that changes the tests, the source, `pyproject.toml` or the badge tools, and publishes them to the root of the dedicated `badges` branch, from which shields.io fetches them live. The badge JSON lives only on that branch, not on main.
 
 ## Canonical specification
 
@@ -95,9 +95,9 @@ Push CI runs the unit tier only because each smoke test executes a full `Entropy
 
 ### `shared_eos`
 
-This fixture is module-scoped. The SPIDER-format pressure-entropy tables are parsed once per process, and each module gets a copy. Without this fixture, the integration tests would each rebuild the lookup tables (~ 12 to 15 s per test); with it, the cost amortises to a single load (~ 3.5 s) across the whole nightly run.
+This fixture is module-scoped. The SPIDER-format pressure-entropy tables are parsed once per process, and each module gets a copy. Without this fixture, the integration tests would each rebuild the lookup tables (~ 12 to 15 s per test); with it, each test process loads them once (~ 3.5 s).
 
-If `FWL_DATA` is unset or the expected files are missing, `shared_eos` skips the dependent tests rather than failing.
+The loaders take the folder `ARAGOG_TEST_EOS_DIR`, else `$FWL_DATA/aragog/spider_eos`. If neither exists, the dependent tests skip rather than fail.
 
 ## Parallelization
 

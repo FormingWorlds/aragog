@@ -206,7 +206,7 @@ The per-component flux decomposition lives in the same file as `jcond_b`, `jconv
 
 ## PROTEUS-coupled snapshots
 
-When Aragog is driven by PROTEUS, the framework wrapper (`proteus.interior_energetics.aragog.AragogRunner._write_output_ncdf`) writes a *separate*, more compact per-iteration snapshot at `output/data/<iter>_int.nc` (where `<iter>` is the integer time in years), using shorter `*_s` and `*_b` variable names that the resume helper recognises.
+When Aragog is driven by PROTEUS, the framework wrapper (`proteus.interior_energetics.aragog.AragogRunner._write_output_ncdf`) writes a *separate*, more compact per-iteration snapshot at `output/data/<time>_int.nc` (the model time in years with 3 decimals and a `p` for the decimal point, for example `884p700_int.nc`), using shorter `*_s` and `*_b` variable names that the resume helper recognises.
 This schema is independent of `SolverOutput.to_netcdf` so that PROTEUS post-processors and the resume path do not break when the standalone schema evolves.
 
 ### PROTEUS variable name convention

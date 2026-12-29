@@ -50,7 +50,7 @@ In `eos_dir`, next to the tables, `valid_mask_melt.dat` and `valid_mask_solid.da
 
 ### Canonical source: PALEOS
 
-In the PROTEUS coupled path the tables are produced by the PALEOS multiphase EOS framework (Attia et al. (2026)[^cite-attia2026]) from a configured P-T melting curve and the Wolf & Bower (2018)[^cite-wolfbower2018] RTpress liquid EOS. The PROTEUS wrapper writes the resulting tables into `output/data/aragog_pt/` at construction time and points `eos_dir` there.
+In the PROTEUS coupled path the tables are produced by the PALEOS multiphase EOS framework (Attia et al. (2026)[^cite-attia2026]) from a configured P-T melting curve and the Wolf & Bower (2018)[^cite-wolfbower2018] RTpress liquid EOS. Zalmoxis writes the resulting pressure-entropy tables into `output/data/spider_eos/`, and the PROTEUS wrapper loads them from there.
 
 ### Table cache
 
@@ -93,10 +93,10 @@ When `eos_method = 2` the per-node gravity column overrides the scalar `gravitat
 The default pressure profile is analytic Adams-Williamson:
 
 $$
-\rho^*(r) = \rho^*_\mathrm{top}\exp[\beta(r_\mathrm{s} - r)] = \rho^*_\mathrm{top} + \beta P/g,\qquad \frac{dP}{dr} = -\rho^*\,g,
+\rho^*(r) = \rho^*_\mathrm{top}\exp[\beta(r_\mathrm{s} - r)] = \rho^*_\mathrm{top} + \beta (P - P_\mathrm{surf})/g,\qquad \frac{dP}{dr} = -\rho^*\,g,
 $$
 
-closed under constant gravitational acceleration. Parameters are set in the `[mesh]` section:
+closed under constant gravitational acceleration, with $P_\mathrm{surf}$ the surface pressure. Parameters are set in the `[mesh]` section:
 
 | Key | Symbol | Description |
 |-----|--------|-------------|

@@ -159,7 +159,7 @@ If a test is missing from the collection output, the most likely causes are a mi
 After you open a pull request to `main`, the **Aragog CI Test Suite** workflow runs `pytest -m "unit and not slow"` against ubuntu-latest and macos-latest with Python 3.12 and 3.13.
 The log does not name the tests that pass. Compare its number of tests with that of your local run; if it is lower, the test was not discovered (see step 4).
 
-The **Aragog nightly** workflow runs nightly and on every push to main; it adds `-m "smoke or integration or slow"`. Unit tests run there too as part of `unit or smoke or integration or slow`.
+The **Aragog nightly** workflow runs nightly and on every push to main. It selects `-m "unit or smoke or integration or slow"`, so your unit tests run there too.
 
 ## What's next
 

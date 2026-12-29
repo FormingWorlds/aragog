@@ -145,7 +145,7 @@ where $L(P)$ is the EOS-tabulated, pressure-dependent latent heat of fusion.
 
 ### Melt-solid mobility across the three Abe regimes
 
-The factor that sets the relative velocity, $v_\mathrm{rel} = F(\zeta)\,(\rho_s-\rho_m)\,g/\eta_\mathrm{mix}$, is the melt-solid mobility $F(\zeta)$: the permeability $K(\zeta)$ divided by the porosity $\zeta = (\rho_s-\rho)/(\rho_s-\rho_m)$, clipped to $[0, 1]$. The porosity is the volume fraction of melt; the melt fraction $\phi$ is a mass fraction.
+The factor that sets the relative velocity, $v_\mathrm{rel} = F(\zeta)\,(\rho_s-\rho_m)\,g/\eta_\mathrm{mix}$, is the melt-solid mobility $F(\zeta)$: the permeability $K(\zeta)$ divided by the porosity $\zeta = (\rho_s-\rho)/(\rho_s-\rho_m)$, with $\rho$ the density of the mixture, clipped to $[0, 1]$. The porosity is the volume fraction of melt; the melt fraction $\phi$ is a mass fraction.
 Following Abe (1995)[^cite-abe1995] and Bower et al. (2018)[^cite-bower2018] §2.1, with $a$ the grain size set by `grain_size`, its three regimes are
 
 $$

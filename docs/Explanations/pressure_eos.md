@@ -35,7 +35,7 @@ $$
 r(P) = R_\mathrm{surf} - \frac{1}{\beta}\,\ln\!\left(1 + \frac{(P - P_\mathrm{surf})\,\beta}{\rho_s\,g}\right).
 $$
 
-The class also gives the analytic inverse $r(P)$; the solver needs only $P(r)$.
+`AdamsWilliamsonEOS` also gives the analytic inverse $r(P)$; the solver needs only $P(r)$.
 
 This matches SPIDER's [`eos_adamswilliamson.c`](https://github.com/FormingWorlds/SPIDER) line by line.
 

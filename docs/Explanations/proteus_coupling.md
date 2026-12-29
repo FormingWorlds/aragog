@@ -34,13 +34,13 @@ The wrapper is split between two files. `src/proteus/interior_energetics/aragog.
 
 ### 1. Initial setup
 
-`AragogRunner.__init__` (`interior_energetics/aragog.py`) constructs the `EntropySolver`, sets the EOS directory (Zalmoxis-written `<outdir>/data/aragog_pt/` for PALEOS-generated tables, or a SPIDER-bundled directory for parity runs), and configures all of Aragog's `Parameters` from the PROTEUS schema. The outer-boundary mode is set by `interior_energetics.surface_bc_mode`: `'flux'` (default) selects mode 4, where Aragog consumes `hf_row['F_atm']` unchanged as the surface flux boundary condition; `'grey_body'` selects mode 1, where Aragog re-evaluates $\varepsilon\sigma(T_\mathrm{top}^4 - T_\mathrm{eqm}^4)$ on every CVODE sub-step from the live mantle surface temperature. The atmosphere module produces `F_atm` (and `T_eqm`) self-consistently in either case.
+`AragogRunner.__init__` (`interior_energetics/aragog.py`) constructs the `EntropySolver`, loads the pressure-entropy tables ([EOS tables](#eos-tables)), and configures all of Aragog's `Parameters` from the PROTEUS schema. The outer-boundary mode is set by `interior_energetics.surface_bc_mode`: `'flux'` (default) selects mode 4, where Aragog takes `hf_row['F_atm']` as the surface flux (with a live lid the flux can change inside the step, and PROTEUS books its mean); `'grey_body'` selects mode 1, where Aragog re-evaluates $\varepsilon\sigma(T_\mathrm{top}^4 - T_\mathrm{eqm}^4)$ on every CVODE sub-step from the live mantle surface temperature. The atmosphere module gives `F_atm`, and the star module gives `T_eqm`, in either case.
 
-On the first call the initial entropy is `planet.ini_entropy` with `planet.temperature_mode = "isentropic"`; in the other modes it follows from the start temperature at 1 bar through the EOS table. Later calls take the S-field of the previous iteration (`read_last_Sfield(<outdir>, t)`). The CMB radius prefers `hf_row['R_core']` (set by Zalmoxis or SPIDER) when present and falls back to `core_frac * R_int` otherwise.
+On the first call `planet.temperature_mode` sets the initial entropy ([Initial condition](model.md#initial-condition)). Later calls take the entropy field that the solver holds from the previous call. A resumed run reads it from the snapshot (`read_last_Sfield(<outdir>, t)`). The CMB radius prefers `hf_row['R_core']` (set by Zalmoxis or SPIDER) when present and falls back to `core_frac * R_int` otherwise.
 
 ### 2. Per-iteration solve
 
-`AragogRunner.run_solver` sets:
+Before each solve, `AragogRunner.setup_or_update_solver` sets:
 
 - `start_time = hf_row['Time']`
 - `end_time   = hf_row['Time'] + dt`
@@ -48,9 +48,10 @@ On the first call the initial entropy is `planet.ini_entropy` with `planet.tempe
 - `equilibrium_temperature = hf_row['T_eqm']`
 - `outer_radius = hf_row['R_int']`
 - `gravitational_acceleration = hf_row['gravity']`
-- `surface_pressure = hf_row['P_surf']` (bar -> Pa internal conversion)
 
-It then re-loads the previous S-field, calls `solver.solve()`, and packs the achieved `dt_actual = sol.t[-1] - sol.t[0]` plus surface fluxes back into the wrapper's `Interior_t` state. The achieved `dt` may be shorter than the requested window when the SUNDIALS root function fires for `phi_step_cap`; PROTEUS's outer loop then advances `Time` by the achieved value rather than the requested one.
+The surface pressure of an Adams-Williamson mesh is set once, at the first setup of the solver, from `hf_row['P_surf']` (converted from bar to Pa); a resumed run takes it from the snapshot.
+
+`AragogRunner.run_solver` then calls `solver.solve()` and packs the achieved `dt_actual = sol.t[-1] - sol.t[0]` plus surface fluxes back into the wrapper's `Interior_t` state. The achieved `dt` may be shorter than the requested window when the SUNDIALS root function fires for `phi_step_cap`; PROTEUS's outer loop then advances `Time` by the achieved value rather than the requested one.
 
 Solid-state mantle rheology (`[phase_solid.rheology]`), with stagnant-lid growth and temperature-dependent viscosity, is off by default in a coupled run. `interior_energetics.aragog.rheology.enabled = true` turns it on. See [Solid-state convection](solid_state_convection.md) for stagnant-lid boundary layer physics.
 
@@ -68,7 +69,7 @@ For an ordinary integration failure that exhausts the retries, or a `CMBClosureE
 
 ### 4. NetCDF snapshot
 
-When `write_data = True` (snapshot iteration), the wrapper writes `<outdir>/data/<time in yr>_int.nc` to persist the full per-cell state for offline plotting and resume support. The snapshot contains the per-cell entropy, temperature, melt fraction, fluxes, and time-integrated energy diagnostics; see [Energy diagnostics](energy_diagnostics.md) for the schema.
+When `write_data = True` (snapshot iteration), the wrapper writes `<outdir>/data/<time>_int.nc` for plots and for a resume. `<time>` is the model time in years with 3 decimals and a `p` for the decimal point, for example `884p700_int.nc`. The snapshot holds the entropy, temperature and melt fraction of each cell, the total heat flux and the states that a resume needs. The energy integrals of each call are in `runtime_helpfile.csv` ([Energy diagnostics](energy_diagnostics.md)).
 
 ## State exchange (`hf_row` reads and writes)
 
@@ -84,10 +85,10 @@ Aragog reads the current planet boundary state from `hf_row`, runs its time step
 | `R_int` | Top-of-mantle radius [m] | `mesh.outer_radius`. |
 | `R_core` | CMB radius [m] | `mesh.inner_radius`; falls back to `core_frac * R_int`. |
 | `gravity` | Surface gravity [m s$^{-2}$] | `mesh.gravitational_acceleration` when `eos_method != 2`. |
-| `P_surf` | Atmospheric pressure [bar] | `mesh.surface_pressure` (converted to Pa). |
+| `P_surf` | Atmospheric pressure [bar] | `mesh.surface_pressure` (converted to Pa), at the first setup only. |
 | `core_density`, `core_heatcap` | Core thermal properties | Energy-balance core BC; not used with `core_bc = "core_module"` ([parameters](core_bc.md#parameters)). |
 
-The initial entropy is not in this table: on the first call, `set_initial_entropy()` takes it from the PROTEUS config (`planet.ini_entropy` with `temperature_mode = "isentropic"`).
+The initial entropy is not in this table: on the first call it follows from the `[planet]` settings ([Initial condition](model.md#initial-condition)).
 
 ### Writes to `hf_row`
 
@@ -111,7 +112,7 @@ The full set of `hf_row` keys produced by Aragog is the dict that `proteus.inter
 A coupled run's first iteration is the hardest. Aragog and the structure module must agree on $T(r)$, $P(r)$, $R_\mathrm{cmb}$, and $M_\mathrm{core}$ before the first time step. PROTEUS supports several IC modes (see the [Zalmoxis coupling theory page](https://proteus-framework.org/Zalmoxis/Explanations/proteus_coupling.html#initial-condition-anchors) for the full list); from Aragog's perspective, the contract is:
 
 1. **Mesh consistency**: `mesh.inner_radius` and `mesh.outer_radius` must agree with the EOS-table $r$-range to relative tolerance $\max(1\,\mathrm{m},\ 10^{-9} \cdot \mathrm{span})$. Resumed runs sometimes hit single-ULP drift; if you see `External EOS radius range [..., ...] m inconsistent with mesh bounds [..., ...] m`, regenerate the mesh by re-running the structure module.
-2. **Entropy IC**: the `set_initial_entropy()` value must lie inside the EOS table's S-range at the prevailing P. Out-of-range entropies are flagged at `AragogRunner._verify_entropy_ic`.
+2. **Entropy IC**: the `set_initial_entropy()` value must lie inside the EOS table's S-range at the prevailing P. The [EOS table guard](../How-to/solver-method-tuning.md#eos-table-guard) of the solver stops a state outside the tables. With generated PALEOS tables, `AragogRunner._verify_entropy_ic` also compares the initial temperatures with a separately integrated adiabat and logs the difference.
 3. **F_atm sign**: PROTEUS sign convention is positive outward. A negative `F_atm` (atmosphere absorbing heat) is supported but rare; check the atmosphere module if it appears outside an active stellar-driven heating regime.
 
 ## External mesh handover
@@ -127,10 +128,12 @@ The `mesh_max_shift` cap (default 0.05 = 5%) in `interior_struct.zalmoxis` limit
 
 ## EOS tables
 
-Aragog's P-T tables for the production PALEOS coupling are written by Zalmoxis on the fly through `generate_aragog_pt_tables_2phase` (`zalmoxis.eos_export`, called from `proteus/interior_energetics/aragog.py`). Output goes to `<outdir>/data/aragog_pt/` as `{density, temperature, heat_capacity, adiabat_temp_grad, thermal_exp}_{melt, solid}.dat`, default resolution $200 \times 200$, P-range $[10^5\,\mathrm{Pa},\ \min(10^{13}\,\mathrm{Pa},\ 150 \cdot M_\oplus + 200\,\mathrm{GPa})]$. The entropy solver does not read the `thermal_exp` files: it derives the expansivity from the other tables ([thermal expansivity of a single phase](phase_transitions.md#thermal-expansivity-of-a-single-phase)).
+The entropy solver reads pressure-entropy (P-S) tables. With the Zalmoxis structure and a PALEOS mantle, Zalmoxis generates them for the run, in `<outdir>/data/spider_eos/` or in the shared folder that `PROTEUS_PS_CACHE_DIR` names. The solver does not read their `thermal_exp` files: it derives the expansivity from the other tables ([thermal expansivity of a single phase](phase_transitions.md#thermal-expansivity-of-a-single-phase)).
+
+The wrapper also writes pressure-temperature (P-T) tables to `<outdir>/data/aragog_pt/`. For a 2-phase PALEOS mantle, `generate_aragog_pt_tables_2phase` of `zalmoxis.eos_export` writes `{density, heat_capacity, thermal_exp, entropy}_{melt, solid}.dat`, from $10^5$ Pa to the smaller of $10^{13}$ Pa and $(1.5\,M/M_\oplus + 2) \times 10^{11}$ Pa. They fill the per-phase settings of the configuration; the entropy solver does not take its properties from them.
 
 !!! warning "Aragog tables must be strictly rectangular"
-    Aragog's loader builds a `RegularGridInterpolator` over the (P, S) grid (the directory name `aragog_pt/` is a legacy label; the contents follow the SPIDER P-S convention, see [Reference: data](../Reference/data.md)). Phase-filtering the input PALEOS table (for example, masking out points inside the mushy zone before writing) breaks the rectangular grid that the loader needs, and the table can then not be read. The Zalmoxis-side generators write the full rectangle for both solid and melt files; do not inject a phase mask between them and disk.
+    Aragog's loader builds a `RegularGridInterpolator` over the (P, S) grid ([Reference: data](../Reference/data.md)). Phase-filtering the input PALEOS table (for example, masking out points inside the mushy zone before writing) breaks the rectangular grid that the loader needs, and the table can then not be read. The Zalmoxis-side generators write the full rectangle for both solid and melt files; do not inject a phase mask between them and disk.
 
 The two-phase variant (`PALEOS-2phase:MgSiO3`) takes separate solid and liquid PALEOS tables and lets Aragog handle the latent-heat blend internally via the `mushy_zone_factor`. The unified-fallback path uses a single PALEOS table for both phases.
 
@@ -149,7 +152,7 @@ Mechanism:
 
 1. ``aragog.mesh.derive_core_density_from_mesh(<outdir>/data/zalmoxis_output.dat, hf_row['M_core'])`` reads $R_\mathrm{cmb}$ from the first row of the Zalmoxis-written mesh file and returns $\rho_\mathrm{core} = M_\mathrm{core} / (\tfrac{4}{3} \pi R_\mathrm{cmb}^3)$.
 2. The PROTEUS-side ``proteus.interior_energetics.aragog.resolve_core_density`` wraps this helper with the configuration-aware fall-back: when no Zalmoxis mesh file is present, or ``hf_row['M_core'] <= 0``, or the mesh file is corrupt, the wrapper falls back to the cached ``hf_row['core_density']`` (or the numeric value from ``config.interior_struct.core_density``) without raising.
-3. At each call the wrapper (`AragogRunner.update_structure`) derives $\rho_\mathrm{core}$ again from the mesh file, so a Zalmoxis re-solve that shifts $R_\mathrm{cmb}$ reaches `solver.parameters.mesh.core_density` and `hf_row['core_density']` before the next time step. `EntropySolver.reset()` reads the mesh file again.
+3. At each call the wrapper (`AragogRunner.update_structure`) derives $\rho_\mathrm{core}$ again from the mesh file of Zalmoxis and keeps the previous value when the result is outside 1000 to 30000 kg/m³, so a Zalmoxis re-solve that shifts $R_\mathrm{cmb}$ reaches `solver.parameters.mesh.core_density` and `hf_row['core_density']` before the next time step. `EntropySolver.reset()` reads the mesh file again.
 
 This mirrors the SPIDER wrapper's ``-rho_core`` re-derivation in ``proteus/interior_energetics/spider.py``: it survives mesh-blending fall-backs and stale-cache cases where ``hf_row['core_density']`` has drifted from the on-disk mesh state. Without the echo-back, a Zalmoxis re-solve that shifts $R_\mathrm{cmb}$ would silently leave the energy-balance core BC using the stale init-time density in the basal-cell flux balance.
 
