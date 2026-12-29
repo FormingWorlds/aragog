@@ -10,6 +10,7 @@ L [m_ic(t_min) - m_ic(T, t_min)]``.
 
 from __future__ import annotations
 
+import inspect
 import json
 import logging
 import math
@@ -27,6 +28,7 @@ from aragog.core import iron_snow as snow
 from aragog.core.melting import IronMeltingCurve
 from aragog.core.module import build_core_module_budget
 from aragog.solver import cvode
+from aragog.solver.energy_stream import ListSink
 from tests.conftest import assert_figure_legend_below
 
 pytestmark = pytest.mark.unit
@@ -804,19 +806,11 @@ def test_the_melt_root_fires_on_the_side_it_leaves(above):
     assert none.fired(1.0, [100.0 - sign]) is None
 
 
-@pytest.mark.parametrize('turn', [0.24, 0.25, 0.26])
-@pytest.mark.skipif(not cvode.available(), reason='sundials4py is not installed')
-def test_a_step_cap_ends_a_call_at_a_crystal_event(monkeypatch, turn):
-    """``dy/dt = 1`` with a step cap at ``y = 0.25``, in a core that cools below its lowest
-    temperature until it turns at ``turn``. The call goes on from the turn and ends at the cap,
-    also when both roots fall on 1 time. A call that goes on there ends at 1, 4 times the cap."""
+def _turning_core(monkeypatch, turn):
+    """A solver and the crystal roots of a core that cools below its lowest temperature until it
+    turns at ``turn``, and the list of its crystal events; the state is ``(y, T_core)``."""
     from aragog.solver.entropy_solver import EntropySolver
 
-    def cap(t, y, g):
-        g[0] = 0.25 - y[0]
-        return 0
-
-    cap = SimpleNamespace(evaluate=cap, n_roots=1, binding_cap='phi', cap=0.25, phi0=0.0)
     seen, solver = [], EntropySolver.__new__(EntropySolver)
     solver._core_bc, solver._cvode_output_points, solver._max_steps = 'core_module', 2, 10000
     solver._core_module_budget = SimpleNamespace(shell=None)
@@ -828,6 +822,22 @@ def test_a_step_cap_ends_a_call_at_a_crystal_event(monkeypatch, turn):
         roots.snow.t_min = min(roots.snow.t_min, t_core)
 
     roots.snow.root, solver.core_snow = root, roots.snow
+    return solver, roots, seen
+
+
+@pytest.mark.parametrize('turn', [0.24, 0.25, 0.26])
+@pytest.mark.skipif(not cvode.available(), reason='sundials4py is not installed')
+def test_a_step_cap_ends_a_call_at_a_crystal_event(monkeypatch, turn):
+    """``dy/dt = 1`` with a step cap at ``y = 0.25``, in a core that cools below its lowest
+    temperature until it turns at ``turn``. The call goes on from the turn and ends at the cap,
+    also when both roots fall on 1 time. A call that goes on there ends at 1, 4 times the cap."""
+
+    def cap(t, y, g):
+        g[0] = 0.25 - y[0]
+        return 0
+
+    cap = SimpleNamespace(evaluate=cap, n_roots=1, binding_cap='phi', cap=0.25, phi0=0.0)
+    solver, roots, seen = _turning_core(monkeypatch, turn)
     out = solver._solve_cvode(
         start_time=0.0,
         end_time=1.0,
@@ -843,6 +853,50 @@ def test_a_step_cap_ends_a_call_at_a_crystal_event(monkeypatch, turn):
     assert out.y[0, -1] == pytest.approx(0.25, abs=1e-9)
     assert out.get('cap_fired') is True and out.cap_label == 'phi' and out.status == 0
     assert seen == (['turn'] if turn <= 0.25 else [])
+
+
+@pytest.mark.skipif(not cvode.available(), reason='sundials4py is not installed')
+def test_a_call_keeps_its_settings_after_a_crystal_event(monkeypatch):
+    """The part after a crystal event gets every argument of ``_solve_cvode`` as the call had it;
+    only its span, start state, outputs and ``join`` are its own. An argument that the restart
+    leaves out takes its default there, and nothing in the result shows it."""
+    from aragog.solver.entropy_solver import EntropySolver
+
+    solver, roots, seen = _turning_core(monkeypatch, 0.25)
+    solve, parts = EntropySolver._solve_cvode, []
+
+    def recorded(self, **kw):
+        parts.append(kw)
+        return solve(self, **kw)
+
+    monkeypatch.setattr(EntropySolver, '_solve_cvode', recorded)
+
+    def cap(t, y, g):
+        g[0] = 1.0
+        return 0
+
+    call = dict(
+        atol=1e-9,
+        rtol=1e-9,
+        max_step=0.125,
+        rhs=lambda t, y: np.array([1.0, 2.0 * (t - 0.25)]),
+        cvode_rhs_fn_override=None,
+        cvode_jacfn=None,
+        phi_cap_rootfn=cap,
+        keep_points_before_root=True,
+        lid_rootfn=lambda t, y: -1.0,
+        nodes=ListSink(),
+        snow_roots=roots,
+        keep_high_order=True,
+        temperature_scale=250.0,
+    )
+    out = solver._solve_cvode(start_time=0.0, end_time=1.0, y0=np.array([0.0, 5.0]), **call)
+    assert seen == ['turn'] and len(parts) == 2 and out.t[-1] == 1.0
+    own = {'start_time', 'end_time', 'y0', 'tspan', 'join'}
+    names = set(inspect.signature(solve).parameters) - {'self'}
+    assert set(call) == names - own, 'name the new argument here and in _snow_join'
+    lost = [k for k in call if parts[1].get(k) is not call[k]]
+    assert not lost, f'the part after the event lost {lost}'
 
 
 # -- properties ------------------------------------------------------------------------------
