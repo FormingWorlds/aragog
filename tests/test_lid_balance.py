@@ -472,3 +472,54 @@ def test_separate_check_of_the_surface_sum_at_partial_cover():
 
     assert not flux_error(0.5, F, 0.0, 0.0, 0.0, 0.0, F, 0.5 * F, 0.5 * F, F)
     assert flux_error(0.5, F, 0.0, 0.0, 0.0, 0.0, F, 0.5 * F, 0.6 * F, F)
+
+
+@pytest.mark.smoke
+@pytest.mark.physics_invariant
+@needs_eos
+def test_thin_profile_mass_and_relaxation_use_the_heat_profile(column):
+    """The mass and the hidden heat use the same temperature profile as the stored heat."""
+    s, y = _at_cover(column, 1.0e-6, 0.04)
+    s._dSdt_single(0.0, y)
+    ev = s._lid_last
+    assert 0 < ev.T_b - ev.surf.T_s < sl.LID_DT_MIN
+    t = ev.T_b - sl.LID_DT_MIN
+    hv = s._lid_hv
+    mass = ev.delta * hv.profile_density(ev.surf.s, t, ev.T_b)
+    assert ev.m_lid == pytest.approx(mass, rel=1.0e-12)
+    target = s._lid_delta_lo * hv.profile_heat(0.0, t, ev.T_b)
+    relax = (1.0 - ev.rates.w) / sl.LID_TAU_HIDDEN
+    speed = ev.rates.ddelta + relax * (ev.delta - s._lid_delta_lo)
+    expected = ev.rates.w * (ev.surf.q_b - ev.surf.F_s) + ev.H_b * speed
+    expected += ev.rates.H_lid - relax * (ev.E - target)
+    assert abs(ev.rates.dE - expected) < 1.0e-10 * max(1.0, abs(expected))
+
+
+@pytest.mark.smoke
+@needs_eos
+def test_nonzero_slope_needs_an_atmosphere_temperature(column):
+    """A positive slope has no intercept without its measured surface temperature."""
+    s, y = _column(column, 0.0, 0.04)
+    bc = s.evaluator.boundary_conditions._settings
+    bc.surface_temperature = None
+    with pytest.raises(ValueError, match='surface_temperature'):
+        s._dSdt_single(0.0, y)
+    with pytest.raises(ValueError, match='surface_temperature'):
+        s.jax_lid_params()
+
+
+@pytest.mark.smoke
+@pytest.mark.physics_invariant
+@needs_eos
+def test_flat_tangent_needs_no_atmosphere_temperature(column):
+    """A zero derivative fixes the total flux even with no surface reference."""
+    s, y = _column(column, 0.0, 0.04)
+    bc = s.evaluator.boundary_conditions._settings
+    bc.surface_temperature = None
+    bc.open_surface_slope = 0.0
+    bc.lid_surface_flux_cap = bc.lid_surface_flux_slope = None
+    s._dSdt_single(0.0, y)
+    ev = s._lid_last
+    assert ev.surface is not None
+    assert ev.rates.w == 1 and ev.rates.F_top == pytest.approx(F, rel=1e-12)
+    assert ev.surface.open == 0.0
