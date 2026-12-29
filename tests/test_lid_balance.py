@@ -26,7 +26,7 @@ def column():
 def _column(column, w, d):
     """Set a linear profile and a balanced interface at initial cover w and depth d [m]."""
     eos, base = column
-    gl = 4.0 / np.hypot(d, sl.LID_DELTA_FLOOR)
+    gl = 4.0 / d
     drop = F / (w * gl + (1 - w) * G)
     s = _solver(
         eos,
@@ -130,3 +130,57 @@ def test_base_shift_uses_one_temperature_for_both_fluxes_and_the_weight(column, 
     assert abs(ev.rates.w - cover(ev.surf.T_s)) < 1.0e-10
     assert ev.rates.w < 2.0e-6
     assert abs(ev.rates.F_top - F - P * (ev.surf.T_s - s._lid_held_surface())) < 1e-10
+
+
+@pytest.mark.smoke
+@pytest.mark.physics_invariant
+@needs_eos
+@pytest.mark.parametrize('weight,depth', CASES)
+def test_jax_uses_the_same_closed_surface(column, weight, depth):
+    """The JAX column loses no energy through exposed melt after closure."""
+    jax = pytest.importorskip('jax')
+    from aragog.jax import surface_lid as jl
+    from tests.conftest import entropy_eos_jax
+
+    s, y = _at_cover(column, weight, depth)
+    y[:-2] = s._lid_S_sol + 1.0
+    s._dSdt_single(0.0, y)
+    ev = s._lid_last
+    ph = s.state.phase_staggered
+
+    def top(field):
+        """Value in the cell or node at the top."""
+        return float(np.ravel(field)[-1])
+
+    props = dict(
+        T=top(ph.temperature()),
+        rho=top(ph.density()),
+        cp=top(ph.heat_capacity()),
+        k=top(ph.thermal_conductivity()),
+        alpha=top(ph.thermal_expansivity()),
+        g=top(ph.gravitational_acceleration()),
+        eta=top(ph.viscosity()),
+        phi=top(ph.melt_fraction()),
+    )
+    args = (
+        s.jax_lid_params(),
+        entropy_eos_jax(EOS_DIR),
+        y[-2:],
+        float(y[-3]),
+        props,
+        float(s.state._heat_flux[-2]),
+        F,
+        ev.T_b,
+        top(s.state.heating),
+        top(s.state.phase_basic.temperature()),
+    )
+    loss, fluid, _, speed, heat, _, cover = jax.jit(jl.lid_top)(*args)
+    assert float(cover) == 1.0
+    expected = ev.surf.q_b - (ev.H_f - ev.H_b) * float(speed)
+    assert abs(float(fluid) - expected) <= 1.0e-6 * F
+    np.testing.assert_allclose(
+        [loss, fluid, speed, heat],
+        [ev.rates.F_top, ev.rates.F_fluid, ev.rates.ddelta, ev.rates.dE],
+        rtol=1.0e-7,
+        atol=1.0e-10,
+    )
