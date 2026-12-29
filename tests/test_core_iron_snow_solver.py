@@ -56,27 +56,29 @@ def eos():
 @pytest.fixture(scope='module')
 def centre_end(eos):
     """The centre model on the 60 yr call from 0.5 K above the first crystals of FALL, which
-    freezes from the centre: its relative CMB ledger miss, the scale of the bound of a 'fall'
-    ledger, and its core temperature [K] at the end."""
+    freezes from the centre, at tight tolerances: its core temperature [K] at the end."""
     from aragog.solver.entropy_solver import EntropySolver
 
     t0 = _solver(eos, 1.0).core_snow.path.t_first + 0.5
-    centre = EntropySolver(_params(60.0, core={**FALL, 'freezing': 'centre'}), entropy_eos=eos)
+    p = _params(60.0, core={**FALL, 'freezing': 'centre'}, tight=True)
+    centre = EntropySolver(p, entropy_eos=eos)
     centre.initialize()
     centre.set_initial_core_temperature(t0)
     centre.set_initial_entropy(np.linspace(7000.0, 6700.0, centre._n_stag))
     centre.solve()
-    return _miss(centre.get_state()), float(_end(centre)[centre._n_stag + 1])
+    return float(_end(centre)[centre._n_stag + 1])
 
 
 def _miss(out):
     return abs(out.step_dE_core_J / out.step_dE_F_cmb_J + 1.0)
 
 
-def _params(end, lid=False, method='cvode', core=None):
+def _params(end, lid=False, method='cvode', core=None, tight=False):
     from tests.test_entropy_solver_bc_dispatch_smoke import _build
 
     p = _build(core_bc='core_module', outer_bc=1, inner_bc=1, n_nodes=10, end_time=end)
+    if tight:  # the ledger miss falls with both; at 1e-6 it scatters from 1e-5 to 5e-5
+        p.solver.rtol, p.solver.atol = 1e-8, 1e-11
     p.energy.solver_method = method
     p.energy.use_jax_jacobian = False
     p.boundary_conditions.core_module_params = dict(core or FALL)
@@ -85,11 +87,11 @@ def _params(end, lid=False, method='cvode', core=None):
     return p
 
 
-def _solver(eos, end, lid=False, above=0.5, core=None):
+def _solver(eos, end, lid=False, above=0.5, core=None, tight=False):
     """A solver whose core starts ``above`` K over its first crystals, on a liquid base."""
     from aragog.solver.entropy_solver import EntropySolver
 
-    s = EntropySolver(_params(end, lid, core=core), entropy_eos=eos)
+    s = EntropySolver(_params(end, lid, core=core, tight=tight), entropy_eos=eos)
     s.initialize()
     s.set_initial_core_temperature(s.core_snow.path.t_first + above)
     s.set_initial_entropy(np.linspace(7000.0, 6700.0, s._n_stag))
@@ -227,16 +229,16 @@ def test_a_longer_table_changes_no_bit(eos):
 @pytest.mark.timeout(990)  # 3x the 329 s with its fixture on a slow runner
 def test_the_table_end_root_continues_the_call(monkeypatch, eos):
     """With a look-ahead of 0.25 K the call meets the end of its table many times; at each the
-    table grows and the call goes on, to the end the 50 K look-ahead gives within the call
-    tolerance, and the ledger closes to twice the miss of that call. A table ends at least 0.25 K
+    table grows and the call goes on, to the end that the 50 K look-ahead gives, and the ledger
+    closes to 8e-6 (starts moved by up to 0.2 K give 3.0e-6 to 4.0e-6). A table ends at least 0.25 K
     and less than 0.25 K plus 1 knot below where it is built, which bounds the count by the
     cooling."""
     from aragog.core import iron_snow as snow
 
-    ref = _solver(eos, 40.0)
+    ref = _solver(eos, 40.0, tight=True)
     ref.solve()
     monkeypatch.setattr(snow, 'LOOKAHEAD', 0.25)
-    s = _solver(eos, 40.0)
+    s = _solver(eos, 40.0, tight=True)
     s.solve()
     out = s.get_state()
     n = s.core_snow.roots.count('table_end')
@@ -246,7 +248,7 @@ def test_the_table_end_root_continues_the_call(monkeypatch, eos):
     assert s.core_snow.result.inner_core == pytest.approx(
         ref.core_snow.result.inner_core, rel=2e-3
     )
-    assert _miss(out) <= 2.0 * _miss(ref.get_state())
+    assert _miss(out) < 8e-6
 
 
 @pytest.mark.physics_invariant
@@ -271,21 +273,21 @@ def test_ten_calls_follow_the_knots_of_one_call(eos):
 
 
 @pytest.mark.physics_invariant
+@pytest.mark.timeout(990)  # 67 s with its fixture on a Mac
 def test_the_core_ledger_closes_through_the_first_crystals(eos, centre_end):
     """A call from 0.5 K above the first crystals ends at the core temperature of the centre
-    model on the same call to 5e-5 K (this core freezes from the centre, where both models
-    apply), and its ledger misses no more than 1.5 times what that of the centre model does:
-    both are errors of the integrator that fall with rtol. The released latent and
+    model on the same call to 1e-5 K (this core freezes from the centre, where both models
+    apply), and its ledger closes to 5e-6 (starts moved by up to 0.2 K give 2.0e-6 to 2.7e-6):
+    both are errors of the integrator that fall with rtol and atol. The released latent and
     gravitational heat is a part of the core heat that a ledger without the shells would miss.
     """
-    s = _solver(eos, 60.0)
+    s = _solver(eos, 60.0, tight=True)
     s.solve()
     out = s.get_state()
     res = s.core_snow.result
     assert res.inner_core > 0.0 and res.t_min == res.t_core
-    centre_miss, centre_t = centre_end
-    assert res.t_core == pytest.approx(centre_t, abs=5e-5)
-    assert _miss(out) <= 1.5 * centre_miss
+    assert res.t_core == pytest.approx(centre_end, abs=1e-5)
+    assert _miss(out) < 5e-6
     released = s.core_snow.path.released_at(res.t_min)
     assert 0.05 < released / abs(out.step_dE_core_J) < 0.95
     # the secular heat and the heat the path releases, to the bit of the path table
@@ -294,11 +296,11 @@ def test_the_core_ledger_closes_through_the_first_crystals(eos, centre_end):
 
 
 @pytest.mark.physics_invariant
-def test_the_ledger_closes_where_the_sweep_acts(eos, centre_end):
+def test_the_ledger_closes_where_the_sweep_acts(eos):
     """A core that freezes from the top in zones, a regime the centre model refuses: the call
-    books the secular heat and the heat of the path, and the ledger closes to twice the miss of
-    the centre model on its 60 yr call (``centre_end``)."""
-    s = _solver(eos, 100.0, core=SNOW)
+    books the secular heat and the heat of the path, and the ledger closes to 2e-6 (starts moved
+    by up to 0.2 K give 2.6e-7 to 7.1e-7)."""
+    s = _solver(eos, 100.0, core=SNOW, tight=True)
     s.solve()
     out = s.get_state()
     res = s.core_snow.result
@@ -307,7 +309,7 @@ def test_the_ledger_closes_where_the_sweep_acts(eos, centre_end):
     assert res.inner_core == 0.0 and released > 0.0
     secular = float(s._core_module_budget.secular_capacity()) * (res.t_core - _end_t0(s))
     assert out.step_dE_core_J == pytest.approx(secular - released, rel=1e-9)
-    assert _miss(out) <= 2.0 * centre_end[0]
+    assert _miss(out) < 2e-6
 
 
 @pytest.mark.physics_invariant
