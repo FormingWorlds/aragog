@@ -6437,11 +6437,14 @@ class EntropySolver:
                     phi_stag_init = np.asarray(
                         self.entropy_eos.melt_fraction(self._P_stag_flat, S_arr_stag)
                     ).ravel()
-                    phi0_global = _mantle_melt_fraction(
-                        self._mass_flat / np.sum(self._mass_flat),
-                        phi_stag_init,
-                        float(y_start[-2]) / self._lid_full if self._n_lid else 0.0,
-                    )
+                    if self._n_lid:
+                        phi0_global = _mantle_melt_fraction(
+                            self._mass_flat / np.sum(self._mass_flat),
+                            phi_stag_init,
+                            float(y_start[-2]) / self._lid_full,
+                        )
+                    else:
+                        phi0_global = float(np.average(phi_stag_init, weights=self._mass_flat))
                     T0_stag_init = None
                     if temp_step_cap > 0.0:
                         T0_stag_init = np.asarray(
@@ -8058,7 +8061,10 @@ class EntropySolver:
         # Mass-weighted, as a volume weight follows the large light cells at the surface, which
         # stay liquid longest: PROTEUS stops and updates the structure on this value.
         crust = float(sol.y[-2, -1]) / self._lid_full if self._n_lid else 0.0  # the solid lid
-        Phi_global = _mantle_melt_fraction(mass_stag / M_mantle, phi_stag, crust)
+        if self._n_lid:
+            Phi_global = _mantle_melt_fraction(mass_stag / M_mantle, phi_stag, crust)
+        else:
+            Phi_global = float(np.sum(phi_stag * mass_stag) / M_mantle)
 
         # Rheological front depth. ``phi_basic_stag_interp`` is the
         # staggered-phi interpolated to basic nodes -- distinct from the
@@ -8133,7 +8139,10 @@ class EntropySolver:
             drho = rho_sol - rho_liq
             safe_drho = np.where(np.abs(drho) > 1e-10, drho, 1.0)
             porosity = np.clip((rho_sol - rho_bulk) / safe_drho, 0, 1)
-            Phi_global_vol = _mantle_melt_fraction(vol / np.sum(vol), porosity, crust)
+            if self._n_lid:
+                Phi_global_vol = _mantle_melt_fraction(vol / np.sum(vol), porosity, crust)
+            else:
+                Phi_global_vol = float(np.sum(porosity * vol) / np.sum(vol))
         else:
             Phi_global_vol = 0.0 if self._rheology_enabled else 1.0
 
