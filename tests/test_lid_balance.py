@@ -449,3 +449,26 @@ def test_profile_derivative_includes_the_heat_constraint(column):
     assert float(net) == pytest.approx(state(energy), abs=1.0e-9)
     assert abs(finite) > 1.0e-12
     assert float(deriv) == pytest.approx(finite, rel=1.0e-5, abs=1.0e-16)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('bad', [np.inf, -np.inf, np.nan])
+@pytest.mark.parametrize('index', range(10))
+def test_lid_balance_rejects_nonfinite_inputs(index, bad):
+    """Neither an infinite tolerance nor a hidden term can admit a failed state."""
+    from aragog.lid_balance import flux_error
+
+    values = [1.0, F, 0.25, 1.25, 1.0e8, 1.0e-8, F, F, 0.0, F]
+    assert not flux_error(*values)
+    values[index] = bad
+    with np.errstate(invalid='ignore'):
+        assert flux_error(*values)
+
+
+@pytest.mark.unit
+def test_separate_check_of_the_surface_sum_at_partial_cover():
+    """An erroneous area term must fail even when the reported loss matches the tangent."""
+    from aragog.lid_balance import flux_error
+
+    assert not flux_error(0.5, F, 0.0, 0.0, 0.0, 0.0, F, 0.5 * F, 0.5 * F, F)
+    assert flux_error(0.5, F, 0.0, 0.0, 0.0, 0.0, F, 0.5 * F, 0.6 * F, F)
