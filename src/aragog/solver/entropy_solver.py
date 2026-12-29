@@ -6188,8 +6188,8 @@ class EntropySolver:
         If ``solve()`` raises, including on an interrupt or a failed repeat, the solver
         restores the solution, hand-over time (yr), reference temperature of the open part
         (K) and any supplied initial lid that it held at the start of the call. A core with
-        falling crystals restores the solution too, and its crystals are those of the last
-        ``set_initial_entropy``.
+        falling crystals restores the solution too. An error after the start checks of the
+        call leaves the crystals of the last ``set_initial_entropy``.
 
         Raises
         ------
@@ -6198,16 +6198,17 @@ class EntropySolver:
         ValueError
             When the JAX CVODE factory disagrees with the initialised onset law or CMB
             rule, or uses a prescribed CMB flux with energy_balance. With falling crystals, also
-            when the call starts below the lowest temperature of the core, and as an error class
-            of ``aragog.core.iron_snow``: the core heat of the call does not close, the core
-            reaches no valid state, or the call has too many crystal events.
+            when the solver is not CVODE or uses a JAX Jacobian, when the call starts below the
+            lowest temperature of the core, and as an error class of ``aragog.core.iron_snow``:
+            the core heat of the call does not close, the core reaches no valid state, or the
+            call has too many crystal events.
         CMBLedgerMissError
             When the call misses the ledger at an rtol below 10 times the repeat rtol, or its
             repeat is not kept.
         RuntimeError
             When the refused attempt changed the start state, so no repeat can run. With falling
-            crystals, also when the core heat capacity is not positive or a returned state lies
-            below the crystal table.
+            crystals, also when the core heat capacity is not positive, or a returned state lies
+            below the crystal table or is not finite.
         AragogStepBoundError
             When the CVODE steps of the call, summed over its segments and its repeat, go past
             ``solver.max_steps_per_call``; the solver holds the solution of the call start.

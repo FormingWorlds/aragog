@@ -711,9 +711,9 @@ def test_a_call_that_fails_leaves_the_shells_of_its_start(frozen):
 def test_only_an_active_crystal_core_restores_the_solution_after_an_error(
     core_bc, shells, kept
 ):
-    """An error leaves the solution of the call start with falling crystals only: not in a core
-    that freezes from the centre, and not in a solver that ran with falling crystals, takes
-    another core condition and still holds the shell state."""
+    """Without a lid, a solver error leaves the solution of the call start with falling crystals
+    only: not in a core that freezes from the centre, and not in a solver that ran with falling
+    crystals, takes another core condition and still holds the shell state."""
     from aragog.solver.entropy_solver import EntropySolver
 
     solver = EntropySolver.__new__(EntropySolver)
@@ -860,13 +860,15 @@ def _turning_core(monkeypatch, turn):
 @pytest.mark.skipif(not cvode.available(), reason='sundials4py is not installed')
 def test_a_cap_or_the_lid_ends_a_call_at_a_crystal_event(monkeypatch, turn, row):
     """``dy/dt = 1`` with a limit at ``y = 0.25``, in a core that cools below its lowest
-    temperature until it turns at ``turn``. The call goes on from the turn and ends at the
-    limit, also when both roots fall on 1 time. A call that goes on there ends at 1, 4 times the
-    limit. ``row`` is the component of the step cap (a segment of a rate-cap call has several);
-    None is the hand-over of the surface lid."""
+    temperature until it turns at ``turn``. The call goes on from a turn before the limit and
+    ends at the limit, also when both roots fall on 1 time. A call that goes on there ends at 1,
+    4 times the limit. ``row`` is the root component that fires: 0 is a step cap, 2 the end of a
+    segment, None the hand-over of the surface lid."""
 
     def cap(t, y, g):
-        g[:] = np.where(np.arange(3) == row, 0.25 - y[0], 1.0)
+        g[:] = 1.0
+        if row is not None:
+            g[row] = 0.25 - y[0]
         return 0
 
     cap = SimpleNamespace(evaluate=cap, n_roots=3, binding_cap='phi', cap=0.25, phi0=0.0)
@@ -921,7 +923,7 @@ def test_a_call_keeps_its_settings_after_a_crystal_event(monkeypatch):
         cvode_rhs_fn_override=None,
         cvode_jacfn=None,
         phi_cap_rootfn=cap,
-        keep_points_before_root=False,
+        keep_points_before_root=True,
         lid_rootfn=lambda t, y: -1.0,
         nodes=ListSink(),
         snow_roots=roots,
@@ -938,6 +940,7 @@ def test_a_call_keeps_its_settings_after_a_crystal_event(monkeypatch):
     lost = [k for k in call if parts[1].get(k, 'left out') is not call[k]]
     assert not lost, f'the part after the event lost {lost}'
     solver, call['snow_roots'], _ = _turning_core(monkeypatch, 0.25)  # an output at the event
+    call['keep_points_before_root'] = False
     again = solver._solve_cvode(y0=np.array([0.0, 5.0]), **{**span, 'tspan': out.t}, **call)
     np.testing.assert_array_equal(again.t, out.t)
 
