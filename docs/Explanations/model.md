@@ -40,14 +40,14 @@ All fields vary with radius only; vector quantities reduce to their radial compo
 Aragog can run on a mesh that is uniform in radius (`mass_coordinates = false`) or uniform in mass coordinate $\xi$ (`mass_coordinates = true`). The mass coordinate is defined by
 
 $$
-\xi(r) = \left( 3\int_{r_\mathrm{cmb}}^{r} \frac{\rho^*(r')}{\rho^*_\mathrm{planet}}\,r'^2\,dr' + \xi_\mathrm{cmb}^3 \right)^{1/3},
+\xi(r) = \left( 3\int_{r_\mathrm{cmb}}^{r} \frac{\rho^*(r')}{\rho^*_\mathrm{mantle}}\,r'^2\,dr' + \xi_\mathrm{cmb}^3 \right)^{1/3},
 $$
 
-where $\rho^*(r)$ is a pseudo-density profile derived from the configured pressure-density relation. In mass-coordinate mode the spatial radii at the basic nodes are recovered by a Newton solve at construction time so that $\xi$ is uniformly spaced. Spatial gradients are then converted via
+where $\rho^*(r)$ is a pseudo-density profile derived from the configured pressure-density relation and $\rho^*_\mathrm{mantle}$ is its mean over the mantle, from the CMB to the surface. In mass-coordinate mode the spatial radii at the basic nodes are recovered by a bracketed root search (Brent) at construction time. $\xi$ is uniformly spaced when neither end of the mesh is refined. Spatial gradients are then converted via
 
 $$
 \frac{\partial \psi}{\partial r}
-= \frac{\rho^*(r)}{\rho^*_\mathrm{planet}}\left(\frac{r}{\xi}\right)^2 \frac{\partial \psi}{\partial \xi}.
+= \frac{\rho^*(r)}{\rho^*_\mathrm{mantle}}\left(\frac{r}{\xi}\right)^2 \frac{\partial \psi}{\partial \xi}.
 $$
 
 When `mass_coordinates = false`, $\xi$ is identified with $r$ and the chain rule above reduces to the identity.
@@ -175,7 +175,7 @@ The `core_bc` selector chooses how the core energy balance is closed when `inner
 
 Pressure $P(r)$ is treated as time-invariant. Two options are provided:
 
-- **Adams-Williamson (`eos_method = 1`).** A pseudo-density $\rho^*(P) = \rho^*_\mathrm{top}\exp(P/K_S)$ closed against $dP/dr = -\rho^*g$ yields a closed-form $P(r)$. The bulk modulus $K_S$ and surface density are configurable.
+- **Adams-Williamson (`eos_method = 1`).** A pseudo-density $\rho^*(r) = \rho^*_\mathrm{top}\exp(\beta(r_\mathrm{s}-r))$, which is $\rho^* = \rho^*_\mathrm{top} + \beta P/g$, closed against $dP/dr = -\rho^*g$ yields a closed-form $P(r)$. $\beta$ is `adams_williamson_beta` or, without it, $\rho^*_\mathrm{top}\,g/K_S$. The bulk modulus $K_S$ and surface density are configurable.
 - **External mesh file (`eos_method = 2`).** A file with the columns radius $r$, pressure $P$, density $\rho$ and gravity $g$, and optionally the silicate mass fraction ([columns](pressure_eos.md#standalone-use)), is loaded at construction time and interpolated onto the basic and staggered nodes. This is the path used by PROTEUS for Zalmoxis-derived structure: the per-node gravity profile from the file replaces the scalar `gravitational_acceleration`, and the MLT buoyancy cascade picks up the radial dependence of $g$ automatically.
 
 ## Numerical methods
@@ -194,17 +194,15 @@ If Aragog cannot import `sundials4py`, the entropy solver uses SciPy `BDF` for a
 
 The state and time are nondimensionalised internally before being passed to the integrator (entropy reference $S_\mathrm{ref}$ and time reference $t_\mathrm{ref}$) to avoid precision loss in the BDF tolerance control. Physical units are restored on output.
 
-A phase-aware step-size policy adjusts `max_step` whenever any cell is within `phase_boundary_entropy_margin` (default $200~\mathrm{J\,kg^{-1}\,K^{-1}}$) of a phase boundary or sits inside the mushy band. Under `phase_boundary_cap = "fixed"`, `max_step` is tightened to one year. Under `phase_boundary_cap = "rate"`, the default, the integration runs in event-driven segments with `max_step` scaled by the time cells require to approach phase boundaries, clipped to $[1, 100]~\mathrm{yr}$; in a CVODE call whose first limit is below 90 yr, the limit [follows the state inside a segment](phi_step_cap_rationale.md#how-the-limit-follows-the-state-inside-a-segment); with CVODE these segments also start when a cell is within the stiff-zone half-width of a boundary and that half-width exceeds the margin. Once the mantle is fully solid (mean $\phi < 0.01$), the absolute tolerance is relaxed by a factor of ten to avoid integrator stalling.
+A phase-aware step-size policy adjusts `max_step` whenever any cell is within `phase_boundary_entropy_margin` (default $200~\mathrm{J\,kg^{-1}\,K^{-1}}$) of a phase boundary or sits inside the mushy band. Under `phase_boundary_cap = "fixed"`, `max_step` is tightened to one year. Under `phase_boundary_cap = "rate"`, the default, the integration runs in event-driven segments with `max_step` scaled by the time cells require to approach phase boundaries, clipped to $[1, 100]~\mathrm{yr}$ (without the upper limit when every cell is at or below its solidus); in a CVODE call whose first limit is below 90 yr, the limit [follows the state inside a segment](phi_step_cap_rationale.md#how-the-limit-follows-the-state-inside-a-segment); with CVODE these segments also start when a cell is within the stiff-zone half-width of a boundary and that half-width exceeds the margin. Once the mantle is fully solid (mean $\phi < 0.01$), the absolute tolerance is relaxed by a factor of ten to avoid integrator stalling.
 
 ### Initial condition
 
-Three modes are provided via `initial_condition`:
+`aragog run` starts from one uniform entropy, that is from an adiabat. The value comes from `--initial-entropy`. Without this option it is the entropy at which the EOS gives `surface_temperature` at the surface pressure (`initial_condition` 1 or 3).
 
-1. Linear $T(r)$ between `surface_temperature` and `basal_temperature`, mapped to $S(r)$ via the EOS at the staggered pressures.
-2. User-supplied $T(r)$ or $S(r)$ from a two-column file (`init_file`).
-3. Adiabatic profile, integrated upward from the bottom temperature using $\partial T/\partial r |_S = -g\alpha T/c_p$.
+A Python script can start from any profile $S(r)$: pass it to `EntropySolver.set_initial_entropy()`.
 
-In coupled PROTEUS runs the wrapper bypasses the file-based path and calls `EntropySolver.set_initial_entropy()` directly with the entropy profile inverted from a Zalmoxis $T(r)$ via the EOS.
+In coupled PROTEUS runs the wrapper calls `EntropySolver.set_initial_entropy()` with a uniform entropy: `planet.ini_entropy`, or the entropy of the start temperature at 1 bar. `planet.ini_dsdr` adds a small slope in radius.
 
 ## Assumptions
 

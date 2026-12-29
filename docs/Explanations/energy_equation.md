@@ -73,7 +73,7 @@ $$
 \xi(r) = \left( 3\int_{r_\mathrm{cmb}}^{r} \frac{\rho^*(r')}{\rho^*_\mathrm{planet}}\,r'^2\,dr' + \xi_\mathrm{cmb}^3 \right)^{1/3},
 $$
 
-with $\rho^*(r)$ the configured pressure-density relation. In mass-coordinate mode the basic-node spatial radii are recovered by a Newton solve at construction so that $\xi$ is uniformly spaced. Gradients convert via
+with $\rho^*(r)$ the configured pressure-density relation. In mass-coordinate mode the basic-node spatial radii are recovered by a bracketed root search (Brent) at construction. $\xi$ is uniformly spaced when neither end of the mesh is refined; the default CMB cell of 3 km stretches it near the CMB. Gradients convert via
 
 $$
 \frac{\partial \psi}{\partial r}
@@ -115,7 +115,7 @@ $$
 \hat{S} = S / S_\mathrm{ref}, \qquad \hat{t} = t / t_\mathrm{ref},
 $$
 
-with $S_\mathrm{ref} = 2993.025\ \mathrm{J\,kg^{-1}\,K^{-1}}$ and $t_\mathrm{ref} = 10^5/(3.155\times 10^7)\ \mathrm{yr}$. This keeps the BDF tolerance control numerically well-behaved across the wide entropy and time scales encountered during interior cooling. Physical units are restored when the solution is written back to `SolverOutput`.
+with $S_\mathrm{ref} = 2993.025\ \mathrm{J\,kg^{-1}\,K^{-1}}$ and $t_\mathrm{ref} = 10^5/(3.15576\times 10^7)\ \mathrm{yr}$. This keeps the BDF tolerance control numerically well-behaved across the wide entropy and time scales encountered during interior cooling. Physical units are restored when the solution is written back to `SolverOutput`.
 
 ### Phase-aware step-size control
 
@@ -157,4 +157,4 @@ The three outer BC modes and three inner BC modes are summarised in [Model overv
 
 ## Termination
 
-The solver returns when the integrator reaches `end_time` from the configuration or when the integrator status flag goes negative (typically `-1`, indicating a step-size collapse). In coupled PROTEUS runs, the wrapper's outer loop also terminates when the global melt fraction drops below $\Phi_\mathrm{g} < 0.05$ or when the system reaches a radiative quasi-steady state.
+The solver returns when the integrator reaches `end_time` from the configuration, when a step cap or an event ends the call early, or when the integration fails. Status `-1` stands for every CVODE error and for a state outside the EOS tables; `cvode_flag` holds the flag of CVODE itself, where `-1` means that `max_steps` was reached. In coupled PROTEUS runs, the wrapper's outer loop also terminates when the global melt fraction drops below $\Phi_\mathrm{g} < 0.05$ or when the system reaches a radiative quasi-steady state.

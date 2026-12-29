@@ -98,7 +98,7 @@ The entropy solver requires a directory of pressure-entropy (P-S) lookup tables 
 
 In production runs (PROTEUS-coupled or standalone), Aragog uses the [PALEOS](https://scixplorer.org/abs/2026arXiv260503741A/abstract) multiphase equation of state (Attia et al. (2026)[^cite-attia2026]). PALEOS extends the entropy axis down to 0 K and uses a phase-aware blend of independent solid and liquid sub-tables joined through the lever rule on $\phi$, which gives a usable EOS down to fully solid late-stage mantle states where the original SPIDER table extrapolates. PROTEUS produces the PALEOS tables on-the-fly through Zalmoxis from a configured composition and P-T melting curve.
 
-For SPIDER-parity reproduction or older reference runs, Aragog also accepts the Wolf & Bower (2018)[^cite-wolfbower2018] RTpress liquid EOS through the `phase_solid` / `phase_liquid` config keys.
+For SPIDER-parity reproduction or older reference runs, Aragog also accepts the Wolf & Bower (2018)[^cite-wolfbower2018] RTpress tables in the SPIDER P-S format, through `eos_dir`.
 
 For a standalone install, point the `eos_dir` argument of `EntropySolver.from_file()` at any directory containing the ten required files; the canonical file list and schema are documented in [Reference: data](../Reference/data.md).
 

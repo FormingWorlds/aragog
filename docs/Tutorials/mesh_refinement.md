@@ -9,7 +9,7 @@ In this tutorial we run the same short mantle cooling case twice: once on the un
 
 ## 1. Run the two meshes
 
-The script loads the bundled `abe_solid.toml` (1000 km mantle, 100 nodes, mass-coordinate mesh), sets the CMB cell to 0 (uniform at that end; the default is 3000 m) and the top cell, shortens the run to 100 years and starts from a uniform entropy of 2900 J/kg/K. Save it as `refined.py`:
+The script loads the bundled `abe_solid.toml` (1000 km mantle, 100 nodes, mass-coordinate mesh), sets the CMB cell to 0 (that end is not set, so its cells grow when the top cell is thin; the default is 3000 m) and the top cell, shortens the run to 100 years and starts from a uniform entropy of 2900 J/kg/K. Save it as `refined.py`:
 
 ```python
 import os

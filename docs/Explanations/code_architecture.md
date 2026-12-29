@@ -81,7 +81,7 @@ Anything not in that list is internal: in particular `entropy_state`, `entropy_s
 
 ### Configuration: facade over `Parameters`
 
-The `Config` class in `config/__init__.py` is a facade. `Config.from_toml(path)`, `Config.from_dict(d)`, and `Config.from_file(path)` all return a `Parameters` dataclass (defined in `parser.py`); the attrs-based `BoundaryConfig`, `EnergyConfig`, `MeshConfig`, etc. provide schema validation but the solver operates on `Parameters` internally. PROTEUS uses the dict-driven path; standalone users typically use the file-driven path.
+The `Config` class in `config/__init__.py` is a facade. `Config.from_toml(path)`, `Config.from_dict(d)`, and `Config.from_file(path)` all return a `Parameters` dataclass (defined in `parser.py`); the attrs-based `BoundaryConfig`, `EnergyConfig`, `MeshConfig`, etc. provide schema validation but the solver operates on `Parameters` internally. PROTEUS builds the `Parameters` dataclasses of `parser.py` directly; standalone users typically use the file-driven path.
 
 A configuration containing a `[scalings]` section (TOML) or a `'scalings'` key (dict) is rejected at load time. Aragog applies its internal nondimensionalisation around the integrator only (see [Energy equation](energy_equation.md)); it is not user-configurable.
 
@@ -122,16 +122,16 @@ The `aragog.core` package is imported only when `core_bc = "core_module"`, and i
 CVODE / scipy solve_ivp
    │
    ▼
-EntropySolver.dSdt(t_nd, y_nd)              ── nondimensional in/out
+_rhs_nondim(t_nd, y_nd)                     ── nondimensional in/out
    │
    ▼  (rescale to physical units)
-EntropySolver._dSdt_single(time, S_arr, *extra_state)
+EntropySolver._dSdt_single(time, state_vec)  ── extra states are the last entries
    │
    ▼
 EntropyState.update(entropy, time, dSdr_cmb=…)
    │
    ├─ EntropyPhaseEvaluator → EntropyEOS  (P-S lookup; phase, T, ρ, cp, α, k)
-   ├─ d_dr_at_basic_nodes(S)              (∂S/∂r at basic nodes)
+   ├─ centred difference of S in ξ, × dξ/dr  (∂S/∂r at basic nodes; the ends copy their neighbour)
    ├─ flux assembly: F_cond, F_conv, F_grav, F_mix
    └─ heating assembly: H_radio, H_tidal
    │
@@ -148,6 +148,6 @@ The retry ladder around `solve()` reads `get_current_dSdr_cmb()` after a failed 
 ## Adding new functionality
 
 - **New flux contribution.** Extend `EntropyState.update` to compute the flux, add a configuration key in `config/energy.py` and the corresponding field in `parser._EnergyParameters`, and gate the new contribution on the boolean flag inside `entropy_state.py`.
-- **New core BC mode.** Add a branch in `EntropySolver.set_initial_entropy` (state-vector layout), `_dSdt_single` (the closure ODE for the extra state), `get_state` (final-time post-processing), and `_state_is_extended`. Update the validator in `config/boundary.py`.
-- **New EOS source.** Either provide P-S tables in the SPIDER format and point `eos_dir` at them, or extend `EntropyEOS` to accept a different file layout. The EOS lookup is bilinear `RegularGridInterpolator`; non-rectangular grids (e.g. phase-filtered tables) cause scipy to fall back to slow unstructured interpolation and should be avoided.
+- **New core BC mode.** Add the extra states to `EXTRA_STATE_SLOTS` (state-vector layout), and a branch in `EntropySolver.set_initial_entropy`, `_dSdt_mantle` (the closure ODE for the extra state), `get_state` (final-time post-processing), and `_state_is_extended`. Update the validator in `config/boundary.py`.
+- **New EOS source.** Either provide P-S tables in the SPIDER format and point `eos_dir` at them, or extend `EntropyEOS` to accept a different file layout. The EOS lookup is bilinear `RegularGridInterpolator`; a table that is not a full $(P, S)$ rectangle (e.g. a phase-filtered one) stops with a `ValueError` at load.
 - **New diagnostic.** Add a function to `output/diagnostics.py` and re-export it from `output/__init__.py`. If the diagnostic should appear in the standard output, add a field to `SolverOutput` and populate it in `EntropySolver.get_state`.

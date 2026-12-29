@@ -14,7 +14,7 @@ from aragog.solver import EntropySolver
 # of SPIDER-format pressure-entropy EOS tables.
 solver = EntropySolver.from_file(
     filename="src/aragog/cfg/abe_solid.toml",
-    eos_dir="data/lookup",
+    eos_dir="path/to/eos_tables",
 )
 
 solver.initialize()
@@ -119,7 +119,7 @@ The fields are flat NumPy arrays except where noted.
 | `RF_depth` | -- | Rheological front depth, $1 - r_\mathrm{rf}/R_\mathrm{surf}$ |
 | `E_th` | J | Legacy thermal-energy proxy, $\sum m_i c_p(P_i, S_i) T_i$. Carries phase-dependent jumps in the mushy band; **not** suitable for energy-conservation residuals. Use `E_state_cons` for that. |
 | `Cp_eff` | J/kg/K | Mass-weighted mean heat capacity |
-| `F_heat_total` | W/m² | Total surface heat flux |
+| `F_heat_total` | W/m² | Internal heating (radiogenic and tidal) divided by the surface area; the surface flux is `heat_flux[-1]` |
 | `dt_actual` | yr | Simulated time span integrated in this call |
 | `time` | yr | Absolute time of the last state the solver kept |
 | `status` | int | `0` for success (including a CVODE root), `1` for an event or floor stop. Any other status sets `failed` to true. |
@@ -132,7 +132,7 @@ PROTEUS handles:
 
 - The mapping of PROTEUS config keys (`config.interior_energetics.*`, `config.interior_struct.*`) onto Aragog's `Parameters`.
 - The choice of EOS table directory (`output/data/aragog_pt/` for PALEOS-generated tables, or a SPIDER-bundled directory for parity runs).
-- The four-column external mesh file (`output/data/zalmoxis_output.dat` for Zalmoxis-coupled runs, `output/data/spider_mesh.dat` for `spider` or `dummy` structure modes) when `eos_method = 2`.
+- The external mesh file with the columns r, P, rho and g, and optional columns 5 and 6 ([format](../Reference/data.md)) (`output/data/zalmoxis_output.dat` for Zalmoxis-coupled runs, `output/data/spider_mesh.dat` for `spider` or `dummy` structure modes) when `eos_method = 2`.
 - A [retry ladder](../Explanations/proteus_coupling.md#3-retry-ladder) for failed calls, events without time advance and invalid core temperatures.
 
 For an end-to-end coupled run, see the [PROTEUS documentation](https://proteus-framework.org/PROTEUS).
@@ -158,7 +158,7 @@ Standalone Aragog writes a NetCDF snapshot via `SolverOutput.to_netcdf(path)` (a
 
 ## Logging
 
-`aragog.aragog_file_logger(log_dir=output_dir)` configures a console+file logger that writes `aragog.log` into the supplied directory. The logger is shared between the solver and the EOS layer; the standalone path uses it implicitly.
+`aragog.aragog_file_logger(log_dir=output_dir)` configures a console+file logger that writes `aragog.log` into the supplied directory. The logger is shared between the solver and the EOS layer; `aragog run` calls it; a Python script must call it to see the log.
 
 ## Command-line interface
 

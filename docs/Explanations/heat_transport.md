@@ -145,7 +145,7 @@ where $L(P)$ is the EOS-tabulated, pressure-dependent latent heat of fusion.
 
 ### Melt-solid mobility across the three Abe regimes
 
-The factor that sets the relative velocity, $v_\mathrm{rel} = F(\zeta)\,(\rho_s-\rho_m)\,g/\eta_\mathrm{mix}$, is the melt-solid mobility $F(\zeta)$: the permeability $K(\zeta)$ divided by the porosity $\zeta$ (the melt volume fraction, $\zeta \equiv \phi$).
+The factor that sets the relative velocity, $v_\mathrm{rel} = F(\zeta)\,(\rho_s-\rho_m)\,g/\eta_\mathrm{mix}$, is the melt-solid mobility $F(\zeta)$: the permeability $K(\zeta)$ divided by the porosity $\zeta = (\rho_s-\rho)/(\rho_s-\rho_m)$, clipped to $[0, 1]$. The porosity is the volume fraction of melt; the melt fraction $\phi$ is a mass fraction.
 Following Abe (1995)[^cite-abe1995] and Bower et al. (2018)[^cite-bower2018] §2.1, with $a$ the grain size set by `grain_size`, its three regimes are
 
 $$
@@ -217,7 +217,7 @@ The basic-node flux contributions are exposed individually on `SolverOutput`:
 | `heat_flux` | $F_\mathrm{tot}$ |
 | `dSdr_b` | $\partial S/\partial r$ at basic nodes |
 
-Per-staggered-node heating is in `heating` (sum of the two contributions); per-component arrays are exposed via `heating_radio` and `heating_tidal`.
+Per-staggered-node heating is in `heating` (sum of the two contributions); the split is in the totals `Q_radio_total` and `Q_tidal_total` [W]. The arrays `heating_radio` and `heating_tidal` are properties of `EntropyState`.
 
 ### Decomposition on a fully-mushy state
 

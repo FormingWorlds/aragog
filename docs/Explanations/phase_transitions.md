@@ -138,7 +138,7 @@ Limits:
 The latent heat of fusion enters the entropy equation in two places:
 
 - The capacitance $\rho T$ multiplied by $\partial S/\partial t$ already accounts for the energy absorbed or released by melting. There is **no $c_p$ effective spike** at the solidus or liquidus in the entropy formulation, which is what makes it numerically robust through phase transitions where a $T$-form solver would see a divergent effective heat capacity.
-- The pressure-dependent latent heat $L(P)$ multiplies the gravitational-separation mass flux to give $F_\mathrm{grav} = j_\mathrm{grav}\,L(P)$. $L(P)$ is read from the EOS-tabulated $T_\mathrm{liq}\,(S_\mathrm{liq} - S_\mathrm{sol})$ at each pressure, not from the legacy `latent_heat_of_fusion` configuration key (which is retained for the constant-properties analytical mode).
+- The pressure-dependent latent heat $L(P)$ multiplies the gravitational-separation mass flux to give $F_\mathrm{grav} = j_\mathrm{grav}\,L(P)$. $L(P) = \tfrac{1}{2}(T_\mathrm{sol}+T_\mathrm{liq})\,(S_\mathrm{liq} - S_\mathrm{sol})$ comes from the EOS tables at each pressure. The configuration file must hold the key `latent_heat_of_fusion`, but the solver does not use it.
 
 ## Solidus and liquidus curves
 
@@ -159,7 +159,7 @@ with `rheological_transition_melt_fraction` setting $\phi_\mathrm{rheo}$ and `rh
 
 ## Constant-properties analytical mode
 
-Setting `const_properties = true` in `[phase_mixed]` activates an analytical mode that bypasses the EOS tables entirely. Properties become constants set by `const_rho`, `const_Cp`, `const_alpha`, `const_cond`, `const_log10visc`, and the entropy-temperature relation reduces to
+Setting `const_properties = true` in `[phase_mixed]` activates an analytical mode that bypasses the EOS tables entirely. Properties become constants set by `const_rho`, `const_Cp`, `const_alpha`, `const_cond`, `const_log10visc` (not used with `[phase_solid.rheology]` enabled), and the entropy-temperature relation reduces to
 
 $$
 T(S) = T_\mathrm{ref}\,\exp\!\left(\frac{S - S_\mathrm{ref}}{C_p}\right),

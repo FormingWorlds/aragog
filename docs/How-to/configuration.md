@@ -6,7 +6,7 @@ When Aragog is invoked from PROTEUS the configuration is built programmatically 
 
 ## TOML configuration
 
-A TOML configuration file specifies all model parameters grouped by section. Below is a representative coupled-mantle setup; the reference tables that follow document every key.
+A TOML configuration file specifies all model parameters grouped by section. Below is a representative coupled-mantle setup; the reference tables that follow document the keys. Three keys of `[energy]` are only here: `temperature_step_cap` [K] and `entropy_step_cap` [J/kg/K] work like `phi_step_cap` on the change of one cell, and `phase_boundary_entropy_margin` (default 200 J/kg/K) sets how near to a phase boundary the step limit acts.
 
 ```toml
 [solver]
@@ -70,10 +70,10 @@ use_jax_jacobian = true
 tidal_array = [0.0]
 
 [initial_condition]
-initial_condition = 1              # 1=linear T, 2=user file, 3=adiabat
+initial_condition = 1              # 1 or 3: uniform entropy from surface_temperature
 surface_temperature = 3600.0       # K
-basal_temperature = 4000.0         # K
-init_file = ""                     # used when initial_condition = 2
+basal_temperature = 4000.0         # K, not used
+init_file = ""                     # loaded with initial_condition = 2, not used
 
 [phase_solid]
 density = "data/lookup/density_solid.dat"
@@ -161,7 +161,7 @@ Thermal boundary conditions at the surface and CMB.
 | `outer_boundary_condition` | int | Surface BC mode. `1` = grey-body atmosphere, `4` = prescribed flux, `5` = prescribed temperature |
 | `outer_boundary_value` | W/m² or K | Surface flux (mode `4`) or temperature (mode `5`, a positive finite value inside the range the phase evaluator reaches at the surface pressure; not used in mode `1`); see [Surface boundary conditions](../Explanations/surface_bc.md) |
 | `inner_boundary_condition` | int | CMB BC mode. `1` = core cooling, `2` = prescribed flux, `3` = prescribed temperature. For `2` with `energy_balance`, set `use_jax_jacobian = false`. JAX cannot impose this flux. |
-| `inner_boundary_value` | W/m² or K | CMB flux (modes `1`, `2`) or temperature (mode `3`) |
+| `inner_boundary_value` | W/m² or K | CMB flux (mode `2`) or temperature (mode `3`); not used in mode `1` |
 | `emissivity` | -- | Surface emissivity (used in mode `1`) |
 | `equilibrium_temperature` | K | Radiative equilibrium temperature (mode `1`) |
 | `core_heat_capacity` | J/kg/K | Core specific heat capacity; not used with `core_bc = "core_module"`, which takes `c_p`, or `core_cp_override` with `profile_source = "paleos"`, from `core_module_params` ([parameters](../Explanations/core_bc.md#parameters)) |
@@ -238,10 +238,10 @@ Initial entropy profile (mapped from the temperature inputs via the EOS).
 
 | Key | Unit | Description |
 |-----|------|-------------|
-| `initial_condition` | int | `1` = linear T(r) profile (default), `2` = read from `init_file`, `3` = adiabatic |
+| `initial_condition` | int | `1` (default) and `3`: `aragog run` starts from one uniform entropy, the one at which the EOS gives `surface_temperature` at the surface pressure. `2`: the file is read but not used, and `aragog run` needs `--initial-entropy`. For any other start, call `EntropySolver.set_initial_entropy(S)` from Python |
 | `surface_temperature` | K | Top temperature for modes `1` and `3` |
-| `basal_temperature` | K | Bottom temperature for mode `1` |
-| `init_file` | str | Path to a two-column `r, T` (or `r, S`) file used when `initial_condition = 2`. A relative path resolves against the directory of the config file first, then the working directory. |
+| `basal_temperature` | K | Read, but not used by the entropy solver or by `aragog run` |
+| `init_file` | str | Path to a table that is loaded when `initial_condition = 2`; the solver does not use it. A relative path resolves against the directory of the config file first, then the working directory. |
 
 When the PROTEUS wrapper drives Aragog the initial entropy is supplied directly via `EntropySolver.set_initial_entropy()`; the section keys are still parsed but the values are overridden by the call.
 
@@ -259,7 +259,7 @@ End-member phase properties. Float values mean a constant; string values are fil
 | `thermal_expansivity` | 1/K | Thermal expansivity |
 | `entropy` | J/kg/K | Optional reference entropy |
 
-In the production PROTEUS path the per-phase keys are not consumed for material properties; the EOS tables provide $\rho$, $c_p$, $\alpha$, $k$, and $T$ as functions of $(P, S)$. The values are kept for the standalone constant-properties path (see `const_properties` below).
+With EOS tables, as in every PROTEUS run, $\rho$, $c_p$, $\alpha$ and $T$ come from the tables, while `thermal_conductivity` and `viscosity` of each phase are still used. The other per-phase keys serve the constant-properties path only. See `const_properties` below.
 
 ### `[phase_solid.rheology]`
 

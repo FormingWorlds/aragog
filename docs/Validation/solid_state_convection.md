@@ -137,17 +137,17 @@ The $a_\text{Nu} = 0.53$ run gives $d_{\text{lid,0D}}(4.50\text{ Gyr}) = 899.2\t
 - The $400\text{ Myr}$ and $4.50\text{ Gyr}$ secular-cooling trajectories use `outer_boundary_condition = 1` (grey-body radiative boundary condition with emissivity $\varepsilon = 1$ and equilibrium temperature $T_\text{eq} = 300\text{ K}$), in a single continuous integration over $[0, t_\text{end}]$.
 
 ??? note "What the generator does in `--full` and `--check` mode"
-    **`--full`.** `tools/verification/generate_ssc_0d_reference_benchmarks.py` temporarily replaces `EntropySolver._solve_cvode` with an unbounded-step wrapper (`max_step = np.inf`). This integrates the multi-Gyr trajectories without a stop at the $100\text{ yr}$ phase-boundary step cap, because the solver caps steps at $100\text{ yr}$ after solidification.
+    **`--full`.** `tools/verification/generate_ssc_0d_reference_benchmarks.py` temporarily replaces `EntropySolver._solve_cvode` with an unbounded-step wrapper (`max_step = np.inf`). This integrates the multi-Gyr trajectories without a stop at the $100\text{ yr}$ phase-boundary step cap, because the solver caps steps at $100\text{ yr}$ while the mean melt fraction is above 0.01, and without EOS tables it takes the melt fraction as 1.
 
     The tool does not compute the 1-D values of the fixed-input blocks (`steady_yield_thinning`, `live_yield_states`, `yield_sweep_reference_state`, `yield_sweep_1d_by_dt`, `yield_sweep_1d_equal_Ti_from_S_ref`, `yield_sweep_1d_equal_Ti_1600K_from_init` and `segment_25Myr_spread_5starts`). It reads them from the stored benchmark file, so `--full` refuses to run without that file.
 
-    **`--check` recomputes live:** all four 0-D ODE trajectories; `a_nu_provenance`; `yield_sweep_0d_at_1600K`; the 0-D fixed-$T_i$ and fixed-$H$ yield-thinning ratios; the 1-D trajectory in `ssc_25Myr.json`; the 1-D `10Myr` yield integration for `unyielded_500MPa` and `below_0p5x_tau_d_lid`; and `EntropySolver._dSdt_single` on the four `endpoint_states` profiles, the five `0Myr` `live_yield_states` profiles and the three `E300` `steady_yield_thinning` profiles.
+    **`--check` recomputes live:** all four 0-D ODE trajectories; `a_nu_provenance`; `yield_sweep_0d_at_1600K`; the 0-D fixed-$T_i$ and fixed-$H$ yield-thinning ratios; the 1-D trajectory in `ssc_25Myr.json`; the 1-D `10Myr` yield integration for `unyielded_500MPa` and `below_0p5x_tau_d_lid`; and `EntropySolver._dSdt_single` on the four `solver_last_S` profiles, the profile `s_ref_51` for the five `0Myr` cases of `live_yield_states`, and the three `E300` `steady_yield_thinning` profiles.
 
     **`--check` also checks:** the stored five-start spread statistics in `segment_25Myr_spread_5starts` satisfy $0 < \text{spread} < 10^{-7}$ (bounded, not recomputed from the five perturbed starts). The remaining stored 1-D trajectory points, the `5Myr`, `20Myr`, `30Myr` and `yield_sweep_1d_equal_Ti` yield horizons, and the remaining `E300`, `E340` and `E270` steady-state rows are checked for internal algebraic consistency.
 
 ### Secular cooling over 4.5 Gyr
 
-**Setup.** The run cools the constant-property spherical mantle of `cfg/abe_solid.toml` from $T_\text{init} = 1800\text{ K}$ to $4.50\text{ Gyr}$ at $(s_{\text{top},\infty}, c_\theta) = (0.25, 0.25)$.
+**Setup.** The run cools the constant-property spherical mantle of `src/aragog/cfg/abe_solid.toml` from $T_\text{init} = 1800\text{ K}$ to $4.50\text{ Gyr}$ at $(s_{\text{top},\infty}, c_\theta) = (0.25, 0.25)$.
 
 | Parameter | Value |
 |:---|:---|
@@ -278,7 +278,7 @@ The 12 cases prescribe the surface temperature (`outer_boundary_condition = 5`).
 Korenaga (2009)[^cite-korenaga2009], p. 157, Table 1; p. 158, eqs. 29-30 fits the Arrhenius internal-heating scaling over $\mathrm{Ra}_i \in [2.41 \times 10^6, 1.89 \times 10^7]$ and $\theta \in [11.7, 19.2]$. The acceptance window comes from Solomatov and Moresi (2000)[^cite-solomatov2000], Tables 5 and 6, around the asymptotic exponents $\beta = 1/3 \approx 0.333$ and $\alpha = 4/3 \approx 1.333$.
 
 ??? note "What the generator does in `--full` and `--check` mode"
-    **`--full`.** `python tools/verification/generate_ssc_scaling_exponents_benchmarks.py --full` temporarily replaces `EntropySolver._solve_cvode` with an unbounded-step wrapper (`max_step = np.inf`). This integrates the 12 cases to steady state (up to $320\text{ Gyr}$) without a stop at the $100\text{ yr}$ phase-boundary step cap, because the solver caps steps at $100\text{ yr}$ after solidification. It reads its inputs from the stored benchmark file: the case list `cases_spec`, the rheology calibration, the acceptance window and the fixed parameters other than the conduction floors. For this reason `--full` refuses to run without that file.
+    **`--full`.** `python tools/verification/generate_ssc_scaling_exponents_benchmarks.py --full` temporarily replaces `EntropySolver._solve_cvode` with an unbounded-step wrapper (`max_step = np.inf`). This integrates the 12 cases to steady state (up to $320\text{ Gyr}$) without a stop at the $100\text{ yr}$ phase-boundary step cap, because the solver caps steps at $100\text{ yr}$ while the mean melt fraction is above 0.01, and without EOS tables it takes the melt fraction as 1. It reads its inputs from the stored benchmark file: the case list `cases_spec`, the rheology calibration, the acceptance window and the fixed parameters other than the conduction floors. For this reason `--full` refuses to run without that file.
 
     **`--check`** evaluates live 1-D `EntropySolver._dSdt_single` and `korenaga_ti_fixed_point` on the five stored profile snapshots `case_01`, `case_03`, `case_06`, `case_07` and `case_12`. It checks the remaining seven rows of `cases_results` for internal algebraic and scaling consistency against `cases_spec`. It recomputes all least-squares regressions and conduction-floor values.
 
@@ -337,7 +337,7 @@ Put $u(z)$ into the Korenaga (2009)[^cite-korenaga2009], p. 156, eq. 20 sub-lid 
 | Planar parabola, trapezoidal quadrature on the discrete $N = 100$ staggered grid, $\mathrm{Nu}_{\text{Korenaga,cond}}^{\text{planar},N=100}$ | $2.2276$ (`2.22763824`) | $d_l = 0.4489$ |
 | Steady finite-volume spherical shell with $r_\text{out} = 100\,D$ and $r_\text{in} = 99\,D$ (`convection = False`), $\mathrm{Nu}_{\text{Korenaga,cond}}^{\text{sph},N=100}$ | $2.2472$ (`2.24715118`) | $d_l = 0.4450$ |
 
-The discrete values are in `fixed_parameters` in `tests/reference/ssc_scaling_exponents_benchmarks.json`. In the 12-case sweep, `case_01` ($\mathrm{Nu} = 2.2500$, $T_{i,\text{kor}} = 1228.14\text{ K}$, $\mathrm{Ra}_{i,\text{realized,kor}} = 244.3$) and `case_12` ($\mathrm{Nu} = 2.2509$, $T_{i,\text{kor}} = 1313.95\text{ K}$, $\mathrm{Ra}_{i,\text{realized,kor}} = 227.9$) sit just above the discrete spherical floor $2.2472$, because of weak residual sub-lid convection ($j_\text{conv,max} = 6.27\text{ mW m}^{-2}$ and $12.25\text{ mW m}^{-2}$).
+The discrete values are in `metadata.fixed_parameters` in `tests/reference/ssc_scaling_exponents_benchmarks.json`. In the 12-case sweep, `case_01` ($\mathrm{Nu} = 2.2500$, $T_{i,\text{kor}} = 1228.14\text{ K}$, $\mathrm{Ra}_{i,\text{realized,kor}} = 244.3$) and `case_12` ($\mathrm{Nu} = 2.2509$, $T_{i,\text{kor}} = 1313.95\text{ K}$, $\mathrm{Ra}_{i,\text{realized,kor}} = 227.9$) sit just above the discrete spherical floor $2.2472$, because of weak residual sub-lid convection ($j_\text{conv,max} = 6.27\text{ mW m}^{-2}$ and $12.25\text{ mW m}^{-2}$).
 
 ### The convecting subset
 

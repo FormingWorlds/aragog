@@ -1,6 +1,6 @@
 # Validation
 
-This tab lists the tests that compare Aragog with a published benchmark, an analytical limit, a second implementation, or a run of Aragog on another grid or from another start. Each case in the table carries the `reference_pinned` marker. Where a page section exists, the table links it.
+This tab lists the tests that compare Aragog with a published benchmark, an analytical limit, a second implementation, or a run of Aragog on another grid or from another start. Most cases in the table carry the `reference_pinned` marker; the others run in their own tier. Where a page section exists, the table links it.
 
 - [Mass of a mantle cell](cell_mass.md): the cell masses against the integral of the structure profile, the cooling time of a column of one temperature against the radiation law, the heat of the cells against the heat through the surface, and the radiogenic power when water leaves the mantle.
 - [Core](core.md): the core module against Nimmo (2015a)[^cite-nimmo2015a] and Nimmo (2015b)[^cite-nimmo2015b], the `leeds` and `leeds_thermal` models of thermal_history (Greenwood et al. (2021)[^cite-greenwood2021]) and analytical limits.
@@ -144,7 +144,7 @@ The command of a case is `pytest <test>`. These cases have a section of their ow
 
 The text of the linked section describes the other cases.
 
-`pytest -m reference_pinned` runs every case of the table. The one-phase check of the mush runs with `pytest tests/test_mush_heat_flux_validation.py -k column_of_one_phase`. The core-page tests need the SPIDER P-S tables (`ARAGOG_TEST_EOS_DIR`, [Build tests](../How-to/build_tests.md)); the stable-layer and Earth-budget cases take minutes.
+`pytest -m reference_pinned` runs the cases with this marker; run the others by the test id of the table. The one-phase check of the mush runs with `pytest tests/test_mush_heat_flux_validation.py -k column_of_one_phase`. The core-page tests need the SPIDER P-S tables (`ARAGOG_TEST_EOS_DIR`, [Build tests](../How-to/build_tests.md)); the stable-layer and Earth-budget cases take minutes.
 
 **Checks on stored runs.** These tests read stored runs and do not run the code. They are not in the table and carry no `reference_pinned` marker. `tests/test_surface_lid_v8.py` compares the lid after its hand-over with 2 runs without the lid: the step between 200 and 400 nodes is at most 0.75 of the step between 100 and 200 nodes, and the late mean of the surface flux lies within 1 % of the reference on 200 and 400 nodes ([Surface lid](surface_lid.md#a-case-where-the-lid-hands-over)).
 

@@ -1,7 +1,7 @@
 # Writing and inspecting NetCDF output
 
 Aragog writes its own NetCDF4 snapshots in standalone use, and PROTEUS-coupled runs additionally produce a per-iteration interior snapshot via the framework wrapper.
-The two paths are independent on purpose: the standalone schema captures the full `SolverOutput` dataclass (every scalar diagnostic and every profile), while the PROTEUS schema is a curated subset of that, written under a shorter variable-name convention that the PROTEUS post-processors and `read_last_Sfield` resume helper expect.
+The two paths are independent on purpose: the standalone schema holds the profiles and scalar diagnostics of the `SolverOutput` dataclass (without `lid_weight_max`, `step_dE_F_cmb_down_J` and the 3 `stable_mixing_*` fields), while the PROTEUS schema is a curated subset of that, written under a shorter variable-name convention that the PROTEUS post-processors and `read_last_Sfield` resume helper expect.
 
 This page covers both: how to write a standalone snapshot, and how to inspect either.
 
@@ -19,7 +19,7 @@ solver = EntropySolver.from_file(
     eos_dir="/path/to/eos/tables",
 )
 solver.initialize()
-solver.set_initial_dSdr_cmb(0.0)        # only when core_bc='energy_balance'
+solver.set_initial_dSdr_cmb(0.0)        # only when core_bc is 'energy_balance' or 'core_module'
 solver.set_initial_entropy(2900.0)
 solver.solve()
 
@@ -181,7 +181,7 @@ import xarray as xr
 
 ds = xr.open_dataset("output/snapshot.nc")
 
-fig, axes = plt.subplots(1, 3, figsize=(11, 4), sharey=True)
+fig, axes = plt.subplots(1, 3, figsize=(11, 4))
 P_GPa = ds["P_stag"].values / 1e9
 
 axes[0].plot(ds["T_stag"], P_GPa)

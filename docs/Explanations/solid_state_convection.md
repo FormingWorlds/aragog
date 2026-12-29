@@ -593,7 +593,7 @@ This section is for a reader who works on the kernels. It holds the weights, flo
     | $325\text{ K}$ | Inside the table, $\min S_\text{stag} = -392.51\text{ J kg}^{-1}\text{ K}^{-1}$ |
     | $273\text{ K}$ | The top cell crosses below $S_\text{min} = -1606.28\text{ J kg}^{-1}\text{ K}^{-1}$ at about $17\text{ to }18\text{ kyr}$, and `_check_rheology_invariants` stops the run |
 
-    For a surface that cools below $320\text{ K}$ (such as $T_\text{eqm} = 273\text{ K}$), the Zalmoxis low-temperature PALEOS solid extension extends the solid equation-of-state (EOS) table down to $50\text{ K}$ for pressures up to $12\text{ GPa}$. It is `load_paleos_with_lowt_extension` in `zalmoxis.eos_export` and `tools/converters/paleos_lowt_extension.py`. In PROTEUS it is enabled with `interior_struct.zalmoxis.lowt_extension = true`, with the table `paleos_mgsio3_tables_pt_proteus_solid_lowT.dat`.
+    A surface that cools below $320\text{ K}$ (such as $T_\text{eqm} = 273\text{ K}$) needs a table that reaches lower temperatures; Aragog does not extend the table that it reads.
 
 ### Switches, Floors and Caps by Function
 

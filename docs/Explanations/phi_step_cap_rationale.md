@@ -51,7 +51,7 @@ A cap on $\Delta\Phi_\mathrm{global}$ (mass) tracks the energy budget; a cap on 
 
 A pure-mantle (fully solid or fully molten) profile cannot fire the cap at all in the current step (the path through the mushy zone is far away). Registering the rootfn anyway means CVODE evaluates $g$ at every internal step, paying the cost (one $\Phi_\mathrm{global}$ evaluation per step) for nothing.
 
-`EntropySolver.solve()` checks `near_liq` / `near_sol` / `in_mushy` before deciding to register the rootfn. If the profile is nowhere near the transition, the rootfn is not registered for this call; the solver runs at full speed. The gating uses the same phase-evaluator threshold logic as the flux assembly, so it is consistent with the rest of the runtime.
+`EntropySolver.solve()` registers the root function when a cell is near the liquidus or the solidus, in the mush, or below its solidus. Only a mantle that is molten everywhere and far from the liquidus goes without it. If the profile is nowhere near the transition, the rootfn is not registered for this call; the solver runs at full speed. The gating uses the same phase-evaluator threshold logic as the flux assembly, so it is consistent with the rest of the runtime.
 
 ## Scipy-fallback equivalence
 

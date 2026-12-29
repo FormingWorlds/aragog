@@ -36,13 +36,13 @@ The unpacked directory `/tmp/aragog-test-data/spider_eos/` is a drop-in `eos_dir
 ### File layout
 
 The 2D tables follow SPIDER's text format: a header followed by a flat list of three-column $(P, S, Q)$ rows on a regular pressure-entropy grid.
-The first header line carries the row count and grid dimensions in the form `# n_header n_P n_S`.
+The first header line carries the number of header lines and the grid dimensions in the form `# n_header n_P n_S`.
 The last header line carries three SI scaling factors `# P_scale S_scale Q_scale` that the loader multiplies into each non-dimensional column to recover SI units (pressure in Pa, entropy in J/kg/K, value in the property's SI unit).
 Inside the data block the entropy axis varies slowest and the pressure axis varies fastest, so the flat list contains $n_S$ blocks of $n_P$ rows each.
 
 The `solidus_P-S.dat` and `liquidus_P-S.dat` files are two-column $(P, S)$ in the same convention (header with scaling factors, then non-dimensional values), with $P$ monotonically increasing.
 
-The grid must be rectangular: phase-filtered tables (where each phase's grid is restricted to its own valid region) cause `scipy.interpolate.RegularGridInterpolator` to fall back to slow unstructured interpolation and should not be used.
+The grid must be rectangular: the loader reshapes the rows to `n_S` by `n_P`, so a phase-filtered table (where each phase's grid is restricted to its own valid region) stops with a `ValueError`.
 
 ### Validity masks
 
@@ -93,7 +93,7 @@ When `eos_method = 2` the per-node gravity column overrides the scalar `gravitat
 The default pressure profile is analytic Adams-Williamson:
 
 $$
-\rho^*(P) = \rho^*_\mathrm{top}\exp(P/K_S),\qquad \frac{dP}{dr} = -\rho^*\,g,
+\rho^*(r) = \rho^*_\mathrm{top}\exp[\beta(r_\mathrm{s} - r)] = \rho^*_\mathrm{top} + \beta P/g,\qquad \frac{dP}{dr} = -\rho^*\,g,
 $$
 
 closed under constant gravitational acceleration. Parameters are set in the `[mesh]` section:

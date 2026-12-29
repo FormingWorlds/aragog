@@ -47,8 +47,8 @@ That makes it an ideal candidate for a unit test.
 
 ## 1. Decide which marker
 
-CI runs `pytest -m "unit and not slow"` on every push and `pytest -m "unit or smoke or integration or slow"` nightly.
-A test without a marker is invisible to CI.
+CI runs `pytest -m "unit and not slow"` on every pull request to `main` and every push to `main`, and `pytest -m "unit or smoke or integration or slow"` nightly and on every push to `main`.
+A test without a marker fails the marker check of CI (`bash tools/validate_test_structure.sh`).
 
 `decay_factor` runs in microseconds and does not call the solver.
 It belongs in the **unit** tier:
@@ -123,7 +123,7 @@ def test_decay_factor_non_positive_half_life_raises():
 A few things to notice:
 
 - **`@pytest.mark.unit` on every test.**
-  Forgetting the marker is the most common reason a new test silently misses CI.
+  Without the marker, the marker check of CI fails.
 - **`pytest.approx` everywhere, never `==`.**
   Float equality is fragile; `rel=1e-12` is the right tolerance for an analytic identity at machine precision.
 - **The two-half-lives test is *discriminating*.**
@@ -156,10 +156,10 @@ If a test is missing from the collection output, the most likely causes are a mi
 
 ## 5. Verify CI picks them up
 
-After pushing the branch, the **Unit Tests** workflow runs `pytest -m "unit and not slow"` against ubuntu-latest and macos-latest with Python 3.12 and 3.13.
-The test file should appear under one of the green checks; if it does not, the test was not discovered (see step 4).
+After you open a pull request to `main`, the **Aragog CI Test Suite** workflow runs `pytest -m "unit and not slow"` against ubuntu-latest and macos-latest with Python 3.12 and 3.13.
+The log does not name the tests that pass. Compare its number of tests with that of your local run; if it is lower, the test was not discovered (see step 4).
 
-The **Integration Tests** workflow runs nightly and on every push to main; it adds `-m "smoke or integration or slow"`. Unit tests run there too as part of `unit or smoke or integration or slow`.
+The **Aragog nightly** workflow runs nightly and on every push to main; it adds `-m "smoke or integration or slow"`. Unit tests run there too as part of `unit or smoke or integration or slow`.
 
 ## What's next
 

@@ -47,7 +47,7 @@ This is the recommended pairing for a coupled run: SUNDIALS CVODE with the JAX-d
 
 ## Solid-state convection in coupled runs
 
-Solid-state mantle rheology (`[phase_solid.rheology]`: temperature-dependent Arrhenius creep, Byerlee yielding and stagnant-lid thermal resistance) is available in standalone Aragog runs only; the PROTEUS configuration has no key that enables it, so a coupled run uses Aragog without it. See [Solid-state convection](../Explanations/solid_state_convection.md) for theory and benchmark verification.
+Solid-state mantle rheology (`[phase_solid.rheology]`: temperature-dependent Arrhenius creep, Byerlee yielding and stagnant-lid thermal resistance) is off by default in a coupled run. `interior_energetics.aragog.rheology.enabled = true` turns it on. See [Solid-state convection](../Explanations/solid_state_convection.md) for theory and benchmark verification.
 
 ---
 
@@ -102,12 +102,12 @@ at every internal step and returns at the exact zero-crossing (`flag = CV_ROOT_R
 
 ```toml
 [interior_energetics.aragog]
-phi_step_cap = 0.05      # recommended for a coupled run
-# phi_step_cap = 0.0     # the default: no cap, native CVODE step control
+phi_step_cap = 0.05      # a debugging control; off in a production run
+# phi_step_cap = -1.0    # no cap, as without the key; an explicit 0.0 is refused at load
 # phi_step_cap = 0.001   # very tight; only when oscillations show up early
 ```
 
-With `phi_step_cap = 0.0` the rootfn is not registered. The scipy fallbacks (`solver_method = "radau"` or `"bdf"`) register the equivalent capping logic as a `solve_ivp` event with `terminal=True`, so the same TOML behaves consistently on all backends.
+With `phi_step_cap = -1.0`, or without the key, the root function is not registered. The scipy fallbacks (`solver_method = "radau"` or `"bdf"`) register the equivalent capping logic as a `solve_ivp` event with `terminal=True`, so the same TOML behaves consistently on all backends.
 
 See the dedicated [`phi_step_cap` how-to](phi-step-cap.md) for tuning guidance.
 
@@ -115,7 +115,7 @@ See the dedicated [`phi_step_cap` how-to](phi-step-cap.md) for tuning guidance.
 
 ## Phase-boundary step control
 
-PROTEUS does not set Aragog's `energy.phase_boundary_cap`, so a coupled run uses the Aragog default `"rate"`: a call near a phase boundary is integrated as CVODE segments (see [energy equation](../Explanations/energy_equation.md)).
+`interior_energetics.aragog.phase_boundary_cap` sets the step limit near a phase boundary. With its default `"rate"`, a call near a phase boundary is integrated as CVODE segments (see [energy equation](../Explanations/energy_equation.md)).
 
 ---
 

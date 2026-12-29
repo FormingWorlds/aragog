@@ -221,9 +221,9 @@ The version of MLT in Aragog inherits seven concrete choices that distinguish it
 
 - **Entropy form, not temperature form.**
   The buoyancy driver is the entropy gradient (with $w = 0$, $\max(|\partial S/\partial r|, D)$ on unstable nodes; by default the onset drive $x^2/(x+w)$, see [The switch at zero entropy gradient](#the-switch-at-zero-entropy-gradient)), not the superadiabatic temperature gradient.
-  The two are equivalent through the thermodynamic identity $\partial T/\partial r|_S = (T/c_p)\,\partial S/\partial r$, but the entropy form keeps the EOS-tabulated $(P,S)$ lookup as the only thermodynamic call inside the RHS.
+  The two are equivalent through the thermodynamic identity $\partial T/\partial r - (\partial T/\partial r)_S = (T/c_p)\,\partial S/\partial r$, but the entropy form keeps the EOS-tabulated $(P,S)$ lookup as the only thermodynamic call inside the RHS.
   Aragog does not use a temperature-only prognostic equation: the entropy form couples directly to the SPIDER-format P-S property tables and blends correctly across the mushy zone by the lever rule, which outweighs the small gain in readability of a $T(r,t)$ state vector.
-  A T-only path remains available through the `const_properties` mode (matching SPIDER's `-use_const_properties` flag) for analytic-mode benchmarks, but it is not the production solver path.
+  For analytic benchmarks the `const_properties` mode (matching SPIDER's `-use_const_properties` flag) runs without EOS tables: it still evolves $S$, with $T = T_\mathrm{ref}\exp((S-S_\mathrm{ref})/c_p)$. It is not the production path.
 
 - **Smooth viscous-to-inviscid blend.**
   SPIDER implements the Abe (1993) two-regime form as a hard `if/else` on Re, while Aragog blends the regimes through a $\tanh$ on Re with a narrow width ($\Delta = 0.01\,\mathrm{Re}_\mathrm{crit}$).

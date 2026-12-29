@@ -67,7 +67,7 @@ $$
 
 with $\Delta t_\text{call}$ the total time integrated over the call in seconds (the sum of the accepted CVODE sub-step durations; the trajectory time is stored in years and converted with the Julian year). When an entropy equation of state is attached, which holds for every run that uses tabulated pressure-entropy data, $F_\text{cmb}\,A_\text{cmb}\,\Delta t_\text{call}$ equals `step_dE_F_cmb_J` by construction, so the reported flux and the closed-mantle energy budget agree. A successful constant-properties run without a lid has no entropy equation of state, so `step_dE_F_cmb_J` is zero and the column falls back to the instantaneous basic-node-0 flux (see below); the identity does not hold in that mode.
 
-When CVODE runs with the JAX factory, the per-call diagnostics come directly from the JAX right-hand side that CVODE integrates. The core-mantle-boundary heat flux $F_\text{cmb}$ and its time integral differ from the NumPy evaluation by up to $1.7\times 10^{-6}$ relative. This difference arises because the NumPy equation of state evaluates thermal expansivity $\alpha$ from tabulated grids, whereas the JAX equation of state derives $\alpha$ from the thermodynamic Maxwell identity. The physical evolution trajectory does not change.
+When CVODE runs with the JAX factory, the per-call diagnostics come directly from the JAX right-hand side that CVODE integrates. The core-mantle-boundary heat flux $F_\text{cmb}$ and its time integral can differ from the NumPy evaluation by round-off. Both paths take the thermal expansivity from the same identity, $\alpha = \rho c_p (\partial T/\partial P)_S / T$.
 
 ### Mean and local fluxes
 

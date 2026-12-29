@@ -11,7 +11,7 @@ aragog --version    # bare aragog version, e.g. 'aragog 26.05.10'
 aragog --versions   # multi-line block: aragog + numpy / scipy / jax / sundials4py / netCDF4 + CVODE usable
 ```
 
-The `--versions` block is the recommended attachment for any bug report. `CVODE usable` is `yes` when `sundials4py` imports; `no` gives the import error, and a `cvode` solve then falls back to scipy Radau.
+The `--versions` block is the recommended attachment for any bug report. `CVODE usable` is `yes` when `sundials4py` imports; `no` gives the import error, and a `cvode` solve then falls back to scipy Radau (BDF with a stratified `core_module`).
 
 ## Subcommands
 
@@ -67,7 +67,7 @@ Use this before launching a long CHILI run to catch typos, missing files, IBC=99
 On success, prints a one-line summary:
 
 ```
-OK earth_smoke.toml: core_bc=energy_balance, IBC=2, OBC=1, eos_method=1, IC_method=1, radionuclides=4
+OK earth_smoke.toml: core_bc=energy_balance, IBC=3, OBC=1, eos_method=1, IC_method=1, radionuclides=6
 ```
 
 On failure, raises a `ClickException` with `configuration error in <path>: <message>` and a non-zero exit code.
@@ -137,7 +137,7 @@ Constraints:
 - `--set` requires a `.toml` config (uses `tomllib`); legacy `.cfg` INI is rejected with a clear error.
 - A relative `mesh.eos_file` or `initial_condition.init_file` value given with `--set` resolves against the working directory; the same keys inside the config file resolve against the config file's directory first.
 - Unknown intermediate sections (e.g. `--set atmos.X=...`) raise immediately, before any solver construction.
-- Unknown leaf keys (e.g. `--set energy.kapaha_floor=...` with the typo) surface as `UsageError: after applying --set overrides, the resolved config has unknown / mismatched fields: ...`.
+- Unknown leaf keys (e.g. `--set energy.kapaha_floor=...` with the typo) surface as `UsageError: after applying --set overrides, the resolved config is invalid: ...`.
 
 ### `aragog inspect`
 
@@ -174,7 +174,7 @@ snapshot: out.nc
   T_basic: min=1.5000e+03, max=4.5000e+03 (121/121 finite)
 ```
 
-The CVODE diagnostics come from the last integrator return: `cvode_flag` is the raw SUNDIALS return code (`status` stays the aragog-level solver status), and `cvode_flag_name` is the matching symbolic name printed in the header block (`EOS_TABLE_GUARD` for a call the EOS table guard fails). The `tcore_change_max` / `tcore_change_exceeded` pair reports the largest core-mantle-boundary temperature change measured within the final solve and whether it crossed the configured `solver.tcore_change_limit`; `tcore_change_exceeded` is also set when any sampled core temperature in that solve is non-finite, independent of whether a limit is set. `cvode_flag` and `tcore_change_exceeded` print as plain integers; the excursion magnitude follows the normal float formatting. Every fresh snapshot carries all four fields: on the default radau path CVODE never runs, so `cvode_flag` is `0` and `cvode_flag_name` reads `N/A`. Only an older snapshot that predates these fields omits them, and `inspect` then drops the `cvode_flag_name` header line and skips the absent scalars.
+The CVODE diagnostics come from the last integrator return: `cvode_flag` is the raw SUNDIALS return code (`status` stays the aragog-level solver status), and `cvode_flag_name` is the matching symbolic name printed in the header block (`EOS_TABLE_GUARD` for a call the EOS table guard fails). The `tcore_change_max` / `tcore_change_exceeded` pair reports the largest core-mantle-boundary temperature change measured within the final solve and whether it crossed the configured `solver.tcore_change_limit`; `tcore_change_exceeded` is also set when any sampled core temperature in that solve is non-finite, independent of whether a limit is set. `cvode_flag` and `tcore_change_exceeded` print as plain integers; the excursion magnitude follows the normal float formatting. Every fresh snapshot carries all four fields: on a scipy path (`solver_method` `"radau"` or `"bdf"`) CVODE never runs, so `cvode_flag` is `0` and `cvode_flag_name` reads `N/A`. Only an older snapshot that predates these fields omits them, and `inspect` then drops the `cvode_flag_name` header line and skips the absent scalars.
 
 `--json` emits the same payload as a single JSON document keyed `{path, dimensions, attrs, scalars, profiles}`, suitable for `jq` post-processing or CI assertions. `cvode_flag`, `tcore_change_max` and `tcore_change_exceeded` appear under `.scalars`; `cvode_flag_name` is a global attribute and appears under `.attrs`.
 
@@ -182,7 +182,7 @@ The CVODE diagnostics come from the last integrator return: `cvode_flag` is the 
 aragog inspect out.nc --json | jq .scalars.T_magma
 ```
 
-The command is robust to all-NaN profiles (e.g. `E_state` on the `const_properties` path) and to older snapshots missing some scalars; absent fields are silently skipped.
+The command also works with NaN scalars (e.g. `E_state` on the `const_properties` path), with all-NaN profiles, and with older snapshots missing some scalars; absent fields are silently skipped.
 
 ### `aragog vnv`
 

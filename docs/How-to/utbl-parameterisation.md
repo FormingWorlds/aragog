@@ -7,7 +7,7 @@ When the surface boundary uses the grey-body atmosphere mode (`outer_boundary_co
 | Situation | `param_utbl` | Notes |
 |-----------|--------------|-------|
 | Standalone hot magma ocean with grey-body BC | `true` | Resolves the temperature drop across the unresolved UTBL. |
-| Coupled PROTEUS runs | `false` | The atmosphere module supplies a flux directly via `outer_boundary_condition = 4`; the UTBL would be applied twice. |
+| Coupled PROTEUS runs | `false` | The atmosphere module supplies a flux directly via `outer_boundary_condition = 4`, where `param_utbl` has no effect. |
 | Prescribed-flux or prescribed-temperature BC modes (`4`, `5`) | `false` | The parameterisation is only consulted in the grey-body branch; with mode `5`, `true` stops the setup with a `ValueError`. |
 | SPIDER-parity diagnostic runs | `true` | Required for bit-parity against SPIDER's UTBL implementation. |
 
@@ -15,7 +15,7 @@ The parser default is `param_utbl = false` (see `src/aragog/parser.py`). Set it 
 
 ## How it works
 
-The grey-body radiator emits at the surface radiating temperature $T_\mathrm{surf}$, not at the interior staggered-node temperature $T_\mathrm{int}$. Bower et al. (2018) (Eq. 18) parameterise the temperature drop across the UTBL as
+The grey-body radiator emits at the surface radiating temperature $T_\mathrm{surf}$, not at the temperature $T_\mathrm{int}$ of the outermost basic node. Bower et al. (2018) (Eq. 18) parameterise the temperature drop across the UTBL as
 
 $$
 \Delta T = b\, T_\mathrm{surf}^3
@@ -62,13 +62,13 @@ param_utbl_const         = 1.0e-7
 
 ## Common pitfalls
 
-- **Enabling `param_utbl` with PROTEUS coupling**: in coupled runs the atmosphere module supplies $F_\mathrm{atm}$ and the boundary mode is `4` (prescribed flux). The UTBL parameterisation is bypassed silently in modes `4` and `5`; turning it on does no harm but also does nothing.
-- **Negative `param_utbl_const`**: not validated by the parser, but produces non-physical solutions ($T_\mathrm{surf} > T_\mathrm{int}$) when the cubic discriminant flips sign.
+- **Enabling `param_utbl` with PROTEUS coupling**: in coupled runs the atmosphere module supplies $F_\mathrm{atm}$ and the boundary mode is `4` (prescribed flux). The UTBL parameterisation has no effect in mode `4`. With mode `5`, `param_utbl = true` stops the setup with a `ValueError`.
+- **Negative `param_utbl_const`**: not refused by the parser, but gives a negative $T_\mathrm{surf}$ or NaN.
 - **Comparing UTBL on / off across runs**: the diagnostic `T_magma` returned by `SolverOutput` is the topmost basic-node interior temperature, not the UTBL-corrected radiator temperature. To extract $T_\mathrm{surf}$ for diagnostics, recompute it from `T_magma` and `param_utbl_const` using the same Cardano formula.
 
 ## Cross-references
 
 - [Configuration: `[boundary_conditions]`](configuration.md#boundary_conditions): the schema rows for `param_utbl` and `param_utbl_const`.
-- [Heat-transport explainer](../Explanations/heat_transport.md): grey-body BC alongside the prescribed-flux and prescribed-temperature modes.
+- [Surface boundary conditions](../Explanations/surface_bc.md): grey-body BC alongside the prescribed-flux and prescribed-temperature modes.
 
 [^cite-bower2018]: D. J. Bower, P. Sanan, A. S. Wolf, *[Numerical solution of a non-linear conservation law applicable to the interior dynamics of partially molten planets](https://doi.org/10.1016/j.pepi.2017.11.004)*, Physics of the Earth and Planetary Interiors, 274, 49–62, 2018. [SciX](https://scixplorer.org/abs/2018PEPI..274...49B/abstract).
