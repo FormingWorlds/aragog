@@ -895,6 +895,30 @@ def test_a_cap_or_the_lid_ends_a_call_at_a_crystal_event(monkeypatch, turn, row)
 
 
 @pytest.mark.skipif(not cvode.available(), reason='sundials4py is not installed')
+def test_a_crystal_event_at_the_end_of_a_call_completes_it(monkeypatch):
+    """A call that ends at the time of its crystal event has covered its span: it returns as a
+    complete call and not as one that its step cap, which never fires here, cut short."""
+
+    def cap(t, y, g):
+        g[0] = 1.0
+        return 0
+
+    cap = SimpleNamespace(evaluate=cap, n_roots=1, binding_cap='phi', cap=0.25, phi0=0.0)
+
+    def call(end):
+        solver, roots, seen = _turning_core(monkeypatch, 0.25)
+        rhs, y0 = (lambda t, y: np.array([1.0, 2.0 * (t - 0.25)])), np.array([0.0, 5.0])
+        kw = dict(atol=1e-9, rtol=1e-9, max_step=0.125, rhs=rhs, snow_roots=roots)
+        span = dict(start_time=0.0, end_time=end, tspan=np.array([0.0, 0.1, end]))
+        return solver._solve_cvode(y0=y0, phi_cap_rootfn=cap, **span, **kw), seen
+
+    event = float(call(1.0)[0].t[2])
+    out, seen = call(event)
+    assert seen == ['turn'] and out.t[-1] == event == pytest.approx(0.25, abs=1e-9)
+    assert out.status == 0 and out.cvode_flag == 0 and not out.get('cap_fired')
+
+
+@pytest.mark.skipif(not cvode.available(), reason='sundials4py is not installed')
 def test_a_call_keeps_its_settings_after_a_crystal_event(monkeypatch):
     """The part after a crystal event gets every argument of ``_solve_cvode`` as the call had it;
     only its span, start state, outputs and ``join`` are its own: it writes the later outputs of
