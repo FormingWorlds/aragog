@@ -5,7 +5,7 @@ The `aragog.rheology` module provides the homologous-temperature Arrhenius diffu
 | Name | Role |
 |------|------|
 | `SolidRheologyParams` | Validated configuration dataclass for solid-state Arrhenius creep, Byerlee yielding, stagnant-lid diagnostics, and mixing-length calibration. |
-| `merge_rheology` | Return a `SolidRheologyParams` instance with keyword field overrides applied. |
+| `merge_rheology` | Return a `SolidRheologyParams` instance with the field overrides of a mapping applied. |
 | `delegate_rheology` | Class decorator exposing `SolidRheologyParams` fields as read-only properties reading `self.rheology`. |
 | `compute_arrhenius_enthalpy` | Pressure-dependent homologous activation enthalpy $H(P) = g_\mathrm{hom} R T_\mathrm{sol}(P)$ (J/mol). |
 | `compute_arrhenius_viscosity` | Homologous-temperature Arrhenius diffusion-creep viscosity $\eta_\mathrm{diff}(T, P)$ (Pa s), clipped in $\log_{10}$ space after applying `water_prefactor`. |

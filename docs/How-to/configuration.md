@@ -6,7 +6,7 @@ When Aragog is invoked from PROTEUS the configuration is built programmatically 
 
 ## TOML configuration
 
-A TOML configuration file specifies all model parameters grouped by section. Below is a representative coupled-mantle setup; the reference tables that follow document every key.
+A TOML configuration file specifies all model parameters grouped by section. Below is a representative coupled-mantle setup; the reference tables that follow document the keys.
 
 ```toml
 [solver]
@@ -70,10 +70,10 @@ use_jax_jacobian = true
 tidal_array = [0.0]
 
 [initial_condition]
-initial_condition = 1              # 1=linear T, 2=user file, 3=adiabat
+initial_condition = 1              # 1 or 3: uniform entropy from surface_temperature
 surface_temperature = 3600.0       # K
-basal_temperature = 4000.0         # K
-init_file = ""                     # used when initial_condition = 2
+basal_temperature = 4000.0         # K, not used
+init_file = ""                     # loaded with initial_condition = 2, not used
 
 [phase_solid]
 density = "data/lookup/density_solid.dat"
@@ -142,7 +142,7 @@ Time-integration controls.
 | `start_time` | yr | Start of integration |
 | `end_time` | yr | End of integration |
 | `atol` | -- | Absolute tolerance, default $10^{-8}$ (floored at $10^{-8}$) |
-| `rtol` | -- | Relative tolerance, default $10^{-8}$, the value at which `phase_boundary_cap = "rate"` is verified. Above $10^{-8}$ a CVODE run logs one warning: a loose `rtol` can lock CVODE at the convective switch (the convective mask and the $\kappa_h$ floor). The counts behind this warning were measured with the hard switch (`mlt_switch_width = 0`) on a 24-node standalone case; they are in [Lock measurements](solver-method-tuning.md#lock-measurements). Those runs did not cover a positive `convective_threshold` $D$, where CVODE also stalled at `1e-8` ([Heat transport](../Explanations/heat_transport.md#the-hard-switch-and-the-convective-threshold)). |
+| `rtol` | -- | Relative tolerance, default $10^{-8}$, the value at which `phase_boundary_cap = "rate"` is verified. Above $10^{-8}$ a CVODE run logs one warning: with the hard switch (`mlt_switch_width = 0`) a loose `rtol` can lock CVODE at the convective switch (the convective mask and the $\kappa_h$ floor), and at any width above 0, also the default, no lock rate is measured. The counts behind this warning were measured with the hard switch (`mlt_switch_width = 0`) on a 24-node standalone case; they are in [Lock measurements](solver-method-tuning.md#lock-measurements). Those runs did not cover a positive `convective_threshold` $D$, where CVODE also stalled at `1e-8` ([Heat transport](../Explanations/heat_transport.md#the-hard-switch-and-the-convective-threshold)). |
 | `tsurf_poststep_change` | K | Maximum allowed surface-temperature change per coupling step (PROTEUS use) |
 | `cvode_output_points` | -- | Number of points on the CVODE dense-output grid returned per macro-step (default 65, minimum 2). The per-call energy integrals take CVODE's accepted internal steps and these output points as nodes, so a coarse grid does not under-resolve them, and their cost follows the number of accepted steps, not this grid. The nodes are evaluated in chunks of 2048 while CVODE steps and are not stored; a node waits until CVODE has returned the output time after it, so the memory of a call grows with the steps of one output interval (at most `max_steps`), not with its step count. The core-temperature change check (`tcore_change_limit`) reads only the output points. The grid feeds back into CVODE stepping, so the accepted step count and the final state shift weakly with it. Used only when `solver_method = "cvode"`. |
 | `max_steps` | -- | Maximum number of internal CVODE steps between two consecutive output times (SUNDIALS `mxstep`; default 100000, minimum 1). CVODE returns `CV_TOO_MUCH_WORK` and stops once one output interval reaches this count. With `phase_boundary_cap = "rate"` each CVODE segment applies the same per-interval limit. A stiff phase-change window can need more internal steps than the default budget; raise this value to let such a solve complete. Used only when `solver_method = "cvode"`. |
@@ -160,11 +160,12 @@ Thermal boundary conditions at the surface and CMB.
 |-----|------|-------------|
 | `outer_boundary_condition` | int | Surface BC mode. `1` = grey-body atmosphere, `4` = prescribed flux, `5` = prescribed temperature |
 | `outer_boundary_value` | W/m² or K | Surface flux (mode `4`) or temperature (mode `5`, a positive finite value inside the range the phase evaluator reaches at the surface pressure; not used in mode `1`); see [Surface boundary conditions](../Explanations/surface_bc.md) |
-| `inner_boundary_condition` | int | CMB BC mode. `1` = core cooling, `2` = prescribed flux, `3` = prescribed temperature. For `2` with `energy_balance`, set `use_jax_jacobian = false`. JAX cannot impose this flux. |
-| `inner_boundary_value` | W/m² or K | CMB flux (modes `1`, `2`) or temperature (mode `3`) |
+| `inner_boundary_condition` | int | CMB BC mode. `1` = core cooling, `2` = prescribed flux, `3` = prescribed temperature, which the entropy solver does not impose. For `2` with `energy_balance`, set `use_jax_jacobian = false`. JAX cannot impose this flux. |
+| `inner_boundary_value` | W/m² or K | CMB flux (mode `2`); not used in mode `1`, and without effect in mode `3` |
 | `emissivity` | -- | Surface emissivity (used in mode `1`) |
 | `equilibrium_temperature` | K | Radiative equilibrium temperature (mode `1`) |
 | `core_heat_capacity` | J/kg/K | Core specific heat capacity; not used with `core_bc = "core_module"`, which takes `c_p`, or `core_cp_override` with `profile_source = "paleos"`, from `core_module_params` ([parameters](../Explanations/core_bc.md#parameters)) |
+| `core_module_params` | table | Settings of `core_bc = "core_module"`, as `[boundary_conditions.core_module_params]` ([parameters](../Explanations/core_bc.md#parameters)) |
 | `tfac_core_avg` | -- | Core adiabat correction factor (default 1.147; Bower et al. (2018)[^cite-bower2018] Table 2) |
 | `param_utbl` | bool | Enable upper-thermal-boundary-layer parameterisation (default false) |
 | `param_utbl_const` | K⁻² | UTBL constant in $\Delta T = b\,T^3$ |
@@ -224,8 +225,11 @@ Heat-transport switches, transport parameters, and integrator selection.
 | `kappah_floor` | m²/s | 10.0 | Phase-modulated lower bound on $\kappa_h$. Default 10.0 (PROTEUS production); set 0.0 for textbook MLT |
 | `convective_threshold` | J kg⁻¹ K⁻¹ m⁻¹ | 0 | Entropy gradient $D$: the mixing-length drive acts only where $\partial S/\partial r < 0$ and uses at least $D$ there, and the `kappah_floor` applies up to $\partial S/\partial r = D$, so nodes with $0 \le \partial S/\partial r < D$ get the floor alone. Finite and $\ge 0$; a value above 0 needs `mlt_switch_width = 0` and is refused at the default width. With `mlt_switch_width = 0` the default `0.0` gives the $\partial S/\partial r < 0$ switch of SPIDER; $D = 10^{-6}$ gives one end state in 3 replayed coupled calls that end in one of 2 states under that switch, but $D > 0$ can stall CVODE at a node whose gradient stays near 0, also at `rtol` = $10^{-8}$ ([When a CVODE call stalls](solver-method-tuning.md#when-a-cvode-call-stalls)). See [Heat transport](../Explanations/heat_transport.md#the-hard-switch-and-the-convective-threshold) for $D$ |
 | `mlt_switch_width` | J kg⁻¹ K⁻¹ m⁻¹ | 1e-8 | Width $w$ of the onset of the mixing-length law at $\partial S/\partial r = 0$: with $x = -\partial S/\partial r$ the drive is $x^2/(x + w)$ for $x > 0$ and 0 otherwise, and the weight $r = s^2(3 - 2s)$, $s = \min(\max(x/w, 0), 1)$, multiplies the `kappah_floor` and a positive-setting $\kappa_c$. For positive eddy diffusivity factors and $w>0$, $\kappa_h$ and $\kappa_c$ vanish on stable faces, except where the CMB copies $\kappa_h$ from node 1 (inner mode 2 or 3). A negative thermal factor sets a constant before the weighted floor acts. `0` or a value from `1e-30` to `1e3`; `0` gives the hard switch, the only setting where `convective_threshold` can be above 0. See [Mixing-length theory](../Explanations/mixing_length.md#the-switch-at-zero-entropy-gradient) |
-| `phi_step_cap` | -- | 0.0 | Per-call $\Delta\Phi_\mathrm{global}$ cap. When `> 0` and at least one cell starts the call near or inside the melting interval or below its solidus, a SUNDIALS root function fires at the step where the mass-weighted global melt fraction $\Phi_\mathrm{global}$ or the melt fraction of one cell has changed by `cap` from its value at `solve()` entry. `0.05` is a useful upper bound for 1 M$_\oplus$ runs. Default `0.0` (disabled). |
-| `eos_floor_margin` | J kg⁻¹ K⁻¹ | 0 | EOS floor margin $m$; the default 0 leaves the floor off, and a positive margin turns it on (100 is the tested value). With the floor off, a drain past the table minimum meets the [EOS table guard](solver-method-tuning.md#eos-table-guard): with the rheology off the call fails with status -1, and with the rheology on an invariant raises. With the floor on, a root function (CVODE) or a terminal event (scipy) ends the call when the smaller of the top basic-node entropy, which sets the surface temperature, and the smallest cell entropy reaches the table minimum plus $m$, or plus $m/2$ when the call starts below the minimum plus $m$; the call returns a shorter step. A call that starts at or below the minimum plus $m/2$ arms a level at half its distance to the minimum and does not advance (status 1) when its entropy falls fast enough to reach that level before the call ends, and a caller that retries with a shorter span, such as the PROTEUS retry ladder, can then advance. A start at the table minimum (within $2 \times 10^{-6} m$) does not advance on any fall at any span, and a start at or below the minimum, also of the extrapolated top node alone, or so close to it that no level fits between them, does not advance at all. A call whose stop lands below the minimum through the root location error, which grows with the call time, is discarded as a refusal (see the solver tuning page). A missing key keeps the default 0; `0` or a negative value disables it (`None` too, outside TOML, which has no `None`), and a margin as large as the entropy span of the tables is refused. PROTEUS has no key for it, so PROTEUS runs have the floor off. See [Solver method tuning](solver-method-tuning.md#eos-floor) |
+| `phi_step_cap` | -- | none | Per-call $\Delta\Phi_\mathrm{global}$ cap. When `> 0` and at least one cell starts the call near or inside the melting interval or below its solidus, a SUNDIALS root function fires at the step where the mass-weighted global melt fraction $\Phi_\mathrm{global}$ or the melt fraction of one cell has changed by `cap` from its value at `solve()` entry. `0.05` is a useful value to study a 1 M$_\oplus$ run. Without the key, or with 0 or a negative value, there is no cap. |
+| `temperature_step_cap` | K | none | As `phi_step_cap`, on the temperature change of one cell |
+| `entropy_step_cap` | J kg⁻¹ K⁻¹ | none | As `phi_step_cap`, on the entropy change of one cell |
+| `phase_boundary_entropy_margin` | J kg⁻¹ K⁻¹ | 200 | How near to a phase boundary a cell must be for the step limits to act |
+| `eos_floor_margin` | J kg⁻¹ K⁻¹ | 0 | EOS floor margin $m$; the default 0 leaves the floor off, and a positive margin turns it on (100 is the tested value). With the floor off, a drain past the table minimum meets the [EOS table guard](solver-method-tuning.md#eos-table-guard): with the rheology off the call fails with status -1, and with the rheology on an invariant raises. With the floor on, a root function (CVODE) or a terminal event (scipy) ends the call when the smallest cell entropy, or the entropy of the top basic node where that is smaller, reaches the table minimum plus $m$, or plus $m/2$ when the call starts below the minimum plus $m$; the call returns a shorter step. The top basic node sets the surface temperature; with `top_node = "limited"` or `outer_boundary_condition = 5` the cells alone count. A call that starts at or below the minimum plus $m/2$ arms a level at half its distance to the minimum and does not advance (status 1) when its entropy falls fast enough to reach that level before the call ends, and a caller that retries with a shorter span, such as the PROTEUS retry ladder, can then advance. A start at the table minimum (within $2 \times 10^{-6} m$) does not advance on any fall at any span, and a start at or below the minimum, also of the extrapolated top node alone, or so close to it that no level fits between them, does not advance at all. A call whose stop lands below the minimum through the root location error, which grows with the call time, is discarded as a refusal (see the solver tuning page). A missing key keeps the default 0; `0` or a negative value disables it (`None` too, outside TOML, which has no `None`), and a margin as large as the entropy span of the tables is refused. PROTEUS has no key for it, so PROTEUS runs have the floor off. See [Solver method tuning](solver-method-tuning.md#eos-floor) |
 | `phase_boundary_cap` | str | `"rate"` | Step-size cap near or inside the two-phase band. `"fixed"` uses 1 yr. `"rate"`, the default (also when unset), uses event-driven CVODE segments with `max_step` set to 0.1 of the shortest time to reach a phase boundary, clipped to `[1, 100]` yr. If the first limit of a call is below 90 yr, it can rise to at most 1/400 of the time since the call start, the last event or the last fall, and fall again ([details](../Explanations/phi_step_cap_rationale.md#how-the-limit-follows-the-state-inside-a-segment)). A segment that starts with the mantle at or below the solidus has no 100 yr ceiling and ends where a cell passes its solidus. Every segment that starts with the mantle at or below the solidus uses $\mathtt{rtol} \le 10^{-9}$ and $\mathtt{atol} \le 10^{-8}/\text{state\_scale}$. Inside the stiff zone ($\delta = \max(3w \max_j(S_{\mathrm{liq},j}-S_{\mathrm{sol},j}), 10\ \mathrm{J\,kg^{-1}\,K^{-1}})$, with $w = \mathtt{matprop\_smooth\_width}$), or above the solidus and below the rate floor, the estimate uses the distance to the nearer boundary, at least $0.5\,\delta$. The gradient core and the scipy integrators use 1 yr in both modes. On CVODE the segments of a `"rate"` call arm within the larger of `phase_boundary_entropy_margin` and $\delta$; the step caps, `"fixed"`, the gradient core and the scipy integrators use `phase_boundary_entropy_margin`. At the default `rtol` $= 10^{-8}$, `"rate"` stays within $2 \times 10^{-4}$ K of a `"fixed"` run at `rtol` $= 10^{-10}$ in the cases of the table on the [energy equation](../Explanations/energy_equation.md) page; an `rtol` above $10^{-7}$ makes the rate cap log one warning. |
 | `phase_smoothing` | str | `"tanh"` | Weight in the gravitational separation law at melt fraction $x \in [0,1]$. `"tanh"` uses SPIDER's two-branch function with width `matprop_smooth_width` (default 0.01). Its weight is 0.5 at the solidus and the liquidus. `"cubic_hermite"` gives $16x^2(1-x)^2$. For either weight, the factor $x(1-x)$ makes the law zero at $x=0$ and $x=1$. The mixing flux has its own smooth clip of the cell melt fraction. |
 | `solver_method` | str | `"cvode"` | ODE integrator. `"cvode"` selects SUNDIALS CVODE via `sundials4py` (default); `"radau"` and `"bdf"` use scipy `solve_ivp`. If the CVODE import fails, a stratified core uses BDF. Other cores use Radau. |
@@ -238,28 +242,28 @@ Initial entropy profile (mapped from the temperature inputs via the EOS).
 
 | Key | Unit | Description |
 |-----|------|-------------|
-| `initial_condition` | int | `1` = linear T(r) profile (default), `2` = read from `init_file`, `3` = adiabatic |
+| `initial_condition` | int | `1` (default) and `3`: `aragog run` starts from one uniform entropy, the one at which the EOS gives `surface_temperature` at the surface pressure. `2`: the file is read but not used, and `aragog run` needs `--initial-entropy`. For any other start, call `EntropySolver.set_initial_entropy(S)` from Python |
 | `surface_temperature` | K | Top temperature for modes `1` and `3` |
-| `basal_temperature` | K | Bottom temperature for mode `1` |
-| `init_file` | str | Path to a two-column `r, T` (or `r, S`) file used when `initial_condition = 2`. A relative path resolves against the directory of the config file first, then the working directory. |
+| `basal_temperature` | K | Read, but not used by the entropy solver or by `aragog run` |
+| `init_file` | str | Path to a table that is loaded when `initial_condition = 2`; the solver does not use it. A relative path resolves against the directory of the config file first, then the working directory. |
 
 When the PROTEUS wrapper drives Aragog the initial entropy is supplied directly via `EntropySolver.set_initial_entropy()`; the section keys are still parsed but the values are overridden by the call.
 
 ### `[phase_liquid]` and `[phase_solid]`
 
-End-member phase properties. Float values mean a constant; string values are file paths to one-column lookup tables.
+End-member phase properties. Write numbers only. The parser also accepts the path of a lookup table for each key except `melt_fraction`, but the solver reads no such table.
 
 | Key | Unit | Description |
 |-----|------|-------------|
-| `density` | kg/m³ | Reference density (or path to lookup) |
-| `viscosity` | Pa·s | Dynamic viscosity (or path) |
+| `density` | kg/m³ | Reference density |
+| `viscosity` | Pa·s | Dynamic viscosity |
 | `heat_capacity` | J/kg/K | Specific heat capacity |
 | `melt_fraction` | -- | Reference melt fraction (`0` for solid, `1` for liquid) |
 | `thermal_conductivity` | W/m/K | Thermal conductivity |
 | `thermal_expansivity` | 1/K | Thermal expansivity |
 | `entropy` | J/kg/K | Optional reference entropy |
 
-In the production PROTEUS path the per-phase keys are not consumed for material properties; the EOS tables provide $\rho$, $c_p$, $\alpha$, $k$, and $T$ as functions of $(P, S)$. The values are kept for the standalone constant-properties path (see `const_properties` below).
+With EOS tables, as in every PROTEUS run, $\rho$, $c_p$, $\alpha$ and $T$ come from the tables, while `thermal_conductivity` and `viscosity` of each phase are still used. The solver does not use the other per-phase keys. The constant-properties path takes its values from the `const_*` keys of `[phase_mixed]`; with `[phase_solid.rheology]` enabled it does not use `const_log10visc`, and `viscosity` of `[phase_solid]` is the reference of the solid viscosity.
 
 ### `[phase_solid.rheology]`
 
@@ -306,12 +310,12 @@ Mixed-phase (mushy) parameters and the optional constant-properties analytical m
 | `liquidus` | str | -- | Path to a liquidus reference (legacy T-based) |
 | `phase` | str | -- | Phase label |
 | `phase_transition_width` | -- | -- | Legacy smoothing width |
-| `grain_size` | m | `1.0e-3` | Grain size $a$ in the melt-solid mobility $F(\zeta)=K(\zeta)/\zeta$, the radius of a crystal that settles alone. The speed of separation grows with $a^2$, so a smaller value gives slower sinking |
+| `grain_size` | m | none, required | Grain size $a$ in the melt-solid mobility $F(\zeta)=K(\zeta)/\zeta$, the radius of a crystal that settles alone. The speed of separation grows with $a^2$, so a smaller value gives slower sinking |
 | `matprop_smooth_width` | -- | 0.01 | Width of the blend between the two-phase and the single-phase properties at the solidus and the liquidus, in units of the melt fraction ([Phase transitions](../Explanations/phase_transitions.md#width-of-the-blend-at-the-solidus-and-the-liquidus)); when the configuration is built, a value at or below 0, at or above 1, below 10⁻³⁰⁰, NaN, a bool or a string is refused, and a value outside \[0.001, 0.05\] logs a warning |
-| `separation_viscosity` | str | `"melt"` | Drag viscosity in $v_\mathrm{rel} = (\rho_s - \rho_l) g F(\phi)/\eta$: `"melt"` (fixed single-phase liquid viscosity, SPIDER parity) keeps separation active below `phi_rheo`, which collapses the CMB temperature in coupled caps-off runs; `"mixture"` (rheological-transition-blended bulk viscosity) locks separation up below `phi_rheo` and avoids that collapse, which is why PROTEUS defaults to `"mixture"` |
-| `separation_buoyancy` | str | `"mixture"` | Buoyancy reference of the separation mobility $F(\phi)$: `"mixture"` (McKenzie (1984)[^cite-mckenzie1984]) multiplies the Blake-Kozeny-Carman and Rumpf-Gupte terms by $(1-\phi)$, and the Stokes term keeps the plain contrast, as under `"solid"` (dilute limit); `"solid"` (Abe (1995)[^cite-abe1995], SPIDER) uses no factor. The Abe benchmarks and the SPIDER parity runs use `"solid"` |
+| `separation_viscosity` | str | `"melt"` | Drag viscosity in $v_\mathrm{rel} = (\rho_s - \rho_l) g F(\zeta)/\eta$: `"melt"` (fixed single-phase liquid viscosity, SPIDER parity) keeps separation active below `phi_rheo`, which collapses the CMB temperature in coupled caps-off runs; `"mixture"` (rheological-transition-blended bulk viscosity) locks separation up below `phi_rheo` and avoids that collapse, which is why PROTEUS defaults to `"mixture"` |
+| `separation_buoyancy` | str | `"mixture"` | Buoyancy reference of the separation mobility $F(\zeta)$ at the porosity $\zeta$: `"mixture"` (McKenzie (1984)[^cite-mckenzie1984]) multiplies the Blake-Kozeny-Carman and Rumpf-Gupte terms by $(1-\zeta)$, and the Stokes term keeps the plain contrast, as under `"solid"` (dilute limit); `"solid"` (Abe (1995)[^cite-abe1995], SPIDER) uses no factor. The Abe benchmarks and the SPIDER parity runs use `"solid"` |
 | `cp_blend` | str | `"latent"` | `"latent"` (SPIDER parity) or `"linear"` for the mushy $C_p$ rule |
-| `const_properties` | bool | false | Enable the analytic constant-properties path (no EOS tables needed) |
+| `const_properties` | bool | false | Enable the analytic constant-properties path, in which the phase evaluator takes no property from the EOS tables. `EntropySolver(parameters, None)` runs without tables; `aragog run` still uses them for the output temperatures and the step control |
 | `const_rho` | kg/m³ | 4000 | Constant density when `const_properties = true` |
 | `const_Cp` | J/kg/K | 1000 | Constant heat capacity |
 | `const_alpha` | 1/K | 1e-5 | Constant thermal expansivity |

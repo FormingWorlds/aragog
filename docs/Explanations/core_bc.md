@@ -253,7 +253,7 @@ with $c_{p,i}$, $\alpha_i$ and $\rho_i$ the heat capacity, expansivity and densi
 
 The heat capacity and the expansivity of the layer are continuous at the solidus and the liquidus. The viscosity is continuous in entropy too when `matprop_smooth_width` is positive (the default is $10^{-2}$, in Aragog and in PROTEUS).
 
-With a width of 0 it is not: the rheological blend of the mantle model gives the melt viscosity a weight of 0.5 % in $\log_{10}\eta$ already at zero melt fraction (transition at a melt fraction of 0.4, width 0.15). This takes the solid viscosity of the tests, $10^{21}$ Pa s, to $8.0\times10^{20}$ Pa s, so the flux steps up by the cube root of that ratio where the mean temperature crosses the solidus. At the liquidus the viscosity steps from 10.16 Pa s to the melt viscosity of 10 Pa s, and the flux steps with it.
+The configuration refuses a width of 0. In that limit the viscosity is not continuous: the rheological blend of the mantle model gives the melt viscosity a weight of 0.5 % in $\log_{10}\eta$ already at zero melt fraction (transition at a melt fraction of 0.4, width 0.15). This takes the solid viscosity of the tests, $10^{21}$ Pa s, to $8.0\times10^{20}$ Pa s, so the flux steps up by the cube root of that ratio where the mean temperature crosses the solidus. At the liquidus the viscosity steps from 10.16 Pa s to the melt viscosity of 10 Pa s, and the flux steps with it.
 
 The flux steps at a positive width too, because the tables hold the temperature constant over a band of entropy next to each phase boundary, so the layer's entropy jumps across that band where its mean temperature crosses the boundary. The widths of that band, in J kg$^{-1}$ K$^{-1}$, are:
 
@@ -291,7 +291,7 @@ with $q_\text{cond}$ the conduction across the half cell of width $\Delta r_{1/2
 
 **Known limit.** At $\Delta T = 0$ the slope of the flux changes from $k/\Delta r_{1/2}$ to 0, since $q_\text{conv}$ grows as $\Delta T^{4/3}$. A call that starts there has a larger integration error, which the solver tolerance controls: a core that starts at the mantle temperature closes its first call to $5.2 \times 10^{-4}$ of its CMB heat, and 121 times closer at tolerances 1000 times tighter.
 
-The composite expansivity of the mantle model, which holds the density change of melting, is larger in the mush by a factor whose cube root, the factor on the flux, is 1.35 at the liquidus to 2.15 at the solidus at the CMB pressure of the test tables and a `matprop_smooth_width` of 0.
+The composite expansivity of the mantle model, which holds the density change of melting, is larger in the mush by a factor whose cube root, the factor on the flux, is 1.35 at the liquidus to 2.15 at the solidus at the CMB pressure of the test tables and in the limit of a `matprop_smooth_width` of 0.
 
 ### NumPy and JAX right-hand sides
 
@@ -428,7 +428,7 @@ Runs whose CMB node starts in the smoothing band above the liquidus (melt fracti
 - A table cell where $T$ does not rise with $S$ holds the node temperature (on the test tables at 145.7 GPa: $g = 1$ to $1.0075$ next to the liquidus, $g = -0.009$ to $0$ next to the solidus, and $g \le -0.34$ in the solid), while the closure uses the pure-phase slope $T/c_p$. The [ledger check](#ledger-check-of-the-cmb-closure) skips such a call with a warning.
 - Outside the mush, where $T/c_p$ of the tables differs from the slope of the tabulated $T$, the ledger misses by that difference. On the PALEOS:MgSiO3 tables of a 1 Earth-mass run it is $1.3 \times 10^{-3}$ to $4.8 \times 10^{-3}$ next to the liquidus. On the test tables of the CI, at a CMB node pressure of 145.7 GPa, it reaches 6.2 % in the solid just below the flat cell next to the solidus ($g = -0.009$) and 4.1 % below $g = -0.05$, and in the melt 0.66 % up to $g = 1.1$ and 0.79 % up to $g = 2$; the term $\epsilon_\text{tab}$ of the [ledger check](#ledger-check-of-the-cmb-closure) widens its bound by that amount.
 - A slope that is not finite and positive stops the call with a `CMBClosureError` from the NumPy right-hand side, with CVODE and with Radau. The JAX right-hand side has no such guard; the ledger check refuses such a slope over the accepted states of a call that finishes.
-- With the default `matprop_smooth_width` the slope jumps where the pure-phase term starts: by a factor 18.9 at the solidus and 4.1 at the liquidus on the test tables at 145.7 GPa. With `matprop_smooth_width = 0` the slope at the solidus and at the liquidus is the mush slope.
+- With the default `matprop_smooth_width` the slope jumps where the pure-phase term starts: by a factor 18.9 at the solidus and 4.1 at the liquidus on the test tables at 145.7 GPa. For any width above 0 the slope exactly on the solidus or the liquidus is $T/(2 c_p)$.
 
 **Where this is checked.** [The CMB closure ledger across the melt band](../Validation/core.md#16-the-cmb-closure-ledger-across-the-melt-band), [the CMB closure on the states of 2 coupled runs](../Validation/core.md#17-the-cmb-closure-on-the-states-of-2-coupled-runs) and [the CMB node rate of each closure](../Validation/core.md#18-the-cmb-node-rate-of-each-closure).
 

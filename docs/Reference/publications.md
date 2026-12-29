@@ -10,9 +10,9 @@ Publications that use Aragog or the original SPIDER code:
 
 ## Equation-of-state tables
 
-The pressure-entropy lookup tables that Aragog reads at startup are produced by the PALEOS code:
+Aragog reads pressure-entropy tables in the SPIDER P-S format. In PROTEUS runs Zalmoxis makes them from the PALEOS tables:
 
-- [Attia et al. (2026)](https://scixplorer.org/abs/2026arXiv260503741A/abstract). *PALEOS: Multiphase Equations of State and Mass-Radius Relations for Exoplanet Interiors* (submitted to A&A; arXiv:2605.03741).
+- [Attia et al. (2026)](https://scixplorer.org/abs/2026arXiv260503741A/abstract). *PALEOS: Multiphase Equations of State and Mass-Radius Relations for Exoplanet Interiors* (Astronomy & Astrophysics, 713, A225, 2026; arXiv:2605.03741).
 
 For the PALEOS file format and how the tables are wired into the run directory, see [Reference: data](data.md).
 

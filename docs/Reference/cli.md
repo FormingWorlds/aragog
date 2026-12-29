@@ -7,11 +7,11 @@ PROTEUS-coupled runs do *not* use the CLI; the `proteus` driver builds `Paramete
 ## Group flags
 
 ```
-aragog --version    # bare aragog version, e.g. 'aragog 26.05.10'
+aragog --version    # bare aragog version, e.g. 'aragog 26.5.10'
 aragog --versions   # multi-line block: aragog + numpy / scipy / jax / sundials4py / netCDF4 + CVODE usable
 ```
 
-The `--versions` block is the recommended attachment for any bug report. `CVODE usable` is `yes` when `sundials4py` imports; `no` gives the import error, and a `cvode` solve then falls back to scipy Radau.
+The `--versions` block is the recommended attachment for any bug report. `CVODE usable` is `yes` when `sundials4py` imports; `no` gives the import error, and a `cvode` solve then falls back to scipy Radau (BDF with a stratified `core_module`).
 
 ## Subcommands
 
@@ -67,7 +67,7 @@ Use this before launching a long CHILI run to catch typos, missing files, IBC=99
 On success, prints a one-line summary:
 
 ```
-OK earth_smoke.toml: core_bc=energy_balance, IBC=2, OBC=1, eos_method=1, IC_method=1, radionuclides=4
+OK earth_smoke.toml: core_bc=energy_balance, IBC=3, OBC=1, eos_method=1, IC_method=1, radionuclides=6
 ```
 
 On failure, raises a `ClickException` with `configuration error in <path>: <message>` and a non-zero exit code.
@@ -98,14 +98,14 @@ The command writes a NetCDF snapshot. See [energy output on failed calls and ear
 Solver status 0 (success) and 1 (stop at a step-cap event, or, with the floor on (`energy.eos_floor_margin` > 0), a call that the EOS floor does not let advance; see [Solver method tuning](../How-to/solver-method-tuning.md#eos-floor)) are successful runs, any other status is a failure (`SolverOutput.failed`). If the integration fails, the command writes the last state the solver kept (the initial state if the solver fails before the first output) and exits with status 1. A run stopped early by a per-call step cap (`energy.phi_step_cap`, `energy.temperature_step_cap` or `energy.entropy_step_cap`) exits 0, with the snapshot at the stop time.
 Mirrors the Python recipe in [Tutorials: First run](../Tutorials/firstrun.md): load `Parameters`, initialise the solver, set the initial-condition state vector, solve, and call `SolverOutput.to_netcdf`.
 
-`--initial-entropy` is optional when the config's `[initial_condition]` block sets `surface_temperature > 0` and `initial_condition` is 1 (linear) or 3 (adiabatic); the CLI then derives $S_0$ by inverting $T(P_\mathrm{surf}, S) = $ `surface_temperature` against the loaded EOS. The bundled `cfg/abe_*.{toml,cfg}` configs all set `surface_temperature`, so they run without the flag. Pass `--initial-entropy` explicitly to override the derivation.
+`--initial-entropy` is optional when the config's `[initial_condition]` block sets `surface_temperature > 0` and `initial_condition` is 1 or 3; the CLI then derives $S_0$ by inverting $T(P_\mathrm{surf}, S)$ = `surface_temperature` against the loaded EOS. The bundled `cfg/abe_*.{toml,cfg}` configs all set `surface_temperature`, so they run without the flag. Pass `--initial-entropy` explicitly to override the derivation.
 
 #### Options
 
 | Option | Type | Description |
 |---|---|---|
 | `--eos-dir PATH` | directory | SPIDER-format P-S EOS tables. Defaults to `$FWL_DATA/spider/lookup-fs` if the env var is set. |
-| `--initial-entropy FLOAT` | J/kg/K | Initial isentropic profile. Optional when the `[initial_condition]` block sets `surface_temperature > 0` and `initial_condition` is 1 (linear) or 3 (adiabatic): the CLI then derives $S_0$ from `T(P_\mathrm{surf}, S) = $ `surface_temperature`. Required in all other cases. |
+| `--initial-entropy FLOAT` | J/kg/K | Initial isentropic profile. Optional when the `[initial_condition]` block sets `surface_temperature > 0` and `initial_condition` is 1 or 3: the CLI then derives $S_0$ from $T(P_\mathrm{surf}, S)$ = `surface_temperature`. Required in all other cases. |
 | `--initial-dsdr-cmb FLOAT` | J/kg/K/m | Initial CMB entropy gradient. Sets the CMB flux when `core_bc` is `"energy_balance"`; `"core_module"` carries the slot without effect (its flux is the boundary-layer law); the other modes ignore it. Default 0. |
 | `--out PATH` | file | NetCDF output path. Defaults to `<config-stem>.nc` in the cwd. |
 | `--log-dir PATH` | directory | Directory for `aragog.log`. Defaults to the cwd. |
@@ -137,7 +137,7 @@ Constraints:
 - `--set` requires a `.toml` config (uses `tomllib`); legacy `.cfg` INI is rejected with a clear error.
 - A relative `mesh.eos_file` or `initial_condition.init_file` value given with `--set` resolves against the working directory; the same keys inside the config file resolve against the config file's directory first.
 - Unknown intermediate sections (e.g. `--set atmos.X=...`) raise immediately, before any solver construction.
-- Unknown leaf keys (e.g. `--set energy.kapaha_floor=...` with the typo) surface as `UsageError: after applying --set overrides, the resolved config has unknown / mismatched fields: ...`.
+- Unknown leaf keys (e.g. `--set energy.kapaha_floor=...` with the typo) surface as `UsageError: after applying --set overrides, the resolved config is invalid: ...`.
 
 ### `aragog inspect`
 
@@ -151,7 +151,7 @@ Default output is human-readable: scalar lines aligned in two columns with units
 
 ```
 snapshot: out.nc
-  aragog: 26.05.10
+  aragog: 26.5.10
   created: 2026-05-09T00:00:00+00:00
   description: Aragog run from earth_smoke.toml
   cvode_flag_name: SUCCESS
@@ -174,7 +174,7 @@ snapshot: out.nc
   T_basic: min=1.5000e+03, max=4.5000e+03 (121/121 finite)
 ```
 
-The CVODE diagnostics come from the last integrator return: `cvode_flag` is the raw SUNDIALS return code (`status` stays the aragog-level solver status), and `cvode_flag_name` is the matching symbolic name printed in the header block (`EOS_TABLE_GUARD` for a call the EOS table guard fails). The `tcore_change_max` / `tcore_change_exceeded` pair reports the largest core-mantle-boundary temperature change measured within the final solve and whether it crossed the configured `solver.tcore_change_limit`; `tcore_change_exceeded` is also set when any sampled core temperature in that solve is non-finite, independent of whether a limit is set. `cvode_flag` and `tcore_change_exceeded` print as plain integers; the excursion magnitude follows the normal float formatting. Every fresh snapshot carries all four fields: on the default radau path CVODE never runs, so `cvode_flag` is `0` and `cvode_flag_name` reads `N/A`. Only an older snapshot that predates these fields omits them, and `inspect` then drops the `cvode_flag_name` header line and skips the absent scalars.
+The CVODE diagnostics come from the last integrator return: `cvode_flag` is the raw SUNDIALS return code (`status` stays the aragog-level solver status), and `cvode_flag_name` is the matching symbolic name printed in the header block (`EOS_TABLE_GUARD` for a call the EOS table guard fails). The `tcore_change_max` / `tcore_change_exceeded` pair reports the largest core-mantle-boundary temperature change measured within the final solve and whether it crossed the configured `solver.tcore_change_limit`; `tcore_change_exceeded` is also set when any sampled core temperature in that solve is non-finite, independent of whether a limit is set. `cvode_flag` and `tcore_change_exceeded` print as plain integers; the excursion magnitude follows the normal float formatting. Every fresh snapshot carries all four fields: on a scipy path (`solver_method` `"radau"` or `"bdf"`) CVODE never runs, so `cvode_flag` is `0` and `cvode_flag_name` reads `N/A`. Only an older snapshot that predates these fields omits them, and `inspect` then drops the `cvode_flag_name` header line and skips the absent scalars.
 
 `--json` emits the same payload as a single JSON document keyed `{path, dimensions, attrs, scalars, profiles}`, suitable for `jq` post-processing or CI assertions. `cvode_flag`, `tcore_change_max` and `tcore_change_exceeded` appear under `.scalars`; `cvode_flag_name` is a global attribute and appears under `.attrs`.
 
@@ -182,7 +182,7 @@ The CVODE diagnostics come from the last integrator return: `cvode_flag` is the 
 aragog inspect out.nc --json | jq .scalars.T_magma
 ```
 
-The command is robust to all-NaN profiles (e.g. `E_state` on the `const_properties` path) and to older snapshots missing some scalars; absent fields are silently skipped.
+The command also works with NaN scalars (e.g. `E_state` on the `const_properties` path), with all-NaN profiles, and with older snapshots missing some scalars; absent fields are silently skipped.
 
 ### `aragog vnv`
 
