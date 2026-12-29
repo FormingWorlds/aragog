@@ -37,7 +37,7 @@ The table reaches 50 K below the lowest core temperature, so a step ahead of the
 
 The model keeps the state of the shells in memory. After a call that grew crystals, the next call must start at the end of that call or at its start, bit for bit; when both have the same temperature, it starts from the end. A start below the lowest temperature reached stops the run, because it would skip the heat of the crystals between them. A restart needs the 6 numbers that `CoreSnow.save` gives and builds the steps again from them; it refuses the numbers of a core with another composition, profile, latent heat or expansivity.
 
-A crystal event is a point where the solver starts again inside a call: the core reaches its lowest temperature or turns there, its inner core starts to melt, or the table ends. A call with more than 100 crystal events stops the run.
+A crystal event is a point where the solver starts again inside a call: the core reaches its lowest temperature or turns there, its inner core starts to melt, or the table ends. The solver goes on from the same state with the settings of the call. A crystal event does not change the [step limit](../../Explanations/phi_step_cap_rationale.md#how-the-limit-follows-the-state-inside-a-segment) that the call has there. A call with more than 100 crystal events stops the run.
 
 ## API
 
