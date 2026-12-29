@@ -5913,7 +5913,7 @@ class EntropySolver:
             self._set_snow_table()
             rest = np.asarray(tspan, dtype=float)
             rest = rest[rest > result.t[-1]]
-            ends = lid_fired or bool(solver.fired[:n_user].any())  # a cap at the same time
+            ends = lid_fired or any(result.cvode_roots[:n_user])  # a cap at the same time
             if not ends and rest.size:
                 return self._snow_join(
                     result,
@@ -5931,6 +5931,8 @@ class EntropySolver:
                         nodes=nodes,
                         snow_roots=snow_roots,
                         atol=atol,
+                        keep_high_order=keep_high_order,
+                        temperature_scale=temperature_scale,
                     ),
                 )
             if not ends:  # the root fell on the span end: the span is complete
