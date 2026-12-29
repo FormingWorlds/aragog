@@ -182,6 +182,12 @@ def test_a_wrong_iron_surface_fails_the_call(law, monkeypatch):
     monkeypatch.setattr('scipy.optimize.brentq', root)
     found = layer.surface(IRON, t_core, t_mantle, _mantle(t_mantle, xp=jnp))[1]
     assert float(found) == pytest.approx(flux, rel=1e-9)
+    wrong['miss'] = 1e-7  # [K]: the balance misses by 2e-6 K, inside the limit of 6e-6 K
+    near = layer.surface(IRON, t_core, t_mantle, _mantle(t_mantle, xp=jnp))[1]
+    assert float(near) == pytest.approx(flux, rel=1e-6)
+    assert layer.surface_np(IRON, t_core, t_mantle, _mantle(t_mantle))[1] == pytest.approx(
+        flux, rel=1e-6
+    )
     wrong['miss'] = 1e-6  # [K]: the balance misses by 2e-5 K, the limit is 6e-6 K
     assert np.isnan(layer.surface(IRON, t_core, t_mantle, _mantle(t_mantle, xp=jnp))[1])
     with pytest.raises(ValueError, match='do not carry the same flux'):
