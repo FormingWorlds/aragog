@@ -172,16 +172,13 @@ The decay constants and specific-heat-production rates come from Ruedas (2017)[^
 
 When `interior_struct.module = "zalmoxis"`, Zalmoxis writes a five-column TSV (`r, P, rho, g, T`) to `<outdir>/data/zalmoxis_output.dat` on every successful re-solve. Aragog reads it inside `solver.reset()` to rebuild its mass-coordinate mesh; Aragog reads the first four columns and ignores the temperature column. An optional sixth column, the silicate mass fraction, limits the radiogenic heat to the silicate ([columns](../Explanations/pressure_eos.md#standalone-use)).
 
-The handover is enforced by a schema check in `proteus.interior_struct.zalmoxis.validate_zalmoxis_output_schema`: top-of-mantle radius equality to relative tolerance $10^{-6}$, and mantle mass conservation to $5 \times 10^{-2}$. Per-call radius shifts above `interior_struct.zalmoxis.mesh_max_shift` are blended in `proteus.interior_energetics.spider.blend_mesh_files` (shared between the Aragog and SPIDER paths) to keep the mesh transition trackable.
+The handover is enforced by a schema check in `proteus.interior_struct.zalmoxis.validate_zalmoxis_output_schema`: top-of-mantle radius equality to relative tolerance $10^{-6}$, and mantle mass conservation to $5 \times 10^{-2}$. Aragog takes each new mesh in full: `interior_struct.zalmoxis.mesh_max_shift` limits the change of the radii only for the mesh file of SPIDER.
 
 ```toml
 [interior_struct]
 module          = "zalmoxis"
 core_density    = "self"
 core_heatcap    = "self"
-
-[interior_struct.zalmoxis]
-mesh_max_shift  = 0.05
 ```
 
 For the full coupling theory see the [Coupling theory page](../Explanations/proteus_coupling.md#external-mesh-handover).
