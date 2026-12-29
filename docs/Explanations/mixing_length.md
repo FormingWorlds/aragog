@@ -18,7 +18,7 @@ For the SPIDER cross-check, see [Aragog vs SPIDER](spider_comparison.md).
 
 ## Mixing-length theory inside Aragog
 
-MLT was developed for stellar interiors by Vitense (1953)[^cite-vitense1953] and adapted to terrestrial magma oceans by Abe (1993); the critical Reynolds number $\mathrm{Re}_\mathrm{crit} = 9/8$ that Aragog inherits comes via Abe (1995)[^cite-abe1995] and is documented in Bower et al. (2018) §2.1.
+MLT was developed for stellar interiors by Vitense (1953)[^cite-vitense1953] and adapted to terrestrial magma oceans by Abe (1993); the critical Reynolds number $\mathrm{Re}_\mathrm{crit} = 9/8$ is that of Abe (1993), Eq. 15, and is documented in Bower et al. (2018) §2.1.
 The convective heat flux at a basic node is parameterised as eddy diffusion of entropy:
 
 $$
@@ -123,7 +123,7 @@ l(r) = \min(r_\mathrm{top}-r,\ r - r_\mathrm{cmb}),
 $$
 
 the classical bounded-eddy profile that vanishes at both boundaries and reaches half the layer thickness at mid-mantle.
-Bower et al. (2018) §2.1 motivates this distance-to-nearest-boundary choice as the form for which the calculated convective heat flux fits experimental measurements (Fig. 3 in Abe (1995); Stothers & Chin (1997)[^cite-stothers1997]).
+Bower et al. (2018) §2.1 motivates this distance-to-nearest-boundary choice as the form for which the calculated convective heat flux fits experimental measurements (Fig. 3 in Abe (1995)[^cite-abe1995]; Stothers & Chin (1997)[^cite-stothers1997]).
 The `constant` profile is a uniform fraction of the mantle thickness, `mixing_length_constant_fraction` (0.25 unless set, the value SPIDER uses); see [Heat transport](heat_transport.md#mixing-length-profile).
 
 With `inner_boundary_condition = 1` every node, the CMB node (node 0) included, takes the law of its own face: the mixing-length value from its own entropy gradient, or its floor, whichever is larger ([Heat transport](heat_transport.md#eddy-diffusivity-at-the-cmb-node)).
@@ -147,10 +147,10 @@ The `param_utbl` setting in PROTEUS turns on an *ultra-thin thermal boundary-lay
 The classical magma-ocean closure (Solomatov (2007), reviewing Solomatov & Stevenson (1993)[^cite-solomatovstevenson1993] and earlier scalings) writes the surface flux as
 
 $$
-F_\mathrm{surf} \;=\; \rho_\mathrm{ml}\,c_p\,\frac{T_\mathrm{pot} - T_\mathrm{surf}}{\delta_\mathrm{TBL}/u_\mathrm{conv}}\;\approx\;k\,\frac{\Delta T_\mathrm{TBL}}{\delta_\mathrm{TBL}},
+F_\mathrm{surf} \;=\; k\,\frac{T_\mathrm{pot} - T_\mathrm{surf}}{\delta_\mathrm{TBL}},\qquad \delta_\mathrm{TBL} = \frac{H}{\mathrm{Nu}},
 $$
 
-with $\delta_\mathrm{TBL}$ and $u_\mathrm{conv}$ set by Nu-Ra scaling
+with $\mathrm{Nu}$ set by Nu-Ra scaling
 
 $$
 \mathrm{Nu} = c\,\mathrm{Ra}^{\beta},\qquad \mathrm{Ra} = \frac{\alpha g \Delta T H^3}{\kappa\,\nu},

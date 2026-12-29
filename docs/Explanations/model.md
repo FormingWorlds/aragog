@@ -81,11 +81,11 @@ $$
 F_\mathrm{conv} = -\rho T \kappa_h \frac{\partial S}{\partial r}.
 $$
 
-By default the mixing-length $\kappa_h$, the `kappah_floor` and the chemical eddy diffusivity $\kappa_c$ turn on smoothly over a few $w$ around $\partial S/\partial r = 0$, the instability criterion in the entropy formulation. Here $w$ is `energy.mlt_switch_width`, $10^{-8}$ J kg$^{-1}$ K$^{-1}$ m$^{-1}$ by default ([Mixing-length theory](mixing_length.md#the-switch-at-zero-entropy-gradient)). A width $w > 0$ needs the convective threshold $D$ (`energy.convective_threshold`) to be 0.
+By default the mixing-length $\kappa_h$, the `kappah_floor` and the chemical eddy diffusivity $\kappa_c$ turn on smoothly over a few $w$ on the unstable side of $\partial S/\partial r = 0$, the instability criterion in the entropy formulation. Here $w$ is `energy.mlt_switch_width`, $10^{-8}$ J kg$^{-1}$ K$^{-1}$ m$^{-1}$ by default ([Mixing-length theory](mixing_length.md#the-switch-at-zero-entropy-gradient)). A width $w > 0$ needs the convective threshold $D$ (`energy.convective_threshold`) to be 0.
 
 With $w = 0$ the switches of the mixing-length $\kappa_h$ and of the floor are hard masks, and $\kappa_c$ takes no weight. The mixing-length $\kappa_h$ is above 0 only where $\partial S/\partial r < 0$ (for a positive `eddy_diffusivity_thermal`), and for $D > 0$ the drive there uses at least the gradient $D$. The `kappah_floor` acts up to $\partial S/\partial r = D$ (`energy.convective_threshold`, default 0), so with $D > 0$ near-adiabatic liquid nodes keep a floor diffusivity (see [Heat transport](heat_transport.md#the-hard-switch-and-the-convective-threshold)).
 
-The eddy diffusivity $\kappa_h$ is computed from a mixing length $l(r)$ and a regime-dependent velocity scale. The viscous and inviscid limits of Abe (1993)[^cite-abe1993] are blended via a $\tanh$ on the cell Reynolds number around $Re_\mathrm{crit} = 9/8$, the critical value Aragog inherits via Abe (1995)[^cite-abe1995] and documented in Bower et al. (2018)[^cite-bower2018] §2.1:
+The eddy diffusivity $\kappa_h$ is computed from a mixing length $l(r)$ and a regime-dependent velocity scale. The viscous and inviscid limits of Abe (1993)[^cite-abe1993] are blended via a $\tanh$ on the cell Reynolds number around $Re_\mathrm{crit} = 9/8$, the critical value of Abe (1993), Eq. 15, documented in Bower et al. (2018)[^cite-bower2018] §2.1:
 
 $$
 \kappa_h = l\,\Big[(1-w_\mathrm{Re})\,v_\mathrm{visc} + w_\mathrm{Re}\,v_\mathrm{inv}\Big],\qquad
@@ -277,5 +277,4 @@ The formulation maps to the following source modules:
 For the package layout in detail, see [Code architecture](code_architecture.md). For the public API, see the [API reference](../Reference/api/index.md).
 
 [^cite-abe1993]: Yutaka Abe, *[Thermal evolution and chemical differentiation of the terrestrial magma ocean](https://doi.org/10.1029/GM074p0041)*, Geophysical Monograph 74, AGU, 41–54, 1993. [SciX](https://scixplorer.org/abs/1993GMS....74...41A/abstract).
-[^cite-abe1995]: Y. Abe, *Basic equations for the evolution of partially molten mantle and core*, in T. Yukutake (ed.), The Earth's Central Part: Its Structure and Dynamics, Terra Scientific Publishing Company, 215-230, 1995.
 [^cite-bower2018]: D. J. Bower, P. Sanan, A. S. Wolf, *[Numerical solution of a non-linear conservation law applicable to the interior dynamics of partially molten planets](https://doi.org/10.1016/j.pepi.2017.11.004)*, Physics of the Earth and Planetary Interiors, 274, 49–62, 2018. [SciX](https://scixplorer.org/abs/2018PEPI..274...49B/abstract).

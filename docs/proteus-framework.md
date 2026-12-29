@@ -34,7 +34,7 @@ In a PROTEUS coupled run, four submodule families deliver the mantle-atmosphere 
 | **Atmosphere** (AGNI / JANUS / dummy) | Radiative-balance surface temperature | $T_\mathrm{surf}$, atmospheric column |
 
 Aragog reads $\rho(r)$, $g(r)$, and $P(r)$ from the mesh file written by the interior-structure step (`data/zalmoxis_output.dat` for Zalmoxis-coupled runs), reads the surface boundary condition from the atmosphere step, and writes the entropy profile and a small set of scalar diagnostics to `hf_row` for the next iteration.
-Outgassing and the atmosphere step both consume `T_magma` and the surface flux that Aragog produces.
+Outgassing and the atmosphere step both consume `T_magma` and the surface flux that Aragog produces; with a live [surface lid](Explanations/surface_lid.md#the-lid-under-an-atmosphere) the atmosphere step takes another temperature.
 
 The per-iteration cadence and the conditions under which Zalmoxis re-solves (rather than reusing the previous mesh) are described in [Coupling to PROTEUS (theory)](Explanations/proteus_coupling.md).
 

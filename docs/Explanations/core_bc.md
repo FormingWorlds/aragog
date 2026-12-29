@@ -287,7 +287,7 @@ $$
 q = \begin{cases} q_\text{conv}, & \Delta T > 0 \text{ and } \alpha \rho g > 0, \\ q_\text{cond}, & \text{otherwise}, \end{cases} \qquad q_\text{cond} = \frac{k\,\Delta T}{\Delta r_{1/2}},
 $$
 
-with $q_\text{cond}$ the conduction across the half cell of width $\Delta r_{1/2}$. The flux has the sign of $\Delta T$ and is continuous through zero, and for a hot core it does not depend on the mesh.
+with $q_\text{cond}$ the conduction across the half cell of width $\Delta r_{1/2}$. The flux has the sign of $\Delta T$ and is continuous through zero, and for a hot core under a buoyant layer the law does not contain the width of the cell. The flux of a run still depends on the mesh, because $T_m$ and the interior viscosity come from the lowest cell: in the [coupled case](../Validation/core.md#mesh-dependence-of-the-cmb-flux) the flux after basal freezing changes by up to 7.8 % from 40 to 80 levels.
 
 **Known limit.** At $\Delta T = 0$ the slope of the flux changes from $k/\Delta r_{1/2}$ to 0, since $q_\text{conv}$ grows as $\Delta T^{4/3}$. A call that starts there has a larger integration error, which the solver tolerance controls: a core that starts at the mantle temperature closes its first call to $5.2 \times 10^{-4}$ of its CMB heat, and 121 times closer at tolerances 1000 times tighter.
 

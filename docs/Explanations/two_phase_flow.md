@@ -63,7 +63,7 @@ The mass flux of melt is positive upward:
 
 $$
 j_\mathrm{grav} = \rho\,\phi(1-\phi)\,v_\mathrm{rel}\,\mathrm{smth}(\phi),\qquad
-v_\mathrm{rel} = \frac{(\rho_\mathrm{sol} - \rho_\mathrm{liq})\,g\,F(\zeta)}{\eta_\mathrm{mix}},
+v_\mathrm{rel} = \frac{(\rho_\mathrm{sol} - \rho_\mathrm{liq})\,g\,F(\zeta)}{\eta_\mathrm{drag}},
 $$
 
 with $g > 0$ the gravity magnitude. Bower et al. (2018)[^cite-bower2018] Eq. 12 and SPIDER write the contrast as $\rho_\mathrm{liq} - \rho_\mathrm{sol}$ with a negative $g$, which gives the same sign.
@@ -71,7 +71,7 @@ A lighter melt rises and the solid settles; where the melt is denser the velocit
 The tabulated densities can cross so that the melt is locally the denser phase in a shallow region.
 Aragog floors the porosity denominator $\rho_\mathrm{sol} - \rho_\mathrm{liq}$ at about 1 kg m⁻³ in that region, so the porosity there is $(\rho_\mathrm{sol} - \rho)/(1\ \mathrm{kg\,m^{-3}})$ clipped to $[0, 1]$: about 0 where the node density is at or above $\rho_\mathrm{sol}$, and up to 1 below it. The flux $j_\mathrm{grav}$ carries the factor $\phi(1-\phi)$ of the melt fraction, so it vanishes in solid and fully molten nodes whatever the porosity.
 
-$\eta_\mathrm{mix}$ is the drag viscosity selected by `separation_viscosity`.
+$\eta_\mathrm{drag}$ is the drag viscosity selected by `separation_viscosity`.
 The default, `"melt"`, is the fixed liquid viscosity $\eta_\mathrm{liq}$, matching SPIDER's `GetGravitationalHeatFlux`.
 The alternative, `"mixture"`, is the rheological-transition-blended mixture viscosity: it ramps from the liquid value near and above `phi_rheo` to the solid value below it, so settling locks up through the same transition that sets the bulk rheology.
 In a coupled caps-off simulation, `"melt"` keeps the drag viscosity fixed at its low liquid value below `phi_rheo`, so gravitational separation keeps moving melt out of the deepest cells (melt rises, solid settles; the core-mantle boundary itself carries no mass flux) and the CMB temperature collapses; `"mixture"` ties the drag viscosity to the same solid-fraction rise that stiffens the bulk rheology, so separation locks up at the same melt fraction and the collapse does not occur.

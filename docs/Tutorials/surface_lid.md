@@ -17,7 +17,7 @@ In this tutorial you switch on the sub-grid surface lid, run a short cooling ste
 
 ## 1. Write the configuration
 
-The mantle has 9 cells (10 nodes), from 3480 km to 6371 km radius, with a grey-body surface and no heat flow through the bottom. The lid runs with this grey-body surface, `outer_boundary_condition = 1`, or with a fixed surface temperature, `5`. The only new line is `subgrid_lid = true`. Nothing else changes: the other lid settings keep their defaults (see [Surface lid](../Explanations/surface_lid.md#settings-and-limits)).
+The mantle has 9 cells (10 nodes), from 3480 km to 6371 km radius, with a grey-body surface and no heat flow through the bottom. The lid runs with this grey-body surface, `outer_boundary_condition = 1`, with a fixed surface temperature, `5`, or with a prescribed flux, `4`, when `lid_mush_base = true` ([section 5](#5-the-open-part-follows-the-atmosphere)). The only new line is `subgrid_lid = true`. Nothing else changes: the other lid settings keep their defaults (see [Surface lid](../Explanations/surface_lid.md#settings-and-limits)).
 
 ```python
 import os
