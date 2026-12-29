@@ -263,7 +263,14 @@ def flux_error(w, top, fluid, basal, enthalpy, rate, loss, covered, op, flux, xp
     stefan = enthalpy * rate
     tol = 1.0e-6 * xp.abs(flux) + _EPS * (xp.abs(fluid) + xp.abs(basal) + xp.abs(stefan))
     closed = (op == 0.0) & (xp.abs(fluid - (basal - stefan)) <= tol)
-    return xp.logical_not(surface & ((w != 1.0) | closed))
+    terms = xp.stack(
+        (w, top, fluid, basal, enthalpy, rate, loss, covered, op, flux, stefan, scale, tol)
+    )
+    finite = xp.all(xp.isfinite(terms))
+    area = xp.abs(top - (covered + op)) <= _EPS * scale
+    return xp.logical_not(
+        finite & (w >= 0.0) & (w <= 1.0) & surface & area & ((w != 1.0) | closed)
+    )
 
 
 def check_flux(ev, flux):
