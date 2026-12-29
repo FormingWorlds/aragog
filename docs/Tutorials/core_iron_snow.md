@@ -140,4 +140,4 @@ aragog run fall.toml --eos-dir $FWL_DATA/spider/lookup-fs \
 aragog inspect fall.nc
 ```
 
-The run takes a few minutes and writes `fall.nc`. The core starts at 4,473 K in this file, and `inspect` gives `T_core` after 100 yr: 4,472.3 K with the tables of the Aragog tests. That is far above the first crystals at 3,302 K, so this run checks the setup and forms no crystals. A run through the first crystals needs a longer `end_time`.
+The run takes a few minutes and writes `fall.nc`. The core starts at 4,473 K in this file, and `inspect` gives `T_core` after 100 yr: 4,472.5 K with the tables of the Aragog tests. That is far above the first crystals at 3,302 K, so this run checks the setup and forms no crystals. A run through the first crystals needs a longer `end_time`.
