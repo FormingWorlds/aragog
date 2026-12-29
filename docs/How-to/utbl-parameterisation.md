@@ -1,6 +1,6 @@
 # Upper thermal boundary layer (UTBL) parameterisation
 
-When the surface boundary uses the grey-body atmosphere mode (`outer_boundary_condition = 1`), the radiating surface temperature can differ from the temperature of the topmost mantle staggered node. Aragog's UTBL parameterisation accounts for the unresolved thermal boundary layer between the magma ocean interior and the radiating surface by solving a cubic relation derived in Bower et al. (2018)[^cite-bower2018] (Eq. 18). The implementation is in `src/aragog/solver/boundary.py::_utbl_tsurf` and uses Cardano's formula for the analytic real root.
+When the surface boundary uses the grey-body atmosphere mode (`outer_boundary_condition = 1`), the radiating surface temperature can differ from the temperature of the outermost basic node. Aragog's UTBL parameterisation accounts for the unresolved thermal boundary layer between the magma ocean interior and the radiating surface by solving a cubic relation derived in Bower et al. (2018)[^cite-bower2018] (Eq. 18). The implementation is in `src/aragog/solver/boundary.py::_utbl_tsurf` and uses Cardano's formula for the analytic real root.
 
 ## When to enable
 

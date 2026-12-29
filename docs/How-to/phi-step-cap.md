@@ -6,12 +6,13 @@ The `energy.phi_step_cap` parameter limits the per-call change in the mass-weigh
 
 | Situation | Recommended `phi_step_cap` |
 |-----------|----------------------------|
-| Standard PROTEUS run (1 to 10 $M_\oplus$) | `0.05` |
+| Standard PROTEUS run (1 to 10 $M_\oplus$) | no cap (leave the key out) |
+| A call that oversteps the rheological transition | `0.05` |
 | Mushy-zone oscillations in early snapshots | `0.001` to `0.01` |
-| Static-Zalmoxis parity diagnostic | `0.0` (disabled) |
-| Pure cooling with smooth solidus crossing | `0.0` (disabled) |
+| Static-Zalmoxis parity diagnostic | no cap |
+| Pure cooling with smooth solidus crossing | no cap |
 
-The default in `src/aragog/parser.py` is `None` (cap disabled; 0.0 and negative values also disable it). Production PROTEUS configs typically pin it to `0.05` to keep the rheological transition trackable when atmospheric flux or interior structure changes quickly.
+The default in `src/aragog/parser.py` is `None` (cap disabled; 0.0 and negative values also disable it). In PROTEUS the cap is off by default too, because at a normal freezing front it cuts the coupled step into many small ones. PROTEUS refuses an explicit `0.0`: leave the key out or write `-1.0`.
 
 ## How it works
 

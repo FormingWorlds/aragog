@@ -7,7 +7,7 @@ This page covers both: how to write a standalone snapshot, and how to inspect ei
 
 ## Standalone NetCDF write
 
-`SolverOutput.to_netcdf` writes a self-contained file capturing every field on the dataclass.
+`SolverOutput.to_netcdf` writes a self-contained file with the profiles and scalar diagnostics named above.
 For convenience `EntropySolver.write_netcdf` calls `self.get_state().to_netcdf(...)` so a typical script reads:
 
 ```python

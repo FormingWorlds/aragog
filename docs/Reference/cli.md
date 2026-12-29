@@ -7,7 +7,7 @@ PROTEUS-coupled runs do *not* use the CLI; the `proteus` driver builds `Paramete
 ## Group flags
 
 ```
-aragog --version    # bare aragog version, e.g. 'aragog 26.05.10'
+aragog --version    # bare aragog version, e.g. 'aragog 26.5.10'
 aragog --versions   # multi-line block: aragog + numpy / scipy / jax / sundials4py / netCDF4 + CVODE usable
 ```
 
@@ -151,7 +151,7 @@ Default output is human-readable: scalar lines aligned in two columns with units
 
 ```
 snapshot: out.nc
-  aragog: 26.05.10
+  aragog: 26.5.10
   created: 2026-05-09T00:00:00+00:00
   description: Aragog run from earth_smoke.toml
   cvode_flag_name: SUCCESS

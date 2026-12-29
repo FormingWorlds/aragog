@@ -63,11 +63,11 @@ Radiogenic heat follows the silicate, because the isotopes do not leave with the
 - **Basic nodes** ($N+1$ radial positions, cell faces): hold radial fluxes, pressure, and the entropy gradient $\partial S/\partial r$.
 - **Staggered nodes** ($N$ radial positions, cell centres): hold the prognostic entropy $S$ as well as the diagnostic temperature, density, melt fraction, viscosity, and capacitance.
 
-The entropy gradient at basic nodes is the SPIDER-parity centred difference of the staggered $S$ values in uniform $\xi$-space, then chain-ruled through $d\xi/dr$. Boundary values copy from the nearest interior node; in the `energy_balance` and `core_module` modes the CMB boundary value is overridden by the entropy-gradient state-vector entry on every RHS evaluation.
+The entropy gradient at basic nodes is the SPIDER-parity centred difference of the staggered $S$ values in $\xi$-space, then chain-ruled through $d\xi/dr$. Boundary values copy from the nearest interior node; in the `energy_balance` and `core_module` modes the CMB boundary value is overridden by the entropy-gradient state-vector entry on every RHS evaluation.
 
 ## Mass coordinate transform
 
-The radial coordinate is uniform in radius (`mass_coordinates = false`) or uniform in mass coordinate (`mass_coordinates = true`). The mass coordinate is
+The mesh divides the radius (`mass_coordinates = false`) or the mass coordinate (`mass_coordinates = true`), evenly except where a refined end cell stretches it. The mass coordinate is
 
 $$
 \xi(r) = \left( 3\int_{r_\mathrm{cmb}}^{r} \frac{\rho^*(r')}{\rho^*_\mathrm{planet}}\,r'^2\,dr' + \xi_\mathrm{cmb}^3 \right)^{1/3},
@@ -101,7 +101,7 @@ The default `use_jax_jacobian = true` selects automatic differentiation when a J
 The right-hand side function `EntropySolver.dSdt(time, state_vec)` computes:
 
 1. Phase, density, $T$, $c_p$, $\alpha$, $k$, $\partial T/\partial P|_S$, and the smoothing weight $\mathrm{smth}(\phi)$ at every node from the EOS lookup at $(P, S)$.
-2. The entropy gradient $\partial S/\partial r$ at basic nodes (centred difference in uniform $\xi$, plus the override at the CMB in the `energy_balance` and `core_module` modes).
+2. The entropy gradient $\partial S/\partial r$ at basic nodes (centred difference in $\xi$, plus the override at the CMB in the `energy_balance` and `core_module` modes).
 3. The four flux contributions $F_\mathrm{cond}$, $F_\mathrm{conv}$, $F_\mathrm{grav}$, $F_\mathrm{mix}$ (see [Heat transport](heat_transport.md)). When solid mantle rheology is enabled (`[phase_solid.rheology]`), $F_\mathrm{conv}$ accounts for variable viscosity and stagnant-lid suppression (see [Solid-state convection](solid_state_convection.md)).
 4. The internal heating $H = H_\mathrm{radio} + H_\mathrm{tidal}$ at staggered nodes.
 5. The flux divergence $\partial S/\partial t = (\rho T V)^{-1}[-(F\,A)_{i+1/2} + (F\,A)_{i-1/2}] + H/T$, returned in $\mathrm{J\,kg^{-1}\,K^{-1}\,yr^{-1}}$.

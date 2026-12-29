@@ -39,14 +39,14 @@ This single ratio determines how all the other material properties are blended.
 | $\rho$ | $1/\rho = \phi/\rho_\mathrm{liq}(P) + (1-\phi)/\rho_\mathrm{sol}(P)$ (harmonic mean) |
 | $\alpha$ | composite expression $(\rho_\mathrm{sol}-\rho_\mathrm{liq})/(\Delta T_\mathrm{phase}\,\rho_\mathrm{mix})$ in `latent` Cp mode |
 | $c_p$ | latent-heat-augmented in mushy regions, returning to the per-phase EOS values at $\phi=0$ and $\phi=1$ |
-| $\eta$ (viscosity) | $\log_{10}\eta = z\,\log_{10}\eta_\mathrm{liq} + (1-z)\,\log_{10}\eta_\mathrm{sol}$, with the rheological-transition weight $z(\phi) = \tfrac{1}{2}[1 + \tanh((\phi - \phi_\mathrm{rheo})/\Delta\phi)]$; the size of the viscosity jump follows Costa et al. (2009)[^cite-costa2009] |
+| $\eta$ (viscosity) | in the mush, $\log_{10}\eta = z\,\log_{10}\eta_\mathrm{liq} + (1-z)\,\log_{10}\eta_\mathrm{sol}$, with the rheological-transition weight $z(\phi) = \tfrac{1}{2}[1 + \tanh((\phi - \phi_\mathrm{rheo})/\Delta\phi)]$; near $\phi = 0$ and 1 it goes over to the viscosity of the single phase |
 | $L(P)$ (latent heat) | $L(P) = T_\mathrm{fus}(P)\,(S_\mathrm{liq}(P) - S_\mathrm{sol}(P))$, EOS-tabulated |
 
 The single-pass evaluation lives in `EntropyPhaseEvaluator._update_eos` (file `src/aragog/eos/entropy_phase.py`), which mirrors SPIDER's `EOSEval_Composite_TwoPhase` (`eos_composite.c:177-290`) so the same blending rules are used in both codes.
 The phase-boundary lookups happen exactly once per call, and all derived quantities are computed from the cached intermediates rather than via repeated table calls.
 
 The viscosity blend deserves special note.
-Costa et al. (2009) Figure 2 shows the relative viscosity of crystal-bearing magmas rising by $\sim 10^{10}$ through the rheological transition near the critical melt fraction $\phi_c$, while Aragog's solid/liquid end-member viscosities are $\eta_\mathrm{sol} \sim 10^{21}$ Pa s and $\eta_\mathrm{liq} \sim 10^{-1}$ Pa s by default, giving an end-member contrast of $\sim 10^{22}$ over $\phi$.
+Costa et al. (2009)[^cite-costa2009] Figure 2 shows the relative viscosity of crystal-bearing magmas rising by $\sim 10^{10}$ through the rheological transition near the critical melt fraction $\phi_c$, while Aragog's solid/liquid end-member viscosities are $\eta_\mathrm{sol} \sim 10^{21}$ Pa s and $\eta_\mathrm{liq} \sim 10^{-1}$ Pa s by default, giving an end-member contrast of $\sim 10^{22}$ over $\phi$.
 This is what makes the partial-melt regime numerically stiff and motivates Aragog's smooth tanh blend over a hard if/else.
 When solid mantle rheology is enabled (`[phase_solid.rheology]`), $\eta_\mathrm{sol}$ varies with temperature, pressure, and stress rather than staying constant. See [Solid-state convection](solid_state_convection.md) for the variable solid viscosity laws and melt-fraction blending.
 
@@ -63,7 +63,7 @@ The mass flux of melt is positive upward:
 
 $$
 j_\mathrm{grav} = \rho\,\phi(1-\phi)\,v_\mathrm{rel}\,\mathrm{smth}(\phi),\qquad
-v_\mathrm{rel} = \frac{(\rho_\mathrm{sol} - \rho_\mathrm{liq})\,g\,F(\phi)}{\eta_\mathrm{mix}},
+v_\mathrm{rel} = \frac{(\rho_\mathrm{sol} - \rho_\mathrm{liq})\,g\,F(\zeta)}{\eta_\mathrm{mix}},
 $$
 
 with $g > 0$ the gravity magnitude. Bower et al. (2018)[^cite-bower2018] Eq. 12 and SPIDER write the contrast as $\rho_\mathrm{liq} - \rho_\mathrm{sol}$ with a negative $g$, which gives the same sign.
@@ -77,11 +77,11 @@ The alternative, `"mixture"`, is the rheological-transition-blended mixture visc
 In a coupled caps-off simulation, `"melt"` keeps the drag viscosity fixed at its low liquid value below `phi_rheo`, so gravitational separation keeps moving melt out of the deepest cells (melt rises, solid settles; the core-mantle boundary itself carries no mass flux) and the CMB temperature collapses; `"mixture"` ties the drag viscosity to the same solid-fraction rise that stiffens the bulk rheology, so separation locks up at the same melt fraction and the collapse does not occur.
 PROTEUS defaults `separation_viscosity` to `"mixture"` for this reason; Aragog's own default stays `"melt"` for SPIDER parity.
 
-The mobility factor $F(\phi)$ (the permeability $K(\phi)$ divided by porosity) spans three asymptotic regimes (Bower et al. (2018) §2.1):
+The mobility factor $F(\zeta)$ (the permeability $K(\zeta)$ divided by the porosity $\zeta$, the volume fraction of melt) spans three asymptotic regimes (Bower et al. (2018) §2.1):
 
-- **Stokes settling** at high $\phi$: melt is the matrix and solid grains settle as isolated spheres, derived from Stokes' law (Bower et al. (2018) Eq. 13a).
-- **Rumpf-Gupte** at intermediate $\phi$: power-law permeability fit to particle-bed measurements of Rumpf & Gupte (1971)[^cite-rumpfgupte1971].
-- **Blake-Kozeny-Carman** at low $\phi$: melt as a percolating fluid through a near-rigid solid matrix.
+- **Stokes settling** at high $\zeta$: melt is the matrix and solid grains settle as isolated spheres, derived from Stokes' law (Bower et al. (2018) Eq. 13a).
+- **Rumpf-Gupte** at intermediate $\zeta$: power-law permeability fit to particle-bed measurements of Rumpf & Gupte (1971)[^cite-rumpfgupte1971].
+- **Blake-Kozeny-Carman** at low $\zeta$: melt as a percolating fluid through a near-rigid solid matrix.
 
 The two regime boundaries, $\zeta_1 = 0.0769452$ and $\zeta_2 = 0.771462$, are the porosities at which Aragog switches between adjacent permeability laws, placed at their crossings: Blake-Kozeny-Carman with Rumpf-Gupte at $\zeta_1$, Rumpf-Gupte with Stokes settling at $\zeta_2$ (Bower et al. (2018)[^cite-bower2018] §2.1, Eqs. 13a to 13c). For the coded forms, $\zeta_2$ is the exact crossing and $\zeta_1$ sits $1.7 \times 10^{-5}$ below it in porosity (0.02 percent; exact value 0.0769618), far inside the blend width of 0.02. The boundaries follow from the functional forms of the three laws.
 The three-regime $\zeta_\mathrm{grav}(\phi)$ formulation that Aragog and SPIDER use is consolidated in Abe (1995)[^cite-abe1995] and reviewed in Bower et al. (2018) §2.1 Eqs. 13a-c, where the general regime transitions are density-ratio-dependent: $\rho_\mathrm{liq}/(11.993\,\rho_\mathrm{sol} + \rho_\mathrm{liq})$ for BKC-to-RG and $\rho_\mathrm{liq}/(0.29624\,\rho_\mathrm{sol} + \rho_\mathrm{liq})$ for RG-to-Stokes.

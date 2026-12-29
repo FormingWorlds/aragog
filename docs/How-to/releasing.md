@@ -98,14 +98,14 @@ This produces version `26.5.10.1`.
 
 ### Version shows `0.0.post1` or `0.0.0.dev0`
 
-setuptools-scm cannot find any tags. Check:
+`0.0.0.dev0` means that `src/aragog/_version.py` is missing: install the package with `pip install -e .`. `0.0.post1` means that setuptools-scm finds no tags. Check:
 
 ```console
 git tag --list
 git describe --tags
 ```
 
-If no tags appear, you may need to fetch them:
+If no tags appear, fetch them and install again:
 
 ```console
 git fetch --tags

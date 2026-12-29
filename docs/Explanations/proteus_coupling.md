@@ -168,7 +168,7 @@ The corresponding heat-capacity field is not echoed back: ``core_heatcap`` is tr
 
 ### `phi_step_cap` and atmosphere step size
 
-The SUNDIALS root function for `phi_step_cap` returns at the exact zero-crossing, which can leave the integrator at a $dt_\mathrm{actual}$ much smaller than the requested window. PROTEUS's outer dt control reads `dt_actual` and shrinks the next-iteration request accordingly, but the atmosphere module (AGNI/JANUS) sees the same shrunk window and may need to re-equilibrate its temperature profile from a smaller flux differential. This is normal during the rheological transition; it is a signal to keep `phi_step_cap = 0.05`, not to disable it.
+The SUNDIALS root function for `phi_step_cap` returns at the exact zero-crossing, which can leave the integrator at a $dt_\mathrm{actual}$ much smaller than the requested window. PROTEUS's outer dt control reads `dt_actual` and shrinks the next-iteration request accordingly, but the atmosphere module (AGNI/JANUS) sees the same shrunk window and may need to re-equilibrate its temperature profile from a smaller flux differential. This is normal during the rheological transition while the cap is on. PROTEUS leaves the cap off by default.
 
 ### Determinism
 

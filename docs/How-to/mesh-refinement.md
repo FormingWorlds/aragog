@@ -20,8 +20,8 @@ Add one or both fields to the `[mesh]` table of the config, in metres:
 
 ```toml
 [mesh]
-surface_cell_thickness = 200.0   # outermost cell [m]; 0 = not set
-cmb_cell_thickness = 2000.0      # innermost cell [m]; 0 = not set
+surface_cell_thickness = 200.0   # outermost cell [m]; 0 = free
+cmb_cell_thickness = 2000.0      # innermost cell [m]; 0 = free
 ```
 
 Each value must be 0 or a finite number of at least 2 m, or `"uniform"` for the surface cell. A surface cell must also be below the uniform radial cell, `(outer_radius - inner_radius) / (number_of_nodes - 1)`. A CMB cell at or above the bottom cell of the uniform mesh gives no CMB refinement. A set surface cell, or a CMB cell that refines the mesh, needs at least 4 nodes. A field that is not set keeps its default: the top cell of the uniform mesh, or a CMB cell of 3000 m. A field set to 0 leaves its end free, and the cells there grow when the other end is refined: with `cmb_cell_thickness = 0.0`, a 50 m top cell on `abe_solid.toml` makes the CMB cell 38.5 km instead of 9.33 km. Set both fields to hold both ends. The number of nodes does not change. A value set in Python after the config is read gets the same check when the mesh is built.

@@ -10,7 +10,7 @@ This page checks the mesh that Aragog refines towards the surface and the core-m
 - how the default CMB cell compares with finer uniform meshes;
 - that the uniform mesh (both fields 0) gives its stored results to the round-off of another platform.
 
-If this part were wrong, every run would compute the surface and CMB heat flow over cells of the wrong size. The runs of the second and third case set `mlt_bottom_slope = 1.0` and their CMB cell in each run; the default-mesh case runs the solid rheology at its default parameters, which also have `mlt_bottom_slope = 1.0`. Each case below says why the check exists, what it tests, how we know the right answer and why it matters, then shows a plot or says why it has none, and the test details.
+If this part were wrong, every run would compute the surface and CMB heat flow over cells of the wrong size. The runs of the second and third case set `mlt_bottom_slope = 1.0` and their CMB cell in each run; the default-mesh case leaves `mlt_bottom_slope` at its default, which is also 1.0. Each case below says why the check exists, what it tests, how we know the right answer and why it matters, then shows a plot or says why it has none, and the test details.
 
 ## The end cells have the thickness that was set
 

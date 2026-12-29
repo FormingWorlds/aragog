@@ -102,12 +102,12 @@ A configuration containing a `[scalings]` section (TOML) or a `'scalings'` key (
 
 The `Mesh` class precomputes:
 
-- `d_dr_at_basic_nodes` matrix: the SPIDER-parity centred-difference operator in uniform $\xi$-space, then chain-ruled by $d\xi/dr$.
+- `d_dr_at_basic_nodes` matrix: the centred-difference operator in $\xi$-space, chain-ruled by $d\xi/dr$. It gives start values and diagnostics; the RHS takes the same difference directly from the staggered values.
 - `quantity_at_basic_nodes` and `quantity_at_staggered_nodes` matrices: linear interpolation between the two grids.
 - `volume_average` operator: cell-volume-weighted reduction.
 - The per-node `dxidr` array used by the gradient operator.
 
-These are matrix-vector products inside the RHS, not loops.
+These are matrix-vector products, not loops.
 
 ### JAX path: opt-in analytic Jacobian
 
@@ -137,9 +137,9 @@ EntropyState.update(entropy, time, dSdr_cmb=…)
    │
    ▼  (back in EntropySolver._dSdt_single)
 flux divergence  →  dS/dt at staggered nodes
-boundary BC  →  surface flux (grey-body / prescribed) and CMB closure
+boundary BC  →  surface flux (grey-body / prescribed), CMB closure, rates of the extra states
    │
-   ▼  (rescale to nondim, append extra-state derivative if extended)
+   ▼  (back in _rhs_nondim: rescale to nondim)
 return dy_nd/dt
 ```
 
