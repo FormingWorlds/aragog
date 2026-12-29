@@ -132,10 +132,12 @@ H = H_\mathrm{radio} + H_\mathrm{tidal}.
 $$
 
 - **Radiogenic heating.** A sum over user-configured isotopes,
-  $$
-  H_\mathrm{radio} = \sum_i \chi_i\,\varphi_i\,\exp\!\left(-\ln 2\,\frac{t-t_0}{\tau_{1/2,i}}\right),
-  $$
-  with mass fraction $\chi_i$, specific power $\varphi_i$, and half-life $\tau_{1/2,i}$.
+
+    $$
+    H_\mathrm{radio} = \sum_i \chi_i\,\varphi_i\,\exp\!\left(-\ln 2\,\frac{t-t_0}{\tau_{1/2,i}}\right),
+    $$
+
+    with mass fraction $\chi_i$, specific power $\varphi_i$, and half-life $\tau_{1/2,i}$.
 
 - **Tidal heating.** A user-supplied scalar or per-node array passed through the `tidal_array` configuration key.
 
