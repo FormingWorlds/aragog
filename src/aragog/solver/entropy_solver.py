@@ -3300,11 +3300,13 @@ class EntropySolver:
             self._xi_pre_resolve = self.staggered_mass_coordinates.copy()
         except (AttributeError, TypeError):
             self._xi_pre_resolve = None
+        ground = self._lid_ground()
         if self.parameters.mesh.eos_method == 2 and self.parameters.mesh.eos_file:
             read_structure_file(self.parameters.mesh)
             _validate_eos_radius_range(self.parameters.mesh)
         self._initialize_internals()
         self._move_lid()
+        self._report_lid_move(ground)
         self._last_compression_J = self._compute_compression_work(P_old, S_old, mass_old)
 
     def _snapshot_for_compression(self):
@@ -3742,6 +3744,43 @@ class EntropySolver:
         wider = area / self._lid_area
         kept = delta * (rho / self._lid_rho) * wider
         return np.array([max(kept, min(delta, self._lid_delta_lo)), E * wider])
+
+    def _lid_ground(self) -> npt.NDArray | None:
+        """Pressure of the top cell [Pa], surface temperature [K] and surface flux [W/m^2] at the
+        end of the previous solution on the present structure, None without a live lid."""
+        prev, lid = getattr(self, '_solution', None), self._previous_lid()
+        if lid is None or not lid[0] or prev.status < 0:
+            return None
+        self._lid_side, self._lid_seed = 0, getattr(prev, 'lid_cover', 0.0)
+        self._dSdt_single(prev.t[-1], np.r_[np.asarray(prev.y)[:-2, -1], lid])
+        last = self._lid_last
+        return np.array([self._P_stag_flat[-1], last.surf.T_s, last.rates.F_top])
+
+    def _report_lid_move(self, before: npt.NDArray | None) -> None:
+        """Log what a structure update changes at the surface at an equal atmosphere.
+
+        The lid keeps its mass and heat, but the solidus moves with the pressure of the top cell.
+        A change above 1 percent of the pressure or the flux, or above 1 K, is a warning.
+
+        Parameters
+        ----------
+        before : ndarray or None
+            :meth:`_lid_ground` on the old structure.
+        """
+        after = None if before is None else self._lid_ground()
+        if after is None or after[0] == before[0]:
+            return
+        change = after - before
+        pressure, flux = 100.0 * change[[0, 2]] / np.maximum(np.abs(before[[0, 2]]), 1.0e-300)
+        large = max(abs(pressure), abs(flux), abs(change[1])) > 1.0
+        logger.log(
+            logging.WARNING if large else logging.INFO,
+            'sub-grid lid: the new structure changes the pressure of the top cell by %+.3g '
+            'percent, the surface temperature by %+.3g K and the surface flux by %+.3g percent',
+            pressure,
+            change[1],
+            flux,
+        )
 
     def _check_carried_lid(self) -> None:
         """Without ``lid_mush_base``, refuse a lid of the previous solution above the growth stop
