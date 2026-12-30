@@ -354,7 +354,7 @@ def test_a_chained_solve_on_the_stratified_core_carries_the_shell(eos):
     end, want = (s._solution.y[:n_core, -1] for s in (chained, single))
     slot = chained._n_stag
     np.testing.assert_allclose(np.delete(end, slot), np.delete(want, slot), rtol=1e-10)
-    assert end[slot] == pytest.approx(want[slot], rel=1e-8)
+    assert end[slot] == pytest.approx(want[slot], rel=1e-8, abs=0.0)
 
 
 def test_a_time_set_after_the_entropy_reaches_the_output(eos):
@@ -1049,6 +1049,8 @@ def test_outputs_and_netcdf(eos, tmp_path):
     on = _solver(eos)
     on.solve()
     out = on.get_state()
+    out.lid_remnant_time, out.lid_remnant_heat, out.lid_remnant_nodes = 0.25, 3.0e6, 7
+    out.lid_lost, out.lid_lost_heat = 2, 4.0e6
     ev = on._lid_last
     assert out.lid_delta == pytest.approx(on._solution.y[-2, -1], rel=1e-15)
     assert out.lid_T_surface < out.lid_T_mean < out.lid_T_base
@@ -1064,7 +1066,16 @@ def test_outputs_and_netcdf(eos, tmp_path):
     for o, name in ((out, 'on.nc'), (out_off, 'off.nc')):
         o.to_netcdf(tmp_path / name, time=1.0)
     with netCDF4.Dataset(tmp_path / 'on.nc') as ds:
-        assert float(ds['lid_delta'][...]) == pytest.approx(out.lid_delta, rel=1e-12)
+        for key in (
+            'delta',
+            'remnant_nodes',
+            'remnant_time',
+            'remnant_heat',
+            'lost',
+            'lost_heat',
+        ):
+            got = float(ds[f'lid_{key}'][...])
+            assert got == pytest.approx(getattr(out, f'lid_{key}'), rel=1e-12) and got > 0.0
     with netCDF4.Dataset(tmp_path / 'off.nc') as ds:
         assert 'lid_delta' not in ds.variables
 

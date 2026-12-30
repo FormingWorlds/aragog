@@ -100,6 +100,7 @@ def probe(rheology: bool, jax: bool, eos_dir, factory_kw=None) -> dict[str, np.n
         y_end=np.asarray(sol.y, dtype=float)[:, -1],
         status=np.array([int(sol.status)]),
         jax_rhs_calls=np.array([int(info_box[-1]['rhs_calls']) if info_box else 0]),
+        batch_calls=np.array([s._batch_powers_calls]),
     )
     return out
 

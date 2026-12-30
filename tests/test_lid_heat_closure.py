@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from functools import cache
 from types import SimpleNamespace
 
 import numpy as np
@@ -84,7 +85,7 @@ def test_a_closed_lid_beside_warm_melt_keeps_its_heat(seed):
     assert out.side == 1 and out.margin > 0.0 and out.w > 0.999
     assert [surf.s, out.drop] == pytest.approx([1.0, drop], rel=1.0e-6)
     assert _solve(heat, 0.0, side=-1, law=law)[0].clipped == -1
-    w, found, left = _compiled(law, np.array([DEPTH]), np.array([heat]), 0, seed)
+    w, found, left = _compiled(law, DEPTH, heat, out.side)
     np.testing.assert_allclose([w[0], found[0]], [out.w, out.drop], rtol=1.0e-9)
     assert abs(left[0]) < 1.0e-9
 
@@ -113,7 +114,7 @@ def test_check_refuses_a_profile_without_the_stored_heat(seed):
     ev.E *= 1.0 + 0.5 * HEAT_RTOL
     check_heat(ev, HV)
     ev.E *= 1.0 + HEAT_RTOL
-    with pytest.raises(RuntimeError, match=r'heat .*1\.5e-06.*thickness 130 m'):
+    with pytest.raises(RuntimeError, match=r'heat .*by 764\.\d+ J/m².*thickness 130 m'):
         check_heat(ev, HV)
     ev.E = np.nan
     with pytest.raises(RuntimeError, match='misses the stored heat'):
@@ -143,18 +144,51 @@ def test_check_admits_the_cold_remnant_below_open_melt():
 
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize(
-    'cover, sign', [(0.0, -1.0), (0.0009, -1.0), (0.0011, 1.0), (1.0, 1.0)]
+    'cover, sign',
+    [
+        (0.0, -1.0),
+        (0.0009, -1.0),
+        (np.nextafter(0.001, 0.0), -1.0),
+        (0.001, -1.0),
+        (np.nextafter(0.001, 1.0), 1.0),
+        (0.0011, 1.0),
+        (1.0, 1.0),
+    ],
 )
 def test_sign_of_the_heat_miss_tells_a_remnant_from_a_fault(cover, sign):
-    """Both codes admit a miss only for a lid at the bound of its shape and with little cover."""
+    """Both codes admit a miss only for a lid at the bound of its shape and with little cover.
+    A lid without stored heat has a miss like any other."""
     jnp = pytest.importorskip('jax.numpy')
     from aragog.lid_balance import HEAT_RTOL, heat_fault
 
     for xp in (np, jnp):
-        assert float(heat_fault(-1.0e6, -4.0e6, -1, cover, xp)) == sign * 0.75
-        assert float(heat_fault(-1.0e6, -4.0e6, 0, cover, xp)) == 0.75
+        assert float(heat_fault(-1.0e6, -4.0e6, -1, cover, xp)) == sign * 3.0e6
+        assert float(heat_fault(-1.0e6, -4.0e6, 0, cover, xp)) == 3.0e6
+        assert float(heat_fault(-4.0e6, -1.0e6, 1, cover, xp)) == 3.0e6  # too warm a lid
+        assert float(heat_fault(-1.0e6, 0.0, -1, cover, xp)) == sign * 1.0e6
+        assert float(heat_fault(0.0, 0.0, -1, cover, xp)) == 0.0
         assert float(heat_fault(-1.0e6 * (1 + 0.9 * HEAT_RTOL), -1.0e6, -1, cover, xp)) == 0.0
         assert not float(heat_fault(np.nan, -4.0e6, -1, cover, xp)) <= 0.0
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('beyond', [0.0, 5.0e-7])
+@pytest.mark.parametrize('seed', [0.05, 1.0])
+def test_a_profile_at_the_bound_of_its_shape_holds_the_heat(beyond, seed):
+    """The closed lid holds its coldest heat exactly at the bound, and one just beyond the bound
+    within the tolerance. The open surface misses 96 % of it, also when the saved cover is low."""
+    from aragog.lid_balance import balance
+
+    law = LAW._replace(floor=0.95)
+    slope = max(sl.shape(sl.LID_SHAPE_MIN)[0], sl.LID_SLOPE_MIN)
+    closed = balance(law, K * slope / DEPTH, 1)
+    heat = HV.profile_heat(sl.LID_SHAPE_MIN, BASE - closed.drop, BASE) * (1.0 + beyond)
+    surf, out, miss = _solve(heat, seed, law=law)
+    assert out.margin > 0.0 and out.w > 0.999 and abs(miss) < 1.0e-6
+    assert abs(_solve(heat, 0.0, side=-1, law=law)[2]) > 0.9
+    w, drop, left = _compiled(law, DEPTH, heat, out.side)
+    np.testing.assert_allclose([w[0], drop[0]], [out.w, out.drop], rtol=1.0e-9)
+    assert abs(left[0]) < 1.0e-6
 
 
 @pytest.mark.physics_invariant
@@ -186,28 +220,94 @@ def test_compiled_ledger_refuses_a_profile_without_the_stored_heat(monkeypatch, 
     else:
         surf = s._lid_last.surf
         got = s._lid_hv.profile_heat(surf.s + drift, surf.profile_top, base)
-        assert fault == pytest.approx(abs(got / (E / d) - 1.0), rel=1.0e-5)
+        assert fault == pytest.approx(abs(d * got - E), rel=1.0e-5)  # [J/m²]
 
 
-def _compiled(law, depths, heats, side, seed):
-    """Cover, drop and relative heat miss of the compiled lid at each thickness and heat."""
+@cache
+def _compiled_lid():
+    """One compiled lid on a held branch: cover, drop and relative heat miss."""
     jax = pytest.importorskip('jax')
-    import jax.numpy as jnp
-
     from aragog.jax import surface_lid as jl
 
-    T = np.linspace(BASE - 1200.0, BASE + 50.0, 400)
-    table = jl.enthalpy(sl.LidEnthalpy.table(T, HV.H(T), np.full(T.size, 3300.0)))
+    @jax.jit
+    def one(table, law, side, depth, heat, base):
+        """Surface of a lid of ``depth`` [m] with ``heat`` [J/m³]."""
+        lp = SimpleNamespace(k=K, side=side, e=table)
+        surf, w, *_ = jl._balance_surface(lp, law, depth, depth * heat, base)
+        top = jax.numpy.minimum(surf[0], base - sl.LID_DT_MIN)
+        return w, base - surf[0], jl.profile_heat(table, surf[3], top, base) / heat - 1.0
 
-    def one(d, heat):
-        lp = SimpleNamespace(k=K, side=side, seed=seed, e=table)
-        surf, w, *_ = jl._balance_surface(
-            lp, SurfaceLaw(*map(jnp.float64, law)), d, d * heat, BASE
-        )
-        top = jnp.minimum(surf[0], BASE - sl.LID_DT_MIN)
-        return w, BASE - surf[0], jl.profile_heat(table, surf[3], top, BASE) / heat - 1.0
+    return one
 
-    return map(np.asarray, jax.jit(jax.vmap(one))(jnp.asarray(depths), jnp.asarray(heats)))
+
+def _compiled(law, depths, heats, sides, base=BASE):
+    """Cover, drop and relative heat miss of the compiled lid at each thickness and heat."""
+    one = _compiled_lid()
+    from aragog.jax import surface_lid as jl
+
+    T = np.linspace(base - 1200.0, base + 50.0, 400)
+    hv = sl.LidEnthalpy.linear(3300.0, 1250.0, base, 0.0)
+    table = jl.enthalpy(sl.LidEnthalpy.table(T, hv.H(T), np.full(T.size, 3300.0)))
+    law = SurfaceLaw(*map(float, law))
+    rows = np.broadcast(np.atleast_1d(depths), heats, sides)
+    got = [one(table, law, int(side), float(d), float(q), base) for d, q, side in rows]
+    return np.array(got, dtype=float).T
+
+
+# 2 laws whose high or low cover ends at a fold and jumps to the only other cover near by
+JUMPS = [
+    (
+        SurfaceLaw(169.2279, 0.0, 199.09063, 225.1313, 0.0, 2533.4895, 0.62622335, 200.0),
+        0.097453916,
+        np.linspace(-1.3e6, -1.1e6, 21),
+    ),
+    (
+        SurfaceLaw(
+            200.14334, 0.17652553, 1.9461347, 446.43132, 0.0, 0.26094174, 0.312897, 200.0
+        ),
+        7.8722313,
+        np.array([-6.5809237e8]),
+    ),
+]
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('seed', [0.0, 1.0])
+@pytest.mark.parametrize('law, depth, heats', JUMPS, ids=['high', 'low'])
+def test_a_call_start_never_takes_the_jump_behind_a_fold(law, depth, heats, seed):
+    """Behind its fold a held cover jumps to another one, and the search for the shape can stop
+    at this jump with up to 22 % of the heat missing. The other branch holds the heat."""
+    base = 1500.0
+    hv = sl.LidEnthalpy.linear(3300.0, 1250.0, base, 0.0)
+    found = []
+    for heat in heats:
+        surf, out = profile_surface(law, depth, depth * heat, base, K, hv, 0, seed)
+        assert out.margin > 0.0
+        assert hv.profile_heat(surf.s, surf.profile_top, base) == pytest.approx(heat, rel=1e-9)
+        found.append((out.w, out.side))
+    covers, sides = zip(*found, strict=True)
+    w, _, miss = _compiled(law, depth, heats, sides, base)
+    np.testing.assert_allclose(w, covers, rtol=1.0e-7)
+    assert np.abs(miss).max() < 1.0e-9
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('slopes', [(1.0, 1.0e4), (1.0e4, 1.0), (1.0, 1.0)])
+def test_root_search_reaches_its_tolerance_at_a_kink(slopes):
+    """A rise with a kink next to the root, where a fixed number of steps ends early."""
+    jnp = pytest.importorskip('jax.numpy')
+    from aragog.jax.surface_lid import _bracket_root
+
+    def rise(x):
+        """Increasing function with its root at 0.3 + 1e-4 and its kink at 0.3."""
+        x = x - 0.3
+        value = jnp.where(x < 0.0, slopes[0] * x, slopes[1] * x)
+        return value - 1.0e-4 * slopes[1]
+
+    lo, hi = jnp.asarray(-1.0), jnp.asarray(2.0)
+    root = _bracket_root(rise, lo, hi, rise(lo), rise(hi), 1.0e-4 * slopes[1])
+    assert abs(float(rise(root))) <= 1.0e-12 * 1.0e-4 * slopes[1]
+    assert float(root) == pytest.approx(0.3001, abs=1.0e-15)
 
 
 @pytest.mark.physics_invariant
@@ -221,9 +321,9 @@ def test_compiled_search_converges_where_the_minimum_drop_ends():
         for drop in (1.0 + 1.0e-6, 1.0 + 1.0e-5, 1.0 + 1.0e-4):
             depths.append(K * sl.shape(s)[0] * drop / flux)
             heats.append(HV.profile_heat(s, BASE - drop, BASE))
-    w, drop, miss = _compiled(law, depths, heats, 1, 1.0)
+    w, drop, miss = _compiled(law, depths, heats, 1)
     assert np.all(w == 1.0)
-    assert np.abs(miss).max() < 1.0e-10
+    assert np.abs(miss).max() < 1.0e-12
     np.testing.assert_allclose(
         drop, np.tile([1.0 + 1.0e-6, 1.0 + 1.0e-5, 1.0 + 1.0e-4], 60), rtol=1.0e-9
     )
@@ -231,11 +331,11 @@ def test_compiled_search_converges_where_the_minimum_drop_ends():
 
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('seed', [0.0, 0.5, 1.0])
-def test_both_codes_choose_the_same_cover_at_a_call_start(seed):
+def test_both_codes_have_the_same_cover_on_the_branch_of_a_call_start(seed):
     """The heats belong to the open surface alone, to both and to the closed one alone."""
     heats = HEAT * np.array([1.0, 1.3, 1.7, 1.9, 2.2, 5.0])
     want = [_solve(heat, seed)[1] for heat in heats]
-    w, drop, miss = _compiled(LAW, np.full(heats.size, DEPTH), heats, 0, seed)
+    w, drop, miss = _compiled(LAW, DEPTH, heats, [out.side for out in want])
     np.testing.assert_allclose(w, [out.w for out in want], rtol=1.0e-8, atol=1.0e-12)
     np.testing.assert_allclose(drop, [out.drop for out in want], rtol=1.0e-8)
     assert np.abs(miss).max() < 1.0e-9
@@ -244,13 +344,11 @@ def test_both_codes_choose_the_same_cover_at_a_call_start(seed):
 
 
 @pytest.mark.physics_invariant
-@pytest.mark.parametrize('seed', [0.0, 1.0])
-def test_compiled_lid_holds_the_heat_without_a_held_branch(seed):
-    """The compiled surface keeps one branch in the shape search and closes the heat."""
-    heats = (
-        HEAT * np.linspace(0.4, 1.95, 32) if seed == 0.0 else HEAT * np.linspace(0.4, 5.0, 47)
-    )
-    _, _, miss = _compiled(LAW, np.full(heats.size, DEPTH), heats, 0, seed)
+@pytest.mark.parametrize('side, scales', [(-1, (0.4, 1.95)), (1, (1.9, 5.0))])
+def test_compiled_lid_holds_the_heat_on_each_branch(side, scales):
+    """The compiled surface closes the heat over the range that its branch can hold."""
+    heats = HEAT * np.linspace(*scales, 40)
+    _, _, miss = _compiled(LAW, DEPTH, heats, side)
     assert np.abs(miss).max() < 1.0e-10
 
 
@@ -304,7 +402,9 @@ def test_flux_check_admits_the_round_off_of_a_steep_atmosphere():
             check_flux(ev, flux)
         except RuntimeError:
             refused.append(('NumPy', flux))
-        if float(top(*balance._top_args(s, y))[5][2]) != 0.0:
+        got = top(*balance._top_args(s, y, flux))
+        assert float(got[0]) == pytest.approx(flux, abs=1.0e-9)
+        if float(got[5][2]) != 0.0:
             refused.append(('JAX', flux))
     assert refused == []
     for miss in (-1.0e-7, 1.0e-7):  # a true loss of heat [W/m²] is still refused
@@ -316,17 +416,18 @@ def test_flux_check_admits_the_round_off_of_a_steep_atmosphere():
 @needs_eos
 @pytest.mark.parametrize('core_bc', ['quasi_steady', 'energy_balance', 'core_module'])
 @pytest.mark.parametrize('depth', [0.01, 1.0, 130.0, 5.0e3])
-def test_newton_limit_of_the_lid_states_exceeds_their_round_off(core_bc, depth):
+def test_newton_limit_of_the_lid_states_exceeds_their_round_off(monkeypatch, core_bc, depth):
     """An implicit step can only converge where its limit is above the spacing of the state."""
     from aragog.solver.entropy_solver import _cvode_newton_defaults
     from tests.test_subgrid_lid_jax_rhs import _lid_solver
 
     s = _lid_solver(core_bc)
-    s.parameters.solver.atol = s.parameters.solver.rtol = 1.0e-8
+    monkeypatch.setattr(s, '_lid_call_tol', (1.0e-8, 1.0e-8))
     y = s._S0.copy()
     y[-2:] = depth, depth * HEAT
     s._S0 = y.copy()
     scales = s._build_nondim_scales()
+    np.testing.assert_array_equal(scales.state_offset[-2:], 0.0)
     atol, rtol = s._lid_call_tol
     y_nd = (y - scales.state_offset) / scales.state_scale
     tolerance = rtol * np.abs(y_nd) * scales.state_scale + atol

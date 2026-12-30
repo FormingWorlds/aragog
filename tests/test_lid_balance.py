@@ -134,12 +134,12 @@ def test_base_shift_uses_one_temperature_for_both_fluxes_and_the_weight(column, 
     assert abs(ev.rates.F_top - F - P * (ev.surf.T_s - s._lid_held_surface())) < 1e-10
 
 
-def _surface(ratio, side=0, depth=0.08, g=1.0, seed=0.0, warm=0.0, slope=P, x0=F / G):
+def _surface(ratio, side=-1, depth=0.08, g=1.0, warm=0.0, slope=P, x0=F / G):
     """Solve the surface for a linear lid over the prescribed column."""
     from aragog.lid_balance import SurfaceLaw, balance
 
     law = SurfaceLaw(F, slope, G, x0, warm, ratio * F, g, 4.0 / 0.02)
-    return balance(law, 4.0 / depth, side, seed)
+    return balance(law, 4.0 / depth, side)
 
 
 @pytest.mark.unit
@@ -175,7 +175,6 @@ def _stable_covers(law, gl):
     ``ln x`` of the supply law minus ``ln x`` of the heat balance rises through 0 at a stable
     cover. The fraction 0 is stable where the balance at an open surface gives no drop.
     """
-    from scipy.optimize import brentq
     from scipy.special import expit
 
     n = 20.0 / np.log(10.0)
@@ -234,16 +233,42 @@ def test_each_side_finds_every_stable_cover(
 
 @pytest.mark.unit
 @pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    'flux, excess, gl', [(1e-6, 100.0, 1e-6), (1e-5, 500.0, 1e-5), (1e-4, 500.0, 1e-7)]
+)
+def test_a_closed_lid_beside_warm_melt_is_stable_down_to_a_small_flux(flux, excess, gl):
+    """The fold lies at an open part of 1e-11. The closed lid conducts the whole flux, and the
+    compiled law has a finite derivative there."""
+    jax = pytest.importorskip('jax')
+    from aragog.lid_balance import SurfaceLaw, balance
+
+    law = SurfaceLaw(flux, 0.0, G, 0.0, excess, 1.0, 1.0, 4.0 / 0.02)
+    result = balance(law, gl, 1)
+    assert 1.0 - 1.0e-9 < result.w <= 1.0
+    assert 0.0 < result.margin < 1.0e-9
+    assert result.drop == pytest.approx(flux / gl, rel=1.0e-3)
+
+    def fluxes(v):
+        """Drop and net loss of the compiled law."""
+        out = balance(law, v, 1, jax.numpy)
+        return jax.numpy.stack([out.drop, out.net, out.w])
+
+    np.testing.assert_allclose(jax.jit(fluxes)(gl), [result.drop, flux, result.w], rtol=1e-12)
+    slope = np.asarray(jax.jit(jax.jacfwd(fluxes))(gl))
+    assert slope[0] == pytest.approx(-flux / gl**2, rel=2.0e-3) and np.all(np.isfinite(slope))
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
 def test_same_supply_can_support_two_stable_surfaces():
     """The middle state at half cover has a negative restoring slope."""
     g = 0.6296933983179058
     x0 = F / (0.5 * G + 0.5 * 50.0)
     fb = G * x0 * ((2 * g - 1.0) ** (-np.log(10.0) / 20.0))
     args = dict(g=g, x0=x0)
-    assert _surface(fb / F, seed=0.49, **args).w < 0.49
-    assert _surface(fb / F, seed=0.51, **args).w > 0.99
-    with pytest.raises(ValueError, match='unstable'):
-        _surface(fb / F, seed=0.5, **args)
+    low, high = (_surface(fb / F, side, **args) for side in (-1, 1))
+    assert low.w < 0.49 and low.margin > 0.0
+    assert high.w > 0.99 and high.margin > 0.0
 
 
 @pytest.mark.unit
@@ -416,9 +441,15 @@ def test_batch_heat_failure_cannot_select_the_scalar_fallback():
     batch = SimpleNamespace(s=SimpleNamespace(_step_powers_batch=reject))
     with pytest.raises(LidFluxError, match='t=1 yr'):
         EnergyQuadrature._batch_powers(batch, np.arange(3.0), np.zeros((2, 3)), 0)
+    # powers that report a refused lid at t = 1 yr without an error of their own
+    powers = np.zeros((3, 8))
+    powers[1, 7] = 2.0e6
+    batch = SimpleNamespace(s=SimpleNamespace(_step_powers_batch=lambda t, y: powers), n_lid=1)
+    with pytest.raises(LidFluxError, match='t=1 yr'):
+        EnergyQuadrature._batch_powers(batch, np.arange(3.0), np.ones((2, 3)), 0)
 
 
-def _top_args(s, y):
+def _top_args(s, y, flux=F):
     """Inputs to the compiled lid using the properties of the current NumPy state."""
     from tests.conftest import entropy_eos_jax
 
@@ -446,7 +477,7 @@ def _top_args(s, y):
         float(y[-3]),
         props,
         float(s.state._heat_flux[-2]),
-        F,
+        flux,
         ev.T_b,
         top(s.state.heating),
         top(s.state.phase_basic.temperature()),
@@ -625,18 +656,64 @@ def test_structure_update_reports_the_change_of_the_surface(column, caplog, perc
     s.set_initial_lid(*y[-2:], cover=0.5)
     s.set_initial_entropy(y[:-2])
     s.solve()
-    old, base = s._lid_ground(), s._lid_last.T_b
+    old, base = s._lid_surface_state(), s._lid_T_sol
     s.parameters.mesh.surface_pressure += 0.01 * percent * s._P_stag_flat[-1]
     caplog.set_level('INFO', logger='fwl.aragog')
     s.reset()
-    new = s._lid_ground()
+    new = s._lid_surface_state()
     lines = [r for r in caplog.records if 'the new structure changes' in r.getMessage()]
     assert [r.levelname for r in lines] == [level] * (level is not None)
     assert new[0] / old[0] - 1.0 == pytest.approx(0.01 * percent, rel=1.0e-9, abs=1.0e-15)
     np.testing.assert_allclose(s.lid_structure_change, (new / old - 1.0)[[0, 2]], atol=1e-15)
     if percent:
-        assert 1.0 < (new[1] - old[1]) / (s._lid_last.T_b - base) < 2.0
+        assert 1.0 < (new[1] - old[1]) / (s._lid_T_sol - base) < 2.0
         want = f'{percent:+.3g} percent, the surface temperature by {new[1] - old[1]:+.3g} K'
         assert want in lines[0].getMessage()
     s.reset()
     assert s.lid_structure_change == (0.0, 0.0)  # the same structure again
+
+
+@pytest.mark.smoke
+@pytest.mark.physics_invariant
+@needs_eos
+def test_structure_update_reports_a_change_of_the_flux_alone(column, monkeypatch, caplog):
+    """The report does not need a change of the pressure. It leaves the branch, the saved cover
+    and the evaluation of the lid as they were."""
+    s, y = _column(column, 0.5, 0.04)
+    s.parameters.solver.end_time = 1.0e-6
+    s.set_initial_lid(*y[-2:], cover=0.5)
+    s.set_initial_entropy(y[:-2])
+    s.solve()
+    held = s._lid_side, s._lid_seed, s._lid_last
+    now = s._lid_surface_state()
+    assert (s._lid_side, s._lid_seed, s._lid_last) == held
+    monkeypatch.setattr(s, '_lid_surface_state', lambda: now * [1.0, 1.0, 0.97])
+    caplog.set_level('INFO', logger='fwl.aragog')
+    s._report_lid_move(now)
+    assert s.lid_structure_change == pytest.approx((0.0, -0.03), abs=1.0e-12)
+    (line,) = [r for r in caplog.records if 'the new structure changes' in r.getMessage()]
+    assert line.levelname == 'WARNING'
+
+
+@pytest.mark.smoke
+@pytest.mark.physics_invariant
+@needs_eos
+def test_structure_update_reports_the_lid_cut_to_a_narrower_cell(column, caplog):
+    """A lid above the growth stop of the new cell is reported as the next call starts it, and a
+    surface that is not finite gives a warning."""
+    s, y = _column(column, 0.5, 0.04)
+    s.parameters.solver.end_time = 1.0e-6
+    s.set_initial_lid(*y[-2:], cover=0.5)
+    s.set_initial_entropy(y[:-2])
+    s.solve()
+    s._lid_h_top = 0.04
+    pressure, T_s, flux = s._lid_surface_state()
+    start = s._lid_fit_start(0.0, s._solution.y[:, -1])
+    s._lid_side, s._lid_seed = 0, s._solution.lid_cover
+    s._dSdt_single(0.0, start)
+    ev = s._lid_last
+    assert ev.delta == pytest.approx(0.8 * 0.04, rel=1.0e-12)
+    assert [T_s, flux] == [ev.surf.T_s, ev.rates.F_top] and pressure > 0.0
+    caplog.set_level('INFO', logger='fwl.aragog')
+    s._report_lid_move(np.array([pressure, T_s, np.nan]))
+    assert caplog.records[-1].levelname == 'WARNING'

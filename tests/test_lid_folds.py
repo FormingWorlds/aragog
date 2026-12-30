@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 import re
-import sys
 
 import numpy as np
 import pytest
 
 from aragog import surface_lid as lid
+from aragog.solver import entropy_solver as es
 from aragog.solver.entropy_solver import SECS_PER_YEAR
 from tests.conftest import entropy_eos_copy
 from tests.test_entropy_solver_bc_dispatch_smoke import EOS_DIR, needs_eos
@@ -20,7 +20,7 @@ F, G = 1.95, 200.0
 DURATION = 1.0e-8
 
 
-def _ramp(monkeypatch, method, supply, depth=0.08):
+def _ramp(monkeypatch, method, supply, depth=0.08, duration=DURATION):
     """Prescribe the basal flux in units of F, as a function of elapsed time fraction.
 
     Use a short interval [yr] to keep the layer close to the initial linear profile.
@@ -31,7 +31,7 @@ def _ramp(monkeypatch, method, supply, depth=0.08):
         outer=4,
         F_atm=F,
         thin=True,
-        end=DURATION,
+        end=duration,
         lid_delta_on=0.02,
         surface_temperature=1400.0,
         open_skin_conductance=G,
@@ -51,7 +51,7 @@ def _ramp(monkeypatch, method, supply, depth=0.08):
     def timed(t, y):
         """Set the time of the external supply before each evaluation."""
         nonlocal fraction
-        fraction = t / DURATION
+        fraction = t / duration
         return rhs(t, y)
 
     monkeypatch.setattr(lid, 'mush_base_flux', lambda *args: F * supply(fraction))
@@ -237,7 +237,7 @@ def test_resume_validates_cover_before_changing_the_start(monkeypatch):
                     s.set_initial_lid(0.0, 0.0, cover=value)
             return
         with pytest.raises(ValueError, match='cover'):
-            s.set_initial_lid(0.08, -1.0e7, cover=value)
+            s.set_initial_lid(0.08, -1.5e7, cover=value)
         assert (s._lid_init, s._lid_start_cover) == prior
 
     check()
@@ -251,8 +251,9 @@ def test_the_column_keeps_its_heat_from_the_opening_until_the_remnant_is_gone(mo
     then follows the boundary powers, first while the lid lies outside the family of heat
     profiles, then until it has the smallest thickness."""
     years, depth = 230.0, 10.0
-    monkeypatch.setattr(sys.modules[__name__], 'DURATION', years)
-    s = _ramp(monkeypatch, 'cvode', lambda x: 1.0 + 1499.0 * min(1.0, x * years / 0.05), depth)
+    s = _ramp(
+        monkeypatch, 'cvode', lambda x: 1.0 + 1499.0 * min(1.0, x * years / 0.05), depth, years
+    )
     base = s._lid_T_sol
     cold = depth * s._lid_hv.profile_heat(0.0, base - F * depth / 4.0, base)
     s.set_initial_lid(depth, cold, cover=1.0)
@@ -379,3 +380,41 @@ def test_the_limit_of_a_lost_lid_is_5_kelvin_of_the_top_cell(monkeypatch, scale)
         return
     with pytest.raises(RuntimeError, match=r'is lost.* 5\.0\d* K of the top cell'):
         s.solve()
+
+
+@needs_eos
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('method', ['cvode', 'radau'])
+def test_a_call_of_length_zero_checks_the_heat_of_its_state(monkeypatch, method):
+    """A closed surface without a profile for the stored heat is refused before any step. Over
+    strongly heated melt the same lid is a cold remnant, which the output counts."""
+    s = _ramp(monkeypatch, method, lambda u: 2)
+    s.parameters.solver.end_time = s.parameters.solver.start_time
+    entropy = s._S0[:-2].copy()
+    s.set_initial_lid(0.08, -1.5e7, cover=1.0)
+    s.set_initial_entropy(entropy)
+    with pytest.raises(RuntimeError, match='misses the stored heat -15000000 J/m²'):
+        s.solve()
+    monkeypatch.setattr(lid, 'mush_base_flux', lambda *args: 100.0 * F)
+    s.set_initial_lid(0.08, -1.5e7, cover=0.0)
+    s.set_initial_entropy(entropy)
+    s.solve()
+    out = s.get_state()
+    assert out.lid_weight < 0.001 and out.lid_remnant_nodes == s._solution.t.size
+    assert out.lid_remnant_time == 0.0 and 1.0e6 < out.lid_remnant_heat < 3.0e6
+
+
+@needs_eos
+def test_a_structure_update_without_the_lid_reads_no_lid():
+    """The last 2 entries of a gradient state are no lid, so a reset after a solve passes."""
+    from tests.test_entropy_solver_bc_dispatch_smoke import _build
+
+    p = _build(core_bc='gradient', outer_bc=1, inner_bc=2, n_nodes=10, end_time=0.01)
+    s = es.EntropySolver(p, entropy_eos=entropy_eos_copy(EOS_DIR))
+    s.initialize()
+    s.set_initial_entropy(3050.0)
+    s.solve()
+    assert s._solution.status == 0 and s._solution.y.shape[0] == s._n_stag + 2
+    s.reset()
+    assert s.lid_structure_change == (0.0, 0.0)
+    assert s._lid_surface_state() is None

@@ -703,13 +703,11 @@ def test_the_largest_lid_weight_of_a_later_chunk_is_kept(monkeypatch, chunk):
 def test_the_ledger_counts_a_remnant_across_chunks(monkeypatch, chunk, caplog):
     """Nodes 2 to 5 and the last one lie outside the family of heat profiles: the ledger keeps
     their number, their time by the trapezoidal rule and the largest heat outside the profile
-    [J/m²], not the largest relative miss."""
+    [J/m²]."""
     monkeypatch.setattr(st, 'CHUNK', chunk)
     t, y = _lid_nodes()
-    y[3] = -1.0e9
-    y[3, 4] = -8.0e9
     miss = np.zeros(t.size)
-    miss[[2, 3, 4, 5, -1]] = -0.2, -0.5, -0.1, -0.2, -0.3
+    miss[[2, 3, 4, 5, -1]] = -2.0e8, -5.0e8, -8.0e8, -2.0e8, -3.0e8
     s = _lid_batch_solver()
     s._step_powers_batch = lambda tc, yc: np.c_[
         np.zeros((tc.size, 7)), miss[np.searchsorted(t, tc)]
@@ -740,7 +738,6 @@ def test_a_lost_closed_lid_moves_the_top_cell_by_at_most_5_kelvin(
     t, y = _lid_nodes()
     heat = np.zeros(t.size)
     heat[0], heat[20:22], heat[44:] = 1.0e9, 2.0e9, scale * 5.0 * 3.0e8 * 1200.0
-    y[3] = -4.0e12
     w = np.where(t < t[44], 0.6, 0.0)
     w[0], w[17:22] = 0.0, 0.4
     s = _lid_batch_solver(weights=lambda tc, yc: w[np.searchsorted(t, tc)])
@@ -756,7 +753,7 @@ def test_a_lost_closed_lid_moves_the_top_cell_by_at_most_5_kelvin(
     s._step_powers_batch = lambda tc, yc: np.c_[
         np.full((tc.size, 1), -3.0),
         np.zeros((tc.size, 6)),
-        -heat[np.searchsorted(t, tc)] / 4.0e12,
+        -heat[np.searchsorted(t, tc)],
     ]
     s._solution = sol = OptimizeResult(t=t, y=y)
     monkeypatch.setattr(st.EnergyQuadrature, '_check_lid_energy', lambda *args: None)

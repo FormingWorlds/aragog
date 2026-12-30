@@ -65,7 +65,7 @@ def test_lid_off_path_equals_the_base(mass_from_tables, reference, caplog, rheol
     assert got['t'][-1] == pytest.approx(float(ref('t')[-1]), rel=1e-12)
     np.testing.assert_allclose(got['y_end'], ref('y_end'), rtol=1e-9, atol=0)
     if jax:
-        assert int(got['jax_rhs_calls'][0]) > 0
+        assert int(got['jax_rhs_calls'][0]) > 0 and int(got['batch_calls'][0]) > 0
         assert int(ref('jax_rhs_calls')[0]) > 0
     else:
         assert int(got['jax_rhs_calls'][0]) == 0

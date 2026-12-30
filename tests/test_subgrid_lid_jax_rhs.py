@@ -597,6 +597,7 @@ def test_source_powers_with_a_live_lid_are_the_heating_of_the_residual(heating, 
     source = np.asarray(getattr(s.state, name)).ravel()
     want = _heat_of_the_residual(s, source)
     np.testing.assert_allclose(numpy_powers[column], want, rtol=1e-13)
+    assert rhs_fn.step_powers(np.zeros(0), np.zeros((y.size, 0)), aux).shape == (0, 8)
     jax_powers = np.asarray(rhs_fn.step_powers(np.zeros(1), y[:, None], aux))[0]
     np.testing.assert_allclose(jax_powers[column], want, rtol=1e-10)
     assert numpy_powers[column + 2] == numpy_powers[column]
@@ -652,7 +653,7 @@ def test_energy_integrals_of_a_live_lid_call_close_with_large_tidal_heat(method)
     if method == 'jax':  # the error that CVODE admits for the lid heat in each step
         y = s._solution.y[:, -1]
         step = np.sqrt(y.size) * s.parameters.solver.rtol * abs(y[-1]) * s._lid_area
-        bound += s._solution.nfev * step
+        bound += s._solution.cvode_nst * step
     in_lid = 3.0e-4 * s._lid_rho * 300.0 * s._lid_area * 0.05 * SECS_PER_YEAR
     assert abs(gap) <= bound < 1.0e-2 * in_lid  # the heating of the lid alone is far larger
 
