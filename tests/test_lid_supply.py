@@ -286,33 +286,40 @@ def test_convection_continuous_across_mush(xp):
     assert q[-1] == pytest.approx(float(full[-1]), rel=1.0e-10)
 
 
+def _covered_lid(delta, jump):
+    """Return a covered lid of thickness delta [m] with an enthalpy jump [J/kg]."""
+    from tests.test_surface_lid_validation import HV, T_B, T_S
+
+    surf = (T_S, 6.0, 4.0, 0.0, 0, (T_S + T_B) / 2)
+    return (
+        HV,
+        surf,
+        dict(
+            delta=delta,
+            E_lid=delta * HV.profile_heat(0.0, T_S, T_B),
+            F_grid=0.0,
+            w=1.0,
+            rho=RHO,
+            H_f=RHO * (1.0e6 + jump),
+            T_b=T_B,
+            H_b=RHO * 1.0e6,
+            delta_lo=0.01,
+            heating=0.0,
+            front=float(jump > 0),
+            dh_melt=3.0e5,
+        ),
+    )
+
+
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('jump', [0.0, 1.0e5])
 def test_heat_of_cell_and_retreating_lid(jump):
     """The gain includes the change of fluid volume at the cell enthalpy."""
-    from tests.test_surface_lid_validation import HV, T_B, T_S
-
-    incoming, surface, base = 13.0, 6.0, 4.0
-    solid = RHO * 1.0e6
-    liquid = solid + RHO * jump
+    hv, surf, args = _covered_lid(100.0, jump)
+    incoming, surface = 13.0, 6.0
+    liquid = RHO * (1.0e6 + jump)
     rates = sl.lid_rates(
-        delta=100.0,
-        E_lid=100.0 * HV.profile_heat(0.0, T_S, T_B),
-        surf=sl.LidSurface(T_S, surface, base, 0.0, 0, (T_S + T_B) / 2),
-        F_b=7.0,
-        F_grid=0.0,
-        w=1.0,
-        rho=RHO,
-        H_f=liquid,
-        T_b=T_B,
-        H_b=solid,
-        hv=HV,
-        h_top=1000.0,
-        delta_lo=0.01,
-        heating=0.0,
-        front=float(jump > 0),
-        dh_melt=3.0e5,
-        supply=(1.0, H, 1.0),
+        hv=hv, surf=sl.LidSurface(*surf), F_b=7.0, h_top=1000.0, supply=(1.0, H, 1.0), **args
     )
     gain = incoming - rates.F_fluid - liquid * rates.ddelta + rates.dE
     assert gain == pytest.approx(incoming - surface, rel=0, abs=1.0e-12)
@@ -378,33 +385,17 @@ def test_growth_after_closure(validation_plot):
 @pytest.mark.parametrize('retention', [0.0, 1.0])
 def test_stop_requires_growth_without_the_limit(xp, retention):
     """When melt supplies all the heat and no crystals stay, the cap has no effect."""
-    from tests.test_surface_lid_validation import HV, T_B, T_S
-
-    args = dict(
-        E_lid=800.0 * HV.profile_heat(0.0, T_S, T_B),
-        F_b=1.0,
-        F_grid=0.0,
-        w=1.0,
-        rho=RHO,
-        H_f=RHO * 1.1e6,
-        T_b=T_B,
-        H_b=RHO * 1.0e6,
-        delta=800.0,
-        delta_lo=0.01,
-        heating=0.0,
-        dh_melt=3.0e5,
-        supply=(5.0, H, retention),
-    )
-    surf = (T_S, 6.0, 4.0, 0.0, 0, (T_S + T_B) / 2)
+    hv, surf, args = _covered_lid(800.0, 1.0e5)
+    args.update(F_b=1.0, supply=(5.0, H, retention))
     if xp is np:
-        args.update(hv=HV, surf=sl.LidSurface(*surf))
+        args.update(hv=hv, surf=sl.LidSurface(*surf))
         free = sl.lid_rates(h_top=2000.0, **args).ddelta
         rates = sl.lid_rates(h_top=1000.0, **args)
         speed, stop = rates.ddelta, rates.stop
     else:
         from aragog.jax import surface_lid as jsl
 
-        args.update(e=jsl.enthalpy(HV), surf=surf)
+        args.update(e=jsl.enthalpy(hv), surf=surf)
         free = jsl.lid_rates(h_top=2000.0, **args)[0]
         rates = jsl.lid_rates(h_top=1000.0, **args)
         speed, stop = rates[0], rates[5]
