@@ -240,3 +240,35 @@ def test_stop_flag_in_snapshot(enabled, fraction, expected, tmp_path):
             assert int(output[key][...]) == int(expected)
         else:
             assert key not in output.variables
+
+
+@pytest.mark.physics_invariant
+def test_constant_viscosity_in_hot_liquid():
+    """Above the smoothing band a constant melt viscosity leaves the full flux."""
+    from copy import copy
+
+    from aragog.lid_supply import base_heat_supply
+    from aragog.surface_lid import convective_base_flux
+
+    s = _column()
+    ph = copy(s.state.phase_staggered)
+    gravity = abs(ph.gravitational_acceleration().ravel()[-1])
+    entropy = s._lid_S_liq + 0.75 * (s._lid_S_liq - s._lid_S_sol)
+    ph.set_pressure(np.full(3, s._lid_P))
+    ph.set_entropy(entropy + np.array([-1.0, 0.0, 1.0]))
+    ph.update()
+    assert np.all(np.diff(ph.temperature().ravel()) > 0.0)
+    assert np.all(np.diff(ph.viscosity().ravel()) == 0.0)
+    props = (
+        ph.thermal_conductivity().ravel()[1],
+        ph.density().ravel()[1],
+        ph.heat_capacity().ravel()[1],
+        ph.thermal_expansivity().ravel()[1],
+        gravity,
+        ph.viscosity().ravel()[1],
+    )
+    drop = ph.temperature().ravel()[1] - s._lid_T_sol
+    full = convective_base_flux(drop, *props, s._lid_ra_crit)
+    flux, _ = base_heat_supply(s._lid_supply, entropy, full, *props)
+    assert full > 0.0
+    assert flux - s._lid_supply.conduction == pytest.approx(full, rel=1.0e-10)
