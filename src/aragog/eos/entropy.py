@@ -582,6 +582,13 @@ class EntropyEOS:
             S,
         )
 
+    @property
+    def P_end(self) -> float:
+        """Highest pressure [Pa] that each table read by the solver covers: the property tables
+        and the 2 melting curves. The thermal_exp tables are not read."""
+        ends = [t['P'][-1] for k, t in self._tables.items() if not k.startswith('thermal_exp')]
+        return float(min(*ends, self._solidus['P_list'][-1], self._liquidus['P_list'][-1]))
+
     def solidus_entropy(self, P: npt.NDArray | float) -> npt.NDArray:
         """Solidus entropy S_sol(P) [J/kg/K]."""
         return np.asarray(self._solidus['interp'](P), dtype=float)

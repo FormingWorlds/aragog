@@ -1865,7 +1865,7 @@ class SolverOutput:
                 'step_dE_compression_J',
                 self.step_dE_compression_J,
                 'J',
-                'Per-call compression work from the structure re-solve',
+                'Enthalpy that the pressure change of the last mesh update adds at fixed entropy',
             )
             _scalar(
                 'step_dE_state_heat_J',
@@ -2070,6 +2070,7 @@ class EntropySolver:
     _call_bound = None
     _call_steps = 0
     _stable_line_logged = False
+    _solved_pressure_cmb: float | None = None
 
     # callable(t_nodes, Y_nodes, aux) -> ndarray (n, 7)
     _cvode_step_powers_batch: Callable[..., Any] | None = None
@@ -2458,6 +2459,7 @@ class EntropySolver:
         from aragog.mesh import Mesh
 
         mesh = Mesh(self.parameters)
+        self._check_gas_pressure(mesh)
         bc = BoundaryConditions(self.parameters, mesh)
 
         # Create a lightweight evaluator-like object
@@ -2491,6 +2493,7 @@ class EntropySolver:
         self._r_stag_flat = np.asarray(mesh.staggered.radii).ravel()
         self._P_stag_flat = P_stag
         self._P_basic_flat = P_basic
+        self._solved_pressure_cmb = mesh.eos.solved_pressure_cmb
 
         # CMB BC mode, set here from config so dSdt can dispatch before set_initial_entropy
         # is called. The five modes and their state layouts are in ``_dSdt_single``.
@@ -3146,7 +3149,7 @@ class EntropySolver:
                     f'and a finite rheological_transition_width above 0, got {loc} and {wid}'
                 )
             # A reset with the same inputs keeps the budget and its compiled functions.
-            p_cmb = float(self._P_basic_flat[0])
+            p_cmb = self.structure_pressure_cmb
             key = core_module_cache_key(params, r_cmb, p_cmb)
             if getattr(self, '_core_module_key', None) != key:
                 budget = build_core_module_budget(params, r_cmb=r_cmb, p_cmb_fallback=p_cmb)
@@ -3518,7 +3521,8 @@ class EntropySolver:
         """Reset for a new integration (PROTEUS coupling loop).
 
         Re-reads the EOS mesh file if eos_method=2, then rebuilds
-        the mesh, BCs, and entropy state. Matches Solver.reset().
+        the mesh, BCs, and entropy state. Matches Solver.reset(). After a
+        ``ValueError`` for a file or a pressure the solver keeps its last mesh.
         """
         logger.info('Resetting EntropySolver')
         # Pressure, entropy and cell masses of the old mesh give the compression enthalpy; its
@@ -3528,10 +3532,17 @@ class EntropySolver:
             self._xi_pre_resolve = self.staggered_mass_coordinates.copy()
         except (AttributeError, TypeError):
             self._xi_pre_resolve = None
-        if self.parameters.mesh.eos_method == 2 and self.parameters.mesh.eos_file:
-            read_structure_file(self.parameters.mesh)
-            _validate_eos_radius_range(self.parameters.mesh)
-        self._initialize_internals()
+        mesh = self.parameters.mesh
+        accepted, accepted_mesh = dict(vars(self)), dict(vars(mesh))
+        try:
+            if mesh.eos_method == 2 and mesh.eos_file:
+                read_structure_file(mesh)
+                _validate_eos_radius_range(mesh)
+            self._initialize_internals()
+        except ValueError:
+            vars(self).update(accepted)
+            vars(mesh).update(accepted_mesh)
+            raise
         self._last_compression_J = self._compute_compression_work(P_old, S_old, mass_old)
 
     def _snapshot_for_compression(self):
@@ -3582,6 +3593,38 @@ class EntropySolver:
         h_old = np.asarray(self.entropy_eos.specific_enthalpy(P_old, S_old)).ravel()
         h_new = np.asarray(self.entropy_eos.specific_enthalpy(P_new, S_old)).ravel()
         return float(np.sum(mass_old * (h_new - h_old)))
+
+    def _check_gas_pressure(self, mesh) -> None:
+        """Raise ``ValueError`` where ``mesh.gas_pressure_now`` is set and a node of ``mesh`` lies
+        above the end of an entropy table or a melting curve, and warn once where the mantle
+        cannot follow this pressure."""
+        settings, eos = self.parameters.mesh, self.entropy_eos
+        if settings.eos_method != 2 or settings.gas_pressure_now is None:
+            return
+        top = max(np.max(mesh.basic_pressure), np.max(mesh.staggered_pressure))
+        if eos is not None and top > eos.P_end:
+            raise ValueError(
+                f'{settings.eos_file} gives the mantle pressures up to {top:.6e} Pa, where the '
+                f'gas added {settings.gas_pressure_change:+.3e} Pa since its solve; the entropy '
+                f'tables and melting curves end at {eos.P_end:.6e} Pa'
+            )
+        if settings.eos_surface_pressure is None:
+            self._warn_once(
+                'gas_pressure',
+                f'{settings.eos_file} has no last line surface_pressure_Pa, so the mantle keeps '
+                'the pressures of the file and does not follow gas_pressure_now',
+            )
+
+    @property
+    def structure_pressure_cmb(self) -> float:
+        """Pressure at the core-mantle boundary at the last structure solve [Pa].
+
+        The core budget keeps it, with the core radius and the central pressure of the same
+        solve, while the mantle pressures follow ``mesh.gas_pressure_now``.
+        """
+        if self._solved_pressure_cmb is not None:
+            return self._solved_pressure_cmb
+        return float(self._P_basic_flat[0])
 
     @property
     def staggered_mass_coordinates(self) -> npt.NDArray:
