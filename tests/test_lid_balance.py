@@ -726,24 +726,40 @@ def test_structure_update_warns_where_the_lid_has_no_surface(column, caplog, ref
 
 @pytest.mark.smoke
 @needs_eos
-@pytest.mark.parametrize('case', ['failed call', 'fault of the state'])
-def test_structure_update_without_an_evaluation_is_not_a_change_of_0(
-    column, case, monkeypatch, caplog
-):
-    """After a failed call the end state is no start, and a fault of the right-hand side stops the
-    report and not the structure update: both give NaN for the live lid."""
+def test_a_fault_of_the_report_does_not_stop_the_structure_update(column, monkeypatch, caplog):
+    """A fault of the right-hand side in the report gives NaN and a warning, and the update goes
+    on: only a call can refuse the state."""
     s = _solved(column)
-    if case == 'failed call':
-        s._solution.status = -1
-    else:
-        fault = MLTDiffusivityError('kappa_h below 0')
-        monkeypatch.setattr(s, '_dSdt_single', Mock(side_effect=fault))
-    s.parameters.mesh.surface_pressure += 0.02 * s._P_stag_flat[-1]
+    fault = MLTDiffusivityError('kappa_h below 0')
+    monkeypatch.setattr(s, '_dSdt_single', Mock(side_effect=fault))
     pressure = s._P_stag_flat[-1]
+    s.parameters.mesh.surface_pressure += 0.02 * pressure
     s.reset()
     assert s._P_stag_flat[-1] == pytest.approx(1.02 * pressure, rel=1.0e-9)
     assert np.isnan(s.lid_structure_change).all()
-    assert ('kappa_h below 0' in caplog.text) == (case != 'failed call')
+    assert 'kappa_h below 0' in caplog.text
+
+
+@pytest.mark.smoke
+@pytest.mark.physics_invariant
+@needs_eos
+def test_structure_update_after_a_failed_call_reads_the_start_state(column):
+    """The end of a failed call is no start. The report reads the set start, as in a new solver."""
+    changes = []
+    for failed in (True, False):
+        s, y = _solved(column), _column(column, 0.5, 0.04)[1]
+        if failed:
+            s._solution.status = -1
+            s._solution.y[:-2] += 50.0
+        else:
+            s = _column(column, 0.5, 0.04)[0]
+        s.set_initial_lid(0.05, 1.25 * y[-1], cover=0.5)
+        s.set_initial_entropy(y[:-2])
+        s.parameters.mesh.surface_pressure += 0.02 * s._P_stag_flat[-1]
+        s.reset()
+        changes.append(s.lid_structure_change)
+    assert changes[0] == pytest.approx(changes[1], rel=1.0e-9)
+    assert changes[0][0] == pytest.approx(0.02, rel=1.0e-9)
 
 
 @pytest.mark.smoke

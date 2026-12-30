@@ -120,6 +120,24 @@ def test_previous_cover_selects_the_stable_surface_when_the_solver_restarts(
 
 
 @needs_eos
+@pytest.mark.physics_invariant
+def test_the_structure_report_reads_the_surface_of_the_saved_cover(monkeypatch):
+    """At a state with 2 stable covers the report takes the one that the next call starts from."""
+    s = _ramp(monkeypatch, 'radau', lambda u: 2)
+    y = s._S0.copy()
+    seen = []
+    for cover, side in ((0.0, -1), (1.0, 1)):
+        s.set_initial_lid(*y[-2:], cover=cover)
+        s.set_initial_entropy(y[:-2])
+        seen.append(s._lid_surface_state()[1:])
+        s._lid_side = side
+        s._dSdt_single(0.0, s._S0)
+        s._lid_side = 0
+        np.testing.assert_array_equal(seen[-1], [s._lid_last.surf.T_s, s._lid_last.rates.F_top])
+    assert seen[0][0] - seen[1][0] > 1.0e-3
+
+
+@needs_eos
 def test_a_start_without_a_stable_cover_is_refused(monkeypatch):
     """The call stops before the first step and keeps the start state."""
     from aragog.solver.lid_events import LidEvents

@@ -337,8 +337,31 @@ def test_a_lid_with_its_cell_is_stored_without_the_lid_option(eos):
     for cell in (None, (4.0e3, 5.0e14)):
         s.set_initial_lid(2.0, -1.0e9, cell=cell)
         assert s._lid_init == (2.0, -1.0e9) and s._S0.size == size
+
+
+@pytest.mark.parametrize('cell', [(4.0e3,), (4.0e3, 5.0e14, 1.0), (4.0e3, 0.0), (np.nan, 1.0)])
+def test_a_bad_cell_changes_no_part_of_the_stored_lid(eos, cell):
+    """The setter refuses a cell that is not a density and an area above 0 before it stores."""
+    s = _solver(eos)
+    s.set_initial_lid(1.0, -5.0e8, cover=0.25)
+    state = s._S0.copy()
     with pytest.raises(ValueError, match='density and area'):
-        s.set_initial_lid(2.0, -1.0e9, cell=(4.0e3, 0.0))
+        s.set_initial_lid(2.0, -1.0e9, cover=1.0, cell=cell)
+    assert (s._lid_init, s._lid_start_cover) == ((1.0, -5.0e8), 0.25)
+    np.testing.assert_array_equal(s._S0, state)
+
+
+@pytest.mark.parametrize('method', ['cvode', 'radau'])
+def test_a_call_of_length_0_without_the_solid_rheology_reports_its_cover(eos, method):
+    """The call has 1 state, or 2 equal ones: its cover is the largest and the last cover."""
+    s = _solver(eos, end=0.0)
+    s.parameters.energy.solver_method = method
+    s.set_initial_lid(2.0, -1.0e9, cover=0.0)
+    s.set_initial_entropy(3050.0)
+    s.solve()
+    out = s.get_state()
+    assert 0.0 <= out.lid_weight <= 1.0
+    assert out.lid_weight_max == s._solution.lid_cover == out.lid_weight
 
 
 def test_resume_after_a_hand_over_reports_the_given_time(eos):
