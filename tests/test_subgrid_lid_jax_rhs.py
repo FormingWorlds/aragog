@@ -630,15 +630,18 @@ def test_output_source_totals_with_a_live_lid_are_the_heating_of_the_residual(me
     np.testing.assert_allclose(out.F_heat_total * area, radio + tidal, rtol=1e-13)
 
 
-@pytest.mark.parametrize('method', ['radau', 'jax'])
+@pytest.mark.parametrize('method', ['radau', 'jax', 'jax, few steps'])
 def test_energy_integrals_of_a_live_lid_call_close_with_large_tidal_heat(monkeypatch, method):
     """The state heat of a call with a live lid equals the integrated surface, core and source
-    powers. The source powers are read from the output and do not repeat the residual formula. The
-    JAX path takes the short steps of a lid heat without its least absolute tolerance."""
+    powers. The source powers are read from the output and do not repeat the residual formula.
+    Without the least absolute tolerance of the lid heat the JAX path takes 16 steps. With it the
+    call takes 7, and the entropy of the cells, which has a tolerance of 1e-6, misses 1.2e-8 of
+    the heat."""
     from aragog.solver import entropy_solver as es
 
-    if method == 'jax':
-        monkeypatch.setattr(es, '_LID_HEAT_ATOL', 0.0)
+    if method != 'radau':
+        if method == 'jax':
+            monkeypatch.setattr(es, '_LID_HEAT_ATOL', 0.0)
         s = _jax_cvode_lid_solver(end=0.05, heating='tidal')
     else:
         s = _lid_solver(heating='tidal')
@@ -650,7 +653,8 @@ def test_energy_integrals_of_a_live_lid_call_close_with_large_tidal_heat(monkeyp
     assert s._solution.status == 0 and s._solution.y[-2, -1] > 0.0
     ei = s._solution.energy_integrals
     gap = ei['state_heat'] - (ei['F_int'] + ei['F_cmb'] + ei['Q_radio'] + ei['Q_tidal'])
-    assert abs(gap) <= CLOSURE_BOUND * abs(ei['Q_tidal'])
+    bound = 2.0e-8 if 'few' in method else CLOSURE_BOUND
+    assert abs(gap) <= bound * abs(ei['Q_tidal'])
 
 
 @pytest.mark.physics_invariant
@@ -668,6 +672,39 @@ def test_the_heat_of_a_thick_lid_closes_the_energy_of_a_call():
     assert abs(s._S0[-1]) * s._lid_area > 4000.0 * abs(ei['F_int'])
     assert abs(gap) < 1.0e-6 * abs(ei['F_int'])
     assert s._solution.cvode_nst < 20
+
+
+@pytest.mark.physics_invariant
+def test_the_heat_of_a_thick_lid_does_not_slow_the_newton_solve():
+    """A closed lid of 1 km with its surface at 500 K, for 1 yr at a tolerance of 1e-8.
+    The Newton limit of its heat change stays above the round-off of the heat, so the call takes
+    71 right-hand sides. Without the least tolerance it takes 1735."""
+    from tests.conftest import entropy_eos_copy
+    from tests.test_entropy_solver_bc_dispatch_smoke import EOS_DIR
+    from tests.test_lid_mush_base import _solver
+
+    eos, T_s, depth = entropy_eos_copy(EOS_DIR), 500.0, 1.0e3
+    kw = dict(outer=4, thin=True, lid_delta_on=0.02, surface_temperature=T_s)
+    base = _solver(eos, F_atm=1.95, **kw)._lid_T_sol
+    s = _solver(
+        eos,
+        F_atm=4.0 * (base - T_s) / depth,
+        open_lid_flux=0.0,
+        open_lid_conductance=0.0,
+        open_skin_conductance=200.0,
+        open_surface_slope=4.0 * 5.67e-8 * T_s**3,
+        **kw,
+    )
+    s.parameters.energy.solver_method = 'cvode'
+    s.parameters.energy.use_jax_jacobian = True
+    s.set_jax_cvode_factory(lambda scales, mode: _factory_rhs(s, s.jax_lid_params())[:2])
+    s.set_initial_lid(depth, depth * s._lid_hv.profile_heat(0.0, T_s, base), cover=1.0)
+    s.set_initial_entropy(s._lid_S_sol + 100.0)
+    s.parameters.solver.end_time = 1.0
+    s.parameters.solver.rtol = s.parameters.solver.atol = 1.0e-8
+    s.solve()
+    assert s._solution.status == 0 and s._solution.lid_cover > 0.999
+    assert s._solution.cvode_nfe < 200
 
 
 def _jax_cvode_lid_solver(end=1.0, heating=None):

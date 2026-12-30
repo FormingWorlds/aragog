@@ -219,7 +219,7 @@ def test_resume_validates_cover_before_changing_the_start(monkeypatch):
     s = _ramp(monkeypatch, 'radau', lambda u: 2)
 
     @settings(max_examples=100, deadline=None)
-    @given(st.one_of(st.floats(), st.sampled_from([None, True, False, '0', 0, 1, -1, 2])))
+    @given(st.one_of(st.floats(), st.sampled_from(['', True, False, '0', 0, 1, -1, 2])))
     @example(np.nan)
     @example(np.inf)
     @example(-np.inf)
@@ -368,6 +368,25 @@ def test_the_loss_of_a_thick_closed_lid_ends_the_call_with_the_lid_kept(monkeypa
 
 @needs_eos
 @pytest.mark.physics_invariant
+@pytest.mark.parametrize('cover', [None, 1.0, 0.0])
+def test_a_set_lid_without_a_cover_counts_as_closed(monkeypatch, cover):
+    """A lid of 10 km that a caller sets without its cover is a crust, so its loss ends the call.
+    Only a lid that the caller gives as open is a remnant from the start."""
+    s, _, _ = _hot_call(monkeypatch, 1.0e4, 300.0)
+    entropy, stored = s._solution.y[: s._n_stag, -1], s._solution.y[-2:, -1]
+    given = {} if cover is None else {'cover': cover}
+    s.set_initial_lid(*stored, **given)
+    s.set_initial_entropy(entropy)
+    if cover == 0.0:
+        s.solve()
+        assert s._solution.lid_lost == 0 and s._solution.lid_remnant_nodes > 0
+        return
+    with pytest.raises(es.LostLidError, match='a closed lid of 10000 m is lost'):
+        s.solve()
+
+
+@needs_eos
+@pytest.mark.physics_invariant
 @pytest.mark.parametrize('scale', [0.99, 1.01])
 def test_the_limit_of_a_lost_lid_is_5_kelvin_of_the_top_cell(monkeypatch, scale):
     """Two lids whose heat changes the real top cell by 4.95 and 5.05 K pass and end the call."""
@@ -385,7 +404,7 @@ def test_the_limit_of_a_lost_lid_is_5_kelvin_of_the_top_cell(monkeypatch, scale)
 @needs_eos
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('method', ['cvode', 'radau'])
-def test_a_call_of_length_zero_checks_the_heat_of_its_state(monkeypatch, method):
+def test_a_call_of_length_zero_checks_the_heat_of_its_state(monkeypatch, caplog, method):
     """A closed surface without a profile for the stored heat is refused before any step. Over
     strongly heated melt the same lid is a cold remnant, which the output counts."""
     s = _ramp(monkeypatch, method, lambda u: 2)
@@ -396,6 +415,11 @@ def test_a_call_of_length_zero_checks_the_heat_of_its_state(monkeypatch, method)
     with pytest.raises(RuntimeError, match='misses the stored heat -15000000 J/m²'):
         s.solve()
     monkeypatch.setattr(lid, 'mush_base_flux', lambda *args: 100.0 * F)
+    s.set_initial_lid(0.08, -1.5e7, cover=1.0)
+    s.set_initial_entropy(entropy)
+    s.solve()
+    assert s._solution.lid_lost == 1
+    assert 'a closed lid of 0.08 m is lost' in caplog.text and 'inf' not in caplog.text
     s.set_initial_lid(0.08, -1.5e7, cover=0.0)
     s.set_initial_entropy(entropy)
     s.solve()
