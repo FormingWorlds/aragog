@@ -3700,7 +3700,8 @@ class EntropySolver:
         ValueError
             For a time that is neither NaN nor finite and >= 0, a time with a live or cleared
             lid, an invalid cover, a ``cell`` that is not finite and above 0, or a lid other
-            than ``(0, 0)`` that is not finite with ``delta`` of at least ``LID_DELTA_FLOOR``.
+            than ``(0, 0)`` that is not finite with ``delta`` of at least ``LID_DELTA_FLOOR``,
+            less the slack ``_LID_CAP_SLACK``: an output at the floor can lie below it.
         """
         time_yr, delta_m, E = (_real_or_none(v) for v in (handover_time, delta, E_lid))
         weight = float(bool(delta_m)) if cover is None else _real_or_none(cover)
@@ -3721,9 +3722,10 @@ class EntropySolver:
             )
         if delta_m is None or E is None:
             raise ValueError(f'set_initial_lid needs numbers, got {delta!r}, {E_lid!r}')
+        floor = _lid.LID_DELTA_FLOOR * (1.0 - _LID_CAP_SLACK)
         if delta_m == 0.0 and E == 0.0:  # a lid handed over to the mesh
             self._lid_init = (0.0, 0.0)
-        elif not _lid.LID_DELTA_FLOOR <= delta_m < math.inf or not math.isfinite(E):
+        elif not floor <= delta_m < math.inf or not math.isfinite(E):
             raise ValueError(
                 f'set_initial_lid needs a finite delta > 0, at least {_lid.LID_DELTA_FLOOR:g} m, '
                 f'and a finite E_lid, got {delta}, {E_lid}'

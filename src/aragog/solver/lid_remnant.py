@@ -52,7 +52,7 @@ class RemnantLedger:
         """
         on = np.asarray(heat > 0.0, dtype=float)
         before = np.r_[self.cover, cover[:-1]]
-        for k in np.flatnonzero((on > 0.0) & (before > LOST_LID_COVER)):
+        for k in np.flatnonzero((on > 0.0) & ~(before <= LOST_LID_COVER)):
             self._lose(float(t[k]), y[:, k], float(heat[k]))
         self.cover = cover[-1]
         self.nodes += int(on.sum())
