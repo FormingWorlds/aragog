@@ -85,23 +85,34 @@ def _evaluation(heat, seed, side=0):
 
 @pytest.mark.physics_invariant
 def test_check_refuses_a_profile_without_the_stored_heat():
-    """The error names the state and the size of the miss."""
+    """The error names the state and the size of the miss, weighted by the cover."""
     from aragog.lid_balance import HEAT_RTOL, check_heat
 
-    ev = _evaluation(HEAT, 0.0)
+    ev = _evaluation(1.9 * HEAT, 1.0)
     check_heat(ev, HV)
     ev.E *= 1.0 + 0.5 * HEAT_RTOL
     check_heat(ev, HV)
     ev.E *= 1.0 + HEAT_RTOL
     with pytest.raises(RuntimeError, match=r'heat .*1\.5e-06.*thickness 130 m'):
         check_heat(ev, HV)
-    with pytest.raises(RuntimeError, match='misses the stored heat'):
-        check_heat(_evaluation(5.0 * HEAT, 0.0, side=-1), HV)  # at the bound of the shape
     ev.E = np.nan
     with pytest.raises(RuntimeError, match='misses the stored heat'):
         check_heat(ev, HV)
     ev.surface = None  # a prescribed surface has its own limits
     check_heat(ev, HV)
+
+
+@pytest.mark.physics_invariant
+def test_check_admits_the_cold_remnant_below_open_melt():
+    """No open profile holds this heat; without cover it carries no flux to the surface."""
+    from aragog.lid_balance import check_heat
+
+    ev = _evaluation(5.0 * HEAT, 0.0, side=-1)
+    assert ev.surf.clipped == -1 and ev.surface.w < 1.0e-9
+    check_heat(ev, HV)
+    ev.surface = ev.surface._replace(w=1.0e-3)
+    with pytest.raises(RuntimeError, match='misses the stored heat'):
+        check_heat(ev, HV)
 
 
 @pytest.mark.physics_invariant
@@ -133,7 +144,7 @@ def test_compiled_ledger_refuses_a_profile_without_the_stored_heat(monkeypatch, 
     else:
         surf = s._lid_last.surf
         got = s._lid_hv.profile_heat(surf.s + drift, surf.profile_top, base)
-        assert fault == pytest.approx(abs(got / (E / d) - 1.0), rel=1.0e-5)
+        assert fault == pytest.approx(0.4 * abs(got / (E / d) - 1.0), rel=1.0e-5)
 
 
 def _compiled(law, depths, heats, side, seed):

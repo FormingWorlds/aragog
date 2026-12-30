@@ -11,7 +11,7 @@ from aragog.surface_lid import LID_EXIST_WIDTH, LID_WEIGHT_FLOOR
 
 _N = 2.0 / (np.log(10.0) * LID_EXIST_WIDTH)
 _EPS = 64.0 * np.finfo(float).eps
-# Largest relative miss of the stored heat by the lid profile of an accepted state.
+# Largest relative miss of the stored heat by the lid profile of an accepted state, times cover.
 HEAT_RTOL = 1.0e-6
 
 
@@ -324,9 +324,13 @@ def flux_error(w, top, fluid, basal, enthalpy, rate, loss, covered, op, flux, xp
     )
 
 
-def heat_miss(profile, stored, xp=np):
-    """Relative miss of the stored heat by the lid profile, both per volume [J/m³]."""
-    return xp.abs(profile - stored) / xp.abs(stored)
+def heat_miss(profile, stored, w, xp=np):
+    """Relative miss of the stored heat by the lid profile, times the cover ``w``.
+
+    Both heats are per volume [J/m³]. A cold remnant below open melt has no profile of the family;
+    it carries no surface flux, and its heat stays in the lid energy.
+    """
+    return w * xp.abs(profile - stored) / xp.abs(stored)
 
 
 def check_heat(ev, hv):
@@ -342,17 +346,17 @@ def check_heat(ev, hv):
     Raises
     ------
     RuntimeError
-        When the relative miss is above ``HEAT_RTOL`` or not finite.
+        When the relative miss times the cover is above ``HEAT_RTOL`` or not finite.
     """
     if ev.surface is None:
         return
     from aragog.surface_lid import LID_DELTA_FLOOR
 
     profile = hv.profile_heat(ev.surf.s, ev.surf.profile_top, ev.T_b)
-    miss = heat_miss(profile, ev.E / max(ev.delta, LID_DELTA_FLOOR))
+    miss = heat_miss(profile, ev.E / max(ev.delta, LID_DELTA_FLOOR), ev.surface.w)
     if not miss <= HEAT_RTOL:
         raise RuntimeError(
-            f'The lid profile misses the stored heat {ev.E:.9g} J/m² by {miss:.2g} of it: '
+            f'The lid profile misses the stored heat {ev.E:.9g} J/m² by {miss:.2g} of it (times cover): '
             f'thickness {ev.delta:.9g} m, base {ev.T_b:.9g} K, cover {ev.surface.w:.9g}, '
             f'shape {ev.surf.s:.9g}'
         )
