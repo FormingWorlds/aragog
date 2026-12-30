@@ -610,3 +610,30 @@ def test_config_requires_the_temperature_only_for_a_positive_slope(slope):
             check_lid_surface(4, True, None, None, None, part)
     else:
         check_lid_surface(4, True, None, None, None, part)
+
+
+@pytest.mark.smoke
+@pytest.mark.physics_invariant
+@needs_eos
+@pytest.mark.parametrize('percent,level', [(1.01, 'WARNING'), (0.1, 'INFO'), (0.0, None)])
+def test_structure_update_reports_the_change_of_the_surface(column, caplog, percent, level):
+    """A higher pressure of the top cell raises the solidus at the lid base, and the ground
+    follows it. The report compares both structures under the same atmosphere."""
+    s, y = _column(column, 0.5, 0.04)
+    s.parameters.solver.end_time = 1.0e-6
+    s.set_initial_lid(*y[-2:], cover=0.5)
+    s.set_initial_entropy(y[:-2])
+    s.solve()
+    old, base = s._lid_ground(), s._lid_last.T_b
+    s.parameters.mesh.surface_pressure += 0.01 * percent * s._P_stag_flat[-1]
+    caplog.set_level('INFO', logger='fwl.aragog')
+    s.reset()
+    new = s._lid_ground()
+    lines = [r for r in caplog.records if 'the new structure changes' in r.getMessage()]
+    assert [r.levelname for r in lines] == [level] * (level is not None)
+    assert new[0] / old[0] - 1.0 == pytest.approx(0.01 * percent, rel=1.0e-9, abs=1.0e-15)
+    assert new[1] - old[1] == pytest.approx(s._lid_last.T_b - base, rel=0.05, abs=1.0e-12)
+    if percent:
+        assert new[1] > old[1]
+        want = f'{percent:+.3g} percent, the surface temperature by {new[1] - old[1]:+.3g} K'
+        assert want in lines[0].getMessage()
