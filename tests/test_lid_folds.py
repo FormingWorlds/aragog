@@ -428,6 +428,31 @@ def test_a_failed_call_hands_its_remnant_to_the_next_call(monkeypatch, method):
     assert s._solution.lid_lost == 0
 
 
+@needs_eos
+@pytest.mark.physics_invariant
+def test_a_cold_lid_that_opens_in_part_ends_the_call_with_its_own_error(monkeypatch):
+    """4.67 J/kg/K above the solidus the floor weight is 0.88, so an open surface keeps a cover of
+    0.12. A cold lid of 10 m opens to it, and no profile holds its heat there. The NumPy checks
+    and the batch of the JAX functions give the same error, and the solver keeps the start."""
+    from aragog.solver.energy_stream import EnergyQuadrature
+    from tests.test_subgrid_lid_jax_rhs import _factory_rhs
+
+    s = _remnant_beside_a_closed_lid(monkeypatch)
+    s.set_initial_entropy(s._lid_S_sol + 4.67)
+    start = s._S0.copy()
+    with pytest.raises(es.PartialLidError, match=r'misses the stored heat.* cover 0\.12'):
+        s.solve()
+    np.testing.assert_array_equal(s._S0, start)
+    pytest.importorskip('jax')
+    s._lid_side = -1
+    s._dSdt_single(0.0, start)
+    batch = _factory_rhs(s, s.jax_lid_params())[0].step_powers
+    monkeypatch.setattr(s, '_cvode_step_powers_batch', batch)
+    quad = EnergyQuadrature(s)
+    quad.add(np.array([0.0, 0.1]), np.stack((start, start), axis=1))
+    assert type(quad.errors['loop']) is es.PartialLidError
+
+
 def _hot_call(monkeypatch, depth, colder):
     """A call that starts with a closed lid and gets a basal flux of 3e4 W/m².
 

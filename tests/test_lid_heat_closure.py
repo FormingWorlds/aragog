@@ -313,6 +313,28 @@ def test_a_call_start_never_takes_the_jump_behind_a_fold(law, depth, heats, seed
 
 
 @pytest.mark.physics_invariant
+def test_check_names_a_cold_lid_that_opens_in_part():
+    """Above a cover of 0.001 a cold lid on the open side has its own error class. A cold closed
+    lid and a lid warmer than every profile have the general one."""
+    from aragog.lid_balance import LidFluxError, check_heat
+    from aragog.solver.entropy_solver import PartialLidError
+
+    cold = _evaluation(5.0 * HEAT, 0.0, side=-1)
+    warm = _evaluation(-0.1 * HEAT, 0.0, side=-1)
+    assert (cold.surf.clipped, warm.surf.clipped) == (-1, 1)
+    for ev, side, cover, error in (
+        (cold, -1, 0.0011, PartialLidError),
+        (cold, -1, 0.7, PartialLidError),
+        (cold, 1, 0.9999, LidFluxError),
+        (warm, -1, 0.0011, LidFluxError),
+    ):
+        ev.surface = ev.surface._replace(w=cover, side=side)
+        with pytest.raises(LidFluxError, match='misses the stored heat') as caught:
+            check_heat(ev, HV)
+        assert caught.type is error
+
+
+@pytest.mark.physics_invariant
 @pytest.mark.parametrize('seed', [0.0, 0.5, 1.0])
 @pytest.mark.parametrize(
     'law, depth, heat',
