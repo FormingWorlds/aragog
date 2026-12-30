@@ -458,10 +458,19 @@ class TestOpenTotalSolver:
     def test_the_right_hand_side_loses_the_energy_sum(self, eos):
         """Check full, partial and zero cover against an independent energy balance."""
         s, ref = _solvers(eos)
+        # a lid with a surface of 500 K has no profile below a partial cover, one of 1200 K has
         ws = [
-            instep._check_balance(s, _state(ref, gap))[2]
-            for gap in (10.0, 20.0, 40.0, 80.0, 120.0)
+            instep._check_balance(s, _state(ref, gap, T_s=T_s))[2]
+            for gap, T_s in (
+                (10.0, 500.0),
+                (20.0, 500.0),
+                (40.0, 1200.0),
+                (80.0, 500.0),
+                (120.0, 500.0),
+            )
         ]
+        s._dSdt_single(0.0, _state(ref, 40.0, T_s=1200.0))
+        assert s._lid_last.surf.clipped == 0 and s._lid_last.surface.margin > 0.0
         assert ws[0] == 1.0 and 1.0 - 1e-9 < ws[1] < 1.0
         assert 0.01 < ws[2] < 0.9 and 0.0 < ws[3] < 1e-6 and ws[4] == 0.0
 
