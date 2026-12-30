@@ -9,6 +9,7 @@ from hypothesis import strategies as st
 from scipy.optimize import brentq
 
 from aragog import surface_lid as sl
+from aragog.lid_balance import LidFluxError
 from aragog.solver.entropy_solver import _mantle_mass_fraction
 from tests.conftest import entropy_eos_copy
 from tests.test_entropy_solver_bc_dispatch_smoke import EOS_DIR, needs_eos
@@ -432,7 +433,6 @@ def test_batch_heat_failure_cannot_select_the_scalar_fallback():
     """A local heat error must reach the caller even when the scalar code can run."""
     from types import SimpleNamespace
 
-    from aragog.lid_balance import LidFluxError
     from aragog.solver.energy_stream import EnergyQuadrature
 
     def reject(t, y):
@@ -701,11 +701,30 @@ def test_structure_update_reports_a_change_of_the_flux_alone(column, monkeypatch
 @pytest.mark.smoke
 @pytest.mark.physics_invariant
 @needs_eos
+def test_structure_update_warns_where_the_lid_has_no_surface(column, caplog):
+    """A lid with more heat than every profile on the new structure has no surface: the report
+    is NaN with a warning, not 0, and the next call refuses the same start."""
+    s = _solved(column)
+    now = s._lid_surface_state()
+    s._solution.y[-1, -1] = 1.0e13
+    caplog.set_level('INFO', logger='fwl.aragog')
+    s._report_lid_move(now)
+    assert np.isnan(s.lid_structure_change).all()
+    (line,) = [r for r in caplog.records if 'no surface on the present' in r.getMessage()]
+    assert line.levelname == 'WARNING'
+    s.set_initial_entropy(s._solution.y[: s._n_stag, -1])
+    with pytest.raises(LidFluxError, match='misses the stored heat'):
+        s.solve()
+
+
+@pytest.mark.smoke
+@pytest.mark.physics_invariant
+@needs_eos
 @pytest.mark.parametrize('start', ['previous solution', 'set lid'])
 def test_structure_update_reports_the_start_of_the_next_call(column, start):
-    """The core surface rises by 5 percent of the mantle depth, so the entropy profile moves with its mass to other cells. The
-    report reads the state that the next call starts from, also for a set lid before any solve,
-    and it leaves the move of the entropy to that call."""
+    """The core surface rises by 5 percent of the mantle depth, so the entropy profile moves with
+    its mass to other cells. The report reads the state that the next call starts from, also for
+    a set lid before any solve, and it leaves the move of the entropy to that call."""
     if start == 'set lid':
         s, y = _column(column, 0.5, 0.04)
         s.set_initial_lid(*y[-2:], cover=0.5)
