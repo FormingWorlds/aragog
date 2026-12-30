@@ -10,6 +10,7 @@ from hypothesis import assume, example, given, settings
 from hypothesis import strategies as st
 from scipy.optimize import brentq
 
+from aragog import lid_balance
 from aragog import surface_lid as sl
 from aragog.lid_balance import LidFluxError
 from aragog.solver.entropy_solver import _mantle_mass_fraction
@@ -722,6 +723,50 @@ def test_structure_update_warns_where_the_lid_has_no_surface(column, caplog, ref
     s.set_initial_entropy(s._solution.y[: s._n_stag, -1])
     with pytest.raises(LidFluxError, match='misses the stored heat'):
         s.solve()
+
+
+@pytest.mark.smoke
+@pytest.mark.physics_invariant
+@needs_eos
+@pytest.mark.parametrize('fault', ['surface below 0 K', 'no stable cover'])
+def test_structure_update_reports_only_a_surface_that_a_call_accepts(
+    column, fault, monkeypatch, caplog
+):
+    """The report refuses what the next call refuses: a loss of 2e5 W/m2 needs a surface of -560 K
+    above a lid of 4 cm, and a lid beyond both folds has no stable cover."""
+    s = _solved(column)
+    if fault == 'surface below 0 K':
+        bc, base, d = s.parameters.boundary_conditions, s._lid_T_sol, s._solution.y[-2, -1]
+        bc.open_surface_slope, bc.outer_boundary_value = 0.0, 2.0e5
+        s._solution.y[-1, -1] = d * s._lid_hv.profile_heat(0.0, base - 5.0e4 * d, base)
+        words = 'No physical equilibrium'
+    else:
+        found = lid_balance.held_surface
+
+        def beyond(*args):
+            """The surface of either side with a margin below 0."""
+            surf, out = found(*args)
+            return surf, out._replace(margin=-1.0)
+
+        monkeypatch.setattr(lid_balance, 'held_surface', beyond)
+        words = 'No stable lid cover'
+    s.reset()
+    assert np.isnan(s.lid_structure_change).all()
+    assert words in caplog.text
+    s.set_initial_entropy(s._solution.y[: s._n_stag, -1])
+    with pytest.raises((RuntimeError, ValueError), match=words):
+        s.solve()
+
+
+@pytest.mark.smoke
+@needs_eos
+def test_structure_update_with_other_cells_reports_no_change(column, caplog):
+    """Another number of cells starts a new lid, so the update has no lid to compare."""
+    s = _solved(column)
+    s.parameters.mesh.number_of_nodes += 2
+    s.reset()
+    assert s.lid_structure_change == (0.0, 0.0)
+    assert 'no surface at' not in caplog.text
 
 
 @pytest.mark.smoke
