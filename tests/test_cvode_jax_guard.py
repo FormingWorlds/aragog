@@ -7,6 +7,7 @@ factory. A non-finite state changes the choice for one call.
 from __future__ import annotations
 
 import logging
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -14,8 +15,9 @@ from scipy.constants import Julian_year
 
 jax = pytest.importorskip('jax')
 
-from aragog.jax.phase import PhaseParams  # noqa: E402
+from aragog.jax.phase import PhaseParams, _held_lid  # noqa: E402
 from aragog.rheology import SolidRheologyParams  # noqa: E402
+from aragog.rheology_lid import LID_SHARED  # noqa: E402
 from aragog.solver import cvode_jax as cj  # noqa: E402
 from tests.test_cvode_jax_factory import _build_factory  # noqa: E402
 
@@ -42,6 +44,21 @@ def test_the_states_of_a_group_share_no_rate(mode, subcell, n):
     expected = {(i, j) for i in range(n) for j in range(n) if abs(i - j) <= reach}
     expected |= {(i, j) for i in (0, *core) for j in (*range(reach + 1), *top, *core)}
     assert entries == expected
+
+
+def test_the_held_lid_numbers_refuse_a_fixed_lid_base():
+    """With a fixed lid base the mask also follows from the heat flux of the whole profile, which
+    the held numbers leave out: a derivative at held numbers raises."""
+    profile = SimpleNamespace(melt_fraction=np.zeros(4), solidus_temperature=np.full(4, 1500.0))
+    state, T = dict.fromkeys(LID_SHARED, 1.0), np.linspace(2000.0, 300.0, 4)
+
+    def held(mode):
+        params = PhaseParams(rheology=SolidRheologyParams(enabled=True, lid_base_mode=mode))
+        return _held_lid(state, np.zeros(len(LID_SHARED)), T, profile, params)[0]
+
+    assert np.isfinite(held('rheological')['w_lid']).all()
+    with pytest.raises(ValueError, match='flux fraction'):
+        held('fixed')
 
 
 @pytest.mark.parametrize('n', [3, 4, 5, 6, 7, 8, 80, 320])
