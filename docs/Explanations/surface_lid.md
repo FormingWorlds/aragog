@@ -1,8 +1,10 @@
 # Surface lid
 
-How does Aragog follow a crust that starts much thinner than the top cell of the mesh and later grows through several cells? This crust sets how much heat the planet loses, and a coarse mesh alone gets that heat wrong.
+How does Aragog follow a crust that starts much thinner than the top cell of the mesh, its outermost layer, and later grows through several cells? This crust sets how much heat the planet loses, and a coarse mesh alone gets that heat wrong.
 
-**Short answer.** With `subgrid_lid = true`, Aragog carries the crust as a *lid* with 2 extra states: its thickness $\delta$ \[m\] and its energy per area $E_\mathrm{lid}$ \[J/m²\]. Its temperature profile comes from the textbook solution for a freezing lava layer, so it conducts the right heat from its first metres on. New crust forms at the base by the balance of the heat conducted up through the crust and the heat the melt delivers. With `lid_mush_base` the lid stays in the top cell, and the crust can grow past it: the whole crust is then the lid and the solid rock below it, and $\delta$ is the thickness of the lid alone.
+**Short answer.** With `subgrid_lid = true`, Aragog carries the crust as a *lid* with 2 extra states: its thickness $\delta$ \[m\] and its energy per area $E_\mathrm{lid}$ \[J/m²\]. The lid follows the textbook solution for a freezing lava layer, so it conducts the right heat from its first metres on. New crust forms at its base from the balance of the heat conducted up and the heat the melt delivers.
+
+**A crust past the top cell.** With `lid_mush_base` the lid stays in the top cell, and the crust can grow past it. The whole crust is then the lid and the solid rock below it, and $\delta$ is the thickness of the lid alone.
 
 ## Why the mesh alone cannot do it
 
@@ -152,7 +154,7 @@ The weight is $w = 1 - g\,(1 - w_\mathrm{s})$, with $g$ the floor weight of [the
 
 At $g = 0$ the lid therefore acts with weight 1 under any atmosphere, and its base takes the flux from below. Under a held surface the top cell then holds its entropy while the lid grows at its full rate; a lid that thins to its melt-back stop, under a held surface or under a prescribed flux below the flux from below, stays there and the top cell warms by the difference. The surface of the lid stays at least 1 K below $T_b$, because a profile without a temperature drop has no shape. Without `surface_temperature` the lid takes the flux value itself.
 
-The caller can also set `lid_surface_flux_cap`, the flux that the last atmosphere balance gave the lid. A lid that thins under a held surface conducts more heat than that balance took from it, so the planet would lose the excess in the call. Where the held surface would conduct more than the cap $C$, the lid surface carries $C$ at a warmer surface instead. With `lid_surface_flux_slope` $F'$ set as well, it carries $C + F' (T_s - T_\mathrm{held})$, the flux the atmosphere gives at the warmer surface to first order in $T_s$; $F' = 0$ is the cap alone. Below, $C$ stands for that flux. Its base does not take up $C$ at once: after a start transient of the profile, the thickness changes at about $(C - F_b) / (W(S_f) - H(T_s))$, the rate of a straight profile (0.97 to 1.00 of it in a measured melt-back call), with $H(T_s)$ the heat content per volume of the crust at its surface temperature, in the measure of $W$. This rate does not depend on the length of the call. The cap can also act while the lid grows: the held lid conducts $k f_s'(0) (T_b - T_s) / \delta$, and $f_s'(0)$ rises with the shape parameter $s$, so a profile whose $s$ rises within the call can conduct more than at its start. Below the cap the lid is the held state.
+The caller can also set `lid_surface_flux_cap`, the flux that the last atmosphere solve gave the lid. A lid that thins under a held surface conducts more heat than that solve took from it, so the planet would lose the excess in the call. Where the held surface would conduct more than the cap $C$, the lid surface carries $C$ at a warmer surface instead. With `lid_surface_flux_slope` $F'$ set as well, it carries $C + F' (T_s - T_\mathrm{held})$, the flux the atmosphere gives at the warmer surface to first order in $T_s$; $F' = 0$ is the cap alone. Below, $C$ stands for that flux. Its base does not take up $C$ at once: after a start transient of the profile, the thickness changes at about $(C - F_b) / (W(S_f) - H(T_s))$, the rate of a straight profile (0.97 to 1.00 of it in a measured melt-back call), with $H(T_s)$ the heat content per volume of the crust at its surface temperature, in the measure of $W$. This rate does not depend on the length of the call. The cap can also act while the lid grows: the held lid conducts $k f_s'(0) (T_b - T_s) / \delta$, and $f_s'(0)$ rises with the shape parameter $s$, so a profile whose $s$ rises within the call can conduct more than at its start. Below the cap the lid is the held state.
 
 For its next solve the atmosphere needs the conductance from the melt to its surface. The output `lid_conductance` gives $k f_s'(0) / \delta$, with the slope at least 0.1; PROTEUS blends it in parallel with its skin, capped at the skin conductance. With the mush base, on every outer boundary, the output `T_magma` is the melt temperature at the crust base where the lid acts: $w T_b + (1 - w) T_m$, with $T_m = \max(T_\mathrm{node}, T_b)$ and $T_\mathrm{node}$ the top basic node ([the open part within a call](#the-open-part-within-a-call), below). Outgassing reads this value, so it runs at the melt below a crust and takes no account of the crust as a barrier to gas.
 
@@ -160,63 +162,72 @@ For its next solve the atmosphere needs the conductance from the melt to its sur
 
 **Where this is checked.** [The lid surface under an atmosphere](../Validation/surface_lid.md#the-lid-surface-under-an-atmosphere) checks the Robin surface, and [the weight of the lid at its onset](../Validation/surface_lid.md#the-weight-of-the-lid-at-its-onset) checks the onset weight, both against closed forms on NumPy and JAX.
 
-### The open part within a call
+## The open part within a call
 
-How much heat does the surface lose while the melt under it cools and the crust closes over it?
+How much heat does the surface lose while the melt under it cools and the lid closes over it?
 
-**Short answer.** The crust and the open melt share one surface temperature $T_s$. The solver takes the $T_s$ at which the heat that reaches the surface equals the heat that the atmosphere takes.
+**Short answer.** The lid and the open melt share one surface temperature $T_s$. The solver takes the $T_s$ at which the heat that reaches the surface equals the heat that the atmosphere takes.
 
-A *call* is one `solve()` of the interior. The atmosphere is not solved again within a call. Its flux follows a straight line in $T_s$ through the last atmosphere solve.
+The *open part* is the fraction of the surface without a lid. A *call* is one `solve()` of the interior. The atmosphere is not solved again within a call. Its flux follows a straight line in $T_s$ through the last atmosphere solve.
+
+### The surface balance
 
 **What the atmosphere takes.** That solve gives the flux $F_\mathrm{atm}$ (W/m², per total area) at the surface temperature $T_\mathrm{ref}$ (K), the setting `surface_temperature`. The slope $F'$ (W/m²/K) is the extra flux per K of a warmer surface. At $T_s$ the planet loses
 
 $$F_\mathrm{net} = F_\mathrm{atm} + F' (T_s - T_\mathrm{ref}).$$
 
-**What reaches the surface.** The crust covers the fraction $w$ of the surface; this *cover* is the weight of the lid. The crust conducts $G_l (T_b - T_s)$ per lid area. $T_b$ is the temperature of the crust base and $G_l = k f_s'(0) / \delta$ the conductance of the crust. The open melt conducts $G (T_m - T_s)$ per open area through a skin of conductance $G$. Its temperature is $T_m = \max(T_\mathrm{node}, T_b)$, with $T_\mathrm{node}$ the top basic node. The surface stores no heat, so
+**What reaches the surface.** The lid covers the fraction $w$ of the surface. This *cover* is the weight of the lid. The lid conducts $G_l (T_b - T_s)$ per lid area. $T_b$ is the temperature of the lid base and $G_l = k f_s'(0) / \delta$ the conductance of the lid. The open melt conducts $G (T_m - T_s)$ per open area through a thin surface layer, the *skin*, of conductance $G$. The melt temperature is $T_m = \max(T_\mathrm{node}, T_b)$, with $T_\mathrm{node}$ the top basic node. The surface stores no heat, so
 
 $$F_\mathrm{atm} + F' (T_s - T_\mathrm{ref}) = w\, G_l (T_b - T_s) + (1 - w)\, G\, (T_m - T_s).$$
 
-The solver finds $T_s$ from this balance at every evaluation. The same balance holds before the first crust, at $w = 0$, and under a full crust, at $w = 1$.
+The solver finds $T_s$ from this balance at every evaluation. The same balance holds before the first lid, at $w = 0$, and under a closed lid, at $w = 1$.
 
 **The response to the melt.** At a fixed cover, a melt that is 1 K warmer adds $(1 - w)\, G_\mathrm{eff}$ to the loss, with
 
 $$G_\mathrm{eff}(w) = \frac{G F'}{F' + w G_l + (1 - w) G}.$$
 
-**Worked example.** Take $F' = 30$, $G = 200$ and $G_l = 2$ W/m²/K, $w = 0.7$, a crust base 75 K above $T_\mathrm{ref}$ and a melt 7.5 K above the crust base. The surface is in balance at $T_\mathrm{ref}$ for $F_\mathrm{atm}$ = 5055 W/m²: 105 W/m² through the crust and 4950 W/m² through the open melt. A melt 10 K warmer then adds 197 W/m², and the surface warms by 6.6 K.
+**Worked example.** Take $F' = 30$, $G = 200$ and $G_l = 2$ W/m²/K, $w = 0.7$, a lid base 75 K above $T_\mathrm{ref}$ and a melt 7.5 K above the lid base. The surface is in balance at $T_\mathrm{ref}$ for $F_\mathrm{atm}$ = 5055 W/m²: 105 W/m² through the lid and 4950 W/m² through the open melt. A melt 10 K warmer then adds 197 W/m², and the surface warms by 6.6 K.
 
-#### Two stable covers for one melt
+### Two stable covers for one melt
 
-The cover depends on $T_s$, because a colder surface allows a thicker steady crust. More cover lets less heat through, which cools the surface further. The same melt can therefore have 2 stable covers, one nearly open and one nearly closed. Within a call the solver keeps its cover until that one ends, at a *fold*, and then changes to the other. The thickness and the heat of the crust stay the same at this change. The log gives the time (yr), the cover before and the cover after.
+The cover depends on $T_s$, because a colder surface allows a thicker steady lid. More cover lets less heat through, which cools the surface further. The same melt can therefore have 2 stable covers, one nearly open and one nearly closed. Within a call the solver keeps its cover until that one ends, at a *fold*, and then changes to the other. The thickness and the heat of the lid stay the same at this change. The log gives the time (yr), the cover before and the cover after.
 
-At the start of a call the solver takes a stable cover first. If both are stable, it takes the one whose profile holds the stored heat, and then the one nearest to the saved cover. It writes both the new and the saved cover to the log.
+At the start of a call the solver ranks the possible covers in this order:
 
-#### A cold remnant
+1. a cover with a surface above 0 K;
+2. then a stable cover before an unstable one;
+3. then one whose profile holds the stored heat;
+4. then the one nearest to the saved cover.
 
-When a closed surface opens, a cold crust can remain below open melt. The surface is then warm, and no profile of the crust family holds so little heat below it. The cover is small, and the remnant relaxes towards the thickness `lid_delta_lo` with a time constant of 317 years (10¹⁰ s). Its heat stays in the energy of the lid.
+It writes both the new and the saved cover to the log.
+
+### A cold remnant
+
+When a closed surface opens, a cold lid can remain below open melt. The surface is then warm, and no profile of the lid family holds so little heat below it. The cover is small, and the remnant relaxes towards the thickness `lid_delta_lo` with a time constant of 317 years (10¹⁰ s). Its heat stays in the energy of the lid.
 
 The solver accepts such a remnant up to a cover of 0.001. There it has about 6 × 10⁻⁷ of the conductance of the surface, for a skin of 200 W/m²/K and a remnant of 0.113 W/m²/K.
 
-#### A thick crust that is lost
+### A thick crust that is lost
 
-A thick closed crust must not disappear as a remnant. If the cover was above 0.5 at the state before the remnant, the solver compares the cold heat $q$ \[J/m²\] outside the profile with the heat capacity of the top cell:
+A thick closed lid must not disappear as a remnant. If the cover was above 0.5 at the state before the remnant, the solver compares the heat $q$ \[J/m²\] that is missing below the profile with the heat capacity of the top cell:
 
 $$\Delta T = \frac{q\,A}{m_\mathrm{top}\,c_P},$$
 
 with $A$ \[m²\] the surface area, $m_\mathrm{top}$ \[kg\] the mass of the top cell and $c_P$ \[J/kg/K\] its heat capacity without the heat of melting.
 
-- Above 5 K the call stops with an error, and the solver keeps the state from before the call, with its crust. The message names the thickness, the heat, $\Delta T$, the width of the cell, the surface temperature and the net loss.
-- Up to 5 K the call goes on. The solver counts the crust, adds its heat to a sum and writes a line to the log.
+- Above 5 K the call stops with a `LostLidError`, and the solver keeps the state from before the call, with its lid.
+- Up to 5 K the call goes on. The solver counts the lost lid in `lid_lost`, adds its heat to `lid_lost_heat` and writes a line to the log.
 
-In a top cell of 89 km, a crust of 4 m whose surface is 200 K colder than its base gives 0.004 K, and a crust of 10 km that is 300 K colder gives 17 K. A thinner cell gives a larger change in proportion.
+In a top cell of 89 km, a lid of 4 m whose surface is 200 K colder than its base gives 0.004 K. A lid of 10 km that is 300 K colder gives 17 K. A thinner cell gives a larger change in proportion.
 
-#### Limits of the open part
+### Limits of the open part
 
 - $f_s'(0)$ in $G_l$ is at least 0.1, and $G_l$ is at most $G$.
-- The 4 settings `open_lid_flux`, `open_surface_slope` ($F'$), `open_skin_conductance` ($G$) and `open_lid_conductance` are set together or not at all; [configuration](../How-to/configuration.md#boundary_conditions) gives the ranges and what is refused. The solver takes the flux and the conductance of the crust from its thickness and heat, so it checks only the range of the first and the last setting.
+- The 4 open-part settings are set together or not at all. [Configuration](../How-to/configuration.md#boundary_conditions) gives their names, their ranges, what is refused and which of them the solver does not use.
 - With none set, the open part carries $1 - w$ times the flux value. With $F' = 0$ the planet loses $F_\mathrm{atm}$ through the whole call.
-- The line is exact at $T_\mathrm{ref}$ only. Where the crust closes within a call, the surface can cool by hundreds of K, and the line then gives too small a loss. A shorter call, with a new atmosphere solve after it, removes this error.
-- A call stops with an error where no profile holds the stored heat, except for a cold remnant at a cover up to 0.001. A crust warmer than every profile is refused at any cover.
-- No profile describes a crust that is heated from above and much colder inside than at its surface. A closed crust therefore stops the call when the atmosphere warms its surface strongly between 2 calls: crusts of 10 and 100 m with a straight profile pass from a surface of 500 K to 700 K, and stop from 500 K to 1100 K or from 1200 K to 1380 K.
+- The line is exact at $T_\mathrm{ref}$ only. Where the lid closes within a call, the surface can cool by hundreds of K, and the line then gives too small a loss. A shorter call, with a new atmosphere solve after it, removes this error.
+- A call stops with an error where no profile holds the stored heat, except for a cold remnant at a cover up to 0.001. A lid warmer than every profile is refused at any cover.
+- No profile describes a lid that is heated from above and much colder inside than at its surface. A closed lid therefore stops the call when the atmosphere warms its surface strongly between 2 calls. Lids of 10 and 100 m with a straight profile pass from a surface of 500 K to 700 K. They stop from 500 K to 1100 K or from 1200 K to 1380 K.
 - The cover is chosen again at each call start. Where 2 covers are stable, a run with other call lengths can take the other one.
 
 The [solver reference](../Reference/api/aragog.solver.md#outputs-of-the-open-part) lists the outputs of the open part.
@@ -302,7 +313,13 @@ The settings of the lid, with their defaults and the values the solver refuses, 
 
 ## Restarting a run
 
-A new solver takes the lid from `set_initial_lid(out.lid_delta, out.lid_E, cover=out.lid_weight)`, with `out` the output of the run before, in either order with `set_initial_entropy`. The thickness and the energy are the last 2 entries of the solver state. The cover matters only with the [open part of the surface](#two-stable-covers-for-one-melt): where 2 stable covers hold the heat of the lid, the solver takes the one nearest to it. Without it, a new solver starts the phantom lid, so a run that resumes must pass its lid on. A lid that has handed over resumes with `set_initial_lid(0.0, 0.0, handover_time=t)`, where `t` is the hand-over time in years; without the time, `lid_handover_time` in the output is NaN. With `lid_mush_base` such a state goes on without a lid, and one warning says so: its surface flux can be several times too low until the crust is thicker than the top cell. Start such a run again from the beginning if the flux of that time matters.
+A run resumes by passing its lid to the new solver. For a live lid, call `set_initial_lid(out.lid_delta, out.lid_E, cover=out.lid_weight)`, with `out` the output of the run before. The order of this call and `set_initial_entropy` does not matter. Without this call a new solver starts the phantom lid, so a run that resumes must pass its lid on. The thickness and the energy are the last 2 entries of the solver state.
+
+The cover has 2 uses with the [open part of the surface](#the-open-part-within-a-call). Where 2 stable covers hold the heat of the lid, the solver takes the one nearest to the cover that you pass. A lid with a cover above 0.5 is also checked for the [loss of a thick crust](#a-thick-crust-that-is-lost). A live lid passed without a cover counts as closed.
+
+A lid thinner than 10⁻⁵ m is refused. If the new top cell has another density or surface area than the cell that the lid was stored for, pass the old values as `cell=(density, area)`, in kg/m³ and m². The lid then keeps its mass and its heat, as at [a structure update](#a-structure-update).
+
+For a lid that has handed over, call `set_initial_lid(0.0, 0.0, handover_time=t)` instead, without `cover`. Here `t` is the hand-over time in years. Without the time, `lid_handover_time` in the output is NaN. With `lid_mush_base` such a state goes on without a lid, and one warning says so. Its surface flux can be several times too low until the crust is thicker than the top cell. Start such a run again from the beginning if the flux of that time matters.
 
 A lid set after `set_initial_entropy` is written into that start and checked when the solve starts, with the solver left as it was if the lid is refused.
 
@@ -318,7 +335,12 @@ $$\delta' = \delta\,\frac{\rho A}{\rho' A'}, \qquad E_\mathrm{lid}' = E_\mathrm{
 
 Its heat per kilogram, and so its mean temperature, stays the same. A lid that kept its thickness would not do this: the heat $E_\mathrm{lid}$ counts from the solidus and is negative in a cold crust, so the same heat in more rock means a warmer crust.
 
-The lid gets thinner in a denser cell, so it conducts more. In a coupled run of a planet of 0.7 Earth masses, not stored in the repository, the top cell became 4.7 % denser at one update. With the rule the mean lid temperature changes by at most 0.2 K, because the pressure of the cell, and with it the solidus, also changes a little. With a fixed thickness it would rise by 25 K. At the same surface flux the surface is 13.5 K warmer after this update.
+The lid gets thinner in a denser cell, so it conducts more. In a coupled run of a planet of 0.7 Earth masses, not stored in the repository, the top cell became 4.7 % denser at one update. With the rule of this section:
+
+- the mean lid temperature changes by at most 0.2 K, because the pressure of the cell, and with it the solidus, also changes a little;
+- at the same surface flux, the surface is 13.5 K warmer after the update.
+
+With a fixed thickness instead, the mean lid temperature would rise by 25 K.
 
 A denser cell does not make a lid thinner than the melt-back stop `lid_delta_lo`, so the phantom lid stays there. A lid from `set_initial_lid` moves in the same way at the next `reset`, so its values must belong to the structure in use when it is set.
 

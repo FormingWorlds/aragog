@@ -2,7 +2,7 @@
 
 ## What this page checks
 
-This page checks the sub-grid surface lid, `subgrid_lid = true`. The lid is a conductive crust that starts thinner than the top cell of the mesh. Aragog carries it as 2 extra states, its thickness and its energy per area. We run it where the right answer is known from a textbook solution, from a run on a much finer mesh, or from a separate model of the crust. If the lid were wrong, the crust would grow at the wrong rate and the planet would lose the wrong amount of heat. Each case below says why the check exists, what it tests, how we know the right answer and why it matters, then shows a plot and the test details.
+This page checks the sub-grid surface lid, `subgrid_lid = true`. The lid is a conductive crust that starts thinner than the top cell of the mesh. Aragog carries it as 2 extra states, its thickness and its energy per area. We run it where the right answer is known from a textbook solution, a much finer mesh or a separate model of the crust, and check that the lid gives that answer. If the lid were wrong, the crust would grow at the wrong rate and the planet would lose the wrong amount of heat. Each case below says why the check exists, what it tests, how we know the right answer and why it matters, then shows a plot and the test details.
 
 ??? info "Which functions and material properties the cases use"
     - The first three cases drive the lid functions of `aragog.surface_lid` through time, outside the solver. The growth law, the profile family and the rates are the ones the solver calls. Their material properties are constant: thermal conductivity $k$ = 4 W/m/K, density $\rho$ = 3000 kg/m³ and heat capacity $c_p$ = 1200 J/kg/K, so the thermal diffusivity is $\kappa = k / (\rho c_p)$ = 1.11 × 10⁻⁶ m²/s. The base of the lid is at $T_b$ = 1400 K.
@@ -486,13 +486,13 @@ From 10⁶ years, the first stored state, to the last stored state with the lid 
 
 **Why this check exists.** The crust and the open melt beside it share one surface temperature, and the atmosphere is not solved again within a call. If the code formed the loss of this surface wrongly, the planet would lose a different energy than the atmosphere took.
 
-**What it tests.** The *open part* is the fraction $1 - w$ of the surface without a crust, with $w$ the cover of the crust. The loss per total area is $F_\mathrm{net} = F_\mathrm{atm} + F' (T_s - T_\mathrm{ref})$ ([explanation](../Explanations/surface_lid.md#the-open-part-within-a-call)). $F_\mathrm{atm}$ is the flux of the atmosphere call at the surface temperature $T_\mathrm{ref}$, and $F'$ its slope. $T_s$ is the surface temperature at which the crust and the open melt deliver this loss. The crust has the conductance $G_l$, the open skin the conductance $G$. The test calls the surface law of the solver with these inputs:
+**What it tests.** The *open part* is the fraction $1 - w$ of the surface without a crust, with $w$ the cover of the crust. The loss per total area is $F_\mathrm{net} = F_\mathrm{atm} + F' (T_s - T_\mathrm{ref})$ ([explanation](../Explanations/surface_lid.md#the-open-part-within-a-call)). $F_\mathrm{atm}$ is the flux of the last atmosphere solve at the surface temperature $T_\mathrm{ref}$, and $F'$ its slope. $T_s$ is the surface temperature at which the crust and the open melt deliver this loss. The crust has the conductance $G_l$, the open skin the conductance $G$. The test calls the surface law of the solver with these inputs:
 
 - $F_\mathrm{atm} = -200$ W/m² (heat flowing in);
 - $F'$ = 30, $G$ = 200 and $G_l$ = 2 W/m²/K;
 - a crust base 75 K above $T_\mathrm{ref}$ and a melt $\Delta T_m$ = 7.5 K above the crust base.
 
-At 11 weights from 0 to 1 it checks 2 things:
+At 11 covers from 0 to 1 it checks 2 things:
 
 - the loss equals the loss of the call balance;
 - the slope of the loss with $\Delta T_m$, from a central difference with a step of 0.001 K, equals the slope of the call balance.
@@ -501,7 +501,7 @@ A second test runs the full solver on the test tables. It moves the top node fro
 
 **How we know the right answer.** The call balance is the heat balance of the shared surface. It has 2 unknowns, the rise of the surface temperature above $T_\mathrm{ref}$ and the loss, and 2 linear equations: what the atmosphere takes, and what the crust and the skin deliver. The test writes them out apart from the code and solves the 2 by 2 system with NumPy.
 
-**Why it matters.** The loss sets the heat that leaves the planet through its surface in a call, so a caller that keeps the energy budget of a run takes that heat from it. The caller sets $F_\mathrm{atm}$, $T_\mathrm{ref}$, $F'$ and $G$ from its own atmosphere balance.
+**Why it matters.** The loss sets the heat that leaves the planet through its surface in a call. The program that calls `solve()` uses this heat in the energy budget of the run. It also sets $F_\mathrm{atm}$, $T_\mathrm{ref}$, $F'$ and $G$ from its own atmosphere solve.
 
 ![Surface loss and its slope with the melt temperature against the lid weight: the code on the call balance, with 2 wrong forms dashed](../assets/validation/surface_lid_open_part_in_step.svg#only-light){ width="90%" }
 ![Surface loss and its slope with the melt temperature against the lid weight: the code on the call balance, with 2 wrong forms dashed](../assets/validation/surface_lid_open_part_in_step_dark.svg#only-dark){ width="90%" }
@@ -513,7 +513,7 @@ A second test runs the full solver on the test tables. It moves the top node fro
 ??? info "Test details"
     - Reference: the linear call balance of the shared surface (2 by 2 solve), for the loss and for its slope. Second test: the same balance, solved in the test for each state of the solver.
     - Tolerance: loss absolute $10^{-12}\,|F_\mathrm{atm}|$ ($2 \times 10^{-10}$ W/m²); slope relative $10^{-6}$ (absolute $10^{-9}$ W/m²/K at $w = 1$). Second test: surface temperature absolute $10^{-10}$ K, loss relative $10^{-12}$, fluxes of the crust and of the open part relative $10^{-9}$; JAX top-cell rate against NumPy to relative $10^{-9}$.
-    - Discrimination: the test fails if the open part carries $1 - w$ times the start flux, if its response is taken at a fixed cover of 0.7, if $w G_l$ is missing from the balance, or if the factor $1 - w$ is missing. At each weight in (0, 1) other than 0.7, a response at the fixed weight 0.7 misses the loss by 27 to 250 W/m² and the slope by 22 to 130 %. Without $w G_l$ in the balance the loss misses by 0.10 to 40 W/m² (weights in (0, 1)); without the factor $1 - w$, by 21 to 1406 W/m² (weights above 0). The second test fails if the response uses the top node where it lies below the crust base.
+    - Discrimination: the test fails if the open part carries $1 - w$ times the start flux, if its response is taken at a fixed cover of 0.7, if $w G_l$ is missing from the balance, or if the factor $1 - w$ is missing. At each cover in (0, 1) other than 0.7, a response at the fixed cover 0.7 misses the loss by 27 to 250 W/m² and the slope by 22 to 130 %. Without $w G_l$ in the balance the loss misses by 0.10 to 40 W/m² (covers in (0, 1)); without the factor $1 - w$, by 21 to 1406 W/m² (covers above 0). The second test fails if the response uses the top node where it lies below the crust base.
     - Test id: `tests/test_lid_open_total.py::test_the_open_part_follows_the_call_balance`; second test `tests/test_lid_open_flux_instep.py::test_the_open_part_follows_the_open_node_across_the_lid_base`
     - Command: `pytest tests/test_lid_open_total.py -k follows_the_call_balance` (add `--validation-plots` to write the plot pair); `pytest tests/test_lid_open_flux_instep.py -k across_the_lid_base` (needs the test tables)
 
@@ -522,7 +522,7 @@ A second test runs the full solver on the test tables. It moves the top node fro
 **Why this section exists.** The cases above compare the lid with a fine mesh for a solid shell with a fixed lid base, for a shell freezing from the mush without the solid rheology, and for a molten shell with the solid rheology and `lid_mush_base`. For a molten shell without the solid rheology they compare only the hand-over and the coarse mesh after it. These configurations have no comparison with a fine mesh:
 
 - a molten shell with the solid rheology on and without `lid_mush_base`, described below;
-- the `'lid'` closure in any start: the section above measures only its sensitivity;
+- the `'lid'` closure in any start: [the mesh and floor study](#the-lid-base-at-the-melt-temperature-mesh-and-floor) measures only its sensitivity;
 - a mush start with the solid rheology on and without `lid_mush_base`;
 - a solid shell whose lid base is not a fixed temperature at the start temperature;
 - the lid on the tables under a fixed surface temperature: a test shows only that it runs, keeps its surface at the boundary temperature and closes its energy ledger;
@@ -531,18 +531,23 @@ A second test runs the full solver on the test tables. It moves the top node fro
 
 **What we know about the molten shell with the solid rheology and without `lid_mush_base`.** The lid base lies at the rheological temperature, at or below the solidus. The lid never hands over with the `'local'` closure, and with the `'lid'` closure it does not hand over in this case either. A run of the same shell on 4000 nodes (cells of 6.25 m) without the lid used all of its 8 GB of memory before its first output at 100 years. The run on 4000 nodes without the solid rheology stopped the same way. So this page makes no claim on the error of the lid in it.
 
-**Why it matters.** For a molten start with the solid rheology use `lid_mush_base`, which the first of its cases above compares with a resolved crust.
+**Why it matters.** For a molten start with the solid rheology use `lid_mush_base`. [A crust that grows past the top cell](#a-crust-that-grows-past-the-top-cell) compares that setting with a resolved crust.
 
 **The pressure of the lid base.** The lid takes its base temperature, heat content and density at the pressure of the top-cell centre. On a coarse mesh the solidus at the top-cell centre lies above the solidus at the lid base. The runs with cells of 10 and 58 km include this error, but do not separate it from the others, so its size is not known (see [Settings and limits](../Explanations/surface_lid.md#settings-and-limits)).
 
 **No buoyancy.** The lid has no buoyancy test: it stays at the surface until the hand-over, whatever the density contrast with the fluid below (see [Settings and limits](../Explanations/surface_lid.md#settings-and-limits)).
 
-**The surface flux at a structure update.** A new structure moves the solidus at the crust base with the pressure of the top cell. The heat of the crust is kept, but its surface flux is not. No test limits this change; the log and `EntropySolver.lid_structure_change` give it at each update (see [A structure update](../Explanations/surface_lid.md#a-structure-update)). The sizes below come from coupled runs that are not stored in the repository, so no test repeats them:
+**The surface flux at a structure update.** A new structure moves the solidus at the crust base with the pressure of the top cell. The heat of the crust is kept, but its surface flux is not. No test limits this change. The log and `EntropySolver.lid_structure_change` give it at each update (see [A structure update](../Explanations/surface_lid.md#a-structure-update)). The sizes below come from coupled runs that are not stored in the repository, so no test repeats them.
+
+What a change of pressure does:
+
+- Planet of 1 Earth mass, 7 updates of 2 coupled runs: the pressure changed by at most 0.13 %. At an equal atmosphere the surface temperature moved by at most 0.11 K and the surface flux by at most 0.08 %.
+- A pressure change of 1 %, set by hand on 2 crusts that cover the whole surface, moves the surface temperature by 0.8 K and the flux by 1.2 to 1.3 %.
+
+What the rule for the mass and the heat of the lid does at larger density changes:
 
 - Planet of 0.7 Earth masses: the top cell became denser by 4.7, 0.9 and 0.6 % at 3 updates with a live lid. With the rule the mean lid temperature changes by at most 0.2 K per update; with a fixed thickness it would rise by 25, 5 and 4 K. At the same surface flux the surface is 13.5 K warmer after the first update and at most 1.3 K warmer after the other two.
 - Planet of 0.1 Earth masses, first update after the start: the top cell becomes 38 % denser while the lid is 9 cm thick. The mean lid temperature changes by 0.03 K with the rule; with a fixed thickness it rises by 51 K.
-- 7 updates of 2 coupled runs: the pressure changed by at most 0.13 %. At an equal atmosphere the surface temperature moved by at most 0.11 K and the surface flux by at most 0.08 %.
-- A pressure change of 1 %, set by hand on 2 crusts that cover the whole surface, moves the surface temperature by 0.8 K and the flux by 1.2 to 1.3 %.
 
 **Two more limits.** The lid runs with the grey-body surface (`outer_boundary_condition = 1`), a fixed surface temperature (`5`), or with `lid_mush_base` a prescribed flux (`4`); another outer boundary stops at setup with an error. It needs one of 2 setups: the entropy EOS tables, or constant properties with `entropy_eos=None`, the solid rheology, the `'lid'` closure and `core_bc = 'quasi_steady'`. Any other setup stops with an error, and so do `core_bc = 'gradient'` and `'bower2018'` with either setup.
 

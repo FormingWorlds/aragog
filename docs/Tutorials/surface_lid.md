@@ -1,6 +1,6 @@
 # A crust on the magma ocean
 
-In this tutorial you switch on the sub-grid surface lid, run a short cooling step of a mantle whose top cell has started to freeze, and read the crust from the solver output. Without the lid a coarse mesh gets the heat loss of a freezing surface wrong, as step 2 shows. You then follow the crust for a few years and see it thicken as the square root of time.
+A coarse mesh gets the heat loss of a freezing surface wrong, and the sub-grid surface lid corrects this. In this tutorial you switch on the lid and run a short cooling step of a mantle whose top cell has started to freeze. You read the crust from the solver output and compare the run with one without the lid. You then follow the crust for a few years and see it thicken as the square root of time.
 
 ## What you will learn
 
@@ -215,9 +215,9 @@ With a prescribed flux, `outer_boundary_condition = 4`, the boundary value is th
 
 - `open_surface_slope`, $F'$ (W/m²/K): the extra atmosphere flux per K of surface warming.
 - `open_skin_conductance`, $G$ (W/m²/K): the conduction from the melt to the open surface.
-- `open_lid_flux` (W/m²) and `open_lid_conductance` (W/m²/K): the flux and the conductance of the crust in the last atmosphere balance. The solver takes both from the state of the crust and does not use these values, so 0 is a valid choice.
+- `open_lid_flux` (W/m²) and `open_lid_conductance` (W/m²/K): the flux and the conductance of the crust in the last atmosphere solve. The solver takes both from the state of the crust and does not use these values, so 0 is a valid choice.
 
-The planet then loses $F_\mathrm{atm} + F' (T_s - T_\mathrm{ref})$. $T_s$ (K) is the surface temperature that the crust and the open melt share, and $T_\mathrm{ref}$ (K) is its value in the last atmosphere balance, the setting `surface_temperature`.
+The planet then loses $F_\mathrm{atm} + F' (T_s - T_\mathrm{ref})$. $T_s$ (K) is the surface temperature that the crust and the open melt share, and $T_\mathrm{ref}$ (K) is its value in the last atmosphere solve, the setting `surface_temperature`.
 
 These settings need `lid_mush_base = true`, and with it the solid rheology. `run_open` turns the configuration of step 1 into a shell 25 km thick and starts it just above the solidus, at 559.5 J/kg/K. The atmosphere of this example is empty: the surface radiates as a black body, $\sigma T_s^4$, with $\sigma$ the Stefan-Boltzmann constant. Its slope is $F' = 4 \sigma T_s^3$. The start must be in balance, as after an atmosphere solve:
 
@@ -285,7 +285,7 @@ t = 0.3 yr: melt 1446.7 K, surface 843.9 K, lid weight 0.930
 
 What to look at. After 0.1 years the melt has cooled by 3.3 K and the surface by 1.5 K, so the planet loses about 0.4 kW/m² less than at the start. The line through the start (`tangent` in the output) and the black surface agree there to 0.01 kW/m². Without the 4 settings the loss does not see the melt and falls by only 0.05 kW/m².
 
-After 0.3 years the crust covers 93 % of the surface, which has cooled to 844 K. The loss still lies on the line, but a black surface at 844 K loses 28.76 kW/m², 2.7 times the 10.49 kW/m² of the line. The line is good near its start only. A run that closes its crust needs shorter calls, with a new atmosphere balance after each one.
+After 0.3 years the crust covers 93 % of the surface, which has cooled to 844 K. The loss still lies on the line, but a black surface at 844 K loses 28.76 kW/m², 2.7 times the 10.49 kW/m² of the line. The line is good near its start only. A run that closes its crust needs shorter calls, with a new atmosphere solve after each one.
 
 ## 6. A crust thicker than the top cell
 
