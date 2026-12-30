@@ -2202,7 +2202,8 @@ class EntropySolver:
             ss[n_s + len(slots) :] = self._T_ref  # shell temperatures of a stratified core
         offset = np.zeros(len(self._S0))
         if self._core_bc == 'core_module':  # the temperatures are integrated as their change
-            offset[n_s + 1 :] = self._S0[n_s + 1 :]
+            stop = offset.size - self._n_lid
+            offset[n_s + 1 : stop] = self._S0[n_s + 1 : stop]
         if self._n_lid:
             ss[-2] = self._lid_h_top
             ss[-1] = _LID_E_DENSITY_SCALE * self._T_ref * self._lid_h_top
