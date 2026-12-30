@@ -3733,7 +3733,7 @@ class EntropySolver:
                 'set_initial_lid takes a hand-over time only for a handed-over lid'
             )
         elif cell is not None and not (
-            len(cell) == 2 and all(0.0 < v < math.inf for v in cell)
+            len(cell) == 2 and all(0.0 < (_real_or_none(v) or 0.0) < math.inf for v in cell)
         ):
             raise ValueError(
                 f'set_initial_lid needs a density and area of the top cell above 0, got {cell}'
@@ -3823,6 +3823,9 @@ class EntropySolver:
             y[:n] = self._remap_entropy_to_current_mesh(y[:n])
             self._dSdt_single(t, self._lid_fit_start(t, y))
             last = self._lid_last
+            if last.surface is not None and not last.surface.margin > 0.0:
+                raise ValueError('No stable lid cover at the start of the call')
+            _balance.check_flux(last, self._outer_bc_value)
             _balance.check_heat(last, self._lid_hv)
         except (ValueError, RuntimeError) as error:  # the next call refuses this start
             logger.warning(
@@ -3850,13 +3853,12 @@ class EntropySolver:
             :meth:`_lid_surface_state` on the old structure.
         """
         self.lid_structure_change = (0.0, 0.0)
-        if before is None:
+        refused = before is not None and np.isnan(before[0])
+        after = before if before is None or refused else self._lid_surface_state()
+        if after is None or np.array_equal(after, before):
             return
-        after = None if np.isnan(before[0]) else self._lid_surface_state()
-        if after is None or np.isnan(after[0]):
+        if np.isnan(after[0]):
             self.lid_structure_change = (float('nan'), float('nan'))
-            return
-        if np.array_equal(after, before):
             return
         (P_old, T_old, F_old), (P_new, T_new, F_new) = before, after
         with np.errstate(divide='ignore', invalid='ignore'):
@@ -7630,12 +7632,12 @@ class EntropySolver:
         """Check the lid of the only state of a call of length 0 and book a cold remnant."""
         t, y = np.asarray(sol.t[-1:], dtype=float), np.asarray(sol.y, dtype=float)[:, -1:]
         self._dSdt_single(t[0], y[:, 0])
-        if not self._lid_active:
-            return
-        outside = self._check_lid_step(min(self._lid_delta_lo, float(y[-2, 0])), 0, float(t[0]))
-        ledger = RemnantLedger(self)
-        sol.lid_weight_max = self._lid_weight_now()
-        ledger.add(t, y, np.array([outside]), np.array([sol.lid_weight_max]))
+        ledger, sol.lid_weight_max = RemnantLedger(self), 0.0
+        if self._lid_active:
+            lo = min(self._lid_delta_lo, float(y[-2, 0]))
+            outside = self._check_lid_step(lo, 0, float(t[0]))
+            sol.lid_weight_max = self._lid_weight_now()
+            ledger.add(t, y, np.array([outside]), np.array([sol.lid_weight_max]))
         ledger.report(sol, t[0], 0.0)
 
     def _check_cmb_ledger(

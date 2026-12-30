@@ -247,6 +247,8 @@ def profile_surface(law, delta, energy, base, k, hv, side, seed):
         LidSurface and Balance. Without a profile for the heat on the stable branch, the shape is
         at its bound and :func:`check_heat` refuses the accepted state.
     """
+    if side:
+        return held_surface(law, delta, energy, base, k, hv, side)
     d = max(delta, LID_DELTA_FLOOR)
 
     def rank(pair):
@@ -257,8 +259,7 @@ def profile_surface(law, delta, energy, base, k, hv, side, seed):
         fault_rank = 0 if fault == 0.0 else 1 if fault < 0.0 else 2
         return not surf.T_s > 0.0, not out.margin > 0.0, fault_rank, abs(out.w - seed)
 
-    sides = (side,) if side else (-1, 1)
-    return min((held_surface(law, delta, energy, base, k, hv, i) for i in sides), key=rank)
+    return min((held_surface(law, delta, energy, base, k, hv, i) for i in (-1, 1)), key=rank)
 
 
 def held_surface(law, delta, energy, base, k, hv, side):
