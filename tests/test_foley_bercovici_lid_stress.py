@@ -1665,7 +1665,7 @@ def test_thermal_diffusivity_and_expansivity_weighting_and_vm_scaling():
 
 @pytest.mark.unit
 def test_lid_mask_width_cells_nodal_scaling_and_dtrh_floor():
-    """Verify w_lid node-by-node scaling across lid_mask_width_cells and the 1 K floor."""
+    """Verify w_lid node by node across lid_mask_width_cells, with a solidus, and the 1 K floor."""
     # Regression pin of the hard mask-scaling switch.
     inputs = _make_earth_reference_inputs()
     T = inputs['temperature']
@@ -1681,18 +1681,26 @@ def test_lid_mask_width_cells_nodal_scaling_and_dtrh_floor():
     gradT_safe = np.sqrt(np.gradient(T) ** 2 + 1.0e-30)
     for w in [1.0, 3.0, 10.0]:
         params = replace(inputs['params'], lid_mask_width_cells=w)
-        st = compute_stagnant_lid_state(**{**inputs, 'params': params})
-        dT_rh = float(st['dT_rh'])
-        T_lid_iso = float(st['T_i']) - params.lid_contrast_coeff * dT_rh
+        # Without a solidus, and with one that lies below the lid base and so bounds the lid.
+        for T_sol in (None, np.full(T.size, 1140.0)):
+            st = compute_stagnant_lid_state(
+                **{**inputs, 'params': params, 'solidus_temperature': T_sol}
+            )
+            dT_rh = float(st['dT_rh'])
+            T_lid_iso = float(st['T_i']) - params.lid_contrast_coeff * dT_rh
 
-        # Independent formula rebuild of smooth scale_mask and w_lid
-        scale_cell = w * _smax2(gradT_safe, 1.0)
-        scale_cap = w * _smax2(dT_rh, 1.0)
-        scale_mask = _smin2(scale_cell, scale_cap, 0.005 * scale_cap)
-        w_hot_iso_mask = 0.5 * (1.0 + np.tanh((T - T_lid_iso) / scale_mask))
-        expected_w_lid = (1.0 - w_hot_iso_mask) * float(st['w_active'])
+            # Independent formula rebuild of smooth scale_mask and w_lid
+            scale_cell = w * _smax2(gradT_safe, 1.0)
+            scale_cap = w * _smax2(dT_rh, 1.0)
+            scale_mask = _smin2(scale_cell, scale_cap, 0.005 * scale_cap)
+            w_hot = 0.5 * (1.0 + np.tanh((T - T_lid_iso) / scale_mask))
+            if T_sol is not None:
+                w_hot_sol = 0.5 * (1.0 + np.tanh((T - T_sol) / scale_mask))
+                assert np.max(w_hot_sol - w_hot) > 0.1
+                w_hot = np.maximum(w_hot, w_hot_sol)
+            expected_w_lid = (1.0 - w_hot) * float(st['w_active'])
 
-        np.testing.assert_allclose(st['w_lid'], expected_w_lid, rtol=1.0e-12, atol=1.0e-12)
+            np.testing.assert_allclose(st['w_lid'], expected_w_lid, rtol=1.0e-12, atol=1.0e-12)
 
     # Test smooth 1 K floor with small dT_rh (< 1.0 K) via large g_homologous
     params_high_g = replace(inputs['params'], g_homologous=3000.0)
