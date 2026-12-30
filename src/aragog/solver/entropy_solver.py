@@ -318,6 +318,11 @@ class AragogStepBoundError(RuntimeError):
         return type(self), (self.t_start, self.t_end, self.t_stop, self.steps, self.bound)
 
 
+class LostLidError(RuntimeError):
+    """A closed lid is lost with too much cold heat (``lid_remnant.LOST_LID_KELVIN``). A shorter
+    call does not keep the lid, so a coupled run has to stop here."""
+
+
 class CMBClosureError(RuntimeError):
     """The CMB closure of a call fails its ledger check, or the node slope is not positive."""
 
@@ -3663,6 +3668,7 @@ class EntropySolver:
         handover_time: float = float('nan'),
         *,
         cover: float = 0.0,
+        cell: tuple[float, float] | None = None,
     ) -> None:
         """Set the initial lid thickness [m] and energy [J/m^2] (a resume).
 
@@ -3683,7 +3689,10 @@ class EntropySolver:
         ``lid_handover_time`` of the output, NaN if not known. A live lid has no hand-over time
         and clears the stored one. A 0-d real value (a scalar read from a NetCDF file) counts as
         a number. The dimensionless cover in [0, 1] selects the stable branch of the
-        surface balance at a restart. A cleared or handed-over lid takes zero cover.
+        surface balance at a restart. A cleared or handed-over lid takes zero cover. ``cell`` is
+        the density [kg/m^3] and the surface area [m^2] of the top cell that a stored lid belongs
+        to. On a present top cell that differs by more than round-off (1e-9) the lid keeps its
+        total mass and heat, as in a ``reset``.
 
         Raises
         ------
@@ -3724,6 +3733,15 @@ class EntropySolver:
             )
         else:
             self._lid_init = (delta_m, E)
+            if cell is not None and not np.allclose(
+                cell, (self._lid_rho, self._lid_area), rtol=1e-9, atol=0.0
+            ):
+                self._lid_init = tuple(map(float, self._lid_from_cell((delta_m, E), *cell)))
+                logger.info(
+                    'sub-grid lid: the lid of %.9g m has %.9g m in the present top cell',
+                    delta_m,
+                    self._lid_init[0],
+                )
         self._lid_start_cover = weight
         self._lid_handover_time = self._lid_start_handover_time = time_yr
         s0 = getattr(self, '_S0', None)

@@ -46,7 +46,7 @@ class RemnantLedger:
 
         Raises
         ------
-        RuntimeError
+        LostLidError
             At a lost closed lid whose heat is above the limit.
         """
         on = np.asarray(heat > 0.0, dtype=float)
@@ -76,7 +76,9 @@ class RemnantLedger:
             f'loss of {ev.rates.F_top:.6g} W/m²'
         )
         if not kelvin <= LOST_LID_KELVIN:
-            raise RuntimeError(f'sub-grid lid: {text}; the limit is {LOST_LID_KELVIN:g} K')
+            from aragog.solver.entropy_solver import LostLidError
+
+            raise LostLidError(f'sub-grid lid: {text}; the limit is {LOST_LID_KELVIN:g} K')
         self.losses.append((heat, text))
 
     def report(self, sol, t, loss) -> None:

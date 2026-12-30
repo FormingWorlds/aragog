@@ -378,8 +378,6 @@ def check_heat(ev, hv):
     """
     if ev.surface is None:
         return 0.0
-    if ev.surface is None:
-        return 0.0
     d = max(ev.delta, LID_DELTA_FLOOR)
     profile = hv.profile_heat(ev.surf.s, ev.surf.profile_top, ev.T_b)
     fault = d * float(heat_fault(profile, ev.E / d, ev.surf.clipped, ev.surface.w))
