@@ -318,3 +318,57 @@ def test_heat_of_cell_and_retreating_lid(jump):
     assert gain == pytest.approx(incoming - surface, rel=0, abs=1.0e-12)
     assert rates.F_fluid == pytest.approx(5.0 if jump else 4.0, rel=0, abs=1.0e-12)
     assert abs(gain + rates.F_fluid - 7.0 - (incoming - surface)) > 1.0
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.reference_pinned
+def test_growth_after_closure(validation_plot):
+    """Integrate the front speed from the recorded heat fluxes of a 160-level column."""
+    from pathlib import Path
+
+    from scipy.constants import Julian_year
+    from scipy.integrate import cumulative_trapezoid
+
+    from aragog.lid_supply import lid_growth_rate
+    from tests.conftest import assert_legend_clear
+
+    path = Path(__file__).parent / 'validation/data/lid_supply_column.npz'
+    with np.load(path) as data:
+        age = data['age_yr']
+        expected = data['thickness_m']
+        inputs = (
+            data['q_b_W_m2'],
+            data['F_c_W_m2'],
+            data['Lj_W_m2'],
+            data['rho'],
+            data['dh'],
+            data['H'],
+            data['dh_melt'],
+        )
+        speed, _ = lid_growth_rate(*inputs, 1.0)
+        no_retention, _ = lid_growth_rate(*inputs, 0.0)
+    assert age[0] < 1.0e-7 and age[-1] >= 100.0 and np.all(np.diff(age) >= 0)
+    actual = expected[0] + cumulative_trapezoid(speed * Julian_year, age, initial=0)
+    times = np.unique(np.r_[1.0, age[(age > 1.0) & (age < 100.0)], 100.0])
+    assert len(times) > 10
+    target = np.interp(times, age, expected)
+    measured = np.interp(times, age, actual)
+    np.testing.assert_allclose(measured, target, rtol=0.01, atol=0.0)
+    wrong = expected[0] + cumulative_trapezoid(no_retention * Julian_year, age, initial=0)
+    assert abs(np.interp(100.0, age, wrong) / target[-1] - 1) > 0.01
+
+    def figure():
+        """Show the stored solution and a sample of the integrated front positions."""
+        import matplotlib.pyplot as plt
+
+        fig, ax = plt.subplots(figsize=(6, 3.8))
+        points = np.unique(np.searchsorted(times, np.geomspace(1, 100, 19)))
+        ax.semilogx(times, target, label='Column')
+        ax.plot(times[points], measured[points], 'o', mfc='none', label='Front')
+        ax.set(xlabel='Time since full cover (yr)', ylabel='Lid thickness (m)')
+        ax.legend(loc='upper left', bbox_to_anchor=(1.0, 1.0), frameon=True, framealpha=1.0)
+        fig.tight_layout()
+        assert_legend_clear(fig)
+        return fig
+
+    validation_plot(figure, 'lid_supply_column')
