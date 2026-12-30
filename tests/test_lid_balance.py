@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from unittest.mock import Mock
+
 import numpy as np
 import pytest
 from hypothesis import assume, example, given, settings
@@ -11,6 +13,7 @@ from scipy.optimize import brentq
 from aragog import surface_lid as sl
 from aragog.lid_balance import LidFluxError
 from aragog.solver.entropy_solver import _mantle_mass_fraction
+from aragog.solver.entropy_state import MLTDiffusivityError
 from tests.conftest import entropy_eos_copy
 from tests.test_entropy_solver_bc_dispatch_smoke import EOS_DIR, needs_eos
 from tests.test_lid_mush_base import _solver
@@ -701,20 +704,66 @@ def test_structure_update_reports_a_change_of_the_flux_alone(column, monkeypatch
 @pytest.mark.smoke
 @pytest.mark.physics_invariant
 @needs_eos
-def test_structure_update_warns_where_the_lid_has_no_surface(column, caplog):
-    """A lid with more heat than every profile on the new structure has no surface: the report
-    is NaN with a warning, not 0, and the next call refuses the same start."""
+@pytest.mark.parametrize('refused', ['old structure', 'new structure'])
+def test_structure_update_warns_where_the_lid_has_no_surface(column, caplog, refused):
+    """A lid with more heat than every profile on one of the 2 structures has no surface there:
+    the report is NaN with 1 warning, not 0, and the next call refuses the same start."""
     s = _solved(column)
+    caplog.set_level('INFO', logger='fwl.aragog')
+    if refused == 'old structure':
+        s._solution.y[-1, -1] = 1.0e13
     now = s._lid_surface_state()
     s._solution.y[-1, -1] = 1.0e13
-    caplog.set_level('INFO', logger='fwl.aragog')
     s._report_lid_move(now)
     assert np.isnan(s.lid_structure_change).all()
-    (line,) = [r for r in caplog.records if 'no surface on the present' in r.getMessage()]
+    (line,) = [r for r in caplog.records if 'sub-grid lid: no surface at' in r.getMessage()]
     assert line.levelname == 'WARNING'
+    assert f'{s._P_stag_flat[-1]:.6g} Pa' in line.getMessage()
     s.set_initial_entropy(s._solution.y[: s._n_stag, -1])
     with pytest.raises(LidFluxError, match='misses the stored heat'):
         s.solve()
+
+
+@pytest.mark.smoke
+@needs_eos
+@pytest.mark.parametrize('case', ['failed call', 'fault of the state'])
+def test_structure_update_without_an_evaluation_is_not_a_change_of_0(
+    column, case, monkeypatch, caplog
+):
+    """After a failed call the end state is no start, and a fault of the right-hand side stops the
+    report and not the structure update: both give NaN for the live lid."""
+    s = _solved(column)
+    if case == 'failed call':
+        s._solution.status = -1
+    else:
+        fault = MLTDiffusivityError('kappa_h below 0')
+        monkeypatch.setattr(s, '_dSdt_single', Mock(side_effect=fault))
+    s.parameters.mesh.surface_pressure += 0.02 * s._P_stag_flat[-1]
+    pressure = s._P_stag_flat[-1]
+    s.reset()
+    assert s._P_stag_flat[-1] == pytest.approx(1.02 * pressure, rel=1.0e-9)
+    assert np.isnan(s.lid_structure_change).all()
+    assert ('kappa_h below 0' in caplog.text) == (case != 'failed call')
+
+
+@pytest.mark.smoke
+@pytest.mark.physics_invariant
+@needs_eos
+def test_structure_update_reports_the_new_lid_of_the_start_state(column):
+    """A start state without a set lid holds the thin lid of a new surface. A structure update
+    before the first call reports it as the same lid when it is set, with an open cover."""
+    changes = []
+    for preset in (False, True):
+        s, y = _column(column, 0.5, 0.04)
+        s.set_initial_entropy(y[:-2])
+        if preset:
+            s.set_initial_lid(*s._S0[-2:], cover=0.0)
+        assert s._S0[-2] > 0.0
+        s.parameters.mesh.surface_pressure += 0.02 * s._P_stag_flat[-1]
+        s.reset()
+        changes.append(s.lid_structure_change)
+    assert changes[0] == pytest.approx(changes[1], rel=1.0e-12)
+    assert changes[0][0] == pytest.approx(0.02, rel=1.0e-9)
 
 
 @pytest.mark.smoke

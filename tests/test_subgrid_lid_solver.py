@@ -321,6 +321,24 @@ def test_clearing_a_lid_after_the_entropy_keeps_the_state(eos):
     tail = s._S0[-2:].copy()
     s.set_initial_lid(None)
     np.testing.assert_array_equal(s._S0[-2:], tail)
+    s.set_initial_lid(2.0, -1.0e9, cover=0.75)
+    s.set_initial_lid(None)  # the lid stays in the state, so its cover stays too
+    np.testing.assert_array_equal(s._S0[-2:], [2.0, -1.0e9])
+    assert s._lid_start_cover == 0.75
+    s.set_initial_entropy(3050.0)  # writes the new lid of an open surface
+    np.testing.assert_array_equal(s._S0[-2:], tail)
+    assert s._lid_start_cover == 0.0
+
+
+def test_a_lid_with_its_cell_is_stored_without_the_lid_option(eos):
+    """Without the option a solver has no top cell of a lid: it keeps the given values."""
+    s = _solver(eos, lid=False)
+    size = s._S0.size
+    for cell in (None, (4.0e3, 5.0e14)):
+        s.set_initial_lid(2.0, -1.0e9, cell=cell)
+        assert s._lid_init == (2.0, -1.0e9) and s._S0.size == size
+    with pytest.raises(ValueError, match='density and area'):
+        s.set_initial_lid(2.0, -1.0e9, cell=(4.0e3, 0.0))
 
 
 def test_resume_after_a_hand_over_reports_the_given_time(eos):
