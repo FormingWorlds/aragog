@@ -3,8 +3,9 @@
 Combines the existing JAX physics RHS (``aragog.jax.solver.dSdt``)
 with SUNDIALS CVODE via sundials4py. JAX derives the Jacobian from
 the RHS instead of CVODE's default finite-difference approximation:
-from a few forward products where a rate depends on few states
-(``_local_support``), else from ``jax.jacrev``.
+from a few products where a rate depends on few states and on the
+shared numbers of the lid stress law (``_local_support``,
+``_lid_products``), else from ``jax.jacrev``.
 
 Benefits over pure scipy/CVODE (numpy RHS):
 - JIT-compiled RHS via XLA: 2-5x faster per RHS call typically
@@ -46,6 +47,7 @@ import numpy as np
 from scipy.constants import Julian_year
 
 from aragog.config.boundary import CORE_BC_MODES
+from aragog.rheology_lid import LID_SHARED
 
 logger = logging.getLogger('fwl.' + __name__)
 
@@ -246,9 +248,11 @@ def _args_from_data(
     return args if budget is None else args + (budget, *data[8:])
 
 
-def _eval_core(core_bc_mode, use_radio, t_nd, y_nd, data, consts):
+def _eval_core(core_bc_mode, use_radio, t_nd, y_nd, data, consts, lid_shift=None):
     """Nondimensional RHS of the state ``y_nd`` at time ``t_nd``; ``consts`` holds the phase
-    parameters, the EOS and the core_module budget (None in the other modes)."""
+    parameters, the EOS and the core_module budget (None in the other modes). With
+    ``lid_shift`` (core_module, lid stress law) also the numbers of ``LID_SHARED``, which the
+    rates then take as held values plus this shift."""
     from aragog.jax import solver as js
 
     rhs = {
@@ -259,11 +263,15 @@ def _eval_core(core_bc_mode, use_radio, t_nd, y_nd, data, consts):
     phase_params, eos_jax, budget = consts
     state_scale_jax, rhs_scale_jax, t_ref_jax, offset_jax = data[4:8]
     args_tuple = _args_from_data(data, phase_params, eos_jax, use_radio, budget)
+    if lid_shift is not None:
+        y_phys = y_nd * state_scale_jax + offset_jax
+        parts = js._dSdt_core_module_parts(t_nd * t_ref_jax, y_phys, args_tuple, lid_shift)
+        return parts.rate * rhs_scale_jax, parts.lid_shared
     dydt_phys = rhs(t_nd * t_ref_jax, y_nd * state_scale_jax + offset_jax, args_tuple)
     return dydt_phys * rhs_scale_jax
 
 
-def _flat_core(core_bc_mode, use_radio, held, layout, t_nd, y_nd, leaves):
+def _flat_core(core_bc_mode, use_radio, held, layout, t_nd, y_nd, leaves, *lid_shift):
     """``_eval_core`` with the constant leaves from the static holder ``held`` and the other
     leaves flat; ``layout`` is the treedef of ``(data, phase_params, eos, budget)`` and its mask
     of constant leaves."""
@@ -272,7 +280,7 @@ def _flat_core(core_bc_mode, use_radio, held, layout, t_nd, y_nd, leaves):
     treedef, mask = layout
     const, traced = iter(jax.tree.map(jax.numpy.asarray, held.tree)), iter(leaves)
     data, *consts = jax.tree.unflatten(treedef, [next(const if m else traced) for m in mask])
-    return _eval_core(core_bc_mode, use_radio, t_nd, y_nd, data, consts)
+    return _eval_core(core_bc_mode, use_radio, t_nd, y_nd, data, consts, *lid_shift)
 
 
 def _rhs_program(core_bc_mode, use_radio, held, layout, t_nd, y_nd, *leaves):
@@ -285,29 +293,40 @@ def _dense_jac_program(core_bc_mode, use_radio, held, layout, t_nd, y_nd, *leave
     return _flat_core(core_bc_mode, use_radio, held, layout, t_nd, y_nd, leaves)
 
 
-def _is_local(n_cells, lid_params, shell, phase_params) -> bool:
-    """Whether each rate depends only on the states of ``_local_support``. The sub-grid lid, the
-    shell of a stratified core and the lid stress law of the solid rheology couple many cells."""
+def _lid_stress(phase_params) -> bool:
+    """Whether the solid rheology is on with its lid stress law."""
     rheology = getattr(phase_params, 'rheology', None)
-    lid_stress = getattr(rheology, 'enabled', False) and rheology.stress_closure_mode == 'lid'
-    return n_cells >= 3 and lid_params is None and shell is None and not lid_stress
+    return getattr(rheology, 'enabled', False) and rheology.stress_closure_mode == 'lid'
+
+
+def _is_local(n_cells, lid_params, shell, phase_params, core_bc_mode) -> bool:
+    """Whether each rate depends only on the states of ``_local_support`` and, in core_module
+    with a rheological lid base, on the numbers of ``LID_SHARED``. The sub-grid lid, the shell of
+    a stratified core and the other forms of the lid stress law couple many cells."""
+    split = not _lid_stress(phase_params) or (
+        core_bc_mode == 'core_module' and phase_params.rheology.lid_base_mode == 'rheological'
+    )
+    return n_cells >= 3 and lid_params is None and shell is None and split
 
 
 def _reach(phase_params) -> int:
     """How many cells below and above its own the rate of a cell reads: 1, or 2 with
     ``separation_subcell``, where a face takes the profile inside its 2 cells from their
-    neighbours (:func:`aragog.separation.face_melt_fractions`)."""
-    return 2 if getattr(phase_params, 'separation_subcell', False) else 1
+    neighbours (:func:`aragog.separation.face_melt_fractions`), and with the lid stress law,
+    whose mask at a face takes the temperature slope between the 2 faces beside it."""
+    subcell = getattr(phase_params, 'separation_subcell', False)
+    return 2 if subcell or _lid_stress(phase_params) else 1
 
 
-def _local_support(core_bc_mode, size, reach=1):
+def _local_support(core_bc_mode, size, reach=1, lid_stress=False):
     """The Jacobian entries that can differ from 0, and groups of states that share no rate.
 
     A cell exchanges heat through its 2 faces, so its rate depends on itself and on ``reach``
     cells on each side. Number cells from the base. The basal rates, those of cell 0 and of the
     core states, use cells 0 to ``reach`` and the core states, so the CMB slope can share a group
     with cell ``reach + 1``. In core_module they can also depend on the top cell via the critical
-    Rayleigh number. Give that cell and the core temperature separate groups.
+    Rayleigh number. Give that cell and the core temperature separate groups. With the lid stress
+    law the mask of the second face takes the CMB slope, so the rate of cell 1 depends on it.
 
     Parameters
     ----------
@@ -317,6 +336,8 @@ def _local_support(core_bc_mode, size, reach=1):
         Number of states, at least 3 cells and the extra states of the mode.
     reach : int
         1 or 2, from :func:`_reach`.
+    lid_stress : bool
+        The lid stress law in core_module, with ``reach`` 2.
 
     Returns
     -------
@@ -336,8 +357,45 @@ def _local_support(core_bc_mode, size, reach=1):
     group = np.arange(size) % width
     group[top] = width
     group[core] = [reach + 1, width + 1][: len(core)]
+    if lid_stress:
+        depends[1, n] = True
+        group[n] = reach + 2
     assert all(depends[:, group == k].sum(axis=1).max() <= 1 for k in set(group))
     return *np.nonzero(depends), group
+
+
+def _lid_products(rates, y, seeds):
+    """The 2 terms of the Jacobian of rates f(y, z(y)) with the numbers z of ``LID_SHARED``.
+
+    Parameters
+    ----------
+    rates : Callable
+        ``(f, z) = rates(y, shift)``, with f at the held numbers z plus ``shift``.
+    y : Array, shape (size,)
+        Nondimensional state.
+    seeds : Array, shape (groups, size)
+        Directions for the derivative by y at held z.
+
+    Returns
+    -------
+    products : Array, shape (groups, size)
+        ``df/dy`` along each seed, from 1 forward product each.
+    coupling : Array, shape (size, size)
+        ``df/dz @ dz/dy``, from 1 forward and 1 reverse product per number.
+    """
+    import jax
+    import jax.numpy as jnp
+
+    shift = jnp.zeros(len(LID_SHARED))
+    _, pull = jax.vjp(lambda y: rates(y, shift)[1], y)
+    dz_dy = jax.vmap(pull)(jnp.eye(shift.size))[0]
+
+    def product(direction):
+        dy, dz = jnp.split(direction, [y.size])
+        return jax.jvp(lambda *x: rates(*x)[0], (y, shift), (dy, dz))[1]
+
+    products = jax.vmap(product)(jax.scipy.linalg.block_diag(seeds, jnp.eye(shift.size)))
+    return products[: len(seeds)], products[len(seeds) :].T @ dz_dy
 
 
 def _jac_program(core_bc_mode, use_radio, held, layout, floor, t_nd, y_nd, probe, *leaves):
@@ -346,7 +404,8 @@ def _jac_program(core_bc_mode, use_radio, held, layout, floor, t_nd, y_nd, probe
     Returns
     -------
     jac : Array, shape (size, size)
-        The nondimensional Jacobian from 1 forward product per group of ``_local_support``.
+        The nondimensional Jacobian from 1 forward product per group of ``_local_support``, and
+        with the lid stress law the coupling of :func:`_lid_products`.
     miss, limit : Array, shape (size,)
         Per rate ``|jac @ probe - D_probe f|``, with the derivative of the full rates, and the
         value that it must not exceed.
@@ -356,21 +415,29 @@ def _jac_program(core_bc_mode, use_radio, held, layout, floor, t_nd, y_nd, probe
 
     _TRACE_COUNTERS['jac'] += 1
 
-    def product(vector):
-        def rates(y):
-            return _flat_core(core_bc_mode, use_radio, held, layout, t_nd, y, leaves)
+    def rates(y, *lid_shift):
+        return _flat_core(core_bc_mode, use_radio, held, layout, t_nd, y, leaves, *lid_shift)
 
+    def product(vector):
         return jax.jvp(rates, (y_nd,), (vector,))[1]
 
     phase_params = jax.tree.unflatten(layout[0], range(layout[0].num_leaves))[1]
-    rows, columns, group = _local_support(core_bc_mode, y_nd.size, _reach(phase_params))
+    lid_stress, reach = _lid_stress(phase_params), _reach(phase_params)
+    rows, columns, group = _local_support(core_bc_mode, y_nd.size, reach, lid_stress)
     seeds = (group == np.arange(group.max() + 1)[:, None]).astype(float)
-    products = jax.vmap(product)(jnp.vstack([seeds, probe]))
+    if lid_stress:
+        products, coupling = _lid_products(rates, y_nd, seeds)
+        along_probe = product(probe)
+    else:
+        products = jax.vmap(product)(jnp.vstack([seeds, probe]))
+        along_probe = products[-1]
     jac = jnp.zeros((y_nd.size, y_nd.size))
     jac = jac.at[rows, columns].set(products[group[columns], rows])
+    if lid_stress:
+        jac = jac + coupling
     largest = jnp.abs(jac).max(axis=1)
     limit = jnp.maximum(JAC_CHECK_TOL * largest, floor)
-    return jac, jnp.abs(jac @ probe - products[-1]), limit
+    return jac, jnp.abs(jac @ probe - along_probe), limit
 
 
 def _jacobian_probe(rng, size):
@@ -821,7 +888,7 @@ def build_jax_rhs_and_jacobian(
 
     info = {
         'lid': lid_params is not None,
-        'local_jac': _is_local(heating_np.size, lid_params, shell, phase_params),
+        'local_jac': _is_local(heating_np.size, lid_params, shell, phase_params, core_bc_mode),
         'rhs_calls': 0,
         'jac_calls': 0,
         'first_rhs_compile_done': False,

@@ -47,6 +47,7 @@ from aragog.config.phases import (
 )
 from aragog.jax.eos import EntropyEOS_JAX
 from aragog.mesh import top_node_entropy
+from aragog.rheology_lid import LID_SHARED
 from aragog.rheology_melt import (
     MELT_VISCOSITY_DEFAULT,
     MELT_VISCOSITY_LAWS,
@@ -125,6 +126,7 @@ class FluxOutput(NamedTuple):
     # contribution independently of whether
     # the integrator's RHS includes it.
     T_lid_iso: jax.Array | None = None  # lid-base isotherm [K] of the 'lid' stress closure
+    lid_shared: jax.Array | None = None  # the numbers of ``LID_SHARED``, with ``lid_shift``
 
 
 # ---------------------------------------------------------------------------
@@ -1353,6 +1355,7 @@ def compute_fluxes(
     S_basic_cmb_override=None,
     dSdr_cmb_override=None,
     surface_temperature=None,
+    lid_shift=None,
 ) -> FluxOutput:
     """Compute all heat and mass fluxes from the entropy profile.
 
@@ -1389,6 +1392,10 @@ def compute_fluxes(
         ``(S_surf, dr_half)`` of a prescribed surface temperature (outer BC 5): the surface
         node takes ``S_surf`` [J/kg/K], which sets its temperature, and the gradient of
         :func:`_matched_surface_gradient`. When None, the surface copy convention is used.
+    lid_shift : jax.Array or None
+        Added to the numbers of ``LID_SHARED``, which are then held: at 0 the fluxes keep their
+        values, but their derivative by ``S_stag`` leaves out the path through these numbers.
+        Only for the 'lid' stress closure.
 
     Returns
     -------
@@ -1474,7 +1481,7 @@ def compute_fluxes(
     jcond = params.conduction * (-k * (superadiabatic + dT_dr_adiabat))
     jconv = params.convection * (rho * T * kappa_h * (-dSdr))
 
-    lid_state = None
+    lid_state = lid_shared = None
     if params.rheology.enabled:
         kappa_th_b = k / (rho * Cp_safe)
         visc_solid = 10.0**params.log10_visc_solid
@@ -1497,7 +1504,8 @@ def compute_fluxes(
                 xp=jnp,
             )
         else:
-            lid_state = _compute_stagnant_lid_state_core(
+            lid_law = functools.partial(
+                _compute_stagnant_lid_state_core,
                 radii=mesh.radii_basic,
                 temperature=T,
                 pressure=jnp.maximum(mesh.P_basic, 0.0),
@@ -1517,6 +1525,11 @@ def compute_fluxes(
                 thermal_diffusivity=kappa_th_b,
                 xp=jnp,
             )
+            lid_state = lid_law()
+            if lid_shift is not None:
+                lid_shared = jnp.stack([lid_state[name] for name in LID_SHARED])
+                held = jax.lax.stop_gradient(lid_shared) + lid_shift
+                lid_state = lid_law(_shared=dict(zip(LID_SHARED, held, strict=True)))
             eta_eff_b = _compute_effective_viscosity_core(
                 eta_diff=eta_diff_b,
                 tau_d=lid_state['tau_d_lid'],
@@ -1598,4 +1611,5 @@ def compute_fluxes(
         heating=heating_rate,
         jmix_heat=jmix_heat,
         T_lid_iso=lid_state['T_lid_iso'] if lid_state is not None else None,
+        lid_shared=lid_shared,
     )

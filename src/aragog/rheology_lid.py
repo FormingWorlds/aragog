@@ -106,6 +106,10 @@ SOLIDUS_MELT_FRACTION_WIDTH: float = 0.002
 # Soft-maximum smoothing scale [m/s] (~0.1 mm/yr) for the upper-mantle velocity diagnostic v_i.
 SOFTMAX_VELOCITY_SCALE: float = 3.17e-12
 
+# The numbers of the lid state that the viscosity and the mixing length of every face take from
+# the whole profile: 1, K, K, 1, Pa, Pa, Pa s.
+LID_SHARED = ('theta', 'dT_rh', 'T_lid_iso', 'w_active', 'tau_d_lid', 'tau_y_lid', 'eta_i')
+
 
 def _smooth_max(v: Any, xp: Any = np, *, mask: Any | None = None) -> Any:
     """Boltzmann-weighted smooth maximum with scale ``SMOOTH_MAX_REL_WIDTH * rms(v)``."""
@@ -546,8 +550,13 @@ def _compute_stagnant_lid_state_core(
     *,
     _invalid_inputs: Any = False,
     _use_public_kernels: bool = False,
+    _shared: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Unchecked core evaluation of the stagnant-lid boundary-layer state."""
+    """Unchecked core evaluation of the stagnant-lid boundary-layer state.
+
+    With ``_shared``, a value for each name of ``LID_SHARED``, return these values and the lid
+    mask ``w_lid`` that follows from them and from the temperature and melt of the profile.
+    """
     r = xp.asarray(radii, dtype=float)
     T = xp.asarray(temperature, dtype=float)
     P = _clamp_pressure(pressure, xp)
@@ -754,6 +763,8 @@ def _compute_stagnant_lid_state_core(
         T_lid_iso = params.lid_base_temperature + zero_or_nan
     else:
         T_lid_iso = T_i - params.lid_contrast_coeff * dT_rh
+    if _shared is not None:
+        dT_rh, T_lid_iso, w_active = (_shared[k] for k in ('dT_rh', 'T_lid_iso', 'w_active'))
 
     gradT_abs = xp.sqrt(xp.gradient(T) ** 2 + 1.0e-30)
     scale = params.lid_mask_width_cells * _softmax2(gradT_abs, 1.0, SCALE_FLOOR_WIDTH, xp)
@@ -789,6 +800,8 @@ def _compute_stagnant_lid_state_core(
         xp.maximum(xp.maximum(w_hot_iso_mask, w_hot_sol_mask), w_hot_phi) + zero_or_nan
     )
     w_lid = (1.0 - w_interior_mask) * w_active
+    if _shared is not None:
+        return {**_shared, 'w_lid': w_lid}
 
     W_base_tilde = _boundary_weights(w_interior, xp)[0]
 
