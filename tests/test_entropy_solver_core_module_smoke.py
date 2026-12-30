@@ -20,6 +20,7 @@ import numpy as np
 import pytest
 
 import aragog.solver.entropy_solver as es
+from aragog.rheology import SolidRheologyParams
 from aragog.solver.cvode_jax import UnsupportedCoreBCError
 from tests.conftest import entropy_eos_copy, mixing_length_profile_for, needs_eos
 
@@ -77,6 +78,7 @@ def _build(
     core_heat_capacity: float = 880.0,
     core_density: float = 10500.0,
     cells: tuple = (0.0, 0.0),
+    rheology: SolidRheologyParams | None = None,
 ):
     from aragog.parser import (
         Parameters,
@@ -142,6 +144,7 @@ def _build(
         thermal_conductivity=4.0,
         thermal_expansivity=3e-5,
         viscosity=1e21,
+        rheology=rheology or SolidRheologyParams(),
     )
     pm = _PhaseMixedParameters(
         latent_heat_of_fusion=4.0e5,
