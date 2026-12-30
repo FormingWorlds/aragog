@@ -292,6 +292,21 @@ def test_a_call_start_never_takes_the_jump_behind_a_fold(law, depth, heats, seed
 
 
 @pytest.mark.physics_invariant
+@pytest.mark.parametrize('seed', [0.0, 1.0])
+def test_a_call_start_never_takes_a_surface_below_absolute_zero(seed):
+    """A held flux of 8000 W/m² over a lid of 80 m has 2 stable covers that hold the heat. The
+    closed one needs a surface at -1100 K, so the open one is taken from each saved cover."""
+    law = SurfaceLaw(8000.0, 0.0, 200.0, 0.0, 0.0, 30000.0, 1.0, 200.0)
+    heat = float(HV.H(BASE - 30.0))
+    closed, out = profile_surface(law, 80.0, 80.0 * heat, BASE, K, HV, 1, seed)
+    assert closed.T_s < -1000.0 and out.margin > 0.0
+    surf, out = profile_surface(law, 80.0, 80.0 * heat, BASE, K, HV, 0, seed)
+    assert out.side == -1 and out.margin > 0.0
+    assert surf.T_s == pytest.approx(BASE - 8000.0 / 200.0, abs=1.0)
+    assert HV.profile_heat(surf.s, surf.profile_top, BASE) == pytest.approx(heat, rel=1e-9)
+
+
+@pytest.mark.physics_invariant
 @pytest.mark.parametrize('slopes', [(1.0, 1.0e4), (1.0e4, 1.0), (1.0, 1.0)])
 def test_root_search_reaches_its_tolerance_at_a_kink(slopes):
     """A rise with a kink next to the root, where a fixed number of steps ends early."""

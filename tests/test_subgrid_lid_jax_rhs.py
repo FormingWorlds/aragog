@@ -638,7 +638,7 @@ def test_energy_integrals_of_a_live_lid_call_close_with_large_tidal_heat(monkeyp
     from aragog.solver import entropy_solver as es
 
     if method == 'jax':
-        monkeypatch.setattr(es, '_LID_HEAT_ATOL', 0.0, raising=False)
+        monkeypatch.setattr(es, '_LID_HEAT_ATOL', 0.0)
         s = _jax_cvode_lid_solver(end=0.05, heating='tidal')
     else:
         s = _lid_solver(heating='tidal')

@@ -9,6 +9,7 @@ from hypothesis import strategies as st
 from scipy.optimize import brentq
 
 from aragog import surface_lid as sl
+from aragog.solver.entropy_solver import _mantle_mass_fraction
 from tests.conftest import entropy_eos_copy
 from tests.test_entropy_solver_bc_dispatch_smoke import EOS_DIR, needs_eos
 from tests.test_lid_mush_base import _solver
@@ -643,6 +644,16 @@ def test_config_requires_the_temperature_only_for_a_positive_slope(slope):
         check_lid_surface(4, True, None, None, None, part)
 
 
+def _solved(column):
+    """Solver after a call of 1e-6 yr with a lid of 4 cm at a cover of 0.5."""
+    s, y = _column(column, 0.5, 0.04)
+    s.parameters.solver.end_time = 1.0e-6
+    s.set_initial_lid(*y[-2:], cover=0.5)
+    s.set_initial_entropy(y[:-2])
+    s.solve()
+    return s
+
+
 @pytest.mark.smoke
 @pytest.mark.physics_invariant
 @needs_eos
@@ -651,11 +662,7 @@ def test_structure_update_reports_the_change_of_the_surface(column, caplog, perc
     """A higher pressure of the top cell raises the solidus at the lid base. The ground follows
     it and gains a little more, because the cover changes with it. The report compares both
     structures under the same atmosphere."""
-    s, y = _column(column, 0.5, 0.04)
-    s.parameters.solver.end_time = 1.0e-6
-    s.set_initial_lid(*y[-2:], cover=0.5)
-    s.set_initial_entropy(y[:-2])
-    s.solve()
+    s = _solved(column)
     old, base = s._lid_surface_state(), s._lid_T_sol
     s.parameters.mesh.surface_pressure += 0.01 * percent * s._P_stag_flat[-1]
     caplog.set_level('INFO', logger='fwl.aragog')
@@ -679,11 +686,7 @@ def test_structure_update_reports_the_change_of_the_surface(column, caplog, perc
 def test_structure_update_reports_a_change_of_the_flux_alone(column, monkeypatch, caplog):
     """The report does not need a change of the pressure. It leaves the branch, the saved cover
     and the evaluation of the lid as they were."""
-    s, y = _column(column, 0.5, 0.04)
-    s.parameters.solver.end_time = 1.0e-6
-    s.set_initial_lid(*y[-2:], cover=0.5)
-    s.set_initial_entropy(y[:-2])
-    s.solve()
+    s = _solved(column)
     held = s._lid_side, s._lid_seed, s._lid_last
     now = s._lid_surface_state()
     assert (s._lid_side, s._lid_seed, s._lid_last) == held
@@ -698,22 +701,35 @@ def test_structure_update_reports_a_change_of_the_flux_alone(column, monkeypatch
 @pytest.mark.smoke
 @pytest.mark.physics_invariant
 @needs_eos
-def test_structure_update_reports_the_entropy_on_the_new_mesh(column, monkeypatch):
-    """The report takes the entropy profile that the next call starts from."""
-    s, y = _column(column, 0.5, 0.04)
-    s.parameters.solver.end_time = 1.0e-6
-    s.set_initial_lid(*y[-2:], cover=0.5)
-    s.set_initial_entropy(y[:-2])
-    s.solve()
-    flux = s._lid_surface_state()[2]
-    monkeypatch.setattr(s, '_remap_entropy_to_current_mesh', lambda S: S + 2.0)
-    warmer = s._lid_surface_state()[2]
-    s.set_initial_lid(*s._solution.y[-2:, -1], cover=s._solution.lid_cover)
-    s.set_initial_entropy(s._solution.y[:-2, -1])
-    s._lid_side, s._lid_seed = 0, s._solution.lid_cover
+@pytest.mark.parametrize('start', ['previous solution', 'set lid'])
+def test_structure_update_reports_the_start_of_the_next_call(column, start):
+    """The core surface rises by 5 percent of the mantle depth, so the entropy profile moves with its mass to other cells. The
+    report reads the state that the next call starts from, also for a set lid before any solve,
+    and it leaves the move of the entropy to that call."""
+    if start == 'set lid':
+        s, y = _column(column, 0.5, 0.04)
+        s.set_initial_lid(*y[-2:], cover=0.5)
+        cover = 0.5
+    else:
+        s = _solved(column)
+        y, cover = s._solution.y[:, -1], s._solution.lid_cover
+    n = s._n_stag
+    y[:n] += np.linspace(40.0, 0.0, n)
+    s.set_initial_entropy(y[:n])
+    old, mass = s._lid_surface_state(), _mantle_mass_fraction(s.staggered_mass_coordinates)
+    mesh = s.parameters.mesh
+    mesh.inner_radius += 0.05 * (mesh.outer_radius - mesh.inner_radius)
+    mesh.surface_pressure += 0.01 * s._P_stag_flat[-1]
+    s.reset()
+    moved = np.interp(_mantle_mass_fraction(s.staggered_mass_coordinates), mass, y[:n])
+    assert np.abs(moved - y[:n]).max() > 1.0e-3
+    s.set_initial_entropy(y[:n])
+    np.testing.assert_allclose(s._S0[:n], moved, rtol=1.0e-14)
+    s._lid_side, s._lid_seed = 0, cover
     s._dSdt_single(0.0, s._S0)
-    assert warmer == pytest.approx(s._lid_last.rates.F_top, rel=1.0e-12)
-    assert warmer - flux > 1.0e-8 * abs(flux)
+    want = s._P_stag_flat[-1] / old[0] - 1.0, s._lid_last.rates.F_top / old[2] - 1.0
+    assert s.lid_structure_change == pytest.approx(want, rel=1.0e-9)
+    assert want[0] > 0.009
 
 
 @pytest.mark.smoke
@@ -722,11 +738,7 @@ def test_structure_update_reports_the_entropy_on_the_new_mesh(column, monkeypatc
 def test_structure_update_reports_the_lid_cut_to_a_narrower_cell(column, caplog):
     """A lid above the growth stop of the new cell is reported as the next call starts it, and a
     surface that is not finite gives a warning."""
-    s, y = _column(column, 0.5, 0.04)
-    s.parameters.solver.end_time = 1.0e-6
-    s.set_initial_lid(*y[-2:], cover=0.5)
-    s.set_initial_entropy(y[:-2])
-    s.solve()
+    s = _solved(column)
     s._lid_h_top = 0.04
     pressure, T_s, flux = s._lid_surface_state()
     start = s._lid_fit_start(0.0, s._solution.y[:, -1])

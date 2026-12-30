@@ -401,6 +401,7 @@ def test_a_call_of_length_zero_checks_the_heat_of_its_state(monkeypatch, method)
     s.solve()
     out = s.get_state()
     assert out.lid_weight < 0.001 and out.lid_remnant_nodes == s._solution.t.size
+    assert out.lid_weight_max == s._solution.lid_cover == out.lid_weight
     assert out.lid_remnant_time == 0.0 and 1.0e6 < out.lid_remnant_heat < 3.0e6
 
 

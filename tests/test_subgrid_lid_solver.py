@@ -172,6 +172,9 @@ def test_set_initial_lid_and_hot_start(eos):
         s.set_initial_lid(-1.0, 0.0)
     with pytest.raises(ValueError, match='finite delta > 0'):
         s.set_initial_lid(1.0, float('nan'))
+    with pytest.raises(ValueError, match='at least 1e-05 m'):
+        s.set_initial_lid(0.99e-5, -1.0e4)
+    assert s._lid_init is None  # no refused lid is taken
 
 
 @pytest.mark.physics_invariant
@@ -194,6 +197,32 @@ def test_a_set_lid_of_another_top_cell_keeps_its_mass_and_heat(eos, denser, wide
         assert abs(delta / 2.0 - 1.0) > 0.01
     s.set_initial_lid(0.0, 0.0, cell=(rho, area))
     assert s._lid_init == (0.0, 0.0)
+
+
+@pytest.mark.parametrize(
+    'cell', [(0.0, 5.0e14), (-3.0e3, 5.0e14), (4.0e3, np.inf), (np.nan, 1.0)]
+)
+def test_a_set_lid_refuses_a_top_cell_without_mass_or_area(eos, cell):
+    """A stored cell with a wrong mass would give a lid at the melt-back stop with all its heat."""
+    s = _solver(eos)
+    s.set_initial_lid(3.0, -2.0e9)
+    with pytest.raises(ValueError, match='density and area of the top cell'):
+        s.set_initial_lid(2.0, -1.0e9, cell=cell)
+    assert s._lid_init == (3.0, -2.0e9)
+
+
+@pytest.mark.physics_invariant
+def test_the_next_call_starts_with_the_last_cover_of_a_prescribed_surface(eos):
+    """The solution keeps the cover of its end without the open part too, so that a call with
+    the open part sees a closed lid before it."""
+    s = _solver(eos)
+    s.set_initial_lid(2.0, 2.0 * float(s._lid_hv.H(900.0)))
+    s.set_initial_entropy(3050.0)
+    s.solve()
+    cover = s.get_state().lid_weight
+    assert 0.0 < cover <= 1.0
+    s.set_initial_entropy(3050.0)
+    assert s._lid_start_cover == s._solution.lid_cover == pytest.approx(cover, rel=1e-12)
 
 
 @pytest.mark.parametrize(
