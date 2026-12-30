@@ -764,7 +764,8 @@ def test_a_carried_lid_above_the_growth_stop_is_refused_before_any_change(eos):
 
 
 def test_reset_onto_a_thinner_top_cell_refuses_the_carried_lid(eos):
-    """A real reset of the mesh: a lid near the old growth stop does not fit the new cell."""
+    """A real reset of the mesh: a lid near the old growth stop does not fit the new cell. The
+    report of the reset has no surface to give for a lid that the next call refuses."""
     s = _solver(eos)
     d = 0.999 * sl.LID_CAP_FRAC * s._lid_h_top
     E, _ = _phantom_energy(s, d, 0.5 * (s._lid_T_sol + 300.0))
@@ -775,6 +776,7 @@ def test_reset_onto_a_thinner_top_cell_refuses_the_carried_lid(eos):
     mesh = s.parameters.mesh
     mesh.inner_radius += 0.2 * (mesh.outer_radius - mesh.inner_radius)
     s.reset()
+    assert np.isnan(s.lid_structure_change).all()
     with pytest.raises(ValueError, match='growth stop'):
         s.set_initial_entropy(3050.0)
 

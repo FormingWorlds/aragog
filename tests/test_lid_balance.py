@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import nullcontext
 from unittest.mock import Mock
 
 import numpy as np
@@ -705,24 +706,26 @@ def test_structure_update_reports_a_change_of_the_flux_alone(column, monkeypatch
 @pytest.mark.smoke
 @pytest.mark.physics_invariant
 @needs_eos
-@pytest.mark.parametrize('refused', ['old structure', 'new structure'])
+@pytest.mark.parametrize('refused', ['old', 'new', 'old and new'])
 def test_structure_update_warns_where_the_lid_has_no_surface(column, caplog, refused):
-    """A lid with more heat than every profile on one of the 2 structures has no surface there:
-    the report is NaN, not 0, with 1 warning for each such structure, and the next call refuses the
-    same start."""
+    """A lid with more heat than every profile on a structure has no surface there: the report is
+    NaN, not 0, with 1 warning for each such structure and no line on the size of the change. The
+    next call refuses the start only when the new structure does."""
     s = _solved(column)
     caplog.set_level('INFO', logger='fwl.aragog')
-    if refused == 'old structure':
-        s._solution.y[-1, -1] = 1.0e13
-    now = s._lid_surface_state()
-    s._solution.y[-1, -1] = 1.0e13
-    s._report_lid_move(now)
+    heat = s._solution.y[-1, -1]
+    s._solution.y[-1, -1] = 1.0e13 if 'old' in refused else heat
+    before = s._lid_surface_state()
+    s._solution.y[-1, -1] = 1.0e13 if 'new' in refused else heat
+    s._report_lid_move(before)
     assert np.isnan(s.lid_structure_change).all()
-    lines = [r for r in caplog.records if 'sub-grid lid: no surface at' in r.getMessage()]
-    assert [r.levelname for r in lines] == ['WARNING'] * (1 + (refused == 'old structure'))
-    assert f'{s._P_stag_flat[-1]:.6g} Pa' in lines[-1].getMessage()
+    lines = [r for r in caplog.records if 'sub-grid lid: ' in r.getMessage()]
+    assert [r.levelname for r in lines] == ['WARNING'] * len(refused.split(' and '))
+    want = f'no surface at a top cell pressure of {s._P_stag_flat[-1]:.6g} Pa'
+    assert all(want in r.getMessage() for r in lines)
     s.set_initial_entropy(s._solution.y[: s._n_stag, -1])
-    with pytest.raises(LidFluxError, match='misses the stored heat'):
+    refusal = pytest.raises(LidFluxError, match='misses the stored heat')
+    with refusal if 'new' in refused else nullcontext():
         s.solve()
 
 
