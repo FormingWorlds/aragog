@@ -199,6 +199,24 @@ def test_a_set_lid_of_another_top_cell_keeps_its_mass_and_heat(eos, denser, wide
     assert s._lid_init == (0.0, 0.0)
 
 
+@pytest.mark.physics_invariant
+def test_a_lid_set_before_the_setup_moves_to_the_top_cell_of_the_setup(eos):
+    """A solver without a mesh keeps the lid with its cell until ``initialize``. A lid set again
+    without a cell belongs to the top cell of the setup and keeps its thickness."""
+    ready = _solver(eos)
+    cell = 1.02 * ready._lid_rho, 1.004 * ready._lid_area
+    ready.set_initial_lid(2.0, -1.0e9, cell=cell)
+    assert abs(ready._lid_init[0] / 2.0 - 1.0) > 0.02
+    for again in (False, True):
+        s = type(ready)(ready.parameters, entropy_eos=eos)
+        s.set_initial_lid(2.0, -1.0e9, cell=cell)
+        if again:
+            s.set_initial_lid(2.0, -1.0e9)
+        s.initialize()
+        want = (2.0, -1.0e9) if again else ready._lid_init
+        assert s._lid_init == pytest.approx(want, rel=1.0e-13)
+
+
 @pytest.mark.parametrize(
     'cell', [(0.0, 5.0e14), (-3.0e3, 5.0e14), (4.0e3, np.inf), (np.nan, 1.0)]
 )
