@@ -3781,7 +3781,8 @@ class EntropySolver:
         held = self._lid_side, self._lid_seed, getattr(self, '_lid_last', None)
         self._lid_side, self._lid_seed = 0, getattr(prev, 'lid_cover', 0.0)
         try:
-            t, y = prev.t[-1], np.r_[np.asarray(prev.y)[:-2, -1], lid]
+            t, y, n = prev.t[-1], np.r_[np.asarray(prev.y)[:-2, -1], lid], self._n_stag
+            y[:n] = self._remap_entropy_to_current_mesh(y[:n])
             self._dSdt_single(t, self._lid_fit_start(t, y))
             last = self._lid_last
         except ValueError:  # the next call refuses this start with the same error
