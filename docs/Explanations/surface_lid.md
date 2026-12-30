@@ -172,7 +172,7 @@ The *open part* is the fraction of the surface without a lid. A *call* is one `s
 
 ### The surface balance
 
-**What the atmosphere takes.** That solve gives the flux $F_\mathrm{atm}$ (W/m², per total area) at the surface temperature $T_\mathrm{ref}$ (K), the setting `surface_temperature`. The slope $F'$ (W/m²/K) is the extra flux per K of a warmer surface. At $T_s$ the planet loses
+**What the atmosphere takes.** That solve gives the flux $F_\mathrm{atm}$ (W/m², per total area), the setting `outer_boundary_value`, at the surface temperature $T_\mathrm{ref}$ (K), the setting `surface_temperature`. The slope $F'$ (W/m²/K), the setting `open_surface_slope`, is the extra flux per K of a warmer surface. At $T_s$ the planet loses
 
 $$F_\mathrm{net} = F_\mathrm{atm} + F' (T_s - T_\mathrm{ref}).$$
 
@@ -190,14 +190,14 @@ $$G_\mathrm{eff}(w) = \frac{G F'}{F' + w G_l + (1 - w) G}.$$
 
 ### Two stable covers for one melt
 
-The cover depends on $T_s$, because a colder surface allows a thicker steady lid. More cover lets less heat through, which cools the surface further. The same melt can therefore have 2 stable covers, one nearly open and one nearly closed. Within a call the solver keeps its cover until that one ends, at a *fold*, and then changes to the other. The thickness and the heat of the lid stay the same at this change. The log gives the time (yr), the cover before and the cover after.
+The cover depends on $T_s$, because a colder surface allows a thicker steady lid. More cover lets less heat through, which cools the surface further. The same melt can therefore have 2 stable covers, one nearly open and one nearly closed. Within a call the solver follows one of the 2 as the melt changes. Where that cover ends, at a *fold*, the solver changes to the other. The thickness and the heat of the lid stay the same at this change. The log gives the time (yr), the cover before and the cover after.
 
-At the start of a call the solver ranks the possible covers in this order:
+At the start of a call each possible cover has its own surface temperature and lid profile. The solver compares them by these tests, in this order:
 
-1. a cover with a surface above 0 K;
-2. then a stable cover before an unstable one;
-3. then one whose profile holds the stored heat, before a [cold remnant](#a-cold-remnant), before a lid that the solver refuses;
-4. then the one nearest to the saved cover.
+1. A surface temperature above 0 K comes first.
+2. A stable cover comes before an unstable one.
+3. A profile that holds the stored heat comes before a [cold remnant](#a-cold-remnant), and a remnant before a lid that the solver refuses.
+4. The cover nearest to the saved cover comes first.
 
 It writes both the new and the saved cover to the log.
 
@@ -209,7 +209,7 @@ The solver accepts such a remnant up to a cover of 0.001. There it has about 6 �
 
 ### A thick crust that is lost
 
-A thick closed lid must not disappear as a remnant. If the cover was above 0.5 at the state before the remnant, the solver compares the heat $q$ \[J/m²\] that is missing below the profile with the heat capacity of the top cell:
+A thick closed lid must not disappear as a remnant. If the cover was above 0.5 at the state before the remnant, the solver compares $q$ \[J/m²\], the heat of the lid that lies outside every profile, with the heat capacity of the top cell:
 
 $$\Delta T = \frac{q\,A}{m_\mathrm{top}\,c_P},$$
 
@@ -314,11 +314,13 @@ The settings of the lid, with their defaults and the values the solver refuses, 
 
 ## Restarting a run
 
-A run resumes by passing its lid to the new solver. For a live lid, call `set_initial_lid(out.lid_delta, out.lid_E, cover=out.lid_weight)`, with `out` the output of the run before. The order of this call and `set_initial_entropy` does not matter. Without this call a new solver starts the phantom lid, so a run that resumes must pass its lid on. The thickness and the energy are the last 2 entries of the solver state.
+A run resumes by passing its lid to the new solver. For a live lid, call `set_initial_lid(out.lid_delta, out.lid_E, cover=out.lid_weight)`, with `out` the output of the run before. Call it before `set_initial_entropy`. Without this call a new solver starts the phantom lid, so a run that resumes must pass its lid on. The thickness and the energy are the last 2 entries of the solver state.
+
+With `lid_mush_base` this order matters. A new lid does not grow over a solid cell, so a new solver refuses a top cell below $S_\mathrm{sol} + 1$ J/kg/K with a `ValueError` when no lid is set yet. This is the usual state of the top cell below a thick lid. Without `lid_mush_base` the order does not matter.
 
 The cover has 2 uses with the [open part of the surface](#the-open-part-within-a-call). Where 2 stable covers hold the heat of the lid, the solver takes the one nearest to the cover that you pass. A lid with a cover above 0.5 is also checked for the [loss of a thick crust](#a-thick-crust-that-is-lost). A live lid passed without a cover counts as closed.
 
-A lid thinner than 10⁻⁵ m is refused. If the new top cell has another density or surface area than the cell that the lid was stored for, pass the old values as `cell=(density, area)`, in kg/m³ and m². The lid then keeps its mass and its heat, as at [a structure update](#a-structure-update).
+A lid thinner than 10⁻⁵ m is refused, except the pair `(0.0, 0.0)` of a lid that has handed over (below). If the new top cell has another density or surface area than the cell that the lid was stored for, pass the old values as `cell=(density, area)`, in kg/m³ and m². The lid then keeps its mass and its heat, as at [a structure update](#a-structure-update).
 
 For a lid that has handed over, call `set_initial_lid(0.0, 0.0, handover_time=t)` instead, without `cover`. Here `t` is the hand-over time in years. Without the time, `lid_handover_time` in the output is NaN. With `lid_mush_base` such a state goes on without a lid, and one warning says so. Its surface flux can be several times too low until the crust is thicker than the top cell. Start such a run again from the beginning if the flux of that time matters.
 
@@ -336,16 +338,11 @@ $$\delta' = \delta\,\frac{\rho A}{\rho' A'}, \qquad E_\mathrm{lid}' = E_\mathrm{
 
 Its heat per kilogram, and so its mean temperature, stays the same. A lid that kept its thickness would not do this: the heat $E_\mathrm{lid}$ counts from the solidus and is negative in a cold crust, so the same heat in more rock means a warmer crust.
 
-The lid gets thinner in a denser cell, so it conducts more. In a coupled run of a planet of 0.7 Earth masses, not stored in the repository, the top cell became 4.7 % denser at one update. With the rule of this section:
-
-- the mean lid temperature changes by at most 0.2 K, because the pressure of the cell, and with it the solidus, also changes a little;
-- at the same surface flux, the surface is 13.5 K warmer after the update.
-
-With a fixed thickness instead, the mean lid temperature would rise by 25 K.
+The lid gets thinner in a denser cell, so it conducts more. In a coupled run of a planet of 0.7 Earth masses, the top cell became 4.7 % denser at one update, and the surface was then 13.5 K warmer at the same surface flux. [Where the lid is not validated](../Validation/surface_lid.md#where-the-lid-is-not-validated) gives the measured sizes.
 
 A denser cell does not make a lid thinner than the melt-back stop `lid_delta_lo`, so the phantom lid stays there. A lid from `set_initial_lid` moves in the same way at the next `reset`, so its values must belong to the structure in use when it is set.
 
-**Known limit.** The solidus at the crust base follows the pressure of the top cell. A change of the pressure therefore moves the surface temperature and the surface flux, although no heat is lost. At each update the solver writes the changes of the pressure, the surface temperature and the surface flux to the log, as a warning above 1 % or 1 K. It keeps the relative changes of the pressure and the flux in `EntropySolver.lid_structure_change`. Where the new structure refuses the lid, both are NaN with a warning, and the next call stops. [Where the lid is not validated](../Validation/surface_lid.md#where-the-lid-is-not-validated) gives the measured sizes.
+**Known limit.** The solidus at the crust base follows the pressure of the top cell. A change of the pressure therefore moves the surface temperature and the surface flux, although no heat is lost. At each update the solver writes the changes of the pressure, the surface temperature and the surface flux to the log, as a warning above 1 % or 1 K. It keeps the relative changes of the pressure and the flux in `EntropySolver.lid_structure_change`. Where the old or the new structure has no surface for the lid, both are NaN with a warning. A call that starts from such a lid stops.
 
 ### A lid too thick for its new cell
 

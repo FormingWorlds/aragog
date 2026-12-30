@@ -546,10 +546,13 @@ What a change of pressure does:
 
 What the rule for the mass and the heat of the lid does at larger density changes:
 
-- Planet of 0.7 Earth masses: the top cell became denser by 4.7, 0.9 and 0.6 % at 3 updates with a live lid. With the rule the mean lid temperature changes by at most 0.2 K per update; with a fixed thickness it would rise by 25, 5 and 4 K. At the same surface flux the surface is 13.5 K warmer after the first update and at most 1.3 K warmer after the other two.
+- Planet of 0.7 Earth masses: the top cell became denser by 4.7, 0.9 and 0.6 % at 3 updates with a live lid. With the rule the mean lid temperature changes by at most 0.2 K per update, because the pressure of the cell, and with it the solidus, also changes a little; with a fixed thickness it would rise by 25, 5 and 4 K. At the same surface flux the surface is 13.5 K warmer after the first update and at most 1.3 K warmer after the other two.
 - Planet of 0.1 Earth masses, first update after the start: the top cell becomes 38 % denser while the lid is 9 cm thick. The mean lid temperature changes by 0.03 K with the rule; with a fixed thickness it rises by 51 K.
 
-**Two more limits.** The lid runs with the grey-body surface (`outer_boundary_condition = 1`), a fixed surface temperature (`5`), or with `lid_mush_base` a prescribed flux (`4`); another outer boundary stops at setup with an error. It needs one of 2 setups: the entropy EOS tables, or constant properties with `entropy_eos=None`, the solid rheology, the `'lid'` closure and `core_bc = 'quasi_steady'`. Any other setup stops with an error, and so do `core_bc = 'gradient'` and `'bower2018'` with either setup.
+**Two more limits.**
+
+- Outer boundary: the lid runs with the grey-body surface (`outer_boundary_condition = 1`), a fixed surface temperature (`5`), or with `lid_mush_base` a prescribed flux (`4`). Another outer boundary stops at setup with an error.
+- Material: the lid needs one of 2 setups, the entropy EOS tables, or constant properties with `entropy_eos=None`, the solid rheology, the `'lid'` closure and `core_bc = 'quasi_steady'`. Any other setup stops with an error, and so do `core_bc = 'gradient'` and `'bower2018'` with either setup.
 
 [The lid on the stagnant-lid benchmarks](#the-lid-on-the-stagnant-lid-benchmarks) runs the constant-property mode under a fixed surface temperature and compares only the states after the hand-over, so the crust before it has no comparison with a fine mesh there. The hand-over of the lid to the mesh is checked inside the solver (energy-exact merge, a run after the hand-over equals the run without the lid). [A case where the lid hands over](#a-case-where-the-lid-hands-over) measures its convergence after the hand-over in one case.
 
