@@ -190,7 +190,7 @@ def _stable_covers(law, gl):
             drop = np.where(num > 0.0, num / (a + b * bare), 0.0)
             return z / n + np.log(law.basal / law.onset) - np.log(drop)
 
-    z = np.linspace(-13.0, 80.0, 40001)
+    z = np.linspace(-30.0, 80.0, 40001)
     g = gap(z)
     up = np.flatnonzero((g[:-1] < 0.0) & (g[1:] >= 0.0))
     found = [expit(brentq(gap, z[i], z[i + 1], xtol=1e-14)) for i in up]
@@ -343,7 +343,7 @@ def test_jax_uses_the_same_closed_surface(column, weight, depth):
     'point,step',
     [
         ([1.8 * F, 1.0e-4, 50.0, P, 0.96], [1.0e-5, 1.0e-8, 1.0e-4, 1.0e-5, 1.0e-6]),
-        ([6.0e3, 8.3, 0.02, 1.0e-3, 0.96], [1.0e-2, 1.0e-5, 1.0e-7, 1.0e-7, 1.0e-6]),
+        ([4.0e3, 8.3, 0.02, 1.0e-3, 0.96], [0.4, 1.0e-3, 2.0e-6, 1.0e-7, 1.0e-4]),
     ],
     ids=['2 turning points', '1 turning point'],
 )

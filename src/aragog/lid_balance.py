@@ -67,25 +67,33 @@ class Balance(NamedTuple):
 
 
 def _extrema(a, b, c, e, xp):
-    """Return the two turning points in the steady crust fraction h.
+    """Return the ends of the stable parts, low and high, in the steady crust fraction h.
 
     Notes
     -----
     For x = T_b - T_s = N/D, N = c - e(1-h), D = a + b(1-h), the basal supply
-    is proportional to x ((1-h)/h)^(1/n). Its logarithmic derivative vanishes at
-    N D - n h(1-h) (ea + bc) = 0. At x <= 0 the lower branch is simply h = 0.
+    is proportional to x ((1-h)/h)^(1/n). A cover is stable where it falls with h, that is where
+    P = N D - n h(1-h) (ea + bc) = A h^2 + B h + C is above 0. P(1) = ac.
+
+    For c > e, P(0) > 0 and the stable parts end at both roots of P, which need A > 0. For c <= e
+    an open surface cannot cool below the base, so h = 0 is stable. P(0) <= 0 then leaves 1 root
+    in (0, 1) for either sign of A, the end of the high part. It reaches 1 at c = 0.
     """
     factor = _N * (e * a + b * c)
     A = factor - e * b
     B = e * (a + b) - (c - e) * b - factor
     C = (c - e) * (a + b)
     disc = B * B - 4 * A * C
-    root = xp.sqrt(xp.where(disc > 0.0, disc, 1.0))
-    scale = xp.where(A > 0.0, 2.0 * A, 1.0)
-    lo = xp.maximum(0.0, (-B - root) / scale)
-    hi = (-B + root) / scale
-    pair = (A > 0.0) & (c > 0.0) & (disc > _EPS * B * B) & (hi > lo) & (hi < 1.0)
-    return xp.where(pair, lo, 0.0), xp.where(pair, hi, 1.0), pair
+    root = xp.sqrt(xp.where(disc > 0.0, disc, 0.0))
+    # Each root in the form without a difference of 2 nearly equal terms.
+    q = xp.where(B < 0.0, root - B, -(root + B))
+    q = xp.where(q == 0.0, 1.0, q)
+    lo = 2.0 * C / q
+    hi = xp.where(B < 0.0, 0.5 * q / xp.where(A == 0.0, 1.0, A), lo)
+    two = (c > e) & (A > 0.0) & (B < 0.0) & (disc > _EPS * B * B) & (hi > lo) & (hi < 1.0)
+    one = (c <= e) & (b + e > 0.0)
+    hi = xp.where(c > 0.0, xp.clip(hi, 0.0, 1.0), 1.0)
+    return xp.where(two, lo, 0.0), xp.where(two | one, hi, 1.0), two | one
 
 
 def _hill(x, basal, onset, xp):
