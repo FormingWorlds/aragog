@@ -3,15 +3,19 @@
 from __future__ import annotations
 
 import re
+from contextlib import nullcontext
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
+from scipy.optimize import OptimizeResult
 
 from aragog import lid_balance
 from aragog import surface_lid as lid
 from aragog.lid_balance import LidFluxError
 from aragog.solver import entropy_solver as es
 from aragog.solver.entropy_solver import SECS_PER_YEAR
+from aragog.solver.lid_events import LidEvents
 from tests.conftest import entropy_eos_copy
 from tests.test_entropy_solver_bc_dispatch_smoke import EOS_DIR, needs_eos
 from tests.test_lid_mush_base import _solver
@@ -164,6 +168,20 @@ def test_a_surface_without_a_stable_cover_ends_the_call(monkeypatch, place):
     s.solve()
     assert s._solution.status == 0
     assert len(s._solution.lid_events) == (place == 'fold')
+
+
+@pytest.mark.parametrize('margin', [0.0, -1.0e-9, np.nan])
+def test_a_final_cover_beyond_a_fold_ends_the_call(margin):
+    """An integrator that misses the root of a fold cannot return a cover beyond it. A cover
+    exactly at the fold passes."""
+    events, seen = LidEvents(None, None), []
+    events.surface = lambda *state: seen.append(state) or SimpleNamespace(margin=margin, w=0.5)
+    call = OptimizeResult(t=np.array([0.0, 1.0]), y=np.array([[3.0, 4.0]]), status=0)
+    nodes = SimpleNamespace(close=lambda: None)
+    refusal = pytest.raises(LidFluxError, match='beyond a fold')
+    with nullcontext() if margin == 0.0 else refusal:
+        assert events.advance(lambda *_: call, 0.0, call.y[:, 0], 1.0, nodes).lid_cover == 0.5
+    assert [(t, *y) for t, y in seen] == [(1.0, 4.0)]  # the state at the end of the call
 
 
 @needs_eos
