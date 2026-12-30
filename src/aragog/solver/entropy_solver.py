@@ -3816,7 +3816,7 @@ class EntropySolver:
         if not lid[0]:
             return None
         held = self._lid_side, self._lid_seed, getattr(self, '_lid_last', None)
-        cached = getattr(self, '_xi_pre_resolve', None), getattr(self, '_lid_T_m0', None)
+        cached = self._xi_pre_resolve, getattr(self, '_lid_T_m0', None)
         self._lid_side, self._lid_seed = 0, cover
         try:
             y, n = np.r_[y[:-2], lid], self._n_stag

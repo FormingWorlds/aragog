@@ -86,7 +86,7 @@ class RemnantLedger:
         """Write the ledger and the last cover to the solution of the call to ``t`` [yr] and the
         ledger to the log; ``surface_heat`` [J] is the heat through the surface in the call,
         positive into the mantle."""
-        sol.setdefault('lid_cover', float(self.cover))
+        sol.setdefault('lid_cover', float(self.cover))  # lid_events sets it from the end state
         sol.lid_remnant_nodes, sol.lid_remnant_time = self.nodes, self.time
         sol.lid_remnant_heat = self.heat
         sol.lid_lost, sol.lid_lost_heat = len(self.losses), sum(q for q, _ in self.losses)

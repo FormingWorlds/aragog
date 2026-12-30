@@ -254,8 +254,8 @@ def profile_surface(law, delta, energy, base, k, hv, side, seed):
         surf, out = pair
         held = hv.profile_heat(surf.s, surf.profile_top, base)
         fault = heat_fault(held, energy / d, surf.clipped, out.w)
-        heat = 0 if fault == 0.0 else 1 if fault < 0.0 else 2
-        return not surf.T_s > 0.0, not out.margin > 0.0, heat, abs(out.w - seed)
+        fault_rank = 0 if fault == 0.0 else 1 if fault < 0.0 else 2
+        return not surf.T_s > 0.0, not out.margin > 0.0, fault_rank, abs(out.w - seed)
 
     sides = (side,) if side else (-1, 1)
     return min((held_surface(law, delta, energy, base, k, hv, i) for i in sides), key=rank)

@@ -630,8 +630,14 @@ def test_output_source_totals_with_a_live_lid_are_the_heating_of_the_residual(me
     np.testing.assert_allclose(out.F_heat_total * area, radio + tidal, rtol=1e-13)
 
 
-@pytest.mark.parametrize('method', ['radau', 'jax', 'jax, few steps'])
-def test_energy_integrals_of_a_live_lid_call_close_with_large_tidal_heat(monkeypatch, method):
+@pytest.mark.parametrize(
+    'method, no_heat_atol, bound',
+    [('radau', False, CLOSURE_BOUND), ('jax', True, CLOSURE_BOUND), ('jax', False, 2.0e-8)],
+    ids=['radau', 'jax', 'jax, few steps'],
+)
+def test_energy_integrals_of_a_live_lid_call_close_with_large_tidal_heat(
+    monkeypatch, method, no_heat_atol, bound
+):
     """The state heat of a call with a live lid equals the integrated surface, core and source
     powers. The source powers are read from the output and do not repeat the residual formula.
     Without the least absolute tolerance of the lid heat the JAX path takes 16 steps. With it the
@@ -639,9 +645,9 @@ def test_energy_integrals_of_a_live_lid_call_close_with_large_tidal_heat(monkeyp
     the heat."""
     from aragog.solver import entropy_solver as es
 
-    if method != 'radau':
-        if method == 'jax':
-            monkeypatch.setattr(es, '_LID_HEAT_ATOL', 0.0)
+    if no_heat_atol:
+        monkeypatch.setattr(es, '_LID_HEAT_ATOL', 0.0)
+    if method == 'jax':
         s = _jax_cvode_lid_solver(end=0.05, heating='tidal')
     else:
         s = _lid_solver(heating='tidal')
@@ -653,7 +659,6 @@ def test_energy_integrals_of_a_live_lid_call_close_with_large_tidal_heat(monkeyp
     assert s._solution.status == 0 and s._solution.y[-2, -1] > 0.0
     ei = s._solution.energy_integrals
     gap = ei['state_heat'] - (ei['F_int'] + ei['F_cmb'] + ei['Q_radio'] + ei['Q_tidal'])
-    bound = 2.0e-8 if 'few' in method else CLOSURE_BOUND
     assert abs(gap) <= bound * abs(ei['Q_tidal'])
 
 
@@ -679,8 +684,6 @@ def test_the_heat_of_a_thick_lid_does_not_slow_the_newton_solve():
     """A closed lid of 1 km with its surface at 500 K, for 1 yr at a tolerance of 1e-8.
     The Newton limit of its heat change stays above the round-off of the heat, so the call takes
     71 right-hand sides. Without the least tolerance it takes 1735."""
-    from tests.conftest import entropy_eos_copy
-    from tests.test_entropy_solver_bc_dispatch_smoke import EOS_DIR
     from tests.test_lid_mush_base import _solver
 
     eos, T_s, depth = entropy_eos_copy(EOS_DIR), 500.0, 1.0e3
