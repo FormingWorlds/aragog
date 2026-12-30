@@ -21,14 +21,16 @@ pytestmark = [pytest.mark.smoke, pytest.mark.timeout(60)]
 @pytest.mark.parametrize('sign', [-1, 1])
 @pytest.mark.parametrize('cap', [0.0, 0.02])
 def test_first_surface_stop(monkeypatch, method, sign, cap):
-    """A 25 K ramp reaches the 10 K limit at 40% of the call before a change of cover."""
+    """A 25 K ramp ends at the 10 K limit of a colder or the 5 K limit of a warmer surface."""
     solver = _ramp(monkeypatch, method, lambda u: 3.0)
     solver.parameters.energy.phi_step_cap = cap
     bc = solver.parameters.boundary_conditions
     from aragog.solver import lid_events
 
     initial = bc.surface_temperature
-    monkeypatch.setattr(lid_events, 'LID_SURFACE_FRACTION', 10.0 / initial, raising=False)
+    monkeypatch.setattr(lid_events, 'LID_SURFACE_COOLING', 10.0 / initial)
+    monkeypatch.setattr(lid_events, 'LID_SURFACE_WARMING', 5.0 / initial)
+    share = 0.4 if sign < 0 else 0.2
     rhs = solver._dSdt_single
 
     def ramp(t, y):
@@ -42,7 +44,7 @@ def test_first_surface_stop(monkeypatch, method, sign, cap):
     monkeypatch.setattr(solver, '_dSdt_single', ramp)
     solver.solve()
     sol = solver.solution
-    assert sol.t[-1] / DURATION == pytest.approx(0.4, abs=1.0e-7)
+    assert sol.t[-1] / DURATION == pytest.approx(share, abs=1.0e-7)
     assert sol.lid_events == () and sol.lid_surface_stop
     if method == 'cvode':
         assert sol.cvode_flag == 2
@@ -69,7 +71,8 @@ def test_stop_on_temperature_jump_at_closure(monkeypatch, method):
 
     s = _ramp(monkeypatch, method, lambda u: 3 - 2 * u)
     ref = s.parameters.boundary_conditions.surface_temperature
-    monkeypatch.setattr(lid_events, 'LID_SURFACE_FRACTION', 0.01 / ref, raising=False)
+    monkeypatch.setattr(lid_events, 'LID_SURFACE_COOLING', 0.01 / ref)
+    monkeypatch.setattr(lid_events, 'LID_SURFACE_WARMING', 0.01 / ref)
     s.solve()
     sol = s.solution
     (event,) = sol.lid_events
@@ -92,6 +95,29 @@ def test_stop_on_temperature_jump_at_closure(monkeypatch, method):
     loss = -sol.energy_integrals['F_int'] / (s._lid_area * SECS_PER_YEAR)
     assert loss == pytest.approx(np.trapezoid(flux, times), rel=1.0e-10, abs=0.0)
     assert flux[-1] - flux[-2] == pytest.approx(-0.013805206, abs=2.0e-7)
+
+
+@pytest.mark.parametrize(
+    ('change', 'inside'),
+    [
+        (-0.0125, True),
+        (-0.0126, False),
+        (0.006, True),
+        (0.0061, False),
+        (0.0125, False),
+        (0.0, True),
+    ],
+)
+def test_a_warmer_surface_leaves_the_range_of_its_column_first(change, inside):
+    """The line of the column flux holds down to 1.25 percent, but only up to 0.6 percent."""
+    from aragog.solver.lid_events import surface_range_margin
+
+    reference = 1552.4349
+    # half a unit in the last place of the limit keeps the edge itself inside
+    margin = surface_range_margin(reference * (1.0 + change), reference)
+    assert (margin >= -1.0e-15) is inside
+    nearest = min(0.0125 + change, 0.006 - change)
+    assert margin == pytest.approx(nearest, abs=1.0e-14)
 
 
 @pytest.mark.parametrize('reference', [0.0, -1.0, float('nan'), float('inf')])
