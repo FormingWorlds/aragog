@@ -87,18 +87,17 @@ def evolve(n, direction, enabled):
 
 @pytest.mark.physics_invariant
 @pytest.mark.reference_pinned
-@pytest.mark.parametrize('cells', [16, 32, 64])
-def test_closed_column(cells, validation_plot):
-    """Test the isothermal rest state implied by conservation of heat at fixed pressure."""
-    if cells == 16:
-        _, control, _ = evolve(cells, 1, False)
-    height, result, exact = evolve(cells, 1, True)
-    _, reverse, _ = evolve(cells, -1, True)
-    np.testing.assert_allclose(result, reverse[::-1], atol=1.0e-10, rtol=0.0)
-    assert abs(result[0] - result[-1]) > 0.01
-
-    if cells != 16:
-        return
+def test_closed_column(validation_plot):
+    """Test the isothermal limit from dh = T ds at fixed pressure on three grids."""
+    _, control, _ = evolve(16, 1, False)
+    profiles = {}
+    for cells in (16, 32, 64):
+        profiles[cells] = evolve(cells, 1, True)
+        result = profiles[cells][1]
+        _, reverse, _ = evolve(cells, -1, True)
+        np.testing.assert_allclose(result, reverse[::-1], atol=1e-10, rtol=0.0)
+        assert abs(result[0] - result[-1]) > 0.01
+    height, result, exact = profiles[16]
 
     def figure():
         """Compare the two flux laws with thermal equilibrium at fixed pressure."""

@@ -167,6 +167,26 @@ The limits come from a scan of the law with 4 sets of equation-of-state tables, 
 - **Equal densities.** The velocity takes a density contrast below about 1 kg m$^{-3}$ as 1 kg m$^{-3}$. With `phase_smoothing = "cubic_hermite"` and `separation_buoyancy = "mixture"` the law then has a second peak at a contrast of 0.88 to 0.95 kg m$^{-3}$. 2 of the 4 sets of tables have such a layer, at 5.4 GPa and 0.6 to 1.6 MPa thick. The error is at most 1.3 W m$^{-2}$ for a melt of 100 Pa s and crystals of 1 mm, and it grows as the melt viscosity falls.
 - **`phi_visc_single` above 0.5.** The single-phase viscosity switches from solid to melt at this melt fraction, 0.5 by default. Close to 1 the switch lies within the smoothing next to the liquidus, and the flux can then be wrong by more than $10^4$ W m$^{-2}$. Keep it at 0.5 or below with the solid rheology and `separation_viscosity = "mixture"`.
 
+## Direction of the heat flux
+
+Melt can rise into a warmer cell. In that case the latent heat of separation heats the warmer rock and cools the colder rock. At fixed pressure the two cells lose entropy even though they conserve heat.
+
+Set `separation_follows_temperature = true` in `[energy]` to limit this transfer. The default is `false`. Let $j_0$ denote the outward mass flux from supply and intake. For each adjacent pair let $J$ be the lower cell temperature minus the upper one, in K. Use the cell temperatures after phase smoothing. Take the same differences of the solidus and liquidus temperatures at the two pressures. The reference drop at the mean melt mass fraction $m$ is
+
+$$
+D = (1-m)\Delta T_{\rm sol} + m\Delta T_{\rm liq}.
+$$
+
+With $u = \operatorname{sign}(j_0)J$, the permitted flux is
+
+$$
+j=j_0\min\left(1,\frac{\max(0,u)}{|D|}\right).
+$$
+
+At $D=0$, take $j_0$ for $u>0$ and zero otherwise. The limit can reduce flow from hot to cold. For example, when dense melt sinks along a rising melting curve, a small positive $u<|D|$ gives partial flow even though full flow would also increase entropy.
+
+Both cells use the same heat flux $q=jL$, where $L$ is the positive latent heat in J/kg. Their entropy gain per area and time is $qJ/(T_{\rm lower}T_{\rm upper})\geq 0$. This numerical rule uses cell means even when `separation_subcell` sets $j_0$ from the profile inside a cell. It makes no prediction about chemical equilibrium. See the [closed column](../Validation/separation_flux.md#thermal-equilibrium-in-a-closed-column).
+
 ## Limits
 
 - **Accuracy.** With the cell means the flux is first order in the cell size where the melt fraction is smooth ([Melt fractions at a face](#melt-fractions-at-a-face)). The mean error of a settling column falls at an order of 0.6 to 0.75, because the exact solution has jumps ([Validation](../Validation/separation_flux.md#a-settling-column-converges-to-its-exact-solution)).
@@ -174,7 +194,7 @@ The limits come from a scan of the law with 4 sets of equation-of-state tables, 
 - **Rheological transition.** With `separation_viscosity = "mixture"` the drag changes with the melt fraction at the rheological transition, which can give the law a second peak ([Which transitions give 1 peak](#which-transitions-give-1-peak)). The setup refuses a transition that it cannot check.
 - **Large crystals.** With crystals of 0.1 m a cell can lose its last melt within 1 step of the time integration, and a loose tolerance then accepts a step below the solidus. A test column of 15 cells that cools from the liquidus for 500 yr reached a melt position of $g = -0.57$ (0 at the solidus, 1 at the liquidus) with CVODE at `rtol` $10^{-4}$ and `atol` 0.1 J kg$^{-1}$ K$^{-1}$, and stayed at $g \ge 0$ with $10^{-6}$ and 0.001. For crystals of centimetres or more keep `rtol` at $10^{-6}$ or below and `atol` at 0.01 J kg$^{-1}$ K$^{-1}$ or below.
 - **Missing phase.** `get_state` raises a `RuntimeError` if a face takes away a phase that its melt fractions do not hold, or if mass crosses a wall.
-- **Entropy.** At a face between 2 mush cells the upper cell can be the warmer one, because the temperature of a mush rises with its melt fraction. Rising melt then moves heat from cold to warm. This comes from the tables and not from the rule, and the solver does not check for it. With the cell means it cannot happen next to a solid or a clear melt. With `separation_subcell` it can happen at a front below clear melt, which gives crystals to a colder bed.
+- **Entropy.** Without the [temperature limit](#direction-of-the-heat-flux), rising melt can transfer heat from cold to warm rock in a mush or at a front below clear melt. The limit applies only to separation.
 - **Continued runs.** A run that continues from a snapshot with another separation flux takes this flux from its first step, so the flux from the mush can change there.
 - **SPIDER.** The 2 codes differ at the top of a mush ([Aragog vs SPIDER](spider_comparison.md#separation-flux)).
 

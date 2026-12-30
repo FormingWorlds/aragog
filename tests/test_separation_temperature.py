@@ -201,3 +201,42 @@ def test_dense_melt(xp):
     """A positive solidus drop and an inward mass flux give a partial or blocked flux."""
     assert pair(xp, -1.0, -1.0, 4.0) == pytest.approx(-0.25)
     assert pair(xp, -1.0, 4.0, 4.0) == 0.0
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('bad', [np.inf, -np.inf, np.nan])
+def test_heat_guard(bad):
+    """Reject open walls, loss of thermal entropy and invalid heat or temperature."""
+    t = np.array([3000.0, 3001.0, 3000.0])
+    good = np.array([0.0, -2.0, 1.0, 0.0])
+    separation.check_separation_heat(good, t)
+    for i in range(len(good)):
+        heat = good.copy()
+        heat[i] = -heat[i] if heat[i] else 1.0
+        with pytest.raises(ValueError, match='hotter|boundary'):
+            separation.check_separation_heat(heat, t)
+        heat[i] = bad
+        with pytest.raises(ValueError, match='finite'):
+            separation.check_separation_heat(heat, t)
+    for value in (bad, 0.0, -1.0):
+        with pytest.raises(ValueError, match='positive'):
+            separation.check_separation_heat(good, np.array([3000.0, value, 3000.0]))
+    assert np.all(good[1:-1] * np.diff(1 / t) > 0)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('xp', [np, jnp], ids=['numpy', 'jax'])
+def test_nonfinite_reference_at_zero_drive(xp):
+    """A zero drop cannot hide an invalid curve, temperature, mass or fraction."""
+    mass = xp.ones(1)
+    temp = xp.full(2, 3000.0)
+    melt = xp.full(2, 0.5)
+    solid = temp - 200
+    liquid = temp + 200
+    for i in range(5):
+        for bad in (xp.inf, -xp.inf, xp.nan):
+            args = [mass, temp, melt, solid, liquid]
+            args[i] = xp.full_like(args[i], bad)
+            with np.errstate(invalid='ignore'):
+                assert xp.isnan(separation.temperature_limited_flux(*args, xp=xp)[0])
+    assert separation.temperature_limited_flux(mass, temp, melt, solid, liquid, xp=xp)[0] == 0.0

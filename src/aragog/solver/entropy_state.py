@@ -23,6 +23,7 @@ from aragog.config.energy import (
     MLT_SWITCH_WIDTH_DEFAULT,
     check_convective_threshold,
     check_mlt_switch_width,
+    check_separation_follows_temperature,
 )
 from aragog.config.phases import (
     _compute_effective_viscosity_core,
@@ -30,7 +31,13 @@ from aragog.config.phases import (
     _viscous_mixing_length_factor_core,
 )
 from aragog.eos.entropy_phase import EntropyPhaseEvaluator
-from aragog.separation import face_flux, face_melt_fractions, peak_melt_fraction
+from aragog.separation import (
+    check_separation_heat,
+    face_flux,
+    face_melt_fractions,
+    peak_melt_fraction,
+    temperature_limited_flux,
+)
 from aragog.utilities import (
     FloatOrArray,
     mixing_melt_fraction,
@@ -275,6 +282,7 @@ class EntropyState:
         mlt_switch_width: float = MLT_SWITCH_WIDTH_DEFAULT,
         cmb_from_node_1: bool = False,
         separation_subcell: bool = False,
+        separation_follows_temperature: bool = False,
     ):
         self._evaluator = evaluator
         self._cmb_from_node_1 = bool(cmb_from_node_1)
@@ -284,6 +292,8 @@ class EntropyState:
         self._convection = convection
         self._grav_sep = gravitational_separation
         self._separation_subcell = separation_subcell
+        check_separation_follows_temperature(separation_follows_temperature)
+        self._separation_follows_temperature = separation_follows_temperature
         self._mixing = mixing
         self._radionuclides = radionuclides
         self._tidal = tidal
@@ -438,6 +448,11 @@ class EntropyState:
             )
             self._dS_phase_stag_floor_warned = True
         self._dS_phase_stag = np.where(below_floor, 1.0, dS_raw_stag)
+        if self._separation_follows_temperature and self._grav_sep:
+            self._separation_temperatures = tuple(
+                eos._lookup_at_phase_boundary('temperature', P_stag, phase)
+                for phase in ('solid', 'melt')
+            )
         self._P_stag_cached_id = id(pressure_obj)
 
     def separation_law(self, eta_solid: npt.NDArray | None = None) -> Callable:
@@ -504,7 +519,16 @@ class EntropyState:
         moves = eta_eff is not None and self.phase_basic._separation_viscosity == 'mixture'
         if self._separation_peak is None or moves:
             self._separation_peak = peak_melt_fraction(law, x.size - 1)
-        return face_flux(law, *faces, self._separation_peak, *places)
+        raw = face_flux(law, *faces, self._separation_peak, *places)
+        if not self._separation_follows_temperature:
+            return raw
+        self._ensure_phase_boundary_cache()
+        mass = temperature_limited_flux(
+            raw, np.ravel(self.phase_staggered.temperature()), x, *self._separation_temperatures
+        )
+        if not np.all(np.isfinite(mass) & (np.abs(mass) <= np.abs(raw))):
+            raise ValueError('Invalid separation mass flux after the temperature limit')
+        return mass
 
     def _ensure_basic_phase_boundary_cache(self) -> None:
         """Populate or refresh the cached phase-boundary data at basic nodes.
@@ -1056,6 +1080,14 @@ class EntropyState:
                 self._eta_eff_basic if rheo_enabled else None
             )
         self._jgrav_heat = self._mass_flux * np.asarray(self.phase_basic.latent_heat()).ravel()
+        if (
+            self._separation_follows_temperature
+            and self._grav_sep
+            and not self.phase_basic._const_properties
+        ):
+            check_separation_heat(
+                self._jgrav_heat, np.ravel(self.phase_staggered.temperature())
+            )
         self._heat_flux += self._jgrav_heat
 
         if self._mixing:

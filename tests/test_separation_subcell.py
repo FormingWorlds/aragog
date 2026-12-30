@@ -712,6 +712,7 @@ def test_a_jax_factory_with_other_face_values_is_refused():
         convective_threshold=PhaseParams().convective_threshold,
         mlt_switch_width=PhaseParams().mlt_switch_width,
         separation_subcell=True,
+        separation_follows_temperature=False,
     )
     walls = SimpleNamespace(inner_boundary_condition=1)
     mush = SimpleNamespace(melt_viscosity='constant')
@@ -727,6 +728,7 @@ def test_a_jax_factory_with_other_face_values_is_refused():
             _convective_threshold=energy.convective_threshold,
             _cmb_from_node_1=False,
             _separation_subcell=False,
+            _separation_follows_temperature=False,
             phase_basic=SimpleNamespace(_melt_viscosity='constant'),
         ),
         1,

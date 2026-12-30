@@ -12,7 +12,7 @@ In this tutorial you let crystals settle in a closed column, and you read the se
 
 - Aragog installed (see [Installation](../How-to/installation.md)).
 - For step 3, the SPIDER P-S test tables, with `ARAGOG_TEST_EOS_DIR` set to their folder (see [Build tests](../How-to/build_tests.md)): the `spider_eos` folder of the release asset [`spider_eos_test_data.tar.gz`](https://github.com/FormingWorlds/aragog/releases/download/test-data-v1/spider_eos_test_data.tar.gz) (release `test-data-v1`), which the CI uses too. The printed numbers of step 3 come from these tables.
-- The 3 steps in order, in 1 Python session.
+- The 4 steps in order, in 1 Python session.
 
 ## 1. Settle a column with a law of your own
 
@@ -165,6 +165,26 @@ melt fraction 0.60 above the mush: 4.903e+05 W/m^2
 melt fraction 0.80 above the mush: 4.903e+05 W/m^2
 melt fraction 0.95 above the mush: 1.814e+05 W/m^2
 melt fraction 1.00 above the mush: 0.000e+00 W/m^2
+```
+
+## 4. Limit the heat transfer
+
+Set `separation_follows_temperature = true` under `[energy]` to use the [temperature limit](../Explanations/separation_flux.md#direction-of-the-heat-flux) in a run. You can also try the formula on one face. Here melt rises with a supply of 1 kg per square metre per second. Both phase boundaries drop by 4 K. The actual temperature drops by only 1 K, so one quarter of the supply can cross. Exchange the temperatures to stop the flux.
+
+```python
+from aragog.separation import temperature_limited_flux
+
+solid = np.array([2804., 2800.])
+liquid = solid + 400.
+for t in (np.array([3001., 3000.]), np.array([3000., 3001.])):
+    x = (t - solid) / (liquid - solid)
+    j = temperature_limited_flux(np.ones(1), t, x, solid, liquid)
+    print(f'{j[0]:.2f} kg/m^2/s')
+```
+
+```text
+0.25 kg/m^2/s
+0.00 kg/m^2/s
 ```
 
 ## Where next

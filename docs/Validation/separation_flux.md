@@ -13,7 +13,28 @@ Each case below says why the check exists, what it tests, how we know the right 
 - $x$ is the melt fraction of a cell, from 0 (solid) to 1 (clear melt). It is $g = (S - S_\mathrm{sol})/(S_\mathrm{liq} - S_\mathrm{sol})$ limited to $[0, 1]$, with $S$ the entropy of the cell and $S_\mathrm{sol}$ and $S_\mathrm{liq}$ the solidus and liquidus entropies at its pressure.
 - $j(x)$ is the flux law at the pressure of a face: the mass flux of rising melt against sinking crystals, in kg m$^{-2}$ s$^{-1}$.
 - The flux at the face state takes $j$ at 1 melt fraction per face, that of the entropy between the 2 cells (for 2 mush cells at equal pressure the mean of their melt fractions), and weights it with the cell below, as SPIDER does ([Aragog vs SPIDER](../Explanations/spider_comparison.md#separation-flux)). Some cases compute it on the same state as the case to compare with; SPIDER itself does not run.
-- The [freezing column](#a-freezing-column-converges-to-its-exact-solution) uses a simple flux law of its own. All other cases use the drag viscosity of the mixture and crystals of 1 mm radius.
+- The [freezing column](#a-freezing-column-converges-to-its-exact-solution) and the [thermal equilibrium test](#thermal-equilibrium-in-a-closed-column) prescribe their own flux laws. All other cases use the drag viscosity of the mixture and crystals of 1 mm radius.
+
+## Thermal equilibrium in a closed column
+
+**Why this check exists.** Equal heat lost and gained by two cells can hide heat transfer from cold to hot rock.
+
+**What it tests.** A column 51.2 km high starts at a uniform melt mass fraction of 0.47. The only heat transfer is by separation. Neither end lets mass or heat through. We compare the [temperature limit](../Explanations/separation_flux.md#direction-of-the-heat-flux) with unrestricted transfer. We also reverse the column and the prescribed flow together.
+
+**How we know the right answer.** In each cell at fixed pressure let $T=T_{\rm sol}+Wx$, with $W=667$ K. For a constant entropy of fusion $\Delta s$, integration of $dh=T\,ds$ gives $h=\Delta s (T^2-T_{\rm sol}^2)/(2W)$ relative to the solidus. The cells have equal mass, so conservation of heat gives a common final temperature $T_0=\sqrt{\langle T_{\rm initial}^2\rangle}$. The predicted melt fraction $(T_0-T_{\rm sol})/W$ lies between 0 and 1 throughout this column.
+
+**Why it matters.** Unrestricted transfer separates the column into a bed and a layer of clear melt. With the limit the column approaches a uniform temperature. This test assumes fixed composition.
+
+![Melt fraction at equilibrium and after 10000 years with and without the limit](../assets/validation/separation_temperature.svg#only-light)
+![Melt fraction at equilibrium and after 10000 years with and without the limit](../assets/validation/separation_temperature_dark.svg#only-dark)
+
+**How to read the plot.** Height increases to the right. The circles give the melt mass fraction in 16 cells after 10,000 years with the limit. They follow the equilibrium line. The dashed curve shows the same column without the limit.
+
+??? info "Test details"
+    - Reference: the fixed-pressure heat integral above. The test prescribes a flux proportional to $x^3(1-x)$.
+    - Tolerances on 16, 32 and 64 cells: 1 K in temperature and 0.01 in melt fraction. Reversal must preserve the fractions to $10^{-10}$. Face and column balance errors must stay below $10^{-10}$ relative. No face can decrease entropy, and the relative decrease per step for the column must stay below $10^{-12}$.
+    - Test id: `tests/test_separation_temperature_column.py::test_closed_column`
+    - Command: `pytest tests/test_separation_temperature_column.py -m reference_pinned --validation-plots`
 
 ## A cell gives away only a phase that it holds
 

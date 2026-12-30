@@ -69,7 +69,12 @@ from aragog.eos.entropy_phase import EntropyPhaseEvaluator
 from aragog.parser import Parameters, read_structure_file
 from aragog.rheology import R_GAS as _R_GAS
 from aragog.rheology_melt import DATA_PRESSURE_MAX, MELT_VISCOSITY_LAWS
-from aragog.separation import check_no_missing_phase, check_single_peak
+from aragog.separation import (
+    check_no_missing_phase,
+    check_separation_heat,
+    check_single_peak,
+    warn_temperature_reversal,
+)
 from aragog.solver.boundary import BoundaryConditions
 from aragog.solver.cvode import CVODE as _cvode
 from aragog.solver.cvode import IMPORT_ERROR as _CVODE_IMPORT_ERROR
@@ -2267,6 +2272,7 @@ class EntropySolver:
             width = self.state._mlt_switch_width
             threshold = self.state._convective_threshold
             subcell = self.state._separation_subcell
+            thermal = self.state._separation_follows_temperature
             inner_bc = self._inner_bc_kind
             copy_cmb = self.state._cmb_from_node_1
             melt_viscosity = self.state.phase_basic._melt_viscosity
@@ -2274,6 +2280,7 @@ class EntropySolver:
             width = self.parameters.energy.mlt_switch_width
             threshold = self.parameters.energy.convective_threshold
             subcell = self.parameters.energy.separation_subcell
+            thermal = self.parameters.energy.separation_follows_temperature
             inner_bc = self.parameters.boundary_conditions.inner_boundary_condition
             copy_cmb = inner_bc in (2, 3)
             melt_viscosity = self.parameters.phase_mixed.melt_viscosity
@@ -2296,6 +2303,12 @@ class EntropySolver:
                     f'JAX CVODE factory PhaseParams.{name} ({actual!r}) does not match '
                     f'the solver value ({expected!r})'
                 )
+        actual = getattr(params, 'separation_follows_temperature', False)
+        if actual is not thermal:
+            raise ValueError(
+                f'JAX CVODE factory separation_follows_temperature ({actual!r}) '
+                f'does not match the solver value ({thermal!r})'
+            )
         flag = getattr(params, 'cmb_from_node_1', None)
         if flag is not None and flag != copy_cmb:
             raise ValueError(
@@ -2679,6 +2692,7 @@ class EntropySolver:
             in (2, 3),
             phase_smoothing=getattr(energy, 'phase_smoothing', 'tanh'),
             separation_subcell=energy.separation_subcell,
+            separation_follows_temperature=energy.separation_follows_temperature,
         )
         self._mass_flat = self.state.cell_density * self._volume_flat  # [kg] of each cell
         # Store radionuclide data for the state's heating computation.
@@ -2695,6 +2709,16 @@ class EntropySolver:
         self._check_eos_floors()
         self._validate_rheology_setup()
         self._check_separation_law()
+        if (
+            energy.separation_follows_temperature
+            and energy.gravitational_separation
+            and not phase_basic._const_properties
+        ):
+            self.state._ensure_phase_boundary_cache()
+            solid, liquid = phase_basic.phase_boundary_densities()
+            warn_temperature_reversal(
+                P_stag, *self.state._separation_temperatures, np.ravel(solid - liquid)[1:-1]
+            )
 
         self._sync_top_node()
 
@@ -8309,6 +8333,12 @@ class EntropySolver:
             jgrav_b, rho_solid_b - rho_melt_b, ph._separation_viscosity, ph._separation_buoyancy
         )
         check_no_missing_phase(self.state._mass_flux, *self.state._phi_sep_faces)
+        if (
+            self.state._separation_follows_temperature
+            and self.state._grav_sep
+            and not ph._const_properties
+        ):
+            check_separation_heat(jgrav_b, np.ravel(self.state.phase_staggered.temperature()))
         self._check_separation_law(self.state._eta_eff_basic)
         self._check_rheology_invariants()
 

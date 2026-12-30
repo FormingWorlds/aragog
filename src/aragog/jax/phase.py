@@ -28,6 +28,7 @@ from aragog.config.energy import (
     MLT_SWITCH_WIDTH_DEFAULT,
     check_convective_threshold,
     check_mlt_switch_width,
+    check_separation_follows_temperature,
 )
 from aragog.config.phases import (
     MATPROP_SMOOTH_WIDTH_WARN_MAX,
@@ -58,6 +59,7 @@ from aragog.separation import (
     face_flux,
     face_melt_fractions,
     peak_melt_fraction,
+    temperature_limited_flux,
 )
 from aragog.utilities import (
     mixing_melt_fraction,
@@ -189,6 +191,7 @@ class PhaseParams(eqx.Module):
     cmb_from_node_1: bool = eqx.field(static=True, default=False)
     # Melt fractions of Jgrav from the profile inside the cells; static: it picks the program.
     separation_subcell: bool = eqx.field(static=True, default=False)
+    separation_follows_temperature: bool = eqx.field(static=True, default=False)
     # 'constant': log10_visc_liquid at every node; 'mgsio3': the law at the P and T of the node.
     melt_viscosity: str = eqx.field(static=True, default=MELT_VISCOSITY_DEFAULT)
 
@@ -219,6 +222,7 @@ class PhaseParams(eqx.Module):
         cmb_from_node_1: bool = False,
         separation_subcell: bool = False,
         melt_viscosity: str = MELT_VISCOSITY_DEFAULT,
+        separation_follows_temperature: bool = False,
     ):
         self.phi_rheo = phi_rheo
         self.phi_width = phi_width
@@ -277,6 +281,8 @@ class PhaseParams(eqx.Module):
         self.rheology = rheo_obj
         self.cmb_from_node_1 = bool(cmb_from_node_1)
         self.separation_subcell = bool(separation_subcell)
+        check_separation_follows_temperature(separation_follows_temperature)
+        self.separation_follows_temperature = separation_follows_temperature
         check_melt_viscosity(melt_viscosity)
         self.melt_viscosity = melt_viscosity
 
@@ -334,6 +340,7 @@ class PhaseParams(eqx.Module):
                 )
             ),
             'separation_subcell': bool(parameters.energy.separation_subcell),
+            'separation_follows_temperature': parameters.energy.separation_follows_temperature,
             'rheology': getattr(parameters.phase_solid, 'rheology', None),
             'cmb_from_node_1': parameters.boundary_conditions.inner_boundary_condition
             in (2, 3),
@@ -1577,6 +1584,19 @@ def compute_fluxes(
         )
     cells = [*faces, *places, *solid]
     jgrav = _separation_flux(cells, jax.lax.stop_gradient(peak), eos, params, mesh)
+    if params.separation_follows_temperature:
+        temperature = evaluate_phase(
+            eos, params, mesh.P_stag, S_stag, include_rheology=False
+        ).temperature
+        limited = temperature_limited_flux(
+            jgrav,
+            temperature,
+            melt,
+            eos._lookup_at_phase_boundary('temperature', mesh.P_stag, 'solid'),
+            eos._lookup_at_phase_boundary('temperature', mesh.P_stag, 'melt'),
+            xp=jnp,
+        )
+        jgrav = jnp.where(params.grav_sep > 0, limited, jgrav)
     mass_flux = jnp.zeros_like(S_basic).at[1:-1].set(jgrav)
 
     # Add latent heat transport from mass flux

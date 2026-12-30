@@ -23,6 +23,7 @@ References
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable
 from typing import Any
 
@@ -120,6 +121,77 @@ def face_flux(
     supply, intake = law(ends, *at)
     flux = xp.where(rises, xp.minimum(supply, intake), xp.maximum(supply, intake))
     return xp.where(xp.where(rises, flux < 0.0, flux > 0.0), 0.0, flux) if places else flux
+
+
+def temperature_limited_flux(
+    mass: Any, temperature: Any, melt: Any, solidus: Any, liquidus: Any, *, xp: Any = np
+) -> Any:
+    """Limit the separation flux by the temperature drop along the melt flow.
+
+    Parameters
+    ----------
+    mass : array, shape (n-1,)
+        Supply and intake flux [kg/m^2/s], positive outwards.
+    temperature, melt : array, shape (n,)
+        Cell temperature [K] and melt mass fraction [0, 1], from the core outwards.
+    solidus, liquidus : array, shape (n,)
+        Temperatures [K] at the two phase boundaries at each cell pressure.
+    xp : module
+        NumPy or jax.numpy.
+
+    Returns
+    -------
+    array, shape (n-1,)
+        Signed flux [kg/m^2/s]. A nonfinite input gives a nonfinite flux.
+
+    Notes
+    -----
+    At the mean melt fraction of each pair the difference of the two linear
+    melting curves gives the reference drop. The ratio reaches one at its
+    magnitude. With no reference drop, any positive drive gives full flux.
+    """
+    mean = 0.5 * (melt[:-1] + melt[1:])
+    reference = -(1 - mean) * xp.diff(solidus) - mean * xp.diff(liquidus)
+    drive = xp.sign(mass) * -xp.diff(temperature)
+    magnitude = xp.abs(reference)
+    ratio = xp.maximum(drive, 0.0) / xp.where(magnitude > 0, magnitude, 1.0)
+    factor = xp.where(magnitude == 0, (drive > 0) * 1.0, xp.minimum(ratio, 1.0))
+    finite = xp.isfinite(reference) & xp.isfinite(drive) & xp.isfinite(mass)
+    return xp.where(finite, mass * factor, xp.nan)
+
+
+def warn_temperature_reversal(
+    pressure: npt.NDArray, solidus: npt.NDArray, liquidus: npt.NDArray, contrast: npt.NDArray
+) -> None:
+    """Report the pressure range where buoyancy opposes the drop at half melt.
+
+    Parameters
+    ----------
+    pressure, solidus, liquidus : ndarray
+        Cell pressures [Pa] and phase temperatures [K], from the core outwards.
+    contrast : ndarray
+        Solid density minus liquid density [kg/m^3] at each internal face.
+    """
+    adverse = -np.diff((solidus + liquidus) / 2) * contrast < 0
+    if np.any(adverse):
+        logging.getLogger('fwl.' + __name__).warning(
+            'At half melt the temperature limit stops separation at faces between '
+            '%.3f and %.3f GPa where buoyancy drives heat towards hotter rock.',
+            pressure[1:][adverse].min() / 1e9,
+            pressure[:-1][adverse].max() / 1e9,
+        )
+
+
+def check_separation_heat(heat: npt.NDArray, temperature: npt.NDArray) -> None:
+    """Check face heat [W/m^2] against cell temperatures [K] and the two closed ends."""
+    if not np.all(np.isfinite(heat)) or not np.all(
+        np.isfinite(temperature) & (temperature > 0)
+    ):
+        raise ValueError('Separation needs finite heat fluxes and finite positive temperatures')
+    if heat[0] != 0 or heat[-1] != 0:
+        raise ValueError('Separation heat crosses a boundary')
+    if np.any(np.sign(heat[1:-1]) * np.diff(temperature) > 0):
+        raise ValueError('Separation heats a hotter cell')
 
 
 def face_melt_fractions(

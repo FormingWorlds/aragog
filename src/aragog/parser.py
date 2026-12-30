@@ -43,6 +43,7 @@ from aragog.config.energy import (
     check_convective_threshold,
     check_eos_floor_margin,
     check_mlt_switch_width,
+    check_separation_follows_temperature,
     check_surface_temperature_step_cap,
 )
 from aragog.config.mesh import UNIFORM_CELL, check_cell_thickness
@@ -366,8 +367,10 @@ class _EnergyParameters:
     phase_boundary_cap: str | None = None
 
     tidal_array: npt.NDArray = field(default_factory=lambda: np.array([0.0], dtype=float))
+    separation_follows_temperature: bool = False
 
     def __post_init__(self):
+        check_separation_follows_temperature(self.separation_follows_temperature)
         check_convective_threshold(self.convective_threshold)
         check_mlt_switch_width(self.mlt_switch_width, self.convective_threshold)
         if self.phase_boundary_cap not in (None, 'fixed', 'rate'):

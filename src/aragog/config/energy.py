@@ -19,6 +19,12 @@ logger: logging.Logger = logging.getLogger('fwl.' + __name__)
 CONVECTIVE_THRESHOLD_DEFAULT: float = 0.0
 
 
+def check_separation_follows_temperature(value: bool) -> None:
+    """Reject a non-Boolean choice of the separation heat law."""
+    if not isinstance(value, bool):
+        raise TypeError(f'separation_follows_temperature must be a bool, got {value!r}')
+
+
 def check_convective_threshold(value: float) -> None:
     """Raise ``ValueError`` unless ``value`` is a finite, non-negative scalar number."""
     if (
@@ -168,6 +174,10 @@ class EnergyConfig:
         True takes the melt fractions at the faces of J_grav from the profile inside the cells: a
         slope in a mush, and the height of the freezing front in its cell
         (:func:`aragog.separation.face_melt_fractions`). Default False: the cell means.
+    separation_follows_temperature : bool
+        Limit the mass flux so that its latent heat flows towards the colder cell.
+        The limit uses cell temperatures [K] and melt fractions with either choice of
+        ``separation_subcell``. False by default. Inactive without gravitational separation.
     solver_method : str
         ODE integrator: ``'cvode'`` (SUNDIALS via sundials4py,
         production default), ``'radau'`` (scipy implicit Runge-Kutta),
@@ -301,6 +311,10 @@ class EnergyConfig:
     )
     phase_smoothing: str = 'tanh'
     separation_subcell: bool = False
+    separation_follows_temperature: bool = attrs.field(
+        default=False,
+        validator=lambda _inst, _attr, value: check_separation_follows_temperature(value),
+    )
     solver_method: str = 'cvode'
     use_jax_jacobian: bool = True
     phi_step_cap: float | None = None

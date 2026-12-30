@@ -396,7 +396,10 @@ def test_jax_factory_with_another_width_is_refused():
     solver = EntropySolver.__new__(EntropySolver)
     solver.parameters = SimpleNamespace(
         energy=SimpleNamespace(
-            convective_threshold=0.0, mlt_switch_width=W, separation_subcell=False
+            convective_threshold=0.0,
+            mlt_switch_width=W,
+            separation_subcell=False,
+            separation_follows_temperature=False,
         ),
         boundary_conditions=SimpleNamespace(inner_boundary_condition=1),
         phase_mixed=SimpleNamespace(melt_viscosity='constant'),
@@ -423,7 +426,10 @@ def test_jax_factory_with_another_cmb_rule_is_refused(inner_bc, flag):
     solver = EntropySolver.__new__(EntropySolver)
     solver.parameters = SimpleNamespace(
         energy=SimpleNamespace(
-            convective_threshold=0.0, mlt_switch_width=W, separation_subcell=False
+            convective_threshold=0.0,
+            mlt_switch_width=W,
+            separation_subcell=False,
+            separation_follows_temperature=False,
         ),
         boundary_conditions=SimpleNamespace(inner_boundary_condition=inner_bc),
         phase_mixed=SimpleNamespace(melt_viscosity='constant'),

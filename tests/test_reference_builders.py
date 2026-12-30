@@ -142,7 +142,12 @@ def _phase_params(path):
 
 
 @pytest.mark.parametrize(
-    'field, default', [('separation_subcell', False), ('melt_viscosity', 'constant')]
+    'field, default',
+    [
+        ('separation_subcell', False),
+        ('separation_follows_temperature', False),
+        ('melt_viscosity', 'constant'),
+    ],
 )
 @pytest.mark.parametrize('name', ['cvode_call_3099', 'cvode_call_126106'])
 def test_a_new_field_gets_its_default_and_changes_nothing_else(tmp_path, name, field, default):
