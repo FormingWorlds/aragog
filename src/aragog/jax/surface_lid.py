@@ -228,7 +228,7 @@ def grey_surface_temperature(f0, d, T_b, k, emissivity, T_eq):
 
 def _bracket_root(f, lo, hi, f_lo, f_hi):
     """Root of an increasing ``f`` with ``f_lo < 0 < f_hi`` at ``[lo, hi]``: 12 bisection steps,
-    then 10 Illinois steps (regula falsi that halves the value of an end kept twice in a row).
+    then 24 Illinois steps (regula falsi that halves the value of an end kept twice in a row).
     On the lid states of the tests it agrees with 64 bisection steps to relative 4.1e-13."""
 
     def bisect(_, c):
@@ -259,7 +259,7 @@ def _bracket_root(f, lo, hi, f_lo, f_hi):
         return lo, hi, f_lo, f_hi, jnp.where(below, 1, -1)
 
     c = jax.lax.fori_loop(0, 12, bisect, (lo, hi, f_lo, f_hi))
-    c = jax.lax.fori_loop(0, 10, illinois, (*c, jnp.asarray(0)))
+    c = jax.lax.fori_loop(0, 24, illinois, (*c, jnp.asarray(0)))
     return secant(*c[:4])
 
 
@@ -540,14 +540,16 @@ def lid_base(lp: LidParams, eos, S_f, T_f, phi_f, T_lid_iso):
 
 
 def _balance_surface(lp, law, delta, energy, base):
-    """JAX profile and surface balance, with implicit derivatives of both roots."""
+    """JAX profile and surface balance on the held branch, with implicit derivatives of both
+    roots. Side 0 takes the branch of the seed, so that the heat is continuous in the shape."""
+    side = jnp.where(lp.side == 0, jnp.where(lp.seed > 0.5, 1, -1), lp.side)
     d = jnp.maximum(delta, LID_DELTA_FLOOR)
     q = energy / d
 
     def solve(s):
         """Heat balance at fixed trial shape."""
         gl = lp.k * jnp.maximum(shape(s)[0], LID_SLOPE_MIN) / d
-        return balance(law, jnp.minimum(gl, law.skin), lp.side, lp.seed, jnp)
+        return balance(law, jnp.minimum(gl, law.skin), side, lp.seed, jnp)
 
     def heat(s):
         """Heat per volume [J/m³] subject to the atmosphere tangent."""

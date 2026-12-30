@@ -216,12 +216,51 @@ def at_cover(law: SurfaceLaw, gl: float, w: float, margin=1.0, branch=0) -> Bala
 
 
 def profile_surface(law, delta, energy, base, k, hv, side, seed):
-    """Solve the heat constraint and the surface balance on the same lid profile.
+    """Lid profile and surface that hold the stored heat, on the branch nearest to the seed.
 
     Parameters
     ----------
-    law, side, seed
-        As for balance.
+    law, delta, energy, base, k, hv
+        As for held_surface.
+    side : int
+        Branch held through a solver segment (-1 low, +1 high cover). Zero solves both and keeps
+        those with an equilibrium cover and a profile inside the shape bounds.
+    seed : float
+        Cover [0, 1] that selects between two such surfaces.
+
+    Returns
+    -------
+    tuple
+        LidSurface and Balance.
+
+    Raises
+    ------
+    RuntimeError
+        When neither branch holds the heat.
+    """
+    if side != 0:
+        return held_surface(law, delta, energy, base, k, hv, side)
+    both = [held_surface(law, delta, energy, base, k, hv, branch) for branch in (-1, 1)]
+    found = [(surf, out) for surf, out in both if surf.clipped == 0 and out.margin > 0.0]
+    if not found:
+        covers = ', '.join(
+            f'cover {out.w:.6g} with margin {out.margin:.3g} and shape {surf.s:.6g}'
+            for surf, out in both
+        )
+        raise RuntimeError(
+            f'No equilibrium surface holds the lid heat {energy:.9g} J/m²: thickness '
+            f'{delta:.9g} m, base {base:.9g} K, supply {law.basal:.6g} W/m² ({covers})'
+        )
+    return min(found, key=lambda pair: abs(pair[1].w - seed))
+
+
+def held_surface(law, delta, energy, base, k, hv, side):
+    """Solve the heat constraint and the surface balance on one branch of the cover.
+
+    Parameters
+    ----------
+    law, side
+        As for balance, with the side -1 or +1, so that the heat is continuous in the shape.
     delta, energy, base, k : float
         Lid thickness [m], heat per area [J/m²], base temperature [K] and
         conductivity [W/m/K].
@@ -242,7 +281,7 @@ def profile_surface(law, delta, energy, base, k, hv, side, seed):
     def solve(s):
         """Apply the area balance at a trial shape."""
         gl = k * max(lid.shape(s)[0], lid.LID_SLOPE_MIN) / d
-        return balance(law, min(gl, law.skin), side, seed)
+        return balance(law, min(gl, law.skin), side)
 
     def heat(s):
         """Heat per volume [J/m³] of a trial profile."""
