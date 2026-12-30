@@ -299,6 +299,8 @@ The size of this effect comes from a coupled run of a planet of 0.7 Earth masses
 
 The first update after the start can change the cell far more. In a coupled run of a planet of 0.1 Earth masses, also not stored, it makes the top cell 38 % denser while the lid is 9 cm thick. The mean lid temperature changes by 0.03 K with the rule; with a fixed thickness it rises by 51 K.
 
+**Known limit.** The solidus at the crust base follows the pressure of the top cell, so an update also moves the ground. No heat is lost in this. In 7 updates of 2 coupled runs, not stored in the repository, the pressure changed by at most 0.13 %. At an equal atmosphere the ground then moved by at most 0.11 K and the surface flux by at most 0.08 %. A pressure change of 1 %, set by hand on 2 closed crusts, moves the ground by 0.8 K and the flux by 1.2 to 1.3 %. The solver writes the 3 changes to the log at each update, as a warning above 1 % or 1 K.
+
 A denser cell does not make a lid thinner than the melt-back stop `lid_delta_lo`, so the phantom lid stays there. A lid from `set_initial_lid` moves in the same way at the next `reset`, so its values must belong to the structure in use when it is set.
 
 ### A lid too thick for its new cell
