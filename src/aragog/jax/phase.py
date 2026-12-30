@@ -42,6 +42,7 @@ from aragog.config.phases import (
     _compute_effective_viscosity_core,
     _compute_stagnant_lid_state_core,
     _compute_yield_stress_core,
+    _lid_weights,
     _viscous_mixing_length_factor_core,
     check_viscosity_ceiling,
     merge_rheology,
@@ -1345,30 +1346,46 @@ def _matched_surface_gradient(dSdr, half_cell, t_top_cell, phase_basic, mesh):
     return dSdr.at[-1].set(cp / t_node * (dtdr - dtdr_ad))
 
 
-def _lid_state(law, shift):
-    """State of the stagnant lid, with its numbers of ``LID_SHARED`` held if ``shift`` is given.
+def _held_lid(lid_state, shift, T, phase, params):
+    """The lid state at held numbers of ``LID_SHARED``.
 
     Parameters
     ----------
-    law : Callable
-        :func:`~aragog.rheology_lid._compute_stagnant_lid_state_core` with its inputs.
-    shift : Array, shape (7,), or None
+    lid_state : dict
+        From :func:`~aragog.rheology_lid._compute_stagnant_lid_state_core`.
+    shift : Array, shape (7,)
         Added to the held numbers. At 0 the state keeps its values, but its derivative by the
         profile leaves out the path through these numbers.
+    T : Array
+        Temperature of the basic nodes [K].
+    phase : PhaseProperties
+        Properties of the basic nodes.
+    params : PhaseParams
+        Phase parameters with ``lid_base_mode = 'rheological'``.
 
     Returns
     -------
-    state : dict
-        The lid state, with ``shift`` only the numbers of ``LID_SHARED`` and the mask ``w_lid``.
-    shared : Array, shape (7,), or None
-        The numbers of ``LID_SHARED``, not held; None without ``shift``.
+    held : dict
+        The numbers of ``LID_SHARED`` and the lid mask ``w_lid``, which also follows from the
+        temperature and melt of each node.
+    shared : Array, shape (7,)
+        The numbers of ``LID_SHARED``, not held.
     """
-    state = law()
-    if shift is None:
-        return state, None
-    shared = jnp.stack([state[name] for name in LID_SHARED])
-    held = jax.lax.stop_gradient(shared) + shift
-    return law(_shared=dict(zip(LID_SHARED, held, strict=True))), shared
+    shared = jnp.stack([lid_state[name] for name in LID_SHARED])
+    held = dict(zip(LID_SHARED, jax.lax.stop_gradient(shared) + shift, strict=True))
+    _, held['w_lid'] = _lid_weights(
+        T,
+        phase.melt_fraction,
+        phase.solidus_temperature,
+        held['dT_rh'],
+        held['T_lid_iso'],
+        held['w_active'],
+        params.rheology,
+        params.phi_rheo,
+        params.phi_width,
+        jnp,
+    )
+    return held, shared
 
 
 def compute_fluxes(
@@ -1419,8 +1436,8 @@ def compute_fluxes(
         node takes ``S_surf`` [J/kg/K], which sets its temperature, and the gradient of
         :func:`_matched_surface_gradient`. When None, the surface copy convention is used.
     lid_shift : jax.Array or None
-        Shift of the held numbers of ``LID_SHARED`` in :func:`_lid_state`, only for the 'lid'
-        stress closure.
+        Shift of the held numbers of ``LID_SHARED`` in :func:`_held_lid`, only for
+        the 'lid' stress closure.
 
     Returns
     -------
@@ -1529,8 +1546,7 @@ def compute_fluxes(
                 xp=jnp,
             )
         else:
-            lid_law = functools.partial(
-                _compute_stagnant_lid_state_core,
+            lid_state = _compute_stagnant_lid_state_core(
                 radii=mesh.radii_basic,
                 temperature=T,
                 pressure=jnp.maximum(mesh.P_basic, 0.0),
@@ -1550,7 +1566,8 @@ def compute_fluxes(
                 thermal_diffusivity=kappa_th_b,
                 xp=jnp,
             )
-            lid_state, lid_shared = _lid_state(lid_law, lid_shift)
+            if lid_shift is not None:
+                lid_state, lid_shared = _held_lid(lid_state, lid_shift, T, phase_basic, params)
             eta_eff_b = _compute_effective_viscosity_core(
                 eta_diff=eta_diff_b,
                 tau_d=lid_state['tau_d_lid'],

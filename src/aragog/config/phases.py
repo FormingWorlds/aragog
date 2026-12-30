@@ -53,6 +53,9 @@ from aragog.rheology_lid import (
 from aragog.rheology_lid import (
     _compute_stagnant_lid_state_core as _compute_stagnant_lid_state_core,
 )
+from aragog.rheology_lid import (
+    _lid_weights as _lid_weights,
+)
 from aragog.rheology_melt import MELT_VISCOSITY_DEFAULT, check_melt_viscosity
 
 logger: logging.Logger = logging.getLogger('fwl.' + __name__)

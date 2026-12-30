@@ -263,12 +263,11 @@ def _eval_core(core_bc_mode, use_radio, t_nd, y_nd, data, consts, lid_shift=None
     phase_params, eos_jax, budget = consts
     state_scale_jax, rhs_scale_jax, t_ref_jax, offset_jax = data[4:8]
     args_tuple = _args_from_data(data, phase_params, eos_jax, use_radio, budget)
-    if lid_shift is not None:
-        y_phys = y_nd * state_scale_jax + offset_jax
-        parts = js._dSdt_core_module_parts(t_nd * t_ref_jax, y_phys, args_tuple, lid_shift)
-        return parts.rate * rhs_scale_jax, parts.lid_shared
-    dydt_phys = rhs(t_nd * t_ref_jax, y_nd * state_scale_jax + offset_jax, args_tuple)
-    return dydt_phys * rhs_scale_jax
+    t_phys, y_phys = t_nd * t_ref_jax, y_nd * state_scale_jax + offset_jax
+    if lid_shift is None:
+        return rhs(t_phys, y_phys, args_tuple) * rhs_scale_jax
+    parts = js._dSdt_core_module_parts(t_phys, y_phys, args_tuple, lid_shift)
+    return parts.rate * rhs_scale_jax, parts.lid_shared
 
 
 def _flat_core(core_bc_mode, use_radio, held, layout, t_nd, y_nd, leaves, *lid_shift):
@@ -303,10 +302,10 @@ def _is_local(n_cells, lid_params, shell, phase_params, core_bc_mode) -> bool:
     """Whether each rate depends only on the states of ``_local_support`` and, in core_module
     with a rheological lid base, on the numbers of ``LID_SHARED``. The sub-grid lid, the shell of
     a stratified core and the other forms of the lid stress law couple many cells."""
-    split = not _lid_stress(phase_params) or (
+    stress_law_fits = not _lid_stress(phase_params) or (
         core_bc_mode == 'core_module' and phase_params.rheology.lid_base_mode == 'rheological'
     )
-    return n_cells >= 3 and lid_params is None and shell is None and split
+    return n_cells >= 3 and lid_params is None and shell is None and stress_law_fits
 
 
 def _reach(phase_params) -> int:
@@ -326,7 +325,8 @@ def _local_support(core_bc_mode, size, reach=1, lid_stress=False):
     core states, use cells 0 to ``reach`` and the core states, so the CMB slope can share a group
     with cell ``reach + 1``. In core_module they can also depend on the top cell via the critical
     Rayleigh number. Give that cell and the core temperature separate groups. With the lid stress
-    law the mask of the second face takes the CMB slope, so the rate of cell 1 depends on it.
+    law the mask of the second face takes the CMB slope, so the rate of cell 1 depends on it, and
+    the slope shares the group of cell ``reach + 2``.
 
     Parameters
     ----------
@@ -387,15 +387,11 @@ def _lid_products(rates, y, seeds):
     import jax.numpy as jnp
 
     shift = jnp.zeros(len(LID_SHARED))
-    _, pull = jax.vjp(lambda y: rates(y, shift)[1], y)
-    dz_dy = jax.vmap(pull)(jnp.eye(shift.size))[0]
-
-    def product(direction):
-        dy, dz = jnp.split(direction, [y.size])
-        return jax.jvp(lambda *x: rates(*x)[0], (y, shift), (dy, dz))[1]
-
-    products = jax.vmap(product)(jax.scipy.linalg.block_diag(seeds, jnp.eye(shift.size)))
-    return products[: len(seeds)], products[len(seeds) :].T @ dz_dy
+    dz_dy = jax.jacrev(lambda y: rates(y, shift)[1])(y)
+    _, forward = jax.linearize(lambda *x: rates(*x)[0], y, shift)
+    products = jax.vmap(forward, (0, None))(seeds, jnp.zeros_like(shift))
+    df_dz = jax.vmap(forward, (None, 0), 1)(jnp.zeros_like(y), jnp.eye(shift.size))
+    return products, df_dz @ dz_dy
 
 
 def _jac_program(core_bc_mode, use_radio, held, layout, floor, t_nd, y_nd, probe, *leaves):
@@ -473,7 +469,8 @@ def _jacobian_form(run, local_jit, dense_jit, size, info):
                 row = int(np.argmax(miss - limit))
                 logger.warning(
                     'JAX Jacobian: check failed for rate %d of %d (%.1e, limit %.1e). '
-                    'Check for a distant state. This factory will use the dense Jacobian.',
+                    'Check for a distant state or a number missing from LID_SHARED. '
+                    'This factory will use the dense Jacobian.',
                     row, size, miss[row], limit[row],
                 )  # fmt: skip
         return run('dense_jac', dense_jit, t, y)
