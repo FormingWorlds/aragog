@@ -131,7 +131,8 @@ class _Collect:
 def test_solve_nodes_deduplicate_convert_and_chunk_as_the_stored_trace(monkeypatch):
     """Nodes whose nondimensional times round to one year keep the last; equal nondimensional
     times (a lid hand-over) are both kept; each state is ``y scale + offset``, the change rows
-    ``y scale``; 3-node chunks change none of it."""
+    ``y scale``, and the lid energy is 0 where the thickness is 0; 3-node chunks change none
+    of it."""
     monkeypatch.setattr(st, 'CHUNK', 3)
     t_ref = 0.003168808781402895
     a = b = 1e8 / t_ref
@@ -140,9 +141,10 @@ def test_solve_nodes_deduplicate_convert_and_chunk_as_the_stored_trace(monkeypat
     t_nd = np.array([a - 1e6, a - 5e5, a, b, b, a + 1e6, a + 2e6])
     rng = np.random.default_rng(3)
     y_nd = rng.normal(size=(4, t_nd.size))
+    y_nd[2, 5] = 0.0  # the lid thickness row: handed over at node 5
     scale, offset = np.array([10.0, 3.0, 2.0, 5.0]), np.array([0.0, 0.0, 0.0, 7.0])
     sink = _Collect()
-    nodes = st.SolveNodes([sink], t_ref, scale, offset, change_from=3, keep=True)
+    nodes = st.SolveNodes([sink], t_ref, scale, offset, change_from=3, lid=True, keep=True)
     for tn, yn in zip(t_nd, y_nd.T, strict=True):
         nodes.add(float(tn), yn)
     nodes.close()
@@ -151,9 +153,11 @@ def test_solve_nodes_deduplicate_convert_and_chunk_as_the_stored_trace(monkeypat
     change = np.concatenate([c[2] for c in sink.chunks], axis=1)
     keep = [0, 1, 3, 4, 5, 6]  # node 2 rounds to the year of nodes 3 and 4
     ref = y_nd[:, keep] * scale[:, None] + offset[:, None]
+    ref[-1] = np.where(ref[-2] == 0.0, 0.0, ref[-1])
     np.testing.assert_array_equal(t, t_nd[keep] * t_ref)
     np.testing.assert_array_equal(y, ref)
     np.testing.assert_array_equal(change, y_nd[3:, keep] * scale[3:, None])
+    assert y[-1, 4] == 0.0 and y_nd[-1, 5] * 5.0 + 7.0 != 0.0  # the zeroing acted
     assert [c[0].size for c in sink.chunks] == [3, 3] and nodes.n == 6
     (t_kept, y_kept), scaled = nodes.kept()
     np.testing.assert_array_equal(t_kept, t)

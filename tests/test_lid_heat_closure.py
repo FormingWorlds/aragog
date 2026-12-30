@@ -417,7 +417,8 @@ def test_flux_check_admits_the_round_off_of_a_steep_atmosphere():
 @pytest.mark.parametrize('core_bc', ['quasi_steady', 'energy_balance', 'core_module'])
 @pytest.mark.parametrize('depth', [0.01, 1.0, 130.0, 5.0e3])
 def test_newton_limit_of_the_lid_states_exceeds_their_round_off(monkeypatch, core_bc, depth):
-    """An implicit step can only converge where its limit is above the spacing of the state."""
+    """An implicit step can only converge where its limit is above the spacing of the state. The
+    heat is integrated as its change, with an absolute tolerance far below 1e-8 of the heat."""
     from aragog.solver.entropy_solver import _cvode_newton_defaults
     from tests.test_subgrid_lid_jax_rhs import _lid_solver
 
@@ -427,10 +428,13 @@ def test_newton_limit_of_the_lid_states_exceeds_their_round_off(monkeypatch, cor
     y[-2:] = depth, depth * HEAT
     s._S0 = y.copy()
     scales = s._build_nondim_scales()
-    np.testing.assert_array_equal(scales.state_offset[-2:], 0.0)
+    np.testing.assert_array_equal(scales.state_offset[-2:], (0.0, y[-1]))
     atol, rtol = s._lid_call_tol
     y_nd = (y - scales.state_offset) / scales.state_scale
-    tolerance = rtol * np.abs(y_nd) * scales.state_scale + atol
+    tolerance = (rtol * np.abs(y_nd) + s._nondim_atol(atol, scales)) * scales.state_scale
     limit = _cvode_newton_defaults(object())['nonlin_conv_coef'] * tolerance
     assert np.all(np.spacing(np.abs(y[-2:])) < limit[-2:])
-    assert tolerance[-1] < 1.01 * rtol * abs(y[-1])  # the heat has the relative tolerance
+    assert tolerance[-1] < 0.3 * rtol * abs(y[-1])
+    np.testing.assert_allclose(
+        tolerance[:-2], rtol * np.abs(y_nd * scales.state_scale)[:-2] + atol
+    )

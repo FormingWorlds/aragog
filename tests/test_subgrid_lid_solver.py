@@ -1462,8 +1462,9 @@ def test_a_call_stopped_after_its_hand_over_holds_the_call_start(eos, method, st
 @pytest.mark.timeout(1800)
 def test_subsolidus_segment_caps_the_lid_atol(eos):
     """A rate-mode CVODE segment that starts below the solidus caps the atol of the lid states
-    like the column entries, at min(caller atol, 1e-8 / state scale); the solve completes and
-    the ledger closes. The hand-over root is held at -1 to keep the lid."""
+    like the column entries, at min(caller atol, 1e-8 / state scale), but that of the heat not
+    below its least value over the round-off; the solve completes and the ledger closes. The
+    hand-over root is held at -1 to keep the lid."""
     from aragog.solver import entropy_solver as es
 
     s = _solver(eos, end=1.0)
@@ -1487,9 +1488,13 @@ def test_subsolidus_segment_caps_the_lid_atol(eos):
     s._solve_cvode_segments, s._solve_cvode = segments_spy, cvode_spy
     s.solve()
     assert s._solution.status == 0 and s._solution.t[-1] == pytest.approx(1.0, rel=1e-12)
-    cap = es._SUBSOLIDUS_ATOL / np.asarray(s._build_nondim_scales().state_scale, float)
+    scales = s._build_nondim_scales()
+    cap = es._SUBSOLIDUS_ATOL / scales.state_scale
+    least = es._LID_HEAT_ATOL * abs(scales.state_offset[-1]) / scales.state_scale[-1]
+    assert least > cap[-1]
+    cap[-1] = least
     expected = np.minimum(seen['caller'][0], cap)
-    assert np.all(expected[-2:] < seen['caller'][0][-2:])
+    assert expected[-2] < seen['caller'][0][-2]
     assert seen['segment'] and all(
         np.array_equal(a[-2:], expected[-2:]) for a in seen['segment']
     )
@@ -1500,8 +1505,24 @@ def test_subsolidus_segment_caps_the_lid_atol(eos):
 
 def test_handover_leaves_exact_zero_lid_states(eos):
     """After a hand-over the lid states of the solution and of the energy trace are exact
-    zeros, so a resume from them is a handed-over lid."""
+    zeros, also when the energy offset of the nondimensional state does not map 0 back to 0,
+    so a resume from them is a handed-over lid."""
+    from aragog.jax.nondim import NonDimScales
+
     s = _solver(eos, end=1.0)
+    build = s._build_nondim_scales
+
+    def scales():
+        """Scales whose energy offset has an inexact round trip of 0."""
+        sc = build()
+        off, ss = sc.state_offset.copy(), sc.state_scale
+        for k in range(1, 1000):
+            off[-1] = sc.state_offset[-1] * (1.0 + k * 1e-3)
+            if (0.0 - off[-1]) / ss[-1] * ss[-1] + off[-1] != 0.0:
+                return NonDimScales(state_scale=ss, t_ref=sc.t_ref, state_offset=off)
+        pytest.fail('no energy offset with an inexact round trip of 0')
+
+    s._build_nondim_scales = scales
     s._lid_handover_armed = lambda: True
     s._lid_root_value = lambda t, y: -1.0 if y[-2] == 0.0 else (t - 0.4) / 0.4
     s.solve()

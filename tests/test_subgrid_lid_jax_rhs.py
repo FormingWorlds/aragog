@@ -567,7 +567,7 @@ def test_a_handed_over_lid_skips_the_lid_and_equals_the_rhs_without_it(monkeypat
         assert rhs(0.0, (live - sc.state_offset) / sc.state_scale, out) == 0 and calls[0] == 1
 
 
-CLOSURE_BOUND = 1.0e-9  # measured 5.9e-12 on Radau
+CLOSURE_BOUND = 1.0e-9  # measured 5.9e-12 on Radau, 6.2e-11 on the JAX path
 
 
 def _heat_of_the_residual(s, source):
@@ -631,14 +631,15 @@ def test_output_source_totals_with_a_live_lid_are_the_heating_of_the_residual(me
 
 
 @pytest.mark.parametrize('method', ['radau', 'jax'])
-def test_energy_integrals_of_a_live_lid_call_close_with_large_tidal_heat(method):
+def test_energy_integrals_of_a_live_lid_call_close_with_large_tidal_heat(monkeypatch, method):
     """The state heat of a call with a live lid equals the integrated surface, core and source
-    powers. The source powers are read from the output and do not repeat the residual formula."""
-    from aragog.solver.entropy_solver import SECS_PER_YEAR
+    powers. The source powers are read from the output and do not repeat the residual formula. The
+    JAX path takes the short steps of a lid heat without its least absolute tolerance."""
+    from aragog.solver import entropy_solver as es
 
     if method == 'jax':
+        monkeypatch.setattr(es, '_LID_HEAT_ATOL', 0.0, raising=False)
         s = _jax_cvode_lid_solver(end=0.05, heating='tidal')
-        s.parameters.solver.rtol = 1.0e-9
     else:
         s = _lid_solver(heating='tidal')
         s.parameters.solver.end_time = 0.05
@@ -649,13 +650,24 @@ def test_energy_integrals_of_a_live_lid_call_close_with_large_tidal_heat(method)
     assert s._solution.status == 0 and s._solution.y[-2, -1] > 0.0
     ei = s._solution.energy_integrals
     gap = ei['state_heat'] - (ei['F_int'] + ei['F_cmb'] + ei['Q_radio'] + ei['Q_tidal'])
-    bound = CLOSURE_BOUND * abs(ei['Q_tidal'])
-    if method == 'jax':  # the error that CVODE admits for the lid heat in each step
-        y = s._solution.y[:, -1]
-        step = np.sqrt(y.size) * s.parameters.solver.rtol * abs(y[-1]) * s._lid_area
-        bound += s._solution.cvode_nst * step
-    in_lid = 3.0e-4 * s._lid_rho * 300.0 * s._lid_area * 0.05 * SECS_PER_YEAR
-    assert abs(gap) <= bound < 1.0e-2 * in_lid  # the heating of the lid alone is far larger
+    assert abs(gap) <= CLOSURE_BOUND * abs(ei['Q_tidal'])
+
+
+@pytest.mark.physics_invariant
+def test_the_heat_of_a_thick_lid_closes_the_energy_of_a_call():
+    """The heat of a lid of 3 km is 4000 times the loss of a call of 100 yr. The tolerance acts on
+    its change, so the energy closes to 1e-6 of the loss; a relative tolerance of 1e-6 on the heat
+    itself misses it by 1e-5. The call takes few steps."""
+    s = _jax_cvode_lid_solver(end=100.0)
+    s.set_initial_lid(3000.0, 3000.0 * float(s._lid_hv.H(1000.0)))
+    s.set_initial_entropy(3050.0)
+    s.solve()
+    assert s.parameters.solver.rtol == 1.0e-6 and s._solution.status == 0
+    ei = s._solution.energy_integrals
+    gap = ei['state_heat'] - (ei['F_int'] + ei['F_cmb'] + ei['Q_radio'] + ei['Q_tidal'])
+    assert abs(s._S0[-1]) * s._lid_area > 4000.0 * abs(ei['F_int'])
+    assert abs(gap) < 1.0e-6 * abs(ei['F_int'])
+    assert s._solution.cvode_nst < 20
 
 
 def _jax_cvode_lid_solver(end=1.0, heating=None):
