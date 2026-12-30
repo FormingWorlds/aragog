@@ -14,7 +14,7 @@ That crust starts metres thick, while the top cell of a 100-node mantle is 29 to
 
 ## The two states and the profile
 
-The crust runs from the surface, at temperature $T_s$, down to its base at depth $\delta$, at temperature $T_b$. Material joins the crust at its base, so $T_b$ is the temperature at which the melt becomes rigid: the solidus above the rheological transition of the melt, and the lid-base temperature of the solid rheology below it, with [a smooth change](#the-base-at-the-melt-temperature) between them. The base is never warmer than the solidus and never warmer than the melt below the crust: $T_b \le T_f$, with $T_f$ the temperature of the top cell.
+The crust runs from the surface, at temperature $T_s$, down to its base at depth $\delta$, at temperature $T_b$. With EOS tables, $T_b$ follows the solidus above the rheological transition and the rheological lid-base temperature below it, with [a smooth change](#the-base-at-the-melt-temperature) in entropy. If the solid rheology is off or `lid_mush_base` is on, $T_b$ stays at the solidus throughout. The base is never warmer than the solidus and never warmer than the melt below the crust: $T_b \le T_f$, with $T_f$ the temperature of the top cell.
 
 Between the surface and the base, the temperature follows one member of a family of profiles. With $z$ the depth below the surface,
 
@@ -22,7 +22,7 @@ $$T(z) = T_s + (T_b - T_s)\, f_s(z / \delta), \qquad f_s(x) = \frac{\operatornam
 
 and $f_s(x) = x$ for $s = 0$ (with the imaginary error function for $s < 0$). The energy $E_\mathrm{lid}$ is the heat content of the crust: the heat content per volume $H(T)$ of the solid, taken from the equation of state at the pressure of the top cell, integrated over the profile. On the grey-body surface the balance below fixes $T_s$ for each shape, and under [a fixed surface temperature](#under-a-fixed-surface-temperature) $T_s$ is the boundary value, so one shape $s$ gives the stored energy.
 
-The sign of $s$ compares the 2 faces: $s > 0$ where the crust loses more heat at its surface than it takes up at its base. Without internal heating, a steady crust has the straight line $s = 0$; with it, a steady crust has $s > 0$. The solution for steady growth into a melt that gives no heat has $s > 0$. While the profile still adjusts, a crust can grow or thin with either sign of $s$.
+When $T_b > T_s$, $s > 0$ means that the crust loses more heat at its surface than it conducts in at its base. For this temperature drop and full lid weight, a steady crust has $s = 0$ without internal heating and $s > 0$ with it. The solution for steady growth into a melt that gives no heat has $s > 0$. While the profile still adjusts, a crust can grow or thin with either sign of $s$.
 
 The family contains the exact solution for a crust that freezes over melt, $\delta = 2\lambda\sqrt{\kappa t}$ with $s = \lambda^2$ (Turcotte and Schubert (2014)[^cite-turcotte2014] section 4.18, Eqs. 4.136 and 4.141, pp. 197-198), so a lid that starts on that solution follows it exactly under its conditions. These are constant properties, constant temperatures at the surface and the base, no internal heating and no heat from the melt below. A lid that starts from a straight profile approaches the solution.
 

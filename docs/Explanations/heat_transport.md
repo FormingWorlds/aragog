@@ -70,7 +70,7 @@ $$
 w_\mathrm{Re} = \tfrac{1}{2}\Big[1 + \tanh\!\big((\mathrm{Re} - Re_\mathrm{crit})/\Delta\big)\Big],
 $$
 
-with $\mathrm{Re} = v_\mathrm{visc}\,l / \nu$ and a narrow blend width $\Delta = 0.01\,Re_\mathrm{crit}$. The critical Reynolds number $Re_\mathrm{crit} = 9/8$ is the switch between Eq. 15b and 15c of Abe (1993), where both limits give the same $\kappa_h$; Bower et al. (2018)[^cite-bower2018] §2.1 documents it too. With the [solid rheology](solid_state_convection.md) on, the viscous limit has a mixing length of its own. The switch stays at $9/8$, and the 2 limits can then differ there. The narrow blend keeps inviscid mixing confined to the convecting regime; widening it leaks inviscid $\kappa_h$ into the solid phase and induces $T_\mathrm{core}$ bistability.
+with $\mathrm{Re} = v_\mathrm{visc}\,l / \nu$ and a narrow blend width $\Delta = 0.01\,Re_\mathrm{crit}$. The critical Reynolds number $Re_\mathrm{crit} = 9/8$ is the switch between Eq. 15b and 15c of Abe (1993), where both limits give the same $\kappa_h$; Bower et al. (2018)[^cite-bower2018] §2.1 documents it too. With the [solid rheology](solid_state_convection.md) on, the viscous limit uses its own mixing length $l_v$ in both $v_\mathrm{visc}$ and $\mathrm{Re} = v_\mathrm{visc} l_v / \nu$. The switch stays at $9/8$, and the 2 limits can then differ there. The narrow blend keeps inviscid mixing confined to the convecting regime; widening it leaks inviscid $\kappa_h$ into the solid phase and induces $T_\mathrm{core}$ bistability.
 
 ### Mixing length profile
 
