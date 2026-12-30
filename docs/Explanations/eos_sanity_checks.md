@@ -9,7 +9,7 @@ This page explains what the checks are, why they exist, and how to interpret a w
 The hot-path numpy and JAX implementations clamp two quantities from below to keep the flux assembly numerically well-defined.
 
 - **Heat capacity floor**: `c_p` is clamped at $100\;\mathrm{J\,kg^{-1}\,K^{-1}}$ before division. The conduction superadiabatic term reads $-k\,\frac{T}{c_p}\,\partial S/\partial r$, so a stray $c_p \to 0^+$ in a corrupt or partially-loaded table would otherwise blow up the conductive flux. The specific heat of a crystal falls towards zero with its temperature, so a table that goes down to 100 K holds values below the floor: with the PALEOS table of solid MgSiO$_3$ (release 2.0.0) up to 154 K at pressures to 135 GPa, and up to 293 K at pressures to 1500 GPa. A mantle does not get that cold. Above 1340 K that table stays above $1000\;\mathrm{J\,kg^{-1}\,K^{-1}}$ up to 1500 GPa.
-- **Phase-boundary spread floor**: $\Delta S \equiv S_\mathrm{liq}(P) - S_\mathrm{sol}(P)$ is clamped at $1\;\mathrm{J\,kg^{-1}\,K^{-1}}$ before being used as a denominator in the two-phase fraction $\phi = (S - S_\mathrm{sol}) / \Delta S$. A vanishing $\Delta S$ would push $\phi$ unbounded; the floor makes the lever rule degenerate gracefully to a single-phase lookup.
+- **Phase-boundary spread floor**: $\Delta S \equiv S_\mathrm{liq}(P) - S_\mathrm{sol}(P)$ is clamped at $1\;\mathrm{J\,kg^{-1}\,K^{-1}}$ before being used as a denominator in the melt fraction $\phi = (S - S_\mathrm{sol}) / \Delta S$ of the mixing flux. In the EOS lookup, which also gives the melt fraction of the separation flux, the floor of $\Delta S$ is $10^{-10}\;\mathrm{J\,kg^{-1}\,K^{-1}}$ and $\phi$ is clipped to $[0, 1]$. A vanishing $\Delta S$ would push $\phi$ unbounded; the floor makes the lever rule degenerate gracefully to a single-phase lookup.
 
 These floors are *guards*, not physical assumptions. They should never act at a state that a run reaches.
 
@@ -21,11 +21,11 @@ These floors are *guards*, not physical assumptions. They should never act at a 
 2. Walks the solidus and liquidus arrays, restricting to the *intersection* of their P ranges, and computes $\Delta S$ at every solidus pressure.
 3. Emits one `WARNING`-level log line per offending quantity and table if a statistic sits inside its warn band: `c_p < 200` (2x the 100 J/kg/K floor) or $\Delta S < 10$ (10x the 1 J/kg/K floor). The bands are deliberately asymmetric; see *Tuning the warn thresholds* below.
 
-The check is skipped under the `const_properties` analytic path (which never loads tables) and when `entropy_eos` is `None` (test stubs).
+The check is skipped only when no EOS tables are loaded (`entropy_eos` is `None`).
 
 ## Why a separate scan instead of relying on the runtime clamp
 
-The clamp itself is silent: it just replaces a too-small value and continues. If the EOS table has a few corrupt cells in the high-P tail of the liquid phase, the integrator will run, the clamp will fire on every RHS call that touches those cells, and the conductive flux in that region will be biased by an unknown amount. Nothing in the standard log output points back at the EOS.
+In the JAX rates the clamp is silent: it replaces a too-small value and continues. The NumPy rates also log one warning per state object and flux, which names the heat-capacity tables. If the EOS table has a few corrupt cells in the high-P tail of the liquid phase, the integrator will run, the clamp will fire on every RHS call that touches those cells, and the conductive flux in that region will be biased by an unknown amount. In a JAX run nothing in the standard log output points back at the EOS.
 
 The load-time scan turns that silent bias into one upfront warning. The user sees:
 

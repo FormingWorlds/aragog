@@ -60,7 +60,7 @@ and all heat made in the shell leaves through the surface: the surface heat flux
 
 ## Grid convergence with convection
 
-**Why this check exists.** With convection on, the entropy gradient at the surface node also enters the mixing-length flux. This check shows that the steady solution with convection converges at the rate of the scheme and keeps the energy balance. It does not separate the wrong surface rules of the first case, which keep order 2 here too; the first case catches them.
+**Why this check exists.** With convection on, the mixing-length flux acts inside the mantle; at the surface node it is 0, because mode 5 needs a surface mixing length of 0. This check shows that the steady solution with convection converges at the rate of the scheme and keeps the energy balance. It does not separate the wrong surface rules of the first case, which keep order 2 here too; the first case catches them.
 
 **What it tests.** The heated shell of the first case, with mixing-length convection at a viscosity of 10²¹ Pa s and the mixing length 0 at both boundaries (`nearest_boundary`, the profile mode 5 accepts). The test runs it to steady state on 100, 200 and 400 cells. It compares the mean temperature and the temperature at 5 fixed radii between the grids.
 

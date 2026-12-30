@@ -15,8 +15,8 @@ The internal pytest marker scheme has four tiers, registered under `[tool.pytest
 
 - `unit`: Mocked or analytic-only physics; under 100 ms each, no real solver call. EOS lookups, mesh helpers, phase-evaluator branches, parser validation, JAX-vs-numpy parity on point inputs, energy-equation invariants.
 - `smoke`: Full `EntropySolver.solve()` at relaxed tolerance against representative configurations (closed mantle, gravitational separation, JAX RHS via CVODE).
-- `integration`: Real-physics integration against published references (PALEOS, SPIDER bit-parity); nightly picks up tests under this marker automatically once present.
-- `slow`: Anything taking more than one minute wall: multi-Myr coupled-style runs and convergence studies; manual only.
+- `integration`: Several parts of the code together: comparisons with published references (PALEOS, SPIDER bit-parity) and checks of the configuration and the solver setup; the nightly runs them.
+- `slow`: Anything taking more than one minute wall: multi-Myr coupled-style runs and convergence studies. The nightly runs them; by hand use `pytest -m slow`.
 
 ## Running tests by marker
 
@@ -36,7 +36,7 @@ Public-facing badges (README, website) collapse `smoke + integration + slow` int
 
 ## Badge system
 
-The `Refresh test count badges` workflow regenerates `tests-{total,unit,integration}.json` on every push to main and publishes them to the root of the dedicated `badges` branch, from which shields.io fetches them live. The badge JSON lives only on that branch, not on main.
+The `Refresh test count badges` workflow regenerates `tests-{total,unit,integration}.json` on each push to main that changes the tests, the source, `pyproject.toml` or the badge tools, and publishes them to the root of the dedicated `badges` branch, from which shields.io fetches them live. The badge JSON lives only on that branch, not on main.
 
 ## Canonical specification
 
@@ -50,7 +50,7 @@ Install the test extras:
 pip install -e ".[test]"
 ```
 
-The standard installation includes CVODE. SPIDER-format EOS tables are also required for a subset of tests; if `FWL_DATA` is unset or the expected files are missing, those tests skip cleanly. For guidance on *writing* new tests see [How to build tests](../How-to/build_tests.md).
+The standard installation includes CVODE. SPIDER-format EOS tables are also required for a subset of tests; without them those tests skip cleanly ([where the loaders look](#shared_eos)). For guidance on *writing* new tests see [How to build tests](../How-to/build_tests.md).
 
 ## Other run patterns
 
@@ -91,13 +91,13 @@ Push CI runs the unit tier only because each smoke test executes a full `Entropy
 
 ## Fixtures
 
-Shared fixtures live in `tests/conftest.py`. The most load-bearing one is `shared_eos`:
+`tests/conftest.py` holds the loaders `entropy_eos_copy` and `entropy_eos_jax`. A test file that needs the tables defines its own `shared_eos` fixture with them:
 
-### `shared_eos` (session)
+### `shared_eos`
 
-A session-scoped EOS loader that opens the SPIDER-format pressure-entropy tables once per test session and hands the `EntropyEOS` instance to every test that needs it. Without this fixture, the integration tests would each rebuild the lookup tables (~ 12 to 15 s per test); with it, the cost amortises to a single load (~ 3.5 s) across the whole nightly run.
+This fixture is module-scoped. The SPIDER-format pressure-entropy tables are parsed once per process, and each module gets a copy. Without this fixture, the integration tests would each rebuild the lookup tables (~ 12 to 15 s per test); with it, each test process loads them once (~ 3.5 s).
 
-If `FWL_DATA` is unset or the expected files are missing, `shared_eos` skips the dependent tests rather than failing.
+The loaders take the folder `ARAGOG_TEST_EOS_DIR`, else `$FWL_DATA/aragog/spider_eos`. If neither exists, the dependent tests skip rather than fail.
 
 ## Parallelization
 
@@ -130,8 +130,8 @@ Open `htmlcov/index.html` to inspect line-by-line coverage. Push CI measures no 
 Before committing, format and check all files:
 
 ```console
-ruff check --fix src/ tests/ tools/
-ruff format src/ tests/ tools/
+ruff check --fix src/ tests/
+ruff format src/ tests/
 ```
 
 The local ruff (often 0.12.x) and the CI ruff (0.15.x) sometimes disagree on

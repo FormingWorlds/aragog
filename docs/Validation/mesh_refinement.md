@@ -10,7 +10,7 @@ This page checks the mesh that Aragog refines towards the surface and the core-m
 - how the default CMB cell compares with finer uniform meshes;
 - that the uniform mesh (both fields 0) gives its stored results to the round-off of another platform.
 
-If this part were wrong, every run would compute the surface and CMB heat flow over cells of the wrong size. The runs of the second and third case set `mlt_bottom_slope = 1.0` and their CMB cell in each run; the default-mesh case runs the solid rheology at its default parameters, which also have `mlt_bottom_slope = 1.0`. Each case below says why the check exists, what it tests, how we know the right answer and why it matters, then shows a plot or says why it has none, and the test details.
+If this part were wrong, every run would compute the surface and CMB heat flow over cells of the wrong size. The runs of the second and third case set `mlt_bottom_slope = 1.0` and their CMB cell in each run; the default-mesh case leaves `mlt_bottom_slope` at its default, which is also 1.0. Each case below says why the check exists, what it tests, how we know the right answer and why it matters, then shows a plot or says why it has none, and the test details.
 
 ## The end cells have the thickness that was set
 
@@ -116,13 +116,13 @@ In a run, a cell counts when its solidus entropy lies above the lower of the las
 
 ## A coarsened CMB cell and the core
 
-**Why this check exists.** The core module computes the heat flow out of the core over half the CMB cell, so the CMB cell changes the cooling of the core.
+**Why this check exists.** The mesh at the CMB can change how the core cools. This check measures by how much, for a coarser CMB cell. The stored runs use a CMB law with the heat flow over half the CMB cell as a lower limit; the core module uses half the cell only when the core is not hotter than the mantle, or the layer has no buoyancy. The numbers here are for the law of the stored runs.
 
 **What it tests.** Two runs with the core module, both at 100 nodes with a 50 m top cell, from the molten start of the convergence study up to $10^5$ years. In one run the CMB cell is set to 9327 m, the CMB cell of the uniform 100-node mesh (9327.4 m) rounded to the metre. In the other the CMB cell is 0, so only the top cell is set. The refinement then coarsens the CMB cell to 38456 m. That run is stretched from the top only, so its other cells differ too: its largest cell is 38.6 km, against 28.0 km in the run with the 9327 m CMB cell. The case therefore compares two meshes, not the CMB cell alone. The compared results are the temperature of the core at $10^2$, $10^3$, $10^4$ and $10^5$ years, which the core module uses as the CMB temperature, and the heat that crosses the CMB in each of the four intervals that end at these times. The temperature of the lowest mantle node differs from it by up to 39 K at these times.
 
 **How we know the right answer.** There is no exact solution, so the test asks whether the difference between the two runs is larger than the change from a $10^{-12}$ change of the start entropy. A third run repeats the run with the 9327 m CMB cell from a start entropy that differs by $10^{-12}$ relative; here the floor comes from this one run, not from a pair as in the convergence study. Its relative difference from that run is the noise floor $e$ of each result, and a difference counts only when it is above $3e$.
 
-**Why it matters.** The core temperature and the CMB cell set the CMB heat flow of the core module. This heat flow cools the core.
+**Why it matters.** In the stored runs the core temperature and the CMB cell set the CMB heat flow of the core module. This heat flow cools the core.
 
 ![Relative difference of the core temperature against time, with the noise floor](../assets/validation/mesh_refinement_cmb_core_temperature.svg#only-light){ width="48%" }
 ![Relative difference of the core temperature against time, with the noise floor](../assets/validation/mesh_refinement_cmb_core_temperature_dark.svg#only-dark){ width="48%" }
@@ -153,9 +153,9 @@ In a run, a cell counts when its solidus entropy lies above the lower of the las
 
 ## The default CMB cell against finer uniform meshes
 
-**Why this check exists.** By default the mesh has a 3000 m cell at the CMB, and the CMB heat flux of the core module is taken across half of that cell. If the default mesh were too coarse, the core would cool at the wrong rate in every run that keeps the default.
+**Why this check exists.** By default the mesh has a 3000 m cell at the CMB, and in the stored runs conduction across half of that cell is a lower limit of the CMB heat flux of the core module. If the default mesh were too coarse, the core would cool at the wrong rate in every run that keeps the default.
 
-**What it tests.** A solid mantle over a cooling core, from 0 to 100 Myr, on five meshes. The mantle is an Earth mantle in radius mode, from 3480 to 6371 km. It starts on one isentrope at 2045.05 J/kg/K with no melt in any cell, with the stagnant-lid rheology on at its default parameters (`mlt_bottom_slope = 1.0`, `s_top_inf = 0.22`, `c_theta = 0.15`), the mixing length `nearest_boundary` and radiogenic heating. The CMB boundary condition is the core module (`core_bc = "core_module"`). The core module starts at 2500 K. The tables are the PALEOS MgSiO$_3$ tables with the low-temperature extension, built to 350 GPa. The meshes are the uniform mesh at 160, 320 and 640 nodes, with CMB cells of 18.18, 9.06 and 4.52 km (U160, U320, U640), and the default mesh at 80 and 160 nodes (D80, D160). In the default mesh the largest cell is 1.865 times the mean cell at 80 nodes and 1.621 times at 160 nodes. The compared results are the CMB heat flux $q_\mathrm{cmb}$, the core temperature and the mantle temperature at mid radius, at 3, 50 and 100 Myr.
+**What it tests.** A solid mantle over a cooling core, from 0 to 100 Myr, on five meshes. The mantle is an Earth mantle in radius mode, from 3480 to 6371 km. It starts on one isentrope at 2045.05 J/kg/K with no melt in any cell, with the stagnant-lid rheology on (`mlt_bottom_slope = 1.0`, `s_top_inf = 0.22` and `c_theta = 0.15`, which are the defaults, with an activation energy of 226.5 kJ/mol and a reference temperature of 1773 K), the mixing length `nearest_boundary` and radiogenic heating. The CMB boundary condition is the core module (`core_bc = "core_module"`). The core module starts at 2500 K. The tables are the PALEOS MgSiO$_3$ tables with the low-temperature extension, built to 350 GPa. The meshes are the uniform mesh at 160, 320 and 640 nodes, with CMB cells of 18.18, 9.06 and 4.52 km (U160, U320, U640), and the default mesh at 80 and 160 nodes (D80, D160). In the default mesh the largest cell is 1.865 times the mean cell at 80 nodes and 1.621 times at 160 nodes. The compared results are the CMB heat flux $q_\mathrm{cmb}$, the core temperature and the mantle temperature at mid radius, at 3, 50 and 100 Myr.
 
 **How we know the right answer.** There is no exact solution, so the reference is the finest mesh, U640. The test computes each difference from U640.
 

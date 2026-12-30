@@ -33,13 +33,12 @@ core_bc                     = "energy_balance"   # SPIDER formula, slope closure
 solver_method               = "cvode"
 mass_coordinates            = true
 atol_temperature_equivalent = 1e-8
-phi_step_cap                = 0.05
 ```
 
-This is the recommended pairing for a coupled run: SUNDIALS CVODE with the JAX-derived analytic Jacobian, the `energy_balance` core BC (SPIDER's formula with the entropy slope of the CMB node), mass coordinates for SPIDER-equivalent meshing, and a per-call $|\Delta\Phi|$ cap of 0.05.
+This is the recommended pairing for a coupled run: SUNDIALS CVODE with the JAX-derived analytic Jacobian, the `energy_balance` core BC (SPIDER's formula with the entropy slope of the CMB node), and mass coordinates for SPIDER-equivalent meshing.
 
 !!! tip "EOS table provenance"
-    When `interior_struct.module = "zalmoxis"`, Aragog's P-T tables are written by Zalmoxis on the fly from the active PALEOS EOS into `<outdir>/data/aragog_pt/`.
+    When `interior_struct.module = "zalmoxis"`, Zalmoxis writes the P-S tables of Aragog from the active PALEOS EOS into `<outdir>/data/spider_eos/`, or into the shared folder that `PROTEUS_PS_CACHE_DIR` names.
     Aragog reads them through its non-uniform grid loader; no manual pre-processing is needed.
     Phase-filtering the input PALEOS table breaks scipy's `RegularGridInterpolator`; the Zalmoxis-side generator writes the full rectangle, and you should not edit it between write and read.
 
@@ -47,7 +46,7 @@ This is the recommended pairing for a coupled run: SUNDIALS CVODE with the JAX-d
 
 ## Solid-state convection in coupled runs
 
-Solid-state mantle rheology (`[phase_solid.rheology]`: temperature-dependent Arrhenius creep, Byerlee yielding and stagnant-lid thermal resistance) is available in standalone Aragog runs only; the PROTEUS configuration has no key that enables it, so a coupled run uses Aragog without it. See [Solid-state convection](../Explanations/solid_state_convection.md) for theory and benchmark verification.
+Solid-state mantle rheology (`[phase_solid.rheology]`: temperature-dependent Arrhenius creep, Byerlee yielding and stagnant-lid thermal resistance) is off by default in a coupled run. `interior_energetics.aragog.rheology.enabled = true` turns it on. See [Solid-state convection](../Explanations/solid_state_convection.md) for theory and benchmark verification.
 
 ---
 
@@ -92,22 +91,16 @@ The `energy_balance` mode requires `mass_coordinates = true` to avoid a basal-ce
 
 ## Per-call melt-fraction cap (`phi_step_cap`)
 
-Aragog ships a SUNDIALS root function that caps the per-call $|\Delta\Phi_\mathrm{global}|$ excursion. When `phi_step_cap > 0`, CVODE evaluates
-
-$$
-g(t, y) = \mathrm{cap} - |\Phi_\mathrm{global}(t, y) - \Phi_\mathrm{global}(t_\mathrm{start})|
-$$
-
-at every internal step and returns at the exact zero-crossing (`flag = CV_ROOT_RETURN`). The integrator's adaptive step never overshoots a physically meaningful melt-fraction excursion.
+Aragog has a SUNDIALS root function that limits the change of the melt fraction in one call. When `phi_step_cap > 0`, CVODE evaluates the change of the melt fraction since the start of the call at every internal step, and ends the call where the change of the mean or of one cell reaches the cap. A call that starts fully molten and well above the liquidus runs without it. [How it works](phi-step-cap.md#how-it-works) gives the function.
 
 ```toml
 [interior_energetics.aragog]
-phi_step_cap = 0.05      # recommended for a coupled run
-# phi_step_cap = 0.0     # the default: no cap, native CVODE step control
+phi_step_cap = 0.05      # a debugging control; off in a production run
+# phi_step_cap = -1.0    # no cap, as without the key; an explicit 0.0 is refused at load
 # phi_step_cap = 0.001   # very tight; only when oscillations show up early
 ```
 
-With `phi_step_cap = 0.0` the rootfn is not registered. The scipy fallbacks (`solver_method = "radau"` or `"bdf"`) register the equivalent capping logic as a `solve_ivp` event with `terminal=True`, so the same TOML behaves consistently on all backends.
+With `phi_step_cap = -1.0`, or without the key, the root function is not registered. The scipy fallbacks (`solver_method = "radau"` or `"bdf"`) register the equivalent capping logic as a `solve_ivp` event with `terminal=True`, so the same TOML behaves consistently on all backends.
 
 See the dedicated [`phi_step_cap` how-to](phi-step-cap.md) for tuning guidance.
 
@@ -115,7 +108,7 @@ See the dedicated [`phi_step_cap` how-to](phi-step-cap.md) for tuning guidance.
 
 ## Phase-boundary step control
 
-PROTEUS does not set Aragog's `energy.phase_boundary_cap`, so a coupled run uses the Aragog default `"rate"`: a call near a phase boundary is integrated as CVODE segments (see [energy equation](../Explanations/energy_equation.md)).
+`interior_energetics.aragog.phase_boundary_cap` sets the step limit near a phase boundary. With its default `"rate"`, a call near a phase boundary is integrated as CVODE segments (see [energy equation](../Explanations/energy_equation.md)).
 
 ---
 
@@ -177,16 +170,13 @@ The decay constants and specific-heat-production rates come from Ruedas (2017)[^
 
 When `interior_struct.module = "zalmoxis"`, Zalmoxis writes a five-column TSV (`r, P, rho, g, T`) to `<outdir>/data/zalmoxis_output.dat` on every successful re-solve. Aragog reads it inside `solver.reset()` to rebuild its mass-coordinate mesh; Aragog reads the first four columns and ignores the temperature column. An optional sixth column, the silicate mass fraction, limits the radiogenic heat to the silicate ([columns](../Explanations/pressure_eos.md#standalone-use)).
 
-The handover is enforced by a schema check in `proteus.interior_struct.zalmoxis.validate_zalmoxis_output_schema`: top-of-mantle radius equality to relative tolerance $10^{-6}$, and mantle mass conservation to $5 \times 10^{-2}$. Per-call radius shifts above `interior_struct.zalmoxis.mesh_max_shift` are blended in `proteus.interior_energetics.spider.blend_mesh_files` (shared between the Aragog and SPIDER paths) to keep the mesh transition trackable.
+The handover is enforced by a schema check in `proteus.interior_struct.zalmoxis.validate_zalmoxis_output_schema`: top-of-mantle radius equality to relative tolerance $10^{-6}$, and mantle mass conservation to $5 \times 10^{-2}$. Aragog takes each new mesh in full: `interior_struct.zalmoxis.mesh_max_shift` limits the change of the radii only for the mesh file of SPIDER.
 
 ```toml
 [interior_struct]
 module          = "zalmoxis"
 core_density    = "self"
 core_heatcap    = "self"
-
-[interior_struct.zalmoxis]
-mesh_max_shift  = 0.05
 ```
 
 For the full coupling theory see the [Coupling theory page](../Explanations/proteus_coupling.md#external-mesh-handover).
@@ -222,7 +212,6 @@ outer_solver         = "newton"
 update_interval      = 50000.0
 update_dphi_abs      = 0.05
 update_dtmagma_frac  = 0.05
-mesh_max_shift       = 0.05
 equilibrate_init     = true
 dry_mantle           = true
 
@@ -242,7 +231,6 @@ core_bc                     = "energy_balance"
 solver_method               = "cvode"
 mass_coordinates            = true
 atol_temperature_equivalent = 1e-8
-phi_step_cap                = 0.05
 ```
 
 Run with:
@@ -281,9 +269,9 @@ Implements Bower et al. (2018) `bc.c::core_BC`, with $1/(\partial T/\partial S)_
 
 ### 4. `interior_energetics.aragog.phi_step_cap`
 
-**Default**: `0.0` (cap disabled). **Recommendation**: `0.05` for standard evolutionary runs.
+**Default**: no cap. **Recommendation**: leave the key out in a production run.
 
-The SUNDIALS root function caps per-call $|\Delta\Phi|$ excursions and stops adaptive step overshoot at the rheological transition. Tighten to `0.001` to `0.01` only if mushy-zone oscillations appear in the first few snapshots.
+The cap is a debugging control. Its SUNDIALS root function ends a call where the melt fraction has changed by the cap. At a normal freezing front it cuts the coupled step into many small ones, and the reported CMB heat flux can become negative for a short time. Set `0.05` to study a call that oversteps the rheological transition, and `0.001` to `0.01` if mushy-zone oscillations appear in the first few snapshots.
 
 ### 5. `planet.prevent_warming`
 
@@ -319,7 +307,7 @@ Uniform spacing in mass-coordinate space gives larger cells at the surface where
 | `interior_energetics.module` | `"aragog"` | `"aragog"` | CVODE + JAX analytic Jacobian, robust at production tolerances. |
 | `interior_energetics.aragog.backend` | `"jax"` | `"jax"` | Eliminates FD-Jacobian noise at the rheological transition. |
 | `interior_energetics.aragog.core_bc` | `"energy_balance"` | `"energy_balance"` | SPIDER's formula with the slope closure; correct T_core. |
-| `interior_energetics.aragog.phi_step_cap` | `0.0` | `0.05` | SUNDIALS rootfn caps per-call $|\Delta\Phi|$ excursion. |
+| `interior_energetics.aragog.phi_step_cap` | no cap | leave out | Debugging control: a SUNDIALS rootfn caps the per-call $|\Delta\Phi|$ excursion. |
 | `planet.prevent_warming` | `false` | `false` | The clamp is energy-non-conserving in warming sub-steps. |
 | `interior_energetics.rtol` / `atol` | `1e-8` / `1e-10` | `1e-8` / `1e-10` | Defaults for Aragog; the `atol` key is not used, Aragog takes its atol from `atol_temperature_equivalent` (`1e-8`). Do not loosen `rtol` above `1e-8`. |
 | `interior_energetics.aragog.atol_temperature_equivalent` | `1e-8` | `1e-8` | Matches SPIDER `atol = rtol = 1e-8`. |
@@ -332,7 +320,7 @@ Uniform spacing in mass-coordinate space gives larger cells at the surface where
 
 - **Setting an Aragog-side TOML in a PROTEUS config does nothing.** Aragog's TOML loader is the standalone path; PROTEUS reads its own `[interior_energetics.aragog]` block. The two paths are mutually exclusive.
 - **`core_bc = "energy_balance"` without `mass_coordinates = true`** is a silent basal-cell volume mismatch. The schema does not yet enforce the pairing; keep both at production defaults.
-- **`phi_step_cap = 0.0` plus a hot wet super-Earth IC** can hit a CVODE step that overshoots the rheological transition. Switch to `0.05`.
+- **`phi_step_cap = 0.0`** is refused when PROTEUS reads the configuration. Leave the key out, or write `-1.0`, for a run without the cap. If a call on a hot wet super-Earth oversteps the rheological transition, `0.05` shows where.
 - **Disabling all four `trans_*` flags** is rejected by `valid_aragog`. At least one transport term must be active.
 - **`backend = "numpy"` at production tolerances** can trip Aragog's T_core-jump retry guard at the first dt jump. Switch to `"jax"` (or loosen tolerances explicitly, knowing this will silently drift through the rheological transition).
 

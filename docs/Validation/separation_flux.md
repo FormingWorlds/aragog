@@ -108,7 +108,7 @@ Each case below says why the check exists, what it tests, how we know the right 
     - Tolerance: size of the separation and of the total heat flux at the lower face of the top cell under 10⁻⁴ of the surface loss at every output time; entropy to 10⁻³ of the final change at every output time (measured −71.808 J kg⁻¹ K⁻¹ for the code and for the surface loss alone).
     - Discrimination: with the flux at the face state the entropy of the cell rises by 309 J kg⁻¹ K⁻¹ (test: more than 300).
     - Test id: `tests/test_separation_columns.py::test_a_clear_cell_over_a_mush_loses_only_the_surface_flux`
-    - Command: `pytest tests/test_separation_columns.py -k clear_cell` (add `--validation-plots` to write the plot pair)
+    - Command: `pytest tests/test_separation_columns.py -k clear_cell` (needs the test tables in `ARAGOG_TEST_EOS_DIR`; add `--validation-plots` to write the plot pair)
 
 ## One answer for the grid and the start
 
@@ -130,6 +130,6 @@ Each case below says why the check exists, what it tests, how we know the right 
     - Tolerance: 1 K between the 3 magma temperatures (measured 0.0004 K between the starts and 0.22 K between the grids); heat budget to 10⁻⁴ of the surface loss (measured at most 1.2 × 10⁻⁵, at a relative solver tolerance of 10⁻⁸).
     - Discrimination: a solution at a relative tolerance of 10⁻⁶ misses the heat budget by 1.6 × 10⁻⁴ and fails.
     - Test id: `tests/test_separation_columns.py::test_a_settling_interior_has_one_answer_for_its_grid_and_its_start`
-    - Command: `pytest tests/test_separation_columns.py -k settling_interior` (add `--validation-plots` to write the plot pair)
+    - Command: `pytest tests/test_separation_columns.py -k settling_interior` (needs the test tables in `ARAGOG_TEST_EOS_DIR`; add `--validation-plots` to write the plot pair)
 
 [^cite-kynch1952]: G. J. Kynch, *[A theory of sedimentation](https://doi.org/10.1039/TF9524800166)*, Transactions of the Faraday Society, 48, 166-176, 1952.

@@ -63,21 +63,21 @@ Radiogenic heat follows the silicate, because the isotopes do not leave with the
 - **Basic nodes** ($N+1$ radial positions, cell faces): hold radial fluxes, pressure, and the entropy gradient $\partial S/\partial r$.
 - **Staggered nodes** ($N$ radial positions, cell centres): hold the prognostic entropy $S$ as well as the diagnostic temperature, density, melt fraction, viscosity, and capacitance.
 
-The entropy gradient at basic nodes is the SPIDER-parity centred difference of the staggered $S$ values in uniform $\xi$-space, then chain-ruled through $d\xi/dr$. Boundary values copy from the nearest interior node; in the `energy_balance` and `core_module` modes the CMB boundary value is overridden by the entropy-gradient state-vector entry on every RHS evaluation.
+The entropy gradient at basic nodes is the SPIDER-parity centred difference of the staggered $S$ values in $\xi$-space, then chain-ruled through $d\xi/dr$. Boundary values copy from the nearest interior node; in the `energy_balance` and `core_module` modes the CMB boundary value is overridden by the entropy-gradient state-vector entry on every RHS evaluation.
 
 ## Mass coordinate transform
 
-The radial coordinate is uniform in radius (`mass_coordinates = false`) or uniform in mass coordinate (`mass_coordinates = true`). The mass coordinate is
+The mesh divides the radius (`mass_coordinates = false`) or the mass coordinate (`mass_coordinates = true`), evenly except where a refined end cell stretches it. The mass coordinate is
 
 $$
-\xi(r) = \left( 3\int_{r_\mathrm{cmb}}^{r} \frac{\rho^*(r')}{\rho^*_\mathrm{planet}}\,r'^2\,dr' + \xi_\mathrm{cmb}^3 \right)^{1/3},
+\xi(r) = \left( 3\int_{r_\mathrm{cmb}}^{r} \frac{\rho^*(r')}{\rho^*_\mathrm{mantle}}\,r'^2\,dr' + \xi_\mathrm{cmb}^3 \right)^{1/3},
 $$
 
-with $\rho^*(r)$ the configured pressure-density relation. In mass-coordinate mode the basic-node spatial radii are recovered by a Newton solve at construction so that $\xi$ is uniformly spaced. Gradients convert via
+with $\rho^*(r)$ the configured pressure-density relation and $\rho^*_\mathrm{mantle}$ its mean over the mantle. In mass-coordinate mode the basic-node spatial radii are recovered by a bracketed root search (Brent) at construction. $\xi$ is uniformly spaced when neither end of the mesh is refined; the default CMB cell of 3 km stretches it near the CMB. Gradients convert via
 
 $$
 \frac{\partial \psi}{\partial r}
-= \frac{\rho^*(r)}{\rho^*_\mathrm{planet}}\left(\frac{r}{\xi}\right)^2 \frac{\partial \psi}{\partial \xi}.
+= \frac{\rho^*(r)}{\rho^*_\mathrm{mantle}}\left(\frac{r}{\xi}\right)^2 \frac{\partial \psi}{\partial \xi}.
 $$
 
 When `mass_coordinates = false`, $\xi \equiv r$ and the chain rule reduces to the identity.
@@ -101,7 +101,7 @@ The default `use_jax_jacobian = true` selects automatic differentiation when a J
 The right-hand side function `EntropySolver.dSdt(time, state_vec)` computes:
 
 1. Phase, density, $T$, $c_p$, $\alpha$, $k$, $\partial T/\partial P|_S$, and the smoothing weight $\mathrm{smth}(\phi)$ at every node from the EOS lookup at $(P, S)$.
-2. The entropy gradient $\partial S/\partial r$ at basic nodes (centred difference in uniform $\xi$, plus the override at the CMB in the `energy_balance` and `core_module` modes).
+2. The entropy gradient $\partial S/\partial r$ at basic nodes (centred difference in $\xi$, plus the override at the CMB in the `energy_balance` and `core_module` modes).
 3. The four flux contributions $F_\mathrm{cond}$, $F_\mathrm{conv}$, $F_\mathrm{grav}$, $F_\mathrm{mix}$ (see [Heat transport](heat_transport.md)). When solid mantle rheology is enabled (`[phase_solid.rheology]`), $F_\mathrm{conv}$ accounts for variable viscosity and stagnant-lid suppression (see [Solid-state convection](solid_state_convection.md)).
 4. The internal heating $H = H_\mathrm{radio} + H_\mathrm{tidal}$ at staggered nodes.
 5. The flux divergence $\partial S/\partial t = (\rho T V)^{-1}[-(F\,A)_{i+1/2} + (F\,A)_{i-1/2}] + H/T$, returned in $\mathrm{J\,kg^{-1}\,K^{-1}\,yr^{-1}}$.
@@ -115,7 +115,7 @@ $$
 \hat{S} = S / S_\mathrm{ref}, \qquad \hat{t} = t / t_\mathrm{ref},
 $$
 
-with $S_\mathrm{ref} = 2993.025\ \mathrm{J\,kg^{-1}\,K^{-1}}$ and $t_\mathrm{ref} = 10^5/(3.155\times 10^7)\ \mathrm{yr}$. This keeps the BDF tolerance control numerically well-behaved across the wide entropy and time scales encountered during interior cooling. Physical units are restored when the solution is written back to `SolverOutput`.
+with $S_\mathrm{ref} = 2993.025\ \mathrm{J\,kg^{-1}\,K^{-1}}$ and $t_\mathrm{ref} = 10^5/(3.15576\times 10^7)\ \mathrm{yr}$. This keeps the BDF tolerance control numerically well-behaved across the wide entropy and time scales encountered during interior cooling. Physical units are restored when the solution is written back to `SolverOutput`.
 
 ### Phase-aware step-size control
 
@@ -157,4 +157,4 @@ The three outer BC modes and three inner BC modes are summarised in [Model overv
 
 ## Termination
 
-The solver returns when the integrator reaches `end_time` from the configuration or when the integrator status flag goes negative (typically `-1`, indicating a step-size collapse). In coupled PROTEUS runs, the wrapper's outer loop also terminates when the global melt fraction drops below $\Phi_\mathrm{g} < 0.05$ or when the system reaches a radiative quasi-steady state.
+The solver returns when the integrator reaches `end_time` from the configuration, when a step cap or an event ends the call early, or when the integration fails. Status `-1` stands for every CVODE error and for a state outside the EOS tables; `cvode_flag` holds the flag of CVODE itself, where `-1` means that `max_steps` was reached. In coupled PROTEUS runs, the wrapper's outer loop also terminates when the global melt fraction drops below $\Phi_\mathrm{g} < 0.05$ or when the system reaches a radiative quasi-steady state.

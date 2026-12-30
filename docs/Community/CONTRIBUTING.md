@@ -12,7 +12,7 @@ Contributions to Aragog are welcome. Here is how to get started.
 
 2. Install in editable mode with the development extras:
    ```console
-   pip install -e ".[docs,test,cvode]"
+   pip install -e ".[docs,test]" ruff
    ```
 
 3. Verify your setup:

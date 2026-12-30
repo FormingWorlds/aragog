@@ -77,7 +77,7 @@ PROTEUS registers a JAX factory on the solver instance before calling `solve()`:
 from aragog import EntropySolver
 from aragog.solver.cvode_jax import build_jax_rhs_and_jacobian
 
-solver = EntropySolver.from_file(config_path)
+solver = EntropySolver.from_file(config_path, eos_dir)
 solver.initialize()
 solver.set_initial_entropy(...)
 
@@ -95,7 +95,7 @@ def factory(scales, core_bc_mode):
 
 
 solver.set_jax_cvode_factory(factory)
-result = solver.solve()
+solver.solve()
 ```
 
 `eos_jax`, `phase_params`, `mesh_arrays` and `boundary_params` are the JAX pytrees of the EOS tables, the phase parameters, the mesh and the boundary conditions (`EntropyEOS_JAX`, `PhaseParams`, `MeshArrays`, `BoundaryParams`), `heating` is the internal heating per cell that does not change with time \[W/kg\] (tidal), and `radio` is the 5-tuple `(heat_prod, abundance, concentration, t0_years, half_life_years)` of the isotopes, or `()`, so that the trace evaluates the radiogenic heating at the integrator time; the 3 `core_module` arguments are needed only for `core_bc = "core_module"`. The PROTEUS wrapper rebuilds the mesh and boundary pytrees from the live solver on every call. With [a flux that follows the surface](surface_flux_slope.md), `solve()` compares the slope, the reference temperature and the flux value of `boundary_params` with its own settings and refuses a stale one with a `ValueError`. `solve()` calls `factory(scales, core_bc_mode)` and hands the pair `(rhs, jac)` to CVODE; `build_jax_rhs_and_jacobian` also returns a dict of diagnostics. CVODE calls `rhs(t, y, ydot)` and `jac(t, y, fy, J)` on nondimensional time and state. Both callables are JIT-compiled on first call; subsequent calls hit the compiled binary directly.

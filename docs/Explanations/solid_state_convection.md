@@ -486,7 +486,7 @@ In this mode, yielding is not a stress cap. The two-pass update works in these s
 - **Internal heating.** The velocity law is for bottom heating. Section 4.1 says where its stress is larger or smaller than that of the internally heated law.
 - **A mushy mantle.** Its Rayleigh numbers lie far above the range where the scaling was tested (section 4.2).
 - **The top slope of the mixing length.** At the default pair it fits neither the planar nor the spherical benchmark set. Of the 2 stored pairs, only $(0.25, 0.25)$ meets the planar tolerance (section 6).
-- **A cold surface and the table.** With the standard test table the surface must stay above about $320\text{ K}$, and a colder surface stops the run. The low-temperature table extension covers it (section 11).
+- **A cold surface and the table.** With the standard test table the surface must stay above about $320\text{ K}$, and a colder surface stops the run. A colder surface needs a table that reaches lower temperatures (section 11).
 - **The comparisons that do not pass.** The 0-D comparison and the internal-heating exponents miss their bounds. See the known limits of [Validation: solid-state convection](../Validation/solid_state_convection.md).
 
 ## 10. Parameters
@@ -593,7 +593,7 @@ This section is for a reader who works on the kernels. It holds the weights, flo
     | $325\text{ K}$ | Inside the table, $\min S_\text{stag} = -392.51\text{ J kg}^{-1}\text{ K}^{-1}$ |
     | $273\text{ K}$ | The top cell crosses below $S_\text{min} = -1606.28\text{ J kg}^{-1}\text{ K}^{-1}$ at about $17\text{ to }18\text{ kyr}$, and `_check_rheology_invariants` stops the run |
 
-    For a surface that cools below $320\text{ K}$ (such as $T_\text{eqm} = 273\text{ K}$), the Zalmoxis low-temperature PALEOS solid extension extends the solid equation-of-state (EOS) table down to $50\text{ K}$ for pressures up to $12\text{ GPa}$. It is `load_paleos_with_lowt_extension` in `zalmoxis.eos_export` and `tools/converters/paleos_lowt_extension.py`. In PROTEUS it is enabled with `interior_struct.zalmoxis.lowt_extension = true`, with the table `paleos_mgsio3_tables_pt_proteus_solid_lowT.dat`.
+    A surface that cools below $320\text{ K}$ (such as $T_\text{eqm} = 273\text{ K}$) needs a table that reaches lower temperatures; Aragog does not extend the table that it reads.
 
 ### Switches, Floors and Caps by Function
 
