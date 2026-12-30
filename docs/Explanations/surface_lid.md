@@ -216,6 +216,7 @@ In a top cell of 89 km, a crust of 4 m whose surface is 200 K colder than its ba
 - With none set, the open part carries $1 - w$ times the flux value. With $F' = 0$ the planet loses $F_\mathrm{atm}$ through the whole call.
 - The line is exact at $T_\mathrm{ref}$ only. Where the crust closes within a call, the surface can cool by hundreds of K, and the line then gives too small a loss. A shorter call, with a new atmosphere solve after it, removes this error.
 - A call stops with an error where no profile holds the stored heat, except for a cold remnant at a cover up to 0.001. A crust warmer than every profile is refused at any cover.
+- No profile describes a crust that is heated from above and much colder inside than at its surface. A closed crust therefore stops the call when the atmosphere warms its surface strongly between 2 calls: crusts of 10 and 100 m with a straight profile pass from a surface of 500 K to 700 K, and stop from 500 K to 1100 K or from 1200 K to 1380 K.
 - The cover is chosen again at each call start. Where 2 covers are stable, a run with other call lengths can take the other one.
 
 The [solver reference](../Reference/api/aragog.solver.md#outputs-of-the-open-part) lists the outputs of the open part.
