@@ -146,7 +146,7 @@ Once $R$ reaches $2c$, or $0.99L$ if that is less, a new segment starts with $c 
 The update has these bounds:
 
 - A new limit outside $[H,L]$ stops the run with a `RuntimeError`.
-- A call whose first limit is $90\ \mathrm{yr}$ or more has no update.
+- The first limit must be below $90\ \mathrm{yr}$ to activate updates between events. This threshold stays fixed so that a larger $L$ does not activate extra events in calls that start at or above $90\ \mathrm{yr}$. For example, with $L = 1000\ \mathrm{yr}$, a first limit of $91\ \mathrm{yr}$ stays in force until the next event or the end of the call.
 - A call without a raise takes the same steps as without the update. When another root lies in the same step as a possible raise, CVODE searches for both, and the time of that root can change by about $10^{-11}\ \mathrm{yr}$.
 - When $\mathrm{d}S/\mathrm{d}t$ cannot be evaluated at the call start or at a root above, that segment starts at $1\ \mathrm{yr}$ and the solver logs a warning. A step at which it cannot be evaluated permits no raise and no fall; the solver logs this once. If it fails only for some steps, the next step with a value can raise the limit again. If it fails while a raise or a fall is applied, the limit goes back to $H$. If it fails for the rest of the call, the limit stays as it is.
 - A fault of the core-mantle boundary closure or of the mixing-length diffusivity is not such a failure: it ends the call.

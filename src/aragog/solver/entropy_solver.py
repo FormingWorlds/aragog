@@ -53,7 +53,7 @@ from aragog.config.boundary import (
     held_lid_surface,
     open_part_of,
 )
-from aragog.config.energy import EOS_FLOOR_MARGIN_DEFAULT
+from aragog.config.energy import EOS_FLOOR_MARGIN_DEFAULT, check_phase_boundary_max_step_yr
 from aragog.config.phases import (
     MATPROP_SMOOTH_WIDTH_DEFAULT,
     SEPARATION_BUOYANCY_DEFAULT,
@@ -5826,7 +5826,7 @@ class EntropySolver:
         temperature). The limits also hold after a retry loosens ``solver.rtol`` or raises
         ``_atol_sf``; tighter caller tolerances are kept. With them the sub-solidus controller
         case V3-R4 of ``docs/Validation/numerics.md`` stays inside 1.3e-4 K without the
-        100 yr ``max_step`` ceiling. Other segments keep the caller's ``rtol`` and ``atol``,
+        default 100 yr ceiling. Other segments keep the caller's ``rtol`` and ``atol``,
         and so does the segment after ``max_segments``, which has no segment root; a lid merge
         in that segment runs one more such segment to the call end.
 
@@ -6693,6 +6693,9 @@ class EntropySolver:
                 )
             self._call_bound = (bound, start_time, end_time, t_ref)
             if rate_mode:
+                check_phase_boundary_max_step_yr(
+                    self.parameters.energy.phase_boundary_max_step_yr
+                )
                 if spans and rtol > _RATE_CAP_RTOL_LIMIT:
                     self._warn_once(
                         'rtol',

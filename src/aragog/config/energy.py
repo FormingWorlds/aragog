@@ -75,6 +75,7 @@ def check_eos_floor_margin(value: float | None) -> None:
         raise ValueError(f'eos_floor_margin must be None or a finite number, got {value!r}')
 
 
+# Default upper limit on the CVODE rate estimate while melt is present [yr].
 PHASE_BOUNDARY_MAX_STEP_YR = 100.0
 
 
@@ -234,8 +235,8 @@ class EnergyConfig:
         band. ``None`` (default) means ``'rate'``. ``'fixed'`` uses 1 yr.
         ``'rate'`` uses event-driven CVODE segments with ``max_step`` set to
         0.1 of the shortest time to reach a phase boundary, clipped to
-        [1, phase_boundary_max_step_yr] yr. With every cell at or below the solidus the upper clip is
-        infinite, and segments that start sub-solidus use rtol <= 1e-9 and
+        [1, phase_boundary_max_step_yr] yr. With every cell at or below the solidus
+        the upper clip is infinite. Segments that start sub-solidus use rtol <= 1e-9 and
         atol <= 1e-8 and end where a cell passes its solidus. Inside the stiff zone,
         or above the solidus and below the rate floor, the estimate uses the
         distance to the nearer boundary, at least 0.5 delta. The gradient core and

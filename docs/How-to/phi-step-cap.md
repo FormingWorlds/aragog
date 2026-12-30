@@ -99,7 +99,9 @@ print(f'first_cap={sol.segments[0][2]:.1f} yr, second_cap={sol.segments[1][2]:.2
 print(f'S_end in [{state.S_final.min():.2f}, {state.S_final.max():.2f}] J/(kg K), T_end in [{state.T_stag.min():.2f}, {state.T_stag.max():.2f}] K')
 ```
 
-To test a longer step, set `phase_boundary_max_step_yr=1000.0` in the example and compare `first_cap` and `T_end` with the default run. The rate estimate can still require shorter steps. In PROTEUS, set the same key under `[interior_energetics.aragog]`.
+Set `phase_boundary_max_step_yr=1000.0` to allow longer steps. The first limit rises from 100 to 209.3 yr and the step count falls from 848 to 839.
+The final temperature ranges agree to the 2 decimal places that the example prints. This comparison checks the effect on the step size. It does not measure the error against a reference solution.
+In PROTEUS, set the same key under `[interior_energetics.aragog]`.
 
 The public `SolverOutput` returned by `solver.get_state()` exposes the final physical state (`status`, `S_final`, `T_stag`, `phi_stag`, `P_stag`), while no dedicated accessor exists on `SolverOutput` for the per-segment root records (`segments`) or cumulative CVODE step count (`cvode_nst`), which are read from the public `solver.solution` `OptimizeResult` property.
 The script sets `matprop_smooth_width = 0`, so the stiff zone around each boundary has its smallest half-width, $\delta = 10\ \mathrm{J\,kg^{-1}\,K^{-1}}$.
