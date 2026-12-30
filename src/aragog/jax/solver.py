@@ -878,7 +878,7 @@ def step_powers(
     Calls the mode's parts function once and returns the boundary, source,
     and residual powers in the order of the numpy ``_step_powers``:
     ``[-F_int*A_int, F_cmb*A_cmb, Q_radio, Q_tidal, Q_radio_cons,
-    Q_tidal_cons, residual]``. With ``check_lid`` a lid appends its heat error flag.
+    Q_tidal_cons, residual]``. With ``check_lid`` a lid appends the fault of ``lid_top``.
 
     Parameters
     ----------

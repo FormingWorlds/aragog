@@ -1518,6 +1518,11 @@ class SolverOutput:
     lid_handover_time: float = float('nan')
     # Largest lid weight [-] over the accepted states of the call; NaN with the lid off.
     lid_weight_max: float = float('nan')
+    # Accepted states of the call whose lid is a remnant outside the family of heat profiles: their
+    # number, their time [yr] and the largest heat outside the profile [J/m^2].
+    lid_remnant_nodes: int = 0
+    lid_remnant_time: float = 0.0
+    lid_remnant_heat: float = 0.0
     # CMB energy of the call into the core, the negative part of the linear F_cmb A_cmb [J], <= 0.
     step_dE_F_cmb_down_J: float = 0.0
     # End state of the call, not the call: interior stable faces where |J_conv| > |J_cond|, and
@@ -4164,9 +4169,14 @@ class EntropySolver:
         atol, rtol = self._lid_call_tol
         return delta_lo - math.sqrt(self._S0.size) * (atol + rtol * delta_lo)
 
-    def _check_lid_step(self, delta_lo: float, step_idx: int, time_yr: float) -> None:
+    def _check_lid_step(self, delta_lo: float, step_idx: int, time_yr: float) -> float:
         """Check the lid of an accepted state (the last RHS evaluation) and warn once per run
         when the growth stop, the enthalpy floor or the shape bound acts.
+
+        Returns
+        -------
+        float
+            Heat outside the profile of an admitted remnant [J/m^2] (``check_heat``).
 
         Raises
         ------
@@ -4182,7 +4192,7 @@ class EntropySolver:
         r = ev.rates
         cap = _lid.LID_CAP_FRAC * self._lid_h_top
         _balance.check_flux(ev, self._outer_bc_value)
-        _balance.check_heat(ev, self._lid_hv)
+        outside = _balance.check_heat(ev, self._lid_hv)
         if (
             self._outer_bc_kind == 4
             and r.w > 0.5
@@ -4249,6 +4259,7 @@ class EntropySolver:
                 f'sub-grid lid: the lid energy lies outside the profile family at t={time_yr:.6e} '
                 'yr; the bound profile is used',
             )
+        return outside
 
     def _lid_root_value(self, t_yr: float, y: npt.NDArray) -> float:
         """Hand-over root of a physical state: the smallest of the margin
@@ -7583,9 +7594,10 @@ class EntropySolver:
 
         Returns
         -------
-        ndarray, shape (n, 7)
+        ndarray, shape (n, 7), or (n, 8) with a lid
             Per-node powers ``[-F_int A_int, F_cmb A_cmb, Q_radio, Q_tidal,
-            Q_radio_cons, Q_tidal_cons, residual]`` at all nodes.
+            Q_radio_cons, Q_tidal_cons, residual]`` at all nodes, then the relative miss of
+            the lid heat (``heat_fault``).
         """
         batch_fn = self._cvode_step_powers_batch
         if batch_fn is None:
@@ -8015,11 +8027,13 @@ class EntropySolver:
         if self._n_lid:
             lid_out['lid_handover_time'] = getattr(self, '_lid_handover_time', float('nan'))
             lid_out['lid_weight_max'] = float(getattr(sol, 'lid_weight_max', float('nan')))
+            for name in ('lid_remnant_nodes', 'lid_remnant_time', 'lid_remnant_heat'):
+                lid_out[name] = getattr(sol, name, 0)
         if self._n_lid and not self._lid_active:
             lid_out['lid_delta'] = lid_out['lid_E'] = 0.0
         elif self._n_lid:
             ev = self._lid_last
-            lid_out = dict(
+            lid_out.update(
                 lid_delta=ev.delta,
                 lid_E=ev.E,
                 lid_T_mean=ev.surf.T_m,
@@ -8031,8 +8045,6 @@ class EntropySolver:
                 * max(_lid.shape(ev.surf.s)[0], _lid.LID_SLOPE_MIN)
                 / ev.delta,
                 lid_F_base=ev.F_b,
-                lid_handover_time=lid_out['lid_handover_time'],
-                lid_weight_max=lid_out['lid_weight_max'],
             )
         visc_stag = np.asarray(self.state.phase_staggered.viscosity()).ravel()
         visc_solid_stag = np.array(self.state.phase_staggered.eta_diff(), dtype=float).ravel()

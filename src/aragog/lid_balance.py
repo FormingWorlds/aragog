@@ -13,7 +13,7 @@ _N = 2.0 / (np.log(10.0) * LID_EXIST_WIDTH)
 _EPS = 64.0 * np.finfo(float).eps
 # Largest relative miss of the stored heat by the lid profile of an accepted state.
 HEAT_RTOL = 1.0e-6
-# Largest cover of a cold remnant whose heat lies outside the family of profiles.
+# Largest cover of a cold remnant whose heat lies outside the family of profiles (heat_fault).
 REMNANT_COVER = 1.0e-3
 
 
@@ -340,14 +340,17 @@ def flux_error(w, top, fluid, basal, enthalpy, rate, loss, covered, op, flux, si
 
 
 def heat_fault(profile, stored, clipped, w, xp=np):
-    """Relative miss of the stored heat where it refuses an accepted lid, else 0.
+    """Relative miss of the stored heat: 0 for a lid that holds it, positive or not a number
+    where the lid is refused, negative for an admitted remnant.
 
     Both heats are per volume [J/m³]. A cold remnant below open melt has no profile of the family
-    (``clipped``). Up to the cover ``REMNANT_COVER`` it passes, with its heat in the lid energy.
+    (``clipped``). It passes up to the cover ``REMNANT_COVER``: with 200 W/m²/K through the open
+    surface and 0.113 W/m²/K through the remnant, its area then has 6e-7 of the conductance of the
+    surface, and its heat stays in the lid energy.
     """
     miss = xp.abs(profile - stored) / xp.abs(stored)
     remnant = (clipped != 0) & (w <= REMNANT_COVER)
-    return xp.where((miss <= HEAT_RTOL) | remnant, 0.0, miss)
+    return xp.where(miss <= HEAT_RTOL, 0.0, xp.where(remnant, -miss, miss))
 
 
 def check_heat(ev, hv):
@@ -360,24 +363,30 @@ def check_heat(ev, hv):
     hv : LidEnthalpy
         Heat of the lid material.
 
+    Returns
+    -------
+    float
+        Heat outside the profile of an admitted remnant [J/m²], 0 for every other lid.
+
     Raises
     ------
     RuntimeError
         When :func:`heat_fault` refuses the state.
     """
     if ev.surface is None:
-        return
+        return 0.0
     from aragog.surface_lid import LID_DELTA_FLOOR
 
     profile = hv.profile_heat(ev.surf.s, ev.surf.profile_top, ev.T_b)
     stored = ev.E / max(ev.delta, LID_DELTA_FLOOR)
     fault = heat_fault(profile, stored, ev.surf.clipped, ev.surface.w)
-    if fault != 0.0:
+    if not fault <= 0.0:
         raise RuntimeError(
             f'The lid profile misses the stored heat {ev.E:.9g} J/m² by {fault:.2g} of it: '
             f'thickness {ev.delta:.9g} m, base {ev.T_b:.9g} K, cover {ev.surface.w:.9g}, '
             f'shape {ev.surf.s:.9g}'
         )
+    return -float(fault) * abs(ev.E)
 
 
 def check_flux(ev, flux):

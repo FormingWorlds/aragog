@@ -854,10 +854,11 @@ def build_jax_rhs_and_jacobian(
 
             Returns
             -------
-            ndarray, shape (n, 7)
+            ndarray, shape (n, 7), or (n, 8) with a lid
                 Powers in the order:
                 [-F_int*A_int, F_cmb*A_cmb, Q_radio, Q_tidal,
-                 Q_radio_cons, Q_tidal_cons, residual]
+                 Q_radio_cons, Q_tidal_cons, residual], then the relative miss of the lid heat
+                as in ``heat_fault``. A refused lid raises ``LidFluxError``.
             """
             t_arr = np.asarray(t_nodes, dtype=np.float64)
             if t_arr.ndim > 1:
@@ -888,7 +889,7 @@ def build_jax_rhs_and_jacobian(
             if lid_params is not None:
                 from aragog.lid_balance import LidFluxError
 
-                bad = np.flatnonzero(result[:, 7] != 0.0)
+                bad = np.flatnonzero(~(result[:, 7] <= 0.0))
                 if bad.size:
                     i = bad[0]
                     raise LidFluxError(
@@ -896,7 +897,6 @@ def build_jax_rhs_and_jacobian(
                         f'{Y_arr[-2, i]:.9g} m, heat {Y_arr[-1, i]:.9g} J/m², relative miss '
                         f'{result[i, 7]:.2g} (inf: the fluxes)'
                     )
-                return result[:, :7]
             return result
 
         rhs_fn.step_powers = step_powers

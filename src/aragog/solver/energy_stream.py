@@ -680,6 +680,34 @@ LID_ENERGY_TOL = 1.0e-6
 _ROUND_OFF = 16.0 * np.finfo(float).eps
 
 
+class RemnantLedger:
+    """Accepted states whose lid is a remnant outside the family of heat profiles.
+
+    Attributes
+    ----------
+    nodes : int
+        Number of these states in the call.
+    time : float
+        Their time [yr], by the trapezoidal rule between accepted states.
+    heat : float
+        Largest heat outside the profile [J/m²].
+    """
+
+    def __init__(self):
+        self.nodes, self.time, self.heat = 0, 0.0, 0.0
+        self.prev = None
+
+    def add(self, t, heat) -> None:
+        """Book states at times ``t`` [yr] with ``heat`` [J/m²] outside the profile, or 0."""
+        on = np.asarray(heat > 0.0, dtype=float)
+        self.nodes += int(on.sum())
+        self.heat = max(self.heat, float(heat.max()))
+        if self.prev is not None:
+            t, on = np.r_[self.prev[0], t], np.r_[self.prev[1], on]
+        self.time += float(np.trapezoid(on, t))
+        self.prev = t[-1], on[-1]
+
+
 class EnergyQuadrature:
     """Per-call energy integrals [J] and the per-node invariant checks, chunk by chunk.
 
@@ -709,6 +737,7 @@ class EnergyQuadrature:
         self.span_s = 0.0
         self.first = self.last = None  # (t, y, change) of the first and last node
         self.grown_max = self.w_max = -math.inf
+        self.remnant = RemnantLedger()
         self.core_heat = 0.0
         self.core_tol = 0.0
         self.last_batch = self.used_batch = False
@@ -804,12 +833,15 @@ class EnergyQuadrature:
         s = self.s
         try:
             P = s._step_powers_batch(t, y)
-            if P.shape != (t.size, 7):
+            if P.shape not in ((t.size, 7), (t.size, 8)):
                 raise ValueError(
                     f'Expected batch step powers shape ({t.size}, 7), got {P.shape}'
                 )
             if not np.isfinite(P).all():
                 raise ValueError('Batch step powers returned non-finite values (NaN or Inf)')
+            if P.shape[1] == 8:  # the miss of an admitted remnant is negative
+                self.remnant.add(t, -P[:, 7] * np.abs(y[-1]))
+                P = P[:, :7]
         except LidFluxError:
             raise
         except Exception as exc:
@@ -835,7 +867,7 @@ class EnergyQuadrature:
         """Powers and lid weights at each node with the per-node checks; (None, None) after a
         failed check."""
         s = self.s
-        rows, weights = [], []
+        rows, weights, outside = [], [], np.zeros(t.size)
         try:
             for k in range(t.size):
                 tk, yk = float(t[k]), y[:, k]
@@ -846,12 +878,13 @@ class EnergyQuadrature:
                 rows.append(s._step_powers(tk, yk))
                 weights.append(s._lid_weight_now())
                 if s._n_lid and s._lid_active:
-                    s._check_lid_step(self.lid_lo, n0 + k, tk)
+                    outside[k] = s._check_lid_step(self.lid_lo, n0 + k, tk)
                 if self.check_rheo:
                     s._check_rheology_step_invariants(self.rheo, step_idx=n0 + k, time_yr=tk)
         except Exception as exc:  # raised after the solve, never inside a CVODE callback
             self._fail('loop', exc)
             return None, None
+        self.remnant.add(t, outside)
         return np.array(rows), np.array(weights)
 
     def _check_lid_energy(self, t, y, P, n0) -> None:
@@ -991,6 +1024,19 @@ class EnergyQuadrature:
             s.state._pb_cache_hits, s.state._pb_cache_misses = counters
         if self.n_lid:
             sol.lid_weight_max = self.w_max
+            r = self.remnant
+            sol.lid_remnant_nodes, sol.lid_remnant_time = r.nodes, r.time
+            sol.lid_remnant_heat = r.heat
+            if r.nodes:
+                logger.warning(
+                    'sub-grid lid: a cold remnant below open melt lies outside the heat profiles '
+                    'at %d accepted states of the call to t = %.6e yr, for %.6g yr; largest heat '
+                    'outside the profile %.6g J/m^2',
+                    r.nodes,
+                    t_last,
+                    r.time,
+                    r.heat,
+                )
 
         state_heat = s._step_heat_content(
             s._stag_entropy(sol.y[:, 0]), s._stag_entropy(sol.y[:, -1])

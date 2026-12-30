@@ -629,8 +629,8 @@ def lid_top(
     gravity, viscosity and melt fraction. ``F_in`` is the flux into the top cell from below and
     ``F_grid`` the surface flux of the mesh [W/m^2]. With the surface tangent and a reference
     temperature, the melt and the lid share a surface in thermal equilibrium. With
-    ``check=True`` the ledger also carries the fault of the local heat sum: 0 when it closes,
-    the relative miss of a stored heat that is refused, infinite for a failed flux sum.
+    ``check=True`` the ledger also carries the fault of the local heat sum: ``heat_fault`` of the
+    stored heat, infinite for a failed flux sum.
 
     Returns
     -------
