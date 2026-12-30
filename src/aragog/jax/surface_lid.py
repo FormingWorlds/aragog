@@ -40,6 +40,11 @@ DAWSON_WINDOW: float = 8.0
 DAWSON_TERMS: int = math.ceil(DAWSON_WINDOW / DAWSON_H) + 1
 
 
+# Search of the lid shape: residual relative to the stored heat, and the most Illinois steps.
+_ROOT_RTOL = 1.0e-12
+_ROOT_STEPS = 64
+
+
 def dawson(x: jax.Array) -> jax.Array:
     """Dawson's integral F(x) = exp(-x^2) int_0^x exp(t^2) dt.
 
@@ -226,10 +231,12 @@ def grey_surface_temperature(f0, d, T_b, k, emissivity, T_eq):
     return jnp.where(T_b <= T_eq, T_b, T)
 
 
-def _bracket_root(f, lo, hi, f_lo, f_hi):
+def _bracket_root(f, lo, hi, f_lo, f_hi, tol):
     """Root of an increasing ``f`` with ``f_lo < 0 < f_hi`` at ``[lo, hi]``: 12 bisection steps,
-    then 24 Illinois steps (regula falsi that halves the value of an end kept twice in a row).
-    On the lid states of the tests it agrees with 64 bisection steps to relative 4.1e-13."""
+    then Illinois steps (regula falsi that halves the value of an end kept twice in a row) until
+    ``|f| <= tol``, the bracket closes to round-off or ``_ROOT_STEPS`` are done. The loop has no
+    derivative: ``f`` must carry none, and :func:`_implicit_root` adds it at the root."""
+    lo, hi, f_lo, f_hi, tol = map(jax.lax.stop_gradient, (lo, hi, f_lo, f_hi, tol))
 
     def bisect(_, c):
         lo, hi, f_lo, f_hi = c
@@ -243,24 +250,26 @@ def _bracket_root(f, lo, hi, f_lo, f_hi):
             jnp.where(below, f_hi, f_mid),
         )
 
-    def secant(lo, hi, f_lo, f_hi):
+    def illinois(c):
+        lo, hi, f_lo, f_hi, kept, *_, n = c
         den = f_hi - f_lo
         x = (lo * f_hi - hi * f_lo) / jnp.where(den > 0.0, den, 1.0)
-        return jnp.where(den > 0.0, jnp.clip(x, lo, hi), 0.5 * (lo + hi))
-
-    def illinois(_, c):
-        lo, hi, f_lo, f_hi, kept = c
-        x = secant(lo, hi, f_lo, f_hi)
+        x = jnp.where(den > 0.0, jnp.clip(x, lo, hi), 0.5 * (lo + hi))
         f_x = f(x)
         below = f_x < 0.0
         f_lo = jnp.where(below, f_x, jnp.where(kept == -1, 0.5 * f_lo, f_lo))
         f_hi = jnp.where(below, jnp.where(kept == 1, 0.5 * f_hi, f_hi), f_x)
         lo, hi = jnp.where(below, x, lo), jnp.where(below, hi, x)
-        return lo, hi, f_lo, f_hi, jnp.where(below, 1, -1)
+        return lo, hi, f_lo, f_hi, jnp.where(below, 1, -1), x, f_x, n + 1
 
-    c = jax.lax.fori_loop(0, 12, bisect, (lo, hi, f_lo, f_hi))
-    c = jax.lax.fori_loop(0, 24, illinois, (*c, jnp.asarray(0)))
-    return secant(*c[:4])
+    def open_bracket(c):
+        lo, hi, *_, f_x, n = c
+        width = 4.0 * jnp.finfo(float).eps * jnp.maximum(jnp.abs(lo), jnp.abs(hi))
+        return (jnp.abs(f_x) > tol) & (hi - lo > width) & (n < _ROOT_STEPS)
+
+    lo, hi, f_lo, f_hi = jax.lax.fori_loop(0, 12, bisect, (lo, hi, f_lo, f_hi))
+    start = (lo, hi, f_lo, f_hi, 0, 0.5 * (lo + hi), jnp.full_like(f_lo, jnp.inf), 0)
+    return jax.lax.while_loop(open_bracket, illinois, start)[5]
 
 
 def surface_state(
@@ -319,7 +328,14 @@ def surface_state(
 
         lo, hi = jnp.asarray(LID_SHAPE_MIN), jnp.asarray(LID_SHAPE_MAX)
         r_min, r_max = (jax.lax.stop_gradient(residual(v)) for v in (lo, hi))
-        root = _bracket_root(lambda v: jax.lax.stop_gradient(residual(v)), lo, hi, r_min, r_max)
+        root = _bracket_root(
+            lambda v: jax.lax.stop_gradient(residual(v)),
+            lo,
+            hi,
+            r_min,
+            r_max,
+            _ROOT_RTOL * abs(q),
+        )
         s_in = _implicit_root(root, residual)
         clipped = jnp.where(r_min >= 0.0, -1, jnp.where(r_max <= 0.0, 1, 0))
         s = jnp.select([clipped == -1, clipped == 1], [LID_SHAPE_MIN, LID_SHAPE_MAX], s_in)
@@ -560,7 +576,14 @@ def _balance_surface(lp, law, delta, energy, base):
         """Find the shape within the admissible bounds."""
         lo, hi = jnp.asarray(LID_SHAPE_MIN), jnp.asarray(LID_SHAPE_MAX)
         rmin, rmax = residual(lo), residual(hi)
-        root = _bracket_root(lambda v: jax.lax.stop_gradient(residual(v)), lo, hi, rmin, rmax)
+        root = _bracket_root(
+            lambda v: jax.lax.stop_gradient(residual(v)),
+            lo,
+            hi,
+            rmin,
+            rmax,
+            _ROOT_RTOL * abs(q),
+        )
         val = _implicit_root(root, residual)
         flag = jnp.where(rmin >= 0.0, -1, jnp.where(rmax <= 0.0, 1, 0))
         return jnp.where(flag < 0, lo, jnp.where(flag > 0, hi, val)), flag
