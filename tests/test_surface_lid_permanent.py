@@ -531,8 +531,8 @@ def test_the_energy_check_reads_every_accepted_state(monkeypatch):
     s.set_initial_lid(float(y[-2]), float(y[-1]))
     s.set_initial_entropy(y[:-2])
     s.solve()
-    t_bad = float(s._solution.t[4])
-    assert 4 < s._solution.t.size - 1
+    t_bad = float(s._solution.t[-2])
+    assert s._solution.t.size >= 4
     powers = type(s)._step_powers
 
     def faulty(self, t, state):
