@@ -50,7 +50,7 @@ def test_factor(xp):
         for j in [-1, 0, 1, 2, 4, 8]
     ]
     assert min(observed) >= 0 and max(observed) <= 1
-    assert abs(targets[2] - 1) > 1e-12
+    assert abs(observed[2] - 1) > 1e-12
     np.testing.assert_allclose(observed, targets * 4, rtol=1e-12, atol=0)
 
 
@@ -67,7 +67,7 @@ def test_uniform_mush(xp):
     x = xp.array([0.25, 0.255])
     mass = supplied(x, 1.0, xp)
     partial = separation.temperature_limited_flux(mass, s + x * (l - s), x, s, l, xp=xp)
-    assert abs(1 / 3.01 - 1 / 3) > 1e-10
+    assert abs(float((partial / mass)[0]) - 1 / 3) > 1e-10
     np.testing.assert_allclose(partial / mass, [1 / 3.01], rtol=1e-12, atol=0)
 
 
@@ -240,3 +240,33 @@ def test_nonfinite_reference_at_zero_drive(xp):
             with np.errstate(invalid='ignore'):
                 assert xp.isnan(separation.temperature_limited_flux(*args, xp=xp)[0])
     assert separation.temperature_limited_flux(mass, temp, melt, solid, liquid, xp=xp)[0] == 0.0
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('drive', [-1.0, 0.0, 1.0])
+def test_flat_solidus_derivative(drive):
+    """For a flat solidus the mass at a fixed drop is constant near a vanishing fraction."""
+
+    def flux(fraction):
+        """Hold temperatures and signed supply fixed as the reference drop varies."""
+        return separation.temperature_limited_flux(
+            jnp.ones(1),
+            jnp.array([2800.0 + drive, 2800.0]),
+            jnp.array([fraction, 0.0]),
+            jnp.full(2, 2800.0),
+            jnp.array([3210.0, 3200.0]),
+            xp=jnp,
+        )[0]
+
+    assert float(flux(1e-200)) == float(drive > 0)
+    assert float(jax.jacfwd(flux)(1e-200)) == 0
+    assert float(jax.jacrev(flux)(1e-200)) == 0
+
+
+@pytest.mark.parametrize('shapes', [((3, 1), (2, 1)), ((4,), (2,)), ((0,), (0,))])
+def test_heat_shapes(shapes):
+    """Require one flat heat array with one more face than there are cells."""
+    heat, temperature = (np.ones(shape) for shape in shapes)
+    with pytest.raises(ValueError, match='shape'):
+        separation.check_separation_heat(heat * 0, temperature)
+    separation.check_separation_heat(np.zeros(3), np.ones(2))

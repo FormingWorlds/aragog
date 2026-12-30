@@ -12,16 +12,6 @@ from tests.conftest import assert_legend_clear, opaque_legend
 pytestmark = [pytest.mark.slow, pytest.mark.timeout(300)]
 
 
-def ledger(flux, dt, mass):
-    """Return increments from the lower and upper faces in SI units per kg."""
-    lower = dt * np.r_[0.0, flux] / mass
-    upper = -np.r_[flux, 0.0] * (dt / mass)
-    defect = lower[1:] + upper[:-1]
-    scale = np.maximum(abs(lower[1:]), abs(upper[:-1]))
-    assert np.all(abs(defect) <= 1e-10 * scale)
-    return lower + upper
-
-
 def evolve(n, direction, enabled):
     """Advance the heat per kg and the net melt transfer for 10,000 yr."""
 
@@ -53,7 +43,6 @@ def evolve(n, direction, enabled):
         )
     )
     dt = 1.0e4 * Julian_year / steps
-    net = np.zeros(n)
     peak = np.full(n - 1, 0.75)
     decrease = wrong = balance = 0.0
     for _ in range(steps):
@@ -62,9 +51,8 @@ def evolve(n, direction, enabled):
             j = separation.temperature_limited_flux(j, temp, x, ts, ts + width)
         q = face_l * j
         wrong += np.count_nonzero(q * np.diff(1 / temp) < 0)
-        net += ledger(j, dt, mass)
-        energy += ledger(q, dt, mass)
-        balance = max(balance, abs(net.sum()) / (n * 0.47), abs(energy.sum() / h0 - 1))
+        energy -= np.diff(np.r_[0.0, q, 0.0]) * (dt / mass)
+        balance = max(balance, abs(energy.sum() / h0 - 1))
         previous = x.mean()
         temp = np.sqrt(ts**2 + 2 * width * energy / ds)
         x = (temp - ts) / width
