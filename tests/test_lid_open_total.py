@@ -439,6 +439,12 @@ def test_a_config_file_with_the_open_fields_restores_them(tmp_path):
         assert tuple(getattr(bc, n) for n in FIELDS) == values
     dumped = dataclasses.asdict(p)['boundary_conditions']
     assert tuple(dumped[n] for n in FIELDS) == values
+    assert p.boundary_conditions.open_surface_range is None
+    path.write_text(text.replace(head, head + body + 'open_surface_range = [0.0125, 0.006]\n'))
+    assert list(Parameters.from_file(str(path)).boundary_conditions.open_surface_range) == [
+        0.0125,
+        0.006,
+    ]
     path.write_text(text.replace(head, head + body.replace('open_lid_flux = -3.25\n', '')))
     with pytest.raises(ValueError, match='missing open_lid_flux'):
         Parameters.from_file(str(path))
