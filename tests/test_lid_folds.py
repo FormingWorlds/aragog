@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import sys
+
 import numpy as np
 import pytest
 
@@ -215,3 +217,51 @@ def test_resume_validates_cover_before_changing_the_start(monkeypatch):
         assert (s._lid_init, s._lid_start_cover) == prior
 
     check()
+
+
+@needs_eos
+@pytest.mark.physics_invariant
+@pytest.mark.usefixtures('keep_energy_trace')
+def test_the_column_keeps_its_heat_from_the_opening_until_the_remnant_is_gone(monkeypatch):
+    """A cold lid of 10 m opens and hides below open melt. The heat of the cells and of the lid
+    then follows the boundary powers, first while the lid lies outside the family of heat
+    profiles, then until it has the smallest thickness."""
+    years, depth = 230.0, 10.0
+    monkeypatch.setattr(sys.modules[__name__], 'DURATION', years)
+    s = _ramp(monkeypatch, 'cvode', lambda x: 1.0 + 1499.0 * min(1.0, x * years / 0.05), depth)
+    base = s._lid_T_sol
+    cold = depth * s._lid_hv.profile_heat(0.0, base - F * depth / 4.0, base)
+    s.set_initial_lid(depth, cold, cover=1.0)
+    s.solve()
+    sol = s._solution
+    ((opening, before, after),) = sol.lid_events
+    assert before > 0.999 and after < 1.0e-9
+    t, y = sol.energy_trace
+    t, y = t[t >= opening], y[:, t >= opening]  # both states at the opening, on the open side
+    T, H, power, outside = [], [], [], []
+    area = s._lid_area
+    for time, state in zip(t, y.T, strict=True):
+        p = s._step_powers(float(time), state)
+        ev = s._lid_last
+        T.append(np.ravel(s.state.phase_staggered.temperature()).copy())
+        H.append(ev.H_f)
+        power.append((p[0] + p[1] + p[4] + p[5]) / area)
+        outside.append(ev.surf.clipped != 0)
+
+    def mean(x):
+        """Values between the accepted states."""
+        return 0.5 * (np.asarray(x)[1:] + np.asarray(x)[:-1])
+
+    thickness, heat = y[-2:]
+    mass = np.tile(s._mass_flat / area, (t.size - 1, 1))  # [kg/m²]
+    mass[:, -1] *= 1.0 - mean(thickness) / s._lid_h_top
+    cells = np.sum(mass * mean(T) * np.diff(y[: s._n_stag].T, axis=0), axis=1)
+    gain = cells + np.diff(heat) - mean(H) * np.diff(thickness)
+    miss = np.cumsum(gain - mean(power) * np.diff(t) * SECS_PER_YEAR)
+    assert np.abs(miss).max() < 1.0e-3 * sol.lid_remnant_heat
+    assert thickness[0] > 9.9 and thickness[-1] == pytest.approx(s._lid_delta_lo, rel=0.01)
+    assert t[1] == t[0] and sol.lid_remnant_nodes == np.sum(outside[1:]) > 20
+    assert outside[0] and not outside[-1]
+    end = t[np.flatnonzero(outside)[-1]]
+    assert sol.lid_remnant_time == pytest.approx(end - opening, rel=0.01)
+    assert sol.lid_remnant_heat > 0.1 * abs(heat[0] - thickness[0] * heat[-1] / thickness[-1])
