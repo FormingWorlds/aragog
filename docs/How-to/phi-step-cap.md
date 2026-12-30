@@ -46,7 +46,7 @@ When the cap fires, the solver logs an INFO line with the firing time and, on th
 
 ## Runnable example: cooling through the solidus with `phase_boundary_cap = 'rate'`
 
-In addition to `phi_step_cap`, `energy.phase_boundary_cap = 'rate'` (the default) segments CVODE steps as cells cross the liquidus and solidus and relaxes the $100\ \mathrm{yr}$ step ceiling in a segment that starts with every cell at or below the solidus, until a cell passes its solidus (see [Why `phi_step_cap` is a SUNDIALS root function](../Explanations/phi_step_cap_rationale.md#how-phase_boundary_cap-rate-segments-steps-through-the-solidus)).
+In addition to `phi_step_cap`, `energy.phase_boundary_cap = 'rate'` (the default) segments CVODE steps as cells cross the liquidus and solidus and relaxes the step ceiling (100 yr by default) in a segment that starts with every cell at or below the solidus, until a cell passes its solidus (see [Why `phi_step_cap` is a SUNDIALS root function](../Explanations/phi_step_cap_rationale.md#how-phase_boundary_cap-rate-segments-steps-through-the-solidus)).
 
 The script below initializes a 12-node Earth-sized mantle from `src/aragog/cfg/abe_solid.toml` on the SPIDER phase-boundary lookup tables (`ARAGOG_TEST_EOS_DIR`), sets the initial entropy uniformly to $S_{\mathrm{sol}}[-1] + 5.0\ \mathrm{J\,kg^{-1}\,K^{-1}}$ ($880.54\ \mathrm{J\,kg^{-1}\,K^{-1}}$, so the outermost cell starts $5.0\ \mathrm{J\,kg^{-1}\,K^{-1}}$ above its solidus $875.54\ \mathrm{J\,kg^{-1}\,K^{-1}}$ while deeper cells are already below their solidus up to $1364.69\ \mathrm{J\,kg^{-1}\,K^{-1}}$), and integrates for $200\ \mathrm{kyr}$ under a prescribed surface heat flux of $200.0\ \mathrm{W\,m^{-2}}$:
 
@@ -79,6 +79,7 @@ params.energy = dataclasses.replace(
     params.energy,
     solver_method='cvode',
     phase_boundary_cap='rate',
+    phase_boundary_max_step_yr=100.0,
     phi_step_cap=None,
     convective_threshold=0.0,
     radionuclides=False,
@@ -97,6 +98,8 @@ print(f'status={state.status}, steps={sol.get("cvode_nst")}, segments={len(sol.s
 print(f'first_cap={sol.segments[0][2]:.1f} yr, second_cap={sol.segments[1][2]:.2f} yr, final_cap={sol.segments[-1][2]}')
 print(f'S_end in [{state.S_final.min():.2f}, {state.S_final.max():.2f}] J/(kg K), T_end in [{state.T_stag.min():.2f}, {state.T_stag.max():.2f}] K')
 ```
+
+To test a longer step, set `phase_boundary_max_step_yr=1000.0` in the example and compare `first_cap` and `T_end` with the default run. The rate estimate can still require shorter steps. In PROTEUS, set the same key under `[interior_energetics.aragog]`.
 
 The public `SolverOutput` returned by `solver.get_state()` exposes the final physical state (`status`, `S_final`, `T_stag`, `phi_stag`, `P_stag`), while no dedicated accessor exists on `SolverOutput` for the per-segment root records (`segments`) or cumulative CVODE step count (`cvode_nst`), which are read from the public `solver.solution` `OptimizeResult` property.
 The script sets `matprop_smooth_width = 0`, so the stiff zone around each boundary has its smallest half-width, $\delta = 10\ \mathrm{J\,kg^{-1}\,K^{-1}}$.

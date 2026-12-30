@@ -73,7 +73,7 @@ The cap is a step-resolution tool, not a state-correction tool. Match it to the 
 
 How does the rate-based phase-boundary step controller (`phase_boundary_cap = 'rate'`) choose the maximum CVODE step size as a mantle cools through the liquidus and solidus, and why does it relax once every cell is below the solidus?
 
-While `phi_step_cap` limits the global melt-fraction change per `solve()` call, `phase_boundary_cap = 'rate'` splits a single CVODE call into segments whenever any cell sits near or inside the melting interval. At the start of each segment, `_rate_phase_boundary_max_step` (`src/aragog/solver/entropy_solver.py`) sets `max_step` to one-tenth of the shortest estimated boundary-crossing time over all staggered cells. Once every cell has cooled to or below the solidus, the controller removes the $100\ \mathrm{yr}$ upper step ceiling and tightens the segment tolerances so long solid-state cooling calls can advance without stalling.
+While `phi_step_cap` limits the global melt-fraction change per `solve()` call, `phase_boundary_cap = 'rate'` splits a single CVODE call into segments whenever any cell sits near or inside the melting interval. At the start of each segment, `_rate_phase_boundary_max_step` (`src/aragog/solver/entropy_solver.py`) sets `max_step` to one-tenth of the shortest estimated boundary-crossing time over all staggered cells. The upper bound $L$ is `energy.phase_boundary_max_step_yr` in years. It defaults to 100 yr and accepts values from 100 to 10000 yr. Once every cell reaches or falls below the solidus, the controller lifts this bound on the initial step estimate and tightens the segment tolerances.
 
 At each staggered cell $i$, let $S_i$ be the specific entropy in $\mathrm{J\,kg^{-1}\,K^{-1}}$, $\dot{S}_i = \mathrm{d}S_i/\mathrm{d}t$ be the entropy rate of change in $\mathrm{J\,kg^{-1}\,K^{-1}\,yr^{-1}}$, $m_i$ be the cell mass in $\mathrm{kg}$, and $S_{\mathrm{sol},i}$ and $S_{\mathrm{liq},i}$ be the solidus and liquidus entropies in $\mathrm{J\,kg^{-1}\,K^{-1}}$. The stiff-zone half-width $\delta$ around each phase boundary is
 
@@ -109,12 +109,12 @@ As a worked example of `_rate_phase_boundary_max_step` (`src/aragog/solver/entro
 
 The controller enforces four bounds and regime transitions:
 
-- In a partially molten or super-solidus mantle ($\max_i(S_i - S_{\mathrm{sol},i}) > 0$), the segment upper bound is $t_{\max} = 100.0\ \mathrm{yr}$ and the lower bound is $t_{\min} = 1.0\ \mathrm{yr}$, with CVODE using the caller's `rtol` and `atol`.
+- In a partially molten or super-solidus mantle ($\max_i(S_i - S_{\mathrm{sol},i}) > 0$), the segment upper bound is $t_{\max} = L$ and the lower bound is $t_{\min} = 1.0\ \mathrm{yr}$, with CVODE using the caller's `rtol` and `atol`.
 - In a fully sub-solidus mantle ($\max_i(S_i - S_{\mathrm{sol},i}) \le 0$, where the bottom cell also counts with the solidus at the CMB pressure), the upper bound relaxes to $t_{\max} = \infty$ (`np.inf`). A cooling cell has no phase boundary ahead; a heating cell still has the solidus ahead, and the sub-items below say how it sets the step.
     - A cell within $\delta$ of the solidus that heats ($\dot{S}_i > 0$) still has the solidus ahead. Its time to the solidus $t_{c,i}$ uses a distance of at least $0.5\,\delta$ and a rate of at least the rate floor.
     - The cell with the smallest $t_{c,i}$ sets `max_step` to $0.1\,t_{c,i}$, at least $1\ \mathrm{yr}$.
     - The progress root ends the segment at the latest once the heating cell has moved $0.5\,\delta$.
-    - The `solidus` root ends it earlier if a cell passes its solidus first (by $10^{-6}\,\delta$), so the next segment starts mushy, with the $100\ \mathrm{yr}$ ceiling and the caller's tolerances.
+    - The `solidus` root ends it earlier if a cell passes its solidus first (by $10^{-6}\,\delta$), so the next segment starts mushy, with the ceiling $L$ and the caller's tolerances.
     - In every segment that starts with $\max_i(S_i - S_{\mathrm{sol},i}) \le 0$, `EntropySolver._solve_cvode_segments` tightens the segment relative tolerance to $\min(\mathtt{rtol},\; 10^{-9})$ and the physical absolute tolerance to at most $10^{-8}$ in the unit of each state entry ($\mathrm{J\,kg^{-1}\,K^{-1}}$ for entropy, $\mathrm{K}$ for a temperature; `atol = np.minimum(caller_atol, 1e-8 / state_scale)`). A tighter caller tolerance is kept. A looser one, also from a retry that raises `rtol` or the absolute-tolerance scale, does not loosen these segments.
     - With these tolerances the sub-solidus controller case V3-R4 on the CI test table in [Numerical verification](../Validation/numerics.md#phase-boundary-rate-controller-verification) stays inside $1.3 \times 10^{-4}\ \mathrm{K}$ without the $100\ \mathrm{yr}$ ceiling. V3-R4 has no segment that starts with a cell heating within $\delta$ of the solidus. The case [Heated sub-solidus segment that ends at the solidus](../Validation/numerics.md#heated-sub-solidus-segment-that-ends-at-the-solidus) checks one that reaches the solidus; a heated cell that stays below its solidus, within $0.5\,\delta$ of it, can be outside the $1.3 \times 10^{-4}\ \mathrm{K}$ bound at rtol $10^{-9}$ (the known limit of that case).
 - When `phase_boundary_cap = 'rate'` is used with a loose caller tolerance (`rtol > 1e-7`), `EntropySolver` logs one `WARNING` because loose local-truncation-error control degrades segment-boundary accuracy.
@@ -131,21 +131,21 @@ Why can the solver keep taking short steps long after a sudden change? In a coup
 - $t_e$ is the time of the call start, of the last such segment end or of the last fall, whichever is latest. A raise leaves it as it is.
 - $h(t)$ is $0.1 \min_i t_{c,i}$ of the present state, without the lower bound of $1\ \mathrm{yr}$.
 
-**When the limit rises.** While $c < 90\ \mathrm{yr}$, the solver calculates
+**When the limit rises.** The selected upper bound $L$ also limits increases between events. While $c < 0.9L$, the solver calculates
 
 $$
-R(t) = \min\!\left(h(t),\; \frac{t - t_e}{400},\; 100\ \mathrm{yr}\right).
+R(t) = \min\!\left(h(t),\; \frac{t - t_e}{400},\; L\right).
 $$
 
-Once $R$ reaches $2c$, or $99\ \mathrm{yr}$ if that is less, a new segment starts with $c = R$. The term $(t - t_e)/400$ keeps the limit small soon after a sudden change, because the error of the temperature grows with the step.
+Once $R$ reaches $2c$, or $0.99L$ if that is less, a new segment starts with $c = R$. The term $(t - t_e)/400$ keeps the limit small soon after a sudden change, because the error of the temperature grows with the step.
 
 **When the limit falls.** When $h(t)$ drops to half of a raised limit, a new segment starts with $c = \max(H, h)$. $H$ stays as it is, and $t_e$ is set to this time.
 
-**Example.** Take $H = 1\ \mathrm{yr}$ and a state that soon permits $100\ \mathrm{yr}$. The limit doubles at $800$, $1600$, $3200$, $6400$, $12\,800$ and $25\,600\ \mathrm{yr}$ and reaches $99\ \mathrm{yr}$ at $39\,600\ \mathrm{yr}$. A call of $100\ \mathrm{kyr}$ takes about $3600$ steps in place of $100\,000$.
+**Example.** Take the default $L = 100\ \mathrm{yr}$, $H = 1\ \mathrm{yr}$ and a state that soon permits $100\ \mathrm{yr}$. The limit doubles at $800$, $1600$, $3200$, $6400$, $12\,800$ and $25\,600\ \mathrm{yr}$ and reaches $99\ \mathrm{yr}$ at $39\,600\ \mathrm{yr}$. A call of $100\ \mathrm{kyr}$ takes about $3600$ steps in place of $100\,000$.
 
 The update has these bounds:
 
-- A new limit outside $H$ to $100\ \mathrm{yr}$ stops the run with a `RuntimeError`.
+- A new limit outside $[H,L]$ stops the run with a `RuntimeError`.
 - A call whose first limit is $90\ \mathrm{yr}$ or more has no update.
 - A call without a raise takes the same steps as without the update. When another root lies in the same step as a possible raise, CVODE searches for both, and the time of that root can change by about $10^{-11}\ \mathrm{yr}$.
 - When $\mathrm{d}S/\mathrm{d}t$ cannot be evaluated at the call start or at a root above, that segment starts at $1\ \mathrm{yr}$ and the solver logs a warning. A step at which it cannot be evaluated permits no raise and no fall; the solver logs this once. If it fails only for some steps, the next step with a value can raise the limit again. If it fails while a raise or a fall is applied, the limit goes back to $H$. If it fails for the rest of the call, the limit stays as it is.

@@ -38,9 +38,11 @@ from aragog.config.energy import (
     CONVECTIVE_THRESHOLD_DEFAULT,
     EOS_FLOOR_MARGIN_DEFAULT,
     MLT_SWITCH_WIDTH_DEFAULT,
+    PHASE_BOUNDARY_MAX_STEP_YR,
     check_convective_threshold,
     check_eos_floor_margin,
     check_mlt_switch_width,
+    check_phase_boundary_max_step_yr,
 )
 from aragog.config.mesh import UNIFORM_CELL, check_cell_thickness
 from aragog.config.phases import (
@@ -346,6 +348,7 @@ class _EnergyParameters:
     phase_boundary_cap: str | None = None
 
     tidal_array: npt.NDArray = field(default_factory=lambda: np.array([0.0], dtype=float))
+    phase_boundary_max_step_yr: float = PHASE_BOUNDARY_MAX_STEP_YR
 
     def __post_init__(self):
         check_convective_threshold(self.convective_threshold)
@@ -355,6 +358,7 @@ class _EnergyParameters:
                 f'phase_boundary_cap must be fixed or rate, got {self.phase_boundary_cap!r}'
             )
         check_eos_floor_margin(self.eos_floor_margin)
+        check_phase_boundary_max_step_yr(self.phase_boundary_max_step_yr)
 
 
 @dataclass

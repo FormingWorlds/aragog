@@ -305,6 +305,9 @@ The solver tests assert the following physical invariants:
 
 This section verifies the event-driven phase-boundary rate controller (`phase_boundary_cap = "rate"`).
 The controller regulates time steps in the CVODE solver near phase boundaries (solidus and liquidus) and during solid mantle cooling.
+The accuracy cases use the default upper bound of 100 yr for `energy.phase_boundary_max_step_yr`.
+The [solidification example](../How-to/phi-step-cap.md#runnable-example-cooling-through-the-solidus-with-phase_boundary_cap-rate) shows how to vary it.
+
 We verify the temperature accuracy of rate segmentation against a high-resolution reference ($1\text{ yr}$ steps at rtol $10^{-10}$): the bound is $2 \times 10^{-4}\text{ K}$ for the 4 accuracy cases and $1.3 \times 10^{-4}\text{ K}$ for the later cases that compare with this reference.
 Tolerances in this section are given as the relative tolerance rtol.
 The solver keeps the absolute tolerance atol at $10^{-8}$ or above, in the unit of each state entry.

@@ -845,11 +845,11 @@ class _StepLimit:
     """Track the step limit between events for calls starting below 90 yr.
 
     The call start and phase, cap or lid events set the floor ``H`` and origin ``t_e``.
-    Below 90 yr, raise ``c = self.now`` to ``min(h, (t - t_e) / 400, 100 yr)`` when that
-    minimum reaches ``min(2 c, 99 yr)``. When ``h`` falls to half a raised limit, restart
+    Below 0.9 of the ceiling L, raise ``c = self.now`` to ``min(h, (t - t_e) / 400, L)`` when
+    that minimum reaches ``min(2 c, 0.99 L)``. When ``h`` falls to half a raised limit, restart
     the clock and set ``c = max(H, h)``, keeping the same floor.
 
-    All times use the caller's time unit. A solid segment can start above 100 yr.
+    All times use the caller's time unit. A solid segment can start above the ceiling.
 
     Parameters
     ----------
@@ -858,7 +858,7 @@ class _StepLimit:
     t, H : float
         Time of the call start and limit there.
     longest : float
-        100 yr in the caller's units, the ceiling for raises.
+        Ceiling L for increases, in the caller's units.
     """
 
     fraction = 1.0 / 400.0  # limit over the time since the event
@@ -5898,7 +5898,8 @@ class EntropySolver:
                 if limit is not None:
                     limit.event(t, h)
                 elif k == 0 and rate_h is not None and h * t_ref < 90.0:
-                    limit = _StepLimit(rate_h, t, h, 100.0 / t_ref)
+                    longest = self.parameters.energy.phase_boundary_max_step_yr / t_ref
+                    limit = _StepLimit(rate_h, t, h, longest)
             if limit is not None and limit.moves and not last:
                 roots.arm(limit)
             seg_kw = cvode_kw
@@ -6712,7 +6713,7 @@ class EntropySolver:
                             rate_sol,
                             np.append(self._mass_flat, 0.0),
                             rate_delta,
-                            bounds=(0.0, 100.0),
+                            bounds=(0.0, self.parameters.energy.phase_boundary_max_step_yr),
                         )
                         if not h > 0.0:
                             raise ValueError('no finite rate')
