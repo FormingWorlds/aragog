@@ -36,7 +36,9 @@ With `top_node = "limited"` a falling line is shortened near the lower edge of t
 
 The entropy rises towards the surface when a stable layer lies below the top cell. When the cells below cool, the line gets steeper, and it would warm the surface by $D\,T / c_p$ although no cell warms ($T$ \[K\] the temperature, $c_p$ \[J/kg/K\] the heat capacity). But a top cell that loses its heat at the surface mixes, so its surface cannot have a higher entropy than the cell. The rule does not read the sign of the surface flux.
 
-In mode 4 the surface node sets `T_magma`, which PROTEUS gives to the atmosphere module; the flux stays the prescribed one. In mode 1 the surface node sets `T_magma` and also the grey-body flux. A live [surface lid](surface_lid.md) changes both the temperature and the flux: on a mush base `T_magma` is a blend with the temperature of the lid base, and under a held surface temperature the lid computes its own heat loss. The stagnant-lid parameters of the [solid rheology](solid_state_convection.md) read the same temperature.
+Without a lid, the surface node sets `T_magma` in modes 1 and 4. In mode 1 it also sets the grey-body flux. In mode 4 PROTEUS passes `T_magma` to the atmosphere and the flux stays at the prescribed value.
+
+With a [surface lid](surface_lid.md) in mode 1, the grey-body flux combines radiation from the crust surface (weight $w$) and the surface node (weight $1-w$). In mode 4 the crust carries the prescribed flux unless the caller holds the surface temperature or the surface reaches a [temperature limit](surface_lid.md#the-lid-under-an-atmosphere). While a lid on a mush base is live, `T_magma` is a blend of the lid base temperature and the surface node, which counts at least as hot as the lid base. The atmosphere module then gets [another mean of these 2 temperatures](surface_lid.md#the-lid-under-an-atmosphere). Under a held surface temperature, the lid computes its own heat loss. The stagnant-lid parameters of the [solid rheology](solid_state_convection.md) read the temperature of the surface node.
 
 ### Known limit
 

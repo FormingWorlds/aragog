@@ -18,7 +18,7 @@ For the SPIDER cross-check, see [Aragog vs SPIDER](spider_comparison.md).
 
 ## Mixing-length theory inside Aragog
 
-MLT was developed for stellar interiors by Vitense (1953)[^cite-vitense1953] and adapted to terrestrial magma oceans by Abe (1993); the critical Reynolds number $\mathrm{Re}_\mathrm{crit} = 9/8$ that Aragog inherits comes via Abe (1995)[^cite-abe1995] and is documented in Bower et al. (2018) §2.1.
+MLT was developed for stellar interiors by Vitense (1953)[^cite-vitense1953] and adapted to terrestrial magma oceans by Abe (1993); the critical Reynolds number $\mathrm{Re}_\mathrm{crit} = 9/8$ is that of Abe (1993), Eq. 15, and is documented in Bower et al. (2018) §2.1.
 The convective heat flux at a basic node is parameterised as eddy diffusion of entropy:
 
 $$
@@ -123,7 +123,7 @@ l(r) = \min(r_\mathrm{top}-r,\ r - r_\mathrm{cmb}),
 $$
 
 the classical bounded-eddy profile that vanishes at both boundaries and reaches half the layer thickness at mid-mantle.
-Bower et al. (2018) §2.1 motivates this distance-to-nearest-boundary choice as the form for which the calculated convective heat flux fits experimental measurements (Fig. 3 in Abe (1995); Stothers & Chin (1997)[^cite-stothers1997]).
+Bower et al. (2018) §2.1 motivates this distance-to-nearest-boundary choice as the form for which the calculated convective heat flux fits experimental measurements (Fig. 3 in Abe (1995)[^cite-abe1995]; Stothers & Chin (1997)[^cite-stothers1997]).
 The `constant` profile is a uniform fraction of the mantle thickness, `mixing_length_constant_fraction` (0.25 unless set, the value SPIDER uses); see [Heat transport](heat_transport.md#mixing-length-profile).
 
 With `inner_boundary_condition = 1` every node, the CMB node (node 0) included, takes the law of its own face: the mixing-length value from its own entropy gradient, or its floor, whichever is larger ([Heat transport](heat_transport.md#eddy-diffusivity-at-the-cmb-node)).
@@ -147,10 +147,10 @@ The `param_utbl` setting in PROTEUS turns on an *ultra-thin thermal boundary-lay
 The classical magma-ocean closure (Solomatov (2007), reviewing Solomatov & Stevenson (1993)[^cite-solomatovstevenson1993] and earlier scalings) writes the surface flux as
 
 $$
-F_\mathrm{surf} \;=\; \rho_\mathrm{ml}\,c_p\,\frac{T_\mathrm{pot} - T_\mathrm{surf}}{\delta_\mathrm{TBL}/u_\mathrm{conv}}\;\approx\;k\,\frac{\Delta T_\mathrm{TBL}}{\delta_\mathrm{TBL}},
+F_\mathrm{surf} \;=\; k\,\frac{T_\mathrm{pot} - T_\mathrm{surf}}{\delta_\mathrm{TBL}},\qquad \delta_\mathrm{TBL} = \frac{H}{\mathrm{Nu}},
 $$
 
-with $\delta_\mathrm{TBL}$ and $u_\mathrm{conv}$ set by Nu-Ra scaling
+with $k$ the thermal conductivity, $\delta_\mathrm{TBL}$ the thickness of the thermal boundary layer and $\mathrm{Nu}$ the Nusselt number, set by Nu-Ra scaling
 
 $$
 \mathrm{Nu} = c\,\mathrm{Ra}^{\beta},\qquad \mathrm{Ra} = \frac{\alpha g \Delta T H^3}{\kappa\,\nu},
@@ -246,7 +246,7 @@ The version of MLT in Aragog inherits seven concrete choices that distinguish it
   This component-wise decomposition is not natural in a BLT formulation, where the single closed-form $F_\mathrm{surf}$ is the only flux available for diagnostics.
 
 [^cite-abe1993]: Y. Abe, *[Thermal evolution and chemical differentiation of the terrestrial magma ocean](https://doi.org/10.1029/GM074p0041)*, Geophysical Monograph 74, AGU, 41-54, 1993. [SciX](https://scixplorer.org/abs/1993GMS....74...41A/abstract).
-[^cite-abe1995]: Y. Abe, *Basic equations for evolution of partially molten mantle and core*, in T. Yukutake (ed.), The Earth's Central Part: Its Structure and Dynamics, Terra Sci. Pub. Com., Tokyo, 215-230, 1995.
+[^cite-abe1995]: Y. Abe, *Basic equations for the evolution of partially molten mantle and core*, in T. Yukutake (ed.), The Earth's Central Part: Its Structure and Dynamics, Terra Scientific Publishing Company, 215-230, 1995.
 [^cite-bower2018]: D. J. Bower, P. Sanan, A. S. Wolf, *[Numerical solution of a non-linear conservation law applicable to the interior dynamics of partially molten planets](https://doi.org/10.1016/j.pepi.2017.11.004)*, Physics of the Earth and Planetary Interiors, 274, 49-62, 2018. [SciX](https://scixplorer.org/abs/2018PEPI..274...49B/abstract).
 [^cite-elkinstanton2008]: L. T. Elkins-Tanton, *[Linked magma ocean solidification and atmospheric growth for Earth and Mars](https://doi.org/10.1016/j.epsl.2008.03.062)*, Earth and Planetary Science Letters, 271, 181-191, 2008. [SciX](https://scixplorer.org/abs/2008E%26PSL.271..181E/abstract).
 [^cite-hamano2013]: K. Hamano, Y. Abe, H. Genda, *[Emergence of two types of terrestrial planet on solidification of magma ocean](https://doi.org/10.1038/nature12163)*, Nature, 497, 607-610, 2013. [SciX](https://scixplorer.org/abs/2013Natur.497..607H/abstract).
