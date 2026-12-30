@@ -684,8 +684,11 @@ def test_the_heat_of_a_thick_lid_does_not_slow_the_newton_solve():
     """A closed lid of 1 km with its surface at 500 K, for 1 yr at a tolerance of 1e-8.
     The Newton limit of its heat change stays above the round-off of the heat, so the call takes
     71 right-hand sides. Without the least tolerance it takes 1735."""
+    from aragog.solver import entropy_solver as es
     from tests.test_lid_mush_base import _solver
 
+    if not es._CVODE_AVAILABLE:
+        pytest.skip('sundials4py is not installed')
     eos, T_s, depth = entropy_eos_copy(EOS_DIR), 500.0, 1.0e3
     kw = dict(outer=4, thin=True, lid_delta_on=0.02, surface_temperature=T_s)
     base = _solver(eos, F_atm=1.95, **kw)._lid_T_sol
@@ -700,14 +703,21 @@ def test_the_heat_of_a_thick_lid_does_not_slow_the_newton_solve():
     )
     s.parameters.energy.solver_method = 'cvode'
     s.parameters.energy.use_jax_jacobian = True
-    s.set_jax_cvode_factory(lambda scales, mode: _factory_rhs(s, s.jax_lid_params())[:2])
+    built = []
+
+    def factory(scales, mode):
+        """The JAX right-hand side and Jacobian; note that the solver asked for them."""
+        built.append(mode)
+        return _factory_rhs(s, s.jax_lid_params())[:2]
+
+    s.set_jax_cvode_factory(factory)
     s.set_initial_lid(depth, depth * s._lid_hv.profile_heat(0.0, T_s, base), cover=1.0)
     s.set_initial_entropy(s._lid_S_sol + 100.0)
     s.parameters.solver.end_time = 1.0
     s.parameters.solver.rtol = s.parameters.solver.atol = 1.0e-8
     s.solve()
     assert s._solution.status == 0 and s._solution.lid_cover > 0.999
-    assert s._solution.cvode_nfe < 200
+    assert s._solution.cvode_nfe < 200 and built
 
 
 def _jax_cvode_lid_solver(end=1.0, heating=None):

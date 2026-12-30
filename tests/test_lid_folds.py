@@ -408,6 +408,40 @@ def test_a_set_lid_without_a_cover_counts_as_closed(monkeypatch, cover):
 
 @needs_eos
 @pytest.mark.physics_invariant
+def test_the_last_cover_without_the_open_part_reaches_the_next_call(monkeypatch):
+    """Under a held surface temperature without the 4 open-part settings there is no fold to
+    follow. The ledger keeps the cover of the last state, not the largest or the first one."""
+    s = _ramp(monkeypatch, 'radau', lambda u: 0.8 + 0.4 * u)
+    bc = s.parameters.boundary_conditions
+    for name in ('lid_flux', 'surface_slope', 'skin_conductance', 'lid_conductance'):
+        setattr(bc, f'open_{name}', None)
+    s.reset()
+    s.set_initial_lid(*s._S0[-2:], cover=1.0)
+    s.set_initial_entropy(s._S0[:-2])
+    s.solve()
+    out = s.get_state()
+    assert 0.05 < out.lid_weight < out.lid_weight_max - 0.05 < 0.95
+    assert s._solution.lid_cover == out.lid_weight
+    s.set_initial_entropy(s._solution.y[: s._n_stag, -1])
+    assert s._lid_start_cover == out.lid_weight
+
+
+@needs_eos
+@pytest.mark.parametrize('cover', [float('nan'), 0.51])
+def test_an_unknown_cover_before_a_loss_counts_as_closed(monkeypatch, cover):
+    """The ledger checks the loss of a lid unless its cover is known to be 0.5 or less."""
+    from aragog.solver.lid_remnant import RemnantLedger
+
+    s, _, _ = _hot_call(monkeypatch, 1.0e4, 300.0)
+    s._lid_seed = cover
+    ledger = RemnantLedger(s)
+    monkeypatch.setattr(ledger, '_lose', lambda t, y, heat: ledger.losses.append(heat))
+    ledger.add(np.zeros(1), s._solution.y[:, -1:], np.array([1.0e12]), np.array([0.0]))
+    assert ledger.losses == [1.0e12]
+
+
+@needs_eos
+@pytest.mark.physics_invariant
 @pytest.mark.parametrize('scale', [0.99, 1.01])
 def test_the_limit_of_a_lost_lid_is_5_kelvin_of_the_top_cell(monkeypatch, scale):
     """Two lids whose heat changes the real top cell by 4.95 and 5.05 K pass and end the call."""

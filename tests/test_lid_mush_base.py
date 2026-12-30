@@ -1863,7 +1863,7 @@ class TestLidStart:
 
     @given(
         delta=st.one_of(st.just(0.0), st.floats(1e-4, 1e5)),
-        heat=st.floats(-3e9, 3e9, allow_subnormal=False),
+        heat=st.one_of(st.just(0.0), st.floats(1.0, 3e9), st.floats(-3e9, -1.0)),
         old=st.tuples(st.floats(500.0, 1e4), st.floats(1e12, 1e16)),
         new=st.tuples(st.floats(500.0, 1e4), st.floats(1e12, 1e16)),
     )

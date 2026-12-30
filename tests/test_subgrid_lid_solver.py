@@ -561,14 +561,14 @@ _SETTINGS = dict(deadline=None, suppress_health_check=[HealthCheck.function_scop
 
 def _accepted(delta, E, t):
     """The inputs ``set_initial_lid`` takes: a time NaN or finite and >= 0, with a finite lid
-    of at least ``LID_DELTA_FLOOR`` only for a NaN time, or (0, 0)."""
+    of at least ``LID_DELTA_FLOOR``, less 1 part in 1000, only for a NaN time, or (0, 0)."""
     values = (delta, E, t)
     if not all(isinstance(v, (float, int)) and not isinstance(v, bool) for v in values):
         return False
     if any(isinstance(v, int) and abs(v) > 1e308 for v in values):
         return False
     time_ok = math.isnan(t) or (math.isfinite(t) and t >= 0.0)
-    thick = sl.LID_DELTA_FLOOR <= delta < math.inf
+    thick = sl.LID_DELTA_FLOOR * 0.999 <= delta < math.inf
     live = thick and math.isfinite(E) and math.isnan(t)
     return time_ok and (live or (delta == 0 and E == 0))
 
@@ -577,10 +577,11 @@ def _accepted(delta, E, t):
     delta=st.floats(min_value=sl.LID_DELTA_FLOOR, allow_nan=False, allow_infinity=False),
     E=_FINITE,
 )
-@example(delta=sl.LID_DELTA_FLOOR, E=0.0)
+@example(delta=math.nextafter(sl.LID_DELTA_FLOOR, 0.0), E=0.0)
 @settings(max_examples=60, **_SETTINGS)
 def test_setter_takes_a_live_lid_and_clears_the_time(eos, delta, E):
-    """Every finite lid of at least the floor starts with its values and clears a stored time."""
+    """Every finite lid of at least the floor starts with its values and clears a stored time. An
+    output of a lid at the floor can lie below it by round-off, and it must restart."""
     s = _setter_solver(eos)
     s.set_initial_lid(delta, E)
     assert s._lid_init == (delta, E)
@@ -611,7 +612,7 @@ _ANY = st.one_of(
 @example(delta=1.0, E=1.0, t=10**400)
 @example(delta=None, E=None, t=10**400)
 @example(delta=None, E=None, t=3.0)
-@example(delta=math.nextafter(sl.LID_DELTA_FLOOR, 0.0), E=0.0, t=float('nan'))
+@example(delta=0.998 * sl.LID_DELTA_FLOOR, E=0.0, t=float('nan'))
 @example(delta=5e-324, E=0.0, t=float('nan'))
 @settings(max_examples=300, **_SETTINGS)
 def test_setter_refuses_every_other_input(eos, delta, E, t):

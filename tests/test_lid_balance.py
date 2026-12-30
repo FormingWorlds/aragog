@@ -867,8 +867,9 @@ def test_structure_update_reports_the_lid_cut_to_a_narrower_cell(column, caplog)
     """A lid above the growth stop of the new cell is reported as the next call starts it, and a
     surface that is not finite gives a warning."""
     s = _solved(column)
-    s._lid_h_top = 0.04
+    s._lid_h_top, s._lid_T_m0 = 0.04, 1234.5
     pressure, T_s, flux = s._lid_surface_state()
+    assert s._lid_T_m0 == pytest.approx(1234.5, abs=0)  # the fit of the report sets its own
     start = s._lid_fit_start(0.0, s._solution.y[:, -1])
     s._lid_side, s._lid_seed = 0, s._solution.lid_cover
     s._dSdt_single(0.0, start)
