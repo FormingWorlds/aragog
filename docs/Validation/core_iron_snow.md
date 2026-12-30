@@ -16,6 +16,10 @@ The tests on columns of a few shells are in `tests/test_core_iron_snow.py`. The 
 
 The [tutorial](../Tutorials/core_iron_snow.md) uses the default profile (length scale 7,272 km, exact adiabat), so its numbers differ from those of this page.
 
+A separate check of the heat balance uses a pure iron core that a hot mantle heats (`freezing = 'centre'`). Over 2,000 yr, the heat that enters the core must match the increase in its heat content. This interval includes the time after the last solid iron melts. At CVODE tolerances of $10^{-6}$ and $10^{-7}$, the solver runs from the initial state. At $10^{-8}$, it starts at 584.885 yr with a solid radius of about 9 km. Only the interval after the restart tests the current solver at this tolerance. The test checks the flux and latent heat over this interval and reconstructs the full heat budget with the stored heat integrals.
+
+Run `pytest -o "addopts=" tests/test_core_warming_solver.py` with the SPIDER test tables. The relative flux limits are $1.4 \times 10^{-3}$, $9.7 \times 10^{-5}$ and $8.8 \times 10^{-5}$, respectively. The relative limits for the heat content change and the latent heat are $10^{-9}$ and $10^{-6}$.
+
 ## The rule on a column of 7 shells
 
 **Why this check exists.** A layer of crystallising liquid could reach too far down or not far enough, and the inner core would then take the wrong mass of iron.
