@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 
 from aragog import surface_lid as sl
-from aragog.lid_balance import SurfaceLaw, profile_surface
+from aragog.lid_balance import SurfaceLaw, heat_fault, held_surface, profile_surface
 from tests.test_entropy_solver_bc_dispatch_smoke import needs_eos
 
 BASE, K = 1515.0, 4.0  # lid base temperature [K], conductivity [W/m/K]
@@ -289,6 +289,33 @@ def test_a_call_start_never_takes_the_jump_behind_a_fold(law, depth, heats, seed
     w, _, miss = _compiled(law, depth, heats, sides, base)
     np.testing.assert_allclose(w, covers, rtol=1.0e-7)
     assert np.abs(miss).max() < 1.0e-9
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('seed', [0.0, 1.0])
+@pytest.mark.parametrize(
+    'law, depth, heat',
+    [
+        (SurfaceLaw(0.147, 0.0, 200.0, 259.4, 0.0, 1.83, 1.0, 200.0), 68.6, -5.02e8),
+        (SurfaceLaw(8.58, 5.0, 200.0, 376.3, 100.0, 19.98, 1.0, 4.0), 0.856, -2.54e9),
+    ],
+    ids=['held flux', 'sloped flux'],
+)
+def test_a_call_start_takes_the_remnant_before_a_refused_closed_lid(law, depth, heat, seed):
+    """Both covers are stable, and none holds the heat of the cold lid. The closed one is refused
+    and the open one leaves an admitted remnant, so each saved cover gives the open one. The
+    check of a lost lid then sees the closed cover before it."""
+
+    def fault(side):
+        """Heat fault of the lid on one branch [J/m³]."""
+        surf, out = held_surface(law, depth, depth * heat, BASE, K, HV, side)
+        held = HV.profile_heat(surf.s, surf.profile_top, BASE)
+        assert out.margin > 0.0 and surf.T_s > 0.0
+        return float(heat_fault(held, heat, surf.clipped, out.w))
+
+    assert fault(1) > 1.0e8 and fault(-1) < -4.0e8
+    _, out = profile_surface(law, depth, depth * heat, BASE, K, HV, 0, seed)
+    assert out.side == -1 and out.w < 1.0e-6
 
 
 @pytest.mark.physics_invariant
