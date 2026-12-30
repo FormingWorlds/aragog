@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import logging
+
 import numpy as np
 
+logger = logging.getLogger('fwl.' + __name__)
 MAX_LID_EVENTS = 32
 
 
@@ -32,9 +35,10 @@ class LidEvents:
     def start(self, t, y):
         """Select a stable branch from the initial cover before building the Jacobian."""
         initial = self.surface(t, y)
+        if not initial.margin > 0.0:
+            raise ValueError('No stable lid cover at the start of the call')
+        logger.info('Lid cover at the call start %.4f, saved %.4f', initial.w, self.s._lid_seed)
         self.s._lid_side = int(initial.side)
-        if initial.margin <= 0.0:
-            self.switch(t, y)
 
     def __call__(self, t, y):
         """Return the signed deficit at the extremum, positive beyond the fold."""

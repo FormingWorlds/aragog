@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import sys
 
 import numpy as np
@@ -97,8 +98,12 @@ def test_fold_keeps_the_thermal_state_and_both_flux_samples(monkeypatch, method,
 
 @needs_eos
 @pytest.mark.physics_invariant
-def test_previous_cover_selects_the_stable_surface_when_the_solver_restarts(monkeypatch):
-    """At the same supply and heat, a saved closed lid follows the high-cover equilibrium."""
+def test_previous_cover_selects_the_stable_surface_when_the_solver_restarts(
+    monkeypatch, caplog
+):
+    """At the same supply and heat, a saved closed lid follows the high-cover equilibrium. The
+    log names the saved cover next to the one that the call takes."""
+    caplog.set_level('INFO', logger='fwl.aragog')
     s = _ramp(monkeypatch, 'radau', lambda u: 2)
     y = s._S0.copy()
     s.set_initial_lid(*y[-2:], cover=1.0)
@@ -110,6 +115,25 @@ def test_previous_cover_selects_the_stable_surface_when_the_solver_restarts(monk
     s.solve()
     assert s.solution.lid_events == ()
     assert s.get_state().lid_weight < 0.01
+    covers = re.findall(r'Lid cover at the call start (\S+), saved (\S+)', caplog.text)
+    assert [round(float(c)) for pair in covers for c in pair] == [1, 1, 0, 0]
+
+
+@needs_eos
+def test_a_start_without_a_stable_cover_is_refused(monkeypatch):
+    """The call stops before the first step and keeps the start state."""
+    from aragog.solver.lid_events import LidEvents
+
+    s = _ramp(monkeypatch, 'radau', lambda u: 2)
+    first = s._S0.copy()
+    found = LidEvents.surface
+    monkeypatch.setattr(
+        LidEvents, 'surface', lambda self, t, y: found(self, t, y)._replace(margin=0.0)
+    )
+    with pytest.raises(ValueError, match='No stable lid cover at the start of the call'):
+        s.solve()
+    np.testing.assert_array_equal(s._S0, first)
+    assert s._lid_side == 0
 
 
 @needs_eos
