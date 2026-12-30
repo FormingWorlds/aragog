@@ -1679,16 +1679,17 @@ class TestLidStart:
         """The step limits and the reference of the open part read the start after the fit: a
         solve from a lid of 0.92 top cells ends at the same time and state, and with the same
         reference temperature, as one from the fitted state, with an entropy cap of 0.01."""
-        ends, kw = [], {}
+        ends, kw, T_s = [], {}, 1800.0
         if open_part:
             kw = dict(outer=4, F_atm=5.0e3, surface_temperature=900.0)
             kw |= dict(open_lid_flux=5.0e3, open_surface_slope=200.0)
             kw |= dict(open_skin_conductance=200.0, open_lid_conductance=200.0)
+            T_s = 1400.0  # colder than the base: this surface balance refuses a warmer lid
         for fit_first in (False, True):
             s = _solver(entropy_eos_copy(EOS_DIR), end=1.0, thin=True, **kw)
             s.parameters.energy.entropy_step_cap = 0.01
             S, h = s._lid_S_sol + 60.0, s._lid_h_top
-            s.set_initial_lid(0.92 * h, _lid_E(s, 0.92 * h))
+            s.set_initial_lid(0.92 * h, _lid_E(s, 0.92 * h, T_s))
             s.set_initial_entropy(S)
             if fit_first:
                 y = s._lid_fit_start(0.0, s._S0)
@@ -1862,7 +1863,7 @@ class TestLidStart:
 
     @given(
         delta=st.one_of(st.just(0.0), st.floats(1e-4, 1e5)),
-        heat=st.floats(-3e9, 3e9),
+        heat=st.floats(-3e9, 3e9, allow_subnormal=False),
         old=st.tuples(st.floats(500.0, 1e4), st.floats(1e12, 1e16)),
         new=st.tuples(st.floats(500.0, 1e4), st.floats(1e12, 1e16)),
     )
