@@ -94,7 +94,7 @@ The grouping allows for both cases.
 
 A cold, stiff layer can form at the top of a solid mantle: the [stagnant lid](solid_state_convection.md#3-finding-the-stagnant-lid).
 With the solid rheology and [`stress_closure_mode = "lid"`](solid_state_convection.md#8-stress-closure-modes), the convection of the whole mantle below sets the stress on this lid and so its viscosity.
-Every rate can then depend on every cell, and the groups above do not work alone.
+Every rate can then depend on every cell, so the groups above are not enough on their own.
 
 Aragog still needs only a few passes in `core_module` with the default `lid_base_mode = "rheological"`, on a mesh of at least 3 cells without a sub-grid lid or a stratified core.
 In this form the law first reduces the mantle to 7 numbers, and each face then uses only these numbers and a few cells:
@@ -109,6 +109,8 @@ In this form the law first reduces the mantle to 7 numbers, and each face then u
 | `tau_y_lid` | Pa | Yield stress at the base of the lid |
 | `eta_i` | Pa s | Viscosity of the convecting interior |
 
+### The 2 terms of the lid Jacobian
+
 Write the rates as $f(y, z)$, where $y$ is the state and $z(y)$ holds the 7 numbers.
 The chain rule then gives the exact Jacobian as 2 terms:
 
@@ -116,7 +118,7 @@ $$
 J = \left.\frac{\partial f}{\partial y}\right|_z + \frac{\partial f}{\partial z}\,\frac{\mathrm{d} z}{\mathrm{d} y}
 $$
 
-- **First term, with $z$ held.** Each rate depends on few cells again, so 1 forward pass for each of 7 groups gives it. A face also reads the temperature slope between the 2 faces beside it, so rate $i$ depends on cells $i-2$ to $i+2$. The rate of cell 1 also depends on the entropy gradient at the CMB. The rates of the lowest cell and of the core states can depend on cells 0 to 2, the top cell, this gradient and the core temperature.
+- **First term, with $z$ held.** Each rate depends on few cells again, so 1 forward pass for each of 7 groups of states gives it. These groups are not the 7 numbers. A face also reads the temperature slope between the 2 faces beside it, so rate $i$ depends on cells $i-2$ to $i+2$. The rate of cell 1 also depends on the entropy gradient at the CMB. The rates of the lowest cell and of the core states can depend on cells 0 to 2, the top cell, this gradient and the core temperature.
 - **Second term.** For each of the 7 numbers, 1 forward pass gives its effect on all rates. A reverse pass gives the derivative of 1 number by all states at once, so 7 of them complete this term.
 
 This makes 14 forward and 7 reverse passes, and 1 more forward pass checks the matrix.

@@ -66,8 +66,7 @@ All filled symbols must lie on or to the left of the dashed line.
 
 ## The Jacobian with the lid stress law
 
-**Why this check exists.** A cold, stiff layer, the lid, can form at the top of a solid mantle.
-With the [lid stress law](../Explanations/jax_jacobian_factory.md#the-lid-stress-law), 7 numbers of the lid tie every rate to the whole mantle.
+**Why this check exists.** A cold, stiff layer, the lid, can form at the top of a solid mantle, and its [stress law](../Explanations/jax_jacobian_factory.md#the-lid-stress-law) ties every rate to the whole mantle through 7 numbers.
 With `core_bc = "core_module"` and `lid_base_mode = "rheological"`, Aragog builds the Jacobian from 2 terms: the effect of the few states that a rate uses directly, and the effect of the 7 numbers.
 If a term misses a dependence, CVODE gets a wrong matrix.
 
@@ -92,7 +91,8 @@ With the JAX functions, `core_module` runs with the lid stress law and `lid_base
 **How to read the plot.** Each row of the plot represents one entropy profile.
 Filled symbols show the grouped matrix.
 Hollow symbols show the matrix without the effect of the 7 numbers.
-The horizontal axis is the largest error of a matrix row divided by the largest absolute reference entry of that row, for the row where this ratio is largest. It has no unit.
+For each row of the matrix, the test divides the largest error by the largest absolute reference entry of that row.
+The horizontal axis is the largest of these ratios over all rows, without a unit.
 An error below $10^{-10}$ is drawn at $10^{-10}$.
 All filled symbols must lie on or to the left of the dashed line, the limit of $10^{-9}$.
 A hollow symbol far to the right shows that the 7 numbers matter for this profile, and the test requires more than 0.1 for `yielding`.

@@ -166,7 +166,7 @@ def test_other_surface_laws_keep_the_grouped_jacobian(law):
 def test_internal_heating_keeps_the_full_jacobian():
     """With tides and radionuclides of about 1e-11 W/kg each, the size of the radiogenic heating of
     a rocky mantle, the grouped matrix is the full one. In the yielding mantle the largest share of
-    each source in a row is between 1 % and 50 %, so no source and no flux is hidden."""
+    each source and of both in a row is between 1 % and 50 %, so no source and no flux is hidden."""
     production, *rest = _make_radio_tuple()
     params, tides = PhaseParams(**SETTINGS['weak lid']), 1e-11
     radio = (2e-4 * production, *rest)  # the 5e-8 W/kg of the tuple, scaled to 1e-11
@@ -175,9 +175,11 @@ def test_internal_heating_keeps_the_full_jacobian():
     for name, y in _lid_states().items():
         assert _error(jac, info, full, y) <= TOL, name
     y = _lid_states()['yielding']
-    for heat, source in ((0.0, radio), (tides, (0.0 * production, *rest))):
+    no_radio = (0.0 * production, *rest)
+    for heat, source in ((0.0, radio), (tides, no_radio), (0.0, no_radio)):
         without = _call(_build(MODE, params, heat=heat, radio=source)[1], y)
-        assert 0.01 < _row_error(without, full(y)).max() < 0.5, heat
+        share = _row_error(without, full(y)).max()
+        assert 0.01 < share < 0.5, share
 
 
 def test_each_shared_number_moves_the_rates_of_the_yielding_state():
