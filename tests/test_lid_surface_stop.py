@@ -6,6 +6,8 @@ from dataclasses import replace
 
 import numpy as np
 import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
 
 from aragog.solver.entropy_solver import SECS_PER_YEAR
 from tests.test_entropy_solver_bc_dispatch_smoke import needs_eos
@@ -25,11 +27,8 @@ def test_first_surface_stop(monkeypatch, method, sign, cap):
     solver = _ramp(monkeypatch, method, lambda u: 3.0)
     solver.parameters.energy.phi_step_cap = cap
     bc = solver.parameters.boundary_conditions
-    from aragog.solver import lid_events
-
     initial = bc.surface_temperature
-    monkeypatch.setattr(lid_events, 'LID_SURFACE_COOLING', 10.0 / initial)
-    monkeypatch.setattr(lid_events, 'LID_SURFACE_WARMING', 5.0 / initial)
+    bc.open_surface_range = (10.0 / initial, 5.0 / initial)
     share = 0.4 if sign < 0 else 0.2
     rhs = solver._dSdt_single
 
@@ -67,12 +66,9 @@ def test_first_surface_stop(monkeypatch, method, sign, cap):
 @pytest.mark.parametrize('method', ['cvode', 'radau'])
 def test_stop_on_temperature_jump_at_closure(monkeypatch, method):
     """The surface jump at 80 mm crosses 0.01 K and leaves both flux samples at closure."""
-    from aragog.solver import lid_events
-
     s = _ramp(monkeypatch, method, lambda u: 3 - 2 * u)
     ref = s.parameters.boundary_conditions.surface_temperature
-    monkeypatch.setattr(lid_events, 'LID_SURFACE_COOLING', 0.01 / ref)
-    monkeypatch.setattr(lid_events, 'LID_SURFACE_WARMING', 0.01 / ref)
+    s.parameters.boundary_conditions.open_surface_range = (0.01 / ref, 0.01 / ref)
     s.solve()
     sol = s.solution
     (event,) = sol.lid_events
@@ -97,27 +93,71 @@ def test_stop_on_temperature_jump_at_closure(monkeypatch, method):
     assert flux[-1] - flux[-2] == pytest.approx(-0.013805206, abs=2.0e-7)
 
 
+@needs_eos
+def test_without_a_range_the_call_runs_to_its_end(monkeypatch):
+    """The surface moves by 0.9 K at the closure, and the default range has no limit."""
+    s = _ramp(monkeypatch, 'cvode', lambda u: 3 - 2 * u)
+    assert s.parameters.boundary_conditions.open_surface_range is None
+    s.solve()
+    assert s.solution.t[-1] == pytest.approx(DURATION, rel=1e-10, abs=0)
+    assert len(s.solution.lid_events) == 1 and not s.solution.lid_surface_stop
+
+
 @pytest.mark.parametrize(
-    ('change', 'inside'),
+    ('change', 'margin'),
     [
-        (-0.0125, True),
-        (-0.0126, False),
-        (0.006, True),
-        (0.0061, False),
-        (0.0125, False),
-        (0.0, True),
+        (-0.0125, 0.0),
+        (-0.0126, -1e-4),
+        (0.006, 0.0),
+        (0.0061, -1e-4),
+        (0.0125, -0.0065),
+        (0, 0.006),
     ],
 )
-def test_a_warmer_surface_leaves_the_range_of_its_column_first(change, inside):
-    """The line of the column flux holds down to 1.25 percent, but only up to 0.6 percent."""
+def test_the_margin_is_the_distance_to_the_nearer_limit(change, margin):
+    """A range of 1.25 percent colder and 0.6 percent warmer than the reference in K."""
     from aragog.solver.lid_events import surface_range_margin
 
     reference = 1552.4349
-    # half a unit in the last place of the limit keeps the edge itself inside
-    margin = surface_range_margin(reference * (1.0 + change), reference)
-    assert (margin >= -1.0e-15) is inside
-    nearest = min(0.0125 + change, 0.006 - change)
-    assert margin == pytest.approx(nearest, abs=1.0e-14)
+    got = surface_range_margin(reference * (1.0 + change), reference, (0.0125, 0.006))
+    assert got == pytest.approx(margin, abs=1.0e-14)
+
+
+_bad = st.one_of(
+    st.booleans(),
+    st.text(max_size=3),
+    st.floats(max_value=0.0),
+    st.sampled_from([np.nan, np.inf, None]),
+)
+
+
+@settings(deadline=None)
+@given(bad=_bad, good=st.floats(1e-6, 0.99), first=st.booleans())
+def test_an_invalid_range_is_refused_by_name(bad, good, first):
+    """Each limit is a finite number above 0; a wrong type, 0, a sign, NaN and inf are refused."""
+    from aragog.config.boundary import check_open_surface_range
+
+    check_open_surface_range((good, good), True)
+    with pytest.raises(ValueError, match='open_surface_range'):
+        check_open_surface_range((bad, good) if first else (good, bad), True)
+
+
+@pytest.mark.parametrize('value', [0.01, (0.01,), (0.01, 0.01, 0.01), '12', (1.0, 0.1)])
+def test_a_range_that_is_no_pair_of_shares_is_refused(value):
+    """One number, another length, a text and a cooling to 0 K are no range."""
+    from aragog.config.boundary import check_open_surface_range
+
+    with pytest.raises(ValueError, match='open_surface_range'):
+        check_open_surface_range(value, True)
+
+
+def test_a_range_needs_the_open_part():
+    """A range without the 4 fields of the open part has no surface that it limits."""
+    from aragog.config.boundary import check_open_surface_range
+
+    check_open_surface_range(None, False)
+    with pytest.raises(ValueError, match='open_surface_range needs the open-part fields'):
+        check_open_surface_range((0.0125, 0.006), False)
 
 
 @pytest.mark.parametrize('reference', [0.0, -1.0, float('nan'), float('inf')])
@@ -128,7 +168,7 @@ def test_event_rejects_an_invalid_held_temperature(reference):
     from aragog.solver.lid_events import LidEvents
 
     with pytest.raises(ValueError, match='surface_temperature'):
-        LidEvents(SimpleNamespace(_lid_held_surface=lambda: reference), None)
+        LidEvents(SimpleNamespace(_lid_surface_range=lambda: (reference, None)), None)
 
 
 def test_endpoint_beyond_the_temperature_range_is_rejected(monkeypatch):
@@ -141,7 +181,7 @@ def test_endpoint_beyond_the_temperature_range_is_rejected(monkeypatch):
 
     ev = LidEvents(
         SimpleNamespace(
-            _lid_held_surface=lambda: 1500.0,
+            _lid_surface_range=lambda: (1500.0, (0.0125, 0.006)),
             _lid_last=SimpleNamespace(surf=SimpleNamespace(T_s=1400.0)),
         ),
         None,
