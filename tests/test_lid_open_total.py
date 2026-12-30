@@ -277,6 +277,7 @@ def test_the_open_part_is_continuous_at_full_lid_weight():
 def test_the_jax_open_part_equals_numpy_and_has_a_finite_gradient_at_full_weight():
     """The derivative at full cover is minus the heat flux per open area."""
     jax = pytest.importorskip('jax')
+    jax.config.update('jax_enable_x64', True)
     for p in (0.0, FP):
 
         def exposed(w, slope=p):
