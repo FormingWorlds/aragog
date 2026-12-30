@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from types import SimpleNamespace
 
 import numpy as np
@@ -199,3 +200,62 @@ def test_compiled_lid_holds_the_heat_without_a_held_branch(seed):
     )
     _, _, miss = _compiled(LAW, np.full(heats.size, DEPTH), heats, 0, seed)
     assert np.abs(miss).max() < 1.0e-10
+
+
+def _bare_melt(column, flux):
+    """Bare melt far above the lid base in balance with a black surface that loses ``flux``."""
+    from tests.test_lid_mush_base import _solver
+
+    eos, base = column
+    s = _solver(
+        eos,
+        outer=4,
+        F_atm=flux,
+        thin=True,
+        lid_delta_on=0.02,
+        surface_temperature=base,
+        lid_surface_flux_cap=1.0,
+        lid_surface_flux_slope=1.0,
+        open_lid_flux=0.0,
+        open_skin_conductance=200.0,
+        open_surface_slope=1.0,
+        open_lid_conductance=0.0,
+    )
+    y = np.full(s._n_stag + 2, s._lid_S_sol + 400.0)
+    y[-2:] = 0.01, 0.01 * s._lid_hv.profile_heat(0.0, base - 1.0, base)
+    s._set_lid_open_reference(y)
+    bc = s.evaluator.boundary_conditions._settings
+    bc.surface_temperature = s._lid_T_m0 - flux / 200.0
+    bc.open_surface_slope = bc.lid_surface_flux_slope = 2.268e-7 * bc.surface_temperature**3
+    s._dSdt_single(0.0, y)
+    return s, y
+
+
+@pytest.mark.physics_invariant
+@needs_eos
+def test_flux_check_admits_the_round_off_of_a_steep_atmosphere():
+    """The loss is a small difference of slope times temperature, far above the lid base."""
+    jax = pytest.importorskip('jax')
+    from aragog.jax import surface_lid as jl
+    from aragog.lid_balance import check_flux
+    from tests import test_lid_balance as balance
+
+    column = balance.column.__wrapped__()
+    top = jax.jit(lambda *v: jl.lid_top(*v, check=True))
+    refused = []
+    for flux in np.linspace(-900.0, 900.0, 37):
+        s, y = _bare_melt(column, flux)
+        ev = s._lid_last
+        assert ev.rates.w == 0.0
+        assert ev.surface.net == pytest.approx(flux, abs=1.0e-9)
+        try:
+            check_flux(ev, flux)
+        except RuntimeError:
+            refused.append(('NumPy', flux))
+        if float(top(*balance._top_args(s, y))[5][2]) != 0.0:
+            refused.append(('JAX', flux))
+    assert refused == []
+    for miss in (-1.0e-7, 1.0e-7):  # a true loss of heat [W/m²] is still refused
+        wrong = replace(ev, surface=ev.surface._replace(net=ev.surface.open + miss))
+        with pytest.raises(RuntimeError, match='Lid heat balance failed at cover 0'):
+            check_flux(wrong, flux)
