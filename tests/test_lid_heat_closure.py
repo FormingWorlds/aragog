@@ -292,7 +292,7 @@ def test_a_call_start_never_takes_the_jump_behind_a_fold(law, depth, heats, seed
 
 
 @pytest.mark.physics_invariant
-@pytest.mark.parametrize('seed', [0.0, 1.0])
+@pytest.mark.parametrize('seed', [0.0, 0.5, 1.0])
 @pytest.mark.parametrize(
     'law, depth, heat',
     [
@@ -303,8 +303,8 @@ def test_a_call_start_never_takes_the_jump_behind_a_fold(law, depth, heats, seed
 )
 def test_a_call_start_takes_the_remnant_before_a_refused_closed_lid(law, depth, heat, seed):
     """Both covers are stable, and none holds the heat of the cold lid. The closed one is refused
-    and the open one leaves an admitted remnant, so each saved cover gives the open one. The
-    check of a lost lid then sees the closed cover before it."""
+    and the open one leaves an admitted remnant, so each saved cover gives the open one, and the
+    compiled lid has the same cover, surface and heat outside its profile on that branch."""
 
     def fault(side):
         """Heat fault of the lid on one branch [J/m³]."""
@@ -316,6 +316,10 @@ def test_a_call_start_takes_the_remnant_before_a_refused_closed_lid(law, depth, 
     assert fault(1) > 1.0e8 and fault(-1) < -4.0e8
     _, out = profile_surface(law, depth, depth * heat, BASE, K, HV, 0, seed)
     assert out.side == -1 and out.w < 1.0e-6
+    w, drop, miss = _compiled(law, depth, heat, out.side)
+    np.testing.assert_allclose(w, out.w, rtol=1.0e-8, atol=1.0e-12)
+    np.testing.assert_allclose(drop, out.drop, rtol=1.0e-8)
+    np.testing.assert_allclose(miss * heat, -fault(-1), rtol=1.0e-8)
 
 
 @pytest.mark.physics_invariant

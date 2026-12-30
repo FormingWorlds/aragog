@@ -376,9 +376,7 @@ def test_the_loss_of_a_thick_closed_lid_ends_the_call_with_the_lid_kept(monkeypa
     s, _, kelvin = _hot_call(monkeypatch, 1.0e4, 300.0)
     assert kelvin == pytest.approx(16.6, rel=0.05)
     before = s._solution
-    with pytest.raises(
-        RuntimeError, match=r'cold lid of 10000 m is lost.*; the limit is 5 K'
-    ):
+    with pytest.raises(RuntimeError, match=r'cold lid of 10000 m is lost.*; the limit is 5 K'):
         s.solve()
     assert s._solution is before
     assert before.lid_cover > 0.999 and before.y[-2, -1] == pytest.approx(1.0e4, rel=1.0e-6)
@@ -539,7 +537,10 @@ def test_a_call_of_length_zero_checks_the_heat_of_its_state(monkeypatch, caplog,
     s.set_initial_entropy(entropy)
     s.solve()
     assert s._solution.lid_lost == 1
-    assert 'a cold lid of 0.08 m is lost' in caplog.text and 'inf' not in caplog.text
+    assert (
+        'a cold lid of 0.08 m is lost at t=0.000000e+00 yr, after a cover of 1' in caplog.text
+    )
+    assert 'inf' not in caplog.text
     s.set_initial_lid(0.08, -1.5e7, cover=0.0)
     s.set_initial_entropy(entropy)
     s.solve()

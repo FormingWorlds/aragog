@@ -209,14 +209,14 @@ The solver accepts such a remnant up to a cover of 0.001. There it has about 6 �
 
 ### A thick crust that is lost
 
-A thick closed lid must not disappear as a remnant. If the cover was above 0.5 at the state before the remnant, the solver compares $q$ \[J/m²\], the heat of the lid that lies outside every profile, with the heat capacity of the top cell:
+A thick lid must not disappear as a remnant, whatever its cover was before. The solver compares $q$ \[J/m²\], the largest heat of the remnant that lies outside every profile until the remnant is gone, with the heat capacity of the top cell:
 
 $$\Delta T = \frac{q\,A}{m_\mathrm{top}\,c_P},$$
 
 with $A$ \[m²\] the surface area, $m_\mathrm{top}$ \[kg\] the mass of the top cell and $c_P$ \[J/kg/K\] its heat capacity without the heat of melting.
 
 - Above 5 K the call stops with a `LostLidError`, and the solver keeps the state from before the call, with its lid.
-- Up to 5 K the call goes on. The solver counts the lost lid in `lid_lost`, adds its heat to `lid_lost_heat` and writes a line to the log.
+- Up to 5 K the call goes on. The solver counts the lost lid in `lid_lost`, adds its largest heat to `lid_lost_heat` and writes its age and the cover before it to the log. A remnant that goes on in the next call is not counted again.
 
 In a top cell of 89 km, a lid of 4 m whose surface is 200 K colder than its base gives 0.004 K. A lid of 10 km that is 300 K colder gives 17 K. A thinner cell gives a larger change in proportion.
 

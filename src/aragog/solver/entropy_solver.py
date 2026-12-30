@@ -280,8 +280,8 @@ _LID_OUTPUT_FIELDS = (
     ('lid_remnant_nodes', '1', 'Accepted states of the call with a cold lid remnant'),
     ('lid_remnant_time', 'yr', 'Time of the call with a cold lid remnant'),
     ('lid_remnant_heat', 'J m-2', 'Largest heat of a cold lid remnant outside its profile'),
-    ('lid_lost', '1', 'Closed lids that the call lost to a cold remnant'),
-    ('lid_lost_heat', 'J m-2', 'Sum of the heat of the lost lids outside their profile'),
+    ('lid_lost', '1', 'Lids that the call lost to a cold remnant'),
+    ('lid_lost_heat', 'J m-2', 'Sum of the largest heat outside its profile of each lost lid'),
 )
 
 
@@ -319,8 +319,8 @@ class AragogStepBoundError(RuntimeError):
 
 
 class LostLidError(RuntimeError):
-    """A closed lid is lost with too much cold heat (``lid_remnant.LOST_LID_KELVIN``). The solver
-    keeps the state from before the call, with its lid."""
+    """A lid is lost with too much cold heat (``lid_remnant.LOST_LID_KELVIN``). The solver keeps
+    the state from before the call, with its lid."""
 
 
 class CMBClosureError(RuntimeError):
@@ -1537,7 +1537,7 @@ class SolverOutput:
     lid_remnant_nodes: int = 0
     lid_remnant_time: float = 0.0
     lid_remnant_heat: float = 0.0
-    # Closed lids that the call lost to such a remnant and the sum of their heat [J/m^2].
+    # Lids that the call lost to such a remnant and the sum of their largest heats [J/m^2].
     lid_lost: int = 0
     lid_lost_heat: float = 0.0
     # CMB energy of the call into the core, the negative part of the linear F_cmb A_cmb [J], <= 0.
