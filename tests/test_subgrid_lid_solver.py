@@ -172,8 +172,8 @@ def test_set_initial_lid_and_hot_start(eos):
         s.set_initial_lid(-1.0, 0.0)
     with pytest.raises(ValueError, match='finite delta > 0'):
         s.set_initial_lid(1.0, float('nan'))
-    with pytest.raises(ValueError, match='at least 1e-05 m'):
-        s.set_initial_lid(0.99e-5, -1.0e4)
+    with pytest.raises(ValueError, match='at least 5e-06 m'):
+        s.set_initial_lid(0.499 * sl.LID_DELTA_FLOOR, -1.0e4)
     assert s._lid_init is None  # no refused lid is taken
 
 
