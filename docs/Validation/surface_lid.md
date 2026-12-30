@@ -510,10 +510,10 @@ A second test runs the full solver on the test tables. It moves the top node fro
 
 **Known limit.** The reference is the linear balance. It checks the code to first order in the surface warming, not against a full atmosphere solve.
 
-**The coupled part.** The program that calls `solve()` gives the slope $F'$, and its quality decides how long the linear balance holds. PROTEUS takes the slope from a converged atmosphere column of its radiative-convective model AGNI. Two tests in PROTEUS cover this part:
+**The coupled part.** The test above prescribes the slope $F'$. In a coupled run it comes from the program that calls `solve()`. PROTEUS takes it from a converged atmosphere column of its radiative-convective model AGNI. Two tests in PROTEUS cover this part:
 
 - [`test_lid_derivative_at_fixed_composition_and_starlight`](https://github.com/FormingWorlds/PROTEUS/blob/main/tests/atmos_clim/test_slow_lid_column.py) uses an atmosphere of 100 bar nitrogen. The slope must agree within 5 % with the difference of 2 full atmosphere solves, 10 K below and above the surface temperature, and again for 20 K.
-- [`test_coupled_budget_of_a_step_closes_at_every_weight`](https://github.com/FormingWorlds/PROTEUS/blob/main/tests/interior_energetics/test_aragog_lid_surface.py) checks that the interior loses the flux of the atmosphere in a step where nothing changes, for every cover.
+- [`test_coupled_budget_of_a_step_closes_at_every_weight`](https://github.com/FormingWorlds/PROTEUS/blob/main/tests/interior_energetics/test_aragog_lid_surface.py) checks that the interior loses the flux of the atmosphere in a step where nothing changes, at 5 covers from 0.01 to 1.
 
 ??? info "Test details"
     - Reference: the linear call balance of the shared surface (2 by 2 solve), for the loss and for its slope. Second test: the same balance, solved in the test for each state of the solver.
