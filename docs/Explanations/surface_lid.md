@@ -344,7 +344,7 @@ With a fixed thickness instead, the mean lid temperature would rise by 25 K.
 
 A denser cell does not make a lid thinner than the melt-back stop `lid_delta_lo`, so the phantom lid stays there. A lid from `set_initial_lid` moves in the same way at the next `reset`, so its values must belong to the structure in use when it is set.
 
-**Known limit.** The solidus at the crust base follows the pressure of the top cell. A change of the pressure therefore moves the surface temperature and the surface flux, although no heat is lost. At each update the solver writes the changes of the pressure, the surface temperature and the surface flux to the log, as a warning above 1 % or 1 K. It keeps the relative changes of the pressure and the flux in `EntropySolver.lid_structure_change`. [Where the lid is not validated](../Validation/surface_lid.md#where-the-lid-is-not-validated) gives the measured sizes.
+**Known limit.** The solidus at the crust base follows the pressure of the top cell. A change of the pressure therefore moves the surface temperature and the surface flux, although no heat is lost. At each update the solver writes the changes of the pressure, the surface temperature and the surface flux to the log, as a warning above 1 % or 1 K. It keeps the relative changes of the pressure and the flux in `EntropySolver.lid_structure_change`. Where the new structure refuses the lid, both are NaN with a warning, and the next call stops. [Where the lid is not validated](../Validation/surface_lid.md#where-the-lid-is-not-validated) gives the measured sizes.
 
 ### A lid too thick for its new cell
 

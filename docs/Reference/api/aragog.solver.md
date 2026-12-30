@@ -47,7 +47,7 @@ With the [open part of the surface](../../Explanations/surface_lid.md#the-open-p
 | `lid_lost` | 1 | Number of [closed lids lost](../../Explanations/surface_lid.md#a-thick-crust-that-is-lost) to a remnant |
 | `lid_lost_heat` | J/m² | Sum of their heat outside the profile |
 
-`SolverOutput` holds all of them except `lid_events`; the NetCDF output holds the last 5. `lid_weight_max` is also set without the open part; it is NaN with the lid off. `EntropySolver.lid_structure_change` holds the relative changes of the top-cell pressure and of the surface flux at the last [structure update](../../Explanations/surface_lid.md#a-structure-update), and 0 for both without a live lid.
+`SolverOutput` holds all of them except `lid_events`; the NetCDF output holds the last 5. `lid_weight_max` is also set without the open part; it is NaN with the lid off. `EntropySolver.lid_structure_change` holds the relative changes of the top-cell pressure and of the surface flux at the last [structure update](../../Explanations/surface_lid.md#a-structure-update), 0 for both without a live lid and NaN where the new structure refuses the lid.
 
 ## State after an error
 

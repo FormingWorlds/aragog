@@ -3797,7 +3797,7 @@ class EntropySolver:
 
     def _lid_surface_state(self) -> npt.NDArray | None:
         """Pressure of the top cell [Pa], surface temperature [K] and surface flux [W/m^2] on the
-        present structure, None without a live lid. The state is the start of the next call: the
+        present structure, None without a live lid or where the lid is refused. The state is the start of the next call: the
         end of the previous solution, or the start state without one, with a set lid before that
         of the solution. The held branch and the cached mesh of the entropy move stay."""
         if not _lid_slots(self):
@@ -3819,7 +3819,9 @@ class EntropySolver:
             y[:n] = self._remap_entropy_to_current_mesh(y[:n])
             self._dSdt_single(t, self._lid_fit_start(t, y))
             last = self._lid_last
-        except ValueError:  # the next call refuses this start with the same error
+            _balance.check_heat(last, self._lid_hv)
+        except (ValueError, _balance.LidFluxError) as error:  # the next call refuses this start
+            logger.warning('sub-grid lid: no surface on the present structure: %s', error)
             return None
         finally:
             self._lid_side, self._lid_seed, self._lid_last = held
@@ -3832,7 +3834,7 @@ class EntropySolver:
         The lid keeps its mass and heat, but the solidus moves with the pressure of the top cell.
         A change above 1 percent of the pressure or the flux, above 1 K or not finite is a warning.
         ``lid_structure_change`` holds the relative changes of the pressure and the flux [-], 0
-        without a live lid.
+        without a live lid and NaN where the new structure refuses the lid.
 
         Parameters
         ----------
@@ -3841,6 +3843,8 @@ class EntropySolver:
         """
         self.lid_structure_change = (0.0, 0.0)
         after = None if before is None else self._lid_surface_state()
+        if after is None and before is not None:
+            self.lid_structure_change = (float('nan'), float('nan'))
         if after is None or np.array_equal(after, before):
             return
         (P_old, T_old, F_old), (P_new, T_new, F_new) = before, after

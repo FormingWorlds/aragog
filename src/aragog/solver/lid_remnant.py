@@ -18,10 +18,10 @@ class RemnantLedger:
     """Accepted states whose lid is a remnant outside the family of heat profiles.
 
     A closed lid is lost at a remnant whose accepted state before has a cover above
-    ``LOST_LID_COVER``; before the first state of a call this is the saved cover. The surface balance then has no closed
-    surface that holds the heat, which stays in the lid energy outside every profile. The loss
-    ends the call where this heat would change the temperature of the top cell by more than
-    ``LOST_LID_KELVIN``.
+    ``LOST_LID_COVER``; before the first state of a call this is the saved cover. The surface
+    balance then has no closed surface that holds the heat, which stays in the lid energy
+    outside every profile. The loss ends the call where this heat would change the temperature
+    of the top cell by more than ``LOST_LID_KELVIN``.
 
     Attributes
     ----------
