@@ -11,7 +11,7 @@ from typing import NamedTuple
 import jax
 import jax.numpy as jnp
 
-from aragog.lid_balance import SurfaceLaw, balance, flux_error, heat_fault
+from aragog.lid_balance import SurfaceLaw, balance, branch_rank, flux_error, heat_fault
 from aragog.surface_lid import (
     _GL16,
     _S_SERIES,
@@ -551,9 +551,30 @@ def lid_base(lp: LidParams, eos, S_f, T_f, phi_f, T_lid_iso):
 
 
 def _balance_surface(lp, law, delta, energy, base):
-    """JAX profile and surface balance on the held branch, with implicit derivatives of both
-    roots. Side 0 takes the branch of the seed, so that the heat is continuous in the shape."""
-    side = jnp.where(lp.side == 0, jnp.where(lp.seed > 0.5, 1, -1), lp.side)
+    """Profile, cover, open flux and net flux with its size, on the branch of ``lp.side``.
+
+    Side 0 solves both branches without derivatives and takes the first of ``branch_rank``.
+    """
+
+    def choose():
+        """The branch that the NumPy ``profile_surface`` takes from the saved cover."""
+        args = jax.lax.stop_gradient((law, delta, energy, base))
+
+        def rank(side):
+            """Rank of the surface on one branch."""
+            surf, out = _held_surface(lp, *args, side)
+            return branch_rank(out.margin, surf[4], out.w, lp.seed)
+
+        low, high = jax.lax.map(rank, jnp.array([-1, 1]))
+        return jnp.where(high < low, 1, -1)
+
+    side = jax.lax.cond(lp.side == 0, choose, lambda: jnp.asarray(lp.side, int))
+    surf, out = _held_surface(lp, law, delta, energy, base, side)
+    return surf, out.w, out.open, out.size, out.net
+
+
+def _held_surface(lp, law, delta, energy, base, side):
+    """JAX profile and surface balance on one branch, with implicit derivatives of both roots."""
     d = jnp.maximum(delta, LID_DELTA_FLOOR)
     q = energy / d
 
@@ -585,7 +606,7 @@ def _balance_surface(lp, law, delta, energy, base):
     f0, f1, m = shape(s)
     basal = result.lid + lp.k * drop * (f1 - f0) / d
     surf = (base - result.drop, result.lid, basal, s, clipped, base - (1.0 - m) * drop)
-    return surf, result.w, result.open, result.size, result.net
+    return surf, result
 
 
 def lid_top(

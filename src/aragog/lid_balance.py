@@ -220,6 +220,15 @@ def at_cover(law: SurfaceLaw, gl: float, w: float, margin=1.0, branch=0) -> Bala
     return Balance(drop, w, gl * drop, op, net, size, margin, branch)
 
 
+def branch_rank(margin, clipped, w, seed):
+    """Order of the two branches at a call start; the lower number is taken.
+
+    A stable cover comes first, then a profile that holds the stored heat (``clipped`` 0), then
+    the cover nearest to the saved one. Covers are in [0, 1], so no criterion undoes one before.
+    """
+    return 4.0 * (margin <= 0.0) + 2.0 * (clipped != 0) + abs(w - seed)
+
+
 def profile_surface(law, delta, energy, base, k, hv, side, seed):
     """Lid profile and surface that hold the stored heat, on the branch nearest to the seed.
 
@@ -229,9 +238,9 @@ def profile_surface(law, delta, energy, base, k, hv, side, seed):
         As for held_surface.
     side : int
         Branch held through a solver segment (-1 low, +1 high cover). Zero solves both and takes
-        a stable cover, first one whose profile holds the heat.
+        the one that comes first in :func:`branch_rank`.
     seed : float
-        Cover [0, 1] that selects between two such surfaces.
+        Saved cover [0, 1].
 
     Returns
     -------
@@ -243,9 +252,9 @@ def profile_surface(law, delta, energy, base, k, hv, side, seed):
         return held_surface(law, delta, energy, base, k, hv, side)
 
     def rank(pair):
-        """A stable cover first, then a profile with the stored heat, then the nearest cover."""
+        """Rank of a surface and its balance."""
         surf, out = pair
-        return out.margin <= 0.0, surf.clipped != 0, abs(out.w - seed)
+        return branch_rank(out.margin, surf.clipped, out.w, seed)
 
     return min((held_surface(law, delta, energy, base, k, hv, i) for i in (-1, 1)), key=rank)
 
