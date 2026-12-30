@@ -3689,7 +3689,7 @@ class EntropySolver:
         ``lid_handover_time`` of the output, NaN if not known. A live lid has no hand-over time
         and clears the stored one. A 0-d real value (a scalar read from a NetCDF file) counts as
         a number. The dimensionless cover in [0, 1] selects the stable branch of the
-        surface balance at a restart, and above 0.5 the loss of the lid is checked
+        surface balance at a restart, and tells if a cold remnant at the start is new
         (``RemnantLedger``). Without it a live lid counts as closed. A handed-over lid takes zero
         cover, a cleared one leaves that of the start state. ``cell`` is the density [kg/m^3] and
         the surface area [m^2] of the top cell that a stored lid belongs to. On a present top cell

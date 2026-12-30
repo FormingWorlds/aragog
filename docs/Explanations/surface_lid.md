@@ -318,7 +318,7 @@ A run resumes by passing its lid to the new solver. For a live lid, call `set_in
 
 With `lid_mush_base` this order matters. A new lid does not grow over a solid cell, so a new solver refuses a top cell below $S_\mathrm{sol} + 1$ J/kg/K with a `ValueError` when no lid is set yet. This is the usual state of the top cell below a thick lid. Without `lid_mush_base` the order does not matter.
 
-The cover has 2 uses with the [open part of the surface](#the-open-part-within-a-call). Where 2 stable covers hold the heat of the lid, the solver takes the one nearest to the cover that you pass. A lid with a cover above 0.5 is also checked for the [loss of a thick crust](#a-thick-crust-that-is-lost). A live lid passed without a cover counts as closed.
+The cover has 2 uses with the [open part of the surface](#the-open-part-within-a-call). Where 2 stable covers hold the heat of the lid, the solver takes the one nearest to the cover that you pass. The cover also tells whether a [cold remnant](#a-cold-remnant) at the start is new: up to 0.001 it goes on from the run before, and above that it counts as [a lost lid](#a-thick-crust-that-is-lost). A live lid passed without a cover counts as closed.
 
 A lid thinner than 10⁻⁵ m is refused, except the pair `(0.0, 0.0)` of a lid that has handed over (below). If the new top cell has another density or surface area than the cell that the lid was stored for, pass the old values as `cell=(density, area)`, in kg/m³ and m². In the output of the stored run these are `rho_stag[-1]` and `4 * pi * r_basic[-1]**2`. The lid then keeps its mass and its heat, as at [a structure update](#a-structure-update).
 
