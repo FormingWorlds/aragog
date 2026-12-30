@@ -174,7 +174,8 @@ def test_a_surface_without_a_stable_cover_ends_the_call(monkeypatch, place):
 def test_a_final_cover_beyond_a_fold_ends_the_call(margin):
     """An integrator that misses the root of a fold cannot return a cover beyond it. A cover
     exactly at the fold passes."""
-    events, seen = LidEvents(None, None), []
+    solver = SimpleNamespace(_lid_surface_range=lambda: (1500.0, None))
+    events, seen = LidEvents(solver, None), []
     events.surface = lambda *state: seen.append(state) or SimpleNamespace(margin=margin, w=0.5)
     call = OptimizeResult(t=np.array([0.0, 1.0]), y=np.array([[3.0, 4.0]]), status=0)
     nodes = SimpleNamespace(close=lambda: None)
