@@ -277,4 +277,4 @@ def test_newton_limit_of_the_lid_states_exceeds_their_round_off(depth):
     tolerance = rtol * np.abs(y_nd) * scales.state_scale + atol
     limit = _cvode_newton_defaults(object())['nonlin_conv_coef'] * tolerance
     assert np.all(np.spacing(np.abs(y[-2:])) < limit[-2:])
-    assert tolerance[-1] < 1.0e-6 * abs(y[-1])  # the heat still has a relative tolerance
+    assert tolerance[-1] < 1.01 * rtol * abs(y[-1])  # the heat has the relative tolerance

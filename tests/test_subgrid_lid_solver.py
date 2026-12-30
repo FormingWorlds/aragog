@@ -1483,23 +1483,8 @@ def test_subsolidus_segment_caps_the_lid_atol(eos):
 
 def test_handover_leaves_exact_zero_lid_states(eos):
     """After a hand-over the lid states of the solution and of the energy trace are exact
-    zeros, also when the energy offset of the nondimensional state does not map 0 back to 0,
-    so a resume from them is a handed-over lid."""
-    from aragog.jax.nondim import NonDimScales
-
+    zeros, so a resume from them is a handed-over lid."""
     s = _solver(eos, end=1.0)
-    build = s._build_nondim_scales
-
-    def scales():
-        sc = build()
-        off, ss = sc.state_offset.copy(), sc.state_scale
-        for k in range(1, 1000):
-            off[-1] = sc.state_offset[-1] * (1.0 + k * 1e-3)
-            if (0.0 - off[-1]) / ss[-1] * ss[-1] + off[-1] != 0.0:
-                return NonDimScales(state_scale=ss, t_ref=sc.t_ref, state_offset=off)
-        pytest.fail('no energy offset with an inexact round trip of 0')
-
-    s._build_nondim_scales = scales
     s._lid_handover_armed = lambda: True
     s._lid_root_value = lambda t, y: -1.0 if y[-2] == 0.0 else (t - 0.4) / 0.4
     s.solve()

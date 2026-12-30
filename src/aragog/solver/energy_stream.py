@@ -125,8 +125,7 @@ class SolveNodes:
     Of each run of nondimensional times that round to the same year the last node is kept;
     nodes at an equal nondimensional time (the two states of a lid hand-over) are all kept.
     Each state becomes ``y_nd * scale + offset``; the rows from ``change_from`` on are also
-    passed as ``y_nd * scale``, their change from the call start. With a sub-grid lid the lid
-    energy is set to 0 where the lid thickness is 0.
+    passed as ``y_nd * scale``, their change from the offset.
 
     Parameters
     ----------
@@ -138,18 +137,16 @@ class SolveNodes:
         State scale and offset per row.
     change_from : int
         First row of the changes.
-    lid : bool
-        The state ends with the lid thickness and energy.
     keep : bool
         Also keep every node (for tests); see ``kept``.
     """
 
-    def __init__(self, consumers, t_ref, scale, offset, change_from, lid=False, keep=False):
+    def __init__(self, consumers, t_ref, scale, offset, change_from, keep=False):
         self.consumers = consumers
         self.t_ref = float(t_ref)
         self.scale = np.reshape(np.asarray(scale, dtype=float), (-1, 1))
         self.offset = np.reshape(np.asarray(offset, dtype=float), (-1, 1))
-        self.change_from, self.lid, self.keep = change_from, lid, keep
+        self.change_from, self.keep = change_from, keep
         self._prev = None
         self._t: list[float] = []
         self._y: list[npt.NDArray] = []
@@ -180,8 +177,6 @@ class SolveNodes:
         change = y[self.change_from :].copy()
         scaled = y.copy() if self.keep else None
         y += self.offset
-        if self.lid:
-            y[-1] = np.where(y[-2] == 0.0, 0.0, y[-1])
         self.n += t.size
         if self.keep:
             self._kept.append((t, y, scaled))

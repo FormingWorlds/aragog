@@ -2175,6 +2175,9 @@ class EntropySolver:
         core_module mode T_core and the shell temperatures are offset by
         their values in the current state, so the solver tolerance acts on
         their change within the call, which closes the core energy budget.
+        The lid thickness and heat have no offset. The relative tolerance
+        acts on the heat itself, so the Newton limit stays above its
+        round-off.
         """
         from aragog.jax.nondim import NonDimScales
 
@@ -2195,10 +2198,9 @@ class EntropySolver:
         offset = np.zeros(len(self._S0))
         if self._core_bc == 'core_module':  # the temperatures are integrated as their change
             offset[n_s + 1 :] = self._S0[n_s + 1 :]
-        if self._n_lid:  # lid tail: delta on the top-cell width, E_lid as its change
+        if self._n_lid:
             ss[-2] = self._lid_h_top
             ss[-1] = _LID_E_DENSITY_SCALE * self._T_ref * self._lid_h_top
-            offset[-2:] = (0.0, self._S0[-1])
         return NonDimScales(state_scale=ss, t_ref=float(t_ref), state_offset=offset)
 
     @classmethod
@@ -7015,11 +7017,6 @@ class EntropySolver:
             sol.energy_trace = (t_trace, sol.energy_change + np.reshape(_offset, (-1, 1)))
         elif stream is not None and stream.nodes.keep:
             sol.energy_trace, sol.energy_change = stream.nodes.kept()
-        # a handed-over lid (thickness 0) has energy 0, not the round-off of its offset
-        if self._n_lid:
-            for y in (sol.y, *(() if trace is None else sol.energy_trace[1:])):
-                if y is not None:
-                    y[-1] = np.where(y[-2] == 0.0, 0.0, y[-1])
         if floor_refused:
             sol.status = 1
             sol.message = 'EOS floor: the call does not advance'
@@ -7230,7 +7227,6 @@ class EntropySolver:
             scales.state_scale,
             scales.state_offset,
             self._n_stag + 1,
-            lid=bool(self._n_lid),
             keep=self.keep_energy_trace,
         )
         return SimpleNamespace(
