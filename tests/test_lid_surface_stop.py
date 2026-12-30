@@ -52,6 +52,7 @@ def test_first_surface_stop(monkeypatch, method, sign, cap):
     sol = solver.solution
     assert sol.t[-1] / DURATION == pytest.approx(share, abs=1.0e-7)
     assert sol.lid_events == () and sol.lid_surface_stop
+    assert sol.lid_cover == solver.get_state().lid_weight != solver._lid_seed
     if method == 'cvode':
         assert sol.cvode_flag == 2
     times, states = sol.energy_trace
@@ -69,8 +70,8 @@ def test_first_surface_stop(monkeypatch, method, sign, cap):
 
 def _warming_lid(method, depth, age=0.0):
     """A closed lid of ``depth`` [m] with a straight profile up to a surface of 1000 K. The
-    atmosphere flux equals the flux at its base and rises by 5 W/m2 per K, and the melt below
-    supplies more, so the surface warms."""
+    atmosphere flux equals the flux at its base and rises by 5 W/m2 per K. The melt below supplies
+    almost nothing, so the lid grows and its surface warms."""
     s = _solver(
         entropy_eos_copy(EOS_DIR),
         outer=4,
@@ -98,10 +99,11 @@ def _warming_lid(method, depth, age=0.0):
 
 @needs_eos
 @pytest.mark.physics_invariant
+@pytest.mark.usefixtures('keep_energy_trace')
 @pytest.mark.parametrize('method', ['cvode', 'radau'])
 def test_a_warming_lid_stops_at_its_limit_with_the_flux_of_the_line(method, caplog):
     """The thermal state itself brings the surface to 1006 K, where the line gives 30 W/m2 more
-    than at 1000 K; the lost heat lies between the 2 fluxes, and no step cap is reported."""
+    than at 1000 K; the lost heat is the integral of the line, and no step cap is reported."""
     s, flux = _warming_lid(method, 1.0)
     with caplog.at_level('INFO'):
         s.solve()
@@ -113,11 +115,35 @@ def test_a_warming_lid_stops_at_its_limit_with_the_flux_of_the_line(method, capl
     mean = -sol.energy_integrals['F_int'] / (s._lid_area * SECS_PER_YEAR * sol.t[-1])
     assert flux + 1.0 < mean < flux + 29.0
     assert 'step cap' not in caplog.text
+    times, states = sol.energy_trace
+    line = []
+    for t, y in zip(times, states.T, strict=True):
+        s._dSdt_single(t, y)
+        line.append(flux + 5.0 * (s._lid_last.surf.T_s - 1000.0))
+    assert mean == pytest.approx(np.trapezoid(line, times) / sol.t[-1], rel=1.0e-9)
+
+
+@needs_eos
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('method', ['cvode', 'radau'])
+def test_a_short_step_at_a_large_age_is_a_step(method):
+    """At 1e7 yr the 5.6e-6 yr to the limit of a 1 m lid are 3000 times the spacing of the ages:
+    the call ends at 1006 K with the heat between the fluxes at 1000 K and at 1006 K. CVODE finds a
+    limit to 100 of these spacings, here 0.2 K."""
+    s, flux = _warming_lid(method, 1.0, age=1.0e7)
+    s.solve()
+    sol = s.solution
+    years = sol.t[-1] - sol.t[0]
+    assert sol.lid_surface_stop
+    assert 1000.0 < years / np.spacing(1.0e7) < 5000.0
+    assert s.get_state().lid_T_surface == pytest.approx(1006.0, abs=0.2)
+    mean = -sol.energy_integrals['F_int'] / (s._lid_area * SECS_PER_YEAR * years)
+    assert flux + 1.0 < mean < flux + 29.0
 
 
 @needs_eos
 def test_a_stop_without_time_is_refused():
-    """At 1e8 yr the 5e-7 yr to the limit of a 0.1 m lid is near the spacing of the ages: the
+    """At 1e8 yr the 4e-8 yr to the limit of a 0.1 m lid are 3 times the spacing of the ages: the
     solver changes the state and returns the start time, so no heat would be counted."""
     s, _ = _warming_lid('cvode', 0.1, age=1.0e8)
     with pytest.raises(LidFluxError, match='without a step in time'):
@@ -203,7 +229,7 @@ def test_an_invalid_range_is_refused_by_name(bad, good, first):
     """Each limit is a finite number above 0; a wrong type, 0, a sign, NaN and inf are refused."""
     from aragog.config.boundary import check_open_surface_range
 
-    check_open_surface_range((good, 3.0 * good), True)
+    check_open_surface_range((good, 30.0 * good), True)
     with pytest.raises(ValueError, match='open_surface_range'):
         check_open_surface_range((bad, good) if first else (good, bad), True)
 
@@ -248,6 +274,8 @@ def test_a_trial_state_below_zero_kelvin_is_outside_the_range():
         None,
     )
     assert ev.temperature_margin() == pytest.approx(0.0125 - 1.1, abs=1.0e-14)
+    ev.surface = lambda *_: SimpleNamespace(margin=0.5)
+    assert ev(0.0, np.ones(1)) == pytest.approx(1.1 - 0.0125, abs=1.0e-14)
     surf.T_s = float('inf')
     with pytest.raises(LidFluxError, match='finite'):
         ev.temperature_margin()
