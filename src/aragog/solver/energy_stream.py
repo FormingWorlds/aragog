@@ -824,6 +824,7 @@ class EnergyQuadrature:
                     raise LidFluxError(f'Lid heat balance failed at t={t[bad[0]]:.12g} yr')
                 P[:, 7] *= -1.0
         except LidFluxError:
+            self._loop(t, y, n0)  # keeps the error of the NumPy checks, which names the state
             raise
         except Exception as exc:
             s._warn_once(

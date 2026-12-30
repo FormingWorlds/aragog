@@ -331,6 +331,9 @@ class LostLidError(RuntimeError):
     the state from before the call, with its lid."""
 
 
+PartialLidError = _balance.PartialLidError  # a caller finds the errors of a lid in 1 module
+
+
 class CMBClosureError(RuntimeError):
     """The CMB closure of a call fails its ledger check, or the node slope is not positive."""
 

@@ -230,6 +230,7 @@ In a top cell of 89 km, a lid of 4 m whose surface is 200 K colder than its base
 - With none set, the open part carries $1 - w$ times the flux value. With $F' = 0$ the planet loses $F_\mathrm{atm}$ through the whole call.
 - The line is exact at $T_\mathrm{ref}$ only. Where the lid closes within a call, the surface can cool by hundreds of K, and the line then gives too small a loss. A shorter call, with a new atmosphere solve after it, removes this error.
 - A call stops with an error where no profile holds the stored heat, except for a cold remnant at a cover up to 0.001. A lid warmer than every profile is refused at any cover.
+- A cold lid can open only in part. The top cell then lies less than 6 J/kg/K above its solidus, and the floor weight $g$ leaves a cover of $1 - g$ below the open melt. Above a cover of 0.001 the call stops with a `PartialLidError`, and the solver keeps the state from before the call.
 - No profile describes a lid that is heated from above and much colder inside than at its surface. A closed lid therefore stops the call when the atmosphere warms its surface strongly between 2 calls. Lids of 10 and 100 m with a straight profile pass from a surface of 500 K to 700 K. They stop from 500 K to 1100 K or from 1200 K to 1380 K.
 - The cover is chosen again at each call start, where the line of the atmosphere changes. If the open surface can no longer hold the heat of the lid, a stable closed lid that holds it replaces the open one. A run with other call lengths can then take the other cover.
 

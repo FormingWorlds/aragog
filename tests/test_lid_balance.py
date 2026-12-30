@@ -435,7 +435,8 @@ def test_jax_ledger_checks_interior_nodes_of_the_batch(column):
 
 @pytest.mark.unit
 def test_batch_heat_failure_cannot_select_the_scalar_fallback():
-    """A local heat error must reach the caller even when the scalar code can run."""
+    """A local heat error must reach the caller even when the scalar code can run. The NumPy checks
+    of the same states run first, and the error stays where they refuse none."""
     from types import SimpleNamespace
 
     from aragog.solver.energy_stream import EnergyQuadrature
@@ -444,15 +445,18 @@ def test_batch_heat_failure_cannot_select_the_scalar_fallback():
         """Refuse one interior node."""
         raise LidFluxError('Lid heat balance failed at t=1 yr')
 
+    checked = []
     batch = SimpleNamespace(s=SimpleNamespace(_step_powers_batch=reject))
+    batch._loop = lambda t, y, n0: checked.append((t.size, n0))
     with pytest.raises(LidFluxError, match='t=1 yr'):
         EnergyQuadrature._batch_powers(batch, np.arange(3.0), np.zeros((2, 3)), 0)
     # powers that report a refused lid at t = 1 yr without an error of their own
     powers = np.zeros((3, 8))
     powers[1, 7] = 2.0e6
-    batch = SimpleNamespace(s=SimpleNamespace(_step_powers_batch=lambda t, y: powers), n_lid=1)
+    batch.s._step_powers_batch, batch.n_lid = lambda t, y: powers, 1
     with pytest.raises(LidFluxError, match='t=1 yr'):
-        EnergyQuadrature._batch_powers(batch, np.arange(3.0), np.ones((2, 3)), 0)
+        EnergyQuadrature._batch_powers(batch, np.arange(3.0), np.ones((2, 3)), 5)
+    assert checked == [(3, 0), (3, 5)]
 
 
 def _top_args(s, y, flux=F):

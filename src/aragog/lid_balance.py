@@ -21,6 +21,12 @@ class LidFluxError(RuntimeError):
     """An accepted state violates the surface heat balance, or it has no stable lid cover."""
 
 
+class PartialLidError(LidFluxError):
+    """A cold lid opens to a cover above ``REMNANT_COVER``: no profile holds its heat there, and
+    it covers too much of the surface for a remnant. The solver keeps the state from before the
+    call."""
+
+
 class SurfaceLaw(NamedTuple):
     """Data for one evaluation of the surface.
 
@@ -381,7 +387,8 @@ def check_heat(ev, hv):
     Raises
     ------
     LidFluxError
-        When :func:`heat_fault` refuses the state.
+        When :func:`heat_fault` refuses the state; ``PartialLidError`` for a cold lid on the open
+        side of the cover.
     """
     if ev.surface is None:
         return 0.0
@@ -389,7 +396,8 @@ def check_heat(ev, hv):
     profile = hv.profile_heat(ev.surf.s, ev.surf.profile_top, ev.T_b)
     fault = d * float(heat_fault(profile, ev.E / d, ev.surf.clipped, ev.surface.w))
     if not fault <= 0.0:
-        raise LidFluxError(
+        partial = ev.surf.clipped < 0 and ev.surface.side < 0
+        raise (PartialLidError if partial else LidFluxError)(
             f'The lid profile misses the stored heat {ev.E:.9g} J/m² by {fault:.6g} J/m²: '
             f'thickness {ev.delta:.9g} m, base {ev.T_b:.9g} K, cover {ev.surface.w:.9g}, '
             f'shape {ev.surf.s:.9g}'
