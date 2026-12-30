@@ -60,6 +60,21 @@ def test_initial_cover_decides_between_two_surfaces():
 
 
 @pytest.mark.physics_invariant
+@pytest.mark.parametrize('seed', [0.0, 1.0])
+def test_a_call_start_takes_a_surface_of_unknown_heat_last(monkeypatch, seed):
+    """Both surfaces hold this heat, but the heat of the one with the saved cover is not finite,
+    as beyond the range of the material table. The call starts with the other one."""
+    heat = 1.9 * HEAT
+    assert _solve(heat, seed)[1].w == pytest.approx(seed, abs=1.0e-3)
+
+    def fault(held, wanted, clipped, w):
+        return np.nan if abs(w - seed) < 0.5 else heat_fault(held, wanted, clipped, w)
+
+    monkeypatch.setattr('aragog.lid_balance.heat_fault', fault)
+    assert _solve(heat, seed)[1].w == pytest.approx(1.0 - seed, abs=1.0e-3)
+
+
+@pytest.mark.physics_invariant
 @pytest.mark.parametrize('scale', [2.2, 5.0])
 @pytest.mark.parametrize('seed', [0.0, 1.0])
 def test_only_the_closed_surface_holds_the_heat(scale, seed):
