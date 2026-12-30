@@ -11,7 +11,7 @@ the existing suite see [Testing suite](../Explanations/testing.md).
 ## Decision tree: which marker?
 
 The marker is the load-bearing decision. The PR gate (`ci_tests.yml`) runs
-`-m "unit and not slow"` on every push and pull request; the nightly
+`-m "unit and not slow"` on every pull request to `main` and every push to `main`; the nightly
 (`nightly.yml`) runs `-m "unit or smoke or integration or slow"` on
 schedule, push to main, and manual dispatch. An unmarked test is rejected
 at the PR gate by `tools/validate_test_structure.sh` (see below). Pick the
@@ -21,8 +21,8 @@ strictest marker the test fits.
 |---|---|
 | `@pytest.mark.unit` | < 100 ms, no real solver call. EOS lookup helpers, parser validators, phase-evaluator branches, JAX-vs-numpy parity on point inputs, regression pins on physical constants (permeability thresholds, Cardano cubic coefficients), isolated branch coverage with mocked density. |
 | `@pytest.mark.smoke` | One full `EntropySolver.solve()` call at relaxed tolerance that finishes in seconds to minutes. Verifies the whole code path runs end to end. |
-| `@pytest.mark.integration` | Real-physics integration against a published reference (PALEOS, SPIDER bit-parity) where the test's contract is "this implementation reproduces *that* result." Slower than smoke, faster than slow. **Zero tests carry this marker today**; the slot is reserved for tests added under it, and the nightly tier already includes `integration` in its filter so they will be picked up automatically. |
-| `@pytest.mark.slow` | Multi-Myr cooling runs, tolerance-convergence studies, anything that takes tens of minutes per test. Manual only. |
+| `@pytest.mark.integration` | Real-physics integration against a published reference (PALEOS, SPIDER bit-parity) where the test's contract is "this implementation reproduces *that* result." Slower than smoke, faster than slow. The nightly runs them. |
+| `@pytest.mark.slow` | Multi-Myr cooling runs, tolerance-convergence studies, anything that takes tens of minutes per test. The nightly runs them. |
 
 Tests covering more than one tier carry a single marker matching the
 dominant runtime. Do not double-mark. The four-marker scheme is the
@@ -250,7 +250,7 @@ tools/validate_test_structure.sh):
   reference (PALEOS, SPIDER bit-parity) where the test contract is "this
   implementation reproduces that result". Nightly tier.
 - @pytest.mark.slow: multi-Myr cooling runs, tolerance-convergence studies,
-  anything that takes tens of minutes per test. Manual only.
+  anything that takes tens of minutes per test. The nightly runs them.
 Pick the strictest marker the test fits. Do not double-mark.
 
 FLOAT COMPARISONS:

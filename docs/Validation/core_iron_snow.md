@@ -141,10 +141,10 @@ The [tutorial](../Tutorials/core_iron_snow.md) uses the default profile (length 
 
 | | Shell rules, inner core | Shell rules, heat | Surface of a run, inner core | Surface of a run, heat |
 |---|---|---|---|---|
-| 2 wt% S | $1 \times 10^{-12}$ | $3 \times 10^{-11}$ | $1.4 \times 10^{-5}$ | $6.0 \times 10^{-4}$ |
-| 3 wt% S | $7 \times 10^{-13}$ | $7 \times 10^{-12}$ | $2.8 \times 10^{-6}$ | $1.1 \times 10^{-5}$ |
+| 2 wt% S | $1.25 \times 10^{-12}$ | $3.2 \times 10^{-11}$ | $1.45 \times 10^{-5}$ | $6.0 \times 10^{-4}$ |
+| 3 wt% S | $7.34 \times 10^{-13}$ | $6.9 \times 10^{-12}$ | $2.78 \times 10^{-6}$ | $1.1 \times 10^{-5}$ |
 
-The inner core is given as a fraction of $M$ and the heat as a relative difference. The agreement near round-off holds for the rules only. The surface differs because it grows without the steps of whole shells; with 2 wt% S the difference in heat is largest 8 K below the first crystals, where the inner core is a thousandth of $M$. Where zones lie on the inner core, the run uses the inner core of the rules: with 2 wt% S, both curves lie at the floor from about 85 K on. The 2 codes label some shells differently: Aragog keeps a peak at the base of its liquid run liquid where the program holds it as a zone. The test compares the inner core and the heat.
+The inner core is given as a fraction of $M$ and the heat as a relative difference. The table gives rounded maxima from one run. For 2 wt% S, both maxima for the shell rules occur at a single temperature, 15 K below the first crystals. The agreement near round-off holds for the rules only. The surface differs because it grows without the steps of whole shells; with 2 wt% S the difference in heat is largest 8 K below the first crystals, where the inner core is a thousandth of $M$. Where zones lie on the inner core, the run uses the inner core of the rules: with 2 wt% S, both curves lie at the floor from about 85 K on. The 2 codes label some shells differently: Aragog keeps a peak at the base of its liquid run liquid where the program holds it as a zone. The test compares the inner core and the heat.
 
 ??? info "Test details"
     - Reference: independent program of the rule text, `tests/validation/data/core_iron_snow_independent.csv`.

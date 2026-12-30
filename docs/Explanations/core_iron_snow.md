@@ -105,7 +105,7 @@ The steps form a fixed grid in $T_\mathrm{cmb}$ that starts at the first crystal
 
 The rules freeze a shell at the $F$ of its centre, so their inner core grows in steps of 1 shell. A run uses a smooth surface instead: it lies between the shell centres, where the liquid on it is on its liquidus, as in Labrosse (2015)[^cite-labrosse2015] Eqs. 12 to 14. It is at most half a shell width from the surface of the rules. Where zones lie on the inner core, their sulfur sets its size without steps, and the run uses the inner core of the rules. The heat $H$ belongs to the inner core that the run uses, so $H$ also differs from the heat of the rules ([both differences](../Validation/core_iron_snow.md#the-full-path-against-an-independent-program)).
 
-After each call the solver compares the heat that the core lost with the heat that flowed out of it. A difference above 0.1 % of the heat flows stops the run with a `CoreHeatError`.
+After each complete call with an energy record, the solver checks the change in core energy against the heat produced inside the core minus the heat lost through its surface. The solver takes 0.1 % of the sum of the absolute values of these two heat terms. It adds 10 times the energy error scale that it derives from the tolerances on the core temperature. If the discrepancy exceeds this sum, the run stops with a `CoreHeatError`.
 
 The table of a call ends 1 step before its last step, and a run never uses values below its last step ([the table of a call](../Reference/api/aragog.core.iron_snow.md#the-table-of-a-call)).
 

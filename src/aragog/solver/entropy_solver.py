@@ -6207,8 +6207,8 @@ class EntropySolver:
             repeat is not kept.
         RuntimeError
             When the refused attempt changed the start state, so no repeat can run. With falling
-            crystals, also when the core heat capacity is not positive, or a returned state lies
-            below the crystal table or is not finite.
+            crystals, also when the core heat capacity is not positive or a returned core
+            temperature lies below the crystal table or is not finite.
         AragogStepBoundError
             When the CVODE steps of the call, summed over its segments and its repeat, go past
             ``solver.max_steps_per_call``; the solver holds the solution of the call start.

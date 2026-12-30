@@ -6,12 +6,13 @@ The `energy.phi_step_cap` parameter limits the per-call change in the mass-weigh
 
 | Situation | Recommended `phi_step_cap` |
 |-----------|----------------------------|
-| Standard PROTEUS run (1 to 10 $M_\oplus$) | `0.05` |
+| Standard PROTEUS run (1 to 10 $M_\oplus$) | no cap (leave the key out) |
+| A call that oversteps the rheological transition | `0.05` |
 | Mushy-zone oscillations in early snapshots | `0.001` to `0.01` |
-| Static-Zalmoxis parity diagnostic | `0.0` (disabled) |
-| Pure cooling with smooth solidus crossing | `0.0` (disabled) |
+| Static-Zalmoxis parity diagnostic | no cap |
+| Pure cooling with smooth solidus crossing | no cap |
 
-The default in `src/aragog/parser.py` is `0.0` (cap disabled). Production PROTEUS configs typically pin it to `0.05` to keep the rheological transition trackable when atmospheric flux or interior structure changes quickly.
+The default in `src/aragog/parser.py` is `None` (cap disabled; 0.0 and negative values also disable it). In PROTEUS the cap is off by default too, because at a normal freezing front it cuts the coupled step into many small ones. PROTEUS refuses an explicit `0.0`: leave the key out or write `-1.0`.
 
 ## How it works
 
@@ -29,17 +30,17 @@ The check of the start profile (`near_liq`, `near_sol`, `in_mushy` and `below_so
 
 ## Picking a value
 
-`0.05` is a useful upper bound for 1 $M_\oplus$ runs: large enough that the cap fires only on fast transitions, small enough that one CVODE call corresponds to a manageable physical state change. Tighten to `0.01` or `0.001` only if the first few snapshots show melt-fraction oscillations that suggest mushy-zone overshoot.
+`0.05` is a useful value to study a call that oversteps the rheological transition of a 1 $M_\oplus$ planet: one CVODE call then holds a manageable change of the state. At a normal freezing front it cuts the coupled step into many small ones. Tighten to `0.01` or `0.001` only if the first few snapshots show melt-fraction oscillations that suggest mushy-zone overshoot.
 
-`0.0` (disabled) is appropriate for static-Zalmoxis diagnostics where the structure is held fixed and the integrator's native step control is sufficient, or for runs where you specifically want to characterise the unconstrained step distribution.
+Leave the cap off for standard runs, for static-Zalmoxis diagnostics where the structure is held fixed and the integrator's native step control is sufficient, or for runs where you specifically want to characterise the unconstrained step distribution.
 
 ## Diagnostic logging
 
-When the cap fires, the solver logs an INFO line with the firing time and the resulting $\Delta\Phi$. With several rapid fires per call, the logs make the rheological-transition traversal visually obvious in `aragog.log`.
+When the cap fires, the solver logs an INFO line with the firing time and, on the CVODE path, the cap and the $\Phi_\mathrm{global}$ at the start of the call. The cap ends the call, so it fires at most once per call. With a fire in many calls in a row, the logs make the rheological-transition traversal visually obvious in `aragog.log`.
 
 ## Common pitfalls
 
-- With `phi_step_cap = 0.05` and loose tolerances (`atol = rtol = 1e-5`), CVODE may step coarsely enough that the cap never arms. Tighten tolerances to `1e-8` or below for cap-driven runs.
+- With `phi_step_cap = 0.05` and loose tolerances (`atol = rtol = 1e-5`), CVODE may take a step that passes over a short crossing, so that the cap does not fire. Use `rtol` and `atol` of `1e-8` for cap-driven runs (a smaller `atol` is raised to `1e-8`).
 - In a call that starts far above the liquidus the cap is not registered, so the value has no effect in that call, also when the mantle reaches the melting interval before the call ends. On a fully solid mantle the cap is registered, but it does not fire while the mantle cools, because the melt fraction stays 0.
 - Under the PROTEUS retry ladder, if `solve()` returns a partial trajectory because the cap fired, the PROTEUS wrapper accepts that as a successful step and continues. The cap is not a failure mode.
 

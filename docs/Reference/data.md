@@ -36,13 +36,13 @@ The unpacked directory `/tmp/aragog-test-data/spider_eos/` is a drop-in `eos_dir
 ### File layout
 
 The 2D tables follow SPIDER's text format: a header followed by a flat list of three-column $(P, S, Q)$ rows on a regular pressure-entropy grid.
-The first header line carries the row count and grid dimensions in the form `# n_header n_P n_S`.
+The first header line carries the number of header lines and the grid dimensions in the form `# n_header n_P n_S`.
 The last header line carries three SI scaling factors `# P_scale S_scale Q_scale` that the loader multiplies into each non-dimensional column to recover SI units (pressure in Pa, entropy in J/kg/K, value in the property's SI unit).
 Inside the data block the entropy axis varies slowest and the pressure axis varies fastest, so the flat list contains $n_S$ blocks of $n_P$ rows each.
 
 The `solidus_P-S.dat` and `liquidus_P-S.dat` files are two-column $(P, S)$ in the same convention (header with scaling factors, then non-dimensional values), with $P$ monotonically increasing.
 
-The grid must be rectangular: phase-filtered tables (where each phase's grid is restricted to its own valid region) cause `scipy.interpolate.RegularGridInterpolator` to fall back to slow unstructured interpolation and should not be used.
+The grid must be rectangular: the loader reshapes the rows to `n_S` by `n_P`, so a phase-filtered table (where each phase's grid is restricted to its own valid region) stops with a `ValueError`.
 
 ### Validity masks
 
@@ -50,7 +50,7 @@ In `eos_dir`, next to the tables, `valid_mask_melt.dat` and `valid_mask_solid.da
 
 ### Canonical source: PALEOS
 
-In the PROTEUS coupled path the tables are produced by the PALEOS multiphase EOS framework (Attia et al. (2026)[^cite-attia2026]) from a configured P-T melting curve and the Wolf & Bower (2018)[^cite-wolfbower2018] RTpress liquid EOS. The PROTEUS wrapper writes the resulting tables into `output/data/aragog_pt/` at construction time and points `eos_dir` there.
+In the PROTEUS coupled path the tables are produced by the PALEOS multiphase EOS framework (Attia et al. (2026)[^cite-attia2026]) from a configured P-T melting curve and the Wolf & Bower (2018)[^cite-wolfbower2018] RTpress liquid EOS. Zalmoxis writes the resulting pressure-entropy tables into `output/data/spider_eos/`, or into the shared folder that `PROTEUS_PS_CACHE_DIR` names, and the PROTEUS wrapper loads them from there.
 
 ### Table cache
 
@@ -93,10 +93,10 @@ When `eos_method = 2` the per-node gravity column overrides the scalar `gravitat
 The default pressure profile is analytic Adams-Williamson:
 
 $$
-\rho^*(P) = \rho^*_\mathrm{top}\exp(P/K_S),\qquad \frac{dP}{dr} = -\rho^*\,g,
+\rho^*(r) = \rho^*_\mathrm{top}\exp[\beta(r_\mathrm{s} - r)] = \rho^*_\mathrm{top} + \beta (P - P_\mathrm{surf})/g,\qquad \frac{dP}{dr} = -\rho^*\,g,
 $$
 
-closed under constant gravitational acceleration. Parameters are set in the `[mesh]` section:
+closed under constant gravitational acceleration, with $P_\mathrm{surf}$ the surface pressure. Parameters are set in the `[mesh]` section:
 
 | Key | Symbol | Description |
 |-----|--------|-------------|

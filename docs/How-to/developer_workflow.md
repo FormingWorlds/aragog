@@ -27,7 +27,7 @@ python tools/compare_snapshots.py main.nc branch.nc \
 
 `python tools/paleos_table_sheet.py <table folder> [...] [--paleos-commit FOLDER=COMMIT]` prints a sheet for each set: its PALEOS commit, the md5 of each table, then one row per check with the measured value, the band, the source and a status. Run it with `src` of a checkout on `PYTHONPATH` to read with that code; otherwise it imports the installed aragog. The tool reads the commit from a `# PALEOS commit:` header line if a table has one; P-S tables have none, so give the commit with the flag.
 
-The checks cover the density and expansivity contrast of melt and solid, the isentropic gradient in the mixture, the entropy of fusion and its trend with pressure, the gap between liquidus and solidus, the depth where the isentrope with a melt fraction of 0.4 at the surface reaches the solidus, and the temperature rows that a table copies.
+The checks cover the density and expansivity contrast of melt and solid, the isentropic gradient in the mixture, the entropy of fusion and its trend with pressure, the gap between liquidus and solidus, the pressure where the isentrope with a melt fraction of 0.4 at the surface reaches the solidus, and the temperature rows that a table copies.
 
 | Status | Meaning |
 |---|---|

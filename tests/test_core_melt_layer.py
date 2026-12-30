@@ -711,9 +711,9 @@ def test_a_call_that_fails_leaves_the_shells_of_its_start(frozen):
 def test_only_an_active_crystal_core_restores_the_solution_after_an_error(
     core_bc, shells, kept
 ):
-    """Without a lid, a solver error leaves the solution of the call start with falling crystals
-    only: not in a core that freezes from the centre, and not in a solver that ran with falling
-    crystals, takes another core condition and still holds the shell state."""
+    """For a plain RuntimeError without a lid, only an active crystal core restores
+    the initial solution. An accepted state outside the EOS range has a separate rule.
+    """
     from aragog.solver.entropy_solver import EntropySolver
 
     solver = EntropySolver.__new__(EntropySolver)
@@ -730,13 +730,18 @@ def test_only_an_active_crystal_core_restores_the_solution_after_an_error(
     assert solver._solution == kept
 
 
-def _check_heat(core, flux, tol):
-    """The check of a call that books the core heat ``core`` [J] while ``flux`` [J] left the core
-    at its top, with the error scale ``tol`` [J] and no heat source in the core."""
-    from aragog.solver.entropy_solver import EntropySolver
+def _check_heat(core, flux, tol, source=0.0):
+    """Check the change in core energy against production and outward heat over 1 yr.
+
+    Parameters
+    ----------
+    core, flux, tol, source : float
+        Energy change, outward heat, error scale and internal heat production, all in J.
+    """
+    from aragog.solver.entropy_solver import SECS_PER_YEAR, EntropySolver
 
     solver = EntropySolver.__new__(EntropySolver)
-    solver.stop_early, solver._core_module_q_radio = False, 0.0
+    solver.stop_early, solver._core_module_q_radio = False, source / SECS_PER_YEAR
     heat = dict(core=core, F_cmb=flux, core_tol=tol, F_cmb_step_avg=1.0)
     solver._solution = OptimizeResult(t=np.array([0.0, 1.0]), energy_integrals=heat)
     solver._check_core_heat()
@@ -764,6 +769,17 @@ def test_the_core_heat_closes_to_a_thousandth_of_the_heat_flows(sign):
     for miss, tol in ((1.1e-3, 0.0), (3.1e-3, 2e-4 * abs(flux))):
         with pytest.raises(snow.CoreHeatError, match='does not close'):
             _check_heat(-flux * (1.0 + miss * sign), flux, tol)
+
+
+@pytest.mark.physics_invariant
+def test_the_core_heat_limit_includes_production_and_loss():
+    """Equal production and loss cancel in the energy balance. Their magnitudes add
+    in the error limit, which permits a discrepancy of 0.2 % of either term.
+    """
+    produced = 4e28
+    _check_heat(1.9e-3 * produced, produced, 0.0, source=produced)
+    with pytest.raises(snow.CoreHeatError, match='does not close'):
+        _check_heat(2.1e-3 * produced, produced, 0.0, source=produced)
 
 
 # -- roots -----------------------------------------------------------------------------------
@@ -862,8 +878,8 @@ def test_a_cap_or_the_lid_ends_a_call_at_a_crystal_event(monkeypatch, turn, row)
     """``dy/dt = 1`` with a limit at ``y = 0.25``, in a core that cools below its lowest
     temperature until it turns at ``turn``. The call goes on from a turn before the limit and
     ends at the limit, also when both roots fall on 1 time. A call that goes on there ends at 1,
-    4 times the limit. ``row`` is the root component that fires: 0 is a step cap, 2 the end of a
-    segment, None the hand-over of the surface lid."""
+    4 times the limit. ``row`` is the root component that fires: 0 and 2 are cap components, and
+    None selects the surface lid."""
 
     def cap(t, y, g):
         g[:] = 1.0
@@ -892,6 +908,72 @@ def test_a_cap_or_the_lid_ends_a_call_at_a_crystal_event(monkeypatch, turn, row)
     else:
         assert out.get('cap_fired') is True and out.cap_label == 'phi' and out.status == 0
     assert seen == (['turn'] if turn <= 0.25 else [])
+
+
+@pytest.mark.skipif(not cvode.available(), reason='sundials4py is not installed')
+def test_a_crystal_turn_at_a_segment_boundary_continues_the_call(monkeypatch):
+    """The entropy rises from 1 at unit rate. The progress limit is half the distance
+    to the solidus at 0.5. At t = 0.25 the core also turns from cooling to warming.
+    The second segment must reach the end of the call.
+    """
+    from aragog.solver.entropy_solver import _PhaseBoundarySegmentRoot
+
+    events_at_start = []
+
+    def segment(y, inside):
+        """End a segment when the entropy crosses half the distance to the nearer boundary."""
+        events_at_start.append(tuple(seen))
+        return _PhaseBoundarySegmentRoot(
+            np.full(2, 3.0), np.full(2, 0.5), y, 0.01, inside, np.ones(2), 1
+        )
+
+    solver, roots, seen = _turning_core(monkeypatch, 0.25)
+    # Both roots use the same entropy so round-off cannot put one before the other.
+    roots.rate = lambda t, y: 2.0 * (y[0] - 1.25)
+    out = solver._solve_cvode_segments(
+        start_time=0.0,
+        end_time=0.5,
+        y0=np.array([1.0, 5.0]),
+        h_at=lambda t, y: 0.125,
+        roots_at=segment,
+        t_ref=1.0,
+        h_min=0.125,
+        atol=1e-9,
+        rtol=1e-9,
+        rhs=lambda t, y: np.array([1.0, roots.rate(t, y)]),
+        snow_roots=roots,
+    )
+    assert seen == ['turn'] and events_at_start == [(), ('turn',)]
+    assert [name for _, name, _ in out.segments] == ['start', 'progress']
+    assert out.segments[1][0] == pytest.approx(0.25, abs=1e-9)
+    assert out.t[-1] == pytest.approx(0.5, abs=1e-9) and not out.get('cap_fired')
+
+
+@pytest.mark.skipif(not cvode.available(), reason='sundials4py is not installed')
+def test_the_solver_detects_cooling_from_rest_at_the_minimum(monkeypatch):
+    """For T = 5 - t² the temperature leaves its minimum at zero rate. CVODE disables
+    the root at the initial point, so only interpolation inside the step detects it.
+    Inspect the first segment before a restart replaces its root flags.
+    """
+    solver, roots, seen = _turning_core(monkeypatch, 0.0)
+    roots.rate = lambda t, y: -2.0 * t
+    updates = []
+    monkeypatch.setattr(solver, '_set_snow_table', lambda: updates.append(tuple(seen)))
+    monkeypatch.setattr(solver, '_snow_join', lambda first, *args: first)
+    out = solver._solve_cvode(
+        start_time=0.0,
+        end_time=1.0,
+        y0=np.array([0.0, 5.0]),
+        atol=1e-9,
+        rtol=1e-9,
+        max_step=np.inf,
+        rhs=lambda t, y: np.array([0.0, -2.0 * t]),
+        snow_roots=roots,
+    )
+    assert seen == ['cross']
+    assert updates == [('cross',)]
+    flags = out.cvode_roots[-roots.n_roots :]
+    assert flags[roots.names.index('inside')] == -1
 
 
 @pytest.mark.skipif(not cvode.available(), reason='sundials4py is not installed')
@@ -967,6 +1049,8 @@ def test_a_call_keeps_its_settings_after_a_crystal_event(monkeypatch):
     call['keep_points_before_root'] = False
     again = solver._solve_cvode(y0=np.array([0.0, 5.0]), **{**span, 'tspan': out.t}, **call)
     np.testing.assert_array_equal(again.t, out.t)
+    assert len(parts) == 4 and parts[-1]['keep_points_before_root'] is False
+    assert parts[-1]['keep_high_order'] is True
 
 
 # -- properties ------------------------------------------------------------------------------

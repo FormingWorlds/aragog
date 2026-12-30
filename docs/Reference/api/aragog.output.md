@@ -6,7 +6,7 @@ The `aragog.output` package exposes standalone diagnostic functions used by the 
 |------|------|
 | `total_enthalpy` | EOS-consistent integrated mantle enthalpy $\sum h(P_i, S_i)\,m_i$. Underpins the `E_state` / `E_state_cons` columns reported by `aragog inspect` and by the PROTEUS energy-conservation diagnostics. |
 | `volume_average` | Cell-volume-weighted mean of a staggered-node quantity. |
-| `rheological_front` | Depth (as fractional radius) of the rheological transition, given a basic-node $\phi$ array, the basic-node radii, and a critical melt fraction $\phi_\mathrm{rheo}$. |
+| `rheological_front` | Depth (as fractional radius) of the rheological transition, given a `Mesh`, the basic-node $\phi$ array (nodes × times), a critical melt fraction $\phi_\mathrm{rheo}$ and the global melt fraction `phi_global`. |
 
 The global mantle melt fraction (mass-weighted $M_\mathrm{liq}/M_\mathrm{mantle}$ and porosity-derived $V_\mathrm{liq}/V_\mathrm{mantle}$) is exposed directly on `SolverOutput` as `Phi_global` and `Phi_global_vol`; no separate diagnostic helper is needed.
 
