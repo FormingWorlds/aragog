@@ -13,7 +13,7 @@ from tests.test_entropy_solver_bc_dispatch_smoke import EOS_DIR, _build, needs_e
 pytestmark = [pytest.mark.smoke, pytest.mark.timeout(300), needs_eos]
 
 
-def _column(enabled=True, floor=0.0, separation=True, share=1.0):
+def _column(enabled=True, floor=0.0, separation=True, share=1.0, drag='melt'):
     """Build a column with a mush base and a prescribed atmosphere flux."""
     params = _build(
         core_bc='quasi_steady',
@@ -31,6 +31,7 @@ def _column(enabled=True, floor=0.0, separation=True, share=1.0):
     bc.normalize()
     params.energy.kappah_floor = floor
     params.energy.gravitational_separation = separation
+    params.phase_mixed.separation_viscosity = drag
     params.energy.convection = True
     params.phase_solid.rheology = SolidRheologyParams(
         enabled=True, stress_closure_mode='local', lid_base_mode='fixed'
@@ -148,3 +149,10 @@ def test_stop_flag_needs_melt_and_growth():
     assert not growth_limited_with_melt(0.7, 1.0, 0.04, 1.0)
     assert not growth_limited_with_melt(0.8, 1.0, 0.04, 1.0)
     assert not growth_limited_with_melt(0.01, 1.0, 0.04, 0.0)
+
+
+def test_supply_rejects_mixture_drag():
+    """A fixed supply curve needs melt viscosity as the drag law."""
+    with pytest.raises(ValueError, match='lid_base_supply.*separation_viscosity'):
+        _column(drag='mixture')
+    assert _column(enabled=False, floor=10.0, drag='mixture')._lid_supply is None

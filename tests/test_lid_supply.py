@@ -263,3 +263,24 @@ def test_freezing_without_melt_supply(validation_plot):
         return fig
 
     validation_plot(figure, 'lid_supply_neumann')
+
+
+@pytest.mark.physics_invariant
+def test_convection_continuous_across_mush(xp):
+    """Both limiting laws meet without a jump from the solidus to the liquidus."""
+    from aragog.lid_supply import LidSupply, base_heat_supply
+
+    x = xp.linspace(0.0, 1.0, 20001)
+    log_eta = 18.0 - 19.0 * 0.5 * (1.0 + xp.tanh((x - 0.36) / 0.05))
+    eta = 10.0**log_eta
+    slope = 19.0 * 0.5 * math.log(10.0) / (0.05 * 367.0) / (xp.cosh((x - 0.36) / 0.05) ** 2)
+    table = LidSupply(x, slope, x * 0.0, H, 0.019, 1.0)
+    args = 4.0, RHO, 1200.0, 3.0e-5, 9.8, eta
+    b = (3.0e-5 * RHO * 9.8 / (4.0 / RHO / 1200.0 * eta)) ** (1.0 / 3.0)
+    full = 0.4 * (367.0 * x) ** (4.0 / 3.0) * b
+    fc, _ = base_heat_supply(table, x, full, *args, xp=xp)
+    q = np.asarray(fc - 0.019)
+    assert q[0] == 0.0
+    assert np.max(abs(np.diff(np.log(q[1000:])))) < 0.01
+    assert q[7200] < full[7200] * 0.1
+    assert q[-1] == pytest.approx(float(full[-1]), rel=1.0e-10)
