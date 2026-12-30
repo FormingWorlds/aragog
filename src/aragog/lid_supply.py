@@ -154,7 +154,7 @@ def base_heat_supply(table, entropy, full, k, rho, cp, alpha, g, eta, xp=np):
 def lid_growth_rate(
     q_b, F_c, melt, rho, dh, heat, dh_melt, retention, *, front=1.0, stop=1.0, xp=np
 ):
-    """Return the front speed [m/s] and the heat lost by the cell [W/m²].
+    """Return the front speed [m/s], heat lost by the cell [W/m²] and active stop [1].
 
     Parameters
     ----------
@@ -178,7 +178,9 @@ def lid_growth_rate(
     growth = xp.maximum((drive - melt) / width, retention * drive / xp.maximum(heat, dh))
     retreat = drive / xp.maximum(dh, dh_melt)
     speed = front * stop * xp.where(drive > 0.0, growth, retreat) / rho
-    return speed, q_b - rho * speed * dh
+    # Melt can supply all the heat even without a thickness limit.
+    active_stop = xp.where((drive > 0) & (growth == 0), 1.0, stop)
+    return speed, q_b - rho * speed * dh, active_stop
 
 
 def growth_limited_with_melt(delta, h_top, melt, stop):

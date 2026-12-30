@@ -427,7 +427,7 @@ def lid_rates(
     else:
         melt, heat, retention = supply
         _, stop = stefan_rate(q_b, F_b, rho, dh, delta, h_top, delta_lo)
-        r, F_base = lid_growth_rate(
+        r, F_base, stop = lid_growth_rate(
             q_b, F_b, melt, rho, dh, heat, dh_melt, retention, front=front, stop=stop, xp=jnp
         )
     E_ph = delta_lo * profile_heat(e, 0.0, T_s, T_b)

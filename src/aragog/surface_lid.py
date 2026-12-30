@@ -752,7 +752,7 @@ def lid_rates(
 
         melt, heat, retention = supply
         _, stop = stefan_rate(surf.q_b, F_b, rho, dh, delta, h_top, delta_lo)
-        r, F_base = lid_growth_rate(
+        r, F_base, stop = lid_growth_rate(
             surf.q_b, F_b, melt, rho, dh, heat, dh_melt, retention, front=front, stop=stop
         )
     E_ph = delta_lo * hv.profile_heat(0.0, surf.profile_top, T_b)

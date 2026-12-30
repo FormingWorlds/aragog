@@ -38,7 +38,7 @@ def test_growth_with_limited_supply(xp, share, fraction, ratio):
     q = ratio * incoming
     drive = q - 0.019
     jump = H * fraction
-    rate, flux = lid_growth_rate(q, 0.019, incoming, RHO, jump, H, 0.3 * H, share, xp=xp)
+    rate, flux, _ = lid_growth_rate(q, 0.019, incoming, RHO, jump, H, 0.3 * H, share, xp=xp)
     width = math.hypot(fraction, 0.002)
     taken = min(incoming, drive * (1.0 - share * width))
     expected = (drive - taken) / (RHO * H * width)
@@ -60,7 +60,7 @@ def test_heat_sum_and_largest_allowed_supply(xp, share):
     fc = 0.019 + 3000 * np.maximum(x - 0.36, 0.0)
     dh = H * np.maximum(y, 0.0)
     for q in (0.05, 1.0, 10.0, 50.0, 108.0, 300.0):
-        rate, flux = map(
+        rate, flux, _ = map(
             np.asarray,
             lid_growth_rate(
                 q, xp.asarray(fc), xp.asarray(J), RHO, xp.asarray(dh), H, 0.3 * H, share, xp=xp
@@ -94,7 +94,7 @@ def test_retreat_uses_actual_heat_of_cell(xp, jump, stop):
     from aragog.lid_supply import lid_growth_rate
 
     front = float(jump > 0)
-    v, loss = lid_growth_rate(
+    v, loss, _ = lid_growth_rate(
         4.0, 7.0, 100.0, RHO, jump, H, 3.0e5, 1.0, front=front, stop=stop, xp=xp
     )
     assert v == pytest.approx(-3.0 * front * stop / (RHO * 3.0e5), abs=1.0e-20)
@@ -114,13 +114,13 @@ def test_front_and_upper_stop(xp):
             8.0, 2.0, 1.0, RHO, 1.0e5, H, 3.0e5, 1.0, front=front, stop=stop, xp=xp
         )
 
-    v, _ = rates(1.0, 1.0)
+    v, _, _ = rates(1.0, 1.0)
     assert v > 0
     for front, stop in [(0.0, 1.0), (0.5, 0.5), (1.0, 0.0)]:
-        rate, flux = rates(front, stop)
+        rate, flux, _ = rates(front, stop)
         assert rate == pytest.approx(v * front * stop, abs=1e-20)
         assert flux == pytest.approx(8.0 - RHO * rate * 1.0e5, abs=1.0e-12)
-    v, flux = lid_growth_rate(8.0, 8.0, 80.0, RHO, 0.0, H, 3.0e5, 1.0, xp=xp)
+    v, flux, _ = lid_growth_rate(8.0, 8.0, 80.0, RHO, 0.0, H, 3.0e5, 1.0, xp=xp)
     assert v == 0 and flux == pytest.approx(8.0)
 
 
@@ -345,8 +345,8 @@ def test_growth_after_closure(validation_plot):
             data['H'],
             data['dh_melt'],
         )
-        speed, _ = lid_growth_rate(*inputs, 1.0)
-        no_retention, _ = lid_growth_rate(*inputs, 0.0)
+        speed, _, _ = lid_growth_rate(*inputs, 1.0)
+        no_retention, _, _ = lid_growth_rate(*inputs, 0.0)
     assert age[0] < 1.0e-7 and age[-1] >= 100.0 and np.all(np.diff(age) >= 0)
     actual = expected[0] + cumulative_trapezoid(speed * Julian_year, age, initial=0)
     times = np.unique(np.r_[1.0, age[(age > 1.0) & (age < 100.0)], 100.0])
