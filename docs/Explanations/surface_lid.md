@@ -196,7 +196,7 @@ At the start of a call the solver ranks the possible covers in this order:
 
 1. a cover with a surface above 0 K;
 2. then a stable cover before an unstable one;
-3. then one whose profile holds the stored heat;
+3. then one whose profile holds the stored heat, before a [cold remnant](#a-cold-remnant), before a lid that the solver refuses;
 4. then the one nearest to the saved cover.
 
 It writes both the new and the saved cover to the log.

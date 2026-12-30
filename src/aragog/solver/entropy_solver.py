@@ -3797,9 +3797,10 @@ class EntropySolver:
 
     def _lid_surface_state(self) -> npt.NDArray | None:
         """Pressure of the top cell [Pa], surface temperature [K] and surface flux [W/m^2] on the
-        present structure, None without a live lid or where the lid is refused. The state is the start of the next call: the
-        end of the previous solution, or the start state without one, with a set lid before that
-        of the solution. The held branch and the cached mesh of the entropy move stay."""
+        present structure, None without a live lid or where the lid is refused. The state is the
+        start of the next call: the end of the previous solution, or the start state without one,
+        with a set lid before that of the solution. The held branch, the cached mesh of the
+        entropy move and the reference of the open part stay."""
         if not _lid_slots(self):
             return None
         prev, lid = getattr(self, '_solution', None), getattr(self, '_lid_init', None)
@@ -3811,7 +3812,7 @@ class EntropySolver:
         if y is None or y.size != self._n_core_state() + 2 or lid is None or not lid[0]:
             return None
         held = self._lid_side, self._lid_seed, getattr(self, '_lid_last', None)
-        cached = getattr(self, '_xi_pre_resolve', None)
+        cached = getattr(self, '_xi_pre_resolve', None), getattr(self, '_lid_T_m0', None)
         self._lid_side, self._lid_seed = 0, cover
         try:
             t = self.parameters.solver.start_time if prev is None else prev.t[-1]
@@ -3825,7 +3826,7 @@ class EntropySolver:
             return None
         finally:
             self._lid_side, self._lid_seed, self._lid_last = held
-            self._xi_pre_resolve = cached
+            self._xi_pre_resolve, self._lid_T_m0 = cached
         return np.array([self._P_stag_flat[-1], last.surf.T_s, last.rates.F_top])
 
     def _report_lid_move(self, before: npt.NDArray | None) -> None:
