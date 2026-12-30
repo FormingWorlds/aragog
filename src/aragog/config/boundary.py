@@ -312,7 +312,7 @@ def check_core_bc(core_bc: str, inner_boundary_condition: int, core_module_param
 class BoundaryConfig:
     """Boundary condition parameters.
 
-    Parameters
+    Attributes
     ----------
     outer_boundary_condition : int
         1: Grey-body, 2: Zahnle, 3: Atmodeller, 4: Prescribed flux, 5: Prescribed T
@@ -378,11 +378,11 @@ class BoundaryConfig:
     lid_ra_crit : float
         Critical Rayleigh number of the boundary-layer flux under the lid [-].
     lid_mush_base : bool
-        With the solid rheology on: the lid base lies at the solidus, the mush gives the lid
-        the floor flux plus the boundary-layer flux, and the lid stays as the skin of the top
-        cell (at most 0.8 of it) while the cells below it freeze: these conduct to the
-        crystallisation front. It needs the entropy EOS tables and, unless the supply law
-        is on, ``kappah_floor > 0``. Off by default.
+        With solid rheology the base lies at the solidus over melt. The lid occupies at most
+        0.8 of the top cell. Solid cells below it conduct heat to the crystallisation front.
+        By default the mush supplies the floor flux plus the boundary-layer flux.
+        Requires entropy EOS tables and, unless the supply law is on, ``kappah_floor > 0``.
+        Off by default.
     lid_base_supply : bool
         Use conduction along the solidus, convection and the supply of rising melt.
         Requires ``lid_mush_base``, gravitational separation and melt viscosity for drag.

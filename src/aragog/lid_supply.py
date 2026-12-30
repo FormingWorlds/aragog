@@ -20,7 +20,7 @@ VISCOUS_COEFFICIENT = 0.47  # Davaille and Jaupart (1993), equation 21b
 class LidSupply(NamedTuple):
     """Properties at the pressure of the lid base.
 
-    Parameters
+    Attributes
     ----------
     entropy : ndarray
         Specific entropy from the solidus through the liquidus blend [J/kg/K].
