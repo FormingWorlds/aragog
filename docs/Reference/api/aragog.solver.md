@@ -30,6 +30,24 @@ Two more errors stop a call. After either one the solver holds the solution of t
 
 With the [surface lid](../../Explanations/surface_lid.md) enabled and `lid_mush_base` off, `lid_handover_time` gives the time in years when the lid transfers to the mesh. With `lid_mush_base` the lid stays in the top cell and the value is `NaN`, except in a restart of a run whose lid had handed over before, which keeps the time it is given, or `NaN` without one. So `NaN` alone does not tell a live lid from a lid that is gone: a live lid has `lid_delta` above 0.
 
+### Outputs of the open part
+
+With the [open part of the surface](../../Explanations/surface_lid.md#the-open-part-within-a-call) the solver reports, for each call:
+
+| Name | Unit | Meaning |
+|------|------|---------|
+| `solution.lid_events` | | One entry for each change between the 2 stable covers: the time (yr), the cover before and the cover after |
+| `lid_weight_max` | 1 | Largest cover over the accepted states |
+| `lid_remnant_nodes` | 1 | Number of accepted states with a [cold remnant](../../Explanations/surface_lid.md#a-cold-remnant) |
+| `lid_remnant_time` | yr | Time with a cold remnant |
+| `lid_remnant_heat` | J/m² | Largest heat of a remnant outside its profile |
+| `lid_lost` | 1 | Number of [closed crusts lost](../../Explanations/surface_lid.md#a-thick-crust-that-is-lost) to a remnant |
+| `lid_lost_heat` | J/m² | Sum of their heat outside the profile |
+
+`SolverOutput` holds all of them except `lid_events`; the NetCDF output holds the last 5. `EntropySolver.lid_structure_change` holds the relative changes of the top-cell pressure and of the surface flux at the last [structure update](../../Explanations/surface_lid.md#a-structure-update), and 0 for both without a live lid.
+
+### After an error
+
 If `solve()` raises, the solver restores the state listed below. This includes an interrupt and an exception when the solver repeats the call after the core energy check fails.
 
 - The solution and the hand-over time (yr) return to their values at entry. If the first call raises, the solver has no solution.
