@@ -196,8 +196,9 @@ At the start of a call each possible cover has its own surface temperature and l
 
 1. A surface temperature above 0 K comes first.
 2. A stable cover comes before an unstable one.
-3. A profile that holds the stored heat comes before a [cold remnant](#a-cold-remnant), and a remnant before a lid that the solver refuses.
-4. The cover nearest to the saved cover comes first.
+3. A lid that the solver accepts comes before one that it refuses.
+4. A profile that holds the stored heat comes before a new [cold remnant](#a-cold-remnant). A remnant of the call before is not new, so its cover does not end at the call start.
+5. The cover nearest to the saved cover comes first.
 
 It writes both the new and the saved cover to the log.
 
@@ -218,7 +219,7 @@ with $A$ \[m²\] the surface area, $m_\mathrm{top}$ \[kg\] the mass of the top c
 - Above 5 K the call stops with a `LostLidError`, and the solver keeps the state from before the call, with its lid.
 - Up to 5 K the call goes on. The solver counts the lost lid in `lid_lost` and writes its age and the cover before it to the log. `lid_lost_heat` adds what each remnant gains above its largest $q$ so far.
 
-A remnant can live longer than a call. `lid_remnant_heat` gives its largest $q$ so far, and the next call goes on from this value: the remnant is not counted again and adds only what it gains. The sums over a run are then the same for any number of calls. A restart passes the value with `set_initial_lid(..., remnant=...)`. Without it the remnant counts as a new one, so the sum can only be too large.
+A remnant can live longer than a call. `lid_remnant_heat` gives its largest $q$ so far, and the next call goes on from this value: the remnant is not counted again and adds only what it gains. The sums over a run are then the same for any number of calls. A restart passes the value with `set_initial_lid(..., remnant=...)`. Without it the remnant counts as a new one. A closed lid that holds the same heat then replaces it at the call start, and where this lid opens again its heat is counted twice.
 
 In a top cell of 89 km, a lid of 4 m whose surface is 200 K colder than its base gives 0.004 K. A lid of 10 km that is 300 K colder gives 17 K. A thinner cell gives a larger change in proportion.
 
@@ -230,7 +231,7 @@ In a top cell of 89 km, a lid of 4 m whose surface is 200 K colder than its base
 - The line is exact at $T_\mathrm{ref}$ only. Where the lid closes within a call, the surface can cool by hundreds of K, and the line then gives too small a loss. A shorter call, with a new atmosphere solve after it, removes this error.
 - A call stops with an error where no profile holds the stored heat, except for a cold remnant at a cover up to 0.001. A lid warmer than every profile is refused at any cover.
 - No profile describes a lid that is heated from above and much colder inside than at its surface. A closed lid therefore stops the call when the atmosphere warms its surface strongly between 2 calls. Lids of 10 and 100 m with a straight profile pass from a surface of 500 K to 700 K. They stop from 500 K to 1100 K or from 1200 K to 1380 K.
-- The cover is chosen again at each call start. Where 2 covers are stable, a run with other call lengths can take the other one.
+- The cover is chosen again at each call start, where the line of the atmosphere changes. If the open surface can no longer hold the heat of the lid, a stable closed lid that holds it replaces the open one. A run with other call lengths can then take the other cover.
 
 The [solver reference](../Reference/api/aragog.solver.md#outputs-of-the-open-part) lists the outputs of the open part.
 

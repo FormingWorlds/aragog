@@ -90,6 +90,27 @@ def test_a_closed_lid_beside_warm_melt_keeps_its_heat(seed):
     assert abs(left[0]) < 1.0e-9
 
 
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('seed', [0.0, 0.5, 1.0])
+@pytest.mark.parametrize('floor', [1.0, 0.99])
+def test_a_remnant_of_the_call_before_goes_on_beside_a_closed_lid(floor, seed):
+    """Only the closed surface holds the heat of this lid. A new remnant never wins against it.
+    One of the call before keeps its open cover, unless a floor weight of 0.99 leaves a cover of
+    0.01, where the solver refuses a remnant. The compiled lid has the same cover and surface."""
+    law = LAW._replace(flux=2.0, slope=0.0, offset=0.0, excess=8.0, floor=floor)
+    heat = HV.profile_heat(1.0, BASE - law.flux * DEPTH / K, BASE)
+    for remnant in (0.0, 1.0e6):
+        surf, out = profile_surface(law, DEPTH, DEPTH * heat, BASE, K, HV, 0, seed, remnant)
+        goes_on = remnant > 0.0 and floor == 1.0 and seed == 0.0
+        assert (out.side, surf.clipped) == ((-1, -1) if goes_on else (1, 0))
+        assert out.margin > 0.0 and (out.w < 1.0e-3 if goes_on else out.w > 0.999)
+        w, drop, _ = _compiled(law, DEPTH, heat, out.side)
+        np.testing.assert_allclose(w, out.w, rtol=1.0e-8, atol=1.0e-12)
+        np.testing.assert_allclose(drop, out.drop, rtol=1.0e-8)
+    opened = held_surface(law, DEPTH, DEPTH * heat, BASE, K, HV, -1)[1]
+    assert opened.margin > 0.0 and opened.w == pytest.approx(1.0 - floor, abs=1.0e-6)
+
+
 def _evaluation(heat, seed, side=0):
     """The accepted lid evaluation with this heat, as the solver hands it to the check."""
     surf, out, _ = _solve(heat, seed, side)

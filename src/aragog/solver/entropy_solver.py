@@ -3717,8 +3717,8 @@ class EntropySolver:
         present top cell that differs by more than round-off (1e-9) the lid keeps its total mass
         and heat, as in a ``reset``; before ``initialize`` the cell waits for the setup.
         ``remnant`` is the ``lid_remnant_heat`` [J/m^2] of the call that gave the lid: a cold
-        remnant at the start then goes on, and with 0 it is a lid that is lost now
-        (``RemnantLedger``).
+        remnant at the start then goes on with its cover, and with 0 it is a lid that is lost now
+        (``RemnantLedger``), unless a closed lid holds its heat.
 
         Raises
         ------
@@ -3834,11 +3834,13 @@ class EntropySolver:
             return None
         prev, lid = getattr(self, '_solution', None), getattr(self, '_lid_init', None)
         y, cover = getattr(self, '_S0', None), getattr(self, '_lid_start_cover', 0.0)
+        saved = remnant = getattr(self, '_lid_start_remnant', 0.0)
         t = self.parameters.solver.start_time
         if prev is not None and prev.status >= 0:
             t, y = prev.t[-1], np.asarray(prev.y)[:, -1]
             if lid is None:
                 lid, cover = self._previous_lid(), getattr(prev, 'lid_cover', 1.0)
+                remnant = getattr(prev, 'lid_remnant_heat', 0.0)
         if y is None or y.size != self._n_core_state() + 2:
             return None
         lid = y[-2:] if lid is None else lid
@@ -3846,7 +3848,7 @@ class EntropySolver:
             return None
         held = self._lid_side, self._lid_seed, getattr(self, '_lid_last', None)
         cached = self._xi_pre_resolve, getattr(self, '_lid_T_m0', None)
-        self._lid_side, self._lid_seed = 0, cover
+        self._lid_side, self._lid_seed, self._lid_start_remnant = 0, cover, remnant
         try:
             y, n = np.r_[y[:-2], lid], self._n_stag
             y[:n] = self._remap_entropy_to_current_mesh(y[:n])
@@ -3869,6 +3871,7 @@ class EntropySolver:
         finally:
             self._lid_side, self._lid_seed, self._lid_last = held
             self._xi_pre_resolve, self._lid_T_m0 = cached
+            self._lid_start_remnant = saved
         return np.array([self._P_stag_flat[-1], last.surf.T_s, last.rates.F_top])
 
     def _report_lid_move(self, before: npt.NDArray | None) -> None:
@@ -4650,7 +4653,15 @@ class EntropySolver:
                 k / self._lid_delta_on,
             )
             surf, surface = _balance.profile_surface(
-                law, delta, E, T_b, k, self._lid_hv, self._lid_side, self._lid_seed
+                law,
+                delta,
+                E,
+                T_b,
+                k,
+                self._lid_hv,
+                self._lid_side,
+                self._lid_seed,
+                getattr(self, '_lid_start_remnant', 0.0),
             )
             w = surface.w
         elif self._outer_bc_kind == 4:
@@ -7364,7 +7375,7 @@ class EntropySolver:
         if self.stop_early:
             sol.energy_integrals = dict.fromkeys(_ZERO_ENERGY_INTEGRALS, math.nan)
             if self._n_lid:
-                sol.lid_cover = self._cover_of_failed_call(sol)
+                sol.lid_cover, sol.lid_remnant_heat = self._lid_of_failed_call(sol)
             for check, exc in () if stream is None else stored_errors(stream):
                 logger.warning(  # a stored error is raised only for a call that CVODE ends
                     'EntropySolver: %s of the failed call (status %d) stored %s: %s',
@@ -7808,19 +7819,23 @@ class EntropySolver:
             return 0.0
         return float(self._lid_last.rates.w)
 
-    def _cover_of_failed_call(self, sol) -> float:
-        """Lid cover of the last state that a failed call keeps, on the side of the last fold
-        before it, or the cover of the call start where that state has no surface."""
-        t, held = float(sol.t[-1]), (self._lid_side, self._lid_seed)
-        after = [new for age, _, new in getattr(sol, 'lid_events', ()) if age <= t]
-        self._lid_side, self._lid_seed = 0, after[-1] if after else self._lid_seed
+    def _lid_of_failed_call(self, sol) -> tuple[float, float]:
+        """Cover of the lid at the last state that a failed call keeps, and the heat [J/m^2] of a
+        cold remnant there. Each later fold changed the side of the cover once. Where that state
+        has no surface, both are those of the call start."""
+        t, held = float(sol.t[-1]), self._lid_side
+        self._lid_side *= (-1) ** sum(age > t for age, *_ in getattr(sol, 'lid_events', ()))
+        cover, remnant = self._lid_seed, getattr(self, '_lid_start_remnant', 0.0)
         try:
             self._dSdt_single(t, sol.y[:, -1])
-            return self._lid_weight_now()
-        except (ValueError, RuntimeError):
-            return held[1]
+            cover, remnant = self._lid_weight_now(), 0.0
+            if self._lid_active:
+                remnant = _balance.check_heat(self._lid_last, self._lid_hv)
+        except (ValueError, RuntimeError):  # no surface, or a refused lid without a remnant
+            pass
         finally:
-            self._lid_side, self._lid_seed = held
+            self._lid_side = held
+        return cover, remnant
 
     def _lid_weights_of(self, t_pts: npt.NDArray, y_pts: npt.NDArray) -> npt.NDArray:
         """Lid weight at each quadrature node, from the JAX batch callable when the factory
