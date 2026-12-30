@@ -13,7 +13,7 @@ from scipy.optimize import brentq
 from aragog import lid_balance
 from aragog import surface_lid as sl
 from aragog.lid_balance import LidFluxError
-from aragog.solver.entropy_solver import _mantle_mass_fraction
+from aragog.solver.entropy_solver import LostLidError, _mantle_mass_fraction
 from aragog.solver.entropy_state import MLTDiffusivityError
 from tests.conftest import entropy_eos_copy
 from tests.test_entropy_solver_bc_dispatch_smoke import EOS_DIR, needs_eos
@@ -754,19 +754,43 @@ def test_structure_update_reports_only_a_surface_that_a_call_accepts(
     assert np.isnan(s.lid_structure_change).all()
     assert words in caplog.text
     s.set_initial_entropy(s._solution.y[: s._n_stag, -1])
-    with pytest.raises((RuntimeError, ValueError), match=words):
+    with pytest.raises(RuntimeError, match=words):
         s.solve()
 
 
 @pytest.mark.smoke
 @needs_eos
-def test_structure_update_with_other_cells_reports_no_change(column, caplog):
-    """Another number of cells starts a new lid, so the update has no lid to compare."""
+@pytest.mark.parametrize('refused', [False, True])
+def test_structure_update_with_other_cells_reports_no_change(column, caplog, refused):
+    """Another number of cells starts a new lid, so the update has no lid to compare, also after a
+    lid that the old structure refuses."""
     s = _solved(column)
+    if refused:
+        s._solution.y[-1, -1] = 1.0e13
     s.parameters.mesh.number_of_nodes += 2
     s.reset()
     assert s.lid_structure_change == (0.0, 0.0)
-    assert 'no surface at' not in caplog.text
+    assert ('no surface at' in caplog.text) is refused
+
+
+@pytest.mark.smoke
+@pytest.mark.physics_invariant
+@needs_eos
+def test_structure_update_refuses_a_remnant_that_the_next_call_refuses(column, monkeypatch):
+    """The heat of a remnant that would change the top cell by more than 5 K ends the next call at
+    its start. The report of the structure update then has no surface to give."""
+    from aragog.solver import lid_remnant
+
+    s = _solved(column)
+    monkeypatch.setattr(lid_balance, 'check_heat', lambda ev, hv: 1.0e6)
+    s.reset()
+    assert s.lid_structure_change == (0.0, 0.0)
+    monkeypatch.setattr(lid_remnant, 'LOST_LID_KELVIN', 1.0e-9)
+    s.reset()
+    assert np.isnan(s.lid_structure_change).all()
+    s.set_initial_entropy(s._solution.y[: s._n_stag, -1])
+    with pytest.raises(LostLidError):
+        s.solve()
 
 
 @pytest.mark.smoke

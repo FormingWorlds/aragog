@@ -16,10 +16,13 @@ from __future__ import annotations
 
 import re
 import tracemalloc
+from itertools import groupby
 from types import SimpleNamespace
 
 import numpy as np
 import pytest
+from hypothesis import example, given, settings
+from hypothesis import strategies as hs
 from scipy.optimize import OptimizeResult
 
 from aragog.solver import energy_stream as st
@@ -703,47 +706,53 @@ def test_the_largest_lid_weight_of_a_later_chunk_is_kept(monkeypatch, chunk):
     assert sol.lid_cap_excess == pytest.approx(100.0 / cap - 1.0, rel=1e-12)
 
 
-def _remnant_solver(heat, cover, seed):
-    """A lid solver with ``heat`` [J/m²] outside the profile and a ``cover`` at each node of
-    ``_lid_nodes``, a surface of 2 m², a top cell of 6e8 kg with 1200 J/kg/K and a surface power
-    of -3 W."""
-    t, y = _lid_nodes()
+def _remnant_solver(heat, cover=None, saved=0.0, cp=1200.0, nodes=slice(None)):
+    """A lid solver with ``heat`` [J/m²] outside the profile, a ``cover`` and the heat capacity
+    ``cp`` [J/kg/K] of the top cell at each node of ``_lid_nodes``, a surface of 2 m², a top cell
+    of 6e8 kg and a surface power of -3 W. The call has the states ``nodes`` and goes on from a
+    remnant of ``saved`` [J/m²]."""
+    n = len(heat)
+    t, y = _lid_nodes(n)
+    y[1] += np.arange(n)  # the entropy of the top cell names the node
+    cover, cp = (np.broadcast_to(0.0 if x is None else x, n) for x in (cover, cp))
     s = _lid_batch_solver(weights=lambda tc, yc: cover[np.searchsorted(t, tc)])
-    s._lid_seed = seed
+    s._lid_start_remnant = saved
     s._lid_area, s._mass_flat, s._P_stag_flat = 2.0, np.array([1.0, 6.0e8]), np.zeros(2)
-    s.entropy_eos = SimpleNamespace(heat_capacity=lambda P, S: 1200.0)
+    s.entropy_eos = SimpleNamespace(
+        heat_capacity=lambda P, S: cp[np.rint(np.asarray(S) - 3000.0).astype(int)]
+    )
     s._lid_last = SimpleNamespace(
         delta=9.0,
-        S_f=3000.0,
         surf=SimpleNamespace(T_s=1490.0),
         rates=SimpleNamespace(F_top=7.5),
     )
+    s._dSdt_single = lambda tc, yc: setattr(s._lid_last, 'S_f', yc[1])
     s._step_powers_batch = lambda tc, yc: np.c_[
         np.full((tc.size, 1), -3.0),
         np.zeros((tc.size, 6)),
         -heat[np.searchsorted(t, tc)],
     ]
-    s._solution = OptimizeResult(t=t, y=y)
+    s._solution = OptimizeResult(t=t[nodes], y=y[:, nodes])
     return s
 
 
 @pytest.mark.parametrize('chunk', [4, 2048])
 def test_the_ledger_counts_a_remnant_across_chunks(monkeypatch, chunk, caplog):
     """Nodes 2 to 5 and the last one lie outside the family of heat profiles: the ledger keeps
-    their number, their time by the trapezoidal rule and the largest heat outside the profile
-    [J/m²]. They are 2 remnants, each counted once with its largest heat."""
+    their number, their time by the trapezoidal rule and the heat [J/m²] of the remnant at the end.
+    They are 2 remnants, each counted once with its largest heat."""
     monkeypatch.setattr(st, 'CHUNK', chunk)
     heat = np.zeros(80)
     heat[[2, 3, 4, 5, -1]] = 2.0e8, 5.0e8, 8.0e8, 2.0e8, 3.0e8
-    s = _remnant_solver(heat, np.zeros(80), 0.0)
+    s = _remnant_solver(heat)
     s._compute_step_energy_integrals()
     sol = s._solution
     assert sol.lid_remnant_nodes == 5
     assert sol.lid_remnant_time == pytest.approx(4.5 / 79.0, rel=1e-12)
-    assert sol.lid_remnant_heat == pytest.approx(8.0e8, rel=1e-12)
+    assert sol.lid_remnant_heat == pytest.approx(3.0e8, rel=1e-12)
     assert '5 accepted states' in caplog.text
     assert sol.lid_lost == 2 and sol.lid_lost_heat == pytest.approx(1.1e9, rel=1e-12)
-    s = _remnant_solver(np.zeros(80), np.zeros(80), 0.0)  # every lid holds its heat
+    s = _remnant_solver(np.zeros(80))  # every lid holds its heat
     s._compute_step_energy_integrals()
     sol = s._solution
     assert (sol.lid_remnant_nodes, sol.lid_remnant_time, sol.lid_remnant_heat) == (0, 0, 0)
@@ -752,14 +761,14 @@ def test_the_ledger_counts_a_remnant_across_chunks(monkeypatch, chunk, caplog):
 
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('chunk', [4, 2048])
-@pytest.mark.parametrize('scale', [0.999, 1.001])
-@pytest.mark.parametrize('seed', [0.8, 0.0])
+@pytest.mark.parametrize('scale', [1.0, 1.0 + 1.0e-14])
+@pytest.mark.parametrize('saved', [0.0, 1.0e9])
 def test_the_largest_heat_of_a_remnant_moves_the_top_cell_by_at_most_5_kelvin(
-    monkeypatch, chunk, scale, seed, caplog
+    monkeypatch, chunk, scale, saved, caplog
 ):
     """Remnants begin at nodes 0, 20 and 44, the last two after a cover of 0.4 and 0.6. The last
     one grows until node 61, in a later chunk, where its heat [J/m²] is ``scale`` times 5 K of
-    the top cell. The first one goes on from the call before where the saved cover is 0. The
+    the top cell. The first one goes on from the call before where that call saved its heat. The
     error has its own class, so that a caller can stop a run at it."""
     monkeypatch.setattr(st, 'CHUNK', chunk)
     t, _ = _lid_nodes()
@@ -769,22 +778,74 @@ def test_the_largest_heat_of_a_remnant_moves_the_top_cell_by_at_most_5_kelvin(
     heat[61] = limit
     w = np.where(t < t[44], 0.6, 0.0)
     w[0], w[17:20], w[20:22] = 0.0, 0.4, 0.0
-    s = _remnant_solver(heat, w, seed)
+    s = _remnant_solver(heat, w, saved)
     monkeypatch.setattr(st.EnergyQuadrature, '_check_lid_energy', lambda *args: None)
     if scale > 1.0:
-        words = r'9 m .*1\.80\d*e\+12 J/m.* 5\.0\d* K .*10000 m.*1490 K.*7\.5 W/m'
+        words = r'9 m .*1\.8e\+12 J/m.* 5 K .*10000 m.*1490 K.*7\.5 W/m'
         with pytest.raises(es.LostLidError, match=words):
             s._compute_step_energy_integrals()
         return
     s._compute_step_energy_integrals()
     sol = s._solution
-    first = seed > 0.0
+    first = saved == 0.0
     assert sol.lid_lost == 2 + first
     assert sol.lid_lost_heat == pytest.approx(first * 1.0e9 + 2.0e9 + limit, rel=1.0e-12)
+    assert sol.lid_remnant_heat == limit
     share = limit * 2.0 / (3.0 * st.SECS_PER_YEAR)
     assert f'{share:.3g} of the heat lost in the call' in caplog.text
     for age, cover in ((t[20], '0.4'), (t[44], '0.6')):
         assert f'is lost at t={age:.6e} yr, after a cover of {cover}:' in caplog.text
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('chunk', [1, 2, 2048])
+@pytest.mark.parametrize('kelvin', [(4.9, 5.1), (5.1, 4.9), (4.9, 4.9)])
+def test_every_state_of_a_remnant_moves_the_top_cell_by_at_most_5_kelvin(
+    monkeypatch, chunk, kelvin
+):
+    """A top cell that freezes takes 1000 in place of 1400 J/kg/K. The same remnant then changes
+    its temperature more, with less heat outside the profile. The call ends at the state above
+    5 K in both orders and for every division of the states into chunks."""
+    monkeypatch.setattr(st, 'CHUNK', chunk)
+    heat, cp = np.zeros(80), np.full(80, 1400.0)
+    cp[[20, 21]] = [1000.0 if k > 5.0 else 1400.0 for k in kelvin]
+    heat[[20, 21]] = np.multiply(kelvin, 3.0e8 * cp[[20, 21]])
+    assert max(kelvin) < 5.0 or heat[20 + np.argmax(kelvin)] < 0.75 * heat.max()
+    s = _remnant_solver(heat, cp=cp)
+    if max(kelvin) > 5.0:
+        with pytest.raises(es.LostLidError, match=r'5\.1 K of the top cell'):
+            s._compute_step_energy_integrals()
+        return
+    s._compute_step_energy_integrals()
+    assert s._solution.lid_lost == 1
+
+
+@pytest.mark.physics_invariant
+@settings(max_examples=60, deadline=None)
+@example(heat=[0.0, 1.0e10, 3.0e10, 2.0e10, 5.0e10, 0.0, 4.0e10, 4.5e10], split=3)
+@example(heat=[0.0, 1.0e10, 3.0e10, 2.0e10, 5.0e10, 0.0, 4.0e10, 4.5e10], split=5)
+@given(
+    heat=hs.lists(hs.just(0.0) | hs.floats(1.0, 1.0e11), min_size=3, max_size=12),
+    split=hs.integers(1, 10),
+)
+def test_the_heat_of_the_remnants_does_not_depend_on_the_number_of_calls(heat, split):
+    """The sum of the call takes the largest heat of each remnant once: a path in 2 calls, where
+    the second one starts from the last state of the first one, gives the sum of 1 call."""
+    heat, split = np.array([0.0, *heat]), min(split, len(heat) - 1)
+    largest = [max(run) for on, run in groupby(heat, bool) if on]
+    calls = []
+    for nodes in (slice(None), slice(0, split + 1), slice(split, None)):
+        second = len(calls) == 2
+        s = _remnant_solver(
+            heat, saved=calls[1].lid_remnant_heat if second else 0.0, nodes=nodes
+        )
+        s._compute_step_energy_integrals()
+        calls.append(s._solution)
+    one, first, last = calls
+    assert one.lid_lost == first.lid_lost + last.lid_lost == len(largest)
+    assert one.lid_lost_heat == pytest.approx(sum(largest), rel=1.0e-12)
+    both = first.lid_lost_heat + last.lid_lost_heat
+    assert both == pytest.approx(sum(largest), rel=1.0e-12)
 
 
 @pytest.mark.parametrize('chunk', [4, 2048])

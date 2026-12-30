@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import math
 
 import numpy as np
@@ -703,12 +704,21 @@ def test_the_heat_of_a_thick_lid_does_not_slow_the_newton_solve():
     )
     s.parameters.energy.solver_method = 'cvode'
     s.parameters.energy.use_jax_jacobian = True
-    built = []
+    used = []
 
     def factory(scales, mode):
-        """The JAX right-hand side and Jacobian; note that the solver asked for them."""
-        built.append(mode)
-        return _factory_rhs(s, s.jax_lid_params())[:2]
+        """The JAX right-hand side and Jacobian; each call adds its name to ``used``."""
+
+        def noted(name, fn):
+            @functools.wraps(fn)  # with the batch functions that the right-hand side carries
+            def call(*args, **kwargs):
+                used.append(name)
+                return fn(*args, **kwargs)
+
+            return call
+
+        rhs, jac = _factory_rhs(s, s.jax_lid_params())[:2]
+        return noted('rhs', rhs), noted('jac', jac)
 
     s.set_jax_cvode_factory(factory)
     s.set_initial_lid(depth, depth * s._lid_hv.profile_heat(0.0, T_s, base), cover=1.0)
@@ -717,7 +727,8 @@ def test_the_heat_of_a_thick_lid_does_not_slow_the_newton_solve():
     s.parameters.solver.rtol = s.parameters.solver.atol = 1.0e-8
     s.solve()
     assert s._solution.status == 0 and s._solution.lid_cover > 0.999
-    assert s._solution.cvode_nfe < 200 and built
+    assert used.count('rhs') == s._solution.cvode_nfe < 200
+    assert used.count('jac') > 0
 
 
 def _jax_cvode_lid_solver(end=1.0, heating=None):

@@ -7,7 +7,9 @@ import re
 import numpy as np
 import pytest
 
+from aragog import lid_balance
 from aragog import surface_lid as lid
+from aragog.lid_balance import LidFluxError
 from aragog.solver import entropy_solver as es
 from aragog.solver.entropy_solver import SECS_PER_YEAR
 from tests.conftest import entropy_eos_copy
@@ -138,20 +140,30 @@ def test_the_structure_report_reads_the_surface_of_the_saved_cover(monkeypatch):
 
 
 @needs_eos
-def test_a_start_without_a_stable_cover_is_refused(monkeypatch):
-    """The call stops before the first step and keeps the start state."""
-    from aragog.solver.lid_events import LidEvents
+@pytest.mark.parametrize('place', ['start', 'fold'])
+def test_a_surface_without_a_stable_cover_ends_the_call(monkeypatch, place):
+    """The call stops at its start, or at the fold where a closed lid finds no open cover, with the
+    error class of a refused lid. The start state stays, also for the next call."""
+    s = _ramp(monkeypatch, 'cvode', lambda u: 2 if place == 'start' else 1 + 2 * u)
+    s.set_initial_lid(*s._S0[-2:], cover=1.0)
+    first, prior = s._S0.copy(), getattr(s, '_solution', None)
+    found = lid_balance.held_surface
 
-    s = _ramp(monkeypatch, 'radau', lambda u: 2)
-    first = s._S0.copy()
-    found = LidEvents.surface
-    monkeypatch.setattr(
-        LidEvents, 'surface', lambda self, t, y: found(self, t, y)._replace(margin=0.0)
-    )
-    with pytest.raises(ValueError, match='No stable lid cover at the start of the call'):
-        s.solve()
+    def unstable(*args):
+        """No side is stable at the start, or the open side has no stable cover."""
+        surf, out = found(*args)
+        return surf, out if place == 'fold' and args[-1] > 0 else out._replace(margin=-1.0)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(lid_balance, 'held_surface', unstable)
+        with pytest.raises(LidFluxError, match='No stable lid cover'):
+            s.solve()
     np.testing.assert_array_equal(s._S0, first)
-    assert s._lid_side == 0
+    assert s._solution is prior and s._lid_side == 0
+    s.set_initial_lid(*first[-2:], cover=1.0)
+    s.solve()
+    assert s._solution.status == 0
+    assert len(s._solution.lid_events) == (place == 'fold')
 
 
 @needs_eos
@@ -454,53 +466,92 @@ def test_the_last_cover_without_the_open_part_reaches_the_next_call(monkeypatch)
     assert s._lid_start_cover == out.lid_weight
 
 
+def _failed_after(monkeypatch, s, kept):
+    """End the next call of ``s`` as failed, with the states up to the time ``kept`` [yr]."""
+    later = np.nextafter(kept, np.inf)
+    monkeypatch.setattr(s, '_eos_table_failure', lambda sol, guard: (later, 'cut by the test'))
+
+
 @needs_eos
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('method', ['cvode', 'radau'])
-def test_a_failed_call_keeps_the_cover_of_an_open_lid(monkeypatch, method):
-    """The next start after a failed call reads the cover of its last state, or without the open
-    part and its stream of states the cover of its start. An open lid that counted as closed there
-    would end the run with a lost lid that never existed."""
-    s = _ramp(monkeypatch, method, lambda u: 3.0)
-    s.solve()
-    first = s.get_state().lid_weight
-    assert 0.0 < first < 0.45
-    s.set_initial_entropy(s._solution.y[: s._n_stag, -1])
-    if method == 'cvode':
-        s._max_steps = 2
-    else:
+@pytest.mark.parametrize('open_part', [True, False])
+def test_a_failed_call_keeps_the_cover_of_its_last_state(monkeypatch, method, open_part):
+    """The cover falls through the call. A call that fails gives the cover of the last state that it
+    keeps, not the saved one and not the one of a state that it drops."""
+    s = _ramp(monkeypatch, method, lambda u: 0.8 + 0.4 * u)
+    if not open_part:
         bc = s.parameters.boundary_conditions
         for name in ('lid_flux', 'surface_slope', 'skin_conductance', 'lid_conductance'):
             setattr(bc, f'open_{name}', None)
-        run = es.solve_ivp
-
-        def failed(*args, **kwargs):
-            """Report a failure at the end of a complete integration."""
-            res = run(*args, **kwargs)
-            res.status = -1
-            return res
-
-        monkeypatch.setattr(es, 'solve_ivp', failed)
+        s.reset()
+    start = s._S0.copy()
+    s.set_initial_lid(*start[-2:], cover=1.0)
+    s.set_initial_entropy(start[:-2])
     s.solve()
-    assert s._solution.status < 0 and s.stop_early
-    s.set_initial_entropy(s._S0[: s._n_stag])
-    assert s._lid_start_cover == pytest.approx(first, rel=1.0e-2)
-    assert s._solution.lid_cover == s._lid_start_cover
+    last = s._solution.lid_cover
+    _failed_after(monkeypatch, s, 0.5 * DURATION)
+    s.set_initial_lid(*start[-2:], cover=1.0)
+    s.set_initial_entropy(start[:-2])
+    s.solve()
+    failed = s._solution
+    assert failed.status < 0 and failed.t[-1] <= 0.5 * DURATION
+    state = failed.y[:, -1]
+    s._lid_side, s._lid_seed = 0, 1.0
+    s._dSdt_single(failed.t[-1], state)
+    want = s._lid_weight_now()
+    assert failed.lid_cover == pytest.approx(want, rel=1.0e-9)
+    assert last < want - 1.0e-6 and want < 1.0 - 1.0e-6
+    s.set_initial_entropy(state[:-2])
+    assert s._lid_start_cover == failed.lid_cover
 
 
 @needs_eos
-@pytest.mark.parametrize('cover, lost', [(float('nan'), 1), (1.1e-3, 1), (0.9e-3, 0), (0.0, 0)])
-def test_a_remnant_of_the_call_before_is_not_counted_again(monkeypatch, cover, lost):
-    """A remnant has a cover up to 0.001. A larger or unknown cover before the call belongs to a
-    lid that is lost now, and a smaller one to a remnant that goes on."""
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('after', [False, True])
+def test_a_call_that_fails_at_a_fold_keeps_the_side_of_its_last_state(monkeypatch, after):
+    """A closed lid opens at a fold. The states before it have the closed cover and those behind
+    it the open one, also where both covers are stable at the same state."""
+    s = _ramp(monkeypatch, 'cvode', lambda u: 1 + 2 * u)
+    s.set_initial_lid(*s._S0[-2:], cover=1.0)
+    start = s._S0.copy()
+    s.solve()
+    ((age, closed, opened),) = s._solution.lid_events
+    assert closed > opened + 0.1
+    times = s._solution.t
+    kept = times[times > age].min() if after else times[times < age].max()
+    s.set_initial_lid(*start[-2:], cover=1.0)
+    s.set_initial_entropy(start[:-2])
+    _failed_after(monkeypatch, s, kept)
+    s.solve()
+    assert s._solution.status < 0 and s._solution.t[-1] == kept
+    assert s._solution.lid_cover == pytest.approx(opened if after else closed, abs=0.1)
+
+
+@needs_eos
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('saved, lost', [(0.0, 1), (0.5, 0), (1.0, 0), (2.0, 0)])
+def test_a_remnant_of_the_call_before_is_not_counted_again(monkeypatch, saved, lost):
+    """A remnant at the start with no heat saved is new. One that the last call or a restart
+    gives with its heat, here in units of the heat that it has, adds only what it gains."""
     s, heat, _ = _hot_call(monkeypatch, 4.0, 200.0)
-    s.set_initial_lid(*s._solution.y[-2:, -1], cover=1.0)
-    s.set_initial_entropy(s._solution.y[: s._n_stag, -1])
-    s._lid_start_cover = cover
+    state = s._solution.y[:, -1].copy()
+    s.set_initial_lid(*state[-2:], cover=1.0e-6, remnant=0.0)
+    s.set_initial_entropy(state[: s._n_stag])
+    s.solve()
+    full = s._solution.lid_remnant_heat
+    assert full == pytest.approx(heat, rel=0.02)
+    s.set_initial_lid(*state[-2:], cover=1.0e-6, remnant=saved * full)
+    s.set_initial_entropy(state[: s._n_stag])
     s.solve()
     sol = s._solution
-    assert (sol.lid_lost, sol.lid_lost_heat) == (lost, lost * sol.lid_remnant_heat)
-    assert sol.lid_remnant_heat == pytest.approx(heat, rel=0.02)
+    assert sol.lid_lost == lost
+    assert sol.lid_lost_heat == pytest.approx(max(1.0 - saved, 0.0) * full, abs=1e-9 * full)
+    assert sol.lid_remnant_heat == pytest.approx(max(saved, 1.0) * full, rel=1.0e-9)
+    s.set_initial_entropy(sol.y[: s._n_stag, -1])  # the next call reads it from the solution
+    s.solve()
+    assert (s._solution.lid_lost, s._solution.lid_cover <= 1.0e-3) == (0, True)
+    assert s._solution.lid_lost_heat <= 1.0e-9 * full
 
 
 @needs_eos
@@ -548,6 +599,22 @@ def test_a_call_of_length_zero_checks_the_heat_of_its_state(monkeypatch, caplog,
     assert out.lid_weight < 0.001 and out.lid_remnant_nodes == s._solution.t.size
     assert out.lid_weight_max == s._solution.lid_cover == out.lid_weight
     assert out.lid_remnant_time == 0.0 and 1.0e6 < out.lid_remnant_heat < 3.0e6
+
+
+@needs_eos
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('method', ['cvode', 'radau'])
+def test_a_call_of_length_zero_checks_the_range_of_the_heat_table(monkeypatch, method):
+    """A melt entropy outside the heat table of the lid has no heat: the call refuses the start
+    state without the solid rheology too, and it keeps the state."""
+    s = _ramp(monkeypatch, method, lambda u: 2)
+    s.parameters.solver.end_time = s.parameters.solver.start_time
+    first = s._S0.copy()
+    table = s._lid_S_range
+    monkeypatch.setattr(type(s), '_lid_S_range', (table[0], s._lid_S_sol))
+    with pytest.raises(RuntimeError, match='outside the lid heat table'):
+        s.solve()
+    np.testing.assert_array_equal(s._S0, first)
 
 
 @needs_eos
