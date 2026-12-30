@@ -23,7 +23,7 @@ class LidSupply(NamedTuple):
     Parameters
     ----------
     entropy : ndarray
-        Specific entropy from the solidus to the liquidus [J/kg/K].
+        Specific entropy from the solidus through the liquidus blend [J/kg/K].
     slope : ndarray
         Negative derivative of log dynamic viscosity with temperature [1/K].
     melt_flux : ndarray
@@ -66,13 +66,24 @@ def build_supply(solver, retention):
     pressure, eos = solver._lid_P, solver.entropy_eos
     phase = copy(solver.state.phase_staggered)
     gravity = abs(float(np.ravel(phase.gravitational_acceleration())[-1]))
-    fraction = np.linspace(0.0, 1.0, 16385)
-    entropy = solver._lid_S_sol + fraction * (solver._lid_S_liq - solver._lid_S_sol)
+    span = solver._lid_S_liq - solver._lid_S_sol
+    entropy = np.linspace(solver._lid_S_sol, solver._lid_S_liq, 16385)
+    # The phase blend reaches pure liquid within 20 tanh widths in double precision.
+    width = max(phase._matprop_smooth_width, 1.0 / 16384)
+    end = min(float(eos.S_max), solver._lid_S_liq + 20.0 * width * span)
+    if end > solver._lid_S_liq:
+        entropy = np.r_[entropy, np.linspace(solver._lid_S_liq, end, 4097)[1:]]
     phase.set_pressure(np.full_like(entropy, pressure))
     phase.set_entropy(entropy)
     phase.update()
     temperature = np.ravel(phase.temperature())
-    slope = -np.gradient(np.log(np.ravel(phase.viscosity())), temperature)
+    fraction = np.ravel(phase.melt_fraction())
+    viscosity = np.ravel(phase.viscosity())
+    # Both properties can be constant at an edge of the temperature table.
+    delta_t = np.gradient(temperature)
+    slope = np.divide(
+        -np.gradient(np.log(viscosity)), delta_t, out=np.zeros_like(delta_t), where=delta_t != 0
+    )
     heat = float(np.asarray(eos.latent_heat(pressure)).item())
     law = solver.state.separation_law(lid=True)
     peak = peak_melt_fraction(law, 1)
