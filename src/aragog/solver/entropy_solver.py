@@ -4655,16 +4655,9 @@ class EntropySolver:
                 g if self._lid_mush else 1.0,
                 k / self._lid_delta_on,
             )
+            start = self._lid_side, self._lid_seed, getattr(self, '_lid_start_remnant', 0.0)
             surf, surface = _balance.profile_surface(
-                law,
-                delta,
-                E,
-                T_b,
-                k,
-                self._lid_hv,
-                self._lid_side,
-                self._lid_seed,
-                getattr(self, '_lid_start_remnant', 0.0),
+                law, delta, E, T_b, k, self._lid_hv, *start
             )
             w = surface.w
         elif self._outer_bc_kind == 4:
