@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
+import numpy as np
 import pytest
 
 from aragog import surface_lid as sl
 from aragog.lid_balance import SurfaceLaw, profile_surface
+from tests.test_entropy_solver_bc_dispatch_smoke import needs_eos
 
 BASE, K = 1515.0, 4.0  # lid base temperature [K], conductivity [W/m/K]
 DEPTH = 130.0  # lid thickness [m]
@@ -64,3 +68,69 @@ def test_only_the_closed_surface_holds_the_heat(scale, seed):
     assert out.side == 1 and out.margin > 0.0
     assert out.w > 0.999
     assert _solve(scale * HEAT, 0.0, side=-1)[0].clipped == -1
+
+
+def _evaluation(heat, seed, side=0):
+    """The accepted lid evaluation with this heat, as the solver hands it to the check."""
+    surf, out, _ = _solve(heat, seed, side)
+    return SimpleNamespace(
+        delta=DEPTH,
+        E=DEPTH * heat,
+        T_b=BASE,
+        surf=surf,
+        surface=out,
+        rates=SimpleNamespace(w=out.w),
+    )
+
+
+@pytest.mark.physics_invariant
+def test_check_refuses_a_profile_without_the_stored_heat():
+    """The error names the state and the size of the miss."""
+    from aragog.lid_balance import HEAT_RTOL, check_heat
+
+    ev = _evaluation(HEAT, 0.0)
+    check_heat(ev, HV)
+    ev.E *= 1.0 + 0.5 * HEAT_RTOL
+    check_heat(ev, HV)
+    ev.E *= 1.0 + HEAT_RTOL
+    with pytest.raises(RuntimeError, match=r'heat .*1\.5e-06.*thickness 130 m'):
+        check_heat(ev, HV)
+    with pytest.raises(RuntimeError, match='misses the stored heat'):
+        check_heat(_evaluation(HEAT, 1.0, side=1), HV)  # held far beyond the end of its branch
+    ev.E = np.nan
+    with pytest.raises(RuntimeError, match='misses the stored heat'):
+        check_heat(ev, HV)
+    ev.surface = None  # a prescribed surface has its own limits
+    check_heat(ev, HV)
+
+
+@pytest.mark.physics_invariant
+@needs_eos
+@pytest.mark.parametrize('drift', [0.0, 3.0e-6, -0.2, np.nan])
+def test_compiled_ledger_refuses_a_profile_without_the_stored_heat(monkeypatch, drift):
+    """Shift the solved shape and read the miss from the ledger of the accepted nodes."""
+    jax = pytest.importorskip('jax')
+    from aragog.jax import surface_lid as jl
+    from tests import test_lid_balance as balance
+
+    s, y = balance._at_cover(balance.column.__wrapped__(), 0.4, 0.04)
+    s._dSdt_single(0.0, y)
+    args = balance._top_args(s, y)
+    original = jl._balance_surface
+
+    def perturb(*values):
+        """Return another profile than the one that holds the heat."""
+        surf, *rest = original(*values)
+        return (*surf[:3], surf[3] + drift, *surf[4:]), *rest
+
+    monkeypatch.setattr(jl, '_balance_surface', perturb)
+    fault = float(jax.jit(lambda *v: jl.lid_top(*v, check=True))(*args)[5][2])
+    d, E, base = y[-2], y[-1], args[7]
+    if drift == 0.0:
+        assert fault == 0.0
+    elif np.isnan(drift):
+        assert not np.isfinite(fault)
+    else:
+        surf = s._lid_last.surf
+        got = s._lid_hv.profile_heat(surf.s + drift, surf.profile_top, base)
+        assert fault == pytest.approx(abs(got / (E / d) - 1.0), rel=1.0e-5)
