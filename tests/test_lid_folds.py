@@ -428,19 +428,35 @@ def test_the_last_cover_without_the_open_part_reaches_the_next_call(monkeypatch)
 
 @needs_eos
 @pytest.mark.physics_invariant
-def test_a_failed_call_keeps_the_cover_of_an_open_lid(monkeypatch):
-    """The next start after a failed call reads the cover of its last state. An open lid that
-    counted as closed there would end the run with a lost lid that never existed."""
-    s = _ramp(monkeypatch, 'cvode', lambda u: 3.0)
+@pytest.mark.parametrize('method', ['cvode', 'radau'])
+def test_a_failed_call_keeps_the_cover_of_an_open_lid(monkeypatch, method):
+    """The next start after a failed call reads the cover of its last state, or without the open
+    part and its stream of states the cover of its start. An open lid that counted as closed there
+    would end the run with a lost lid that never existed."""
+    s = _ramp(monkeypatch, method, lambda u: 3.0)
     s.solve()
     first = s.get_state().lid_weight
-    assert 0.0 <= first < 0.45
+    assert 0.0 < first < 0.45
     s.set_initial_entropy(s._solution.y[: s._n_stag, -1])
-    s._max_steps = 2
+    if method == 'cvode':
+        s._max_steps = 2
+    else:
+        bc = s.parameters.boundary_conditions
+        for name in ('lid_flux', 'surface_slope', 'skin_conductance', 'lid_conductance'):
+            setattr(bc, f'open_{name}', None)
+        run = es.solve_ivp
+
+        def failed(*args, **kwargs):
+            """Report a failure at the end of a complete integration."""
+            res = run(*args, **kwargs)
+            res.status = -1
+            return res
+
+        monkeypatch.setattr(es, 'solve_ivp', failed)
     s.solve()
     assert s._solution.status < 0 and s.stop_early
     s.set_initial_entropy(s._S0[: s._n_stag])
-    assert s._lid_start_cover == pytest.approx(first, abs=0.05)
+    assert s._lid_start_cover == pytest.approx(first, rel=1.0e-2)
     assert s._solution.lid_cover == s._lid_start_cover
 
 
