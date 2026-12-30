@@ -341,6 +341,93 @@ def test_the_column_keeps_its_heat_from_the_opening_until_the_remnant_is_gone(mo
     assert (sol.lid_lost, sol.lid_remnant_heat) == (1, 0.0)  # the remnant is gone
 
 
+def _remnant_beside_a_closed_lid(monkeypatch, method='cvode'):
+    """A column whose cold lid of 10 m opens at 0.4 percent of 1 yr. The supply then falls to 5 F,
+    where the remnant and a closed lid with the same heat are both stable, and has a second peak at
+    0.9 yr."""
+    peaks = 0.05, 0.9
+
+    def supply(x):
+        """Basal flux in units of F at the time x [yr]."""
+        return 5.0 + 1495.0 * max(0.0, *(1.0 - abs(x - peak) / 0.05 for peak in peaks))
+
+    s = _ramp(monkeypatch, method, supply, 10.0, 1.0)
+    base = s._lid_T_sol
+    cold = 10.0 * s._lid_hv.profile_heat(0.0, base - F * 10.0 / 4.0, base)
+    s.set_initial_lid(10.0, cold, cover=1.0)
+    return s
+
+
+@needs_eos
+@pytest.mark.physics_invariant
+def test_the_number_of_calls_does_not_change_a_remnant_beside_a_closed_lid(monkeypatch):
+    """The lid opens once in 1 yr, in 1 call, in 2 calls and in 4 calls with a restart before each.
+    The start of a call does not close the remnant, so no call opens the lid and counts its cold
+    heat again."""
+    runs = []
+    for calls in (1, 2, 4):
+        s = _remnant_beside_a_closed_lid(monkeypatch)
+        ages, folds, lost = np.linspace(0.0, 1.0, calls + 1), 0, 0.0
+        for start, end in zip(ages[:-1], ages[1:], strict=True):
+            s.parameters.solver.start_time, s.parameters.solver.end_time = start, end
+            if start:
+                y = s._solution.y[:, -1].copy()
+                if calls == 4:
+                    out = s.get_state()
+                    s._solution = None
+                    s.set_initial_lid(
+                        *y[-2:], cover=out.lid_weight, remnant=out.lid_remnant_heat
+                    )
+                s.set_initial_entropy(y[: s._n_stag])
+            s.solve()
+            sol = s._solution
+            folds, lost = folds + len(sol.lid_events), lost + sol.lid_lost_heat
+            assert sol.lid_cover < 1.0e-3 and sol.lid_remnant_heat > 1.0e7
+        runs.append((folds, lost, sol.y[-2, -1]))
+    assert [run[0] for run in runs] == [1, 1, 1]
+    np.testing.assert_allclose([run[1] for run in runs], runs[0][1], rtol=1.0e-3)
+    np.testing.assert_allclose([run[2] for run in runs], runs[0][2], rtol=1.0e-2)
+
+
+@needs_eos
+@pytest.mark.physics_invariant
+def test_the_structure_report_reads_the_surface_of_a_remnant(monkeypatch):
+    """An update to the same structure keeps the warm surface of the open melt above a remnant,
+    not the colder one of a closed lid with the same heat."""
+    s = _remnant_beside_a_closed_lid(monkeypatch)
+    s.parameters.solver.end_time = 0.5
+    s.solve()
+    end = s._solution
+    assert end.lid_cover < 1.0e-3 and end.lid_remnant_heat > 1.0e7
+    s._lid_side = -1
+    s._dSdt_single(end.t[-1], end.y[:, -1])
+    surface = s._lid_last.surf.T_s
+    assert s._lid_surface_state()[1] == pytest.approx(surface, abs=1.0e-9)
+    s._lid_side = 1
+    s._dSdt_single(end.t[-1], end.y[:, -1])
+    assert s._lid_last.surface.margin > 0.0 and s._lid_last.surf.T_s < surface - 1.0
+
+
+@needs_eos
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('method', ['cvode', 'radau'])
+def test_a_failed_call_hands_its_remnant_to_the_next_call(monkeypatch, method):
+    """A call opens a lid and then fails. The state that it keeps is the remnant with its heat, and
+    the next call goes on from it."""
+    s = _remnant_beside_a_closed_lid(monkeypatch, method)
+    _failed_after(monkeypatch, s, 0.5)
+    s.solve()
+    failed = s._solution
+    assert failed.status < 0 and 0.1 < failed.t[-1] <= 0.5 and len(failed.lid_events) == 1
+    assert failed.lid_cover < 1.0e-3 and failed.lid_remnant_heat > 1.0e7
+    monkeypatch.delattr(s, '_eos_table_failure')
+    s.parameters.solver.start_time, s.parameters.solver.end_time = 0.5, 0.500001
+    s.set_initial_entropy(failed.y[: s._n_stag, -1])
+    s.solve()
+    assert s._solution.lid_events == () and s._solution.lid_cover < 1.0e-3
+    assert s._solution.lid_lost == 0
+
+
 def _hot_call(monkeypatch, depth, colder):
     """A call that starts with a closed lid and gets a basal flux of 3e4 W/m².
 
