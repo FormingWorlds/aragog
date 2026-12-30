@@ -936,6 +936,15 @@ class EnergyQuadrature:
                 ),
             )
 
+        if s._lid_supply is not None and 'lid_stop_with_melt' not in s._warned:
+            # The batch powers do not include the direction of the front at the upper limit.
+            near = d > cap - _lid.LID_CAP_WIDTH * s._lid_h_top
+            for k in np.flatnonzero(near & (S_f > s._lid_S_sol)):
+                s._dSdt_single(float(t[k]), y[:, k])
+                if s._lid_stop_with_melt(s._lid_last):
+                    s._check_lid_step(self.lid_lo, n0 + k, float(t[k]))
+                    break
+
     def _sum(self, t, change, P, c_eff) -> None:
         s = self.s
         d_core = None

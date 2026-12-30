@@ -438,13 +438,17 @@ class EntropyState:
         self._dS_phase_stag = np.where(below_floor, 1.0, dS_raw_stag)
         self._P_stag_cached_id = id(pressure_obj)
 
-    def separation_law(self, eta_solid: npt.NDArray | None = None) -> Callable:
+    def separation_law(
+        self, eta_solid: npt.NDArray | None = None, *, lid: bool = False
+    ) -> Callable:
         """Flux law of gravitational separation at the pressures of the interior faces.
 
         Parameters
         ----------
         eta_solid : ndarray, shape (n_faces,), optional
             Viscosity of the solid in the drag viscosity [Pa s]; the configured one if None.
+        lid : bool
+            Evaluate one face at the pressure and gravity of the top cell.
 
         Returns
         -------
@@ -458,6 +462,12 @@ class EntropyState:
         phase._g = np.broadcast_to(np.ravel(phase._g), self._mass_flux.shape)[1:-1]
         pressure = np.ravel(self.phase_basic.pressure)[1:-1]
         solidus, liquidus = self._S_sol_basic[1:-1], self._S_liq_basic[1:-1]
+        if lid:
+            top = self.phase_staggered
+            pressure = np.ravel(top.pressure)[-1:]
+            phase._g = np.ravel(top.gravitational_acceleration())[-1:]
+            solidus = phase._eos.solidus_entropy(pressure)
+            liquidus = phase._eos.liquidus_entropy(pressure)
         solid = phase._visc_solid if eta_solid is None else eta_solid
         width = phase._matprop_smooth_width or 1.0e-2
 

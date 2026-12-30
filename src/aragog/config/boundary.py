@@ -43,6 +43,22 @@ def _is_real(value) -> bool:
     return isinstance(value, numbers.Real) and not isinstance(value, bool)
 
 
+def check_lid_supply(enabled, retention, mush) -> None:
+    """Check the lid supply switch and the fraction of crystals retained on the lid.
+
+    Raises
+    ------
+    ValueError
+        For a non-Boolean switch, a fraction outside [0, 1] or a missing mush base.
+    """
+    if not isinstance(enabled, bool):
+        raise ValueError(f'lid_base_supply must be true or false, got {enabled!r}')
+    if not _is_real(retention) or not 0 <= retention <= 1:
+        raise ValueError(f'lid_crystal_retention must be a number in [0, 1], got {retention!r}')
+    if enabled and not mush:
+        raise ValueError('lid_base_supply needs lid_mush_base = true')
+
+
 def check_lid_mush_base(lid_mush_base, subgrid_lid) -> None:
     """Refuse a ``lid_mush_base`` that is not a bool, or that is on without the lid.
 
@@ -365,8 +381,13 @@ class BoundaryConfig:
         With the solid rheology on: the lid base lies at the solidus, the mush gives the lid
         the floor flux plus the boundary-layer flux, and the lid stays as the skin of the top
         cell (at most 0.8 of it) while the cells below it freeze: these conduct to the
-        crystallisation front. It needs ``kappah_floor > 0`` and the entropy EOS tables. Off by
-        default.
+        crystallisation front. It needs the entropy EOS tables and, unless the supply law
+        is on, ``kappah_floor > 0``. Off by default.
+    lid_base_supply : bool
+        Use conduction along the solidus, convection and the supply of rising melt.
+        Requires ``lid_mush_base``, gravitational separation and melt viscosity for drag.
+    lid_crystal_retention : float
+        Fraction in [0, 1] of the crystals that stay on the lid. The default is 1.
     lid_surface_flux_cap : float or None
         With the held lid surface (``surface_temperature`` below): the largest surface flux of the lid [W/m^2], the flux
         that the atmosphere gave the lid at that surface; the caller sets it between calls.
@@ -414,6 +435,8 @@ class BoundaryConfig:
     lid_handover_cells: int = 3
     lid_ra_crit: float = 450.0
     lid_mush_base: bool = False
+    lid_base_supply: bool = False
+    lid_crystal_retention: float = 1.0
     lid_surface_flux_cap: float | None = None
     lid_surface_flux_slope: float | None = None
     surface_temperature: float | None = None
@@ -426,6 +449,7 @@ class BoundaryConfig:
         check_core_bc(self.core_bc, self.inner_boundary_condition, self.core_module_params)
         check_surface_temperature(self.surface_temperature)
         check_lid_mush_base(self.lid_mush_base, self.subgrid_lid)
+        check_lid_supply(self.lid_base_supply, self.lid_crystal_retention, self.lid_mush_base)
         check_lid_surface(
             self.outer_boundary_condition,
             self.lid_mush_base,
