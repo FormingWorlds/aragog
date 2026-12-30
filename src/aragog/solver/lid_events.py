@@ -136,7 +136,7 @@ class LidEvents:
                 nodes.close()
                 break
             parts.append(res)
-        if self.stopped and start - first <= 1e-12 * abs(first):
+        if self.stopped and start - first < 100.0 * np.spacing(abs(first)):
             raise LidFluxError('The lid surface leaves its range without a step in time')
         if parts:
             _join(parts, res)
