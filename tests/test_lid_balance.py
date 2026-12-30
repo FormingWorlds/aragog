@@ -698,6 +698,27 @@ def test_structure_update_reports_a_change_of_the_flux_alone(column, monkeypatch
 @pytest.mark.smoke
 @pytest.mark.physics_invariant
 @needs_eos
+def test_structure_update_reports_the_entropy_on_the_new_mesh(column, monkeypatch):
+    """The report takes the entropy profile that the next call starts from."""
+    s, y = _column(column, 0.5, 0.04)
+    s.parameters.solver.end_time = 1.0e-6
+    s.set_initial_lid(*y[-2:], cover=0.5)
+    s.set_initial_entropy(y[:-2])
+    s.solve()
+    flux = s._lid_surface_state()[2]
+    monkeypatch.setattr(s, '_remap_entropy_to_current_mesh', lambda S: S + 2.0)
+    warmer = s._lid_surface_state()[2]
+    s.set_initial_lid(*s._solution.y[-2:, -1], cover=s._solution.lid_cover)
+    s.set_initial_entropy(s._solution.y[:-2, -1])
+    s._lid_side, s._lid_seed = 0, s._solution.lid_cover
+    s._dSdt_single(0.0, s._S0)
+    assert warmer == pytest.approx(s._lid_last.rates.F_top, rel=1.0e-12)
+    assert warmer - flux > 1.0e-8 * abs(flux)
+
+
+@pytest.mark.smoke
+@pytest.mark.physics_invariant
+@needs_eos
 def test_structure_update_reports_the_lid_cut_to_a_narrower_cell(column, caplog):
     """A lid above the growth stop of the new cell is reported as the next call starts it, and a
     surface that is not finite gives a warning."""
