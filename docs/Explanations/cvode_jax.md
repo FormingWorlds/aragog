@@ -63,12 +63,14 @@ If Aragog cannot import `sundials4py`, the entropy solver uses SciPy `BDF` for a
 Without an analytic Jacobian, CVODE uses finite differences. The cost depends on the matrix:
 
 - **Banded.** The `quasi_steady` core couples only cells that are at most 2 apart. CVODE perturbs several variables together and needs at most 5 evaluations of the right-hand side.
-- **Dense.** The other core boundary conditions, a sub-grid lid and a lid rheology need the full matrix. For $N$ state variables, CVODE perturbs one variable at a time and needs $N$ evaluations.
+- **Dense.** The other core boundary conditions, a sub-grid lid and the lid stress law of the solid rheology need the full matrix. For $N$ state variables, CVODE perturbs one variable at a time and needs $N$ evaluations.
 
 With a registered factory, JAX differentiates the rates, so there is no finite-difference step to choose.
-Without a sub-grid lid, a stratified core or the lid stress law, [3 to 7 forward products](jax_jacobian_factory.md#how-the-jacobian-is-built) give the matrix for any number of cells, and 1 more checks it.
-With the lid stress law in `core_module`, [14 forward and 7 reverse products](jax_jacobian_factory.md#the-lid-stress-law) give it.
-In the other cases JAX uses reverse differentiation.
+The cost again depends on the case:
+
+- **No sub-grid lid, no stratified core and no lid stress law.** [3 to 7 forward products](jax_jacobian_factory.md#how-the-jacobian-is-built) give the matrix for any number of cells, and 1 more checks it.
+- **The lid stress law** in `core_module` with `lid_base_mode = "rheological"`, without a sub-grid lid or a stratified core. [14 forward and 7 reverse products](jax_jacobian_factory.md#the-lid-stress-law) give the matrix, and 1 more forward product checks it.
+- **All other cases.** JAX uses reverse differentiation, with 1 product for each state variable.
 
 ## How the factory plumbing works
 

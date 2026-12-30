@@ -2,7 +2,9 @@
 
 How does Aragog give CVODE the derivatives of the rates that it integrates?
 JAX, a Python library that differentiates functions automatically, computes them from the same heat flux laws as the rates.
-Where each cell depends only on the cells next to it, 3 to 7 passes give the whole matrix for any number of cells, and 1 more pass checks it.
+One pass is the derivative of all rates along 1 direction.
+Where each rate depends only on cells at most 2 away, 3 to 7 passes give the whole matrix for any number of cells, and 1 more pass checks it.
+The [lid stress law](#the-lid-stress-law) needs 14 forward and 7 reverse passes, and [some options](#when-the-matrix-is-dense) need the dense matrix.
 
 CVODE, the integrator of the SUNDIALS library, advances the mantle state in time.
 At each implicit step it needs the rates of change of the state variables, also called the right-hand side (RHS).
@@ -51,7 +53,8 @@ These constants include the material properties, the EOS tables and the types of
 
 Most cells exchange heat through 2 faces and only their neighbours affect these fluxes.
 Aragog uses this property to compute several columns of the matrix at once: the grouped matrix.
-Where a rate can depend on many cells, Aragog computes the dense matrix by reverse differentiation (`jax.jacrev`).
+The [lid stress law](#the-lid-stress-law) couples every cell, but only through 7 numbers, so passes can still build the matrix.
+In the [other cases where a rate can depend on many cells](#when-the-matrix-is-dense), Aragog computes the dense matrix by reverse differentiation (`jax.jacrev`).
 Both methods write the same full matrix for CVODE.
 
 ### Columns that share a pass
@@ -88,17 +91,18 @@ The grouping allows for both cases.
 
 ### The lid stress law
 
-With the solid rheology and [`stress_closure_mode = "lid"`](solid_state_convection.md), the viscosity of each cell depends on the state of the whole convecting mantle.
-So every rate can depend on every cell, and the groups above do not work alone.
+A cold, stiff layer can form at the top of a solid mantle: the [stagnant lid](solid_state_convection.md#3-finding-the-stagnant-lid).
+With the solid rheology and [`stress_closure_mode = "lid"`](solid_state_convection.md#8-stress-closure-modes), the convection of the whole mantle below sets the stress on this lid and so its viscosity.
+Every rate can then depend on every cell, and the groups above do not work alone.
 
 The dependence has a simple form, though.
 The law first reduces the mantle to 7 numbers, and each face then uses only these numbers and the cells near it:
 
 | Number | Unit | Meaning |
 |---|---|---|
-| `theta` | 1 | Temperature drop from the convecting interior to the surface, divided by `dT_rh` |
+| `theta` | 1 | Temperature drop from the convecting interior to the surface in units of `dT_rh` |
 | `dT_rh` | K | Temperature drop that changes the viscosity by a factor $e$ |
-| `T_lid_iso` | K | Temperature at the base of the lid |
+| `T_lid_iso` | K | Temperature that marks the base of the lid |
 | `w_active` | 1 | Weight of the convection, from 0 (none) to 1 (active) |
 | `tau_d_lid` | Pa | Driving stress on the lid |
 | `tau_y_lid` | Pa | Yield stress at the base of the lid |
@@ -111,8 +115,8 @@ $$
 J = \left.\frac{\partial f}{\partial y}\right|_z + \frac{\partial f}{\partial z}\,\frac{\mathrm{d} z}{\mathrm{d} y}
 $$
 
-- **First term, with $z$ held.** Each rate depends on few cells again, so 7 grouped passes give it. A face also reads the temperature slope between the 2 faces beside it, so rate $i$ depends on cells $i-2$ to $i+2$. The rate of cell 1 also depends on the entropy gradient at the CMB.
-- **Second term.** For each number, 1 forward pass gives its effect on all rates, and 1 reverse pass gives its derivative by all states.
+- **First term, with $z$ held.** Each rate depends on few cells again, so 1 forward pass for each of 7 groups gives it. A face also reads the temperature slope between the 2 faces beside it, so rate $i$ depends on cells $i-2$ to $i+2$. The rate of cell 1 also depends on the entropy gradient at the CMB.
+- **Second term.** For each of the 7 numbers, 1 forward pass gives its effect on all rates. A reverse pass gives the derivative of 1 number by all states at once, so 7 of them complete this term.
 
 This makes 14 forward and 7 reverse passes for any number of cells.
 Aragog uses this form in `core_module` with `lid_base_mode = "rheological"`, the default.
@@ -134,7 +138,7 @@ For each rate, the difference must not exceed the larger of
 
 Over $4000$ years, an entry as large as the floor changes the product of the time step and the Jacobian by less than $1.3 \times 10^{-19}$.
 
-- **A finite difference above the limit** gives the dense matrix in this call and in all later calls of the same pair of functions. Aragog logs 1 warning with the row number.
+- **A difference above the limit**, if it is a finite number, gives the dense matrix in this call and in all later calls of the same pair of functions. Aragog logs 1 warning with the row number.
 - **A state, time or difference that is not finite** gives the dense matrix in this call only, without a warning.
 
 Round-off can pass the limit where the tables give 1 temperature for a range of entropies.
@@ -158,7 +162,7 @@ JAX compiles the reverse program only when a call needs it.
 
 **Where this is checked.** The [numerical tests](../Validation/numerics.md#the-jacobian-of-the-mantle-rates) compare both methods on the same entropy profiles.
 Other tests in `tests/test_cvode_jax_local.py` add a dependence on a distant cell to one rate. The dense matrix and the warning must then follow.
-The tests in `tests/test_cvode_jax_lid_stress.py` compare both methods with the lid stress law, and leave out each of the 7 numbers in turn.
+The [case with the lid stress law](../Validation/numerics.md#the-jacobian-with-the-lid-stress-law) does the same for its 2 terms, and other tests in `tests/test_cvode_jax_lid_stress.py` leave out each of the 7 numbers in turn.
 
 ## When the factory itself is the problem
 
@@ -170,7 +174,7 @@ That switch can change both the rates and their derivatives.
 1. Compare the NumPy and JAX rates at the same physical time and state.
 2. Scale the inputs: `t` is the time in years divided by `scales.t_ref`, and `y` is the state minus `scales.state_offset`, divided by `scales.state_scale`. Call `rhs(t, y, fy)` and then `jac(t, y, fy, J)`. Check that both return 0.
 3. Compare `J` with the dense matrix of the same scaled rates. The tests in `tests/test_cvode_jax_local.py` give examples.
-4. If they differ, look for a missing dependence in `_local_support`, or for a branch that has no derivative: a `tanh` switch that is too narrow, a `where` over a NaN, or a clip.
+4. If they differ, look for a missing dependence in `_local_support`, for a missing number in `LID_SHARED` with the lid stress law, or for a branch that has no derivative: a `tanh` switch that is too narrow, a `where` over a NaN, or a clip.
 
 See [CVODE and JAX](cvode_jax.md) for the solver options and [Heat transport](heat_transport.md) for the fluxes.
 

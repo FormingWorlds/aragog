@@ -9,7 +9,7 @@ The test then checks that the code matches that answer inside a stated numerical
 Known answers come from analytical limits, physical conservation laws, published benchmark studies, or independent second code paths.
 If these numerical methods are wrong, the mantle calculates incorrect temperatures, melt fractions, and boundary heat fluxes.
 Those errors then propagate directly into atmospheric outgassing, planet contraction, and orbital evolution in PROTEUS.
-The page has 7 groups of checks: the [Jacobian of the mantle rates](#the-jacobian-of-the-mantle-rates), the [local entropy limits](#local-entropy-limits) of the equation of state, the [solver and conservation tests](#test-categories), the [phase-boundary rate controller](#phase-boundary-rate-controller-verification), the [melt levels of the lowest cell](#times-of-the-melt-levels-of-the-lowest-cell), the [smooth switch of the mixing-length law](#the-switch-at-zero-entropy-gradient) at zero entropy gradient, and the [slopes in entropy on the solidus and the liquidus](#slopes-in-entropy-on-the-solidus-and-the-liquidus).
+The page has 8 groups of checks: the [Jacobian of the mantle rates](#the-jacobian-of-the-mantle-rates), the [Jacobian with the lid stress law](#the-jacobian-with-the-lid-stress-law), the [local entropy limits](#local-entropy-limits) of the equation of state, the [solver and conservation tests](#test-categories), the [phase-boundary rate controller](#phase-boundary-rate-controller-verification), the [melt levels of the lowest cell](#times-of-the-melt-levels-of-the-lowest-cell), the [smooth switch of the mixing-length law](#the-switch-at-zero-entropy-gradient) at zero entropy gradient, and the [slopes in entropy on the solidus and the liquidus](#slopes-in-entropy-on-the-solidus-and-the-liquidus).
 A case that opens with **Why this check exists.** also states what it tests, how we know the right answer, and why it matters.
 Its box "Test details" gives the reference, the tolerance, the test id, and the test command.
 
@@ -53,6 +53,42 @@ All filled symbols must lie on or to the left of the dashed line.
     - Tolerance: $10^{-12}$ of the largest absolute reference entry in each row. A zero row must match exactly.
     - Test id: `tests/test_cvode_jax_local.py::test_grouped_mantle_rates_against_reverse_mode`.
     - Command: `ARAGOG_TEST_EOS_DIR=... pytest tests/test_cvode_jax_local.py -m reference_pinned --validation-plots`.
+
+## The Jacobian with the lid stress law
+
+**Why this check exists.** With the [lid stress law](../Explanations/jax_jacobian_factory.md#the-lid-stress-law), 7 numbers of the lid tie every rate to the whole mantle.
+Aragog then builds the Jacobian from 2 terms: the effect of the cells near each rate and the effect of the 7 numbers.
+If a term misses a dependence, CVODE gets a wrong matrix.
+
+**What it tests.** The test compares this matrix with the dense matrix on a mesh of 80 cells with the `core_module` core boundary.
+Melt separates from the crystals and mixes with them, and the lid yields at a low stress.
+It uses the 6 entropy profiles of the case above and 2 profiles with a cold top:
+
+- `yielding`: a solid mantle that convects below a cold lid, and this lid yields.
+- `hot`: a lid on a partly molten mantle.
+
+**How we know the right answer.** Reverse differentiation of the same rates gives each matrix entry without the split into 2 terms.
+The test checks the split and the grouping. Both calculations share the same physical laws.
+
+**Why it matters.** A wrong derivative can slow the Newton iteration.
+With an evolving core and the lid stress law, every implicit step uses this matrix.
+
+![Maximum relative error of the Jacobian with the lid stress law for each entropy profile](../assets/validation/cvode_lid_stress_jacobian.svg#only-light)
+![Maximum relative error of the Jacobian with the lid stress law for each entropy profile](../assets/validation/cvode_lid_stress_jacobian_dark.svg#only-dark)
+
+**How to read the plot.** Each row of the plot represents one entropy profile.
+Filled symbols show the grouped matrix.
+Hollow symbols show the matrix without the effect of the 7 numbers.
+The horizontal axis gives the error as in the case above.
+All filled symbols must lie on or to the left of the dashed line.
+A hollow symbol far to the right shows that the 7 numbers matter for this profile.
+Where the solid does not convect they have almost no effect, and the hollow symbol moves to the left.
+
+??? info "Test details"
+    - Reference: the full reverse derivative of the nondimensional rates, computed with `jax.jacrev`.
+    - Tolerance: $10^{-9}$ of the largest absolute reference entry in each row. A zero row must match exactly.
+    - Test id: `tests/test_cvode_jax_lid_stress.py::test_lid_stress_jacobian_against_reverse_mode`.
+    - Command: `ARAGOG_TEST_EOS_DIR=... pytest tests/test_cvode_jax_lid_stress.py -m reference_pinned --validation-plots`.
 
 ## Local entropy limits
 

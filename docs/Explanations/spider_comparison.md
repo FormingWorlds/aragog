@@ -33,9 +33,7 @@ This page summarises the points of agreement and divergence and gives guidance o
 SPIDER's `main.c:86-95` registers `TSSUNDIALS` with a dense linear solver but does not register an analytic RHS Jacobian.
 The Newton iteration inside CVODE therefore builds the Jacobian by finite difference at every refresh, with cost $O(N)$ RHS evaluations per build for an $N$-cell mesh.
 With `use_jax_jacobian = true` and a registered factory (PROTEUS registers one for `backend = "jax"`), Aragog uses an analytic Jacobian that JAX derives from the same right-hand side.
-Without a sub-grid lid, a stratified core or the lid stress law, [3 to 7 forward products](jax_jacobian_factory.md#how-the-jacobian-is-built) give the matrix and 1 more checks it.
-With the lid stress law and an evolving core, [14 forward and 7 reverse products](jax_jacobian_factory.md#the-lid-stress-law) give it.
-In the other cases JAX differentiates the rates in reverse mode.
+Its cost depends on how many cells each rate depends on ([how the Jacobian is built](jax_jacobian_factory.md#how-the-jacobian-is-built)).
 
 Where this matters in practice is at the rheological transition.
 The mushy-band fluxes $j_\mathrm{grav}$, $F_\mathrm{mix}$, and the smoothing weight $\mathrm{smth}(\phi)$ are highly non-linear in $S$ on a narrow band around the solidus and liquidus.
