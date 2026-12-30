@@ -3691,9 +3691,10 @@ class EntropySolver:
         a number. The dimensionless cover in [0, 1] selects the stable branch of the
         surface balance at a restart, and above 0.5 the loss of the lid is checked
         (``RemnantLedger``). Without it a live lid counts as closed. A handed-over lid takes zero
-        cover, a cleared one leaves that of the start state. ``cell`` is the density [kg/m^3] and the surface area [m^2] of the top
-        cell that a stored lid belongs to. On a present top cell that differs by more than
-        round-off (1e-9) the lid keeps its total mass and heat, as in a ``reset``.
+        cover, a cleared one leaves that of the start state. ``cell`` is the density [kg/m^3] and
+        the surface area [m^2] of the top cell that a stored lid belongs to. On a present top cell
+        that differs by more than round-off (1e-9) the lid keeps its total mass and heat, as in a
+        ``reset``.
 
         Raises
         ------
@@ -7334,6 +7335,10 @@ class EntropySolver:
         sol.lid_weight_max = math.nan  # the energy replay sets it with a lid
         if self.stop_early:
             sol.energy_integrals = dict.fromkeys(_ZERO_ENERGY_INTEGRALS, math.nan)
+            if self._n_lid:  # the last state that CVODE handed over, else the call start
+                sol.lid_cover = float(
+                    self._lid_seed if stream is None else stream.quad.remnant.cover
+                )
             for check, exc in () if stream is None else stored_errors(stream):
                 logger.warning(  # a stored error is raised only for a call that CVODE ends
                     'EntropySolver: %s of the failed call (status %d) stored %s: %s',
