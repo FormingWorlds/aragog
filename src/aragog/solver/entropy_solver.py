@@ -3694,7 +3694,7 @@ class EntropySolver:
         cover, a cleared one leaves that of the start state. ``cell`` is the density [kg/m^3] and
         the surface area [m^2] of the top cell that a stored lid belongs to. On a present top cell
         that differs by more than round-off (1e-9) the lid keeps its total mass and heat, as in a
-        ``reset``.
+        ``reset``; before ``initialize`` the cell waits for the setup.
 
         Raises
         ------
@@ -3743,8 +3743,11 @@ class EntropySolver:
             )
         else:
             self._lid_init = (delta_m, E)
-            own = (self._lid_rho, self._lid_area) if self._n_lid else cell
-            if cell is not None and not np.allclose(cell, own, rtol=1e-9, atol=0.0):
+            if not self._n_lid:  # the setup moves the lid from its cell to the new one
+                self._lid_cell = cell
+            elif cell is not None and not np.allclose(
+                cell, (self._lid_rho, self._lid_area), rtol=1e-9, atol=0.0
+            ):
                 self._lid_init = tuple(map(float, self._lid_from_cell((delta_m, E), *cell)))
                 logger.info(
                     'sub-grid lid: the lid of %.9g m has %.9g m in the present top cell',
