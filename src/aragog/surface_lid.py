@@ -506,7 +506,8 @@ def floor_weight(S_f: float, S_sol: float) -> float:
     it, and C2 at both ends.
     """
     x = min(max((S_f - S_sol - LID_FLOOR_GAP) / LID_FLOOR_WIDTH, 0.0), 1.0)
-    return x * x * x * (x * (6.0 * x - 15.0) + 10.0)
+    # Just below x = 1 the round-off of the polynomial exceeds its distance to 1.
+    return min(x * x * x * (x * (6.0 * x - 15.0) + 10.0), 1.0)
 
 
 def floor_flux(phi_integral: float, h_top: float, delta: float) -> float:

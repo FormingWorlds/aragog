@@ -491,7 +491,7 @@ class LidParams(NamedTuple):
 def floor_weight(S_f, S_sol):
     """The floor weight of :func:`aragog.surface_lid.floor_weight`."""
     x = jnp.clip((S_f - S_sol - LID_FLOOR_GAP) / LID_FLOOR_WIDTH, 0.0, 1.0)
-    return x * x * x * (x * (6.0 * x - 15.0) + 10.0)
+    return jnp.minimum(x * x * x * (x * (6.0 * x - 15.0) + 10.0), 1.0)
 
 
 def mush_base_flux(lp: LidParams, S_f, delta, F_in, q_conv):
