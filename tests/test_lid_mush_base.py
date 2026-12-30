@@ -115,6 +115,22 @@ def test_floor_weight_stays_in_range(x):
 
 
 @pytest.mark.unit
+@pytest.mark.physics_invariant
+def test_the_surface_balance_accepts_each_floor_weight_below_the_end_of_the_ramp():
+    """In the last 1e-4 J/kg/K of the ramp the weight is 1 within 1e-13, so only its round-off can
+    take it above 1, where the surface balance refuses the state."""
+    from aragog.lid_balance import SurfaceLaw, balance
+
+    S_sol = 2000.0
+    end = S_sol + sl.LID_FLOOR_GAP + sl.LID_FLOOR_WIDTH
+    weights = [sl.floor_weight(S, S_sol) for S in np.linspace(end - 1.0e-4, end, 4001)]
+    assert 1.0 - 1.0e-13 < min(weights) and max(weights) == 1.0
+    for g in weights:
+        out = balance(SurfaceLaw(1500.0, 5.0, 200.0, 0.0, 8.0, 360.0, g, 200.0), 1.0, -1)
+        assert out.margin > 0.0 and 0.0 <= out.w <= 1.0
+
+
+@pytest.mark.unit
 def test_floor_flux_constant_diffusivity_hand_value():
     """rho T kappa (S_f - S_sol) / (h_f / 2) for a constant integrand: Phi is its integral."""
     Phi = 3000.0 * 1500.0 * 2.0 * 7.0  # rho T kappa dS

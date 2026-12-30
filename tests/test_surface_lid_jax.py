@@ -396,6 +396,21 @@ def test_floor_weight_matches_numpy():
         )
 
 
+@pytest.mark.physics_invariant
+def test_floor_weight_does_not_round_above_1():
+    """In the last 1e-4 J/kg/K of the ramp the JAX weight is 1 within 1e-13 and never above it,
+    compiled or not."""
+    from aragog import surface_lid as sl
+    from aragog.jax import surface_lid as jl
+
+    S_sol = 1000.0
+    end = S_sol + sl.LID_FLOOR_GAP + sl.LID_FLOOR_WIDTH
+    S = np.linspace(end - 1.0e-4, end, 100001)
+    for weight in (jl.floor_weight, jax.jit(jl.floor_weight)):
+        g = np.asarray(weight(S, S_sol))
+        assert 1.0 - 1.0e-13 < g.min() and g.max() == 1.0
+
+
 def test_mush_base_flux_matches_numpy():
     """The JAX mush base flux equals the NumPy one with the flux from below scaled by the face
     areas and the floor weight of the NumPy ramp, across the ramp."""
