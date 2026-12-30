@@ -365,7 +365,7 @@ def test_the_loss_of_a_thin_closed_lid_is_counted(monkeypatch, caplog):
     assert sol.lid_cover < 1.0e-6 and sol.lid_lost == 1
     assert sol.lid_lost_heat == pytest.approx(heat, rel=0.02)
     assert kelvin == pytest.approx(0.0044, rel=0.05)
-    assert 'a closed lid of 4' in caplog.text and 'of the heat lost in the call' in caplog.text
+    assert 'a cold lid of 4' in caplog.text and 'of the heat lost in the call' in caplog.text
 
 
 @needs_eos
@@ -377,7 +377,7 @@ def test_the_loss_of_a_thick_closed_lid_ends_the_call_with_the_lid_kept(monkeypa
     assert kelvin == pytest.approx(16.6, rel=0.05)
     before = s._solution
     with pytest.raises(
-        RuntimeError, match=r'closed lid of 10000 m is lost.*; the limit is 5 K'
+        RuntimeError, match=r'cold lid of 10000 m is lost.*; the limit is 5 K'
     ):
         s.solve()
     assert s._solution is before
@@ -386,11 +386,10 @@ def test_the_loss_of_a_thick_closed_lid_ends_the_call_with_the_lid_kept(monkeypa
 
 @needs_eos
 @pytest.mark.physics_invariant
-@pytest.mark.parametrize('cover', [None, 1.0, 0.0, 'solution without a cover'])
-def test_a_set_lid_without_a_cover_counts_as_closed(monkeypatch, cover):
-    """A lid of 10 km that a caller sets without its cover, or hands over in a solution without
-    one, is a crust, so its loss ends the call. Only a lid that the caller gives as open is a
-    remnant from the start."""
+@pytest.mark.parametrize('cover', [None, 1.0, 0.5, 0.0, 'solution without a cover'])
+def test_no_saved_cover_lets_a_thick_lid_pass_as_a_remnant(monkeypatch, cover):
+    """A lid of 10 km that a caller sets with any cover or without one, or hands over in a
+    solution without one, ends the call: the limit holds for its cold heat."""
     s, _, _ = _hot_call(monkeypatch, 1.0e4, 300.0)
     entropy, stored = s._solution.y[: s._n_stag, -1], s._solution.y[-2:, -1]
     if isinstance(cover, str):
@@ -398,12 +397,43 @@ def test_a_set_lid_without_a_cover_counts_as_closed(monkeypatch, cover):
     else:
         s.set_initial_lid(*stored, **({} if cover is None else {'cover': cover}))
     s.set_initial_entropy(entropy)
-    if cover == 0.0:
+    with pytest.raises(es.LostLidError, match='a cold lid of 10000 m is lost'):
         s.solve()
-        assert s._solution.lid_lost == 0 and s._solution.lid_remnant_nodes > 0
+
+
+@needs_eos
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    'depth, colder, supply', [(1.0e4, 300.0, 6.65e4), (4.0, 200.0, 4.43e4)]
+)
+def test_a_partly_open_lid_before_a_remnant_does_not_hide_its_loss(
+    monkeypatch, caplog, depth, colder, supply
+):
+    """The lid is closed, has a cover near 0.3 under a black surface at a lower temperature, and
+    is then a remnant below strongly heated melt. The lid of 10 km ends the call, and the one of
+    4 m is counted with its heat."""
+    s, heat, _ = _hot_call(monkeypatch, depth, colder)
+    bc, time = s.parameters.boundary_conditions, s.parameters.solver
+    held = bc.outer_boundary_value, bc.open_surface_slope
+    bc.outer_boundary_value, bc.open_surface_slope = 0.7 * G * (colder + 5.0), 500.0
+    monkeypatch.setattr(lid, 'mush_base_flux', lambda *args: supply)
+    s.solve()
+    before = s._solution
+    assert before.lid_cover == pytest.approx(0.3, abs=0.05)
+    assert (before.lid_lost, before.lid_remnant_nodes) == (0, 0)
+    bc.outer_boundary_value, bc.open_surface_slope = held
+    monkeypatch.setattr(lid, 'mush_base_flux', lambda *args: 3.0e4)
+    time.start_time, time.end_time = 2.0e-6, 3.0e-6
+    s.set_initial_entropy(before.y[: s._n_stag, -1])
+    if depth > 1.0e3:
+        with pytest.raises(es.LostLidError, match='a cold lid of 10000 m is lost'):
+            s.solve()
+        assert s._solution is before
         return
-    with pytest.raises(es.LostLidError, match='a closed lid of 10000 m is lost'):
-        s.solve()
+    s.solve()
+    assert s._solution.lid_lost == 1
+    assert s._solution.lid_lost_heat == pytest.approx(heat, rel=0.02)
+    assert re.search(r'lost at t=2\.0+e-06 yr, after a cover of 0\.(2|3)', caplog.text)
 
 
 @needs_eos
@@ -461,17 +491,18 @@ def test_a_failed_call_keeps_the_cover_of_an_open_lid(monkeypatch, method):
 
 
 @needs_eos
-@pytest.mark.parametrize('cover', [float('nan'), 0.51])
-def test_an_unknown_cover_before_a_loss_counts_as_closed(monkeypatch, cover):
-    """The ledger checks the loss of a lid unless its cover is known to be 0.5 or less."""
-    from aragog.solver.lid_remnant import RemnantLedger
-
-    s, _, _ = _hot_call(monkeypatch, 1.0e4, 300.0)
-    s._lid_seed = cover
-    ledger = RemnantLedger(s)
-    monkeypatch.setattr(ledger, '_lose', lambda t, y, heat: ledger.losses.append(heat))
-    ledger.add(np.zeros(1), s._solution.y[:, -1:], np.array([1.0e12]), np.array([0.0]))
-    assert ledger.losses == [1.0e12]
+@pytest.mark.parametrize('cover, lost', [(float('nan'), 1), (1.1e-3, 1), (0.9e-3, 0), (0.0, 0)])
+def test_a_remnant_of_the_call_before_is_not_counted_again(monkeypatch, cover, lost):
+    """A remnant has a cover up to 0.001. A larger or unknown cover before the call belongs to a
+    lid that is lost now, and a smaller one to a remnant that goes on."""
+    s, heat, _ = _hot_call(monkeypatch, 4.0, 200.0)
+    s.set_initial_lid(*s._solution.y[-2:, -1], cover=1.0)
+    s.set_initial_entropy(s._solution.y[: s._n_stag, -1])
+    s._lid_start_cover = cover
+    s.solve()
+    sol = s._solution
+    assert (sol.lid_lost, sol.lid_lost_heat) == (lost, lost * sol.lid_remnant_heat)
+    assert sol.lid_remnant_heat == pytest.approx(heat, rel=0.02)
 
 
 @needs_eos
@@ -508,7 +539,7 @@ def test_a_call_of_length_zero_checks_the_heat_of_its_state(monkeypatch, caplog,
     s.set_initial_entropy(entropy)
     s.solve()
     assert s._solution.lid_lost == 1
-    assert 'a closed lid of 0.08 m is lost' in caplog.text and 'inf' not in caplog.text
+    assert 'a cold lid of 0.08 m is lost' in caplog.text and 'inf' not in caplog.text
     s.set_initial_lid(0.08, -1.5e7, cover=0.0)
     s.set_initial_entropy(entropy)
     s.solve()
