@@ -134,3 +134,54 @@ def test_compiled_ledger_refuses_a_profile_without_the_stored_heat(monkeypatch, 
         surf = s._lid_last.surf
         got = s._lid_hv.profile_heat(surf.s + drift, surf.profile_top, base)
         assert fault == pytest.approx(abs(got / (E / d) - 1.0), rel=1.0e-5)
+
+
+def _compiled(law, depths, heats, side, seed):
+    """Cover, drop and relative heat miss of the compiled lid at each thickness and heat."""
+    jax = pytest.importorskip('jax')
+    import jax.numpy as jnp
+
+    from aragog.jax import surface_lid as jl
+
+    T = np.linspace(BASE - 1200.0, BASE + 50.0, 400)
+    table = jl.enthalpy(sl.LidEnthalpy.table(T, HV.H(T), np.full(T.size, 3300.0)))
+
+    def one(d, heat):
+        lp = SimpleNamespace(k=K, side=side, seed=seed, e=table)
+        surf, w, *_ = jl._balance_surface(
+            lp, SurfaceLaw(*map(jnp.float64, law)), d, d * heat, BASE
+        )
+        top = jnp.minimum(surf[0], BASE - sl.LID_DT_MIN)
+        return w, BASE - surf[0], jl.profile_heat(table, surf[3], top, BASE) / heat - 1.0
+
+    return map(np.asarray, jax.jit(jax.vmap(one))(jnp.asarray(depths), jnp.asarray(heats)))
+
+
+@pytest.mark.physics_invariant
+def test_compiled_search_converges_where_the_minimum_drop_ends():
+    """The heat has a kink in the shape where the drop leaves 1 K, close to the solution."""
+    flux = 1.95
+    law = SurfaceLaw(flux, 0.0, 200.0, 0.0, 0.0, 0.0, 1.0, 200.0)
+    shapes = np.linspace(0.002, 0.008, 60)
+    depths, heats = [], []
+    for s in shapes:
+        for drop in (1.0 + 1.0e-6, 1.0 + 1.0e-5, 1.0 + 1.0e-4):
+            depths.append(K * sl.shape(s)[0] * drop / flux)
+            heats.append(HV.profile_heat(s, BASE - drop, BASE))
+    w, drop, miss = _compiled(law, depths, heats, 1, 1.0)
+    assert np.all(w == 1.0)
+    assert np.abs(miss).max() < 1.0e-10
+    np.testing.assert_allclose(
+        drop, np.tile([1.0 + 1.0e-6, 1.0 + 1.0e-5, 1.0 + 1.0e-4], 60), rtol=1.0e-9
+    )
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('seed', [0.0, 1.0])
+def test_compiled_lid_holds_the_heat_without_a_held_branch(seed):
+    """The compiled surface keeps one branch in the shape search and closes the heat."""
+    heats = (
+        HEAT * np.linspace(0.4, 1.95, 32) if seed == 0.0 else HEAT * np.linspace(0.4, 5.0, 47)
+    )
+    _, _, miss = _compiled(LAW, np.full(heats.size, DEPTH), heats, 0, seed)
+    assert np.abs(miss).max() < 1.0e-10
