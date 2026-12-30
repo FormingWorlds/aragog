@@ -289,3 +289,93 @@ def test_the_column_keeps_its_heat_from_the_opening_until_the_remnant_is_gone(mo
     end = t[np.flatnonzero(outside)[-1]]
     assert sol.lid_remnant_time == pytest.approx(end - opening, rel=0.01)
     assert sol.lid_remnant_heat > 0.1 * abs(heat[0] - thickness[0] * heat[-1] / thickness[-1])
+    assert sol.lid_lost == 1 and sol.lid_lost_heat == pytest.approx(
+        sol.lid_remnant_heat, rel=0.01
+    )
+
+
+def _hot_call(monkeypatch, depth, colder):
+    """A call that starts with a closed lid and gets a basal flux of 3e4 W/m².
+
+    The call before ends with a lid of ``depth`` [m] that is linear, ``colder`` [K] at its surface
+    than at its base, and conducts the surface flux. Returns the solver, the heat of this lid
+    outside the profile of an open surface [J/m²] and the change of the 89 km top cell by it [K].
+    """
+    flux = 4.0 * colder / depth
+    s = _solver(
+        entropy_eos_copy(EOS_DIR),
+        outer=4,
+        F_atm=flux,
+        n_nodes=40,
+        end=1.0e-6,
+        lid_delta_on=0.02,
+        surface_temperature=1400.0,
+        open_skin_conductance=G,
+        open_lid_flux=0.0,
+        open_lid_conductance=0.0,
+        open_surface_slope=0.03,
+    )
+    s.parameters.energy.solver_method = 'cvode'
+    s.parameters.energy.phase_boundary_cap = 'off'
+    base, entropy = s._lid_T_sol, s._lid_S_sol + 6.3
+    s.parameters.boundary_conditions.surface_temperature = base - colder
+    cold = s._lid_hv.profile_heat(0.0, base - colder, base)
+    warm = s._lid_hv.profile_heat(lid.LID_SHAPE_MIN, base - lid.LID_DT_MIN, base)
+    s.set_initial_lid(depth, depth * cold, cover=1.0)
+    s.set_initial_entropy(entropy)
+    supply = 0.5 * flux
+    monkeypatch.setattr(lid, 'mush_base_flux', lambda *args: supply)
+    s.solve()
+    assert s._solution.lid_cover > 0.999 and s._solution.lid_lost == 0
+    supply = 3.0e4
+    s.parameters.solver.start_time, s.parameters.solver.end_time = 1.0e-6, 2.0e-6
+    s.set_initial_entropy(s._solution.y[: s._n_stag, -1])
+    # the blend of the solid and melt tables has no heat of melting
+    cp = float(s.entropy_eos.heat_capacity(s._P_stag_flat[-1], entropy))
+    heat = depth * (warm - cold)
+    return s, heat, heat * s._lid_area / (s._mass_flat[-1] * cp)
+
+
+@needs_eos
+@pytest.mark.physics_invariant
+def test_the_loss_of_a_thin_closed_lid_is_counted(monkeypatch, caplog):
+    """The heat of a lid of 4 m, 200 K colder at its surface, changes the top cell by 4 mK."""
+    s, heat, kelvin = _hot_call(monkeypatch, 4.0, 200.0)
+    s.solve()
+    sol = s._solution
+    assert sol.lid_cover < 1.0e-6 and sol.lid_lost == 1
+    assert sol.lid_lost_heat == pytest.approx(heat, rel=0.02)
+    assert kelvin == pytest.approx(0.0044, rel=0.05)
+    assert 'a closed lid of 4' in caplog.text and 'of the heat lost in the call' in caplog.text
+
+
+@needs_eos
+@pytest.mark.physics_invariant
+def test_the_loss_of_a_thick_closed_lid_ends_the_call_with_the_lid_kept(monkeypatch):
+    """The heat of a lid of 10 km, 300 K colder at its surface, would change the top cell by
+    17 K. The call ends, and the solver keeps the closed lid of the call before."""
+    s, _, kelvin = _hot_call(monkeypatch, 1.0e4, 300.0)
+    assert kelvin == pytest.approx(16.6, rel=0.05)
+    before = s._solution
+    with pytest.raises(
+        RuntimeError, match=r'closed lid of 10000 m is lost.*; the limit is 5 K'
+    ):
+        s.solve()
+    assert s._solution is before
+    assert before.lid_cover > 0.999 and before.y[-2, -1] == pytest.approx(1.0e4, rel=1.0e-6)
+
+
+@needs_eos
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('scale', [0.99, 1.01])
+def test_the_limit_of_a_lost_lid_is_5_kelvin_of_the_top_cell(monkeypatch, scale):
+    """Two lids whose heat changes the real top cell by 4.95 and 5.05 K pass and end the call."""
+    trial = _hot_call(monkeypatch, 1.0e3, 300.0)[-1]
+    s, _, kelvin = _hot_call(monkeypatch, 1.0e3 * 5.0 * scale / trial, 300.0)
+    assert kelvin == pytest.approx(5.0 * scale, rel=1.0e-9)
+    if scale < 1.0:
+        s.solve()
+        assert s._solution.lid_lost == 1
+        return
+    with pytest.raises(RuntimeError, match=r'is lost.* 5\.0\d* K of the top cell'):
+        s.solve()

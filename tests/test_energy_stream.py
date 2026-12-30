@@ -637,13 +637,14 @@ def _lid_batch_solver(rheo_bad=None, weights=None):
     s._lid_heat_change = lambda a, b: 0.0
     s._warned, s._batch_powers_calls = set(), 0
     s._cvode_step_powers_batch = object()
-    s._step_powers_batch = lambda t, y: np.zeros((t.size, 7))
+    s._step_powers_batch = lambda t, y: np.zeros((t.size, 8))
     s._lid_weights_of = weights or (lambda t, y: np.zeros(t.size))
     s._dSdt_single = lambda t, y: None
     s._check_lid_step = lambda lo, k, t: 0.0
     s._check_rheology_step_invariants = lambda rheo, step_idx, time_yr: None
     s._solid_rheology = lambda: None
     s._lid_active, s._lid_mush = True, True
+    s._lid_seed = 0.0
     s._lid_h_top, s._lid_delta_lo, s._lid_S_sol = 1.0e4, 10.0, 2000.0
     s._lid_const, s._lid_W_of_S = False, SimpleNamespace(x=np.array([1000.0, 4000.0]))
     s._lid_lo_bound = lambda lo: lo - 1.0
@@ -719,10 +720,56 @@ def test_the_ledger_counts_a_remnant_across_chunks(monkeypatch, chunk, caplog):
     assert sol.lid_remnant_time == pytest.approx(4.5 / 79.0, rel=1e-12)
     assert sol.lid_remnant_heat == pytest.approx(8.0e8, rel=1e-12)
     assert '5 accepted states' in caplog.text
-    s = _lid_batch_solver()  # seven columns: every lid holds its heat
+    assert (sol.lid_lost, sol.lid_lost_heat) == (0, 0.0)  # no closed lid before
+    s = _lid_batch_solver()  # no miss: every lid holds its heat
     s._solution = sol = OptimizeResult(t=t, y=y)
     s._compute_step_energy_integrals()
     assert (sol.lid_remnant_nodes, sol.lid_remnant_time, sol.lid_remnant_heat) == (0, 0, 0)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('chunk', [4, 2048])
+@pytest.mark.parametrize('scale', [0.999, 1.001])
+def test_a_lost_closed_lid_moves_the_top_cell_by_at_most_5_kelvin(
+    monkeypatch, chunk, scale, caplog
+):
+    """The cover falls from 0.6 to 0 at node 44, the first of a chunk, from 0.4 at node 20, and
+    the start has a saved cover of 0.8: nodes 0 and 44 are losses, node 20 is none. The heat of
+    node 44 [J/m²] is ``scale`` times 5 K of a top cell of 3e8 kg/m² with 1200 J/kg/K."""
+    monkeypatch.setattr(st, 'CHUNK', chunk)
+    t, y = _lid_nodes()
+    heat = np.zeros(t.size)
+    heat[0], heat[20:22], heat[44:] = 1.0e9, 2.0e9, scale * 5.0 * 3.0e8 * 1200.0
+    y[3] = -4.0e12
+    w = np.where(t < t[44], 0.6, 0.0)
+    w[0], w[17:22] = 0.0, 0.4
+    s = _lid_batch_solver(weights=lambda tc, yc: w[np.searchsorted(t, tc)])
+    s._lid_seed = 0.8
+    s._lid_area, s._mass_flat, s._P_stag_flat = 2.0, np.array([1.0, 6.0e8]), np.zeros(2)
+    s.entropy_eos = SimpleNamespace(heat_capacity=lambda P, S: 1200.0)
+    s._lid_last = SimpleNamespace(
+        delta=9.0,
+        S_f=3000.0,
+        surf=SimpleNamespace(T_s=1490.0),
+        rates=SimpleNamespace(F_top=7.5),
+    )
+    s._step_powers_batch = lambda tc, yc: np.c_[
+        np.full((tc.size, 1), -3.0),
+        np.zeros((tc.size, 6)),
+        -heat[np.searchsorted(t, tc)] / 4.0e12,
+    ]
+    s._solution = sol = OptimizeResult(t=t, y=y)
+    monkeypatch.setattr(st.EnergyQuadrature, '_check_lid_energy', lambda *args: None)
+    if scale > 1.0:
+        words = r'9 m .*1\.80\d*e\+12 J/m.* 5\.0\d* K .*10000 m.*1490 K.*7\.5 W/m'
+        with pytest.raises(RuntimeError, match=words):
+            s._compute_step_energy_integrals()
+        return
+    s._compute_step_energy_integrals()
+    assert sol.lid_lost == 2
+    assert sol.lid_lost_heat == pytest.approx(1.0e9 + heat[44], rel=1.0e-12)
+    share = heat[44] * 2.0 / (3.0 * st.SECS_PER_YEAR)
+    assert f'{share:.3g} of the heat lost in the call' in caplog.text
 
 
 @pytest.mark.parametrize('chunk', [4, 2048])
@@ -798,7 +845,7 @@ def test_the_energy_check_of_a_node_records_its_error_and_keeps_the_counters(rai
 
     s._dSdt_single = rhs
     s._step_powers_batch = lambda tc, yc: np.where(
-        (tc == t[40])[:, None] & (np.arange(7) == 6), 10.0, 0.0
+        (tc == t[40])[:, None] & (np.arange(8) == 6), 10.0, 0.0
     )
     s._solution = sol = OptimizeResult(t=t, y=y)
     stream = st.EnergyQuadrature(s)
