@@ -2,14 +2,19 @@
 
 from __future__ import annotations
 
+from contextlib import nullcontext
 from dataclasses import replace
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
+from scipy.optimize import OptimizeResult
 
+from aragog.lid_balance import LidFluxError
 from aragog.solver.entropy_solver import SECS_PER_YEAR
+from aragog.solver.lid_events import LidEvents
 from tests.test_entropy_solver_bc_dispatch_smoke import needs_eos
 from tests.test_lid_folds import DURATION, _ramp
 
@@ -163,22 +168,12 @@ def test_a_range_needs_the_open_part():
 @pytest.mark.parametrize('reference', [0.0, -1.0, float('nan'), float('inf')])
 def test_event_rejects_an_invalid_held_temperature(reference):
     """The fractional surface change needs a finite positive reference in K."""
-    from types import SimpleNamespace
-
-    from aragog.solver.lid_events import LidEvents
-
     with pytest.raises(ValueError, match='surface_temperature'):
         LidEvents(SimpleNamespace(_lid_surface_range=lambda: (reference, None)), None)
 
 
 def test_endpoint_beyond_the_temperature_range_is_rejected(monkeypatch):
     """A completed segment cannot skip the temperature stop."""
-    from types import SimpleNamespace
-
-    from scipy.optimize import OptimizeResult
-
-    from aragog.solver.lid_events import LidEvents
-
     ev = LidEvents(
         SimpleNamespace(
             _lid_surface_range=lambda: (1500.0, (0.0125, 0.006)),
@@ -188,7 +183,27 @@ def test_endpoint_beyond_the_temperature_range_is_rejected(monkeypatch):
     )
     monkeypatch.setattr(ev, 'surface', lambda *args: SimpleNamespace(margin=0.5, w=0.3))
     completed = OptimizeResult(status=0, t=np.array([0.0, 1.0]), y=np.ones((1, 2)))
-    with pytest.raises(ValueError, match='temperature range'):
+    with pytest.raises(LidFluxError, match='temperature range'):
         ev.advance(
             lambda *args: completed, 0.0, np.ones(1), 1.0, SimpleNamespace(close=lambda: None)
         )
+
+
+@pytest.mark.parametrize(
+    ('change', 'error'),
+    [(-0.0126, 'range'), (0.0061, 'range'), (np.nan, 'finite'), (0.0, None)],
+)
+def test_a_start_outside_the_range_has_the_error_class_of_a_refused_lid(change, error):
+    """The caller can take a new column of the atmosphere after a refused call, so a start beyond
+    1.25 percent colder or 0.6 percent warmer than the column is no fault of the input."""
+    solver = SimpleNamespace(
+        _lid_surface_range=lambda: (1500.0, (0.0125, 0.006)),
+        _lid_last=SimpleNamespace(surf=SimpleNamespace(T_s=1500.0 * (1.0 + change))),
+        _lid_seed=0.3,
+    )
+    ev = LidEvents(solver, None)
+    ev.surface = lambda *_: SimpleNamespace(margin=0.5, w=0.3, side=-1)
+    refusal = pytest.raises(LidFluxError, match=error)
+    with nullcontext() if error is None else refusal:
+        ev.start(0.0, np.ones(1))
+    assert solver._lid_side == -1
