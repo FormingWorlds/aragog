@@ -104,6 +104,47 @@ def test_viscous_scale_at_constant_pressure():
 
 
 @pytest.mark.physics_invariant
+def test_heat_supply_at_cell_pressure():
+    """Compare the heat table with a solidus gradient and an upward mass flux."""
+    s = _column()
+    table, eos = s._lid_supply, s.entropy_eos
+    gravity = abs(s.state.phase_staggered.gravitational_acceleration().ravel()[-1])
+    pressure = s._lid_P * np.array([0.9, 1.1])
+    temperature = eos.temperature(pressure, eos.solidus_entropy(pressure).ravel())
+    depth = np.ptp(pressure) / (s.state.cell_density[-1] * gravity)
+    conduction = s._lid_k * np.diff(temperature.ravel()).item() / depth
+    assert conduction > 0
+    assert table.conduction == pytest.approx(conduction, rel=1.0e-10)
+
+    # A solid receiver admits the largest flux between its melt fraction and the donor's.
+    x = np.linspace(0.0, 1.0, 16385)
+    mass = s.state.separation_law(lid=True)(x[:, None]).ravel()
+    heat = eos.latent_heat(s._lid_P).item()
+    assert 0 < mass[len(x) // 8] < mass.max() and mass[-1] == 0
+    for fraction in (0.125, 1.0):
+        entropy = s._lid_S_sol + fraction * (s._lid_S_liq - s._lid_S_sol)
+        expected = heat * mass[x <= fraction].max()
+        flux = np.interp(entropy, table.entropy, table.melt_flux)
+        assert flux == pytest.approx(expected, rel=1.0e-6)
+
+
+def test_separation_at_lid_requires_one_peak(monkeypatch):
+    """An extra peak at the pressure of the lid invalidates the supply from melt."""
+    from aragog.lid_supply import build_supply
+
+    s = _column()
+
+    def two_peaks(*, lid):
+        """Return a synthetic mass flux in kg/m²/s with two equal maxima."""
+        assert lid
+        return lambda x: np.sin(2 * np.pi * x) ** 2
+
+    monkeypatch.setattr(s.state, 'separation_law', two_peaks)
+    with pytest.raises(ValueError, match='more than 1 peak'):
+        build_supply(s, 1.0)
+
+
+@pytest.mark.physics_invariant
 @pytest.mark.parametrize('share', [0.0, 1.0])
 def test_column_rates_and_jacobian(share):
     """Compare both live paths and their derivatives away from changes of branch."""
@@ -141,17 +182,15 @@ def test_column_rates_and_jacobian(share):
         measured = matrix[:, index] / scales.rhs_scale / scales.state_scale[index]
         np.testing.assert_allclose(measured[-2:], fd[-2:], rtol=1.0e-6, atol=1.0e-14)
 
-
-@pytest.mark.physics_invariant
-def test_stop_flag_needs_melt_and_growth():
-    """Only the cap on growth of a lid above a partially molten cell sets the flag."""
-    from aragog.lid_supply import growth_limited_with_melt
-
-    assert growth_limited_with_melt(0.8, 1.0, 0.04, 0.0)
-    assert not growth_limited_with_melt(0.8, 1.0, 0.0, 0.0)
-    assert not growth_limited_with_melt(0.7, 1.0, 0.04, 1.0)
-    assert not growth_limited_with_melt(0.8, 1.0, 0.04, 1.0)
-    assert not growth_limited_with_melt(0.01, 1.0, 0.04, 0.0)
+    # At higher melt fraction the supply exceeds the heat demand of the lid.
+    y[top] = s._lid_S_sol + 0.25 * (s._lid_S_liq - s._lid_S_sol)
+    numpy_speed = s._dSdt_single(0.0, y)[-2]
+    ev = s._lid_last
+    mass = s.state.separation_law(lid=True)(np.array([[0.25]])).item()
+    assert mass * s.entropy_eos.latent_heat(s._lid_P).item() > ev.surf.q_b > 0
+    assert ev.rates.w == 1 and ev.rates.stop == 1
+    assert (numpy_speed > 0) == (share == 1)
+    assert physical(y)[-2] == pytest.approx(numpy_speed, rel=1.0e-10, abs=1.0e-14)
 
 
 def test_supply_rejects_mixture_drag():
@@ -179,20 +218,34 @@ def test_stop_warning_at_batch_node(caplog):
     y[s._n_stag - 1] = s._lid_S_sol + 20.0
     y[-2] = s._lid_h_top * np.array([0.5, 0.8, 0.5])
     y[-1] = y[-2] * s._lid_hv.profile_heat(0.0, 500.0, s._lid_T_sol)
-    stream = EnergyQuadrature(s)
-    stream._start(t, y, None)
     for k in range(t.size):
         s._dSdt_single(t[k], y[:, k])
         assert s._lid_stop_with_melt(s._lid_last) == (k == 1)
-    stream._batch_checks(t, y, 0)
-    assert not stream.errors
-    assert caplog.text.count('Lid growth stops with melt') == 1
-    s._dSdt_single(1.0, y[:, 1])
-    s._check_lid_step(s._lid_delta_lo, 1, 1.0)
-    assert caplog.text.count('Lid growth stops with melt') == 1
-    y[s._n_stag - 1, 1] = s._lid_S_sol - 1.0
-    s._dSdt_single(1.0, y[:, 1])
-    assert not s._lid_stop_with_melt(s._lid_last)
+    for offset in (20.0, 20.0, -1.0):
+        y[s._n_stag - 1, 1] = s._lid_S_sol + offset
+        stream = EnergyQuadrature(s)
+        stream._start(t, y, None)
+        stream._batch_checks(t, y, 0)
+        assert not stream.errors
+        assert stream.lid_stop_with_melt is (offset > 0)
+        assert caplog.text.count('Lid growth stops with melt') == 1
+
+
+@pytest.mark.physics_invariant
+def test_stop_survives_freezing_in_the_same_call():
+    """Report a stop on the first accepted state even if the last state is solid."""
+    from scipy.optimize import OptimizeResult
+
+    s = _column(thin=True)
+    y = np.tile(s._S0[:, None], (1, 2))
+    y[-2] = s._lid_h_top * 0.8
+    y[-1] = y[-2] * s._lid_hv.profile_heat(0.0, 500.0, s._lid_T_sol)
+    for offset in (20.0, -1.0, 20.0):
+        y[s._n_stag - 1] = s._lid_S_sol + np.array([offset, -1.0])
+        s._solution = OptimizeResult(y=y.copy(), t=np.array([0.0, 1.0]), status=0)
+        result = s.get_state()
+        assert not s._lid_stop_with_melt(s._lid_last)
+        assert result.lid_stop_with_melt is (offset > 0)
 
 
 @pytest.mark.physics_invariant
@@ -218,7 +271,7 @@ def test_front_temperature_at_phase_boundaries():
     'enabled, fraction, expected', [(True, 0.8, True), (True, 0.4, False), (False, 0.4, None)]
 )
 def test_stop_flag_in_snapshot(enabled, fraction, expected, tmp_path):
-    """Report the final state of the growth limit only for a supply calculation."""
+    """Report the growth limit only for a supply calculation."""
     import netCDF4
 
     s = _column(enabled=enabled, floor=10.0, thin=True)
@@ -238,8 +291,10 @@ def test_stop_flag_in_snapshot(enabled, fraction, expected, tmp_path):
         key = 'lid_stop_with_melt'
         if enabled:
             assert int(output[key][...]) == int(expected)
+            assert 'lost by the cell' in output['lid_F_base'].long_name
         else:
             assert key not in output.variables
+            assert output['lid_F_base'].long_name == 'Flux into the base of the sub-grid lid'
 
 
 @pytest.mark.physics_invariant
