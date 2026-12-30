@@ -633,7 +633,10 @@ def test_structure_update_reports_the_change_of_the_surface(column, caplog, perc
     lines = [r for r in caplog.records if 'the new structure changes' in r.getMessage()]
     assert [r.levelname for r in lines] == [level] * (level is not None)
     assert new[0] / old[0] - 1.0 == pytest.approx(0.01 * percent, rel=1.0e-9, abs=1.0e-15)
+    np.testing.assert_allclose(s.lid_structure_change, (new / old - 1.0)[[0, 2]], atol=1e-15)
     if percent:
         assert 1.0 < (new[1] - old[1]) / (s._lid_last.T_b - base) < 2.0
         want = f'{percent:+.3g} percent, the surface temperature by {new[1] - old[1]:+.3g} K'
         assert want in lines[0].getMessage()
+    s.reset()
+    assert s.lid_structure_change == (0.0, 0.0)  # the same structure again
