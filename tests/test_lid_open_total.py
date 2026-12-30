@@ -163,7 +163,7 @@ def test_the_surface_warming_of_the_balance_is_the_response_over_the_slope():
 @pytest.mark.unit
 @pytest.mark.reference_pinned
 @pytest.mark.physics_invariant
-def test_the_open_part_closes_the_energy_sum_and_follows_the_call_balance(validation_plot):
+def test_the_open_part_follows_the_call_balance(validation_plot):
     """Check flux and response at fixed cover against the two linear equations."""
     F_atm, dT_m, h = -200.0, 7.5, 1e-3
     ws = np.linspace(0.0, 1.0, 11)
@@ -196,7 +196,7 @@ def test_the_open_part_closes_the_energy_sum_and_follows_the_call_balance(valida
         import matplotlib.pyplot as plt
 
         fig, (a1, a2) = plt.subplots(1, 2, figsize=(10.5, 5.0))
-        a1.plot(ws, sums[:, 1], color='C0', label='energy sum')
+        a1.plot(ws, sums[:, 1], color='C0', label='call balance')
         a1.plot(ws, sums[:, 0], 'o', ms=4, mfc='none', color='C1', label='code')
         a1.plot(ws, sums[:, 2], '--', color='C2', label='fixed open flux')
         a1.set(xlabel='Lid cover w', ylabel='Surface loss [W/m$^2$]')
@@ -499,13 +499,14 @@ class TestOpenTotalSolver:
         """Compare rates across the low-cover tail and the cutoff to bare melt."""
         s, ref = _solvers(eos)
         s._set_lid_open_reference(_state(ref, 100.0))
-        f1, f0 = instep.TestOpenFluxJax._rhs(s)[2], instep.TestOpenFluxJax._rhs(ref)[2]
-        n = s._n_stag
+        f0, n, side = instep.TestOpenFluxJax._rhs(ref)[2], s._n_stag, 0
         for dS in (40.0, 90.0, 95.0, 105.0, 110.0, 120.0):
             y = _state(ref, dS)
             want, _, w, T_node, T_b = _eval(s, y)
             assert 0.0 < w < 1.0 if dS < 120.0 else w == 0.0
             assert max(T_node, T_b) != s._lid_T_m0
+            if s._lid_last.surface.side != side:  # closed at 40, open above it
+                side, f1 = s._lid_last.surface.side, instep.TestOpenFluxJax._rhs(s)[2]
             got = np.asarray(f1(y))
             np.testing.assert_allclose(got[:n], want[:n], rtol=1e-12, atol=0.0)
             np.testing.assert_allclose(got[-2:], want[-2:], rtol=1e-9)  # the lid rows

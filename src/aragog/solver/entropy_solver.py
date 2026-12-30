@@ -4053,7 +4053,10 @@ class EntropySolver:
 
     def jax_lid_params(self):
         """The sub-grid lid data of this solver for the JAX right-hand side
-        (:class:`aragog.jax.surface_lid.LidParams`), from its EOS tables and mesh."""
+        (:class:`aragog.jax.surface_lid.LidParams`), from its EOS tables and mesh.
+
+        Where a state has 2 stable covers, the right-hand side keeps the one that the call
+        holds. Outside a call it is the one of the last evaluation, or the open one before any."""
         from aragog.jax import surface_lid as jl
 
         rheo, ph = self._lid_rheo, self.state.phase_staggered
@@ -4079,8 +4082,8 @@ class EntropySolver:
             L, Fp, G, Gl = part
             open_kw = dict(open_on=1.0, open_L=L, open_Fp=Fp, open_G=G, open_Gl=Gl)
             open_kw['open_T_m0'] = self._lid_open_T_m0()
-            # before a call no branch is held: take the one of the last evaluation
-            open_kw['side'] = self._lid_side or int(self._lid_last.surface.side)
+            last = getattr(getattr(self, '_lid_last', None), 'surface', None)
+            open_kw['side'] = self._lid_side or (-1 if last is None else int(last.side))
         return jl.LidParams(
             e=jl.enthalpy(self._lid_hv, size=LID_TABLE_KNOTS),
             hs=jl.enthalpy(hs),
