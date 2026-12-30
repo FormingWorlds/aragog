@@ -86,6 +86,37 @@ The critical Rayleigh number of the [CMB heat flux](core_bc.md#cmb-heat-flux-law
 A prescribed surface temperature or a constant critical Rayleigh number removes this dependence.
 The grouping allows for both cases.
 
+### The lid stress law
+
+With the solid rheology and [`stress_closure_mode = "lid"`](solid_state_convection.md), the viscosity of each cell depends on the state of the whole convecting mantle.
+So every rate can depend on every cell, and the groups above do not work alone.
+
+The dependence has a simple form, though.
+The law first reduces the mantle to 7 numbers, and each face then uses only these numbers and the cells near it:
+
+| Number | Unit | Meaning |
+|---|---|---|
+| `theta` | 1 | Temperature drop from the convecting interior to the surface, divided by `dT_rh` |
+| `dT_rh` | K | Temperature drop that changes the viscosity by a factor $e$ |
+| `T_lid_iso` | K | Temperature at the base of the lid |
+| `w_active` | 1 | Weight of the convection, from 0 (none) to 1 (active) |
+| `tau_d_lid` | Pa | Driving stress on the lid |
+| `tau_y_lid` | Pa | Yield stress at the base of the lid |
+| `eta_i` | Pa s | Viscosity of the convecting interior |
+
+Write the rates as $f(y, z)$, where $y$ is the state and $z(y)$ holds the 7 numbers.
+The chain rule then gives the exact Jacobian as 2 terms:
+
+$$
+J = \left.\frac{\partial f}{\partial y}\right|_z + \frac{\partial f}{\partial z}\,\frac{\mathrm{d} z}{\mathrm{d} y}
+$$
+
+- **First term, with $z$ held.** Each rate depends on few cells again, so 7 grouped passes give it. A face also reads the temperature slope between the 2 faces beside it, so rate $i$ depends on cells $i-2$ to $i+2$. The rate of cell 1 also depends on the entropy gradient at the CMB.
+- **Second term.** For each number, 1 forward pass gives its effect on all rates, and 1 reverse pass gives its derivative by all states.
+
+This makes 14 forward and 7 reverse passes for any number of cells.
+Aragog uses this form in `core_module` with `lid_base_mode = "rheological"`, the default.
+
 ### The check in every call
 
 A new heat flux can couple cells of 1 group, which makes the grouped matrix wrong.
@@ -112,7 +143,7 @@ Below them, the difference stayed under $10^{-12}$ of the row for mantles of uni
 A false alarm costs only time, because the dense matrix is also correct.
 
 One direction cannot detect every missing term: contributions can cancel or fall below the limit.
-Add each new dependence to `_local_support` in `aragog.solver.cvode_jax` and test it against the dense matrix.
+Add each new dependence to `_local_support` in `aragog.solver.cvode_jax`, or to `LID_SHARED` in `aragog.rheology_lid` if it is a new number of the lid stress law, and test it against the dense matrix.
 
 ### When the matrix is dense
 
@@ -121,12 +152,13 @@ The following options also select it because a rate can depend on many cells:
 
 - a sub-grid surface lid (`subgrid_lid = true`),
 - a stratified core with its own shell temperatures (`stratification = true`), and
-- the solid rheology (`[phase_solid.rheology]`) with `stress_closure_mode = "lid"`, the default.
+- the solid rheology (`[phase_solid.rheology]`) with `stress_closure_mode = "lid"`, the default, unless `core_bc = "core_module"` and `lid_base_mode = "rheological"`.
 
 JAX compiles the reverse program only when a call needs it.
 
 **Where this is checked.** The [numerical tests](../Validation/numerics.md#the-jacobian-of-the-mantle-rates) compare both methods on the same entropy profiles.
 Other tests in `tests/test_cvode_jax_local.py` add a dependence on a distant cell to one rate. The dense matrix and the warning must then follow.
+The tests in `tests/test_cvode_jax_lid_stress.py` compare both methods with the lid stress law, and leave out each of the 7 numbers in turn.
 
 ## When the factory itself is the problem
 

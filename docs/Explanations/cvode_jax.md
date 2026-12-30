@@ -67,6 +67,7 @@ Without an analytic Jacobian, CVODE uses finite differences. The cost depends on
 
 With a registered factory, JAX differentiates the rates, so there is no finite-difference step to choose.
 Without a sub-grid lid, a stratified core or the lid stress law, [3 to 7 forward products](jax_jacobian_factory.md#how-the-jacobian-is-built) give the matrix for any number of cells, and 1 more checks it.
+With the lid stress law in `core_module`, [14 forward and 7 reverse products](jax_jacobian_factory.md#the-lid-stress-law) give it.
 In the other cases JAX uses reverse differentiation.
 
 ## How the factory plumbing works
