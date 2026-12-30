@@ -830,11 +830,11 @@ def test_structure_update_reports_the_new_lid_of_the_start_state(column):
 @pytest.mark.smoke
 @pytest.mark.physics_invariant
 @needs_eos
-@pytest.mark.parametrize('start', ['previous solution', 'set lid'])
+@pytest.mark.parametrize('start', ['previous solution', 'set lid', 'set lid after a solution'])
 def test_structure_update_reports_the_start_of_the_next_call(column, start):
     """The core surface rises by 5 percent of the mantle depth, so the entropy profile moves with
     its mass to other cells. The report reads the state that the next call starts from, also for
-    a set lid before any solve, and it leaves the move of the entropy to that call."""
+    a set lid, with or without a solve before it, and it leaves the move of the entropy to that call."""
     if start == 'set lid':
         s, y = _column(column, 0.5, 0.04)
         s.set_initial_lid(*y[-2:], cover=0.5)
@@ -842,6 +842,9 @@ def test_structure_update_reports_the_start_of_the_next_call(column, start):
     else:
         s = _solved(column)
         y, cover = s._solution.y[:, -1], s._solution.lid_cover
+        if start == 'set lid after a solution':
+            cover = 0.5
+            s.set_initial_lid(*(1.25 * y[-2:]), cover=cover)
     n = s._n_stag
     y[:n] += np.linspace(40.0, 0.0, n)
     s.set_initial_entropy(y[:n])
