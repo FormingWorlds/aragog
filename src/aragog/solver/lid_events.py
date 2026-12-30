@@ -6,10 +6,13 @@ import logging
 
 import numpy as np
 
+from aragog.config.boundary import check_surface_temperature
 from aragog.lid_balance import LidFluxError
 
 logger = logging.getLogger('fwl.' + __name__)
 MAX_LID_EVENTS = 32
+# Maximum change relative to the initial surface temperature [1].
+LID_SURFACE_FRACTION = 0.0125
 
 
 class LidEvents:
@@ -27,6 +30,9 @@ class LidEvents:
         self.s = solver
         self.scales = scales
         self.events = []
+        self.reference = solver._lid_held_surface()
+        check_surface_temperature(self.reference)
+        self.stopped = False
 
     def surface(self, t, y):
         """Return the surface balance at a dimensionless time and state."""
@@ -41,10 +47,24 @@ class LidEvents:
             raise LidFluxError('No stable lid cover at the start of the call')
         logger.info('Lid cover at the call start %.4f, saved %.4f', initial.w, self.s._lid_seed)
         self.s._lid_side = int(initial.side)
+        if self.temperature_margin() <= 0.0:
+            raise ValueError(
+                'The initial lid surface lies outside the atmosphere temperature range'
+            )
+
+    def temperature_margin(self):
+        """Return the permitted change minus the absolute change, both relative to the column."""
+        if self.reference is None:
+            return np.inf
+        temperature = float(self.s._lid_last.surf.T_s)
+        if not 0.0 < temperature < np.inf:
+            raise ValueError('The lid needs a finite positive surface temperature')
+        return LID_SURFACE_FRACTION - abs(temperature - self.reference) / self.reference
 
     def __call__(self, t, y):
-        """Return the signed deficit at the extremum, positive beyond the fold."""
-        return -float(self.surface(t, y).margin)
+        """Stop at the first zero of the cover or temperature margin."""
+        fold = float(self.surface(t, y).margin)
+        return -min(fold, self.temperature_margin())
 
     def switch(self, t, y):
         """Change only the algebraic surface, leaving the thermal state untouched."""
@@ -86,10 +106,15 @@ class LidEvents:
                 break
             res.lid_handover = False
             start, y = float(res.t[-1]), res.y[:, -1]
+            fold = float(self.surface(start, y).margin)
+            if self.temperature_margin() <= fold:
+                self.stopped = True
+                break
             self.switch(start, y)
             if refresh is not None:
                 refresh()
-            if end - start <= 1e-12 * abs(end):
+            self.stopped = self.temperature_margin() <= 0.0
+            if self.stopped or end - start <= 1e-12 * abs(end):
                 nodes.add(start, y)
                 nodes.close()
                 break
@@ -97,10 +122,15 @@ class LidEvents:
         if parts:
             _join(parts, res)
         res.lid_events = tuple(self.events)
+        res.lid_surface_stop = self.stopped
         if res.status >= 0:
             final = self.surface(res.t[-1], res.y[:, -1])
             if not final.margin >= 0.0:
                 raise LidFluxError('The final lid cover lies beyond a fold')
+            if not self.stopped and self.temperature_margin() < 0.0:
+                raise ValueError(
+                    'The final lid surface lies outside the atmosphere temperature range'
+                )
             res.lid_cover = float(final.w)
         return res
 
