@@ -510,6 +510,11 @@ A second test runs the full solver on the test tables. It moves the top node fro
 
 **Known limit.** The reference is the linear balance. It checks the code to first order in the surface warming, not against a full atmosphere solve.
 
+**The coupled part.** The program that calls `solve()` gives the slope $F'$, and its quality decides how long the linear balance holds. PROTEUS takes the slope from a converged atmosphere column of its radiative-convective model AGNI. Two tests in PROTEUS cover this part:
+
+- [`test_lid_derivative_at_fixed_composition_and_starlight`](https://github.com/FormingWorlds/PROTEUS/blob/main/tests/atmos_clim/test_slow_lid_column.py) uses an atmosphere of 100 bar nitrogen. The slope must agree within 5 % with the difference of 2 full atmosphere solves, 10 K below and above the surface temperature, and again for 20 K.
+- [`test_coupled_budget_of_a_step_closes_at_every_weight`](https://github.com/FormingWorlds/PROTEUS/blob/main/tests/interior_energetics/test_aragog_lid_surface.py) checks that the interior loses the flux of the atmosphere in a step where nothing changes, for every cover.
+
 ??? info "Test details"
     - Reference: the linear call balance of the shared surface (2 by 2 solve), for the loss and for its slope. Second test: the same balance, solved in the test for each state of the solver.
     - Tolerance: loss absolute $10^{-12}\,|F_\mathrm{atm}|$ ($2 \times 10^{-10}$ W/m²); slope relative $10^{-6}$ (absolute $10^{-9}$ W/m²/K at $w = 1$). Second test: surface temperature absolute $10^{-10}$ K, loss relative $10^{-12}$, fluxes of the crust and of the open part relative $10^{-9}$; JAX top-cell rate against NumPy to relative $10^{-9}$.
