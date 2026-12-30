@@ -223,35 +223,26 @@ def profile_surface(law, delta, energy, base, k, hv, side, seed):
     law, delta, energy, base, k, hv
         As for held_surface.
     side : int
-        Branch held through a solver segment (-1 low, +1 high cover). Zero solves both and keeps
-        those with an equilibrium cover and a profile inside the shape bounds.
+        Branch held through a solver segment (-1 low, +1 high cover). Zero solves both and takes
+        a stable cover, first one whose profile holds the heat.
     seed : float
         Cover [0, 1] that selects between two such surfaces.
 
     Returns
     -------
     tuple
-        LidSurface and Balance.
-
-    Raises
-    ------
-    RuntimeError
-        When neither branch holds the heat.
+        LidSurface and Balance. Without a profile for the heat on the stable branch, the shape is
+        at its bound and :func:`check_heat` refuses the accepted state.
     """
     if side != 0:
         return held_surface(law, delta, energy, base, k, hv, side)
-    both = [held_surface(law, delta, energy, base, k, hv, branch) for branch in (-1, 1)]
-    found = [(surf, out) for surf, out in both if surf.clipped == 0 and out.margin > 0.0]
-    if not found:
-        covers = ', '.join(
-            f'cover {out.w:.6g} with margin {out.margin:.3g} and shape {surf.s:.6g}'
-            for surf, out in both
-        )
-        raise RuntimeError(
-            f'No equilibrium surface holds the lid heat {energy:.9g} J/m²: thickness '
-            f'{delta:.9g} m, base {base:.9g} K, supply {law.basal:.6g} W/m² ({covers})'
-        )
-    return min(found, key=lambda pair: abs(pair[1].w - seed))
+
+    def rank(pair):
+        """A stable cover first, then a profile with the stored heat, then the nearest cover."""
+        surf, out = pair
+        return out.margin <= 0.0, surf.clipped != 0, abs(out.w - seed)
+
+    return min((held_surface(law, delta, energy, base, k, hv, i) for i in (-1, 1)), key=rank)
 
 
 def held_surface(law, delta, energy, base, k, hv, side):
