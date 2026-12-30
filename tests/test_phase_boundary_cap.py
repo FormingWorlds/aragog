@@ -469,6 +469,39 @@ def _fake_rate(monkeypatch, s, rate):
 @needs_cvode
 @needs_eos
 @pytest.mark.smoke
+def test_phase_boundary_max_step_yr_rejects_an_invalid_change(shared_eos):
+    """A limit outside the valid range must stop a call even after initialisation."""
+    solver = _solver(shared_eos, 'rate')
+    solver.parameters.energy.phase_boundary_max_step_yr = 5.0
+    with pytest.raises(ValueError, match='phase_boundary_max_step_yr'):
+        solver.solve()
+
+
+@needs_cvode
+@needs_eos
+@pytest.mark.smoke
+def test_phase_boundary_max_step_yr_allows_a_rise_past_100(shared_eos, monkeypatch):
+    """The rate estimate between events must permit a step longer than 100 yr."""
+    solver = _solver(
+        shared_eos, 'rate', width=0.0, end_time=8e4, phase_boundary_max_step_yr=1000
+    )
+    solidus = np.ravel(shared_eos.solidus_entropy(solver._P_stag_flat))
+    solver.set_initial_entropy(solidus + 3.0)
+
+    def cooling(t, y):
+        """A pulse decays in 1 yr, then the entropy falls by 1e-8 J/kg/K per year."""
+        return np.full_like(y, -0.00625 * np.exp(-float(np.ravel(t)[0])) - 1e-8)
+
+    _fake_rate(monkeypatch, solver, cooling)
+    solver.solve()
+    limits = solver._solution.segments
+    assert limits[0][2] == pytest.approx(80, rel=1e-5)
+    assert any(reason == 'rate' and 100 < step <= 1000 for _, reason, step in limits)
+
+
+@needs_cvode
+@needs_eos
+@pytest.mark.smoke
 @pytest.mark.parametrize('years', [100, 1000, 1234.5, 10000])
 def test_phase_boundary_max_step_yr_clips_a_slow_mushy_start(shared_eos, monkeypatch, years):
     """A slow mushy column reaches the requested upper bound on the first segment."""
