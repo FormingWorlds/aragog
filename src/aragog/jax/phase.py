@@ -42,7 +42,7 @@ from aragog.config.phases import (
     _compute_effective_viscosity_core,
     _compute_stagnant_lid_state_core,
     _compute_yield_stress_core,
-    _lid_weights,
+    _interior_and_lid_weights,
     _viscous_mixing_length_factor_core,
     check_viscosity_ceiling,
     merge_rheology,
@@ -1373,7 +1373,7 @@ def _held_lid(lid_state, shift, T, phase, params):
     """
     shared = jnp.stack([lid_state[name] for name in LID_SHARED])
     held = dict(zip(LID_SHARED, jax.lax.stop_gradient(shared) + shift, strict=True))
-    _, held['w_lid'] = _lid_weights(
+    _, held['w_lid'] = _interior_and_lid_weights(
         T,
         phase.melt_fraction,
         phase.solidus_temperature,
@@ -1436,8 +1436,8 @@ def compute_fluxes(
         node takes ``S_surf`` [J/kg/K], which sets its temperature, and the gradient of
         :func:`_matched_surface_gradient`. When None, the surface copy convention is used.
     lid_shift : jax.Array or None
-        Shift of the held numbers of ``LID_SHARED`` in :func:`_held_lid`, only for
-        the 'lid' stress closure.
+        Shift of the held numbers of ``LID_SHARED`` in :func:`_held_lid`, only for the 'lid'
+        stress closure with ``lid_base_mode = 'rheological'``.
 
     Returns
     -------

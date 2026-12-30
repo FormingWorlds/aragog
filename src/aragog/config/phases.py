@@ -54,7 +54,7 @@ from aragog.rheology_lid import (
     _compute_stagnant_lid_state_core as _compute_stagnant_lid_state_core,
 )
 from aragog.rheology_lid import (
-    _lid_weights as _lid_weights,
+    _interior_and_lid_weights as _interior_and_lid_weights,
 )
 from aragog.rheology_melt import MELT_VISCOSITY_DEFAULT, check_melt_viscosity
 

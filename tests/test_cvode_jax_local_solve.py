@@ -1,9 +1,10 @@
-"""A mantle solve on the Jacobian from a few forward products ends as a solve on the dense one.
+"""A mantle solve on the Jacobian from a few products ends as a solve on the dense one.
 
 Module under test: ``aragog.solver.cvode_jax`` in ``EntropySolver.solve``. Invariants: a run without
-a lid or a stratified core compiles only the local Jacobian. Its Newton iterations need at most
-20% more rate calls than those of the dense run. The final states agree to the tolerance defined
-below from the spread of the dense runs.
+a sub-grid lid or a stratified core, also one with the lid stress law in core_module, compiles only
+the Jacobian from a few products. Its Newton iterations need at most 20% more rate calls than those
+of the dense run. The final states agree to the tolerance defined below from the spread of the
+dense runs.
 """
 
 from __future__ import annotations

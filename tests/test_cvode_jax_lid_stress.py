@@ -130,7 +130,7 @@ def test_the_callback_writes_the_dense_jacobian(setting, n):
 
 
 @pytest.mark.parametrize('law', ['flux', 'temperature'])
-def test_other_surface_laws_keep_the_full_derivative(law):
+def test_other_surface_laws_keep_the_grouped_jacobian(law):
     """The grouped matrix is right with a surface flux that follows the surface temperature and
     with a given surface temperature, both with the critical Rayleigh number by phase. The
     reference is the full forward derivative: with this flux the round-off of ``jax.jacrev`` in the

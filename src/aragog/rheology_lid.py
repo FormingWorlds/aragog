@@ -107,7 +107,7 @@ SOLIDUS_MELT_FRACTION_WIDTH: float = 0.002
 SOFTMAX_VELOCITY_SCALE: float = 3.17e-12
 
 # The numbers of the lid state that the viscosity and the mixing length of every face take from
-# the whole profile: 1, K, K, 1, Pa, Pa, Pa s.
+# the whole profile: 1, K, K, 1, Pa, Pa, Pa s. `_held_lid` in jax/phase.py holds them.
 LID_SHARED = ('theta', 'dT_rh', 'T_lid_iso', 'w_active', 'tau_d_lid', 'tau_y_lid', 'eta_i')
 
 
@@ -526,7 +526,7 @@ def compute_stagnant_lid_state(
     )
 
 
-def _lid_weights(
+def _interior_and_lid_weights(
     T: FloatOrArray,
     phi: FloatOrArray,
     T_sol_arr: FloatOrArray | None,
@@ -839,7 +839,7 @@ def _compute_stagnant_lid_state_core(
     else:
         T_lid_iso = T_i - params.lid_contrast_coeff * dT_rh
 
-    w_interior, w_lid = _lid_weights(
+    w_interior, w_lid = _interior_and_lid_weights(
         T,
         phi,
         T_sol_arr,

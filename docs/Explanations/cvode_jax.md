@@ -66,11 +66,12 @@ Without an analytic Jacobian, CVODE uses finite differences. The cost depends on
 - **Dense.** The other core boundary conditions, a sub-grid lid and the lid stress law of the solid rheology need the full matrix. For $N$ state variables, CVODE perturbs one variable at a time and needs $N$ evaluations.
 
 With a registered factory, JAX differentiates the rates, so there is no finite-difference step to choose.
+A forward product is the derivative of all rates along 1 direction, and a reverse product is the derivative of 1 rate by all state variables.
 The cost again depends on the case:
 
 - **No sub-grid lid, no stratified core and no lid stress law.** [3 to 7 forward products](jax_jacobian_factory.md#how-the-jacobian-is-built) give the matrix for any number of cells, and 1 more checks it.
 - **The lid stress law** in `core_module` with `lid_base_mode = "rheological"`, without a sub-grid lid or a stratified core. [14 forward and 7 reverse products](jax_jacobian_factory.md#the-lid-stress-law) give the matrix, and 1 more forward product checks it.
-- **All other cases.** JAX uses reverse differentiation, with 1 product for each state variable.
+- **All other cases.** JAX uses 1 reverse product for each rate, so as many as state variables.
 
 ## How the factory plumbing works
 

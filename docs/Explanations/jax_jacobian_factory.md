@@ -2,9 +2,9 @@
 
 How does Aragog give CVODE the derivatives of the rates that it integrates?
 JAX, a Python library that differentiates functions automatically, computes them from the same heat flux laws as the rates.
-One pass is the derivative of all rates along 1 direction.
-Where each rate depends only on cells at most 2 away, 3 to 7 passes give the whole matrix for any number of cells, and 1 more pass checks it.
-The [lid stress law](#the-lid-stress-law) needs 14 forward and 7 reverse passes, and [some options](#when-the-matrix-is-dense) need the dense matrix.
+A forward pass is the derivative of all rates along 1 direction, and a reverse pass is the derivative of 1 number by all state variables.
+Where each rate depends only on cells at most 2 away, 3 to 7 forward passes give the whole matrix for any number of cells, and 1 more pass checks it.
+With an evolving core, the [lid stress law](#the-lid-stress-law) of the solid mantle needs 14 forward and 7 reverse passes, and [some options](#when-the-matrix-is-dense) need the dense matrix.
 
 CVODE, the integrator of the SUNDIALS library, advances the mantle state in time.
 At each implicit step it needs the rates of change of the state variables, also called the right-hand side (RHS).
@@ -53,7 +53,7 @@ These constants include the material properties, the EOS tables and the types of
 
 Most cells exchange heat through 2 faces and only their neighbours affect these fluxes.
 Aragog uses this property to compute several columns of the matrix at once: the grouped matrix.
-The [lid stress law](#the-lid-stress-law) couples every cell, but only through 7 numbers, so passes can still build the matrix.
+The [lid stress law](#the-lid-stress-law) couples every cell, but only through 7 numbers, so in `core_module` with `lid_base_mode = "rheological"` a few passes can still build the matrix.
 In the [other cases where a rate can depend on many cells](#when-the-matrix-is-dense), Aragog computes the dense matrix by reverse differentiation (`jax.jacrev`).
 Both methods write the same full matrix for CVODE.
 
@@ -147,7 +147,7 @@ Below them, the difference stayed under $10^{-12}$ of the row for mantles of uni
 A false alarm costs only time, because the dense matrix is also correct.
 
 One direction cannot detect every missing term: contributions can cancel or fall below the limit.
-Add each new dependence to `_local_support` in `aragog.solver.cvode_jax`, or to `LID_SHARED` in `aragog.rheology_lid` if it is a new number of the lid stress law, and test it against the dense matrix.
+Add each new dependence to `_local_support` in `aragog.solver.cvode_jax`, or to `LID_SHARED` in `aragog.rheology_lid` if it is a new number of the lid stress law (and to `_held_lid` in `aragog.jax.phase` if the lid mask uses it), and test it against the dense matrix.
 
 ### When the matrix is dense
 
@@ -161,8 +161,9 @@ The following options also select it because a rate can depend on many cells:
 JAX compiles the reverse program only when a call needs it.
 
 **Where this is checked.** The [numerical tests](../Validation/numerics.md#the-jacobian-of-the-mantle-rates) compare both methods on the same entropy profiles.
-Other tests in `tests/test_cvode_jax_local.py` add a dependence on a distant cell to one rate. The dense matrix and the warning must then follow.
-The [case with the lid stress law](../Validation/numerics.md#the-jacobian-with-the-lid-stress-law) does the same for its 2 terms, and other tests in `tests/test_cvode_jax_lid_stress.py` leave out each of the 7 numbers in turn.
+The [case with the lid stress law](../Validation/numerics.md#the-jacobian-with-the-lid-stress-law) compares both methods for this law.
+Other tests in `tests/test_cvode_jax_local.py` add a dependence on a distant cell to one rate, and tests in `tests/test_cvode_jax_lid_stress.py` leave out each of the 7 numbers in turn.
+The dense matrix and the warning must then follow.
 
 ## When the factory itself is the problem
 
@@ -174,7 +175,10 @@ That switch can change both the rates and their derivatives.
 1. Compare the NumPy and JAX rates at the same physical time and state.
 2. Scale the inputs: `t` is the time in years divided by `scales.t_ref`, and `y` is the state minus `scales.state_offset`, divided by `scales.state_scale`. Call `rhs(t, y, fy)` and then `jac(t, y, fy, J)`. Check that both return 0.
 3. Compare `J` with the dense matrix of the same scaled rates. The tests in `tests/test_cvode_jax_local.py` give examples.
-4. If they differ, look for a missing dependence in `_local_support`, for a missing number in `LID_SHARED` with the lid stress law, or for a branch that has no derivative: a `tanh` switch that is too narrow, a `where` over a NaN, or a clip.
+4. If they differ, look for one of these:
+    - a missing dependence in `_local_support`,
+    - with the lid stress law, a missing number in `LID_SHARED`,
+    - a branch that has no derivative: a `tanh` switch that is too narrow, a `where` over a NaN, or a clip.
 
 See [CVODE and JAX](cvode_jax.md) for the solver options and [Heat transport](heat_transport.md) for the fluxes.
 
