@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-import math
 
 import numpy as np
 
@@ -92,8 +91,10 @@ class RemnantLedger:
         sol.lid_remnant_heat = self.heat
         sol.lid_lost, sol.lid_lost_heat = len(self.losses), sum(q for q, _ in self.losses)
         for heat, text in self.losses:
-            share = abs(heat * self.s._lid_area / surface_heat) if surface_heat else math.inf
-            logger.warning('sub-grid lid: %s; %.3g of the heat lost in the call', text, share)
+            if surface_heat:  # 0 in a call of length 0
+                share = abs(heat * self.s._lid_area / surface_heat)
+                text += f'; {share:.3g} of the heat lost in the call'
+            logger.warning('sub-grid lid: %s', text)
         if self.nodes:
             logger.warning(
                 'sub-grid lid: a cold remnant below open melt lies outside the heat profiles '

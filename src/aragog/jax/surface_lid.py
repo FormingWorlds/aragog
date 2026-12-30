@@ -485,7 +485,7 @@ class LidParams(NamedTuple):
     open_G: float = 0.0
     open_Gl: float = 0.0
     open_T_m0: float = 0.0
-    side: int = 0
+    side: int = -1
 
 
 def floor_weight(S_f, S_sol):

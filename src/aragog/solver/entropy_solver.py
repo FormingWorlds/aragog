@@ -3667,7 +3667,7 @@ class EntropySolver:
         E_lid: float | None = None,
         handover_time: float = float('nan'),
         *,
-        cover: float = 0.0,
+        cover: float | None = None,
         cell: tuple[float, float] | None = None,
     ) -> None:
         """Set the initial lid thickness [m] and energy [J/m^2] (a resume).
@@ -3689,7 +3689,9 @@ class EntropySolver:
         ``lid_handover_time`` of the output, NaN if not known. A live lid has no hand-over time
         and clears the stored one. A 0-d real value (a scalar read from a NetCDF file) counts as
         a number. The dimensionless cover in [0, 1] selects the stable branch of the
-        surface balance at a restart. A cleared or handed-over lid takes zero cover. ``cell`` is
+        surface balance at a restart, and above 0.5 the loss of the lid is checked
+        (``RemnantLedger``). Without it a live lid counts as closed. A cleared or handed-over lid
+        takes zero cover. ``cell`` is
         the density [kg/m^3] and the surface area [m^2] of the top cell that a stored lid belongs
         to. On a present top cell that differs by more than round-off (1e-9) the lid keeps its
         total mass and heat, as in a ``reset``.
@@ -3702,7 +3704,7 @@ class EntropySolver:
             than ``(0, 0)`` that is not finite with ``delta`` of at least ``LID_DELTA_FLOOR``.
         """
         time_yr, delta_m, E = (_real_or_none(v) for v in (handover_time, delta, E_lid))
-        weight = _real_or_none(cover)
+        weight = float(bool(delta_m)) if cover is None else _real_or_none(cover)
         if weight is None or not 0.0 <= weight <= 1.0 or (not delta_m and weight):
             raise ValueError(f'Invalid initial lid cover {cover!r}')
         known = time_yr is not None and not math.isnan(time_yr)
@@ -3806,7 +3808,7 @@ class EntropySolver:
         if prev is not None:
             y = None if prev.status < 0 else np.asarray(prev.y)[:, -1]
             if lid is None:
-                lid, cover = self._previous_lid(), getattr(prev, 'lid_cover', 0.0)
+                lid, cover = self._previous_lid(), getattr(prev, 'lid_cover', 1.0)
         if y is None or y.size != self._n_core_state() + 2 or lid is None or not lid[0]:
             return None
         held = self._lid_side, self._lid_seed, getattr(self, '_lid_last', None)
@@ -3873,11 +3875,14 @@ class EntropySolver:
 
     def _initial_lid(self, S_top: float, S_cells: npt.NDArray | None = None) -> npt.NDArray:
         """Lid start: the set values, else the previous solution's, else the phantom lid. A
-        start with a live lid has no hand-over time."""
+        start with a live lid has no hand-over time. A carried lid without a known cover counts
+        as closed, the phantom lid as open."""
         start = self._lid_start(S_top, S_cells)
         if getattr(self, '_lid_init', None) is None:
-            prev = getattr(self, '_solution', None)
-            self._lid_start_cover = getattr(prev, 'lid_cover', 0.0) if start[0] else 0.0
+            carried = start[0] and self._previous_lid() is not None
+            self._lid_start_cover = (
+                getattr(self._solution, 'lid_cover', 1.0) if carried else 0.0
+            )
         if start[0] != 0.0:
             self._lid_handover_time = float('nan')
         self._lid_start_handover_time = getattr(self, '_lid_handover_time', float('nan'))

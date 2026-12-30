@@ -221,6 +221,9 @@ def test_the_next_call_starts_with_the_last_cover_of_a_prescribed_surface(eos):
     s.solve()
     cover = s.get_state().lid_weight
     assert 0.0 < cover <= 1.0
+    new = _solver(eos)
+    new.set_initial_entropy(3050.0)
+    assert new._lid_start_cover == 0.0  # a phantom lid starts open
     s.set_initial_entropy(3050.0)
     assert s._lid_start_cover == s._solution.lid_cover == pytest.approx(cover, rel=1e-12)
 

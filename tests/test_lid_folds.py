@@ -368,14 +368,17 @@ def test_the_loss_of_a_thick_closed_lid_ends_the_call_with_the_lid_kept(monkeypa
 
 @needs_eos
 @pytest.mark.physics_invariant
-@pytest.mark.parametrize('cover', [None, 1.0, 0.0])
+@pytest.mark.parametrize('cover', [None, 1.0, 0.0, 'solution without a cover'])
 def test_a_set_lid_without_a_cover_counts_as_closed(monkeypatch, cover):
-    """A lid of 10 km that a caller sets without its cover is a crust, so its loss ends the call.
-    Only a lid that the caller gives as open is a remnant from the start."""
+    """A lid of 10 km that a caller sets without its cover, or hands over in a solution without
+    one, is a crust, so its loss ends the call. Only a lid that the caller gives as open is a
+    remnant from the start."""
     s, _, _ = _hot_call(monkeypatch, 1.0e4, 300.0)
     entropy, stored = s._solution.y[: s._n_stag, -1], s._solution.y[-2:, -1]
-    given = {} if cover is None else {'cover': cover}
-    s.set_initial_lid(*stored, **given)
+    if isinstance(cover, str):
+        del s._solution['lid_cover']
+    else:
+        s.set_initial_lid(*stored, **({} if cover is None else {'cover': cover}))
     s.set_initial_entropy(entropy)
     if cover == 0.0:
         s.solve()
