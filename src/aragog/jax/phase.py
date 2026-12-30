@@ -1345,6 +1345,32 @@ def _matched_surface_gradient(dSdr, half_cell, t_top_cell, phase_basic, mesh):
     return dSdr.at[-1].set(cp / t_node * (dtdr - dtdr_ad))
 
 
+def _lid_state(law, shift):
+    """State of the stagnant lid, with its numbers of ``LID_SHARED`` held if ``shift`` is given.
+
+    Parameters
+    ----------
+    law : Callable
+        :func:`~aragog.rheology_lid._compute_stagnant_lid_state_core` with its inputs.
+    shift : Array, shape (7,), or None
+        Added to the held numbers. At 0 the state keeps its values, but its derivative by the
+        profile leaves out the path through these numbers.
+
+    Returns
+    -------
+    state : dict
+        The lid state, with ``shift`` only the numbers of ``LID_SHARED`` and the mask ``w_lid``.
+    shared : Array, shape (7,), or None
+        The numbers of ``LID_SHARED``, not held; None without ``shift``.
+    """
+    state = law()
+    if shift is None:
+        return state, None
+    shared = jnp.stack([state[name] for name in LID_SHARED])
+    held = jax.lax.stop_gradient(shared) + shift
+    return law(_shared=dict(zip(LID_SHARED, held, strict=True))), shared
+
+
 def compute_fluxes(
     S_stag: jax.Array,
     time: float,
@@ -1393,9 +1419,8 @@ def compute_fluxes(
         node takes ``S_surf`` [J/kg/K], which sets its temperature, and the gradient of
         :func:`_matched_surface_gradient`. When None, the surface copy convention is used.
     lid_shift : jax.Array or None
-        Added to the numbers of ``LID_SHARED``, which are then held: at 0 the fluxes keep their
-        values, but their derivative by ``S_stag`` leaves out the path through these numbers.
-        Only for the 'lid' stress closure.
+        Shift of the held numbers of ``LID_SHARED`` in :func:`_lid_state`, only for the 'lid'
+        stress closure.
 
     Returns
     -------
@@ -1525,11 +1550,7 @@ def compute_fluxes(
                 thermal_diffusivity=kappa_th_b,
                 xp=jnp,
             )
-            lid_state = lid_law()
-            if lid_shift is not None:
-                lid_shared = jnp.stack([lid_state[name] for name in LID_SHARED])
-                held = jax.lax.stop_gradient(lid_shared) + lid_shift
-                lid_state = lid_law(_shared=dict(zip(LID_SHARED, held, strict=True)))
+            lid_state, lid_shared = _lid_state(lid_law, lid_shift)
             eta_eff_b = _compute_effective_viscosity_core(
                 eta_diff=eta_diff_b,
                 tau_d=lid_state['tau_d_lid'],
