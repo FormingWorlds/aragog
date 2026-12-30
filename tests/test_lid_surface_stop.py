@@ -15,8 +15,10 @@ from scipy.optimize import OptimizeResult
 from aragog.lid_balance import LidFluxError
 from aragog.solver.entropy_solver import SECS_PER_YEAR
 from aragog.solver.lid_events import LidEvents
-from tests.test_entropy_solver_bc_dispatch_smoke import needs_eos
+from tests.conftest import entropy_eos_copy
+from tests.test_entropy_solver_bc_dispatch_smoke import EOS_DIR, needs_eos
 from tests.test_lid_folds import DURATION, _ramp
+from tests.test_lid_mush_base import _solver
 
 pytestmark = [pytest.mark.smoke, pytest.mark.timeout(60)]
 
@@ -65,6 +67,64 @@ def test_first_surface_stop(monkeypatch, method, sign, cap):
     assert abs(loss / DURATION - 1.95) > 1.0
 
 
+def _warming_lid(method, depth, age=0.0):
+    """A closed lid of ``depth`` [m] with a straight profile up to a surface of 1000 K. The
+    atmosphere flux equals the flux at its base and rises by 5 W/m2 per K, and the melt below
+    supplies more, so the surface warms."""
+    s = _solver(
+        entropy_eos_copy(EOS_DIR),
+        outer=4,
+        F_atm=1800.0,
+        thin=True,
+        end=age + 0.1,
+        lid_delta_on=depth,
+        surface_temperature=1000.0,
+        open_skin_conductance=200.0,
+        open_lid_flux=0.0,
+        open_lid_conductance=0.0,
+        open_surface_slope=5.0,
+        open_surface_range=(0.0125, 0.006),
+    )
+    s.parameters.energy.solver_method = method
+    s.parameters.energy.phase_boundary_cap = 'off'
+    s.parameters.solver.start_time = age
+    base = s._lid_T_sol
+    flux = s._lid_k * (base - 1000.0) / depth
+    s.parameters.boundary_conditions.outer_boundary_value = flux
+    s.set_initial_lid(depth, depth * s._lid_hv.profile_heat(0.0, 1000.0, base))
+    s.set_initial_entropy(s._lid_S_sol + 1.0)
+    return s, flux
+
+
+@needs_eos
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('method', ['cvode', 'radau'])
+def test_a_warming_lid_stops_at_its_limit_with_the_flux_of_the_line(method, caplog):
+    """The thermal state itself brings the surface to 1006 K, where the line gives 30 W/m2 more
+    than at 1000 K; the lost heat lies between the 2 fluxes, and no step cap is reported."""
+    s, flux = _warming_lid(method, 1.0)
+    with caplog.at_level('INFO'):
+        s.solve()
+    sol, state = s.solution, s.get_state()
+    assert sol.lid_surface_stop and sol.lid_events == ()
+    assert 0.0 < sol.t[-1] < 1.0e-4
+    assert state.lid_T_surface == pytest.approx(1006.0, abs=1.0e-6)
+    assert state.heat_flux[-1] == pytest.approx(flux + 30.0, abs=1.0e-5)
+    mean = -sol.energy_integrals['F_int'] / (s._lid_area * SECS_PER_YEAR * sol.t[-1])
+    assert flux + 1.0 < mean < flux + 29.0
+    assert 'step cap' not in caplog.text
+
+
+@needs_eos
+def test_a_stop_without_time_is_refused():
+    """At 1e8 yr the 5e-7 yr to the limit of a 0.1 m lid is near the spacing of the ages: the
+    solver changes the state and returns the start time, so no heat would be counted."""
+    s, _ = _warming_lid('cvode', 0.1, age=1.0e8)
+    with pytest.raises(LidFluxError, match='without a step in time'):
+        s.solve()
+    assert s.solution is None
+
+
 @needs_eos
 @pytest.mark.physics_invariant
 @pytest.mark.usefixtures('keep_energy_trace')
@@ -80,6 +140,7 @@ def test_stop_on_temperature_jump_at_closure(monkeypatch, method):
     t, before, after = event
     assert 3 - 2 * t / DURATION == pytest.approx(1.374925289, abs=2e-4)
     assert after - before > 0.8
+    assert sol.lid_cover == after == s.get_state().lid_weight
     assert sol.t[-1] == pytest.approx(t, abs=1.0e-17, rel=0.0)
     assert sol.lid_surface_stop
     times, states = sol.energy_trace
@@ -100,7 +161,7 @@ def test_stop_on_temperature_jump_at_closure(monkeypatch, method):
 
 @needs_eos
 def test_without_a_range_the_call_runs_to_its_end(monkeypatch):
-    """The surface moves by 0.9 K at the closure, and the default range has no limit."""
+    """The surface moves by 0.03 K at the closure, and the default range has no limit."""
     s = _ramp(monkeypatch, 'cvode', lambda u: 3 - 2 * u)
     assert s.parameters.boundary_conditions.open_surface_range is None
     s.solve()
@@ -142,7 +203,7 @@ def test_an_invalid_range_is_refused_by_name(bad, good, first):
     """Each limit is a finite number above 0; a wrong type, 0, a sign, NaN and inf are refused."""
     from aragog.config.boundary import check_open_surface_range
 
-    check_open_surface_range((good, good), True)
+    check_open_surface_range((good, 3.0 * good), True)
     with pytest.raises(ValueError, match='open_surface_range'):
         check_open_surface_range((bad, good) if first else (good, bad), True)
 
@@ -157,12 +218,15 @@ def test_a_range_that_is_no_pair_of_shares_is_refused(value):
 
 
 def test_a_range_needs_the_open_part():
-    """A range without the 4 fields of the open part has no surface that it limits."""
-    from aragog.config.boundary import check_open_surface_range
+    """A range without the 4 fields of the open part, or without the reference temperature [K],
+    has no surface that it limits; the error names both."""
+    from aragog.config.boundary import check_lid_surface, check_open_surface_range
 
     check_open_surface_range(None, False)
     with pytest.raises(ValueError, match='open_surface_range needs the open-part fields'):
         check_open_surface_range((0.0125, 0.006), False)
+    with pytest.raises(ValueError, match='and surface_temperature'):
+        check_lid_surface(4, True, None, None, None, (1.0, 0.0, 100.0, 0.0), (0.0125, 0.006))
 
 
 @pytest.mark.parametrize('reference', [0.0, -1.0, float('nan'), float('inf')])
@@ -172,12 +236,30 @@ def test_event_rejects_an_invalid_held_temperature(reference):
         LidEvents(SimpleNamespace(_lid_surface_range=lambda: (reference, None)), None)
 
 
-def test_endpoint_beyond_the_temperature_range_is_rejected(monkeypatch):
-    """A completed segment cannot skip the temperature stop."""
+def test_a_trial_state_below_zero_kelvin_is_outside_the_range():
+    """A solver can try a state far beyond the limit, here at -150 K; the negative distance lets
+    it find the earlier limit. A surface that is not finite stays an error."""
+    surf = SimpleNamespace(T_s=-150.0)
     ev = LidEvents(
         SimpleNamespace(
             _lid_surface_range=lambda: (1500.0, (0.0125, 0.006)),
-            _lid_last=SimpleNamespace(surf=SimpleNamespace(T_s=1400.0)),
+            _lid_last=SimpleNamespace(surf=surf),
+        ),
+        None,
+    )
+    assert ev.temperature_margin() == pytest.approx(0.0125 - 1.1, abs=1.0e-14)
+    surf.T_s = float('inf')
+    with pytest.raises(LidFluxError, match='finite'):
+        ev.temperature_margin()
+
+
+@pytest.mark.parametrize('temperature', [1400.0, 1520.0])
+def test_endpoint_beyond_the_temperature_range_is_rejected(monkeypatch, temperature):
+    """A completed segment cannot skip the stop at 1481.25 K or at 1509 K."""
+    ev = LidEvents(
+        SimpleNamespace(
+            _lid_surface_range=lambda: (1500.0, (0.0125, 0.006)),
+            _lid_last=SimpleNamespace(surf=SimpleNamespace(T_s=temperature)),
         ),
         None,
     )
