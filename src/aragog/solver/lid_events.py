@@ -65,7 +65,7 @@ class LidEvents:
         logger.info('Lid cover at the call start %.4f, saved %.4f', initial.w, self.s._lid_seed)
         self.s._lid_side = int(initial.side)
         if self.temperature_margin() <= 0.0:
-            raise ValueError(
+            raise LidFluxError(
                 'The initial lid surface lies outside the atmosphere temperature range'
             )
 
@@ -75,7 +75,7 @@ class LidEvents:
             return np.inf
         temperature = float(self.s._lid_last.surf.T_s)
         if not 0.0 < temperature < np.inf:
-            raise ValueError('The lid needs a finite positive surface temperature')
+            raise LidFluxError('The lid needs a finite positive surface temperature')
         return surface_range_margin(temperature, self.reference, self.limits)
 
     def __call__(self, t, y):
@@ -145,7 +145,7 @@ class LidEvents:
             if not final.margin >= 0.0:
                 raise LidFluxError('The final lid cover lies beyond a fold')
             if not self.stopped and self.temperature_margin() < 0.0:
-                raise ValueError(
+                raise LidFluxError(
                     'The final lid surface lies outside the atmosphere temperature range'
                 )
             res.lid_cover = float(final.w)
