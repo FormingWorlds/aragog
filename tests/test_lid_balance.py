@@ -719,7 +719,6 @@ def test_structure_update_reports_the_start_of_the_next_call(column, start):
     old, mass = s._lid_surface_state(), _mantle_mass_fraction(s.staggered_mass_coordinates)
     mesh = s.parameters.mesh
     mesh.inner_radius += 0.05 * (mesh.outer_radius - mesh.inner_radius)
-    mesh.surface_pressure += 0.01 * s._P_stag_flat[-1]
     s.reset()
     moved = np.interp(_mantle_mass_fraction(s.staggered_mass_coordinates), mass, y[:n])
     assert np.abs(moved - y[:n]).max() > 1.0e-3
@@ -729,7 +728,7 @@ def test_structure_update_reports_the_start_of_the_next_call(column, start):
     s._dSdt_single(0.0, s._S0)
     want = s._P_stag_flat[-1] / old[0] - 1.0, s._lid_last.rates.F_top / old[2] - 1.0
     assert s.lid_structure_change == pytest.approx(want, rel=1.0e-9)
-    assert want[0] > 0.009
+    assert want[0] < -0.03  # a thinner mantle has less pressure at the same relative depth
 
 
 @pytest.mark.smoke

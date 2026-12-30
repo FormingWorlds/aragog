@@ -3698,8 +3698,8 @@ class EntropySolver:
         ------
         ValueError
             For a time that is neither NaN nor finite and >= 0, a time with a live or cleared
-            lid, an invalid cover or a lid other than ``(0, 0)`` that is not finite
-            with ``delta > 0``.
+            lid, an invalid cover, a ``cell`` that is not finite and above 0, or a lid other
+            than ``(0, 0)`` that is not finite with ``delta`` of at least ``LID_DELTA_FLOOR``.
         """
         time_yr, delta_m, E = (_real_or_none(v) for v in (handover_time, delta, E_lid))
         weight = _real_or_none(cover)
@@ -3723,13 +3723,18 @@ class EntropySolver:
             raise ValueError(f'set_initial_lid needs numbers, got {delta!r}, {E_lid!r}')
         if delta_m == 0.0 and E == 0.0:  # a lid handed over to the mesh
             self._lid_init = (0.0, 0.0)
-        elif not math.isfinite(delta_m) or not math.isfinite(E) or delta_m <= 0:
+        elif not _lid.LID_DELTA_FLOOR <= delta_m < math.inf or not math.isfinite(E):
             raise ValueError(
-                f'set_initial_lid needs a finite delta > 0 and E_lid, got {delta}, {E_lid}'
+                f'set_initial_lid needs a finite delta > 0, at least {_lid.LID_DELTA_FLOOR:g} m, '
+                f'and a finite E_lid, got {delta}, {E_lid}'
             )
         elif known:
             raise ValueError(
                 'set_initial_lid takes a hand-over time only for a handed-over lid'
+            )
+        elif cell is not None and not all(0.0 < v < math.inf for v in cell):
+            raise ValueError(
+                f'set_initial_lid needs a density and area of the top cell above 0, got {cell}'
             )
         else:
             self._lid_init = (delta_m, E)
@@ -3790,16 +3795,26 @@ class EntropySolver:
         return np.array([max(kept, min(delta, self._lid_delta_lo)), E * wider])
 
     def _lid_surface_state(self) -> npt.NDArray | None:
-        """Pressure of the top cell [Pa], surface temperature [K] and surface flux [W/m^2] at the
-        end of the previous solution on the present structure, None without a live lid. The lid
-        is the one that a call starts with, and the held branch of the solver stays."""
-        prev, lid = getattr(self, '_solution', None), self._previous_lid()
-        if not _lid_slots(self) or lid is None or not lid[0] or prev.status < 0:
+        """Pressure of the top cell [Pa], surface temperature [K] and surface flux [W/m^2] on the
+        present structure, None without a live lid. The state is the start of the next call: the
+        end of the previous solution, or the start state without one, with a set lid before that
+        of the solution. The held branch and the cached mesh of the entropy move stay."""
+        if not _lid_slots(self):
+            return None
+        prev, lid = getattr(self, '_solution', None), getattr(self, '_lid_init', None)
+        y, cover = getattr(self, '_S0', None), getattr(self, '_lid_start_cover', 0.0)
+        if prev is not None:
+            y = None if prev.status < 0 else np.asarray(prev.y)[:, -1]
+            if lid is None:
+                lid, cover = self._previous_lid(), getattr(prev, 'lid_cover', 0.0)
+        if y is None or y.size != self._n_core_state() + 2 or lid is None or not lid[0]:
             return None
         held = self._lid_side, self._lid_seed, getattr(self, '_lid_last', None)
-        self._lid_side, self._lid_seed = 0, getattr(prev, 'lid_cover', 0.0)
+        cached = getattr(self, '_xi_pre_resolve', None)
+        self._lid_side, self._lid_seed = 0, cover
         try:
-            t, y, n = prev.t[-1], np.r_[np.asarray(prev.y)[:-2, -1], lid], self._n_stag
+            t = self.parameters.solver.start_time if prev is None else prev.t[-1]
+            y, n = np.r_[y[:-2], lid], self._n_stag
             y[:n] = self._remap_entropy_to_current_mesh(y[:n])
             self._dSdt_single(t, self._lid_fit_start(t, y))
             last = self._lid_last
@@ -3807,6 +3822,7 @@ class EntropySolver:
             return None
         finally:
             self._lid_side, self._lid_seed, self._lid_last = held
+            self._xi_pre_resolve = cached
         return np.array([self._P_stag_flat[-1], last.surf.T_s, last.rates.F_top])
 
     def _report_lid_move(self, before: npt.NDArray | None) -> None:
@@ -7601,7 +7617,8 @@ class EntropySolver:
             return
         outside = self._check_lid_step(min(self._lid_delta_lo, float(y[-2, 0])), 0, float(t[0]))
         ledger = RemnantLedger(self)
-        ledger.add(t, y, np.array([outside]), np.array([self._lid_weight_now()]))
+        sol.lid_weight_max = self._lid_weight_now()
+        ledger.add(t, y, np.array([outside]), np.array([sol.lid_weight_max]))
         ledger.report(sol, t[0], 0.0)
 
     def _check_cmb_ledger(

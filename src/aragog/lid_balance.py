@@ -227,7 +227,7 @@ def at_cover(law: SurfaceLaw, gl: float, w: float, margin=1.0, branch=0) -> Bala
 
 
 def profile_surface(law, delta, energy, base, k, hv, side, seed):
-    """Lid profile and surface that hold the stored heat, on the branch nearest to the seed.
+    """Lid profile and surface that hold the stored heat, on the held or the best branch.
 
     Parameters
     ----------
@@ -235,8 +235,8 @@ def profile_surface(law, delta, energy, base, k, hv, side, seed):
         As for held_surface.
     side : int
         Branch held through a solver segment (-1 low, +1 high cover). Zero solves both and takes
-        the best one: a stable cover first, then a profile that holds the stored heat, then the
-        cover nearest to the saved one.
+        the best one: a surface above 0 K first, then a stable cover, then a profile that holds
+        the stored heat, then the cover nearest to the saved one.
     seed : float
         Saved cover [0, 1].
 
@@ -253,7 +253,7 @@ def profile_surface(law, delta, energy, base, k, hv, side, seed):
         surf, out = pair
         held = hv.profile_heat(surf.s, surf.profile_top, base)
         miss = heat_fault(held, energy / d, surf.clipped, out.w)
-        return not out.margin > 0.0, bool(miss != 0.0), abs(out.w - seed)
+        return not surf.T_s > 0.0, not out.margin > 0.0, bool(miss != 0.0), abs(out.w - seed)
 
     sides = (side,) if side else (-1, 1)
     return min((held_surface(law, delta, energy, base, k, hv, i) for i in sides), key=rank)

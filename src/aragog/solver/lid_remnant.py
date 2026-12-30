@@ -11,13 +11,15 @@ logger = logging.getLogger('fwl.' + __name__)
 
 # Largest change of the top cell by the cold heat of a lost closed lid [K].
 LOST_LID_KELVIN = 5.0
+# A lid with a cover above this is closed [-].
+LOST_LID_COVER = 0.5
 
 
 class RemnantLedger:
     """Accepted states whose lid is a remnant outside the family of heat profiles.
 
-    A closed lid is lost at a remnant whose accepted state before has a cover above 0.5; before
-    the first state of a call this is the saved cover. The surface balance then has no closed
+    A closed lid is lost at a remnant whose accepted state before has a cover above
+    ``LOST_LID_COVER``; before the first state of a call this is the saved cover. The surface balance then has no closed
     surface that holds the heat, which stays in the lid energy outside every profile. The loss
     ends the call where this heat would change the temperature of the top cell by more than
     ``LOST_LID_KELVIN``.
@@ -51,7 +53,7 @@ class RemnantLedger:
         """
         on = np.asarray(heat > 0.0, dtype=float)
         before = np.r_[self.cover, cover[:-1]]
-        for k in np.flatnonzero((on > 0.0) & (before > 0.5)):
+        for k in np.flatnonzero((on > 0.0) & (before > LOST_LID_COVER)):
             self._lose(float(t[k]), y[:, k], float(heat[k]))
         self.cover = cover[-1]
         self.nodes += int(on.sum())
@@ -81,14 +83,16 @@ class RemnantLedger:
             raise LostLidError(f'sub-grid lid: {text}; the limit is {LOST_LID_KELVIN:g} K')
         self.losses.append((heat, text))
 
-    def report(self, sol, t, loss) -> None:
-        """Write the ledger to the solution of the call to ``t`` [yr] and to the log; ``loss``
-        [J] is the heat that the surface lost in the call."""
+    def report(self, sol, t, surface_heat) -> None:
+        """Write the ledger and the last cover to the solution of the call to ``t`` [yr] and the
+        ledger to the log; ``surface_heat`` [J] is the heat through the surface in the call,
+        positive into the mantle."""
+        sol.setdefault('lid_cover', float(self.cover))
         sol.lid_remnant_nodes, sol.lid_remnant_time = self.nodes, self.time
         sol.lid_remnant_heat = self.heat
         sol.lid_lost, sol.lid_lost_heat = len(self.losses), sum(q for q, _ in self.losses)
         for heat, text in self.losses:
-            share = abs(heat * self.s._lid_area / loss) if loss else math.inf
+            share = abs(heat * self.s._lid_area / surface_heat) if surface_heat else math.inf
             logger.warning('sub-grid lid: %s; %.3g of the heat lost in the call', text, share)
         if self.nodes:
             logger.warning(

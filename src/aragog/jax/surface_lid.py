@@ -542,7 +542,7 @@ def lid_base(lp: LidParams, eos, S_f, T_f, phi_f, T_lid_iso):
 
 def _balance_surface(lp, law, delta, energy, base):
     """Profile, cover, open flux and net flux with its size, on the branch ``lp.side`` that the
-    NumPy law took at the call start, with implicit derivatives of both roots."""
+    solver holds, with implicit derivatives of both roots."""
     d = jnp.maximum(delta, LID_DELTA_FLOOR)
     q = energy / d
 
