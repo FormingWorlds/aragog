@@ -1523,6 +1523,9 @@ class SolverOutput:
     lid_remnant_nodes: int = 0
     lid_remnant_time: float = 0.0
     lid_remnant_heat: float = 0.0
+    # Closed lids that the call lost to such a remnant and the sum of their heat [J/m^2].
+    lid_lost: int = 0
+    lid_lost_heat: float = 0.0
     # CMB energy of the call into the core, the negative part of the linear F_cmb A_cmb [J], <= 0.
     step_dE_F_cmb_down_J: float = 0.0
     # End state of the call, not the call: interior stable faces where |J_conv| > |J_cond|, and
@@ -8067,8 +8070,8 @@ class EntropySolver:
         if self._n_lid:
             lid_out['lid_handover_time'] = getattr(self, '_lid_handover_time', float('nan'))
             lid_out['lid_weight_max'] = float(getattr(sol, 'lid_weight_max', float('nan')))
-            for name in ('lid_remnant_nodes', 'lid_remnant_time', 'lid_remnant_heat'):
-                lid_out[name] = getattr(sol, name, 0)
+            for name in ('remnant_nodes', 'remnant_time', 'remnant_heat', 'lost', 'lost_heat'):
+                lid_out[f'lid_{name}'] = getattr(sol, f'lid_{name}', 0)
         if self._n_lid and not self._lid_active:
             lid_out['lid_delta'] = lid_out['lid_E'] = 0.0
         elif self._n_lid:

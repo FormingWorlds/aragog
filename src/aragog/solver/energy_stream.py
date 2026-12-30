@@ -32,6 +32,7 @@ from scipy.constants import Julian_year as SECS_PER_YEAR
 
 from aragog import surface_lid as _lid
 from aragog.lid_balance import LidFluxError
+from aragog.solver.lid_remnant import RemnantLedger
 
 if TYPE_CHECKING:
     from aragog.solver.entropy_solver import EntropySolver
@@ -680,34 +681,6 @@ LID_ENERGY_TOL = 1.0e-6
 _ROUND_OFF = 16.0 * np.finfo(float).eps
 
 
-class RemnantLedger:
-    """Accepted states whose lid is a remnant outside the family of heat profiles.
-
-    Attributes
-    ----------
-    nodes : int
-        Number of these states in the call.
-    time : float
-        Their time [yr], by the trapezoidal rule between accepted states.
-    heat : float
-        Largest heat outside the profile [J/m²].
-    """
-
-    def __init__(self):
-        self.nodes, self.time, self.heat = 0, 0.0, 0.0
-        self.prev = None
-
-    def add(self, t, heat) -> None:
-        """Book states at times ``t`` [yr] with ``heat`` [J/m²] outside the profile, or 0."""
-        on = np.asarray(heat > 0.0, dtype=float)
-        self.nodes += int(on.sum())
-        self.heat = max(self.heat, float(heat.max()))
-        if self.prev is not None:
-            t, on = np.r_[self.prev[0], t], np.r_[self.prev[1], on]
-        self.time += float(np.trapezoid(on, t))
-        self.prev = t[-1], on[-1]
-
-
 class EnergyQuadrature:
     """Per-call energy integrals [J] and the per-node invariant checks, chunk by chunk.
 
@@ -737,7 +710,6 @@ class EnergyQuadrature:
         self.span_s = 0.0
         self.first = self.last = None  # (t, y, change) of the first and last node
         self.grown_max = self.w_max = -math.inf
-        self.remnant = RemnantLedger()
         self.core_heat = 0.0
         self.core_tol = 0.0
         self.last_batch = self.used_batch = False
@@ -754,6 +726,7 @@ class EnergyQuadrature:
         self.first = (float(t[0]), y[:, 0].copy(), None if change is None else change[:, 0])
         self.n_lid = bool(s._n_lid)
         if self.n_lid:
+            self.remnant = RemnantLedger(s)
             self.cap = _lid.LID_CAP_FRAC * s._lid_h_top
             self.lid_lo = min(s._lid_delta_lo, float(y[-2, 0]))
         self.budget = getattr(s, '_core_module_budget', None)
@@ -806,6 +779,8 @@ class EnergyQuadrature:
                 P, w = self._loop(t, y, n0)
             if self.n_lid and s._lid_mush and P is not None:
                 self._check_lid_energy(t, y, P, n0)
+            if self.n_lid and w is not None:
+                self.remnant.add(t, y, P[:, 7], w)
         except Exception as exc:  # raised after the solve, never inside a CVODE callback
             self._fail('loop', exc)
         finally:
@@ -833,15 +808,13 @@ class EnergyQuadrature:
         s = self.s
         try:
             P = s._step_powers_batch(t, y)
-            if P.shape not in ((t.size, 7), (t.size, 8)):
-                raise ValueError(
-                    f'Expected batch step powers shape ({t.size}, 7), got {P.shape}'
-                )
+            shape = t.size, 7 + self.n_lid
+            if P.shape != shape:
+                raise ValueError(f'Expected batch step powers shape {shape}, got {P.shape}')
             if not np.isfinite(P).all():
                 raise ValueError('Batch step powers returned non-finite values (NaN or Inf)')
-            if P.shape[1] == 8:  # the miss of an admitted remnant is negative
-                self.remnant.add(t, -P[:, 7] * np.abs(y[-1]))
-                P = P[:, :7]
+            if self.n_lid:  # the relative miss of an admitted remnant is negative
+                P = np.c_[P[:, :7], -P[:, 7] * np.abs(y[-1])]
         except LidFluxError:
             raise
         except Exception as exc:
@@ -864,8 +837,8 @@ class EnergyQuadrature:
         return P
 
     def _loop(self, t, y, n0):
-        """Powers and lid weights at each node with the per-node checks; (None, None) after a
-        failed check."""
+        """Powers (with a lid also its heat outside the profile) and lid weights at each node with
+        the per-node checks; (None, None) after a failed check."""
         s = self.s
         rows, weights, outside = [], [], np.zeros(t.size)
         try:
@@ -884,8 +857,8 @@ class EnergyQuadrature:
         except Exception as exc:  # raised after the solve, never inside a CVODE callback
             self._fail('loop', exc)
             return None, None
-        self.remnant.add(t, outside)
-        return np.array(rows), np.array(weights)
+        P = np.c_[rows, outside] if self.n_lid else np.array(rows)
+        return P, np.array(weights)
 
     def _check_lid_energy(self, t, y, P, n0) -> None:
         """The heat gained by the cells and the lid equals the boundary and source powers at
@@ -1024,19 +997,7 @@ class EnergyQuadrature:
             s.state._pb_cache_hits, s.state._pb_cache_misses = counters
         if self.n_lid:
             sol.lid_weight_max = self.w_max
-            r = self.remnant
-            sol.lid_remnant_nodes, sol.lid_remnant_time = r.nodes, r.time
-            sol.lid_remnant_heat = r.heat
-            if r.nodes:
-                logger.warning(
-                    'sub-grid lid: a cold remnant below open melt lies outside the heat profiles '
-                    'at %d accepted states of the call to t = %.6e yr, for %.6g yr; largest heat '
-                    'outside the profile %.6g J/m^2',
-                    r.nodes,
-                    t_last,
-                    r.time,
-                    r.heat,
-                )
+            self.remnant.report(sol, t_last, self.sums[0])
 
         state_heat = s._step_heat_content(
             s._stag_entropy(sol.y[:, 0]), s._stag_entropy(sol.y[:, -1])
