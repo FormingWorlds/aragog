@@ -559,7 +559,7 @@ def _interior_and_lid_weights(
     xp : module
         ``numpy`` or ``jax.numpy``.
     flux_fraction : array_like or None
-        Convective part of the heat flux, needed for ``lid_base_mode = 'fixed'`` only.
+        Convective fraction of the heat flux, needed for ``lid_base_mode = 'fixed'`` only.
     zero_or_nan : float
         NaN for invalid inputs, else 0.
 

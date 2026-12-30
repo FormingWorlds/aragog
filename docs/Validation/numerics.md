@@ -66,7 +66,7 @@ All filled symbols must lie on or to the left of the dashed line.
 ## The Jacobian with the lid stress law
 
 **Why this check exists.** With the [lid stress law](../Explanations/jax_jacobian_factory.md#the-lid-stress-law), 7 numbers of the lid tie every rate to the whole mantle.
-Aragog then builds the Jacobian from 2 terms: the effect of the cells near each rate and the effect of the 7 numbers.
+In `core_module` with a rheological lid base, Aragog builds the Jacobian from 2 terms: the effect of the cells near each rate and the effect of the 7 numbers.
 If a term misses a dependence, CVODE gets a wrong matrix.
 
 **What it tests.** The test compares this matrix with the dense matrix on a mesh of 80 cells with the `core_module` core boundary.
@@ -76,8 +76,9 @@ It uses the 6 entropy profiles of the case above and 2 profiles with a cold top:
 - `yielding`: a solid mantle that convects below a cold lid, and this lid yields.
 - `hot`: a lid on a partly molten mantle.
 
-**How we know the right answer.** Reverse differentiation of the same rates gives each matrix entry without the split into 2 terms.
-The test checks the split and the grouping. Both calculations share the same physical laws.
+**How we know the right answer.** Forward differentiation of the same rates by 1 state at a time gives each column of the matrix without groups and without the split into 2 terms.
+Both calculations share the same physical laws.
+Reverse differentiation, the reference of the case above, has more round-off here: in the rate of the top cell it can exceed the limit of this test.
 
 **Why it matters.** A wrong derivative can slow the Newton iteration.
 With the JAX functions, `core_module` and the lid stress law use this matrix in every implicit step, unless a sub-grid lid or a stratified core selects the dense one.
@@ -89,15 +90,15 @@ With the JAX functions, `core_module` and the lid stress law use this matrix in 
 Filled symbols show the grouped matrix.
 Hollow symbols show the matrix without the effect of the 7 numbers.
 The horizontal axis is the largest error of a row divided by the largest absolute reference entry of that row, without a unit.
-An error below $10^{-15}$ is drawn at $10^{-15}$.
+An error below $10^{-10}$ is drawn at $10^{-10}$.
 All filled symbols must lie on or to the left of the dashed line.
 A hollow symbol far to the right shows that the 7 numbers matter for this profile, and the test requires more than 0.1 for `yielding`.
-In `molten` and `front` they have no visible effect, and in `solid` almost none.
+They have almost no effect in `molten` and `front`, which have no lid, and in `solid`, where the law gives the convection almost no weight.
 
 ??? info "Test details"
-    - Reference: the full reverse derivative of the nondimensional rates, computed with `jax.jacrev`.
+    - Reference: the full forward derivative of the nondimensional rates, computed with `jax.jacfwd`.
     - Tolerance: $10^{-9}$ of the largest absolute reference entry in each row. A zero row must match exactly.
-    - Test id: `tests/test_cvode_jax_lid_stress.py::test_lid_stress_jacobian_against_reverse_mode`.
+    - Test id: `tests/test_cvode_jax_lid_stress.py::test_lid_stress_jacobian_against_the_full_derivative`.
     - Command: `ARAGOG_TEST_EOS_DIR=... pytest tests/test_cvode_jax_lid_stress.py -m reference_pinned --validation-plots`.
 
 ## Local entropy limits

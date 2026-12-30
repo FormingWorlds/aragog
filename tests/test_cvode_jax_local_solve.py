@@ -82,7 +82,9 @@ def _end_state(case, eos, seed=0):
 def test_a_solve_ends_as_on_the_dense_jacobian(case, monkeypatch):
     """The end state differs from the one of the dense Jacobian by at most twice the spread of 5
     dense runs from start states with round-off, or by the relative tolerance 1e-8 of the solver
-    where this is larger. The run on the local form compiles 1 Jacobian and no dense one."""
+    where this is larger. The run on the local form compiles 1 Jacobian and no dense one. With the
+    lid stress law the solve shows that this form stays on; a matrix without the 7 numbers of the
+    lid needs the same rate calls here, so ``test_cvode_jax_lid_stress`` compares the matrix."""
     eos = entropy_eos_copy()
     cj.clear_jit_cache()
     y, infos = _end_state(case, eos)
@@ -91,10 +93,9 @@ def test_a_solve_ends_as_on_the_dense_jacobian(case, monkeypatch):
     monkeypatch.setattr(cj, '_is_local', lambda *_: False)
     reference, dense = _end_state(case, eos)
     assert (cj._TRACE_COUNTERS['jac'], cj._TRACE_COUNTERS['dense_jac']) == (1, 1)
-    # A matrix with an error of 1%, or without a neighbour, needs 1.4 to 1.5 times the rate calls.
+    # In a mush an error of 1%, or a missing neighbour, needs 1.4 to 1.5 times the rate calls.
     assert sum(i['rhs_calls'] for i in infos) <= 1.2 * sum(i['rhs_calls'] for i in dense)
     spread = [np.abs(_end_state(case, eos, k)[0] - reference) for k in range(1, 6)]
     limit = np.maximum(2.0 * np.max(spread, axis=0), 1e-8 * np.abs(reference))
     assert np.all(np.abs(y - reference) <= limit)
-    change = np.abs(reference[:N] - _start(case))
-    assert change.max() > 1.0  # the mantle cools
+    assert (_start(case) - reference[:N]).max() > 1.0  # the mantle cools

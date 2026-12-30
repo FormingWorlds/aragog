@@ -1,10 +1,11 @@
-"""The Jacobian of core_module with the lid stress law equals the dense one without its cost.
+"""The Jacobian of core_module with the lid stress law is the full one without its cost.
 
 Module under test: ``aragog.solver.cvode_jax``. The lid stress law couples every rate to the whole
 profile, but only through the numbers of ``aragog.rheology_lid.LID_SHARED``. Invariants: the
-callback of the factory writes the matrix of ``jax.jacrev`` of the same nondimensional rates and
-never runs the dense program; a missing number gives the dense matrix in the same call and after
-it, with 1 warning.
+callback of the factory writes the derivative of the same nondimensional rates and never runs the
+dense program; a missing number gives the dense matrix in the same call and after it, with 1
+warning. The reference is forward differentiation by each state (``jax.jacfwd``): for some profiles
+the round-off of ``jax.jacrev`` in the rate of the top cell is above 1e-9 of the row maximum.
 """
 
 from __future__ import annotations
@@ -12,6 +13,7 @@ from __future__ import annotations
 import dataclasses
 import functools
 import logging
+from collections import namedtuple
 
 import pytest
 
@@ -33,7 +35,6 @@ from tests.test_cvode_jax_local import (  # noqa: E402
     SINKING,
     _build,
     _call,
-    _dense,
     _row_error,
     _state_scale,
     _states,
@@ -43,6 +44,7 @@ pytestmark = [pytest.mark.integration, pytest.mark.timeout(900), needs_eos]
 
 MODE = 'core_module'
 TOL = 1e-9  # of the largest entry of the row
+Factory = namedtuple('Factory', 'jac info full program_args')
 # A lid that yields at the stresses of the 'yielding' profile, 1 kPa plus 1e-7 of the pressure.
 WEAK = SolidRheologyParams(enabled=True, yield_stress_c=1e3, yield_stress_mu=1e-7)
 ALL_FLUXES = dict(SINKING, mixing=True, separation_viscosity='melt')
@@ -72,16 +74,29 @@ def _column(f):
     return solid + f * np.where(f < 0, solid - eos.S_min, liquid - solid)
 
 
+def _full(program_args):
+    """The derivative of the rates by each state in turn, as a function of the state. The inputs are
+    arguments of the program, as in the factory: as constants they change the round-off, which
+    picks a side where the rates have a kink (equal melt in 3 cells, a cell on the solidus)."""
+    data, consts = program_args
+
+    def rates(y, data):
+        return cj._eval_core(MODE, False, 0.5, y, data, consts)
+
+    derivative = jax.jit(jax.jacfwd(rates))
+    return lambda y: np.asarray(derivative(y, data))
+
+
 @functools.cache
 def _factory(setting='weak lid', n=10):
-    """Jacobian callback, info, dense reference and program inputs of 1 factory."""
+    """The ``Factory`` of 1 setting on ``n`` cells."""
     rhs, jac, info = _build(MODE, PhaseParams(**SETTINGS[setting]), n=n)
-    return jac, info, _dense(MODE, rhs), rhs.program_args
+    return Factory(jac, info, _full(rhs.program_args), rhs.program_args)
 
 
-def _error(jac, info, dense, y):
+def _error(jac, info, full, y):
     """Largest row error of the matrix of the callback, which must come from the grouped form."""
-    J, reference = _call(jac, y), dense(y)
+    J, reference = _call(jac, y), full(y)
     assert info['programs'][-1] == 'jac'
     assert np.isfinite(reference).all() and np.any(reference)
     return _row_error(J, reference).max()
@@ -91,7 +106,7 @@ def _error(jac, info, dense, y):
 def _terms(n=10):
     """Per number of ``LID_SHARED`` its part of the matrix, as a function of the state: the
     derivative of the rates by the number times the derivative of the number by the state."""
-    data, consts = _factory('weak lid', n)[3]
+    data, consts = _factory('weak lid', n).program_args
 
     def rates(y, shift):
         return cj._eval_core(MODE, False, 0.5, y, data, consts, shift)
@@ -121,20 +136,18 @@ def test_the_columns_stay_inside_the_table():
 
 
 @pytest.mark.parametrize('setting, n', [*[(name, 10) for name in SETTINGS], ('weak lid', 3)])
-def test_the_callback_writes_the_dense_jacobian(setting, n):
+def test_the_callback_writes_the_full_jacobian(setting, n):
     """With a lid that yields and one that does not, with both forms of the separation and on the
-    smallest mesh, the grouped matrix is the dense one."""
-    jac, info, dense, _ = _factory(setting, n)
+    smallest mesh, the grouped matrix is the full one."""
+    jac, info, full, _ = _factory(setting, n)
     for name, y in _lid_states(n).items():
-        assert _error(jac, info, dense, y) <= TOL, name
+        assert _error(jac, info, full, y) <= TOL, name
 
 
 @pytest.mark.parametrize('law', ['flux', 'temperature'])
 def test_other_surface_laws_keep_the_grouped_jacobian(law):
-    """The grouped matrix is right with a surface flux that follows the surface temperature and
-    with a given surface temperature, both with the critical Rayleigh number by phase. The
-    reference is the full forward derivative: with this flux the round-off of ``jax.jacrev`` in the
-    rate of the top cell of 'hot' is 8e-9 of the row maximum."""
+    """The grouped matrix is the full one with a surface flux that follows the surface temperature
+    and with a given surface temperature, both with the critical Rayleigh number by phase."""
     mesh, params = make_mesh(N=10), PhaseParams(**SETTINGS['weak lid'])
     if law == 'flux':
         follows = dict(surface_flux_slope=700.0, surface_flux_reference_temperature=1500.0)
@@ -147,17 +160,16 @@ def test_other_surface_laws_keep_the_grouped_jacobian(law):
         T = entropy_eos_jax().temperature(mesh.P_basic[-1], S)
         bc = _make_bc(mesh, 5, 1, float(T), S_surf=S, surf_dr_half=1e5)
     rhs, jac, info = _build(MODE, params, bc=bc, mesh=mesh, core_module_ra_crit_cmb='phase')
-    data, consts = rhs.program_args
-    full = jax.jit(jax.jacfwd(lambda y: cj._eval_core(MODE, False, 0.5, y, data, consts)))
+    full = _full(rhs.program_args)
     for name, y in _lid_states().items():
-        assert _error(jac, info, lambda y: np.asarray(full(y)), y) <= TOL, name
+        assert _error(jac, info, full, y) <= TOL, name
 
 
 def test_each_shared_number_moves_the_rates_of_the_yielding_state():
-    """Without the part of any 1 number, some row of the dense matrix misses more than 1 % of its
+    """Without the part of any 1 number, some row of the full matrix misses more than 1 % of its
     largest entry, so the comparisons on this state see each number."""
     y = _lid_states()['yielding']
-    reference, terms = _factory()[2](y), _terms()(y)
+    reference, terms = _factory().full(y), _terms()(y)
     missing = {k: _row_error(reference - term, reference).max() for k, term in terms.items()}
     assert set(missing) == set(LID_SHARED) and min(missing.values()) > 0.01, missing
 
@@ -166,50 +178,50 @@ def test_the_comparison_rejects_a_wrong_matrix():
     """The limit rejects a matrix without the direct effect of theta, one without an entry beside
     the diagonal, one with the opposite sign of the core rate and that of another state."""
     y = _lid_states()['yielding']
-    reference, terms = _factory()[2](y), _terms()(y)
+    reference, terms = _factory().full(y), _terms()(y)
     neighbour, sign = reference.copy(), reference.copy()
     neighbour[4, 5] = 0.0
     sign[-1, -1] *= -1.0
-    other = _factory()[2](_lid_states()['hot'])
+    other = _factory().full(_lid_states()['hot'])
     faults = {'theta': reference - terms['theta'], 'neighbour': neighbour, 'sign': sign}
     for name, wrong in {**faults, 'other state': other}.items():
         assert _row_error(wrong, reference).max() > 1e6 * TOL, name
-    assert _row_error(_call(_factory()[0], y), reference).max() <= TOL
+    assert _row_error(_call(_factory().jac, y), reference).max() <= TOL
 
 
 @pytest.mark.reference_pinned
 @pytest.mark.physics_invariant
-def test_lid_stress_jacobian_against_reverse_mode(validation_plot):
-    """On 80 cells the grouped matrix of each profile differs from the reference, ``jax.jacrev`` of
+def test_lid_stress_jacobian_against_the_full_derivative(validation_plot):
+    """On 80 cells the grouped matrix of each profile differs from the reference, ``jax.jacfwd`` of
     the same rates, by at most 1e-9 of the largest reference entry in each row. Without the part of
     the shared numbers the error of the profile with a yielding lid is above 0.1."""
     from tests.conftest import assert_figure_legend_below
 
-    jac, info, dense, _ = _factory('weak lid', 80)
+    jac, info, full, _ = _factory('weak lid', 80)
     errors = {}
     for name, y in _lid_states(80).items():
-        reference = dense(y)
+        reference = full(y)
         local = reference - sum(_terms(80)(y).values())
-        errors[name] = [_error(jac, info, dense, y), _row_error(local, reference).max()]
+        errors[name] = [_error(jac, info, full, y), _row_error(local, reference).max()]
         assert errors[name][0] <= TOL, errors
     assert errors['yielding'][1] > 0.1, errors
 
     def figure():
-        """Worst row error for each profile, relative to the row maximum. An error below 1e-15 is
-        drawn at 1e-15."""
+        """Worst row error for each profile, relative to the row maximum. An error below 1e-10 is
+        drawn at 1e-10, so that no round-off is in the plot."""
         import matplotlib.pyplot as plt
 
         fig, ax = plt.subplots(figsize=(7, 5), layout='constrained')
         rows = np.arange(len(errors))
-        grouped, local = np.maximum(np.transpose(list(errors.values())), 1e-15)
+        grouped, local = np.maximum(np.transpose(list(errors.values())), 1e-10)
         points = ax.plot(grouped, rows, 'o', label='Grouped matrix')
         style = dict(color=points[0].get_color(), fillstyle='none')
         ax.plot(local, rows, 'o', markersize=11, label='Without the 7 shared numbers', **style)
         ax.axvline(TOL, linestyle='--', color=plt.rcParams['text.color'], label='Limit')
         ax.set_yticks(rows, labels=list(errors))
         ax.set_xscale('log')
-        ax.set_xlim(3e-16, 10)
-        ax.set_xlabel(r'Largest relative row error (drawn at $10^{-15}$ if smaller)')
+        ax.set_xlim(3e-11, 10)
+        ax.set_xlabel(r'Largest relative row error (drawn at $10^{-10}$ if smaller)')
         fig.legend(loc='outside lower center', ncol=3)
         return fig
 
@@ -241,7 +253,7 @@ def test_a_missing_number_gives_the_dense_jacobian_once_and_for_all(without_one_
     """The check finds each missing number: the same call and the next one return the dense matrix,
     with 1 warning, and the grouped program does not run again. With all numbers it stays on."""
     y = _lid_states()['yielding']
-    reference, J = _factory()[2](y), np.empty((y.size, y.size))
+    reference, J = _factory().full(y), np.empty((y.size, y.size))
     for k, name in enumerate([*LID_SHARED, 'none']):
         _, jac, info = _build(MODE, PhaseParams(**SETTINGS['weak lid']))
         caplog.clear()
@@ -255,16 +267,16 @@ def test_a_missing_number_gives_the_dense_jacobian_once_and_for_all(without_one_
 
 
 def test_a_state_that_is_not_finite_keeps_the_grouped_form(caplog):
-    """A NaN entropy gives the matrix of the dense form for this call, without a warning; the next
-    finite state gets the grouped form again."""
-    jac, info, dense, _ = _factory()
+    """A NaN entropy gives the matrix of the dense form, with NaN, for this call and no warning. The
+    next finite state gets the grouped form again."""
+    jac, info, full, _ = _factory()
     good = _lid_states()['yielding']
     bad = good.copy()
     bad[4] = np.nan
-    before = len(info['programs'])
+    before, J = len(info['programs']), np.zeros((bad.size, bad.size))
     with caplog.at_level(logging.WARNING, logger='fwl.aragog'):
-        np.testing.assert_allclose(_call(jac, bad), dense(bad), rtol=1e-12)
-        assert _row_error(_call(jac, good), dense(good)).max() <= TOL
+        assert jac(0.5, bad, None, J) == 0 and np.isnan(J).any()
+        assert _row_error(_call(jac, good), full(good)).max() <= TOL
     assert info['programs'][before:] == ['dense_jac', 'jac'] and not caplog.records
 
 
@@ -276,7 +288,7 @@ def test_a_state_that_is_not_finite_keeps_the_grouped_form(caplog):
 )
 def test_any_profile_passes_the_check(melt, slope, core):
     """Every profile between the coldest solid of the table and hot melt, with any CMB slope
-    [J/kg/K/m] and core temperature [K], keeps the grouped form and gives the dense matrix."""
-    jac, info, dense, _ = _factory()
+    [J/kg/K/m] and core temperature [K], keeps the grouped form and gives the full matrix."""
+    jac, info, full, _ = _factory()
     y = np.array([*_column(np.array(melt)), slope, core]) / _state_scale(MODE, 10)
-    assert _error(jac, info, dense, y) <= TOL
+    assert _error(jac, info, full, y) <= TOL

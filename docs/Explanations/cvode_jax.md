@@ -71,7 +71,7 @@ The cost again depends on the case:
 
 - **No sub-grid lid, no stratified core and no lid stress law.** [3 to 7 forward products](jax_jacobian_factory.md#how-the-jacobian-is-built) give the matrix for any number of cells, and 1 more checks it.
 - **The lid stress law** in `core_module` with `lid_base_mode = "rheological"`, without a sub-grid lid or a stratified core. [14 forward and 7 reverse products](jax_jacobian_factory.md#the-lid-stress-law) give the matrix, and 1 more forward product checks it.
-- **All other cases.** JAX uses 1 reverse product for each rate, so as many as state variables.
+- **All other cases with a JAX factory.** JAX uses 1 reverse product for each rate, so as many as state variables.
 
 ## How the factory plumbing works
 
