@@ -257,7 +257,7 @@ def test_freezing_without_melt_supply(validation_plot):
             ax.loglog(times / YR, exact, color=f'C{i}', label=f'{fraction:.0%} melt')
             ax.plot(times / YR, actual, 'o', mfc='none', color=f'C{i}', ms=4)
         ax.set(xlabel='Time (yr)', ylabel='Lid thickness (m)')
-        ax.legend(loc='upper left', bbox_to_anchor=(1.0, 1.0))
+        ax.legend(loc='upper left', bbox_to_anchor=(1.0, 1.0), frameon=True, framealpha=1.0)
         fig.tight_layout()
         assert_legend_clear(fig)
         return fig
@@ -284,3 +284,37 @@ def test_convection_continuous_across_mush(xp):
     assert np.max(abs(np.diff(np.log(q[1000:])))) < 0.01
     assert q[7200] < full[7200] * 0.1
     assert q[-1] == pytest.approx(float(full[-1]), rel=1.0e-10)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('jump', [0.0, 1.0e5])
+def test_heat_of_cell_and_retreating_lid(jump):
+    """The gain includes the change of fluid volume at the cell enthalpy."""
+    from tests.test_surface_lid_validation import HV, T_B, T_S
+
+    incoming, surface, base = 13.0, 6.0, 4.0
+    solid = RHO * 1.0e6
+    liquid = solid + RHO * jump
+    rates = sl.lid_rates(
+        delta=100.0,
+        E_lid=100.0 * HV.profile_heat(0.0, T_S, T_B),
+        surf=sl.LidSurface(T_S, surface, base, 0.0, 0, (T_S + T_B) / 2),
+        F_b=7.0,
+        F_grid=0.0,
+        w=1.0,
+        rho=RHO,
+        H_f=liquid,
+        T_b=T_B,
+        H_b=solid,
+        hv=HV,
+        h_top=1000.0,
+        delta_lo=0.01,
+        heating=0.0,
+        front=float(jump > 0),
+        dh_melt=3.0e5,
+        supply=(1.0, H, 1.0),
+    )
+    gain = incoming - rates.F_fluid - liquid * rates.ddelta + rates.dE
+    assert gain == pytest.approx(incoming - surface, rel=0, abs=1.0e-12)
+    assert rates.F_fluid == pytest.approx(5.0 if jump else 4.0, rel=0, abs=1.0e-12)
+    assert abs(gain + rates.F_fluid - 7.0 - (incoming - surface)) > 1.0

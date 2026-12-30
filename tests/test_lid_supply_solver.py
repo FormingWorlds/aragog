@@ -13,7 +13,7 @@ from tests.test_entropy_solver_bc_dispatch_smoke import EOS_DIR, _build, needs_e
 pytestmark = [pytest.mark.smoke, pytest.mark.timeout(300), needs_eos]
 
 
-def _column(enabled=True, floor=0.0, separation=True, share=1.0, drag='melt'):
+def _column(enabled=True, floor=0.0, separation=True, share=1.0, drag='melt', thin=False):
     """Build a column with a mush base and a prescribed atmosphere flux."""
     params = _build(
         core_bc='quasi_steady',
@@ -24,6 +24,9 @@ def _column(enabled=True, floor=0.0, separation=True, share=1.0, drag='melt'):
         end_time=1.0,
     )
     bc = params.boundary_conditions
+    if thin:
+        params.mesh.inner_radius = 6.346e6
+        bc.surface_temperature = 500.0
     bc.subgrid_lid = bc.lid_mush_base = True
     if enabled is not None:
         bc.lid_base_supply = enabled
@@ -156,3 +159,84 @@ def test_supply_rejects_mixture_drag():
     with pytest.raises(ValueError, match='lid_base_supply.*separation_viscosity'):
         _column(drag='mixture')
     assert _column(enabled=False, floor=10.0, drag='mixture')._lid_supply is None
+
+
+@pytest.mark.parametrize('floor', [-0.01, np.inf, np.nan, True])
+def test_supply_requires_nonnegative_finite_diffusivity(floor):
+    """The interior still needs a physical diffusivity in m²/s."""
+    with pytest.raises(ValueError, match='kappah_floor'):
+        _column(floor=floor)
+
+
+@pytest.mark.physics_invariant
+def test_stop_warning_at_batch_node(caplog):
+    """A short encounter with the growth limit must appear even between output times."""
+    from aragog.solver.energy_stream import EnergyQuadrature
+
+    s = _column(thin=True)
+    t = np.array([0.0, 1.0, 2.0])
+    y = np.tile(s._S0[:, None], (1, len(t)))
+    y[s._n_stag - 1] = s._lid_S_sol + 20.0
+    y[-2] = s._lid_h_top * np.array([0.5, 0.8, 0.5])
+    y[-1] = y[-2] * s._lid_hv.profile_heat(0.0, 500.0, s._lid_T_sol)
+    stream = EnergyQuadrature(s)
+    stream._start(t, y, None)
+    for k in range(t.size):
+        s._dSdt_single(t[k], y[:, k])
+        assert s._lid_stop_with_melt(s._lid_last) == (k == 1)
+    stream._batch_checks(t, y, 0)
+    assert not stream.errors
+    assert caplog.text.count('Lid growth stops with melt') == 1
+    s._dSdt_single(1.0, y[:, 1])
+    s._check_lid_step(s._lid_delta_lo, 1, 1.0)
+    assert caplog.text.count('Lid growth stops with melt') == 1
+    y[s._n_stag - 1, 1] = s._lid_S_sol - 1.0
+    s._dSdt_single(1.0, y[:, 1])
+    assert not s._lid_stop_with_melt(s._lid_last)
+
+
+@pytest.mark.physics_invariant
+def test_front_temperature_at_phase_boundaries():
+    """The base takes the cell temperature over solid rock, including the smoothing band."""
+    s = _column(thin=True)
+    y = s._S0.copy()
+    y[-2:] = (20.0, 20.0 * s._lid_hv.profile_heat(0.0, 500.0, s._lid_T_sol))
+    for offset in (-30.0, -4.0, -0.5, 0.0, 0.5, 10.0, 80.0):
+        y[s._n_stag - 1] = s._lid_S_sol + offset
+        s._dSdt_single(0.0, y)
+        cell = s.state.phase_staggered.temperature().ravel()[-1]
+        ev = s._lid_last
+        assert ev.T_b <= cell
+        if offset <= 0.0:
+            assert ev.T_b == cell
+            assert ev.rates.ddelta == 0.0
+            assert ev.F_b == pytest.approx(ev.surf.q_b, rel=1.0e-12)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    'enabled, fraction, expected', [(True, 0.8, True), (True, 0.4, False), (False, 0.4, None)]
+)
+def test_stop_flag_in_snapshot(enabled, fraction, expected, tmp_path):
+    """Report the final state of the growth limit only for a supply calculation."""
+    import netCDF4
+
+    s = _column(enabled=enabled, floor=10.0, thin=True)
+    s.parameters.solver.end_time = 1.0e-5
+    initial = np.asarray(s._S0[: s._n_stag]).copy()
+    initial[-1] = s._lid_S_sol + 20.0
+    delta = s._lid_h_top * fraction
+    s.set_initial_lid(delta, delta * s._lid_hv.profile_heat(0.0, 500.0, s._lid_T_sol))
+    s.set_initial_entropy(initial)
+    s.solve()
+    result = s.get_state()
+    assert not result.failed
+    assert result.lid_stop_with_melt is expected
+    path = tmp_path / 'lid.nc'
+    result.to_netcdf(path)
+    with netCDF4.Dataset(path) as output:
+        key = 'lid_stop_with_melt'
+        if enabled:
+            assert int(output[key][...]) == int(expected)
+        else:
+            assert key not in output.variables
