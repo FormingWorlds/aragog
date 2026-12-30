@@ -603,6 +603,9 @@ _LID_CAP_SLACK = 1.0e-3
 # Upper limits of rtol and of the physical atol in rate-cap segments that start sub-solidus.
 _SUBSOLIDUS_RTOL = 1.0e-9
 _SUBSOLIDUS_ATOL = 1.0e-8
+# Least absolute tolerance of the lid heat over the heat: 1e-6 of it, the Newton limit with an
+# analytic Jacobian, is 10 round-offs of the heat.
+_LID_HEAT_ATOL = 1.0e7 * np.finfo(float).eps
 
 
 def _subsolidus(S: npt.NDArray, S_sol: npt.NDArray) -> bool:
@@ -2191,9 +2194,8 @@ class EntropySolver:
         core_module mode T_core and the shell temperatures are offset by
         their values in the current state, so the solver tolerance acts on
         their change within the call, which closes the core energy budget.
-        The lid thickness and heat have no offset. The relative tolerance
-        acts on the heat itself, so the Newton limit stays above its
-        round-off.
+        The lid heat has the same offset; :meth:`_nondim_atol` keeps its
+        absolute tolerance above the round-off of the heat.
         """
         from aragog.jax.nondim import NonDimScales
 
@@ -2218,7 +2220,20 @@ class EntropySolver:
         if self._n_lid:
             ss[-2] = self._lid_h_top
             ss[-1] = _LID_E_DENSITY_SCALE * self._T_ref * self._lid_h_top
+            offset[-1] = self._S0[-1]
         return NonDimScales(state_scale=ss, t_ref=float(t_ref), state_offset=offset)
+
+    def _nondim_atol(self, atol: float, scales: 'NonDimScales') -> npt.NDArray:
+        """Nondimensional absolute tolerance per state of the physical one ``atol``.
+
+        That of the lid heat is at least ``_LID_HEAT_ATOL`` times the heat at the call start: a
+        Newton iteration converges only where its limit is above the round-off of the state.
+        """
+        out = atol / scales.state_scale
+        if self._n_lid:
+            floor = _LID_HEAT_ATOL * abs(scales.state_offset[-1]) / scales.state_scale[-1]
+            out[-1] = max(out[-1], floor)
+        return out
 
     @classmethod
     def from_file(cls, filename: str, eos_dir: str, root: str = '') -> 'EntropySolver':
@@ -6069,7 +6084,7 @@ class EntropySolver:
             seg_kw = cvode_kw
             if isinstance(roots, _PhaseBoundarySegmentRoot) and roots.solid:
                 if atol_cap is None:
-                    atol_cap = _SUBSOLIDUS_ATOL / self._build_nondim_scales().state_scale
+                    atol_cap = self._nondim_atol(_SUBSOLIDUS_ATOL, self._build_nondim_scales())
                 seg_kw = {
                     **cvode_kw,
                     'rtol': min(cvode_kw['rtol'], _SUBSOLIDUS_RTOL),
@@ -6697,7 +6712,7 @@ class EntropySolver:
         # tolerance on dSdr_cmb, choking the step size and
         # suppressing the entropy cooling rate enough to prevent
         # solidification.
-        atol_nd = atol / _state_scale
+        atol_nd = self._nondim_atol(atol, scales)
 
         def _rhs_nondim(t_nd, y_nd):
             """Nondim wrapper: scale state to physical, call physics, scale RHS back."""
@@ -7098,6 +7113,11 @@ class EntropySolver:
             sol.energy_trace = (t_trace, sol.energy_change + np.reshape(_offset, (-1, 1)))
         elif stream is not None and stream.nodes.keep:
             sol.energy_trace, sol.energy_change = stream.nodes.kept()
+        # a handed-over lid (thickness 0) has energy 0, not the round-off of its offset
+        if self._n_lid:
+            for y in (sol.y, *(() if trace is None else sol.energy_trace[1:])):
+                if y is not None:
+                    y[-1] = np.where(y[-2] == 0.0, 0.0, y[-1])
         if floor_refused:
             sol.status = 1
             sol.message = 'EOS floor: the call does not advance'
@@ -7308,6 +7328,7 @@ class EntropySolver:
             scales.state_scale,
             scales.state_offset,
             self._n_stag + 1,
+            lid=bool(self._n_lid),
             keep=self.keep_energy_trace,
         )
         return SimpleNamespace(
