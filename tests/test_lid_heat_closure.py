@@ -106,17 +106,37 @@ def test_check_refuses_a_profile_without_the_stored_heat(seed):
 
 @pytest.mark.physics_invariant
 def test_check_admits_the_cold_remnant_below_open_melt():
-    """No open profile holds this heat; without cover it carries no flux to the surface."""
-    from aragog.lid_balance import REMNANT_COVER, check_heat
+    """No open profile holds this heat. Up to a cover of 0.001 the lid passes, and the check
+    returns the heat outside the profile."""
+    from aragog.lid_balance import check_heat
 
     ev = _evaluation(5.0 * HEAT, 0.0, side=-1)
     assert ev.surf.clipped == -1 and ev.surface.w < 1.0e-9
-    check_heat(ev, HV)
-    ev.surface = ev.surface._replace(w=REMNANT_COVER)
-    check_heat(ev, HV)
-    ev.surface = ev.surface._replace(w=1.01 * REMNANT_COVER)
+    profile = DEPTH * HV.profile_heat(ev.surf.s, ev.surf.profile_top, BASE)
+    for cover in (0.0, 0.0009):
+        ev.surface = ev.surface._replace(w=cover)
+        assert check_heat(ev, HV) == pytest.approx(profile - ev.E, rel=1.0e-9)
+    assert profile - ev.E > 0.1 * abs(ev.E)
+    ev.surface = ev.surface._replace(w=0.0011)
     with pytest.raises(RuntimeError, match='misses the stored heat'):
         check_heat(ev, HV)
+    assert check_heat(_evaluation(HEAT, 0.0), HV) == 0.0
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    'cover, sign', [(0.0, -1.0), (0.0009, -1.0), (0.0011, 1.0), (1.0, 1.0)]
+)
+def test_sign_of_the_heat_miss_tells_a_remnant_from_a_fault(cover, sign):
+    """Both codes admit a miss only for a lid at the bound of its shape and with little cover."""
+    jnp = pytest.importorskip('jax.numpy')
+    from aragog.lid_balance import HEAT_RTOL, heat_fault
+
+    for xp in (np, jnp):
+        assert float(heat_fault(-1.0e6, -4.0e6, -1, cover, xp)) == sign * 0.75
+        assert float(heat_fault(-1.0e6, -4.0e6, 0, cover, xp)) == 0.75
+        assert float(heat_fault(-1.0e6 * (1 + 0.9 * HEAT_RTOL), -1.0e6, -1, cover, xp)) == 0.0
+        assert not float(heat_fault(np.nan, -4.0e6, -1, cover, xp)) <= 0.0
 
 
 @pytest.mark.physics_invariant

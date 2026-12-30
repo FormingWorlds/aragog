@@ -640,7 +640,7 @@ def _lid_batch_solver(rheo_bad=None, weights=None):
     s._step_powers_batch = lambda t, y: np.zeros((t.size, 7))
     s._lid_weights_of = weights or (lambda t, y: np.zeros(t.size))
     s._dSdt_single = lambda t, y: None
-    s._check_lid_step = lambda lo, k, t: None
+    s._check_lid_step = lambda lo, k, t: 0.0
     s._check_rheology_step_invariants = lambda rheo, step_idx, time_yr: None
     s._solid_rheology = lambda: None
     s._lid_active, s._lid_mush = True, True
@@ -696,6 +696,33 @@ def test_the_largest_lid_weight_of_a_later_chunk_is_kept(monkeypatch, chunk):
     cap = st._lid.LID_CAP_FRAC * 1.0e4
     assert sol.lid_weight_max == 0.93
     assert sol.lid_cap_excess == pytest.approx(100.0 / cap - 1.0, rel=1e-12)
+
+
+@pytest.mark.parametrize('chunk', [4, 2048])
+def test_the_ledger_counts_a_remnant_across_chunks(monkeypatch, chunk, caplog):
+    """Nodes 2 to 5 and the last one lie outside the family of heat profiles: the ledger keeps
+    their number, their time by the trapezoidal rule and the largest heat outside the profile
+    [J/m²], not the largest relative miss."""
+    monkeypatch.setattr(st, 'CHUNK', chunk)
+    t, y = _lid_nodes()
+    y[3] = -1.0e9
+    y[3, 4] = -8.0e9
+    miss = np.zeros(t.size)
+    miss[[2, 3, 4, 5, -1]] = -0.2, -0.5, -0.1, -0.2, -0.3
+    s = _lid_batch_solver()
+    s._step_powers_batch = lambda tc, yc: np.c_[
+        np.zeros((tc.size, 7)), miss[np.searchsorted(t, tc)]
+    ]
+    s._solution = sol = OptimizeResult(t=t, y=y)
+    s._compute_step_energy_integrals()
+    assert sol.lid_remnant_nodes == 5
+    assert sol.lid_remnant_time == pytest.approx(4.5 / 79.0, rel=1e-12)
+    assert sol.lid_remnant_heat == pytest.approx(8.0e8, rel=1e-12)
+    assert '5 accepted states' in caplog.text
+    s = _lid_batch_solver()  # seven columns: every lid holds its heat
+    s._solution = sol = OptimizeResult(t=t, y=y)
+    s._compute_step_energy_integrals()
+    assert (sol.lid_remnant_nodes, sol.lid_remnant_time, sol.lid_remnant_heat) == (0, 0, 0)
 
 
 @pytest.mark.parametrize('chunk', [4, 2048])

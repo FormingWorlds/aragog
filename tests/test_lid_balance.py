@@ -322,7 +322,7 @@ def test_jax_ledger_checks_interior_nodes_of_the_batch(column):
     areas = 4.0 * np.pi * s._r_basic_flat[[-1, 0]] ** 2
     params = StepPowersAux(A_int=areas[0], A_cmb=areas[1])
     powers = rhs.step_powers(np.arange(3.0), states, params)
-    assert powers.shape == (3, 7)
+    assert powers.shape == (3, 8) and np.all(powers[:, 7] == 0.0)
     want = np.array([s._step_powers(float(i), state) for i, state in enumerate(states.T)])
     np.testing.assert_allclose(powers[:, :6], want[:, :6], rtol=1.0e-10, atol=1.0e-300)
     assert abs(powers[0, 0] - powers[1, 0]) > 1.0e-4 * F * areas[0]
