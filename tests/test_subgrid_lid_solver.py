@@ -174,6 +174,28 @@ def test_set_initial_lid_and_hot_start(eos):
         s.set_initial_lid(1.0, float('nan'))
 
 
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    ('denser', 'wider'), [(1.0, 1.0), (1.0 + 1.0e-13, 1.0), (1.02, 1.0), (0.97, 1.004)]
+)
+def test_a_set_lid_of_another_top_cell_keeps_its_mass_and_heat(eos, denser, wider):
+    """The lid of a snapshot comes with the density and area of its own top cell. On another
+    cell its total mass and heat stay, not its thickness and its heat per area; on the same cell
+    to round-off it keeps every bit. A lid handed over to the mesh stays at zero."""
+    s = _solver(eos)
+    rho, area = s._lid_rho * denser, s._lid_area * wider
+    s.set_initial_lid(2.0, -1.0e9, cell=(rho, area))
+    delta, E = s._lid_init
+    if denser < 1.001 and wider == 1.0:
+        assert (delta, E) == (2.0, -1.0e9)
+    else:
+        assert delta * s._lid_rho * s._lid_area == pytest.approx(2.0 * rho * area, rel=1e-13)
+        assert E * s._lid_area == pytest.approx(-1.0e9 * area, rel=1e-13)
+        assert abs(delta / 2.0 - 1.0) > 0.01
+    s.set_initial_lid(0.0, 0.0, cell=(rho, area))
+    assert s._lid_init == (0.0, 0.0)
+
+
 @pytest.mark.parametrize(
     ('field', 'value'),
     [('param_utbl', True), ('core_bc', 'bower2018')],

@@ -737,7 +737,8 @@ def test_a_lost_closed_lid_moves_the_top_cell_by_at_most_5_kelvin(
 ):
     """The cover falls from 0.6 to 0 at node 44, the first of a chunk, from 0.4 at node 20, and
     the start has a saved cover of 0.8: nodes 0 and 44 are losses, node 20 is none. The heat of
-    node 44 [J/m²] is ``scale`` times 5 K of a top cell of 3e8 kg/m² with 1200 J/kg/K."""
+    node 44 [J/m²] is ``scale`` times 5 K of a top cell of 3e8 kg/m² with 1200 J/kg/K. The error
+    has its own class, so that a caller can stop a run at it."""
     monkeypatch.setattr(st, 'CHUNK', chunk)
     t, y = _lid_nodes()
     heat = np.zeros(t.size)
@@ -763,7 +764,7 @@ def test_a_lost_closed_lid_moves_the_top_cell_by_at_most_5_kelvin(
     monkeypatch.setattr(st.EnergyQuadrature, '_check_lid_energy', lambda *args: None)
     if scale > 1.0:
         words = r'9 m .*1\.80\d*e\+12 J/m.* 5\.0\d* K .*10000 m.*1490 K.*7\.5 W/m'
-        with pytest.raises(RuntimeError, match=words):
+        with pytest.raises(es.LostLidError, match=words):
             s._compute_step_energy_integrals()
         return
     s._compute_step_energy_integrals()
