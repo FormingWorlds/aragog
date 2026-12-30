@@ -96,6 +96,7 @@ from aragog.solver.entropy_state import (
     stable_face_mixing,
 )
 from aragog.solver.lid_events import LidEvents
+from aragog.solver.lid_remnant import RemnantLedger
 from aragog.utilities import positive_gravity
 
 _CVODE_AVAILABLE = available()
@@ -276,6 +277,11 @@ _LID_OUTPUT_FIELDS = (
     ('lid_conductance', 'W m-2 K-1', 'Conductance of the sub-grid lid, surface to base'),
     ('lid_F_base', 'W m-2', 'Flux into the base of the sub-grid lid'),
     ('lid_handover_time', 'yr', 'Time of the hand-over of the sub-grid lid to the mesh'),
+    ('lid_remnant_nodes', '1', 'Accepted states of the call with a cold lid remnant'),
+    ('lid_remnant_time', 'yr', 'Time of the call with a cold lid remnant'),
+    ('lid_remnant_heat', 'J m-2', 'Largest heat of a cold lid remnant outside its profile'),
+    ('lid_lost', '1', 'Closed lids that the call lost to a cold remnant'),
+    ('lid_lost_heat', 'J m-2', 'Sum of the heat of the lost lids outside their profile'),
 )
 
 
@@ -3305,14 +3311,14 @@ class EntropySolver:
             self._xi_pre_resolve = self.staggered_mass_coordinates.copy()
         except (AttributeError, TypeError):
             self._xi_pre_resolve = None
-        ground = self._lid_ground()
+        surface = self._lid_surface_state()
         if self.parameters.mesh.eos_method == 2 and self.parameters.mesh.eos_file:
             read_structure_file(self.parameters.mesh)
             _validate_eos_radius_range(self.parameters.mesh)
         self._initialize_internals()
         self._move_lid()
-        self._report_lid_move(ground)
         self._last_compression_J = self._compute_compression_work(P_old, S_old, mass_old)
+        self._report_lid_move(surface)
 
     def _snapshot_for_compression(self):
         """Capture (P_stag, carried entropy, cell mass) before a re-solve.
@@ -3750,46 +3756,56 @@ class EntropySolver:
         kept = delta * (rho / self._lid_rho) * wider
         return np.array([max(kept, min(delta, self._lid_delta_lo)), E * wider])
 
-    def _lid_ground(self) -> npt.NDArray | None:
+    def _lid_surface_state(self) -> npt.NDArray | None:
         """Pressure of the top cell [Pa], surface temperature [K] and surface flux [W/m^2] at the
-        end of the previous solution on the present structure, None without a live lid."""
+        end of the previous solution on the present structure, None without a live lid. The lid
+        is the one that a call starts with, and the held branch of the solver stays."""
         prev, lid = getattr(self, '_solution', None), self._previous_lid()
-        if lid is None or not lid[0] or prev.status < 0:
+        if not _lid_slots(self) or lid is None or not lid[0] or prev.status < 0:
             return None
+        held = self._lid_side, self._lid_seed, getattr(self, '_lid_last', None)
         self._lid_side, self._lid_seed = 0, getattr(prev, 'lid_cover', 0.0)
-        self._dSdt_single(prev.t[-1], np.r_[np.asarray(prev.y)[:-2, -1], lid])
-        last = self._lid_last
+        try:
+            t, y = prev.t[-1], np.r_[np.asarray(prev.y)[:-2, -1], lid]
+            self._dSdt_single(t, self._lid_fit_start(t, y))
+            last = self._lid_last
+        except ValueError:  # the next call refuses this start with the same error
+            return None
+        finally:
+            self._lid_side, self._lid_seed, self._lid_last = held
         return np.array([self._P_stag_flat[-1], last.surf.T_s, last.rates.F_top])
 
     def _report_lid_move(self, before: npt.NDArray | None) -> None:
         """Log what a structure update changes at the surface at an equal atmosphere.
 
         The lid keeps its mass and heat, but the solidus moves with the pressure of the top cell.
-        A change above 1 percent of the pressure or the flux, or above 1 K, is a warning.
+        A change above 1 percent of the pressure or the flux, above 1 K or not finite is a warning.
         ``lid_structure_change`` holds the relative changes of the pressure and the flux [-], 0
-        without a live lid or at an equal pressure.
+        without a live lid.
 
         Parameters
         ----------
         before : ndarray or None
-            :meth:`_lid_ground` on the old structure.
+            :meth:`_lid_surface_state` on the old structure.
         """
         self.lid_structure_change = (0.0, 0.0)
-        after = None if before is None else self._lid_ground()
-        if after is None or after[0] == before[0]:
+        after = None if before is None else self._lid_surface_state()
+        if after is None or np.array_equal(after, before):
             return
-        change = after - before
-        relative = change[[0, 2]] / np.maximum(np.abs(before[[0, 2]]), 1.0e-300)
-        self.lid_structure_change = tuple(relative.tolist())
-        pressure, flux = 100.0 * relative
-        large = max(abs(pressure), abs(flux), abs(change[1])) > 1.0
+        (P_old, T_old, F_old), (P_new, T_new, F_new) = before, after
+        with np.errstate(divide='ignore', invalid='ignore'):
+            pressure = (P_new - P_old) / P_old
+            flux = (F_new - F_old) / abs(F_old)
+        self.lid_structure_change = float(pressure), float(flux)
+        warmer = T_new - T_old
+        small = abs(pressure) <= 0.01 and abs(flux) <= 0.01 and abs(warmer) <= 1.0
         logger.log(
-            logging.WARNING if large else logging.INFO,
+            logging.INFO if small else logging.WARNING,
             'sub-grid lid: the new structure changes the pressure of the top cell by %+.3g '
             'percent, the surface temperature by %+.3g K and the surface flux by %+.3g percent',
-            pressure,
-            change[1],
-            flux,
+            100.0 * pressure,
+            warmer,
+            100.0 * flux,
         )
 
     def _check_carried_lid(self) -> None:
@@ -4063,7 +4079,8 @@ class EntropySolver:
             L, Fp, G, Gl = part
             open_kw = dict(open_on=1.0, open_L=L, open_Fp=Fp, open_G=G, open_Gl=Gl)
             open_kw['open_T_m0'] = self._lid_open_T_m0()
-            open_kw.update(side=self._lid_side, seed=self._lid_seed)
+            # before a call no branch is held: take the one of the last evaluation
+            open_kw['side'] = self._lid_side or int(self._lid_last.surface.side)
         return jl.LidParams(
             e=jl.enthalpy(self._lid_hv, size=LID_TABLE_KNOTS),
             hs=jl.enthalpy(hs),
@@ -7508,6 +7525,8 @@ class EntropySolver:
                 self._check_rheology_invariants(
                     step_idx=max(int(sol.t.size - 1), 0), time_yr=t_last_opt
                 )
+            if _lid_slots(self) and not no_ledger and sol is not None and sol.t.size:
+                self._check_lid_of_zero_call(sol)
             return dict(_ZERO_ENERGY_INTEGRALS)
 
         if quad is None:  # a stored trace: on the scipy path the accepted steps are sol.t
@@ -7530,6 +7549,17 @@ class EntropySolver:
             quad = EnergyQuadrature(self)
             feed([quad], t_pts, y_pts, change)
         return quad.result(sol)
+
+    def _check_lid_of_zero_call(self, sol) -> None:
+        """Check the lid of the only state of a call of length 0 and book a cold remnant."""
+        t, y = np.asarray(sol.t[-1:], dtype=float), np.asarray(sol.y, dtype=float)[:, -1:]
+        self._dSdt_single(t[0], y[:, 0])
+        if not self._lid_active:
+            return
+        outside = self._check_lid_step(min(self._lid_delta_lo, float(y[-2, 0])), 0, float(t[0]))
+        ledger = RemnantLedger(self)
+        ledger.add(t, y, np.array([outside]), np.array([self._lid_weight_now()]))
+        ledger.report(sol, t[0], 0.0)
 
     def _check_cmb_ledger(
         self, t_pts=None, y_arr=None, p_cmb=None, q=0.0, d_top=None, ledger=None
@@ -7646,7 +7676,7 @@ class EntropySolver:
         -------
         ndarray, shape (n, 7), or (n, 8) with a lid
             Per-node powers ``[-F_int A_int, F_cmb A_cmb, Q_radio, Q_tidal,
-            Q_radio_cons, Q_tidal_cons, residual]`` at all nodes, then the relative miss of
+            Q_radio_cons, Q_tidal_cons, residual]`` at all nodes, then the miss [J/m^2] of
             the lid heat (``heat_fault``).
         """
         batch_fn = self._cvode_step_powers_batch

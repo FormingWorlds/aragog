@@ -8,6 +8,8 @@ import numbers
 
 import attrs
 
+from aragog.surface_lid import LID_DELTA_FLOOR
+
 logger: logging.Logger = logging.getLogger('fwl.' + __name__)
 
 CORE_BC_MODES = ('quasi_steady', 'energy_balance', 'gradient', 'bower2018', 'core_module')
@@ -240,6 +242,12 @@ def check_subgrid_lid(
         raise ValueError(
             f'lid_delta_lo must be a finite number in (0, lid_delta_on = {lid_delta_on!r}), '
             f'got {lid_delta_lo!r}'
+        )
+    lo = 0.5 * lid_delta_on if lid_delta_lo is None else lid_delta_lo
+    if subgrid_lid and lo < LID_DELTA_FLOOR:
+        raise ValueError(
+            f'lid_delta_lo must be at least {LID_DELTA_FLOOR:g} m, the floor of the lid '
+            f'conduction, got {lo:.6g} m (default lid_delta_on / 2)'
         )
     if not isinstance(lid_handover_cells, numbers.Integral) or isinstance(
         lid_handover_cells, bool

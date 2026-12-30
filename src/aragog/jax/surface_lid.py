@@ -11,7 +11,7 @@ from typing import NamedTuple
 import jax
 import jax.numpy as jnp
 
-from aragog.lid_balance import SurfaceLaw, balance, branch_rank, flux_error, heat_fault
+from aragog.lid_balance import SurfaceLaw, balance, flux_error, heat_fault
 from aragog.surface_lid import (
     _GL16,
     _S_SERIES,
@@ -263,15 +263,16 @@ def _bracket_root(f, lo, hi, f_lo, f_hi, scale):
         lo, hi = jnp.where(below, x, lo), jnp.where(below, hi, x)
         return lo, hi, f_lo, f_hi, jnp.where(below, 1, -1), x, f_x, n + 1
 
-    def open_bracket(c):
+    def unsolved(c):
         lo, hi, *_, f_x, n = c
         width = 4.0 * jnp.finfo(float).eps * jnp.maximum(jnp.abs(lo), jnp.abs(hi))
-        unsolved = (jnp.abs(f_x) > tol) & (n < _ROOT_STEPS[1])
-        return ((n < _ROOT_STEPS[0]) | unsolved) & (hi - lo > width)
+        far = (jnp.abs(f_x) > tol) & (n < _ROOT_STEPS[1])
+        return ((n < _ROOT_STEPS[0]) | far) & (hi - lo > width)
 
     lo, hi, f_lo, f_hi = jax.lax.fori_loop(0, 12, bisect, (lo, hi, f_lo, f_hi))
     start = (lo, hi, f_lo, f_hi, 0, 0.5 * (lo + hi), jnp.full_like(f_lo, jnp.inf), 0)
-    return jax.lax.while_loop(open_bracket, illinois, start)[5]
+    *_, x, _, _ = jax.lax.while_loop(unsolved, illinois, start)
+    return x
 
 
 def surface_state(
@@ -485,7 +486,6 @@ class LidParams(NamedTuple):
     open_Gl: float = 0.0
     open_T_m0: float = 0.0
     side: int = 0
-    seed: float = 0.0
 
 
 def floor_weight(S_f, S_sol):
@@ -541,37 +541,15 @@ def lid_base(lp: LidParams, eos, S_f, T_f, phi_f, T_lid_iso):
 
 
 def _balance_surface(lp, law, delta, energy, base):
-    """Profile, cover, open flux and net flux with its size, on the branch of ``lp.side``.
-
-    Side 0 solves both branches without derivatives and takes the first of ``branch_rank``.
-    """
-
-    def choose():
-        """The branch that the NumPy ``profile_surface`` takes from the saved cover."""
-        args = jax.lax.stop_gradient((law, delta, energy, base))
-
-        def rank(side):
-            """Rank of the surface on one branch."""
-            surf, out = _held_surface(lp, *args, side)
-            return branch_rank(out.margin, surf[4], out.w, lp.seed)
-
-        low, high = jax.lax.map(rank, jnp.array([-1, 1]))
-        return jnp.where(high < low, 1, -1)
-
-    side = jax.lax.cond(lp.side == 0, choose, lambda: jnp.asarray(lp.side, int))
-    surf, out = _held_surface(lp, law, delta, energy, base, side)
-    return surf, out.w, out.open, out.size, out.net
-
-
-def _held_surface(lp, law, delta, energy, base, side):
-    """JAX profile and surface balance on one branch, with implicit derivatives of both roots."""
+    """Profile, cover, open flux and net flux with its size, on the branch ``lp.side`` that the
+    NumPy law took at the call start, with implicit derivatives of both roots."""
     d = jnp.maximum(delta, LID_DELTA_FLOOR)
     q = energy / d
 
     def solve(s):
         """Heat balance at fixed trial shape."""
         gl = lp.k * jnp.maximum(shape(s)[0], LID_SLOPE_MIN) / d
-        return balance(law, jnp.minimum(gl, law.skin), side, lp.seed, jnp)
+        return balance(law, jnp.minimum(gl, law.skin), lp.side, jnp)
 
     def heat(s):
         """Heat per volume [J/m³] subject to the atmosphere tangent."""
@@ -596,7 +574,7 @@ def _held_surface(lp, law, delta, energy, base, side):
     f0, f1, m = shape(s)
     basal = result.lid + lp.k * drop * (f1 - f0) / d
     surf = (base - result.drop, result.lid, basal, s, clipped, base - (1.0 - m) * drop)
-    return surf, result
+    return surf, result.w, result.open, result.size, result.net
 
 
 def lid_top(
@@ -745,9 +723,9 @@ def lid_top(
             size,
             jnp,
         )
-        held = profile_heat(lp.e, surf[3], profile_top, base['T_b'])
-        stored = E / jnp.maximum(delta, LID_DELTA_FLOOR)
-        fault = heat_fault(held, stored, surf[4], w, jnp)
+        in_profile = profile_heat(lp.e, surf[3], profile_top, base['T_b'])
+        d = jnp.maximum(delta, LID_DELTA_FLOOR)
+        fault = d * heat_fault(in_profile, E / d, surf[4], w, jnp)
         fault = jnp.where(bad | ~(surf[0] > 0.0), jnp.inf, fault)
         ledger = (*ledger, jnp.where(shared, fault, 0.0))
     return F_top, F_fluid, lp.volume_top - lp.area * delta, ddelta, dE, ledger, w

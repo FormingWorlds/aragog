@@ -813,8 +813,11 @@ class EnergyQuadrature:
                 raise ValueError(f'Expected batch step powers shape {shape}, got {P.shape}')
             if not np.isfinite(P).all():
                 raise ValueError('Batch step powers returned non-finite values (NaN or Inf)')
-            if self.n_lid:  # the relative miss of an admitted remnant is negative
-                P = np.c_[P[:, :7], -P[:, 7] * np.abs(y[-1])]
+            if self.n_lid:  # the miss of an admitted remnant is negative
+                bad = np.flatnonzero(P[:, 7] > 0.0)
+                if bad.size:
+                    raise LidFluxError(f'Lid heat balance failed at t={t[bad[0]]:.12g} yr')
+                P[:, 7] *= -1.0
         except LidFluxError:
             raise
         except Exception as exc:

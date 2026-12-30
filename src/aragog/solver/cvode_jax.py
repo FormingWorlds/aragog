@@ -857,8 +857,8 @@ def build_jax_rhs_and_jacobian(
             ndarray, shape (n, 7), or (n, 8) with a lid
                 Powers in the order:
                 [-F_int*A_int, F_cmb*A_cmb, Q_radio, Q_tidal,
-                 Q_radio_cons, Q_tidal_cons, residual], then the relative miss of the lid heat
-                as in ``heat_fault``. A refused lid raises ``LidFluxError``.
+                 Q_radio_cons, Q_tidal_cons, residual], then the miss of the lid heat
+                [J/m²] as in ``heat_fault``. A refused lid raises ``LidFluxError``.
             """
             t_arr = np.asarray(t_nodes, dtype=np.float64)
             if t_arr.ndim > 1:
@@ -880,7 +880,7 @@ def build_jax_rhs_and_jacobian(
                 )
 
             if n == 0:
-                return np.empty((0, 7), dtype=np.float64)
+                return np.empty((0, 7 if lid_params is None else 8), dtype=np.float64)
 
             def program(t, Y):
                 return powers_program(core_bc_mode, use_radio, t, Y, data, aux, consts)
@@ -894,8 +894,8 @@ def build_jax_rhs_and_jacobian(
                     i = bad[0]
                     raise LidFluxError(
                         f'Lid heat balance failed at t={t_arr[i]:.12g} yr: thickness '
-                        f'{Y_arr[-2, i]:.9g} m, heat {Y_arr[-1, i]:.9g} J/m², relative miss '
-                        f'{result[i, 7]:.2g} (inf: the fluxes)'
+                        f'{Y_arr[-2, i]:.9g} m, heat {Y_arr[-1, i]:.9g} J/m², miss '
+                        f'{result[i, 7]:.6g} J/m² (inf: the fluxes)'
                     )
             return result
 
