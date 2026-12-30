@@ -33,7 +33,8 @@ This page summarises the points of agreement and divergence and gives guidance o
 SPIDER's `main.c:86-95` registers `TSSUNDIALS` with a dense linear solver but does not register an analytic RHS Jacobian.
 The Newton iteration inside CVODE therefore builds the Jacobian by finite difference at every refresh, with cost $O(N)$ RHS evaluations per build for an $N$-cell mesh.
 With `use_jax_jacobian = true` and a registered factory (PROTEUS registers one for `backend = "jax"`), Aragog uses an analytic Jacobian that JAX derives from the same right-hand side.
-Its number of products does not grow with $N$ where each rate depends on nearby cells, or with the lid stress law on an evolving core with a rheological lid base.
+JAX builds the matrix in passes, each a derivative along 1 direction or of 1 number.
+Their number does not grow with $N$ where each rate depends only on nearby cells, or with the lid stress law, `core_bc = "core_module"` and `lid_base_mode = "rheological"`.
 [Other options](jax_jacobian_factory.md#when-the-matrix-is-dense) need the dense matrix.
 
 Where this matters in practice is at the rheological transition.

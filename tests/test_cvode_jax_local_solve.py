@@ -98,4 +98,4 @@ def test_a_solve_ends_as_on_the_dense_jacobian(case, monkeypatch):
     spread = [np.abs(_end_state(case, eos, k)[0] - reference) for k in range(1, 6)]
     limit = np.maximum(2.0 * np.max(spread, axis=0), 1e-8 * np.abs(reference))
     assert np.all(np.abs(y - reference) <= limit)
-    assert (_start(case) - reference[:N]).max() > 1.0  # the mantle cools
+    assert (_start(case) - reference[:N]).max() > 1.0  # at least 1 cell cools

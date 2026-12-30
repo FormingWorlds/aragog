@@ -131,15 +131,15 @@ def _states(mode, n=10):
     return {k: np.array([*s, *core]) / scale for k, (s, _) in _columns(n).items()}
 
 
-def _dense(mode, rhs, radio=False):
-    """``jax.jacrev`` of the nondimensional rates with the inputs of the factory of ``rhs``, as a
-    function of the state and the nondimensional time."""
+def _dense(mode, rhs, radio=False, derivative=jax.jacrev):
+    """The full ``derivative`` of the nondimensional rates with the inputs of the factory of
+    ``rhs``, as a function of the state and the nondimensional time."""
     data, consts = rhs.program_args
 
     def rates(y, t, data):
         return cj._eval_core(mode, radio, t, y, data, consts)
 
-    program = jax.jit(jax.jacrev(rates))
+    program = jax.jit(derivative(rates))
     return lambda y, t=0.5: np.asarray(program(y, t, data))
 
 

@@ -4,7 +4,7 @@ How does Aragog give CVODE the derivatives of the rates that it integrates?
 JAX, a Python library that differentiates functions automatically, computes them from the same heat flux laws as the rates.
 A forward pass is the derivative of all rates along 1 direction, and a reverse pass is the derivative of 1 number by all state variables.
 Where each rate depends only on cells at most 2 away, 3 to 7 forward passes give the whole matrix for any number of cells, and 1 more pass checks it.
-With an evolving core, the [lid stress law](#the-lid-stress-law) of the solid mantle needs 14 forward and 7 reverse passes, and [some options](#when-the-matrix-is-dense) need the dense matrix.
+With `core_bc = "core_module"` and `lid_base_mode = "rheological"`, the [lid stress law](#the-lid-stress-law) of the solid mantle needs 14 forward and 7 reverse passes, and [some options](#when-the-matrix-is-dense) need the dense matrix.
 
 CVODE, the integrator of the SUNDIALS library, advances the mantle state in time.
 At each implicit step it needs the rates of change of the state variables, also called the right-hand side (RHS).
@@ -60,8 +60,7 @@ Both methods write the same full matrix for CVODE.
 ### Columns that share a pass
 
 Column $j$ of the Jacobian $J$ gives the response of all rates to a change in state variable $j$ alone.
-A forward product is the derivative of all rates along one direction $v$ in state space.
-It gives $Jv$ without $J$ itself. This page also calls it a pass.
+A forward pass along a direction $v$ in state space gives the product $Jv$ without $J$ itself.
 
 Set the entries of $v$ to 1 for a group of variables and to 0 elsewhere.
 The product is then the sum of their columns.
@@ -119,12 +118,12 @@ $$
 - **Second term.** For each of the 7 numbers, 1 forward pass gives its effect on all rates. A reverse pass gives the derivative of 1 number by all states at once, so 7 of them complete this term.
 
 This makes 14 forward and 7 reverse passes for any number of cells.
-Aragog uses this form in `core_module` with `lid_base_mode = "rheological"`, the default.
+Aragog uses this form in `core_module` with the default `lid_base_mode = "rheological"`.
 
 ### The check in every call
 
 A new heat flux can couple cells of 1 group, which makes the grouped matrix wrong.
-So Aragog compares each grouped matrix times a new random direction $v$ with 1 more forward product of the full rates along $v$.
+So Aragog compares each grouped matrix times a new random direction $v$ with 1 more forward pass of the full rates along $v$.
 
 Let $n$ be the number of state variables, and divide $[-1, 1]$ into $n$ equal intervals.
 Each entry of $v$ lies in the middle half of its own interval, and the entries are in random order.
@@ -141,7 +140,7 @@ Over $4000$ years, an entry as large as the floor changes the product of the tim
 - **A difference above the limit**, if it is a finite number, gives the dense matrix in this call and in all later calls of the same pair of functions. Aragog logs 1 warning with the row number.
 - **A state, time or difference that is not finite** gives the dense matrix in this call only, without a warning.
 
-Round-off can pass the limit where the tables give 1 temperature for a range of entropies.
+Round-off alone can exceed the limit where the tables give 1 temperature for a range of entropies.
 In the test tables, the melt at $10^5$ Pa has such ranges above about 10,700 J/(kg K), or 4450 K.
 Below them, the difference stayed under $10^{-12}$ of the row for mantles of uniform entropy.
 A false alarm costs only time, because the dense matrix is also correct.
@@ -161,7 +160,7 @@ The following options also select it because a rate can depend on many cells:
 JAX compiles the reverse program only when a call needs it.
 
 **Where this is checked.** The [numerical tests](../Validation/numerics.md#the-jacobian-of-the-mantle-rates) compare both methods on the same entropy profiles.
-The [case with the lid stress law](../Validation/numerics.md#the-jacobian-with-the-lid-stress-law) compares both methods for this law.
+The [case with the lid stress law](../Validation/numerics.md#the-jacobian-with-the-lid-stress-law) compares the grouped matrix of this law with a forward derivative (`jax.jacfwd`) of the same rates.
 Other tests in `tests/test_cvode_jax_local.py` add a dependence on a distant cell to one rate, and tests in `tests/test_cvode_jax_lid_stress.py` leave out each of the 7 numbers in turn.
 The dense matrix and the warning must then follow.
 

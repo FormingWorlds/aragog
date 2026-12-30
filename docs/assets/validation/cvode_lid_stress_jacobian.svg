@@ -6,7 +6,7 @@
   <rdf:RDF xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:cc="http://creativecommons.org/ns#" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
    <cc:Work>
     <dc:type rdf:resource="http://purl.org/dc/dcmitype/StillImage"/>
-    <dc:description>test: tests/test_cvode_jax_lid_stress.py::test_lid_stress_jacobian_against_the_full_derivative; command: pytest tests/test_cvode_jax_lid_stress.py::test_lid_stress_jacobian_against_the_full_derivative --validation-plots; summary: {"v": 1, "axes": [{"scales": ["log", "linear"], "categories": [null, null], "lines": [[8, -10.0, -10.0, -10.0, 5.551115123125783e-16, 0.0, 7.0, 3.5, 1.4999999999999998], [8, -10.0, 6.133122687278473e-14, -4.150650394152285, 2.340693347884759, 0.0, 7.0, 3.5, 1.4999999999999998], [2, -9.0, -9.0, -9.0, 0.0, 0.0, 1.0, 0.5, 0.5]], "collections": [], "values": [], "value_scales": [], "patches": [], "images": [], "image_scales": [], "extents": []}]}</dc:description>
+    <dc:description>test: tests/test_cvode_jax_lid_stress.py::test_lid_stress_jacobian_against_the_full_derivative; command: pytest tests/test_cvode_jax_lid_stress.py::test_lid_stress_jacobian_against_the_full_derivative --validation-plots; summary: {"v": 1, "axes": [{"scales": ["log", "linear"], "categories": [null, null], "lines": [[8, -10.0, -10.0, -10.0, 5.551115123125783e-16, 0.0, 7.0, 3.5, 1.4999999999999998], [8, -10.0, 6.133122687278473e-14, -4.150650394152285, 2.3406933478847582, 0.0, 7.0, 3.5, 1.4999999999999998], [2, -9.0, -9.0, -9.0, 0.0, 0.0, 1.0, 0.5, 0.5]], "collections": [], "values": [], "value_scales": [], "patches": [], "images": [], "image_scales": [], "extents": []}]}</dc:description>
     <dc:format>image/svg+xml</dc:format>
     <dc:creator>
      <cc:Agent>

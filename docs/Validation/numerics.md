@@ -19,6 +19,7 @@ The page has 8 groups of checks:
 - the [melt levels of the lowest cell](#times-of-the-melt-levels-of-the-lowest-cell),
 - the [smooth switch of the mixing-length law](#the-switch-at-zero-entropy-gradient) at zero entropy gradient, and
 - the [slopes in entropy on the solidus and the liquidus](#slopes-in-entropy-on-the-solidus-and-the-liquidus).
+
 A case that opens with **Why this check exists.** also states what it tests, how we know the right answer, and why it matters.
 Its box "Test details" gives the reference, the tolerance, the test id, and the test command.
 
@@ -65,11 +66,12 @@ All filled symbols must lie on or to the left of the dashed line.
 
 ## The Jacobian with the lid stress law
 
-**Why this check exists.** With the [lid stress law](../Explanations/jax_jacobian_factory.md#the-lid-stress-law), 7 numbers of the lid tie every rate to the whole mantle.
-In `core_module` with a rheological lid base, Aragog builds the Jacobian from 2 terms: the effect of the cells near each rate and the effect of the 7 numbers.
+**Why this check exists.** A cold, stiff layer, the lid, can form at the top of a solid mantle.
+With the [lid stress law](../Explanations/jax_jacobian_factory.md#the-lid-stress-law), 7 numbers of the lid tie every rate to the whole mantle.
+With `core_bc = "core_module"` and `lid_base_mode = "rheological"`, Aragog builds the Jacobian from 2 terms: the effect of the cells near each rate and the effect of the 7 numbers.
 If a term misses a dependence, CVODE gets a wrong matrix.
 
-**What it tests.** The test compares this matrix with the dense matrix on a mesh of 80 cells with the `core_module` core boundary.
+**What it tests.** The test compares this grouped matrix with a reference matrix on a mesh of 80 cells with the `core_module` core boundary.
 Melt separates from the crystals and mixes with them, and the lid yields at a low stress.
 It uses the 6 entropy profiles of the case above and 2 profiles with a cold top:
 
@@ -78,10 +80,10 @@ It uses the 6 entropy profiles of the case above and 2 profiles with a cold top:
 
 **How we know the right answer.** Forward differentiation of the same rates by 1 state at a time gives each column of the matrix without groups and without the split into 2 terms.
 Both calculations share the same physical laws.
-Reverse differentiation, the reference of the case above, has more round-off here: in the rate of the top cell it can exceed the limit of this test.
+Reverse differentiation, the reference of the case above, has more round-off with this law: for some random profiles it exceeds the limit of this test in the rate of the top cell.
 
 **Why it matters.** A wrong derivative can slow the Newton iteration.
-With the JAX functions, `core_module` and the lid stress law use this matrix in every implicit step, unless a sub-grid lid or a stratified core selects the dense one.
+With the JAX functions, `core_module` runs with the lid stress law and `lid_base_mode = "rheological"` use this matrix, unless a sub-grid lid or a stratified core selects the dense one.
 
 ![Maximum relative error of the Jacobian with the lid stress law for each entropy profile](../assets/validation/cvode_lid_stress_jacobian.svg#only-light)
 ![Maximum relative error of the Jacobian with the lid stress law for each entropy profile](../assets/validation/cvode_lid_stress_jacobian_dark.svg#only-dark)
@@ -93,7 +95,7 @@ The horizontal axis is the largest error of a row divided by the largest absolut
 An error below $10^{-10}$ is drawn at $10^{-10}$.
 All filled symbols must lie on or to the left of the dashed line.
 A hollow symbol far to the right shows that the 7 numbers matter for this profile, and the test requires more than 0.1 for `yielding`.
-They have almost no effect in `molten` and `front`, which have no lid, and in `solid`, where the law gives the convection almost no weight.
+They have almost no effect in `molten` and `front`, whose interior has the viscosity of the melt, and in `solid`, where the law gives the convection almost no weight.
 
 ??? info "Test details"
     - Reference: the full forward derivative of the nondimensional rates, computed with `jax.jacfwd`.

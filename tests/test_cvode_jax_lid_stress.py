@@ -35,6 +35,7 @@ from tests.test_cvode_jax_local import (  # noqa: E402
     SINKING,
     _build,
     _call,
+    _dense,
     _row_error,
     _state_scale,
     _states,
@@ -44,14 +45,14 @@ pytestmark = [pytest.mark.integration, pytest.mark.timeout(900), needs_eos]
 
 MODE = 'core_module'
 TOL = 1e-9  # of the largest entry of the row
-Factory = namedtuple('Factory', 'jac info full program_args')
+Factory = namedtuple('Factory', 'rhs jac info full')
 # A lid that yields at the stresses of the 'yielding' profile, 1 kPa plus 1e-7 of the pressure.
 WEAK = SolidRheologyParams(enabled=True, yield_stress_c=1e3, yield_stress_mu=1e-7)
 ALL_FLUXES = dict(SINKING, mixing=True, separation_viscosity='melt')
 SETTINGS = {
     'strong lid': dict(ALL_FLUXES, separation_subcell=True, rheology=SolidRheologyParams(True)),
     'weak lid': dict(ALL_FLUXES, separation_subcell=True, rheology=WEAK),
-    'cell means': dict(ALL_FLUXES, rheology=WEAK),
+    'mixture drag': dict(ALL_FLUXES, separation_viscosity='mixture', rheology=WEAK),
 }
 
 
@@ -60,7 +61,7 @@ def _lid_states(n=10):
     convects below a lid that yields, and the lid of 'hot' lies on a mushy mantle."""
     x = np.linspace(0.0, 1.0, n)
     states = _states(MODE, n)
-    yielding, hot = -0.139 + 0.157 * x - 0.747 * x**8, 0.2 - 0.5 * x - 0.6 * x**6
+    yielding, hot = -0.139 + 0.157 * x - 0.747 * x**8, 0.2 - 0.5 * x - 0.4 * x**6
     for name, f in {'yielding': yielding, 'hot': hot}.items():
         states[name] = np.array([*_column(f), -1e-4, 6000.0]) / _state_scale(MODE, n)
     return states
@@ -74,24 +75,12 @@ def _column(f):
     return solid + f * np.where(f < 0, solid - eos.S_min, liquid - solid)
 
 
-def _full(program_args):
-    """The derivative of the rates by each state in turn, as a function of the state. The inputs are
-    arguments of the program, as in the factory: as constants they change the round-off, which
-    picks a side where the rates have a kink (equal melt in 3 cells, a cell on the solidus)."""
-    data, consts = program_args
-
-    def rates(y, data):
-        return cj._eval_core(MODE, False, 0.5, y, data, consts)
-
-    derivative = jax.jit(jax.jacfwd(rates))
-    return lambda y: np.asarray(derivative(y, data))
-
-
 @functools.cache
 def _factory(setting='weak lid', n=10):
-    """The ``Factory`` of 1 setting on ``n`` cells."""
+    """The callbacks of 1 setting on ``n`` cells, with ``full``, the forward derivative of the rates
+    by each state in turn."""
     rhs, jac, info = _build(MODE, PhaseParams(**SETTINGS[setting]), n=n)
-    return Factory(jac, info, _full(rhs.program_args), rhs.program_args)
+    return Factory(rhs, jac, info, _dense(MODE, rhs, derivative=jax.jacfwd))
 
 
 def _error(jac, info, full, y):
@@ -106,7 +95,7 @@ def _error(jac, info, full, y):
 def _terms(n=10):
     """Per number of ``LID_SHARED`` its part of the matrix, as a function of the state: the
     derivative of the rates by the number times the derivative of the number by the state."""
-    data, consts = _factory('weak lid', n).program_args
+    data, consts = _factory('weak lid', n).rhs.program_args
 
     def rates(y, shift):
         return cj._eval_core(MODE, False, 0.5, y, data, consts, shift)
@@ -124,22 +113,28 @@ def _terms(n=10):
 
 
 def test_the_columns_stay_inside_the_table():
-    """The solver refuses a state outside the range of the table: no cell of a column leaves it,
-    and the top of 'yielding' is colder than half its base."""
+    """The solver refuses a state outside the range of the table: no cell of a column leaves it.
+    The top of 'yielding' is colder than half its base, and the temperature of both cold tops
+    follows the entropy, which the coldest part of the table does not give."""
     eos = entropy_eos_jax()
     for n in (3, 9, 10, 80):
         for name, y in _lid_states(n).items():
             entropy = y[:n] * S_REF
             assert eos.S_min < entropy.min() and entropy.max() < eos.S_max, (name, n)
-        T = eos.temperature(make_mesh(N=n).P_stag, _lid_states(n)['yielding'][:n] * S_REF)
-        assert 0.0 < T[-1] < 0.5 * T[0]
+        P, tops = make_mesh(N=n).P_stag, {}
+        for name in ('yielding', 'hot'):
+            S = _lid_states(n)[name][:n] * S_REF
+            T, warmer = eos.temperature(P, S), eos.temperature(P, S + 1.0)
+            assert warmer[-1] > T[-1] > 0.0, (name, n)
+            tops[name] = T[-1] / T[0]
+        assert tops['yielding'] < 0.5
 
 
 @pytest.mark.parametrize('setting, n', [*[(name, 10) for name in SETTINGS], ('weak lid', 3)])
 def test_the_callback_writes_the_full_jacobian(setting, n):
-    """With a lid that yields and one that does not, with both forms of the separation and on the
-    smallest mesh, the grouped matrix is the full one."""
-    jac, info, full, _ = _factory(setting, n)
+    """With a lid that yields and one that does not, with both forms and both viscosities of the
+    separation and on the smallest mesh, the grouped matrix is the full one."""
+    _, jac, info, full = _factory(setting, n)
     for name, y in _lid_states(n).items():
         assert _error(jac, info, full, y) <= TOL, name
 
@@ -160,7 +155,7 @@ def test_other_surface_laws_keep_the_grouped_jacobian(law):
         T = entropy_eos_jax().temperature(mesh.P_basic[-1], S)
         bc = _make_bc(mesh, 5, 1, float(T), S_surf=S, surf_dr_half=1e5)
     rhs, jac, info = _build(MODE, params, bc=bc, mesh=mesh, core_module_ra_crit_cmb='phase')
-    full = _full(rhs.program_args)
+    full = _dense(MODE, rhs, derivative=jax.jacfwd)
     for name, y in _lid_states().items():
         assert _error(jac, info, full, y) <= TOL, name
 
@@ -197,7 +192,7 @@ def test_lid_stress_jacobian_against_the_full_derivative(validation_plot):
     the shared numbers the error of the profile with a yielding lid is above 0.1."""
     from tests.conftest import assert_figure_legend_below
 
-    jac, info, full, _ = _factory('weak lid', 80)
+    _, jac, info, full = _factory('weak lid', 80)
     errors = {}
     for name, y in _lid_states(80).items():
         reference = full(y)
@@ -269,15 +264,17 @@ def test_a_missing_number_gives_the_dense_jacobian_once_and_for_all(without_one_
 def test_a_state_that_is_not_finite_keeps_the_grouped_form(caplog):
     """A NaN entropy gives the matrix of the dense form, with NaN, for this call and no warning. The
     next finite state gets the grouped form again."""
-    jac, info, full, _ = _factory()
+    rhs, jac, info, full = _factory()
     good = _lid_states()['yielding']
     bad = good.copy()
     bad[4] = np.nan
-    before, J = len(info['programs']), np.zeros((bad.size, bad.size))
+    before = len(info['programs'])
     with caplog.at_level(logging.WARNING, logger='fwl.aragog'):
-        assert jac(0.5, bad, None, J) == 0 and np.isnan(J).any()
+        J = _call(jac, bad)
         assert _row_error(_call(jac, good), full(good)).max() <= TOL
     assert info['programs'][before:] == ['dense_jac', 'jac'] and not caplog.records
+    assert np.isnan(J).any()
+    np.testing.assert_allclose(J, _dense(MODE, rhs)(bad), rtol=1e-12)
 
 
 @settings(max_examples=40, deadline=None, derandomize=True)
@@ -287,8 +284,9 @@ def test_a_state_that_is_not_finite_keeps_the_grouped_form(caplog):
     core=st.floats(1500.0, 9000.0),
 )
 def test_any_profile_passes_the_check(melt, slope, core):
-    """Every profile between the coldest solid of the table and hot melt, with any CMB slope
-    [J/kg/K/m] and core temperature [K], keeps the grouped form and gives the full matrix."""
-    jac, info, full, _ = _factory()
-    y = np.array([*_column(np.array(melt)), slope, core]) / _state_scale(MODE, 10)
-    assert _error(jac, info, full, y) <= TOL
+    """A profile between the coldest solid of the table and hot melt, with any CMB slope [J/kg/K/m]
+    and core temperature [K], keeps the grouped form and gives the full matrix. A small offset per
+    cell avoids equal melt fractions and 0 and 1: the rates have a kink there and no derivative."""
+    f = np.array(melt) + 1e-3 * np.sqrt(np.arange(1, 11))
+    y = np.array([*_column(f), slope, core]) / _state_scale(MODE, 10)
+    assert _error(*_factory()[1:], y) <= TOL
