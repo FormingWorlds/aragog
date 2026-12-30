@@ -162,27 +162,41 @@ For its next solve the atmosphere needs the conductance from the melt to its sur
 
 ### The open part within a call
 
-How much heat does the open part of the surface lose while the melt under it warms or cools in a call?
+How much heat does the surface lose while the melt under it cools and the crust closes over it?
 
-The atmosphere sets the surface flux at the start of a call. Within the call, the open part follows the melt under it, as the atmosphere would. The lid area and the open part share one surface, so the response depends on the lid weight.
+The crust and the open melt share one surface temperature. The atmosphere is not solved again within a call. The surface follows instead a straight line through the last atmosphere balance. The heat that reaches this surface through the crust and through the open melt must equal the heat that the atmosphere takes.
 
-**The start value.** The atmosphere call gives the flux $F_\mathrm{atm}$ per total area, in W/m², the boundary value of the interior. The lid part carries $w L$ of it, with $L$ the lid flux of the call per lid area, in W/m². The open part starts at $F_\mathrm{atm} - w L$ per total area.
+**What the atmosphere takes.** The atmosphere call gives the flux $F_\mathrm{atm}$ (W/m², per total area) at the surface temperature $T_\mathrm{ref}$ (K), the setting `surface_temperature`. Its slope $F'$ (W/m²/K) is the extra flux per K of a warmer surface. At the surface temperature $T_s$ the planet loses
 
-**The response.** The melt temperature is $T_m = \max(T_\mathrm{node}, T_b)$, with $T_\mathrm{node}$ the top basic node and $T_b$ the lid base. The open part is melt, held at least at the base. Let $T_m$ rise by $\Delta T_m$, in K, from its call-start value, set by the solver. The open skin conducts $G$ per K from melt to surface, and the lid conducts $G_l$ per K less as the surface warms. The surface warms until the atmosphere, which takes $F'$ more per K, balances them. Per total area the open part is then
+$$F_\mathrm{net} = F_\mathrm{atm} + F' (T_s - T_\mathrm{ref}).$$
 
-$$A_\mathrm{open} = F_\mathrm{atm} - w L + (1 - w)\, G_\mathrm{eff}(w)\, \Delta T_m, \qquad G_\mathrm{eff}(w) = \frac{G F'}{F' + w G_l + (1 - w) G}.$$
+**What reaches the surface.** The crust covers the fraction $w$ of the surface and conducts $G_l (T_b - T_s)$ per lid area. $T_b$ is the temperature of the crust base and $G_l = k f_s'(0) / \delta$ the conductance of the crust, with the slope at least 0.1 and $G_l$ at most $G$. The open melt conducts $G (T_m - T_s)$ per open area through a skin of conductance $G$. Its temperature is $T_m = \max(T_\mathrm{node}, T_b)$, with $T_\mathrm{node}$ the top basic node. The surface stores no heat, so
 
-$G_\mathrm{eff}(w)$ is the response per open area. The surface loses $w F_s + A_\mathrm{open}$, with $F_s$ the lid surface loss, at the weight $w$ of each evaluation. The caller sets $L$ (`open_lid_flux`) and, in W/m²/K, $F'$ (`open_surface_slope`), $G$ (`open_skin_conductance`) and $G_l$ (`open_lid_conductance`) between calls.
+$$F_\mathrm{atm} + F' (T_s - T_\mathrm{ref}) = w\, G_l (T_b - T_s) + (1 - w)\, G\, (T_m - T_s).$$
 
-**Worked example.** Take $F' = 30$, $G = 200$, $G_l = 2$ W/m²/K, $w = 0.7$, $F_\mathrm{atm} = 400$ and $L = 150$ W/m². The open part starts at 295 W/m² per total area, and $G_\mathrm{eff} = 65.6$ W/m²/K. A melt 10 K warmer adds 197 W/m², and the surface warms by 6.6 K.
+The solver finds $T_s$ from this balance at every evaluation. The same balance holds before the first crust, at $w = 0$, and under a full crust, at $w = 1$.
+
+**The response to the melt.** At a fixed cover, a melt that is 1 K warmer adds $(1 - w)\, G_\mathrm{eff}$ to the loss, with
+
+$$G_\mathrm{eff}(w) = \frac{G F'}{F' + w G_l + (1 - w) G}.$$
+
+**Worked example.** Take $F' = 30$, $G = 200$ and $G_l = 2$ W/m²/K, $w = 0.7$, a crust base 75 K above $T_\mathrm{ref}$ and a melt 7.5 K above the crust base. The surface is in balance at $T_\mathrm{ref}$ for $F_\mathrm{atm}$ = 5055 W/m²: 105 W/m² through the crust and 4950 W/m² through the open melt. A melt 10 K warmer then adds 197 W/m², and the surface warms by 6.6 K.
+
+**Two covers for one melt.** The cover depends on $T_s$, because a colder surface allows a thicker steady crust. More cover lets less heat through, which cools the surface further. The same melt can therefore hold 2 stable surfaces, one nearly open and one nearly closed. Within a call the solver stays on its surface until that surface ends, at a *fold*. It then changes to the other surface. The thickness and the heat of the crust stay the same at this change. The log and `solver.solution.lid_events` give the time (yr), the cover before and the cover after.
+
+At the start of a call the solver takes a stable cover first. If both are stable, it takes the one whose profile holds the stored heat, and then the one nearest to the saved cover. It writes both covers to the log.
+
+**A cold remnant.** When a closed surface opens, a cold crust can remain below open melt. The surface is then warm, and no profile of the crust family holds so little heat below it. The cover is small, and the remnant relaxes towards the thickness `lid_delta_lo` with a time constant of 317 years (10¹⁰ s). Its heat stays in the energy of the lid. The solver accepts such a remnant up to a cover of 0.001. There it has about 6 × 10⁻⁷ of the conductance of the surface, for a skin of 200 W/m²/K and a remnant of 0.113 W/m²/K. The outputs `lid_remnant_nodes`, `lid_remnant_time` and `lid_remnant_heat` give the number of these states, the time (yr) and the largest heat outside the profile (J/m²).
 
 **Bounds.**
 
-- The 4 settings are set together or not at all; [configuration](../How-to/configuration.md#boundary_conditions) gives the ranges and what is refused.
-- With none set, the open part carries $1 - w$ times the flux value; with $F' = 0$, its start value.
-- $G_\mathrm{eff}$ lies between 0 and $G$. At $w = 1$, $A_\mathrm{open} = F_\mathrm{atm} - L$: nothing is divided by $1 - w$.
+- The 4 settings `open_lid_flux`, `open_surface_slope` ($F'$), `open_skin_conductance` ($G$) and `open_lid_conductance` are set together or not at all; [configuration](../How-to/configuration.md#boundary_conditions) gives the ranges and what is refused.
+- The balance uses $F'$ and $G$. The flux and the conductance of the crust follow from its thickness and heat, so the solver checks the range of the other 2 settings and does not use their values.
+- With none set, the open part carries $1 - w$ times the flux value. With $F' = 0$ the planet loses $F_\mathrm{atm}$ through the whole call.
+- The line is exact at $T_\mathrm{ref}$ only. Where the crust closes within a call, the surface can cool by hundreds of K, and the line then gives too small a loss. A shorter call, with a new atmosphere balance after it, removes this error.
+- A call stops with an error where the stored heat has no profile at a cover above 0.001.
 
-The output `lid_weight_max` is the largest lid weight over the accepted states of a call.
+The output `lid_weight_max` is the largest cover over the accepted states of a call.
 
 **Where this is checked.** [The open part of the surface within a call](../Validation/surface_lid.md#the-open-part-of-the-surface-within-a-call).
 

@@ -211,32 +211,30 @@ The miss falls as the solver tolerance falls, to 5.47 × 10⁻⁶, 2.39 × 10⁻
 
 ## 5. The open part follows the atmosphere
 
-With a prescribed flux, `outer_boundary_condition = 4`, the boundary value is the flux $F_\mathrm{atm}$ (W/m²) that the atmosphere takes from the surface in one call. A lid of weight $w$ covers the part $w$ of the surface. In the rest, the open part, the melt meets the atmosphere. By default the open part carries $(1 - w) F_\mathrm{atm}$ for the whole call. Four settings make it follow the melt below it, as the atmosphere would (see [The open part within a call](../Explanations/surface_lid.md#the-open-part-within-a-call)). Set all 4 or none; a partial set is refused. The settings are:
+With a prescribed flux, `outer_boundary_condition = 4`, the boundary value is the flux $F_\mathrm{atm}$ (W/m²) that the atmosphere takes from the surface. A crust of weight $w$ covers the fraction $w$ of the surface. In the rest, the open part, the melt meets the atmosphere. By default the open part carries $(1 - w) F_\mathrm{atm}$ for the whole call. Four settings let the surface follow the melt and the crust instead (see [The open part within a call](../Explanations/surface_lid.md#the-open-part-within-a-call)). Set all 4 or none; a partial set is refused. The settings are:
 
-- `open_lid_flux`, $L$ (W/m²): the lid flux of the last atmosphere balance.
 - `open_surface_slope`, $F'$ (W/m²/K): the extra atmosphere flux per K of surface warming.
 - `open_skin_conductance`, $G$ (W/m²/K): the conduction from the melt to the open surface.
-- `open_lid_conductance`, $G_l$ (W/m²/K): the conduction of the lid.
+- `open_lid_flux` (W/m²) and `open_lid_conductance` (W/m²/K): the flux and the conductance of the crust in the last atmosphere balance. The solver takes both from the state of the crust and does not use these values, so 0 is a valid choice.
 
-The open part per total area is then $A_\mathrm{open} = F_\mathrm{atm} - w L + (1 - w)\, G_\mathrm{eff}(w)\, \Delta T_m$, with $G_\mathrm{eff}(w) = G F' / (F' + w G_l + (1 - w) G)$. $\Delta T_m$ (K) is the rise since the call start of $T_m$, the top-node temperature but at least the lid base temperature.
+The planet then loses $F_\mathrm{atm} + F' (T_s - T_\mathrm{ref})$. $T_s$ (K) is the surface temperature that the crust and the open melt share, and $T_\mathrm{ref}$ (K) is its value in the last atmosphere balance, the setting `surface_temperature`.
 
-These settings need `lid_mush_base = true`, and with it the solid rheology. `surface_temperature` holds the lid surface at 500 K. `run_open` turns the configuration of step 1 into a shell 25 km thick and starts it just above the solidus, at 559.5 J/kg/K. A call of length 0 gives the start state, and from it $G_l$ and $L = F_s$, the heat the lid conducts to its surface. $G$ = 200 W/m²/K is a skin of conductivity 2 W/m/K and thickness 1 cm, and $F' = 4 \sigma T^3$ = 28.4 W/m²/K is the slope of a black surface at the held 500 K, with $\sigma$ the Stefan-Boltzmann constant.
+These settings need `lid_mush_base = true`, and with it the solid rheology. `run_open` turns the configuration of step 1 into a shell 25 km thick and starts it just above the solidus, at 559.5 J/kg/K. The atmosphere of this example is empty: the surface radiates as a black body, $\sigma T_s^4$, with $\sigma$ the Stefan-Boltzmann constant. The start must be in balance, as after an atmosphere call. A call of length 0 gives the melt temperature, and `brentq` then finds the surface temperature at which the skin conducts what the surface radiates. $G$ = 200 W/m²/K is a skin of conductivity 2 W/m/K and thickness 1 cm.
 
 ```python
-from aragog import surface_lid
+from scipy.optimize import brentq
 
-F_atm = 5000.0  # W/m^2: the flux the atmosphere takes from the surface in this call
+SIGMA = 5.670374419e-8  # W/m^2/K^4
 S_start = 559.5  # J/kg/K: the whole shell, just above the solidus of the top cell
 G = 200.0  # W/m^2/K: a skin of 2 W/m/K over 1 cm
-Fp = 4 * 5.670374419e-8 * 500.0**3  # W/m^2/K: the slope of a black surface at 500 K
 
 
-def run_open(end_yr, fields=None):
-    lines = 'lid_mush_base = true\nsurface_temperature = 500.0\n'
+def run_open(end_yr, T_s, fields=None):
+    lines = f'lid_mush_base = true\nsurface_temperature = {T_s!r}\n'
     lines += ''.join(f'{name} = {value!r}\n' for name, value in (fields or {}).items())
     text = (
         config.replace('= 1        # grey-body surface', '= 4        # prescribed flux')
-        .replace('outer_boundary_value = 0\n', f'outer_boundary_value = {F_atm}\n')
+        .replace('outer_boundary_value = 0\n', f'outer_boundary_value = {SIGMA * T_s**4!r}\n')
         .replace('inner_radius = 3480000', 'inner_radius = 6346000')  # a shell 25 km thick
         .replace('[boundary_conditions]\n', '[boundary_conditions]\n' + lines)
     )
@@ -249,48 +247,40 @@ def run_open(end_yr, fields=None):
     return solver.get_state()
 
 
-def lid_loss(out):
-    """F_s [W/m^2]: the lid conducts from its base to its held surface."""
-    return out.lid_conductance * (out.lid_T_base - out.lid_T_surface)
-
-
-start = run_open(0.0)  # a call of length 0: the start state
-L, G_lid = lid_loss(start), start.lid_conductance
-T_m0 = max(start.T_basic[-1], start.lid_T_base)
+T_m = run_open(0.0, 1000.0).T_basic[-1]  # K: a call of length 0 gives the melt temperature
+T_s = brentq(lambda T: SIGMA * T**4 - G * (T_m - T), 300.0, T_m)  # K: the surface in balance
+F_atm, Fp = SIGMA * T_s**4, 4 * SIGMA * T_s**3
 fields = dict(
-    open_lid_flux=L, open_surface_slope=Fp, open_skin_conductance=G, open_lid_conductance=G_lid
+    open_lid_flux=0.0, open_surface_slope=Fp, open_skin_conductance=G, open_lid_conductance=0.0
 )
-print(f'start: w = {start.lid_weight:.3f}, L = {L:.1f} W/m^2, G_l = {G_lid:.2f} W/m^2/K')
-print(f'loss at the start: {run_open(0.0, fields).heat_flux[-1]:.1f} W/m^2 with the fields, '
-      f'{start.heat_flux[-1]:.1f} W/m^2 without')
+start = run_open(0.0, T_s, fields)
+print(f'start: melt {T_m:.1f} K, surface {T_s:.1f} K, loss {start.heat_flux[-1] / 1e3:.2f} kW/m^2')
 for t in (0.1, 0.3):
-    on, off = run_open(t, fields), run_open(t)
-    w, dT_m = on.lid_weight, max(on.T_basic[-1], on.lid_T_base) - T_m0
-    A_open = on.heat_flux[-1] - w * lid_loss(on)
-    want = surface_lid.open_part_total(w, F_atm, L, Fp, G, G_lid, dT_m)
-    response = (1 - w) * surface_lid.open_conductance(w, Fp, G, G_lid) * dT_m
-    print(f't = {t} yr: w = {w:.3f}, dT_m = {dT_m:.3f} K')
-    print(f'  open part {A_open:.1f}, formula {want:.1f}, response {response:.1f} W/m^2')
-    A_off = off.heat_flux[-1] - off.lid_weight * lid_loss(off)
-    A_row = (1 - off.lid_weight) * F_atm
-    print(f'  without the fields: open part {A_off:.1f}, (1 - w) F_atm {A_row:.1f} W/m^2')
-    assert abs(A_open - want) < 1e-6 * abs(want)
+    on, off = run_open(t, T_s, fields), run_open(t, T_s)
+    loss, want = on.heat_flux[-1], F_atm + Fp * (on.lid_T_surface - T_s)
+    print(f't = {t} yr: melt {on.T_basic[-1]:.1f} K, surface {on.lid_T_surface:.1f} K, '
+          f'lid weight {on.lid_weight:.3f}')
+    print(f'  loss {loss / 1e3:.2f}, tangent {want / 1e3:.2f}, '
+          f'black surface {SIGMA * on.lid_T_surface**4 / 1e3:.2f} kW/m^2')
+    print(f'  without the fields: loss {off.heat_flux[-1] / 1e3:.2f} kW/m^2')
+    assert abs(loss - want) < 1e-9 * F_atm
 ```
 
 The output:
 
 ```text
-start: w = 0.129, L = 7522.9 W/m^2, G_l = 8.00 W/m^2/K
-loss at the start: 5000.0 W/m^2 with the fields, 5325.7 W/m^2 without
-t = 0.1 yr: w = 0.149, dT_m = -0.201 K
-  open part 3874.0, formula 3874.0, response -4.8 W/m^2
-  without the fields: open part 4246.6, (1 - w) F_atm 4246.6 W/m^2
-t = 0.3 yr: w = 0.195, dT_m = -0.584 K
-  open part 3518.5, formula 3518.5, response -14.0 W/m^2
-  without the fields: open part 3988.6, (1 - w) F_atm 3988.6 W/m^2
+start: melt 1455.2 K, surface 1075.6 K, loss 75.90 kW/m^2
+t = 0.1 yr: melt 1451.9 K, surface 1074.1 K, lid weight 0.001
+  loss 75.49, tangent 75.49, black surface 75.49 kW/m^2
+  without the fields: loss 75.85 kW/m^2
+t = 0.3 yr: melt 1446.7 K, surface 843.9 K, lid weight 0.930
+  loss 10.49, tangent 10.49, black surface 28.76 kW/m^2
+  without the fields: loss 45.56 kW/m^2
 ```
 
-What to look at. With the fields, the planet starts the call at $F_\mathrm{atm}$, 5000 W/m². Without them it loses more, because the thin lid conducts 7523 W/m² over its part. The melt at the top then cools by 0.20 K and 0.58 K. The open part of the run equals the formula at both states. Its response is negative and small, -4.8 and -14.0 W/m²: a cooler melt warms the surface less, so the atmosphere takes less. Most of the drop of the open part comes from the term $w L$, which grows as $w$ rises. Without the fields the open part stays at $(1 - w) F_\mathrm{atm}$ and does not see the melt; that run reaches other states, so its weights differ.
+What to look at. After 0.1 years the melt has cooled by 3.3 K and the surface by 1.5 K, so the planet loses about 0.4 kW/m² less than at the start. The line through the start and the black surface agree there to 0.01 kW/m². Without the 4 settings the loss does not see the melt and falls by only 0.05 kW/m².
+
+After 0.3 years the crust covers 93 % of the surface, which has cooled to 844 K. The loss still lies on the line, but a black surface at 844 K loses 28.76 kW/m², 2.7 times the 10.49 kW/m² of the line. The line is good near its start only. A run that closes its crust needs shorter calls, with a new atmosphere balance after each one.
 
 ## 6. A crust thicker than the top cell
 
