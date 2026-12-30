@@ -30,6 +30,7 @@ from aragog.config.energy import (
     check_mlt_switch_width,
 )
 from aragog.config.phases import (
+    LID_SHARED,
     MATPROP_SMOOTH_WIDTH_WARN_MAX,
     R_GAS,
     SEPARATION_BUOYANCY_DEFAULT,
@@ -47,7 +48,6 @@ from aragog.config.phases import (
 )
 from aragog.jax.eos import EntropyEOS_JAX
 from aragog.mesh import top_node_entropy
-from aragog.rheology_lid import LID_SHARED
 from aragog.rheology_melt import (
     MELT_VISCOSITY_DEFAULT,
     MELT_VISCOSITY_LAWS,

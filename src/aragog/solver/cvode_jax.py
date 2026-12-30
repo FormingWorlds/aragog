@@ -47,7 +47,7 @@ import numpy as np
 from scipy.constants import Julian_year
 
 from aragog.config.boundary import CORE_BC_MODES
-from aragog.rheology_lid import LID_SHARED
+from aragog.config.phases import LID_SHARED
 
 logger = logging.getLogger('fwl.' + __name__)
 
