@@ -548,7 +548,7 @@ def _lid_apply(eos, params, mesh, bc, y_lid, S, phase_stag, heat_flux, flux_out,
 
     def handed_over():
         zero = jnp.zeros_like(F_grid)
-        return F_grid, F_grid, mesh.volume[-1], zero, zero, zero, zero, zero, False
+        return F_grid, F_grid, mesh.volume[-1], zero, zero, zero, zero, zero, zero
 
     F_top, F_fluid, V, *terms = jax.lax.cond(y_lid[0] != 0.0, live, handed_over)
     heat_flux = heat_flux.at[-1].set(F_top)

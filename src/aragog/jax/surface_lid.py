@@ -11,7 +11,7 @@ from typing import NamedTuple
 import jax
 import jax.numpy as jnp
 
-from aragog.lid_balance import SurfaceLaw, balance, flux_error
+from aragog.lid_balance import HEAT_RTOL, SurfaceLaw, balance, flux_error, heat_miss
 from aragog.surface_lid import (
     _GL16,
     _S_SERIES,
@@ -595,7 +595,8 @@ def lid_top(
     gravity, viscosity and melt fraction. ``F_in`` is the flux into the top cell from below and
     ``F_grid`` the surface flux of the mesh [W/m^2]. With the surface tangent and a reference
     temperature, the melt and the lid share a surface in thermal equilibrium. With
-    ``check=True`` the ledger also carries a flag for a failure of the local heat sum.
+    ``check=True`` the ledger also carries the fault of the local heat sum: 0 when it closes,
+    the relative miss of the stored heat above ``HEAT_RTOL``, infinite for a failed flux sum.
 
     Returns
     -------
@@ -708,5 +709,9 @@ def lid_top(
         bad = flux_error(
             w, F_top, F_fluid, surf[2], H_f - H_b, ddelta, net, w * surf[1], op, F_grid, jnp
         )
-        ledger = (*ledger, shared & (bad | ~(surf[0] > 0.0)))
+        held = profile_heat(lp.e, surf[3], profile_top, base['T_b'])
+        miss = heat_miss(held, E / jnp.maximum(delta, LID_DELTA_FLOOR), jnp)
+        fault = jnp.where(miss <= HEAT_RTOL, 0.0, miss)
+        fault = jnp.where(bad | ~(surf[0] > 0.0), jnp.inf, fault)
+        ledger = (*ledger, jnp.where(shared, fault, 0.0))
     return F_top, F_fluid, lp.volume_top - lp.area * delta, ddelta, dE, ledger, w

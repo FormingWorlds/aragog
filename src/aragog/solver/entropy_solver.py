@@ -4169,8 +4169,8 @@ class EntropySolver:
         Raises
         ------
         RuntimeError
-            When a lid state or rate is not finite, the thickness leaves
-            ``[delta_lo, LID_CAP_FRAC h_top]`` (the solver precision of ``_lid_lo_bound``
+            When the profile misses the lid energy, a lid state or rate is not finite, the
+            thickness leaves ``[delta_lo, LID_CAP_FRAC h_top]`` (the solver precision of ``_lid_lo_bound``
             below, the relative slack ``_LID_CAP_SLACK`` above), the weight leaves [0, 1] or
             the fluid or lid-base entropy lies more than ``_EOS_TABLE_TOL`` outside the heat
             table. With the solid rheology on, its own check refuses any state outside the
@@ -4180,6 +4180,7 @@ class EntropySolver:
         r = ev.rates
         cap = _lid.LID_CAP_FRAC * self._lid_h_top
         _balance.check_flux(ev, self._outer_bc_value)
+        _balance.check_heat(ev, self._lid_hv)
         if (
             self._outer_bc_kind == 4
             and r.w > 0.5

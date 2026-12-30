@@ -890,7 +890,12 @@ def build_jax_rhs_and_jacobian(
 
                 bad = np.flatnonzero(result[:, 7] != 0.0)
                 if bad.size:
-                    raise LidFluxError(f'Lid heat balance failed at t={t_arr[bad[0]]:.12g} yr')
+                    i = bad[0]
+                    raise LidFluxError(
+                        f'Lid heat balance failed at t={t_arr[i]:.12g} yr: thickness '
+                        f'{Y_arr[-2, i]:.9g} m, heat {Y_arr[-1, i]:.9g} J/m², relative miss '
+                        f'{result[i, 7]:.2g} (inf: the fluxes)'
+                    )
                 return result[:, :7]
             return result
 

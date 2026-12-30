@@ -96,7 +96,7 @@ def test_check_refuses_a_profile_without_the_stored_heat():
     with pytest.raises(RuntimeError, match=r'heat .*1\.5e-06.*thickness 130 m'):
         check_heat(ev, HV)
     with pytest.raises(RuntimeError, match='misses the stored heat'):
-        check_heat(_evaluation(HEAT, 1.0, side=1), HV)  # held far beyond the end of its branch
+        check_heat(_evaluation(5.0 * HEAT, 0.0, side=-1), HV)  # at the bound of the shape
     ev.E = np.nan
     with pytest.raises(RuntimeError, match='misses the stored heat'):
         check_heat(ev, HV)
@@ -106,7 +106,7 @@ def test_check_refuses_a_profile_without_the_stored_heat():
 
 @pytest.mark.physics_invariant
 @needs_eos
-@pytest.mark.parametrize('drift', [0.0, 3.0e-6, -0.2, np.nan])
+@pytest.mark.parametrize('drift', [0.0, 3.0e-3, -0.2, np.nan])
 def test_compiled_ledger_refuses_a_profile_without_the_stored_heat(monkeypatch, drift):
     """Shift the solved shape and read the miss from the ledger of the accepted nodes."""
     jax = pytest.importorskip('jax')
