@@ -372,3 +372,42 @@ def test_growth_after_closure(validation_plot):
         return fig
 
     validation_plot(figure, 'lid_supply_column')
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('retention', [0.0, 1.0])
+def test_stop_requires_growth_without_the_limit(xp, retention):
+    """When melt supplies all the heat and no crystals stay, the cap has no effect."""
+    from tests.test_surface_lid_validation import HV, T_B, T_S
+
+    args = dict(
+        E_lid=800.0 * HV.profile_heat(0.0, T_S, T_B),
+        F_b=1.0,
+        F_grid=0.0,
+        w=1.0,
+        rho=RHO,
+        H_f=RHO * 1.1e6,
+        T_b=T_B,
+        H_b=RHO * 1.0e6,
+        delta=800.0,
+        delta_lo=0.01,
+        heating=0.0,
+        dh_melt=3.0e5,
+        supply=(5.0, H, retention),
+    )
+    surf = (T_S, 6.0, 4.0, 0.0, 0, (T_S + T_B) / 2)
+    if xp is np:
+        args.update(hv=HV, surf=sl.LidSurface(*surf))
+        free = sl.lid_rates(h_top=2000.0, **args).ddelta
+        rates = sl.lid_rates(h_top=1000.0, **args)
+        speed, stop = rates.ddelta, rates.stop
+    else:
+        from aragog.jax import surface_lid as jsl
+
+        args.update(e=jsl.enthalpy(HV), surf=surf)
+        free = jsl.lid_rates(h_top=2000.0, **args)[0]
+        rates = jsl.lid_rates(h_top=1000.0, **args)
+        speed, stop = rates[0], rates[5]
+    assert speed == 0.0
+    assert (free > 0.0) == (retention > 0.0)
+    assert (stop < 1.0) == (free > 0.0)
