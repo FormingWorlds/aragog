@@ -296,13 +296,16 @@ def test_flux_check_admits_the_round_off_of_a_steep_atmosphere():
 
 
 @needs_eos
+@pytest.mark.parametrize('core_bc', ['quasi_steady', 'energy_balance', 'core_module'])
 @pytest.mark.parametrize('depth', [0.01, 1.0, 130.0, 5.0e3])
-def test_newton_limit_of_the_lid_states_exceeds_their_round_off(depth):
+def test_newton_limit_of_the_lid_states_exceeds_their_round_off(core_bc, depth):
     """An implicit step can only converge where its limit is above the spacing of the state."""
     from aragog.solver.entropy_solver import _cvode_newton_defaults
-    from tests import test_lid_balance as balance
+    from tests.test_subgrid_lid_jax_rhs import _lid_solver
 
-    s, y = balance._column(balance.column.__wrapped__(), 0.4, 0.04)
+    s = _lid_solver(core_bc)
+    s.parameters.solver.atol = s.parameters.solver.rtol = 1.0e-8
+    y = s._S0.copy()
     y[-2:] = depth, depth * HEAT
     s._S0 = y.copy()
     scales = s._build_nondim_scales()
