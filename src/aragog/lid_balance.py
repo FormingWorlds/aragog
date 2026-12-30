@@ -52,6 +52,7 @@ class SurfaceLaw(NamedTuple):
 
 class Balance(NamedTuple):
     """Drop [K], cover, lid flux per lid area, open and net flux per total area [W/m²],
+    sum of the absolute terms of the net flux [W/m²],
     signed distance from loss of the selected root, and branch (-1 low or +1 high cover).
     """
 
@@ -60,6 +61,7 @@ class Balance(NamedTuple):
     lid: float
     open: float
     net: float
+    size: float
     margin: float
     side: int
 
@@ -214,7 +216,8 @@ def at_cover(law: SurfaceLaw, gl: float, w: float, margin=1.0, branch=0) -> Bala
     drop = (c - skin * law.excess) / d
     op = skin * ((law.slope + w * gl) * law.excess + c) / d
     net = law.flux + law.slope * (law.offset - drop)
-    return Balance(drop, w, gl * drop, op, net, margin, branch)
+    size = abs(law.flux) + law.slope * (abs(law.offset) + abs(drop))
+    return Balance(drop, w, gl * drop, op, net, size, margin, branch)
 
 
 def profile_surface(law, delta, energy, base, k, hv, side, seed):
@@ -303,15 +306,16 @@ def held_surface(law, delta, energy, base, k, hv, side):
     return surf, result
 
 
-def flux_error(w, top, fluid, basal, enthalpy, rate, loss, covered, op, flux, xp=np):
+def flux_error(w, top, fluid, basal, enthalpy, rate, loss, covered, op, flux, size, xp=np):
     """Flag a failed surface sum or heat flux through a covered cell.
 
     All fluxes are per total area [W/m²]. Enthalpy is the difference across
     the front [J/m³] and rate is its speed [m/s]. The absolute terms set the
-    round-off scale. The full-cover test also permits one part per million of
+    round-off scale; size [W/m²] is their sum in the loss, whose slope terms can
+    cancel. The full-cover test also permits one part per million of
     the imposed flux for cancellation in the Stefan balance.
     """
-    scale = xp.abs(loss) + xp.abs(covered) + xp.abs(op) + xp.abs(top)
+    scale = size + xp.abs(covered) + xp.abs(op) + xp.abs(top)
     surface = xp.abs(top - loss) <= _EPS * scale
     stefan = enthalpy * rate
     tol = 1.0e-6 * xp.abs(flux) + _EPS * (xp.abs(fluid) + xp.abs(basal) + xp.abs(stefan))
@@ -385,6 +389,7 @@ def check_flux(ev, flux):
         r.w * ev.surf.F_s,
         b.open,
         flux,
+        b.size,
     ):
         raise RuntimeError(
             f'Lid heat balance failed at cover {r.w:.9g}, '

@@ -585,7 +585,7 @@ def _balance_surface(lp, law, delta, energy, base):
     f0, f1, m = shape(s)
     basal = result.lid + lp.k * drop * (f1 - f0) / d
     surf = (base - result.drop, result.lid, basal, s, clipped, base - (1.0 - m) * drop)
-    return surf, result.w, result.open, result.net
+    return surf, result.w, result.open, result.size, result.net
 
 
 def lid_top(
@@ -692,9 +692,10 @@ def lid_top(
         )
         w = jnp.where(mush, 1.0 - floor_weight(S_f, lp.S_sol) * (1.0 - w), w)
         op = (1.0 - w) * F_grid
-        return surf, w, op, w * surf[1] + op
+        net = w * surf[1] + op
+        return surf, w, op, abs(net), net
 
-    surf, w, op, net = jax.lax.cond(shared, common, prescribed)
+    surf, w, op, size, net = jax.lax.cond(shared, common, prescribed)
     profile_top = jnp.where(shared, jnp.minimum(surf[0], base['T_b'] - LID_DT_MIN), surf[0])
     H_b = enthalpy_H(lp.hs, base['S_b'])
     ddelta, dE, F_top, F_fluid, *_ = lid_rates(
@@ -720,7 +721,18 @@ def lid_top(
     ledger = (H_f, m_lid)
     if check:
         bad = flux_error(
-            w, F_top, F_fluid, surf[2], H_f - H_b, ddelta, net, w * surf[1], op, F_grid, jnp
+            w,
+            F_top,
+            F_fluid,
+            surf[2],
+            H_f - H_b,
+            ddelta,
+            net,
+            w * surf[1],
+            op,
+            F_grid,
+            size,
+            jnp,
         )
         held = profile_heat(lp.e, surf[3], profile_top, base['T_b'])
         stored = E / jnp.maximum(delta, LID_DELTA_FLOOR)
