@@ -1005,7 +1005,8 @@ def test_a_batch_with_the_lid_gives_the_values_of_each_state_alone(delta_on):
     t = np.linspace(0.0, 0.5 * s.parameters.radionuclides[0].half_life_years, 70)
     Y = _batch_states(s, t.size)[:, ::-1]
     P, w = rhs_fn.step_powers(t, Y, aux), rhs_fn.lid_weights(t, Y)
-    assert P.shape == (70, 7) and w.shape == (70,)
+    assert P.shape == (70, 8) and w.shape == (70,)
+    assert not P[:, 7].any()  # the heat miss of the shared surface, off here
     assert w[0] == 0.0 and np.any((w > 0) & (w < 1))
     if delta_on > 1.0:
         assert np.any((w > 0.1) & (w < 0.9))
@@ -1013,7 +1014,9 @@ def test_a_batch_with_the_lid_gives_the_values_of_each_state_alone(delta_on):
     for k, time in enumerate(t):
         want = np.asarray(s._step_powers(time, Y[:, k]), dtype=float)
         scale = np.abs(want[:6]).max()
-        np.testing.assert_allclose(P[k], want, rtol=0.0, atol=2e-11 * scale, err_msg=f'row {k}')
+        np.testing.assert_allclose(
+            P[k, :7], want, rtol=0.0, atol=2e-11 * scale, err_msg=f'row {k}'
+        )
         assert w[k] == pytest.approx(s._lid_weight_now(), rel=0.0, abs=1e-13)
     for k in (0, 1, 63, 64, 69):
         single = rhs_fn.step_powers(t[k : k + 1], Y[:, [k]], aux)[0]

@@ -315,7 +315,12 @@ def test_set_initial_lid_refuses_an_array_that_is_not_one_real_value(eos, value)
 @pytest.mark.timeout(1400)
 def test_a_chained_solve_on_the_stratified_core_carries_the_shell(eos):
     """A second solve takes the shell temperatures of a stratified core from the previous
-    solution with the lid in the state, and ends where one solve over both spans ends."""
+    solution with the lid in the state, and ends where one solve over both spans ends.
+
+    The entropy gradient at the core boundary is -9e-9 J/kg/K/m. A relative error of 1e-10 in it
+    changes the entropy over the bottom cell of 258 km by 2e-13 J/kg/K, below the spacing of the
+    entropy values, so its limit is 1e-8. An error of the restart gradient reaches the end by half.
+    """
     from aragog.solver.entropy_solver import EntropySolver
     from tests.test_entropy_solver_core_module_smoke import CORE_MODULE_PARAMS
 
@@ -346,9 +351,10 @@ def test_a_chained_solve_on_the_stratified_core_carries_the_shell(eos):
         chained._S0[chained._n_stag + 2 : n_core], prev[chained._n_stag + 2 : n_core]
     )
     chained.solve()
-    np.testing.assert_allclose(
-        chained._solution.y[:n_core, -1], single._solution.y[:n_core, -1], rtol=1e-10
-    )
+    end, want = (s._solution.y[:n_core, -1] for s in (chained, single))
+    slot = chained._n_stag
+    np.testing.assert_allclose(np.delete(end, slot), np.delete(want, slot), rtol=1e-10)
+    assert end[slot] == pytest.approx(want[slot], rel=1e-8)
 
 
 def test_a_time_set_after_the_entropy_reaches_the_output(eos):
