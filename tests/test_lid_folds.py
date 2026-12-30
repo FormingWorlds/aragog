@@ -528,6 +528,33 @@ def test_a_call_that_fails_at_a_fold_keeps_the_side_of_its_last_state(monkeypatc
 
 @needs_eos
 @pytest.mark.physics_invariant
+def test_a_failed_call_between_2_stable_covers_keeps_the_side_of_its_last_fold(monkeypatch):
+    """The supply opens a closed lid and then falls. The kept state has an open and a closed
+    stable cover, and the lid is on the open side since the fold."""
+    s = _ramp(monkeypatch, 'cvode', lambda u: 3 - 4 * abs(u - 0.5))
+    s.set_initial_lid(*s._S0[-2:], cover=1.0)
+    start = s._S0.copy()
+    s.solve()
+    (opens, _, opened), (closes, _, closed) = s._solution.lid_events
+    times = s._solution.t
+    kept = times[(times > opens) & (times < closes)].max()
+    s.set_initial_lid(*start[-2:], cover=1.0)
+    s.set_initial_entropy(start[:-2])
+    _failed_after(monkeypatch, s, kept)
+    s.solve()
+    assert s._solution.status < 0 and s._solution.t[-1] == kept
+    cover, y = s._solution.lid_cover, s._solution.y[:, -1]
+    side = {}
+    for name, seed in (('open', opened), ('closed', closed)):
+        s._lid_side, s._lid_seed = 0, seed
+        s._dSdt_single(kept, y)
+        side[name] = s._lid_weight_now()
+    assert side['closed'] > side['open'] + 0.1
+    assert cover == pytest.approx(side['open'], rel=1.0e-9)
+
+
+@needs_eos
+@pytest.mark.physics_invariant
 @pytest.mark.parametrize('saved, lost', [(0.0, 1), (0.5, 0), (1.0, 0), (2.0, 0)])
 def test_a_remnant_of_the_call_before_is_not_counted_again(monkeypatch, saved, lost):
     """A remnant at the start with no heat saved is new. One that the last call or a restart
