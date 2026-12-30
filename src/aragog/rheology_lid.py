@@ -569,6 +569,11 @@ def _interior_and_lid_weights(
         Weight of the interior, from which the lid base follows.
     w_lid : ndarray
         Lid mask of the stress closure: 0 without convection, and with a narrower transition.
+
+    Raises
+    ------
+    ValueError
+        For ``lid_base_mode = 'fixed'`` without ``flux_fraction``.
     """
     gradT_abs = xp.sqrt(xp.gradient(T) ** 2 + 1.0e-30)
     scale = params.lid_mask_width_cells * _softmax2(gradT_abs, 1.0, SCALE_FLOOR_WIDTH, xp)
@@ -578,6 +583,8 @@ def _interior_and_lid_weights(
     w_hot_iso = 0.5 * (1.0 + xp.tanh((T - T_lid_iso) / scale))
     w_hot_iso_mask = 0.5 * (1.0 + xp.tanh((T - T_lid_iso) / scale_mask))
     if params.lid_base_mode == 'fixed':
+        if flux_fraction is None:
+            raise ValueError("lid_base_mode = 'fixed' needs the flux fraction of the nodes")
         f_thresh = params.interior_flux_fraction
         w_nonconv = 1.0 - _melt_ramp(flux_fraction, f_thresh, 0.2 * f_thresh, xp, compact=True)
         w_hot_iso = 1.0 - (1.0 - w_hot_iso) * w_nonconv
