@@ -7,7 +7,7 @@ import logging
 import numpy as np
 
 from aragog.config.boundary import check_surface_temperature
-from aragog.lid_balance import LidFluxError
+from aragog.lid_balance import LidFluxError, LidRangeError
 
 logger = logging.getLogger('fwl.' + __name__)
 MAX_LID_EVENTS = 32
@@ -65,8 +65,9 @@ class LidEvents:
         logger.info('Lid cover at the call start %.4f, saved %.4f', initial.w, self.s._lid_seed)
         self.s._lid_side = int(initial.side)
         if self.temperature_margin() <= 0.0:
-            raise LidFluxError(
-                'The initial lid surface lies outside the atmosphere temperature range'
+            raise LidRangeError(
+                f'The lid surface starts outside the temperature range of the atmosphere column: '
+                f'{self.s._lid_last.surf.T_s:.6g} K, column {self.reference:.6g} K'
             )
 
     def temperature_margin(self):
@@ -137,7 +138,7 @@ class LidEvents:
                 break
             parts.append(res)
         if self.stopped and start - first < 100.0 * np.spacing(abs(first)):
-            raise LidFluxError('The lid surface leaves its range without a step in time')
+            raise LidRangeError('The lid surface leaves its range without a step in time')
         if parts:
             _join(parts, res)
         res.lid_events = tuple(self.events)

@@ -27,6 +27,12 @@ class PartialLidError(LidFluxError):
     call."""
 
 
+class LidRangeError(LidFluxError):
+    """The lid surface of a call starts outside its temperature range around the atmosphere column,
+    or it leaves the range without a step in time. The solver keeps the state from before the
+    call, which can then run without the range."""
+
+
 class SurfaceLaw(NamedTuple):
     """Data for one evaluation of the surface.
 

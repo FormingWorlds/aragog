@@ -332,6 +332,7 @@ class LostLidError(RuntimeError):
 
 
 PartialLidError = _balance.PartialLidError  # a caller finds the errors of a lid in 1 module
+LidRangeError = _balance.LidRangeError
 
 
 class CMBClosureError(RuntimeError):
