@@ -40,9 +40,9 @@ DAWSON_WINDOW: float = 8.0
 DAWSON_TERMS: int = math.ceil(DAWSON_WINDOW / DAWSON_H) + 1
 
 
-# Search of the lid shape: residual relative to the stored heat, and the most Illinois steps.
+# Search of the lid shape: residual relative to the stored heat, fewest and most Illinois steps.
 _ROOT_RTOL = 1.0e-12
-_ROOT_STEPS = 64
+_ROOT_STEPS = (10, 64)
 
 
 def dawson(x: jax.Array) -> jax.Array:
@@ -233,8 +233,8 @@ def grey_surface_temperature(f0, d, T_b, k, emissivity, T_eq):
 
 def _bracket_root(f, lo, hi, f_lo, f_hi, scale):
     """Root of an increasing ``f`` with ``f_lo < 0 < f_hi`` at ``[lo, hi]``: 12 bisection steps,
-    then Illinois steps (regula falsi that halves the value of an end kept twice in a row) until
-    ``|f| <= _ROOT_RTOL |scale|``, the bracket closes to round-off or ``_ROOT_STEPS`` are done.
+    then Illinois steps (regula falsi that halves the value of an end kept twice in a row), at
+    least 10 and until ``|f| <= _ROOT_RTOL |scale|``, the bracket closes or 64 are done.
     The loop carries no derivative; :func:`_implicit_root` adds it at the root."""
     lo, hi, f_lo, f_hi, scale = map(jax.lax.stop_gradient, (lo, hi, f_lo, f_hi, scale))
     tol = _ROOT_RTOL * jnp.abs(scale)
@@ -266,7 +266,8 @@ def _bracket_root(f, lo, hi, f_lo, f_hi, scale):
     def open_bracket(c):
         lo, hi, *_, f_x, n = c
         width = 4.0 * jnp.finfo(float).eps * jnp.maximum(jnp.abs(lo), jnp.abs(hi))
-        return (jnp.abs(f_x) > tol) & (hi - lo > width) & (n < _ROOT_STEPS)
+        unsolved = (jnp.abs(f_x) > tol) & (n < _ROOT_STEPS[1])
+        return ((n < _ROOT_STEPS[0]) | unsolved) & (hi - lo > width)
 
     lo, hi, f_lo, f_hi = jax.lax.fori_loop(0, 12, bisect, (lo, hi, f_lo, f_hi))
     start = (lo, hi, f_lo, f_hi, 0, 0.5 * (lo + hi), jnp.full_like(f_lo, jnp.inf), 0)
