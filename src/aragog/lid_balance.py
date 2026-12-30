@@ -80,9 +80,10 @@ def _extrema(a, b, c, e, xp):
     For x = T_b - T_s = N/D, N = c - e(1-h), D = a + b(1-h), the basal supply
     is proportional to x ((1-h)/h)^(1/n). A cover is stable where it falls with h, that is where
     P = N D - n h(1-h) (ea + bc) = A h^2 + B h + C is above 0. P(1) = ac, and the slope of P at
-    h = 1 is -s with s = (n+1) ea + (n-1) bc > 0.
+    h = 1 is s = (n+1) ea + (n-1) bc > 0.
 
-    For c > e, P(0) > 0 and the stable parts end at both roots of P, which need A > 0. For c <= e
+    For c > e, P(0) > 0 and the stable parts end at both roots of P in (0, 1). They need A > 0
+    and B < 0, which puts the least value of P between 0 and 1 and the roots in order. For c <= e
     an open surface cannot cool below the base, so h = 0 is stable. P(0) <= 0 then leaves 1 root
     in (0, 1) for either sign of A, the end of the high part. It reaches 1 at c = 0. The high
     root is solved in 1 - h, which can be far below the spacing of h.
@@ -98,7 +99,6 @@ def _extrema(a, b, c, e, xp):
     # Each root in the form without a difference of 2 nearly equal terms.
     low = 2.0 * C / xp.where(two, root - B, 1.0)
     bare = xp.where(c > 0.0, 2.0 * a * c / xp.where(s > 0.0, s + root, 1.0), 0.0)
-    two = two & (low < 1.0 - bare)
     split = two | one
     return xp.where(two, low, 0.0), xp.where(split, xp.clip(bare, 0.0, 1.0), 0.0), split
 
