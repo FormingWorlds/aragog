@@ -54,7 +54,11 @@ from aragog.config.boundary import (
     held_lid_surface,
     open_part_of,
 )
-from aragog.config.energy import EOS_FLOOR_MARGIN_DEFAULT, check_surface_temperature_step_cap
+from aragog.config.energy import (
+    EOS_FLOOR_MARGIN_DEFAULT,
+    check_phase_boundary_max_step_yr,
+    check_surface_temperature_step_cap,
+)
 from aragog.config.phases import (
     MATPROP_SMOOTH_WIDTH_DEFAULT,
     SEPARATION_BUOYANCY_DEFAULT,
@@ -861,11 +865,11 @@ class _StepLimit:
     """Track the step limit between events for calls starting below 90 yr.
 
     The call start and phase, cap or lid events set the floor ``H`` and origin ``t_e``.
-    Below 90 yr, raise ``c = self.now`` to ``min(h, (t - t_e) / 400, 100 yr)`` when that
-    minimum reaches ``min(2 c, 99 yr)``. When ``h`` falls to half a raised limit, restart
+    Below 0.9 of the ceiling L, raise ``c = self.now`` to ``min(h, (t - t_e) / 400, L)`` when
+    that minimum reaches ``min(2 c, 0.99 L)``. When ``h`` falls to half a raised limit, restart
     the clock and set ``c = max(H, h)``, keeping the same floor.
 
-    All times use the caller's time unit. A solid segment can start above 100 yr.
+    All times use the caller's time unit. A solid segment can start above the ceiling.
 
     Parameters
     ----------
@@ -874,7 +878,7 @@ class _StepLimit:
     t, H : float
         Time of the call start and limit there.
     longest : float
-        100 yr in the caller's units, the ceiling for raises.
+        Ceiling L for increases, in the caller's units.
     """
 
     fraction = 1.0 / 400.0  # limit over the time since the event
@@ -6131,7 +6135,7 @@ class EntropySolver:
         temperature). The limits also hold after a retry loosens ``solver.rtol`` or raises
         ``_atol_sf``; tighter caller tolerances are kept. With them the sub-solidus controller
         case V3-R4 of ``docs/Validation/numerics.md`` stays inside 1.3e-4 K without the
-        100 yr ``max_step`` ceiling. Other segments keep the caller's ``rtol`` and ``atol``,
+        default 100 yr ceiling. Other segments keep the caller's ``rtol`` and ``atol``,
         and so does the segment after ``max_segments``, which has no segment root; a lid merge
         in that segment runs one more such segment to the call end.
 
@@ -6203,7 +6207,8 @@ class EntropySolver:
                 if limit is not None:
                     limit.event(t, h)
                 elif k == 0 and rate_h is not None and h * t_ref < 90.0:
-                    limit = _StepLimit(rate_h, t, h, 100.0 / t_ref)
+                    longest = self.parameters.energy.phase_boundary_max_step_yr / t_ref
+                    limit = _StepLimit(rate_h, t, h, longest)
             if limit is not None and limit.moves and not last:
                 roots.arm(limit)
             seg_kw = cvode_kw
@@ -7025,6 +7030,9 @@ class EntropySolver:
                 )
             self._call_bound = (bound, start_time, end_time, t_ref)
             if rate_mode:
+                check_phase_boundary_max_step_yr(
+                    self.parameters.energy.phase_boundary_max_step_yr
+                )
                 if spans and rtol > _RATE_CAP_RTOL_LIMIT:
                     self._warn_once(
                         'rtol',
@@ -7045,7 +7053,7 @@ class EntropySolver:
                             rate_sol,
                             np.append(self._mass_flat, 0.0),
                             rate_delta,
-                            bounds=(0.0, 100.0),
+                            bounds=(0.0, self.parameters.energy.phase_boundary_max_step_yr),
                         )
                         if not h > 0.0:
                             raise ValueError('no finite rate')

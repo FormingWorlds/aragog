@@ -99,6 +99,18 @@ def check_cmb_transition_levels(value: int) -> None:
         )
 
 
+# Default upper limit on the CVODE rate estimate while melt is present [yr].
+PHASE_BOUNDARY_MAX_STEP_YR = 100.0
+
+
+def check_phase_boundary_max_step_yr(value: float) -> None:
+    """Require a real upper limit between 100 and 10000 yr, inclusive."""
+    if not isinstance(value, numbers.Real) or not 100 <= value <= 10000:
+        raise ValueError(
+            f'phase_boundary_max_step_yr must be in [100, 10000] yr, got {value!r}'
+        )
+
+
 @attrs.define
 class EnergyConfig:
     r"""Physics toggle flags, heating parameters, and solver knobs.
@@ -266,8 +278,8 @@ class EnergyConfig:
         band. ``None`` (default) means ``'rate'``. ``'fixed'`` uses 1 yr.
         ``'rate'`` uses event-driven CVODE segments with ``max_step`` set to
         0.1 of the shortest time to reach a phase boundary, clipped to
-        [1, 100] yr; with every cell at or below the solidus the upper clip is
-        infinite, and segments that start sub-solidus use rtol <= 1e-9 and
+        [1, phase_boundary_max_step_yr] yr. With every cell at or below the solidus
+        the upper clip is infinite. Segments that start sub-solidus use rtol <= 1e-9 and
         atol <= 1e-8 and end where a cell passes its solidus. Inside the stiff zone,
         or above the solidus and below the rate floor, the estimate uses the
         distance to the nearer boundary, at least 0.5 delta. The gradient core and
@@ -276,6 +288,9 @@ class EnergyConfig:
         1e-7 logs one rate-cap warning per solver. The accuracy of ``'rate'``
         against ``'fixed'`` is tabulated in the energy-equation docs and computed
         by ``tools/verification/run_phase_boundary_cap_accuracy.py``.
+    phase_boundary_max_step_yr : float
+        Upper bound in years for the rate estimate and for increases between events.
+        The default is 100 yr. Values from 100 to 10000 yr are valid.
     tidal_array : ndarray
         Tidal heating per unit mass [W/kg] at each layer.
     """
@@ -324,3 +339,7 @@ class EnergyConfig:
         validator=attrs.validators.optional(attrs.validators.in_(('fixed', 'rate'))),
     )
     tidal_array: npt.NDArray = attrs.Factory(lambda: np.array([0.0], dtype=float))
+    phase_boundary_max_step_yr: float = attrs.field(
+        default=PHASE_BOUNDARY_MAX_STEP_YR,
+        validator=lambda _inst, _attr, value: check_phase_boundary_max_step_yr(value),
+    )
