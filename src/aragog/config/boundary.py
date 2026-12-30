@@ -185,6 +185,27 @@ def check_atmosphere_reference(slope, temperature) -> None:
         raise ValueError('A positive open_surface_slope requires surface_temperature')
 
 
+def check_open_surface_range(value, open_part) -> None:
+    """Refuse an ``open_surface_range`` that is not None or a pair of finite numbers above 0,
+    the first below 1, or one without the open-part fields (``open_part`` false).
+
+    Raises
+    ------
+    ValueError
+        Naming the field and the value, or the missing fields.
+    """
+    if value is None:
+        return
+    pair = isinstance(value, (tuple, list)) and len(value) == 2
+    if not pair or not all(_is_real(v) and 0.0 < v < math.inf for v in value) or value[0] >= 1:
+        raise ValueError(
+            'open_surface_range must be 2 finite numbers > 0, the largest cooling (below 1) and '
+            f'warming relative to surface_temperature, got {value!r}'
+        )
+    if not open_part:
+        raise ValueError('open_surface_range needs the open-part fields')
+
+
 def check_lid_surface(
     outer_boundary_condition,
     lid_mush_base,
@@ -192,14 +213,17 @@ def check_lid_surface(
     cap,
     slope,
     open_part=(None, None, None, None),
+    surface_range=None,
 ) -> None:
     """Run the checks of the held lid surface (flux cap and flux slope) and of the open-part
-    fields (:func:`check_open_part`); the held surface is :func:`held_lid_surface`."""
+    fields (:func:`check_open_part`, :func:`check_open_surface_range`); the held surface is
+    :func:`held_lid_surface`."""
     T_held = held_lid_surface(outer_boundary_condition, lid_mush_base, surface_temperature)
     check_lid_surface_flux_cap(cap, outer_boundary_condition, lid_mush_base, T_held)
     check_lid_surface_flux_slope(slope, cap)
     check_open_part(open_part, outer_boundary_condition, lid_mush_base)
     check_atmosphere_reference(open_part[1], T_held)
+    check_open_surface_range(surface_range, open_part[0] is not None and T_held is not None)
 
 
 def check_subgrid_lid(
@@ -383,6 +407,11 @@ class BoundaryConfig:
         current lid flux and conductance from its profile. The exposed melt supplies
         ``(1 - w) G (max(T_node, T_b) - T_s)`` per total area at the common surface
         temperature. Without these fields its share is ``(1 - w)`` times the flux value.
+    open_surface_range : tuple of float or None
+        With the four fields: the largest cooling and warming of the surface in a call, relative
+        to ``surface_temperature`` [1]. The call ends early at the first of the two, because the
+        atmosphere flux is a straight line in the temperature only near its reference. None: no
+        limit.
     surface_temperature : float or None
         Reference temperature [K] for the atmosphere flux. A positive slope requires
         this temperature. Without the four fields a mush lid under a flux boundary
@@ -421,6 +450,7 @@ class BoundaryConfig:
     open_surface_slope: float | None = None
     open_skin_conductance: float | None = None
     open_lid_conductance: float | None = None
+    open_surface_range: tuple[float, float] | None = None
 
     def __attrs_post_init__(self) -> None:
         check_core_bc(self.core_bc, self.inner_boundary_condition, self.core_module_params)
@@ -433,6 +463,7 @@ class BoundaryConfig:
             self.lid_surface_flux_cap,
             self.lid_surface_flux_slope,
             open_part_of(self),
+            self.open_surface_range,
         )
         check_subgrid_lid(
             self.subgrid_lid,

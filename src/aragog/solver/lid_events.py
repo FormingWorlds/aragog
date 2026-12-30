@@ -11,25 +11,17 @@ from aragog.lid_balance import LidFluxError
 
 logger = logging.getLogger('fwl.' + __name__)
 MAX_LID_EVENTS = 32
-# Largest cooling and warming of the surface relative to that of the atmosphere column [1].
-LID_SURFACE_COOLING = 0.0125
-LID_SURFACE_WARMING = 0.006
 
 
-def surface_range_margin(temperature, reference):
-    """Return how far a surface lies inside the range of an atmosphere column.
-
-    Within the range, a straight line in the surface temperature gives the column flux to 0.05
-    W/m² or 5 percent, the larger of the two. The limits come from 2 columns of 60 percent
-    steam at 971 bar with the ground at 1552 K. There the line fails at 2.5 percent below and
-    at 1.25 percent above.
+def surface_range_margin(temperature, reference, limits):
+    """Return how far a surface lies inside its range around the atmosphere column.
 
     Parameters
     ----------
-    temperature : float
-        Surface temperature [K].
-    reference : float
-        Surface temperature of the column [K].
+    temperature, reference : float
+        Surface temperature and that of the column [K].
+    limits : tuple of float
+        Largest cooling and warming relative to ``reference`` [1].
 
     Returns
     -------
@@ -37,7 +29,7 @@ def surface_range_margin(temperature, reference):
         Distance to the nearer limit relative to ``reference`` [1], negative outside the range.
     """
     change = (temperature - reference) / reference
-    return min(LID_SURFACE_COOLING + change, LID_SURFACE_WARMING - change)
+    return min(limits[0] + change, limits[1] - change)
 
 
 class LidEvents:
@@ -55,7 +47,7 @@ class LidEvents:
         self.s = solver
         self.scales = scales
         self.events = []
-        self.reference = solver._lid_held_surface()
+        self.reference, self.limits = solver._lid_surface_range()
         check_surface_temperature(self.reference)
         self.stopped = False
 
@@ -79,12 +71,12 @@ class LidEvents:
 
     def temperature_margin(self):
         """Return the distance of the surface from the range of its column [1]."""
-        if self.reference is None:
+        if self.limits is None:
             return np.inf
         temperature = float(self.s._lid_last.surf.T_s)
         if not 0.0 < temperature < np.inf:
             raise ValueError('The lid needs a finite positive surface temperature')
-        return surface_range_margin(temperature, self.reference)
+        return surface_range_margin(temperature, self.reference, self.limits)
 
     def __call__(self, t, y):
         """Stop at the first zero of the cover or temperature margin."""

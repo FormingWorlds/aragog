@@ -3207,6 +3207,12 @@ class EntropySolver:
         bc = self.evaluator.boundary_conditions._settings
         return held_lid_surface(self._outer_bc_kind, self._lid_mush, bc.surface_temperature)
 
+    def _lid_surface_range(self) -> tuple:
+        """Reference surface temperature [K] of the atmosphere flux, and the largest cooling and
+        warming from it in a call [1] or None."""
+        bc = self.evaluator.boundary_conditions._settings
+        return self._lid_held_surface(), bc.open_surface_range
+
     def _lid_open_part(self) -> tuple | None:
         """The open-part fields ``(L, F', G, G_l)`` as floats [W/m^2, W/m^2/K x 3], or None
         when they are unset (the open part then carries ``(1 - w)`` times the flux value)."""
@@ -6470,6 +6476,7 @@ class EntropySolver:
             bc_s.lid_surface_flux_cap,
             bc_s.lid_surface_flux_slope,
             open_part_of(bc_s),
+            bc_s.open_surface_range,
         )
         check_surface_temperature(bc_s.surface_temperature)
         self._lid_T_m0 = None

@@ -182,6 +182,7 @@ class _BoundaryConditionsParameters:
     open_surface_slope: float | None = None
     open_skin_conductance: float | None = None
     open_lid_conductance: float | None = None
+    open_surface_range: tuple[float, float] | None = None  # cooling and warming [1]
 
     @property
     def lid_surface_temperature(self) -> float | None:
@@ -231,6 +232,7 @@ class _BoundaryConditionsParameters:
             self.lid_surface_flux_cap,
             self.lid_surface_flux_slope,
             open_part_of(self),
+            self.open_surface_range,
         )
         check_subgrid_lid(
             self.subgrid_lid,
