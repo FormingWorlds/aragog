@@ -34,12 +34,13 @@ jobs:
     # EPYC 7763, 69-96 on the others), which runs in 2 halves. 150 min leaves headroom for JAX warmup and conda caches.
     timeout-minutes: 150
     env:
-      # The 3 longest core solves run alone on their own runner: beside the JAX lid tests the
+      # The long core solves run on a separate runner: beside the JAX lid tests the
       # same solve takes 2.3 times its wall time on 4 vCPUs.
       CORE_SOLVES: >-
         tests/test_entropy_solver_core_module_smoke.py::test_a_stratified_default_start_keeps_the_core_and_closes_its_heat
         tests/test_entropy_solver_core_module_smoke.py::test_a_core_heated_from_above_warms_its_top_and_closes_its_heat
         tests/test_entropy_solver_core_module_smoke.py::test_a_resume_restarts_the_shell_where_the_previous_solve_ended
+        tests/test_core_warming_solver.py::test_an_inner_core_melts_out_in_the_solver[1e-08]
       # The alloy ledger tests run in 2 jobs with 3 workers each: core-alloy-ledger runs the first file
       # without the onset tests, core-alloy-slow the second file and the 2 onset tests of CORE_ALLOY_ONSET
       # (their times on EPYC 7763 are in docs/Explanations/testing.md).
