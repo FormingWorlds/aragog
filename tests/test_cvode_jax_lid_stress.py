@@ -3,9 +3,10 @@
 Module under test: ``aragog.solver.cvode_jax``. The lid stress law couples every rate to the whole
 profile, but only through the numbers of ``aragog.rheology_lid.LID_SHARED``. Invariants: the
 callback of the factory writes the derivative of the same nondimensional rates and never runs the
-dense program; a missing number gives the dense matrix in the same call and after it, with 1
-warning. The reference is forward differentiation by each state (``jax.jacfwd``): for some profiles
-the round-off of ``jax.jacrev`` in the rate of the top cell is above 1e-9 of the row maximum.
+dense program; a missing number or a distant term gives the dense matrix in the same call and after
+it, with 1 warning. The reference is forward differentiation by each state (``jax.jacfwd``): for
+some profiles the round-off of ``jax.jacrev`` in the rate of the top cell is above 1e-9 of the row
+maximum.
 """
 
 from __future__ import annotations
@@ -29,7 +30,7 @@ from aragog.rheology import SolidRheologyParams  # noqa: E402
 from aragog.rheology_lid import LID_SHARED  # noqa: E402
 from aragog.solver import cvode_jax as cj  # noqa: E402
 from tests.conftest import entropy_eos_jax, make_mesh, needs_eos  # noqa: E402
-from tests.test_cvode_jax_cache import _make_bc  # noqa: E402
+from tests.test_cvode_jax_cache import _make_bc, _make_radio_tuple  # noqa: E402
 from tests.test_cvode_jax_local import (  # noqa: E402
     S_REF,
     SINKING,
@@ -45,6 +46,8 @@ pytestmark = [pytest.mark.integration, pytest.mark.timeout(900), needs_eos]
 
 MODE = 'core_module'
 TOL = 1e-9  # of the largest entry of the row
+# Rate and distant state of the planted term. The first direction of the check has 0.77 at FAR.
+ROW, FAR = 2, 6
 Factory = namedtuple('Factory', 'rhs jac info full')
 # A lid that yields at the stresses of the 'yielding' profile, 1 kPa plus 1e-7 of the pressure.
 WEAK = SolidRheologyParams(enabled=True, yield_stress_c=1e3, yield_stress_mu=1e-7)
@@ -160,6 +163,23 @@ def test_other_surface_laws_keep_the_grouped_jacobian(law):
         assert _error(jac, info, full, y) <= TOL, name
 
 
+def test_internal_heating_keeps_the_full_jacobian():
+    """With tides and radionuclides of about 1e-11 W/kg each, the size of the radiogenic heating of
+    a rocky mantle, the grouped matrix is the full one. Each source alone makes more than 1 % of
+    some row of the yielding mantle, and the fluxes stay visible beside them."""
+    production, *rest = _make_radio_tuple()  # 5e-8 W/kg
+    params, tides = PhaseParams(**SETTINGS['weak lid']), 1e-11
+    radio = (2e-4 * production, *rest)
+    rhs, jac, info = _build(MODE, params, heat=tides, radio=radio)
+    full = _dense(MODE, rhs, radio=True, derivative=jax.jacfwd)
+    for name, y in _lid_states().items():
+        assert _error(jac, info, full, y) <= TOL, name
+    y = _lid_states()['yielding']
+    for heat, source in ((0.0, radio), (tides, (0.0 * production, *rest))):
+        without = _call(_build(MODE, params, heat=heat, radio=source)[1], y)
+        assert _row_error(without, full(y)).max() > 0.01, heat
+
+
 def test_each_shared_number_moves_the_rates_of_the_yielding_state():
     """Without the part of any 1 number, some row of the full matrix misses more than 1 % of its
     largest entry, so the comparisons on this state see each number."""
@@ -224,43 +244,6 @@ def test_lid_stress_jacobian_against_the_full_derivative(validation_plot):
     assert_figure_legend_below(figure())
 
 
-@pytest.fixture
-def without_one_number(monkeypatch):
-    """Drop the derivative of 1 shared number by the state from the grouped matrix, not from the
-    full rates of the check. The whole part of the nondimensional time is its place in
-    ``LID_SHARED``, so 1 compiled program serves each number, and time 7 drops none."""
-    rates = cj._eval_core
-
-    def changed(mode, radio, t, y, data, consts, *lid_shift):
-        out = rates(mode, radio, t, y, data, consts, *lid_shift)
-        if not lid_shift:
-            return out
-        dropped = jnp.arange(len(LID_SHARED)) == jnp.floor(t)
-        return out[0], jnp.where(dropped, jax.lax.stop_gradient(out[1]), out[1])
-
-    monkeypatch.setattr(cj, '_eval_core', changed)
-    cj.clear_jit_cache()
-    yield
-    cj.clear_jit_cache()
-
-
-def test_a_missing_number_gives_the_dense_jacobian_once_and_for_all(without_one_number, caplog):
-    """The check finds each missing number: the same call and the next one return the dense matrix,
-    with 1 warning, and the grouped program does not run again. With all numbers it stays on."""
-    y = _lid_states()['yielding']
-    reference, J = _factory().full(y), np.empty((y.size, y.size))
-    for k, name in enumerate([*LID_SHARED, 'none']):
-        _, jac, info = _build(MODE, PhaseParams(**SETTINGS['weak lid']))
-        caplog.clear()
-        with caplog.at_level(logging.WARNING, logger='fwl.aragog'):
-            for _ in range(2):
-                assert jac(k + 0.5, y, None, J) == 0
-                assert _row_error(J, reference).max() <= TOL, name
-        warnings = sum('dense Jacobian' in r.getMessage() for r in caplog.records)
-        programs = ['jac', 'jac'] if name == 'none' else ['jac', 'dense_jac', 'dense_jac']
-        assert (info['programs'], warnings) == (programs, int(name != 'none')), name
-
-
 def test_a_state_that_is_not_finite_keeps_the_grouped_form(caplog):
     """A NaN entropy gives the matrix of the dense form, with NaN, for this call and no warning. The
     next finite state gets the grouped form again."""
@@ -290,3 +273,51 @@ def test_any_profile_passes_the_check(melt, slope, core):
     f = np.array(melt) + 1e-3 * np.sqrt(np.arange(1, 11))
     y = np.array([*_column(f), slope, core]) / _state_scale(MODE, 10)
     assert _error(*_factory()[1:], y) <= TOL
+
+
+@pytest.fixture
+def plant(monkeypatch):
+    """Return ``plant(sizes)``, which puts 1 fault in each program traced after it. The whole part k
+    of the nondimensional time selects the fault, so 1 compiled program serves all of them. The
+    grouped matrix loses the derivative of number k of ``LID_SHARED`` by the state, none from k = 7
+    on, and the full rates of the check gain ``sizes[k]`` times the state ``FAR`` in rate ``ROW``."""
+    rates = cj._eval_core
+
+    def plant(sizes):
+        def changed(mode, radio, t, y, data, consts, *lid_shift):
+            out = rates(mode, radio, t, y, data, consts, *lid_shift)
+            k = jnp.floor(t).astype(int)
+            if not lid_shift:
+                return out.at[ROW].add(jnp.asarray(sizes)[k] * y[FAR])
+            dropped = jnp.arange(len(LID_SHARED)) == k
+            return out[0], jnp.where(dropped, jax.lax.stop_gradient(out[1]), out[1])
+
+        monkeypatch.setattr(cj, '_eval_core', changed)
+        cj.clear_jit_cache()
+
+    yield plant
+    cj.clear_jit_cache()
+
+
+def test_a_missing_dependence_gives_the_dense_jacobian_once_and_for_all(plant, caplog):
+    """The check finds each missing number, and a distant term of 1e-5 of the largest entry of its
+    row: the same call and the next one return the dense matrix, with 1 warning, and the grouped
+    program does not run again. With no fault or a distant term of 1e-7 it stays on."""
+    y = _lid_states()['yielding']
+    reference, J = _factory().full(y), np.empty((y.size, y.size))
+    cases = {**dict.fromkeys(LID_SHARED, (0.0, True)), 'no fault': (0.0, False)}
+    cases |= {'distant 1e-5': (1e-5, True), 'distant 1e-7': (1e-7, False)}
+    sizes = [share * np.abs(reference[ROW]).max() for share, _ in cases.values()]
+    plant(sizes)
+    for k, (name, (_, found)) in enumerate(cases.items()):
+        _, jac, info = _build(MODE, PhaseParams(**SETTINGS['weak lid']))
+        expected = reference.copy()
+        expected[ROW, FAR] += found * sizes[k]
+        caplog.clear()
+        with caplog.at_level(logging.WARNING, logger='fwl.aragog'):
+            for _ in range(2):
+                assert jac(k + 0.5, y, None, J) == 0
+                assert _row_error(J, expected).max() <= TOL, name
+        warnings = sum('dense Jacobian' in r.getMessage() for r in caplog.records)
+        programs = ['jac', 'dense_jac', 'dense_jac'] if found else ['jac', 'jac']
+        assert (info['programs'], warnings) == (programs, int(found)), name

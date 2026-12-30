@@ -464,8 +464,13 @@ def test_nonlocal_factory_selects_dense_before_the_first_call(case, caplog):
             core_module_q_radio=args[7],
         )
     else:
-        creep = SolidRheologyParams(enabled=True, stress_closure_mode='lid')
-        _, jac, info = _build('energy_balance', PhaseParams(rheology=creep))
+        creep, fixed = (
+            PhaseParams(rheology=SolidRheologyParams(enabled=True, lid_base_mode=base))
+            for base in ('rheological', 'fixed')
+        )
+        for mode, params in (('quasi_steady', creep), ('core_module', fixed)):
+            assert not _build(mode, params)[2]['local_jac'], mode
+        _, jac, info = _build('energy_balance', creep)
         y = _states('energy_balance')['solid']
     assert not info['local_jac']
     before = cj._TRACE_COUNTERS['jac']
