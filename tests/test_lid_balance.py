@@ -708,7 +708,8 @@ def test_structure_update_reports_a_change_of_the_flux_alone(column, monkeypatch
 @pytest.mark.parametrize('refused', ['old structure', 'new structure'])
 def test_structure_update_warns_where_the_lid_has_no_surface(column, caplog, refused):
     """A lid with more heat than every profile on one of the 2 structures has no surface there:
-    the report is NaN with 1 warning, not 0, and the next call refuses the same start."""
+    the report is NaN, not 0, with 1 warning for each such structure, and the next call refuses the
+    same start."""
     s = _solved(column)
     caplog.set_level('INFO', logger='fwl.aragog')
     if refused == 'old structure':
@@ -717,9 +718,9 @@ def test_structure_update_warns_where_the_lid_has_no_surface(column, caplog, ref
     s._solution.y[-1, -1] = 1.0e13
     s._report_lid_move(now)
     assert np.isnan(s.lid_structure_change).all()
-    (line,) = [r for r in caplog.records if 'sub-grid lid: no surface at' in r.getMessage()]
-    assert line.levelname == 'WARNING'
-    assert f'{s._P_stag_flat[-1]:.6g} Pa' in line.getMessage()
+    lines = [r for r in caplog.records if 'sub-grid lid: no surface at' in r.getMessage()]
+    assert [r.levelname for r in lines] == ['WARNING'] * (1 + (refused == 'old structure'))
+    assert f'{s._P_stag_flat[-1]:.6g} Pa' in lines[-1].getMessage()
     s.set_initial_entropy(s._solution.y[: s._n_stag, -1])
     with pytest.raises(LidFluxError, match='misses the stored heat'):
         s.solve()

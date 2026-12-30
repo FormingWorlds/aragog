@@ -6,6 +6,8 @@ import logging
 
 import numpy as np
 
+from aragog.lid_balance import LidFluxError
+
 logger = logging.getLogger('fwl.' + __name__)
 MAX_LID_EVENTS = 32
 
@@ -36,7 +38,7 @@ class LidEvents:
         """Select a stable branch from the initial cover before building the Jacobian."""
         initial = self.surface(t, y)
         if not initial.margin > 0.0:
-            raise ValueError('No stable lid cover at the start of the call')
+            raise LidFluxError('No stable lid cover at the start of the call')
         logger.info('Lid cover at the call start %.4f, saved %.4f', initial.w, self.s._lid_seed)
         self.s._lid_side = int(initial.side)
 
@@ -52,7 +54,7 @@ class LidEvents:
         self.s._lid_side *= -1
         new = self.surface(t, y)
         if not new.margin > 0.0:
-            raise ValueError('No stable lid cover remains at the surface transition')
+            raise LidFluxError('No stable lid cover remains at the surface transition')
         self.events.append((float(t * self.scales.t_ref), float(old.w), float(new.w)))
 
     def advance(self, run, start, y, end, nodes, refresh=None):
@@ -98,7 +100,7 @@ class LidEvents:
         if res.status >= 0:
             final = self.surface(res.t[-1], res.y[:, -1])
             if not final.margin >= 0.0:
-                raise ValueError('The final lid cover lies beyond a fold')
+                raise LidFluxError('The final lid cover lies beyond a fold')
             res.lid_cover = float(final.w)
         return res
 

@@ -279,9 +279,17 @@ _LID_OUTPUT_FIELDS = (
     ('lid_handover_time', 'yr', 'Time of the hand-over of the sub-grid lid to the mesh'),
     ('lid_remnant_nodes', '1', 'Accepted states of the call with a cold lid remnant'),
     ('lid_remnant_time', 'yr', 'Time of the call with a cold lid remnant'),
-    ('lid_remnant_heat', 'J m-2', 'Largest heat of a cold lid remnant outside its profile'),
+    (
+        'lid_remnant_heat',
+        'J m-2',
+        'Largest heat outside its profile of the cold lid remnant at the end',
+    ),
     ('lid_lost', '1', 'Lids that the call lost to a cold remnant'),
-    ('lid_lost_heat', 'J m-2', 'Sum of the largest heat outside its profile of each lost lid'),
+    (
+        'lid_lost_heat',
+        'J m-2',
+        'Heat outside the profiles that the cold lid remnants gained in the call',
+    ),
 )
 
 
@@ -1533,11 +1541,11 @@ class SolverOutput:
     # Largest lid weight [-] over the accepted states of the call; NaN with the lid off.
     lid_weight_max: float = float('nan')
     # Accepted states of the call whose lid is a remnant outside the family of heat profiles: their
-    # number, their time [yr] and the largest heat outside the profile [J/m^2].
+    # number, their time [yr] and the largest heat so far of the remnant at the end [J/m^2].
     lid_remnant_nodes: int = 0
     lid_remnant_time: float = 0.0
     lid_remnant_heat: float = 0.0
-    # Lids that the call lost to such a remnant and the sum of their largest heats [J/m^2].
+    # Lids that the call lost to such a remnant and the heat that the remnants gained [J/m^2].
     lid_lost: int = 0
     lid_lost_heat: float = 0.0
     # CMB energy of the call into the core, the negative part of the linear F_cmb A_cmb [J], <= 0.
@@ -1927,6 +1935,19 @@ def _real_or_none(value) -> float | None:
         return float(value) if _is_real(value) else None
     except OverflowError:
         return None
+
+
+def _top_cell(cell) -> tuple[float, float]:
+    """Density [kg/m^3] and surface area [m^2] of a top cell as floats above 0."""
+    try:
+        rho, area = (_real_or_none(v) or 0.0 for v in cell)
+    except (TypeError, ValueError):
+        rho = area = 0.0
+    if not (0.0 < rho < math.inf and 0.0 < area < math.inf):
+        raise ValueError(
+            f'set_initial_lid needs a density and area of the top cell above 0, got {cell}'
+        )
+    return rho, area
 
 
 def _lid_slots(solver) -> int:
@@ -3669,6 +3690,7 @@ class EntropySolver:
         *,
         cover: float | None = None,
         cell: tuple[float, float] | None = None,
+        remnant: float = 0.0,
     ) -> None:
         """Set the initial lid thickness [m] and energy [J/m^2] (a resume).
 
@@ -3689,25 +3711,32 @@ class EntropySolver:
         ``lid_handover_time`` of the output, NaN if not known. A live lid has no hand-over time
         and clears the stored one. A 0-d real value (a scalar read from a NetCDF file) counts as
         a number. The dimensionless cover in [0, 1] selects the stable branch of the
-        surface balance at a restart, and tells if a cold remnant at the start is new
-        (``RemnantLedger``). Without it a live lid counts as closed. A handed-over lid takes zero
-        cover, a cleared one leaves that of the start state. ``cell`` is the density [kg/m^3] and
-        the surface area [m^2] of the top cell that a stored lid belongs to. On a present top cell
-        that differs by more than round-off (1e-9) the lid keeps its total mass and heat, as in a
-        ``reset``; before ``initialize`` the cell waits for the setup.
+        surface balance at a restart. Without it a live lid counts as closed. A handed-over lid
+        takes zero cover, a cleared one leaves that of the start state. ``cell`` is the density
+        [kg/m^3] and the surface area [m^2] of the top cell that a stored lid belongs to. On a
+        present top cell that differs by more than round-off (1e-9) the lid keeps its total mass
+        and heat, as in a ``reset``; before ``initialize`` the cell waits for the setup.
+        ``remnant`` is the ``lid_remnant_heat`` [J/m^2] of the call that gave the lid: a cold
+        remnant at the start then goes on, and with 0 it is a lid that is lost now
+        (``RemnantLedger``).
 
         Raises
         ------
         ValueError
             For a time that is neither NaN nor finite and >= 0, a time with a live or cleared
-            lid, an invalid cover, a ``cell`` that is not finite and above 0, or a lid other
-            than ``(0, 0)`` that is not finite with ``delta`` of at least ``LID_DELTA_FLOOR``,
-            less the slack ``_LID_CAP_SLACK``: an output at the floor can lie below it.
+            lid, an invalid cover, a ``cell`` that is not finite and above 0, a ``remnant`` that
+            is not finite and >= 0, or a lid other than ``(0, 0)`` that is not finite with
+            ``delta`` of at least half of ``LID_DELTA_FLOOR``: the error test of a call can
+            leave a lid at the floor below it (:meth:`_lid_lo_bound`).
         """
         time_yr, delta_m, E = (_real_or_none(v) for v in (handover_time, delta, E_lid))
         weight = float(bool(delta_m)) if cover is None else _real_or_none(cover)
         if weight is None or not 0.0 <= weight <= 1.0 or (not delta_m and weight):
             raise ValueError(f'Invalid initial lid cover {cover!r}')
+        held = _real_or_none(remnant)
+        if held is None or not 0.0 <= held < math.inf:
+            raise ValueError(f'set_initial_lid needs a remnant heat >= 0, got {remnant!r}')
+        cell = None if cell is None else _top_cell(cell)
         known = time_yr is not None and not math.isnan(time_yr)
         if time_yr is None or (known and not 0.0 <= time_yr < math.inf):
             raise ValueError(
@@ -3723,23 +3752,17 @@ class EntropySolver:
             )
         if delta_m is None or E is None:
             raise ValueError(f'set_initial_lid needs numbers, got {delta!r}, {E_lid!r}')
-        floor = _lid.LID_DELTA_FLOOR * (1.0 - _LID_CAP_SLACK)
+        floor = 0.5 * _lid.LID_DELTA_FLOOR
         if delta_m == 0.0 and E == 0.0:  # a lid handed over to the mesh
             self._lid_init = (0.0, 0.0)
         elif not floor <= delta_m < math.inf or not math.isfinite(E):
             raise ValueError(
-                f'set_initial_lid needs a finite delta > 0, at least {_lid.LID_DELTA_FLOOR:g} m, '
+                f'set_initial_lid needs a finite delta > 0, at least {floor:g} m, '
                 f'and a finite E_lid, got {delta}, {E_lid}'
             )
         elif known:
             raise ValueError(
                 'set_initial_lid takes a hand-over time only for a handed-over lid'
-            )
-        elif cell is not None and not (
-            len(cell) == 2 and all(0.0 < (_real_or_none(v) or 0.0) < math.inf for v in cell)
-        ):
-            raise ValueError(
-                f'set_initial_lid needs a density and area of the top cell above 0, got {cell}'
             )
         else:
             self._lid_init = (delta_m, E)
@@ -3754,7 +3777,7 @@ class EntropySolver:
                     delta_m,
                     self._lid_init[0],
                 )
-        self._lid_start_cover = weight
+        self._lid_start_cover, self._lid_start_remnant = weight, held
         self._lid_handover_time = self._lid_start_handover_time = time_yr
         s0 = getattr(self, '_S0', None)
         if self._n_lid and s0 is not None and s0.size == self._n_core_state() + 2:
@@ -3803,10 +3826,10 @@ class EntropySolver:
 
     def _lid_surface_state(self) -> npt.NDArray | None:
         """Pressure of the top cell [Pa], surface temperature [K] and surface flux [W/m^2] on the
-        present structure, None without a live lid and NaN where the state or the lid is refused.
-        The state is the start of the next call: the end of the previous solution, or the start
-        state without one or after a failed call, with a set lid before both. The held branch,
-        the cached mesh of the entropy move and the reference of the open part stay."""
+        present structure, None without a live lid and NaN where the next call refuses the state.
+        The state is the end of the previous solution, or the start state without one or after a
+        failed call, with a set lid before both; an entropy set after a solution is not read. The
+        held branch, the cached mesh of the entropy move and the reference of the open part stay."""
         if not _lid_slots(self):
             return None
         prev, lid = getattr(self, '_solution', None), getattr(self, '_lid_init', None)
@@ -3827,12 +3850,15 @@ class EntropySolver:
         try:
             y, n = np.r_[y[:-2], lid], self._n_stag
             y[:n] = self._remap_entropy_to_current_mesh(y[:n])
-            self._dSdt_single(t, self._lid_fit_start(t, y))
+            self._check_lid_start(float(y[n - 1]), y[-2:])
+            y = self._lid_fit_start(t, y)
+            self._dSdt_single(t, y)
             last = self._lid_last
             if last.surface is not None and not last.surface.margin > 0.0:
-                raise ValueError('No stable lid cover at the start of the call')
+                raise _balance.LidFluxError('No stable lid cover at the start of the call')
             _balance.check_flux(last, self._outer_bc_value)
-            _balance.check_heat(last, self._lid_hv)
+            outside = _balance.check_heat(last, self._lid_hv)
+            RemnantLedger(self).add(np.array([t]), y[:, None], np.array([outside]), [cover])
         except (ValueError, RuntimeError) as error:  # the next call refuses this start
             logger.warning(
                 'sub-grid lid: no surface at a top cell pressure of %.6g Pa: %s',
@@ -3859,11 +3885,10 @@ class EntropySolver:
             :meth:`_lid_surface_state` on the old structure.
         """
         self.lid_structure_change = (0.0, 0.0)
-        refused = before is not None and np.isnan(before[0])
-        after = before if before is None or refused else self._lid_surface_state()
+        after = None if before is None else self._lid_surface_state()
         if after is None or np.array_equal(after, before):
             return
-        if np.isnan(after[0]):
+        if np.isnan(before[0] + after[0]):
             self.lid_structure_change = (float('nan'), float('nan'))
             return
         (P_old, T_old, F_old), (P_new, T_new, F_new) = before, after
@@ -3902,9 +3927,9 @@ class EntropySolver:
         start = self._lid_start(S_top, S_cells)
         if getattr(self, '_lid_init', None) is None:
             carried = start[0] and self._previous_lid() is not None
-            self._lid_start_cover = (
-                getattr(self._solution, 'lid_cover', 1.0) if carried else 0.0
-            )
+            prev = self._solution if carried else None
+            self._lid_start_cover = getattr(prev, 'lid_cover', float(bool(carried)))
+            self._lid_start_remnant = getattr(prev, 'lid_remnant_heat', 0.0)
         if start[0] != 0.0:
             self._lid_handover_time = float('nan')
         self._lid_start_handover_time = getattr(self, '_lid_handover_time', float('nan'))
@@ -7338,10 +7363,8 @@ class EntropySolver:
         sol.lid_weight_max = math.nan  # the energy replay sets it with a lid
         if self.stop_early:
             sol.energy_integrals = dict.fromkeys(_ZERO_ENERGY_INTEGRALS, math.nan)
-            if self._n_lid:  # the last state that CVODE handed over, else the call start
-                sol.lid_cover = float(
-                    self._lid_seed if stream is None else stream.quad.remnant.cover
-                )
+            if self._n_lid:
+                sol.lid_cover = self._cover_of_failed_call(sol)
             for check, exc in () if stream is None else stored_errors(stream):
                 logger.warning(  # a stored error is raised only for a call that CVODE ends
                     'EntropySolver: %s of the failed call (status %d) stored %s: %s',
@@ -7642,12 +7665,12 @@ class EntropySolver:
         """Check the lid of the only state of a call of length 0 and book a cold remnant."""
         t, y = np.asarray(sol.t[-1:], dtype=float), np.asarray(sol.y, dtype=float)[:, -1:]
         self._dSdt_single(t[0], y[:, 0])
-        ledger, sol.lid_weight_max = RemnantLedger(self), 0.0
+        ledger, outside = RemnantLedger(self), 0.0
         if self._lid_active:
             lo = min(self._lid_delta_lo, float(y[-2, 0]))
             outside = self._check_lid_step(lo, 0, float(t[0]))
-            sol.lid_weight_max = self._lid_weight_now()
-            ledger.add(t, y, np.array([outside]), np.array([sol.lid_weight_max]))
+        sol.lid_weight_max = self._lid_weight_now()
+        ledger.add(t, y, np.array([outside]), [sol.lid_weight_max])
         ledger.report(sol, t[0], 0.0)
 
     def _check_cmb_ledger(
@@ -7784,6 +7807,20 @@ class EntropySolver:
         if not (self._n_lid and self._lid_active):
             return 0.0
         return float(self._lid_last.rates.w)
+
+    def _cover_of_failed_call(self, sol) -> float:
+        """Lid cover of the last state that a failed call keeps, on the side of the last fold
+        before it, or the cover of the call start where that state has no surface."""
+        t, held = float(sol.t[-1]), (self._lid_side, self._lid_seed)
+        after = [new for age, _, new in getattr(sol, 'lid_events', ()) if age <= t]
+        self._lid_side, self._lid_seed = 0, after[-1] if after else self._lid_seed
+        try:
+            self._dSdt_single(t, sol.y[:, -1])
+            return self._lid_weight_now()
+        except (ValueError, RuntimeError):
+            return held[1]
+        finally:
+            self._lid_side, self._lid_seed = held
 
     def _lid_weights_of(self, t_pts: npt.NDArray, y_pts: npt.NDArray) -> npt.NDArray:
         """Lid weight at each quadrature node, from the JAX batch callable when the factory

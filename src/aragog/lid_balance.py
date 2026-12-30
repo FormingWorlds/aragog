@@ -18,7 +18,7 @@ REMNANT_COVER = 1.0e-3
 
 
 class LidFluxError(RuntimeError):
-    """An accepted state violates the surface heat balance."""
+    """An accepted state violates the surface heat balance, or it has no stable lid cover."""
 
 
 class SurfaceLaw(NamedTuple):

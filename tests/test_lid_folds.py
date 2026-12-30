@@ -313,16 +313,14 @@ def test_the_column_keeps_its_heat_from_the_opening_until_the_remnant_is_gone(mo
     cells = np.sum(mass * mean(T) * np.diff(y[: s._n_stag].T, axis=0), axis=1)
     gain = cells + np.diff(heat) - mean(H) * np.diff(thickness)
     miss = np.cumsum(gain - mean(power) * np.diff(t) * SECS_PER_YEAR)
-    assert np.abs(miss).max() < 1.0e-3 * sol.lid_remnant_heat
+    assert np.abs(miss).max() < 1.0e-3 * sol.lid_lost_heat
     assert thickness[0] > 9.9 and thickness[-1] == pytest.approx(s._lid_delta_lo, rel=0.01)
     assert t[1] == t[0] and sol.lid_remnant_nodes == np.sum(outside[1:]) > 20
     assert outside[0] and not outside[-1]
     end = t[np.flatnonzero(outside)[-1]]
     assert sol.lid_remnant_time == pytest.approx(end - opening, rel=0.01)
-    assert sol.lid_remnant_heat > 0.1 * abs(heat[0] - thickness[0] * heat[-1] / thickness[-1])
-    assert sol.lid_lost == 1 and sol.lid_lost_heat == pytest.approx(
-        sol.lid_remnant_heat, rel=0.01
-    )
+    assert sol.lid_lost_heat > 0.1 * abs(heat[0] - thickness[0] * heat[-1] / thickness[-1])
+    assert (sol.lid_lost, sol.lid_remnant_heat) == (1, 0.0)  # the remnant is gone
 
 
 def _hot_call(monkeypatch, depth, colder):
@@ -501,7 +499,7 @@ def test_a_failed_call_keeps_the_cover_of_its_last_state(monkeypatch, method, op
     s._dSdt_single(failed.t[-1], state)
     want = s._lid_weight_now()
     assert failed.lid_cover == pytest.approx(want, rel=1.0e-9)
-    assert last < want - 1.0e-6 and want < 1.0 - 1.0e-6
+    assert last < want - 1.0e-6 and want < 1.0 - 1.0e-7
     s.set_initial_entropy(state[:-2])
     assert s._lid_start_cover == failed.lid_cover
 

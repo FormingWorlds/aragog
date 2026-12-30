@@ -209,14 +209,16 @@ The solver accepts such a remnant up to a cover of 0.001. There it has about 6 �
 
 ### A thick crust that is lost
 
-A thick lid must not disappear as a remnant, whatever its cover was before. The solver compares $q$ \[J/m²\], the largest heat of the remnant that lies outside every profile until the remnant is gone, with the heat capacity of the top cell:
+A thick lid must not disappear as a remnant, whatever its cover was before. At every accepted state the solver compares $q$ \[J/m²\], the heat of the remnant that lies outside every profile, with the heat capacity of the top cell:
 
 $$\Delta T = \frac{q\,A}{m_\mathrm{top}\,c_P},$$
 
-with $A$ \[m²\] the surface area, $m_\mathrm{top}$ \[kg\] the mass of the top cell and $c_P$ \[J/kg/K\] its heat capacity without the heat of melting.
+with $A$ \[m²\] the surface area, $m_\mathrm{top}$ \[kg\] the mass of the top cell and $c_P$ \[J/kg/K\] its heat capacity without the heat of melting. This heat capacity falls as the cell freezes, so $\Delta T$ can rise while $q$ falls.
 
 - Above 5 K the call stops with a `LostLidError`, and the solver keeps the state from before the call, with its lid.
-- Up to 5 K the call goes on. The solver counts the lost lid in `lid_lost`, adds its largest heat to `lid_lost_heat` and writes its age and the cover before it to the log. A remnant that goes on in the next call is not counted again.
+- Up to 5 K the call goes on. The solver counts the lost lid in `lid_lost` and writes its age and the cover before it to the log. `lid_lost_heat` adds what each remnant gains above its largest $q$ so far.
+
+A remnant can live longer than a call. `lid_remnant_heat` gives its largest $q$ so far, and the next call goes on from this value: the remnant is not counted again and adds only what it gains. The sums over a run are then the same for any number of calls. A restart passes the value with `set_initial_lid(..., remnant=...)`. Without it the remnant counts as a new one, so the sum can only be too large.
 
 In a top cell of 89 km, a lid of 4 m whose surface is 200 K colder than its base gives 0.004 K. A lid of 10 km that is 300 K colder gives 17 K. A thinner cell gives a larger change in proportion.
 
@@ -314,11 +316,11 @@ The settings of the lid, with their defaults and the values the solver refuses, 
 
 ## Restarting a run
 
-A run resumes by passing its lid to the new solver. For a live lid, call `set_initial_lid(out.lid_delta, out.lid_E, cover=out.lid_weight)`, with `out` the output of the run before. Call it before `set_initial_entropy`. Without this call a new solver starts the phantom lid, so a run that resumes must pass its lid on. The thickness and the energy are the last 2 entries of the solver state.
+A run resumes by passing its lid to the new solver. For a live lid, call `set_initial_lid(out.lid_delta, out.lid_E, cover=out.lid_weight, remnant=out.lid_remnant_heat)`, with `out` the output of the run before. Call it before `set_initial_entropy`. Without this call a new solver starts the phantom lid, so a run that resumes must pass its lid on. The thickness and the energy are the last 2 entries of the solver state.
 
 With `lid_mush_base` this order matters. A new lid does not grow over a solid cell, so a new solver refuses a top cell below $S_\mathrm{sol} + 1$ J/kg/K with a `ValueError` when no lid is set yet. This is the usual state of the top cell below a thick lid. Without `lid_mush_base` the order does not matter.
 
-The cover has 2 uses with the [open part of the surface](#the-open-part-within-a-call). Where 2 stable covers hold the heat of the lid, the solver takes the one nearest to the cover that you pass. The cover also tells whether a [cold remnant](#a-cold-remnant) at the start is new: up to 0.001 it goes on from the run before, and above that it counts as [a lost lid](#a-thick-crust-that-is-lost). A live lid passed without a cover counts as closed.
+The cover and the remnant heat matter with the [open part of the surface](#the-open-part-within-a-call). Where 2 stable covers hold the heat of the lid, the solver takes the one nearest to the cover that you pass. A live lid passed without a cover counts as closed. With a remnant heat above 0, a [cold remnant](#a-cold-remnant) at the start goes on from the run before. Without it, the remnant counts as [a lost lid](#a-thick-crust-that-is-lost).
 
 A lid thinner than 10⁻⁵ m is refused, except the pair `(0.0, 0.0)` of a lid that has handed over (below). If the new top cell has another density or surface area than the cell that the lid was stored for, pass the old values as `cell=(density, area)`, in kg/m³ and m². In the output of the stored run these are `rho_stag[-1]` and `4 * pi * r_basic[-1]**2`. The lid then keeps its mass and its heat, as at [a structure update](#a-structure-update).
 
