@@ -74,8 +74,8 @@ class LidEvents:
         if self.limits is None:
             return np.inf
         temperature = float(self.s._lid_last.surf.T_s)
-        if not 0.0 < temperature < np.inf:
-            raise LidFluxError('The lid needs a finite positive surface temperature')
+        if not np.isfinite(temperature):
+            raise LidFluxError('The lid needs a finite surface temperature')
         return surface_range_margin(temperature, self.reference, self.limits)
 
     def __call__(self, t, y):
@@ -115,7 +115,7 @@ class LidEvents:
         OptimizeResult
             Joined solution with one output state per transition and both covers.
         """
-        parts = []
+        parts, first = [], start
         while True:
             res = run(start, y)
             nodes.close()
@@ -136,6 +136,8 @@ class LidEvents:
                 nodes.close()
                 break
             parts.append(res)
+        if self.stopped and start - first <= 1e-12 * abs(first):
+            raise LidFluxError('The lid surface leaves its range without a step in time')
         if parts:
             _join(parts, res)
         res.lid_events = tuple(self.events)

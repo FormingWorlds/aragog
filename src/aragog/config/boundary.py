@@ -187,7 +187,8 @@ def check_atmosphere_reference(slope, temperature) -> None:
 
 def check_open_surface_range(value, open_part) -> None:
     """Refuse an ``open_surface_range`` that is not None or a pair of finite numbers above 0,
-    the first below 1, or one without the open-part fields (``open_part`` false).
+    the first below 1, or one without the open-part fields and the reference temperature
+    (``open_part`` false).
 
     Raises
     ------
@@ -203,7 +204,9 @@ def check_open_surface_range(value, open_part) -> None:
             f'warming relative to surface_temperature, got {value!r}'
         )
     if not open_part:
-        raise ValueError('open_surface_range needs the open-part fields')
+        raise ValueError(
+            'open_surface_range needs the open-part fields and surface_temperature'
+        )
 
 
 def check_lid_surface(

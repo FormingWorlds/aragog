@@ -7297,7 +7297,8 @@ class EntropySolver:
                         else f'cap={sol.cap_value:.3g}',
                     )
         elif (
-            getattr(sol, 't_events', None) is not None
+            events  # the lid has its own event
+            and getattr(sol, 't_events', None) is not None
             and len(sol.t_events) > 0
             and len(sol.t_events[0]) > 0
         ):
