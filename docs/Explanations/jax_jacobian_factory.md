@@ -3,8 +3,9 @@
 How does Aragog give CVODE the derivatives of the rates that it integrates?
 JAX, a Python library that differentiates functions automatically, computes them from the same heat flux laws as the rates.
 A forward pass is the derivative of all rates along 1 direction, and a reverse pass is the derivative of 1 number by all state variables.
-Where each rate depends only on a few cells, 3 to 7 forward passes give the whole matrix of a mesh with at least 3 cells, and 1 more pass checks it.
+Where each rate depends only on a few cells, 3 to 7 forward passes give the whole matrix.
 With `core_bc = "core_module"` and `lid_base_mode = "rheological"`, the [lid stress law](#the-lid-stress-law) of the solid mantle needs 14 forward and 7 reverse passes.
+Both forms need a mesh of at least 3 cells, and 1 more forward pass checks the matrix.
 A sub-grid lid, a stratified core and [some other options](#when-the-matrix-is-dense) need the dense matrix.
 
 CVODE, the integrator of the SUNDIALS library, advances the mantle state in time.
@@ -95,8 +96,8 @@ A cold, stiff layer can form at the top of a solid mantle: the [stagnant lid](so
 With the solid rheology and [`stress_closure_mode = "lid"`](solid_state_convection.md#8-stress-closure-modes), the convection of the whole mantle below sets the stress on this lid and so its viscosity.
 Every rate can then depend on every cell, and the groups above do not work alone.
 
-The dependence has a simple form, though.
-With `lid_base_mode = "rheological"`, the law first reduces the mantle to 7 numbers, and each face then uses only these numbers and a few cells:
+Aragog still needs only a few passes in `core_module` with the default `lid_base_mode = "rheological"`, on a mesh of at least 3 cells without a sub-grid lid or a stratified core.
+In this form the law first reduces the mantle to 7 numbers, and each face then uses only these numbers and a few cells:
 
 | Number | Unit | Meaning |
 |---|---|---|
@@ -115,11 +116,11 @@ $$
 J = \left.\frac{\partial f}{\partial y}\right|_z + \frac{\partial f}{\partial z}\,\frac{\mathrm{d} z}{\mathrm{d} y}
 $$
 
-- **First term, with $z$ held.** Each rate depends on few cells again, so 1 forward pass for each of 7 groups gives it. A face also reads the temperature slope between the 2 faces beside it, so rate $i$ depends on cells $i-2$ to $i+2$. The rate of cell 1 also depends on the entropy gradient at the CMB.
+- **First term, with $z$ held.** Each rate depends on few cells again, so 1 forward pass for each of 7 groups gives it. A face also reads the temperature slope between the 2 faces beside it, so rate $i$ depends on cells $i-2$ to $i+2$. The rate of cell 1 also depends on the entropy gradient at the CMB. The rates of the lowest cell and of the core states depend on the states of the table above, also on the top cell.
 - **Second term.** For each of the 7 numbers, 1 forward pass gives its effect on all rates. A reverse pass gives the derivative of 1 number by all states at once, so 7 of them complete this term.
 
-This makes 14 forward and 7 reverse passes, and their number does not grow with the number of cells.
-Aragog uses this form in `core_module` with the default `lid_base_mode = "rheological"`, on a mesh of at least 3 cells without a sub-grid lid or a stratified core.
+This makes 14 forward and 7 reverse passes, and 1 more forward pass checks the matrix.
+Their number does not grow with the number of cells.
 
 ### The check in every call
 

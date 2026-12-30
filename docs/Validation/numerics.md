@@ -78,8 +78,7 @@ It uses the 6 entropy profiles of the case above and 2 profiles with a cold top:
 - `yielding`: a solid mantle that convects below a cold lid, and this lid yields.
 - `hot`: a lid on a partly molten mantle.
 
-The heat sources are off in this case.
-A second test, `tests/test_cvode_jax_lid_stress.py::test_internal_heating_keeps_the_full_jacobian`, repeats the comparison on 10 cells with tidal and radiogenic heating of about $10^{-11}$ W/kg each.
+The heat sources are off in this case; a second test on 10 cells has them on.
 
 **How we know the right answer.** Forward differentiation of the same rates by 1 state at a time gives each column of the matrix without groups and without the split into 2 terms.
 Both calculations share the same physical laws.
@@ -93,10 +92,9 @@ With the JAX functions, `core_module` runs with the lid stress law and `lid_base
 **How to read the plot.** Each row of the plot represents one entropy profile.
 Filled symbols show the grouped matrix.
 Hollow symbols show the matrix without the effect of the 7 numbers.
-For each row of the matrix, the test divides the largest error by the largest absolute reference entry of that row.
-The horizontal axis is the largest of these ratios over all rows, without a unit.
+The horizontal axis is the largest error of a matrix row divided by the largest absolute reference entry of that row, for the row where this ratio is largest. It has no unit.
 An error below $10^{-10}$ is drawn at $10^{-10}$.
-All filled symbols must lie on or to the left of the dashed line.
+All filled symbols must lie on or to the left of the dashed line, the limit of $10^{-9}$.
 A hollow symbol far to the right shows that the 7 numbers matter for this profile, and the test requires more than 0.1 for `yielding`.
 They have almost no effect in `molten` and `front`, whose interior has the viscosity of the melt, and in `solid`, where the law gives the convection almost no weight.
 
@@ -105,6 +103,7 @@ They have almost no effect in `molten` and `front`, whose interior has the visco
     - Tolerance: $10^{-9}$ of the largest absolute reference entry in each row. A zero row must match exactly.
     - Test id: `tests/test_cvode_jax_lid_stress.py::test_lid_stress_jacobian_against_the_full_derivative`.
     - Command: `ARAGOG_TEST_EOS_DIR=... pytest tests/test_cvode_jax_lid_stress.py -m reference_pinned --validation-plots`.
+    - Test with heat sources: `tests/test_cvode_jax_lid_stress.py::test_internal_heating_keeps_the_full_jacobian` has the same reference and tolerance on 10 cells, with tidal and radiogenic heating of about $10^{-11}$ W/kg each. Its command is `ARAGOG_TEST_EOS_DIR=... pytest tests/test_cvode_jax_lid_stress.py -k internal_heating`.
 
 ## Local entropy limits
 
