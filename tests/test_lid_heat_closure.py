@@ -192,6 +192,20 @@ def test_compiled_search_converges_where_the_minimum_drop_ends():
 
 
 @pytest.mark.physics_invariant
+@pytest.mark.parametrize('seed', [0.0, 0.5, 1.0])
+def test_both_codes_choose_the_same_cover_at_a_call_start(seed):
+    """The heats belong to the open surface alone, to both and to the closed one alone."""
+    heats = HEAT * np.array([1.0, 1.3, 1.7, 1.9, 2.2, 5.0])
+    want = [_solve(heat, seed)[1] for heat in heats]
+    w, drop, miss = _compiled(LAW, np.full(heats.size, DEPTH), heats, 0, seed)
+    np.testing.assert_allclose(w, [out.w for out in want], rtol=1.0e-8, atol=1.0e-12)
+    np.testing.assert_allclose(drop, [out.drop for out in want], rtol=1.0e-8)
+    assert np.abs(miss).max() < 1.0e-9
+    closed = [False, False, False, seed > 0.0, True, True]
+    assert (w > 0.99).tolist() == closed
+
+
+@pytest.mark.physics_invariant
 @pytest.mark.parametrize('seed', [0.0, 1.0])
 def test_compiled_lid_holds_the_heat_without_a_held_branch(seed):
     """The compiled surface keeps one branch in the shape search and closes the heat."""
