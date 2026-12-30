@@ -1947,8 +1947,10 @@ class EntropySolver:
     _call_bound = None
     _call_steps = 0
     _stable_line_logged = False
+    # Relative changes of the top cell pressure and the lid surface flux at the last reset [-].
+    lid_structure_change: tuple[float, float] = (0.0, 0.0)
 
-    # callable(t_nodes, Y_nodes, aux) -> ndarray (n, 7)
+    # callable(t_nodes, Y_nodes, aux) -> ndarray (n, 7), or (n, 8) with the lid
     _cvode_step_powers_batch: Callable[..., Any] | None = None
     # Also keep every quadrature node of a CVODE solve as ``energy_trace`` (for tests).
     keep_energy_trace: bool = False
@@ -3764,17 +3766,22 @@ class EntropySolver:
 
         The lid keeps its mass and heat, but the solidus moves with the pressure of the top cell.
         A change above 1 percent of the pressure or the flux, or above 1 K, is a warning.
+        ``lid_structure_change`` holds the relative changes of the pressure and the flux [-], 0
+        without a live lid or at an equal pressure.
 
         Parameters
         ----------
         before : ndarray or None
             :meth:`_lid_ground` on the old structure.
         """
+        self.lid_structure_change = (0.0, 0.0)
         after = None if before is None else self._lid_ground()
         if after is None or after[0] == before[0]:
             return
         change = after - before
-        pressure, flux = 100.0 * change[[0, 2]] / np.maximum(np.abs(before[[0, 2]]), 1.0e-300)
+        relative = change[[0, 2]] / np.maximum(np.abs(before[[0, 2]]), 1.0e-300)
+        self.lid_structure_change = tuple(relative.tolist())
+        pressure, flux = 100.0 * relative
         large = max(abs(pressure), abs(flux), abs(change[1])) > 1.0
         logger.log(
             logging.WARNING if large else logging.INFO,

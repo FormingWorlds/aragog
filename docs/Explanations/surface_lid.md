@@ -188,6 +188,12 @@ At the start of a call the solver takes a stable cover first. If both are stable
 
 **A cold remnant.** When a closed surface opens, a cold crust can remain below open melt. The surface is then warm, and no profile of the crust family holds so little heat below it. The cover is small, and the remnant relaxes towards the thickness `lid_delta_lo` with a time constant of 317 years (10¹⁰ s). Its heat stays in the energy of the lid. The solver accepts such a remnant up to a cover of 0.001. There it has about 6 × 10⁻⁷ of the conductance of the surface, for a skin of 200 W/m²/K and a remnant of 0.113 W/m²/K. The outputs `lid_remnant_nodes`, `lid_remnant_time` and `lid_remnant_heat` give the number of these states, the time (yr) and the largest heat outside the profile (J/m²).
 
+A thick closed crust must not disappear in this way. If the cover was above 0.5 at the state before the remnant, the solver compares the cold heat $q$ \[J/m²\] outside the profile with the heat capacity of the top cell:
+
+$$\Delta T = \frac{q\,A}{m_\mathrm{top}\,c_P},$$
+
+with $A$ \[m²\] the surface area, $m_\mathrm{top}$ \[kg\] the mass of the top cell and $c_P$ \[J/kg/K\] its heat capacity without the heat of melting. Above 5 K the call stops with an error, and the solver keeps the state from before the call, with its crust. The message names the thickness, the heat, $\Delta T$, the width of the cell, the surface temperature and the net loss. Up to 5 K the call goes on: `lid_lost` counts these crusts, `lid_lost_heat` is the sum of their heat (J/m²), and the log has a line for each one. In a top cell of 89 km, a crust of 4 m whose surface is 200 K colder than its base gives 0.004 K, and a crust of 10 km that is 300 K colder gives 17 K. A thinner cell gives a larger change in proportion.
+
 **Bounds.**
 
 - The 4 settings `open_lid_flux`, `open_surface_slope` ($F'$), `open_skin_conductance` ($G$) and `open_lid_conductance` are set together or not at all; [configuration](../How-to/configuration.md#boundary_conditions) gives the ranges and what is refused.
@@ -299,7 +305,7 @@ The size of this effect comes from a coupled run of a planet of 0.7 Earth masses
 
 The first update after the start can change the cell far more. In a coupled run of a planet of 0.1 Earth masses, also not stored, it makes the top cell 38 % denser while the lid is 9 cm thick. The mean lid temperature changes by 0.03 K with the rule; with a fixed thickness it rises by 51 K.
 
-**Known limit.** The solidus at the crust base follows the pressure of the top cell, so an update also moves the ground. No heat is lost in this. In 7 updates of 2 coupled runs, not stored in the repository, the pressure changed by at most 0.13 %. At an equal atmosphere the ground then moved by at most 0.11 K and the surface flux by at most 0.08 %. A pressure change of 1 %, set by hand on 2 closed crusts, moves the ground by 0.8 K and the flux by 1.2 to 1.3 %. The solver writes the 3 changes to the log at each update, as a warning above 1 % or 1 K.
+**Known limit.** The solidus at the crust base follows the pressure of the top cell, so an update also moves the ground. No heat is lost in this. In 7 updates of 2 coupled runs, not stored in the repository, the pressure changed by at most 0.13 %. At an equal atmosphere the ground then moved by at most 0.11 K and the surface flux by at most 0.08 %. A pressure change of 1 %, set by hand on 2 closed crusts, moves the ground by 0.8 K and the flux by 1.2 to 1.3 %. The solver writes the 3 changes to the log at each update, as a warning above 1 % or 1 K, and keeps the relative changes of the pressure and the flux in `EntropySolver.lid_structure_change`.
 
 A denser cell does not make a lid thinner than the melt-back stop `lid_delta_lo`, so the phantom lid stays there. A lid from `set_initial_lid` moves in the same way at the next `reset`, so its values must belong to the structure in use when it is set.
 

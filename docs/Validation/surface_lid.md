@@ -544,7 +544,7 @@ A second test runs the full solver on the test tables. It moves the top node fro
 
 **No buoyancy.** The lid has no buoyancy test: it stays at the surface until the hand-over, whatever the density contrast with the fluid below (see [Settings and limits](../Explanations/surface_lid.md#settings-and-limits)).
 
-**The surface flux at a structure update.** A new structure moves the solidus at the crust base with the pressure of the top cell. The heat of the crust is kept, but its surface flux is not. No test limits this change; the log gives it at each update (see [A structure update](../Explanations/surface_lid.md#a-structure-update)).
+**The surface flux at a structure update.** A new structure moves the solidus at the crust base with the pressure of the top cell. The heat of the crust is kept, but its surface flux is not. No test limits this change; the log and `EntropySolver.lid_structure_change` give it at each update (see [A structure update](../Explanations/surface_lid.md#a-structure-update)).
 
 **Two more limits.** The lid runs with the grey-body surface (`outer_boundary_condition = 1`), a fixed surface temperature (`5`), or with `lid_mush_base` a prescribed flux (`4`); another outer boundary stops at setup with an error. It needs one of 2 setups: the entropy EOS tables, or constant properties with `entropy_eos=None`, the solid rheology, the `'lid'` closure and `core_bc = 'quasi_steady'`. Any other setup stops with an error, and so do `core_bc = 'gradient'` and `'bower2018'` with either setup.
 
