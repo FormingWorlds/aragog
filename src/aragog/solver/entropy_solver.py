@@ -319,8 +319,8 @@ class AragogStepBoundError(RuntimeError):
 
 
 class LostLidError(RuntimeError):
-    """A closed lid is lost with too much cold heat (``lid_remnant.LOST_LID_KELVIN``). A shorter
-    call does not keep the lid, so a coupled run has to stop here."""
+    """A closed lid is lost with too much cold heat (``lid_remnant.LOST_LID_KELVIN``). The solver
+    keeps the state from before the call, with its lid."""
 
 
 class CMBClosureError(RuntimeError):
@@ -3713,8 +3713,7 @@ class EntropySolver:
                 f'got {handover_time!r}'
             )
         if delta is None and not known:
-            self._lid_init = None
-            self._lid_start_cover = 0.0
+            self._lid_init = None  # the lid in the start state stays, with its cover
             return
         if delta is None:
             raise ValueError(
@@ -3733,15 +3732,16 @@ class EntropySolver:
             raise ValueError(
                 'set_initial_lid takes a hand-over time only for a handed-over lid'
             )
-        elif cell is not None and not all(0.0 < v < math.inf for v in cell):
+        elif cell is not None and not (
+            len(cell) == 2 and all(0.0 < v < math.inf for v in cell)
+        ):
             raise ValueError(
                 f'set_initial_lid needs a density and area of the top cell above 0, got {cell}'
             )
         else:
             self._lid_init = (delta_m, E)
-            if cell is not None and not np.allclose(
-                cell, (self._lid_rho, self._lid_area), rtol=1e-9, atol=0.0
-            ):
+            own = (self._lid_rho, self._lid_area) if self._n_lid else cell
+            if cell is not None and not np.allclose(cell, own, rtol=1e-9, atol=0.0):
                 self._lid_init = tuple(map(float, self._lid_from_cell((delta_m, E), *cell)))
                 logger.info(
                     'sub-grid lid: the lid of %.9g m has %.9g m in the present top cell',
@@ -3797,33 +3797,40 @@ class EntropySolver:
 
     def _lid_surface_state(self) -> npt.NDArray | None:
         """Pressure of the top cell [Pa], surface temperature [K] and surface flux [W/m^2] on the
-        present structure, None without a live lid or where the lid is refused. The state is the
-        start of the next call: the end of the previous solution, or the start state without one,
-        with a set lid before that of the solution. The held branch, the cached mesh of the
-        entropy move and the reference of the open part stay."""
+        present structure, None without a live lid and NaN where the state or the lid is refused.
+        The state is the start of the next call: the end of the previous solution, or the start
+        state without one or after a failed call, with a set lid before both. The held branch,
+        the cached mesh of the entropy move and the reference of the open part stay."""
         if not _lid_slots(self):
             return None
         prev, lid = getattr(self, '_solution', None), getattr(self, '_lid_init', None)
         y, cover = getattr(self, '_S0', None), getattr(self, '_lid_start_cover', 0.0)
-        if prev is not None:
-            y = None if prev.status < 0 else np.asarray(prev.y)[:, -1]
+        t = self.parameters.solver.start_time
+        if prev is not None and prev.status >= 0:
+            t, y = prev.t[-1], np.asarray(prev.y)[:, -1]
             if lid is None:
                 lid, cover = self._previous_lid(), getattr(prev, 'lid_cover', 1.0)
-        if y is None or y.size != self._n_core_state() + 2 or lid is None or not lid[0]:
+        if y is None or y.size != self._n_core_state() + 2:
+            return None
+        lid = y[-2:] if lid is None else lid
+        if not lid[0]:
             return None
         held = self._lid_side, self._lid_seed, getattr(self, '_lid_last', None)
         cached = getattr(self, '_xi_pre_resolve', None), getattr(self, '_lid_T_m0', None)
         self._lid_side, self._lid_seed = 0, cover
         try:
-            t = self.parameters.solver.start_time if prev is None else prev.t[-1]
             y, n = np.r_[y[:-2], lid], self._n_stag
             y[:n] = self._remap_entropy_to_current_mesh(y[:n])
             self._dSdt_single(t, self._lid_fit_start(t, y))
             last = self._lid_last
             _balance.check_heat(last, self._lid_hv)
-        except (ValueError, _balance.LidFluxError) as error:  # the next call refuses this start
-            logger.warning('sub-grid lid: no surface on the present structure: %s', error)
-            return None
+        except (ValueError, RuntimeError) as error:  # the next call refuses this start
+            logger.warning(
+                'sub-grid lid: no surface at a top cell pressure of %.6g Pa: %s',
+                self._P_stag_flat[-1],
+                error,
+            )
+            return np.full(3, np.nan)
         finally:
             self._lid_side, self._lid_seed, self._lid_last = held
             self._xi_pre_resolve, self._lid_T_m0 = cached
@@ -3835,7 +3842,7 @@ class EntropySolver:
         The lid keeps its mass and heat, but the solidus moves with the pressure of the top cell.
         A change above 1 percent of the pressure or the flux, above 1 K or not finite is a warning.
         ``lid_structure_change`` holds the relative changes of the pressure and the flux [-], 0
-        without a live lid and NaN where the new structure refuses the lid.
+        without a live lid and NaN where one of the structures has no surface for it.
 
         Parameters
         ----------
@@ -3843,10 +3850,13 @@ class EntropySolver:
             :meth:`_lid_surface_state` on the old structure.
         """
         self.lid_structure_change = (0.0, 0.0)
-        after = None if before is None else self._lid_surface_state()
-        if after is None and before is not None:
+        if before is None:
+            return
+        after = None if np.isnan(before[0]) else self._lid_surface_state()
+        if after is None or np.isnan(after[0]):
             self.lid_structure_change = (float('nan'), float('nan'))
-        if after is None or np.array_equal(after, before):
+            return
+        if np.array_equal(after, before):
             return
         (P_old, T_old, F_old), (P_new, T_new, F_new) = before, after
         with np.errstate(divide='ignore', invalid='ignore'):
@@ -7573,9 +7583,7 @@ class EntropySolver:
         check_rheo = self._rheology_enabled
         no_ledger = self.entropy_eos is None and not getattr(self, '_lid_const', False)
         if no_ledger or sol is None or sol.t.size < 2:
-            if not check_rheo:
-                return dict(_ZERO_ENERGY_INTEGRALS)
-            if sol is not None and sol.t.size > 0 and sol.y.size > 0:
+            if check_rheo and sol is not None and sol.t.size > 0 and sol.y.size > 0:
                 y_last = sol.y[:, -1] if sol.y.ndim == 2 else sol.y
                 t_last = float(sol.t[-1])
                 self._check_rheology_eos_range(
@@ -7588,7 +7596,7 @@ class EntropySolver:
                     self._dSdt_single(t_last, y_last)
                 finally:
                     self.state._pb_cache_hits, self.state._pb_cache_misses = counters
-            if sol is not None:
+            if check_rheo and sol is not None:
                 t_last_opt = float(sol.t[-1]) if sol.t.size > 0 else None
                 self._check_rheology_invariants(
                     step_idx=max(int(sol.t.size - 1), 0), time_yr=t_last_opt
