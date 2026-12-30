@@ -69,8 +69,8 @@ With a registered factory, JAX differentiates the rates, so there is no finite-d
 JAX builds the matrix in passes: a forward pass is the derivative of all rates along 1 direction, and a reverse pass is the derivative of 1 number by all state variables.
 The cost again depends on the case:
 
-- **No sub-grid lid, no stratified core and no lid stress law.** [3 to 7 forward passes](jax_jacobian_factory.md#how-the-jacobian-is-built) give the matrix for any number of cells, and 1 more checks it.
-- **The lid stress law** in `core_module` with `lid_base_mode = "rheological"`, without a sub-grid lid or a stratified core. [14 forward and 7 reverse passes](jax_jacobian_factory.md#the-lid-stress-law) give the matrix, and 1 more forward pass checks it.
+- **No sub-grid lid, no stratified core and no lid stress law.** [3 to 7 forward passes](jax_jacobian_factory.md#how-the-jacobian-is-built) give the matrix of a mesh with at least 3 cells, and 1 more checks it.
+- **The lid stress law** in `core_module` with `lid_base_mode = "rheological"`, without a sub-grid lid or a stratified core. [14 forward and 7 reverse passes](jax_jacobian_factory.md#the-lid-stress-law) give the matrix of a mesh with at least 3 cells, and 1 more forward pass checks it.
 - **All other cases with a JAX factory.** JAX uses 1 reverse pass for each rate: $N$ passes for $N$ state variables.
 
 ## How the factory plumbing works

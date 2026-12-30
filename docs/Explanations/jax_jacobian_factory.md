@@ -3,8 +3,9 @@
 How does Aragog give CVODE the derivatives of the rates that it integrates?
 JAX, a Python library that differentiates functions automatically, computes them from the same heat flux laws as the rates.
 A forward pass is the derivative of all rates along 1 direction, and a reverse pass is the derivative of 1 number by all state variables.
-Where each rate depends only on cells at most 2 away, 3 to 7 forward passes give the whole matrix for any number of cells, and 1 more pass checks it.
-With `core_bc = "core_module"` and `lid_base_mode = "rheological"`, the [lid stress law](#the-lid-stress-law) of the solid mantle needs 14 forward and 7 reverse passes, and [some options](#when-the-matrix-is-dense) need the dense matrix.
+Where each rate depends only on a few cells, 3 to 7 forward passes give the whole matrix of a mesh with at least 3 cells, and 1 more pass checks it.
+With `core_bc = "core_module"` and `lid_base_mode = "rheological"`, the [lid stress law](#the-lid-stress-law) of the solid mantle needs 14 forward and 7 reverse passes.
+A sub-grid lid, a stratified core and [some other options](#when-the-matrix-is-dense) need the dense matrix.
 
 CVODE, the integrator of the SUNDIALS library, advances the mantle state in time.
 At each implicit step it needs the rates of change of the state variables, also called the right-hand side (RHS).
@@ -95,7 +96,7 @@ With the solid rheology and [`stress_closure_mode = "lid"`](solid_state_convecti
 Every rate can then depend on every cell, and the groups above do not work alone.
 
 The dependence has a simple form, though.
-The law first reduces the mantle to 7 numbers, and each face then uses only these numbers and the cells near it:
+With `lid_base_mode = "rheological"`, the law first reduces the mantle to 7 numbers, and each face then uses only these numbers and a few cells:
 
 | Number | Unit | Meaning |
 |---|---|---|
@@ -117,8 +118,8 @@ $$
 - **First term, with $z$ held.** Each rate depends on few cells again, so 1 forward pass for each of 7 groups gives it. A face also reads the temperature slope between the 2 faces beside it, so rate $i$ depends on cells $i-2$ to $i+2$. The rate of cell 1 also depends on the entropy gradient at the CMB.
 - **Second term.** For each of the 7 numbers, 1 forward pass gives its effect on all rates. A reverse pass gives the derivative of 1 number by all states at once, so 7 of them complete this term.
 
-This makes 14 forward and 7 reverse passes for any number of cells.
-Aragog uses this form in `core_module` with the default `lid_base_mode = "rheological"`.
+This makes 14 forward and 7 reverse passes, and their number does not grow with the number of cells.
+Aragog uses this form in `core_module` with the default `lid_base_mode = "rheological"`, on a mesh of at least 3 cells without a sub-grid lid or a stratified core.
 
 ### The check in every call
 
@@ -161,7 +162,7 @@ JAX compiles the reverse program only when a call needs it.
 
 **Where this is checked.** The [numerical tests](../Validation/numerics.md#the-jacobian-of-the-mantle-rates) compare both methods on the same entropy profiles.
 The [case with the lid stress law](../Validation/numerics.md#the-jacobian-with-the-lid-stress-law) compares the grouped matrix of this law with a forward derivative (`jax.jacfwd`) of the same rates.
-Other tests in `tests/test_cvode_jax_local.py` add a dependence on a distant cell to one rate, and tests in `tests/test_cvode_jax_lid_stress.py` leave out each of the 7 numbers in turn.
+Other tests in `tests/test_cvode_jax_local.py` add a dependence on a distant cell to one rate, and a test in `tests/test_cvode_jax_lid_stress.py` does so with the lid stress law and leaves out each of the 7 numbers in turn.
 The dense matrix and the warning must then follow.
 
 ## When the factory itself is the problem
