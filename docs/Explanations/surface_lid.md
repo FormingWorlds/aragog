@@ -83,6 +83,7 @@ The lid stops growing at 0.8 of the top-cell width, and the rest of the cell the
 How fast can the crust grow if hot melt rises to its base?
 The crust conducts heat upwards. Part of that heat comes from below and the rest comes from rock that freezes.
 With `lid_base_supply = true`, the solver uses the heat and melt available at the base to find the speed of the front.
+Set `separation_viscosity = "melt"`. The `"mixture"` law needs the solid viscosity after yielding at the interface, which the lid model does not define.
 
 The base stays at the lower of the solidus and the temperature of the top cell.
 All fluxes below are positive upwards, in W/m².
@@ -133,7 +134,7 @@ The top cell stores melt. Its thickness affects how soon the lid grows and wheth
 
 - In one column, top cells of 2000, 1000, 500, 250 and 125 m gave lids of 70.9, 64.2, 78.8, 90.0 and 88.0 m at 100 yr. Even the finest pair differed by 2.3%.
 - The 1000 m cell gave a lid 27% too thin relative to the 125 m cell. The time shift suggests about 6% at 1000 yr and 2% at 3000 yr. Do not infer thicknesses to 2% precision before 3000 yr.
-- At 80% of the cell width, the growth limit can hold the crust too thin. The solver warns once and sets `lid_stop_with_melt` when melt remains at the limit.
+- At 80% of the cell width, the growth limit can hold the crust too thin. The solver warns once. It sets `lid_stop_with_melt` for each call in which the limit slows growth over melt, even if the cell freezes before the end of the call.
 - Accumulated melt heats the cell along the melting curve. The model omits changes of composition, melt that penetrates the crust and extra heat transport by solid convection.
 - The syrup experiments do not establish the flux in rock with 30 to 40% melt. In one column $\min(q_{\rm full},q_v)$ fell from 0.076 to 0.010 W/m² between 22 and 30% melt, while $q_b$ exceeded 3 W/m².
 - In three calculations for one column the heat from below appeared to set the late thickness of about 50 m. The [column comparison](../Validation/surface_lid.md#growth-after-the-lid-closes) limits melt transfer by thermal contact. Without that limit the lid began to thin after about 600 yr.

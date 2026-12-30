@@ -11,7 +11,7 @@ from typing import NamedTuple
 
 import numpy as np
 
-from aragog.separation import face_flux, peak_melt_fraction
+from aragog.separation import check_single_peak, face_flux, peak_melt_fraction
 
 WIDTH = 0.002
 VISCOUS_COEFFICIENT = 0.47  # Davaille and Jaupart (1993), equation 21b
@@ -86,6 +86,7 @@ def build_supply(solver, retention):
     )
     heat = float(np.asarray(eos.latent_heat(pressure)).item())
     law = solver.state.separation_law(lid=True)
+    check_single_peak(law, np.array([pressure]), np.array([heat]))
     peak = peak_melt_fraction(law, 1)
     melt_flux = heat * face_flux(law, fraction, np.zeros_like(fraction), peak)
     p = pressure * np.array([0.9, 1.1])

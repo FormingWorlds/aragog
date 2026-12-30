@@ -1527,7 +1527,7 @@ class SolverOutput:
 
     # Sub-grid lid at the end of the call (NaN with the lid off; thickness and energy 0 after a
     # hand-over): thickness [m], energy [J/m^2], mean, surface and base temperature [K], weight
-    # [-], conductive thickness delta / f'(0) [m], conductance [W/m^2/K] and flux into the base [W/m^2].
+    # [-], conductive thickness delta / f'(0) [m], conductance [W/m^2/K] and basal flux [W/m^2].
     lid_delta: float = float('nan')
     lid_E: float = float('nan')
     lid_T_mean: float = float('nan')
@@ -1542,7 +1542,7 @@ class SolverOutput:
     lid_handover_time: float = float('nan')
     # Largest lid weight [-] over the accepted states of the call; NaN with the lid off.
     lid_weight_max: float = float('nan')
-    # None when the supply law is off. Only an active limit over melt sets the flag.
+    # True if the cap limited growth over melt at any accepted state. None without supply.
     lid_stop_with_melt: bool | None = None
     # Accepted states of the call whose lid is a remnant outside the family of heat profiles: their
     # number, their time [yr] and the largest heat so far of the remnant at the end [J/m^2].
@@ -1818,13 +1818,15 @@ class SolverOutput:
             )
             if np.isfinite(self.lid_delta):  # 0 after the hand-over, NaN with the lid off
                 for name, unit, text in _LID_OUTPUT_FIELDS:
+                    if name == 'lid_F_base' and self.lid_stop_with_melt is not None:
+                        text = 'Heat flux lost by the cell at the covered base of the lid'
                     _scalar(name, getattr(self, name), unit, text, fill_value_nan=True)
                 if self.lid_stop_with_melt is not None:
                     _scalar(
                         'lid_stop_with_melt',
                         int(self.lid_stop_with_melt),
                         '1',
-                        'Growth of the lid limited by cell thickness while melt remains',
+                        'Cell thickness limited lid growth over melt during the call',
                     )
             _scalar(
                 'tcore_change_exceeded',
@@ -4374,13 +4376,11 @@ class EntropySolver:
 
     def _lid_stop_with_melt(self, ev) -> bool:
         """Return whether the thickness limit holds a lid above a cell with melt."""
-        return (
+        return bool(
             self._lid_supply is not None
             and ev.rates.w > 0.0
-            and bool(
-                _supply.growth_limited_with_melt(
-                    ev.delta, self._lid_h_top, ev.S_f - self._lid_S_sol, ev.rates.stop
-                )
+            and _supply.growth_limited_with_melt(
+                ev.delta, self._lid_h_top, ev.S_f - self._lid_S_sol, ev.rates.stop
             )
         )
 
@@ -8323,7 +8323,9 @@ class EntropySolver:
                 / ev.delta,
                 lid_F_base=ev.F_b,
                 lid_stop_with_melt=(
-                    self._lid_stop_with_melt(ev) if self._lid_supply is not None else None
+                    sol.get('lid_stop_with_melt', False) or self._lid_stop_with_melt(ev)
+                    if self._lid_supply is not None
+                    else None
                 ),
             )
         visc_stag = np.asarray(self.state.phase_staggered.viscosity()).ravel()
