@@ -203,3 +203,41 @@ def test_jax_factory_can_be_disabled_after_failed_initialisation():
         solver.initialize()
     solver.set_jax_cvode_factory(None)
     assert solver._jax_cvode_factory is None
+
+
+@needs_eos
+def test_temperature_limit_factory():
+    """A plain CVODE factory can supply the temperature limit on its right-hand side."""
+    import numpy as np
+
+    from aragog.jax.phase import PhaseParams
+    from aragog.solver.cvode_jax import build_jax_rhs_and_jacobian
+    from tests import test_cmb_closure_ledger as led
+
+    solver = led._solver(0.55, end_time=1e-4, solver_method='cvode', use_jax_jacobian=True)
+    energy = solver.parameters.energy
+    energy.gravitational_separation = energy.separation_follows_temperature = True
+    solver.initialize()
+    solver.set_initial_entropy(led._profile(solver, solver.entropy_eos, 0.55))
+    eos, _, mesh, bc, *_ = led._jax_args(solver)
+    calls = []
+
+    def factory(scales, mode):
+        """Pass the current mesh and phase parameters to the compiled solver."""
+        rhs, jac, _ = build_jax_rhs_and_jacobian(
+            eos_jax=eos,
+            phase_params=PhaseParams.from_parameters(solver.parameters),
+            mesh_arrays=mesh,
+            boundary_params=bc,
+            heating_array=np.zeros(solver._n_stag),
+            scales=scales,
+            core_bc_mode=mode,
+        )
+        calls.append(rhs.phase_params.separation_follows_temperature)
+        return rhs, jac
+
+    solver.set_jax_cvode_factory(factory)
+    solver.solve()
+    heat = solver.get_state().jgrav_b.ravel()
+    assert calls == [True]
+    assert np.any(heat) and heat[0] == heat[-1] == 0

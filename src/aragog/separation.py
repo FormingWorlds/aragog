@@ -154,14 +154,24 @@ def temperature_limited_flux(
     reference = -(1 - mean) * xp.diff(solidus) - mean * xp.diff(liquidus)
     drive = xp.sign(mass) * -xp.diff(temperature)
     magnitude = xp.abs(reference)
-    ratio = xp.maximum(drive, 0.0) / xp.where(magnitude > 0, magnitude, 1.0)
-    factor = xp.where(magnitude == 0, (drive > 0) * 1.0, xp.minimum(ratio, 1.0))
+    # The derivative of a quotient squares the denominator. Scale both drops by
+    # the same power of two where that square would be smaller than a normal float.
+    small = np.sqrt(np.finfo(reference.dtype).tiny)
+    scale = xp.where(magnitude < small, 1.0 / small, 1.0)
+    positive = xp.minimum(xp.maximum(drive, 0.0), magnitude)
+    ratio = (positive * scale) / xp.where(magnitude > 0, magnitude * scale, 1.0)
+    factor = xp.where(drive > magnitude, 1.0, ratio)
     finite = xp.isfinite(reference) & xp.isfinite(drive) & xp.isfinite(mass)
     return xp.where(finite, mass * factor, xp.nan)
 
 
 def warn_temperature_reversal(
-    pressure: npt.NDArray, solidus: npt.NDArray, liquidus: npt.NDArray, contrast: npt.NDArray
+    pressure: npt.NDArray,
+    solidus: npt.NDArray,
+    liquidus: npt.NDArray,
+    contrast: npt.NDArray,
+    *,
+    warn: Callable[[str], None] = logging.getLogger('fwl.' + __name__).warning,
 ) -> None:
     """Report the pressure range where buoyancy opposes the drop at half melt.
 
@@ -171,19 +181,28 @@ def warn_temperature_reversal(
         Cell pressures [Pa] and phase temperatures [K], from the core outwards.
     contrast : ndarray
         Solid density minus liquid density [kg/m^3] at each internal face.
+    warn : callable
+        Receives the message once if any face has an adverse contrast.
     """
     adverse = -np.diff((solidus + liquidus) / 2) * contrast < 0
     if np.any(adverse):
-        logging.getLogger('fwl.' + __name__).warning(
+        low = pressure[1:][adverse].min() / 1e9
+        high = pressure[:-1][adverse].max() / 1e9
+        warn(
             'At half melt the temperature limit stops separation at faces between '
-            '%.3f and %.3f GPa where buoyancy drives heat towards hotter rock.',
-            pressure[1:][adverse].min() / 1e9,
-            pressure[:-1][adverse].max() / 1e9,
+            f'{low:.3f} and {high:.3f} GPa where buoyancy drives heat towards hotter rock.'
         )
 
 
 def check_separation_heat(heat: npt.NDArray, temperature: npt.NDArray) -> None:
     """Check face heat [W/m^2] against cell temperatures [K] and the two closed ends."""
+    if (
+        heat.ndim != 1
+        or temperature.ndim != 1
+        or heat.size != temperature.size + 1
+        or not temperature.size
+    ):
+        raise ValueError('Expected heat and cell temperature arrays of shape (n+1,) and (n,)')
     if not np.all(np.isfinite(heat)) or not np.all(
         np.isfinite(temperature) & (temperature > 0)
     ):

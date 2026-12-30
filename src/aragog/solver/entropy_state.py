@@ -1075,16 +1075,13 @@ class EntropyState:
         )
 
         # No mass crosses the CMB or the surface, and const_properties has no phase contrast.
-        if self._grav_sep and not self.phase_basic._const_properties:
+        separating = self._grav_sep and not self.phase_basic._const_properties
+        if separating:
             self._mass_flux[1:-1] = self._separation_flux(
                 self._eta_eff_basic if rheo_enabled else None
             )
         self._jgrav_heat = self._mass_flux * np.asarray(self.phase_basic.latent_heat()).ravel()
-        if (
-            self._separation_follows_temperature
-            and self._grav_sep
-            and not self.phase_basic._const_properties
-        ):
+        if separating and self._separation_follows_temperature:
             check_separation_heat(
                 self._jgrav_heat, np.ravel(self.phase_staggered.temperature())
             )

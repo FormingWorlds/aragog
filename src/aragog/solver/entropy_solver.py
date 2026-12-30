@@ -2209,9 +2209,10 @@ class EntropySolver:
             gradient) gives the NumPy RHS after a warning; any other
             exception it raises propagates out of ``solve()``.
         phase_params : PhaseParams, optional
-            The solid rheology, switch width, convective threshold, CMB rule and
-            ``melt_viscosity`` must agree with the solver. Before initialisation the
-            configuration supplies the last 4. The same checks apply to a factory or RHS
+            The solid rheology, switch width, convective threshold, CMB rule, separation
+            options and ``melt_viscosity`` must agree with the solver. A factory can supply
+            these parameters on the right-hand side it builds. A right-hand side without
+            ``separation_follows_temperature`` implies false. The checks apply to a factory or RHS
             that carries ``phase_params``. A direct ``melt_viscosity`` on the callback must
             also agree. The check assumes a constant when the RHS declares neither.
             A mismatch raises ValueError.
@@ -2272,7 +2273,7 @@ class EntropySolver:
             width = self.state._mlt_switch_width
             threshold = self.state._convective_threshold
             subcell = self.state._separation_subcell
-            thermal = self.state._separation_follows_temperature
+            follow_temperature = self.state._separation_follows_temperature
             inner_bc = self._inner_bc_kind
             copy_cmb = self.state._cmb_from_node_1
             melt_viscosity = self.state.phase_basic._melt_viscosity
@@ -2280,7 +2281,7 @@ class EntropySolver:
             width = self.parameters.energy.mlt_switch_width
             threshold = self.parameters.energy.convective_threshold
             subcell = self.parameters.energy.separation_subcell
-            thermal = self.parameters.energy.separation_follows_temperature
+            follow_temperature = self.parameters.energy.separation_follows_temperature
             inner_bc = self.parameters.boundary_conditions.inner_boundary_condition
             copy_cmb = inner_bc in (2, 3)
             melt_viscosity = self.parameters.phase_mixed.melt_viscosity
@@ -2303,12 +2304,18 @@ class EntropySolver:
                     f'JAX CVODE factory PhaseParams.{name} ({actual!r}) does not match '
                     f'the solver value ({expected!r})'
                 )
-        actual = getattr(params, 'separation_follows_temperature', False)
-        if actual is not thermal:
-            raise ValueError(
-                f'JAX CVODE factory separation_follows_temperature ({actual!r}) '
-                f'does not match the solver value ({thermal!r})'
-            )
+        # A plain factory can declare its law on the right-hand side it builds.
+        declared = [
+            getattr(obj, 'separation_follows_temperature', None) for obj in (candidate, params)
+        ]
+        if require_melt_viscosity and declared == [None, None]:
+            declared = [False]
+        for actual in declared:
+            if actual is not None and actual is not follow_temperature:
+                raise ValueError(
+                    f'JAX CVODE factory separation_follows_temperature ({actual!r}) '
+                    f'does not match the solver value ({follow_temperature!r})'
+                )
         flag = getattr(params, 'cmb_from_node_1', None)
         if flag is not None and flag != copy_cmb:
             raise ValueError(
@@ -2717,7 +2724,10 @@ class EntropySolver:
             self.state._ensure_phase_boundary_cache()
             solid, liquid = phase_basic.phase_boundary_densities()
             warn_temperature_reversal(
-                P_stag, *self.state._separation_temperatures, np.ravel(solid - liquid)[1:-1]
+                P_stag,
+                *self.state._separation_temperatures,
+                np.ravel(solid - liquid)[1:-1],
+                warn=lambda message: self._warn_once('separation_temperature', message),
             )
 
         self._sync_top_node()

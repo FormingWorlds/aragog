@@ -1,12 +1,13 @@
 # Crystals that settle in a magma ocean
 
-In this tutorial you let crystals settle in a closed column, and you read the separation flux at the top of a mush from the Aragog solver. You see that a cell gives away only a phase that it holds: melt leaves a cell that has melt, and crystals leave a cell that has crystals.
+In this tutorial you test how temperature limits heat transfer, let crystals settle in a closed column, and you read the separation flux at the top of a mush from the Aragog solver. You see that a cell gives away only a phase that it holds: melt leaves a cell that has melt, and crystals leave a cell that has crystals.
 
 ## What you will learn
 
 - How the flux between 2 cells follows from a flux law with 1 peak, also for a law of your own.
 - How to compare a settling column with its exact answer.
 - How to read the separation flux at each face from the solver state.
+- How to tell whether the temperature difference stops that flux.
 
 ## What you need
 
@@ -169,7 +170,7 @@ melt fraction 1.00 above the mush: 0.000e+00 W/m^2
 
 ## 4. Limit the heat transfer
 
-Set `separation_follows_temperature = true` under `[energy]` to use the [temperature limit](../Explanations/separation_flux.md#direction-of-the-heat-flux) in a run. You can also try the formula on one face. Here melt rises with a supply of 1 kg per square metre per second. Both phase boundaries drop by 4 K. The actual temperature drops by only 1 K, so one quarter of the supply can cross. Exchange the temperatures to stop the flux.
+Set `separation_follows_temperature = true` under `[energy]` to use the [temperature limit](../Explanations/separation_flux.md#direction-of-the-heat-flux) in a run. You can also try the formula on one face. Here melt rises with a supply of 1 kg per square metre per second. Both phase boundaries drop by 4 K. The actual temperature drops by only 1 K, so one quarter of the supply can cross. In the second pair, the upper cell is warmer. The flux stops. In both pairs the first array entry is the lower cell. The arrays `solid`, `liquid` and `t` give the solidus, liquidus and cell temperatures in K. The fraction `x` measures where the temperature lies between the solidus and liquidus.
 
 ```python
 from aragog.separation import temperature_limited_flux

@@ -3,7 +3,7 @@
 ## What this page checks
 
 This page checks the separation flux: the melt and the crystals that move past each other between 2 cells of a mush, and the latent heat that moves with them ([Settling of crystals](../Explanations/separation_flux.md)). Where the melt is lighter than the crystals, as in all plots of this page, the melt rises and the crystals sink.
-Validation here means that we run the code on a state where we know the right answer and check that the code gives that answer.
+The closed column tests whether the temperature limit prevents separation from heating the warmer cell.
 If this part were wrong, a mush could take crystals out of a melt that has none, and the latent heat would warm the clear melt from below.
 The surface of a magma ocean in a PROTEUS run could then heat up while the planet loses heat, and the magma ocean would freeze at the wrong rate.
 Each case below says why the check exists, what it tests, how we know the right answer and why it matters; then it shows a plot and the test details.
@@ -21,9 +21,11 @@ Each case below says why the check exists, what it tests, how we know the right 
 
 **What it tests.** A column 51.2 km high starts at a uniform melt mass fraction of 0.47. The only heat transfer is by separation. Neither end lets mass or heat through. We compare the [temperature limit](../Explanations/separation_flux.md#direction-of-the-heat-flux) with unrestricted transfer. We also reverse the column and the prescribed flow together.
 
-**How we know the right answer.** In each cell at fixed pressure let $T=T_{\rm sol}+Wx$, with $W=667$ K. For a constant entropy of fusion $\Delta s$, integration of $dh=T\,ds$ gives $h=\Delta s (T^2-T_{\rm sol}^2)/(2W)$ relative to the solidus. The cells have equal mass, so conservation of heat gives a common final temperature $T_0=\sqrt{\langle T_{\rm initial}^2\rangle}$. The predicted melt fraction $(T_0-T_{\rm sol})/W$ lies between 0 and 1 throughout this column.
+**How we know the right answer.** Let $x$ be melt mass fraction and $T_{\rm sol}$ the temperature at which melting starts. In each cell at fixed pressure let $T=T_{\rm sol}+Wx$, with $W=667$ K. Let $h$ denote specific enthalpy in J/kg. For a constant entropy of fusion $\Delta s$ in J kg$^{-1}$ K$^{-1}$, integration of $dh=T\,ds$ gives $h=\Delta s (T^2-T_{\rm sol}^2)/(2W)$ relative to the solidus. The cells have equal mass, so conservation of heat gives a common final temperature $T_0=\sqrt{\langle T_{\rm initial}^2\rangle}$. The predicted melt fraction $(T_0-T_{\rm sol})/W$ lies between 0 and 1 throughout this column.
 
-**Why it matters.** Unrestricted transfer separates the column into a bed and a layer of clear melt. With the limit the column approaches a uniform temperature. This test assumes fixed composition.
+**Why it matters.** Unrestricted transfer separates the column into a bed and a layer of clear melt. With the limit the column approaches a uniform temperature. This calculation uses the Aragog face law in a plane column at fixed composition. A cell can melt or freeze as its enthalpy changes, so the total mass of melt can change.
+
+In a separate spherical test, the entropy solver computes the heat lost by each cell. The test compares this with the net power through its faces. At a freezing front the limit can stop a flux that the melt fractions at the face would permit. The temperature jump across a front can persist as the cells shrink, even when the reference drop becomes small.
 
 ![Melt fraction at equilibrium and after 10000 years with and without the limit](../assets/validation/separation_temperature.svg#only-light)
 ![Melt fraction at equilibrium and after 10000 years with and without the limit](../assets/validation/separation_temperature_dark.svg#only-dark)
@@ -32,8 +34,11 @@ Each case below says why the check exists, what it tests, how we know the right 
 
 ??? info "Test details"
     - Reference: the fixed-pressure heat integral above. The test prescribes a flux proportional to $x^3(1-x)$.
-    - Tolerances on 16, 32 and 64 cells: 1 K in temperature and 0.01 in melt fraction. Reversal must preserve the fractions to $10^{-10}$. Face and column balance errors must stay below $10^{-10}$ relative. No face can decrease entropy, and the relative decrease per step for the column must stay below $10^{-12}$.
+    - Tolerances on 16, 32 and 64 cells: 1 K in temperature and 0.01 in melt fraction. Reversal must preserve the fractions to $10^{-10}$. The relative change of the total heat must stay below $10^{-10}$. No face can decrease entropy, and the relative decrease per step for the column must stay below $10^{-12}$.
     - Test id: `tests/test_separation_temperature_column.py::test_closed_column`
+    - `test_energy_rate` in `tests/test_separation_temperature_smoke.py` compares the power in each cell and the residual for the whole mantle to $10^{-10}$ of the largest separation power. Run `pytest tests/test_separation_temperature_smoke.py` with the test tables installed.
+    - For a reference drop of 4 K, the slope of the multiplier is 0.25 per K inside the interval and zero outside. The centred derivative at either corner is half the interior slope.
+    - The face tests `test_factor` and `test_kink` in `tests/test_separation_temperature.py` check the fraction of the allowed flux and its derivative at both ends of the linear interval. Run `pytest tests/test_separation_temperature.py -m reference_pinned`.
     - Command: `pytest tests/test_separation_temperature_column.py -m reference_pinned --validation-plots`
 
 ## A cell gives away only a phase that it holds

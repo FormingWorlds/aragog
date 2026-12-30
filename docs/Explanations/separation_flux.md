@@ -1,6 +1,6 @@
 # Settling of crystals and rise of melt
 
-How much heat do sinking crystals and rising melt move between 2 cells of a magma ocean?
+Crystals that sink and melt that rises carry latent heat between cells of a magma ocean. The direction of that heat transfer affects the rate at which the mantle cools. An optional [temperature limit](#direction-of-the-heat-flux) stops the transfer where it would heat the warmer cell.
 
 Aragog gives each face between 2 cells the flux that follows from the melt fractions of both cells. Where the melt is lighter than the crystals, melt rises out of the lower cell and crystals sink out of the upper cell. The lower cell must then hold melt, and the upper cell must hold crystals. So a mush below clear melt gets no crystals from above and sends no heat into the clear melt. Where the melt is denser, the 2 cells change roles.
 
@@ -171,21 +171,21 @@ The limits come from a scan of the law with 4 sets of equation-of-state tables, 
 
 Melt can rise into a warmer cell. In that case the latent heat of separation heats the warmer rock and cools the colder rock. At fixed pressure the two cells lose entropy even though they conserve heat.
 
-Set `separation_follows_temperature = true` in `[energy]` to limit this transfer. The default is `false`. Let $j_0$ denote the outward mass flux from supply and intake. For each adjacent pair let $J$ be the lower cell temperature minus the upper one, in K. Use the cell temperatures after phase smoothing. Take the same differences of the solidus and liquidus temperatures at the two pressures. The reference drop at the mean melt mass fraction $m$ is
+Set `separation_follows_temperature = true` in `[energy]` to limit this transfer. The default is `false`. Take a lower cell and the cell above it. Let $j_0$ be the mass flux from supply and intake in kg m$^{-2}$ s$^{-1}$, positive outwards. The drop in temperature along the flow, in K, is
+
+$$
+u = \operatorname{sign}(j_0)(T_{\rm lower}-T_{\rm upper}).
+$$
+
+If $u\leq 0$, the flux stops. Otherwise, compare $u$ with the temperature difference that the two cells would have at the same melt mass fraction. Use the mean $m$ of their two melt mass fractions. At the two cell pressures, subtract the upper solidus temperature from the lower one to obtain $\Delta T_{\rm sol}$, and do the same for the liquidus. Linear interpolation gives a reference difference $D$ in K,
 
 $$
 D = (1-m)\Delta T_{\rm sol} + m\Delta T_{\rm liq}.
 $$
 
-With $u = \operatorname{sign}(j_0)J$, the permitted flux is
+For $0<u<|D|$, only the fraction $u/|D|$ of $j_0$ passes. For example, a drop of 1 K against a reference of 4 K permits a quarter of the flux. For $u>0$ and $u\geq|D|$, the full flux passes, including when $D=0$. When dense melt sinks along a rising melting curve, the rule still reduces the flux for $0<u<|D|$, although the full flux would also increase entropy.
 
-$$
-j=j_0\min\left(1,\frac{\max(0,u)}{|D|}\right).
-$$
-
-At $D=0$, take $j_0$ for $u>0$ and zero otherwise. The limit can reduce flow from hot to cold. For example, when dense melt sinks along a rising melting curve, a small positive $u<|D|$ gives partial flow even though full flow would also increase entropy.
-
-Both cells use the same heat flux $q=jL$, where $L$ is the positive latent heat in J/kg. Their entropy gain per area and time is $qJ/(T_{\rm lower}T_{\rm upper})\geq 0$. This numerical rule uses cell means even when `separation_subcell` sets $j_0$ from the profile inside a cell. It makes no prediction about chemical equilibrium. See the [closed column](../Validation/separation_flux.md#thermal-equilibrium-in-a-closed-column).
+Both cells use the same heat flux $q=jL$, where $j$ is the permitted mass flux and $L$ is the positive latent heat in J/kg. The entropy change due to this heat flux alone, per area and time, is $q(1/T_{\rm upper}-1/T_{\rm lower})\geq 0$. This prescription omits the dissipation of buoyancy work. See the [closed column](../Validation/separation_flux.md#thermal-equilibrium-in-a-closed-column).
 
 ## Limits
 
@@ -194,7 +194,7 @@ Both cells use the same heat flux $q=jL$, where $L$ is the positive latent heat 
 - **Rheological transition.** With `separation_viscosity = "mixture"` the drag changes with the melt fraction at the rheological transition, which can give the law a second peak ([Which transitions give 1 peak](#which-transitions-give-1-peak)). The setup refuses a transition that it cannot check.
 - **Large crystals.** With crystals of 0.1 m a cell can lose its last melt within 1 step of the time integration, and a loose tolerance then accepts a step below the solidus. A test column of 15 cells that cools from the liquidus for 500 yr reached a melt position of $g = -0.57$ (0 at the solidus, 1 at the liquidus) with CVODE at `rtol` $10^{-4}$ and `atol` 0.1 J kg$^{-1}$ K$^{-1}$, and stayed at $g \ge 0$ with $10^{-6}$ and 0.001. For crystals of centimetres or more keep `rtol` at $10^{-6}$ or below and `atol` at 0.01 J kg$^{-1}$ K$^{-1}$ or below.
 - **Missing phase.** `get_state` raises a `RuntimeError` if a face takes away a phase that its melt fractions do not hold, or if mass crosses a wall.
-- **Entropy.** Without the [temperature limit](#direction-of-the-heat-flux), rising melt can transfer heat from cold to warm rock in a mush or at a front below clear melt. The limit applies only to separation.
+- **Entropy.** Without the [temperature limit](#direction-of-the-heat-flux), rising melt can transfer heat from cold to warm rock in a mush or at a front below clear melt. With `separation_subcell`, the face values can permit separation at a freezing front while the mean temperatures of the two cells stop it. The limit applies only to separation and assumes fixed composition.
 - **Continued runs.** A run that continues from a snapshot with another separation flux takes this flux from its first step, so the flux from the mush can change there.
 - **SPIDER.** The 2 codes differ at the top of a mush ([Aragog vs SPIDER](spider_comparison.md#separation-flux)).
 
