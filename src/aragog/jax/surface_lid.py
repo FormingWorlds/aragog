@@ -11,7 +11,7 @@ from typing import NamedTuple
 import jax
 import jax.numpy as jnp
 
-from aragog.lid_balance import HEAT_RTOL, SurfaceLaw, balance, flux_error, heat_miss
+from aragog.lid_balance import SurfaceLaw, balance, flux_error, heat_fault
 from aragog.surface_lid import (
     _GL16,
     _S_SERIES,
@@ -231,17 +231,18 @@ def grey_surface_temperature(f0, d, T_b, k, emissivity, T_eq):
     return jnp.where(T_b <= T_eq, T_b, T)
 
 
-def _bracket_root(f, lo, hi, f_lo, f_hi, tol):
+def _bracket_root(f, lo, hi, f_lo, f_hi, scale):
     """Root of an increasing ``f`` with ``f_lo < 0 < f_hi`` at ``[lo, hi]``: 12 bisection steps,
     then Illinois steps (regula falsi that halves the value of an end kept twice in a row) until
-    ``|f| <= tol``, the bracket closes to round-off or ``_ROOT_STEPS`` are done. The loop has no
-    derivative: ``f`` must carry none, and :func:`_implicit_root` adds it at the root."""
-    lo, hi, f_lo, f_hi, tol = map(jax.lax.stop_gradient, (lo, hi, f_lo, f_hi, tol))
+    ``|f| <= _ROOT_RTOL |scale|``, the bracket closes to round-off or ``_ROOT_STEPS`` are done.
+    The loop carries no derivative; :func:`_implicit_root` adds it at the root."""
+    lo, hi, f_lo, f_hi, scale = map(jax.lax.stop_gradient, (lo, hi, f_lo, f_hi, scale))
+    tol = _ROOT_RTOL * jnp.abs(scale)
 
     def bisect(_, c):
         lo, hi, f_lo, f_hi = c
         mid = 0.5 * (lo + hi)
-        f_mid = f(mid)
+        f_mid = jax.lax.stop_gradient(f(mid))
         below = f_mid < 0.0
         return (
             jnp.where(below, mid, lo),
@@ -255,7 +256,7 @@ def _bracket_root(f, lo, hi, f_lo, f_hi, tol):
         den = f_hi - f_lo
         x = (lo * f_hi - hi * f_lo) / jnp.where(den > 0.0, den, 1.0)
         x = jnp.where(den > 0.0, jnp.clip(x, lo, hi), 0.5 * (lo + hi))
-        f_x = f(x)
+        f_x = jax.lax.stop_gradient(f(x))
         below = f_x < 0.0
         f_lo = jnp.where(below, f_x, jnp.where(kept == -1, 0.5 * f_lo, f_lo))
         f_hi = jnp.where(below, jnp.where(kept == 1, 0.5 * f_hi, f_hi), f_x)
@@ -328,14 +329,7 @@ def surface_state(
 
         lo, hi = jnp.asarray(LID_SHAPE_MIN), jnp.asarray(LID_SHAPE_MAX)
         r_min, r_max = (jax.lax.stop_gradient(residual(v)) for v in (lo, hi))
-        root = _bracket_root(
-            lambda v: jax.lax.stop_gradient(residual(v)),
-            lo,
-            hi,
-            r_min,
-            r_max,
-            _ROOT_RTOL * abs(q),
-        )
+        root = _bracket_root(residual, lo, hi, r_min, r_max, q)
         s_in = _implicit_root(root, residual)
         clipped = jnp.where(r_min >= 0.0, -1, jnp.where(r_max <= 0.0, 1, 0))
         s = jnp.select([clipped == -1, clipped == 1], [LID_SHAPE_MIN, LID_SHAPE_MAX], s_in)
@@ -576,14 +570,7 @@ def _balance_surface(lp, law, delta, energy, base):
         """Find the shape within the admissible bounds."""
         lo, hi = jnp.asarray(LID_SHAPE_MIN), jnp.asarray(LID_SHAPE_MAX)
         rmin, rmax = residual(lo), residual(hi)
-        root = _bracket_root(
-            lambda v: jax.lax.stop_gradient(residual(v)),
-            lo,
-            hi,
-            rmin,
-            rmax,
-            _ROOT_RTOL * abs(q),
-        )
+        root = _bracket_root(residual, lo, hi, rmin, rmax, q)
         val = _implicit_root(root, residual)
         flag = jnp.where(rmin >= 0.0, -1, jnp.where(rmax <= 0.0, 1, 0))
         return jnp.where(flag < 0, lo, jnp.where(flag > 0, hi, val)), flag
@@ -621,8 +608,7 @@ def lid_top(
     ``F_grid`` the surface flux of the mesh [W/m^2]. With the surface tangent and a reference
     temperature, the melt and the lid share a surface in thermal equilibrium. With
     ``check=True`` the ledger also carries the fault of the local heat sum: 0 when it closes,
-    the relative miss of the stored heat times cover above ``HEAT_RTOL``, infinite for a
-    failed flux sum.
+    the relative miss of a stored heat that is refused, infinite for a failed flux sum.
 
     Returns
     -------
@@ -736,8 +722,8 @@ def lid_top(
             w, F_top, F_fluid, surf[2], H_f - H_b, ddelta, net, w * surf[1], op, F_grid, jnp
         )
         held = profile_heat(lp.e, surf[3], profile_top, base['T_b'])
-        miss = heat_miss(held, E / jnp.maximum(delta, LID_DELTA_FLOOR), w, jnp)
-        fault = jnp.where(miss <= HEAT_RTOL, 0.0, miss)
+        stored = E / jnp.maximum(delta, LID_DELTA_FLOOR)
+        fault = heat_fault(held, stored, surf[4], w, jnp)
         fault = jnp.where(bad | ~(surf[0] > 0.0), jnp.inf, fault)
         ledger = (*ledger, jnp.where(shared, fault, 0.0))
     return F_top, F_fluid, lp.volume_top - lp.area * delta, ddelta, dE, ledger, w
