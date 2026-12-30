@@ -659,20 +659,6 @@ def flux_weight(
     return existence_weight(F_b, T_b, k, emissivity, T_eq, delta_on, T_surf=T_s)
 
 
-def open_conductance(w: float, Fp: float, G: float, Gl: float) -> float:
-    """Response ``G_eff(w) = G F' / (F' + w G_l + (1 - w) G)`` [W/m^2/K] of the open surface,
-    per open area, at the lid weight ``w``; 0 for ``F' = 0``.
-
-    In the linear call balance ``F_atm(T_s) = w G_l (T_b - T_s) + (1 - w) G (T_m - T_s)``,
-    with ``F'`` the growth of the atmosphere flux per K of surface warming, a rise ``dT_m``
-    of the melt temperature changes ``F_atm`` by ``(1 - w) G_eff dT_m``. The derivative holds both conductances and the cover fixed.
-    ``Fp``, ``G`` and ``Gl`` in W/m^2/K.
-    """
-    if Fp == 0.0:
-        return 0.0
-    return G * Fp / (Fp + w * Gl + (1.0 - w) * G)
-
-
 @dataclass(frozen=True)
 class LidRates:
     """Rates and fluxes of the lid at one state.

@@ -386,16 +386,6 @@ def existence_weight(F_b, T_b, k, emissivity, T_eq, delta_on):
     return jnp.where(F_b <= 0.0, 1.0, jnp.where(inside, w, 0.0))
 
 
-def open_conductance(w, Fp, G, Gl):
-    """``G_eff(w)`` [W/m^2/K] of :func:`aragog.surface_lid.open_conductance`; 0 for ``F' = 0``.
-
-    The guard puts 1 in the denominator where ``F' = 0`` (``F' + w G_l + (1 - w) G`` is at
-    least ``F'`` for ``w`` in [0, 1]), so neither branch divides by 0 and the gradient is finite.
-    """
-    on = Fp > 0.0
-    return jnp.where(on, G * Fp / jnp.where(on, Fp + w * Gl + (1.0 - w) * G, 1.0), 0.0)
-
-
 def lid_rates(
     *,
     delta,

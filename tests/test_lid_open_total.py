@@ -225,18 +225,29 @@ def test_the_open_part_closes_the_energy_sum_and_follows_the_call_balance(valida
 # --- 3. limits and bounds ------------------------------------------------------------------
 
 
+def _melt_response(w, Fp, G, Gl):
+    """Extra surface loss per K of warmer melt and per open area [W/m^2/K] at a fixed cover."""
+    loss = [
+        at_cover(SurfaceLaw(0.0, Fp, G, 0.0, excess, 0.0, 1.0, 1.0), Gl, w).net
+        for excess in (0.0, 1.0)
+    ]
+    return (loss[1] - loss[0]) / (1.0 - w)
+
+
 @pytest.mark.unit
 @pytest.mark.physics_invariant
-def test_the_open_conductance_at_the_ends_of_the_weight():
-    """``G_eff(0) = G F' / (F' + G)``, ``G_eff(1) = G F' / (F' + G_l)``; 0 for ``F' = 0``."""
-    assert sl.open_conductance(0.0, FP, G_SKIN, G_LID) == pytest.approx(
+def test_the_melt_response_at_the_ends_of_the_cover():
+    """``G F' / (F' + G)`` without a lid, ``G F' / (F' + G_l)`` near full cover, 0 for ``F' = 0``."""
+    assert _melt_response(0.0, FP, G_SKIN, G_LID) == pytest.approx(
         G_SKIN * FP / (FP + G_SKIN), rel=1e-15
     )
-    assert sl.open_conductance(1.0, FP, G_SKIN, G_LID) == pytest.approx(
-        G_SKIN * FP / (FP + G_LID), rel=1e-15
+    w = 1.0 - 1e-9
+    assert _melt_response(w, FP, G_SKIN, G_LID) == pytest.approx(
+        G_SKIN * FP / (FP + G_LID), rel=1e-7
     )
-    assert sl.open_conductance(1.0, 0.0, G_SKIN, 0.0) == 0.0
-    assert sl.open_conductance(0.3, 0.0, G_SKIN, G_LID) == 0.0
+    assert (
+        _melt_response(0.0, 0.0, G_SKIN, 0.0) == _melt_response(0.3, 0.0, G_SKIN, G_LID) == 0.0
+    )
 
 
 @pytest.mark.unit
@@ -248,15 +259,15 @@ def test_the_open_conductance_at_the_ends_of_the_weight():
     frac=st.floats(0.0, 1.0),
     flip=st.booleans(),
 )
-def test_the_open_conductance_is_bounded_and_monotonic_in_the_weight(Fp, G, frac, flip):
-    """``0 < G_eff <= G`` for ``F' > 0``, and ``G_eff`` moves in ``w`` with the sign of
+def test_the_melt_response_is_bounded_and_monotonic_in_the_cover(Fp, G, frac, flip):
+    """The response is above 0 and at most ``G``, and it moves in ``w`` with the sign of
     ``G - G_l`` (rising for the physical ``G_l <= G``)."""
     Gl = G * frac if not flip else G * (1.0 + 10.0 * frac)
-    w = np.linspace(0.0, 1.0, 41)
-    g = np.array([sl.open_conductance(float(x), Fp, G, Gl) for x in w])
-    assert np.all(g > 0.0) and np.all(g <= G * (1.0 + 1e-15))
+    w = np.linspace(0.0, 0.975, 40)
+    g = np.array([_melt_response(float(x), Fp, G, Gl) for x in w])
+    assert np.all(g > 0.0) and np.all(g <= G * (1.0 + 1e-13))
     step = np.diff(g) * np.sign(G - Gl)
-    assert np.all(step >= -1e-15 * G)
+    assert np.all(step >= -1e-13 * G)
 
 
 @pytest.mark.unit
