@@ -259,3 +259,22 @@ def test_flux_check_admits_the_round_off_of_a_steep_atmosphere():
         wrong = replace(ev, surface=ev.surface._replace(net=ev.surface.open + miss))
         with pytest.raises(RuntimeError, match='Lid heat balance failed at cover 0'):
             check_flux(wrong, flux)
+
+
+@needs_eos
+@pytest.mark.parametrize('depth', [0.01, 1.0, 130.0, 5.0e3])
+def test_newton_limit_of_the_lid_states_exceeds_their_round_off(depth):
+    """An implicit step can only converge where its limit is above the spacing of the state."""
+    from aragog.solver.entropy_solver import _cvode_newton_defaults
+    from tests import test_lid_balance as balance
+
+    s, y = balance._column(balance.column.__wrapped__(), 0.4, 0.04)
+    y[-2:] = depth, depth * HEAT
+    s._S0 = y.copy()
+    scales = s._build_nondim_scales()
+    atol, rtol = s._lid_call_tol
+    y_nd = (y - scales.state_offset) / scales.state_scale
+    tolerance = rtol * np.abs(y_nd) * scales.state_scale + atol
+    limit = _cvode_newton_defaults(object())['nonlin_conv_coef'] * tolerance
+    assert np.all(np.spacing(np.abs(y[-2:])) < limit[-2:])
+    assert tolerance[-1] < 1.0e-6 * abs(y[-1])  # the heat still has a relative tolerance
