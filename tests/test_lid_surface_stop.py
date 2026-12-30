@@ -13,6 +13,7 @@ from hypothesis import strategies as st
 from scipy.optimize import OptimizeResult
 
 from aragog.lid_balance import LidFluxError
+from aragog.solver import entropy_solver as es
 from aragog.solver.entropy_solver import SECS_PER_YEAR
 from aragog.solver.lid_events import LidEvents
 from tests.conftest import entropy_eos_copy
@@ -146,9 +147,56 @@ def test_a_stop_without_time_is_refused():
     """At 1e8 yr the 4e-8 yr to the limit of a 0.1 m lid are 3 times the spacing of the ages: the
     solver changes the state and returns the start time, so no heat would be counted."""
     s, _ = _warming_lid('cvode', 0.1, age=1.0e8)
-    with pytest.raises(LidFluxError, match='without a step in time'):
+    with pytest.raises(es.LidRangeError, match='without a step in time'):
         s.solve()
     assert s.solution is None
+
+
+@needs_eos
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('method', ['cvode', 'radau'])
+@pytest.mark.parametrize('reference', [1013.0, 994.0])
+def test_a_start_outside_the_range_has_its_own_error_and_leaves_the_solver_as_it_was(
+    method, reference
+):
+    """The surface starts at 1000 K, 1.28 percent below or 0.60 percent above the column. After the
+    refusal the same solver without a range gives the bits of a solver that never had one."""
+
+    def lid():
+        s, flux = _warming_lid(method, 1.0)
+        bc = s.parameters.boundary_conditions
+        bc.surface_temperature = reference
+        bc.outer_boundary_value = flux + 5.0 * (reference - 1000.0)  # the same line
+        s.parameters.solver.end_time = 1.0e-4
+        return s
+
+    refused, free = lid(), lid()
+    start, entropy = refused._lid_init, refused._S0.copy()
+    with pytest.raises(es.LidRangeError, match='starts outside the temperature range'):
+        refused.solve()
+    assert refused.solution is None
+    np.testing.assert_array_equal(refused._S0, entropy)
+    refused._lid_init = start
+    for s in (refused, free):
+        s.parameters.boundary_conditions.open_surface_range = None
+        s.solve()
+        assert s.solution.t[-1] == pytest.approx(1.0e-4, rel=1.0e-12)
+    np.testing.assert_array_equal(refused.solution.t, free.solution.t)
+    np.testing.assert_array_equal(refused.solution.y, free.solution.y)
+
+
+@needs_eos
+@pytest.mark.parametrize('reference', [1012.0, 994.1])
+def test_a_start_just_inside_the_range_is_accepted(reference):
+    """1.19 percent below and 0.59 percent above the column are inside: the call takes a step."""
+    s, flux = _warming_lid('cvode', 1.0)
+    bc = s.parameters.boundary_conditions
+    bc.surface_temperature = reference
+    bc.outer_boundary_value = flux + 5.0 * (reference - 1000.0)
+    s.solve()
+    assert s.solution.lid_surface_stop
+    limit = 1.006 * reference  # the surface warms
+    assert s.get_state().lid_T_surface == pytest.approx(limit, abs=1.0e-5)
 
 
 @needs_eos
@@ -293,10 +341,11 @@ def test_endpoint_beyond_the_temperature_range_is_rejected(monkeypatch, temperat
     )
     monkeypatch.setattr(ev, 'surface', lambda *args: SimpleNamespace(margin=0.5, w=0.3))
     completed = OptimizeResult(status=0, t=np.array([0.0, 1.0]), y=np.ones((1, 2)))
-    with pytest.raises(LidFluxError, match='temperature range'):
+    with pytest.raises(LidFluxError, match='temperature range') as caught:
         ev.advance(
             lambda *args: completed, 0.0, np.ones(1), 1.0, SimpleNamespace(close=lambda: None)
         )
+    assert type(caught.value) is LidFluxError
 
 
 @pytest.mark.parametrize(
@@ -314,6 +363,8 @@ def test_a_start_outside_the_range_has_the_error_class_of_a_refused_lid(change, 
     ev = LidEvents(solver, None)
     ev.surface = lambda *_: SimpleNamespace(margin=0.5, w=0.3, side=-1)
     refusal = pytest.raises(LidFluxError, match=error)
-    with nullcontext() if error is None else refusal:
+    with nullcontext() if error is None else refusal as caught:
         ev.start(0.0, np.ones(1))
     assert solver._lid_side == -1
+    if error:  # a surface that is not finite is no case for a call without the range
+        assert type(caught.value) is (es.LidRangeError if error == 'range' else LidFluxError)
