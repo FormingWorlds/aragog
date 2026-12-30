@@ -116,7 +116,7 @@ $$
 J = \left.\frac{\partial f}{\partial y}\right|_z + \frac{\partial f}{\partial z}\,\frac{\mathrm{d} z}{\mathrm{d} y}
 $$
 
-- **First term, with $z$ held.** Each rate depends on few cells again, so 1 forward pass for each of 7 groups gives it. A face also reads the temperature slope between the 2 faces beside it, so rate $i$ depends on cells $i-2$ to $i+2$. The rate of cell 1 also depends on the entropy gradient at the CMB. The rates of the lowest cell and of the core states depend on the states of the table above, also on the top cell.
+- **First term, with $z$ held.** Each rate depends on few cells again, so 1 forward pass for each of 7 groups gives it. A face also reads the temperature slope between the 2 faces beside it, so rate $i$ depends on cells $i-2$ to $i+2$. The rate of cell 1 also depends on the entropy gradient at the CMB. The rates of the lowest cell and of the core states can depend on cells 0 to 2, the top cell, this gradient and the core temperature.
 - **Second term.** For each of the 7 numbers, 1 forward pass gives its effect on all rates. A reverse pass gives the derivative of 1 number by all states at once, so 7 of them complete this term.
 
 This makes 14 forward and 7 reverse passes, and 1 more forward pass checks the matrix.
