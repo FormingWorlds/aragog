@@ -71,6 +71,24 @@ def test_only_the_closed_surface_holds_the_heat(scale, seed):
     assert _solve(scale * HEAT, 0.0, side=-1)[0].clipped == -1
 
 
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('seed', [0.0, 0.5, 1.0])
+def test_a_closed_lid_beside_warm_melt_keeps_its_heat(seed):
+    """The melt 8 K above the base would lose 800 times the flux that the atmosphere takes, so
+    the open surface is the warmer one of 2. It cannot hold the heat of the lid."""
+    law = LAW._replace(flux=2.0, slope=0.0, offset=0.0, excess=8.0)
+    drop = law.flux * DEPTH / (K * sl.shape(1.0)[0])  # a closed lid conducts the flux alone
+    heat = HV.profile_heat(1.0, BASE - drop, BASE)
+    surf, out, miss = _solve(heat, seed, law=law)
+    assert abs(miss) < 1.0e-9 and surf.clipped == 0
+    assert out.side == 1 and out.margin > 0.0 and out.w > 0.999
+    assert [surf.s, out.drop] == pytest.approx([1.0, drop], rel=1.0e-6)
+    assert _solve(heat, 0.0, side=-1, law=law)[0].clipped == -1
+    w, found, left = _compiled(law, np.array([DEPTH]), np.array([heat]), 0, seed)
+    np.testing.assert_allclose([w[0], found[0]], [out.w, out.drop], rtol=1.0e-9)
+    assert abs(left[0]) < 1.0e-9
+
+
 def _evaluation(heat, seed, side=0):
     """The accepted lid evaluation with this heat, as the solver hands it to the check."""
     surf, out, _ = _solve(heat, seed, side)
