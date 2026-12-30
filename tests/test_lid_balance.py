@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
+from hypothesis import assume, example, given, settings
+from hypothesis import strategies as st
 from scipy.optimize import brentq
 
 from aragog import surface_lid as sl
@@ -167,6 +169,69 @@ def test_extremum_margin_changes_sign_at_each_fold(side, ratio, before, after):
     assert side * (right.net - left.net) > 1.0e-3
 
 
+def _stable_covers(law, gl):
+    """All stable covers from a scan of the supply law in log-odds of the steady crust fraction.
+
+    ``ln x`` of the supply law minus ``ln x`` of the heat balance rises through 0 at a stable
+    cover. The fraction 0 is stable where the balance at an open surface gives no drop.
+    """
+    from scipy.optimize import brentq
+    from scipy.special import expit
+
+    n = 20.0 / np.log(10.0)
+    a, b = law.slope + gl, law.floor * (law.skin - gl)
+    c = law.flux + law.slope * law.offset
+
+    def gap(z):
+        """Drop of the supply law over the drop of the balance, as a logarithm."""
+        bare = expit(-z)
+        num = c - law.floor * law.skin * law.excess * bare
+        with np.errstate(invalid='ignore', divide='ignore'):
+            drop = np.where(num > 0.0, num / (a + b * bare), 0.0)
+            return z / n + np.log(law.basal / law.onset) - np.log(drop)
+
+    z = np.linspace(-13.0, 80.0, 40001)
+    g = gap(z)
+    up = np.flatnonzero((g[:-1] < 0.0) & (g[1:] >= 0.0))
+    found = [expit(brentq(gap, z[i], z[i + 1], xtol=1e-14)) for i in up]
+    # stable covers beyond the ends of the scan
+    ends = [h for h, out in ((0.0, g[0] >= 0.0), (1.0, g[-1] < 0.0)) if out]
+    return [1.0 - law.floor * (1.0 - h) for h in ends + found]
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+@settings(max_examples=400, deadline=None)
+@given(
+    flux=st.floats(-3.0, 5.0),
+    slope=st.one_of(st.just(0.0), st.floats(-3.0, 3.0).map(lambda v: 10.0**v)),
+    skin=st.floats(0.0, 3.0),
+    offset=st.floats(-50.0, 50.0),
+    excess=st.one_of(st.just(0.0), st.floats(-3.0, 3.0).map(lambda v: 10.0**v)),
+    basal=st.floats(-3.0, 5.0),
+    floor=st.floats(0.01, 1.0),
+    thin=st.floats(-5.0, 0.0),
+)
+# a cold thick lid beside warm melt: the 2 stable covers have only 1 turning point between them
+@example(-0.7, 0.0, 2.3010299956639813, 15.0, 8.3, 0.0, 1.0, -4.0)
+def test_each_side_finds_every_stable_cover(
+    flux, slope, skin, offset, excess, basal, floor, thin
+):
+    """The low side gives the smallest and the high side the largest cover of a dense scan. A
+    side without a stable cover says so with a margin of at most 0."""
+    from aragog.lid_balance import SurfaceLaw, balance
+
+    G_skin = 10.0**skin
+    law = SurfaceLaw(10.0**flux, slope, G_skin, offset, excess, 10.0**basal, floor, 200.0)
+    covers = _stable_covers(law, G_skin * 10.0**thin)
+    sides = [balance(law, G_skin * 10.0**thin, side) for side in (-1, 1)]
+    assume(all(abs(s.margin) > 1.0e-6 for s in sides))
+    held = [s.w for s in sides if s.margin > 0.0]
+    assert held and covers
+    assert min(held) == pytest.approx(min(covers), abs=1.0e-6)
+    assert max(held) == pytest.approx(max(covers), abs=1.0e-6)
+
+
 @pytest.mark.unit
 @pytest.mark.physics_invariant
 def test_same_supply_can_support_two_stable_surfaces():
@@ -274,7 +339,15 @@ def test_jax_uses_the_same_closed_surface(column, weight, depth):
 
 @pytest.mark.unit
 @pytest.mark.physics_invariant
-def test_jax_derivative_matches_perturbations_on_both_branches():
+@pytest.mark.parametrize(
+    'point,step',
+    [
+        ([1.8 * F, 1.0e-4, 50.0, P, 0.96], [1.0e-5, 1.0e-8, 1.0e-4, 1.0e-5, 1.0e-6]),
+        ([6.0e3, 8.3, 0.02, 1.0e-3, 0.96], [1.0e-2, 1.0e-5, 1.0e-7, 1.0e-7, 1.0e-6]),
+    ],
+    ids=['2 turning points', '1 turning point'],
+)
+def test_jax_derivative_matches_perturbations_on_both_branches(point, step):
     """Differentiate the cover as well as the fluxes, away from either turning point."""
     jax = pytest.importorskip('jax')
     import jax.numpy as jnp
@@ -288,8 +361,7 @@ def test_jax_derivative_matches_perturbations_on_both_branches():
         result = balance(law, gl, side, xp=xp)
         return xp.array([result.w, result.open, result.net, result.drop])
 
-    point = np.array([1.8 * F, 1.0e-4, 50.0, P, 0.96])
-    step = np.diag([1.0e-5, 1.0e-8, 1.0e-4, 1.0e-5, 1.0e-6])
+    point, step = np.array(point), np.diag(step)
     derivative = jax.jit(jax.jacfwd(lambda x, side: values(x, side, jnp)))
     for side in (-1, 1):
         reference = values(point, side, np)
