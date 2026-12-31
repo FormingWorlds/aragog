@@ -113,7 +113,8 @@ def refuse_unmodelled_regime(budget: CoreEnergyBudget, t_cmb) -> None:
     more, or when the density factor ``1 - sum_i beta_i c_i`` falls below ``LIN_FACTOR_MIN``, or
     when its gravitational capacity there is negative or NaN. An enriched core at or below
     ``t_freeze`` is refused: its outer core can still hold liquid there, whose latent heat the
-    budget does not book. A legacy-mode budget books no inner core, so it refuses no state.
+    budget does not book. A legacy-mode budget books no inner core, so it refuses no state, and
+    a falling-crystal budget (``freezing = 'fall'``) books the heat of every regime it meets.
 
     Parameters
     ----------
@@ -134,7 +135,7 @@ def refuse_unmodelled_regime(budget: CoreEnergyBudget, t_cmb) -> None:
         temperature, for a tabulated profile at a temperature outside its tabulated isentropes,
         or for a melting curve of a class it does not know.
     """
-    if budget.capacity_mode == 'legacy':  # no inner core, latent or gravitational heat
+    if budget.capacity_mode == 'legacy' or budget.snow is not None:
         return
     curve = budget.melting_curve
     alloy = isinstance(curve, AlloyLiquidus)

@@ -139,7 +139,8 @@ The module refuses these inputs when it is built:
 
 A call raises an error at its end for a state where:
 
-- the core is in the top-down or snow regime, or freezes completely without growing from the centre; this refusal acts with every melting curve ([diagnostic outputs](#diagnostic-outputs));
+- with `freezing = "centre"` and any melting curve, the core is in the top-down or snow regime, or freezes completely without growing from the centre ([diagnostic outputs](#diagnostic-outputs));
+- with `freezing = "fall"` and sulfur, the core passes one of the [bounds of the falling-crystal model](core_iron_snow.md#bounds-and-what-happens-outside-them), for example a liquid shell reaches its eutectic composition. This model follows the top-down and snow regimes;
 - the outer-core light elements of an enriched core sum to $1 - 10^{-6}$ or more;
 - the density factor $1 - \sum_i \beta_i c_i$ falls below 0.8;
 - the gravitational capacity is negative or not a number;
@@ -532,6 +533,7 @@ When `core_bc = "core_module"`, which needs `inner_boundary_condition = 1`, the 
 - `w_S`, `w_C`, `w_O`, `w_Si`, `w_H`, `w_N`: Bulk mass fractions of the light elements in the core (dimensionless), used only with `melting_curve = "alloy"`; with another melting curve, a value other than 0 is refused. Each is a finite number of at least 0, their sum is below 1, and an unset key is 0. S, C and O lower the liquidus; Si, H and N do not. With `"alloy"`, a nonzero `alpha_c` or `c_light` is refused.
 - `D_S`, `D_C`, `D_O`, `D_Si`, `D_H`, `D_N`: Solid/liquid partition coefficients of the light elements at the inner-core boundary (dimensionless, in $[0, 1]$), used only with `melting_curve = "alloy"`. Default $1.0$, no enrichment ([light elements in the outer core](#light-elements-in-the-outer-core)). With another melting curve, a value other than 1 is refused.
 - `beta_S`, `beta_C`, `beta_O`, `beta_Si`, `beta_H`, `beta_N`: Compositional expansivity of each light element, the fractional decrease of the outer-core density per unit mass fraction (dimensionless, finite and at least 0), used only with `melting_curve = "alloy"`. Default $0.0$, no gravitational energy from that element. With another melting curve, a value other than 0 is refused.
+- `freezing`: Where iron crystallises, `"centre"` (default) or `"fall"`. `"centre"` grows the inner core from the centre. `"fall"` lets iron crystals form in each shell where the liquid is below its freezing composition; they fall, and melt deeper down or join the inner core ([falling iron crystals](core_iron_snow.md)). In both modes the inner core melts back [when the core warms](core_iron_snow.md#when-the-core-warms). `"fall"` needs `melting_curve = "alloy"` with S as the only light element, `D_S = 0`, a positive `latent_heat`, `capacity_mode = "profile"`, `profile_source = "gaussian"`, no `stratification`, the CVODE solver, and `use_jax_jacobian = false` where a JAX right-hand side is available. With `w_S = 0` it builds the `"centre"` budget.
 - `t_m0`, `t_m1`, `t_m2`: Coefficients of the quadratic melting curve (K, Pa$^{-1}$, Pa$^{-2}$), all three required with `melting_curve = "quadratic"`, accepted and not used with `"alloy"`. (PROTEUS defaults: $2677.0$, $2.95\times 10^{-12}$, $8.37\times 10^{-25}$.)
 - `ds_fusion`: Entropy of fusion at the inner-core boundary (J kg$^{-1}$ K$^{-1}$). Default $172.8$.
 - `latent_heat`: Constant latent heat of fusion (J kg$^{-1}$), in place of $T_\text{icb}\,\Delta s$ from `ds_fusion` (750 kJ kg$^{-1}$ in Nimmo (2015a)[^cite-nimmo2015a], ch. 8.02, Table 2, and in the note to Table 2 of Nimmo (2015b)[^cite-nimmo2015b], ch. 9.08).
@@ -568,17 +570,21 @@ PROTEUS writes seven diagnostics of this budget to its output helpfile on every 
 - `core_strat_depth`: the stable layer thickness below the CMB;
 - `core_T_top`: the temperature at the top of the core (the top shell cell with a shell, else $T_\text{cmb}$).
 
+With `freezing = "fall"` and sulfur, the budget gives none of the inner-core diagnostics ([limits](core_iron_snow.md#limits)), and PROTEUS has no setting for this mode.
+
 With `melting_curve = "alloy"`, `CoreModule.diagnostics()` also returns `core_w_<el>_oc`, the outer-core mass fraction of each light element, and `core_past_eutectic`, true when the outer-core liquid is past its eutectic at any of 65 radii evenly spaced from the inner-core boundary (the centre before the onset) to the CMB.
 
 With `profile_source = "paleos"`, `CoreModule.diagnostics()` also returns `core_eos_outside_calibration`. It is the core mass fraction outside the calibration window of the PALEOS liquid: 8000 to 14,000 K and 50 to 1300 GPa. On this path Aragog does not compute the entropy budget behind `core_dynamo_margin` and `core_B_rms` ([limits](core_tabulated.md#what-the-path-refuses)).
 
-The budget books latent and gravitational heat only for an inner core that grows from the centre and for its freeze-out. The module checks the state at every accepted step, and a call raises an error at its end when the core:
+With `freezing = "centre"`, the budget books latent and gravitational heat only for an inner core that grows from the centre and for its freeze-out. The module checks the state at every accepted step, and a call raises an error at its end when the core:
 
 - enters the top-down or snow regime;
 - freezes completely without growing from the centre;
 - is enriched and at or below its freeze-out temperature.
 
-The energetics of those states are not modelled. With enrichment, the liquid above the inner-core boundary holds the composition the inner core has left, and the regime is found from that composition: where this liquid sits below its liquidus, the core is in the snow regime. A call that fails is not checked: it stops early and books no energy.
+With `freezing = "fall"` and sulfur, the [falling-crystal model](core_iron_snow.md) books the heat of the crystals in the top-down and snow regimes, and the module does not raise for the regime. That model stops the run before a liquid shell reaches its eutectic composition, so before the core freezes completely.
+
+With enrichment, the liquid above the inner-core boundary holds the composition the inner core has left, and the regime is found from that composition: where this liquid is below its liquidus, the core is in the snow regime. A call that fails is not checked: it stops early and books no energy.
 
 With the iron or quadratic curve, the light-element fraction of the outer core is fixed: the gravitational term uses a constant `c_light` and the iron curve a constant depression, where complete rejection of light elements by the growing inner core would raise the outer-core fraction as $c_0 M_\text{core} / M_\text{oc}$. With a gravitational term or a light-element depression in use, a call whose inner core holds more than a tenth of the core mass ($M_\text{oc} / M_\text{core} < 0.9$, where the gravitational term would be low by up to 10 percent) raises an error. With `melting_curve = "alloy"` the outer core follows the enrichment law of [light elements in the outer core](#light-elements-in-the-outer-core), and this bound does not apply ([validation](../Validation/core.md#an-alloy-core-has-no-bound-on-the-outer-core-mass)).
 

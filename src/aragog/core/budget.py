@@ -213,6 +213,9 @@ class CoreEnergyBudget:
                 'well-mixed outer core; stratification = true holds a stable layer apart'
             )
         self.outer_floor = _outer_floor(bulk, part) if self.enriched else 0.0
+        # falling crystals: the shells (``SnowShells``) and the path table the solver sets
+        self.snow = None
+        self.snow_table = None
 
     @property
     def partition(self) -> dict:
@@ -294,11 +297,20 @@ class CoreEnergyBudget:
 
     # -- inner core ----------------------------------------------------------
 
+    def _refuse_fall(self, name: str) -> None:
+        """Refuse ``name``, a quantity of the inner core at the centre, with falling crystals."""
+        if self.snow is not None:
+            raise ValueError(
+                f'core_module: {name} belongs to the inner core at the centre; with freezing = '
+                "'fall' the shells hold the inner core (aragog.core.iron_snow)"
+            )
+
     @functools.cached_property
     def t_onset(self) -> float:
         """CMB temperature [K] for inner-core nucleation onset at the centre; for a tabulated
         profile whose isentropes never meet the melting curve at the centre, the end of its
         grid (see ``_t_onset_tabulated``), which is then no nucleation temperature."""
+        self._refuse_fall('t_onset')
         if self.tabulated:
             return self._t_onset_tabulated
         p = self.profiles
@@ -326,6 +338,7 @@ class CoreEnergyBudget:
         """CMB temperature [K] for full core freeze-out at the CMB. With enrichment, the melting
         point at the CMB of the outer-core composition at the full core mass, capped (see
         :meth:`composition`); the regime guard refuses an enriched state at or below it."""
+        self._refuse_fall('t_freeze')
         if self.enriched:
             return float(self._enriched_liquidus(self.profiles.r_cmb))
         return float(self.melting_curve.t_melt(self.profiles.p_cmb))
@@ -373,7 +386,9 @@ class CoreEnergyBudget:
 
     def superheat(self, r, t_cmb):
         """Adiabat minus melting curve [K] at radius ``r``; positive = liquid. With enrichment
-        the melting point is that of the outer core an inner core of radius ``r`` leaves."""
+        the melting point is that of the outer core an inner core of radius ``r`` leaves. With
+        falling crystals it raises: the shells hold the inner core."""
+        self._refuse_fall('superheat')
         p = self.profiles
         if self.enriched:
             return p.adiabat(r, t_cmb) - self._enriched_liquidus(r)
@@ -475,7 +490,10 @@ class CoreEnergyBudget:
         would silently read zero. The rule divides by the magnitude of
         dS/dr: a crossing from frozen below to liquid above has dS/dr >= 0,
         and a negative computed slope is round-off inside the onset band.
+
+        With falling crystals (``snow``) it raises: the shells hold the inner core.
         """
+        self._refuse_fall('r_icb')
         if isinstance(t_cmb, jax.core.Tracer) or isinstance(
             self.profiles.r_cmb, jax.core.Tracer
         ):
@@ -540,6 +558,7 @@ class CoreEnergyBudget:
 
     def nucleation_factor(self, t_cmb):
         """Diagnostic activation in [0, 1]: sigmoid of centre subcooling."""
+        self._refuse_fall('nucleation_factor')
         return jax.nn.sigmoid(-self.superheat(0.0, t_cmb) / self.icn_width)
 
     def _boundary_sensitivity(self, t_cmb):
@@ -641,6 +660,8 @@ class CoreEnergyBudget:
         light elements mix up to ``gravitational_upper`` (default the same radius), the base of
         the stable layer when a shell is resolved.
         """
+        if self.snow is not None:
+            return self.secular_capacity() + self._table().capacity(t_cmb)
         if self.capacity_mode == 'legacy':
             return self.secular_capacity()
         upper = self.r_convecting if self.stratification else None
@@ -677,6 +698,8 @@ class CoreEnergyBudget:
                 'heat_content is the full-core content; a stratified budget evolves '
                 'only its convecting volume'
             )
+        if self.snow is not None:
+            return self._secular_content(float(t_cmb)) - float(self._table().heat(float(t_cmb)))
         if self.capacity_mode == 'legacy' or float(t_cmb) >= self.t_onset:
             return self._secular_content(float(t_cmb))
         on_set = self._secular_content(self.t_onset)
@@ -700,7 +723,9 @@ class CoreEnergyBudget:
         :meth:`TabulatedCoreProfiles.secular_heat_change`) and the released energy is
         integrated over ``u = sqrt(T_onset - T)`` with the panel width ``-d_t / (u_0 + u_1)``,
         split at freeze-out by the exact change ``T_freeze - t_cmb`` and at the kinks and steps
-        of the boundary capacity (``_kinks``).
+        of the boundary capacity (``_kinks``). With falling crystals the change is that of the
+        solver call from its start at ``t_cmb`` through the lowest temperature of the call:
+        the difference of the heat the shells have released at its 2 ends.
 
         Parameters
         ----------
@@ -727,6 +752,10 @@ class CoreEnergyBudget:
         t0, dt = float(t_cmb), float(d_t)
         if not (_np.isfinite(t0) and _np.isfinite(dt)):
             return float('nan')
+        if self.snow is not None:
+            tab = self._table()
+            released = float(tab.heat(t0 + dt)) - float(tab.heat(t0, start=True))
+            return dt * float(self.secular_capacity()) - released
         if self.tabulated:
             secular = self.profiles.secular_heat_change(t0, dt)
         else:
@@ -749,6 +778,15 @@ class CoreEnergyBudget:
                 above = t_a > self.t_freeze or (t_a == self.t_freeze and d_a > 0.0)
                 released += self._released_panel(u_a, width, above)
         return secular - released
+
+    def _table(self):
+        """The path table of a falling-crystal budget, which the solver sets for each call."""
+        if self.snow_table is None:
+            raise ValueError(
+                "a budget with freezing = 'fall' takes its heat from the path table of the "
+                'solver call; it has none yet'
+            )
+        return self.snow_table
 
     @functools.cached_property
     def _kinks(self):

@@ -232,7 +232,7 @@ class CVODE:
         if keep_high_order and max_step_size is None:
             raise ValueError('keep_high_order needs max_step_size')
         self.keep_high_order = keep_high_order
-        self._mem = None
+        self._mem = self._dense = None
         self._info = {}
 
     @property
@@ -241,6 +241,16 @@ class CVODE:
         if self._mem is not None:
             return _counter(self._mem, 'NumSteps')
         return self._info.get('NumSteps', 0)
+
+    def interpolate(self, t):
+        """State at ``t`` inside the last accepted step, from the polynomial of the step.
+
+        For the root function during :meth:`solve`; None before the first step.
+        """
+        if self._mem is None or self.num_steps == 0:
+            return None
+        _check('CVodeGetDky', cvodes.CVodeGetDky(self._mem, float(t), 0, self._dense))
+        return core.N_VGetArrayPointer(self._dense).copy()
 
     def get_info(self):
         """Return the counters for the most recent solve, and after a root ``RootsFound``: for
@@ -353,7 +363,7 @@ class CVODE:
 
         states = [y0.copy()]
         roots = errors = Samples()
-        self._mem = mem
+        self._mem, self._dense = mem, core.N_VNew_Serial(n, ctx)
         try:
             for t in ts[1:]:
                 flag, now = cvodes.CVode(mem, float(t), vec, cvodes.CV_NORMAL)
@@ -396,7 +406,7 @@ class CVODE:
             raise
         finally:
             faults.clear()
-            self._mem = None
+            self._mem = self._dense = None
         message = StatusEnum(flag).name if flag in StatusEnum else f'FLAG_{flag}'
         if message in FAILURE_REASONS:
             message += f' ({FAILURE_REASONS[message]})'
