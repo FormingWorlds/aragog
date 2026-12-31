@@ -620,6 +620,29 @@ def test_the_numpy_search_takes_the_mass_flux_for_the_interval_heat(monkeypatch,
     np.testing.assert_array_equal(solver.state.jgrav_heat[1:-1], flux * heat)
 
 
+@pytest.mark.parametrize('rheology', [False, True])
+def test_the_jax_search_takes_the_mass_flux_for_the_interval_heat(monkeypatch, rheology):
+    """With the interval heat neither the search of the peak nor the stored law of the JAX path
+    evaluates the law of the heat flux. Without compilation each call runs the Python code."""
+    jax = pytest.importorskip('jax')
+    from aragog.jax import phase
+
+    solver = _separation_solver(rheology, separation_heat='interval')
+    eos, params, mesh = _jax_parts(solver)
+    _, phase_heat, _ = _jax_parts(solver, separation_heat='phase')
+
+    def refuse(*args, **kwargs):
+        """Stand for the law of the heat flux [W/m²]."""
+        raise AssertionError('law of the heat flux')
+
+    monkeypatch.setattr(phase, 'separation_heat_law', refuse)
+    with jax.disable_jit():
+        found = phase.with_separation_peak(mesh, eos, params)
+        assert (found.separation_table is None) is not rheology
+        with pytest.raises(AssertionError, match='law of the heat flux'):
+            phase.with_separation_peak(mesh, eos, phase_heat)
+
+
 @pytest.mark.parametrize(
     'enabled, peak_heat, peak_enabled',
     [
