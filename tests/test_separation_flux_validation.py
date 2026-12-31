@@ -274,6 +274,7 @@ def test_the_output_state_refuses_a_heat_law_with_2_peaks(monkeypatch):
     pressure, eta = s._P_basic_flat[1:-1], np.full(s._n_stag + 1, 11.0)
     s._check_separation_law(eta)
     mass_law = s.state.separation_law(eta[1:-1])
+    # A constant 1e6 J/kg converts the mass flux to W/m² without a shift of the peak.
     check_single_peak(lambda x: 1e6 * mass_law(x), pressure)
 
     first = s.state._moving_heat_ends[0]
@@ -307,6 +308,7 @@ def test_the_transition_limits_give_1_peak_at_every_solid_viscosity(smoothing, b
         for solid in solids:
             law = _heat_law(s, solid)
             try:
+                # This factor makes a dip of 1e-6 W/m² reach the 1e-3 W/m² limit.
                 check_single_peak(lambda x: 1e3 * law(x), pressure)
             except ValueError:
                 return True

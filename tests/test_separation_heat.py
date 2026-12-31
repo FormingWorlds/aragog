@@ -113,6 +113,17 @@ def _jax_parts(s, up=1.0, **overrides):
     return eos, params, with_separation_peak(mesh, eos, params)
 
 
+def _jax_column():
+    """Return a column with a surface heat loss of 100 W/m² and its JAX inputs."""
+    from tests.test_cmb_closure_ledger import _jax_args
+
+    s = _separation_solver()
+    surface = s.parameters.boundary_conditions
+    surface.outer_boundary_condition, surface.outer_boundary_value = 4, 100.0
+    eos, _, mesh, walls, heating, _ = _jax_args(s)
+    return s, eos, mesh, walls, heating
+
+
 @pytest.mark.reference_pinned
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('path', ['numpy', 'jax'])
@@ -467,12 +478,8 @@ def test_the_jax_setup_refuses_a_table_that_gives_no_heat_of_melting():
     from aragog.jax.phase import MeshArrays, PhaseParams, with_separation_peak
     from aragog.jax.solver import solve_entropy
     from aragog.solver.cvode_jax import build_jax_rhs_and_jacobian
-    from tests.test_cmb_closure_ledger import _jax_args
 
-    s = _separation_solver()
-    surface = s.parameters.boundary_conditions  # a constant heat loss needs no surface state
-    surface.outer_boundary_condition, surface.outer_boundary_value = 4, 100.0
-    eos, _, mesh, walls, heating, _ = _jax_args(s)
+    s, eos, mesh, walls, heating = _jax_column()
     bad = eqx.tree_at(
         lambda e: e._heat_capacity_melt._values, eos, replace_fn=lambda values: 5.0 * values
     )
@@ -494,12 +501,8 @@ def test_the_jax_solver_does_not_take_the_peak_of_another_heat():
     pytest.importorskip('jax')
     from aragog.jax.phase import PhaseParams, with_separation_peak
     from aragog.jax.solver import solve_entropy
-    from tests.test_cmb_closure_ledger import _jax_args
 
-    s = _separation_solver()
-    surface = s.parameters.boundary_conditions  # a constant heat loss needs no surface state
-    surface.outer_boundary_condition, surface.outer_boundary_value = 4, 100.0
-    eos, _, mesh, walls, heating, _ = _jax_args(s)
+    s, eos, mesh, walls, heating = _jax_column()
     own, foreign = (
         PhaseParams.from_parameters(s.parameters, separation_heat=heat) for heat in MODES
     )
@@ -524,12 +527,8 @@ def test_the_jax_solution_has_a_derivative_in_the_tables_of_the_heat():
 
     from aragog.jax.phase import PhaseParams, with_separation_peak
     from aragog.jax.solver import dSdt, solve_entropy
-    from tests.test_cmb_closure_ledger import _jax_args
 
-    s = _separation_solver()
-    surface = s.parameters.boundary_conditions  # a constant heat loss needs no surface state
-    surface.outer_boundary_condition, surface.outer_boundary_value = 4, 100.0
-    eos, _, mesh, walls, heating, _ = _jax_args(s)
+    s, eos, mesh, walls, heating = _jax_column()
     params = PhaseParams.from_parameters(s.parameters)
     start = _profile(s, np.where(np.arange(s._n_stag) % 2 == 0, 0.95, 0.35))
     weight, years = np.arange(1.0, s._n_stag + 1.0), 1e-8
