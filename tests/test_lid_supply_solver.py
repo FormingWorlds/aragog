@@ -18,7 +18,14 @@ pytestmark = [pytest.mark.smoke, pytest.mark.timeout(300), needs_eos]
 
 
 def _column(
-    enabled=True, floor=0.0, separation=True, share=1.0, drag='melt', thin=False, heat='phase'
+    enabled=True,
+    floor=0.0,
+    separation=True,
+    share=1.0,
+    drag='melt',
+    thin=False,
+    heat='phase',
+    grain=1.0e-3,
 ):
     """Build a column with a mush base and a prescribed atmosphere flux."""
     params = _build(
@@ -42,6 +49,7 @@ def _column(
     params.energy.gravitational_separation = separation
     params.energy.separation_heat = heat
     params.phase_mixed.separation_viscosity = drag
+    params.phase_mixed.grain_size = grain  # [m]
     params.energy.convection = True
     params.phase_solid.rheology = SolidRheologyParams(
         enabled=True, stress_closure_mode='local', lid_base_mode='fixed'
@@ -191,6 +199,87 @@ def test_the_solver_checks_the_melt_that_the_lid_takes(share):
     assert refused[0] > 0
     assert (refused[1] > 0) == (share > 0.0)
     assert refused[2] == (5 if share > 0.0 else refused[0])
+
+
+def _set_lid(s, x, thickness, surface=950.0):
+    """Evaluate a full lid [m] over a melt fraction x, with a surface temperature [K]."""
+    y = s._S0.copy()
+    y[s._n_stag - 1] = s._lid_S_sol + x * (s._lid_S_liq - s._lid_S_sol)
+    y[-2:] = (thickness, thickness * s._lid_hv.profile_heat(0.0, surface, s._lid_T_sol))
+    s._dSdt_single(0.0, y)
+    return s._lid_last
+
+
+@pytest.mark.physics_invariant
+def test_the_solver_accepts_its_growth_between_the_nodes_of_the_table():
+    """Where the supply curve bends upwards its straight lines lie above it. The solver accepts the
+    growth there for lids over which rising melt or freezing melt limits the front."""
+    s = _column()
+    limited = 0
+    for x in (0.0051, 0.01003, 0.065338, 0.077, 0.0775, 0.08, 0.085):
+        for thickness in np.geomspace(300.0, 700.0, 25):
+            lid = _set_lid(s, x, thickness)
+            supply = np.interp(lid.S_f, s._lid_supply.entropy, s._lid_supply.melt_flux)
+            limited += lid.surf.q_b - lid.F_c > supply
+            s._check_lid_step(s._lid_delta_lo, 0, 0.0)
+    assert 50 < limited < 175
+
+
+@pytest.mark.physics_invariant
+def test_the_solver_accepts_its_growth_close_to_the_heat_balance():
+    """The front of a lid that conducts hardly more than the cell brings keeps all crystals. The
+    heat that drives it is then a small difference of 2 fluxes of 538 W/m²."""
+    from scipy.optimize import brentq
+
+    s = _column()
+
+    def drive(x):
+        """Heat that freezing must supply [W/m²]."""
+        lid = _set_lid(s, x, 30.0)
+        return lid.surf.q_b - lid.F_c
+
+    balance = brentq(drive, 0.5, 0.55, xtol=1.0e-16)
+    drives = []
+    for offset in np.geomspace(1.0e-5, 1.0e-15, 41):
+        drives.append(drive(balance - offset))
+        s._check_lid_step(s._lid_delta_lo, 0, 0.0)
+    assert drives[0] > 0.1 and min(drives) < 1.0e-10
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('share', [0.0, 1.0])
+def test_melt_denser_than_the_crystals_supplies_no_heat(share):
+    """Melt that sinks brings nothing to the lid, and the solver accepts the growth of the lid."""
+    s = _column(share=share, thin=True, grain=0.1)
+    assert s.state.separation_law(lid=True)(np.array([[0.3]])).item() < 0.0
+    assert np.all(s._lid_supply.melt_flux == 0.0)
+    for x in (0.1, 0.3, 0.9):
+        lid = _set_lid(s, x, 300.0, surface=500.0)
+        assert lid.rates.speed > 0.0 and lid.rates.stop == 1.0
+        assert 0.0 <= lid.F_b - lid.F_c < 1.0e-3 * lid.surf.q_b
+        s._check_lid_step(s._lid_delta_lo, 0, 0.0)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('case', ['last melt', 'thickness limit'])
+def test_the_check_leaves_out_a_front_that_a_stop_slows(case):
+    """In the last 0.5 J/kg/K above the solidus and near 80 % of the top cell a stop slows the
+    front, so it keeps fewer crystals than the share. The solver accepts this."""
+    from dataclasses import replace
+
+    s = _column(thin=True)
+    x, thickness = 0.3, 0.79 * s._lid_h_top
+    if case == 'last melt':
+        x, thickness = 0.2 / (s._lid_S_liq - s._lid_S_sol), 300.0
+    lid = _set_lid(s, x, thickness, surface=500.0)
+    assert lid.surf.q_b > lid.F_c and lid.rates.w == 1.0 and lid.rates.speed > 0.0
+    assert (lid.rates.stop < 1.0) == (case == 'thickness limit')
+    s._check_lid_step(s._lid_delta_lo, 0, 0.0)
+    s._lid_last = replace(
+        lid, rates=replace(lid.rates, stop=1.0), S_f=max(lid.S_f, s._lid_S_sol + 1.0)
+    )
+    with pytest.raises(RuntimeError, match='the lid '):
+        s._check_lid_step(s._lid_delta_lo, 0, 0.0)
 
 
 @pytest.mark.physics_invariant
