@@ -412,6 +412,9 @@ class MeshArrays(eqx.Module):
     # where it follows the state; both None: a full search in each evaluation of the fluxes
     separation_peak: jax.Array | None = eqx.field(init=False)
     separation_table: jax.Array | None = eqx.field(init=False)
+    separation_peak_law: tuple[str, bool] | None = eqx.field(
+        static=True, init=False, default=None
+    )
 
     def __init__(
         self,
@@ -1180,12 +1183,18 @@ def with_separation_peak(
     """
 
     def with_values(peak, table):
-        return eqx.tree_at(
+        """Mark the new mesh with the heat law and the solid rheology used by the search."""
+        result = eqx.tree_at(
             lambda m: (m.separation_peak, m.separation_table),
             mesh,
             (peak, table),
             is_leaf=lambda x: x is None,
         )
+
+        # Static fields lie outside the leaves that tree_at replaces.
+        key = (params.separation_heat, params.rheology.enabled)
+        object.__setattr__(result, 'separation_peak_law', key)
+        return result
 
     mesh = with_values(None, None)
     if not params.grav_sep > 0.0:
@@ -1459,7 +1468,10 @@ def compute_fluxes(
     params : PhaseParams
         Static material parameters and transport flags.
     mesh : MeshArrays
-        Mesh geometry and transform matrices.
+        Mesh geometry and transform matrices. The peak search ignores a stored
+        peak or table for a different heat law or rheology setting. Call
+        :func:`with_separation_peak` again after a change of material properties,
+        drag law or EOS tables.
     heating_rate : jax.Array
         Internal heating rate at staggered nodes [W/kg]
         (radionuclide + tidal, pre-computed by caller).
@@ -1653,7 +1665,10 @@ def compute_fluxes(
     gphi_stag = (S_stag - S_sol_stag) / dS_stag
     solid = (log10_eta_eff[1:-1],) if params.rheology.enabled else ()  # follows the state
     peak = mesh.separation_peak
-    if mesh.separation_table is not None:
+    key = (params.separation_heat, params.rheology.enabled)
+    if mesh.separation_peak_law not in (None, key):
+        peak = _find_peak(eos, params, mesh, *solid)
+    elif mesh.separation_table is not None:
         peak = peak_of_stored_law(mesh.separation_table, *solid)
     elif peak is None:
         peak = _find_peak(eos, params, mesh, *solid)
