@@ -160,7 +160,7 @@ With the default `separation_heat = "phase"` the solver checks this: each accept
 - the crust takes more melt than can rise;
 - the crust keeps less than the fraction $s$ of the crystals.
 
-The check leaves out the states in which the thickness limit or the last 0.5 J/kg/K above the solidus slow the front.
+The check leaves out the states in which the thickness limit or the last 0.5 J/kg/K above the solidus slow the front. It does not notice a crust that grows too fast.
 
 #### A front that retreats
 

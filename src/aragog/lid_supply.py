@@ -87,7 +87,7 @@ def melt_budget(eos, pressure, mass_law, entropy, fraction, heat, retention):
     """Return the :class:`MeltBudget` of a lid at the pressure [Pa] of its base.
 
     It takes the heat of the moving melt from ``eos`` itself. A :class:`LidSupply` that was built
-    with another heat then fails in :func:`check_melt_budget`. ``mass_law`` is that of
+    with a larger heat then fails in :func:`check_melt_budget`. ``mass_law`` is that of
     :meth:`aragog.solver.entropy_state.EntropyState.separation_law` [kg/m²/s].
     """
     first, last = heat_of_moving_melt(eos, pressure, 'phase')
@@ -317,9 +317,10 @@ def check_melt_budget(budget, entropy, *, rho, dh, q_b, F_c, F_base, speed):
     close to the solidus. Seen from the front ``a = J + x rho V`` of melt arrives, and
     ``rho V >= s a`` keeps the share ``s`` of the crystals.
 
-    The heat of the melt comes from ``budget``, so a table or a growth law that takes another heat
-    fails here. An error in :func:`aragog.separation.heat_of_moving_melt` or in the separation
-    law itself does not. Do not call it where a stop reduces the speed.
+    The heat of the melt comes from ``budget``, so a table or a growth law with a larger heat, as
+    that of the whole melting interval, fails here. A smaller heat gives a front that is too fast.
+    This breaks neither limit and passes, as does an error in the separation law itself. Do not
+    call the check where a stop reduces the speed.
 
     Parameters
     ----------

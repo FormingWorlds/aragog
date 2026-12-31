@@ -660,7 +660,8 @@ The count is no reference where the misfit is large. At 6 GPa the count gives th
         - `::test_the_growth_equals_a_count_of_melt_and_crystals` compares the law with the count in 60 cases from 3% to 90% melt, to 1%.
         - `::test_the_growth_follows_the_count_where_the_other_limit_takes_over` does this for consistent heat capacities where the rules switch, to 0.5%.
         - `::test_a_wrong_heat_fails_the_count` shows that 6 wrong heats miss the count by more than 10%.
-        - `::test_the_check_refuses_the_heat_of_the_whole_interval` shows that the check inside the solver stops a lid that uses the heat of the whole interval.
+        - `::test_the_check_refuses_the_heat_of_the_whole_interval` shows that the melt check refuses the speeds of a lid that uses the heat of the whole interval.
+    - `tests/test_lid_supply_solver.py::test_the_solver_checks_the_melt_that_the_lid_takes` shows the same inside the solver.
 
 ## Growth after the lid closes
 

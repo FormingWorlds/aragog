@@ -293,7 +293,7 @@ def test_limits_with_the_heat_of_the_whole_interval(xp, share):
     for excess in (mush.H, 1.2 * mush.H):
         fixed = 5.0, 0.0, 1.0e9, RHO, excess, mush.H, 1.0e5, share
         new, old = (float(lid_growth_rate(*fixed, m, xp=xp)[0]) for m in (counterflow, None))
-        assert new >= old
+        assert new >= old and (new > 0.0) == (share > 0.0)  # share 0 leaves no rock on the lid
         assert (new == pytest.approx(old, rel=1.0e-12)) == (share != 0.5)
 
 

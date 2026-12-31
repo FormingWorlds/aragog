@@ -279,7 +279,7 @@ def test_melt_denser_than_the_crystals_supplies_no_heat(share):
 @pytest.mark.parametrize('case', ['last melt', 'thickness limit'])
 def test_the_check_leaves_out_a_front_that_a_stop_slows(case):
     """In the last 0.5 J/kg/K above the solidus and near 80 % of the top cell a stop slows the
-    front, so it keeps fewer crystals than the share. The solver accepts this."""
+    front, so it needs more melt than can rise. The solver accepts this."""
     from dataclasses import replace
 
     s = _column(thin=True)
@@ -293,8 +293,24 @@ def test_the_check_leaves_out_a_front_that_a_stop_slows(case):
     s._lid_last = replace(
         lid, rates=replace(lid.rates, stop=1.0), S_f=max(lid.S_f, s._lid_S_sol + 1.0)
     )
-    with pytest.raises(RuntimeError, match='the lid '):
+    with pytest.raises(RuntimeError, match='the lid needs melt'):
         s._check_lid_step(s._lid_delta_lo, 0, 0.0)
+
+
+@pytest.mark.physics_invariant
+def test_the_check_needs_a_lid_that_grows():
+    """A table with the heat of the interval fails under a growing lid. The check leaves out a cell
+    without a lid and a lid that melts from below."""
+    from dataclasses import replace
+
+    s = _column()
+    s._lid_supply = _column(heat='interval')._lid_supply
+    growing, melting = _set_lid(s, 0.2, 30.0), _set_lid(s, 0.56, 30.0)
+    assert growing.rates.speed > 0.0 > melting.rates.speed and melting.rates.w > 0.9
+    with pytest.raises(RuntimeError, match='the lid '):
+        s._check_lid_melt(growing)
+    s._check_lid_melt(replace(growing, rates=replace(growing.rates, w=0.0)))
+    s._check_lid_melt(melting)
 
 
 @pytest.mark.physics_invariant
