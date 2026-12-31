@@ -139,7 +139,7 @@ Which heat transport processes should a coupled run have? In `[interior_energeti
 trans_conduction = true     # solid conduction
 trans_convection = true     # mixing-length convection
 trans_mixing     = false    # mixing flux of Bower et al. (2018): a 2nd count of the latent heat
-trans_grav_sep   = true     # gravitational separation flux (Δh-weighted)
+trans_grav_sep   = true     # gravitational separation flux: sinking crystals, rising melt
 heat_radiogenic  = true     # heat of the isotopes of Ruedas (2017)
 heat_tidal       = false    # off by default
 ```

@@ -412,8 +412,8 @@ class MeshArrays(eqx.Module):
     # it follows the state; both None: a full search in each evaluation of the fluxes
     separation_peak: jax.Array | None = eqx.field(init=False)
     separation_table: jax.Array | None = eqx.field(init=False)
-    # (separation_heat, rheology.enabled) in with_separation_peak; None before it. A peak set by
-    # hand on a mesh without this key is taken as it is.
+    # (separation_heat, rheology.enabled) of the stored peak, from with_separation_peak. None on
+    # any other mesh, where a peak set by hand is taken as it is.
     separation_peak_law: tuple[str, bool] | None = eqx.field(
         static=True, init=False, default=None
     )

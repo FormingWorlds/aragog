@@ -800,6 +800,40 @@ def test_without_the_setting_the_faces_take_the_cell_means():
 @pytest.mark.smoke
 @needs_eos
 @pytest.mark.physics_invariant
+@pytest.mark.parametrize('rheology', [False, True], ids=['fixed viscosity', 'solid rheology'])
+def test_the_interval_heat_multiplies_the_mass_flux_at_the_front(rheology):
+    """With ``separation_heat = 'interval'`` a face carries the mass flux for the melt fractions
+    at the front times the heat of the whole interval at its own pressure, to 1e-12. The JAX path
+    gives the same heat flux to 1e-10 of the largest one."""
+    pytest.importorskip('jax')
+    from aragog.jax.phase import MeshArrays, PhaseParams, compute_fluxes
+
+    s, entropy = _front_solver(rheology, separation_heat='interval')
+    s.dSdt(0.0, entropy)
+    law = s.state.separation_law(s.state._eta_eff_basic[1:-1] if rheology else None)
+    faces, places = face_melt_fractions(
+        np.ravel(s.state.phase_staggered.melt_fraction()),
+        entropy,
+        lambda place: s.state._phase_boundaries_at(place)[1:],
+        s._r_basic_flat,
+    )
+    mass = face_flux(law, *faces, peak_melt_fraction(law, entropy.size - 1), *places)
+    latent = np.ravel(s.state.phase_basic.latent_heat())[1:-1]
+    heat = s.state.jgrav_heat[1:-1]
+    assert heat[9] != 0.0
+    np.testing.assert_allclose(heat, mass * latent, rtol=1e-12, atol=0)
+    args = (
+        PhaseParams.from_parameters(s.parameters),
+        MeshArrays.from_numpy_mesh(s.evaluator.mesh),
+    )
+    fluxes = compute_fluxes(entropy, 0.0, entropy_eos_jax(), *args, 0.0 * entropy)
+    on_jax = fluxes.jgrav_heat[1:-1]
+    np.testing.assert_allclose(on_jax, heat, rtol=0, atol=1e-10 * np.abs(heat).max())
+
+
+@pytest.mark.smoke
+@needs_eos
+@pytest.mark.physics_invariant
 def test_the_heat_belongs_to_the_melt_fraction_at_the_front():
     """The crystals that leave the clear melt carry the heat at the melt fraction at the height of
     the front, not at a cell mean: on the face over the front the heat flux over the mass flux
