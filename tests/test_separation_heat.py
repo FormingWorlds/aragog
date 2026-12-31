@@ -570,3 +570,47 @@ def test_a_factory_with_the_other_heat_is_refused():
         other = PhaseParams.from_parameters(s.parameters, separation_heat='phase')
         with pytest.raises(ValueError, match='separation_heat'):
             s._check_jax_factory_width(other)
+
+
+def test_interval_uses_the_mass_flux_before_multiplication():
+    """The interval heat flux [W/m²] equals the compiled mass flux times the face latent heat."""
+    jax = pytest.importorskip('jax')
+    import jax.numpy as jnp
+
+    from aragog.jax.phase import compute_fluxes, separation_law
+
+    @jax.jit
+    def mass_flux(x, peak, eos, params, mesh):
+        """Return the mass flux [kg/m²/s] between adjacent cells."""
+        law = separation_law(eos, params, mesh)
+        return face_flux(law, x[:-1], x[1:], peak, xp=jnp)
+
+    solver = _separation_solver(separation_heat='interval')
+    eos, params, mesh = _jax_parts(solver)
+    y = _profile(solver, np.linspace(0.35, 0.95, solver._n_stag))
+    x = eos.melt_fraction(mesh.P_stag, y)
+    mass = mass_flux(x, mesh.separation_peak, eos, params, mesh)
+    expected = mass * eos.latent_heat(mesh.P_basic)[1:-1]
+    result = compute_fluxes(y, 0.0, eos, params, mesh, np.zeros_like(y))
+    assert np.count_nonzero(expected) == len(expected)
+    np.testing.assert_array_equal(result.jgrav_heat[1:-1], expected)
+
+
+@pytest.mark.parametrize('rheology', [False, True])
+def test_direct_flux_uses_the_current_heat_peak(rheology):
+    """The direct flux must ignore a peak or a viscosity table for another heat law."""
+    pytest.importorskip('jax')
+    from aragog.jax.phase import compute_fluxes
+
+    solver = _separation_solver(rheology)
+    eos, params, mesh = _jax_parts(solver, separation_heat='phase')
+    _, other, foreign = _jax_parts(solver, separation_heat='interval')
+    y = _profile(solver, np.where(np.arange(solver._n_stag) % 2, 0.35, 0.95))
+
+    def heat(mode, grid):
+        """Return the separation heat flux [W/m²] on the given mesh."""
+        return compute_fluxes(y, 0.0, eos, mode, grid, np.zeros_like(y)).jgrav_heat
+
+    expected = heat(params, mesh)
+    assert np.max(np.abs(expected - heat(other, foreign))) > 0
+    np.testing.assert_allclose(heat(params, foreign), expected, rtol=1e-10, atol=0)
