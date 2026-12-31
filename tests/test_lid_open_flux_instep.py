@@ -242,11 +242,13 @@ class TestOpenFluxNumpy:
             (32.0, -0.001, True),
             (32.0, 0.0, True),
             (32.0, 0.001, True),
+            (32.0, 0.001, False),
             (32.0, -1.0, False),
         ],
     )
     def test_a_new_lid_needs_a_surface_above_0_k(self, eos, skin, surface, held):
-        """At full cover and zero slope the heat balance can require a surface at 0 K."""
+        """At full cover and zero slope, refuse a new lid whose balancing surface is not above
+        0 K."""
         from copy import copy
 
         from aragog import lid_balance
@@ -269,15 +271,61 @@ class TestOpenFluxNumpy:
                 s.check_new_lid_heat()
             assert isinstance(error.value.__cause__, lid_balance.LidFluxError)
             text = str(error.value)
-            assert f'lid surface {surface:.2f} K is not above 0 K' in text
+            assert f'lid surface {surface:.6g} K is not above 0 K' in text
             assert 'stored heat' not in text and 'Heat limit' not in text
-            assert ('Ground ' in text) is held
+            assert f'yr. {"Ground" if held else "Top cell"} ' in text
             assert ('ground minus solidus' in text) is held
-            assert 'skin cannot carry' not in text
         else:
             s.check_new_lid_heat()
         assert s._lid_last is last and s._lid_y is lid
         np.testing.assert_array_equal(s._S0, start)
+
+    @pytest.mark.physics_invariant
+    @pytest.mark.parametrize(
+        'flux, delta_on, skin, ground, stable',
+        [
+            (1000.0, 0.05, 1.0, 1439.0, True),
+            (1000.0, 0.05, 1.0, None, True),
+            (50000.0, 1.0, 200.0, 300.0, False),
+            (50000.0, 1.0, 200.0, None, False),
+        ],
+    )
+    def test_a_new_lid_names_a_cover_that_is_not_stable_before_its_heat(
+        self, eos, flux, delta_on, skin, ground, stable
+    ):
+        """Without a stable cover the error gives the margin, also where the heat misses as well,
+        and the solve refuses the same start. A stable cover with a wrong heat keeps the heat
+        error."""
+        from copy import copy
+
+        from aragog import lid_balance
+
+        s = _open_solver(eos, G=0.0, F_atm=flux, T_s=ground, delta_on=delta_on)
+        s.parameters.boundary_conditions.open_skin_conductance = skin
+        s.set_initial_entropy(s._lid_S_sol + 3.0)
+        start = s._S0.copy()
+        trial = copy(s)
+        trial._dSdt_single(
+            s.parameters.solver.start_time, trial._prepare_lid_start(start.copy())
+        )
+        margin = float(trial._lid_last.surface.margin)
+        surface = float(trial._lid_last.surf.T_s)
+        assert (margin > 0.0) is stable and surface > 0.0
+        with pytest.raises(ValueError, match='Start from an earlier row') as error:
+            s.check_new_lid_heat()
+        assert isinstance(error.value.__cause__, lid_balance.LidFluxError)
+        text = str(error.value)
+        assert f'yr. {"Ground" if ground else "Top cell"} ' in text
+        assert ('misses the stored heat' in text) is stable
+        assert ('Heat limit' in text) is stable
+        assert f'lid surface {surface:.2f} K' in text
+        np.testing.assert_array_equal(s._S0, start)
+        if not stable:
+            words = f'No stable lid cover at the start of the call: margin {margin:.4g}, '
+            assert words in text
+            with pytest.raises(lid_balance.LidFluxError) as refused:
+                s.solve()
+            assert str(refused.value) in text
 
     def test_the_held_lid_takes_the_surface_temperature(self, eos):
         """The lid surface sits at ``surface_temperature`` and its loss is the conduction to it."""
