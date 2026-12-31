@@ -4544,7 +4544,12 @@ class EntropySolver:
             raise RuntimeError(
                 f'lid invariant violated at step {step_idx}, t={time_yr:.6e} yr: {bad}'
             )
-        self._check_lid_melt(ev)
+        try:
+            self._check_lid_melt(ev)
+        except RuntimeError as err:
+            raise RuntimeError(
+                f'lid invariant violated at step {step_idx}, t={time_yr:.6e} yr: {err}'
+            ) from err
         at_stop = ev.delta > cap - _lid.LID_CAP_WIDTH * self._lid_h_top
         if self._lid_stop_with_melt(ev):
             melt = min(1.0, (ev.S_f - self._lid_S_sol) / (self._lid_S_liq - self._lid_S_sol))
