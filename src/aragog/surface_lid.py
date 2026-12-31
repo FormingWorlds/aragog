@@ -682,10 +682,10 @@ class LidRates:
         Factor of the growth or melt-back stop [-1, 1]; below 0 only under the melt-back stop.
     H_lid : float
         Internal heating of the lid [W/m^2].
+    speed : float
+        Speed of the front below the covered surface [m/s], positive for growth.
     F_base : float or None
         Heat lost by the cell below the covered surface [W/m²] for the supply law.
-    speed : float or None
-        Speed of the front below the covered surface [m/s] for the supply law, positive for growth.
     """
 
     ddelta: float
@@ -695,8 +695,8 @@ class LidRates:
     w: float
     stop: float
     H_lid: float
+    speed: float
     F_base: float | None = None
-    speed: float | None = None
 
 
 def lid_rates(
@@ -785,7 +785,7 @@ def lid_rates(
         F_fluid = w * F_base + F_open + relax * (H_f * (delta - delta_lo) - (E_lid - E_ph))
     return LidRates(
         F_base=F_base,
-        speed=None if supply is None else r,
+        speed=r,
         ddelta=ddelta,
         dE=dE,
         F_top=F_top,

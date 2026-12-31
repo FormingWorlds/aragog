@@ -143,7 +143,7 @@ In the speed, the first term is the melt supply and the second the crystal reten
 
 $$V=\max\left(\frac{D-j\,L_\mathrm{m}(x)}{\rho\sqrt{\Delta h^2+(0.002 H)^2}},\frac{\chi\,D}{\rho\,L_\mathrm{a}}\right).$$
 
-Here $H$ (J/kg) is the heat from solidus to liquidus.
+Here $H$ (J/kg) is the heat from solidus to liquidus, not the heat content $H(T)$ of the profile.
 Above the melt fraction with the largest heat flux of the separation law, that largest flux replaces $j\,L_\mathrm{m}(x)$.
 At the liquidus with $\chi=1$, $L_\mathrm{a}$ equals $H$. Above the liquidus the crystals that sink back leave with the temperature of the melt.
 
