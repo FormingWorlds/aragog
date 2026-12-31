@@ -112,9 +112,8 @@ The smaller flux applies across the liquidus too.
 
 #### Heat released as the front moves
 
-How fast does the crust grow while melt rises to it?
-The base of the crust is the *front*. 2 rules each set a lowest speed of the front, and the front moves at the higher one.
-The first rule follows from the melt that can rise, the second from the crystals that stay on the crust.
+Which heat must freezing supply when the crust grows while melt rises to it?
+The base of the crust is the *front*.
 
 - $x$: melt fraction of the top cell.
 - $j$ (kg/m²/s): largest mass flux of melt against crystals that the separation law gives from the cell to solid rock.
@@ -126,23 +125,27 @@ The first rule follows from the melt that can rise, the second from the crystals
 - $\rho$ (kg/m³): density of the top cell.
 - $V$ (m/s): speed of the front. The crust takes the mass $\rho V$ of the cell per second and square metre.
 - $J$ (kg/m²/s): mass flux of the melt that moves against the crystals.
-- $s$: fraction of the crystals that freeze at the base and stay on the crust (`lid_crystal_retention`). The others sink back.
+- $\chi$: smallest fraction of the arriving crystals that stays on the crust (`lid_crystal_retention`). The others can sink back.
 
 The cell material that freezes and the melt that rises together supply $D$:
 
 $$D = \rho V\,\Delta h + J\,L_\mathrm{m}(x).$$
 
-- **Melt supply.** The melt cannot rise faster than the separation law allows: $J \leq j$. The cell material that freezes must supply the rest of $D$. This rule sets the speed over a cell with little melt.
-- **Crystal retention.** For a flux $a$ of arriving melt (kg/m²/s), $\rho V = s\,a$ and $J = (1 - s x)\,a$. This rule sets the speed over a cell with more melt.
+#### The speed of the front
 
-Each kilogram of arriving melt then gives the heat $L_\mathrm{a} = s\,\Delta h+(1-s x)\,L_\mathrm{m}(x)$.
+How fast does the crust grow while melt rises to it?
+2 rules each set a lowest speed of the front, and the front moves at the higher one. The melt flux $a=J+x\,\rho V$ (kg/m²/s) arrives at the moving front.
+
+- **Melt supply.** The melt cannot rise faster than the separation law allows: $J \leq j$. The cell material that freezes must supply the rest of $D$. This rule sets the speed over a cell with little melt.
+- **Crystal retention.** The crust keeps at least the fraction $\chi$ of the crystals: $\rho V \geq \chi\,a$. This rule sets the speed over a cell with more melt. There $\rho V = \chi\,a$ and $J = (1 - \chi x)\,a$, so each kilogram of arriving melt gives the heat $L_\mathrm{a} = \chi\,\Delta h+(1-\chi x)\,L_\mathrm{m}(x)$.
+
 In the speed, the first term is the melt supply and the second the crystal retention:
 
-$$V=\max\left(\frac{D-j\,L_\mathrm{m}(x)}{\rho\sqrt{\Delta h^2+(0.002 H)^2}},\frac{s\,D}{\rho\,L_\mathrm{a}}\right).$$
+$$V=\max\left(\frac{D-j\,L_\mathrm{m}(x)}{\rho\sqrt{\Delta h^2+(0.002 H)^2}},\frac{\chi\,D}{\rho\,L_\mathrm{a}}\right).$$
 
 Here $H$ (J/kg) is the heat from solidus to liquidus.
 Above the melt fraction with the largest heat flux of the separation law, that largest flux replaces $j\,L_\mathrm{m}(x)$.
-At the liquidus with $s=1$, $L_\mathrm{a}$ equals $H$. Above the liquidus the crystals that sink back leave with the temperature of the melt.
+At the liquidus with $\chi=1$, $L_\mathrm{a}$ equals $H$. Above the liquidus the crystals that sink back leave with the temperature of the melt.
 
 #### The choice of the melt heat
 
@@ -150,7 +153,7 @@ Which heat does the rising melt bring to the crust?
 With the default `separation_heat = "phase"` the melt has the temperature of the cell, and its heat is $L_\mathrm{m}(x)$.
 With `"interval"` the melt arrives as if it had the liquidus temperature, although the cell is colder.
 Then $H$ replaces $L_\mathrm{m}$, $\max(H, \Delta h)$ replaces $L_\mathrm{a}$, and the crust grows too slowly.
-For MgSiO3 at 40 MPa with 14% melt, $H = 1.21$ MJ/kg is 2.0 times $L_\mathrm{m}$ and 1.8 times $L_\mathrm{a}$ for $s=1$.
+For MgSiO3 at 40 MPa with 14% melt, $H = 1.21$ MJ/kg is 2.0 times $L_\mathrm{m}$ and 1.8 times $L_\mathrm{a}$ for $\chi=1$.
 
 #### How the solver checks the melt
 
@@ -158,9 +161,13 @@ Does a growing crust keep to both rules?
 With the default `separation_heat = "phase"` the solver checks this: each accepted state on the NumPy path, the last state of each call on the JAX path. It stops with an error in 2 cases:
 
 - the crust takes more melt than can rise;
-- the crust keeps less than the fraction $s$ of the crystals.
+- the crust keeps less than the fraction $\chi$ of the crystals.
 
-The check leaves out the states in which the thickness limit or the last 0.5 J/kg/K above the solidus slow the front. It does not notice a crust that grows too fast.
+The check does not cover
+
+- states in which the thickness limit or the last 0.5 J/kg/K above the solidus slow the front;
+- a crust that grows too fast;
+- an error in $L_\mathrm{m}(x)$ or in the separation law, which the check shares with the speed. The [count of melt and crystals](../Validation/surface_lid.md#the-heat-of-the-melt-that-rises-to-the-lid) tests $L_\mathrm{m}(x)$.
 
 #### A front that retreats
 
@@ -174,10 +181,10 @@ At a complete stop it loses 4 W/m².
 
 #### What else slows the front
 
-What changes the speed close to the solidus and in a cell that is almost full?
+What changes the speed close to the solidus and near the thickness limits of the crust?
 
 - **The width in the heat jump.** The term $0.002 H$ in the melt supply keeps the speed finite as the last melt freezes. For MgSiO3 at 40 MPa it makes the front 1% slower at 1.5% melt and 20% slower at 0.3% melt.
-- **2 factors on $V$.** One acts on the last 0.5 J/kg/K above the solidus, the other at the thickness limits of the crust ([where the lid stops](#where-the-lid-stops)). Each acts once, in growth and in retreat. Over solid rock the front stops.
+- **2 factors on $V$.** One acts on the last 0.5 J/kg/K above the solidus, the other at the thickness limits of the crust ([where the lid stops](#where-the-lid-stops)). Each multiplies $V$ once, in growth and in retreat. Over solid rock the front stops.
 
 #### Limits of a supply estimate
 

@@ -10,7 +10,7 @@ This page checks the sub-grid surface lid, `subgrid_lid = true`. The lid is a co
     - On the grey-body surface with the tables the solver uses `surface_state` and `LidEnthalpy.table`; the steady-crust case exercises the first, and the fine-mesh cases exercise both in the solver.
     - The coupling of the lid to the mesh is checked by the fine-mesh cases, by the cases with `lid_mush_base` from [a crust that grows past the top cell](#a-crust-that-grows-past-the-top-cell) on, and by the solver tests listed at the end. They use the entropy tables.
     - Two cases check the surface of the lid under an atmosphere, the Robin surface and the onset weight, on the NumPy and JAX functions, each with its own properties.
-    - The case on the [heat of the rising melt](#the-heat-of-the-melt-that-rises-to-the-lid) evaluates the solver of a column of 25 km with entropy tables of MgSiO3, without a step in time.
+    - The case on the [heat of the rising melt](#the-heat-of-the-melt-that-rises-to-the-lid) evaluates the rates of the solver once for each melt fraction, without a step in time. Its column is 25 km thick and uses entropy tables of MgSiO3.
 
 ## A crust growing over melt
 
@@ -610,9 +610,9 @@ Here $\kappa$ is the thermal diffusivity in m²/s. The root $\lambda$ follows fr
 
 ## The heat of the melt that rises to the lid
 
-**Why this check exists.** Melt that rises to the lid is as cold as the cell below it. A law that gives this melt the heat of the whole melting interval lets the lid grow too slowly. At 4% to 20% melt the lid then grows with about half the right speed.
+**Why this check exists.** Melt that rises to the lid is as cold as the cell below it. A law that gives this melt the heat of the whole melting interval lets the lid grow too slowly. At 5% to 20% melt the lid then grows with about half the right speed.
 
-**What it tests.** With `lid_base_supply = true` the solver gives the speed of the *front*, the base of the lid. The lid is 300 m thick, its surface is at 700 K, and it takes about 5 W/m² from its base. The cell below holds 2% to 35% melt of MgSiO3 with grains of 1 cm.
+**What it tests.** With `lid_base_supply = true` the solver gives the speed of the *front*, the base of the lid. The lid is 300 m thick, its surface is at 500 K, and it takes 13 W/m² from its base. The cell below holds 2% to 35% melt of MgSiO3 with grains of 1 cm, at 55.7 MPa.
 All crystals stay on the lid, or a quarter of them do.
 The solver must give the same speed as a count of melt and crystals.
 
@@ -624,7 +624,8 @@ Melt and crystals reach the base at the temperature of the cell and end as rock 
 - keeps the given fraction of the crystals.
 
 The heat of the melt is counted down from the liquidus with its heat capacity. The heat of the crystals is counted up from the solidus with theirs.
-The count reads temperatures, entropies and heat capacities from the tables by itself, and it takes the largest mass flux of rising melt from the separation law. It does not take the [heat of the moving melt](../Explanations/separation_flux.md#the-heat-that-moves-with-the-melt), which the law uses.
+The count reads temperatures, entropies and heat capacities from the tables by itself. It does not take the [heat of the moving melt](../Explanations/separation_flux.md#the-heat-that-moves-with-the-melt), which the solver uses.
+It takes 3 values from the solver, so this comparison does not check them: the largest mass flux of rising melt, the heat that freezing must supply and the density of the cell.
 
 **Why it matters.** The speed sets the thickness of the first crust, and the crust sets how fast the planet loses heat.
 
@@ -633,32 +634,35 @@ The count reads temperatures, entropies and heat capacities from the tables by i
 
 **How to read the plot.** The axes are the melt in the top cell in per cent and the speed of the front in mm/yr, both logarithmic. Solid lines give the solver and circles the count, with one colour for each fraction of crystals that stays. The circles must lie on the lines.
 Dashed lines give the solver with `separation_heat = "interval"`, the heat of the whole melting interval. They miss the count.
-Below about 3.5% melt too little melt can rise to supply the heat. The cell itself must freeze faster, so the front is fast and slows steeply with more melt. Above it the fraction of crystals that stays sets the speed.
+Below about 4.8% melt too little melt can rise to supply the heat. The cell itself must freeze faster, so the front is fast and slows steeply with more melt. Above it the fraction of crystals that stays sets the speed.
 
 **Known limit.** The count assumes that melt and crystals have the melt fraction and the temperature of the whole top cell. It does not test whether a layer with more melt forms under the lid.
-The count is exact only where the heats of melt and crystals add up to the heat of the cell. For this their heat capacities must differ by half of the entropy between solidus and liquidus. The tables of this case meet it within 0.3% at 40 MPa. PROTEUS makes them with `melt_heat = "twostate"`.
+The count is exact only where the heats of melt and crystals add up to the heat of the cell. For this their heat capacities must differ by half of the entropy between solidus and liquidus. The tables of this case meet it within 0.4%. Zalmoxis writes them for PROTEUS with `melt_heat = "twostate"`.
 
-This misfit counts most where one rule for the speed takes over from the other. There the largest difference between law and count is
+This misfit counts most where one rule for the speed takes over from the other. There the speed is a small difference of 2 large heats, and it is smaller when fewer crystals stay. In this case the lid grows 0.8% slower than in the count when all crystals stay and 2.8% slower when a quarter stays, in a narrow band around 4.8% melt. A separate test evaluates the formula of the solver for the speed at 40 MPa and 5 W/m². Where the rules switch it is slower than the count by up to
 
-| Melt | All crystals stay | Half of them stay |
-|---:|---:|---:|
-| 2% | 2.0% | 3.3% |
-| 5% | 0.6% | 1.1% |
-| 14% | 0.2% | 0.3% |
+| Melt | All crystals stay | 50% stay | 25% stay | 10% stay |
+|---:|---:|---:|---:|---:|
+| 2% | 2.0% | 3.3% | 5.9% | 12.8% |
+| 5% | 0.6% | 1.1% | 2.2% | 5.1% |
+| 14% | 0.2% | 0.3% | 0.6% | 1.5% |
 
-With consistent heat capacities it stays below 0.7%.
+With consistent heat capacities the difference stays below 0.7% from 2% melt on.
 
-The count is no reference where the misfit is large. At 6 GPa the count gives the first melt 5% less heat than the law. With `melt_heat = "paleos"` the [melt of the PALEOS file](https://proteus-framework.org/Zalmoxis/Explanations/melt_heat.html) has a heat capacity of 2700 J/kg/K, against 1730 J/kg/K here. The difference between melt and crystals is then 3.6 times the needed one. In these cases the law keeps the heat of the cell.
+**Known limit.** The misfit grows with pressure, so the count is no reference at the base of a thick atmosphere. At 6.6 GPa the heat capacities differ by 23% more than the needed value. A lid that keeps all crystals then grows 2% to 5% slower than in the count over 5% to 20% melt, and 8% to 35% slower where the rules switch. With `melt_heat = "paleos"` the [melt of the PALEOS file](https://proteus-framework.org/Zalmoxis/Explanations/melt_heat.html) has a heat capacity of 2700 J/kg/K, against 1730 J/kg/K here. The difference between melt and crystals is then 3.6 times the needed one. In these cases the solver still conserves the heat of the cell.
 
 ??? info "Test details"
     - Reference: heat and mass balance of melt and crystals, solved by bisection, with the tables in `tests/validation/data/lid_supply_heat_tables.npz`.
-    - Tolerance: 1% in the speed at 25 melt fractions.
+    - Tolerance: 1% in the speed at 25 melt fractions. In the band from 4.7% to 5% melt, with 121 more fractions, the largest difference is 0.8% when all crystals stay and 2.8% when a quarter stays, each to 0.1 percentage points.
+    - Discrimination: the solver with the heat of the whole interval misses the count by more than 40%.
     - Test id: `tests/test_lid_supply_heat.py::test_the_solver_grows_the_lid_as_the_count`
     - Command: `pytest tests/test_lid_supply_heat.py -k grows_the_lid --validation-plots`
     - Related tests in `tests/test_lid_supply_heat.py` (no plot):
         - `::test_the_growth_follows_the_count_in_any_consistent_mush` repeats the count for random materials, heat fluxes and fractions, to 1%.
         - `::test_the_growth_equals_a_count_of_melt_and_crystals` compares the law with the count in 60 cases from 3% to 90% melt, to 1%.
-        - `::test_the_growth_follows_the_count_where_the_other_limit_takes_over` does this for consistent heat capacities where the rules switch, to 0.5%.
+        - `::test_the_growth_follows_the_count_where_the_other_limit_takes_over` does this for consistent heat capacities where the rules switch, to 0.7%.
+        - `::test_the_misfit_of_the_tables_counts_most_where_the_limits_switch` holds the values of the table above.
+        - `::test_the_misfit_of_the_tables_is_larger_at_high_pressure` holds the values at 6.6 GPa.
         - `::test_a_wrong_heat_fails_the_count` shows that 6 wrong heats miss the count by more than 10%.
         - `::test_the_check_refuses_the_heat_of_the_whole_interval` shows that the melt check refuses the speeds of a lid that uses the heat of the whole interval.
     - `tests/test_lid_supply_solver.py::test_the_solver_checks_the_melt_that_the_lid_takes` shows the same inside the solver.

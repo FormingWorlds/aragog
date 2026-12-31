@@ -144,7 +144,7 @@ def build_supply(solver, retention):
     table : LidSupply
         Properties shared by the heat balance and the Jacobian.
     budget : MeltBudget or None
-        Law for :func:`check_melt_budget`. None with ``separation_heat = 'interval'``.
+        Melt that can rise, for :func:`check_melt_budget`. None with ``separation_heat = 'interval'``.
 
     Raises
     ------
@@ -317,10 +317,11 @@ def check_melt_budget(budget, entropy, *, rho, dh, q_b, F_c, F_base, speed):
     close to the solidus. Seen from the front ``a = J + x rho V`` of melt arrives, and
     ``rho V >= s a`` keeps the share ``s`` of the crystals.
 
-    The heat of the melt comes from ``budget``, so a table or a growth law with a larger heat, as
-    that of the whole melting interval, fails here. A smaller heat gives a front that is too fast.
-    This breaks neither limit and passes, as does an error in the separation law itself. Do not
-    call the check where a stop reduces the speed.
+    The heat of the melt comes from ``budget``, so a table or a growth law fails here when it takes
+    more heat than :func:`aragog.separation.heat_of_moving_melt` gives, as that of the whole
+    melting interval. A smaller heat gives a front that is too fast, which breaks neither limit and
+    passes. An error in that function or in the separation law passes too. Do not call the check
+    where a stop reduces the speed.
 
     Parameters
     ----------
@@ -340,7 +341,8 @@ def check_melt_budget(budget, entropy, *, rho, dh, q_b, F_c, F_base, speed):
     RuntimeError
         If the melt or the crystals miss their limit by more than ``BUDGET_RTOL`` of the heat
         ``q_b - F_c`` and the rounding error of the fluxes. For the crystals this is a part of the
-        melt that arrives, so the limit holds for each ``lid_crystal_retention`` above zero.
+        melt that arrives, so the limit holds for a small ``lid_crystal_retention`` too, down to
+        about 1e-300.
     """
     x = np.interp(entropy, budget.entropy, budget.fraction)
     # The growth law interpolates its table at the same nodes.

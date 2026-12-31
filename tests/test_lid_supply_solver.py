@@ -210,7 +210,8 @@ def test_the_check_does_not_take_its_heat_from_the_table_of_the_lid(monkeypatch)
 
     monkeypatch.setattr(lid_supply, 'heat_of_moving_melt', swapped)
     s = _column(share=1.0)
-    assert modes[0] == 'phase' and s._lid_budget is not None
+    assert modes[0] == 'phase'
+    assert s._lid_supply.melt_flux.max() > 1.1 * s._lid_budget.supply.max()
     _set_lid(s, 0.2, 30.0)
     with pytest.raises(RuntimeError, match=r'violated at step 7, t=2.5\d*e\+01 yr: the lid '):
         s._check_lid_step(s._lid_delta_lo, 7, 25.0)

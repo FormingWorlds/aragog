@@ -385,11 +385,11 @@ Use this short calculation to check the settings. The early thickness depends on
 
 ### The heat of the rising melt
 
-How much does `separation_heat` change the speed of the lid? The run above has too little melt to show it. This example calls the growth law without a solver, for the test tables at 5 GPa:
+How much does `separation_heat` change the speed of the lid? This setting picks the heat that the rising melt brings ([the choice of the melt heat](../Explanations/surface_lid.md#the-choice-of-the-melt-heat)). The run above has too little melt to show a difference. This example calls the growth law without a solver, for the test tables at 5 GPa:
 
 - `heat_of_moving_melt` gives the heat of the rising melt at the solidus and at the liquidus.
-- `counterflow_heat` gives the part of this heat that leaves the cell for 1 kg of melt that arrives.
-- `lid_growth_rate` gives the speed of the base of the lid. With `counterflow=None` it uses the choice `"interval"`.
+- `counterflow_heat` gives the heat that melt carries against the crystals for each kilogram of melt that arrives.
+- `lid_growth_rate` gives the speed of the base of the lid. `counterflow=None` gives the freezing melt the heat of the whole interval. For the choice `"interval"` the argument `melt` must hold that heat too. Here `melt` is so large that it does not limit the speed.
 
 The lid takes 5 W/m² more heat than conduction and convection bring, much melt can rise, and all crystals stay:
 

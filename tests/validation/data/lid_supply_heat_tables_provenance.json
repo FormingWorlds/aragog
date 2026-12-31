@@ -1,7 +1,10 @@
 {
 "source":"Tables of MgSiO3 against pressure and entropy that Zalmoxis writes for Aragog, PALEOS v2.0.0 (Zenodo 24929219), for a planet of 1 Earth mass.",
 "settings":"interior_struct.zalmoxis of PROTEUS: melt_heat = 'twostate' (melt with the heat capacity that calorimetry measures at 1 bar), brg_entropy = 'debye893', mantle_melting_curve = 'equilibrium', liquidus_curve = 'exact', mushy_zone_factor = 0.8 (solidus at 0.8 of the liquidus temperature).",
-"cut":"The first 8 of 1350 pressures and all entropies, in single precision. The solidus, the liquidus and the axes are in double precision.",
+"code":"Zalmoxis 51aaff1e055dfa2382d6e1cd16dfe2c1eada753a (26.12.10.post1.dev258), called by PROTEUS, which writes the files into data/spider_eos of a run.",
+"cut":"aragog.eos.entropy.EntropyEOS reads the folder. Of each table in its _tables the first 8 of 1350 pressures and all entropies are kept in single precision. The axes P and S and the values of solidus_entropy and liquidus_entropy at P are in double precision. numpy.savez_compressed writes them.",
+"mush_at_6.6_GPa":{"solidus":1843.71,"width":460.95,"gap":761.70,"crystals":1340.28,"melt":1809.70},
+"mush_at_6.6_GPa_units":"From the full tables: temperature at the solidus and that at the liquidus above it [K], entropy between them [J/kg/K], heat capacities of crystals at the solidus and of melt at the liquidus [J/kg/K].",
 "units":{"P":"Pa","S_solid, S_melt, solidus, liquidus":"J/kg/K","temperature":"K","density":"kg/m³","heat_capacity":"J/kg/K","dTdPs":"K/Pa at constant entropy","thermal_exp":"1/K"},
-"comparison":"At 40 MPa the heat capacities of melt and crystals differ by 0.501 of the entropy between solidus and liquidus. A count of melt and crystals is exact at 0.5. The melt of the PALEOS file (melt_heat = 'paleos') has 2700 J/kg/K instead of 1730 J/kg/K, and the count does not hold for it."
+"comparison":"At 40 MPa the heat capacities of melt and crystals differ by 0.501 of the entropy between solidus and liquidus, at 500 MPa by 0.511 and at 6.6 GPa by 0.616. A count of melt and crystals is exact at 0.5. The melt of the PALEOS file (melt_heat = 'paleos') has 2700 J/kg/K instead of 1730 J/kg/K, and the count does not hold for it."
 }

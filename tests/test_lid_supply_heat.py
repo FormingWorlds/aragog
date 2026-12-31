@@ -7,6 +7,7 @@ Physics context: ../docs/Explanations/surface_lid.md.
 from __future__ import annotations
 
 import itertools
+import json
 from contextlib import nullcontext
 from pathlib import Path
 
@@ -29,6 +30,7 @@ from tests.test_lid_supply_solver import _column, _set_lid
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(60), pytest.mark.physics_invariant]
 STORE = Path(__file__).parent / 'validation/data/lid_supply_heat_tables.npz'
+PROVENANCE = STORE.with_name('lid_supply_heat_tables_provenance.json')
 
 
 def boundary_values(pressure):
@@ -242,39 +244,62 @@ def test_the_growth_follows_the_count_in_any_consistent_mush(
     assert F_C * (1.0 - 1.0e-9) - 1.0e-9 * drive <= loss <= (drive + F_C) * (1.0 + 1.0e-12)
 
 
+def switch_of_the_limits(mush, x, share):
+    """Heat of the melt that rises over the drive at which both limits give the same speed [1]."""
+    counterflow = mush.counterflow(x, share)
+    return counterflow / (share * mush.excess(x) + counterflow)
+
+
 @pytest.mark.parametrize('share', SHARES)
 def test_the_growth_follows_the_count_where_the_other_limit_takes_over(share):
-    """The growth holds within 0.5 % at the melt supply where both limits give the same speed. A
-    misfit of the heats counts most there, so the mush has the consistent heat of the melt."""
+    """From 2 % melt on the growth holds within 0.7 % at the melt supply where both limits give the
+    same speed. A misfit of the heats counts most there, so the mush has consistent heats."""
     mush = Mush(melt=VALUES['crystals'] + 0.5 * VALUES['gap'])
-    for x in FRACTIONS:
-        arriving = share * mush.excess(x) + mush.counterflow(x, share)
-        switch = (
-            1.0 - share * mush.excess(x) / arriving
-        )  # heat of the rising melt over the drive
-        speeds = []
+    for x in (0.02, *FRACTIONS):
+        switch, speeds = switch_of_the_limits(mush, x, share), []
         for ratio in (0.98 * switch, switch, min(1.02 * switch, 1.0)):
             inputs = x, share, 5.0, ratio * 5.0 / mush.heat(x)
             speeds.append(float(mush.grow(*inputs)[0]))
-            assert speeds[-1] == pytest.approx(count(mush, *inputs), rel=5.0e-3)
+            assert speeds[-1] == pytest.approx(count(mush, *inputs), rel=7.0e-3)
         assert speeds[0] > speeds[1] * (1.0 + 1.0e-3)
         assert speeds[2] == pytest.approx(speeds[1], rel=5.0e-3)
 
 
+def slower(mush, x, share, melt_heat):
+    """Part by which the lid of the law grows slower than that of the count [1], for a drive of
+    5 W/m² and rising melt that can bring ``melt_heat`` [W/m²]."""
+    inputs = x, share, 5.0, melt_heat / mush.heat(x)
+    return 1.0 - float(mush.grow(*inputs)[0]) / count(mush, *inputs)
+
+
 @pytest.mark.parametrize(
-    'x, all_stay, half_stay', [(0.02, 0.020, 0.033), (0.05, 0.006, 0.011), (0.14, 0.002, 0.003)]
+    'x, expected',
+    [
+        (0.02, (0.020, 0.033, 0.059, 0.128)),
+        (0.05, (0.006, 0.011, 0.022, 0.051)),
+        (0.14, (0.002, 0.003, 0.006, 0.015)),
+    ],
 )
-def test_the_misfit_of_the_tables_counts_most_where_the_limits_switch(x, all_stay, half_stay):
+def test_the_misfit_of_the_tables_counts_most_where_the_limits_switch(x, expected):
     """The largest differences between law and count are those of the table in
-    ../docs/Validation/surface_lid.md, in parts of 1000."""
+    ../docs/Validation/surface_lid.md, with all, 50 %, 25 % and 10 % of the crystals kept."""
     mush = Mush()
-    for share, expected in ((1.0, all_stay), (0.5, half_stay)):
-        errors = [
-            abs(mush.grow(*inputs)[0] / count(mush, *inputs) - 1.0)
-            for melt_heat in np.linspace(3.5, 5.0, 301)  # heat of the melt that can rise [W/m²]
-            if (inputs := (x, share, 5.0, melt_heat / mush.heat(x)))
-        ]
-        assert max(errors) == pytest.approx(expected, abs=1.0e-3)
+    for share, largest in zip((1.0, 0.5, 0.25, 0.1), expected):
+        supplies = 5.0 * switch_of_the_limits(mush, x, share) * np.linspace(0.98, 1.02, 801)
+        errors = [slower(mush, x, share, melt_heat) for melt_heat in supplies]
+        assert min(errors) > 0.0 and max(errors) == pytest.approx(largest, abs=5.0e-4)
+
+
+@pytest.mark.parametrize('x, largest', [(0.05, 0.35), (0.14, 0.13), (0.2, 0.08)])
+def test_the_misfit_of_the_tables_is_larger_at_high_pressure(x, largest):
+    """At 6.6 GPa the lid of the law grows 2 % to 5 % slower than that of the count where 1 limit
+    sets the speed, and much slower where they switch."""
+    mush = Mush(**json.loads(PROVENANCE.read_text())['mush_at_6.6_GPa'])
+    assert mush.c_l - mush.c_s == pytest.approx(1.23 * mush.A / 2, rel=5.0e-3)
+    for melt_heat in (0.0, 50.0):  # freezing alone, and more melt than can freeze
+        assert 0.02 < slower(mush, x, 1.0, melt_heat) < 0.05
+    errors = [slower(mush, x, 1.0, melt_heat) for melt_heat in np.linspace(0.0, 5.5, 1001)]
+    assert max(errors) == pytest.approx(largest, abs=6.0e-3)
 
 
 @pytest.mark.parametrize('share', [0.0, 0.5, 1.0])
@@ -394,8 +419,8 @@ def test_the_check_adds_only_the_heat_of_the_numerical_width():
     supply = np.interp(x, budget.fraction, budget.supply)
     drive = 1.25 * supply
     growth, loss = mush.grow(x, 0.0, drive, largest_flux(budget, mush, x))
-    share = 1.0 - mush.excess(x) / smoothed_heat_jump(mush.excess(x), mush.H, np)
-    assert share > 0.5 and loss - F_C == pytest.approx(supply + share * (drive - supply))
+    added = 1.0 - mush.excess(x) / smoothed_heat_jump(mush.excess(x), mush.H)
+    assert added > 0.5 and loss - F_C == pytest.approx(supply + added * (drive - supply))
     check(mush, budget, x, drive, growth, loss)
     with pytest.raises(RuntimeError, match='needs melt'):
         check(mush, budget, x, drive, growth, loss + 0.01 * drive)
@@ -420,22 +445,28 @@ def tables(tmp_path_factory):
 @pytest.mark.reference_pinned
 def test_the_solver_grows_the_lid_as_the_count(tables, validation_plot):
     """Over 2 % to 35 % melt of MgSiO3 a lid of 300 m grows in the solver as in the count, within
-    1 %. With the heat of the whole interval the solver misses the count by more than 40 %."""
-    x, curves = np.geomspace(0.02, 0.35, 25), {}
-    for share in (1.0, 0.25):
-        speeds = []
-        for heat in ('phase', 'interval'):
-            s = _column(share=share, thin=True, heat=heat, grain=1.0e-2, eos_dir=tables)
-            lids = [_set_lid(s, v, 300.0, surface=700.0) for v in x]
-            assert all(lid.rates.w == lid.rates.stop == 1.0 for lid in lids)
-            speeds.append(np.array([lid.rates.speed for lid in lids]))
+    1 %, and within 3 % between 4.7 % and 5 % melt, where the limits switch. With the heat of the
+    whole interval the solver misses the count by more than 40 %."""
+    marks = np.geomspace(0.02, 0.35, 25)
+    x, curves = np.union1d(marks, np.linspace(0.047, 0.050, 121)), {}
+    switch = (x >= 0.047) & (x <= 0.050)
+    for share, at_switch in ((1.0, 0.008), (0.25, 0.028)):
+        s, whole = (
+            _column(share=share, thin=True, heat=heat, grain=1.0e-2, eos_dir=tables)
+            for heat in ('phase', 'interval')
+        )
+        lids, others = ([_set_lid(c, v, 300.0, surface=500.0) for v in x] for c in (s, whole))
+        for lid in lids + others:
+            assert lid.rates.w == lid.rates.stop == 1.0 and lid.surf.T_s == 500.0
         mush, law = Mush(**boundary_values(s._lid_P)), s.state.separation_law(lid=True)
         exact = [
             count(mush, v, share, lid.surf.q_b - lid.F_c, law(np.array([[v]])).item()) / lid.rho
             for v, lid in zip(x, lids)
         ]
-        np.testing.assert_allclose(speeds[0], exact, rtol=0.01)
-        assert np.max(np.abs(speeds[1] / exact - 1.0)) > 0.4
+        speeds = [np.array([lid.rates.speed for lid in run]) for run in (lids, others)]
+        error, missed = (np.abs(speed / exact - 1.0) for speed in speeds)
+        assert np.max(error[~switch]) < 0.01 and np.max(missed) > 0.4
+        assert np.max(error[switch]) == pytest.approx(at_switch, abs=1.0e-3)
         curves[share] = [1.0e3 * Julian_year * np.asarray(v) for v in (exact, *speeds)]
 
     def figure():
@@ -448,7 +479,7 @@ def test_the_solver_grows_the_lid_as_the_count(tables, validation_plot):
         for i, (share, (exact, code, whole)) in enumerate(curves.items()):
             ax.loglog(x, code, color=f'C{i}', label=f'{share:.0%} of crystals stay')
             ax.plot(x, whole, '--', color=f'C{i}')
-            ax.plot(x, exact, 'o', mfc='none', ms=4, color=f'C{i}')
+            ax.plot(marks, np.interp(marks, x, exact), 'o', mfc='none', ms=4, color=f'C{i}')
         plain = plt.rcParams['text.color']
         ax.plot([], [], 'o', mfc='none', ms=4, color=plain, label='Count')
         ax.plot([], [], '--', color=plain, label='Whole interval')
