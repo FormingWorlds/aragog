@@ -398,8 +398,9 @@ def _closing_loss(ev):
         return ''
     return (
         f'. The surface would lose {loss:.5g} W/m² at the base temperature. Where the cover '
-        f'jumps to closed, the largest loss is about {largest:.5g} W/m²: {drop:.3g} K times the '
-        f'sum of the skin {law.skin:.5g} and the slope {law.slope:.5g} W/m²/K'
+        f'jumps to closed, the largest loss is about {largest:.5g} W/m² for constant heat '
+        f'capacity ({drop:.3g} K times the sum of the skin {law.skin:.5g} and the slope '
+        f'{law.slope:.5g} W/m²/K)'
     )
 
 
