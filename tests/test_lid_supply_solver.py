@@ -272,6 +272,27 @@ def test_jax_lid_over_rock_and_exposed_melt():
     assert any(0.05 < cover < 0.95 for cover in covers)
 
 
+@pytest.mark.physics_invariant
+def test_jax_reports_a_flux_that_is_not_finite(monkeypatch):
+    """A viscosity that is not a number sets the fault of the lid in the JAX function."""
+    pytest.importorskip('jax')
+    from aragog.jax import surface_lid as jsl
+    from tests.test_subgrid_lid_jax_rhs import lid_top_against_numpy
+
+    s = _column()
+    y = s._S0.copy()
+    y[-2:] = (30.0, 30.0 * s._lid_hv.profile_heat(0.0, 950.0, s._lid_T_sol))
+    calls, lid_top = [], jsl.lid_top
+    monkeypatch.setattr(jsl, 'lid_top', lambda *args: calls.append(args) or lid_top(*args))
+    lid_top_against_numpy(s, y)
+    *state, cell, flux_in, flux_grid, isotherm, heating = calls[0]
+    for eta, expected in ((cell['eta'], 0.0), (np.nan, 1.0)):
+        changed = {**cell, 'eta': eta}
+        result = lid_top(*state, changed, flux_in, flux_grid, isotherm, heating, check=True)
+        assert np.isfinite(result[1]) == (expected == 0.0)
+        assert result[5][-1] == expected
+
+
 def test_supply_rejects_mixture_drag():
     """A fixed supply curve needs melt viscosity as the drag law."""
     with pytest.raises(ValueError, match='lid_base_supply.*separation_viscosity'):
