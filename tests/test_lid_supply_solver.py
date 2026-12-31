@@ -27,6 +27,7 @@ def _column(
     thin=False,
     heat='phase',
     grain=1.0e-3,
+    eos_dir=EOS_DIR,
 ):
     """Build a column with a mush base and a prescribed atmosphere flux."""
     params = _build(
@@ -55,7 +56,7 @@ def _column(
     params.phase_solid.rheology = SolidRheologyParams(
         enabled=True, stress_closure_mode='local', lid_base_mode='fixed'
     )
-    solver = EntropySolver(params, entropy_eos=entropy_eos_copy(EOS_DIR))
+    solver = EntropySolver(params, entropy_eos=entropy_eos_copy(eos_dir))
     solver.initialize()
     solver.set_initial_entropy(3050.0)
     return solver
@@ -180,20 +181,15 @@ def test_the_solver_checks_the_melt_that_the_lid_takes(share):
         right._replace(counterflow=None),
         interval,
     )
-    y = s._S0.copy()
-    y[-2:] = (30.0, 30.0 * s._lid_hv.profile_heat(0.0, 950.0, s._lid_T_sol))
     refused = [0, 0, 0]
     for x in (0.003, 0.02, 0.05, 0.1, 0.2, 0.4):
-        y[s._n_stag - 1] = s._lid_S_sol + x * (s._lid_S_liq - s._lid_S_sol)
         s._lid_supply = right
-        s._dSdt_single(0.0, y)
+        lid = _set_lid(s, x, 30.0)
         s._check_lid_step(s._lid_delta_lo, 0, 0.0)
-        loss, q_b = s._lid_last.F_b, s._lid_last.surf.q_b
-        assert s._lid_last.surf.q_b > s._lid_last.F_c and s._lid_last.rates.stop == 1.0
+        assert lid.surf.q_b > lid.F_c and lid.rates.stop == 1.0
         for k, table in enumerate(wrong):
             s._lid_supply = table
-            s._dSdt_single(0.0, y)
-            slower = s._lid_last.F_b > loss + 2.0e-6 * q_b
+            slower = _set_lid(s, x, 30.0).F_b > lid.F_b + 2.0e-6 * lid.surf.q_b
             with pytest.raises(RuntimeError, match='the lid ') if slower else nullcontext():
                 s._check_lid_step(s._lid_delta_lo, 0, 0.0)
             refused[k] += slower

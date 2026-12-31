@@ -1,0 +1,7 @@
+{
+"source":"Tables of MgSiO3 against pressure and entropy that Zalmoxis writes for Aragog, PALEOS v2.0.0 (Zenodo 24929219), for a planet of 1 Earth mass.",
+"settings":"interior_struct.zalmoxis of PROTEUS: melt_heat = 'twostate' (melt with the heat capacity that calorimetry measures at 1 bar), brg_entropy = 'debye893', mantle_melting_curve = 'equilibrium', liquidus_curve = 'exact', mushy_zone_factor = 0.8 (solidus at 0.8 of the liquidus temperature).",
+"cut":"The first 8 of 1350 pressures and all entropies, in single precision. The solidus, the liquidus and the axes are in double precision.",
+"units":{"P":"Pa","S_solid, S_melt, solidus, liquidus":"J/kg/K","temperature":"K","density":"kg/m³","heat_capacity":"J/kg/K","dTdPs":"K/Pa at constant entropy","thermal_exp":"1/K"},
+"comparison":"At 40 MPa the heat capacities of melt and crystals differ by 0.501 of the entropy between solidus and liquidus. A count of melt and crystals is exact at 0.5. The melt of the PALEOS file (melt_heat = 'paleos') has 2700 J/kg/K instead of 1730 J/kg/K, and the count does not hold for it."
+}

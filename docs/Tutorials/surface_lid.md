@@ -419,8 +419,8 @@ for x in (0.1, 0.3, 0.6):
         retention=1.0,  # all crystals stay on the lid
     )
     speeds = [
-        lid_growth_rate(**state, counterflow=heat)[0]
-        for heat in (counterflow_heat(x, first, last, retention=1.0), None)
+        lid_growth_rate(**state, counterflow=counterflow)[0]
+        for counterflow in (counterflow_heat(x, first, last, retention=1.0), None)
     ]
     phase, interval = (1.0e3 * 365.25 * 86400.0 * speed for speed in speeds)
     print(f'{x:.0%} melt: {phase:.1f} mm/yr with "phase", {interval:.1f} mm/yr with "interval"')

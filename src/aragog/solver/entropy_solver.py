@@ -420,7 +420,7 @@ class _LidEval:
     rho: float
     surface: _balance.Balance | None = None
     law: _balance.SurfaceLaw | None = None
-    F_c: float | None = None  # part of F_b by conduction and convection, with the supply law
+    F_c: float | None = None  # conduction and convection to the lid base, with the supply law
 
 
 def _validate_eos_radius_range(mesh_params) -> None:
@@ -4475,7 +4475,6 @@ class EntropySolver:
             return
         _supply.check_melt_budget(
             self._lid_budget,
-            self._lid_supply,
             ev.S_f,
             rho=ev.rho,
             dh=(ev.H_f - ev.H_b) / ev.rho,

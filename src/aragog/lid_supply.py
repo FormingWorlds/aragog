@@ -6,7 +6,6 @@ Both array libraries interpolate the same tables at the pressure of the top cell
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from copy import copy
 from typing import NamedTuple
 
@@ -57,28 +56,34 @@ class LidSupply(NamedTuple):
 
 
 class MeltBudget(NamedTuple):
-    """Law of the melt below a growing lid, for :func:`check_melt_budget`.
+    """Melt that can rise to a growing lid and its heat, for :func:`check_melt_budget`.
 
     Attributes
     ----------
+    entropy : ndarray
+        Specific entropy of the top cell [J/kg/K].
     fraction : ndarray
-        Melt fraction at the entropies of the :class:`LidSupply` [1].
-    heat_law : callable
-        Heat flux of the melt that moves against the crystals at the lid base [W/m²].
-    peak : ndarray, shape (1,)
-        Melt fraction at the peak of ``heat_law`` [1].
-    first, last : ndarray, shape (1,)
+        Melt fraction at ``entropy`` [1].
+    supply : ndarray
+        Largest heat flux of the melt that moves against the crystals to the lid base [W/m²].
+    first, last : float
         Heat of the moving melt at the solidus and at the liquidus [J/kg].
+    heat : float
+        Heat from solidus to liquidus [J/kg].
+    retention : float
+        Fraction of the crystals that remain on the lid [0, 1].
     """
 
+    entropy: np.ndarray
     fraction: np.ndarray
-    heat_law: Callable
-    peak: np.ndarray
-    first: np.ndarray
-    last: np.ndarray
+    supply: np.ndarray
+    first: float
+    last: float
+    heat: float
+    retention: float
 
 
-def melt_budget(eos, pressure, mass_law, fraction):
+def melt_budget(eos, pressure, mass_law, entropy, fraction, heat, retention):
     """Return the :class:`MeltBudget` of a lid at the pressure [Pa] of its base.
 
     It takes the heat of the moving melt from ``eos`` itself. A :class:`LidSupply` that was built
@@ -87,7 +92,9 @@ def melt_budget(eos, pressure, mass_law, fraction):
     """
     first, last = heat_of_moving_melt(eos, pressure, 'phase')
     heat_law = heat_flux_law(mass_law, first, last)
-    return MeltBudget(fraction, heat_law, peak_melt_fraction(heat_law, 1), first, last)
+    peak = peak_melt_fraction(heat_law, 1)
+    supply = face_flux(heat_law, fraction, np.zeros_like(fraction), peak)
+    return MeltBudget(entropy, fraction, supply, first.item(), last.item(), heat, retention)
 
 
 def counterflow_heat(fraction, first, last, retention):
@@ -110,11 +117,10 @@ def counterflow_heat(fraction, first, last, retention):
     return (1.0 - retention * fraction) * (first + fraction * (last - first))
 
 
-def front_width(dh, heat, xp=np):
-    """Return the heat jump [J/kg] over which rock follows the mush with melt fraction near 0.
+def smoothed_heat_jump(dh, heat, xp=np):
+    """Return the heat jump of the front [J/kg], which stays above zero as the last melt freezes.
 
     ``dh`` and ``heat`` are the heats from the solidus to the cell and to the liquidus [J/kg].
-    The part with ``heat`` keeps the speed of the front finite as the last melt freezes.
     """
     return xp.hypot(dh, WIDTH * heat)
 
@@ -179,7 +185,7 @@ def build_supply(solver, retention):
     counterflow = budget = None
     if solver.state._separation_heat == 'phase':
         counterflow = counterflow_heat(fraction, first, last, retention)
-        budget = melt_budget(eos, lid_base, mass_law, fraction)
+        budget = melt_budget(eos, lid_base, mass_law, entropy, fraction, heat, retention)
     p = pressure * np.array([0.9, 1.1])
     solidus = np.ravel(eos.temperature(p, np.ravel(eos.solidus_entropy(p))))
     gradient = solver._lid_rho * gravity * (solidus[1] - solidus[0]) / (p[1] - p[0])
@@ -289,11 +295,11 @@ def lid_growth_rate(
     """
     drive = q_b - F_c
     if counterflow is None:
-        melt_heat = xp.maximum(heat, dh)
+        arriving_heat = xp.maximum(heat, dh)
     else:
-        melt_heat = retention * dh + counterflow
+        arriving_heat = retention * dh + counterflow
     growth = xp.maximum(
-        (drive - melt) / front_width(dh, heat, xp), retention * drive / melt_heat
+        (drive - melt) / smoothed_heat_jump(dh, heat, xp), retention * drive / arriving_heat
     )
     retreat = drive / xp.maximum(dh, dh_melt)
     speed = front * stop * xp.where(drive > 0.0, growth, retreat) / rho
@@ -302,12 +308,12 @@ def lid_growth_rate(
     return speed, q_b - rho * speed * dh, active_stop
 
 
-def check_melt_budget(budget, table, entropy, *, rho, dh, q_b, F_c, F_base, speed):
+def check_melt_budget(budget, entropy, *, rho, dh, q_b, F_c, F_base, speed):
     """Raise when a growing lid needs more melt than can rise or keeps too few crystals.
 
     The heat ``F_base - F_c`` leaves the rest of the cell with melt that moves against the
     crystals at the rate ``J = (F_base - F_c) / L(x)``. The heat flux may not exceed the largest
-    one of the separation law at a melt fraction up to ``x``, plus what :func:`front_width` adds
+    one of the separation law at a melt fraction up to ``x``, plus what :func:`smoothed_heat_jump` adds
     close to the solidus. Seen from the front ``a = J + x rho V`` of melt arrives, and
     ``rho V >= s a`` keeps the share ``s`` of the crystals.
 
@@ -318,9 +324,7 @@ def check_melt_budget(budget, table, entropy, *, rho, dh, q_b, F_c, F_base, spee
     Parameters
     ----------
     budget : MeltBudget
-        Law of the melt with ``separation_heat = 'phase'``.
-    table : LidSupply
-        Entropy nodes, retention and heat of the interval.
+        Melt that can rise and its heat, with ``separation_heat = 'phase'``.
     entropy : float
         Specific entropy of the top cell [J/kg/K].
     rho, dh : float
@@ -337,27 +341,25 @@ def check_melt_budget(budget, table, entropy, *, rho, dh, q_b, F_c, F_base, spee
         ``q_b - F_c`` and the rounding error of the fluxes. For the crystals this is a part of the
         melt that arrives, so the limit holds for each ``lid_crystal_retention`` above zero.
     """
-    # The growth law interpolates its table, so the limit takes the same 2 nodes.
-    i = int(np.clip(np.searchsorted(table.entropy, entropy), 1, table.entropy.size - 1))
-    nodes, fraction = table.entropy[i - 1 : i + 1], budget.fraction[i - 1 : i + 1]
-    flux = face_flux(budget.heat_law, fraction, np.zeros(2), budget.peak)
-    x, supply = np.interp(entropy, nodes, fraction), np.interp(entropy, nodes, flux)
+    x = np.interp(entropy, budget.entropy, budget.fraction)
+    # The growth law interpolates its table at the same nodes.
+    supply = np.interp(entropy, budget.entropy, budget.supply)
     drive = q_b - F_c
-    limit = supply + max(drive - supply, 0.0) * (1.0 - dh / front_width(dh, table.heat))
-    error = BUDGET_RTOL * drive + 8.0 * np.finfo(float).eps * (abs(q_b) + abs(F_c))
+    limit = supply + max(drive - supply, 0.0) * (1.0 - dh / smoothed_heat_jump(dh, budget.heat))
+    allowance = BUDGET_RTOL * drive + 8.0 * np.finfo(float).eps * (abs(q_b) + abs(F_c))
     carried = F_base - F_c
-    if carried > limit + error:
+    if carried > limit + allowance:
         raise RuntimeError(
             f'the lid needs melt that carries {carried:.9g} W/m² at a melt fraction of {x:.4g}, '
             f'but the separation brings at most {limit:.9g} W/m²'
         )
-    moving_heat = (budget.first + x * (budget.last - budget.first)).item()
+    moving_heat = budget.first + x * (budget.last - budget.first)
     growth, arriving = rho * speed, carried / moving_heat + x * rho * speed
-    required = table.retention * (arriving - error / moving_heat)
+    required = budget.retention * (arriving - allowance / moving_heat)
     if growth < required - np.finfo(float).tiny:
         raise RuntimeError(
             f'the lid keeps the share {growth / arriving:.9g} of the crystals that freeze at its '
-            f'base, less than lid_crystal_retention = {table.retention:.9g}'
+            f'base, less than lid_crystal_retention = {budget.retention:.9g}'
         )
 
 
