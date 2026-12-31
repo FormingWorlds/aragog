@@ -128,6 +128,50 @@ def test_heat_supply_at_cell_pressure():
         assert flux == pytest.approx(expected, rel=1.0e-6)
 
 
+@pytest.mark.physics_invariant
+def test_separation_law_at_the_pressure_of_the_lid():
+    """The flux is rho x (1 - x) times the relative velocity in the top cell itself."""
+    from copy import copy
+
+    s = _column()
+    x = np.array([0.2, 0.3, 0.5])
+    ph = copy(s.state.phase_staggered)
+    ph.set_pressure(np.full(3, s._lid_P))
+    ph.set_entropy(s._lid_S_sol + x * (s._lid_S_liq - s._lid_S_sol))
+    ph._g = abs(np.ravel(s.state.phase_staggered.gravitational_acceleration())[-1])
+    ph.update()
+    expected = ph.density() * x * (1.0 - x) * ph.relative_velocity()
+    flux = s.state.separation_law(lid=True)(x[:, None]).ravel()
+    np.testing.assert_allclose(flux, np.ravel(expected), rtol=1.0e-6)
+    faces = np.broadcast_to(x[:, None], (3, s._n_stag - 1))
+    below = s.state.separation_law()(faces)[:, -1]
+    assert np.all(np.abs(below / flux - 1.0) > 1.0e-3)
+
+
+@pytest.mark.physics_invariant
+def test_lid_refuses_invalid_heat_and_temperature():
+    """A conductivity that is not finite and a base hotter than the cell stop the solver."""
+    from dataclasses import replace
+
+    from aragog.lid_supply import build_supply
+
+    s = _column(thin=True)
+    y = s._S0.copy()
+    y[-2:] = (20.0, 20.0 * s._lid_hv.profile_heat(0.0, 500.0, s._lid_T_sol))
+    s._dSdt_single(0.0, y)
+    s._check_lid_step(s._lid_delta_lo, 0, 0.0)
+    cell = s.state.phase_staggered.temperature().ravel()[-1]
+    for change in ({'T_b': cell + 1.0}, {'F_b': np.nan}):
+        valid = s._lid_last
+        s._lid_last = replace(valid, **change)
+        with pytest.raises(RuntimeError, match='base temperature'):
+            s._check_lid_step(s._lid_delta_lo, 0, 0.0)
+        s._lid_last = valid
+    s._lid_k_crust = np.nan
+    with pytest.raises(ValueError, match='Invalid heat'):
+        build_supply(s, 1.0)
+
+
 def test_separation_at_lid_requires_one_peak(monkeypatch):
     """An extra peak at the pressure of the lid invalidates the supply from melt."""
     from aragog.lid_supply import build_supply
@@ -191,6 +235,28 @@ def test_column_rates_and_jacobian(share):
     assert ev.rates.w == 1 and ev.rates.stop == 1
     assert (numpy_speed > 0) == (share == 1)
     assert physical(y)[-2] == pytest.approx(numpy_speed, rel=1.0e-10, abs=1.0e-14)
+
+
+@pytest.mark.physics_invariant
+def test_jax_lid_over_rock_and_exposed_melt():
+    """Both libraries agree where the base is colder than the solidus and where melt is exposed."""
+    pytest.importorskip('jax')
+    from tests.test_subgrid_lid_jax_rhs import lid_top_against_numpy
+
+    s = _column()
+    top, span = s._n_stag - 1, s._lid_S_liq - s._lid_S_sol
+    y = s._S0.copy()
+    y[-2:] = (30.0, 30.0 * s._lid_hv.profile_heat(0.0, 950.0, s._lid_T_sol))
+    covers = []
+    # The table holds the solidus temperature in a band below the solidus entropy.
+    for offset in (-300.0, -100.0, 0.57 * span, 0.58 * span, 0.585 * span):
+        y[top] = s._lid_S_sol + offset
+        got, want = lid_top_against_numpy(s, y)
+        np.testing.assert_allclose(got, want, rtol=1.0e-9, atol=1.0e-14)
+        covers.append(float(s._lid_last.rates.w))
+        assert (s._lid_last.T_b < s._lid_T_sol) == (offset < 0.0)
+    assert covers[0] == covers[1] == pytest.approx(1.0)
+    assert any(0.05 < cover < 0.95 for cover in covers)
 
 
 def test_supply_rejects_mixture_drag():
@@ -292,6 +358,7 @@ def test_stop_flag_in_snapshot(enabled, fraction, expected, tmp_path):
         if enabled:
             assert int(output[key][...]) == int(expected)
             assert 'lost by the cell' in output['lid_F_base'].long_name
+            assert 'limited lid growth over melt' in output[key].long_name
         else:
             assert key not in output.variables
             assert output['lid_F_base'].long_name == 'Flux into the base of the sub-grid lid'

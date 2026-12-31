@@ -104,6 +104,18 @@ def test_retreat_uses_actual_heat_of_cell(xp, jump, stop):
 
 
 @pytest.mark.physics_invariant
+def test_hot_cell_uses_its_own_enthalpy(xp):
+    """Above the liquidus, and on retreat above 30% melt, the cell loses only the flux F_c."""
+    from aragog.lid_supply import lid_growth_rate
+
+    dh = 1.2 * H
+    for q in (50.0, 4.0):
+        v, loss, _ = lid_growth_rate(q, 7.0, 100.0, RHO, dh, H, 0.3 * H, 1.0, xp=xp)
+        assert v == pytest.approx((q - 7.0) / (RHO * dh), rel=1.0e-12)
+        assert loss == pytest.approx(7.0, rel=1.0e-12)
+
+
+@pytest.mark.physics_invariant
 def test_front_and_upper_stop(xp):
     """Each factor acts once and an immobile base passes the conducted flux."""
     from aragog.lid_supply import lid_growth_rate
@@ -328,6 +340,26 @@ def test_heat_of_cell_and_retreating_lid(jump):
 
 
 @pytest.mark.physics_invariant
+@pytest.mark.parametrize('cover', [0.4, 1.0])
+def test_heat_sum_with_partial_cover(xp, cover):
+    """The exposed melt and the relaxation of the lid conserve the heat of cell and lid."""
+    hv, surf, args = _covered_lid(100.0, 1.0e5)
+    args.update(w=cover, F_grid=900.0, F_b=7.0, h_top=1000.0, supply=(1.0, H, 1.0))
+    if xp is np:
+        rates = sl.lid_rates(hv=hv, surf=sl.LidSurface(*surf), **args)
+        speed, gain, surface, loss = rates.ddelta, rates.dE, rates.F_top, rates.F_fluid
+    else:
+        from aragog.jax import surface_lid as jsl
+
+        speed, gain, surface, loss = jsl.lid_rates(e=jsl.enthalpy(hv), surf=surf, **args)[:4]
+    assert surface == pytest.approx(cover * 6.0 + (1.0 - cover) * 900.0, rel=1.0e-12)
+    # The lid takes the volume that the cell loses, at the enthalpy of the cell.
+    assert loss + args['H_f'] * speed - gain == pytest.approx(surface, rel=1.0e-9)
+    if cover == 1.0:
+        assert loss == pytest.approx(5.0, rel=1.0e-12)
+
+
+@pytest.mark.physics_invariant
 @pytest.mark.reference_pinned
 def test_growth_after_closure(validation_plot):
     """Integrate the front speed from the recorded heat fluxes of a 160-level column."""
@@ -402,3 +434,14 @@ def test_stop_requires_growth_without_the_limit(xp, retention):
     assert speed == 0.0
     assert (free > 0.0) == (retention > 0.0)
     assert (stop < 1.0) == (free > 0.0)
+
+
+@pytest.mark.physics_invariant
+def test_flag_names_only_the_upper_limit():
+    """The melt-back stop, a cell without melt and a growth of 0 do not set the flag."""
+    from aragog.lid_supply import growth_limited_with_melt
+
+    upper = (sl.LID_CAP_FRAC - 0.5 * sl.LID_CAP_WIDTH) * 100.0
+    assert growth_limited_with_melt(upper, 100.0, 0.1, 0.5)
+    for delta, melt, stop in ((0.01, 0.1, 0.5), (upper, 0.0, 0.5), (upper, 0.1, 1.0)):
+        assert not growth_limited_with_melt(delta, 100.0, melt, stop)
