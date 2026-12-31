@@ -96,12 +96,12 @@ class LidEvents:
         self.events.append((float(t * self.scales.t_ref), float(old.w), float(new.w)))
 
     def advance(self, run, start, y, end, nodes, refresh=None):
-        """Integrate to each fold and keep both fluxes at its time.
+        """Integrate to each fold and keep both fluxes at its time, up to a temperature limit.
 
         Parameters
         ----------
         run
-            Integrate one segment, with the lid root reserved for the fold.
+            Integrate one segment, with the lid root reserved for the fold and the limit.
         start, end
             Dimensionless times of the interval.
         y
@@ -115,6 +115,14 @@ class LidEvents:
         -------
         OptimizeResult
             Joined solution with one output state per transition and both covers.
+            ``lid_surface_stop`` is True where it ends at a temperature limit.
+
+        Raises
+        ------
+        LidRangeError
+            For a limit less than 100 spacings of the age after ``start``.
+        LidFluxError
+            For a final state beyond a fold or a limit.
         """
         parts, first = [], start
         while True:

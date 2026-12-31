@@ -42,6 +42,7 @@ With the [open part of the surface](../../Explanations/surface_lid.md#the-open-p
 | Name | Unit | Meaning |
 |------|------|---------|
 | `EntropySolver.solution.lid_events` | | One entry for each change between the 2 stable covers: the time (yr), the cover before and the cover after |
+| `EntropySolver.solution.lid_surface_stop` | | True where the call ended at a limit of `open_surface_range`. Only a call with a live lid sets it |
 | `lid_weight_max` | 1 | Largest cover over the accepted states |
 | `lid_remnant_nodes` | 1 | Number of accepted states with a [cold remnant](../../Explanations/surface_lid.md#a-cold-remnant) |
 | `lid_remnant_time` | yr | Time with a cold remnant |
@@ -49,7 +50,7 @@ With the [open part of the surface](../../Explanations/surface_lid.md#the-open-p
 | `lid_lost` | 1 | Number of [lids lost](../../Explanations/surface_lid.md#a-thick-crust-that-is-lost) to a remnant |
 | `lid_lost_heat` | J/m² | Heat that the remnants gained in the call, each above its largest heat so far |
 
-`SolverOutput` holds all of them except `lid_events`; the NetCDF output holds the last 5. `lid_weight_max` is also set without the open part; it is NaN with the lid off. `EntropySolver.lid_structure_change` holds the relative changes of the top-cell pressure and of the surface flux at the last [structure update](../../Explanations/surface_lid.md#a-structure-update), 0 for both without a live lid and NaN where the old or the new structure has no surface for it.
+`SolverOutput` holds all of them except `lid_events` and `lid_surface_stop`; the NetCDF output holds the last 5. `lid_weight_max` is also set without the open part; it is NaN with the lid off. `EntropySolver.lid_structure_change` holds the relative changes of the top-cell pressure and of the surface flux at the last [structure update](../../Explanations/surface_lid.md#a-structure-update), 0 for both without a live lid and NaN where the old or the new structure has no surface for it.
 
 ## State after a call of `solve()`
 
