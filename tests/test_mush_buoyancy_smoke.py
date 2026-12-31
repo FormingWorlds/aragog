@@ -85,3 +85,83 @@ def test_cvode_program_follows_buoyancy():
         assert np.isfinite(local).all()
         assert mean.tobytes() == repeat.tobytes()
         assert not np.allclose(local, mean, rtol=1e-4, atol=0)
+
+
+@pytest.mark.physics_invariant
+def test_flow_and_conduction_read_different_heat_capacities():
+    """Compare flow and conduction with the two heat capacities exchanged one at a time."""
+    jnp = pytest.importorskip('jax.numpy')
+    from aragog.jax.phase import MeshArrays, PhaseParams, compute_mlt, evaluate_phase
+
+    solver, _ = _front_solver()
+    solver.parameters.phase_mixed.mush_buoyancy = 'local'
+    solver.initialize()
+    solver.dSdt(0.0, _profile(solver, np.linspace(0.9, 0.1, solver._n_stag)))
+    state = solver.state
+    mesh = MeshArrays.from_numpy_mesh(solver.evaluator.mesh)
+    params = PhaseParams.from_parameters(solver.parameters)
+    phase = evaluate_phase(
+        entropy_eos_jax(), params, mesh.P_basic, jnp.asarray(state.entropy_basic).ravel()
+    )
+    gradient = jnp.asarray(state.dSdr)
+    reference = PhaseParams.from_parameters(solver.parameters, mush_buoyancy='mean')
+    prescribed = phase._replace(heat_capacity=phase.flow_heat_capacity)
+    expected, _ = compute_mlt(gradient, prescribed, mesh, reference)
+    wrong, _ = compute_mlt(gradient, phase, mesh, reference)
+    assert not np.allclose(expected, wrong, rtol=0.01, atol=0)
+    np.testing.assert_allclose(state.eddy_diffusivity, expected, rtol=1e-10, atol=0)
+    np.testing.assert_allclose(
+        compute_mlt(gradient, phase, mesh, params)[0], expected, rtol=1e-10, atol=0
+    )
+    adiabatic = phase.dTdPs * mesh.dP_dr_basic
+    conductive = -phase.thermal_conductivity * (
+        adiabatic + phase.temperature / phase.heat_capacity * gradient
+    )
+    np.testing.assert_allclose(state.jcond, conductive, rtol=1e-10, atol=1e-14)
+    wrong = -phase.thermal_conductivity * (
+        adiabatic + phase.temperature / phase.flow_heat_capacity * gradient
+    )
+    assert not np.allclose(conductive, wrong, rtol=0.01, atol=0)
+
+
+@pytest.mark.physics_invariant
+def test_adiabat_at_fixed_surface_temperature():
+    """Use the local volume derivative in the surface adiabat at fixed temperature."""
+    jnp = pytest.importorskip('jax.numpy')
+    from aragog.jax.phase import (
+        MeshArrays,
+        PhaseParams,
+        _matched_surface_gradient,
+        evaluate_phase,
+    )
+    from tests.test_entropy_bc5_jax_parity_smoke import _bc5_solver
+
+    solver = _bc5_solver('quasi_steady', t_surf=1500.0, smooth=0.01)
+    solver.parameters.phase_mixed.mush_buoyancy = 'local'
+    solver.initialize()
+    solver.dSdt(0.0, np.asarray(solver._S0))
+    _, target, half = solver.surface_temperature_bc
+    state = solver.state
+    mesh = MeshArrays.from_numpy_mesh(solver.evaluator.mesh)
+    params = PhaseParams.from_parameters(solver.parameters)
+    phase = evaluate_phase(
+        entropy_eos_jax(), params, mesh.P_basic, jnp.asarray(state.entropy_basic).ravel()
+    )
+    top = float(np.ravel(state.phase_staggered.temperature())[-1])
+
+    def surface(values):
+        """Read the value on the surface face."""
+        return float(values[-1])
+
+    assert 0.01 < surface(phase.melt_fraction) < 0.99
+    cp = surface(phase.heat_capacity)
+    temperature = surface(phase.temperature)
+    assert temperature == pytest.approx(target, rel=1e-6)
+    dtdr = (temperature - top) / half
+    expected = cp / temperature * (dtdr - surface(phase.dTdPs * mesh.dP_dr_basic))
+    assert state.dSdr[-1] == pytest.approx(expected, rel=1e-9, abs=1e-14)
+    actual = _matched_surface_gradient(
+        jnp.zeros_like(phase.temperature), half, top, phase, mesh
+    )
+    assert surface(actual) == pytest.approx(expected, rel=1e-9, abs=1e-14)
+    assert cp != pytest.approx(surface(phase.flow_heat_capacity), rel=1e-3)

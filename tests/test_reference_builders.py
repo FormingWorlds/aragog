@@ -147,6 +147,7 @@ def _phase_params(path):
         ('separation_subcell', False),
         ('separation_follows_temperature', False),
         ('melt_viscosity', 'constant'),
+        ('mush_buoyancy', 'mean'),
     ],
 )
 @pytest.mark.parametrize('name', ['cvode_call_3099', 'cvode_call_126106'])

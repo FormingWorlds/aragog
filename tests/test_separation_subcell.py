@@ -715,7 +715,7 @@ def test_a_jax_factory_with_other_face_values_is_refused():
         separation_follows_temperature=False,
     )
     walls = SimpleNamespace(inner_boundary_condition=1)
-    mush = SimpleNamespace(melt_viscosity='constant')
+    mush = SimpleNamespace(melt_viscosity='constant', mush_buoyancy='mean')
     solver.parameters = SimpleNamespace(
         energy=energy, boundary_conditions=walls, phase_mixed=mush
     )
@@ -729,7 +729,7 @@ def test_a_jax_factory_with_other_face_values_is_refused():
             _cmb_from_node_1=False,
             _separation_subcell=False,
             _separation_follows_temperature=False,
-            phase_basic=SimpleNamespace(_melt_viscosity='constant'),
+            phase_basic=SimpleNamespace(_melt_viscosity='constant', _mush_buoyancy='mean'),
         ),
         1,
     )

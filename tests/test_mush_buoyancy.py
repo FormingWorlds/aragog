@@ -67,3 +67,23 @@ def test_local_requires_latent_heat(option):
     params.phase_mixed = mixed
     with pytest.raises(ValueError, match=pattern):
         PhaseParams.from_parameters(params, mush_buoyancy='local')
+
+
+@pytest.mark.physics_invariant
+def test_volume_identity_excludes_a_wrong_density_contrast():
+    """Reject the wrong contrast for light melt and isolate the bad JAX cell."""
+    import numpy as np
+
+    jnp = pytest.importorskip('jax.numpy')
+    from aragog.eos.mush import local_buoyancy
+
+    rho = 48000 / 13  # one quarter melt by mass
+    alpha = (4000 - 3000) / (500 * rho)
+    args = (2000.0, rho, 4000.0, 3000.0, 1000.0, 500.0)
+    trial = np.array([alpha, -alpha, np.nan])
+    with pytest.raises(ValueError, match='volume derivative'):
+        local_buoyancy(trial, *args, xp=np)
+    expansion, cp = local_buoyancy(jnp.asarray(trial), *args, xp=jnp)
+    np.testing.assert_array_equal(np.isfinite(expansion), [True, False, False])
+    np.testing.assert_array_equal(np.isfinite(cp), [True, False, False])
+    assert float(expansion[0] * 2000 / cp[0]) == pytest.approx(4 / 13000, rel=1e-14)

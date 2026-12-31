@@ -402,7 +402,7 @@ def test_jax_factory_with_another_width_is_refused():
             separation_follows_temperature=False,
         ),
         boundary_conditions=SimpleNamespace(inner_boundary_condition=1),
-        phase_mixed=SimpleNamespace(melt_viscosity='constant'),
+        phase_mixed=SimpleNamespace(melt_viscosity='constant', mush_buoyancy='mean'),
     )
     other = PhaseParams(mlt_switch_width=0.0)
     with pytest.raises(ValueError, match=r'mlt_switch_width \(0\.0\) does not match'):
@@ -432,7 +432,7 @@ def test_jax_factory_with_another_cmb_rule_is_refused(inner_bc, flag):
             separation_follows_temperature=False,
         ),
         boundary_conditions=SimpleNamespace(inner_boundary_condition=inner_bc),
-        phase_mixed=SimpleNamespace(melt_viscosity='constant'),
+        phase_mixed=SimpleNamespace(melt_viscosity='constant', mush_buoyancy='mean'),
     )
     params = PhaseParams(mlt_switch_width=W, cmb_from_node_1=flag)
 
