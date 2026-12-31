@@ -86,7 +86,8 @@ def test_default_and_disabled_rates_are_bit_equal():
 
 
 def test_solver_checks_options_changed_after_parsing():
-    """A value set on the parsed parameters gets the same limits as one in a file."""
+    """A value set on the parsed parameters gets the same limits as one in a file. Without the
+    supply law nothing of it stays."""
     s = _column()
     bc = s.parameters.boundary_conditions
     for name, value in (('lid_crystal_retention', 1.5), ('lid_base_supply', 1)):
@@ -96,6 +97,10 @@ def test_solver_checks_options_changed_after_parsing():
             s.initialize()
         setattr(bc, name, valid)
     s.initialize()
+    assert s._lid_budget is not None
+    bc.lid_base_supply, s.parameters.energy.kappah_floor = False, 10.0
+    s.initialize()
+    assert s._lid_supply is s._lid_budget is None
 
 
 @pytest.mark.physics_invariant
@@ -166,6 +171,7 @@ def test_heat_supply_at_cell_pressure(mode):
             moved = np.interp(entropy, table.entropy, table.counterflow)
             at_x = np.interp(fraction, x, heat)
             assert moved == pytest.approx((1.0 - 0.4 * fraction) * at_x, rel=1.0e-6)
+            assert np.interp(entropy, s._lid_budget.entropy, s._lid_budget.supply) == flux
     assert (table.counterflow is None) == (s._lid_budget is None) == (mode == 'interval')
 
 
