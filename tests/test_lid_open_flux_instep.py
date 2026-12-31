@@ -222,6 +222,8 @@ class TestOpenFluxNumpy:
             # Zero slope and a skin conductance of 1 W/m²/K at full cover.
             assert f'lid surface {solidus - flux:.2f} K' in text
             assert f'Ground {ground:.2f} K' in text and f'solidus {solidus:.2f} K' in text
+            cell = float(s._lid_props.temperature(s._lid_P, s._lid_S_sol + 3.0))
+            assert cell > solidus + 0.1 and f'Top cell {cell:.2f} K' in text
             assert (
                 f'ground minus solidus {offset:+.2f} K' in text
                 and 'misses the stored heat' in text
@@ -232,6 +234,14 @@ class TestOpenFluxNumpy:
         assert (s._lid_side, s._lid_seed, s._lid_T_m0) == pytest.approx((1, 0.4, 1700.0))
         assert s._lid_last is last and s._lid_y is lid
         np.testing.assert_array_equal(s._S0, start)
+
+    def test_a_solver_without_a_lid_passes_the_check_of_a_new_lid(self, eos):
+        """A loss that no new lid can carry is no fault of a surface without a lid."""
+        with pytest.raises(ValueError, match='Cannot start a new lid'):
+            _open_solver(eos, G=0.0, F_atm=5000.0, delta_on=0.05).check_new_lid_heat()
+        bare = _solver(eos, mush=False, outer=4, F_atm=5000.0, thin=True, subgrid_lid=False)
+        assert not bare._n_lid
+        bare.check_new_lid_heat()
 
     @pytest.mark.physics_invariant
     @pytest.mark.parametrize(
