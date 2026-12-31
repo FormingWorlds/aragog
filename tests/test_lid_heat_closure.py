@@ -377,7 +377,7 @@ def test_error_names_the_loss_that_closes_the_surface_too_fast(slope, limit):
     loss = 60.0 * (skin + slope)
     text = error(60.0, rest)
     assert f'would lose {loss:.5g} W/m² at the base temperature' in text
-    assert f'the largest loss is {limit} W/m²' in text
+    assert f'the largest loss is about {limit} W/m²' in text
     assert 'at the base temperature' not in error(40.0, 0.1 * rest)
     assert 'at the base temperature' not in error(60.0, rest, clipped=-1)
     assert 'at the base temperature' not in error(60.0, rest, side=-1)
@@ -400,7 +400,9 @@ def test_solver_hands_the_line_of_its_atmosphere_to_the_check():
     with pytest.raises(LidFluxError, match='misses the stored heat') as caught:
         check_heat(replace(closed, E=0.5 * ev.E), s._lid_hv)
     assert f'lose {loss:.5g} W/m² at the base' in str(caught.value)
-    assert f'the largest loss is {50.0 * (200.0 + ev.law.slope):.5g} W/m²' in str(caught.value)
+    assert f'the largest loss is about {50.0 * (200.0 + ev.law.slope):.5g} W/m²' in str(
+        caught.value
+    )
 
 
 @pytest.mark.physics_invariant

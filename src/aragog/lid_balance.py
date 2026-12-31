@@ -385,7 +385,8 @@ def _closing_loss(ev):
 
     A lid at rest below open melt is colder than its base by half the least drop on average. The
     warmest profile of a closed lid is colder by ``1 - LID_MEAN_RATIO_MAX`` of its drop, which
-    limits the drop to 50 K and the loss at the base temperature to 50 K (G + F').
+    limits the drop to 50 K and the loss at the base temperature to 50 K (G + F') for a constant
+    heat capacity. A table whose heat capacity rises right below the solidus allows a larger drop.
     """
     if ev.surf.clipped <= 0 or ev.surface.side < 0:
         return ''
@@ -397,8 +398,8 @@ def _closing_loss(ev):
         return ''
     return (
         f'. The surface would lose {loss:.5g} W/m² at the base temperature. Where the cover '
-        f'jumps to closed, the largest loss is {largest:.5g} W/m²: {drop:.3g} K times the sum of '
-        f'the skin {law.skin:.5g} and the slope {law.slope:.5g} W/m²/K'
+        f'jumps to closed, the largest loss is about {largest:.5g} W/m²: {drop:.3g} K times the '
+        f'sum of the skin {law.skin:.5g} and the slope {law.slope:.5g} W/m²/K'
     )
 
 
