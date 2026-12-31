@@ -386,8 +386,8 @@ def test_error_names_the_loss_that_closes_the_surface_too_fast(slope, limit):
 
 @needs_eos
 def test_solver_hands_the_line_of_its_atmosphere_to_the_check():
-    """The error for a refused lid of the solver names the loss of its own line at the lid base,
-    and the limit from its own skin and slope."""
+    """The error for a refused lid of the solver names its surface temperature, the loss of its own
+    line at the lid base, and the limit from its own skin and slope."""
     from aragog.lid_balance import LidFluxError, check_heat
     from tests import test_lid_balance as balance
 
@@ -401,6 +401,7 @@ def test_solver_hands_the_line_of_its_atmosphere_to_the_check():
     with pytest.raises(LidFluxError, match='misses the stored heat') as caught:
         check_heat(replace(closed, E=0.5 * ev.E), s._lid_hv)
     assert f'lose {loss:.5g} W/m² at the base' in str(caught.value)
+    assert f'lid surface {ev.surf.T_s:.2f} K' in str(caught.value)
     assert f'the largest loss is about {50.0 * (200.0 + ev.law.slope):.5g} W/m²' in str(
         caught.value
     )
