@@ -120,9 +120,10 @@ class LidEvents:
         Raises
         ------
         LidRangeError
-            For a limit less than 100 spacings of the age after ``start``.
+            For a limit less than 100 floating-point spacings of the dimensionless time after
+            ``start``.
         LidFluxError
-            For a final state beyond a fold or a limit.
+            For a final state beyond a fold, or beyond a limit that did not end the call.
         """
         parts, first = [], start
         while True:

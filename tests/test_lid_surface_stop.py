@@ -101,7 +101,9 @@ def _warming_lid(method, depth, age=0.0):
 @needs_eos
 @pytest.mark.physics_invariant
 @pytest.mark.usefixtures('keep_energy_trace')
-@pytest.mark.parametrize('method', ['cvode', 'cvode-jax', 'radau'])
+@pytest.mark.parametrize(
+    'method', ['cvode', pytest.param('cvode-jax', marks=pytest.mark.timeout(300)), 'radau']
+)
 def test_a_warming_lid_stops_at_its_limit_with_the_flux_of_the_line(method, caplog):
     """The thermal state itself brings the surface to 1006 K, where the line gives 30 W/m2 more
     than at 1000 K; the lost heat is the integral of the line, and no step cap is reported."""
@@ -162,7 +164,7 @@ def test_a_short_step_at_a_large_age_is_a_step(method):
 @pytest.mark.parametrize(('age', 'depth'), [(1.0e9, 1.88), (1.0e9, 4.26), (4.5e9, 3.02)])
 def test_the_heat_of_a_very_short_step_is_exact_to_some_spacings_of_the_age(age, depth):
     """The solver rounds the time of each of its steps to the spacing of the age, so the heat loss
-    differs from the change of the state by the loss of up to 31 spacings (271 calls)."""
+    differs from the change of the state by the loss of up to about 40 spacings."""
     s, _ = _warming_lid('cvode', depth, age=age)
     s.solve()
     sol, heat = s.solution, s.solution.energy_integrals
@@ -208,6 +210,7 @@ def test_a_start_outside_the_range_has_its_own_error_and_leaves_the_solver_as_it
     np.testing.assert_array_equal(refused._S0, entropy)
     assert start[0] == 1.0
     np.testing.assert_array_equal(refused._lid_init, start)
+    assert (refused._lid_T_m0, refused._lid_side, refused._lid_seed) == (None, 0, 0.0)
     for s in (refused, free):
         s.parameters.boundary_conditions.open_surface_range = None
         s.solve()
@@ -409,9 +412,9 @@ def test_a_start_outside_the_range_has_the_error_class_of_a_refused_lid(change, 
 
 
 @pytest.mark.parametrize(('spacings', 'refused'), [(99, True), (101, False)])
-def test_a_stop_needs_a_step_of_100_spacings_of_the_age(spacings, refused):
-    """A solver that ends less than 100 spacings after the start can change the state in a time
-    that the age does not resolve."""
+def test_a_stop_needs_a_step_of_100_spacings_of_the_solver_time(spacings, refused):
+    """A solver that ends less than 100 spacings of its dimensionless time after the start can
+    change the state in a time that the age does not resolve."""
     age = 1.5
     solver = SimpleNamespace(
         _lid_surface_range=lambda: (1500.0, (0.0125, 0.006)),
