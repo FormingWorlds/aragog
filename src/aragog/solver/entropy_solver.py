@@ -4063,26 +4063,30 @@ class EntropySolver:
         y = trial._prepare_lid_start(self._S0.copy())
         trial._dSdt_single(t, y)
         ev = trial._lid_last
-        limit = f' Heat limit {_balance.HEAT_RTOL * abs(ev.E):.6g} J/m².'
         try:
             _balance.check_heat(ev, self._lid_hv)
-            limit = ''  # the heat fits: only the surface can still refuse the lid
-            if ev.surface is not None and not ev.surf.T_s > 0.0:
-                raise _balance.LidFluxError(
-                    f'The lid surface {ev.surf.T_s:.2f} K is not above 0 K: '
-                    'the skin cannot carry the loss'
-                )
         except _balance.LidFluxError as exc:
-            ground = self._lid_held_surface()
-            if ground is None:
-                ground = ev.surf.T_s
-            cell = float(np.asarray(self._lid_props.temperature(self._lid_P, ev.S_f)).item())
-            raise ValueError(
-                f'Cannot start a new lid at {t:.12g} yr. Ground {ground:.2f} K, '
-                f'top cell {cell:.2f} K, solidus {self._lid_T_sol:.2f} K, '
-                f'ground minus solidus {ground - self._lid_T_sol:+.2f} K. '
-                f'{exc}.{limit} Start from an earlier row.'
-            ) from exc
+            cause = exc
+            limit = f' Heat limit {_balance.HEAT_RTOL * abs(ev.E):.6g} J/m².'
+        else:
+            if ev.surface is None or ev.surf.T_s > 0.0:
+                return
+            cause = _balance.LidFluxError(
+                f'The lid surface {ev.surf.T_s:.2f} K is not above 0 K'
+            )
+            limit = ''
+        ground = self._lid_held_surface()
+        cell = float(np.asarray(self._lid_props.temperature(self._lid_P, ev.S_f)).item())
+        detail = f'top cell {cell:.2f} K, solidus {self._lid_T_sol:.2f} K'
+        if ground is not None:
+            detail = (
+                f'Ground {ground:.2f} K, {detail}, '
+                f'ground minus solidus {ground - self._lid_T_sol:+.2f} K'
+            )
+        raise ValueError(
+            f'Cannot start a new lid at {t:.12g} yr. {detail}. '
+            f'{cause}.{limit} Start from an earlier row.'
+        ) from cause
 
     def _lid_fit_start(self, t_yr: float, y: npt.NDArray) -> npt.NDArray:
         """The start state ``y`` with the lid of the mush base inside the growth stop.
