@@ -584,11 +584,11 @@ def test_lid_balance_rejects_nonfinite_inputs(index, bad):
 )
 def test_a_lid_cover_needs_a_margin_above_0(margin, stable):
     """A margin of 0 or NaN is no stable cover. Without an open part there is no margin."""
-    ev = Mock(surface=Mock(margin=margin), surf=Mock(T_s=1500.0))
+    surf = Mock(T_s=1500.0)
     words = rf'margin {margin:.4g}, lid surface 1500\.00 K'
     with nullcontext() if stable else pytest.raises(LidFluxError, match=words):
-        lid_balance.check_cover(ev)
-    lid_balance.check_cover(Mock(surface=None))
+        lid_balance.check_cover(Mock(margin=margin), surf)
+    lid_balance.check_cover(None, surf)
 
 
 @pytest.mark.unit

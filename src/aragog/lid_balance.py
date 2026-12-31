@@ -404,24 +404,26 @@ def _closing_loss(ev):
     )
 
 
-def check_cover(ev):
+def check_cover(balance, surf):
     """Reject the start of a call whose lid cover is not stable.
 
     Parameters
     ----------
-    ev : object
-        Lid evaluation with the surface temperature [K] and the balance with its stability margin.
+    balance : Balance or None
+        Balance of the covered and open parts with its stability margin. A lid without the
+        open-part fields has no balance and no margin to check.
+    surf : object
+        Lid surface with its temperature ``T_s`` [K].
 
     Raises
     ------
     LidFluxError
-        When the margin is not above 0. A lid without the open-part fields has no ``ev.surface``
-        and no margin to check.
+        When the margin is not above 0.
     """
-    if ev.surface is not None and not ev.surface.margin > 0.0:
+    if balance is not None and not balance.margin > 0.0:
         raise LidFluxError(
-            f'No stable lid cover at the start of the call: margin {ev.surface.margin:.4g}, '
-            f'lid surface {ev.surf.T_s:.2f} K'
+            f'No stable lid cover at the start of the call: margin {balance.margin:.4g}, '
+            f'lid surface {surf.T_s:.2f} K'
         )
 
 

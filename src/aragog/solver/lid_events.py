@@ -60,7 +60,7 @@ class LidEvents:
     def start(self, t, y):
         """Select a stable branch from the initial cover before building the Jacobian."""
         initial = self.surface(t, y)
-        check_cover(self.s._lid_last)
+        check_cover(initial, self.s._lid_last.surf)
         logger.info('Lid cover at the call start %.4f, saved %.4f', initial.w, self.s._lid_seed)
         self.s._lid_side = int(initial.side)
         if self.temperature_margin() <= 0.0:

@@ -3898,7 +3898,7 @@ class EntropySolver:
             y = self._lid_fit_start(t, y)
             self._dSdt_single(t, y)
             last = self._lid_last
-            _balance.check_cover(last)
+            _balance.check_cover(last.surface, last.surf)
             _balance.check_flux(last, self._outer_bc_value)
             outside = _balance.check_heat(last, self._lid_hv)
             RemnantLedger(self).add(np.array([t]), y[:, None], np.array([outside]), [cover])
@@ -4063,7 +4063,7 @@ class EntropySolver:
         trial._dSdt_single(t, y)
         ev, limit = trial._lid_last, ''
         try:
-            _balance.check_cover(ev)
+            _balance.check_cover(ev.surface, ev.surf)
             limit = f' Heat limit {_balance.HEAT_RTOL * abs(ev.E):.6g} J/m².'
             _balance.check_heat(ev, self._lid_hv)
         except _balance.LidFluxError as exc:
