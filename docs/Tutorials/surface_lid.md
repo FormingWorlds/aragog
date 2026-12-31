@@ -382,6 +382,40 @@ Both fractions give the same thickness after 0.01 yr: the top cell holds less th
 For an example where retention affects the speed, see [growth after closure](../Validation/surface_lid.md#growth-after-the-lid-closes).
 Use this short calculation to check the settings. The early thickness depends on the [top cell width](../Explanations/surface_lid.md#limits-of-a-supply-estimate).
 
+With more melt in the top cell, the heat of the melt sets the growth. Compare the 2 choices of `separation_heat` for a lid that takes 5 W/m² more than convection brings, with much rising melt and all crystals kept:
+
+```python
+from aragog.eos.entropy import EntropyEOS
+from aragog.lid_supply import heat_moved_by_melt, lid_growth_rate
+from aragog.separation import heat_of_moving_melt
+
+eos, pressure = EntropyEOS(Path(eos_dir)), np.array([5.0e9])
+first, last = (heat.item() for heat in heat_of_moving_melt(eos, pressure, 'phase'))
+whole = eos.latent_heat(pressure).item()
+solidus = eos.solidus_entropy(pressure).item()
+span = eos.liquidus_entropy(pressure).item() - solidus
+for x in (0.1, 0.3, 0.6):
+    entropy = np.linspace(solidus, solidus + x * span, 201)
+    excess = np.trapezoid(eos.temperature(np.full(201, 5.0e9), entropy), entropy)
+    moved = heat_moved_by_melt(x, first, last, retention=1.0)
+    speeds = [
+        lid_growth_rate(5.0, 0.0, 1.0e3, 3500.0, excess, whole, 0.3 * whole, 1.0, heat)[0]
+        for heat in (moved, None)
+    ]
+    phase, interval = (1.0e3 * 365.25 * 86400.0 * speed for speed in speeds)
+    print(f'{x:.0%} melt: {phase:.1f} mm/yr with "phase", {interval:.1f} mm/yr with "interval"')
+```
+
+The output:
+
+```text
+10% melt: 5.0 mm/yr with "phase", 4.0 mm/yr with "interval"
+30% melt: 5.0 mm/yr with "phase", 4.0 mm/yr with "interval"
+60% melt: 4.7 mm/yr with "phase", 4.0 mm/yr with "interval"
+```
+
+With `"interval"` each kilogram of melt counts as melt at the liquidus, whatever the melt fraction. With the default `"phase"` it has the temperature of the cell, brings less heat, and the lid grows faster. The heat of melting of these test tables is about 10 times that of rock. With tables of peridotite at 40 MPa the difference is a factor of 1.8 at 14% melt.
+
 ## What next
 
 - [Surface lid](../Explanations/surface_lid.md) explains the two lid states, the profile, the hand-over to the mesh and the crust that is thicker than the top cell.

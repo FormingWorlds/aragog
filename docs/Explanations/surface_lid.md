@@ -138,7 +138,7 @@ With `separation_heat = "interval"` the whole heat $H$ replaces $L_\mathrm{m}$, 
 Then the melt arrives as if it had the liquidus temperature, although the cell is colder, and the crust grows too slowly.
 For peridotite at 40 MPa with 14% melt, $H = 1.21$ MJ/kg is 2.0 times $L_\mathrm{m}$ and 1.8 times the bracket for $s=1$.
 
-With the default `separation_heat = "phase"` the solver checks accepted states of a growing crust. It stops with an error if the crust takes more melt than can rise or keeps less than the fraction $s$ of the crystals.
+With the default `separation_heat = "phase"` the solver checks a growing crust: each accepted state on the NumPy path, the last state of each call on the JAX path. It stops with an error if the crust takes more melt than can rise or keeps less than the fraction $s$ of the crystals.
 
 For $D\leq 0$, $V=D/(\rho\Delta h_m)$.
 The jump $\Delta h_m$ is the larger of $\Delta h$ and the heat from the solidus to 30% melt.
