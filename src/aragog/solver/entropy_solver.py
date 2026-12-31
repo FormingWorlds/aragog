@@ -420,6 +420,7 @@ class _LidEval:
     rho: float
     surface: _balance.Balance | None = None
     law: _balance.SurfaceLaw | None = None
+    F_c: float | None = None  # conduction and convection below the lid, with the supply law
 
 
 def _validate_eos_radius_range(mesh_params) -> None:
@@ -2008,6 +2009,7 @@ class EntropySolver:
     _call_steps = 0
     _stable_line_logged = False
     _lid_supply: _supply.LidSupply | None = None
+    _lid_budget: _supply.MeltBudget | None = None
     # Relative changes of the top cell pressure and the lid surface flux at the last reset [-].
     lid_structure_change: tuple[float, float] = (0.0, 0.0)
 
@@ -3082,7 +3084,7 @@ class EntropySolver:
         lid is set after parsing) and a ``lid_delta_on`` the top cell cannot hold.
         """
         check_lid_supply(bc.lid_base_supply, bc.lid_crystal_retention, bc.lid_mush_base)
-        self._lid_supply = None
+        self._lid_supply = self._lid_budget = None
         if bc.lid_base_supply:
             floor = self.parameters.energy.kappah_floor
             if not _is_real(floor) or not math.isfinite(floor) or floor < 0:
@@ -3224,6 +3226,8 @@ class EntropySolver:
             self._lid_k_crust = self._lid_k * float(self.parameters.energy.conduction)
             if bc.lid_base_supply:
                 self._lid_supply = _supply.build_supply(self, bc.lid_crystal_retention)
+                if self.state._separation_heat == 'phase':
+                    self._lid_budget = _supply.melt_budget(self)
         r_stag = np.asarray(self.evaluator.mesh.staggered.radii).ravel()
         self._lid_z_stag = (float(r[-1]) - r_stag)[::-1]  # depths [m], top cell first
         self._lid_active = True
@@ -4454,6 +4458,33 @@ class EntropySolver:
             )
         )
 
+    def _check_lid_melt(self, ev) -> None:
+        """Check the melt that a growing lid takes (:func:`aragog.lid_supply.check_melt_budget`).
+
+        It needs ``separation_heat = 'phase'``. The check leaves out a state in which the
+        thickness limit or the last 0.5 J/kg/K above the solidus slow the front.
+        """
+        r = ev.rates
+        if (
+            self._lid_budget is None
+            or r.w <= 0.0
+            or r.stop < 1.0
+            or ev.surf.q_b <= ev.F_c
+            or _lid.solid_weight(ev.S_f - self._lid_S_sol) > 0.0
+        ):
+            return
+        _supply.check_melt_budget(
+            self._lid_budget,
+            self._lid_supply,
+            float(np.asarray(self.entropy_eos.melt_fraction(self._lid_P, ev.S_f)).item()),
+            rho=ev.rho,
+            dh=(ev.H_f - ev.H_b) / ev.rho,
+            q_b=ev.surf.q_b,
+            F_c=ev.F_c,
+            F_base=ev.F_b,
+            speed=r.speed,
+        )
+
     def _check_lid_step(self, delta_lo: float, step_idx: int, time_yr: float) -> float:
         """Check the lid of an accepted state (the last RHS evaluation) and warn once per run
         when the growth stop, the enthalpy floor or the shape bound acts.
@@ -4470,8 +4501,9 @@ class EntropySolver:
             thickness leaves ``[delta_lo, LID_CAP_FRAC h_top]`` (the solver precision of ``_lid_lo_bound``
             below, the relative slack ``_LID_CAP_SLACK`` above), the weight leaves [0, 1] or
             the fluid or lid-base entropy lies more than ``_EOS_TABLE_TOL`` outside the heat
-            table. With the solid rheology on, its own check refuses any state outside the
-            table before this one runs.
+            table, or a growing lid takes more melt than can rise (``_check_lid_melt``). With the
+            solid rheology on, its own check refuses any state outside the table before this one
+            runs.
         """
         ev = self._lid_last
         r = ev.rates
@@ -4513,6 +4545,7 @@ class EntropySolver:
             raise RuntimeError(
                 f'lid invariant violated at step {step_idx}, t={time_yr:.6e} yr: {bad}'
             )
+        self._check_lid_melt(ev)
         at_stop = ev.delta > cap - _lid.LID_CAP_WIDTH * self._lid_h_top
         if self._lid_stop_with_melt(ev):
             melt = min(1.0, (ev.S_f - self._lid_S_sol) / (self._lid_S_liq - self._lid_S_sol))
@@ -4853,6 +4886,7 @@ class EntropySolver:
             law=law,
             surf=surf,
             F_b=F_b if supply is None else rates.F_base,
+            F_c=None if supply is None else F_b,
             m_lid=delta * self._lid_hv.profile_density(surf.s, surf.profile_top, base['T_b']),
             H_b=H_b,
             H_f=H_f,

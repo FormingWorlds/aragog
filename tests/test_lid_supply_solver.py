@@ -2,18 +2,24 @@
 
 from __future__ import annotations
 
+from contextlib import nullcontext
+
 import numpy as np
 import pytest
 
 from aragog.parser import SolidRheologyParams
+from aragog.separation import SEPARATION_HEAT_MODES, heat_of_moving_melt
 from aragog.solver.entropy_solver import EntropySolver
 from tests.conftest import entropy_eos_copy
 from tests.test_entropy_solver_bc_dispatch_smoke import EOS_DIR, _build, needs_eos
+from tests.test_separation_heat import _ends_from_the_files, _phase_heat
 
 pytestmark = [pytest.mark.smoke, pytest.mark.timeout(300), needs_eos]
 
 
-def _column(enabled=True, floor=0.0, separation=True, share=1.0, drag='melt', thin=False):
+def _column(
+    enabled=True, floor=0.0, separation=True, share=1.0, drag='melt', thin=False, heat='phase'
+):
     """Build a column with a mush base and a prescribed atmosphere flux."""
     params = _build(
         core_bc='quasi_steady',
@@ -34,6 +40,7 @@ def _column(enabled=True, floor=0.0, separation=True, share=1.0, drag='melt', th
     bc.normalize()
     params.energy.kappah_floor = floor
     params.energy.gravitational_separation = separation
+    params.energy.separation_heat = heat
     params.phase_mixed.separation_viscosity = drag
     params.energy.convection = True
     params.phase_solid.rheology = SolidRheologyParams(
@@ -117,9 +124,11 @@ def test_viscous_scale_at_constant_pressure():
 
 
 @pytest.mark.physics_invariant
-def test_heat_supply_at_cell_pressure():
-    """Compare the heat table with a solidus gradient and an upward mass flux."""
-    s = _column()
+@pytest.mark.parametrize('mode', SEPARATION_HEAT_MODES)
+def test_heat_supply_at_cell_pressure(mode):
+    """Compare the heat table with a solidus gradient and an upward mass flux, and the heat that
+    1 kg of arriving melt moves with the heat of moving melt from the table files."""
+    s = _column(share=0.4, heat=mode)
     table, eos = s._lid_supply, s.entropy_eos
     gravity = abs(s.state.phase_staggered.gravitational_acceleration().ravel()[-1])
     pressure = s._lid_P * np.array([0.9, 1.1])
@@ -129,16 +138,59 @@ def test_heat_supply_at_cell_pressure():
     assert conduction > 0
     assert table.conduction == pytest.approx(conduction, rel=1.0e-10)
 
-    # A solid receiver admits the largest flux between its melt fraction and the donor's.
+    # A solid receiver admits the largest heat flux between its melt fraction and the donor's.
     x = np.linspace(0.0, 1.0, 16385)
     mass = s.state.separation_law(lid=True)(x[:, None]).ravel()
-    heat = eos.latent_heat(s._lid_P).item()
+    whole = eos.latent_heat(s._lid_P).item()
+    heat = np.full_like(x, whole)
+    if mode == 'phase':
+        heat = _phase_heat(_ends_from_the_files(np.array([s._lid_P])), x)
+        assert heat.max() < 0.9 * whole
     assert 0 < mass[len(x) // 8] < mass.max() and mass[-1] == 0
     for fraction in (0.125, 1.0):
         entropy = s._lid_S_sol + fraction * (s._lid_S_liq - s._lid_S_sol)
-        expected = heat * mass[x <= fraction].max()
+        expected = (heat * mass)[x <= fraction].max()
         flux = np.interp(entropy, table.entropy, table.melt_flux)
         assert flux == pytest.approx(expected, rel=1.0e-6)
+        if mode == 'phase':
+            moved = np.interp(entropy, table.entropy, table.moved_heat)
+            at_x = np.interp(fraction, x, heat)
+            assert moved == pytest.approx((1.0 - 0.4 * fraction) * at_x, rel=1.0e-6)
+    assert (table.moved_heat is None) == (s._lid_budget is None) == (mode == 'interval')
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('share', [0.0, 0.5, 1.0])
+def test_the_solver_checks_the_melt_that_the_lid_takes(share):
+    """The solver accepts its growth at 6 melt fractions. With the heat of the whole interval in
+    the supply, in the freezing or in both it stops as soon as the cell loses 2e-6 more heat."""
+    s = _column(share=share)
+    right, today = s._lid_supply, _column(share=share, heat='interval')._lid_supply
+    wrong = (
+        right._replace(melt_flux=today.melt_flux),
+        right._replace(moved_heat=None),
+        today,
+    )
+    y = s._S0.copy()
+    y[-2:] = (30.0, 30.0 * s._lid_hv.profile_heat(0.0, 950.0, s._lid_T_sol))
+    refused = [0, 0, 0]
+    for x in (0.003, 0.02, 0.05, 0.1, 0.2, 0.4):
+        y[s._n_stag - 1] = s._lid_S_sol + x * (s._lid_S_liq - s._lid_S_sol)
+        s._lid_supply = right
+        s._dSdt_single(0.0, y)
+        s._check_lid_step(s._lid_delta_lo, 0, 0.0)
+        loss, q_b = s._lid_last.F_b, s._lid_last.surf.q_b
+        assert s._lid_last.surf.q_b > s._lid_last.F_c and s._lid_last.rates.stop == 1.0
+        for k, table in enumerate(wrong):
+            s._lid_supply = table
+            s._dSdt_single(0.0, y)
+            slower = s._lid_last.F_b > loss + 2.0e-6 * q_b
+            with pytest.raises(RuntimeError, match='the lid ') if slower else nullcontext():
+                s._check_lid_step(s._lid_delta_lo, 0, 0.0)
+            refused[k] += slower
+    assert refused[0] > 0
+    assert (refused[1] > 0) == (share > 0.0)
+    assert refused[2] == (5 if share > 0.0 else refused[0])
 
 
 @pytest.mark.physics_invariant
@@ -202,8 +254,9 @@ def test_separation_at_lid_requires_one_peak(monkeypatch):
 
 
 @pytest.mark.physics_invariant
+@pytest.mark.parametrize('heat', SEPARATION_HEAT_MODES)
 @pytest.mark.parametrize('share', [0.0, 1.0])
-def test_column_rates_and_jacobian(share):
+def test_column_rates_and_jacobian(share, heat):
     """Compare both live paths and their derivatives away from changes of branch."""
     jax = pytest.importorskip('jax')
     from tests.test_subgrid_lid_jax_rhs import (
@@ -213,7 +266,7 @@ def test_column_rates_and_jacobian(share):
         lid_top_against_numpy,
     )
 
-    s = _column(share=share)
+    s = _column(share=share, heat=heat)
     rhs, jac, info = _factory_rhs(s, s.jax_lid_params())
     assert info['lid']
     scales = s._build_nondim_scales()
@@ -244,7 +297,8 @@ def test_column_rates_and_jacobian(share):
     numpy_speed = s._dSdt_single(0.0, y)[-2]
     ev = s._lid_last
     mass = s.state.separation_law(lid=True)(np.array([[0.25]])).item()
-    assert mass * s.entropy_eos.latent_heat(s._lid_P).item() > ev.surf.q_b > 0
+    first, last = heat_of_moving_melt(s.entropy_eos, np.array([s._lid_P]), heat)
+    assert mass * (0.75 * first + 0.25 * last).item() > ev.surf.q_b > 0
     assert ev.rates.w == 1 and ev.rates.stop == 1
     assert (numpy_speed > 0) == (share == 1)
     assert physical(y)[-2] == pytest.approx(numpy_speed, rel=1.0e-10, abs=1.0e-14)
