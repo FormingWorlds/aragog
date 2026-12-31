@@ -597,6 +597,31 @@ def test_interval_uses_the_mass_flux_before_multiplication():
 
 
 @pytest.mark.parametrize('rheology', [False, True])
+def test_the_numpy_search_takes_the_mass_flux_for_the_interval_heat(monkeypatch, rheology):
+    """With the interval heat the numpy path searches the peak of the mass flux [kg/m²/s] and
+    multiplies afterwards. A product can round 2 neighbouring values to 1 and move the peak."""
+    solver = _separation_solver(rheology, separation_heat='interval')
+    laws = []
+
+    def search(law, n_faces):
+        """Keep the law that the state searches."""
+        laws.append(law)
+        return peak_melt_fraction(law, n_faces)
+
+    monkeypatch.setattr('aragog.solver.entropy_state.peak_melt_fraction', search)
+    solver.state._separation_peak = None
+    solver.dSdt(0.0, _profile(solver, np.linspace(0.35, 0.95, solver._n_stag)))
+    mass, _ = _laws(solver, rheology)
+    x = np.linspace(0.1, 0.9, 9)[:, None] * np.ones(solver._n_stag - 1)
+    assert np.all(mass(x) > 0.0)
+    np.testing.assert_array_equal(laws[-1](x), mass(x))
+    melt = np.ravel(solver.state.phase_staggered.melt_fraction())
+    flux = face_flux(mass, melt[:-1], melt[1:], solver.state._separation_peak)
+    heat = np.ravel(solver.entropy_eos.latent_heat(_faces(solver)))
+    np.testing.assert_array_equal(solver.state.jgrav_heat[1:-1], flux * heat)
+
+
+@pytest.mark.parametrize('rheology', [False, True])
 def test_direct_flux_uses_the_current_heat_peak(rheology):
     """The direct flux must ignore a peak or a viscosity table for another heat law."""
     pytest.importorskip('jax')
