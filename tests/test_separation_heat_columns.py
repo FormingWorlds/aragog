@@ -113,7 +113,12 @@ def test_1_kg_of_melt_carries_the_heat_of_the_phase_change(store, validation_plo
     It is 0.5 to 0.8 of the heat of the whole interval, which the setting ``'interval'`` gives."""
     import jax.numpy as jnp
 
-    from aragog.jax.phase import _flux_between_cells, separation_heat_law, separation_law
+    from aragog.jax.phase import (
+        _as_heat,
+        _flux_between_cells,
+        separation_heat_law,
+        separation_law,
+    )
 
     eos, x = entropy_eos_jax(store['eos_dir']), np.linspace(0.05, 0.95, 19)
     nodes, heats, exact, whole = jnp.ones(x.size + 2), {}, {}, {}
@@ -127,7 +132,8 @@ def test_1_kg_of_melt_carries_the_heat_of_the_phase_change(store, validation_plo
         ):
             params = _params(mode)
             peak = peak_melt_fraction(separation_heat_law(eos, params, faces), x.size, xp=jnp)
-            heat = np.asarray(_flux_between_cells((x, x), peak, eos, params, faces))
+            transfer = _flux_between_cells((x, x), peak, eos, params, faces)
+            heat = np.asarray(_as_heat(transfer, params, eos.latent_heat(faces.P_basic[1:-1])))
             mass = np.asarray(separation_law(eos, params, faces)(x[None]))[0]
             assert mass.min() > 0.0
             heats[pressure, mode] = heat / mass
@@ -181,7 +187,7 @@ def _clear_layer(eos, at, mode, start, cells, crossing, steps):
     import jax
     import jax.numpy as jnp
 
-    from aragog.jax.phase import _flux_between_cells, separation_heat_law
+    from aragog.jax.phase import _as_heat, _flux_between_cells, separation_heat_law
 
     params, ends = _params(mode), jnp.ones(cells + 1)
     mesh = Faces(PRESSURE * ends, GRAVITY * ends)
@@ -189,7 +195,8 @@ def _clear_layer(eos, at, mode, start, cells, crossing, steps):
 
     def step(heat, _):
         melt = jnp.clip(_melt_fraction(at, heat, xp=jnp), 0.0, 1.0)
-        q = _flux_between_cells((melt[:-1], melt[1:]), peak, eos, params, mesh)
+        transfer = _flux_between_cells((melt[:-1], melt[1:]), peak, eos, params, mesh)
+        q = _as_heat(transfer, params, eos.latent_heat(mesh.P_basic[1:-1]))
         return heat - crossing * jnp.diff(q, prepend=q[:1], append=0.0), None
 
     heat = _heat_content(at, start) * jnp.ones(cells)

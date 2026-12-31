@@ -18,7 +18,7 @@ import jax.numpy as jnp  # noqa: E402
 
 import aragog.jax.phase as phase  # noqa: E402
 from aragog.rheology import SolidRheologyParams  # noqa: E402
-from aragog.separation import PEAK_ERROR, heat_of_moving_melt, peak_melt_fraction  # noqa: E402
+from aragog.separation import PEAK_ERROR, peak_melt_fraction  # noqa: E402
 from aragog.solver.cvode_jax import clear_jit_cache  # noqa: E402
 from tests.conftest import entropy_eos_jax, make_mesh, needs_eos  # noqa: E402
 
@@ -196,9 +196,7 @@ def test_a_peak_that_moves_adds_no_slope(mode):
         found, exact = slopes(*cells, stored)
         np.testing.assert_allclose(found, exact, rtol=1e-4)
         assert np.all(exact != 0.0)
-    x = jnp.linspace(0.0, 1.0, phase.STORED_INTERVALS + 1)[:, None]
-    first, last = heat_of_moving_melt(eos, mesh.P_basic[1:-1], mode)
-    of_mass = stored.at[..., 0].add(-jnp.log(first + x * (last - first)))
+    of_mass = phase.stored_separation_law(eos, _params(separation_heat='interval'), mesh)
     found, exact = slopes(1.0, 0.0, of_mass)
     assert (np.abs(found / exact - 1.0).max() > 1e-3) == (mode == 'phase')
 
