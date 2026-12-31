@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import dataclasses
 import logging
+from contextlib import nullcontext
 
 import attrs
 import numpy as np
@@ -280,18 +281,17 @@ class TestOpenFluxNumpy:
         assert s._lid_last is last and s._lid_y is lid
         np.testing.assert_array_equal(s._S0, start)
 
-    @pytest.mark.physics_invariant
     @pytest.mark.parametrize(
-        'flux, delta_on, skin, ground, stable',
+        'flux, delta_on, skin, ground, stable, holds',
         [
-            (1000.0, 0.05, 1.0, 1439.0, True),
-            (1000.0, 0.05, 1.0, None, True),
-            (50000.0, 1.0, 200.0, 300.0, False),
-            (50000.0, 1.0, 200.0, None, False),
+            (1000.0, 0.05, 1.0, 1439.0, True, False),
+            (1000.0, 0.05, 1.0, None, True, False),
+            (50000.0, 1.0, 200.0, 300.0, False, True),
+            (50000.0, 1.0, 200.0, None, False, False),
         ],
     )
     def test_a_new_lid_names_a_cover_that_is_not_stable_before_its_heat(
-        self, eos, flux, delta_on, skin, ground, stable
+        self, eos, flux, delta_on, skin, ground, stable, holds
     ):
         """Without a stable cover the error gives the margin, also where the heat misses as well,
         and the solve refuses the same start. A stable cover with a wrong heat keeps the heat
@@ -311,6 +311,8 @@ class TestOpenFluxNumpy:
         margin = float(trial._lid_last.surface.margin)
         surface = float(trial._lid_last.surf.T_s)
         assert (margin > 0.0) is stable and surface > 0.0
+        with nullcontext() if holds else pytest.raises(lid_balance.LidFluxError, match='heat'):
+            lid_balance.check_heat(trial._lid_last, trial._lid_hv)
         with pytest.raises(ValueError, match='Start from an earlier row') as error:
             s.check_new_lid_heat()
         assert isinstance(error.value.__cause__, lid_balance.LidFluxError)

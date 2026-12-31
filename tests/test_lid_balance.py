@@ -579,6 +579,19 @@ def test_lid_balance_rejects_nonfinite_inputs(index, bad):
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize(
+    'margin, stable', [(1e-300, True), (0.0, False), (-0.1, False), (np.nan, False)]
+)
+def test_a_lid_cover_needs_a_margin_above_0(margin, stable):
+    """A margin of 0 or NaN is no stable cover. Without an open part there is no margin."""
+    ev = Mock(surface=Mock(margin=margin), surf=Mock(T_s=1500.0))
+    words = rf'margin {margin:.4g}, lid surface 1500\.00 K'
+    with nullcontext() if stable else pytest.raises(LidFluxError, match=words):
+        lid_balance.check_cover(ev)
+    lid_balance.check_cover(Mock(surface=None))
+
+
+@pytest.mark.unit
 def test_separate_check_of_the_surface_sum_at_partial_cover():
     """An erroneous area term must fail even when the reported loss matches the tangent."""
     from aragog.lid_balance import flux_error

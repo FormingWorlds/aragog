@@ -62,7 +62,7 @@ $S_\mathrm{rh}$ is the entropy of the rheological lid-base temperature. The melt
 
 **Why.** A top cell on a coarse mesh can freeze whole while the mush below it still moves, and it then blocks the heat of the column: the surface flux falls far below that of a fine mesh. On a fine mesh the eddy-diffusivity floor of the solver carries the heat through the mush to the crust base, while the boundary-layer law for $F_b$ gives a flux many orders of magnitude smaller, because the mush near the solidus is about 10²² Pa s.
 
-**What.** With `lid_mush_base = true` the crust base lies at the solidus, $S_b = S_\mathrm{sol}$, as long as the top cell holds melt. The [supply law](#heat-and-melt-supplied-to-the-crust) uses conduction, convection and rising melt. With that option off, the melt delivers the steady flux of the floor through the fluid part of the top cell,
+**What.** With `lid_mush_base = true` the crust base lies at the solidus, $S_b = S_\mathrm{sol}$, as long as the top cell holds melt. With `lid_base_supply = true` the [supply law](#heat-and-melt-supplied-to-the-crust) gives the heat at this base from conduction, convection and rising melt. With the default `false`, the melt delivers the steady flux of the floor through the fluid part of the top cell,
 
 $$F_K = \frac{\Phi(S_f)}{(h - \delta)/2}, \qquad \Phi(S) = \int_{S_\mathrm{sol}}^{S} \rho\, T\, \kappa_\mathrm{floor}\, f(\phi)\, dS',$$
 
@@ -89,7 +89,7 @@ The lid stops growing at 0.8 of the top-cell width, and the rest of the cell the
 How fast can the crust grow if hot melt rises to its base?
 The crust conducts heat upwards. Part of that heat comes from below and the rest comes from rock that freezes.
 With `lid_base_supply = true`, the solver uses the heat and melt available at the base to find the speed of the front.
-Set `separation_viscosity = "melt"`. The `"mixture"` law needs the solid viscosity after yielding at the interface, which the lid model does not define.
+This law needs `lid_mush_base = true`, `energy.gravitational_separation = true` and `separation_viscosity = "melt"`. The `"mixture"` law needs the solid viscosity after yielding at the interface, which the lid model does not define.
 
 The base stays at the lower of the solidus and the temperature of the top cell.
 All fluxes below are positive upwards, in W/m².
@@ -114,8 +114,8 @@ The smaller flux applies across the liquidus too.
 
 How much of the melt can freeze onto the crust?
 The separation law gives the mass flux $j$ (kg/m²/s) from the cell to solid rock.
-The heat available from this melt is $Hj$, where $H$ is the specific enthalpy difference from solidus to liquidus (J/kg).
-A fraction $s$ of the crystals stays on the crust.
+The heat available from this melt is $Hj$, where $H$ is here the specific enthalpy difference from solidus to liquidus (J/kg), not the heat content $H(T)$ of the profile.
+A fraction $s$ of the crystals (`lid_crystal_retention`, default 1) stays on the crust. This $s$ is not the shape of the profile.
 
 Let $q_b$ be conduction into the crust at its base and $D=q_b-F_c$.
 Let $\Delta h$ be the excess enthalpy of the cell above the solidus (J/kg), zero for solid rock.
@@ -126,7 +126,7 @@ $$V=\max\left(\frac{D-Hj}{\rho\sqrt{\Delta h^2+(0.002 H)^2}},\frac{sD}{\rho\max(
 
 For $D\leq 0$, $V=D/(\rho\Delta h_m)$.
 The jump $\Delta h_m$ is the larger of $\Delta h$ and the heat from the solidus to 30% melt.
-The front and thickness limits act once on $V$. Over solid rock the front stops.
+The weight of the remaining melt and the weight of the thickness limit each multiply $V$ once. Over solid rock the first weight is 0 and the front stops.
 For either direction, the cell loses $F_{\rm base}=q_b-\rho V\Delta h$.
 
 For example, take $q_b=4$ and $F_c=7$ W/m², with $\Delta h=100$ and $\Delta h_m=300$ kJ/kg.
@@ -142,7 +142,7 @@ The top cell stores melt. Its thickness affects how soon the lid grows and wheth
 - The 1000 m cell gave a lid 27% too thin relative to the 125 m cell. The time shift suggests about 6% at 1000 yr and 2% at 3000 yr. Do not infer thicknesses to 2% precision before 3000 yr.
 - At 80% of the cell width, the growth limit can hold the crust too thin. The solver warns once. It sets `lid_stop_with_melt` for each call in which the limit slows growth over melt, even if the cell freezes before the end of the call.
 - Accumulated melt heats the cell along the melting curve. The model omits changes of composition, melt that penetrates the crust and extra heat transport by solid convection.
-- The syrup experiments do not establish the flux in rock with 30 to 40% melt. In one column $\min(q_{\rm full},q_v)$ fell from 0.076 to 0.010 W/m² between 22 and 30% melt, while $q_b$ exceeded 3 W/m².
+- The laboratory experiments behind $q_v$ used syrup. They do not establish the flux in rock with 30 to 40% melt. In one column $\min(q_{\rm full},q_v)$ fell from 0.076 to 0.010 W/m² between 22 and 30% melt, while $q_b$ exceeded 3 W/m².
 - In three calculations for one column the heat from below appeared to set the late thickness of about 50 m. The [column comparison](../Validation/surface_lid.md#growth-after-the-lid-closes) limits melt transfer by thermal contact. Without that limit the lid began to thin after about 600 yr.
 
 **Where this is checked.** See [freezing without rising melt](../Validation/surface_lid.md#freezing-without-rising-melt) and [growth after closure](../Validation/surface_lid.md#growth-after-the-lid-closes).
@@ -401,7 +401,7 @@ A lid thinner than 5 × 10⁻⁶ m is refused, except the pair `(0.0, 0.0)` of a
 
 For a lid that has handed over, call `set_initial_lid(0.0, 0.0, handover_time=t)` instead, without `cover`. Here `t` is the hand-over time in years. Without the time, `lid_handover_time` in the output is NaN. With `lid_mush_base` such a state goes on without a lid, and one warning says so. Its surface flux can be several times too low until the crust is thicker than the top cell. Start such a run again from the beginning if the flux of that time matters.
 
-With `lid_mush_base`, a run that resumes without a stored lid can check the new one before the first call. Restore the mesh and the entropy, then call `check_new_lid_heat()`. It raises a `ValueError` for a lid without a stable cover, for a lid whose profile does not hold its heat, and for a lid surface that is not above 0 K. The message gives the temperatures of the top cell, the solidus and the lid surface in K.
+With `lid_mush_base`, a run that resumes without a stored lid can check the new one before the first call. Restore the mesh and the entropy, then call `check_new_lid_heat()`. It raises a `ValueError` for a lid without a stable cover, for a lid whose profile does not hold its heat, and for a lid surface that is not above 0 K. The message gives the temperatures of the top cell, the solidus and the lid surface in K. The check does not read `open_surface_range`: a lid that starts outside this range still ends the call with a `LidRangeError`.
 
 A lid set after `set_initial_entropy` is written into that start and checked when the solve starts, with the solver left as it was if the lid is refused.
 

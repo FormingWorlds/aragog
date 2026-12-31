@@ -415,8 +415,8 @@ def check_cover(ev):
     Raises
     ------
     LidFluxError
-        When the margin is not above 0. A prescribed surface (no ``ev.surface``) has no cover to
-        check.
+        When the margin is not above 0. A lid without the open-part fields has no ``ev.surface``
+        and no margin to check.
     """
     if ev.surface is not None and not ev.surface.margin > 0.0:
         raise LidFluxError(
