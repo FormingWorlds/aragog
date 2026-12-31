@@ -404,6 +404,8 @@ The decay rate is $c_\theta = 0.15$ (`c_theta`), and the stagnant-lid slope is $
 
 So the slope acts over most of the depth, not only near the surface. With the profile `'nearest_boundary'`, $(l_v / l)^4 = s_\text{top}^4$ from the surface to mid-depth: about $2 \times 10^{-3}$ at $s_{\text{top},\infty}$ and $5.5 \times 10^{-3}$ at $\theta = 18$. It rises to $s_\text{bot}^4 = 1$ deeper down, and it stays 1 at the boundary nodes, where $l = 0$. With the profile `'constant'` at $l = 0.25\,d$, the factor at $\theta = 0$ is 16 at mid-depth and 0 at the boundary nodes.
 
+**A jump at the critical Reynolds number.** The slope shortens only the mixing length of the viscous flow. At the critical Reynolds number 9/8 the viscous and the inviscid diffusivities therefore differ by the factor $(l / l_v)^2$, 2.8 to 3.8 in tests of a mantle around a large core, while they are equal for 1 length. Where the flow crosses this number, the solver can need steps below 10 yr; in these tests the core heat flux changed by at most 0.0004 % there.
+
 Pass 1 uses $s_{\text{top},\infty}$ in both closure modes. In `'lid'` mode the code finds the lid state from the pass-1 fluxes. Pass 2 uses $s_\text{top}(\theta)$ in `'lid'` mode. In `'local'` mode it uses $s_{\text{top},\infty}$ again, so `c_theta` has no effect there.
 
 ### The Bottom Slope and Tachinami et al. (2011)
