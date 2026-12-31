@@ -158,6 +158,21 @@ def test_a_short_step_at_a_large_age_is_a_step(method):
 
 
 @needs_eos
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(('age', 'depth'), [(1.0e9, 1.88), (1.0e9, 4.26), (4.5e9, 3.02)])
+def test_the_heat_of_a_very_short_step_is_exact_to_some_spacings_of_the_age(age, depth):
+    """The solver rounds the time of each of its steps to the spacing of the age, so the heat loss
+    differs from the change of the state by the loss of up to 31 spacings (271 calls)."""
+    s, _ = _warming_lid('cvode', depth, age=age)
+    s.solve()
+    sol, heat = s.solution, s.solution.energy_integrals
+    spacings = (sol.t[-1] - sol.t[0]) / np.spacing(age)
+    assert sol.lid_surface_stop and 80.0 < spacings < 3000.0
+    assert heat['F_int'] < 0.0
+    assert abs(heat['F_int'] / heat['state_heat'] - 1.0) * spacings < 50.0
+
+
+@needs_eos
 def test_a_stop_without_time_is_refused():
     """At 1e8 yr the 4e-8 yr to the limit of a 0.1 m lid are 3 times the spacing of the ages: the
     solver changes the state and returns the start time, so no heat would be counted."""
