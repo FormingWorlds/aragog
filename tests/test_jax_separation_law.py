@@ -18,7 +18,7 @@ import jax.numpy as jnp  # noqa: E402
 
 import aragog.jax.phase as phase  # noqa: E402
 from aragog.rheology import SolidRheologyParams  # noqa: E402
-from aragog.separation import PEAK_ERROR, peak_melt_fraction  # noqa: E402
+from aragog.separation import PEAK_ERROR, heat_of_moving_melt, peak_melt_fraction  # noqa: E402
 from aragog.solver.cvode_jax import clear_jit_cache  # noqa: E402
 from tests.conftest import entropy_eos_jax, make_mesh, needs_eos  # noqa: E402
 
@@ -109,7 +109,7 @@ def test_a_law_that_the_stored_form_does_not_hold_is_searched_in_full(extreme):
     params = _params(**extreme)
     found = phase.with_separation_peak(mesh, eos, params)
     assert found.separation_table is None and found.separation_peak is None
-    law = phase.separation_law(eos, params, mesh, SOLID)
+    law = phase.separation_heat_law(eos, params, mesh, SOLID)
     peak = phase._find_peak(eos, params, mesh, SOLID)
     np.testing.assert_allclose(peak, peak_melt_fraction(law, N - 1, xp=jnp), rtol=1e-12)
     assert np.all(np.asarray(peak) > 0.4)
@@ -171,6 +171,38 @@ def test_the_flux_has_the_slopes_of_each_other_argument_alone():
     )
 
 
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('mode', ['phase', 'interval'])
+def test_a_peak_that_moves_adds_no_slope(mode):
+    """With solid rheology the peak moves with the solid viscosity. The slope of the flux in that
+    viscosity at a fixed peak, which the Jacobian takes, is that of the flux with a new search at
+    each viscosity, by central differences, to 1e-4. This holds at a face whose flux is the peak
+    value as at a face whose flux comes from a cell. With the peak of the mass flux it is off by
+    more than 1e-3, unless the heat is the same at every melt fraction."""
+    eos, params, mesh = entropy_eos_jax(), _params(separation_heat=mode), make_mesh(N=N)
+    stored = phase.stored_separation_law(eos, params, mesh)
+
+    def slopes(below, above, table):
+        def flux(log10_eta):
+            peak = jax.lax.stop_gradient(phase.peak_of_stored_law(table, log10_eta))
+            cells = [jnp.full(N - 1, below), jnp.full(N - 1, above), log10_eta]
+            return phase._separation_flux(cells, peak, eos, params, mesh)
+
+        step = 1e-3
+        by_steps = (flux(SOLID + step) - flux(SOLID - step)) / (2.0 * step)
+        return np.diag(jax.jacfwd(flux)(SOLID)), np.asarray(by_steps)
+
+    for cells in ((1.0, 0.0), (0.4, 0.4), (0.95, 0.95), (0.3, 0.2)):
+        found, exact = slopes(*cells, stored)
+        np.testing.assert_allclose(found, exact, rtol=1e-4)
+        assert np.all(exact != 0.0)
+    x = jnp.linspace(0.0, 1.0, phase.STORED_INTERVALS + 1)[:, None]
+    first, last = heat_of_moving_melt(eos, mesh.P_basic[1:-1], mode)
+    of_mass = stored.at[..., 0].add(-jnp.log(first + x * (last - first)))
+    found, exact = slopes(1.0, 0.0, of_mass)
+    assert (np.abs(found / exact - 1.0).max() > 1e-3) == (mode == 'phase')
+
+
 def test_without_separation_the_flux_and_its_slopes_are_0():
     """With separation off the flux is 0 with slopes of 0, also at a solid viscosity that is not
     finite, where the law has none."""
@@ -204,7 +236,7 @@ def test_the_flux_takes_cells_and_a_peak_in_single_precision(on):
 def test_the_search_without_a_state_uses_the_configured_viscosity():
     """Without the viscosity of a state the peak is that of the law at the configured solid."""
     eos, params, mesh = entropy_eos_jax(), _params(rheology=False), make_mesh(N=N)
-    law = phase.separation_law(eos, params, mesh, jnp.full(N - 1, params.log10_visc_solid))
+    law = phase.separation_heat_law(eos, params, mesh, jnp.full(N - 1, params.log10_visc_solid))
     peak = phase.with_separation_peak(mesh, eos, params).separation_peak
     np.testing.assert_allclose(peak, peak_melt_fraction(law, N - 1, xp=jnp), rtol=1e-12)
     assert np.all(np.asarray(peak) > 0.5)

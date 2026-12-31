@@ -1201,32 +1201,32 @@ class TestJAXJgravSmoothing:
             mesh,
             heating,
         )
-        mass_flux = np.asarray(flux_out.mass_flux)
+        flux = np.asarray(flux_out.jgrav_heat)
 
         gphi_np = np.asarray(gphi_target)
-        assert mass_flux[1] == 0.0 and mass_flux[N - 1] == 0.0
+        assert flux[1] == 0.0 and flux[N - 1] == 0.0
         # The solid cell below the first mush cell and the clear cell above the last one.
         solid, clear = np.flatnonzero(gphi_np <= 0.0)[-1], np.flatnonzero(gphi_np >= 1.0)[0]
         assert 0.0 < gphi_np[solid + 1] < 1.0 and 0.0 < gphi_np[clear - 1] < 1.0
-        assert mass_flux[solid + 1] == 0.0 and mass_flux[clear] == 0.0
+        assert flux[solid + 1] == 0.0 and flux[clear] == 0.0
         # The face above the cell whose gphi is closest to 0.5 carries a flux.
         i_mid_stag = int(np.argmin(np.abs(gphi_np - 0.5)))
         # basic node index for that "cell below" is i_mid_stag + 1
         i_mid_basic = i_mid_stag + 1
         if 0 < i_mid_basic < N:
-            assert abs(mass_flux[i_mid_basic]) > 10.0 * max(
-                abs(mass_flux[1]),
-                abs(mass_flux[N - 1]),
-                1e-12,
+            assert abs(flux[i_mid_basic]) > 10.0 * max(
+                abs(flux[1]),
+                abs(flux[N - 1]),
+                1e-5,
             ), (
-                f'Mid-mushy mass flux ({mass_flux[i_mid_basic]:.3e}) '
+                f'Mid-mushy separation flux ({flux[i_mid_basic]:.3e}) '
                 f'should dominate pure-phase flux '
-                f'({mass_flux[1]:.3e}, {mass_flux[N - 1]:.3e})'
+                f'({flux[1]:.3e}, {flux[N - 1]:.3e})'
             )
 
     def test_the_cubic_hermite_weight_damps_the_flux_more_than_the_tanh_weight(self, jax_eos):
         """Across a mush between solid and melt, the cubic Hermite weight, 0.32 at a melt fraction
-        of 0.83, gives a smaller sum of ``|mass_flux|`` than the tanh weight, which stays at 1
+        of 0.83, gives a smaller sum of ``|jgrav_heat|`` than the tanh weight, which stays at 1
         up to 0.05 from each end; both sums are above 0."""
         from aragog.jax.phase import compute_fluxes
 
@@ -1239,7 +1239,7 @@ class TestJAXJgravSmoothing:
             S_liq = jax_eos.liquidus_entropy(mesh.P_stag)
             S_stag = S_sol + jnp.linspace(-0.1, 1.1, 20) * (S_liq - S_sol)
             flux = compute_fluxes(S_stag, 0.0, jax_eos, params, mesh, jnp.zeros(20))
-            total[phase_smoothing] = float(np.sum(np.abs(np.asarray(flux.mass_flux))))
+            total[phase_smoothing] = float(np.sum(np.abs(np.asarray(flux.jgrav_heat))))
         assert total['tanh'] > 1.05 * total['cubic_hermite'] > 0.0, total
 
 

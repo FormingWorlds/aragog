@@ -164,7 +164,7 @@ def test_the_jax_rhs_matches_numpy_with_separation_and_mixing():
     s.set_initial_entropy(np.linspace(2900.0, 2600.0, s._n_stag))
     y = np.asarray(s._S0, dtype=float)
     f_np = np.asarray(s.dSdt(0.0, y)).ravel()
-    assert float(np.ravel(s.state._mass_flux)[-1]) == 0.0
+    assert float(np.ravel(s.state.jgrav_heat)[-1]) == 0.0
     np.testing.assert_allclose(_jax_rhs(s, y), f_np, rtol=1e-10)
 
 

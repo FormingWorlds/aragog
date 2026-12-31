@@ -72,7 +72,13 @@ from aragog.eos.entropy import EntropyEOS
 from aragog.eos.entropy_phase import EntropyPhaseEvaluator
 from aragog.parser import Parameters, read_structure_file
 from aragog.rheology import R_GAS as _R_GAS
-from aragog.separation import check_no_missing_phase, check_single_peak
+from aragog.separation import (
+    check_moving_melt_heat,
+    check_no_missing_phase,
+    check_single_peak,
+    heat_flux_law,
+    heat_of_moving_melt,
+)
 from aragog.solver.boundary import BoundaryConditions
 from aragog.solver.cvode import CVODE as _cvode
 from aragog.solver.cvode import IMPORT_ERROR as _CVODE_IMPORT_ERROR
@@ -2183,23 +2189,27 @@ class EntropySolver:
             )
 
     def _check_jax_factory_width(self, candidate) -> None:
-        """Check the onset law and CMB rule against the state used by NumPy."""
+        """Check the onset law, the CMB rule and the heat of the separation flux against the state
+        used by NumPy."""
         params = getattr(candidate, 'phase_params', candidate)
         if params is None:
             return
         if hasattr(self, '_inner_bc_kind'):
             width = self.state._mlt_switch_width
             threshold = self.state._convective_threshold
+            heat = self.state._separation_heat
             inner_bc = self._inner_bc_kind
             copy_cmb = self.state._cmb_from_node_1
         else:  # A factory can be registered before initialize().
             width = self.parameters.energy.mlt_switch_width
             threshold = self.parameters.energy.convective_threshold
+            heat = self.parameters.energy.separation_heat
             inner_bc = self.parameters.boundary_conditions.inner_boundary_condition
             copy_cmb = inner_bc in (2, 3)
         for name, expected in (
             ('mlt_switch_width', width),
             ('convective_threshold', threshold),
+            ('separation_heat', heat),
         ):
             actual = getattr(params, name, None)
             if actual is not None and actual != expected:
@@ -2521,6 +2531,7 @@ class EntropySolver:
             conduction=energy.conduction,
             convection=energy.convection,
             gravitational_separation=energy.gravitational_separation,
+            separation_heat=energy.separation_heat,
             mixing=energy.mixing,
             radionuclides=energy.radionuclides,
             tidal=energy.tidal,
@@ -2576,15 +2587,15 @@ class EntropySolver:
         self._dSdr_ref = self._S_ref / self._r_ref  # [J/kg/K/m]
 
     def _check_separation_law(self, eta_solid: npt.NDArray | None = None) -> None:
-        """Refuse a separation flux that has more than 1 peak in the melt fraction.
+        """Refuse a separation flux that has more than 1 peak in the melt fraction, or tables that
+        leave no heat for the phase change.
 
         ``initialize`` checks the law of the tables at the configured viscosities. With solid
         rheology and ``separation_viscosity = 'mixture'`` the law follows the solid viscosity of
-        the state. It keeps 1 peak for every solid that is not softer than the melt if the
-        rheological transition has its centre at a melt fraction of at most 0.7 and a width of
-        0.05 to 0.2, so ``initialize`` checks these limits and ``get_state`` the output state.
-        This holds for ``phi_visc_single`` up to 0.5, which is not checked, and for density
-        contrasts of solid and melt outside 0.88 to 0.95 kg/m^3.
+        the state. ``initialize`` then also refuses a rheological transition with its centre above
+        a melt fraction of 0.7 or a width outside 0.05 to 0.2: inside these limits the law keeps
+        1 peak for every solid that is not softer than the melt, on the tables of the scan in
+        docs/Explanations/separation_flux.md. ``get_state`` checks the law of the output state.
 
         Parameters
         ----------
@@ -2594,7 +2605,8 @@ class EntropySolver:
         Raises
         ------
         ValueError
-            From :func:`aragog.separation.check_single_peak`; with the mixture drag also for a
+            From :func:`aragog.separation.check_moving_melt_heat` and
+            :func:`aragog.separation.check_single_peak`; with the mixture drag also for a
             transition width that is below 0.002 or not finite, for a configured solid viscosity
             that is not finite and positive, and for a state or a setting outside the limits above.
         """
@@ -2616,7 +2628,7 @@ class EntropySolver:
                 f'{source} has a solid of {solid:.3g} Pa s, softer than the melt of '
                 f'{phase._visc_liquid:.3g} Pa s; solid rheology with {drag} needs a stiffer solid'
             )
-        if eta_solid is not None:
+        if eta_solid is not None and not follows_state:
             return
         narrowest, widest = (0.05, 0.2) if follows_state else (0.002, np.finfo(float).max)
         if mixture and not narrowest <= phase._phi_width <= widest:
@@ -2630,9 +2642,10 @@ class EntropySolver:
                 f'solid rheology, got {phase._phi_rheo}'
             )
         pressure = self._P_basic_flat[1:-1]
-        check_single_peak(
-            self.state.separation_law(), pressure, np.ravel(phase._eos.latent_heat(pressure))
-        )
+        heat = heat_of_moving_melt(phase._eos, pressure, self.state._separation_heat)
+        check_moving_melt_heat(pressure, *heat)
+        law = self.state.separation_law(None if eta_solid is None else eta_solid[1:-1])
+        check_single_peak(heat_flux_law(law, *heat), pressure)
 
     def _validate_rheology_setup(self) -> None:
         """Validate static mesh and parameter invariants once at solver setup."""
@@ -8441,7 +8454,7 @@ class EntropySolver:
         _check_separation_sign(
             jgrav_b, rho_solid_b - rho_melt_b, ph._separation_viscosity, ph._separation_buoyancy
         )
-        check_no_missing_phase(self.state._mass_flux, self.state._phi_sep_stag)
+        check_no_missing_phase(self.state.jgrav_heat, self.state._phi_sep_stag)
         self._check_separation_law(self.state._eta_eff_basic)
         self._check_rheology_invariants()
 

@@ -59,6 +59,7 @@ from aragog.rheology import (
     delegate_rheology,
     merge_rheology,
 )
+from aragog.separation import SEPARATION_HEAT_DEFAULT, check_separation_heat
 
 logger: logging.Logger = logging.getLogger('fwl.' + __name__)
 
@@ -353,9 +354,13 @@ class _EnergyParameters:
 
     tidal_array: npt.NDArray = field(default_factory=lambda: np.array([0.0], dtype=float))
 
+    # Heat of 1 kg of moving melt: 'phase' or 'interval'. See EnergyConfig.separation_heat.
+    separation_heat: str = SEPARATION_HEAT_DEFAULT
+
     def __post_init__(self):
         check_convective_threshold(self.convective_threshold)
         check_mlt_switch_width(self.mlt_switch_width, self.convective_threshold)
+        check_separation_heat(self.separation_heat)
         if self.phase_boundary_cap not in (None, 'fixed', 'rate'):
             raise ValueError(
                 f'phase_boundary_cap must be fixed or rate, got {self.phase_boundary_cap!r}'
