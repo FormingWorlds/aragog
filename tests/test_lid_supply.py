@@ -121,10 +121,9 @@ def test_front_and_upper_stop(xp):
     from aragog.lid_supply import lid_growth_rate
 
     def rates(front, stop):
-        """Return the speed and heat loss at a fixed heat supply."""
-        return lid_growth_rate(
-            8.0, 2.0, 1.0, RHO, 1.0e5, H, 3.0e5, 1.0, front=front, stop=stop, xp=xp
-        )
+        """Return the speed and heat loss at a fixed heat supply as Python floats."""
+        fixed = 8.0, 2.0, 1.0, RHO, 1.0e5, H, 3.0e5, 1.0
+        return map(float, lid_growth_rate(*fixed, front=front, stop=stop, xp=xp))
 
     v, _, _ = rates(1.0, 1.0)
     assert v > 0
