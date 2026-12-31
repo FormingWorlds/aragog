@@ -36,6 +36,7 @@ from aragog.core.profiles_tabulated import (
     is_positive_number,
 )
 from aragog.core.regime import crystallization_regime
+from aragog.core.solid_layer import SolidIronLayer, check_solid_creep
 
 logger = logging.getLogger('fwl.' + __name__)
 
@@ -108,6 +109,7 @@ _LAYER_KEYS = {
     'layer_k_mix': 'k_mix',
     'layer_g_mix': 'g_mix',
 }
+_SOLID_KEYS = frozenset({'solid_creep', 'solid_viscosity'})
 # Every key build_core_module_budget accepts; both curves' keys are accepted whatever the
 # selector, since a config surface (the PROTEUS attrs block) carries every field.
 CORE_MODULE_KEYS = (
@@ -119,6 +121,7 @@ CORE_MODULE_KEYS = (
     | set(_ALLOY_BUDGET_KEYS)
     | set(_LAYER_KEYS)
     | {'melting_curve'}
+    | _SOLID_KEYS
     | _TABULATED_KEYS
     | set(_TABULATED_FILES)
 )
@@ -158,6 +161,7 @@ def _check_budget_params(params: dict) -> str:
     if params.get('fit_profile') not in (None, True, False):
         raise ValueError(f'fit_profile must be true or false, got {params["fit_profile"]!r}')
     _check_tabulated_params(params)
+    check_solid_creep(params.get('solid_creep', 'none'), params.get('solid_viscosity'))
     return curve_kind
 
 
@@ -322,6 +326,9 @@ def build_core_module_budget(
     mesh), never from the dict, and ``p_cmb`` falls back to the
     caller's value when absent.
 
+    ``solid_creep`` (``'none'``, ``'nishihara2023'`` or ``'constant'`` with ``solid_viscosity``
+    [Pa s]) puts a :class:`SolidIronLayer` with the conductivity ``k_core`` on the frozen core.
+
     ``profile_source = 'paleos'`` builds a :class:`TabulatedCoreProfiles` instead, from the
     core arrays in ``core_profile_file`` (an ``.npz`` with the names of the Zalmoxis
     ``result['core']``) on the PALEOS liquid iron table ``core_liquid_table``, with the
@@ -394,6 +401,11 @@ def build_core_module_budget(
     layer = {v: params[k] for k, v in _LAYER_KEYS.items() if params.get(k) is not None}
     if layer:
         budget_kwargs['layer'] = layer
+    law = params.get('solid_creep', 'none')
+    if law != 'none':
+        budget_kwargs['solid_layer'] = SolidIronLayer(
+            law, params.get('k_core'), params.get('solid_viscosity')
+        )
     return CoreEnergyBudget(profiles, curve, **budget_kwargs)
 
 
@@ -435,6 +447,11 @@ class CoreModule:
         if budget.stratification:
             raise ValueError(
                 'CoreModule holds one core temperature; a stratified core needs the solver'
+            )
+        if budget.solid_layer is not None:
+            raise ValueError(
+                'CoreModule takes the CMB heat flow from outside; the solid iron layer needs '
+                'the solver'
             )
         if budget.tabulated:
             budget.profiles.check_t_cmb(t_cmb)

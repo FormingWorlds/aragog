@@ -1490,8 +1490,8 @@ def test_handover_leaves_exact_zero_lid_states(eos):
     s = _solver(eos, end=1.0)
     build = s._build_nondim_scales
 
-    def scales():
-        sc = build()
+    def scales(core_reference=None):
+        sc = build(core_reference)
         off, ss = sc.state_offset.copy(), sc.state_scale
         for k in range(1, 1000):
             off[-1] = sc.state_offset[-1] * (1.0 + k * 1e-3)
