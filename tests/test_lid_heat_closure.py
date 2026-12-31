@@ -378,6 +378,7 @@ def test_error_names_the_loss_that_closes_the_surface_too_fast(slope, limit):
     text = error(60.0, rest)
     assert f'would lose {loss:.5g} W/m² at the base temperature' in text
     assert f'the largest loss is about {limit} W/m²' in text
+    assert 'constant heat capacity' in text
     assert 'at the base temperature' not in error(40.0, 0.1 * rest)
     assert 'at the base temperature' not in error(60.0, rest, clipped=-1)
     assert 'at the base temperature' not in error(60.0, rest, side=-1)
