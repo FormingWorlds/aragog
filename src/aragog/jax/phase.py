@@ -30,6 +30,7 @@ from aragog.config.energy import (
     check_mlt_switch_width,
 )
 from aragog.config.phases import (
+    LID_SHARED,
     MATPROP_SMOOTH_WIDTH_WARN_MAX,
     R_GAS,
     SEPARATION_BUOYANCY_DEFAULT,
@@ -41,6 +42,7 @@ from aragog.config.phases import (
     _compute_effective_viscosity_core,
     _compute_stagnant_lid_state_core,
     _compute_yield_stress_core,
+    _interior_and_lid_weights,
     _viscous_mixing_length_factor_core,
     check_viscosity_ceiling,
     merge_rheology,
@@ -125,6 +127,7 @@ class FluxOutput(NamedTuple):
     # contribution independently of whether
     # the integrator's RHS includes it.
     T_lid_iso: jax.Array | None = None  # lid-base isotherm [K] of the 'lid' stress closure
+    lid_shared: jax.Array | None = None  # the numbers of ``LID_SHARED``, with ``lid_shift``
 
 
 # ---------------------------------------------------------------------------
@@ -1343,6 +1346,48 @@ def _matched_surface_gradient(dSdr, half_cell, t_top_cell, phase_basic, mesh):
     return dSdr.at[-1].set(cp / t_node * (dtdr - dtdr_ad))
 
 
+def _held_lid(lid_state, shift, T, phase, params):
+    """The lid state at held numbers of ``LID_SHARED``.
+
+    Parameters
+    ----------
+    lid_state : dict
+        From :func:`~aragog.rheology_lid._compute_stagnant_lid_state_core`.
+    shift : Array, shape (7,)
+        Added to the held numbers. At 0 the state keeps its values, but its derivative by the
+        profile leaves out the path through these numbers.
+    T : Array
+        Temperature of the basic nodes [K].
+    phase : PhaseProperties
+        Properties of the basic nodes.
+    params : PhaseParams
+        Phase parameters with ``lid_base_mode = 'rheological'``.
+
+    Returns
+    -------
+    held : dict
+        The numbers of ``LID_SHARED`` and the lid mask ``w_lid``, which also follows from the
+        temperature and melt of each node.
+    shared : Array, shape (7,)
+        The numbers of ``LID_SHARED``, not held.
+    """
+    shared = jnp.stack([lid_state[name] for name in LID_SHARED])
+    held = dict(zip(LID_SHARED, jax.lax.stop_gradient(shared) + shift, strict=True))
+    _, held['w_lid'] = _interior_and_lid_weights(
+        T,
+        phase.melt_fraction,
+        phase.solidus_temperature,
+        held['dT_rh'],
+        held['T_lid_iso'],
+        held['w_active'],
+        params.rheology,
+        params.phi_rheo,
+        params.phi_width,
+        jnp,
+    )
+    return held, shared
+
+
 def compute_fluxes(
     S_stag: jax.Array,
     time: float,
@@ -1353,6 +1398,7 @@ def compute_fluxes(
     S_basic_cmb_override=None,
     dSdr_cmb_override=None,
     surface_temperature=None,
+    lid_shift=None,
 ) -> FluxOutput:
     """Compute all heat and mass fluxes from the entropy profile.
 
@@ -1389,6 +1435,9 @@ def compute_fluxes(
         ``(S_surf, dr_half)`` of a prescribed surface temperature (outer BC 5): the surface
         node takes ``S_surf`` [J/kg/K], which sets its temperature, and the gradient of
         :func:`_matched_surface_gradient`. When None, the surface copy convention is used.
+    lid_shift : jax.Array or None
+        Shift of the held numbers of ``LID_SHARED`` in :func:`_held_lid`, only for the 'lid'
+        stress closure with ``lid_base_mode = 'rheological'``.
 
     Returns
     -------
@@ -1474,7 +1523,7 @@ def compute_fluxes(
     jcond = params.conduction * (-k * (superadiabatic + dT_dr_adiabat))
     jconv = params.convection * (rho * T * kappa_h * (-dSdr))
 
-    lid_state = None
+    lid_state = lid_shared = None
     if params.rheology.enabled:
         kappa_th_b = k / (rho * Cp_safe)
         visc_solid = 10.0**params.log10_visc_solid
@@ -1517,6 +1566,8 @@ def compute_fluxes(
                 thermal_diffusivity=kappa_th_b,
                 xp=jnp,
             )
+            if lid_shift is not None:
+                lid_state, lid_shared = _held_lid(lid_state, lid_shift, T, phase_basic, params)
             eta_eff_b = _compute_effective_viscosity_core(
                 eta_diff=eta_diff_b,
                 tau_d=lid_state['tau_d_lid'],
@@ -1598,4 +1649,5 @@ def compute_fluxes(
         heating=heating_rate,
         jmix_heat=jmix_heat,
         T_lid_iso=lid_state['T_lid_iso'] if lid_state is not None else None,
+        lid_shared=lid_shared,
     )

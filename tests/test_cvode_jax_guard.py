@@ -7,6 +7,7 @@ factory. A non-finite state changes the choice for one call.
 from __future__ import annotations
 
 import logging
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -14,8 +15,9 @@ from scipy.constants import Julian_year
 
 jax = pytest.importorskip('jax')
 
-from aragog.jax.phase import PhaseParams  # noqa: E402
+from aragog.jax.phase import PhaseParams, _held_lid  # noqa: E402
 from aragog.rheology import SolidRheologyParams  # noqa: E402
+from aragog.rheology_lid import LID_SHARED  # noqa: E402
 from aragog.solver import cvode_jax as cj  # noqa: E402
 from tests.test_cvode_jax_factory import _build_factory  # noqa: E402
 
@@ -44,18 +46,63 @@ def test_the_states_of_a_group_share_no_rate(mode, subcell, n):
     assert entries == expected
 
 
+def test_the_held_lid_numbers_refuse_a_fixed_lid_base():
+    """With a fixed lid base the mask also follows from the heat flux of the whole profile, which
+    the held numbers leave out: a derivative at held numbers raises."""
+    profile = SimpleNamespace(melt_fraction=np.zeros(4), solidus_temperature=np.full(4, 1500.0))
+    state, T = dict.fromkeys(LID_SHARED, 1.0), np.linspace(2000.0, 300.0, 4)
+
+    def held(mode):
+        params = PhaseParams(rheology=SolidRheologyParams(enabled=True, lid_base_mode=mode))
+        return _held_lid(state, np.zeros(len(LID_SHARED)), T, profile, params)[0]
+
+    assert np.isfinite(held('rheological')['w_lid']).all()
+    with pytest.raises(ValueError, match='flux fraction'):
+        held('fixed')
+
+
+@pytest.mark.parametrize('n', [3, 4, 5, 6, 7, 8, 80, 320])
+def test_the_lid_stress_law_adds_the_cmb_slope_to_cell_1(n):
+    """The mask of the second face takes the temperature of the CMB node, so the rate of cell 1
+    depends on the CMB slope. The slope then has the group of cell 4, which no basal rate and not
+    cell 1 reads, and the groups still share no rate."""
+    lid = PhaseParams(rheology=SolidRheologyParams(enabled=True, stress_closure_mode='lid'))
+    assert cj._reach(lid) == 2
+    rows, columns, group = cj._local_support('core_module', n + 2, 2, lid_stress=True)
+    entries = set(zip(rows.tolist(), columns.tolist()))
+    without = cj._local_support('core_module', n + 2, 2)
+    assert entries - set(zip(without[0].tolist(), without[1].tolist())) == {(1, n)}
+    assert len(set(zip(rows, group[columns]))) == len(rows)
+    assert group[n] == 4 and np.count_nonzero(group == 5) == np.count_nonzero(group == 6) == 1
+
+
 def test_rates_that_sum_over_the_column_take_the_dense_form():
-    """The sub-grid lid, the shell of a stratified core and the lid stress law of the solid
-    rheology sum over many cells, and 2 cells have no 3 groups: no local form for them."""
-    creep = PhaseParams(rheology=SolidRheologyParams(enabled=True, stress_closure_mode='lid'))
-    off = PhaseParams(rheology=SolidRheologyParams(enabled=False, stress_closure_mode='lid'))
-    assert cj._is_local(3, None, None, PhaseParams(rheology=LOCAL_CREEP))
-    assert cj._is_local(3, None, None, off) and cj._is_local(3, None, None, None)
+    """The sub-grid lid and the shell of a stratified core sum over many cells, and 2 cells have no
+    3 groups: no local form for them. The lid stress law has one in core_module with a
+    rheological lid base, and not in the other modes or with a fixed base temperature."""
+
+    def params(**rheology):
+        return PhaseParams(rheology=SolidRheologyParams(**rheology))
+
+    off, lid = params(enabled=False), params(enabled=True, stress_closure_mode='lid')
+    fixed = params(enabled=True, lid_base_mode='fixed')
     for case in (
-        (3, None, None, creep),
-        (3, object(), None, off),
-        (3, None, object(), off),
-        (2, None, None, off),
+        (3, None, None, PhaseParams(rheology=LOCAL_CREEP), 'energy_balance'),
+        (3, None, None, off, 'energy_balance'),
+        (3, None, None, None, 'quasi_steady'),
+        (3, None, None, lid, 'core_module'),
+    ):
+        assert cj._is_local(*case)
+    for case in (
+        (3, None, None, lid, 'energy_balance'),
+        (3, None, None, lid, 'quasi_steady'),
+        (3, None, None, fixed, 'core_module'),
+        (3, object(), None, lid, 'core_module'),
+        (3, None, object(), lid, 'core_module'),
+        (3, object(), None, off, 'core_module'),
+        (3, None, object(), off, 'core_module'),
+        (2, None, None, lid, 'core_module'),
+        (2, None, None, off, 'core_module'),
     ):
         assert not cj._is_local(*case)
 
