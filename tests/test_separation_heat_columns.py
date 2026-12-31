@@ -116,7 +116,7 @@ def test_1_kg_of_melt_carries_the_heat_of_the_phase_change(store, validation_plo
     from aragog.jax.phase import (
         _as_heat,
         _flux_between_cells,
-        separation_heat_law,
+        _upwind_law,
         separation_law,
     )
 
@@ -131,7 +131,7 @@ def test_1_kg_of_melt_carries_the_heat_of_the_phase_change(store, validation_plo
             ('interval', np.full(x.size, whole[pressure])),
         ):
             params = _params(mode)
-            peak = peak_melt_fraction(separation_heat_law(eos, params, faces), x.size, xp=jnp)
+            peak = peak_melt_fraction(_upwind_law(eos, params, faces), x.size, xp=jnp)
             transfer = _flux_between_cells((x, x), peak, eos, params, faces)
             heat = np.asarray(_as_heat(transfer, params, eos.latent_heat(faces.P_basic[1:-1])))
             mass = np.asarray(separation_law(eos, params, faces)(x[None]))[0]
@@ -187,11 +187,11 @@ def _clear_layer(eos, at, mode, start, cells, crossing, steps):
     import jax
     import jax.numpy as jnp
 
-    from aragog.jax.phase import _as_heat, _flux_between_cells, separation_heat_law
+    from aragog.jax.phase import _as_heat, _flux_between_cells, _upwind_law
 
     params, ends = _params(mode), jnp.ones(cells + 1)
     mesh = Faces(PRESSURE * ends, GRAVITY * ends)
-    peak = peak_melt_fraction(separation_heat_law(eos, params, mesh), cells - 1, xp=jnp)
+    peak = peak_melt_fraction(_upwind_law(eos, params, mesh), cells - 1, xp=jnp)
 
     def step(heat, _):
         melt = jnp.clip(_melt_fraction(at, heat, xp=jnp), 0.0, 1.0)
