@@ -92,7 +92,7 @@ def _warming_lid(method, depth, age=0.0):
     s.parameters.solver.start_time = age
     base = s._lid_T_sol
     flux = s._lid_k * (base - 1000.0) / depth
-    s.parameters.boundary_conditions.outer_boundary_value = flux
+    s.parameters.boundary_conditions.outer_boundary_value = s._outer_bc_value = flux
     s.set_initial_lid(depth, depth * s._lid_hv.profile_heat(0.0, 1000.0, base))
     s.set_initial_entropy(s._lid_S_sol + 1.0)
     return s, flux
@@ -101,13 +101,26 @@ def _warming_lid(method, depth, age=0.0):
 @needs_eos
 @pytest.mark.physics_invariant
 @pytest.mark.usefixtures('keep_energy_trace')
-@pytest.mark.parametrize('method', ['cvode', 'radau'])
+@pytest.mark.parametrize('method', ['cvode', 'cvode-jax', 'radau'])
 def test_a_warming_lid_stops_at_its_limit_with_the_flux_of_the_line(method, caplog):
     """The thermal state itself brings the surface to 1006 K, where the line gives 30 W/m2 more
     than at 1000 K; the lost heat is the integral of the line, and no step cap is reported."""
-    s, flux = _warming_lid(method, 1.0)
+    s, flux = _warming_lid(method.removesuffix('-jax'), 1.0)
+    calls = []
+    if method == 'cvode-jax':  # the right-hand side of a coupled run
+        pytest.importorskip('jax')
+        from tests.test_subgrid_lid_jax_rhs import _factory_rhs
+
+        def factory(*_):
+            rhs, jacobian, info = _factory_rhs(s, s.jax_lid_params())
+            calls.append(info)
+            return rhs, jacobian
+
+        s.parameters.energy.use_jax_jacobian = True
+        s.set_jax_cvode_factory(factory)
     with caplog.at_level('INFO'):
         s.solve()
+    assert [info['rhs_calls'] > 0 for info in calls] == [True] * (method == 'cvode-jax')
     sol, state = s.solution, s.get_state()
     assert sol.lid_surface_stop and sol.lid_events == ()
     assert 0.0 < sol.t[-1] < 1.0e-4
@@ -138,8 +151,10 @@ def test_a_short_step_at_a_large_age_is_a_step(method):
     assert sol.lid_surface_stop
     assert 1000.0 < years / np.spacing(1.0e7) < 5000.0
     assert s.get_state().lid_T_surface == pytest.approx(1006.0, abs=0.2)
-    mean = -sol.energy_integrals['F_int'] / (s._lid_area * SECS_PER_YEAR * years)
+    lost = sol.energy_integrals['F_int']
+    mean = -lost / (s._lid_area * SECS_PER_YEAR * years)
     assert flux + 1.0 < mean < flux + 29.0
+    assert lost == pytest.approx(sol.energy_integrals['state_heat'], rel=2.0e-3)
 
 
 @needs_eos
@@ -176,7 +191,8 @@ def test_a_start_outside_the_range_has_its_own_error_and_leaves_the_solver_as_it
         refused.solve()
     assert refused.solution is None
     np.testing.assert_array_equal(refused._S0, entropy)
-    refused._lid_init = start
+    assert start[0] == 1.0
+    np.testing.assert_array_equal(refused._lid_init, start)
     for s in (refused, free):
         s.parameters.boundary_conditions.open_surface_range = None
         s.solve()
@@ -350,11 +366,18 @@ def test_endpoint_beyond_the_temperature_range_is_rejected(monkeypatch, temperat
 
 @pytest.mark.parametrize(
     ('change', 'error'),
-    [(-0.0126, 'range'), (0.0061, 'range'), (np.nan, 'finite'), (0.0, None)],
+    [
+        (-0.0126, 'range'),
+        (-0.0125, 'range'),
+        (0.006, 'range'),
+        (0.0061, 'range'),
+        (np.nan, 'finite'),
+        (0.0, None),
+    ],
 )
 def test_a_start_outside_the_range_has_the_error_class_of_a_refused_lid(change, error):
-    """The caller can take a new column of the atmosphere after a refused call, so a start beyond
-    1.25 percent colder or 0.6 percent warmer than the column is no fault of the input."""
+    """The caller can take a new column of the atmosphere after a refused call, so a start 1.25
+    percent colder or 0.6 percent warmer than the column, or beyond, is no fault of the input."""
     solver = SimpleNamespace(
         _lid_surface_range=lambda: (1500.0, (0.0125, 0.006)),
         _lid_last=SimpleNamespace(surf=SimpleNamespace(T_s=1500.0 * (1.0 + change))),
@@ -368,3 +391,25 @@ def test_a_start_outside_the_range_has_the_error_class_of_a_refused_lid(change, 
     assert solver._lid_side == -1
     if error:  # a surface that is not finite is no case for a call without the range
         assert type(caught.value) is (es.LidRangeError if error == 'range' else LidFluxError)
+
+
+@pytest.mark.parametrize(('spacings', 'refused'), [(99, True), (101, False)])
+def test_a_stop_needs_a_step_of_100_spacings_of_the_age(spacings, refused):
+    """A solver that ends less than 100 spacings after the start can change the state in a time
+    that the age does not resolve."""
+    age = 1.5
+    solver = SimpleNamespace(
+        _lid_surface_range=lambda: (1500.0, (0.0125, 0.006)),
+        _lid_last=SimpleNamespace(surf=SimpleNamespace(T_s=1509.0)),
+    )
+    ev = LidEvents(solver, None)
+    ev.surface = lambda *_: SimpleNamespace(margin=0.5, w=0.3)
+    end = age + spacings * np.spacing(age)
+    segment = OptimizeResult(
+        status=1, t=np.array([age, end]), y=np.ones((1, 2)), lid_handover=True
+    )
+    nodes = SimpleNamespace(close=lambda: None, add=lambda *_: None)
+    refusal = pytest.raises(es.LidRangeError, match='without a step in time')
+    with refusal if refused else nullcontext():
+        res = ev.advance(lambda *_: segment, age, np.ones(1), 2.0, nodes)
+        assert res.lid_surface_stop and res.t[-1] == end
