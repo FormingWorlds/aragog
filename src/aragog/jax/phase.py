@@ -1116,8 +1116,8 @@ def peak_of_stored_law(stored: jax.Array, log10_eta_solid: jax.Array) -> jax.Arr
     The search of :func:`aragog.separation.peak_melt_fraction` on the law of
     :func:`stored_separation_law`: the first 3 rounds take melt fractions that are stored, the
     last 2 rounds take the polynomial of degree 4 through the 5 stored values around the best
-    one (Newton's forward differences). Where the melt is denser than the solid the law is of the
-    order of 1e-13 kg/m^2/s, and its peak is not accurate.
+    one (Newton's forward differences). For dense melt with a very small
+    separation flux, the search can locate the peak less accurately.
     """
     intervals, faces = stored.shape[0] - 1, jnp.arange(stored.shape[1])
 
@@ -1452,7 +1452,7 @@ def compute_fluxes(
     surface_temperature=None,
     lid_shift=None,
 ) -> FluxOutput:
-    """Compute all heat and mass fluxes from the entropy profile.
+    """Compute the heat fluxes from the entropy profile.
 
     This is the physics kernel called by the ODE RHS. It is a pure
     function: no mutation, no side effects, fully JIT-compilable.
@@ -1497,7 +1497,8 @@ def compute_fluxes(
     Returns
     -------
     FluxOutput
-        Heat flux, mass flux, eddy diffusivity, heating.
+        Total, separation and mixing heat fluxes [W/m²], eddy diffusivity [m²/s],
+        heating [W/kg] and optional lid data, including the isotherm [K].
     """
     # Interpolate entropy to basic nodes and compute gradient
     S_basic = entropy_at_basic_nodes(mesh, S_stag)

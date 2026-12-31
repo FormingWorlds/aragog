@@ -103,7 +103,7 @@ The rule for the front assumes 1 mixed bed below 1 layer of melt. Where the mush
 | Crystals in the melt | The melt above the front holds the crystal fraction $c_m$, which the rule takes from the cell above. | The front is misplaced by about $q^2$ of a cell: 1 % for $q = 0.1$. |
 | A bed with entropy that rises upward | Such a bed has no convection. Its side of the face takes the flux at the front and not at the face, and its entropy counts as constant above the face. | About the change of the melt fraction of the bed between the face and the front |
 | Heat per kg of melt, gravity, viscosity of the solid | The flux takes them at the face and not at the front. | Their change over at most 1 cell |
-| Peak of the flux law at the front | It is linear between the peaks at the 2 faces, so the flux can be too small. | With the PALEOS tables below $10^{-5}$ of the flux on 160 levels down to 150 GPa, with the SPIDER tables up to $10^{-3}$ on cells of 0.9 GPa. In the 1 cell in which melt and crystals reach the same density up to 12 % of a flux that goes to 0 there |
+| Peak of the flux law at the front | It is linear between the peaks at the 2 faces, so the flux can be too small. | The error depends on the heat law and on the pressure range of the cell. Relative errors can be large where the flux changes sign. |
 
 ## The heat that moves with the melt
 
