@@ -192,10 +192,17 @@ def eos():
 @needs_eos
 class TestOpenFluxNumpy:
     @pytest.mark.physics_invariant
-    @pytest.mark.parametrize('flux, refused', [(20.0, False), (5000.0, True)])
-    @pytest.mark.parametrize('offset', [-37.0, -1.0])
+    @pytest.mark.parametrize(
+        'offset, flux, refused',
+        [
+            (-37.0, 1000.0, False),
+            (-1.0, 1000.0, True),
+            (-1.0, 20.0, False),
+            (-37.0, 5000.0, True),
+        ],
+    )
     def test_new_lid_heat_on_a_restored_profile(self, eos, offset, flux, refused):
-        """At either ground temperature the smaller flux admits a profile and the larger does not."""
+        """At the same loss the colder ground admits a profile and the warmer one does not."""
         from aragog import lid_balance
 
         solidus = _open_solver(eos)._lid_T_sol
@@ -203,12 +210,16 @@ class TestOpenFluxNumpy:
         s = _open_solver(eos, G=0.0, F_atm=flux, T_s=ground, delta_on=0.05)
         s.set_initial_entropy(s._lid_S_sol + 3.0)
         start = s._S0.copy()
-        side, seed = s._lid_side, s._lid_seed
+        last, lid = object(), object()
+        s._lid_last, s._lid_y = last, lid
+        s._lid_side, s._lid_seed, s._lid_T_m0 = 1, 0.4, 1700.0
         if refused:
             with pytest.raises(ValueError, match='Start from an earlier row') as error:
                 s.check_new_lid_heat()
             assert isinstance(error.value.__cause__, lid_balance.LidFluxError)
             text = str(error.value)
+            # Zero slope and a skin conductance of 1 W/m²/K at full cover.
+            assert f'lid surface {solidus - flux:.2f} K' in text
             assert f'Ground {ground:.2f} K' in text and f'solidus {solidus:.2f} K' in text
             assert (
                 f'ground minus solidus {offset:+.2f} K' in text
@@ -217,7 +228,8 @@ class TestOpenFluxNumpy:
             assert f'Heat limit {abs(start[-1]) * lid_balance.HEAT_RTOL:.6g} J/m²' in text
         else:
             s.check_new_lid_heat()
-        assert (s._lid_side, s._lid_seed) == (side, seed)
+        assert (s._lid_side, s._lid_seed, s._lid_T_m0) == pytest.approx((1, 0.4, 1700.0))
+        assert s._lid_last is last and s._lid_y is lid
         np.testing.assert_array_equal(s._S0, start)
 
     def test_the_held_lid_takes_the_surface_temperature(self, eos):
