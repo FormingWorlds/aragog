@@ -4540,16 +4540,13 @@ class EntropySolver:
             bad = (
                 f'entropy S_f {ev.S_f:.6g}, S_b {ev.S_b:.6g} J/kg/K outside the lid heat table'
             )
+        where = f'lid invariant violated at step {step_idx}, t={time_yr:.6e} yr'
         if bad is not None:
-            raise RuntimeError(
-                f'lid invariant violated at step {step_idx}, t={time_yr:.6e} yr: {bad}'
-            )
+            raise RuntimeError(f'{where}: {bad}')
         try:
             self._check_lid_melt(ev)
         except RuntimeError as err:
-            raise RuntimeError(
-                f'lid invariant violated at step {step_idx}, t={time_yr:.6e} yr: {err}'
-            ) from err
+            raise RuntimeError(f'{where}: {err}') from err
         at_stop = ev.delta > cap - _lid.LID_CAP_WIDTH * self._lid_h_top
         if self._lid_stop_with_melt(ev):
             melt = min(1.0, (ev.S_f - self._lid_S_sol) / (self._lid_S_liq - self._lid_S_sol))
