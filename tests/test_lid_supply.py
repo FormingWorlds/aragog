@@ -195,6 +195,28 @@ def test_supply_switch(value):
         check_lid_supply(True, 1.0, False)
 
 
+@pytest.mark.parametrize(
+    'field, value',
+    [('lid_crystal_retention', 1.5), ('lid_base_supply', 1), ('lid_mush_base', False)],
+)
+def test_both_config_layers_check_the_options(field, value):
+    """The config class and the parser hold the same defaults and refuse the same values."""
+    from aragog.config.boundary import BoundaryConfig
+    from aragog.parser import _BoundaryConditionsParameters
+    from tests.test_subgrid_lid_config import BASE, GOOD, _both
+
+    for layer in (BoundaryConfig, _BoundaryConditionsParameters):
+        default = layer(**BASE)
+        assert (default.lid_base_supply, default.lid_crystal_retention) == (False, 1.0)
+    fields = dict(GOOD, lid_mush_base=True, lid_base_supply=True, lid_crystal_retention=0.5)
+    _both(**fields)
+    fields[field] = value
+    with pytest.raises(ValueError, match=field):
+        BoundaryConfig(**BASE, **fields)
+    with pytest.raises(ValueError, match=field):
+        _BoundaryConditionsParameters(**BASE, **fields).normalize()
+
+
 @pytest.mark.physics_invariant
 @pytest.mark.reference_pinned
 def test_freezing_without_melt_supply(validation_plot):
