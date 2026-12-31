@@ -21,6 +21,7 @@ import logging
 import math
 import numbers
 import time
+from copy import copy
 from dataclasses import dataclass
 from pathlib import Path
 from types import SimpleNamespace
@@ -4034,6 +4035,48 @@ class EntropySolver:
             w[-1] = 1.0
         return w
 
+    def _prepare_lid_start(self, y: npt.NDArray) -> npt.NDArray:
+        """Fit the lid in the top cell and set the cover and open melt reference for a call."""
+        self._lid_side = 0
+        self._lid_seed = getattr(self, '_lid_start_cover', 0.0)
+        start = self._lid_fit_start(self.parameters.solver.start_time, y)
+        if self._lid_open_part() is not None:
+            self._set_lid_open_reference(start)
+        return start
+
+    def check_new_lid_heat(self) -> None:
+        """Check the initial heat of a new mush lid on a restored entropy profile.
+
+        Call after the mesh and entropy restore, only for a snapshot without a lid state.
+
+        Raises
+        ------
+        ValueError
+            If the initial profile fails the heat check for an accepted step.
+        """
+        if not self._lid_mush:
+            return
+        # The trial uses the same EOS and state workspace but keeps its own lid and start vector.
+        trial = copy(self)
+        t = self.parameters.solver.start_time
+        y = trial._prepare_lid_start(self._S0.copy())
+        trial._dSdt_single(t, y)
+        ev = trial._lid_last
+        try:
+            _balance.check_heat(ev, self._lid_hv)
+        except _balance.LidFluxError as exc:
+            ground = self._lid_held_surface()
+            if ground is None:
+                ground = ev.surf.T_s
+            cell = float(np.asarray(self._lid_props.temperature(self._lid_P, ev.S_f)).item())
+            limit = _balance.HEAT_RTOL * abs(ev.E)
+            raise ValueError(
+                f'Cannot start a new lid at {t:.12g} yr. Ground {ground:.2f} K, '
+                f'top cell {cell:.2f} K, solidus {self._lid_T_sol:.2f} K, '
+                f'ground minus solidus {ground - self._lid_T_sol:+.2f} K. '
+                f'{exc}. Heat limit {limit:.6g} J/m². Start from an earlier row.'
+            ) from exc
+
     def _lid_fit_start(self, t_yr: float, y: npt.NDArray) -> npt.NDArray:
         """The start state ``y`` with the lid of the mush base inside the growth stop.
 
@@ -6557,11 +6600,7 @@ class EntropySolver:
         given = self._S0
         try:
             if _lid_slots(self):  # the step limits and the integration read the fitted start
-                self._lid_side = 0
-                self._lid_seed = getattr(self, '_lid_start_cover', 0.0)
-                self._S0 = self._lid_fit_start(self.parameters.solver.start_time, given)
-                if self._lid_open_part() is not None:
-                    self._set_lid_open_reference(self._S0)
+                self._S0 = self._prepare_lid_start(given)
             self._integrate_call(wall_start, _floor_discard, last_accepted)
         finally:
             self._S0 = given
