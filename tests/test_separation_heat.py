@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import functools
 import itertools
+from dataclasses import replace
 from types import SimpleNamespace
 
 import numpy as np
@@ -605,6 +606,28 @@ def test_direct_flux_uses_the_current_heat_peak(rheology):
     eos, params, mesh = _jax_parts(solver, separation_heat='phase')
     _, other, foreign = _jax_parts(solver, separation_heat='interval')
     y = _profile(solver, np.where(np.arange(solver._n_stag) % 2, 0.35, 0.95))
+
+    def heat(mode, grid):
+        """Return the separation heat flux [W/m²] on the given mesh."""
+        return compute_fluxes(y, 0.0, eos, mode, grid, np.zeros_like(y)).jgrav_heat
+
+    expected = heat(params, mesh)
+    assert np.max(np.abs(expected - heat(other, foreign))) > 0
+    np.testing.assert_allclose(heat(params, foreign), expected, rtol=1e-10, atol=0)
+
+
+@pytest.mark.parametrize('now', [True, False])
+def test_direct_flux_uses_the_peak_of_the_current_rheology(now):
+    """The direct flux must ignore a peak that was found with the solid rheology on when it is
+    off now, and the reverse: the drag of the mixture then has another viscosity."""
+    pytest.importorskip('jax')
+    from aragog.jax.phase import compute_fluxes
+
+    solver = _separation_solver(True)
+    solid = solver.parameters.phase_solid.rheology
+    y = _profile(solver, np.where(np.arange(solver._n_stag) % 2, 0.35, 0.95))
+    eos, params, mesh = _jax_parts(solver, rheology=replace(solid, enabled=now))
+    _, other, foreign = _jax_parts(solver, rheology=replace(solid, enabled=not now))
 
     def heat(mode, grid):
         """Return the separation heat flux [W/m²] on the given mesh."""
