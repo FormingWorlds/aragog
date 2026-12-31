@@ -240,6 +240,22 @@ def test_the_growth_follows_the_count_where_the_other_limit_takes_over(share):
         assert speeds[2] == pytest.approx(speeds[1], rel=5.0e-3)
 
 
+@pytest.mark.parametrize(
+    'x, all_stay, half_stay', [(0.02, 0.019, 0.031), (0.05, 0.006, 0.011), (0.14, 0.002, 0.003)]
+)
+def test_the_misfit_of_the_tables_counts_most_where_the_limits_switch(x, all_stay, half_stay):
+    """The largest differences between law and count are those of the table in
+    ../docs/Validation/surface_lid.md, in parts of 1000."""
+    mush = Mush()
+    for share, expected in ((1.0, all_stay), (0.5, half_stay)):
+        errors = [
+            abs(mush.grow(*inputs)[0] / count(mush, *inputs) - 1.0)
+            for melt_heat in np.linspace(3.5, 5.0, 301)  # heat of the melt that can rise [W/m²]
+            if (inputs := (x, share, 5.0, melt_heat / mush.heat(x)))
+        ]
+        assert max(errors) == pytest.approx(expected, abs=1.0e-3)
+
+
 @pytest.mark.parametrize('share', [0.0, 0.5, 1.0])
 def test_limits_with_the_heat_of_the_whole_interval(xp, share):
     """The heat of the whole interval is right in 2 limits, and there both laws agree: a mush that

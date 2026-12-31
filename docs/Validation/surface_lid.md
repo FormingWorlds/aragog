@@ -10,6 +10,7 @@ This page checks the sub-grid surface lid, `subgrid_lid = true`. The lid is a co
     - On the grey-body surface with the tables the solver uses `surface_state` and `LidEnthalpy.table`; the steady-crust case exercises the first, and the fine-mesh cases exercise both in the solver.
     - The coupling of the lid to the mesh is checked by the fine-mesh cases, by the cases with `lid_mush_base` from [a crust that grows past the top cell](#a-crust-that-grows-past-the-top-cell) on, and by the solver tests listed at the end. They use the entropy tables.
     - Two cases check the surface of the lid under an atmosphere, the Robin surface and the onset weight, on the NumPy and JAX functions, each with its own properties.
+    - The case on the [heat of the rising melt](#the-heat-of-the-melt-that-rises-to-the-lid) calls `lid_growth_rate` of `aragog.lid_supply` outside the solver, with values from the tables of MgSiO3 at 40 MPa.
 
 ## A crust growing over melt
 
@@ -599,7 +600,7 @@ Here $\kappa$ is the thermal diffusivity in m²/s. The root $\lambda$ follows fr
 
 **How to read the plot.** Lines give the exact thickness in metres against age in years. Each circle gives a computed thickness at a test time. Circles of each colour must follow the line of that colour.
 
-**Known limit.** The [width in the heat jump](../Explanations/surface_lid.md#heat-released-as-the-front-moves) affects the speed at low melt fractions. The comparison covers fractions of 3% or more.
+**Known limit.** The [width in the heat jump](../Explanations/surface_lid.md#what-else-slows-the-front) affects the speed at low melt fractions. The comparison covers fractions of 3% or more.
 
 ??? info "Test details"
     - Reference: Turcotte & Schubert (2014)[^cite-turcotte2014], section 4.18, equations 4.136 and 4.141.
@@ -609,11 +610,12 @@ Here $\kappa$ is the thermal diffusivity in m²/s. The root $\lambda$ follows fr
 
 ## The heat of the melt that rises to the lid
 
-**Why this check exists.** Melt that rises to the lid is as cold as the cell below it. A law that gives this melt the heat of the whole melting interval lets the lid grow too slowly: at 4% to 20% melt with about half the right speed.
+**Why this check exists.** Melt that rises to the lid is as cold as the cell below it. A law that gives this melt the heat of the whole melting interval lets the lid grow too slowly. At 4% to 20% melt the lid then grows with about half the right speed.
 
-**What it tests.** The lid takes 5 W/m² more heat from its base than conduction and convection bring. The cell below holds 2% to 98% melt.
-The test asks the growth law for the speed of the front. All crystals stay on the lid, or half of them do.
+**What it tests.** The growth law of `lid_base_supply = true` gives the speed of the *front*, the base of the lid. The lid takes 5 W/m² more heat from its base than conduction and convection bring. The cell below holds 2% to 98% melt.
+All crystals stay on the lid, or half of them do.
 The largest mass flux of rising melt comes from the separation law in a column of 1 Earth mass.
+The law must give the same speed as a count of melt and crystals.
 
 **How we know the right answer.** The right answer follows from the balance of heat and mass.
 Melt and crystals reach the base at the temperature of the cell and end as rock at the solidus. The right speed is the slowest one that
@@ -631,11 +633,21 @@ The count takes temperatures, entropies and heat capacities from the tables of M
 ![Growth of the lid in mm per year against the melt fraction of the top cell, for the law, the count and the heat of the whole interval](../assets/validation/lid_supply_heat_dark.svg#only-dark)
 
 **How to read the plot.** The axes are the melt fraction of the top cell and the speed of the front in mm/yr, both logarithmic. Solid lines give the law and circles the count, with one colour for each fraction of crystals that stays. The circles must lie on the lines.
-Dashed lines use the heat of the whole melting interval.
-Below about 3.5% melt the rising melt limits the growth, and the curves fall steeply. Above it the fraction of crystals that stays sets the speed.
+Dashed lines use the heat of the whole melting interval and miss the count.
+Below about 3.5% melt too little melt can rise to supply the heat. The cell itself must freeze faster, so the front is fast and slows steeply with more melt. Above it the fraction of crystals that stays sets the speed.
 
 **Known limit.** The count assumes that melt and crystals have the melt fraction and the temperature of the whole top cell. It does not test whether a layer with more melt forms under the lid.
-The heats of melt and crystals add up to the heat of the cell only where their heat capacities differ by half of the entropy between solidus and liquidus. The tables meet this within 0.2% at 40 MPa. At 6 GPa the heat of the first melt misses it by 5%. There the law keeps the heat of the cell, and the count is no reference.
+The count is exact only where the heats of melt and crystals add up to the heat of the cell. For this their heat capacities must differ by half of the entropy between solidus and liquidus. The tables meet this within 0.2% at 40 MPa.
+
+This misfit counts most where one rule for the speed takes over from the other. There the largest difference between law and count is
+
+| Melt | All crystals stay | Half of them stay |
+|---:|---:|---:|
+| 2% | 1.9% | 3.1% |
+| 5% | 0.6% | 1.1% |
+| 14% | 0.2% | 0.3% |
+
+With consistent heat capacities it stays below 0.7%. At 6 GPa the tables miss the heat of the first melt by 5%. There the law keeps the heat of the cell, and the count is no reference.
 
 ??? info "Test details"
     - Reference: heat and mass balance of melt and crystals, solved by bisection, with the table values in `tests/validation/data/lid_supply_heat_mush.json`.
@@ -644,6 +656,7 @@ The heats of melt and crystals add up to the heat of the cell only where their h
     - Command: `pytest tests/test_lid_supply_heat.py -k solidus_to_liquidus --validation-plots`
     - Related tests in `tests/test_lid_supply_heat.py` (no plot):
         - `::test_the_growth_follows_the_count_in_any_consistent_mush` repeats the count for random materials, heat fluxes and fractions, to 1%.
+        - `::test_the_growth_follows_the_count_where_the_other_limit_takes_over` does this for consistent heat capacities where the rules switch, to 0.5%.
         - `::test_a_wrong_heat_fails_the_count` shows that 6 wrong heats miss the count by more than 10%.
         - `::test_the_check_refuses_the_heat_of_the_whole_interval` shows that the check inside the solver stops a lid that uses the heat of the whole interval.
 

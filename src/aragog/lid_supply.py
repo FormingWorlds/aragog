@@ -78,6 +78,18 @@ class MeltBudget(NamedTuple):
     last: np.ndarray
 
 
+def melt_budget(eos, pressure, mass_law, fraction):
+    """Return the :class:`MeltBudget` of a lid at the pressure [Pa] of its base.
+
+    It takes the heat of the moving melt from ``eos`` itself. A :class:`LidSupply` that was built
+    with another heat then fails in :func:`check_melt_budget`. ``mass_law`` is that of
+    :meth:`aragog.solver.entropy_state.EntropyState.separation_law` [kg/m²/s].
+    """
+    first, last = heat_of_moving_melt(eos, pressure, 'phase')
+    heat_law = heat_flux_law(mass_law, first, last)
+    return MeltBudget(fraction, heat_law, peak_melt_fraction(heat_law, 1), first, last)
+
+
 def counterflow_heat(fraction, first, last, retention):
     """Return the heat that moves against the crystals for 1 kg of melt that arrives [J/kg].
 
@@ -159,14 +171,15 @@ def build_supply(solver, retention):
     lid_base = np.array([pressure])
     first, last = heat_of_moving_melt(eos, lid_base, solver.state._separation_heat)
     check_moving_melt_heat(lid_base, first, last)
-    heat_law = heat_flux_law(solver.state.separation_law(lid=True), first, last)
+    mass_law = solver.state.separation_law(lid=True)
+    heat_law = heat_flux_law(mass_law, first, last)
     check_single_peak(heat_law, lid_base)
     peak = peak_melt_fraction(heat_law, 1)
     melt_flux = face_flux(heat_law, fraction, np.zeros_like(fraction), peak)
     counterflow = budget = None
     if solver.state._separation_heat == 'phase':
         counterflow = counterflow_heat(fraction, first, last, retention)
-        budget = MeltBudget(fraction, heat_law, peak, first, last)
+        budget = melt_budget(eos, lid_base, mass_law, fraction)
     p = pressure * np.array([0.9, 1.1])
     solidus = np.ravel(eos.temperature(p, np.ravel(eos.solidus_entropy(p))))
     gradient = solver._lid_rho * gravity * (solidus[1] - solidus[0]) / (p[1] - p[0])
@@ -267,7 +280,8 @@ def lid_growth_rate(
         Fraction of crystals retained on the lid [0, 1].
     counterflow : float or None
         Heat of :func:`counterflow_heat` [J/kg]. 1 kg of arriving melt then gives
-        ``retention * dh + counterflow``. With None it gives the heat of the whole melting interval, or ``dh`` above the liquidus.
+        ``retention * dh + counterflow``. With None it gives the heat of the whole melting
+        interval, or ``dh`` above the liquidus.
     front, stop : float
         Weights of the remaining melt and the thickness limit [1].
     xp : module
@@ -298,8 +312,8 @@ def check_melt_budget(budget, table, entropy, *, rho, dh, q_b, F_c, F_base, spee
     ``rho V >= s a`` keeps the share ``s`` of the crystals.
 
     The heat of the melt comes from ``budget``, so a table or a growth law that takes another heat
-    fails here. An error in ``L(x)`` or in the separation law itself does not. Do not call it
-    where a stop reduces the speed.
+    fails here. An error in :func:`aragog.separation.heat_of_moving_melt` or in the separation
+    law itself does not. Do not call it where a stop reduces the speed.
 
     Parameters
     ----------
@@ -320,7 +334,8 @@ def check_melt_budget(budget, table, entropy, *, rho, dh, q_b, F_c, F_base, spee
     ------
     RuntimeError
         If the melt or the crystals miss their limit by more than ``BUDGET_RTOL`` of the heat
-        ``q_b - F_c`` and the rounding error of the fluxes.
+        ``q_b - F_c`` and the rounding error of the fluxes. For the crystals this is a part of the
+        melt that arrives, so the limit holds for each ``lid_crystal_retention`` above zero.
     """
     # The growth law interpolates its table, so the limit takes the same 2 nodes.
     i = int(np.clip(np.searchsorted(table.entropy, entropy), 1, table.entropy.size - 1))
@@ -338,7 +353,8 @@ def check_melt_budget(budget, table, entropy, *, rho, dh, q_b, F_c, F_base, spee
         )
     moving_heat = (budget.first + x * (budget.last - budget.first)).item()
     growth, arriving = rho * speed, carried / moving_heat + x * rho * speed
-    if growth < table.retention * arriving - error / moving_heat:
+    required = table.retention * (arriving - error / moving_heat)
+    if growth < required - np.finfo(float).tiny:
         raise RuntimeError(
             f'the lid keeps the share {growth / arriving:.9g} of the crystals that freeze at its '
             f'base, less than lid_crystal_retention = {table.retention:.9g}'

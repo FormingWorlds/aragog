@@ -385,7 +385,13 @@ Use this short calculation to check the settings. The early thickness depends on
 
 ### The heat of the rising melt
 
-The run above has too little melt to show the effect of `separation_heat`. This example calls the growth law without a solver, for the test tables at 5 GPa. The lid takes 5 W/m² more heat than conduction and convection bring, much melt can rise, and all crystals stay:
+How much does `separation_heat` change the speed of the lid? The run above has too little melt to show it. This example calls the growth law without a solver, for the test tables at 5 GPa:
+
+- `heat_of_moving_melt` gives the heat of the rising melt at the solidus and at the liquidus.
+- `counterflow_heat` gives the part of this heat that leaves the cell for 1 kg of melt that arrives.
+- `lid_growth_rate` gives the speed of the base of the lid. With `counterflow=None` it uses the choice `"interval"`.
+
+The lid takes 5 W/m² more heat than conduction and convection bring, much melt can rise, and all crystals stay:
 
 ```python
 from aragog.eos.entropy import EntropyEOS
@@ -403,9 +409,14 @@ for x in (0.1, 0.3, 0.6):
     # Heat of the cell above the solidus [J/kg]
     excess = np.trapezoid(eos.temperature(np.full(201, 5.0e9), entropy), entropy)
     state = dict(
-        q_b=5.0, F_c=0.0,  # into the lid; by conduction and convection from below [W/m^2]
-        melt=1.0e3,  # that rising melt can bring [W/m^2]
-        rho=3500.0, dh=excess, heat=whole, dh_melt=0.3 * whole, retention=1.0,
+        q_b=5.0,  # conduction into the lid [W/m^2]
+        F_c=0.0,  # conduction and convection from below [W/m^2]
+        melt=1.0e3,  # heat that rising melt can bring [W/m^2]
+        rho=3500.0,  # density of the top cell [kg/m^3]
+        dh=excess,  # from the solidus to the cell [J/kg]
+        heat=whole,  # from the solidus to the liquidus [J/kg]
+        dh_melt=0.3 * whole,  # for a lid that melts from below only [J/kg]
+        retention=1.0,  # all crystals stay on the lid
     )
     speeds = [
         lid_growth_rate(**state, counterflow=heat)[0]
