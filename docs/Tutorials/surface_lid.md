@@ -339,6 +339,49 @@ t = 1250 yr: lid 444 m, solid cells 1, front 747 m deep
 
 What to look at. At 250 years the crust is the lid alone. The rest of the top cell is at its solidus, 1440 K. At 1250 years the lid stands at its stop, 0.8 of the top cell or 444 m. The rest of the top cell is rock and has cooled to 1411 K, and the front lies in the second cell, 747 m deep. The front has moved 2.3 times deeper in 5 times the time, close to the factor $\sqrt{5}$ = 2.24 of a crust that grows with the square root of time, as in step 3, although it has left the top cell. The flux falls by a factor of 2.4.
 
+## 7. Let the melt supply set the growth rate
+
+Use the configuration from step 1 with the solid rheology and gravitational separation.
+This example compares the two limits for the fraction of crystals that stay on the lid.
+The [heat balance](../Explanations/surface_lid.md#heat-and-melt-supplied-to-the-crust) uses the same mass flux of melt as the column.
+
+```python
+def run_supply(share):
+    text = (
+        config.replace('[boundary_conditions]\n', '[boundary_conditions]\n'
+                       'lid_mush_base = true\nlid_base_supply = true\n'
+                       f'lid_crystal_retention = {share}\n')
+        .replace('[phase_mixed]\n', '[phase_mixed]\nseparation_viscosity = "melt"\n')
+        .replace('gravitational_separation = false', 'gravitational_separation = true')
+        .replace('inner_radius = 3480000', 'inner_radius = 6366000')
+    )
+    Path('supply.toml').write_text(text + '\n[phase_solid.rheology]\nenabled = true\n')
+    column = EntropySolver.from_file(filename='supply.toml', eos_dir=eos_dir)
+    column.parameters.solver.end_time = 0.01
+    column.initialize()
+    pressure = np.ravel(column.evaluator.mesh.staggered_pressure)
+    column.set_initial_entropy(column.entropy_eos.solidus_entropy(pressure) + 20.0)
+    column.solve()
+    return column.get_state()
+
+
+for share in (0.0, 1.0):
+    state = run_supply(share)
+    print(f'retained {share:.1f}: lid {state.lid_delta:.3f} m, limit over melt {state.lid_stop_with_melt}')
+```
+
+The output (about 12 s):
+
+```text
+retained 0.0: lid 1.647 m, limit over melt False
+retained 1.0: lid 1.647 m, limit over melt False
+```
+
+The flag is true when the thickness limit stops the growth of a lid over melt.
+Both fractions give the same thickness after 0.01 yr: the top cell holds less than 1% melt, and at this fraction no melt rises to the lid.
+For an example where retention affects the speed, see [growth after closure](../Validation/surface_lid.md#growth-after-the-lid-closes).
+Use this short calculation to check the settings. The early thickness depends on the [top cell width](../Explanations/surface_lid.md#limits-of-a-supply-estimate).
+
 ## What next
 
 - [Surface lid](../Explanations/surface_lid.md) explains the two lid states, the profile, the hand-over to the mesh and the crust that is thicker than the top cell.

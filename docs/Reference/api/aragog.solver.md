@@ -35,6 +35,12 @@ Five more errors stop a call. After each one the solver holds the solution of th
 
 With the [surface lid](../../Explanations/surface_lid.md) enabled and `lid_mush_base` off, `lid_handover_time` gives the time in years when the lid transfers to the mesh. With `lid_mush_base` the lid stays in the top cell and the value is `NaN`, except in a restart of a run whose lid had handed over before, which keeps the time it is given, or `NaN` without one. So `NaN` alone does not tell a live lid from a lid that is gone: a live lid has `lid_delta` above 0.
 
+With the [supply law](aragog.lid_supply.md), `lid_F_base` is the heat flux lost by the remaining cell at the covered base (W/m²).
+The Boolean `lid_stop_with_melt` is true if the thickness limit restricts growth over melt at any accepted state of the call.
+It resets at the next call, even if the solver has already issued a warning.
+The first such accepted state also gives a warning with the time (yr), thickness (m) and melt fraction.
+The NetCDF snapshot stores 1 for true and 0 for false. With the supply law off the flag is `None` and the snapshot omits it.
+
 ### Outputs of the open part
 
 With the [open part of the surface](../../Explanations/surface_lid.md#the-open-part-within-a-call) the solver reports, for each call:

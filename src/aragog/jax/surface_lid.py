@@ -12,6 +12,7 @@ import jax
 import jax.numpy as jnp
 
 from aragog.lid_balance import SurfaceLaw, balance, flux_error, heat_fault
+from aragog.lid_supply import LidSupply, base_heat_supply, lid_growth_rate
 from aragog.surface_lid import (
     _GL16,
     _S_SERIES,
@@ -406,6 +407,7 @@ def lid_rates(
     F_open_total=None,
     front=1.0,
     dh_melt=0.0,
+    supply=None,
 ):
     """Lid rates and the fluid flux, as :func:`aragog.surface_lid.lid_rates`; ``surf`` is the
     tuple of :func:`surface_state`. With ``F_open_total`` [W/m^2] the surface loses
@@ -418,9 +420,16 @@ def lid_rates(
     """
     T_s, F_s, q_b, s = surf[0], surf[1], surf[2], surf[3]
     dh = (H_f - H_b) / rho
-    dh = jnp.where(F_b > q_b, jnp.maximum(dh, dh_melt), dh)
-    r, stop = stefan_rate(q_b, F_b, rho, dh, delta, h_top, delta_lo)
-    r = r * front
+    if supply is None:
+        dh = jnp.where(F_b > q_b, jnp.maximum(dh, dh_melt), dh)
+        r, stop = stefan_rate(q_b, F_b, rho, dh, delta, h_top, delta_lo)
+        r = r * front
+    else:
+        melt, heat, retention = supply
+        _, stop = stefan_rate(q_b, F_b, rho, dh, delta, h_top, delta_lo)
+        r, F_base, stop = lid_growth_rate(
+            q_b, F_b, melt, rho, dh, heat, dh_melt, retention, front=front, stop=stop, xp=jnp
+        )
     E_ph = delta_lo * profile_heat(e, 0.0, T_s, T_b)
     relax = (1.0 - w) / LID_TAU_HIDDEN
     ddelta = w * r - relax * (delta - delta_lo)
@@ -429,6 +438,8 @@ def lid_rates(
     F_open = (1.0 - w) * F_grid if F_open_total is None else F_open_total
     F_top = w * F_s + F_open
     F_fluid = F_top + dE - H_lid - H_f * ddelta
+    if supply is not None:
+        F_fluid = w * F_base + F_open + relax * (H_f * (delta - delta_lo) - (E_lid - E_ph))
     return ddelta, dE, F_top, F_fluid, w, stop, H_lid
 
 
@@ -486,6 +497,7 @@ class LidParams(NamedTuple):
     open_Gl: float = 0.0
     open_T_m0: float = 0.0
     side: int = -1
+    supply: LidSupply | None = None
 
 
 def floor_weight(S_f, S_sol):
@@ -535,7 +547,7 @@ def lid_base(lp: LidParams, eos, S_f, T_f, phi_f, T_lid_iso):
     S_b = jnp.where(lp.mush > 0.5, jnp.minimum(lp.S_sol, S_f), S_b)
     return dict(
         S_b=S_b,
-        T_b=eos.temperature(lp.P, S_b),
+        T_b=jnp.minimum(T_f, lp.T_sol) if lp.supply is not None else eos.temperature(lp.P, S_b),
         rho=lp.rho,
     )
 
@@ -622,12 +634,28 @@ def lid_top(
         lp.ra_crit,
     )
     mush = lp.mush > 0.5
-    F_b = jnp.where(
-        mush,
-        mush_base_flux(lp, S_f, delta, F_in, q_conv),
-        jnp.maximum(jnp.maximum(q_conv, F_in), 0.0),
-    )
-    g = jnp.where(mush, floor_weight(S_f, lp.S_sol), 1.0)
+    supply = None
+    if lp.supply is None:
+        F_b = jnp.where(
+            mush,
+            mush_base_flux(lp, S_f, delta, F_in, q_conv),
+            jnp.maximum(jnp.maximum(q_conv, F_in), 0.0),
+        )
+        g = jnp.where(mush, floor_weight(S_f, lp.S_sol), 1.0)
+    else:
+        g = 1.0
+        F_b, supply = base_heat_supply(
+            lp.supply,
+            S_f,
+            q_conv,
+            top['k'],
+            top['rho'],
+            top['cp'],
+            top['alpha'],
+            jnp.abs(top['g']),
+            top['eta'],
+            jnp,
+        )
     shared = lp.open_on > 0.5
 
     def common():
@@ -679,7 +707,7 @@ def lid_top(
             ),
             existence_weight(F_b, base['T_b'], lp.k, lp.emissivity, lp.T_eq, lp.delta_on),
         )
-        w = jnp.where(mush, 1.0 - floor_weight(S_f, lp.S_sol) * (1.0 - w), w)
+        w = jnp.where(mush, 1.0 - g * (1.0 - w), w)
         op = (1.0 - w) * F_grid
         net = w * surf[1] + op
         return surf, w, op, abs(net), net
@@ -705,6 +733,7 @@ def lid_top(
         F_open_total=op,
         front=jnp.where(mush, 1.0 - solid_weight(S_f - lp.S_sol, jnp), 1.0),
         dh_melt=lp.dh_melt,
+        supply=supply,
     )
     m_lid = delta * profile_density(lp.e, surf[3], profile_top, base['T_b'])
     ledger = (H_f, m_lid)
@@ -727,5 +756,9 @@ def lid_top(
         d = jnp.maximum(delta, LID_DELTA_FLOOR)
         fault = d * heat_fault(in_profile, E / d, surf[4], w, jnp)
         fault = jnp.where(bad | ~(surf[0] > 0.0), jnp.inf, fault)
-        ledger = (*ledger, jnp.where(shared, fault, 0.0))
+        fault = jnp.where(shared, fault, 0.0)
+        if lp.supply is not None:
+            valid = (base['T_b'] > 0) & (base['T_b'] <= top['T']) & jnp.isfinite(F_fluid)
+            fault = jnp.where(valid, fault, 1.0)
+        ledger = (*ledger, fault)
     return F_top, F_fluid, lp.volume_top - lp.area * delta, ddelta, dE, ledger, w

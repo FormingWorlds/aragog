@@ -44,11 +44,13 @@ if TYPE_CHECKING:
 from scipy import constants as _sp_constants
 
 from aragog import lid_balance as _balance
+from aragog import lid_supply as _supply
 from aragog import surface_lid as _lid
 from aragog.config.boundary import (
     _is_real,
     check_atmosphere_reference,
     check_lid_mush_base,
+    check_lid_supply,
     check_lid_surface,
     check_subgrid_lid,
     check_surface_temperature,
@@ -1529,7 +1531,7 @@ class SolverOutput:
 
     # Sub-grid lid at the end of the call (NaN with the lid off; thickness and energy 0 after a
     # hand-over): thickness [m], energy [J/m^2], mean, surface and base temperature [K], weight
-    # [-], conductive thickness delta / f'(0) [m], conductance [W/m^2/K] and flux into the base [W/m^2].
+    # [-], conductive thickness delta / f'(0) [m], conductance [W/m^2/K] and basal flux [W/m^2].
     lid_delta: float = float('nan')
     lid_E: float = float('nan')
     lid_T_mean: float = float('nan')
@@ -1544,6 +1546,8 @@ class SolverOutput:
     lid_handover_time: float = float('nan')
     # Largest lid weight [-] over the accepted states of the call; NaN with the lid off.
     lid_weight_max: float = float('nan')
+    # True if the cap limited growth over melt at any accepted state. None without supply.
+    lid_stop_with_melt: bool | None = None
     # Accepted states of the call whose lid is a remnant outside the family of heat profiles: their
     # number, their time [yr] and the largest heat so far of the remnant at the end [J/m^2].
     lid_remnant_nodes: int = 0
@@ -1818,7 +1822,16 @@ class SolverOutput:
             )
             if np.isfinite(self.lid_delta):  # 0 after the hand-over, NaN with the lid off
                 for name, unit, text in _LID_OUTPUT_FIELDS:
+                    if name == 'lid_F_base' and self.lid_stop_with_melt is not None:
+                        text = 'Heat flux lost by the cell at the covered base of the lid'
                     _scalar(name, getattr(self, name), unit, text, fill_value_nan=True)
+                if self.lid_stop_with_melt is not None:
+                    _scalar(
+                        'lid_stop_with_melt',
+                        int(self.lid_stop_with_melt),
+                        '1',
+                        'Cell thickness limited lid growth over melt during the call',
+                    )
             _scalar(
                 'tcore_change_exceeded',
                 int(self.tcore_change_exceeded),
@@ -1986,6 +1999,7 @@ class EntropySolver:
     _call_bound = None
     _call_steps = 0
     _stable_line_logged = False
+    _lid_supply: _supply.LidSupply | None = None
     # Relative changes of the top cell pressure and the lid surface flux at the last reset [-].
     lid_structure_change: tuple[float, float] = (0.0, 0.0)
 
@@ -3052,6 +3066,16 @@ class EntropySolver:
         ``lid_handover_cells`` cells. Refuses what ``check_subgrid_lid`` refuses (also when the
         lid is set after parsing) and a ``lid_delta_on`` the top cell cannot hold.
         """
+        check_lid_supply(bc.lid_base_supply, bc.lid_crystal_retention, bc.lid_mush_base)
+        self._lid_supply = None
+        if bc.lid_base_supply:
+            floor = self.parameters.energy.kappah_floor
+            if not _is_real(floor) or not math.isfinite(floor) or floor < 0:
+                raise ValueError('lid_base_supply needs finite kappah_floor >= 0 in m²/s')
+            if not self.parameters.energy.gravitational_separation:
+                raise ValueError('lid_base_supply needs energy.gravitational_separation = true')
+            if self.parameters.phase_mixed.separation_viscosity != 'melt':
+                raise ValueError("lid_base_supply needs separation_viscosity = 'melt'")
         self._lid_on = bool(getattr(bc, 'subgrid_lid', False))
         self._lid_y = None
         self._lid_mush = False
@@ -3145,7 +3169,11 @@ class EntropySolver:
         self._lid_mush = bc.lid_mush_base
         if self._lid_mush and rheo is None:
             raise ValueError('lid_mush_base needs the solid rheology on')
-        if self._lid_mush and not float(self.parameters.energy.kappah_floor) > 0.0:
+        if (
+            self._lid_mush
+            and not bc.lid_base_supply
+            and not float(self.parameters.energy.kappah_floor) > 0.0
+        ):
             raise ValueError(
                 'lid_mush_base needs kappah_floor > 0: the base flux of the mush base is the '
                 f'floor flux, got kappah_floor = {self.parameters.energy.kappah_floor!r}'
@@ -3179,6 +3207,8 @@ class EntropySolver:
             self._lid_dh_melt = float(self._lid_W(S_melt)) / self._lid_rho
             self._lid_S_sol_stag = np.ravel(eos.solidus_entropy(self._P_stag_flat))
             self._lid_k_crust = self._lid_k * float(self.parameters.energy.conduction)
+            if bc.lid_base_supply:
+                self._lid_supply = _supply.build_supply(self, bc.lid_crystal_retention)
         r_stag = np.asarray(self.evaluator.mesh.staggered.radii).ravel()
         self._lid_z_stag = (float(r[-1]) - r_stag)[::-1]  # depths [m], top cell first
         self._lid_active = True
@@ -4222,6 +4252,7 @@ class EntropySolver:
             mush=float(self._lid_mush),
             dh_melt=self._lid_dh_melt if self._lid_mush else 0.0,
             k_crust=self._lid_k_crust if self._lid_mush else 0.0,
+            supply=self._lid_supply,
             S_sol_cells=self._lid_S_sol_stag if self._lid_mush else np.zeros(self._n_stag),
             flux=float(self._outer_bc_kind == 4),
             held=float(bc_held is not None),
@@ -4340,7 +4371,9 @@ class EntropySolver:
                     S_b = w_phi * S_sol + (1.0 - w_phi) * S_rh
         return dict(
             S_b=S_b,
-            T_b=float(np.asarray(eos.temperature(P, S_b)).item()),
+            T_b=min(T_f, self._lid_T_sol)
+            if self._lid_supply is not None
+            else float(np.asarray(eos.temperature(P, S_b)).item()),
             rho=self._lid_rho,
         )
 
@@ -4353,6 +4386,16 @@ class EntropySolver:
         """
         atol, rtol = self._lid_call_tol
         return delta_lo - math.sqrt(self._S0.size) * (atol + rtol * delta_lo)
+
+    def _lid_stop_with_melt(self, ev) -> bool:
+        """Return whether the thickness limit holds a lid above a cell with melt."""
+        return bool(
+            self._lid_supply is not None
+            and ev.rates.w > 0.0
+            and _supply.growth_limited_with_melt(
+                ev.delta, self._lid_h_top, ev.S_f - self._lid_S_sol, ev.rates.stop
+            )
+        )
 
     def _check_lid_step(self, delta_lo: float, step_idx: int, time_yr: float) -> float:
         """Check the lid of an accepted state (the last RHS evaluation) and warn once per run
@@ -4393,6 +4436,11 @@ class EntropySolver:
         bad = None
         if not np.all(np.isfinite(values)):
             bad = f'non-finite lid state or rate {values}'
+        elif self._lid_supply is not None and not (
+            np.isfinite(ev.F_b)
+            and 0 < ev.T_b <= np.ravel(self.state.phase_staggered.temperature())[-1]
+        ):
+            bad = f'base temperature {ev.T_b:.6g} K or cell heat loss {ev.F_b:.6g} W/m²'
         elif not self._lid_lo_bound(delta_lo) <= ev.delta <= cap * (1.0 + _LID_CAP_SLACK):
             bad = (
                 f'thickness {ev.delta:.6g} m outside [{self._lid_lo_bound(delta_lo):.6g}, '
@@ -4409,7 +4457,14 @@ class EntropySolver:
                 f'lid invariant violated at step {step_idx}, t={time_yr:.6e} yr: {bad}'
             )
         at_stop = ev.delta > cap - _lid.LID_CAP_WIDTH * self._lid_h_top
-        if r.stop < 1.0 and at_stop:
+        if self._lid_stop_with_melt(ev):
+            melt = min(1.0, (ev.S_f - self._lid_S_sol) / (self._lid_S_liq - self._lid_S_sol))
+            self._warn_once(
+                'lid_stop_with_melt',
+                f'Lid growth stops with melt at {time_yr:.6e} yr, thickness {ev.delta:.6g} m, '
+                f'melt fraction {melt:.6g}',
+            )
+        elif r.stop < 1.0 and at_stop:
             self._warn_once(
                 'lid_growth_stop',
                 f'sub-grid lid: the growth stop holds the lid near {cap:.6g} m '
@@ -4637,11 +4692,26 @@ class EntropySolver:
         )
         F_in, F_grid = float(self.state._heat_flux[-2]), float(self.state._heat_flux[-1])
         eps, T_eq, T_surf = self._outer_bc_emiss, self._outer_bc_T_eq, self._lid_T_surf()
+        supply = None
         if self._lid_mush:
-            g = _lid.floor_weight(float(entropy[-1]), self._lid_S_sol)
-            Phi = float(self._lid_Phi(float(entropy[-1])))
-            F_lo = F_in * float(self._area_flat[-2]) / self._lid_area
-            F_b = _lid.mush_base_flux(Phi, self._lid_h_top, delta, F_lo, g, q_conv)
+            if self._lid_supply is None:
+                g = _lid.floor_weight(float(entropy[-1]), self._lid_S_sol)
+                Phi = float(self._lid_Phi(float(entropy[-1])))
+                F_lo = F_in * float(self._area_flat[-2]) / self._lid_area
+                F_b = _lid.mush_base_flux(Phi, self._lid_h_top, delta, F_lo, g, q_conv)
+            else:
+                g = 1.0
+                F_b, supply = _supply.base_heat_supply(
+                    self._lid_supply,
+                    float(entropy[-1]),
+                    q_conv,
+                    top(ph.thermal_conductivity()),
+                    rho_f,
+                    cp_f,
+                    top(ph.thermal_expansivity()),
+                    abs(top(ph.gravitational_acceleration())),
+                    top(ph.viscosity()),
+                )
             front = 1.0 - float(_lid.solid_weight(float(entropy[-1]) - self._lid_S_sol))
             dh_melt = self._lid_dh_melt
         else:
@@ -4714,6 +4784,7 @@ class EntropySolver:
             F_open_total=F_open,
             front=front,
             dh_melt=dh_melt,
+            supply=supply,
         )
         self.state._heat_flux[-1] = rates.F_top
         ev = _LidEval(
@@ -4723,7 +4794,7 @@ class EntropySolver:
             rates=rates,
             surface=surface,
             surf=surf,
-            F_b=F_b,
+            F_b=F_b if supply is None else rates.F_base,
             m_lid=delta * self._lid_hv.profile_density(surf.s, surf.profile_top, base['T_b']),
             H_b=H_b,
             H_f=H_f,
@@ -8271,6 +8342,11 @@ class EntropySolver:
                 * max(_lid.shape(ev.surf.s)[0], _lid.LID_SLOPE_MIN)
                 / ev.delta,
                 lid_F_base=ev.F_b,
+                lid_stop_with_melt=(
+                    sol.get('lid_stop_with_melt', False) or self._lid_stop_with_melt(ev)
+                    if self._lid_supply is not None
+                    else None
+                ),
             )
         visc_stag = np.asarray(self.state.phase_staggered.viscosity()).ravel()
         visc_solid_stag = np.array(self.state.phase_staggered.eta_diff(), dtype=float).ravel()

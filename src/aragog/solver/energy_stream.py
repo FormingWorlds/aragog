@@ -715,6 +715,7 @@ class EnergyQuadrature:
         self.span_s = 0.0
         self.first = self.last = None  # (t, y, change) of the first and last node
         self.grown_max = self.w_max = -math.inf
+        self.lid_stop_with_melt = False
         self.core_heat = 0.0
         self.core_tol = 0.0
         self.last_batch = self.used_batch = False
@@ -861,6 +862,8 @@ class EnergyQuadrature:
                 weights.append(s._lid_weight_now())
                 if s._n_lid and s._lid_active:
                     outside[k] = s._check_lid_step(self.lid_lo, n0 + k, tk)
+                    if s._lid_supply is not None and s._lid_stop_with_melt(s._lid_last):
+                        self.lid_stop_with_melt = True
                 if self.check_rheo:
                     s._check_rheology_step_invariants(self.rheo, step_idx=n0 + k, time_yr=tk)
         except Exception as exc:  # raised after the solve, never inside a CVODE callback
@@ -937,6 +940,16 @@ class EnergyQuadrature:
                 ),
             )
 
+        if s._lid_supply is not None and not self.lid_stop_with_melt:
+            # The batch powers do not include the direction of the front at the upper limit.
+            near = d > cap - _lid.LID_CAP_WIDTH * s._lid_h_top
+            for k in np.flatnonzero(near & (S_f > s._lid_S_sol)):
+                s._dSdt_single(float(t[k]), y[:, k])
+                if s._lid_stop_with_melt(s._lid_last):
+                    s._check_lid_step(self.lid_lo, n0 + k, float(t[k]))
+                    self.lid_stop_with_melt = True
+                    break
+
     def _sum(self, t, change, P, c_eff) -> None:
         s = self.s
         d_core = None
@@ -1006,6 +1019,8 @@ class EnergyQuadrature:
             s.state._pb_cache_hits, s.state._pb_cache_misses = counters
         if self.n_lid:
             sol.lid_weight_max = self.w_max
+            if s._lid_supply is not None:
+                sol.lid_stop_with_melt = self.lid_stop_with_melt
             self.remnant.report(sol, t_last, self.sums[0])
 
         state_heat = s._step_heat_content(

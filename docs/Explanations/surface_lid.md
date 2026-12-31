@@ -62,7 +62,7 @@ $S_\mathrm{rh}$ is the entropy of the rheological lid-base temperature. The melt
 
 **Why.** A top cell on a coarse mesh can freeze whole while the mush below it still moves, and it then blocks the heat of the column: the surface flux falls far below that of a fine mesh. On a fine mesh the eddy-diffusivity floor of the solver carries the heat through the mush to the crust base, while the boundary-layer law for $F_b$ gives a flux many orders of magnitude smaller, because the mush near the solidus is about 10²² Pa s.
 
-**What.** With `lid_mush_base = true` the crust base lies at the solidus, $S_b = S_\mathrm{sol}$, as long as the top cell holds melt, and the melt delivers the steady flux of the floor through the fluid part of the top cell,
+**What.** With `lid_mush_base = true` the crust base lies at the solidus, $S_b = S_\mathrm{sol}$, as long as the top cell holds melt. The [supply law](#heat-and-melt-supplied-to-the-crust) uses conduction, convection and rising melt. With that option off, the melt delivers the steady flux of the floor through the fluid part of the top cell,
 
 $$F_K = \frac{\Phi(S_f)}{(h - \delta)/2}, \qquad \Phi(S) = \int_{S_\mathrm{sol}}^{S} \rho\, T\, \kappa_\mathrm{floor}\, f(\phi)\, dS',$$
 
@@ -72,7 +72,9 @@ with $h$ the top-cell width, $\kappa_\mathrm{floor}$ the setting `kappah_floor`,
 
 #### The last melt of the top cell
 
-How does Aragog keep the last melt from freezing and melting again from step to step?
+How does the default mush base keep the last melt from freezing and melting again from step to step?
+
+This weight applies only when `lid_base_supply = false`.
 
 Near the solidus the jump $W(S_f) - W(S_b)$ vanishes, so a small error in the heat at the base would freeze or melt much rock. A weight $g$ prevents this: it changes which heat reaches the base. It rises smoothly from 0 at $S_\mathrm{sol} + 1$ J/kg/K to 1 at $S_\mathrm{sol} + 6$ J/kg/K. The base flux is
 
@@ -81,6 +83,69 @@ $$F_b = F_\mathrm{in}\frac{A_\mathrm{in}}{A} + g \left(F_K + q_\mathrm{conv} - F
 with $F_\mathrm{in}$ \[W/m²\] the flux into the top cell from below, and $A_\mathrm{in}$ and $A$ \[m²\] the areas of the lower and upper faces of the cell. At $g = 0$ the base takes exactly the heat that enters the top cell from below and the lid acts with weight 1. The entropy of the cell then holds while the lid grows at its full rate. The cell cools when the growth slows down near the stop or near the solidus, and warms when the lid melts back.
 
 The lid stops growing at 0.8 of the top-cell width, and the rest of the cell then freezes; the [next section](#a-crust-thicker-than-the-top-cell) follows the crust from there.
+
+### Heat and melt supplied to the crust
+
+How fast can the crust grow if hot melt rises to its base?
+The crust conducts heat upwards. Part of that heat comes from below and the rest comes from rock that freezes.
+With `lid_base_supply = true`, the solver uses the heat and melt available at the base to find the speed of the front.
+Set `separation_viscosity = "melt"`. The `"mixture"` law needs the solid viscosity after yielding at the interface, which the lid model does not define.
+
+The base stays at the lower of the solidus and the temperature of the top cell.
+All fluxes below are positive upwards, in W/m².
+The heat flux $F_c$ from conduction and convection sets the weight of the lid.
+It replaces the flux based on the diffusivity floor, including the weight in [the last melt of the top cell](#the-last-melt-of-the-top-cell).
+For depth $z$ in m, conductivity $k$ in W/m/K and solidus temperature $T_{\rm sol}$ in K,
+
+$$F_c = k\,dT_{\rm sol}/dz + \min(q_{\rm full}, q_v).$$
+
+Here $q_{\rm full}$ uses the whole temperature drop from the cell to the base. It vanishes at and below the solidus.
+Only part of this drop can drive flow when viscosity rises steeply as the rock cools.
+The limit $q_v$ uses the viscous temperature scale $T_v$ in K of Davaille & Jaupart (1993)[^cite-davaille1993], equations 19 and 21b.
+
+$$T_v = \frac{1}{\max(-d\ln\eta/dT,10^{-12}\ {\rm K}^{-1})},\qquad
+q_v = 0.47 k T_v^{4/3}\left(\frac{\alpha\rho g}{\kappa\eta}\right)^{1/3}.$$
+
+At fixed pressure the derivative of viscosity $\eta$ (Pa s) includes the change in melt fraction with temperature $T$ (K).
+Here $\alpha$ is thermal expansivity (1/K), $\rho$ density (kg/m³), $g$ gravity (m/s²) and $\kappa$ thermal diffusivity (m²/s).
+The smaller flux applies across the liquidus too.
+
+#### Heat released as the front moves
+
+How much of the melt can freeze onto the crust?
+The separation law gives the mass flux $j$ (kg/m²/s) from the cell to solid rock.
+The heat available from this melt is $Hj$, where $H$ is the specific enthalpy difference from solidus to liquidus (J/kg).
+A fraction $s$ of the crystals stays on the crust.
+
+Let $q_b$ be conduction into the crust at its base and $D=q_b-F_c$.
+Let $\Delta h$ be the excess enthalpy of the cell above the solidus (J/kg), zero for solid rock.
+For $D>0$ the front advances at speed $V$ (m/s). The first term allows all available melt to freeze.
+The second gives the minimum speed needed to retain the crystals.
+
+$$V=\max\left(\frac{D-Hj}{\rho\sqrt{\Delta h^2+(0.002 H)^2}},\frac{sD}{\rho\max(H,\Delta h)}\right).$$
+
+For $D\leq 0$, $V=D/(\rho\Delta h_m)$.
+The jump $\Delta h_m$ is the larger of $\Delta h$ and the heat from the solidus to 30% melt.
+The front and thickness limits act once on $V$. Over solid rock the front stops.
+For either direction, the cell loses $F_{\rm base}=q_b-\rho V\Delta h$.
+
+For example, take $q_b=4$ and $F_c=7$ W/m², with $\Delta h=100$ and $\Delta h_m=300$ kJ/kg.
+The retreating front returns rock to the cell. The cell loses $4+3(100/300)=5$ W/m².
+At a complete stop it loses 4 W/m².
+
+#### Limits of a supply estimate
+
+How much can the mesh change the result?
+The top cell stores melt. Its thickness affects how soon the lid grows and whether the front reaches the thickness limit.
+
+- In one column, top cells of 2000, 1000, 500, 250 and 125 m gave lids of 70.9, 64.2, 78.8, 90.0 and 88.0 m at 100 yr. Even the finest pair differed by 2.3%.
+- The 1000 m cell gave a lid 27% too thin relative to the 125 m cell. The time shift suggests about 6% at 1000 yr and 2% at 3000 yr. Do not infer thicknesses to 2% precision before 3000 yr.
+- At 80% of the cell width, the growth limit can hold the crust too thin. The solver warns once. It sets `lid_stop_with_melt` for each call in which the limit slows growth over melt, even if the cell freezes before the end of the call.
+- Accumulated melt heats the cell along the melting curve. The model omits changes of composition, melt that penetrates the crust and extra heat transport by solid convection.
+- The syrup experiments do not establish the flux in rock with 30 to 40% melt. In one column $\min(q_{\rm full},q_v)$ fell from 0.076 to 0.010 W/m² between 22 and 30% melt, while $q_b$ exceeded 3 W/m².
+- In three calculations for one column the heat from below appeared to set the late thickness of about 50 m. The [column comparison](../Validation/surface_lid.md#growth-after-the-lid-closes) limits melt transfer by thermal contact. Without that limit the lid began to thin after about 600 yr.
+
+**Where this is checked.** See [freezing without rising melt](../Validation/surface_lid.md#freezing-without-rising-melt) and [growth after closure](../Validation/surface_lid.md#growth-after-the-lid-closes).
 
 ### A crust thicker than the top cell
 
@@ -301,11 +366,11 @@ The settings of the lid, with their defaults and the values the solver refuses, 
 - With `lid_mush_base`: a new solver starts its phantom lid only over a top cell at or above $S_\mathrm{sol} + 1$ J/kg/K, because a new lid does not grow over a solid cell. A run that starts solid needs its crust from `set_initial_lid`, or must run without `lid_mush_base`. A set or carried lid starts over any top cell.
 - With `lid_mush_base` each accepted state must close its energy: the heat that the cells and the lid gain equals the boundary and source powers within 10⁻⁶ of the largest of them (at least 1 W), or within the round-off of the heat flows inside the column, 16 machine epsilons times their sum. Otherwise the call raises an error.
 - The top cell must keep a volume below the lid at its growth stop. On a sphere with cells of a thousand kilometres 0.8 of the width can hold the whole volume of the top cell, and the setup then refuses the lid.
-- With `lid_mush_base` a lid over rock acts with weight 1. A surface temperature that is held above the lid base, as in a run that is heated from above, gives the lid no heat: the lid conducts only outwards. A prescribed flux and a flux cap keep their value, also where the lid surface is within 1 K of its base.
+- The default mush base gives a lid over solid rock a weight of 1. The supply law uses $F_c$ to set the weight even over solid rock. A surface temperature held above the lid base gives the lid no heat. The lid conducts only outwards. A prescribed flux and a flux cap keep their value even within 1 K of the base.
 - The lid counts as solid rock in `Phi_global`, `Phi_global_vol` and the melt-step limit of a call. The rest of the top cell counts with its own melt fraction.
 - The lid stops growing at 0.8 of the top-cell width (one log line per run). The integrator can leave a crust slightly above this stop; the step check accepts up to 10⁻³ above it and records the largest excess of each call as `lid_cap_excess` on the solution.
 - The crust stops thinning at `lid_delta_lo`: the melt-back rate falls linearly from its full value at 2 `lid_delta_lo` to 0 at `lid_delta_lo`. Below the stop the same line turns the rate of a melting lid back towards `lid_delta_lo`, to the opposite of the full rate at zero thickness. This branch is numerical: the exact solution never passes the stop. It only pulls back a state that the integrator left below the stop, so a series of solver steps cannot carry the lid further down. Below the stop the step check accepts the solver precision, $\sqrt{N}\,(\mathrm{atol} + \mathrm{rtol}\,\delta_\mathrm{lo})$ with $N$ the number of solver states and the tolerances of the call: the weighted error test of a step lets one state carry that local error.
-- The heat jump per mass, $(W(S_f) - W(S_b)) / \rho$, has a floor of 10³ J/kg (one logged warning when it acts, without `lid_mush_base`).
+- The heat jump per mass, $(W(S_f) - W(S_b)) / \rho$, has a floor of 10³ J/kg unless the [supply law](#heat-released-as-the-front-moves) sets the speed. Without `lid_mush_base` the solver warns once when the floor acts.
 - The floors cost solver steps. While the top cell freezes and thaws, the lid forms and vanishes at its phantom thickness and passes the weight floor and the lower stop many times.
 - Without the mush base, the lid hands over with the solid rheology and `stress_closure_mode = 'lid'` and without the solid rheology. With `lid_mush_base`, or with the solid rheology and another closure, it never hands over. A molten start with the solid rheology and without the mush base is not validated (see [Where the lid is valid](#where-the-lid-is-valid)).
 - The lid takes its base temperature and its heat content at the pressure of the top-cell centre, not at the pressure of its base. On a coarse mesh the two differ: on the 10-node mantle of the [tutorial](../Tutorials/surface_lid.md) the top-cell centre lies at 7.8 GPa, where the solidus is 2149 K, against 1439 K at the surface. Use a mesh whose top cell is thin enough that the solidus changes little across it.
@@ -376,6 +441,7 @@ so the heat of the cell does not change. This holds also for a lid thicker than 
 **Where this is checked.** [Checks of the lid inside the solver](../Validation/surface_lid.md#checks-of-the-lid-inside-the-solver).
 
 [^cite-costa2009]: A. Costa, L. Caricchi, N. Bagdassarov, *[A model for the rheology of particle-bearing suspensions and partially molten rocks](https://doi.org/10.1029/2008GC002138)*, Geochemistry, Geophysics, Geosystems, 10, Q03010, 2009. [SciX](https://scixplorer.org/abs/2009GGG....10.3010C/abstract).
+[^cite-davaille1993]: A. Davaille, C. Jaupart, *[Transient high-Rayleigh-number thermal convection with large viscosity variations](https://doi.org/10.1017/S0022112093001740)*, Journal of Fluid Mechanics, 253, 141-166, 1993.
 [^cite-deschamps2021]: F. Deschamps, K. Vilella, *[Scaling laws for mixed-heated stagnant-lid convection and application to Europa](https://doi.org/10.1029/2021JE006963)*, Journal of Geophysical Research: Planets, 126, e2021JE006963, 2021. [SciX](https://scixplorer.org/abs/2021JGRE..12606963D/abstract).
 [^cite-elkinstanton2012]: L. T. Elkins-Tanton, *[Magma oceans in the inner solar system](https://doi.org/10.1146/annurev-earth-042711-105503)*, Annual Review of Earth and Planetary Sciences, 40, 113-139, 2012. [SciX](https://scixplorer.org/abs/2012AREPS..40..113E/abstract).
 [^cite-korenaga2009]: J. Korenaga, *[Scaling of stagnant-lid convection with Arrhenius rheology and the effects of mantle melting](https://doi.org/10.1111/j.1365-246X.2009.04272.x)*, Geophysical Journal International, 179, 154-170, 2009. [SciX](https://scixplorer.org/abs/2009GeoJI.179..154K/abstract).

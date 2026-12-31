@@ -682,6 +682,8 @@ class LidRates:
         Factor of the growth or melt-back stop [-1, 1]; below 0 only under the melt-back stop.
     H_lid : float
         Internal heating of the lid [W/m^2].
+    F_base : float or None
+        Heat lost by the cell below the covered surface [W/m²] for the supply law.
     """
 
     ddelta: float
@@ -691,6 +693,7 @@ class LidRates:
     w: float
     stop: float
     H_lid: float
+    F_base: float | None = None
 
 
 def lid_rates(
@@ -712,6 +715,7 @@ def lid_rates(
     F_open_total: float | None = None,
     front: float = 1.0,
     dh_melt: float = 0.0,
+    supply: tuple | None = None,
 ) -> LidRates:
     """Assemble the lid rates and the fluid flux at one state.
 
@@ -732,15 +736,28 @@ def lid_rates(
         ``F_top = w F_s + F_open_total``. None: ``F_top = w F_s + (1 - w) F_grid``.
     front : float
         Factor [0, 1] of the rate: 0 over a solid cell, which has no front to move.
+    supply : tuple or None
+        With the supply law, the available melt flux [W/m²], liquidus heat jump [J/kg]
+        and retained fraction [1]. Then F_b is the conductive and convective flux.
     dh_melt : float
         Least heat [J/kg] a melting lid base takes from the surplus ``F_b - q_b``. The part that
         the base does not take, ``1 - (H_f - H_b) / (rho dh_melt)``, warms the fluid.
     """
     dh = (H_f - H_b) / rho
-    if F_b > surf.q_b:
-        dh = max(dh, dh_melt)
-    r, stop = stefan_rate(surf.q_b, F_b, rho, dh, delta, h_top, delta_lo)
-    r *= front
+    F_base = None
+    if supply is None:
+        if F_b > surf.q_b:
+            dh = max(dh, dh_melt)
+        r, stop = stefan_rate(surf.q_b, F_b, rho, dh, delta, h_top, delta_lo)
+        r *= front
+    else:
+        from aragog.lid_supply import lid_growth_rate
+
+        melt, heat, retention = supply
+        _, stop = stefan_rate(surf.q_b, F_b, rho, dh, delta, h_top, delta_lo)
+        r, F_base, stop = lid_growth_rate(
+            surf.q_b, F_b, melt, rho, dh, heat, dh_melt, retention, front=front, stop=stop
+        )
     E_ph = delta_lo * hv.profile_heat(0.0, surf.profile_top, T_b)
     relax = (1.0 - w) / LID_TAU_HIDDEN
     ddelta = w * r - relax * (delta - delta_lo)
@@ -749,6 +766,15 @@ def lid_rates(
     F_open = (1.0 - w) * F_grid if F_open_total is None else F_open_total
     F_top = w * surf.F_s + F_open
     F_fluid = F_top + dE - H_lid - H_f * ddelta
+    if F_base is not None:
+        F_fluid = w * F_base + F_open + relax * (H_f * (delta - delta_lo) - (E_lid - E_ph))
     return LidRates(
-        ddelta=ddelta, dE=dE, F_top=F_top, F_fluid=F_fluid, w=w, stop=stop, H_lid=H_lid
+        F_base=F_base,
+        ddelta=ddelta,
+        dE=dE,
+        F_top=F_top,
+        F_fluid=F_fluid,
+        w=w,
+        stop=stop,
+        H_lid=H_lid,
     )

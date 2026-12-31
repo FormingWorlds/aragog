@@ -580,6 +580,63 @@ These tests run the lid inside the full solver; they check exact properties of t
 
 **Known limit.** With the solid rheology and without `lid_mush_base`, the lid hands over only with `stress_closure_mode = 'lid'`, whose lid-base isotherm sets the hand-over depth; with another closure the lid never hands over (`tests/test_subgrid_lid_solver.py::test_no_handover_without_the_lid_closure`, `::test_no_solidus_handover_with_the_rheology`). Outside the solid regime (no active stagnant lid, or a top cell past the rheological transition) it does not hand over either (`::test_no_handover_outside_the_solid_regime`), and a hand-over whose isotherm has passed the face fires where the solid regime begins (`::test_handover_fires_where_the_solid_regime_begins`).
 
+## Freezing without rising melt
+
+**Why this check exists.** The heat released per kilogram falls as the melt fraction falls. An incorrect heat jump gives the wrong rate of crust growth.
+
+**What it tests.** A layer freezes under a surface at 300 K. The base stays at 1400 K.
+Neither melt nor heat enters from below. In the three calculations, the melt fraction stays at 3%, 10% or 50%.
+At melt fraction $x$, the heat released per kilogram is $x$ times 1.22 MJ/kg.
+The solver advances the thickness and heat content from the exact profile at the first time.
+
+**How we know the right answer.** The one-phase Neumann solution gives a thickness $2\lambda\sqrt{\kappa t}$ at time $t$ in s.
+Here $\kappa$ is the thermal diffusivity in m²/s. The root $\lambda$ follows from the Stefan condition in the [first case](#a-crust-growing-over-melt).
+
+**Why it matters.** Crust thickness sets the temperature gradient that carries heat to the surface.
+
+![Lid thickness in metres versus time in years at three melt fractions](../assets/validation/lid_supply_neumann.svg#only-light)
+![Lid thickness in metres versus time in years at three melt fractions](../assets/validation/lid_supply_neumann_dark.svg#only-dark)
+
+**How to read the plot.** Lines give the exact thickness in metres against age in years. Each circle gives a computed thickness at a test time. Circles of each colour must follow the line of that colour.
+
+**Known limit.** The [width in the heat jump](../Explanations/surface_lid.md#heat-released-as-the-front-moves) affects the speed at low melt fractions. The comparison covers fractions of 3% or more.
+
+??? info "Test details"
+    - Reference: Turcotte & Schubert (2014)[^cite-turcotte2014], section 4.18, equations 4.136 and 4.141.
+    - Tolerance: 2% in thickness at each time.
+    - Test id: `tests/test_lid_supply.py::test_freezing_without_melt_supply`
+    - Command: `pytest tests/test_lid_supply.py::test_freezing_without_melt_supply --validation-plots`
+
+## Growth after the lid closes
+
+**Why this check exists.** The melt flux changes as the top cell cools. An error in the fraction of crystals retained by the lid can change its thickness.
+
+**What it tests.** A column with 160 radial levels has a top cell 1000 m thick.
+Rising melt transfers heat to colder rock. All crystals stay on the lid.
+From the first state with full cover, the test integrates the front speed with the trapezoidal rule.
+It reads the recorded fluxes and enthalpies, so it checks the growth law alone.
+
+**How we know the right answer.** The reference comes from a separate integration of the column with a convective flux based on the full temperature drop.
+The [viscous limit](../Explanations/surface_lid.md#heat-and-melt-supplied-to-the-crust) has little effect in this interval.
+This is a numerical comparison. It cannot establish how well the law describes a planet.
+
+**Why it matters.** A change in the early heat supply can shift the time at which the surface cools.
+
+![Lid thickness against time since full cover for the column and the integrated front](../assets/validation/lid_supply_column.svg#only-light)
+![Lid thickness against time since full cover for the column and the integrated front](../assets/validation/lid_supply_column_dark.svg#only-dark)
+
+**How to read the plot.** The line gives the thickness of the reference lid, in metres, against time since full cover, in years.
+Circles show selected values from the integration. The test compares all stored ages from 1 to 100 yr. For the same heat fluxes, a front that retains no crystals misses the reference at 100 yr.
+
+**Known limit.** The thickness depends on the [top cell width](../Explanations/surface_lid.md#limits-of-a-supply-estimate).
+This comparison cannot distinguish the two convection laws. The separate test `test_convective_fluxes` checks each flux.
+
+??? info "Test details"
+    - Reference: the stored column in `tests/validation/data/lid_supply_column.npz`.
+    - Tolerance: 1% in thickness from 1 to 100 yr.
+    - Test id: `tests/test_lid_supply.py::test_growth_after_closure`
+    - Command: `pytest tests/test_lid_supply.py::test_growth_after_closure --validation-plots`
+
 [^cite-deschamps2021]: F. Deschamps, K. Vilella, *[Scaling laws for mixed-heated stagnant-lid convection and application to Europa](https://doi.org/10.1029/2021JE006963)*, Journal of Geophysical Research: Planets, 126, e2021JE006963, 2021. [SciX](https://scixplorer.org/abs/2021JGRE..12606963D/abstract).
 [^cite-korenaga2009]: J. Korenaga, *[Scaling of stagnant-lid convection with Arrhenius rheology and the effects of mantle melting](https://doi.org/10.1111/j.1365-246X.2009.04272.x)*, Geophysical Journal International, 179, 154-170, 2009. [SciX](https://scixplorer.org/abs/2009GeoJI.179..154K/abstract).
 [^cite-turcotte2014]: D. L. Turcotte, G. Schubert, *[Geodynamics](https://doi.org/10.1017/CBO9780511843877)*, 3rd edition, Cambridge University Press, 2014. [SciX](https://scixplorer.org/abs/2014geod.book.....T/abstract).
