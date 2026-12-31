@@ -3898,8 +3898,7 @@ class EntropySolver:
             y = self._lid_fit_start(t, y)
             self._dSdt_single(t, y)
             last = self._lid_last
-            if last.surface is not None and not last.surface.margin > 0.0:
-                raise _balance.LidFluxError('No stable lid cover at the start of the call')
+            _balance.check_cover(last)
             _balance.check_flux(last, self._outer_bc_value)
             outside = _balance.check_heat(last, self._lid_hv)
             RemnantLedger(self).add(np.array([t]), y[:, None], np.array([outside]), [cover])
@@ -4045,15 +4044,15 @@ class EntropySolver:
         return start
 
     def check_new_lid_heat(self) -> None:
-        """Check the initial heat and surface of a new mush lid on a restored entropy profile.
+        """Check the cover, heat and surface of a new mush lid on a restored entropy profile.
 
         Call after the mesh and entropy restore, only for a snapshot without a lid state.
 
         Raises
         ------
         ValueError
-            If the initial profile fails the heat check for an accepted step, or if the lid
-            surface that balances the loss is not above 0 K.
+            If the lid has no stable cover, if its profile fails the heat check of an accepted
+            step, or if the lid surface that balances the loss is not above 0 K.
         """
         if not self._lid_mush:
             return
@@ -4062,27 +4061,26 @@ class EntropySolver:
         t = self.parameters.solver.start_time
         y = trial._prepare_lid_start(self._S0.copy())
         trial._dSdt_single(t, y)
-        ev = trial._lid_last
+        ev, limit = trial._lid_last, ''
         try:
+            _balance.check_cover(ev)
+            limit = f' Heat limit {_balance.HEAT_RTOL * abs(ev.E):.6g} J/m².'
             _balance.check_heat(ev, self._lid_hv)
         except _balance.LidFluxError as exc:
             cause = exc
-            limit = f' Heat limit {_balance.HEAT_RTOL * abs(ev.E):.6g} J/m².'
         else:
             if ev.surface is None or ev.surf.T_s > 0.0:
                 return
             cause = _balance.LidFluxError(
-                f'The lid surface {ev.surf.T_s:.2f} K is not above 0 K'
+                f'The lid surface {ev.surf.T_s:.6g} K is not above 0 K'
             )
             limit = ''
         ground = self._lid_held_surface()
         cell = float(np.asarray(self._lid_props.temperature(self._lid_P, ev.S_f)).item())
-        detail = f'top cell {cell:.2f} K, solidus {self._lid_T_sol:.2f} K'
+        detail = f'Top cell {cell:.2f} K, solidus {self._lid_T_sol:.2f} K'
         if ground is not None:
-            detail = (
-                f'Ground {ground:.2f} K, {detail}, '
-                f'ground minus solidus {ground - self._lid_T_sol:+.2f} K'
-            )
+            detail = f'Ground {ground:.2f} K. {detail}'
+            detail += f', ground minus solidus {ground - self._lid_T_sol:+.2f} K'
         raise ValueError(
             f'Cannot start a new lid at {t:.12g} yr. {detail}. '
             f'{cause}.{limit} Start from an earlier row.'

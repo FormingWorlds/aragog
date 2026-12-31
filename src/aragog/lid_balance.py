@@ -404,6 +404,27 @@ def _closing_loss(ev):
     )
 
 
+def check_cover(ev):
+    """Reject the start of a call whose lid cover is not stable.
+
+    Parameters
+    ----------
+    ev : object
+        Lid evaluation with the surface temperature [K] and the balance with its stability margin.
+
+    Raises
+    ------
+    LidFluxError
+        When the margin is not above 0. A prescribed surface (no ``ev.surface``) has no cover to
+        check.
+    """
+    if ev.surface is not None and not ev.surface.margin > 0.0:
+        raise LidFluxError(
+            f'No stable lid cover at the start of the call: margin {ev.surface.margin:.4g}, '
+            f'lid surface {ev.surf.T_s:.2f} K'
+        )
+
+
 def check_heat(ev, hv):
     """Reject an accepted state whose lid profile does not hold the stored heat.
 

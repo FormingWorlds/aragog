@@ -401,6 +401,8 @@ A lid thinner than 5 × 10⁻⁶ m is refused, except the pair `(0.0, 0.0)` of a
 
 For a lid that has handed over, call `set_initial_lid(0.0, 0.0, handover_time=t)` instead, without `cover`. Here `t` is the hand-over time in years. Without the time, `lid_handover_time` in the output is NaN. With `lid_mush_base` such a state goes on without a lid, and one warning says so. Its surface flux can be several times too low until the crust is thicker than the top cell. Start such a run again from the beginning if the flux of that time matters.
 
+With `lid_mush_base`, a run that resumes without a stored lid can check the new one before the first call. Restore the mesh and the entropy, then call `check_new_lid_heat()`. It raises a `ValueError` for a lid without a stable cover, for a lid whose profile does not hold its heat, and for a lid surface that is not above 0 K. The message gives the temperatures of the top cell, the solidus and the lid surface in K.
+
 A lid set after `set_initial_entropy` is written into that start and checked when the solve starts, with the solver left as it was if the lid is refused.
 
 A solver that is used again continues from its previous solution, unless `reset` has changed the number of nodes: the phantom lid then starts, and a logged warning says so. A start with a live lid clears the hand-over time.

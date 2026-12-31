@@ -7,7 +7,7 @@ import logging
 import numpy as np
 
 from aragog.config.boundary import check_surface_temperature
-from aragog.lid_balance import LidFluxError, LidRangeError
+from aragog.lid_balance import LidFluxError, LidRangeError, check_cover
 
 logger = logging.getLogger('fwl.' + __name__)
 MAX_LID_EVENTS = 32
@@ -60,8 +60,7 @@ class LidEvents:
     def start(self, t, y):
         """Select a stable branch from the initial cover before building the Jacobian."""
         initial = self.surface(t, y)
-        if not initial.margin > 0.0:
-            raise LidFluxError('No stable lid cover at the start of the call')
+        check_cover(self.s._lid_last)
         logger.info('Lid cover at the call start %.4f, saved %.4f', initial.w, self.s._lid_seed)
         self.s._lid_side = int(initial.side)
         if self.temperature_margin() <= 0.0:
