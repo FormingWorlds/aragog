@@ -63,3 +63,25 @@ def test_compiled_mush_law(follow):
         assert first.tobytes() == last.tobytes()
     for first, second in zip(mean[1:], local[1:], strict=True):
         assert first.tobytes() == second.tobytes()
+
+
+@pytest.mark.physics_invariant
+def test_cvode_program_follows_buoyancy():
+    """Compare two compiled laws, then repeat mean with the cached right-hand side."""
+    pytest.importorskip('jax')
+    from aragog.jax.phase import PhaseParams
+    from tests.test_cvode_jax_programs import _evaluate
+
+    eos = entropy_eos_jax()
+    results = [
+        _evaluate('quasi_steady', eos, params)
+        for params in (
+            PhaseParams(),
+            PhaseParams(mush_buoyancy='local'),
+            PhaseParams(mush_buoyancy='mean'),
+        )
+    ]
+    for mean, local, repeat in zip(*results, strict=True):
+        assert np.isfinite(local).all()
+        assert mean.tobytes() == repeat.tobytes()
+        assert not np.allclose(local, mean, rtol=1e-4, atol=0)
