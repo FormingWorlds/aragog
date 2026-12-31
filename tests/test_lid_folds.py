@@ -405,9 +405,10 @@ def test_the_structure_report_reads_the_surface_of_a_remnant(monkeypatch):
     surface = s._lid_last.surf.T_s
     assert s._lid_surface_state()[1] == pytest.approx(surface, abs=1.0e-9)
     assert s._lid_start_remnant == 0.0
-    s.set_initial_lid(*end.y[-2:, -1], cover=end.lid_cover, remnant=end.lid_remnant_heat)
+    heat, end.lid_remnant_heat = end.lid_remnant_heat, 0.0  # only the set lid holds the heat
+    s.set_initial_lid(*end.y[-2:, -1], cover=end.lid_cover, remnant=heat)
     assert s._lid_surface_state()[1] == pytest.approx(surface, abs=1.0e-9)
-    assert s._lid_start_remnant == end.lid_remnant_heat
+    assert s._lid_start_remnant == heat
     s._lid_side = 1
     s._dSdt_single(end.t[-1], end.y[:, -1])
     assert s._lid_last.surface.margin > 0.0 and s._lid_last.surf.T_s < surface - 1.0
